@@ -227,11 +227,12 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
 def corpo_do_perfil(c: fb.Conjunto) -> vs.Corpo:
     """O perfil com os recortes das mesas: um prisma por trecho e as arestas de `metalica_folha._arestas`."""
     from estructo.aplicacoes.metalica_folha import _arestas
-    faces = cs.faces_do_perfil(c)
+    faces, aneis = cs.corpo_do_perfil(c)
+    vazios = {k: [a] for k, a in aneis}
     if pf.perfil(c.perfil).forma == "TC" and not c.recortes:                    # os lados do tubo dependem de onde se olha (`Corpo.visto_de`)
-        return vs.corpo(faces, pd.PERFIL)
+        return vs.corpo(faces, pd.PERFIL, vazios=vazios)
     ar = np.array([(e[0], e[1]) for e in _arestas(c)], float).reshape(-1, 2, 3)
-    return vs.Corpo(faces, ar, pd.PERFIL)
+    return vs.Corpo(faces, ar, pd.PERFIL, vazios=vazios)
 
 
 def _blocos_que_faltam(cena: Cena, r: fb.Regras) -> None:
@@ -492,10 +493,10 @@ def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None)
         if f.do_modelo is not None:                          # MET.25: os conjuntos soldados, as chapas e os parafusos lançados
             _das_detalhadas(cena, f.do_modelo, set(), [(b, b.lugares) for b in f.do_modelo.parafusos if "mm" not in b.comprimento])
             _chumbadores_do_modelo(cena, edificio)
+            for c in f.absorvidos:                           # MET.28c: o pilar soldado a uma chapa do modelo ainda tem a base dos critérios
+                o, *eixos = c.origem
+                _base_dos_criterios(cena, c, Peca("", c.elemento, c.perfil, np.column_stack(eixos).astype(float), np.array(o, float), [], *c.acabado), r)
         _parafusos_dos_furos(cena, furos, r, cena.pecas[n:])
-        for c in f.com_base:
-            o, es, eu, ev = c.origem
-            _base_dos_criterios(cena, c, Peca("", pd.PILAR, c.perfil, np.column_stack([es, eu, ev]).astype(float), np.array(o, float), s0=c.s0, s1=c.s1), r)
     if r is not None:
         _blocos_que_faltam(cena, r)
     _ligar(cena)
@@ -734,8 +735,9 @@ def _da_ponta(p: Peca, ponto) -> float:
 
 
 def _de_apoio(p: Peca, ponto) -> tuple:
-    """Na frente, quem apoia: o pilar, depois a viga que passa pelo encontro."""
-    return p.elemento != pd.PILAR, _da_ponta(p, ponto) < 150, -_da_ponta(p, ponto)
+    """Na frente, quem apoia: o pilar, depois a viga que passa pelo encontro. O pilar com uma viga soldada chega ao outro pilar pela ponta dela: vale o de eixo mais perto."""
+    pilar = p.elemento == pd.PILAR
+    return not pilar, pilar and round(float(np.linalg.norm(p.local(ponto)[1:])) / 100), _da_ponta(p, ponto) < 150, -_da_ponta(p, ponto)
 
 
 def _por_lugar(itens, apoio: Peca) -> list:

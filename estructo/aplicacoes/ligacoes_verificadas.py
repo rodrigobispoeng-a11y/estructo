@@ -96,7 +96,7 @@ def verificacoes(edificio, criterios, lugares, modelo: str = "") -> Verificacoes
         if s.nome not in (il.PRONTA, il.NO_3D) or not s.no_3d:
             continue
         prontas.update({tuple(q.pecas): (x, q.macro) for q in x.lugares if il.no_3d(edificio, x, q, mexidas=mexidas)})
-        if lj.dos_dois_lados(leitura, x):
+        if lj.falta_o_outro_lado(leitura, x):
             sem_painel.add(x.id)
     soltas = {m.id for m in edificio.ligacoes_metalicas if m.id in macros and _parafuso_solto(edificio, m)}
     das_macros = {m.id: m for m in edificio.ligacoes_metalicas}

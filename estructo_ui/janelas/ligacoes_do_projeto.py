@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLab
                                QWidget)
 
 from estructo import unidades as un
+from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import LigacaoInvalida
 from estructo.aplicacoes import importar_ligacoes as il
@@ -23,10 +24,16 @@ from estructo_ui.tema.qt import pintar
 
 COLUNAS = ("Ligação e nós", "Perfis", "Detalhe", "Maiores esforços", "Uso", "Situação")
 PAPEL = Qt.ItemDataRole.UserRole
-NO = {lgp.MESA: "viga no pilar", lgp.BASE: "base de pilar", lgp.EMENDA: "emenda"}
+NO = il.NOME_DO_NO
 VAZIA = ("Ainda não há ligações. «Sugerir grupos» lê os esforços do pórtico em cada nó e junta os de mesmos perfis e esforços parecidos num detalhe só. "
          "Para uma ligação de cada vez, escolha o nó na vista «Nós e barras 3D» e use «Criar ligação».")
 CORES_DA_SITUACAO = {il.NO_3D: "verde_ok", il.PRONTA: "petroleo", il.NAO_ATENDE: "vermelho", il.DESATUALIZADA: "ambar", il.A_DIMENSIONAR: "texto_secundario"}
+
+
+def _detalhe(x) -> str:
+    """O tipo de ligação com o apoio do nó: os nomes da calculadora dizem «mesa do pilar»."""
+    nome = lt.TIPOS[x.entrada["tipo"]]
+    return nome.replace("na mesa do pilar", "na alma do pilar") if x.no == lgp.ALMA else nome
 
 
 class JanelaLigacoesDoProjeto(QWidget):
@@ -67,6 +74,8 @@ class JanelaLigacoesDoProjeto(QWidget):
         for nome, texto, dica, funcao in (
                 ("dimensionar", "Dimensionar", "Abre a ligação escolhida na calculadora, ou cria a dos nós escolhidos. O duplo clique faz o mesmo", self.dimensionar),
                 ("calcular", "Calcular as que faltam", "Calcula em sequência as ligações ainda sem resultado", lambda: controle.calcular(self.escolhidas_ids() or None, self)),
+                ("ajustar", "Ajustar até passar", "Engrossa solda, chapa e parafuso das ligações que não atendem, só no que reprova, até passarem. Sem escolha, "
+                 "vale para todas as que não atendem ou ainda não têm resultado", lambda: controle.ajustar(self.escolhidas_ids() or None, self)),
                 ("juntar", "Juntar", "As ligações escolhidas passam a usar o detalhe da primeira", self.juntar),
                 ("separar", "Separar", "Os nós escolhidos saem para uma ligação nova", self.separar),
                 ("esforcos", "Atualizar esforços", "Lê de novo o pórtico. O resultado fica valendo onde os esforços não mudaram", self.atualizar_esforcos),
@@ -118,9 +127,13 @@ class JanelaLigacoesDoProjeto(QWidget):
             contas[s.nome] = contas.get(s.nome, 0) + 1
             r = x.resultado if x.resultado.get("assinatura") == lgp.assinatura(x.entrada) else {}
             perfis = " em ".join(dict.fromkeys(x.entrada[c]["perfil"] for c in ("viga", "pilar") if x.entrada.get(c)))
+            if x.no == lgp.TRELICA:
+                perfis = f"{' e '.join(dict.fromkeys(d['perfil'] for d in x.entrada['diagonais']))} em {perfis}"
+            if x.dois_detalhes:
+                perfis = f"{x.entrada['viga']['perfil']} e {x.entrada['outra']['viga']['perfil']} em {x.entrada['pilar']['perfil']}"
             n = len(x.lugares)
             nome = s.nome + (f" em {s.no_3d} de {n}" if s.no_3d and s.nome != il.NO_3D else "")
-            item = QTreeWidgetItem([f"{x.nome} ({n} nó{'s' if n > 1 else ''})", perfis, lt.TIPOS[x.entrada["tipo"]], self._dos_casos(x),
+            item = QTreeWidgetItem([f"{x.nome} ({n} nó{'s' if n > 1 else ''})", perfis, _detalhe(x), self._dos_casos(x),
                                     f"{100 * r['aproveitamento']:.0f} %" if r else "", nome + (f": {s.motivo}" if s.motivo else "")])
             item.setData(0, PAPEL, x.id)
             fonte = item.font(0)
@@ -158,12 +171,13 @@ class JanelaLigacoesDoProjeto(QWidget):
             (il.A_DIMENSIONAR, "a dimensionar", "a dimensionar"), (il.DESATUALIZADA, "desatualizada", "desatualizadas"),
             (il.NAO_ATENDE, "não atende", "não atendem"), (il.PRONTA, "pronta para importar", "prontas para importar")) if (n := contas.get(s))]
         self.resumo.setText(" · ".join(partes))
-        lados = [x.nome for x in e.ligacoes_projeto if lj.dos_dois_lados(lida, x)]
-        self.nota.setText(f"{', '.join(lados)}: há viga dos dois lados do pilar. Cada lado é conferido sozinho; confira à parte o painel da alma do "
-                          "pilar com os dois momentos juntos." if lados else "")
+        lados = [x.nome for x in e.ligacoes_projeto if lj.falta_o_outro_lado(lida, x)]
+        self.nota.setText(f"{', '.join(lados)}: há viga do outro lado do apoio fora da conta. Junte as duas ligações ou confira à parte "
+                          "a alma do apoio com as duas vigas juntas." if lados else "")
         self.nota.setVisible(bool(lados))
         self.importar_bt.setEnabled(contas.get(il.PRONTA, 0) > 0)
         self.botoes["calcular"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) > 0)
+        self.botoes["ajustar"].setEnabled(contas.get(il.A_DIMENSIONAR, 0) + contas.get(il.NAO_ATENDE, 0) > 0)
         self._ligar_botoes()
 
     def _todos(self):
@@ -179,16 +193,16 @@ class JanelaLigacoesDoProjeto(QWidget):
             motivo = motivo or il.mudou_no_lugar(ligacao, lugar)
         perfis = " em ".join(dict.fromkeys(q for q in lugar.perfis if q)) if lugar is not None else ""
         item = QTreeWidgetItem([texto, perfis, NO.get(lugar.no, "") if lugar is not None and ligacao is None else "",
-                                _maiores(d.valores) if d is not None else "", "", motivo])
+                                _maiores(d.valores, bool(lugar.barras) if lugar is not None else ligacao.no == lgp.TRELICA) if d is not None else "", "", motivo])
         item.setData(0, PAPEL, pecas)
         return item
 
     @staticmethod
     def _dos_casos(x) -> str:
-        casos = list(x.entrada.get("casos", {}).values())
+        casos = [v for c in (x.entrada.get("casos", {}), gd.casos_da_outra(x.entrada)) for v in c.values()]
         if x.origem == lgp.DE_EXEMPLO or not casos:
             return "faltam os do projeto"
-        return _maiores(np.array(casos)) + (" (digitados)" if x.origem == lgp.DIGITADOS else "")
+        return _maiores(np.array(casos), x.no == lgp.TRELICA) + (" (digitados)" if x.origem == lgp.DIGITADOS else "")
 
     # --- a escolha --------------------------------------------------------------------------------------------------------
     def escolhidas_ids(self) -> list[str]:
@@ -282,11 +296,12 @@ class JanelaLigacoesDoProjeto(QWidget):
         return self.controle.guardar([], apagar=self.escolhidas_ids())
 
 
-def _maiores(v: np.ndarray) -> str:
+def _maiores(v: np.ndarray, so_normal: bool = False) -> str:
     """Os maiores esforços, só os que contam: tração e compressão, cortante e momento."""
     uf, um = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
-    n, vz, my = v[:, 0], v[:, 2], v[:, 4]
-    pares = [("N +", max(n.max(), 0.0), "forca"), ("N −", max(-n.min(), 0.0), "forca"), ("V ", float(np.hypot(v[:, 1], vz).max()), "forca"),
-             ("M ", float(np.abs(my).max()), "momento")]
+    n = v if so_normal else v[:, 0]
+    pares = [("N +", max(n.max(), 0.0), "forca"), ("N −", max(-n.min(), 0.0), "forca")]
+    if not so_normal:
+        pares += [("V ", float(np.hypot(v[:, 1], v[:, 2]).max()), "forca"), ("M ", float(np.abs(v[:, 4]).max()), "momento")]
     textos = [f"{nome}{un.formatar_numero(un.de_interna(float(x), g, uf if g == 'forca' else um), 2)}" for nome, x, g in pares if x >= 0.05]
-    return f"{'  '.join(textos)}  ({uf}, {um})" if textos else "nenhum"
+    return f"{'  '.join(textos)}  ({uf if so_normal else f'{uf}, {um}'})" if textos else "nenhum"

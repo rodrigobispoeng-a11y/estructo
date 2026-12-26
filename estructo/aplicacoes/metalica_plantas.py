@@ -112,7 +112,9 @@ class Nivel:
 def niveis(edificio, cena: mc.Cena) -> list[Nivel]:
     """Os topos das vigas, de baixo para cima, com o nome do pavimento mais perto."""
     saida: list[Nivel] = []
-    for v in sorted(cena.vigas, key=lambda v: v.topo):
+    inclinadas = [v for v in cena.vigas if abs(float(v.R[2, 0])) > 0.01]
+    retas = [v for v in cena.vigas if v not in inclinadas]
+    for v in sorted(retas or inclinadas, key=lambda v: v.topo):
         if not saida or v.topo - saida[-1].z > MESMO_NIVEL:
             saida.append(Nivel(v.topo, ""))
         saida[-1].vigas.append(v)
@@ -121,6 +123,9 @@ def niveis(edificio, cena: mc.Cena) -> list[Nivel]:
         n.z = float(max(set(tops), key=tops.count))
         pav = min(edificio.pavimentos, key=lambda p: abs(1000 * p.cota - n.z), default=None)
         n.nome = pav.nome if pav is not None and abs(1000 * pav.cota - n.z) < 700 else f"Nível {n.z / 1000:+.2f}".replace(".", ",")
+    # MET.28c: a inclinada sai na planta do nível mais perto do topo dela
+    for v in inclinadas if retas else ():
+        min(saida, key=lambda n: abs(n.z - v.topo)).vigas.append(v)
     return saida
 
 

@@ -12,6 +12,7 @@ from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.modelo import Criterio
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import perfis_metalicos as pf
 from tests.test_macros_metalicas_met20d import _completo, _galpao, _tesoura
 
 
@@ -309,7 +310,7 @@ def test_calco_no_cruzamento_do_x(obra):
 def test_pilar_com_chapa_de_no_continua_com_a_base(obra):
     p, e, f = obra
     cena = md.montar(e, p.criterios).cena
-    assert len(f.com_base) == 4 and len(cena.chumbadores) == 8 * 4
+    assert sum(any(p.prefixo == fb.BASE for p in x.partes) for x in f.absorvidos) == 4 and len(cena.chumbadores) == 8 * 4
 
 
 # --- o modelo e os critérios -----------------------------------------------------------------------------------------
@@ -532,3 +533,15 @@ def test_chapas_de_no_nao_se_atravessam(caso, onde):
     assert [(a.nome, b.nome) for a, b in perto if _atravessam(a, b) or _atravessam(b, a)] == []
     if caso.startswith("arco"):
         assert not t.sem_no                                  # aparadas no plano do nó, nenhuma ponta fica sem chapa
+
+
+def test_contraventamento_de_perfil_duplo_sai_no_aviso_num_motivo_so():
+    """A chapa da dupla cantoneira (MET.29j) e dos dois U (MET.29k) vai entre as costas dos dois perfis: a típica não a faz."""
+    from tools.bench.capturar_met21b import galpao
+    p, e = galpao()
+    tubos = [b for b in e.barras_metalicas if pf.perfil(b.perfil).forma == "TC"]
+    for b, nome in zip(tubos, ('2L 2" × 1/8" (8 mm)', '2U 6" × 12,20 (8 mm)', "2U 80 × 50 × 3,00", "2Ue 125 × 50 × 17 × 2,65") * 2):
+        b.perfil = nome
+    f = fb.fabricacao(e, p.criterios)
+    assert len(tubos) == 8 and not f.chapas_de_no
+    assert [a for a in f.avisos if nt.DE_DOIS in a and "e mais 2" in a and tubos[0].nome in a]

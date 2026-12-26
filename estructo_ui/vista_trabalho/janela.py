@@ -238,7 +238,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.campos["perfil"].setMinimumWidth(150)
         self.campos["angulo"].setFixedWidth(90)
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
-                                       "pavimento vira viga, e o resto vira barra. Só barra: tudo vira barra.")
+                                       "pavimento vira viga, e o resto vira barra. A dupla cantoneira e os dois U são sempre barra. Só barra: tudo vira barra.")
         self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
                                            "diagonais de um X com o mesmo perfil; a função passa a Contraventamento.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
@@ -641,7 +641,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def _rotulo_do_traco(self, a, b) -> str:
         v = self._valores()
         self._funcao_no_3d(a, b, v)
-        tipo = av.tipo_do_traco(self.edificio, a, b, v["modo"])
+        tipo = av.tipo_do_traco(self.edificio, a, b, v["modo"], v["perfil"])
         if self.em_3d and tipo == "Barra" and v["funcao"] != bm.FUNCOES[0]:
             tipo = f"Barra ({v['funcao'].lower()})"
         return f"{tipo}  {formatar_numero(math.dist(a, b), 3)} m"
@@ -653,7 +653,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             return False
         giro = v["angulo"] or 0.0
         self._funcao_no_3d(a, b, v)
-        if v["funcao"] == TERCA and not self.em_3d and not self.vista.vertical and av.tipo_do_traco(self.edificio, a, b, v["modo"]) == "Barra":
+        if v["funcao"] == TERCA and not self.em_3d and not self.vista.vertical and av.tipo_do_traco(self.edificio, a, b, v["modo"], v["perfil"]) == "Barra":
             normal = self.vista.normal
             giro += bm.giro_para(a, b, normal if normal[2] > 0 else tuple(-c for c in normal))       # de pé sobre a água
         try:

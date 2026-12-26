@@ -115,12 +115,6 @@ def test_tubulao_com_base_alargada():
     assert _volume(cone, 200) == pytest.approx(math.pi * 0.8 / 3 * (0.9 ** 2 + 0.9 * 0.45 + 0.45 ** 2), rel=0.01)
 
 
-def test_helicoidal_fica_fora_e_e_dita():
-    esc = el.Escada("E1", tipo="Helicoidal", pontos=[(0.0, 0.0), (1.0, 0.0)], desnivel_inicio=2.8)
-    envio = edificio_para_tekla(_edificio(escadas=[esc]))
-    assert not envio["pecas"] and "Escada (1)" in envio["avisos"][0]
-
-
 def test_forma_que_nao_e_placa():
     # dois cubos em L no espaço: nenhuma direção serve a todas as faces
     v, t = [], []

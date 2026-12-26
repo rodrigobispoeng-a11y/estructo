@@ -8,8 +8,10 @@ apoia, para na alma, com a mesa recortada onde as duas se cruzam. A folga e o re
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from types import SimpleNamespace
 
 import numpy as np
@@ -50,11 +52,13 @@ def das_vigas_do_pavimento(edificio, pav, vigas, pilares=None, ligadas=None) -> 
         for viga in vigas:
             v = pt.ler(viga, pav.id, inst.indice)
             nivel = inst.cota - _desnivel_auxiliar(edificio, pav.id, v)
+            das_ligacoes = _nesta_repeticao(v, nivel, ligadas.get(viga.id)) if ligadas else None
+            if das_ligacoes:
+                v = _ate_a_ligacao(v, das_ligacoes[0])
             apoios = _pilares_no_caminho(v, nivel, pilares)
             apoios += [_viga_de_apoio(edificio, pav.id, pt.ler(por_id[i], pav.id, inst.indice), inst.cota - nivel)
                        for i in v.apoios if i in por_id and i != v.id and not (v.id in por_id[i].apoios and v.id > i)]
             chave = (v.id, repr(v.pontos), v.perfil, v.dfs, v.dfs_fim, v.excentricidade, v.alinhamento, repr(apoios))
-            das_ligacoes = _nesta_repeticao(v, nivel, ligadas.get(viga.id)) if ligadas else None
             if das_ligacoes:
                 chave += (repr(das_ligacoes),)
             if chave not in prontas:
@@ -75,9 +79,63 @@ def _nesta_repeticao(v, nivel: float, x) -> tuple[list, list] | None:
         from shapely.geometry import LineString, Point
         s = LineString(pontos).project(Point(p[:2])) if queda else 0.0
         return abs(p[2] - (nivel - float(v.dfs) - (queda * s / plano if queda else 0.0) - v.h / 2)) < v.h / 2
-    cortes = [(a[:2], b[:2]) for a, b, _n in x.cortes if aqui(a)]
-    recortes = [(a[:2], b[:2], v0, v1) for a, b, v0, v1 in x.recortes if aqui(a)]
+    cortes = [(a[:2], b[:2], n) for a, b, n in x.cortes if aqui(a)]
+    recortes = [(a[:2], b[:2], *resto) for a, b, *resto in x.recortes if aqui(a)]
     return (cortes, recortes) if cortes or recortes else None
+
+
+def _ate_a_ligacao(v, cortes):
+    """A viga cujo eixo lançado acaba antes da chapa (na alma do pilar U, fora do centro da seção) segue até ela (MET.28c)."""
+    pontos = [tuple(map(float, p)) for p in v.pontos]
+    plano, falta = _comprimento(pontos), [0.0, 0.0]
+    for k, (p, q) in enumerate(((pontos[0], pontos[1]), (pontos[-1], pontos[-2]))):
+        n = math.dist(p, q)
+        fora = [(a - b) / n for a, b in zip(p, q)] if n > pg.TOL else [0.0, 0.0]
+        for a, b, _n in cortes:
+            ate, alem = (sum((c - o) * d for c, o, d in zip(x, p, fora)) for x in (a, b))
+            if pg.TOL < ate < alem and ate <= ALCANCE:
+                falta[k] = max(falta[k], ate)
+        if falta[k]:
+            pontos[-k] = tuple(o + falta[k] * d for o, d in zip(p, fora))
+    if not any(falta):
+        return v
+    nova = copy.copy(v)
+    nova.pontos = pontos
+    if v.dfs_fim is not None:
+        queda = (float(v.dfs_fim) - float(v.dfs)) / plano
+        nova.dfs, nova.dfs_fim = float(v.dfs) - queda * falta[0], float(v.dfs_fim) + queda * falta[1]
+    return nova
+
+
+def reta_inclinada(viga, prisma, x=None) -> Trecho | None:
+    """O eixo da barra de uma viga inclinada e reta, pelo centro da seção, com a normal do corte de cada ponta: a prumo na face do apoio
+    ou como a ligação do modelo a corta (`x`: `ligacoes_modelo.NoPerfil`). None: horizontal ou com o eixo quebrado."""
+    from estructo.aco.fabricacao import _cantos
+    from estructo.modelo import pavimento_tipo as pt
+    v = pt.ler(viga, prisma.pavimento_id, prisma.ocorrencia)
+    if v.dfs_fim is None or abs(v.dfs_fim - v.dfs) < 1e-6 or len(_cantos(prisma.contorno)) != 4 or not getattr(prisma, "vertices", ()):
+        return None
+    (x0, y0), (x1, y1) = v.pontos[0], v.pontos[-1]
+    plano = _comprimento(v.pontos)
+    if math.dist((x0, y0), (x1, y1)) < plano - 1e-4:
+        return None
+    d = np.array([x1 - x0, y1 - y0]) / plano
+    sobe = -(float(v.dfs_fim) - float(v.dfs)) / plano
+    q = np.array(prisma.vertices, float)
+    s = q[:, :2] @ d
+    planta = np.array(prisma.contorno, float)
+    lado = np.array([-d[1], d[0]])
+    u = (float((planta @ lado).min()) + float((planta @ lado).max())) / 2
+    ss = float((planta @ d).min()), float((planta @ d).max())
+    # o topo do perfil é uma reta em toda a barra; o centro fica meia altura abaixo, medida a prumo
+    alto = float((q[:, 2] - sobe * s).max()) - v.h / 2 * math.hypot(1.0, sobe)
+    a, b = (np.array([*(k * d + u * lado), alto + sobe * k]) for k in ss)
+    normais = []
+    for ponta in (a, b):
+        n = next((n for p, z, n in (x.cortes if x is not None else ()) for c in (p, z) if math.dist(c, ponta) < 0.005), None)
+        n = np.array([*d, 0.0]) if n is None else np.array(n, float)
+        normais.append(n if n[:2] @ d > 0 else -n)
+    return Trecho(*(tuple(t.tolist()) for t in (a, b, *normais)))
 
 
 def perto(edificio, prismas) -> set[str]:
@@ -104,77 +162,116 @@ class Trecho:
     b: tuple
     na: tuple
     nb: tuple
+    giro: float = 0.0                                        # a mais no giro da seção (MET.29h), para a barra encostada na chapa não rodar
+
+
+def _desvios(x, a, b) -> list:
+    """O desvio de cada ponta. Com chapa de nó numa só, a barra inteira vai para a face da chapa, sem entortar (MET.29h); a outra ponta só fica na linha lançada quando
+    outra ligação a corta ali."""
+    ds = [None if (d := x.desvios.get(k)) is None else np.array(d, float) for k in (0, 1)]
+    if None not in (x.desvios.get(0), x.desvios.get(1)):
+        return ds
+    k = 0 if ds[0] is None else 1                             # a ponta sem chapa
+    livre, chapa = (a, b) if k == 0 else (b, a)
+    presa = any(math.dist((np.array(p) + np.array(q)) / 2, livre) < math.dist((np.array(p) + np.array(q)) / 2, chapa) for p, q, _n in x.cortes)
+    ds[k] = np.zeros(3) if presa else ds[1 - k]
+    return ds
+
+
+def _giro_do_desvio(barra, a, b) -> float:
+    """Quanto girar a seção para a altura dela ficar onde a barra foi lançada. Os eixos saem da projeção horizontal da barra, que na barra a prumo muda toda com
+    qualquer inclinação: o montante com chapa numa ponta só rodaria em torno do próprio eixo."""
+    from estructo.modelo import barras_metalicas as bm
+    d0, d = np.array(barra.fim, float) - np.array(barra.inicio, float), b - a
+    if np.linalg.norm(np.cross(d0, d)) < 1e-9 * (d0 @ d0):
+        return 0.0
+    return math.remainder(bm.giro_para(a, b, bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)[2]) - barra.angulo, 2 * math.pi)
 
 
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
     """A barra inteira ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem o que as ligações cortam (MET.28)."""
     a, b = np.array(barra.inicio, float), np.array(barra.fim, float)
+    giro = 0.0
     if x is not None and x.desvios:
-        a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
+        a, b = (p + d for p, d in zip((a, b), _desvios(x, a, b)))
+        giro = _giro_do_desvio(barra, a, b)
     L = float(np.linalg.norm(b - a))
     if L <= pg.TOL:
         return []
     d = (b - a) / L
     reta = tuple(d.tolist())
     if x is None or not x.cortes:
-        return [Trecho(tuple(a.tolist()), tuple(b.tolist()), reta, reta)]
-    limites = []
+        return [Trecho(tuple(a.tolist()), tuple(b.tolist()), reta, reta, giro)]
+    limites, inicio, fim = [], (0.0, reta), (L, reta)
     for p, q, n in x.cortes:
         s, t = (float((np.array(c) - a) @ d) for c in (p, q))
         cos = float(np.array(n) @ d)
         normal = tuple((np.array(n) * math.copysign(1.0, cos)).tolist()) if abs(cos) > 0.3 else reta
+        # a barra que acaba antes da chapa segue até ela (MET.28c)
+        if t < s < 0.0 and -s <= ALCANCE:
+            inicio = min(inicio, (s, normal), key=lambda c: c[0])
+        elif t > s > L and s - L <= ALCANCE:
+            fim = max(fim, (s, normal), key=lambda c: c[0])
         limites.append((s, t, normal, reta) if s < t else (t, s, reta, normal))        # (começo, fim, normal no começo, no fim)
     # a emenda corta dos dois lados com o mesmo esquadro
-    saida, s, ns = [], 0.0, reta
+    saida, (s, ns), (L, nf) = [], inicio, fim
     for s0, s1, n0, n1 in sorted(limites, key=lambda c: c[0]):
         if s0 - s > SOBRA:
             saida.append((s, s0, ns, n0))
         if s1 > s:
             s, ns = s1, n1
     if L - s > SOBRA:
-        saida.append((s, L, ns, reta))
-    return [Trecho(tuple((a + p * d).tolist()), tuple((a + q * d).tolist()), n0, n1) for p, q, n0, n1 in saida]
+        saida.append((s, L, ns, nf))
+    return [Trecho(tuple((a + p * d).tolist()), tuple((a + q * d).tolist()), n0, n1, giro) for p, q, n0, n1 in saida]
+
+
+@lru_cache(maxsize=512)
+def _reta(p) -> tuple[np.ndarray, tuple, tuple, tuple, float]:
+    """O que a barra reta tem de igual em toda barra do perfil `p`: (seção (n, 2), faces, as mesmas ao contrário, arestas, área). A seção com
+    os raios tem três vezes os vértices da de cantos vivos: triangular uma vez por perfil deixa o 3D mais rápido que antes dela (MET.33). Na
+    dupla cantoneira as duas vão na mesma malha, como corpos separados (AS.4a)."""
+    from estructo.geometria.solidos_pecas import _na_grade
+    from estructo.geometria.triangulacao import triangular
+    from estructo.modelo.perfis_metalicos import contornos
+    corpos = [(_na_grade(c.contorno), c) for c in contornos(p)]
+    secao = [q for s, _c in corpos for q in s]
+    n, antes, faces, arestas, area = len(secao), 0, [], [], 0.0
+    for s, c in corpos:
+        m = len(s)
+        anel = [(antes + i, antes + (i + 1) % m) for i in range(m)]
+        tampa = [tuple(antes + i for i in q) for q in triangular(s)[1]]
+        faces += [q[::-1] for q in tampa] + [tuple(i + n for i in q) for q in tampa]
+        faces += [q for i, j in anel for q in ((i, j, j + n), (i, j + n, i + n))]
+        arestas += anel + [(i + n, j + n) for i, j in anel] + [(antes + i, antes + i + n) for i in sorted(c.geratrizes)]
+        area += pg.area(s) - (pg.area(c.vazio) if c.vazio else 0.0)
+        antes += m
+    return np.array(secao, float), tuple(faces), tuple(q[::-1] for q in faces), tuple(arestas), area
 
 
 def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     """MET.20c: a barra em qualquer posição, de ponta a ponta do eixo, sem o que as ligações cortam (MET.28). `ligadas`: o
     `dos_perfis` já lido."""
     from estructo.geometria.solidos import SolidoMalha
-    from estructo.geometria.solidos_pecas import _na_grade
-    from estructo.geometria.triangulacao import triangular
     from estructo.modelo import barras_metalicas as bm
     from estructo.modelo.ligacoes_modelo import dos_perfis
-    from estructo.modelo.perfis_metalicos import catalogo, contorno, vazio
+    from estructo.modelo.perfis_metalicos import catalogo
     p = catalogo().get(barra.perfil)
     if p is None or barra.comprimento <= pg.TOL:
         return []
-    secao = _na_grade(contorno(p))
-    n = len(secao)
-    oco = pg.area(vazio(p)) if vazio(p) else 0.0
+    secao, faces, ao_contrario, arestas, area = _reta(p)
     pav = bm.pavimento_da_barra(edificio, barra)
     saida = []
     for k, t in enumerate(trechos_da_barra(barra, (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)), 1):
-        x, largura, altura = bm.eixos_locais(t.a, t.b, barra.angulo)
-
-        def ponto(ponta, normal, u, w, x=x, largura=largura, altura=altura):
-            fora = [a * u + b * w for a, b in zip(largura, altura)]
-            s = -sum(a * b for a, b in zip(fora, normal)) / sum(a * b for a, b in zip(x, normal))     # até o plano do corte
-            return tuple(o + f + s * c for o, f, c in zip(ponta, fora, x))
-        vertices = tuple(ponto(*lado, u, w) for lado in ((t.a, t.na), (t.b, t.nb)) for u, w in secao)
+        x, largura, altura = bm.eixos_locais(t.a, t.b, barra.angulo + t.giro)
+        fora, eixo = secao @ np.array([largura, altura], float), np.array(x, float)
+        pontos = [np.array(ponta, float) + fora - np.outer(fora @ np.array(normal, float) / float(eixo @ np.array(normal, float)), eixo)      # até o plano do corte
+                  for ponta, normal in ((t.a, t.na), (t.b, t.nb))]
+        vertices = tuple(map(tuple, np.concatenate(pontos).tolist()))
         direto = sum(a * b for a, b in zip(bm._vetorial(largura, altura), x)) > 0.0
-        tampa = [tuple(q) for q in triangular(secao)[1]]
-        faces = [q[::-1] for q in tampa] + [tuple(i + n for i in q) for q in tampa]
-        for i in range(n):
-            j = (i + 1) % n
-            faces += [(i, j, j + n), (i, j + n, i + n)]
-        if not direto:
-            faces = [q[::-1] for q in faces]
-        arestas = tuple((i, (i + 1) % n) for i in range(n)) + tuple((i + n, (i + 1) % n + n) for i in range(n)) \
-            + (() if p.forma == "TC" else tuple((i, i + n) for i in range(n)))
         zs = [v[2] for v in vertices]
         saida.append(SolidoMalha(f"{barra.id}:{pav}:{k}", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs),
-                                 vertices=vertices, triangulos=tuple(faces), arestas=arestas, cor=COR_ACO,
-                                 volume_exato=(pg.area(secao) - oco) * math.dist(t.a, t.b), nome=barra.nome))
+                                 vertices=vertices, triangulos=faces if direto else ao_contrario, arestas=arestas, cor=COR_ACO,
+                                 volume_exato=area * math.dist(t.a, t.b), nome=barra.nome))
     return saida
 
 
@@ -207,7 +304,7 @@ def _silhueta(vertices) -> tuple:
 
 # --- os apoios ------------------------------------------------------------------------------------------------------
 def _pilares_no_caminho(v, nivel: float, pilares) -> list[tuple]:
-    """(planta do que para a barra, a mesma planta, None) dos pilares que cruzam a altura da viga."""
+    """(planta do que para a barra, a seção do perfil do pilar de aço ou (), None) dos pilares que cruzam a altura da viga."""
     topos = [nivel - v.dfs, nivel - (v.dfs if v.dfs_fim is None else v.dfs_fim)]
     z0, z1 = min(topos) - v.h, max(topos)
     xs, ys = zip(*v.pontos)
@@ -216,7 +313,7 @@ def _pilares_no_caminho(v, nivel: float, pilares) -> list[tuple]:
     for p in pilares:
         a0, b0, _z, a1, b1, _z1 = p.caixa
         if p.z0 < z1 - pg.TOL and p.z1 > z0 + pg.TOL and a0 < x1 and x0 < a1 and b0 < y1 and y0 < b1:
-            saida.append((((*p.contorno,),), ((*p.contorno,),), None))
+            saida.append((((*p.contorno,),), (*p.contorno,) if getattr(p, "perfil", "") else (), None))
     return saida
 
 
@@ -227,13 +324,13 @@ def _viga_de_apoio(edificio, pavimento_id: str, w, abaixo: float) -> tuple:
     mesa = tuple(faixas_da_polilinha(w.pontos, w.b, w.alinhamento, w.excentricidade))
     if not _tem_secao(w):
         return mesa, mesa, (topo - w.h, topo, topo - w.h, topo)
-    from estructo.modelo.perfis_metalicos import contorno, perfil
+    from estructo.modelo.perfis_metalicos import contorno, distancia_k, perfil
     p = perfil(w.perfil)
     us = [u for a, b in _lados(contorno(p)) for u in _na_altura(a, b, 1e-5)]        # no tubo circular há vértice em 0
     centro = deslocamento_do_centroide(w.b, w.alinhamento, w.excentricidade) + (min(us) + max(us)) / 2
     alma = tuple(faixas_da_polilinha(w.pontos, max(us) - min(us), "Eixo", centro))
-    tf = p.tf / 1000.0
-    return alma, mesa, (topo - w.h + tf, topo - tf, topo - w.h, topo)
+    k = distancia_k(p)                                       # a mesa da apoiada sai até o fim do raio de concordância (MET.33)
+    return alma, mesa, (topo - w.h + k, topo - k, topo - w.h, topo)
 
 
 def _lados(contorno):
@@ -250,7 +347,7 @@ def _na_altura(a, b, v: float) -> list[float]:
 def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
     """No nível zero da planta, repetição 0."""
     from estructo.geometria.solidos_pecas import PecaNaVista, _Eixo, _malha, _na_grade, _volume
-    from estructo.modelo.perfis_metalicos import contorno, perfil, vazio
+    from estructo.modelo.perfis_metalicos import contorno, geratrizes, perfil, vazio
     oco = pg.area(vazio(perfil(v.perfil))) if vazio(perfil(v.perfil)) else 0.0      # o tubo aparece fechado na ponta
     pontos = [tuple(map(float, p)) for p in v.pontos]
     plano = sum(math.dist(a, b) for a, b in zip(pontos, pontos[1:]))
@@ -263,49 +360,96 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
     u0 = deslocamento_do_centroide(v.b, v.alinhamento, v.excentricidade)
     topo = 0.0 if inclinacao else -float(v.dfs)
     secao = [(u + u0, w - v.h / 2 + topo) for u, w in contorno(perfil(v.perfil))]
+    linhas = {_na_grade(secao)[k] for k in geratrizes(perfil(v.perfil))}
     centro = eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade)
-    cortes, recortes = [], []                                # (s0, s1) sem barra; (s0, s1, fundo, topo) com a mesa recortada
+    cortes, recortes = [], []                                # (s0, s1) sem barra; (s0, s1, fundo, topo, raio) com a mesa recortada
     for alma, mesa, niveis in apoios:
         if niveis is not None and not inclinacao and (niveis[2] >= topo - pg.TOL or niveis[3] <= topo - v.h + pg.TOL):
             continue                                         # uma passa por cima da outra
         dentro = _intervalo(centro, alma)
         if dentro is None:
             continue
-        cortes.append(dentro)
+        cortes.append(_sem_o_toco(centro, dentro, mesa) if niveis is None and mesa else dentro)
         if niveis is not None and not inclinacao and (fora := _intervalo(centro, mesa)) is not None:
-            recortes += [(fora[0], dentro[0], *niveis[:2]), (dentro[1], fora[1], *niveis[:2])]
+            recortes += [(fora[0], dentro[0], *niveis[:2], 0.0), (dentro[1], fora[1], *niveis[:2], 0.0)]
     if das_ligacoes:                                         # MET.28
         from shapely.geometry import LineString, Point
         linha = LineString(centro)
-        for a, b in das_ligacoes[0]:
+        for a, b, _n in das_ligacoes[0]:
             cortes.append(tuple(sorted(linha.project(Point(p)) for p in (a, b))))
         tiras = das_ligacoes[1]
         meio = topo - v.h / 2
         if tiras:                                            # o recorte da ligação vale no lugar do da vista
             pontas = [linha.project(Point(a)) for a, *_x in tiras]
             recortes = [r for r in recortes if not any(r[0] - 0.05 < s < r[1] + 0.05 for s in pontas)]
-        for a, b, v0, v1 in tiras:
+        for a, b, v0, v1, raio in tiras:
             s0, s1 = sorted(linha.project(Point(p)) for p in (a, b))
-            recortes.append((s0, s1, meio + v1, topo) if v0 < 0.0 else (s0, s1, topo - v.h, meio + v0))
+            recortes.append((s0, s1, meio + v1, topo, raio) if v0 < 0.0 else (s0, s1, topo - v.h, meio + v0, raio))
     fim, k = eixo.s[-1], eixo.k * eixo.s[-1] / (_comprimento(centro) * eixo.k)
     nome, saida = str(getattr(v, "nome", "") or ""), []
     for s0, s1 in _livres([(a * k, b * k) for a, b in cortes], fim):
-        quebras = sorted({s0, s1, *(x * k for r in recortes for x in r[:2] if s0 + pg.TOL < x * k < s1 - pg.TOL)})
+        cantos = [q for r in recortes if r[4] and s0 - pg.TOL < r[0] * k and r[1] * k < s1 + pg.TOL
+                  for q in _cantos_do_recorte(r, k, topo, v.h, r[0] * k < s0 + pg.TOL)]
+        quebras = sorted({s0, s1, *(x * k for r in recortes for x in r[:2] if s0 + pg.TOL < x * k < s1 - pg.TOL),
+                          *(s for q in cantos for s, _w in q if s0 + pg.TOL < s < s1 - pg.TOL)})
         secoes = []
         for a, b in zip(quebras, quebras[1:]):
             meio, c = (a + b) / 2, secao
-            for r0, r1, baixo, cima in recortes:
+            for r0, r1, baixo, cima, _raio in recortes:
                 if r0 * k < meio < r1 * k:
                     c = _entre(c, baixo, cima) or c
-            secoes.append((a, b, _na_grade(c)))
-        vertices, triangulos, arestas = _malha(eixo, secoes)
+            nos_cantos = [q for q in cantos if min(q)[0] < meio < max(q)[0]]
+            secoes.append((a, b, *(_na_altura_do_canto(_na_grade(c), nos_cantos, s) for s in ((a, b) if nos_cantos else (a,)))))
+        vertices, triangulos, arestas = _malha(eixo, secoes, linhas)
+        if inclinacao and das_ligacoes and math.dist(pontos[0], pontos[-1]) > plano - 1e-4:
+            vertices = _no_esquadro_da_ligacao(vertices, eixo, (s0, s1), u0, -v.h / 2, das_ligacoes[0])
         zs = [p[2] for p in vertices]
-        us = [u for *_s, c in secoes for u, _v in c]
+        us = [u for _a, _b, c, *_c in secoes for u, _v in c]
         saida.append(PecaNaVista(f"{v.id}:{pavimento_id}:0:{len(saida) + 1}", v.id, "Viga", pavimento_id, 0,
                                  eixo.tira(s0, s1, min(us), max(us)), (), min(zs), max(zs), vertices=vertices,
                                  triangulos=triangulos, arestas=arestas, volume_exato=_volume((vertices, triangulos)) - oco * (s1 - s0),
                                  nome=nome, cor=COR_ACO))
     return saida
+
+
+def _cantos_do_recorte(r, k: float, topo: float, h: float, no_comeco: bool) -> list[list]:
+    """[(s, v)] do arco do canto de cada lado que o recorte tira, em cima ou embaixo. `no_comeco`: o recorte está na ponta de s menor."""
+    from estructo.geometria.canto_do_recorte import arco
+    r0, r1, baixo, cima, raio = r
+    dentro, para = (r1 * k, 1) if no_comeco else (r0 * k, -1)
+    return [arco(dentro, nivel, para, sobe, raio) for nivel, sobe, tira in ((cima, 1, cima < topo - pg.TOL), (baixo, -1, baixo > topo - h + pg.TOL)) if tira]
+
+
+def _na_altura_do_canto(contorno, cantos, s: float) -> list:
+    """A seção recortada com a borda da alma na altura do arco em `s`."""
+    for q in cantos:
+        nivel = q[0][1]
+        w = round(min(q, key=lambda p: abs(p[0] - s))[1], 6)
+        contorno = [(u, w if abs(v - nivel) < 2e-6 else v) for u, v in contorno]
+    return contorno
+
+
+def _sem_o_toco(centro, dentro, contorno) -> tuple[float, float]:
+    """A ponta que, depois da parede do pilar de aço, acaba dentro da seção dele (o U pelas costas) não é barra (MET.28c)."""
+    from shapely.geometry import MultiPoint, Point
+    envolve, L = MultiPoint(contorno).convex_hull, _comprimento(centro)
+    a, b = dentro
+    return (0.0 if a > 0.0 and envolve.contains(Point(centro[0])) else a, L if b < L and envolve.contains(Point(centro[-1])) else b)
+
+
+def _no_esquadro_da_ligacao(vertices, eixo, pontas, u: float, v: float, cortes) -> tuple:
+    """A ponta da viga inclinada sai a prumo; a que a emenda corta no esquadro do perfil gira até o plano dela (MET.28c)."""
+    d = np.array(eixo.ponto(1.0, 0.0, 0.0)) - np.array(eixo.ponto(0.0, 0.0, 0.0))
+    q = np.array(vertices, float)
+    s = (q - eixo.ponto(0.0, 0.0, 0.0))[:, :2] @ d[:2] / float(d[:2] @ d[:2])
+    for ponta in pontas:
+        c = np.array(eixo.ponto(ponta, u, v))
+        n = next((np.array(n, float) for a, b, n in cortes if min(math.dist(a, c[:2]), math.dist(b, c[:2])) < 0.002), None)
+        if n is None or abs(n[2]) < 1e-6 or abs(float(n @ d)) < 0.3:
+            continue
+        aqui = np.abs(s - ponta) < 1e-5
+        q[aqui] += ((c - q[aqui]) @ n / float(n @ d))[:, None] * d
+    return tuple(map(tuple, q.tolist()))
 
 
 def _comprimento(pontos) -> float:

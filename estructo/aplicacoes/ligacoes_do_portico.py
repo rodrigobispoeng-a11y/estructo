@@ -7,12 +7,15 @@ Os grupos juntam os lugares de mesmos perfis cujos esforços ficam perto da envo
 from __future__ import annotations
 
 import math
-from collections import defaultdict
-from dataclasses import dataclass, field
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 
 import numpy as np
 
 from estructo import criterios as cr
+from estructo.aco import ligacao_guardada as gd
+from estructo.aco import ligacao_mef as lmef
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import aco as buscar_aco
@@ -26,12 +29,21 @@ from estructo.modelo.elementos import APOIOS_PILAR
 
 GAMA = 1.10                      # γa1 da NBR 8800, só para medir o esforço em relação ao perfil
 TORTA = 0.02                     # tangente: a viga mais inclinada que isto não é a da calculadora
-PERTO = 0.02                     # m
+PERTO = 0.02                     # m, entre os eixos das duas vigas opostas, ao longo da viga que as apoia
+MESMO_NIVEL = 0.005              # m, entre as vigas dos dois lados do pilar que recebem o mesmo detalhe e a mesma conta
+MESMO_PAINEL = 0.75              # m, entre as que dividem o painel da alma dele, em qualquer altura
 SEMELHANTES = 0.30               # um lugar entra no grupo se os esforços dele não ficam mais que isto abaixo da envoltória
 MIUDO = 0.05                     # diferença, em relação à resistência do perfil, que não separa ninguém
 SEM_MOMENTO = 1e-3               # kN·m na ponta da barra: abaixo disto ela é rotulada
+SO_FORMA = "ASTM A572 Gr. 50"    # o aço não conta para saber se as peças cabem
 COMPONENTES = ("N", "Vy", "Vz", "Mx", "My", "Mz")
-TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.BASE: (lt.BASE,), lgp.EMENDA: (lt.EMENDA_TOPO, lt.EMENDA_TALAS)}
+TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.ALMA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.VIGA: (lt.CHAPA_SIMPLES,),
+               lgp.BASE: (lt.BASE,), lgp.EMENDA: (lt.EMENDA_TOPO, lt.EMENDA_TALAS), lgp.TRELICA: (lt.TRELICA,)}
+NO_MESMO_PONTO = 0.005           # m, entre as linhas das barras do nó de treliça e a do apoio
+MESMO_ANGULO = 1.0               # graus, entre as barras de nós de treliça que recebem o mesmo detalhe
+NO_CANTO = 0.35                  # m, da outra peça que chega ao mesmo lado do apoio
+DE_TRELICA = ("L", "U", *pf.DE_COSTAS)    # as formas das barras que a calculadora parafusa na chapa de nó
+SEGUE = 0.05                     # m: o banzo de dois perfis recebe a chapa onde passa inteiro, a mais que isto das pontas
 
 
 @dataclass(frozen=True)
@@ -46,13 +58,50 @@ class Ponta:
 
 
 @dataclass(frozen=True)
+class BarraDoNo:
+    """Uma barra do nó de treliça como a calculadora a conta (`lt.Diagonal`)."""
+    perfil: str
+    angulo: float                                    # graus com a perpendicular ao apoio
+    vira: bool = False                               # a quina da cantoneira para baixo
+    atras: bool = False                              # na outra face da chapa, em relação à primeira barra de uma peça só
+
+    @property
+    def peca(self) -> str:
+        """O perfil de cada peça: os dois pelas costas entram na conta como duas peças."""
+        return na_calculadora(self.perfil)[0]
+
+    @property
+    def pecas(self) -> int:
+        return na_calculadora(self.perfil)[1]
+
+
+def na_calculadora(perfil: str) -> tuple[str, int, float]:
+    """(perfil de cada peça, quantas são, mm entre as costas das duas)."""
+    p = pf.perfil(perfil)
+    return (pf.componente(p).nome, 2, p.folga) if p.forma in pf.DE_COSTAS else (perfil, 1, 0.0)
+
+
+@dataclass(frozen=True)
 class Lugar:
     pecas: tuple[str, ...]
     no: str                                          # onde se liga; vazio quando a calculadora ainda não trata este encontro
     ponto: tuple                                     # m
-    perfis: tuple[str, str] = ("", "")               # viga e pilar
+    perfis: tuple[str, str] = ("", "")               # viga e pilar ou viga de apoio
     pontas: tuple[Ponta, ...] = ()
     motivo: str = ""                                 # por que a calculadora não trata
+    desnivel: float = 0.0                            # mm, do topo da viga ao da que a apoia, para cima
+    barras: tuple[BarraDoNo, ...] = ()               # do nó de treliça, na ordem de `pecas[1:]` e de `pontas`
+    apoio: str = ""                                  # e onde a chapa dele se solda: na mesa ou na alma
+
+    @property
+    def iguais(self) -> tuple:
+        """O que tem de ser igual para dois lugares receberem o mesmo detalhe, fora o nível das vigas."""
+        return self.no, self.perfis, self.apoio, tuple((b.perfil, round(b.angulo), b.vira, b.atras) for b in self.barras)
+
+    @property
+    def entre_as_duas(self) -> float:
+        """mm: a chapa que cabe entre as costas dos perfis duplos do nó de treliça; zero sem elas."""
+        return max((na_calculadora(q)[2] for q in (self.perfis[1], *(b.perfil for b in self.barras))), default=0.0) if self.barras else 0.0
 
     @property
     def calculavel(self) -> bool:
@@ -75,6 +124,7 @@ def lugares(edificio) -> list[Lugar]:
             if todas[i][0] == ps.PILAR:
                 saida.append(_pe(edificio, i, todas))
         apoiados: list[tuple[str, np.ndarray]] = []
+        no_pilar: list[Ponta] = []
         pares = []
         for a, i in enumerate(ids):
             perto = np.nonzero(np.all((baixo[a] - gl.ALEM <= alto) & (baixo <= alto[a] + gl.ALEM), axis=1))[0]
@@ -85,17 +135,25 @@ def lugares(edificio) -> list[Lugar]:
                 if todas[i][0] != ps.PILAR and (x := _na_face(edificio, todas, i, j)) is not None:
                     saida.append(x)
                     apoiados += [(i, np.array(p.o)) for p in x.pontas] or [(i, np.array(x.ponto))]
+                    no_pilar += x.pontas if todas[j][0] == ps.PILAR else ()
                 if a < b and ps.PILAR not in (todas[i][0], todas[j][0]):
                     pares.append((i, j))
         for i, j in pares:
             x = _emenda(edificio, i, j)
             if x is not None and not any(k in (i, j) and math.dist(o, x.ponto) < 0.6 for k, o in apoiados):
                 saida.append(x)
+        # o nó quase simétrico troca de sentido com pouca mudança de ângulo: vale o da ligação que já o tem
+        ja = {tuple(q.pecas) for y in edificio.ligacoes_projeto if y.no == lgp.TRELICA for q in y.lugares}
+        nos = [_virado(x) if x.pecas not in ja and (x.pecas[0], *reversed(x.pecas[1:])) in ja else x for x in _nos_de_trelica(edificio, todas, lidas, ids)]
+        saida = [x for x in saida if not any(len(x.pecas) == 2 and set(x.pecas) <= set(q.pecas) and math.dist(x.ponto, q.ponto) < 0.6 for q in nos)] + nos
+    # a ponta que está num pilar não se liga também à viga que passa por ele
+    saida = [x for x in saida if not (len(x.pecas) == 2 and x.pontas and not x.barras and todas[x.pecas[1]][0] != ps.PILAR and x.no != lgp.EMENDA and all(
+        any(p.peca == q.peca and math.dist(p.o, q.o) < 0.6 and np.dot(p.X, q.X) > 0.9 for q in no_pilar) for p in x.pontas))]
     return sorted(saida, key=lambda x: (round(x.ponto[2], 2), round(x.ponto[1], 2), round(x.ponto[0], 2), x.pecas))
 
 
 def _obra(edificio, tipo: str, pecas):
-    return gl._Obra(edificio, lgm.LigacaoMetalica(tipo=tipo, pecas=list(pecas)))  # noqa: SLF001
+    return gl._Obra(edificio, lgm.LigacaoMetalica(tipo=tipo, pecas=list(pecas)), so_ler=True)  # noqa: SLF001
 
 
 def _t(v) -> tuple:
@@ -140,21 +198,42 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
         return None
     e = es[0]
     viga, apoio = e.q.nome, e.w.nome
-    na_mesa = all(gl._extensao(x.w, x, x.X)[1] <= 1.0 for x in es)  # noqa: SLF001
-    if not all(x.em_pe for x in es):
-        motivo = "apoio em outra viga ou barra"
-    elif not _de_i(viga):
+    na_mesa = {bool(gl._extensao(x.w, x, x.X)[1] <= 1.0) for x in es}  # noqa: SLF001
+    em_pe = {x.em_pe for x in es}
+    no = lgp.VIGA if True not in em_pe else lgp.MESA if na_mesa == {True} else lgp.ALMA
+    niveis = [gl._extensao(x.w, x, x.Z)[1] - 1000 * secao(viga).h / 2 for x in es] if no == lgp.VIGA and _de_i(viga) else [0.0]  # noqa: SLF001
+    if not _de_i(viga):
         motivo = f"{viga}: a calculadora só tem viga de perfil I ou H"
     elif not _de_i(apoio):
-        motivo = f"pilar {apoio}: a calculadora só tem pilar I ou H"
-    elif not na_mesa:
-        motivo = "chega à alma do pilar"
+        motivo = f"{'viga de apoio' if no == lgp.VIGA else 'pilar'} {apoio}: a calculadora só tem apoio de perfil I ou H"
+    elif len(em_pe) > 1 or len(na_mesa) > 1 or max(niveis) - min(niveis) > 1000 * MESMO_NIVEL:
+        motivo = "chega a lugares diferentes do mesmo apoio"
+    elif no == lgp.VIGA and na_mesa == {True}:
+        motivo = "não chega à alma da viga de apoio"
     elif any(abs(x.tan) > TORTA for x in es):
-        motivo = "chega inclinada ao pilar"
+        motivo = f"chega inclinada {'à viga de apoio' if no == lgp.VIGA else 'ao pilar'}"
+    elif no != lgp.MESA and any(abs(float(x.w.R[:, 0] @ (x.Z if x.em_pe else x.Y))) < math.cos(TORTA) for x in es):
+        motivo = "o apoio é inclinado"
     else:
-        motivo = ""
+        motivo = "" if (cabe := cabem(no, viga, apoio, float(round(niveis[0]))))[0] else cabe[1]
     pontas = tuple(_ponta(i, x.o, x.X, x.Z) for x in es)
-    return Lugar((i, j), "" if motivo else lgp.MESA, _t(e.o), (viga, apoio), pontas, motivo)
+    return Lugar((i, j), "" if motivo else no, _t(e.o), (viga, apoio), pontas, motivo, float(round(niveis[0])))
+
+
+@lru_cache(maxsize=4096)
+def cabem(no: str, viga: str, apoio: str, desnivel: float) -> tuple[tuple[str, ...], str]:
+    """(os tipos de ligação que se montam com as medidas usuais, o motivo quando nenhum serve). Na mesa do pilar todos começam."""
+    if no == lgp.MESA:
+        return TIPOS_DO_NO[no], ""
+    servem, motivo = [], ""
+    for tipo in TIPOS_DO_NO[no]:
+        try:
+            p = lt.sugerir(tipo, *(gd.barra(n, x, SO_FORMA) for n, x in (("Viga", viga), ("Pilar", apoio))), apoio=no, desnivel=desnivel)
+            lt.montar(replace(p, casos={"": (0.0,) * 6}))
+            servem.append(tipo)
+        except lmef.LigacaoInvalida as erro:
+            motivo = str(erro)
+    return tuple(servem), motivo
 
 
 def _emenda(edificio, i: str, j: str) -> Lugar | None:
@@ -172,13 +251,253 @@ def _emenda(edificio, i: str, j: str) -> Lugar | None:
     return Lugar((i, j), "" if motivo else lgp.EMENDA, _t(ms[0].o), (a, ""), tuple(_ponta(j, m.o, m.X, m.Z) for m in ms), motivo)
 
 
+# --- os nós de treliça (MET.29h, D-3267) --------------------------------------------------------------------------------------
+def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
+    """As cantoneiras e os perfis U, simples ou duplos, que se encontram no eixo de um perfil I ou de um banzo de dois perfis, do mesmo lado dele: uma
+    chapa de nó para cada lado."""
+    pontas = [(i, q, p, -n) for i in ids if todas[i][0] == ps.BARRA for q in lidas[i][:1] for p, n in gl._pontas(q)]  # noqa: SLF001
+    apoios = [(j, q) for j in ids if todas[j][0] != ps.CHAPA for q in lidas[j] if _de_i(q.nome) or _dupla(q.nome)]
+    das_barras = [x for x in pontas if pf.perfil(x[1].nome).forma in DE_TRELICA and len(lidas[x[0]]) == na_calculadora(x[1].nome)[1]]
+    if not das_barras or not apoios:
+        return []
+    o, a, s0, s1 = (np.array(v) for v in zip(*((q.origem, q.R[:, 0], q.s0, q.s1) for _j, q in apoios)))
+    grupos: list[tuple[str, object, np.ndarray, np.ndarray, list]] = []          # apoio, o prisma dele, o nó, para onde saem as barras e as barras
+    for i, q, p, dentro in das_barras:
+        s = ((p - o) * a).sum(axis=1)
+        longe = np.linalg.norm(p - o - s[:, None] * a, axis=1)
+        for k in np.nonzero((longe < NO_MESMO_PONTO) & (s > s0 - NO_MESMO_PONTO) & (s < s1 + NO_MESMO_PONTO))[0]:
+            j, w = apoios[k]
+            if j == i or _dupla(w.nome) and not s0[k] + SEGUE < s[k] < s1[k] - SEGUE:
+                continue
+            X = dentro - (dentro @ a[k]) * a[k]
+            if np.linalg.norm(X) < math.cos(math.radians(85)):
+                continue                             # segue ao longo dele: é emenda ou peça dobrada
+            X = X / np.linalg.norm(X)
+            meu = next((g for g in grupos if g[0] == j and math.dist(g[2], p) < NO_MESMO_PONTO and g[3] @ X > math.cos(TORTA)), None)
+            if meu is None:
+                grupos.append((j, w, p, X, [(i, q, dentro)]))
+            elif all(i != b[0] for b in meu[4]):     # no encontro de dois lances do pilar o nó está nos dois
+                meu[4].append((i, q, dentro))
+    # a barra de contraventamento ou a terça, fora do plano da treliça, não é a do outro lado
+    dos_dois_lados = lambda g: _dupla(g[1].nome) and any(h[0] == g[0] and math.dist(h[2], g[2]) < NO_MESMO_PONTO and h[3] @ g[3] < -0.5 for h in grupos)  # noqa: E731
+    return [_no_de_trelica(edificio, todas, lidas, pontas, *g, dos_dois_lados(g)) for g in grupos]
+
+
+def _dupla(nome: str) -> bool:
+    return pf.perfil(nome).forma in pf.DE_COSTAS
+
+
+def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos_dois_lados: bool = False) -> Lugar:
+    """`dos_dois_lados`: chegam barras também do outro lado do banzo duplo, e a chapa entre os perfis dele seria a mesma."""
+    subir = w.R[:, 0] if tuple(np.round(w.R[:, 0][::-1], 6)) > (0.0, 0.0, 0.0) else -w.R[:, 0]
+    lados = [_visto_do_no(X, Z, barras) for Z in (subir, -subir)]                 # de cabeça para baixo é o mesmo nó: vale um dos dois, sempre o mesmo
+    Z, deles = max(zip((subir, -subir), lados), key=lambda x: [round(b.angulo) for _i, b, *_ in x[1]])
+    quem, vistas, erros, dirs = zip(*deles)
+    na_mesa, na_alma = abs(float(X @ w.R[:, 2])) > math.cos(TORTA), abs(float(X @ w.R[:, 1])) > math.cos(TORTA)
+    apoio, meus = lt.MESA if na_mesa else lt.ALMA, {i for i, *_ in barras}
+    no_canto = [i for i, _q, p, dentro in pontas if i not in meus and i != j and math.dist(p, no) < NO_CANTO and dentro @ X > 0.3]
+    no_canto += [i for i, qs in lidas.items() if i in todas and todas[i][0] == ps.VIGA and i != j for q in qs for p, n in gl._pontas(q)  # noqa: SLF001
+                 if math.dist(p, no) < NO_CANTO and -n @ X > 0.3]
+    folgas = sorted({t for q in (w.nome, *(b.perfil for b in vistas)) if (t := na_calculadora(q)[2])})
+    if _dupla(w.nome) and not na_mesa:
+        motivo = f"{w.nome}: as barras não chegam no plano das costas {pf.DO_PAR[pf.perfil(w.nome).forma][1]}"
+    elif pf.perfil(w.nome).forma == "2L" and X @ w.R[:, 2] > 0:
+        motivo = f"{w.nome}: as barras chegam pelo lado das mesas do banzo, e a calculadora as espera do outro lado"
+    elif dos_dois_lados:
+        motivo = f"{w.nome}: chegam barras dos dois lados do banzo, e a calculadora só tem a chapa de nó de um lado"
+    elif not (na_mesa or na_alma):
+        motivo = "as barras chegam inclinadas em relação à alma do apoio"
+    elif no_canto:
+        motivo = f"{todas[no_canto[0]][1].nome} chega ao mesmo canto: a calculadora só tem a chapa de nó presa num perfil"
+    elif any(erros):
+        motivo = next(e for e in erros if e)
+    elif len(folgas) > 1:
+        motivo = f"os perfis duplos do nó pedem chapas diferentes: {' e '.join(f'{t:g}' for t in folgas)} mm".replace(".", ",")
+    else:
+        motivo, pe = cabe_a_trelica(w.nome, apoio, tuple(vistas))
+        for k, i in enumerate(quem):
+            motivo = motivo.replace(f"«{k}»", f"«{todas[i][1].nome}»")
+        z = [1000 * float((p - no) @ Z) for q in lidas[j] if abs(float(q.R[:, 0] @ Z)) > 0.9999 for p, _n in gl._pontas(q)]  # noqa: SLF001
+        if not motivo and (pe[0] < min(z) - 1.0 or pe[1] > max(z) + 1.0):
+            motivo = f"a chapa de nó passaria da ponta de {todas[j][1].nome}"
+    perfis = " e ".join(dict.fromkeys(b.perfil for b in vistas)), w.nome
+    Y = np.cross(Z, X)
+    return Lugar((j, *quem), "" if motivo else lgp.TRELICA, _t(no), perfis, tuple(_ponta(i, no, d, np.cross(d, Y)) for i, d in zip(quem, dirs)), motivo,
+                 barras=tuple(vistas), apoio=apoio)
+
+
+def _virado(x: Lugar) -> Lugar:
+    """O mesmo nó visto de cabeça para baixo, como o `lt.Parametros` equivalente."""
+    ultima = next((b.atras for b in reversed(x.barras) if b.pecas == 1), False)
+    barras = [BarraDoNo(b.perfil, -b.angulo + 0.0, pf.perfil(b.perfil).forma in ("L", "2L") and not b.vira, b.pecas == 1 and b.atras != ultima) for b in reversed(x.barras)]
+    pontas = tuple(Ponta(p.peca, p.o, p.X, tuple(-c for c in p.Y), tuple(-c for c in p.Z)) for p in reversed(x.pontas))
+    return replace(x, pecas=(x.pecas[0], *reversed(x.pecas[1:])), perfis=(" e ".join(dict.fromkeys(b.perfil for b in barras)), x.perfis[1]), pontas=pontas, barras=tuple(barras))
+
+
+def mesmas_barras(a: Lugar, b: Lugar) -> bool:
+    """Se o nó de treliça é o mesmo, com os ângulos a até `MESMO_ANGULO`; nos outros, se os perfis são os mesmos."""
+    sem_angulo = lambda x: (x.perfis, x.apoio, [(q.perfil, q.vira, q.atras) for q in x.barras])  # noqa: E731
+    return sem_angulo(a) == sem_angulo(b) and all(abs(p.angulo - q.angulo) <= MESMO_ANGULO for p, q in zip(a.barras, b.barras))
+
+
+def _visto_do_no(X, Z, barras) -> list[tuple[str, BarraDoNo, str, np.ndarray]]:
+    """(barra, como a calculadora a conta, por que não a trata, direção), de cima para baixo. A calculadora põe a chapa no plano XZ."""
+    Y, saida = np.cross(Z, X), []
+    for i, q, d in barras:
+        ang = math.degrees(math.atan2(float(d @ Z), float(d @ X)))
+        n = math.cos(math.radians(ang)) * Z - math.sin(math.radians(ang)) * X
+        u, v, forma = q.R[:, 1], q.R[:, 2], pf.perfil(q.nome).forma
+        encosta, outro = (u, v) if abs(u @ Y) > abs(v @ Y) or forma != "L" else (v, u)               # a aba ou alma que fica na chapa, vista por fora, é −`encosta`
+        erro = "" if abs(encosta @ Y) > math.cos(TORTA) else \
+            f"{q.nome}: gire o perfil para {({'U': 'a alma encostar', 'L': 'a aba encostar'}.get(forma) or f'as costas {pf.DO_PAR[forma][1]} ficarem')} na chapa de nó"
+        # a quina da cantoneira está em −v; as da dupla, em +v
+        vira = forma in ("L", "2L") and (float(outro @ n) > 0) is (forma == "L")
+        saida.append((i, q.nome, ang, vira, None if _dupla(q.nome) else float(encosta @ Y) > 0, erro, d))
+    saida.sort(key=lambda x: (-round(x[2], 1), x[1], x[0]))
+    primeira = next((x[4] for x in saida if x[4] is not None), None)
+    return [(i, BarraDoNo(nome, round(ang, 2) + 0.0, vira, tras not in (None, primeira)), erro, d) for i, nome, ang, vira, tras, erro, d in saida]
+
+
+def diagonais(barras, nomes, aco) -> list[lt.Diagonal]:
+    """As barras do nó como a calculadora as recebe. `aco(perfil)`: o nome do aço."""
+    return [lt.Diagonal(gd.barra(n, b.peca, aco(b.perfil)), b.angulo, pecas=b.pecas, vira=b.vira, atras=b.atras) for n, b in zip(nomes, barras)]
+
+
+def no_da_calculadora(perfil: str, apoio: str, barras, nomes, aco) -> lt.Parametros:
+    """O nó com as medidas usuais. Com perfis duplos, a chapa é a que cabe entre as costas dos dois."""
+    p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", na_calculadora(perfil)[0], aco(perfil)), diagonais=diagonais(barras, nomes, aco), apoio=apoio)
+    if folga := max(na_calculadora(q)[2] for q in (perfil, *(b.perfil for b in barras))):
+        p.t_chapa = folga
+    if _dupla(perfil):                                       # as linhas lançadas se encontram no meio da altura do banzo, e não no centro de gravidade dele
+        p.no_x = 500 * p.pilar.secao.h
+    return p
+
+
+@lru_cache(maxsize=4096)
+def cabe_a_trelica(perfil: str, apoio: str, barras: tuple[BarraDoNo, ...]) -> tuple[str, tuple[float, float]]:
+    """(por que não se monta com as medidas usuais, de onde a onde a chapa se prende ao longo do apoio, em mm do nó)."""
+    try:
+        p = no_da_calculadora(perfil, apoio, barras, map(str, range(len(barras))), lambda _p: SO_FORMA)
+        g = lt.montar(replace(p, casos={"": (0.0,) * len(barras)}))
+        no_apoio = [g.soldas[0].a, g.soldas[0].b] if g.soldas else [q for q in g.peca(lt.CHAPA_DE_NO).poligonos[0] if q[0] <= lt._face(p) + 1e-6]  # noqa: SLF001
+        zs = [1000 * float(q[2]) for q in no_apoio]
+        return "", (min(zs), max(zs))
+    except lmef.LigacaoInvalida as erro:
+        return str(erro), (0.0, 0.0)
+
+
+def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL, todas: bool = False) -> list[tuple[tuple[Lugar, int], tuple[Lugar, int]]]:
+    """Os pares de ocorrências (lugar, qual ponta) que chegam ao mesmo apoio de lados opostos, com os eixos a menos de `desnivel` um do outro (D-3262). Cada ponta
+    faz par uma vez só, a começar pelas mais próximas; com `todas`, com cada uma das que estão perto."""
+    no_apoio: dict[str, list] = defaultdict(list)
+    for x in dos:
+        if x.no in lgp.NO_APOIO:
+            no_apoio[x.pecas[1]] += [(x, k) for k in range(len(x.pontas))]
+    pares = []
+    for pontas in no_apoio.values():
+        perto = []
+        for i, (x, k) in enumerate(pontas):
+            p = x.pontas[k]
+            for j in range(i + 1, len(pontas)):
+                y, m = pontas[j]
+                q = y.pontas[m]
+                if x.no != y.no or sum(c * d for c, d in zip(p.X, q.X)) > -0.9 or \
+                        x.no == lgp.VIGA and abs(sum((c - d) * e for c, d, e in zip(p.o, q.o, p.Y))) > PERTO:
+                    continue
+                if (dz := abs(p.o[2] - q.o[2])) < desnivel:
+                    perto.append((dz, i, j))
+        usadas: set[int] = set()
+        for _dz, i, j in perto if todas else sorted(perto):
+            if todas or not usadas & {i, j}:
+                usadas |= {i, j}
+                pares.append((pontas[i], pontas[j]))
+    return pares
+
+
+# --- vigas opostas de perfis ou níveis diferentes (MET.29d, D-3266) -------------------------------------------------------
+def iguais(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> bool:
+    """Se um detalhe só serve às duas: mesmo perfil e mesmo nível."""
+    return a[0].perfis == b[0].perfis and abs(a[0].pontas[a[1]].o[2] - b[0].pontas[b[1]].o[2]) < MESMO_NIVEL
+
+
+def _topo(a: tuple[Lugar, int]) -> float:
+    return 1000 * a[0].pontas[a[1]].o[2] + 500 * secao(a[0].perfis[0]).h
+
+
+@dataclass(frozen=True)
+class DoisLados:
+    """O que as duas vigas opostas têm de diferente: perfil e desnível, este como a calculadora o conta (`Parametros.desnivel`)."""
+    perfis: tuple[str, str]
+    desniveis: tuple[float, float]
+
+    def combina(self, outro: DoisLados) -> bool:
+        return self.perfis == outro.perfis and all(abs(a - b) <= 1000 * MESMO_NIVEL for a, b in zip(self.desniveis, outro.desniveis))
+
+
+def _dois_lados(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> DoisLados:
+    na_viga = a[0].no == lgp.VIGA
+    return DoisLados((a[0].perfis[0], b[0].perfis[0]), (a[0].desnivel, b[0].desnivel) if na_viga else (0.0, float(round(_topo(a) - _topo(b)))))
+
+
+def lados(dos: list[Lugar], ja: dict[tuple, int] | None = None) -> tuple[dict[tuple, int], DoisLados | None]:
+    """(o lado de cada lugar, o que os lados têm de diferente). Com um detalhe só, tudo é lado 0. Senão, todo lugar tem de ter a viga oposta em `dos`, e todos os
+    pares têm de ser iguais entre si. O lado 0 é o da viga mais alta, ou o que `ja` disser."""
+    um_so = len({x.iguais for x in dos}) == 1 and max(x.desnivel for x in dos) - min(x.desnivel for x in dos) <= 1000 * MESMO_NIVEL
+    pares = opostas(dos, MESMO_PAINEL)
+    try:
+        if um_so and all(iguais(a, b) for a, b in pares):
+            return {x.pecas: 0 for x in dos}, None
+        return _dividir(dos, pares, ja or {})
+    except lmef.LigacaoInvalida:
+        if um_so:                                    # mesmos perfis: o detalhe serve a todos, e a conta das duas juntas fica com o aviso
+            return {x.pecas: 0 for x in dos}, None
+        raise
+
+
+def _dividir(dos, pares, ja) -> tuple[dict[tuple, int], DoisLados]:
+    lado: dict[tuple, int] = {}
+    achados: list[DoisLados] = []
+    alto = lambda q: (secao(q[0].perfis[0]).h, q[0].perfis[0], round(_topo(q)))  # noqa: E731
+    vira = None
+    for a, b in pares:
+        a, b = sorted((a, b), key=alto, reverse=True)
+        if vira is None and (a[0].pecas in ja or b[0].pecas in ja):
+            vira = ja.get(a[0].pecas, 1 - ja.get(b[0].pecas, 1)) == 1
+        achados.append((a, b))
+    for a, b in achados:
+        for x, k in ((a[0], int(bool(vira))), (b[0], 1 - int(bool(vira)))):
+            if lado.setdefault(x.pecas, k) != k:
+                raise lmef.LigacaoInvalida("a mesma viga está nos dois lados, com vigas opostas diferentes")
+    if len(lado) != len(dos):
+        raise lmef.LigacaoInvalida("só nós do mesmo tipo e com os mesmos perfis recebem o mesmo detalhe, a não ser as duas vigas opostas de um apoio")
+    tipos = [_dois_lados(b, a) if vira else _dois_lados(a, b) for a, b in achados]
+    if not all(tipos[0].combina(q) for q in tipos) or len({(x.no, x.perfis[1]) for x in dos}) != 1:
+        raise lmef.LigacaoInvalida("os pares de vigas opostas não têm todos os mesmos perfis e desníveis")
+    return lado, tipos[0]
+
+
+@lru_cache(maxsize=4096)
+def juntas_montam(no: str, tipo: str, apoio: str, d: DoisLados) -> bool:
+    """Se as duas vigas cabem na mesma conta, com as medidas usuais."""
+    a, b, q = (gd.barra(n, x, SO_FORMA) for n, x in (("Viga", d.perfis[0]), ("Viga", d.perfis[1]), ("Pilar", apoio)))
+    try:
+        p = replace(lt.sugerir(tipo, a, q, apoio=no, desnivel=d.desniveis[0]), casos={"": (0.0,) * 6})
+        g = lt.montar(lt.sugerir_outra(p, b, d.desniveis[1]))
+        for x in g.parafusos:
+            lmef.pontas_do_parafuso(g, x)            # a porca não pode bater na outra ligação
+    except lmef.LigacaoInvalida:
+        return False
+    return True
+
+
 # --- os esforços --------------------------------------------------------------------------------------------------------
 @dataclass
 class Demanda:
     """Os esforços de um lugar: uma linha por combinação e ocorrência, em kN e kN·m."""
     nomes: list[str]
-    valores: np.ndarray                              # n × (N, Vy, Vz, Mx, My, Mz)
+    valores: np.ndarray                              # n × (N, Vy, Vz, Mx, My, Mz) ou, no nó de treliça, n × a normal de cada barra
     rotulada: bool = False                           # a barra do pórtico não leva momento à ponta
+    ponta: np.ndarray | None = None                  # de qual ocorrência do lugar é cada linha; nada = só há uma
 
     def __len__(self) -> int:
         return len(self.nomes)
@@ -201,10 +520,12 @@ class Esforcos:
         lidos = [self._na_ponta(p) for p in x.pontas]
         if not lidos or any(q is None for q in lidos):
             return None
-        valores, rotulada = np.concatenate([q[1] for q in lidos]), x.no == lgp.MESA and all(q[2] for q in lidos)
-        if rotulada:                                 # a rótula do pórtico está no eixo do pilar; a da ligação, na face dele (D-3260)
+        if x.no == lgp.TRELICA:
+            return _juntas([q[:2] for q in lidos])
+        valores, rotulada = np.concatenate([q[1] for q in lidos]), x.no in lgp.NO_APOIO and all(q[2] for q in lidos)
+        if rotulada:                                 # a rótula do pórtico está no eixo do apoio; a da ligação, na face dele (D-3260)
             valores[:, 3:] = 0.0
-        return Demanda([n for q in lidos for n in q[0]], valores, rotulada)
+        return Demanda([n for q in lidos for n in q[0]], valores, rotulada, np.repeat(np.arange(len(lidos)), [len(q[0]) for q in lidos]))
 
     def _na_ponta(self, p: Ponta) -> tuple[list[str], np.ndarray, bool] | None:
         """(combinações, esforços, se a ponta é rotulada)."""
@@ -236,6 +557,19 @@ class Esforcos:
         return list(self.v._nomes_da(k)), np.column_stack([F, M]) @ np.kron(np.eye(2), np.array([p.X, p.Y, p.Z]).T), rotulada  # noqa: SLF001
 
 
+def _juntas(lidos: list[tuple[list[str], np.ndarray]]) -> Demanda:
+    """A normal de todas as barras do nó na mesma combinação. Cortante e momento na ponta delas não entram (D-3267)."""
+    das_barras = []
+    for nomes, v in lidos:
+        vezes, dela = Counter(), {}
+        for nome, n in zip(nomes, v[:, 0]):
+            dela[nome, vezes[nome]] = n
+            vezes[nome] += 1
+        das_barras.append(dela)
+    todas = list(dict.fromkeys(q for dela in das_barras for q in dela))
+    return Demanda([n for n, _k in todas], np.array([[float(_na_combinacao(dela, *q)) for dela in das_barras] for q in todas]))
+
+
 def na_secao(esforcos: np.ndarray, estacoes, barra: str, t: float, para_dentro: float) -> np.ndarray:
     """(N, Vy, Vz, T, My, Mz) de cada combinação em `t` (m) da barra, entre as estações. Normal, cortante e torção variam em linha reta; o momento
     ganha a parábola que a carga distribuída pede (dMy/dx = Vz, dMz/dx = −Vy). Em cima de uma carga concentrada, vale o lado para dentro da
@@ -265,6 +599,11 @@ def resistencias(perfil: str, fy: float) -> np.ndarray:
     return np.array([n, 0.6 * 2 * s.b * s.tf * k, 0.6 * s.h * s.tw * k, mz, mx, mz])
 
 
+def normais(barras) -> np.ndarray:
+    """kN: a plastificação de cada barra (perfil, aço) do nó de treliça, só para comparar esforços."""
+    return np.array([secao(perfil).area * 1000 * buscar_aco(aco).fy / GAMA for perfil, aco in barras])
+
+
 def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float = 0.005) -> dict[str, tuple[float, ...]]:
     """Os casos que governam, entre todas as combinações e lugares: os extremos de cada esforço e das somas que carregam as mesas e os parafusos.
     Sai o caso que outro cobre em todos os esforços, com o mesmo sinal; na compressão, só o de mesma compressão, porque ela alivia parafusos e
@@ -273,7 +612,104 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     if not quem:
         return {}
     v = np.concatenate([d.valores for d in demandas.values()])
-    u = np.where(np.abs(v / rd) < 1e-6, 0.0, v / rd)
+    u = _relativos(v, rd)
+    achados = _governam(_alvos(v, u, rd, minimo), u, minimo)
+    ficam: list[int] = []
+    for k in achados:
+        if not any(_cobre(u[q], u[k], minimo) for q in ficam):
+            ficam.append(k)
+    return dict(zip(titulos([quem[k][1] if len(demandas) == 1 else f"{quem[k][1]}, {quem[k][0]}" for k in ficam]), map(_caso, v[ficam])))
+
+
+def casos_da_trelica(demandas: dict[str, Demanda], rd: np.ndarray, angulos, minimo: float = 0.005) -> dict[str, tuple[float, ...]]:
+    """Os casos que governam no nó de treliça: a maior tração e a maior compressão de cada barra e as maiores somas ao longo do apoio e para fora dele,
+    que são o que a solda leva. Sai o caso que outro cobre em tudo isso, com o mesmo sinal."""
+    quem = [(lugar, nome) for lugar, d in demandas.items() for nome in d.nomes]
+    if not quem:
+        return {}
+    v = np.concatenate([d.valores for d in demandas.values()])
+    a = np.radians(np.asarray(angulos, float))
+    somas = np.column_stack([v @ np.cos(a), v @ np.sin(a)]) / float(np.max(rd))
+    u = np.hstack([_relativos(v, rd), np.where(np.abs(somas) < 1e-6, 0.0, somas)])
+    alvos = [s * c for c in u.T for s in (1, -1)] + [np.abs(u[:, :-2]).sum(axis=1), np.hypot(u[:, -1], u[:, -2])]
+    ficam: list[int] = []
+    for k in _governam(alvos, u, minimo):
+        if not any(np.all((np.abs(u[k]) <= minimo) | (np.sign(u[k]) == np.sign(u[q])) & (np.abs(u[k]) <= np.abs(u[q]) + minimo)) for q in ficam):
+            ficam.append(k)
+    return dict(zip(titulos([quem[k][1] if len(demandas) == 1 else f"{quem[k][1]}, {quem[k][0]}" for k in ficam]), map(_caso, v[ficam])))
+
+
+def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, minimo: float = 0.005, rd_da_outra: np.ndarray | None = None,
+                         do_outro_lado=(), na_alma: bool = False) -> tuple[dict[str, tuple], dict[str, tuple]]:
+    """Os casos que governam quando há viga dos dois lados do pilar: (os da viga, os da oposta na mesma combinação). `pares`: ((lugar, ponta), (lugar,
+    ponta)) opostas. Além do que carrega cada lado, entra o que carrega o painel da alma do pilar: a diferença entre os momentos, porque X de cada
+    viga sai do nó e momentos iguais se equilibram (D-3262). A ponta sem par vai com a oposta descarregada.
+    Com detalhes diferentes, `rd_da_outra` é a do perfil do lado 1 e `do_outro_lado`, os lugares dele, que vêm em segundo nos pares. `na_alma`: os parafusos podem
+    atravessar a alma do apoio e levar os cortantes das duas."""
+    trocam, rd_b = rd_da_outra is None, rd if rd_da_outra is None else rd_da_outra
+    linhas: list[tuple[str, str, np.ndarray, np.ndarray]] = []
+    por_ponta: dict[tuple, dict[tuple[str, int], np.ndarray]] = {}
+    for lugar, d in demandas.items():
+        vezes = Counter()
+        for nome, v, k in zip(d.nomes, d.valores, d.ponta if d.ponta is not None else [0] * len(d)):
+            por_ponta.setdefault((lugar, int(k)), {})[nome, vezes[nome, int(k)]] = v         # a peça de pilar treliçado repete as combinações
+            vezes[nome, int(k)] += 1
+    com_par = set()
+    for a, b in pares:
+        um, outro = por_ponta.get(a, {}), por_ponta.get(b, {})
+        com_par |= {a, b}
+        linhas += [(q[0], a[0] if a[0] == b[0] else f"{a[0]} e {b[0]}", _na_combinacao(um, *q), _na_combinacao(outro, *q)) for q in {**um, **outro}]
+    linhas += [(nome, a[0], *((np.zeros(6), v) if a[0] in do_outro_lado else (v, np.zeros(6)))) for a, dela in por_ponta.items() if a not in com_par
+               for (nome, _vez), v in dela.items()]
+    if not linhas:
+        return {}, {}
+    va, vb = (np.array([x[k] for x in linhas]) for k in (2, 3))
+    ua, ub = _relativos(va, rd), _relativos(vb, rd_b)
+    # o painel corta com M/z de cada viga: com alturas diferentes, valem a diferença dos momentos e a das forças nas mesas
+    paineis, total = ((va[:, 4] - vb[:, 4]) / max(rd[4], rd_b[4]), ua[:, 4] - ub[:, 4]), np.hstack([ua, ub])
+    juntos = [s * (va[:, 2] + vb[:, 2]) / max(rd[2], rd_b[2]) for s in (1, -1)] if na_alma else []
+    achados = _governam([*_alvos(va, ua, rd, minimo), *_alvos(vb, ub, rd_b, minimo), *(s * q for q in paineis for s in (1, -1)), *juntos], total, minimo)
+
+    def cobre(q: int, k: int) -> bool:
+        """Também com os lados trocados, quando o detalhe é o mesmo nos dois."""
+        return any(_cobre(x[q], ua[k], minimo) and _cobre(y[q], ub[k], minimo) and all(abs(e[k]) <= minimo or s * e[q] * e[k] > 0 and abs(e[k]) <= abs(e[q]) + minimo
+                                                                                      for e in paineis)
+                   for x, y, s in (((ua, ub, 1), (ub, ua, -1)) if trocam else ((ua, ub, 1),)))
+    ficam: list[int] = []
+    for k in achados:
+        if not any(cobre(q, k) for q in ficam):
+            ficam.append(k)
+    nomes = titulos([linhas[k][0] if len(demandas) == 1 else f"{linhas[k][0]}, {linhas[k][1]}" for k in ficam])
+    return dict(zip(nomes, map(_caso, va[ficam]))), dict(zip(nomes, map(_caso, vb[ficam])))
+
+
+def _na_combinacao(dela: dict, nome: str, vez: int) -> np.ndarray:
+    """Os esforços na combinação `nome`; a peça que não recebe a sucção local fica com os da mesma combinação sem ela."""
+    base = nome.removesuffix(ve.LOCAL)
+    return next(dela[q] for q in ((nome, vez), (nome, 0), (base, vez), (base, 0)) if q in dela)
+
+
+def _relativos(v: np.ndarray, rd: np.ndarray) -> np.ndarray:
+    return np.where(np.abs(v / rd) < 1e-6, 0.0, v / rd)
+
+
+def _caso(v) -> tuple[float, ...]:
+    return tuple(round(float(x), 3) + 0.0 for x in v)
+
+
+def titulos(bases: list[str]) -> list[str]:
+    """Os nomes, com (2), (3)… nos repetidos."""
+    feitos: list[str] = []
+    for base in bases:
+        titulo, j = base, 2
+        while titulo in feitos:
+            titulo, j = f"{base} ({j})", j + 1
+        feitos.append(titulo)
+    return feitos
+
+
+def _alvos(v: np.ndarray, u: np.ndarray, rd: np.ndarray, minimo: float) -> list[np.ndarray]:
+    """O que cada caso carrega em uma viga: governa o maior de cada linha."""
     n, vy, vz, mx, my, mz = u.T
     alvos = [sinal * c for c in (n, vy, vz, mx, my, mz) for sinal in (1, -1)]
     alvos += [sn * n + sm * my for sn in (1, -1) for sm in (1, -1)]                                        # as mesas
@@ -283,23 +719,14 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     alvos += [2 * n + np.abs(my), 2 * n + np.abs(mz), 2 * n + np.abs(my) + np.abs(mz)]
     corte = np.hypot(v[:, 1], v[:, 2])               # kN: com pouca compressão falta atrito na base, e o parafuso não se alivia
     alvos += [corte / rd[2] + n, (corte + 0.3 * v[:, 0]) / rd[2], np.where(corte > minimo * rd[2], corte / np.maximum(-v[:, 0], 1.0), 0.0)]
+    return alvos
+
+
+def _governam(alvos: list[np.ndarray], u: np.ndarray, minimo: float) -> list[int]:
     achados = list(dict.fromkeys(int(a.argmax()) for a in alvos if a.max() > minimo))
     if not achados:
         achados = [int(np.abs(u).sum(axis=1).argmax())]
-    achados.sort(key=lambda k: -float(np.abs(u[k]).sum()))
-    ficam: list[int] = []
-    for k in achados:
-        if not any(_cobre(u[q], u[k], minimo) for q in ficam):
-            ficam.append(k)
-    casos: dict[str, tuple[float, ...]] = {}
-    for k in ficam:
-        lugar, nome = quem[k]
-        base = nome if len(demandas) == 1 else f"{nome}, {lugar}"
-        titulo, j = base, 2
-        while titulo in casos:
-            titulo, j = f"{base} ({j})", j + 1
-        casos[titulo] = tuple(round(float(x), 3) + 0.0 for x in v[k])
-    return casos
+    return sorted(achados, key=lambda k: -float(np.abs(u[k]).sum()))
 
 
 def _cobre(maior: np.ndarray, menor: np.ndarray, folga: float) -> bool:
@@ -316,6 +743,8 @@ class Grupo:
     perfis: tuple[str, str]
     lugares: list[Lugar]
     demandas: list[Demanda] = field(default_factory=list)
+    lados: dict[tuple, int] = field(default_factory=dict)            # peças → lado, com `diferentes`
+    diferentes: DoisLados | None = None
 
 
 def envoltoria(d: Demanda, rd: np.ndarray) -> np.ndarray:
@@ -326,21 +755,74 @@ def envoltoria(d: Demanda, rd: np.ndarray) -> np.ndarray:
 
 def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tolerancia: float = SEMELHANTES) -> list[Grupo]:
     """Os lugares de mesmo tipo e mesmos perfis, juntos enquanto nenhum fica mais que `tolerancia` abaixo da envoltória do grupo. Sem pórtico, só pelos
-    perfis."""
-    familias: dict[tuple, list] = defaultdict(list)
+    perfis. As vigas dos dois lados do apoio ficam sempre juntas, na mesma conta (D-3262), também com perfis ou níveis diferentes (D-3266)."""
+    itens = {}
     for x in dos:
-        if not x.calculavel:
-            continue
-        d = esforcos.no_lugar(x) if esforcos is not None else None
-        rd = resistencias(x.perfis[x.no == lgp.BASE], buscar_aco(aco_do_perfil(projeto, edificio, x.perfis[x.no == lgp.BASE])).fy)
-        env = envoltoria(d, rd) if d is not None and len(d) else np.zeros(12)
-        familias[(x.no, tipo_de_partida(x, d), x.perfis, d is None)].append((x, d, env))
+        if x.calculavel:
+            d = esforcos.no_lugar(x) if esforcos is not None else None
+            if x.no == lgp.TRELICA:
+                rd = normais([(b.perfil, aco_do_perfil(projeto, edificio, b.perfil)) for b in x.barras])
+            else:
+                perfil = x.perfis[x.no == lgp.BASE]
+                rd = resistencias(perfil, buscar_aco(aco_do_perfil(projeto, edificio, perfil)).fy)
+            itens[x.pecas] = x, d, envoltoria(d, rd) if d is not None and len(d) else np.zeros(2 * len(rd))
+    familias: dict[tuple, list] = defaultdict(list)
+    for bloco, lado, dif in _blocos([x for x, _d, _e in itens.values()], lambda x: tipo_de_partida(x, itens[x.pecas][1])):
+        deles = [itens[x.pecas] for x in bloco]
+        tipos = [tipo_de_partida(x, d) for x, d, _e in deles]
+        tipo = tipo_do_par(bloco[0].no, tipos, bloco[0].perfis[1], dif) if dif else mais_rigido(bloco[0].no, tipos)
+        env = [np.max([e for x, _d, e in deles if lado[x.pecas] == k], axis=0) for k in ((0, 1) if dif else (0,))]
+        um = next(x for x in bloco if not lado[x.pecas])
+        familias[(um.no, tipo, um.iguais, um.desnivel, dif, any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
-    for (no, tipo, perfis, _sem), itens in familias.items():
-        for juntos in _juntar([env for *_x, env in itens], tolerancia):
-            deles = [itens[k] for k in juntos]
-            saida.append(Grupo(no, tipo, perfis, [x for x, _d, _e in deles], [d for _x, d, _e in deles if d is not None]))
+    for (no, tipo, (_no, perfis, *_), _nivel, dif, _sem), blocos in familias.items():
+        for juntos in _juntar([e for _b, _l, e in blocos], tolerancia):
+            meus = {x.pecas: lado[x.pecas] for k in juntos for bloco, lado, _e in (blocos[k],) for x in bloco}
+            deles = [q for pecas, q in itens.items() if pecas in meus]
+            saida.append(Grupo(no, tipo, perfis, [x for x, _d, _e in deles], [d for _x, d, _e in deles if d is not None], meus, dif))
     return sorted(saida, key=lambda g: (lgp.NOS.index(g.no) if g.no != lgp.BASE else -1, g.perfis, min(tuple(reversed(x.ponto)) for x in g.lugares)))
+
+
+def mais_rigido(no: str, tipos) -> str:
+    """O tipo que serve às duas vigas opostas: basta uma com momento para a ligação das duas começar pelo que o leva."""
+    return min(tipos, key=TIPOS_DO_NO[no].index)
+
+
+def tipo_do_par(no: str, tipos, apoio: str, dif: DoisLados) -> str:
+    """O primeiro tipo, a partir do mais rígido deles, em que as duas vigas diferentes cabem juntas; vazio quando em nenhum."""
+    todos = TIPOS_DO_NO[no]
+    return next((t for t in todos[todos.index(mais_rigido(no, tipos)):] if juntas_montam(no, t, apoio, dif)), "")
+
+
+def _blocos(dos: list[Lugar], tipo) -> list[tuple[list[Lugar], dict[tuple, int], DoisLados | None]]:
+    """Os lugares que não se separam, pelas vigas opostas: (lugares, lado de cada um, o que os lados têm de diferente)."""
+    pares, onde = opostas(dos, MESMO_PAINEL), {x.pecas: k for k, x in enumerate(dos)}
+    ligados = lambda quais: _ligados(len(dos), [(onde[a[0].pecas], onde[b[0].pecas]) for a, b in quais])  # noqa: E731
+    mesmos = [(a, b) for a, b in pares if iguais(a, b)]
+    presos, saida, feitos = {x.pecas for par in mesmos for x, _k in par}, [], set()
+    for ks in ligados([par for par in pares if not iguais(*par) and not presos & {x.pecas for x, _k in par}]):
+        bloco = [dos[k] for k in ks]
+        if len(bloco) == 1:
+            continue
+        try:
+            lado, dif = lados(bloco)
+        except lmef.LigacaoInvalida:
+            continue
+        if dif is not None and tipo_do_par(bloco[0].no, map(tipo, bloco), bloco[0].perfis[1], dif):
+            saida.append((bloco, lado, dif))
+            feitos |= set(ks)
+    for ks in ligados(mesmos):
+        if not feitos & set(ks):
+            saida.append(([dos[k] for k in ks], {dos[k].pecas: 0 for k in ks}, None))
+    return sorted(saida, key=lambda b: onde[b[0][0].pecas])
+
+
+def _ligados(n: int, pares) -> list[list[int]]:
+    bloco = list(range(n))
+    for a, b in pares:
+        velho, novo = bloco[b], bloco[a]
+        bloco = [novo if q == velho else q for q in bloco]
+    return [[k for k, q in enumerate(bloco) if q == b] for b in dict.fromkeys(bloco)]
 
 
 def _juntar(envs: list[np.ndarray], tolerancia: float) -> list[list[int]]:
@@ -359,7 +841,9 @@ def _juntar(envs: list[np.ndarray], tolerancia: float) -> list[list[int]]:
 
 def tipo_de_partida(x: Lugar, d: Demanda | None) -> str:
     """A ponta rotulada no pórtico começa pela chapa simples na alma; a que tem momento, pela chapa de topo."""
-    return lt.CHAPA_SIMPLES if d is not None and d.rotulada else TIPOS_DO_NO[x.no][0]
+    if d is not None and d.rotulada:
+        return lt.CHAPA_SIMPLES
+    return cabem(x.no, *x.perfis, x.desnivel)[0][0] if x.no in lgp.NO_APOIO else TIPOS_DO_NO[x.no][0]
 
 
 def aco_do_perfil(projeto, edificio, perfil: str) -> str:

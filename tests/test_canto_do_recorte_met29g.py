@@ -1,0 +1,159 @@
+"""MET.29g: o canto de dentro do recorte da viga, arredondado no 3D, na prancha e no CNC (D-3263).
+
+Oráculo: geometria à mão, em mm, com as seções do catálogo: W 200 × 15,0 (d 200, bf 100, tw 4,3, tf 5,2) apoiada na W 310 × 38,7 (tw 5,8). O arco
+de raio r deixa no canto a área r² − πr²/4 da alma, que o canto vivo tiraria."""
+import math
+
+import numpy as np
+import pytest
+from test_macros_de_ligacao_met28 import fazer, galpao
+
+from estructo.aco import cnc_dstv as nc
+from estructo.aco import cnc_pecas as cp
+from estructo.aco import conjuntos_soldados as cs
+from estructo.aco import fabricacao as fb
+from estructo.aplicacoes import metalica_folha as mf
+from estructo.geometria import canto_do_recorte as cr
+from estructo.geometria.solidos_metalicos import das_vigas
+from estructo.modelo import comandos as cm
+from estructo.modelo import ligacoes_modelo as lgm
+
+LADO_A_LADO = {"recorte_cima": 35.0, "recorte_baixo": 30.0, "recorte_comprimento": 90.0, "linhas": 1, "altura": 80.0}
+
+
+@pytest.fixture
+def g():
+    return galpao()
+
+
+def _peca(g):
+    [p] = [p for m in fb.fabricacao(g.e).vigas for p in m.pecas if p.elemento_id == g.v3.id]
+    return p
+
+
+def _da_macro(p) -> float:
+    """O s em que acabam os recortes da ponta da macro, no começo da peça."""
+    [fim] = {round(r[1], 6) for r in p.recortes if r[4] == 20.0}
+    assert fim < p.comprimento / 2
+    return fim
+
+
+def _volume(g) -> float:
+    return sum(s.volume for s in das_vigas(g.e, {g.v3.id})[g.v3.id])
+
+
+def _fechada(s) -> bool:
+    """Cada lado de triângulo aparece uma vez em cada sentido."""
+    lados = {}
+    for a, b, c in s.triangulos:
+        for x, y in ((a, b), (b, c), (c, a)):
+            lados[x, y] = lados.get((x, y), 0) + 1
+    return all(n == 1 and lados.get((y, x)) == 1 for (x, y), n in lados.items())
+
+
+@pytest.mark.parametrize("cortes, comprimento, raio", [
+    ([(40.0, 5.2)], 80.0, 20.0), ([(20.0, 5.2)], 80.0, 10.0), ([(40.0, 5.2), (20.0, 9.0)], 80.0, 10.0),      # 34,8 → 20; 14,8 → 10; 11 → 10
+    ([(40.0, 5.2)], 18.0, 10.0), ([(8.0, 5.2)], 80.0, 0.0), ([], 80.0, 0.0), ([(0.0, 5.2)], 80.0, 0.0)])     # 18 − 5 = 13 → 10; 2,8 → vivo
+def test_raio_sugerido(cortes, comprimento, raio):
+    assert cr.raio_que_cabe(cortes, comprimento) == raio
+
+
+def test_no_3d_o_arco_deixa_a_alma_no_canto(g):
+    """Dois recortes, em cima e embaixo, com raio de 20: sobram 2 · (400 − 100π) · 4,3 = 738 mm³ de aço a mais que com os cantos vivos."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=0.0, **LADO_A_LADO)
+    vivo = _volume(g)
+    g.h.desfazer()
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    [s] = das_vigas(g.e, {g.v3.id})[g.v3.id]
+    # em lados, o arco fica até 3 % para dentro do vazio
+    assert 1e9 * (_volume(g) - vivo) == pytest.approx(2 * (400 - 100 * math.pi) * 4.3, rel=0.03)
+    assert _fechada(s)
+    # os vértices do arco a 20 mm do centro dele, 20 antes do fim do recorte (90 + 2,9 da alma) e 20 acima da borda da alma
+    v = 1000 * np.array(s.vertices)
+    topo = v[:, 2].max()
+    no_arco = v[(v[:, 1] > 73.0) & (v[:, 1] < 92.8) & (v[:, 2] > topo - 100)]
+    centro = np.array([92.9 - 20.0, topo - 35.0 + 20.0])
+    assert len(no_arco) == 2 * (cr.LADOS - 1) and np.linalg.norm(no_arco[:, 1:] - centro, axis=1) == pytest.approx(20.0, abs=0.01)
+
+
+def test_o_raio_vai_a_fabricacao_e_a_prancha(g):
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    p = _peca(g)
+    # na outra ponta, sem ligação do modelo, o recorte típico de 20 leva o raio de 10 que cabe
+    assert sorted((round(r[3] - r[2], 3), r[4]) for r in p.recortes) == [(20.0, 10.0), (30.0, 20.0), (35.0, 20.0)]
+    fim = _da_macro(p)
+    # nenhuma linha chega ao canto vivo, e as do arco estão a 20 mm do centro
+    linhas = [(a, b) for a, b, *_x in mf._arestas(p)]
+    assert not any(math.dist((q[0], q[2]), (fim, 65.0)) < 5.0 for ab in linhas for q in ab)
+    meio = [q for ab in linhas for q in ab if fim - 19.9 < q[0] < fim - 0.1 and q[2] > 0]
+    assert meio and all(math.dist((q[0], q[2]), (fim - 20.0, 85.0)) == pytest.approx(20.0) for q in meio)
+    # a peça igual com outro raio é outra marca; virada de ponta a ponta, a mesma
+    from dataclasses import replace
+    assert p._chave() != replace(p, recortes=tuple((*r[:4], 10.0) for r in p.recortes))._chave()
+    assert p._virado(1)._virado(1)._chave() == p._chave() and len(cs.faces_do_perfil(p._virado(1))) == len(cs.faces_do_perfil(p))
+
+
+def test_no_cnc_o_canto_e_um_arco(g):
+    """O contorno da alma, da borda cortada (y = 200 − 35 e 30) ao fim do recorte: um arco de raio 20 em cada canto, sem furo de canto."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    p = _peca(g)
+    peca, avisos = cp.do_perfil("VG1", p.perfil, p.aco, cs.faces_do_perfil(p))
+    assert not avisos
+    [alma] = [c for c in peca.contornos if c.face == "v"]
+    fim = _da_macro(p) - p.s0
+    pontos = {(round(q.x, 1), round(q.y, 1)): (round(q.raio, 1), q.marca) for q in alma.pontos}
+    no_comeco = fim if any(abs(q.x - fim) < 0.1 for q in alma.pontos) else peca.comprimento - fim
+    sentido = 1 if no_comeco < peca.comprimento / 2 else -1
+    antes = round(no_comeco - 20 * sentido, 1)
+    dentro = round(no_comeco, 1)
+    # y do arquivo a partir do fundo da viga; a peça pode sair virada, com o alto para cima
+    for a, b in (((antes, 165.0), (dentro, 185.0)), ((antes, 30.0), (dentro, 10.0))):
+        assert a in pontos and b in pontos
+        assert sorted((abs(pontos[a][0]), abs(pontos[b][0]))) == [0.0, 20.0]
+    arcos = [q.raio for q in alma.pontos if q.raio]
+    assert sorted(arcos) == pytest.approx([-20.0, -20.0, -10.0], abs=0.05)  # reentrantes; o de 10, da ponta típica
+    assert not any(q.marca for q in alma.pontos)
+    assert "-20.00" in nc.escrever(peca)
+
+
+def test_raio_zero_deixa_o_canto_vivo_e_o_que_nao_cabe_se_recusa(g):
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=0.0)
+    assert x.recortes[0][5] == 0.0 and _peca(g).recortes[0][4] == 0.0
+    g.h.desfazer()
+    # 20 − 5,2 = 14,8 mm entre a borda da alma e a mesa
+    with pytest.raises(cm.ComandoRecusado, match="14 mm"):
+        fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=15.0)
+
+
+def test_projeto_gravado_sem_o_raio_abre_com_o_canto_vivo(g):
+    [x] = fazer(g, lgm.SIMPLES, g.v3, g.v1)
+    com_raio = _volume(g)
+    x.recortes = [r[:5] for r in x.recortes]
+    assert _peca(g).recortes[0][4] == 0.0 and _volume(g) < com_raio
+    lgm.transladar(x, 0.0, 0.0)
+    assert len(x.recortes[0]) == 5
+
+
+def test_as_pecas_com_o_canto_nao_se_abrem_no_perfil_u(g):
+    """No U a alma fica num lado só: o canto arredondado encosta nela, com a espessura dela."""
+    g.v3.perfil = "U 200 × 50 × 3,00"
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    [s] = das_vigas(g.e, {g.v3.id})[g.v3.id]
+    assert _fechada(s)
+    from estructo.modelo import perfis_metalicos as pf
+    p = _peca(g)
+    secao = [(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(p.perfil))]
+    for _arco, (a, b) in cs.cantos_do_recorte(p, secao):
+        assert b - a == pytest.approx(3.0)
+
+
+@pytest.mark.parametrize("macro", [False, True])
+def test_no_cnc_o_ue_recortado_sai_com_os_arcos(g, macro):
+    """Ue 200 × 75 × 25 × 3,00: na ponta típica o recorte de 20 deixa 20 − 3 = 17 mm até a mesa, onde cabe um raio de 15; na da macro, o de 20."""
+    from estructo.aplicacoes import exportar_cnc as ec
+    g.v3.perfil = "Ue 200 × 75 × 25 × 3,00"
+    if macro:
+        fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **LADO_A_LADO)
+    [x] = [x for x in ec.linhas(g.e) if x.descricao.startswith("Ue 200")]
+    [alma] = [c for c in x.peca.contornos if c.face == "h"]
+    assert sorted(q.raio for q in alma.pontos if q.raio) == pytest.approx([-20.0, -20.0, -15.0] if macro else [-15.0, -15.0], abs=0.05)

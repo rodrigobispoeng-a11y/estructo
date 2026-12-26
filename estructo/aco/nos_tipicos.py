@@ -31,6 +31,7 @@ NO_ESQUADRO = 0.3                # seno: daí para baixo `trechos_da_barra` cort
 RASANTE = 0.99                   # o mesmo na treliça baixa: até 8° a diagonal ainda se corta na face do banzo
 NA_CHAPA = ("Banzo", "Banzo inferior", "Viga de cobertura", "Barra")         # as barras que recebem um contraventamento
 DE_ABA = ("L", "U", "Ue")        # têm uma face para encostar no calço, com as duas abas ou a alma ao alcance do parafuso
+DE_DOIS = "perfil duplo: crie o nó pela macro «Chapa de nó»"          # a chapa vai entre os dois (D-3268), ou no caixão, que não é tubo
 DESCE = "a ponta desce até a chapa de base: suba o nó no pilar"
 NO_CHUMBADOR = "a chapa de nó ou a barra bate no chumbador: suba o nó no pilar"
 ALEM = 0.005                     # m além da ponta, para o corte levar a barra até o fim
@@ -85,7 +86,9 @@ class _Montagem:
             self.de[q.id].append(q)
         self.pares: list[tuple] = []
         self.prontas = _prontas(original)
-        self.lado: dict[str, np.ndarray] = {}                # barra → para que lado da chapa ela vai
+        self.do_modelo = {(i, k): d for x in original.ligacoes_metalicas for i, k, d in x.desvios if float(np.linalg.norm(d)) > ENCOSTA}
+        # barra → para que lado da chapa ela vai; a que uma ligação do modelo já encosta numa chapa fica do mesmo lado na outra ponta
+        self.lado: dict[str, np.ndarray] = {i: np.array(d) for (i, _k), d in self.do_modelo.items()}
         self.soltas: list[tuple] = []                        # [(barra, ponta)] da treliça, sem ligação
         self.pares_em_x: list[tuple] = []                    # [(barra, barra)] dos contraventamentos
 
@@ -114,6 +117,9 @@ class _Montagem:
         for b in barras:
             livres = [k for k in (0, 1) if k not in self.prontas.get(b.id, ())]
             if not livres:
+                continue
+            if pf.perfil(b.perfil).forma.startswith("2"):
+                self.saida.sem_no[b.nome] = DE_DOIS
                 continue
             achados = [self._apoios(b, (b.inicio, b.fim)[k]) for k in livres]
             if not all(achados):
@@ -264,7 +270,7 @@ class _Montagem:
         for lado, folga in itertools.product((lm.AUTOMATICO, lm.FRENTE, lm.ATRAS), folgas):
             try:
                 x.parametros = lm.conferir(x.tipo, {**x.parametros, "lado": lado, "folga": float(folga)})
-                feito = gl.gerar(self.e, x, base=base)
+                feito = gl.gerar(self.e, x, {}, base)
             except lm.LigacaoInvalida as erro:
                 return str(erro)
             if (tubo or all(float(np.array(d) @ self.lado[i]) > 0 for i, _k, d in feito.desvios if i in self.lado)) and \
@@ -416,7 +422,7 @@ class _Montagem:
         for i, k in self.soltas:
             for f, d in [(f, d) for _x, f in self.pares for j, z, d in f.desvios if (j, z) == (i, 1 - k)][:1]:
                 f.desvios.append((i, k, d))
-        de_lado = {(i, k): d for _x, f in self.pares for i, k, d in f.desvios}
+        de_lado = {**self.do_modelo, **{(i, k): d for _x, f in self.pares for i, k, d in f.desvios}}
         for pontas, f in soldadas:
             f.desvios += [(x.barra.id, x.k, d) for x in pontas if x.barra.id not in self.saida.cruzadas and (d := de_lado.get((x.barra.id, 1 - x.k))) is not None]
         self._separar_as_cruzadas(soldadas, de_lado)

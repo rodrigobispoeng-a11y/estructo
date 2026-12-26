@@ -177,7 +177,7 @@ def sem_lugar(edificio) -> list[str]:
     """As aberturas que já não cabem onde foram lançadas, porque mudou a estrutura em volta."""
     falhas: dict[str, str] = {}
     achados = {x.id for x in do_edificio(edificio, falhas)}
-    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. A telha sai inteira ali e o vão não conta no vento. Mude ou apague a abertura."
+    return [f"{c.nome} não vale mais: {falhas.get(c.id, 'não há terças de macro embaixo dela')}. O vão não é recortado na telha nem conta no vento, e as terças podem ter ficado cortadas. Mude ou apague a abertura."
             for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR and c.id not in achados]
 
 
@@ -192,18 +192,29 @@ def cortar(vaos, k: int, p: float, q: float) -> list[tuple[float, float, bool, b
     return pedacos
 
 
-def carga_a_mais(vaos, k: int, de: float, ate: float, da_macro: dict) -> tuple[float, float]:
-    """kN/m (permanente, variável) a mais no pedaço da terça `k`, de `de` a `ate`, que faz o papel da travessa. Ela leva até o meio do vão, e da macro já recebe até o meio do
-    caminho da terça vizinha, que ali está cortada. Vai no pedaço inteiro, a favor da segurança."""
-    permanente = variavel = 0.0
-    for x in vaos:
+def cargas_nas_tercas(edificio) -> list:
+    """O que a mais chega à terça que faz o papel da travessa, só ao longo do vão. Ela leva até o meio dele, e da macro já recebe até o meio do caminho da terça vizinha, que ali
+    está cortada. No vão baixo, que não passa dessa metade, a telha que falta desconta da permanente e a variável fica como estava. São `cargas_steel_deck.CargaDeApoio`: seguem para a análise com as dos pisos e não ficam gravadas na barra."""
+    from estructo.modelo.cargas_steel_deck import CargaDeApoio
+    from estructo.modelo.fechamentos import Apoio
+    saida, por_id = [], {b.id: b for b in edificio.barras_metalicas}
+    macros = {c.id: c for c in edificio.conjuntos_metalicos}
+    for x in do_edificio(edificio):
+        v = {**cj.padroes(cj.TERCAS), **macros[x.tercas].parametros}
         meio = (x.s0 + x.s1) / 2
         for terca, na_borda, borda in ((x.abaixo, x.nas_bordas[0], x.s0), (x.acima, x.nas_bordas[1], x.s1)):
-            if terca["k"] == k and na_borda and min(ate, x.t1) - max(de, x.t0) > NA_LINHA:
-                ja, telha = abs(terca["vizinha"] - terca["s"]) / 2, max(0.0, abs(meio - terca["s"]) - abs(meio - borda))
-                permanente = max(permanente, x.v["peso"] * x.comprimento / 2 + da_macro["permanente"] * (telha - ja) * x.inclinado)
-                variavel = max(variavel, da_macro["variavel"] * (abs(meio - terca["s"]) - ja))
-    return permanente, variavel
+            if not na_borda:
+                continue
+            leva, ja = abs(meio - terca["s"]), abs(terca["vizinha"] - terca["s"]) / 2
+            permanente = x.v["peso"] * x.comprimento / 2 + v["permanente"] * (max(0.0, leva - abs(meio - borda)) - ja) * x.inclinado
+            variavel = v["variavel"] * max(0.0, leva - ja)
+            for b in (por_id[i] for i in macros[x.tercas].barras.values() if i in por_id):
+                (ta, sa, ha), (tb, sb, _h) = x.local(b.inicio), x.local(b.fim)
+                de, ate = max(min(ta, tb), x.t0), min(max(ta, tb), x.t1)
+                if b.funcao == "Terça" and max(abs(sa - terca["s"]), abs(sb - terca["s"]), abs(ha)) <= NA_LINHA and ate - de > NA_LINHA:
+                    apoio = Apoio(terca["s"], de, ate, "Barra", b.id, b.nome, "", 1, abs(de - ta), 1.0 if tb > ta else -1.0)
+                    saida.append(CargaDeApoio(x.nome, apoio, *apoio.no_eixo(de, ate), permanente, variavel, "metade do vão da cobertura"))
+    return saida
 
 
 def _conferir_pontas(vaos, g, da_macro: dict) -> None:

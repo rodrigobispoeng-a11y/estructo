@@ -308,7 +308,7 @@ def _steel_deck(cargas, s: Somatorio) -> None:
     andar só serve a outro com a carga no mesmo lugar (`grelha_repetida`)."""
     for k, c in enumerate(cargas):
         comp = c.x1 - c.x0
-        for caso, texto, q in (("Permanente", "peso da laje e do revestimento", c.permanente), ("Variável", "sobrecarga", c.variavel)):
+        for caso, texto, q in (("Permanente", f"peso de {c.de_que}", c.permanente), ("Variável", "sobrecarga", c.variavel)):
             if q:
                 s.parcelas.append(Parcela(caso, c.apoio.id, c.apoio.nome, f"{c.macro}: {texto} (trecho {c.x0:.2f}–{c.x1:.2f} m)".replace(".", ","), q, comp,
                                           q * comp, f"steel_deck:{k}:{c.x0:.4f}:{c.x1:.4f}"))

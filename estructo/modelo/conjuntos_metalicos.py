@@ -911,10 +911,9 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos, aberturas=()) -> _Barras:
             for m, (de, ate, *cortadas) in enumerate(ac.cortar(abertos, k - 1, p, q) if abertos else [(p, q, False, False)]):
                 dela = _no_pedaco(transpasses, de - p, ate - p, abertos)
                 pontas = [_soma(t["p"], (z, g.n)) for z in ((ate, de) if t["virada"] else (de, ate))]
-                mais = ac.carga_a_mais(abertos, k - 1, de, ate, v) if abertos else (0.0, 0.0)
                 presas = tuple(solta or x for x in (cortadas[::-1] if t["virada"] else cortadas))
                 saida.por((f"{k}.{j}" if len(vaos) > 1 else str(k)) + _letra(m), *pontas, v["perfil"], "Terça", presas, t["normal"],
-                          carga_permanente=round(permanente + mais[0], 6), carga_variavel=round(variavel + mais[1], 6),
+                          carga_permanente=round(permanente, 6), carga_variavel=round(variavel, 6),
                           transpasses=tuple((round(ate - de - s, 6), depois, antes) for s, antes, depois in reversed(dela)) if t["virada"] else dela)
     if baixos and v["escora_calha"]:
         _escoras_da_calha(saida, v, g, baixos)
@@ -1221,13 +1220,31 @@ def _no_lugar(nova, antigas) -> tuple:
     return (em_cima[0][0], em_cima[0][1] if all(p for _b, p in em_cima) else "") if em_cima else (None, "")
 
 
-def _cargas_da_macro(edificio, c: ConjuntoMetalico, antigas: dict) -> dict[str, dict[str, float]]:
-    """{id da barra: as cargas que a macro lhe deu}, no edifício de antes do comando."""
+def _cargas_da_macro(edificio, origem, c: ConjuntoMetalico) -> dict[str, dict[str, float]]:
+    """{id da barra: as cargas que a macro lhe deu}, para achar as postas à mão. `origem`: o edifício de antes do comando, onde o vão ainda está no lugar velho. A macro que
+    nasceu numa cópia só está em `edificio`; o vão copiado sem as terças dele já está noutro lugar e perde a carga posta à mão. Mudados os parâmetros, valem as cargas novas."""
+    da_origem = next((x for x in origem.conjuntos_metalicos if x.id == c.id), None)
+    if da_origem is None:
+        daqui = next((x for x in edificio.conjuntos_metalicos if x.id == c.id), None)
+        if daqui is None or c.tipo == ABRIR and {t.id for t in _tercas_com(edificio, c)} & {x.id for x in origem.conjuntos_metalicos}:
+            return {}
+        origem, da_origem = edificio, daqui
+    if conferir(c.tipo, da_origem.parametros) != conferir(c.tipo, c.parametros):
+        return {}
+    c, antigas = da_origem, {b.id: b for b in origem.barras_metalicas}
     try:
-        feitas = gerar(c, antigas.values(), **entorno(edificio))
+        feitas = gerar(c, antigas.values(), **entorno(origem))
     except ConjuntoInvalido:
         return {}
-    return {i: {k: getattr(feitas[chave], k) for k in ("carga_permanente", "carga_variavel")} for chave, i in c.barras.items() if chave in feitas and i in antigas}
+    # o pedaço que já não existe tinha a carga da linha dele
+    achadas = {i: feitas.get(chave) or feitas.get(chave.rstrip("bcdefghij")) for chave, i in c.barras.items() if i in antigas}
+    return {i: {k: getattr(b, k) for k in ("carga_permanente", "carga_variavel")} for i, b in achadas.items() if b is not None}
+
+
+def _no_meio(antiga, nova) -> bool:
+    """Se o meio da barra antiga está na nova."""
+    m = tuple((a + b) / 2 for a, b in zip(antiga.inicio, antiga.fim))
+    return antiga.funcao == nova.funcao and math.dist(nova.inicio, m) + math.dist(m, nova.fim) <= nova.comprimento + 1e-4
 
 
 def _aberturas_da_parede(edificio, fechamento) -> list[tuple]:
@@ -1265,7 +1282,7 @@ def _ajustar_coberturas(edificio, dif):
         for ident in [x.id for x in depois.conjuntos_metalicos if x.tipo == TERCAS and x.id not in ficam]:
             tercas = next(x for x in depois.conjuntos_metalicos if x.id == ident)
             if (_vaos_das_tercas(edificio, antes[ident]) if ident in antes else []) != _vaos_das_tercas(depois, tercas):
-                cm.aplicar(depois, lancar(depois, tercas, manter_perfis=True))
+                cm.aplicar(depois, lancar(depois, tercas, manter_perfis=True, origem=edificio))
     except cm.ComandoRecusado:
         if not dif.apagados:
             raise
@@ -1312,10 +1329,10 @@ def ajustar_paredes(edificio, dif):
     return cm.diferenca_entre(edificio, depois, dif.descricao)
 
 
-def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
+def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False, origem=None):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto. O fechamento e a abertura refeitos por
-    causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar."""
+    causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar. `origem`: o edifício de antes, quando `edificio` já traz a mudança (`_ajustar_coberturas`)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import encosto_longarinas as el
     conjunto = copy.deepcopy(conjunto)
@@ -1348,15 +1365,18 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         iguais = [(antigas[i], _perfil_de_origem(de_antes, k)) for k, i in de_antes.barras.items() if i in antigas] if manter else ()
         # AS.9d: a carga posta à mão numa terça ou travessa fica, quando a macro se refaz por causa de um vão
-        da_macro_antes = _cargas_da_macro(edificio, de_antes, antigas) if manter and c.id != conjunto.id and c.tipo in (TERCAS, ABRIR) else {}
+        da_macro_antes = _cargas_da_macro(edificio, origem or edificio, c) if manter and c.tipo in (TERCAS, ABRIR) else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
             velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
             b.perfil = trocado or b.perfil
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
-            for campo, antes in da_macro_antes.get(velha.id if velha is not None else "", {}).items():
-                setattr(b, campo, round(getattr(b, campo) + getattr(velha, campo) - antes, 6) + 0.0)
+            if da_macro_antes:
+                dali = [antigas[i] for i in da_macro_antes if i in antigas and _no_meio(antigas[i], b)] or [velha] * (velha is not None and velha.id in da_macro_antes)
+                for campo in ("carga_permanente", "carga_variavel"):
+                    a_mao = max((getattr(x, campo) - da_macro_antes[x.id][campo] for x in dali), key=abs, default=0.0)
+                    setattr(b, campo, round(getattr(b, campo) + a_mao, 6) + 0.0)
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
             for campo, valor in ({} if da_macro or _e_escora(c.tipo, b) else {k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():

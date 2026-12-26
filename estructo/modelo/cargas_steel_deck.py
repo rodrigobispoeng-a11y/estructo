@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
@@ -48,6 +49,7 @@ class CargaDeApoio:
     x1: float
     permanente: float
     variavel: float
+    de_que: str = "laje e revestimento"
 
 
 def por_area(v: dict, gama: float = GAMA) -> PorArea:
@@ -148,7 +150,7 @@ def no_mesmo_lugar(edificio, conjunto, face: fc.Face) -> list[str]:
 
 
 def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[tuple[str, str]]]:
-    """(as cargas, [(id da macro, o que não chegou a apoio nenhum)])."""
+    """(as cargas, [(id da macro, o que não chegou a apoio nenhum)]). Com elas, as das terças junto dos vãos da cobertura (AS.9d)."""
     from estructo.unidades import formatar_numero as num
     cargas, falhas = [], []
     for c, v, faces in horizontais(edificio, falhas):
@@ -168,7 +170,7 @@ def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[
                     de, ate = max(f.t0, a.t0), min(f.t1, a.t1)               # a faixa pode passar alguns centímetros da ponta da peça
                     fator = f.largura / (ate - de)
                     cargas.append(CargaDeApoio(c.nome, a, *a.no_eixo(de, ate), q.permanente * m * fator, q.sobrecarga * m * fator))
-    return cargas, falhas
+    return cargas + ac.cargas_nas_tercas(edificio), falhas
 
 
 def nas_vigas(edificio, pavimento_id: str, ocorrencia: int, gama: float = GAMA) -> list[CargaDeApoio]:

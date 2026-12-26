@@ -1,7 +1,7 @@
 """Exportar para CNC (MET.31): das marcas da fabricação aos arquivos das máquinas, uma peça simples por arquivo. Sem Qt.
 
-Saem o NC (DSTV, `.nc1`) dos perfis e das chapas, o DXF das chapas, com a marca no nome do arquivo e a quantidade da obra dentro dele, e a lista
-dos conjuntos com as peças de cada um (`.xsr`) para o programa de produção. O que
+Saem o NC (DSTV, `.nc1`) dos perfis e das chapas, o DXF das chapas e o do gabarito das pontas de tubo (MET.34c), com a marca no nome do arquivo e a
+quantidade da obra dentro dele, e a lista dos conjuntos com as peças de cada um (`.xsr`) para o programa de produção. O que
 não sai aparece na lista com o motivo: nunca se grava uma peça com medida que não é a de fabricação.
 """
 from __future__ import annotations
@@ -21,13 +21,20 @@ from estructo.aco import cnc_dxf
 from estructo.aco import cnc_pecas as cp
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
+from estructo.aco import gabarito_tubo as gt
 from estructo.aco import lista_mis as lm
 from estructo.aco import pecas_exatas as px
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import perfis_metalicos as pf
 
 NC, DXF, LISTA = "nc", "dxf", "lista"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
+GABARITOS = "DXF gabaritos"
 EIXO_A_EIXO = "o comprimento é o de eixo a eixo, não o de fabricação"
+SEM_RASGO = "falta o rasgo da chapa de nó: abra a ligação deste tubo no modelo e confirme, para ela ser refeita"
+TRELICA = "as barras da treliça ainda não têm marca própria; o corte de cada uma está no quadro de posições da prancha dela"
+CALANDRAR = "barra reta, cortada e furada antes de calandrar: raio de {} mm no eixo do perfil; some a sobra que a calandra pede nas pontas (D-3506)"
 
 
 @dataclass(frozen=True)
@@ -56,6 +63,14 @@ class Linha:
     massa: float = 0.0                               # kg de uma peça, como na lista de peças da prancha
     pintura: float = 0.0                             # m² de uma peça
     lugares: list[NoConjunto] = field(default_factory=list)
+    gabaritos: list[gt.Gabarito] = field(default_factory=list)       # das pontas de tubo cortadas fora do esquadro
+
+    @property
+    def sai(self) -> bool:
+        return self.peca is not None or bool(self.gabaritos)
+
+    def arquivos(self, formatos: Collection[str]) -> int:
+        return (sum((f, self.chapa) in PASTAS for f in formatos) if self.peca is not None else 0) + (DXF in formatos and bool(self.gabaritos))
 
 
 def _mm(v: float) -> str:
@@ -63,18 +78,39 @@ def _mm(v: float) -> str:
     return formatar_numero(v, 1 if abs(v - round(v)) > 0.05 else 0)
 
 
+def _antes_da_calandra(curva, faces, furos, vazios, M=None, t=(0.0, 0.0, 0.0)) -> tuple:
+    """AS.4f: o corpo e os furos do perfil curvo na barra reta. `M` e `t` levam os pontos da peça aos eixos da curva."""
+    M = np.eye(3) if M is None else M
+
+    def reta(f):
+        return curva.na_reta(np.asarray(f, float) @ M.T + t)
+    novos = []
+    for p, d, *resto in furos:
+        q, e = curva.na_reta(M @ np.asarray(p, float) + t, M @ np.asarray(d, float))
+        novos.append((tuple(q[0].tolist()), tuple(e[0].tolist()), *resto))
+    return [reta(f) for f in faces], novos, [(k, reta(a)) for k, a in vazios]
+
+
 def _perfis_da(m: fb.Marca) -> list[tuple]:
-    """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m))] de uma peça da marca."""
+    """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m, rasgos), raio do perfil curvo)] de uma peça da marca."""
     x = m.peca
     if isinstance(x, fb.Conjunto):
-        eixos = {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}
-        return [(m.marca, x.perfil, x.aco, x.comprimento,
-                 (cs.faces_do_perfil(x), [((f.s, f.u, f.v), eixos[f.eixo], f.d) for f in x.furos]))]
+        furos = [((f.s, f.u, f.v), x.direcao_do_furo(f), f.d) for f in x.furos]
+        soltos = cs.faces_dos_componentes(x)                                      # AS.4a: a máquina corta cada perfil do composto
+        if soltos:
+            return [(f"{m.marca}-P1", nome, x.aco, x.comprimento, (faces, [f for f in furos if f[0][1] * lado > 0]), 0.0) for nome, faces, lado in soltos]
+        faces, vazios = cs.corpo_do_perfil(x)
+        if x.curva is not None:
+            return [(m.marca, x.perfil, x.aco, x.comprimento, _antes_da_calandra(x.curva, faces, furos, vazios), x.curva.raio)]
+        return [(m.marca, x.perfil, x.aco, x.comprimento, (faces, furos, vazios, 0.0, x.rasgos), 0.0)]
     saida = []
     for k, (parte, p) in enumerate(x.geometria.perfis, 1):
         nome = parte.marca or (m.marca if k == 1 else f"{m.marca}-P{k}")
-        saida.append((nome, p.nome, p.aco, p.comprimento,
-                      (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios, p.massa)))
+        corpo, raio = (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios), 0.0
+        if id(parte) in x.geometria.curvas:
+            curva, *eixos = x.geometria.curvas[id(parte)]
+            corpo, raio = _antes_da_calandra(curva, *corpo, *eixos), curva.raio
+        saida.append((nome, p.nome, p.aco, p.comprimento, (*corpo, p.massa, () if raio else parte.rasgos), raio))
     return saida
 
 
@@ -96,9 +132,10 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
     perfis: dict[str, list[Linha]] = {}
     partes: dict[int, list] = {}
     donos: dict[object, list[NoConjunto]] = {}
+    faltam = {i for x in edificio.ligacoes_metalicas for i in lgm.sem_os_rasgos(edificio, x)}
     for numero, m in enumerate(f.marcas):
         if isinstance(m.peca, fb.Trelica):
-            perfis.setdefault(m.marca, []).append(Linha(m.marca, False, m.peca.tipo, "", m.quantidade, None, [EIXO_A_EIXO], [m.marca]))
+            perfis.setdefault(m.marca, []).append(Linha(m.marca, False, m.peca.tipo, "", m.quantidade, None, [TRELICA], [m.marca]))
             continue
         chapas = [p.chapa.forma for p in m.peca.partes] if isinstance(m.peca, fb.Conjunto) else []
         for parte, c in () if isinstance(m.peca, fb.Conjunto) else m.peca.geometria.chapas:
@@ -109,13 +146,24 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         maior = None if barras else max(chapas, key=lambda c: c.peso, default=None)
         for c, n in Counter(chapas).items():
             donos.setdefault(c, []).append(replace(conjunto, n=n, principal=c is maior or c == maior))
-        for k, (marca, nome, aco, comprimento, corpo) in enumerate(barras):
-            nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[replace(conjunto, principal=not k)])
+        for k, (marca, nome, aco, comprimento, corpo, raio) in enumerate(barras):
+            nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[replace(conjunto, principal=not k)],
+                         gabaritos=gt.do_conjunto(m.peca) if isinstance(m.peca, fb.Conjunto) else [])
             if m.peca.eixo_a_eixo:
                 nova.avisos.append(EIXO_A_EIXO)
+            elif not faltam.isdisjoint(m.elementos):
+                nova.avisos.append(SEM_RASGO)
             else:
                 try:
+                    if pf.medidas_do_variavel(nome):         # AS.4e: solda-se de três chapas, e são elas que se cortam
+                        for sufixo, p, avisos in cp.do_variavel(marca, nome, aco, *corpo[:3]):
+                            parte = "Alma" if sufixo == cp.ALMA_DO_VARIAVEL else "Mesa"
+                            _juntar(perfis.setdefault(p.marca, []), Linha(p.marca, True, f"{parte} de {nome}, {_mm(p.comprimento)} × {_mm(p.medidas[0])} × {_mm(p.medidas[1])}",
+                                                                         aco, m.quantidade, p, avisos, [m.marca]))
+                        continue
                     nova.peca, nova.avisos = cp.do_perfil(marca, nome, aco, *corpo)
+                    if raio:
+                        nova.avisos.append(CALANDRAR.format(_mm(raio)))
                 except cp.SemNC as e:
                     nova.avisos.append(str(e))
             _juntar(perfis.setdefault(marca, []), nova)
@@ -165,7 +213,7 @@ def _nao_detalhadas(edificio, f: fb.Fabricacao) -> list[Linha]:
 def _juntar(mesmas: list[Linha], nova: Linha) -> None:
     """A mesma peça simples em dois conjuntos soma na quantidade."""
     for x in mesmas:
-        if x.descricao == nova.descricao and x.avisos == nova.avisos and _igual(x.peca, nova.peca):
+        if x.descricao == nova.descricao and x.avisos == nova.avisos and x.gabaritos == nova.gabaritos and _igual(x.peca, nova.peca):
             x.quantidade += nova.quantidade
             for d in nova.lugares:                             # duas iguais no mesmo conjunto
                 k = next((k for k, y in enumerate(x.lugares) if y.numero == d.numero), None)
@@ -181,13 +229,16 @@ def _juntar(mesmas: list[Linha], nova: Linha) -> None:
 def _nuvem(p: nc.PecaCNC, giro: tuple[bool, bool]) -> dict[tuple, np.ndarray]:
     """Os vértices e os furos por face, com a peça virada de ponta a ponta: com o alto para baixo, com a frente para trás, ou as duas."""
     deitado, de_costas = giro
+    volta = deitado != de_costas
     trocas = {"o": "u", "u": "o"} if deitado else {}
+    if p.codigo == "L" and deitado:                           # a de abas iguais: as pontas e as abas trocam, e as alturas são todas da quina
+        deitado, trocas = False, {"u": "v", "v": "u"}
     if de_costas and p.codigo == "M":
         trocas |= {"v": "h", "h": "v"}
     saida: dict[tuple, list] = {}
 
     def por(face: str, tipo: str, x: float, y: float) -> None:
-        if giro != (False, False) and deitado != de_costas:
+        if volta:
             x = p.comprimento - x
         largura, vira = (p.medidas[0], deitado) if face in "vh" else (p.medidas[1], de_costas)
         saida.setdefault((trocas.get(face, face), tipo), []).append((x, largura - y if vira else y))
@@ -220,8 +271,11 @@ def _igual(a: nc.PecaCNC | None, b: nc.PecaCNC | None) -> bool:
         if len(x) != len(y) or any(abs(i - j) > folga for i, j in zip(sorted(x), sorted(y))):
             return False
     na = _nuvem(a, (False, False))
+    giros = _GIROS.get(a.codigo, ((False, False),))
+    if a.codigo == "L" and abs(a.medidas[0] - a.medidas[1]) < 0.1:
+        giros = ((False, False), (True, False))
     return any(na.keys() == nb.keys() and all(len(na[k]) == len(nb[k]) and px._perto(na[k], nb[k]) for k in na)
-               for nb in (_nuvem(b, g) for g in _GIROS.get(a.codigo, ((False, False),))))
+               for nb in (_nuvem(b, g) for g in giros))
 
 
 def _com_nomes(perfis: dict[str, list[Linha]]) -> list[Linha]:
@@ -304,16 +358,23 @@ def gravar(escolhidas: Collection[Linha], pasta, formatos: Collection[str] = (NC
     da obra no cabeçalho. `todas`: as linhas da obra, de onde a lista completa os conjuntos das escolhidas."""
     r, usados, feitos = Gravados(), set(), {}
     for x in escolhidas:
-        if x.peca is None:
+        if not x.arquivos(formatos):
             continue
-        p = replace(x.peca, ordem=ordem, gravacoes=[])
-        if marcar and not cp.gravar_marca(p):
-            r.sem_marca.append(x.marca)
         nome, k = _arquivo(x.marca), 1
         while nome.lower() in usados:                          # o Windows não distingue maiúsculas
             k += 1
             nome = f"{_arquivo(x.marca)}_{k}"
         usados.add(nome.lower())
+        if x.gabaritos and DXF in formatos:
+            destino = Path(pasta) / GABARITOS
+            destino.mkdir(parents=True, exist_ok=True)
+            gt.exportar_dxf(x.marca, x.descricao, x.quantidade, x.gabaritos, destino / f"{nome}.dxf")
+            r.arquivos.append(destino / f"{nome}.dxf")
+        if x.peca is None:
+            continue
+        p = replace(x.peca, ordem=ordem, gravacoes=[])
+        if marcar and not cp.gravar_marca(p):
+            r.sem_marca.append(x.marca)
         for formato in formatos:
             sub = PASTAS.get((formato, x.chapa))
             if sub is None:

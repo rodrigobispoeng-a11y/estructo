@@ -12,8 +12,7 @@ _NOMES = {"BlocoEstacas": "Bloco sobre estacas", "BordoLivre": "Bordo", "CubetaL
           "CargaInternaPlanta": "Carga", "CargaPontual": "Carga", "CargaCobertura": "Carga",
           "CargaReservatorio": "Carga", "ImpactoPilar": "Carga", "NoMetalico": "Nó", "ObjetoVolumetria": "Volumetria",
           "FuroViga": "Furo em viga", "Muro": "Muro", "CortinaEstacas": "Cortina de estacas", "Tubulao": "Tubulão",
-          "VigaAlavanca": "Viga alavanca", "BarraMetalica": "Barra metálica", "Parede": "Parede de concreto",
-          "ChapaMetalica": "Chapa metálica", "ParafusosMetalicos": "Parafusos"}
+          "VigaAlavanca": "Viga alavanca", "BarraMetalica": "Barra metálica", "Parede": "Parede de concreto"}
 
 
 def _rotulo(objeto) -> str:

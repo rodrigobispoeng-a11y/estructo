@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from dataclasses import replace
 
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -16,7 +17,7 @@ from estructo.aco import dobrados as do
 from estructo.aco import perfis_dobrados as pd
 from estructo.aco import terca_continua as tc
 from estructo.aco.materiais import E
-from estructo.aco.secoes import SecaoAco
+from estructo.aco.secoes import SecaoAco, de_perfil
 from estructo.modelo import perfis_metalicos as pf
 from estructo_ui import tema
 from estructo_ui.janelas.croqui_calculadora import Croqui, _f
@@ -30,24 +31,6 @@ def cor_do_aproveitamento(v: float) -> str:
     return "verde_ok" if v <= LIMITE_ALERTA else "ambar" if v <= 1.0 + 1e-6 else "vermelho"
 
 
-def _arredondar(pts: list[tuple[float, float]], raios: list[float], passos: int = 6) -> list[tuple[float, float]]:
-    """Troca cada vértice pelo arco de raio dado (cantos a 90°)."""
-    saida = []
-    for i, (x, y) in enumerate(pts):
-        r = raios[i]
-        if r <= 0:
-            saida.append((x, y))
-            continue
-        a, b = pts[i - 1], pts[(i + 1) % len(pts)]
-        ua, ub = ((p[0] - x, p[1] - y) for p in (a, b))
-        ua, ub = (tuple(c / math.hypot(*u) for c in u) for u in (ua, ub))
-        cx, cy = x + r * (ua[0] + ub[0]), y + r * (ua[1] + ub[1])
-        for k in range(passos + 1):
-            t = math.pi / 2 * k / passos
-            saida.append((cx - r * (ub[0] * math.cos(t) + ua[0] * math.sin(t)), cy - r * (ub[1] * math.cos(t) + ua[1] * math.sin(t))))
-    return saida
-
-
 def pecas(nome: str, afastamento: float = 0.0) -> list[tuple[list[tuple[float, float]], list[tuple[float, float]]]]:
     """(contorno, vazio) de cada peça, com o centro da caixa na origem: uma, os dois perfis do caixão ou as duas cantoneiras com a mesa em
     cima."""
@@ -57,8 +40,8 @@ def pecas(nome: str, afastamento: float = 0.0) -> list[tuple[list[tuple[float, f
         return [(c, []) for c in do.contornos(s)]
     if p is None or p.forma != "2L":
         return [contornos(nome)]
-    m, b, h, t = afastamento / 2, p.b / 2000, p.h / 2000, p.tf / 1000
-    direita = [(m, -h), (m + t, -h), (m + t, h - t), (m + b, h - t), (m + b, h), (m, h)]
+    m, uma = afastamento / 2, pf.contorno(replace(p, forma="L", familia=pf.CANTONEIRA, b=p.b / 2))
+    direita = [(x + p.b / 4000 + m, -y) for x, y in reversed(uma)]
     return [([(-x, y) for x, y in reversed(direita)], []), (direita, [])]
 
 
@@ -68,13 +51,7 @@ def contornos(nome: str) -> tuple[list[tuple[float, float]], list[tuple[float, f
     if do.e_dobrada(s):
         return do.contorno(s), []
     p = pf.perfil(nome)
-    fora, dentro = pf.contorno(p), pf.vazio(p)
-    if p.forma == "I" and s.raio:
-        fora = _arredondar(fora, [s.raio if k in (3, 4, 9, 10) else 0.0 for k in range(len(fora))])
-    elif p.forma == "TR" and s.raio:
-        fora = _arredondar(fora, [s.raio] * 4)
-        dentro = _arredondar(dentro, [max(s.raio - s.tw, 0.0)] * 4)
-    return fora, dentro
+    return pf.contorno(p), pf.vazio(p)
 
 
 class CroquiPerfil(Croqui):
@@ -86,12 +63,15 @@ class CroquiPerfil(Croqui):
         self.margem = 52.0
         self.margem_direita = 72.0
         self.perfil = ""
+        self.solto: pf.Perfil | None = None              # BP.1: o perfil que ainda não está no catálogo
         self.inclinacao = 0.0
         self.dados = None
         self.resultado = None
 
     @property
     def secao(self) -> SecaoAco:
+        if self.solto is not None:
+            return de_perfil(self.solto)
         return bc.secao_da_barra(self.perfil, self.dados.afastamento if self.dados else 0.0)
 
     def definir(self, dados: bc.DadosBarra, resultado: bc.ResultadoBarra | None = None) -> None:
@@ -99,11 +79,20 @@ class CroquiPerfil(Croqui):
         self.perfil, self.inclinacao = dados.perfil, dados.inclinacao
         self.update()
 
+    def definir_perfil(self, p: pf.Perfil | None) -> None:
+        self.solto, self.perfil, self.dados = p, p.nome if p is not None else "", None
+        self.update()
+
+    def pecas(self):
+        if self.solto is not None:
+            return [(c.contorno, c.vazio) for c in pf.contornos(self.solto)]
+        return pecas(self.perfil, self.secao.folga)
+
     def caixa(self) -> QRectF | None:
         if not self.perfil:
             return None
         s = self.secao
-        meia = max(x for c, _ in pecas(self.perfil, s.folga) for x, _ in c) * 100
+        meia = max(x for c, _ in self.pecas() for x, _ in c) * 100
         esq = min(-meia, (s.x0 + s.xg) * 100 - meia) if s.x0 else -meia
         topo = max(s.h * 50, (s.y0 + s.yg) * 100 - s.h * 50) if s.forma == "Cartola" else s.h * 50
         return QRectF(esq, -s.h * 50, meia - esq, topo + s.h * 50)
@@ -111,7 +100,7 @@ class CroquiPerfil(Croqui):
     def desenhar(self, p: QPainter) -> None:
         s = self.secao
         caminho = QPainterPath()
-        for c in (c for peca in pecas(self.perfil, s.folga) for c in peca):
+        for c in (c for peca in self.pecas() for c in peca):
             if c:
                 caminho.addPolygon(QPolygonF([self.tela(x * 100, y * 100) for x, y in c]))
                 caminho.closeSubpath()
@@ -119,7 +108,7 @@ class CroquiPerfil(Croqui):
         p.setBrush(QBrush(QColor(ACO_CLARO)))
         p.drawPath(caminho)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        b, h = max(x for c, _ in pecas(self.perfil, s.folga) for x, _ in c) * 100, s.h * 50                             # b: meia largura da caixa
+        b, h = max(x for c, _ in self.pecas() for x, _ in c) * 100, s.h * 50                             # b: meia largura da caixa
         xg = s.xg * 100 - b if s.x0 else 0.0
         yg = s.yg * 100 - h if s.y0 else 0.0
         eixo = QPen(self.cor("petroleo"), 1, Qt.PenStyle.DashDotLine)
@@ -144,6 +133,11 @@ class CroquiPerfil(Croqui):
             self.chamada(p, self.tela(m + t / 2, -h * 0.5), QPointF(self.tela(b, 0).x() + 14, self.tela(0, -h * 0.5).y()), f"t {mm(s.tf)}")
             if s.folga:
                 self.chamada(p, self.tela(0, -h * 0.8), QPointF(self.tela(b, 0).x() + 14, self.tela(0, -h * 0.8).y()), f"chapa {mm(s.folga)}")
+            return
+        if s.forma == "L":
+            y = h * 0.45
+            self.chamada(p, self.tela(-b + s.tw * 50, y), QPointF(self.tela(b, 0).x() + 14, self.tela(0, y).y()), f"t {mm(s.tw)}")
+            self._centro_de_torcao(p, s, xg, yg)
             return
         self.chamada(p, self.tela(b * 0.7, h - s.tf * 50), self.tela(b, h) + QPointF(14, -10), f"tf {mm(s.tf)}")
         alma = {"U": -b + s.tw * 50, "TR": b - s.tw * 50}.get(s.forma, 0.0)

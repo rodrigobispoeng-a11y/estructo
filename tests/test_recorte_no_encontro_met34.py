@@ -56,7 +56,7 @@ def test_barra_que_nao_chega_cresce_ate_a_alma_com_a_mesa_recortada(g):  # noqa:
     ys = [v[1] for v in malha(g, chega)]
     assert min(ys) == pytest.approx(0.0029, abs=1e-6)                            # meia alma da outra
     # em cima: a mesa de 9,7 da outra mais a folga de 10, de 5 em 5: 20. O comprimento: 82,5 − 2,9 + 10 = 89,6, de 5 em 5: 90
-    [(_i, a, b, v0, v1)] = x.recortes
+    [(_i, a, b, v0, v1, _raio)] = x.recortes
     assert (round(1000 * v0, 1), round(1000 * v1, 1)) == (80.0, 100.0) and round(1000 * (b[1] - a[1]), 3) == 90.0
     topo = [v for v in malha(g, chega) if v[2] > 10.155 - 0.0199]
     assert min(v[1] for v in topo) == pytest.approx(0.0929, abs=1e-6)
@@ -69,6 +69,18 @@ def test_barra_que_nao_chega_cresce_ate_a_alma_com_a_mesa_recortada(g):  # noqa:
     assert s.volume_exato == pytest.approx(area(contorno(perfil(W200))) * (4.0 - 0.0029) - 0.09 * _faixa(W200, 0.08, 0.10), rel=1e-6)
     g.h.desfazer()
     assert min(v[1] for v in malha(g, chega)) == pytest.approx(0.15)
+
+
+def test_recorte_da_barra_com_o_canto_arredondado(g):  # noqa: F811
+    # MET.29g na barra: raio 10 mm em 8 cordas. A alma que fica no canto: r² − r² · 4 · sen(90°/8) = 100 − 78,036 = 21,964 mm², na alma de 4,3
+    apoio = barra(g, "L1", (20.0, 0.0, 10.0), (26.0, 0.0, 10.0), W310)
+    chega = barra(g, "T1", (23.0, 0.15, 10.055), (23.0, 4.0, 10.055))
+    [x] = fazer(g, lgm.ENCONTRO, chega, apoio)
+    vivo = solidos_do_elemento(g.e, chega.id)[0]
+    x.recortes = [(*r[:5], 0.01) for r in x.recortes]
+    redondo = solidos_do_elemento(g.e, chega.id)[0]
+    assert fechada(redondo)
+    assert redondo.volume_exato - vivo.volume_exato == pytest.approx(21.964e-6 * 0.0043, rel=1e-3)
 
 
 def _faixa(nome, v0, v1) -> float:
@@ -138,7 +150,7 @@ def test_viga_do_pavimento_chega_torta_na_outra(g):  # noqa: F811
     ss = sorted({round(p[0], 2) for f in cs.faces_do_perfil(c) for p in f})
     assert ss[0] == pytest.approx(-50.0, abs=0.1)
     # recorte: a mesa da V1 (82,5) mais a quina e a folga: 79,6 + 50/√2 + 10 = 125 → 125
-    [(*_z, v0, v1)] = x.recortes
+    [(*_z, v0, v1, _raio)] = x.recortes
     assert v1 == pytest.approx(0.1) and x.recortes[0][0] == v9.id
 
 

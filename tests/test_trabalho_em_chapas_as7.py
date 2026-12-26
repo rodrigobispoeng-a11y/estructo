@@ -371,6 +371,28 @@ def test_marca_das_dobradas_iguais_viradas_e_das_diferentes(g):  # noqa: F811
     assert len({f.chapas[f.formas_do_modelo[c.id]] for c in furadas}) == 2
 
 
+def test_a_chapa_simples_guarda_a_assinatura_da_marca(g):  # noqa: F811
+    """As marcas fixas (AS.2) já guardadas não mudam: só a chapa trabalhada leva as dobras, os chanfros e os oblongos à assinatura."""
+    from estructo.aco import numeracao as nu
+    c = deitada(g, furos=[(0.05, 0.05, 21.0)])
+    x = fb.fabricacao(g.e).formas_do_modelo[c.id]
+    assert nu.da_chapa(x) == (x.prefixo, x.largura, x.altura, x.t, x.aco, x.furos, x.chanfros, x.contorno, x.dobra, x.vazios)
+    g.h.executar(tc.chanfrar_lados(g.e, [c.id], 45.0, 2.0, lados={c.id: [0]}))
+    y = fb.fabricacao(g.e).formas_do_modelo[c.id]
+    assert nu.da_chapa(y)[:10] == nu.da_chapa(x)[:10] and nu.da_chapa(y) != nu.da_chapa(x)
+
+
+def test_no_tekla_a_dobrada_nao_vai_e_o_aviso_diz(g):  # noqa: F811
+    from estructo.tekla.enviar import edificio_para_tekla
+    simples, dobrada, chanfrada = deitada(g, "S1"), deitada(g, "D1", origem=(20.0, 1.0, 10.0)), deitada(g, "H1", origem=(20.0, 2.0, 10.0))
+    g.h.executar(tc.criar_aba(g.e, dobrada.id, 1, 0.100, 90.0, 12.0))
+    g.h.executar(tc.chanfrar_lados(g.e, [chanfrada.id], 45.0, 2.0))
+    envio = edificio_para_tekla(g.e)
+    idos = {d["id"].split(":")[0] for d in envio["pecas"]}
+    assert {simples.id, chanfrada.id} <= idos and dobrada.id not in idos
+    assert any("dobradas" in a and "D1" in a for a in envio["avisos"]) and any("sem os chanfros" in a and "H1" in a for a in envio["avisos"])
+
+
 def test_dobra_no_cnc(g):  # noqa: F811
     from estructo.aco import cnc_dstv as nc
     c = deitada(g, contorno=[(0.0, 0.0), (0.3, 0.0), (0.3, 0.2), (0.05, 0.2), (0.0, 0.15)])

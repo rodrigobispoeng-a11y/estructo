@@ -150,6 +150,8 @@ class NervuraLDF:
     # VI.11z26 (D-2355): «INER a b V» da NERV, o 3º número = volume de um vazio (cm³) da tabela FABNER.DAT (Atex 610
     # N125 H25 C5: 50000, o último campo da tabela); aqui em m³, 0 sem o INER
     volume_vazio: float = 0.0
+    # D-3894: os dois primeiros números do INER, a inércia da nervura com a capa pelas medidas X e Y (cm⁴ no LDF; aqui em m⁴)
+    inercias: tuple[float, float] = (0.0, 0.0)
 
     def intereixo(self, direcao: str) -> float:
         inf, vazio, sup = self.x if direcao == "x" else self.y
@@ -644,7 +646,7 @@ class _Leitor:
             self.p.avisos.append(f"linha {n}: pilar {p.nome}: o perfil {nome} {motivo}; entrou como seção poligonal de concreto. "
                                  "Escolha o perfil certo antes de processar")
             return
-        (cx, cy), p.angulo = achado
+        (cx, cy), p.angulo = perfis_ldf.no_ponto_do_pilar(no_catalogo, *achado), achado[1]
         q = pf.perfil(no_catalogo)
         p.perfil, p.forma, p.b, p.h = no_catalogo, "R", q.b / 1000, q.h / 1000
         x0, y0 = self.p.nos[p.no]
@@ -698,9 +700,10 @@ class _Leitor:
                                       tuple(v[k] * CM for k in ("LNX", "DNX", "LSX")),
                                       tuple(v[k] * CM for k in ("LNY", "DNY", "LSY")))
             laje.espessura = laje.nervura.capa + laje.nervura.altura
-            iner = re.search(rf"(?<!\S)INER\s*{NUMERO}\s+{NUMERO}\s+({NUMERO})", texto)
+            iner = re.search(rf"(?<!\S)INER\s*({NUMERO})\s+({NUMERO})\s+({NUMERO})", texto)
             if iner:
-                laje.nervura = replace(laje.nervura, volume_vazio=float(iner.group(1)) * CM ** 3)
+                laje.nervura = replace(laje.nervura, volume_vazio=float(iner.group(3)) * CM ** 3,
+                                       inercias=(float(iner.group(1)) * CM ** 4, float(iner.group(2)) * CM ** 4))
             m = re.search(r"TRELICADA\s+'([^']*)'\s+'([^']*)'((?:\s+-?\d+(?:\.\d*)?)*)", texto)
             if m:
                 laje.nervura = replace(laje.nervura, trelicada=(m.group(1), m.group(2)),

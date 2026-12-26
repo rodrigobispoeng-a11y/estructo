@@ -2,9 +2,11 @@
 
 Oráculos: medidas do catálogo da Gerdau (W 310 × 38,7: 310 × 165 × 5,8 × 9,7 mm; W 200 × 35,9: 201 × 165 × 6,2 × 10,2 mm) passadas a
 cm, e fy/fu do ASTM A572 Gr. 50 (345/450 MPa)."""
+import contextlib
 import json
 import math
 import os
+from types import SimpleNamespace
 
 import pytest
 
@@ -142,7 +144,7 @@ def test_posicao_do_u_tem_os_quatro_lados(ang):
     from estructo.tqs import perfis_ldf
     u = next(p for p in pf.catalogo().values() if p.familia == pf.U_LAMINADO)
     c, s = math.cos(math.radians(ang)), math.sin(math.radians(ang))
-    pts = [(2 + x * c - y * s, 1 + x * s + y * c) for x, y in pf.contorno(u)]
+    pts = [(2 + x * c - y * s, 1 + x * s + y * c) for x, y in pf.contorno_vivo(u)]
     centro, achado = perfis_ldf.posicao(u.nome, pts)
     assert centro == pytest.approx((2, 1)) and achado == pytest.approx(ang)
 
@@ -272,6 +274,65 @@ def test_formas_por_planta_com_o_ldf_completado(tmp_path):
     assert "não gravou o LDF" in aq.formas(tmp_path, ["Cobertura"], perfis, tmp_path, lambda *a: 1)
 
 
+def test_formas_sem_perfis_nao_mexe_no_ldf_e_junta_os_erros_de_todas_as_plantas(tmp_path):
+    """D-3850: sem perfis o LDF fica como o TQS gravou, a primeira planta com erro não segura as outras, e só a causa aparece."""
+    _, aq = _modulos()
+    saidas = {"A": b"ok", "B": "****** ERRO: Viga com ZERO nós\r\n****** ERRO: Comando nao reconhecido\r\n",
+              "C": "****** ERRO: A área deste pavimento (  1220.32m2 ) excede o limite desta versão:  1000.00m2\r\n"}
+
+    def rodar(programa, pasta, entrada=None, saida=None):
+        if programa.name == "FXEXTME.EXE":
+            (pasta / f"{pasta.name}.LDF").write_bytes(b"PROJETO 0\r\n")
+        else:
+            assert entrada.read() == b"PROJETO 0\r\n"
+            texto = saidas[pasta.name]
+            saida.write(texto if isinstance(texto, bytes) else texto.encode("cp1252"))
+        return 1
+    for n in saidas:
+        (tmp_path / n).mkdir()
+    assert aq.formas(tmp_path, ["A"], [], tmp_path, rodar) is None
+    b, c = aq.formas(tmp_path, ["B", "A", "C"], [], tmp_path, rodar).splitlines()
+    assert b.startswith("B:") and "ZERO nós" in b and "Comando" not in b
+    assert c.startswith("C:") and "excede o limite" in c
+
+
+@pytest.mark.parametrize("erro_das_formas, chamadas", [(None, ["formas", "lote"]), ("B: Viga com ZERO nós", ["formas"])])
+def test_planta_a_planta_so_segue_com_o_lote_sem_erro(monkeypatch, tmp_path, erro_das_formas, chamadas):
+    """D-3850: de cima para baixo; sem erro o lote segue com as plantas prontas, com erro ele não roda e a mensagem volta."""
+    m, aq = _modulos()
+    feitas = []
+    monkeypatch.setattr(aq, "formas", lambda pasta, plantas, perfis, prog: (
+        feitas.append("formas"), erro_das_formas)[1] if (plantas, perfis) == (["Topo", "Base"], []) else "ordem errada")
+    monkeypatch.setattr(m, "processar", lambda *a, **k: feitas.append("lote") if k == {"vigas_grelha": True, "plantas_prontas": True}
+                        else "opções erradas")
+    exec_tqs = type("X", (), {"__file__": str(tmp_path / "TQSExec.py")})
+    r = m.processar_planta_a_planta("FXEXTME parou", exec_tqs, "EST-X", tmp_path, ["Base", "Topo"], vigas_grelha=True)
+    assert r == (erro_das_formas and f"FXEXTME parou\n{erro_das_formas}")
+    assert feitas == chamadas
+
+
+def test_carga_provisoria_do_pilar_que_nasce_em_viga_e_erro(tmp_path, monkeypatch):
+    """D-3850: 4 pilares com 10.000 tf na grelha (40.022,41 tf), sem o cálculo da carga deles, é erro; com ele, ou com 431,60 tf, não."""
+    m, _ = _modulos()
+    linha = " Somatória de cargas verticais.(barras). {:>9.2f} tf      (só vigas)\r\n"
+    for nome, texto in (("Boa", linha.format(431.6)), ("Ruim", linha.format(40022.41)),
+                        ("Torre", " ***001 AVISO: Lançando carga de  12000.00 tf      do pilar P  201 na viga V  203\r\n"
+                                  + linha.format(12100.0))):
+        (tmp_path / nome).mkdir()
+        (tmp_path / nome / "GREFOR.LST").write_bytes(texto.encode("cp1252"))
+    erro = m.carga_provisoria(tmp_path)
+    assert erro.startswith("Ruim:") and "10.000 tf" in erro and "Boa" not in erro and "Torre" not in erro
+    monkeypatch.setattr(m, "_vigia", lambda _pasta: contextlib.nullcontext(SimpleNamespace(fechadas=[])))
+    tarefa = type("T", (), {"FOLDER_FRAMES": 0, "__init__": lambda self, *a, **k: None})
+    exec_tqs = SimpleNamespace(Job=lambda: SimpleNamespace(EnterTask=lambda _t: None, Execute=lambda: None), TaskFolder=tarefa,
+                               TaskGlobalProc=tarefa)
+    monkeypatch.chdir(tmp_path)
+    assert m.processar(exec_tqs, "EST-X", tmp_path, plantas_prontas=True) == erro
+    assert m.processar(exec_tqs, "EST-X", tmp_path) is None                    # no lote normal o TQS calcula a carga
+    (tmp_path / "Ruim" / "GREFOR.LST").unlink()
+    assert m.carga_provisoria(tmp_path) is None
+
+
 # --- achados da revisão -----------------------------------------------------------------------------------------------
 W = "SEC 'W 310 x 38,7' MAT 'ASTM A572 50 345MPa'"
 
@@ -375,3 +436,96 @@ def test_pilar_de_aco_nao_recebe_armadura_dos_desenhos(monkeypatch, tmp_path):
     assert edificio_pasta.armaduras_dos_pilares(SimpleNamespace(pasta=tmp_path), e) == []
     e.pilares[0].lances[0].perfil = ""
     assert "armadura de 1 pilar(es)" in edificio_pasta.armaduras_dos_pilares(SimpleNamespace(pasta=tmp_path), e)[0]
+
+
+# --- MET.21j: perfil U (D-3361) ---------------------------------------------------------------------------------------
+# U 12" × 30,80: 30,50 × 7,40, alma 0,72, mesas 1,27 cm. Do eixo da alma ao centro de gravidade, à mão:
+# mesas 2 × 6,68 × 1,27 = 16,9672 cm² a 3,70 cm; alma 30,50 × 0,72 = 21,96 cm²; 16,9672 × 3,70 / 38,9272 = 1,612719 cm
+CG_U = 1.612719
+U_NA_ORIGEM = [(-0.36, -15.25), (7.04, -15.25), (7.04, -13.98), (0.36, -13.98), (0.36, 13.98), (7.04, 13.98), (7.04, 15.25), (-0.36, 15.25)]
+
+
+def _girado(k, x, y):
+    """O contorno do U com a alma em (x; y), a k × 90°."""
+    voltas = (lambda u, v: (u, v), lambda u, v: (-v, u), lambda u, v: (-u, -v), lambda u, v: (v, -u))
+    return [(x + a, y + b) for a, b in (voltas[k](u, v) for u, v in U_NA_ORIGEM)]
+
+
+def test_pilar_em_u_vai_com_a_alma_no_no_das_vigas():
+    from tools.bench.ida_met21j import com_u
+    mt, aq = _modulos()
+    d = pacote(com_u())
+    assert any(a.startswith("P1, P2, P3, P4: pilar em U") and "até 3,3 cm" in a for a in d["avisos"])
+    ops = mt.plano(d)[0]
+    nos = ((0.0, 0.0), (600.0, 0.0), (600.0, 400.0), (0.0, 400.0))
+    lado = ((CG_U, 0.0), (0.0, CG_U), (-CG_U, 0.0), (0.0, -CG_U))
+    pilares = [(perfil[1], op) for perfil, op in zip(ops, ops[1:]) if op[0] == "pilar"]
+    for k, ((perfil, op), no, (dx, dy)) in enumerate(zip(pilares, nos, lado, strict=True)):
+        assert op[9] == pytest.approx((no[0] + dx, no[1] + dy), abs=1e-5)
+        no_tqs = [(x + op[9][0], y + op[9][1]) for x, y in aq.contorno(perfil, op[8])]
+        assert [c for q in no_tqs for c in q] == pytest.approx([c for q in _girado(k, *no) for c in q], abs=1e-5)
+
+
+def test_tabela_do_perfil_u():
+    """Tipo 2 e as medidas do U 10" × 22,77 do catálogo; as aspas da polegada param a leitura do LDF."""
+    from tools.bench.ida_met21j import com_u
+    _, aq = _modulos()
+    linhas = aq.tabelas(aq.perfis_do_pacote(pacote(com_u()))).splitlines()
+    u = next(x for x in linhas if "U 10pol x 22,77" in x).split("'")[2].split()
+    assert [float(x) for x in u[1:4]] == pytest.approx([2.8e-5, 9.51e-7, 2.9e-3], rel=2e-3)
+    assert u[4:] == ["2", "0.610", "25.400", "6.604", "1.110", "6.604", "1.110", "0.02277", "0"]
+    assert '"' not in "".join(linhas)
+
+
+def _dois_lances(embaixo, em_cima):
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    plantas = []
+    for i, (nome, situacao, linha) in enumerate((("Fundação", "NAS", embaixo), ("Tipo", "CON", embaixo), ("Cobertura", "MOR", em_cima))):
+        texto = f"GEOMETRIA\n1 0.0, 0.0\nP1 1 {situacao} NDETALHAR\nFIM\nDIMENSOES\n{linha}\nFIM\nCARGAS CASO 1\nFIM\n"
+        plantas.append(PlantaTQS(nome, nome, 4.0 * i, 4.0, ler_ldf(texto, 9.80665)))
+    e, avisos = edificio_de_ldf("Volta", plantas, 25.0)
+    return e.pilares[0], [a for a in avisos if "ângulo" in a]
+
+
+def _linha_u(k):
+    return "P1 G " + " ".join(f"{a:.6f},{b:.6f};" for a, b in _girado(k, 0.0, 0.0)) + " BASE 0.000000,0.000000 SEC 'U 12pol x 30,80'"
+
+
+@pytest.mark.parametrize("k", range(4))
+def test_lado_da_alma_do_u_sobre_um_perfil_i(k):
+    """O I se repete a 180°: sozinho não diz de que lado fica a alma do U do lance de cima (achado da revisão)."""
+    p, avisos = _dois_lances(_pilar(1, 0.0, k % 2 == 1), _linha_u(k))
+    assert [lc.perfil for lc in p.lances] == ["W 200 × 35,9", 'U 12" × 30,80']
+    assert math.degrees(p.angulo) == pytest.approx(90 * k) and not avisos
+
+
+def test_u_virado_no_lance_de_cima_sai_em_aviso():
+    assert not _dois_lances(_linha_u(0), _linha_u(0))[1]
+    for k in (1, 2, 3):
+        p, avisos = _dois_lances(_linha_u(0), _linha_u(k))
+        assert p.angulo == 0.0 and len(avisos) == 1 and "Cobertura" in avisos[0]
+
+
+def test_volta_do_u_acha_o_catalogo_o_lugar_e_o_angulo():
+    from estructo.tqs.importar_ldf import PlantaTQS, edificio_de_ldf
+    from estructo.tqs.ldf import ler_ldf
+    pilares = [f"P{n} G " + " ".join(f"{a:.6f},{b:.6f};" for a, b in _girado(k, x, 0.0)) + f" BASE {x:.6f},0.000000 SEC 'U 12pol x 30,80'"
+               for n, k, x in ((1, 1, 0.0), (2, 2, 600.0))]
+    f, c = (ler_ldf(_ldf(n, pilares, vigas=n == "C", sec="U 10pol x 22,77"), 9.80665) for n in "FC")
+    e, _ = edificio_de_ldf("Volta", [PlantaTQS("Fundação", "Fundação", 0.0, 4.0, f), PlantaTQS("Cobertura", "Cobertura", 4.0, 0.0, c)], 25.0)
+    assert e.pavimentos[1].vigas[0].perfil == 'U 10" × 22,77'
+    for p, x, ang in zip(e.pilares, (0.0, 6.0), (math.pi / 2, math.pi), strict=True):
+        assert (p.x, p.y, p.angulo) == pytest.approx((x, 0.0, ang), abs=1e-6)
+        assert p.lances[0].perfil == 'U 12" × 30,80' and p.lances[0].poligono is None
+    lances = [q["lances"][0] for q in pacote(e)["pilares"]]
+    assert [q["centro"] for q in lances] == [pytest.approx([0.0, 0.0], abs=1e-4), pytest.approx([600.0, 0.0], abs=1e-4)]
+
+
+def test_designacoes_do_catalogo_voltam_do_nome_do_tqs():
+    from estructo.modelo import perfis_metalicos as pf
+    from estructo.tqs import perfis_ldf
+    _, aq = _modulos()
+    nomes = [p.nome for p in pf.catalogo().values() if p.forma in ("I", "U")]
+    assert len(nomes) > 100
+    assert [n for n in nomes if perfis_ldf.do_catalogo(aq.nome_do_perfil({"nome": n})) != n] == []

@@ -164,3 +164,28 @@ def test_as_ferramentas_tambem_no_plano(j):
     clicar(j, (23.0, 1.0, 10.0))
     assert achar(j, j.g.chega.id).ponta_inicio == pytest.approx(0.5 - 0.0029), j.statusBar().currentMessage()
     assert j.quadro.grab().toImage().width() > 0
+
+
+# --- MET.34b ------------------------------------------------------------------------------------------------------------
+def test_girar_e_copiar_em_volta(j):
+    j.definir_selecao({j.g.chega.id})
+    j.usar(aju.GIRAR)
+    p, n = j.painel_ajuste, len(j.edificio.barras_metalicas)
+    assert j.papel == aju.PONTOS and p.papeis() == (aju.PECAS, aju.PONTOS) and not p.botao.isEnabled() and p.botao.text() == "Girar"
+    j.quadro.marcar((23.0, 0.0, 10.0))                                              # um ponto basta: no 3D o eixo é o vertical por ele
+    assert j.papel == aju.PECAS and p.botao.isEnabled()
+    assert j.quadro_3d.previa == [(pytest.approx((22.5, 0.0, 10.0)), pytest.approx((19.0, 0.0, 10.0)))]           # 90°, anti-horário
+    p.copias.setValue(3)
+    p.distribuir.definir_valor(aju.VOLTA)
+    j._campos_do_ajuste()  # noqa: SLF001
+    assert p.botao.text() == "Copiar" and p.passo_do_giro() == pytest.approx(1.5707963) and len(j.quadro_3d.previa) == 3
+    assert j.aplicar_ajuste() and len(j.edificio.barras_metalicas) == n + 3
+    assert j.edificio.barras_metalicas[-1].fim == pytest.approx((27.0, 0.0, 10.0))
+    # em pé: em torno do Y do SCU, que é o do edifício; trocar para dois pontos pede os pontos de novo
+    p.copias.setValue(0)
+    p.eixo.definir_valor(aju.EM_Y)
+    j._campos_do_ajuste()  # noqa: SLF001
+    assert p.papeis() == (aju.PECAS,) and j.quadro_3d.previa == [(pytest.approx((10.0, 0.5, -23.0)), pytest.approx((10.0, 4.0, -23.0)))]
+    p.eixo.definir_valor(aju.EIXO_2)
+    j._campos_do_ajuste()  # noqa: SLF001
+    assert j.papel == aju.PONTOS and j.quadro.ferramenta == qd.AJUSTE_2

@@ -337,6 +337,7 @@ class Inspector(QWidget):
         self.valores: dict[str, Any] = {}              # os valores mostrados ao abrir (a que o desmarcar volta)
         self.conjuntos: list[cp.Conjunto] = []
         self.copiado: tuple[cp.Conjunto, DescricaoObjeto] | None = None
+        self.origem: Inspector | None = None             # o painel que este repete
         self.painel_externo: QWidget | None = None
         self.rodape_externo: QWidget | None = None
         self._paineis: OrderedDict = OrderedDict()     # M7: forma → _Painel guardado (fora da tela)
@@ -453,7 +454,8 @@ class Inspector(QWidget):
 
     def espelhar(self, outro: Inspector) -> None:
         """MET.27: o mesmo objeto que `outro` mostra, com os valores do modelo."""
-        if outro.descricao is not None and len(outro.partes) > 1:        # IU.TM1: peças de tipos diferentes
+        self.origem, self.conjuntos, self.copiado = outro, outro.conjuntos, outro.copiado        # IU.TM1
+        if len(outro.partes) > 1:
             self.mostrar_varios(outro.partes)
         elif outro.descricao is not None:
             self.mostrar(outro.descricao, outro.objetos, outro.titulo.text())
@@ -643,6 +645,9 @@ class Inspector(QWidget):
         nome = self.titulo.text()
         self.copiado = (cp.Conjunto(nome, self.tipo_dos_conjuntos(), self.valores_do_painel()), self.descricao)
         self._atualizar_conjuntos()
+        if self.origem is not None:
+            self.origem.copiado = self.copiado
+            self.origem._atualizar_conjuntos()
         if avisar:
             self.aviso.emit(f"Propriedades de {nome} copiadas: selecione outras peças e clique em Colar propriedades")
 

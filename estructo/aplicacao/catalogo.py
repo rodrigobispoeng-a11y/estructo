@@ -26,6 +26,8 @@ PROCESSAMENTO = "Processamento"
 # M.4b (D-872): grava arquivos e dá revisão às folhas; não se desfaz. Sem tela, só no nível Execução e numa pasta nova
 # ou vazia; com tela, a janela Emitir abre com o pedido da IA e só o engenheiro emite
 EMISSAO = "Emissão"
+# TK.6 (D-3332): os pedidos à ponte com o Tekla que mudam algo; só com tela, e a pessoa conclui em qualquer nível
+PONTE = "Ponte"
 ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus na borda
 
 
@@ -33,7 +35,7 @@ ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus 
 class EntradaCatalogo:
     nome: str
     funcao: Callable[..., Any]
-    nivel: str                                   # LEITURA, MODELAGEM ou PROCESSAMENTO
+    nivel: str                                   # LEITURA, MODELAGEM, PROCESSAMENTO, EMISSAO ou PONTE
     descricao: str
     unidades: dict[str, str] = field(default_factory=dict)
     desfaz: bool = True
@@ -1256,6 +1258,13 @@ def desagrupar_perfis(edificio, ids: list[str]):
     return gp.desagrupar(edificio, ids)
 
 
+@registrar("atribuir_regiao_de_montagem", MODELAGEM, "Põe os pilares, vigas e lajes `ids` do edifício pré-moldado na região de montagem `regiao` "
+           "(o id da região); vazia, tira a região e o elemento entra em todas as etapas.")
+def atribuir_regiao_de_montagem(edificio, ids: list[str], regiao: str = ""):
+    from estructo.modelo import etapas_montagem as em
+    return em.atribuir_regiao(edificio, ids, regiao)
+
+
 @registrar("posicionar_perfis", MODELAGEM, "Ajusta a posição das peças de aço `ids` em relação à linha lançada, sem mudar a linha. `campos`: pos_plano "
            "(Meio, Esquerda, Direita), pos_altura (Meio, Acima, Abaixo), desloc_lateral e desloc_altura (m, para a direita e para cima), ponta_inicio e "
            "ponta_fim (m; positivo passa da ponta da linha) e angulo (rad). Os lados são os de quem olha do início para o fim. A viga não gira nem "
@@ -1268,11 +1277,38 @@ def posicionar_perfis(edificio, ids: list[str], campos: dict):
     return pp.posicionar(edificio, ids, **campos)
 
 
-@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, À direita ou "
-           "À esquerda do apoio; `folga` em m.")
+@registrar("encostar_perfis", MODELAGEM, "Encosta a face das barras e vigas de aço `ids` na face da peça de aço `apoio_id`. `lado`: Em cima, Embaixo, "
+           "À direita ou À esquerda do apoio; `folga` em m.")
 def encostar_perfis(edificio, ids: list[str], apoio_id: str, lado: str = "Em cima", folga: float = 0.0):
     from estructo.modelo import posicao_perfis as pp
     return pp.encostar(edificio, ids, apoio_id, lado, float(folga))
+
+
+def _criterios_da_sessao():
+    projeto = _PROJETO.get()
+    return projeto.criterios if projeto is not None else ()
+
+
+@registrar("numerar_pecas", MODELAGEM, "Guarda no projeto as marcas das peças de aço (pilares, vigas, conjuntos e chapas): daqui em diante, mudar uma peça não "
+           "renumera as outras. `do_zero` esquece as marcas guardadas e recomeça no número 1; só com as pranchas ainda não emitidas.")
+def numerar_pecas(edificio, do_zero: bool = False):
+    from estructo.aplicacoes import numerar_pecas as np
+    return np.numerar(edificio, _criterios_da_sessao(), do_zero)
+
+
+@registrar("trocar_marca", MODELAGEM, "Troca à mão a marca `marca` de uma peça de aço por `nova`, na obra já numerada. `chapa`: a marca é de uma chapa. O nome "
+           "antigo não se usa em outra peça.")
+def trocar_marca(edificio, marca: str, nova: str, chapa: bool = False):
+    from estructo.aplicacoes import numerar_pecas as np
+    from estructo.modelo.marcas_fixas import CHAPA, PECA
+    return np.trocar_marca(edificio, CHAPA if chapa else PECA, marca, nova, _criterios_da_sessao())
+
+
+@registrar("escolher_peca_principal", MODELAGEM, "A peça `id` passa a ser a principal do conjunto soldado dela, e a igual a ela nos conjuntos de mesma marca: dá a "
+           "função, a marca e a posição do desenho.")
+def escolher_peca_principal(edificio, id: str):
+    from estructo.aplicacoes import numerar_pecas as np
+    return np.trocar_principal(edificio, id, _criterios_da_sessao())
 
 
 def _plano(origem, eixo_x, eixo_y):
@@ -1403,6 +1439,79 @@ def alongar_furos_da_chapa(edificio, ids: list[str], tipo: str = "Pouco alongado
 def ampliar_chapas(edificio, ids: list[str], distancia: float):
     from estructo.modelo import trabalho_em_chapas as tc
     return tc.ampliar(edificio, ids, float(distancia))
+
+
+@registrar("girar_pecas_de_aco", MODELAGEM, "Gira as peças de aço `ids`, com o que está ligado nelas, de `angulo` graus em torno do eixo que passa em `origem` "
+           "(x, y, z em m) na `direcao`, anti-horário para quem olha da ponta dele. Com `vezes`, faz cópias a cada giro; `avanco` anda no eixo a cada uma.",
+           {"angulo": "graus", "avanco": "m"})
+def girar_pecas_de_aco(edificio, ids: list[str], origem: list[float], angulo: float, direcao: list[float] = (0.0, 0.0, 1.0), vezes: int = 0,
+                       avanco: float = 0.0):
+    import math
+
+    from estructo.modelo import ajuste_de_pecas as aj
+    eixo = aj.eixo_por_pontos(origem, [a + b for a, b in zip(origem, direcao)])
+    return aj.girar(edificio, ids, eixo, math.radians(float(angulo)), int(vezes), float(avanco))
+
+
+@registrar("definir_lote_fase", MODELAGEM, "Põe as peças de aço que levam os elementos `ids` num lote de fabricação (`lote`), numa fase de montagem (`fase`) ou nos "
+           "dois; texto vazio tira. Omitido, o outro não muda.")
+def definir_lote_fase(edificio, ids: list[str], lote: str | None = None, fase: str | None = None):
+    from estructo.aplicacoes import listas_aco as li
+    todas = li.pecas(edificio, _criterios_da_sessao())
+    return li.definir(edificio, li.do_modelo(todas, ids), todas, lote, fase)
+
+
+def _busca_de_aco(condicoes: list[dict], todas: bool, nome: str = ""):
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import lotes_aco as la
+    try:
+        busca = la.BuscaSalva(nome, [la.CondicaoDeBusca(str(c["campo"]), str(c.get("operador", "é")), str(c.get("valor", ""))) for c in condicoes], bool(todas))
+    except (KeyError, TypeError, AttributeError) as erro:
+        raise cmd.ComandoRecusado("cada condição é {campo, operador, valor}") from erro
+    if problema := la.problema_da_busca(busca):
+        raise cmd.ComandoRecusado(problema)
+    return busca
+
+
+CONDICOES = ("`condicoes`: lista de {campo, operador, valor}. Campos de texto: Peça, Marca, Nome, Perfil, Aço, Pavimento, Lote, Fase (é, não é, contém, não contém, "
+             "começa com); de número: Comprimento (mm), Peso (kg), Espessura de chapa (mm) (é, a partir de, até). `todas`: cumprir todas ou basta uma.")
+
+
+@registrar("salvar_busca_de_aco", MODELAGEM, "Guarda no projeto uma busca de peças de aço com `nome`; a de mesmo nome é trocada. " + CONDICOES)
+def salvar_busca_de_aco(edificio, nome: str, condicoes: list[dict], todas: bool = True):
+    from estructo.modelo import lotes_aco as la
+    return la.salvar_busca(edificio, _busca_de_aco(condicoes, todas, nome))
+
+
+@registrar("apagar_busca_de_aco", MODELAGEM, "Apaga a busca de peças de aço salva com este `nome`.")
+def apagar_busca_de_aco(edificio, nome: str):
+    from estructo.modelo import lotes_aco as la
+    return la.apagar_busca(edificio, nome)
+
+
+@registrar("buscar_pecas_de_aco", LEITURA, "Peças de aço que saem da fábrica, com marca, perfil, peso, lote e fase, e o peso e o centro de gravidade do conjunto delas. "
+           "`busca`: o nome de uma busca salva; ou " + CONDICOES + " Sem busca nem condições, todas as peças.",
+           {"comprimento": "mm", "peso": "kg", "centro": "m"})
+def buscar_pecas_de_aco(projeto, busca: str = "", condicoes: list[dict] | None = None, todas: bool = True, edificio_id: str = "") -> dict:
+    from estructo.aplicacoes import listas_aco as li
+    from estructo.modelo import comandos as cmd
+    from estructo.modelo import lotes_aco as la
+    e = edificio_do_projeto(projeto, edificio_id)
+    escolhida = None
+    if busca:
+        o = la.da(e)
+        escolhida = next((b for b in o.buscas if b.nome.casefold() == busca.casefold()), None) if o else None
+        if escolhida is None:
+            raise cmd.ComandoRecusado(f"não há busca com o nome {busca}")
+    elif condicoes:
+        escolhida = _busca_de_aco(condicoes, todas)
+    pecas = li.pecas(e, projeto.criterios)
+    if escolhida is not None:
+        pecas = li.buscar(pecas, escolhida)
+    conta = li.pesar(pecas)
+    return {"quantidade": conta.quantidade, "peso": round(conta.peso, 2), "centro": [round(v, 4) for v in conta.centro] if conta.centro else None,
+            "pecas": [{"marca": p.marca, "peca": p.funcao, "nome": p.nome, "perfil": p.perfil, "aco": p.aco, "comprimento": round(p.comprimento, 1),
+                       "peso": round(p.peso, 2), "pavimento": p.pavimento, "lote": p.lote, "fase": p.fase, "ids": list(p.ids)} for p in pecas]}
 
 
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
@@ -1954,3 +2063,6 @@ def como_json(valor: Any) -> Any:
     if isinstance(valor, (list, tuple)):
         return [como_json(v) for v in valor]
     return valor
+
+
+from estructo.aplicacao import catalogo_tekla  # noqa: E402,F401  (registra os comandos da ponte com o Tekla)

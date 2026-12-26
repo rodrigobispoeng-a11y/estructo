@@ -28,7 +28,7 @@ from estructo.lajes import negativos_bi as nb
 from estructo.lajes import nervurada as nv
 from estructo.lajes import trelicada as tl
 from estructo.lajes import wood_armer as wa
-from estructo.modelo.elementos import ALVEOLAR
+from estructo.modelo.elementos import ALVEOLAR, LAJE_PI
 
 
 @dataclass
@@ -64,6 +64,7 @@ class LajeProcessada:
     radier: bool = False                                     # SE.4b: armada como radier (`fundacoes.radier`), fora da planta de lajes
     faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
     alveolar: object = None                                  # PRE.8b: `paineis_alveolares.VerificacaoLaje`, sem `armacao`
+    pi: object = None                                        # PRE.23: `paineis_pi.VerificacaoPi`, sem `armacao`
     altura_alveolar: float = 0.0                             # m, painel mais capa
 
     @property
@@ -214,6 +215,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     from estructo.analitico import rampas
     juntas = rampas.juntas(edificio, pavimento_id, ocorrencia)
     recortadas = _macicas_recortadas(pav, ocorrencia, cob_viga, par.cobrimento, juntas)
+    do_pi = None                                    # {id da laje: verificação dos painéis π}, uma vez por pavimento
     for laje in sorted(pav.lajes, key=lambda x: x.nome):
         if lajes is not None and laje.id not in lajes:
             continue
@@ -242,6 +244,11 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             continue
         if laje.tipo == ALVEOLAR:
             _alveolar(lp, edificio, pav.id, pt.ler(laje, pav.id, ocorrencia), ocorrencia)
+            continue
+        if laje.tipo == LAJE_PI:
+            if do_pi is None:
+                do_pi = _paineis_pi(projeto, edificio, pav.id, ocorrencia)
+            _de_paineis_pi(lp, do_pi, pt.ler(laje, pav.id, ocorrencia))
             continue
         if laje.tipo != "Maciça" or laje.nervura is not None:
             lp.erro = f"laje {laje.tipo.lower()} fica para a L.10"
@@ -494,6 +501,24 @@ def _alveolar(lp, edificio, pav_id: str, lida, ocorrencia: int) -> None:
         lp.erro = f"{lp.nome}: painel alveolar não atende a tabela do fabricante: {texto_da_falta(p)}"
 
 
+def _paineis_pi(projeto, edificio, pav_id: str, ocorrencia: int) -> dict:
+    from estructo.lajes import paineis_pi as lpi
+    return lpi.verificar(edificio, pav_id, ocorrencia, tuple(getattr(projeto, "criterios", ()) or ()))
+
+
+def _de_paineis_pi(lp, verificadas: dict, lida) -> None:
+    """PRE.23: a armadura é a da peça de fábrica, a mesma em todas as lajes em que ela entra."""
+    from estructo.lajes import paineis_pi as lpi
+    v = lp.pi = verificadas.get(lp.laje_id) or lpi.VerificacaoPi()
+    lp.altura_alveolar = lida.espessura
+    p = v.pior
+    if p is None or p.motivo:
+        lp.erro = f"{lp.nome}: laje π NÃO VERIFICADA: {p.motivo if p is not None else 'sem painéis'}"
+    elif not p.ok:
+        lp.erro = f"{lp.nome}: painel π {p.peca.nome} não atende: {p.peca.texto_da_falta}"
+    lp.avisos += [f"{x.nome}: contraflecha de {x.contraflecha * 100:.1f} cm na fôrma".replace(".", ",") for x in v.pecas if x.contraflecha > 0.0]
+
+
 def _e_radier(edificio, pav, laje, ocorrencia: int) -> bool:
     """SE.4: laje sobre base elástica com pilar nascendo nela, detalhada como radier nas fundações (`fundacoes.radier`), fora da planta de lajes."""
     from estructo.analitico import pilares_nascendo as pn
@@ -641,9 +666,11 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
     adicionais completam só essa falta (`lajes.colapso`)."""
     from estructo.lajes import colapso as cl
     from estructo.puncao import do_modelo as pdm
+    from estructo.puncao import do_portico as dp
     do_portico = pdm.esforcos_do_portico(projeto, edificio, pav, [
         p for p in edificio.pilares if any(p.nome == f.pilar and f.camada.papel == dm.NEGATIVA_PILAR
                                            for lp in res.lajes.values() for f in lp.faixas_pilar)])
+    das_etapas = dp.das_etapas_na_planta(projeto, edificio, pav.id)
     for lp in res.lajes.values():
         if lp.erro is not None or lp.armacao is None:
             continue
@@ -654,7 +681,7 @@ def _colapso(res, projeto, edificio, pav, proc, bitolas, max_barras: int = 0) ->
             if pilar is None:
                 continue
             try:
-                pp = pdm.puncao_do_pilar(projeto, edificio, pav.id, pilar, proc, lajes=res, do_portico=do_portico)
+                pp = pdm.puncao_do_pilar(projeto, edificio, pav.id, pilar, proc, lajes=res, do_portico=do_portico, das_etapas=das_etapas)
             except pdm.ErroPuncao:
                 continue
             if pp.laje_id != lp.laje_id:

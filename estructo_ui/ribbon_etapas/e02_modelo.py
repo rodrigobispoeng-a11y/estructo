@@ -2,6 +2,7 @@
 botões novos de uma frente não colidirem com os das outras em `ribbon.py`). Sem Qt."""
 from __future__ import annotations
 
+from estructo_ui.ribbon_aco import organizar
 from estructo_ui.ribbon_dados import (
     AbaRibbon,
     Etapa,
@@ -11,8 +12,9 @@ from estructo_ui.ribbon_dados import (
     _l,
     _p,
 )
+from estructo_ui.ribbon_etapas import e01_projeto
 
-ETAPA = Etapa(2, "Modelo", "pilar", (
+DECLARADA = Etapa(2, "Modelo", "pilar", (
     # Aba Modelo (D.2J, pedido de 07/11/2026, MOD-03): como a aba Modelo do modelador do TQS
     AbaRibbon("Modelo", (
         # IU.7 (Eng. Rodrigo, 28/11/2026): o pavimento de trabalho se troca só no combo da barra superior e na
@@ -41,6 +43,15 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("terça", "tirante", "agulha", "escora", "macro")),
                             _p("metalica.fechamento", "Fechamento", "macro_fechamento",
                                palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
+                            _p("metalica.abertura", "Porta ou janela", "macro_abertura",                    # MET.20h
+                               palavras=("portão", "abertura", "vão", "verga", "peitoril", "ombreira", "esquadria", "fechamento", "macro")),
+                            _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
+                               palavras=("telha", "termoacústica", "trapezoidal", "fechamento", "macro")),
+                            _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",
+                               palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
+                            _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",
+                               palavras=("piso", "laje", "forma", "Metform", "painel Wall", "fechamento", "macro")),
+                            _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
@@ -54,6 +65,13 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
                             _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
                                palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.conferir_modelo", "Conferir modelo", "conferir_modelo_aco",            # AS.1
+                               palavras=("choque", "interferência", "colisão", "clash", "repetida", "duplicada", "solta", "parafuso", "borda", "chave", "erro",
+                                         "Advance Steel")),
+                            _p("metalica.numerar", "Numerar peças", "numerar_pecas",                             # AS.2
+                               palavras=("marca", "número", "prefixo", "renumerar", "comparar", "peça principal", "revisão", "Advance Steel")),
+                            _p("metalica.listas", "Listas e lotes", "listas_aco",                                # AS.8
+                               palavras=("lista de material", "planilha", "Excel", "lote", "fase", "busca", "filtro", "peso", "centro de gravidade", "Advance Steel")),
                             _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
                                palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
                             _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
@@ -68,9 +86,13 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
                                palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
                                          "Tekla", "position")),
+                            _p("metalica.curvar", "Curvar perfil", "curvar_perfil",                    # AS.4c
+                               palavras=("calandrar", "calandrado", "arco", "raio", "flecha", "curvo", "endireitar")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
+        GrupoRibbon("Pré-moldado", (_g("premoldado.etapas", "Etapas de montagem", "etapas_montagem", funcionalidade="pre_moldados",     # PRE.9b
+                                       palavras=("região", "solidarizar", "sequência", "fases", "construtivas", "içamento")),)),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
         GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),
@@ -85,7 +107,7 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                   # IU.TM2 (25/12/2026): como no Tekla, em vigas e barras metálicas
                                   _p("editar.dividir", "Dividir peças", "dividir", palavras=("split", "partes iguais", "barra")),
                                   _p("editar.unir", "Unir peças", "unir", palavras=("combine", "juntar", "barra")),
-                                  _p("editar.ajustar_ponta", "Ajustar ponta", "ajustar_ponta",
+                                  _p("editar.ajustar_ponta", "Ajustar ponta", "ajustar_pecas",
                                      palavras=("fit part end", "extend", "trim", "aparar", "prolongar")),
                                   _p("editar.cortar", "Cortar", "cortar_peca", palavras=("cut", "part cut", "polígono", "linha", "aparar")),
                                   _p("editar.copiar_pavimentos", "Copiar para pavimentos", "copiar_pavimentos",
@@ -119,7 +141,7 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                                   "layiso", "layfrz", "laythw", "laylck", "layer")),
                                      _g("modelo.grupos", "Grupos", "grupos_nomeados",                  # MET.22g
                                         palavras=("nome", "ocultar", "bloquear", "reexibir", "isolar", "conjunto", "seleção", "group")),
-                                     _g("modelo.parametros_visualizacao", "Parâmetros de visualização",
+                                     _p("modelo.parametros_visualizacao", "Parâmetros de visualização",
                                         "parametros_visualizacao",
                                         palavras=("eixos na plotagem", "auxiliares", "grupo padrão")))),
         GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",
@@ -217,7 +239,9 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                         palavras=("pilar", "folga", "encontro", "painel alveolar", "recorte")),
                                      _g("lajes.recortar_painel", "Recortar painel", "recortar_painel", funcionalidade="pre_moldados",
                                         palavras=("recorte", "contorno", "painel alveolar", "furo")),
-                                     _p("lajes.ajustar_ponta", "Ajustar ponta", "ajustar_painel", funcionalidade="pre_moldados",
+                                     _p("lajes.pi", "Laje π", "laje_pi", funcionalidade="pre_moldados",                          # PRE.23
+                                        palavras=("duplo T", "painel pi", "nervura", "TT", "pré-moldado", "capa")),
+                                     _p("lajes.ajustar_ponta", "Ajustar ponta", "ajustar_ponta", funcionalidade="pre_moldados",
                                         palavras=("encurtar", "esticar", "comprimento do painel", "apoio")),
                                      _p("lajes.retirar_ajustes", "Retirar ajustes", "retirar_ajustes", funcionalidade="pre_moldados",
                                         palavras=("painel alveolar", "distribuição automática", "desfazer recortes")))),
@@ -358,3 +382,5 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                  palavras=("EI", "eixo de locação", "inclinado")))),
     )),
 ))
+
+ETAPA = organizar(DECLARADA, e01_projeto.ETAPA)      # IU.RM1: o grupo «Aço» acima vira as abas da estrutura metálica (`ribbon_aco.ARRANJO`)

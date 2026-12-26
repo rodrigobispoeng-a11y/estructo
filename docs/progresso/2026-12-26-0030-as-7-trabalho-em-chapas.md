@@ -22,3 +22,7 @@ conjuntos soldados e nos cortes deles (`FOLGA_MM`). As outras folhas da metálic
 não paralelas. Dúvidas D-3530 a D-3532.
 
 - VALIDADO por Eng. Rodrigo em 26/12/2026 (08h49, Cuiabá): ok visual da barra «Chapas» e das folhas com a cota interrompida antes do desenho.
+
+- Junção no topo da pilha (#2582, #2480), 26/12/2026: a assinatura das marcas fixas leva as dobras, os chanfros e os oblongos só na chapa trabalhada, e a marca
+  da chapa simples não muda. A chapa dobrada não vai ao Tekla, com aviso; a que tem chanfro de solda ou furo oblongo vai sem eles, também com aviso. A cantoneira
+  de ligação é recusada pelas ferramentas de chapa.

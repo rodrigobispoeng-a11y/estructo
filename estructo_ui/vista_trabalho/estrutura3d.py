@@ -23,6 +23,7 @@ from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import ajuste as aj
+from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
 
@@ -281,6 +282,10 @@ class Modo3D:
             barra.insertAction(antes, acao)
             acao.setVisible(False)
             self.acoes[nome] = acao
+        self.acao_tabela = QAction(icone("tabela_cargas"), "Tabela de nós", self, visible=False,
+                                   toolTip="Todos os nós com as coordenadas e o vínculo. Aceita colar de uma planilha.")
+        self.acao_tabela.triggered.connect(self.abrir_tabela)
+        barra.insertAction(antes, self.acao_tabela)
         self.painel_nos = PainelNos()
         self.painel_nos.aplicarNo.connect(self.aplicar_no)
         self.painel_nos.mover.connect(lambda destino: self.mover_no(self.painel_nos.pontos[0], destino))
@@ -331,6 +336,7 @@ class Modo3D:
             self.acoes[nome].setVisible(not em_3d)
         for nome in SO_3D:
             self.acoes[nome].setVisible(em_3d)
+        self.acao_tabela.setVisible(em_3d)
         self.opcoes_3d.setVisible(em_3d)
         self.painel_nos.setVisible(em_3d)
         self._mostrar_ou_nao_propriedades()
@@ -340,7 +346,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS, *aj.FERRAMENTAS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in SO_3D:
             ferramenta = qd.SELECIONAR
@@ -383,11 +389,13 @@ class Modo3D:
             ja = next((q for q in atuais if math.dist(p, q) <= nm.MESMO_NO), None)
             atuais.remove(ja) if ja is not None else atuais.append(p)
         self.quadro_3d.nos_escolhidos = atuais
+        self._largar_solda()                                # MET.36b
         self.definir_selecao(())
         self.elementoClicado.emit("", False)
 
     def _janela_escolheu(self, ids, pontos, somando: bool) -> None:
         """A janela escolhe as peças; só os nós, quando não há peça nela."""
+        self.vai_ao_grupo = ""
         if self.tipo_da_ligacao:
             self._pecas_da_ligacao(ids, True)
             return
@@ -398,6 +406,7 @@ class Modo3D:
             self._nos_escolhidos(pontos, somando)
             return
         self.quadro_3d.nos_escolhidos = []
+        self._largar_solda()
         self.definir_selecao(self.selecao | set(ids) if somando else ids)
         self.elementoClicado.emit("", False)
 
@@ -441,6 +450,12 @@ class Modo3D:
         pontos = list(self.painel_nos.pontos)
         return self._fazer(lambda: nm.definir(self.edificio, pontos, **self.painel_nos.valores()),
                            "Nó atualizado." if len(pontos) == 1 else f"{len(pontos)} nós atualizados.")
+
+    def abrir_tabela(self):
+        from estructo_ui.vista_trabalho.tabela_nos import DialogoTabelaNos
+        self.tabela_nos = DialogoTabelaNos(self.edificio, self.executor, self.recusa, self)
+        self.tabela_nos.open()
+        return self.tabela_nos
 
     def ligar_nos(self) -> None:
         """MET.29: a ligação dos nós escolhidos, na calculadora."""
@@ -486,5 +501,5 @@ class Modo3D:
         self.quadro_3d.soltar_alca(p) if self.quadro_3d.alca is not None else self.quadro_3d.marcar(p)
 
     def _funcao_no_3d(self, a, b, valores: dict) -> None:
-        if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"]) == "Barra":
+        if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"], valores["perfil"]) == "Barra":
             valores["funcao"] = e3.funcao_do_traco(self.edificio, a, b, valores["funcao"])

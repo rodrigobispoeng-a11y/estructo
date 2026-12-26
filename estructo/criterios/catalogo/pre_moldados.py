@@ -5,7 +5,7 @@ diferenças para a NBR 9062:2017 na D-2781.
 """
 from __future__ import annotations
 
-from estructo.criterios.base import _DIM, DefinicaoCriterio
+from estructo.criterios.base import _DIM, _GLOBAL, DefinicaoCriterio
 from estructo.unidades import KN_POR_TF
 
 _G = "Pré-moldados"
@@ -41,11 +41,37 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # PRE.6j (D-2975): desligado, a viga solidarizada vai até o pilar nas cargas que vêm depois da solidarização
     DefinicaoCriterio("pre_moldados_solidarizada_no_consolo", "Pré-moldados: viga solidarizada apoia no consolo", _G,
                       False, 0.0, 0.0, "adimensional", "D-2975", _ESC, _DIM, tipo="sim/não"),
+    # PRE.7 (D-3610 a D-3612): rigidez, deslocamento e 2ª ordem do edifício pré-moldado
+    DefinicaoCriterio("pre_moldados_tipo_edificacao", "Pré-moldados: tipo da edificação, para a rigidez dos pilares e o deslocamento", _G,
+                      "Automático", 0.0, 0.0, "adimensional", "NBR 9062:2017, 5.4.3.3, tabela 7; D-3611", _ESC, _GLOBAL, tipo="escolha",
+                      opcoes=("Automático", "Galpão", "Térreo com laje", "Um pavimento (mezanino)", "Vários pavimentos")),
+    DefinicaoCriterio("pre_moldados_inercia_pilares_ate_1", "Pré-moldados: redução de rigidez dos pilares, galpão ou até um pavimento", _G,
+                      0.40, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_inercia_pilares_ate_4", "Pré-moldados: redução de rigidez dos pilares, vários pavimentos até 4", _G,
+                      0.55, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_inercia_pilares_mais_4", "Pré-moldados: redução de rigidez dos pilares, mais de 4 pavimentos", _G,
+                      0.70, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_inercia_vigas", "Pré-moldados: redução de rigidez das vigas armadas", _G,
+                      0.50, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_inercia_lajes", "Pré-moldados: redução de rigidez das lajes de painel alveolar e de vigota", _G,
+                      0.25, 0.1, 1.0, "adimensional", "NBR 9062:2017, Anexo A; D-3610", _ESC, _GLOBAL),
+    DefinicaoCriterio("pre_moldados_mulaxi", "Pré-moldados: majorar a rigidez axial dos pilares nos casos verticais", _G,
+                      False, 0.0, 0.0, "adimensional", "D-3610", _ESC, _GLOBAL, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_gama_z_inteiro", "Pré-moldados: γz inteiro nos horizontais com γz entre 1,20 e 1,30, sem o 0,95", _G,
+                      False, 0.0, 0.0, "adimensional", "NBR 9062:2017, 5.1.2.12; D-3612", _ESC, _GLOBAL, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_alvenaria_encunhada", "Pré-moldados: alvenaria encunhada, com o deslocamento limitado pela NBR 6118", _G,
+                      False, 0.0, 0.0, "adimensional", "NBR 9062:2017, 5.4.3.2; D-3611", _ESC, ("estabilidade global (γz)",), tipo="sim/não"),
+    # PRE.10 (ADR-0022, 4; D-3615): as etapas de montagem na envoltória
+    DefinicaoCriterio("pre_moldados_etapas_gama_f", "Pré-moldados: coeficiente γf das ações nas etapas de montagem", _G,
+                      1.2, 1.0, 1.5, "adimensional", "ADR-0022 e D-3615", _ESC, _GLOBAL),
     # P.12e1c2 (D-2833): o consolo dimensionado no processamento global
     DefinicaoCriterio("pre_moldados_consolo_gama_n", "Pré-moldados: coeficiente de ajustamento γn do consolo", _G,
                       1.2, 1.0, 1.5, "adimensional", "NBR 9062:2017, 7.3.1.1; D-2833", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_consolo_hk_min", "Pré-moldados: força horizontal mínima no consolo, fração da vertical", _G,
                       0.165, 0.0, 1.0, "adimensional", "D-2252 e D-2833", _ESC, _DIM),
+    # D-3700: desligado, o cobrimento é o do tirante e o estribo por cima dele fica com a bitola a menos
+    DefinicaoCriterio("pre_moldados_consolo_cobrimento_no_estribo", "Pré-moldados: cobrimento do consolo medido até o estribo, com o tirante por baixo dele", _G,
+                      True, 0.0, 0.0, "adimensional", "D-3700 (NBR 6118:2023, 7.4.7)", _ESC, _DIM, tipo="sim/não"),
     DefinicaoCriterio("pre_moldados_comprimento_maximo", "Pré-moldados: comprimento máximo da peça", _G,
                       12.0, 3.0, 60.0, "comprimento", "D-2786 e D-2974 (fabricação e transporte)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_peso_maximo", "Pré-moldados: peso máximo da peça", _G,
@@ -103,6 +129,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       False, 0.0, 0.0, "adimensional", "D-2977 (NBR 9062:2017, 7.3.3.14)", _ESC, _DIM, tipo="sim/não"),
     DefinicaoCriterio("pre_moldados_cintamento_topo", "Pré-moldados: cintamento do topo do pilar em que a viga assenta", _G,
                       True, 0.0, 0.0, "adimensional", "D-2978 (NBR 9062:2017, 6.2.3)", _ESC, _DIM, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_tensao_almofada_topo",
+                      "Pré-moldados: tensão admissível da almofada no topo do pilar, em serviço, em MPa (0 = não confere)", _G,
+                      7.0, 0.0, 15.0, "adimensional", "D-3626 (NBR 9062:2017, 7.2.1.6)", _ESC, _DIM),
     # PRE.14 (D-2973): cálice de fundação
     DefinicaoCriterio("pre_moldados_calice_interface", "Cálice: interface do furo com o pilar", _G, "Rugosa", 0.0, 0.0, "adimensional",
                       "NBR 9062:2017, 7.7.1.3; D-2973 e D-2974", _ESC, _DIM, tipo="escolha", opcoes=("Lisa", "Rugosa", "Com chaves")),
@@ -152,6 +181,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.25, 0.0, 0.60, "dimensao_secao", "D-3080 (guia de fabricante)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_alveolar_escala", "Laje alveolar: escala da planta no desenho do painel, 1:N", _G,
                       75.0, 10.0, 100.0, "adimensional", "D-3080", _ESC, _DIM),
+    # PRE.23b e 23c (D-3880 e D-3881): alça e conector do painel π
+    DefinicaoCriterio("pre_moldados_pi_angulo_do_cabo", "Laje π: menor ângulo do cabo de içamento com o painel", _G,
+                      60.0, 45.0, 90.0, "angulo", "NBR 9062:2017, 5.3.3 (45° ou mais); D-3880", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_pi_conector", "Laje π: distância máxima entre os conectores soldados das mesas (0 = sem conector)", _G,
+                      1.50, 0.0, 3.0, "comprimento", "D-3881", _ESC, _DIM),
     # PRE.8e (D-3311): vigota treliçada na montagem
     DefinicaoCriterio("pre_moldados_vigota_carga_construcao", "Vigota treliçada: sobrecarga de construção no escoramento", _G,
                       2.0, 1.0, 5.0, "pressao", "NBR 15696:2009; D-3311", _ESC, _DIM),

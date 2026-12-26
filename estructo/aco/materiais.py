@@ -2,6 +2,7 @@
 Tensões em MPa, peso específico em kN/m³."""
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 E, G, NI = 200_000.0, 77_000.0, 0.3
@@ -34,10 +35,48 @@ ACOS = tuple(Aco(*a) for a in (
     ("NBR 5004 Q-45", 450, 550), ("NBR 7008 ZAR 250", 250, 360), ("NBR 7008 ZAR 280", 280, 380), ("NBR 7008 ZAR 320", 320, 390),
     ("NBR 7008 ZAR 345", 345, 430), ("NBR 7008 ZAR 400", 400, 450)))
 _POR_NOME = {a.nome: a for a in ACOS}
+_PROPRIOS: dict[str, Aco] = {}                              # BP.1: os do escritório e os do projeto; só `aco.biblioteca` muda
+
+
+def definir_proprios(proprios) -> None:
+    _PROPRIOS.clear()
+    _PROPRIOS.update({a.nome: a for a in proprios if a.nome not in _POR_NOME})
+
+
+def acos() -> tuple[Aco, ...]:
+    """Os das normas e os próprios."""
+    return (*ACOS, *_PROPRIOS.values())
+
+
+class NomesDosAcos(Sequence):
+    """Os nomes, sempre os de agora: as opções de um critério ou de um parâmetro são montadas ao importar o módulo.
+    `de_fabrica`: os nomes das normas que cabem ali; vazio, todos."""
+
+    def __init__(self, de_fabrica: tuple[str, ...] = ()) -> None:
+        self.de_fabrica = tuple(de_fabrica) or tuple(_POR_NOME)
+
+    def _nomes(self) -> tuple[str, ...]:
+        return (*self.de_fabrica, *_PROPRIOS)
+
+    def __len__(self) -> int:
+        return len(self._nomes())
+
+    def __getitem__(self, k):
+        return self._nomes()[k]
 
 
 def aco(nome: str) -> Aco:
-    a = _POR_NOME.get(nome)
+    a = _POR_NOME.get(nome) or _PROPRIOS.get(nome)
+    if a is None:
+        from estructo.modelo import perfis_metalicos
+        perfis_metalicos.catalogo()                         # no processo de trabalho, é ele que traz os próprios
+        a = _PROPRIOS.get(nome)
     if a is None:
         raise ValueError(f"aço fora da lista: {nome or 'vazio'}")
     return a
+
+
+# Parafusos das terças de perfil dobrado (`parafusos_transpasse`). NBR 14762, Tabela 16: diâmetros (m) e fub (MPa); o A307 abaixo de 1/2" tem outra resistência
+CLASSES = {"ASTM A307": (0.0063, 0.102, 415.0), "ASTM A325": (0.0126, 0.0255, 825.0), "ISO 4.6": (0.006, 0.036, 400.0),
+           "ISO 8.8": (0.006, 0.036, 800.0), "ISO 10.9": (0.006, 0.036, 1000.0)}
+DIAMETROS = (("M10", 0.010), ("M12", 0.012), ('1/2"', 0.0127), ("M16", 0.016), ('5/8"', 0.0159))

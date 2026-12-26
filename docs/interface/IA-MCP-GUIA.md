@@ -67,7 +67,7 @@ momentos em tf·m.
 - **Modelagem:** `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, `mover`, `copiar`, `girar`, `espelhar`,
   `matriz`, `matriz_polar`, `apagar`, `dividir_viga`, `unir_vigas`, `dividir_pecas`, `unir_pecas`,
   `ajustar_ponta`, `cortar_pecas`, `copiar_para_pavimentos`, `estender_perfis`, `recortar_no_encontro`, `enrijecer_no_plano`,
-  `copiar_pecas_de_aco`, `copiar_com_ajuste`, `espelhar_pecas_de_aco`, chapas de aço (`dividir_chapas`,
+  `copiar_pecas_de_aco`, `copiar_com_ajuste`, `espelhar_pecas_de_aco`, `girar_pecas_de_aco`, chapas de aço (`dividir_chapas`,
   `juntar_chapas`, `dobrar_chapa`, `criar_aba_na_chapa`, `desdobrar_chapas`, `chanfrar_cantos_da_chapa`,
   `chanfrar_lados_da_chapa`, `alongar_furos_da_chapa`, `ampliar_chapas`), volumetria (`criar_volumetria`,
   `alterar_volumetria`, `apagar_volumetria`, `desagrupar_volumetria`, `combinar_volumetria` (união,
@@ -78,6 +78,10 @@ momentos em tf·m.
   (resumo e se ficou desatualizado), `tabela_resultados` (vigas, pilares, sapatas, blocos: a mesma tabela das telas
   «Resultados de …»), `resultado_elemento`.
 - **Documentação:** `emitir_folhas` (DXF e PDF, revisão nova).
+- **Tekla** (Tekla aberto neste computador, com o seu login): `tekla_estado` e `tekla_comparar` só leem. `tekla_importar`, `tekla_atualizar` e
+  `tekla_enviar` abrem a janela da ponte com o pedido marcado, e só você conclui, em qualquer nível; sem o Estructo aberto são recusadas. A IA
+  não salva o modelo do Tekla nem grava em modelo protegido (D-3332). Se você levar mais de 90 s para responder, o assistente recebe «não
+  respondeu», mas a janela continua valendo.
 - **Sessão:** `nivel_da_sessao`, `listar_propostas`, `desfazer` (só sem tela; com tela, o Ctrl+Z é seu),
   `salvar_como` (só sem tela, arquivo novo).
 
@@ -86,6 +90,7 @@ momentos em tf·m.
 - «Liste os pavimentos e os pilares do Tipo; crie um pilar 20×50 em (12; 8) com o nome P30.»
 - «Processe o edifício e me diga quais pilares não atendem e por quê.»
 - «Faça uma matriz da viga V12 com 4 cópias a cada 3 m e proponha tudo como uma ação só.»
+- «Compare o edifício com o modelo do Tekla e me diga o que mudou; depois envie com as armaduras.»
 - «Detalhe pilares e sapatas com a armação do processamento e emita a folha de fundações em PDF.»
 
 ## 5. Limites de hoje

@@ -2,7 +2,7 @@
 Advance Steel). Sem Qt.
 
 É uma macro de ligação que só corta: reto na face da outra peça, com as mesas recortadas onde elas se cruzam, ou em meia esquadria nas duas. O
-perfil que acaba antes da outra peça cresce até ela. A linha lançada não muda, e o pórtico continua o mesmo.
+perfil que acaba antes da outra peça cresce até ela. O tubo que chega em tubo redondo sai com a boca de lobo (MET.34b). A linha lançada não muda, e o pórtico continua o mesmo.
 """
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
@@ -19,6 +20,7 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 
 PARA_DENTRO = 1.0                # m: a peça que passa da outra se corta até aqui
 ENTRE_EIXOS = 0.10               # m: até aqui os eixos das duas peças da meia esquadria se encontram
+NO_MESMO_NO = 0.25               # m entre as pontas que chegam juntas a uma terceira peça
 COSSENO = lm.COSSENO_DO_CORTE + 0.01
 
 
@@ -81,6 +83,9 @@ def _reto(obra, v: dict, f) -> None:
     for e in encontros(obra, peca, outra):
         p, w, fora = pf.perfil(e.q.nome), pf.perfil(e.w.nome), -_eixo(e)
         folga = v["folga"]
+        if v["boca"] and v["angulo"] != lm.NO_ESQUADRO and w.forma == "TC" and p.forma in ("TC", "TR") and obra.tipo(peca) == ps.BARRA:
+            _boca(obra, peca, outra, e, p, w, folga, f)
+            continue
         pontos = [(u * e.q.R[:, 1] + b * e.q.R[:, 2]) for u, b in e.q.secao]                       # m, do eixo a cada quina da seção
         corre = 1000 * max(float(-(x @ e.X)) for x in pontos)                                    # mm que a quina mais avançada passa do eixo
         aba = gl._extensao(e.w, e, e.X)[1]  # noqa: SLF001
@@ -113,11 +118,29 @@ def _reto(obra, v: dict, f) -> None:
         ate = f.auto["recorte_comprimento"] if v["recorte_comprimento"] is None else v["recorte_comprimento"]
         for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
             if tira and ate > x + 0.5:
-                f.recortes.append((peca, gl._t(ponto), gl._t(no_eixo(ate)), v0 / 1000, v1 / 1000))  # noqa: SLF001
+                f.recortes.append((peca, gl._t(ponto), gl._t(no_eixo(ate)), v0 / 1000, v1 / 1000, 0.0))  # noqa: SLF001
                 fundo = (v0 if v0 > 0 else v1) / 1000 * e.q.R[:, 2]      # na prévia, o canto do recorte na alma e a borda dele
                 borda = (v1 if v0 > 0 else v0) / 1000 * e.q.R[:, 2]
                 f.linhas += [(gl._t(ponto + fundo), gl._t(no_eixo(ate) + fundo)), (gl._t(no_eixo(ate) + fundo), gl._t(no_eixo(ate) + borda))]  # noqa: SLF001
         f.linhas += _contorno(e.q, ponto, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
+
+
+def _boca(obra, peca: str, outra: str, e, p, w, folga: float, f) -> None:
+    """MET.34b: o tubo até o tubo redondo, com a ponta na curva dele. O corte reto da ligação fica na geratriz mais comprida."""
+    fora, Y, Z = -_eixo(e), e.q.R[:, 1], e.q.R[:, 2]
+    secao = bl.adensada(pf.contorno(p))
+    boca = (e.w.origem, e.w.R[:, 0], (w.b / 2 + folga) / 1000)
+    try:
+        andam = bl.recuos(p, secao, e.o, Y, Z, fora, boca)
+    except bl.ForaDoTubo as erro:
+        raise LigacaoInvalida(f"{obra.nome(peca)} não cabe inteiro em {obra.nome(outra)}: {erro}. Desligue «Boca de lobo no tubo» para a ponta plana") from None
+    ponto = e.o + float(andam.max()) * fora
+    f.auto.update(recorte_cima=0.0, recorte_baixo=0.0, recorte_comprimento=0.0)
+    f.cortar(peca, ponto, e.fim if (e.fim - ponto) @ fora > 0.005 else ponto + 0.01 * fora, fora)
+    eixo = boca[1]
+    f.bocas.append((peca, gl._t(ponto), gl._t(boca[0] + float((ponto - boca[0]) @ eixo) * eixo), gl._t(eixo), round(boca[2], 9)))  # noqa: SLF001
+    curva = [gl._t(e.o + a * Y + b * Z + s * fora) for (a, b), s in zip(secao, andam)]  # noqa: SLF001
+    f.linhas += list(zip(curva, [*curva[1:], curva[0]]))
 
 
 def _eixo(e) -> np.ndarray:
@@ -224,16 +247,24 @@ def candidatas(edificio, ids, todas, nova, v: dict) -> list:
 
     def massa(i) -> float:
         return pf.perfil(ps.perfis_da_peca(*todas[i])[0]).massa
-    saida, feitos = [], set(ja)
+    pares, feitos = [], set(ja)
     with gl.muitas(edificio, len(ids)):
         for i in sorted((i for i in ids if todas[i][0] != ps.PILAR), key=massa):
             for j in ids:
                 if i == j or frozenset((i, j)) in feitos or not gl._perto(todas[i], todas[j]):  # noqa: SLF001
                     continue
                 try:
-                    encontros(gl._Obra(edificio, lm.LigacaoMetalica(tipo=lm.ENCONTRO, pecas=[i, j])), i, j)  # noqa: SLF001
+                    achados = encontros(gl._Obra(edificio, lm.LigacaoMetalica(tipo=lm.ENCONTRO, pecas=[i, j])), i, j)  # noqa: SLF001
                 except LigacaoInvalida:
                     continue
                 feitos.add(frozenset((i, j)))
-                saida.append(nova([i, j]))
-    return saida
+                pares.append((i, j, [e.fim for e in achados]))
+    return [nova([i, j]) for i, j, fins in pares if not _no_mesmo_no(i, j, fins, pares)]
+
+
+def _no_mesmo_no(i: str, j: str, fins, pares) -> bool:
+    """MET.34b: as duas chegam juntas a uma terceira, como as diagonais no banzo. Cada uma se corta nela, e não uma na outra; para a sobreposta,
+    escolhem-se só as duas."""
+    chegam = {k: f for a, k, f in pares if a == i and k != j}
+    return any(a == j and k in chegam and any(np.linalg.norm(p - q) < NO_MESMO_NO for p in f for q in chegam[k] for r in fins if np.linalg.norm(p - r) < NO_MESMO_NO)
+               for a, k, f in pares)

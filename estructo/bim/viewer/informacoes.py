@@ -62,6 +62,13 @@ def _perfil(obj, tipo: str, pavimento_id: str) -> str:
     return str(getattr(obj, "perfil", "") or "") if tipo in ("Pilar", "Viga", "Barra metálica") else ""
 
 
+def _vaos_extremos(barra) -> str:
+    """MET.9k: o perfil do primeiro e do último vão da terça com transpasse, quando é outro."""
+    from estructo.modelo.barras_metalicas import pecas_da_linha
+    nome = pecas_da_linha(barra)[0][2]
+    return nome if nome != barra.perfil else ""
+
+
 def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
     """Frase curta do elemento, como o engenheiro diria ao cliente («Pilar retangular 20 × 40 cm»)."""
     if tipo == "Estaca":
@@ -77,7 +84,8 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
     perfil = _perfil(obj, tipo, pavimento_id)
     if perfil:                                             # MET.20
         nome = getattr(obj, "funcao", "Barra") if tipo == "Barra metálica" else tipo
-        return f"{nome} em perfil {perfil}"
+        extremo = _vaos_extremos(obj) if tipo == "Barra metálica" else ""
+        return f"{nome} em perfil {perfil}" + (f", vãos extremos em {extremo}" if extremo else "")
     if tipo == "Pilar":
         lance = _lance(obj, pavimento_id)
         forma = str(getattr(obj, "forma", "") or "Retangular")
@@ -115,6 +123,8 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
                 f"espelho {_cm(obj.espelho)} cm, piso {_cm(obj.piso)} cm").replace("  ", " ")
     if tipo == "Consolo":
         return f"Consolo, altura na face {_cm(caixa[5] - caixa[2])} cm"
+    if tipo == "Fechamento":
+        return str(getattr(obj, "tipo", "") or "Telhas e painéis")
     if tipo == "Muro":
         return f"Muro de arrimo, altura {_n(obj.altura)} m, base {_n(obj.largura_base)} m"
     return f"{tipo}: {_dimensoes(caixa)}"
@@ -133,13 +143,14 @@ def _fck(edificio, obj, tipo: str, pavimento) -> float:
         return float(getattr(edificio, "fck_pilares" if tipo == "Pilar" else "fck", 0.0) or 0.0)
 
 
-ROTULOS_TIPO = {"VigaAlavanca": "Viga alavanca"}
+ROTULOS_TIPO = {"VigaAlavanca": "Viga alavanca", "Fechamento": "Telhas e painéis"}
 
 
 def elementos(edificio, pecas_por_chave: dict) -> dict:
     """chave «elemento|pavimento» → ficha do elemento (grupos de linhas rótulo/valor) para o painel do viewer.
     `pecas_por_chave`: chave → prismas exibidos desse elemento nesse pavimento (todas as ocorrências)."""
     from estructo.desenho import quantitativos_planta as qp
+    from estructo.modelo.elementos import LAJE_PI
     try:
         quant = {(q.pavimento_id, q.elemento_id): q for q in qp.quantitativos_por_elemento(edificio)}
     except Exception:          # modelo incompleto: a ficha sai sem a fôrma
@@ -149,7 +160,7 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
     saida = {}
     for chave, prismas in pecas_por_chave.items():
         eid, _, pav_id = chave.partition("|")
-        p0 = next((p for p in prismas if p.tipo != "Capa"), prismas[0])        # PRE.4c: a peça, não a capa dela
+        p0 = next((p for p in prismas if p.tipo not in ("Capa", "Enchimento do cálice")), prismas[0])     # PRE.4c: a peça, não a capa dela
         primeira = min(p.ocorrencia for p in prismas)
         uma = [p for p in prismas if p.ocorrencia == primeira]
         xs = [c for p in uma for c in (p.caixa[0], p.caixa[3])]
@@ -162,21 +173,28 @@ def elementos(edificio, pecas_por_chave: dict) -> dict:
         q = quant.get((pav_id, eid))
         capa = sum(p.volume for p in uma if p.tipo == "Capa")
         paineis = [p.volume for p in uma if p.tipo == "Painel"]                # PRE.8
-        concreto = sum(p.volume for p in uma) - capa - sum(paineis)
+        enchimento = sum(p.volume for p in uma if p.tipo == "Enchimento do cálice")        # PRE.14b
+        concreto = sum(p.volume for p in uma) - capa - sum(paineis) - enchimento
         perfil = _perfil(obj, tipo, pav_id)
         linhas_q = [("Massa de aço", f"{_n(concreto * MASSA_ACO, 1)} kg")] if perfil else \
             [("Volume de concreto", f"{_n(concreto, 3)} m³")]
         if capa > 0.0:
             linhas_q.append(("Capa moldada no local", f"{_n(capa, 3)} m³"))
+        if enchimento > 0.0:
+            linhas_q.append(("Enchimento do cálice", f"{_n(enchimento, 3)} m³"))
         if paineis:
             linhas_q = [("Capa e faixas moldadas no local", f"{_n(concreto, 3)} m³"),
-                        (f"Painéis alveolares ({len(paineis)})", f"{_n(sum(paineis), 3)} m³")]
+                        (f"{'Painéis π' if getattr(obj, "tipo", "") == LAJE_PI else 'Painéis alveolares'} ({len(paineis)})", f"{_n(sum(paineis), 3)} m³")]
         if q is not None and q.forma > 1e-9 and not perfil:
             linhas_q.append(("Área de fôrma", f"{_n(q.forma)} m²"))
-        if repeticoes > 1 and not perfil:
+        if repeticoes > 1 and not perfil and tipo != "Fechamento":
             linhas_q.append((f"Concreto nos {repeticoes} pavimentos", f"{_n(concreto * repeticoes, 3)} m³"))
-        fck = _fck(edificio, obj, tipo, pav)
-        material = [("Perfil de aço", perfil)] if perfil else [("Concreto", f"C{fck:g} (fck {fck:g} MPa)")] if fck > 0 else []
+        if tipo == "Fechamento":                               # AS.9a: telhas e painéis
+            linhas_q = [("Chapas", str(len(chapas := [p for p in uma if not p.arremate]))), ("Área", f"{_n(sum(p.area for p in chapas))} m²"),
+                        ("Massa", f"{_n(sum(p.massa for p in chapas), 0)} kg"),
+                        *([("Arremates", f"{_n(sum(p.massa for p in uma if p.arremate), 0)} kg")] if len(chapas) < len(uma) else ())]
+        fck = 0.0 if tipo == "Fechamento" else _fck(edificio, obj, tipo, pav)
+        material = [("Produto", p0.produto)] if tipo == "Fechamento" else [("Perfil de aço", perfil)] if perfil else [("Concreto", f"C{fck:g} (fck {fck:g} MPa)")] if fck > 0 else []
         cobrimento = getattr(obj, "cobrimento", None) if obj is not None and not perfil else None
         if cobrimento:
             material.append(("Cobrimento", f"{_cm(cobrimento)} cm"))

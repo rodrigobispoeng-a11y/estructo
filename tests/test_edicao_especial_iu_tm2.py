@@ -54,6 +54,56 @@ def test_dividir_em_partes_iguais_nao_toca_no_modelo_antes_de_aplicar():
     assert len({x.nome for x in e.barras_metalicas}) == 5
 
 
+def test_dividir_peca_de_um_grupo_nao_solta_a_ponta_das_outras():
+    """MET.21h com IU.TM2: a primeira parte perde a articulação do fim; as outras peças do grupo continuam articuladas."""
+    from estructo.modelo.grupos_de_perfis import espalhar
+    e, _pav = _edificio()
+    b1, b2 = e.barras_metalicas
+    b2.articulada_fim = True
+    b1.grupo_perfil = b2.grupo_perfil = "G1"
+    _aplicar(e, espalhar(e, ee.dividir(e, [b1.id], partes=2)))
+    por_nome = {b.id: b for b in e.barras_metalicas}
+    assert not por_nome[b1.id].articulada_fim and por_nome[b2.id].articulada_fim
+    assert len(e.barras_metalicas) == 3 and {b.grupo_perfil for b in e.barras_metalicas} == {"G1"}
+
+
+def test_dividir_e_unir_levam_a_folga_so_nas_pontas_de_fora():
+    """MET.32 com IU.TM2: o perfil passa 0,10 m do início e para 0,05 m antes do fim; no corte, os dois terminam na linha.
+    Com uma das partes lançada ao contrário, a folga do fim da reta é a do início dela."""
+    e, _pav = _edificio()
+    b1 = e.barras_metalicas[0]
+    b1.ponta_inicio, b1.ponta_fim = 0.10, -0.05
+    _aplicar(e, ee.dividir(e, [b1.id], partes=2))
+    outra = e.barras_metalicas[-1]
+    assert [(b.ponta_inicio, b.ponta_fim) for b in (b1, outra)] == [(0.10, 0.0), (0.0, -0.05)]
+    outra.inicio, outra.fim = outra.fim, outra.inicio
+    outra.ponta_inicio, outra.ponta_fim = outra.ponta_fim, outra.ponta_inicio
+    outra.articulada_inicio, outra.articulada_fim = outra.articulada_fim, outra.articulada_inicio
+    _aplicar(e, ee.unir(e, [b1.id, outra.id]))
+    assert (b1.ponta_inicio, b1.ponta_fim) == (0.10, -0.05) and b1.fim == (4.0, 0.0, 6.0) and b1.articulada_fim
+
+
+def test_unir_recusa_posicoes_diferentes_em_relacao_a_linha():
+    e, _pav = _edificio()
+    b1 = e.barras_metalicas[0]
+    _aplicar(e, ee.dividir(e, [b1.id], partes=2))
+    outra = e.barras_metalicas[-1]
+    outra.desloc_lateral = 0.03
+    with pytest.raises(cm.ComandoRecusado, match="posições diferentes"):
+        ee.unir(e, [b1.id, outra.id])
+
+
+def test_barra_de_altura_variavel_nao_se_divide_nem_se_une():
+    from estructo.modelo.perfis_metalicos import nome_variavel
+    e, _pav = _edificio()
+    b1, b2 = e.barras_metalicas
+    b1.perfil = b2.perfil = nome_variavel(400, 800, 200, 8, 12.5)
+    b2.inicio, b2.fim = b1.fim, (8.0, 0.0, 9.0)
+    for comando in (lambda: ee.dividir(e, [b1.id], partes=2), lambda: ee.unir(e, [b1.id, b2.id])):
+        with pytest.raises(cm.ComandoRecusado, match="altura variável"):
+            comando()
+
+
 def test_dividir_por_distancia_da_ponta_final():
     e, pav = _edificio()
     _aplicar(e, ee.dividir(e, [pav.vigas[1].id, e.barras_metalicas[0].id], distancia=1.0, do_fim=True))
@@ -72,6 +122,22 @@ def test_unir_as_partes_devolve_a_barra_e_a_viga():
     assert _pontos(pav) == _pontos(antes.pavimentos[1])
     assert {f.nome: (f.viga_id, round(f.posicao, 9)) for f in pav.furos_viga} == {"F1": (pav.vigas[0].id, 2.0), "F2": (pav.vigas[0].id, 8.0)}
     assert e.barras_metalicas == antes.barras_metalicas
+
+
+def test_peca_com_ligacao_ou_solda_nao_se_divide_nem_se_une():
+    from types import SimpleNamespace
+
+    from estructo.modelo.pecas_soldadas import SoldaMetalica
+    e, pav = _edificio()
+    b = e.barras_metalicas[0]
+    outra = next(x for x in e.barras_metalicas if x is not b)
+    v = pav.vigas[0]
+    e.soldas_metalicas.append(SoldaMetalica(principal=outra.id, secundarias=[b.id]))
+    e.ligacoes_metalicas.append(SimpleNamespace(id="lig", criadas={}, pecas=[v.id]))
+    for ident in (b.id, v.id):
+        for comando in (lambda i=ident: ee.dividir(e, [i], 2), lambda i=ident: ee.unir(e, [i])):
+            with pytest.raises(cm.ComandoRecusado, match="tem ligação ou solda"):
+                comando()
 
 
 def test_unir_barras_recusa_o_que_nao_continua():
@@ -271,7 +337,7 @@ def test_ajustar_e_cortar_pelos_cliques_da_planta(janela):
     assert "escolha antes" in j.statusBar().currentMessage()
     _escolher(j, v1)
     j.registro.executar("editar.ajustar_ponta")
-    assert planta.comando == "ajustar_ponta"
+    assert planta.comando == "ajustar_pecas"
     planta.ponto_escolhido((12.0, -1.0))
     planta.ponto_escolhido((12.0, 1.0))
     assert v1.pontos[-1] == (12.0, 0.0) and planta.comando is None

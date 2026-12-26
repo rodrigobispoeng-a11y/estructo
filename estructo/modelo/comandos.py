@@ -16,6 +16,7 @@ campo a campo no próprio objeto.
 from __future__ import annotations
 
 import copy
+import functools
 import math
 import time
 from collections import Counter
@@ -34,6 +35,7 @@ from estructo.modelo.piscinas import Parede
 from estructo.modelo import protensao_lajes as pl
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cjm
+from estructo.modelo import encosto_longarinas as el_enc
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -67,7 +69,10 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "SoldaMetalica": "soldas_metalicas",
           "LigacaoMetalica": "ligacoes_metalicas",     # MET.28: macros de ligação
           "LigacaoDeProjeto": "ligacoes_projeto",      # MET.29: ligações dimensionadas, por grupo de nós
+          "NumeracaoMetalica": "numeracao_metalica",   # AS.2: as marcas guardadas das peças de aço
+          "OrganizacaoMetalica": "organizacao_metalica",      # AS.8: lote, fase e buscas salvas
           "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
+          "CasoIgnorado": "casos_ignorados",      # AS.1: casos da conferência do modelo de aço aceitos pelo projetista
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
           "GrupoOrganizador": "grupos_3d",        # MET.22g: grupos com nome
           "VistaDesenho": "vistas_desenho",       # MET.22g: vistas criadas para a prancha
@@ -94,7 +99,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "NoMetalico", "ConjuntoMetalico",
                "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",
-               "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
+               "NumeracaoMetalica", "OrganizacaoMetalica", "DetalhamentoMetalico", "CasoIgnorado", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -309,6 +314,13 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         if "perfil" not in campos and {"b", "h", "secoes_trecho"} & set(campos):
             raise ComandoRecusado(f"{obj.nome}: a seção é a do perfil {depois.perfil}; troque o perfil")
         el.sincronizar_perfil(depois)
+    if tipo == "BarraMetalica" and {"inicio", "fim"} & set(campos):       # MET.9i
+        for ponta in (depois.inicio, depois.fim):
+            if not (isinstance(ponta, (tuple, list)) and len(ponta) == 3
+                    and all(isinstance(c, (int, float)) and math.isfinite(c) for c in ponta)):
+                raise ComandoRecusado(f"{obj.nome}: a ponta da barra pede três números, x, y e z")
+        if "transpasses" not in campos:
+            depois.transpasses = bm.transpasses_na_nova_posicao(obj, depois.inicio, depois.fim)
     if tipo == "DesenhoPlanta" and "texto" in campos and "vinculo" not in campos:   # CD.4: palavras novas soltam a tag
         from estructo.desenho.tag_inteligente import vinculo_depois_de_editar
         depois.vinculo = vinculo_depois_de_editar(obj, depois.texto)
@@ -322,8 +334,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
         _preparar_niveis_e_apoios(edificio, depois, pav_id, getattr(obj, "apoios", []))
     if tipo == "Laje" and campos.get("tipo") == "Maciça" and "nervura" not in campos and depois.nervura is not None:
         depois.nervura = None                           # pedido de 13/11/2026 14h45: maciça perde fôrma e blocos
-    if tipo == "Laje" and "tipo" in campos and "nervura" not in campos and obj.tipo == el.ALVEOLAR != depois.tipo:
-        depois.nervura = None                           # PRE.8: a seção do painel só vale na alveolar
+    if tipo == "Laje" and "tipo" in campos and "nervura" not in campos and obj.tipo in el.LAJES_DE_PAINEIS and depois.tipo != obj.tipo:
+        depois.nervura = None                           # PRE.8: a seção do painel só vale no tipo dela
     if tipo == "Sapata" and depois.vigas_rigidez:       # SE.3f2: a base que muda não pode deixar a viga de fora
         from estructo.modelo.sapatas import erro_das_vigas_de_rigidez
         erro = erro_das_vigas_de_rigidez(depois)
@@ -387,10 +399,10 @@ FORA_DA_COPIA = {
     "Sapata": {"origem", "angulo", "pilares", "sondagem"},         # P.6i1: como o bloco
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
-    "BarraMetalica": {"inicio", "fim"},
+    "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos"}, "ParafusosMetalicos": {"lugares", "direcao"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios"},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas"},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -901,6 +913,8 @@ TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, l
                             "DocumentoDesenho", "VistaFolha",   # P.7c: documentos e folhas são documentação
                             "ConjuntoMetalico",                 # MET.20d: os parâmetros da macro; as barras são estrutura
                             "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",      # MET.25, 28 e 29: detalhe de fabricação, fora do cálculo
+                            "NumeracaoMetalica", "OrganizacaoMetalica",         # AS.2 e AS.8
+                            "CasoIgnorado",                     # AS.1: aceite da conferência, não é estrutura
                             "VistaTrabalho",                    # MET.20c: plano de lançamento, não é estrutura
                             "GrupoOrganizador", "VistaDesenho",         # MET.22g: grupos e vistas da prancha
                             "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações
@@ -971,6 +985,15 @@ def _transladar_linha_da_cota(cota, dx: float, dy: float) -> None:
     cota.pontos = [tuple(q) for q in cota.pontos[:k]] + [(x + dx, y + dy) for x, y in cota.pontos[k:]]
 
 
+def _com_as_paredes(comando):
+    """MET.20h: depois do comando, a parede do fechamento metálico se abre ou se fecha onde uma porta ou janela entrou ou saiu."""
+    @functools.wraps(comando)
+    def feito(edificio, *args, **kwargs) -> Diferenca:
+        return cjm.ajustar_paredes(edificio, comando(edificio, *args, **kwargs))
+    return feito
+
+
+@_com_as_paredes
 def mover(edificio, ids: Iterable[str], dx: float, dy: float) -> Diferenca:
     from estructo.modelo import cargas_internas as ci
     from estructo.modelo import enchimentos as en
@@ -1266,6 +1289,7 @@ def _com_consolos(edificio, ids) -> list[str]:
                                *ps.soldas_entre(edificio, ids)]))
 
 
+@_com_as_paredes
 def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
            nomear: Callable[[Any, list[str]], str] | None = None, assentar: bool = True) -> Diferenca:
     """Cópias transladadas, com IDs novos. Relações entre elementos copiados juntos passam para as
@@ -1309,6 +1333,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         elif isinstance(novo, ps.SoldaMetalica):                     # MET.25
             novo.principal = mapa.get(novo.principal, novo.principal)
             novo.secundarias = [mapa[i] for i in novo.secundarias if i in mapa]
+            novo.manda = mapa.get(novo.manda, "")
         elif isinstance(novo, lgm.LigacaoMetalica):                  # MET.28
             lgm.trocar_ids(novo, mapa)
         elif isinstance(novo, lgp.LigacaoDeProjeto):                 # MET.29
@@ -1572,6 +1597,8 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm capas diferentes: iguale a capa antes de unir")
     if a.capa_ligacao != b.capa_ligacao:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm ligações diferentes: iguale a ligação antes de unir")
+    if a.regiao != b.regiao:
+        raise ComandoRecusado(f"{a.nome} e {b.nome} são de regiões de montagem diferentes: iguale a região antes de unir")
     if a.alca_ponta != b.alca_ponta:
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm as alças em distâncias diferentes: iguale a distância antes de unir")
     from estructo.modelo import trechos_viga as tv
@@ -2082,8 +2109,11 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         if obj.tipo == "Extrusão":
             obj.contorno = [(x + 0.0, -y + 0.0) for x, y in obj.contorno]
         if obj.tipo == "Varredura":                      # N.2c: o caminho leva o diag; a esquerda vira direita (u → −u)
-            obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
-            obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
+            if obj.em_pe:                                # MET.33b: em pé, o y local é o −v da seção; o caminho fica
+                obj.secao = [(u, -v + 0.0) for u, v in obj.secao]
+            else:
+                obj.caminho = [(x + 0.0, -y + 0.0) for x, y in obj.caminho]
+                obj.secao = [(-u + 0.0, v) for u, v in obj.secao]
         for op in obj.operandos:                         # N.5: o diag(1, −1) nos operandos é o espelho pelo x local
             _espelhar_objeto(op, (0.0, 0.0), (1.0, 0.0))
     elif isinstance(obj, el.DesenhoPlanta):              # J.3h: o texto continua legível (não espelha as letras)
@@ -2103,6 +2133,7 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
         obj.marcas_nivel = [vetor(m) for m in obj.marcas_nivel]
 
 
+@_com_as_paredes
 def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
              nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Espelhar a seleção pela reta de a a b (pedido de 09/11/2026 22h34). Sem apagar os originais: cópias
@@ -2123,7 +2154,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
                or o.hospedeiro_id in donos]
         if not ids:
             raise ComandoRecusado("o consolo se espelha junto com o pilar ou a viga dele")
-        dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
+        dif = copiar.__wrapped__(edificio, ids, 0.0, 0.0, nomear, assentar=False)
         for e in dif.criados:
             _espelhar_objeto(e.objeto, a, b)
             _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
@@ -2314,6 +2345,7 @@ def _juntar(descricao: str, edificio, difs: Iterable[Diferenca]) -> Diferenca:
     return Diferenca(descricao, edificio.id, criados=tuple(criados))
 
 
+@_com_as_paredes
 def matriz(edificio, ids: Iterable[str], dx: float, nx: int, dy: float, ny: int,
            nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Converter elementos › Copiar/Matriz (pedido de 09/11/2026 22h45): cópias em (i·dx; j·dy), i = 0..nx,
@@ -2330,11 +2362,12 @@ def matriz(edificio, ids: Iterable[str], dx: float, nx: int, dy: float, ny: int,
         for i in range(nx + 1):
             if i == 0 and j == 0:
                 continue
-            difs.append(copiar(edificio, ids, i * dx, j * dy, nomes.nomear))
+            difs.append(copiar.__wrapped__(edificio, ids, i * dx, j * dy, nomes.nomear))
             nomes.registrar(difs[-1])
     return _juntar(f"Matriz de {len(ids)} elemento(s): {len(difs)} cópia(s)", edificio, difs)
 
 
+@_com_as_paredes
 def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entre: float,
                  girar_elementos: bool = True, nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Converter elementos › Matriz polar: n_itens no total (o original conta), cada cópia k girada k·Δθ em volta
@@ -2344,7 +2377,7 @@ def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entr
     ids = list(dict.fromkeys(ids))
     difs, nomes = [], _NomesAcumulados(edificio, nomear)
     for k in range(1, int(n_itens)):
-        dif = copiar(edificio, ids, 0.0, 0.0, nomes.nomear)
+        dif = copiar.__wrapped__(edificio, ids, 0.0, 0.0, nomes.nomear)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, k * angulo_entre, girar_elementos)
             _excecoes_junto(e.objeto, lambda o: _girar_objeto(o, centro, k * angulo_entre, girar_elementos))
@@ -2353,6 +2386,7 @@ def matriz_polar(edificio, ids: Iterable[str], centro, n_itens: int, angulo_entr
     return _juntar(f"Matriz polar de {len(ids)} elemento(s): {len(difs)} cópia(s)", edificio, difs)
 
 
+@_com_as_paredes
 def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais: bool = True,
           nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
     """Converter elementos › Girar: os elementos giram em volta do centro (ou, sem apagar os originais, as cópias)."""
@@ -2362,7 +2396,7 @@ def girar(edificio, ids: Iterable[str], centro, angulo: float, apagar_originais:
         return (cx + c_ * (p[0] - cx) - s_ * (p[1] - cy), cy + s_ * (p[0] - cx) + c_ * (p[1] - cy))
     if not apagar_originais:
         ids = _com_consolos(edificio, ids)
-        dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
+        dif = copiar.__wrapped__(edificio, ids, 0.0, 0.0, nomear, assentar=False)
         for e in dif.criados:
             _girar_objeto(e.objeto, centro, angulo)
             _excecoes_junto(e.objeto, lambda o: _girar_objeto(o, centro, angulo))
@@ -2523,9 +2557,15 @@ def _escalar_volumetria(obj: ObjetoVolumetria, centro, fator: float) -> None:
     obj.contorno = [(x * fator, y * fator) for x, y in obj.contorno]
     z0 = min((z for _, z in obj.perfil), default=0.0)
     obj.perfil = [(r * fator, z0 + (z - z0) * fator) for r, z in obj.perfil]
-    obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]            # N.2c: a varredura, como a revolução,
-    v0 = min((v for _, v in obj.secao), default=0.0)                          # escala o v em volta do mais baixo
-    obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
+    if obj.em_pe:                                                             # MET.33b: em pé, quem sobe é o caminho
+        from estructo.geometria.volumetria import cotas
+        sobe = (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)
+        obj.caminho = [(x * fator, z * fator + sobe) for x, z in obj.caminho]
+        obj.secao = [(u * fator, v * fator) for u, v in obj.secao]
+    else:
+        obj.caminho = [(x * fator, y * fator) for x, y in obj.caminho]        # N.2c: a varredura, como a revolução,
+        v0 = min((v for _, v in obj.secao), default=0.0)                      # escala o v em volta do mais baixo
+        obj.secao = [(u * fator, v0 + (v - v0) * fator) for u, v in obj.secao]
     if obj.operandos:                     # N.5: dentro do composto a homotetia é em volta da origem local, também no z,
         from estructo.geometria.volumetria import cotas        # e o conjunto desce ou sobe para o fundo dele não sair
         obj.cota_base += (1.0 - fator) * (cotas(obj)[0] - obj.cota_base)       # do lugar (D-101)
@@ -2592,6 +2632,7 @@ class _NomesAcumulados:
             self.extras.setdefault(type(e.objeto).__name__, []).append(e.objeto.nome)
 
 
+@_com_as_paredes
 def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     """Apaga os elementos. Se outro elemento depende de um apagado (viga apoiada, laje contornada,
     abertura hospedada), recusa, a não ser com `propagar`: aí as referências saem dos dependentes
@@ -2985,6 +3026,7 @@ class Historico:
             from estructo.modelo.titulos_planta import completar_diferenca
             completa = completar_diferenca(edificio, dif)   # G.18: o grupo acompanha a instância (mesma diferença)
             completa = completar_cotas(edificio, completa)  # G.17c: cota automática editada trava; apagada fica lembrada
+            completa = el_enc.completar_diferenca(edificio, completa)            # AS.9e: a longarina segue a face do pilar
             for e in completa.alterados:                    # J.22: o estado de antes do que a propagação mexeu
                 if e.id not in estado_antes:
                     # IU.F149: o «antes» da diferença é só lido (`aplicar` copia dele): os próprios valores
@@ -3340,13 +3382,14 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
     leitores = _LEITORES_TODOS
     if dif is not None and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
                                                                             *dif.apagados)):
-        objs = []
+        objs = {id(b): b for b in el_enc.do_fechamento(edificio, dif)}
         for e in (*dif.alterados, *dif.apagados):
             try:
-                objs.append(localizar(edificio, e.id)[3])
+                obj = localizar(edificio, e.id)[3]
             except ComandoRecusado:
                 continue
-        campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj)) for obj in objs]
+            objs[id(obj)] = obj
+        campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj)) for obj in objs.values()]
         return listas, campos
     from estructo.modelo.documentos_sob_demanda import Pendente
     campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj))

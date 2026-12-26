@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 from html import escape
 
-from estructo.modelo.elementos import ALVEOLAR
+from estructo.modelo.elementos import ALVEOLAR, LAJE_PI
 
 BITOLAS = ("5", "6.3", "8", "10", "12.5", "16", "20", "25", "32", "40")       # mm, as colunas do RESEST
 ESPESSURA_REFERENCIA = 15.0        # cm, valor de referência da espessura média (RESEST)
@@ -130,7 +130,7 @@ def modelo_do_pavimento(edificio, pav) -> str:
         return "Pórtico somente de vigas" if pav.vigas else "Não processada"
     tipos = {x.tipo for x in pav.lajes}
     lajes = "nervuradas" if "Nervurada" in tipos else "treliçadas" if "Treliçada" in tipos else \
-        "alveolares" if ALVEOLAR in tipos else "planas"
+        "alveolares" if ALVEOLAR in tipos else "de painéis π" if LAJE_PI in tipos else "planas"
     return ("Pórtico" if edificio.modelo_estrutural == "VI" else "Grelha") + f" de lajes {lajes}"
 
 
@@ -610,14 +610,14 @@ def _els(ctx, c) -> str:
         def razao(h, d):
             return f"H/{h / abs(d):.0f}" if abs(d) > 1e-9 else "—"
         linhas = [["Topo do edifício", f"({razao(v.htot, v.topo)}) {n(abs(v.topo) * 100, 2)}", escape(topo.caso),
-                   f"(H/1700) {n(v.limite_topo * 100, 2)}", _situacao(v.ok_topo)]]
+                   f"(H/{v.limites.topo:.0f}) {n(v.limite_topo * 100, 2)}", _situacao(v.ok_topo)]]
         falhou = not v.ok_topo
         hi = None
         if pisos_:
             caso, p = max(pisos_, key=lambda x: abs(x[1].relativo) / x[1].limite)
             hi = p.altura
             linhas.append(["Entre pisos", f"({razao(p.altura, p.relativo).replace('H/', 'Hi/')}) "
-                           f"{n(abs(p.relativo) * 100, 2)}", escape(caso), f"(Hi/850) {n(p.limite * 100, 2)}",
+                           f"{n(abs(p.relativo) * 100, 2)}", escape(caso), f"(Hi/{v.limites.piso:.0f}) {n(p.limite * 100, 2)}",
                            _situacao(p.ok)])
             falhou = falhou or not p.ok
         corpo += [_kv([("Altura total do edifício - H (m)", n(v.htot, 2)), ("Altura entre pisos - Hi (m)", n(hi, 2))]),

@@ -5,15 +5,21 @@ import math
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+import numpy as np
+
 from estructo.aco import fabricacao as fb
+from estructo.aco.conjuntos_soldados import no_lugar
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
 from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.geometria import boca_de_lobo as bl
+from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO, APLICACAO, PASTA = "estrutura_metalica", "estrutura_metalica", "metalicas"
 QUADRO = "Quadro de nós"
+GABARITO = "gabarito"            # em `aplicacao`: o desenho em tamanho real da ponta do tubo (MET.34c)
 ITEM = "item"                    # em `aplicacao`: o item do inventário («Plantas de montagem») de que o desenho faz parte
 N_PERFIL, N_CHAPA, N_FURO, N_OCULTA, N_MARCA, N_CORTE, N_EIXO, N_QUADRO, N_CONCRETO, N_CHUMBADOR, N_SUBTITULO, N_SOLDA = (
     225, 232, 233, 240, 235, 241, 236, 242, 231, 234, 227, 237)
@@ -66,6 +72,7 @@ class _Folha(sd._Folha):
         self.x0 = self.y0 = 0.0
         self.k = 1.0
         self.vistas: list[dict] = []              # MET.30: como as vistas fora da escala levam o desenho à peça (`desenho.cotas_metalica`)
+        self.com_meio = False                     # MET.30b: as correntes escrevem o meio milímetro (12,5)
         self._desde = 0                           # o primeiro objeto feito na ampliação atual
 
     def texto(self, nivel, texto, centro, altura_mm=sd.TEXTO_MM, angulo=0.0, alinhar="centro") -> None:
@@ -253,41 +260,42 @@ def _espalhar(xs, passo) -> list[float]:
 def _arestas(c: fb.Conjunto):
     """[(ponto, ponto, encoberta de lado, encoberta de cima)] do perfil, em (s, u, v), já com os recortes das mesas."""
     p = pf.perfil(c.perfil)
-    secao = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
+    secoes = [[(u * 1000, v * 1000) for u, v in (bl.adensada(anel) if c.bocas else anel)] for q in pf.contornos(p) for anel in (q.contorno, q.vazio) if anel]
     if p.forma == "TC":                           # do tubo circular só os quatro lados
         r = p.b / 2
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
     else:
-        geratrizes = secao
+        geratrizes = [(u * 1000, v * 1000) for u, v in pf.contorno_vivo(p)]        # as faces: o raio não tem aresta (MET.33)
+    if c.curva is not None:                                                          # AS.4c: as linhas no arco e o contorno das duas pontas
+        linhas = [c.curva.linha(q) for q in geratrizes] + [np.vstack([a, a[:1]]) for q in secoes for a in (c.curva.seccao(q, 0.0), c.curva.seccao(q, 1.0))]
+        return [(tuple(a), tuple(b), False, False) for x in linhas for a, b in pairwise(x.tolist())]
     saida = []
     for u, v in geratrizes:
         livres = [(c.s0, c.s1)]
-        for a, b, v0, v1 in c.recortes:
+        for a, b, v0, v1, _raio in c.recortes:
             if v0 - 0.01 <= v <= v1 + 0.01:
                 livres = [x for i, j in livres for x in ((i, min(j, a)), (max(i, b), j)) if x[1] - x[0] > 0.1]
-        de_cima = p.forma not in ("TC", "TR", "L") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
-        de_lado = p.forma in ("TR",) and False
-        saida += [((a, u, v), (b, u, v), de_lado, de_cima) for a, b in livres]
+        de_cima = p.forma not in (*pf.FECHADAS, "L", "2L") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
+        saida += [((a, u, v), (b, u, v), False, de_cima) for a, b in livres]
     pontas = [(c.s0, [r for r in c.recortes if r[0] <= c.s0 + 0.1]), (c.s1, [r for r in c.recortes if r[1] >= c.s1 - 0.1])]
     for s, rec in pontas:
         baixo, alto = max([-p.h / 2, *(r[3] for r in rec if r[2] <= -p.h / 2 + 0.1)]), min([p.h / 2, *(r[2] for r in rec if r[3] >= p.h / 2 - 0.1)])
-        for (u0, v0), (u1, v1) in zip(secao, [*secao[1:], secao[0]]):
+        for (u0, v0), (u1, v1) in (r for secao in secoes for r in zip(secao, [*secao[1:], secao[0]])):
             a, b = min(max(v0, baixo), alto), min(max(v1, baixo), alto)
             if (v0 < baixo and v1 < baixo) or (v0 > alto and v1 > alto) or (a, b) != (v0, v1) and abs(a - b) < 0.1:
                 continue
             saida.append(((s, u0, a), (s, u1, b), False, False))
     alma = p.tw / 2
-    for a, b, v0, v1 in c.recortes:
-        dentro = b if a <= c.s0 + 0.1 else a
-        nivel = v0 if v1 >= p.h / 2 - 0.1 else v1
-        saida += [((a, u, nivel), (b, u, nivel), False, True) for u in (-alma, alma)]
-        saida += [((dentro, u, v0), (dentro, u, v1), False, True) for u in (-alma, alma)]
-        saida.append(((dentro, -p.b / 2, v1 if nivel == v0 else v0), (dentro, p.b / 2, v1 if nivel == v0 else v0), False, False))
-    if any(c.pontas):                                        # MET.34: as pontas cortadas fora do esquadro
-        def no_corte(q):
-            k = 0 if abs(q[0] - c.s0) < 1e-6 else 1 if abs(q[0] - c.s1) < 1e-6 else None
-            return q if k is None else (c.s_na_ponta(k, q[1], q[2]), *q[1:])
-        saida = [(no_corte(a), no_corte(b), *resto) for a, b, *resto in saida]
+    for a, b, v0, v1, raio in c.recortes:
+        fora, dentro = (a, b) if a <= c.s0 + 0.1 else (b, a)
+        nivel, mesa = (v0, v1) if v1 >= p.h / 2 - 0.1 else (v1, v0)
+        canto = arco(dentro, nivel, 1 if dentro > fora else -1, 1 if mesa > nivel else -1, raio) if raio else [(dentro, nivel)]
+        borda = [(fora, nivel), *canto, (dentro, mesa)]
+        saida += [((s, u, v), (t, u, w), False, True) for (s, v), (t, w) in zip(borda, borda[1:]) for u in (-alma, alma)]
+        saida.append(((dentro, -p.b / 2, mesa), (dentro, p.b / 2, mesa), False, False))
+    if any(c.pontas) or c.bocas or c.variacao:                                       # AS.4b, MET.28 e MET.34b
+        inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
+        saida = [(*map(tuple, no_lugar(c, inteira, [a, b]).tolist()), *resto) for a, b, *resto in saida]
     return saida
 
 

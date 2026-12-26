@@ -66,7 +66,7 @@ def _resumo(dados) -> str:
 
 
 EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das plantas são uuid)
-FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
+FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "organizacao_metalica", "casos_ignorados", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
                       "esquema_plotagem", "config_dwg", "estilos_anotacao", "variante_de", "variante",
                       "estilos_plotagem", "hachuras", "ponte_tekla"}   # só documentação e desenho (D-16)
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
@@ -89,7 +89,7 @@ def sem_desenho(dados: dict) -> dict:
              if k not in CAMPOS_DE_DESENHO and not (k == "moldada_no_local" and v is False)
              and not (k in VIGA_PECA and v == VIGA_PECA[k])
              and not (k in ("calice_interface", "calice_parede") and not v)       # PRE.14
-             and not (k == "perfil" and v == "")                  # MET.20b
+             and not (k in ("perfil", "regiao") and v == "")      # MET.20b e PRE.9
              and not (k == "consolos" and not v)}                 # P.12e1c: a planta sem consolo, como antes dele
     if isinstance(dados.get("lances"), list):                      # MET.20b: o lance de concreto, como antes do perfil
         dados["lances"] = [{k: v for k, v in x.items() if k != "perfil" or v} if isinstance(x, dict) else x

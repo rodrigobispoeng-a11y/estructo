@@ -86,7 +86,7 @@ def linhas_da_perspectiva(f: _Folha, corpos, x, y, furos=()) -> None:
 def da_perspectiva(cena: mc.Cena) -> list:
     """Tudo, menos as lajes, que esconderiam a estrutura."""
     return [*(c for p in cena.pecas for c in p.corpos), *cena.blocos, *cena.grouts, *miudos(cena.parafusos, cena.chumbadores),
-            *cena.arruelas, *cena.porcas]
+            *cena.arruelas, *cena.porcas, *cena.ancoras]
 
 
 def miudos(parafusos, chumbadores) -> list:
@@ -112,7 +112,9 @@ class Nivel:
 def niveis(edificio, cena: mc.Cena) -> list[Nivel]:
     """Os topos das vigas, de baixo para cima, com o nome do pavimento mais perto."""
     saida: list[Nivel] = []
-    for v in sorted(cena.vigas, key=lambda v: v.topo):
+    inclinadas = [v for v in cena.vigas if abs(float(v.R[2, 0])) > 0.01]
+    retas = [v for v in cena.vigas if v not in inclinadas]
+    for v in sorted(retas or inclinadas, key=lambda v: v.topo):
         if not saida or v.topo - saida[-1].z > MESMO_NIVEL:
             saida.append(Nivel(v.topo, ""))
         saida[-1].vigas.append(v)
@@ -121,6 +123,9 @@ def niveis(edificio, cena: mc.Cena) -> list[Nivel]:
         n.z = float(max(set(tops), key=tops.count))
         pav = min(edificio.pavimentos, key=lambda p: abs(1000 * p.cota - n.z), default=None)
         n.nome = pav.nome if pav is not None and abs(1000 * pav.cota - n.z) < 700 else f"Nível {n.z / 1000:+.2f}".replace(".", ",")
+    # MET.28c: a inclinada sai na planta do nível mais perto do topo dela
+    for v in inclinadas if retas else ():
+        min(saida, key=lambda n: abs(n.z - v.topo)).vigas.append(v)
     return saida
 
 
@@ -353,6 +358,8 @@ def cobertura(o, cena: mc.Cena, ordem: int):
         # a largura em planta, para a marca ficar ao lado dela
         q = (np.concatenate([fa for c in p.corpos for fa in c.faces]) - p.T) @ np.cross(mv.Z, p.R[:, 0] * (1, 1, 0)) / max(_em_planta(p) / abs(p.s1 - p.s0), 1e-6)
         marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)
+    daqui = {id(p) for p in barras}
+    etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)])
     bx0, by0, *_ = f.caixa()
     mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm))
     return _documento(f, nome, MONTAGEM, ordem)

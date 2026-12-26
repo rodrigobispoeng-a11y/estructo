@@ -152,9 +152,12 @@ def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escol
     """Os desenhos que saem só da geometria, refeitos: o editado ou verificado à mão fica, com a marca ⚠, e o gerado de uma peça que não
     existe mais sai, também da folha. Com `escolha`, só os escolhidos mudam; `so`: as chaves dos que podem entrar."""
     from estructo.aplicacoes import detalhar as dt
+    from estructo.aplicacoes import painel_pi_desenho as pip
     from estructo.aplicacoes import vigota_montagem_desenho as vmd
     from estructo.desenho import verificacao as vf
     docs, avisos = dt.gerar(projeto, edificio, (detalhador,), escolha=escolha)
+    if getattr(escolha, "inteira", False):           # MET.34c: a obra inteira e os gabaritos pedidos
+        escolha = None
     if so is not None:
         docs = [d for d in docs if dt.chave(d) in so]
     if detalhador == "metalicas":                    # quem saiu com a obra inteira continua marcado
@@ -165,7 +168,9 @@ def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escol
     r = dt.detalhar(projeto, edificio, (detalhador,), docs=docs, avisos=avisos)
     atuais = {dt.chave(d) for d in docs}
     vistas = {v.id for v in edificio.vistas_desenho}                 # a vista criada só perde o desenho quando é apagada
-    sobra = [] if escolha is not None else [d for d in edificio.documentos if d.tipo == tipo and d.verificacao == vf.GERADA
+    da_laje_pi = pip.APLICACAO if detalhador == "pecas" else None    # PRE.23a3: a prancha da laje π sai com as peças
+    sobra = [] if escolha is not None else [d for d in edificio.documentos if (d.tipo == tipo or da_laje_pi and dt.chave(d)[1] == da_laje_pi)
+             and d.verificacao == vf.GERADA
              and dt.chave(d) not in atuais and d.aplicacao.get("vista_id") not in vistas
              and d.aplicacao.get("tipo") != vmd.APLICACAO]           # a montagem das vigotas sai com as lajes
     ja = {x.id for x in r.diferenca.apagados}

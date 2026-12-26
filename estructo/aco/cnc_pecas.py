@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -119,7 +119,7 @@ def _com_arcos(p: np.ndarray) -> list[tuple[float, float, float]]:
 
     def segue(k: int) -> bool:
         """O lado k continua o arco do lado k − 1."""
-        a, b = comp[k - 1], comp[k % n]
+        a, b = comp[(k - 1) % n], comp[k % n]
         return 1e-3 < abs(giro[k % n]) < FACETA and abs(a - b) < 0.05 * max(a, b) + 0.05
     inicio = next((k for k in range(n) if not segue(k)), None)
     if inicio is None:                                           # a volta inteira
@@ -252,7 +252,10 @@ def _paredes(p: pf.Perfil, secao) -> list[_Parede]:
         return [alma("v", 0.8 * h, 0), mesa("u", 0.8 * b, 0)]
     if p.forma == "Ue":                              # de frente para a abertura: v são os enrijecedores e h, a alma
         return [alma("v", p.enrijecedor / 2, -1), mesa("o", b / 2, -1), mesa("u", b / 2, 0), alma("h", h / 2, 0)]
-    return [alma("v", h / 2, -1), mesa("o", b / 2, -1), mesa("u", b / 2, 0), alma("h", h / 2, 0)]
+    lados = [alma("v", h / 2, -1), mesa("o", b / 2, -1), mesa("u", b / 2, 0), alma("h", h / 2, 0)]
+    if secao.interiors:
+        return lados
+    return [replace(w, a=w.b - p.tw) if w.alto else replace(w, b=w.a + p.tw) for w in lados]       # sem o oco, cada lado é a parede dele
 
 
 def _no_sistema(perfil: pf.Perfil, faces) -> tuple[np.ndarray, np.ndarray, object]:
@@ -286,7 +289,7 @@ def _pelo_eixo(perfil: pf.Perfil, faces, e: np.ndarray) -> tuple[np.ndarray, np.
     d = np.diff(q, axis=0)
     u = d[int(np.argmax(np.linalg.norm(d, axis=1)))]
     u /= np.linalg.norm(u)
-    vazio = pf.vazio(perfil)
+    vazio = pf.vazio(perfil) if secao.interiors else ()       # o corpo dos critérios é o tubo fechado
     alvo = Polygon([(1000 * x, 1000 * y) for x, y in pf.contorno(perfil)], [[(1000 * x, 1000 * y) for x, y in vazio]] if vazio else [])
     alvo = affinity.translate(alvo, perfil.b / 2, perfil.h / 2)
     es = np.array([1.0, 0.0, 0.0])
@@ -407,16 +410,20 @@ def _perimetro(q: pf.Perfil) -> float:
     return sum(math.dist(a, b) for a, b in zip(c, (*c[1:], c[0])))
 
 
-def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa: float = 0.0) -> tuple[PecaCNC, list[str]]:
+def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa: float = 0.0, rasgos=()) -> tuple[PecaCNC, list[str]]:
     """(a peça, o que não coube no arquivo). `furos`: [(ponto, direção, ø, distância de cada face furada ao ponto...)]. `massa` (kg/m): do
-    perfil fora do catálogo."""
+    perfil fora do catálogo. `rasgos` do tubo, que não estão nas faces: [(A, B, normal da chapa, largura)], um por parede (MET.22b10)."""
     q, avisos = perfil_pelo_nome(nome, massa), []
+    if q.alturas:                                            # AS.4b: o DSTV só descreve o I de altura constante
+        raise SemNC("perfil soldado de altura variável: corta-se em chapas")
     dentro: dict[int, list] = {}
     for k, anel in vazios:
         dentro.setdefault(k, []).append(np.asarray(anel, float))
     corpo = [[np.asarray(f, float), *dentro.get(k, ())] for k, f in enumerate(faces)]
     if q.forma == "TC":
-        return _tubo_redondo(marca, q, aco, corpo, furos)
+        return _tubo_redondo(marca, q, aco, corpo, furos, rasgos)
+    if rasgos and q.forma != "TR":
+        raise SemNC("rasgo de chapa de nó num perfil que não é tubo")
     R, (y0, z0), secao = _no_sistema(q, corpo)
     x0 = min(float((f[0] @ R[:, 0]).min()) for f in corpo)
     origem = np.array([x0, y0, z0])
@@ -429,6 +436,8 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
     livres = [(np.asarray(f[0], float) @ R - origem, np.asarray(f[1], float) @ R, f[2], f[3:]) for f in furos]
     usados: set[int] = set()
     angulos = {}
+    dos_rasgos = _rasgos_por_face(q, [((np.asarray(a, float) @ R - origem), (np.asarray(b, float) @ R - origem), np.asarray(n, float) @ R, largo)
+                                      for a, b, n, largo in rasgos], comprimento)
     for w in paredes:
         # (x, y) para as almas e (x, z) para as mesas
         largura = q.h if w.eixo == 2 else q.b
@@ -446,15 +455,34 @@ def do_perfil(marca: str, nome: str, aco: str, faces, furos=(), vazios=(), massa
                 continue
             usados.add(i)
             redondos.append((float(c[0]), float(c[1 if w.eixo == 2 else 2]), n))
-        medir = _medidor(cortes, alturas, w.b - w.a, 0.05)
+        inteira = junto
+        for r in dos_rasgos.get(w.face, ()):
+            junto = junto.difference(r)
+        medir = _medidor(cortes, alturas, w.b - w.a, 0.05) if junto is inteira else lambda _a, _b: (0.0, 0.0)
         # ao longo da peça a borda é a do perfil: sem chanfro
         _da_face(p, w.face, junto, redondos, RAIO_DO_CANTO, lambda a, b, m=medir: m(a, b) if abs(a[1] - b[1]) > 1.0 else (0.0, 0.0))
-        angulos[w.face] = [_angulo_da_ponta(_poligonos(junto), largura, f) for f in (False, True)]
+        angulos[w.face] = [_angulo_da_ponta(_poligonos(inteira), largura, f) for f in (False, True)]
     alma, mesa = angulos.get("v" if q.forma != "Ue" else "h", [0.0, 0.0]), angulos.get("u", [0.0, 0.0])
     p.angulos = (*alma, *mesa)
     if len(usados) < len(livres):
         avisos.append("furo fora do esquadro ou fora das faces do perfil, que não vai no arquivo")
     return p, avisos
+
+
+def _rasgos_por_face(q: pf.Perfil, rasgos, comprimento: float) -> dict[str, list]:
+    """Face → os retângulos que a chapa de nó pede nela. O tubo retangular se corta parede por parede."""
+    from shapely.geometry import box
+    saida: dict[str, list] = {}
+    for a, b, n, largo in rasgos:
+        perto = {"v": abs(a[2] - q.b), "h": abs(a[2]), "o": abs(a[1] - q.h), "u": abs(a[1])}
+        face = min(perto, key=perto.get)
+        k, largura = (1, q.h) if face in "vh" else (2, q.b)
+        n = n / np.linalg.norm(n)
+        if perto[face] > 1.0 or abs(float(n[k])) < px.DE_FRENTE or not q.tw < a[k] - largo / 2 < a[k] + largo / 2 < largura - q.tw:
+            raise SemNC("a chapa de nó não chega de frente à parede do tubo: marque o rasgo na peça")
+        x0, x1 = sorted((float(a[0]), float(b[0])))
+        saida.setdefault(face, []).append(box(x0 if x0 > 1.0 else -1.0, a[k] - largo / 2, x1 if x1 < comprimento - 1.0 else comprimento + 1.0, a[k] + largo / 2))
+    return saida
 
 
 def _na_parede(c, d, onde, w: _Parede, irmas) -> bool:
@@ -477,8 +505,8 @@ def _medidas(q: pf.Perfil) -> tuple:
     return q.h, q.b, q.tf, q.tw, 0.0
 
 
-def _tubo_redondo(marca: str, q: pf.Perfil, aco: str, corpo, furos) -> tuple[PecaCNC, list[str]]:
-    """O desenvolvimento do tubo: só com as pontas em esquadro. Os furos ficam fora do arquivo, como no Tekla."""
+def _tubo_redondo(marca: str, q: pf.Perfil, aco: str, corpo, furos, rasgos=()) -> tuple[PecaCNC, list[str]]:
+    """O desenvolvimento do tubo: só com as pontas em esquadro e os rasgos das chapas de nó. Os furos ficam fora do arquivo, como no Tekla."""
     pontos = np.concatenate([f[0] for f in corpo])
     e = px.eixo_do_perfil([f[0] for f in corpo])
     s = pontos @ e
@@ -487,15 +515,56 @@ def _tubo_redondo(marca: str, q: pf.Perfil, aco: str, corpo, furos) -> tuple[Pec
     comprimento = float(np.ptp(s))
     p = PecaCNC(marca, aco, q.nome, "RO", comprimento, (q.h, q.b, q.tf, q.tw, 0.0), q.massa, _perimetro(q))
     volta = math.pi * q.h
-    p.contornos.append(_contorno([(0, 0), (comprimento, 0), (comprimento, volta), (0, volta)], "v", EXTERNO, None))
-    return p, (["tubo redondo com furos, que não vão no arquivo"] if len(furos) else [])
+    avisos = ["tubo redondo com furos, que não vão no arquivo"] if len(furos) else []
+    if not rasgos:
+        p.contornos.append(_contorno([(0, 0), (comprimento, 0), (comprimento, volta), (0, volta)], "v", EXTERNO, None))
+        return p, avisos
+    from shapely.geometry import box
+    folha = box(0, 0, comprimento, volta)
+    for r in _na_volta(q, pontos, e, rasgos, comprimento):
+        folha = folha.difference(r)
+    if folha.geom_type != "Polygon":
+        raise SemNC("os rasgos das chapas de nó separam o tubo em partes")
+    p.contornos.append(_contorno(folha.exterior.coords, "v", EXTERNO, None))
+    p.contornos += sorted((_contorno(a.coords, "v", INTERNO, None) for a in folha.interiors), key=lambda c: (c.pontos[0].x, c.pontos[0].y))
+    return p, [*avisos, "rasgos no desenvolvimento do tubo: confira na máquina o sentido e o zero da volta"]
+
+
+def _na_volta(q: pf.Perfil, pontos, e, rasgos, comprimento: float) -> list:
+    """D-3750: os rasgos no tubo aberto, visto de fora, com x no sentido da peça e y pela face de fora. O zero da volta fica no meio do maior trecho
+    sem rasgo, longe do corte."""
+    from shapely.geometry import box
+    e = e if e[int(np.argmax(np.abs(e)))] > 0 else -e
+    c0 = (pontos.min(0) + pontos.max(0)) / 2
+    c0 = c0 + (float((pontos @ e).min()) - float(c0 @ e)) * e                      # no eixo, no começo da peça
+    raio, lidos = q.h / 2, []
+    u = np.asarray(rasgos[0][0], float) - c0
+    u -= float(u @ e) * e
+    u /= np.linalg.norm(u)
+    v = np.cross(u, e)                                                             # para fora = x × y
+    for a, b, n, largo in rasgos:
+        (x0, *p), (x1, *_p) = ([float((np.asarray(z, float) - c0) @ d) for d in (e, u, v)] for z in (a, b))
+        fora = np.array(p) / np.linalg.norm(p)
+        no_eixo = abs(float(np.asarray(n, float) @ (fora[0] * u + fora[1] * v)))
+        if abs(float(np.linalg.norm(p)) - raio) > 1.0 or no_eixo > 0.05:
+            raise SemNC("a chapa de nó não passa pelo eixo do tubo: marque o rasgo na peça")
+        lidos.append((*sorted((x0, x1)), math.atan2(p[1], p[0]) % (2 * math.pi), raio * math.asin(largo / 2 / raio)))
+    angulos = sorted({round(x[2], 4) for x in lidos})
+    vaos = [((b - a) % (2 * math.pi) or 2 * math.pi, a) for a, b in zip(angulos, (*angulos[1:], angulos[0]))]
+    maior = max(v for v, _a in vaos)
+    vao, de = next(x for x in vaos if x[0] > maior - 1e-3)
+    zero = de + vao / 2
+    saida = []
+    for x0, x1, g, meia in lidos:
+        y = ((g - zero) % (2 * math.pi)) * raio
+        saida.append(box(x0 if x0 > 1.0 else -1.0, y - meia, x1 if x1 < comprimento - 1.0 else comprimento + 1.0, y + meia))
+    return saida
 
 
 # --- chapas -------------------------------------------------------------------------------------------------------------
 def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
     """(a peça, o que não coube no arquivo). `c`: `pecas_exatas.ChapaExata` ou `fabricacao.Chapa`; `parte`: o corpo dela, quando há, de onde saem
     os chanfros de solda. A dobrada sai desenvolvida."""
-    from shapely.affinity import translate
     from shapely.geometry import Polygon
     marca_do_aco, dobrada = c.aco, bool(getattr(c, "dobra", ()) or getattr(c, "dobras", ()))
     do_modelo = bool(getattr(c, "dobras", ()) or getattr(c, "bordas", ()))      # AS.7: já diz as dobras e os chanfros
@@ -518,12 +587,108 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
         chanfro = _chanfros(parte)
     elif getattr(c, "bordas", ()):
         chanfro = _chanfros_do_modelo(c)
-    x0, y0, x1, y1 = g.bounds
-    nome = f"CH{_medida(c.t)}X{_medida(y1 - y0)}"
-    p = PecaCNC(marca, marca_do_aco, nome, "B", x1 - x0, (y1 - y0, c.t, c.t, c.t, 0.0), c.t * 7.85, (2 * g.area + g.exterior.length * c.t) / ((x1 - x0) * (y1 - y0)))
+    p = _plana(marca, marca_do_aco, c.t, g, furos, chanfro)
     p.dobras = [Dobra(*x) for x in getattr(c, "linhas_de_dobra", ())]
-    _da_face(p, "v", translate(g, -x0, -y0), [(x - x0, y - y0, d) for x, y, d in furos], 0.0, chanfro)
     return p, avisos
+
+
+def _plana(marca: str, aco: str, t: float, g, furos, chanfro) -> PecaCNC:
+    from shapely.affinity import translate
+    x0, y0, x1, y1 = g.bounds
+    p = PecaCNC(marca, aco, f"CH{_medida(t)}X{_medida(y1 - y0)}", "B", x1 - x0, (y1 - y0, t, t, t, 0.0), t * 7.85,
+                (2 * g.area + g.exterior.length * t) / ((x1 - x0) * (y1 - y0)))
+    _da_face(p, "v", translate(g, -x0, -y0), [(x - x0, y - y0, d) for x, y, d in furos], 0.0,
+             chanfro and (lambda a, b: chanfro((a[0] + x0, a[1] + y0), (b[0] + x0, b[1] + y0))))
+    return p
+
+
+ALMA_DO_VARIAVEL, MESAS_DO_VARIAVEL = "ALMA", ("MESA1", "MESA2")
+
+
+def do_variavel(marca: str, nome: str, aco: str, faces, furos=(), vazios=()) -> list[tuple[str, PecaCNC, list[str]]]:
+    """AS.4e: o I soldado de altura variável nas três chapas de que se faz: [(qual delas, a peça, o que não coube no arquivo)]. O DSTV só descreve o I de altura
+    constante. A alma vai de face a face das mesas; a ponta cortada fora do esquadro da chapa sai com o ângulo dela."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    q = perfil_pelo_nome(nome)
+    dentro: dict[int, list] = {}
+    for k, anel in vazios:
+        dentro.setdefault(k, []).append(np.asarray(anel, float))
+    corpo = [[np.asarray(f, float), *dentro.get(k, ())] for k, f in enumerate(faces)]
+    pontos = np.concatenate([f[0] for f in corpo])
+    e = px.eixo_do_perfil([f[0] for f in corpo])
+    z = _normal_da_alma(q, corpo, pontos, e)
+    x = e - float(e @ z) * z
+    x /= np.linalg.norm(x)
+    R = np.column_stack([x, np.cross(z, x), z])
+    corpo, meio = [[a @ R for a in f] for f in corpo], float((pontos @ z).max() + (pontos @ z).min()) / 2
+    livres = [(np.asarray(f[0], float) @ R, np.asarray(f[1], float) @ R, f[2], f[3:]) for f in furos]
+    # de lado, fora da alma, as mesas são duas faixas
+    faixas = sorted(_poligonos(cortar(corpo, 2, meio + 0.3 * q.b)), key=lambda g: -g.area)
+    mesas = []                                               # (direção, normal para fora, face de dentro, face de fora)
+    for g in faixas:
+        p = _limpo(g.exterior.coords)
+        lados = np.roll(p, -1, 0) - p
+        d = lados[int(np.argmax(np.linalg.norm(lados, axis=1)))]
+        d = d / np.linalg.norm(d) * (1.0 if d[0] > 0 else -1.0)
+        n = np.array([-d[1], d[0]])
+        a, b = float((p @ n).min()), float((p @ n).max())
+        if any(abs((a + b) / 2 - (o[2] + o[3]) / 2 * float(n @ o[1])) < q.tf and abs(float(n @ o[1])) > 0.9999 for o in mesas):
+            continue                                         # outro pedaço da mesma mesa
+        if abs(b - a - q.tf) > 0.3 + 0.035 * q.tf:          # o corpo tem a espessura no esquadro do eixo, até 3,5 % maior que a da chapa a 15°
+            raise SemNC("as mesas não são as do perfil, ou o corpo não fecha")
+        mesas.append((d, n, a, b))
+    if len(mesas) != 2:
+        raise SemNC("não se acham as duas mesas do perfil")
+    centro = (pontos @ R)[:, :2].mean(0)
+    mesas = [(d, n, a, b) if float(centro @ n) < a else (d, -n, -b, -a) for d, n, a, b in mesas]
+    usados: set[int] = set()
+
+    def chapa(sufixo: str, eixos: np.ndarray, a: float, b: float, t: float, onde) -> tuple[str, PecaCNC, list[str]]:
+        """A chapa entre os níveis `a` e `b` da terceira coluna de `eixos`; `onde`: o que dela é da peça, nas duas primeiras."""
+        c = [[v @ eixos for v in f] for f in corpo]
+        niveis = [a + RENTE, b - RENTE]
+        cortes = [g if onde is None else g.intersection(onde) for g in (cortar(c, 2, v) for v in niveis)]
+        junto = unary_union(cortes).buffer(1e-3, join_style="mitre").buffer(-1e-3, join_style="mitre")
+        if len(_poligonos(junto)) != 1:
+            raise SemNC("a chapa do perfil sai em mais de um pedaço, ou o corpo não fecha")
+        redondos = []
+        for i, (p, d, n, faces_furadas) in enumerate(livres):
+            v, k = p @ eixos, float(d @ eixos[:, 2])
+            if i in usados or abs(k) < px.DE_FRENTE or not any(a - NA_PAREDE < v[2] + s * k < b + NA_PAREDE for s in faces_furadas or (0.0,)):
+                continue
+            usados.add(i)
+            redondos.append((float(v[0]), float(v[1]), n))
+        g = max(_poligonos(junto), key=lambda g: g.area)
+        medir = _medidor(cortes, [0.0, b - a], t, 0.2)
+        return sufixo, _plana(f"{marca}-{sufixo}", aco, t, g, redondos, medir), []
+    grande = 1e6
+    alma = Polygon([(-grande, -grande), (grande, -grande), (grande, grande), (-grande, grande)])
+    for d, n, a, _b in mesas:                                # aquém da face de dentro de cada mesa
+        o = a * n
+        alma = alma.intersection(Polygon([o - grande * d, o + grande * d, o + grande * d - grande * n, o - grande * d - grande * n]))
+    planos = np.concatenate([f[0] for f in corpo])[:, :2]
+    d = min((m[0] for m in mesas), key=lambda d: float(np.ptp(planos @ d)))              # ao longo da mesa que está no esquadro das pontas
+    gira = np.array([[d[0], -d[1], 0.0], [d[1], d[0], 0.0], [0.0, 0.0, 1.0]])
+    from shapely.affinity import affine_transform
+    saida = [chapa(ALMA_DO_VARIAVEL, gira, meio - q.tw / 2, meio + q.tw / 2, q.tw, affine_transform(alma, [d[0], d[1], -d[1], d[0], 0, 0]))]
+    for sufixo, (d, n, a, b) in zip(MESAS_DO_VARIAVEL, sorted(mesas, key=lambda m: -m[1][1])):
+        x3, n3 = np.array([*d, 0.0]), np.array([*n, 0.0])
+        saida.append(chapa(sufixo, np.column_stack([x3, np.cross(n3, x3), n3]), a, b, q.tf, None))
+    if len(usados) < len(livres):
+        saida[0][2].append("furo fora do esquadro ou fora das faces do perfil, que não vai no arquivo")
+    return saida
+
+
+def _normal_da_alma(q: pf.Perfil, corpo, pontos, e) -> np.ndarray:
+    """A perpendicular ao eixo em que o corpo tem a largura da mesa e há faces a meia espessura da alma do meio dele."""
+    vetores = sorted(((px._normal(f[0]), f[0]) for f in corpo), key=lambda v: -np.linalg.norm(v[0]))
+    for v, f in vetores:
+        n = v / (np.linalg.norm(v) or 1.0)
+        s = pontos @ n
+        if abs(float(n @ e)) < 0.01 and abs(np.ptp(s) - q.b) < 1.0 and abs(abs(float(f[0] @ n) - (s.max() + s.min()) / 2) - q.tw / 2) < 0.3:
+            return n
+    raise SemNC("não se acha a alma do perfil, ou o corpo não fecha")
 
 
 def _tem_chanfro(parte) -> bool:

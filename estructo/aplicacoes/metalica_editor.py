@@ -68,7 +68,7 @@ def _ocupado(doc, fora=frozenset()) -> Ocupado:
     return oc
 
 
-def _caixa_da_marca(d, mm: float) -> tuple:
+def caixa_da_marca(d, mm: float) -> tuple:
     p = sm.partes(d, mm)
     pts = []
     for t, (x, y), h, alinhar, _a in p.textos:
@@ -77,30 +77,49 @@ def _caixa_da_marca(d, mm: float) -> tuple:
         pts += [(u0, y), (u0 + w, y + h * mm)]
     if d.conteudo.get("moldura") not in (sm.MOLDURAS[0], sm.MOLDURAS[1]) and d.tipo == "Marca" and p.linhas:
         pts += p.linhas[0]
+    if d.tipo == "Solda":                                   # o símbolo todo, com a linha de referência; a de chamada, não
+        joelho = tuple(d.pontos[-1])
+        de = next((k for k, x in enumerate(p.linhas) if tuple(x[0]) == joelho and abs(x[1][1] - joelho[1]) < 1e-9), 0)
+        pts += [q for x in p.linhas[de:] for q in x]
     if not pts:
         pts = [q for x in p.linhas for q in x]
     f = 0.8 * mm
     return min(q[0] for q in pts) - f, min(q[1] for q in pts) - f, max(q[0] for q in pts) + f, max(q[1] for q in pts) + f
 
 
-def lugar_livre(doc, d, oc: Ocupado) -> tuple:
-    """O joelho da anotação no lugar mais livre em volta da ponta dela; reserva o lugar em `oc`."""
+def melhor_lugar(doc, d, oc: Ocupado, das_linhas: float = 1.0) -> tuple[float, tuple]:
+    """(peso, joelho) do lugar mais livre em volta da ponta da anotação; peso perto de 0: nada ali. `das_linhas`: quanto pesa cada linha do
+    desenho sob a anotação."""
     mm, alvo, melhor = doc.escala / 1000.0, tuple(d.pontos[0]), None
-    teste = copy.deepcopy(d)
+    teste, pontas = copy.deepcopy(d), [tuple(q) for q in d.pontos[:sm.setas(d)]]
     for n, dist in enumerate(DISTANCIAS_MM):
         for k in range(16):
             a = math.pi / 8 * k + math.pi / 16
             joelho = (alvo[0] + dist * mm * math.cos(a), alvo[1] + dist * mm * math.sin(a))
-            teste.pontos = [alvo, joelho]
-            caixa = _caixa_da_marca(teste, mm)
-            v = oc.peso(caixa) + 1.5 * oc.cruza(alvo, joelho) + 0.35 * n + 0.15 * (1 - (math.cos(a) + math.sin(a)) / 1.42) + 0.2 * (abs(math.cos(a)) < 0.25)
+            teste.pontos = [*pontas, joelho]
+            caixa = caixa_da_marca(teste, mm)
+            v = oc.peso(caixa) + (das_linhas - 1.0) * oc.linhas(caixa) + 1.5 * sum(oc.cruza(q, joelho) for q in pontas) + 0.35 * n
+            v += 0.15 * (1 - (math.cos(a) + math.sin(a)) / 1.42) + 0.2 * (abs(math.cos(a)) < 0.25)
             if melhor is None or v < melhor[0]:
-                melhor = (v, joelho, caixa)
+                melhor = (v, joelho)
         if melhor[0] < 1.0:
             break
-    _v, joelho, caixa = melhor
-    oc.caixa(*caixa)
-    oc.reta(alvo, joelho)
+    return melhor
+
+
+def reservar(doc, d, oc: Ocupado) -> None:
+    """A anotação, no lugar em que está, passa a ocupar o desenho."""
+    oc.caixa(*caixa_da_marca(d, doc.escala / 1000.0))
+    for q in d.pontos[:sm.setas(d)]:
+        oc.reta(tuple(q), tuple(d.pontos[-1]))
+
+
+def lugar_livre(doc, d, oc: Ocupado) -> tuple:
+    """O joelho da anotação no lugar mais livre em volta da ponta dela; reserva o lugar em `oc`."""
+    _v, joelho = melhor_lugar(doc, d, oc)
+    posta = copy.deepcopy(d)
+    posta.pontos = [*(tuple(q) for q in d.pontos[:sm.setas(d)]), joelho]
+    reservar(doc, posta, oc)
     return joelho
 
 
@@ -109,7 +128,7 @@ def marcar_todas(doc, moldura: str = "", com_solda: bool = False) -> cd.Diferenc
     """A marca de cada peça que ainda não tem uma no desenho; `com_solda`: o símbolo de solda de cada peça soldada que não o tem."""
     oc, novos = _ocupado(doc), []
     if com_solda:
-        ja = [x for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Solda" for x in [tuple(o.anotacao.pontos[0])]]
+        ja = [x for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Solda" for x in o.anotacao.pontos[:sm.setas(o.anotacao)]]
         faltam = [q for q in pecas(doc) if q["solda"] and not any(q["caixa"][0] - 1e-4 <= x <= q["caixa"][2] + 1e-4 and q["caixa"][1] - 1e-4 <= y <= q["caixa"][3] + 1e-4
                                                                  for x, y in ja)]
     else:
@@ -125,7 +144,7 @@ def marcar_todas(doc, moldura: str = "", com_solda: bool = False) -> cd.Diferenc
         else:
             alvo = (x0 + 0.5 * (x1 - x0), y0 + 0.75 * (y1 - y0))
             d = DesenhoPlanta(tipo="Marca", pontos=[alvo, (alvo[0] + 1.0, alvo[1])], texto=q["marca"],
-                              conteudo={"moldura": moldura or sm.MOLDURAS[0], "origem": "peca"}, **comum)
+                              conteudo={"moldura": moldura or sm.MOLDURAS[0], "origem": "peca", "modelo": "<marca>"}, **comum)
         d.pontos = [d.pontos[0], lugar_livre(doc, d, oc)]
         novos.append(dd.ObjetoDesenho(nivel=N_SOLDA if com_solda else N_MARCA, anotacao=d))
     dif = cd.criar(doc, novos)
@@ -142,8 +161,8 @@ def arrumar_marcas(doc, ids=()) -> cd.DiferencaDocumento:
     oc, alterados = _ocupado(doc, {o.id for o in alvo}), []
     for o in alvo:
         depois = copy.deepcopy(o)
-        depois.anotacao.pontos = [tuple(o.anotacao.pontos[0]), lugar_livre(doc, o.anotacao, oc)]
-        if math.dist(depois.anotacao.pontos[1], o.anotacao.pontos[-1]) > 1e-6:
+        depois.anotacao.pontos = [*(tuple(q) for q in o.anotacao.pontos[:sm.setas(o.anotacao)]), lugar_livre(doc, o.anotacao, oc)]
+        if math.dist(depois.anotacao.pontos[-1], o.anotacao.pontos[-1]) > 1e-6:
             alterados.append(cd.EntradaDocumento(o.id, antes=copy.deepcopy(o), depois=depois))
     if not alterados:
         raise cd.ComandoRecusado("as marcas já estão no lugar mais livre")

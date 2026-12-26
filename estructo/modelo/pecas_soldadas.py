@@ -35,6 +35,7 @@ SIMPLES = "Simples"                                  # a classe da peça; a outr
 CLASSE_COMPOSTA = "Composta"
 PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
 ESPESSURA_MAXIMA = 300.0         # mm
+PEDACO_MAXIMO = 2000.0           # mm, do pedaço de perfil
 PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
 CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
@@ -60,6 +61,7 @@ class ChapaMetalica:
     bordas: list = field(default_factory=list)       # chanfros de solda: [(lado do contorno, ângulo °, nariz mm, face)]
     oblongos: list = field(default_factory=list)     # [(x m, y m, largura mm, comprimento mm, ângulo ° a partir de u)]
     revisao: int = 0
+    perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
 
     @property
     def normal(self) -> Ponto3:
@@ -103,6 +105,8 @@ class ChapaMetalica:
     @property
     def descricao(self) -> str:
         from estructo.unidades import formatar_numero
+        if self.perfil:
+            return f"{self.perfil}, {formatar_numero(self.espessura, 0)} mm"
         a, b = self.medidas
         return " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
@@ -139,6 +143,7 @@ class SoldaMetalica:
     perna: float = 0.0                               # mm; 0 = a mínima da NBR 8800 pela espessura das peças
     lados: str = CONTORNO
     eletrodo: str = ELETRODOS[0]
+    manda: str = ""                                  # AS.2: a peça desta solda escolhida como principal do conjunto; vazia: a do programa (D-3492)
     revisao: int = 0
 
     @property
@@ -181,8 +186,13 @@ def _erros_da_chapa(c: ChapaMetalica):
     from shapely.geometry import Polygon
     if not (_numeros(c.origem, 3) and _unitario(c.u) and _unitario(c.v) and abs(escalar(c.u, c.v)) < 1e-6):
         yield "origem", "plano inválido."
-    if not isinstance(c.espessura, (int, float)) or not 0.0 < c.espessura <= ESPESSURA_MAXIMA:
-        yield "espessura", f"espessura fora do intervalo de 0 a {ESPESSURA_MAXIMA:.0f} mm."
+    maxima = PEDACO_MAXIMO if c.perfil else ESPESSURA_MAXIMA
+    if not isinstance(c.espessura, (int, float)) or not 0.0 < c.espessura <= maxima:
+        yield "espessura", f"{'comprimento' if c.perfil else 'espessura'} fora do intervalo de 0 a {maxima:.0f} mm."
+    if c.perfil:
+        from estructo.modelo.perfis_metalicos import catalogo
+        if c.perfil not in catalogo():
+            yield "perfil", f"perfil fora do catálogo ({c.perfil})."
     if c.posicao not in POSICOES:
         yield "posicao", f"posição desconhecida ({c.posicao})."
     if len(c.contorno) < 3 or not all(_numeros(p, 2) for p in c.contorno):
@@ -342,7 +352,7 @@ def massa(edificio, tipo: str, obj) -> float:
     """kg, pelo eixo da peça: escolhe a principal e serve à tela. O peso de fabricação é o de `aco.fabricacao`."""
     from estructo.modelo.perfis_metalicos import catalogo
     if tipo == CHAPA:
-        return obj.area * obj.espessura / 1000.0 * DENSIDADE
+        return catalogo()[obj.perfil].massa * obj.espessura / 1000.0 if obj.perfil in catalogo() else obj.area * obj.espessura / 1000.0 * DENSIDADE
     if tipo == PILAR:
         from estructo.geometria.solidos import solidos_do_pilar
         por_pavimento = {lc.pavimento_id: lc.perfil for lc in obj.lances}
@@ -386,6 +396,7 @@ def conjuntos(edificio) -> list[ConjuntoSoldado]:
         minhas = [(s, js) for s, js in soldas if js[0] in ids]
         secundarias = {j for s, _js in minhas for j in s.secundarias}
         cabecas = [i for i in ids if any(s.principal == i for s, _js in minhas) and i not in secundarias] or ids
+        cabecas = [s.manda for s, js in minhas if s.manda in js][:1] or cabecas               # AS.2
         principal = cabecas[0] if len(cabecas) == 1 else max(cabecas, key=lambda i: (massa(edificio, *todas[i]), -ids.index(i)))
         saida.append(ConjuntoSoldado(principal, (principal, *(i for i in ids if i != principal)), tuple(s.id for s, _js in minhas),
                                      all(s.uniao == COMPOSTA for s, _js in minhas)))
@@ -451,6 +462,29 @@ def soldar(edificio, principal: str, secundarias: Iterable[str], uniao: str = FA
     nomes = ", ".join(todas[i][1].nome for i in novas)
     dif = cm.criar(edificio, s)
     return cm.Diferenca(f"Soldar {nomes} em {todas[principal][1].nome}", dif.edificio_id, criados=dif.criados)
+
+
+def escolher_principal(edificio, *ids: str):
+    """AS.2: cada peça passa a mandar no conjunto dela: dá a função, a marca e os eixos do desenho (D-3492). A escolha fica numa solda da peça:
+    copia-se com ela e acaba quando ela sai."""
+    from estructo.modelo import comandos as cm
+    todas, soldas = pecas(edificio), {s.id: s for s in edificio.soldas_metalicas}
+    alterados, nomes = [], []
+    for ident in ids:
+        conjunto = conjunto_da(edificio, ident)
+        if conjunto is None:
+            raise cm.ComandoRecusado("a peça não está soldada em nenhum conjunto de fábrica")
+        if conjunto.principal == ident:
+            continue
+        nomes.append(todas[ident][1].nome)
+        dela = next(i for i in conjunto.soldas if ident in soldas[i].ids)
+        for i in conjunto.soldas:
+            if soldas[i].manda != (novo := ident if i == dela else ""):
+                alterados += cm.alterar(edificio, i, manda=novo).alterados
+    if not nomes:
+        raise cm.ComandoRecusado(", ".join(todas[i][1].nome for i in ids) + " já é a peça principal do conjunto")
+    return cm.Diferenca(f"Peça principal: {', '.join(nomes[:3])}{f' e mais {len(nomes) - 3}' if len(nomes) > 3 else ''}", edificio.id,
+                        alterados=tuple(alterados))
 
 
 def separar(edificio, ids: Iterable[str]):

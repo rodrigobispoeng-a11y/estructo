@@ -5,6 +5,8 @@ Rodadas EST-MET-01 a EST-MET-05 (TQS V26.8.42, pacote tqs-3.0.23, 25/12/2026):
   por isso a chamada direta da DLL. O pilar pede o tipo «outras não padrão» e o contorno do perfil já girado.
 - O edifício novo não tem o cadastro dos perfis e dos aços, a API não o cria, e o FXEXTME para no lote normal, mas deixa o LDF. Com as
   tabelas TSECOES e TMATERIAIS no LDF, o FXFORMAS o aceita, e a grelha e o pórtico usam a área e as inércias da tabela.
+- Pilar em U (EST-MET-15 a 20, D-3361): o TQS centra o contorno no centro de gravidade, que no U cai fora do aço, e recusa as vigas que chegam
+  ali. O pilar vai com a alma no ponto do Estructo; e o nome do perfil não aceita aspas.
 - No LDF a viga vem com a seção «0.0/0.0». Sem trocar pela caixa do perfil o lote termina sem erro e perde a carga de parte das vigas.
 """
 from __future__ import annotations
@@ -15,27 +17,49 @@ import subprocess
 import time
 from pathlib import Path
 
-TIPO_I = 1                             # tipo da seção I no TSECOES (dedução pela tabela do exemplo do TQS)
+TIPOS = {"I": 1, "U": 2}               # tipo da seção no TSECOES (o do U medido em EST-MET-18 e 19, D-3361)
 E_ACO, G_ACO, POISSON, DILATACAO, PESO_ACO = 2.0e7, 7.7e6, 0.3, 1.2e-5, 7.85         # tf/m² e tf/m³, os do catálogo de materiais do TQS
 MATERIAIS = {"ASTM A36": "ASTM A36 250MPa", "ASTM A572 Gr. 50": "ASTM A572 50 345MPa"}          # os nomes do catálogo do TQS
+CASCATA = re.compile("Comando nao reconhecido|Projeto não gravado|Cálculo de cargas não efetuado|Excedido limite de erros|INDTRE|NNOVIG")
 ESPERA = 600                           # s por programa do TQS
 SEM_CADASTRO = ("edifício em aço: a ponte põe os perfis e os aços nos dados de cada planta ao processar. Se você reprocessar pelo "
                 "gerenciador do TQS, a extração de formas para, porque o edifício não tem o cadastro dos perfis (D-3079)")
 
 
 def nome_do_perfil(perfil: dict) -> str:
-    return perfil["nome"].replace("×", "x")
+    return perfil["nome"].replace("×", "x").replace('"', "pol")          # o LDF não lê aspas dentro do nome
 
 
 def nome_do_aco(perfil: dict) -> str:
     return MATERIAIS.get(perfil["aco"], f"{perfil['aco']} {perfil['fy']:g}MPa")
 
 
+def _alma_ao_cg(perfil: dict) -> float:
+    """Do eixo da alma do U ao centro de gravidade das três chapas (cm)."""
+    b, tw = perfil["b"], perfil["tw"]
+    mesas = 2 * (b - tw) * perfil["tf"]
+    return mesas * b / 2 / (mesas + perfil["h"] * tw)
+
+
+def insercao(perfil: dict | None, angulo: float, centro) -> tuple[float, float]:
+    """O ponto de inserção do pilar no TQS: no U, o centro de gravidade com a alma no ponto do pilar do Estructo."""
+    if not perfil or perfil.get("forma") != "U":
+        return tuple(centro)
+    d, a = _alma_ao_cg(perfil), math.radians(angulo)
+    return round(centro[0] + d * math.cos(a), 6) + 0.0, round(centro[1] + d * math.sin(a), 6) + 0.0
+
+
 def contorno(perfil: dict, angulo: float) -> list[tuple[float, float]]:
-    """Os 12 vértices do I (cm), do centro da caixa e já girados: o TQS não gira o contorno pelo ângulo da seção."""
+    """Os vértices do I (12) ou do U (8, alma à esquerda) em cm, do centro de gravidade e já girados: o TQS não gira o contorno pelo
+    ângulo da seção."""
     x, y, a, tf = perfil["b"] / 2, perfil["h"] / 2, perfil["tw"] / 2, perfil["tf"]
-    pts = [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf),
-           (-a, -y + tf), (-x, -y + tf)]
+    if perfil.get("forma") == "U":
+        x0 = -_alma_ao_cg(perfil) - a
+        x, i = x0 + perfil["b"], x0 + perfil["tw"]
+        pts = [(x0, -y), (x, -y), (x, -y + tf), (i, -y + tf), (i, y - tf), (x, y - tf), (x, y), (x0, y)]
+    else:
+        pts = [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf),
+               (-a, -y + tf), (-x, -y + tf)]
     c, s = math.cos(math.radians(angulo)), math.sin(math.radians(angulo))
     return [(round(u * c - v * s, 6), round(u * s + v * c, 6)) for u, v in pts]
 
@@ -51,8 +75,8 @@ def tabelas(perfis: list[dict]) -> str:
     """TSECOES (J, I forte, I fraca em m⁴, A em m²; tipo; tw, h, bf, tf, bf2, tf2 em cm; peso em tf/m) e TMATERIAIS."""
     linhas = ["TSECOES"]
     for p in perfis:
-        linhas.append(f"   '{nome_do_perfil(p)}' {p['j'] / 1e8:.14f} {p['ix'] / 1e8:.14f} {p['iy'] / 1e8:.14f} {p['area'] / 1e4:.14f} {TIPO_I} "
-                      f"{p['tw']:.3f} {p['h']:.3f} {p['b']:.3f} {p['tf']:.3f} {p['b']:.3f} {p['tf']:.3f} {p['massa'] / 1000:.5f} 0")
+        linhas.append(f"   '{nome_do_perfil(p)}' {p['j'] / 1e8:.14f} {p['ix'] / 1e8:.14f} {p['iy'] / 1e8:.14f} {p['area'] / 1e4:.14f} "
+                      f"{TIPOS[p.get('forma', 'I')]} {p['tw']:.3f} {p['h']:.3f} {p['b']:.3f} {p['tf']:.3f} {p['b']:.3f} {p['tf']:.3f} {p['massa'] / 1000:.5f} 0")
     linhas += ["FIM", "TMATERIAIS"]
     for nome, fy in {nome_do_aco(p): p["fy"] for p in perfis}.items():
         linhas.append(f"   '{nome}' {PESO_ACO:.9f} {E_ACO:.9f} {G_ACO:.9f} {POISSON:.9f} {DILATACAO:.12f} {fy * 100:.9f}")
@@ -126,7 +150,9 @@ def _rodar(programa: Path, pasta: Path, entrada=subprocess.DEVNULL, saida=subpro
 
 
 def formas(pasta_tqs, plantas: list[str], perfis: list[dict], programas: Path, rodar=_rodar) -> str | None:
-    """As fôrmas de cada planta com as tabelas do aço, no lugar da etapa de plantas do lote. Devolve o erro, ou None."""
+    """As fôrmas planta a planta, no lugar da etapa de plantas do lote, com as tabelas do aço se há perfis. Vai até a última
+    planta e devolve os erros de todas, com o que o TQS diz de cada uma, ou None."""
+    falhas = []
     for planta in plantas:
         pasta = Path(pasta_tqs) / planta
         ldf = pasta / f"{planta}.LDF"
@@ -134,15 +160,21 @@ def formas(pasta_tqs, plantas: list[str], perfis: list[dict], programas: Path, r
         try:
             rodar(programas / "FXEXTME.EXE", pasta)          # sai com código de erro mesmo depois de gravar o LDF
             if not ldf.is_file() or ldf.stat().st_mtime < desde:
-                return f"{planta}: o TQS não gravou o LDF da planta (FXEXTME)"
-            novo = completar_ldf(ldf.read_bytes().decode("cp1252"), perfis)
-            ldf.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))
+                falhas.append(f"{planta}: o TQS não gravou o LDF da planta (FXEXTME)")
+                continue
+            if perfis:
+                novo = completar_ldf(ldf.read_bytes().decode("cp1252"), perfis)
+                ldf.write_bytes(novo.replace("\n", "\r\n").encode("cp1252"))
             lst = pasta / f"{planta}.LST"
             with ldf.open("rb") as entrada, lst.open("wb") as saida:
                 rodar(programas / "FXFORMAS.EXE", pasta, entrada, saida)
         except (OSError, ValueError, subprocess.TimeoutExpired) as falha:
-            return f"{planta}: {falha}"
-        erros = [x.strip() for x in lst.read_bytes().decode("cp1252", errors="replace").splitlines() if "ERRO:" in x]
+            falhas.append(f"{planta}: {falha}")
+            continue
+        erros = [" ".join(x.split("ERRO:", 1)[1].split()) for x in lst.read_bytes().decode("cp1252", errors="replace").splitlines()
+                 if "ERRO:" in x]
         if erros:
-            return f"{planta}: o TQS recusou a planta (FXFORMAS): {'; '.join(erros[:5])}"
-    return None
+            # os erros em cascata não dizem a causa: só entram quando não há outro
+            uteis = [x for x in dict.fromkeys(erros) if not CASCATA.match(x)] or erros[:1]
+            falhas.append(f"{planta}: o TQS recusou a planta (FXFORMAS): {'; '.join(uteis[:5])}")
+    return "\n".join(falhas) or None

@@ -37,6 +37,8 @@ def _chapa(edificio, ident: str) -> ps.ChapaMetalica:
     if c is None:
         raise cm.ComandoRecusado("escolha uma chapa de aço")
     macro = lgm.da_peca(edificio, ident)
+    if macro is None and c.perfil:
+        raise cm.ComandoRecusado(f"{c.nome} é um pedaço de perfil, e não uma chapa")
     if macro is not None:
         raise cm.ComandoRecusado(f"{c.nome} é da ligação {macro.nome}: mude a medida no painel dela")
     return c

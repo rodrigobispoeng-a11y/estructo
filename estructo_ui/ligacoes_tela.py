@@ -204,7 +204,7 @@ class ControleLigacoes(QObject):
         lida = self.leitura(com_esforcos=False)
 
         def uma(x, avanco):
-            return lj.ajustar(x, avanco, lj.concreto(lida, x))
+            return lj.ajustar(x, avanco, lj.concreto(lida, x), lida)
         feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR, il.NAO_ATENDE), uma, "Ajustando as ligações por elementos finitos…", pai)
         if feitas is None:
             self.avisar("Não há ligação com esforços que precise de ajuste.")

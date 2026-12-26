@@ -17,6 +17,7 @@ from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes import nos_na_base as nb
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import DESATUALIZADO
 
@@ -26,6 +27,11 @@ DIFERENTES = "As vigas opostas têm perfis ou níveis diferentes: cada uma tem o
 DA_FUNDACAO = "Vem de {}, a fundação lançada sob o pilar: mude-a no modelo e use «Atualizar esforços» na lista de ligações"
 SO_UMA = "Nenhum nó desta ligação tem viga igual, no mesmo nível, do outro lado do apoio"
 ESFORCOS = {lgp.DO_PORTICO: "esforços do pórtico", lgp.DIGITADOS: "esforços digitados", lgp.DE_EXEMPLO: "esforços de exemplo: digite os do projeto"}
+
+
+def _nos_de(entrada: dict) -> list:
+    """As chapas de nó da base, sem as forças, que vão com os casos."""
+    return [{**n, "barras": [{k: v for k, v in b.items() if k != "forcas"} for b in n["barras"]]} for n in entrada.get("nos", ())]
 
 
 def _casos_de(entrada: dict) -> tuple[dict, dict]:
@@ -106,8 +112,10 @@ class LigacaoVinculada(QObject):
             return
         self.calc.escrever_casos_dos_lados(*({k: tuple(v) for k, v in c.items()} for c in _casos_de(self.x.entrada)))
         self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
+        self.calc.nos = gd.ler(self.x.entrada).nos
         casos, dela = self._casos_da_tela()
         self._partida["casos"] = casos
+        nb.guardar(self._partida, self.calc.nos)
         gd.por_a_outra(self._partida, dela, self.x.dois_detalhes)
         self.calc._entrada_mudou()  # noqa: SLF001
 
@@ -258,6 +266,8 @@ class LigacaoVinculada(QObject):
         sobre = f" · sobre {', '.join(c.do_modelo[:3])}" + (f" e mais {len(c.do_modelo) - 3}" if len(c.do_modelo) > 3 else "") if c.do_modelo else ""
         ao_lado = list(dict.fromkeys(v.nome for no in c.vizinhas for v in no))
         sobre += f", ao lado da base de {', '.join(ao_lado[:3])}" + (f" e mais {len(ao_lado) - 3}" if len(ao_lado) > 3 else "") if ao_lado else ""
+        if presas := [b.nome for n in c.nos for b in n.barras]:
+            sobre += f", com a chapa de nó de {' e '.join(presas)}"
         nos = ", ".join(nomes[:3]) + (f" e mais {len(nomes) - 3}" if len(nomes) > 3 else "")
         y = self._pronta()
         texto = [f"<b>{self.x.nome}</b> · {len(nomes)} nó{'s' if len(nomes) > 1 else ''}: {nos} · {ESFORCOS[y.origem if y else self.x.origem]}{sobre}"]
@@ -297,7 +307,7 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), _nos_de(e), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
             if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
                 self.calc.mesmo_detalhe = not atual.dois_detalhes
                 self._carregar()                            # outro perfil, aço ou desnível, ou a oposta com detalhe próprio: a edição não vale mais

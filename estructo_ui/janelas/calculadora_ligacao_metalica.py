@@ -105,6 +105,8 @@ NOTA_BANZO = "Banzo (D-3233): a força do próprio banzo não entra na conta. Co
 NOTA_MINIMA = ("Força mínima: {barras} abaixo dos {minima} que a NBR 8800 (6.1.5.2) pede de cálculo na ligação. Acrescente um caso com essa força na mesma direção e sentido. "
                "Ficam de fora as terças, as travessas de fechamento, os tirantes de barra redonda e o travejamento de barras compostas.")
 
+NOTA_NO_DO_PE = ("Contraventamento (D-3558): a chapa de nó é a do detalhe metálico, soldada no pilar e na placa de base, e a força da barra entra por ela: {forcas}. Os esforços dos "
+                 "casos são a reação inteira da base, com essa força já somada.")
 NOTA_RIGIDEZ = ("Rigidez (D-3230): secante no momento de cada caso, sem o cortante e já descontadas as barras. A classe usa a rigidez inicial, e a rígida "
                 "exige também a do momento do caso. Para o pórtico, a norma pede a de 2/3 do momento resistente; o limite "
                 "de rígida só vale em estrutura em que as vigas travam os pilares (6.1.2.2).")
@@ -372,6 +374,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.setToolTip(f"Do centro da placa ao centro do bloco na direção {onde}, com sinal: diferente de zero com o pilar fora do centro do bloco")
         self.do_modelo: tuple[str, ...] = ()                  # as fundações lançadas de que o bloco vem (`ligacao_vinculada`)
         self.vizinhas: tuple = ()                             # as outras bases no mesmo concreto, também de lá
+        self.nos: tuple = ()                                  # as chapas de nó dos contraventamentos no pé, também de lá
         self.fck, self.argamassa = campo_numero(20, 90, 25, 0, "MPa"), mm(10, 200, 40, 0)
 
         self.perna_mesa, self.perna_alma = mm(3, 40, 7), mm(3, 40, 5)
@@ -1125,7 +1128,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         """Todos os campos com os de `p` (MET.29), sem perder as casas que a tela não mostra nos esforços; com vigas dos dois lados, ficam à vista os da
         primeira. `limite` em % e `vao` em m."""
         self._preenchendo = self._enquadrar = True
-        self.vizinhas = p.vizinhas
+        self.vizinhas, self.nos = p.vizinhas, p.nos
         self._la, self._casos_la, self._no_outro = p.outra, [p.outra.casos.get(c, (0.0,) * 6) for c in p.casos] if p.outra is not None else [], False
         self._marcar_dois_lados(p.outra is not None)
         self._marcar_lado(False)
@@ -1393,7 +1396,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             furos_mesa=mesa, enrijecedores=self.enrijecedores.value(),
             placa_x=self.placa_x.value(), placa_y=self.placa_y.value(), embutimento=self.embutimento.value(), bloco_x=self.bloco_x.value(),
             bloco_y=self.bloco_y.value(), bloco_h=self.bloco_h.value(), bloco_dx=self.bloco_dx.value(), bloco_dy=self.bloco_dy.value(), fck=self.fck.value(), argamassa=self.argamassa.value(),
-            cortante=self.cortante.currentData(), ancoragem=ancoragem, vizinhas=self.vizinhas if t == lt.BASE else (), chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
+            cortante=self.cortante.currentData(), ancoragem=ancoragem, vizinhas=self.vizinhas if t == lt.BASE else (), nos=self.nos if t == lt.BASE else (), chave_altura=self.chave_altura.value(), chave_largura=self.chave_largura.value(),
             chave_t=self.chave_t.value(), diagonais=self._diagonais() if t == lt.TRELICA else [], entre_furos=self.entre_furos.value(),
             ponta=self.ponta.value(), no_x=self.no_x.value(), casos=self._casos(), elemento=self.elemento.value(), vao=self.vao.value(),
             **({"n_banzo": self.n_banzo.value(), "gabarito_banzo": self.gabarito_banzo.value()} if self._banzo_parafusado() else {}))
@@ -1781,6 +1784,9 @@ class CalculadoraLigacaoMetalica(QWidget):
         if minimos := lm.abaixo_do_minimo(r.ligacao):
             notas.insert(0, ("", NOTA_MINIMA.format(barras=("; ".join(f"{b} com {self._valor(f, 'kN')}" for b, f in minimos)),
                                                           minima=self._valor(lm.FORCA_MINIMA, "kN") + (" (45 kN)" if self.u_f != "kN" else ""))))
+        if barras := [b for n in self.nos for b in n.barras] if r.ligacao.inteiras else []:
+            faixa = lambda v: self._valor(v[0], "kN") if len(v) == 1 else f"{self._valor(v[0], 'kN')} a {self._valor(v[-1], 'kN')}"  # noqa: E731
+            notas.append(("", NOTA_NO_DO_PE.format(forcas="; ".join(f"{b.nome}, {faixa(sorted({b.forcas.get(c.caso, 0.0) for c in r.casos}))}" for b in barras))))
         if r.ligacao.base:
             b = r.ligacao.base
             notas += [("", NOTA_ANCORAGEM), (vl.CHUMBADORES, NOTAS_DA_ANCORAGEM[b.ancoragem.tipo])] if b.ancoragem else [("", NOTA_BASE)]

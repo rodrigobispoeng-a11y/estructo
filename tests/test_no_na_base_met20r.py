@@ -1,0 +1,389 @@
+"""MET.20r: a chapa de nó do contraventamento na conta da placa de base, e a chapa nas bases com chumbador no plano dela (D-3558, D-3559).
+
+Oráculos: equilíbrio à mão (a força da barra levada ao eixo do pilar, a soma e o momento das trações nos chumbadores), a trigonometria da ponta do tubo no galpão da
+MET.21b e a reação do pé somada barra por barra.
+"""
+import copy
+import math
+import sys
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from estructo.aco import base_do_no as bn
+from estructo.aco import base_pilar as bp
+from estructo.aco import fabricacao as fb
+from estructo.aco import ligacao_guardada as gd
+from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_tipos as lt
+from estructo.aplicacoes import ajustar_ligacao as aj
+from estructo.aplicacoes import importar_ligacoes as il
+from estructo.aplicacoes import ligacao_metalica_desenho as de
+from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes import nos_na_base as nb
+from estructo.modelo import Criterio
+from estructo.modelo import ligacoes_projeto as lgp
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "tools" / "bench"))
+from capturar_met21b import galpao  # noqa: E402
+
+A572 = "ASTM A572 Gr. 50"
+ACO = lm.Aco(A572, 345.0, 450.0)
+RAIO = 88.9 / 2
+
+
+# --- a conta ------------------------------------------------------------------------------------------------------------
+def _p(barra: float = 0.0, reacao=(0.0,) * 6, no: bool = True, **k) -> lt.Parametros:
+    """W 310 × 52,0 numa placa de 520 × 260 × 38 com quatro chumbadores a ±210 e ±70; a chapa de nó no plano das mesas, com a barra 3-4-5 saindo do pé."""
+    p = lt.Parametros(tipo=lt.BASE, casos={"ELU": reacao}, pilar=gd.barra("Pilar", "W 310 × 52,0", A572), aco_chapa=ACO, placa_x=520.0, placa_y=260.0,
+                      t_chapa=38.0, argamassa=50.0, solda_mesa=8.0, solda_alma=6.0, cortante=bp.ARRUELAS, embutimento=600.0, elemento=40.0,
+                      furos=lt.Furacao(25.4, "ASTM A36", posicoes=[(i * 210.0, j * 70.0) for i in (-1, 1) for j in (-1, 1)]))
+    if no:
+        d, z0 = (0.0, 0.8, 0.6), -88.0
+        no_eixo = lambda s: (0.0, 0.8 * s, z0 + 0.6 * s)  # noqa: E731
+        contorno = ((0.0, 3.8, 0.0), (0.0, 120.0, 0.0), (0.0, 330.0, 80.0), (0.0, 240.0, 200.0), (0.0, 3.8, 200.0))
+        b = lt.BarraNaBase("B1", (0.0, 0.0, z0), d, no_eixo(270.0), (36.39, 50.0), {"ELU": barra})
+        p.nos = (lt.NoNaBase(lt.NO_DO_PE, contorno, 12.5, ACO, 8.0, (b,)),)
+    return replace(p, **k)
+
+
+def test_o_pilar_leva_a_reacao_menos_a_barra():
+    """Barra com 100 kN de tração na direção (0; 0,8; 0,6), por um ponto do eixo do pilar 88 mm abaixo do topo da placa. No eixo do pilar, no topo dela: força
+    (0; 80; 60) e momento (0; 0; −0,088) × (0; 80; 60) = (7,04; 0; 0). Nos eixos da base, N é Z, Vy é −Y e Mz é em volta de X: (60; −80; 0; 0; 0; 7,04). Os esforços se
+    dão na face de baixo da placa, 38 mm abaixo do topo: o momento lá é 80·0,050 = 4,00."""
+    g = lt.montar(_p(100.0, (10.0, 5.0, 7.0, 0.0, 2.0, 1.0)))
+    barra, pilar = g.extremos
+    assert barra.esforcos["ELU"] == pytest.approx((100.0, 0, 0, 0, 0, 0)) and barra.eixos[0] == pytest.approx((0.0, 0.8, 0.6))
+    assert pilar.esforcos["ELU"] == pytest.approx((10 - 60.0, 5 + 80.0, 7.0, 0.0, 2.0, 1 - 80 * (0.088 - 0.038)))
+    # o caso sem a força da barra vai inteiro pelo pilar
+    sem = lt.montar(replace(_p(100.0), casos={"outro": (10.0, 5.0, 7.0, 0.0, 2.0, 1.0)}))
+    assert sem.extremos[0].esforcos["outro"] == (0.0,) * 6 and sem.extremos[1].esforcos["outro"] == pytest.approx((10.0, 5.0, 7.0, 0.0, 2.0, 1.0))
+
+
+@pytest.fixture(scope="module")
+def arrancada():
+    """Só a barra puxa, com 120 kN: 72 kN para cima, 96 kN de cortante e, na face de baixo da placa, 96·0,050 = 4,8 kN·m."""
+    reacao = (72.0, -96.0, 0.0, 0.0, 0.0, 4.8)
+    return {no: lm.calcular(lt.montar(_p(120.0 if no else 0.0, reacao, no=no)), rigidez=False) for no in (True, False)}
+
+
+def test_a_forca_da_barra_chega_aos_chumbadores(arrancada):
+    """Equilíbrio da placa: as trações menos a pressão dão os 72 kN. Os momentos delas em volta de X, no plano médio da placa, em que a
+    casca recebe o corte dos chumbadores, dão 96·(0,050 + 0,019) = 6,624 kN·m, com os chumbadores de +Y mais tracionados."""
+    for r in arrancada.values():
+        c, = r.casos
+        t = {b.nome: (c.base.chumbadores[b.nome][0], b.centro[1]) for b in r.ligacao.base.chumbadores}
+        assert c.fator == 1.0
+        assert sum(q for q, _y in t.values()) - c.base.compressao == pytest.approx(72.0, abs=0.3)
+        assert sum(q * y for q, y in t.values()) - c.base.compressao * c.base.centro[1] == pytest.approx(6.624, rel=0.005)
+        assert t["B2"][0] == pytest.approx(t["B4"][0], rel=0.01) and t["B2"][0] > 3 * t["B1"][0]
+
+
+def test_a_placa_dobra_onde_a_chapa_de_no_puxa(arrancada):
+    """Com a força entrando na borda da placa, ela trabalha mais do que com a mesma reação descendo pelo pilar, e a chapa de nó e as soldas dela aparecem nas contas."""
+    deformacao = {no: float(r.casos[0].deformacao[[r.ligacao.pecas[i].nome == "Placa de base" for i in r.peca_do_elemento]].max()) for no, r in arrancada.items()}
+    assert deformacao[True] > 1.5 * deformacao[False]
+    nomes = {v.elemento for v in arrancada[True].verificacoes}
+    assert {f"{lt.NO_DO_PE} {onde}, {lado}" for onde in ("na placa", "no pilar") for lado in ("frente", "trás")} <= nomes
+    assert not any(n.startswith(lt.NO_DO_PE) for n in {v.elemento for v in arrancada[False].verificacoes})
+
+
+def test_solda_so_onde_a_chapa_encosta():
+    """O pé vai de 3,8 a 120, e a placa acaba em 130; com a placa de 200, a solda para em 100. No pilar, da placa ao topo da chapa: 200 mm. A que não encosta no
+    pilar é recusada."""
+    comprimento = lambda g, onde: {round(1000 * math.dist(s.a, s.b), 1) for s in g.soldas if s.nome.startswith(f"{lt.NO_DO_PE} {onde}")}  # noqa: E731
+    g = lt.montar(_p())
+    assert comprimento(g, "na placa") == {116.2} and comprimento(g, "no pilar") == {200.0}
+    estreita = _p(placa_y=200.0, furos=lt.Furacao(25.4, "ASTM A36", posicoes=[(i * 210.0, j * 50.0) for i in (-1, 1) for j in (-1, 1)]))
+    assert comprimento(lt.montar(estreita), "na placa") == {96.2}
+    longe = _p()
+    no, = longe.nos
+    longe.nos = (replace(no, contorno=tuple((x, max(y, 6.0), z) for x, y, z in no.contorno)),)
+    with pytest.raises(lm.LigacaoInvalida, match="não encosta no pilar"):
+        lt.montar(longe)
+
+
+def test_a_chapa_fora_dos_eixos_da_base_fica_no_plano_dela():
+    """O contorno guardado a 0,01 mm tira o eixo da barra do plano da chapa: o ponto da força vai para o plano, sem momento fora dele, e a conta chega a 100 %."""
+    c, s = math.cos(math.radians(30)), math.sin(math.radians(30))
+    gira = lambda q: tuple(round(v, 2) for v in (q[0] * c - q[1] * s, q[0] * s + q[1] * c, q[2]))  # noqa: E731
+    p = _p(30.0, (18.0, -24.0 * c, -24.0 * s, 0.0, 0.0, 0.0))
+    no = p.nos[0]
+    b = no.barras[0]
+    b = replace(b, eixo=(0.004, 0.003, b.eixo[2]), direcao=(-0.8 * s, 0.8 * c, 0.6), inicio=gira(b.inicio))
+    p.nos = (replace(no, contorno=tuple(gira(q) for q in no.contorno[1:-1]) + ((-3.8 * math.tan(math.radians(30)), 3.8, 200.0), (-3.8 * math.tan(math.radians(30)), 3.8, 0.0)),
+                     barras=(b,)),)
+    g = lt.montar(p)
+    barra = g.extremos[0]
+    assert float((barra.aplicacao - barra.origem) @ barra.eixos[1]) == pytest.approx(0.0, abs=1e-9)
+    assert lm.calcular(g, rigidez=False).casos[0].fator == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("alto", (30.0, 45.0, 60.0, 75.0))
+def test_duas_barras_na_mesma_chapa_dividem_a_faixa_na_bissetriz(alto):
+    """Duas barras do pé, a 20° e a `alto` do chão, com a linha da força a 270 mm e 50 mm de faixa para cada lado. A bissetriz corta a faixa a 270·tan(metade do ângulo entre
+    elas); as peças não se sobrepõem, a malha sai e a soma do pilar com as barras é a reação."""
+    from shapely.geometry import Polygon
+    p, baixo = _p(0.0), 20.0
+    direcoes = [np.array([0.0, math.cos(math.radians(a)), math.sin(math.radians(a))]) for a in (baixo, alto)]
+    barras = tuple(lt.BarraNaBase(f"B{k}", (0.0, 0.0, 0.0), tuple(d), tuple(270.0 * d), (50.0, 50.0), {"ELU": f}) for k, (d, f) in enumerate(zip(direcoes, (80.0, -50.0)), 1))
+    p.nos = (replace(p.nos[0], contorno=((0.0, 3.8, 0.0), (0.0, 120.0, 0.0), (0.0, 420.0, 60.0), (0.0, 420.0, 420.0), (0.0, 3.8, 420.0)), barras=barras),)
+    p.casos = {"ELU": (-100.0, 3.0, 5.0, 0.0, 7.0, 2.0)}
+    g = lt.montar(p)
+    planas = [Polygon([(q[1], q[2]) for q in x.poligonos[0]]) for x in g.pecas if x.nome.startswith(lt.NO_DO_PE)]
+    assert len(planas) == 3 and all(x.is_valid for x in planas)
+    assert max(planas[i].intersection(planas[j]).area for i in range(3) for j in range(i)) < 1e-8
+    meia = min(50.0, 270.0 * math.tan(math.radians((alto - baixo) / 2)))
+    assert [x.area * 1e6 for x in planas[1:]] == pytest.approx([(50 + meia) * 30.0] * 2, rel=2e-3)
+    lm.malhar(g)
+    F = sum(np.array(x.esforcos["ELU"][:3]) @ x.eixos for x in g.extremos)
+    assert F == pytest.approx(np.array([-100.0, 3.0, 5.0]) @ lt.EIXOS_DA_BASE)
+
+
+def test_o_chumbador_debaixo_da_ponta_da_chapa_nao_bate():
+    """A chapa que passa por cima do chumbador, acima da ponta dele, não impede a base; a que desce até a placa, sim."""
+    seis = lt.Furacao(25.4, "ASTM A36", posicoes=[(i * 100.0, j * 100.0) for i in (-1, 1) for j in (-1, 1)] + [(0.0, -105.0), (0.0, 105.0)])
+    baixa = _p(placa_y=300.0, furos=seis)
+    with pytest.raises(lm.LigacaoInvalida):
+        lm.malhar(lt.montar(baixa))
+    no, = baixa.nos
+    alta = replace(no, contorno=((0.0, 3.8, 0.0), (0.0, 40.0, 0.0), (0.0, 40.0, 130.0), (0.0, 330.0, 130.0), (0.0, 240.0, 200.0), (0.0, 3.8, 200.0)))
+    barra = replace(no.barras[0], eixo=(0.0, 0.0, 60.0), inicio=(0.0, 120.0, 150.0), lados=(20.0, 30.0))
+    lm.malhar(lt.montar(replace(baixa, nos=(replace(alta, barras=(barra,)),))))
+
+
+def test_guardar_e_ler():
+    p = _p(100.0)
+    assert gd.ler(gd.guardar(p)).nos == p.nos
+    assert "nos" not in gd.guardar(_p(no=False))                      # as ligações de antes não perdem o resultado
+
+
+def test_o_desenho_mostra_a_chapa_inteira(arrancada):
+    """A análise corta a chapa onde a força entra; o detalhe e a lista a levam inteira, sem a ponta à parte."""
+    r = arrancada[True]
+    assert any(n.nome.endswith("ponta de B1") for n in r.ligacao.pecas)
+    g = de._como_se_fabrica(r.ligacao)
+    assert [p.nome for p in g.pecas if p.nome.startswith(lt.NO_DO_PE)] == [lt.NO_DO_PE] and [e.barra for e in g.extremos] == ["Pilar"]
+    # polígono (3,8; 0) (120; 0) (330; 80) (240; 200) (3,8; 200): 44.924 mm² pela fórmula do agrimensor
+    q = np.array([(3.8, 0), (120, 0), (330, 80), (240, 200), (3.8, 200)])
+    area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(q, np.roll(q, -1, axis=0)))) / 2
+    peso = next(x for x in de.lista_de_materiais(g) if lt.NO_DO_PE in x.descricao).peso
+    assert peso == pytest.approx(area * 12.5 * 7.85e-6, rel=1e-3)
+    assert de.documento(r, "LG1") is not None
+
+
+def test_o_ajuste_diz_quem_muda_a_chapa_de_no(arrancada):
+    """A chapa de nó e as soldas dela são as do detalhe metálico: o ajuste não as muda e diz qual critério muda."""
+    p = _p(120.0)
+    p.nos = (replace(p.nos[0], perna=3.0),)                             # menos que o filete mínimo
+    a = aj._Ajustador(p)
+    assert "chapas simples" in a.acertar() and a.p.nos == p.nos
+    r = arrancada[True]
+    v = next(v for v in r.verificacoes if v.grupo == "Soldas" and v.elemento.startswith(lt.NO_DO_PE))
+    v = replace(v, conferencia=replace(v.conferencia, sd=2 * v.conferencia.rd))
+    assert aj._Ajustador(_p(120.0)).crescer(replace(r, verificacoes=[v])).endswith("a espessura das chapas simples")
+
+
+# --- os casos que governam ----------------------------------------------------------------------------------------------
+def test_o_extremo_de_cada_barra_entra_nos_casos():
+    """Duas combinações com a mesma reação: a de maior força na barra não sai por ser igual à outra; a que a primeira cobre, sai."""
+    rd = lp.resistencias("W 310 × 52,0", 345.0)
+    v = np.array([(-100.0, 0, 0, 0, 0, 0), (-100.0, 0, 0, 0, 0, 0), (-100.0, 0, 0, 0, 0, 0)])
+    d = {"P1": lp.Demanda(["A", "B", "C"], v)}
+    assert list(lp.casos_de_calculo(d, rd)) == ["A"]
+    casos, barras = lp.casos_de_calculo(d, rd, das_barras={"P1": np.array([[10.0], [80.0], [-60.0]])})
+    assert barras == {"B": (80.0,), "C": (-60.0,)} and set(casos) == {"B", "C"}
+
+
+# --- do modelo ----------------------------------------------------------------------------------------------------------
+def _leitura(p, e, esforcos=None, modelo=""):
+    return lj.Leitura(p, e, lp.lugares(e), esforcos, modelo)
+
+
+def _bases(lida, *nomes):
+    ids = {q.id: q.nome for q in lida.edificio.pilares}
+    return [x for x in lida.lugares if x.no == lgp.BASE and ids[x.pecas[0]] in nomes]
+
+
+def test_a_chapa_da_prancha_nos_eixos_da_base():
+    """P1: a diagonal vai de (0; 0; 0) a (6,00; 0; 4,00), com o ponto de cima no eixo da viga, 3,845: 32,65°. A placa sugerida tem 25 sobre 60 de argamassa. O tubo fica 15 mm
+    acima dela: (85 + 15 + 44,45·cos)/sen = 137,43/0,5395 = 254,7, em múltiplo de 5: 255 mm do nó. O pé vai da alma, 3,8, até 10 mm da borda da placa de 200."""
+    p, e = galpao()
+    lida = _leitura(p, e)
+    x, = _bases(lida, "P1")
+    q = gd.ler(lj.nova(lida, [x]).entrada)
+    assert (q.t_chapa, q.argamassa, q.placa_y) == (25.0, 60.0, 200.0)
+    (no,), ids = nb.do_lugar(p, e, x, q)
+    assert q.nos == (no,)
+    b, = no.barras
+    assert next(y for y in e.barras_metalicas if y.id == ids[0]).nome == b.nome == "B12"
+    assert math.dist(b.eixo, b.inicio) == pytest.approx(255.0, abs=0.1) and b.eixo == pytest.approx((0, 0, -85.0), abs=0.1)
+    ang = math.atan2(3.845, 6.0)
+    assert (abs(b.direcao[1]), b.direcao[2]) == pytest.approx((math.cos(ang), math.sin(ang)), abs=2e-3) and b.direcao[0] == 0
+    assert sorted(abs(y) for _x, y, z in no.contorno if z == 0) == pytest.approx([3.8, 90.0], abs=0.1)
+    meia = RAIO + 15.0                                                 # Whitmore a 30° em 135 mm de solda passa da borda de baixo da chapa, que é paralela ao tubo a 15 mm
+    assert min(b.lados) == pytest.approx(meia, abs=0.6)
+
+
+def test_as_bases_espelhadas_nao_dividem_o_detalhe():
+    """No galpão a diagonal sai para +X no P1 e no P4 e para −X no P2 e no P5; o P3 e o P6 não têm. Os de mesma direção ficam juntos."""
+    p, e = galpao()
+    lida = _leitura(p, e)
+    grupos = [sorted(next(q.nome for q in e.pilares if q.id == y.pecas[0]) for y in g.lugares) for g in lp.agrupar(e, p, _bases(lida, *(f"P{k}" for k in range(1, 7))), None)]
+    assert sorted(grupos) == [["P1", "P4"], ["P2", "P5"], ["P3", "P6"]]
+
+
+def test_nos_diferentes_no_mesmo_detalhe_pedem_para_separar():
+    p, e = galpao()
+    lida = _leitura(p, e)
+    x = lj.nova(lida, _bases(lida, "P1", "P2"))
+    assert "nos" not in x.entrada
+    x.origem, x.resultado = lgp.DIGITADOS, {"ok": True, "aproveitamento": 0.5, "assinatura": lgp.assinatura(x.entrada)}
+    s = il.situacao(e, x, projeto=p)
+    assert s.nome == il.DESATUALIZADA and s.motivo == nb.DIFERENTES
+
+
+def test_o_resultado_vale_enquanto_a_chapa_de_no_for_a_mesma():
+    p, e = galpao()
+    lida = _leitura(p, e)
+    x = lj.nova(lida, _bases(lida, "P1", "P4"))
+    x.origem, x.resultado = lgp.DIGITADOS, {"ok": True, "aproveitamento": 0.5, "assinatura": lgp.assinatura(x.entrada)}
+    assert il.situacao(e, x, projeto=p).nome == il.PRONTA
+    assert lj.reler(lida, x).entrada == x.entrada
+    # a guardada antes desta conta, sem a chapa de nó, pede para atualizar
+    velha = copy.deepcopy(x)
+    del velha.entrada["nos"]
+    velha.resultado["assinatura"] = lgp.assinatura(velha.entrada)
+    assert "chapa de nó do contraventamento" in il.situacao(e, velha, projeto=p).motivo
+    assert lj.reler(lida, velha).entrada["nos"] == x.entrada["nos"]
+    # e a barra que engrossa muda a chapa
+    for b in e.barras_metalicas:
+        if b.funcao == "Contraventamento":
+            b.perfil = "TC 127,00 × 4,75"
+    assert il.situacao(e, x, projeto=p).nome == il.DESATUALIZADA
+    # sem contraventamento, a base volta a não ter chapa de nó
+    e.barras_metalicas[:] = [b for b in e.barras_metalicas if b.funcao != "Contraventamento"]
+    assert "nos" not in lj.reler(_leitura(p, e), x).entrada
+
+
+@pytest.fixture(scope="module")
+def com_portico():
+    from estructo.execucao_global import portico_para_consulta
+    p, e = galpao()
+    return p, e, _leitura(p, e, lp.Esforcos(p, e, portico_para_consulta(p, e, "teste")), "m")
+
+
+def test_a_reacao_e_a_do_pilar_mais_a_das_barras(com_portico):
+    """A força da barra, projetada nos eixos da base e somada à do pilar sozinho, dá a reação do pé em cada combinação (falta o peso próprio da diagonal, 41 kg)."""
+    p, e, lida = com_portico
+    x, = _bases(lida, "P1")
+    _nos, ids = nb.do_lugar(p, e, x, gd.ler(lj.nova(lida, [x]).entrada))
+    n = lida.nas_barras(x, ids)
+    so_pilar, tudo = lida.esforcos._na_ponta(x.pontas[0])[1], lida.demanda(x).valores
+    barra = next(b for b in e.barras_metalicas if b.id == ids[0])
+    d = np.array(barra.fim) - np.array(barra.inicio)
+    d /= np.linalg.norm(d)
+    esperado = so_pilar[:, :3] + n * (np.array([x.pontas[0].X, x.pontas[0].Y, x.pontas[0].Z]) @ d)
+    assert np.abs(n).max() > 10 and np.abs(esperado - tudo[:, :3]).max() < 0.5
+
+
+def test_os_casos_levam_a_forca_da_mesma_combinacao(com_portico):
+    p, e, lida = com_portico
+    dos = _bases(lida, "P1", "P4")
+    x = lj.nova(lida, dos)
+    q = gd.ler(x.entrada)
+    f = nb.forcas(q.nos)
+    assert x.origem == lgp.DO_PORTICO and set(f) == set(q.casos)
+    lidos = [nb.do_lugar(p, e, y, q)[1] for y in dos]
+    n = np.concatenate([lida.nas_barras(y, ids)[:, 0] for y, ids in zip(dos, lidos)])
+    folga = 0.005 * lp.resistencias("W 310 × 52,0", 345.0)[2]          # a que não separa dois casos
+    assert max(v for v, in f.values()) >= n.max() - folga and min(v for v, in f.values()) <= n.min() + folga
+    linhas = np.concatenate([np.column_stack([lida.demanda(y).valores, lida.nas_barras(y, ids)]) for y, ids in zip(dos, lidos)])
+    for nome, v in q.casos.items():
+        assert np.abs(linhas - (*v, *f[nome])).max(axis=1).min() < 2e-3
+    assert lj.reler(lida, x).entrada == x.entrada
+    # a força que muda no pórtico muda a entrada, mesmo com a mesma reação
+    y = copy.deepcopy(x)
+    nb.guardar(y.entrada, nb.com_forcas(q.nos, {k: (v + 5.0,) for k, (v,) in f.items()}))
+    assert lj.reler(lida, y).entrada["nos"] == x.entrada["nos"]
+
+
+def test_juntar_bases_digitadas_guarda_a_forca_de_cada_caso(com_portico):
+    """P1 e P4 com a mesma reação e a diagonal com 0 numa e 120 kN na outra: são dois casos. O de outra reação leva a força dele, com o nome novo."""
+    p, e, lida = com_portico
+    e = copy.deepcopy(e)
+    lida = _leitura(p, e, lida.esforcos, "m")
+    R, S = [72.0, -96.0, 0.0, 0.0, 0.0, 4.8], [50.0, -60.0, 0.0, 0.0, 0.0, 3.0]
+    duas = []
+    for nome, casos, f in (("P1", {"ELU 1": R}, {"ELU 1": (0.0,)}), ("P4", {"ELU 1": R, "ELU 2": S}, {"ELU 1": (120.0,), "ELU 2": (70.0,)})):
+        y = lj.nova(lida, _bases(lida, nome))
+        y.origem, y.nome, y.entrada["casos"] = lgp.DIGITADOS, f"LG{nome}", {k: list(v) for k, v in casos.items()}
+        nb.guardar(y.entrada, nb.com_forcas(gd.ler(y.entrada).nos, f))
+        duas.append(y)
+        e.ligacoes_projeto.append(y)
+    z = lj.juntar(lida, duas).entrada
+    f = nb.forcas(gd.ler(z).nos)
+    tem = {(tuple(v), f[k]) for k, v in z["casos"].items()}
+    assert {(tuple(R), (0.0,)), (tuple(R), (120.0,)), (tuple(S), (70.0,))} <= tem and set(f) == set(z["casos"])
+
+
+# --- o chumbador no plano da chapa ----------------------------------------------------------------------------------------
+@pytest.mark.parametrize("quantos", ["6", "8"])
+def test_com_chumbador_no_plano_a_chapa_vai_so_no_pilar(quantos):
+    """Topo da placa a 75 mm e ponta do chumbador de 1" a 9,5 + 3·25,4 + 20 = 105,7 acima dela: com mais 5 mm, a chapa e o tubo não descem de 185,7."""
+    p, e = galpao()
+    chave = "metalicas_detalhe_chumbadores"
+    p.criterios[:] = [c for c in p.criterios if c.chave != chave] + [Criterio(chave, quantos, "edifício", e.id)]
+    t = fb.nos_da_fabricacao(e, p.criterios)
+    assert not t.sem_no
+    pilares = {q.id for q in e.pilares}
+    do_pe = [(f, no, f.chapas[no.chave]) for f in t.contraventamentos for no in f.nos if no.apoios[0][0] in pilares and f.chapas[no.chave].origem[2] < 1.0]
+    assert len(do_pe) == 4
+    for f, no, c in do_pe:
+        assert len(no.apoios) == 1
+        for _i, a, _b, n in f.cortes:
+            assert 1000 * (a[2] - RAIO / 1000 * math.hypot(n[0], n[1])) >= 185.7 + 14.9
+        if quantos == "6":                                          # com oito, os do meio deixam livre o plano da chapa junto da alma
+            assert min(1000 * c.ponto(*q)[2] for q in c.contorno) >= 185.7
+        else:
+            base = bn.do_pilar(e, fb.regras(e, p.criterios), [q for q in _prismas(e) if q.id == no.apoios[0][0]])
+            assert not bn.bate(base, t.edificio, f)
+
+
+def _prismas(e):
+    from estructo.geometria.pecas_de_aco import prismas
+    return prismas(e)
+
+
+def test_a_base_com_chumbador_no_plano_nao_muda_de_conta():
+    """A chapa só no pilar entrega a força a ele: a conta da base continua com a reação inteira no pilar."""
+    p, e = galpao()
+    lida = _leitura(p, e)
+    x, = _bases(lida, "P1")
+    q = replace(gd.ler(lj.nova(lida, [x]).entrada), placa_y=300.0,
+                furos=lt.Furacao(25.4, "ASTM A36", posicoes=[(i * 210.0, j * 100.0) for i in (-1, 1) for j in (-1, 1)] + [(0.0, -100.0), (0.0, 100.0)]))
+    assert nb.do_lugar(p, e, x, q) == ((), ())
+
+
+# --- a tela -------------------------------------------------------------------------------------------------------------
+def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
+    pytest.importorskip("PySide6")
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, e = galpao()
+    j = JanelaPrincipal()
+    j.definir_projeto(p)
+    lida = j.ligacoes.leitura(com_esforcos=False)
+    x = lj.nova(lida, _bases(lida, "P1", "P4"))
+    x.entrada["casos"], x.origem = {"ELU 1": [60.0, 0.0, -20.0, 0.0, 25.0, 0.0]}, lgp.DIGITADOS
+    j.ligacoes.guardar(x)
+    v = j.ligacoes.abrir(x.id)
+    try:
+        assert "com a chapa de nó de B12" in v.calc.faixa.texto.text()
+        assert v.entrada()["nos"] == x.entrada["nos"]
+    finally:
+        j.ligacoes.fechar()

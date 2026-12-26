@@ -60,9 +60,10 @@ class Tipicos:
     sem_cruzamento: list = field(default_factory=list)       # as barras que se cruzam sem a solução do cruzamento
 
 
-def completar(edificio, r, cobertos, trelicas, aco_do_perfil) -> Tipicos:
+def completar(edificio, r, cobertos, trelicas, aco_do_perfil, bases=None) -> Tipicos:
     """`r`: `fabricacao.Regras`; `cobertos`: os elementos já detalhados num arquivo; `trelicas`: [[barra]] de cada tesoura ou pilar treliçado;
-    `aco_do_perfil`: perfil → nome do aço, para o pé da chapa soldada numa borda só."""
+    `aco_do_perfil`: perfil → nome do aço, para o pé da chapa soldada numa borda só; `bases`: pilar → a `ligacoes_metalicas.Base`
+    que vale no lugar da lançada ou da dos critérios."""
     saida = Tipicos(edificio)
     nas_trelicas = {b.id for bs in trelicas for b in bs}
     cat = pf.catalogo()
@@ -72,7 +73,7 @@ def completar(edificio, r, cobertos, trelicas, aco_do_perfil) -> Tipicos:
     novo = copy.copy(edificio)
     for campo in (*ps.CAMPOS, "barras_metalicas", "ligacoes_metalicas"):
         setattr(novo, campo, list(getattr(edificio, campo)))
-    m = _Montagem(novo, edificio, r, cobertos, saida)
+    m = _Montagem(novo, edificio, r, cobertos, saida, bases or {})
     m.contraventar(soltas)
     m.calcar(soltas)
     for bs in trelicas:
@@ -85,7 +86,8 @@ def completar(edificio, r, cobertos, trelicas, aco_do_perfil) -> Tipicos:
 
 
 class _Montagem:
-    def __init__(self, novo, original, r, cobertos, saida: Tipicos) -> None:
+    def __init__(self, novo, original, r, cobertos, saida: Tipicos, bases: dict) -> None:
+        self.bases = bases
         self.e, self.r, self.cobertos, self.saida = novo, r, cobertos, saida
         self.tipo = {i: t for i, (t, _p) in ps.pecas(original).items()}
         self.funcao = {b.id: b.funcao for b in original.barras_metalicas}
@@ -295,12 +297,14 @@ class _Montagem:
         if motivo not in (DESCE, NO_CHUMBADOR):
             return motivo
         # MET.22b5: soldada também na chapa de base, com a barra mais acima até passar dos chumbadores
-        base = bn.do_pilar(self.e, self.r, self.de[apoio])
+        base = self._base(self.de[apoio])
         for folga in bn.FOLGAS:
             motivo = self._uma_chapa(apoio, barras, vigas, p, dividido, replace(base, folga=float(folga)))
             if motivo != NO_CHUMBADOR:
                 return motivo
-        return motivo
+        # MET.20r: com chumbador no plano dela, só no pilar, com a borda de baixo acima das pontas deles (D-3559)
+        acima = replace(base, topo=base.topo + (base.alto + bn.LIVRE) / 1000, chumbadores=(), solda=False)
+        return NO_CHUMBADOR if self._uma_chapa(apoio, barras, vigas, p, dividido, acima) else ""
 
     def _uma_chapa(self, apoio: str, barras, vigas, p, dividido: bool, base) -> str:
         tubo = any(pf.perfil(b.perfil).forma in TUBOS for b in barras)
@@ -432,12 +436,15 @@ class _Montagem:
         _s, eu, ev = (np.array(q) for q in bm.eixos_locais(b.inicio, b.fim, b.angulo))
         return max(abs(u * float(eu @ d) + v * float(ev @ d)) for u, v in pf.contorno(pf.perfil(b.perfil)))
 
+    def _base(self, pilar) -> gl.Base:
+        return self.bases.get(pilar[0].id) or bn.do_pilar(self.e, self.r, pilar)
+
     def _acima_da_base(self, pilar, feito, p, base=None) -> str:
         """No pé do pilar a chapa de nó para em cima da chapa de base."""
         pe = min(float(q.origem[2]) + q.s0 for q in pilar)
         if p[2] > pe + 1.0:
             return ""
-        base = base or bn.do_pilar(self.e, self.r, pilar)
+        base = base or self._base(pilar)
         limite = base.topo
         d = max((_diametro(g.diametro) for g in feito.parafusos.values()), default=0.0)
         folga = 0.0 if feito.parafusos else bn.FOLGAS[0] / 1000.0 - 1e-6                # o tubo soldado na obra pede espaço embaixo

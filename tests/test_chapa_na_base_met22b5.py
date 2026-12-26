@@ -9,7 +9,6 @@ import pytest
 
 from estructo.aco import base_do_no as bn
 from estructo.aco import fabricacao as fb
-from estructo.aco import nos_tipicos as nt
 from estructo.aco import verificacao_chapas_de_no as vc
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria.pecas_de_aco import prismas
@@ -88,15 +87,15 @@ def test_tubo_grosso_sobe_ate_passar_das_porcas():
                 assert livre > 127 / 2 + 1.625 * 25.4 / math.sqrt(3) + 4.9
 
 
-def test_chumbador_no_plano_da_chapa_fica_no_aviso():
-    """Com seis chumbadores, os do meio ficam no plano da chapa de nó: a ponta continua no eixo e o aviso diz por quê."""
+def test_chumbador_no_plano_da_chapa():
+    """Com seis chumbadores, os do meio ficam no plano da chapa de nó: ela sai soldada só no pilar, acima deles (D-3559), e nenhuma ponta fica no eixo."""
     from estructo.modelo import Criterio
     p, e = galpao()
     chave = "metalicas_detalhe_chumbadores"
     p.criterios[:] = [c for c in p.criterios if c.chave != chave] + [Criterio(chave, "6", "edifício", e.id)]
     assert fb.regras(e, p.criterios).chumbadores == 6
     t = fb.nos_da_fabricacao(e, p.criterios)
-    assert set(t.sem_no.values()) == {nt.NO_CHUMBADOR} and sorted(t.sem_no) == ["B12", "B13", "B16", "B17"]
+    assert not t.sem_no and not _do_pe(t)
 
 
 def test_base_lancada_vale_no_lugar_da_dos_criterios():

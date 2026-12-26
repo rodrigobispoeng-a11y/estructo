@@ -1,0 +1,12 @@
+## 26/12/2026 — MET.20r: chapa de nó do contraventamento na conta da placa de base
+
+- Junta num ramo só as pilhas das bases (MET.20n a 20s) e das chapas de nó (MET.22b a 22b9).
+- `aplicacoes/nos_na_base.py`: a chapa de nó da prancha, refeita sobre a placa e os chumbadores da ligação, nos eixos da base; as forças das barras saem do pórtico na mesma combinação (D-3558).
+- `ligacao_tipos._no_na_base`: a chapa até a seção de Whitmore, soldada na placa e no pilar, e a força da barra ali. Os `casos` continuam a reação inteira; o pilar leva o resto.
+- Grupos: só dividem o detalhe os pés com contraventamentos de mesmo perfil e direção. A ligação com a chapa mudada ou fora da conta sai como desatualizada.
+- Chumbador no plano da chapa de nó (seis ou mais): a chapa sai soldada só no pilar, acima da ponta deles (D-3559). Antes a ponta ficava no eixo, com aviso.
+- O detalhe e a lista da ligação levam a chapa inteira; a conta e a vista 3D, até onde a força entra.
+- Duas barras na mesma chapa: cada faixa só até a bissetriz entre elas, sem sobrepor peças. Pilar girado em relação à diagonal: a força fica no plano da chapa.
+- Testes: `tests/test_no_na_base_met20r.py`, com equilíbrio à mão e a geometria do galpão. Capturas por `tools/bench/capturar_met20r.py` e `capturar_met22b.py` (`seis tubo`).
+
+Pendências: MET.20t. Na ligação digitada, o caso criado ou renomeado à mão começa com força zero na diagonal; a nota da tela só mostra a faixa de valores. O pé espelhado (diagonal para o outro lado) fica em outro grupo, mesmo com o detalhe igual girado de 180°.

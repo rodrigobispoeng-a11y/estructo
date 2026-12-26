@@ -84,3 +84,16 @@ def test_sem_as_vizinhas_a_grossa_sai_com_a_ancoragem_dos_dois_lados(monkeypatch
     fim = max(b.s1 for b in capa.armacao.barras if b.phi == 10.0 and b.descricao.startswith("negativo de P2"))
     (grossa,) = [b for b in capa.armacao.barras if b.phi == 12.5 and b.descricao.startswith("negativo de P2")]
     assert grossa.s0 == pytest.approx(4.79 - _lb(12.5), abs=0.01) and grossa.s1 == pytest.approx(fim, abs=1e-6)
+
+
+def test_chamada_do_corte_nao_entra_no_corte_seguinte(monkeypatch):
+    """«4 N3 ø 10 + 2 N4 ø 10», no corte B, passava por cima da cota do corte C, à esquerda do título dele."""
+    doc, _capa_armada = _capa(monkeypatch, (0.0, 3.0, 6.0, 12.0), 45.0)
+    textos = [(o.anotacao.pontos[0], o.anotacao.texto) for o in doc.objetos if o.anotacao is not None and o.anotacao.texto]
+    titulos = sorted(p[0] for p, t in textos if t.startswith("Corte "))
+    nomes = sorted(p[0] for p, t in textos if t.startswith("N") and p[0] > titulos[0])
+    bitolas = sorted((p[0], t) for p, t in textos if t.startswith("ø ") and p[0] > titulos[0])
+    assert len(titulos) == 4 and len(nomes) == len(bitolas) == 7                     # uma posição no corte A e duas em cada um dos outros
+    letra = (bitolas[0][0] - nomes[0]) / 3.0                                         # «N1» e um espaço
+    for (x, texto), seguinte in zip((bitolas[0], bitolas[2], bitolas[4]), titulos[1:], strict=True):
+        assert x + len(texto) * letra < seguinte - 2 * letra                         # a cota do corte seguinte fica à esquerda do título

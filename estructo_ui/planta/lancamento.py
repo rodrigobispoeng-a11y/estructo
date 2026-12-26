@@ -22,7 +22,7 @@ from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligo
 from estructo.modelo.elementos import FONTE_PADRAO
 from estructo_ui.desenho2d.anotacoes import SIMBOLO_NIVEL_PLANTA_MM
 from estructo_ui.desenho2d.texto_romans import TextoCad
-from estructo_ui.planta.comum import (Z_ROTULO)
+from estructo_ui.planta.comum import ESPESSURA_DIMENSAO_MM, Z_ROTULO
 
 
 class LancamentoDesenhosMixin:
@@ -392,7 +392,7 @@ class LancamentoDesenhosMixin:
         self._desenhar_consolos()
 
     def _desenhar_consolos(self) -> None:
-        """P.12e1c: o contorno do consolo na face do pilar ou da viga e o nome dele junto da ponta, em 2 mm no papel, fora
+        """P.12e1c: o contorno do consolo na face do pilar ou da viga e o nome dele junto da ponta, na altura da seção do pilar, fora
         dos outros títulos da planta e com linha de chamada quando fica afastado (`titulos_consolos`). Vai em
         `itens_desenho`, como o furo."""
         from estructo import titulos_consolos as tc
@@ -431,6 +431,8 @@ class LancamentoDesenhosMixin:
                 t.setData(7, cor_titulo)
                 k = self._anotacao(t, altura_mm, t.font())
                 t.setData(5, "texto_furo")
+                if self.modo_plotagem:                     # o traço da seção do pilar
+                    t.espessura_papel = (ESPESSURA_DIMENSAO_MM, altura_mm)
                 itens.append(t)
                 r = t.boundingRect()
                 titulos.append(tc.Titulo(tuple(contorno), onde.direcao, r.width() * k, r.height() * k))

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from dataclasses import replace
 
 import numpy as np
 
@@ -96,7 +97,7 @@ def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
     f = _Folha(o.escala(nome, o.escala_tipica("ligacao")))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
-    if n.tipo == mc.DE_BARRA:
+    if n.tipo == mc.DE_BARRA or n.em_tubo:
         _contraventamento(o, f, oc, n)
     elif n.tipo == mc.CRUZAMENTO:
         _cruzamento(o, f, oc, n)
@@ -353,7 +354,7 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
     pontas = tuple(k * (min(ate[0], 0.0) - 40)), tuple(k * (max(ate[1], 0.0) + 40))
     mv.reta_tracejada(f, mv.N_EIXO, *pontas, mv.EIXO_LONGO)
     oc.reta(f.p(pontas[0]), f.p(pontas[1]))
-    for v, d, bs, longe, perfil, dela in barras:
+    for k_, (v, d, bs, longe, perfil, dela) in enumerate(barras):
         c0 = np.array([(dela - n.ponto) @ x, (dela - n.ponto) @ y])
         e = np.array([d @ x, d @ y])
         g = np.array([-e[1], e[0]])
@@ -371,6 +372,8 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
             if q_ - p > 1.0:
                 f.cota(f.p(c0 + e * p + g * lado * borda), f.p(c0 + e * q_ + g * lado * borda), tuple(g * lado), 7.0 * f.mm, 0.0, texto=f"{q_ - p:.0f}")
         oc.caixa(*_caixa(f, [base, base + e * furos[-1], base + g * lado * 3.0 * f.mm * 1000]))
+        if n.em_tubo and k_:                                 # as duas metades da mesma barra: as chamadas de uma valem para a outra
+            continue
         alvo = c0 + e * (longe - 0.35 * BARRA_ALEM) - g * lado * (-min(w) if lado > 0 else max(w))
         chamadas.append((["CONTRAVENTAMENTO", v.perfil], alvo, e * 0.5 - g * lado))
         b = max(bs, key=lambda b: float((b.p - dela) @ d))
@@ -381,7 +384,7 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
         q = np.column_stack([q @ x, q @ y])
         alvo = min(q, key=lambda p: min(float(np.linalg.norm(p - np.array([(b.p - n.ponto) @ x, (b.p - n.ponto) @ y]))) for b in n.parafusos) * -1
                    + 0.5 * abs(float(p @ g)))
-        chamadas.insert(0, (_texto_da_chapa(o, n, c), alvo, alvo / (np.linalg.norm(alvo) or 1.0)))
+        chamadas.insert(0, ([*_texto_da_chapa(o, n, c), *([f"PASSANTE, RASGO NO TUBO DE {_mm(_rasgo(n, q))} mm"] if n.em_tubo else [])], alvo, alvo / (np.linalg.norm(alvo) or 1.0)))
     r = max(((k * t + np.array([-k[1], k[0]]) * w_) for t in (0.8 * ate[0], 0.8 * ate[1]) for w_ in (min(ws), max(ws))),
             key=lambda p: min(float(np.linalg.norm(p - np.array([d @ x, d @ y]) * 150)) for _v, d, *_r in barras))
     chamadas.append(([_nome_do_apoio(n), mn.perfil_do_apoio(n)], r, r / (np.linalg.norm(r) or 1.0)))
@@ -431,6 +434,11 @@ def _ao_longo(f: _Folha, n: mc.No, corpos, para, a) -> None:
         d = d - (d @ a) * a
     x = d / np.linalg.norm(d)
     y = para if abs(para[2]) > 0.7 else np.cross(a if a[2] >= 0 else -a, x)
+    if n.em_tubo:                                            # o tubo que passa inteiro aparece em corte
+        t = np.cross(x, y)
+        fim = max(float(((c.caixa[0] + c.caixa[1]) / 2 - n.ponto) @ t) + ALEM_DA_CHAPA for c in n.chapas)
+        inteiro, corte = vs._fatia(n.perfil_do_apoio, n.ponto + fim * t, -t, False)
+        corpos = [replace(inteiro, arestas=corte), *corpos[1:]]
     ls = mv.linhas(f, corpos, n.ponto, x, y)
     q = np.array([p for linha in ls for p in (linha.a, linha.b)])
     _x0, y0, x1, y1 = f.caixa()
@@ -445,8 +453,16 @@ def _ao_longo(f: _Folha, n: mc.No, corpos, para, a) -> None:
     f.texto(N_SUBTITULO, "VISTA AO LONGO DO " + _nome_do_apoio(n), (pe[0], pe[1] - 5.0 * f.mm), alinhar="esquerda")
 
 
+def _rasgo(n: mc.No, q) -> float:
+    """mm do rasgo do tubo que passa inteiro: a largura da chapa, `q` de frente, medida ao longo dele."""
+    x, y = eixos_do_no(n)
+    d, a = _para_fora(n, n.vigas[0]), n.eixo_do_apoio
+    g = np.array([-(d @ y), d @ x])
+    return round(float(np.ptp(q @ g)) / abs(float(np.array([a @ x, a @ y]) @ g)))
+
+
 def _nome_do_apoio(n: mc.No) -> str:
-    return {pd.PILAR: "PILAR", pd.VIGA: "VIGA", mc.fb.TRELICA: "BANZO"}.get(n.apoio.elemento, "PERFIL")
+    return {pd.PILAR: "PILAR", pd.VIGA: "VIGA", mc.fb.TRELICA: "BANZO", mc.fb.BARRA: "CONTRAVENTAMENTO"}.get(n.apoio.elemento, "PERFIL")
 
 
 def _para_fora(n: mc.No, v: mc.Peca) -> np.ndarray:

@@ -516,11 +516,11 @@ def _soldar_tubos(cena: Cena, edificio) -> None:
             for chapa, tubo in ((i, j), (j, i)):
                 if chapa in das_chapas:
                     lancadas.setdefault(tubo, []).append((s, 1000 * np.array(das_chapas[chapa].origem, float)))
-    chapas = [(p, c) for p in cena.pecas if p.elemento in (pd.PILAR, pd.VIGA, fb.TRELICA) for c in p.corpos if c.tipo == pd.CHAPA]
+    chapas = [(p, c) for p in cena.pecas if p.elemento in (pd.PILAR, pd.VIGA, fb.TRELICA, fb.BARRA) for c in p.corpos if c.tipo == pd.CHAPA]
     for v in tubos:
         for ponta, para in ((v.ponto(v.s0), v.R[:, 0]), (v.ponto(v.s1), -v.R[:, 0])):
             for apoio, c in chapas:
-                if (ponta < c.caixa[0] - 60.0).any() or (ponta > c.caixa[1] + 60.0).any():
+                if apoio is v or (ponta < c.caixa[0] - 60.0).any() or (ponta > c.caixa[1] + 60.0).any():
                     continue
                 f = max(c.faces, key=lambda f: float(np.linalg.norm(sum(np.cross(f[k] - f[0], f[k + 1] - f[0]) for k in range(1, len(f) - 1)))))
                 n = vs.normal(f)
@@ -609,6 +609,11 @@ class No:
                      and any(float(np.linalg.norm(np.cross(p - b.p, b.d))) < NO_FURO and abs(float((p - b.meio) @ b.d)) < b.mm for b in self.parafusos)}.values())
 
     @property
+    def em_tubo(self) -> bool:
+        """MET.22b7: o meio do X de tubos, com a chapa que atravessa o que passa inteiro."""
+        return self.tipo == CRUZAMENTO and self.apoio.elemento == fb.BARRA
+
+    @property
     def eixo_do_apoio(self) -> np.ndarray:
         return np.array(self.perfil_do_apoio.dados.origem[1], float) if self.apoio.elemento == fb.TRELICA else self.apoio.R[:, 0]
 
@@ -650,7 +655,7 @@ def _nos_de_barra(cena: Cena) -> list[No]:
             perto = next((j for j in juntos if np.linalg.norm(j[0][0] - x[0]) < ate and abs(float(j[0][2][0].d @ x[2][0].d)) > 0.99), None)
             juntos.append([x]) if perto is None else perto.append(x)
         for j in juntos:
-            tipo = CRUZAMENTO if len(j) > 1 and apoio.corpos and all(c.tipo == pd.CHAPA for c in apoio.corpos) else DE_BARRA
+            tipo = CRUZAMENTO if apoio.elemento == fb.BARRA or len(j) > 1 and apoio.corpos and all(c.tipo == pd.CHAPA for c in apoio.corpos) else DE_BARRA
             saida.append(No(tipo, apoio, [x[1] for x in j], list({id(b): b for x in j for b in x[2]}.values()), np.mean([x[0] for x in j], 0)))
     return saida
 

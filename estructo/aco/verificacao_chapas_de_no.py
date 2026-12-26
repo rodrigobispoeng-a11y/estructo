@@ -13,6 +13,7 @@ from estructo.aco import chapa_de_no as cn
 from estructo.aco import ligacoes as lg
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.barras import Passo
+from estructo.aco.materiais import GAMA_A1, GAMA_A2
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.geometria import ligacoes_metalicas as gl
@@ -44,6 +45,11 @@ def verificar(v, projeto, edificio) -> tuple[list, list[str]]:
             v.checar()
             saida.append(_chapa(v, perfis, cs.chapa_exata(tipicos.edificio, c), feito, no, contorno, onde, {b.ident: das_pecas[b.ident] for b in no.barras}, nomes))
             feitas |= {(b.ident, b.ponta) for b in no.barras}
+    for feito in tipicos.cruzamentos:
+        no = feito.nos[0]
+        if {no.apoios[0][0], no.barras[0].ident} <= set(das_pecas):
+            v.checar()
+            saida.append(_cruzamento(v, perfis, cs.chapa_exata(tipicos.edificio, feito.chapas[no.chave]), feito, no, das_pecas, nomes))
     return saida, sorted({nomes[i] for i in das_pecas if not {(i, 0), (i, 1)} <= feitas})
 
 
@@ -89,20 +95,14 @@ def _ate_a_minima(n: np.ndarray) -> float:
 
 
 def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
-    from estructo.aco.verificacao_edificio import PerfilVerificado
     c = feito.chapas[no.chave]
     chapa = da_conta(perfis, feito, no, contorno, onde)
     achados, forcas, pontos, minimas = [], [], [], ()
     # as combinações são as mesmas em todas as barras do nó: a sucção local, que repete algumas, só existe nas terças
     for j, b in enumerate(no.barras, 1):
         k = pecas[b.ident]
-        n = v._esforcos(k)[..., 0]  # noqa: SLF001
-        n = n[np.arange(len(n)), np.abs(n).argmax(1)]        # a maior ao longo da barra, com o sinal
-        nomes_c = v._nomes_da(k)  # noqa: SLF001
+        n, nomes_c, minima = _forcas(v, k)
         p, aco_da_barra, _fator = v._com(k, "")  # noqa: SLF001
-        fator = _ate_a_minima(n)
-        n = fator * n
-        minima = (Passo("Força do pórtico elevada a", cn.FORCA_MINIMA, "kN", "6.1.5.2"),) if fator > 1 else ()
         ponta = ponta_na_conta(b, p.perfil, aco_da_barra, chapa, feito.parafusos.get(f"PF{j}{no.chave[2:]}"))
         t, q = int(n.argmax()), int(n.argmin())
         for x in cn.da_barra(chapa, ponta, max(0.0, float(n[t])), max(0.0, -float(n[q]))):
@@ -118,10 +118,59 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
     ponto = p.elemento.inicio if no.barras[0].ponta == 0 else p.elemento.fim
     apoio = "/".join(dict.fromkeys(nomes.get(i, i) for i, _g, _f in no.apoios))
     cota = f"{ponto[2]:+.2f}".replace(".", ",")
+    return _verificado(v, cortada, c, f"{'/'.join(nomes[b.ident] for b in no.barras)} em {apoio}, {cota}", no.barras[0].ident, [pecas[b.ident] for b in no.barras], usadas)
+
+
+def _forcas(v, k: int) -> tuple:
+    """kN, a maior força ao longo da barra em cada combinação, com o sinal; os nomes delas; e o passo da força mínima, quando ela governa."""
+    n = v._esforcos(k)[..., 0]  # noqa: SLF001
+    n = n[np.arange(len(n)), np.abs(n).argmax(1)]
+    fator = _ate_a_minima(n)
+    return fator * n, v._nomes_da(k), (Passo("Força do pórtico elevada a", cn.FORCA_MINIMA, "kN", "6.1.5.2"),) if fator > 1 else ()  # noqa: SLF001
+
+
+def apoio_no_tubo(no, contorno, sentido: float) -> tuple:
+    """Onde a chapa sai do tubo que passa inteiro, do lado da ponta que vai para `sentido` no x dela: (a, b)."""
+    _i, g, face = next(x for x in no.apoios if x[1][0] * sentido > 0)
+    return tuple(((face - y * g[1]) / g[0], y) for y in (min(p[1] for p in contorno), max(p[1] for p in contorno)))
+
+
+def rasgado(tubo: cn.Tubo, t: float, traciona: float, comprime: float) -> list[lg.Conferencia]:
+    """O tubo que passa inteiro, na seção dos dois rasgos por onde a chapa de espessura `t` o atravessa (D-3407)."""
+    liquida = tubo.area - 2 * tubo.parede * (t + cn.RASGO)
+    passos = (Passo("An", liquida, "mm²"), Passo("fy", tubo.aco.fy, "MPa"), Passo("fu", tubo.aco.fu, "MPa"))
+    return [lg.Conferencia("Tração no tubo que passa inteiro, no rasgo", "5.2.2", traciona, liquida * tubo.aco.fu / GAMA_A2 / 1e3, passos=passos),
+            lg.Conferencia("Compressão no tubo que passa inteiro, no rasgo", "5.3.2", comprime, liquida * tubo.aco.fy / GAMA_A1 / 1e3, passos=passos)]
+
+
+def _cruzamento(v, perfis, cortada, feito, no, das_pecas, nomes):
+    """MET.22b7: a emenda do tubo que para, pela chapa que atravessa o outro, e o rasgo deste. As forças das duas metades se anulam na chapa, então a solda dela
+    no tubo que passa é construtiva (D-3407)."""
+    c = feito.chapas[no.chave]
+    contorno = tuple((1000 * x, 1000 * y) for x, y in c.contorno)
+    b, inteiro = no.barras[1], no.apoios[0][0]
+    chapa = da_conta(perfis, feito, no, contorno, [(inteiro, apoio_no_tubo(no, contorno, b.direcao[0]))])
+    usadas = []
+    for i in (b.ident, inteiro):
+        k = das_pecas[i]
+        n, combos, minima = _forcas(v, k)
+        t, q = int(n.argmax()), int(n.argmin())
+        traciona, comprime = max(0.0, float(n[t])), max(0.0, -float(n[q]))
+        p, aco_da_barra, _f = v._com(k, "")  # noqa: SLF001
+        ponta = ponta_na_conta(b, p.perfil, aco_da_barra, chapa, None)
+        for x in cn.da_barra(chapa, ponta, traciona, comprime) if i == b.ident else rasgado(ponta.tubo, c.espessura, traciona, comprime):
+            comprimida = x.titulo.startswith(("Flambagem", "Compressão")) or comprime > traciona and x.titulo not in (*cn.SO_TRACAO, "Tração no tubo que passa inteiro, no rasgo")
+            if x.sd > DESPREZIVEL:
+                usadas.append(Verificacao(f"{x.titulo}, {nomes[i]}", x.sd, x.rd, x.unidade, x.aproveitamento, combos[q if comprimida else t], "", None, x.item, minima + x.passos))
+    return _verificado(v, cortada, c, f"{nomes[b.ident]} no cruzamento com {nomes[inteiro]}", b.ident, [das_pecas[b.ident], das_pecas[inteiro]], usadas)
+
+
+def _verificado(v, cortada, c, nome: str, ident: str, pecas, usadas):
+    from estructo.aco.verificacao_edificio import PerfilVerificado
     return PerfilVerificado(
-        elemento_id=no.barras[0].ident, nome=f"{'/'.join(nomes[b.ident] for b in no.barras)} em {apoio}, {cota}", tipo=TIPO,
-        perfil=f"Ch {cortada.largura:.1f} × {cortada.altura:.1f} × {c.espessura:.1f}".replace(".0 ", " ").replace(".", ","), aco=c.aco, comprimento=cortada.largura / 1000, flambagem=(0.0, 0.0), destravado=0.0,
-        barras=tuple(x.id for b in no.barras for x in v.pecas[pecas[b.ident]].barras), verificacoes=tuple(sorted(usadas, key=lambda x: -x.aproveitamento)))
+        elemento_id=ident, nome=nome, tipo=TIPO, perfil=f"Ch {cortada.largura:.1f} × {cortada.altura:.1f} × {c.espessura:.1f}".replace(".0 ", " ").replace(".", ","),
+        aco=c.aco, comprimento=cortada.largura / 1000, flambagem=(0.0, 0.0), destravado=0.0, barras=tuple(x.id for k in pecas for x in v.pecas[k].barras),
+        verificacoes=tuple(sorted(usadas, key=lambda x: -x.aproveitamento)))
 
 
 def _perfis(edificio) -> dict[str, str]:

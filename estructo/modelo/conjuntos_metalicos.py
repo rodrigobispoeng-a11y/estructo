@@ -174,7 +174,13 @@ def _na_borda(altura: float, ajuda: str) -> tuple[Parametro, ...]:
             Parametro("guarda_peso", "Peso do guarda-corpo", 0.30, "forca_por_comprimento", grupo=grupo, minimo=0.0, maximo=50.0, se=com_guarda,
                       ajuda="Por metro de borda. De vidro ou de alvenaria pesa mais: confira."),
             Parametro("guarda_uso", "Carga de uso na borda", 2.0, "forca_por_comprimento", grupo=grupo, minimo=0.0, maximo=50.0, se=com_guarda,
-                      ajuda="0,2 tf/m (2 kN/m) é a da NBR 6120:2019 para a borda de terraços com guarda-corpo. A força horizontal no corrimão não entra."))
+                      ajuda="0,2 tf/m (2 kN/m) é a da NBR 6120:2019 para a borda de terraços com guarda-corpo."),
+            _medida("guarda_altura", "Altura do corrimão", 1.10, 0.0, 3.0, grupo=grupo, se=com_guarda, ajuda="Do piso ou da mesa de cima da peça à força horizontal."),
+            Parametro("guarda_horizontal", "Força horizontal no corrimão", 1.0, "forca_por_comprimento", grupo=grupo, minimo=0.0, maximo=50.0, se=com_guarda,
+                      ajuda="NBR 6120:2019, Tabela 12: 0,1 tf/m (1 kN/m) em áreas privativas e escadas, 0,2 ou 0,3 onde há muita gente, 0,04 em passarela só de inspeção. Flete a peça de lado e a "
+                            "torce. Zero não conta."),
+            *((Parametro("piso_segura", "O piso segura a peça", False, grupo=grupo, se=com_guarda,
+                         ajuda="Marque se a laje ou o painel estiver preso na peça da borda: a força do corrimão deixa de fleti-la de lado e de torcê-la."),) if not altura else ()))
 
 
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {

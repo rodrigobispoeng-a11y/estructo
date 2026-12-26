@@ -97,6 +97,11 @@ class DosVaos:
             soma += parte * self.torque(t)
         return soma
 
+    def na_ligacao(self, q) -> np.ndarray:
+        """`na_ponta` com a torção da força horizontal na borda do vão (D-4044), que ao apoio já chega pelo pórtico."""
+        borda = self._v.na_borda
+        return self.na_ponta(q) + (borda.na_ponta(q.peca.id, q.perfis[0], q.ponto) if borda else 0.0)
+
     def na_peca(self, k: int, p, x: np.ndarray, quantas: int) -> tuple[tuple[np.ndarray, np.ndarray] | None, list[str]]:
         """((bimomento, T de Saint-Venant, T do empenamento) × combinação × estação e o momento Mx por combinação, majorados e em módulo) da peça `k` com o perfil de `p`,
         ou None; e as notas do que não tem conta. `quantas`: as combinações da peça."""

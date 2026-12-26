@@ -27,7 +27,25 @@ class Borda:
     que: str                                 # cj.PAREDE ou cj.GUARDA_CORPO_NA_BORDA
     permanente: float                        # kN/m
     variavel: float
-    altura: float = 0.0                      # m, só da parede
+    altura: float = 0.0                      # m, da parede ou do corrimão
+    horizontal: float = 0.0                  # kN/m no corrimão
+
+
+@dataclass(frozen=True)
+class DeLado:
+    """AS.9u6 (D-4044): a força horizontal numa peça da borda, por metro dela, a do guarda-corpo ou a do vento na parede."""
+    macro: str                               # o id da abertura
+    vao: str
+    que: str                                 # cj.PAREDE ou cj.GUARDA_CORPO_NA_BORDA
+    apoio: object                            # `fechamentos.Apoio`
+    de: tuple[float, float, float]           # as pontas da linha em que a força age, no eixo da peça em planta e na altura dela
+    ate: tuple[float, float, float]
+    fora: tuple[float, float, float]         # horizontal, unitário, através da peça
+    fator: float                             # da força por metro de borda à por metro da linha
+    borda: Borda
+    lado: float                              # m, o comprimento da borda
+    topo: float                              # m, a cota mais alta dela
+    face: float                              # m: a cota da mesa de cima da peça em que o piso assenta; nan na cobertura
 
 
 def tem(v: dict) -> bool:
@@ -62,7 +80,7 @@ def das_bordas(v: dict, onde: dict[str, str], nome: str, ate_o_de_cima=None) -> 
             peso = v["parede_peso"] if v["parede"] == cj.OUTRA_PAREDE else next(a.peso for a in ALVENARIAS if a.descricao == v["parede"])
             saida.append(Borda(k, onde[k], v[k], peso * altura, 0.0, altura))
         elif v[k] == cj.GUARDA_CORPO_NA_BORDA:
-            saida.append(Borda(k, onde[k], v[k], v["guarda_peso"], v["guarda_uso"]))
+            saida.append(Borda(k, onde[k], v[k], v["guarda_peso"], v["guarda_uso"], v["guarda_altura"], 0.0 if v.get("piso_segura") else v["guarda_horizontal"]))
     return saida
 
 
@@ -77,7 +95,8 @@ def descricao(b: Borda, v: dict) -> tuple[str, str]:
         tipo = f"{v['parede'][0].lower()}{v['parede'][1:]}"
         tipo = "parede" if v["parede"] == cj.OUTRA_PAREDE else tipo if tipo.startswith(("parapeito", "caixilho")) else f"parede de {tipo}"
         return f"{tipo} com {num(b.altura, 2)} m de altura", por_metro(b.permanente)
-    return "guarda-corpo", f"{por_metro(b.permanente)} de peso e {por_metro(b.variavel)} de uso"
+    de_lado = f", {por_metro(b.horizontal)} na horizontal a {num(b.altura, 2)} m" if b.horizontal else ""
+    return "guarda-corpo", f"{por_metro(b.permanente)} de peso, {por_metro(b.variavel)} de uso{de_lado}" if de_lado else f"{por_metro(b.permanente)} de peso e {por_metro(b.variavel)} de uso"
 
 
 def texto(bordas: list[Borda], v: dict) -> str:
@@ -239,18 +258,23 @@ def na_cobertura(edificio, x) -> tuple[list, list[str]]:
         return [], [f"{erro}. A carga dela não entra na análise"]
     cargas, faltam = [], []
     for b in bordas:
-        pecas = _pecas(edificio, x, b.onde)
-        if b.onde[0] == "s":
-            lado, de, ate = x.t1 - x.t0, max(x.t0, x.a0), min(x.t1, x.a1)
-        else:
-            lado, de, ate = x.s1 - x.s0, max(x.s0, x.abaixo["s"]), min(x.s1, x.acima["s"])
-        coberto = sum(a.t1 - a.t0 for a in pecas)
-        inteiro = coberto >= ate - de - NA_LINHA
-        fator = lado / (coberto if inteiro else ate - de) * (1.0 if b.onde[0] == "s" else x.inclinado)
+        pecas, fator, inteiro = _repartida(edificio, x, b.onde)
         cargas += [_carga(x.nome, a, a.t0, a.t1, b, fator) for a in pecas]
         if not inteiro:
             faltam.append(f"{x.nome}: a {'parede' if b.que == cj.PAREDE else 'carga do guarda-corpo'} da borda não tem peça embaixo em todo o comprimento; o que falta não entra na análise")
     return cargas, list(dict.fromkeys(faltam))
+
+
+def _repartida(edificio, x, onde: str) -> tuple[list, float, bool]:
+    """(as peças embaixo do lado, a carga por metro delas sobre a por metro da borda, se elas o cobrem inteiro)."""
+    pecas = _pecas(edificio, x, onde)
+    if onde[0] == "s":
+        lado, de, ate = x.t1 - x.t0, max(x.t0, x.a0), min(x.t1, x.a1)
+    else:
+        lado, de, ate = x.s1 - x.s0, max(x.s0, x.abaixo["s"]), min(x.s1, x.acima["s"])
+    coberto = sum(a.t1 - a.t0 for a in pecas)
+    inteiro = coberto >= ate - de - NA_LINHA
+    return pecas, lado / (coberto if inteiro else ate - de) * (1.0 if onde[0] == "s" else x.inclinado), inteiro
 
 
 def _pecas(edificio, x, onde: str) -> list:
@@ -277,6 +301,73 @@ def _pecas(edificio, x, onde: str) -> list:
     for _h, de, ate, a in sorted(achadas, key=lambda q: q[:3]):          # de cima para baixo: o banzo superior antes do inferior
         if all(min(ate, y.t1) - max(de, y.t0) <= 1e-3 for y in saida):
             saida.append(a)
+    return saida
+
+
+# --- de lado (AS.9u6) -------------------------------------------------------------------------------------------------
+def _na_horizontal(v) -> tuple[float, float, float]:
+    n = math.hypot(v[0], v[1])
+    return (float(v[0] / n), float(v[1] / n), 0.0)
+
+
+def de_lado(edificio) -> list[DeLado]:
+    """As forças horizontais nas peças da borda dos vãos: a do corrimão, no piso e na cobertura, e a da parede acima da cobertura, que espera o vento. Sem requadro, a força
+    fica na laje."""
+    from estructo.modelo import aberturas_cobertura as ac
+    from estructo.modelo.cargas_steel_deck import horizontais
+    saida, vistos = [], set()
+    if not any(tem(c.parametros) for c in edificio.conjuntos_metalicos if c.tipo in (cj.VAZAR, cj.ABRIR)):
+        return saida
+    for _c, v, faces in horizontais(edificio):
+        for face in faces:
+            for x in face.domos:
+                if x.abre and tem(x.v) and (x.id, x.nome) not in vistos and (novas := _de_lado_no_piso(edificio, face, x, _espessura(v))):
+                    saida += novas
+                    vistos.add((x.id, x.nome))
+    for x in ac.do_edificio(edificio):
+        if tem(x.v):
+            saida += _de_lado_na_cobertura(edificio, x)
+    return saida
+
+
+def _espessura(v: dict) -> float:
+    """m, da mesa da viga ao piso."""
+    from estructo.modelo import produtos_fechamento as pr
+    return v["laje"] if v["linha"] == pr.DECK else float(v["espessura"].split()[0].replace(",", ".")) / 1000
+
+
+def _de_lado_no_piso(edificio, face, x, espessura: float) -> list[DeLado]:
+    saida = []
+    for b in _ou_nada(do_piso, edificio, face, x):
+        if b.que != cj.GUARDA_CORPO_NA_BORDA or not b.horizontal:
+            continue
+        for c in _na_peca(face, x, b):
+            ao_longo = b.onde[0] == "s"
+            lado = (x.t0, x.t1) if ao_longo else (x.s0, x.s1)
+            pontos = [face.no_espaco(*((q, c.apoio.s) if ao_longo else (c.apoio.s, q)), -face.afastamento) for q in lado]
+            o, t, s = (face.no_espaco(*q, 0.0) for q in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
+            cota = float(pontos[0][2])
+            alto = cota + espessura + b.altura
+            saida.append(DeLado(x.id, x.nome, b.que, c.apoio, *((float(p[0]), float(p[1]), alto) for p in pontos), _na_horizontal((s if ao_longo else t) - o), 1.0, b, lado[1] - lado[0], alto, cota))
+    return saida
+
+
+def _de_lado_na_cobertura(edificio, x) -> list[DeLado]:
+    from estructo.modelo.perfis_metalicos import catalogo
+    saida, terca = [], next((c for c in edificio.conjuntos_metalicos if c.id == x.tercas), None)
+    meia = catalogo()[cj.conferir(cj.TERCAS, terca.parametros)["perfil"]].h / 2000             # da linha das terças à mesa de cima
+    for b in _ou_nada(da_cobertura, x):
+        if b.que == cj.GUARDA_CORPO_NA_BORDA and not b.horizontal:
+            continue
+        ao_longo = b.onde[0] == "s"
+        pecas, fator, _inteiro = _repartida(edificio, x, b.onde)
+        o, t, s = (x.ponto(*q) for q in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
+        fora = _na_horizontal([p - q for p, q in zip(s if ao_longo else t, o)])
+        lado = x.t1 - x.t0 if ao_longo else (x.s1 - x.s0) * x.inclinado
+        alto = b.altura / 2 if b.que == cj.PAREDE else b.altura                                 # o vento age no meio da parede
+        for a in pecas:
+            pontos = [x.ponto(*((q, a.s) if ao_longo else (a.s, q))) for q in (a.t0, a.t1)]
+            saida.append(DeLado(x.id, x.nome, b.que, a, *((p[0], p[1], p[2] + meia + alto) for p in pontos), fora, fator, b, lado, max(p[2] for p in pontos) + meia + b.altura, math.nan))
     return saida
 
 

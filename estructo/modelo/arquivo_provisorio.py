@@ -24,6 +24,7 @@ from estructo.modelo.caixas_corte import construir_caixa
 from estructo.modelo.barras_metalicas import construir_barra
 from estructo.modelo.conjuntos_metalicos import construir_conjunto
 from estructo.modelo.ligacoes_modelo import construir_ligacao
+from estructo.modelo.casos_ignorados import construir_caso_ignorado
 from estructo.modelo.ligacoes_projeto import construir_ligacao_de_projeto
 from estructo.modelo.pecas_soldadas import construir_chapa, construir_parafusos, construir_solda
 from estructo.modelo.pecas_detalhadas import construir_detalhamento
@@ -324,6 +325,9 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "detalhamentos_metalicos": [construir_detalhamento(x, lambda c, d, cam, i=i, k=k: _construir(
                                                 c, d, f"edificios[{i}].detalhamentos_metalicos[{k}]"))
                                             for k, x in enumerate(e.get("detalhamentos_metalicos", []))],
+                "casos_ignorados": [construir_caso_ignorado(x, lambda c, d, cam, i=i, k=k: _construir(
+                                        c, d, f"edificios[{i}].casos_ignorados[{k}]"))
+                                    for k, x in enumerate(e.get("casos_ignorados", []))],
                 "vistas_trabalho": [construir_vista(x, lambda c, d, cam, i=i, k=k: _construir(
                                         c, d, f"edificios[{i}].vistas_trabalho[{k}]"))
                                     for k, x in enumerate(e.get("vistas_trabalho", []))],

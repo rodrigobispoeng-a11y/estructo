@@ -413,6 +413,22 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: viga da fundação com o trecho deformável a partir do contorno do bloco ou da sapata (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-3121, .POR do TQS V26; D-4237, V25)", ("escritório", "edifício"), _GLOBAL),
+    # D-4280 (26/12/2026): com a regra acima, a carga da viga sobre a sapata ou o bloco sumia da verificação da fundação. O TQS também a perde
+    # (OBRA-15, FOR0004MSE.GRE: a parede de 1 tf/m da V2 só começa depois da S8); aqui vai ao nó do apoio, a favor da segurança. 0 = como o TQS
+    DefinicaoCriterio("cargas_viga_sobre_a_fundacao",
+                      "Carga da viga sobre a sapata ou o bloco somada na fundação (sim, a favor da segurança; não, fica fora, como no TQS)",
+                      "Pórtico espacial", True, 0.0, 0.0, "adimensional",
+                      "equilíbrio (D-4280)", ("escritório", "edifício"), _GLOBAL, tipo="sim/não"),
+    # D-4281 (26/12/2026; OBRA-15, FOR0004M.GRE do TQS V25): a linha da malha que acaba no contorno do bloco ou do topo da sapata apoia nele com a G11
+    DefinicaoCriterio("grelha_laje_apoia_na_fundacao",
+                      "Grelha: laje que acaba no contorno do bloco ou da sapata apoiada na fundação (1 sim, 0 ponta solta)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-4281, .GRE do TQS V25)", ("escritório", "edifício"), _GLOBAL),
+    # D-4282 (26/12/2026; OBRA-15, FOR0004MSE.GRE do TQS V25): a viga fora da transição que chega à sapata liga à base do pilar dela
+    DefinicaoCriterio("portico_vi_viga_na_base_da_fundacao",
+                      "Pórtico (Modelo VI): viga que chega à sapata ligada à base do pilar (1 sim, 0 ao pilar na cota da planta)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-4282, .GRE do TQS V25)", ("escritório", "edifício"), _GLOBAL),
     # D-1969 (OBRA-4, FOR0001.POR do TQS V26): viga inclinada em relação aos lados do pilar retangular: Capo e Lapo
     # da mola P1 pelas cordas do pilar no eixo real da viga (regra D-375). 1 = como o TQS; 0 = cordas pelo centro (D-795).
     DefinicaoCriterio("portico_p1_inclinada_corda_eixo",
@@ -2256,6 +2272,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vento_sintetico": ("Análise",),
     "desaprumo_regra_30": ("Análise",),
     "cargas_viga_sem_carga_no_rigido": ("Análise", "Vigas"),
+    "cargas_viga_sobre_a_fundacao": ("Análise",),
     "cargas_trecho_viga_no_pilar_na_viga": ("Análise", "Vigas"),
     "cargas_laje_pela_malha": ("Análise", "Lajes"),
     "cargas_trelicada_pela_malha": ("Análise", "Lajes"),
@@ -2322,6 +2339,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_p1_lance_inteiro": ("Análise",),
     "portico_trecho_rigido_face_retangular": ("Análise",),
     "portico_trecho_rigido_no_bloco": ("Análise",),
+    "portico_vi_viga_na_base_da_fundacao": ("Análise",),
+    "grelha_laje_apoia_na_fundacao": ("Análise", "Lajes"),
     "portico_p1_inclinada_corda_eixo": ("Análise",),
     "portico_engaste_parcial": ("Análise", "Vigas"),
     "articulacao_trecho_viga": ("Análise", "Vigas"),

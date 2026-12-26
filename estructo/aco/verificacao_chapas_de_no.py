@@ -13,6 +13,7 @@ from estructo.aco import ligacoes as lg
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
 
@@ -49,9 +50,25 @@ def _apoios(no, contorno) -> list[tuple]:
     saida = []
     for i, g, face in no.apoios:
         for a, b in zip(contorno, (*contorno[1:], contorno[0])):
-            if all(abs(p[0] * g[0] + p[1] * g[1] - face) < NO_CONTORNO for p in (a, b)) and math.dist(a, b) > 1.0:
+            if not all(abs(p[0] * g[0] + p[1] * g[1] - face) < NO_CONTORNO for p in (a, b)):
+                continue
+            if i == gl.NA_BASE:
+                a, b = _ate(a, b, *no.na_base)
+            if math.dist(a, b) > 1.0:
                 saida.append((i, (a, b)))
     return saida
+
+
+def _ate(a, b, e, limite: float) -> tuple:
+    """O trecho de a a b que não passa de `limite` na direção `e`."""
+    s = [p[0] * e[0] + p[1] * e[1] for p in (a, b)]
+    if max(s) <= limite:
+        return a, b
+    if min(s) >= limite:
+        return a, a
+    k = (limite - s[0]) / (s[1] - s[0])
+    m = tuple(x + (y - x) * k for x, y in zip(a, b))
+    return (a, m) if s[0] < limite else (m, b)
 
 
 def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
@@ -82,7 +99,7 @@ def _chapa(v, perfis, cortada, feito, no, contorno, onde, pecas, nomes):
                           x.passos) for x, quem, combo in achados if x.sd > (DESPREZIVEL if x.unidade == "kN" else 1e-4)]
     p = v.pecas[pecas[no.barras[0].ident]]
     ponto = p.elemento.inicio if no.barras[0].ponta == 0 else p.elemento.fim
-    apoio = "/".join(dict.fromkeys(nomes.get(i, "") for i, _g, _f in no.apoios))
+    apoio = "/".join(dict.fromkeys(nomes.get(i, i) for i, _g, _f in no.apoios))
     cota = f"{ponto[2]:+.2f}".replace(".", ",")
     return PerfilVerificado(
         elemento_id=no.barras[0].ident, nome=f"{'/'.join(nomes[b.ident] for b in no.barras)} em {apoio}, {cota}", tipo=TIPO,

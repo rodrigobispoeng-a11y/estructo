@@ -889,14 +889,7 @@ class _Montador:
             self._conjunto(PILAR, pilar.id, pilar.nome + (f" ({k + 1})" if len(perfis) > 1 else ""), parte, fundo, alto)
 
     def _base(self, q: _Quadro, perfil: str) -> None:
-        r, p = self.r, _p(perfil)
-        linhas = r.chumbadores // 2
-        e, furo = r.borda_do_chumbador, PARAFUSOS[r.chumbador][1]
-        u = 5.0 * math.ceil((p.b / 2 + e) / 5.0)
-        v = 5.0 * math.ceil((p.h / 2 if linhas > 2 else p.h / 4) / 5.0)
-        furos = tuple(Furo("s", 0.0, lado * u, -v + 2 * v * k / (linhas - 1), furo) for k in range(linhas) for lado in (-1, 1))
-        meia = 5.0 * math.ceil((p.h / 2 + e) / 5.0)
-        q.partes.append(Parte(BASE, (0.0, r.t_base, -u - e, u + e, -meia, meia), furos, r.aco_chapas))
+        q.partes.append(base_tipica(self.r, perfil))
 
     def _emenda(self, q: _Quadro, s: float, de: str, para: str) -> None:
         r, a, b = self.r, _p(de), _p(para)
@@ -1133,6 +1126,18 @@ def das_trelicas(edificio) -> list[tuple]:
                 grupos.setdefault(r, []).append((resto, por_id[i]))
         saida += [(c.nome + (f".{r}" if len(grupos) > 1 else ""), c.tipo, barras) for r, barras in grupos.items()]
     return saida
+
+
+def base_tipica(r: Regras, perfil: str) -> Parte:
+    """A chapa de base dos critérios, no quadro do pilar: s para cima a partir do grout, com os furos dos chumbadores."""
+    p = _p(perfil)
+    linhas = r.chumbadores // 2
+    e, furo = r.borda_do_chumbador, PARAFUSOS[r.chumbador][1]
+    u = 5.0 * math.ceil((p.b / 2 + e) / 5.0)
+    v = 5.0 * math.ceil((p.h / 2 if linhas > 2 else p.h / 4) / 5.0)
+    furos = tuple(Furo("s", 0.0, lado * u, -v + 2 * v * k / (linhas - 1), furo) for k in range(linhas) for lado in (-1, 1))
+    meia = 5.0 * math.ceil((p.h / 2 + e) / 5.0)
+    return Parte(BASE, (0.0, r.t_base, -u - e, u + e, -meia, meia), furos, r.aco_chapas)
 
 
 def nos_da_fabricacao(edificio, criterios=()):

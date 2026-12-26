@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.aco import base_do_no as bn
 from estructo.aco import ligacoes as lg
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import pecas_de_aco as pa
@@ -30,6 +31,8 @@ NO_ESQUADRO = 0.3                # seno: daí para baixo `trechos_da_barra` cort
 RASANTE = 0.99                   # o mesmo na treliça baixa: até 8° a diagonal ainda se corta na face do banzo
 NA_CHAPA = ("Banzo", "Banzo inferior", "Viga de cobertura", "Barra")         # as barras que recebem um contraventamento
 DE_ABA = ("L", "U", "Ue")        # têm uma face para encostar no calço, com as duas abas ou a alma ao alcance do parafuso
+DESCE = "a ponta desce até a chapa de base: suba o nó no pilar"
+NO_CHUMBADOR = "a chapa de nó ou a barra bate no chumbador: suba o nó no pilar"
 ALEM = 0.005                     # m além da ponta, para o corte levar a barra até o fim
 FOLGA = 0.005                    # m, de cada chapa ao plano que separa duas vizinhas
 ENCOSTA = 0.0005                 # m: menos do que isso é contato, não interferência
@@ -235,7 +238,19 @@ class _Montagem:
         return [i for _d, i in sorted(perto)[:1]]
 
     def _chapa(self, apoio: str, barras, vigas, p, dividido: bool = False) -> str:
-        """Acrescenta a chapa de nó parafusada; «» ou o motivo de não caber."""
+        """Acrescenta a chapa de nó; «» ou o motivo de não caber."""
+        motivo = self._uma_chapa(apoio, barras, vigas, p, dividido, None)
+        if motivo not in (DESCE, NO_CHUMBADOR):
+            return motivo
+        # MET.22b5: soldada também na chapa de base, com a barra mais acima até passar dos chumbadores
+        base = bn.do_pilar(self.e, self.r, self.de[apoio])
+        for folga in bn.FOLGAS:
+            motivo = self._uma_chapa(apoio, barras, vigas, p, dividido, replace(base, folga=float(folga)))
+            if motivo != NO_CHUMBADOR:
+                return motivo
+        return motivo
+
+    def _uma_chapa(self, apoio: str, barras, vigas, p, dividido: bool, base) -> str:
         tubo = any(pf.perfil(b.perfil).forma in ("TR", "TC") for b in barras)
         # o tubo rasgado não tem onde parafusar: solda de obra
         v = {"prender": lm.SOLDADA, "onde": ps.OBRA} if tubo else {"quantidade": self.r.parafusos_contraventamento, "diametro": self._parafuso(barras),
@@ -249,7 +264,7 @@ class _Montagem:
         for lado, folga in itertools.product((lm.AUTOMATICO, lm.FRENTE, lm.ATRAS), folgas):
             try:
                 x.parametros = lm.conferir(x.tipo, {**x.parametros, "lado": lado, "folga": float(folga)})
-                feito = gl.gerar(self.e, x)
+                feito = gl.gerar(self.e, x, base=base)
             except lm.LigacaoInvalida as erro:
                 return str(erro)
             if (tubo or all(float(np.array(d) @ self.lado[i]) > 0 for i, _k, d in feito.desvios if i in self.lado)) and \
@@ -257,7 +272,7 @@ class _Montagem:
                 break
         else:
             return "não cabe ao lado da chapa do outro painel" if dividido else "as barras não ficam do mesmo lado nas duas pontas"
-        if self.tipo[apoio] == ps.PILAR and (motivo := self._acima_da_base(self.de[apoio], feito, p)):
+        if self.tipo[apoio] == ps.PILAR and (motivo := self._acima_da_base(self.de[apoio], feito, p, base)):
             return motivo
         if self._vizinhas(feito):
             return "a chapa de nó bate noutra chapa"
@@ -275,31 +290,36 @@ class _Montagem:
         fica do seu lado do plano do nó. Falso se uma barra ainda passa dele."""
         lado = math.copysign(1.0, sum(float((np.array(a) - p) @ eixo) for _i, a, _z, _n in feito.cortes))
         for i, a, _z, _n in feito.cortes:
-            b = next(b for b in self.e.barras_metalicas if b.id == i)
-            _s, eu, ev = (np.array(q) for q in bm.eixos_locais(b.inicio, b.fim, b.angulo))
-            meia = max(abs(u * float(eu @ eixo) + v * float(ev @ eixo)) for u, v in pf.contorno(pf.perfil(b.perfil)))
-            if lado * float((np.array(a) - p) @ eixo) - meia < FOLGA:
+            if lado * float((np.array(a) - p) @ eixo) - self._meia(i, eixo) < FOLGA:
                 return False
         for c in feito.chapas.values():
             c.contorno = _aparar(c.contorno, [lado * float((np.array(c.ponto(x, y)) - p) @ eixo) - FOLGA for x, y in c.contorno])
         return True
 
-    def _acima_da_base(self, pilar, feito, p) -> str:
+    def _meia(self, i: str, d) -> float:
+        """m, do eixo da barra ao ponto da seção mais longe dele na direção `d`."""
+        b = next(b for b in self.e.barras_metalicas if b.id == i)
+        _s, eu, ev = (np.array(q) for q in bm.eixos_locais(b.inicio, b.fim, b.angulo))
+        return max(abs(u * float(eu @ d) + v * float(ev @ d)) for u, v in pf.contorno(pf.perfil(b.perfil)))
+
+    def _acima_da_base(self, pilar, feito, p, base=None) -> str:
         """No pé do pilar a chapa de nó para em cima da chapa de base."""
         pe = min(float(q.origem[2]) + q.s0 for q in pilar)
-        limite = pe + (self.r.grout + self.r.t_base) / 1000.0
         if p[2] > pe + 1.0:
             return ""
+        base = base or bn.do_pilar(self.e, self.r, pilar)
+        limite = base.topo
         d = max((_diametro(g.diametro) for g in feito.parafusos.values()), default=0.0)
+        folga = 0.0 if feito.parafusos else bn.FOLGAS[0] / 1000.0 - 1e-6                # o tubo soldado na obra pede espaço embaixo
         if any(q[2] < limite + lg.borda_minima(d) / 1000.0 for g in feito.parafusos.values() for q in g.lugares) or \
-                any(a[2] < limite for _i, a, _b, _n in feito.cortes):
-            return "a ponta desce até a chapa de base: suba o nó no pilar"
+                any(a[2] - self._meia(i, (0.0, 0.0, 1.0)) < limite + folga for i, a, _b, _n in feito.cortes):
+            return DESCE
         for c in feito.chapas.values():
             altura = [c.ponto(x, y)[2] - limite for x, y in c.contorno]
             if min(altura) > -1e-6:
                 continue
             c.contorno = _aparar(c.contorno, altura)
-        return ""
+        return NO_CHUMBADOR if bn.bate(base, self.e, feito) else ""
 
     # -- treliças
     def _costas_com_costas(self, barras) -> list:

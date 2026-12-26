@@ -7,8 +7,11 @@ critérios e os materiais); qualquer mudança no modelo muda a chave e o relató
 Sem Qt."""
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
+
 _SESSAO: dict[str, object] = {}
 _SESSAO_MAXIMO = 4
+_ETAPAS: dict[str, tuple] = {}               # PRE.10b2: a chave do último edifício com etapas de montagem → `DaEtapa`s
 
 
 def guardada(projeto, edificio):
@@ -41,5 +44,48 @@ def calcular(projeto, edificio):
     return r
 
 
+@dataclass(frozen=True)
+class DaEtapa:
+    """PRE.10b2: a estabilidade de uma etapa de montagem do pré-moldado."""
+    nome: str
+    relatorio: object = None                 # `estabilidade.RelatorioEstabilidade`; None com o `motivo`
+    motivo: str = ""
+
+
+SEM_HORIZONTAIS = "sem vento nem desaprumo nesta etapa: a estabilidade não é verificada"
+
+
+def das_etapas(projeto, edificio) -> tuple[DaEtapa, ...]:
+    """O relatório de cada etapa de montagem, com o pórtico, as cargas e o γf dela; guardado enquanto o modelo não mudar."""
+    from estructo import execucao_global as eg
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    if not ec.tem_etapas(edificio):
+        return ()
+    chave = eg.chave_do_portico(projeto, edificio)
+    if chave is not None and chave in _ETAPAS:
+        return _ETAPAS[chave]
+    saida = tuple(_da_etapa(projeto, edificio, etapa) for etapa in edificio.pre_moldado.etapas)
+    if chave is not None:
+        _ETAPAS.clear()
+        _ETAPAS[chave] = saida
+    return saida
+
+
+def _da_etapa(projeto, edificio, etapa) -> DaEtapa:
+    from estructo.analitico import estabilidade as es
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    if etapa.vento <= 0.0 and not etapa.desaprumo:
+        return DaEtapa(etapa.nome, motivo=SEM_HORIZONTAIS)
+    try:
+        x = ec.projeto_da_etapa(projeto, edificio, etapa)
+        r = es.do_edificio(x.projeto, x.edificio, ec.portico_da_etapa(x, extras=False).transferido)
+    except Exception as erro:                # noqa: BLE001 (a etapa que não monta não esconde as outras, D-3615)
+        return DaEtapa(etapa.nome, motivo=f"não calculada: {str(erro)[:160]}")
+    if etapa.vento <= 0.0:                   # é escolha do projetista, não falta de dado
+        r = replace(r, avisos=("sem vento nesta etapa: só o desaprumo", *(a for a in r.avisos if not a.startswith(("VENTO", "S11-SEM-VENTO")))))
+    return DaEtapa(etapa.nome, r)
+
+
 def esquecer() -> None:
     _SESSAO.clear()
+    _ETAPAS.clear()

@@ -54,16 +54,61 @@ pilar nasce e a que tem estacas embaixo. Com estacas é bloco; sem elas, sapata.
 Tubulão (peças redondas de mesmo eixo, ou nome com «tubul» ou «caisson»), viga-alavanca («alavanca», «equilíbrio», «strap») e sapata corrida também
 voltam (D-3215). O «Atualizar pelo Tekla» compara todas; as que o edifício já conhece pelo GUID seguem fundações mesmo longe do pilar.
 
+## Pilar inclinado e escada helicoidal (TK.3c)
+
+O lance do pilar inclinado é um `Beam` do tipo COLUMN na reta do eixo, mais comprido que o lance e cortado na horizontal por dois `CutPlane`, nos níveis.
+A linha de centro que a API devolve é a da peça sem os cortes; as cotas saem do sólido. Posto a prumo aqui, o reenvio tira os dois planos.
+
+A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "Escada helicoidal"`, juntas num `Assembly`.
+
 ## Armaduras (TK.4)
 
 `estructo/tekla/armaduras.py` agrupa as barras do detalhamento e as prende às peças; a ponte cria `RebarGroup` e `SingleRebar` com os pontos do eixo.
 Depois de criar cada grupo, ela compara a caixa do eixo que o Tekla fez com a esperada, corrige o desvio se houver e avisa se passar de 1 mm. A marca do
 conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguinte, nada é refeito. O catálogo do Brasil tem CA-25, CA-50 e CA-60.
 
+## Ligações metálicas (TK.5)
+
+| Estructo | Tekla |
+|---|---|
+| `ChapaMetalica` | `ContourPlate` com o perfil `PL{espessura}`, no plano do meio; os furos que não são de parafuso, como cortes redondos |
+| `ParafusosMetalicos` | um `BoltXYList` para cada conjunto de peças que o grupo aperta; é ele que fura as peças |
+| chumbador | barra redonda (`Beam` ou, com o gancho, `PolyBeam`) e o furo na chapa |
+| `SoldaMetalica` | um `Weld` para cada par de peças |
+| cortes e recortes das macros | a ponta da peça, `CutPlane` na ponta esquadrejada e `BooleanPart` nas mesas recortadas |
+
+- O grupo de parafusos é lançado num plano de trabalho com o eixo z na direção do parafuso, e a ponte confere o lugar de cada um (1 mm).
+- `ESTRUCTO_ID` identifica o grupo e a solda, `ESTRUCTO_GEO` guarda a marca do envio e `ESTRUCTO_SEC`, um resumo que a leitura refaz: diferente, mudou no Tekla.
+- A norma do parafuso sai do catálogo (`CatalogHandler.GetBoltItems`), pela classe no nome e o diâmetro.
+- Na `ContourPlate` de aço o Tekla dá `HEIGHT` como o menor lado e `WIDTH` como a espessura; `PLATE_THICKNESS` vem zero. Vale a medida que confere com o
+  volume dividido pela área (`marca.espessura_da_chapa`).
+- `GetFatherComponent` diz a macro do Tekla que fez cada peça. `estructo/tekla/componentes.py` tem o tipo de ligação do Estructo que corresponde a ela.
+- `Connection.GetPrimaryObject` e `GetSecondaryObjects` dão as peças que o componente liga; a leitura as leva em `componente.pecas`, a principal primeiro.
+- No Tekla em português o nome interno do componente vem vazio: vale o número, e a comparação das chapas e dos furos confirma o tipo.
+- Alguns componentes afastam a chapa do plano do próprio contorno: o lugar dela vem do centro da peça.
+- A viga chega soldada por partes (alma e cada mesa), e a placa de base costuma ter furos sem parafuso nem chumbador (D-3333).
+- `componente.guid` é o do componente. O registro do edifício liga esse GUID à ligação e guarda os parâmetros lidos (TK.5c); as peças dele podem mudar de GUID.
+- `PonteTekla componentes` muda atributos de um componente (`SetAttribute`, `Modify`) e devolve os que ele tinha (TK.5d). O tipo conta: inteiro, medida e texto se
+  guardam à parte. O atributo em branco é o menor inteiro (−2147483648) ou o texto vazio.
+- Atributos conferidos no Tekla 2025, nos componentes 144, 146, 1042 e 1003 (D-3335): `tpl1` espessura, `mat` aço, `diameter` e `screwdin` parafuso, `nb`/`lbd` linhas e espaçamentos ("80 100"), `nw`/`lwd`
+  colunas, `rb1`/`rb2`/`rw1`/`rw2` bordas, `lba` com `lbtyp` 1 do topo da viga ao primeiro parafuso, `lwa` com `lwtyp` 2 do meio, `bpl1`/`hpl1` lados da placa de base.
+  `lba` cresce para baixo; negativo é acima do topo. No 1003, `tpl1` e `tpl2` são os dois lados. No 77, `tpl1` são as talas da alma, `tpl2` a de fora da mesa de cima e `tpl6` as
+  de dentro dela; `tpl4` e `tpl5` põem calços.
+- Soldas (`w1_size`…): no 146, `w5_size` é a da chapa no apoio, só um dos lados; no 1042, `w1_size` são todas; no 1003, `w1` a `w3`, duas a duas. O Tekla às vezes troca a ordem das peças ao refazer.
+- A leitura traz `componentes`, os GUIDs de todos eles, para separar o apagado do que ficou sem peças.
+- A chapa lançada como `Beam` tem em `HEIGHT` o menor lado, que pode ser o comprimento: a largura é a do perfil (`CH12*500`).
+- `tools/bench/tekla_componentes_daqui.py` muda um atributo por vez, anota o que cada um move e depois envia mudanças feitas no Estructo (TK.5d).
+- `tools/bench/tekla_componentes.py` põe cada componente entre peças de teste, lê e tira, sem salvar; `tekla_componentes_lidos.py` passa a leitura pela
+  importação, sem o Tekla, e diz a ligação que saiu ou o motivo de ficar solta.
+
+A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e os pacotes `Tekla.Structures*` do NuGet como referências.
+
 ## Conferência
 
 TK.4: `tools/bench/tekla_armaduras.py` envia o edifício-exemplo com 5.377 barras em 754 grupos e 357 peças em 27 s, sem nenhuma recusada nem fora do lugar. O
 segundo envio não refaz nenhuma.
+
+TK.5: `tools/bench/tekla_ligacoes.py` envia um galpão com 11 ligações (40 peças, 40 parafusos e 11 soldas) em 1 s; as 15 chapas voltam iguais.
 
 TK.3: `tools/bench/tekla_formas.py` envia uma sapata chanfrada, uma reta, a viga-alavanca, um tubulão, três escadas (lisa, espinha de peixe e em U) e um muro em L, e compara com o
 Tekla: volumes iguais em 4 casas (m³); no tubulão, 0,2 % a menos, porque o alargamento vai com 48 lados. O segundo envio atualiza todas, sem criar

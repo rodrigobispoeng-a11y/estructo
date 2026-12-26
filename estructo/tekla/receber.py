@@ -18,9 +18,9 @@ from shapely.ops import unary_union
 from estructo.geometria.solidos import _anti_horario
 from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import barras_metalicas as bm
-from estructo.modelo.elementos import Eixo, Laje, LancePilar, Pilar, Viga
+from estructo.modelo.elementos import Eixo, Escada, Laje, LancePilar, Pilar, Viga
 from estructo.tekla import perfis as tp
-from estructo.tekla import receber_fundacoes
+from estructo.tekla import helicoidal, receber_componentes, receber_fundacoes, receber_ligacoes
 from estructo.tekla.vinculo import chave_da_peca, guardar, identificar, ligada
 
 TOL_NIVEL = 0.30          # m: a peça a até isto do nível é dele (viga e laje rebaixadas)
@@ -36,7 +36,8 @@ COBERTO = 0.60            # parte do painel coberta pela placa para ele ser laje
 NOME = re.compile(r"^[A-Z]{1,3}\d+[A-Z]?$")
 NAO_E_FURO = "recorte(s) que não é furo reto ficaram fora."
 ONDE = {"fck": "nas vigas e lajes", "fck_pilares": "nos pilares", "fck_fundacoes": "nas fundações"}
-FORA_DA_VOLTA = ("Muro", "Parede", "Cortina", "Escada", "Consolo")
+FORA_DA_VOLTA = ("Muro", "Parede", "Cortina", "Escada", "Consolo", helicoidal.TIPO)
+A_PRUMO = 0.002           # m: o pilar daqui que anda mais que isto de uma ponta à outra é inclinado; no feito no Tekla, 2 % do comprimento
 FUNDACAO = re.compile(r"SAPATA|BLOCO|ESTACA|FOOTING|PILE|RADIER|TUBUL|CAISSON|ALAVANCA|STRAP", re.I)
 
 
@@ -56,6 +57,22 @@ class Peca:
     secao: tuple = ()
     contorno: list = field(default_factory=list)
     furos: list = field(default_factory=list)
+
+    @property
+    def direcao(self) -> tuple:
+        """Do pé ao topo."""
+        a, b = self.linha[0], self.linha[-1]
+        c = math.dist(a, b)
+        return tuple((q - r) / c for q, r in zip(b, a))
+
+    @property
+    def inclinado(self) -> bool:
+        return len(self.linha) > 1 and math.dist(self.linha[0][:2], self.linha[-1][:2]) > 1e-6
+
+    def eixo_em(self, z: float) -> tuple[float, float]:
+        """O eixo do pilar na cota z, na reta dele."""
+        (x, y, z0), d = self.linha[0], self.direcao
+        return (x + (z - z0) * d[0] / d[2], y + (z - z0) * d[1] / d[2]) if self.inclinado else (x, y)
 
     @property
     def nome(self) -> str:
@@ -96,6 +113,13 @@ class _Leitura:
         self.barras: list[Peca] = []
         self.lajes: list[Peca] = []
         self.fundacoes: list[Peca] = []
+        self.helicoidais: list[Peca] = []
+        self.chapas: list[Peca] = []                               # TK.5
+        self.chumbadores: list[Peca] = []
+        self.grupos: dict[str, list[dict]] = {}                    # os grupos de parafusos e as soldas do Tekla de cada um montado
+        self.componentes: dict[str, receber_componentes.Lido] = {}   # os do Tekla que não estavam aqui como peças soltas (TK.5c)
+        self.hastes: dict[str, list] = {}                                    # as pontas de cada chumbador (TK.5)
+        self.quebradas: set[str] = set()                           # escadas helicoidais a que faltam placas, ou com alguma fora do lugar
         self.grossas: list[Peca] = []                              # placas grossas demais para laje: fundação, se houver pilar ou estaca
         for d in dados.get("pecas", ()):
             self._classificar(d)
@@ -113,6 +137,12 @@ class _Leitura:
         if tipo in ("Bloco", "Estaca", "Sapata", "VigaAlavanca", "Tubulao", "Tubulão") or (not tipo and concreto and (d.get("fundacao") or
                 "FOOTING" in str(d.get("tipo_viga", "")) or FUNDACAO.search(str(d.get("nome") or "")))):
             self._fundacao(d)
+            return
+        if tipo == helicoidal.TIPO and not d.get("tipo_alheio") and d.get("classe") == "ContourPlate":
+            self.helicoidais.append(self._peca(d, concreto))
+            return
+        if d.get("tipo") == "Chumbador" and not concreto:
+            self.chumbadores.append(self._peca(d, concreto))
             return
         if tipo in FORA_DA_VOLTA:
             self.fora["muros, paredes, escadas e consolos"] += 1
@@ -148,7 +178,7 @@ class _Leitura:
 
     def _placa(self, p: Peca) -> None:
         if not p.concreto:
-            self.fora["chapas de aço"] += 1
+            self.chapas.append(p)
             return
         p.contorno = [_m(q["p"]) for q in p.dados.get("contorno", ())]
         if any(q.get("chanfro") not in (None, "CHAMFER_NONE") for q in p.dados.get("contorno", ())):
@@ -201,7 +231,8 @@ class _Leitura:
             return
         a, b = p.linha[0], p.linha[-1]
         c = math.dist(a, b)
-        prumo = math.hypot(b[0] - a[0], b[1] - a[1]) < 0.02 * c
+        anda = math.hypot(b[0] - a[0], b[1] - a[1])
+        prumo = anda < (A_PRUMO if p.tipo == "Pilar" else 0.02 * c)
         if p.concreto:
             h, w = (float(p.dados.get(k) or 0.0) / 1000.0 for k in ("height", "width"))
             codigo = (p.dados.get("tipo_perfil") or "").upper()
@@ -215,7 +246,7 @@ class _Leitura:
         else:
             nome = str(p.dados.get("perfil") or "")
             if (p.dados.get("tipo_perfil") or "").upper() == "B" or re.match(r"(PL|CH|FL|FB|BL|BARRA|CHAPA)\d", nome.upper()):
-                self.fora["chapas de aço"] += 1
+                self.chapas.append(p)
                 return
             perfil, igual = tp.perfil_do_estructo(p.dados, self.itens.get(nome))
             if not perfil:
@@ -227,6 +258,14 @@ class _Leitura:
         if prumo and not p.tipo.startswith("Barra"):
             if a[2] > b[2]:
                 p.linha.reverse()
+            p.linha = [(*p.linha[0][:2], p.linha[0][2]), (*p.linha[0][:2], p.linha[-1][2])]
+            self.pilares.append(p)
+        elif len(p.linha) == 2 and self._e_pilar_inclinado(p, anda, abs(b[2] - a[2])):
+            if a[2] > b[2]:
+                p.linha.reverse()
+            # a peça enviada passa dos níveis e é cortada neles; a feita no Tekla acaba na seção, e vale a ponta do eixo
+            p.z0, p.z1 = max(p.z0, p.linha[0][2]), min(p.z1, p.linha[-1][2])
+            p.linha = [(*p.eixo_em(z), z) for z in (p.z0, p.z1)]
             self.pilares.append(p)
         elif p.concreto:
             if not p.tipo and p.secao[0] == "Retangular" and p.secao[2] >= PAREDE and p.secao[2] >= 5 * p.secao[1]:
@@ -239,6 +278,14 @@ class _Leitura:
             self.vigas.append(p)
         else:
             self.barras.append(p)
+
+    @staticmethod
+    def _e_pilar_inclinado(p: Peca, anda: float, sobe: float) -> bool:
+        """O que saiu daqui como pilar; o de concreto feito no Tekla que sobe mais do que anda, ou lançado como pilar. O aço inclinado feito
+        no Tekla é barra."""
+        if p.tipo:
+            return p.tipo == "Pilar" and sobe > 0.05
+        return p.concreto and (sobe > anda or p.dados.get("tipo_viga") == "COLUMN" and sobe > 0.05)
 
     @staticmethod
     def _altura_do_aco(p: Peca, a, b) -> tuple:
@@ -257,7 +304,7 @@ class _Leitura:
     # --- pavimentos -------------------------------------------------------------------------------------------------
     def niveis(self) -> None:
         marcados: dict[float, str] = {}
-        for p in (*self.vigas, *self.lajes, *self.pilares):
+        for p in (*self.vigas, *self.lajes, *self.pilares, *self.helicoidais):
             nome, _s, cota = str(p.dados.get("pavimento") or "").rpartition("|")
             try:
                 marcados.setdefault(round(float(cota), 3), nome)
@@ -332,8 +379,9 @@ class _Leitura:
                 if p.elemento and ultimo.elemento:
                     junto = p.elemento == ultimo.elemento
                 else:
-                    junto = (abs(p.z0 - ultimo.z1) <= EMENDA_PILAR and p.concreto == ultimo.concreto
-                             and self._secao_em_planta(ultimo).buffer(0.02).contains(Point(x, y)))
+                    mesma_reta = sum(q * r for q, r in zip(p.direcao, ultimo.direcao)) > 0.9999
+                    junto = (abs(p.z0 - ultimo.z1) <= EMENDA_PILAR and p.concreto == ultimo.concreto and mesma_reta
+                             and self._secao_em_planta(ultimo, p.z0).buffer(0.02).contains(Point(x, y)))
                 if junto:
                     fila.append(p)
                     break
@@ -343,7 +391,10 @@ class _Leitura:
             self._pilar(fila)
         self._numerar(self.e.pilares, "P", [(p.id, (p.x, p.y)) for p in self.e.pilares])
 
-    def _secao_em_planta(self, p: Peca) -> Polygon:
+    def _secao_em_planta(self, p: Peca, z: float | None = None) -> Polygon:
+        """O corte horizontal do pilar, na cota z (sem ela, no pé)."""
+        if p.inclinado:
+            return self._corte_do_inclinado(p, p.z0 if z is None else z)
         x, y = p.linha[0][:2]
         if p.secao[0] == "Poligonal":
             return Polygon(p.secao[1])
@@ -360,6 +411,26 @@ class _Leitura:
         return Polygon([(x + s * b / 2 * u[1] + t * h / 2 * u[0], y - s * b / 2 * u[0] + t * h / 2 * u[1])
                         for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
 
+    def _corte_do_inclinado(self, p: Peca, z: float) -> Polygon:
+        """A seção, perpendicular ao eixo, levada ao plano horizontal ao longo dele."""
+        x = p.direcao
+        if p.secao[0] == "Circular":
+            y = _cruz(x, (0.0, 0.0, 1.0))
+            c = math.hypot(*y)
+            y, r = tuple(q / c for q in y), p.secao[1] / 2
+            cantos = [(r * math.cos(math.pi * k / 24), r * math.sin(math.pi * k / 24)) for k in range(48)]
+        else:
+            if p.secao[0] == "Aço":
+                from estructo.modelo.perfis_metalicos import perfil
+                q = perfil(p.secao[1])
+                b, h, y = q.b / 1000.0, q.h / 1000.0, self._altura_do_aco(p, p.linha[0], p.linha[-1])
+            else:
+                (_f, b, h), y = p.secao, p.y
+            cantos = [(s * b / 2, t * h / 2) for s, t in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        w, (cx, cy) = _cruz(y, x), p.eixo_em(z)
+        pontos = [tuple(s * q + t * r for q, r in zip(w, y)) for s, t in cantos]
+        return Polygon([(cx + q[0] - q[2] * x[0] / x[2], cy + q[1] - q[2] * x[1] / x[2]) for q in pontos])
+
     def _pilar(self, fila: list[Peca]) -> None:
         z0, z1 = fila[0].z0, max(p.z1 for p in fila)
         nasce, morre = self._mais_perto(z0), self._mais_perto(z1)
@@ -370,13 +441,17 @@ class _Leitura:
                 self.fora["pilares menores que um pavimento"] += 1
                 return
             nasce = max(menores)
-        x, y = fila[0].linha[0][:2]
+        inclinado = any(p.inclinado for p in fila)
+        x, y = fila[0].eixo_em(nasce)
         pilar = Pilar(nome, x=x, y=y, nasce_pavimento_id=self.por_cota[nasce].id, morre_pavimento_id=self.por_cota[morre].id)
         formas = {p.secao[0] for p in fila}
         angulos = [self._angulo(p) for p in fila]
-        iguais = (len(formas) == 1 and all(math.dist(p.linha[0][:2], (x, y)) <= 0.005 for p in fila)
+        iguais = (len(formas) == 1 and (inclinado or all(math.dist(p.linha[0][:2], (x, y)) <= 0.005 for p in fila))
                   and all(abs(math.remainder(a - angulos[0], math.pi)) < 1e-3 for a in angulos))
         pilar.forma = fila[0].secao[0] if iguais and fila[0].secao[0] in ("Retangular", "Circular") else "Poligonal"
+        if inclinado and pilar.forma == "Poligonal" and formas != {"Aço"}:
+            pilar.forma = fila[0].secao[0] if fila[0].secao[0] != "Poligonal" else "Retangular"
+            self.avisos.append(f"{nome}: pilar inclinado com lances de formas ou giros diferentes; ficou o giro do primeiro.")
         if formas == {"Aço"}:
             pilar.forma = "Retangular"
             if not iguais:
@@ -396,6 +471,8 @@ class _Leitura:
             p = min(fila, key=lambda q: max(q.z0 - meio, meio - q.z1, 0.0))
             pilar.lances.append(self._lance(p, pilar, self.por_cota[c].id, troca))
             anterior = c
+        if inclinado:
+            self._inclinar(pilar, fila, nasce, morre)
         if (folga := nasce - z0) > 0.02:
             pilar.rebaixo_base = round(folga, 4)
         elif folga < -0.05:
@@ -407,10 +484,33 @@ class _Leitura:
         self.origem[pilar.id] = fila
         self.e.pilares.append(pilar)
 
+    def _inclinar(self, pilar: Pilar, fila: list[Peca], nasce: float, morre: float) -> None:
+        """O eixo do pilar inclinado (D-576): uma reta da base ao topo ou, se os lances não estão na mesma, quebrado em cada nível."""
+        from estructo.modelo import pilar_inclinado as pi
+
+        def desloca(z):
+            p = min(fila, key=lambda q: max(q.z0 - z, z - q.z1, 0.0))
+            return tuple(round(q - r, 6) for q, r in zip(p.eixo_em(z), (pilar.x, pilar.y)))
+        pilar.inclinado = True
+        pilar.topo_dx, pilar.topo_dy = desloca(morre)
+        fora = max(math.dist((c[0] - pilar.x, c[1] - pilar.y), [(c[2] - nasce) / (morre - nasce) * q for q in (pilar.topo_dx, pilar.topo_dy)])
+                   for p in fila for c in p.linha)
+        if fora > 0.005 and len(pilar.lances) > 1:
+            pilar.eixo_por_lance = True
+            for lance in pilar.lances:
+                lance.dx_topo, lance.dy_topo = desloca(next(p.cota for p in self.e.pavimentos if p.id == lance.pavimento_id))
+        pi.atualizar(self.e, pilar)
+
     def _angulo(self, p: Peca) -> float:
         if p.secao[0] in ("Circular", "Poligonal"):
             return 0.0
         h = self._altura_do_aco(p, p.linha[0], p.linha[-1]) if p.secao[0] == "Aço" else p.y
+        if p.inclinado:                                    # a seção volta ao prumo pela direção da inclinação
+            x = p.direcao
+            d = math.hypot(x[0], x[1])
+            u = (x[0] / d, x[1] / d)
+            s, t = h[0] * u[0] * x[2] + h[1] * u[1] * x[2] - h[2] * d, -h[0] * u[1] + h[1] * u[0]
+            h = (s * u[0] - t * u[1], s * u[1] + t * u[0])
         return math.remainder(math.atan2(h[1], h[0]) - math.pi / 2, 2 * math.pi)
 
     def _lance(self, p: Peca, pilar: Pilar, pav_id: str, troca: bool) -> LancePilar:
@@ -524,7 +624,7 @@ class _Leitura:
         pilares = []
         for p in self.pilares:
             if p.z0 < nivel - 0.05 and p.z1 > nivel - 1.0 or p.z0 <= nivel < p.z1:
-                pilares.append(self._secao_em_planta(p))
+                pilares.append(self._secao_em_planta(p, nivel))
         faixas = [LineString(v.pontos).buffer(v.b / 2, cap_style="flat") for v in vigas]
         novos = []
         for k, v in enumerate(vigas):
@@ -668,6 +768,29 @@ class _Leitura:
         novo = Polygon(pontos)
         return pontos if novo.is_valid and novo.area >= 0.95 * Polygon(contorno).area else list(contorno)
 
+    # --- escadas helicoidais ----------------------------------------------------------------------------------------
+    def montar_escadas(self) -> None:
+        grupos: dict[tuple, list[Peca]] = {}
+        for p in self.helicoidais:
+            grupos.setdefault((p.elemento, p.ocorrencia), []).append(p)
+        for (elemento, _o), pecas in grupos.items():
+            lida, nome = helicoidal.ler([p.dados for p in pecas]), pecas[0].nome or "Escada"
+            if lida is None:
+                self.quebradas.add(elemento)
+                self.avisos.append(f"{nome}: a escada helicoidal tem placas a menos ou fora do lugar no Tekla; ficou fora.")
+                continue
+            try:
+                marcado = float(str(pecas[0].dados.get("pavimento") or "").rpartition("|")[2])
+            except ValueError:
+                marcado = lida.pe + lida.subida
+            cota = self._mais_perto(marcado)
+            desce = round(cota - lida.pe, 4) + 0.0
+            escada = Escada(nome, **lida.campos, desnivel_inicio=desce, desnivel_fim=round(desce - lida.subida, 4) + 0.0)
+            self.origem[escada.id] = pecas
+            self.por_cota[cota].escadas.append(escada)
+        for pav in self.e.pavimentos:
+            self._numerar(pav.escadas, "E", [(x.id, x.pontos[0]) for x in pav.escadas])
+
     # --- aço em qualquer posição -----------------------------------------------------------------------------------
     def montar_barras(self) -> None:
         for p in self.barras:
@@ -737,7 +860,7 @@ class _Leitura:
             self.avisos.append("Perfis fora do catálogo do Estructo, trocados pelo mais parecido: "
                                + ", ".join(f"{a} → {b}" for a, b in sorted(self.trocados.items())) + ".")
         outros = self.dados.get("outros", {})
-        for chave, texto in (("Reinforcement", "armaduras"), ("BoltGroup", "grupos de parafusos"), ("BaseWeld", "soldas")):
+        for chave, texto in (("Reinforcement", "armaduras"),):
             if outros.get(chave):
                 self.fora[texto] += outros[chave]
         if self.fora:
@@ -798,12 +921,15 @@ def tekla_para_edificio(dados: dict, nome: str = "") -> tuple[Edificio, list[str
     """O edifício novo e os avisos do que mudou ou ficou de fora. ValueError quando não há o que trazer."""
     r = ler_modelo(dados, nome)
     r.e.ponte_tekla = guardar({}, pecas_ligadas(r, r.origem))
+    if ligadas := {g: receber_componentes.registro(c.ligacao.id, c.ligacao) for g, c in r.componentes.items() if c.ligacao is not None}:
+        r.e.ponte_tekla["componentes"] = ligadas
     return r.e, r.avisos
 
 
 def pecas_ligadas(r: _Leitura, elementos) -> dict[str, dict]:
     """As peças do Tekla destes elementos lidos, para o edifício reconhecê-las depois (TK.2b)."""
-    onde = {x.id: pav.id for pav in r.e.pavimentos for x in (*pav.vigas, *pav.lajes, *pav.sapatas, *pav.blocos, *pav.tubuloes, *pav.vigas_alavanca)}
+    onde = {x.id: pav.id for pav in r.e.pavimentos for x in (*pav.vigas, *pav.lajes, *pav.sapatas, *pav.blocos, *pav.tubuloes, *pav.vigas_alavanca,
+                                                         *pav.escadas)}
     donos: dict[str, tuple[list, dict]] = {}
     for i in elementos:
         for p in r.origem[i]:
@@ -812,9 +938,11 @@ def pecas_ligadas(r: _Leitura, elementos) -> dict[str, dict]:
     return {g: ligada(ids, d) for g, (ids, d) in donos.items()}
 
 
-def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes: dict[str, str] | None = None) -> _Leitura:
+def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes: dict[str, str] | None = None,
+               chapas=(), ligacoes=(), componentes=()) -> _Leitura:
     """A leitura inteira: o edifício (`e`), os avisos e as peças do Tekla de cada elemento (`origem`). `pecas`: as que o edifício aberto já
-    conhece (`vinculo.pecas_do_modelo`); `fundacoes` {id: tipo}: as dele, que seguem fundações mesmo longe do pilar."""
+    conhece (`vinculo.pecas_do_modelo`); `fundacoes` {id: tipo}: as dele, que seguem fundações mesmo longe do pilar; `chapas`: as dele, cada uma com
+    True se é de uma ligação, `ligacoes`, as ligações dele, e `componentes`, os GUIDs dos componentes que são ligações dele."""
     if dados.get("formato") != "estructo-tekla":
         raise ValueError("o arquivo não é uma leitura do Tekla")
     dados = identificar(dados, pecas or {})
@@ -825,7 +953,7 @@ def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes
             p["fundacao"] = f or receber_fundacoes.TIPOS[p["tipo_alheio"]]
     modelo = str((dados.get("tekla") or {}).get("modelo") or "").removesuffix(".db1")
     r = _Leitura(dados, nome or modelo or "Modelo do Tekla")
-    if not (r.pilares or r.vigas or r.lajes or r.barras):
+    if not (r.pilares or r.vigas or r.lajes or r.barras or r.helicoidais):
         raise ValueError("o modelo aberto no Tekla não tem pilares, vigas, lajes nem barras")
     r.materiais()
     r.niveis()
@@ -833,7 +961,9 @@ def ler_modelo(dados: dict, nome: str = "", pecas: dict | None = None, fundacoes
     receber_fundacoes.montar(r)
     r.montar_vigas()
     r.montar_lajes()
+    r.montar_escadas()
     r.montar_barras()
+    receber_ligacoes.montar(r, chapas, ligacoes, componentes)
     r.eixos()
     r.fechar()
     return r

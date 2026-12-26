@@ -22,7 +22,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Pilares e paredes": ("*metalica.fechamento", "metalica.abertura", "metalica.contraventamento",
                               "metalica.pilar_trelicado"),
         "Telhas, pisos e escadas": ("metalica.telhas", "metalica.telhas_parede", "metalica.steel_deck", "metalica.escada",
-                                    "metalica.guarda_corpo"),
+                                    "metalica.guarda_corpo", "metalica.piso"),
         "Perfis": ("*metalica.posicao", "metalica.agrupar", "metalica.desagrupar", "=projeto.perfis_e_materiais"),
         "Modificar": ("=editar.mover", "=editar.copiar", "=editar.espelhar", "=editar.dividir", "=editar.unir",
                       "=editar.ajustar_ponta", "=editar.cortar"),

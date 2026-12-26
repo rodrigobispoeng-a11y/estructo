@@ -73,7 +73,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.14j Contraventamentos: chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador (14 componentes) (D-3354, D-3355, D-3356)
 - [ ] MET.14j2 Contraventamento com vigas dos dois lados do pilar, diagonais dos dois lados da base e chapa que contorna o pilar (58); macro do 3D
 - [x] MET.14k Apoio por assento: cantoneira de assento, console, chapa grossa e viga por cima do pilar ou de outra viga (21 componentes) (D-3357, D-3358, D-3359)
-- [ ] MET.14k2 Assento, o que ficou: duas vigas na mesma tampa (39), viga inclinada (37), assento inclinado (74, 75) e em T (1049), grampos (36), chapa de topo sobre console (97, perfil HQ), dois perfis lado a lado (28); criar a partir do nó do projeto; macro do 3D
+- [x] MET.14k2 Assento: duas vigas na mesma tampa (39) e viga inclinada em console, chapa grossa e tampa do pilar (37) (D-4030, D-4031)
+- [ ] MET.14k3 Assento no 3D: macro da viga em assento e da viga por cima do apoio, e criar a partir do nó do projeto
+- [ ] MET.14k4 Assento, os raros: cantoneira dobrada no ângulo e furo oblongo (74, 75), grampos (36), chapa de topo sobre console (97, perfil HQ), dois perfis lado a lado (28), cumeeira em cima do pilar
 - [ ] MET.14l Emendas de pilar, cantoneira e viga caixão: contínuas ou de topo (15 componentes)
 - [ ] MET.14m Variantes da chapa simples: altura total, soldada na mesa, com enrijecedor, perfil T (26 componentes)
 - [ ] MET.14n Bases reforçadas: com nervuras, de barra de seção variável, de apoio (8 componentes)

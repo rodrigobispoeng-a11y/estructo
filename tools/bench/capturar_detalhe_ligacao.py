@@ -3,7 +3,7 @@
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
 os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e); «livres_<tipo>», com enrijecedores e cortes livres (MET.13d); os de `MESAS` (MET.14i), os de
-`CONTRAVENTOS` (MET.14j) e os de `ASSENTOS` (MET.14k);
+`CONTRAVENTOS` (MET.14j) e os de `ASSENTOS` (MET.14k e MET.14k2);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
 """
 from __future__ import annotations
@@ -60,7 +60,11 @@ CONTRAVENTOS = {"contra_simples": (lt.CHAPA_SIMPLES, lt.MESA), "contra_topo": (l
 ASSENTOS = {"assento_cantoneira": (lt.MESA, {}), "assento_soldada": (lt.MESA, {"soldada": True, "trava": ass.SOLDADA}), "assento_alma": (lt.ALMA, {}),
             "assento_console": (lt.MESA, {"como": ass.CONSOLE, "enrijecedor": 1.0}), "assento_console_i": (lt.MESA, {"como": ass.CONSOLE, "mesa_baixo": 1.0, "nervuras": 2}),
             "assento_chapa": (lt.ALMA, {"como": ass.CHAPA, "nas_mesas": True}), "sobre_topo": (lt.NO_TOPO, {"enrijecedor": 1.0}),
-            "sobre_topo_girado": (lt.NO_TOPO, {"girado": True, "segue": False, "enrijecedor": 1.0}), "sobre_viga": (lt.NA_MESA_DA_VIGA, {"calco": True})}        # MET.14k
+            "sobre_topo_girado": (lt.NO_TOPO, {"girado": True, "segue": False, "enrijecedor": 1.0}), "sobre_viga": (lt.NA_MESA_DA_VIGA, {"calco": True}),        # MET.14k
+            "assento_inclinado": (lt.MESA, {"como": ass.CONSOLE, "enrijecedor": 1.0, "inclinacao": 12.0}), "assento_chapa_desce": (lt.MESA, {"como": ass.CHAPA, "inclinacao": -10.0}),
+            "sobre_topo_inclinado": (lt.NO_TOPO, {"enrijecedor": 1.0, "inclinacao": 10.0}), "sobre_topo_duas": (lt.NO_TOPO, {"duas": True, "enrijecedor": 1.0}),
+            "sobre_topo_duas_outra": (lt.NO_TOPO, {"duas": True, "outra": "W 250 × 32,7"}), "sobre_viga_duas": (lt.NA_MESA_DA_VIGA, {"duas": True}),
+            "sobre_topo_duas_inclinadas": (lt.NO_TOPO, {"duas": True, "enrijecedor": 1.0, "inclinacao": 10.0})}        # MET.14k2
 
 
 def assento(qual: str) -> lt.Parametros:

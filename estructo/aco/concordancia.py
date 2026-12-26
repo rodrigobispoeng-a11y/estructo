@@ -49,6 +49,9 @@ def da_ligacao(p) -> dict[str, Curva]:
     raios = {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}
     if p.assento is not None:                                # as cantoneiras de assento e de trava (MET.14k)
         from estructo.aco import ligacao_assento as ass
+        if p.assento.duas:
+            b = ass.outra_viga(p)
+            raios[b.nome] = da_secao(b.secao)
         for nome, lado in ((ass.ASSENTO, min(p.assento.projecao, p.assento.altura)), (ass.TRAVA, p.assento.trava_aba)):
             r = pf.raio_da_cantoneira(lado) / 1000
             raios[nome] = Curva(r, ponta=r / 2)

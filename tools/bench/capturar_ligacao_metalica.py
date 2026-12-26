@@ -1,8 +1,8 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f), a animação (MET.13c) e os
-enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i), os contraventamentos (MET.14j) e a viga em assento ou por cima do apoio (MET.14k).
+enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i), os contraventamentos (MET.14j) e a viga em assento ou por cima do apoio (MET.14k e MET.14k2).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra|assento|gif_assento. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra|assento|gif_assento|assento2|gif_assento2. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -36,14 +36,21 @@ ASSENTOS = (("cantoneira", ca.ASSENTO, cj.VON_MISES), ("console", ca.ASSENTO, cj
             ("sobre-viga", ca.PASSAGEM, cj.VON_MISES))      # nome, item aberto na árvore e a vista do resultado
 
 
+ASSENTOS_2 = (("topo-duas", ca.PASSAGEM, cj.VON_MISES), ("topo-duas-outra", ca.PASSAGEM, ""), ("sobre-viga-duas", ca.PASSAGEM, ""), ("console-inclinado", ca.ASSENTO, cj.VON_MISES),
+              ("topo-inclinado", ca.PASSAGEM, cj.VON_MISES))       # MET.14k2
+
+
 def montar_o_assento(c, nome: str) -> None:
     """A ligação `nome` de `ASSENTOS`, pelas escolhas da tela."""
     q, por = c.assento, lambda w, dado: w.setCurrentIndex(w.findData(dado))
-    por(c.tipo, lt.SOBRE if nome in ("topo", "sobre-viga") else lt.ASSENTO)
-    por(c.apoio, {"topo": lt.NO_TOPO, "sobre-viga": lt.NA_MESA_DA_VIGA}.get(nome, lt.MESA))
+    por(c.tipo, lt.SOBRE if nome.startswith(("topo", "sobre-viga")) else lt.ASSENTO)
+    por(c.apoio, lt.NO_TOPO if nome.startswith("topo") else lt.NA_MESA_DA_VIGA if nome.startswith("sobre-viga") else lt.MESA)
     if c.tipo.currentData() == lt.ASSENTO:
         por(q.como, {"cantoneira": ass.CANTONEIRA, "chapa": ass.CHAPA}.get(nome, ass.CONSOLE))
         q.mesa_baixo.setValue(12.5 if nome == "console-i" else 0)
+    q.duas.setChecked("duas" in nome)
+    por(q.outra, "W 250 × 32,7" if nome.endswith("outra") else "")
+    q.inclinacao.setValue(10 if "inclinad" in nome else 0)
     q.enrijecedor.setValue(0 if nome in ("cantoneira", "chapa") else 8)
     c.sugerir()
 
@@ -159,21 +166,22 @@ def main(saida: Path, qual: str) -> None:
             foto(f"met-14i-{nome}-verificacao")
         c.exportador.exportar_pdf(str(saida / "met-14i-memorial.pdf"))
         os._exit(0)
-    if qual == "assento":                                   # MET.14k
-        for nome, item, vista in ASSENTOS:
+    if qual in ("assento", "assento2"):                     # MET.14k e MET.14k2
+        fatia = "14k" if qual == "assento" else "14k2"
+        for nome, item, vista in ASSENTOS if qual == "assento" else ASSENTOS_2:
             c.modos.setCurrentIndex(0)
             montar_o_assento(c, nome)
             if not c.atualizar_previa():
                 raise SystemExit(f"{nome}: {c.erro.text()}")
             c.escolher_item(item)
-            foto(f"met-14k-{nome}-modelagem")
+            foto(f"met-{fatia}-{nome}-modelagem")
             if vista:
                 if not c.calcular():
                     raise SystemExit(f"{nome}: {c.erro.text()}")
                 c.ver(vista)
-                foto(f"met-14k-{nome}-verificacao")
-                if nome == "cantoneira":
-                    c.exportador.exportar_pdf(str(saida / "met-14k-memorial.pdf"))
+                foto(f"met-{fatia}-{nome}-verificacao")
+                if nome in ("cantoneira", "topo-duas"):
+                    c.exportador.exportar_pdf(str(saida / f"met-{fatia}-memorial.pdf"))
         os._exit(0)
     if qual == "gif_assento":
         from tools.bench.gif_da_janela import Gif
@@ -198,6 +206,39 @@ def main(saida: Path, qual: str) -> None:
             c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
             gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
         gif.salvar(saida / "met-14k-assento.gif")
+        os._exit(0)
+    if qual == "gif_assento2":                              # MET.14k2: as escolhas na tela, uma a uma, até o resultado
+        from tools.bench.gif_da_janela import Gif
+        q, gif = c.assento, Gif(app, c, c.vista)
+
+        def passo(legenda: str, item: str, espera: float = 1.6) -> None:
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            gif.quadro(legenda, espera)
+        montar_o_assento(c, "topo")
+        passo("Viga que passa por cima do pilar", ca.PASSAGEM)
+        q.duas.setChecked(True)
+        passo("São duas vigas que se encontram no apoio", ca.PASSAGEM)
+        q.outra.setCurrentIndex(q.outra.findData("W 250 × 32,7"))
+        passo("A outra viga pode ter outro perfil", ca.PASSAGEM)
+        q.outra.setCurrentIndex(0)
+        for graus in (4, 8, 12):
+            q.inclinacao.setValue(graus)
+            passo("Inclinação: a tampa e os enrijecedores acompanham", cj.VIGA, 0.5 if graus < 12 else 1.6)
+        montar_o_assento(c, "cantoneira")
+        passo("Viga em assento, na horizontal", cj.VIGA)
+        for graus in (4, 8, 12):
+            q.inclinacao.setValue(graus)
+            passo("Inclinada, a cantoneira dá lugar ao console", cj.VIGA if graus < 12 else ca.ASSENTO, 0.5 if graus < 12 else 1.6)
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.deformada.setCurrentIndex(c.deformada.findData(cj.REAL))
+        c._preparar_animacao()
+        for k in range(21):
+            c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
+            gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
+        gif.salvar(saida / "met-14k2-assento.gif")
         os._exit(0)
     if qual == "gif_mesas":                                 # MET.14i: da escolha do modelo ao resultado, na janela inteira
         from tools.bench.gif_da_janela import Gif

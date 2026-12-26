@@ -1155,6 +1155,12 @@ def _por_cima(g: lm.Ligacao) -> bool:
     return any(abs(b.eixo[2]) > 0.9 and ({ass.TAMPA, ass.CALCO} & set(b.pecas) or perfis >= set(b.pecas)) for b in g.parafusos)
 
 
+def _torta(g: lm.Ligacao) -> bool:
+    """A viga inclinada em assento ou por cima do apoio: o corte sai em esquadro com ela, para a seção aparecer em verdadeira grandeza."""
+    dela = next((e for e in g.extremos if not e.preso), None)
+    return dela is not None and abs(dela.eixos[0][2]) > 1e-6 and any(p.nome in (ass.TAMPA, ass.CHAPA_DO_ASSENTO) for p in g.pecas)
+
+
 def _tem_chapa_de_no(g: lm.Ligacao) -> bool:
     """A treliça e o cruzamento: a ligação é a chapa de nó. No contraventamento do canto ela acompanha a da viga ou a da base."""
     return not g.contraventos and any(p.nome == lt.CHAPA_DE_NO for p in g.pecas)
@@ -1221,18 +1227,25 @@ def _meio_do_encontro(g: lm.Ligacao, w: np.ndarray) -> np.ndarray:
     return c + ((min(vs) + max(vs)) / 2 - c @ w) * w
 
 
+DOS_DOIS_LADOS = (ass.TAMPA, ass.CALCO)                     # as chapas em que as duas vigas se apoiam
+
+
 def _do_outro_lado(g: lm.Ligacao) -> bool:
     """Se há viga carregada do outro lado do apoio com perfil, chapas ou parafusos diferentes: ela ganha o corte dela."""
     if not any(e.barra.endswith(lt.OUTRO) and not e.preso for e in g.extremos):
         return False
+    if _torta(g):                                           # de través uma não espelha a outra: compara-se o que os cortes mostram
+        la, ca = ([(p.barra.replace(lt.OUTRO, ""), round(p.t, 5), round(float(np.ptp(p.poligonos[0] @ e.eixos[1])), 4), round(float(np.ptp(p.poligonos[0] @ e.eixos[2])), 4) if abs(p.normal[1]) < 0.9 else 0)
+                   for p in g.pecas if p.barra == e.barra] for e in g.extremos if not e.preso)
+        return la != ca
     gira = np.array([-1.0, -1.0, 1.0])
     forma = lambda p, k: (p.grupo, round(p.t, 5), tuple(sorted(tuple(round(float(x), 4) + 0.0 for x in c * k) for pol in (*p.poligonos, *p.aberturas) for c in pol)))
     apoio = {e.barra for e in g.extremos if e.preso}
-    la, ca = (sorted(forma(p, k) for p in g.pecas if p.barra not in apoio and not p.nome.startswith("Enrijecedor") and (lt.OUTRO in p.nome) is sim)
+    la, ca = (sorted(forma(p, k) for p in g.pecas if p.barra not in apoio and p.nome not in DOS_DOIS_LADOS and not p.nome.startswith("Enrijecedor") and (lt.OUTRO in p.nome) is sim)
               for sim, k in ((True, gira), (False, np.ones(3))))
     if la != ca:
         return True
-    dela = lambda b: {lt.OUTRO in n for n in b.pecas if g.peca(n).barra not in apoio}
+    dela = lambda b: {lt.OUTRO in n for n in b.pecas if g.peca(n).barra not in apoio and n not in DOS_DOIS_LADOS}
     furo = lambda b, k: (b.d, b.classe, b.atrito, tuple(round(float(x), 4) + 0.0 for x in b.centro * k))
     return sorted(furo(b, gira) for b in g.parafusos if dela(b) == {True}) != sorted(furo(b, np.ones(3)) for b in g.parafusos if dela(b) == {False})
 
@@ -1243,8 +1256,8 @@ def _corte_do_outro_lado(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
     solta = next(e for e in g.extremos if not e.preso and e.barra.endswith(lt.OUTRO))
     v, ponto = _plano_do_corte(lm.Ligacao([replace(p, poligonos=[q @ gira for q in p.poligonos]) for p in g.pecas if p.barra == solta.barra],
                                           [replace(b, centro=b.centro @ gira, eixo=b.eixo @ gira) for b in g.parafusos],
-                                          extremos=[replace(solta, origem=solta.origem @ gira)]))
-    return Vista(-Y, Z, corte=v.corte), ponto @ gira
+                                          extremos=[replace(solta, origem=solta.origem @ gira, eixos=solta.eixos @ gira)]))
+    return Vista(v.direita @ gira, v.cima @ gira, corte=v.corte), ponto @ gira
 
 
 def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
@@ -1271,6 +1284,13 @@ def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
         if abs(n[0]) < 0.999:
             v.ate = RENTE + 1.5 * peca.t                    # o que fica atrás da chapa inclinada sairia de través
         return v, ponto
+    if abs(solta.eixos[0][2]) > 1e-6 and any(abs(b.eixo[2]) > 0.8 for b in g.parafusos):              # a viga inclinada que só se apoia: ver `_torta`
+        u, n = solta.eixos[0], solta.eixos[2]
+        fim = float(u @ solta.origem)
+        s = max(float(u @ b.centro) + b.d / 1000 for b in g.parafusos)
+        if not _por_cima(g):
+            s = (min(float((q @ u).min()) for p in g.pecas if p.barra == solta.barra for q in p.poligonos) + fim) / 2
+        return Vista(Y, n, corte=-s), solta.origem + (s - fim) * u
     na_alma = [b for b in g.parafusos if abs(b.eixo[1]) > 0.9 and b.centro[0] > 0 and not any(n.startswith(lt.CHAPA_DE_NO) for n in b.pecas)]
     if _por_cima(g):
         x = max(float(b.centro[0]) + b.d / 1000 for b in g.parafusos)                       # logo depois dos parafusos, para não abrir a alma do apoio de ponta a ponta
@@ -1449,7 +1469,7 @@ def perfis_dos(p: lt.Parametros) -> dict[str, str]:
     if lt.banzo_parafusado(p):
         r[p.pilar.nome] = f"2 {p.pilar.secao.nome}"
     if p.viga is not None:
-        r[f"{p.viga.nome}{lt.OUTRO}"] = (p.outra or p).viga.secao.nome
+        r[f"{p.viga.nome}{lt.OUTRO}"] = ass.outra_viga(p).secao.nome if p.assento is not None and p.assento.duas else (p.outra or p).viga.secao.nome
     r |= {d.barra.nome: f"{'2 ' if d.pecas == 2 else ''}{d.barra.secao.nome}" for d in p.diagonais}
     return r
 
@@ -1494,32 +1514,32 @@ def _etiquetas_dos_parafusos(g: lm.Ligacao, q: _Quadro, so_das_diagonais: bool =
     return r
 
 
-def _marcar_corte(f: _Prancha, q: _Quadro, ponto, vista: Vista, letra: str = "A", meia: float = 0.9) -> None:
-    """A letra e a seta do sentido da vista, nas duas pontas do plano de corte. `meia`: cm, do ponto a elas no corte inclinado."""
+def _marcar_corte(f: _Prancha, q: _Quadro, ponto, vista: Vista, letra: str = "A", meia: float = 0.9, reta: float = 0.99) -> None:
+    """A letra e a seta do sentido da vista, nas duas pontas do plano de corte. `meia`: cm, do ponto a elas no corte inclinado; `reta`: o cosseno a partir do qual ele é
+    tomado por reto."""
     d = np.array(q.vista.no_papel(vista.fundo))             # para onde se olha
     t = np.array([-d[1], d[0]])
     p = np.array(q.de(ponto))
     x0, y0, x1, y1 = q.limites()
-    if abs(d[0]) > 0.99:                                    # fora do desenho todo
+    if abs(d[0]) > reta:                                    # fora do desenho todo
         baixo, cima = y0 - 0.25, y1 + 0.25
         while cima < y1 + 2 and not f.livre(p[0] - 0.4, cima - 0.15, p[0] + 0.15, cima + 0.95):    # na viga de apoio, a cota da folga fica logo ali
             cima += 0.15
         pontas = [np.array([p[0], baixo]), np.array([p[0], cima])]
-    elif abs(d[1]) > 0.99:
+    elif abs(d[1]) > reta:
         pontas = [np.array([x0 - 0.25, p[1]]), np.array([x1 + 0.25, p[1]])]
     else:
         pontas = [p - meia * t, p + meia * t]
     for a in pontas:
         fora = t if (a - p) @ t > 0 else -t
-        reto = abs(d[0]) > 0.99 or abs(d[1]) > 0.99
+        reto = abs(d[0]) > reta or abs(d[1]) > reta
         if reto:
             fora = (a - p) / np.linalg.norm(a - p)
         if not reto:                                        # no corte inclinado, afasta-se até a letra e a seta caírem num lugar livre
-            for _ in range(12):
-                c, s = a + 0.82 * fora, a + 0.42 * fora + 0.13 * d
-                if f.livre(*(c - 0.15), *(c + 0.15)) and f.livre(*(s - 0.2), *(s + 0.2)):
-                    break
-                a = a + 0.25 * fora
+            lugares = [a + 0.25 * k * fora for k in range(13)]
+            livre = lambda x, vago: vago(*(x + 0.82 * fora - 0.15), *(x + 0.82 * fora + 0.15)) and vago(*(x + 0.42 * fora + 0.13 * d - 0.2), *(x + 0.42 * fora + 0.13 * d + 0.2))  # noqa: B023, E731
+            sem_nada = [x for x in lugares if reta > 0.99 and livre(x, f.sem_tracos)]                 # em cima do pilar não há lugar sem traços
+            a = next(iter(sem_nada or [x for x in lugares if livre(x, f.livre)]), lugares[-1])
         b = a + 0.6 * fora
         f.linha(vd.N_TEXTOS, tuple(a), tuple(b))
         f.cheia([tuple(b), tuple(b - 0.36 * fora), tuple(b - 0.18 * fora + 0.32 * d)])
@@ -1651,8 +1671,12 @@ def _cotar_a_folga(f: _Prancha, g: lm.Ligacao, q: _Quadro, e: lm.Extremo) -> Non
     dela = [p for p in g.pecas if p.barra == e.barra]
     x0 = min(s * float(c[0]) for p in dela for pol in p.poligonos for c in pol)
     z1 = max(float(c[2]) + p.t / 2 for p in dela for pol in p.poligonos for c in pol)
-    antes = [(float((s * p.poligonos[0][:, 0]).max()) + abs(p.normal[0]) * p.t / 2, p) for p in g.pecas if p.barra != e.barra]
+    em_cima = {o.barra for o in g.extremos if not o.preso} if _por_cima(g) and any(a.endswith("mesa inferior") and (b in DOS_DOIS_LADOS or b.endswith("mesa superior")) for a, b in g.contatos) else None     # o apoio passa por baixo: só há folga entre as vigas
+    antes = [(float((s * p.poligonos[0][:, 0]).max()) + (abs(p.normal[0]) * p.t / 2 if abs(p.normal[0]) > 0.9 else 0.0), p) for p in g.pecas
+             if p.barra != e.barra and (em_cima is None or p.barra in em_cima)]
     antes = [(x, p) for x, p in antes if x <= x0 + 1e-6 and p.grupo == lm.PERFIL]
+    if em_cima and lt.OUTRO in e.barra:
+        return                                              # basta uma cota, a da outra
     if _viga_em_viga(g):                                    # por cima da mais alta de todas
         z1 = max([z1, *(float(c[2]) + p.t / 2 for _, p in antes for pol in p.poligonos for c in pol)])
     z1 = max([z1, *(float(c[2]) for p in g.pecas if p.barra == ass.TRAVA for pol in p.poligonos for c in pol)])         # e da cantoneira que fica em cima da viga
@@ -1679,8 +1703,9 @@ def _so_do_lado(g: lm.Ligacao, corpos: list[Solido], outro: bool) -> list[Solido
     fora = {p.nome for p in g.pecas if (p.grupo == lm.CHAPA or p.barra.startswith(tuple(e.barra for e in g.extremos if not e.preso))) and (lt.OUTRO in p.nome) is not outro}
     apoio = {e.barra for e in g.extremos if e.preso}
     fora -= {p.nome for p in g.pecas if p.barra in apoio}
+    fora -= set(DOS_DOIS_LADOS)
     for b in g.parafusos:
-        if not any((lt.OUTRO in n) is outro for n in b.pecas if g.peca(n).barra not in apoio):
+        if not any((lt.OUTRO in n) is outro for n in b.pecas if g.peca(n).barra not in apoio and n not in DOS_DOIS_LADOS):
             fora.add(b.nome)
     return [c for c in corpos if c.nome not in fora]
 
@@ -1716,16 +1741,16 @@ def _cotas_do_corte(f: _Prancha, g: lm.Ligacao, q: _Quadro, outro: bool = False)
             f.cadeia([em(min(todas)), em(max(todas))], fixo, lado, 0.95, k)
         return 1.4
     solta = next(e.barra for e in g.extremos if not e.preso and e.barra.endswith(lt.OUTRO) is outro)
-    x = v.corte if outro else -v.corte
-    dela = [q[0, 2] + (1 if q[0, 2] > 0 else -1) * p.t / 2 for p in g.pecas if p.barra == solta and abs(p.normal[2]) > 0.9 for q in p.poligonos if q[:, 0].min() < x < q[:, 0].max()]
+    alto = [(p, float(q[0] @ v.cima)) for p in g.pecas if p.barra == solta and abs(p.normal @ v.cima) > 0.9 for q in p.poligonos if (q @ v.fundo).min() < v.corte < (q @ v.fundo).max()]
+    dela = [z + (1 if z > 0 else -1) * p.t / 2 for p, z in alto]
     viga = dela                                             # as mesas que o corte pega: a tirada pelo recorte não aparece
     if _viga_em_viga(g):                                    # e onde ela fica na altura da de apoio
         de_apoio = {e.barra for e in g.extremos if e.preso}
         apoio = [c[2] + s * p.t / 2 for p in g.pecas if p.barra in de_apoio and abs(p.normal[2]) > 0.9 for q in p.poligonos for c in q for s in (-1, 1)]
         viga = [*dela, min(apoio), max(apoio)]
-    chapas = [c for p in g.pecas if p.grupo == lm.CHAPA and abs(p.normal[2]) < 0.9 and not p.nome.startswith((ms.REFORCO, ms.NERVURA, ass.DA_VIGA)) and (lt.OUTRO in p.nome) is outro for pol in p.poligonos for c in pol[:, 2]]
+    chapas = [c for p in g.pecas if not _torta(g) and p.grupo == lm.CHAPA and abs(p.normal[2]) < 0.9 and not p.nome.startswith((ms.REFORCO, ms.NERVURA, ass.DA_VIGA)) and (lt.OUTRO in p.nome) is outro for pol in p.poligonos for c in pol[:, 2]]
     esq = q.limites()[0]
-    chapas += [c + s * p.t / 2 for p in g.pecas if p.nome in (ass.TAMPA, ass.CALCO, ass.CHAPA_DO_ASSENTO) for c in {float(x) for pol in p.poligonos for x in pol[:, 2]} for s in (-1, 1)]
+    chapas += [c + s * p.t / 2 for p in g.pecas if p.nome in (ass.TAMPA, ass.CALCO, ass.CHAPA_DO_ASSENTO) for c in {round(float(x), 7) for pol in p.poligonos for x in pol @ v.cima} for s in (-1, 1)]
     ys = [*viga, *((min(chapas), max(chapas)) if chapas else ())]
     f.cadeia([q.em((0, y))[1] for y in ys], esq, (-1, 0), 0.45, k)
     if len({round(y, 5) for y in ys}) > 2:                                         # sem chapa, a altura já é a cota de dentro
@@ -1831,11 +1856,16 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
         w = _encontro(g)[2]
         vs = [x for _, a, b in _mesas_no_encontro(g, w) for x in (a, b)]
         inclinado = 0.5 + 100 / ESCALA * (max(vs) - min(vs)) / 2
-    _marcar_corte(f, q, ponto, vista, meia=inclinado)
+    if torta := _torta(g):
+        dela = next(e for e in g.extremos if not e.preso)
+        inclinado = 0.35 + 100 / ESCALA * float(np.ptp([c @ dela.eixos[2] for p in g.pecas if p.barra == dela.barra for pol in p.poligonos for c in pol])) / 2
+    _marcar_corte(f, q, ponto, vista, meia=inclinado, reta=0.99999 if torta else 0.99)
     dois = _do_outro_lado(g)
+    if torta:                                               # o apoio, de través, sairia deformado
+        corpos = [c for c in corpos if c.nome not in {p.nome for p in g.pecas if p.barra in {e.barra for e in g.extremos if e.preso}}]
     if dois:
         do_outro, ponto_b = _corte_do_outro_lado(g)
-        _marcar_corte(f, q, ponto_b, do_outro, "B")
+        _marcar_corte(f, q, ponto_b, do_outro, "B", meia=inclinado, reta=0.99999 if torta else 0.99)
     embaixo = abs(vista.fundo[0]) > 0.99 and q.de(ponto)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3           # a letra do corte cai em cima do título
     base = y0 - (2.2 if embaixo else 1.6)
     _titulo(f, "ELEVAÇÃO", f"ESCALA 1:{ESCALA}", x0, base)

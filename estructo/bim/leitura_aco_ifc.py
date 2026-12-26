@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import pairwise
 
 import numpy as np
@@ -503,9 +503,51 @@ class EstruturaLida:
     pilares: list                    # [(lugar, perfil, marca)]
     vigas: list                      # [(lugar, perfil, marca, [pontos do eixo no topo, em mm])]
     avisos: list
+    avisos_da_leitura: list = field(default_factory=list)      # os que vêm depois dos das marcas
 
 
 def ler(caminho: str) -> EstruturaLida:
+    return dar_marcas(ler_sem_marcas(caminho))
+
+
+def copiar(lida: EstruturaLida) -> EstruturaLida:
+    """Outra leitura com as peças, as partes e os lugares próprios; as faces, que ninguém muda, são as mesmas."""
+    lugares: dict[int, pd.LugarDaPeca] = {}
+
+    def lugar(x):
+        return lugares.setdefault(id(x), replace(x))
+    d = replace(lida.detalhamento, pecas=[replace(p, partes=[replace(x) for x in p.partes], lugares=[lugar(x) for x in p.lugares]) for p in lida.detalhamento.pecas],
+                parafusos=[replace(b, lugares=list(b.lugares)) for b in lida.detalhamento.parafusos])
+    return EstruturaLida(d, [(lugar(a), *x) for a, *x in lida.pilares], [(lugar(a), *x) for a, *x in lida.vigas], list(lida.avisos), list(lida.avisos_da_leitura))
+
+
+def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> EstruturaLida:
+    """A leitura com as marcas do arquivo, sem o prefixo comum, e as do programa onde elas faltam ou se repetem. `antes`: o detalhamento da
+    revisão anterior, de que saem as marcas que o programa já tinha dado (AS.2d, D-3970); `reservadas`: as das outras peças do edifício."""
+    from estructo.aco.pecas_exatas import separar_marcas
+    lida = copiar(crua)
+    d = lida.detalhamento
+    d.prefixo = _prefixo([p.marca for p in d.pecas if p.elemento in (pd.PILAR, pd.VIGA)])
+    if antes is not None and (not antes.prefixo or any(p.marca.startswith(antes.prefixo) for p in d.pecas)):
+        d.prefixo = antes.prefixo                        # a marca não muda porque chegou uma peça de outro prefixo
+    for p in d.pecas:
+        p.marca = p.marca.removeprefix(d.prefixo)
+        for x in p.partes:
+            x.marca = x.marca.removeprefix(d.prefixo)
+    d.pecas.sort(key=lambda p: (pd.ELEMENTOS.index(p.elemento), _natural(p.marca)))
+    sem, repetidas = separar_marcas(d, antes, reservadas)
+    if sem:
+        lida.avisos.append(f"{sem} peça(s) sem marca no arquivo receberam uma do programa.")
+    if repetidas:
+        lida.avisos.append("peças diferentes com a mesma marca no arquivo, agora com uma letra no fim: " + ", ".join(repetidas) + ".")
+    lida.avisos += lida.avisos_da_leitura
+    lida.pilares = [(a, b, m.removeprefix(d.prefixo)) for a, b, m in lida.pilares]
+    lida.vigas = [(a, b, m.removeprefix(d.prefixo), e) for a, b, m, e in lida.vigas]
+    return lida
+
+
+def ler_sem_marcas(caminho: str) -> EstruturaLida:
+    """As peças com as marcas inteiras, como estão no arquivo."""
     perdidos: list = []
     corpos = _corpos(caminho, perdidos)
     if not any(_e_perfil(c) for c in corpos):
@@ -571,31 +613,20 @@ def ler(caminho: str) -> EstruturaLida:
             x.aco = ""
             _juntar_iguais("", pd.AVULSA, [x], R, T, formas)
     pecas = [f.peca for fs in formas.values() for f in fs]
-    d = pd.DetalhamentoMetalico(pecas=pecas, prefixo=_prefixo([p.marca for p in pecas if p.elemento in (pd.PILAR, pd.VIGA)]), parafusos=[
+    d = pd.DetalhamentoMetalico(pecas=pecas, parafusos=[
         pd.ParafusoDetalhado(a, b, lugares=v, faces=[list(f) for f in forma]) for (a, b, forma), v in sorted(parafusos.items())])
-    for p in d.pecas:
-        p.marca = p.marca.removeprefix(d.prefixo)
-        for x in p.partes:
-            x.marca = x.marca.removeprefix(d.prefixo)
-    d.pecas.sort(key=lambda p: (pd.ELEMENTOS.index(p.elemento), _natural(p.marca)))
-    from estructo.aco.pecas_exatas import separar_marcas
-    sem, repetidas = separar_marcas(d)
     if fora:
         avisos.append("perfis fora do catálogo, que saem só no detalhamento, sem pilar nem viga no modelo: " +
                       ", ".join(f"{n} ({k})" for n, k in sorted(fora.items())) + ".")
-    if sem:
-        avisos.append(f"{sem} peça(s) sem marca no arquivo receberam uma do programa.")
-    if repetidas:
-        avisos.append("peças diferentes com a mesma marca no arquivo, agora com uma letra no fim: " + ", ".join(repetidas) + ".")
+    depois: list = []
     grossas = sum(1 for c in blocos if not str(c.prop(ACO) or "").strip())
     if grossas:
-        avisos.append(f"{grossas} chapa(s) com mais de 40 mm, sem marca nem material, foram lidas como concreto ou grout; confira.")
+        depois.append(f"{grossas} chapa(s) com mais de 40 mm, sem marca nem material, foram lidas como concreto ou grout; confira.")
     if outros:
-        avisos.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
+        depois.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
     if perdidos:
-        avisos.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
-    limpa = lambda m: m.removeprefix(d.prefixo)
-    return EstruturaLida(d, [(a, b, limpa(m)) for a, b, m in pilares], [(a, b, limpa(m), e) for a, b, m, e in vigas], avisos)
+        depois.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
+    return EstruturaLida(d, pilares, vigas, avisos, depois)
 
 
 def _espessura(c: _Corpo, lados) -> float:
@@ -668,11 +699,15 @@ def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis:
     """(Edifício, avisos): os pilares, as vigas, os níveis e o detalhamento da estrutura do arquivo. `nivel`: a cota (m) do zero do arquivo.
 
     `nomes_dos_niveis`: {cota em m: nome}; `eixos`: [(nome, ponto, ponto)] em m."""
-    from estructo.modelo import Edificio, Pavimento
+    return montar(ler(caminho), nome, nivel, nomes_dos_niveis, eixos)
+
+
+def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_niveis: dict | None = None, eixos=(), niveis=()):
+    """O edifício da estrutura lida, que passa a ser dele. `niveis`: os pavimentos da revisão anterior, que ficam com o id e o nome."""
+    from estructo.modelo import Edificio
     from estructo.modelo import pre_moldado as pm
-    lida = ler(caminho)
     d, nomes = lida.detalhamento, {round(k, 2): v for k, v in (nomes_dos_niveis or {}).items()}
-    subir = np.array([0.0, 0.0, nivel * 1000.0])
+    subir, d.subiu = np.array([0.0, 0.0, nivel * 1000.0]), nivel
     for p in d.pecas:
         for x in p.lugares:
             x.origem = tuple(np.round(np.array(x.origem) + subir, 2).tolist())
@@ -687,25 +722,21 @@ def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis:
     e = Edificio(nome or "Estrutura metálica", tipo_estrutura=pm.METALICA)
     base = _pe_do_bloco(d, max(pes, key=pes.get) if pes else 0.0)
     cotas = sorted({base / 1000.0, *(t / 1000.0 for t in topos if t / 1000.0 > base / 1000.0 + 0.3)})
-    for k, z in enumerate(cotas):
-        z = round(z, 3)
-        rotulo = nomes.get(round(z, 2)) or ("Topo dos blocos" if k == 0 else f"Nível {k}")
-        tipo = "Fundação" if k == 0 else "Cobertura" if k == len(cotas) - 1 else "Tipo"
-        e.pavimentos.append(Pavimento(rotulo, z, round(z - cotas[k - 1], 3) if k else 1.0, tipo))
+    e.pavimentos, do_arquivo = _pavimentos([round(z, 3) for z in cotas], nomes, niveis)
     from estructo.modelo.elementos import Eixo
     e.eixos = [Eixo(n, pontos=[tuple(a), tuple(b)]) for n, a, b in eixos]
-    por_cota = [(p.cota * 1000.0, p) for p in e.pavimentos]
+    por_cota = [(p.cota * 1000.0, p) for p in do_arquivo]
     n = 0
     for lugar, perfil, marca in sorted(lida.pilares, key=lambda x: (_natural(x[2]), x[0].origem)):
         n += 1
         alto = _topo_do_pilar(d, lugar)
-        chega = [p for z, p in por_cota[1:] if z < alto + 700.0] or [e.pavimentos[-1]]
-        if len(e.pavimentos) < 2:
+        chega = [p for z, p in por_cota[1:] if z < alto + 700.0] or [do_arquivo[-1]]
+        if len(do_arquivo) < 2:
             break
         # o eixo mais alto que ele alcança; as vigas de níveis do meio que não se prendem nele não cortam o pilar
         p = el.Pilar(nome=f"P{n}", x=round(lugar.origem[0] / 1000, 4), y=round(lugar.origem[1] / 1000, 4),
-                     angulo=round(math.atan2(lugar.eu[1], lugar.eu[0]), 6), nasce_pavimento_id=e.pavimentos[0].id, morre_pavimento_id=chega[-1].id)
-        p.lances = [el.LancePilar(x.id, perfil=perfil) for x in e.pavimentos[1:e.pavimentos.index(chega[-1]) + 1]]
+                     angulo=round(math.atan2(lugar.eu[1], lugar.eu[0]), 6), nasce_pavimento_id=do_arquivo[0].id, morre_pavimento_id=chega[-1].id)
+        p.lances = [el.LancePilar(x.id, perfil=perfil) for x in e.pavimentos[e.pavimentos.index(do_arquivo[0]) + 1:e.pavimentos.index(chega[-1]) + 1]]
         e.pilares.append(p)
         lugar.elemento_id = p.id
     eixos_dos_pilares = np.array([[p.x * 1000, p.y * 1000] for p in e.pilares]).reshape(-1, 2)
@@ -713,7 +744,7 @@ def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis:
     conta: Counter = Counter()
     for k, (lugar, perfil, marca, eixo) in sorted(enumerate(vigas), key=lambda x: (_natural(x[1][2]), x[0])):
         z = float(eixo[0][2])
-        pav = min(e.pavimentos[1:] or e.pavimentos, key=lambda p: abs(p.cota * 1000 - z))
+        pav = min(do_arquivo[1:] or do_arquivo, key=lambda p: abs(p.cota * 1000 - z))
         pontos = _ate_o_no(retas[k], eixos_dos_pilares, [r for j, r in enumerate(retas) if j != k and abs(float(vigas[j][3][0][2]) - z) < 700.0])
         conta[pav.id] += 1
         v = el.Viga(nome=f"V{conta[pav.id]}", perfil=perfil, pontos=[(round(float(a) / 1000, 4), round(float(b) / 1000, 4)) for a, b in pontos],
@@ -726,6 +757,38 @@ def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis:
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in todos.items()}
     e.detalhamentos_metalicos = [d]
     return e, lida.avisos
+
+
+MESMO_NIVEL, NIVEL_QUE_ANDOU = 0.06, 0.30          # m: até o primeiro a cota fica; até o segundo o pavimento é o mesmo, com a cota nova
+
+
+def _pavimentos(cotas, nomes: dict, antes=()):
+    """(todos os pavimentos, os do arquivo): um por cota ou, na revisão, o que já existia perto dela. Os outros de antes ficam."""
+    from estructo.modelo import Pavimento
+    if not antes:
+        lista = [Pavimento(nomes.get(round(z, 2)) or ("Topo dos blocos" if k == 0 else f"Nível {k}"), z, round(z - cotas[k - 1], 3) if k else 1.0,
+                           "Fundação" if k == 0 else "Cobertura" if k == len(cotas) - 1 else "Tipo") for k, z in enumerate(cotas)]
+        return lista, lista
+    todos = [Pavimento(p.nome, p.cota, p.pe_direito, p.tipo, p.repeticoes, p.id) for p in antes]
+    era = {p.id: (p.cota, embaixo.id if embaixo else "") for embaixo, p in zip([None, *antes], antes)}
+    par: dict[int, object] = {}
+    for d, k, i in sorted((abs(p.cota - z), k, i) for k, z in enumerate(cotas) for i, p in enumerate(todos)):
+        if d <= NIVEL_QUE_ANDOU and k not in par and not any(p is todos[i] for p in par.values()):
+            par[k] = todos[i]
+            if d > MESMO_NIVEL:
+                todos[i].cota = cotas[k]
+    usados = {p.nome for p in todos}
+    for k, z in enumerate(cotas):
+        if k not in par:
+            n = next(n for n in range(max(k, 1), len(usados) + len(cotas) + 2) if f"Nível {n}" not in usados)
+            par[k] = Pavimento(f"Nível {n}", z, 3.0, "Tipo")
+            usados.add(par[k].nome)
+            todos.append(par[k])
+    todos.sort(key=lambda p: p.cota)
+    for embaixo, p in pairwise(todos):
+        if era.get(p.id) != (p.cota, embaixo.id) or era.get(embaixo.id, (None,))[0] != embaixo.cota:
+            p.pe_direito = round(p.cota - embaixo.cota, 3)
+    return todos, [par[k] for k in range(len(cotas))]
 
 
 def _topo_do_pilar(d, lugar) -> float:

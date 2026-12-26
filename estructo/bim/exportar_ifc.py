@@ -287,7 +287,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
         elif p.tipo in ("Painel", "Fechamento"):
-            nome = f"{nome} {'chapa' if p.tipo == 'Fechamento' else 'painel'} {p.id.split(':')[-1]}"
+            nome = f"{nome} {'painel' if p.tipo == 'Painel' else 'arremate' if p.arremate else 'chapa'} {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
             nome = f"{nome} {p.id.split(':')[-1]}"
         g = guid("solido:" + p.id)

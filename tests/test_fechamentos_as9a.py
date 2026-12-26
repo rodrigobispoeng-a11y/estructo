@@ -218,7 +218,7 @@ def test_medidas_digitadas():
 
 
 def test_lista_junta_as_iguais():
-    _p, e, _t, _telha = _telhado()
+    _p, e, _t, _telha = _telhado(aba=0.0, rufo=0.0)                 # os arremates: tests/test_arremates_as9c.py
     itens, arremates, avisos = fc.lista(e)
     assert [(i.marca, i.quantidade, i.largura, i.comprimento, i.corte) for i in itens] == [("TL1-1", 30, 0.98, 6.13, "Inteira"), ("TL1-2", 2, 0.5, 6.13, "Cortada")]
     assert sum(i.massa for i in itens) == pytest.approx(2 * 15.2 * (L + 0.1) * 4.81) and avisos == [] and "Cumeeira" in arremates["TL1"]
@@ -237,7 +237,7 @@ def _fechada(s) -> float:
 def test_malha_fechada_com_o_volume_da_placa():
     """Placa plana de 1,20 × 2,40 × 0,0125 m: 0,036 m³; a chapa recortada pela janela e pelo oitão também fecha."""
     from estructo.geometria.solidos_fechamento import de_fechamentos
-    _p, e, _f, telha = _parede(aberturas=((JANELA, {}),), produto=_produto("Glasroc X 1,20 × 2,40 m", "12,5 mm"), lateral=0.0, superior=0.0)
+    _p, e, _f, telha = _parede(aberturas=((JANELA, {}),), produto=_produto("Glasroc X 1,20 × 2,40 m", "12,5 mm"), lateral=0.0, superior=0.0, rufo=0.0)
     solidos = de_fechamentos(e)[telha.id]
     assert sum(_fechada(s) for s in solidos) == pytest.approx((90.0 - 2.0) * 0.0125)
     assert max(_fechada(s) for s in solidos) == pytest.approx(0.036)
@@ -247,7 +247,7 @@ def test_malha_fechada_com_o_volume_da_placa():
 def test_telha_de_onda_fecha_para_fora(onde):
     """O volume na perpendicular do plano: área × 0,43 mm, qualquer que seja a onda."""
     from estructo.geometria.solidos_fechamento import de_fechamentos
-    _p, e, _f, telha = _parede(onde, aberturas=((JANELA, {}),) if onde is LATERAL else ())
+    _p, e, _f, telha = _parede(onde, aberturas=((JANELA, {}),) if onde is LATERAL else (), rufo=0.0)
     p, solidos = fc.paginar(e, telha), de_fechamentos(e)[telha.id]
     assert sum(_fechada(s) for s in solidos) == pytest.approx(p.area * 0.00043, rel=1e-3)
     assert max(v[2] for s in solidos for v in s.vertices) <= 7.3
@@ -255,7 +255,7 @@ def test_telha_de_onda_fecha_para_fora(onde):
 
 def test_a_cena_refaz_a_telha_com_a_terca():
     from estructo.cena3d import Cena3D, RendererNulo
-    _p, e, tercas, telha = _telhado()
+    _p, e, tercas, telha = _telhado(aba=0.0, rufo=0.0)
     cena = Cena3D(RendererNulo())
     cena.carregar(e)
     assert len(cena.por_elemento[telha.id]) == 32 and len([p for p in cena.exibidos.values() if p.elemento_id == telha.id]) == 32
@@ -273,7 +273,7 @@ def test_a_cena_refaz_a_telha_com_a_terca():
 def test_so_a_vista_tem_as_chapas():
     """Os quantitativos, os cortes e o envio ao Tekla leem `solidos.solidos_do_edificio`: a telha não vira concreto."""
     from estructo.geometria import solidos, solidos_pecas
-    _p, e, _t, telha = _telhado()
+    _p, e, _t, telha = _telhado(aba=0.0, rufo=0.0)
     assert telha.id not in solidos.solidos_do_edificio(e) and len(solidos_pecas.solidos_do_edificio(e)[telha.id]) == 32
 
 
@@ -283,7 +283,7 @@ def test_ifc_e_viewer(tmp_path):
     from estructo.bim.exportar_ifc import exportar_edificio
     from estructo.bim.viewer.informacoes import elementos
     from estructo.geometria.solidos_pecas import solidos_do_edificio
-    p, e, _t, telha = _telhado()
+    p, e, _t, telha = _telhado(aba=0.0, rufo=0.0)
     caminho = tmp_path / "galpao.ifc"
     exportar_edificio(e, str(caminho), projeto=p)
     ifc = ifcopenshell.open(str(caminho))                    # o arquivo tem de viver enquanto se leem as peças

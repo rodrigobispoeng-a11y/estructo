@@ -15,6 +15,8 @@ from estructo.colisao import viga_pre_3d as vp3
 
 CANTO = 1.0 - 1.0 / math.sqrt(2.0)
 MESMO = 1e-6
+ENTRE_CAMADAS = 2.0                 # cm, livres
+DE_TOPO = 1.0                       # cm
 
 
 def dados(capa, faixas) -> dict:
@@ -25,14 +27,14 @@ def dados(capa, faixas) -> dict:
     corpo = max((t for p in pecas for t in p.trechos), key=lambda t: t.s1 - t.s0)
     us = [u for u, _v in corpo.poligono]
     return {"viga": capa.viga_id, "pavimento": capa.pavimento_id, "cobrimento": capa.dimensionamento.parametros.cobrimento,
-            "barras": _pecas(capa, (faixas[0][0] + faixas[0][1]) / 2.0, zero),
+            "barras": _pecas(capa, (faixas[0][0] + faixas[0][1]) / 2.0, zero, capa.h_peca),
             "pecas": [{"ordem": p.ordem, "x": round(p.no_eixo[0] - zero, 6), "comprimento": round(p.comprimento, 6), "volume": round(p.volume, 6),
                        "trechos": [[t.s0, t.s1, [list(q) for q in t.poligono]] for t in p.trechos]} for p in pecas],
             "capa": [[*map(float, f)] for f in faixas], "x0": round(ent.s_inicio - zero, 6), "x1": round(ent.s_fim - zero, 6),
             "apoios": [[a.nome, round(a.s0 - zero, 6), round(a.s1 - zero, 6)] for a in ent.apoios], "largura": [min(us), max(us)]}
 
 
-def _pecas(capa, centro: float, zero: float) -> list[dict]:
+def _pecas(capa, centro: float, zero: float, junta: float) -> list[dict]:
     ent, arm, cob = capa.dimensionamento.entrada, capa.armacao, capa.dimensionamento.parametros.cobrimento
     no_eixo = {a.nome: a.centro for a in ent.apoios}
     largura = min(a.largura for a in capa.apoios)
@@ -65,10 +67,11 @@ def _pecas(capa, centro: float, zero: float) -> list[dict]:
             saida.append({"id": f"N{marca}:superior:{len(saida)}", "marca": marca, "phi": b.phi, "aco": arm.aco, "uso": "longitudinal",
                           "papel": "longitudinal", "lado": [0.0, lado, -1.0],
                           "pontos": [[round(v * 100.0, 4) for v in q] for q in _pontos(b, b.s0 - zero, b.s1 - zero, centro + u + lado * entra, z)]})
-    _afastar_do_canto([p for p in saida if p["id"] in so_no_vao], saida, centro * 100.0)
+    _afastar_do_canto([p for p in saida if p["id"] in so_no_vao], saida, centro * 100.0, junta * 100.0)
     v3._recuar_das_pernas(saida)
     for p in saida:
         p["pontos"] = [list(q) for q in p["pontos"]]                    # listas, como o arquivo do edifício as devolve
+    _separar_as_de_topo(saida)
     for g in arm.grampos_ancoragem:                                     # em U, deitado, logo abaixo da camada de cima
         marca, env = arm.marca(g), b3.diametro_envolvente(g.phi) / 1000.0
         z = min((p["pontos"][-1][2] / 100.0 - p["phi"] / 2000.0 for p in saida), default=ent.h - borda) - env / 2
@@ -81,32 +84,59 @@ def _pecas(capa, centro: float, zero: float) -> list[dict]:
     return saida
 
 
-def _afastar_do_canto(do_vao: list[dict], todas: list[dict], centro: float) -> None:
+def _env(p: dict) -> float:
+    """cm, com as nervuras."""
+    return b3.diametro_envolvente(p["phi"]) / 10.0
+
+
+def _trecho(p: dict) -> tuple[float, float]:
+    xs = [q[0] for q in p["pontos"]]
+    return min(xs), max(xs)
+
+
+def _altura(p: dict) -> float:
+    return p["pontos"][len(p["pontos"]) // 2][2]
+
+
+def _afastar_do_canto(do_vao: list[dict], todas: list[dict], centro: float, junta: float) -> None:
     """A barra que corre só no vão sai do canto (cm) quando outra corre inteira ao lado dela ali, ou quando já há duas emendadas: o canto
-    recebe uma barra e a emenda dela. Vai para dentro, até a primeira posição com folga para a vizinha e a emenda da vizinha."""
-    def env(p) -> float:
-        return b3.diametro_envolvente(p["phi"]) / 10.0
-
-    def trecho(p) -> tuple[float, float]:
-        xs = [q[0] for q in p["pontos"]]
-        return min(xs), max(xs)
-
-    for p in sorted(do_vao, key=lambda p: (trecho(p)[1] - trecho(p)[0])):              # a mais curta é a que sai
-        (a, b), y, z = trecho(p), p["pontos"][0][1], p["pontos"][-1][2]
-        ao_lado = [(o, *trecho(o)) for o in todas if o is not p and min(b, trecho(o)[1]) > max(a, trecho(o)[0]) + MESMO
-                   and abs(o["pontos"][len(o["pontos"]) // 2][2] - z) < (env(o) + env(p)) / 2]
-        no_canto = [(o, c, d) for o, c, d in ao_lado if abs(o["pontos"][0][1] - y) < (env(o) + env(p)) / 2]
+    recebe uma barra e a emenda dela. Vai para dentro, até a primeira posição com folga para a vizinha e a emenda da vizinha; sem lugar na camada, desce
+    para a seguinte, sempre acima da junta com a peça."""
+    for p in sorted(do_vao, key=lambda p: (_trecho(p)[1] - _trecho(p)[0])):            # a mais curta é a que sai
+        (a, b), y, z = _trecho(p), p["pontos"][0][1], _altura(p)
+        no_trecho = [(o, *_trecho(o)) for o in todas if o is not p and min(b, _trecho(o)[1]) > max(a, _trecho(o)[0]) + MESMO]
+        no_canto = [(o, c, d) for o, c, d in no_trecho if math.hypot(o["pontos"][0][1] - y, _altura(o) - z) < (_env(o) + _env(p)) / 2]
         inteira = any((c <= a + MESMO and d >= b - MESMO) for _o, c, d in no_canto)
         tres = any(min(b, d, f) > max(a, c, e) + MESMO for k, (_o, c, d) in enumerate(no_canto) for _q, e, f in no_canto[k + 1:])
         if not (inteira or tres):
             continue
-        for k in range(1, int(abs(y - centro) / 0.1) + 1):
-            novo = y + math.copysign(0.1 * k, centro - y)
-            if all(abs(o["pontos"][0][1] - novo) >= (env(o) + env(p)) / 2 + min(env(o), env(p)) for o, _c, _d in ao_lado) and \
-                    abs(novo - centro) >= env(p):                                       # a simétrica dela vem do outro lado
-                for q in p["pontos"]:
-                    q[1] = round(novo, 4)
+        for camada in range(3):
+            baixo = z - camada * (ENTRE_CAMADAS + _env(p))
+            if baixo - _env(p) / 2 < junta + ENTRE_CAMADAS:
                 break
+            vizinhas = [(o["pontos"][0][1], (_env(o) + _env(p)) / 2 + min(_env(o), _env(p))) for o, _c, _d in no_trecho if abs(_altura(o) - baixo) < (_env(o) + _env(p)) / 2]
+            lugares = (y + math.copysign(0.1 * k, centro - y) for k in range(int(abs(y - centro) / 0.1) + 1))
+            novo = next((v for v in lugares if abs(v - centro) >= _env(p) and all(abs(o - v) >= folga for o, folga in vizinhas)), None)
+            if novo is not None:                                                        # a simétrica dela vem do outro lado
+                for q in p["pontos"]:
+                    q[1], q[2] = round(novo, 4), round(q[2] + baixo - z, 4)
+                break
+
+
+def _separar_as_de_topo(barras: list[dict]) -> None:
+    """Duas barras em linha, uma começando onde a outra acaba: cada ponta recua até as duas não se tocarem (milímetros, na folga de corte)."""
+    for k, p in enumerate(barras):
+        for o in barras[k + 1:]:
+            if math.hypot(o["pontos"][0][1] - p["pontos"][0][1], _altura(o) - _altura(p)) >= (_env(o) + _env(p)) / 2:
+                continue
+            esq, dir_ = (p, o) if _trecho(p)[0] <= _trecho(o)[0] else (o, p)
+            fim, comeco = _trecho(esq)[1], _trecho(dir_)[0]
+            falta = (_env(o) + _env(p)) / 2 + 0.1 - (comeco - fim)
+            if falta > 0.0 and fim - comeco <= DE_TOPO:                                  # mais sobrepostas, é emenda
+                for q in esq["pontos"]:
+                    q[0] -= falta / 2 if q[0] == fim else 0.0
+                for q in dir_["pontos"]:
+                    q[0] += falta / 2 if q[0] == comeco else 0.0
 
 
 def _pontos(b, x0: float, x1: float, y: float, z: float) -> list[tuple]:

@@ -96,6 +96,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2970; 20 % continua o padrão, e o tombamento é conferido pelo método de Mast, com aviso
   - [x] PRE.11e Junta com a capa: conferir as condições do 6.3.5 antes de dispensar armadura (contra a segurança)
     Feito em 25/12/2026: D-3347; junta estreita ou com engaste leva 0,2 %, e a larga leva o cortante todo no estribo
+  - [x] PRE.11f Negativo sem barra mais curta que a ancoragem, na capa com vãos curtos e carga alta
+    Feito em 26/12/2026: D-3708
 - [x] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
   Feito em 26/12/2026: o cálculo saiu com a PRE.16c e a PRE.16e; a calculadora «Dente Gerber», com prancha e ferros em 3D, na D-3622
 - [x] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e

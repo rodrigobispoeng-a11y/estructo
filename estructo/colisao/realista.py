@@ -315,7 +315,7 @@ def engarrafar(barras, lateral, inclinacao: float = INCLINACAO_ENGARRAFAMENTO) -
         zero = (0.0, 0.0, 0.0)
         pts = []
         cursor, estado = t0, zero
-        for lo, hi, d in _emendas_juntas(lista, inclinacao):
+        for lo, hi, d in _emendas_juntas(lista, inclinacao, b.bitola / 1000.0):
             rampa = math.sqrt(sum(c * c for c in d)) * inclinacao
             if lo <= t0 + 1e-9:
                 pts.append(ponto(t0, d))
@@ -337,13 +337,13 @@ def engarrafar(barras, lateral, inclinacao: float = INCLINACAO_ENGARRAFAMENTO) -
     return barras, contatos
 
 
-def _emendas_juntas(lista, inclinacao: float) -> list[tuple]:
-    """Os trechos desviados em ordem. Dois tão próximos que a barra não chega a voltar ao eixo entre eles viram um só, com o maior dos dois
+def _emendas_juntas(lista, inclinacao: float, reto: float) -> list[tuple]:
+    """Os trechos desviados em ordem. Dois tão próximos que a barra não chega a correr `reto` (m) no eixo entre eles viram um só, com o maior dos dois
     desvios (PRE.13n: antes o eixo voltava para trás)."""
     modulo = lambda d: math.sqrt(sum(c * c for c in d))   # noqa: E731
     saida: list[tuple] = []
     for lo, hi, d in sorted(lista, key=lambda x: x[0]):
-        if saida and sum(p * q for p, q in zip(saida[-1][2], d)) > 0 and lo - modulo(d) * inclinacao < saida[-1][1] + modulo(saida[-1][2]) * inclinacao:
+        if saida and sum(p * q for p, q in zip(saida[-1][2], d)) > 0 and lo - modulo(d) * inclinacao < reto + saida[-1][1] + modulo(saida[-1][2]) * inclinacao:
             a, b, antes = saida[-1]
             saida[-1] = (a, max(b, hi), max(antes, d, key=modulo))
         else:

@@ -102,9 +102,11 @@ def test_repeticao_do_pavimento_e_viga_mudada(engastada):
 
 
 @pytest.mark.parametrize("campos", (dict(xs=(0.0, 9.0, 11.0, 18.0), q=35.0), dict(xs=(0.0, 7.0, 14.0), q=45.0, capa_alma_h=0.20), dict(xs=(0.0, 8.0), q=20.0),
-                                    dict(xs=(0.0, 6.0, 11.0, 19.0), q=35.0), dict(xs=(0.0, 7.0, 10.0, 17.0, 24.0), q=35.0)))
+                                    dict(xs=(0.0, 6.0, 11.0, 19.0), q=35.0), dict(xs=(0.0, 7.0, 10.0, 17.0, 24.0), q=35.0), dict(xs=(0.0, 3.0, 6.0, 12.0), q=45.0),
+                                    dict(xs=(0.0, 5.0, 9.0, 18.0), q=30.0), dict(xs=(0.0, 3.0, 9.0, 16.0), q=50.0), dict(xs=(0.0, 3.5, 6.0), q=50.0)))
 def test_sem_barra_atravessada(campos):
-    """Vão curto no meio, duas camadas, um vão só, duas emendas na mesma barra fina e duas barras que correm só no vão no mesmo canto."""
+    """Vão curto no meio, duas camadas, um vão só, duas emendas na mesma barra fina duas barras que correm só no vão no
+    mesmo canto e duas de topo (vãos de 3 m)."""
     docs, _avisos = detalhar.gerar(*_engastada(**campos), ("vigas",))
     c = co.do_documento(_capas(docs)[0])
     assert not _graves(c)

@@ -1728,7 +1728,7 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
     cobrem a decalada; dentro, a grossa. D-2745: a grossa começa antes de xa o que faltar para as barras dali, cada uma
     pela fração já ancorada (9.4.2.5), cobrirem a decalada; e passa ℓb do eixo de cada apoio em que as finas não somam a
     As adotada dele (cálculo ou mínima; o TQS leva essa As inteira ao apoio). Se com isso ela entra no apoio extremo,
-    vai até a ponta com o gancho calculado, sem barra fina ali. No apoio extremo a ponta fina leva o gancho calculado
+    vai até a ponta com o gancho calculado, sem barra fina ali. D-3708: a grossa reta mais curta que o próprio ℓb não sai. No apoio extremo a ponta fina leva o gancho calculado
     para φf (As,calc = As,ef) e só vale se ele ancorar; na ponta livre do balanço, a perna mínima. Escolhe a φf de menor
     massa e só troca quando a massa cai pelo menos `ESCALONAR_KG_MIN`; desfaz se a conferência (`descobertos`) achar trecho de cima sem
     cobertura fora dos que já havia."""
@@ -1791,6 +1791,14 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
             recuo = min(recuo + 0.05, lb_g)
         return x_t - dentro * recuo
 
+    def ate_a_ponta(b: BarraViga, g0: float, g1: float) -> tuple[float, float]:
+        """D-2745: dentro do apoio extremo (ou a menos de 10 cm da ponta) a grossa segue até a ponta, com o gancho que a longa tinha."""
+        if g0 < max([b.s0 + 0.10] + [ap.s1 for ap in ent.apoios if ap.s0 <= b.s0 <= ap.s1]):
+            g0 = b.s0
+        if g1 > min([b.s1 - 0.10] + [ap.s0 for ap in ent.apoios if ap.s0 <= b.s1 <= ap.s1]):
+            g1 = b.s1
+        return g0, g1
+
     def mrd_n(n: int, phi_: float) -> float | None:
         try:
             arr = dt.arranjar(n, phi_, ent.largura_das_barras(caixa / CM, False) * CM, c, phit, par.brita, par.vibrador_na(SUPERIOR))
@@ -1832,12 +1840,11 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
             lb_g = lb_face(b.phi, SUPERIOR)
             g0 = min([comeco_da_grossa(b, phi_f, xa, l0, 0)] + [x - lb_g for x in sem_as])
             g1 = max([comeco_da_grossa(b, phi_f, xb, l0, 1)] + [x + lb_g for x in sem_as])
-            # D-2745: dentro do apoio extremo (ou a menos de 10 cm da ponta) a grossa segue até a ponta, com o gancho
-            # que a longa tinha
-            if g0 < max([b.s0 + 0.10] + [ap.s1 for ap in ent.apoios if ap.s0 <= b.s0 <= ap.s1]):
-                g0 = b.s0
-            if g1 > min([b.s1 - 0.10] + [ap.s0 for ap in ent.apoios if ap.s0 <= b.s1 <= ap.s1]):
-                g1 = b.s1
+            g0, g1 = ate_a_ponta(b, g0, g1)
+            com_gancho = (g0 <= b.s0 + 1e-6 and b.gancho_e) or (g1 >= b.s1 - 1e-6 and b.gancho_d)
+            curta = g1 - g0 < lb_g - 1e-6 and not com_gancho
+            if curta:                                 # D-3708: não chega ao próprio ℓb e não trabalha; ℓb para cada lado do trecho
+                g0, g1 = ate_a_ponta(b, xa - lb_g, xb + lb_g)
             pecas = [replace(b, s0=g0, s1=g1, gancho_e=b.gancho_e if g0 <= b.s0 + 1e-6 else 0.0,
                              gancho_d=b.gancho_d if g1 >= b.s1 - 1e-6 else 0.0)]
             ancs, ok = [], True
@@ -1860,6 +1867,9 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
                 continue
             if len(pecas) == 1:
                 continue
+            if curta and not (b.gancho_e or b.gancho_d):      # D-3708: as vizinhas já cobrem o trecho; antes de tudo, as finas sozinhas, de ponta a ponta
+                inteira = replace(b, phi=phi_f, mrd_barra=cap / b.qtd)
+                opcoes.append((kg(inteira), phi_f, [inteira], cap, xa, xb, [], l0))
             opcoes.append((sum(kg(p) for p in pecas), phi_f, pecas, cap, xa, xb, ancs, l0))
         # D-2745: da mais leve para a mais pesada; a que descobre trecho novo se desfaz e entra a seguinte
         opcoes = sorted((o for o in opcoes if kg(b) - o[0] >= ESCALONAR_KG_MIN), key=lambda o: o[0])
@@ -1878,6 +1888,11 @@ def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: Param
             velho = a.rotulo.replace(f"Ø{_b(phi_f)}", f"Ø{_b(b.phi)}", 1)
             ancoragens[:] = [x for x in ancoragens if x.rotulo != velho]
             ancoragens.append(a)
+        if len(pecas) == 1:
+            comprimentos.append((f"{b.qtd} Ø{_b(phi_f)} superior, {base}", f"s = {_n(b.s0, 3)} a {_n(b.s1, 3)} m",
+                                 f"no lugar de {b.qtd} Ø{_b(b.phi)}: |Md| decalado > {_n(cap)} kN·m só de {_n(xa, 3)} a {_n(xb, 3)} m, coberto com as barras "
+                                 "vizinhas (D-3708)"))
+            continue
         comprimentos.append((f"{b.qtd} Ø{_b(b.phi)} superior, {base} (escalonado)",
                              f"s = {_n(pecas[0].s0, 3)} a {_n(pecas[0].s1, 3)} m; pontas {b.qtd} Ø{_b(phi_f)}",
                              f"|Md| decalado > {_n(cap)} kN·m (MRd de {b.qtd} Ø{_b(phi_f)}) de {_n(xa, 3)} a "

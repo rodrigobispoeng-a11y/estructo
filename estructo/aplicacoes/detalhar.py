@@ -536,12 +536,13 @@ def _arredondado(v):
 
 def assinatura_sapata(d) -> tuple:
     """O que precisa coincidir para duas sapatas saírem no mesmo detalhe: os dados da aplicação sem o nome, com os
-    pilares pela ordem (sem os ids) e as faixas na ordem dos pilares."""
+    pilares pela ordem (sem os ids) e as faixas, os perfis e as placas de base na ordem dos pilares."""
     ids = [p[0] for p in d.pilares]
     pilares = tuple(_arredondado(p[1:]) for p in d.pilares)
     faixas = tuple(_arredondado(d.faixas.get(i)) for i in ids)
-    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas")}
-    return _arredondado(resto), pilares, faixas
+    resto = {k: v for k, v in asdict(d).items() if k not in ("nome", "pilares", "faixas", "perfis", "placas")}
+    metalicos = tuple(_arredondado((d.perfis.get(i), d.placas.get(i))) for i in ids)
+    return _arredondado(resto), pilares, faixas, metalicos
 
 
 def chaves_sapatas(edificio, proc=None) -> dict[str, tuple]:

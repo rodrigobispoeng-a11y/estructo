@@ -14,6 +14,7 @@ import math
 from typing import Any
 
 from estructo.geometria import poligonos as pg
+from estructo.modelo import placas_de_base
 from estructo.modelo.conjuntos_metalicos import perfis_do_pilar, pilares_da_fundacao
 
 FYK_PADRAO = 500.0                       # MPa, CA-50 (NBR 7480), o aço das armaduras do edifício
@@ -95,7 +96,9 @@ def pilares_no_bloco(edificio, pavimento_id: str, bloco) -> tuple:
         cx, cy = pg.centroide(secao)
         saida.append(PilarNoBloco(pilar.id, cx, cy, tuple((u - cx, v - cy) for u, v in secao), 0.0,
                                   tuple(tuple((u - cx, v - cy) for u, v in (para_local(bloco, q) for q in c))
-                                        for c in perfis_do_pilar(edificio, pilar, pavimento_id))))
+                                        for c in perfis_do_pilar(edificio, pilar, pavimento_id)),
+                                  tuple(q.levar(lambda c, cx=cx, cy=cy: (para_local(bloco, c)[0] - cx, para_local(bloco, c)[1] - cy))
+                                        for q in placas_de_base.do_pilar(edificio, pilar, bloco))))
     return tuple(saida)
 
 

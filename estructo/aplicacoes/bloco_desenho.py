@@ -99,6 +99,7 @@ def pilares_planta(f, b: Bloco) -> None:
     for p in b.pilares:
         if p.perfis:                              # pilar metálico: a seção real dos perfis
             pda.na_planta(f, N_PILAR, p.contornos_dos_perfis())
+            pda.placas_na_planta(f, N_PILAR, p.placas_no_bloco())
             continue
         f.objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, anotacao=DesenhoPlanta(
             tipo="Hachura", pontos=list(p.contorno()), padrao_hachura="Sólida", cor=COR_PILAR, opacidade=1.0)))
@@ -209,8 +210,8 @@ class _Desenho:
         trechos = sorted(tr for tr in (sd.intervalo_corte(p.contorno(), eixo, v) for p in b.pilares if not p.perfis) if tr)
         # Eng. Rodrigo, 22/11/2026: nos blocos o corte leva a linha entre o pilar e o bloco (muda a regra de 21/11)
         f.prim(N_FORMA, "Polilinha", [(u0, h), (u0, 0.0), (u1, 0.0), (u1, h), (u0, h)])
-        topo = h + TOCO_MM * f.mm
         q = QUEBRA_MM * f.mm
+        topo = max(h + TOCO_MM * f.mm, pda.ponta_dos_chumbadores([x for p in b.pilares if p.perfis for x in p.placas], h, 2 * q))
         # pilar cortado pelo plano: toco com a interrupção como nas pranchas (termina nos lados, desce ao meio, sobe na
         # vertical e volta, 35 % a 65 %)
         for ta, tb in trechos:
@@ -225,7 +226,9 @@ class _Desenho:
         vistos = []
         for p in b.pilares:
             if p.perfis:                        # metálico: em vista, não cortado, e sem arranques (Eng. Rodrigo, 25/12/2026)
-                vistos += pda.no_corte(f, N_FORMA, p.contornos_dos_perfis(), eixo, h, topo, q)
+                placas = p.placas_no_bloco()
+                vistos += pda.no_corte(f, N_FORMA, p.contornos_dos_perfis(), eixo, pda.pe_do_perfil(placas, h), topo, q)
+                pda.placas_no_corte(f, N_FORMA, placas, eixo, h)
                 continue
             vs, arestas = vista_alem(p.contorno(), eixo, v)
             for wa, wb in _menos(vs, trechos):
@@ -239,6 +242,8 @@ class _Desenho:
                 for w in arestas:
                     if wa - 1e-9 <= w <= wb + 1e-9 and not any(abs(w - x) < 1e-9 for tr in trechos for x in tr):
                         f.prim(N_FORMA, "Linha", [(w, h), (w, topo)])
+        if eixo == "x":
+            pda.chamar_placas(f, N_COTA, [q for p in b.pilares if p.perfis for q in p.placas_no_bloco()], eixo, h, self.t)
         cotado = trechos or vistos
         if cotado:
             ca, cb = min(x for x, _ in cotado), max(x for _, x in cotado)

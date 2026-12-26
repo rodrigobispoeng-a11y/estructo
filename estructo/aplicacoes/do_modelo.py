@@ -65,6 +65,7 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
     própria sapata (sem `eixo_x`): no alinhamento com a viga alavanca, B e L podem trocar de direção. Q.9g4: `armadura`
     também pode ser a envoltória do motor do SapataCalc ({"malhas", "faixas", "estribos"}, a associada)."""
     from estructo.modelo import sapatas as sm
+    from estructo.modelo import placas_de_base
     from estructo.modelo.blocos import cobrimento_do_bloco
     from estructo.modelo.conjuntos_metalicos import perfis_do_pilar
     alinhar_com_viga = eixo_x is not None
@@ -85,6 +86,8 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
                for x, y in sm.secao_do_pilar(edificio, p, pavimento_id)] for p in pilares]
     perfis = {p.nome: [[(x * ex[0] + y * ex[1] - uc, x * ey[0] + y * ey[1] - vc) for x, y in c] for c in cs]
               for p in pilares if (cs := perfis_do_pilar(edificio, p, pavimento_id))}
+    placas = {p.nome: [q.levar(lambda c: (c[0] * ex[0] + c[1] * ex[1] - uc, c[0] * ey[0] + c[1] * ey[1] - vc)) for q in ps]
+              for p in pilares if (ps := placas_de_base.do_pilar(edificio, p, sapata))}
     cob = cobrimento_do_bloco(edificio, sapata)
     chanfrada = float(sapata.altura_borda) < float(sapata.altura) - 1e-9
     malhas = {}
@@ -125,7 +128,7 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
         fck=float(sapata.fck) if sapata.fck is not None else float(edificio.fck_fundacoes), malhas=malhas,
         pilares=[(p.nome, s) for p, s in zip(pilares, secoes)],
         folga=float(sapata.folga) if chanfrada else None, faixas=faixas, estribos=estribos, camada_externa=externa,
-        tqs=tqs, perfis=perfis)
+        tqs=tqs, perfis=perfis, placas=placas)
 
 
 def _extensao(pontos, direcao) -> tuple[float, float]:

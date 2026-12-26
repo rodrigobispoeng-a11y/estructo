@@ -17,7 +17,7 @@ from estructo.aco import ligacoes as lg
 from estructo.aco import ligacoes_escada as le
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.ligacoes import Conferencia
-from estructo.aco.marinheiro import RIGIDA, Modelo, _Chata, _como_na_macro, do_tubo, resolver
+from estructo.aco.marinheiro import RIGIDA, Modelo, _Chata, _como_na_macro, do_tubo, resolver, so_reprova
 from estructo.aco.materiais import GAMA_A1, PESO_ESPECIFICO, Aco, E
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
@@ -180,7 +180,7 @@ def duas_linhas(titulo: str, f: np.ndarray, L: float, entre: float, perna: float
 
 
 def parede_do_tubo(titulo: str, f: np.ndarray, s: SecaoAco, h: float, entre: float, fy: float, n: float) -> list[Conferencia]:
-    """A parede de um tubo redondo sob uma chapa em pé de `h` mm: EN 1993-1-8:2005, 7.4.2 (Tabela 7.3), com γa1. Plastificação:
+    """A parede de um tubo redondo sob uma chapa em pé de `h` mm: EN 1993-1-8:2005, 7.4.2 (Tabela 7.3), com γa1 (fonte na D-3716). Plastificação:
     N = 5·kp·fy·t0²·(1 + 0,25·η) e M = h·N; punção: (N/A + M/W)·t ≤ 2·t0·fy/√3. `n`: tensão no tubo sobre fy; o momento de lado vira binário entre
     duas linhas a `entre` mm."""
     axial, m = np.abs(f[:, 0]) + 1000 * np.abs(f[:, 5]) / entre, np.abs(f[:, 4])
@@ -190,7 +190,7 @@ def parede_do_tubo(titulo: str, f: np.ndarray, s: SecaoAco, h: float, entre: flo
 def parede_no_par(titulo: str, a: np.ndarray, b: np.ndarray, s: SecaoAco, h: float, larg: float, fy: float, n: float) -> list[Conferencia]:
     """Duas nervuras vizinhas, em linhas iguais de `a` e `b`, apertam a mesma faixa da parede: juntas, como as mesas de um perfil I de `larg` mm de
     largura (Tabela 7.4: 4 + 20·β² no lugar de 5, e M = h·N/(1 + 0,25·η)). Na punção a faixa entre as duas sai inteira, só com os dois planos de fora.
-    A D-3716 marca a analogia."""
+    A D-3716 marca a analogia, fora da faixa da tabela (β ≥ 0,4)."""
     beta, eta = min(larg / (1000 * s.h), 1.0), min(h / (1000 * s.h), 4.0)
     axial, m = np.abs(a[:, 0] + b[:, 0]), np.abs(a[:, 4] + b[:, 4])
     return [_plastifica(titulo, axial, m, s, h, 4 + 20 * beta ** 2, 1 + 0.25 * eta, fy, n), _punciona(titulo, axial, m, s, h, fy)]
@@ -354,7 +354,7 @@ def verificar(c, chapas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas:
         kl_ = kl if chave == POSTE else comp
         saida.append(PerfilVerificado(p.id, f"{c.nome}-{chave}", TIPO, p.perfil if hasattr(p, "perfil") else f"Chapa {p.descricao}", aco_, comp, (kl_, kl_), kl_, (),
                                       verificacoes=_piores(feitas_)))
-    return saida
+    return so_reprova(saida, "poste e dos montantes", falta)
 
 
 def _pe_do_montante(base: np.ndarray, s: SecaoAco, h: float, t: float, aco: Aco, fw: float) -> list[Conferencia]:

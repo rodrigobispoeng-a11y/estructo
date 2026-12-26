@@ -17,3 +17,5 @@ Pendência: AS.10d (ligação da chegada e forças da escada nos dois pisos).
   com o peso a 1,0, que governa os chumbadores. Os dois têm teste.
 
 As três rodadas acabaram e a última correção só tem os testes: o item fica aberto no roadmap até o aceite.
+- Conferência das fórmulas da parede do poste (EN 1993-1-8, 7.4.2): iguais às do guia da Tata Steel, mas sem exemplo resolvido publicado com momento ou punção. A parede do
+  poste e a do montante não dizem mais «atende»: reprovam, ou saem como não verificadas, com o número no aviso (D-3716).

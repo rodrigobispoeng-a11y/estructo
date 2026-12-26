@@ -166,7 +166,7 @@ def soltos(edificio) -> list[NoMetalico]:
     """Os guardados sem peça que passe por eles."""
     from estructo.aplicacoes.vista_de_trabalho import pecas
     ps = pecas(edificio) if edificio.nos_metalicos else []
-    return [n for n in edificio.nos_metalicos if not any(distancia(n.ponto, x.a, x.b) <= MESMO_NO for x in ps)]
+    return [n for n in edificio.nos_metalicos if not any(distancia(n.ponto, a, b) <= MESMO_NO for x in ps for a, b in zip(x.linha, x.linha[1:]))]
 
 
 def distancia(p, a, b) -> float:
@@ -183,7 +183,7 @@ def das_barras(edificio, ids) -> list[str]:
     if not any(b.id in ids for b in edificio.barras_metalicas):
         return saida
     for n in edificio.nos_metalicos:
-        chegam = {b.id for b in edificio.barras_metalicas if distancia(n.ponto, b.inicio, b.fim) <= MESMO_NO}
+        chegam = {b.id for b in edificio.barras_metalicas if math.dist(n.ponto, bm.ponto_em(b, bm.abscissa_de(b, n.ponto))) <= MESMO_NO}
         if n.id not in ids and chegam and chegam <= ids:
             saida.append(n.id)
     return saida
@@ -285,6 +285,8 @@ def mover_no(edificio, ponto, destino):
         b.inicio, b.fim = (novo(p) if vai(p) else p for p in (b.inicio, b.fim))
         if b.comprimento < bm.COMPRIMENTO_MINIMO:
             raise cm.ComandoRecusado(f"a barra {b.nome} ficaria sem comprimento")
+        if b.flecha and (erro := bm.erro_da_curva(b)):
+            raise cm.ComandoRecusado(f"{b.nome}: {erro}")
     for n in depois.nos_metalicos:
         n.ponto = novo(n.ponto) if vai(n.ponto) else n.ponto
     for p in depois.pilares:

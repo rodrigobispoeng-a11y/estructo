@@ -594,6 +594,8 @@ def porticos(barras, base, pilares=()) -> Porticos:
     escolhidas = [b for b in barras if b.id in base and math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) > 0.3 * b.comprimento]
     if not escolhidas:
         raise ConjuntoInvalido("escolha as vigas de cobertura ou os banzos superiores de um pórtico")
+    if curva := next((b for b in escolhidas if b.flecha), None):              # AS.4c, D-3507
+        raise ConjuntoInvalido(f"{curva.nome} é curva: sobre o arco, lance as barras uma a uma")
     p0 = escolhidas[0]
     d = _unitario((p0.fim[0] - p0.inicio[0], p0.fim[1] - p0.inicio[1], 0.0))
     d = d if d > (0.0, 0.0, 0.0) else tuple(-c for c in d)
@@ -604,7 +606,9 @@ def porticos(barras, base, pilares=()) -> Porticos:
         return _escalar(w, d), p[2], _escalar(w, n)
 
     def lida(b):
-        """((s, z) do pé, (s, z) do alto, posição) da barra paralela ao pórtico, ou None."""
+        """((s, z) do pé, (s, z) do alto, posição) da barra reta paralela ao pórtico, ou None."""
+        if b.flecha:
+            return None
         p, q = local(b.inicio), local(b.fim)
         if abs(p[2] - q[2]) > 0.05 or abs(p[0] - q[0]) < 0.05:
             return None

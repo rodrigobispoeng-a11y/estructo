@@ -150,6 +150,8 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} é dupla cantoneira: as ligações dela ainda não existem (D-3500)")
             if pf.perfil(self.de[i][0].nome).alturas and x.tipo not in (lm.BASE, *lm.DE_PORTICO):
                 raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: das ligações dela, já existem no modelo a placa de base, o joelho e a cumeeira (D-3504)")
+            if getattr(self.todas[i][1], "flecha", 0.0):
+                raise LigacaoInvalida(f"{self.nome(i)} é um perfil curvo: as ligações dele ainda não existem (D-3506)")
 
     def nome(self, i: str) -> str:
         return self.todas[i][1].nome

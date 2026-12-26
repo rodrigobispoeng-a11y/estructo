@@ -19,6 +19,7 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import ligacoes as lg
 from estructo.aco import numeracao as nu
 from estructo.aco import pecas_exatas as px
+from estructo.aco.peca_curva import CurvaDaPeca, da_barra
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import marcas_fixas as mf
@@ -151,11 +152,12 @@ class Conjunto:
     onde: str = ""               # AS.2: o elemento e o trecho dele, para a numeração reconhecer a peça
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
     alturas: tuple = ()          # AS.4b: na altura variável, (altura, v do meio da seção) em `s0` e em `s1`
+    curva: CurvaDaPeca | None = None         # AS.4c: a da barra calandrada, com `s` ao longo da corda
 
     @property
     def comprimento(self) -> float:
-        """Do perfil."""
-        return self.s1 - self.s0
+        """Do perfil; no curvo, o desenvolvimento do eixo."""
+        return self.s1 - self.s0 if self.curva is None else self.curva.desenvolvimento
 
     @property
     def acabado(self) -> tuple[float, float]:
@@ -260,7 +262,11 @@ class Conjunto:
         origem = (self.ponto(a + b, 0.0, 0.0), neg(es), neg(eu), ev) if k == 1 else (o, es, neg(eu), neg(ev))
         pontas = tuple(n and ((n[0], n[1], -n[2]) if k == 1 else (n[0], -n[1], -n[2])) for n in (self.pontas[::-1] if k == 1 else self.pontas))
         alturas = tuple((h, fv * c) for h, c in self.variacao)
-        return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem,
+        curva = self.curva
+        if curva is not None:
+            (s, u, v), (nu, nv) = curva.centro, curva.n
+            curva = replace(curva, centro=(fs(s), -u, fv * v), n=(-nu, fv * nv))
+        return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem, curva=curva,
                        perfil=pf.invertido(self.perfil) if k == 1 else self.perfil, alturas=alturas[::-1] if k == 1 else alturas,
                        pontas=pontas, lado=-self.lado,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
@@ -275,7 +281,8 @@ class Conjunto:
 
         def furo(f):
             return (f.eixo, n(f.s - a), n(f.u) if f.eixo != "u" else 0.0, n(f.v) if f.eixo != "v" else 0.0, f.d)
-        return (self.elemento, self.funcao, self.perfil, tuple(n(x) for h, c in self.variacao for x in (h, c - self.variacao[0][1])), self.aco,
+        curva = () if self.curva is None else (round(self.curva.raio), round(self.curva.desenvolvimento), *(round(x, 3) + 0.0 for x in self.curva.n))
+        return (self.elemento, self.funcao, self.perfil, curva, tuple(n(x) for h, c in self.variacao for x in (h, c - self.variacao[0][1])), self.aco,
                 n(self.s0 - a), n(self.s1 - a),
                 tuple(sorted((p.prefixo, *(n(x - a) for x in p.caixa[:2]), *map(n, p.caixa[2:]), round(p.chapa.t, 1), p.aco,
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
@@ -286,7 +293,8 @@ class Conjunto:
     @property
     def forma(self) -> tuple:
         """Igual nas peças que saem do mesmo desenho, em qualquer das posições em que se montam."""
-        return min(self._virado(k)._chave() for k in ((0, 1, 2) if self.variacao else (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0))))
+        vira = self.variacao or self.curva is not None and pf.perfil(self.perfil).forma in ("I", *pf.FECHADAS)      # a seção volta sobre ela mesma
+        return min(self._virado(k)._chave() for k in ((0, 1, 2) if vira else (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0))))
 
 
 def _sobra(n, k: int, secao, cheia: float = 0.0, altura: float = 0.0, dh: float = 0.0, dc: float = 0.0) -> float:
@@ -1048,6 +1056,10 @@ class _Montador:
     def _pedacos(self, b) -> list[Conjunto]:
         """A barra como as ligações do modelo a cortam: um conjunto por pedaço."""
         from estructo.geometria.solidos_metalicos import trechos_da_barra
+        if b.flecha:                                         # AS.4c: sem ligações ainda (D-3506), de eixo a eixo
+            curva, origem = da_barra(b)
+            s0, s1 = curva.extremos([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(b.perfil))])
+            return [Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), s0, s1, funcao=b.funcao, eixo_a_eixo=True, origem=origem, curva=curva)]
         x = self.ligadas.get(b.id)
         return [self._cortado(BARRA, b, t, x, b.angulo, b.funcao) for t in trechos_da_barra(b, x)]
 

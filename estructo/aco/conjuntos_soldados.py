@@ -49,6 +49,8 @@ def faces_dos_componentes(c) -> list[tuple[str, list[np.ndarray], float]]:
 def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], list[tuple[int, np.ndarray]]]:
     p = pf.perfil(c.perfil)
     secao, vazio = ([(u * 1000, v * 1000) for u, v in q] for q in (contorno_m, vazio_m))
+    if c.curva is not None:                                  # AS.4c
+        return c.curva.faces(secao, vazio)
     inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]          # a ponta inclinada passa por ela, também no perfil solto do composto
     ss = sorted({c.s0, c.s1, *(x for r in c.recortes for x in r[:2] if c.s0 < x < c.s1)})
     faces, vazios = [], []
@@ -167,6 +169,7 @@ class _Parte:
     espessura: float = 0.0
     dono: str = ""                                   # id da peça do modelo
     vazios: list = field(default_factory=list)       # [(índice da face, contorno)], da peça lida
+    curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -185,7 +188,7 @@ def _do_conjunto(c) -> list[_Parte]:
         return R @ np.array([f.s, f.u, f.v]) + T, R @ np.array(c.direcao_do_furo(f)), f.d
     faces, vazios = corpo_do_perfil(c)
     saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces], [furo(f) for f in c.furos], dono=c.elemento_id,
-                    vazios=[(k, a @ R.T + T) for k, a in vazios])]
+                    vazios=[(k, a @ R.T + T) for k, a in vazios], curva=None if c.curva is None else (c.curva, T, R))]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))
@@ -272,7 +275,11 @@ class Soldado:
                 chapas.append((q, x.chapa))
         g = px.Geometria(pd.PecaDetalhada("", self.elemento, partes, []), medir=False)
         g.chapas = chapas
-        g.perfis = [(q, px.perfil(q)) for q in partes if q.tipo == pd.PERFIL]
+        perfis = [(q, x) for q, x in zip(partes, self.partes) if q.tipo == pd.PERFIL]
+        g.perfis = [(q, px.perfil(q) if x.curva is None else replace(px.perfil(q), comprimento=x.curva[0].desenvolvimento)) for q, x in perfis]
+        if self.partes[0].curva is not None:
+            curva, T, R = self.partes[0].curva
+            g.curva = curva.noutros_eixos(T, R, self.origem, self.R)
         return g
 
 

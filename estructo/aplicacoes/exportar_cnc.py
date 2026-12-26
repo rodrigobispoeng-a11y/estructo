@@ -29,6 +29,7 @@ from estructo.modelo import perfis_metalicos as pf
 NC, DXF, LISTA = "nc", "dxf", "lista"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
 EIXO_A_EIXO = "o comprimento é o de eixo a eixo, não o de fabricação"
+CURVA = "perfil curvo: o arquivo só descreve a peça reta; corte pelo desenvolvimento da prancha e calandre (D-3506)"
 
 
 @dataclass(frozen=True)
@@ -116,7 +117,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         for k, (marca, nome, aco, comprimento, corpo) in enumerate(barras):
             nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[replace(conjunto, principal=not k)])
             if m.peca.eixo_a_eixo:
-                nova.avisos.append(EIXO_A_EIXO)
+                nova.avisos.append(CURVA if m.peca.curva is not None and marca == m.marca else EIXO_A_EIXO)
             else:
                 try:
                     if pf.medidas_do_variavel(nome):         # AS.4e: solda-se de três chapas, e são elas que se cortam

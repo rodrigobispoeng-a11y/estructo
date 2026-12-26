@@ -20,6 +20,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria.solidos import (COR_ACO, Prisma, _desnivel_auxiliar, deslocamento_do_centroide, eixo_no_centroide,
                                         faixas_da_polilinha, solidos_do_pilar)
 
+PEDACOS_DO_ARCO = 16     # no mínimo, na peça curva do 3D (AS.4c)
 SOBRA = 0.02             # m: pedaço menor que isto entre dois apoios não é barra
 ESTICA = 1.50            # m que a barra ou o pilar cresce até o corte de uma ligação: o pilar do joelho sobe até a mesa de cima da viga (AS.4h)
 ALCANCE = 0.50           # m em volta do eixo: o que muda ali pode mudar a ponta da barra
@@ -169,17 +170,33 @@ class Trecho:
 
 def eixos_do_trecho(barra, t: Trecho) -> tuple:
     """Os eixos locais do trecho. Na altura variável são os da linha lançada: as seções ficam no esquadro dela, e o eixo de `a` a `b`, inclinado,
-    só diz onde está o meio de cada uma."""
-    from estructo.modelo.barras_metalicas import eixos_locais
+    só diz onde está o meio de cada uma. No perfil curvo são os da seção do meio do trecho."""
+    from estructo.modelo.barras_metalicas import arco_montado, eixos_locais
+    if (arco := arco_montado(barra)) is not None:
+        return _eixos_no_arco(barra, arco, arco.a0 + arco.abertura * (t.t0 + t.t1) / 2)
     from estructo.modelo.perfis_metalicos import perfil
     return eixos_locais(barra.inicio, barra.fim, barra.angulo) if perfil(barra.perfil).alturas else eixos_locais(t.a, t.b, barra.angulo)
 
 
+def _eixos_no_arco(barra, arco, a: float) -> tuple:
+    from estructo.modelo.barras_metalicas import eixos_locais
+    return tuple(arco.girar(e, a) for e in eixos_locais(barra.inicio, barra.fim, barra.angulo))
+
+
+def _trechos_do_arco(arco, n: int) -> list[Trecho]:
+    """AS.4c: os `n` trechos retos entre pontos do arco, cortados no raio que os separa."""
+    angulos = [arco.a0 + arco.abertura * k / n for k in range(n + 1)]
+    pontos, normais = [arco.ponto(a) for a in angulos], [arco.girar(arco.x, a) for a in angulos]
+    return [Trecho(pontos[k], pontos[k + 1], normais[k], normais[k + 1], k / n, (k + 1) / n) for k in range(n)]
+
+
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
     """A barra inteira, na posição dela em relação à linha (MET.32), ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem
-    o que as ligações cortam (MET.28)."""
-    from estructo.modelo.barras_metalicas import eixo_montado, eixos_locais
+    o que as ligações cortam (MET.28). O perfil curvo, em trechos retos: as ligações dele ainda não existem (D-3506)."""
+    from estructo.modelo.barras_metalicas import arco_montado, eixo_montado, eixos_locais, pedacos
     from estructo.modelo.perfis_metalicos import catalogo
+    if (arco := arco_montado(barra)) is not None:
+        return _trechos_do_arco(arco, pedacos(arco.abertura, 8))
     a, b = (np.array(p, float) for p in eixo_montado(barra))
     if x is not None and x.desvios:
         a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
@@ -251,6 +268,8 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     if p.alturas:                                            # a volta do contorno é a mesma em qualquer altura
         area = _reta(na_altura(p, 0.5))[4]
     pav = bm.pavimento_da_barra(edificio, barra)
+    if (arco := bm.arco_montado(barra)) is not None:
+        return [_no_arco(barra, arco, pav, _reta(p))]
     saida = []
     for k, t in enumerate(trechos_da_barra(barra, (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)), 1):
         x, largura, altura = eixos_do_trecho(barra, t)
@@ -268,6 +287,50 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
                                  vertices=vertices, triangulos=faces if direto else ao_contrario, arestas=arestas, cor=COR_ACO,
                                  volume_exato=_area_media(p, t, area) * float(np.dot(np.subtract(t.b, t.a), x)), nome=barra.nome))
     return saida
+
+
+def _no_arco(barra, arco, pav: str, reta) -> Prisma:
+    """AS.4c: a seção varrida no arco, numa malha só. O volume é o do teorema de Pappus."""
+    from estructo.geometria.solidos import SolidoMalha
+    from estructo.modelo import barras_metalicas as bm
+    secao, faces, ao_contrario, arestas, area = reta
+    n, m = len(secao), bm.pedacos(arco.abertura, PEDACOS_DO_ARCO)
+    aneis = []
+    for k in range(m + 1):
+        a = arco.a0 + arco.abertura * k / m
+        _x, largura, altura = _eixos_no_arco(barra, arco, a)
+        aneis.append(np.array(arco.ponto(a)) + secao @ np.array([largura, altura], float))
+    x, largura, altura = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
+    direto = sum(p * q for p, q in zip(bm._vetorial(largura, altura), x)) > 0.0
+
+    def ao_longo(q, k: int) -> tuple:
+        return tuple(i + k * n for i in q)
+    triangulos, linhas = [], []
+    for origem, destino in ((faces if direto else ao_contrario, triangulos), (arestas, linhas)):
+        for q in origem:                                     # a tampa ou o anel do começo, o do fim e o que corre entre os dois
+            fim = min(q) >= n
+            destino += [ao_longo(q, m - 1)] if fim else [q] if max(q) < n else [ao_longo(q, k) for k in range(m)]
+    vertices = tuple(map(tuple, np.concatenate(aneis).tolist()))
+    zs = [v[2] for v in vertices]
+    g = np.array(_centro_de_area(secao, faces)) @ np.array([largura, altura], float)
+    return SolidoMalha(f"{barra.id}:{pav}:1", barra.id, "Barra metálica", pav, 1, _silhueta_do_arco(aneis), (), min(zs), max(zs),
+                       vertices=vertices, triangulos=tuple(triangulos), arestas=tuple(linhas), cor=COR_ACO,
+                       volume_exato=area * (arco.raio + float(g @ np.array(arco.n))) * arco.abertura, nome=barra.nome)
+
+
+def _centro_de_area(secao, faces) -> tuple[float, float]:
+    """Do contorno de fora: o vazio dos tubos e dos caixões tem o mesmo centro."""
+    tampa = np.array([q for q in faces if max(q) < len(secao)])
+    a, b, c = (secao[tampa[:, k]] for k in range(3))
+    areas = np.abs((b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0])
+    return tuple((((a + b + c) / 3 * areas[:, None]).sum(0) / areas.sum()).tolist())
+
+
+def _silhueta_do_arco(aneis) -> tuple:
+    """A sombra em planta: a união das dos trechos."""
+    import shapely
+    q = shapely.union_all([shapely.multipoints(np.vstack(par)[:, :2]).convex_hull for par in zip(aneis, aneis[1:])]).buffer(0)
+    return tuple(q.exterior.coords)[:-1][::-1] if q.geom_type == "Polygon" and not q.is_empty else _silhueta(np.vstack(aneis).tolist())
 
 
 def _area_media(p, t: Trecho, area: float) -> float:

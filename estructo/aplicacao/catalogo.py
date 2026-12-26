@@ -1289,6 +1289,14 @@ def numerar_pecas(edificio, do_zero: bool = False):
     return np.numerar(edificio, _criterios_da_sessao(), do_zero)
 
 
+@registrar("trocar_marca", MODELAGEM, "Troca à mão a marca `marca` de uma peça de aço por `nova`, na obra já numerada. `chapa`: a marca é de uma chapa. O nome "
+           "antigo não se usa em outra peça.")
+def trocar_marca(edificio, marca: str, nova: str, chapa: bool = False):
+    from estructo.aplicacoes import numerar_pecas as np
+    from estructo.modelo.marcas_fixas import CHAPA, PECA
+    return np.trocar_marca(edificio, CHAPA if chapa else PECA, marca, nova, _criterios_da_sessao())
+
+
 @registrar("escolher_peca_principal", MODELAGEM, "A peça `id` passa a ser a principal do conjunto soldado dela, e a igual a ela nos conjuntos de mesma marca: dá a "
            "função, a marca e a posição do desenho.")
 def escolher_peca_principal(edificio, id: str):

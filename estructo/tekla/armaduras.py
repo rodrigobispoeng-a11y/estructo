@@ -11,6 +11,7 @@ import json
 import math
 from collections import defaultdict
 
+from estructo.colisao.barra3d import ACO_LISO
 from estructo.colisao.pilar_pre_3d import BAINHA
 from estructo.desenho.barra import pino_minimo
 from estructo.tekla.simular import leitura
@@ -132,6 +133,12 @@ class _Aco:
         return self.vistos[chave]
 
     def _achar(self, aco, bitola):
+        if aco == ACO_LISO:                              # PRE.23d: a alça de içamento
+            iguais = [q for q in self.itens if _numero(q["bitola"]) == round(bitola, 1) and ACO_LISO in q["aco"].upper()]
+            if self.itens and not iguais:
+                self.faltam.add(f"{ACO_LISO} Ø{bitola:g}")
+                return None
+            return (iguais[0]["aco"], iguais[0]["bitola"]) if iguais else (ACO_LISO, f"{bitola:g}")
         classe = "".join(c for c in aco if c.isdigit())[:2]
         if not self.itens:
             return f"CA-{classe}", f"{bitola:g}"

@@ -200,3 +200,12 @@ def test_balanco_segue_o_perfil_do_vao_vizinho():
     c = next(q for q in v.pecas if q.rotulo == "TR1-2").continua
     assert [s.nome for s in c.por_vao(secao(UE), secao(GROSSO))] == [GROSSO, GROSSO, UE, GROSSO, GROSSO]
     assert all(q.verificado for q in v.resultado().perfis if q.tipo == "Terça")
+
+
+def test_fabricacao_e_pecas_com_o_perfil_de_cada_vao():
+    from estructo.aco import fabricacao as fb
+    from estructo.geometria import pecas_de_aco as pa
+    _p, e, t = _sobre_postes(TRES, chapa_extremo=4.75)
+    pecas = [x for m in fb.fabricacao(e).barras for x in m.pecas if x.elemento_id == t.id]
+    assert sorted((round((x.s1 - x.s0) / 1000, 2), x.perfil) for x in pecas) == [(6.6, GROSSO), (6.6, GROSSO), (7.2, UE)]
+    assert sorted(x.nome for x in pa.prismas(e, ids={t.id})) == sorted([GROSSO, GROSSO, UE])

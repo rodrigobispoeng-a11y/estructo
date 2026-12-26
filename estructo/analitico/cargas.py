@@ -54,6 +54,7 @@ from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
@@ -104,7 +105,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
                                          [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
                                          + aberturas[laje.id], r.nome, laje.id,
                                          _larguras_da_malha(projeto, edificio, snap, r, barras),
-                                         direcoes=1 if r.tipo == "Alveolar" else 2)
+                                         direcoes=1 if r.tipo in LAJES_DE_PAINEIS else 2)
         diag += avisos
         uni_tqs = nervurada_uni_tqs(snap, r, barras)
         if uni_tqs:                                            # D-2550: PP e demais casos pela largura da seção

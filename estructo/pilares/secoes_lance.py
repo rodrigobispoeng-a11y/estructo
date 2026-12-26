@@ -46,8 +46,9 @@ from estructo.pilares.esbeltez import (
     lambda_1,
     momento_minimo,
 )
+from estructo.pilares.fluencia import momento_com_fluencia
 from estructo.pilares.obliqua import METODOS, DirecaoPilar, md_tot_direcao
-from estructo.pilares.pilar_padrao import LAMBDA_MAX_APROXIMADOS, ForaDoDominio
+from estructo.pilares.pilar_padrao import LAMBDA_MAX_ACOPLADO, LAMBDA_MAX_APROXIMADOS, ForaDoDominio, secante_nm1r
 
 FLUENCIA_PHI_PADRAO = 2.5      # D-1842: φ(t∞, t0) da Tabela 8.1 (C20 a C45, U = 55 %, 2Ac/u = 20 cm, t0 = 30 dias)
 
@@ -57,11 +58,16 @@ FLUENCIA_PHI_PADRAO = 2.5      # D-1842: φ(t∞, t0) da Tabela 8.1 (C20 a C45, 
 MALHA_LANCE_ESBELTO = {"n_elementos": 8, "passos": 5, "tol": 1e-8}
 
 
+def maior_esbeltez(lance) -> float:
+    """O maior λ = ℓe/i das duas direções, com a seção bruta (15.8.2)."""
+    a, ixx, iyy, _hy, _hx = _propriedades(lance.secao)
+    return max(lance.le_x / math.sqrt(ixx / a), lance.le_y / math.sqrt(iyy / a))
+
+
 def esbelto(lance) -> bool:
     """D-1842: alguma direção do lance com λ > 90 (λ = ℓe/i com a seção bruta, 15.8.2)."""
     try:
-        a, ixx, iyy, _hy, _hx = _propriedades(lance.secao)
-        return max(lance.le_x / math.sqrt(ixx / a), lance.le_y / math.sqrt(iyy / a)) > LAMBDA_MAX_APROXIMADOS
+        return maior_esbeltez(lance) > LAMBDA_MAX_APROXIMADOS
     except (AttributeError, ValueError, ZeroDivisionError):
         return False
 
@@ -292,7 +298,7 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                                 fluencia_phi: float = FLUENCIA_PHI_PADRAO,
                                 metodo_geral_tqs: tuple[bool, bool] = (False, False), n_da_base: bool = False,
                                 envoltoria_com_2a_ordem: bool = False,
-                                fator_as_tracao: float = 1.0):
+                                fator_as_tracao: float = 1.0, esbelto_nm1r: bool = False):
     """Seções de verificação de todas as combinações de ELU do `lance` (`contrato.LancePilar`) com a 2ª ordem
     local pelo pilar-padrão (`metodo` do `obliqua`), e a combinação que governa cada seção.
 
@@ -328,9 +334,13 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     dispensam, como o TQS Pilar (PARTEPL.LST, carregamentos «COMB (0)»). Não: segue a dispensa da combinação.
     `fator_as_tracao` (D-3131, critério `pilares_fator_as_tracao`): multiplicador do As nas combinações de tração, com o
     momento mínimo delas (`tracao.secoes_na_tracao`), como o TQS Pilar; 1 = só o equilíbrio da seção.
+    `esbelto_nm1r` (D-3510, critério `pilares_esbeltos_nm1r`): com 90 < λ ≤ 140 o lance fica no pilar-padrão, como no TQS
+    Pilar: a direção esbelta pelo N-M-1/r com a rigidez secante (`pilar_padrao.secante_nm1r`), com a fluência da 15.8.4
+    somada ao M1 real da combinação (`fluencia.momento_com_fluencia`, D-3511) e sem fluência no M1d,mín da envoltória
+    mínima; a outra direção pelo `metodo`. Não: o método geral da D-1842/D-2021. Acima de 140, sempre ele.
     Devolve (secoes, ResultadoLance | None)."""
     from estructo.pilares.tracao import secoes_na_tracao
-    if not circular and esbelto(lance):
+    if not circular and esbelto(lance) and not (esbelto_nm1r and maior_esbeltez(lance) <= LAMBDA_MAX_ACOPLADO + 1e-9):
         secoes, _ = metodo_geral_do_lance_esbelto(
             lance, esforcos, rotacao, gama_f3=gama_f3, m1d_min_coef=m1d_min_coef, n_pontos_envoltoria=n_pontos_envoltoria,
             verificar=False, fluencia_phi=fluencia_phi, minimo_so_envoltoria=minimo_so_envoltoria,
@@ -352,6 +362,7 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
     fcd = secao.concreto.fcd
     por_comb: dict[str, dict[str, object]] = {}
     cotas: dict[str, dict[str, float]] = {}
+    n_qp: dict[str, float] = {}
     for e in esforcos:
         if e.estado_limite != "ELU" or e.lance != lance.id:
             continue
@@ -360,6 +371,8 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
             raise ValueError(f"{lance.id}: estação {e.estacao} repetida na combinação {e.combinacao}")
         d[e.estacao] = e.no_nucleo(rotacao)
         cotas.setdefault(e.combinacao, {})[e.estacao] = e.cota
+        if e.n_qp is not None:                   # D-3511: o maior N quase permanente das estações
+            n_qp[e.combinacao] = max(n_qp.get(e.combinacao, 0.0), e.n_qp)
     secoes = []
     for comb, d in por_comb.items():
         if TOPO not in d or BASE not in d:
@@ -398,6 +411,14 @@ def analisar_lance_pilar_padrao(lance, esforcos, rotacao: float, *, metodo: str,
                 if intermediaria_alfa_b:          # D-1760: 1ª ordem equivalente da 15.8.2 (αb·M1d,A)
                     md_meio = esb.alfa_b * m1d_a
                 minima_com_2a = envoltoria_com_2a_ordem and esb.lam >= lambda_1(esb.m1d_min / nd / h, 1.0)     # D-3019
+            elif esbelto_nm1r and esb.lam > LAMBDA_MAX_APROXIMADOS:                  # D-3510
+                m1 = momento_com_fluencia(m1=esb.alfa_b * m1d_a, nd=nd, n_qp=n_qp.get(comb), phi=fluencia_phi,
+                                          fck=secao.concreto.fck, ic=inercia, le=le)
+                sec = {"nd": nd, "beta": beta_pos, "le": le, "lam": esb.lam, "gama_f3": gama_f3}
+                meio = secante_nm1r(secao, m1=m1, **sec).md_tot
+                md, md_meio = max(meio, m1d_a), (meio if intermediaria_alfa_b else None)
+                md_min = secante_nm1r(secao, m1=momento_minimo(nd, h, m1d_min_coef), **sec).md_tot
+                minima_com_2a = False                # já está no `md_min`
             else:
                 dp = DirecaoPilar(h=h, le=le, lam=esb.lam, alfa_b=esb.alfa_b, m1d_a=m1d_a, m_topo=m_t,
                                   m_base=m_b)

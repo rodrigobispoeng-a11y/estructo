@@ -85,6 +85,7 @@ class Parametro:
     perfil: bool = False
     se: tuple[tuple[str, tuple], ...] = ()    # só vale com estes valores nos outros
     ajuda: str = ""
+    automatico: bool = False                  # MET.28: vazio (None; zero nos inteiros) deixa a macro escolher
 
     @property
     def inteiro(self) -> bool:

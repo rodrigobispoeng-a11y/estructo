@@ -3,6 +3,7 @@ O pilar fica no eixo Z, com as mesas voltadas para ±X, ou para ±Y quando a vig
 chega pelo lado +X, com o meio da altura em Z = 0. Na placa de base, o concreto fica embaixo de Z = 0. Parâmetros em mm, geometria do modelo em m."""
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
@@ -32,11 +33,12 @@ TOPO, CHAPA_SIMPLES, SOLDADA, EMENDA_TOPO, EMENDA_TALAS = "topo", "simples", "so
 CANTONEIRAS, BASE, TRELICA = "cantoneiras", "base", "trelica"
 CHAPAS_DE_MESA = "chapas_de_mesa"                          # montada em `ligacao_mesas` (MET.14i, D-3352)
 CRUZAMENTO = "cruzamento"                                   # montado em `ligacao_contravento` (MET.14j, D-3354)
+CONTORNO = "contorno"                                       # idem: a chapa horizontal entre duas vigas, em volta do pilar (MET.14j2, D-4021)
 ASSENTO, SOBRE = "assento", "sobre"                           # montados em `ligacao_assento` (MET.14k, D-3357)
 JOELHO, CUMEEIRA = "joelho", "cumeeira"                      # montados em `ligacao_portico` (MET.14h, D-3350)
-COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CHAPAS_DE_MESA, ASSENTO, SOBRE)
+COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CHAPAS_DE_MESA, ASSENTO, SOBRE, CONTORNO)
 SEM_VIGA = (BASE, TRELICA, CRUZAMENTO)
-SO_BARRAS = (TRELICA, CRUZAMENTO)                           # os esforços são a normal de cada barra
+SO_BARRAS = (TRELICA, CRUZAMENTO, CONTORNO)                           # os esforços são a normal de cada barra
 DE_PORTICO = (JOELHO, CUMEEIRA)
 DE_ALTURA_VARIAVEL = (JOELHO, CUMEEIRA, BASE)
 CONE_MAXIMO = 0.27                                          # m/m, 15° entre as mesas: mais que isso é engano de comprimento (D-3691)
@@ -66,6 +68,7 @@ TIPOS = {
     BASE: "Placa de base com chumbadores",
     TRELICA: "Nó de treliça com chapa",
     CRUZAMENTO: "Cruzamento de contraventamento em X",
+    CONTORNO: "Contraventamento horizontal, chapa em volta do pilar",
     JOELHO: "Joelho de pórtico, com mísula",
     CUMEEIRA: "Cumeeira ou viga quebrada",
 }
@@ -294,8 +297,9 @@ def _apoiar(p: Parametros, g: Ligacao) -> float:
     elif p.outra is not None:
         h = max(h, p.outra.viga.secao.h + 2 * abs(altura_da_outra(p)))
     H = max(h + 2 * 1.25 * s.h, 0.0 if p.apoio == VIGA else 4 * s.h) / 2
-    if p.contra is not None:
-        H = max(H, ligacao_contravento().altura(p) + 1.25 * s.h)
+    for q, dz in ((p, 0.0), *([(replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar), abs(altura_da_outra(p)))] if p.outra is not None else [])):
+        if q.contra is not None:
+            H = max(H, ligacao_contravento().altura(q) + dz + 1.25 * s.h)
     if p.tipo == ASSENTO:
         H = max(H, ligacao_assento().altura_abaixo(p) + 1.25 * s.h)
     if p.apoio == MESA:
@@ -534,11 +538,12 @@ def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float | No
     """`p` com a viga do outro lado. A ligação dela é a mesma, quando o perfil e a altura são os mesmos; senão, a usual da viga, com os parafusos que
     atravessam a alma do apoio no lugar dos de `p`. Dos de `p` saem as filas que bateriam nas mesas da outra viga."""
     viga, desnivel = viga or p.viga, p.desnivel if desnivel is None else desnivel
-    casos, igual = {c: (0.0,) * 6 for c in p.casos}, viga.secao == p.viga.secao and desnivel == p.desnivel
+    casos, igual = {c: (0.0,) * (6 + len(p.diagonais)) for c in p.casos}, viga.secao == p.viga.secao and desnivel == p.desnivel
     p = replace(p, outra=None, enrijecedores=0.0 if p.apoio == ALMA else p.enrijecedores)
     if igual:
-        o = replace(p, viga=viga, distancia=None, furos=replace(p.furos, posicoes=list(p.furos.posicoes)), furos_mesa=replace(p.furos_mesa, posicoes=list(p.furos_mesa.posicoes)), mesas=p.mesas and replace(p.mesas))
+        o = replace(p, viga=viga, distancia=None, furos=replace(p.furos, posicoes=list(p.furos.posicoes)), furos_mesa=replace(p.furos_mesa, posicoes=list(p.furos_mesa.posicoes)), mesas=p.mesas and replace(p.mesas), contra=copy.deepcopy(p.contra), diagonais=copy.deepcopy(p.diagonais))
     else:
+        casos = {c: (0.0,) * 6 for c in casos}              # o contraventamento de lá se sugere à parte
         na_alma = p.apoio != MESA and p.tipo in (TOPO, CANTONEIRAS)
         o = sugerir(p.tipo, viga, p.pilar, (p.furos_mesa if p.tipo == CANTONEIRAS else p.furos).d if na_alma else 22.2, None, p.apoio, desnivel, p.dentro, p.mesas)
         o.enrijecedores = p.enrijecedores and o.enrijecedores
@@ -743,11 +748,8 @@ def montar(p: Parametros) -> Ligacao:
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
                 BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico, CHAPAS_DE_MESA: ligacao_mesas().montar,
                 ASSENTO: ligacao_assento().montar_assento, SOBRE: ligacao_assento().montar_sobre,
-                CRUZAMENTO: ligacao_contravento().montar_cruzamento}[p.tipo]
-    no_canto = p.contra is not None and p.tipo != CRUZAMENTO
-    montador(replace(p, casos={c: tuple(v[:6]) for c, v in p.casos.items()}) if no_canto else p, g)
-    if no_canto:
-        ligacao_contravento().por(p, g)
+                CRUZAMENTO: ligacao_contravento().montar_cruzamento, CONTORNO: ligacao_contravento().montar_contorno}[p.tipo]
+    _com_o_contravento(p, g, montador)
     if p.outra is not None:
         _outro_lado(p, g, montador)
     if p.reforco > 0:
@@ -759,6 +761,14 @@ def montar(p: Parametros) -> Ligacao:
         ligacao_livres.aplicar(p, g)
     lm.acertar_gargantas(g)
     return g
+
+
+def _com_o_contravento(p: Parametros, g: Ligacao, montador) -> None:
+    """A ligação de um lado e, no canto dela, as chapas de nó das diagonais."""
+    no_canto = p.contra is not None and p.tipo not in SO_BARRAS
+    montador(replace(p, casos={c: tuple(v[:6]) for c, v in p.casos.items()}) if no_canto else p, g)
+    if no_canto:
+        ligacao_contravento().por(p, g)
 
 
 def _conferir_a_altura(p: Parametros) -> None:
@@ -798,29 +808,35 @@ def _conferir_a_outra(p: Parametros) -> None:
 def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     """A segunda viga e a ligação dela: montadas como as da primeira e giradas 180° em volta do eixo vertical, com o apoio em comum. Na alma do apoio, os
     parafusos que coincidem viram um só, que atravessa as chapas dos dois lados."""
-    casos = {c: p.outra.casos.get(c, (0.0,) * 6) for c in p.casos}
+    casos = {c: p.outra.casos.get(c, (0.0,) * (6 + len(p.outra.diagonais) * (p.outra.contra is not None))) for c in p.casos}
     o = replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, casos=casos, outra=None, viga=replace(p.outra.viga, nome=p.viga.nome))
     b = Ligacao(casos=g.casos)
     try:
-        montador(o, b)
+        _com_o_contravento(o, b, montador)
     except LigacaoInvalida as erro:
         raise LigacaoInvalida(f"do outro lado: {erro}") from erro
     dz, gira = altura_da_outra(p) * Z, np.diag([-1.0, -1.0, 1.0])
     do_apoio = {q.nome for q in b.pecas if q.barra == p.pilar.nome}
     da_viga = lambda barra: p.viga.nome + OUTRO if barra == p.viga.nome else barra and barra + OUTRO  # noqa: E731
-    novo = {q.nome: q.nome if q.nome in do_apoio else da_viga(q.barra) + q.nome[len(q.barra):] if q.barra == p.viga.nome else q.nome + OUTRO for q in b.pecas}
+    dona = lambda q: next((x for x in (p.viga.nome, *b.contraventos) if q.barra == x or x in b.contraventos and q.nome.startswith(f"{x} ")), "")  # noqa: E731
+    novo = {q.nome: q.nome if q.nome in do_apoio else dona(q) + OUTRO + q.nome[len(dona(q)):] if dona(q) else q.nome + OUTRO for q in b.pecas}
     if p.apoio == MESA:                                     # a mesa ligada de uma viga é a de trás da outra
         de_ca, de_la = (f"{p.pilar.nome} {m}" for m in MESAS_DO_PILAR)
         novo[de_ca], novo[de_la] = de_la, de_ca
     comuns = _enrijecedores_em_comum(p, g, b, float(dz[2]))
     leva = lambda x: x @ gira + dz  # noqa: E731
     g.pecas += [replace(q, nome=novo[q.nome], poligonos=[leva(a) for a in q.poligonos], barra=da_viga(q.barra)) for q in b.pecas if q.nome not in do_apoio | comuns]
-    g.soldas += [replace(q, nome=f"Outro lado: {q.nome}", de=novo[q.de], na=novo[q.na], a=leva(q.a), b=leva(q.b), lado=q.lado @ gira, media=_media_da_solda(o.viga))
+    g.soldas += [replace(q, nome=f"Outro lado: {q.nome}", de=novo[q.de], na=novo[q.na], a=leva(q.a), b=leva(q.b), lado=q.lado @ gira, media=q.media or _media_da_solda(o.viga))
                  for q in b.soldas if q.de not in comuns]
     g.contatos += [(novo[x], novo[y]) for x, y in b.contatos]
     g.extremos += [replace(x, barra=da_viga(x.barra), origem=leva(x.origem), eixos=x.eixos @ gira, aplicacao=leva(x.aplicacao), vao=o.vao) for x in b.extremos
                    if x.barra != p.pilar.nome]
-    _parafusos_do_outro_lado(p, g, [replace(q, centro=leva(q.centro), eixo=q.eixo @ gira, pecas=tuple(novo[x] for x in q.pecas)) for q in b.parafusos])
+    g.contraventos += tuple(da_viga(x) for x in b.contraventos)
+    g.tirantes += [replace(x, peca=novo[x.peca], barra=da_viga(x.barra)) for x in b.tirantes]
+    parafusos = [replace(q, centro=leva(q.centro), eixo=q.eixo @ gira, pecas=tuple(novo[x] for x in q.pecas)) for q in b.parafusos]
+    da_diagonal = lambda q: next((x for x in b.contraventos if q.nome.startswith(f"{x}-")), "")  # noqa: E731
+    _parafusos_do_outro_lado(p, g, [q for q in parafusos if not da_diagonal(q)])
+    g.parafusos += [replace(q, nome=x + OUTRO + q.nome[len(x):]) for q in parafusos if (x := da_diagonal(q))]
 
 
 def _chanfro_comum(p: Parametros) -> Parametros:

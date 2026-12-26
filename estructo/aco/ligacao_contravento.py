@@ -1,8 +1,9 @@
 """MET.14j: os contraventamentos da ligação pronta. Sem Qt. A chapa de nó no canto entre a viga e o pilar, ou entre o pilar e a placa de base, entra nos tipos de
-`COM_CONTRAVENTO`; o cruzamento do X é um tipo à parte. A diagonal é cantoneira ou U parafusado na chapa, ou barra redonda soldada numa chapa de ponta, com esticador.
-Os eixos são os de `ligacao_tipos`: no canto, a chapa fica no plano XZ e a diagonal de ângulo positivo sobe (D-3354 a D-3356)."""
+`COM_CONTRAVENTO`; o cruzamento do X e a chapa horizontal em volta do pilar são tipos à parte. A diagonal é cantoneira ou U parafusado na chapa, ou barra redonda soldada numa chapa de ponta, com esticador.
+Os eixos são os de `ligacao_tipos`: no canto, a chapa fica no plano XZ e a diagonal de ângulo positivo sobe (D-3354 a D-3356). Na base, a de mais de 90° sobe do outro lado do pilar (D-4020); o canto das vigas dos dois lados é montado em `ligacao_tipos._outro_lado`."""
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import dataclass, field, replace
 
@@ -58,6 +59,9 @@ class Contravento:
     no_z: float = 0.0                                       # do eixo da viga ao encontro dos eixos, para o lado da diagonal; na base, do topo da placa para cima
     apoio: str = lt.MESA                                    # na base: a chapa na mesa ou na alma do pilar. Nos outros tipos é o da viga
     como: str = POR_CHAPA                                   # no cruzamento
+    # na chapa em volta do pilar: `no_pilar` e `na_viga` são os comprimentos soldados na segunda viga e na primeira, e `no_z`, do eixo da primeira para cima
+    segunda: lt.Barra | None = None                         # a viga em ângulo reto com a primeira
+    recorte: float = 15.0                                   # da chapa ao pilar
 
 
 # ------------------------------------------------------------------------------------------------ a barra redonda
@@ -131,6 +135,7 @@ class No:
     contorno: object                                        # Polygon
     na_viga: float                                          # m, da face do pilar ao fim do cordão
     canto: tuple[float, float]                              # m, na viga e no pilar
+    gira: bool = False                                      # na base, a que fica do outro lado do pilar: meia volta em torno do eixo dele
 
     @property
     def altura(self) -> float:
@@ -193,8 +198,6 @@ def nos(p: lt.Parametros) -> list[No]:
     c, base = p.contra, p.tipo == lt.BASE
     if p.tipo not in COM_CONTRAVENTO:
         raise LigacaoInvalida(f"«{lt.TIPOS[p.tipo]}» não recebe contraventamento no canto")
-    if p.outra is not None:
-        raise LigacaoInvalida("o contraventamento ainda não se faz com viga dos dois lados do pilar: tire um dos dois")
     if apoio(p) == lt.VIGA:
         raise LigacaoInvalida("o contraventamento pede o apoio num pilar, não noutra viga")
     if not p.diagonais:
@@ -203,21 +206,23 @@ def nos(p: lt.Parametros) -> list[No]:
         raise LigacaoInvalida("a mesa do pilar de altura variável é inclinada, e a chapa do contraventamento ainda não a acompanha: ponha a chapa na alma do pilar")
     if len({d.barra.nome for d in p.diagonais} | {b.nome for b in (p.viga, p.pilar) if b}) < len(p.diagonais) + sum(b is not None for b in (p.viga, p.pilar)):
         raise LigacaoInvalida("há duas barras com o mesmo nome na ligação")
-    if len({d.angulo > 0 for d in p.diagonais}) < len(p.diagonais):
-        raise LigacaoInvalida("cada canto leva uma diagonal só: uma acima da viga e outra abaixo")
     if base and any(d.angulo < 0 for d in p.diagonais):
         raise LigacaoInvalida("na base, a diagonal sobe: o ângulo é positivo")
+    if len({d.angulo > (90 if base else 0) for d in p.diagonais}) < len(p.diagonais):
+        raise LigacaoInvalida("cada lado do pilar leva uma diagonal só na base: a do outro lado tem o ângulo entre 90° e 180°" if base else
+                              "cada canto leva uma diagonal só: uma acima da viga e outra abaixo")
     face, q, r = _na_face(p), _da_chapa(p), []
     h = 0.0 if base else p.viga.secao.h / 2
     inicio, sobra = _inicio_da_viga(p, face), (p.sobra_sup, p.sobra_inf)
     for i, d in enumerate(p.diagonais):
         _conferir_barra(d)
-        nome, k = d.barra.nome, 1 if d.angulo > 0 else -1
-        if not MENOR_ANGULO <= abs(d.angulo) <= 90 - MENOR_ANGULO:
+        nome, k, gira = d.barra.nome, 1 if d.angulo > 0 else -1, base and d.angulo > 90
+        angulo = 180 - d.angulo if gira else d.angulo
+        if not MENOR_ANGULO <= abs(angulo) <= 90 - MENOR_ANGULO:
             raise LigacaoInvalida(f"o ângulo da diagonal «{nome}» com a horizontal tem de ficar entre {MENOR_ANGULO:.0f}° e {90 - MENOR_ANGULO:.0f}°")
         z0 = p.t_chapa / 1000 if base else k * h
         encontro = (face - c.no_x / 1000) * X + ((z0 if base else 0.0) + k * c.no_z / 1000) * Z
-        b, longe = _na_chapa(q, d, encontro, d.angulo), 9.0
+        b, longe = _na_chapa(q, d, encontro, angulo), 9.0
         cheio = box(-longe, -longe, face, longe).union(box(-longe, min(z0, -k * longe), longe, max(z0, -k * longe)))
         while _contorno(b, 1.0).distance(cheio) < c.folga / 1000 - 1e-9:
             b.r += 0.0025
@@ -237,7 +242,8 @@ def nos(p: lt.Parametros) -> list[No]:
             contorno = contorno.difference(box(face - 1, min(z0 - k, z0 + k * qz), face + qx, max(z0 - k, z0 + k * qz)))
         if base and nv < c.na_viga / 1000 and not contorno.buffer(1e-6).contains(Point(face + nv, z0)):
             raise LigacaoInvalida("a chapa de nó não assenta na placa de base")
-        r.append(No(lt.CHAPA_DE_NO if len(p.diagonais) == 1 else f"{lt.CHAPA_DE_NO} {'superior' if k > 0 else 'inferior'}", i, b, face, z0, k, contorno, nv, (qx, qz)))
+        qual = ("esquerda" if gira else "direita") if base else "superior" if k > 0 else "inferior"
+        r.append(No(lt.CHAPA_DE_NO if len(p.diagonais) == 1 else f"{lt.CHAPA_DE_NO} {qual}", i, b, face, z0, k, contorno, nv, (qx, qz), gira))
     return r
 
 
@@ -265,7 +271,7 @@ def _placa(contorno) -> np.ndarray:
 
 def por(p: lt.Parametros, g: Ligacao) -> None:
     """As chapas de nó e as diagonais na ligação já montada. Os esforços delas vêm em `p.casos`, depois dos seis da viga ou do pilar."""
-    b, q, c = Ligacao(casos=g.casos), _da_chapa(p), p.contra
+    q, c = _da_chapa(p), p.contra
     _conferir_casos(p, 6)
     alma = apoio(p) == lt.ALMA
     if alma:
@@ -274,33 +280,46 @@ def por(p: lt.Parametros, g: Ligacao) -> None:
             meia = c.t / 2000 + (d.redonda.t / 1000 if d.redonda else d.barra.secao.b)
             if meia > min(-reta[0], reta[1]):
                 raise LigacaoInvalida(f"a diagonal «{d.barra.nome}» não cabe entre as mesas do pilar")
-    if p.tipo == lt.BASE:
-        no_pilar = f"{p.pilar.nome} {'alma' if alma else lt.MESAS_NA_BASE[0]}"
-        nas = {1: ("Placa de base", "na placa de base")}
-    else:
-        no_pilar = lt._no_apoio(p)
-        nas = {1: (f"{p.viga.nome} mesa superior", "na viga"), -1: (f"{p.viga.nome} mesa inferior", "na viga")}
     for no in nos(p):
+        b = Ligacao(casos=g.casos)
+        if p.tipo == lt.BASE:
+            no_pilar, na, onde = f"{p.pilar.nome} {'alma' if alma else lt.MESAS_NA_BASE[no.gira]}", "Placa de base", "na placa de base"
+        else:
+            no_pilar, na, onde = lt._no_apoio(p), f"{p.viga.nome} mesa {'superior' if no.lado > 0 else 'inferior'}", "na viga"
         b.pecas.append(Peca(no.nome, [_placa(no.contorno)], c.t / 1000, p.aco_chapa))
-        na, onde = nas[no.lado]
         bordas = ((no_pilar, "no pilar", no.face * X + (no.z0 + no.lado * no.canto[1]) * Z, no.face * X + (no.z0 + no.lado * c.no_pilar / 1000) * Z),
                   (na, onde, (no.face + no.canto[0]) * X + no.z0 * Z, (no.face + no.na_viga) * X + no.z0 * Z))
-        for peca, txt, x, y in bordas:
-            for lado, qual in ((-1, "esquerda"), (1, "direita")):
-                b.soldas.append(Solda(f"{no.nome}, {txt}, {qual}", no.nome, peca, x, y, lado * Y, c.solda, p.fw, 0.025 if p.diagonais[no.indice].pecas == 1 else 0.050))
+        _soldar(p, b, no.nome, bordas, p.diagonais[no.indice].pecas)
         _barra(replace(q, casos={k: _da_diagonal(v, 6 + no.indice) for k, v in p.casos.items()}), b, no.barra, no.nome)
-    if p.tipo == lt.BASE and alma:                          # a chapa sai da alma, na direção das mesas
-        gira = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-        for x in b.pecas:
-            x.poligonos = [y @ gira for y in x.poligonos]
-        b.soldas = [replace(s, a=s.a @ gira, b=s.b @ gira, lado=s.lado @ gira) for s in b.soldas]
-        b.parafusos = [replace(x, centro=x.centro @ gira, eixo=x.eixo @ gira) for x in b.parafusos]
-        # os travamentos do corte são nos eixos globais: X troca com Y
-        b.extremos = [replace(x, origem=x.origem @ gira, eixos=x.eixos @ gira, aplicacao=x.aplicacao @ gira, guia=
-                              (x.guia[1], x.guia[0], x.guia[2], x.guia[4], x.guia[3], x.guia[5])) for x in b.extremos]
+        if no.gira:
+            _girar(b, np.diag([-1.0, -1.0, 1.0]))
+        if p.tipo == lt.BASE and alma:                      # a chapa sai da alma, na direção das mesas
+            _girar(b, np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]]))
+        _juntar(g, b)
+    g.contraventos = tuple(d.barra.nome for d in p.diagonais)
+
+
+def _soldar(p: lt.Parametros, g: Ligacao, chapa: str, bordas, pecas: int) -> None:
+    """Dois filetes em cada borda (peça, texto, começo e fim), um de cada lado da chapa."""
+    for peca, txt, x, y in bordas:
+        for lado, qual in ((-1, "esquerda"), (1, "direita")):
+            g.soldas.append(Solda(f"{chapa}, {txt}, {qual}", chapa, peca, x, y, lado * Y, p.contra.solda, p.fw, 0.025 if pecas == 1 else 0.050))
+
+
+def _girar(g: Ligacao, gira: np.ndarray, leva: np.ndarray | float = 0.0) -> None:
+    """Gira em torno da origem, com os eixos locais nas linhas de `gira`, e leva. Os travamentos dos cortes são nos eixos globais e trocam com eles."""
+    eixo = np.argmax(np.abs(gira), axis=0)                  # o eixo de antes que cai em cada um dos globais
+    for x in g.pecas:
+        x.poligonos = [y @ gira + leva for y in x.poligonos]
+    g.soldas = [replace(s, a=s.a @ gira + leva, b=s.b @ gira + leva, lado=s.lado @ gira) for s in g.soldas]
+    g.parafusos = [replace(x, centro=x.centro @ gira + leva, eixo=x.eixo @ gira) for x in g.parafusos]
+    g.extremos = [replace(x, origem=x.origem @ gira + leva, eixos=x.eixos @ gira, aplicacao=None if x.aplicacao is None else x.aplicacao @ gira + leva,
+                          guia=x.guia and (*(x.guia[k] for k in eixo), *(x.guia[3 + k] for k in eixo))) for x in g.extremos]
+
+
+def _juntar(g: Ligacao, b: Ligacao) -> None:
     for nome in ("pecas", "parafusos", "soldas", "contatos", "extremos", "tirantes"):
         getattr(g, nome).extend(getattr(b, nome))
-    g.contraventos = tuple(d.barra.nome for d in p.diagonais)
 
 
 def _da_diagonal(v, i: int) -> tuple[float, ...]:
@@ -409,6 +428,96 @@ def _um_parafuso(p: lt.Parametros, q: lt.Parametros, g: Ligacao) -> None:
     lt._parafusos(replace(q.furos, posicoes=[(0.0, 0.0)]), g, np.zeros(3), X, Z, Y, tuple(abas), "P")
 
 
+# ------------------------------------------------------------------------------------------------ a chapa horizontal em volta do pilar
+DEITA = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])       # os eixos em que a chapa deitada se monta, nas linhas
+DA_PONTA = 0.010                                            # m, das vigas ao pilar no desenho: a ligação delas com ele é outra conta (D-4021)
+
+
+@dataclass
+class Contorno:
+    """No plano da chapa: x ao longo da primeira viga e z ao longo da segunda, do eixo do pilar. m."""
+    barra: lt._NaChapa
+    contorno: object                                        # Polygon
+    pilar: tuple[float, float]                              # meia largura do pilar em x e em z
+    almas: tuple[float, float]                              # a face da alma da segunda viga, em x, e a da primeira, em z
+    comeco: tuple[float, float]                             # dos cordões na primeira e na segunda viga
+    segunda: float                                          # o eixo da segunda viga acima do da primeira; os topos no mesmo nível
+
+
+def contorno_do_pilar(p: lt.Parametros) -> Contorno:
+    """A menor chapa que cobre a barra e chega aos dois cordões, recortada a `recorte` do pilar, com o canto do recorte em arco."""
+    from shapely.geometry import MultiPoint, box
+    c = p.contra
+    if c is None or c.segunda is None or p.viga is None:
+        raise LigacaoInvalida("a chapa em volta do pilar pede duas vigas: escolha o perfil da segunda")
+    if len(p.diagonais) != 1:
+        raise LigacaoInvalida("a chapa em volta do pilar leva uma diagonal só")
+    (d,), a, b, s = p.diagonais, p.viga.secao, c.segunda.secao, p.pilar.secao
+    _conferir_barra(d)
+    if any(x.forma != "I" for x in (a, b, s)):
+        raise LigacaoInvalida("as vigas e o pilar da chapa de contorno têm de ser perfis I ou H")
+    if len({p.viga.nome, c.segunda.nome, p.pilar.nome, d.barra.nome}) < 4:
+        raise LigacaoInvalida("há duas barras com o mesmo nome na ligação")
+    if not MENOR_ANGULO <= d.angulo <= 90 - MENOR_ANGULO:
+        raise LigacaoInvalida(f"o ângulo da diagonal «{d.barra.nome}» com a primeira viga tem de ficar entre {MENOR_ANGULO:.0f}° e {90 - MENOR_ANGULO:.0f}°")
+    if c.recorte < 5:
+        raise LigacaoInvalida("a chapa tem de ficar a pelo menos 5 mm do pilar")
+    dz, g, larga = (a.h - b.h) / 2, c.recorte / 1000, lambda x: max(m for m, _ in lt._mesas(x)) / 2
+    for nome, x, e in ((p.viga.nome, a, c.no_z / 1000), (c.segunda.nome, b, c.no_z / 1000 - dz)):
+        (_, ts), (_, ti) = lt._mesas(x)
+        sobra = (c.t / 2 + c.solda * math.sqrt(2)) / 1000 + x.raio
+        if not -x.h / 2 + ti + sobra <= e <= x.h / 2 - ts - sobra:
+            raise LigacaoInvalida(f"na altura escolhida a chapa bate na mesa da viga «{nome}»: aproxime-a do meio da alma")
+    hx, hz = (s.h / 2, larga(s)) if c.apoio == lt.MESA else (larga(s), s.h / 2)
+    q, longe = _na_chapa(_da_chapa(p), d, np.zeros(3), d.angulo), 9.0
+    cheio = box(-longe, -longe, larga(b), longe).union(box(-longe, -longe, longe, larga(a))).union(box(-hx, -hz, hx, hz).buffer(max(0.0, g - c.folga / 1000 + 0.001)))
+    while _contorno(q, 1.0).distance(cheio) < c.folga / 1000 - 1e-9:
+        q.r += 0.0025
+        if q.r > lt.VAO / 2:
+            raise LigacaoInvalida(f"a diagonal «{d.barra.nome}» não cabe entre as vigas: mude o ângulo dela")
+    fx, fz, x0, z0 = b.tw / 2, a.tw / 2, hx + g, hz + g
+    if min(c.na_viga, c.no_pilar) < 30:
+        raise LigacaoInvalida("a chapa de nó não tem comprimento para a solda nas vigas: aumente-a")
+    pontos = [(x0, fz), (x0 + c.na_viga / 1000, fz), (fx, z0), (fx, z0 + c.no_pilar / 1000), *list(_contorno(q).exterior.coords)[:-1]]
+    contorno = MultiPoint(pontos).convex_hull.difference(box(-hx, -hz, hx, hz).buffer(g, quad_segs=3))
+    if contorno.geom_type != "Polygon" or contorno.interiors or not contorno.buffer(1e-6).contains(_contorno(q)):
+        raise LigacaoInvalida("o recorte do pilar corta a chapa de nó: aumente o comprimento dela nas vigas")
+    return Contorno(q, contorno, (hx, hz), (fx, fz), (x0, z0), dz)
+
+
+def montar_contorno(p: lt.Parametros, g: Ligacao) -> None:
+    """A chapa deitada soldada nas almas das duas vigas e solta do pilar. As vigas ficam presas nas duas pontas; o pilar só aparece, porque a chapa não o toca."""
+    c, t = p.contra, contorno_do_pilar(p)
+    _conferir_casos(p, 0)
+    b, q, a2 = Ligacao(casos=g.casos), _da_chapa(p), c.segunda
+    e1, e2 = c.no_z / 1000 * Y, (c.no_z / 1000 - t.segunda) * Y          # aqui +Y é para baixo
+    (hx, hz), (x0, z0) = t.pilar, t.comeco
+    for barra, eixo, larga, ini, fim, desce in ((p.viga, X, Z, hx + DA_PONTA, x0 + c.na_viga / 1000 + p.viga.secao.h, e1), (a2, Z, X, hz + DA_PONTA, z0 + c.no_pilar / 1000 + a2.secao.h, e2)):
+        de, ate = ini * eixo + desce, fim * eixo + desce
+        b.pecas += lt.perfil_i(barra, de, ate, larga, -Y)
+        eixos = np.array([eixo, np.cross(-Y, eixo), -Y])
+        b.extremos += [lm.Extremo(barra.nome, ate, eixos, True), lm.Extremo(barra.nome, de, np.array([-eixo, -eixos[1], -Y]), True)]
+    alto = max(p.viga.secao.h / 2, a2.secao.h / 2 + abs(t.segunda)) + 0.15
+    alma, mesas = (X, Z) if c.apoio == lt.MESA else (Z, X)
+    b.pecas += lt.perfil_i(p.pilar, alto * Y + e1, -alto * Y + e1, mesas, alma, lt.MESAS_NA_BASE)
+    b.extremos += [lm.Extremo(p.pilar.nome, k * alto * Y + e1, np.array([k * Y, k * np.cross(alma, Y), alma]), True) for k in (1, -1)]
+    b.pecas.append(Peca(lt.CHAPA_DE_NO, [_placa(t.contorno)], c.t / 1000, p.aco_chapa))
+    fx, fz = t.almas
+    _soldar(p, b, lt.CHAPA_DE_NO, ((f"{p.viga.nome} alma", f"na viga {p.viga.nome}", x0 * X + fz * Z, (x0 + c.na_viga / 1000) * X + fz * Z),
+                                   (f"{a2.nome} alma", f"na viga {a2.nome}", fx * X + z0 * Z, fx * X + (z0 + c.no_pilar / 1000) * Z)), p.diagonais[0].pecas)
+    _barra(replace(q, casos={k: _da_diagonal(v, 0) for k, v in p.casos.items()}), b, t.barra, lt.CHAPA_DE_NO)
+    _girar(b, DEITA, c.no_z / 1000 * Z)
+    _juntar(g, b)
+    g.deitada = True
+
+
+def em_pe(g: Ligacao) -> Ligacao:
+    """A ligação da chapa em volta do pilar com a chapa no plano XZ e o alto em −Y: para o detalhe, que a mostra em planta."""
+    g = copy.deepcopy(g)
+    _girar(g, DEITA.T)
+    return g
+
+
 # ------------------------------------------------------------------------------------------------ medidas usuais
 def ponta_usual(d: float) -> PontaDaRedonda:
     """Para a redonda de `d` mm: cordões que resistem à barra e chapa com a área dela."""
@@ -428,11 +537,13 @@ def sugerir(p: lt.Parametros, diagonais: list[lt.Diagonal], como: str = POR_CHAP
     espessuras = [d.redonda.t if d.redonda else 1000 * d.barra.secao.tw for d in diagonais]
     s = p.pilar.secao if p.pilar else None
     c = Contravento(t=lt._chapa(max(8.0, 1.25 * max(espessuras))), furos=lt.Furacao(d), entre_furos=5.0 * math.ceil(3 * d / 5), ponta=5.0 * math.ceil(1.75 * d / 5),
-                    como=como, apoio=onde)
+                    como=como, apoio=onde, **({"segunda": p.contra.segunda, "recorte": p.contra.recorte} if p.contra else {}))
     c.solda = max(6.0, lig.perna_minima(c.t)) / math.sqrt(2)
     p = replace(p, diagonais=diagonais, contra=c)
     if p.tipo == lt.CRUZAMENTO:
         return p
+    if p.tipo == lt.CONTORNO:
+        return _sugerir_contorno(p)
     c.no_x = 500 * (s.h if apoio(p) == lt.MESA else s.tw)
     minimo = 5.0 * math.ceil((max(c.canto, 1000 * _inicio_da_viga(p, 0.0) + 5) + 80) / 5)          # o cordão começa onde a viga começa
     if p.tipo == lt.BASE:                                   # a placa cresce para a chapa assentar nela
@@ -449,4 +560,17 @@ def sugerir(p: lt.Parametros, diagonais: list[lt.Diagonal], como: str = POR_CHAP
     acerta = lambda v: max(120.0, 5.0 * round(0.75 * 1000 * v / 5))  # noqa: E731
     c.na_viga = max(minimo, *(acerta(_contorno(q.barra).bounds[2] - q.face) for q in postos))
     c.no_pilar = max(acerta(max(abs(z) for z in _contorno(q.barra).bounds[1::2]) - abs(q.z0)) for q in postos) + (max(p.sobra_sup, p.sobra_inf) if p.tipo == lt.TOPO else 0.0)
+    return p
+
+
+def _sugerir_contorno(p: lt.Parametros) -> lt.Parametros:
+    """Os cordões até onde a barra começa a cobrir a chapa, com a chapa no meio da altura comum às duas vigas."""
+    c = p.contra
+    c.segunda = c.segunda or replace(p.viga, nome=f"{p.viga.nome} 2")
+    c.no_z = 5.0 * round(1000 * max(0.0, (p.viga.secao.h - c.segunda.secao.h) / 2) / 5)
+    c.na_viga = c.no_pilar = 2000.0                         # para o recorte não cortar a chapa enquanto se mede a barra
+    t = contorno_do_pilar(p)
+    _, _, x1, z1 = _contorno(t.barra).bounds
+    usual = lambda v: max(120.0, 5.0 * round(0.75 * 1000 * v / 5))  # noqa: E731
+    c.na_viga, c.no_pilar = usual(x1 - t.comeco[0]), usual(z1 - t.comeco[1])
     return p

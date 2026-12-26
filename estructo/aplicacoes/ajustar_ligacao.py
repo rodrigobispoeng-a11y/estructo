@@ -46,7 +46,7 @@ NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar",
          "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó",
          "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava", "assento.trava_aba": "Aba da cantoneira de trava", "assento.projecao": "Projeção do assento",
          "assento.enrijecedor": "Enrijecedores da viga"}
-CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.CRUZAMENTO: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples",
+CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.CRUZAMENTO: "Chapa de nó", lt.CONTORNO: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples",
          lt.CHAPAS_DE_MESA: "Chapa simples"}
 
 
@@ -139,7 +139,7 @@ class _Ajustador:
         """Com vigas dos dois lados, `lados` tem o detalhe de cada uma, e as contas de uma medida são sempre do lado `k`; se os dois detalhes são o mesmo,
         como nas ligações do projeto, há um só, e ele cresce nas duas."""
         o = p.outra
-        self.casos, self.casos_da_outra = p.casos, {c: o.casos.get(c, (0.0,) * 6) for c in p.casos} if o is not None else {}
+        self.casos, self.casos_da_outra = p.casos, {c: o.casos.get(c, (0.0,) * (6 + len(o.diagonais) * (o.contra is not None))) for c in p.casos} if o is not None else {}
         self.vao_da_outra = o.vao if o is not None else None
         p = replace(p, outra=None)
         o = o and replace(o, casos=p.casos, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, elemento=p.elemento, outra=None)
@@ -293,7 +293,7 @@ class _Ajustador:
     def _trocar_furos(self, d: float, classe: str, motivo: str, conferir: bool = True, campo: str = "furos") -> bool:
         """Na alma do apoio, o parafuso atravessa as chapas dos dois lados e muda nos dois detalhes."""
         guardados, agora = list(self.lados), self.k
-        quais = range(len(self.lados)) if self.p.apoio != lt.MESA else (agora,)
+        quais = range(len(self.lados)) if campo == "furos" and self.p.apoio != lt.MESA else (agora,)
         for self.k in quais:
             self.p = self._com_furos(d, classe) if campo == "furos" else self._com_furos_no_contravento(d, classe)
         self.k = agora
@@ -311,12 +311,12 @@ class _Ajustador:
                                               entre_furos=max(c.entre_furos, 5.0 * math.ceil(3 * d / 5 - 1e-9))))
 
     def _dos_furos(self, b: lm.Parafuso) -> str:
-        return "contra.furos" if self.p.tipo == lt.CRUZAMENTO or self.p.contra is not None and any(n.startswith(lt.CHAPA_DE_NO) for n in b.pecas) else "furos"
+        return "contra.furos" if self.p.tipo in (lt.CRUZAMENTO, lt.CONTORNO) or self.p.contra is not None and any(n.startswith(lt.CHAPA_DE_NO) for n in b.pecas) else "furos"
 
     def _redonda(self, v: lm.Verificacao, motivo: str) -> bool:
         """A chapa de ponta da barra redonda engrossa, e os cordões dela no rasgo ficam mais compridos."""
         lista = list(self.p.diagonais) if self.p.contra is not None else []
-        i = next((i for i, d in enumerate(lista) if d.redonda and v.elemento in (cv.solda_da_redonda(d.barra.nome), f"{d.barra.nome} chapa de ponta")), None)
+        i = next((i for i, d in enumerate(lista) if d.redonda and v.elemento.replace(lt.OUTRO, "") in (cv.solda_da_redonda(d.barra.nome), f"{d.barra.nome} chapa de ponta")), None)
         if i is None:
             return False
         if "diagonais" in self.feitos:

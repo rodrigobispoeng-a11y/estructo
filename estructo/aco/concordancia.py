@@ -43,7 +43,7 @@ def da_secao(s: SecaoAco) -> Curva:
 
 def da_ligacao(p) -> dict[str, Curva]:
     """As curvas de cada barra dos `Parametros` da ligação e as das cantoneiras dela, pelo nome."""
-    barras = [b for b in (p.viga, p.pilar, *(d.barra for d in p.diagonais)) if b is not None]
+    barras = [b for b in (p.viga, p.pilar, p.contra and p.contra.segunda, *(d.barra for d in p.diagonais)) if b is not None]
     r = pf.raio_da_cantoneira(p.largura_chapa) / 1000
     aba = Curva(r, ponta=r / 2)
     raios = {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}

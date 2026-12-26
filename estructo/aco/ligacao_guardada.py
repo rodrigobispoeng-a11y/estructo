@@ -61,7 +61,7 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         q = p.portico
         d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
     if p.contra is not None:
-        d["contra"] = {**{f.name: getattr(p.contra, f.name) for f in fields(cv.Contravento)}, "furos": dos(p.contra.furos)}
+        d["contra"] = {**{f.name: getattr(p.contra, f.name) for f in fields(cv.Contravento)}, "furos": dos(p.contra.furos), "segunda": das(p.contra.segunda)}
         d["diagonais"] = [{**das(x.barra), "angulo": x.angulo, "n": x.n, "gabarito": x.gabarito, "pecas": x.pecas, **({"redonda": asdict(x.redonda)} if x.redonda else {})}
                           for x in p.diagonais]
     if p.assento is not None:
@@ -110,7 +110,7 @@ def ler(d: dict) -> lt.Parametros:
             v["assento"] = Assento(**{k: x for k, x in q.items() if k in campos})
         if c := d.get("contra"):
             campos, da_ponta = {f.name for f in fields(cv.Contravento)}, {f.name for f in fields(cv.PontaDaRedonda)}
-            v["contra"] = cv.Contravento(**{**{k: x for k, x in c.items() if k in campos}, "furos": dos(c.get("furos"))})
+            v["contra"] = cv.Contravento(**{**{k: x for k, x in c.items() if k in campos}, "furos": dos(c.get("furos")), "segunda": da(c.get("segunda"))})
             v["diagonais"] = [lt.Diagonal(cv.barra(x["nome"], x["perfil"], da_lista(x["aco"])), x["angulo"], x["n"], x.get("gabarito"), x.get("pecas", 2),
                                           cv.PontaDaRedonda(**{k: q for k, q in x["redonda"].items() if k in da_ponta}) if x.get("redonda") else None) for x in d["diagonais"]]
         for nome, tipo in (("livres", ll.Enrijecedor), ("cortes", ll.Corte)):

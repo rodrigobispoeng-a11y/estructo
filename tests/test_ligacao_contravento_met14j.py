@@ -108,12 +108,10 @@ def test_a_barra_e_a_chapa_ficam_fora_dos_perfis(tipo, angulo):
 
 
 def test_o_que_o_canto_recusa():
-    for p, trecho in ((_canto(_diagonal(45)), "não recebe"), (_canto(_diagonal(45)), "dois lados"), (_canto(_diagonal(45)), "ângulo"), (_canto(_diagonal(45)), "cada canto"),
+    for p, trecho in ((_canto(_diagonal(45)), "não recebe"), (_canto(_diagonal(45)), "ângulo"), (_canto(_diagonal(45)), "cada canto"),
                       (_canto(_diagonal(45)), "outra viga")):
         if trecho == "não recebe":
             p.tipo = lt.EMENDA_TOPO
-        elif trecho == "dois lados":
-            p.outra = replace(p, contra=None, diagonais=[])
         elif trecho == "ângulo":
             p.diagonais = [_diagonal(10)]
         elif trecho == "cada canto":

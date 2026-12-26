@@ -822,6 +822,7 @@ class Projeto:
     perfis_proprios: list[dict] = field(default_factory=list)
     acos_proprios: list[dict] = field(default_factory=list)
     meios_proprios: list[dict] = field(default_factory=list)              # BP.4: parafusos, eletrodos e chumbadores
+    produtos_proprios: list[dict] = field(default_factory=list)           # BP.4b: telhas, painéis e steel deck
 
     def __getstate__(self) -> dict:
         """O projeto que vai a um processo de trabalho leva os próprios que usa."""
@@ -831,7 +832,7 @@ class Projeto:
 
     def __setstate__(self, estado: dict) -> None:
         self.__dict__.update(estado)
-        if estado.get("perfis_proprios") or estado.get("acos_proprios") or estado.get("meios_proprios"):
+        if any(estado.get(c) for c in ("perfis_proprios", "acos_proprios", "meios_proprios", "produtos_proprios")):
             from estructo.aco import biblioteca
             biblioteca.completar(self)
 

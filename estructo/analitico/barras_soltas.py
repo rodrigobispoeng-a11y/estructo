@@ -15,6 +15,7 @@ import numpy as np
 
 from estructo.analitico import aco
 from estructo.analitico import contrato as ct
+from estructo.analitico import molas_blocos
 from estructo.geometria import poligonos as pg
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pavimento_tipo as pt
@@ -30,6 +31,7 @@ FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
 _LIVRE = (False,) * 6
+ARTICULADA = (True, True, True, False, False, False)       # as restrições do nó articulado (MET.20g)
 # D-3148, furo oblongo: o topo do montante de fechamento não segura carga vertical, e uma ponta da longarina corre ao longo dela (as duas,
 # na que as correntes inclinadas seguram), para o fechamento não trabalhar como contraventamento da parede
 _DESLIZA = (True, False, False, False, True, True)
@@ -212,6 +214,7 @@ class BarrasSoltas:
         outros = {n for x in g.barras for n in (x.no_i, x.no_j)}
         self._fundacoes(nos)
         self._apoiar(nos, self._dos_nos(nos))
+        self._molas(usos)
         rotulada = {b.id: b.articulada_inicio and b.articulada_fim for b in self.barras}
         presas = set()                                       # nó só de barras articuladas: uma delas segura o giro dele
         for no, quem in usos.items():
@@ -236,8 +239,8 @@ class BarrasSoltas:
                 ni, nj = nos[(b.id, s0)], nos[(b.id, s1)]
                 off_i, off_j = (g.offset(n, _menos(p, g.xyz(n)), "eixo_barra", p, "barra_fora_do_no")
                                 for n, p in ((ni, _em(b.inicio, b.fim, s0)), (nj, _em(b.inicio, b.fim, s1))))
-                solta_i = s0 == cortes[0] and b.articulada_inicio and (b.id, s0) not in presas
-                solta_j = s1 == cortes[-1] and b.articulada_fim and (b.id, s1) not in presas
+                solta_i = s0 == cortes[0] and (b.articulada_inicio or ni in self.pe_articulado) and (b.id, s0) not in presas
+                solta_j = s1 == cortes[-1] and (b.articulada_fim or nj in self.pe_articulado) and (b.id, s1) not in presas
                 g.barra("portico", ni, nj, altura, g.secao_de_aco(b.perfil), g.material_do_aco(),
                         [ct.OrigemAnalitica(b.id, b.revisao, "barra", (ct.arred(s0), ct.arred(s1)), 1, 1, MOTIVO)],
                         lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
@@ -315,10 +318,58 @@ class BarrasSoltas:
         if nomes:
             g.aviso("K2-BASE-DA-BARRA", f"{', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}: base apoiada no nível mais baixo, sem sapata nem "
                     "bloco (hipótese D-3142)", self.barras[0].id)
-        juntos = list(dict.fromkeys(q.nome for no, q in self.pilar_do_pe.items() if self._tem_fundacao(no)))
-        if juntos and round(g.p("portico_molas_dos_blocos")):
-            g.aviso("K2-BASE-SEM-MOLA", f"{', '.join(juntos[:8])}{'…' if len(juntos) > 8 else ''}: base fixa no pórtico, sem as molas do solo "
+
+    def _molas(self, usos) -> None:
+        """D-3550: as molas da fundação lançada no pé das barras. Os pés do pilar treliçado se ligam por braços rígidos a um apoio só, no centro deles; no pé
+        com o nó articulado, a rótula passa à ponta da barra e a fundação resiste ao giro. Vale o vínculo personalizado do nó, com aviso."""
+        g = self.g
+        self.pe_articulado: set[str] = set()
+        pes: dict[str, list[str]] = defaultdict(list)
+        for no, q in self.pilar_do_pe.items():
+            if self._tem_fundacao(no):
+                pes[q.id].append(no)
+        if not pes or not round(g.p("portico_molas_dos_blocos")):
+            return
+        nomes, apoio = {q.id: q.nome for q in self.pilar_do_pe.values()}, {v.no: v for v in g.vinculos}
+        com_momento = {n.id for n in self.guardados if any(any(c.momento) for c in n.cargas)}
+
+        def rotula(no) -> bool:
+            """Se o nó articulado vale o mesmo com a rótula na barra: uma só chega engastada e não há momento aplicado nele."""
+            return sum(not solta for _b, _s, solta in usos[no]) <= 1 and not any(o.elemento_id in com_momento for o in g.nos[no]["origem"])
+        fora = {i for i, nos in pes.items() for no in nos if no not in apoio or apoio[no].restricoes != (True,) * 6
+                and not (apoio[no].restricoes == ARTICULADA and rotula(no))}
+        for pav in g.ed.pavimentos:
+            for f in (*pav.blocos, *pav.sapatas, *pav.tubuloes):
+                quem = [nomes[i] for i in f.pilares if i in fora]
+                if quem:
+                    g.fundacoes_metalicas.discard(f.id)
+                    g.aviso(molas_blocos.CODIGO, f"{f.nome}: sem as molas da sondagem; vale o vínculo informado no nó de {', '.join(quem)} (hipótese D-3550)", f.id)
+                    fora.update(i for i in f.pilares if i in pes)
+        engaste = {no for i, nos in pes.items() if i not in fora for no in nos}
+        self.pe_articulado = {no for no in engaste if apoio[no].restricoes == ARTICULADA}
+        self.no_chao |= engaste
+        g.vinculos = [replace(v, restricoes=(True,) * 6) if v.no in self.pe_articulado else v for v in g.vinculos]
+        for i, nos in pes.items():
+            if len(nos) > 1 and i not in fora:
+                self._no_centro(i, nos)
+        metalicos = {p.id: p for p in pilares_da_fundacao(g.ed) if p.id in pes and p.id not in fora}
+        g.blocos_com_varios_pilares(metalicos)
+        molas_blocos.aplicar(g, metalicos)
+        com_mola = {o.elemento_id for v in g.vinculos if "UZ" in dict(v.molas) for o in v.origem}
+        fixos = [nomes[i] for i in pes if i not in com_mola]
+        if fixos:
+            g.aviso("K2-BASE-SEM-MOLA", f"{', '.join(fixos[:8])}{'…' if len(fixos) > 8 else ''}: base fixa no pórtico, sem as molas do solo "
                     "(hipótese D-3146)", self.barras[0].id)
+
+    def _no_centro(self, pilar: str, nos: list[str]) -> None:
+        """Um apoio só para os pés `nos` do pilar treliçado, no centro deles."""
+        g, primeiro = self.g, self.g.nos[nos[0]]
+        centro = g.no(*(sum(g.xyz(n)[k] for n in nos) / len(nos) for k in range(3)), primeiro["planta_id"], primeiro["ocorrencia"],
+                      ct.OrigemAnalitica(pilar, 0, "no", None, 1, 1, ct.BASE_TRELICADO))
+        for no in nos:
+            g.elo(no, centro, [(pilar, 0, 1)], ct.BASE_TRELICADO)
+        antes = next(v for v in g.vinculos if v.no == nos[0])
+        g.vinculos = [v for v in g.vinculos if v.no not in nos] + [replace(antes, id=ct.id_curto("V", centro), no=centro)]
 
     def _medidas_das_vigas(self) -> dict:
         """(viga, ocorrência) → (meia largura, quanto o eixo pode estar acima da ponta da barra, e abaixo)."""

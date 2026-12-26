@@ -1566,9 +1566,9 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
         eixos.update(r_.eixos)
     # PG.64 (24/12/2026): só as reações e as barras que chegam aos nós dos blocos, na mesma ordem de soma de `combinar`
     # (antes, cada combinação somava os deslocamentos e os esforços do pórtico inteiro)
-    corpo = {no: no for no in bloco.values()}     # D-2930: os pés das faixas do pilar-parede são do nó da base (elos)
+    corpo = {no: no for no in bloco.values()}     # D-2930: os pés das faixas do pilar-parede são do nó da base (elos), como os dos banzos (D-3550)
     for b in snap.barras if corpo else ():
-        if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == "vi_faixa_pilar":
+        if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo in ("vi_faixa_pilar", ct.BASE_TRELICADO):
             for no, pe in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
                 if corpo.get(no) == no:
                     corpo.setdefault(pe, no)

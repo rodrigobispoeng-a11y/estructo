@@ -1,4 +1,5 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924 e D-3925). Sem Qt.
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928 e D-3929).
+Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
 recebe do pórtico as pontas das barras que terminam ali. A soma delas, levada ao centro dos cordões, é o esforço da solda. Quando há outro caminho
@@ -17,6 +18,7 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import cordoes as cd
 from estructo.aco import forcas_localizadas as fl
 from estructo.aco import ligacoes as lig
+from estructo.aco import ponta_inclinada as pi
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import de_perfil
 from estructo.aplicacoes import ligacoes_do_portico as lp
@@ -179,6 +181,16 @@ class Verificador:
         for s in self.e.soldas_metalicas:
             for a in s.ids:
                 saida[a] |= set(s.ids) - {a}
+        return saida
+
+    @cached_property
+    def pares(self) -> dict[str, set]:
+        """As peças soldadas uma na outra, encostem ou não: a principal com cada secundária, e não as secundárias entre si."""
+        saida = defaultdict(set)
+        for s in self.e.soldas_metalicas:
+            for i in s.secundarias:
+                saida[s.principal].add(i)
+                saida[i].add(s.principal)
         return saida
 
     @cached_property
@@ -346,7 +358,7 @@ class Verificador:
                             continue
                         rs, a_, b_ = achado
                         try:
-                            feito = self._cordoes(a_, b_, s)
+                            feito = self._cordoes(a_, b_, s, rs)
                             centro = feito[0].centro
                         except cd.SemConta as erro:
                             feito, centro = str(erro), rs[0].ponto(rs[0].poligono.centroid.coords[0])
@@ -373,15 +385,16 @@ class Verificador:
     @staticmethod
     def _contato(a, b):
         """(regiões, prisma, prisma); a barra lançada até o eixo da outra peça é medida na face dela. None se não se encostam."""
-        for x, y in ((cd.aparado(a, b), b), (a, cd.aparado(b, a)), (a, b)):
-            if x is not None and y is not None and (rs := cd.regioes(x, y)):
-                return rs, x, y
-        return None
+        achado = next(((rs, x, y) for x, y in ((cd.aparado(a, b), b), (a, cd.aparado(b, a)), (a, b)) if x is not None and y is not None and (rs := cd.regioes(x, y))), None)
+        quinas = pi.regioes(a, b)
+        return (quinas, a, b) if pi.no_lugar_de(achado[0] if achado else [], quinas) else achado
 
-    @staticmethod
-    def _cordoes(a, b, s: ps.SoldaMetalica) -> list[cd.Grupo]:
+    def _cordoes(self, a, b, s: ps.SoldaMetalica, rs) -> list[cd.Grupo]:
         if s.tipo == ps.PARCIAL:
             raise cd.SemConta("penetração parcial sem a garganta efetiva")
+        if rs[0].quina is not None:
+            vizinhos = [p for i in sorted((self.presas[a.id] | self.presas[b.id]) - {a.id, b.id}) for p in self.prismas.get(i, ())]
+            return pi.grupos(rs, s.tipo, s.lados, s.perna or cs.perna_minima(self.e, a.id, [b.id]), vizinhos)
         feito = cd.grupos(a, b, ps.DOIS_LADOS if s.tipo == ps.TOTAL else s.lados)
         if s.tipo == ps.TOTAL and any(c.sobreposta for g in feito for c in g.cordoes):
             raise cd.SemConta("penetração total em peças sobrepostas")
@@ -639,6 +652,25 @@ class Verificador:
         todas += [*medidas, *(c for c in dele if c.disposicao)]
         return todas, caso, f"{DA_MESA}: {motivo}" if limite is None else f"{DESCONTADA} ({limite.nome}, {limite.item})"
 
+    def _da_misula(self, s, u: _Uniao, a, b, grupos: list[cd.Grupo], perna: float):
+        """(conferências, caso, aviso) da solda de uma ponta da mesa da mísula (D-3929), ou (situação, motivo); None se não é uma delas."""
+        from estructo.aplicacoes import solda_da_misula as dm
+        lida = dm.forca(self, a, b, u.ponto)
+        if lida is None:
+            return None
+        if isinstance(lida, str):
+            return SEM_CONTA, lida
+        nomes, F, no_eixo, cosseno = lida
+        if np.abs(no_eixo).max() < MIUDO:
+            return SEM_ESFORCO, SEM_FORCA
+        try:
+            feitas = [cd.verificar(g, s.tipo, perna, s.eletrodo, (self.aco(a), self.aco(b)), F, 0.0 * F) for g in grupos]
+        except cd.SemConta as erro:
+            return SEM_CONTA, str(erro)
+        lista, k = max(feitas, key=lambda x: x[0][0].aproveitamento)
+        passos = lig.Passo("Força da mesa no eixo da viga", abs(float(no_eixo[k])), "kN"), lig.Passo("Força ao longo da mesa", abs(float(no_eixo[k])) / cosseno, "kN")
+        return [replace(c, passos=(*passos, *c.passos)) for c in lista], nomes[k], dm.DA_MISULA
+
     def _do_proprio_enrijecedor(self, pilar, chapa, T, limites, contato, lados: int) -> tuple[list[lig.Conferencia], int] | None:
         """A resistência e a altura da chapa do enrijecedor (NBR 8800, 5.7.9.1 a 5.7.9.4; D-3920), a força primeiro, e a combinação que a governa; None se
         o que passa do pilar é desprezível em cada mesa."""
@@ -785,6 +817,8 @@ class Verificador:
             return SoldaVerificada(s.id, quem, ATENDE if ok else NAO_ATENDE, "", (*lista, *minima), caso, avisos=(*avisos, *([texto] if texto else [])), **medidas)
         if self.esforcos is None:
             return sem(SEM_CONTA, SEM_PORTICO)
+        if (da_misula := self._da_misula(s, u, a, b, feito, perna)) is not None:
+            return sem(*da_misula) if len(da_misula) == 2 else pronta(*da_misula)
         pontas, texto = self._quem_passa(u, a, b, rs)
         pilar, chapa = (a, b) if a.nome else (b, a)                            # a peça principal da solda pode ser qualquer das duas
         # as chapas do nó presas só umas nas outras e no pilar não são outro caminho da força da viga (D-3926)
@@ -808,6 +842,8 @@ class Verificador:
                 if pf.perfil(pilar.nome).forma not in ("I", "U"):
                     return sem(SEM_CONTA, OUTRO_PILAR)
                 return sem(SEM_CONTA, FORA_DO_PORTICO) if any(self._da_ponta(m.no) is None for m in perto) else sem(SEM_ESFORCO, SEM_FORCA)
+            if da_mesa is None and rs[0].quina is not None:         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
+                return sem(SEM_CONTA, texto)
             if da_mesa is None or isinstance(da_mesa, str):
                 return sem(SEM_ESFORCO, da_mesa or (SO_FECHA if fecha else texto))
             return pronta(*da_mesa)

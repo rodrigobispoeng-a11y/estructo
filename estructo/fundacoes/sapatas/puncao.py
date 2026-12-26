@@ -42,7 +42,7 @@ def tau_rd1(d: float, rho: float, mat: fx.Materiais) -> float:
 
 
 def tau_rd2(mat: fx.Materiais) -> float:
-    return 0.27 * (1 - mat.fck / 250) * mat.fcd
+    return 0.27 * (1 - mat.classe / 250) * mat.fcd
 
 
 # --- geometria do contorno --------------------------------------------------------------------------------------------

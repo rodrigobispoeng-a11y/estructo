@@ -24,7 +24,7 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import processos_trabalho as _pt
-from estructo.analitico import aco, grelha, secao_peca
+from estructo.analitico import aco, carga_concentrada_piso, grelha, secao_peca
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
@@ -64,6 +64,7 @@ class VigaProcessada:
     ligacao: tuple[str, ...] = ()                  # PRE.6c: a armadura de cima contra a da ligação calculada
     flechas_da_peca: tuple = ()                    # PRE.11c: ((nome da peça, `peca_flecha.FlechaDaPeca`), ...), do detalhe por peça
     bainhas_da_capa: tuple | None = None           # PRE.13b: (chave do modelo, as `modelo.bainhas_da_capa.BainhaDaCapa` da viga)
+    carga_de_fora: tuple = ()                      # D-4226: a carga concentrada do piso que chega por fora da grelha (`carga_concentrada_piso.de_fora_da_grelha`)
     icamentos_da_peca: tuple = ()                  # PRE.11d: ((nome da peça, `peca_icamento.Icamento`), ...)
 
     @property
@@ -99,7 +100,7 @@ class ProcessamentoGrelha:
     inercia_rpus: tuple | None = None
 
     def __getstate__(self):
-        return {k: v for k, v in self.__dict__.items() if k != "_das_rpus"}      # a grelha das RPUs se refaz
+        return {k: v for k, v in self.__dict__.items() if k not in ("_das_rpus", "_carga_concentrada")}      # se refazem
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -392,7 +393,6 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     from estructo.analitico import carga_concentrada_piso as ccp
     snap, resultados, combs, _avisos = portico
     concentrada = ccp.nas_vigas(edificio, portico)                          # AS.9i4 (D-4221)
-    com_as_cargas = concentrada.com_as_cargas if concentrada else lambda s: s
     fatores = ccp._fatores_por_nome(combs, ccp._tipos(snap), gama_q) if concentrada else {}
     if concentrada:
         snap = concentrada.snap
@@ -412,7 +412,9 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         # S.13b2 (D-996): com pilar que nasce em viga, as vigas tomam também os diagramas do pórtico com as vigas de
         # transição enrijecidas (MULETR do TQS), e o dimensionamento, a envoltória dos dois, como o TQS: a viga de
         # transição ganha no enrijecido; as de cima, que «penduram» o pilar, no elástico
-        s2, r2 = com_as_cargas(enrijecido[0]), enrijecido[1]
+        s2, r2 = enrijecido
+        if concentrada:
+            s2 = ccp.nas_vigas(edificio, portico, " (transição enrijecida)").snap
         extras = [lt.esforco_do_solver(s2, r2, combs_aux["enrijecido"], viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                   for k in ocorrencias]
         # D-2310: obra-padrão, Cobertura, V5 no P16 (pilar que nasce na V5 da Transição): a VGESFS do TQS dá Mk− no
@@ -430,14 +432,17 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
     vtn = getattr(portico, "vtn", None)
     if vtn is not None:
         # S.11e3g (D-1054): também os diagramas do VTN (verticais com a área dos pilares × MULAXI), envoltória como o TQS
-        s3, r3 = com_as_cargas(vtn[0]), vtn[1]
+        s3, r3 = vtn
+        if concentrada:
+            s3 = ccp.nas_vigas(edificio, portico, " (VTN)").snap
         extras = [lt.esforco_do_solver(s3, r3, combs_aux["vtn"], viga_id, tipo=lt.PORTICO, ocorrencia=k, eixo=eixo)
                   for k in ocorrencias]
         esforcos = [replace(e, diagramas=e.diagramas + tuple(replace(d, nome=f"{d.nome} (VTN)") for d in x.diagramas),
                             avisos=e.avisos + tuple(a for a in x.avisos if a not in e.avisos))
                     for e, x in zip(esforcos, extras)]
     if concentrada:
-        esforcos = [replace(e, diagramas=e.diagramas + concentrada.diagramas(e.diagramas, viga_id, k, eixo, fatores)) for k, e in zip(ocorrencias, esforcos)]
+        esforcos = [replace(e, diagramas=e.diagramas + ccp.dos_porticos(edificio, portico, e.diagramas, viga_id, k, eixo, fatores))
+                    for k, e in zip(ocorrencias, esforcos)]
     if segunda_ordem:
         from estructo.vigas import segunda_ordem as so
         extra = so.avisos(segunda_ordem) + so.avisos_dos_auxiliares(auxiliares)
@@ -538,10 +543,12 @@ def trocar_pelo_portico(proc: ProcessamentoGrelha, projeto, edificio, portico, o
 
 def _flechas_da_planta(proc, projeto, edificio, ocorrencia, avisar=lambda texto, n=1: None) -> None:
     """Passo 6 (ELS pela grelha, D-287; com o critério, uma grelha não linear por pavimento, D-825)."""
+    from estructo.analitico import carga_concentrada_piso as ccp
     if grelha_por_pavimento(projeto, edificio):
         # L.6g (D-825): uma grelha não linear para todas as vigas da planta, com o aço real de todas
         avisar("flechas: grelha não linear do pavimento", len(proc.vigas))
-        _gravar_flechas(proc, flechas_do_pavimento(proc.snapshot, proc.combinacoes, projeto, edificio,
+        com = ccp.na_flecha(projeto, edificio, proc, _dados_das_vigas(proc), ocorrencia)              # D-4226
+        _gravar_flechas(proc, flechas_do_pavimento(com.snapshot, com.combinacoes, projeto, edificio,
                                                    _dados_das_vigas(proc), ocorrencia,
                                                    armaduras_das_lajes(proc, projeto, edificio, ocorrencia)))
         return
@@ -591,7 +598,9 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
         _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
         _secao_da_peca(proc, projeto, edificio, pav, v, vp)                     # PRE.6d (D-2923)
         _lajes_do_corte(pav, v, vp)                                             # VT.1b (D-1633)
-        vp.esforco, _do_portico = esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico)
+        vp.esforco, do_portico = esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico)
+        if do_portico:
+            vp.carga_de_fora = carga_concentrada_piso.de_fora_da_grelha(edificio, proc, portico, vp.entrada, ocorrencia)
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
         par = parametros_da_viga(projeto, edificio, pav, v, vp.entrada)
@@ -641,7 +650,7 @@ def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia
             if proc.ligacoes is None:
                 proc.ligacoes = lig.ligacoes(edificio, pavimento_id, ocorrencia, getattr(projeto, "criterios", ()) or ())
             vp.ligacao = conferir_armadura(proc.ligacoes.get(v.id, ()), vp.entrada, vp.dimensionamento, vp.armacao.barras)          # PRE.6c
-        _fissuracao(projeto, edificio, v, vp, esforco_de_servico(proc, v.id, vp, ocorrencia))
+        _fissuracao(projeto, edificio, v, vp, esforco_de_servico(proc, v.id, vp, ocorrencia, projeto, edificio))
 
 
 def secao_t_ligada(projeto, edificio, viga) -> bool:
@@ -815,21 +824,37 @@ def _desnivel_de_laje(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> No
                          "estribo (procedimento França 9504, D-1167)".replace(".", ","))
 
 
-def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int | None) -> EsforcoViga:
+def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int | None, projeto, edificio) -> EsforcoViga:
     """VT.2 (D-1681): o esforço da abertura de fissuras. Com os esforços pelo pórtico (D-379, o padrão), o ELU vem do
     pórtico e o serviço fica na grelha do pavimento (o pórtico só leva as combinações de ELU, ver
     `esforco_do_portico`): os diagramas ELS-FREQ da grelha entram junto dos do pórtico, como a flecha (D-287). Antes,
     sem ELS-FREQ, a abertura de fissuras não era verificada em nenhuma viga do edifício. Sem grelha ou com o serviço
-    já no esforço, fica o esforço da viga."""
+    já no esforço, fica o esforço da viga. Com a carga concentrada do steel deck, também os da frequente com ela (D-4226)."""
+    from estructo.analitico import carga_concentrada_piso as ccp
     from estructo.vigas.esforcos import ELS_FREQ
     esforco = vp.esforco
-    if esforco is None or esforco.do_tipo(ELS_FREQ) or getattr(proc, "snapshot", None) is None:
+    if esforco is None or getattr(proc, "snapshot", None) is None:
         return esforco
+    concentradas = [n for n in (ccp.na_grelha_das_vigas(edificio, proc), ccp.na_grelha_de_fora(proc, [vp])) if n is not None]
+    ja_tem = bool(esforco.do_tipo(ELS_FREQ))
+    if ja_tem and not concentradas:
+        return esforco
+
+    def ler(snap):
+        return lt.esforco_do_solver(snap, proc.resultados, proc.combinacoes, viga_id, ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
     try:
-        grelha = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, viga_id,
-                                      ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+        grelha = ler(proc.snapshot)
     except (lt.ErroLeitura, ValueError, KeyError):
         return esforco
+    if concentradas:
+        psi1 = cm.coeficientes_do_projeto(projeto, edificio)[1][1]
+        fatores = {c.nome: f for c, f in zip(proc.combinacoes, ccp._fatores_das(proc.combinacoes, ccp._tipos(proc.snapshot), 0.0, psi1)) if c.finalidade == cb.FREQUENTE}
+        try:
+            com_ela = [d for n in concentradas for d in n.diagramas(ler(n.snap).do_tipo(ELS_FREQ), viga_id, ocorrencia, vp.entrada.eixo, fatores)]
+        except (lt.ErroLeitura, ValueError, KeyError) as erro:
+            vp.avisos.append(f"abertura de fissuras sem a carga concentrada do steel deck ({erro})")
+            com_ela = []
+        grelha = replace(grelha, diagramas=(*(() if ja_tem else grelha.diagramas), *com_ela))
     if vp.entrada.inclinacao:                     # rampa: abscissas da grelha em verdadeira grandeza (D-417)
         grelha = esf.em_verdadeira_grandeza(grelha, 1.0 / math.cos(vp.entrada.inclinacao))
     freq = grelha.do_tipo(ELS_FREQ)
@@ -856,6 +881,7 @@ def esforco_do_peso_proprio(proc, viga_id: str, vp: VigaProcessada, ocorrencia: 
 def esforcos_da_flecha_da_peca(proc, projeto, edificio, viga_id: str, vp: VigaProcessada, ocorrencia: int | None) -> list[tuple]:
     """PRE.11c (D-2929): [(demais permanentes, tudo menos o peso próprio)], um par de `EsforcoViga` por quase permanente, com as cargas
     vezes o fator do módulo (D-2603). Vazia sem a grelha ou sem a combinação."""
+    from estructo.analitico import carga_concentrada_piso as ccp
     from estructo.analitico import combinacoes as cm
     from estructo.analitico import els_grelha as eg
     from estructo.fundacoes.blocos.processamento import tipos_dos_casos
@@ -863,6 +889,8 @@ def esforcos_da_flecha_da_peca(proc, projeto, edificio, viga_id: str, vp: VigaPr
     snap = getattr(proc, "snapshot", None)
     if snap is None:
         return []
+    proc = ccp.na_flecha(projeto, edificio, proc, [(viga_id, vp.armacao, vp.dimensionamento, vp.entrada)], ocorrencia)
+    snap = proc.snapshot
 
     def ler(parcelas):
         soma = cm.CombinacaoAnalise("flecha", cb.ELU, tuple(parcelas))
@@ -1057,7 +1085,9 @@ def _pilares_nascendo(proc: ProcessamentoGrelha, edificio, pavimento_id: str) ->
 
 def _flechas(proc: ProcessamentoGrelha, projeto, edificio, vp: VigaProcessada, ocorrencia: int):
     """D-287: flecha da combinação quase permanente na grelha não linear (Branson) com a armadura real da viga."""
-    return flechas_da_viga(proc.snapshot, proc.combinacoes, projeto, edificio, vp.viga_id, vp.armacao,
+    from estructo.analitico import carga_concentrada_piso as ccp
+    com = ccp.na_flecha(projeto, edificio, proc, [(vp.viga_id, vp.armacao, vp.dimensionamento, vp.entrada)], ocorrencia)              # D-4226
+    return flechas_da_viga(com.snapshot, com.combinacoes, projeto, edificio, vp.viga_id, vp.armacao,
                            vp.dimensionamento, vp.entrada, ocorrencia)
 
 
@@ -1460,6 +1490,8 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
     `executor` (iniciado com `iniciar_processo`); grava `flechas` ou o aviso em cada viga, como o serial.
     `andamento(feitos, total, texto)` a cada viga pronta; a exceção dele (cancelamento) interrompe."""
     from concurrent.futures import as_completed
+
+    from estructo.analitico import carga_concentrada_piso as ccp
     if projeto is not None and not flechas_ligadas(projeto, edificio):
         for proc in procs.values():
             _avisar_sem_flechas(proc)
@@ -1478,8 +1510,9 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
             while fila or futp:
                 while fila and (not futp or _cabe_mais_uma_flecha(len(futp), executor)):
                     proc = fila.pop(0)
-                    futp[executor.submit(_flechas_do_pavimento_no_processo, edificio.id, proc.snapshot,
-                                         proc.combinacoes, _dados_das_vigas(proc), ocorrencia,
+                    com = ccp.na_flecha(projeto, edificio, proc, _dados_das_vigas(proc), ocorrencia)              # D-4226
+                    futp[executor.submit(_flechas_do_pavimento_no_processo, edificio.id, com.snapshot,
+                                         com.combinacoes, _dados_das_vigas(proc), ocorrencia,
                                          armaduras_das_lajes(proc, projeto, edificio, ocorrencia))] = proc
                 prontos, _ = wait(futp, timeout=None if not fila else 2.0, return_when=FIRST_COMPLETED)
                 for f in prontos:
@@ -1497,7 +1530,8 @@ def flechas_em_paralelo(procs: dict, edificio, executor, andamento=None, ocorren
         for vp in proc.vigas.values():
             # a protendida tem a flecha do VigaCalc (`protensao`), não a de Branson do concreto armado
             if vp.ok and vp.armacao is not None and vp.protensao is None:
-                fut[executor.submit(_flechas_no_processo, edificio.id, proc.snapshot, proc.combinacoes, vp.viga_id,
+                com = proc if projeto is None else ccp.na_flecha(projeto, edificio, proc, [(vp.viga_id, vp.armacao, vp.dimensionamento, vp.entrada)], ocorrencia)
+                fut[executor.submit(_flechas_no_processo, edificio.id, com.snapshot, com.combinacoes, vp.viga_id,
                                     vp.armacao, vp.dimensionamento, vp.entrada, ocorrencia)] = vp
     try:
         for k, f in enumerate(as_completed(fut), start=1):

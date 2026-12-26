@@ -898,7 +898,7 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
         esforcos = [x for x in esforcos if (x.pilar, x.lance.partition("#")[0]) not in de_aco]
     from estructo.analitico import carga_concentrada_piso
     esforcos += carga_concentrada_piso.nos_pilares(edificio, snap, combs, esforcos, cm.coeficientes_do_projeto(projeto, edificio)[0].gama_q,
-                                                   lances_unidos(projeto, edificio, esforcos))                                  # AS.9i4 (D-4220)
+                                                   lances_unidos(projeto, edificio, esforcos), carga_concentrada_piso.dos_outros(portico))                                  # AS.9i4 (D-4220)
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
     return esforcos, avisos, len(resultados) > len(dos_casos)
 
@@ -1149,7 +1149,8 @@ def acoes_nas_fundacoes(projeto, edificio, portico, finalidades) -> AcoesNasFund
     todas, acoes = acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, uteis, mapa, avisos)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
-    novas, mais, dos_casos = carga_concentrada_piso.na_fundacao(edificio, snap, todas, acoes, tipos, coef.gama_q, psi[1])      # AS.9i3 (D-4129)
+    novas, mais, dos_casos = carga_concentrada_piso.na_fundacao(edificio, snap, todas, acoes, tipos, coef.gama_q, psi[1],
+                                                                carga_concentrada_piso.dos_outros(portico))      # AS.9i3 (D-4129)
     return AcoesNasFundacoes([*todas, *novas], {**acoes, **mais}, {**tipos, **dos_casos}, tuple(avisos))
 
 

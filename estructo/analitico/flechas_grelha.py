@@ -365,6 +365,8 @@ def calcular(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, proc=Non
     if proc is None:
         proc = pr.processar_pavimento(projeto, edificio, pavimento_id, ocorrencia, servico=False)
     from estructo.lajes import hiperestatico as hp   # LP.4c: flecha com as forças de alívio
+    from estructo.analitico import carga_concentrada_piso as ccp
+    proc = ccp.na_flecha(projeto, edificio, proc, [(v.viga_id, v.armacao, v.dimensionamento, v.entrada) for v in proc.vigas.values() if v.entrada], ocorrencia)
     variantes = hp.variantes_de_flecha(proc.combinacoes)                  # TR.2 (D-2742)
     if len(variantes) > 1:
         partes = []

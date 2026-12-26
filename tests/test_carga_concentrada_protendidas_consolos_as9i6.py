@@ -160,8 +160,17 @@ def test_o_aviso_nao_cita_protendidas_nem_consolos():
     from estructo.modelo import Criterio
     p, e = _pre_moldado(P, (0.0, 8.0))
     e.pavimentos[1].vigas[0].protensao = "Viga protendida"
-    (_i, texto), = ccp.quem_nao_recebe(p, e)
-    assert "protendidas" not in texto and "consolos" not in texto and "flecha" in texto
+    assert ccp.quem_nao_recebe(p, e) == []
     p.criterios = [Criterio("vigas_esforcos", pv.ESFORCOS_GRELHA)]                 # o exemplo já traz o critério do pórtico
     (_i, texto), = ccp.quem_nao_recebe(p, e)
     assert "nas vigas protendidas (V1)" in texto and "nos consolos" in texto
+
+
+def test_consolo_com_a_maior_parcela_da_laje(monkeypatch):
+    """A reação do pórtico leva a maior parcela da laje, seja qual for a combinação da grelha de que ela vem (D-4225): 50 kN a mais, 50 kN na reação."""
+    obra = _pre_moldado(P, (0.0, 8.0))
+    reacoes = []
+    for parcelas in ({}, {"combinação que o pórtico não tem": 50.0, "outra": 20.0}):
+        monkeypatch.setattr(cdm, "laje_direto_no_pilar", lambda *_a, parcelas=parcelas: parcelas)
+        reacoes.append([x.reacao for x in cdm.calcular(*obra, {})])
+    assert np.subtract(reacoes[1], reacoes[0]) == pytest.approx(50.0, abs=1e-6)

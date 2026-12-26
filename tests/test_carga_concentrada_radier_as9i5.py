@@ -267,5 +267,4 @@ def test_sapata_em_malha_e_bloco(tipo):
 
 def test_o_aviso_nao_cita_mais_a_fundacao():
     for p, e in (_com_radier(P), _com_fundacao(P, "tubulão")):
-        (_ident, texto), = ccp.quem_nao_recebe(p, e)
-        assert "não entra na planta de cargas." in texto
+        assert ccp.quem_nao_recebe(p, e) == []

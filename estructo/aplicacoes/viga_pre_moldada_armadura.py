@@ -135,7 +135,7 @@ def _engastada(peca, esforco) -> bool:
 
 def _armar(projeto, edificio, viga, peca, proc, vp, criterios, capa=None) -> PecaArmada:
     from estructo.vigas import processamento as pr
-    dados = dados_da_peca(projeto, edificio, viga, peca, vp.esforco, pr.esforco_de_servico(proc, viga.id, vp, 1), criterios,
+    dados = dados_da_peca(projeto, edificio, viga, peca, vp.esforco, pr.esforco_de_servico(proc, viga.id, vp, 1, projeto, edificio), criterios,
                           pr.esforco_do_peso_proprio(proc, viga.id, vp, 1), capa)
     dados = replace(dados, flecha=_da_flecha(projeto, edificio, viga, peca, proc, vp, dados, criterios))
     if peca.com_capa and not dados.montagem:

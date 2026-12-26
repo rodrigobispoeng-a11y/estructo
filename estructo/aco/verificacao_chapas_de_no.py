@@ -49,7 +49,7 @@ def verificar(v, projeto, edificio) -> tuple[list, list[str]]:
         no = feito.nos[0]
         if {no.apoios[0][0], no.barras[0].ident} <= set(das_pecas):
             v.checar()
-            saida.append(_cruzamento(v, perfis, cs.chapa_exata(tipicos.edificio, feito.chapas[no.chave]), feito, no, das_pecas, nomes))
+            saida.append(_cruzamento(v, perfis, {q.id: q for q in tipicos.edificio.barras_metalicas}, cs.chapa_exata(tipicos.edificio, feito.chapas[no.chave]), feito, no, das_pecas, nomes))
     return saida, sorted({nomes[i] for i in das_pecas if not {(i, 0), (i, 1)} <= feitas})
 
 
@@ -143,7 +143,46 @@ def rasgado(tubo: cn.Tubo, t: float, traciona: float, comprime: float) -> list[l
             lg.Conferencia("Compressão no tubo que passa inteiro, no rasgo", "5.3.2", comprime, liquida * tubo.aco.fy / GAMA_A1 / 1e3, passos=passos)]
 
 
-def _cruzamento(v, perfis, cortada, feito, no, das_pecas, nomes):
+def segura_a_emenda(n, emendada, partes, partes_da_emendada):
+    """kN de compressão com que se confere o tubo que passa inteiro, para ele segurar fora do plano a emenda do outro (D-3408). `n`: a força nele, tração
+    positiva; `emendada`: a compressão do outro; `partes`: m, do cruzamento às pontas de cada um.
+
+    A emenda conta como rótula: as duas metades, com a compressão P, empurram o cruzamento com P·(1/a₂ + 1/b₂) por metro que ele sai do plano. O tubo que passa
+    resiste como viga biapoiada, 3·E·I·L/(a₁²·b₁²), e o empurrão equivale a uma compressão nele. No meio do vão dos dois, N + (π²/12)·P. A tração alivia só como cabo,
+    T·(1/a₁ + 1/b₁), um limite inferior da rigidez que ela dá."""
+    (a1, b1), (a2, b2) = partes, partes_da_emendada
+    por_empurrao = math.pi ** 2 * (a1 * b1) ** 2 / (3 * (a1 + b1) ** 3)          # Ne/rigidez da viga, com Ne = π²·E·I/L²
+    empurra = np.asarray(emendada) * (1 / a2 + 1 / b2) - np.maximum(n, 0.0) * (1 / a1 + 1 / b1)
+    return np.maximum(0.0, np.maximum(-np.asarray(n), 0.0) + por_empurrao * empurra)
+
+
+def _fora_do_plano(v, k: int, emendada: int, partes, partes_da_emendada, nome: str) -> list[Verificacao]:
+    """O tubo que passa inteiro, com a flexão dele e a compressão de `segura_a_emenda`, nas combinações em que o outro está comprimido."""
+    from estructo.aco import verificacao_edificio as ve
+    esf, p2 = v._esforcos(k).copy(), np.maximum(-v._esforcos(emendada)[..., 0].min(1), 0.0)  # noqa: SLF001
+    n = esf[..., 0].min(1)
+    total = segura_a_emenda(n, p2, partes, partes_da_emendada)
+    fica = np.nonzero((p2 > DESPREZIVEL) & (total > DESPREZIVEL))[0]
+    if not len(fica):
+        return []
+    esf[..., 0] = -total[:, None]
+    p, aco_do_tubo, _f = v._com(k, "")  # noqa: SLF001
+    nomes = v._nomes_da(k)  # noqa: SLF001
+    pior, _notas = ve._verificar_peca(p, aco_do_tubo, [nomes[c] for c in fica], v._estacoes[k][1], esf[fica])  # noqa: SLF001
+    saida = []
+    for x in (x for x in pior.values() if x.nome in ("Compressão", "Axial com flexão")):
+        c = next(c for c in fica if nomes[c] == x.combinacao)
+        passos = (Passo("Força no tubo que passa (tração positiva)", float(n[c]), "kN"), Passo("Compressão no tubo emendado", float(p2[c]), "kN"),
+                  Passo("Compressão equivalente, com a emenda como rótula", float(total[c]), "kN"))
+        saida.append(replace(x, nome=f"{x.nome} do tubo que passa, segurando a emenda fora do plano, {nome}", passos=passos + x.passos))
+    return saida
+
+
+def _partes(b, centro) -> tuple[float, float]:
+    return math.dist(b.inicio, centro), math.dist(b.fim, centro)
+
+
+def _cruzamento(v, perfis, barras, cortada, feito, no, das_pecas, nomes):
     """MET.22b7: a emenda do tubo que para, pela chapa que atravessa o outro, e o rasgo deste. As forças das duas metades se anulam na chapa, então a solda dela
     no tubo que passa é construtiva (D-3407)."""
     c = feito.chapas[no.chave]
@@ -162,6 +201,7 @@ def _cruzamento(v, perfis, cortada, feito, no, das_pecas, nomes):
             comprimida = x.titulo.startswith(("Flambagem", "Compressão")) or comprime > traciona and x.titulo not in (*cn.SO_TRACAO, "Tração no tubo que passa inteiro, no rasgo")
             if x.sd > DESPREZIVEL:
                 usadas.append(Verificacao(f"{x.titulo}, {nomes[i]}", x.sd, x.rd, x.unidade, x.aproveitamento, combos[q if comprimida else t], "", None, x.item, minima + x.passos))
+    usadas += _fora_do_plano(v, das_pecas[inteiro], das_pecas[b.ident], _partes(barras[inteiro], c.origem), _partes(barras[b.ident], c.origem), nomes[inteiro])
     return _verificado(v, cortada, c, f"{nomes[b.ident]} no cruzamento com {nomes[inteiro]}", b.ident, [das_pecas[b.ident], das_pecas[inteiro]], usadas)
 
 

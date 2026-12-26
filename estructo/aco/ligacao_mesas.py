@@ -7,7 +7,6 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco.ligacao_mef import Ligacao, LigacaoInvalida, Peca, Solda
@@ -241,7 +240,8 @@ def sugerir(viga: lt.Barra, pilar: lt.Barra, d_max: float = 22.2, como: str = PA
     q.solda = perna / raiz
     passo = 2 * (perna + 6)
     if como == PARAFUSADAS:
-        q.largura_sup = q.largura_inf = 5.0 * math.floor(min(b, bp) / 5)
+        nos_furos = 2 * (max(abs(y) for _, y in talas.furos_mesa.posicoes) + lig.borda_minima(d))        # mm, com a distância mínima à borda
+        q.largura_sup = q.largura_inf = max(5.0 * math.floor(min(b, bp) / 5), float(math.ceil(nos_furos - 1e-9)))
     else:
         q.largura_sup, q.largura_inf = 5.0 * math.floor((b - passo) / 5), c5(b + passo)
     if tampa:

@@ -51,7 +51,7 @@ class Degrau:
         return min(1.75 * self.ate_o_piso, DA_BORDA) + min(1.75 * self.ate_o_piso, self.entre / 2)
 
 
-def _portantes(d: Degrau) -> tuple[int, float, float]:
+def portantes(d: Degrau) -> tuple[int, float, float]:
     """(quantas, altura, espessura), mm."""
     alto, tb, passo, _malha = ps.medidas_da_grade(d.grade)
     return math.floor(d.largura / passo + 1e-6), alto, tb
@@ -87,12 +87,18 @@ def rigidez_de_lado(d: Degrau, h: float, tw: float) -> float:
     empurrada num parafuso e puxada no outro, com a chapa lateral e o piso que levam a força até ele."""
     e = E / 1000
     if d.grade:                                              # as portantes e as barras de ligação formam um quadro: rigidez ao deslizamento, kN
-        (n, alto, tb), (_h, _t, passo, malha) = _portantes(d), ps.medidas_da_grade(d.grade)
-        portantes, ligacao = n * alto * tb ** 3 / 12, (n - 1) * ps.LIGACAO_DA_GRADE ** 4 / 12
-        desliza = 1 / (malha ** 2 / (12 * e * portantes) + malha * passo / (12 * e * ligacao))
+        (n, alto, tb), (_h, _t, passo, malha) = portantes(d), ps.medidas_da_grade(d.grade)
+        barras, ligacao = n * alto * tb ** 3 / 12, (n - 1) * ps.LIGACAO_DA_GRADE ** 4 / 12
+        desliza = 1 / (malha ** 2 / (12 * e * barras) + malha * passo / (12 * e * ligacao))
         degrau = d.vao * desliza / 2
     else:
         degrau = 6 * E * 1000 * d.piso * d.largura ** 3 / 12 * 1e-12 / d.vao
+    return 1 / (1 / degrau + 1 / mola_de_lado(d, h, tw))
+
+
+def mola_de_lado(d: Degrau, h: float, tw: float) -> float:
+    """kN·m/rad: a alma da longarina, a lateral e o piso, sem o degrau, contra o giro em torno da vertical."""
+    e = E / 1000
     placa = e * tw ** 3 / (12 * (1 - POISSON ** 2))
     braco = d.entre or 2 * d.largura / 3
     mole = FAIXA * h ** 2 / placa                             # mm/kN em cada parafuso
@@ -100,8 +106,7 @@ def rigidez_de_lado(d: Degrau, h: float, tw: float) -> float:
         mole += d.ate_o_piso ** 3 / (3 * e * d.faixa * d.lateral ** 3 / 12)
         if not d.grade:
             mole += d.ate_o_piso ** 2 * (d.largura / 8) / (e * d.faixa * d.piso ** 3 / 12)
-    alma = braco ** 2 / (2 * mole) / 1000
-    return 1 / (1 / degrau + 1 / alma)
+    return braco ** 2 / (2 * mole) / 1000
 
 
 def rigidez_da_alma(ho: float, tw: float) -> float:
@@ -147,7 +152,7 @@ def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma
             Passo("força no parafuso", puxa, "kN"), Passo("do parafuso ao piso", z, "mm"), Passo("largura que trabalha", d.faixa, "mm"))))
     outra = d.lateral or tw
     if d.grade:
-        n, alto, tb = _portantes(d)                          # soldadas em pé, dos dois lados
+        n, alto, tb = portantes(d)                          # soldadas em pé, dos dois lados
         q = 1000 * (3 * m / (n * alto ** 2) + 3 * de_lado / (n * alto * d.largura))
         corre = 1000 * 4 * reacao / (2 * n * alto)
         perna = lg.perna_minima(min(tb, outra))

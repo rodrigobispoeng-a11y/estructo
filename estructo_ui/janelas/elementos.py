@@ -2282,7 +2282,7 @@ class AtributosConsolo:
 
 def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
     """MET.20c: a barra de aço fora do pavimento (contraventamento, terça, banzo, viga inclinada)."""
-    from estructo.modelo.barras_metalicas import FUNCOES, NA_ALTURA, NO_PLANO
+    from estructo.modelo.barras_metalicas import FUNCOES, LADOS_DA_CURVA, NA_ALTURA, NO_PLANO
     pontas = [Propriedade(f"{ponta}_{k}", f"{texto}: {nome}", "Pontas", NUMERO, grandeza="comprimento", casas=3)
               for ponta, texto in (("inicio", "Início"), ("fim", "Fim")) for k, nome in enumerate(("X", "Y", "cota"))]
     return DescricaoObjeto("Barra metálica", "barra_metalica", (
@@ -2299,6 +2299,11 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
             ("desloc_altura", "Deslocar para cima", "Negativo, para baixo"),
             ("ponta_inicio", "Passar do início", "Quanto o perfil passa da ponta da linha. Negativo, para antes dela"),
             ("ponta_fim", "Passar do fim", "Quanto o perfil passa da ponta da linha. Negativo, para antes dela"))),
+        Propriedade("flecha", "Flecha", "Curva", NUMERO, grandeza="comprimento", casas=3,            # AS.4c
+                    ajuda="Quanto o meio da barra sai da reta entre as pontas. Zero, barra reta"),
+        Propriedade("curva_para", "Para", "Curva", ESCOLHA, opcoes=_opcoes(LADOS_DA_CURVA),
+                    ajuda="Para que lado o meio da barra sai, para quem olha do início para o fim. Na barra de prumo, em planta"),
+        Propriedade("raio", "Raio", "Curva", CALCULADO, calcular=lambda o: o.get("raio"), ajuda="Do arco da linha lançada"),
         *pontas,
         Propriedade("macro", "Macro", "Identificação", CALCULADO, calcular=lambda o: o.get("macro"),       # MET.20d
                     ajuda="A macro que criou a barra. Os parâmetros dela mudam na vista de trabalho, com um clique na barra"),
@@ -2326,6 +2331,7 @@ class AtributosBarraMetalica:
         return [b.nome for b in self.edificio.barras_metalicas]
 
     def get(self, chave: str, padrao: Any = None) -> Any:
+        from estructo.modelo.barras_metalicas import arco as arco_da_barra
         from estructo.modelo.barras_metalicas import comprimento_montado, massa
         from estructo.modelo.perfis_metalicos import medidas_do_variavel
         from estructo.unidades import formatar_numero
@@ -2338,6 +2344,9 @@ class AtributosBarraMetalica:
             return (medidas_do_variavel(self.obj.perfil) or (padrao,) * 5)[int(k)]
         if chave == "comprimento":
             return f"{formatar_numero(comprimento_montado(self.obj), 3)} m"
+        if chave == "raio":
+            arco = arco_da_barra(self.obj)
+            return "—" if arco is None else f"{formatar_numero(arco.raio, 3)} m"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
         if chave == "conjunto":
@@ -2354,10 +2363,10 @@ class AtributosBarraMetalica:
     @staticmethod
     def comando(edificio, objetos, alteracoes: dict):
         from estructo.modelo import comandos as cm
-        from estructo.modelo.barras_metalicas import POSICAO
+        from estructo.modelo.barras_metalicas import CURVA, POSICAO, erro_da_curva
         alterados = []
         for o in objetos:
-            campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
+            campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, *CURVA, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
                                                                    "perfil", "carga_permanente", "carga_variavel")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
@@ -2367,6 +2376,8 @@ class AtributosBarraMetalica:
                 p = tuple(alteracoes.get(f"{ponta}_{k}", getattr(o.obj, ponta)[k]) for k in range(3))
                 if p != tuple(getattr(o.obj, ponta)):
                     campos[ponta] = p
+            if campos.get("flecha", o.obj.flecha) and (erro := erro_da_curva(dataclasses.replace(o.obj, **campos))):         # AS.4c
+                raise cm.ComandoRecusado(f"{o.obj.nome}: {erro.rstrip('.')}")
             if campos:
                 alterados += cm.alterar(edificio, o.obj.id, **campos).alterados
         nome = objetos[0].obj.nome if len(objetos) == 1 else f"{len(objetos)} barras"

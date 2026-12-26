@@ -74,6 +74,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.tipo_da_macro = ""
         self.ligacao, self.tipo_da_ligacao = None, ""                      # MET.28
         self.janela_posicao = None                                         # MET.32
+        self.janela_curva = None                                           # AS.4c
         self._montar()
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
@@ -197,6 +198,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
                 ("posicao", "Posição", "posicao_perfil",               # MET.32
                  "Põe o perfil ao lado, acima ou abaixo da linha, gira, desloca, avança as pontas e encosta noutra peça.", self.abrir_posicao),
+                ("curvar", "Curvar", "curvar_perfil",                  # AS.4c
+                 "Curva a barra pela flecha ou pelo raio, com as pontas no lugar, e endireita de volta.", self.abrir_curva),
                 ("conjuntos", "Peças e conjuntos", "pecas_conjuntos", "Marcas, quantidades e pesos do que sai da fábrica, e as soldas.", self.abrir_pecas_e_conjuntos)):
             acao = QAction(icone(desenho), texto, self, toolTip=dica)
             acao.triggered.connect(lambda _=False, f=funcao: f())
@@ -763,6 +766,17 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.janela_posicao.raise_()
         return self.janela_posicao
 
+    def abrir_curva(self):
+        """AS.4c: a janela «Curvar perfil», que acompanha a seleção desta vista."""
+        from estructo_ui.janelas.curvar_perfil import JanelaCurvar
+        self.usar(qd.SELECIONAR)
+        if self.janela_curva is None:
+            self.janela_curva = JanelaCurvar(self.edificio, self.selecao, self._executar_e_avisar, self)
+            self.janela_curva.finished.connect(lambda _r: setattr(self, "janela_curva", None))
+        self.janela_curva.show()
+        self.janela_curva.raise_()
+        return self.janela_curva
+
     def separar_escolhidas(self) -> bool:
         try:
             return self._executar_e_avisar(ps.separar(self.edificio, self.selecao))
@@ -929,6 +943,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self._reler.start(0)
         if self.janela_posicao is not None:
             self.janela_posicao.definir_selecao(self.selecao)
+        if self.janela_curva is not None:
+            self.janela_curva.definir_selecao(self.selecao)
 
     # --- propriedades (MET.27) --------------------------------------------------------------------------------------------
     def ligar_propriedades(self, inspector) -> None:
@@ -976,6 +992,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             self._refazer.start(0)
             if self.janela_posicao is not None:
                 self.janela_posicao.recarregar()
+            if self.janela_curva is not None:
+                self.janela_curva.recarregar()
 
     def closeEvent(self, ev) -> None:  # noqa: N802
         self.fechada.emit(self)

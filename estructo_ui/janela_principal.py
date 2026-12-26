@@ -2187,6 +2187,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.definir_selecao(self._selecao_3d)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.definir_selecao(self._selecao_3d)
+        if (curva := getattr(self, "janela_curva", None)) is not None:         # AS.4c
+            curva.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -4513,6 +4515,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.aplicar(diferenca)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.recarregar()
+        if (curva := getattr(self, "janela_curva", None)) is not None:         # AS.4c
+            curva.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):

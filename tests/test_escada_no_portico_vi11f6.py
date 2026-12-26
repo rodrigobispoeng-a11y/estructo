@@ -28,11 +28,12 @@ CASOS = ("PP", "Permanente", "Variável")
 ESCADA = ("E1", "E2", "L1")
 
 
-def _transferir(ligado=1, mudar=lambda ed, tipo: None):
+def _transferir(ligado=1, mudar=lambda ed, tipo: None, *criterios):
     proj, ed, tipo = caso_bot4()
     ed.modelo_estrutural = "VI"
     mudar(ed, tipo)
     proj.criterios.append(Criterio("portico_vi_escadas", ligado, "edifício", ed.id))
+    proj.criterios += [Criterio(c, v, "edifício", ed.id) for c, v in criterios]
     return tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
 
 
@@ -144,6 +145,31 @@ def test_empuxo_pela_estatica_do_corpo_livre(com):
     assert 0.6 < H * 2.80 / (2 * PP_LANCE * 2.0 + PP_PATAMAR * 4.6) <= 1.0
 
 
+def test_ponta_sobre_a_viga_e_articulada_e_o_empuxo_sai_da_estatica(com):
+    """D-3873: as barras do lance que saem da VE2 e da V4 têm o giro da flexão solto; as que chegam ao patamar são contínuas. Sem momento no pé e no
+    topo, H · 2,80 = 2 · PP_LANCE · 2,0 + PP_PATAMAR · 4,6 (sobram só as faixas das bordas, 0,3 %). Com o critério em 0 nenhuma é solta."""
+    p = _xyz(com)
+    r = ss.resolver_snapshot(com, "PP")
+    for e in ("E1", "E2"):
+        for b in _barras(com, e):
+            longa = abs(p[b.no_i][1] - p[b.no_j][1]) < 1e-6
+            for n, solta, k in ((b.no_i, b.liberacoes_i, 0), (b.no_j, b.liberacoes_j, 6)):
+                na_viga = longa and abs(p[n][0]) < 1e-6
+                assert solta == ((False, False, False, False, True, False) if na_viga else (False,) * 6)
+                if na_viga:
+                    assert r.esforcos[b.id][k + 4] == pytest.approx(0.0, abs=1e-6)
+    H = 0.0
+    for motivo in (ep.MOTIVO, ep.MOTIVO_BORDA):
+        for b in _barras(com, "E1", motivo):
+            pontas = [k for k, n in enumerate((b.no_i, b.no_j)) if abs(p[n][0]) < 1e-6]
+            if len(pontas) == 1:
+                k = pontas[0]
+                H += (np.array(r.eixos[b.id]).T @ np.array(r.esforcos[b.id][6 * k:6 * k + 3]))[0]
+    assert H == pytest.approx((2 * PP_LANCE * 2.0 + PP_PATAMAR * 4.6) / 2.80, rel=5e-3)
+    solto = _transferir(1, lambda ed, tipo: None, ("portico_vi_escadas_articuladas_na_viga", 0))
+    assert not any(any(b.liberacoes_i) or any(b.liberacoes_j) for e in ("E1", "E2") for b in _barras(solto, e))
+
+
 def test_criterio_zero_segue_como_antes(sem):
     assert not any(_barras(sem, e, m) for e in ESCADA for m in (ep.MOTIVO, ep.MOTIVO_BORDA))
     assert not any(d.codigo == "VI-ESCADA-FORA" for d in sem.diagnosticos)
@@ -216,3 +242,31 @@ def test_concreto_da_escada_e_o_da_planta_dela():
         s = _lance_entre_lajes(1.9, fck)
         mat = {m.id: m.fck for m in s.materiais}
         assert {mat[b.material_id] for b in _barras(s, "E1")} == {fck[1]}
+
+
+def test_linha_que_entra_no_pilar_apoia_nele():
+    """D-3874: P1 com 0,80 m em x (−0,40 a 0,40) por 0,20 em y (−0,10 a 0,10). A transversal do E1 em x = 0,35 acabava na borda, y = 0, dentro do
+    pilar: acaba na face, y = 0,10, na cota 0,20 + 1,40 · 0,35 / 4 = 0,3225, e daí vai rígida a d/2 = 0,075 para dentro (d = 1,5 · 0,10 = 0,15, menor que
+    a corda de 0,20). A ligação tem k_n = 4 · (0,35 · 0,15³ / 12) · (1 / 3,00) / 4, com um lance só (o P1 morre no Tipo), e torção 0,10 · 2,4 · k_n. A soma das
+    reações não muda."""
+    def largo(ed, tipo):
+        for lc in next(p for p in ed.pilares if p.id == "P1").lances:
+            lc.b = 0.80
+    com, sem = (_transferir(1, largo, ("portico_vi_escadas_no_pilar", v)) for v in (1, 0))
+    p = _xyz(com)
+    face = [n for n, x in p.items() if np.linalg.norm(x - (0.35, 0.10, 0.3225)) < 1e-4]
+    assert len(face) == 1
+    ligadas = [b for b in com.barras if b.origem and b.origem[0].elemento_id == "E1" and b.origem[0].motivo == "vi_laje_pilar_p1"]
+    assert len(ligadas) == 1
+    meio = ligadas[0].no_i
+    assert p[meio] == pytest.approx((0.35, 0.025, 0.3225), abs=1e-4)
+    assert [b.tipo for b in com.barras if {b.no_i, b.no_j} == {face[0], meio}] == ["elo_rigido"]
+    # a barra de 0,01 m junto da face, com a inércia ÷ 40 (D-1083)
+    ponta = [b for b in _barras(com, "E1") if face[0] in (b.no_i, b.no_j) and abs(np.linalg.norm(p[b.no_i] - p[b.no_j]) - 0.01) < 1e-6]
+    assert len(ponta) == 1 and dict(ponta[0].modificadores)["ELU_vertical"][:3] == pytest.approx((0.1, 0.3 / 40.0, 0.3))
+    k_n = 4.0 * (0.35 * 0.15 ** 3 / 12.0) * (1.0 / 3.0) / 4.0
+    secao = next(x for x in com.secoes if x.id == ligadas[0].secao_id)
+    assert secao.j / (0.10 * 2.4 * k_n) == pytest.approx(1.0, abs=0.1)                       # × Eci do pilar / E da laje no pórtico (D-2628)
+    assert not [b for b in sem.barras if b.origem and b.origem[0].motivo == "vi_laje_pilar_p1" and b.origem[0].elemento_id == "E1"]
+    for caso in CASOS:
+        assert _total(com, caso)[1] == pytest.approx(_total(sem, caso)[1], rel=1e-6)

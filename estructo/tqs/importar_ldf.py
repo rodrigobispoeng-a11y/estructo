@@ -635,7 +635,7 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
 def _escada(laje, planta: PlantaLDF):
     """K.9b2 (D-115): o lance pelo contorno de quatro vértices com DFS (desnível de cada canto, cm no LDF): o pé é o lado
     dos dois cantos mais baixos (maior DFS) e o topo o dos dois mais altos; a linha de subida vai do meio de um ao meio
-    do outro, a largura é a média dos dois lados: a área que o TQS pesa é a do contorno (D-3872). Espelho e piso pelos números do `LANCE` (`LajeLDF.degraus`); espessura da laje.
+    do outro (`_retificado`), a largura é a média dos dois lados: a área que o TQS pesa é a do contorno (D-3872). Espelho e piso pelos números do `LANCE` (`LajeLDF.degraus`); espessura da laje.
     O `INC` não é lido. Devolve a `Escada` ou o motivo de não importar."""
     from estructo.modelo.elementos import Escada
     vs = laje.vertices
@@ -665,16 +665,27 @@ def _escada(laje, planta: PlantaLDF):
         return "o pé não é um lado do contorno"
     pe = [planta.nos[vs[k].no] for k in baixo]
     topo = [planta.nos[v.no] for k, v in enumerate(vs) if k not in baixo]
-    meio = (lambda a, b: ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
     piso, espelho, n = laje.degraus
     desnivel = abs(dfs[1] - dfs[0])
     if n and desnivel > 0:
         # T.1b (D-523): o espelho do LANCE é o nominal; o TQS recalcula o real pelo desnível entre o pé e o topo
         # (docs.tqs.com.br id 3801: a calculadora deduz o outro valor a partir do fixo); 19 espelhos em 3,40 m = 17,9 cm
         espelho = desnivel / n
+    a, b = _retificado(pe, topo)
     # T.1: o nome da escada na fôrma do TQS é o título da laje do lance (`L8001 'E1' GRE LANCE ...`)
-    return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=(math.dist(*pe) + math.dist(*topo)) / 2, espessura=laje.espessura,
+    return Escada(laje.titulo or laje.nome, pontos=[a, b], largura=(math.dist(*pe) + math.dist(*topo)) / 2, espessura=laje.espessura,
                   espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
+
+
+def _retificado(pe, topo):
+    """Os dois pontos da linha de subida. D-3872: o TQS leva o canto do lance ao nó do pilar, e o contorno fecha em trapézio; com o pé e o topo
+    paralelos e o eixo a menos de 5 % da largura fora da perpendicular a eles, a linha vai na perpendicular, pelo meio do trapézio."""
+    a, b = (((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in (pe, topo))
+    n = [((q[0] - p[0]) / math.dist(p, q), (q[1] - p[1]) / math.dist(p, q)) for p, q in (pe, topo)]
+    fora = (b[0] - a[0]) * n[0][0] + (b[1] - a[1]) * n[0][1]
+    if abs(n[0][0] * n[1][1] - n[0][1] * n[1][0]) > 1e-3 or not 1e-6 < abs(fora) <= 0.05 * math.dist(*pe):
+        return a, b
+    return tuple((q[0] + sinal * fora / 2 * n[0][0], q[1] + sinal * fora / 2 * n[0][1]) for q, sinal in ((a, 1.0), (b, -1.0)))
 
 
 def _parcela_dos_degraus(escada, parcelas):

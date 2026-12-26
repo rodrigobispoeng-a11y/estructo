@@ -672,6 +672,19 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 10.0, 1.0, 1000.0, "adimensional",
                       "critério de modelo (D-2936: área das barras de 0,35 × 0,12 e 0,35 × 0,14 no FOR0014MSE.GRE do TQS "
                       "V22, OBRA-7, e 0,35 × 0,15 no FOR0008MSE.GRE da OBRA-8, também V22)", ("escritório", "edifício"), _GLOBAL),
+    # D-3873 (VI.11k, 26/12/2026): o lance chega à viga articulado, como o superelemento do TQS
+    DefinicaoCriterio("portico_vi_escadas_articuladas_na_viga",
+                      "Pórtico (Modelo VI): ponta do lance de escada sobre uma viga articulada na flexão (1 sim, como o TQS; 0 contínua)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3873: código 000010 das barras do lance nos FOR<n>MSE.GRE do EST-OP-ESCADA, TQS V26, e da OBRA-4)",
+                      ("escritório", "edifício"), _GLOBAL),
+    # D-3874 (VI.11k, 26/12/2026): a linha da escada que entra num pilar apoia nele, como a da laje
+    DefinicaoCriterio("portico_vi_escadas_no_pilar",
+                      "Pórtico (Modelo VI): a linha da malha do lance ou do patamar que acaba num pilar apoia nele pela mola das lajes (1 sim, como o "
+                      "TQS; 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3874: barras RIGID 2200 e 2881 do FOR0004MSE.GRE do EST-OP-ESCADA, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-2440 (VI.11d2f, 21/12/2026): vigas de transição no Modelo VI ligadas ao nó do superelemento, como o TQS
     DefinicaoCriterio("portico_vi_transicao_no_do_superelemento",
                       "Pórtico (Modelo VI): a viga de transição (pilar nascendo no vão ou na ponta) chega ao pilar pelo "
@@ -2242,6 +2255,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vi_laje_na_viga_junto_da_p1": ("Análise", "Lajes", "Vigas", "Pilares"),
     "portico_vi_escadas": ("Análise", "Lajes"),
     "portico_vi_escadas_divisor_axial": ("Análise", "Lajes"),
+    "portico_vi_escadas_articuladas_na_viga": ("Análise", "Lajes"),
+    "portico_vi_escadas_no_pilar": ("Análise", "Lajes"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),

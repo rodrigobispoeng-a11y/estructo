@@ -5,7 +5,8 @@ nas mesmas coordenadas da malha das lajes, mais uma faixa de 1/20 da malha em ca
 laje ou da viga na ponta e, no meio da subida, aos nós do patamar, que não tem outro apoio. O peso e as cargas ficam nas barras
 da própria escada, e o empuxo sai da análise do pórtico. Área ÷ 10 (o divisor vale para os lances e os patamares, não para as
 outras lajes), inércia como a das lajes do pórtico e torção como a das lajes maciças; a transversal tem a torção da largura
-medida na inclinação.
+medida na inclinação. A ponta sobre uma viga é articulada na flexão (código 000010 nas barras do lance que saem dela), no EST-OP-ESCADA (V26) e na
+OBRA-4; no patamar e nas lajes o lance é contínuo (D-3873). A linha que acaba dentro de um pilar apoia nele pela mola G11 das lajes (D-3874).
 
 Aqui: cada grupo de lances lisos retos com os patamares soltos em que eles chegam (`escadas.patamares_soltos`) entra inteiro ou
 não entra. Fica como antes (carga nas pontas, D-114, D-1428, D-3006), com aviso, o grupo com escada de outro tipo, com patamar que
@@ -15,6 +16,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -24,13 +26,17 @@ from estructo.analitico import grelha as gr
 from estructo.analitico import rampas
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
+from estructo.geometria import solidos
 from estructo.modelo import escadas as esc
 from estructo.modelo import pavimento_tipo as pt
 
 MOTIVO, MOTIVO_BORDA, MOTIVO_LIGACAO = "malha_da_escada", "borda_da_escada", "escada_no_apoio"
+MOTIVO_PILAR = "escada_no_pilar"
 TOL_NO = 2e-3             # m: nós iguais (a precisão da grelha, D-97)
 JUNTO = 0.02              # m: a linha da malha a menos disto da borda é a própria borda; idem do nó do apoio
+PERTO_DA_FACE = 0.05 + 1e-6      # m
 FRACAO_DA_BORDA = 20      # a faixa na borda livre é a malha ÷ 20 (0,0175 m no FOR0014MSE.GRE)
+ROTULA = (False, False, False, False, True, False)       # a flexão da laje, em torno do y local («000010» no .GRE)
 CONJUNTOS = ("ELS", "ELU_horizontal", "ELU_vertical")
 
 
@@ -155,8 +161,9 @@ def _linhas(a: float, b: float, e: float) -> list[float]:
 class _Apoios:
     """O que as pontas dos lances acham no pórtico: nós, vigas e lajes das grelhas que entraram nele."""
 
-    def __init__(self, m, grelhas, mapas) -> None:
+    def __init__(self, m, grelhas, mapas, projeto=None, edificio=None) -> None:
         self.m, self.mapas = m, mapas
+        self.projeto, self.edificio, self._pilares = projeto, edificio, None
         self.grelhas = {(pav, oc, nv): g for pav, oc, nv, g in grelhas}
         self._vigas: dict[tuple, list] = {}
 
@@ -169,6 +176,31 @@ class _Apoios:
                                   for b in g.barras if b.tipo == "grelha_viga" and b.origem and b.secao_id in secoes]
         return self._vigas[chave]
 
+    def pilares(self) -> list:
+        """(pilar, prismas dos lances dele) de todo o edifício."""
+        if self._pilares is None:
+            self._pilares = [(p, solidos.solidos_do_pilar(self.edificio, p)) for p in self.edificio.pilares if not getattr(p, "apoio_na_planta", False)]
+        return self._pilares
+
+    def lance_do_pilar(self, pilar, p: Peca) -> tuple[float, float]:
+        """(L, Σ 1/L) dos lances do pilar na planta da peça, como nas molas da grelha (D-183): na planta repetida o pé-direito dos dois lados; nas
+        outras o lance de baixo, em dobro se o pilar segue acima dela."""
+        pav = next(x for x in self.edificio.pavimentos if x.id == p.planta)
+        L = float(pav.pe_direito)
+        if pav.repeticoes > 1:
+            return L, 2.0 / L
+        cota = next(i.cota for i in self.edificio.instancias() if i.pavimento_id == p.planta and i.indice == p.ocorrencia)
+        segue = any(pr.z1 > cota + TOL_NO for outro, prismas in self.pilares() if outro is pilar for pr in prismas)
+        return L, (2.0 if segue else 1.0) / L
+
+    def fator_g11(self, no_pilar: str, v) -> float:
+        from estructo.analitico.modelo_vi import _fator_g11
+        return _fator_g11(self.projeto, self.edificio, self.m, SimpleNamespace(materiais=list(self.m.materiais.values())), no_pilar, v)
+
+    def sob_viga(self, chave, q) -> tuple[float, str]:
+        """(folga além da meia largura, viga) da viga mais perto do ponto em planta."""
+        return min(((pg.distancia_ponto_segmento(q[:2], a, b) - meia, viga) for viga, a, b, meia in self.vigas(chave)), default=(math.inf, ""))
+
     def achar(self, chave, q, alcance: float):
         """("nó", id) no mesmo ponto; ("viga", id) sob o ponto; ("laje", nó mais perto até `alcance`); ou None."""
         if chave not in self.grelhas:
@@ -178,8 +210,7 @@ class _Apoios:
         d, no = min(da_laje, default=(math.inf, ""))
         if d <= JUNTO:
             return "nó", no
-        sob = [(pg.distancia_ponto_segmento(q[:2], a, b) - meia, viga) for viga, a, b, meia in self.vigas(chave)]
-        folga, viga = min(sob, default=(math.inf, ""))
+        folga, viga = self.sob_viga(chave, q)
         if folga <= 0.01 and self.m.barra_da_viga(viga, *q) is not None:
             return "viga", viga
         return ("laje", no) if d <= alcance else None
@@ -192,7 +223,7 @@ def incorporar(projeto, edificio, m, grelhas, mapas, criterio) -> dict:
     if criterio("portico_vi_escadas") < 0.5:
         return saida
     e = criterio("grelha_espacamento_macica")
-    apoios = _Apoios(m, grelhas, mapas)
+    apoios = _Apoios(m, grelhas, mapas, projeto, edificio)
     fora = defaultdict(list)
     nos: dict[tuple, str] = {}
     pes: dict[str, tuple] = {}
@@ -272,7 +303,14 @@ class _Malha:
         self.fa = 1.0 / criterio("portico_vi_escadas_divisor_axial")
         self.fj = 1.0 / criterio("grelha_divisor_torcao_lajes")
         self.f = criterio("inercia_lajes")
+        self.articula = criterio("portico_vi_escadas_articuladas_na_viga") >= 0.5
+        self.na_viga: set[tuple[int, str]] = set()                 # (peça, nó) das pontas sobre viga: giro solto (D-3873)
         self.nos: dict[str, tuple[float, float, float]] = {}       # os do patamar
+        self.no_pilar = criterio("portico_vi_escadas_no_pilar") >= 0.5
+        plastica = criterio("grelha_ponta_plastificada_pilar_g11") >= 0.5 and criterio("grelha_plastifica_lajes_pilar") >= 0.5
+        self.c_ponta = max(0.0, criterio("grelha_comprimento_plastificado_pilar")) if plastica else 0.0
+        self.div_ponta = max(1.0, criterio("grelha_divisor_plastificacao"))
+        self.g11 = (criterio("grelha_g11_fator_espessura"), criterio("grelha_g11_divisor_rotacao"), criterio("grelha_g11_divisor_z"))
         self._materiais: dict[tuple, str] = {}
 
     def material(self, p: Peca) -> str:
@@ -308,7 +346,7 @@ class _Malha:
             chave = next((c for (i, kk, _t), (c, _a) in self.achados.items() if i == id(p) and kk == k), None)
             apoio = self.apoios.achar(chave, q, 0.0)
             if apoio is not None and apoio[0] == "nó":
-                return apoio[1]
+                return self._sobre_a_viga(p, chave, q, apoio[1])
             solto = self.no(p, p.s[k], t)
             if k == 0 and chave is not None:
                 self.pes_soltos[solto] = (p, chave)
@@ -319,14 +357,54 @@ class _Malha:
             return novo
         chave, (tipo, alvo) = self.achados[(id(p), k, t)]
         if tipo == "nó":
-            return alvo
+            return self._sobre_a_viga(p, chave, q, alvo)
         if tipo == "viga":
             n = ct.NoAnalitico("escada|" + ct.id_curto("N", p.elemento_id, p.ocorrencia, k, t), *map(ct.arred, q), (True,) * 6, "1", p.planta,
                                p.ocorrencia, (self._origem(p, "no", MOTIVO),))
-            return self.m.no_na_viga(n, alvo, chave)
+            return self._sobre_a_viga(p, chave, q, self.m.no_na_viga(n, alvo, chave))
         novo = self.no(p, p.s[k], t)
         self.m.elo(alvo, novo, self._origem(p, "trecho_rigido", MOTIVO_LIGACAO), MOTIVO_LIGACAO)
         return novo
+
+    def _sobre_a_viga(self, p: Peca, chave, q, no: str) -> str:
+        if self.apoios.sob_viga(chave, q)[0] <= 0.01:
+            self.na_viga.add((id(p), no))
+        return no
+
+    def _face_do_pilar(self, p: Peca, ao_longo: bool, c: float, fim: float, dentro: float):
+        """(coordenada da face, corda, pilar, nó dele) quando a linha `c` da malha acaba em `fim` dentro de um pilar (ou na face dele) que passa pela
+        cota dela; None sem pilar, ou se ele chega à linha vizinha (`dentro`)."""
+        ponto = (lambda x: p.ponto(x, c)) if ao_longo else (lambda x: p.ponto(c, x))
+        q, sinal = ponto(fim), 1.0 if fim > dentro else -1.0
+        a = ponto(fim + sinal)
+        d = (a[0] - q[0], a[1] - q[1])
+        for pilar, prismas in self.apoios.pilares():
+            poli = next((pr.contorno for pr in prismas if pr.z0 - TOL_NO <= q[2] <= pr.z1 + TOL_NO), None)
+            if poli is None:
+                continue
+            trecho = next(((t0, t1) for t0, t1 in gr._dentro(q[:2], d, list(poli), borda=True) if t0 <= TOL_NO and t1 > JUNTO), None)
+            if trecho is None:
+                continue
+            face = fim + sinal * trecho[0]
+            no = self.m.no_do_pilar(pilar.id, SimpleNamespace(x=q[0], y=q[1], z=q[2]))
+            if no is not None and sinal * (face - dentro) > JUNTO:
+                return face, trecho[1] - trecho[0], pilar, no[0]
+        return None
+
+    def _ligar_ao_pilar(self, p: Peca, no: str, ao_longo: bool, sinal: float, corda: float, pilar, no_pilar: str) -> None:
+        """D-3874: a linha que entra no pilar apoia nele pela mola G11 das lajes (D-186, D-1972), com a espessura da peça e o pé-direito da planta."""
+        from estructo.analitico.modelo_vi import coeficientes_g11
+        fator, g_rot, g_z = self.g11
+        b, d = self.e, min(corda, fator * p.h)
+        L, soma = self.apoios.lance_do_pilar(pilar, p)
+        t = tuple(sinal * x for x in (p.u if ao_longo else (-p.u[1], p.u[0])))
+        coef = coeficientes_g11(*t, b, d, L, g_rot / (soma * L), g_z)
+        material = self.material(p)
+        origem = ct.OrigemAnalitica(p.elemento_id, p.revisao, "apoio", None, p.ocorrencia, 1, MOTIVO_PILAR)
+        v = ct.Vinculo(ct.id_curto("V", no), no, (False,) * 6, (), "1", False, (origem,),
+                       ct.MolaLigacao("G11: linha da escada no pilar (D-3874)", 1.0, g_rot, False, g_z, coef, material))
+        if not self.m.ligacao_g11(no_pilar, no, v, ("escada", p.elemento_id, p.ocorrencia), self.apoios.fator_g11(no_pilar, v)):
+            self.m.elo(no_pilar, no, origem, MOTIVO_PILAR)
 
     def secao(self, b: float, h: float) -> str:
         ident = ct.id_curto("S", "retangular", ct.arred(b), ct.arred(h))
@@ -336,16 +414,37 @@ class _Malha:
                                                      (("b", ct.arred(b)), ("h", ct.arred(h))))
         return ident
 
-    def barra(self, p: Peca, ni: str, nj: str, b: float, motivo: str, torcao: float = 1.0):
+    def barra(self, p: Peca, ni: str, nj: str, b: float, motivo: str, torcao: float = 1.0, longa: bool = False, divisor: float = 1.0):
         if ni == nj:
             return None
         a, c = self.m.xyz(ni), self.m.xyz(nj)
         ident = ct.id_curto("B", "escada", p.elemento_id, p.ocorrencia, ni, nj)
-        mods = tuple((c_, (self.fa, *((1.0, 1.0) if c_ == "ELS" else (self.f, self.f)), self.fj * torcao)) for c_ in CONJUNTOS)
+        fs = {c_: 1.0 if c_ == "ELS" else self.f for c_ in CONJUNTOS}
+        mods = tuple((c_, (self.fa, f / divisor, f, self.fj * torcao)) for c_, f in fs.items())
+        soltas = [ROTULA if longa and self.articula and (id(p), n) in self.na_viga else (False,) * 6 for n in (ni, nj)]
         self.m.novas.append(ct.BarraAnalitica(ident, "grelha_laje", ni, nj, (0.0, 0.0, 1.0), self.secao(b, p.h), self.material(p),
-                                              self.m.barras[0].formulacao if self.m.barras else "euler_bernoulli", (False,) * 6, (False,) * 6,
+                                              self.m.barras[0].formulacao if self.m.barras else "euler_bernoulli", *soltas,
                                               None, None, None, None, mods, "", (self._origem(p, "barra", motivo),), ct.arred(b)))
         return ident, math.dist(a, c), (a[0] + c[0]) / 2, (a[1] + c[1]) / 2
+
+    def _faces(self, p: Peca, ss: list[float], ts: list[float]) -> dict:
+        """{(s, t) da ponta de uma linha: (s, t) da face do pilar onde ela acaba}, com a ligação ao pilar já feita. No lance só as transversais: as
+        outras chegam à viga ou ao patamar."""
+        if not self.no_pilar:
+            return {}
+        (s0, s1), (t0, t1) = p.s, p.t
+        pontas = [(False, s, fim, viz) for s in ss for fim, viz in ((t0, ts[0]), (t1, ts[-1]))]
+        if not p.lance:
+            pontas += [(True, t, fim, viz) for t in ts for fim, viz, lado in ((s0, ss[0], "s0"), (s1, ss[-1], "s1")) if lado not in p.lados_com_lance]
+        faces = {}
+        for ao_longo, c, fim, viz in pontas:
+            achada = self._face_do_pilar(p, ao_longo, c, fim, viz)
+            if achada is not None:
+                face, corda, pilar, no_pilar = achada
+                st = (face, c) if ao_longo else (c, face)
+                faces[(fim, c) if ao_longo else (c, fim)] = st
+                self._ligar_ao_pilar(p, self.no(p, *st), ao_longo, 1.0 if fim > viz else -1.0, corda, pilar, no_pilar)
+        return faces
 
     def peca(self, p: Peca) -> list[tuple]:
         """Barras da peça; devolve as que levam a carga (sem as faixas das bordas)."""
@@ -356,11 +455,18 @@ class _Malha:
         bordas_s = [] if p.lance else [s for s, lado in ((s0, "s0"), (s1, "s1")) if lado not in p.lados_com_lance]
         todos_s, todos_t = [s0, *ss, s1], [t0, *ts, t1]
         nos: dict[tuple, str] = {}
+        faces = self._faces(p, ss, ts)
+        # a linha a até 5 cm da face não cruza a que entra no pilar (nó 374 do FOR0004MSE.GRE: x = 2,80, com a face do P7 em 2,85)
+        pulados = {(s, t) for (s_, t_), (sf, tf) in faces.items() for s in ss for t in ts
+                   if (s == s_ and abs(t - tf) <= PERTO_DA_FACE) or (t == t_ and abs(s - sf) <= PERTO_DA_FACE)}
 
         def no(s, t):
             if (s, t) not in nos:
                 k = 0 if s == s0 else 1 if s == s1 else None
-                nos[(s, t)] = self.ponta(p, k, t, t in (t0, t1)) if p.lance and k is not None else self.no(p, s, t)
+                if (s, t) in faces:
+                    nos[(s, t)] = self.no(p, *faces[(s, t)])
+                else:
+                    nos[(s, t)] = self.ponta(p, k, t, t in (t0, t1)) if p.lance and k is not None else self.no(p, s, t)
             return nos[(s, t)]
         b_i = self.e / p.cosseno
         torcao = sec.propriedades("retangular", {"b": b_i, "h": p.h}).j / sec.propriedades("retangular", {"b": self.e, "h": p.h}).j
@@ -368,9 +474,18 @@ class _Malha:
         for linhas, outras, ao_longo, bordas in ((ts, todos_s, True, bordas_t), (ss, todos_t, False, bordas_s)):
             for c in (*linhas, *bordas):
                 borda = c in bordas
-                for a, b in zip(outras, outras[1:]):
+                pontos = [x for x in outras if ((x, c) if ao_longo else (c, x)) not in pulados]
+                pontas = {}
+                if not borda and self.c_ponta > 0.0:
+                    for k, x in ((0, pontos[0]), (-1, pontos[-1])):
+                        if (st := faces.get((x, c) if ao_longo else (c, x))) is not None:
+                            pontas[k] = st[0 if ao_longo else 1] + (self.c_ponta if k == 0 else -self.c_ponta)
+                    pontos = [pontos[0], *([pontas[0]] if 0 in pontas else []), *pontos[1:-1], *([pontas[-1]] if -1 in pontas else []), pontos[-1]]
+                for i, (a, b) in enumerate(zip(pontos, pontos[1:])):
                     ni, nj = (no(a, c), no(b, c)) if ao_longo else (no(c, a), no(c, b))
-                    feita = self.barra(p, ni, nj, faixa if borda else self.e, MOTIVO_BORDA if borda else MOTIVO, 1.0 if ao_longo or borda else torcao)
+                    plastica = (i == 0 and 0 in pontas) or (i == len(pontos) - 2 and -1 in pontas)
+                    feita = self.barra(p, ni, nj, faixa if borda else self.e, MOTIVO_BORDA if borda else MOTIVO, 1.0 if ao_longo or borda else torcao, ao_longo,
+                                       self.div_ponta if plastica else 1.0)
                     if feita is not None and not borda:
                         feitas.append(feita)
         if not p.lance:

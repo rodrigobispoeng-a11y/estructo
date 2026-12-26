@@ -453,13 +453,16 @@ def test_lance_vira_escada():
 
 
 def test_lance_em_trapezio_tem_a_largura_media():
-    """D-3872: pé de 1,00 m e topo de 0,80 m: a área do contorno, a que o TQS pesa (GREFOR.LST), é (1,00 + 0,80) / 2 × 1,75; o eixo vai de (0; 0,50)
-    ao meio do topo, (1,75; 0,60)."""
-    trapezio = ESCADA.replace(" 2 175.0, 0.0", " 2 175.0, 20.0")
+    """D-3872: pé de 1,00 m e topo de 0,92 m: a área do contorno, a que o TQS pesa (GREFOR.LST), é (1,00 + 0,92) / 2 × 1,75. Os meios são (0; 0,50) e
+    (1,75; 0,54), e a linha vai na perpendicular aos dois lados, em y = 0,52."""
+    trapezio = ESCADA.replace(" 2 175.0, 0.0", " 2 175.0, 8.0")
     e, _ = edificio_de_ldf("Teste", [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(trapezio, FATOR))], 25.0)
     (esc,) = e.pavimentos[0].escadas
-    assert esc.largura == pytest.approx(0.90)
-    assert [c for q in esc.pontos for c in q] == pytest.approx([0.0, 0.5, 1.75, 0.6])
+    assert esc.largura == pytest.approx(0.96)
+    assert [c for q in esc.pontos for c in q] == pytest.approx([0.0, 0.52, 1.75, 0.52])
+    aberto = ESCADA.replace(" 2 175.0, 0.0", " 2 175.0, 20.0")                         # 10 cm em 1,00 m: o lance é mesmo torto
+    e, _ = edificio_de_ldf("Teste", [PlantaTQS("Tipo", "Tipo", 3.0, 3.0, ler_ldf(aberto, FATOR))], 25.0)
+    assert [c for q in e.pavimentos[0].escadas[0].pontos for c in q] == pytest.approx([0.0, 0.5, 1.75, 0.6])
 
 
 @pytest.mark.parametrize("segunda, ficam", (

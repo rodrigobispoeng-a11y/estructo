@@ -310,3 +310,21 @@ def test_corrimao_afastado_do_eixo_fecha_no_canto(desvio):
     assert q["2.CM"].inicio == pytest.approx(q["1.CM"].fim)
     assert q["1.CM"].fim[:2] == pytest.approx((5.0 - desvio, desvio))
     assert sem_contato(e) == []
+
+
+def test_cb_no_trecho_menor_que_o_passo_das_estacoes():
+    """Momento em linha reta de −4 (x = 3,5) a 0 (x = 4,0) e trecho de 3,8 a 4,0, só com a estação da ponta: Mmax = 1,6; quartos 1,2, 0,8 e 0,4:
+    Cb = 12,5 · 1,6/(2,5 · 1,6 + 3 · 1,2 + 4 · 0,8 + 3 · 0,4) = 20/12 = 1,667, para baixo de 0,05 em 0,05. Sem estação nenhuma, o mesmo."""
+    from estructo.aco import verificacao_edificio as ve
+    assert ve._cb(np.array([3.0, 3.5, 4.0]), np.array([-1.0, -4.0, 0.0]), 3.8, 4.0) == pytest.approx(1.65)
+    assert ve._cb(np.array([3.5, 4.0]), np.array([-4.0, -4.0]), 3.6, 3.9) == pytest.approx(1.0)
+
+
+def test_escada_de_vies_com_trecho_curto_na_longarina_verifica():
+    """O último trecho da longarina, de 0,30 m, é menor que o passo das estações: o edifício ficava sem verificação."""
+    p, e = _galpao(2)
+    e.pavimentos[-1].vigas.append(el.Viga(nome="V9", pontos=[(0.0, 0.0), (12.0, 0.0)], apoios=[e.pilares[0].id, e.pilares[1].id], b=0.20, h=0.50))
+    a = math.radians(14.0)
+    _por(e, cj.ESCADA, [(6 + 7 * math.sin(a), -7 * math.cos(a), 0.0), (6.0, 0.0, 6.0)], largura=0.80, ultimo=True, t_topo=8.0)
+    r = _resolver(p, e)[1]
+    assert any("Flexão" in v.nome for x in r.perfis if x.nome.startswith("ES1") for v in x.verificacoes)

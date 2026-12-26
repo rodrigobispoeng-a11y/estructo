@@ -1024,9 +1024,11 @@ def _exigir(r):
 
 def _cb(x, m, a, b) -> float:
     dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
-    ma, mb, mc = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3))
+    na_ponta, ma, mb, mc, na_outra = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in range(5))
+    # o trecho menor que o passo das estações pode não ter nenhuma dentro (AS.5k): entram as pontas e os quartos
+    maior = max(float(np.abs(m[dentro]).max(initial=0.0)), *map(abs, (na_ponta, ma, mb, mc, na_outra)))
     # arredonda para baixo, a favor da segurança, para reaproveitar a conta
-    return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
+    return math.floor(min(ba.fator_cb(maior, ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
 def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
@@ -1110,15 +1112,16 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
             for c, em_cima in itertools.product(range(len(nomes)), (True, False) if s.forma == "2L" else (True,)):
                 aqui = dentro & ((mx[c] < 0) == em_cima) if s.forma == "2L" else dentro          # My positivo traciona em cima
-                pico = float(mxa[c, aqui].max(initial=0.0))           # vazio no trecho menor que o passo das estações (AS.5)
+                # as pontas do trecho podem cair entre estações, e o trecho curto não ter nenhuma (AS.5)
+                nas_pontas = [(float(np.interp(v, x, mxa[c])), v) for v in (a, b) if s.forma != "2L" or (np.interp(v, x, mx[c]) < 0) == em_cima]
+                pico, onde = max([(float(m), float(v)) for m, v in zip(mxa[c, aqui], x[aqui])] + nas_pontas, key=lambda t: t[0], default=(0.0, a))
                 if pico <= tol:
                     continue
                 sem_cb = q in p.lb or nomes[c].endswith(SOMAS)                    # a envoltória da escada não é um diagrama: Cb = 1 (D-3810)
                 rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if sem_cb else _cb(x, mx[c], a, b), em_cima)
                 razao_x[c, aqui] = np.maximum(razao_x[c, aqui], mxa[c, aqui] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
-                    k = int(np.where(aqui, mxa[c], -1.0).argmax())
-                    pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
+                    pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, onde, "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
         soma = (mxa / (s.wx * aco.fy / do.GAMA * 1e3)) ** 2 + (np.abs(vy) / rd.rd) ** 2

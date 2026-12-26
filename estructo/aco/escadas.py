@@ -185,7 +185,7 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
         return falta("aplique a macro de novo")
     achou = _degrau_comum(c, chapas, v["degrau"] == cj.DE_GRADE)
     if achou is None:
-        return falta("um degrau ou uma longarina não está no modelo")
+        return falta("um degrau ou uma longarina não está no modelo; aplique a macro de novo")
     chave = achou[0]
     lisos, parafusado = [g.k for g in s.degraus if not g.patamar], v["prender"] == cj.PARAFUSADO
     precisa = {f"DG{k}{x}" for k in lisos for x in ("", "F", "T", *("ED" if parafusado else ""))} | {f"SDG{k}" for k in lisos}
@@ -234,7 +234,7 @@ def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tup
     d = replace(d, fechado=False)                            # a contenção não conta com as frentes (D-3722)
     lados = _pecas_das_longarinas(c, s, portico)
     if lados is None:
-        return falta("um degrau ou uma longarina não está no modelo")
+        return falta("um degrau ou uma longarina não está no modelo; aplique a macro de novo")
     if len({portico.pecas[k].perfil for ks in lados for k in ks}) > 1:
         return falta("as longarinas têm perfis diferentes")
     # --- as longarinas
@@ -266,7 +266,7 @@ def _corrimao_na_escada(edificio, c, q: float, postes: list, chapas, grupos, bar
     s, piso, aco, d, reacao = feito
     lados = _pecas_das_longarinas(c, s, portico)
     if lados is None:
-        return falta("um degrau ou uma longarina não está no modelo")
+        return falta("um degrau ou uma longarina não está no modelo; aplique a macro de novo")
     todas = [k for ks in lados for k in ks]
     if len({portico.pecas[k].perfil for k in todas}) > 1:
         return falta("as longarinas têm perfis diferentes")

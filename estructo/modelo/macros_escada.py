@@ -30,7 +30,6 @@ BORDA_NO_TOPO = 0.035
 FOLGA_NO_TOPO = 0.010                    # m, da mesa da viga à ponta da longarina
 CORTE = 1e-6                             # m: o corte de esquadria na ponta de quem começa nela precisa de um trecho a tirar
 ALEM = 0.60                              # m para lá da ponta, no que se corta
-ESQUADRO = math.cos(math.radians(2.0))
 VIES = math.radians(30.0)                # o maior entre a viga do topo e o esquadro da escada (D-3727)
 RETA = math.tan(math.radians(0.2))       # abaixo disto a viga está no esquadro
 FRESTA = 5.0                             # mm: a que o filete ainda vence na chapa do topo de viés
@@ -421,7 +420,8 @@ def _degraus(s: Escada, v: dict, f) -> None:
         tras, tan = [s.tras(g, y) for y in (y0, y1)], s.tan if g is s.degraus[-1] else 0.0
         canto = ENTALHE if fundos[0] < s.tras(g, -s.largura / 2) - 1e-6 else 0.0
         if canto and min(fundos) - x0 < 0.12:
-            raise ConjuntoInvalido("o último degrau é curto para a ligação do topo")
+            raise ConjuntoInvalido("o último degrau é curto para a ligação do topo" + (
+                ": a viga está muito fora do esquadro para esta largura; estreite a escada ou aumente o piso do degrau" if s.tan else ""))
         _tira(f, nome, s, a, b, y0, y1, g.z, t, v["aco"], v["grade"] if grade else "", g.patamar)
         if canto or tan or s.recuo and g is s.degraus[-1]:
             c, k = y1 - y0, canto

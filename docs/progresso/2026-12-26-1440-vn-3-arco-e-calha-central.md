@@ -5,4 +5,4 @@
 - Testes: `tests/test_calculadora_vento_vn1.py`, com as contas à mão.
 - A revisão achou no edifício metálico a leitura do h/b do arco abatido mais curto que o vão; a correção entrou na MET.21n (#2662).
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo.
+VALIDADO por Eng. Rodrigo em 26/12/2026: telas aprovadas.

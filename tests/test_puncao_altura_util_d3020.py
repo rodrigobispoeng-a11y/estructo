@@ -23,6 +23,9 @@ def test_altura_util_do_tqs(h, cobrimento, d):
 def piso1(lajes_padrao_tqs_d2463):
     proj = obra.projeto_puncao()
     ed = proj.edificios[0]
+    # como quando a regra foi medida: o negativo da laje pela grelha. Com o do pórtico (D-3944) as barras adotadas no P11 dão ρ maior que o do
+    # TQS e o estribo dele deixa de ser preciso (D-3945)
+    proj.criterios.append(Criterio("lajes_esforcos_do_portico", False, "edifício", ed.id))
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
     return proj, ed, pav, {p.nome: p for p in dm.processar_pavimento(proj, ed, pav.id)[0]}
 

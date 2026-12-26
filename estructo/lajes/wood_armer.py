@@ -15,6 +15,8 @@ FOR####M.WOD do TQS V25 e fecha em todas as pontas das barras de laje do Tipo e 
 Entre as pontas, onde o TQS não tem estação, |mxy| varia em linha reta (hipótese D-2466)."""
 from __future__ import annotations
 
+import numpy as np
+
 from estructo.analitico import combinacoes as cm
 
 PLASTIFICADA = "_plastificada"
@@ -45,6 +47,8 @@ class TorcaoDaGrelha:
         self._barras: dict = {}                 # id → (direção, nó i, nó j) das barras de laje que entram na média
         self._no: dict = {}                     # (nó, direção) → [ids]
         self._mx: dict = {}                     # (barra, caso) → torção
+        self._perp: dict = {}                   # (barra, nó) → ids das perpendiculares
+        self._combinadas: tuple = ([], None)    # (combinações, {barra: torção em cada uma})
         for b in proc.snapshot.barras:
             d = _direcao(b) if b.tipo == "grelha_laje" else None
             if d is None or (b.origem[0].motivo.endswith(PLASTIFICADA)
@@ -91,6 +95,39 @@ class TorcaoDaGrelha:
         a, b = self.nas_pontas(barra_id, combinacao)
         comprimento = ests[-1].x if ests else 0.0
         return [a + (b - a) * (e.x / comprimento if comprimento > 0 else 0.0) for e in ests]
+
+    def _todas(self, combinacoes) -> dict:
+        """{barra: torção em cada uma das `combinacoes`}, de todas as barras de laje de uma vez."""
+        guardadas, valores = self._combinadas
+        if valores is None or len(guardadas) != len(combinacoes) or any(a is not b for a, b in zip(guardadas, combinacoes)):
+            ids = list(self._barras)
+            grupos = [(i, [cm.Estacao(i, 0.0, "esq")]) for i in ids]
+            linhas = cm.esforco_nas_combinacoes(self.proc.snapshot, self.proc.resultados, combinacoes, grupos, 3) if ids else []
+            valores = dict(zip(ids, np.array(linhas, dtype=float).reshape(len(combinacoes), len(ids)).T))
+            self._combinadas = (list(combinacoes), valores)
+        return valores
+
+    def nas_combinacoes(self, barra_id: str, combinacoes, ests) -> np.ndarray:
+        """`nas_estacoes` de todas as `combinacoes` de uma vez (combinações × estações), com os mesmos números."""
+        saida = np.zeros((len(combinacoes), len(ests)))
+        dados = self._barras.get(barra_id)
+        if dados is None or not len(ests):
+            return saida
+        d, no_i, no_j = dados
+        todas = self._todas(combinacoes)
+        lados = []
+        for no in (no_i, no_j):
+            if (barra_id, no) not in self._perp:
+                self._perp[(barra_id, no)] = self._perpendiculares(barra_id, no, d, "y" if d == "x" else "x")
+            lados.append([todas[p] for p in self._perp[(barra_id, no)]])
+
+        def media(valores):
+            return np.abs(cm._soma_python(valores) / len(valores)) if valores else np.zeros(len(combinacoes))
+        a, b = media(lados[0] or lados[1]), media(lados[1] or lados[0])
+        comprimento = ests[-1].x
+        for k, e in enumerate(ests):
+            saida[:, k] = a + (b - a) * (e.x / comprimento if comprimento > 0 else 0.0)
+        return saida
 
 
 __all__ = ["TorcaoDaGrelha", "media_no_no"]

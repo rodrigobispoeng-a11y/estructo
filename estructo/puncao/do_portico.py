@@ -70,11 +70,29 @@ def reacao_do_pilar(resultado, pontas, centro) -> tuple[float, float, float]:
     return f, mx, my
 
 
+def modelos_do_elu(projeto, edificio, portico) -> list[tuple]:
+    """[(sufixo do nome, snapshot, resultados, combinações de ELU)] dos pórticos que valem no dimensionamento, com os casos
+    horizontais × 0,95·γz (15.7.2): o principal, ou o das transições enrijecidas no lugar dele, e o VTN. Também das lajes
+    (`lajes.do_portico`)."""
+    from estructo.vigas import processamento as pv
+    from estructo.vigas import segunda_ordem as so
+    snap, resultados, combs, _avisos = portico
+    combs = [c for c in combs if c.finalidade == cb.ELU]
+    fatores = so.do_projeto(projeto, edificio, portico)
+    auxiliares = so.dos_auxiliares(projeto, edificio, portico) if fatores else {}
+    modelos = [("", snap, resultados, fatores)]
+    enrijecido, vtn = getattr(portico, "enrijecido", None), getattr(portico, "vtn", None)
+    if enrijecido is not None:
+        extra = (" (transição enrijecida)", *enrijecido, (auxiliares or {}).get("enrijecido", fatores))
+        modelos = [*modelos, extra] if pv._elastico_com_transicao(projeto, edificio) else [extra]
+    if vtn is not None:
+        modelos.append((" (VTN)", *vtn, (auxiliares or {}).get("vtn", fatores)))
+    return [(sufixo, s, res, so.majorar(snap, combs, fat) if fat else combs) for sufixo, s, res, fat in modelos]
+
+
 def calcular(projeto, edificio, portico) -> dict:
     """{planta: {pilar: [(combinação de ELU, F, Mx, My)]}} dos pilares candidatos à punção sem viga chegando."""
     from estructo.puncao import do_modelo as dm
-    from estructo.vigas import processamento as pv
-    from estructo.vigas import segunda_ordem as so
     centros: dict = {}
     for pav in edificio.pavimentos:
         for p in dm.pilares_candidatos(edificio, pav) if pav.lajes and vale(projeto, edificio, pav.id) else ():
@@ -87,21 +105,9 @@ def calcular(projeto, edificio, portico) -> dict:
                 continue
     if not centros:
         return {}
-    snap, resultados, combs, _avisos = portico
-    combs = [c for c in combs if c.finalidade == cb.ELU]
-    fatores = so.do_projeto(projeto, edificio, portico)
-    auxiliares = so.dos_auxiliares(projeto, edificio, portico) if fatores else {}
-    modelos = [("", snap, resultados, fatores)]
-    enrijecido, vtn = getattr(portico, "enrijecido", None), getattr(portico, "vtn", None)
-    if enrijecido is not None:
-        extra = (" (transição enrijecida)", *enrijecido, (auxiliares or {}).get("enrijecido", fatores))
-        modelos = [*modelos, extra] if pv._elastico_com_transicao(projeto, edificio) else [extra]
-    if vtn is not None:
-        modelos.append((" (VTN)", *vtn, (auxiliares or {}).get("vtn", fatores)))
     varias = {pid: len({i.indice for i in edificio.instancias_de(pid)}) > 1 for pid, _p in centros}
     saida: dict = {}
-    for sufixo, s, res, fat in modelos:
-        majoradas = so.majorar(snap, combs, fat) if fat else combs
+    for sufixo, s, res, majoradas in modelos_do_elu(projeto, edificio, portico):
         for (planta, ocorrencia, pilar), pontas in _pontas(s, {p for _pid, p in centros}).items():
             centro = centros.get((planta, pilar))
             if centro is None:

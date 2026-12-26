@@ -62,8 +62,8 @@ def test_momento_da_faixa_medio_na_largura(monkeypatch):
     monkeypatch.setattr(cm, "estacoes", lambda s, bid: [(bid, i) for i in range(len(estacoes[bid]))])
     monkeypatch.setattr(cm, "ponto_da_estacao", lambda s, e: (estacoes[e[0]][e[1]][0], alinh[e[0]], 0.0))
     # esforços da estação: índice 4 = My (M = −My)
-    monkeypatch.setattr(cm, "esforcos_na_estacao",
-                        lambda s, r, e: (0, 0, 0, 0, -estacoes[e[0]][e[1]][1], 0))
+    monkeypatch.setattr(cm, "esforco_nas_combinacoes", lambda s, r, combs, grupos, comp: [
+        [sum(f for _c, f in c.parcelas) * -estacoes[b][i][1] for b, ests in grupos for _b, i in ests] for c in combs if comp == 4])
     perfil = nv.perfil_momento_faixa(proc, SimpleNamespace(laje_id="L"), 0.0, 0.8, "x")
     assert [u for u, _m, _p in perfil] == pytest.approx([0.0, 0.5, 0.6, 1.0])
     assert [m for _u, m, _p in perfil] == pytest.approx([1.4 * 15.0, 1.4 * 7.5, 1.4 * 7.3333333, 0.0])

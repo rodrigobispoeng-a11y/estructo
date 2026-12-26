@@ -4,6 +4,7 @@ para a aprovação visual. Não precisa da pasta do TQS.
 Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_plantas_lajes.py <saída> [--uni | --uni-furo | --uni-bi | --furo-borda | --geometria] [--pavimento 1]
      [--shaft: a treliçada com shaft da CT.8, EST-OP-TRE-SHAFT]
      [--puncao: a laje lisa com pilares desalinhados, EST-OP-LAJES-PUN]
+     [--c50: as lajes especiais em C50, EST-OP-LAJES-C50]     [--grelha: o aço pela grelha do pavimento, como antes da D-3944]
      [--recorte x0,x1,y0,y1]     (em m da planta; amplia só esse trecho, num segundo PNG)
 """
 from __future__ import annotations
@@ -22,6 +23,8 @@ def main(argv=None) -> int:
     ap.add_argument("--uni-furo", action="store_true")
     ap.add_argument("--shaft", action="store_true")
     ap.add_argument("--puncao", action="store_true")
+    ap.add_argument("--c50", action="store_true")
+    ap.add_argument("--grelha", action="store_true")
     ap.add_argument("--uni-bi", action="store_true")
     ap.add_argument("--furo-borda", action="store_true")
     ap.add_argument("--geometria", action="store_true", help="o modelo-padrão de geometria especial, laje lisa com capitéis")
@@ -52,9 +55,15 @@ def main(argv=None) -> int:
     elif a.geometria:
         from tools.obra_padrao_geo_tqs import projeto_geometria
         proj = projeto_geometria()
+    elif a.c50:
+        from tools.obra_padrao_lajes_c50_tqs import projeto_lajes_c50
+        proj = projeto_lajes_c50()
     else:
         proj = projeto_lajes(a.uni, uni_furo=a.uni_furo, uni_bi=a.uni_bi, furo_borda=a.furo_borda)
     ed = proj.edificios[0]
+    if a.grelha:
+        from estructo.modelo import Criterio
+        proj.criterios.append(Criterio("lajes_esforcos_do_portico", False, "edifício", ed.id))
     pav = ed.pavimentos[a.pavimento]
     docs, avisos = ld.documentos(proj, ed, pavimentos={pav.id})
     print([d.nome for d in docs], *avisos, sep="\n")

@@ -648,6 +648,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: punção", True, 0.0, 0.0, "adimensional",
                       "19.5.2; D-2739 (padrão como o TQS)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11l2 (D-3944): as faixas FAP/FAN do TQS no Modelo VI repetem os momentos do .WOD dos superelementos do pórtico
+    DefinicaoCriterio("lajes_esforcos_do_portico",
+                      "Lajes no Modelo VI: momentos e cortantes do dimensionamento pelo pórtico espacial, com o vento e todas as "
+                      "repetições do pavimento (Sim, como o TQS; Não = grelha isolada do pavimento)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "14.7.8; D-3944 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # VI.11e6d (D-2737): o TQS nunca põe momento no contorno C (36 pilares da laje lisa e doze do radier)
     DefinicaoCriterio("puncao_momento_no_contorno_c",
                       "Punção: o momento entra na tensão do contorno C, na face do pilar (Sim = CalcPunc, a favor da segurança; "
@@ -993,6 +1000,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_faixa_unica_media_tqs": ("Lajes",),                                      # D-2463
     "lajes_faixas_media_md_min_tqs": ("Lajes",),                                    # D-2464
     "lajes_wood_armer_tqs": ("Lajes",),                                             # D-2466
+    "lajes_esforcos_do_portico": ("Lajes",),                                       # D-3944
     "lajes_momento_largura_secao_tqs": ("Lajes",),                                  # D-2467
     **{f"lajes_faixas_negativas_{k}": ("Lajes",) for k in ("tqs", "pm1", "pm2", "pc1", "pc2")},     # D-2468
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463

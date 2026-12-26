@@ -581,12 +581,13 @@ def _sem_marcas(p: pd.PecaDetalhada) -> pd.PecaDetalhada:
     return replace(p, partes=[replace(x, marca="") for x in p.partes])
 
 
-def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | None = None) -> tuple[int, list[str]]:
+def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> tuple[int, list[str]]:
     """Dá marca ao que o arquivo trouxe sem ela e distingue as peças diferentes de mesma marca («VG1», «VG1-A»). Devolve (quantas peças
-    ganharam marca, marcas repetidas). Com `antes`, a peça que já tinha marca do programa fica com ela."""
+    ganharam marca, marcas repetidas). Com `antes`, a peça que já tinha marca do programa fica com ela. `reservadas`: as de «Numerar peças», que são de
+    outras peças do edifício."""
     do_arquivo = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
     velhas = _DeAntes(antes, do_arquivo)
-    usadas = do_arquivo | velhas.usadas
+    usadas = do_arquivo | velhas.usadas | set(reservadas)
     sem = 0
 
     def nova(prefixo: str) -> str:

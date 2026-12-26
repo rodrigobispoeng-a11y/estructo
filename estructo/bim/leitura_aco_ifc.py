@@ -521,9 +521,9 @@ def copiar(lida: EstruturaLida) -> EstruturaLida:
     return EstruturaLida(d, [(lugar(a), *x) for a, *x in lida.pilares], [(lugar(a), *x) for a, *x in lida.vigas], list(lida.avisos), list(lida.avisos_da_leitura))
 
 
-def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None) -> EstruturaLida:
+def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> EstruturaLida:
     """A leitura com as marcas do arquivo, sem o prefixo comum, e as do programa onde elas faltam ou se repetem. `antes`: o detalhamento da
-    revisão anterior, de que saem as marcas que o programa já tinha dado (AS.2d, D-3970)."""
+    revisão anterior, de que saem as marcas que o programa já tinha dado (AS.2d, D-3970); `reservadas`: as das outras peças do edifício."""
     from estructo.aco.pecas_exatas import separar_marcas
     lida = copiar(crua)
     d = lida.detalhamento
@@ -535,7 +535,7 @@ def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None
         for x in p.partes:
             x.marca = x.marca.removeprefix(d.prefixo)
     d.pecas.sort(key=lambda p: (pd.ELEMENTOS.index(p.elemento), _natural(p.marca)))
-    sem, repetidas = separar_marcas(d, antes)
+    sem, repetidas = separar_marcas(d, antes, reservadas)
     if sem:
         lida.avisos.append(f"{sem} peça(s) sem marca no arquivo receberam uma do programa.")
     if repetidas:
@@ -707,7 +707,7 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     from estructo.modelo import Edificio
     from estructo.modelo import pre_moldado as pm
     d, nomes = lida.detalhamento, {round(k, 2): v for k, v in (nomes_dos_niveis or {}).items()}
-    subir = np.array([0.0, 0.0, nivel * 1000.0])
+    subir, d.subiu = np.array([0.0, 0.0, nivel * 1000.0]), nivel
     for p in d.pecas:
         for x in p.lugares:
             x.origem = tuple(np.round(np.array(x.origem) + subir, 2).tolist())

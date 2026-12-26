@@ -13,8 +13,10 @@ from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import numerar_pecas as np_
 from estructo.aplicacoes import revisar_ifc as ri
 from estructo.bim import leitura_aco_ifc as la
+from estructo.desenho import etapas_detalhamento as etapas
 from estructo.modelo import Obra, Projeto, arquivo
 from estructo.modelo import comandos as cm
+from estructo.modelo import elementos as el
 from estructo.modelo import marcas_fixas as mf
 from estructo.modelo import pecas_detalhadas as pd
 
@@ -78,7 +80,6 @@ def _ids(e):
 
 def _revisar(e, h, crua):
     r = ri.revisar(e, crua)
-    assert not r.niveis_mudam
     h.executar(r.diferenca())
     return r
 
@@ -269,18 +270,19 @@ def test_pavimento_que_chega_e_pavimento_que_anda(tmp_path):
         for k in range(2):
             _pilar(a, 0, 5000.0 * k, altura=3200.0), _pilar(a, si.VAO, 5000.0 * k, altura=3200.0), _viga(a, 0, 5000.0 * k, "OB-VG1", topo=3100.0)
         _viga(a, 0, 0.0, "OB-VG2", topo=1500.0)
-    antes = _ids(e)
-    r = ri.revisar(e, _crua(tmp_path, monta))
-    assert r.niveis_mudam
-    novo = r.com_os_niveis()
-    assert [(round(p.cota, 3), round(p.pe_direito, 3)) for p in novo.pavimentos[1:]] == [(1.5, pytest.approx(1.5, abs=0.03)), (3.1, 1.6)]
-    assert novo.pavimentos[2].id == cobertura and len(e.pavimentos) == 2
-    from estructo_ui.janelas.edificio import SubstituirEdificio
-    SubstituirEdificio(h.projeto, e, novo).redo()
-    h = cm.Historico(h.projeto)
-    h.executar(r.diferenca())
-    assert _ids(e)[0] == antes[0] and [len(p.vigas) for p in e.pavimentos] == [0, 1, 2]
+    antes, tudo, pavimentos = _ids(e), repr(e), [(p.cota, p.pe_direito) for p in e.pavimentos]
+    crua = _crua(tmp_path, monta)
+    assert ri.candidato([e], crua) is not None
+    assert ri.revisar(e, crua).niveis_mudam
+    _revisar(e, h, crua)
+    assert [(round(p.cota, 3), round(p.pe_direito, 3)) for p in e.pavimentos[1:]] == [(1.5, pytest.approx(1.5, abs=0.03)), (3.1, 1.6)]
+    assert e.pavimentos[2].id == cobertura and _ids(e)[0] == antes[0] and [len(p.vigas) for p in e.pavimentos] == [0, 1, 2]
     assert not pd.vencidos(e, e.detalhamentos_metalicos[0]) and all(len(p.lances) == 2 for p in e.pilares)
+    depois = [(p.id, p.cota, len(p.vigas)) for p in e.pavimentos]
+    h.desfazer()
+    assert [(p.cota, p.pe_direito) for p in e.pavimentos] == pavimentos and _ids(e) == antes and repr(e) == tudo
+    h.refazer()
+    assert [(p.id, p.cota, len(p.vigas)) for p in e.pavimentos] == depois and not pd.vencidos(e, e.detalhamentos_metalicos[0])
 
 
 def test_outra_obra_nao_e_revisao(tmp_path):
@@ -336,3 +338,184 @@ def test_na_tela_atualiza_e_desfaz(tmp_path, qtbot, monkeypatch):
     j.pilha_desfazer.redo()
     assert edificio_do_ifc.importar(j, str(tmp_path / "r1.ifc"))
     assert not vistas[1].barra.botao_aplicar.isEnabled() and vistas[1].tabela.rowCount() == 0
+
+
+def _sem_marca(*comprimentos):
+    def monta(a):
+        for k, c in enumerate(comprimentos):
+            a.corpo("IfcBeam", W, si._i(), c, (0, 4000.0 * k, 2745), X, Y, {"Grade": ACO})
+            a.corpo("IfcColumn", W, si._i(), si.ALTURA, (-160, 4000.0 * k, 0), Z, (0, -1, 0), {"Grade": ACO})
+    return monta
+
+
+def test_marca_da_peca_criada_no_programa_nao_se_repete(tmp_path):
+    """O arquivo sem marcas deu VG1 e VG2; a viga criada no programa é a VG3; a que chega no arquivo novo não pode ser VG3."""
+    e, h = _primeira(tmp_path, _sem_marca(5000, 5500))
+    h.executar(cm.criar(e, el.Viga(nome="V90", perfil="W 360 × 44,6", pontos=[(0.0, 20.0), (6.0, 20.0)]), e.pavimentos[1].id))
+    h.executar(np_.numerar(e))
+    r = _revisar(e, h, _crua(tmp_path, _sem_marca(5000, 5500, 5200)))
+    assert ("VG4", ri.NOVA, "Viga", 1) in _muda(r)
+    assert sorted(m.marca for m in fb.fabricacao(e).vigas) == ["VG1", "VG2", "VG3", "VG4"]
+
+
+def test_marca_escrita_no_arquivo_igual_a_do_programa_avisa(tmp_path):
+    e, h = _primeira(tmp_path, _sem_marca(5000, 5500))
+    h.executar(cm.criar(e, el.Viga(nome="V90", perfil="W 360 × 44,6", pontos=[(0.0, 20.0), (6.0, 20.0)]), e.pavimentos[1].id))
+    h.executar(np_.numerar(e))
+
+    def monta(a):
+        _sem_marca(5000, 5500)(a), _viga(a, 0, 8000.0, "VG3")
+    assert any("VG3" in x and "Numerar peças" in x for x in ri.revisar(e, _crua(tmp_path, monta)).avisos)
+
+
+def test_o_que_sai_com_mudanca_do_usuario_avisa(tmp_path):
+    e, h = _primeira(tmp_path, lambda a: _obra(a, extra=True))
+    viga = _ids(e)[1][0.0]
+    pilar = next(p for p in e.pilares if p.y < -1)
+    h.executar(cm.alterar(e, viga, cargas=[el.CargaAplicada()]))
+    h.executar(cm.criar(e, el.Sapata(nome="S1", origem=(pilar.x, pilar.y), contorno=[(-1, -1), (1, -1), (1, 1), (-1, 1)], pilares=[pilar.id]), e.pavimentos[0].id))
+    nome = next(v.nome for v in e.pavimentos[1].vigas if v.id == viga)
+    avisos = ri.revisar(e, _crua(tmp_path, lambda a: _obra(a, sem=(0,)))).avisos
+    assert any("carregado no programa" in x and nome in x for x in avisos) and any("fundações" in x and "S1" in x for x in avisos)
+
+
+def _com_pavimentos(e, h, muda):
+    """O que a janela Dados do edifício faz: troca os pavimentos fora do Ctrl+Z."""
+    from estructo_ui.janelas.edificio import SubstituirEdificio
+    novo = copy.deepcopy(e)
+    muda(novo)
+    for p in novo.pilares:
+        el.sincronizar_lances(novo, p)
+    SubstituirEdificio(h.projeto, e, novo).redo()
+    return cm.Historico(h.projeto)
+
+
+def _troca_o_pilar(e, h):
+    lances = copy.deepcopy(e.pilares[0].lances)
+    for x in lances:
+        x.perfil = "W 360 × 44,6"
+    h.executar(cm.alterar(e, e.pilares[0].id, lances=lances))
+
+
+@pytest.mark.parametrize("nivel", ["do usuário", "do arquivo"])
+def test_nivel_no_meio_nao_apaga_o_perfil_trocado_no_programa(tmp_path, nivel):
+    from estructo.modelo import Pavimento
+    e, h = _primeira(tmp_path)
+
+    def mezanino(x):
+        x.pavimentos.insert(1, Pavimento("Mezanino", 1.5, 1.5, "Tipo"))
+        x.pavimentos[2].pe_direito = 1.4
+    if nivel == "do usuário":
+        h = _com_pavimentos(e, h, mezanino)
+    _troca_o_pilar(e, h)
+
+    def monta(a):
+        _obra(a)
+        if nivel == "do arquivo":
+            _viga(a, 0, 0.0, "OB-VG9", topo=1500.0)
+    r = _revisar(e, h, _crua(tmp_path, monta))
+    assert [x.perfil for x in e.pilares[0].lances] == ["W 360 × 44,6"] * 2 and len(e.pavimentos) == 3
+    assert not any("também no arquivo" in x for x in r.avisos)
+
+
+@pytest.mark.parametrize("quais", ["todos", "a cobertura"])
+def test_cota_mudada_no_programa_fica(tmp_path, quais):
+    e, h = _primeira(tmp_path)
+
+    def sobe(x):
+        for p in x.pavimentos if quais == "todos" else x.pavimentos[1:]:
+            p.cota = round(p.cota + 1.0, 3)
+        x.pavimentos[1].pe_direito = round(x.pavimentos[1].cota - x.pavimentos[0].cota, 3)
+    h = _com_pavimentos(e, h, sobe)
+    antes = [(p.id, p.nome, p.cota, p.pe_direito) for p in e.pavimentos]
+    r = _revisar(e, h, _crua(tmp_path, lambda a: _obra(a, extra=True)))
+    assert _muda(r) == {("PL1", ri.NOVA, "Pilar", 2), ("VG9", ri.NOVA, "Viga", 1)}
+    assert [(p.id, p.nome, p.cota, p.pe_direito) for p in e.pavimentos] == antes
+    assert bool(pd.vencidos(e, e.detalhamentos_metalicos[0])) == (quais != "todos")       # o detalhe exato só acompanha o edifício inteiro
+
+
+@pytest.mark.parametrize("caso", ["sai", "troca"])
+def test_desenho_que_ficou_para_tras_tem_aviso(tmp_path, caso):
+    e, h = _primeira(tmp_path, lambda a: _obra(a, filas=3, t={0: 16.0, 1: 16.0, 2: 19.0}))
+    h.executar(etapas.estrutura_metalica(h.projeto, e).diferenca)
+
+    def monta(a):
+        if caso == "sai":
+            return _obra(a, filas=3, t={0: 16.0, 1: 16.0, 2: 19.0}, sem=(0,))
+        for k, (marca, t) in enumerate((("OB-VG2", 16.0), ("OB-VG2", 16.0), ("OB-VG1", 19.0))):
+            _pilar(a, 0, 5000.0 * k), _pilar(a, si.VAO, 5000.0 * k), _viga(a, 0, 5000.0 * k, marca, t)
+    _revisar(e, h, _crua(tmp_path, monta))
+    velhos = {d.nome for d in e.documentos if d.desatualizado}
+    assert {"VG1", "Lista de material"} <= velhos and ("VG2" in velhos) == (caso == "troca") and "PL1" not in velhos
+
+
+@pytest.mark.parametrize("trava", [False, True])
+@pytest.mark.parametrize("tipo", ["anda", "novo"])
+def test_na_tela_um_desfazer_volta_tambem_os_pavimentos(tmp_path, qtbot, monkeypatch, tipo, trava):
+    from estructo_ui.principal import edificio_do_ifc
+    from tests.test_peca_pre_moldada_tela_pre4 import _janela_com
+    _e, h = _primeira(tmp_path, lambda a: _obra(a, filas=2))
+    j = _janela_com(qtbot, h.projeto)
+    e = j.projeto.edificios[0]
+    assert j._executar_dominio(cm.alterar(e, e.pilares[0].id, nome="P99"))
+
+    def monta(a):
+        d = 150.0 if tipo == "anda" else 0.0
+        for k in range(2):
+            _pilar(a, 0, 5000.0 * k, altura=si.ALTURA + d, topo=2900 + d), _pilar(a, si.VAO, 5000.0 * k, altura=si.ALTURA + d, topo=2900 + d)
+            _viga(a, 0, 5000.0 * k, "OB-VG1", topo=2900.0 + d)
+        if tipo == "novo":
+            _viga(a, 0, 0.0, "OB-VG2", topo=1500.0)
+    _crua(tmp_path, monta, "r1.ifc")
+    monkeypatch.setattr(edificio_do_ifc, "perguntar", lambda *_: "atualizar")
+    if trava:
+        monkeypatch.setattr(j.layers, "recusa", lambda *_: "layer travado")
+
+    def foto():
+        return [(p.id, p.cota, p.pe_direito) for p in e.pavimentos], _ids(e), [[x.pavimento_id for x in p.lances] for p in e.pilares], \
+            pd.vencidos(e, e.detalhamentos_metalicos[0])
+    antes = foto()
+    assert edificio_do_ifc.importar(j, str(tmp_path / "r1.ifc")) == (not trava)
+    if trava:
+        assert foto() == antes and j.pilha_desfazer.count() == 1
+        return
+    depois = foto()
+    assert depois != antes and not depois[3]
+    assert j.desfazer_modelo() and foto() == antes
+    assert j.refazer_modelo() and foto() == depois
+    assert j.desfazer_modelo() and j.desfazer_modelo() and e.pilares[0].nome != "P99"
+
+
+@pytest.mark.parametrize("quanto", [10.0, 0.25])
+@pytest.mark.parametrize("mezanino", [False, True])
+def test_edificio_que_subiu_inteiro_segue_no_lugar_em_varias_revisoes(tmp_path, quanto, mezanino):
+    from estructo.modelo import Pavimento
+    e, h = _primeira(tmp_path)
+
+    def muda(x):
+        for p in x.pavimentos:
+            p.cota = round(p.cota + quanto, 3)
+        if mezanino:
+            x.pavimentos.insert(1, Pavimento("Mezanino", round(quanto + 1.5, 3), 1.5, "Tipo"))
+            x.pavimentos[2].pe_direito = 1.4
+    h = _com_pavimentos(e, h, muda)
+    antes = [(p.id, p.cota, p.pe_direito, [v.id for v in p.vigas]) for p in e.pavimentos]
+    for k, extra in enumerate((False, True, True)):
+        crua = _crua(tmp_path, lambda a, extra=extra: _obra(a, extra=extra), f"r{k}.ifc")
+        assert ri.candidato([e], crua) is not None
+        r = _revisar(e, h, crua)
+        assert _muda(r) == ({("PL1", ri.NOVA, "Pilar", 2), ("VG9", ri.NOVA, "Viga", 1)} if k == 1 else set())
+        assert not any("também no arquivo" in x for x in r.avisos)
+        assert [(p.id, p.cota, p.pe_direito) for p in e.pavimentos] == [x[:3] for x in antes]
+        assert set(antes[-1][3]) <= {v.id for v in e.pavimentos[-1].vigas} and not any(p.vigas for p in e.pavimentos[:-1])
+
+
+def test_desfazer_com_a_cota_mudada_depois_acerta_o_pe_direito(tmp_path):
+    e, h = _primeira(tmp_path)
+
+    def monta(a):
+        _obra(a), _viga(a, 0, 0.0, "OB-VG9", topo=1500.0)
+    _revisar(e, h, _crua(tmp_path, monta))
+    e.pavimentos[2].cota, e.pavimentos[2].pe_direito = 3.0, 1.5
+    h.desfazer()
+    assert [(p.cota, p.pe_direito) for p in e.pavimentos][1:] == [(3.0, 3.0)]

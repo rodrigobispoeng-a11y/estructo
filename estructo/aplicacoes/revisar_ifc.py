@@ -6,6 +6,7 @@ que mudou em cada marca; `Revisao.diferenca` dá o comando do domínio, que se d
 """
 from __future__ import annotations
 
+import ast
 import copy
 import math
 import re
@@ -22,6 +23,7 @@ from estructo.modelo import marcas_fixas as mf
 from estructo.modelo import pecas_detalhadas as pd
 
 NO_LUGAR = 100.0                 # mm: o meio da peça nas duas revisões, para dizer que o arquivo é do mesmo edifício
+DE_COTA = np.array([1.0, 1.0, 1 / 3])        # a obra que sobe até 30 cm é a mesma (`leitura_aco_ifc.NIVEL_QUE_ANDOU`)
 MINIMO = 0.30                    # das peças no lugar: abaixo, é outra obra
 MESMA_PONTA = 50.0               # mm: a peça que só mudou de comprimento tem uma das pontas aqui
 ANDOU = 2.0                      # mm: menos que isto é arredondamento do arquivo
@@ -129,6 +131,7 @@ class Encaixe:
     angulo: float = 0.0
     dx: float = 0.0              # mm, depois do giro em volta da origem do arquivo
     dy: float = 0.0
+    dz: float = 0.0              # o quanto o edifício já subiu inteiro (`DetalhamentoMetalico.subiu`)
 
     @property
     def mesmo(self) -> bool:
@@ -167,13 +170,18 @@ def _movimento(d: pd.DetalhamentoMetalico, crua: pd.DetalhamentoMetalico) -> tup
 
 
 def _mover(crua: la.EstruturaLida, e: Encaixe) -> la.EstruturaLida:
-    if not (e.angulo or e.dx or e.dy):
+    if not (e.angulo or e.dx or e.dy or e.dz):
         return crua
     lida = la.copiar(crua)
     pd.girar(lida.detalhamento, (0.0, 0.0), e.angulo)
     pd.transladar(lida.detalhamento, e.dx / 1000, e.dy / 1000)
+    for p in lida.detalhamento.pecas:
+        for x in p.lugares:
+            x.origem = (x.origem[0], x.origem[1], x.origem[2] + e.dz)
+    for q in lida.detalhamento.parafusos:
+        q.lugares = [(x[0], x[1], x[2] + e.dz, *x[3:]) for x in q.lugares]
     c, s = math.cos(e.angulo), math.sin(e.angulo)
-    lida.vigas = [(a, b, m, [np.array([c * p[0] - s * p[1] + e.dx, s * p[0] + c * p[1] + e.dy, p[2]]) for p in eixo]) for a, b, m, eixo in lida.vigas]
+    lida.vigas = [(a, b, m, [np.array([c * p[0] - s * p[1] + e.dx, s * p[0] + c * p[1] + e.dy, p[2] + e.dz]) for p in eixo]) for a, b, m, eixo in lida.vigas]
     return lida
 
 
@@ -183,11 +191,11 @@ def encaixe(edificio, crua: la.EstruturaLida) -> Encaixe:
     if not edificio.detalhamentos_metalicos:
         return Encaixe()
     d = edificio.detalhamentos_metalicos[0]
-    e = Encaixe(0.0, *_movimento(d, crua.detalhamento))
+    e = Encaixe(0.0, *_movimento(d, crua.detalhamento), 1000 * d.subiu)
     antes, agora = _lugares(d).meios, _lugares(_mover(crua, e).detalhamento).meios
     if not len(antes) or not len(agora):
         return Encaixe()
-    perto = cKDTree(antes).query(agora)[0] < NO_LUGAR
+    perto = cKDTree(antes * DE_COTA).query(agora * DE_COTA)[0] < NO_LUGAR
     return replace(e, parte=float(perto.mean()))
 
 
@@ -309,29 +317,32 @@ class Revisao:
     mudancas: list[Mudanca] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
     iguais: int = 0                                   # peças que continuam como estavam
+    do_arquivo: dict[str, str] = field(default_factory=dict)           # {id: a assinatura no arquivo novo}, com as cotas dele
+    mantidos: set[str] = field(default_factory=set)   # mudados no programa e iguais nas duas revisões
+    cotas_do_programa: bool = False                   # há pavimento com a cota mudada no programa
+    tocadas: set[tuple[str, str]] = field(default_factory=set)         # (classe, marca) que mudaram de peças
+    numerar: tuple = ()                               # as marcas a guardar antes, na obra com desenhos e sem numerar
 
     @property
     def niveis_mudam(self) -> bool:
         return [(p.id, p.cota, p.pe_direito) for p in self.lida.pavimentos] != [(p.id, p.cota, p.pe_direito) for p in self.edificio.pavimentos]
 
-    def com_os_niveis(self):
-        """Uma cópia do edifício com os pavimentos da revisão; é configuração do edifício, que vem antes do comando."""
-        from estructo.modelo import elementos as el
-        copia = _copia_leve(self.edificio)
-        daqui = {p.id: p for p in copia.pavimentos}
-        for p in self.lida.pavimentos:
-            if p.id in daqui:
-                daqui[p.id].cota, daqui[p.id].pe_direito = p.cota, p.pe_direito
-            else:
-                daqui[p.id] = replace(p, vigas=[])
-        copia.pavimentos = [daqui[p.id] for p in self.lida.pavimentos]
-        for p in copia.pilares:
-            el.sincronizar_lances(copia, p)
-        return copia
-
     def diferenca(self, criterios=()):
-        """O comando que leva o edifício (já com os pavimentos de `com_os_niveis`, se mudam) à revisão nova."""
+        """O comando que leva o edifício à revisão nova, com os pavimentos que mudam."""
         return _diferenca(self, criterios)
+
+
+def _com_os_niveis(edificio, niveis):
+    """Uma cópia do edifício com os pavimentos da revisão, ainda sem as peças novas."""
+    copia = _copia_leve(edificio)
+    daqui = {p.id: p for p in copia.pavimentos}
+    for p in niveis:
+        if p.id in daqui:
+            daqui[p.id].cota, daqui[p.id].pe_direito = p.cota, p.pe_direito
+        else:
+            daqui[p.id] = replace(p, vigas=[])
+    copia.pavimentos = [daqui[p.id] for p in niveis]
+    return copia
 
 
 def _copia_leve(edificio):
@@ -340,12 +351,84 @@ def _copia_leve(edificio):
     return copy.deepcopy(edificio, {id(x): x for x in pesados})
 
 
-def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None) -> Revisao:
+def _cotas_da_leitura(edificio, antes: pd.DetalhamentoMetalico) -> dict[str, float]:
+    """{id do pavimento: a cota (m) dele quando o arquivo anterior foi lido}, pelas assinaturas dos pilares; sem elas, a de agora."""
+    votos = defaultdict(Counter)
+    for p in edificio.pilares:
+        if p.id not in antes.assinaturas:
+            continue
+        *_lugar, nasce, lances = ast.literal_eval(antes.assinaturas[p.id])
+        ids, cotas = [p.nasce_pavimento_id, *(x.pavimento_id for x in p.lances)], [nasce, *(c for c, _perfil in lances)]
+        if len(ids) != len(cotas):                       # um pavimento criado depois no meio dele: valem o pé e o topo
+            ids, cotas = [ids[0], ids[-1]], [cotas[0], cotas[-1]]
+        for i, c in zip(ids, cotas):
+            if c is not None:
+                votos[i][c] += 1
+    lidas = {p.id: votos[p.id].most_common(1)[0][0] for p in edificio.pavimentos if votos[p.id]}
+    andou = [(p.cota, p.cota - lidas[p.id]) for p in edificio.pavimentos if p.id in lidas]
+    for p in edificio.pavimentos:                        # o que nenhum pilar diz anda como o mais perto dele
+        if p.id not in lidas:
+            lidas[p.id] = round(p.cota - (min(andou, key=lambda x: abs(x[0] - p.cota))[1] if andou else 0.0), 3)
+    return lidas
+
+
+def _subido(d: pd.DetalhamentoMetalico, dz: float) -> pd.DetalhamentoMetalico:
+    """O detalhamento com as peças e as assinaturas `dz` (m) acima: o edifício inteiro mudou de cota no programa."""
+    if not dz:
+        return d
+    def sobe(texto: str) -> str:
+        x = ast.literal_eval(texto)
+        if len(x) == 6:
+            return repr((*x[:4], round(x[4] + dz, 3), [(round(c + dz, 3), perfil) for c, perfil in x[5]]))
+        return repr((*x[:2], round(x[2] + dz, 3), x[3]))
+    pecas = [replace(p, lugares=[replace(x, origem=(x.origem[0], x.origem[1], x.origem[2] + 1000 * dz)) for x in p.lugares]) for p in d.pecas]
+    return replace(d, pecas=pecas, assinaturas={i: sobe(t) for i, t in d.assinaturas.items()})
+
+
+def _sem_os_niveis(texto: str, cotas: dict[str, float], pavimento: str = "") -> str:
+    """A assinatura pelo pavimento e não pela cota: o nível que nasce no meio do pilar, ou que sobe com a viga, não muda a peça."""
+    x = ast.literal_eval(texto)
+
+    def nivel(c):
+        return next((i for i, z in cotas.items() if c is not None and abs(z - c) < 0.0011), c)
+    if len(x) != 6:
+        return repr((x[0], x[1], pavimento, round(x[2] - cotas.get(pavimento, 0.0), 3), x[3]))
+    perfis = [perfil for k, (_c, perfil) in enumerate(x[5]) if k == 0 or perfil != x[5][k - 1][1]]
+    return repr((x[0], x[1], round(math.cos(x[2]), 3), round(math.sin(x[2]), 3), x[3], nivel(x[4]), nivel(x[5][-1][0]) if x[5] else None, perfis))
+
+
+def _tocadas(antes: _Lugares, agora: _Lugares, pares: dict[int, int], mudancas: list[Mudanca]) -> set[tuple[str, str]]:
+    """(classe, marca) de peça e de chapa que mudou, trocou de peças ou tem outra quantidade: o desenho dela ficou para trás."""
+    def quantas(x: _Lugares) -> Counter:
+        conta = Counter()
+        for p in x.pecas:                                # uma vez por lugar
+            conta[mf.CHAPA if p.partes[0].tipo == pd.CHAPA else mf.PECA, p.marca] += 1
+            for q in p.partes:
+                if q.marca and not (q is p.partes[0] and q.marca == p.marca):
+                    conta[mf.CHAPA if q.tipo == pd.CHAPA else mf.PECA, q.marca] += 1
+        return conta
+    a, b = quantas(antes), quantas(agora)
+    saida = {k for k in a | b if a[k] != b[k]} | {(mf.CHAPA if m.peca == pd.CHAPA else mf.PECA, m.marca) for m in mudancas if m.o_que in (MUDOU, OUTRA_MARCA)}
+    for k, q in pares.items():
+        if agora.pecas[k].marca != antes.pecas[q].marca:
+            saida.add((mf.CHAPA if antes.pecas[q].partes[0].tipo == pd.CHAPA else mf.PECA, antes.pecas[q].marca))
+    return saida
+
+
+def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, criterios=()) -> Revisao:
     """A revisão do edifício pelo arquivo novo. Nada muda nele até `diferenca`."""
-    antes = edificio.detalhamentos_metalicos[0]
-    lida = la.dar_marcas(_mover(crua, onde or encaixe(edificio, crua)), antes)
-    niveis = sorted(edificio.pavimentos, key=lambda p: p.cota)
-    novo, avisos = la.montar(lida, edificio.nome, niveis=niveis)
+    original = edificio.detalhamentos_metalicos[0]
+    cotas = _cotas_da_leitura(edificio, original)
+    andou = {round(p.cota - cotas[p.id], 3) for p in edificio.pavimentos}
+    dz = andou.pop() if len(andou) == 1 else 0.0         # todos iguais: o edifício subiu inteiro e o detalhe vai junto
+    cotas = {i: c + dz for i, c in cotas.items()}
+    antes = _subido(original, dz)
+    numerar = _numerar_antes(edificio, criterios)
+    guardada = numerar[0].objeto if numerar else mf.da(edificio)
+    do_programa = [m for m in guardada.marcas if m.classe in (mf.PECA, mf.CHAPA)] if guardada is not None else []
+    lida = la.dar_marcas(_mover(crua, onde or encaixe(edificio, crua)), original, {m.marca for m in do_programa})
+    niveis = sorted((replace(p, cota=round(cotas[p.id], 3)) for p in edificio.pavimentos), key=lambda p: p.cota)
+    novo, avisos = la.montar(lida, edificio.nome, nivel=dz, niveis=niveis)
     depois = novo.detalhamentos_metalicos[0]
     velhas, novas = _lugares(antes), _lugares(depois)
     pares = _pares(velhas, novas)
@@ -364,30 +447,65 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None) -> Re
             x.pontos = x.pontos[::-1]
     for x in novas.lugares:
         x.elemento_id = trocas.get(x.elemento_id, x.elemento_id)
-    depois.id, depois.nome, depois.revisao = antes.id, antes.nome, antes.revisao
+    depois.id, depois.nome, depois.revisao, depois.subiu = antes.id, antes.nome, antes.revisao, round(original.subiu + dz, 3)
     mudancas = _mudancas(velhas, novas, pares, antes)
     r = Revisao(edificio, novo, antes, depois, set(trocas.values()), pd.vencidos(edificio, antes), mudancas, avisos)
     r.iguais = len(novas.pecas) - sum(m.quantidade for m in mudancas if m.o_que != SAIU and not (m.peca == pd.CHAPA and m.o_que == MUDOU))
-    vazios = {p.id for p in edificio.pavimentos if p.vigas} - {p.id for p in novo.pavimentos if p.vigas}
-    aqui = _elementos(edificio)
-    do_arquivo = {i for i in antes.assinaturas if i in aqui}
-    for p in edificio.pavimentos:
-        if p.id in vazios and all(v.id in do_arquivo for v in p.vigas):
-            r.avisos.append(f"{p.nome} não tem mais vigas no arquivo; o pavimento fica no edifício.")
-    mantidos, trocados, fora = [], [], 0
-    novos = _elementos(novo)
-    for i in sorted(r.continuam, key=lambda i: la._natural(aqui[i][1].nome) if i in aqui else ()):
-        if i not in aqui:
-            fora += 1
-        elif i in r.vencidos:
-            (mantidos if _mesmo_lugar(antes.assinaturas[i], pd.assinatura(novo, novos[i][1])) else trocados).append(aqui[i][1].nome)
-    if mantidos:
-        r.avisos.append(f"mudados no programa e iguais no arquivo, ficam como estão no programa: {_lista(mantidos)}.")
-    if trocados:
-        r.avisos.append(f"mudados no programa e também no arquivo, voltam a ser os do arquivo: {_lista(trocados)}.")
-    if fora:
-        r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
+    r.numerar, r.tocadas = numerar, _tocadas(velhas, novas, pares, mudancas)
+    novos, aqui = _elementos(novo), _elementos(edificio)
+    r.do_arquivo = {i: pd.assinatura(novo, x) for i, (_p, x) in novos.items()}
+    no_arquivo = {p.id: p.cota for p in novo.pavimentos}
+    for i in r.continuam & r.vencidos & set(aqui):
+        if _mesmo_lugar(_sem_os_niveis(antes.assinaturas[i], cotas, aqui[i][0]), _sem_os_niveis(r.do_arquivo[i], no_arquivo, novos[i][0])):
+            r.mantidos.add(i)
+    _cotas_do_programa(r, cotas)
+    _avisar(r, do_programa, aqui)
     return r
+
+
+def _cotas_do_programa(r: Revisao, cotas: dict[str, float]) -> None:
+    """O pavimento que o usuário mudou de cota fica como ele deixou; se o arquivo também o moveu, anda o mesmo tanto."""
+    daqui = {p.id: p for p in r.edificio.pavimentos}
+    desvio = {i: round(p.cota - cotas[i], 3) for i, p in daqui.items() if abs(p.cota - cotas[i]) > 0.0005}
+    if not desvio:
+        return
+    r.cotas_do_programa = True
+    for p in r.lida.pavimentos:
+        p.cota = round(p.cota + desvio.get(p.id, 0.0), 3)
+    r.lida.pavimentos.sort(key=lambda p: p.cota)
+    embaixo_era = {p.id: q for q, p in zip([None, *r.edificio.pavimentos], r.edificio.pavimentos)}
+    for q, p in zip([None, *r.lida.pavimentos], r.lida.pavimentos):
+        era, sob = daqui.get(p.id), embaixo_era.get(p.id)
+        if era is not None and era.cota == p.cota and (q and (q.id, q.cota)) == (sob and (sob.id, sob.cota)):
+            p.pe_direito = era.pe_direito
+        elif q is not None:
+            p.pe_direito = round(p.cota - q.cota, 3)
+
+
+def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
+    e, antes = r.edificio, r.antes
+
+    def nomes(ids) -> str:
+        return _lista([aqui[i][1].nome for i in sorted(ids, key=lambda i: la._natural(aqui[i][1].nome))])
+    vazios = {p.id for p in e.pavimentos if p.vigas} - {p.id for p in r.lida.pavimentos if p.vigas}
+    for p in e.pavimentos:
+        if p.id in vazios and all(v.id in antes.assinaturas for v in p.vigas):
+            r.avisos.append(f"{p.nome} não tem mais vigas no arquivo; o pavimento fica no edifício.")
+    if r.mantidos:
+        r.avisos.append(f"mudados no programa e iguais no arquivo, ficam como estão no programa: {nomes(r.mantidos)}.")
+    if trocados := (r.continuam & r.vencidos & set(aqui)) - r.mantidos:
+        r.avisos.append(f"mudados no programa e também no arquivo, voltam a ser os do arquivo: {nomes(trocados)}.")
+    if fora := len(r.continuam - set(aqui)):
+        r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
+    saem = {i for i in antes.assinaturas if i in aqui and i not in r.continuam}
+    if perdem := {i for i in saem if i in r.vencidos or getattr(aqui[i][1], "cargas", None)}:
+        r.avisos.append(f"não estão mais no arquivo e saem do edifício com o que foi mudado ou carregado no programa: {nomes(perdem)}.")
+    sem_pilar = [x.nome for p in e.pavimentos for lista in ("sapatas", "blocos", "tubuloes") for x in getattr(p, lista, ()) if saem & set(x.pilares)]
+    if sem_pilar:
+        r.avisos.append(f"fundações que perdem um pilar e continuam no edifício: {_lista(sem_pilar)}.")
+    do_ifc = {p.marca for p in r.depois.pecas} | {x.marca for p in r.depois.pecas for x in p.partes}
+    if repetidas := sorted({m.marca for m in do_programa if m.pecas} & do_ifc, key=la._natural):
+        r.avisos.append(f"o arquivo traz marcas que já são de peças criadas no programa: {_lista(repetidas)}. Troque a do programa em «Numerar peças».")
 
 
 def _lista(nomes, maximo: int = 8) -> str:
@@ -428,28 +546,29 @@ def _da_viga(_era, novo) -> dict:
 
 
 def _diferenca(r: Revisao, criterios):
-    from estructo.aplicacoes import numerar_pecas as np_
     from estructo.modelo import comandos as cm
+    from estructo.modelo import elementos as el
     e = r.edificio
-    antes_de_tudo = _numerar_antes(e, criterios)
-    copia, aqui, novos = _copia_leve(e), _elementos(e), _elementos(r.lida)
+    com_niveis = _com_os_niveis(e, r.lida.pavimentos) if r.niveis_mudam else e
+    copia, aqui, novos = _copia_leve(com_niveis), _elementos(e), _elementos(r.lida)
+    if r.niveis_mudam:
+        for p in copia.pilares:
+            el.sincronizar_lances(copia, p)
     saem = [i for i in r.antes.assinaturas if i in aqui and i not in r.continuam]
     if saem:
         cm.aplicar(copia, cm.apagar(copia, saem, propagar=True))
     usados = {"": {p.nome for p in copia.pilares}, **{p.id: {v.nome for v in p.vigas} for p in copia.pavimentos}}
-    refeitos = []
+    refeitos = set()
     for i, (pav, novo) in novos.items():
         if i not in r.continuam:
             novo = copy.deepcopy(novo)
             novo.nome = _livre(usados[pav], "V" if pav else "P")
             cm.aplicar(copia, cm.criar(copia, novo, pav))
-            refeitos.append(i)
+            refeitos.add(i)
             continue
-        if i not in aqui:                                # apagado no programa
+        if i not in aqui or i in r.mantidos:             # apagado no programa, ou só mudado nele
             continue
         era_pav, era = aqui[i]
-        if i in r.vencidos and _mesmo_lugar(r.antes.assinaturas[i], pd.assinatura(r.lida, novo)):
-            continue
         if i not in r.vencidos and _mesmo_lugar(pd.assinatura(e, era), pd.assinatura(r.lida, novo)):
             continue
         campos = _da_viga(era, novo) if pav else _do_pilar(era, novo)
@@ -464,16 +583,60 @@ def _diferenca(r: Revisao, criterios):
             if viga.nome in usados[pav]:
                 viga.nome = _livre(usados[pav], "V")
             para.vigas.append(viga)
-        refeitos.append(i)
-    dif = cm.diferenca_entre(e, copia, f"Atualizar {e.nome} pelo IFC")
+        refeitos.add(i)
+    dif = cm.diferenca_entre(com_niveis, copia, f"Atualizar {e.nome} pelo IFC")
+    if r.niveis_mudam:
+        dif = replace(dif, niveis=(cm.niveis_de(e), cm.niveis_de(copia)))
     agora = _elementos(copia)
-    refeitos = set(refeitos)
-    assinaturas = {i: r.antes.assinaturas[i] if i not in refeitos and (i in r.vencidos or i not in agora) else pd.assinatura(copia, agora[i][1]) for i in novos}
+    assinaturas = {}
+    for i in novos:
+        if i in refeitos:                                # com a cota mudada no programa, o detalhe é da cota do arquivo e a peça segue como mudada
+            assinaturas[i] = r.do_arquivo[i] if r.cotas_do_programa else pd.assinatura(copia, agora[i][1])
+        else:
+            assinaturas[i] = r.antes.assinaturas[i] if i in r.vencidos or i not in agora else pd.assinatura(copia, agora[i][1])
     d = replace(r.depois, assinaturas=assinaturas)
-    velhos = [x for m in r.mudancas if m.o_que == MUDOU for x in np_._marcar(e, mf.CHAPA if m.peca == pd.CHAPA else mf.PECA, m.marca)]
-    velhos = list({x.id: x for x in velhos}.values())
-    return replace(dif, criados=(*dif.criados, *antes_de_tudo),
-                   alterados=(*dif.alterados, cm.Entrada(d.id, "DetalhamentoMetalico", "", antes=copy.copy(r.antes), depois=d), *velhos))
+    copia.detalhamentos_metalicos = [d]
+    copia.numeracao_metalica = [x.objeto for x in r.numerar] or copia.numeracao_metalica
+    return replace(dif, criados=(*dif.criados, *r.numerar),
+                   alterados=(*dif.alterados, cm.Entrada(d.id, "DetalhamentoMetalico", "", antes=copy.copy(e.detalhamentos_metalicos[0]), depois=d),
+                              *_desenhos_para_tras(r, copia, criterios)))
+
+
+def _desenhos_para_tras(r: Revisao, copia, criterios) -> list:
+    """Os desenhos que não são mais o do modelo ficam com ⚠: os das marcas tocadas, os dos nós e das bases que mudaram e os gerais (listas, plantas)."""
+    from estructo.aplicacoes import metalica_bases as mb
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.aplicacoes import metalica_nomes as nm
+    from estructo.aplicacoes import numerar_pecas as np_
+    from estructo.aplicacoes.metalica_folha import TIPO
+    from estructo.aplicacoes.metalica_conjuntos import nome_da_chapa
+    from estructo.modelo import comandos as cm
+    e = r.edificio
+    docs = [d for d in e.documentos if d.tipo == TIPO and not (d.aplicacao or {}).get("vista_id")]
+    if not docs or not r.mudancas:
+        return []
+    da_marca = {x.id: x for classe, marca in r.tocadas for x in np_._marcar(e, classe, marca)}
+    antes, agora = _tipicos(e, criterios), _tipicos(copia, criterios)
+    base, no = nm.NOMES[mf.BASE], nm.NOMES[mf.NO]
+
+    def do_desenho(nome: str) -> str:
+        return mb.nome_do_desenho(int(nome.removeprefix(base))) if nome.startswith(base) else f"Detalhe {nome.removeprefix(no)}"
+    tipicos = {do_desenho(x): antes.get(x) != agora.get(x) for x in antes | agora}
+    for d in docs:
+        dados = d.aplicacao or {}
+        if d.desatualizado or d.id in da_marca or d.nome == md.SIMBOLOGIA:
+            continue
+        if tipicos.get(d.nome, not dados.get("marca") and not d.nome.startswith(nome_da_chapa(""))):
+            da_marca |= {x.id: x for x in cm.alterar(e, d.id, desatualizado=True).alterados}
+    return list(da_marca.values())
+
+
+def _tipicos(edificio, criterios) -> dict[str, tuple]:
+    """{nome do nó, da base ou da torre: (forma, onde)}"""
+    from estructo.aco import fabricacao as fb
+    from estructo.aplicacoes import metalica_desenho as md
+    obra = md.montar(edificio, criterios, fb.fabricacao(edificio, criterios))
+    return {g.nome: (g.forma, tuple(sorted(g.lugares))) for g in obra.nomes.grupos if g.classe != mf.TORRE} if obra is not None else {}
 
 
 def _numerar_antes(edificio, criterios) -> tuple:

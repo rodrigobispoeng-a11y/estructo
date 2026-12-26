@@ -23,15 +23,12 @@ def perguntar(janela, arquivo: str, revisao) -> str:
 
 
 def atualizar(janela, revisao) -> bool:
-    """Aplica a revisão: os pavimentos que mudam, na configuração do edifício, e o resto num comando que o Ctrl+Z desfaz."""
+    """Aplica a revisão num comando só, com os pavimentos que mudam; o Ctrl+Z desfaz."""
     from estructo.modelo.comandos import ComandoRecusado
     from estructo_ui.janelas import em_segundo_plano
-    from estructo_ui.janelas.edificio import SubstituirEdificio
     e = revisao.edificio
     if not janela._licenca_permite_edicao():
         return False
-    if revisao.niveis_mudam:
-        janela._configurar(SubstituirEdificio(janela.projeto, e, revisao.com_os_niveis()))
     try:
         dif = em_segundo_plano.executar(lambda: revisao.diferenca(janela.projeto.criterios), "Atualizando as peças do edifício…", janela, titulo="Edifício metálico do IFC")
     except (ComandoRecusado, ValueError) as erro:
@@ -59,7 +56,7 @@ def importar(janela, caminho: str = "") -> bool:
     def ler():
         crua = la.ler_sem_marcas(caminho)
         achado = ri.candidato(janela.projeto.edificios, crua, ativo)
-        return crua, ri.revisar(achado[0], crua, achado[1]) if achado else None
+        return crua, ri.revisar(achado[0], crua, achado[1], janela.projeto.criterios) if achado else None
     try:
         crua, revisao = em_segundo_plano.executar(ler, "Lendo as peças do modelo IFC…", janela, titulo="Edifício metálico do IFC")
         if revisao is not None:

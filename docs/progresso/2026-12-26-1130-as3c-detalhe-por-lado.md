@@ -13,3 +13,5 @@ Tempo da busca no 3D, com 1.500 vigas no pavimento: 35 ms na nuvem, porque só s
 biblioteca tem detalhe de duas vigas para os perfis da ligação.
 
 O botão da biblioteca na ribbon da metálica, pendência da AS.3b, já está na main (IU.RM1b). Sem pendências.
+
+Telas aprovadas pelo Eng. Rodrigo em 26/12/2026, pelas capturas do #2620.

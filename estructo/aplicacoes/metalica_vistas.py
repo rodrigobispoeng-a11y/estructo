@@ -348,6 +348,11 @@ def chamada_livre(f: _Folha, oc: Ocupado, textos, alvo, raio: float = 0.0, altur
     return c
 
 
+def peso_da_chamada(f: _Folha, oc: Ocupado, textos, alvo, preferir=(1.0, -1.0)) -> float:
+    """O do melhor lugar da `chamada_livre` neste alvo; abaixo de 1, o lugar está livre."""
+    return _lugar_livre(f, oc, textos, alvo, 0.0, sd.TEXTO_MM, (3.5, 5.0, 7.0, 9.5, 12.0, 15.0), preferir)[0]
+
+
 def _lugar_livre(f: _Folha, oc: Ocupado, textos, alvo, raio, altura, distancias, preferir) -> tuple:
     """(peso, ponta, cotovelo, lado) da chamada; abaixo de 1 o lugar está livre."""
     melhor = None
@@ -442,6 +447,18 @@ def marca_de_vista(f: _Folha, ponta, direcao, letra: str) -> None:
     f.prim(N_CORTE, "Polilinha", q, fechada=True)
     f.prim(N_CORTE, "Círculo", [c], raio=r)
     f.texto(N_CORTE, letra, c)
+
+
+def marca_do_corte(f: _Folha, oc: Ocupado, a, b, letra: str, olha=None) -> None:
+    """As duas pontas do plano do corte com o triângulo para onde se olha; sem `olha`, à esquerda de quem vai de `a` para `b`."""
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = (b - a) / np.linalg.norm(b - a)
+    olha = np.array([-d[1], d[0]]) if olha is None else np.asarray(olha, float)
+    for p, s in ((a, 1.0), (b, -1.0)):
+        f.prim(N_CORTE, "Linha", [tuple(p), tuple(p + s * d * 4.0 * f.mm)])
+        marca_de_vista(f, tuple(p + olha * 4.2 * f.t), tuple(olha), letra)
+        c = p + olha * 3.0 * f.mm
+        oc.caixa(*c - 5.0 * f.mm, *c + 5.0 * f.mm)
 
 
 def quadro_tracejado(f: _Folha, textos, centro) -> None:

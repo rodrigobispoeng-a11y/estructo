@@ -149,6 +149,26 @@ def test_comparacao_por_lance_e_tolerancia():
     assert not avisos
 
 
+def test_lance_esbelto_sem_as_necessario_compara_na_bitola_do_tqs():
+    """D-3510: P1 lance 1 (TQS 6 ø 12,5 = 7,36 cm²), sem ASnec e com λ = 96: o Estructo adotou 4 ø 20 (12,57), e com ø 12,5 daria 7,36."""
+    from dataclasses import replace
+    s, li, c = rp.ler_selec(SELEC), rp.ler_lispil(LISPIL), rp.ler_carpil(CARPIL)
+    li["P1"] = [replace(x, bitolas=[(b[0], b[1], None) for b in x.bitolas], as_nec_asfocs={}) for x in li["P1"]]
+    pedidas = []
+
+    def linhas(lam):
+        e = replace(_est(9.19 * G, 10.63 * G, "4 ø20", 4, 20.0), as_cm2=12.57, lam=(lam, 30.0),
+                    na_bitola=lambda phi: pedidas.append(phi) or 7.36)
+        comps, _ = cp.comparar_edificio(s, li, c, {"P1": [e]})
+        return [x for x in next(x for x in comps if x.nome == "P1").linhas if x.grupo == "Aço necessário" and x.vao == 1]
+    informativa, vale = linhas(96.0)
+    assert pedidas == [12.5]
+    assert (informativa.situacao, informativa.estructo) == (INFO, 12.57)
+    assert (vale.situacao, vale.estructo) == (OK, 7.36) and vale.grandeza.endswith("na bitola do TQS")
+    (so,) = linhas(80.0)                       # λ ≤ 90: como antes
+    assert (so.situacao, so.estructo, pedidas) == (FORA, 12.57, [12.5])
+
+
 def test_momentos_do_caso_1_cobrados_pelo_valor():
     """D-655 item 3, decidido pelo Eng. Rodrigo em 27/11/2026 (momentos cobrados). P1 lance 1 no CARPIL (barras 58, 57
     e 56 do piso 1): |My| das pontas 0,06 0,01 0,01 0,04 0,07 0,03 → 0,07 tf·m; |Mz| 0,01 0,48 0,58 0,07 0,63 0,39 →

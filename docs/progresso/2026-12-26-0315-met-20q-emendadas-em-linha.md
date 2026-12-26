@@ -13,3 +13,4 @@
 - Já com o MET.20r e o MET.20s dentro: a emendada que passa por cima de pilares mede cada vão entre eles.
 - A sexta revisão achou a corrente que encurtava o contraventamento emendado e o balanço da terça emendada sem medir, com rótula ou com peças no
   caminho; corrigidos, com teste. `tools/bench/sortear_emendadas.py` compara a inteira com a partida.
+- A sétima revisão aprovou. O que ela viu além deste item (barra por cima de outras vigas e linha com funções misturadas) ficou no MET.20t.

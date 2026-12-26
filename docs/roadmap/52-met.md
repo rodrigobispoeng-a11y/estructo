@@ -224,5 +224,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   quartos do comprimento, sucção das pontas nas terças, avisos, quadro da aba Vento e do relatório (D-3980, D-3981)
 - [x] MET.21m Duas águas pela figura da Tabela 7 da NBR 6123:2023: limite de 2h na faixa de barlavento, h até a ponta do beiral e o cpe médio de cada zona
   (D-3078, D-3982, D-3983)
-- [ ] MET.21n Uma água e paredes pelas figuras das Tabelas 6 e 8 da NBR 6123:2023: zonas do cpe médio, h até a ponta do beiral e limite de 2h nas paredes (D-3078)
+- [x] MET.21n Uma água e paredes pelas figuras das Tabelas 6 e 8 da NBR 6123:2023: zonas do cpe médio, h até a ponta do beiral e limite de 2h nas paredes
+  (D-3078, D-3111)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

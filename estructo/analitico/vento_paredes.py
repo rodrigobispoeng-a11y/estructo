@@ -36,7 +36,7 @@ class Faixa:
     u: tuple[float, float]
     lo: tuple[float, float]
     hi: tuple[float, float]
-    h: float                 # m, do piso mais baixo ao último
+    h: float                 # m, do piso mais baixo ao último ou ao beiral do telhado, o mais alto
     z0: float
     z1: float
 
@@ -116,11 +116,23 @@ def ligado(edificio) -> bool:
     return pm.e_metalico(edificio) and edificio.vento.paredes and edificio.vento.informado
 
 
+def _altura(edificio, inst) -> float:
+    """h da Tabela 6, até o beiral (nota 1). O telhado que não foi lido conta pela peça mais alta dele, a favor da segurança."""
+    from estructo.analitico.vento_cobertura import coberturas
+    base, topo = inst[0].cota, inst[-1].cota
+    altos = [max(b.inicio[2], b.fim[2]) for b in edificio.barras_metalicas if b.funcao in FECHAM_NO_ALTO]
+    if max(altos, default=topo) <= topo:
+        return topo - base
+    achadas, avisos = coberturas(edificio)
+    return max(topo - base, *(c.h for c in achadas), *((max(altos) - base,) if avisos or not achadas else ()))
+
+
 def paredes(edificio) -> tuple[list[Faixa], list[str]]:
     """As faixas de parede entre os pisos e os avisos das que ficaram sem pressão."""
     inst, saida, avisos = edificio.instancias(), [], []
     if len(inst) < 2:
         return [], []
+    h = _altura(edificio, inst)
     for k, cima in enumerate(inst[1:]):
         pontos = vt._pontos(edificio, cima)  # noqa: SLF001
         u, lo, hi, cheio = _eixos(pontos) if len(pontos) > 2 else ((1.0, 0.0), (0.0, 0.0), (0.0, 0.0), 0.0)
@@ -128,7 +140,7 @@ def paredes(edificio) -> tuple[list[Faixa], list[str]]:
         if cheio < RETANGULAR:
             avisos.append(f"{nome}: a planta não é retangular e a pressão ao longo dos pilares não foi calculada. O arrasto nos pisos continua.")
             continue
-        f = Faixa(k, u, lo, hi, inst[-1].cota - inst[0].cota, inst[k].cota, cima.cota)
+        f = Faixa(k, u, lo, hi, h, inst[k].cota, cima.cota)
         try:
             vp.frontais(True, f.a, f.b, f.h)
         except vc.ForaDaTabela as erro:

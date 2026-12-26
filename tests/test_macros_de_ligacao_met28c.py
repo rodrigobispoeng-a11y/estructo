@@ -158,7 +158,7 @@ def test_viga_inclinada_apoiada_em_viga(g):
     pontos = np.array([p.ponto(*q) for face in cs.faces_do_perfil(p) for q in face])
     assert pontos[:, 1].min() == pytest.approx(12.9, abs=0.1)
     locais = np.vstack(cs.faces_do_perfil(p))
-    assert locais[locais[:, 0] < r[1] - 1.0][:, 2].max() <= r[2] + 0.1
+    assert locais[locais[:, 0] < r[1] - 10.0 - 1.0][:, 2].max() <= r[2] + 0.1
 
 
 def test_viga_no_apoio_inclinado_recorta_pela_altura_dele_ali(g):

@@ -278,20 +278,3 @@ def test_o_que_cabe_na_alma_segue_a_biblioteca(biblioteca):  # noqa: F811
     bb.guardar_perfil(outra, bb.PerfilProprio(TS, bb.T_SOLDADO, h=40, b=30, tw=3, tf=3))
     bb.usar(outra)
     assert lp.cabem(lgp.ALMA, TS, "W 250 × 73,0", 0.0) != antes
-
-
-@pytest.mark.parametrize("tipo", [lt.JOELHO, lt.CUMEEIRA])
-def test_joelho_e_cumeeira_ainda_nao_levam_mesas_diferentes(tipo):
-    """A força axial do pórtico no centroide (D-3574) ainda não está na conta deles: recusar é melhor que dar resultado errado."""
-    p = lt.sugerir(tipo, barra(MONO), barra("W 310 × 38,7", "P1"))
-    p.casos = {"A": (0, 0, -10, 0, 20, 0)}
-    with pytest.raises(lm.LigacaoInvalida, match="mesas iguais"):
-        lt.montar(p)
-
-
-def test_joelho_no_3d_diz_por_que_nao_leva_mesas_diferentes():
-    from estructo.modelo import comandos as cm
-    from test_joelho_e_cumeeira_as4h import portico
-    g = portico(coluna=MONO)
-    with pytest.raises(cm.ComandoRecusado, match="mesas iguais"):
-        g.h.executar(lgm.lancar(g.e, lgm.LigacaoMetalica("JO1", lgm.JOELHO, [g.V1.id, g.C1.id])))

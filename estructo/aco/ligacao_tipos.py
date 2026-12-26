@@ -501,7 +501,7 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo."""
     if tipo in DE_PORTICO:
         from estructo.aco import ligacao_portico
-        return ligacao_portico.sugerir(tipo, viga, pilar)
+        return ligacao_portico.sugerir(tipo, viga, pilar, mesa_de_baixo=mesa_de_baixo)
     if tipo == BASE:
         return _sugerir_base(pilar)
     if mesa_de_baixo and pilar is not None and apoio == MESA:
@@ -845,7 +845,7 @@ def _conferir_a_outra(p: Parametros) -> None:
         raise LigacaoInvalida("escolha o perfil da viga do outro lado")
     if set(p.outra.casos) - set(p.casos):
         raise LigacaoInvalida("a viga do outro lado tem esforços de um caso que a deste lado não tem")
-    if p.apoio == MESA and p.pilar.secao.mesas:
+    if p.apoio == MESA and p.pilar.secao.mesas and p.tipo != JOELHO:
         raise LigacaoInvalida("as mesas do pilar são diferentes, e a viga do outro lado ainda não entra na mesma conta: calcule uma por vez")
     if p.apoio == ALMA and (p.enrijecedores > 0 or p.outra.enrijecedores > 0):
         raise LigacaoInvalida("com viga dos dois lados da alma do pilar não há lugar para os enrijecedores atrás dela: tire-os")

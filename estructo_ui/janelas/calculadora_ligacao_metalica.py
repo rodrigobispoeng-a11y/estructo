@@ -1201,7 +1201,7 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _pode_ser_a_de_baixo(self) -> bool:
         p = pf.catalogo().get(self.pilar.currentText())
-        return p is not None and bool(p.mesas) and self._apoio() == lt.MESA and self.tipo.currentData() in lt.APOIOS_DO_TIPO
+        return p is not None and bool(p.mesas) and self._apoio() == lt.MESA and self.tipo.currentData() in (*lt.APOIOS_DO_TIPO, lt.JOELHO)
 
     def _na_de_baixo(self) -> bool:
         return self._pode_ser_a_de_baixo() and self.mesa_de_baixo.isChecked()
@@ -1349,7 +1349,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         t, apoio = self.tipo.currentData(), self._apoio()
         viga, pilar = self._barras()
         if self._e_portico():
-            return self._sugerir_joelhos(manter, viga, pilar) if self._dois() else po.sugerir(t, viga, pilar, self._portico())
+            return self._sugerir_joelhos(manter, viga, pilar) if self._dois() else po.sugerir(t, viga, pilar, self._portico(), self._na_de_baixo())
         if not self._dois():
             return lt.sugerir(t, viga, pilar, diagonais=self._diagonais() if t == lt.TRELICA else None, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra(),
                               mesa_de_baixo=self._na_de_baixo(), cone_outro=self._cone_outro())

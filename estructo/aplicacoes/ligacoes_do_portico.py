@@ -267,7 +267,7 @@ def _quadros(achados: list[list[gp.No]], outros: list[Lugar]) -> list[Lugar]:
                 _p, X, Z = r.fora
                 pontas.append(_ponta(r.a.ident, r.esforcos_em, X, Z))
         no = lgp.JOELHO if joelho else lgp.CUMEEIRA
-        saida.append(Lugar((n.a.ident, n.b.ident), "" if motivo else no, pontas[0].o, perfis, tuple(pontas), motivo, 0.0, n, forma))
+        saida.append(Lugar((n.a.ident, n.b.ident), "" if motivo else no, pontas[0].o, perfis, tuple(pontas), motivo, 0.0, n, forma, mesa_de_baixo=m is not None and m.mesa_de_baixo))
     # as vigas no plano do pórtico e no mesmo trecho do pilar dividem o painel da alma dele: a calculadora tem dois joelhos, um de cada lado (AS.4k)
     dele = defaultdict(list)
     for x in (*outros, *saida):

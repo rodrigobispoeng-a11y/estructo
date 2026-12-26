@@ -50,13 +50,23 @@ class _Reta:
     perto: np.ndarray                                       # a ponta do lado do nó, no eixo
     u: np.ndarray                                           # do nó para dentro, no eixo
     mesas: list                                             # [(ponto, direção para dentro, normal para fora)] da face de fora de cada mesa
-    tf: float                                               # m
+    espessuras: tuple[float, float]                         # m, das duas mesas, a de cima do cadastro primeiro
     continua: bool = False                                  # a peça passa do nó
+
+    def _ordem(self, para: np.ndarray) -> list[int]:
+        return sorted((0, 1), key=lambda k: -float(self.mesas[k][2] @ para))
 
     def fora(self, para: np.ndarray) -> tuple:
         """A mesa do lado de `para`, no plano do meio da espessura, e a outra."""
-        a, b = sorted(self.mesas, key=lambda m: -float(m[2] @ para))
-        return tuple((p - self.tf / 2 * n, d, n) for p, d, n in (a, b))
+        return tuple((p - self.espessuras[k] / 2 * n, d, n) for k in self._ordem(para) for p, d, n in (self.mesas[k],))
+
+    def face(self, para: np.ndarray) -> tuple:
+        """A mesa do lado de `para`, na face de fora dela."""
+        return self.mesas[self._ordem(para)[0]]
+
+    def trocada(self, para: np.ndarray) -> bool:
+        """Se é a mesa de baixo do cadastro que fica do lado de `para`, num perfil de mesas diferentes."""
+        return bool(pf.perfil(self.nome).mesas) and self._ordem(para)[0] == 1
 
 
 def _reta(ident: str, prismas, no: np.ndarray) -> _Reta:
@@ -83,7 +93,7 @@ def _reta(ident: str, prismas, no: np.ndarray) -> _Reta:
         ponto, direcao = linha(qual)
         n = lado * q.R[:, 2]
         mesas.append((ponto, k * direcao, _uni(n - (n @ direcao) * direcao)))
-    return _Reta(ident, q.nome, comeco if na_primeira else fim, k * d, mesas, p.tf / 1000, continua)
+    return _Reta(ident, q.nome, comeco if na_primeira else fim, k * d, mesas, tuple(e / 1000 for _b, e in pf.mesas_do_i(p)), continua)
 
 
 def _cruzam(a, da, b, db) -> np.ndarray:
@@ -139,8 +149,6 @@ def _achar(obra: _Obra, a: str, b: str) -> list[tuple[_Reta, _Reta]]:
         p = pf.perfil(obra.de[i][0].nome)
         if p.forma != "I":
             raise LigacaoInvalida(f"{obra.nome(i)} não é um perfil I ou H: o joelho e a cumeeira são ligações deles")
-        if p.mesas:
-            raise LigacaoInvalida(f"{obra.nome(i)} tem as mesas diferentes: o joelho e a cumeeira pedem mesas iguais")
     saida, torta = [], False
     for qa in _grupos(obra.de[a]):
         for qb in _grupos(obra.de[b]):
@@ -199,7 +207,7 @@ def _no_nome(r: _Reta, nome: str, fora: tuple, dentro: tuple, h: float | None) -
     medidas, aco = pf.medidas_do_variavel(r.nome), mt.aco("ASTM A572 Gr. 50")
     if h is None:                                           # a altura no esquadro da mesa de fora, na ponta da peça; daí se acerta
         pe = a + float((r.perto - a) @ da) * da
-        h = float((a - b) @ n) - float((pe - b) @ da) / float(db @ da) * float(db @ n) + r.tf
+        h = float((a - b) @ n) - float((pe - b) @ da) / float(db @ da) * float(db @ n) + sum(r.espessuras) / 2
     if not medidas:
         return lt.Barra(nome, na_altura(r.nome, 0.5), aco), h
     ponta = 0 if (medidas[1] - medidas[0]) * cone >= 0 else 1
@@ -207,7 +215,8 @@ def _no_nome(r: _Reta, nome: str, fora: tuple, dentro: tuple, h: float | None) -
     return lt.Barra(nome, replace(na_altura(r.nome, float(ponta)), h=h), aco, ponta, comprimento), h
 
 
-def _medidas(v: dict, tipo: str, viga: lt.Barra, pilar: lt.Barra | None, angulos: tuple[float, float], continua: bool, auto: dict) -> lt.Parametros:
+def _medidas(v: dict, tipo: str, viga: lt.Barra, pilar: lt.Barra | None, angulos: tuple[float, float], continua: bool, auto: dict,
+             mesa_de_baixo: bool = False) -> lt.Parametros:
     """Os `Parametros` da calculadora com o que o usuário pediu; em `auto`, o que ele deixou em aberto."""
     vale = lm.valendo(tipo, v)
     chapa = CHAPAS[v["posicao_chapa"]]
@@ -218,7 +227,7 @@ def _medidas(v: dict, tipo: str, viga: lt.Barra, pilar: lt.Barra | None, angulos
                    misula=po.NENHUMA if v["misula"] == lm.SEM_MISULA else po.SOLDADA, misula_lado=LADOS.get(v["misula"], po.EMBAIXO),
                    enrijecedor_viga=float(tem("enrijecer_viga")), nervura=float(tem("nervura")), fim=fim, sobra_pilar=10.0,
                    tampa=float(tem("tampa")))
-    p = po.sugerir(lt.JOELHO if tipo == lm.JOELHO else lt.CUMEEIRA, viga, pilar, q)
+    p = po.sugerir(lt.JOELHO if tipo == lm.JOELHO else lt.CUMEEIRA, viga, pilar, q, mesa_de_baixo)
     q = p.portico
     if chapa == po.DIAGONAL or not tem("enrijecer"):
         p.enrijecedores = 0.0
@@ -331,6 +340,9 @@ def _montar(v: dict, tipo: str, a: _Reta, b: _Reta) -> tuple[mef.Ligacao, _Lugar
         angulos = tuple(math.degrees(math.atan2(float(m[1] @ Z), abs(float(m[1] @ X)))) for m in (fora_a[0], fora_b[0]))
         if not _iguais(a.nome, b.nome):
             raise LigacaoInvalida("as duas vigas da cumeeira têm de ter o mesmo perfil")
+    for r, para in ((a, fora_a[0][2]), *(((b, fora_b[0][2]),) if tipo == lm.CUMEEIRA else ())):
+        if r.trocada(para):
+            raise LigacaoInvalida(f"a viga de {r.nome} está virada, com a mesa de baixo do cadastro para fora: gire-a 180° ou use o perfil com as mesas trocadas")
     lugar = _Lugar(np.column_stack([X, np.cross(Z, X), Z]))
     alturas, nomes = [None, None], (VIGA, PILAR if tipo == lm.JOELHO else VIGA + lt.OUTRO)
     for _ in range(30):
@@ -340,7 +352,7 @@ def _montar(v: dict, tipo: str, a: _Reta, b: _Reta) -> tuple[mef.Ligacao, _Lugar
             pilar, alturas[1] = _no_nome(b, PILAR, *fora_b, alturas[1])
         auto: dict = {}
         try:
-            p = _medidas(v, tipo, viga, pilar, angulos, b.continua, auto)
+            p = _medidas(v, tipo, viga, pilar, angulos, b.continua, auto, tipo == lm.JOELHO and b.trocada(-fora_b[0][2]))
             g = lt.montar(p)
         except mef.LigacaoInvalida as erro:
             raise LigacaoInvalida(str(erro)) from None
@@ -383,8 +395,8 @@ DOS_FUROS = ("sobra_cima", "sobra_baixo", "linhas", "passos", "borda")
 
 def _no_topo(a: _Reta, b: _Reta) -> np.ndarray:
     """Onde a face de cima da viga encontra a face do pilar em que ela chega."""
-    (p, d, n), (q, e, m) = a.fora(-b.u)[0], b.fora(-a.u)[1]
-    return _cruzam(p + a.tf / 2 * n, d, q + b.tf / 2 * m, e)
+    (p, d, _n), (q, e, _m) = a.face(-b.u), b.face(a.u)
+    return _cruzam(p, d, q, e)
 
 
 def desnivel(no: tuple[_Reta, _Reta], outro: tuple[_Reta, _Reta]) -> float:
@@ -481,13 +493,14 @@ class Medidas:
     angulo_outro: float
     distancia: float | None = None                          # mm, da chapa ao lugar de onde vêm os esforços; nada = o mesmo
     continua: bool = False                                  # o pilar segue acima da viga
+    mesa_de_baixo: bool = False                             # do pilar de mesas diferentes, a que recebe a viga
 
     @classmethod
     def de(cls, p: lt.Parametros) -> "Medidas":
         """As que o detalhe da calculadora usou."""
         q = p.portico
         return cls(p.viga, p.pilar, q.angulo, q.angulo_outro if p.tipo == lt.CUMEEIRA else 0.0, p.distancia,
-                   p.tipo == lt.JOELHO and q.chapa == po.VERTICAL and q.fim == po.CONTINUA)
+                   p.tipo == lt.JOELHO and q.chapa == po.VERTICAL and q.fim == po.CONTINUA, p.mesa_de_baixo)
 
     def difere(self, outra: "Medidas") -> str:
         """O que não é igual, com o valor daqui e o de lá; vazio quando nada."""
@@ -501,6 +514,8 @@ class Medidas:
                 return f"a altura {nome} na ligação é {_n(1000 * a.secao.h, 0)} mm, e o cálculo usou {_n(1000 * b.secao.h, 0)} mm"
             if abs(a.cone - b.cone) > IGUAIS["cone"]:
                 return f"a mesa de dentro {nome} abre {_n(1000 * a.cone, 0)} mm por metro, e o cálculo usou {_n(1000 * b.cone, 0)}"
+        if self.mesa_de_baixo != outra.mesa_de_baixo:
+            return "a viga chega à outra mesa do pilar, que é diferente"
         if abs((self.distancia or 0.0) - (outra.distancia or 0.0)) > 5.0:
             return f"os esforços entram a {_n(self.distancia or 0.0, 0)} mm da chapa, e o cálculo usou {_n(outra.distancia or 0.0, 0)} mm"
         if self.continua != outra.continua:
@@ -567,7 +582,7 @@ class No:
     def esforcos_em(self) -> np.ndarray:
         """No eixo da viga: na face de dentro do pilar ou, na cumeeira, no encontro das duas."""
         a, b = self.a, self.b
-        p, n = (b.fora(-a.u)[1][0] + b.tf / 2 * b.fora(-a.u)[1][2], b.fora(-a.u)[1][2]) if self.tipo == lm.JOELHO else ((a.perto + b.perto) / 2, _uni(a.u - b.u))
+        p, n = b.face(a.u)[::2] if self.tipo == lm.JOELHO else ((a.perto + b.perto) / 2, _uni(a.u - b.u))
         return a.perto + float((p - a.perto) @ n) / float(a.u @ n) * a.u
 
     def _chapa(self, chapa: str) -> str:
@@ -585,7 +600,7 @@ class No:
                 onde = next(lugar.ponto(x.aplicacao) for x in g.extremos if x.barra == VIGA)
                 distancia = round(1000 * float((self.esforcos_em - onde) @ self.fora[1]), 1)
             self._feito[chapa] = Medidas(_canonica(p.viga), _canonica(p.pilar), round(p.portico.angulo, 4), round(p.portico.angulo_outro, 4), distancia,
-                                         self.tipo == lm.JOELHO and self.b.continua)
+                                         self.tipo == lm.JOELHO and self.b.continua, p.mesa_de_baixo)
         return self._feito[chapa]
 
     def partida(self) -> lt.Parametros:
@@ -600,7 +615,7 @@ class No:
         if (p.viga.secao.nome, p.pilar and p.pilar.secao.nome) == (m.viga.secao.nome, m.pilar and m.pilar.secao.nome) and not m.difere(Medidas.de(p)):
             return p
         barra = lambda daqui, dela: replace(daqui, nome=dela.nome, aco=dela.aco) if dela is not None else None  # noqa: E731
-        return replace(p, viga=barra(m.viga, p.viga), pilar=barra(m.pilar, p.pilar), distancia=m.distancia,
+        return replace(p, viga=barra(m.viga, p.viga), pilar=barra(m.pilar, p.pilar), distancia=m.distancia, mesa_de_baixo=m.mesa_de_baixo,
                        portico=replace(p.portico, angulo=m.angulo, angulo_outro=m.angulo_outro))
 
     def confere(self, p: lt.Parametros, v: dict) -> str:
@@ -664,7 +679,7 @@ def pode_ser_de_quadro(prismas) -> bool:
 def nos(edificio, i: str, j: str, todas=None) -> list[No]:
     """Os joelhos ou as cumeeiras das duas peças, em que a viga é a primeira; vazio quando o encontro é de outra ligação ou de nenhuma."""
     todas = ps.pecas(edificio) if todas is None else todas
-    if any(p.forma != "I" or p.mesas for p in (pf.perfil(ps.perfis_da_peca(*todas[k])[0]) for k in (i, j))):
+    if any(p.forma != "I" for p in (pf.perfil(ps.perfis_da_peca(*todas[k])[0]) for k in (i, j))):
         return []
     try:
         obra = _Obra(edificio, lm.LigacaoMetalica(tipo=lm.JOELHO, pecas=[i, j]))

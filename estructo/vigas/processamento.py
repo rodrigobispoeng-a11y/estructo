@@ -286,12 +286,11 @@ def inercia_das_rpus(projeto, edificio, pavimento, ocorrencia: int = 1) -> tuple
     (laje, viga, {laje: fator do radier}) ou None."""
     from estructo.criterios import valor_efetivo
     from estructo.analitico import mola_laje
-    from estructo.fundacoes import radier_estacas
     if getattr(edificio, "modelo_estrutural", "IV") != "VI" or not getattr(pavimento, "rpus", None) or \
             valor_efetivo("lajes_prot_grelha_inercia_vi", projeto.criterios, edificio.norma,
                           edificio=edificio.id, pavimento=pavimento.id).valor != "Sim":
         return None
-    return (*mola_laje.reducoes(projeto, edificio), radier_estacas.inercias(projeto, edificio, pavimento.id, ocorrencia))
+    return (*mola_laje.reducoes(projeto, edificio), mola_laje.redutores_proprios(projeto, edificio, pavimento.id, ocorrencia))
 
 
 def grelha_das_rpus(proc: ProcessamentoGrelha) -> ProcessamentoGrelha:

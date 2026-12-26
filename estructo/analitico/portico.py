@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 
 from estructo import criterios as cr
 from estructo.analitico import aco, articulacao, barras_soltas, checagem
+from estructo.analitico import estabilidade_pre_moldada as e7
 from estructo.analitico import contrato as ct
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA, barra_do_consolo
 from estructo.analitico import molas_blocos
@@ -111,6 +112,10 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
         vi = getattr(edificio, "modelo_estrutural", "IV") == "VI"
         saida["portico_p1_vigas_alinhadas"] = ct.Parametro(alinhadas.chave, 1.0 if vi else 0.0,
                                                            f"{alinhadas.fonte} (pelo modelo {'VI' if vi else 'IV'})")
+    if e7.sem_majoracao_axial(edificio, projeto.criterios):                                  # PRE.7 (D-3610)
+        saida["portico_mulaxi"] = ct.Parametro("portico_mulaxi", 1.0, "edifício pré-moldado")
+    if e7.usa_gama_z_inteiro(edificio, projeto.criterios):
+        saida[e7.INTEIRO] = ct.Parametro(e7.INTEIRO, e7.GAMA_Z_INTEIRO, "NBR 9062, 5.1.2.12")
     saida["P9_els"] = ct.Parametro("P9_els", 1.0, "padrão do perfil (rigidez integral no ELS)")
     saida["P17_formulacao"] = ct.Parametro("P17_formulacao", "euler_bernoulli", "padrão")
     return saida
@@ -161,6 +166,9 @@ class _Gerador:
                                                           edificio=edificio.id).valor) >= 0.5:        # D-3090
             self.par[ct.COTA_DA_BASE] = ct.Parametro(ct.COTA_DA_BASE, float(min(p.cota for p in edificio.pavimentos)),
                                                      "edifício")
+        pre = e7.e_pre_moldado(edificio)                         # PRE.7: os redutores das peças pré-moldadas
+        self.redutor_pilares = e7.redutor_dos_pilares(edificio, projeto.criterios) if pre else 1.0
+        self.redutor_vigas = e7.redutor_das_vigas(edificio, projeto.criterios) if pre else 1.0
         self.nos: dict[str, dict] = {}
         self.barras: list[ct.BarraAnalitica] = []
         self.offsets: dict[str, ct.Offset] = {}
@@ -414,7 +422,7 @@ class _Gerador:
                     break
                 ang = p.angulo
                 v_ref = (-math.sin(ang), math.cos(ang), 0.0)   # z local = direção de h (ADR-0009, seção D)
-                f = self.p_pav("inercia_pilares", pav)
+                f = self.redutor_pilares if e7.e_peca(self.ed, pilar, "Pilar") else self.p_pav("inercia_pilares", pav)     # PRE.7
                 # S.11e3g (D-1054): com o VTN ligado, a área nas verticais do pórtico principal é × max(MULAXI, MULETR),
                 # como o TQS; o VTN (`analitico.vtn`) refaz as verticais com × MULAXI para a envoltória
                 fa = self.p("portico_mulaxi")
@@ -1569,7 +1577,7 @@ class _Gerador:
                                                                               self.xyz(t[0])[1] - y), t[0]))
                     self.elo(no_muro, nos[-1], [(v.id, v.revisao, k), (m.id, m.revisao, k)], "viga_sobre_muro")
         self._nos_de_encontro[(pav.id, inst.indice, v.id)] = [(e, n) for e, n in zip(fundidas, nos)]
-        f = self.p_pav("inercia_vigas", pav)
+        f = self.redutor_vigas if e7.e_peca(self.ed, v, "Viga") else self.p_pav("inercia_vigas", pav)                      # PRE.7
         divisor = r.divisor_torcao or self.p_pav("portico_divisor_torcao_vigas", pav)
         da_planta = self.ligacoes_da_planta(pav.id, inst.indice)
         if not r.divisor_torcao and v.id in lig.vigas_torcidas(da_planta):                   # PRE.6b (D-2839)

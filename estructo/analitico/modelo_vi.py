@@ -34,6 +34,7 @@ from estructo import criterios as cr
 from estructo.analitico import contrato as ct
 from estructo.analitico import escadas_no_portico as ep
 from estructo.analitico.apoio_da_peca import MOTIVO_APOIO_DA_PECA
+from estructo.analitico.mola_laje import redutores_proprios
 from estructo.analitico import grelha as gr
 from estructo.analitico import pilar_em_faixas as pf
 from estructo.analitico import rampas
@@ -1265,7 +1266,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             m.secoes.setdefault(s.id, s)
         for mat in g.materiais:
             m.materiais.setdefault(mat.id, mat)
-        da_placa = res.inercias(projeto, edificio, pav, oc)            # D-2851
+        da_placa = redutores_proprios(projeto, edificio, pav, oc)      # D-2851 e PRE.7
         no_g = {n.id: n for n in g.nos}
         for gid, zr in ({} if nv else rampas.cotas(edificio, pav, oc, g)).items():      # D-2910: a rampa inclinada até o patamar
             no_g[gid] = replace(no_g[gid], z=ct.arred(zr))

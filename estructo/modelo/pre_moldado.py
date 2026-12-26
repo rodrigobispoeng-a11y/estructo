@@ -225,6 +225,7 @@ def alertas(edificio, criterios=()) -> list[tuple[str, str, str]]:
 
 
 def avisos_da_central(projeto, edificio) -> list:
+    from estructo.analitico import estabilidade_pre_moldada as estabilidade
     from estructo.avisos import AVISO, ERRO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
     from estructo.modelo import apoios_pre_moldados as apoios
     from estructo.modelo import ligacao_calculada as ligacao
@@ -233,7 +234,7 @@ def avisos_da_central(projeto, edificio) -> list:
     criterios = getattr(projeto, "criterios", ()) or ()
     # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
     linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
-        + alveolares.avisos(edificio, criterios) + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios)
+        + alveolares.avisos(edificio, criterios) + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios) + estabilidade.avisos(edificio, criterios)
     impedem = (*apoios.IMPEDEM, pecas.BALANCO_SOLTO)
     return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else ERRO if codigo in alveolares.NAO_ATENDEM else AVISO, mensagem, None,
                   PRE_MOLDADOS) for codigo, mensagem in linhas]

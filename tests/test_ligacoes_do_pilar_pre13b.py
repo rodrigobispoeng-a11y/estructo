@@ -257,6 +257,9 @@ def test_duas_vigas_no_mesmo_pilar_dividem_a_bainha():
     """As duas barras não cabem no furo de uma: ø do furo ≥ φ1 + φ2 + 1 cm, com aviso."""
     p, e = _dois_andares()
     _duas_vigas(e, 75.0)
+    # o caso foi montado com 0,4 nas vigas e 0,8 nos pilares (antes da PRE.7), que dão 2 ø25 na capa
+    antes = {"pre_moldados_inercia_vigas": 0.4, "pre_moldados_inercia_pilares_ate_1": 0.8}
+    p.criterios = [c for c in p.criterios if c.chave not in antes] + [Criterio(k, v, "edifício", e.id) for k, v in antes.items()]
     grelhas = {}
     _docs, avisos = detalhar.gerar(p, e, ("vigas",), grelhas=grelhas)
     dele = lp.bainhas_dos_pilares(p, e, grelhas)[e.pilares[1].id]

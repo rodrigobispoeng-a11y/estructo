@@ -45,6 +45,14 @@ def reducoes(projeto, edificio) -> tuple[float, float]:
     return v("inercia_lajes"), v("inercia_vigas")
 
 
+def redutores_proprios(projeto, edificio, pavimento_id: str, ocorrencia: int) -> dict[str, float]:
+    """{id da laje: redutor} das que não levam o `inercia_lajes`: a de peças pré-moldadas (PRE.7) e o radier com estacas pela
+    sondagem (D-2851)."""
+    from estructo.analitico.estabilidade_pre_moldada import redutores_das_lajes
+    return {**redutores_das_lajes(edificio, pavimento_id, projeto.criterios),
+            **radier_estacas.inercias(projeto, edificio, pavimento_id, ocorrencia)}
+
+
 def reduzida(snap: ct.AnalysisSnapshot, f_laje: float, f_viga: float, por_laje: dict[str, float] | None = None) -> ct.AnalysisSnapshot:
     """A grelha com a inércia à flexão das barras multiplicada por `f_laje` (barras de laje) e `f_viga` (vigas), em todos
     os conjuntos; área, torção e elos rígidos ficam (IP.2g, D-1375). `por_laje`: {id: fator} no lugar de `f_laje` (D-2851)."""
@@ -139,7 +147,7 @@ def molas_no_ponto(projeto, edificio, pavimento_id: str, ocorrencia: int, ponto,
         _ESTADO.ativo = True
         try:
             snap = reduzida(grelha.gerar(projeto, edificio, pavimento_id, ocorrencia), *reducoes(projeto, edificio),
-                            radier_estacas.inercias(projeto, edificio, pavimento_id, ocorrencia))
+                            redutores_proprios(projeto, edificio, pavimento_id, ocorrencia))
         finally:
             _ESTADO.ativo = False
         if guardados is not None:

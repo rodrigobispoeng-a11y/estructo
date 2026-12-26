@@ -1166,7 +1166,9 @@ def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico
             ult[3] == chave and ult[4] is combs:
         mapa, res, av = ult[5]
         return dict(mapa), dict(res), list(av)
-    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo, favt=favt)
+    gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo, favt=favt)
+    from estructo.analitico import estabilidade_pre_moldada as e7
+    av = [*av, *e7.avisos_do_gama_z(projeto, edificio, gamas)]                                 # PRE.7
     _SEGUNDA_ORDEM[0] = (snap, resultados, tuple(map(id, combs)), chave, combs, (dict(mapa), dict(res), list(av)))
     return mapa, res, av
 

@@ -186,6 +186,11 @@ def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: di
                              favt_dos_porticos=cache_favt)
     uteis, acoes = pm.acoes_das_fundacoes(projeto, edificio, extras, snap, resultados, uteis, segunda_ordem, avisos)
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
+    if projeto is not None:                                      # a carga concentrada do piso, como no dimensionamento (D-4129)
+        from estructo.analitico import carga_concentrada_piso as ccp
+        coef, psi = cm.coeficientes_do_projeto(projeto, edificio)
+        novas, mais, dos_casos = ccp.na_fundacao(edificio, snap, uteis, acoes, tipos, coef.gama_q, psi[1])
+        uteis, acoes, tipos = [*uteis, *novas], {**acoes, **mais}, {**tipos, **dos_casos}
     return _por_sapata(edificio, uteis, acoes, tipos)
 
 

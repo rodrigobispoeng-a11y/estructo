@@ -130,7 +130,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.9i Carga concentrada e punção na laje de steel deck, com a armadura de distribuição (D-4122)
 - [x] AS.9i2 Carga concentrada do steel deck nas vigas de apoio, no pórtico e no balanço da laje (D-4123)
 - [x] AS.9i3 Carga concentrada do steel deck nas sapatas, blocos, brocas e terças contínuas (D-4129)
-- [ ] AS.9i4 Carga concentrada do steel deck nas vigas e pilares de concreto, no radier, nos tubulões e na planta de cargas (hoje o processamento avisa, D-4129)
+- [ ] AS.9i4 Carga concentrada do steel deck nas vigas e pilares de concreto, no radier, nos tubulões, nos recalques e na planta de cargas (hoje o processamento avisa, D-4129)
 - [ ] AS.9l4 Cantoneira usada como viga sob laje de steel deck: a verificação olha só a carga lançada na barra e sai com aproveitamento zero
 - [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes em 1:5, planta dos pinos, detalhes típicos e quadros (D-3683).
   Pronto com ok visual

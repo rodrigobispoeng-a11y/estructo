@@ -135,6 +135,62 @@ def test_blocos_e_brocas():
     assert com[0] - sem[0] == pytest.approx(P, rel=0.05) and "carga concentrada" in com[1]
 
 
+@pytest.mark.parametrize("fundacao", ["sapata", "bloco"])
+def test_com_a_reducao_da_sobrecarga_a_forca_vai_inteira(fundacao):
+    """O redutor do piso troca a «Variável» pela reduzida (D-2079); a força em cima do pilar continua a somar γ·P no ELU e P na característica."""
+    from estructo.modelo import Criterio
+    normais = {}
+    for carga in (0.0, P):
+        p, e = _com_sapatas(carga)
+        q = e.pilares[0]
+        if fundacao == "bloco":
+            e.pavimentos[0].sapatas.clear()
+            e.pavimentos[0].blocos.append(el.BlocoEstacas("B1", origem=(q.x, q.y), pilares=[q.id]))
+        e.pavimentos[-1].redutor_sobrecarga = 0.2
+        p.criterios = [Criterio("cargas_reducao_sobrecarga", 1.0)]
+        a = _acoes(p, e)
+        assert any(n == "Variável reduzida" for c in a.combinacoes for n, _f in c.parcelas)
+        for f in ("ELU", "característica"):
+            normais[carga, f] = max(a.acoes[c.nome][q.id].N for c in a.combinacoes if c.finalidade == f and q.id in a.acoes[c.nome])
+    for f, gama in (("ELU", 1.4), ("característica", 1.0)):
+        assert normais[P, f] - normais[0.0, f] == pytest.approx(gama * P, rel=0.05)
+
+
+def test_pavimento_repetido_nao_perde_posicao():
+    """Dois pisos iguais, com a força em cada um: os nomes não se repetem, e cada base recebe o pior dos dois, conferido contra todas as posições."""
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
+    from tests.test_macros_metalicas_met20d import H
+    p, e = _com_sapatas(20.0)
+    e.pavimentos[-1].repeticoes, e.pavimentos[-1].pe_direito = 2, 6.0
+    z = H + 6.0
+    _por(e, cj.AREA, [(0.0, 0.0, z), (12.0, 0.0, z), (12.0, 5.0, z), (0.0, 5.0, z)], normal=(0.0, 0.0, 1.0),
+         **{"sentido": cj.HORIZONTAL_DA_VISTA, "espessura": "0,95 mm", "viga_mista": False, "carga_concentrada": P})
+    snap, *_ = pdm.portico_resolvido(p, e)
+    local, nomes, _av = ccp.no_portico(e, snap)
+    assert len(set(nomes.values())) == len(nomes) and any("cota" in n for n in nomes.values())
+    a = _acoes(p, e)
+    assert len({c.nome for c in a.combinacoes}) == len(a.combinacoes)
+    resolver, casos = ResolvedorDeCasos(minimo=0), [c.id for c in local.casos]
+    por = cm.acoes_na_fundacao(local, {c: resolver(local, c) for c in casos}, [cm.CombinacaoAnalise(c, "ELU", ((c, 1.0),)) for c in casos])
+    elu = [c for c in a.combinacoes if c.finalidade == "ELU"]
+    base = [(a.acoes[c.nome], f) for c in elu if " com " not in c.nome and (f := ccp._da_sobrecarga(c, a.tipos))]                 # noqa: SLF001
+    for q in e.pilares:
+        for i in range(5):                                                                                 # N, Vx, Vy, Mx, My
+            for s in (1.0, -1.0):
+                deve = max(s * (b[q.id].valores()[i] + f * por[k][q.id].valores()[i]) for b, f in base for k in casos)
+                assert max(s * a.acoes[c.nome][q.id].valores()[i] for c in elu if q.id in a.acoes[c.nome]) >= deve - 1e-6
+
+
+def test_a_tela_de_tensoes_usa_a_mesma_carga(isoladas):
+    from estructo.fundacoes.sapatas import processamento as ps
+    from estructo.fundacoes.sapatas import tensoes_base as tb
+    p, e, a = isoladas
+    da_tela = {t.nome: t for t in tb.tensoes_das_sapatas(p, e)[0]}
+    for s in ps.processar(p, e, acoes=a).sapatas.values():
+        calculo = max((r.contato_solo or r.contato).qmax for r in s.resultado.solo if r.natureza == "característica")
+        assert max(c.contato.qmax for c in da_tela[s.nome].combinacoes if c.natureza == "característica") == pytest.approx(calculo, rel=1e-6)
+
+
 # --- terças contínuas -----------------------------------------------------------------------------------------------
 def _tercas(carga, lado=0.9):
     """Duas terças de dois vãos de 5 m, a 1,5 m uma da outra, sob uma área de steel deck."""

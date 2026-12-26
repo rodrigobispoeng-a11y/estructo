@@ -1,11 +1,13 @@
 """BP.2d no Tekla de verdade: envia ao modelo de teste aberto (EST-...) o T, o I de mesas diferentes e a cantoneira de abas desiguais do escritório, cada um
 como viga, pilar e barra inclinada; lê de volta e compara com os sólidos do Estructo o volume, a caixa e o centro de gravidade, que diz para que lado
-ficaram a mesa e a quina. No fim, tira do modelo só o que pôs.
+ficaram a mesa e a quina. Com `--nc`, o Tekla grava em PASTA os arquivos NC das três vigas (`tekla_nc.cs`), e eles saem na tela para comparar com os
+de `aco/cnc_dstv`. No fim, tira do modelo só o que pôs.
 
-    python tools/bench/tekla_perfis_do_escritorio.py [--deixar]
-
-Com `--deixar`, as peças ficam para a exportação NC pelo Tekla (Desenhos e relatórios, Arquivos NC), que se compara com a de `aco/cnc_dstv`."""
+    python tools/bench/tekla_perfis_do_escritorio.py [--nc PASTA] [--deixar]
+"""
 import math
+import os
+import subprocess
 import sys
 import time
 from collections import Counter
@@ -42,7 +44,7 @@ def biblioteca() -> None:
     bb.usar(b)
 
 
-def edificio(x0=80.0, y0=30.0):
+def edificio(x0=150.0, y0=30.0):
     base, topo = Pavimento("Fundação", 0.0, 0.0, "Fundação", id=MEU + "Fundação"), Pavimento("Cobertura", 4.0, 4.0, "Cobertura", id=MEU + "Cobertura")
     e = Edificio(nome="OBRA-1", id=MEU + "OBRA", pavimentos=[base, topo])
     for k, p in enumerate(PERFIS, 1):
@@ -107,6 +109,29 @@ def perfis_de(e) -> Counter:
                     *(("barra", b.perfil) for b in e.barras_metalicas)])
 
 
+def arquivos_nc(lido, destino: Path) -> None:
+    """Os NC das três vigas pelo próprio Tekla, com os dois modelos de exportação possíveis no nome."""
+    pasta = ponte.pasta_do_tekla()
+    exe = destino / "TeklaNC.exe"
+    destino.mkdir(parents=True, exist_ok=True)
+    csc = Path(os.environ.get("SystemRoot", r"C:\Windows")) / ponte.CSC
+    r = subprocess.run([str(csc), "/nologo", "/utf8output", "/platform:x64", f"/out:{exe}", *(f"/r:{pasta / b}" for b in ponte.BIBLIOTECAS),
+                        str(Path(__file__).with_name("tekla_nc.cs"))], capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    if r.returncode:
+        print("NC: o programa não compilou:", r.stdout)
+        return
+    vigas = sorted((p for p in lido["pecas"] if p["id"].startswith(MEU + "V")), key=lambda p: p["id"])
+    for k, modelo in enumerate(("DSTV para perfis", "DSTV for profiles")):
+        r = subprocess.run([str(exe), str(destino / str(k)), modelo, *(p["guid"] for p in vigas)], capture_output=True, encoding="utf-8", errors="replace",
+                           timeout=120, env={**os.environ, "ESTRUCTO_TEKLA_BIN": str(pasta)})
+        print(f"NC «{modelo}»:", r.stdout, r.stderr)
+        feitos = [q for q in sorted((destino / str(k)).rglob("*")) if q.is_file()]
+        for q in feitos:
+            print(f"--- {q.relative_to(destino)}\n{q.read_text(encoding='latin-1')}")
+        if feitos:
+            return
+
+
 def main():
     biblioteca()
     e, lido = edificio(), ponte.ler()
@@ -117,16 +142,18 @@ def main():
         envio, simples = edificio_para_tekla(e, catalogo), edificio_para_tekla(e)
         envio.pop("malha")                                               # a do edifício que está no modelo fica
         t = time.perf_counter()
-        feito = ponte.gravar(casar(envio, simples, lido))
+        feito = ponte.gravar(casar(envio, simples, {**lido, "pecas": [p for p in lido["pecas"] if p["id"].startswith(MEU)]}))        # o resto não se casa
         print(f"{time.perf_counter() - t:.1f} s", {k: feito[k] for k in ("criadas", "atualizadas", "avisos")})
         lido = ponte.ler()
         print("\n".join(comparar(e, lido)))
         novo, avisos = tekla_para_edificio({**lido, "pecas": [p for p in lido["pecas"] if p["id"].startswith(MEU)], "malhas": []})
         ida, volta = perfis_de(e), perfis_de(novo)
+        if "--nc" in sys.argv:
+            arquivos_nc(lido, Path(sys.argv[sys.argv.index("--nc") + 1]))
         print("perfis na volta:", "iguais" if ida == volta else f"DIFERENTE: faltam {dict(ida - volta)}, sobram {dict(volta - ida)}", avisos)
     finally:
         if "--deixar" not in sys.argv:
-            ficam = [q["id"] for q in lido["pecas"] if q["id"] and not q["id"].startswith(MEU)]
+            ficam = [q["id"] for q in ponte.ler()["pecas"] if q["id"] and not q["id"].startswith(MEU)]
             r = ponte.gravar({"formato": "estructo-tekla", "versao": 1, "pecas": [], "manter": ficam, "apagar_sobras": True})
             depois = {q["guid"] for q in ponte.ler()["pecas"]}
             print("tiradas:", r["apagadas"], "o resto do modelo igual:", depois == antes)

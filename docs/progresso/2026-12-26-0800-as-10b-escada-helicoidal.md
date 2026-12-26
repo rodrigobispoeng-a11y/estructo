@@ -16,7 +16,7 @@ Pendência: AS.10d (ligação da chegada e forças da escada nos dois pisos).
 - 3ª rodada: a correção do par foi aceita; reprovado por dois coeficientes. O «Além do peso próprio» passou de 1,25 para 1,50, como na escada reta, e cada caso roda também
   com o peso a 1,0, que governa os chumbadores. Os dois têm teste.
 
-O item fica aberto no roadmap até o ok visual.
+Ok visual do Eng. Rodrigo em 26/12/2026; item marcado no roadmap.
 - Conferência das fórmulas da parede do poste (EN 1993-1-8, 7.4.2): iguais às do guia da Tata Steel, mas sem exemplo resolvido publicado com momento ou punção. A parede do
   poste e a do montante não dizem mais «atende»: reprovam, ou saem como não verificadas, com o número no aviso (D-3716).
 - 4ª revisão, só das últimas correções: aprovado. O aviso da parede agora diz quando outra conta dela reprova, e o alívio do peso nos chumbadores ganhou conta à mão.

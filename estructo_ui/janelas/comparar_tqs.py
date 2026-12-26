@@ -261,6 +261,8 @@ class JanelaCompararTQS(QDialog):
         rodape.addWidget(self.exportar)
         rodape.addWidget(fechar)
         caixa.addLayout(rodape)
+        for sinal in (self.pasta.textChanged, self.planta.currentTextChanged, self.pavimento.currentIndexChanged):
+            sinal.connect(self._descartar)
         self._carregar_plantas()
 
     # --- elemento, pasta e planta -----------------------------------------------------------------------------------
@@ -290,11 +292,16 @@ class JanelaCompararTQS(QDialog):
                                               + COLUNAS[1:])
         self.nota.setText(NOTA_PILARES if self.pilares else NOTA_FUNDACOES if self.fundacoes
                           else NOTA_EQUILIBRIO if self.equilibrio else NOTA)
+        self._descartar()
+        self._carregar_plantas()
+
+    def _descartar(self, *_) -> None:
+        """A comparação da tela era de outra pasta, planta ou pavimento: sai, e o CSV não a grava com o nome novo."""
         self.comparacoes, self.avisos = [], []
         self.lista.clear()
+        self._mostrar_viga(-1)
         self.resumo.setText("")
         self.exportar.setEnabled(False)
-        self._carregar_plantas()
 
     def _procurar(self) -> None:
         pasta = QFileDialog.getExistingDirectory(self, "Pasta do edifício do TQS", self.pasta.text())
@@ -319,6 +326,7 @@ class JanelaCompararTQS(QDialog):
                 self.resumo.setText(falta)
             return
         antes = self.planta.currentText()
+        self.planta.blockSignals(True)              # sair do campo da pasta sem mudar nada não descarta a comparação
         self.planta.clear()
         plantas = cv.plantas_com_resultados(self.pasta.text().strip()) if self.pasta.text().strip() else []
         self.planta.addItems(plantas)
@@ -328,6 +336,9 @@ class JanelaCompararTQS(QDialog):
             k = next((i for i, n in enumerate(plantas) if n.lower() == self.pavimento.currentText().lower()), 0)
         if plantas:
             self.planta.setCurrentIndex(k)
+        self.planta.blockSignals(False)
+        if self.planta.currentText() != antes:
+            self._descartar()
         self.botao.setEnabled(bool(plantas))
         if self.pasta.text().strip() and not plantas:
             self.resumo.setText("Nenhuma planta com VIGAS\\VGESFS.LST nesta pasta: processe as vigas no TQS.")
@@ -345,10 +356,8 @@ class JanelaCompararTQS(QDialog):
                 self.comparacoes, self.avisos = self._comparar(self.pasta.text().strip(), self.planta.currentText(),
                                                                self.pavimento.currentData())
         except (OSError, ValueError) as erro:
-            self.comparacoes, self.avisos = [], []
-            self.lista.clear()
+            self._descartar()
             self.resumo.setText(f"Não foi possível comparar: {erro}")
-            self.exportar.setEnabled(False)
             return False
         self.lista.blockSignals(True)
         self.lista.clear()
@@ -368,6 +377,9 @@ class JanelaCompararTQS(QDialog):
         self._total = (total_fora, total)
         if self.comparacoes:
             self.lista.setCurrentRow(0)
+        else:
+            self._mostrar_viga(-1)
+            self.resumo.setText("\n".join(("Nada para comparar.", *self.avisos)))
         return True
 
     def _mostrar_viga(self, linha: int) -> None:

@@ -24,6 +24,7 @@ from estructo.aco.cnc_dstv import (
     PecaCNC,
     Ponto,
 )
+from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
 FURO_MAXIMO = 60.0               # mm: acima disto o furo é cortado pelo contorno, não pela broca (padrão do Tekla para perfis e chapas)
@@ -496,8 +497,9 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
     os chanfros de solda. A dobrada sai desenvolvida."""
     from shapely.affinity import translate
     from shapely.geometry import Polygon
-    marca_do_aco, dobrada = c.aco, bool(getattr(c, "dobra", ()))
-    chanfrada = parte is not None and not dobrada and _tem_chanfro(parte)
+    marca_do_aco, dobrada = c.aco, bool(getattr(c, "dobra", ()) or getattr(c, "dobras", ()))
+    do_modelo = bool(getattr(c, "dobras", ()) or getattr(c, "bordas", ()))      # AS.7: já diz as dobras e os chanfros
+    chanfrada = parte is not None and not dobrada and not do_modelo and _tem_chanfro(parte)
     if chanfrada:                                            # contorno, furos e chanfros do mesmo corpo: a chapa igual pode estar virada
         c = px.chapa(parte)
     g = Polygon(c.contorno, getattr(c, "vazios", ()))
@@ -505,7 +507,7 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
         raise SemNC("o contorno da chapa se cruza")
     avisos, chanfro = [], None
     furos = [(x, y, d) for x, y, d in c.furos]
-    if dobrada:
+    if dobrada and not do_modelo:
         if parte is None or not _dobra_cheia(parte):
             raise SemNC("chapa dobrada com rasgo ou recorte: o desenvolvimento não os traz")
         if not c.linhas_de_dobra:
@@ -514,6 +516,8 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
         avisos.append("furo fora do esquadro, que não vai no arquivo")
     if chanfrada:
         chanfro = _chanfros(parte)
+    elif getattr(c, "bordas", ()):
+        chanfro = _chanfros_do_modelo(c)
     x0, y0, x1, y1 = g.bounds
     nome = f"CH{_medida(c.t)}X{_medida(y1 - y0)}"
     p = PecaCNC(marca, marca_do_aco, nome, "B", x1 - x0, (y1 - y0, c.t, c.t, c.t, 0.0), c.t * 7.85, (2 * g.area + g.exterior.length * c.t) / ((x1 - x0) * (y1 - y0)))
@@ -549,6 +553,24 @@ def _chanfros(parte):
     t = float(z.max())
     niveis = _niveis(z, 0.0, t)
     return _medidor([cortar(corpo, 2, v) for v in niveis], niveis, round(t, 1), 0.2)
+
+
+def _chanfros_do_modelo(c):
+    """O mesmo que `_medidor`, dos chanfros que a chapa do modelo já traz lado a lado (AS.7)."""
+    from shapely.geometry import LineString, Point
+    lados = [LineString([p, q]) for p, q in zip(c.contorno, (*c.contorno[1:], c.contorno[0]))]
+    x0, y0 = (min(p[j] for p in c.contorno) for j in (0, 1))
+    por_lado = {k: r for k, *r in c.bordas}
+
+    def medir(p, q) -> tuple[float, ...]:
+        m = Point((p[0] + q[0]) / 2 + x0, (p[1] + q[1]) / 2 + y0)
+        k = min(range(len(lados)), key=lambda i: lados[i].distance(m))
+        if k not in por_lado:
+            return 0.0, 0.0
+        angulo, nariz, face = por_lado[k]
+        fundo = (c.t - nariz) / (1 if face in (ps.CHANFRO_NA_FRENTE, ps.CHANFRO_ATRAS) else 2)
+        return (*((angulo, round(c.t - fundo, 2)) if face != ps.CHANFRO_ATRAS else ()), *((-angulo, round(fundo, 2)) if face != ps.CHANFRO_NA_FRENTE else ()))
+    return medir
 
 
 def _dobra_cheia(parte) -> bool:

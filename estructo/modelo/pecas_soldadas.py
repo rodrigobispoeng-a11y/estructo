@@ -38,6 +38,8 @@ ESPESSURA_MAXIMA = 300.0         # mm
 PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
 CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
+CHANFRO_NA_FRENTE, CHANFRO_ATRAS, CHANFRO_NOS_DOIS = "Frente", "Atrás", "Dois lados"
+FACES_DO_CHANFRO = (CHANFRO_NA_FRENTE, CHANFRO_ATRAS, CHANFRO_NOS_DOIS)
 
 
 @dataclass
@@ -53,6 +55,10 @@ class ChapaMetalica:
     aco: str = "ASTM A36"
     furos: list = field(default_factory=list)        # [(x m, y m, ø mm)], além dos que os parafusos abrem
     posicao: str = CENTRADA                          # da espessura, em relação ao plano
+    # AS.7. Com dobras, o contorno, os furos e tudo abaixo ficam na chapa aberta (`geometria.chapa_dobrada`)
+    dobras: list = field(default_factory=list)       # [(x1 m, y1 m, x2 m, y2 m, ângulo °, raio interno mm)]: dobra o lado esquerdo, + para a frente
+    bordas: list = field(default_factory=list)       # chanfros de solda: [(lado do contorno, ângulo °, nariz mm, face)]
+    oblongos: list = field(default_factory=list)     # [(x m, y m, largura mm, comprimento mm, ângulo ° a partir de u)]
     revisao: int = 0
 
     @property
@@ -66,7 +72,18 @@ class ChapaMetalica:
         return {FRENTE: (0.0, t), ATRAS: (-t, 0.0)}.get(self.posicao, (-t / 2, t / 2))
 
     def ponto(self, x: float, y: float, z: float = 0.0) -> Ponto3:
+        if self.dobras:
+            from estructo.geometria.chapa_dobrada import aberta
+            x, y, z = map(float, aberta(self).ponto(x, y, z))
         return tuple(o + x * a + y * b + z * c for o, a, b, c in zip(self.origem, self.u, self.v, self.normal))
+
+    def normal_em(self, x: float, y: float) -> Ponto3:
+        """O lado da frente neste ponto da chapa aberta."""
+        if not self.dobras:
+            return self.normal
+        from estructo.geometria.chapa_dobrada import aberta
+        n = aberta(self).quadro_em(x, y)[0][:, 2]
+        return tuple(float(n[0] * a + n[1] * b + n[2] * c) for a, b, c in zip(self.u, self.v, self.normal))
 
     def no_plano(self, p) -> tuple[float, float, float]:
         d = [a - b for a, b in zip(p, self.origem)]
@@ -135,7 +152,7 @@ NOVOS = (ChapaMetalica, ParafusosMetalicos, SoldaMetalica)
 # --- arquivo e validação ------------------------------------------------------------------------------------------------
 def construir_chapa(dados: dict, construir) -> ChapaMetalica:
     dados = {**dados, **{k: tuple(dados[k]) for k in ("origem", "u", "v") if isinstance(dados.get(k), list)},
-             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos") if isinstance(dados.get(k), list)}}
+             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos", "dobras", "bordas", "oblongos") if isinstance(dados.get(k), list)}}
     return construir(ChapaMetalica, dados, "chapa")
 
 
@@ -176,6 +193,51 @@ def _erros_da_chapa(c: ChapaMetalica):
         yield "furos", "furo inválido."
     elif any(not Polygon(c.contorno).contains(_disco(f)) for f in c.furos):
         yield "furos", "furo fora da chapa ou cortando a borda."
+    else:
+        yield from _erros_do_trabalho(c)
+
+
+def _erros_do_trabalho(c: ChapaMetalica):
+    """AS.7: dobras, chanfros de solda e furos oblongos."""
+    if not (c.dobras or c.bordas or c.oblongos):
+        return
+    from shapely.geometry import Polygon
+
+    from estructo.geometria import chapa_dobrada as cd
+    if not all(_numeros(d, 6) and 1.0 <= abs(d[4]) <= 150.0 and 0.0 <= d[5] <= 1000.0 for d in c.dobras):
+        yield "dobras", "dobra com ângulo fora de 1° a 150° ou raio inválido."
+        return
+    if not all(_numeros(o, 5) and 0.0 < o[2] < o[3] <= 1000.0 for o in c.oblongos):
+        yield "oblongos", "furo oblongo com medida inválida."
+        return
+    lados = [b[0] for b in c.bordas if len(b) == 4]
+    if len(lados) != len(c.bordas) or len(set(lados)) != len(lados) or not all(
+            isinstance(k, int) and 0 <= k < len(c.contorno) and 5.0 <= g <= 70.0 and 0.0 <= n < c.espessura and f in FACES_DO_CHANFRO for k, g, n, f in c.bordas):
+        yield "bordas", "chanfro de solda com lado, ângulo ou nariz inválido."
+        return
+    try:
+        aberta = cd.aberta(c)
+        niveis = cd.niveis(c)
+    except cd.DobraInvalida as erro:
+        yield "dobras", f"{erro}."
+        return
+    inteiro = Polygon(c.contorno)
+    for _z, p in niveis:
+        g = Polygon(p)
+        if not g.is_valid or g.area < 1e-6 or not inteiro.buffer(1e-7).contains(g):
+            yield "bordas", "o chanfro de solda come a chapa inteira num dos lados."
+            return
+    if c.dobras and c.bordas:
+        try:
+            cd.corpo(c)
+        except cd.DobraInvalida as erro:
+            yield "bordas", f"{erro}."
+            return
+    planas = [g.buffer(1e-7) for g in aberta.planas]
+    for f in (*map(_disco, c.furos), *(Polygon(cd.oblongo(*o)) for o in c.oblongos)):
+        if not any(g.contains(f) for g in planas):
+            yield "oblongos", "furo em cima de uma dobra, fora da chapa ou cortando a borda."
+            return
 
 
 def _disco(f):
@@ -445,9 +507,16 @@ def transformar_em_planta(x, ponto) -> None:
         frente = vetor(x.normal)
         x.origem, x.u, x.v = (*ponto(x.origem[:2]), x.origem[2]), vetor(x.u), vetor(x.v)
         if escalar(frente, x.normal) < 0:
-            x.posicao = {FRENTE: ATRAS, ATRAS: FRENTE}.get(x.posicao, x.posicao)
+            virar(x)
     elif isinstance(x, ParafusosMetalicos):
         x.lugares, x.direcao = [(*ponto(p[:2]), p[2]) for p in x.lugares], vetor(x.direcao)
+
+
+def virar(c: ChapaMetalica) -> None:
+    """A frente passou a ser o outro lado: a espessura, as dobras e os chanfros ficam onde estavam."""
+    c.posicao = {FRENTE: ATRAS, ATRAS: FRENTE}.get(c.posicao, c.posicao)
+    c.dobras = [(*d[:4], -d[4], d[5]) for d in c.dobras]
+    c.bordas = [(k, g, n, {CHANFRO_NA_FRENTE: CHANFRO_ATRAS, CHANFRO_ATRAS: CHANFRO_NA_FRENTE}.get(f, f)) for k, g, n, f in c.bordas]
 
 
 def topo(x) -> float:

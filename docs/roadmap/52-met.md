@@ -140,6 +140,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.34 Ajuste de perfis e chapas como no Advance Steel: estender, recorte no encontro, SCU e enrijecedor no SCU, copiar, copiar com ajuste e espelhar
   (pedido do Eng. Rodrigo, 25/12/2026; D-3460 a D-3462)
 - [ ] MET.34b Boca de lobo do tubo (D-3460); cópia polar e girar em 3D das peças de aço
+- [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
+  (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
+- [ ] AS.7b Furo escareado, grupo circular de parafusos, furo livre num ponto, oblongo no perfil e em chapa de ligação, seção com dobras não paralelas
 - [ ] MET.22f Peças exatas (chapas, parafusos, chumbadores) no 3D do programa, como nas perspectivas das pranchas
 
 **H. Segunda entrega**

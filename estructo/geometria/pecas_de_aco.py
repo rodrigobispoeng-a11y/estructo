@@ -85,6 +85,18 @@ def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
     return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.normal, c.u, c.v]), tuple(map(tuple, c.contorno)), *c.faixa)
 
 
+def trechos_da_chapa(c: ps.ChapaMetalica) -> list[PrismaDeAco]:
+    """Um prisma ou, na dobrada (AS.7), um por região plana e por faceta dos arcos."""
+    if not c.dobras:
+        return [da_chapa(c)]
+    from estructo.geometria import chapa_dobrada as cd
+    saida = []
+    for g, *q in cd.aberta(c).pedacos():
+        R, o = cd.no_edificio(c, *q)
+        saida.append(PrismaDeAco(c.id, o, R[:, [2, 0, 1]], tuple(tuple(p) for p in g.exterior.coords[:-1]), *c.faixa))
+    return saida
+
+
 def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[PrismaDeAco]:
     """Os prismas das peças de aço. `ids`: só estas; `perto`: (mínimo, máximo) da caixa que interessa; `inteiras`: sem o que as ligações
     cortam (MET.28)."""
@@ -137,7 +149,7 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
                 n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
                 saida.append(PrismaDeAco(b.id, np.array(t.a, float), R, secao(b.perfil)[0], 0.0, math.dist(t.a, t.b), secao(b.perfil)[1], b.perfil,
                                          n0, n1))
-    saida += [da_chapa(c) for c in edificio.chapas_metalicas if quer(c.id)]
+    saida += [x for c in edificio.chapas_metalicas if quer(c.id) for x in trechos_da_chapa(c)]
     if perto is not None:
         saida = [x for x in saida if np.all(x.caixa[0] <= perto[1]) and np.all(x.caixa[1] >= perto[0])]
     return saida
@@ -310,9 +322,12 @@ def _circulo(x: float, y: float, raio: float, n: int = 16) -> list[tuple[float, 
 
 
 def _solido(edificio, x, tipo: str, pecas, volume: float):
+    return _solido_da_malha(edificio, x, tipo, *_malha(pecas), volume)
+
+
+def _solido_da_malha(edificio, x, tipo: str, vertices, triangulos, arestas, volume: float):
     from estructo.geometria.solidos import COR_ACO, SolidoMalha
     from estructo.geometria.solidos_metalicos import _silhueta
-    vertices, triangulos, arestas = _malha(pecas)
     pav, zs = ps.pavimento_de(edificio, x), [v[2] for v in vertices]
     return [SolidoMalha(f"{x.id}:{pav}:1", x.id, tipo, pav, 1, _silhueta(vertices), (), min(zs), max(zs), vertices=tuple(vertices),
                         triangulos=tuple(triangulos), arestas=tuple(arestas), cor=COR_ACO, volume_exato=volume, nome=x.nome)]
@@ -323,6 +338,9 @@ TIPO_CHAPA, TIPO_PARAFUSOS = "Chapa metálica", "Parafusos"
 
 def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
     """(x m, y m, ø mm) dos parafusos perpendiculares à chapa que passam por ela, com o furo-padrão do diâmetro."""
+    if chapa.dobras:                                         # cada região plana, nas coordenadas da chapa aberta
+        from estructo.geometria.chapa_dobrada import regioes
+        return [f for r in regioes(chapa) for f in furos_dos_parafusos(edificio, r)]
     from shapely.geometry import Point, Polygon
 
     from estructo.aco.fabricacao import PARAFUSOS
@@ -350,10 +368,10 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, 
 
 
 def furos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
-    """Os lançados na chapa e os dos parafusos, sem repetir o mesmo furo."""
+    """Os redondos: os lançados na chapa e os dos parafusos, sem repetir o mesmo furo nem o que é oblongo (`chapa.oblongos`)."""
     saida = [tuple(map(float, f)) for f in chapa.furos]
     for f in furos_dos_parafusos(edificio, chapa):
-        if not any(math.dist(f[:2], g[:2]) < 0.002 for g in saida):
+        if not any(math.dist(f[:2], g[:2]) < 0.002 for g in (*saida, *chapa.oblongos)):
             saida.append(f)
     return saida
 
@@ -361,9 +379,12 @@ def furos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float
 def furos_na_borda(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
     """Os furos que cortam a borda da chapa ou outro furo."""
     from shapely.geometry import Polygon
-    furos, contorno = furos_da_chapa(edificio, chapa), Polygon(chapa.contorno)
+    furos, planas = furos_da_chapa(edificio, chapa), [Polygon(chapa.contorno)]
+    if chapa.dobras:
+        from estructo.geometria.chapa_dobrada import aberta
+        planas = aberta(chapa).planas
     return [f for k, f in enumerate(furos)
-            if not contorno.contains(ps._disco(f)) or any(math.dist(f[:2], g[:2]) < (f[2] + g[2]) / 2000 for g in furos[:k])]
+            if not any(g.contains(ps._disco(f)) for g in planas) or any(math.dist(f[:2], g[:2]) < (f[2] + g[2]) / 2000 for g in furos[:k])]
 
 
 def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
@@ -372,8 +393,45 @@ def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     fora = furos_na_borda(edificio, chapa) if furos else []
     dentro = [f for f in furos if f not in fora]
     aneis = [_circulo(x, y, d / 2000.0) for x, y, d in dentro]
+    if chapa.dobras or chapa.bordas or chapa.oblongos:
+        return _solido_trabalhado(edificio, chapa, aneis)
     area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
     return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
+
+
+def contornos_dos_oblongos(chapa: ps.ChapaMetalica) -> list[list[tuple[float, float]]]:
+    from estructo.geometria.chapa_dobrada import oblongo
+    return [oblongo(*o) for o in chapa.oblongos]
+
+
+def _solido_trabalhado(edificio, chapa: ps.ChapaMetalica, redondos) -> list:
+    """AS.7: com dobras, chanfros de solda ou furos oblongos."""
+    from estructo.geometria.chapa_dobrada import corpo
+    c = corpo(chapa, [*redondos, *contornos_dos_oblongos(chapa)])
+    vertices, indices, triangulos = [], {}, []
+
+    def indice(p) -> int:
+        chave = tuple(round(float(x), 7) + 0.0 for x in p)
+        if chave not in indices:
+            indices[chave] = len(vertices)
+            vertices.append(tuple(float(x) for x in p))
+        return indices[chave]
+    for contorno, vazios in c.faces:
+        # cada face no plano dela, para triangular
+        n = sum(np.cross(p - contorno[0], q - contorno[0]) for p, q in zip(contorno, np.roll(contorno, -1, 0)))
+        w = _unitario(n)
+        a = _unitario(np.cross(np.eye(3)[int(np.argmin(np.abs(w)))], w))
+        b = np.cross(w, a)
+        aneis = [contorno, *vazios]
+        no_plano = [tuple((round(float(p @ a), 9), round(float(p @ b), 9)) for p in anel) for anel in aneis]
+        planos, tampa = _tampa(no_plano[0], tuple(f if ps._area(f) < 0 else f[::-1] for f in no_plano[1:]))
+        alto = float(contorno[0] @ w)
+        meus = {tuple(round(float(x), 6) for x in (p @ a, p @ b)): indice(p) for anel in aneis for p in anel}
+        ids = [meus.get((round(x, 6), round(y, 6))) for x, y in planos]
+        ids = [i if i is not None else indice(x * a + y * b + alto * w) for i, (x, y) in zip(ids, planos)]
+        triangulos += [t for i, j, k in tampa if len(set(t := (ids[i], ids[j], ids[k]))) == 3]
+    arestas = {tuple(sorted(par)) for p, q in c.linhas if (par := (indice(p), indice(q)))[0] != par[1]}
+    return _solido_da_malha(edificio, chapa, TIPO_CHAPA, vertices, triangulos, sorted(arestas), c.volume)
 
 
 def rosca_do_chumbador(grupo: ps.ParafusosMetalicos, espessura: float) -> float:

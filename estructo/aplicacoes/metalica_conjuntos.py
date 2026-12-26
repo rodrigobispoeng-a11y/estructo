@@ -24,6 +24,7 @@ from estructo.aplicacoes.metalica_folha import (
     CONJUNTOS,
     N_CHAPA,
     N_CORTE,
+    N_EIXO,
     N_FURO,
     N_OCULTA,
     N_PERFIL,
@@ -45,6 +46,7 @@ from estructo.desenho.cotas_metalica import ACUMULADAS, COTA
 from estructo.desenho import folha as fl
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -782,7 +784,6 @@ def _lista_de_soldas(c) -> list:
 def _soldas_do_editor(o, c) -> dict:
     """MET.30: {marca da peça: especificação do símbolo de solda}, pela AWS A2.4 (`desenho.simbolos_metalica`)."""
     from estructo.desenho import simbolos_metalica as sm
-    from estructo.modelo import pecas_soldadas as ps
     saida = {}
     for s in _lista_de_soldas(c):
         filete = s.tipo == ps.FILETE
@@ -795,7 +796,6 @@ def _soldas_do_editor(o, c) -> dict:
 
 def _soldas(o, c) -> list[str]:
     """As notas de solda (`_lista_de_soldas`). As lidas de um projeto de fabricação trazem a solda dele."""
-    from estructo.modelo import pecas_soldadas as ps
     soldas = _lista_de_soldas(c)
     por: dict[tuple, dict[str, float]] = {}
     for s in soldas:
@@ -858,7 +858,11 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
             z = onde + s * (3.4 * mm + _largura(t, sd.TEXTO_MM) * mm / 2)
             f.texto(N_COTA, t, (z, lugar) if em_pe else (lugar, z), angulo=0.0 if em_pe else math.pi / 2)
         f.juntar(ACUMULADAS, desde)
-    xs, ys = [x for x, _y, _d in c.furos], [y for _x, y, _d in c.furos]
+    centros = [f_[:2] for f_ in (*c.furos, *getattr(c, "oblongos", ()))]
+    xs, ys = [x for x, _y in centros], [y for _x, y in centros]
+    for x1, y1, x2, y2, *_r in getattr(c, "dobras", ()):                    # AS.7: a linha de dobra em cota
+        xs += [x1] if abs(x1 - x2) < 0.05 else []
+        ys += [y1] if abs(y1 - y2) < 0.05 else []
     fila([0.0, L, *xs], alto + FILA_MM * mm, alto, False, bool(xs))
     numeros = (_largura(f"{L:.0f}", sd.TEXTO_MM) + 3.4) * mm if xs else 0.0
     fila([0.0, H, *ys], -FILA_MM * mm, 0.0, True, bool(ys))
@@ -870,6 +874,8 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     for d, quantos in sorted(Counter(d for *_p, d in c.furos).items()):
         x, y, _d = max((q for q in c.furos if q[2] == d), key=lambda q: (q[0] + q[1], q[0]))
         mv.chamada_livre(f, oc, [f"{quantos}ø{_mm(d)}"], f.p((x, y)), raio=d / 2000.0, nivel=N_FURO)
+    if isinstance(c, px.ChapaExata) and (c.dobras or c.bordas or c.oblongos):
+        _trabalho_da_chapa(f, oc, c)
     x0, y0, _x1, y1 = f.caixa()
     dobra = getattr(c, "dobra", ())
     if dobra:
@@ -882,10 +888,31 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         mv.corrente(f, [a, p0], p1 + FILA_MM * mm, pes={a: p1, p0: p1}, medidas={a: 0.0, p0: float(q[:, 0].max())})
         mv.corrente(f, [b, p1], a - FILA_MM * mm, em_pe=True, pes={b: a, p1: a}, medidas={b: 0.0, p1: float(q[:, 1].max())})
         f.em(0.0, 0.0)
-    descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra else "")
+    descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra or getattr(c, "dobras", ()) else "")
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)
     return _documento(f, nome_da_chapa(marca), CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3),
                       **({"elementos": ids} if (ids := [i for i, q in o.f.formas_do_modelo.items() if q == c]) else {}))
+
+
+def _trabalho_da_chapa(f, oc, c) -> None:
+    """AS.7: as linhas de dobra com o ângulo, o lado e o raio; os chanfros de solda; os furos oblongos."""
+    for x1, y1, x2, y2, angulo, raio in c.dobras:
+        a, b = f.p((x1, y1)), f.p((x2, y2))
+        _tracejar(f, N_EIXO, a, b, (6.0, 1.2, 1.2, 1.2))
+        lado = "PARA CIMA" if angulo > 0 else "PARA BAIXO"
+        mv.chamada_livre(f, oc, [f"DOBRAR {_mm(abs(angulo))}° {lado}", f"R{_mm(raio)}"], tuple(p + 0.35 * (q - p) for p, q in zip(a, b)))
+    for largura, comprimento in sorted({(d, comp) for _x, _y, d, comp, _g in c.oblongos}):
+        iguais = [o for o in c.oblongos if o[2:4] == (largura, comprimento)]
+        x, y, *_r = max(iguais, key=lambda o: (o[0] + o[1], o[0]))
+        mv.chamada_livre(f, oc, [f"{len(iguais)} obl. {_mm(largura)} × {_mm(comprimento)}"], f.p((x, y)), raio=largura / 2000.0, nivel=N_FURO)
+    por: dict[tuple, list[int]] = {}
+    for k, *r in c.bordas:
+        por.setdefault(tuple(r), []).append(k)
+    for (angulo, nariz, face), ks in por.items():
+        onde = {ps.CHANFRO_NA_FRENTE: "", ps.CHANFRO_ATRAS: " POR TRÁS"}.get(face, " DOS DOIS LADOS")
+        for k in ks:
+            p, q = c.contorno[k], c.contorno[(k + 1) % len(c.contorno)]
+            mv.chamada_livre(f, oc, [f"CHANFRO {_mm(angulo)}°{onde}", f"nariz {_mm(nariz)}"], f.p(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)))
 
 
 def simbologia():

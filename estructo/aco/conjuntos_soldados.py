@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from estructo.aco import pecas_exatas as px
+from estructo.geometria import chapa_dobrada as cd
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -79,6 +80,7 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     if ps._area(pontos) < 0:
         pontos.reverse()
     furos = [(1000 * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    trabalho = _trabalho(c, len(pontos), ps._area(c.contorno) < 0)
     melhor = None
     for espelho in (1.0, -1.0):
         ps_, fs = [(espelho * x, y) for x, y in pontos], [(espelho * x, y, d) for x, y, d in furos]
@@ -97,11 +99,67 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
             contorno = [_dec(x - x0, y - y0) for x, y in ks]
             k = contorno.index(min(contorno))
             os_furos = tuple(sorted((*_dec(gx - x0, gy - y0), d) for x, y, d in fs for gx, gy in [girar(x, y)]))
-            chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos)
+            feito = _trabalho_girado(trabalho, espelho, k, len(contorno), lambda x, y, f=girar: _dec(*(u - w for u, w in zip(f(x, y), (x0, y0)))),
+                                     math.degrees(math.atan2(sx, cx))) if trabalho else ()
+            # na trabalhada, de preferência a face para a qual ela dobra e em que o chanfro aparece
+            de_tras = sum(d[4] < 0 for d in feito[0]) + sum(b[3] == ps.CHANFRO_ATRAS for b in feito[1]) if feito else 0
+            chave = (round(a * b / 100.0), a < b - 0.05, de_tras, tuple(contorno[k:] + contorno[:k]), os_furos, *feito)
             if melhor is None or chave < melhor[0]:
-                melhor = (chave, a, b)
-    (_area, _deitada, contorno, os_furos), a, b = melhor
-    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
+                melhor = (chave, a, b, espelho, girar)
+    (_area, _deitada, _de_tras, contorno, os_furos, *resto), a, b, espelho, girar = melhor
+    exata = px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
+    if not resto:
+        return exata
+    dobras, bordas, oblongos = resto
+    vazios = tuple(tuple((round(1000 * x, 2), round(1000 * y, 2)) for x, y in cd.oblongo(o[0] / 1000, o[1] / 1000, *o[2:])) for o in oblongos)
+    return replace(exata, dobras=dobras, linhas_de_dobra=dobras, bordas=bordas, oblongos=oblongos, vazios=vazios, dobra=_secao_da_dobra(c, pontos, trabalho[0], espelho, girar))
+
+
+def _trabalho(c: ps.ChapaMetalica, n: int, virado: bool) -> tuple:
+    """AS.7: (dobras, chanfros, oblongos) em mm, com os lados na ordem do contorno já no sentido anti-horário; vazio na chapa simples."""
+    if not (c.dobras or c.bordas or c.oblongos):
+        return ()
+    faixas = cd.aberta(c).faixas if c.dobras else []
+    return ([(*(1000 * float(x) for p in f.corda for x in p), float(d[4]), float(d[5])) for f, d in zip(faixas, c.dobras)],
+            [((n - 2 - int(k)) % n if virado else int(k), *r) for k, *r in c.bordas],
+            [(1000 * x, 1000 * y, *r) for x, y, *r in c.oblongos])
+
+
+def _trabalho_girado(trabalho, espelho: float, k: int, n: int, levar, giro: float) -> tuple:
+    """O mesmo na posição escolhida para a chapa. Vista pela outra face, a dobra muda de sentido e o chanfro, de lado. `k`: o vértice que passou
+    a ser o primeiro."""
+    dobras, bordas, oblongos = trabalho
+    virada = espelho < 0
+
+    def no_novo_sentido(i: int) -> int:
+        return (n - 2 - i) % n if virada else i
+    outra = {ps.CHANFRO_NA_FRENTE: ps.CHANFRO_ATRAS, ps.CHANFRO_ATRAS: ps.CHANFRO_NA_FRENTE}
+    return (tuple(sorted((*(x for p in sorted((levar(espelho * x1, y1), levar(espelho * x2, y2))) for x in p), espelho * g, r) for x1, y1, x2, y2, g, r in dobras)),
+            tuple(sorted(((no_novo_sentido(i) - k) % n, g, nariz, outra.get(f, f) if virada else f) for i, g, nariz, f in bordas)),
+            tuple(sorted((*levar(espelho * x, y), d, comp, round((espelho * g - giro) % 180.0, 1) % 180.0) for x, y, d, comp, g in oblongos)))
+
+
+def _secao_da_dobra(c, pontos, dobras, espelho: float, girar) -> tuple:
+    """mm, com a parte maior deitada, a face que se olha para cima e o canto da caixa na origem; vazia quando as dobras não são paralelas. Sai das
+    medidas exatas, na posição escolhida para a chapa."""
+    if not dobras:
+        return ()
+
+    def levar(x, y) -> tuple:
+        return tuple(v / 1000 for v in girar(espelho * x, y))
+    t, contorno = c.espessura / 1000, [levar(*p) for p in pontos]
+    linhas = sorted(((*(sorted((levar(*d[:2]), levar(*d[2:4])), key=lambda p: _dec(*(1000 * v for v in p)))), espelho * d[4], d[5]) for d in dobras),
+                    key=lambda d: _dec(*(1000 * v for v in (*d[0], *d[1]))))
+    a = cd.ChapaAberta(contorno, [(*p, *q, *r) for p, q, *r in linhas], -t / 2, t / 2)
+    maior = max(a.planas, key=lambda g: (round(1e6 * g.area), _dec(*(1000 * v for v in g.bounds)))).representative_point()
+    # a região parada é a da direita das linhas
+    linhas = [(*q, *p, *r) if f.distancia(np.array(maior.coords[0])) > 0 else (*p, *q, *r)
+              for (p, q, *r), f in zip(linhas, a.faixas)]
+    q = cd.ChapaAberta(contorno, linhas, -t / 2, t / 2).secao()
+    if q is None:
+        return ()
+    x0, y0 = (min(p[j] for p in q) for j in (0, 1))
+    return tuple(_dec(1000 * (x - x0), 1000 * (y - y0)) for x, y in q)
 
 
 def _dec(*v) -> tuple:
@@ -126,7 +184,11 @@ class _Parte:
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
     exata, n = chapa_exata(edificio, c), np.array(c.normal, float)
     meio = sum(c.faixa) / 2
-    furos = [(1000 * np.array(c.ponto(x, y, meio)), n, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    furos = [(1000 * np.array(c.ponto(x, y, meio)), np.array(c.normal_em(x, y)) if c.dobras else n, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    if c.dobras or c.bordas or c.oblongos:                   # AS.7
+        faces = cd.corpo(c, pa.contornos_dos_oblongos(c)).faces
+        return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f, _v in faces], furos, exata, c.espessura, c.id,
+                      [(k, 1000 * v) for k, (_f, vazios) in enumerate(faces) for v in vazios])
     return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f in pa.da_chapa(c).faces], furos, exata, c.espessura, c.id)
 
 
@@ -435,7 +497,8 @@ class Montagem:
         soltas: dict = {}
         for p in self.lugares_soltos:
             q = pd.ParteDetalhada(pd.CHAPA, p.nome, marcas[p.chapa], p.aco, [[tuple(v) for v in f.tolist()] for f in p.faces],
-                                  [(*a.tolist(), *d.tolist(), n) for a, d, n in p.furos], [], p.espessura)
+                                  [(*a.tolist(), *d.tolist(), n) for a, d, n in p.furos], [], p.espessura,
+                                  vazios=[(k, [tuple(x) for x in v.tolist()]) for k, v in p.vazios])
             soltas[p.dono] = pd.PecaDetalhada(q.marca, ps.CHAPA, [q], [pd.LugarDaPeca(elemento_id=p.dono)])
         return pd.DetalhamentoMetalico("Peças do modelo", "", [*(g.peca for _m, g, _s, _p in conjuntos), *soltas.values()], self.parafusos)
 

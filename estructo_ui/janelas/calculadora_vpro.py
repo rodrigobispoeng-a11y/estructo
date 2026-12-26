@@ -412,12 +412,19 @@ class AreaGrafica(ComEsquema3D, QWidget):
         if it in ("ELS-D", "ELS-F", "ELU-ATO"):
             res = "ELS-ATO" if it == "ELU-ATO" else it
             casos = r.tensoes_caso[res]
-            topo, fundo = casos[0]            # a lista «Caso» é só a dos Esforços
+            if res == "ELS-ATO":
+                nomes = [f"Etapa {k + 1}" for k in range(len(casos))]
+            else:                      # a variável que traciona em cima (apoio da contínua) só quando existe
+                casos = casos if float(np.min(e.get("mqe_min", e["mq_min"]))) < -1e-6 else casos[:1]
+                nomes = ["Q pos.", "Q neg."]
+            if len(casos) == 1:
+                nomes = [""]
             li, ls, lc, _c = r.limites[res]
 
             def lims(t):
                 return ([(t, f"σt,lim = {_n(t)} MPa")] if t is not None else []) + [(lc, f"σc,lim = {_n(lc)} MPa")]
-            sup, inf = [("", topo, VERDE)], [("", fundo, VERDE)]
+            cores = (VERDE, CIANO, AZUL, AMARELO)
+            sup, inf = ([(nome, c[f], cores[k % len(cores)]) for k, (nome, c) in enumerate(zip(nomes, casos))] for f in (0, 1))
             return [(f"Protensão: {it} Fibras superiores (MPa)", sup, False, lims(ls)),
                     (f"Protensão: {it} Fibras inferiores (MPa)", inf, False, lims(li))]
         if it == "ELS-W":
@@ -487,9 +494,9 @@ class AreaGrafica(ComEsquema3D, QWidget):
         if xsec is not None:
             p.setPen(self._caneta(AMARELO, 1.2))
             p.drawLine(QPointF(xsec, y), QPointF(xsec, y + D))
-            for _leg, s, cor in series:
-                val = float(np.interp(xsec, xs, s))
-                self._texto(p, xsec + 0.3 * th, yy(val) - 0.2 * th, _n(val, 2), cor, 0.65 * th, "e")
+            for k, (_leg, s, cor) in enumerate(series):         # um valor de cada lado da linha, para não se cobrirem
+                val, lado = float(np.interp(xsec, xs, s)), -1 if k % 2 else 1
+                self._texto(p, xsec + 0.3 * th * lado, yy(val) - 0.2 * th, _n(val, 2), cor, 0.65 * th, "d" if k % 2 else "e")
             self._simbolo(p, xsec, y + D + 0.7 * th, 0.45 * th)
             self._texto(p, xsec, y + D + 2.2 * th, f"x = {_n(xsec, 0)} cm", BRANCO, 0.65 * th)
 

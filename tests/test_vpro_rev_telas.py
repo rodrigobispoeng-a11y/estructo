@@ -130,3 +130,19 @@ def test_diagrama_de_tensao_nao_segue_o_caso_dos_esforcos(jan):
         jan.arvore.setCurrentItem(jan.itens[item])
         for g, fibra in zip(jan.area._graficos(), (0, 1)):
             assert np.allclose(g[1][0][1], jan.res.tensoes_caso[res][0][fibra])
+
+
+def test_variavel_negativa_e_etapas_tem_curva_propria(qtbot):
+    """No apoio da viga contínua a variável é negativa: a curva «Q negativo» é a verificada ali."""
+    v = _viga()
+    v.mq = v.mq - 0.5 * float(np.max(v.mq))                      # positivo no vão, negativo junto dos apoios
+    v.etapas = [vpro.Etapa(50.0, 70.0, ("C1",)), vpro.Etapa(100.0, 100.0, ())]
+    j = cv.JanelaCalculadoraVPro(v)
+    qtbot.addWidget(j)
+    for item, res, nomes in (("ELS-D", "ELS-D", ["Q pos.", "Q neg."]), ("ELU-ATO", "ELS-ATO", ["Etapa 1", "Etapa 2"])):
+        j.arvore.setCurrentItem(j.itens[item])
+        for g, fibra in zip(j.area._graficos(), (0, 1)):
+            assert [s[0] for s in g[1]] == nomes
+            for k, s in enumerate(g[1]):
+                assert np.allclose(s[1], j.res.tensoes_caso[res][k][fibra])
+        j.area.grab()

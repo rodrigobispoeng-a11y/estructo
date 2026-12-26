@@ -302,7 +302,7 @@ def test_furo_junto_da_ponta_sobrecarrega_e_avisa():
 
 def test_recorte_grande_a_carga_do_que_some_e_conferida():
     """Canto de 60 cm: o da ponta vai para 60 + 29,2 → 90 cm. O seguinte, a 1,43, ficaria a 53 cm, com as pernas cruzadas (58,4 cm + a barra); ele não
-    cabe ali e a junta de 0,60 a 8 m é repartida pelos outros. O primeiro levaria 6,75 × (1,43 − 0,60 + 0,51) = 9,1 > 5,33, e entra mais um."""
+    cabe ali e a junta de 0,60 a 8 m é repartida pelos outros. O primeiro levaria 4,0 × (1,43 − 0,60 + 0,51) = 5,4 > 5,33, e entra mais um."""
     peca = _peca_com([[(0.6, 0.0), (8.0, 0.0), (8.0, 2.5), (0.0, 2.5), (0.0, 0.3), (0.6, 0.3)]], v=4.0, rd_vertical=5.33)
     xs, p = _de(peca, 0.0), peca.conectores
     assert p.ok and xs[0] >= 0.60 + 0.292

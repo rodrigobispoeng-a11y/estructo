@@ -177,12 +177,32 @@ def test_g_e_q_da_ponta_no_mesmo_trecho_vao_numa_carga_so():
 
 
 def test_cargas_lineares_da_planta_na_mesma_linha_vao_juntas():
-    juntas = mt._lineares_juntas([
+    juntas = mt._distribuidas_juntas([
         {"tipo": "linear", "caso": "G", "valor": 0.5, "pontos": [[0, 0], [100, 0]]},
         {"tipo": "linear", "caso": "Q", "valor": 0.2, "pontos": [[0, 0], [100, 0]]},
         {"tipo": "linear", "caso": "Q", "valor": 0.3, "pontos": [[0, 0], [100, 0]], "nivel_auxiliar": 1},
         {"tipo": "concentrada", "caso": "G", "fz": 1.0, "ponto": [0, 0]}])
     assert [c.get("itens") for c in juntas] == [[("G", 0.5), ("Q", 0.2)], [("Q", 0.3)], None]
+
+
+def test_cargas_por_area_no_mesmo_poligono_vao_juntas():
+    """D-3792: G e Q no mesmo polígono, em cargas separadas, paravam o FXEXTME (OBRA-12); a do outro nível e a de outro
+    polígono seguem sozinhas."""
+    q1, q2 = [[0, 0], [100, 0], [100, 50], [0, 50]], [[0, 0], [100, 0], [100, 60], [0, 60]]
+    juntas = mt._distribuidas_juntas([
+        {"tipo": "area", "caso": "G", "valor": 0.10, "poligono": q1}, {"tipo": "area", "caso": "Q", "valor": 0.72, "poligono": q1},
+        {"tipo": "area", "caso": "Q", "valor": 0.30, "poligono": q2},
+        {"tipo": "area", "caso": "Q", "valor": 0.40, "poligono": q1, "nivel_auxiliar": 1}])
+    assert [c["itens"] for c in juntas] == [[("G", 0.10), ("Q", 0.72)], [("Q", 0.30)], [("Q", 0.40)]]
+
+
+def test_vigas_de_niveis_auxiliares_diferentes_nao_se_apoiam():
+    """D-3790: V1 (0; 0)–(400; 0) e V2 (200; −200)–(200; 200) cruzam em planta; em níveis diferentes não há apoio, no
+    mesmo nível a mais alta recebe."""
+    v1 = {"nome": "V1", "pontos": [[0, 0], [400, 0]], "b": 14, "h": 50}
+    v2 = {"nome": "V2", "pontos": [[200, -200], [200, 200]], "b": 14, "h": 30}
+    assert [c[2:4] for c in mt.cruzamentos([v1, v2], "Cima", [])] == [("V1", "V2")]
+    assert mt.cruzamentos([v1, {**v2, "nivel_auxiliar": 1}], "Cima", []) == []
 
 
 def test_niveis_auxiliares_vao_como_pisos_auxiliares_do_tqs():
@@ -362,3 +382,96 @@ def test_pilar_ficticio_vai_e_volta_pela_fusao():
     at = ao.planejar(e, base, tqs, e)
     (depois,) = [x.depois for x in at.diferenca.alterados if getattr(x.depois, "nome", "") == "P1"]
     assert depois.ficticio is True
+
+
+_PARFOR = """    12.000          Larg mín de vigas cm
+    14.000          Larg min absoluta pilares cm
+    19.000          Larg min recomend pilares cm
+   360.000          Área mínima de pilares cm2
+     7.000          Esp min absoluta lajes cm
+     8.000          Esp min lajes cm
+    15.000          Esp min lajes protendidas
+    16.000          Esp min lajes planas
+    14.000          Esp min lajes planas c/capit
+    10.000          Espessura mínima de laje em balanço cm
+"""
+
+
+def test_minimos_do_parfor_descem_ate_a_menor_peca(tmp_path):
+    """D-3794: pilar 12 × 30 (12 < 14 desce; 360 cm² = mínimo fica), viga de 14 (≥ 12 fica), maciças de 9 e 15 cm e
+    treliçada de 16 (não conta): planas e balanço descem a 9; protendida de 15 fica; o recomendado não muda."""
+    (tmp_path / "PARFOR.DAT").write_text(_PARFOR, encoding="cp1252")
+    dados = {"pilares": [{"lances": [{"secao": "R", "b": 12.0, "h": 30.0}, {"secao": "P"}]}],
+             "plantas": [{"vigas": [{"b": 14.0}], "lajes": [{"espessura": 9.0}, {"espessura": 8.0, "nervura": {}}]},
+                         {"protendido": True, "vigas": [], "lajes": [{"espessura": 15.0}]}]}
+    dados["plantas"][0]["lajes"][1]["nervura"] = {"capa": 4.0}
+    mudou = mt.baixar_minimos(tmp_path, dados)
+    valores = [float(ln.split()[0]) for ln in (tmp_path / "PARFOR.DAT").read_text(encoding="cp1252").splitlines()]
+    assert valores == [12, 12, 19, 360, 7, 8, 15, 9, 9, 9]
+    assert len(mudou) == 4
+    assert mt.baixar_minimos(tmp_path, dados) == []
+
+
+def _viga(nome, *pontos, b=20.0, h=50.0, **k):
+    return {"nome": nome, "pontos": [list(q) for q in pontos], "b": b, "h": h, "dfs": 0.0, "apoios": [], **k}
+
+
+def test_ponta_a_poucos_centimetros_do_no_vizinho_vai_ate_ele():
+    """D-3795: a V2 chega na V1 em x = 300 e a V3, do outro lado, em x = 303: vão de 3 cm na V1. A V3 (200 cm, mais curta que a V2,
+    de 400) leva a ponta a x = 300; a outra ponta dela fica. Dentro de um pilar nada muda."""
+    vigas = [_viga("V1", (0, 0), (600, 0)), _viga("V2", (300, 0), (300, 400)), _viga("V3", (303, 0), (303, -200))]
+    novas, avisos = mt.unir_nos_proximos(vigas, [], "Cima")
+    assert novas[2]["pontos"] == [(300, 0), (303, -200)] and [v["pontos"] for v in novas[:2]] == [
+        [(0, 0), (600, 0)], [(300, 0), (300, 400)]]
+    assert len(avisos) == 1 and "V3" in avisos[0] and "3.0 cm" in avisos[0]
+    assert vigas[2]["pontos"][0] == [303, 0]                         # a ida recebida não muda
+
+
+def test_vertice_proprio_a_poucos_centimetros_do_vizinho_sai():
+    """D-3795: V1 com vértice próprio em x = 300 e 303 (sem viga em nenhum): sai um deles, e as pontas ficam."""
+    novas, avisos = mt.unir_nos_proximos([_viga("V1", (0, 0), (300, 0), (303, 0), (600, 0))], [], "Cima")
+    assert novas[0]["pontos"][0] == (0, 0) and novas[0]["pontos"][-1] == (600, 0) and len(novas[0]["pontos"]) == 3
+    assert len(avisos) == 1
+
+
+def test_carga_linear_repetida_encurta_com_o_mesmo_total():
+    """D-3796: a segunda carga de 100 cm no mesmo eixo vai de 1 a 99 cm (98 cm) com 2,0 · 100/98 = 2,040816 tf/m: total 2,0 tf. A de
+    outra planta e a de outro lugar não mudam."""
+    a, b = (0.0, 0.0), (100.0, 0.0)
+    ops = [("carga_linear", "Cima", a, b, 2.0, 0.5, ()), ("carga_linear", "Cima", b, a, 2.0, 0.5, ()),
+           ("carga_linear", "Baixo", a, b, 2.0, 0.5, ()), ("viga", "Cima", "V1")]
+    r = mt.afastar_linhas_iguais(ops)
+    assert [r[0], r[2], r[3]] == [ops[0], ops[2], ops[3]]
+    _, _, c, d, g, q, _ = r[1]
+    assert (c, d) == (pytest.approx((99.0, 0.0)), pytest.approx((1.0, 0.0)))
+    assert g == pytest.approx(2.040816, abs=1e-6) and g * 98.0 == pytest.approx(200.0) and q * 98.0 == pytest.approx(50.0)
+
+
+def test_terceira_viga_do_mesmo_no_se_apoia_em_quem_ja_recebe():
+    """D-3797: V1 (h 60) contínua recebe a V2 e a V3, que terminam no mesmo ponto dela, uma de cada lado: dois cruzamentos."""
+    vigas = [_viga("V1", (0, 0), (600, 0), h=60.0), _viga("V2", (300, 0), (300, 400)), _viga("V3", (300, 0), (300, -400))]
+    r = mt.cruzamentos(vigas, "Cima", [])
+    assert {(s[2], s[3]) for s in r} == {("V1", "V2"), ("V1", "V3")}
+
+
+def test_numero_das_fundacoes_sai_so_com_a_opcao():
+    """D-3798: a opção tira o número fixo das fundações; o resto delas fica."""
+    dados = {"plantas": [{"fundacoes": [{"nome": "B1", "numero_tqs": 8001, "altura": 50.0}, {"nome": "B2"}]}, {}]}
+    mt.sem_numero_de_fundacao(dados)
+    assert dados["plantas"][0]["fundacoes"] == [{"nome": "B1", "altura": 50.0}, {"nome": "B2"}]
+
+
+def test_vigas_com_folga_na_altura_nao_se_apoiam():
+    """D-3799: V1 com DFS 176 cm (topo a −176) passa sob o encontro da V2 com a V3 (DFS −20, h 40: fundo a −20). Só a V2 e a V3
+    se ligam; com a V1 em DFS 10 (10 a 40, dentro de −20 a 20) ela volta a receber a V3."""
+    vigas = [_viga("V1", (0, 0), (600, 0), h=30.0, dfs=176.0), _viga("V2", (300, 0), (600, 0), h=60.0, dfs=-20.0),
+             _viga("V3", (300, 0), (300, 400), h=40.0, dfs=-20.0)]
+    assert [(s[2], s[3]) for s in mt.cruzamentos(vigas, "Cima", [])] == [("V2", "V3")]
+    vigas[0]["dfs"] = 10.0
+    assert ("V1", "V3") in [(s[2], s[3]) for s in mt.cruzamentos(vigas, "Cima", [])]
+
+
+def test_carga_linear_de_milimetros_nao_vai():
+    """D-3796: o pedaço de 0,02 cm sai; o de 3 cm (a OBRA-1 passa com um deles) fica."""
+    ops = [("carga_linear", "Cima", (0.0, 0.0), (0.02, 0.0), 2.0, 0.0, ()), ("carga_linear", "Cima", (0.0, 0.0), (3.0, 0.0), 2.0, 0.0, ())]
+    assert mt.afastar_linhas_iguais(ops) == ops[1:]

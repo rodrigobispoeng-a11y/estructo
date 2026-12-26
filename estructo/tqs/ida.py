@@ -42,6 +42,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from estructo.analitico.pilares_nascendo import ao_lado_do_de_baixo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
 from estructo.modelo.casos_carga import caso_da_carga, padrao
@@ -1567,8 +1568,11 @@ def _pilar(pilar, nomes: dict[str, str], avisos: list[str], edificio=None) -> di
                 lc["poligono"] = [[round(x + ddx, 4), round(y + ddy, 4)] for x, y in lc["poligono"]]
         avisos.append(f"{pilar.nome}: nasce no {apoio} fora do eixo dele; vai como pilar com o centro no eixo do "
                       f"{apoio} ({math.hypot(ddx, ddy):.1f} cm; no Estructo fica onde está) (D-1253)")
+    # D-3791 (OBRA-13): o pilar ao lado do pilar de baixo, em cima da viga (D-3150), é «NAS» sem «AP» e «RP» na viga no TQS:
+    # nasce na viga. Enviado como «nasce em pilar», o TQS o perdia na planta em que morre e o FXEXTME parava
+    nasce_em = "Viga" if edificio is not None and ao_lado_do_de_baixo(edificio, pilar) else pilar.nasce_em
     return {"id": pilar.id, "nome": pilar.nome, "nasce": nomes.get(pilar.nasce_pavimento_id, ""),
-            "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": pilar.nasce_em,
+            "morre": nomes.get(pilar.morre_pavimento_id, ""), "nasce_em": nasce_em,
             "trabalho": pilar.trabalho, "lances": lances,
             **({"titulo": pilar.titulo_tqs} if getattr(pilar, "titulo_tqs", "") else {}),
             # PB.6 (D-1174): pilar fictício e «Detalhar» (`ColumnDetailing.isFictitious` e `isDetailable` do TQS)
@@ -1702,13 +1706,21 @@ def _apoio_planta(p) -> dict | None:
 def _classes_em_ordem(plantas: list[dict]) -> None:
     """D-2941: o TQS só grava o edifício com as classes dos pisos em ordem (subsolo, térreo, … ático), de baixo para
     cima. O pavimento sem classe própria («Outro» vai como 7, Tipo) abaixo de um de classe menor recebe a do vizinho de
-    baixo (na base, a do de cima)."""
+    baixo (na base, a do de cima). D-3793 (sondas de 26/12/2026): também não grava com a classe Fundação (1) em dois
+    pisos, nem com Subsolo (2, onde cai a Garagem) acima do térreo; a segunda fundação vai como Subsolo e a garagem
+    elevada como Primeiro (6), a mesma do Sobressolo."""
     for i, p in enumerate(plantas):
         if p["tipo"] in CLASSES and p["tipo"] != "Outro":
             continue
         acima = [q["classe"] for q in plantas[i + 1:] if q["tipo"] in CLASSES and q["tipo"] != "Outro"]
         if acima and p["classe"] > min(acima):
             p["classe"] = plantas[i - 1]["classe"] if i else min(acima)
+    for i, p in enumerate(plantas[1:], 1):
+        maior = max(q["classe"] for q in plantas[:i])
+        if p["classe"] <= 2 < maior:
+            p["classe"] = 6
+        elif p["classe"] == 1:
+            p["classe"] = 2
 
 
 TOL_BORDO = 3.0          # cm além da meia largura da viga: o bordo da laje no eixo ou na face da viga é apoiado

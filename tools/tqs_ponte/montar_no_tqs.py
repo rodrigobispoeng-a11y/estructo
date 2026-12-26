@@ -44,6 +44,7 @@ import math
 import os
 import re
 import sys
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -75,15 +76,17 @@ def _variavel(casos: dict[str, str], caso: str) -> bool:
     return caso == "Q" or casos.get(caso, "") in NATUREZA_VARIAVEL
 
 
-def _lineares_juntas(cargas) -> list[dict]:
+def _distribuidas_juntas(cargas) -> list[dict]:
     """Rodada EST-PB6C: cargas lineares da planta na mesma linha (e no mesmo nível auxiliar) vão num objeto só do TQS,
-    com os casos em «itens»; duas cargas lineares sobrepostas derrubam o FXEXTME. As outras ficam como estão."""
+    com os casos em «itens»; duas cargas lineares sobrepostas derrubam o FXEXTME. D-3792 (OBRA-12, 02-SUPERIOR): o mesmo com
+    duas cargas por área no mesmo polígono (G 0,10 e Q 0,72). As concentradas ficam como estão."""
     saida, junta = [], {}
     for c in cargas:
-        if c["tipo"] != "linear":
+        if c["tipo"] not in ("linear", "area"):
             saida.append(c)
             continue
-        chave = (tuple(tuple(round(x, 4) for x in pt) for pt in c["pontos"]), c.get("nivel_auxiliar"))
+        pontos = c["poligono"] if c["tipo"] == "area" else c["pontos"]
+        chave = (c["tipo"], tuple(tuple(round(x, 4) for x in pt) for pt in pontos), c.get("nivel_auxiliar"))
         if chave in junta:
             junta[chave]["itens"].append((c["caso"], c.get("valor", 0.0)))
             continue
@@ -348,6 +351,14 @@ def fundacao(planta: str, fu: dict) -> tuple:
             colar, dados, int(fu.get("numero_tqs") or 0))
 
 
+def sem_numero_de_fundacao(dados: dict) -> None:
+    """D-3798 (OBRA-6): tira da ida o número fixo das fundações (D-1255), para o TQS numerar. Com os números de 24 blocos, o
+    FXEXTME da 04-ATICO parava sem mensagem; com qualquer metade dos blocos, ou com todos sem o número, a planta sai."""
+    for p in dados.get("plantas", ()):
+        for fu in p.get("fundacoes", ()):
+            fu.pop("numero_tqs", None)
+
+
 # apoio da base do pilar no Estructo (APOIOS_PILAR) → columnStarts do TQS (TQSModel: 0 solo, 1 viga, 2 pilar ou
 # fundação, 3 laje)
 NASCE_EM_FUNDACAO = "Pilar, sapata, bloco, tubulão ou cortina"
@@ -447,6 +458,16 @@ def pilares_da_planta(dados: dict, planta: str) -> list[tuple]:
     return saida
 
 
+def _alturas_separadas(va: dict, vb: dict) -> bool:
+    """D-3799 (OBRA-4, 08-RESERVA): vigas que se cruzam em planta com folga entre o fundo de uma e o topo da outra (V713 com DFS
+    176 cm sob a V714 e a V723, de 40 cm com DFS −20) não se tocam, e no LDF da obra o nó fica «N». Tratá-las como apoio
+    deixava a V714 sem quem a receba e o TQS parava. O apoio escolhido no Estructo vale sempre."""
+    if va["nome"] in vb.get("apoios", ()) or vb["nome"] in va.get("apoios", ()):
+        return False
+    (ta, fa), (tb, fb) = ((float(v.get("dfs") or 0.0), float(v.get("dfs") or 0.0) + v["h"]) for v in (va, vb))
+    return fa < tb - TOL_NO or fb < ta - TOL_NO
+
+
 def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list[tuple] = (),
                 cantos: list | None = None) -> list[tuple]:
     """Quem recebe quem nos encontros de vigas da planta: [(x, y, viga que recebe, viga que apoia)] (cm).
@@ -462,6 +483,10 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
     saida = []
     for i, va in enumerate(vigas):
         for vb in vigas[i + 1:]:
+            if int(va.get("nivel_auxiliar") or 0) != int(vb.get("nivel_auxiliar") or 0):
+                continue        # D-3790: níveis auxiliares diferentes não se apoiam (o nó fica «N», como no LDF da obra)
+            if _alturas_separadas(va, vb):
+                continue        # D-3799
             pa, pb = va["pontos"], vb["pontos"]
             for k in range(len(pa) - 1):
                 for m in range(len(pb) - 1):
@@ -469,7 +494,17 @@ def cruzamentos(vigas: list[dict], planta: str, avisos: list[str], pilares: list
                     if r is None:
                         continue
                     (x, y), t, u = r
-                    if any(abs(x - s[0]) <= TOL_NO and abs(y - s[1]) <= TOL_NO for s in saida) or _no_pilar(x, y, pilares):
+                    if _no_pilar(x, y, pilares):
+                        continue
+                    aqui = [s for s in saida if abs(x - s[0]) <= TOL_NO and abs(y - s[1]) <= TOL_NO]
+                    if aqui:
+                        # D-3797 (OBRA-4, V802 × V803 × V811): a terceira viga do nó também se apoia em quem já recebe;
+                        # sem isso o TQS para com «Cruzamento da viga V811 indefinido»
+                        recebem, apoiam = {s[2] for s in aqui}, {s[3] for s in aqui}
+                        par = next(((r, o["nome"]) for r, o in ((va["nome"], vb), (vb["nome"], va))
+                                    if r in recebem and o["nome"] not in recebem | apoiam), None)
+                        if par:
+                            saida.append((aqui[0][0], aqui[0][1]) + par)
                         continue
                     ponta_a, ponta_b = _ponta(pa, k, t), _ponta(pb, m, u)
                     if va["nome"] in vb.get("apoios", ()):
@@ -581,6 +616,131 @@ def gravar_balanco_min(pasta_tqs, cm: float) -> bool:
     return _gravar_parfor(pasta_tqs, PARFOR_BALANCO_MIN, f"{cm:.3f}")
 
 
+def menores_pecas(dados: dict) -> dict[str, float]:
+    """D-3794: a menor dimensão de cada tipo de peça da ida, pelo rótulo do critério do PARFOR.DAT que a recusa (cm, cm²)."""
+    pil = [lc for p in dados.get("pilares", ()) for lc in p["lances"] if lc.get("secao") == "R"]
+    vigas = [v["b"] for p in dados["plantas"] for v in p["vigas"] if v.get("b")]
+    lajes = [(lj["espessura"], bool(p.get("protendido"))) for p in dados["plantas"] for lj in p["lajes"]
+             if lj.get("espessura") and not lj.get("nervura")]
+    menores = {
+        "Larg min absoluta pilares": min((min(lc["b"], lc["h"]) for lc in pil), default=None),
+        "Área mínima de pilares": min((lc["b"] * lc["h"] for lc in pil), default=None),
+        "Larg mín de vigas": min(vigas, default=None),
+        "Esp min lajes protendidas": min((e for e, prot in lajes if prot), default=None),
+        **dict.fromkeys(("Esp min absoluta lajes", "Esp min lajes cm", "Esp min lajes planas",
+                         "Esp min lajes planas c/capit", PARFOR_BALANCO_MIN), min((e for e, _ in lajes), default=None)),
+    }
+    return {k: v for k, v in menores.items() if v is not None}
+
+
+def baixar_minimos(pasta_tqs, dados: dict) -> list[str]:
+    """D-3794: o FXEXTME para, sem dizer por quê, com peça menor que o mínimo do PARFOR.DAT, e o edifício novo nasce com os
+    mínimos do modelo padrão. Baixa cada mínimo até a menor peça da ida (nunca sobe) e devolve o que mudou."""
+    linhas = (Path(pasta_tqs) / "PARFOR.DAT").read_text(encoding="cp1252").splitlines()
+    mudou = []
+    for rotulo, menor in menores_pecas(dados).items():
+        atual = next((float(ln.split()[0]) for ln in linhas if rotulo in ln), None)
+        if atual is not None and menor < atual - 1e-6:
+            _gravar_parfor(pasta_tqs, rotulo, f"{menor:.3f}")
+            mudou.append(f"PARFOR.DAT: {rotulo} de {atual:g} para {menor:g}, a menor peça da ida (--minimos-das-pecas, D-3794)")
+    return mudou
+
+
+TOL_VAO_CURTO_CM = 5.0
+
+
+def _nos_da_viga(v: dict, vigas: list[dict]) -> list[tuple[float, tuple, dict | None]]:
+    """(abscissa, ponto, viga que chega ali ou None se é vértice próprio) dos nós que o TQS cria na viga, em ordem (cm)."""
+    nos, base = [], 0.0
+    for a, b in zip(v["pontos"], v["pontos"][1:]):
+        lado = math.dist(a, b)
+        nos += [(base, tuple(a), None), (base + lado, tuple(b), None)]
+        for w in vigas:
+            if w is v:
+                continue
+            achados = [r[0] for c, d in zip(w["pontos"], w["pontos"][1:]) if (r := _encontro(a, b, c, d))]
+            achados += [q for q in (w["pontos"][0], w["pontos"][-1]) if _dist_segmento(q, a, b) <= TOL_NO]
+            nos += [(base + min(math.dist(a, q), lado), tuple(q), w) for q in achados]
+        base += lado
+    return sorted(nos, key=lambda n: n[0])
+
+
+def unir_nos_proximos(vigas: list[dict], pilares: list[tuple], planta: str) -> tuple[list[dict], list[str]]:
+    """D-3795: vão de viga de poucos centímetros entre dois nós fora de pilar (o eixo de uma viga que chega a 3 cm do eixo
+    de outra) para o FXEXTME sem dizer por quê (OBRA-4, OBRA-6, OBRA-7, OBRA-8 e OBRA-11; as obras que passam não têm
+    nenhum). A ponta da viga que chega vai para o nó vizinho; a que só cruza anda inteira; o vértice próprio sai. Só mexe
+    na cópia que vai ao TQS e devolve um aviso por mudança."""
+    vigas, avisos = [dict(v, pontos=[tuple(q) for q in v["pontos"]]) for v in vigas], []
+    feitos: set[tuple] = set()                          # cada viga anda uma vez por causa da mesma vizinha: não oscila
+    while True:
+        curto = next(((v, i) for v in vigas for i in range(len(v["pontos"]) - 1)
+                      if len(v["pontos"]) > 2 and math.dist(*v["pontos"][i:i + 2]) < TOL_VAO_CURTO_CM
+                      and not any(_no_pilar(*q, pilares) for q in v["pontos"][i:i + 2])
+                      and not any(n[2] and math.dist(n[1], v["pontos"][i or 1]) <= 0.1 for n in _nos_da_viga(v, vigas))), None)
+        if curto:                                    # dois vértices próprios: sai o de dentro, com o trecho curto
+            v, i = curto
+            avisos.append(f"{planta}, {v['nome']}: vértice a {math.dist(*v['pontos'][i:i + 2]):.1f} cm do vizinho retirado, "
+                          "o TQS para com vão tão curto (D-3795)")
+            v["pontos"] = v["pontos"][:i or 1] + v["pontos"][(i or 1) + 1:]
+            if v.get("trechos"):
+                v["trechos"] = [dict(t, trecho=t["trecho"] - (t["trecho"] > i)) for t in v["trechos"] if t["trecho"] != i]
+            continue
+        par = next(((v, x, y) for v in vigas for x, y in pairwise(_nos_da_viga(v, vigas))
+                    if 0.1 < y[0] - x[0] < TOL_VAO_CURTO_CM and x[1] != y[1]
+                    and (v["nome"], x[2] and x[2]["nome"], y[2] and y[2]["nome"]) not in feitos
+                    and not _no_pilar(*x[1], pilares) and not _no_pilar(*y[1], pilares)), None)
+        if par is None:
+            break
+        v, x, y = par
+        feitos.add((v["nome"], x[2] and x[2]["nome"], y[2] and y[2]["nome"]))
+        na_ponta = [min(math.dist(n[1], v["pontos"][k]) for k in (0, -1)) <= 0.1 for n in par[1:]]
+        if na_ponta[0] != na_ponta[1]:              # a ponta da própria viga é a âncora
+            anda, fica = (y, x) if na_ponta[0] else (x, y)
+        else:
+            anda, fica = (y, x) if x[2] is None or (y[2] and _comprimento(y[2]) <= _comprimento(x[2])) else (x, y)
+        if anda[2] is None:                         # vértice próprio: quem anda é a viga que chega nele
+            anda = next((n for n in _nos_da_viga(v, vigas) if n[2] and math.dist(n[1], anda[1]) <= 0.1), None)
+            if anda is None or anda is fica:
+                continue
+        w, d = anda[2], (fica[1][0] - anda[1][0], fica[1][1] - anda[1][1])
+        pontas = [k for k in (0, len(w["pontos"]) - 1) if math.dist(w["pontos"][k], anda[1]) <= TOL_NO]
+        w["pontos"] = [(q[0] + d[0], q[1] + d[1]) if not pontas or k in pontas else q for k, q in enumerate(w["pontos"])]
+        avisos.append(f"{planta}, {w['nome']}: {'ponta' if pontas else 'eixo'} a {math.hypot(*d):.1f} cm do nó vizinho na "
+                      f"{v['nome']}, levada até ele: o TQS para com vão tão curto (D-3795)")
+    return vigas, avisos
+
+
+def _comprimento(v: dict) -> float:
+    return sum(math.dist(a, b) for a, b in zip(v["pontos"], v["pontos"][1:]))
+
+
+CARGA_LINEAR_MIN_CM = 1.0
+
+
+def afastar_linhas_iguais(ops: list[tuple]) -> list[tuple]:
+    """D-3796: duas cargas lineares nas mesmas coordenadas param o FXEXTME («Carga linear duplicada nas mesmas
+    coordenadas»), também quando são de vigas em níveis auxiliares diferentes, no mesmo eixo (OBRA-13). A repetida encurta
+    1 cm em cada ponta, com o valor corrigido para o total ficar igual. A de menos de 1 cm (o resto de um trecho de carga que
+    acaba junto do vértice da viga, 0,02 cm na OBRA-6) também para o FXEXTME, sem mensagem: não vai."""
+    vistas: dict[tuple, int] = {}
+    saida = []
+    for op in ops:
+        if op[0] == "carga_linear":
+            _, planta, a, b, g, q, adic = op
+            chave = (planta, *sorted((tuple(round(z, 1) for z in a), tuple(round(z, 1) for z in b))))
+            n = vistas[chave] = vistas.get(chave, -1) + 1
+            lado = math.dist(a, b)
+            if lado < CARGA_LINEAR_MIN_CM:              # D-3796: pedaço de milímetros num vértice da viga (OBRA-6)
+                continue
+            if n and lado > 4.0 * n:
+                t, f = n / lado, lado / (lado - 2.0 * n)
+                ux, uy = (b[0] - a[0]) * t, (b[1] - a[1]) * t
+                op = ("carga_linear", planta, (a[0] + ux, a[1] + uy), (b[0] - ux, b[1] - uy), g * f, q * f,
+                      tuple((*x[:2], x[2] * f, x[3] * f) for x in adic))
+        saida.append(op)
+    return saida
+
+
 def fundacoes_rebaixadas(ops) -> list[tuple[str, str, float]]:
     """D-3030: (planta, fundação, DFS) das que passam do rebaixo que o TQS aceita sem o critério ligado."""
     return [(op[1], op[2], op[3]) for op in ops
@@ -629,6 +789,12 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
     if aco:
         avisos.append(_aco().SEM_CADASTRO)
     ordem = [p["nome"] for p in dados["plantas"]]
+    plantas = []
+    for p in dados["plantas"]:                 # D-3795: antes de tudo, porque os cruzamentos e as cargas usam os eixos
+        vigas, unidos = unir_nos_proximos(p["vigas"], pilares_da_planta(dados, p["nome"]), p["nome"])
+        plantas.append(dict(p, vigas=vigas) if unidos else p)
+        avisos += unidos
+    dados = dict(dados, plantas=plantas)
     ed = dados.get("edificio", {})
     if ed.get("caa_projeto") or ed.get("cobrimentos"):
         base, variacoes = variacoes_fck_pilares(dados)
@@ -673,6 +839,7 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
         # Um pilar só no TQS, com uma seção por trecho (ColumnCreateSection): lançado como pilar novo, o trecho de cima
         # ganhava outro número e nascia sem fundação (1ª rodada na V26, 29/11/2026; D-681, hipótese).
         topo = trechos[-1]["plantas"][-1] if trechos else ""
+        acima = nasce_em == NASCE_EM_FUNDACAO and trechos and ordem and trechos[0]["plantas"][0] != ordem[0]
         for k, t in enumerate(trechos):
             # poligonal (pilar em L, U, T ou polígono): vértices relativos ao centro, que é o ponto de inserção
             # (hipótese D-681 a conferir no TQS: Polygon() da seção em coordenadas locais da inserção)
@@ -682,13 +849,18 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                 ops.append(("perfil", t.get("perfil")))
             ops.append(("pilar", t["plantas"][0], pil["nome"], num, tit, t["secao"], t["b"], t["h"], t["angulo"],
                         tuple(t["centro"]), t["plantas"][0], t["plantas"][-1], pil.get("trabalho", ""), k, topo, rel,
-                        nasce_em, bool(pil.get("inclinado"))))
-        if nasce_em == NASCE_EM_FUNDACAO and trechos and ordem and trechos[0]["plantas"][0] != ordem[0]:
+                        "Vinculado no solo" if acima and (trechos[0]["plantas"][0], pil["nome"]) not in sobre_fundacao
+                        else nasce_em, bool(pil.get("inclinado"))))
+        if acima:
             # PB.8b (OBRA-3, P103 «NAS AP2» na 02-SUPERIOR, sobre o P2; D-1250): o pilar que nasce em pilar acima da
             # planta de fundação. Com columnStarts 2 e sem mais nada, o lote perdia o nó da V304 no P103 e o FXEXTME
             # parava; com «nasce em viga» ia até o fim. Hipótese: falta `ColumnDetailing.canStartOutOfFoundation` 1
             # («pode nascer fora do piso fundação»)
             ops.append(("pilar_fora_fundacao", pil["nome"]))
+            # D-3791: com o pilar já marcado «nasce em pilar», as interseções da planta em que ele morre perdem o nó da viga
+            # nele (V304 × P103 da OBRA-3, V203 × P107 da OBRA-11) e o FXEXTME para; a marca vai depois dos nós, no fim
+            if (trechos[0]["plantas"][0], pil["nome"]) not in sobre_fundacao:
+                ops.append(("pilar_nasce_em_pilar", pil["nome"]))
         if nasce_em == "Laje" and trechos and pil.get("nasce"):
             nascem_em_laje.setdefault(pil["nasce"], []).append((pil["nome"], tuple(trechos[0]["centro"])))
         if pil.get("dft"):                     # PB.8b (D-1252): rebaixo do topo («DFT» no LDF)
@@ -841,7 +1013,7 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                               "o TQS não cria furo ali (rodada PB.5): mude a posição ou lance à mão")
             ops.append(("furo_viga", p["nome"], fv["viga"], fv["nome"], tuple(fv["centro"]),
                         fv["largura"], fv["altura"], fv["topo"], 1 if fv.get("formato") == "Circular" else 0))
-        for c in _lineares_juntas(p.get("cargas", ())):
+        for c in _distribuidas_juntas(p.get("cargas", ())):
             item = c.get("itens") or [(c["caso"], c.get("fz", c.get("valor", 0.0)))]
             g, q = _soma(item, casos)
             adic = _adicionais(item, casos, grelha, "FZ" if c["tipo"] == "concentrada" else "")
@@ -863,7 +1035,7 @@ def plano(dados: dict) -> tuple[list[tuple], list[str]]:
                                       f"pode ir arredondada para {round(v, 2):.2f} no TQS (D-1110)")
                 ops.append(("carga_area", p["nome"], tuple(tuple(x) for x in c["poligono"]), g, q, adic,
                             c.get("nome", "")))
-    return ops, avisos
+    return afastar_linhas_iguais(ops), avisos
 
 
 def no_eixo(pontos, s: float) -> tuple[float, float]:
@@ -2314,6 +2486,10 @@ class Montador:
                 f.create.CreateAreaDistributedLoad(self._poligono(pontos))
                 self.log(f"{pl}: carga por área {nome}")
         self._nos_e_trechos(piso, ops)
+        for op in ops:
+            if op[0] == "pilar_nasce_em_pilar":                         # D-3791: só depois de os nós estarem marcados
+                pilares[op[1]][0].columnStarts = M.COLUMNSTART_NASCEPIFU
+                self.log(f"pilar {op[1]}: nasce em pilar (marcado depois dos nós das vigas)")
         if modelo.file.Save() != 0:
             raise RuntimeError("o TQS não salvou o modelo")
         modelo.file.Close()
@@ -2576,6 +2752,12 @@ def main(argv=None) -> int:
                     help="não minimizar as janelas do TQS (o padrão é segundo plano, sem roubar o foco)")
     ap.add_argument("--pax-na-api", action="store_true",
                     help="lançar os níveis auxiliares como PAX pela API (sondas; o FXEXTME para, D-1174)")
+    ap.add_argument("--minimos-das-pecas", action="store_true",
+                    help="baixa os mínimos do PARFOR.DAT (pilar, viga, laje) até a menor peça da ida: o FXEXTME para com "
+                         "peça abaixo do mínimo (D-3794); para obra que já existe com essas peças")
+    ap.add_argument("--numeros-de-fundacao-do-tqs", action="store_true",
+                    help="deixa o TQS numerar as fundações (sem a regra 8000 + pilar da D-1255): com o número fixo, o FXEXTME "
+                         "de uma planta de cima pode parar sem mensagem (D-3798)")
     ap.add_argument("--balanco-min", type=float, metavar="CM",
                     help="espessura mínima de laje em balanço no PARFOR.DAT do edifício montado (padrão do TQS: 10 cm); "
                          "use o valor do edifício de origem quando ele tinha laje em balanço mais fina (D-1522)")
@@ -2592,6 +2774,8 @@ def main(argv=None) -> int:
     ida = Path(args.ida).resolve()           # antes do TQS: o pacote TQS muda a pasta atual
     enchtre = args.enchtre.resolve() if args.enchtre else None
     dados = json.loads(ida.read_text(encoding="utf-8"))
+    if args.numeros_de_fundacao_do_tqs:
+        sem_numero_de_fundacao(dados)
     ops, avisos = plano(dados)
     nome = args.nome or nome_do_edificio(dados)
     print(f"Edifício novo: {nome}; modelo padrão: {args.modelo or '(nenhum)'}")
@@ -2617,6 +2801,9 @@ def main(argv=None) -> int:
         print(f"{len(vigia.fechadas)} caixa(s) de erro do TQS fechada(s) na montagem; textos em "
               f"{ida.parent / JANELAS}")
     pasta_tqs = str(m.raiz() / nome)
+    if args.minimos_das_pecas:
+        for linha in baixar_minimos(pasta_tqs, dados):
+            print(linha)
     if args.balanco_min is not None:
         if gravar_balanco_min(pasta_tqs, args.balanco_min):
             print(f"PARFOR.DAT: {PARFOR_BALANCO_MIN} = {args.balanco_min:g} cm (--balanco-min)")

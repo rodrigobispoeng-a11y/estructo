@@ -19,6 +19,7 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
 PREFIXO_DA_CHAPA = "CH"          # a chapa do modelo
+PREFIXO_DA_GRADE = "GR"                                     # AS.5: o painel de grade de piso, que se compra pronto
 MEIO_DO_ARREDONDAMENTO = 0.137   # mm: tira do limite do arredondamento as medidas terminadas em meio milímetro
 MESMO_ENCONTRO = 50.0            # mm a mais que o par mais perto: os dois trechos da viga que passa pelo pilar
 MEIA_ALMA = 25.0                 # mm, do eixo da peça
@@ -103,7 +104,14 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
             if melhor is None or chave < melhor[0]:
                 melhor = (chave, a, b)
     (_area, _deitada, contorno, os_furos), a, b = melhor
-    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
+    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos,
+                          **({"prefixo": PREFIXO_DA_GRADE, "cheio": c.cheio, "grade": f"{c.grade}, portantes de {1000 * _ao_longo(c):.0f}"} if c.grade else
+                             {"prefixo": PREFIXO_DA_CHAPA}))
+
+
+def _ao_longo(c: ps.ChapaMetalica) -> float:
+    xs = [x for x, _y in c.contorno]
+    return max(xs) - min(xs)
 
 
 def _dec(*v) -> tuple:
@@ -488,7 +496,7 @@ def sem_contato(edificio, soldas=None) -> list[tuple[str, str]]:
     saida = []
     for s in soldas:
         for i in s.secundarias:
-            if s.principal in por and i in por and pa.folga(por[s.principal], por[i]) > pa.CONTATO:
+            if s.principal in por and i in por and pa.folga(por[s.principal], por[i], pa.CONTATO) > pa.CONTATO:
                 saida.append((todas[s.principal][1].nome, todas[i][1].nome))
     return saida
 

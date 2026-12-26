@@ -32,6 +32,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.conjuntos_metalicos import banzos_de_pilar, fazem_de_pilar, pilares_trelicados
 from estructo.modelo.elementos import trechos_do_pilar
+from estructo.modelo.macros_escada import passo_dos_degraus
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = bm.PASSAM
@@ -162,6 +163,7 @@ class _Pecas:
         self.apoiados = {self.raiz(v.no) for v in snap.vinculos}
         self.banzos_de_pilar, self.de_pilar = banzos_de_pilar(edificio), fazem_de_pilar(edificio)
         self.linhas = bm.linhas_de_pilar(edificio)                # D-3180
+        self.dos_degraus = passo_dos_degraus(edificio)            # D-3631
         self.emendadas: list[str] = []
 
     def raiz(self, n: str) -> str:
@@ -332,6 +334,9 @@ class _Pecas:
                 if (self.corrente_segura(b.no_i, self.direcao(b)) if p.tipo in NAS_TELHAS else
                         any(self.funcao(o) == bm.MAO and self.mao_segura(o, b.no_i) for o in self.outras(b.no_i, ident))):
                     cortes.append(p.x[k])
+        if ident in self.dos_degraus:                                                       # AS.5 (D-3631)
+            n = max(1, math.floor(p.L / self.dos_degraus[ident] + 1e-6))
+            cortes += [k * p.L / n for k in range(1, n)]
         cortes = sorted(set(cortes))
         p.trechos = list(zip(cortes, cortes[1:]))
         for ponta, no in (("i", p.barras[0].no_i), ("j", p.barras[-1].no_j)):
@@ -607,6 +612,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     if tem_mx:
         for q, (a, b) in enumerate(p.trechos):
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
+            if not dentro.any():                                                  # AS.5: trecho menor que o passo das estações, que caem nos vizinhos
+                continue
             for c in range(len(nomes)):
                 pico = float(mxa[c, dentro].max())
                 if pico <= tol:
@@ -670,6 +677,7 @@ class Verificador:
 
     def __init__(self, projeto, edificio, portico, checar=None):
         """`portico`: (snapshot, resultados dos casos, ...) de `portico_resolvido`. `checar`: chamada entre as peças, para cancelar."""
+        self.edificio = edificio
         self.snap, self.resultados = snap, resultados = portico[0], portico[1]
         self.checar = checar or (lambda: None)
         self._v = lambda chave: cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
@@ -1019,8 +1027,11 @@ class Verificador:
                                 avisos=tuple(notas))
 
     def resultado(self) -> ResultadoMetalicas:
+        from estructo.aco import escadas                                                    # AS.5: fora do pórtico
+        locais = escadas.verificar(self.edificio, lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia])),
+                                   {k: self._v(f"metalicas_{k}") for k in escadas.CRITERIOS}, self.avisos)
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais, self.avisos)
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

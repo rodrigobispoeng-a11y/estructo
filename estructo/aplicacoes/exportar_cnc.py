@@ -122,6 +122,8 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
     saida = _com_nomes(perfis)
     usadas = {x.marca for x in saida}
     for c, marca in f.chapas.items():
+        if c.grade:                                          # AS.5: a grade de piso vem pronta, não sai do corte de chapa
+            continue
         nome = marca if marca not in usadas else f"{marca}-CH"
         nova = Linha(nome, True, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", c.aco, f.quantas[c], conjuntos=[d.marca for d in donos.get(c, [])],
                      massa=c.peso, pintura=c.pintura, lugares=donos.get(c, []))

@@ -49,11 +49,13 @@ from estructo.analitico import aco
 from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import barras_soltas
 from estructo.analitico import contrato as ct, rampas, temperatura
+from estructo.cargas import guarda_corpos
 from estructo.cargas import somatorios as som
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.barras_metalicas import GUARDA_CORPO
 from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
 
@@ -809,8 +811,15 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     for b in snap.barras:
         if b.origem and b.origem[0].motivo == barras_soltas.MOTIVO:
             soltas[b.origem[0].elemento_id].append(b)
+    dos_guarda_corpos = guarda_corpos.pesos(edificio)
+    if fora := guarda_corpos.soltos(edificio):
+        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{fora[0].nome}: guarda-corpo sem apoio conhecido ({len(fora)} barras); o peso fica fora do pórtico. "
+                                   "Some-o na carga permanente do apoio", fora[0].id))
     for barra in sorted(edificio.barras_metalicas, key=ordem_estavel):
+        if barra.funcao == GUARDA_CORPO:                                                         # AS.5 (D-3633): pesa no apoio
+            continue
         totais = {(barra.id, caso): v for caso, v in barras_soltas.cargas(barra).items()}
+        totais[(barra.id, "Permanente")] += dos_guarda_corpos.get(barra.id, 0.0)
         cargas += _distribuir(geo, barra, 1, _partes_por_intervalo(soltas[barra.id]), totais, barra.nome, diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)

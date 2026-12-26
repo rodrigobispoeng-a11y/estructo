@@ -64,7 +64,7 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
 
 def nome_do_elemento(ctx, elemento_id: str) -> str:
     e = ctx.edificio
-    return next((x.nome for x in (*e.pilares, *(v for p in e.pavimentos for v in p.vigas), *e.barras_metalicas) if x.id == elemento_id),
+    return next((x.nome for x in (*e.pilares, *(v for p in e.pavimentos for v in p.vigas), *e.barras_metalicas, *e.chapas_metalicas) if x.id == elemento_id),
                 elemento_id)
 
 
@@ -117,14 +117,16 @@ def pagina(ctx) -> str:
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
-        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação."))
+        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo as do degrau e as da base do montante do guarda-corpo."))
     return rr._pagina("".join(corpo))
 
 
 PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",
           "Contraventamento": "Contraventamentos", "Terça": "Terças",
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
-          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas"}
+          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
+          "Longarina de escada": "Longarinas de escada", "Travessa de escada": "Travessas de escada",
+          "Degrau de escada": "Degraus de escada", "Guarda-corpo": "Guarda-corpos"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:
@@ -145,7 +147,7 @@ def pagina_do_elemento(ctx, elemento_id: str) -> str:
     corpo = [f"<h1>{nome}</h1>"]
     for p in sorted(lista, key=lambda p: p.nome):
         corpo += [f"<h2>{escape(p.nome)}: {escape(p.perfil)}, {escape(p.aco)}</h2>",
-                  f"<p class='sub'>L = {_n(p.comprimento)} m; {_comprimentos(p)}. {_situacao(p)}</p>"]
+                  f"<p class='sub'>L = {_n(p.comprimento)} m{'; ' + _comprimentos(p) if p.destravado or p.banzos else ''}. {_situacao(p)}</p>"]
         if p.motivo:
             corpo.append(f"<p>{escape(p.motivo[0].upper() + p.motivo[1:])}.</p>")
             continue

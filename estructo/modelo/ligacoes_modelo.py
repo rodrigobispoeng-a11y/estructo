@@ -256,7 +256,7 @@ class NoPerfil:
 def dos_perfis(edificio) -> dict[str, NoPerfil]:
     """id → os cortes, recortes e desvios de todas as ligações."""
     saida: dict[str, NoPerfil] = {}
-    for x in getattr(edificio, "ligacoes_metalicas", ()):
+    for x in (*getattr(edificio, "ligacoes_metalicas", ()), *getattr(edificio, "conjuntos_metalicos", ())):          # AS.5: a escada também corta
         for i, a, b, n in x.cortes:
             saida.setdefault(i, NoPerfil()).cortes.append((a, b, n))
         for i, a, b, v0, v1 in x.recortes:
@@ -365,42 +365,67 @@ def _nomes(nomes) -> str:
     return ", ".join(nomes) if len(nomes) <= 3 else f"{len(nomes)} ligações"
 
 
+def pecas_do_edificio(edificio) -> dict[str, list]:
+    return {t: getattr(edificio, c) for t, c in _LISTA_DO_TIPO.items()}
+
+
+def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, str] | None = None, antigas: dict | None = None) -> tuple[list, list, list]:
+    """(criados, alterados, apagados) das chapas, dos parafusos e das soldas para `x` ficar com o que se gerou (None: sem peça nenhuma), com os
+    mesmos ids de antes. `barras`: chave → id das barras que a própria macro cria (AS.5); o que se refere a uma que não foi criada cai."""
+    from estructo.modelo import comandos as cm
+    antigas = {o.id: (t, k, o) for t, lista in listas.items() for k, o in enumerate(lista)} if antigas is None else antigas
+    criados, alterados, apagados = [], [], []
+    novas: dict[str, str] = {}
+    objetos = list(feito.objetos().items()) if feito is not None else []
+    for chave, o in objetos:
+        velha = antigas.get(x.criadas.get(chave, ""))
+        if velha is not None and velha[0] == type(o).__name__:
+            o.id, o.revisao = velha[2].id, velha[2].revisao
+        novas[chave] = o.id
+    onde, faltam = {**(barras or {}), **novas}, set()
+    for chave, o in objetos:
+        t = type(o).__name__
+        o.nome = f"{x.nome}.{chave}"
+        if isinstance(o, ps.SoldaMetalica):
+            if barras is not None:
+                conhecidas = {*onde, *x.base, *getattr(feito, "de_fora", ())}
+                o.secundarias = [i for i in o.secundarias if i in conhecidas]
+                if o.principal not in conhecidas or not o.secundarias:
+                    faltam.add(chave)
+                    continue
+            o.principal, o.secundarias = onde.get(o.principal, o.principal), [onde.get(i, i) for i in o.secundarias]
+        velha = antigas.get(o.id)
+        if velha is not None and isinstance(o, ps.SoldaMetalica):
+            o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
+        if velha is None:
+            criados.append(cm.Entrada(o.id, t, "", contas[t], o))
+            contas[t] += 1
+        elif velha[2] != o:
+            alterados.append(cm.Entrada(o.id, t, "", antes=copy.deepcopy(velha[2]), depois=o))
+    novas = {k: i for k, i in novas.items() if k not in faltam}
+    for i in x.criadas.values():
+        if i not in novas.values() and i in antigas:
+            t, k, o = antigas[i]
+            apagados.append(cm.Entrada(i, t, "", k, o))
+    x.criadas = novas
+    for campo in ("cortes", "recortes", "desvios"):
+        lista = getattr(feito, campo) if feito is not None else []
+        setattr(x, campo, list(lista) if barras is None else [(barras[i], *resto) for i, *resto in lista if i in barras])
+    return criados, alterados, apagados
+
+
 def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
     """(criados, alterados, apagados) para as ligações ficarem com o que se gerou (None: ela fica sem peça nenhuma)."""
     from estructo.modelo import comandos as cm
-    listas = {t: getattr(edificio, c) for t, c in _LISTA_DO_TIPO.items()}
+    listas = pecas_do_edificio(edificio)
     antigas = {o.id: (t, k, o) for t, lista in listas.items() for k, o in enumerate(lista)}
     existentes = {x.id: (k, x) for k, x in enumerate(edificio.ligacoes_metalicas)}
     contas = {t: len(lista) for t, lista in listas.items()}
     n = len(existentes)
     criados, alterados, apagados = [], [], []
     for x, feito in pares:
-        novas: dict[str, str] = {}
-        objetos = list(feito.objetos().items()) if feito is not None else []
-        for chave, o in objetos:
-            velha = antigas.get(x.criadas.get(chave, ""))
-            if velha is not None and velha[0] == type(o).__name__:
-                o.id, o.revisao = velha[2].id, velha[2].revisao
-            novas[chave] = o.id
-        for chave, o in objetos:
-            t = type(o).__name__
-            o.nome = f"{x.nome}.{chave}"
-            if isinstance(o, ps.SoldaMetalica):
-                o.principal, o.secundarias = novas.get(o.principal, o.principal), [novas.get(i, i) for i in o.secundarias]
-            velha = antigas.get(o.id)
-            if velha is not None and isinstance(o, ps.SoldaMetalica):
-                o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
-            if velha is None:
-                criados.append(cm.Entrada(o.id, t, "", contas[t], o))
-                contas[t] += 1
-            elif velha[2] != o:
-                alterados.append(cm.Entrada(o.id, t, "", antes=copy.deepcopy(velha[2]), depois=o))
-        for i in x.criadas.values():
-            if i not in novas.values() and i in antigas:
-                t, k, o = antigas[i]
-                apagados.append(cm.Entrada(i, t, "", k, o))
-        x.criadas = novas
-        x.cortes, x.recortes, x.desvios = (list(feito.cortes), list(feito.recortes), list(feito.desvios)) if feito is not None else ([], [], [])
+        for lista, mais in zip((criados, alterados, apagados), diferenca_das_pecas(listas, contas, x, feito, antigas=antigas)):
+            lista += mais
         if feito is not None:
             x.problema = ""
         if x.id not in existentes:

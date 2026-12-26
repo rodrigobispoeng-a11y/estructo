@@ -1,0 +1,262 @@
+"""MET.22b4: a chapa de nó de uma barra solicitada só por força normal, com as resistências da NBR 8800:2024. Sem Qt.
+
+A norma pede as chapas de ligação pela 6.5 e deixa o comprimento de flambagem para os métodos aceitos pela comunidade técnica. Aqui (D-3404): a força
+se espalha a 30° ao longo da ligação e chega à chapa na seção de Whitmore; na compressão, a faixa dessa largura flamba como barra, no comprimento
+dela até a solda (Thornton). As soldas nos perfis, pelo método elástico do grupo. Entradas em mm e MPa, forças em kN; tração positiva."""
+from __future__ import annotations
+
+import itertools
+import math
+from dataclasses import dataclass, replace
+
+import numpy as np
+
+from estructo.aco import ligacoes as lg
+from estructo.aco.barras import Passo, fator_chi
+from estructo.aco.materiais import E, GAMA_A1, GAMA_A2, Aco
+
+ESPALHA = math.tan(math.radians(30.0))
+K_CANTO, K_UMA_BORDA = 1.0, 1.2          # a favor da segurança: a chapa presa em duas bordas e a presa numa só, que pode sair do plano
+ALEM_DO_FURO = 2.0                       # mm, 5.2.4.1
+RASGO = 3.0                              # mm: quanto o rasgo do tubo passa da espessura da chapa
+SO_TRACAO = ("Tração na chapa de nó", "Rasgamento da chapa junto do tubo", "Seção rasgada do tubo", "Rasgamento da aba",
+              "Seção líquida da barra")
+ELETRODO = lg.ELETRODOS["E70"]
+PASSO_DO_PE = 5.0                        # mm
+FORCA_MINIMA = 45.0                      # kN, NBR 8800, 6.1.5.2
+
+
+@dataclass(frozen=True)
+class Tubo:
+    """A ponta rasgada e soldada na chapa com quatro cordões."""
+    area: float                          # mm²
+    parede: float
+    ec: float                            # 5.2.5 e): do plano da chapa ao centro geométrico da meia seção
+    perna: float
+    aco: Aco
+
+
+@dataclass(frozen=True)
+class Parafusada:
+    """Uma linha de parafusos na aba da barra."""
+    aba: float                           # mm, espessura
+    lateral: float                       # do centro do furo à borda mais próxima da aba
+    ponta: float                         # do último furo ao fim da barra ou da chapa, na direção da força
+    passo: float
+    d: float
+    furo: float
+    classe: lg.ClasseParafuso
+    aco: Aco
+    area: float                          # mm², da barra
+    ligada: float                        # mm², da aba presa: Ac de 5.2.5
+    ec: float                            # do centro geométrico da barra à face presa
+
+
+@dataclass(frozen=True)
+class Chapa:
+    contorno: tuple                      # [(x, y)] mm
+    t: float
+    aco: Aco
+    apoios: tuple                        # [((x, y), (x, y))], os trechos do contorno soldados nos perfis
+    perna: float                         # a menor das soldas nos apoios, nos dois lados da chapa
+
+
+@dataclass(frozen=True)
+class Ponta:
+    """Como a barra se prende na chapa. `inicio`: no eixo da ligação, onde ela começa do lado do nó; `direcao`: daí para dentro da barra."""
+    inicio: tuple
+    direcao: tuple
+    comprimento: float                   # do começo ao fim dos cordões, ou do primeiro ao último furo
+    largura: float                       # entre os cordões; 0 na linha de parafusos
+    furos: int = 0
+    tubo: Tubo | None = None
+    parafusada: Parafusada | None = None
+
+
+def _corte(c: Chapa, p: Ponta) -> tuple[float, float]:
+    """mm, de um lado e do outro do eixo: a largura de Whitmore que cabe na chapa."""
+    from shapely.geometry import LineString, Point, Polygon
+    o, d = np.array(p.inicio, float), np.array(p.direcao, float)
+    w = np.array([-d[1], d[0]])
+    meia = p.largura / 2 + p.comprimento * ESPALHA
+    # a borda da chapa pode passar no começo da ligação: 0,01 mm para dentro
+    linha = LineString([o + 0.01 * d - meia * w, o + 0.01 * d + meia * w]).intersection(Polygon(c.contorno))
+    partes = [g for g in getattr(linha, "geoms", [linha]) if not g.is_empty and g.length > 0 and g.distance(Point(o)) < 0.1]
+    if not partes:
+        return 0.0, 0.0
+    ys = [float((np.array(q) - o) @ w) for q in partes[0].coords]
+    return max(0.0, -min(ys)), max(0.0, max(ys))
+
+
+def _ate_a_solda(c: Chapa, p: Ponta, y: float) -> float:
+    """mm, da seção de Whitmore até o perfil, para o lado do nó, a `y` do eixo. Se a reta sai antes por uma borda livre, a distância até a solda mais
+    próxima."""
+    from shapely.geometry import LineString, Point
+    d = np.array(p.direcao, float)
+    o = np.array(p.inicio, float) + y * np.array([-d[1], d[0]])
+    reta = LineString([o, o - 1e5 * d])
+    ts = []
+    for a, b in c.apoios:
+        q = reta.intersection(LineString([a, b]))
+        ts += [Point(o).distance(q)] if not q.is_empty else []
+    return min(ts) if ts else min(Point(o).distance(LineString(s)) for s in c.apoios)
+
+
+def flambagem(c: Chapa, p: Ponta, n: float) -> lg.Conferencia:
+    """6.5.4: a faixa de Whitmore como barra; o comprimento é o do eixo ou a média dos três (eixo e bordas da seção), o maior."""
+    a, b = _corte(c, p)
+    meio, *lados = (_ate_a_solda(c, p, y) for y in (0.0, -a, b))
+    comprimento = max(meio, (meio + sum(lados)) / 3)
+    k = K_CANTO if len(_direcoes(c)) > 1 else K_UMA_BORDA
+    r = c.t / math.sqrt(12)
+    esbeltez = k * comprimento / r
+    lambda0 = esbeltez / math.pi * math.sqrt(c.aco.fy / E)
+    chi = 1.0 if esbeltez <= 25 else fator_chi(lambda0)
+    rd = chi * (a + b) * c.t * c.aco.fy / GAMA_A1 / 1e3
+    return lg.Conferencia("Flambagem da chapa de nó", "6.5.4", n, rd, passos=(
+        Passo("Largura de Whitmore", a + b, "mm"), Passo("L", comprimento, "mm"), Passo("K", k), Passo("KL/r", esbeltez, "", "6.5.4"),
+        Passo("λ0", lambda0, "", "5.3.3.2"), Passo("χ", chi, "", "5.3.3.1"), Passo("t", c.t, "mm"), Passo("fy", c.aco.fy, "MPa")))
+
+
+def _direcoes(c: Chapa) -> set:
+    saida = set()
+    for a, b in c.apoios:
+        d = np.subtract(b, a) / math.dist(a, b)
+        d = d if (d[0], d[1]) > (0, 0) and d[0] > 1e-6 or abs(d[0]) <= 1e-6 and d[1] > 0 else -d
+        saida.add(tuple(np.round(d, 2) + 0.0))
+    return saida
+
+
+def tracao(c: Chapa, p: Ponta, n: float) -> lg.Conferencia:
+    """6.5.3 na seção de Whitmore."""
+    a, b = _corte(c, p)
+    fura = p.parafusada.furo + ALEM_DO_FURO if p.parafusada else 0.0
+    liquida = max(0.0, a + b - fura) * c.t
+    bruta = (a + b) * c.t
+    if p.parafusada:
+        liquida = min(liquida, 0.85 * bruta)
+    rd = min(bruta * c.aco.fy / GAMA_A1, liquida * c.aco.fu / GAMA_A2) / 1e3
+    return lg.Conferencia("Tração na chapa de nó", "6.5.3", n, rd, passos=(
+        Passo("Largura de Whitmore", a + b, "mm"), Passo("Ag", bruta, "mm²"), Passo("Ae", liquida, "mm²"), Passo("fy", c.aco.fy, "MPa"),
+        Passo("fu", c.aco.fu, "MPa")))
+
+
+def cisalhamento(nome: str, n: float, bruta: float, liquida: float, a: Aco) -> lg.Conferencia:
+    """6.5.5; áreas em mm²."""
+    rd = min(0.6 * a.fy * bruta / GAMA_A1, 0.6 * a.fu * liquida / GAMA_A2) / 1e3
+    return lg.Conferencia(nome, "6.5.5", n, rd, passos=(Passo("Agv", bruta, "mm²"), Passo("Anv", liquida, "mm²"), Passo("fy", a.fy, "MPa"),
+                                                        Passo("fu", a.fu, "MPa")))
+
+
+def da_barra(c: Chapa, p: Ponta, traciona: float, comprime: float) -> list[lg.Conferencia]:
+    """A ligação da barra na chapa e a chapa junto dela. `traciona` e `comprime`: as maiores forças de cada sinal, em módulo."""
+    maior = max(traciona, comprime)
+    saida = [tracao(c, p, traciona), flambagem(c, p, comprime)]
+    if p.tubo:
+        q, cordoes = p.tubo, 4 * p.comprimento
+        solda = lg.filete(maior, cordoes, 0.7071 * q.perna, 0.0, ELETRODO)
+        ct = (1 + (q.ec / p.comprimento) ** 3.2) ** -10
+        liquida = q.area - 2 * q.parede * (c.t + RASGO)
+        saida += [_com_nome(solda, "Solda do tubo na chapa"),
+                  cisalhamento("Parede do tubo junto da solda", maior, cordoes * q.parede, cordoes * q.parede, q.aco),
+                  _com_nome(lg.rasgamento_em_bloco(traciona, 2 * p.comprimento * c.t, 2 * p.comprimento * c.t, p.largura * c.t, c.aco.fy, c.aco.fu),
+                            "Rasgamento da chapa junto do tubo"),
+                  lg.Conferencia("Seção rasgada do tubo", "5.2.5", traciona, ct * liquida * q.aco.fu / GAMA_A2 / 1e3, passos=(
+                      Passo("An", liquida, "mm²"), Passo("ec", q.ec, "mm"), Passo("ℓc", p.comprimento, "mm"), Passo("Ct", ct, "", "5.2.5"),
+                      Passo("fu", q.aco.fu, "MPa")))]
+    if p.parafusada:
+        q = p.parafusada
+        fura, cada = q.furo + ALEM_DO_FURO, maior / p.furos
+        livre = min(q.ponta - q.furo / 2, q.passo - q.furo) if p.furos > 1 else q.ponta - q.furo / 2
+        corre = q.ponta + p.comprimento
+        fino = min(((c.t, c.aco), (q.aba, q.aco)), key=lambda x: x[0] * x[1].fu)
+        saida += [lg.corte(cada, q.d, q.classe), lg.contato(cada, livre, q.d, fino[0], fino[1].fu),
+                  _com_nome(lg.rasgamento_em_bloco(traciona, corre * q.aba, (corre - (p.furos - 0.5) * fura) * q.aba, max(0.0, q.lateral - fura / 2) * q.aba,
+                                                   q.aco.fy, q.aco.fu), "Rasgamento da aba"),
+                  _secao_furada(q, p.comprimento, traciona)]
+    return saida
+
+
+def _secao_furada(q: Parafusada, comprimento: float, n: float) -> lg.Conferencia:
+    """5.2.2 b) e 5.2.5 c): um furo na aba presa; Ct não precisa ser menor que a parte da área que está presa."""
+    ct = max(1 - q.ec / comprimento if comprimento > 0 else 0.0, q.ligada / q.area)
+    liquida = q.area - (q.furo + ALEM_DO_FURO) * q.aba
+    return lg.Conferencia("Seção líquida da barra", "5.2.5", n, ct * liquida * q.aco.fu / GAMA_A2 / 1e3, passos=(
+        Passo("An", liquida, "mm²"), Passo("ec", q.ec, "mm"), Passo("ℓc", comprimento, "mm"), Passo("Ct", ct, "", "5.2.5"), Passo("fu", q.aco.fu, "MPa")))
+
+
+def _com_nome(x: lg.Conferencia, nome: str) -> lg.Conferencia:
+    return replace(x, titulo=nome)
+
+
+def nos_apoios(c: Chapa, forcas, pontos) -> list[tuple[lg.Conferencia, int]]:
+    """A solda e a chapa junto dela, cada uma com a combinação que governa. `forcas`: combinação × barra × (x, y) kN, da barra na chapa; `pontos`: um da linha de ação de
+    cada barra. O fluxo de força na solda é o da resultante mais o do momento dela no centro do grupo."""
+    a, b = (np.array([s[k] for s in c.apoios], float) for k in (0, 1))
+    comp = np.linalg.norm(b - a, axis=1)
+    meio = (a + b) / 2
+    total = comp.sum()
+    g = (comp[:, None] * meio).sum(0) / total
+    j = float((comp ** 3 / 12 + comp * ((meio - g) ** 2).sum(1)).sum())
+    f = np.asarray(forcas, float) * 1e3                      # N
+    r = np.asarray(pontos, float) - g
+    soma, m = f.sum(1), (r[None, :, 0] * f[..., 1] - r[None, :, 1] * f[..., 0]).sum(1)
+    q = np.concatenate([a, b]) - g                           # as pontas de cada trecho
+    fluxo = soma[:, None, :] / total + (m[:, None] / j)[..., None] * np.stack([-q[:, 1], q[:, 0]], 1)[None]          # N/mm
+    d = np.concatenate([(b - a) / comp[:, None]] * 2)
+    corre = np.abs((fluxo * d[None]).sum(-1))
+    puxa = np.abs(fluxo[..., 0] * -d[None, :, 1] + fluxo[..., 1] * d[None, :, 0])
+    resulta = np.hypot(corre, puxa)
+    k = int(resulta.max(1).argmax())
+    solda = lg.Conferencia("Solda da chapa nos perfis", "6.2.5", float(resulta.max()) / 1e3, 2 * 0.7071 * c.perna * 0.6 * ELETRODO / lg.GAMA_W2 / 1e3, "kN/mm", passos=(
+        Passo("Comprimento soldado", total, "mm"), Passo("Perna", c.perna, "mm"), Passo("fw", ELETRODO, "MPa"), Passo("γw2", lg.GAMA_W2)))
+    limites = min(c.aco.fy / GAMA_A1, c.aco.fu / GAMA_A2) * c.t
+    uso = np.maximum(puxa / limites, corre / (0.6 * limites))
+    onde = np.unravel_index(int(uso.argmax()), uso.shape)
+    normal = puxa[onde] / limites >= corre[onde] / (0.6 * limites)
+    sd, rd = (puxa[onde], limites) if normal else (corre[onde], 0.6 * limites)
+    chapa = lg.Conferencia("Chapa junto da solda nos perfis", "6.5.3" if normal else "6.5.5", float(sd) / 1e3, rd / 1e3, "kN/mm", passos=(
+        Passo("t", c.t, "mm"), Passo("fy", c.aco.fy, "MPa"), Passo("fu", c.aco.fu, "MPa")))
+    return [(solda, k), (chapa, int(onde[0]))]
+
+
+def resistencia_da_barra(c: Chapa, p: Ponta) -> float:
+    """kN: o que a ligação da barra na chapa, e a chapa junto dela, aguentam no sentido mais fraco."""
+    return 1.0 / max(x.aproveitamento for x in da_barra(c, p, 1.0, 1.0))
+
+
+def pe_maior(c: Chapa, pontas, eixos, livre) -> tuple | None:
+    """MET.22b6: na chapa soldada numa borda só, o pé [a, b] que falta para a solda não ser a parte fraca (D-3406); None se o de agora basta. `eixos`: um ponto
+    do eixo de cada barra; `livre`: mm que o pé pode crescer além de a e além de b.
+
+    Primeiro cresce para o lado em que o eixo passa e, com o eixo já no meio, para os dois, até a solda aguentar o mesmo que as barras. Se não houver
+    lugar do lado do eixo, cresce para o outro só até aguentar a força mínima da 6.1.5.2, porque ali a excentricidade cresce junto."""
+    a, b = (np.array(q, float) for q in c.apoios[0])
+    comp = float(np.linalg.norm(b - a))
+    u = (b - a) / comp
+    n = np.array([-u[1], u[0]])
+    ds = np.array([p.direcao for p in pontas], float)
+    cruzam = [float((np.array(e, float) - (np.array(e, float) - a) @ n / (d @ n) * d - a) @ u) for e, d in zip(eixos, ds)]
+    menor, maior, meio = -livre[0], comp + livre[1], PASSO_DO_PE / 2 + 1e-6
+    aguenta = np.array([resistencia_da_barra(c, p) for p in pontas])
+    # cada barra puxa ou empurra: todos os sinais, a menos do conjunto trocado
+    sinais = np.array([(1.0, *q) for q in itertools.product((1.0, -1.0), repeat=len(pontas) - 1)])
+
+    def uso(e, forca) -> float:
+        d = replace(c, apoios=((tuple(a + e[0] * u), tuple(a + e[1] * u)),))
+        return max(x.aproveitamento for x, _k in nos_apoios(d, sinais[:, :, None] * (forca[:, None] * ds)[None], eixos))
+
+    def crescer(e, forca, para_o_eixo: bool) -> tuple:
+        while uso(e, forca) > 1.0:
+            tentar = []
+            if e[0] > menor and (not para_o_eixo or (e[0] + e[1]) / 2 > min(cruzam) - meio):
+                tentar.append((max(menor, e[0] - PASSO_DO_PE), e[1]))
+            if e[1] < maior and (not para_o_eixo or (e[0] + e[1]) / 2 < max(cruzam) + meio):
+                tentar.append((e[0], min(maior, e[1] + PASSO_DO_PE)))
+            if not tentar:
+                break
+            e = min(tentar, key=lambda q: uso(q, forca))
+        return e
+    e = crescer((0.0, comp), aguenta, True)
+    e = crescer(e, np.minimum(aguenta, FORCA_MINIMA), False)
+    return None if e == (0.0, comp) else (tuple(a + e[0] * u), tuple(a + e[1] * u))

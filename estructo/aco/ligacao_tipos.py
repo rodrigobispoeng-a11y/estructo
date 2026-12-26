@@ -93,6 +93,41 @@ class Vizinha:
                          leva(self.chumbadores if self.placa else p.furos.posicoes))
 
 
+@dataclass(frozen=True)
+class PontaNaVista:
+    """O perfil da barra e onde a ponta dela fica, para o 3D: mm e vetores unitários nos eixos da base. `u`, `v`: a largura e a altura da seção; `presa`: o
+    comprimento da ligação na chapa."""
+    perfil: str
+    origem: tuple[float, float, float]
+    u: tuple[float, float, float]
+    v: tuple[float, float, float]
+    presa: float
+
+
+@dataclass(frozen=True)
+class BarraNaBase:
+    """A barra presa na chapa de nó, nos eixos da base: mm, com z a partir do topo da placa. `lados`: mm, de um lado e do outro do eixo da ligação, a largura de
+    Whitmore em `inicio`, com o plano visto do lado em que o contorno da chapa é anti-horário. `forcas`: caso → kN na barra, tração positiva; o caso que falta passa inteiro pelo pilar."""
+    nome: str
+    eixo: tuple[float, float, float]                        # um ponto do eixo dela
+    direcao: tuple[float, float, float]                     # do nó para dentro dela
+    inicio: tuple[float, float, float]                      # onde a ligação começa, do lado do nó
+    lados: tuple[float, float]
+    forcas: dict[str, float] = field(default_factory=dict)
+    vista: PontaNaVista | None = None                       # só do desenho: não entra na conta nem na assinatura do resultado
+
+
+@dataclass(frozen=True)
+class NoNaBase:
+    """A chapa de nó do contraventamento soldada no pilar e na placa de base (D-3558), nos eixos de `BarraNaBase`."""
+    nome: str
+    contorno: tuple[tuple[float, float, float], ...]        # num plano vertical
+    t: float
+    aco: Aco
+    perna: float                                            # dos filetes, dos dois lados dela
+    barras: tuple[BarraNaBase, ...]
+
+
 @dataclass
 class Parametros:
     tipo: str = TOPO
@@ -124,6 +159,7 @@ class Parametros:
     bloco_dx: float = 0.0                                   # do centro da placa ao do bloco
     bloco_dy: float = 0.0
     vizinhas: tuple[tuple[Vizinha, ...], ...] = ()          # as bases ao lado, em cada nó que usa este detalhe
+    nos: tuple[NoNaBase, ...] = ()                          # as chapas de nó dos contraventamentos no pé; os `casos` são a reação da base, com a força deles
     fck: float = 25.0
     argamassa: float = 40.0
     cortante: str = bp.ATRITO
@@ -1128,8 +1164,123 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     g.base = bp.Base(placa, p.placa_x, p.placa_y, p.t_chapa, p.bloco_x, p.bloco_y, p.bloco_h, p.fck, p.argamassa, p.cortante, [
         bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento, a) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000, a,
         tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), p.bloco_dx, p.bloco_dy, vizinhas)
-    H = t + max(1.1 * s.h, 0.25)
+    alto = max((z for no in p.nos for _x, _y, z in no.contorno), default=0.0) / 1000
+    H = t + max(1.1 * s.h, 0.25, alto + s.h / 2 if p.nos else 0.0)
     pecas, soldas, cg = pe_do_perfil(p, p.pilar, t * Z, H * Z, placa)
     g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa), *pecas]
     g.soldas += soldas
-    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z + cg, np.array([Z, -Y, X]), False, cg, dict(p.casos)))
+    casos = {k: np.array(v, float) for k, v in p.casos.items()}
+    for no in p.nos:
+        _no_na_base(p, g, no, [q for q in pecas if q.barra == p.pilar.nome], cg, casos)
+    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z + cg, EIXOS_DA_BASE, False, cg, {k: tuple(map(float, v)) for k, v in casos.items()}))
+
+
+NO_DO_PE = "Chapa do contraventamento"
+EIXOS_DA_BASE = np.array([Z, -Y, X])                        # N, Vy e Vz da base: para cima, nas mesas e na alma
+PONTA_DA_BARRA = 0.03                                       # m de chapa além da linha em que a força da barra entra
+NA_FACE = 0.0006                                            # m
+
+
+def _no_na_base(p: Parametros, g: Ligacao, no: NoNaBase, pilar: list[Peca], cg: np.ndarray, casos: dict[str, np.ndarray]) -> None:
+    """A chapa de nó até a seção de Whitmore de cada barra, onde a força entra, soldada na placa e no pilar. O que a barra traz sai dos `casos` do pilar, que são a
+    reação da base inteira: a soma continua a mesma."""
+    from shapely.geometry import LineString, Polygon, box
+    from shapely.geometry.polygon import orient
+    t = p.t_chapa / 1000
+    C = np.array(no.contorno, float) / 1000 + t * Z
+    n = np.cross(C, np.roll(C, -1, axis=0)).sum(axis=0)
+    n /= np.linalg.norm(n)
+    if abs(n[2]) > 1e-3:
+        raise LigacaoInvalida(f"a chapa de nó «{no.nome}» não está em pé sobre a placa de base")
+    e = np.cross(Z, n)                                      # com Z, gira no mesmo sentido do contorno: é dele que os `lados` das barras se contam
+    e /= np.linalg.norm(e)
+    n, o = np.cross(e, Z), C[0] - (C[0] @ e) * e - C[0, 2] * Z
+    plano = lambda q: np.array([np.dot(q, e), q[2]])  # noqa: E731
+    leva = lambda q: o + q[0] * e + q[1] * Z  # noqa: E731
+    inteira = chapa = Polygon([plano(q) for q in C]).buffer(0)
+    cortes, restos = [], []
+    barras = []
+    for b in no.barras:
+        d = plano(np.array(b.direcao, float))
+        barras.append((b, d / np.linalg.norm(d), plano(np.array(b.inicio, float) / 1000 + t * Z)))
+    for b, d, i in barras:
+        w = np.array([-d[1], d[0]])
+        alem, lados = Polygon([i - 9 * w, i + 9 * w, i + 9 * (w + d), i + 9 * (d - w)]), [v / 1000 for v in b.lados]
+        for outra, d2, i2 in barras:                        # cada barra só até a bissetriz com a do lado: as faixas não se somam onde se cruzam
+            if outra is b:
+                continue
+            q = (d - d2) / max(np.linalg.norm(d - d2), 1e-9)
+            meio = i + np.linalg.lstsq(np.array([d, -d2]).T, i2 - i, rcond=None)[0][0] * d
+            alem = alem.intersection(Polygon([meio + 99 * (a * np.array([-q[1], q[0]]) + c * q) for a, c in ((-1, 0), (1, 0), (1, 1), (-1, 1))]))
+            k = 0 if w @ q > 0 else 1
+            if abs(w @ q) > 1e-9:
+                lados[k] = min(lados[k], float((i - meio) @ q) / abs(float(w @ q)))
+        if min(lados) < NA_FACE:
+            raise LigacaoInvalida(f"as barras da chapa de nó «{no.nome}» chegam sobrepostas à placa de base: afaste-as")
+        restos.append(inteira.intersection(alem))
+        chapa = chapa.difference(alem)
+        cortes.append([b, d, w, i - lados[0] * w, i + lados[1] * w])
+    if len(cortes) > 1:                                     # sem o fio que os dois cortes deixam na bissetriz
+        chapa = chapa.buffer(-NA_FACE / 4, join_style="mitre", mitre_limit=99).buffer(NA_FACE / 4, join_style="mitre", mitre_limit=99)
+    if chapa.geom_type != "Polygon" or chapa.is_empty:
+        raise LigacaoInvalida(f"a chapa de nó «{no.nome}» não chega à placa de base")
+    pontos = [np.array(q) for q in orient(chapa).exterior.coords[:-1]]
+    pontos = [q for q, antes in zip(pontos, pontos[-1:] + pontos[:-1]) if math.dist(q, antes) > NA_FACE]        # o corte passa rente aos cantos
+    for corte, j in ((x, j) for x in cortes for j in (3, 4)):                # a ponta da faixa vira vértice, para as duas peças casarem na malha
+        q = corte[j]
+        k = min(range(len(pontos)), key=lambda k: math.dist(q, pontos[k]))
+        if math.dist(q, pontos[k]) < NA_FACE:
+            corte[j] = pontos[k]
+            continue
+        k = min(range(len(pontos)), key=lambda k: LineString([pontos[k], pontos[(k + 1) % len(pontos)]]).distance(_ponto(q)))
+        pontos.insert(k + 1, q)
+    g.pecas.append(Peca(no.nome, [np.array([leva(q) for q in pontos])], no.t / 1000, no.aco))
+    g.inteiras[no.nome] = Peca(no.nome, [C], no.t / 1000, no.aco)
+    for (b, d, w, a, c), resto in zip(cortes, restos):
+        nome = f"{no.nome}, ponta de {b.nome}"
+        alem = [np.array([leva(np.array(q)) for q in orient(q).exterior.coords[:-1]]) for q in getattr(resto, "geoms", [resto]) if q.geom_type == "Polygon" and q.area > NA_FACE ** 2]
+        g.presas[b.nome] = lm.BarraPresa(nome, alem) if (q := b.vista) is None else \
+            lm.BarraPresa(nome, alem, q.perfil, np.array(q.origem, float) / 1000 + t * Z, *(np.array(k, float) for k in (b.direcao, q.u, q.v)), q.presa / 1000)
+        x = d[0] * e + d[1] * Z
+        meio = (a + c) / 2
+        longe = [q + (PONTA_DA_BARRA - float((q - meio) @ d)) * d for q in (c, a)]           # no esquadro com a barra
+        g.pecas.append(Peca(nome, [np.array([leva(q) for q in (a, c, *longe)])], no.t / 1000, no.aco, lm.CHAPA, b.nome))
+        z = w[0] * e + w[1] * Z
+        # a barra segura a chapa fora do plano dela, quando ele é um dos eixos da base
+        fora = next(((k == 0, k == 1, False, k != 0, k != 1, True) for k in (0, 1) if abs(n[k]) > 0.9999), ())
+        apl = leva(plano(np.array(b.eixo, float) / 1000 + t * Z))              # no plano da chapa, apesar do arredondamento
+        g.extremos.append(lm.Extremo(b.nome, leva(meio) + PONTA_DA_BARRA * x, np.array([x, np.cross(z, x), z]), False, apl,
+                                     {k: (float(b.forcas.get(k, 0.0)), 0.0, 0.0, 0.0, 0.0, 0.0) for k in casos}, fora))
+        for k in casos:
+            F = b.forcas.get(k, 0.0) * x
+            casos[k] -= np.concatenate([EIXOS_DA_BASE @ F, EIXOS_DA_BASE @ np.cross(apl - cg, F)])
+    garganta, soldadas = no.perna / math.sqrt(2), 0
+    for a, c in zip(pontos, pontos[1:] + pontos[:1]):
+        if max(abs(a[1] - t), abs(c[1] - t)) < NA_FACE:
+            trecho = LineString([leva(a)[:2], leva(c)[:2]]).intersection(box(-p.placa_x / 2000, -p.placa_y / 2000, p.placa_x / 2000, p.placa_y / 2000))
+            if trecho.is_empty or trecho.length < 0.01:
+                continue
+            na, (a3, c3) = g.base.placa, (np.array([*q, t]) for q in trecho.coords)
+        else:
+            a3, c3 = leva(a), leva(c)
+            na = next((q.nome for q in pilar if _encosta(q, a3, c3)), "")
+            if not na or math.dist(a3, c3) < 0.01:
+                continue
+            soldadas += 1
+        onde = "na placa" if na == g.base.placa else "no pilar"
+        g.soldas += [Solda(f"{no.nome} {onde}, {txt}", no.nome, na, a3, c3, k * n, garganta, p.fw) for txt, k in (("frente", 1), ("trás", -1))]
+    if not soldadas:
+        raise LigacaoInvalida(f"a chapa de nó «{no.nome}» não encosta no pilar")
+
+
+def _ponto(q):
+    from shapely.geometry import Point
+    return Point(q)
+
+
+def _encosta(q: Peca, a: np.ndarray, c: np.ndarray) -> bool:
+    """O trecho a–c está na face da peça `q`, em cima dela."""
+    n = q.normal
+    if any(abs(abs(float(n @ (x - q.poligonos[0][0]))) - q.t / 2) > NA_FACE for x in (a, c)):
+        return False
+    return lm._na_peca(q, q.projetar((a + c) / 2))

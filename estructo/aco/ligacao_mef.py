@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 import numpy as np
 
@@ -34,6 +35,7 @@ RIGIDEZ_SOLDA = 0.7                                         # do cordão, por me
 FLAMBAGEM = "Flambagem da chapa, fator crítico"
 SONDAS = (0.2, 0.5, 0.75)                                   # parcelas da carga em que se lê o giro da ligação
 FORCA_MINIMA = 45.0                                          # kN, NBR 8800, 6.1.5.2
+NO_PLANO = 1e-6                                              # m, do ponto ao plano do extremo
 FATOR_MINIMO, FATOR_FOLGADO = 3.0, 15.0                     # D-3231: abaixo do primeiro reprova, e entre os dois avisa
 
 
@@ -118,6 +120,20 @@ class Extremo:
 
 
 @dataclass
+class BarraPresa:
+    """O que o desenho mostra de uma barra que entra na análise só pela força. `faixa`: a peça da análise em que ela entra; `alem`: a chapa de verdade além do corte, em
+    contornos. A ponta da barra: a seção (`u`, `v`) do perfil levada de `origem`, em m, ao longo de `d`; `presa`: m, o que fica na chapa. Sem perfil, só a chapa."""
+    faixa: str
+    alem: list[np.ndarray]
+    perfil: str = ""
+    origem: np.ndarray | None = None
+    d: np.ndarray | None = None
+    u: np.ndarray | None = None
+    v: np.ndarray | None = None
+    presa: float = 0.0
+
+
+@dataclass
 class Ligacao:
     pecas: list[Peca] = field(default_factory=list)
     parafusos: list[Parafuso] = field(default_factory=list)
@@ -132,6 +148,8 @@ class Ligacao:
     e: float = 200000.0                                     # MPa
     vao: float = 5.0                                        # m, da barra carregada, para a classe da rigidez
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
+    inteiras: dict[str, Peca] = field(default_factory=dict)              # a chapa que entra na análise cortada → como ela se fabrica
+    presas: dict[str, BarraPresa] = field(default_factory=dict)          # barra → o que o desenho mostra dela nessas chapas
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:
@@ -289,7 +307,7 @@ def _cortes(g: Ligacao, x: Extremo, espessura: bool = False) -> list[tuple]:
         if p.barra != x.barra:
             continue
         for pol in p.poligonos:
-            d = np.abs((pol - x.origem) @ x.eixos[0]) < 1e-6
+            d = np.abs((pol - x.origem) @ x.eixos[0]) < NO_PLANO
             s += [(pol[k], pol[(k + 1) % len(pol)], *((p.t,) if espessura else ())) for k in range(len(pol)) if d[k] and d[(k + 1) % len(pol)]]
     if not s:
         raise LigacaoInvalida(f"nenhuma peça da barra «{x.barra}» chega ao extremo dela")
@@ -470,7 +488,7 @@ def _sem_choque(g: Ligacao) -> None:
     lista = []
     for c in g.base.chumbadores if g.base else ():
         for p in g.pecas:                                                                 # a arruela especial tem de assentar na placa
-            if p.nome not in c.pecas and _regiao_perto(p, c.centro, c.arruela[0] / 2000):
+            if p.nome not in c.pecas and _regiao_perto(p, c.centro, c.arruela[0] / 2000, (g.base.t + 3 * c.d) / 1000):
                 raise LigacaoInvalida(f"a arruela do chumbador {c.nome} bate na peça «{p.nome}»: afaste-o dela")
     for b in g.parafusos:
         n, d = np.asarray(b.eixo, float) / np.linalg.norm(b.eixo), b.d / 1000
@@ -483,11 +501,23 @@ def _sem_choque(g: Ligacao) -> None:
                 raise LigacaoInvalida(f"os parafusos {outro} e {nome} batem um no outro: afaste as colunas")
 
 
-def _regiao_perto(p: Peca, c: np.ndarray, raio: float) -> bool:
-    """A peça em pé sobre a placa de base passa a menos de `raio` do eixo vertical por `c`?"""
+def _regiao_perto(p: Peca, c: np.ndarray, raio: float, ate: float) -> bool:
+    """A peça em pé sobre a placa de base passa a menos de `raio` do eixo vertical por `c`, abaixo do nível `ate`?"""
     from shapely.geometry import LineString, Point
-    pes = [LineString([x[:2] for x in (a, b)]) for pol in p.poligonos for a, b in zip(pol, np.roll(pol, -1, axis=0)) if np.linalg.norm((a - b)[:2]) > 1e-9]
+    pes = [LineString([x[:2] for x in (a, b)]) for pol in map(partial(_abaixo, z=ate), p.poligonos) for a, b in zip(pol, np.roll(pol, -1, axis=0))
+           if np.linalg.norm((a - b)[:2]) > 1e-9]
     return any(x.distance(Point(c[0], c[1])) < raio + p.t / 2 for x in pes)
+
+
+def _abaixo(pol: np.ndarray, z: float) -> np.ndarray:
+    """O polígono cortado no nível `z`: a parte de baixo."""
+    saida = []
+    for a, b in zip(pol, np.roll(pol, -1, axis=0)):
+        if a[2] <= z:
+            saida.append(a)
+        if (a[2] - z) * (b[2] - z) < 0:
+            saida.append(a + (b - a) * (z - a[2]) / (b[2] - a[2]))
+    return np.array(saida).reshape(-1, 3)
 
 
 def _caber(g: Ligacao, b: Parafuso, face: np.ndarray, fora: np.ndarray) -> None:
@@ -570,7 +600,7 @@ def _no_corte(x: Extremo, esforcos) -> np.ndarray:
 
 
 def _nos_do_corte(malha: mm.MalhaGerada, x: Extremo) -> np.ndarray:
-    return np.abs((malha.nos - x.origem) @ np.asarray(x.eixos, float)[0]) < 1e-6
+    return np.abs((malha.nos - x.origem) @ np.asarray(x.eixos, float)[0]) < NO_PLANO
 
 
 def _cargas(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: Extremo, esforcos) -> np.ndarray:
@@ -848,7 +878,7 @@ def abaixo_do_minimo(g: Ligacao) -> list[tuple[str, float]]:
         if x.preso or not x.esforcos:
             continue
         pontos = np.concatenate([q for p in g.pecas if p.barra == x.barra for q in p.poligonos])
-        hy, hz = (float(np.ptp(pontos @ x.eixos[k])) for k in (1, 2))
+        hy, hz = (float(np.ptp(pontos @ x.eixos[k])) or math.inf for k in (1, 2))
         f = max(max(math.hypot(*e[:3]), abs(e[4]) / hz + abs(e[5]) / hy) for e in x.esforcos.values())
         if f < FORCA_MINIMA - 1e-9:
             r.append((x.barra, f))

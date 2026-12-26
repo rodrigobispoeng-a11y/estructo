@@ -21,6 +21,7 @@ from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import concreto_da_base as cb
+from estructo.aplicacoes import nos_na_base as nb
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
@@ -369,6 +370,22 @@ class Esforcos:
             valores[:, 3:] = 0.0
         return Demanda([n for q in lidos for n in q[0]], valores, rotulada, np.repeat(np.arange(len(lidos)), [len(q[0]) for q in lidos]))
 
+    def nas_barras(self, x: Lugar, ids) -> np.ndarray | None:
+        """kN, a normal de cada barra de `ids` no pé `x` (colunas), nas combinações de `no_lugar` (linhas); tração positiva. None quando o pórtico não tem uma delas."""
+        p, colunas = x.pontas[0], []
+        do_pe = self._na_ponta(p)
+        for i in ids:
+            trechos = [q for k in self.da_peca.get(i, ()) for b in self.v.pecas[k].barras for q in ((b.no_i, b.no_j), (b.no_j, b.no_i))]
+            if do_pe is None or not trechos:
+                return None
+            a, c = min(trechos, key=lambda q: math.dist(self.xyz[q[0]], p.o))
+            d = (self.xyz[c] - self.xyz[a]) / np.linalg.norm(self.xyz[c] - self.xyz[a])
+            lido = self._na_ponta(p, i, d)
+            if lido is None or (linhas := _mesmas_combinacoes(do_pe[0], lido[0])) is None:
+                return None
+            colunas.append(lido[1][linhas, :3] @ (np.array([p.X, p.Y, p.Z]) @ d))
+        return np.column_stack(colunas)
+
     def _com_as_outras(self, p: Ponta) -> tuple[list[str], np.ndarray, bool] | None:
         """O que chega ao pé pela peça e pelas outras barras dele, combinação por combinação: juntas são a reação da base."""
         r = self._na_ponta(p)
@@ -464,21 +481,30 @@ def resistencias(perfil: str, fy: float) -> np.ndarray:
     return np.array([n, 0.6 * 2 * s.b * s.tf * k, 0.6 * s.h * s.tw * k, mz, mx, mz])
 
 
-def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float = 0.005) -> dict[str, tuple[float, ...]]:
+def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float = 0.005, das_barras: dict[str, np.ndarray] | None = None):
     """Os casos que governam, entre todas as combinações e lugares: os extremos de cada esforço e das somas que carregam as mesas e os parafusos.
     Sai o caso que outro cobre em todos os esforços, com o mesmo sinal; na compressão, só o de mesma compressão, porque ela alivia parafusos e
-    chumbadores."""
+    chumbadores. `das_barras`: lugar → kN de cada barra presa na chapa de nó da base, por linha da demanda; com elas entram também os extremos de cada uma, e a saída
+    é (os casos, caso → as forças nas barras)."""
     quem = [(lugar, nome) for lugar, d in demandas.items() for nome in d.nomes]
     if not quem:
-        return {}
+        return {} if das_barras is None else ({}, {})
     v = np.concatenate([d.valores for d in demandas.values()])
     u = _relativos(v, rd)
-    achados = _governam(_alvos(v, u, rd, minimo), u, minimo)
+    alvos, f = _alvos(v, u, rd, minimo), None
+    if das_barras is not None:
+        f = np.concatenate([das_barras[lugar] for lugar in demandas])
+        alvos += [sinal * c / rd[2] for c in f.T for sinal in (1, -1)]
+    achados = _governam(alvos, u, minimo)
+    if f is not None:
+        achados.sort(key=lambda k: -float(np.abs(u[k]).sum() + np.abs(f[k]).sum() / rd[2]))
     ficam: list[int] = []
     for k in achados:
-        if not any(_cobre(u[q], u[k], minimo) for q in ficam):
+        if not any(_cobre(u[q], u[k], minimo) and (f is None or _cobrem(f[q] / rd[2], f[k] / rd[2], minimo)) for q in ficam):
             ficam.append(k)
-    return dict(zip(titulos([quem[k][1] if len(demandas) == 1 else f"{quem[k][1]}, {quem[k][0]}" for k in ficam]), map(_caso, v[ficam])))
+    nomes = titulos([quem[k][1] if len(demandas) == 1 else f"{quem[k][1]}, {quem[k][0]}" for k in ficam])
+    casos = dict(zip(nomes, map(_caso, v[ficam])))
+    return casos if f is None else (casos, dict(zip(nomes, map(_caso, f[ficam]))))
 
 
 def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, minimo: float = 0.005, rd_da_outra: np.ndarray | None = None,
@@ -574,6 +600,10 @@ def _governam(alvos: list[np.ndarray], u: np.ndarray, minimo: float) -> list[int
 def _cobre(maior: np.ndarray, menor: np.ndarray, folga: float) -> bool:
     if maior[0] < 0 and menor[0] > maior[0] + folga:
         return False
+    return _cobrem(maior, menor, folga)
+
+
+def _cobrem(maior: np.ndarray, menor: np.ndarray, folga: float) -> bool:
     return bool(np.all((np.abs(menor) <= folga) | (np.sign(menor) == np.sign(maior)) & (np.abs(menor) <= np.abs(maior) + folga)))
 
 
@@ -612,9 +642,9 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         tipo = tipo_do_par(bloco[0].no, tipos, bloco[0].perfis[1], dif) if dif else mais_rigido(bloco[0].no, tipos)
         env = [np.max([e for x, _d, e in deles if lado[x.pecas] == k], axis=0) for k in ((0, 1) if dif else (0,))]
         um = next(x for x in bloco if not lado[x.pecas])
-        familias[(um.no, tipo, um.perfis, um.desnivel, dif, um.concreto and (um.concreto.altura, um.concreto.fck), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
+        familias[(um.no, tipo, um.perfis, um.desnivel, dif, um.concreto and (um.concreto.altura, um.concreto.fck), nb.arrumacao(edificio, um), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
-    for (no, tipo, perfis, _nivel, dif, _concreto, _sem), blocos in familias.items():
+    for (no, tipo, perfis, _nivel, dif, _concreto, _nos, _sem), blocos in familias.items():
         for juntos in _juntar([e for _b, _l, e in blocos], tolerancia):
             meus = {x.pecas: lado[x.pecas] for k in juntos for bloco, lado, _e in (blocos[k],) for x in bloco}
             deles = [q for pecas, q in itens.items() if pecas in meus]

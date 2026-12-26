@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QCheckBox, QDialog
 
 from estructo.modelo import pre_moldado as pm
 from tests.test_peca_pre_moldada_tela_pre4 import _janela_com, _pastas
-from tools.bench.capturar_met21b import galpao
+from tests.test_fabricacao_metalica_met22 import galpao
 
 
 def test_pasta_so_no_edificio_metalico(qtbot):

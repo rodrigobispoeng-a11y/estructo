@@ -1285,9 +1285,17 @@ def _notas(r: lm.Resultado) -> list[str]:
     return n
 
 
+def _como_se_fabrica(g: lm.Ligacao) -> lm.Ligacao:
+    """Com as chapas que a análise corta onde a força entra, como a de nó no pé do pilar, inteiras."""
+    if not g.inteiras:
+        return g
+    pontas = {p.barra for p in g.pecas if p.barra and p.nome.startswith(tuple(f"{n}," for n in g.inteiras))}
+    return replace(g, pecas=[g.inteiras.get(p.nome, p) for p in g.pecas if p.barra not in pontas], extremos=[e for e in g.extremos if e.barra not in pontas])
+
+
 def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) -> dd.DocumentoDesenho:
     """O detalhe da ligação calculada: elevação, corte A-A, peças soltas, lista de materiais e notas. `perfis`: barra → designação."""
-    g, nome = r.ligacao, nome or "Ligação metálica"
+    g, nome = _como_se_fabrica(r.ligacao), nome or "Ligação metálica"
     f = _Prancha(ESCALA, ESCALA_CHAPA, pd.ESTILOS[pd.MODELO_LANCE])
     corpos, lista = solidos(g), posicoes(g)
     q = _elevacao(f, g, corpos)

@@ -15,8 +15,7 @@ Você é o coordenador do projeto Estructo. Execute exatamente uma iteração:
    - domínio, seções, materiais, critérios, cálculo → `engenheiro-estrutural`
    - inventário, ADR, licenças, protocolo TQS, extratores, scripts, CI → `integrador`
 3. Ao terminar, chame o agente `revisor`. Se REPROVADO, devolva ao especialista com as
-   observações (até 3 rodadas). Se continuar reprovado, registre o bloqueio numa entrada nova de `docs/progresso/` e
-   numa dúvida nova em `docs/duvidas/` e termine com `AGUARDA VALIDAÇÃO: bloqueio no item <n>`.
+   observações e revise de novo, quantas vezes for preciso, até aprovar, sem pedir liberação (decisão do Eng. Rodrigo, 26/12/2026).
 4. Se APROVADO:
    - Item comum: marque `[x]` no arquivo da frente em `docs/roadmap/`, crie a entrada em `docs/progresso/` (ver o README da pasta) e faça
      commit (português, `<item>: descrição`, uma mudança por commit).

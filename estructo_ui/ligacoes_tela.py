@@ -204,17 +204,19 @@ class ControleLigacoes(QObject):
         lida = self.leitura(com_esforcos=False)
 
         def uma(x, avanco):
-            return lj.ajustar(x, avanco, lj.concreto(lida, x))
+            return lj.ajustar(x, avanco, lj.concreto(lida, x), lida)
         feitas, falhas = self._em_sequencia(ids, (il.A_DIMENSIONAR, il.NAO_ATENDE), uma, "Ajustando as ligações por elementos finitos…", pai)
         if feitas is None:
             self.avisar("Não há ligação com esforços que precise de ajuste.")
             return 0
-        if feitas:
-            self.guardar([x for x, _a in feitas], f"Ajustar {_conta(len(feitas), 'ligação', 'ligações')}")
+        viradas = [x.nome for x, a in feitas if a.ok and (antes := self.ligacao(x.id)) is not None and lj.mudou_de_direcao(antes, x)]
+        if feitas and not self.guardar([x for x, _a in feitas], f"Ajustar {_conta(len(feitas), 'ligação', 'ligações')}"):
+            viradas = []
         partes = [f"{x.nome} atende" + (": " + "; ".join(f"{m.o_que.lower()} de {m.antes} para {m.depois}" for m in a.mudancas) if a.mudancas else " sem mudar nada")
                   for x, a in feitas if a.ok]
         partes += [f"{x.nome} continua sem atender, e o detalhe não mudou: {a.motivo}" for x, a in feitas if not a.ok]
-        self.avisar(". ".join(partes + falhas) + "." if partes or falhas else "Ajuste cancelado.")
+        texto = ". ".join(partes + falhas) + "." if partes or falhas else "Ajuste cancelado."
+        self.avisar(" ".join([texto, *([lj.OUTRA_DIRECAO.format(" e ".join(viradas))] if viradas else [])]))
         return sum(1 for _x, a in feitas if a.ok)
 
     def _em_sequencia(self, ids, situacoes, conta, texto: str, pai):

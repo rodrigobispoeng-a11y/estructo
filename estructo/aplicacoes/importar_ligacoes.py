@@ -18,6 +18,7 @@ from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
 from estructo.aplicacoes import bases_vizinhas as bv
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes import nos_na_base as nb
 from estructo.aplicacoes.ligacoes_do_portico import MESMO_NIVEL, MESMO_PAINEL, Lugar, aco_do_perfil
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.modelo import ligacoes_modelo as lgm
@@ -291,6 +292,8 @@ def situacao(edificio, x: lgp.LigacaoDeProjeto, modelo: str = "", projeto=None, 
         if mudou := mudou_no_lugar(x, lugares.get(tuple(q.pecas))):
             return Situacao(DESATUALIZADA, mudou)
     if mudou := _mudou_o_par(x, lugares) or bv.mudou(edificio, x, lugares):
+        return Situacao(DESATUALIZADA, mudou)
+    if projeto is not None and (mudou := nb.mudou(projeto, edificio, x, lugares)):
         return Situacao(DESATUALIZADA, mudou)
     for q in (x.entrada.get("viga"), x.entrada.get("pilar"), (x.entrada.get("outra") or {}).get("viga")) if projeto is not None else ():
         if q and (aco := aco_do_perfil(projeto, edificio, q["perfil"])) != q["aco"]:

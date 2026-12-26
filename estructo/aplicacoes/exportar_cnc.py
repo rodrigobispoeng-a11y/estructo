@@ -24,6 +24,7 @@ from estructo.modelo import pecas_detalhadas as pd
 NC, DXF = "nc", "dxf"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
 EIXO_A_EIXO = "o comprimento é o de eixo a eixo, não o de fabricação"
+TRELICA = "as barras da treliça ainda não têm marca própria; o corte de cada uma está no quadro de posições da prancha dela"
 
 
 @dataclass
@@ -67,7 +68,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
     donos: dict[object, list[str]] = {}
     for m in f.marcas:
         if isinstance(m.peca, fb.Trelica):
-            perfis.setdefault(m.marca, []).append(Linha(m.marca, False, m.peca.tipo, "", m.quantidade, None, [EIXO_A_EIXO], [m.marca]))
+            perfis.setdefault(m.marca, []).append(Linha(m.marca, False, m.peca.tipo, "", m.quantidade, None, [TRELICA], [m.marca]))
             continue
         chapas = [p.chapa.forma for p in m.peca.partes] if isinstance(m.peca, fb.Conjunto) else []
         for parte, c in () if isinstance(m.peca, fb.Conjunto) else m.peca.geometria.chapas:

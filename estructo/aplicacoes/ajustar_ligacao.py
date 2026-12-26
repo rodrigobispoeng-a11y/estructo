@@ -28,6 +28,7 @@ QUASE = 0.97                                                # uso a partir do qu
 GANCHO_FUNDO = 40                                           # diâmetros: mais fundo que isso, o gancho não é a solução
 CHAVE_FINA = "Espessura mínima"                             # em mm, mas sai do esforço
 SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa resolve
+DOS_CRITERIOS = "a chapa de nó é a do detalhe metálico: aumente nos critérios a espessura das chapas simples"
 JUNTO = "acompanha o chumbador maior"
 ORDEM = ("solda_mesa", "solda_alma", "t_chapa", "t_tala", "enrijecedores", "furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
 ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "chave_t")
@@ -432,6 +433,8 @@ class _Ajustador:
                     p.ancoragem = replace(p.ancoragem, hef=p.embutimento)
             elif c.titulo == "fck mínimo do bloco":
                 return f"o chumbador de {bitola(p.furos.d)} pede bloco com fck de {c.rd:g} MPa, e o dele é de {c.sd:g} MPa"
+            elif self._da_chapa_de_no(v):
+                return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite, e {DOS_CRITERIOS}"
             else:
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Mude a posição ou o tamanho no detalhe"
         return "as medidas mínimas da norma não fecham com este detalhe"
@@ -451,7 +454,9 @@ class _Ajustador:
         for v in falhas:
             motivo, c = _texto(v), v.conferencia
             self.k = self._do_lado(v, g)
-            if v.grupo == "Soldas":
+            if self._da_chapa_de_no(v):                      # é a da prancha: quem a muda é o critério
+                feito = False
+            elif v.grupo == "Soldas":
                 s, (self.k, campo) = next(x for x in g.soldas if x.nome == v.elemento), soldas[v.elemento]
                 feito = self._perna(campo, s.garganta * RAIZ2 * c.aproveitamento / min(menor, 1.0), s, g.peca(s.de), motivo) or \
                     self._enrijecer(v, motivo, s.na)
@@ -502,6 +507,9 @@ class _Ajustador:
                 return self._por("enrijecedores", t, motivo)
         return False
 
+    def _da_chapa_de_no(self, v: lm.Verificacao) -> bool:
+        return any(v.elemento.startswith(n.nome) for n in self.p.nos)
+
     def _sem_saida(self, presos: list[lm.Verificacao], r: lm.Resultado) -> str:
         c = min(r.casos, key=lambda c: c.fator)
         presos = [v for v in presos if not v.conferencia.ok]
@@ -519,6 +527,8 @@ class _Ajustador:
                "Parafusos": "o diâmetro e a classe já são os maiores que cabem: acrescente parafusos", "Chumbadores": "não há diâmetro maior que sirva: acrescente chumbadores",
                "Chapas": "a chapa já é a mais grossa da série: mude as medidas dela", "Concreto": "depende do bloco: aumente-o ou suba o fck",
                "Placa de cisalhamento": "aumente a largura dela"}[v.grupo]
+        if self._da_chapa_de_no(v):
+            fim = DOS_CRITERIOS
         if v.grupo == "Chumbadores" and self.recusa:
             fim = f"o diâmetro seguinte não serve: {self.recusa}"
         return f"{_texto(v)}, e {fim}"

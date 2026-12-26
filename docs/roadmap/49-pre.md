@@ -42,6 +42,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2832
   - [x] PRE.5c Viga sobre a aba de um L ou T invertido e sobre o topo de outra viga: a peça deixa de ser cortada na face; o apoio errado no pilar vira erro
     Feito em 24/12/2026: D-2834
+  - [x] PRE.5d Títulos dos consolos na planta de fôrmas fora dos títulos de vigas e pilares e sem um sobre o outro
+    Feito em 26/12/2026: `estructo/titulos_consolos.py`
 - [ ] PRE.6 Ligação no pórtico e na grelha: peso próprio com a viga articulada e o resto com o engaste da ligação, somados; apoio
   excêntrico no consolo por barra rígida; αR calculado ou imposto. Reusa `analitico/articulacao.py`. Antes do código, ADR das
   ligações e etapas `[validação]`. Pronto com a etapa «Acabada» do EST-PRE-01 comparada (tolerâncias da obra-padrão)

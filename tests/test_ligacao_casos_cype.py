@@ -1,4 +1,4 @@
-"""Ligações rodadas no CYPE Connect v2026.a em 25/12/2026 (D-3234, D-3235, D-3237, D-3350): força nos parafusos e pressão de contato no furo.
+"""Ligações rodadas no CYPE Connect v2026.a em 25 e 26/12/2026 (D-3234, D-3235, D-3237, D-3350, D-3352): força nos parafusos e pressão de contato no furo.
 
 Os números da coluna do CYPE foram lidos na tela do programa, com aço S275, parafusos M16 8.8 e chapa de 10 mm."""
 from dataclasses import replace
@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("scipy")
 from estructo.aco import ligacao_mef as lm  # noqa: E402
+from estructo.aco import ligacao_mesas as ms  # noqa: E402
 from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo.aco import secoes as se  # noqa: E402
@@ -109,3 +110,28 @@ def test_cantos_do_enrijecedor_e_do_recorte():
     v.recorte_raio = 30                                     # 35 menos a mesa de 10,7
     with pytest.raises(lm.LigacaoInvalida, match="raio"):
         lt.montar(v)
+
+
+def _chapas_de_mesa(mesas):
+    """IPE 300 num HE 200 B com enrijecedores, 40 kN e 40 kN·m na face do pilar, chapas de mesa de 12 mm (D-3352)."""
+    p = lt.Parametros(**{**VIGA, "tipo": lt.CHAPAS_DE_MESA, "solda_alma": 4, "casos": {"LC1": (0, 0, -40, 0, 40, 0)}}, solda_mesa=5, enrijecedores=10, t_tala=12,
+                      pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), furos=_furos(),
+                      furos_mesa=lt.Furacao(16, "8.8", 2, [(x, y) for x in (45, 95, 145) for y in (-40, 40)]))
+    p.mesas = mesas
+    return lm.calcular(lt.montar(p))
+
+
+@pytest.mark.lento
+def test_chapas_de_mesa_parafusadas():
+    """O cortante se reparte como no CYPE: cada parafuso da alma com cerca de 3,4 kN na vertical, 10 dos 40 kN nos três; o resto vai pelas chapas de mesa."""
+    r = _chapas_de_mesa(ms.Mesas("parafusadas", 150, 150))
+    corte = sorted(_aproveitamentos(r, "Cisalhamento no parafuso"))
+    assert corte[:3] == pytest.approx([7.20, 14.80, 15.69], rel=0.03)
+    assert corte[3:] == pytest.approx([41.30, 41.37, 41.40, 41.44, 41.53, 41.54, 41.62, 41.66, 41.66, 41.68, 41.85, 41.88], rel=0.03)
+
+
+def test_chapas_de_mesa_soldadas():
+    """A chapa de cima, mais estreita que a mesa, no cordão do pilar: 37,23 %. Os cordões na viga ficam na D-3352."""
+    r = _chapas_de_mesa(ms.Mesas("soldadas", 120, 180, 200, 4.0))
+    solda = {v.elemento: 100 * v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete"}
+    assert solda["Chapa de mesa superior, no pilar, por fora"] == pytest.approx(37.23, rel=0.03)

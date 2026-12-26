@@ -802,8 +802,12 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             cargas += _distribuir(geo, viga, inst.indice, _partes_por_intervalo(barras), tot, viga.nome, diag,
                                   _eixo_sem_carga_no_rigido(projeto, edificio, barras))
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
-        for prisma in sol.solidos_do_pilar(edificio, pilar):
-            barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < prisma.z1]
+        prismas = sol.solidos_do_pilar(edificio, pilar)
+        for prisma in prismas:
+            # D-3898: a barra do último lance vai ao nível da planta, também quando o topo do pilar fica abaixo dele (`desnivel_topo`); com
+            # o meio dela acima do topo, o lance ficava sem peso (OBRA-6, 04-ATICO: dez lances de 2,20 m rebaixados de 1,70 m, 40 kN)
+            topo = prisma.z1 if prisma is not prismas[-1] else math.inf
+            barras = [b for b, zm in lances[pilar.id] if prisma.z0 < zm < topo]
             if pp_secao is not None and barras:                                         # D-2330
                 cargas += pp_secao.pilar(pilar, barras, prisma.ocorrencia)
                 continue

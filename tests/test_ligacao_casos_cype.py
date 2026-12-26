@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("scipy")
 from estructo.aco import ligacao_mef as lm  # noqa: E402
+from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo.aco import secoes as se  # noqa: E402
 from estructo.aco.materiais import Aco  # noqa: E402
@@ -39,6 +40,34 @@ def test_vigas_dos_dois_lados():
                       furos=lt.Furacao(16, "6.8", 2, [(y, z) for z in (-100, 0, 100) for y in (-50, 50)]))
     p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, 15, 0)})
     assert max(_aproveitamentos(lm.calcular(lt.montar(p)), "Tração no parafuso")) == pytest.approx(77.08, rel=0.02)
+
+
+@pytest.mark.lento
+@pytest.mark.parametrize("m2,v1,b1,mesa_v1,mesa_b1", [(15.0, 73.79, 43.59, 54.60, 29.65), (-15.0, 74.11, 43.27, 66.66, 43.27)])
+def test_joelho_dos_dois_lados(m2, v1, b1, mesa_v1, mesa_b1):
+    """O caso da D-3697, lido em 26/12/2026: IPE 300 subindo 10° de um lado do HE 200 B e descendo 10° do outro, 25 e ±15 kN·m, um par de enrijecedores inclinados.
+
+    O CYPE centra os parafusos na ponta da viga, a 12 mm da mesa do pilar: 12·tan 10° = 2,1 mm acima do eixo na face na que sobe, e abaixo na que desce."""
+    def furos(sobe):
+        return lt.Furacao(16, "6.8", 2, [(y, z + sobe * 12 * np.tan(np.radians(10))) for z in (-100, 0, 100) for y in (-50, 50)])
+
+    def portico(angulo):
+        return po.Portico(angulo=angulo, misula=po.NENHUMA, fim=po.CONTINUA, tampa=0.0)
+
+    p = lt.Parametros(tipo=lt.JOELHO, viga=lt.Barra("V1", IPE300, S275), pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), aco_chapa=S275,
+                      t_chapa=12, sobra_sup=12, sobra_inf=10, solda_mesa=4.5, solda_alma=4, fw=427.62, enrijecedores=10, casos={"LC1": (0, 0, -10, 0, 25, 0)},
+                      furos=furos(1), portico=portico(10.0))
+    p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, m2, 0)}, furos=furos(-1), portico=portico(-10.0),
+                      desnivel=200 * np.tan(np.radians(10)))
+    r = lm.calcular(lt.montar(p), rigidez=False)
+    tracao = _aproveitamentos(r, "Tração no parafuso")
+    assert (max(tracao[:6]), max(tracao[6:])) == pytest.approx((v1, b1), rel=0.03)
+    solda = {}
+    for v in r.verificacoes:
+        if "filete" in v.conferencia.titulo:
+            solda.setdefault(v.elemento, 100 * v.conferencia.aproveitamento)
+    comprimida = "Outro lado: mesa inferior, por fora" if m2 > 0 else "Outro lado: mesa superior, por fora"
+    assert (solda["mesa inferior, por fora"], solda[comprimida]) == pytest.approx((mesa_v1, mesa_b1), rel=0.10)
 
 
 def test_enrijecedor_comum_leva_o_maior_chanfro():

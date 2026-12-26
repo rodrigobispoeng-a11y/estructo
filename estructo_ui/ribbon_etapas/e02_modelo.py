@@ -56,6 +56,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
                             _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
                                palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.numerar", "Numerar peças", "numerar_pecas",                             # AS.2
+                               palavras=("marca", "número", "prefixo", "renumerar", "comparar", "peça principal", "revisão", "Advance Steel")),
                             _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
                                palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
                             _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
@@ -208,6 +210,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                         palavras=("pilar", "folga", "encontro", "painel alveolar", "recorte")),
                                      _g("lajes.recortar_painel", "Recortar painel", "recortar_painel", funcionalidade="pre_moldados",
                                         palavras=("recorte", "contorno", "painel alveolar", "furo")),
+                                     _p("lajes.pi", "Laje π", "laje_pi", funcionalidade="pre_moldados",                          # PRE.23
+                                        palavras=("duplo T", "painel pi", "nervura", "TT", "pré-moldado", "capa")),
                                      _p("lajes.ajustar_ponta", "Ajustar ponta", "ajustar_ponta", funcionalidade="pre_moldados",
                                         palavras=("encurtar", "esticar", "comprimento do painel", "apoio")),
                                      _p("lajes.retirar_ajustes", "Retirar ajustes", "retirar_ajustes", funcionalidade="pre_moldados",

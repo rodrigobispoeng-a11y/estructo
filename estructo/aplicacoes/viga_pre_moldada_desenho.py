@@ -169,6 +169,10 @@ class _Prancha:
         self.altura = self.c.secao.h
         self.estribo_ate = self.c.altura                # PRE.11a: com capa, os estribos sobem até ela
         self.corpo = tuple(x[0] if x else 0.0 for x in p.peca.dentes)
+        self.vezes = 1                                  # elevações iguais na peça: as nervuras do painel π (PRE.23)
+
+    def _conta(self, n: int) -> str:
+        return f"{self.vezes}x{n}" if self.vezes > 1 else str(n)
 
     def x(self, s: float) -> float:
         return s * self.k
@@ -346,7 +350,7 @@ class _Prancha:
                 with d.no_conjunto(f"N{pos.numero}"):
                     pts = _dobrada(x0, x1, yy, e / d.E, f / d.E, em_cima)
                     arcos = [[i, _raio(pos.phi) / d.E] for i in range(1, len(pts) - 1)]
-                    d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=n, tipo="reto",
+                    d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=n * self.vezes, tipo="reto",
                                   comprimento_cm=pos.comprimento, arcos=arcos))
                     meio = (x0 + x1) / 2
                     if e or f:
@@ -371,7 +375,7 @@ class _Prancha:
         return fim
 
     def _chamada(self, n, pos, x, y, espacamento=None, prefixo: str = "") -> None:
-        palavras = [prefixo or str(n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi)]
+        palavras = [prefixo or self._conta(n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi)]
         if espacamento is not None:
             palavras.append(f"C/{texto_bitola(espacamento)}")
         palavras.append(f"C={pos.comprimento}")
@@ -382,7 +386,7 @@ class _Prancha:
         d, s = self.d, self.c.secao
         g = 100.0 / d.S
         H = self.estribo_ate * g
-        y0 = topo - H
+        y0 = topo - max(H, max((f[3] for f in self.c.capa.faixas), default=0.0) * g if self.c.capa else 0.0)
         # a capa mais larga que a peça abre espaço dos dois lados
         faixas = self.c.capa.faixas if self.c.capa else ()
         antes, depois = max((-f[0] for f in faixas), default=0.0), max((f[1] - s.b for f in faixas), default=0.0)
@@ -475,7 +479,7 @@ class _Prancha:
         pts = [(x + g, y0 + h), (x, y0 + h), (x, y0), (x + w, y0), (x + w, y0 + h), (x - 0.02, y0 + h + sobe),
                (x - 0.05, y0 + h + sobe - g * 0.8)]
         with d.no_conjunto(f"N{pos.numero}"):
-            d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, uso="estribo", marca=pos.numero, quantidade=n, tipo="estribo",
+            d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, uso="estribo", marca=pos.numero, quantidade=n * self.vezes, tipo="estribo",
                           comprimento_cm=pos.comprimento, arcos=[], esquematico=True))
             t = str(round(h_cm))
             if h > pdt.largura(t):
@@ -484,7 +488,7 @@ class _Prancha:
                 d.texto(pdt.N_TEXTOS, t, (x - 0.1 - pdt.largura(t), y0 + h / 2 - T / 2), T)
             t = str(round(b_cm))
             self._centrado(t, x + w / 2 + 0.03, y0 + h + sobe + 0.06)
-            palavras = pdt.comprimento_linha([str(n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi), f"C={pos.comprimento}"]
+            palavras = pdt.comprimento_linha([self._conta(n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi), f"C={pos.comprimento}"]
                                              + ([f"C/{texto_bitola(espacamento)}"] if espacamento is not None else []))
             centro = max(x + w / 2, x - 0.3 + palavras / 2)
             self._chamada(n, pos, centro, y0 - 0.12 - T, espacamento)
@@ -623,13 +627,13 @@ class _Prancha:
         """O laço em perspectiva: as duas pernas paralelas e a largura a 45° na ponta da peça. Devolve (y seguinte, direita)."""
         d = self.d
         w = _projecao(laco)
-        L, vezes = laco.perna_cm / d.E, f"{laco.camadas}x1" if laco.camadas > 1 else "1"
+        L, vezes = laco.perna_cm / d.E, self._conta(laco.camadas) if self.vezes > 1 else f"{laco.camadas}x1" if laco.camadas > 1 else "1"
         if final:
             pts = [(x, y), (x + L, y), (x + L + w, y + w), (x + w, y + w)]
         else:
             pts = [(x + w + L, y + w), (x + w, y + w), (x, y), (x + L, y)]
         with d.no_conjunto(f"N{pos.numero}"):
-            d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=laco.camadas,
+            d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=laco.camadas * self.vezes,
                           tipo="generico", comprimento_cm=pos.comprimento, arcos=[], esquematico=True))
             t = str(laco.largura_cm)
             meio = (x + L + w / 2 if final else x + w / 2, y + w / 2)

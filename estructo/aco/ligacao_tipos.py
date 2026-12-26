@@ -10,6 +10,7 @@ import numpy as np
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import concordancia
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacoes as lig
 from estructo.aco.ligacao_mef import Aco, Ligacao, LigacaoInvalida, Parafuso, Peca, Solda
@@ -495,7 +496,7 @@ def montar(p: Parametros) -> Ligacao:
         raise LigacaoInvalida("informe ao menos um caso de carga")
     # comprimento de verificação da solda: 50 e 60 mm nos relatórios da referência; h/5 é a regra deduzida deles (D-3053)
     barra = p.pilar if p.tipo in SEM_VIGA else p.viga
-    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, barra.secao.h / 5)))
+    g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=min(0.060, max(0.050, barra.secao.h / 5)), raios=concordancia.da_ligacao(p))
     {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas, BASE: _base_de_pilar, TRELICA: _trelica}[p.tipo](p, g)
     if p.tipo not in (SOLDADA, BASE) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")

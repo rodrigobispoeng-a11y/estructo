@@ -234,8 +234,9 @@ def para_fora(apoio, furos) -> np.ndarray | None:
 
 
 def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq: float, leva: float, pecas: dict, aco_do_perfil,
-                gama: float) -> tuple[list[Conferencia], list[str]]:
-    """As conferências da base de um montante e o que ficou sem conferir. `pecas`: as chapas, parafusos e soldas por id."""
+                gama: float, no_suporte: float = 0.0) -> tuple[list[Conferencia], list[str]]:
+    """As conferências da base de um montante e o que ficou sem conferir. `pecas`: as chapas, parafusos e soldas por id. `no_suporte`: m de corrimão no
+    suporte da ponta, onde o mais baixo passa em balanço."""
     from estructo.aco.materiais import aco as buscar_aco
     antes, _m, k = chave.rpartition("M")
     poste, aco = secao(montante.perfil), buscar_aco(v["aco"])
@@ -281,7 +282,7 @@ def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq:
         from estructo.modelo.macros_guarda_corpo import ALTURA_DO_SUPORTE, HASTE_DO_SUPORTE
         d = apoio.b - apoio.a
         inclina = float(np.linalg.norm(d) / np.linalg.norm(d[:2]))               # o L fica abaixo do tubo, na vertical
-        saida += suporte_do_corrimao(gama * v["horizontal"] * leva, 500 * secao(v["corrimao"]).h * inclina + ALTURA_DO_SUPORTE - HASTE_DO_SUPORTE / 2, HASTE_DO_SUPORTE,
+        saida += suporte_do_corrimao(gama * v["horizontal"] * max(leva, no_suporte), 500 * secao(v["corrimao"]).h * inclina + ALTURA_DO_SUPORTE - HASTE_DO_SUPORTE / 2, HASTE_DO_SUPORTE,
                                      suporte.espessura, aco, lg.perna_minima(min(suporte.espessura, 1000 * poste.tw)), eletrodo("E70XX"))
     elif v["corrimao_baixo"] == cj.NA_ESCADA and apoio.lado:
         falta.append("o suporte do corrimão mais baixo não está no modelo")

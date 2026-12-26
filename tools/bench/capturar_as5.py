@@ -77,7 +77,9 @@ if __name__ == "__main__":
     patamar = next(n for n in ids if n.startswith("ES2.PT") and n[6:].isdigit())
     for nome, pecas, de in (("pe", ("ES1.PBE", "ES1.PBD", "ES1.DG1", "ES1.DG2"), (1, -1, 1)), ("topo", ("ES1.CTE", "ES1.CTD"), (1, -1, -1)),
                             ("patamar", (patamar,), (1, 1, 1)), ("patamar-por-baixo", (patamar,), (1, 1, -1)),
-                            ("corrimao", ("GC1.ACS3", "GC1.APL3", "GC1.ACS4"), (-1, -1, 0.6))):
+                            ("corrimao", ("GC1.ACS3", "GC1.APL3", "GC1.ACS4"), (-1, -1, 0.6)),
+                            ("corrimao-pe", ("GC1-ACI.1", "GC1-ACJ.1", "GC1-AM1"), (1, 0.15, 0.1)),
+                            ("corrimao-topo", ("GC1-ACI.5", "GC1-ACJ.5", "GC1-AM10"), (1, 0.15, 0.1))):
         v3.orientar(de)
         v3.enquadrar([ids[x] for x in pecas])
         QTest.qWait(500)

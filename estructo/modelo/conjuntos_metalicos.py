@@ -246,7 +246,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _medida("altura", "Altura", 1.10, 0.50, 3.0, ajuda="Do piso, ou da borda dos degraus na vertical, ao topo do corrimão."),
         _medida("vao_poste", "Montantes a cada até", 1.20, 0.30, 3.0),
         _medida("vao_escada", "Na escada, a cada até", 0.80, 0.30, 3.0, ajuda="Na inclinação. A mesa da longarina em U costuma limitar o vão."),
-        _medida("ponta", "Da ponta ao montante", 0.15, 0.03, 2.0),
+        _medida("ponta", "Da ponta ao montante", 0.10, 0.03, 2.0),
         Parametro("fechar", "Fechamento", TRAVESSAS_, opcoes=(TRAVESSAS_, BALAUSTRES, ABERTO)),
         _medida("livre", "Vão livre até", 0.11, 0.05, 1.0, casas=3, se=(("fechar", (TRAVESSAS_, BALAUSTRES)),),
                 ajuda="Entre as peças do fechamento. Aberto fica só o corrimão."),
@@ -256,6 +256,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   "da macro, é sempre o de dentro."),
         Parametro("corrimao_baixo", "Corrimão mais baixo", NA_ESCADA, opcoes=(NA_ESCADA, SEM_CORRIMAO), ajuda="O que se segura ao subir, por dentro do guarda-corpo."),
         _medida("altura_baixo", "Altura dele", 0.92, 0.60, 1.00, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="NBR 9050: 0,92 m; saída de emergência: de 0,80 a 0,92 m."),
+        Parametro("corrimao_70", "Outro a 0,70 m", True, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="A segunda altura da NBR 9050 para escadas."),
+        _medida("alem", "Passar do fim da escada", 0.30, 0.0, 1.0, se=(("corrimao_baixo", (NA_ESCADA,)),), ajuda="Em nível, no pé e no topo. NBR 9050: 0,30 m."),
         _medida("desvio", "Afastar do eixo do apoio", 0.0, -2.0, 2.0, casas=3, ajuda="Positivo leva o montante para a esquerda."),
         Parametro("piso_segura", "O piso segura a viga", False, ajuda="Laje, steel deck ou grade presa na viga de apoio, que não a deixa girar. Sem isto, a "
                   "Central avisa que a torção causada pela força no corrimão não está verificada."),

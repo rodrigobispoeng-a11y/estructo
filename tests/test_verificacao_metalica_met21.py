@@ -923,3 +923,70 @@ def test_o_balanco_ate_a_rotula_da_terca_se_mede():
     _barra(e, (14.0, 0.0, Z), (14.0, 5.0, Z))
     r = _verificar(p, e)
     assert any(_v(q, "Flecha").resistente == pytest.approx(4000 / 250) for q in _de(r, b))
+
+
+# --- MET.20t: a flecha entre os apoios certos (D-3731) --------------------------------------------------------------------
+def _pelos_nos(lancamentos, xs, apoios, vizinhas=(), y=0.0, **campos):
+    """De cada lançamento da mesma reta, [(função, x inicial, x final)], a pior flecha e a tirada da descida dos nós de `xs` entre os `apoios`,
+    com o dobro do vão além do último: (mm, limite em mm)."""
+    saida = []
+    for barras in lancamentos:
+        p, e = _galpao()
+        bs = [_barra(e, (a, y, Z), (b, y, Z), funcao=f, **campos) for f, a, b in barras]
+        for u, v, *c in vizinhas:
+            _barra(e, (*u, Z), (*v, Z), **(c[0] if c else {}))
+        snap = cargas.carregar_portico(p, e, portico.gerar(p, e))
+        resultados = cm.resolver_casos(snap)
+        verificador = ve.Verificador(p, e, (snap, resultados))
+        r = verificador.resultado()
+        nos = {round(n.x, 3): n.id for n in snap.nos if abs(n.y - y) < 1e-6 and abs(n.z - Z) < 1e-6}
+        limite = 250 if barras[0][0] != "Barra" else 350
+        nos_ = (0.0, 0.0)
+        for rara in verificador.raras:
+            w = {x: -1000 * sum(f * resultados[c].deslocamentos[nos[x]][2] for c, f in rara.parcelas) for x in (*xs, *apoios)}
+            for x in xs:
+                antes, depois = max(a for a in apoios if a < x), min((a for a in apoios if a > x), default=None)
+                if depois is None:
+                    d, vao = w[x] - w[antes], 2000 * (max(xs) - antes)
+                else:
+                    d, vao = w[x] - w[antes] - (w[depois] - w[antes]) * (x - antes) / (depois - antes), 1000 * (depois - antes)
+                nos_ = max(nos_, (abs(d), vao / limite), key=lambda q: q[0] / q[1] if q[1] else 0.0)
+        saida.append((max((_flecha_de(r, b) for b in bs), key=lambda v: v.aproveitamento), nos_))
+    return saida
+
+
+@pytest.mark.parametrize("funcao", ["Terça", "Longarina"])
+def test_pecas_soltas_no_meio_nao_partem_o_vao_da_terca(funcao):
+    """Vão de 8 m entre o pilar de x = 12 e a testeira de x = 20, com peças soltas no caminho: a flecha é a do vão, inteira ou emendada."""
+    vizinhas = [((20.0, 0.0), (20.0, 5.0)), ((12.0, 5.0), (20.0, 5.0)), *(((x, 0.0), (x, 1.0)) for x in (13.5, 15.0, 18.0))]
+    for v, (d, limite) in _pelos_nos([[(funcao, 6.0, 20.0)], [(funcao, 6.0, 17.0), (funcao, 17.0, 20.0)]], (13.5, 15.0, 18.0), (6.0, 12.0, 20.0),
+                                     vizinhas, perfil="W 200 × 46,1", carga_variavel=6.0):
+        assert v.resistente == pytest.approx(limite) == 32.0 and d > limite
+        assert d <= v.solicitante * 1.001 <= 1.02 * d
+
+
+@pytest.mark.parametrize("vigas", ["W 610 × 155,0", "W 310 × 38,7"], ids=["rígidas", "flexíveis"])
+@pytest.mark.parametrize("partes", [(0.0, 10.0), (0.0, 5.0, 10.0)], ids=["inteira", "emendada"])
+def test_barra_por_cima_de_vigas_mede_o_balanco(partes, vigas):
+    """«Barra» de x = 0 a 10 sobre vigas de pilar a pilar em x = 0, 6 e 12: vale o balanço de 4 m além da viga de x = 6."""
+    vizinhas = [((x, 0.0), (x, 5.0), dict(perfil=vigas)) for x in (0.0, 6.0, 12.0)]
+    barras = [("Barra", a, b) for a, b in zip(partes, partes[1:])]
+    (v, (d, limite)), = _pelos_nos([barras], (10.0,), (0.0, 6.0), vizinhas, y=2.5, perfil="W 150 × 13,0", carga_variavel=1.0)
+    assert limite == pytest.approx(8000 / 350) and d > limite
+    assert v.aproveitamento >= 0.999 * d / limite
+
+
+def test_beiral_da_terca_que_segue_com_outra_funcao():
+    """Terça até x = 13 que segue em «Barra» ou «Viga de cobertura» até 15, sobre vigas de cobertura, com peças soltas: vale o balanço de 3 m."""
+    vizinhas = [((x, 0.0), (x, 5.0), dict(perfil="W 610 × 155,0", funcao="Viga de cobertura")) for x in (0.0, 6.0, 12.0)] + [
+        ((x, 2.5), (x, 3.5)) for x in (14.0, 15.0)]
+    lancamentos = [[("Terça", 0.0, 13.0), (f, 13.0, 15.0)] for f in ("Terça", "Viga de cobertura", "Barra")]
+    for v, (d, limite) in _pelos_nos(lancamentos, (13.0, 14.0, 15.0), (0.0, 6.0, 12.0), vizinhas, y=2.5, perfil="W 150 × 13,0", carga_variavel=2.0):
+        assert v.aproveitamento >= 0.999 * d / limite > 1.0
+
+
+def test_secundaria_entre_pilar_e_viga_flexivel_nao_e_balanco():
+    """A barra de um pilar a uma viga que se apoia em outras: a viga a segura, e vale o vão de 6 m."""
+    vizinhas = [((0.0, 0.0), (0.0, 5.0)), ((6.0, 0.0), (6.0, 5.0))]
+    (v, _nos), = _pelos_nos([[("Barra", 0.0, 6.0)]], (), (0.0,), vizinhas, y=2.5, perfil="W 310 × 38,7", carga_variavel=5.0)
+    assert v.resistente == pytest.approx(6000 / 350)

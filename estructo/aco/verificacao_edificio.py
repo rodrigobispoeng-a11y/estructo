@@ -122,6 +122,17 @@ class ResultadoMetalicas:
 
 # --- peças ----------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
+class _Vao:
+    """O vão da linha entre dois apoios certos, ou o balanço além do último, quando `fim` é None. `trecho`: o que fica na peça (m); `desde`: a
+    abscissa do apoio `inicio` nela, que pode cair fora; `L`: o vão, ou o comprimento do balanço."""
+    inicio: object
+    fim: object
+    L: float
+    desde: float
+    trecho: tuple[float, float]
+
+
+@dataclass(frozen=True)
 class _PontaDaLinha:
     """O que a linha emendada passa de um lado da peça. `estacoes` e `alem` (m além da peça): os apoios de prumo que ela atravessa e, por último,
     a ponta. A linha que `passa` segue contínua por cima do apoio em que se mediu; a `sem_apoio` acaba em outra peça, que pode ser só carga; a
@@ -148,7 +159,7 @@ class _Peca:
     livre: str = ""                         # pontas sem apoio: "i", "j", "ij" ou ""
     apoios: tuple[float, ...] = ()          # D-3731: abscissas (m) dos pilares por onde a barra passa
     sem_pilar: str = ""                     # D-3731: as pontas "i" e "j" que não descansam num pilar nem num nó preso
-    balancos: tuple = ()                    # D-3731: (estação do último apoio, m até a ponta, trecho da peça em balanço) da barra partida nos apoios
+    vaos: tuple[_Vao, ...] = ()             # D-3731: os da linha inteira que passam pela peça
     lances: tuple[tuple[str, int], ...] = ()
     lb: dict[int, float] = field(default_factory=dict)       # D-3509: trecho → Lb (m) de onde Cb = 1: a ponta livre e o que passa da peça
     motivo: str = ""                        # por que não dá para verificar
@@ -259,8 +270,8 @@ class _Pecas:
                 p.rotulo = e.nome + (f" vão {k}" if len(partes) > 1 else "")
                 self._comprimentos(p, ident)
                 saida.append(p)
-            if len(partes) > 1:
-                self._medir_balancos(saida[primeira:], ident)
+            if saida[-1].tipo not in (*SEM_TRAVAR, *ALMA, *BANZOS, bm.CORRENTE, bm.MAO) and abs(eixo[2]) < 0.87:
+                self._medir_linha(saida[primeira:])
         pilares = defaultdict(list)                              # o pilar inteiro, com todos os pavimentos
         for (ident, _oc), bs in por_elemento.items():
             if bs[0].origem[0].motivo == "lance_pilar" and ident in self.elementos:
@@ -413,30 +424,60 @@ class _Pecas:
                 no = self._na_outra_ponta(b, no)
         return linha
 
-    def _medir_balancos(self, pecas: list[_Peca], ident: str) -> None:
-        """D-3731: na barra partida nos apoios, a ponta que passa do último se mede como balanço, mesmo com outra peça nela; na emendada, a ponta
-        da linha inteira (D-3508). Articulada nesse apoio, ela não é balanço: a outra peça é que a segura."""
+    def _apoia_a_linha(self, no: str, b, segue, nas_telhas: bool, rigida: float) -> bool:
+        """Se o nó é apoio da linha das barras `b` e `segue`. A que tem terça, longarina ou viga do pavimento segue `_sustenta`; a das outras, o
+        pilar, a escora até um nó firme ou a viga de um nó firme a outro com `rigida` vezes a rigidez dela ou mais (D-3508)."""
+        if nas_telhas or b.origem[0].motivo == "trecho_viga":
+            return self._sustenta(no, b.origem[0].elemento_id)
+        if self.raiz(no) in self.em_pe:
+            return True
+        fora = {b.id} | ({segue.id} if segue else set())
+        passam = [o for o in self.chegam[self.raiz(no)] if o.id not in fora and self.funcao(o) not in (*SEM_TRAVAR, *bm.SECUNDARIAS, "Terça")
+                  and not self._gira(o, no) and self._leva_a_firme(o, no)]
+        if any(abs(self.direcao(o)[2]) > 0.5 for o in passam):
+            return True
+        return any(abs(float(np.dot(self.direcao(o), self.direcao(q)))) > RETA for k, o in enumerate(passam) for q in passam[:k]
+                   if not rigida or self._rigidez(o, q, no) >= rigida * self._rigidez(b, segue, no, ate_a_outra=True))
+
+    def _e_balanco(self, linha, nos, apoio: int, ponta: int) -> bool:
+        """Se a linha é um balanço do último apoio à ponta: ela segue por cima dele sem rótula ou, se começa nele, nada mais a pode apoiar."""
+        no, ids = nos[apoio], {b.id for b in linha}
+        if 0 < apoio < len(linha):
+            return not (self._gira(linha[apoio - 1], no) or self._gira(linha[apoio], no))
+        alem = nos[apoio + 1:] if ponta else nos[:apoio]
+        return not self._gira(linha[0 if ponta else -1], no) and not any(
+            o.id not in ids and self.funcao(o) not in (bm.CORRENTE, bm.MAO) and self._ligada(o, n) for n in alem for o in self.chegam[n])
+
+    def _medir_linha(self, pecas: list[_Peca]) -> None:
+        """D-3731: na barra inteira ou emendada (D-3508), o vão entre dois apoios certos se mede entre eles, mesmo com peças soltas no caminho, e a
+        ponta que passa do último, como balanço, mesmo com outra peça nela. Articulada nesse apoio, a ponta não é balanço: a outra peça é que a segura."""
         linha = self._linha_toda([b for p in pecas for b in p.barras])
-        for sentido in (linha, linha[::-1]):
-            b, passadas, comprimento, solta = sentido[0], [], 0.0, False
-            segunda = sentido[1] if len(sentido) > 1 else None
-            comuns = {self.raiz(segunda.no_i), self.raiz(segunda.no_j)} if segunda else {self.raiz(b.no_j if sentido is linha else b.no_i)}
-            no = b.no_j if self.raiz(b.no_i) in comuns else b.no_i
-            for b in sentido:
-                if self._sustenta(no, b.origem[0].elemento_id):
-                    break
-                passadas.append(b)
-                comprimento += cm._comprimento(self.snap, b)  # noqa: SLF001
-                no = self._na_outra_ponta(b, no)
-                solta = self._gira(b, no)
-            else:
-                continue                                         # nenhum apoio certo: segue a medida de cada trecho
-            if passadas and not solta and not self._gira(b, no):
-                fora = {o.id for o in passadas}
-                for p in pecas:
-                    xs = [x for k, o in enumerate(p.barras) if o.id in fora for x in p.x[k:k + 2]]
-                    if xs:
-                        p.balancos += ((self._estacao_no(b, no), comprimento, (min(xs), max(xs))),)
+        nas_telhas = any(self.funcao(b) in NAS_TELHAS for b in linha)
+        ligam = {self.raiz(no) for b in linha[1:2] for no in (b.no_i, b.no_j)}
+        nos = [self.raiz(linha[0].no_j if self.raiz(linha[0].no_i) in ligam else linha[0].no_i)]
+        onde, comprimentos = [0.0], {}
+        for b in linha:
+            nos.append(self._na_outra_ponta(b, nos[-1]))
+            comprimentos[b.id] = cm._comprimento(self.snap, b)  # noqa: SLF001
+            onde.append(onde[-1] + comprimentos[b.id])
+        ultimo, vaos = len(linha), []
+        for rigida in (RIGIDA, 0.0):                             # na dúvida de qual viga apoia qual, das duas maneiras: vale a pior
+            apoios = [k for k, no in enumerate(nos)
+                      if self._apoia_a_linha(no, linha[max(k - 1, 0)], linha[k] if 0 < k < ultimo else None, nas_telhas, rigida)]
+            vaos += [(a, b, a, b) for a, b in zip(apoios, apoios[1:])]
+            for apoio, ponta in ((apoios[0], 0), (apoios[-1], ultimo)) if apoios else ():      # sem apoio nenhum, segue a medida de cada trecho
+                if apoio != ponta and self._e_balanco(linha, nos, apoio, ponta):
+                    vaos.append((apoio, None, min(apoio, ponta), max(apoio, ponta)))
+        vaos = list(dict.fromkeys(vaos))
+        posicao = {b.id: k for k, b in enumerate(linha)}
+        for p in pecas:
+            k = posicao[p.barras[0].id]
+            for inicio, fim, a, b in vaos:
+                dentro = [q for q in range(len(p.barras)) if a <= k + q < b]
+                if dentro:
+                    p.vaos += (_Vao(self._estacao_no(linha[min(inicio, ultimo - 1)], nos[inicio]),
+                                    None if fim is None else self._estacao_no(linha[fim - 1], nos[fim]), onde[b] - onde[a],
+                                    onde[inicio] - onde[k], (p.x[dentro[0]], p.x[dentro[-1] + 1])),)
 
     def _comprimentos(self, p: _Peca, ident: str) -> None:
         if ident not in self.banzos_de_pilar:
@@ -1006,11 +1047,19 @@ def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: floa
 
     for c in raras:
         total = sum(f * w[n] for n, f in c.parcelas)
-        total, extras = total[:len(x)], total[len(x):]                            # depois das estações, os balanços e as da linha
-        casos = [(np.flatnonzero((x > a - 1e-6) & (x < b + 1e-6)), no_apoio, 2.0 * ate_a_ponta)
-                 for no_apoio, (_e, ate_a_ponta, (a, b)) in zip(extras, p.balancos)]
+        total, extras = total[:len(x)], total[len(x):]                            # depois das estações, as dos vãos e as da linha
+        casos = []
+        extras, da_linha = np.split(extras, [sum(1 + (v.fim is not None) for v in p.vaos)])
+        extras = iter(extras)
+        for v in p.vaos:
+            dentro = np.flatnonzero((x > v.trecho[0] - 1e-6) & (x < v.trecho[1] + 1e-6))
+            de_a = next(extras)
+            if v.fim is None:
+                casos.append((dentro, de_a, 2.0 * v.L))                           # Tabela B.1, nota a: o dobro no balanço
+            else:
+                casos.append((dentro, de_a + (next(extras) - de_a) * (x[dentro] - v.desde) / v.L, v.L))
         if p.linha:
-            casos += medidas(total, p.linha, extras[len(p.balancos):])
+            casos += medidas(total, p.linha, da_linha)
         if p.duvida or not p.linha:                                               # se a emenda estiver apoiada, vale o vão da peça
             casos += medidas(total)
         for onde, reta, L in casos:
@@ -1292,7 +1341,7 @@ class Verificador:
         if p.tipo in ("Pilar", *SEM_TRAVAR, *ALMA, bm.CORRENTE, bm.MAO) or not self.raras or secao(p.perfil).forma == "L":
             return
         ests, x, _bloco = self._estacoes[k]
-        ests = [*ests, *(e for e, *_ in p.balancos)]
+        ests = [*ests, *(e for v in p.vaos for e in (v.inicio, v.fim) if e)]
         if k not in self._w:
             self._w[k] = [(nome, w) for nome, para in self._direcoes(p) if (w := self._deslocamentos(k, p, ests, para)) is not None]
         limite = self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")

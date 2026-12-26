@@ -102,7 +102,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
     saida = []
     d = np.zeros((len(nos), 6)) if u is None or not escala else escala * u
     encontros, espessuras = c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
-    das_curvas = {tuple(sorted(e.chapas)) for e, _ar in encontros if e.quina or e.dobra}                 # `concordancia_3d` fecha estes cantos
+    das_curvas = {tuple(sorted(e.chapas)) for e, _ar in encontros if e.dobra}                 # `c3.recuar` abre o lugar da dobra
     recuos = _ate_a_face(g, nos, [np.unique(quads[peca == i]) for i in range(len(g.pecas))], das_curvas)
     for i, p in enumerate(g.pecas):
         q = quads[peca == i]

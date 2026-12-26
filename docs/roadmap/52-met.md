@@ -142,6 +142,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29d Viga na alma do pilar e viga em viga nas ligações do projeto e no 3D; vigas opostas de perfis ou níveis diferentes na mesma conta (D-3266)
 - [x] MET.29g Raio do canto do recorte da viga no 3D, na prancha (com a chamada das medidas do recorte) e no CNC, como arco (D-3263)
 - [x] MET.29h Nó de treliça nas ligações do projeto e no 3D: grupos dos nós iguais, normais do pórtico em cada barra e a chapa de nó com o mesmo detalhe calculado (D-3267)
+- [ ] MET.29j Dupla cantoneira no nó de treliça: diagonais, montantes e banzo, nas ligações do projeto, na macro «Chapa de nó» e no 3D (D-3268)
 - [ ] MET.29i Viga em perfil U na alma do pilar ou em outra viga, nas ligações do projeto e no 3D
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
@@ -182,4 +183,4 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   e caixões vazado nas pranchas. Pronto com ok visual
 - [ ] AS.4b Perfil I soldado de altura variável, em pilar e viga de pórtico
 - [ ] AS.4c Perfil curvo (calandrado)
-- [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados
+- [ ] AS.4d Dupla cantoneira: espaçadoras como peças (a chapa de nó é a MET.29j); compostos no Tekla; dois U laminados

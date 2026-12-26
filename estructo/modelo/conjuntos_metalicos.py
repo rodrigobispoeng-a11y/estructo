@@ -344,7 +344,9 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
         for k, (p, q) in enumerate(sorted(montantes.values()), 1):
             no_apoio = p[0] <= tr.TOL or p[0] >= vao - tr.TOL
             saida.por(f"{r}M{k}", ponto(p), ponto(q), v["montante_do_apoio" if no_apoio else "montante"], "Montante",
-                      (not (no_apoio and v["montante_apoio"] == ENGASTADO), True))
+                      (not (no_apoio and v["montante_apoio"] == ENGASTADO), True),
+                      ((1.0 if p[0] < vao / 2 else -1.0) * d[0], (1.0 if p[0] < vao / 2 else -1.0) * d[1], 0.0)
+                      if v["montante_do_apoio" if no_apoio else "montante"].startswith("2L") else None)          # as costas no plano da tesoura e os dois lados iguais
         for k, (p, q) in enumerate(sorted((t.nos[i], t.nos[j]) for papel, i, j in t.barras if papel == "Diagonal"), 1):
             saida.por(f"{r}D{k}", ponto(p), ponto(q), v["diagonal"], "Diagonal")
     return saida

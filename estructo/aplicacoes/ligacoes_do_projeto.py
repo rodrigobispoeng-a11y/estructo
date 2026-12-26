@@ -170,7 +170,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
 
 def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Barra, aco) -> tuple[dict, str]:
     x = lugares[0]
-    p = lt.sugerir(lt.TRELICA, None, apoio, diagonais=lp.diagonais(x.barras, [f"D{k}" for k in range(1, len(x.barras) + 1)], aco), apoio=x.apoio)
+    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, [f"D{k}" for k in range(1, len(x.barras) + 1)], aco)
     p.solda_mesa = p.solda_alma                               # o nó só tem uma solda; assim a tela devolve a mesma entrada
     p.casos, _outro = _casos(leitura, lugares, {})
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
@@ -379,7 +379,7 @@ def separar(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> list[lgp.Ligac
 
 def _perfis(x: lgp.LigacaoDeProjeto) -> tuple:
     if x.no == lgp.TRELICA:
-        return (x.entrada["pilar"]["perfil"], x.entrada["apoio"], *((b["perfil"], round(b["angulo"]), b["vira"], b["atras"]) for b in x.entrada["diagonais"]))
+        return (x.entrada["pilar"]["perfil"], x.entrada["apoio"], *((b["perfil"], b["pecas"], round(b["angulo"]), b["vira"], b["atras"]) for b in x.entrada["diagonais"]))
     return tuple((x.entrada.get(c) or {}).get("perfil") for c in (("pilar",) if x.no == lgp.BASE else ("viga",) if x.no == lgp.EMENDA else ("viga", "pilar")))
 
 
@@ -391,7 +391,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     if any(q is None or not q.calculavel for q in lugares):
         raise lm.LigacaoInvalida(f"{x.nome}: um dos nós não existe mais ou mudou de tipo. Separe-o ou apague a ligação")
     entrada, dois = copy.deepcopy(y.entrada), y.dois_detalhes
-    com_o_aco = lambda b, perfil: {**b, "perfil": perfil, "aco": lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)}  # noqa: E731
+    com_o_aco = lambda b, perfil: {**b, "perfil": lp.na_calculadora(perfil)[0], "aco": lp.aco_do_perfil(leitura.projeto, leitura.edificio, perfil)}  # noqa: E731
     if dois:
         dif = lados_do_modelo(y, lugares)
         if dif is None:
@@ -438,10 +438,13 @@ def _por_as_barras(entrada: dict, agora: lp.Lugar, com_o_aco) -> None:
         raise lm.LigacaoInvalida("o nó de treliça ganhou ou perdeu barras, ou passou a outra face do apoio: apague a ligação e crie de novo")
     novas = []
     for d, b in zip(antes, agora.barras):
-        perto = d["perfil"] == b.perfil and abs(d["angulo"] - b.angulo) <= lp.MESMO_ANGULO
-        novas.append({**com_o_aco(d, b.perfil), "angulo": d["angulo"] if perto else b.angulo, "vira": b.vira, "atras": b.atras,
-                      "gabarito": d["gabarito"] if d["perfil"] == b.perfil else None})
+        mesma = (d["perfil"], d["pecas"]) == (b.peca, b.pecas)
+        perto = mesma and abs(d["angulo"] - b.angulo) <= lp.MESMO_ANGULO
+        novas.append({**com_o_aco(d, b.perfil), "angulo": d["angulo"] if perto else b.angulo, "pecas": b.pecas, "vira": b.vira, "atras": b.atras,
+                      "gabarito": d["gabarito"] if mesma else None})
     entrada["diagonais"] = novas
+    if agora.entre_as_duas:
+        entrada["t_chapa"] = agora.entre_as_duas
 
 
 def lados_do_modelo(x: lgp.LigacaoDeProjeto, lugares: list[lp.Lugar]) -> lp.DoisLados | None:

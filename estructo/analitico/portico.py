@@ -1696,9 +1696,9 @@ class _Gerador:
             # D-1811 (OBRA-9, .RSX do TQS V22 em Modelo VI): lá a mesma V211 tem a mola P1 de lado; critério
             # `portico_p1_eixo_fora` (padrão: pelo modelo, VI com a P1, IV só o trecho rígido da D-1528)
             p1_fora = self.p1_eixo_fora()
-            mola_i = self.mola_p1(ea, eixo, rk, sa, mat) if flex and ea.tipo == "pilar" and not self.ligacao_de_aco(rk, ea) and not self.transicao(ea) \
+            mola_i = self.mola_p1(ea, eixo, rk, sa, mat, (pav, inst)) if flex and ea.tipo == "pilar" and not self.ligacao_de_aco(rk, ea) and not self.transicao(ea) \
                 and not self.no_apoio_na_planta(ea) and not ea.fundacao and (not ea.eixo_fora or p1_fora) else None
-            mola_j = self.mola_p1(eb, eixo, rk, sb, mat) if flex and eb.tipo == "pilar" and not self.ligacao_de_aco(rk, eb) and not self.transicao(eb) \
+            mola_j = self.mola_p1(eb, eixo, rk, sb, mat, (pav, inst)) if flex and eb.tipo == "pilar" and not self.ligacao_de_aco(rk, eb) and not self.transicao(eb) \
                 and not self.no_apoio_na_planta(eb) and not eb.fundacao and (not eb.eixo_fora or p1_fora) else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
@@ -2548,7 +2548,7 @@ class _Gerador:
             return getattr(self.ed, "modelo_estrutural", "IV") == "VI"
         return modo == 1
 
-    def mola_p1(self, est, eixo, viga, s, material_viga: str | None = None) -> ct.MolaLigacao:
+    def mola_p1(self, est, eixo, viga, s, material_viga: str | None = None, andar: tuple = ()) -> ct.MolaLigacao:
         """S.3f (P1; CT-D1, rodadas D1-0 e D1-1 no TQS V26.8.42, campos da barra de ponta no .POR; D-183, D-188): a
         ligação viga–pilar flexibilizada é um trecho de 0,10 m na ponta da viga com a inércia à flexão vertical
             I = 0,75·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL·(E_grelha/E_pórtico),
@@ -2602,6 +2602,7 @@ class _Gerador:
         soma = sum(1.0 / L for L in lances if L > pg.TOL)
         if soma <= 0.0:
             return sem
+        soma = self._soma_no_pavimento_repetido(nos_pilar, self.xyz(no_p1)[2], andar) or soma
         capo = max(u for u, _w in locais) - min(u for u, _w in locais)
         lapo = max(w for _u, w in locais) - min(w for _u, w in locais)
         if inclinada is not None and self.p("portico_p1_inclinada_corda_eixo") >= 0.5:
@@ -2664,6 +2665,20 @@ class _Gerador:
                                                   default=0.0), self.p)
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia,
                               fator_torcao=self.p("portico_p1_fator_torcao"))         # D-188, 29/11/2026
+
+    def _soma_no_pavimento_repetido(self, nos_pilar: set, z: float, andar: tuple) -> float:
+        """D-3942 (FOR0004MSE.GRE da EST-SONDA-ESCADA-R2, TQS V26.8, Tipo × 2 que é o último pavimento): no Modelo VI a P1 da viga
+        vem do superelemento da planta, um só para as repetições, e tem o Σ(1/Lᵢ) da grelha dela: o pé-direito do tipo dos dois
+        lados (D-183), também na última repetição, onde o pilar morre (D-2591). I = 2,813·10⁻⁴ m⁴ nos dois andares (30 × 30, C50,
+        h = 3,40 m), o dobro do Σ = 1/h do último. 0 fora desse caso (vale a soma dos lances)."""
+        if not andar or getattr(self.ed, "modelo_estrutural", "IV") != "VI" or getattr(andar[0], "repeticoes", 1) <= 1:
+            return 0.0
+        pav, inst = andar
+        meios = [(self.xyz(b.no_i)[2] + self.xyz(b.no_j)[2]) / 2.0 for b in self.barras
+                 if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"]
+        abaixo, acima = any(m < z for m in meios), any(m > z for m in meios)
+        continua = acima or (abaixo and inst.indice > 1)
+        return (abaixo + continua) / float(pav.pe_direito)
 
     def ligacao_de_aco(self, viga, est) -> bool:
         """MET.20b2 (D-3072): a viga ou o pilar é de aço: a barra vai até o eixo do pilar, sem os trechos do concreto."""

@@ -569,8 +569,10 @@ def _torcoes(contas: list[_Conta], leitor: _Leitor, devolve: bool = False) -> di
         for n, r in zip(c.nos, c.contas, strict=True):
             if n.trecho is not None and (n.trecho.barras or n.trecho.solta) and st.NA_TERCA not in r:
                 chapa = _chapa(n, c.opcao[0], leitor.folga, c.opcao[1])
-                m = n.trecho.sentido * st.torque(chapa, n.pontas, n.forcas[:combinacoes, :, 0], n.forcas[:combinacoes, :, 2], n.trecho.centro,
-                                                  n.trecho.ate_o_eixo)
+                # a força ao longo da terça pode sair na mesa ou no eixo da viga: as combinações se repetem com os dois braços
+                m = n.trecho.sentido * np.concatenate([
+                    st.torque(chapa, n.pontas, n.forcas[:combinacoes, :, 0], n.forcas[:combinacoes, :, 2], n.trecho.centro, ate)
+                    for ate in (n.trecho.ate_o_eixo, 0.0)])
                 if np.abs(m).max() > 1e-3:
                     trechos[(n.trecho.barras, n.trecho.solta)].append((n, r, m))
     for (barras, solta), quais in trechos.items():
@@ -618,7 +620,7 @@ def _da_torcao(barras: tuple[str, ...], solta: str, quais, leitor: _Leitor) -> V
         passos += [Passo("Bimomento", float(r.esforcos.bimomento[k]), "kN·m²"), Passo("Tensão normal do empenamento", float(r.normal[k]), "MPa"),
                    Passo("Tensão de cisalhamento", float(r.cortante[k]), "MPa")]
     uso = float(r.aproveitamento[k])
-    return Verificacao(TORCAO, uso, 1.0, "", uso, leitor.nomes[k], f"Torção em {nome}", None, "8800, 5.5.2", tuple(passos))
+    return Verificacao(TORCAO, uso, 1.0, "", uso, leitor.nomes[k % len(leitor.nomes)], f"Torção em {nome}", None, "8800, 5.5.2", tuple(passos))
 
 
 def _na_parede(s):

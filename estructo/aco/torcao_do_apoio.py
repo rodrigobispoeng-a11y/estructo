@@ -1,7 +1,7 @@
 """MET.9t: a torção que a chapa do suporte leva à viga, ao banzo ou ao pilar quando a terça não a segura (D-3777). Sem Qt.
 
-A barra é presa contra o giro em garfos, nas pontas do trecho, livres para empenar; no balanço, também com o empenamento impedido
-no ponto fixo. Cada suporte entra com um momento concentrado; a torção se divide entre a de Saint-Venant e a de empenamento (Vlasov). Na seção aberta, as tensões se somam ao que a barra já usa (NBR 8800, 5.5.2.3); no tubo, 5.5.2.1 e 5.5.2.2.
+A barra é presa contra o giro em garfos, nas pontas do trecho, livres para empenar ou não, o que for pior,
+porque ela pode continuar do outro lado. Cada suporte entra com um momento concentrado; a torção se divide entre a de Saint-Venant e a de empenamento (Vlasov). Na seção aberta, as tensões se somam ao que a barra já usa (NBR 8800, 5.5.2.3); no tubo, 5.5.2.1 e 5.5.2.2.
 
 Medidas em m, forças em kN, tensões em MPa.
 """
@@ -43,41 +43,69 @@ class Verificada:
 
 def esforcos(comprimento: float, onde, momentos, gj: float, eiw: float, solta: str = "") -> Esforcos:
     """`onde`: m do começo do trecho a cada suporte; `momentos`: combinação × suporte (kN·m); `gj` em kN·m² e `eiw` em kN·m⁴ (zero: não empena).
-    `solta`: "i" ou "j", a ponta livre para girar; a outra leva tudo, e nela vale o pior entre empenar livre e não empenar, porque a barra continua."""
+    `solta`: "i" ou "j", a ponta livre para girar; a outra leva tudo. Em cada ponto fixo vale o pior entre empenar livre e não empenar, porque a barra
+    pode continuar do outro lado."""
     onde, momentos = np.asarray(onde, float), np.atleast_2d(np.asarray(momentos, float))
     L = comprimento
     if solta == "i":                                                # sempre a partir do ponto fixo
         onde, solta = L - onde, "j"
     k = math.sqrt(gj / eiw) if eiw else 0.0
     total, puro, empena, bi = (np.zeros(len(momentos)) for _ in range(4))
+    presos = _nos_fixos(k, onde, momentos, L, bool(solta)) if eiw else [(0.0, 0.0, 0.0)]
     for a, b in itertools.pairwise(sorted({0.0, L, *map(float, onde)})):
         if b - a < 1e-9:
             continue
         antes = onde >= b - 1e-9                                    # o trecho está antes do suporte
-        mt = momentos @ (np.where(antes, 1.0, 0.0) if solta else np.where(antes, L - onde, -onde) / L)
-        total = np.maximum(total, np.abs(mt))
+        mt = momentos @ _total(antes, onde, L, bool(solta))
         for x in np.linspace(a, b, POR_TRECHO + 1):
-            for bimomento, mw in _empenamento(k, x, onde, antes, L, bool(solta)) if eiw else ((None, 0.0 * onde),):
-                w = momentos @ mw
-                puro, empena = np.maximum(puro, np.abs(mt - w)), np.maximum(empena, np.abs(w))
-                if bimomento is not None:
-                    bi = np.maximum(bi, np.abs(momentos @ bimomento))
+            livre = [momentos @ q for q in _empenamento(k, x, onde, antes, L)] if eiw else [np.zeros_like(mt)] * 2
+            for no_i, no_j, mais in presos:
+                bim, mw = livre
+                if eiw:
+                    (bi_i, dbi_i), (bi_j, dbi_j) = (_apaga(k, q, L) for q in (x, L - x))
+                    bim, mw = bim + no_i * bi_i + no_j * bi_j, mw + no_i * dbi_i - no_j * dbi_j
+                m = mt + mais
+                total, puro, empena, bi = (np.maximum(q, np.abs(v)) for q, v in ((total, m), (puro, m - mw), (empena, mw), (bi, bim)))
     return Esforcos(total, puro, empena, bi)
 
 
-def _empenamento(k: float, x: float, onde, antes, L: float, em_balanco: bool):
-    """(bimomento, momento de empenamento) em `x` de um momento unitário em cada suporte: com as pontas livres para empenar e, no balanço, com o
-    empenamento impedido no ponto fixo, x = 0. Equação B″ − k²B = 0 entre as cargas, com GJ·φ′ contínuo nelas."""
+def _total(antes, onde, L: float, em_balanco: bool) -> np.ndarray:
+    """O momento de torção de um unitário em cada suporte, com as pontas livres para empenar."""
+    return np.where(antes, 1.0, 0.0) if em_balanco else np.where(antes, L - onde, -onde) / L
+
+
+def _empenamento(k: float, x: float, onde, antes, L: float) -> tuple[np.ndarray, np.ndarray]:
+    """(bimomento, momento de empenamento) em `x` de um momento unitário em cada suporte, com as pontas livres para empenar: B″ − k²B = 0 entre eles."""
     perto, longe = np.where(antes, x, L - x), np.where(antes, L - onde, onde)
-    livre = _razao(k, longe, perto, L) / k, np.where(antes, 1.0, -1.0) * _razao(k, longe, perto, L, derivada=True)
-    if not em_balanco:
-        return (livre,)
-    cosh = 1 + math.exp(-2 * k * L)
-    no_fixo = (1 - math.exp(-2 * k * L) - np.exp(-k * onde) + np.exp(-k * (2 * L - onde))) / cosh              # k·B em x = 0
-    # B em x a partir do valor no ponto fixo: a parte que se apaga até a ponta mais a solução livre
-    apaga = (math.exp(-k * x) - math.exp(-k * (2 * L - x))) / (1 - math.exp(-2 * k * L))
-    decai = -(math.exp(-k * x) + math.exp(-k * (2 * L - x))) / (1 - math.exp(-2 * k * L))
-    return livre, (livre[0] - no_fixo * apaga / k, livre[1] - no_fixo * decai)
+    return _razao(k, longe, perto, L) / k, np.where(antes, 1.0, -1.0) * _razao(k, longe, perto, L, derivada=True)
+
+
+def _apaga(k: float, x: float, L: float) -> tuple[float, float]:
+    """senh(k(L − x))/senh(kL), o bimomento em `x` de um unitário na ponta, e a derivada dele."""
+    perto, longe, base = math.exp(-k * x), math.exp(-k * (2 * L - x)), 1 - math.exp(-2 * k * L)
+    return (perto - longe) / base, -k * (perto + longe) / base
+
+
+def _nos_fixos(k: float, onde, momentos, L: float, em_balanco: bool) -> list[tuple]:
+    """[(bimomento na ponta 0, na ponta L, o que muda no momento de torção)] por combinação: pontas livres para empenar e cada arranjo das que não empenam.
+    Nelas φ′ = 0, isto é, a torção pura se anula; entre dois garfos, o giro é o mesmo nas duas pontas, e o momento de torção muda (B(L) − B(0))/L."""
+    def puro(x: float) -> np.ndarray:
+        antes = np.full(len(onde), x == 0.0)
+        return momentos @ (_total(antes, onde, L, em_balanco) - _empenamento(k, x, onde, antes, L)[1])
+    zero, r = np.zeros(len(momentos)), 0.0 if em_balanco else 1 / L
+    perto, longe = -_apaga(k, 0.0, L)[1], -_apaga(k, L, L)[1]                         # k·cotgh(kL) e k/senh(kL)
+    g0 = puro(0.0)
+    saida = [(zero, zero, zero)]
+    x0 = -g0 / (perto - r)
+    saida.append((x0, zero, -x0 * r))
+    if em_balanco:
+        return saida
+    gl = puro(L)
+    xl = gl / (perto - r)
+    saida.append((zero, xl, xl * r))
+    x0, xl = np.linalg.solve([[perto - r, r - longe], [longe - r, r - perto]], [-g0, -gl])
+    saida.append((x0, xl, (xl - x0) * r))
+    return saida
 
 
 def _razao(k: float, longe, perto, L: float, derivada: bool = False) -> np.ndarray:

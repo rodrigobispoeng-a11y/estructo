@@ -22,34 +22,25 @@ U = "U 200 × 75 × 3,00"
 
 
 # --- a barra em torção ------------------------------------------------------------------------------------------------
-def test_momento_no_meio_entre_garfos():
-    """GJ = 4, EIw = 1 (k = 2), L = 3, T = 1: B = T/(2k)·tgh(kL/2); no garfo o de empenamento é T/2/cosh(kL/2) e o puro, o resto; no meio, o de empenamento é T/2."""
+def _no_meio(t, k, L):
+    """(bimomento, torção total) de `t` no meio do vão, o pior. Livre para empenar: t/(2k)·tgh(kL/2). Com um ponto fixo sem empenar, o bimomento nele anula a
+    torção pura, t/2·(1 − 1/cosh(kL/2)), contra k·cotgh(kL) − 1/L, e a torção total dali cresce dele dividido por L."""
+    no_fixo = t / 2 * (1 - 1 / math.cosh(k * L / 2)) / (k / math.tanh(k * L) - 1 / L)
+    return max(t / (2 * k) * math.tanh(k * L / 2), no_fixo), t / 2 + no_fixo / L
+
+
+def test_momento_no_meio():
+    """GJ = 4, EIw = 1 (k = 2), L = 3, T = 1; a torção de empenamento é a total no ponto que não empena."""
     q = ta.esforcos(3.0, [1.5], [[1.0]], 4.0, 1.0)
-    assert q.bimomento[0] == pytest.approx(math.tanh(3.0) / 4)
-    assert (q.total[0], q.empena[0]) == pytest.approx((0.5, 0.5))
-    assert q.puro[0] == pytest.approx(0.5 - 0.5 / math.cosh(3.0))
-
-
-def test_dois_momentos_contra_diferencas_finitas():
-    """EIw·φ⁗ − GJ·φ″ = t em 1200 trechos, com φ = φ″ = 0 nas pontas."""
-    L, gj, eiw, n = 4.0, 3.0, 2.0, 1200
-    d, onde, m = L / n, (1.0, 2.5), (1.0, -0.6)
-    b2 = np.zeros(n + 1)                                       # B″ − k²B = −t
-    for a, t in zip(onde, m, strict=True):
-        b2[round(a / d)] -= t / d
-    matriz = np.eye(n - 1) * (-2 / d ** 2 - gj / eiw) + (np.eye(n - 1, k=1) + np.eye(n - 1, k=-1)) / d ** 2
-    b = np.linalg.solve(matriz, b2[1:-1])
-    q = ta.esforcos(L, onde, [m], gj, eiw)
-    assert q.bimomento[0] == pytest.approx(np.abs(b).max(), rel=2e-3)
-    assert q.total[0] == pytest.approx(max(abs(0.75 - 0.6 * 0.375), abs(-0.25 - 0.225), abs(-0.25 + 0.375)))
-    assert q.empena[0] == pytest.approx(np.abs(np.diff(np.concatenate([[0.0], b, [0.0]]))).max() / d, rel=5e-3)
+    assert _no_meio(1.0, 2.0, 3.0) == pytest.approx((0.27020, 0.59007), rel=1e-4)
+    assert (q.bimomento[0], q.total[0]) == pytest.approx(_no_meio(1.0, 2.0, 3.0)) and q.empena[0] == pytest.approx(q.total[0])
 
 
 def test_ponta_livre_leva_tudo_ao_outro_lado():
     q = ta.esforcos(3.0, [1.0, 2.0], [[1.0, 0.5]], 4.0, 1.0, "j")
     assert q.total[0] == pytest.approx(1.5)
     assert ta.esforcos(3.0, [1.0, 2.0], [[1.0, 0.5]], 4.0, 1.0, "i").total[0] == pytest.approx(1.5)
-    assert ta.esforcos(500.0, [250.0], [[1.0]], 4.0, 1.0).bimomento[0] == pytest.approx(0.25)         # comprida: T/(2k), sem estourar
+    assert ta.esforcos(500.0, [250.0], [[1.0]], 4.0, 1.0).bimomento[0] == pytest.approx(0.25, rel=2e-3)         # comprida: T/(2k), sem estourar
 
 
 def _por_elementos(L, onde, m, gj, ei, presos, n=400):
@@ -67,16 +58,32 @@ def _por_elementos(L, onde, m, gj, ei, presos, n=400):
     return max(np.abs((kb @ u[2 * i:2 * i + 4])[[1, 3]]).max() for i in range(n)), gj * np.abs(u[1::2]).max()
 
 
+@pytest.mark.parametrize("gj", [0.05, 3.0, 40.0])
 @pytest.mark.parametrize("m", [(1.0, 1.0), (1.0, -1.0), (0.3, 1.0)])
-def test_por_elementos_finitos(m):
-    """Entre garfos, também com momentos opostos, em que a torção pura é maior no meio; e no balanço, o pior entre empenar livre e não empenar no fixo."""
-    L, gj, ei, onde = 4.0, 3.0, 2.0, (1.0, 3.0)
+def test_por_elementos_finitos(m, gj):
+    """O pior entre empenar livre e não empenar em cada ponto fixo, também com momentos opostos, em que a torção pura é maior no meio."""
+    L, ei, onde = 4.0, 2.0, (1.0, 3.0)
     q = ta.esforcos(L, onde, [m], gj, ei)
-    assert (q.bimomento[0], q.puro[0]) == pytest.approx(_por_elementos(L, onde, m, gj, ei, (0, 800)), rel=1e-3)
+    pior = np.max([_por_elementos(L, onde, m, gj, ei, (0, 800, *mais)) for mais in ((), (1,), (801,), (1, 801))], axis=0)
+    assert (q.bimomento[0], q.puro[0]) == pytest.approx(tuple(pior), rel=5e-3)
     pior = np.max([_por_elementos(L, onde, m, gj, ei, presos) for presos in ((0,), (0, 1))], axis=0)
     for lugares, solta in ((onde, "j"), ([L - x for x in onde], "i")):
         q = ta.esforcos(L, lugares, [m], gj, ei, solta)
-        assert (q.bimomento[0], q.puro[0]) == pytest.approx(tuple(pior), rel=1e-3)
+        assert (q.bimomento[0], q.puro[0]) == pytest.approx(tuple(pior), rel=5e-3)
+
+
+@pytest.mark.parametrize(("gj", "m"), [(0.5, (1.0, 1.0, 1.0)), (6.0, (1.0, 1.0, 1.0)), (6.0, (1.0, 0.2, -0.5))])
+def test_dois_vaos_continuos(gj, m):
+    """Viga que passa pelo pilar: a conta de cada vão sozinho cobre a da viga inteira, com vãos iguais e momentos iguais no próprio valor."""
+    onde, L = (1.0, 2.0, 3.0), 4.0
+    segundo = tuple(0.6 * x for x in m)
+    q = ta.esforcos(L, onde, [m], gj, 2.0)
+    inteira = _por_elementos(2 * L, (*onde, *(2 * L - x for x in onde)), (*m, *segundo), gj, 2.0, (0, 400, 800))
+    assert inteira[0] <= q.bimomento[0] * 1.002 and inteira[1] <= q.puro[0] * 1.02
+    # espelhada com o sentido trocado, o meio não empena
+    igual = _por_elementos(2 * L, (*onde, *(2 * L - x for x in onde)), (*m, *(-x for x in m)), gj, 2.0, (0, 400, 800))
+    outra = _por_elementos(2 * L, (*onde, *(2 * L - x for x in onde)), (*m, *m), gj, 2.0, (0, 400, 800))
+    assert max(igual[0], outra[0]) <= q.bimomento[0] * 1.002
 
 
 def test_na_ponta_do_balanco():
@@ -109,13 +116,13 @@ def test_soma_no_perfil_aberto():
     """W 200 × 15,0 de 3 m com 0,1 kN·m no meio: σ = B·ω/Cw e τ = Mt·tf/J + Mw·S/(t·Cw), somados ao que a viga já usa."""
     s, a = secao("W 200 × 15,0"), aco("ASTM A572 Gr. 50")
     k = math.sqrt(77.0 * s.j / (200.0 * s.cw))
-    b = 0.1 / (2 * k) * math.tanh(1.5 * k)
+    b, total = _no_meio(0.1, k, 3.0)
     r = ta.verificar(s, a, 3.0, [1.5], [[0.1]], 0.4, 0.1)
     sigma = b * 4870e-6 / s.cw / 1000
     assert r.normal[0] == pytest.approx(sigma, rel=1e-6)
     assert r.aproveitamento[0] == pytest.approx(0.4 + sigma / (345 / 1.1), rel=1e-6)
-    puro, empena = 0.05 - 0.05 / math.cosh(1.5 * k), 0.05
-    assert r.cortante[0] == pytest.approx((puro * 0.0052 / s.j + empena * 121750e-9 / s.cw) / 1000, rel=1e-6)
+    puro = max(_por_elementos(3.0, (1.5,), (0.1,), 77e6 * s.j, 200e6 * s.cw, p)[1] for p in ((0, 800), (0, 1, 800), (0, 1, 800, 801)))
+    assert r.cortante[0] == pytest.approx((puro * 0.0052 / s.j + total * 121750e-9 / s.cw) / 1000, rel=0.02)
 
 
 def test_tubo_pela_norma():
@@ -212,7 +219,7 @@ def _acha(suportes, nome):
 
 
 def test_torcao_do_u_entre_os_pilares():
-    """Terça com um parafuso no meio de 6 m: T = R·(b/2 + distância das costas da alma ao centro de cisalhamento), metade para cada pilar, e o bimomento da
+    """Terça com um parafuso no meio de 6 m: T = R·(b/2 + distância das costas da alma ao centro de cisalhamento), com a torção e o bimomento da
     solução fechada. A tensão se soma ao que a viga já usa."""
     v, nos, feitos = _suportes(*_portico())
     s = secao(U)
@@ -224,8 +231,8 @@ def test_torcao_do_u_entre_os_pilares():
     i = nos[0].nomes.index(q.combinacao)
     t = float(nos[0].forcas[i, 0, 0]) * (s.b / 2 - s.xg - s.x0)
     k = math.sqrt(77.0 * s.j / (200.0 * s.cw))
-    bi = t / (2 * k) * math.tanh(3 * k)
-    assert valor["Torção"] == pytest.approx(t / 2, rel=0.01) and valor["Bimomento"] == pytest.approx(bi, rel=0.01)
+    bi, total = _no_meio(t, k, 6.0)
+    assert valor["Torção"] == pytest.approx(total, rel=0.01) and valor["Bimomento"] == pytest.approx(bi, rel=0.01)
     das_vigas = [x for x in (v.peca(j) for j in range(len(v.pecas))) if x.tipo == "Viga de cobertura"]
     assert valor["Aproveitamento sem a torção"] == pytest.approx(max(sd._uso(x.verificacoes) for x in das_vigas), rel=1e-6)
     aco_ = v._aco_do(U)
@@ -280,3 +287,10 @@ def test_sem_ter_onde_se_prender_avisa():
     assert any("não há onde a viga se prenda" in a for s in feitos for a in s.avisos)
     _criterio(p, "metalicas_terca_parafusos_suporte", 2.0)
     assert not any("torção" in a for s in _suportes(p, e)[2] for a in s.avisos)
+
+
+def test_pilar_que_nasce_na_viga_nao_a_prende():
+    p, e = _portico()
+    for y in (0.0, 5.0):
+        _b(e, (2.0, y, 4.0), (2.0, y, 5.0), perfil="HP 250 × 62,0", funcao=bm.PILAR)
+    assert [n.trecho.comprimento for n in _suportes(p, e)[1]] == pytest.approx([6.0, 6.0])

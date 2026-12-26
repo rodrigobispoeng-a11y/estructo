@@ -4443,7 +4443,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
+            niveis = diferenca.niveis
             diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))          # MET.21h: os grupos de perfis; MET.28: as ligações das peças mudadas
+            if diferenca.niveis != niveis:            # AS.2d: quem ajusta monta a diferença de novo
+                from dataclasses import replace
+                diferenca = replace(diferenca, niveis=niveis)
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4513,13 +4517,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)
         self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
-        if shiboken6.isValid(self.vista_principal):
-            self.vista_principal.aplicar_diferenca(diferenca)
-        for janela in self.janelas_3d:
-            if shiboken6.isValid(janela):
-                janela.vista.aplicar(diferenca)
-        for janela in self.vistas_de_trabalho:
-            janela.aplicar(diferenca)
+        if diferenca.niveis:                         # AS.2d: os pavimentos mudaram junto: tudo se monta de novo, como em Dados do edifício
+            self._referencial_nas_plantas()
+            self._recarregar_3d(None)
+        else:
+            if shiboken6.isValid(self.vista_principal):
+                self.vista_principal.aplicar_diferenca(diferenca)
+            for janela in self.janelas_3d:
+                if shiboken6.isValid(janela):
+                    janela.vista.aplicar(diferenca)
+            for janela in self.vistas_de_trabalho:
+                janela.aplicar(diferenca)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.recarregar()
         for i in range(1, self.abas_centrais.count()):

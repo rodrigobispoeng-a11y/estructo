@@ -176,6 +176,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Pronto; ok visual de 26/12/2026
 - [x] AS.2c Nomes dos nós, das bases e das torres conferidos com IFC de obra, e aviso do detalhe típico quando só a espessura de uma chapa muda (D-3495 e
   D-3496). Pronto; ok visual de 26/12/2026
+- [x] AS.2d IFC revisado atualiza o edifício: as peças que continuam ficam com a marca, os nomes, os desenhos e as cargas; a janela mostra o que mudou (D-3970 a
+  D-3973). Pronto; ok visual de 26/12/2026
+- [x] AS.2e IFC exportado do Advance Steel: perfis extrudados com cortes e aberturas, marca do campo `Reference`, e leitura em menos de um minuto (D-3974 a D-3976)
 
 **H. Segunda entrega**
 

@@ -1,6 +1,6 @@
 ## 26/12/2026 — Junção do nó de treliça (MET.29h a 29k) com as chapas de nó (MET.22b a 22b5)
 
-Ramo `claude/met-22b6-juncao-no-de-trelica`: a pilha #2490, #2505 e #2514 com a #2504, #2534 e #2543. Só resolve os conflitos das duas; não traz função nova.
+Ramo `claude/juncao-no-de-trelica-e-chapas-de-no`: a pilha #2490, #2505 e #2514 com a #2504, #2534 e #2543. Só resolve os conflitos das duas; não traz função nova.
 
 - **Uma conta só para o corte da barra:** `_Montador._pedacos` e `_cortado` (`aco/fabricacao.py`) cortam a barra solta, a viga inclinada e a barra
   da treliça, pela ligação do modelo ou pela típica. `Trelica.cortadas` traz todas as barras.

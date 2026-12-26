@@ -52,8 +52,8 @@ def test_tubo_para_acima_da_chapa_de_base():
         assert math.dist(b.eixo, b.inicio) == pytest.approx(240, abs=0.1)
         contorno = tuple((1000 * x, 1000 * y) for x, y in c.contorno)
         assert min(c.ponto(x, y)[2] for x, y in c.contorno) == pytest.approx(0.075, abs=1e-5)
-        assert {i for i, _s in vc._apoios(n, contorno)} == {n.apoios[0][0], gl.NA_BASE}
-        pe = [s for i, s in vc._apoios(n, contorno) if i == gl.NA_BASE][0]                            # da alma, a 3,8, até 10 mm da borda, a 195
+        assert {i for i, _s in vc.apoios_da_chapa(n, contorno)} == {n.apoios[0][0], gl.NA_BASE}
+        pe = [s for i, s in vc.apoios_da_chapa(n, contorno) if i == gl.NA_BASE][0]                            # da alma, a 3,8, até 10 mm da borda, a 195
         assert math.dist(*pe) == pytest.approx(185 - 3.8, abs=0.1)
 
 
@@ -127,7 +127,7 @@ def test_diagonal_rasa_so_conta_a_solda_em_cima_da_chapa_de_base(sobe):
     ident = _refazer(e, "TC 88,90 × 3,00", (0.0, 0.0, 0.0), (6.0, 0.0, sobe))
     nos = [x for x in _do_pe(fb.nos_da_fabricacao(e, p.criterios)) if x[1].barras[0].ident == ident]
     (_f, n, c), = nos
-    onde = vc._apoios(n, tuple((1000 * x, 1000 * y) for x, y in c.contorno))
+    onde = vc.apoios_da_chapa(n, tuple((1000 * x, 1000 * y) for x, y in c.contorno))
     assert sum(math.dist(*s) for i, s in onde if i == gl.NA_BASE) == pytest.approx(181.2, abs=0.2)
 
 

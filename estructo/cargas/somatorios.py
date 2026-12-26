@@ -37,6 +37,7 @@ from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
+from estructo.cargas import guarda_corpos
 from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
@@ -164,9 +165,14 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
                                   f"peso próprio do perfil que chega à cota {inst.cota:g} m", PESO_DO_ACO, v, PESO_DO_ACO * v))
     if ocorrencia == 1:                                                                  # MET.20c2: a barra é do edifício
+        from estructo.modelo.barras_metalicas import GUARDA_CORPO
+        dos_guarda_corpos = guarda_corpos.pesos(edificio)                                # AS.5
         for barra in edificio.barras_metalicas:
-            if pavimento_da_barra(edificio, barra) == pavimento_id:
+            if barra.funcao != GUARDA_CORPO and pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)
+                _guarda_corpo(barra, dos_guarda_corpos, s)
+        for viga in pav.vigas:
+            _guarda_corpo(viga, dos_guarda_corpos, s)
         for no in edificio.nos_metalicos:                                                # MET.20g
             if pavimento_da_cota(edificio, no.ponto[2]) == pavimento_id:
                 for c in no.cargas:
@@ -292,6 +298,11 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
     _piscinas(projeto, edificio, pav, s)
     _marcar_casos(edificio, s)
     return s
+
+
+def _guarda_corpo(apoio, pesos: dict[str, float], s: Somatorio) -> None:
+    if q := pesos.get(apoio.id):
+        s.parcelas.append(Parcela("Permanente", apoio.id, apoio.nome, "peso do guarda-corpo", q, 1.0, q))
 
 
 def _barra_metalica(barra, s: Somatorio) -> None:

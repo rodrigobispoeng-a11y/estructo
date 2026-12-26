@@ -158,7 +158,9 @@ def assinatura_edificio(edificio, criterios=()) -> str:
     from estructo.modelo.pre_moldado import criterios_lidos, sem_dados_inativos
     dados = sem_dados_inativos(_sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "familias_consolo", "id"))
     crit = sorted((asdict(c) for c in criterios_lidos(edificio, criterios)), key=lambda d: d["id"])
-    return _resumo([dados, sorted(p.id for p in edificio.pilares), crit])
+    from estructo.cargas.guarda_corpos import lidas_pelo_calculo
+    macros = lidas_pelo_calculo(edificio)                                # AS.5: só a escada e o guarda-corpo de aço
+    return _resumo([dados, sorted(p.id for p in edificio.pilares), crit, *([macros] if macros else [])])
 
 
 def assinaturas(edificio, criterios=()) -> dict[str, str]:

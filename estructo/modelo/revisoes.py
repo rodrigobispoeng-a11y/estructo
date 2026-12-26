@@ -98,10 +98,14 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     return _numeros(dados)
 
 
-def conteudo(projeto, edificio) -> dict:
+def conteudo(projeto, edificio, inteiro=None) -> dict:
+    """`inteiro`: o edifício, quando `edificio` já é a cópia sem a documentação (`calcular_hash`)."""
+    from estructo.cargas.guarda_corpos import lidas_pelo_calculo
+    macros = lidas_pelo_calculo(inteiro or edificio)                     # AS.5
     criterios = sorted((asdict(c) for c in projeto.criterios),
                        key=lambda c: (c["escopo"], c["alvo"], c["chave"], c["id"]))
-    return _canonico({"edificio": asdict(edificio), "criterios": criterios, "norma": projeto.norma})
+    return _canonico({"edificio": asdict(edificio), "criterios": criterios, "norma": projeto.norma,
+                      **({"macros_no_calculo": macros} if macros else {})})
 
 
 def calcular_hash(projeto, edificio) -> str:
@@ -114,7 +118,7 @@ def calcular_hash(projeto, edificio) -> str:
     for chave in FORA_DA_ASSINATURA:
         if hasattr(leve, chave):
             setattr(leve, chave, None)
-    texto = json.dumps(_sem_revisao(conteudo(projeto, leve), copiar=False), sort_keys=True, ensure_ascii=False,
+    texto = json.dumps(_sem_revisao(conteudo(projeto, leve, edificio), copiar=False), sort_keys=True, ensure_ascii=False,
                        separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
 

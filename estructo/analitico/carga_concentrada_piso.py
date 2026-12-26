@@ -22,7 +22,7 @@ from estructo.modelo import produtos_fechamento as pr
 NAS_PONTAS = 0.05                # m da ponta da peça à carga mais próxima dela
 ENTRE = 1.0                      # m, no máximo, entre duas posições; um número par de partes, quatro ou mais, para uma cair no meio
 ESTACOES = 8                     # por barra, na verificação dos perfis
-NO_PILAR = 0.30                  # m do eixo do pilar ao da viga que passa por ele
+NO_PILAR = 0.30                  # m da ponta da viga: mais perto que isto, o apoio é o da ponta
 MOTIVO = "carga_concentrada_piso"
 
 
@@ -62,18 +62,21 @@ def _ao_longo(x0: float, x1: float) -> list[float]:
 
 def _apoios_do_meio(edificio, a, eixo) -> list[float]:
     """m, no eixo da viga `a`, dos pilares e das outras vigas que ela cruza: junto deles, de cada lado, a cortante e a reação são as maiores."""
-    from shapely.geometry import LineString, Point
+    from shapely.geometry import LineString, Polygon
+
+    from estructo.geometria.solidos import caixa_do_pilar
     if a.tipo != "Viga":
         return []
     linha = LineString([q[:2] for q in eixo])
-    saida = [linha.project(Point(q.x, q.y)) for q in edificio.pilares if linha.distance(Point(q.x, q.y)) < NO_PILAR]
+    secoes = [Polygon([c[:2] for c in caixa_do_pilar(q, lance)]) for q in edificio.pilares for lance in q.lances]        # o pilar pode se inserir pelo canto
+    saida = [linha.project(s.centroid) for s in secoes if linha.intersects(s)]
     for v in next(p for p in edificio.pavimentos if p.id == a.pavimento_id).vigas:
         outra = LineString([q[:2] for q in v.pontos]) if v.id != a.id and len(v.pontos) > 1 else None
         if outra is None or not linha.crosses(outra):
             continue
         cruzam = linha.intersection(outra)
         saida += [linha.project(q) for q in getattr(cruzam, "geoms", [cruzam]) if q.geom_type == "Point" and NO_PILAR < outra.project(q) < outra.length - NO_PILAR]
-    return [s for s in saida if NO_PILAR < s < linha.length - NO_PILAR]
+    return [s for s in {round(s, 4) for s in saida} if NO_PILAR < s < linha.length - NO_PILAR]
 
 
 def posicoes(edificio) -> list[Posicao]:

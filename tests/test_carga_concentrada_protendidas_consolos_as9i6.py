@@ -102,21 +102,33 @@ def test_calculadora_recebe_a_forca(casos):
     assert (a.vq - b.vq).max() == pytest.approx(P, rel=0.05)
 
 
-def test_o_nome_da_combinacao_acha_a_parcela_da_laje():
-    laje = {"ELU1": 3.0, "ELU10": 7.0}
-    assert [cdm._da_combinacao(laje, n) for n in (                                                         # noqa: SLF001
-        "ELU1", "ELU1 (VTN) com carga concentrada em V1 a 2,00 m (ocorrência 2)", "ELU10 com carga concentrada em V1 a 2,00 m", "ELU2")] == [3.0, 3.0, 7.0, 0.0]
+def test_flecha_do_balanco_com_a_forca_na_ponta():
+    """Vão de 10 m e balanço de 3 m: com P na ponta, à mão, ela desce ψ2 · P · a² · (L + a) / (3 EI) a mais, com a peça sem protensão a favor."""
+    from estructo.vigas import els
+    from estructo.vigas import flexao as fx
+    m = ef.Modelo([ef.Tramo(10.0, 0.2, 0.0), ef.Tramo(3.0, 2.0, 0.0)], (ef.SIMPLES, ef.LIVRE), [], [])
+    par, sec = pc.Parametros(n_fixo=1), fx.secao(30.0, 90.0)
+    ponta = lambda tf: pc.dimensionar(m, sec, 35.0, par, moveis=(((ef.Pontual(13.0, tf, ef.Q),), ()),)).flechas[1][1]     # noqa: E731
+    ei = els.modulo(35.0, par.agregado).ecs * 1000.0 * 0.30 * 0.90 ** 3 / 12
+    assert ponta(1e-6) > 0.0
+    assert ponta(20.0) - ponta(1e-6) == pytest.approx(100.0 * par.psi2 * 200.0 * 3.0 ** 2 * 13.0 / (3 * ei), rel=0.03)
 
 
 # --- consolos ------------------------------------------------------------------------------------------------------
-def _pre_moldado(carga, xs):
+def _pre_moldado(carga, xs, insercao=None):
     """Duas vigas pré-moldadas a 3 m uma da outra, sobre consolos nos pilares em `xs`, e o steel deck de uma à outra."""
     from estructo.modelo import conjuntos_metalicos as cj
     from tests.test_consolo_global_p12e1c2 import pre_moldado_continuo
     from tests.test_macros_metalicas_met20d import _por
+    from estructo.geometria.solidos import caixa_do_pilar
     lados = [(i, g) for i in range(len(xs)) for g in (180, 0) if (i, g) not in ((0, 180), (len(xs) - 1, 0))]
     p, e = pre_moldado_continuo(xs, xs[-1], lados)
     pav = e.pavimentos[1]
+    if insercao:                                                                # o mesmo pilar de 40 × 40, lançado pelo canto
+        for q in e.pilares:
+            q.insercao = insercao
+            c = np.mean([p_[:2] for p_ in caixa_do_pilar(q, q.lances[0])], axis=0)
+            q.x, q.y = 2 * q.x - c[0], 2 * q.y - c[1]
     for q in list(e.pilares):
         e.pilares.append(copy.deepcopy(q))
         e.pilares[-1].id, e.pilares[-1].nome, e.pilares[-1].y = q.id + "b", q.nome + "B", 3.0
@@ -132,13 +144,13 @@ def _pre_moldado(carga, xs):
     return p, e
 
 
-@pytest.mark.parametrize("xs", [(0.0, 8.0), (0.0, 8.0, 16.0)])
-def test_consolo_com_a_forca_junto_do_apoio(xs):
+@pytest.mark.parametrize("xs, insercao", [((0.0, 8.0), None), ((0.0, 8.0, 16.0), None), ((0.0, 8.0, 16.0), "Canto 1")])
+def test_consolo_com_a_forca_junto_do_apoio(xs, insercao):
     """A peça assenta a e = 0,20 + 0,6667 · 0,40 = 0,4667 m do eixo do pilar. Com a força a 0,05 m dele, por momentos no outro apoio, o consolo recebe
     1,4 · P · (8 − e − 0,05)/(8 − 2e), dos dois lados do pilar do meio também."""
     e_ = 0.20 + 0.6667 * 0.40
     deve = 1.4 * P * (8.0 - e_ - 0.05) / (8.0 - 2 * e_)
-    com, sem = (cdm.calcular(*_pre_moldado(c, xs), {}) for c in (P, 0.0))
+    com, sem = (cdm.calcular(*_pre_moldado(c, xs, insercao), {}) for c in (P, 0.0))
     assert len(com) == 4 * (len(xs) - 1) and not any(x.aviso for x in (*com, *sem))
     for a, b in zip(com, sem):
         assert deve - 0.01 <= a.reacao - b.reacao <= 1.05 * deve
@@ -150,6 +162,6 @@ def test_o_aviso_nao_cita_protendidas_nem_consolos():
     e.pavimentos[1].vigas[0].protensao = "Viga protendida"
     (_i, texto), = ccp.quem_nao_recebe(p, e)
     assert "protendidas" not in texto and "consolos" not in texto and "flecha" in texto
-    p.criterios.append(Criterio("vigas_esforcos", pv.ESFORCOS_GRELHA))
+    p.criterios = [Criterio("vigas_esforcos", pv.ESFORCOS_GRELHA)]                 # o exemplo já traz o critério do pórtico
     (_i, texto), = ccp.quem_nao_recebe(p, e)
     assert "nas vigas protendidas (V1)" in texto and "nos consolos" in texto

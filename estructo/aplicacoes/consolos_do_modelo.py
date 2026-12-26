@@ -150,17 +150,13 @@ def reacao_na_barra_rigida(proc, viga_id: str, diagramas, s_apoio: float, lado: 
             na_grelha[x.nome] = momento_la(Curva(x.nome, x.tipo, x.x, x.v), Curva(x.nome, x.tipo, x.x, x.m))
     reacoes = [maior_das_duas(*no_ponto_de_apoio(aqui, c), no_ponto_de_apoio(la, c)[1] if la is not None else na_grelha.get(c.nome, 0.0))
                + da_laje.get(c.nome, 0.0) for c in combinacoes]
+    # D-4225: as combinações do pórtico não são as da grelha (com vento, o mesmo número é outra combinação): vale a maior parcela da laje
+    maior_da_laje = max(da_laje.values(), default=0.0)
     momentos = {m.combinacao: m for m in diagramas.grandezas["M"].curvas}
     for v in diagramas.grandezas["V"].curvas:
         if v.tipo == ELU and (m := momentos.get(v.combinacao)) is not None:
-            reacoes.append(maior_das_duas(*_no_eixo_da_ponta(v, m, *aqui[:3]), momento_la(v, m)) + _da_combinacao(da_laje, v.combinacao))
+            reacoes.append(maior_das_duas(*_no_eixo_da_ponta(v, m, *aqui[:3]), momento_la(v, m)) + maior_da_laje)
     return max(reacoes, default=0.0)
-
-
-def _da_combinacao(da_laje: dict[str, float], nome: str) -> float:
-    """A parcela da laje na combinação do diagrama, que leva no nome a mais a variante do pórtico, a posição da carga concentrada do piso ou a
-    ocorrência do pavimento (D-4225)."""
-    return da_laje.get(max((c for c in da_laje if nome == c or nome.startswith(f"{c} ")), key=len, default=""), 0.0)
 
 
 def laje_direto_no_pilar(proc, pilar_id: str, eixo, apoio, lado: str, dos_dois_lados: bool) -> dict[str, float]:

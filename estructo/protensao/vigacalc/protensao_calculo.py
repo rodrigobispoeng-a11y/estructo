@@ -1110,10 +1110,13 @@ def _calcular(cg: Cargas, sp: SecaoProt, fck: float, par: Parametros, tr: Tracad
     mqp = np.interp(xs, cg.x, cg.mq_max)
     mqp_tot = mg + par.psi2 * mqp + m1 + mh
     v, _, _ = _fe(m.nos, m.ext, molas, xs, mqp_tot, ei)
+    # D-4224: a variável no balanço só dá momento negativo; onde ela desce mais que a outra, e governa, vale ela
+    v_neg = _fe(m.nos, m.ext, molas, xs, mqp_tot + par.psi2 * (np.interp(xs, cg.x, cg.mq_min) - mqp), ei)[0]
     for k in range(m.n):
         sel = (xs >= m.nos[k] - 1e-9) & (xs <= m.nos[k + 1] + 1e-9)
-        vk = v[sel] * 100.0                                              # cm, para cima
-        a = float(-vk[np.argmax(np.abs(vk))])                             # para baixo +
+        a, a_neg = (float(-vk[np.argmax(np.abs(vk))]) for vk in (v[sel] * 100.0, v_neg[sel] * 100.0))   # cm, para baixo +
+        if a_neg > abs(a):
+            a = a_neg
         L = m.tramos[k].vao * 100.0 * (2.0 if m.balanco(k) else 1.0)
         flechas.append((k, a, a * (1.0 + pd.phi), L / par.lim_flecha))
 

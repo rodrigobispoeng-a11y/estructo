@@ -165,6 +165,9 @@ def assinatura_edificio(edificio, criterios=()) -> str:
         from estructo.modelo.cargas_steel_deck import assinatura
         if do_deck := assinatura(edificio):
             dados["cargas_steel_deck"] = do_deck
+        from estructo.modelo.vigas_mistas import assinatura as das_mistas
+        if mistas := das_mistas(edificio):                 # AS.9g
+            dados["vigas_mistas"] = mistas
     crit = sorted((asdict(c) for c in criterios_lidos(edificio, criterios)), key=lambda d: d["id"])
     return _resumo([dados, sorted(p.id for p in edificio.pilares), crit])
 

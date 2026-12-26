@@ -552,6 +552,9 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
     return saida
 
 
+CONECTOR = "Conector"
+
+
 # --- lista ----------------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Item:
@@ -593,7 +596,14 @@ def lista(edificio) -> tuple[list[Item], dict[str, dict[str, float]], list[str]]
         for k, ((_tipo, comprimento, largura), xs) in enumerate(sorted(iguais.items(), key=lambda g: (g[0][0], -g[0][1])), 1):
             massa = sum(x.massa for x in xs)
             itens.append(Item(f"{c.nome}-A{k}", c.nome, xs[0].nome, len(xs), largura, comprimento, ARREMATE, massa / ar.PESO, massa))
-    return itens, arremates, avisos
+    from estructo.modelo import vigas_mistas as mistas                       # AS.9g: os pinos das vigas mistas, no fim
+    trechos, sem_pinos = mistas.trechos(edificio)
+    por: dict[tuple, int] = {}
+    for t in trechos:
+        if t.linhas:
+            por[t.macro, t.pino, t.d, t.hcs] = por.get((t.macro, t.pino, t.d, t.hcs), 0) + t.quantos
+    itens += [Item(f"{macro}-C1", macro, pino, n, d, h, CONECTOR, 0.0, n * mistas.massa_do_pino(d, h)) for (macro, pino, d, h), n in por.items()]
+    return itens, arremates, [*avisos, *dict.fromkeys(texto for _id, texto in sem_pinos)]
 
 
 def descrever(edificio, conjunto) -> str:

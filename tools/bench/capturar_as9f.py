@@ -69,7 +69,7 @@ if __name__ == "__main__":
     foto(w, "verificacao")
     w.areas.setCurrentCell(2, 0)
     foto(w, "nao-atende")
-    w.abas.setCurrentIndex(1)
+    w.abas.setCurrentIndex(2)
     foto(w, "catalogo")
     w.hide()
     t = QTextBrowser()

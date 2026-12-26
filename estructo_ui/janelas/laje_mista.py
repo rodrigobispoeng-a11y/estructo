@@ -10,12 +10,14 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
 from estructo.aco import laje_mista as lm
 from estructo.modelo import catalogo_steel_deck as ct
 from estructo.modelo import produtos_fechamento as pr
+from estructo.modelo import vigas_mistas as mistas
 from estructo.unidades import formatar_numero as num
 from estructo_ui.janelas.esquema_3d import cota
 from estructo_ui.tema import CORES
 
 AREAS = ("Área", "Fôrma", "Laje", "Maior vão", "Escoras por vão", "Concretagem", "Em serviço", "Situação")
 ITENS = ("Fase", "Verificação", "Solicitante", "Limite", "Aproveitamento", "Item")
+VIGAS = ("Viga", "Perfil", "Pinos", "Distribuição", "Verificação que governa", "Situação")
 TABELA = ("Altura da laje (mm)", "Vão (m)", "Sobrecarga (kN/m²)")
 SEM_AREA = "Nenhuma laje de steel deck na horizontal neste edifício. Lance por Aço › Steel deck e painéis."
 DICAS = {"m": "Do ensaio do fabricante (N.3.1.2). Zero deixa a verificação pela tabela de cargas.", "k": "Pode ser negativo.",
@@ -98,15 +100,17 @@ class QuadroSecao(QWidget):
 class JanelaLajeMista(QDialog):
     """`gravar(catálogo)` guarda no edifício, com desfazer."""
 
-    def __init__(self, projeto, edificio, gravar, pai=None) -> None:
+    def __init__(self, projeto, edificio, gravar, pai=None, metalicas=None) -> None:
         super().__init__(pai)
         self.projeto, self.edificio, self.gravar = projeto, edificio, gravar
+        self.metalicas = metalicas                              # AS.9g: a verificação dos perfis do último processamento
         self.setObjectName("janelaLajeMista")
         self.setWindowTitle(f"Laje de steel deck: {edificio.nome}")
         self.resize(1060, 760)
         coluna = QVBoxLayout(self)
         self.abas = QTabWidget()
         self.abas.addTab(self._montar_verificacao(), "Verificação")
+        self.abas.addTab(self._montar_vigas(), "Vigas mistas")
         self.abas.addTab(self._montar_catalogo(), "Catálogo do fabricante")
         coluna.addWidget(self.abas, 1)
         botoes = QHBoxLayout()
@@ -176,6 +180,36 @@ class JanelaLajeMista(QDialog):
         self.recados.setText("".join(f"<p><span style='color:{CORES.ambar}'><b>Não verificado:</b></span> {t}.</p>" for t in r.sem_verificar)
                              + "".join(f"<p>{t}</p>" for t in r.notas)
                              + "<p>Carga concentrada e punção não entram na conta.</p>")
+
+    # --- vigas mistas (AS.9g) ---------------------------------------------------------------------------------------
+    def _montar_vigas(self) -> QWidget:
+        aba = QWidget()
+        coluna = QVBoxLayout(aba)
+        self.vigas = _so_leitura(_tabela(VIGAS, 4))
+        por: dict[str, list] = {}
+        for t in mistas.trechos(self.edificio)[0]:
+            if t.mista:
+                por.setdefault(t.apoio.id, []).append(t)
+        linhas, tons = [], []
+        for ident, ts in por.items():
+            t = next((t for t in ts if t.linhas), ts[0])
+            dela = [p for p in self.metalicas.perfis if p.elemento_id == ident] if self.metalicas is not None else []
+            pior = max((p for p in dela if p.verificacoes), key=lambda p: p.aproveitamento, default=None)
+            governa = f"{pior.verificacoes[0].nome}, {num(100 * pior.aproveitamento, 0)} %" if pior else "—"
+            falta = next((p.sem_laje for p in dela if p.sem_laje), "")
+            bom = bool(dela) and all(p.ok for p in dela)
+            situacao = "Não processada" if not dela else f"Só o perfil{'' if bom else ', não atende'}: {falta}" if falta else "Atende" if bom else "Não atende"
+            linhas.append((t.apoio.nome, t.apoio.peca(self.edificio)[0].perfil, str(sum(x.quantos for x in ts)),
+                           f"{t.linha} {'pino' if t.linha == 1 else 'pinos'} {t.pino.removeprefix('Pino com cabeça ')} a cada {num(100 * t.passo, 1)} cm", governa, situacao))
+            tons.append(_cor(bom or not dela, not dela or bool(falta)))
+        _escrever(self.vigas, linhas, (2,), lambda i, k: tons[i] if k == 5 else None)
+        texto = ("Ligue «Vigas mistas com a laje» na macro do steel deck para lançar os pinos." if not linhas else
+                 "NBR 8800:2024, Anexo L: viga biapoiada, sem escora, com interação parcial. " +
+                 ("Resultado do último processamento global; a conta de cada viga está no relatório «Perfis de aço»." if self.metalicas is not None
+                  else "Rode o Processamento global para verificar."))
+        coluna.addWidget(QLabel(texto, wordWrap=True))
+        coluna.addWidget(self.vigas, 1)
+        return aba
 
     # --- catálogo ---------------------------------------------------------------------------------------------------
     def _montar_catalogo(self) -> QWidget:

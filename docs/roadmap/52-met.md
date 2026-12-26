@@ -119,7 +119,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.9d Aberturas na cobertura e no piso, telhas translúcidas, fixadores
 - [x] AS.9f Laje de steel deck: carga nas vigas e barras de apoio, fôrma na concretagem, laje mista em serviço (NBR 8800:2024, Anexo N) e catálogo do
   fabricante na tela ou por CSV (D-3675 a D-3678). Pronto com ok visual
-- [ ] AS.9g Viga mista com conectores (Anexo L) sob a laje de steel deck, vigas de aço na concretagem, carga concentrada e punção na laje
+- [x] AS.9g Viga mista com pinos (NBR 8800:2024, Anexo L): concretagem sem escora, interação parcial, flecha, pinos no 3D, no IFC, na lista e na
+  prancha (D-3679 a D-3682). Pronto com ok visual
+- [ ] AS.9h Viga mista: contraflecha, viga escorada, viga principal com nervura paralela, viga contínua, vibração (Anexo I)
+- [ ] AS.9i Carga concentrada e punção na laje de steel deck
 - [x] AS.9e Longarina por fora do pilar, com montante, correntes, aberturas e telha no lugar (D-3585; usa a MET.32). Pronto com ok visual
 
 **G. Pranchas**

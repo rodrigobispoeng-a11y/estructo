@@ -21,6 +21,7 @@ from estructo.aco import parafusos_transpasse as ptr
 from estructo.aco import pilar_trelicado as pt
 from estructo.aco import terca_do_edificio as te
 from estructo.aco import travamento as tv
+from estructo.aco import viga_mista as vmi
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
@@ -29,10 +30,12 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico.aco import MEIA_AREA
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento, vento_cobertura, vento_paredes
+from estructo.cargas.somatorios import peso_especifico
 from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_TELHA, TELHA_COM_ANEXO_F
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo import vigas_mistas as mistas
 from estructo.modelo.aberturas_metalicas import atravessadas
 from estructo.modelo.conjuntos_metalicos import banzos_de_pilar, fazem_de_pilar, pilares_trelicados
 from estructo.modelo.elementos import trechos_do_pilar
@@ -50,6 +53,7 @@ MEDIA, GRANDE = 1.10, 1.40                   # 4.9.4: limites de Δ2/Δ1 da méd
 REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilidade
 CB_MAXIMO = 3.0
 NA_BORDA = 0.35                              # m: a peça a até isto da reta entre as pontas do X é a borda do painel
+MOMENTO_NA_PONTA = 0.02                      # AS.9g: do maior momento do vão; acima disto a ponta não conta como articulada na viga mista
 AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra comprimida nem tracionada: sem limite de esbeltez
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
@@ -76,6 +80,8 @@ class PerfilVerificado:
     lances: tuple[tuple[str, int], ...] = ()        # do pilar: (planta, ocorrência) de cada lance por onde a peça passa
 
     banzos: tuple[str, ...] = ()            # do pilar treliçado inteiro: os ids dos banzos, que respondem por ele na tela
+    costura: float = 0.0                    # AS.9g, da viga mista: mm²/m de armadura atravessando a viga
+    sem_laje: str = ""                      # por que a peça com pinos se verificou só com o perfil
 
     @property
     def verificado(self) -> bool:
@@ -824,6 +830,10 @@ class Verificador:
             nomes = sorted(set(self._juncoes.emendadas))
             self.avisos.append(f"Barras emendadas em linha, sem nada que segure o nó da emenda: {', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}. "
                                "A flambagem foi verificada no comprimento da linha inteira (D-3181); a flecha, em cada barra. Lance uma barra só.")
+        self._psi2 = cm.coeficientes_do_projeto(projeto, edificio)[1][2]
+        self._tipos = {c.id: c.tipo or cm.TIPO_DO_CASO.get(c.id, cb.VARIAVEL) for c in snap.casos}
+        self.edificio = edificio
+        self._sob_laje = mistas.por_peca(edificio, peso_especifico(projeto, edificio)) if edificio.conjuntos_metalicos else {}        # AS.9g
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
         grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]
@@ -1107,12 +1117,90 @@ class Verificador:
     def _por_flecha(self, k: int, p: _Peca, fator: float, pior: _Pior) -> None:
         if p.tipo in ("Pilar", *SEM_TRAVAR, *ALMA, bm.CORRENTE, bm.MAO) or not self.raras or secao(p.perfil).forma == "L":
             return
-        ests, x, _bloco = self._estacoes[k]
-        if k not in self._w:
-            self._w[k] = [(nome, w) for nome, para in self._direcoes(p) if (w := self._deslocamentos(k, p, ests, para)) is not None]
-        limite = self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")
-        for nome, w in self._w[k]:
+        x = self._estacoes[k][1]
+        limite = self._limite_da_flecha(p)
+        for nome, w in self._descidas_da(k, p):
             _flecha(p, w, self._raras_da(k), x, limite, pior, fator, nome)
+
+    def _limite_da_flecha(self, p: _Peca) -> float:
+        return self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")
+
+    def _descidas_da(self, k: int, p: _Peca) -> list[tuple[str, dict]]:
+        if k not in self._w:
+            self._w[k] = [(nome, w) for nome, para in self._direcoes(p) if (w := self._deslocamentos(k, p, self._estacoes[k][0], para)) is not None]
+        return self._w[k]
+
+    # --- viga mista (AS.9g) ---------------------------------------------------------------------------------------
+    def _mista(self, k: int, p: _Peca, aco: Aco) -> tuple[object, str]:
+        """(o vão com a laje, "") ou (None, por que a peça com pinos se verifica só com o perfil)."""
+        da_peca = self._sob_laje.get((p.elemento.id, p.barras[0].origem[0].ocorrencia))
+        if not da_peca:
+            return None, ""
+        onde = [self._no_eixo(p, da_peca[0], no) for no in (p.barras[0].no_i, p.barras[-1].no_j)]
+        vao = mistas.do_vao(da_peca, min(onde), max(onde))
+        if vao.laje is None:
+            return None, vao.motivo
+        if onde[0] > onde[1]:                                                     # a peça corre ao contrário do eixo do elemento
+            vao = replace(vao, linhas=tuple(sorted(p.L - x for x in vao.linhas)), obra=tuple(replace(q, x0=p.L - q.x1, x1=p.L - q.x0) for q in vao.obra))
+        s, esf = secao(p.perfil), self._esforcos(k)
+        if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
+            return None, "o perfil é dobrado"
+        if mistas.laje_de_concreto(self.edificio, da_peca[0]):
+            return None, "há laje de concreto apoiada na viga, e o peso dela na concretagem não se separa"
+        if porque := vmi.fora(s, aco, vao.laje):
+            return None, porque
+        if self._juncoes.eixos[p.barras[0].id][2][2] < 0.99:
+            return None, "a alma do perfil não está de pé"
+        ids = {p.elemento.id}
+        if any(self._juncoes.outras(b.no_i, *ids) for b in p.barras[1:]):
+            return None, "a viga recebe outra peça no vão, e a parte dela na concretagem não se separa"
+        positivo = np.maximum(-esf[..., 4], 0.0).max()
+        if p.livre or positivo < 1e-3 or np.abs(esf[:, [0, -1], 4]).max() > MOMENTO_NA_PONTA * positivo:
+            return None, "as pontas não estão articuladas"
+        if np.abs(esf[..., 0]).max() > AXIAL_DE_VIGA * s.area * aco.fy / ba.GAMA_A1 * 1e3:
+            return None, "a viga tem força axial"
+        return vao, ""
+
+    def _no_eixo(self, p: _Peca, t, no: str) -> float:
+        """A abscissa do nó no eixo do elemento, pelo trecho reto sob a laje."""
+        _peca, eixo = p.elemento, (p.elemento.pontos if hasattr(p.elemento, "pontos") else [p.elemento.inicio[:2], p.elemento.fim[:2]])
+        q, soma, melhor = np.array(self._juncoes.xyz[no][:2]), 0.0, (math.inf, 0.0)
+        for a, b in zip(eixo, eixo[1:]):
+            a, b = np.array(a), np.array(b)
+            L = float(np.linalg.norm(b - a))
+            if L > 0:
+                s = min(max(float((q - a) @ (b - a)) / L, 0.0), L)
+                melhor = min(melhor, (float(np.linalg.norm(a + (b - a) * s / L - q)), soma + s))
+            soma += L
+        return melhor[1]
+
+    def _verificar_mista(self, k: int, p: _Peca, aco: Aco, vao, fator: float) -> tuple[dict[str, Verificacao], list[str], float]:
+        s, x = secao(p.perfil), self._estacoes[k][1]
+        obra = [*vao.obra, vmi.Obra(0.0, p.L, 77.0 * s.area, 0.0, 0.0)]
+        w = next((w for nome, w in self._descidas_da(k, p) if nome == "Flecha"), {})
+        blocos = dict(zip(self.resultados, self._estacoes[k][2]))
+        raras = []
+        for c in self.raras:
+            partes = []
+            for fixa in (True, False):
+                deles = [(n, f) for n, f in c.parcelas if (self._tipos.get(n) == cb.PERMANENTE) == fixa]
+                desce = sum((f * w[n] for n, f in deles if n in w), np.zeros(len(x)))
+                partes += [sum((-f * blocos[n][:, 4] for n, f in deles), np.zeros(len(x))),
+                           (desce - (desce[0] + (desce[-1] - desce[0]) * x / p.L)) * fator]
+            raras.append(vmi.Rara(partes[0], partes[2], partes[1], partes[3]))
+        r = vmi.verificar(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in self.raras], raras,
+                          self._psi2, self._limite_da_flecha(p))
+        texto = f"{r.costura / 100:.2f}".replace(".", ",")
+        n = len(vao.linhas) * vao.laje.linha
+        borda = []
+        if vao.borda < mistas.LACO:                                               # L.1.3.7: metade da força dos pinos
+            laco = f"{0.5 * vmi.por_linha(vao.laje) / vmi.FSD * 10 / vao.laje.passo:.2f}".replace(".", ",")
+            borda = [f"Borda da laje a menos de 30 cm dos pinos: armadura em laço de {laco} cm²/m (CA-50) em volta deles, 2,5 cm ou mais abaixo do topo do "
+                     "pino (L.1.3.7)."]
+        return {v.nome: v for v in r.verificacoes}, [*borda,
+            f"Viga mista com a laje de {vao.macro}: {n} pinos no vão, sem escora. Armadura de costura de {texto} cm²/m (CA-50) atravessando a viga em cima "
+            "da fôrma (L.1.3.4 e L.1.3.6).",
+            "Prenda a fôrma à mesa a cada 45 cm ou menos (L.2.6.2 b). A vibração do piso (Anexo I) não entra na conta."], r.costura
 
     def _direcoes(self, p: _Peca):
         """As flechas da peça: a descida e, no fechamento, a do vento, na direção da altura da seção (Tabela B.1)."""
@@ -1167,6 +1255,8 @@ class Verificador:
         que é o teto da resistência. Falso não quer dizer que passa."""
         p, aco, fator = self._com(k, perfil)
         pior = _Pior()
+        if p.continua is None and self._sob_laje and self._mista(k, p, aco)[0] is not None:
+            return False                                                          # a viga mista se verifica inteira
         if p.continua is not None:
             try:
                 pior.update(self._terca_continua(k, p, aco, fator, so_flecha=True)[0] if not p.motivo else {})
@@ -1198,8 +1288,20 @@ class Verificador:
                 pior, notas = self._terca_continua(k, p, aco, fator)
                 mais = self._de_travamento(k, p, aco)
                 return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
-            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))
-            self._por_flecha(k, p, fator, pior)
+            vao, dados["sem_laje"] = self._mista(k, p, aco) if self._sob_laje else (None, "")
+            esforcos = self._esforcos(k)
+            if vao is not None:                                                   # o perfil sozinho responde pelo resto, com a sucção do vento
+                esforcos = esforcos.copy()
+                esforcos[..., 4] = np.where(np.abs(esforcos[..., 4]) > MOMENTO_NA_PONTA * np.abs(esforcos[..., 4]).max(), np.maximum(esforcos[..., 4], 0.0), 0.0)
+            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos)
+            if vao is not None:
+                com_a_laje, mais_notas, dados["costura"] = self._verificar_mista(k, p, aco, vao, fator)
+                pior.update(com_a_laje)
+                notas = [*notas, *mais_notas]
+            else:
+                if porque := dados["sem_laje"]:
+                    notas = [*notas, f"Viga mista não considerada: {porque}. A verificação é a do perfil sozinho."]
+                self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
         mais = self._de_travamento(k, p, aco)

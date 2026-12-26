@@ -8,7 +8,7 @@ from html import escape
 
 from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalicas
 
-NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
+NAO_ATENDE, NAO_VERIFICADO, GERAL, SEM_LAJE = "MET-01", "MET-02", "MET-03", "MET-04"
 GRANDEZA = {"kN": "forca", "kN·m": "momento"}
 
 
@@ -59,6 +59,14 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
                 texto = f"{ps[0].nome}{_local(ps[0])} ({ps[0].perfil}) sem verificação: {ps[0].motivo}"
             mais = f"; e mais {len(ps) - 1} trecho(s)" if len(ps) > 1 else ""
             saida.append(av.Aviso(codigo, gravidade, f"{texto}{mais}.", ident, av.PERFIS_DE_ACO))
+    por_motivo: dict[str, list[PerfilVerificado]] = defaultdict(list)
+    for p in r.perfis:
+        if p.sem_laje:
+            por_motivo[p.sem_laje].append(p)
+    for porque, ps in por_motivo.items():                                     # AS.9g: um aviso por motivo
+        nomes = list(dict.fromkeys(p.nome for p in ps))
+        saida.append(av.Aviso(SEM_LAJE, av.AVISO, f"Viga mista não considerada em {', '.join(nomes[:8])}{f' e mais {len(nomes) - 8}' if len(nomes) > 8 else ''}: {porque}. "
+                              "A verificação é a do perfil sozinho.", ps[0].elemento_id, av.PERFIS_DE_ACO))
     return saida
 
 
@@ -114,6 +122,7 @@ def pagina(ctx) -> str:
     for titulo, ventos in vpa.quadro(ctx.edificio) if projeto is not None and vento.ligado(projeto, ctx.edificio) else ():
         corpo += ["<h2>Vento nas paredes</h2>", f"<p>{escape(titulo)}. cpi de {_n(ctx.edificio.vento.cpi_max)} e {_n(ctx.edificio.vento.cpi_min)}.</p>",
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
+    corpo += _mistas(r)
     corpo += _lajes(ctx)
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão, terça com transpasse na linha inteira. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
@@ -121,6 +130,23 @@ def pagina(ctx) -> str:
         "«Força de travamento» e «Rigidez do travamento» são o mínimo que a peça precisa ter para segurar as outras de lado (NBR 8800:2024, 4.12); não se somam às outras ações.",
         "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo os parafusos da terça com transpasse."))
     return rr._pagina("".join(corpo))
+
+
+def _mistas(r: ResultadoMetalicas) -> list[str]:
+    """AS.9g: as vigas com a laje, uma por linha."""
+    from estructo import relatorios_resultados as rr
+    from estructo.aco import viga_mista as vm
+    vigas = [p for p in r.perfis if p.costura]
+    if not vigas:
+        return []
+    colunas = {vm.OBRA: "Concretagem", vm.MOMENTO: "Momento", vm.INTERACAO: "Interação mínima", vm.TENSAO: "Tensão em serviço", vm.FLECHA: "Flecha"}
+    linhas = []
+    for p in sorted(vigas, key=_ordem):
+        por = {v.nome: v for v in p.verificacoes}
+        linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>' + escape(_local(p)), escape(p.perfil), *(_aproveitamento(por.get(n)) for n in colunas),
+                       f"{_n(p.costura / 100)} cm²/m", _situacao(p)])
+    return ["<h2>Vigas mistas</h2>", "<p>NBR 8800:2024, Anexo L: sem escora, com interação parcial. A costura é a armadura CA-50 que atravessa a viga em cima da fôrma.</p>",
+            rr._tabela(["Viga", "Perfil", *colunas.values(), "Costura", "Situação"], linhas, ["left", "left", *["left"] * len(colunas), "center", "left"])]
 
 
 def _lajes(ctx) -> list[str]:

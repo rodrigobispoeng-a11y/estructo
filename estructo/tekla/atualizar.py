@@ -25,6 +25,8 @@ from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
 from estructo.modelo.elementos import sincronizar_perfil
+from estructo.modelo.perfis_metalicos import perfil
+from estructo.tekla import curvas
 from estructo.tekla.casar import _Lugar, no_mesmo_lugar
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.marca import iguais, marca
@@ -199,12 +201,13 @@ class _Plano:
             self.pendentes.add(m.chave[0])
             self.linhas.append(("Não veio", f"{ROTULO[m.tipo]} {m.obj.nome}: no Tekla virou {ROTULO[t.tipo]}; mude aqui se for o caso"))
         novos = [t for t in novos if t not in outro]
-        curvas = [b for b in self.e.barras_metalicas if b.flecha]             # AS.4c, D-3506: não vão ao Tekla; a reta que ficou lá não volta
-        retas = {id(t): b for t in novos if t.tipo == "BarraMetalica" for b in curvas if self._era_a_reta(t, b)}
-        if retas:
-            self.linhas.append(("Só no Tekla", f"{', '.join(sorted({b.nome for b in retas.values()}))}: aqui o perfil é curvo; a barra reta continua "
-                                               "lá e não volta"))
-            novos = [t for t in novos if id(t) not in retas]
+        for curva, aqui, la in ((True, "é curvo", "reta"), (False, "é reto", "curva")):       # ao se curvar, a peça de antes fica no Tekla
+            sobras = {id(t): b for t in novos if t.tipo in ("BarraMetalica", "Viga") for b in self.e.barras_metalicas
+                      if bool(b.flecha) == curva and self._ficou_la(t, b)}
+            if sobras:
+                nomes = ", ".join(sorted({b.nome for b in sobras.values()}))
+                self.linhas.append(("Só no Tekla", f"{nomes}: aqui o perfil {aqui}; a barra {la} continua lá e não volta"))
+                novos = [t for t in novos if id(t) not in sobras]
         saiu = [t for t in novos if self._ja_foi_daqui(t, daqui)]
         if saiu:
             self.linhas.append(("Só no Tekla", f"{', '.join(sorted({self._onde(t) for t in saiu}))}: apagado aqui depois de ligado ao Tekla, e continua "
@@ -217,11 +220,17 @@ class _Plano:
                 self.vigas_novas[t.obj.id] = m.chave[0]
 
     @staticmethod
-    def _era_a_reta(t: _Item, b) -> bool:
-        """A barra do Tekla é a curva `b` de antes de se curvar: pela marca, pelo vínculo ou por estar na corda dela."""
+    def _ficou_la(t: _Item, b) -> bool:
+        """A barra do Tekla é a `b` de antes de se curvar, ou de se endireitar: pela marca, pelo vínculo, pela identificação que ela tinha ou, a reta,
+        por estar na corda."""
+        if bool(getattr(t.obj, "flecha", 0.0)) == bool(b.flecha):
+            return False
+        if any(chave_da_peca(p.dados.get("id_alheio") or "")[0] == b.id for p in t.pecas):
+            return True
         if t.chave or t.ligado:
             return (t.chave or ("",))[0] == b.id or any(c == b.id for c, _o in t.ligado)
-        return any(math.dist(t.obj.inicio, p) < NA_CORDA and math.dist(t.obj.fim, q) < NA_CORDA for p, q in ((b.inicio, b.fim), (b.fim, b.inicio)))
+        return bool(b.flecha) and t.tipo == "BarraMetalica" and any(
+            math.dist(t.obj.inicio, p) < NA_CORDA and math.dist(t.obj.fim, q) < NA_CORDA for p, q in ((b.inicio, b.fim), (b.fim, b.inicio)))
 
     def _ja_foi_daqui(self, t: _Item, daqui: set[str]) -> bool:
         """O elemento que este edifício já teve e apagou. O de um nível que não existe mais aqui também."""
@@ -379,6 +388,9 @@ class _Plano:
 
     def _barra(self, m: _Item, t: _Item):
         a, b = m.obj, t.obj
+        if a.flecha or b.flecha:
+            yield from self._curva(m, t)
+            return
         a0, a1 = bm.eixo_montado(a)                        # MET.32: no Tekla está o perfil; `_por` acha a linha com a posição que a barra tem
         invertida = math.dist(a0, b.inicio) > math.dist(a0, b.fim)
         p, q = (b.fim, b.inicio) if invertida else (b.inicio, b.fim)
@@ -388,6 +400,36 @@ class _Plano:
             yield "pontas", None, (tuple(p), tuple(q)), "posição", _linha((a0, a1)), _linha((p, q))
         if not invertida and abs(math.remainder(a.angulo - b.angulo, 2 * math.pi)) > 0.002 and math.dist(a0, p) + math.dist(a1, q) <= 2 * TOL:
             yield "angulo", None, b.angulo, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
+
+    def _curva(self, m: _Item, t: _Item):
+        """AS.4l: a barra curva dos dois lados, ou só de um. A linha, a curva e o giro vêm juntos, na posição que a barra tem aqui."""
+        a, b = m.obj, t.obj
+        tres, meus = _tres_pontos(b), _tres_pontos(a)
+        k = curvas.quarto(b) if b.flecha else None
+        if math.dist(meus[0], tres[0]) > math.dist(meus[0], tres[2]):      # lançada no Tekla no outro sentido
+            outro = curvas.no_outro_sentido(perfil(b.perfil), k) if b.flecha else None
+            if outro is not None or not b.flecha:
+                tres, k = tres[::-1], outro
+        mudou = any(math.dist(p, q) > TOL for p, q in zip(meus, tres))
+        # o I de cabeça para baixo é o mesmo: fica o quarto que a barra tem
+        girou = bool(a.flecha and b.flecha) and curvas.quarto(replace(a, perfil=b.perfil)) != k
+        valor = (tres, b, curvas.quarto_real(a) if a.flecha and b.flecha and not girou else k)
+        novo = copy.deepcopy(cmd.localizar(self.e, m.chave[0])[3])
+        novo.perfil = b.perfil
+        # com o perfil encostado na linha, a seção nova o tira do lugar
+        mudou = mudou or bool(novo.flecha) and a.perfil != b.perfil and any(math.dist(p, q) > TOL for p, q in zip(_tres_pontos(novo), tres))
+        if mudou or girou:
+            self._por(novo, "arco", valor, a.nome)
+        if erro := bm.erro_da_curva(novo):
+            self.pendentes.add(m.chave[0])
+            self.linhas.append(("Não veio", f"{a.nome}: {erro.rstrip('.')}; mude aqui se for o caso"))
+            return
+        if a.perfil != b.perfil:
+            yield "perfil", None, b.perfil, "perfil", a.perfil, b.perfil
+        if mudou:
+            yield "arco", None, valor, "posição e curva", _da_curva(meus, a), _da_curva(tres, b)
+        elif girou:
+            yield "arco", None, valor, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
 
     def _escada(self, m: _Item, t: _Item):
         a, b = m.obj, t.obj
@@ -496,6 +538,13 @@ class _Plano:
             x.dfs, x.dfs_fim = valor
         elif campo == "pontas":
             x.inicio, x.fim = bm.linha_de(x, *valor)
+        elif campo == "arco":
+            tres, lida, k = valor
+            if lida.flecha:
+                curvas.por_no_arco(x, curvas.por_tres_pontos(*tres), k)
+            else:
+                x.flecha, x.curva_para, x.angulo = 0.0, bm.ACIMA, bm.giro_para(tres[0], tres[2], bm.eixos_locais(lida.inicio, lida.fim, lida.angulo)[2])
+                x.inicio, x.fim = bm.linha_de(x, tres[0], tres[2])
         elif campo == "contorno":
             x.contorno = valor[0]
             x.vigas_contorno = [v for v in valor[1] if v]
@@ -649,6 +698,10 @@ class _Plano:
             self.faltam.remove(m)
             self.pendentes.add(m.chave[0])
             self.linhas.append(("Não veio", f"{self._onde(m)}: no Tekla a escada tem placas a menos ou fora do lugar; mude aqui se for o caso"))
+        for m in [q for q in self.faltam if q.tipo == "BarraMetalica" and q.chave[0] in self.tekla.recusadas]:
+            self.faltam.remove(m)
+            self.pendentes.add(m.chave[0])
+            self.linhas.append(("Não veio", f"{m.obj.nome}: {self.tekla.recusadas[m.chave[0]]}; mude aqui se for o caso"))
         sumiram = [m for m in self.faltam if self._sumidas(m)]
         por_elemento: dict[str, list[_Item]] = {}
         for m in sumiram:
@@ -795,6 +848,8 @@ def _juntos(m: _Item, t: _Item) -> float:
         p, q = _planta(m), _planta(t)
         return p.intersection(q).area / max(min(p.area, q.area), 1e-6)
     if m.tipo == "BarraMetalica":
+        if a.flecha or b.flecha:
+            return float(bool(a.flecha and b.flecha) and curvas.no_mesmo_lugar(_tres_pontos(a), _tres_pontos(b)))
         return float(no_mesmo_lugar(*bm.eixo_montado(a), b.inicio, b.fim))
     if m.tipo == "Escada":
         return float(abs(m.cota - t.cota) <= TOL_NIVEL and math.dist(a.pontos[0], b.pontos[0]) <= 0.10)
@@ -855,6 +910,18 @@ def _cota(v: float) -> str:
 
 def _xy(*p) -> str:
     return "(" + "; ".join(f"{v:.2f}".replace(".", ",") for v in p) + ")"
+
+
+def _tres_pontos(b) -> tuple:
+    if b.flecha:
+        return curvas.pontos(bm.arco_montado(b))
+    p, q = bm.eixo_montado(b)
+    return p, tuple((i + j) / 2 for i, j in zip(p, q)), q
+
+
+def _da_curva(tres, b) -> str:
+    raio = f"R = {bm.arco_montado(b).raio:.2f} m".replace(".", ",") if b.flecha else "reta"
+    return f"{_linha(tres)}, {raio}"
 
 
 def _linha(pontos) -> str:

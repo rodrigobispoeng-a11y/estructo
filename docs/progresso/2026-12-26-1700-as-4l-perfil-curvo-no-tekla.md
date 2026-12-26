@@ -1,0 +1,11 @@
+## 26/12/2026 — AS.4l: perfil de aço curvo no Tekla
+
+- Envio: a barra curva vai como peça curva nativa do Tekla, e o aviso «não foram ao Tekla (perfil curvo)» sai. O reenvio procura a mesma peça.
+- A ponte acha o giro da seção comparando a caixa e o centro de gravidade da peça feita com os calculados aqui (D-3732).
+- Volta: importar e «Atualizar pelo Tekla» trazem pontas, raio, lado, giro e perfil da barra curva, também da reta que se curvou lá.
+- A peça de vários pontos feita no Tekla não derruba mais a leitura quando entra no registro das peças.
+- Testes: `tests/test_tekla_curvo_as4l.py`. A caixa, o centro e o volume conferem com os da malha do 3D, outra conta, e com a mão nos tubos.
+- A ponte em C# compila contra as bibliotecas do Tekla 2025. O comportamento no programa não foi conferido.
+- Revisão independente: achou o arco virado na barra girada a 45°, o giro trocado na peça cortada no Tekla e a barra feita lá que, curvada aqui, não
+  ia. Corrigidos, com teste. Ficou na lista: curvar, enviar e endireitar de novo deixa as duas peças antigas no Tekla, com aviso.
+- Pendência: rodar `tools/bench/tekla_curvos.py` no Tekla (D-3732).

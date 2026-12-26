@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 
+from estructo.tekla.curvas import PONTO_DE_ARCO
 from estructo.tekla.marca import _normal
 
 CODIGO = {"HI": "I", "W": "I", "CC": "C", "U": "U", "L": "L", "P": "M", "PD": "RO", "D": "RU", "": "B"}
@@ -22,7 +23,7 @@ def _secao(perfil):
 
 def _peca(d):
     codigo, h, b = _secao(d["perfil"])
-    s = {"guid": d.get("id", ""), "classe": "ContourPlate" if d["classe"] == "ContourPlate" else "Beam", "nome": d.get("nome", ""),
+    s = {"guid": d.get("id", ""), "classe": d["classe"] if d["classe"] in ("ContourPlate", "PolyBeam") else "Beam", "nome": d.get("nome", ""),
          "perfil": d["perfil"], "material": d["material"], "tipo_perfil": codigo, "height": h, "width": b,
          "tipo_material": "CONCRETE" if re.match(r"C\d|FCK", d["material"]) else "STEEL",
          "volume": d.get("volume", 0.0), "id": d.get("id", ""), "tipo": d.get("tipo", ""), "pavimento": d.get("pavimento", ""), "base": d.get("base")}
@@ -32,6 +33,10 @@ def _peca(d):
         e = [abs(q) * h / 2 for q in n]
         s.update(contorno=[{"p": [*q[:2], q[2] + d.get("meia_altura", 0.0)], "chanfro": "CHAMFER_NONE"} for q in c], linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0],
                  minimo=[min(q[k] for q in c) - e[k] for k in range(3)], maximo=[max(q[k] for q in c) + e[k] for k in range(3)])
+    elif d.get("arco"):                                                    # AS.4l
+        c = d["contorno"]
+        s.update(contorno=[{"p": q, "chanfro": PONTO_DE_ARCO if k == 1 else "CHAMFER_NONE"} for k, q in enumerate(c)], linha=c, arco=c, quarto=d["quarto"],
+                 minimo=d["caixa"][0], maximo=d["caixa"][1], bruto=d["caixa"], centro=d["centro"], eixo_x=[1, 0, 0], eixo_y=[0, 1, 0])
     else:
         a, f, meia_altura = d["inicio"], d["fim"], d.get("meia_altura", 0.0)
         c = sum((q - r) ** 2 for q, r in zip(a, f)) ** 0.5

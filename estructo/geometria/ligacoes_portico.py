@@ -403,20 +403,40 @@ def torto(no: tuple[_Reta, _Reta]) -> float:
     return round(1.0 - abs(float(b.fora(-a.u)[0][1][2])), 7)
 
 
-def _vizinha(obra: _Obra, ia: str, ib: str, no: tuple[_Reta, _Reta]):
-    """(a ligação, as peças dela) do joelho do outro lado do mesmo pilar; nada quando ele não há ou não coube."""
+def _do_outro_lado(edificio, ligacoes, ib: str, no: tuple[_Reta, _Reta], menos=()) -> list:
+    """[(a ligação, as peças dela)] dos joelhos de `ligacoes` que chegam ao pilar `ib` do outro lado deste nó, no mesmo trecho."""
     achadas = []
-    for y in obra.e.ligacoes_metalicas:
-        if y.tipo != lm.JOELHO or y.id == obra.x.id or y.problema or ib not in y.pecas[:2] or ia in y.pecas[:2]:
+    for y in ligacoes:
+        if y.tipo != lm.JOELHO or y.id in menos or ib not in y.pecas[:2]:
             continue
         try:
-            dela = _Obra(obra.e, y)
-            achadas += [(y, par) for par in _achar(dela, next(i for i in y.pecas[:2] if i != ib), ib) if _opostos(no, par)]
+            achadas += [(y, par) for par in _achar(_Obra(edificio, y), next(i for i in y.pecas[:2] if i != ib), ib) if _opostos(no, par)]
         except LigacaoInvalida:
             continue
-    if len(achadas) > 1:
-        raise LigacaoInvalida(f"{obra.nome(ib)} já tem dois joelhos do outro lado, no mesmo painel da alma")
-    return achadas[0] if achadas else None
+    return achadas
+
+
+def _vizinha(obra: _Obra, ia: str, ib: str, no: tuple[_Reta, _Reta]):
+    """(a ligação, as peças dela) do joelho do outro lado do mesmo pilar; nada quando ele não há ou não coube."""
+    vivas = [y for y in obra.e.ligacoes_metalicas if not y.problema and ia not in y.pecas[:2]]
+    achadas = _do_outro_lado(obra.e, vivas, ib, no, (obra.x.id,))
+    if not achadas:
+        return None
+    y, par = achadas[0]
+    if len(achadas) > 1 or _do_outro_lado(obra.e, vivas, ib, par, (obra.x.id, y.id)):
+        raise LigacaoInvalida(f"{obra.nome(ib)} recebe mais de duas vigas neste trecho, e a conta do joelho vale para uma de cada lado")
+    return y, par
+
+
+def opostos(edificio, x: lm.LigacaoMetalica, outros) -> list[lm.LigacaoMetalica]:
+    """Dos joelhos em `outros`, os que dividem com `x` o painel do pilar: chegam a ele do outro lado, no mesmo trecho."""
+    try:
+        obra = _Obra(edificio, x)
+        ia, ib = _viga_e_pilar(obra)
+        lados = [y for no in _achar(obra, ia, ib) for y, _par in _do_outro_lado(edificio, [y for y in outros if ia not in y.pecas[:2]], ib, no, (x.id,))]
+    except LigacaoInvalida:
+        return []
+    return list({y.id: y for y in lados}.values())
 
 
 def _montar_os_dois(v: dict, v2: dict, no: tuple[_Reta, _Reta], outro: tuple[_Reta, _Reta]) -> tuple[mef.Ligacao, _Lugar, lt.Parametros, dict, dict]:
@@ -773,14 +793,6 @@ def _viga_e_pilar(obra: _Obra) -> tuple[str, str]:
     ia, ib = obra.x.pecas[:2]
     em_pe = [abs(float(_uni(np.subtract(*_eixo(obra.de[i][0])))[2])) for i in (ia, ib)]
     return (ib, ia) if em_pe[0] > em_pe[1] else (ia, ib)
-
-
-def pilar_do_joelho(edificio, x: lm.LigacaoMetalica) -> str:
-    """O id do pilar; vazio quando as peças já não servem ao joelho."""
-    try:
-        return _viga_e_pilar(_Obra(edificio, x))[1]
-    except LigacaoInvalida:
-        return ""
 
 
 def fazer(obra: _Obra, v: dict, f: Feito) -> None:

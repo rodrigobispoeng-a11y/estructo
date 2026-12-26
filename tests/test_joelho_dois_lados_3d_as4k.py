@@ -212,6 +212,83 @@ def test_criar_as_duas_de_uma_vez_deixa_de_fora_so_a_que_nao_cabe():
     assert [q.id for q in puladas] == [novas[1].id] and [x.id for x in g.e.ligacoes_metalicas] == [novas[0].id]
 
 
+def _mais_uma(g, nome, lado, nivel):
+    """Outra viga em C2, com o nó em z = `nivel`."""
+    b = bm.BarraMetalica(nome, inicio=(2 * V, Y, nivel), fim=(2 * V + lado * V, Y, nivel + S), perfil=W, funcao="Viga de cobertura")
+    g.e.barras_metalicas.append(b)
+    return b
+
+
+@pytest.mark.parametrize("niveis", [(0.0, -0.5), (0.4, -0.4), (-0.6, 0.1)])
+def test_a_terceira_viga_no_mesmo_trecho_e_recusada_e_as_duas_ficam_como_estao(niveis):
+    g = dois_vaos()
+    x1, x2 = (_mais_uma(g, f"X{k}", 1, H + z) for k, z in enumerate(niveis, 1))
+    a = por(g, g.V2)
+    por(g, x1)
+    antes = _estado(g)
+    with pytest.raises(cm.ComandoRecusado, match="mais de duas vigas neste trecho"):
+        por(g, x2)
+    assert _estado(g) == antes and not _ligacao(g, a).problema and lgm.refazer(g.e, [g.C2.id]) is None
+
+
+def test_o_joelho_de_outro_nivel_do_pilar_nao_se_refaz():
+    g = dois_vaos()
+    baixo = por(g, _mais_uma(g, "B1", -1, 3.0))
+    ch = baixo.criadas["CH"]
+    _trocar(g, "chapas_metalicas", ch, espessura=44.0)
+    por(g, g.V2)
+    por(g, g.V3)
+    assert next(c.espessura for c in g.e.chapas_metalicas if c.id == ch) == 44.0
+
+
+def test_a_viga_que_sai_da_frente_devolve_as_pecas_do_pilar():
+    """V3 desce 3 m: já não divide o painel com V2, e cada joelho volta a ter os seus enrijecedores."""
+    g = dois_vaos()
+    a, b = por(g, g.V2), por(g, g.V3)
+    _trocar(g, "barras_metalicas", g.V3.id, inicio=(2 * V, Y, H - 3.0), fim=(3 * V, Y, H + S - 3.0))
+    a, b = _ligacao(g, a), _ligacao(g, b)
+    assert not a.problema and not b.problema and len(de(g, a, "EN")) == len(de(g, b, "EN")) == 4
+    assert lgm.refazer(g.e, [g.C2.id]) is None
+
+
+def test_a_mestre_muda_mesmo_com_a_escrava_do_outro_lado_sem_caber():
+    g = dois_vaos()
+    a, b = por(g, g.V2), por(g, g.V3)
+    _trocar(g, "ligacoes_metalicas", b.id, mestre=a.id)
+    _trocar(g, "barras_metalicas", g.V3.id, fim=(2.5 * V, Y, H + 9.0))
+    a = _ligacao(g, a)
+    comando(g, lgm.lancar(g.e, replace(a, parametros={**a.parametros, "espessura": 25.0})))
+    a, b = _ligacao(g, a), _ligacao(g, b)
+    assert not a.problema and chapa(g, a, "CH").espessura == 25.0 and len(de(g, a, "EN")) == 4
+    assert "mais de 60°" in b.problema and not b.criadas and b.parametros["espessura"] == 25.0
+
+
+def test_a_escrava_mais_antiga_sai_e_continua_fora_quando_a_mestre_muda():
+    """A escrava vem antes na lista: refazer depois não troca uma pela outra."""
+    g = dois_vaos()
+    a, b = por(g, g.V2), por(g, g.V3)
+    _trocar(g, "ligacoes_metalicas", a.id, mestre=b.id)
+    b = _ligacao(g, b)
+    comando(g, lgm.lancar(g.e, replace(b, parametros={**b.parametros, "diagonal": True})))
+    assert not _ligacao(g, b).problema and len(de(g, _ligacao(g, b), "ED")) == 2
+    assert "uma diagonal só" in _ligacao(g, a).problema and not _ligacao(g, a).criadas
+    assert lgm.refazer(g.e, [g.C2.id]) is None
+
+
+@pytest.mark.parametrize("semente", [3, 36, 57, 101])
+def test_acoes_ao_acaso_no_mesmo_pilar(semente):
+    """Confere em cada passo: recusa não muda nada, refazer não muda nada, nenhuma peça repetida (`tools/bench/sortear_joelhos.py`)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "bench"))
+    try:
+        from sortear_joelhos import sortear
+    finally:
+        sys.path.pop(0)
+    acoes, defeito = sortear(semente)
+    assert acoes and not defeito, acoes
+
+
 # --- o projeto ----------------------------------------------------------------------------------------------------------
 def do_pilar(g):
     return [x for x in lp.lugares(g.e) if x.no == lgp.JOELHO and x.pecas[1] == g.C2.id]

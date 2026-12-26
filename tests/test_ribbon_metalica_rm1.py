@@ -11,7 +11,7 @@ from estructo.modelo import pre_moldado as pm
 from estructo_ui import ribbon_aco as aco
 from estructo_ui.ferramentas_metalicas import SO_NO_METALICO
 from estructo_ui.janela_principal import JanelaPrincipal
-from estructo_ui.ribbon import LIMITES
+from estructo_ui.ribbon import LIMITES, Ribbon
 from estructo_ui.ribbon_dados import _p
 from estructo_ui.ribbon_etapas import e02_modelo
 from tests.test_edificio_metalico_met20a import _edificio, _projeto
@@ -47,6 +47,34 @@ def test_comando_novo_sem_lugar_no_arranjo_nao_some():
     etapa = aco.organizar(replace(e02_modelo.DECLARADA, abas=(replace(primeira, grupos=grupos), *demais)))
     ultimo = next(a for a in etapa.abas if a.nome == ABAS[0]).grupos[-1]
     assert ultimo.nome == aco.OUTRAS and "metalica.novo" in [i.id for i in ultimo.itens]
+
+
+# rótulos dos PRs das frentes que ainda não chegaram à main: a aba tem de caber já com eles
+DE_OUTRAS_FRENTES = {
+    "metalica.abertura": "Porta ou janela", "metalica.posicao": "Posição do perfil", "metalica.conferir_modelo": "Conferir modelo",
+    "metalica.telhas": "Telhas da cobertura", "metalica.telhas_parede": "Telhas da parede", "metalica.steel_deck": "Steel deck e painéis",
+    "metalica.escada": "Escada metálica", "metalica.guarda_corpo": "Guarda-corpo", "metalica.numerar": "Numerar peças",
+    "metalica.listas": "Listas e lotes", "metalica.lista_chapas": "Lista de chapas",
+    "metalica.biblioteca_ligacoes": "Biblioteca de ligações"}
+
+
+def test_com_todos_os_comandos_previstos_nada_vira_menu_em_1366(qtbot):
+    declarados = set(_declarados())
+    primeira, *demais = e02_modelo.DECLARADA.abas
+    novos = tuple(_p(i, r, "viga") for i, r in DE_OUTRAS_FRENTES.items() if i not in declarados)
+    grupos = tuple(replace(g, itens=g.itens + novos) if g.nome == aco.GRUPO_DECLARADO else g for g in primeira.grupos)
+    etapa = aco.organizar(replace(e02_modelo.DECLARADA, abas=(replace(primeira, grupos=grupos), *demais)))
+    previstos = {e.lstrip("*") for g in aco.ARRANJO.values() for es in g.values() for e in es if not e.startswith("=")}
+    assert previstos <= declarados | set(DE_OUTRAS_FRENTES)
+    r = Ribbon((etapa,))
+    qtbot.addWidget(r)
+    r.resize(1366, r.height())
+    r.show()
+    for aba in (a for a in etapa.abas if a.nome in ABAS):
+        assert len(aba.grupos) < LIMITES["grupos_por_aba"] and aco.OUTRAS not in [g.nome for g in aba.grupos]
+        r.setCurrentIndex(r.nomes_das_abas().index(aba.nome))
+        r.ajustar_grupos(1366)
+        assert not any(g.recolhido for g in r._grupos if r.currentWidget().isAncestorOf(g)), aba.nome
 
 
 def test_abas_so_no_edificio_metalico(janela):

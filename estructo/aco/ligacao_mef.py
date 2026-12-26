@@ -100,6 +100,7 @@ class Solda:
     lado: np.ndarray
     garganta: float                                         # mm
     fw: float = 485.0                                       # MPa
+    media: float | None = None                              # m, comprimento de média deste cordão; nada = o da ligação
 
 
 @dataclass
@@ -113,6 +114,7 @@ class Extremo:
     aplicacao: np.ndarray | None = None
     esforcos: dict[str, tuple[float, ...]] = field(default_factory=dict)
     guia: tuple[bool, ...] = ()                             # UX a RZ travados no corte de uma barra carregada
+    vao: float | None = None                                # m, da barra; nada = o da ligação
 
 
 @dataclass
@@ -129,7 +131,7 @@ class Ligacao:
     media_solda: float = 0.050                              # m, comprimento de média da força na solda
     e: float = 200000.0                                     # MPa
     vao: float = 5.0                                        # m, da barra carregada, para a classe da rigidez
-    raios: dict[str, tuple[float, bool]] = field(default_factory=dict)      # barra → (raio entre alma e mesa, m; se é dobra), só para o desenho
+    raios: dict = field(default_factory=dict)               # barra → `concordancia.Curva` da seção, só para o desenho
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
 
     def peca(self, nome: str) -> Peca:
@@ -311,6 +313,22 @@ def _livre_ate_a_borda(p: Peca, c: np.ndarray) -> float:
     return r.exterior.distance(q) if r.contains(q) else 0.0
 
 
+def _ate_a_borda(g: Ligacao, p: Peca, c: np.ndarray) -> float:
+    """Distância do centro do furo à borda real. A peça vai até o plano médio da que dobra com ela na mesma barra, como as abas da cantoneira: ali a borda é a
+    face de fora do perfil, meia espessura além."""
+    from shapely.geometry import LineString, Point
+    r, e, o = _regiao(p)
+    v, q = np.asarray(r.exterior.coords), Point(*((c - o) @ e[:2].T))
+    vizinhas = [x for x in g.pecas if x is not p and p.barra and x.barra == p.barra]
+    return min(LineString([a, b]).distance(q) + max((x.t / 2 for x in vizinhas if _na_peca(x, o + (a + b) / 2 @ e[:2])), default=0.0) for a, b in zip(v, v[1:]))
+
+
+def _na_peca(p: Peca, c: np.ndarray) -> bool:
+    from shapely.geometry import Point
+    r, e, o = _regiao(p)
+    return abs(float((c - o) @ e[2])) < 1e-5 and r.distance(Point(*((c - o) @ e[:2].T))) < 1e-5
+
+
 # ------------------------------------------------------------------------------------------------ ligadores
 @dataclass
 class _Mapa:
@@ -371,9 +389,10 @@ def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: l
     ang = 2 * np.pi * (np.arange(8) + 0.39) / 8
     for c in b.chumbadores:
         d, (lado, ta), (ft_rd, fv_rd, fub) = c.d / 1000, c.arruela, c.resistencia
-        raio = (c.furo + lado) / 4000                                          # entre a borda do furo e a da arruela especial
+        # entre a borda do furo e a da arruela especial; nos chumbadores da EN 1992-4, a da porca, como nos parafusos (D-3058)
+        raio = 0.5 * (c.furo / 2000 + max(0.75 * d, c.furo / 2000)) if c.ancoragem else (c.furo + lado) / 4000
         p = lg.ponto(chapa, c.centro + raio * (np.cos(ang)[:, None] * eixo[1] + np.sin(ang)[:, None] * eixo[2]), t / 2 * Z)
-        # alongam-se 8·d no concreto (EN 1993-1-8, 6.2.6.12) ou, nos chumbadores da EN 1992-4, o trecho do tipo, com a barra cheia; e, com a área da
+        # alongam-se 8·d no concreto (EN 1993-1-8, 6.2.6.12), nos chumbadores da EN 1992-4 com a barra cheia; e, com a área da
         # rosca, a argamassa, a placa, a arruela e meia porca
         dentro = c.ancoragem.alongado / 1000 if c.ancoragem else 8 * d / 0.75
         if c.ancoragem and c.ancoragem.tipo == anc.QUIMICO:
@@ -672,7 +691,8 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
             if not portantes:
                 no = q.origem + q.eixos[0] * (q.eixos[0] @ (no - q.origem))                 # o nó fica no eixo da barra que o segura
             portantes.append((secao(q), np.asarray(q.eixos, float), q.origem))
-        barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000)
+        barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000,
+                                    [(np.asarray(y.eixos, float), y.origem, _no_corte(y, d)) for y, d in carga if y is not x])
         corte = np.flatnonzero(_nos_do_corte(malha, x))
         giros = [(e.fator, rl.giro_do_corte(malha.nos[corte], e.u[corte], x.origem, eixos) - e.fator * barras) for e in trajeto]
         fy = min(p.aco.fy for p in g.pecas if p.barra == x.barra) * 1000
@@ -682,10 +702,11 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
                 continue
             curva = [(abs(m) * p, float(gi[k]) * math.copysign(1, m)) for p, gi in giros]
             sj = [q / fi if fi > 1e-12 else math.inf for q, fi in curva]
-            ei = g.e * 1000 * inercia / g.vao
+            vao = x.vao or g.vao
+            ei = g.e * 1000 * inercia / vao
             rigida = (rl.LIMITE_RIGIDA_BASE if g.base else rl.LIMITE_RIGIDA) * ei
             medida = all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
-            r.append(rl.Rigidez(x.barra, plano, g.vao, *curva[-1], sj[-1], sj[0], rigida,
+            r.append(rl.Rigidez(x.barra, plano, vao, *curva[-1], sj[-1], sj[0], rigida,
                                 rl.LIMITE_ROTULADA * ei, [(0.0, 0.0), *((fi, q) for q, fi in curva)], medida))
     return r
 
@@ -740,19 +761,17 @@ def _forcas_da_base(g: Ligacao, malha: mm.MalhaGerada, f: np.ndarray, mapa: _Map
 
 
 def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:
-    """mm: da borda do furo, na direção em que a haste empurra a chapa, até a borda da peça ou do furo vizinho."""
-    from shapely.geometry import LineString, Point
-    r, e, o = _regiao(p)
+    """mm: da borda do furo à borda mais próxima da peça, em qualquer direção (como a referência, D-3237), ou ao furo vizinho na direção em que a haste
+    empurra a chapa, o que for menor."""
+    _, e, _ = _regiao(p)
     lista = furos(g, p)
     c0, d0 = next((c, d) for c, d, n in lista if n == b.nome)
-    q0, v = (c0 - o) @ e[:2].T, direcao @ e[:2].T
+    v = direcao @ e[:2].T
     v = v / max(np.linalg.norm(v), 1e-12)
-    raio = LineString([q0, q0 + 10 * v])
-    corta = r.boundary.intersection(raio)
-    dist = Point(*q0).distance(corta) if not corta.is_empty else 10.0
+    dist = _ate_a_borda(g, p, c0)
     for c, d, n in lista:
         if n != b.nome:
-            w = (c - o) @ e[:2].T - q0
+            w = (c - c0) @ e[:2].T
             s, t = float(w @ v), abs(float(w[0] * v[1] - w[1] * v[0]))
             if s > 0 and t < d / 2:
                 dist = min(dist, s - math.sqrt(d * d / 4 - t * t))
@@ -760,13 +779,13 @@ def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:
 
 
 def _forcas_soldas(g: Ligacao, f: np.ndarray, mapa: _Mapa) -> dict[str, EsforcoSolda]:
-    """A resultante no trecho de `media_solda` mais carregado de cada cordão."""
+    """A resultante no trecho mais carregado de cada cordão, com o comprimento de média dele."""
     r = {}
     for s in g.soldas:
         est = mapa.soldas[s.nome]
         pos = np.concatenate([[0.0], np.cumsum([dl for _, dl, _ in est])])
         ac = np.concatenate([np.zeros((1, 3)), np.cumsum([f[molas].sum(axis=0) * k for molas, _, k in est], axis=0)])
-        w = min(g.media_solda, pos[-1])
+        w = min(s.media or g.media_solda, pos[-1])
         ini = np.unique(np.clip(np.concatenate([pos, pos - w]), 0.0, pos[-1] - w))
         soma = np.column_stack([np.interp(ini + w, pos, c) - np.interp(ini, pos, c) for c in ac.T])
         # o ângulo muda a resistência: governa o trecho de maior aproveitamento
@@ -837,7 +856,7 @@ def _disposicao(g: Ligacao) -> list[Verificacao]:
             lista = furos(g, p)
             c0 = next(c for c, _, nome in lista if nome == b.nome)
             s = min([s] + [1000 * float(np.linalg.norm(c - c0)) for c, _, nome in lista if nome != b.nome])
-            e = min(e, 1000 * _livre_ate_a_borda(p, c0))
+            e = min(e, 1000 * _ate_a_borda(g, p, c0))
         confs = [lig.distancia_a_borda(e, b.d), lig.distancia_maxima_a_borda(e, t)]
         if s < math.inf:
             confs += [lig.espacamento_minimo(s, b.d), lig.espacamento_maximo(s, t)]

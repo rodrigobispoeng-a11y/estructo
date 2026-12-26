@@ -32,6 +32,7 @@ from dataclasses import fields, is_dataclass, replace
 
 from estructo.analitico import contrato as ct
 from estructo.analitico import rampas
+from estructo.cargas import pisos_metalicos
 from estructo.modelo import pavimento_tipo as pt
 
 # assinaturas já calculadas neste processo de trabalho: cada tarefa do global abre o seu contexto, e o modelo do processo
@@ -88,6 +89,12 @@ def _cargas(edificio, s) -> tuple:
     lajes_e_vigas = [(p.caso, p.elemento_id, p.parte, p.intensidade, p.medida, p.total) for p in s.parcelas
                      if p.elemento_id not in pilares]
     return _fixo((lajes_e_vigas, s.vazios, s.areas_grelha, s.lajes_com_vigas))
+
+
+def _pisos(edificio, g) -> tuple:
+    """Onde a carga dos pisos metálicos cai em cada viga da ocorrência: o somatório só traz o total (AS.6)."""
+    vigas = {v.id for v in g.pav.vigas}
+    return _fixo([(c.id, c.a, c.b, c.permanente, c.variavel) for c in pisos_metalicos.cargas(edificio) if c.ocorrencia == g.k and c.id in vigas])
 
 
 def _escadas(projeto, edificio, g, somar) -> tuple | None:
@@ -147,7 +154,7 @@ def assinatura(projeto, edificio, pavimento_id: str, ocorrencia: int, memo: dict
     g.ler_vigas()
     mesas = _fixo({v: [(s0, s1, s.id) for s0, s1, s in trechos] for v, trechos in g.mesas_do_portico().items()})
     tudo = (_excecoes(edificio, pavimento_id, ocorrencia), pilares, mesas,
-            _fixo(g.ligacoes_da_planta()), _cargas(edificio, somar(ocorrencia)), escadas)
+            _fixo(g.ligacoes_da_planta()), _cargas(edificio, somar(ocorrencia)), escadas, _pisos(edificio, g))
     return hashlib.sha256(repr(tudo).encode("utf-8")).hexdigest()
 
 

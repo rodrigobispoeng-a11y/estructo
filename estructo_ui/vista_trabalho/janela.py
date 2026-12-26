@@ -104,14 +104,14 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         for tipo in cj.TIPOS:                              # MET.20d
             acao = grupo.addAction(QAction(icone(mc.DESENHOS[tipo]), mc.CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {mc.COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
-            if tipo not in (cj.ESCADA, cj.GUARDA_CORPO):
+            if tipo not in (cj.ESCADA, cj.GUARDA_CORPO, cj.PISO):
                 barra.addAction(acao)
             self.acoes[tipo] = acao
         self._montar_3d(barra, grupo, antes)
         self.addToolBarBreak()
         das_pecas = self._barra_das_pecas(grupo)
         primeira = das_pecas.actions()[0]                  # AS.5: na primeira linha elas não cabem
-        das_pecas.insertActions(primeira, [self.acoes[cj.ESCADA], self.acoes[cj.GUARDA_CORPO]])
+        das_pecas.insertActions(primeira, [self.acoes[cj.ESCADA], self.acoes[cj.GUARDA_CORPO], self.acoes[cj.PISO]])
         das_pecas.insertSeparator(primeira)
         self.addToolBar(das_pecas)
         self.addToolBarBreak()
@@ -129,12 +129,15 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.quadro_plano.menuPedido.connect(self.menuPedido)
         self.quadro_plano.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
         self.quadro_plano.rotulo_do_traco = self._rotulo_do_traco
-        self.quadro_plano.previa_do_traco = lambda a, b: self._previa_de(self._nova_macro([a, b]))
+        self.quadro_plano.previa_do_traco = self._previa_do_traco
         self.painel = mc.PainelMacro()
         self.painel.mudou.connect(self._atualizar_previa)
         self.painel.aplicar.connect(self.aplicar_macro)
         self.painel.soltar.connect(self.soltar_macro)
         self.painel.apagar.connect(self.apagar_macro)
+        self.painel.abrir_abertura.connect(self.marcar_abertura)
+        self.painel.tirar_abertura.connect(self.tirar_abertura)
+        self._abertura = False                             # AS.6: os dois pontos são de uma abertura do piso mostrado
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
         self._montar_painel_da_ligacao()
@@ -372,7 +375,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.posicao.definir([p.peca for p in self.quadro.conteudo.pecas], self.vista)
         if self.macro is not None:                         # desfeita, refeita ou mudada noutra tela
             macro = next((c for c in self.edificio.conjuntos_metalicos if c.id == self.macro.id), None)
-            if macro is None or macro.parametros != self._mostrados:
+            if macro is None or (macro.parametros, macro.pontos) != self._mostrados:
                 self._mostrar_macro(macro)
             else:
                 self.macro = macro
@@ -433,7 +436,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if ferramenta in lgm.TIPOS:
             self._usar_ligacao(ferramenta)
             return
-        macro = ferramenta in cj.TIPOS
+        macro, self._abertura = ferramenta in cj.TIPOS, False
+        if ferramenta == cj.PISO and self.vista is not None and self.vista.vertical:                 # só se marca na planta
+            self._ir_para_a_planta()
         if ferramenta in m3.SO_3D and not self.em_3d:
             self.acoes[ferramenta].setChecked(True)
             self.abrir_3d()
@@ -487,7 +492,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def _sugerir_repeticao(self) -> None:
         """A tesoura vai para todos os pórticos iguais ao da vista; o contraventamento sai com o afastamento do alinhamento seguinte."""
         achado = cj.porticos_paralelos(self.vista, self.edificio.pilares) if self.vista is not None else None
-        if achado is not None and self.tipo_da_macro in (cj.TESOURA, *cj.POR_CANTOS):
+        if achado is not None and self.tipo_da_macro in (cj.TESOURA, *cj.POR_CANTOS) and self.tipo_da_macro != cj.PISO:
             guardados = self.painel.guardados[self.tipo_da_macro]
             guardados["afastamento"] = achado[1]
             if self.tipo_da_macro == cj.TESOURA:
@@ -498,9 +503,22 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     def _previa_de(self, conjunto) -> list:
         try:
-            return [(b.inicio, b.fim) for b in self._barras_de(conjunto).values()]
+            return self._tracos(self._barras_de(conjunto))
         except cj.ConjuntoInvalido:
             return []
+
+    @staticmethod
+    def _tracos(feitas) -> list:
+        """As pontas das barras ou, no piso, que não tem nenhuma, o contorno das peças dele."""
+        if feitas:
+            return [(b.inicio, b.fim) for b in feitas.values()]
+        return [(c.ponto(*a), c.ponto(*b)) for c in feitas.feito.chapas.values() if c.grade or c.xadrez for a, b in zip(c.contorno, (*c.contorno[1:], c.contorno[0]))]
+
+    def _previa_do_traco(self, a, b) -> list:
+        if self._abertura:
+            q = cj.painel_da_vista(self.vista, a, b)
+            return list(zip(q, (*q[1:], q[0])))
+        return self._previa_de(self._nova_macro([a, b]))
 
     def _atualizar_previa(self) -> None:
         """O que o painel vai criar ou como a macro vai ficar, com a conta de barras e a massa."""
@@ -514,9 +532,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                 feitas = self._barras_de(conjunto)
                 barras, chapas = list(feitas.values()), list(feitas.feito.chapas.values()) if feitas.feito is not None else []
                 pode = self.macro is None or conjunto.parametros != self.macro.parametros
-                previa = [(b.inicio, b.fim) for b in barras] if pode else []
+                previa = self._tracos(feitas) if pode else []
                 massa = sum(bm.massa(b) for b in barras) + sum(ps.massa(self.edificio, ps.CHAPA, c) for c in chapas)
-                resumo = " ".join([feitas.resumo, f"{len(barras)} barras, " + (f"{len(chapas)} chapas, " if chapas else "") +
+                resumo = " ".join([feitas.resumo, (f"{len(barras)} barras, " if barras else "") + (f"{len(chapas)} chapas, " if chapas else "") +
                                    f"{formatar_numero(massa, 0)} kg", *(a[:1].upper() + a[1:] for a in feitas.avisos)]).strip()
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
@@ -545,7 +563,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.rotulo_instrucao.setText(INSTRUCAO[qd.SELECIONAR])
         self.recarregar()
         self._mostrar_macro(next(c for c in self.edificio.conjuntos_metalicos if c.id == conjunto.id), escolher=True)
-        self.avisar(f"{conjunto.nome}: {len(self.macro.barras)} barras.")
+        self.avisar(f"{conjunto.nome}: " + (f"{len(self.macro.barras)} barras." if self.macro.barras else self.painel.resumo.text()))
         return True
 
     def aplicar_macro(self) -> bool:
@@ -554,15 +572,53 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         return self._lancar_macro(self._nova_macro())
 
     def _mostrar_macro(self, conjunto, escolher: bool = False) -> None:
+        if self._abertura and (conjunto is None or self.macro is None or conjunto.id != self.macro.id):
+            self._fim_da_abertura()
         self.macro = conjunto
         self.painel.setVisible(conjunto is not None)
         self._mostrar_ou_nao_propriedades()
         if conjunto is not None:
-            self._mostrados = dict(conjunto.parametros)
+            self._mostrados = dict(conjunto.parametros), list(conjunto.pontos)
             self.painel.abrir(conjunto.tipo, conjunto)
             if escolher:
-                self.definir_selecao(conjunto.barras.values())
+                chapas = {c.id for c in self.edificio.chapas_metalicas}
+                self.definir_selecao(conjunto.barras.values() or chapas.intersection(conjunto.criadas.values()))
         self._atualizar_previa()
+
+    # --- aberturas do piso (AS.6) -----------------------------------------------------------------------------------------
+    def marcar_abertura(self) -> None:
+        if self.macro is None or self.vista is None:
+            return
+        if not self.vista.em_planta:
+            self._ir_para_a_planta(self.macro.pontos[0][2])
+        self._abertura = True
+        self.quadro.definir_ferramenta(qd.MACRO)
+        self.rotulo_instrucao.setText("Marque dois cantos opostos da abertura. Esc desiste.")
+
+    def _ir_para_a_planta(self, z: float | None = None) -> None:
+        """A de cima ou a mais perto da cota `z`."""
+        plantas = [v for v in self.vistas if v.grupo == vt.PLANTA]
+        if plantas:
+            self.abrir_vista(max(plantas, key=lambda v: v.origem[2]) if z is None else min(plantas, key=lambda v: abs(v.origem[2] - z)))
+
+    def _abrir_no_piso(self, pontos) -> None:
+        from shapely.geometry import Polygon
+        novos = [(*p[:2], self.macro.pontos[0][2]) for p in cj.painel_da_vista(self.vista, *pontos)]
+        piso, furo = (Polygon([p[:2] for p in q]) for q in (self.macro.pontos[:4], novos))
+        if furo.area < 1e-4 or piso.intersection(furo).area < 1e-4:
+            self.avisar("Marque a abertura em cima do piso, com dois cantos opostos.")
+            return
+        self._fim_da_abertura()
+        self._lancar_macro(replace(self.macro, pontos=[*self.macro.pontos, *novos], parametros=self.painel.valores()))
+
+    def _fim_da_abertura(self) -> None:
+        self._abertura = False
+        self.quadro.definir_ferramenta(qd.SELECIONAR)
+        self.rotulo_instrucao.setText(INSTRUCAO[qd.SELECIONAR])
+
+    def tirar_abertura(self) -> None:
+        if self.macro is not None and len(self.macro.pontos) > 4:
+            self._lancar_macro(replace(self.macro, pontos=self.macro.pontos[:-4], parametros=self.painel.valores()))
 
     def soltar_macro(self) -> None:
         if self.macro is not None:
@@ -573,8 +629,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     def apagar_macro(self) -> None:
         if self.macro is not None:
-            existem = {b.id for b in self.edificio.barras_metalicas}
-            if self.executor(cm.apagar(self.edificio, [*(i for i in self.macro.barras.values() if i in existem), self.macro.id], propagar=True)):
+            existem = {b.id for b in (*self.edificio.barras_metalicas, *self.edificio.chapas_metalicas, *self.edificio.parafusos_metalicos)}
+            minhas = self.macro.barras or self.macro.criadas                       # o piso não tem barra
+            if self.executor(cm.apagar(self.edificio, [*(i for i in minhas.values() if i in existem), self.macro.id], propagar=True)):
                 self._mostrar_macro(None)
                 self.recarregar()
 
@@ -604,9 +661,13 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         return saida
 
     def _esc(self) -> None:
-        if not self.quadro.largar_traco() and self.quadro.ferramenta != qd.SELECIONAR:
+        if self.quadro.largar_traco():
+            pass
+        elif self._abertura:
+            self._fim_da_abertura()
+        elif self.quadro.ferramenta != qd.SELECIONAR:
             self.usar(qd.SELECIONAR)
-        elif self.quadro.ferramenta == qd.SELECIONAR:
+        else:
             self.quadro_3d.nos_escolhidos = []
             self._peca_clicada("", False)
         self.posicao.marcados = self.quadro.marcados
@@ -635,6 +696,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.posicao.marcados = []
         if ferramenta == qd.BARRA:
             self.lancar(*pontos)
+            return
+        if ferramenta == qd.MACRO and self._abertura:
+            self._abrir_no_piso(pontos)
             return
         if ferramenta == qd.MACRO:
             self._lancar_macro(self._nova_macro(pontos))

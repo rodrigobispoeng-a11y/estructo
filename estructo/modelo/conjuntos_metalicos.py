@@ -16,18 +16,19 @@ from dataclasses import dataclass, field
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import trelicas_cobertura as tr
 from estructo.modelo.elementos import _novo_id
-from estructo.modelo.pecas_soldadas import GRADES
+from estructo.modelo.pecas_soldadas import GRADES, XADREZ
 
 Ponto3 = tuple[float, float, float]
 TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR = ("Tesoura", "Terças", "Contraventamento da cobertura", "Contraventamento vertical",
                                                "Pilar treliçado")
 CORRENTES, FECHAMENTO, MAOS = "Linhas de corrente", "Fechamento", "Mãos-francesas"
 ESCADA, GUARDA_CORPO = "Escada", "Guarda-corpo"             # AS.5, geometria em `macros_escada` e `macros_guarda_corpo`
-TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ESCADA, GUARDA_CORPO)
+PISO = "Piso metálico"                        # AS.6, geometria em `macros_piso`: só chapas, parafusos e soldas, nenhuma barra
+TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ESCADA, GUARDA_CORPO, PISO)
 PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF",
-            ESCADA: "ES", GUARDA_CORPO: "GC"}
+            ESCADA: "ES", GUARDA_CORPO: "GC", PISO: "PM"}
 POR_BARRAS = (TERCAS, COBERTURA, CORRENTES, MAOS, GUARDA_CORPO)         # apoiam-se em barras escolhidas, não em pontos
-POR_CANTOS = (VERTICAL, FECHAMENTO)           # os quatro cantos do painel
+POR_CANTOS = (VERTICAL, FECHAMENTO, PISO)           # os quatro cantos do painel
 ENCOSTAM = (CORRENTES, FECHAMENTO, MAOS)      # refazem-se por último, quando muda de lugar uma barra em que encostam
 APOIAM = ("Viga de cobertura", "Banzo", "Barra")          # funções das barras que recebem terça
 MAXIMO_DE_BARRAS = 5000
@@ -51,6 +52,8 @@ ATE_O_PONTO, PELA_ALTURA = "Até o segundo ponto", "Uma altura dada"
 AUTOMATICO, SEM_PATAMAR = "Automático", "Sem patamar"
 NO_CENTRO, NA_ESQUERDA, NA_DIREITA = "No centro", "À esquerda da escada", "À direita da escada"
 DE_CHAPA, DE_GRADE = "Chapa", "Grade"
+DE_XADREZ, NA_HORIZONTAL, NA_VERTICAL = "Chapa xadrez", "Na horizontal da planta", "Na vertical da planta"
+PECAS_IGUAIS, MEDIDA_E_SOBRA = "Peças iguais", "Medida cheia e sobra"
 PARAFUSADO, SOLDADO = "Parafusado", "Soldado"
 CHUMBADO, SEM_CHAPA = "Placa chumbada", "Sem placa"
 TRAVESSAS_, BALAUSTRES, ABERTO = "Travessas", "Balaústres", "Aberto"
@@ -266,6 +269,33 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Fixação"),
         Parametro("horizontal", "Força no corrimão", 1.0, "forca_por_comprimento", grupo="Verificação", minimo=0.0, maximo=10.0,
                   ajuda="NBR 6120, Tabela 12: 1,0 kN/m em escadas; 2,0 e 3,0 em áreas de público; 0,4 em passarela de inspeção.")),
+    PISO: (
+        Parametro("piso", "Piso", DE_GRADE, opcoes=(DE_GRADE, DE_XADREZ)),
+        Parametro("grade", "Grade", "30 × 5 / 30 × 100", se=(("piso", (DE_GRADE,)),), opcoes=GRADES,
+                  ajuda="Barra portante / passo das portantes × passo das barras de ligação, em mm."),
+        Parametro("chapa", "Chapa", "6,3 mm", se=(("piso", (DE_XADREZ,)),), opcoes=tuple(f"{t:g} mm".replace(".", ",") for t in XADREZ),
+                  ajuda="A espessura é a da base. O peso é o de tabela, com o relevo."),
+        Parametro("direcao", "O vão corre", AUTOMATICO, opcoes=(AUTOMATICO, NA_HORIZONTAL, NA_VERTICAL),
+                  ajuda="A direção das barras portantes. No automático, a que dá o menor vão entre as vigas."),
+        Parametro("divisao", "Divisão na largura", PECAS_IGUAIS, opcoes=(PECAS_IGUAIS, MEDIDA_E_SOBRA)),
+        _medida("largura", "Largura da peça até", 1.0, 0.20, 3.0),
+        _medida("comprimento", "Comprimento da peça até", 6.0, 0.30, 12.0, ajuda="No sentido do vão. A emenda fica sempre em cima de uma viga."),
+        Parametro("folga", "Folga entre as peças", 5.0, "comprimento_armadura", minimo=0.0, maximo=30.0, casas=0),
+        Parametro("folga_pilar", "Folga em volta dos pilares", 15.0, "comprimento_armadura", minimo=0.0, maximo=200.0, casas=0,
+                  ajuda="Os pilares, as barras em pé e as chapas que atravessam o piso recortam as peças."),
+        Parametro("rodape", "Rodapé nas aberturas", 100.0, "comprimento_armadura", minimo=0.0, maximo=300.0, casas=0, grupo="Aberturas",
+                  ajuda="Altura da chapa em pé na borda da abertura, acima do piso. Zero não põe."),
+        Parametro("t_rodape", "Chapa do rodapé", 4.75, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Aberturas"),
+        Parametro("fixacao", "Preso às vigas", AUTOMATICO, opcoes=(AUTOMATICO, PARAFUSADO, SOLDADO), grupo="Fixação",
+                  ajuda="No automático, a grade vai com grampo parafusado na mesa e a chapa, soldada na obra. Na viga de concreto é sempre chumbador."),
+        _medida("passo_fixacao", "A cada até", 0.60, 0.10, 3.0, grupo="Fixação", ajuda="Em cada apoio de cada peça, nunca menos de duas."),
+        Parametro("diametro", "Parafusos e chumbadores", '3/8"', opcoes=('3/8"', '1/2"', '5/8"'), grupo="Fixação"),
+        Parametro("aco", "Aço do piso", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Fixação"),
+        Parametro("permanente", "Além do peso próprio", 0.0, "pressao", grupo="Carga no piso", minimo=0.0, maximo=50.0, casas=3),
+        Parametro("variavel", "Sobrecarga", 3.0, "pressao", grupo="Carga no piso", minimo=0.0, maximo=50.0, casas=3,
+                  ajuda="NBR 6120, Tabela 10: 1,0 kN/m² só para manutenção, 2,5 em passarela sem acesso público e 3,0 com acesso."),
+        Parametro("concentrada", "Força concentrada", 1.0, "forca", grupo="Carga no piso", minimo=0.0, maximo=100.0,
+                  ajuda="Num quadrado de 20 cm, sem somar com a sobrecarga. Só para verificar o piso.")),
 }
 
 
@@ -825,6 +855,9 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
     elif conjunto.tipo == GUARDA_CORPO:
         from estructo.modelo import macros_guarda_corpo as mg
         saida = mg.guarda_corpo(conjunto, v, barras, edificio, edificio.conjuntos_metalicos if conjuntos is None and edificio is not None else conjuntos or ())
+    elif conjunto.tipo == PISO:
+        from estructo.modelo import macros_piso as mp
+        return mp.piso(conjunto, v, edificio)
     elif conjunto.tipo in POR_BARRAS:
         minhas = set(conjunto.barras.values())
         g = porticos([b for b in barras if b.id not in minhas], conjunto.base, pilares)
@@ -874,7 +907,8 @@ def porticos_paralelos(vista, pilares) -> tuple[int, float] | None:
 
 
 def da_barra(edificio, ident: str) -> ConjuntoMetalico | None:
-    return next((c for c in edificio.conjuntos_metalicos if ident in c.barras.values()), None)
+    """A macro da barra; o piso não tem barra e se acha por qualquer peça dele (AS.6)."""
+    return next((c for c in edificio.conjuntos_metalicos if ident in (c.criadas if c.tipo == PISO else c.barras).values()), None)
 
 
 def proximo_nome(edificio, tipo: str) -> str:
@@ -885,10 +919,11 @@ def proximo_nome(edificio, tipo: str) -> str:
 
 
 def inteiros(edificio, ids) -> list[str]:
-    """Os ids das macros com todas as barras que ainda existem em `ids`: elas acompanham o que se faz com as barras."""
+    """Os ids das macros com todas as barras que ainda existem em `ids`: elas acompanham o que se faz com as barras. No piso, que não tem barra,
+    valem as chapas."""
     ids = set(ids)
-    existem = {b.id for b in edificio.barras_metalicas} if edificio.conjuntos_metalicos else set()
-    saida = [c for c in edificio.conjuntos_metalicos if (vivas := existem.intersection(c.barras.values())) and vivas <= ids]
+    existem = {b.id for b in (*edificio.barras_metalicas, *edificio.chapas_metalicas)} if edificio.conjuntos_metalicos else set()
+    saida = [c for c in edificio.conjuntos_metalicos if (vivas := existem.intersection((c.criadas if c.tipo == PISO else c.barras).values())) and vivas <= ids]
     criadas = [i for c in saida for i in c.criadas.values() if i not in ids]                    # AS.5: as chapas vão com a macro
     if criadas:
         from estructo.modelo.pecas_soldadas import CAMPOS
@@ -950,7 +985,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
             while b.nome in nomes:
                 b.nome += "'"
             novas[chave] = b.id
-        if not novas:
+        if not novas and c.tipo != PISO:
             raise ConjuntoInvalido("todas as barras desta macro já existem no lugar")
         for i in meus - set(novas.values()):
             agora.pop(i, None)

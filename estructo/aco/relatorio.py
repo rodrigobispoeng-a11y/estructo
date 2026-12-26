@@ -126,7 +126,7 @@ PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga":
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
           "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
           "Longarina de escada": "Longarinas de escada", "Travessa de escada": "Travessas de escada",
-          "Degrau de escada": "Degraus de escada", "Guarda-corpo": "Guarda-corpos"}
+          "Degrau de escada": "Degraus de escada", "Guarda-corpo": "Guarda-corpos", "Peça de piso": "Peças de piso"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:

@@ -40,6 +40,7 @@ DICAS = {
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.escada": "Escada reta com longarinas, degraus, patamares e as ligações do pé e do topo. " + CTRL_Z,
     "metalica.guarda_corpo": "Corrimão, montantes, travessas e rodapé sobre vigas ou longarinas de escada. " + CTRL_Z,
+    "metalica.piso": "Piso de grade ou de chapa xadrez sobre as vigas, dividido em peças, com aberturas, fixação e peso. " + CTRL_Z,
     "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,
     "metalica.agrupar": "As peças de aço selecionadas passam a dividir perfil, extremos e giro: mudar uma muda todas. Valem as propriedades da "
                         "peça de perfil mais pesado. " + CTRL_Z,

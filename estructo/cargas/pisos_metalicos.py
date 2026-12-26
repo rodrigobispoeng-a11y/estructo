@@ -1,0 +1,172 @@
+"""AS.6 (D-3663): o piso de grade ou de chapa xadrez não é barra nem laje do modelo; o peso dele e as cargas da macro vão às vigas e às barras
+em que cada peça assenta, como carga distribuída só no trecho que ela ocupa. Cada ponto da peça vai ao apoio mais próximo no sentido do vão."""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+
+import numpy as np
+
+E_PECA = re.compile(r"PL\d+\.\d+")
+CASOS = ("Permanente", "Variável")
+
+
+@dataclass(frozen=True)
+class CargaDePiso:
+    """kN/m sobre a viga `id`, na ocorrência dela, entre dois pontos da planta."""
+    macro: str                       # nome
+    id: str
+    ocorrencia: int
+    a: tuple[float, float]
+    b: tuple[float, float]
+    permanente: float
+    variavel: float
+
+    @property
+    def comprimento(self) -> float:
+        return math.dist(self.a, self.b)
+
+    def total(self, caso: str) -> float:
+        return (self.permanente if caso == CASOS[0] else self.variavel) * self.comprimento
+
+
+def pisos(edificio) -> list:
+    from estructo.modelo.conjuntos_metalicos import PISO
+    return [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo == PISO]
+
+
+def pecas(c, chapas: dict, vigas) -> list[tuple[str, object, object, list]]:
+    """[(chave, chapa, contorno em (s, t), faixas)] das peças da macro que ainda existem, com as vigas de agora embaixo delas."""
+    from shapely.geometry import Polygon
+
+    from estructo.modelo import macros_piso as mp
+    saida = []
+    for k, i in c.criadas.items():
+        if i in chapas and E_PECA.fullmatch(k):
+            q = chapas[i]
+            forma, O = Polygon(q.contorno), np.array(q.origem) - (0.0, 0.0, q.espessura / 2000.0)
+            saida.append((k, q, forma, mp.faixas(forma, mp.apoios(vigas, O, np.array(q.u), np.array(q.v), float(O[2]), forma))))
+    return saida
+
+
+def por_area(c, chapas: dict) -> tuple[float, float]:
+    """kN/m² no piso: o peso de todas as chapas da macro, com grampos e rodapés, mais a carga permanente; e a sobrecarga."""
+    from estructo.modelo import conjuntos_metalicos as cj
+    from estructo.modelo.macros_escada import peso
+    v = cj.conferir(cj.PISO, c.parametros)
+    minhas = {k: chapas[i] for k, i in c.criadas.items() if i in chapas}
+    area = sum(q.area for k, q in minhas.items() if E_PECA.fullmatch(k))
+    return (peso(minhas.values()) / area if area else 0.0) + v["permanente"], v["variavel"]
+
+
+def cargas(edificio) -> list[CargaDePiso]:
+    return _ler(edificio)[0]
+
+
+def sem_apoio(edificio) -> list[tuple[object, float, float]]:
+    """[(macro, kN de permanente, kN de sobrecarga)] das peças que não assentam em viga nenhuma: ninguém sabe onde elas pesam."""
+    return _ler(edificio)[1]
+
+
+def _ler(edificio) -> tuple[list[CargaDePiso], list]:
+    macros = pisos(edificio)
+    if not macros:
+        return [], []
+    from estructo.modelo import macros_piso as mp
+    chapas, vigas = {c.id: c for c in edificio.chapas_metalicas}, mp.vigas(edificio)
+    saida, soltas = [], []
+    for c in macros:
+        g, q = por_area(c, chapas)
+        linhas: dict[tuple, list] = {}
+        perdido = 0.0
+        for _k, chapa, forma, fs in pecas(c, chapas, vigas):
+            todos = {(x.viga, x.s): x for f in fs for x in f.apoios}
+            if not todos:
+                perdido += forma.area
+                continue
+            medida = sum(f.largura * (f.b - f.a) for f in fs)
+            O, d, w = np.array(chapa.origem[:2]), np.array(chapa.u[:2]), np.array(chapa.v[:2])
+            for f in fs:
+                meio = (f.t0 + f.t1) / 2
+                quem = f.apoios or sorted(todos.values(), key=lambda x: (abs(x.s - (f.a + f.b) / 2) + max(0.0, x.t0 - meio, meio - x.t1), x.viga.id))[:1]
+                s = [x.s for x in quem]
+                limites = [f.a, *(min(max((m + n) / 2, f.a), f.b) for m, n in zip(s, s[1:])), f.b]
+                for x, m, n in zip(quem, limites, limites[1:]):
+                    # a viga que acaba antes da faixa recebe a carga na ponta dela
+                    t0, t1 = min(max(f.t0, x.t0), x.t1), min(max(f.t1, x.t0), x.t1)
+                    if t1 - t0 < 0.02:
+                        t0, t1 = (max(x.t0, t1 - 0.02), t1) if t1 >= x.t1 - 1e-9 else (t0, min(x.t1, t0 + 0.02))
+                    area = (n - m) * f.largura * forma.area / medida
+                    if area > 1e-9:
+                        a, b = (O + x.s * d + t * w for t in (t0, t1))
+                        linhas.setdefault(x.viga, []).append((a, b, area / (t1 - t0)))
+        for viga, trechos in linhas.items():
+            saida += [CargaDePiso(c.nome, viga.id, viga.ocorrencia, a, b, g * m, q * m) for a, b, m in _juntas(trechos)]
+        if perdido:
+            soltas.append((c, g * perdido, q * perdido))
+    return saida, soltas
+
+
+def _juntas(trechos) -> list[tuple]:
+    """[(a, b, m de largura carregada)] sem sobreposição: a soma das larguras em cada pedaço da viga."""
+    O = trechos[0][0]
+    d = max((b - a for a, b, _m in trechos), key=lambda v: float(v @ v))
+    d = d / np.linalg.norm(d)
+    linha = [(*sorted((float((a - O) @ d), float((b - O) @ d))), m) for a, b, m in trechos]
+    cortes = []
+    for x in sorted(y for s0, s1, _m in linha for y in (s0, s1)):
+        if not cortes or x - cortes[-1] > 1e-6:
+            cortes.append(x)
+    saida: list[list] = []
+    for s0, s1 in zip(cortes, cortes[1:]):
+        m = sum(q for a, b, q in linha if a < (s0 + s1) / 2 < b)
+        if m <= 0.0:
+            continue
+        if saida and abs(saida[-1][2] - m) < 1e-9 and abs(saida[-1][1] - s0) < 1e-9:
+            saida[-1][1] = s1
+        else:
+            saida.append([s0, s1, m])
+    return [(tuple(O + s0 * d), tuple(O + s1 * d), m) for s0, s1, m in saida]
+
+
+def nas_barras(geo, elemento, ocorrencia: int, barras, todas: list[CargaDePiso], diag: list) -> list:
+    """As `CargaBarra` da viga ou da barra `elemento` no pórtico ou na grelha. O que cai no trecho rígido, dentro do pilar, vai para o resto do
+    mesmo pedaço da viga: a soma fica."""
+    from estructo.analitico import contrato as ct
+    minhas = [c for c in todas if c.id == elemento.id and c.ocorrencia == ocorrencia]
+    if not minhas:
+        return []
+    if not barras:
+        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{elemento.nome}: sem barra no modelo; o piso {minhas[0].macro} em cima dela fica fora do balanço", elemento.id))
+        return []
+    saida = []
+    origem = (ct.OrigemAnalitica(elemento.id, elemento.revisao, "carga", None, ocorrencia, 1, "cargas_lancadas"),)
+    retas = [(b.id, *(np.array(p) for p in geo.trecho(b.id)[:2]), geo.trecho(b.id)[2]) for b in barras]
+    for k, c in enumerate(minhas):
+        pedacos = []
+        eixo = np.subtract(c.b, c.a) / c.comprimento
+        for ident, p, q, comp in retas:
+            if comp < 1e-6:
+                continue
+            d = (q - p)[:2] / comp
+            s = sorted(float((np.array(x) - p[:2]) @ d) for x in (c.a, c.b))
+            s0, s1 = max(0.0, s[0]), min(comp, s[1])
+            if s1 - s0 > 1e-4 and abs(d[0] * eixo[1] - d[1] * eixo[0]) < 0.1:          # só o trecho da viga que corre com a carga
+                longe = abs(float(d[0] * (c.a[1] - p[1]) - d[1] * (c.a[0] - p[0])))
+                pedacos.append((longe, ident, s0, s1, comp))
+        # a viga que dobra em U tem outro trecho paralelo: vale o que está embaixo do piso
+        perto = min((x[0] for x in pedacos), default=0.0)
+        pedacos = [x[1:] for x in pedacos if x[0] <= perto + 0.05]
+        if not pedacos:                                      # o pedaço todo no trecho rígido: na ponta da barra mais próxima
+            ident, p, q, comp = min((x for x in retas if x[3] > 1e-6), key=lambda x: min(math.dist(m[:2], n) for m in x[1:3] for n in (c.a, c.b)))
+            curto = min(0.05, comp)
+            no_comeco = min(math.dist(p[:2], n) for n in (c.a, c.b)) <= min(math.dist(q[:2], n) for n in (c.a, c.b))
+            pedacos = [(ident, 0.0, curto, comp) if no_comeco else (ident, comp - curto, comp, comp)]
+        ajuste = c.comprimento / sum(s1 - s0 for _i, s0, s1, _c in pedacos)
+        for caso, valor in zip(CASOS, (c.permanente, c.variavel)):
+            for ident, s0, s1, comp in pedacos if valor else ():
+                inteira = s0 < 1e-6 and comp - s1 < 1e-6
+                saida.append(ct.CargaBarra(ct.id_curto("C", caso, ident, elemento.id, ocorrencia, "piso", k), caso, ident, (0.0, 0.0, -valor * ajuste), origem,
+                                           None if inteira else (round(s0, 9), round(s1, 9))))
+    return saida

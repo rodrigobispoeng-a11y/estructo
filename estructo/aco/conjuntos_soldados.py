@@ -77,13 +77,14 @@ def faces_da_parte(q) -> list[np.ndarray]:
 
 # --- a chapa do modelo --------------------------------------------------------------------------------------------------
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
-    """A chapa como sai do corte. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma."""
+    """A chapa como sai do corte. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma. A xadrez tem um lado
+    só (AS.6): a espelhada é outra, e o contorno é o de quem olha a face de cima."""
     pontos = [(1000 * x, 1000 * y) for x, y in c.contorno]
     if ps._area(pontos) < 0:
         pontos.reverse()
     furos = [(1000 * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
     melhor = None
-    for espelho in (1.0, -1.0):
+    for espelho in (1.0,) if c.xadrez else (1.0, -1.0):
         ps_, fs = [(espelho * x, y) for x, y in pontos], [(espelho * x, y, d) for x, y, d in furos]
         ps_ = ps_ if espelho > 0 else ps_[::-1]
         for p, q in zip(ps_, (*ps_[1:], ps_[0])):
@@ -106,7 +107,7 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     (_area, _deitada, contorno, os_furos), a, b = melhor
     return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos,
                           **({"prefixo": PREFIXO_DA_GRADE, "cheio": c.cheio, "grade": f"{c.grade}, portantes de {1000 * _ao_longo(c):.0f}"} if c.grade else
-                             {"prefixo": PREFIXO_DA_CHAPA}))
+                             {"prefixo": PREFIXO_DA_CHAPA, "xadrez": c.xadrez, "cheio": c.cheio}))
 
 
 def _ao_longo(c: ps.ChapaMetalica) -> float:

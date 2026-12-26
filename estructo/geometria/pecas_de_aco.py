@@ -377,7 +377,9 @@ def _aperta(edificio, grupo, lugar, chapa) -> bool:
 
 
 def furos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
-    """Os lançados na chapa e os dos parafusos, sem repetir o mesmo furo."""
+    """Os lançados na chapa e os dos parafusos, sem repetir o mesmo furo. A grade não tem furo: o parafuso dela passa entre as barras (AS.6)."""
+    if chapa.grade:
+        return []
     saida = [tuple(map(float, f)) for f in chapa.furos]
     for f in furos_dos_parafusos(edificio, chapa):
         if not any(math.dist(f[:2], g[:2]) < 0.002 for g in saida):
@@ -425,7 +427,7 @@ def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
     if chapa.grade:
         return _solido(edificio, chapa, TIPO_CHAPA, _da_grade(chapa), area * chapa.espessura / 1000.0 * chapa.cheio)
-    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
+    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0 * chapa.cheio)
 
 
 def rosca_do_chumbador(grupo: ps.ParafusosMetalicos, espessura: float) -> float:

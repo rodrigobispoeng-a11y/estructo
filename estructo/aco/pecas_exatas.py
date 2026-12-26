@@ -65,13 +65,14 @@ class ChapaExata:
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
     grade: str = ""                          # AS.5: a grade de piso e o comprimento das barras portantes dela
     cheio: float = 1.0                       # quanto da caixa é aço
+    xadrez: bool = False                     # AS.6: piso com relevo
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
 
     @property
     def rotulo(self) -> str:
         """Antes das medidas nas listas; vazio na chapa."""
-        return f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
+        return "Xadrez " if self.xadrez else f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
 
     @property
     def area(self) -> float:
@@ -563,7 +564,7 @@ def _linhas_viradas(c: ChapaExata, k: int = 0) -> list[tuple]:
 
 def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
     """As mesmas medidas, contorno e furos, com a chapa virada para qualquer lado."""
-    if a.aco != b.aco or len(a.furos) != len(b.furos) or len(a.vazios) != len(b.vazios) or max(abs(a.largura - b.largura), abs(a.altura - b.altura), abs(a.t - b.t)) >= IGUAIS:
+    if a.aco != b.aco or a.xadrez != b.xadrez or len(a.furos) != len(b.furos) or len(a.vazios) != len(b.vazios) or max(abs(a.largura - b.largura), abs(a.altura - b.altura), abs(a.t - b.t)) >= IGUAIS:
         return False
     quadrada = abs(b.largura - b.altura) < IGUAIS
 

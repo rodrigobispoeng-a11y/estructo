@@ -110,6 +110,9 @@ def main(qual: str) -> None:
         return not v.cena.detalhe_em_falta and c._conta is None and not c._espera.isActive() and not r.malhas_pendentes()
     esperar(lambda: not v.cena.carga_pendente() and v.cena.por_elemento and not r.malhas_pendentes())
     parado(4.0)
+    if hasattr(v.janela, "SetSwapControl"):
+        v.janela.MakeCurrent()
+        v.janela.SetSwapControl(0)                           # sem esperar o monitor: o quadro inteiro, e não múltiplos de 1/60 s
     placa = [x for x in v.janela.ReportCapabilities().splitlines() if "renderer string" in x.lower()]
     print(*placa)
     print(f"{len(e.pilares)} pilares, {sum(len(x.vigas) for x in e.pavimentos)} vigas; janela 3D {v.width()} × {v.height()}")
@@ -124,7 +127,10 @@ def main(qual: str) -> None:
     print(f"as peças aparecem em {time.perf_counter() - t:.1f} s ({len(d.solidos)} sólidos, {sum(len(s.triangulos) for s in d.solidos)} triângulos, "
           f"{len(d.rotulos)} nomes)", flush=True)
     parado(3.0)
-    print("com as peças: giro", giro())
+    print("com as peças e os nomes: giro", giro())
+    c.alternar("nomes", False)
+    print("com as peças, sem os nomes: giro", giro())
+    c.alternar("nomes", True)
     print("com as peças: trocar o perfil de uma viga", mudar(), flush=True)
     t = time.perf_counter()
     esperar(em_dia)

@@ -23,8 +23,7 @@ LANCE_MAXIMO = 10.0                      # m, da escada de um lance (NR-12, Anex
 SEM_GAIOLA_ATE = 3.50                    # m
 PASSO = (0.25, 0.30)                     # m, entre degraus
 DIAMETRO_DO_DEGRAU = (25.0, 38.0)        # mm
-ARCOS_ATE = 1.50                         # m, entre arcos
-BARRAS_ATE = 0.30                        # m, entre as barras verticais da gaiola
+PASSA_DO_PISO = 1.10                     # m, dos montantes acima do piso de cima
 NA_PRUMADA = 0.10                        # m: o quanto o pé e o topo podem sair da mesma prumada
 ALCANCE = 0.60                           # m, da linha marcada ao perfil em que a escada se prende
 PRIMEIRA = 0.50                          # m do piso à fixação de baixo
@@ -47,7 +46,7 @@ class Fixacao:
 
 @dataclass
 class Marinheiro:
-    """A geometria resolvida: y para a esquerda de quem sobe, x da face para quem sobe, z do pé."""
+    """A geometria resolvida: y para a direita de quem sobe, x da face para quem sobe, z do pé."""
     O: np.ndarray
     n: np.ndarray
     w: np.ndarray
@@ -106,6 +105,8 @@ def resolver(c, v: dict, edificio=None) -> Marinheiro:
     s = Marinheiro(O, n, np.array([-n[1], n[0], 0.0]), H, H + v["passa"], H / quantos, quantos, 0.0, v["largura"] / 2 + poste.b / 2000, [])
     if s.e < PASSO[0] - 5e-4:
         s.avisos.append(f"os degraus ficaram a {100 * s.e:.1f} cm; a NR-12 pede de 25 a 30.".replace(".", ",", 1))
+    if v["passa"] < PASSA_DO_PISO - 1e-6:
+        s.avisos.append("a NR-12 pede montantes de 1,10 a 1,20 m acima do piso de cima.")
     if not DIAMETRO_DO_DEGRAU[0] - 0.1 <= degrau.h <= DIAMETRO_DO_DEGRAU[1] + 0.1:
         s.avisos.append("a NR-12 pede degraus de 25 a 38 mm.")
     # à parede ficam a folga pedida e meio degrau, ou o montante, se for mais fundo
@@ -273,7 +274,7 @@ def escada_marinheiro(c, v: dict, edificio=None) -> _Barras:
     return saida
 
 
-LADOS = (("E", 1.0), ("D", -1.0))
+LADOS = (("E", -1.0), ("D", 1.0))
 
 
 def _montar(s: Marinheiro, v: dict, saida: _Barras) -> None:

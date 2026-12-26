@@ -289,7 +289,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("t_arco", "Espessura do arco", 6.35, "comprimento_armadura", minimo=4.75, maximo=12.7, casas=2, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),)),
         Parametro("l_vertical", "Largura da vertical", 38.0, "comprimento_armadura", minimo=25.0, maximo=100.0, casas=1, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),)),
         Parametro("t_vertical", "Espessura da vertical", 6.35, "comprimento_armadura", minimo=4.75, maximo=12.7, casas=2, grupo="Gaiola", se=(("gaiola", (AUTOMATICO, COM_GAIOLA)),)),
-        _perfil("montante", "Montantes", "TR 60 × 40 × 3,00"), _perfil("degrau", "Degraus", "TC 33,70 × 3,00"),
+        _perfil("montante", "Montantes", "TQ 60 × 3,75"), _perfil("degrau", "Degraus", "TC 33,70 × 3,00"),
         _perfil("braco", "Braços da fixação", "TQ 50 × 3,00"),
         Parametro("fixacao", "Fixada", NA_PAREDE, opcoes=(NA_PAREDE, NO_PERFIL), grupo="Fixação",
                   ajuda="No perfil: nas vigas e longarinas atrás dela e, onde faltam, no pilar, com uma travessa."),

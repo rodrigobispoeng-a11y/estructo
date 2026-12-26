@@ -3,6 +3,7 @@ que se apoiam, no caso Permanente."""
 from __future__ import annotations
 
 import math
+from collections import Counter
 
 
 def pesos(edificio) -> dict[str, float]:
@@ -18,14 +19,25 @@ def pesos(edificio) -> dict[str, float]:
     for c in conjuntos:
         total = _peso_da_macro(c, barras, chapas)
         if c.tipo == MARINHEIRO:
-            existem = {*barras, *vigas, *(p.id for p in edificio.pilares)}
-            apoios = {i: c.base.count(i) for i in c.base if i in existem}
+            apoios = Counter(_fixacoes(c, edificio))
         else:
             apoios = _apoios(c, edificio, barras, vigas)
         soma = sum(apoios.values())
         for i, comp in apoios.items():
             saida[i] = saida.get(i, 0.0) + total * comp / soma
     return saida
+
+
+def _fixacoes(c, edificio) -> list[str]:
+    """Os ids dos perfis em que a escada marinheiro se prende onde ela está agora, um por fixação; a copiada ou movida pode não ser a de `c.base`."""
+    from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, conferir
+    from estructo.modelo.macros_marinheiro import resolver
+    if not c.base:
+        return []
+    try:
+        return [f.id for f in resolver(c, conferir(c.tipo, c.parametros), edificio).fixacoes if f.id]
+    except ConjuntoInvalido:                                 # saiu de perto de qualquer perfil: ver `soltos`
+        return []
 
 
 def _peso_da_macro(c, barras: dict, chapas: dict) -> float:
@@ -75,8 +87,7 @@ def soltos(edificio) -> list:
         return []
     barras, vigas = {b.id: b for b in edificio.barras_metalicas}, {v.id: v for p in edificio.pavimentos for v in p.vigas}
     meus = {i for c in edificio.conjuntos_metalicos if c.tipo == GUARDA_CORPO and _apoios(c, edificio, barras, vigas) for i in c.barras.values()}
-    existem = {*barras, *vigas, *(p.id for p in edificio.pilares)}
-    meus |= {i for c in edificio.conjuntos_metalicos if c.tipo == MARINHEIRO and (not c.base or existem.intersection(c.base)) for i in c.barras.values()}
+    meus |= {i for c in edificio.conjuntos_metalicos if c.tipo == MARINHEIRO and (not c.base or _fixacoes(c, edificio)) for i in c.barras.values()}
     return [b for b in edificio.barras_metalicas if b.funcao in bm.FORA_DO_PORTICO and b.id not in meus]
 
 

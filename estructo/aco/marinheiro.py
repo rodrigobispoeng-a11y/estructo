@@ -4,7 +4,7 @@ Os montantes, os degraus, os braços da fixação, as travessas e a gaiola forma
 piso não conta, a favor delas. Os casos são o peso próprio, uma pessoa em cada degrau, a mão no alto dos montantes e, na gaiola, as duas
 cargas de ensaio da NF EN 14122-4. Os tubos seguem a NBR 8800; as barras chatas e o U da travessa, as tensões elásticas.
 
-Sinais: x para quem sobe, y para a esquerda dele, z para cima. Forças em kN, comprimentos do modelo em m, ligações em mm.
+Sinais: x para quem sobe, y para a direita dele, z para cima. Forças em kN, comprimentos do modelo em m, ligações em mm.
 """
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from estructo.modelo import macros_marinheiro as mm
 
 TIPO = "Escada marinheiro"
 CORPO, MAOS = 0.30, 1.20                 # m: do degrau ao centro do corpo, e dos pés às mãos (D-3711)
+MAOS_NO_MINIMO = 0.60                    # m: mais baixas que isto as mãos não puxam mais do que nesta altura
 PERTO_DO_MONTANTE = 0.10                 # m, do montante ao pé, na posição que mais o carrega
 NO_ARCO, NA_VERTICAL = 1.0, 0.5          # kN: para baixo num ponto do arco; para fora numa barra vertical (ensaios da NF EN 14122-4)
 MONTANTE, DEGRAU, BRACO, TRAVESSA, ARCO, VERTICAL, RIGIDA = "montante", "degrau", "braço", "travessa", "arco", "vertical", "rígida"
@@ -59,6 +60,7 @@ class Modelo:
     tipos: list = field(default_factory=list)
     onde: dict = field(default_factory=dict)
     presos: dict = field(default_factory=dict)               # nó → (índice da fixação, lado)
+    giram: set = field(default_factory=set)                  # dos presos, os que um parafuso só segura: livres em volta dele
     peso: dict = field(default_factory=dict)                 # nó → kN
 
     def no(self, x: float, y: float, z: float) -> int:
@@ -102,6 +104,8 @@ def montar(s: mm.Marinheiro, v: dict) -> tuple[Modelo, dict]:
             q = min(f.parafusos / 1000 or 0.05, s.y - 0.01)
             m.linha(TRAVESSA, [(x, y, f.z) for y in (s.y, q, -q, -s.y)], secoes[TRAVESSA], para_cima)
             m.presos.update({m.no(x, q, f.z): (k, 1), m.no(x, -q, f.z): (k, -1)})
+            if f.parafusos:
+                m.giram.update((m.no(x, q, f.z), m.no(x, -q, f.z)))
         for lado in (1, -1):
             m.linha(BRACO, [(x, lado * s.y, f.z), (s.x, lado * s.y, f.z)], braco, para_cima)
             if not f.travessa:
@@ -135,26 +139,31 @@ def casos(s: mm.Marinheiro, v: dict, m: Modelo) -> list[tuple[str, float | None,
     """(nome, γ ou nada: o da ação variável, {nó: (Fx, Fy, Fz, 0, 0, 0)}), sem o peso próprio. As cargas de ensaio da gaiola já são o valor que ela
     aguenta com deformação permanente de até 10 mm: entram com 1,0 e a seção plastificada (D-3713)."""
     P, saida = v["pessoa"], []
-    H = P * CORPO / MAOS                                     # as mãos puxam e os pés empurram: P · 0,30 = H · 1,20
     for k in range(1, s.degraus + 1):
         z, maos = k * s.e, k * s.e + MAOS
         if maos <= s.H + 1e-6:
-            segura = {m.no(s.x, 0.0, min(range(k + 1, s.degraus + 1), key=lambda i: abs(i * s.e - maos)) * s.e): H}
+            alto = min(range(k + 1, s.degraus + 1), key=lambda i: abs(i * s.e - maos)) * s.e
+            seguram = [0.0]
         else:
             alto = min((n[2] for n in m.nos if n[:2] == (round(s.x, 5), round(s.y, 5))), key=lambda c: abs(c - maos))
-            segura = {m.no(s.x, y, alto): H / 2 for y in (s.y, -s.y)}
+            seguram = [s.y, -s.y]
+        # as mãos puxam e os pés empurram: P · 0,30 = H · altura das mãos; o que falta onde não há em que segurar entra como momento no degrau
+        H = P * CORPO / max(alto - z, MAOS_NO_MINIMO)
+        M = P * CORPO - H * max(alto - z, 0.0)
+        segura = {m.no(s.x, y, alto): H / len(seguram) for y in seguram} if alto > z + 1e-6 else {}
         for nome, y in ((f"Pessoa no degrau {k}", 0.0), (f"Pessoa no degrau {k}, junto do montante", v["largura"] / 2 - PERTO_DO_MONTANTE)):
-            cargas = {m.no(s.x, y, z): (-H, 0.0, -P, 0.0, 0.0, 0.0)}
+            cargas = {m.no(s.x, y, z): (-H if segura else 0.0, 0.0, -P, 0.0, M, 0.0)}
             cargas.update({n: (h, 0.0, 0.0, 0.0, 0.0, 0.0) for n, h in segura.items()})
             saida.append((nome, None, cargas))
     if s.topo > s.H + 0.05:
-        n = m.no(s.x, s.y, s.topo)
+        n, H = m.no(s.x, s.y, s.topo), P * CORPO / MAOS
         saida += [(f"Mão no alto do montante, {onde}", None, {n: (*f, 0.0, 0.0, 0.0, 0.0)}) for onde, f in (
             ("para trás", (H, 0.0)), ("para fora", (0.0, H)), ("para dentro", (0.0, -H)))]
     if s.arcos:
         fundo = max(s.barras, key=lambda b: b[0])
         lado = max(s.barras, key=lambda b: b[1])
-        saida += [(f"1 kN no arco {k}", 1.0, {m.no(fundo[0], fundo[1], z): (0.0, 0.0, -NO_ARCO, 0.0, 0.0, 0.0)}) for k, z in enumerate(s.arcos, 1)]
+        saida += [(f"1 kN no arco {k}, {onde}", 1.0, {m.no(x, y, z): (0.0, 0.0, -NO_ARCO, 0.0, 0.0, 0.0)})
+                  for k, z in enumerate(s.arcos, 1) for onde, (x, y, _ang) in (("no fundo", fundo), ("no lado", lado))]
         for k, (a, b) in enumerate(zip(s.arcos, s.arcos[1:]), 1):
             for x, y, ang in (fundo, lado):
                 saida.append((f"0,5 kN numa vertical, entre os arcos {k} e {k + 1}", 1.0,
@@ -165,7 +174,7 @@ def casos(s: mm.Marinheiro, v: dict, m: Modelo) -> list[tuple[str, float | None,
 def resolver(m: Modelo, cargas: list[dict[int, tuple]]) -> tuple[np.ndarray, dict[int, np.ndarray]]:
     """De cada caso, só com cargas nos nós: (caso × elemento × 12 forças nas pontas, eixos locais; {nó preso: caso × 6, o que o apoio faz na
     escada, nos eixos do modelo})."""
-    presos = {n: (True,) * 6 for n in m.presos}
+    presos = {n: (True, True, True, n not in m.giram, True, True) for n in m.presos}
     u = np.array(nu.deslocamentos_varios([nu.Problema(m.nos, m.elementos, presos, q) for q in cargas])).reshape(len(cargas), -1, 6)
     k, giro = [], []
     for el in m.elementos:
@@ -241,6 +250,39 @@ def solda_do_tubo(titulo: str, q, s: SecaoAco, perna: float, fw: float) -> Confe
                      ba.Passo("comprimento", comp, "mm"))
 
 
+def solda_no_montante(q, s: SecaoAco, poste: SecaoAco, perna: float, fw: float) -> Conferencia:
+    """O braço na face de trás do montante. Se ele passa da parte plana dela, só os filetes de cima e de baixo contam, no comprimento dela."""
+    plana = 1000 * (poste.b - 4 * poste.tw)                  # raio de fora de 2t em cada canto
+    if 1000 * s.b + 2 * perna <= plana:
+        return solda_do_tubo("Solda do braço no montante", q, s, perna, fw)
+    L, h = min(1000 * s.b, plana), 1000 * s.h
+    n, vy, vz, t, my, mz = (abs(float(x)) for x in q)
+    por_mm = math.hypot(1000 * n / (2 * L) + 1e6 * my / (h * L) + 3e6 * mz / (L * L), 1000 * math.hypot(vy, vz) / (2 * L) + 1e6 * t / (h * L))
+    return le.cordao("Solda do braço no montante", por_mm, perna, fw, ba.Passo("N", n, "kN"), ba.Passo("V", math.hypot(vy, vz), "kN"), ba.Passo("My", my, "kN·m"),
+                     ba.Passo("Mz", mz, "kN·m"), ba.Passo("comprimento", 2 * L, "mm"))
+
+
+def parede_do_montante(titulo: str, f: np.ndarray, s: SecaoAco, face: float, t: float, fy: float, n: float) -> Conferencia:
+    """A parede do montante sob um tubo soldado nela em esquadro: nó T da EN 1993-1-8:2005, 7.5.2 (Tabelas 7.11 e 7.14; tubo redondo: 7.5.2.1(4), π/4),
+    com γa1. `face`: largura da parede em que o tubo chega; `n`: tensão no montante sobre fy. Linhas de `f` como em `do_tubo`."""
+    b0, t0, b1, h1 = 1000 * face, 1000 * t, 1000 * s.b, 1000 * s.h
+    beta, eta = b1 / b0, h1 / b0
+    b = min(beta, 0.85)                                      # acima disso a face já não governa, e sim as paredes de lado
+    kn = min(1.0, 1.3 - 0.4 * n / beta)
+    base = max(kn, 0.0) * fy * t0 * t0 * (math.pi / 4 if s.forma == "TC" else 1.0) / GAMA_A1
+    nr = base * (2 * eta + 4 * math.sqrt(1 - b)) / (1 - b) / 1e3
+    mi = base * h1 * (1 / (2 * eta) + 2 / math.sqrt(1 - b) + eta / (1 - b)) / 1e6
+    mo = base * (h1 * (1 + b) / (2 * (1 - b)) + math.sqrt(2 * b0 * b0 * b * (1 + b) / (1 - b))) / 1e6
+    if beta > 0.85:
+        dura = fy * t0 / GAMA_A1
+        mi, mo = min(mi, 0.5 * dura * (h1 + 5 * t0) ** 2 / 1e6), min(mo, dura * (b0 - t0) * (h1 + 5 * t0) / 1e6)
+    soma = np.abs(f[:, 0]) / nr + np.abs(f[:, 4]) / mi + np.abs(f[:, 5]) / mo
+    k = int(np.argmax(soma))
+    return Conferencia(titulo, "EN 1993-1-8, 7.5.2", float(soma[k]), 1.0, "", passos=(
+        ba.Passo("N", abs(f[k, 0]), "kN"), ba.Passo("M na vertical", abs(f[k, 4]), "kN·m"), ba.Passo("M de lado", abs(f[k, 5]), "kN·m"), ba.Passo("β", beta, ""),
+        ba.Passo("kn", kn, ""), ba.Passo("NRd", nr, "kN"), ba.Passo("MRd na vertical", mi, "kN·m"), ba.Passo("MRd de lado", mo, "kN·m")))
+
+
 # --- fixações ---------------------------------------------------------------------------------------------------------
 def na_parede(r, v: dict, braco, a: float, larg: float, alt: float, bloco, aco: Aco) -> list[Conferencia]:
     """Dois parabolts, um a `a` mm acima e o outro abaixo do braço. `r`: (x para fora da parede, y, z, momentos) que a escada faz na placa."""
@@ -298,7 +340,7 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict) -> list:
         falta("resistência; aplique a macro de novo")
         return []
     if not _como_na_macro(c, feitas, por_id):
-        falta("resistência, porque as peças foram mudadas à mão; aplique a macro de novo")
+        falta("resistência, porque as peças não estão como a macro as faz; aplique a macro de novo")
         return []
     m, secoes = montar(s, v)
     peso, casos_ = {n: (0.0, 0.0, -gamas["gama_peso_proprio"] * q, 0.0, 0.0, 0.0) for n, q in m.peso.items()}, casos(s, v, m)
@@ -319,7 +361,11 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict) -> list:
     esforcos, reacoes = resolver(m, cargas)
     fw = le.eletrodo("E70XX")
     braco = secoes[BRACO]
-    perna = lg.perna_minima(1000 * min(braco.tw, secoes[MONTANTE].tw))
+    poste = secoes[MONTANTE]
+    perna = lg.perna_minima(1000 * min(braco.tw, poste.tw))
+    # as pontas dos degraus e dos braços que chegam nos montantes
+    chegam = {k: np.array([[t == k and m.nos[n][0] == round(s.x, 5) and abs(m.nos[n][1]) == round(s.y, 5) for n in (el.i, el.j)] for t, el in zip(m.tipos, m.elementos)])
+              for k in (DEGRAU, BRACO)}
     for caso, (nome, _gama, _forcas) in enumerate(casos_):
         f = esforcos[caso]
         pontas = {k: f[tipos == k].reshape(-1, 6) for k in set(m.tipos)}
@@ -330,8 +376,13 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict) -> list:
         somar(DEGRAU, [*do_tubo("do degrau", pontas[DEGRAU], secoes[DEGRAU], aco["degrau"], v["largura"], v["largura"]),
                        _solda_do_degrau(pontas[DEGRAU], secoes[DEGRAU], secoes[MONTANTE], fw)])
         somar(BRACO, do_tubo("do braço", pontas[BRACO], braco, aco["braco"], 2 * s.x, s.x))
-        pior = max(pontas[BRACO], key=lambda q: solda_do_tubo("", q, braco, perna, fw).aproveitamento)
-        somar(BRACO, [solda_do_tubo("Solda do braço", pior, braco, perna, fw)])
+        nos_postes = {k: f.reshape(-1, 2, 6)[q] for k, q in chegam.items()}
+        tensao = float(np.max(np.abs(pontas[MONTANTE][:, 0]) / poste.area + np.abs(pontas[MONTANTE][:, 4]) / poste.wx + np.abs(pontas[MONTANTE][:, 5]) / poste.wy)) / 1000
+        fy = aco["montante"].fy
+        somar(DEGRAU, [parede_do_montante("Parede do montante no degrau", nos_postes[DEGRAU], secoes[DEGRAU], poste.h, poste.tw, fy, tensao / fy)])
+        somar(BRACO, [max((solda_do_tubo("Solda do braço", q, braco, perna, fw) for q in f.reshape(-1, 2, 6)[~chegam[BRACO] & (tipos == BRACO)[:, None]]), key=lambda x: x.aproveitamento),
+                      max((solda_no_montante(q, braco, poste, perna, fw) for q in nos_postes[BRACO]), key=lambda x: x.aproveitamento),
+                      parede_do_montante("Parede do montante no braço", nos_postes[BRACO], braco, poste.b, poste.tw, fy, tensao / fy)])
         if TRAVESSA in pontas:
             somar(BRACO, [por_tensoes("na travessa", pontas[TRAVESSA], secoes[TRAVESSA], _wt_aberto(secoes[TRAVESSA]), aco["travessa"])])
         if s.arcos:
@@ -407,6 +458,10 @@ def _dados_das_fixacoes(edificio, s: mm.Marinheiro, v: dict, secoes: dict, aco_d
     perfis = {q.id: (secao(q.nome), aco_do_perfil(q.nome).fu) for q in prismas(edificio, {f.id for f in s.fixacoes if f.id})} if any(f.id for f in s.fixacoes) else {}
     if any(f.travessa and not f.parafusos for f in s.fixacoes):
         falta("solda da travessa no pilar")
+    if any(f.travessa for f in s.fixacoes):
+        falta("flexão local da alma da travessa onde o braço se solda")
+    if any(f.id and not f.travessa and not f.parafusos for f in s.fixacoes):
+        falta("solda do braço direto no perfil, que pode não ter face para o contorno todo")
     trav = secoes[TRAVESSA]
 
     def conferir(k: int, lado: int, r) -> list[Conferencia]:
@@ -418,11 +473,11 @@ def _dados_das_fixacoes(edificio, s: mm.Marinheiro, v: dict, secoes: dict, aco_d
             return na_parede(r, v, braco, na_vertical, larg, 2 * (na_vertical + borda), (2 * ate_o_topo, 2000.0, 1000 * v["t_parede"]), aco)
         p, fu = perfis.get(f.id, (None, 0.0))
         if not f.parafusos or p is None:
-            return []                                        # soldada: a solda do braço já é conferida
+            return []                                        # soldada: `falta`, acima
         if not f.travessa:
             return no_perfil(r, v, braco, f.parafusos, f.placa, (1000 * min(p.tw, p.tf), fu), aco)
-        fx, fy, fz, mx, my, mz = (abs(float(q)) for q in r)
-        ft = fx + 1000 * my / (500 * trav.h) + 1000 * mz / (500 * trav.h)
+        fx, fy, fz, _mx, my, mz = (abs(float(q)) for q in r)  # sem giro no plano da face: ele já é binário vertical entre os dois parafusos
+        ft = fx + (1000 * (my + fz * trav.b / 2) + 1000 * mz) / (500 * trav.h)
         dd, furo, _p = PARAFUSOS[v["diametro"]]
         return _parafusos("da travessa", ft, math.hypot(fy, fz), dd, furo, ((1000 * trav.tw, aco_do_perfil(v["travessa"]).fu), (1000 * p.tf, fu)), [])
     return conferir

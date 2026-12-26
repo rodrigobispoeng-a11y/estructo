@@ -47,12 +47,12 @@ def test_degraus_montantes_e_medidas_da_nr12():
     assert s.degraus == 20 and s.e == pytest.approx(0.30)
     assert b["DG20"].inicio[2] == pytest.approx(6.0) and b["DG1"].inicio[2] == pytest.approx(0.30)
     assert b["ME"].fim[2] == pytest.approx(7.10)
-    # 20 cm livres da parede às costas do tubo de 33,7; 45 cm livres entre os montantes de 40 mm
+    # 20 cm livres da parede às costas do tubo de 33,7; 45 cm livres entre os montantes de 60 mm
     assert b["DG1"].inicio[1] == pytest.approx(0.20 + 0.0337 / 2)
-    assert abs(b["ME"].inicio[0] - b["MD"].inicio[0]) == pytest.approx(0.45 + 0.04)
+    assert abs(b["ME"].inicio[0] - b["MD"].inicio[0]) == pytest.approx(0.45 + 0.06)
     assert b["DG1"].comprimento == pytest.approx(0.45)
-    # quem sobe olha para a parede (−y): a esquerda dele é +x... a de quem está em +y olhando para −y
-    assert b["ME"].inicio[0] != b["MD"].inicio[0]
+    # quem sobe olha para −y: a esquerda dele é +x
+    assert b["ME"].inicio[0] > b["MD"].inicio[0]
 
 
 def test_gaiola_na_medida():
@@ -69,9 +69,9 @@ def test_gaiola_na_medida():
     assert max(q[0][1] for q in verticais) == pytest.approx(frente_do_degrau + 0.70, abs=0.001)
     # nos lados, a face de fora do arco fica a 0,35 + a barra vertical + a espessura do próprio arco
     assert max(pa.da_chapa(x).caixa[1][0] for x in arcos) - 6.0 == pytest.approx(0.35 + 2 * 0.00635, abs=0.001)
-    # as barras repartem o desenvolvimento em partes de até 30 cm: 2 lados de 0,328 e meia volta de π · 0,3595 = 1,130 → 1,785/6 = 0,298
+    # as barras repartem o desenvolvimento em partes de até 30 cm: dois lados e meia volta
     raio, frente = 0.35 + 0.00635 * 1.5, s.x + 0.030
-    lado = math.hypot(frente_do_degrau + 0.35 - frente, raio - (0.245 + 0.020 + 0.003175))
+    lado = math.hypot(frente_do_degrau + 0.35 - frente, raio - (0.255 + 0.030 + 0.003175))
     n = math.ceil((2 * lado + math.pi * raio) / 0.30)
     assert len(verticais) == n + n % 2 - 1
 
@@ -105,7 +105,7 @@ def _encosta_e_aperta(p, e):
         assert [x.nome for x in e.chapas_metalicas if pa.furos_na_borda(e, x)] == []
 
 
-@pytest.mark.parametrize("v", [{}, {"largura": 0.60, "diametro_gaiola": 0.80, "diametro": '5/8"'}, {"montante": "TQ 80 × 3,00", "gaiola": cj.SEM_GAIOLA},
+@pytest.mark.parametrize("v", [{}, {"largura": 0.60, "diametro_gaiola": 0.80, "diametro": '5/8"'}, {"montante": "TR 80 × 40 × 3,00", "gaiola": cj.SEM_GAIOLA},
                                {"pe": cj.SEM_CHAPA, "degrau": "TC 33,70 × 2,00", "afastamento": 0.15}])
 def test_na_parede_tudo_encosta(v):
     p, e = _galpao(2)
@@ -169,7 +169,7 @@ def test_barra_chata_nas_listas_e_fora_do_corte():
     L = sum(math.dist(a, b) for a, b in zip(s.linha, s.linha[1:]))
     assert any(t.startswith("Barra chata 50 × 6,35, curvada, L = ") for t in textos) and any(t.startswith("Barra chata 38 × 6,35, L = ") for t in textos)
     arco = next(x for x in chapas if x.barra.startswith("50"))
-    assert arco.peso == pytest.approx(7850 * L * 0.050 * 0.00635, rel=2e-3)            # a esquadria na dobra tira e põe o mesmo tanto
+    assert arco.peso == pytest.approx(7850 * L * 0.050 * 0.00635, rel=5e-3)            # o contorno das listas é de 0,1 em 0,1 mm, em 6,35 de espessura
     assert not any("curvada" in x.descricao or " × 50" in x.descricao for x in cnc.linhas(e, f=f))
 
 
@@ -223,7 +223,7 @@ def test_degrau_pela_estatica():
     ponta = abs(f[0, do_degrau[0], 4])
     outra = abs(f[0, do_degrau[-1], 10])
     meio = abs(f[0, do_degrau[-1], 4])
-    assert meio + (ponta + outra) / 2 == pytest.approx(2.5 * 0.49 / 4, rel=1e-6)
+    assert meio + (ponta + outra) / 2 == pytest.approx(2.5 * 0.51 / 4, rel=1e-6)
 
 
 def test_barra_chata_plastica_a_mao():
@@ -261,7 +261,7 @@ def test_tudo_verificado_e_o_pior_caso_no_resultado():
     # a pessoa junto do montante num degrau entre fixações não passa do que o tubo de 33,7 × 3 aguenta em P·L/4
     q = next(x for x in r["EM1-degrau"].verificacoes if x.nome == "Flexão com força axial do degrau")
     tubo = (33.7 ** 3 - 27.7 ** 3) / 6 * 290 / 1.10 / 1e6                         # Z · fy/γa1, kN·m
-    assert 0.3 < q.aproveitamento < 1.5 * 2.5 * 0.49 / 4 / tubo * 1.05
+    assert 0.3 < q.aproveitamento < 1.5 * 2.5 * 0.51 / 4 / tubo * 1.05
     assert [k for k in faltas if "parede" in k[1]]
 
 
@@ -282,7 +282,7 @@ def test_peca_mudada_a_mao_nao_se_verifica():
     next(b for b in e.barras_metalicas if b.id == c.barras["DG3"]).perfil = "TC 42,20 × 3,00"
     faltas: dict = {}
     assert am.verificar(e, c, P5000, GAMAS, faltas) == []
-    assert "mudadas à mão" in next(iter(faltas))[1]
+    assert "como a macro as faz" in next(iter(faltas))[1]
 
 
 def test_no_processamento_e_na_assinatura():
@@ -297,3 +297,67 @@ def test_no_processamento_e_na_assinatura():
     antes = copy.deepcopy(gcs.lidas_pelo_calculo(e))
     c.parametros["pessoa"] = 3.0
     assert gcs.lidas_pelo_calculo(e) != antes
+
+
+def test_solda_do_braco_no_montante_a_mao():
+    """TQ 50 na face de 60 com parede de 3,75: a parte plana tem 60 − 4 · 3,75 = 45 mm e só há filete em cima e embaixo, a 50 mm um do outro."""
+    q = np.array([1.0, 0.0, 2.0, 0.0, 0.40, 0.0])
+    c = am.solda_no_montante(q, secao("TQ 50 × 3,00"), secao("TQ 60 × 3,75"), 3.0, 485.0)
+    assert c.sd == pytest.approx(math.hypot(1000 / 90 + 0.40e6 / (50 * 45), 2000 / 90))
+    # numa face larga o contorno todo conta, 200 mm
+    c = am.solda_no_montante(q, secao("TQ 50 × 3,00"), secao("TQ 100 × 3,00"), 3.0, 485.0)
+    assert dict((p.simbolo, p.valor) for p in c.passos)["comprimento"] == pytest.approx(200.0)
+
+
+def test_parede_do_montante_a_mao():
+    """Tubo de 33,7 na face de 60 com 3 mm: β = η = 0,5617; 1/(2η) + 2/√(1 − β) + η/(1 − β) = 0,890 + 3,021 + 1,281 = 5,192;
+    M = π/4 · 290 · 9 · 33,7 · 5,192/1,10 = 0,326 kN·m; N = π/4 · 290 · 9 · (2η + 4·√(1 − β))/(1 − β)/1,10 = 16,04 kN."""
+    f = np.array([[0.0, 0.0, 0.0, 0.0, 0.326, 0.0], [16.04, 0.0, 0.0, 0.0, 0.0, 0.0]])
+    um, dois = (am.parede_do_montante("", x[None], secao("TC 33,70 × 3,00"), 0.060, 0.003, 290.0, 0.0).sd for x in f)
+    assert (um, dois) == (pytest.approx(1.0, rel=2e-3), pytest.approx(1.0, rel=2e-3))
+    # com 60 % da tensão no montante, kn = 1,3 − 0,4 · 0,6/0,5617 = 0,873
+    c = am.parede_do_montante("", f[:1], secao("TC 33,70 × 3,00"), 0.060, 0.003, 290.0, 0.6)
+    assert c.sd == pytest.approx(1 / 0.8727, rel=3e-3)
+    # montante fino reprova
+    _p, e = _galpao(2)
+    r = {x.nome: x for x in am.verificar(e, _escada(e, montante="TR 60 × 40 × 2,00"), P5000, GAMAS, {})}
+    assert next(q for q in r["EM1-degrau"].verificacoes if q.nome == "Parede do montante no degrau").aproveitamento > 1.0
+
+
+def test_parafusos_da_travessa_pela_estatica():
+    """Num pilar, os dois parafusos seguram a travessa como um binário vertical: nenhum recebe giro no plano da face."""
+    _p, e = _galpao(2)
+    s, v, m = _modelo(e, _por(e, cj.MARINHEIRO, [(0.0, 0.0, 0.0), (0.0, 0.0, 6.0)], lado=cj.ATRAS, fixacao=cj.NO_PERFIL))
+    y = s.y
+    _f, r = am.resolver(m, [{m.no(s.x, y, s.fixacoes[1].z): (0.0, 0.0, -2.0, 0.0, 0.0, 0.0)}])
+    assert max(abs(x[0][3]) for x in r.values()) < 1e-9
+    # em volta do eixo x da escada: Σ Fz · y dos parafusos equilibra 2,0 · y, com as forças de lado vezes as alturas
+    giro = sum(x[0][2] * m.nos[n][1] - x[0][1] * m.nos[n][2] for n, x in r.items())
+    assert giro == pytest.approx(2.0 * y, rel=1e-6)
+
+
+@pytest.mark.parametrize("passa", [1.10, 0.0])
+def test_o_peso_fora_do_eixo_entra_em_todo_degrau(passa):
+    """Em qualquer degrau, mãos, pés e momento somam P · 0,30 = 0,75 kN·m em volta do pé, e nenhuma força horizontal sobra."""
+    _p, e = _galpao(2)
+    s, v, m = _modelo(e, _escada(e, passa=passa))
+    for nome, _g, cargas in am.casos(s, v, m):
+        if nome.startswith("Pessoa no degrau") and "montante" not in nome:
+            z = int(nome.split()[-1]) * s.e
+            assert sum(q[4] + q[0] * (m.nos[n][2] - z) for n, q in cargas.items()) == pytest.approx(2.5 * 0.30, abs=2e-5)
+            assert sum(q[0] for q in cargas.values()) == pytest.approx(0.0, abs=1e-9)
+    assert any("1,10" in a for a in s.avisos) is (passa < 1.0)
+
+
+def test_a_copia_e_a_movida_pesam_onde_estao():
+    _p, e = _galpao(2)                                       # P1 em (0, 0) e P2 em (12, 0) ou adiante, no mesmo alinhamento
+    c = _por(e, cj.MARINHEIRO, [(0.0, 0.0, 0.0), (0.0, 0.0, 6.0)], lado=cj.ATRAS, fixacao=cj.NO_PERFIL)
+    antes = gcs.pesos(e)
+    (origem, total), = antes.items()
+    outro = next(q for q in e.pilares if q.id != origem and q.y == 0.0)
+    ids = [*c.barras.values()]
+    cm.aplicar(e, cm.copiar(e, ids, outro.x, 0.0))
+    assert gcs.pesos(e) == {origem: pytest.approx(total), outro.id: pytest.approx(total)}
+    cm.aplicar(e, cm.mover(e, ids, 3.0, 0.0))                # longe de qualquer perfil
+    assert gcs.pesos(e) == {outro.id: pytest.approx(total)}
+    assert {b.id for b in gcs.soltos(e)} == set(ids)

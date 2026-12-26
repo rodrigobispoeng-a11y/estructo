@@ -68,6 +68,13 @@ def _ponta_do_degrau(c, v, v_, chapas, grupos, barras, chave, piso, largura, vao
     if v["prender"] == cj.PARAFUSADO and (lateral is None or grupo is None):
         faltas.setdefault(("Escada metálica", "ligação do degrau; a chapa lateral ou os parafusos não estão no modelo"), []).append(c.nome)
         return []
+    if v["degrau"] == cj.DE_GRADE:                               # as frentes levam a carga: sem a solda delas a ligação não se verifica
+        frentes = [c.criadas.get(chave + x) for x in ("F", *("T" if len(piso.contorno) == 4 else ""))]
+        for lado in "ED":
+            prende = [grupos[i] for k, i in c.criadas.items() if i in grupos and k.startswith((f"SL{chave[2:]}{lado}", f"SD{lado}"))]
+            if any(all(f not in x.secundarias for x in prende) for f in frentes):
+                faltas.setdefault(("Escada metálica", "ligação do degrau; a solda das frentes da grade não está no modelo: aplique a macro de novo"), []).append(c.nome)
+                return []
     if lateral is not None and grupo is not None:
         def na_chapa(p):
             return [1000 * sum((a - b) * e for a, b, e in zip(p, lateral.origem, eixo)) for eixo in (lateral.u, lateral.v)]

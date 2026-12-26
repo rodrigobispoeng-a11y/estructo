@@ -484,6 +484,37 @@ def test_ligacao_do_degrau_a_mao():
     assert solda.sd == pytest.approx(4 * 3750 / 300 + 400 / 300) and solda.rd == pytest.approx(0.6 * 485 * 3 * 0.70711 / 1.35, rel=1e-4)
 
 
+@pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
+@pytest.mark.parametrize("tras", [False, True])
+def test_frentes_da_grade_soldadas_nas_pontas(prender, tras):
+    """AS.5h: cada frente chega à lateral ou à longarina com solda dos dois lados; a escada sem essa solda não se verifica e avisa."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e = _com_viga()
+    c = _escada(e, prender=prender, degrau=cj.DE_GRADE)
+    chapas, soldas = {x.id: x for x in e.chapas_metalicas}, {x.id: x for x in e.soldas_metalicas}
+    nome = {i: k for k, i in c.criadas.items()}
+    s = _resolvida(e, c)
+    lisos = [g for g in s.degraus if not g.patamar]
+    for g in lisos:
+        inteiro = len(chapas[c.criadas[f"DG{g.k}"]].contorno) == 4
+        for lado in "ED":
+            presas = {nome[i] for k, i in c.criadas.items() if i in soldas and k.startswith((f"SL{g.k}{lado}", f"SD{lado}")) for i in soldas[i].secundarias}
+            assert (f"DG{g.k}F" in presas) and (f"DG{g.k}T" in presas) == inteiro, (g.k, lado)
+
+    def solda():
+        r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+        return ["Solda do degrau" in {v.nome for v in x.verificacoes} for x in r.perfis if x.tipo == "Degrau de escada"], [a for a in r.avisos if "frentes da grade" in a]
+    assert sem_contato(e) == []
+    assert solda() == ([True], [])
+    alvo = c.criadas["DG2T" if tras else "DG2F"]
+    for x in soldas.values():
+        if x.principal != c.criadas["DG2"] and alvo in x.secundarias:
+            x.secundarias.remove(alvo)
+    tem, avisos = solda()
+    assert tem == [False] and avisos
+
+
 def test_base_do_montante_em_mesa_de_i_a_mao():
     from estructo.aco import ligacoes_escada as le
     from estructo.aco.materiais import aco

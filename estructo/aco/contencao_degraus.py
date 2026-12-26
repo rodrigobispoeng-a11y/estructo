@@ -28,7 +28,7 @@ FAIXA = 0.01695                          # flecha da faixa apoiada nas duas bord
 @dataclass(frozen=True)
 class Degrau:
     """O degrau comum, como a macro o faz. `inercia` (m⁴) é a da flexão vertical do que chega à ligação: na
-    grade, só as portantes (`inercia_da_grade`), porque as frentes não se soldam nem à chapa lateral nem à longarina."""
+    grade, só as portantes (`inercia_da_grade`), sem contar com as frentes."""
     vao: float                           # m
     largura: float
     piso: float                          # espessura da chapa ou altura da grade
@@ -133,7 +133,7 @@ def fora_do_centro(s) -> float:
 # ------------------------------------------------------------------------------------------------ a ligação
 def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, reacao: float = 0.0) -> list[Conferencia]:
     """`m` e `de_lado`: kN·m numa ponta do degrau, em torno do eixo da longarina e do eixo vertical. O pior sentido de `m` é o que afasta a parte de
-    baixo: só a chapa lateral e o piso trabalham, porque as frentes não se soldam à lateral. `reacao`: kN do degrau, que
+    baixo: só a chapa lateral e o piso trabalham, sem contar com as frentes. `reacao`: kN do degrau, que
     chega junto com o momento dela e vai inteira à borda da frente, a favor da segurança."""
     fy, fw, saida = aco.fy / GAMA_A1 / 1000, eletrodo("E70XX"), []
     passos = (Passo("M", m, "kN·m"), Passo("M de lado", de_lado, "kN·m"), Passo("V", reacao, "kN"))

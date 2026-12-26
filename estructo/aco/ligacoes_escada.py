@@ -52,7 +52,7 @@ def do_degrau(v: dict, forca: float, resto: float, largura: float, piso: float, 
     perna = lg.perna_minima(min(piso if v["degrau"] == cj.DE_CHAPA else v["espessura"], outra))
     if v["degrau"] == cj.DE_CHAPA:                               # um filete ao longo do piso, com a força na ponta dele: V/L + 6·(V·L/2)/L²
         q, comp = 1000 * (4 * forca + resto) / largura, largura
-    else:                                                    # na grade a chapa da frente leva a força pela altura dela
+    else:                                                    # na grade a chapa da frente leva a força pela altura dela, com um filete só
         from estructo.modelo.macros_escada import _frente
         comp = _frente(v)
         q = 1000 * (forca + resto / 2) / comp

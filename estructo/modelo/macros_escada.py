@@ -373,6 +373,9 @@ def _degraus(s: Escada, v: dict, f) -> None:
                 f.chapa(nome + sufixo, s.ponto(x0, lado * (s.largura / 2 - FOLGA - tl / 2000), g.z - s.alt), s.d, Z, _ret(fundo - x0, s.alt), tl, v["aco"])
                 juntas.append(nome + sufixo)
         f.soldar("S" + nome, nome, juntas, {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
+        if grade and parafusado and not g.patamar:                       # as frentes levam quase toda a carga: vão até as laterais
+            for lado in "ED":
+                f.soldar(f"SL{g.k}{lado}", nome + lado, [nome + x for x in ("F" if canto else "FT")], {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
 
 
 def _cargas(s: Escada, v: dict, f) -> dict:
@@ -442,7 +445,9 @@ def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, 
         do_trecho.setdefault(chaves[s.trecho(x)], []).append(g)
     for chave, gs in do_trecho.items():
         if v["prender"] != cj.PARAFUSADO:
-            f.soldar(f"SD{chave[1:]}", chave, [f"DG{g.k}" for g in gs], {"perna": 0.0, "lados": ps.DOIS_LADOS})
+            frentes = ("", "F", "T") if v["degrau"] == cj.DE_GRADE else ("",)
+            pecas = [f"DG{g.k}{x}" for g in gs for x in frentes if x != "T" or s.fundo(g) > g.x + g.comprimento - 1e-6]
+            f.soldar(f"SD{chave[1:]}", chave, pecas, {"perna": 0.0, "lados": ps.DOIS_LADOS})
             continue
         for g in gs:
             x0, x1 = g.x - s.bocel, s.fundo(g)

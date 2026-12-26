@@ -130,6 +130,7 @@ _CARGA = Parametro("carga", "Peso da telha", MANTER, opcoes=(MANTER, TROCAR), gr
                    ajuda="As terças e as longarinas já levam uma carga por área. Trocar põe nela só o peso deste produto, sem forro nem instalações.")
 
 PINOS = {'1/2"': 0.0127, '5/8"': 0.0159, '3/4"': 0.01905}        # AS.9g: m, dos pinos com cabeça
+TELAS = ("Automática", "Q61", "Q75", "Q92", "Q113", "Q138", "Q159", "Q196", "Q246", "Q283")        # AS.9j
 _NO_DECK = (("linha", (pr.DECK,)),)
 _COM_PINOS = (*_NO_DECK, ("viga_mista", (True,)))
 
@@ -286,7 +287,11 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                 ajuda="Passa 4 cm ou mais da fôrma e fica 1 cm ou mais abaixo da face da laje."),
         Parametro("conector_linha", "Pinos por nervura", 1, minimo=1, maximo=3, grupo="Viga mista", se=_COM_PINOS),
         Parametro("conector_passo", "Uma nervura a cada", 1, minimo=1, maximo=4, grupo="Viga mista", se=_COM_PINOS,
-                  ajuda="1 põe pinos em todas; 2, em uma sim, outra não."), *_REPETIR),
+                  ajuda="1 põe pinos em todas; 2, em uma sim, outra não."),
+        Parametro("tela", "Tela soldada", "Automática", opcoes=TELAS, grupo="Armadura da laje", se=_NO_DECK,
+                  ajuda="A automática é a menor que atende à retração (NBR 8800:2024, N.3.2.1.2)."),
+        Parametro("barras_apoio", "Barras sobre os apoios", "Automática", opcoes=("Automática", "Nenhuma"), grupo="Armadura da laje", se=_NO_DECK,
+                  ajuda="Completam a tela para controlar a fissura sobre as vigas (N.3.2.1.3)."), *_REPETIR),
 }
 
 

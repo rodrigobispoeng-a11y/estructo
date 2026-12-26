@@ -4,6 +4,7 @@ Oráculos à mão, no pórtico de dois vãos de `test_joelho_e_cumeeira_as4h`: p
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 
@@ -129,6 +130,86 @@ def test_nada_se_repete_e_nada_muda_ao_reler():
     assert lgm.refazer(g.e, [g.C2.id]) is None
     ids = [i for x in g.e.ligacoes_metalicas for i in x.criadas.values()]
     assert len(ids) == len(set(ids))
+
+
+def _ligacao(g, x):
+    return next(y for y in g.e.ligacoes_metalicas if y.id == x.id)
+
+
+def _trocar(g, lista, ident, **valores):
+    antes = next(x for x in getattr(g.e, lista) if x.id == ident)
+    depois = copy.deepcopy(antes)
+    for k, v in valores.items():
+        setattr(depois, k, v)
+    comando(g, cm.Diferenca("Mudar", g.e.id, alterados=(cm.Entrada(ident, type(antes).__name__, "", antes=copy.deepcopy(antes), depois=depois),)))
+
+
+def _estado(g):
+    return copy.deepcopy([getattr(g.e, c) for c in ("ligacoes_metalicas", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas") if hasattr(g.e, c)])
+
+
+def _pecas(g, x):
+    return sorted(k for k in _ligacao(g, x).criadas)
+
+
+def test_o_joelho_novo_nao_refaz_as_outras_ligacoes_da_viga_e_do_pilar():
+    """O que foi mudado à mão na cumeeira e na base não se perde ao criar o joelho."""
+    from estructo.geometria import ligacoes_metalicas as gl
+    g = dois_vaos()
+    feitas = []
+    for tipo, ids in ((lgm.CUMEEIRA, [g.V1.id, g.V2.id]), (lgm.BASE, [g.C2.id])):
+        novas = gl.candidatas(g.e, tipo, ids, {})
+        comando(g, lgm.lancar(g.e, novas))
+        feitas.append(_ligacao(g, novas[0]))
+    chapas = {i for x in feitas for i in x.criadas.values()} & {c.id for c in g.e.chapas_metalicas}
+    assert chapas
+    for i in chapas:
+        _trocar(g, "chapas_metalicas", i, espessura=44.0)
+    por(g, g.V2)
+    por(g, g.V3)
+    assert {c.espessura for c in g.e.chapas_metalicas if c.id in chapas} == {44.0}
+
+
+@pytest.mark.parametrize("sobe", [9.0, 8.4])
+def test_o_joelho_que_deixa_de_caber_nao_estraga_o_do_outro_lado(sobe):
+    """V3 fica íngreme demais: só o joelho dela sai, e o de V2 volta a ser o de uma viga só."""
+    g = dois_vaos()
+    a = por(g, g.V2)
+    so = _pecas(g, a)
+    b = por(g, g.V3)
+    juntas = _estado(g)
+    _trocar(g, "barras_metalicas", g.V3.id, fim=(2.5 * V, Y, H + sobe))
+    assert not _ligacao(g, a).problema and _pecas(g, a) == so
+    assert _ligacao(g, b).problema and not _pecas(g, b)
+    depois = _estado(g)
+    g.h.desfazer()
+    assert _estado(g) == juntas
+    g.h.refazer()
+    assert _estado(g) == depois
+    _trocar(g, "barras_metalicas", g.V3.id, fim=g.V3.fim)
+    _trocar(g, "barras_metalicas", g.V3.id, fim=(3 * V, Y, H + S))
+    assert not _ligacao(g, a).problema and not _ligacao(g, b).problema and _pecas(g, b)          # e voltam a se montar juntos
+
+
+def test_no_conflito_entre_os_dois_fica_o_primeiro_e_o_motivo_diz_com_quem():
+    """V3 desce 0,30 m: o enrijecedor de baixo de uma cai em cima do da outra."""
+    g = dois_vaos()
+    a, b = por(g, g.V2), por(g, g.V3)
+    _trocar(g, "barras_metalicas", g.V3.id, inicio=(2 * V, Y, H - 0.30), fim=(3 * V, Y, H + S - 0.30))
+    assert not _ligacao(g, a).problema and _pecas(g, a)
+    assert not _pecas(g, b) and f"junto de {a.nome}, do outro lado do pilar" in _ligacao(g, b).problema
+    assert not lgm.mexidas(g.e, {a.id, b.id}) and lgm.refazer(g.e, [g.C2.id]) is None
+
+
+def test_criar_as_duas_de_uma_vez_deixa_de_fora_so_a_que_nao_cabe():
+    from estructo.geometria import ligacoes_metalicas as gl
+    g = dois_vaos()
+    novas = [gl.candidatas(g.e, lgm.JOELHO, [v.id, g.C2.id], {})[0] for v in (g.V2, g.V3)]
+    novas[1].nome = "JO2"
+    g.V3.fim = (2.5 * V, Y, H + 9.0)
+    puladas = []
+    comando(g, lgm.lancar(g.e, novas, puladas=puladas))
+    assert [q.id for q in puladas] == [novas[1].id] and [x.id for x in g.e.ligacoes_metalicas] == [novas[0].id]
 
 
 # --- o projeto ----------------------------------------------------------------------------------------------------------

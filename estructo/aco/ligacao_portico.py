@@ -474,7 +474,7 @@ def pares_de_enrijecedores(p: Parametros, la: DoOutroLado, fim=None) -> list[_Pa
     for k, a in enumerate(saida):
         for b in saida[k + 1:]:
             if (d := a.afasta(b)) < perto - 1e-9:
-                raise LigacaoInvalida(f"os enrijecedores das duas vigas ficam a {1000 * d:.0f} mm um do outro, sem lugar para a solda: iguale as alturas das mesas ou tire os de um dos lados")
+                raise LigacaoInvalida(f"os enrijecedores das duas vigas ficam a {f"{math.floor(1e4 * d) / 10:.1f}".replace(".", ",")} mm um do outro, e a solda pede {1000 * perto:.0f}: iguale as alturas das mesas ou tire os de um dos lados")
     return saida
 
 

@@ -768,11 +768,24 @@ def _soldas(f: Feito, g: mef.Ligacao, soldas: list, chaves: dict[str, str], ids:
         f.soldar(f"S{k}{s}", principal, outras, {**v, "perna": perna, "lados": lados}, uniao)
 
 
-def fazer(obra: _Obra, v: dict, f: Feito) -> None:
+def _viga_e_pilar(obra: _Obra) -> tuple[str, str]:
+    """As duas peças do joelho; o pilar é a mais em pé, qualquer que seja a ordem em que foram escolhidas."""
     ia, ib = obra.x.pecas[:2]
+    em_pe = [abs(float(_uni(np.subtract(*_eixo(obra.de[i][0])))[2])) for i in (ia, ib)]
+    return (ib, ia) if em_pe[0] > em_pe[1] else (ia, ib)
+
+
+def pilar_do_joelho(edificio, x: lm.LigacaoMetalica) -> str:
+    """O id do pilar; vazio quando as peças já não servem ao joelho."""
+    try:
+        return _viga_e_pilar(_Obra(edificio, x))[1]
+    except LigacaoInvalida:
+        return ""
+
+
+def fazer(obra: _Obra, v: dict, f: Feito) -> None:
     tipo = obra.x.tipo
-    if tipo == lm.JOELHO and abs(float(_uni(np.subtract(*_eixo(obra.de[ia][0])))[2])) > abs(float(_uni(np.subtract(*_eixo(obra.de[ib][0])))[2])):
-        ia, ib = ib, ia
+    ia, ib = _viga_e_pilar(obra) if tipo == lm.JOELHO else obra.x.pecas[:2]
     for k, (a, b) in enumerate(_achar(obra, ia, ib)):
         s = "" if k == 0 else f"-{k + 1}"
         vizinha = _vizinha(obra, ia, ib, (a, b)) if tipo == lm.JOELHO else None

@@ -566,3 +566,14 @@ def test_furos_e_abertura_da_mesa_do_pilar_medem_se_do_mesmo_eixo():
     doc = de.documento(resultado(g), "LM1")
     assert f.eixo_da_ligacao is not None and textos(doc).count("100") >= textos(de.documento(resultado(lt.montar(_com_cortes())), "LM1")).count("100") + 2
     assert not _sobrepostos(doc)
+
+
+@pytest.mark.parametrize("cortes, medida", [
+    ([ll.Corte("Pilar alma", -60.0, 0.0, ll.REDONDA, 60.0), ll.Corte("Pilar mesa ligada", 0.0, 0.0, ll.REDONDA, 40.0)], 253.0),
+    ([ll.Corte("Viga alma", 200.0, 0.0, ll.REDONDA, 60.0), ll.Corte("Viga mesa superior", 0.0, 0.0, ll.RETANGULAR, 50.0, 60.0)], 310.0),
+])
+def test_corte_na_mesa_nao_faz_dente_na_alma(cortes, medida):
+    """A alma do detalhe continua inteira, na altura do perfil, quando o furo ou o dente é só da mesa."""
+    g = lt.montar(_com_cortes(*cortes))
+    (_, f), = [q for q in de.pontas_furadas(g) if "alma" in q[0]]
+    assert len(f.contorno) == 4 and 1000 * (f.altura if medida == 310.0 else f.largura) == pytest.approx(medida, abs=0.1)

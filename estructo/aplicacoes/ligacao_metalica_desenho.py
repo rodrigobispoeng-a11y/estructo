@@ -215,18 +215,6 @@ def _afinada(q: np.ndarray, encontros, n: np.ndarray) -> np.ndarray:
     return _prisma(q - n / 2, n)
 
 
-def _na_outra(a: np.ndarray, b: np.ndarray, delas) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Os trechos da aresta que correm em cima das arestas da outra peça: um recorte parte a de uma e não a da outra."""
-    r, comp = [], float(np.linalg.norm(b - a))
-    d = (b - a) / comp
-    for c, e in delas:
-        if max(np.linalg.norm(q - a - ((q - a) @ d) * d) for q in (c, e)) < 1e-6:
-            lo, hi = max(0.0, min((c - a) @ d, (e - a) @ d)), min(comp, max((c - a) @ d, (e - a) @ d))
-            if hi - lo > 1e-6:
-                r.append((a + lo * d, a + hi * d))
-    return r
-
-
 def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
     """A peça com a espessura. A aba da cantoneira e a alma param no plano médio da outra chapa do perfil: aqui vão até a face de fora dela."""
     n, bordas = p.normal * p.t, lm.biseis(g).get(p.nome, [])      # a ponta inclinada acaba rente à face em que se solda
@@ -244,7 +232,8 @@ def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
             continue
         dela = _bordas(o, so_contorno=False)
         for chave, (a, b) in _bordas(p).items():
-            for a, b in [(a, b)] if chave in dela else _na_outra(a, b, dela.values()) if p.recortada or o.recortada else ():
+            # um corte parte a aresta da alma ou a da mesa, e elas deixam de ser iguais: vale a borda da alma no plano da mesa
+            if chave in dela or (p.recortada or o.recortada) and p.nome.endswith(" alma") and max(abs((q - o.poligonos[0][0]) @ o.normal) for q in (a, b)) < 1e-6:
                 fora = o.normal * (o.t / 2) * (1 if o.normal @ (a - meio) > 0 else -1)
                 partes.append(_prisma(np.array([a, b, b + fora, a + fora]) - n / 2, n))
     return Solido(p.nome, p.grupo, partes, p.barra)
@@ -1028,9 +1017,7 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         a, b = ((em((v, 0))[0], y0 - 0.15), (em((v, 0))[0], y0 + H + 0.15)) if i == 0 else ((x0 - 0.15, em((0, v))[1]), (x0 + L + 0.15, em((0, v))[1]))
         f.eixo(a, b)
         na_frente = [r for r, _ in x.cortes if i == 1 and r[1] < v + 0.02 and r[3] > v and 1000 * r[0] / k < 0.25 + largura("eixo da ligação")]       # a abertura que o texto encontraria
-        w = largura("eixo da ligação") + 0.1
-        a_direita = x0 + L - w if all(1000 * r[2] / k + 0.6 < L - w for r in na_frente) else x0 + L + 0.2
-        f.texto(vd.N_TEXTOS, "eixo da ligação", (a_direita if na_frente else a[0] + 0.25, a[1] + 0.2 if i == 0 else a[1] + 0.06), pd.T)
+        f.texto(vd.N_TEXTOS, "eixo" if na_frente else "eixo da ligação", (a[0] + 0.25, a[1] + 0.2 if i == 0 else a[1] + 0.06), pd.T)
     if x.quina:                                             # a outra aba, por trás
         t, z = x.t / k, {"esq": (x0, 1), "dir": (x0 + L, -1), "baixo": (y0, 1), "cima": (y0 + H, -1)}[x.quina]
         c = z[0] + z[1] * t
@@ -1049,7 +1036,7 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         c, r = em((cx, cy)), 500 * 2 * raio / k
         f.eixo((c[0] - 0.12, c[1]), (c[0] + 0.12, c[1]))
         f.eixo((c[0], c[1] - 0.12), (c[0], c[1] + 0.12))
-        f.texto(vd.N_TEXTOS, f"R{_mm(raio)}", (min(c[0] + r, x0 + L - 0.7) + 0.08, c[1] + (0.08 if cy < x.altura / 2 else -0.24)), 0.16)
+        f.texto(vd.N_TEXTOS, f"R{_mm(raio)}", (c[0] + r + 0.08 if cx < x.largura / 2 else c[0] - r - 0.08 - largura(f"R{_mm(raio)}", 0.16), c[1] + (0.08 if cy < x.altura / 2 else -0.24)), 0.16)
     for (cx, cy), raio in cantos:
         if raio:                                            # no lado da peça, na diagonal do canto
             sobe = 1 if cy < y0 + H / 2 else -1
@@ -1073,9 +1060,9 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         if x.banzo:
             cadeias.insert(0, [em(q)[i] for q in x.banzo] + [c0] + [c0 + tam] * (i == 1))
         cadeias = [c for c in cadeias if len({round(q, 3) for q in c}) > 2 or x.abertas or (x.banzo and i == 0)]
-        cadeias = list({tuple(sorted({round(q, 3) for q in c})): c for c in cadeias}.values())             # o recorte e a abertura na mesma medida: uma vez só
         if not {ini, fim} & set(x.abertas):
             cadeias.append([c0, c0 + tam])
+        cadeias = list({tuple(sorted({round(q, 3) for q in c})): c for c in cadeias}.values())  # a mesma medida, uma vez só
         entre = 0.95 if chapa_de_no and i == 0 else 0.75 if x.banzo else 0.6      # os cantos da chapa de nó ficam perto uns dos outros: os números usam mais linhas
         nivel = [0.45 + entre * n - (0.3 if n and x.banzo and i == 0 else 0.0) for n in range(len(cadeias))]
         for c, afastamento in zip(cadeias, nivel):

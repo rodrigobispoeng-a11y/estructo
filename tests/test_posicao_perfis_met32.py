@@ -113,18 +113,49 @@ def test_posicao_padrao_nao_muda_o_modelo_gravado():
     assert bm.posicao_de(b) == ()
 
 
+@pytest.mark.parametrize("perfil", ["W 200 × 15,0", "U 200 × 75 × 4,75", "Ue 200 × 75 × 25 × 2,65", 'L 2" × 1/4"', '2L 2" × 1/4" (6,3 mm)', "TR 100 × 50 × 3,00"])
 @pytest.mark.parametrize("de_prumo", [False, True])
-def test_girar_e_espelhar_levam_o_perfil_junto(de_prumo):
+def test_girar_e_espelhar_levam_o_perfil_junto(de_prumo, perfil):
     """O contorno do perfil depois da transformação é o de antes transformado."""
     _p, e = _galpao()
     fim = (20.0, 3.0, 4.0) if de_prumo else (24.0, 5.0, 1.0)
     for espelho, f in ((False, lambda q: (10.0 - q[1], q[0] - 3.0)), (True, lambda q: (-q[0], q[1]))):
-        b = _barra(e, (20.0, 3.0, 0.0), fim, pos_plano="Direita", pos_altura="Acima", desloc_lateral=0.04)
+        b = _barra(e, (20.0, 3.0, 0.0), fim, pos_plano="Direita", pos_altura="Acima", desloc_lateral=0.04, angulo=0.3, perfil=perfil)
         antes = np.vstack([x.faces[0] for x in pa.prismas(e, {b.id}, inteiras=True)])
         bm.transformar_em_planta(b, f, espelho)
         depois = np.vstack([x.faces[0] for x in pa.prismas(e, {b.id}, inteiras=True)])
         alvo = np.array([(*f(q[:2]), q[2]) for q in antes])
         assert all(np.min(np.linalg.norm(depois - q, axis=1)) < 1e-6 for q in alvo)
+
+
+def test_quarto_de_volta_leva_o_vinculo_personalizado():
+    """Solto só em X, o apoio passa a correr em Y; em 180° fica como está."""
+    from estructo.modelo import nos_metalicos as nm
+    n = nm.NoMetalico(vinculo=nm.OUTRO, restricoes=(False, True, True, True, False, False))
+    nm.transformar_em_planta(n, lambda q: (-q[1], q[0]))
+    assert n.restricoes == (True, False, True, False, True, False)
+    nm.transformar_em_planta(n, lambda q: (-q[0], -q[1]))
+    assert n.restricoes == (True, False, True, False, True, False)
+
+
+@pytest.mark.parametrize("copiar", [False, True])
+@pytest.mark.parametrize("perfil, fim", [("U 200 × 75 × 4,75", (4.0, 0.0, 0.0)), ("W 200 × 15,0", (0.0, 0.0, 4.0)), ("W 200 × 15,0", (4.0, 0.0, 0.0))])
+def test_espelhar_leva_o_recorte_da_ligacao(perfil, fim, copiar):
+    """O recorte tira de 60 a 100 mm do eixo, na altura da seção: no espelho, o meio dele é o reflexo do de antes."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.ligacoes_modelo import LigacaoMetalica
+    _p, e = _galpao()
+    b, outra = _barra(e, (0.0, 0.0, 0.0), fim, perfil=perfil), _barra(e, (0.0, 0.0, 0.0), (0.0, 4.0, 1.0))
+    e.ligacoes_metalicas.append(LigacaoMetalica(nome="LG1", pecas=[b.id, outra.id], recortes=[(b.id, (0.0, 0.0, 0.0), tuple(c / 40 for c in fim), 0.06, 0.10)]))
+
+    def meio(e, x):
+        i, p, q, v0, v1 = x.recortes[0]
+        b = next(b for b in e.barras_metalicas if b.id == i)
+        v = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
+        return np.add(np.add(p, q) / 2, np.multiply(v, (v0 + v1) / 2))
+    antes = meio(e, e.ligacoes_metalicas[0])
+    cm.aplicar(e, cm.espelhar(e, [b.id, outra.id, e.ligacoes_metalicas[0].id], (1.0, 1.0), (2.0, 1.0), apagar_originais=not copiar))
+    assert meio(e, e.ligacoes_metalicas[-1]) == pytest.approx([antes[0], 2.0 - antes[1], antes[2]])
 
 
 # --- a viga e o pilar do pavimento ----------------------------------------------------------------------------------------

@@ -300,13 +300,15 @@ def transladar(b: BarraMetalica, dx: float, dy: float, dz: float = 0.0) -> None:
 
 
 def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> None:
-    """`ponto`: (x, y) → (x, y). A cota fica; no espelho o giro da seção troca de sentido."""
+    """`ponto`: (x, y) → (x, y). A cota fica; no espelho a seção também se reflete, e o U e a cantoneira viram para o outro lado (D-4241)."""
     vertical = math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) < 1e-9
     antes, d = eixos_locais(b.inicio, b.fim, b.angulo)[1], deslocamento(b)
     p0 = ponto((0.0, 0.0))
+    q = ponto(d[:2])
+    d = (q[0] - p0[0], q[1] - p0[1], d[2])
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
-        b.angulo = -b.angulo
+        b.angulo = -b.angulo + _giro_do_espelho(b.perfil, False)
         b.pos_plano = {ESQUERDA: DIREITA, DIREITA: ESQUERDA}.get(b.pos_plano, b.pos_plano)
         b.desloc_lateral = -b.desloc_lateral + 0.0
     if vertical:                                        # a referência da vertical é fixa: o giro leva a seção junto
@@ -314,6 +316,18 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
         alvo = (q[0] - p0[0], q[1] - p0[1], 0.0)
         _x, largura, altura = eixos_locais(b.inicio, b.fim, 0.0)
         b.angulo = math.atan2(sum(a * c for a, c in zip(alvo, altura)), sum(a * c for a, c in zip(alvo, largura)))
-        if any(d):
-            q = ponto(d[:2])
-            _manter_lugar(b, (q[0] - p0[0], q[1] - p0[1], 0.0))
+        b.angulo += _giro_do_espelho(b.perfil, True) if espelho else 0.0
+    b.angulo = math.remainder(b.angulo, 2 * math.pi)
+    if math.dist(deslocamento(b), d) > 1e-9:
+        _manter_lugar(b, d)
+
+
+def _giro_do_espelho(nome: str, vertical: bool) -> float:
+    """O giro (rad) que dá a seção refletida: na largura, com a altura no lugar, ou, na barra vertical, na altura. Zero quando a seção é
+    simétrica nesse sentido. A cantoneira de abas iguais vira um quarto de volta; na de abas desiguais só o canto fica do lado certo."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    p = catalogo().get(nome)
+    forma = p.forma if p is not None else ""
+    if vertical:
+        return {"2L": math.pi, "L": -math.pi / 2}.get(forma, 0.0)
+    return {"U": math.pi, "Ue": math.pi, "L": math.pi / 2}.get(forma, 0.0)

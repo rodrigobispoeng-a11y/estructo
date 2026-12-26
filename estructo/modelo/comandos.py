@@ -2120,6 +2120,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
         if not ids:
             raise ComandoRecusado("o consolo se espelha junto com o pilar ou a viga dele")
         dif = copiar(edificio, ids, 0.0, 0.0, nomear, assentar=False)
+        lidos = _alturas_dos_perfis(e.objeto for e in dif.criados)
         for e in dif.criados:
             _espelhar_objeto(e.objeto, a, b)
             _excecoes_junto(e.objeto, lambda o: _espelhar_objeto(o, a, b))
@@ -2127,6 +2128,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
         for e in dif.criados:
             if e.tipo == "FuroViga" and e.objeto.viga_id in vigas:         # como `_furos_espelhados`
                 e.objeto.posicao = pg.comprimento(vigas[e.objeto.viga_id].pontos) - e.objeto.posicao
+        _recortes_espelhados([e.objeto for e in dif.criados], lidos, _refletor(a, b)[1])
         _consolos_espelhados(edificio, ids, dif, _refletor(a, b)[2])
         _assentar_copias(edificio, list(ids), list(dif.criados), refletir)
         dif = _reancorar(edificio, ids, Diferenca(f"Espelhar {len(dif.criados)} elemento(s)", edificio.id,
@@ -2148,6 +2150,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
             _espelhar_objeto(depois, a, b)
             _excecoes_junto(depois, lambda o: _espelhar_objeto(o, a, b))
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    _recortes_espelhados([e.depois for e in alterados], _alturas_dos_perfis(e.antes for e in alterados), _refletor(a, b)[1])
     alterados = _furos_espelhados(edificio, alterados)
     donos = {e.id: e for e in alterados}
     for pav_id, c in cs.hospedados(edificio, donos):     # P.12e1c: o consolo segue o lado do pilar ou da viga
@@ -2158,6 +2161,21 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
     alterados += [e for e in das_cubetas if e.id not in {x.id for x in alterados}]
     return _reancorar(edificio, soltas, Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id,
                                                   alterados=tuple(alterados)), refletir)
+
+
+def _alturas_dos_perfis(objetos) -> dict:
+    """id → para onde aponta a altura da seção da barra de aço e do pilar."""
+    return {o.id: bm.eixos_locais(o.inicio, o.fim, o.angulo)[2] if isinstance(o, bm.BarraMetalica) else (-math.sin(o.angulo), math.cos(o.angulo), 0.0)
+            for o in objetos if isinstance(o, (bm.BarraMetalica, el.Pilar))}
+
+
+def _recortes_espelhados(objetos: list, antes: dict, vetor) -> None:
+    """O recorte de uma ligação é medido na altura da seção: quando ela passa a apontar para o outro lado, a medida troca de sinal (D-4241)."""
+    depois = _alturas_dos_perfis(objetos)
+    viradas = {i for i, v in depois.items() if i in antes and sum(p * q for p, q in zip((*vetor(antes[i][:2]), antes[i][2]), v)) < 0}
+    for x in objetos:
+        if isinstance(x, lgm.LigacaoMetalica):
+            x.recortes = [(i, p, q, -v1, -v0) if i in viradas else (i, p, q, v0, v1) for i, p, q, v0, v1 in x.recortes]
 
 
 def _furos_espelhados(edificio, alterados: list) -> list:

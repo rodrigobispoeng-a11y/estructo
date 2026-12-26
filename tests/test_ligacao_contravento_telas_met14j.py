@@ -5,6 +5,7 @@ import math
 
 import numpy as np
 import pytest
+from shapely.geometry import LineString, box
 
 from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_guardada as gd
@@ -33,11 +34,14 @@ def _no_canto(diagonais, forcas) -> lt.Parametros:
     return p
 
 
-def _textos(p: lt.Parametros) -> list[str]:
+def _objetos(p: lt.Parametros) -> list:
     g = lt.montar(p)
     caso = lm.ResultadoCaso("ELU 1", 1.0, "", *(np.zeros(0),) * 3, {}, {}, np.zeros(6), 0.0)
-    doc = de.documento(lm.Resultado(g, np.zeros(0), np.zeros(0), np.zeros(0), [caso], []), "LM1", de.perfis_dos(p))
-    return [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    return de.documento(lm.Resultado(g, np.zeros(0), np.zeros(0), np.zeros(0), [caso], []), "LM1", de.perfis_dos(p)).objetos
+
+
+def _textos(p: lt.Parametros) -> list[str]:
+    return [o.anotacao.texto for o in _objetos(p) if o.anotacao is not None and o.anotacao.tipo == "Texto"]
 
 
 # ------------------------------------------------------------------------------------------------ detalhe
@@ -48,6 +52,19 @@ def test_detalhe_do_canto_nomeia_as_diagonais_e_da_os_angulos():
     assert t.count("45°") == t.count("40°") == 1
     assert any(x.startswith("Chapa de nó CH") for x in t)
     assert any(x.startswith("6x ASTM A325 ø 5/8\"") for x in t)                            # três por diagonal
+
+
+@pytest.mark.parametrize("diagonal", [_l("D1", 35), _l("D1", 45), _l("D1", 55), _r("D1", 40), _r("D1", 50)], ids=("L35", "L45", "L55", "R40", "R50"))
+def test_a_cota_da_folga_nao_encosta_em_linha_nenhuma(diagonal):
+    """O «10» entre a viga e o pilar fica entre a diagonal e a cota do eixo dela, cuja posição muda com o ângulo."""
+    objetos = _objetos(_no_canto([diagonal], (30.0,)))
+    m = de._Prancha(de.ESCALA, de.ESCALA_CHAPA, de.pd.ESTILOS[de.pd.MODELO_LANCE]).m
+    dez = [o.anotacao for o in objetos if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.texto == "10"]
+    assert dez
+    (x, y), h = np.array(dez[0].pontos[0]) / m, dez[0].altura_texto / 10
+    area = box(x, y, x + de.largura("10", h), y + h)
+    tracos = [LineString(np.array(o.primitiva.pontos) / m) for o in objetos if o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha")]
+    assert not any(t.intersects(area) for t in tracos)
 
 
 def test_detalhe_da_barra_redonda_junta_as_chapas_de_ponta_iguais():

@@ -871,6 +871,12 @@ class _Prancha(pd._Det):
                     return False
         return True
 
+    def sem_tracos(self, x0: float, y0: float, x1: float, y1: float, folga: float = 0.04) -> bool:
+        """Nem texto nem linha do desenho passa no retângulo (cm de papel), com a folga em volta?"""
+        area = box(x0 - folga, y0 - folga, x1 + folga, y1 + folga)
+        tracos = (o.primitiva for o in self.objetos if o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha"))
+        return self.livre(*area.bounds) and not any(LineString(np.array(t.pontos) / self.m).intersects(area) for t in tracos)
+
 
 def largura(texto: str, h: float = pd.T) -> float:
     return largura_do_texto(texto, 10 * h) / 10
@@ -1578,10 +1584,10 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
             para = canto - ponta - ((canto - ponta) @ n) * n
             la = canto + ((ponta - canto) @ n) * n
             f.cota(q.de(canto), q.de(la), tuple(np.array(q.vista.no_papel(para)) / np.linalg.norm(para)), _mm(float(np.linalg.norm(la - canto))), nivel=ec.NIVEL_COTAS, afastamento=0.45)
+    _cotar_o_canto(f, g, q)
     if g.encontro is None:
         for e in soltas:
             _cotar_a_folga(f, g, q, e)
-    _cotar_o_canto(f, g, q)
     return borda
 
 
@@ -1629,7 +1635,17 @@ def _cotar_a_folga(f: _Prancha, g: lm.Ligacao, q: _Quadro, e: lm.Extremo) -> Non
     soldada = any(x.de in {p.nome for p in dela} and not lm.sobrepostas(g.peca(x.de), g.peca(x.na)) for x in g.soldas)
     if antes and not soldada and 1e-3 < x0 - max(x for x, _ in antes) < 0.05:
         a, b = sorted((q.em((s * max(x for x, _ in antes), z1)), q.em((s * x0, z1))))
-        f.cota(a, b, (0, 1), _mm(x0 - max(x for x, _ in antes)), nivel=ec.NIVEL_COTAS, afastamento=0.4 if s > 0 else 0.75)
+        texto = _mm(x0 - max(x for x, _ in antes))
+        if g.contraventos:                                  # a diagonal ocupa o lado da viga: o número vai para o do pilar
+            alturas = [0.4, *np.arange(0.2, 1.21, 0.05)]
+            c = next((c for h in alturas if f.sem_tracos(*(c := ec.em_tracos(a, b, (0, 1), texto, 0.1, afastamento=float(h), fora="a")).insercao,
+                                                         c.insercao[0] + largura(texto, c.altura), c.insercao[1] + c.altura)),
+                     ec.em_tracos(a, b, (0, 1), texto, 0.1, afastamento=0.4, fora="a"))
+            for r, t in c.linhas:
+                f.linha(ec.NIVEL_COTAS, r, t)
+            f.texto(ec.NIVEL_COTAS, texto, c.insercao, c.altura, c.angulo)
+        else:
+            f.cota(a, b, (0, 1), texto, nivel=ec.NIVEL_COTAS, afastamento=0.4 if s > 0 else 0.75)
 
 
 def _so_do_lado(g: lm.Ligacao, corpos: list[Solido], outro: bool) -> list[Solido]:

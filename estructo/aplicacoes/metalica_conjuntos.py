@@ -916,7 +916,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             if x - x0 > (VISTA_MM - 60.0) * mm:
                 x, y = x0, fundo - 12.0 * mm
     simbolos = {} if simples else _soldas_do_editor(o, peca)
-    com_simbolo = simbolos_de_solda(f, vistas, simbolos)
+    com_simbolo = simbolos_de_solda(f, vistas, simbolos, faixas)
     x0, y0, _x1, y1 = f.caixa()
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
     segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
@@ -1001,37 +1001,39 @@ def _encosto(caixa, dela, folga: float) -> tuple | None:
     return min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)
 
 
-def simbolos_de_solda(f: _Folha, vistas, especificacoes: dict) -> set[str]:
+def simbolos_de_solda(f: _Folha, vistas, especificacoes: dict, faixas=()) -> set[str]:
     """MET.25b: um símbolo de solda (AWS A2.4) por marca, na vista e no canto do encosto em que há mais espaço; devolve as marcas que o têm. A
-    marca que se repete na peça leva «TÍP.» na cauda."""
+    marca que se repete na peça leva «TÍP.» na cauda. `faixas` (uma lista por vista): o símbolo entra na da vista em que aponta, e anda com ela."""
     from estructo.aplicacoes import metalica_editor as me
     if not especificacoes:
         return set()
     folha = SimpleNamespace(escala=f.escala, objetos=f.objetos)
     ocupado, lugares, quantas = me._ocupado(folha), {}, Counter(vistas[0][0].d.nomes)
-    for v, qual in vistas:
+    for k, (v, qual) in enumerate(vistas):
         w0, w1 = v.largura([v.d.corpos[0]])
         (xa, ya), (xb, yb) = v.p(float(v.d.corpos[0].caixa[0][0]), w0), v.p(float(v.d.corpos[0].caixa[1][0]), w1)
         perfil = min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb)
         for q in v.pecas(especificacoes):
             if "solda" in q and (onde := _encosto(q["caixa"], perfil, 4.0 / 1000)) is not None:
-                lugares.setdefault(q["marca"], []).append((0.0 if qual == "alma" else 0.8, onde))
+                lugares.setdefault(q["marca"], []).append((0.0 if qual == "alma" else 0.8, onde, k))
     feitas = set()
     for nome, onde in lugares.items():
         espec = copy.deepcopy(especificacoes[nome])
         if quantas[nome] > 1:
             espec["cauda"] = "\n".join(x for x in ("TÍP.", espec["cauda"]) if x)
         melhor = None
-        for pena, (x0, y0, x1, y1) in onde:
+        for pena, (x0, y0, x1, y1), k in onde:
             for ponta in dict.fromkeys(((x1, y0), (x0, y0), (x1, y1), (x0, y1))):
                 d = DesenhoPlanta(tipo="Solda", id=dd._novo_id(), pontos=[ponta, ponta], conteudo=espec, altura_texto=2.0)
                 valor, joelho = me.melhor_lugar(folha, d, ocupado, 3.0)
                 if melhor is None or valor + pena < melhor[0] - 1e-9:
-                    melhor = valor + pena, d, joelho
-        _v, d, joelho = melhor
+                    melhor = valor + pena, d, joelho, k
+        _v, d, joelho, k = melhor
         d.pontos = [d.pontos[0], joelho]
         me.reservar(folha, d, ocupado)
         f.objetos.append(dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=d))
+        if faixas:
+            faixas[k].append([len(f.objetos) - 1, len(f.objetos)])
         feitas.add(nome)
     return feitas
 

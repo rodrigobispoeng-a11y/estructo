@@ -18,3 +18,7 @@ Capturas 6 e 7 por `tools/bench/capturar_met30d.py`.
 **Pendências:** um ponto clicado dentro da interrupção vale como a posição correspondente na parte escondida da peça.
 
 Telas aprovadas pelo Eng. Rodrigo em 25/12/2026, 23h53 UTC (MET.30d a MET.30g).
+
+26/12/2026, junção com o MET.25b: o símbolo de solda que a folha põe agora é da vista em que aponta (anda com ela ao mover e ao trocar a escala, com a
+seta no mesmo ponto da peça). A moldura da vista não conta o símbolo, e o corte que não tem como chegar mais perto sem cair nele guarda o passo que
+falta (`aplicacao["passos_devidos"]`), para a escala poder ir e voltar.

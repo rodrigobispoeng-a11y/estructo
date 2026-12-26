@@ -76,9 +76,12 @@ def _uniao(caixas) -> Caixa | None:
     return (min(c[0] for c in cs), min(c[1] for c in cs), max(c[2] for c in cs), max(c[3] for c in cs)) if cs else None
 
 
-def moldura(doc, nome: str) -> Caixa | None:
-    """A caixa em volta da vista com as cotas, as marcas e o título dela."""
+def moldura(doc, nome: str, soldas: bool = False) -> Caixa | None:
+    """A caixa em volta da vista com as cotas, as marcas e o título dela. O símbolo de solda da folha (MET.25b), posto onde há lugar, sai para o
+    lado das outras vistas: só conta com `soldas`."""
     ids = set(pj.da_vista(doc, nome))
+    if not soldas:
+        ids -= {o.id for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Solda"} & set(pj.objetos_da_vista(doc, nome))
     c = _uniao(_caixa_do(doc, o) for o in doc.objetos if o.id in ids)
     f = FOLGA_DA_MOLDURA_MM * doc.escala / 1000.0
     return None if c is None else (c[0] - f, c[1] - f, c[2] + f, c[3] + f)
@@ -181,6 +184,8 @@ def _ancoras(doc, v: dict, objetos) -> dict[str, tuple[float, float]]:
             if d is not None:                                # a seta, pela ponta dela
                 saida[o.id] = tuple(d.pontos[0]) if d.tipo == "Hachura" else _centro(doc, o)
                 chamadas.setdefault(o.conjunto, {})[d.tipo] = o.id
+        elif d is not None and d.tipo == "Solda":             # MET.25b: o símbolo anda inteiro com a ponta da seta
+            saida[o.id] = tuple(d.pontos[0])
         elif o.nivel == N_CORTE:                             # a marca do corte anda com o plano dele
             c = list(_centro(doc, o))
             perto = min(planos, key=lambda x: abs(x - c[n]), default=c[n])
@@ -358,7 +363,7 @@ def _escrever(doc, nome: str, titulo: str | None, escala: float | None, escrever
     if t is not None:
         x, y = t.anotacao.pontos[0]
     else:
-        c, v = moldura(doc, nome), _projecao(doc, nome)["caixa"]
+        c, v = moldura(doc, nome, soldas=True), _projecao(doc, nome)["caixa"]
         x, y = v[0], c[3] + (5.0 if por_titulo else 1.0) * mm
         largura = _caixa_do(doc, _texto(doc, titulo or texto, (x, y), por_titulo))
         dela = set(pj.da_vista(doc, nome))
@@ -428,24 +433,36 @@ def _mudar_a_escala(doc, nome: str, escala: float, escrita: bool) -> None:
 
 
 def _abrir_espaco(doc, nomes, era: Caixa, antes: Caixa, agora: Caixa) -> None:
-    """O que está à direita das vistas (`era`: a moldura delas) anda com a borda direita do contorno; o que está embaixo, com a de baixo."""
+    """O que está à direita das vistas (`era`: a moldura delas) anda com a borda direita do contorno; o que está embaixo, com a de baixo.
+    O que não tem como andar sem cair numa delas fica, e o passo que lhe falta vai em `aplicacao["passos_devidos"]` ({vista ou objeto: [dx, dy, e
+    onde ele ficou]}): soma-se ao da próxima escala, para ela poder ir e voltar."""
     dx, dy, folga = round(float(agora[2] - antes[2]), 6), round(float(agora[1] - antes[1]), 6), (FOLGA_DA_MOLDURA_MM + 0.1) * doc.escala / 1000.0
     donas = {v["nome"]: pj.da_vista(doc, v["nome"]) for v in pj.projecoes(doc) if not v.get("apagada")}
     de_vista, dessas = {i for ids in donas.values() for i in ids}, {i for n in nomes for i in donas[n]}
     fixas = [q for o in doc.objetos if o.id in dessas and (q := _caixa_do(doc, o)) is not None]
 
-    def passo(c: Caixa) -> Ponto | None:
+    devidos, ficam = (doc.aplicacao or {}).get("passos_devidos") or {}, {}
+
+    def passo(quem: str, c: Caixa) -> Ponto | None:
         p = (dx, 0.0) if c[0] >= era[2] - folga else (0.0, dy) if c[3] <= era[1] + folga else None
         if p is None or abs(p[0]) + abs(p[1]) < 1e-9:
             return None
+        d = devidos.get(quem)
+        if d and abs(d[2] - c[0]) + abs(d[3] - c[3]) < 1e-4:  # ninguém mexeu nele desde então
+            p = (p[0] + d[0], p[1] + d[1])
         ida = (c[0] + p[0], c[1] + p[1], c[2] + p[0], c[3] + p[1])
-        return None if any(_cruzam(ida, q) for q in fixas) and not any(_cruzam(c, q) for q in fixas) else p
+        if any(_cruzam(ida, q) for q in fixas) and not any(_cruzam(c, q) for q in fixas):
+            ficam[quem] = [round(float(x), 7) for x in (*p, c[0], c[3])]
+            return None
+        return p
     for n, ids in donas.items():
-        if n not in nomes and (c := moldura(doc, n)) is not None and (p := passo(c)):
+        if n not in nomes and (c := moldura(doc, n)) is not None and (p := passo(n, c)):
             cd.aplicar(doc, pj.mover_vista(doc, n, *p, ids))
     for o in [o for o in doc.objetos if o.id not in de_vista]:
-        if (c := _caixa_do(doc, o)) is not None and (p := passo(c)):
+        if (c := _caixa_do(doc, o)) is not None and (p := passo(o.id, c)):
             cd.aplicar(doc, cd.mover(doc, [o.id], *p))
+    if devidos or ficam:
+        doc.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != "passos_devidos"} | ({"passos_devidos": ficam} if ficam else {})
 
 
 def alterar(doc, nome: str, titulo: str | None = None, escala: float | None = None, escala_escrita: bool | None = None, refazer=None,

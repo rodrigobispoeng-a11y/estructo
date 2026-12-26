@@ -190,3 +190,18 @@ def test_corte_de_secao_pelo_botao(editor):  # noqa: F811
     assert v.doc.aplicacao["criadas"][-1]["ve"] == 100.0
     v.desfazer()
     assert not editor.alterado()
+
+
+@pytest.mark.parametrize("peca", ["VG1", "PL3"])
+def test_o_simbolo_de_solda_da_folha_anda_com_a_vista_e_com_a_ponta_dele(galpao, folhas, peca):  # noqa: F811
+    """MET.25b: o símbolo é da vista em que aponta; na escala nova a seta segue no mesmo ponto da peça e o símbolo guarda o tamanho de papel."""
+    s, dono = Sessao(folhas[peca]), pj.vista_do_objeto(folhas[peca])
+    soldas = {o.id: copy.deepcopy(o.anotacao.pontos) for o in s.doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Solda"}
+    assert soldas and all(i in dono for i in soldas)
+    na_peca = {i: pj.na_peca(s.vista(dono[i]), q[0]) for i, q in soldas.items()}
+    s.fazer(mp.alterar(s.doc, "alma", escala=s.doc.escala * 0.8))
+    for o in s.doc.objetos:
+        if o.id in soldas:
+            (a, b), (c, d) = soldas[o.id], o.anotacao.pontos
+            assert pj.na_peca(s.vista(dono[o.id]), c) == pytest.approx(na_peca[o.id], abs=0.1)
+            assert (d[0] - c[0], d[1] - c[1]) == pytest.approx((b[0] - a[0], b[1] - a[1]), abs=1e-6)

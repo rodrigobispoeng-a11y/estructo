@@ -779,6 +779,8 @@ def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | N
                                             if a.get("deslocadas") else {})}
     if a.get("textos_das_vistas"):
         saida.aplicacao["textos_das_vistas"] = {i: mapa.novas[n]["nome"] if n in mapa.novas else n for i, n in a["textos_das_vistas"].items()}
+    if a.get("passos_devidos"):                              # o lugar guardado diz se ainda vale
+        saida.aplicacao["passos_devidos"] = {mapa.novas[n]["nome"] if n in mapa.novas else n: list(x) for n, x in a["passos_devidos"].items()}
     if escala != gerada:
         antes = _com_a_base(saida, {o.id: o for o in novo.objetos})
         como_a_folha_fez |= {e.id: e.depois for e in ms.com_a_edicao(antes, escala).alterados if e.id in como_a_folha_fez}

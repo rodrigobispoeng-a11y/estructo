@@ -12,6 +12,7 @@ import copy
 import math
 from dataclasses import dataclass, field
 
+from estructo.aco.vibracao_piso import DIVISORIAS, SEM_USO, USOS
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import trelicas_cobertura as tr
@@ -132,6 +133,7 @@ _CARGA = Parametro("carga", "Peso da telha", MANTER, opcoes=(MANTER, TROCAR), gr
 PINOS = {'1/2"': 0.0127, '5/8"': 0.0159, '3/4"': 0.01905}        # AS.9g: m, dos pinos com cabeça
 TELAS = ("Automática", "Q61", "Q75", "Q92", "Q113", "Q138", "Q159", "Q196", "Q246", "Q283")        # AS.9j
 _NO_DECK = (("linha", (pr.DECK,)),)
+_COM_USO = (*_NO_DECK, ("vibracao", tuple(USOS)))
 _COM_PINOS = (*_NO_DECK, ("viga_mista", (True,)))
 
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {
@@ -288,6 +290,13 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   ajuda="Contrapiso e piso, que espalham a carga até a laje."),
         Parametro("carga_com_sobrecarga", "Junto com a sobrecarga", True, grupo="Carga concentrada", se=_NO_DECK,
                   ajuda="Desligue quando a carga age sozinha, sem a sobrecarga do piso no mesmo vão."),
+        Parametro("vibracao", "Uso do piso", SEM_USO, opcoes=(SEM_USO, *USOS), grupo="Vibração do piso", se=_NO_DECK,
+                  ajuda="Verifica o conforto de quem anda no piso (NBR 8800:2024, Anexo I). O uso dá o limite e parte do amortecimento."),
+        Parametro("vibracao_forro", "Forro e instalações pendurados", False, grupo="Vibração do piso", se=_COM_USO, ajuda="Amortecem mais 1 %."),
+        Parametro("vibracao_divisorias", "Divisórias até o teto", "Nenhuma", opcoes=tuple(DIVISORIAS), grupo="Vibração do piso", se=_COM_USO,
+                  ajuda="Amortecem mais 2 % (poucas) ou 5 % (muitas)."),
+        Parametro("vibracao_fachada", "Vigas de borda presas à fachada", False, grupo="Vibração do piso", se=_COM_USO,
+                  ajuda="A fachada segura a viga em todo o comprimento, e ela não vibra."),
         Parametro("viga_mista", "Vigas mistas com a laje", False, grupo="Viga mista", se=_NO_DECK,
                   ajuda="Pinos com cabeça nas vigas e barras sob a laje. Calcula como mista só a peça articulada nas duas pontas."),
         Parametro("vigas_escoradas", "Vigas escoradas até a cura", False, grupo="Viga mista", se=_COM_PINOS,

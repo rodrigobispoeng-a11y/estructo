@@ -571,18 +571,22 @@ def test_ligacoes_na_verificacao_e_na_central():
     degrau = next(x for x in r.perfis if x.tipo == "Degrau de escada")
     assert {"Parafuso do degrau", "Solda do degrau", "Pressão no furo do degrau"} <= {v.nome for v in degrau.verificacoes}
     montante = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    # soldado direto no U 8", a mesa não atende: vai à Central como erro
-    assert montante.verificacoes[0].nome == "Flexão da mesa do apoio" and not montante.ok
+    # soldado direto no U 8", a mesa e a alma não atendem: vai à Central como erro
+    piores = {v.nome for v in montante.verificacoes if v.aproveitamento > 1.0}
+    assert {"Flexão da mesa do apoio", "Flexão da alma do apoio"} <= piores and not montante.ok
     textos = [a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r)]
-    assert any("flexão da mesa do apoio" in x for x in textos)
-    assert any("placa do pé" in x and c.nome in x for x in textos) and any("torção" in x and g.nome in x for x in textos)
+    assert any("flexão da alma do apoio" in x for x in textos)
+    # o pé e o topo saem do pórtico: nada fica sem verificação
+    assert not any("sem verificação" in x for x in textos)
+    pontas = {x.nome: x for x in r.perfis if x.tipo == "Pé e topo de escada"}
+    assert set(pontas) == {f"{c.nome}-pé", f"{c.nome}-topo"} and all(x.ok for x in pontas.values())
     # com placa e a 1,20 m ainda não; com o vão de partida, de 0,80 m na inclinação, atende
     m = copy.deepcopy(g)
     m.parametros["fixacao"] = cj.COM_PLACA
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
-    pior = next(x for x in r.perfis if x.tipo == "Guarda-corpo").verificacoes[0]
-    assert pior.nome == "Flexão da mesa do apoio" and pior.aproveitamento > 1.2
+    mesa = next(v for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes if v.nome == "Flexão da mesa do apoio")
+    assert mesa.aproveitamento > 1.2
     m = copy.deepcopy(m)
     m.parametros["vao_escada"] = cj.padroes(cj.GUARDA_CORPO)["vao_escada"]
     cm.aplicar(e, cj.lancar(e, m))

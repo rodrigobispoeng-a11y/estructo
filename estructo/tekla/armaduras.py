@@ -11,6 +11,7 @@ import json
 import math
 from collections import defaultdict
 
+from estructo.colisao.pilar_pre_3d import BAINHA
 from estructo.desenho.barra import pino_minimo
 from estructo.tekla.simular import leitura
 from estructo.tekla.vinculo import chave_da_peca
@@ -41,6 +42,8 @@ def armaduras_para_tekla(barras, sem_catalogo: dict, catalogo: dict | None = Non
     for k, b in enumerate(barras):
         if b.uso == "cordoalha":
             cordoalhas += 1
+            continue
+        if b.uso == BAINHA:                              # PRE.13d: não é aço
             continue
         pontos = [tuple(round(c * 1000.0, 2) for c in q) for q in b.pontos]
         pontos = _limpos(_no_plano(pontos, b.bitola) if b.uso == "estribo" else pontos)

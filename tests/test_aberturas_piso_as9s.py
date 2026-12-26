@@ -121,15 +121,25 @@ def test_no_balanco_nao_ha_viga_para_o_requadro():
         _por(e, cj.VAZAR, _cantos(10.5, 11.5, 1.5, 3.5), normal=(0.0, 0.0, 1.0))
 
 
-def test_repete_nos_pisos_e_vai_e_volta_do_arquivo():
-    p, e, c, _a = _piso()
-    area = copy.deepcopy(c)
-    area.parametros.update(quantidade=2, afastamento=0.0001)
-    vao = _por(e, cj.VAZAR, GRANDE, normal=(0.0, 0.0, 1.0))
+def test_vai_e_volta_do_arquivo():
+    p, e, c, (vao,) = _piso(GRANDE)
     volta = de_dicionario(para_dicionario(p)).edificios[0]
     v = next(x for x in volta.conjuntos_metalicos if x.id == vao.id)
     assert v.barras == vao.barras and v.parametros == vao.parametros
     assert _face(volta, c).domos == _face(e, c).domos
+
+
+def test_repete_no_piso_de_baixo():
+    """Duas áreas, a 3 m uma da outra, com as vigas de baixo lançadas como barras: a abertura repetida recorta as duas."""
+    p, e = _galpao()
+    _viga(e, 6.0)
+    for x in (0.0, 6.0, 12.0):
+        e.barras_metalicas.append(bm.BarraMetalica(nome=f"M{x:g}", inicio=(x, 0.0, H - 3.1), fim=(x, 5.0, H - 3.1), perfil="W 200 × 15,0", funcao="Barra"))
+    _deck(e)
+    _deck(e, _cantos(0.0, 12.0, 0.0, 5.0, H - 3.0))
+    a = _por(e, cj.VAZAR, GRANDE, normal=(0.0, 0.0, 1.0), quantidade=2, afastamento=-3.0)
+    assert len(a.barras) == 8 and ap.avisos(e) == []
+    assert sorted(round(sum(x.area for x in fc.paginar(e, c).chapas), 3) for c in e.conjuntos_metalicos if c.tipo == cj.AREA) == [56.0, 56.0]
 
 
 def test_mover_refaz_os_barrotes_no_vao_novo_da_laje():
@@ -171,14 +181,67 @@ def test_vao_encostado_na_viga():
     assert area == pytest.approx({"V1": 9, _das(e, a)["T2"].nome: 2 * 2, "V6": 18 + 2 * (2 + 3), "V2": 15}) and sum(area.values()) == pytest.approx(56)
 
 
-def test_a_carga_do_requadro_chega_as_vigas_no_portico():
-    """Cada travessa leva 2 m² e entrega 1 m² a cada barrote, em x = 2 e 4 dos 6 m: simétrico, 1 m² em cada ponta. V1 e V6 recebem 2 m² a mais cada uma dos barrotes."""
-    p, e, _c, (a,) = _piso(GRANDE)
+def _com_vigas_de_borda(*vaos, meio):
+    """O piso com vigas nas bordas y = 0 e y = 5 e a do meio, em x = 6, lançada como barra com o topo no plano."""
+    from estructo.modelo import elementos as el
+    from estructo.modelo.perfis_metalicos import perfil
+    p, e = _galpao(porticos=2)
+    z = H - perfil(meio).h / 2000
+    e.barras_metalicas.append(bm.BarraMetalica(nome="M6", inicio=(6.0, 0.0, z), fim=(6.0, 5.0, z), perfil=meio, funcao="Barra"))
+    for y in (0.0, 5.0):
+        e.pavimentos[-1].vigas.append(el.Viga(nome=f"T{y:g}", pontos=[(0.0, y), (12.0, y)], perfil="W 410 × 38,8"))
+    _deck(e, sentido=cj.HORIZONTAL_DA_VISTA)
+    return p, e, [_por(e, cj.VAZAR, v, normal=(0.0, 0.0, 1.0)) for v in vaos]
+
+
+@pytest.mark.parametrize("vaos", [(GRANDE,), (GRANDE, _cantos(8.0, 10.0, 1.5, 3.5))])
+@pytest.mark.parametrize("meio", ["W 200 × 15,0", "W 410 × 38,8"])
+def test_o_portico_leva_a_carga_do_requadro_aos_pilares(vaos, meio):
+    """A carga variável é Q por (60 − 4 por vão) m². Com um vão de cada lado de M6, os barrotes chegam no mesmo ponto dela e cada um se liga a ela, qualquer que seja a altura."""
+    from estructo.analitico.solver.snapshot import resolver_snapshot
+    p, e, abertos = _com_vigas_de_borda(*vaos, meio=meio)
     snap = _portico_carregado(p, e)
-    assert not [m for m in snap.mensagens if getattr(m, "gravidade", "") == "erro"] if hasattr(snap, "mensagens") else True
-    b = _das(e, a)
+    b = _das(e, abertos[0])
     assert [_fz(snap, b[k], "Variável") for k in ("T1", "T2")] == pytest.approx([2 * Q] * 2, rel=1e-4)
-    assert [_fz(snap, b[k], "Permanente") for k in ("T1", "T2")] == pytest.approx([2 * G] * 2, rel=1e-4)
+    r = resolver_snapshot(snap, "Variável")
+    assert sum(x[2] for x in r.reacoes.values()) == pytest.approx((60 - 4 * len(vaos)) * Q, rel=1e-4)
+
+
+def test_trocar_o_perfil_mantem_o_topo_e_a_carga():
+    """T1 e B1 de W 200 (h = 200 mm) para W 310 × 28,3 (h = 309 mm): o eixo desce 54,5 mm e a laje segue nos 56 m²."""
+    _p, e, _c, (a,) = _piso(GRANDE)
+    for k in ("T1", "B1"):
+        cm.aplicar(e, cm.alterar(e, _das(e, a)[k].id, perfil="W 310 × 28,3"))
+    b = _das(e, a)
+    assert b["T1"].inicio[2] == pytest.approx(H - 0.1545) and b["T2"].inicio[2] == pytest.approx(H - 0.100)
+    cm.aplicar(e, cj.lancar(e, copy.deepcopy(a), manter_perfis=True))
+    b = _das(e, next(x for x in e.conjuntos_metalicos if x.id == a.id))
+    assert [b[k].perfil for k in ("B1", "B2", "T1", "T2")] == ["W 310 × 28,3", "W 200 × 15,0"] * 2 and b["T1"].inicio[2] == pytest.approx(H - 0.1545)
+    assert ap.avisos(e) == [] and csd.do_edificio(e)[1] == [] and sum(v[1] for v in _por_apoio(e).values()) == pytest.approx(56 * Q)
+
+
+def test_a_carga_posta_a_mao_no_requadro_fica():
+    _p, e, _c, (a,) = _piso(GRANDE)
+    cm.aplicar(e, cm.alterar(e, _das(e, a)["B1"].id, carga_permanente=3.0))
+    for mudanca in ({}, {"largura": 2.4}, {"subir": 0.3}):
+        c = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == a.id))
+        c.parametros = {**c.parametros, **mudanca}
+        cm.aplicar(e, cj.lancar(e, c))
+        assert {k: b.carga_permanente for k, b in _das(e, c).items()} == {"B1": 3.0, "B2": 0.0, "T1": 0.0, "T2": 0.0}
+
+
+def test_o_balanco_que_sobra_depois_do_vao_carrega_a_viga():
+    """Vigas em 6 e em 11, a chapa até 11,5 e um vão de 2 m de través entre x = 9 e x = 11. Ali a laje de 11 a 11,5 só tem a viga em 11, que leva o 1 m² dela inteiro:
+    de resto, a carga é a de 57,5 − 4 = 53,5 m²."""
+    _p, e = _galpao()
+    for x in (6.0, 11.0):
+        _viga(e, x)
+    _deck(e, _cantos(0.0, 11.5, 0.0, 5.0))
+    a = _por(e, cj.VAZAR, _cantos(9.0, 11.0, 1.5, 3.5), normal=(0.0, 0.0, 1.0))
+    assert set(a.barras) == {"B1", "B2", "T1"}
+    assert sum(v[1] for v in _por_apoio(e).values()) == pytest.approx(53.5 * Q)
+    falhas = [x for _i, x in csd.do_edificio(e)[1]]
+    assert len(falhas) == 1 and "1,0 m² ao lado do vão" in falhas[0]
 
 
 # --- armadura de reforço --------------------------------------------------------------------------------------------
@@ -208,6 +271,27 @@ def test_cortante_das_faixas():
     from estructo.aco import reforco_vaos_deck as rv
     assert rv.cortante_das_faixas(10.0, (0.0, 6.0), 2.0, 4.0) == pytest.approx(40.0)
     assert rv.cortante_das_faixas(10.0, (0.0, 6.0), 0.0, 3.0) == pytest.approx(30 + 15 * 3 / 6)
+
+
+@pytest.mark.parametrize("ht, largura, esp", [(0.15, 0.40, "1,25 mm"), (0.15, 0.60, "1,25 mm"), (0.13, 0.70, "0,80 mm"), (0.15, 0.60, "0,80 mm")])
+def test_a_barra_escolhida_confere_com_a_propria_altura_util(ht, largura, esp):
+    """Refaz o equilíbrio com a armadura posta: resiste, o bloco cabe no concreto acima da fôrma e x/d de través não passa de 0,45. Senão, manda usar o requadro."""
+    from estructo.aco import laje_mista as lm
+    from estructo.aco import reforco_vaos_deck as rv
+    from estructo.modelo import catalogo_steel_deck as ct
+    produto = pr.PRODUTOS["MF-75"]
+    d = ct.dados(_piso()[1], "MF-75", esp)
+    r = rv.dimensionar(("AP1",), (2.0, 2.0 + largura, 1.0, 2.0), (0.0, 3.0), 5.0, produto, d, 10.0, ht, 25.0, 0.025, "Q75", 10.0)
+    if any("requadro" in x for x in r.avisos):
+        return
+    n, fcd, tc = d.area * d.fy / lm.GAMA_A1 / 1000, 0.85 * 25000 / 1.4, ht - 0.075
+    forca = len(r.longas) * math.pi / 4 * (r.phi / 10) ** 2 * 50 / 1.15
+    a = (n * largura + forca) / (fcd * largura)
+    assert a <= tc + 1e-9
+    df, db = ht - d.cg / 1000, ht - 0.025 - r.phi / 2000
+    assert n * largura * (df - a / 2) + forca * (db - a / 2) >= 2 * largura * n * (df - n / fcd / 2) - 1e-6
+    f_t = len(r.curtas) / 2 * math.pi / 4 * (r.phi_traves / 10) ** 2 * 50 / 1.15
+    assert f_t / (fcd * 0.30) / 0.8 <= 0.45 * (tc - 0.02 - r.phi_traves / 2000) + 1e-9
 
 
 def _armadura(*vaos, **area):
@@ -260,6 +344,15 @@ def test_o_vao_reduz_a_largura_da_viga_mista():
         assert x.motivo == "" and x.laje.b == pytest.approx(largura)
 
 
+def test_o_vao_colado_na_viga_impede_a_mista():
+    """Vãos pequenos a 5 cm de V6, dos dois lados: menos de 6 diâmetros (11,4 cm) do pino até a borda."""
+    from estructo.modelo import vigas_mistas as mistas
+    _p, e, _c, _a = _piso(_cantos(5.65, 5.95, 1.5, 1.8), _cantos(6.05, 6.35, 1.5, 1.8), area={"viga_mista": True})
+    v6 = next(v for v in e.pavimentos[-1].vigas if v.nome == "V6")
+    x = mistas.do_vao(next(ts for (i, _o), ts in mistas.por_peca(e).items() if i == v6.id), 0.0, 5.0)
+    assert "6 diâmetros" in x.motivo
+
+
 def test_a_travessa_nao_leva_pino():
     from estructo.modelo import vigas_mistas as mistas
     _p, e, _c, (a,) = _piso(GRANDE, area={"viga_mista": True})
@@ -277,6 +370,26 @@ def test_avisa_quando_o_vao_deixa_de_valer():
     assert len(ap.avisos(e)) == 1 and "não está no lugar (B1, B2)" in ap.avisos(e)[0]
     e.conjuntos_metalicos.remove(next(x for x in e.conjuntos_metalicos if x.id == c.id))
     assert "não vale mais" in ap.avisos(e)[0]
+
+
+def test_avisa_do_requadro_que_sobrou():
+    """Um vão de 0,50 m no painel pede requadro; trocada a área para steel deck, passa a armadura."""
+    painel = {"linha": pr.WALL, "produto": "Painel Wall 1,20 × 2,50 m", "espessura": "55 mm"}
+    _p, e, c, (a,) = _piso(_cantos(2.0, 3.0, 1.5, 2.0), area=painel)
+    assert len(a.barras) == 4 and ap.avisos(e) == []
+    area = next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    area.parametros = {**area.parametros, "linha": pr.DECK, "produto": "MF-75", "espessura": "0,80 mm"}
+    assert _face(e, area).domos[0].classe == ap.REFORCO and len(ap.avisos(e)) == 1 and "sobram barras" in ap.avisos(e)[0]
+
+
+def test_vaos_vizinhos_em_areas_diferentes_saem_avisados():
+    _p, e = _galpao()
+    _viga(e, 6.0)
+    _deck(e, _cantos(0.0, 12.0, 0.0, 2.5))
+    _deck(e, _cantos(0.0, 12.0, 2.5, 5.0))
+    for y in (2.2, 2.5):
+        _por(e, cj.VAZAR, _cantos(2.0, 4.0, y, y + 0.3), normal=(0.0, 0.0, 1.0))
+    assert len(ap.avisos(e)) == 1 and "AP1 e AP2" in ap.avisos(e)[0]
 
 
 def test_sem_requadro_por_escolha_sai_dito():

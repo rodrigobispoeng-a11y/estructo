@@ -128,10 +128,12 @@ def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[
                         avisos.append((c.id, f"{c.nome}: {a.nome} não é de aço e fica sem pinos"))
                     # a borda da nervura do apoio: a ponta da peça, não o corte da faixa
                     em_t = [t for t in _nervuras(produto, v["conector_passo"], a.t0, a.t1) if de <= t < ate] if de_aco else []
-                    lados = _ate_os_vaos(face, a, de, ate, (s[i] - pontas[i], pontas[i + 1] - s[i]))
+                    inteiros = s[i] - pontas[i], pontas[i + 1] - s[i]
+                    lados = _ate_os_vaos(face, a, de, ate, inteiros)
+                    no_vao = [x < y - 1e-9 for x, y in zip(lados, inteiros)]
                     saida.append(Trecho(c.id, c.nome, n, face.pavimento_id, a, x0, x1, lados, largura, q.chapa * largura, q.concreto * largura,
                                         v["laje"], produto.nome, v["fck"], cj.PINOS[v["conector_d"]], v["conector_h"], v["conector_linha"],
-                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0, i == len(s) - 1), de_aco))
+                                        passo_da_nervura(produto) * v["conector_passo"], tuple(sorted(a.no_eixo(t, t)[0] for t in em_t)), (i == 0 or no_vao[0], i == len(s) - 1 or no_vao[1]), de_aco))
     return _sem_repetir(saida), list(dict.fromkeys(avisos))
 
 

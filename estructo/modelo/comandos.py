@@ -318,6 +318,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
                 raise ComandoRecusado(f"{obj.nome}: a ponta da barra pede três números, x, y e z")
         if "transpasses" not in campos:
             depois.transpasses = bm.transpasses_na_nova_posicao(obj, depois.inicio, depois.fim)
+    if tipo == "BarraMetalica" and "perfil" in campos and depois.funcao == obj.funcao == bm.REQUADRO and not {"inicio", "fim"} & set(campos):
+        bm.manter_a_face_de_cima(depois, obj.perfil)    # AS.9s: a laje continua apoiada no requadro
     if tipo == "DesenhoPlanta" and "texto" in campos and "vinculo" not in campos:   # CD.4: palavras novas soltam a tag
         from estructo.desenho.tag_inteligente import vinculo_depois_de_editar
         depois.vinculo = vinculo_depois_de_editar(obj, depois.texto)

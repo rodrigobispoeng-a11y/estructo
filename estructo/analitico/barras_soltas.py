@@ -172,6 +172,8 @@ class BarrasSoltas:
                     if b is m or b.funcao in bm.PASSAM:
                         continue
                     q = _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))
+                    if b.funcao == bm.REQUADRO and min(math.dist(q, b.inicio), math.dist(q, b.fim)) <= FOLGA:
+                        continue                             # a ponta do requadro do vão do outro lado da viga: cada uma se liga à viga
                     if math.dist(ponta[:2], q[:2]) <= FOLGA and abs(ponta[2] - q[2]) <= perfil(b.perfil).h / 2000 + FOLGA:
                         perto.append((math.dist(ponta, q), k, x))
                 if perto and min(perto)[0] > FOLGA:          # mais perto que isto, já é o mesmo nó

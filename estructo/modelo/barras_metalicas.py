@@ -245,6 +245,14 @@ def _levar(b: BarraMetalica, inicio, fim, sinal: float) -> tuple[Ponto3, Ponto3]
             tuple(p + sinal * (e + b.ponta_fim * c) for p, e, c in zip(fim, d, x)))
 
 
+def manter_a_face_de_cima(b: BarraMetalica, perfil_de_antes: str) -> None:
+    """Desce ou sobe o eixo da barra deitada para o perfil dela ficar com o topo onde estava o de antes."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    if {b.perfil, perfil_de_antes} <= set(catalogo()):
+        dz = (catalogo()[perfil_de_antes].h - catalogo()[b.perfil].h) / 2000
+        b.inicio, b.fim = ((*p[:2], p[2] + dz) for p in (b.inicio, b.fim))
+
+
 def posicao_de(b: BarraMetalica) -> tuple:
     """Os campos da posição, vazio na barra com o perfil no meio da linha: a assinatura dela fica a de antes da MET.32."""
     valores = tuple(getattr(b, c) for c in POSICAO)

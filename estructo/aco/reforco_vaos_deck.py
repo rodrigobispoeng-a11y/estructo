@@ -70,8 +70,9 @@ def cortante_das_faixas(q: float, vigas, s0: float, s1: float) -> float:
     return q * (vao / 2 + max(antes / 2 * (vao - antes) + depois ** 2 / 2, depois / 2 * (vao - depois) + antes ** 2 / 2) / vao)
 
 
-def _escolher(pede: float, bitolas, maximo: int, minimo: int = 1) -> tuple[int, float] | None:
-    boas = [(_cm2(phi, n), n, phi) for phi in bitolas for n in range(minimo, maximo + 1) if _cm2(phi, n) >= pede - 1e-9]
+def _escolher(serve, bitolas, maximo: int, minimo: int = 1) -> tuple[int, float] | None:
+    """(quantas, bitola) com a menor área entre as que `serve(n, phi)` aceita."""
+    boas = [(_cm2(phi, n), n, phi) for phi in bitolas for n in range(minimo, maximo + 1) if serve(n, phi)]
     return min(boas)[1:] if boas else None
 
 
@@ -84,14 +85,22 @@ def dimensionar(nomes, vao, vigas, largura_da_area: float, produto, d, peso: flo
         area, fy, cg = area or peso / al.ACO * 1e6, fy or FY_DA_FORMA, cg or 500 * produto.altura
         avisos.append("reforço calculado sem a área, o fy ou o centro da fôrma do catálogo, com valores estimados")
     npa, fcd = area * fy / lm.GAMA_A1 / 1000, 0.85 * lm.fragilidade(fck) * fck * 1000 / lm.GAMA_C
-    pede = nas_faixas(b, npa, ht - cg / 1000, ht - cobrimento - NAS_NERVURAS[2] / 2000, tc, fcd)
-    longas = _escolher(pede / 2, NAS_NERVURAS, POR_LADO) if pede is not None else None
+
+    def pedido(phi: float) -> float | None:
+        return nas_faixas(b, npa, ht - cg / 1000, ht - cobrimento - phi / 2000, tc, fcd)
+
+    def nas_duas_faixas(n: int, phi: float) -> bool:
+        """Com a altura útil da bitola e o concreto que equilibra toda a armadura posta."""
+        pede, posta = pedido(phi), 2 * _cm2(phi, n)
+        return pede is not None and posta >= pede - 1e-9 and npa * b + posta * FYD <= fcd * b * tc + 1e-9
+    longas = _escolher(nas_duas_faixas, NAS_NERVURAS, POR_LADO)
     if longas is None:
         avisos.append("as faixas de laje ao lado do vão não resistem com barras nas nervuras: use o requadro de aço")
         longas = POR_LADO, NAS_NERVURAS[-1]
     if cortante_das_faixas(q, vigas, s0, s1) > lm.cortante_vertical(produto, ht, fck):
         avisos.append("a força cortante não passa nas faixas de laje ao lado do vão: use o requadro de aço")
     n, phi = longas
+    pede = pedido(phi)
     passo = produto.util / max(1, round(produto.util / produto.passo))
     eixos = [k * passo for k in range(int(largura_da_area / passo) + 2)]                # as nervuras, contadas do canto da área como na paginação
     meia = passo / 2 - produto.crista / 2 - produto.rampa                     # meia largura de baixo da nervura
@@ -100,16 +109,22 @@ def dimensionar(nomes, vao, vigas, largura_da_area: float, produto, d, peso: flo
     lado = [ENTRE_BARRAS * (k - (n - 1) / 2) for k in range(n)]
     das_longas = tuple((max(x + dx, cobrimento) if x is antes else min(x + dx, largura_da_area - cobrimento), *vigas) for x in (antes, depois) for dx in lado)
     # de través
-    pede_t, bordas, altura = 0.0, [(s, k) for k, s, viga in ((-1, s0, vigas[0]), (1, s1, vigas[1])) if abs(s - viga) > SEM_BORDA], tc - SOBRE_A_FORMA
-    for s, k in bordas:
-        m = momento_da_borda(q, abs(s - vigas[0 if k < 0 else 1]), b)
-        z = 0.9 * (altura - DE_TRAVES[1] / 2000)
-        pede_t = max(pede_t, m / z / FYD, area_tela(tela) * b / 2)
-    curtas = _escolher(pede_t, DE_TRAVES, POR_BORDA, 2)
-    if curtas is None or pede_t * FYD / (fcd * FAIXA_DA_BORDA) > 0.8 * 0.45 * altura:               # NBR 6118:2023, 14.6.4.3
+    bordas, altura = [(s, k) for k, s, viga in ((-1, s0, vigas[0]), (1, s1, vigas[1])) if abs(s - viga) > SEM_BORDA], tc - SOBRE_A_FORMA
+    m = max((momento_da_borda(q, abs(s - vigas[0 if k < 0 else 1]), b) for s, k in bordas), default=0.0)
+
+    def pedido_t(phi: float) -> float:
+        d = altura - phi / 2000
+        x = d * (1 - math.sqrt(max(0.0, 1 - 2 * m / (fcd * FAIXA_DA_BORDA * d * d))))                # o bloco comprimido
+        return max(m / (d - x / 2) / FYD, area_tela(tela) * b / 2)
+
+    def na_borda(n: int, phi: float) -> bool:
+        return pedido_t(phi) - 1e-9 <= _cm2(phi, n) <= 0.8 * 0.45 * (altura - phi / 2000) * fcd * FAIXA_DA_BORDA / FYD            # NBR 6118:2023, 14.6.4.3
+    curtas = _escolher(na_borda, DE_TRAVES, POR_BORDA, 2) if bordas else (2, DE_TRAVES[0])
+    if curtas is None:
         avisos.append("a borda de través do vão não resiste com barras na laje: use o requadro de aço")
-        curtas = curtas or (POR_BORDA, DE_TRAVES[-1])
+        curtas = POR_BORDA, DE_TRAVES[-1]
     n, phi_t = curtas
+    pede_t = pedido_t(phi_t) if bordas else 0.0
     passa = math.ceil(max(ancoragem(phi_t, fck, ht), b / 2) / 0.05 - 1e-6) * 0.05
     a, c = max(t0 - passa, cobrimento), min(t1 + passa, largura_da_area - cobrimento)
     if bordas and max(a - (t0 - passa), t1 + passa - c) > 1e-6:

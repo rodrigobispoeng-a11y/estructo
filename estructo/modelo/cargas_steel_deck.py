@@ -185,7 +185,11 @@ def do_edificio(edificio, gama: float = GAMA) -> tuple[list[CargaDeApoio], list[
         for face in faces:
             falhas += [(c.id, f"{c.nome}: {nome} é oblíqua às chapas e não recebe a carga da área") for nome in face.obliquas]
             for f in faixas(face):
-                if len(f.apoios) < 2 and not (f.apoios and face.domos and f.comprimento <= LASCA + 1e-6):
+                junto_do_vao = f.apoios and (f.s0 > 1e-6 or f.s1 < float(face.s[-1]) - 1e-6)                     # AS.9s: sobrou um apoio só entre o vão e a borda
+                if junto_do_vao and len(f.apoios) < 2 and f.comprimento > LASCA + 1e-6:
+                    falhas.append((c.id, f"{c.nome}: {num(f.largura * f.comprimento, 1)} m² ao lado do vão ficam em balanço num apoio só ({f.apoios[0].nome}), que recebe a carga "
+                                         "inteira; a laje ali não tem com que se equilibrar"))
+                if len(f.apoios) < 2 and not junto_do_vao:
                     falhas.append((c.id, f"{c.nome}: {num(f.largura * f.comprimento, 1)} m² sem duas vigas ou barras de apoio; a carga dessa parte "
                                          "não entra na análise"))
                     continue

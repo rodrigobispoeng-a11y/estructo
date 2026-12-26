@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import produtos_fechamento as pr
@@ -1236,6 +1236,18 @@ def _no_lugar(nova, antigas) -> tuple:
     return (em_cima[0][0], em_cima[0][1] if all(p for _b, p in em_cima) else "") if em_cima else (None, "")
 
 
+def _no_requadro(nova, antigas) -> tuple:
+    """Como `_no_lugar`, para as barras do requadro do piso: em planta, porque o eixo desce com a altura do perfil; `antigas`: [(barra, perfil de origem, se tem o nome
+    da `nova`)]. Fora do lugar, a de mesmo nome."""
+    def em_planta(b):
+        return replace(b, inicio=(*b.inicio[:2], 0.0), fim=(*b.fim[:2], 0.0))
+    no_nivel = [(b, origem) for b, origem, _k in antigas if abs(b.inicio[2] - nova.inicio[2]) < 1.0]
+    achada, trocado = _no_lugar(em_planta(nova), [(em_planta(b), origem) for b, origem in no_nivel])
+    if achada is not None:
+        return next(b for b, _o in no_nivel if b.id == achada.id), trocado
+    return next(((b, b.perfil if origem and b.perfil != origem else "") for b, origem, mesma in antigas if mesma), (None, ""))
+
+
 def _cargas_da_macro(edificio, origem, c: ConjuntoMetalico) -> dict[str, dict[str, float]]:
     """{id da barra: as cargas que a macro lhe deu}, para achar as postas à mão. `origem`: o edifício de antes do comando, onde o vão ainda está no lugar velho. A macro que
     nasceu numa cópia só está em `edificio`; o vão copiado sem as terças dele já está noutro lugar e perde a carga posta à mão. Mudados os parâmetros, valem as cargas novas."""
@@ -1406,12 +1418,20 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False, or
         comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         iguais = [(antigas[i], _perfil_de_origem(de_antes, k)) for k, i in de_antes.barras.items() if i in antigas] if manter else ()
         # AS.9d: a carga posta à mão numa terça ou travessa fica, quando a macro se refaz por causa de um vão
-        da_macro_antes = _cargas_da_macro(edificio, origem or edificio, c) if manter and c.tipo in (TERCAS, ABRIR, VAZAR) else {}
+        da_macro_antes = _cargas_da_macro(edificio, origem or edificio, c) if manter and c.tipo in (TERCAS, ABRIR) else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
-            velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
-            b.perfil = trocado or b.perfil
+            if c.tipo == VAZAR:
+                velha, trocado = _no_requadro(b, [(antigas[i], _perfil_de_origem(de_antes, k), k == chave) for k, i in de_antes.barras.items() if i in antigas])
+                if velha is not None:                     # AS.9s: a macro não dá carga; a que está na barra foi posta à mão
+                    b.carga_permanente, b.carga_variavel = velha.carga_permanente, velha.carga_variavel
+                if trocado and manter:
+                    da_origem, b.perfil = b.perfil, trocado
+                    bm.manter_a_face_de_cima(b, da_origem)
+            else:
+                velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
+                b.perfil = trocado or b.perfil
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             if da_macro_antes:
                 dali = [antigas[i] for i in da_macro_antes if i in antigas and _no_meio(antigas[i], b)] or [velha] * (velha is not None and velha.id in da_macro_antes)

@@ -22,6 +22,7 @@ AFASTADOS, POR_LARGURA = 0.666, 1.5  # vãos com menos do que isto de laje entre
 ENTRE_PECAS = 0.15                   # m: folga mínima entre as barras de dois requadros
 FORA = 0.01                          # m
 NA_LINHA = 0.05                      # m, a mesma dos apoios da área
+NA_ALTURA = 0.30                     # m: do topo da barra ao plano da área, quando o perfil foi trocado sem acertar o eixo
 
 SEM_REFORCO, REFORCO, REQUADRO, SEM_REQUADRO = "Sem reforço", "Com armadura", "Com requadro", "Sem requadro"
 
@@ -266,7 +267,7 @@ def resumo(edificio, conjunto) -> str:
                 com = [n for n in x.juntos if n != x.nome]
                 saida[x.nome] = (f"{num(x.largura, 2)} m de través às chapas por {num(x.comprimento, 2)} m ao longo delas" + (f"; com {', '.join(com)} conta como um vão de {num(largura, 2)} m" if com else "")
                                  + f". {x.classe}.")
-    linhas = list(dict.fromkeys(saida.values()))
+    linhas = list(dict.fromkeys(saida.values())) + [texto for nomes, texto in entre_areas(das_areas(edificio, conjunto)) if set(nomes) & set(saida)]
     if feitas:
         linhas.append(f"{len(feitas)} barras, {num(sum(bm.massa(b) for b in feitas.values()), 0)} kg. A ligação delas não é dimensionada.")
     return "\n".join(linhas)
@@ -282,7 +283,9 @@ def pecas_no_lugar(face, x: VaoDoPiso, da_obra) -> dict[str, object]:
             if y.funcao != bm.REQUADRO or y.perfil not in catalogo():
                 continue
             topo = catalogo()[y.perfil].h / 2000
-            pontas = [(*z[:2], z[2] + topo) for z in (y.inicio, y.fim)]
+            if max(abs(z[2] + topo - w[2]) for z in (y.inicio, y.fim) for w in (p, q)) > NA_ALTURA:
+                continue
+            pontas = [(*z[:2], w[2]) for z, w in zip((y.inicio, y.fim), (p, q))]
             if min(max(math.dist(pontas[0], p), math.dist(pontas[1], q)), max(math.dist(pontas[0], q), math.dist(pontas[1], p))) <= NA_LINHA:
                 saida[nome] = y
                 break
@@ -300,6 +303,31 @@ def da_face(face, x: VaoDoPiso, da_obra) -> tuple[list, list]:
         sentido = 1.0 if math.dist(y.inicio[:2], comeca[:2]) <= math.dist(y.fim[:2], comeca[:2]) else -1.0
         saida[1 - k].append(Apoio(a[k], a[1 - k], b[1 - k], "Barra", y.id, y.nome, "", 1, 0.0 if sentido > 0 else y.comprimento, sentido))
     return saida
+
+
+def entre_areas(areas) -> list[tuple[tuple[str, str], str]]:
+    """Os vãos próximos em áreas diferentes: cada um foi classificado sozinho, e juntos pedem mais."""
+    vaos = [(k, face, x) for k, (_c, face) in enumerate(areas) for x in face.domos]
+    saida = []
+    for i, (k, face, x) in enumerate(vaos):
+        for m, outra, y in vaos[:i]:
+            if k == m or x.abre and y.abre:
+                continue
+            ps = [_local(face, outra.no_espaco(t, s, 0.0)) for t in (y.t0, y.t1) for s in (y.s0, y.s1)]
+            (a0, b0, n0), (a1, b1, n1) = (tuple(f(p[j] for p in ps) for j in range(3)) for f in (min, max))
+            em_s = min(x.s1, b1) - max(x.s0, b0)
+            limite = max(AFASTADOS, POR_LARGURA * max(x.largura, a1 - a0))
+            if max(abs(n0), abs(n1)) > NA_LINHA or max(x.t0, a0) - min(x.t1, a1) >= limite or -em_s >= limite:
+                continue
+            if max(x.t1, a1) - min(x.t0, a0) > PEQUENO + 1e-6:
+                saida.append(((x.nome, y.nome), f"{y.nome} e {x.nome} estão em áreas diferentes e perto um do outro: contam como um vão só e o reforço deles não foi verificado. "
+                              "Una as áreas ou peça o requadro de aço nos dois."))
+    return saida
+
+
+def _local(face, p) -> tuple[float, float, float]:
+    o = face.no_espaco(0.0, 0.0, 0.0)
+    return tuple(_escalar([a - b for a, b in zip(p, o)], [a - b for a, b in zip(face.no_espaco(*e), o)]) for e in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
 
 
 # --- avisos ---------------------------------------------------------------------------------------------------------
@@ -321,13 +349,24 @@ def avisos(edificio) -> list[str]:
     if not aberturas:
         return []
     saida, achados, falhas = [], set(), {}
-    for _c, face in das_areas(edificio):
+    areas = das_areas(edificio)
+    vivas, no_lugar, faltando, valem = {b.id: b.nome for b in edificio.barras_metalicas}, set(), set(), set()
+    for _c, face in areas:
+        for x in face.domos:
+            achadas = pecas_no_lugar(face, x, edificio.barras_metalicas)
+            no_lugar |= {b.id for b in achadas.values()}
+            valem.add(x.id)
+            faltando |= {x.id} if len(achadas) < len(x.pecas()) else set()
         saida += avisos_da_face(face, edificio.barras_metalicas)
         falhas |= face.falhas
         achados |= {x.nome for x in face.domos}
     for c in aberturas:
+        sobram = [vivas[i] for i in c.barras.values() if i in vivas and i not in no_lugar]
+        if sobram and c.id in valem and c.id not in faltando:
+            saida.append(f"{c.nome}: o requadro já não é preciso ou mudou de lugar, e sobram barras ({', '.join(sobram[:4])}). Abra a macro da abertura e aplique de novo.")
         faltam = [n for _r, n, _p in cantos(c) if n not in achados] if len(c.pontos) == 4 else [c.nome]
         if c.id in falhas or faltam:
             saida.append(f"{c.nome} não vale mais: {falhas.get(c.id, 'não há steel deck nem painel nesse lugar')}. O vão não é recortado na laje nem descontado da carga. "
                          "Mude ou apague a abertura.")
+    saida += [texto for _nomes, texto in entre_areas(areas)]
     return list(dict.fromkeys(saida))

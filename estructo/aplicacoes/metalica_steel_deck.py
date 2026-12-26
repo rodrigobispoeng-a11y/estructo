@@ -128,7 +128,7 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         for a, meia, perfil, t0, t1 in da_viga.values():
             qa = _da_barra(q, a, id(a) in paralelas)
             n = pinos.get(a.id, 0)
-            mp.marca_ao_longo(f, oc, f"{a.nome}  {perfil}" + (f"  {n} PINOS" if n else ""), qa(t0, a.s), qa(t1, a.s), meia)
+            mp.marca_ao_longo(f, oc, f"{a.nome}  {perfil}" + (f"  {n} PINOS" if n else ""), qa(t0, a.s), qa(t1, a.s), meia, inteira=bool(face.domos))
     # os eixos que passam na área
     dela = [(n, p, d) for n, p, d in eixos if _toca(p, d, laje)]
     if dela:
@@ -346,7 +346,8 @@ def _textos_dos_vaos(f: _Folha, oc: mv.Ocupado, x: al.DaArea, q) -> None:
                     return (*(m - meia), *(m + meia))
                 onde = min(lugares, key=lambda m: oc.peso(caixa(m)), default=None)
                 if onde is None or oc.peso(caixa(onde)) >= 1.0:
-                    mv.chamada_livre(f, oc, [texto], min((tuple(p + d * u * (b - a)) for u in (0.9, 0.1)), key=lambda m: m[0]) if longa else tuple(p + d * 0.92 * (b - a)))
+                    pontos = [tuple(p + d * u * (b - a)) for u in ((0.1, 0.25, 0.75, 0.9) if longa else (0.08, 0.92))]
+                    mv.chamada_livre(f, oc, [texto], min(pontos, key=lambda m, texto=texto: mv.peso_da_chamada(f, oc, [texto], m)))
                     continue
                 f.texto(N_MARCA, texto, tuple(onde), angulo=angulo)
                 oc.caixa(*caixa(onde))

@@ -592,6 +592,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if not self.executor(dif):
             self.avisar(self.recusa() or "Não feito: o modelo recusou.")
             return False
+        sem_carga = [e.objeto.nome for e in dif.apagados if e.tipo == "BarraMetalica" and conjunto.tipo == cj.VAZAR and (e.objeto.carga_permanente or e.objeto.carga_variavel)]
         self.painel.guardados[conjunto.tipo] = self.painel.valores()
         self.tipo_da_macro = ""
         self.quadro.definir_ferramenta(qd.SELECIONAR)      # criada, a macro fica escolhida para ajustar
@@ -600,7 +601,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.recarregar()
         self._mostrar_macro(next(c for c in self.edificio.conjuntos_metalicos if c.id == conjunto.id), escolher=True)
         if conjunto.tipo == cj.VAZAR:
-            self.avisar(f"{conjunto.nome}: {self.painel.resumo.text().partition(chr(10))[0]}")
+            self.avisar(f"{conjunto.nome}: {self.painel.resumo.text().partition(chr(10))[0]}"
+                        + (f" Saíram com a carga posta à mão: {', '.join(sem_carga)}." if sem_carga else ""))
             return True
         self.avisar(f"{conjunto.nome}: " + (f"{len(self.macro.barras)} barras." if conjunto.tipo not in cj.SEM_BARRAS
                                             else f"{len(fc.paginar(self.edificio, self.macro).chapas)} chapas."))

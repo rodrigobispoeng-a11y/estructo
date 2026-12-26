@@ -42,21 +42,66 @@ class Concreto:
 def sob_o_pe(edificio, ident: str, pe, alma) -> tuple[Concreto | None, str]:
     """(o concreto sob a peça `ident`, por que não serve). `pe` em m; `alma`: a direção da alma do perfil. (None, "") sem fundação lançada."""
     from estructo.modelo.conjuntos_metalicos import banzos_na_fundacao
-    from estructo.modelo.sapatas import fundacao_do_pilar
+    from estructo.modelo import sapatas as sm
     dono = banzos_na_fundacao(edificio).get(ident, ident)
-    achado = next(((pav, f) for pav in edificio.pavimentos if (f := fundacao_do_pilar(pav, dono)) is not None), None)
+    achado = next(((pav, f) for pav in edificio.pavimentos if (f := sm.fundacao_do_pilar(pav, dono)) is not None), None)
     if achado is None:
         return None, ""
     pav, f = achado
+    if (va := sm.viga_por_cima(pav, f)) is not None:
+        contorno, altura, abaixo = _topo_da_viga(edificio, pav, va, f), float(va.h), float(va.desnivel_topo)
+    else:
+        contorno, altura, abaixo = _topo(edificio, pav.id, f), float(getattr(f, "altura", None) or f.comprimento), float(f.desnivel_topo)
+    nome = f.nome if va is None else va.nome
     x = np.array(alma, float)[:2]
     x = x / np.linalg.norm(x)
     y = np.array([-x[1], x[0]])                                                          # Z × X, com Z para cima
-    topo = [(1000 * float(w @ x), 1000 * float(w @ y)) for w in (np.array(q, float)[:2] - np.array(pe, float)[:2] for q in _topo(edificio, pav.id, f))]
+    topo = [(1000 * float(w @ x), 1000 * float(w @ y)) for w in (np.array(q, float)[:2] - np.array(pe, float)[:2] for q in contorno)]
     margens = _margens(topo)
     if margens is None:
-        return None, f"o pilar não está sobre o topo de {f.nome}"
-    return Concreto((f.nome,), margens, math.floor(1000 * float(getattr(f, "altura", None) or f.comprimento) + 1e-6),
-                    float(f.fck if f.fck is not None else edificio.fck_fundacoes), 1000 * float(f.desnivel_topo), f.id), ""
+        return None, f"o pilar não está sobre o topo de {nome}"
+    # o detalhe da viga alavanca tem um fck só, o da sapata de divisa: vale o menor
+    fck = min(float(x.fck if x.fck is not None else edificio.fck_fundacoes) for x in (f, va and sm.sapata_do(pav, va.sapata_divisa)) if x is not None)
+    return Concreto((nome,), margens, math.floor(1000 * altura + 1e-6), fck, 1000 * abaixo, f.id), ""
+
+
+def _topo_da_viga(edificio, pav, va, f) -> list[tuple[float, float]]:
+    """m, na planta: a faixa da viga, da borda de trás da sapata de divisa à borda de fora da fundação do equilíbrio. Na viga inclinada em relação a elas, as bordas
+    cortam a faixa em diagonal: não há concreto além da divisa."""
+    from shapely.geometry import Polygon
+
+    from estructo.modelo import sapatas as sm
+    eixo = sm.eixo_da_viga_alavanca(edificio, pav, va)
+    if eixo is None:
+        return _topo(edificio, pav.id, f)
+    a, b = np.array(eixo[0], float), np.array(eixo[1], float)
+    d = (b - a) / np.linalg.norm(b - a)
+    n = np.array([-d[1], d[0]])
+    longe = LONGE / 1000
+    p0, p1, m = a - longe * d, b + longe * d, n * float(va.b) / 2
+    topo = Polygon([p0 - m, p1 - m, p1 + m, p0 + m])
+    for ponta, sentido, s in ((a, -1.0, sm.sapata_do(pav, va.sapata_divisa)), (b, 1.0, sm.fundacao_do_equilibrio(pav, va))):
+        # cada borda da fundação voltada para fora da viga corta o que passa dela; sem fundação, a viga acaba no eixo do pilar
+        bordas = [(ponta, sentido * d)] if s is None else _bordas(_contorno(s), sentido * d)
+        for q, fora in bordas:
+            t = np.array([-fora[1], fora[0]])
+            topo = topo.difference(Polygon([q - 9 * longe * t, q + 9 * longe * t, q + 9 * longe * (t + fora), q + 9 * longe * (fora - t)]))
+    return [tuple(q) for q in topo.exterior.coords[:-1]]
+
+
+def _bordas(contorno, sentido) -> list[tuple[np.ndarray, np.ndarray]]:
+    """[(ponto, normal para fora)] dos lados do contorno que olham para `sentido`."""
+    from shapely.geometry import Polygon
+    from shapely.geometry.polygon import orient
+    q = np.array(orient(Polygon(contorno)).exterior.coords)
+    lados = [(p, np.array([v[1], -v[0]]) / np.linalg.norm(v)) for p, v in zip(q, np.diff(q, axis=0)) if np.linalg.norm(v) > 1e-9]
+    return [(p, fora) for p, fora in lados if fora @ sentido > 1e-6]
+
+
+def _contorno(f) -> list[tuple[float, float]]:
+    from estructo.modelo import blocos, tubuloes
+    from estructo.modelo.elementos import Tubulao
+    return tubuloes.contorno_na_planta(f) if isinstance(f, Tubulao) else blocos.contorno_na_planta(f)
 
 
 def _topo(edificio, pavimento_id: str, f) -> list[tuple[float, float]]:

@@ -299,7 +299,7 @@ def _elemento_do_detalhe(edificio, doc) -> tuple[str | None, str | None]:
     if doc.tipo == "armadura_pilar":
         nome = nome.split(" Lance")[0]
         return next((p.id for p in edificio.pilares if p.nome == nome), None), doc.pavimento_id or None
-    colecao = {"bloco": "blocos"}.get(app.get("tipo"), "sapatas")
+    colecao = {"bloco": "blocos", "alavanca": "vigas_alavanca"}.get(app.get("tipo"), "sapatas")
     for pav in sorted(edificio.pavimentos, key=lambda p: p.id != doc.pavimento_id):      # o do detalhe primeiro
         for e in getattr(pav, colecao, []) or []:
             if e.nome == nome:

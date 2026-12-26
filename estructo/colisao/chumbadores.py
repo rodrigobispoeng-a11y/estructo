@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 
 from estructo.colisao import barra3d as b3
@@ -22,6 +22,7 @@ class Choque:
     marcas: tuple[int, ...] = ()                     # as posições N em que algum chumbador bate
     falta: float = 0.0                               # mm, o maior afastamento que falta
     sobra: float | None = None                       # mm de concreto embaixo do chumbador, quando é menos que o cobrimento
+    fora: bool = False                               # a placa passa do concreto do nível dela (na viga alavanca)
 
     @property
     def nomes(self) -> str:
@@ -32,10 +33,10 @@ class Choque:
     def na_prancha(self) -> list[str]:
         """As linhas a mais na chamada da placa."""
         return ([f"ATENÇÃO: CHUMBADOR BATE EM {self.nomes.replace(' e ', ' E ')}"] if self.marcas else []) + \
-            (["ATENÇÃO: CHUMBADOR LONGO DEMAIS"] if self.sobra is not None else [])
+            (["ATENÇÃO: CHUMBADOR LONGO DEMAIS"] if self.sobra is not None else []) + (["ATENÇÃO: PLACA PASSA DA VIGA"] if self.fora else [])
 
     def __bool__(self) -> bool:
-        return bool(self.marcas) or self.sobra is not None
+        return bool(self.marcas) or self.sobra is not None or self.fora
 
 
 def barras(placa: Placa, topo: float, nome: str = "CB") -> list[b3.Barra3D]:
@@ -96,12 +97,35 @@ def no_bloco(bloco, pecas, placas, folgas_3d: bool = False) -> list[Choque]:
     return [conferir(barras_bloco(bloco, list(pecas), folgas_3d)[0], p, bloco.altura, bloco.cobrimento) for p in placas]
 
 
+def topo_da_viga_alavanca(d, d2=None):
+    """O concreto no nível do topo da viga (m, x a partir da divisa): a viga e as sapatas que chegam à altura dela (na chanfrada, só a viga)."""
+    from shapely.geometry import box
+    topo = box(0.0, -d.bw / 2, d.xend, d.bw / 2)
+    if not d.inclinada and d.h1 > d.hv - 1e-6:
+        topo = topo.union(box(0.0, -d.A1 / 2, d.B1, d.A1 / 2))
+    if d2 is not None and d2.h0 is None and d2.h > d.hv - 1e-6:
+        topo = topo.union(box(d.x_p2 - d2.B / 2, -d2.L / 2, d.x_p2 + d2.B / 2, d2.L / 2))
+    return topo
+
+
+def na_viga_alavanca(d, d2=None) -> list[Choque]:
+    """Os chumbadores do P1 e do P2, na ordem deles, contra as barras da viga e das duas sapatas (MET.20p, D-3556)."""
+    placas = [q for p in (d.p1, d.p2) for q in d.do_pilar(p)[1]]
+    if not placas:
+        return []
+    from shapely.geometry import Polygon
+
+    from estructo.colisao.colocacao import barras_alavanca
+    armadura, topo = barras_alavanca(d, d2)[0], topo_da_viga_alavanca(d, d2).buffer(1e-4)
+    return [replace(conferir(armadura, p, d.hv, d.cobrimento), fora=not topo.contains(Polygon(p.contorno))) for p in placas]
+
+
 # --- a Central ----------------------------------------------------------------------------------------------------------
 def _placas_do_documento(app: dict) -> list[tuple[str, dict]]:
     dados = app.get("dados") or {}
     if app.get("tipo") == "bloco":
         return [(p["id"], q) for p in dados.get("pilares", ()) for q in p.get("placas") or ()]
-    return [(n, q) for n, ps in (dados.get("placas") or {}).items() for q in ps] if app.get("tipo") == "sapata" else []
+    return [(n, q) for n, ps in (dados.get("placas") or {}).items() for q in ps] if app.get("tipo") in ("sapata", "alavanca") else []
 
 
 @lru_cache(maxsize=256)
@@ -112,6 +136,10 @@ def _do_documento(aplicacao: str) -> tuple[Choque, ...]:
         from estructo.aplicacoes import sapata as sa
         arm = sa.detalhar(sa.de_dict(app["dados"]))
         return tuple(na_sapata(arm, [de_dict(q) for _n, q in _placas_do_documento(app)]))
+    if app["tipo"] == "alavanca":
+        from estructo.aplicacoes import alavanca as av
+        from estructo.aplicacoes import sapata as sa
+        return tuple(na_viga_alavanca(av.de_dict(app["dados"]), sa.de_dict(app["sapata2"]) if app.get("sapata2") else None))
     from estructo.colisao.colocacao import pecas_de_documento_antigo
     from estructo.fundacoes.blocos.contrato import bloco_de_dict
     b = bloco_de_dict(app["dados"])
@@ -127,7 +155,7 @@ def avisos_da_central(projeto, edificio) -> list:
         app = doc.aplicacao if isinstance(doc.aplicacao, dict) else {}
         if not _placas_do_documento(app):
             continue
-        guardar = {k: app.get(k) for k in ("tipo", "dados", "pecas", "folgas_3d")}
+        guardar = {k: app.get(k) for k in ("tipo", "dados", "pecas", "folgas_3d", "sapata2")}
         try:
             choques = [c for c in _do_documento(json.dumps(guardar, sort_keys=True)) if c]
         except (ValueError, KeyError, TypeError) as erro:
@@ -141,6 +169,8 @@ def avisos_da_central(projeto, edificio) -> list:
             if (longos := [c.sobra for c in choques if c.sobra is not None]):
                 textos.append("o chumbador passa do fundo da fundação" if min(longos) <= 0 else
                               f"sobram {min(longos):.0f} mm de concreto embaixo do chumbador, menos que o cobrimento")
+            if any(c.fora for c in choques):
+                textos.append("a placa de base passa do topo da viga alavanca. Alargue a viga ou mude a placa")
         if textos:
             el, pav = _elemento_do_detalhe(edificio, doc)
             saida += [av.Aviso(CODIGO, av.AVISO, f"{doc.nome}: {t}.", el, av.DETALHES, pav) for t in textos]

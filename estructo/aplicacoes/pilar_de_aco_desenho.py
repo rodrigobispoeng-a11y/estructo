@@ -123,7 +123,8 @@ def textos_da_placa(p) -> list[str]:
 def chamar_placas(f, nivel: int, placas, eixo: str, z: float, t: float, choques=()) -> None:
     """A placa e os chumbadores escritos ao lado do pilar, com a seta na ponta do chumbador; placas iguais, uma vez. A mais à esquerda de várias
     chama para a esquerda. `choques`: o `colisao.chumbadores.Choque` de cada placa, que entra embaixo do texto dela."""
-    from estructo.aplicacoes.sapata_desenho import LARGURA_LETRA, TEXTO_MM
+    from estructo.aplicacoes.sapata_desenho import TEXTO_MM
+    from estructo.desenho.fonte_romans import largura_do_texto
     dos: dict = {}
     com = [(p, c.na_prancha) for p, c in zip(placas, choques)] if choques else [(p, []) for p in placas]
     for p, aviso in sorted(com, key=lambda q: _no_corte(q[0], eixo)[0]):
@@ -132,7 +133,7 @@ def chamar_placas(f, nivel: int, placas, eixo: str, z: float, t: float, choques=
         u0, u1, us = _no_corte(p, eixo)
         esq = len(dos) > 1 and i == 0
         s, u = (-1.0, us[0]) if esq else (1.0, us[-1])
-        largura = max(map(len, linhas + aviso)) * LARGURA_LETRA * TEXTO_MM * f.mm
+        largura = max(largura_do_texto(x, TEXTO_MM * f.mm) for x in linhas + aviso)
         zc = z + p.ponta / 1000
         zl = zc + 1.0 * t
         ui = (u0 if esq else u1) + s * 1.2 * t

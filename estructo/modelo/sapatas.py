@@ -577,6 +577,22 @@ def eixo_da_viga_alavanca(edificio, pav, va):
     return a, b
 
 
+def sapata_do(pav, ident: str):
+    return next((s for s in getattr(pav, "sapatas", None) or () if s.id == ident), None)
+
+
+def fundacao_do_equilibrio(pav, va):
+    """A sapata do equilíbrio da viga alavanca ou, com o equilíbrio lançado num pilar, a fundação dele. None se não houver."""
+    return sapata_do(pav, va.equilibrio) or fundacao_do_pilar(pav, va.equilibrio)
+
+
+def viga_por_cima(pav, f):
+    """MET.20p (D-3556): a viga alavanca mais alta que a fundação `f`, em cima da qual o pilar dela assenta; o fundo da viga fica na base das sapatas."""
+    vigas = [v for v in getattr(pav, "vigas_alavanca", None) or () if float(v.h) > float(getattr(f, "altura", 0.0)) + 1e-6
+             and any(x is not None and x.id == f.id for x in (sapata_do(pav, v.sapata_divisa), fundacao_do_equilibrio(pav, v)))]
+    return max(vigas, key=lambda v: float(v.h), default=None)
+
+
 def viga_alavanca_entre(edificio, pav, divisa_id: str, equilibrio_id: str, b: float = 0.25, h: float = 0.60,
                         nome: str = "VA1"):
     """P.6i2: viga alavanca da sapata de divisa ao equilíbrio (outra sapata da planta ou pilar que nasce nela).

@@ -39,7 +39,7 @@ class Placa:
 
 
 def para_dict(p: Placa) -> dict:
-    return asdict(p)
+    return {**asdict(p), "contorno": [list(q) for q in p.contorno], "chumbadores": [list(q) for q in p.chumbadores]}
 
 
 def de_dict(d: dict) -> Placa:

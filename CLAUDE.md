@@ -88,7 +88,8 @@ editar** essas pastas. Não escolher a pasta pelo maior número de versão sem c
 2. Cálculo novo: escrever o teste com oráculo primeiro; implementar; rodar até passar.
 3. Interface: rodar o app, capturar a tela em `docs/capturas/<item>.png`, comparar com
    `design/conceitos/` (Conceito A).
-4. Revisor independente (agente `revisor`). Reprovado: até 3 rodadas; depois registrar bloqueio.
+4. Revisor independente (agente `revisor`). Reprovado: corrigir e revisar de novo, quantas vezes for preciso, até aprovar, sem pedir liberação
+   (decisão do Eng. Rodrigo em 26/12/2026, que substitui o limite de 3 rodadas).
 5. Marcar `[x]` no arquivo da frente em `docs/roadmap/` (nunca editar `docs/ROADMAP.md` à mão: é gerado por
    `python tools/roadmap.py --gerar`), criar a entrada em `docs/progresso/AAAA-MM-DD-HHMM-<item>.md` (data, item, o que mudou,
    pendências; nunca escrever no topo de `PROGRESSO.md`), commit em português,

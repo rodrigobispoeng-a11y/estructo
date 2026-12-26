@@ -95,13 +95,20 @@ class ChapaMetalica:
         para o centro."""
         m = len(self.contorno) // 2
         (a, b), (c, d) = (self.contorno[0], self.contorno[-1]), (self.contorno[m - 1], self.contorno[m])
-        u, v = (b[0] - a[0], b[1] - a[1]), (d[0] - c[0], d[1] - c[1])
-        det = u[0] * v[1] - u[1] * v[0]
-        if abs(det) > 1e-3 * math.hypot(*u) * math.hypot(*v):
+        if m >= 5:                                                    # por três cantos do arco; as pontas podem estar no meio de um lado
+            p, q, r = (self.contorno[k] for k in (1, m // 2, m - 2))
+            x, y, z, w = q[0] - p[0], q[1] - p[1], r[0] - p[0], r[1] - p[1]
+            det, g, h = 2 * (x * w - y * z), x * x + y * y, z * z + w * w
+            if abs(det) < 1e-12:
+                return 0.0, 0.0                                       # não é um arco
+            centro = p[0] + (w * g - y * h) / det, p[1] + (x * h - z * g) / det
+        else:                                                         # poucos lados: onde as duas pontas se encontram
+            u, v = (b[0] - a[0], b[1] - a[1]), (d[0] - c[0], d[1] - c[1])
+            det = u[0] * v[1] - u[1] * v[0]
+            if abs(det) < 1e-12:
+                return 0.0, 0.0
             k = ((c[0] - a[0]) * v[1] - (c[1] - a[1]) * v[0]) / det
             centro = a[0] + k * u[0], a[1] + k * u[1]
-        else:                                                         # a meia volta
-            centro = (a[0] + c[0]) / 2, (a[1] + c[1]) / 2
         fora = [(x - centro[0], y - centro[1]) for x, y in self.contorno[:m]]
         giro = sum(math.atan2(p[0] * q[1] - p[1] * q[0], p[0] * q[0] + p[1] * q[1]) for p, q in zip(fora, fora[1:]))
         return max(math.hypot(*p) for p in fora), abs(giro)

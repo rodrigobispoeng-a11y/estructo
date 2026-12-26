@@ -117,12 +117,13 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
                 quem = f.apoios or sorted(todos.values(), key=lambda x: (abs(x.s - (f.a + f.b) / 2) + max(0.0, x.t0 - meio, meio - x.t1), x.viga.id))[:1]
                 s = [x.s for x in quem]
                 limites = [f.a, *(min(max((m + n) / 2, f.a), f.b) for m, n in zip(s, s[1:])), f.b]
-                for x, m, n in zip(quem, limites, limites[1:]):
+                braco = _dos_balancos(s, f.a, f.b)
+                for x, m, n, mais in zip(quem, limites, limites[1:], braco):
                     # a viga que acaba antes da faixa recebe a carga na ponta dela
                     t0, t1 = min(max(f.t0, x.t0), x.t1), min(max(f.t1, x.t0), x.t1)
                     if t1 - t0 < 0.02:
                         t0, t1 = (max(x.t0, t1 - 0.02), t1) if t1 >= x.t1 - 1e-9 else (t0, min(x.t1, t0 + 0.02))
-                    area = (n - m) * f.largura * forma.area / medida
+                    area = (n - m + mais) * f.largura * forma.area / medida
                     if area > 1e-9:
                         a, b = (O + x.s * d + t * w for t in (t0, t1))
                         linhas.setdefault(x.viga, []).append((a, b, area / (t1 - t0)))
@@ -131,6 +132,22 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
         if perdido:
             soltas.append((c, g * perdido, q * perdido))
     return saida, soltas
+
+
+BALANCO = 0.15                   # m além do eixo do apoio: até aqui é a beira da peça na mesa dele
+
+
+def _dos_balancos(s: list[float], a: float, b: float) -> list[float]:
+    """m de peça que o balanço da ponta passa do apoio de dentro para o da beira: c²/(2L), pelo equilíbrio do último vão (AS.6e, D-3746)."""
+    mais = [0.0] * len(s)
+    if len(s) > 1:
+        for c, beira, dentro in ((s[0] - a, 0, 1), (b - s[-1], -1, -2)):
+            if c > BALANCO:
+                L = abs(s[dentro] - s[beira])
+                passa = min(c * c / (2 * L), L / 2)
+                mais[beira] += passa
+                mais[dentro] -= passa
+    return mais
 
 
 def _juntas(trechos) -> list[tuple]:

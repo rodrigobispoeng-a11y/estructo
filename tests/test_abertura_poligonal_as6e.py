@@ -156,6 +156,11 @@ def test_a_prancha_cota_o_arco_pelo_raio():
         assert sorted(cantos) == [(0.0, 0.0), (0.0, 600.0), pytest.approx((600, 0)), pytest.approx((1400, 0)), (2000.0, 0.0), (2000.0, 600.0)]
     # o hexágono e a chapa comum não têm arco
     assert mc._arcos(HEXAGONO) == ([], HEXAGONO)
+    # a chapa redonda, com as medidas arredondadas a décimos: só o raio
+    for n, r in ((36, 150), (24, 300), (24, 60), (48, 150)):
+        redonda = [(round(r + r * math.cos(2 * math.pi * k / n), 1), round(r + r * math.sin(2 * math.pi * k / n), 1)) for k in range(n)]
+        ((_onde, raio),), cantos = mc._arcos(redonda)
+        assert raio == pytest.approx(r, abs=0.2) and cantos == []
     p, e, _c = _piso(CIRCULO)
     from estructo.aplicacoes import metalica_desenho as md
     textos = {getattr(o.anotacao, "texto", "") for d in md.documentos(e, p.criterios)[0] for o in d.objetos}
@@ -185,8 +190,9 @@ def test_recuos_no_canto(canto, chega, sai):
 def test_requadro_em_volta_do_circulo_e_a_carga_que_passa_da_travessa():
     """O retângulo do círculo vai de x = 1,85 a 2,65 e de y = 1,10 a 1,90. Com o W 150 × 13,0 (mesa de 100 mm), os eixos ficam a 5 cm dele.
 
-    A travessa de x = 2,70 leva o piso até o meio do vão que sobra até a viga de 3,00: |2,65 − 2,85| = 0,20 m, mais o que passa dela até o arco. O círculo tem
-    36 ou menos lados; com n lados a meia área dele é n/4·r²·sen(2π/n), e a do meio retângulo, 0,40 · 0,80. O que passa pesa com o braço do balanço."""
+    A travessa de x = 2,70 leva o piso até o meio do vão que sobra até a viga de 3,00: |2,65 − 2,85| = 0,20 m, mais o que passa dela até o arco. A tira com o
+    balanço c num vão L = 0,30 pesa nela L/2 + c + c²/(2L), com c = 0,45 − √(r² − y²): a média de c é 0,45 − π·0,40/4 = 0,13584, e a de c²,
+    0,2025 − 0,90·0,31416 + 2·0,16/3 = 0,026424. Os 5 cm da borda reta contam 0,05 e 0,0025: 0,20 + 0,08584 + 0,023924/0,60 = 0,3257 m."""
     _p, e, c = _piso(CIRCULO)
     s = _resolvido(e, c)
     assert not s.avisos
@@ -194,11 +200,42 @@ def test_requadro_em_volta_do_circulo_e_a_carga_que_passa_da_travessa():
     planta = {k: sorted((round(x, 3), round(y, 3)) for x, y, _z in (barras[i].inicio, barras[i].fim)) for k, i in c.barras.items()}
     assert planta == {"A1L1": [(1.5, 1.05), (3.0, 1.05)], "A1L2": [(1.5, 1.95), (3.0, 1.95)],
                       "A1T1": [(1.8, 1.05), (1.8, 1.95)], "A1T2": [(2.7, 1.05), (2.7, 1.95)]}
-    n = len(cj.aberturas(c)[0].contorno)
-    passa = (0.40 * 0.80 - n / 4 * R ** 2 * math.sin(2 * math.pi / n)) / 0.80
-    for b in s.requadro:
-        if "T" in b.chave:
-            assert b.faixa == pytest.approx(0.20 + passa * (1 + passa / 0.30), abs=1e-6)
+    assert [b.faixa for b in s.requadro if "T" in b.chave] == pytest.approx([0.3257] * 2, abs=0.002)      # até 2 mm do arco aos lados
+
+
+def test_a_travessa_do_lado_obliquo_leva_a_carga_dela():
+    """Triângulo de 1,60 × 3,00 m com o lado reto em x = 3,30, entre as vigas de 3,00 e de 6,00. A travessa do vértice fica em x = 4,95, a L = 1,05 m da
+    viga; o balanço vai de 0,05 a 1,65 m. Média de c = 0,85 e de c² = 0,0025 + 0,08 + 2,56/3 = 0,93583: L/2 + 0,85 + (0,93583 − 0,0025)/(2·1,05) = 1,8194 m.
+    A do lado reto fica com meio vão, 0,05 a mais: não há vão entre x = 3,25 e a viga para sobrar piso além da borda."""
+    _p, e = _mezanino((0.0, 3.0, 6.0))
+    c = _com(e, _por(e, cj.PISO, CANTOS, requadro=cj.SEMPRE), [(3.3, 0.5), (4.9, 0.5), (3.3, 3.5)])
+    faixa = {round(b.a[0], 2): b.faixa for b in _resolvido(e, c).requadro if "T" in b.chave}
+    assert faixa[4.95] == pytest.approx(1.8194, abs=0.002) and faixa.get(3.25, 0.175) == pytest.approx(0.175, abs=1e-6)
+
+
+def test_o_balanco_pesa_na_barra_da_beira_pelo_braco():
+    """Peça de 0 a 2,00 m com apoios em 0,50 e 1,50: cada ponta de 0,50 leva 0,50²/(2·1,00) = 0,125 m do outro apoio, e as duas se anulam. Com a ponta
+    só de um lado, o da beira fica com c + L/2 + c²/(2L)."""
+    assert pc._dos_balancos([0.5, 1.5], 0.0, 2.0) == pytest.approx([0.0, 0.0])
+    assert pc._dos_balancos([0.0, 1.0], -0.05, 1.5) == pytest.approx([-0.125, 0.125])
+    assert pc._dos_balancos([0.0, 1.0], -0.05, 1.10) == [0.0, 0.0]           # a beira na mesa do apoio
+    assert pc._dos_balancos([0.0], -1.0, 1.0) == [0.0]
+
+
+@pytest.mark.parametrize("y, r", [(0.399, 0.40), (0.3999, 0.40), (0.40, 0.40), (0.2985, 0.30), (0.99625 - 0.4001, 0.40)])
+def test_circulo_que_encosta_na_borda_ou_na_junta(y, r):
+    """Tangente ou 1 mm além: a peça se abre ali em vez de ficar presa por um fio, e o rodapé dá quase a volta."""
+    _p, e, c = _piso([(2.25, y), (2.25 + r, y)])
+    rodapes = list(_rodapes(e, c).values())
+    assert sum(q.desenvolvida for q in rodapes) == pytest.approx(2 * math.pi * r, abs=0.15)
+    assert all(q.arco[0] == pytest.approx(r, abs=1e-4) for q in rodapes) and all(_de_cima(q).is_valid for q in _pecas(e, c).values())
+
+
+def test_grampo_nao_avanca_na_abertura():
+    _p, e, c = _piso([(3.40, 1.50), (4.00, 1.50)], grade="25 × 3 / 30 × 100")
+    furo = _furo(c)
+    grampos = [_de_cima(q) for k, q in _chapas(e, c).items() if k.startswith("PL") and "G" in k]
+    assert grampos and max(q.intersection(furo).area for q in grampos) < 1e-6
 
 
 def test_no_automatico_a_abertura_pequena_dispensa_e_a_larga_pede():
@@ -286,3 +323,13 @@ def test_marcar_o_poligono_e_o_circulo_na_planta(qtbot):
     assert e.conjuntos_metalicos[0].aberturas == [6] and len(e.conjuntos_metalicos[0].pontos) == 10
     w.tirar_abertura()
     assert (e.conjuntos_metalicos[0].aberturas, len(e.conjuntos_metalicos[0].pontos)) == ([], 4) and w.painel.botao_sem_abertura.isHidden()
+
+
+def test_propriedades_da_chapa_curvada():
+    from estructo_ui.janelas import elementos as je
+    _p, e, c = _piso(CIRCULO)
+    q = next(iter(_rodapes(e, c).values()))
+    o = je.AtributosChapaMetalica(q, e)
+    lidas = {p.rotulo: p.calcular(o) for p in je.descricao_chapa_metalica([o]).propriedades if p.grupo == "Chapa" and p.calcular}
+    assert {k: lidas[k] for k in ("Espessura", "Comprimento aberta", "Largura", "Raio externo")} == \
+        {"Espessura": "4,75 mm", "Comprimento aberta": "1.244,2 mm", "Largura": "130,0 mm", "Raio externo": "400,0 mm"}

@@ -2404,10 +2404,19 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
              Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
              for c, r in (("largura", "Largura"), ("altura", "Altura"))]
+    if any(o.obj.calandrada for o in objetos):               # AS.6e: a tira curvada, com as medidas dela aberta
+        from estructo.unidades import formatar_numero
+        medida = lambda rotulo, valor, casas=1: Propriedade(rotulo.lower().replace(" ", "_"), rotulo, "Chapa", CALCULADO,
+                                                   calcular=lambda o: f"{formatar_numero(valor(o.obj), casas)} mm" if o.obj.calandrada else "")
+        primeira = (medida("Espessura", lambda c: c.calandrada, 2), medida("Comprimento aberta", lambda c: 1000 * c.desenvolvida),
+                    medida("Largura", lambda c: c.espessura), medida("Raio externo", lambda c: 1000 * c.arco[0]))
+        lados = []
+    else:
+        primeira = None
     return DescricaoObjeto("Chapa metálica", "chapa_metalica", (
         Propriedade("nome", "Nome", "Identificação", TEXTO),
-        Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
-                    ajuda="Comerciais: " + ", ".join(f"{t:g}".replace(".", ",") for t in CHAPAS_COMERCIAIS) + " mm"),
+        *(primeira or (Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
+                    ajuda="Comerciais: " + ", ".join(f"{t:g}".replace(".", ",") for t in CHAPAS_COMERCIAIS) + " mm"),)),
         *lados,
         Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in ACOS), *(o.obj.aco for o in objetos))))),
         Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),

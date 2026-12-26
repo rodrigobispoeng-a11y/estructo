@@ -76,12 +76,19 @@ def cercada(s, q) -> tuple[float, float, float, float] | None:
     return None if q.is_empty else q.bounds
 
 
-def _alem_da_travessa(q, lado: int, borda: float, y0: float, y1: float) -> float:
-    """m de piso, em média ao longo da travessa, entre ela e a borda oblíqua ou curva da abertura."""
-    from shapely.geometry import box
+def _alem_da_travessa(q, lado: int, borda: float, eixo: float, vao: float, y0: float, y1: float) -> float:
+    """m a mais na faixa da travessa pelo piso que passa da borda do retângulo até a da abertura, em média ao longo dela. A tira com o balanço c além
+    do eixo, num vão L, pesa nela L/2 + c + c²/(2L)."""
+    from shapely.geometry import LineString
     x0, _y0, x1, _y1 = q.bounds
-    meia = box(min(borda, (x0 + x1) / 2), y0, max(borda, (x0 + x1) / 2), y1)
-    return meia.difference(q).area / (y1 - y0)
+    n, soma, c0 = max(20, math.ceil((y1 - y0) / 0.02)), 0.0, abs(borda - eixo)
+    for k in range(n):
+        t = y0 + (k + 0.5) * (y1 - y0) / n
+        corte = q.intersection(LineString([(x0 - 1.0, t), (x1 + 1.0, t)]))
+        if not corte.is_empty:
+            c = abs((corte.bounds[2] if lado else corte.bounds[0]) - eixo)
+            soma += c - c0 + (c * c - c0 * c0) / (2 * vao)
+    return soma / n
 
 
 def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
@@ -261,9 +268,7 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
         travessa = BarraDoRequadro(chave(k, "T"), nome, (eixo, lados[0][0]), (eixo, lados[1][0]), tuple(quem for _t, quem in lados))
         vizinhos = [x.s for x in s.apoios if (x.s > eixo if lado else x.s < eixo) and x.cobre((y0 + y1) / 2)]
         vizinho = (min if lado else max)(vizinhos, default=eixo)
-        passa, vao = _alem_da_travessa(s.aberturas[k - 1], lado, borda, y0, y1), max(abs(vizinho - eixo), 0.05)
-        # o que passa da travessa pesa nela com o braço da ponta em balanço
-        travessa.faixa = abs(borda - (vizinho + eixo) / 2) + passa * (1.0 + passa / vao)
+        travessa.faixa = abs(borda - (vizinho + eixo) / 2) + _alem_da_travessa(s.aberturas[k - 1], lado, borda, eixo, max(abs(vizinho - eixo), 0.05), y0, y1)
         barras.append(travessa)
         ocupado.append((k, box(eixo - larg / 2, lados[0][0] + meias[0], eixo + larg / 2, lados[1][0] - meias[1])))
         for _t, quem in lados:

@@ -994,7 +994,12 @@ def _arcos(contorno) -> tuple[list[tuple], list[tuple]]:
         return math.atan2((c - a) * (g - d) - (d - b) * (e - c), (c - a) * (e - c) + (d - b) * (g - d))
     giros = [giro(k) for k in range(n)]
     curvo = [0.0 < abs(g) < math.radians(20.0) for g in giros]
-    igual = [curvo[k] and curvo[(k + 1) % n] and abs(giros[k] - giros[(k + 1) % n]) < math.radians(0.5) for k in range(n)]
+    lado = [math.dist(contorno[k], contorno[(k + 1) % n]) for k in range(n)]
+    # as medidas vêm em décimos de milímetro, que no lado curto pesam no ângulo
+    igual = [curvo[k] and curvo[(k + 1) % n] and abs(giros[k] - giros[(k + 1) % n]) < max(math.radians(0.5), 0.3 / max(lado[k], 1.0)) for k in range(n)]
+    if n >= 12 and all(igual):                                               # a chapa redonda
+        xs, ys = zip(*contorno)
+        return [(tuple(map(float, contorno[0])), (max(xs) - min(xs) + max(ys) - min(ys)) / 4)], []
     comeco = next((k for k in range(n) if not igual[k - 1]), 0)              # não parte um arco no fim da lista
     arcos, fora, k = [], set(), comeco
     while k < comeco + n:

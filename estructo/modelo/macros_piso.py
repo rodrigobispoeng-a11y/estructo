@@ -31,6 +31,7 @@ RECORTE = 0.30                   # m de largura do recorte que a peça vence pen
 SOBRA_DA_MESA = 0.10             # m: a tira em cima de uma viga ao longo do vão pode passar até isto da mesa dela e continuar deitada
 NO_CANTO = 0.12                  # m: o pedaço até aqui que os recortes de dois montantes isolaram no canto não vira peça
 CLIPE = (0.060, 0.040, 4.75)     # m, m e mm: a chapinha sobre duas barras portantes, com o parafuso no meio delas
+FIO = 0.004                      # m: a tira que não se corta na chapa
 ENCOSTADA = 1e-9                 # m
 DO_OUTRO = 0.15                  # m, da borda da abertura ao rodapé do guarda-corpo que a cerca
 DA_BORDA = 0.060                 # m, do lado da peça à primeira fixação
@@ -604,7 +605,7 @@ def resolver(c, v: dict, edificio) -> Piso:
             limites, n = [0.0, *cortes, S], 0
             for a, b in zip(limites, limites[1:]):
                 forma = box(a + (folga / 2 if a > 0 else 0.0), tira[0], b - (folga / 2 if b < S else 0.0), tira[1])
-                inteiras = _sem_miolo(forma.difference(fora) if fora is not None else forma, folga)
+                inteiras = [q for g in _sem_miolo(forma.difference(fora) if fora is not None else forma, folga) for q in _sem_fio(g)]
                 for g in _sem_postes(inteiras, postes, folga) if postes else inteiras:
                     x0, y0, x1, y1 = g.bounds
                     if _no_canto(g) and any(q.distance(g) < 1e-6 for q in postes):
@@ -657,6 +658,23 @@ def _sem_miolo(forma, folga: float) -> list:
         else:
             saida.append(g)
     return sorted(saida, key=lambda g: (round(g.bounds[0], 3), round(g.bounds[1], 3)))
+
+
+def _sem_fio(g) -> list:
+    """AS.6e: a peça que o círculo ou o vértice da abertura, encostado na borda, deixa presa por um fio se divide nele."""
+    from shapely.geometry import Polygon
+    if _so_retas(g):
+        return [g]
+    miolo = g.buffer(-FIO / 2, join_style=2)
+    if miolo.geom_type == "Polygon" and not miolo.is_empty and Polygon([(round(x, 5), round(y, 5)) for x, y in g.exterior.coords]).is_valid:
+        return [g]
+    partes = [x.buffer(FIO / 2 + 1e-7, join_style=2).intersection(g) for x in getattr(miolo, "geoms", [miolo]) if not x.is_empty]
+    saida = []
+    for x in partes:                                         # no ponto em que se tocam, a quina de uma não passa por cima da outra
+        for y in saida:
+            x = x.difference(y)
+        saida.append(max(getattr(x, "geoms", [x]), key=lambda y: y.area))
+    return [x.simplify(1e-5) for x in saida]
 
 
 def _sem_postes(pecas, postes, folga: float) -> list:
@@ -768,6 +786,21 @@ def _lados_da_abertura(q) -> list[tuple]:
     return list(zip(cantos, (*cantos[1:], cantos[0])))
 
 
+def _junto_da_abertura(a, b, aberturas) -> tuple:
+    """O lado da peça sem as pontas que o corte de um fio (`_sem_fio`) deixou passar do canto da abertura."""
+    from shapely.geometry import LineString, Point
+    L, lado = math.dist(a, b), LineString([a, b])
+    for q in aberturas if L >= 0.03 else ():
+        if q.exterior.distance(lado) > 1e-4 or max(q.exterior.distance(Point(x)) for x in (a, b)) < 1e-4:
+            continue
+        junto = lado.intersection(q.exterior.buffer(1e-5))
+        junto = max(getattr(junto, "geoms", [junto]), key=lambda g: g.length)
+        if junto.length > L - 3 * FIO and junto.length > 0.02:
+            c, d = junto.coords[0], junto.coords[-1]
+            return (c, d) if math.dist(a, c) < math.dist(a, d) else (d, c)
+    return a, b
+
+
 def _tira(a, e, de: float, ate: float, t: float):
     """A chapa em pé vista de cima, do lado da abertura."""
     from shapely.geometry import Polygon
@@ -794,7 +827,7 @@ def _rodapes(s: Piso, v: dict, f, p: Peca, do_guarda_corpo=(), postas=None) -> N
     chapa curvada só (AS.6e). Onde corre o rodapé de um guarda-corpo (AS.6d) não entra outro."""
     from shapely.geometry import LineString, Point
     t, alto, pts = v["t_rodape"] / 1000.0, 1000 * s.t + v["rodape"], _aberto(p.forma)
-    lados = list(zip(pts, (*pts[1:], pts[0])))
+    lados = [_junto_da_abertura(a, b, s.aberturas) for a, b in zip(pts, (*pts[1:], pts[0]))]
 
     def na_abertura(a, b) -> int | None:
         meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
@@ -831,7 +864,7 @@ def _rodapes(s: Piso, v: dict, f, p: Peca, do_guarda_corpo=(), postas=None) -> N
                     if marcas[j % n] != marcas[k]:
                         break
                     arco.append(lados[j % n][1])
-                if math.dist(arco[0], arco[-1]) >= 0.03:
+                if sum(map(math.dist, arco, arco[1:])) >= 0.03:
                     _rodape_curvo(s, v, f, nova(), arco, *s.circulos[marcas[k]], alto)
             continue
         if L < 0.03:
@@ -1141,7 +1174,7 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
     pede = (cj.PARAFUSADO if grade else cj.SOLDADO) if v["fixacao"] == cj.AUTOMATICO else v["fixacao"]
     parafusos = chumbadores = 0
     soldadas: dict[str, list[str]] = {}
-    sem_mesa = set()
+    sem_mesa, sem_grampo = set(), set()
     for p in s.pecas:
         lugares: dict[bool, list] = {}
         x0, y0, x1, y1 = p.forma.bounds
@@ -1169,7 +1202,16 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
                 n = max(2, math.ceil((b - a - 2 * da_borda) / v["passo_fixacao"] - 1e-6) + 1) if b - a > 3 * DA_BORDA else 1
                 ts = [a + da_borda + (b - a - 2 * da_borda) * k / (n - 1) for k in range(n)] if n > 1 else [(a + b) / 2]
                 for t in ts:
-                    lugares.setdefault(aco, []).append((linha, _entre_barras(v["grade"], y0, y1, t) if grade else t))
+                    t = _entre_barras(v["grade"], y0, y1, t) if grade else t
+                    q = (linha, t)
+                    if grade and s.aberturas:                    # a chapinha pode chegar até 1 cm para o lado, sem o parafuso sair da mesa
+                        ao_lado = [x.s + lado * d for d in (meia / 2, meia / 2 - 0.005, meia / 2 + 0.005, meia / 2 - 0.010, meia / 2 + 0.010) if 0.018 <= d <= meia - 0.018]
+                        q = _longe_da_abertura(s.aberturas, ao_lado or [linha], t, a, b, v["grade"])
+                        if q is None:
+                            sem_grampo.add(p.chave)
+                            continue
+                    if q not in lugares.setdefault(aco, []):
+                        lugares[aco].append(q)
         n = 0
         alto = s.t
         for (sx, t) in [q for qs in lugares.values() for q in qs] if grade else ():
@@ -1192,11 +1234,26 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
         f.soldar(f"SV{k}", ident, list(dict.fromkeys(chaves)), {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.OBRA)
     if sem_mesa:
         s.avisos.append(f"no {', '.join(sorted(sem_mesa))} não há mesa dos dois lados para parafusar: ali o piso vai soldado.")
+    if sem_grampo:
+        s.avisos.append(f"sem lugar para um grampo ao lado da abertura em {', '.join(sorted(sem_grampo))}: prenda essa ponta na obra.")
     nome = "grampos com parafuso" if grade else "parafusos"
     partes = [f"{parafusos} {nome}" if parafusos else "", f"{chumbadores} {'grampos com chumbador' if grade else 'chumbadores'}" if chumbadores else "",
               f"solda na obra em {len(soldadas)} apoios" if soldadas else ""]
     texto = ", ".join(x for x in partes if x)
     return texto[:1].upper() + texto[1:] + "." if texto else ""
+
+
+def _longe_da_abertura(aberturas, linhas, t: float, a: float, b: float, grade: str) -> tuple[float, float] | None:
+    """(s, t) do vão entre as barras mais perto de `t` em que a chapinha do grampo não avança em abertura nenhuma, na primeira das `linhas` que serve."""
+    from shapely.geometry import box
+    larg, alt, _e = CLIPE
+    passo = ps.medidas_da_grade(grade)[2] / 1000.0
+    for x in linhas:
+        for k in range(math.ceil((b - a) / passo) + 1):
+            for q in (t + k * passo, t - k * passo):
+                if a <= q <= b and not any(box(x - alt / 2, q - larg / 2, x + alt / 2, q + larg / 2).intersection(y).area > 1e-6 for y in aberturas):
+                    return x, q
+    return None
 
 
 def _entre_barras(grade: str, y0: float, y1: float, t: float) -> float:

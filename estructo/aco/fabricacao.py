@@ -926,7 +926,7 @@ class _Montador:
     def montar_barras(self) -> None:
         """As barras em qualquer posição: as das treliças juntas; as outras uma a uma, de eixo a eixo (D-3162) ou como as ligações do modelo as
         cortam (MET.28)."""
-        from estructo.geometria.solidos_metalicos import eixos_do_trecho, trechos_da_barra
+        from estructo.geometria.solidos_metalicos import eixos_do_trecho, pontas_cortadas, trechos_da_barra
         por_id = {b.id: b for b in self.e.barras_metalicas}
         nas_trelicas: set[str] = set()
         for c in self.e.conjuntos_metalicos:
@@ -943,13 +943,13 @@ class _Montador:
         for b in self.e.barras_metalicas:
             if b.id in nas_trelicas or b.perfil not in pf.catalogo():
                 continue
-            if b.flecha:                                     # AS.4c: sem ligações ainda (D-3506), de eixo a eixo
-                curva, origem = da_barra(b)
-                s0, s1 = curva.extremos([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(b.perfil))])
-                self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), s0, s1, funcao=b.funcao, eixo_a_eixo=True, origem=origem,
-                                             curva=curva))
-                continue
             x = self.ligadas.get(b.id)
+            if b.flecha:                                     # AS.4c
+                curva, origem = da_barra(b, x)
+                s0, s1 = curva.extremos([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(b.perfil))])
+                self.prontos.append(Conjunto(BARRA, b.id, b.nome, b.perfil, self.aco(b.perfil), s0, s1, funcao=b.funcao, origem=origem, curva=curva,
+                                             eixo_a_eixo=x is None or not all(pontas_cortadas(b, x))))
+                continue
             for t in trechos_da_barra(b, x):
                 es, eu, ev = eixos_do_trecho(b, t)
                 p, reta = pf.perfil(b.perfil), [1000 * (q - r) for q, r in zip(t.b, t.a)]

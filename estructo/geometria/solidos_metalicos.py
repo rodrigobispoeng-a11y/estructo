@@ -115,30 +115,72 @@ def eixos_do_trecho(barra, t: Trecho) -> tuple:
     só diz onde está o meio de cada uma. No perfil curvo são os da seção do meio do trecho."""
     from estructo.modelo.barras_metalicas import arco_montado, eixos_locais
     if (arco := arco_montado(barra)) is not None:
-        return _eixos_no_arco(barra, arco, arco.a0 + arco.abertura * (t.t0 + t.t1) / 2)
+        return eixos_no_arco(barra, arco, arco.a0 + arco.abertura * (t.t0 + t.t1) / 2)
     from estructo.modelo.perfis_metalicos import perfil
     return eixos_locais(barra.inicio, barra.fim, barra.angulo) if perfil(barra.perfil).alturas else eixos_locais(t.a, t.b, barra.angulo)
 
 
-def _eixos_no_arco(barra, arco, a: float) -> tuple:
+def eixos_no_arco(barra, arco, a: float) -> tuple:
     from estructo.modelo.barras_metalicas import eixos_locais
     return tuple(arco.girar(e, a) for e in eixos_locais(barra.inicio, barra.fim, barra.angulo))
 
 
-def _trechos_do_arco(arco, n: int) -> list[Trecho]:
-    """AS.4c: os `n` trechos retos entre pontos do arco, cortados no raio que os separa."""
+def arco_cortado(barra, x=None) -> tuple:
+    """AS.4f: (o arco do perfil de ponta a ponta, sem o que as ligações `x` cortam; a normal do corte em cada ponta, None no esquadro). Cada corte
+    tira a ponta que está do lado do fim dele: no meio do arco não há corte."""
+    from dataclasses import replace as com
+
+    from estructo.modelo.barras_metalicas import arco_montado
+    arco = arco_montado(barra)
+    lidos: tuple[list, list] = ([], [])
+    for p, q, n in x.cortes if x is not None else ():
+        k = 0 if math.dist(q, arco.ponto(arco.a0)) < math.dist(q, arco.ponto(arco.a1)) else 1
+        a = no_plano(arco, p, n)
+        cos = sum(u * v for u, v in zip(arco.girar(arco.x, a), n))
+        lidos[k].append((a, tuple(math.copysign(1.0, cos) * v for v in n) if 0.3 < abs(cos) < 1.0 - 1e-9 else None))
+    a0, n0 = max(lidos[0], default=(arco.a0, None), key=lambda c: c[0])                      # de dois cortes na mesma ponta, o que tira mais
+    a1, n1 = min(lidos[1], default=(arco.a1, None), key=lambda c: c[0])
+    return com(arco, a0=a0, a1=a1), (n0, n1)
+
+
+def pontas_cortadas(barra, x) -> tuple[bool, bool]:
+    """AS.4f: se uma ligação já dá o fim de cada ponta do perfil curvo."""
+    from estructo.modelo.barras_metalicas import arco_montado
+    arco = arco_montado(barra)
+    do_comeco = [math.dist(q, arco.ponto(arco.a0)) < math.dist(q, arco.ponto(arco.a1)) for _p, q, _n in x.cortes]
+    return any(do_comeco), not all(do_comeco)
+
+
+def no_plano(arco, p, n) -> float:
+    """O ângulo em que o arco fura o plano por `p`, um ponto perto dele, de normal `n`."""
+    d = [u - v for u, v in zip(p, arco.centro)]
+    a = math.atan2(sum(u * v for u, v in zip(d, arco.x)), sum(u * v for u, v in zip(d, arco.n)))
+    for _ in range(4):
+        desce = arco.raio * sum(u * v for u, v in zip(arco.girar(arco.x, a), n))
+        if abs(desce) < 0.3 * arco.raio:
+            break
+        a -= sum((u - v) * w for u, v, w in zip(arco.ponto(a), p, n)) / desce
+    return a
+
+
+def _trechos_do_arco(arco, n: int, inteiro, cortes=(None, None)) -> list[Trecho]:
+    """AS.4c: os `n` trechos retos entre pontos do arco, cortados no raio que os separa e, nas pontas, no plano da ligação. As frações são do arco
+    `inteiro`, sem os cortes."""
     angulos = [arco.a0 + arco.abertura * k / n for k in range(n + 1)]
     pontos, normais = [arco.ponto(a) for a in angulos], [arco.girar(arco.x, a) for a in angulos]
-    return [Trecho(pontos[k], pontos[k + 1], normais[k], normais[k + 1], k / n, (k + 1) / n) for k in range(n)]
+    normais[0], normais[-1] = cortes[0] or normais[0], cortes[1] or normais[-1]
+    f = [(a - inteiro.a0) / inteiro.abertura for a in angulos]
+    return [Trecho(pontos[k], pontos[k + 1], normais[k], normais[k + 1], f[k], f[k + 1]) for k in range(n)]
 
 
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
     """A barra inteira, na posição dela em relação à linha (MET.32), ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem
-    o que as ligações cortam (MET.28). O perfil curvo, em trechos retos: as ligações dele ainda não existem (D-3506)."""
+    o que as ligações cortam (MET.28). O perfil curvo, em trechos retos."""
     from estructo.modelo.barras_metalicas import arco_montado, eixo_montado, eixos_locais, pedacos
     from estructo.modelo.perfis_metalicos import catalogo
-    if (arco := arco_montado(barra)) is not None:
-        return _trechos_do_arco(arco, pedacos(arco.abertura, 8))
+    if barra.flecha:
+        arco, cortes = arco_cortado(barra, x)
+        return _trechos_do_arco(arco, pedacos(arco.abertura, 8), arco_montado(barra), cortes)
     a, b = (np.array(p, float) for p in eixo_montado(barra))
     if x is not None and x.desvios:
         a, b = (p + np.array(x.desvios.get(k, (0.0, 0.0, 0.0))) for k, p in enumerate((a, b)))
@@ -205,10 +247,11 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     if p.alturas:                                            # a volta do contorno é a mesma em qualquer altura
         area = _reta(na_altura(p, 0.5))[4]
     pav = bm.pavimento_da_barra(edificio, barra)
-    if (arco := bm.arco_montado(barra)) is not None:
-        return [_no_arco(barra, arco, pav, _reta(p))]
+    x = (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)
+    if barra.flecha:
+        return [_no_arco(barra, x, pav, _reta(p))]
     saida = []
-    for k, t in enumerate(trechos_da_barra(barra, (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)), 1):
+    for k, t in enumerate(trechos_da_barra(barra, x), 1):
         x, largura, altura = eixos_do_trecho(barra, t)
         if p.alturas:
             pontos = _ate_os_cortes(t, *(np.array(ponta, float) + _reta(na_altura(p, f))[0] @ np.array([largura, altura], float)
@@ -226,18 +269,16 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     return saida
 
 
-def _no_arco(barra, arco, pav: str, reta) -> Prisma:
-    """AS.4c: a seção varrida no arco, numa malha só. O volume é o do teorema de Pappus."""
+def _no_arco(barra, ligada, pav: str, reta) -> Prisma:
+    """AS.4c: a seção varrida no arco, numa malha só, entre os cortes das ligações. O volume é o do teorema de Pappus, com o arco do centro de
+    gravidade de corte a corte: no plano inclinado, o que falta de um lado dele sobra do outro."""
+    from estructo.aco.peca_curva import da_barra as curva_da_barra
     from estructo.geometria.solidos import SolidoMalha
     from estructo.modelo import barras_metalicas as bm
     secao, faces, ao_contrario, arestas, area = reta
-    n, m = len(secao), bm.pedacos(arco.abertura, PEDACOS_DO_ARCO)
-    aneis = []
-    for k in range(m + 1):
-        a = arco.a0 + arco.abertura * k / m
-        _x, largura, altura = _eixos_no_arco(barra, arco, a)
-        aneis.append(np.array(arco.ponto(a)) + secao @ np.array([largura, altura], float))
-    x, largura, altura = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
+    curva, (origem, x, largura, altura) = curva_da_barra(barra, ligada)
+    n, m = len(secao), bm.pedacos(curva.abertura, PEDACOS_DO_ARCO)
+    aneis = [(curva.seccao(1000 * secao, k / m) @ np.array([x, largura, altura]) + origem) / 1000 for k in range(m + 1)]
     direto = sum(p * q for p, q in zip(bm._vetorial(largura, altura), x)) > 0.0
 
     def ao_longo(q, k: int) -> tuple:
@@ -249,10 +290,11 @@ def _no_arco(barra, arco, pav: str, reta) -> Prisma:
             destino += [ao_longo(q, m - 1)] if fim else [q] if max(q) < n else [ao_longo(q, k) for k in range(m)]
     vertices = tuple(map(tuple, np.concatenate(aneis).tolist()))
     zs = [v[2] for v in vertices]
-    g = np.array(_centro_de_area(secao, faces)) @ np.array([largura, altura], float)
+    g = [_centro_de_area(secao, faces)]
+    a0, a1 = (float(curva.angulos(1000 * np.array(g), k)[0]) for k in (0, 1))
     return SolidoMalha(f"{barra.id}:{pav}:1", barra.id, "Barra metálica", pav, 1, _silhueta_do_arco(aneis), (), min(zs), max(zs),
                        vertices=vertices, triangulos=tuple(triangulos), arestas=tuple(linhas), cor=COR_ACO,
-                       volume_exato=area * (arco.raio + float(g @ np.array(arco.n))) * arco.abertura, nome=barra.nome)
+                       volume_exato=area * (curva.raio / 1000 + float(curva.no_raio(g)[0])) * (a1 - a0), nome=barra.nome)
 
 
 def _centro_de_area(secao, faces) -> tuple[float, float]:

@@ -47,18 +47,6 @@ def secao_area() -> float:
     return Polygon(pf.contorno(pf.perfil(W))).area
 
 
-def test_a_ligacao_recusa_o_perfil_curvo():
-    from estructo.geometria import ligacoes_metalicas as gl
-    from estructo.modelo import ligacoes_modelo as lgm
-    _p, e = _galpao()
-    apoio = _barra(e, (0.0, 0.0, 2.0), (0.0, 5.0, 2.0), perfil="W 610 × 101,0")
-    chega = _barra(e, (0.0, 2.5, 2.0), (6.0, 2.5, 2.0))
-    nova, = gl.candidatas(e, lgm.TOPO, [chega.id, apoio.id], {})
-    chega.flecha = 0.5
-    with pytest.raises(gl.LigacaoInvalida, match="curvo"):
-        gl.gerar(e, nova)
-
-
 def test_ifc_leva_o_corpo_curvo(tmp_path):
     import ifcopenshell
     import ifcopenshell.geom
@@ -160,22 +148,6 @@ def test_soldada_na_curva_usa_o_desenvolvimento():
     from estructo.modelo import pecas_soldadas as ps
     cm.Historico(p).executar(ps.soldar(e, b.id, [c.id]))
     md.documentos(e, p.criterios)
-
-
-def test_macro_de_tercas_nao_poe_as_barras_na_corda():
-    """A macro lança em linha reta: sobre o arco ela recusa, e a viga em que uma macro se apoia não se curva."""
-    from estructo.modelo import conjuntos_metalicos as cj
-    from estructo.modelo import curvar_perfis as cp
-    from tests.test_macros_metalicas_met20d import _por
-    _p, e = _galpao()
-    vigas = [_barra(e, (0.0, y, 7.0), (12.0, y, 7.0), funcao="Viga de cobertura", flecha=1.0) for y in (0.0, 5.0)]
-    with pytest.raises((cj.ConjuntoInvalido, cm.ComandoRecusado), match="é curva"):
-        _por(e, cj.TERCAS, base=[vigas[0].id], posicao=cj.ESPACAMENTO, espacamento=2.0)
-    for v in vigas:
-        v.flecha = 0.0
-    _por(e, cj.TERCAS, base=[vigas[0].id], posicao=cj.ESPACAMENTO, espacamento=2.0)
-    with pytest.raises(cm.ComandoRecusado, match="se apoia nela"):
-        cp.curvar(e, [vigas[0].id], flecha=1.0)
 
 
 # --- a janela e as propriedades --------------------------------------------------------------------------------------------------

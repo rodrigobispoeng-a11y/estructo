@@ -1,0 +1,143 @@
+"""AS.4f: as ligações nas pontas do perfil curvo (D-3506). O arco dos testes tem corda de 5 m e flecha de 0,50 m, de pilar a pilar: R = (6,25 + 0,25)/1 =
+6,5 m e o centro a 6 m da corda (o triângulo 5-12-13). O ponto em que ele chega a cada plano é conta de círculo, feita aqui, sem passar pelo
+programa. A face dos pilares HP 250 × 62,0 (d 246) fica a 123 mm do eixo."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from estructo.aco import fabricacao as fb
+from estructo.geometria import ligacoes_metalicas as gl
+from estructo.geometria.solidos import solidos_do_elemento
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import curvar_perfis as cp
+from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import pecas_soldadas as ps
+from tests.test_macros_de_ligacao_met28 import chapa, fazer, furos, galpao
+from tests.test_vistas_de_trabalho_met20c import W
+
+R, ALTO, FACE, AREA = 6.5, 5.0 - 6.0, 0.123, 49.7e-4          # a área é a do catálogo do W 310 × 38,7, com os raios
+
+
+@pytest.fixture
+def g():
+    g = galpao()
+    g.arco = bm.BarraMetalica("VC2", inicio=(0.0, 0.0, 5.0), fim=(0.0, 5.0, 5.0), perfil=W, funcao="Barra", flecha=0.5)
+    g.e.barras_metalicas.append(g.arco)
+    return g
+
+
+def _no_circulo(x: float, r: float = R) -> tuple[float, float]:
+    """(z, inclinação) do arco de raio r a x do eixo do primeiro pilar."""
+    alto = math.sqrt(r * r - (2.5 - x) ** 2)
+    return ALTO + alto, (2.5 - x) / alto
+
+
+def _vertices(g, peca=None):
+    s, = solidos_do_elemento(g.e, (peca or g.arco).id)
+    return s, np.array(s.vertices)
+
+
+def _volume(s, v):
+    t = v[np.array(s.triangulos)]
+    return float(np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])).sum()) / 6
+
+
+def test_viga_curva_soldada_termina_no_plano_da_face(g):
+    x, _y = fazer(g, lgm.VIGA_SOLDADA, g.arco, g.p1), fazer(g, lgm.VIGA_SOLDADA, g.arco, g.e.pilares[3])
+    s, v = _vertices(g)
+    pontas = v[np.abs(v[:, 1] - FACE) < 1e-6]
+    n = len(v) // 17
+    assert v[:, 1].min() == pytest.approx(FACE, abs=1e-6) and v[:, 1].max() == pytest.approx(5.0 - FACE, abs=1e-6) and len(pontas) == n
+    # cada fibra segue no círculo dela: a mesa de cima, a h/2 do eixo, chega à face em R + h/2; a de baixo, em R − h/2
+    assert pontas[:, 2].max() == pytest.approx(_no_circulo(FACE, R + 0.155)[0], abs=1e-6)
+    assert pontas[:, 2].min() == pytest.approx(_no_circulo(FACE, R - 0.155)[0], abs=1e-6)
+    raios = np.hypot(v[:, 1] - 2.5, v[:, 2] - ALTO)
+    assert raios.max() == pytest.approx(R + 0.155, abs=1e-6) and raios.min() == pytest.approx(R - 0.155, abs=1e-6)
+    # Pappus: a área vezes o arco do eixo entre as faces; a malha, de cordas, fica um pouco abaixo
+    angulo = 2 * math.asin((2.5 - FACE) / R)
+    assert s.volume_exato == pytest.approx(AREA * R * angulo, rel=5e-3)
+    assert _volume(s, v) == pytest.approx(s.volume_exato, rel=2e-3)
+    assert x[0].cortes and not x[0].problema
+
+
+def test_chapa_de_topo_no_arco(g):
+    x, = fazer(g, lgm.TOPO, g.arco, g.p1, espessura=16.0)
+    c = chapa(g, x, "CH")
+    z, tan = _no_circulo(FACE)
+    # o meio da chapa fica onde a tangente chega à face dela que o perfil encosta, a 16 mm do pilar
+    assert c.origem == pytest.approx((0.0, FACE + 0.008, z + 0.016 * tan), abs=1e-6) and abs(c.normal[1]) == pytest.approx(1.0)
+    _s, v = _vertices(g)
+    assert v[:, 1].min() == pytest.approx(FACE + 0.016, abs=1e-6)                  # o perfil para na outra face da chapa
+    # a outra ponta, sem ligação, segue no esquadro do eixo: a mesa de cima passa dele
+    assert v[:, 1].max() == pytest.approx(2.5 + (R + 0.155) * 2.5 / R, abs=1e-6)
+
+
+def test_chapa_simples_fura_a_alma_do_arco(g):
+    x, = fazer(g, lgm.SIMPLES, g.arco, g.p1)
+    f = fb.fabricacao(g.e)
+    m, = [m for m in f.barras if m.peca.elemento_id == g.arco.id]
+    furos_do_perfil = [q for q in m.peca.furos]
+    lugares = furos(g, x, "PF")
+    assert len(furos_do_perfil) == len(lugares) >= 2
+    p = np.array([m.peca.ponto(q.s, q.u, q.v) for q in furos_do_perfil]) / 1000
+    assert sorted(np.round(p[:, 2], 3).tolist()) == pytest.approx(sorted(q[2] for q in lugares), abs=2e-3)
+    # todos na alma: entre as mesas, no raio do arco
+    assert np.all(np.abs(np.hypot(p[:, 1] - 2.5, p[:, 2] - ALTO) - R) < 0.155 - 0.0097 - 0.016)
+
+
+def test_emenda_de_topo_entre_arco_e_reta(g):
+    """A reta na tangente da ponta do arco: a chapa fica no esquadro das duas."""
+    tan = 2.5 / 6.0
+    g.e.barras_metalicas.append(r := bm.BarraMetalica("VR", inicio=(0.0, 5.0, 5.0), fim=(0.0, 7.4, 5.0 - 2.4 * tan), perfil=W, funcao="Barra"))
+    x, = fazer(g, lgm.EMENDA_TOPO, g.arco, r, espessura=19.0)
+    n = np.array(chapa(g, x, "CH").normal)
+    assert abs(float(n @ (0.0, 6.0 / R, -2.5 / R))) == pytest.approx(1.0, abs=1e-9)
+    s, v = _vertices(g)
+    d = (v - np.array([0.0, 5.0, 5.0])) @ (0.0, 6.0 / R, -2.5 / R)
+    assert d.max() == pytest.approx(-0.019, abs=1e-6)
+    r.fim = (0.0, 7.4, 5.0)                                                       # fora da tangente recusa
+    with pytest.raises(lgm.LigacaoInvalida, match="mesma linha"):
+        gl.gerar(g.e, x)
+
+
+def test_os_dois_pes_do_arco_pleno(g):
+    g.arco.inicio, g.arco.fim, g.arco.flecha = (1.0, 2.0, 0.0), (5.0, 2.0, 0.0), 2.0
+    x, = fazer(g, lgm.BASE, g.arco, espessura=25.0, graute=30.0)
+    a, b = chapa(g, x, "CH"), chapa(g, x, "CH-2")
+    assert sorted((round(a.origem[0], 6), round(b.origem[0], 6))) == [1.0, 5.0]
+    assert a.origem[2] == b.origem[2] == pytest.approx(0.0425)
+    _s, v = _vertices(g)
+    assert v[:, 2].min() == pytest.approx(0.055, abs=1e-6)
+
+
+def test_na_fabricacao_o_comprimento_e_o_da_reta_que_se_calandra(g):
+    fazer(g, lgm.VIGA_SOLDADA, g.arco, g.p1, onde=ps.OBRA)
+    fazer(g, lgm.VIGA_SOLDADA, g.arco, g.e.pilares[3], onde=ps.OBRA)
+    m, = [m for m in fb.fabricacao(g.e).barras if m.peca.elemento_id == g.arco.id]
+    # a fibra de baixo chega à face no maior ângulo: asen((2,5 − 0,123)/(R − h/2)); na barra reta, R vezes ele, dos dois lados
+    assert m.peca.comprimento == pytest.approx(1000 * 2 * R * math.asin((2.5 - FACE) / (R - 0.155)), abs=0.05)
+    assert not m.peca.eixo_a_eixo
+
+
+def test_o_que_ainda_nao_ha(g):
+    with pytest.raises(lgm.LigacaoInvalida, match="D-3506"):
+        gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.TOPO, pecas=[g.vc.id, g.arco.id]))
+    with pytest.raises(lgm.LigacaoInvalida, match="chapa de topo"):
+        gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.TALAS, pecas=[g.arco.id]))
+    g.arco.curva_para, g.arco.flecha = bm.DIREITA, 0.02                                            # em planta a alma acompanha a curva
+    with pytest.raises(lgm.LigacaoInvalida, match="alma plana"):
+        gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.SIMPLES, pecas=[g.arco.id, g.p1.id]))
+
+
+def test_curvar_a_barra_ligada_refaz_a_ligacao(g):
+    g.arco.flecha = 0.0
+    x, = fazer(g, lgm.TOPO, g.arco, g.p1)
+    antes = chapa(g, x, "CH").origem
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cp.curvar(g.e, [g.arco.id], flecha=0.5, curva_para=bm.ACIMA)))        # como a janela executa
+    depois = chapa(g, x, "CH").origem
+    assert antes[2] == pytest.approx(5.0) and depois[2] > 5.0 + 0.9 * (_no_circulo(FACE)[0] - 5.0)
+    g.h.desfazer()
+    assert chapa(g, x, "CH").origem == pytest.approx(antes)

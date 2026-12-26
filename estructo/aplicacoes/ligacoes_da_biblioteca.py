@@ -116,7 +116,7 @@ def da_montada(edificio, ids, obra: str = "") -> bl.DetalheGuardado:
     except lgm.LigacaoInvalida as erro:
         raise LigacaoInvalida(str(erro)) from erro
     x = lgm.LigacaoMetalica(tipo=lgm.MONTADA, pecas=pecas, parametros={**lgm.padroes(lgm.MONTADA), lgm.MODELO: m},
-                            criadas={c.id: c.id for c in reunir(edificio, ids).chapas})
+                            criadas={c.id: c.id for r in [reunir(edificio, ids)] for c in (*r.chapas, *r.parafusos)})
     try:
         gl.gerar(edificio, x)
     except lgm.LigacaoInvalida as erro:                          # o modelo tem de caber no lugar de onde saiu
@@ -149,11 +149,11 @@ def montadas(edificio, b: bl.Biblioteca, ids) -> list[bl.DetalheGuardado]:
     ha, cabem = set().union(*tem), []
     for d in todos:
         try:
-            if ha.issuperset(d.perfis) and que_formam(edificio, list(ids), na_macro(d, {}), so_os_que_cabem=True):
+            if ha.issuperset(map(str, d.perfis)) and que_formam(edificio, list(ids), na_macro(d, {}), basta_um=True):
                 cabem.append(d)
         except lgm.LigacaoInvalida:                          # modelo estragado
             pass
-    return cabem or [d for d in todos if len(tem) < len(d.perfis) and all(t.intersection(d.perfis) for t in tem)]
+    return cabem or [d for d in todos if len(tem) < len(d.perfis) and all(t.intersection(map(str, d.perfis)) for t in tem)]
 
 
 def _vista(edificio, x: lgm.LigacaoMetalica) -> dict:

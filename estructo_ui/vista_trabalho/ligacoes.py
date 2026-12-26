@@ -419,11 +419,12 @@ class ModoLigacoes(UsoDaBiblioteca):
         """O desenho, a prévia no edifício e a conta do que o painel vai criar."""
         if not self.tipo_da_ligacao and self.ligacao is None:
             return
-        from estructo.geometria.ligacoes_metalicas import gerar
+        from estructo.geometria.ligacoes_metalicas import gerar, muitas
         painel, previa, feito, pode, texto = self.painel_ligacao, [], None, False, ""
-        self._seguir_a_biblioteca()
         try:
-            dif, fora, todas = self._diferenca_da_ligacao(NA_PREVIA)
+            with muitas(self.edificio, len(self.selecao)):
+                self._seguir_a_biblioteca()
+                dif, fora, todas = self._diferenca_da_ligacao(NA_PREVIA)
             prontas = [e.objeto if e.objeto is not None else e.depois for e in (*dif.criados, *dif.alterados)]
             ligacoes = [o for o in prontas if isinstance(o, lgm.LigacaoMetalica)] or [self.ligacao]
             feito = gerar(self.edificio, copy.deepcopy(ligacoes[0]))

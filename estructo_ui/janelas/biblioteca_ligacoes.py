@@ -54,7 +54,7 @@ def _da_montada(m: dict) -> list[tuple[str, str, str]]:
         chapas = [f"{ChapaMetalica(contorno=[tuple(p) for p in c['contorno']], espessura=c['espessura']).descricao} mm, {c['aco']}" for c in m["chapas"].values()]
         parafusos = [t for g in m["parafusos"].values() for t in [f"{g['diametro']} {g['classe']}{'' if g['tipo'] == 'Parafuso' else ', ' + g['tipo'].lower()}"] * len(g["lugares"])]
         soldas = [f"{s['tipo']}{f' de {formatar_numero(s['perna'], 0)} mm' if s['perna'] else ''}, {s['uniao'].lower()}" for s in m["soldas"].values()]
-    except (KeyError, TypeError, ValueError, AttributeError):
+    except (KeyError, IndexError, TypeError, ValueError, OverflowError, AttributeError):
         return [("", "Não serve mais", "o modelo guardado não se lê")]
     return [(grupo, f"{textos.count(t)} ×", t) for grupo, textos in (("Chapas", chapas), ("Parafusos", parafusos), ("Soldas", soldas)) for t in dict.fromkeys(textos)]
 

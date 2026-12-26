@@ -8,9 +8,13 @@ Pedido do Eng. Rodrigo de 25/12/2026 (ferramentas do Advance Steel), continuaç�
   em todos os pisos, girado ou espelhado se preciso. A ponta do perfil é cortada ou esticada como no modelo (D-3542).
 - Depois de criada é uma ligação como as outras: se refaz quando a peça muda, copia-se com vínculo, desfaz-se e vai no arquivo do projeto. Não tem cálculo próprio
   (D-3544).
+- O enrijecedor do pilar comum às vigas dos dois lados é um só (D-3546).
 - Peças que ainda não entram: D-3545.
 
 Testes: `tests/test_ligacao_montada_as3b.py`, com posições calculadas à mão e com a comparação entre o detalhe guardado como peças soltas e a macro da MET.28 feita
 direto no nó de destino. Capturas: `tools/bench/capturar_as3b.py`.
+
+Primeira revisão independente: reprovou por chapas comuns aos dois lados do pilar repetidas, ligação espelhada que trocava de lado ao se refazer, pilar que muda de
+perfil atrás dos parafusos, nó achado duas vezes entre perfis iguais e modelo só de parafusos repetido no próprio nó. Corrigidos, cada um com teste.
 
 Pendências: AS.3c, o detalhe diferente de cada lado do pilar na biblioteca; botão da biblioteca na ribbon da metálica quando ela estiver na main.

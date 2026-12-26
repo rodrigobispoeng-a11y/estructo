@@ -26,6 +26,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
+from estructo_ui.janelas import biblioteca_ligacoes as bi
 
 HP, W310 = "HP 250 × 62,0", "W 310 × 38,7"
 Z = 3.845                                            # m, o eixo das vigas do mezanino
@@ -222,6 +223,164 @@ def test_a_da_macro_guardada_como_pecas_soltas_cai_onde_a_macro_a_poria(tipo, or
     assert caixa(b, pecas(b, destino)[0]) == pytest.approx(caixa(a, pecas(a, destino)[0]), abs=1e-5)
 
 
+# --- o que é comum a duas ligações, e o lado em que cada uma fica (revisão de 26/12/2026) ------------------------------
+def com_enrijecedores(g):
+    """Mais um par de chapas entre as mesas do pilar, na altura da mesa de cima da viga: serve às vigas dos dois lados."""
+    p1 = g.e.pilares[0]
+    for nome, y0, y1 in (("E1", 0.006, 0.12), ("E2", -0.12, -0.006)):
+        c = ps.ChapaMetalica(nome, origem=(0.0, 0.0, Z + 0.15), u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0), contorno=ret(-0.11, 0.11, y0, y1), espessura=9.5, posicao=ps.CENTRADA)
+        g.e.chapas_metalicas.append(c)
+        g.e.soldas_metalicas.append(ps.SoldaMetalica("S" + nome, principal=p1.id, secundarias=[c.id]))
+    return guardada(g, *g.e.chapas_metalicas)
+
+
+def lugares_das_chapas(e):
+    return sorted(tuple(round(float(v), 3) + 0.0 for v in meio(c)) for c in e.chapas_metalicas)
+
+
+# no P2 (x = 6): duas chapas de topo, dois consoles e um par de enrijecedores; as contas são as do P1, com o lado de lá em meia volta
+NO_P2 = sorted([(6.131, 0.0, 3.845), (5.869, 0.0, 3.845), (6.179, 0.043, 3.841), (5.821, -0.043, 3.841), (6.0, 0.063, 3.995), (6.0, -0.063, 3.995)])
+
+
+def test_o_enrijecedor_do_pilar_e_um_so_para_as_duas_vigas(g):
+    d, n = com_enrijecedores(g), de_mesa()
+    repetir(n, d, n.e.pilares[1], n.e.pavimentos[1].vigas[0])                               # a viga contínua: uma ligação, dois lados
+    assert lugares_das_chapas(n.e) == NO_P2
+    assert sum(n.e.pilares[1].id == s.principal for s in n.e.soldas_metalicas) == 2
+
+
+def test_duas_vigas_no_mesmo_pilar_dividem_os_enrijecedores(g):
+    d, n = com_enrijecedores(g), de_mesa()
+    pav, p2 = n.e.pavimentos[1], n.e.pilares[1]
+    va, vb = (copy.deepcopy(pav.vigas[0]) for _ in range(2))
+    va.id, va.nome, va.pontos = "va", "VA", [(0.0, 0.0), (6.0, 0.0)]
+    vb.id, vb.nome, vb.pontos = "vb", "VB", [(6.0, 0.0), (12.0, 0.0)]
+    pav.vigas[0:1] = [va, vb]
+    [x] = repetir(n, d, p2, va)
+    [y] = repetir(n, d, p2, vb)
+    assert (len(x.criadas), len(y.criadas)) == (4 + 1 + 4, 2 + 1 + 2) and lugares_das_chapas(n.e) == NO_P2
+    n.h.executar(lgm.ajustar_ligacoes(n.e, cm.alterar(n.e, "va", dfs=0.05)))                # refeitas juntas: a VA baixa, com o par dela, e a VB põe o seu
+    assert len(n.e.chapas_metalicas) == 8
+    n.h.desfazer()
+    assert lugares_das_chapas(n.e) == NO_P2
+    n.h.executar(lgm.ajustar_ligacoes(n.e, cm.apagar(n.e, [x.id, *x.criadas.values()])))    # sem a dona, a outra passa a ter os enrijecedores
+    assert len(n.e.ligacoes_metalicas) == 1 and lugares_das_chapas(n.e) == [q for q in NO_P2 if q[0] >= 6.0]
+
+
+def test_a_solda_pega_a_chapa_que_a_outra_ligacao_ja_pos(g):
+    """A mesma chapa de topo com o console noutra obra em que a chapa de topo já existe, solta: só o console se cria, soldado nela."""
+    d, n = guardada(g), de_mesa()
+    ja = copy.deepcopy(g.topo)
+    n.e.chapas_metalicas.append(ja)
+    [x] = repetir(n, d, n.e.pilares[0], n.e.pavimentos[1].vigas[0])
+    assert set(x.criadas) == {"C2", "PF1", "S1", "S2"} and len(n.e.chapas_metalicas) == 2
+    assert (criada(n, x, "S2").principal, criada(n, x, "S2").secundarias) == (ja.id, [x.criadas["C2"]])
+
+
+@pytest.mark.parametrize("a, b, x, y", [((0.0, 10.0), (5.0, 10.0), 0.179, 19.9571), ((20.0, -5.0), (20.0, 5.0), 39.821, 0.0429)])
+def test_a_espelhada_com_o_edificio_continua_do_lado_em_que_esta(g, a, b, x, y):
+    """Espelhado, o console fica do outro lado da alma; a viga baixa 50 mm e só o z muda. Sem espelho também caberia, mas não é o que está lá."""
+    n = de_mesa()
+    v = n.e.pavimentos[1].vigas[0]
+    repetir(n, guardada(g), n.e.pilares[0], v)
+    ids = [*(p.id for p in n.e.pilares[:3]), v.id]
+    n.h.executar(cm.espelhar(n.e, ids + list(lgm.inteiras(n.e, ids)), a, b))
+    nova = n.e.ligacoes_metalicas[-1]
+    n.h.executar(lgm.ajustar_ligacoes(n.e, cm.alterar(n.e, nova.pecas[1], dfs=0.05)))
+    nova = n.e.ligacoes_metalicas[-1]
+    assert not nova.problema and meio(criada(n, nova, "C2")) == pytest.approx((x, y, Z - 0.004 - 0.05), abs=1e-5)
+
+
+def topo_que_sobe(g):
+    """Chapa de topo que passa 100 mm do topo da viga, com parafusos até 220 mm acima do eixo dela."""
+    v = g.e.pavimentos[1].vigas[0]
+    c = ps.ChapaMetalica("C1", origem=(0.123, 0.0, Z), u=(0.0, 1.0, 0.0), v=(0.0, 0.0, 1.0), contorno=ret(-0.1, 0.1, -0.17, 0.27), espessura=16.0, posicao=ps.FRENTE)
+    g.e.chapas_metalicas.append(c)
+    g.e.parafusos_metalicos.append(ps.ParafusosMetalicos("PF1", lugares=[(0.123, y, Z + z) for y in (-0.05, 0.05) for z in (-0.1, 0.1, 0.22)], direcao=(-1.0, 0.0, 0.0)))
+    g.e.soldas_metalicas.append(ps.SoldaMetalica("S1", principal=v.id, secundarias=[c.id]))
+    return lb.da_montada(g.e, [c.id])
+
+
+def test_so_de_cabeca_para_baixo_avisa_e_nunca_entra_junto_das_de_pe():
+    """Na cobertura o pilar acaba no topo da viga: de pé, os parafusos de cima ficariam no ar. Com o mezanino escolhido também, a cobertura fica de fora."""
+    d, n = topo_que_sobe(de_mesa()), de_mesa()
+    feitas = repetir(n, d, *n.e.pilares, *(v for p in n.e.pavimentos for v in p.vigas))
+    assert len(feitas) == 6 and {round(meio(c)[2], 3) for c in n.e.chapas_metalicas} == {Z + 0.05}
+    [x] = gl.candidatas(n.e, lgm.MONTADA, [n.e.pilares[0].id, n.e.pavimentos[2].vigas[0].id], lb.na_macro(d, {}))
+    feito = gl.gerar(n.e, x)
+    assert any("cabeça para baixo" in a for a in feito.avisos) and meio(feito.chapas["C1"])[2] == pytest.approx(6.845 - 0.05, abs=1e-6)
+
+
+def test_o_pilar_que_muda_de_perfil_atras_dos_parafusos_e_recusado():
+    """Lance de cima mais leve a partir do piso (4,00 m), com os parafusos de cima a 4,065 m; para baixo, um segundo jogo não deixa a chapa virar."""
+    g = de_mesa()
+    topo_que_sobe(g)
+    g.e.chapas_metalicas[0].contorno = ret(-0.1, 0.1, -0.35, 0.27)
+    g.e.parafusos_metalicos[0].lugares += [(0.123, y, Z - 0.3) for y in (-0.05, 0.05)]
+    d, n = lb.da_montada(g.e, [g.e.chapas_metalicas[0].id]), de_mesa()
+    n.e.pilares[0].lances[1].perfil = "HP 200 × 53,0"
+    assert _recusa(n, d, n.e.pilares[0], n.e.pavimentos[1].vigas[0]) == "o perfil muda dentro da ligação"
+    g.e.pilares[0].lances[1].perfil = "HP 200 × 53,0"
+    with pytest.raises(LigacaoInvalida, match="P1 muda de perfil"):
+        lb.da_montada(g.e, [g.e.chapas_metalicas[0].id])
+
+
+def cruzadas(calco: float, de_cima: str = W310):
+    """Duas barras em cruz, a de cima com o eixo a meia altura de cada uma mais o calço (m)."""
+    n = de_mesa()
+    a = bm.BarraMetalica("B1", inicio=(20.0, 0.0, 2.0), fim=(26.0, 0.0, 2.0), perfil=W310, funcao="Terça")
+    b = bm.BarraMetalica("B2", inicio=(23.0, -3.0, 3.0), fim=(23.0, 3.0, 3.0), perfil=de_cima, funcao="Terça")
+    n.e.barras_metalicas = [a, b]
+    from estructo.geometria.pecas_de_aco import prismas
+    face = max(v[2] for q in prismas(n.e, {a.id}) for v in q.faces[0])
+    z = 3.0 - min(v[2] for q in prismas(n.e, {b.id}) for v in q.faces[0]) + face + calco
+    b.inicio, b.fim = (23.0, -3.0, z), (23.0, 3.0, z)
+    return n, a, b, face
+
+
+def test_dois_perfis_iguais_em_cruz_dao_um_calco_so():
+    n, a, b, face = cruzadas(0.0127)
+    c = ps.ChapaMetalica("C1", origem=(23.0, 0.0, face), u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0), contorno=ret(-0.08, 0.08, -0.08, 0.08), espessura=12.7, posicao=ps.FRENTE)
+    n.e.chapas_metalicas.append(c)
+    n.e.parafusos_metalicos.append(ps.ParafusosMetalicos("PF1", lugares=[(23.0 + x, y, face) for x in (-0.05, 0.05) for y in (-0.05, 0.05)], direcao=(0.0, 0.0, -1.0)))
+    d = lb.da_montada(n.e, [c.id])
+    m, a, b, _face = cruzadas(0.0127)
+    [x] = repetir(m, d, a, b)
+    assert [meio(q) for q in m.e.chapas_metalicas] == [pytest.approx((23.0, 0.0, face + 0.00635), abs=1e-6)] and len(m.e.parafusos_metalicos[0].lugares) == 4
+
+
+def test_so_parafusos_no_proprio_no_ja_esta_la():
+    n, a, b, face = cruzadas(0.0, "W 200 × 15,0")
+    n.e.parafusos_metalicos.append(ps.ParafusosMetalicos("PF1", lugares=[(23.0 + x, y, face) for x in (-0.03, 0.03) for y in (-0.05, 0.05)], direcao=(0.0, 0.0, -1.0)))
+    d = lb.da_montada(n.e, [n.e.parafusos_metalicos[0].id])
+    assert _recusa(n, d, a, b) == "estas peças já têm esta ligação, montada à mão"
+    m, a, b, _face = cruzadas(0.0, "W 200 × 15,0")
+    [x] = repetir(m, d, a, b)
+    assert furos_de(m.e.parafusos_metalicos[0]) == furos_de(n.e.parafusos_metalicos[0])
+
+
+@pytest.mark.parametrize("ponta, cabe", [(-0.62, "continua além"), (-0.59, ""), (0.34, ""), (0.36, "acaba antes")])
+def test_ate_quanto_a_ponta_se_corta_e_se_estica(ponta, cabe):
+    """`ponta`: m da face da chapa, a 139 mm do eixo do pilar, até onde a barra foi lançada. Cabendo, ela acaba na chapa."""
+    def cena(x):
+        m = de_mesa()
+        b = bm.BarraMetalica("B1", inicio=(0.139 + x, 0.0, 2.0), fim=(4.0, 0.0, 2.0), perfil=W310, funcao="Terça")
+        m.e.barras_metalicas = [b]
+        return m, b
+    m, b = cena(0.0)
+    c = ps.ChapaMetalica("C1", origem=(0.123, 0.0, 2.0), u=(0.0, 1.0, 0.0), v=(0.0, 0.0, 1.0), contorno=ret(-0.1, 0.1, -0.17, 0.17), espessura=16.0, posicao=ps.FRENTE)
+    m.e.chapas_metalicas.append(c)
+    m.e.soldas_metalicas.append(ps.SoldaMetalica("S1", principal=b.id, secundarias=[c.id]))
+    m.e.parafusos_metalicos.append(ps.ParafusosMetalicos("PF1", lugares=[(0.123, y, 2.0 + z) for y in (-0.05, 0.05) for z in (-0.1, 0.1)], direcao=(-1.0, 0.0, 0.0)))
+    d = lb.da_montada(m.e, [c.id])
+    n, b = cena(ponta)
+    if cabe:
+        assert cabe in _recusa(n, d, n.e.pilares[0], b)
+    else:
+        repetir(n, d, n.e.pilares[0], b)
+        assert caixa(n, b)[0] == pytest.approx(0.139, abs=1e-5)
+
+
 # --- numa peça só -----------------------------------------------------------------------------------------------------
 def test_no_meio_da_peca_a_posicao_se_escolhe():
     g = de_mesa()
@@ -292,13 +451,15 @@ def test_modelo_estragado_e_recusa(g):
     n = de_mesa()
     ids = [n.e.pilares[0].id, n.e.pavimentos[1].vigas[0].id]
     for estraga in (lambda m: m.pop("pecas"), lambda m: m["pecas"][0].update(o="x"), lambda m: m["chapas"]["C1"].pop("u"), lambda m: m["chapas"]["C1"].update(espessura=0.0),
-                    lambda m: m["parafusos"]["PF1"].update(diametro="5 mm"), lambda m: m["soldas"]["S1"].update(principal="C7")):
+                    lambda m: m["parafusos"]["PF1"].update(diametro="5 mm"), lambda m: m.update(lugar=[]), lambda m: m["parafusos"]["PF1"].update(classe=3),
+                    lambda m: m["chapas"]["C1"].update(espessura=math.inf), lambda m: m["pecas"][0].update(perfil=["x"]), lambda m: m["soldas"]["S1"].update(principal="C7")):
         m = copy.deepcopy(d.parametros["modelo"])
         estraga(m)
         with pytest.raises(lgm.LigacaoInvalida):
             gl.gerar(n.e, lgm.LigacaoMetalica("LM1", lgm.MONTADA, ids, {"modelo": m}))
         e = copy.deepcopy(d)
         e.parametros = {"modelo": m}
+        assert bi.descrever(e)
         assert isinstance(lb.montadas(n.e, bl.Biblioteca([e, d]), ids), list)
     with pytest.raises(lgm.LigacaoInvalida):
         lgm.conferir(lgm.MONTADA, {"modelo": "x"})

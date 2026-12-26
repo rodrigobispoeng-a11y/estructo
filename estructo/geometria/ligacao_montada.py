@@ -34,6 +34,7 @@ ALCANCE = 0.30                   # m, para saber se a ponta do perfil encosta em
 LONGE = 1.50                     # m, das chapas ao nó
 MAXIMO = 10                      # perfis
 FORMA = "os perfis não se encontram como no modelo guardado"
+CONTINUA = "o perfil continua além do ponto em que o do modelo guardado acaba"
 
 
 # --- os perfis em retas -------------------------------------------------------------------------------------------------
@@ -66,6 +67,10 @@ class Reta:
     def em(self, s: float):
         """O prisma nesta altura do eixo, ou o mais próximo dela."""
         return min(self.trechos, key=lambda t: max(t[0] - s, s - t[1], 0.0))[2]
+
+    def entre(self, a: float, b: float) -> set[str]:
+        """Os perfis deste trecho do eixo: o pilar pode mudar de um lance para o outro."""
+        return {q.nome for s0, s1, q in self.trechos if min(s1, b) - max(s0, a) > IGUAL} or {self.em((a + b) / 2).nome}
 
     def perfis(self) -> set[str]:
         return {t[2].nome for t in self.trechos}
@@ -187,6 +192,8 @@ def modelo(edificio, ids) -> tuple[list[str], dict]:
         pontas = [(lado, s, _barrada(cortada, s, lado, outros)) for lado, s in ((-1, cortada.s0), (1, cortada.s1)) if a <= s <= b]
         presos = (np.array(_presos(r, cortada) or nuvem, float) - cortada.o) @ cortada.a          # o que tem de achar perfil atrás
         faixa = sorted(min(max(float(x), cortada.s0), cortada.s1) for x in (presos.min(), presos.max()))
+        if len(cortada.entre(*faixa)) > 1:
+            raise LigacaoInvalida(f"{obra.nome(cortada.id)} muda de perfil dentro da ligação")
         dados.append((cortada, inteira, faixa, pontas))
 
     def ordem(x):
@@ -336,6 +343,7 @@ def _giros() -> list[np.ndarray]:
 
 
 GIROS = _giros()
+_GIROS = np.array(GIROS)
 
 
 def _confere(m: dict, c: Lugar, r: Reta) -> tuple[str, list]:
@@ -359,7 +367,7 @@ def _confere(m: dict, c: Lugar, r: Reta) -> tuple[str, list]:
         t, fim = r.s(c.p(p)), r.s1 if fora > 0 else r.s0
         sobra = (fim - t) * fora
         if sobra > APARA:
-            return "o perfil continua além do ponto em que o do modelo guardado acaba", []
+            return CONTINUA, []
         if sobra < -gl.ALEM:
             return "o perfil acaba antes da ligação", []
         if fora > 0:
@@ -370,17 +378,54 @@ def _confere(m: dict, c: Lugar, r: Reta) -> tuple[str, list]:
             cortes.append((r.id, r.p(t), r.p(max(fim * fora, t * fora) * fora + 0.005 * fora), c.v(n)))
     if r.s0 > pede[0] + IGUAL or r.s1 < pede[1] - IGUAL:
         return "o perfil acaba antes da ligação", []
+    if r.entre(*pede) != {m["perfil"]}:
+        return "o perfil muda dentro da ligação", []
     return "", cortes
 
 
-def lugares(modelo: dict, retas: list[Reta], ponta: str = lm.AUTOMATICO, posicao: float | None = None) -> tuple[list[Lugar], str, float | None]:
-    """(cada lugar em que o modelo cabe nestes perfis, o motivo de não caber em nenhum, a posição adotada no meio da peça, em m)."""
+def _que_se_encontram(retas, m0: dict, m1: dict):
+    """[(r, w, nó)] dos pares com os perfis e o ângulo das duas primeiras peças do modelo, perto um do outro. Com o edifício inteiro escolhido, os pares são
+    dezenas de milhares: a conta é de uma vez para todos."""
+    rs, ws = [r for r in retas if m0["perfil"] in r.perfis()], [r for r in retas if m1["perfil"] in r.perfis()]
+    if not rs or not ws:
+        return
+    seno = float(np.linalg.norm(np.cross(np.array(m0["R"][0], float), np.array(m1["R"][0], float))))
+    A, O = np.array([w.a for w in ws]), np.array([w.o for w in ws])
+    S0, S1 = np.array([w.s0 for w in ws]), np.array([w.s1 for w in ws])
+    for r in rs:
+        n, d = np.cross(r.a, A), O - r.o
+        nn = (n * n).sum(1)
+        torto = nn > 0.05 ** 2
+        s = np.where(torto, (np.cross(d, A) * n).sum(1) / np.where(torto, nn, 1.0), 0.0)
+        no = r.o + s[:, None] * r.a
+        sw = ((no - O) * A).sum(1)
+        perto = (s > r.s0 - LONGE) & (s < r.s1 + LONGE) & (sw > S0 - LONGE) & (sw < S1 + LONGE) & (np.linalg.norm(no - O - sw[:, None] * A, axis=1) <= LONGE)
+        fora = np.linalg.norm(np.cross(d, r.a), axis=1) <= LONGE                  # as de mesma direção
+        for k in np.flatnonzero((np.abs(np.sqrt(nn) - seno) <= 2 * GIRO) & np.where(torto, perto, fora)):
+            w = ws[k]
+            o = _no(r, w) if w is not r else None
+            if o is not None and all(x.s0 - LONGE <= x.s(o) <= x.s1 + LONGE for x in (r, w)):
+                yield r, w, o
+
+
+def _giros_que_servem(m: dict, o, E, w: Reta) -> list[tuple[int, np.ndarray]]:
+    """Dos 16, os que põem o eixo da segunda peça do modelo no eixo de `w`: poucos passam, e os outros nem se conferem."""
+    M = E @ _GIROS
+    fora = np.linalg.norm(np.cross(M @ np.array(m["R"][0], float), w.a), axis=1) > GIRO
+    fora |= np.linalg.norm(np.cross(o + M @ np.array(m["o"], float) - w.o, w.a), axis=1) > IGUAL
+    return [(k, GIROS[k]) for k in np.flatnonzero(~fora)]
+
+
+def lugares(modelo: dict, retas: list[Reta], ponta: str = lm.AUTOMATICO, posicao: float | None = None,
+            prefere=None, basta_um: bool = False) -> tuple[list[Lugar], str, float | None]:
+    """(cada lugar em que o modelo cabe nestes perfis, o motivo de não caber em nenhum, a posição adotada no meio da peça, em m). `prefere`: a nota de um
+    lugar, a menor primeiro, antes da regra de ficar de pé e sem espelho."""
     pecas, motivos, achados = modelo["pecas"], [], {}
     primeiro = pecas[0]["perfil"]
     adotada = None
 
-    def tentar(o, E, escolhidas, giros=GIROS) -> None:
-        for k, g in enumerate(giros):
+    def tentar(o, E, escolhidas, giros=None) -> None:
+        for k, g in enumerate(GIROS) if giros is None else giros:
             c = Lugar(E @ g, o, list(escolhidas))
             c.de_pe = float((c.M @ np.array(modelo["acima"], float))[2])
             falhou, cortes = "", []
@@ -402,28 +447,32 @@ def lugares(modelo: dict, retas: list[Reta], ponta: str = lm.AUTOMATICO, posicao
                     c.retas.append(achada[0])
                     cortes += achada[1]
             if falhou:
-                motivos.append((conferidas, falhou != FORMA, falhou))
+                motivos.append((conferidas, falhou != FORMA, falhou != CONTINUA, falhou))
                 continue
             c.cortes = cortes
-            chave = (frozenset(id(r) for r in c.retas), *np.round(o, 2).tolist())
-            nota = (-round(c.de_pe, 3), np.linalg.det(c.M) < 0, k)
+            # os mesmos trechos só se encontram num lugar, visto do eixo de um ou de outro
+            chave = (frozenset(id(r) for r in c.retas), *(np.round(o, 2).tolist() if modelo["lugar"] != ENCONTRO else ()))
+            nota = (prefere(c) if prefere is not None else (), -round(c.de_pe, 3), np.linalg.det(c.M) < 0, k)
             if chave not in achados or nota < achados[chave][0]:
                 achados[chave] = nota, c
     if modelo["lugar"] == ENCONTRO:
-        for r in retas:
-            for w in retas:
-                if r is w or primeiro not in r.perfis() or pecas[1]["perfil"] not in w.perfis():
-                    continue
-                o = _no(r, w)
-                if o is not None and all(x.s0 - LONGE <= x.s(o) <= x.s1 + LONGE for x in (r, w)) and np.linalg.norm(np.cross(o - w.o, w.a)) <= LONGE:
-                    tentar(o, _eixos(r, r.s(o), w), (r, w))
+        pares = [(o, _eixos(r, r.s(o), w), (r, w)) for r, w, o in _que_se_encontram(retas, *pecas[:2])]
+        for o, E, dois in pares:
+            servem = _giros_que_servem(pecas[1], o, E, dois[1])
+            if servem:
+                tentar(o, E, dois, servem)
+            if basta_um and achados:
+                break
+        if not achados:                                      # para dizer o motivo
+            for par in pares[:4]:
+                tentar(*par)
     else:
         for linha in _linhas([r for r in retas if primeiro in r.perfis()]):
             a, inicio = linha[0].a, linha[0].p(linha[0].s0)
             if modelo["lugar"] == PONTA:
                 for nome, r, s, fora in ((lm.NO_INICIO, linha[0], linha[0].s0, -1), (lm.NO_FIM, linha[-1], linha[-1].s1, 1)):
                     if ponta in (lm.AUTOMATICO, nome):
-                        tentar(r.p(s), r.R, (r,), [g for g in GIROS if g[0, 0] * modelo["ao_longo"] * fora > 0])
+                        tentar(r.p(s), r.R, (r,), [(k, g) for k, g in enumerate(GIROS) if g[0, 0] * modelo["ao_longo"] * fora > 0])
                 continue
             r = max(linha, key=lambda x: x.s1 - x.s0)
             if posicao is None:
@@ -434,12 +483,14 @@ def lugares(modelo: dict, retas: list[Reta], ponta: str = lm.AUTOMATICO, posicao
                 r = min(linha, key=lambda x, o=o: max(x.s0 - x.s(o), x.s(o) - x.s1, 0.0))
             tentar(o, r.R, (r,))
     saida = [x for _k, x in sorted(achados.items(), key=lambda t: t[1][0])]
+    if any(c.de_pe > -0.5 for _n, c in saida):               # de cabeça para baixo, só quando não cabe de outro jeito em lugar nenhum
+        saida = [x for x in saida if x[1].de_pe > -0.5]
     if modelo["lugar"] == PONTA and ponta == lm.AUTOMATICO:       # uma por linha: a que fica de pé
         por_linha: dict[tuple, tuple] = {}
         for nota, c in saida:
             por_linha.setdefault(_chave_da_linha(c.retas[0]), (nota, c))
         saida = list(por_linha.values())
-    motivo = max(motivos, default=(0, False, FORMA))[2]            # o do jeito que mais chegou perto de caber
+    motivo = max(motivos, default=(FORMA,))[-1]            # o do jeito que mais chegou perto de caber
     lista = sorted((c for _n, c in saida), key=lambda c: (round(float(c.o[2]), 3), *np.round(c.o[:2], 3).tolist()))
     return lista, "" if lista else motivo, adotada
 
@@ -463,7 +514,7 @@ def _conferido(funcao):
     def outra(*args, **k):
         try:
             return funcao(*args, **k)
-        except (KeyError, IndexError, TypeError, ValueError, AttributeError) as erro:
+        except (KeyError, IndexError, TypeError, ValueError, OverflowError, AttributeError) as erro:
             if isinstance(erro, LigacaoInvalida):
                 raise
             raise LigacaoInvalida("o modelo guardado não se lê") from erro
@@ -479,60 +530,141 @@ def fazer(obra, v: dict, f) -> None:
     ha = {n for r in retas for n in r.perfis()}
     if faltam := list(dict.fromkeys(p["perfil"] for p in m["pecas"] if p["perfil"] not in ha)):
         raise LigacaoInvalida(f"falta escolher {' e '.join(faltam)}")
-    achados, motivo, adotada = lugares(m, retas, v["ponta"], None if v["posicao"] is None else v["posicao"] / 1000.0)
+    achados, motivo, adotada = lugares(m, retas, v["ponta"], None if v["posicao"] is None else v["posicao"] / 1000.0, _como_estava(obra, m))
     if not achados:
         raise LigacaoInvalida(motivo)
     if adotada is not None:
         f.auto["posicao"] = 1000 * adotada
-    livres = [c for c in achados if not _ja_esta(obra, m, c)]
-    if not livres:
+    feitos = []
+    for c in achados:
+        if _por(obra, m, c, gl._numero(len(feitos)), f):  # noqa: SLF001
+            feitos.append(c)
+    if not feitos:
         raise LigacaoInvalida("estas peças já têm esta ligação, montada à mão")
-    for k, c in enumerate(livres):
-        _por(obra, m, c, gl._numero(k), f)  # noqa: SLF001
-    if min(c.de_pe for c in livres) < -0.5:
+    if min(c.de_pe for c in feitos) < -0.5:
         f.avisar("O detalhe fica de cabeça para baixo em relação ao modelo guardado.")
-    f.vista = _vista(f, m, livres[0])
+    f.vista = _vista(f, m, feitos[0])
 
 
-def _ja_esta(obra, m: dict, c: Lugar) -> bool:
-    """Se alguma chapa do modelo cairia em cima de outra igual: o nó de onde ele saiu, ou outro montado do mesmo jeito."""
-    minhas = set(obra.x.criadas.values())
-    outras = [(np.mean([q.ponto(*p) for p in q.contorno], axis=0), q.espessura) for q in obra.e.chapas_metalicas if q.id not in minhas]
-    for x in m["chapas"].values() if outras else ():
-        a, b = np.mean([p for p in x["contorno"]], axis=0)
-        centro = c.p(np.array(x["o"]) + a * np.array(x["u"]) + b * np.array(x["v"]))
-        if any(abs(t - x["espessura"]) < 0.05 and np.linalg.norm(centro - q) < 0.002 for q, t in outras):
-            return True
-    return False
-
-
-def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> None:
+def _pecas(m: dict, c: Lugar, sufixo: str = "") -> tuple[dict, dict]:
+    """(as chapas, os grupos de parafusos) do modelo neste lugar."""
     espelhado = np.linalg.det(c.M) < 0
+    chapas, grupos = {}, {}
     for nome, x in m["chapas"].items():
         posicao = {ps.FRENTE: ps.ATRAS, ps.ATRAS: ps.FRENTE}.get(x["posicao"], x["posicao"]) if espelhado else x["posicao"]
-        chapa = ps.ChapaMetalica(nome + sufixo, origem=gl._t(c.p(x["o"])), u=gl._t(c.v(x["u"])), v=gl._t(c.v(x["v"])), contorno=[tuple(p) for p in x["contorno"]],  # noqa: SLF001
-                                 espessura=x["espessura"], aco=x["aco"], furos=[tuple(q) for q in x["furos"]], posicao=posicao)
-        f.chapas[nome + sufixo] = _sem_erros(chapa, ps._erros_da_chapa)  # noqa: SLF001
+        chapas[nome] = ps.ChapaMetalica(nome + sufixo, origem=gl._t(c.p(x["o"])), u=gl._t(c.v(x["u"])), v=gl._t(c.v(x["v"])),  # noqa: SLF001
+                                        contorno=[tuple(p) for p in x["contorno"]], espessura=x["espessura"], aco=_texto(x["aco"]),
+                                        furos=[tuple(q) for q in x["furos"]], posicao=posicao)
     for nome, x in m["parafusos"].items():
-        grupo = ps.ParafusosMetalicos(nome + sufixo, lugares=[gl._t(c.p(p)) for p in x["lugares"]], direcao=gl._t(c.v(x["direcao"])),  # noqa: SLF001
-                                      **{k: x[k] for k in ("diametro", "comprimento", "classe", "tipo", "embutimento", "graute")})
+        grupos[nome] = ps.ParafusosMetalicos(nome + sufixo, lugares=[gl._t(c.p(p)) for p in x["lugares"]], direcao=gl._t(c.v(x["direcao"])),  # noqa: SLF001
+                                             classe=_texto(x["classe"]), **{k: x[k] for k in ("diametro", "tipo")},
+                                             comprimento=x["comprimento"] and _texto(x["comprimento"]),
+                                             **{k: _medida(x[k]) for k in ("embutimento", "graute")})
+    return chapas, grupos
+
+
+def _texto(x) -> str:
+    if not isinstance(x, str) or not x.strip():
+        raise ValueError(x)
+    return x
+
+
+def _medida(x) -> float:
+    if isinstance(x, bool) or not isinstance(x, (int, float)) or not 0.0 <= x <= 10000.0:
+        raise ValueError(x)
+    return x
+
+
+def _cantos(chapa) -> np.ndarray:
+    return np.array([chapa.ponto(x, y, z) for x, y in chapa.contorno for z in chapa.faixa], float)
+
+
+def _longe(a: np.ndarray, b: np.ndarray) -> float:
+    """O maior afastamento entre duas nuvens de pontos, na ordem que for."""
+    d = np.linalg.norm(a[:, None] - b[None], axis=2)
+    return float(max(d.min(0).max(), d.min(1).max()))
+
+
+def _como_estava(obra, m: dict):
+    """A que se refaz fica do lado em que está: depois de espelhada com o edifício, o jeito sem espelho também caberia. None na ligação nova."""
+    antigas = {o.id: o for campo in ps.CAMPOS[:2] for o in (*getattr(obra.e, campo), *getattr(obra.e, "saem", {}).get(campo, ()))}
+    grupos = []
+    for k in range(len(obra.x.criadas)):
+        dela = {n: antigas[i] for n in (*m["chapas"], *m["parafusos"]) if (i := obra.x.criadas.get(n + gl._numero(k))) in antigas}  # noqa: SLF001
+        if not dela:
+            break
+        grupos.append(dela)
+    if not grupos:
+        return None
+
+    def nuvem(pecas: dict) -> np.ndarray:
+        return np.concatenate([_cantos(o) if isinstance(o, ps.ChapaMetalica) else np.array(o.lugares, float) for o in pecas.values()])
+
+    def nota(c: Lugar) -> tuple:
+        chapas, parafusos = _pecas(m, c)
+        novas, achadas = {**chapas, **parafusos}, []
+        for dela in grupos:
+            a, b = nuvem({n: novas[n] for n in dela}), nuvem(dela)
+            igual = _longe(a - a.mean(0), b - b.mean(0)) <= 0.01
+            lado = all(ps.escalar(_para_fora(novas[n]), _para_fora(o)) > -0.5 for n, o in dela.items() if isinstance(o, ps.ChapaMetalica))
+            if igual and lado:
+                achadas.append((0, round(float(np.linalg.norm(a.mean(0) - b.mean(0))), 3)))
+        return min(achadas, default=(1, 0.0))
+    return nota
+
+
+def _para_fora(chapa) -> tuple:
+    """Para onde a chapa engrossa; zero na centrada."""
+    z = sum(chapa.faixa)
+    return tuple(math.copysign(1.0, z) * n if abs(z) > 1e-9 else 0.0 for n in chapa.normal)
+
+
+def _igual_a(chapa, outras):
+    """A chapa que já está neste mesmo lugar."""
+    meus = _cantos(chapa)
+    for q in outras:
+        if abs(q.espessura - chapa.espessura) < 0.05 and math.dist(q.origem, chapa.origem) < 10.0:
+            seus = _cantos(q)
+            if np.linalg.norm(meus.mean(0) - seus.mean(0)) < 0.05 and _longe(meus, seus) < 0.002:
+                return q
+    return None
+
+
+def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
+    """Põe em `f` o que falta da ligação neste lugar; False quando ela já está inteira aqui. A chapa que outra ligação já pôs no mesmo lugar, como o
+    enrijecedor do pilar comum às vigas dos dois lados, serve às duas (D-3546)."""
+    chapas, grupos = _pecas(m, c, sufixo)
+    minhas = set(obra.x.criadas.values())
+    la = [q for q in obra.e.chapas_metalicas if q.id not in minhas]
+    nomes, comuns = {}, set()
+    for nome, chapa in chapas.items():
+        _sem_erros(chapa, ps._erros_da_chapa)  # noqa: SLF001
+        q = _igual_a(chapa, la)
+        n = q.id if q is not None else next((k for k, w in f.chapas.items() if _igual_a(chapa, [w]) is not None), None)
+        nomes[nome] = nome + sufixo if n is None else n
+        if n is not None:
+            comuns.add(nome)
+    for grupo in grupos.values():
         _sem_erros(grupo, ps._erros_dos_parafusos)  # noqa: SLF001
-        if not grupo.chumbador:                              # as chapas dos dois lados da alma usam os mesmos parafusos
-            grupo.lugares = [gl._t(p) for p in gl._a_furar(obra, f, grupo.lugares, grupo.direcao)]  # noqa: SLF001
-        if grupo.lugares:
-            f.parafusos[nome + sufixo] = grupo
+        grupo.lugares = [gl._t(p) for p in gl._a_furar(obra, f, grupo.lugares, grupo.direcao)]  # noqa: SLF001
+    if len(comuns) == len(chapas) and (chapas or not any(g.lugares for g in grupos.values())):
+        return False
+    f.chapas.update({nome + sufixo: chapa for nome, chapa in chapas.items() if nome not in comuns})
+    f.parafusos.update({nome + sufixo: grupo for nome, grupo in grupos.items() if grupo.lugares})
 
     def peca(nome: str) -> str:
         if nome[0] == "p":
             return c.retas[int(nome[1:])].id
-        if nome not in m["chapas"]:
+        if nome not in nomes:
             raise LigacaoInvalida("o modelo guardado não se lê")
-        return nome + sufixo
+        return nomes[nome]
     for nome, x in m["soldas"].items():
-        principal = peca(x["principal"])
-        outras = [i for i in dict.fromkeys(map(peca, x["secundarias"])) if i != principal]
-        if outras:
-            f.soldas[nome + sufixo] = _sem_erros(ps.SoldaMetalica(nome + sufixo, principal=principal, secundarias=outras,
+        principal, secundarias = x["principal"], list(x["secundarias"])
+        if principal[0] == "p" or principal in comuns:       # a chapa comum já está soldada no perfil
+            secundarias = [i for i in secundarias if i not in comuns]
+        outras = [i for i in dict.fromkeys(map(peca, secundarias)) if i != peca(principal)]
+        if outras and not (principal in comuns and all(i[0] == "p" for i in secundarias)):
+            f.soldas[nome + sufixo] = _sem_erros(ps.SoldaMetalica(nome + sufixo, principal=peca(principal), secundarias=outras,
                                                                   **{k: x[k] for k in ("uniao", "tipo", "perna", "lados", "eletrodo")}), ps._erros_da_solda)  # noqa: SLF001
     for ident, a, b, n in c.cortes:
         f.cortar(ident, a, b, n)
@@ -541,6 +673,7 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> None:
         if float(c.v(m["pecas"][k]["R"][2]) @ r.R[:, 2]) < 0:
             v0, v1 = -v1, -v0
         f.recortes.append((r.id, gl._t(c.p(a)), gl._t(c.p(b)), v0, v1))  # noqa: SLF001
+    return True
 
 
 def _sem_erros(x, erros):
@@ -574,12 +707,12 @@ def _vista(f, m: dict, c: Lugar):
 
 # --- que ligações a escolha dá ------------------------------------------------------------------------------------------
 @_conferido
-def que_formam(edificio, ids, v: dict, so_os_que_cabem: bool = False) -> list[tuple[list[str], dict]]:
+def que_formam(edificio, ids, v: dict, basta_um: bool = False) -> list[tuple[list[str], dict]]:
     """[(peças, o que muda nos parâmetros)] de cada lugar em que o modelo cabe entre os perfis escolhidos. Sem lugar nenhum e com a conta certa de perfis, a
-    própria escolha, para quem gera dizer o motivo."""
+    própria escolha, para quem gera dizer o motivo. `basta_um`: para saber só se o modelo cabe em algum."""
     m, retas, servem = v.get("modelo"), [], []
     if not m:
-        return [(list(ids), {})] if ids and not so_os_que_cabem else []
+        return [(list(ids), {})] if ids and not basta_um else []
     with gl.muitas(edificio, len(ids)):
         for i in ids:
             try:
@@ -598,9 +731,9 @@ def que_formam(edificio, ids, v: dict, so_os_que_cabem: bool = False) -> list[tu
     else:
         posicao = v.get("posicao")
         vistos: dict[frozenset, list[str]] = {}
-        for c in lugares(m, retas, v.get("ponta", lm.AUTOMATICO), None if posicao is None else posicao / 1000.0)[0]:
+        for c in lugares(m, retas, v.get("ponta", lm.AUTOMATICO), None if posicao is None else posicao / 1000.0, basta_um=basta_um)[0]:
             vistos.setdefault(frozenset(c.ids), c.ids)
         novas = [(x, {}) for x in vistos.values()]
-    if novas or so_os_que_cabem or not ids or len(ids) > len(m["pecas"]):
+    if novas or basta_um or not ids or len(ids) > len(m["pecas"]):
         return novas
     return [(list(ids), {})]

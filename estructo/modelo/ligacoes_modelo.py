@@ -264,7 +264,8 @@ def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:
 
 def valendo(tipo: str, valores: dict) -> set[str]:
     if tipo == MONTADA:                                      # só na de uma peça há o que dizer do lugar
-        return {{"ponta": "ponta", "meio": "posicao"}.get((valores.get(MODELO) or {}).get("lugar"), "")} - {""}
+        lugar = (valores.get(MODELO) or {}).get("lugar")
+        return {"ponta"} if lugar == "ponta" else {"posicao"} if lugar == "meio" else set()
     return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se)}
 
 
@@ -434,6 +435,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
 def _acumulador(edificio, refeitas=()):
     """Cópia para gerar uma ligação depois da outra, sem as peças antigas das que se refazem: o parafuso que vai sair não dispensa o da ligação vizinha."""
     novo, saem = copy.copy(edificio), {i for x in refeitas for i in x.criadas.values()}
+    novo.saem = {campo: [o for o in getattr(edificio, campo) if o.id in saem] for campo in ps.CAMPOS}      # a montada à mão olha de que lado estava (AS.3b)
     for campo in ps.CAMPOS:
         setattr(novo, campo, [o for o in getattr(edificio, campo) if o.id not in saem])
     return novo
@@ -459,19 +461,21 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
     contas = {t: len(lista) for t, lista in listas.items()}
     n = len(existentes)
     criados, alterados, apagados = [], [], []
+    ids: dict[str, str] = {}                                         # a solda pode pegar a chapa que a ligação ao lado pôs (AS.3b)
     for x, feito in pares:
         novas: dict[str, str] = {}
         objetos = list(feito.objetos().items()) if feito is not None else []
         for chave, o in objetos:
             velha = antigas.get(x.criadas.get(chave, ""))
             if velha is not None and velha[0] == type(o).__name__:
+                ids[o.id] = velha[2].id
                 o.id, o.revisao = velha[2].id, velha[2].revisao
             novas[chave] = o.id
         for chave, o in objetos:
             t = type(o).__name__
             o.nome = f"{x.nome}.{chave}"
             if isinstance(o, ps.SoldaMetalica):
-                o.principal, o.secundarias = novas.get(o.principal, o.principal), [novas.get(i, i) for i in o.secundarias]
+                o.principal, *o.secundarias = [novas.get(i) or ids.get(i, i) for i in (o.principal, *o.secundarias)]
             velha = antigas.get(o.id)
             if velha is not None and isinstance(o, ps.SoldaMetalica):
                 o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
@@ -507,7 +511,8 @@ def ajustar_ligacoes(edificio, dif):
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
     podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
-    mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
+    mudaram |= {x.pecas[0 if x.tipo == MONTADA else 1] for x in podem if (x.tipo in DE_PONTA or x.tipo == MONTADA and len(x.pecas) > 1)
+                and mudaram.intersection(x.pecas)}
     alvo = [x for x in podem if mudaram.intersection(x.pecas)]
     if not alvo:
         return dif

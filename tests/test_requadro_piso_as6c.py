@@ -465,3 +465,28 @@ def test_perfil_mais_alto_que_a_viga_de_apoio_recusa():
     _p, e = _mezanino()
     c = _por(e, cj.PISO, [*CANTOS, *LARGA], perfil_requadro="W 310 × 32,7")
     assert not _barras(e, c) and any("mais baixa que as barras" in a for a in _resolvido(e, c).avisos)
+
+
+def test_poste_que_passa_pelo_piso_barra_e_o_que_acaba_nele_nao():
+    """O poste com a face rente à abertura tem o eixo no eixo do requadro."""
+    for topo, sobram in ((COTA + 3.0, 3), (COTA - 0.148 / 2, 6)):
+        _p, e = _mezanino()
+        cm.aplicar(e, cm.criar(e, bm.BarraMetalica("Q1", inicio=(0.95, 1.05, 0.0), fim=(0.95, 1.05, topo), perfil="W 150 × 13,0")))
+        c = _por(e, cj.PISO, [*CANTOS, *LARGA])
+        assert len(_barras(e, c)) == sobram and any("esbarra em Q1" in a for a in _resolvido(e, c).avisos) == (sobram == 3)
+
+
+def test_barra_deitada_no_lugar_do_requadro_barra():
+    _p, e = _mezanino()
+    cm.aplicar(e, cm.criar(e, bm.BarraMetalica("Q1", inicio=(0.0, 1.05, COTA - 0.074), fim=(0.7, 1.05, COTA - 0.074), perfil="W 150 × 13,0")))
+    c = _por(e, cj.PISO, [*CANTOS, *LARGA])
+    assert len(_barras(e, c)) == 3 and any("esbarra em Q1" in a for a in _resolvido(e, c).avisos)
+
+
+@pytest.mark.parametrize("y", [1.5, 1.65, 1.75, 1.9, 2.3])
+def test_a_divisa_dos_pisos_nao_depende_do_arredondamento(y):
+    _p, e = _mezanino()
+    _por(e, cj.PISO, [*_abertura(0.0, 0.0, 6.0, y), *_abertura(1.0, y - 0.8, 3.2, y)])
+    dois = _por(e, cj.PISO, [*_abertura(0.0, y, 6.0, 4.0), *_abertura(1.0, y, 3.2, y + 0.8)])
+    # as duas barras ao longo do vão do lado da divisa são as do primeiro
+    assert len(_barras(e, dois)) == 4 and not _resolvido(e, dois).avisos

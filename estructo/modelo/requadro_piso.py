@@ -16,6 +16,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import macros_piso as mp
 
+DEITADA = 0.30                   # m do eixo de uma barra por cima da outra para já não ser só a ponta que chega
 NA_FACE = 0.010                  # m, entre as mesas da travessa e da viga vizinha
 DA_LIGACAO = 0.020               # m além da mesa do apoio em que a da barra pode estar recortada: ali não vai parafuso do piso
 LONGE_DA_BORDA = 35.0            # mm, do chumbador à borda da placa
@@ -120,7 +121,7 @@ def por(s, v: dict, todas: list, obstaculos) -> None:
 
 
 def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, object, tuple]]:
-    """[(nome, contorno em (s, t), pontas do eixo)] do que ocupa os `altura` metros embaixo da face de cima das vigas. As pontas, só da barra solta:
+    """[(nome, contorno em (s, t), pontas do eixo)] do que ocupa os `altura` metros embaixo da face de cima das vigas. As pontas nessa altura, só da barra solta:
     a que termina no eixo de uma barra do requadro se liga nela. A barra conta inteira, sem os cortes das ligações, que mudam com a macro."""
     from shapely.geometry import LineString, Point, Polygon
 
@@ -142,8 +143,11 @@ def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, objec
         k = mp._na_espessura(a, f, z0 - alt / 2 * deitada + 0.001, z1 + alt / 2 * deitada - 0.001)  # noqa: SLF001
         if len(k) == 2:
             q = [s.local(x) for x in k]
+            if deitada > 0.02 and deitada < 0.9998:                  # a inclinada ocupa mais, em planta, que o trecho do eixo dela
+                rumo, a_mais = np.subtract(q[1], q[0]) / math.dist(*q), alt / 2 * math.sqrt(1 - deitada ** 2)
+                q = [tuple(q[0] - a_mais * rumo), tuple(q[1] + a_mais * rumo)]
             forma = LineString(q).buffer(larg / 2, cap_style=2) if math.dist(*q) > 0.01 else Point(q[0]).buffer(max(larg, alt) / 2, cap_style=3)
-            saida.append((b.nome, forma, (s.local(a), s.local(f))))
+            saida.append((b.nome, forma, tuple(s.local(x) for x in (a, f) if z0 - 0.02 <= x[2] <= z1 + 0.02)))
     return saida
 
 
@@ -179,6 +183,10 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
         conta[(k, letra)] = conta.get((k, letra), 0) + 1
         return f"A{k}{letra}{conta[(k, letra)]}"
 
+    def chega(q, pontas, eixo) -> bool:
+        """A barra que termina no eixo desta, e não a que está deitada nele."""
+        return any(eixo.distance(Point(x)) < 0.02 for x in pontas) and q.intersection(eixo).length < DEITADA
+
     def vaga(k: int, s0, s1, t0, t1, a, b) -> None:
         """Recusa a barra de eixo `a` a `b` cuja mesa, entre as dos apoios, não tem lugar."""
         caixa = box(s0, t0, s1, t1).buffer(-0.001)
@@ -187,7 +195,7 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
         outra = next((n for n, q in ocupado if q.intersects(caixa)), None)
         if outra:
             raise _NaoCabe(f"ele esbarra no da abertura {outra}; junte as duas ou afaste-as")
-        choque = next((n for n, q, pontas in embaixo if q.intersects(caixa) and not any(LineString([a, b]).distance(Point(x)) < 0.02 for x in pontas)), None)
+        choque = next((n for n, q, pontas in embaixo if q.intersects(caixa) and not chega(q, pontas, LineString([a, b]))), None)
         if choque:
             raise _NaoCabe(f"ele esbarra em {choque}")
     for k, lado, borda, y0, y1 in bordas:
@@ -207,7 +215,7 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
                 for tb, s0, s1, meia, quem in ao_longo:              # a viga que já corre rente à abertura serve
                     fora = sinal * (tb - lateral)
                     minimo = meia - 0.001 if isinstance(quem, BarraDoRequadro) else -meia
-                    if minimo <= fora <= mp.RECORTE + meia and s0 <= eixo - larg / 2 and s1 >= eixo + larg / 2:
+                    if minimo - 1e-6 <= fora <= mp.RECORTE + meia and s0 <= eixo - larg / 2 and s1 >= eixo + larg / 2:
                         perto.append((fora, tb, quem))
                 if perto:
                     _fora, tb, quem = min(perto, key=lambda x: x[0])

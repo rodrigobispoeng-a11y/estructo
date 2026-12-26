@@ -9,6 +9,7 @@ import json
 import math
 from dataclasses import asdict, dataclass, field, fields, replace
 
+from estructo.aco import parafuso_telha as pt
 from estructo.cargas import arrasto
 from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
@@ -40,6 +41,7 @@ REDONDAS = (CILINDRO, CUPULA)
 ABERTAS = (BARRA, RETICULADO, TORRE)                                      # só forças, sem pressão em superfície
 
 FRENTE, FUNDOS, ESQUERDA, DIREITA, TELHADO = "Frente", "Fundos", "Lateral esquerda", "Lateral direita", "Telhado"
+TELHAS = {f"{p.nome}, {v.nome}": (p, v) for p in pt.pr.PRODUTOS.values() if p.linha in (pt.pr.TELHA, pt.pr.TERMICA) for v in p.variantes}
 FACES = (FRENTE, FUNDOS, ESQUERDA, DIREITA)
 FACES_DA_SERRA = "Faces do telhado em serra"                               # as verticais ou a 60°, onde ficam os caixilhos
 BARLAVENTO = {0: FRENTE, 180: FUNDOS, 90: ESQUERDA, 270: DIREITA}
@@ -125,6 +127,17 @@ class DadosVento:
     cpi_max: float = 0.2
     cpi_min: float = -0.3
     ct: float = 0.04
+    # telha e parafusos (VN.9, D-4093): vale para a aba «Telhas e fixações»
+    telha: str = "Trapezoidal 40/980, 0,50 mm"      # uma de TELHAS, ou "" para não calcular
+    parafusos: int = pt.pr.POR_TELHA                # por telha em cada apoio
+    entre_longarinas: float = 1.8
+    vaos_telha: int = 2                             # seguidos, por telha
+    balanco_telha: float = 0.0                      # depois da terça do beiral
+    mesa_apoio: float = 0.00265                     # espessura, m
+    fu_apoio: float = 400.0                         # MPa
+    tracao_parafuso: float = 0.0                    # kN, nominal, do catálogo
+    ensaio_telha: float = 0.0                       # kN, nominal, só da termoacústica
+    gama_vento: float = 1.4
 
     @property
     def largura_total(self) -> float:
@@ -1041,9 +1054,31 @@ def _torre(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     return casos, [], avisos
 
 
+def com_parafusos(d: DadosVento) -> bool:
+    return bool(d.telha) and d.tipo in (*FECHADAS, *ISOLADAS)
+
+
+def telha_de(d: DadosVento, na_parede: bool = False) -> pt.TelhaAvulsa:
+    produto, variante = TELHAS[d.telha]
+    return pt.TelhaAvulsa(produto, variante, d.parafusos, d.vaos_telha, 0.0 if na_parede else d.balanco_telha, d.mesa_apoio, d.fu_apoio, d.tracao_parafuso,
+                          d.ensaio_telha if produto.linha == pt.pr.TERMICA else 0.0, d.gama_vento)
+
+
+def no_parafuso(d: DadosVento, local: Local) -> pt.NoParafuso | None:
+    """O parafuso mais carregado com a pressão da linha; None onde a conta não vale (D-4093)."""
+    na_parede = local.nome.startswith("Paredes")
+    if not com_parafusos(d) or not (na_parede or local.nome.startswith(("Telhado", "Telhas"))):
+        return None
+    return pt.verificar(telha_de(d, na_parede), -local.pressao, d.entre_longarinas if na_parede else d.entre_tercas)
+
+
 def validar(d: DadosVento) -> None:
     if d.tipo not in TIPOS:
         raise ValueError(f"tipo desconhecido: {d.tipo!r}")
+    if d.telha and d.telha not in TELHAS:
+        raise ValueError(f"telha desconhecida: {d.telha!r}")
+    if min(d.entre_longarinas, d.mesa_apoio, d.fu_apoio, d.gama_vento) <= 0.0 or min(d.balanco_telha, d.tracao_parafuso, d.ensaio_telha) < 0.0 or d.vaos_telha < 1 or d.parafusos < 2:
+        raise ValueError("os dados da telha e do apoio precisam ser maiores que zero, com ao menos dois parafusos por telha")
     if min(d.comprimento, d.largura, d.altura, d.v0, d.entre_porticos, d.entre_tercas) <= 0.0:
         raise ValueError("as dimensões e a velocidade precisam ser maiores que zero")
     if not 0.0 <= d.inclinacao < 80.0:

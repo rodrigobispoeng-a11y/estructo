@@ -5,7 +5,7 @@ escolhido, as pressões, as forças e as sucções locais. A tela não calcula: 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QColor, QIcon
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo import unidades as un
+from estructo.aco import parafuso_telha as pt
 from estructo.aplicacoes import vento_do_edificio as ve
 from estructo.cargas import calculadora_vento as cv
 from estructo.cargas import vento_outras_formas as vo
@@ -39,6 +40,7 @@ from estructo.cargas import vento_reticulados as vt
 from estructo.modelo.vento import DESCRICAO_CATEGORIA, DESCRICAO_CLASSE
 from estructo.normas import municipios as mu
 from estructo.normas.isopletas import MapaInvalido, ler_mapa
+from estructo_ui import tema
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO,
@@ -212,6 +214,7 @@ class CalculadoraVento(QWidget):
         self.resultado: cv.ResultadoVento | None = None
         self._edificio, self._levar, self._leu = edificio, levar, False     # `_leu`: só leva depois de uma leitura boa
         self.u_forca = un.unidade_de_apresentacao("forca")
+        self._forca_na_tela = un.de_interna(1.0, "forca", self.u_forca)
         self.u_momento = un.unidade_de_apresentacao("momento")
         self.u_pressao = un.unidade_de_apresentacao("pressao")
         self.u_linear = un.unidade_de_apresentacao("forca_por_comprimento")
@@ -316,6 +319,31 @@ class CalculadoraVento(QWidget):
         self.ct.setCurrentIndex(self.ct.findData(d.ct))
         self.ct.setToolTip("Nervuras transversais ao vento, para a força de atrito (NBR 6123, 6.1.5)")
 
+        self.telha = _caixa((("", "Não calcular os parafusos"), *((t, t) for t in cv.TELHAS)))
+        self.telha.setObjectName("telhaVento")
+        self.telha.setCurrentIndex(self.telha.findData(d.telha))
+        self.parafusos = QSpinBox()
+        self.parafusos.setRange(2, 20)
+        self.parafusos.setValue(d.parafusos)
+        self.parafusos.setToolTip("De cada telha em cada terça ou longarina; no máximo um por onda baixa")
+        self.entre_longarinas = campo_numero(0.1, 20.0, d.entre_longarinas, 2, "m")
+        self.vaos_telha = QSpinBox()
+        self.vaos_telha.setRange(1, 20)
+        self.vaos_telha.setValue(d.vaos_telha)
+        self.vaos_telha.setToolTip("Vãos seguidos que uma telha cobre sem emenda; com dois, o apoio do meio é o mais carregado")
+        self.balanco_telha = campo_numero(0.0, 5.0, d.balanco_telha, 2, "m")
+        self.balanco_telha.setToolTip("Quanto a telha do telhado passa da última terça, no beiral")
+        self.mesa_apoio = campo_numero(0.3, 50.0, 1000 * d.mesa_apoio, 2, "mm")
+        self.mesa_apoio.setToolTip("Espessura da mesa da terça ou da longarina em que o parafuso se prende")
+        self.fu_apoio = campo_numero(200.0, 700.0, d.fu_apoio, 0, "MPa")
+        self.fu_apoio.setToolTip("Resistência à ruptura do aço da terça ou da longarina")
+        self.tracao_parafuso = campo_numero(0.0, 200.0, d.tracao_parafuso, 3, self.u_forca)
+        self.tracao_parafuso.setToolTip("Valor nominal do catálogo do parafuso; zero quando não se sabe, e o resultado diz o que falta")
+        self.ensaio_telha = campo_numero(0.0, 200.0, d.ensaio_telha, 3, self.u_forca)
+        self.ensaio_telha.setToolTip("Valor nominal do ensaio do fabricante; a norma só dá a conta da chapa simples de aço")
+        self.gama_vento = campo_numero(1.0, 2.0, d.gama_vento, 2)
+        self.gama_vento.setToolTip("Multiplica a sucção na força do parafuso")
+
         self.secoes = {
             "Edificação": secao_formulario("Edificação", "⌂", (
                 ("Nome", self.nome), ("Tipo", self.tipo), (None, self.deitado), ("Seção", self.secao), ("Seção da barra", self.perfil),
@@ -335,7 +363,11 @@ class CalculadoraVento(QWidget):
                 ("Distância da crista", self.distancia_topo))),
             "Aberturas": secao_formulario("Pressão interna", "▯", (
                 ("Aberturas", self.aberturas), ("Face", self.face), ("Posição", self.posicao), ("Proporção", self.proporcao),
-                *((f, c) for f, c in self.areas.items()), ("cpi maior", self.cpi_max), ("cpi menor", self.cpi_min)))}
+                *((f, c) for f, c in self.areas.items()), ("cpi maior", self.cpi_max), ("cpi menor", self.cpi_min))),
+            "Telha": secao_formulario("Telha e parafusos", "⊤", (
+                ("Telha", self.telha), ("Parafusos por telha", self.parafusos), ("Vãos por telha", self.vaos_telha), ("Balanço no beiral", self.balanco_telha),
+                ("Entre longarinas", self.entre_longarinas), ("Mesa do apoio", self.mesa_apoio), ("fu do apoio", self.fu_apoio),
+                ("Tração do parafuso", self.tracao_parafuso), ("Telha no parafuso", self.ensaio_telha), ("Fator do vento", self.gama_vento)))}
         self.erro = QLabel()
         self.erro.setWordWrap(True)
         self.erro.setObjectName("textoErro")
@@ -379,8 +411,18 @@ class CalculadoraVento(QWidget):
         self.abas.addTab(self.todos, "Todos os casos")
         self.forcas = _tabela(("Caso", "Força", "Valor", "Conta"), "tabelaForcasVento", 3)
         self.abas.addTab(self.forcas, "Forças")
-        self.locais = _tabela(("Onde", "Faixa", "Ce ou cpe", "cpi", "Pressão"), "tabelaLocaisVento")
-        self.abas.addTab(self.locais, "Telhas e fixações")
+        self.locais = _tabela(("Onde", "Faixa", "Ce ou cpe", "cpi", "Pressão", "No parafuso", "Aproveitamento", "Bastam"), "tabelaLocaisVento")
+        self.locais.horizontalHeaderItem(5).setToolTip("Força de cálculo no parafuso mais carregado; vazio quando a pressão aperta a telha no apoio")
+        self.locais.horizontalHeaderItem(7).setToolTip("Parafusos por telha que bastam, a partir dos de agora")
+        self.sobre_parafusos = QLabel()
+        self.sobre_parafusos.setWordWrap(True)
+        self.sobre_parafusos.setContentsMargins(10, 0, 10, 2)
+        self.aba_telhas = QWidget()
+        lt = QVBoxLayout(self.aba_telhas)
+        lt.setContentsMargins(0, 6, 0, 0)
+        lt.addWidget(self.sobre_parafusos)
+        lt.addWidget(self.locais, 1)
+        self.abas.addTab(self.aba_telhas, "Telhas e fixações")
         self.avisos = QListWidget()
         self.avisos.setWordWrap(True)
         self.avisos.setMaximumHeight(84)
@@ -536,11 +578,14 @@ class CalculadoraVento(QWidget):
                 "eixo_horizontal": self.deitado, "extremos": self.extremos, "cobertura": self.cobertura, "superficie": self.superficie,
                 "secao": self.secao, "trechos": self.trechos, "perfil": self.perfil, "angulo_corda": self.angulo_corda, "barras": self.barras,
                 "indice": self.indice, "indice_topo": self.indice_topo, "planos": self.planos, "entre_planos": self.entre_planos,
-                "secao_torre": self.secao_torre, "largura_topo": self.largura_topo}
+                "secao_torre": self.secao_torre, "largura_topo": self.largura_topo, "telha": self.telha, "parafusos": self.parafusos,
+                "entre_longarinas": self.entre_longarinas, "vaos_telha": self.vaos_telha, "balanco_telha": self.balanco_telha,
+                "fu_apoio": self.fu_apoio, "gama_vento": self.gama_vento}
 
     def _em_outra_unidade(self) -> dict[str, tuple[QDoubleSpinBox, float]]:
         """Dado → (campo, quantas unidades da tela valem uma do dado)."""
-        return {"probabilidade": (self.probabilidade, 100.0), "parte_circular": (self.parte_circular, 100.0), "barra": (self.barra, 1000.0)}
+        return {"probabilidade": (self.probabilidade, 100.0), "parte_circular": (self.parte_circular, 100.0), "barra": (self.barra, 1000.0),
+                "mesa_apoio": (self.mesa_apoio, 1000.0), "tracao_parafuso": (self.tracao_parafuso, self._forca_na_tela), "ensaio_telha": (self.ensaio_telha, self._forca_na_tela)}
 
     def definir_dados(self, d: cv.DadosVento) -> None:
         campos = self._campos()
@@ -599,6 +644,7 @@ class CalculadoraVento(QWidget):
             self.aberturas.setCurrentIndex(self.aberturas.findData(cv.QUATRO))                                # chama este método de novo
             return
         relevo = self.relevo.currentData() in (cv.TALUDE, cv.MORRO)
+        telha = self.telha.currentData()
         ab = self.aberturas.currentData()
         for campo, visivel in ((self.largura, not muro and not barra and not reticulado), (self.tramos, tipo in cv.MULTIPLOS), (self.inclinacao, not sem_telhado and tipo != cv.ARCO),
                                (self.flecha, tipo == cv.ARCO or cupula or com_cobertura), (self.platibanda, tipo in cv.COM_PLATIBANDA), (self.inclinacao_pct, not muro),
@@ -611,10 +657,13 @@ class CalculadoraVento(QWidget):
                                (self.altura_edificio, tipo == cv.MARQUISE), (self.queda, tipo == cv.MARQUISE), (self.obstrucao, isolada and tipo != cv.MARQUISE),
                                (self.vida_util, self.s3_por_vida.isChecked()), (self.probabilidade, self.s3_por_vida.isChecked()), (self.ct, fechada), (self.afastamento, muro or cilindro or corpo or aberta), (self.placas, muro),
                                (self.reduz_vedacao, not muro and not corpo and not aberta), (self.encosta, relevo), (self.desnivel, relevo), (self.distancia_topo, relevo),
+                               *((c, bool(telha)) for c in (self.parafusos, self.vaos_telha, self.balanco_telha, self.mesa_apoio, self.fu_apoio, self.tracao_parafuso, self.gama_vento)),
+                               (self.entre_longarinas, bool(telha) and fechada), (self.ensaio_telha, bool(telha) and cv.TELHAS[telha][0].linha == pt.pr.TERMICA),
                                (self.face, ab == cv.DOMINANTE), (self.posicao, ab == cv.DOMINANTE), (self.proporcao, ab == cv.DOMINANTE),
                                (self.cpi_max, ab == cv.DIGITADO), (self.cpi_min, ab == cv.DIGITADO), *((c, ab == cv.AREAS and (f != cv.FACES_DA_SERRA or tipo in (cv.SERRA_60, cv.SERRA_VERTICAL))) for f, c in self.areas.items())):
             self._campo_visivel(campo, visivel)
         self.secoes["Aberturas"].setVisible(fechada or cupula or deitado and cilindro or com_cobertura)
+        self.secoes["Telha"].setVisible(fechada or isolada)
         self._rotular(self.flecha, "Altura da cobertura" if cilindro else "Flecha")
         self._rotular(self.afastamento, "Altura do vão livre" if redonda else "Altura da base" if aberta else "Afastamento do solo")
         self._rotular(self.barra, "Dimensão c" if barra and self.perfil.currentData() in vt.PERFIS else "Diâmetro" if barra else "Diâmetro das barras")
@@ -660,6 +709,7 @@ class CalculadoraVento(QWidget):
             for t in (self.tabela, self.todos, self.forcas, self.locais):
                 t.setRowCount(0)
             self.velocidade.clear()
+            self.sobre_parafusos.clear()
             self.avisos.clear()
             self.croqui.definir(self.dados())
             return False
@@ -685,8 +735,8 @@ class CalculadoraVento(QWidget):
                 t.setColumnHidden(j, r.dados.tipo not in (*cv.FECHADAS, *cv.ISOLADAS))
         _preencher(self.todos, [(i.nome, self._pressao(i.velocidade.q), *linha) for i in r.incidencias for cpi in i.cpis for linha in self._linhas(i, cpi)])
         _preencher(self.forcas, [(i.nome, f.nome, self._forca(f), f.conta) for i in r.incidencias for f in i.forcas])
-        _preencher(self.locais, [(l.nome, l.faixa, _sinal(l.cpe), _sinal(l.cpi), self._pressao(l.pressao)) for l in r.locais])
-        self.abas.setTabVisible(self.abas.indexOf(self.locais), bool(r.locais))
+        self._mostrar_telhas()
+        self.abas.setTabVisible(self.abas.indexOf(self.aba_telhas), bool(r.locais))
         com_pressoes = any(i.zonas for i in r.incidencias)
         for t in (self.tabela, self.todos):
             self.abas.setTabVisible(self.abas.indexOf(t), com_pressoes)
@@ -698,6 +748,44 @@ class CalculadoraVento(QWidget):
         self.estado.definir(ATUALIZADO, f"{cv.TIPOS[r.dados.tipo]} · {len(r.incidencias)} {'caso' if len(r.incidencias) == 1 else 'casos'} de vento")
         self._mostrar_caso()
         return True
+
+    def _mostrar_telhas(self) -> None:
+        r = self.resultado
+        contas = [cv.no_parafuso(r.dados, l) for l in r.locais]
+        linhas = []
+        for l, x in zip(r.locais, contas):
+            puxa = x is not None and x.forca > 0.0
+            linhas.append((l.nome, l.faixa, _sinal(l.cpe), _sinal(l.cpi), self._pressao(l.pressao), self._no_parafuso(x.forca) if puxa else "",
+                           f"{un.formatar_numero(100 * x.aproveitamento, 0)} %" if puxa else "", ("" if not puxa else str(x.bastam) if x.bastam else "Não bastam")))
+        _preencher(self.locais, linhas)
+        com = cv.com_parafusos(r.dados)
+        for k in (5, 6, 7):
+            self.locais.setColumnHidden(k, not com)
+        for i, x in enumerate(contas):
+            if x is not None and x.aproveitamento > 1.0 + 1e-9:
+                for k in (5, 6, 7):
+                    self.locais.item(i, k).setForeground(QColor(tema.tokens()["vermelho"]))
+        self.sobre_parafusos.setVisible(com)
+        piores = [(x, l) for x, l in zip(contas, r.locais) if x is not None]
+        self.sobre_parafusos.setText(self._texto_dos_parafusos(*max(piores, key=lambda p: p[0].aproveitamento), [x.bastam for x, _l in piores]) if com and piores else "")
+
+    def _no_parafuso(self, forca: float) -> str:
+        return f"{_valor(un.de_interna(forca, 'forca', self.u_forca), 3)} {self.u_forca}"
+
+    def _texto_dos_parafusos(self, pior: pt.NoParafuso, onde: cv.Local, bastam) -> str:
+        d = self.resultado.dados
+        resistencias, falta = pt.resistencias_da(cv.telha_de(d))
+        manda = resistencias[0]
+        passa = pior.aproveitamento <= 1.0 + 1e-9
+        titulo = "Incompleta" if passa and falta else "Atende" if passa else "Não atende"
+        frase = f"{titulo}: {un.formatar_numero(100 * pior.aproveitamento, 0)} % em «{onde.nome}»"
+        if not passa:
+            frase += f"; {pt.conselho(None if None in bastam else max(bastam), manda.nome)}"
+        linhas = [f"{frase}.", f"Cada parafuso resiste a {self._no_parafuso(manda.rd)} de cálculo: {manda.nome[:1].lower()}{manda.nome[1:]} "
+                  f"({'ensaio' if manda.item == 'ensaio' else f'NBR 14762:2010, {manda.item}'}). Vento vezes {un.formatar_numero(d.gama_vento, 2)}, sem descontar o peso da telha."]
+        if falta:
+            linhas.append(f"Falta {', e '.join(falta)}.")
+        return "\n".join(linhas)
 
     def _tem_cpi(self) -> bool:
         return self.resultado is not None and self.resultado.dados.tipo in (*cv.FECHADAS, *cv.REDONDAS)

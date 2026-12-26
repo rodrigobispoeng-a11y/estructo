@@ -800,13 +800,27 @@ class RendererVTK:
                          *self.lotes_corte):
                 if lote.solido is not None and lote.solido.GetVisibility():
                     picker.AddPickList(lote.solido)
-            acertou = picker.Pick(x, y, 0.0, self.ren)
+            soltas = self._soltas_a_medir()                      # AS.2g: fora do clique, mas a medida vale nelas
+            for ator in soltas:
+                ator.PickableOn()
+            try:
+                acertou = picker.Pick(x, y, 0.0, self.ren)
+            finally:
+                for ator in soltas:
+                    ator.PickableOff()
         if not acertou or picker.GetCellId() < 0:
             return None
         celula = picker.GetDataSet().GetCell(picker.GetCellId())
         pts = celula.GetPoints()
         vertices = [tuple(pts.GetPoint(i)) for i in range(pts.GetNumberOfPoints())]
         return tuple(picker.GetPickPosition()), tuple(picker.GetPickNormal()), vertices
+
+    def _soltas_a_medir(self) -> list:
+        lotes = [x for x in self.lotes.values() if x.chave[1] == PECA_SOLTA and self.estados.get(x.chave[0], NORMAL) == NORMAL]
+        contexto = self.lote_contexto                            # transparentes; o vulto e o concreto da armadura seguem fora da medida
+        if not (self.apagados or self.fantasma) and all(p.tipo == PECA_SOLTA for p in contexto.prismas.values()):
+            lotes.append(contexto)
+        return [x.solido for x in lotes if x.solido is not None]
 
     def raio_no_pixel(self, x: int, y: int):
         """N.2b: (origem, direção) do raio de visão pelo pixel (do plano próximo ao distante da câmera)."""

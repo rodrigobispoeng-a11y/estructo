@@ -268,6 +268,27 @@ def test_o_clique_passa_pela_peca_solta(lido, janela):
     v.cena.definir_mapa(None)
 
 
+def test_mede_na_peca_solta(lido, janela):
+    """De cima, a medida cai na mesa da terça da cumeeira (6,70 + 0,08 × 6 m, com a base 5 cm acima do banzo), opaca ou transparente."""
+    v = janela.vista_principal.vista3d
+    v.cena.vista_padrao("topo")
+    v.enquadrar(None)
+    pontos = [(6.0 + dx, 7.5, 7.23) for dx in np.linspace(-0.15, 0.15, 13)]
+
+    def cotas() -> list:
+        v.desenhar()
+        achados = [v.renderer.ponto_na_superficie(*map(round, v.renderer.ponto_na_tela(p))) for p in pontos]
+        return [a[0][2] for a in achados if a is not None]
+    for solido in ("normal", "transparente"):
+        v.cena.definir_solido(solido)
+        assert cotas() and all(7.2 < z < 7.4 for z in cotas()), solido
+        assert v.renderer.escolher(*map(round, v.renderer.ponto_na_tela(pontos[6]))) is None
+    v.cena.definir_solido("normal")
+    v.cena.ligar_soltas(False)
+    assert not cotas()
+    v.cena.ligar_soltas(True)
+
+
 def test_o_corte_e_o_enquadrar_contam_com_elas(lido, janela):
     from estructo.cena3d import CaixaCorte
     v = janela.vista_principal.vista3d

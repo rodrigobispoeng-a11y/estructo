@@ -269,8 +269,27 @@ def resumo(edificio, conjunto) -> str:
                                  + f". {x.classe}.")
     linhas = list(dict.fromkeys(saida.values())) + [texto for nomes, texto in entre_areas(das_areas(edificio, conjunto)) if set(nomes) & set(saida)]
     if feitas:
-        linhas.append(f"{len(feitas)} barras, {num(sum(bm.massa(b) for b in feitas.values()), 0)} kg. A ligação delas não é dimensionada.")
+        linhas.append(f"{len(feitas)} barras, {num(sum(bm.massa(b) for b in feitas.values()), 0)} kg. {da_ligacao(edificio, conjunto.barras.values())}")
     return "\n".join(linhas)
+
+
+def da_ligacao(edificio, ids) -> str:
+    """O que as «Ligações do projeto» já têm das duas pontas das barras `ids` do requadro (AS.9u2). Vai também às folhas, cuja letra não tem aspas angulares."""
+    from estructo.modelo import ligacoes_projeto as lgp
+    nomes_das_barras = {b.id: b.nome for b in edificio.barras_metalicas if b.id in set(ids)}
+    if not nomes_das_barras:
+        return "A ligação das barras calcula-se em Ligações do projeto, depois de lançar o vão."
+    prontas, nomes = {i: set() for i in nomes_das_barras}, set()
+    for x in edificio.ligacoes_projeto:
+        if x.origem != lgp.DE_EXEMPLO and x.resultado.get("ok") and x.resultado.get("assinatura") == lgp.assinatura(x.entrada):
+            for q in x.lugares:
+                if len(q.pecas) == 2 and q.pecas[0] in prontas:
+                    prontas[q.pecas[0]].add(q.pecas[1])
+                    nomes.add(x.nome)
+    faltam = sorted(nomes_das_barras[i] for i, apoios in prontas.items() if len(apoios) < 2)
+    if faltam:
+        return f"Falta dimensionar a ligação de {', '.join(faltam)} (Ligações do projeto)."
+    return f"Ligação das barras: {', '.join(sorted(nomes))} (Ligações do projeto)."
 
 
 def pecas_no_lugar(face, x: VaoDoPiso, da_obra) -> dict[str, object]:

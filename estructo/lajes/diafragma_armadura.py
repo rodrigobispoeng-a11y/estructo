@@ -225,6 +225,8 @@ def _bordas(piso, pilares: dict, lista) -> tuple[tuple, list[str]]:
                 centros[k] = max(centros.get(k, 0.0), _centro(x))
         if feitas == antes:
             break
+    else:
+        avisos.append("o braço entre as barras das bordas opostas não fechou: confira o aço delas")
     for k, x in feitas.items():
         onde = _onde(*todos[k], piso.tudo)
         if isinstance(x, str):
@@ -391,7 +393,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas) 
 
     def mundo(u, v):
         return pilar.x + u * c - v * s, pilar.y + u * s + v * c
-    opcoes, porque, laje = [], "não há laje ao lado do pilar para ancorar as barras", prep(piso.tudo.buffer(1e-3))
+    opcoes, porque, laje = [], [(3, "não há laje ao lado do pilar para ancorar as barras")], prep(piso.tudo.buffer(1e-3))
     biela = dg.resistencias(piso.fck, capa)[1]                # kN/m, como nas juntas (NBR 6118:2023, 17.4.2.2)
     for k, eixo in enumerate(("u", "v")):
         de, ate = faces[k]
@@ -414,16 +416,16 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas) 
                 if faixa is None:
                     continue
                 if len(faces_com_laje) == 1 and ate - de - COBRIMENTO < anc.lb(fck_no_pilar, phi) / 1000.0 - 1e-9:
-                    porque = "a barra não ancora na largura do pilar: alargue-o ou use placa e porca na face de fora"
+                    porque.append((2, "a barra não ancora na largura do pilar: alargue-o ou use placa e porca na face de fora"))
                     continue
                 nec, n_kn, v_kn = max((as_da_ligacao(f[k], f[1 - k], len(faces_com_laje)), abs(f[k]), abs(f[1 - k])) for f in casos)
                 if v_kn > biela * (faixa[1] - faixa[0] + 2.0 * r) * len(faces_com_laje):
-                    porque = "o concreto da capa encostado no pilar não leva a força de través: aumente a capa ou alargue o pilar"
+                    porque.append((0, "o concreto da capa encostado no pilar não leva a força de través: aumente a capa ou alargue o pilar"))
                     continue
                 n = max(math.ceil(nec / _area(phi) - 1e-9), MINIMA_NA_LIGACAO)
                 posicoes = _lugares(n, t0, t1, furo, dela, canto[1 - k], faixa)
                 if posicoes is None:
-                    porque = f"{n} bainhas de ø{furo * 1000:.0f} mm não cabem na largura do pilar que tem laje ao lado, com as que já passam"
+                    porque.append((1, f"{n} bainhas de ø{furo * 1000:.0f} mm não cabem na largura do pilar que tem laje ao lado, com as que já passam"))
                     continue
                 cruza = any(b.eixo != eixo and any(abs(b.cota - z) < (b.diametro + furo) / 2.0 for z, _q in cotas) for b in ocupadas)
                 pontas = [x + sg * lb if i in faces_com_laje else x - sg * COBRIMENTO for i, (x, sg) in enumerate(((de, -1.0), (ate, 1.0)))]
@@ -434,7 +436,7 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas) 
                             a=ponto(pontas[0], meio), b=ponto(pontas[1], meio), ancoragem=lb, passa=len(faces_com_laje) == 2, bainha=furo, bainhas=bainhas, cruza=cruza)
                 opcoes.append(((cruza, n * _area(phi) * x.comprimento), len(opcoes), x))
                 break
-    return min(opcoes)[2] if opcoes else replace(vazia, motivo=porque)
+    return min(opcoes)[2] if opcoes else replace(vazia, motivo=min(porque)[1])
 
 
 def _faixa(t0: float, t1: float, serve) -> tuple | None:

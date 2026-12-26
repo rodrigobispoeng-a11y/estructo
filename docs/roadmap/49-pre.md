@@ -110,6 +110,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 26/12/2026: D-3624; falta a armadura da capa e a do painel π
 - [x] PRE.13f Consolo: armadura junto da do pilar em «Ferros em 3D», no IFC, no Viewer e no Tekla
   Feito em 26/12/2026: D-3625; falta o tirante passante nos consolos opostos, que muda a prancha
+- [x] PRE.13g Pilar: tensão na almofada da viga que assenta no topo
+  Feito em 26/12/2026: D-3626
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
   calculadora
 - [x] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações

@@ -348,9 +348,25 @@ def _sem_apoio_repetido(reacoes) -> list:
     return [r for r in reacoes if r.maxima or r.minima or normalizar_nome(r.nome) not in com_reacao]
 
 
-def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
-    """`reacoes_por_apoio` pelo nome normalizado do apoio, para casar com a listagem do TQS."""
-    return {normalizar_nome(a.nome): r for a, r in zip(vp.entrada.apoios, reacoes_por_apoio(vp, gama_f)) if r}
+def _reacoes_estructo(vp, gama_f: float) -> dict[str, list[tuple[float, float]]]:
+    """`reacoes_por_apoio` pelo nome normalizado do apoio, na ordem ao longo da viga, para casar com a listagem do TQS."""
+    saida: dict[str, list[tuple[float, float]]] = {}
+    for a, r in sorted(zip(vp.entrada.apoios, reacoes_por_apoio(vp, gama_f)), key=lambda x: x[0].s0):
+        if r:
+            saida.setdefault(normalizar_nome(a.nome), []).append(r)
+    return saida
+
+
+def _casar_reacoes(do_tqs, do_estructo: dict, invertida: bool) -> list:
+    """(reação do TQS, (máx., mín.) do Estructo ou None). D-3377: o pilar em U apoia a viga em cada parede e sai uma vez por
+    parede na lista; com o mesmo número de vezes nos dois lados, casa pela ordem ao longo da viga; senão, pela última."""
+    nomes = [normalizar_nome(r.nome) for r in do_tqs]
+    pares = []
+    for i, (n, r) in enumerate(zip(nomes, do_tqs)):
+        es = do_estructo.get(n) or [None]
+        k = nomes[:i].count(n) if nomes.count(n) == len(es) else len(es) - 1
+        pares.append((r, es[::-1][k] if invertida and nomes.count(n) == len(es) else es[k]))
+    return pares
 
 
 def reacoes_por_apoio(vp, gama_f: float) -> list[tuple[float, float] | None]:
@@ -611,9 +627,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 lin(k, "Cisalhamento", "Estribo adotado", "", None, None, txt_t=est_t,
                     txt_e=_texto_estribo(cort.estribos), crit="detalhamento: critérios de cada programa")
     # reações
-    r_est = _reacoes_estructo(vp, gama_f)
-    for r in _sem_apoio_repetido(tqs.reacoes):
-        e = r_est.get(normalizar_nome(r.nome))
+    for r, e in _casar_reacoes(_sem_apoio_repetido(tqs.reacoes), _reacoes_estructo(vp, gama_f), c.invertida):
         lin(None, "Reações", f"R máx {r.nome}", "kN", r.maxima * f, e[0] if e else None, TOL_REACAO, arred_f, "R")
         lin(None, "Reações", f"R mín {r.nome}", "kN", r.minima * f, e[1] if e else None, TOL_REACAO, arred_f, "R")
     c.hipoteses = hipoteses(tqs, rg, relger, vp, gama_f, f, versao_estructo, tev)

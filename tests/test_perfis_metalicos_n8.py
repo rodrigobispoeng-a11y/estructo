@@ -37,7 +37,7 @@ def test_familias_e_quantidades():
 @pytest.mark.parametrize("p", [p for p in pf.catalogo().values() if p.area], ids=lambda p: p.nome)
 def test_laminados_fecham_com_a_area_e_a_massa_publicadas(p):
     """O contorno sem os raios fica até 6 % abaixo da área publicada; a massa é 0,785 kg/m por cm²."""
-    assert -0.06 < pg.area_assinada(pf.contorno(p)) * 1e4 / p.area - 1 < 0.03
+    assert -0.06 < pg.area_assinada(pf.contorno_vivo(p)) * 1e4 / p.area - 1 < 0.03
     assert p.massa == pytest.approx(0.785 * p.area, rel=0.03)
 
 
@@ -57,18 +57,19 @@ def test_contorno_e_retangulos_sao_a_mesma_secao():
         soma = sum((b - a) * (d - c) for a, b, c, d in r)
         comum = sum(max(0, min(q[1], s[1]) - max(q[0], s[0])) * max(0, min(q[3], s[3]) - max(q[2], s[2]))
                     for q, s in itertools.combinations(r, 2))
-        assert soma - comum == pytest.approx(pg.area_assinada(pf.contorno(p)), abs=1e-12), nome
+        assert soma - comum == pytest.approx(pg.area_assinada(pf.contorno_vivo(p)), abs=1e-12), nome
 
 
 # --- parâmetros de lista ------------------------------------------------------------------------------------------
 def test_parametro_de_lista():
     viga = bp.procurar(bp.exemplos(), "Viga de perfil do catálogo")
     o, = pm.instanciar(viga, {"perfil": "W 310 × 38,7", "comprimento": 6})
-    # à mão: 2 × 165 × 9,7 + (310 − 19,4) × 5,8 = 4886,48 mm²; × 6 m
-    assert gv.volume(o) == pytest.approx(4886.48e-6 * 6) and gv.cotas(o) == pytest.approx((0, 0.31))
+    # a área publicada, 49,7 cm², já com os raios entre a alma e a mesa; × 6 m
+    assert gv.volume(o) == pytest.approx(49.7e-4 * 6, rel=0.002) and gv.cotas(o) == pytest.approx((0, 0.31))
     assert o.atributos == {"Perfil": "W 310 × 38,7", "Massa (kg)": "232,20"} and pm.massa_de_aco([o]) == 232.2
     pilar, = pm.instanciar(bp.procurar(bp.exemplos(), "Pilar de perfil do catálogo"), {"perfil": "U 100 × 50 × 3,00"})
-    assert gv.volume(pilar) == pytest.approx((100 * 50 - 94 * 47) * 1e-6 * 3)
+    # duas dobras com raio de dentro t e de fora 2t: cada uma tira (1 − π/4)·(4 − 1)·t² do canto vivo
+    assert gv.volume(pilar) == pytest.approx((100 * 50 - 94 * 47 - 2 * (1 - math.pi / 4) * 27) * 1e-6 * 3, rel=0.002)
     with pytest.raises(ValueError, match="não está na lista"):
         pm.instanciar(viga, {"perfil": "W 1"})
     with pytest.raises(ValueError, match="escolha da lista"):

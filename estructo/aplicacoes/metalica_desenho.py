@@ -57,6 +57,7 @@ from estructo.aplicacoes.metalica_folha import (
     _unicos,
 )
 from estructo.aplicacoes.sapata_desenho import N_TITULO
+from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
 from estructo.desenho.titulos import TITULO_DETALHE_MM
@@ -292,6 +293,49 @@ def peca_simples(edificio, criterios, marca: str) -> dd.DocumentoDesenho | None:
     return next(iter(_simples(o, _escalas(edificio, criterios), {marca})), None)
 
 
+def marca_da_chapa(o, doc) -> str:
+    """A marca de agora da chapa do desenho: a das chapas do modelo que ele mostra ou, na dos critérios, que não é de nenhuma, a mesma."""
+    a, formas = doc.aplicacao, o.f.formas_do_modelo
+    achadas = Counter(m for i in a.get("elementos") or () if i in formas and (m := o.f.chapas.get(formas[i])))
+    if achadas:
+        return a["marca"] if a["marca"] in achadas else achadas.most_common(1)[0][0]
+    if a.get("elementos") or a["marca"] not in o.f.chapas.values():
+        raise cd.ComandoRecusado(f"a chapa {a['marca']} não existe mais no modelo")
+    return a["marca"]
+
+
+def marca_do_conjunto(o, doc) -> fb.Marca:
+    """O conjunto de agora do desenho: o que trocou de marca é o que tem mais elementos do modelo em comum com ele."""
+    a, marcas = doc.aplicacao, [*o.f.pilares, *o.f.vigas, *o.f.barras]
+    m, meus = next((m for m in marcas if m.marca == a["marca"]), None), set(a.get("elementos") or ())
+    if m is None or meus and not meus & set(mj.ids_do_modelo(o, m)):
+        m = max(marcas, key=lambda m: len(meus & set(mj.ids_do_modelo(o, m))), default=None)
+        if m is None or not meus & set(mj.ids_do_modelo(o, m)):
+            raise cd.ComandoRecusado(f"a peça {a['marca']} não existe mais no modelo")
+    return m
+
+
+def desenho_da_peca(edificio, criterios, doc):
+    """MET.30b: (o desenho do conjunto, da peça simples ou da chapa de `doc` como sai agora, a peça dele)."""
+    from estructo.aplicacoes import metalica_vistas_da_peca as vp
+    from estructo.desenho import folhas_metalicas as fm
+    o, a = _obra(edificio, criterios, fb.fabricacao(edificio, criterios)), doc.aplicacao
+    limites = fm.limites(criterios)
+    if vp._folha_do(doc) == CHAPAS:
+        peca = vp.na_fabricacao(o, marca_da_chapa(o, doc), chapa=True)
+        k, c = next((k, c) for k, (c, m) in enumerate(o.f.chapas.items()) if m == peca.marca)
+        ms.escolher(o, doc, mj.nome_da_chapa(peca.marca))
+        novo = mj.chapa(o, c, peca.marca, k, _cabecalho, limites.get(CHAPAS))
+        ms.marcar([novo], o, (), ())
+        return novo, peca
+    m, marcas = marca_do_conjunto(o, doc), [*o.f.pilares, *o.f.vigas, *o.f.barras]
+    simples = bool(a.get("peca_simples"))
+    ms.escolher(o, doc, mj.nome_do_perfil(m.marca) if simples else m.marca)
+    novo = mj.conjunto(o, m, marcas.index(m), _cabecalho, _escalas(edificio, criterios), limites.get(CONJUNTOS), simples=simples)
+    ms.marcar([novo], o, (), ())
+    return novo, vp.na_fabricacao(o, m.marca, simples)
+
+
 # --- conjuntos --------------------------------------------------------------------------------------------------------
 def _cabecalho(f: _Folha, marca: fb.Marca, descricao: str, segunda: str, x0: float, y: float) -> None:
     """«4X (VG1) W 310 × 38,7», com a marca na moldura, e embaixo o aço, a escala e o peso."""
@@ -345,7 +389,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     for chave, barra in sorted(x.barras, key=lambda i: _ordem_da_barra(i[0])):
         grupos.setdefault((barra.funcao, barra.perfil, round(barra.comprimento, 3)), []).append((chave, barra))
     numero = {id(q[1]): i for i, (_c, lista) in enumerate(grupos.items(), 1) for q in lista}
-    ja = set()
+    ja, das_tags = set(), []
     for _chave, barra in x.barras:
         p = pf.perfil(barra.perfil)
         largura, altura = (p.b, p.h)
@@ -358,6 +402,8 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         _s, eu, ev = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
         nx, ny = -(y1 - y0) / c, (x1 - x0) / c
         meia = (abs((eu[0] * d[0] + eu[1] * d[1]) * nx + eu[2] * ny) * largura + abs((ev[0] * d[0] + ev[1] * d[1]) * nx + ev[2] * ny) * altura) / 2000
+        das_tags.append(({"tipo": barra.funcao, "a": [round(x0, 5), round(y0, 5)], "b": [round(x1, 5), round(y1, 5)], "meia": round(meia, 5)},
+                         mj._do_perfil(barra.perfil, fb._aco_do_perfil(o.edificio, o.criterios, barra.perfil), 1000 * barra.comprimento)))
         for w in (-meia, meia):
             f.prim(N_PERFIL, "Linha", [(x0 + nx * w, y0 + ny * w), (x1 + nx * w, y1 + ny * w)])
         _tracejar(f, N_EIXO, (x0, y0), (x1, y1), TRACO_PONTO)
@@ -394,7 +440,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     topo = f.caixa()[3]
     _cabecalho(f, marca, x.tipo, f"ESCALA 1:{f.escala}   {_dec(x.peso)} kg/conj   TOTAL {_dec(marca.quantidade * x.peso)} kg", x0, topo + 7.0 * t)
     return _documento(f, marca.marca, CONJUNTOS, 1000 + ordem, marca=marca.marca, elementos=marca.elementos, pecas=[y.nome for y in marca.pecas], quantidade=marca.quantidade,
-                      peso=round(x.peso, 3))
+                      peso=round(x.peso, 3), barras_do_desenho=[q for q, _d in das_tags], dados_das_pecas={f"#{k}": q for k, (_b, q) in enumerate(das_tags)})
 
 
 def _ordem_da_barra(chave: str) -> tuple:

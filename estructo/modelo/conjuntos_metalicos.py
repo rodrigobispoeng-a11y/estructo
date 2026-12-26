@@ -911,16 +911,16 @@ def entorno(edificio) -> dict:
     prumos = dict.fromkeys((round(b.inicio[0], 3), round(b.inicio[1], 3)) for b in edificio.barras_metalicas      # as barras «Pilar» (D-3180)
                            if b.funcao == bm.PILAR and math.dist(b.inicio[:2], b.fim[:2]) <= PERTO)
     from estructo.modelo import encosto_longarinas as el
-    return {"pilares": [*((p.x, p.y) for p in edificio.pilares), *prumos], "vigas": vigas, "secoes": el.pilares_do(edificio), "base": min((i.cota for i in edificio.instancias()), default=0.0),
+    return {"pilares": [*((p.x, p.y) for p in edificio.pilares), *prumos], "vigas": vigas, "secoes": el.pilares_do(edificio), "folgas": el.folgas_do(edificio), "base": min((i.cota for i in edificio.instancias()), default=0.0),
             "grupos": [set(c.barras.values()) for c in edificio.conjuntos_metalicos if c.tipo == TERCAS],
             "aberturas": [c for c in edificio.conjuntos_metalicos if c.tipo == ABERTURA],
             "paredes": [c for c in edificio.conjuntos_metalicos if c.tipo == FECHAMENTO]}
 
 
 def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: float = 0.0, grupos=(), aberturas=(),
-          paredes=(), secoes=()) -> dict[str, bm.BarraMetalica]:
+          paredes=(), secoes=(), folgas=None) -> dict[str, bm.BarraMetalica]:
     """Chave → barra, sem nome. Do edifício: `barras`; (x, y) dos pilares; (ponta, ponta, cota do topo, altura) das vigas; cota do nível mais
-    baixo; os ids das terças de cada macro delas; as macros de abertura e de fechamento; e as seções dos pilares em planta."""
+    baixo; os ids das terças de cada macro delas; as macros de abertura e de fechamento; as seções dos pilares em planta; e a folga do suporte de cada longarina."""
     v = conferir(conjunto.tipo, conjunto.parametros)
     if conjunto.tipo in SEM_BARRAS:
         return {}
@@ -934,7 +934,7 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
             raise ConjuntoInvalido("faltam pontos")
         saida = (ma.abertura(conjunto, v, outras, paredes, pilares) if conjunto.tipo == ABERTURA else ms.correntes(conjunto, v, outras, grupos) if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares)
                  if conjunto.tipo == MAOS else ms.fechamento(conjunto, v, outras, pilares, vigas, base, ma.vaos(aberturas)))
-        el.aplicar(conjunto, saida, paredes, barras, secoes)
+        el.aplicar(conjunto, saida, paredes, barras, secoes, folgas)
     elif conjunto.tipo in POR_BARRAS:
         minhas = set(conjunto.barras.values())
         g = porticos([b for b in barras if b.id not in minhas], conjunto.base, pilares)

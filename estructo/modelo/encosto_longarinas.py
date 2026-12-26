@@ -41,6 +41,7 @@ class Plano:
     face: float                               # m, da linha à face de fora dos pilares
     altura: float                             # m, a maior altura de seção das longarinas
     pontas: tuple[float, float]               # m, quanto a longarina passa da linha no canto, até a face do pilar
+    folga: float = 0.0                        # m, da face à longarina, a do suporte dela (MET.9q)
 
 
 def por_fora(c) -> bool:
@@ -101,8 +102,20 @@ def lados(c, barras, pilares) -> str:
     return saida
 
 
-def planos(paredes, barras, pilares) -> list[Plano]:
-    """As paredes das macros de fechamento com a longarina por fora. `barras`: todas as do edifício; `pilares`: os `Apoio` dele."""
+def folgas_do(edificio) -> dict[str, float]:
+    """Longarina → m que o suporte dela a afasta do pilar."""
+    from estructo.modelo import ligacoes_modelo as lgm
+    saida: dict[str, float] = {}
+    for x in edificio.ligacoes_metalicas:
+        if x.tipo == lgm.SUPORTE_DA_LONGARINA:
+            for i in x.pecas[1:]:
+                saida[i] = max(saida.get(i, 0.0), {**lgm.padroes(x.tipo), **x.parametros}["folga"] / 1000)
+    return saida
+
+
+def planos(paredes, barras, pilares, folgas=None) -> list[Plano]:
+    """As paredes das macros de fechamento com a longarina por fora. `barras`: todas as do edifício; `pilares`: os `Apoio` dele; `folgas`: as dos
+    suportes, e a parede toda acompanha a maior."""
     paredes = [c for c in paredes if por_fora(c) and len(c.pontos) == 4]
     if not paredes:
         return []
@@ -135,7 +148,8 @@ def planos(paredes, barras, pilares) -> list[Plano]:
             alturas = [2 * bm.meias_medidas(por_id[i].perfil, 0)[1] for k, i in c.barras.items()
                        if k.startswith(r) and i in por_id and por_id[i].funcao == bm.LONGARINA] or [2 * bm.meias_medidas(v["perfil"], 0)[1]]
             # a parede que segue além do canto divide o pilar com a vizinha
-            saida.append(Plano(c.id, r, pe, u, largura, n, face, max(alturas), (0.0 if antes else t0, 0.0 if depois else t1)))
+            saida.append(Plano(c.id, r, pe, u, largura, n, face, max(alturas), (0.0 if antes else t0, 0.0 if depois else t1),
+                               max((folgas[i] for i in c.barras.values() if i in folgas), default=0.0) if folgas else 0.0))
     return saida
 
 
@@ -143,7 +157,7 @@ def _campos(b, plano: Plano, lado: int) -> dict:
     direita, cima, quartos = bm.quadro_da_posicao(b.inicio, b.fim, b.angulo)
     a, c = _escalar(plano.fora, direita), _escalar(plano.fora, cima)
     campos = dict(bm.POSICAO)
-    dist = plano.face + (plano.altura / 2 if lado == EIXO else 0.0)
+    dist = plano.face + (plano.altura / 2 if lado == EIXO else 0.0) + (plano.folga if lado != FACE else 0.0)
     if lado and abs(a) > 0.999:
         campos["pos_plano"] = bm.DIREITA if a * lado > 0 else bm.ESQUERDA
     elif lado and abs(c) > 0.999:
@@ -185,7 +199,7 @@ def _na_parede(b, p: Plano) -> bool:
     return True
 
 
-def aplicar(c, minhas: dict, paredes, barras, pilares) -> None:
+def aplicar(c, minhas: dict, paredes, barras, pilares, folgas=None) -> None:
     """Põe em `minhas` (chave → barra) a posição que a macro `c` dá a elas."""
     if c.tipo not in (cj.FECHAMENTO, cj.ABERTURA) or not manda(c, paredes):
         return
@@ -193,10 +207,11 @@ def aplicar(c, minhas: dict, paredes, barras, pilares) -> None:
         # as barras desta macro são as de agora, que ainda não estão em `barras`
         # a prévia da macro em edição não traz o lado que a gravada já tem
         gravada = next((p for p in paredes if p.id == c.id), None)
+        folgas = dict.fromkeys((b.id for b in minhas.values()), max((folgas[i] for i in (gravada or c).barras.values() if i in folgas), default=0.0)) if folgas else None
         c = replace(c, barras={k: b.id for k, b in minhas.items()}, fora=c.fora or (gravada.fora if gravada else ""))
         paredes, novas = [c], {b.id for b in minhas.values()}
         barras = [*(b for b in barras if b.id not in novas), *minhas.values()]
-    for chave, campos in posicoes(c, minhas, planos(paredes, barras, pilares)).items():
+    for chave, campos in posicoes(c, minhas, planos(paredes, barras, pilares, folgas)).items():
         for campo, valor in campos.items():
             setattr(minhas[chave], campo, valor)
 
@@ -208,14 +223,14 @@ def saliencia(lista: list[Plano], ponto, direcao, por_dentro: bool = False) -> f
         d = (p.pe[0] - ponto[0], p.pe[1] - ponto[1], 0.0)
         longe, t = _escalar(d, direcao), -_escalar(d, p.u)
         if _escalar(p.fora, direcao) > 0.7 and abs(longe) <= DO_BEIRAL and -NA_LINHA <= t <= p.largura + NA_LINHA:
-            achadas.append(longe + p.face + (0.0 if por_dentro else p.altura))
+            achadas.append(longe + p.face + (0.0 if por_dentro else p.altura + p.folga))
     return max(achadas, default=None)
 
 
 def do_edificio(edificio) -> list[Plano]:
     if not any(por_fora(c) for c in edificio.conjuntos_metalicos):
         return []
-    return planos(edificio.conjuntos_metalicos, edificio.barras_metalicas, pilares_do(edificio))
+    return planos(edificio.conjuntos_metalicos, edificio.barras_metalicas, pilares_do(edificio), folgas_do(edificio))
 
 
 def do_fechamento(edificio, dif) -> list:
@@ -228,7 +243,27 @@ def do_fechamento(edificio, dif) -> list:
 
 def _mexe(edificio, dif) -> bool:
     return any(por_fora(c) for c in edificio.conjuntos_metalicos) and \
-        any(e.tipo in ("Pilar", "BarraMetalica", "ConjuntoMetalico", "Pavimento") for e in (*dif.criados, *dif.alterados, *dif.apagados))
+        any(e.tipo in ("Pilar", "BarraMetalica", "ConjuntoMetalico", "Pavimento", "LigacaoMetalica") for e in (*dif.criados, *dif.alterados, *dif.apagados))
+
+
+def _fora_do_lugar(edificio):
+    """(barra, os campos da posição que mudam) de cada peça dos fechamentos que não está onde a macro a põe."""
+    lista, por_id = do_edificio(edificio), {b.id: b for b in edificio.barras_metalicas}
+    for c in edificio.conjuntos_metalicos:
+        if c.tipo not in (cj.FECHAMENTO, cj.ABERTURA) or not manda(c, edificio.conjuntos_metalicos):
+            continue
+        minhas = {k: por_id[i] for k, i in c.barras.items() if i in por_id}
+        for chave, campos in posicoes(c, minhas, lista).items():
+            b = minhas[chave]
+            novos = {k: v for k, v in campos.items() if (abs(getattr(b, k) - v) > IGUAL if isinstance(v, float) else getattr(b, k) != v)}
+            if novos:
+                yield b, novos
+
+
+def prever(edificio, dif, depois) -> dict:
+    """Id → a barra que `completar_diferenca` vai mudar, já no lugar novo, para quem refaz os suportes antes de o comando ser executado. `depois`: o
+    edifício com `dif`, que não muda aqui."""
+    return {b.id: replace(copy.deepcopy(b), **novos) for b, novos in _fora_do_lugar(depois)} if _mexe(edificio, dif) else {}
 
 
 def completar_diferenca(edificio, dif):
@@ -237,23 +272,14 @@ def completar_diferenca(edificio, dif):
     from estructo.modelo.comandos import Entrada
     if not _mexe(edificio, dif):
         return dif
-    lista, por_id = do_edificio(edificio), {b.id: b for b in edificio.barras_metalicas}
     criadas = {e.id for e in dif.criados}
     alterados = {e.id: e for e in dif.alterados}
     mudou = False
-    for c in edificio.conjuntos_metalicos:
-        if c.tipo not in (cj.FECHAMENTO, cj.ABERTURA) or not manda(c, edificio.conjuntos_metalicos):
-            continue
-        minhas = {k: por_id[i] for k, i in c.barras.items() if i in por_id}
-        for chave, campos in posicoes(c, minhas, lista).items():
-            b = minhas[chave]
-            novos = {k: v for k, v in campos.items() if (abs(getattr(b, k) - v) > IGUAL if isinstance(v, float) else getattr(b, k) != v)}
-            if not novos:
-                continue
-            mudou = True
-            antes = None if b.id in criadas else alterados[b.id].antes if b.id in alterados else copy.deepcopy(b)
-            for campo, valor in novos.items():
-                setattr(b, campo, valor)
-            if antes is not None:
-                alterados[b.id] = Entrada(b.id, "BarraMetalica", "", antes=antes, depois=copy.deepcopy(b))
+    for b, novos in list(_fora_do_lugar(edificio)):
+        mudou = True
+        antes = None if b.id in criadas else alterados[b.id].antes if b.id in alterados else copy.deepcopy(b)
+        for campo, valor in novos.items():
+            setattr(b, campo, valor)
+        if antes is not None:
+            alterados[b.id] = Entrada(b.id, "BarraMetalica", "", antes=antes, depois=copy.deepcopy(b))
     return replace(dif, alterados=tuple(alterados.values())) if mudou else dif

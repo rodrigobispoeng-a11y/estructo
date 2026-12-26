@@ -12,10 +12,10 @@ DIFERENCA = 0.0025               # m: a chapa mais alta que isto não é a calcu
 
 
 def tem_o_que_verificar(edificio) -> bool:
-    """Se há terça de perfil dobrado U ou Ue no edifício."""
+    """Se há terça ou longarina de perfil dobrado U ou Ue no edifício."""
     from estructo.modelo import perfis_metalicos as pf
     cat = pf.catalogo()
-    return any(b.funcao == "Terça" and b.perfil in cat and cat[b.perfil].familia in (pf.U_DOBRADO, pf.UE_DOBRADO) for b in edificio.barras_metalicas)
+    return any(b.funcao in ("Terça", "Longarina") and b.perfil in cat and cat[b.perfil].familia in (pf.U_DOBRADO, pf.UE_DOBRADO) for b in edificio.barras_metalicas)
 
 
 def parametros(detalhe) -> dict:
@@ -27,9 +27,10 @@ def parametros(detalhe) -> dict:
     nervura = {} if n is None else {"nervura": lgm.COM_NERVURA, "t_nervura": round(1000 * n.espessura, 3), "c_nervura": round(1000 * n.comprimento, 3),
                                     "chanfro_x": round(1000 * n.chanfro[0], 3), "canto": round(1000 * n.canto, 3),
                                     "chanfro_y": None if n.chanfro[0] == n.chanfro[1] else round(1000 * n.chanfro[1], 3)}
-    return {**lgm.padroes(lgm.SUPORTE), **nervura, "espessura": round(1000 * c.espessura, 3), "largura": round(1000 * c.largura, 3), "folga": round(1000 * detalhe.folga, 3),
+    v = {**lgm.padroes(lgm.SUPORTE), **nervura, "espessura": round(1000 * c.espessura, 3), "largura": round(1000 * c.largura, 3), "folga": round(1000 * detalhe.folga, 3),
             "aco": c.aco.nome, "quantidade": d.no_suporte, "borda": round(1000 * d.borda, 3), "no_transpasse": d.na_ponta,
             "diametro": _diametro(1000 * d.diametro), "classe": d.classe, "perna": round(1000 * c.perna, 3)}
+    return {k: x for k, x in v.items() if k in lgm.padroes(detalhe.tipo)}
 
 
 def importar(edificio, resultado) -> Importacao:
@@ -51,11 +52,11 @@ def importar(edificio, resultado) -> Importacao:
             for apoio, tercas in s.detalhe.lugares:
                 m = suporte_no_lugar(edificio, apoio, tercas)
                 pecas = [apoio_da_chapa(edificio, apoio, tercas), *tercas]
-                if m is not None and {**lgm.padroes(lgm.SUPORTE), **m.parametros} == v and m.pecas == pecas and not m.problema:
+                if m is not None and {**lgm.padroes(m.tipo), **m.parametros} == v and m.tipo == s.detalhe.tipo and m.pecas == pecas and not m.problema:
                     continue
                 if m is None:
-                    nomes.append(lgm.proximo_nome(edificio, lgm.SUPORTE, nomes))
-                x = lgm.LigacaoMetalica(m.nome if m is not None else nomes[-1], lgm.SUPORTE, pecas, dict(v))
+                    nomes.append(lgm.proximo_nome(edificio, s.detalhe.tipo, nomes))
+                x = lgm.LigacaoMetalica(m.nome if m is not None else nomes[-1], s.detalhe.tipo, pecas, dict(v))
                 if m is not None:
                     x.id, x.revisao, x.criadas = m.id, m.revisao, dict(m.criadas)
                 novas.append(x)
@@ -88,8 +89,14 @@ def importar(edificio, resultado) -> Importacao:
     r.ligacoes = list(dict.fromkeys(alturas[x.id][0] for x in novas if x.id in feitas))
     r.em_dia = [n for n in r.em_dia if n not in {nome for nome, _h in alturas.values()}]
     if not dif.vazia:
-        r.diferenca = cm.Diferenca(f"Importar {_contar(r.lugares)} de terça", edificio.id, dif.criados, dif.alterados, dif.apagados)
+        r.de_que = _de_que(novas)
+        r.diferenca = cm.Diferenca(f"Importar {_contar(r.lugares)}{r.de_que}", edificio.id, dif.criados, dif.alterados, dif.apagados)
     return r
+
+
+def _de_que(macros) -> str:
+    tipos = {x.tipo for x in macros}
+    return " de terça" if tipos == {lgm.SUPORTE} else " de longarina" if tipos == {lgm.SUPORTE_DA_LONGARINA} else " de terça e longarina"
 
 
 def _contar(n: int) -> str:
@@ -105,5 +112,6 @@ def _lancar(edificio, novas, puladas):
 
 
 def _altura(chapa) -> float:
-    ys = [y for _x, y in chapa.contorno]
-    return max(ys) - min(ys)
+    """Fora do pilar: a que entra entre as mesas dele tem o ombro logo abaixo da ponta."""
+    ys = sorted({round(y, 6) for _x, y in chapa.contorno})
+    return ys[-1] - ys[-2]

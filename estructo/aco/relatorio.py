@@ -6,7 +6,7 @@ import math
 from collections import defaultdict
 from html import escape
 
-from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalicas, SuporteVerificado
+from estructo.aco.verificacao_edificio import SUPORTE_DA_LONGARINA, PerfilVerificado, ResultadoMetalicas, SuporteVerificado
 
 NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
 GRANDEZA = {"kN": "forca", "kN·m": "momento"}
@@ -33,13 +33,18 @@ def _local(p: PerfilVerificado) -> str:
     return f", {p.local}" if p.local else ""
 
 
+def _dos_suportes(r: ResultadoMetalicas) -> str:
+    da_longarina = {s.tipo == SUPORTE_DA_LONGARINA for s in r.suportes}
+    return "suportes das terças" if da_longarina == {False} else "suportes das longarinas" if da_longarina == {True} else "suportes das terças e longarinas"
+
+
 def mensagem(r: ResultadoMetalicas) -> str:
     """A linha do painel Processamento."""
     n = len(r.perfis)
     texto = f"Perfis de aço: {sum(p.ok for p in r.perfis)} de {n} trechos atendem"
     texto += f"; {len(r.sem_verificacao)} não verificado(s)" if r.sem_verificacao else ""
     if r.suportes:
-        texto += "; suportes das terças " + ("atendem" if not r.suportes_a_ver else "com pendência")
+        texto += f"; {_dos_suportes(r)} " + ("atendem" if not r.suportes_a_ver else "com pendência")
     return texto
 
 
@@ -113,7 +118,7 @@ def pagina(ctx) -> str:
                   rr._tabela(["Peça", *(["Pavimento"] if com_local else []), "Perfil", "Aço", "L (m)", "Verificação que governa", "Aproveitamento", "Situação"], linhas,
                              ["left"] * (4 if com_local else 3) + ["center", "left", "left", "left"])]
     if r.suportes:
-        corpo += ["<h2>Suportes das terças</h2>", rr._tabela(
+        corpo += [f"<h2>{_dos_suportes(r).capitalize()}</h2>", rr._tabela(
             ["Suportes", "Chapa", "Aço", "Quantidade", "Verificação que governa", "Aproveitamento", "Situação"],
             [[f'<a href="estructo:perfil/{s.elemento_id}">{escape(s.nome)}</a>', escape(s.perfil), escape(s.aco), str(s.quantos),
               escape(s.verificacoes[0].nome if s.verificacoes else s.motivo or "Sem esforço"),
@@ -132,7 +137,7 @@ def pagina(ctx) -> str:
         "Sem travamento lateral no vão, salvo pelos critérios «Metálicas: travamento lateral das barras» e «Metálicas: telha como travamento das terças».",
         "«Força de travamento» e «Rigidez do travamento» são o mínimo que a peça precisa ter para segurar as outras de lado (NBR 8800:2024, 4.12); não se somam às outras ações.",
         "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo os parafusos da terça com transpasse" + (
-            " e a chapa do suporte das terças." if r.suportes else ". A chapa do suporte das terças só entra com os critérios dela e do parafuso ligados.")))
+            f" e a chapa dos {_dos_suportes(r)}." if r.suportes else ". A chapa do suporte das terças e longarinas só entra com os critérios dela e do parafuso ligados.")))
     return rr._pagina("".join(corpo))
 
 

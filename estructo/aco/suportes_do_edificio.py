@@ -3,6 +3,7 @@
 A cada nó em que a terça se apoia chegam as pontas dela, a da terça seguinte, quando são biapoiadas, e as correntes presas ali. A soma é o que a
 chapa leva à viga. As terças de uma macro, ou as avulsas do mesmo perfil, têm a mesma espessura de chapa: a do critério ou a menor da lista em que
 todos os suportes passam, com nervura quando a chapa sozinha ficaria grossa (D-3327). As contas são as de `suporte_terca`.
+A longarina por fora do pilar é o mesmo caso deitado: quem a recebe é o pilar ou o montante, e a altura dela vai da face dele para fora (MET.9q, D-3775).
 """
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.aco import chapa_entre_mesas as em
 from estructo.aco import ligacoes as lg
 from estructo.aco import mesa_do_suporte as ms
 from estructo.aco import suporte_terca as st
@@ -33,6 +35,7 @@ from estructo.modelo import perfis_metalicos as pf
 ACO, PERNA = "ASTM A36", 0.005
 MESA_SEM_CONTA = "A flexão da mesa ou da parede de quem recebe a chapa não é verificada em tubo redondo, perfil girado, U de alma para baixo ou pilar: confira à parte."
 NA_EMENDA = "Na cumeeira e nas emendas a conta supõe as vigas ou os banzos soldados um no outro embaixo da chapa."
+ENTRE = "O pilar está de lado para a parede: a chapa entra entre as mesas dele, até a alma, e a solda da alma fica a favor da segurança."
 SOZINHA_ATE = 0.0125                              # m: mais grossa que isto, a chapa ganha nervura antes de engrossar
 NERVURAS = {0.060: 0.0063, 0.080: 0.0063, 0.120: 0.008, 0.150: 0.0095}       # m: comprimento e espessura, no limite de esbeltez da NBR 8800
 ENTRE_PONTAS = 0.010                             # m, entre as duas terças biapoiadas
@@ -55,6 +58,7 @@ class _NoDeApoio:
     faces: tuple[ms.Apoio | None, ...] = ()      # a mesa que se dobra com o momento da chapa, de cada viga que chega ao nó; None: não se conhece
     ate_a_ponta: tuple[float, float] = (math.inf, math.inf)      # m, do nó às pontas livres da viga: para as costas da alma e para o outro lado
     chanfros: tuple[float, float, float] = (0.0, 0.0, 0.0)       # m, da nervura que já está no 3D: os dois do alto e o do canto das soldas
+    entre: em.EntreMesas | None = None           # o pilar de lado para a parede, com a chapa soldada entre as mesas dele
     rampa: tuple[float, float] = (0.0, 0.0)      # quanto quem apoia cai (m/m) na largura da terça: para as costas da alma e para o outro lado
 
     @property
@@ -83,6 +87,7 @@ class _SemConta:
 @dataclass
 class _Grupo:
     nome: str
+    tipo: str = lgm.SUPORTE
     nos: list[_NoDeApoio | _SemConta] = field(default_factory=list)
 
 
@@ -120,26 +125,33 @@ class _Leitor:
     def nos(self) -> list[_NoDeApoio]:
         saida, vistos = [], set()
         for p in self.v.pecas:
-            if p.tipo != "Terça" or pf.perfil(p.perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
+            if p.tipo not in ve.NAS_TELHAS or pf.perfil(p.perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
                 continue
             for b in p.barras:
                 for no in (self.j.raiz(b.no_i), self.j.raiz(b.no_j)):
-                    if no not in vistos and (apoios := self._apoios(no, b)):
-                        vistos.add(no)
-                        saida.append(self._ler(no, apoios))
+                    # no canto, as longarinas das duas paredes chegam ao mesmo nó
+                    chave = no, *(map(abs, np.round(self.j.direcao(b), 1)) if p.tipo == bm.LONGARINA else ())
+                    if chave not in vistos and (apoios := self._apoios(no, b)):
+                        vistos.add(chave)
+                        saida.append(self._ler(no, apoios, b))
         return saida
 
     def _apoios(self, no: str, terca) -> list:
         """As vigas, os banzos e os pilares em que a terça se apoia no nó, os de cobertura primeiro."""
         ident, eixo = terca.origem[0].elemento_id, self.j.direcao(terca)
+        if self.j.funcao(terca) == bm.LONGARINA:
+            achados = [b for b in self.j.outras(no, ident) if self.j.funcao(b) in ("", bm.PILAR, bm.MONTANTE) and abs(self.j.direcao(b)[2]) > 0.7]
+            return sorted(achados, key=lambda b: self.j.funcao(b) == bm.MONTANTE)
         achados = [b for b in self.j.outras(no, ident) if self.j.funcao(b) not in ("Terça", *bm.SECUNDARIAS, *bm.PASSAM)
                    and abs(float(np.dot(self.j.direcao(b), eixo))) < 0.87]
         return sorted(achados, key=lambda b: (self.j.funcao(b) not in QUEM_APOIA, abs(self.j.direcao(b)[2])))
 
-    def _ler(self, no: str, apoios) -> _NoDeApoio | _SemConta:
-        por_terca = defaultdict(list)
+    def _ler(self, no: str, apoios, uma) -> _NoDeApoio | _SemConta:
+        """`uma`: a barra que levou ao nó; as outras são as da mesma função e, na parede, da mesma direção."""
+        por_terca, funcao = defaultdict(list), self.j.funcao(uma)
         for b in self.j.chegam[no]:
-            if self.j.funcao(b) == "Terça" and b.id in self.onde:
+            if self.j.funcao(b) == funcao and b.id in self.onde and (
+                    funcao != bm.LONGARINA or abs(float(np.dot(self.j.direcao(b), self.j.direcao(uma)))) > 0.98):
                 por_terca[b.origem[0].elemento_id].append(b)
         try:
             return self._somar(no, apoios, por_terca)
@@ -154,8 +166,16 @@ class _Leitor:
             if p.motivo:
                 raise NaoPrevisto(p.motivo)
         x, largura, altura = (np.array(e, float) for e in self.j.eixos[next(iter(por_terca.values()))[0].id])
-        altura = -altura if altura[2] < 0 else altura                # a terça girada 180° para virar a alma continua em cima da viga
-        viga, avisos = apoios[0], self._de_pe(apoios, altura)
+        parede = self.j.funcao(next(iter(por_terca.values()))[0]) == bm.LONGARINA
+        if parede:
+            sai = float(np.array(bm.deslocamento(self.j.elementos[next(iter(por_terca))])) @ altura)
+            if abs(sai) < 0.01:
+                raise NaoPrevisto("a longarina está no eixo do pilar: ponha as longarinas por fora dos pilares no fechamento")
+            altura = altura if sai > 0 else -altura
+        else:
+            altura = -altura if altura[2] < 0 else altura            # a terça girada 180° para virar a alma continua em cima da viga
+        viga = apoios[0]
+        avisos, entre = self._na_face(viga, altura) if parede else (self._de_pe(apoios, altura), None)
         correntes = sum((self.no_no(b, no) for b in self.j.chegam[no] if self.j.funcao(b) == bm.CORRENTE and b.id in self.onde),
                         np.zeros((len(self.nomes), 3)))
         tercas, pontas, forcas = [], [], []
@@ -169,20 +189,41 @@ class _Leitor:
         # nos eixos da primeira terça; `p` para baixo
         forcas = np.stack([-(forcas @ altura), forcas @ largura, forcas @ x], axis=2)
         mesmas = [b for b in apoios if self.j.funcao(b) == self.j.funcao(viga)]          # na cumeeira e na emenda a chapa pode cair em qualquer uma
-        s, aco = min(map(self._viga, mesmas), key=lambda q: math.inf if q[0] is None else q[0].tf * q[0].tw)
-        mesas, faces = [self._mesa(b) for b in mesmas], tuple(dict.fromkeys(map(self._face, mesmas)))
-        if len({b.origem[0].elemento_id for b in mesmas}) > 1:
+        s, aco = (None, None) if entre else min((self._viga(b, altura) for b in mesmas), key=lambda q: math.inf if q[0] is None else q[0].tf * q[0].tw)
+        mesas, faces = [self._mesa(b, altura) for b in mesmas], () if entre else tuple(dict.fromkeys(self._face(b, altura) for b in mesmas))
+        if not parede and len({b.origem[0].elemento_id for b in mesmas}) > 1:
             avisos = (*avisos, NA_EMENDA)
         return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, s is not None and self._perto_da_ponta(viga, no, max(s.h, 10 * s.tf)),
                           (x, largura, altura), avisos, viga.origem[0].elemento_id, min((m for m in mesas if m), default=0.0), faces,
                           tuple(self._ate_a_ponta(mesmas, no, lado * largura) for lado in (-1, 1)),
-                          self._chanfros(tercas, mesmas), self._rampa(apoios, no, largura, altura))
+                          self._chanfros(tercas, mesmas), entre, (0.0, 0.0) if parede else self._rampa(apoios, no, largura, altura))
+
+    def _giro(self, b, altura) -> float | None:
+        """O giro do perfil de quem apoia, visto da terça ou da longarina; None quando elas se apoiam na ponta dele."""
+        if abs(float(np.dot(self.j.direcao(b), altura))) > 0.7:
+            return None
+        if abs(self.j.direcao(b)[2]) <= 0.7:
+            return getattr(self.j.elementos.get(b.origem[0].elemento_id), "angulo", 0.0)
+        _x, u, v = (np.array(e, float) for e in self.j.eixos[b.id])
+        return math.atan2(float(altura @ u), float(altura @ v))
+
+    def _na_face(self, b, altura) -> tuple[tuple[str, ...], em.EntreMesas | None]:
+        """Os avisos e, no pilar I de lado para a parede, o vão entre as mesas dele, onde a chapa entra."""
+        nome, giro = self.j.perfil.get(b.secao_id, ""), self._giro(b, altura)
+        if not nome:
+            raise NaoPrevisto("o pilar não é de perfil de aço: a chapa pede inserto ou chumbadores")
+        entre = None
+        if pf.perfil(nome).forma in ("I", "U", "Ue") and not st.mesa_do_apoio(nome, giro):
+            entre = em.do_perfil(nome) if abs(math.sin(giro)) > 0.99 else None
+            if entre is None:
+                raise NaoPrevisto("a face do pilar que olha para a parede não recebe a chapa: vire o perfil")
+        return (ENTRE,) if entre else (), entre
 
     def _chanfros(self, tercas, vigas) -> tuple[float, float, float]:
         """Os que o usuário deu à nervura na macro «Suporte de terça» deste nó: a conta os leva em consideração e não os desfaz."""
         ids, apoios = {e.id for e in tercas}, {b.origem[0].elemento_id for b in vigas}
         for x in self.j.ed.ligacoes_metalicas:
-            if x.tipo == lgm.SUPORTE and x.pecas[0] in apoios and ids.intersection(x.pecas[1:]) and x.parametros.get("nervura") == lgm.COM_NERVURA:
+            if x.tipo in lgm.SUPORTES and x.pecas[0] in apoios and ids.intersection(x.pecas[1:]) and x.parametros.get("nervura") == lgm.COM_NERVURA:
                 a, c = x.parametros.get("chanfro_x") or 0.0, x.parametros.get("canto") or 0.0
                 b = x.parametros.get("chanfro_y")
                 return a / 1000, (a if b is None else b) / 1000, c / 1000
@@ -293,20 +334,18 @@ class _Leitor:
         costas = quedas.get(0, -quedas.get(1, 0.0))
         return costas, quedas.get(1, -costas)
 
-    def _mesa(self, b) -> float:
-        nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
-        return st.mesa_do_apoio(nome, getattr(e, "angulo", 0.0)) if nome and abs(self.j.direcao(b)[2]) <= 0.7 else 0.0
+    def _mesa(self, b, altura) -> float:
+        nome, giro = self.j.perfil.get(b.secao_id, ""), self._giro(b, altura)
+        return st.mesa_do_apoio(nome, giro) if nome and giro is not None else 0.0
 
-    def _face(self, b) -> ms.Apoio | None:
-        nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
-        if not nome or abs(self.j.direcao(b)[2]) > 0.7:
-            return None
-        return ms.do_perfil(nome, getattr(e, "angulo", 0.0), self.v._aco_do(nome).fy)
+    def _face(self, b, altura) -> ms.Apoio | None:
+        nome, giro = self.j.perfil.get(b.secao_id, ""), self._giro(b, altura)
+        return ms.do_perfil(nome, giro, self.v._aco_do(nome).fy) if nome and giro is not None else None
 
-    def _viga(self, b) -> tuple[SecaoAco | None, Aco | None]:
+    def _viga(self, b, altura) -> tuple[SecaoAco | None, Aco | None]:
         """A seção da viga, para a mesa e a alma dela: só a I de pé."""
-        nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
-        if not nome or getattr(e, "angulo", 0.0) or abs(self.j.direcao(b)[2]) > 0.7 or secao(nome).forma != "I":
+        nome, giro = self.j.perfil.get(b.secao_id, ""), self._giro(b, altura)
+        if not nome or giro is None or abs(math.sin(giro)) > 1e-3 or secao(nome).forma != "I":
             return None, None
         return secao(nome), self.v._aco_do(nome)
 
@@ -334,12 +373,14 @@ def _chapa(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) 
 
 
 def _verificar(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) -> dict[str, Verificacao]:
+    if n.entre and nervura:
+        raise NaoPrevisto("a nervura não tem onde se apoiar no pilar de lado para a parede")
     chapa, forcas = _chapa(n, espessura, folga, nervura), (n.forcas[:, :, q] for q in range(3))
     atras, adiante = n.ate_a_ponta[0] - n.costas - espessura, n.ate_a_ponta[1] + n.costas
     if atras < 0:
         raise NaoPrevisto("a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado")
     faces = [f for f in n.faces if f is not None]
-    return st.verificar(chapa, n.pontas, *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa, faces, atras, adiante)
+    return st.verificar(chapa, n.pontas, *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa, faces, atras, adiante, n.entre)
 
 
 def suportes(v) -> list:
@@ -351,12 +392,27 @@ def suportes(v) -> list:
     for n in leitor.nos():
         macro = cj.da_barra(leitor.j.ed, n.tercas[0].id)
         chave, nome = (macro.id, macro.nome) if macro is not None else (n.tercas[0].perfil, f"terças {n.tercas[0].perfil}")
-        grupos.setdefault(chave, _Grupo(nome)).nos.append(n)
+        if leitor.j.elementos[n.tercas[0].id].funcao == bm.LONGARINA:
+            de_lado = isinstance(n, _NoDeApoio) and n.entre is not None
+            nome = f"longarinas do {nome}" if macro is not None else f"longarinas {n.tercas[0].perfil}"
+            grupos.setdefault((chave, de_lado), _Grupo(nome + (", pilares de lado" if de_lado else ""), lgm.SUPORTE_DA_LONGARINA)).nos.append(n)
+        else:
+            grupos.setdefault(chave, _Grupo(nome)).nos.append(n)
     saida = []
     for g in grupos.values():
         v.checar()
-        saida += _do_grupo(g, escolha, leitor)
+        feitos = _do_grupo(g, escolha, leitor)
+        saida += map(_na_parede, feitos) if g.tipo == lgm.SUPORTE_DA_LONGARINA else feitos
     return saida
+
+
+def _na_parede(s):
+    """O mesmo resultado, com os nomes da longarina e do pilar."""
+    from dataclasses import replace
+    diz = lgm.na_parede
+    return replace(s, tipo=ve.SUPORTE_DA_LONGARINA, motivo=diz(s.motivo), avisos=tuple(diz(a).replace("Chapa de pé", "Chapa deitada") for a in s.avisos),
+                   verificacoes=tuple(replace(q, nome=diz(q.nome), modo=diz(q.modo), passos=tuple(replace(x, simbolo=diz(x.simbolo)) for x in q.passos)) for q in s.verificacoes),
+                   detalhe=replace(s.detalhe, tipo=lgm.SUPORTE_DA_LONGARINA) if s.detalhe else None)
 
 
 def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
@@ -447,7 +503,7 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
               f"Suporte mais solicitado: {' e '.join(e.nome for e in n.tercas)}."]
     if any(0 < x.mesa < s.largura - 1e-6 for x in nos):
         avisos.append(f"A chapa passa da mesa de quem a recebe, de {1000 * min(x.mesa for x in nos if x.mesa):.0f} mm: só essa largura entra na conta da solda.")
-    if any(x.viga is None for x in nos):
+    if any(x.viga is None and x.entre is None for x in nos):
         avisos.append("A mesa tracionada e a alma pela NBR 8800 (5.7) só são verificadas na viga I de pé.")
     if any(None in x.faces for x in nos):
         avisos.append(MESA_SEM_CONTA)

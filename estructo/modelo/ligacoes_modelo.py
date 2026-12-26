@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import Parametro
@@ -21,8 +21,11 @@ BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
 SUPORTE = "Suporte de terça"                                # MET.9m
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, SUPORTE)
-PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", SUPORTE: "ST"}
+SUPORTE_DA_LONGARINA = "Suporte de longarina"               # MET.9q: a mesma chapa, deitada na face do pilar
+SUPORTES = (SUPORTE, SUPORTE_DA_LONGARINA)
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, SUPORTE, SUPORTE_DA_LONGARINA)
+PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", SUPORTE: "ST",
+            SUPORTE_DA_LONGARINA: "SL"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
@@ -216,6 +219,17 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("diametro", "Diâmetro", '1/2"', opcoes=DIAMETROS, grupo=PARAFUSOS_),
         Parametro("classe", "Tipo", "ASTM A307", opcoes=CLASSES, grupo=PARAFUSOS_), *_solda(ps.DOIS_LADOS)),
 }
+
+
+def na_parede(texto: str) -> str:
+    """O texto do suporte da terça dito para o da longarina, que se apoia no pilar ou no montante."""
+    for de, para in (("terça", "longarina"), ("duas vigas", "dois pilares"), ("da viga", "do pilar"), ("na viga", "no pilar"), ("a viga", "o pilar"),
+                     ("numa viga", "num pilar")):
+        texto = texto.replace(de, para)
+    return texto
+
+
+PARAMETROS[SUPORTE_DA_LONGARINA] = tuple(replace(p, rotulo=na_parede(p.rotulo), ajuda=na_parede(p.ajuda)) for p in PARAMETROS[SUPORTE] if p.chave != "no_transpasse")
 
 
 def padroes(tipo: str) -> dict:
@@ -481,16 +495,20 @@ def ajustar_ligacoes(edificio, dif):
     # a terça sobe inteira pelo suporte que mais pede: quando um deles nasce, sai ou muda, os outros dela se refazem (MET.9m)
     dela = [e.objeto or e.depois for e in (*dif.criados, *dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica"]
     dela += [x for x in edificio.ligacoes_metalicas if mudaram.intersection(x.pecas)]
-    tercas = {i for x in dela if x.tipo == SUPORTE for i in x.pecas[1:]}
+    tercas = {i for x in dela if x.tipo in SUPORTES for i in x.pecas[1:]}
     alvo = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not apagadas.intersection(x.pecas)
-            and (mudaram.intersection(x.pecas) or x.tipo == SUPORTE and tercas.intersection(x.pecas[1:]))]
+            and (mudaram.intersection(x.pecas) or x.tipo in SUPORTES and tercas.intersection(x.pecas[1:]))]
     # copiado ou espelhado com a terça: no espelho a alma dela não troca de lado, e a chapa vai para as costas de novo
     pecas = {e.id for e in (*dif.criados, *dif.alterados) if e.tipo != "LigacaoMetalica"}
-    levados = {x.id for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (x := e.objeto or e.depois).tipo == SUPORTE
+    levados = {x.id for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (x := e.objeto or e.depois).tipo in SUPORTES
                and pecas.intersection(x.pecas)}
     if not alvo and not levados:
         return dif
     depois = _depois(edificio, dif)
+    if any(x.tipo == SUPORTE_DA_LONGARINA for x in depois.ligacoes_metalicas):
+        from estructo.modelo import encosto_longarinas as el
+        novas = el.prever(edificio, dif, depois)             # o histórico ainda vai encostar a parede no pilar
+        depois.barras_metalicas = [novas.get(b.id, b) for b in depois.barras_metalicas]
     ids = {x.id for x in alvo} | levados
     alvo = [x for x in depois.ligacoes_metalicas if x.id in ids]
     extra = _refeitas(depois, alvo)

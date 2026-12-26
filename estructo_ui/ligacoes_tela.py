@@ -166,7 +166,7 @@ class ControleLigacoes(QObject):
         return aberta
 
     def importar(self, ids=None) -> bool:
-        """«Importar ligações»: o que está dimensionado vai ao 3D da estrutura, com os suportes das terças quando se pedem todas."""
+        """«Importar ligações»: o que está dimensionado vai ao 3D da estrutura, com os suportes das terças e longarinas quando se pedem todas."""
         from estructo.aplicacoes import importar_ligacoes as il
         e = self.edificio
         if e is None:
@@ -188,7 +188,7 @@ class ControleLigacoes(QObject):
         return feito or suportes
 
     def _importar_suportes(self, partes: list[str]) -> bool:
-        """MET.9m: os suportes das terças, com os esforços do pórtico de agora."""
+        """MET.9m: os suportes das terças e das longarinas, com os esforços do pórtico de agora."""
         from estructo.aplicacoes import importar_suportes as sp
         from estructo_ui.janelas import em_segundo_plano
         e = self.edificio
@@ -198,18 +198,18 @@ class ControleLigacoes(QObject):
         def verificar():
             from estructo.aco import verificacao_edificio as ve
             from estructo.execucao_global import portico_para_consulta
-            return ve.verificar(self.j.projeto, e, portico_para_consulta(self.j.projeto, e, "suportes das terças"))
+            return ve.verificar(self.j.projeto, e, portico_para_consulta(self.j.projeto, e, "suportes das terças e longarinas"))
         try:
-            resultado = em_segundo_plano.executar(verificar, "Verificando os suportes das terças…", self.j, titulo=TITULO)
+            resultado = em_segundo_plano.executar(verificar, "Verificando os suportes das terças e longarinas…", self.j, titulo=TITULO)
         except Exception as erro:  # noqa: BLE001 (sem pórtico não há suporte, e as ligações do projeto ainda entram)
-            partes.append(f"Sem os suportes das terças: {erro}.")
+            partes.append(f"Sem os suportes das terças e longarinas: {erro}.")
             return False
         r = sp.importar(e, resultado)
         feito = r.diferenca is not None and self.executar(r.diferenca)
         if feito:
-            partes.append(f"{_conta(r.lugares, 'suporte', 'suportes')} de terça no 3D.")
+            partes.append(f"{_conta(r.lugares, 'suporte', 'suportes')}{r.de_que} no 3D.")
         elif r.em_dia and not r.fora:
-            partes.append("Os suportes das terças já estão no 3D.")
+            partes.append("Os suportes já estão no 3D.")
         _de_fora(partes, r)
         return feito
 

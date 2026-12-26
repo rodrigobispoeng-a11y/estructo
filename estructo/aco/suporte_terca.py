@@ -21,6 +21,7 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco import dobrados as do
 from estructo.aco import ligacoes as lg
+from estructo.aco import chapa_entre_mesas as em
 from estructo.aco import mesa_do_suporte as ms
 from estructo.aco import parafusos_transpasse as pt
 from estructo.aco.barra_carregada import Verificacao, _Pior
@@ -36,6 +37,7 @@ CANTO_MAXIMO = 0.030                        # m: até aqui a nervura ainda apoia
 SOBRA = 0.010                               # m que ficam retos em cada lado da nervura chanfrada
 DA_BORDA = 0.010                            # m, da borda da chapa à nervura do lado: o lugar do filete de fora
 CHAPA, ATE_O_PARAFUSO = "Chapa do suporte", "Chapa entre a nervura e os parafusos"
+ENTRE_AS_MESAS = "Chapa entre as mesas do pilar"
 NO_CHANFRO = "Chapa e nervura no chanfro"
 SOLDA, SOLDA_NERVURA, NERVURA = "Solda do suporte", "Solda da nervura", "Nervura do suporte"
 PARAFUSOS, FUROS, FUROS_DA_TERCA = "Parafusos na chapa do suporte", "Furos da chapa do suporte", "Furos da terça no suporte"
@@ -229,12 +231,17 @@ def _na_solda(s: Suporte, p, mx, my, vt, va) -> np.ndarray:
 
 def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], onde: float | None = None,
               viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False, mesa: float = 0.0,
-              faces: Sequence[ms.Apoio] = (), atras: float = math.inf, adiante: float = math.inf) -> dict[str, Verificacao]:
+              faces: Sequence[ms.Apoio] = (), atras: float = math.inf, adiante: float = math.inf,
+              entre: em.EntreMesas | None = None) -> dict[str, Verificacao]:
     """O pior caso de cada verificação. `p`, `t`, `a`: combinação × ponta. `viga`: a que recebe a chapa, para a mesa e a alma dela, só I;
     `na_ponta`: a chapa está perto da extremidade da viga; `mesa`: a largura de quem recebe a chapa, sem a viga I (D-3326);
     `faces`: as mesas ou paredes que se dobram com o momento da chapa, a de cada viga que chega ao suporte (D-3328); `atras` e `adiante`: da chapa às
-    pontas livres da viga, para o lado da nervura e para o da terça."""
+    pontas livres da viga, para o lado da nervura e para o da terça; `entre`: a chapa vai até a alma do pilar de lado, soldada nas mesas dele (D-3775)."""
     conferir(s, pontas)
+    if entre is not None:
+        if s.nervura is not None:
+            raise NaoPrevisto("a nervura não tem onde se apoiar no pilar de lado para a parede")
+        mesa = entre.largura
     p, t, a = (np.asarray(v, float).reshape(len(nomes), len(pontas)) for v in (p, t, a))
     pior, fy, inteira = _Pior(), s.aco.fy, s
     mesa = viga.b if viga is not None else mesa
@@ -301,9 +308,20 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
         for j, q in enumerate(pontas):
             _ate_o_parafuso(s, q, t[:, j], anotar)
     anotar("Cortante na chapa do suporte", np.hypot(vt, va), 0.6 * s.largura * s.espessura * fy / GAMA_A1 * KN, "kN", "8800, 5.4.3")
-    anotar(SOLDA, _na_solda(s, normal, mx, my, vt, va), solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda", lambda k: (
-        Passo("Perna", perna * 1000, "mm"), Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("M fora do plano", float(mx[k]), "kN·m"),
-        Passo("M no plano", float(my[k]), "kN·m"), Passo("fw", fw, "MPa")))
+    if entre is not None:
+        usada, trd, mrd = em.na_chapa(entre, s.espessura, fy / GAMA_A1 * KN, mx, vt)
+        anotar(ENTRE_AS_MESAS, usada, 1.0, "", "8800, 5.4.2 e 5.5.2", "Torção e flexão até as soldas", lambda k: (
+            Passo("M fora do plano", float(mx[k]), "kN·m"), Passo("Força ao longo do pilar", float(vt[k]), "kN"), Passo("Trd em cada lado", trd, "kN·m"),
+            Passo("Mrd de mesa a mesa", mrd, "kN·m")))
+        q = em.na_solda(entre, mx, my, normal, vt, va)
+        anotar("Chapa junto da solda das mesas", 2 * q, 0.6 * s.espessura * fy / GAMA_A1 * KN, "kN/m", "8800, 5.4.3")
+        anotar(SOLDA, q, solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda", lambda k: (
+            Passo("Cordão em cada mesa", entre.solda * 1000, "mm"), Passo("Perna", perna * 1000, "mm"), Passo("M fora do plano", float(mx[k]), "kN·m"),
+            Passo("M no plano", float(my[k]), "kN·m")))
+    else:
+        anotar(SOLDA, _na_solda(s, normal, mx, my, vt, va), solda_rd, "kN/m", "8800, 6.2.5", "Metal da solda", lambda k: (
+            Passo("Perna", perna * 1000, "mm"), Passo("Força perpendicular à viga", float(normal[k]), "kN"), Passo("M fora do plano", float(mx[k]), "kN·m"),
+            Passo("M no plano", float(my[k]), "kN·m"), Passo("fw", fw, "MPa")))
     _tracao_liquida(inteira, pontas, normal, anotar)
     for j, q in enumerate(pontas):
         _parafusos(inteira, q, p[:, j], t[:, j], a[:, j], anotar)

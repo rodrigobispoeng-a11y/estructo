@@ -43,7 +43,7 @@ COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal
 NAS_TELHAS = ("Terça", bm.LONGARINA)         # levam a sucção local e contam com as linhas de corrente
 BANZOS, ALMA = ("Banzo", "Banzo inferior"), ("Montante", "Diagonal")
 PILAR_TRELICADO = "Pilar treliçado"
-SUPORTE = "Suporte de terça"
+SUPORTE, SUPORTE_DA_LONGARINA = "Suporte de terça", "Suporte de longarina"
 CURTO = 0.01                                 # m: a resistência do banzo sem flambagem da barra
 SEGURA = 0.3                                 # cosseno: a barra da alma a menos disto do eixo da seção não segura a flambagem nele
 GAMA_CONCRETO_NO_LOCAL = 1.35                # Tabela 1: peso próprio moldado no local, quando há laje no caso PP
@@ -105,6 +105,7 @@ class DetalheDoSuporte:
     parafusos: te.Parafusos
     folga: float                                     # m, da mesa da viga à terça
     lugares: tuple[tuple[str, tuple[str, ...]], ...]             # (viga ou banzo, a terça ou as duas) de cada chapa
+    tipo: str = SUPORTE                              # a macro: a da terça ou a da longarina
 
 
 @dataclass(frozen=True)

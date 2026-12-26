@@ -33,6 +33,7 @@ from estructo.pilares.secoes_lance import (
     TOPO,
     SecaoLance,
     _tem_carga_no_vao,
+    por_comprimento,
     verificar_secoes_lance,
 )
 
@@ -65,6 +66,7 @@ def _com_minimo(m_t: float, m_b: float, m_min: float) -> tuple[float, float, boo
     return s * m_min, s * m_min, True
 
 
+@por_comprimento
 def analisar_lance_metodo_geral(lance, esforcos, rotacao: float, *, gama_f3: float = 1.1,
                                 m1d_min_coef: tuple[float, float] = M1D_MIN_COEF, fluencia_ef: float = 0.0,
                                 n_elementos: int = 16, n_pontos_envoltoria: int = 24, verificar: bool = True,

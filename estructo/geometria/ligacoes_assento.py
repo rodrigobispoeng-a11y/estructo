@@ -255,7 +255,7 @@ def _parafusos(obra: _Obra, f: Feito, g: mef.Ligacao, lugar: _Lugar, v: dict, s:
             raise LigacaoInvalida(str(erro)) from None
         eixo = lugar.E @ dele[0].eixo
         if any(g.peca(n).barra == PILAR for n in dele[0].pecas):          # na alma do pilar, entre duas vigas, o parafuso é um só
-            lugares = gl._a_furar(obra, antes, lugares, eixo)  # noqa: SLF001
+            lugares = gl._a_furar(obra, antes, lugares, eixo, gl._d(f.auto)[1])  # noqa: SLF001
         f.parafusar(f"PF{k if k > 1 else ''}{s}", lugares, eixo, {**v, "diametro": f.auto["diametro"]})
 
 
@@ -277,7 +277,7 @@ def _soldas(f: Feito, g: mef.Ligacao, dono, v: dict, ids: set[str], s: str) -> N
         # a trava só entra depois da viga no lugar
         grupos.setdefault((principal, perna, como, ps.OBRA if outra.startswith("CT") else ps.FABRICA), []).append(outra)
     for k, ((principal, perna, lados, uniao), outras) in enumerate(grupos.items(), 1):
-        f.soldar(f"S{k}{s}", principal, outras, {**v, "perna": perna, "lados": lados}, uniao)
+        f.soldar(f"S{k}{s}", principal, outras, {"solda": ps.FILETE, "perna": perna, "lados": lados}, uniao)
 
 
 def _levar(obra: _Obra, f: Feito, v: dict, p: lt.Parametros, g: mef.Ligacao, lugar: _Lugar, ids: dict[str, str], s: str) -> None:

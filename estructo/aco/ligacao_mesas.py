@@ -110,7 +110,8 @@ def _chapa_de_mesa(p: lt.Parametros, g: Ligacao, face: float, k: int) -> None:
         comp = q.comprimento / 1000
     a = face * X + z0
     g.pecas.append(Peca(nome, [_retangulo(a, a + comp * X, larg)], t, p.aco_chapa))
-    g.contatos.append((mesa, nome))
+    if q.como == PARAFUSADAS:                               # na solda sobreposta o programa de referência não conta o apoio de uma na outra (D-3352)
+        g.contatos.append((mesa, nome))
     no_pilar = min(larg, lt._mesas(p.pilar.secao)[0][0]) / 2
     for lado, txt in ((k, "por fora"), (-k, "por dentro")):
         g.soldas.append(Solda(f"{nome}, no pilar, {txt}", nome, lt._no_apoio(p), a - no_pilar * Y, a + no_pilar * Y, lado * Z, p.solda_mesa, p.fw))
@@ -164,7 +165,7 @@ def _por_a_tampa(p: lt.Parametros, g: Ligacao, face: float) -> None:
     x0 = face - _alem_dos_furos(q.furos_tampa)
     z0 = (p.viga.secao.h / 2 + p.t_tala / 2000) * Z
     g.pecas.append(Peca(nome, [_retangulo(x0 * X + z0, x1 * X + z0, _largura(p, 1))], p.t_tala / 1000, p.aco_chapa))
-    g.contatos += [(TAMPA, nome), (f"{p.viga.nome} mesa superior", nome)]
+    g.contatos.append((TAMPA, nome))
     _soldar_na_viga(p, g, 1, face + (0.0 if q.como == DIRETAS else p.folga / 1000), x1)
     lt._parafusos(q.furos_tampa, g, face * X, -X, Y, -Z, (nome, TAMPA), "T")
 

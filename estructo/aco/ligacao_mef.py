@@ -5,7 +5,7 @@ as pontas das barras presas ou carregadas. `calcular` gera a malha, resolve cada
 conferências da NBR 8800:2024 e os campos para o desenho. Geometria em m, no sistema global; forças em kN; tensões em MPa.
 
 Rigidezes dos ligadores e comparação com o programa de referência: D-3052 e D-3053; base sobre concreto, D-3056; rigidez da ligação, D-3230;
-flambagem das chapas, D-3231.
+flambagem das chapas, D-3231; tubo rasgado, D-3520.
 """
 from __future__ import annotations
 
@@ -17,7 +17,9 @@ import numpy as np
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import chapa_de_no as cn
 from estructo.aco import ligacoes as lig
+from estructo.aco import parede_do_tubo as pt
 from estructo.aco import rasgamento
 from estructo.aco import rigidez_ligacao as rl
 from estructo.aco.materiais import GAMA_A1
@@ -97,7 +99,7 @@ class Parafuso:
 @dataclass
 class Solda:
     """Filete entre a borda da peça `de`, no trecho a–b do plano médio dela, e a face da peça `na`. `lado` é o vetor que diz de que lado
-    da peça `de` está o cordão."""
+    da peça `de` está o cordão. Com `de` deitada em `na`, como a aba da cantoneira, `lado` aponta para fora dela, no plano das duas."""
     nome: str
     de: str
     na: str
@@ -129,6 +131,38 @@ class Extremo:
 
 
 @dataclass
+class TuboRasgado:
+    """A ponta de um tubo rasgado e soldado na chapa, para o que a malha não confere: a ruptura na seção rasgada, na parede junto da solda e na chapa."""
+    barra: str
+    parede: str                                             # a peça do tubo que a chapa corta
+    na: str                                                 # a chapa
+    chapa: cn.Chapa
+    ponta: cn.Ponta
+    rasgo: float                                            # mm, da ponta do tubo ao fundo do rasgo
+    redondo: bool = False
+
+
+@dataclass
+class ApoioEmTubo:
+    """A parede do tubo que recebe a chapa de nó, para o que a norma dá e a malha não representa (D-3522). `normal` sai do tubo e `ao_longo` segue o eixo dele."""
+    barra: str
+    face: str                                               # a peça do tubo em que a chapa se solda
+    parede: pt.Parede
+    centro: np.ndarray                                      # m, do trecho soldado, na face
+    normal: np.ndarray
+    ao_longo: np.ndarray
+
+    def forcas(self, g: Ligacao, caso: str) -> tuple[float, float, float]:
+        """(perpendicular à parede, ao longo do tubo, momento no plano da chapa), em kN e kN·m, da soma das barras carregadas."""
+        f, m = np.zeros(3), np.zeros(3)
+        for x in g.extremos:
+            if not x.preso:
+                q = np.asarray(x.esforcos[caso][:3], float) @ np.asarray(x.eixos, float)
+                f, m = f + q, m + np.cross(np.asarray(x.aplicacao, float) - self.centro, q)
+        return float(f @ self.normal), float(f @ self.ao_longo), float(m @ np.cross(self.ao_longo, self.normal))
+
+
+@dataclass
 class Ligacao:
     pecas: list[Peca] = field(default_factory=list)
     parafusos: list[Parafuso] = field(default_factory=list)
@@ -138,6 +172,7 @@ class Ligacao:
     extremos: list[Extremo] = field(default_factory=list)
     tirantes: list = field(default_factory=list)            # `ligacao_contravento.Tirante`: as barras redondas, com o que as chapas não conferem
     contraventos: tuple[str, ...] = ()                      # as diagonais presas no canto, com a chapa de nó delas
+    deitada: bool = False                                   # a chapa de nó é horizontal: o detalhe é a planta dela
     base: bp.Base | None = None                             # a placa de base e o bloco de concreto, que é o apoio
     casos: list[str] = field(default_factory=lambda: ["ELU 1"])
     elemento: float = 0.035                                 # m
@@ -149,6 +184,13 @@ class Ligacao:
     mede_rigidez: bool = True                               # a viga que só passa por cima do apoio não tem rigidez de ligação
     raios: dict = field(default_factory=dict)               # barra → `concordancia.Curva` da seção, só para o desenho
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
+    tubos: list[TuboRasgado] = field(default_factory=list)
+    apoio: ApoioEmTubo | None = None                        # o banzo ou pilar em tubo
+
+    @property
+    def redondos(self) -> set[str]:
+        """As barras em tubo redondo, que na malha são faces planas e no desenho, um corpo só."""
+        return {q.barra for q in self.tubos if q.redondo} | ({self.apoio.barra} if self.apoio and self.apoio.parede.redondo else set())
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:
@@ -188,6 +230,7 @@ class EtapaDaCarga:
     deformacao: np.ndarray
     tracoes: dict[str, float]                               # kN, parafusos e chumbadores
     pressao: np.ndarray | None = None                       # (nós,) MPa, no concreto
+    reacoes: np.ndarray | None = None                       # (nós, 6), kN e kN·m
 
 
 @dataclass
@@ -217,7 +260,7 @@ class ResultadoCaso:
         meio = lambda x, y: p * y if x is None else (1 - p) * x + p * y  # noqa: E731
         v = lambda nome: meio(getattr(a, nome, None), getattr(b, nome))  # noqa: E731
         return EtapaDaCarga(fator, v("u"), v("von_mises"), v("deformacao"), {k: meio(a and a.tracoes[k], t) for k, t in b.tracoes.items()},
-                            None if b.pressao is None else v("pressao"))
+                            None if b.pressao is None else v("pressao"), v("reacoes"))
 
 
 @dataclass
@@ -265,24 +308,21 @@ class Canto:
     sai: np.ndarray
     ao_lado: np.ndarray
     diedro: float
-    sobreposta: bool = False                                # as duas peças são paralelas: o cordão fica entre a face da `na` e a espessura da `de`, por onde `sai` sobe
-
-
-def sobrepostas(a: Peca, b: Peca) -> bool:
-    """Uma deitada sobre a outra: a solda entre elas corre pela borda de uma e pela face da outra."""
-    return abs(float(a.normal @ b.normal)) > 0.999
 
 
 def canto(g: Ligacao, s: Solda) -> Canto:
     de, na = g.peca(s.de), g.peca(s.na)
     a, b = np.asarray(s.a, float), np.asarray(s.b, float)
     t = (b - a) / np.linalg.norm(b - a)
+    if de_borda(g, s):                                      # a peça deitada na outra: o filete fica no canto reto da borda dela com a face
+        fora = na.normal * (1.0 if na.normal @ (a - na.poligonos[0][0]) > 0 else -1.0)
+        return Canto(fora, fora, np.asarray(s.lado, float) / np.linalg.norm(s.lado), 90.0)
     dentro = np.mean([v.mean(axis=0) for v in de.poligonos], axis=0) - (a + b) / 2
     sai = np.cross(de.normal, t)
     sai = sai / np.linalg.norm(sai) * (1.0 if sai @ dentro > 0 else -1.0)
-    if sobrepostas(de, na):
-        fora = na.normal * (1.0 if na.normal @ (a - na.poligonos[0][0]) > 0 else -1.0)
-        return Canto(fora, fora, -sai, 90.0, True)
+    acima = float(na.normal @ (a - na.poligonos[0][0]))
+    if abs(acima) > 1e-6 and any(q.barra == de.barra for q in g.tubos) and acima * float(na.normal @ sai) < 0:
+        sai = -sai                                          # a parede do tubo rasgado passa dos dois lados da chapa: vale o da face em que o cordão está
     fora = na.normal * (1.0 if na.normal @ sai > 0 else -1.0)
     ao_lado = s.lado - (s.lado @ fora) * fora - (s.lado @ t) * t
     ao_lado = ao_lado / np.linalg.norm(ao_lado)
@@ -291,8 +331,11 @@ def canto(g: Ligacao, s: Solda) -> Canto:
 
 def acertar_gargantas(g: Ligacao) -> None:
     """A garganta do filete vai da raiz à face dele: perna · cos(ψ/2) no diedro ψ. No lado obtuso, até 120°, ela é menor que a de 90°; no agudo fica a de 90°,
-    a favor da segurança. Fora de 60° a 120° a garganta pedida é a efetiva da penetração parcial (D-3350)."""
+    a favor da segurança. Fora de 60° a 120° a garganta pedida é a efetiva da penetração parcial (D-3350). A parede do tubo redondo encontra a chapa no esquadro:
+    a inclinação é só das faces planas da malha."""
     for s in g.soldas:
+        if g.peca(s.de).barra in g.redondos:
+            continue
         psi = canto(g, s).diedro
         if 90.5 < psi <= FILETE_ATE + 0.5:
             s.garganta = s.perna * math.cos(math.radians(psi / 2))
@@ -304,12 +347,12 @@ def biseis(g: Ligacao) -> dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarra
     r: dict[str, list[tuple[np.ndarray, np.ndarray, np.ndarray]]] = {}
     feitas = set()
     for s in g.soldas:
-        c, de = canto(g, s), g.peca(s.de)
-        if c.sobreposta:
+        if de_borda(g, s):
             continue
+        c, de = canto(g, s), g.peca(s.de)
         a, t = np.asarray(s.a, float), np.asarray(s.b, float) - np.asarray(s.a, float)
         anda = -de.t / 2 * float(de.normal @ c.fora) / float(c.sai @ c.fora)
-        if (s.de, s.na) in feitas or abs(anda) < 1e-6:
+        if (s.de, s.na) in feitas or de.barra in g.redondos or abs(anda) < 1e-6:
             continue
         feitas.add((s.de, s.na))
         r.setdefault(s.de, []).append((a, t / np.linalg.norm(t), anda * c.sai))
@@ -620,11 +663,18 @@ def _bordas(g: Ligacao) -> list[list[Solda]]:
     return grupos
 
 
+def de_borda(g: Ligacao, s: Solda) -> bool:
+    """O cordão corre na borda de uma peça deitada na outra?"""
+    return abs(float(g.peca(s.de).normal @ g.peca(s.na).normal)) > 0.999
+
+
 def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> dict[str, list[tuple[list[int], float, float]]]:
     """Um tirante por estação une a borda à face, com a rotação em torno do cordão (duas molas, a ± meia espessura mais meia garganta). A
     força dele divide-se entre os cordões presentes ali, na proporção das gargantas, como no programa de referência. O binário entre as
     duas molas (o momento da chapa em torno do cordão) fica fora da conferência, contra a segurança (D-3053), a não ser nos cordões
-    com `binario`, em que cada um leva a mola do lado dele. Devolve, por cordão, (molas, comprimento, parcela) de cada estação, em ordem."""
+    com `binario`, em que cada um leva a mola do lado dele. Devolve, por cordão, (molas, comprimento, parcela) de cada estação, em ordem.
+    No filete de borda, com `de` deitada em `na`, há uma mola só: a peça gira no cordão, e o contato entre as duas é que a apoia (D-3422).
+    Sem contato entre elas, a mola fica na raiz do cordão, no canto das duas faces (D-3352)."""
     s0 = lista[0]
     de, na, a = g.peca(s0.de), g.peca(s0.na), np.asarray(s0.a, float)
     t1 = np.asarray(s0.b, float) - a
@@ -634,6 +684,8 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
     trechos = [sorted(float(t1 @ (np.asarray(x, float) - a)) for x in (s.a, s.b)) for s in lista]
     fora = np.asarray(s0.lado, float)
     fora = fora / np.linalg.norm(fora)
+    deitada = de_borda(g, s0)
+    na_raiz = deitada and not any({s0.de, s0.na} == set(c) for c in g.contatos)
     saida: dict[str, list[tuple[list[int], float, float]]] = {s.nome: [] for s in lista}
     rigidez = (FROUXA if {s0.de, s0.na} & set(g.sem_carga) else 1.0) * RIGIDEZ_SOLDA * g.e * 1000
     cortes = sorted({round(c, 7) for t in trechos for c in t})
@@ -646,24 +698,14 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
         dl, braco = (c1 - c0) / k, de.t / 2 / seno + max(s.garganta for s in aqui) / 2000
         for j in range(k):
             x = a + t1 * (c0 + dl * (j + 0.5))
-            if no_canto.sobreposta:                         # uma mola na raiz do cordão, entre as duas faces encostadas
-                n = no_canto.fora
-                pa, pb = lg.ponto(chapas[s0.na], x, n * na.t / 2), lg.ponto(chapas[s0.de], x, -n * de.t / 2)
-                if pa is None or pb is None:
-                    raise LigacaoInvalida(f"a solda «{s0.nome}» sai da peça «{s0.na if pa is None else s0.de}»")
-                r = rigidez * dl
-                molas = [L.novo(pa, pb, _base(n, t1), lg.Lei(r, r, r))]
-                for s in aqui:
-                    saida[s.nome].append((molas, dl, s.garganta / garganta))
-                continue
             n = x - na.projetar(x)
             n = n / np.linalg.norm(n) if np.linalg.norm(n) > 1e-6 else na.normal
             pontos = []
-            for e in (fora * braco, -fora * braco):
-                pa, pb = lg.ponto(chapas[s0.na], x + e, n * na.t / 2), lg.ponto(chapas[s0.de], x, e)
+            for e in (fora * braco, -fora * braco) if not deitada else (0.0 * fora,) if na_raiz else (fora * max(s.garganta for s in aqui) / 2000,):
+                pa, pb = lg.ponto(chapas[s0.na], x + e, n * na.t / 2), lg.ponto(chapas[s0.de], x, e - n * de.t / 2 if deitada else e)
                 if pa is not None and pb is not None:
                     pontos.append((pa, pb))
-                elif sai := next((s.nome for s in aqui if np.asarray(s.lado, float) @ e > 0), ""):     # o cordão tem de caber; o outro lado, não
+                elif sai := next((s.nome for s in aqui if np.asarray(s.lado, float) @ e >= 0), ""):     # o cordão tem de caber; o outro lado, não
                     raise LigacaoInvalida(f"a solda «{sai}» sai da peça «{s0.na if pa is None else s0.de}»")
             r = rigidez * dl * len(aqui) / len(pontos)
             molas = [L.novo(pa, pb, _base(n, t1), lg.Lei(r, r, r)) for pa, pb in pontos]
@@ -676,11 +718,20 @@ def _borda_soldada(g: Ligacao, chapas, L: lg.Ligadores, lista: list[Solda]) -> d
 
 
 # ------------------------------------------------------------------------------------------------ cargas
-def _no_corte(x: Extremo, esforcos) -> np.ndarray:
+def no_corte(x: Extremo, esforcos) -> np.ndarray:
     """(6,) nos eixos da barra: os esforços dados em `aplicacao`, levados ao corte."""
     F, M = np.asarray(esforcos[:3], float), np.asarray(esforcos[3:], float)
     apl = x.origem if x.aplicacao is None else np.asarray(x.aplicacao, float)
     return np.concatenate([F, M + np.cross(np.asarray(x.eixos, float) @ (apl - x.origem), F)])
+
+
+def reacao(g: Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, x: Extremo, reacoes: np.ndarray) -> np.ndarray:
+    """(6,) nos eixos da barra presa: o que o resto dela aplica na ligação, no centro do corte, com os sinais dos esforços."""
+    dela = np.unique(quads[np.isin(peca, [i for i, p in enumerate(g.pecas) if p.barra == x.barra])])
+    eixos = np.asarray(x.eixos, float)
+    no = dela[np.abs((nos[dela] - x.origem) @ eixos[0]) < 1e-6]
+    F, M = reacoes[no, :3], reacoes[no, 3:]
+    return np.concatenate([eixos @ F.sum(axis=0), eixos @ (M + np.cross(nos[no] - x.origem, F)).sum(axis=0)])
 
 
 def _nos_do_corte(malha: mm.MalhaGerada, x: Extremo) -> np.ndarray:
@@ -692,7 +743,7 @@ def _cargas(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: E
     paredes, na direção de cada uma (as mesas levam Vy e a alma, Vz)."""
     f = np.zeros((len(malha.nos), 3))
     r = np.asarray(x.eixos, float)
-    F, M = np.split(_no_corte(x, esforcos), 2)
+    F, M = np.split(no_corte(x, esforcos), 2)
     no = _nos_do_corte(malha, x)
     ar, esp = [], []
     for p in g.pecas:
@@ -787,7 +838,7 @@ def _nos_elementos(g: Ligacao, r: nl.Resultado | nl.Etapa) -> tuple[np.ndarray, 
 def _etapa_da_carga(g: Ligacao, malha: mm.MalhaGerada, mapa: _Mapa, e: nl.Etapa) -> EtapaDaCarga:
     base = _forcas_da_base(g, malha, e.ligadores, mapa) if g.base else None
     return EtapaDaCarga(e.fator, e.u, *_nos_elementos(g, e), {k: b.tracao for k, b in _forcas_parafusos(g, e.ligadores, mapa).items()} |
-                        ({k: t for k, (t, _) in base.chumbadores.items()} if base else {}), base.pressao if base else None)
+                        ({k: t for k, (t, _) in base.chumbadores.items()} if base else {}), base.pressao if base else None, e.reacoes)
 
 
 def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.ndarray]], trajeto: list[nl.Etapa]) -> list[rl.Rigidez]:
@@ -804,8 +855,8 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
             if not portantes:
                 no = q.origem + q.eixos[0] * (q.eixos[0] @ (no - q.origem))                 # o nó fica no eixo da barra que o segura
             portantes.append((secao(q), np.asarray(q.eixos, float), q.origem))
-        barras = rl.giro_das_barras(s, eixos, no, x.origem, _no_corte(x, dados), portantes, g.e * 1000,
-                                    [(np.asarray(y.eixos, float), y.origem, _no_corte(y, d)) for y, d in carga if y is not x])
+        barras = rl.giro_das_barras(s, eixos, no, x.origem, no_corte(x, dados), portantes, g.e * 1000,
+                                    [(np.asarray(y.eixos, float), y.origem, no_corte(y, d)) for y, d in carga if y is not x])
         corte = np.flatnonzero(_nos_do_corte(malha, x))
         giros = [(e.fator, rl.giro_do_corte(malha.nos[corte], e.u[corte], x.origem, eixos) - e.fator * barras) for e in trajeto]
         fy = min(p.aco.fy for p in g.pecas if p.barra == x.barra) * 1000
@@ -940,9 +991,25 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
             f = c.soldas[s.nome]
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))
         r += [Verificacao(grupo, nome, c.caso, x) for tirante in g.tirantes for grupo, nome, x in tirante.verificar(c.caso)]
+        r += _verificar_tubos(g, c.caso)
+        if g.apoio:
+            r += [Verificacao("Perfis", g.apoio.face, c.caso, x) for x in pt.verificar(g.apoio.parede, *g.apoio.forcas(g, c.caso))]
         if g.base:
             r += [Verificacao(grupo, nome, c.caso, x) for grupo, nome, x in bp.verificar(g.base, c.base)]
     return r + _disposicao(g)
+
+
+PAREDE_DO_TUBO, SECAO_RASGADA, RASGAMENTO = "Parede do tubo junto da solda", "Seção rasgada do tubo", "Rasgamento da chapa junto do tubo"
+
+
+def _verificar_tubos(g: Ligacao, caso: str) -> list[Verificacao]:
+    """As resistências pela norma da ponta rasgada (D-3520). A tração e a flambagem da chapa e a solda saem da malha."""
+    r = []
+    for q in g.tubos:
+        n = next(x for x in g.extremos if x.barra == q.barra).esforcos[caso][0]
+        onde = {PAREDE_DO_TUBO: ("Perfis", q.parede), SECAO_RASGADA: ("Perfis", q.parede), RASGAMENTO: ("Chapas", q.na)}
+        r += [Verificacao(*onde[x.titulo], caso, x) for x in cn.da_barra(q.chapa, q.ponta, max(n, 0.0), max(-n, 0.0)) if x.titulo in onde and x.sd > 0]
+    return r
 
 
 def abaixo_do_minimo(g: Ligacao) -> list[tuple[str, float]]:
@@ -976,8 +1043,10 @@ def _disposicao(g: Ligacao) -> list[Verificacao]:
         r += [Verificacao("Parafusos", b.nome, "", x) for x in confs]
     for s in g.soldas:
         r.append(Verificacao("Soldas", s.nome, "", lig.conferir_perna(s.perna, 1000 * min(g.peca(s.de).t, g.peca(s.na).t))))
-        if sobrepostas(g.peca(s.de), g.peca(s.na)):
-            r.append(Verificacao("Soldas", s.nome, "", lig.conferir_perna_na_borda(s.perna, 1000 * g.peca(s.de).t)))
+        if de_borda(g, s):
+            r.append(Verificacao("Soldas", s.nome, "", lig.perna_maxima(s.perna, 1000 * g.peca(s.de).t)))
+    if g.apoio:
+        r += [Verificacao("Perfis", g.apoio.face, "", x) for x in pt.disposicoes(g.apoio.parede)]
     if g.base:
         r += [Verificacao("Concreto" if nome == "Bloco" else "Chumbadores", nome, "", c) for nome, c in bp.disposicoes(g.base)]
     return r

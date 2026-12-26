@@ -11,7 +11,7 @@ from estructo.modelo.elementos import sincronizar_perfil
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
-SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), pf.VARIAVEL)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
+SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.VARIAVEL)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
 COM_MEDIDAS = (pf.VARIAVEL,)           # sem tabela: as medidas se digitam
 DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
@@ -19,8 +19,9 @@ VARIAVEL_PADRAO = "IV 300/600 × 200 × 6,3 × 9,5"
 LISTA_MAXIMA = 12                      # nomes por aviso
 
 
-def da_familia(familia: str) -> tuple[str, ...]:
-    return tuple(p.nome for p in pf.catalogo().values() if p.familia == familia)
+def da_familia(familia: str, *atuais: str) -> tuple[str, ...]:
+    """Os que as listas mostram. `atuais`: os perfis das peças, que aparecem mesmo fora de uso (BP.1)."""
+    return tuple(p.nome for p in pf.oferecidos((familia,), *atuais))
 
 
 def familia_de(nome: str) -> str:
@@ -39,7 +40,7 @@ def parecido(nome: str, familia: str) -> str:
         return PADRAO["modelagem.viga"] if familia == pf.W_HP else da_familia(familia)[0]
     if atual.familia == familia:
         return nome
-    return min((p for p in pf.catalogo().values() if p.familia == familia),
+    return min(pf.oferecidos((familia,)),
                key=lambda p: (abs(p.h - atual.h), abs(p.massa - atual.massa))).nome
 
 
@@ -51,8 +52,10 @@ def opcoes_da_familia(familia: str, perfil: str) -> list[str]:
 def so_de_barra(nome: str) -> str:
     """Por que o perfil não vai em viga nem em pilar do pavimento; vazio nos que vão."""
     familia = familia_de(nome)
-    return "" if familia not in SO_DE_BARRA else \
-        f"{'o perfil de altura variável' if familia == pf.VARIAVEL else 'a dupla cantoneira'} só se lança como barra, não como viga nem pilar"
+    if familia not in SO_DE_BARRA:
+        return ""
+    quem = "o perfil de altura variável só se lança" if familia == pf.VARIAVEL else pf.SO_DE_BARRA[pf.perfil(nome).forma]
+    return f"{quem} como barra, não como viga nem pilar"
 
 
 def de_aco(elemento) -> bool:
@@ -97,6 +100,18 @@ def trocar_perfis(edificio, trocas):
     if not difs:
         raise cm.ComandoRecusado("nada muda: as peças já têm esses perfis")
     return cm.Diferenca(f"Trocar o perfil de {len(difs)} peça(s)", edificio.id, alterados=tuple(e for d in difs for e in d.alterados))
+
+
+def trocas_de(edificio, antigo: str, novo: str) -> list[dict]:
+    """O argumento de `trocar_perfis` que põe `novo` onde está `antigo`."""
+    saida = []
+    for x in barras_do_edificio(edificio):
+        if not hasattr(x, "lances"):
+            if x.perfil == antigo:
+                saida.append({"id": x.id, "perfil": novo})
+        elif pavimentos := [lc.pavimento_id for lc in x.lances if lc.perfil == antigo]:
+            saida.append({"id": x.id, "perfil": novo, "pavimentos": pavimentos})
+    return saida
 
 
 def _nomes(elementos) -> str:

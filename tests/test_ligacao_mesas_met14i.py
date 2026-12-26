@@ -63,7 +63,7 @@ def test_filetes_de_chapas_sobrepostas_levam_a_metade_cada_um():
     g = _junta(100.0)
     g.media_solda = 0.1
     c = lm.canto(g, g.soldas[1])
-    assert c.sobreposta and c.diedro == 90.0
+    assert lm.de_borda(g, g.soldas[1]) and c.diedro == 90.0
     assert c.fora == pytest.approx(Z) and c.sai == pytest.approx(Z) and c.ao_lado == pytest.approx(Y)
     r = lm.calcular(g, rigidez=False)
     for s in r.casos[0].soldas.values():
@@ -73,7 +73,7 @@ def test_filetes_de_chapas_sobrepostas_levam_a_metade_cada_um():
 
 
 def test_perna_maior_que_a_borda_reprova():
-    assert not lig.conferir_perna_na_borda(12.0, 12.5).ok and lig.conferir_perna_na_borda(11.0, 12.5).ok and lig.conferir_perna_na_borda(6.0, 6.0).ok
+    assert not lig.perna_maxima(12.0, 12.5).ok and lig.perna_maxima(11.0, 12.5).ok and lig.perna_maxima(6.0, 6.0).ok
 
 
 def test_parafusos_das_mesas_e_da_alma_equilibram_o_momento():

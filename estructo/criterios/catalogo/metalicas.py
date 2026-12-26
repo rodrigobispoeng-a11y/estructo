@@ -1,12 +1,12 @@
 """Critérios do catálogo: Estrutura metálica (MET.21, D-3075). Sem Qt."""
 from __future__ import annotations
 
-from estructo.aco.materiais import ACOS
+from estructo.aco.materiais import NomesDosAcos
 from estructo.criterios.base import _DIM, DefinicaoCriterio
 
 _G = "Estrutura metálica"
 _ESC = ("escritório", "edifício")
-_ACOS = tuple(a.nome for a in ACOS)
+_ACOS = NomesDosAcos()
 SIM, NAO = "Sim", "Não"
 EXCENTRICIDADE = "metalicas_excentricidade_no_portico"
 VAO_INTEIRO, NAS_PECAS = "Vão inteiro sem travamento", "Travado nas peças que chegam"
@@ -87,6 +87,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _medida("barra_maxima", "maior barra sem emenda (mm)", 12000.0, 3000.0, 24000.0),
     _medida("emenda", "altura da emenda do pilar acima do piso (mm)", 500.0, 0.0, 1500.0),
     *(_prefixo(chave, quais, padrao) for chave, (quais, padrao) in PREFIXOS.items()),
+    # MET.22b (D-3400 e D-3401)
+    _escolha("no_trelica", "nós das tesouras e dos pilares treliçados", "Barras soldadas nos banzos",
+             ("Barras soldadas nos banzos", "Chapa de nó em todos os nós")),
+    _escolha("ponto_de_trabalho", "ponto de trabalho do contraventamento sob a viga", "Junto da viga, com a chapa menor",
+             ("Junto da viga, com a chapa menor", "No eixo da viga")),                       # MET.22b11 (D-3751)
+    _escolha("parafusos_contraventamento", "parafusos em cada ponta do contraventamento", "2", ("2", "3", "4", "5", "6")),
 )
 
 ELEMENTOS = {c.chave: ("Metálicas",) for c in CRITERIOS}

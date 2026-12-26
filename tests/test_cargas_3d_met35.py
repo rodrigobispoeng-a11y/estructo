@@ -362,3 +362,24 @@ def test_arquivo_e_assinaturas(tmp_path):
     assert "cargas_de_plano" not in limpo and all("cargas_3d" not in x for x in limpo["barras_metalicas"])
     viga = next((v for q in e.pavimentos for v in q.vigas), None)
     assert viga is None or "cargas_3d" not in prc._sem(viga)
+
+
+def test_cantoneira_com_carga_no_vao_fica_sem_verificacao():
+    """D-3591: a carga transversal lançada na cantoneira recusa a verificação; a que segue o eixo dela, não."""
+    from tests.test_verificacao_metalica_met21 import _de, _verificar
+    recusas = []
+    for direcao in (c3.NO_EIXO, c3.VERTICAL):
+        p, e, b = _viga([dict(valor=0.1, direcao=direcao)], fim=(2.0, 0.0, 3.0))
+        b.perfil = 'L 2.1/2" × 3/8"'
+        q, = _de(_verificar(p, e), b)
+        recusas.append("carga no vão" in repr(q))
+    assert recusas == [False, True]
+
+
+def test_ida_ao_tqs_avisa_das_cargas():
+    from tests.test_tqs_aco_met21d import edificio, pacote
+    e = edificio()
+    assert not [a for a in pacote(e)["avisos"] if "não vão ao TQS" in a]
+    e.pilares[0].cargas_3d = [c3.CargaNaBarra(valor=1.0)]
+    aviso, = (a for a in pacote(e)["avisos"] if "não vão ao TQS" in a)
+    assert aviso.startswith("P1:")

@@ -255,6 +255,7 @@ class Quadro3D(QWidget):
         self._previa(p)
         if self.mostrar_nos:
             self._nos(p)
+        self.alvos_de_carga = []
         if self.mostrar_cargas:
             self._cargas(p)
         self._nomes(p)

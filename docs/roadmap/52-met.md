@@ -163,3 +163,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   DXF, IFC e calculadoras (D-3450). Pronto com ok visual
 - [ ] MET.33b Tesouras paramétricas da cobertura (`trelicas_cobertura`) com os mesmos raios; na calculadora de ligação, a mesa inclinada do U e a
   ponta arredondada das abas
+
+**K. Cargas sobre a estrutura (pedido do Eng. Rodrigo, 26/12/2026: «carga em nó, barras e planos, igual ao CYPE 3D»)**
+
+- [x] MET.35 Grupo «Cargas na estrutura»: carga em nó, em barra (uniforme, em faixa, triangular, trapezoidal, concentrada e momento, em qualquer
+  direção) e em plano, repartida pelas peças; desenho e edição no 3D, filtro por caso e tabela com a soma (D-3590, D-3591). Espera o ok visual
+- [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS

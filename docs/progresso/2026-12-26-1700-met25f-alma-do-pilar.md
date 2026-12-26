@@ -12,3 +12,5 @@ Testes: `tests/test_alma_do_pilar_met25f.py`, com as contas à mão.
 Obras já processadas: processe de novo as «Estruturas metálicas» para ver a alma dos pilares.
 
 Pendências: parcela da chapa de reforço (5.7.7.2) e do enrijecedor diagonal (5.7.7.3); resistência do próprio enrijecedor (5.7.9.1 e 5.7.9.4).
+
+Tela aprovada pelo Eng. Rodrigo em 26/12/2026.

@@ -79,6 +79,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 
 - [ ] PRE.9 Regiões e etapas: tabela «monta até o piso / solidariza até o piso» por região, região nos elementos, cargas por etapa
   (peso próprio, parte das permanentes, vento, desaprumo), 3D colorido por etapa com controle para avançar a montagem
+  - [x] PRE.9a Regiões e etapas no modelo e o edifício de cada etapa deduzido, com avisos e sugestão. Feito em 25/12/2026: D-3614
+  - [ ] PRE.9b [validação visual] Tabela das etapas na tela, região nos elementos escolhidos e 3D colorido pela etapa
 - [ ] PRE.10 Processar as etapas: um modelo por etapa, γf próprio, estabilidade de cada uma e envoltória única para o
   dimensionamento. Pronto com as etapas do EST-PRE-01 comparadas e o tempo e a memória medidos
 

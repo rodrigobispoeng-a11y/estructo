@@ -112,12 +112,12 @@ def test_o_que_fica_atras_sai_tracejado():
 
 
 def test_corte_mostra_o_perfil_da_viga():
-    """A área cortada é a do W sem os raios: 2·165·9,7 + (310 − 2·9,7)·5,8 = 4886,5 mm²."""
+    """A área cortada é a publicada do W 310 × 38,7, com os raios entre a alma e a mesa: 49,7 cm² (sem eles, 48,9)."""
     g = lt.montar(parametros(lt.TOPO))
     v, _ = de._plano_do_corte(g)
     de.projetar(v, de.solidos(g))
     (viga,) = v.cortadas
-    assert viga.area * 1e6 == pytest.approx(4886.5, abs=5.0)
+    assert viga.area * 1e6 == pytest.approx(4970, abs=10)
     x0, y0, x1, y1 = viga.bounds
     assert (x1 - x0, y1 - y0) == (pytest.approx(0.165, abs=1e-4), pytest.approx(0.310, abs=1e-4))
 

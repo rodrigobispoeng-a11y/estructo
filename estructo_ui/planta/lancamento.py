@@ -164,7 +164,9 @@ class LancamentoDesenhosMixin:
     def _desenhos_visiveis(self) -> list:
         """Os desenhos que a planta mostra: a hachura só no modo de plotagem (pedido do Eng. Rodrigo, 22/11/2026 21h04:
         «a hachura só é visível e editável no modo de visualização de plotagem»)."""
-        return [d for d in self._desenhos_do_pavimento() if d.tipo != "Hachura" or self.modo_plotagem]
+        desenhos = [d for d in self._desenhos_do_pavimento() if d.tipo != "Hachura" or self.modo_plotagem]
+        lm = self._layers_em_uso()                    # IU.LM1
+        return desenhos if lm is None or not lm.estado.esconde else [d for d in desenhos if lm.visivel(d.id)]
 
     def desnivel_no_ponto(self, ponto) -> float:
         """Desnível do topo do elemento sob o ponto, em relação à cota da planta (pedido de 11/11/2026 09h17: o nível
@@ -395,7 +397,7 @@ class LancamentoDesenhosMixin:
         from estructo import titulos_consolos as tc
         from estructo.modelo import consolos as cs
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
-        if pav is None or not pav.consolos or not self.visivel_no_modelo("Pilar"):
+        if pav is None or not pav.consolos or not self.visivel_no_modelo("Pilar") or not self._layer_ligado("consolos"):
             return
         familias = {f.id: f for f in self.edificio.familias_consolo}
         pilares = {q.id for q in self.edificio.pilares}
@@ -454,7 +456,8 @@ class LancamentoDesenhosMixin:
         ("Furo", "20×20", "H25"), 2 mm no papel e sem linha de chamada (pedido de 11/11/2026), justificadas à esquerda
         no vértice inferior direito do furo (pedido de 11/11/2026 01h25). Vai em
         `itens_desenho` (o clique escolhe; a seleção pinta)."""
-        if self.edificio is None or not self.pavimento_ativo or not self.visivel_no_modelo("Viga"):
+        if self.edificio is None or not self.pavimento_ativo or not self.visivel_no_modelo("Viga") \
+                or not self._layer_ligado("furos_viga"):
             return
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         if pav is None:

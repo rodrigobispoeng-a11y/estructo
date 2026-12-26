@@ -27,7 +27,7 @@ ESCALA_DO_FORMATO = {"Viga": 50, "Pilar": 25, "Laje": 50, "Contenção": 50, "Fu
 PASTAS: dict[str, str] = {
     "vigas": "Vigas", "lajes": "Lajes", "pilares": "Pilares", "fundacoes": "Fundações",
     "contencoes": "Contenções", "escadas": "Escadas", "desenhos": "Desenhos",
-    "pre_moldados": "Pré-moldados",
+    "pre_moldados": "Pré-moldados", "metalicas": "Estrutura metálica",
 }
 
 

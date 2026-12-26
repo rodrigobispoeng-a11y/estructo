@@ -569,40 +569,6 @@ def muro(e, comprimento: float = 0.0) -> Cena | None:
     return cena
 
 
-def perfil_metalico(f) -> Cena | None:
-    """MET.5: um trecho da barra com o perfil do catálogo; com o resultado em dia, na cor do aproveitamento."""
-    from estructo_ui.janelas.croqui_perfil_metalico import (
-        ACO_CLARO,
-        cor_do_aproveitamento,
-        pecas,
-    )
-    if f.dados is None:
-        return None
-    s = f.secao
-    b, h, vao = s.b * 50, s.h * 50, f.dados.vao * 100
-    comp = min(vao, 9 * max(h, b))
-    if f.resultado is not None and f.resultado.ligacoes:                       # até passar da primeira chapa intermediária
-        comp = min(vao, max(comp, 1.25 * vao / (f.resultado.ligacoes + 1)))
-    cor = ACO_CLARO if f.resultado is None else cor_do_aproveitamento(f.resultado.critica.aproveitamento)
-    faces = []
-    for peca in pecas(f.perfil, s.folga):
-        fora, dentro = ([(x * 100, z * 100) for x, z in c] for c in peca)
-        faces += prisma(fora, -comp, 0, "y", cor, [dentro] if dentro else [])
-    if s.folga and f.resultado is not None and f.resultado.ligacoes:           # chapas das ligações intermediárias
-        entre, m = vao / (f.resultado.ligacoes + 1), s.folga * 50
-        chapa = [(-m, -h - 0.15 * s.h * 100), (m, -h - 0.15 * s.h * 100), (m, h), (-m, h)]
-        meia = min(s.h * 50, entre / 4)
-        for i in range(1, f.resultado.ligacoes + 1):
-            if entre * i + meia <= comp:
-                faces = prisma(chapa, -entre * i - meia, -entre * i + meia, "y", "texto_secundario") + faces   # atrás das abas
-    cena = Cena(faces)
-    cena.cotas = [Cota3D(_m(f.dados.vao) if comp == vao else f"trecho do vão de {_m(f.dados.vao)}", (b, -comp, -h), (b, 0, -h), DIREITA),
-                  Cota3D(f"{_n(s.h * 1000)}", (-b, 0, -h), (-b, 0, h), CANTO_ESQ)]
-    if s.forma != "TC":
-        cena.cotas.append(Cota3D(f"{_n(s.b * 1000)}", (-b, 0, -h), (b, 0, -h), FRENTE))
-    return cena
-
-
 def calice(f) -> Cena | None:
     """A base com o colarinho aberto em cima e o pilar no furo; com o resultado em dia, os laços e as barras de canto por dentro."""
     if not f.valido():

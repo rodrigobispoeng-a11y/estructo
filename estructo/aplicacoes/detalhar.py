@@ -934,7 +934,7 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
     a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
-                                               "vistas", "pecas_no_desenho",                        # MET.30: só para as cotas e marcas do editor
+                                               "vistas", "pecas_no_desenho", "soldas_dos_cortes",                        # MET.30: só para as cotas e marcas do editor
                                                "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas",           # MET.30b
                                                "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):

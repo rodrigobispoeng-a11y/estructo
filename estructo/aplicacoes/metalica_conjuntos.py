@@ -657,7 +657,7 @@ def cortes(d: Desenho) -> list[Corte]:
 
 
 def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict | None = None, elevacao: float | None = None) -> tuple[float, float]:
-    """Com o canto de cima à esquerda dado; devolve (borda direita, fundo). `pernas`: {marca da chapa: (mm do filete, lados)} das que
+    """Com o canto de cima à esquerda dado; devolve (borda direita, fundo). `pernas`: {marca da chapa: especificação do filete} das que
     ainda não têm o símbolo de solda no desenho; a que ganha o dela aqui sai do dicionário. `elevacao`: o y (m da folha) do eixo da viga na elevação; o corte fica na altura dela, e não em `y`."""
     if c.eixos is None:
         para = -c.sentido * ES
@@ -763,22 +763,22 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict 
     for k, nome in zip(d.corpos, d.nomes):
         if nome and any(k is q for q in c.corpos):
             ditas.setdefault(nome, []).append(k)
-    antes = len(f.objetos)
-    topo = next((n for n, ks in ditas.items() if n in (pernas or {}) and any(k is q for k in ks for q in frente) and pernas[n][1] == ps.CONTORNO), None)
+    antes, postas = len(f.objetos), []
+    topo = next((n for n, ks in ditas.items() if n in (pernas or {}) and any(k is q for k in ks for q in frente) and pernas[n]["contorno"]), None)
     if topo and cortados and not d.vertical:                                    # MET.37: na quina de baixo do perfil, para fora da chapa, como no projeto de exemplo
         quina = max((q for face in cortados for q in face), key=lambda q: (round(q[0] - q[1], 1), q[0]))
         baixo = (Y(caixa[1]) - f.p(quina)[1]) / f.t
-        f.solda(f.p(quina), pernas.pop(topo)[0], sinal=-1.0, subir=2.5 - baixo)
+        (x_, y_), t = f.p(quina), f.t
+        postas.append(_por_solda(f, oc, d, topo, pernas.pop(topo), (x_, y_), (x_ + 3.0 * t, y_ - (2.5 - baixo) * t)))
     for nome, ks in ditas.items():
         m = _projetado(ks[0], direita, cima)
         alvo = (m[:, 0].max() - 0.12 * np.ptp(m[:, 0]), m[:, 1].max() - 0.12 * np.ptp(m[:, 1]))
         mv.chamada_livre(f, oc, [f"{len(ks)}x {nome}" if len(ks) > 1 else nome], f.p(alvo))
     for nome, ks in ditas.items():                           # a solda de cada chapa uma vez no desenho, onde ela encosta no perfil
         if nome in (pernas or {}) and cortados and (q := _ponto_do_encosto(_projetado(ks[0], direita, cima), cortados)) is not None:
-            perna, lados = pernas.pop(nome)
-            mv.solda_livre(f, oc, f.p(q), perna, lados == ps.CONTORNO, lados == ps.DOIS_LADOS)
-    xs = [q[0] for w in f.objetos[antes:] for q in _pontos(w)] + [X(caixa[2]), x + _largura(titulo, SUBTITULO_MM) * mm]
-    ys = [q[1] for w in f.objetos[antes:] for q in _pontos(w)] + [Y(caixa[1])]
+            postas.append(_por_solda(f, oc, d, nome, pernas.pop(nome), f.p(q)))
+    xs = [q[0] for w in f.objetos[antes:] for q in _pontos(w)] + [X(caixa[2]), x + _largura(titulo, SUBTITULO_MM) * mm, *(q[2] for q in postas)]
+    ys = [q[1] for w in f.objetos[antes:] for q in _pontos(w)] + [Y(caixa[1]), *(q[1] for q in postas)]
     direita_, fundo = max(xs) + 8.0 * mm, min(ys)
     c.projecao = projecao(f"corte {c.nome}", direita, cima, (x0, y0), (X(caixa[0]), Y(caixa[1]), X(caixa[2]), Y(caixa[3])), [[desde, len(f.objetos)]],
                           **({} if c.eixos else {"plano": round(float(c.plano), 1), "sentido": c.sentido,
@@ -1066,7 +1066,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         feitas.append([desde, len(f.objetos)])
     x0, y0, x1, y1 = f.caixa()
     caixas = []
-    pernas = {} if simples else _filetes(o, peca)
+    simbolos = {} if simples else _soldas_do_editor(o, peca)
+    pernas = {k: v for k, v in simbolos.items() if k in _filetes(o, peca)}
     # os cortes: à direita da elevação da viga e na altura dela; ao lado do pilar, de cima para baixo como nele; na viga comprida, embaixo
     if d.vertical or (x1 - x0) / mm < CORTES_AO_LADO_MM:
         x, y, borda = x1 + 12.0 * mm, y1, x1
@@ -1094,8 +1095,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             x = dir_ + 4.0 * mm
             if x - x0 > (VISTA_MM - 60.0) * mm:
                 x, y = x0, fundo - 12.0 * mm
-    simbolos = {} if simples else _soldas_do_editor(o, peca)
-    dos_cortes = set() if simples else _filetes(o, peca).keys() - pernas.keys()                 # os cortes já levam o símbolo destas
+    dos_cortes = set(f.soldas_dos_cortes)                 # os cortes já levam o símbolo destas
     com_simbolo = dos_cortes | simbolos_de_solda(f, vistas, {k: v for k, v in simbolos.items() if k not in dos_cortes})
     if pts and pts[1]:
         _inclinacao(f, pts[1], x1 + 14.0 * mm, sum(vistas[0][0].p(0.0, w)[1] for w in vistas[0][0].largura()) / 2)
@@ -1133,7 +1133,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
                      elemento_id=peca.elemento_id, elementos=ids_do_modelo(o, marca) if not simples else marca.elementos,
                      pecas=[x.nome for x in marca.pecas], quantidade=marca.quantidade, peso=round(peso, 3), **({"peca_simples": True} if simples else {}),
                      **({"pecas_no_desenho": p} if (p := [x for v, _qual in vistas for x in v.pecas(simbolos)]) else {}), escala_gerada=esc, ancoras=ancoras(d),
-                     dados_das_pecas=dados_das_pecas(o, d, peca),
+                     **({"soldas_dos_cortes": f.soldas_dos_cortes} if f.soldas_dos_cortes else {}), dados_das_pecas=dados_das_pecas(o, d, peca),
                      projecoes=[*(v.projecao(qual if qual == "alma" else f"mesa {k}", fs) for k, ((v, qual), fs) in enumerate(zip(vistas, faixas))),
                                 *(c.projecao for c in lista if c.projecao is not None)])
     return doc, (x1 - x0) / mm, (y1 - y0) / mm, esc
@@ -1169,9 +1169,29 @@ def _lista_de_soldas(c) -> list:
     return c.soldas if isinstance(c, px.Exata) else [cs.SoldaNoDetalhe(forma, perna) for forma, perna in fb.pernas_dos_criterios(c)]
 
 
-def _filetes(o, c) -> dict[str, tuple[float, str]]:
-    """{marca da chapa: (mm da perna, lados)} dos filetes."""
-    return {o.f.chapas.get(s.peca) or str(s.peca): (s.perna, s.lados) for s in _lista_de_soldas(c) if s.tipo == ps.FILETE and s.perna}
+def _filetes(o, c) -> set[str]:
+    """As marcas das chapas soldadas com filete de perna conhecida."""
+    return {o.f.chapas.get(s.peca) or str(s.peca) for s in _lista_de_soldas(c) if s.tipo == ps.FILETE and s.perna}
+
+
+def _tipica(d: Desenho, nome: str, espec: dict) -> dict:
+    """A especificação com «TÍP.» na cauda quando a marca se repete na peça."""
+    espec = copy.deepcopy(espec)
+    if Counter(d.nomes)[nome] > 1:
+        espec["cauda"] = "\n".join(x for x in ("TÍP.", espec["cauda"]) if x)
+    return espec
+
+
+def _por_solda(f: _Folha, oc, d: Desenho, nome: str, espec: dict, alvo, joelho=None) -> tuple:
+    """MET.37: o símbolo editável da solda no corte, em `joelho` ou no lugar mais livre em volta de `alvo`; devolve a caixa dele."""
+    from estructo.aplicacoes import metalica_editor as me
+    folha = SimpleNamespace(escala=f.escala, objetos=f.objetos)
+    a = DesenhoPlanta(tipo="Solda", id=dd._novo_id(), pontos=[alvo, alvo], conteudo=_tipica(d, nome, espec), altura_texto=sd.TEXTO_MM)
+    a.pontos = [alvo, joelho or me.melhor_lugar(folha, a, oc)[1]]
+    me.reservar(folha, a, oc)
+    f.objetos.append(simbolo := dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=a))
+    f.soldas_dos_cortes[nome] = simbolo.id
+    return me.caixa_da_marca(a, f.mm)
 
 
 def _soldas_do_editor(o, c) -> dict:
@@ -1202,7 +1222,7 @@ def simbolos_de_solda(f: _Folha, vistas, especificacoes: dict) -> set[str]:
     if not especificacoes:
         return set()
     folha = SimpleNamespace(escala=f.escala, objetos=f.objetos)
-    ocupado, lugares, quantas = me._ocupado(folha), {}, Counter(vistas[0][0].d.nomes)
+    ocupado, lugares = me._ocupado(folha), {}
     for v, qual in vistas:
         w0, w1 = v.largura([v.d.corpos[0]])
         (xa, ya), (xb, yb) = v.p(float(v.d.corpos[0].caixa[0][0]), w0), v.p(float(v.d.corpos[0].caixa[1][0]), w1)
@@ -1212,9 +1232,7 @@ def simbolos_de_solda(f: _Folha, vistas, especificacoes: dict) -> set[str]:
                 lugares.setdefault(q["marca"], []).append((0.0 if qual == "alma" else 0.8, onde))
     feitas = set()
     for nome, onde in lugares.items():
-        espec = copy.deepcopy(especificacoes[nome])
-        if quantas[nome] > 1:
-            espec["cauda"] = "\n".join(x for x in ("TÍP.", espec["cauda"]) if x)
+        espec = _tipica(vistas[0][0].d, nome, especificacoes[nome])
         melhor = None
         for pena, (x0, y0, x1, y1) in onde:
             for ponta in dict.fromkeys(((x1, y0), (x0, y0), (x1, y1), (x0, y1))):

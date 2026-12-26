@@ -71,6 +71,7 @@ class _Folha(sd._Folha):
         self.x0 = self.y0 = 0.0
         self.k = 1.0
         self.vistas: list[dict] = []              # MET.30: como as vistas fora da escala levam o desenho à peça (`desenho.cotas_metalica`)
+        self.soldas_dos_cortes: dict[str, str] = {}             # {marca da chapa: id do símbolo da solda num corte}
         self.com_meio = False                     # MET.30b: as correntes escrevem o meio milímetro (12,5)
         self._desde = 0                           # o primeiro objeto feito na ampliação atual
 
@@ -198,21 +199,6 @@ class _Folha(sd._Folha):
             self.prim(nivel, "Linha", [(x, y - (altura / 4 + dy) * self.t), (x + w, y - (altura / 4 + dy) * self.t)])
         if escala:
             self.texto(N_QUADRO, f"ESCALA {escala}", (x, y - (altura / 4 + 1.8) * self.t), alinhar="esquerda")
-
-    def solda(self, alvo, perna: float, sentido: float = 1.0, campo: bool = False, sinal: float = 1.0, subir: float = 3.0) -> None:
-        """Filete típico em todo o contorno: a seta, a linha, o triângulo e a perna; `campo`: com a bandeira."""
-        t, (ax, ay) = self.t, alvo
-        x, y = ax + sentido * 3.0 * t, ay + sinal * subir * t
-        self.seta(N_SOLDA, (x, y), alvo)
-        fim = x + sentido * 6.0 * t
-        self.prim(N_SOLDA, "Linha", [(x, y), (fim, y)])
-        self.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.35 * t)
-        a = x + sentido * 3.0 * t
-        self.prim(N_SOLDA, "Polilinha", [(a, y), (a, y - 1.0 * t), (a + 1.0 * t, y)], fechada=True)
-        self.texto(N_SOLDA, _mm(perna), (a - 0.9 * t, y - 0.8 * t))
-        self.texto(N_SOLDA, "TIP.", (fim + sentido * 0.5 * t, y), alinhar="esquerda" if sentido > 0 else "direita")
-        if campo:
-            self.prim(N_SOLDA, "Polilinha", [(x, y), (x, y + 2.0 * t), (x + 1.2 * t, y + 1.5 * t), (x, y + 1.0 * t)])
 
 
 def _tracejar(f, nivel: int, a, b, padrao) -> None:

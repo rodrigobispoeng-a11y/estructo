@@ -44,7 +44,8 @@ def test_folha_da_viga(obra):
     t = _textos(d)
     assert t.count("123") == 2 and t.count("5000") == 1 and t.count("DE EIXO A EIXO DOS APOIOS") == 1
     assert t.count("62,5") == 2 and t.count("22,5") == 2
-    assert "TIP." in t and "3" in t                               # filete de 3 mm em todo o contorno
+    [solda] = [o.anotacao.conteudo for o in d.objetos if o.anotacao is not None and o.anotacao.tipo == "Solda"]
+    assert solda["abaixo"]["tamanho"] == "3" and solda["contorno"] and "TÍP." in solda["cauda"]          # filete de 3 mm em todo o contorno
 
 
 def test_corte_na_altura_da_elevacao(obra):

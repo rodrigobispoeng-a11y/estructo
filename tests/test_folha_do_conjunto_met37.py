@@ -11,17 +11,13 @@ from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes.metalica_folha import N_SOLDA
 
 
-def _da_solda(d, tipo):
-    return [o for o in d.objetos if o.nivel == N_SOLDA and tipo in (getattr(o.primitiva, "tipo", ""), getattr(o.anotacao, "tipo", ""))]
-
-
 def test_um_simbolo_por_chapa_do_conjunto():
     from tools.bench.capturar_met25 import montar
     p, e, _h, _v = montar()
     d = next(d for d in md.documentos(e, p.criterios)[0] if {"CH1", "CH2"} <= {getattr(o.anotacao, "texto", "") for o in d.objetos if o.anotacao})
-    assert len(_da_solda(d, "Círculo")) == 3
-    textos = [x.texto for o in d.objetos if o.nivel == N_SOLDA for x in (o.anotacao, o.primitiva) if x is not None and getattr(x, "texto", "")]
-    assert textos.count("5") == 3
+    soldas = {o.id: o.anotacao.conteudo for o in d.objetos if o.nivel == N_SOLDA and o.anotacao is not None and o.anotacao.tipo == "Solda"}
+    assert [(q["abaixo"]["tipo"], q["abaixo"]["tamanho"], q["contorno"]) for q in soldas.values()] == [("Filete", "5", True)] * 3
+    assert {m: i in soldas for m, i in d.aplicacao["soldas_dos_cortes"].items()} == {"B1": True, "CH1": True, "CH2": True}
 
 
 def test_ponto_onde_a_chapa_encosta():

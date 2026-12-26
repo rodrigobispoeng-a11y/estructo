@@ -128,8 +128,10 @@ def marcar_todas(doc, moldura: str = "", com_solda: bool = False) -> cd.Diferenc
     """A marca de cada peça que ainda não tem uma no desenho; `com_solda`: o símbolo de solda de cada peça soldada que não o tem."""
     oc, novos = _ocupado(doc), []
     if com_solda:
+        ids = {o.id for o in doc.objetos}
+        no_corte = {m for m, i in ((doc.aplicacao or {}).get("soldas_dos_cortes") or {}).items() if i in ids}       # MET.37: já indicadas num corte
         ja = [x for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Solda" for x in o.anotacao.pontos[:sm.setas(o.anotacao)]]
-        faltam = [q for q in pecas(doc) if q["solda"] and not any(q["caixa"][0] - 1e-4 <= x <= q["caixa"][2] + 1e-4 and q["caixa"][1] - 1e-4 <= y <= q["caixa"][3] + 1e-4
+        faltam = [q for q in pecas(doc) if q["solda"] and q["marca"] not in no_corte and not any(q["caixa"][0] - 1e-4 <= x <= q["caixa"][2] + 1e-4 and q["caixa"][1] - 1e-4 <= y <= q["caixa"][3] + 1e-4
                                                                  for x, y in ja)]
     else:
         faltam = [q for q in pecas(doc) if not q["marcada"]]

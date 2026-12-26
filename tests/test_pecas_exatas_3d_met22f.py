@@ -234,7 +234,7 @@ def test_a_barra_cortada_da_tesoura_e_as_vizinhas_ficam_cada_uma_no_seu_lugar():
 
     from estructo.modelo import conjuntos_metalicos as cj
     g = t28.galpao()
-    g.h.executar(cj.lancar(g.e, cj.ConjuntoMetalico("TS1", cj.TESOURA, [(0.0, 9.0, 6.0), (12.0, 9.0, 6.0)])))
+    g.h.executar(cj.lancar(g.e, cj.ConjuntoMetalico("TS1", cj.TESOURA, [(0.0, 9.0, 6.0), (12.0, 9.0, 6.0)], parametros={"alma": "De pé"})))
     [t] = fb.fabricacao(g.e).trelicas
     g.barras = dict(t.peca.barras)
     cortada, _x = t28c.cortar(g)

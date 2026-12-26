@@ -15,6 +15,7 @@ from itertools import pairwise
 
 import numpy as np
 
+from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
@@ -30,7 +31,7 @@ DE_FRENTE = 0.995                # cosseno: o furo é perpendicular à chapa
 def _normal(p: np.ndarray) -> np.ndarray:
     """O vetor área do contorno plano."""
     q = p - p[0]
-    return np.cross(q, np.roll(q, -1, 0)).sum(0) / 2
+    return vs.cruz(q, np.concatenate([q[1:], q[:1]])).sum(0) / 2
 
 
 def eixo_do_perfil(faces) -> np.ndarray:

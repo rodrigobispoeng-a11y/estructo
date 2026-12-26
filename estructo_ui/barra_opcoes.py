@@ -81,7 +81,7 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
 
 
 # MET.20b: no edifício metálico, a família e o perfil do catálogo no lugar da seção b × h e da forma
-_PERFIL = (OpcaoEscolha("familia", "Série", tuple((f, f) for f in barras_de_aco.FAMILIAS)), OpcaoEscolha("perfil", "Perfil"))
+_PERFIL = (OpcaoEscolha("familia", "Série", tuple((f, f) for f in barras_de_aco.DE_VIGA_E_PILAR)), OpcaoEscolha("perfil", "Perfil"))
 OPCOES_DE_ACO = {c: (*_PERFIL, *(o for o in OPCOES_DO_COMANDO[c] if o.chave not in ("secao", "b", "h", "forma", "trabalho")))
                  for c in ("modelagem.viga", "modelagem.pilar")}
 
@@ -92,7 +92,7 @@ def ligar_familia(campos: dict) -> None:
 
     def trocar(_valor=None) -> None:
         novo = barras_de_aco.parecido(perfil.valor() if isinstance(perfil.valor(), str) else "", familia.valor())
-        perfil.trocar_opcoes([(n, n) for n in barras_de_aco.da_familia(familia.valor())], novo)
+        perfil.trocar_opcoes([(n, n) for n in barras_de_aco.opcoes_da_familia(familia.valor(), novo)], novo)
         perfil.escolhaAlterada.emit(novo)
     familia.escolhaAlterada.connect(trocar)
 

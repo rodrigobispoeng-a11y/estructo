@@ -36,11 +36,13 @@ from estructo.analitico import muro_casca as mc
 from estructo.analitico import rampas
 from estructo.analitico import secao_peca as peca
 from estructo.analitico.pilares_nascendo import ao_lado_do_de_baixo
+from estructo.criterios.catalogo.metalicas import EXCENTRICIDADE, SIM
 from estructo.fundacoes import kv_nspt
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
 from estructo.geometria.solidos import caixa_do_pilar
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacao_calculada as calculada
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
@@ -161,6 +163,9 @@ class _Gerador:
                                                           edificio=edificio.id).valor) >= 0.5:        # D-3090
             self.par[ct.COTA_DA_BASE] = ct.Parametro(ct.COTA_DA_BASE, float(min(p.cota for p in edificio.pavimentos)),
                                                      "edifício")
+        if any(any(bm.deslocamento(b)) for b in edificio.barras_metalicas):                                     # MET.32 (D-3390)
+            v = cr.valor_efetivo(EXCENTRICIDADE, projeto.criterios, edificio.norma, edificio=edificio.id)
+            self.par[EXCENTRICIDADE] = ct.Parametro(EXCENTRICIDADE, 1.0 if v.valor == SIM else 0.0, v.escopo)
         self.nos: dict[str, dict] = {}
         self.barras: list[ct.BarraAnalitica] = []
         self.offsets: dict[str, ct.Offset] = {}
@@ -275,8 +280,8 @@ class _Gerador:
         self.materiais.setdefault(aco.MATERIAL, aco.material())
         return aco.MATERIAL
 
-    def secao_de_aco(self, nome: str) -> str:
-        s = aco.secao(nome)
+    def secao_de_aco(self, nome: str, t: float | None = None) -> str:
+        s = aco.secao(nome, t)
         self.secoes.setdefault(s.id, s)
         return s.id
 

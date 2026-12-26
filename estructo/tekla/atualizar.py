@@ -19,6 +19,7 @@ from shapely.affinity import translate
 from shapely.geometry import LineString, Point, Polygon
 
 from estructo.geometria.solidos import COMPRIMENTO_ESTACA_VISTA
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pilar_inclinado
@@ -381,15 +382,16 @@ class _Plano:
 
     def _barra(self, m: _Item, t: _Item):
         a, b = m.obj, t.obj
-        invertida = math.dist(a.inicio, b.inicio) > math.dist(a.inicio, b.fim)
+        a0, a1 = bm.eixo_montado(a)                        # MET.32: no Tekla está o perfil; `_por` acha a linha com a posição que a barra tem
+        invertida = math.dist(a0, b.inicio) > math.dist(a0, b.fim)
         p, q = (b.fim, b.inicio) if invertida else (b.inicio, b.fim)
-        if math.dist(a.inicio, p) > TOL or math.dist(a.fim, q) > TOL:
-            real = cmd.localizar(self.e, m.chave[0])[3]
-            p, q = (tuple(round(i + k - j, 6) for i, j, k in zip(*r)) for r in ((real.inicio, a.inicio, p), (real.fim, a.fim, q)))
-            yield "pontas", None, (p, q), "posição", _linha((real.inicio, real.fim)), _linha((p, q))
-        if a.perfil != b.perfil:
+        if a.perfil != b.perfil:                           # antes das pontas: a linha sai do perfil novo
             yield "perfil", None, b.perfil, "perfil", a.perfil, b.perfil
-        if not invertida and abs(math.remainder(a.angulo - b.angulo, 2 * math.pi)) > 0.002 and math.dist(a.inicio, p) + math.dist(a.fim, q) <= 2 * TOL:
+        if math.dist(a0, p) > TOL or math.dist(a1, q) > TOL:
+            real = bm.eixo_montado(cmd.localizar(self.e, m.chave[0])[3])      # com as pontas cortadas pelas ligações, vem o quanto cada uma andou
+            novas = tuple(tuple(round(i + k - j, 6) for i, j, k in zip(*r)) for r in zip(real, (a0, a1), (p, q)))
+            yield "pontas", None, novas, "posição", _linha(real), _linha(novas)
+        if not invertida and abs(math.remainder(a.angulo - b.angulo, 2 * math.pi)) > 0.002 and math.dist(a0, p) + math.dist(a1, q) <= 2 * TOL:
             yield "angulo", None, b.angulo, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
 
     def _escada(self, m: _Item, t: _Item):
@@ -498,7 +500,7 @@ class _Plano:
         elif campo == "dfs":
             x.dfs, x.dfs_fim = valor
         elif campo == "pontas":
-            x.inicio, x.fim = valor
+            x.inicio, x.fim = bm.linha_de(x, *valor)
         elif campo == "contorno":
             x.contorno = valor[0]
             x.vigas_contorno = [v for v in valor[1] if v]
@@ -806,7 +808,7 @@ def _juntos(m: _Item, t: _Item) -> float:
         p, q = _planta(m), _planta(t)
         return p.intersection(q).area / max(min(p.area, q.area), 1e-6)
     if m.tipo == "BarraMetalica":
-        return float(no_mesmo_lugar(a.inicio, a.fim, b.inicio, b.fim))
+        return float(no_mesmo_lugar(*bm.eixo_montado(a), b.inicio, b.fim))
     if m.tipo == "Escada":
         return float(abs(m.cota - t.cota) <= TOL_NIVEL and math.dist(a.pontos[0], b.pontos[0]) <= 0.10)
     if m.tipo == "Pilar":

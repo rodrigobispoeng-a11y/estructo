@@ -203,11 +203,12 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
 def corpo_do_perfil(c: fb.Conjunto) -> vs.Corpo:
     """O perfil com os recortes das mesas: um prisma por trecho e as arestas de `metalica_folha._arestas`."""
     from estructo.aplicacoes.metalica_folha import _arestas
-    faces = cs.faces_do_perfil(c)
+    faces, aneis = cs.corpo_do_perfil(c)
+    vazios = {k: [a] for k, a in aneis}
     if pf.perfil(c.perfil).forma == "TC" and not c.recortes:                    # os lados do tubo dependem de onde se olha (`Corpo.visto_de`)
-        return vs.corpo(faces, pd.PERFIL)
+        return vs.corpo(faces, pd.PERFIL, vazios=vazios)
     ar = np.array([(e[0], e[1]) for e in _arestas(c)], float).reshape(-1, 2, 3)
-    return vs.Corpo(faces, ar, pd.PERFIL)
+    return vs.Corpo(faces, ar, pd.PERFIL, vazios=vazios)
 
 
 def _blocos_que_faltam(cena: Cena, r: fb.Regras) -> None:
@@ -512,6 +513,7 @@ def _ligar(cena: Cena) -> None:
         b.pecas = vistos
 
 
+FORA_DO_EIXO = 1000.0                     # mm: mais que a meia altura de qualquer perfil com a chapa de topo
 NO_PILAR, NA_VIGA, NO_POSTE, EMENDA = "pilar", "viga", "poste", "emenda"
 
 
@@ -603,14 +605,22 @@ def _na_alma(cena: Cena, vigas, parafusos) -> list:
     return [b for b in cena.parafusos if soltas and len(b.pecas) == 1 and any(b.pecas[0] is v for v in vigas) and any(passa(b, c) for c in soltas)]
 
 
+def _no_braco(p: Peca, ponto) -> bool:
+    """Longe do eixo do pilar: é a ponta de uma viga soldada nele, num conjunto."""
+    return p.elemento == pd.PILAR and float(np.linalg.norm(p.local(ponto)[1:])) > FORA_DO_EIXO
+
+
 def _da_ponta(p: Peca, ponto) -> float:
+    if _no_braco(p, ponto):
+        return 0.0
     s = p.local(ponto)[0]
     return float(min(abs(s - p.s0), abs(s - p.s1)))
 
 
 def _de_apoio(p: Peca, ponto) -> tuple:
-    """Na frente, quem apoia: o pilar, depois a viga que passa pelo encontro."""
-    return p.elemento != pd.PILAR, _da_ponta(p, ponto) < 150, -_da_ponta(p, ponto)
+    """Na frente, quem apoia: o pilar, depois a viga que passa pelo encontro. O pilar com uma viga soldada chega ao outro pilar pela ponta dela: vale o de eixo mais perto."""
+    pilar = p.elemento == pd.PILAR
+    return not pilar, pilar and round(float(np.linalg.norm(p.local(ponto)[1:])) / 100), _da_ponta(p, ponto) < 150, -_da_ponta(p, ponto)
 
 
 def _por_lugar(itens, apoio: Peca) -> list:

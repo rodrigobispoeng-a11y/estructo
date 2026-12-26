@@ -16,6 +16,7 @@ from vtkmodules.vtkCommonCore import reference
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
+from estructo_ui.janelas import concordancia_3d as c3
 from estructo_ui.mef import cena
 from estructo_ui.mef.vista import LIVRE, VistaMEF, _letra
 
@@ -68,10 +69,10 @@ def _juntar(partes) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return np.concatenate(p), np.concatenate(f), np.concatenate(ln)
 
 
-def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray]) -> list[np.ndarray]:
+def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], menos=frozenset()) -> list[np.ndarray]:
     """Quanto cada nó de cada peça anda, só no desenho, para ela parar na face da outra. Na malha as chapas de um perfil encontram-se nos planos
     médios; com a espessura, a alma entraria meia mesa adentro. A que termina no meio de outra recua até a face dela; na quina, em que as duas
-    terminam, uma recua e a outra avança e fecha o canto."""
+    terminam, uma recua e a outra avança e fecha o canto. `menos`: os pares de peças que ficam como estão."""
     r = [np.zeros((len(no), 3)) for no in pecas]
 
     def lados(i: int, j: int, x0: np.ndarray) -> float:
@@ -81,7 +82,7 @@ def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray]) -> list
     for i, a in enumerate(g.pecas):
         for j in range(i + 1, len(g.pecas)):
             b, comuns = g.pecas[j], np.intersect1d(pecas[i], pecas[j], assume_unique=True)
-            if not len(comuns) or abs(a.normal @ b.normal) > 0.95:
+            if (i, j) in menos or not len(comuns) or abs(a.normal @ b.normal) > 0.95:
                 continue
             la, lb = lados(i, j, nos[comuns[0]]), lados(j, i, nos[comuns[0]])
             for k, p, o, lado, avanca in ((i, a, b, la, False), (j, b, a, lb, la != 0)):
@@ -100,15 +101,19 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
     """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada; `pontas`, as dos parafusos já achadas, para não repetir a conta."""
     saida = []
     d = np.zeros((len(nos), 6)) if u is None or not escala else escala * u
-    recuos = _ate_a_face(g, nos, [np.unique(quads[peca == i]) for i in range(len(g.pecas))])
+    biseis = lm.biseis(g)
+    encontros, espessuras = c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
+    das_curvas = {tuple(sorted(e.chapas)) for e, _ar in encontros if e.dobra}                 # `c3.recuar` abre o lugar da dobra
+    recuos = _ate_a_face(g, nos, [np.unique(quads[peca == i]) for i in range(len(g.pecas))], das_curvas)
     for i, p in enumerate(g.pecas):
         q = quads[peca == i]
         no, inv = np.unique(q, return_inverse=True)
         inv = inv.reshape(q.shape)
         n = len(no)
-        h = np.tile(p.normal * p.t / 2, (n, 1))
+        h = p.normal * p.t / 2 + lm.no_bisel(nos[no], biseis.get(p.nome, []))      # a ponta inclinada acaba rente à face em que se solda
         h = h + np.cross(d[no, 3:], h)
-        x = nos[no] + d[no, :3] + recuos[i] + np.cross(d[no, 3:], recuos[i])
+        r = recuos[i] + c3.recuar(encontros, i, no, espessuras)
+        x = nos[no] + d[no, :3] + r + np.cross(d[no, 3:], r)
         ar = np.concatenate([inv[:, [k, (k + 1) % 4]] for k in range(4)])
         ar = ar[ar[:, 0] != ar[:, 1]]
         _, idx, cont = np.unique(np.sort(ar, axis=1), axis=0, return_index=True, return_counts=True)
@@ -116,6 +121,8 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         saida.append(Corpo(PERFIS if p.grupo == lm.PERFIL else CHAPAS, p.nome, np.concatenate([x + h, x - h]),
                            np.concatenate([inv, inv[:, ::-1] + n, np.column_stack([borda, borda[:, ::-1] + n])]),
                            np.concatenate([borda, borda + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
+        c3.afinar(saida[-1], i, encontros, g, nos, d, n, r)
+        c3.arredondar(saida[-1], i, encontros, g, nos, d, n)
     vazio = np.zeros((0, 2), int)
     for b in g.parafusos:
         cabeca, porca = pontas[b.nome] if pontas is not None else lm.pontas_do_parafuso(g, b)
@@ -135,17 +142,15 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         saida.append(Corpo(PARAFUSOS, b.nome, p, f, ln, vazio))
     if g.base is not None:
         saida += _corpos_da_base(g.base)
-    centros = {p.nome: np.mean([pol.mean(axis=0) for pol in p.poligonos], axis=0) for p in g.pecas}
     for s in g.soldas:
         de, na = g.peca(s.de), g.peca(s.na)
         a, b = np.asarray(s.a, float), np.asarray(s.b, float)
         perto = [int(np.argmin(((nos - c) ** 2).sum(axis=1))) for c in (a, b)]
-        perna, lado = s.garganta * 2 ** 0.5 / 1000, np.asarray(s.lado, float) / np.linalg.norm(s.lado)
-        de_borda = lm.de_borda(g, s)                                                                # a aba deitada na outra peça: o cordão sai da ponta dela
-        fora = na.normal * (1.0 if na.normal @ ((a - na.poligonos[0][0]) if de_borda else (centros[s.de] - a)) > 0 else -1.0)
-        base = a - fora * (fora @ (a - na.poligonos[0][0]) - na.t / 2) - a                          # do pé na peça até a face da outra
-        o = base + (0.0 if de_borda else de.t / 2) * lado
-        p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + lado * perna, o + fora * perna]))
+        perna, c = s.perna / 1000, lm.canto(g, s)
+        # do meio da borda, no plano da peça, até a face da outra; e pela face até onde a da peça a encontra: a raiz do cordão
+        base = c.sai * (na.t / 2 - float(c.fora @ (a - na.poligonos[0][0]))) / float(c.sai @ c.fora)
+        o = base + c.ao_lado * (0.0 if lm.de_borda(g, s) else de.t / 2 / np.sin(np.radians(c.diedro)))          # a peça deitada solda-se na ponta
+        p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + c.ao_lado * perna, o + c.sai * perna]))
         saida.append(Corpo(SOLDAS, s.nome, p, f, ln, vazio))
     return saida
 

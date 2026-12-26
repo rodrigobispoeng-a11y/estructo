@@ -13,8 +13,8 @@ norma ou outro padrão de furos; por isso cada bloco abaixo entra como um ou doi
 |---|---|---|
 | Já calculadas | 30 | Chapa de topo, chapa simples, cantoneiras, viga soldada, emendas de viga, placa de base, chapa de nó com cantoneira ou U, enrijecedores e recorte |
 | MET.14g Vigas dos dois lados do apoio | 10 | Pilar ou viga de apoio com uma viga de cada lado, na mesma conta |
-| MET.14h Mísula, joelho e cumeeira | 6 | Pórtico de galpão |
-| MET.14i Ligação rígida com chapas de mesa | 9 | Chapas nas mesas soldadas ou parafusadas, reforço da alma do pilar |
+| MET.14h Mísula, joelho e cumeeira | 5 | Pórtico de galpão |
+| MET.14i Ligação rígida com chapas de mesa | 10 | Chapas nas mesas soldadas ou parafusadas, reforço da alma do pilar |
 | MET.14j Contraventamentos | 14 | Chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador |
 | MET.14k Apoio por assento | 20 | Viga sobre o pilar, cantoneira de assento, console |
 | MET.14l Emendas de pilar, cantoneira e viga caixão | 15 | Contínuas ou de topo |
@@ -34,13 +34,15 @@ Chapa de topo: End plate (29), Simple end plate (32), End plate (101), End plate
 
 Chapa de topo: Column - 2 beams (14), Two-sided end plate (24), Two side end plate (34), Two sided end plate (115), Two sided end plate (142) · Chapa simples: Two sided shear plate (118) · Cantoneiras: Two sided angle cleat (25), Two sided clip angle (117), Two sided clip angle (143) · Soldadas: Welded beam to beam (123).
 
-## MET.14h Mísula, joelho e cumeeira
+## MET.14h Mísula, joelho e cumeeira (feito em 25/12/2026)
 
-Mísula: Haunch (40), Cranked beam (41), Fit haunch (51), Eaves haunch (102), Apex haunch (106) · Perfil soldado: PEB Knee joint (S93).
+Mísula: Haunch (40), Cranked beam (41), Eaves haunch (102), Apex haunch (106) · Perfil soldado: PEB Knee joint (S93), com perfis de altura constante; a seção variável fica no MET.14q.
+
+O enrijecedor Morris do Haunch (40) e do Eaves haunch (102) entra pelos enrijecedores livres (MET.13d). O Fit haunch (51) passou para o MET.14i: pela página do Tekla, é uma chapa parafusada sobre a mesa da viga e o topo do pilar.
 
 ## MET.14i Ligação rígida com chapas de mesa
 
-Chapa de topo: Double plate (50), Partial stiff end plate (65), HQ End plate (97), End plate with compensating flange plates (111), Two-sided end plate with compensating flange plates (112) · Momento: Moment connection (130), Bolted moment connection (134), Moment connection (181) · Soldadas: Doubler plate (1022).
+Chapa de topo: Double plate (50), Partial stiff end plate (65), HQ End plate (97), End plate with compensating flange plates (111), Two-sided end plate with compensating flange plates (112) · Momento: Moment connection (130), Bolted moment connection (134), Moment connection (181) · Soldadas: Doubler plate (1022) · Chapa sobre a mesa: Fit haunch (51).
 
 ## MET.14j Contraventamentos
 

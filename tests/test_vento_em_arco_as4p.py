@@ -141,6 +141,24 @@ def test_beiral_do_banzo_curvo_soma_a_terca_da_borda():
     assert (c.s0, c.s1, c.coberto) == pytest.approx((0.0, B, 1.0), abs=1e-6)
 
 
+def test_arco_abatido_nunca_leva_menos_que_o_telhado_plano():
+    """Flecha de 0,12 m em 10 m, h/b = 1/2. Vento ao longo: até 5 m −0,8 nas duas; de 5 a 10 m −0,6 do arco; de 10 a 15 m −0,3 e no fim −0,2 (a/b = 2).
+    Na terça do beiral, com 0,625 m de telha, a sucção das bordas do telhado plano é −2,0 (Tabela 7), mais que os −1,8 da ponta do arco."""
+    ys = tuple(B * k / 8 for k in range(9))
+    p, e = abobada(ys, f=0.12)
+    (c,), _av = vcb.coberturas(e)
+    assert c.abatido and [ce for *_t, ce in c.ce(0.0).faixas(5.0)] == pytest.approx([-0.8, -0.6, -0.3, -0.2])
+    alto = replace(c, h=5.5)                                                                     # h/b > 1/2: −1,0 no primeiro trecho do plano
+    assert alto.ce(0.0).faixas(5.0)[0] == pytest.approx((0.0, 5.0, -1.0)) and alto.ce(math.pi).faixas(5.0)[0] == pytest.approx((15.0, 20.0, -1.0))
+    beiral = next(x for x in c.panos if x.s < 0.625)
+    for angulo in (0.0, math.pi / 2, math.pi, 3 * math.pi / 2):
+        coef = c.ce(angulo)
+        for a, b, mais in vcb._acrescimos(c, beiral, coef):                                      # noqa: SLF001
+            ce = next(x for t0, t1, x in coef.faixas(beiral.s, 0.3125) if t0 <= (a + b) / 2 <= t1)
+            assert ce + mais == pytest.approx(-2.0)
+        assert sum(b - a for a, b, _m in vcb._acrescimos(c, beiral, coef)) == pytest.approx(L)     # noqa: SLF001
+
+
 # --- o que não é arco, avisos e tela ----------------------------------------------------------------------------------
 @pytest.mark.parametrize("ys", [TERCAS, (0.0, 2.3, 4.0, 6.0, 7.7, 10.0), (0.0, 0.5, 4.9, 5.1, 9.5, 10.0)])
 def test_duas_aguas_nao_viram_arco(ys):
@@ -154,6 +172,39 @@ def test_duas_aguas_nao_viram_arco(ys):
 def test_arco_fora_da_tabela_sai_com_motivo(z, texto):
     cs, avisos = vcb.coberturas(galpao(cotas_z=z, ys=TERCAS)[1])
     assert cs == [] and any(texto in a for a in avisos)
+
+
+@pytest.mark.parametrize("outra", [lambda y: H + 0.4 * min(y, B - y), no_arco(1.0), lambda y: H + 0.1 * abs(y - 5) - 0.5])
+@pytest.mark.parametrize("arco_antes", [True, False])
+def test_telhado_que_muda_de_forma_no_comprimento_nao_e_um_arco_so(outra, arco_antes):
+    _p, e = galpao(ys=TERCAS)
+    e.barras_metalicas = []
+    for k, z in enumerate((no_arco(), outra) if arco_antes else (outra, no_arco())):
+        for y in TERCAS:
+            e.barras_metalicas.append(bm.BarraMetalica(bm.proximo_nome(e), inicio=(10.0 * k, y, z(y)), fim=(10.0 * k + 10.0, y, z(y)),
+                                                       perfil="Ue 150 × 60 × 20 × 2,00", funcao="Terça"))
+    cs, avisos = vcb.coberturas(e)
+    assert not any(c.t1 - c.t0 > 10.1 for c in cs) and avisos
+
+
+@pytest.mark.parametrize("ys", [(0.0, 1.665, 3.33, 5.0, 6.67, 8.335, 10.0), (0.0, 3.33, 5.0, 6.67, 10.0)])
+def test_topo_plano_nao_vira_arco(ys):
+    assert not vcb.coberturas(galpao(cotas_z=lambda y: H + 0.15 * min(y, B - y, 3.33), ys=ys)[1])[0]
+
+
+@pytest.mark.parametrize("passo", [2.5, 1.25])
+def test_quatro_panos_retos_saem_com_aviso(passo):
+    """Quatro panos iguais aos de um arco: não há como distinguir da mansarda pelas terças."""
+    ys = tuple(k * passo for k in range(round(B / passo) + 1))
+    z = lambda y: H + (0.48 * min(y, B - y) if min(y, B - y) <= 2.5 else 1.2 + 0.2 * (min(y, B - y) - 2.5))  # noqa: E731
+    _p, e = galpao(cotas_z=z, ys=ys)
+    assert vcb.coberturas(e)[0][0].forma == vc.EM_ARCO and any("mansarda" in a for a in vcb.avisos_do_edificio(e))
+    assert not any("mansarda" in a for a in vcb.avisos_do_edificio(abobada()[1]))
+
+
+def test_poucas_linhas_de_terca():
+    cs, avisos = vcb.coberturas(abobada((1.0, 3.5, 6.5, 9.0))[1])
+    assert cs == [] and any("5 linhas de terça" in a for a in avisos)
 
 
 def test_avisos_do_arco():

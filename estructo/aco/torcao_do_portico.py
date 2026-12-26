@@ -22,6 +22,8 @@ from estructo.modelo import perfis_metalicos as pf
 RETA = 0.9999                            # cosseno entre dois trechos da mesma barra
 JUNTOS = 6                               # vínculos incertos em todas as combinações; com mais, em janelas de quatro vizinhos
 DESPREZIVEL = 0.01                       # da resistência: a torção que gasta menos que isto não entra
+UM_MPA = 1.0                             # nem com qualquer fixação das pontas a tensão chega a isto: dispensa a conta da barra inteira
+FATIAS = 64                              # do perfil de altura variável: entre elas as propriedades são interpoladas
 PEQUENA = 0.05                           # até aqui a flexão fica com a resistência dela; acima, com a tensão elástica de 5.5.2.3
 SO_LIVRE = ("L", "2L", "T")              # as paredes se encontram num ponto: o empenamento não conta
 _GAUSS = np.polynomial.legendre.leggauss(3)
@@ -230,8 +232,12 @@ class DoPortico:
             i += len(x)
         aqui, desce = partes[k]
         t = np.concatenate(ts, axis=1)
+        limite = self._no_limite(k, peca, t)
         if linha.limite:
-            return self._no_limite(k, peca, t)
+            return limite
+        q = [tb.na_aberta(s) for s in _secoes(peca)]
+        if max(max(s.por_bimomento for s in q) * limite[0].max(), max(s.livre for s in q) * limite[1].max() + max(s.empenada for s in q) * limite[2].max()) < UM_MPA:
+            return None
         x = np.maximum.accumulate(np.clip(np.concatenate(xs), 0.0, linha.comprimento))
         saida = [np.zeros((len(t), aqui.stop - aqui.start)) for _ in range(3)]
         for matrizes in _resposta(x, self._propriedades(linha, peca), linha.giros, linha.incertos):
@@ -255,14 +261,13 @@ class DoPortico:
         pontos = sorted((s0 + (self._pecas[k].L if (n == 1) != desce else 0.0), t) for k, s0, desce in linha.pecas for n, t in enumerate(self._fracoes(self._pecas[k])))
         ss, ts = zip(*pontos)
 
-        def altura(s: float) -> float:
-            q = na_altura(peca.perfil, float(np.interp(s, ss, ts)))
-            return q.h - q.tf
+        s = np.linspace(0.0, linha.comprimento, FATIAS + 1)
+        qs = [na_altura(peca.perfil, float(u)) for u in np.interp(s, ss, ts)]
+        h = np.array([q.h - q.tf for q in qs])
+        tabela = np.array([[1e3 * E * q.cw for q in qs], [1e3 * G * q.j for q in qs], np.gradient(h, s) / h])
 
-        def em(s: float):
-            q = na_altura(peca.perfil, float(np.interp(s, ss, ts)))
-            a, b = max(s - 1e-3, 0.0), min(s + 1e-3, linha.comprimento)
-            return 1e3 * E * q.cw, 1e3 * G * q.j, (altura(b) - altura(a)) / (b - a) / (q.h - q.tf)
+        def em(onde: float):
+            return tuple(float(np.interp(onde, s, linha)) for linha in tabela)
         return em
 
 

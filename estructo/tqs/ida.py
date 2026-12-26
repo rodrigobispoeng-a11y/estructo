@@ -779,6 +779,15 @@ def _pela_caixa(edificio, ids, angulo: float) -> bool:
     return not (simples and pil.forma == "Retangular" and abs(math.sin(2 * (pil.angulo - angulo))) < 1e-9)
 
 
+def _circular_sem_ficticio(edificio, s) -> bool:
+    """D-3686 (rodada EST-OP-CAR-F1): sapata sob um só pilar circular, sem o fictício lido de um LDF. Sem o pilar fictício o
+    FXEXTME para na fundação; com ele, no quadrado D × D, o edifício processa inteiro. O pilar segue circular nas plantas."""
+    if len(s.pilares) != 1 or (getattr(s, "dados_tqs", None) or {}).get("ficticio"):
+        return False
+    pil = next((p for p in edificio.pilares if p.id == s.pilares[0]), None)
+    return pil is not None and pil.forma == "Circular"
+
+
 def _face(estacas, contorno) -> float:
     """Menor distância do eixo de uma estaca às faces do contorno do bloco (sistema local). PB.8b (rodada
     EST-PB8B-OBRA-1N, B18 triangular): pela caixa envolvente saía 38,92 cm, e o original tem DisF 35 (a distância às
@@ -920,7 +929,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
                       "excentricidade": [_cm(topo_c[0] - base_c[0]), _cm(topo_c[1] - base_c[1])],
                       "altura": _cm(s.altura), "rodape": _cm(min(s.altura_borda, s.altura)),
                       "dfs": _cm(s.desnivel_topo), "fck": s.fck,
-                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo),
+                      **_ficticio_tqs(s, len(nomes) > 1 or _pela_caixa(edificio, s.pilares, s.angulo)
+                                      or _circular_sem_ficticio(edificio, s),
                                      _dim_ficticio(edificio, s.pilares, secao)),
                       **_ident_fundacao(s, nomes, bool(recebem & set(s.pilares)))})
     apoios = {p.id for p in edificio.pilares if getattr(p, "apoio_na_planta", False)}

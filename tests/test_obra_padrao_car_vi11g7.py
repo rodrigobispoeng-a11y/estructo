@@ -27,3 +27,14 @@ def test_avisa_que_o_tqs_nao_grava_vigas_e_lajes_acima_de_c50():
     p = projeto_car()
     p.edificios[0].fck = 55.0
     assert any("C55" in a and "recusa gravar" in a for a in ida.pacote(p.edificios[0], p)["avisos"])
+
+
+def test_sapata_do_pilar_circular_vai_com_pilar_ficticio():
+    """D-3686: só a S6 (P6 ø60) liga o fictício, 60 × 60 cm; o valor lido de um LDF continua mandando."""
+    p = projeto_car()
+    e = p.edificios[0]
+    sapatas = {f["nome"]: f["ficticio_tqs"] for f in ida.pacote(e, p)["plantas"][0]["fundacoes"]}
+    assert sapatas["S6"] == [1, 60.0, 60.0]
+    assert [n for n, f in sapatas.items() if f[0]] == ["S6"]
+    e.pavimentos[0].sapatas[5].dados_tqs = {"ficticio": [0, 60.0, 60.0]}
+    assert ida.pacote(e, p)["plantas"][0]["fundacoes"][5]["ficticio_tqs"] == [0, 60.0, 60.0]

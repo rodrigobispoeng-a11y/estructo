@@ -265,11 +265,11 @@ class JanelaConfiguracoes(QDialog):
         self.perfil.currentIndexChanged.connect(lambda *_: self._mostrar_unidades())
         self._mostrar_unidades()
         for sinal in (self.perfil.activated, self.intervalo.activated, self.intervalo_salvamento.activated,
-                      self.versoes.activated, self.processos_global.activated):
+                      self.versoes.activated, self.processos_global.activated, self.idioma.activated,
+                      self.tema.activated, self.tamanho_texto.activated, self.ia_nivel.activated,
+                      self.recuperacao.toggled, self.salvamento.toggled, self.vista_escura.toggled,
+                      self.ia_ao_abrir.toggled, self.ocultar_em_construcao.toggled):
             sinal.connect(lambda *_: self._atualizar())
-        self.recuperacao.toggled.connect(lambda *_: self._atualizar())
-        self.salvamento.toggled.connect(lambda *_: self._atualizar())
-        self.vista_escura.toggled.connect(lambda *_: self._atualizar())
         for campo in (self.pasta_projetos, self.pasta_bibliotecas, self.pasta_recuperacao):
             campo.textChanged.connect(lambda *_: self._atualizar())
         self.tabela_atalhos.itemChanged.connect(lambda *_: self._atualizar())

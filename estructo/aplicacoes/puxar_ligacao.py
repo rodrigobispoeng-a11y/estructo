@@ -21,6 +21,7 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 PASSO = 5.0                      # mm: a alça anda de 5 em 5; o valor digitado é exato
 _PROVA = 10.0                    # mm, a mudança que mostra o que o parâmetro mexe
 _PARADO = 0.9                    # mm: menos que isto é arredondamento da macro
+DO_FIM = "posicao_fim"           # a cota do outro lado: muda a posição, medida da outra ponta da peça
 _DO_TOPO = ("largura", "sobra_cima", "sobra_baixo")
 _DO_PORTICO = ("sobra_cima", "sobra_baixo", "sobra_lado")
 
@@ -60,7 +61,8 @@ class Medida:
     rotulo: str
     chave: str = ""              # vazia: só informa
     indice: int = -1             # em `passos`: qual dos vãos
-    vaos: tuple = ()
+    vaos: tuple = ()             # os vãos de `passos`; em `posicao_fim`, o comprimento da peça
+    outra: tuple = ()            # para onde afastar a cota se `fora` está de topo na vista
 
 
 @dataclass(frozen=True)
@@ -115,7 +117,7 @@ def completar(edificio, x: lm.LigacaoMetalica, ed: Edicao) -> Edicao:
     elif peca in feito.chapas:
         quadro = _Quadro(feito.chapas[peca])
         ed.alcas = _alcas(edificio, x, ed, quadro)
-        ed.medidas = _das_alcas(ed, quadro)
+        ed.medidas = _das_alcas(ed, quadro) + _da_posicao(x, ed, quadro)
     elif peca in feito.parafusos:
         ed.medidas = _dos_parafusos(x.tipo, ed)
         ed.contagens = _contagens(x.tipo, ed)
@@ -245,6 +247,25 @@ def _das_alcas(ed: Edicao, quadro: _Quadro) -> list[Medida]:
     return saida
 
 
+def _da_posicao(x, ed: Edicao, quadro: _Quadro) -> list[Medida]:
+    """Do começo da peça ao enrijecedor ou à emenda, e dali ao fim, ao longo da mesa; entre os enrijecedores repetidos, o espaçamento (MET.36c)."""
+    if len(x.pecas) != 1 or not ed.feito.corre:
+        return []
+    trechos, inicio, eixo, comprimento = min(ed.feito.corre, key=lambda r: float(np.linalg.norm(np.cross(quadro.centro - r[1], r[2]))))
+    q, s = trechos[0], atual(x.tipo, ed.parametros, ed.feito, "posicao")
+    borda = q.origem + float((inicio - q.origem) @ eixo) * eixo + min(c[1] for c in q.secao) * q.R[:, 2]
+    fora, outra, fim = _t(-q.R[:, 2]), _t(-q.R[:, 1]), 1000 * comprimento
+
+    def cota(a, b, rotulo, chave, vaos=()):
+        return Medida(_t(borda + a / 1000 * eixo), _t(borda + b / 1000 * eixo), fora, b - a, rotulo, chave, vaos=vaos, outra=outra)
+    ultimo, saida = s, []
+    if x.tipo == lm.ENRIJECEDORES and ed.parametros["quantidade"] > 1:
+        passo = float(ed.parametros["passo"])
+        ultimo = s + (ed.parametros["quantidade"] - 1) * passo
+        saida.append(cota(s, s + passo, "Entre os enrijecedores", "passo"))
+    return [m for m in (cota(0.0, s, "Do começo da peça", "posicao"), *saida, cota(ultimo, fim, "Até o fim da peça", DO_FIM, (fim - (ultimo - s),))) if m.valor > 0.5]
+
+
 def _cota(quadro: _Quadro, eixo: int, a: float, b: float, valor: float, rotulo: str, chave: str = "", indice: int = -1, vaos: tuple = ()) -> Medida:
     """Ao lado da chapa: a que corre em v fica do lado de u menor, e a que corre em u, em cima."""
     borda = quadro.min[0] if eixo else quadro.max[1]
@@ -365,6 +386,10 @@ def mudar(edificio, x: lm.LigacaoMetalica, ed: Edicao, chave: str, valor: float,
     """A ligação com o valor novo, ainda sem alças (`completar`); `LigacaoInvalida` com o motivo do que não cabe. As linhas de parafusos acompanham a altura da chapa: as que a macro
     escolhe se refazem, e as que o usuário deu crescem ou diminuem do tanto que as da macro mudariam (D-3841)."""
     v = dict(ed.parametros)
+    if chave == DO_FIM:
+        chave, valor = "posicao", medida.vaos[0] - valor
+        if valor < 0:
+            raise LigacaoInvalida(f"a peça tem {medida.vaos[0]:.0f} mm até ali")
     if chave == "passos":
         vaos = list(medida.vaos)
         vaos[medida.indice] = float(valor)

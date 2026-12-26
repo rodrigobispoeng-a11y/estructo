@@ -18,7 +18,7 @@ from estructo.aplicacoes import soldas_no_desenho as sd
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo.ligacoes_modelo import DE_PORTICO, LigacaoInvalida
-from estructo.unidades import formatar_numero
+from estructo.unidades import NumeroAmbiguo, formatar_numero, ler_numero
 from estructo_ui.tema import CORES
 from estructo_ui.vista_trabalho import quadro as qd
 
@@ -26,6 +26,7 @@ ALCA_PX, PEGA_PX = 6.0, 11.0
 MINIMO_PX = 36.0                  # tamanho da chapa na tela a partir do qual as alças e as cotas aparecem
 DE_LADO = 0.18                    # a medida que se vê menor do que isto do tamanho real não se puxa nem se lê
 AFASTA_PX = 24.0                  # da borda à linha de cota
+BORDA_PX = (40, 16, -40, -16)      # onde o valor da cota já não cabe inteiro
 SOLDA_PX, TRACO_PX = 5.0, 10.0    # até onde o clique pega a solda; entre os tracinhos dela
 PERNA = "perna da solda"          # no lugar do parâmetro: qual deles manda, a janela descobre
 DA_SOLDA = "Mude a perna da solda com − e +, ou clique no valor e digite. Vazio volta à automática. Esc larga a solda."
@@ -169,7 +170,7 @@ class Editor(QObject):
 
     def abrir_campo(self, medida: px.Medida, r: QRectF) -> None:
         self._cota = medida
-        self.campo.setText(_mm(medida.valor))
+        self.campo.setText(_mm(medida.valor).replace(".", ""))     # sem o ponto de milhar, que se leria como vírgula
         self.campo.setPlaceholderText("auto" if medida.chave == PERNA else "")
         c = r.center()
         self.campo.setGeometry(round(c.x() - 34), round(c.y() - 13), 68, 26)
@@ -334,8 +335,11 @@ class Editor(QObject):
         real = math.dist(m.a, m.b) * self._por_metro()
         d = b - a
         n = math.hypot(d.x(), d.y())
-        f = self.na_tela(tuple(c + 0.1 * e for c, e in zip(m.a, m.fora))) - a
-        nf = math.hypot(f.x(), f.y())
+        for fora in (m.fora, m.outra or m.fora):
+            f = self.na_tela(tuple(c + 0.1 * e for c, e in zip(m.a, fora))) - a
+            nf = math.hypot(f.x(), f.y())
+            if nf >= DE_LADO * 0.1 * self._por_metro():
+                break
         if real < 1e-6 or n < DE_LADO * real or nf < DE_LADO * 0.1 * self._por_metro():
             return                                            # a chapa está de lado: vire a vista
         f /= nf
@@ -348,9 +352,13 @@ class Editor(QObject):
         t = d / n * 4 + f * 4
         for u in (a2, b2):                                    # o traço a 45° das cotas de estrutura
             p.drawLine(u - t, u + t)
+        tela = QRectF(self.quadro.rect())
+        visto = _no_quadro(a2, b2, tela.adjusted(*BORDA_PX)) or _no_quadro(a2, b2, tela)
+        if visto is None:
+            return
         fm, texto = p.fontMetrics(), _mm(m.valor)
         largura, altura = fm.horizontalAdvance(texto) + 12, fm.height() + 4
-        meio, r = (a2 + b2) / 2, QRectF()
+        meio, r = (visto[0] + visto[1]) / 2, QRectF()
         for k in range(12):                                   # as cotas curtas se empilham para fora em vez de se cobrirem
             c = meio + f * (18.0 * k)
             r = QRectF(c.x() - largura / 2, c.y() - altura / 2, largura, altura)
@@ -415,6 +423,19 @@ class Editor(QObject):
                 onde += 24
             x += largura
         return tudo
+
+
+def _no_quadro(a: QPointF, b: QPointF, tela: QRectF) -> tuple[QPointF, QPointF] | None:
+    """O trecho do segmento que se vê: a cota até o começo de uma peça comprida leva o valor no meio dele."""
+    t0, t1, d = 0.0, 1.0, b - a
+    for o, v, ini, fim in ((a.x(), d.x(), tela.left(), tela.right()), (a.y(), d.y(), tela.top(), tela.bottom())):
+        if abs(v) < 1e-9:
+            if not ini <= o <= fim:
+                return None
+            continue
+        x, y = sorted(((ini - o) / v, (fim - o) / v))
+        t0, t1 = max(t0, x), min(t1, y)
+    return (a + d * t0, a + d * t1) if t0 < t1 else None
 
 
 def _mm(v: float) -> str:
@@ -608,9 +629,12 @@ class ModoAlcas:
             self._mudar_perna(None)
             return
         try:
-            valor = float(texto.replace("mm", "").replace(" ", "").replace(",", "."))
-            if not math.isfinite(valor) or valor <= 0 and medida.chave not in ("sobra_cima", "sobra_baixo", "sobra_lado"):
+            valor = ler_numero(texto.replace("mm", ""))
+            if valor <= 0 and medida.chave not in ("sobra_cima", "sobra_baixo", "sobra_lado"):
                 raise ValueError
+        except NumeroAmbiguo as erro:
+            self.avisar(str(erro))
+            return
         except ValueError:
             self.avisar("Digite a medida em milímetros.")
             return

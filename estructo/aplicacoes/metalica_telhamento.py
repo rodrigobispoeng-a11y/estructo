@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from itertools import groupby, pairwise
 
 import numpy as np
@@ -55,6 +55,8 @@ ESCALAS_DAS_RECORTADAS = (20, 25, 30, 40, 50, 75, 100)
 RECORTADA_MM, LINHA_DE_RECORTADAS_MM, ALTURA_DAS_RECORTADAS_MM = 150.0, 620.0, 440.0       # no papel
 DENTRO = 0.30                # m: um eixo a menos disto da parede ainda é dela
 NO_VALE = 0.012              # m, da borda da chapa: o corte ao longo dela passa pelo vale da onda
+COM_CALHA = "BEIRAL COM CALHA"
+LONGE_DO_OITAO = 1.5         # m
 ATRAS = 95.0                 # mm do que se vê atrás do plano do corte
 
 
@@ -452,17 +454,36 @@ def _contornos_dos_arremates(f: _Folha, oc: mv.Ocupado, v: Vista) -> list[tuple]
     direita = np.array([math.cos(g), math.sin(g), 0.0]) if not v.em_pe else _da_parede(d.p.faces[v.faces[0]])[1]
     cima = mv.Z if v.em_pe else np.array([-math.sin(g), math.cos(g), 0.0])
     for x, marca in d.arremates:
-        if x.face not in v.faces:
+        if x.face not in v.faces or x.tipo in (ar.SUPORTE, ar.PINGADEIRA):               # AS.9m: embaixo da telha
+            continue
+        if x.tipo == ar.CONDUTOR:
+            volta = [(float(np.dot(p, direita)), float(np.dot(p, cima))) for p in (aba[0] for aba in x.abas)]
+            f.prim(N_FURO, "Polilinha", volta, fechada=True)
+            alvo = volta[int(np.argmax([math.dist(q, centro) for q in volta]))]
+            saida.append((f"{marca} Ø{1000 * d.valores['condutor_d']:.0f}", alvo, tuple(float(z) or 1.0 for z in np.sign(np.subtract(alvo, centro)))))
             continue
         abas = []
         for aba in x.abas:
             pts = [(float(np.dot(p, direita)), float(np.dot(p, cima))) for p in aba]
             area = abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, [*pts[1:], pts[0]]))) / 2
             if area > 0.25 * math.dist(aba[0], aba[1]) * math.dist(aba[1], aba[2]):               # a aba de perfil é só uma linha
-                abas.append(pts)
-                f.prim(N_FURO, "Polilinha", pts, fechada=True)
-                for a, b in zip(pts, [*pts[1:], pts[0]]):
-                    oc.reta(a, b)
+                abas.append((round(aba[0][2], 3), pts))
+        if x.tipo == ar.CALHA:                               # o fundo vem em faixas entre os condutores, e a telha cobre um pedaço
+            from shapely.geometry import Polygon
+            from shapely.ops import unary_union
+            telha = unary_union([Polygon([v.q(k, *p) for p in c.contorno]) for k in v.faces for c in d.p.chapas if c.face == k]).buffer(1e-4)
+            livres = [unary_union([Polygon(g.exterior) for u in (unary_union([Polygon(pts).buffer(1e-4, join_style=2) for y, pts in abas if y == z]),)
+                                   for g in getattr(u, "geoms", [u])]).difference(telha) for z in sorted({z for z, _ in abas})]
+            abas = []
+            for g in (g for r in livres for g in getattr(r, "geoms", [r]) if g.area > 1e-3):
+                q = list(g.minimum_rotated_rectangle.exterior.coords)[:-1]               # como as outras: do começo ao fim da peça, e de volta
+                k = max(range(4), key=lambda k: (round(math.dist(q[k], q[(k + 1) % 4]), 3), -q[k][1], -q[k][0]))
+                abas.append((0.0, q[k:] + q[:k]))
+        abas = [pts for _z, pts in abas]
+        for pts in abas:
+            f.prim(N_FURO, "Polilinha", pts, fechada=True)
+            for a, b in zip(pts, [*pts[1:], pts[0]]):
+                oc.reta(a, b)
         if not abas:
             continue
         maior = max(abas, key=lambda pts: max(math.dist(pts[0], q) for q in pts))
@@ -535,13 +556,13 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     _d, y = tabela(f, x0, y, f"{'PAINÉIS' if d.p.produto.linha not in (pr.TELHA, pr.TERMICA) else 'TELHAS'} - {mt.caixa_alta(d)}", COLUNAS, linhas,
                    f"TOTAL {len(chapas)} CHAPAS, {_dec(total, 1)} kg")
     dela = [(x, marca) for x, marca in d.arremates if x.face in v.faces]
-    linhas = []
+    linhas, com_calha = [], any(x.tipo in ar.DA_CALHA for x, _m in dela)
     for marca, xs in groupby(sorted(dela, key=lambda i: int(i[1].rpartition("-A")[2])), key=lambda i: i[1]):
         xs = [x for x, _m in xs]
-        linhas.append([marca, str(len(xs)), xs[0].peca, _int(xs[0].desenvolvimento), _int(xs[0].comprimento), _dec(sum(x.massa for x in xs), 1)])
+        linhas.append([marca, str(len(xs)), xs[0].peca + (f", {_dec(1000 * xs[0].espessura)} mm" if com_calha and xs[0].tipo != ar.SUPORTE else ""), _int(xs[0].desenvolvimento), _int(xs[0].comprimento), _dec(sum(x.massa for x in xs), 1)])
     if linhas:
-        _d, y = tabela(f, x0, y - 9.0 * mm, f"ARREMATES - {ar.NOME.upper().replace(' MM', ' mm')}",
-                       (("MARCA", 18), ("QUANT.", 14), ("PEÇA", 34 if not any(x.vao for x, _m in dela) else 54), ("DESENV. (mm)", 24), ("COMPRIMENTO (mm)", 32), ("kg", 18)), linhas,
+        _d, y = tabela(f, x0, y - 9.0 * mm, "ARREMATES" + (f" - {ar.NOME.upper().replace(' MM', ' mm')}" if not com_calha else ""),
+                       (("MARCA", 18), ("QUANT.", 14), ("PEÇA", 54 if com_calha or any(x.vao for x, _m in dela) else 34), ("DESENV. (mm)", 24), ("COMPRIMENTO (mm)", 32), ("kg", 18)), linhas,
                        f"TOTAL {_dec(sum(x.massa for x, _m in dela), 1)} kg")
     faces = [d.p.faces[k] for k in v.faces]
     vao = max((b - a for face in faces for a, b in pairwise(face.apoios)), default=0.0)
@@ -567,6 +588,7 @@ def _notas(v: Vista) -> list[str]:
             *(["Medidas ao longo das telhas na inclinação da água, não em planta."] if not v.em_pe and (d.macro.tipo == cj.COBRIR or any(abs(d.p.faces[k].t[2]) > 1e-6 for k in v.faces)) else []),
             *([f"As chapas recortadas estão no desenho {RECORTADAS} - {d.nome}."] if recortadas else []),
             *(["Os cortes marcados estão nos detalhes do telhamento."] if any(x.face in v.faces for x in d.cortes) else []),
+            *([d.p.faces[k].calha.nota() for k in v.faces if d.p.faces[k].calha][:1]),
             *(["Arremates com o comprimento total; dividir em barras com transpasse."] if any(x.face in v.faces for x, _m in d.arremates) else []),
             "Fixadores: os típicos estão nos detalhes do telhamento; confirmar com o fabricante e com a sucção do vento do projeto. Não estão nos quadros.",
             *([f"Planta girada {_dec(v.giro, 1)}° para as terças saírem na horizontal."] if v.giro else []),
@@ -668,9 +690,9 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
     alto = d.p.produto.alto(d.p.variante)
     saida = []
 
-    def ao_longo(titulo: str, s: float, dentro: float, para_fora: float, meia, medidas=()) -> None:
+    def ao_longo(titulo: str, s: float, dentro: float, para_fora: float, meia, medidas=(), perto: float | None = None) -> None:
         """Em pé, ao longo da chapa, com a direita para `para_fora` em s; `dentro` (m): quanto da chapa tem de haver ali."""
-        t = _vale(d, k, *sorted((s - para_fora * dentro, s - para_fora * 1e-3)), t0 + 0.37 * (t1 - t0))
+        t = _vale(d, k, *sorted((s - para_fora * dentro, s - para_fora * 1e-3)), t0 + 0.37 * (t1 - t0)) if perto is None else perto
         if t is None:
             return
         rumo = _mm_em(face, t, s) - _mm_em(face, t, s - para_fora * 0.1)
@@ -681,7 +703,16 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
     ap = face.apoios
     baixo = next((b for b in face.bordas if b[0] == ar.LATERAIS), None)
     s_baixo, s_alto = baixo[3] if baixo else face.regiao.bounds[1], face.regiao.bounds[3]
-    if "Beiral" in face.arremates:
+    if face.calha is not None:                               # AS.9m
+        x, z = _da_calha(face)
+        ao_longo(COM_CALHA, s_baixo, 0.40, -1.0, ((-1000 * face.calha.beiral.fim_da_telha - 160.0, max(q[0] for q in x) + 60.0), (min(z) - 60.0, 160.0)),
+                 [(ap[0], s_baixo, alto, 1.0)], _junto_de_um_suporte(d, k))
+        if (t := next((t for ts in face.calha.condutores for t in ts), None)) is not None:
+            ref = saida[-1] if saida else None
+            if ref is not None:
+                saida.append(replace(ref, titulo="CALHA NO CONDUTOR", centro=ref.centro + 1000 * (t - ref.pontas[0][0]) * np.array(face.t), medidas=[],
+                                     meia=((min(q[0] for q in x) - 90.0, max(q[0] for q in x) + 60.0), (min(z) - 260.0, 60.0)), pontas=tuple((t, q[1]) for q in ref.pontas)))
+    elif "Beiral" in face.arremates:
         ao_longo("BEIRAL", s_baixo, 0.40, -1.0, ((-(max(0.0, ap[0] - s_baixo) * 1000 + 180.0), 120.0), (-260.0, 120.0)), [(ap[0], s_baixo, alto, 1.0)] if ap[0] - s_baixo > 0.03 else ())
     else:
         ao_longo("CALHA", s_baixo, 0.40, -1.0, ((-480.0, 480.0), (-260.0, 260.0)))
@@ -702,6 +733,26 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
             saida.append(Corte("", "LATERAL", _mm_em(face, t, s), sinal * np.array(face.t), n / np.linalg.norm(n), ((-min(700.0, 1000 * fim + 350.0), 180.0), (-330.0, 200.0)), k,
                                ((t - sinal * 0.35, s), (t + sinal * 0.35, s))))
     return saida
+
+
+def _junto_de_um_suporte(d: DaMacro, k: int) -> float:
+    """O vale da telha com um suporte da calha logo atrás do corte, longe dos oitões."""
+    face = d.p.faces[k]
+    b = face.calha.beiral
+    atras = -float(np.sign(np.dot(np.cross(b.fora, mv.Z), b.t))) or 1.0
+    t0, _s0, t1, _s1 = face.regiao.bounds
+    ts = [t for f in b.faixas for t in face.calha.posicoes_dos_suportes(*f)]
+    onda = [(a[0] + b[0]) / 2 for a, b in pairwise(d.p.produto.secao(d.p.variante)) if a[2] == b[2] == min(q[2] for q in d.p.produto.secao(d.p.variante))]
+    vales = sorted(c.t0 + x for c in d.p.chapas if c.face == k and c.inteira for x in (NO_VALE, *(x for x in onda if 0.03 < x < d.p.produto.util - 0.03)))
+    dentro = [t for t in vales if t0 + LONGE_DO_OITAO < t < t1 - LONGE_DO_OITAO] or vales
+    return min(dentro, key=lambda t: min(abs((s - t) * atras - ATRAS / 2000) for s in ts))
+
+
+def _da_calha(face) -> tuple[list, list]:
+    """O corte da calha em mm, com a origem na ponta da telha, na face de baixo dela: os pontos e as cotas."""
+    b = face.calha.beiral
+    pontos = [(1000 * (x - b.fim_da_telha), 1000 * (z - b.telha(b.fim_da_telha))) for x, z in face.calha.perfil]
+    return pontos, [q[1] for q in pontos]
 
 
 def _fim_das_tercas(d: DaMacro, k: int, t: float, sinal: float) -> float:
@@ -792,7 +843,7 @@ def corpos(edificio, macros: list[DaMacro]) -> list:
     saida = []
     solidos = de_fechamentos(edificio, {d.macro.id for d in macros})
     for d in macros:
-        textos = [mt.caixa_alta(d)] * len(d.p.chapas) + [f"{marca}  {ar.NOMES[x.tipo].upper()}" for x, marca in d.arremates]
+        textos = [mt.caixa_alta(d)] * len(d.p.chapas) + [_do_arremate(d, x, marca) for x, marca in d.arremates]
         dobras = [_dobras(d, c) for c in d.p.chapas]
         for k, (s, texto) in enumerate(zip(solidos[d.macro.id], textos)):
             p = 1000 * np.array(s.vertices)
@@ -800,6 +851,13 @@ def corpos(edificio, macros: list[DaMacro]) -> list:
             c.dono = c
             saida.append(c)
     return saida
+
+
+def _do_arremate(d: DaMacro, x, marca: str) -> str:
+    texto = f"{marca}  {ar.NOMES[x.tipo].upper()}{x.medida}"
+    if x.tipo == ar.SUPORTE:
+        texto += f" A CADA {_int(d.valores['suportes'])} mm"
+    return texto
 
 
 def _dobras(d: DaMacro, c) -> np.ndarray:
@@ -891,9 +949,16 @@ def _um_corte(f: _Folha, o, d: DaMacro, c: Corte, tudo, apoio: str) -> tuple:
         v = np.linalg.norm(no_corte(a) - no_corte(b))
         a, b = c.mapa(no_corte(a)), c.mapa(no_corte(b))
         _cotar(f, oc, a, b, math.copysign(1.0, fora) * _para_cima(b - a), COTA_2 if abs(fora) == 1.0 else COTA_1, f"{v:.0f}")
+    if c.titulo == COM_CALHA:                                # o fundo, o lado de fora e quanto a telha entra
+        pontos, _z = _da_calha(d.p.faces[c.face])
+        (x0, _a), (_b, fundo), (x1, _c), (x2, fora), _borda = pontos
+        for a, b, lado in (((x0, fundo), (x1, fundo), (0.0, -1.0)), ((x2, fundo), (x2, fora), (1.0, 0.0)), ((x0, 0.0), (0.0, 0.0), (0.0, -1.0))):
+            _cotar(f, oc, np.array(a), np.array(b), np.array(lado), COTA_1, f"{math.dist(a, b):.0f}")
     abas = []
     for x, _marca in d.arremates:
         trechos = [tuple(map(c.mapa, t)) for aba in x.abas if (t := _no_plano([no_corte(1000 * np.array(p)) for p in aba], c.meia)) is not None]
+        if x.tipo in ar.DA_CALHA:
+            continue
         if len(trechos) > 1:
             m = np.mean([p for t in trechos for p in t], axis=0)
             dobra = min((p for p in trechos[0]), key=lambda p: min(math.dist(p, q) for q in trechos[1]))

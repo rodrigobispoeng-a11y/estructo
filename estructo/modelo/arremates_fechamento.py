@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 
 ESPESSURA = 0.0005           # m
@@ -15,8 +16,11 @@ FOLGA = 0.002                # m: a aba fica sobre a onda, sem tocar nela
 MENOR_PECA = 0.30           # m: resto de canto menor que isto fica com a peça vizinha
 MESMO_CANTO = 0.5            # m entre os eixos de duas paredes que se encontram
 CUMEEIRA, LATERAIS, ALTO, CANTOS, CONTORNO = "Cumeeira", "Laterais", "Fechamento no alto", "Cantos", "Contorno das aberturas"
+CALHA, SUPORTE, PINGADEIRA, CONDUTOR = "Calha do beiral", "Suportes da calha", "Pingadeira", "Condutores"          # AS.9m
+DA_CALHA = (CALHA, SUPORTE, PINGADEIRA, CONDUTOR)
 
-NOMES = {CUMEEIRA: "Cumeeira", LATERAIS: "Rufo lateral", ALTO: "Rufo do alto", CANTOS: "Canto", CONTORNO: "Contorno de abertura"}
+NOMES = {CUMEEIRA: "Cumeeira", LATERAIS: "Rufo lateral", ALTO: "Rufo do alto", CANTOS: "Canto", CONTORNO: "Contorno de abertura",
+         CALHA: "Calha", SUPORTE: "Suporte da calha", PINGADEIRA: "Pingadeira", CONDUTOR: "Condutor"}
 
 
 @dataclass
@@ -28,26 +32,39 @@ class Arremate:
     abas: list                                # [(quatro pontos no espaço)]
     face: int = 0                             # AS.9b: a água ou a parede dele; na cumeeira, a primeira das duas
     vao: tuple = ()                           # AS.9b: (largura, altura) do vão, no contorno da abertura
+    espessura: float = ESPESSURA              # m
+    medida: str = ""                          # AS.9m: vem depois do nome, como o diâmetro do condutor
 
     @property
     def peca(self) -> str:
-        return NOMES[self.tipo] + (f" {1000 * self.vao[0]:.0f} × {1000 * self.vao[1]:.0f}" if self.vao else "")
+        return NOMES[self.tipo] + (f" {1000 * self.vao[0]:.0f} × {1000 * self.vao[1]:.0f}" if self.vao else "") + self.medida
 
     @property
     def nome(self) -> str:
-        return f"{self.peca}, {NOME}"
+        return f"{self.peca}, {self.chapa}"
+
+    @property
+    def chapa(self) -> str:
+        if self.tipo == SUPORTE:
+            return "barra chata"
+        return f"chapa de aço {1000 * self.espessura:.2f} mm".replace(".", ",")
 
     @property
     def massa(self) -> float:
         """kg, pela área das abas."""
-        return PESO * sum(math.dist(a, b) * math.dist(b, c) for a, b, c, _d in self.abas)
+        return 7850 * self.espessura * self.area
+
+    @property
+    def area(self) -> float:
+        """m² das abas, planas e de quatro lados."""
+        return sum(math.hypot(*bm._vetorial([p - q for p, q in zip(c, a)], [p - q for p, q in zip(d, b)])) for a, b, c, d in self.abas) / 2  # noqa: SLF001
 
 
 def montar(edificio, conjunto, v: dict, produto, variante, faces) -> list[Arremate]:
     """As peças de uma macro. Acerta também os metros de canto das paredes: o canto de duas paredes revestidas conta só na primeira."""
     alto = produto.alto(variante) + FOLGA
     if conjunto.tipo == cj.COBRIR:
-        return _do_telhado(v, alto, faces)
+        return _do_telhado(v, alto, faces) + [x for k, f in enumerate(faces) if f.calha for x in f.calha.pecas(k, f.pavimento_id)]
     if conjunto.tipo == cj.REVESTIR:
         return _da_parede(edificio, conjunto, v, alto, faces)
     return []

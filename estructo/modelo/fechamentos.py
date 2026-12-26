@@ -11,11 +11,13 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.analitico import aguas_pluviais as ap
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import encosto_longarinas as el
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import arremates_fechamento as ar
+from estructo.modelo import calhas
 from estructo.modelo.conjuntos_metalicos import PERTO, ConjuntoInvalido, _escalar, _soma, _unitario
 
 ARREMATE = "Dobrada"
@@ -46,6 +48,7 @@ class Face:
     bordas: list = field(default_factory=list)
     cantos: list = field(default_factory=list)
     vaos: list = field(default_factory=list)
+    calha: object = None                      # AS.9m: a do beiral
     obliquas: list[str] = field(default_factory=list)        # peças que cruzam a área sem ser paralelas a nenhum lado: não recebem carga
     donos: list = field(default_factory=list)                # AS.9f: os `Apoio` da área, para a carga e a verificação da laje
     paralelas: list = field(default_factory=list)            # AS.9k: as peças ao longo das chapas; nelas, `s` é a posição em t e `t0` e `t1` são em s
@@ -232,6 +235,11 @@ def _altura_do_perfil(b) -> float:
     return catalogo()[b.perfil].h / 1000 if b.perfil in catalogo() else 0.0
 
 
+def _largura_do_perfil(b) -> float:
+    from estructo.modelo.perfis_metalicos import catalogo
+    return catalogo()[b.perfil].b / 1000 if b.perfil in catalogo() else 0.0
+
+
 def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
     from shapely.geometry import box
     from shapely.ops import unary_union
@@ -282,6 +290,12 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
                 d = el.saliencia(paredes, _soma((0.0, 0.0, 0.0), (t_meio, u), (linhas[agua[-i]][0], w)), tuple(para_la * (1 - 2 * i) * x for x in w))
                 passa[i] += max(0.0, d or 0.0) / max(0.2, math.hypot(*trechos[-i][:2]))
 
+        beiral = None
+        if livre[0] and v["calha"] != cj.SEM_CALHA:          # AS.9m: a telha acaba dentro da calha
+            beiral = _beiral(edificio, v, linhas[agua[0]], caminho, trechos[0], normais[0], u, tercas)
+            cos = math.hypot(*trechos[0][:2])
+            passa[0] = (beiral.fim_da_telha - beiral.afastamento * abs(trechos[0][2])) / max(0.2, cos)
+
         def lateral(t: float, s: float, sinal: float) -> float:
             d = el.saliencia(paredes, _soma((0.0, 0.0, 0.0), (t, u), (s, w)), tuple(sinal * x for x in u))
             return v["lateral"] + max(0.0, d or 0.0)
@@ -322,10 +336,47 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             bordas += [[alto, a, b, ate, tangente] for a, b in comuns]
         if not livre[0]:
             arremates["Calha"] /= 2
-        pav = bm.pavimento_da_cota(edificio, max(linhas[i][1] for i in agua))
-        faces.append(_face(f"Água {n}", caminho, normais, linhas[agua[0]][3], u, regiao, ss, arremates=arremates, pavimento_id=pav, bordas=bordas,
+        pav, calha = bm.pavimento_da_cota(edificio, max(linhas[i][1] for i in agua)), None
+        if beiral is not None:
+            beiral.faixas = _unir((t, next(x[1] for x in sorted(bordas, key=lambda x: x[1] if x[0] == ar.LATERAIS else math.inf) if x[0] == ar.LATERAIS and x[2] > 0 and x[1] > t))
+                                  for tipo, t, *resto in bordas if tipo == ar.LATERAIS and resto[0] < 0 and abs(resto[1] + passa[0]) < 1e-6)
+            beiral.projecao += passa[1] * math.hypot(*trechos[-1][:2])               # da terça do alto ao fim da telha
+            beiral.subida += passa[1] * abs(trechos[-1][2])
+            calha = calhas.Calha(v, beiral)
+        faces.append(_face(f"Água {n}", caminho, normais, linhas[agua[0]][3], u, regiao, ss, arremates=arremates, pavimento_id=pav, bordas=bordas, calha=calha,
                            inclinacao=min(abs(d[2]) / max(1e-9, math.hypot(d[0], d[1])) for d in trechos)))
     return faces
+
+
+def _beiral(edificio, v: dict, linha, caminho, trecho, normal, u, tercas) -> calhas.Beiral:
+    """AS.9m: a linha da terça do beiral e o que há embaixo dela, para a calha."""
+    fora = _unitario((-trecho[0], -trecho[1], 0.0))
+    origem, meia = caminho[0], max((_largura_do_perfil(b) / 2 for b in tercas), default=0.0)
+
+    def longe(p) -> float:
+        return _escalar([x - y for x, y in zip(p, origem)], fora)
+    parede = 0.0
+    for c in edificio.conjuntos_metalicos:                   # as telhas das paredes que correm ao longo do beiral, por fora
+        if c.tipo != cj.REVESTIR:
+            continue
+        try:
+            dela = cj.conferir(c.tipo, c.parametros)
+            faces = _paredes(edificio, c, dela) if dela["lado"] == cj.POR_FORA else []
+        except ConjuntoInvalido:
+            continue
+        alto = pr.do_painel(dela)[0].alto(pr.do_painel(dela)[1])
+        parede = max([parede, *(x + alto for f in faces if _escalar(f.normais[0], fora) > 0.99 and abs(x := longe(f.pontos[0])) <= DO_BEIRAL)])
+    tem_parede, pilares = parede > 0.0, []
+    for p in el.pilares_do(edificio):
+        x = [longe((*q, 0.0)) for q in p.cantos]
+        if min(abs(k) for k in (*x, longe((*p.eixo, 0.0)))) <= DO_BEIRAL:
+            pilares.append(_escalar((*p.eixo, 0.0), u))
+            parede = max([parede, *(k for k in x if k <= DO_BEIRAL)])
+    parede = max(parede, meia * abs(normal[2]) + linha[3] * math.hypot(*normal[:2]) + 2 * calhas.MAIOR_ESPESSURA)
+    beiral = calhas.Beiral(origem, u, fora, abs(trecho[2]) / math.hypot(*trecho[:2]), linha[3], meia, parede, tem_parede, [],
+                         math.dist(caminho[0][:2], caminho[-1][:2]), abs(caminho[-1][2] - caminho[0][2]), pilares, min((i.cota for i in edificio.instancias()), default=0.0))
+    calhas.escolher_barra(v, beiral)
+    return beiral
 
 
 def _rumo(linhas, agua, lado: int) -> float:
@@ -545,6 +596,9 @@ def _avisos(edificio, conjunto, v: dict, p: Paginacao) -> list[str]:
         saida.append(f"Apoios a até {num(p.apoio, 2)} m; o fabricante limita este produto a {num(p.variante.apoio, 2)} m.")
     if conjunto.tipo == cj.COBRIR and (menor := min(f.inclinacao for f in p.faces)) < INCLINACAO_MINIMA - 1e-3 and not any(len(f.pontos) > 2 for f in p.faces):
         saida.append(f"Inclinação de {num(100 * menor, 1)} %; o catálogo de telhas pede 5 % ou mais.")
+    saida += dict.fromkeys(a for f in p.faces if f.calha for a in f.calha.avisos())
+    if any(f.calha for f in p.faces) and v["chuva"] == ap.CHUVA_SEM_DADOS and (planta := sum(f.calha.area for f in p.faces if f.calha)) > ap.AREA_SEM_DADOS:
+        saida.append(f"Chuva de 150 mm/h numa cobertura de {num(planta, 0)} m²: a NBR 10844 só a aceita sem dados do local até 100 m².")
     if p.produto.laje_minima and v["laje"] < p.produto.laje_minima - 1e-6:
         saida.append(f"A laje com {p.produto.nome} tem {num(100 * p.produto.laje_minima, 0)} cm ou mais.")
     if v.get("carga", cj.MANTER) == cj.MANTER:
@@ -608,8 +662,8 @@ def grupos(p: Paginacao) -> list[tuple[float, float, str, list[Chapa]]]:
 def grupos_de_arremates(p: Paginacao) -> list[tuple[float, float, list]]:
     """[(comprimento, desenvolvimento, arremates iguais)], na ordem das marcas; o contorno só se junta com o de vão igual."""
     saida: dict[tuple, list] = {}
-    for x in p.pecas:
-        saida.setdefault((x.tipo, round(x.comprimento, 2), round(x.desenvolvimento, 2), x.vao), []).append(x)
+    for x in p.pecas:                                        # o primeiro arredondamento tira o resto da conta, que separava peças iguais
+        saida.setdefault((x.tipo, round(round(x.comprimento, 6), 2), round(round(x.desenvolvimento, 6), 2), (*x.vao, x.medida) if x.medida else x.vao), []).append(x)
     return [(round(max(x.comprimento for x in xs), 3), largura, xs) for (_tipo, _c, largura, _vao), xs in
             sorted(saida.items(), key=lambda g: (g[0][0], -g[0][1], g[0][3]))]
 
@@ -638,7 +692,7 @@ def lista(edificio) -> tuple[list[Item], dict[str, dict[str, float]], list[str]]
             itens.append(Item(f"{c.nome}-{k}", c.nome, f"{p.produto.nome}, {p.variante.nome}", len(xs), largura, comprimento, corte, area, area * p.variante.peso))
         for k, (comprimento, largura, xs) in enumerate(grupos_de_arremates(p), 1):
             massa = sum(x.massa for x in xs)
-            itens.append(Item(f"{c.nome}-A{k}", c.nome, xs[0].nome, len(xs), largura, comprimento, ARREMATE, massa / ar.PESO, massa))
+            itens.append(Item(f"{c.nome}-A{k}", c.nome, xs[0].nome, len(xs), largura, comprimento, ARREMATE, sum(x.area for x in xs), massa))
     from estructo.modelo import vigas_mistas as mistas                       # AS.9g: os pinos das vigas mistas, no fim
     trechos, sem_pinos = mistas.trechos(edificio)
     por: dict[tuple, int] = {}

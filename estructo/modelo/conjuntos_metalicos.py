@@ -57,6 +57,7 @@ CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 
 POR_FORA, POR_DENTRO = "Por fora", "Por dentro"
 POR_FORA_DO_PILAR, NO_EIXO = "Por fora dos pilares", "No eixo dos pilares"
+SEM_CALHA, RETANGULAR, INCLINADA = "Sem calha", "Retangular", "Lado de fora inclinado"
 MANTER, TROCAR = "Manter a da macro", "Trocar pelo peso do produto"
 ATRAVESSA, HORIZONTAL_DA_VISTA, VERTICAL_DA_VISTA = "De apoio a apoio", "Na horizontal da vista", "Na vertical da vista"
 
@@ -134,8 +135,13 @@ _CARGA = Parametro("carga", "Peso da telha", MANTER, opcoes=(MANTER, TROCAR), gr
                    ajuda="As terças e as longarinas já levam uma carga por área. Trocar põe nela só o peso deste produto, sem forro nem instalações.")
 
 PINOS = {'1/2"': 0.0127, '5/8"': 0.0159, '3/4"': 0.01905}        # AS.9g: m, dos pinos com cabeça
+PELA_CONTA = "Pela conta"
+SUPORTES = {nome: (b * 0.0254, t * 0.0254) for nome, b, t in (               # AS.9m: (largura, espessura) em m, barras chatas da mais leve à mais pesada
+    ('1.1/4" × 3/16"', 1.25, 3 / 16), ('1.1/4" × 1/4"', 1.25, 1 / 4), ('1.1/2" × 1/4"', 1.5, 1 / 4), ('1.1/4" × 3/8"', 1.25, 3 / 8), ('1.1/2" × 3/8"', 1.5, 3 / 8),
+    ('2" × 3/8"', 2.0, 3 / 8), ('2" × 1/2"', 2.0, 1 / 2), ('2.1/2" × 1/2"', 2.5, 1 / 2), ('3" × 1/2"', 3.0, 1 / 2), ('3" × 5/8"', 3.0, 5 / 8))}
 TELAS = ("Automática", "Q61", "Q75", "Q92", "Q113", "Q138", "Q159", "Q196", "Q246", "Q283")        # AS.9j
 _NO_DECK = (("linha", (pr.DECK,)),)
+_COM_CALHA = (("calha", (RETANGULAR, INCLINADA)),)
 _COM_PINOS = (*_NO_DECK, ("viga_mista", (True,)))
 
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {
@@ -259,11 +265,23 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   ajuda="A telha entre a abertura e as longarinas vizinhas, na verga e no peitoril."), *_REPETIR),
     COBRIR: (
         *_produto(pr.NA_COBERTURA, pr.TELHA, "Trapezoidal 40/980", "0,50 mm"),
-        _medida("inferior", "Passar da terça do beiral", 0.10, -5.0, 5.0), _medida("superior", "Passar da terça do alto", 0.10, -5.0, 5.0,
+        _medida("inferior", "Passar da terça do beiral", 0.10, -5.0, 5.0, se=(("calha", (SEM_CALHA,)),)), _medida("superior", "Passar da terça do alto", 0.10, -5.0, 5.0,
                                                                                 ajuda="Só na água que termina livre. Na cumeeira a chapa vai até ela."),
         _medida("lateral", "Passar das pontas das terças", 0.10, -5.0, 5.0),
         _medida("aba", "Aba da cumeeira", 0.30, maximo=1.0, grupo="Arremates", ajuda="De cada lado. Zero não põe."),
         _medida("rufo", "Aba dos rufos", 0.20, maximo=1.0, grupo="Arremates", ajuda="Nas laterais e no alto livre: sobre a telha e para baixo. Zero não põe."),
+        Parametro("calha", "Calha no beiral", SEM_CALHA, opcoes=(SEM_CALHA, RETANGULAR, INCLINADA), grupo="Calha",
+                  ajuda="Por fora da parede. A telha passa a entrar 8 cm nela."),
+        _medida("calha_b", "Largura do fundo", 0.25, 0.10, 1.0, grupo="Calha", se=_COM_CALHA),
+        _medida("calha_a", "Altura do lado de fora", 0.15, 0.05, 1.0, grupo="Calha", se=_COM_CALHA, ajuda="O lado da parede fica mais alto, para a água que transborda sair por fora."),
+        Parametro("calha_i", "Caimento", 0.005, "adimensional", minimo=0.005, maximo=0.05, casas=1, unidade="%", grupo="Calha", se=_COM_CALHA),
+        _medida("suportes", "Suportes a cada", 1.0, 0.2, 5.0, grupo="Calha", se=_COM_CALHA, ajuda="Barra chata presa na terça do beiral."),
+        Parametro("suporte", "Barra do suporte", PELA_CONTA, opcoes=(PELA_CONTA, *SUPORTES), grupo="Calha", se=_COM_CALHA, ajuda="Pela conta, a mais leve que segura a calha cheia em balanço."),
+        Parametro("pingadeira", "Pingadeira sob a telha", True, grupo="Calha", se=_COM_CALHA, ajuda="Leva para a calha a água que volta por baixo da telha."),
+        _medida("condutor_d", "Diâmetro do condutor", 0.10, 0.07, 0.50, grupo="Calha", se=_COM_CALHA),
+        _medida("condutor_cada", "Condutores a cada até", 15.0, 1.0, 100.0, grupo="Calha", se=_COM_CALHA, ajuda="Nos pilares: nos das pontas e nos mais perto da divisão igual entre eles."),
+        Parametro("chuva", "Chuva de projeto (mm/h)", 150, minimo=10, maximo=1000, grupo="Calha", se=_COM_CALHA,
+                  ajuda="A do local, de 5 minutos e período de retorno de 5 anos. Sem dados, a NBR 10844 aceita 150 até 100 m² em planta."),
         _CARGA),
     REVESTIR: (
         *_produto(pr.NA_PAREDE, pr.TELHA, "Trapezoidal 40/980", "0,43 mm"),

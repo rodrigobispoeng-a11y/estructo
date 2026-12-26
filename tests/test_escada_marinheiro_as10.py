@@ -324,8 +324,12 @@ def test_parede_do_montante_a_mao():
     assert c.sd == pytest.approx(1 / 0.8727, rel=3e-3)
     # montante fino reprova
     _p, e = _galpao(2)
-    r = {x.nome: x for x in am.verificar(e, _escada(e, montante="TR 60 × 40 × 2,00"), P5000, GAMAS, {})}
+    faltas: dict = {}
+    r = {x.nome: x for x in am.verificar(e, _escada(e, montante="TR 60 × 40 × 2,00"), P5000, GAMAS, faltas)}
     assert next(q for q in r["EM1-degrau"].verificacoes if q.nome == "Parede do montante no degrau").aproveitamento > 1.0
+    # a do braço passa: sai do resultado, e o aviso diz que não é ela que reprova
+    assert not any(q.nome == "Parede do montante no braço" for q in r["EM1-fixação"].verificacoes)
+    assert any("fora a conta que já reprova" in k[1] and "parede do montante no braço" in k[1] for k in faltas)
 
 
 def test_parede_do_montante_com_exemplo_publicado():

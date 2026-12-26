@@ -104,12 +104,12 @@ def _ler(edificio) -> tuple[list[CargaDePiso], list]:
             O, d, w = np.array(chapa.origem[:2]), np.array(chapa.u[:2]), np.array(chapa.v[:2])
             if not todos:
                 base = np.array(chapa.origem) - (0.0, 0.0, chapa.espessura / 2000.0)
-                deitada = mp.deitada_em(forma, vigas, base, np.array(chapa.u), np.array(chapa.v), float(base[2]))
-                if deitada is None:
+                deitada = mp.deitada_em(fs, vigas, base, np.array(chapa.u), np.array(chapa.v), float(base[2]))
+                if not deitada:
                     perdido += forma.area
-                else:                                                  # o pedaço que ficou inteiro em cima de uma viga
-                    s0, t0, s1, t1 = forma.bounds
-                    linhas.setdefault(deitada, []).append((*(O + s * d + (t0 + t1) / 2 * w for s in (s0, s1)), forma.area / (s1 - s0)))
+                meio = (forma.bounds[1] + forma.bounds[3]) / 2                 # o pedaço que ficou em cima de uma viga pesa nela
+                for viga, s0, s1 in deitada:
+                    linhas.setdefault(viga, []).append((*(O + s * d + meio * w for s in (s0, s1)), forma.area / sum(b - a for _v, a, b in deitada)))
                 continue
             medida = sum(f.largura * (f.b - f.a) for f in fs)
             for f in fs:

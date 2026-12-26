@@ -468,7 +468,7 @@ def acompanhar(edificio, dif, tolera: bool = False):
         except cm.ComandoRecusado as erro:
             if tolera:
                 return d
-            raise cm.ComandoRecusado(f"{c.nome} não acompanha a mudança: {erro}") from None
+            raise cm.ComandoRecusado(f"{c.nome} não acompanha a mudança: {str(erro).rstrip('.')}. Se ele não serve mais, apague-o antes.") from None
         return cm.Diferenca(d.descricao, d.edificio_id, *_somar(edificio, d, mais.criados, mais.alterados, mais.apagados))
     antes = {b.id: b for b in edificio.barras_metalicas}
     pisos, feitos = mudados(dif, cj.PISO), set(mudados(dif, cj.GUARDA_CORPO))

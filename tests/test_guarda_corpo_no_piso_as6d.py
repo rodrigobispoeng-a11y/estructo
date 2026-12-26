@@ -239,16 +239,33 @@ def test_refazer_um_nao_muda_o_outro(ordem):
 # --- a conta do piso com os recortes -----------------------------------------------------------------------------------------------------
 def test_a_faixa_da_borda_deitada_na_viga_nao_pesa_na_vizinha():
     """À mão. Os recortes ao longo de x ficam na mesa da viga da borda: nada se pendura ali. Nas pontas, em x = 0 e 6, o de 8 cm tira a faixa do apoio e
-    ela passa a reação da ponta, q·0,08·L/2, às vizinhas em a = 4 cm: M = q·0,08·L/2·a na largura B que ajuda, contra q·B·L²/8, isto é, 4a/L·0,08/B a mais."""
+    ela passa a reação da ponta, q·w·L/2, às vizinhas em a = 4 cm, na largura B: com k = w/B·a/L, o momento cresce de 2k + 2k² e a flecha, de 2,4k
+    (momento M0 = q·w·L·a/2 na ponta: M0·L²/16EI contra 5q·B·L⁴/384EI)."""
     from estructo.modelo import macros_piso as mp
     p, e, c = _com_piso(contorno=True)
     _gc(e, c)
     s = mp.resolver(_atual(e, c), cj.conferir(cj.PISO, c.parametros), e)
     fatores = {q.chave: mp.fator_do_recorte(q.faixas)[0] for q in s.pecas}
-    a_mais = 4 * 0.04 / 1.5 * 0.08
-    # montante em y = 0,15, de 0,11 a 0,19: ajudam os 11 cm até a borda e 30 cm do outro lado; em y = 1,075, os 3,4 cm da peça que começa em 1,001 e os 30
-    assert fatores["PL1.1"] == pytest.approx(1 + a_mais / (0.11 + 0.30), abs=1e-6)
-    assert fatores["PL2.1"] == pytest.approx(1 + a_mais / (1.035 - 1.001 + 0.30), abs=2e-4)
+    # montante em y = 0,15, de 0,11 a 0,19: ajudam os 11 cm até a borda e 30 cm do outro lado; em y = 1,075, de 1,035 a 1,115, os 3,4 cm até a
+    # borda da peça, em 1,001, saem com o recorte, e só os 30 cm do outro lado ajudam
+    assert fatores["PL1.1"] == pytest.approx(1 + 2.4 * 0.08 / (0.11 + 0.30) * 0.04 / 1.5, abs=1e-6)
+    assert fatores["PL2.1"] == pytest.approx(1 + 2.4 * (1.115 - 1.001) / 0.30 * 0.04 / 1.5, abs=2e-4)
+
+
+@pytest.mark.parametrize("r", [0.05, 0.27, 1.0, 2.0])
+@pytest.mark.parametrize("x", [0.0, 0.027, 0.10, 0.30, 0.45])
+def test_o_vao_que_recebe_a_reacao_da_faixa_cortada_pela_estatica(r, x):
+    """Oráculo: a viga biapoiada de vão 1 com q = 1 e a força P = r·q·L/2 em x, com M e a flecha somados ponto a ponto, contra q·L²/8 e 5qL⁴/384."""
+    from estructo.modelo.macros_piso import _pela_ponta
+    P, pontos = r / 2, [k / 4000 for k in range(4001)]
+    momento = max(s * (1 - s) / 2 + P * (s * (1 - x) if s <= x else x * (1 - s)) for s in pontos) / (1 / 8)
+    def desce(s):                                              # a flecha da força em x no ponto s, vezes EI
+        a, z = (x, 1 - s) if s >= x else (1 - x, s)
+        return P * a * z * (1 - a * a - z * z) / 6
+    flecha = max(s * (1 - 2 * s * s + s ** 3) / 24 + desce(s) for s in pontos) / (5 / 384)
+    calculado = 1 + _pela_ponta(r, x)
+    assert calculado >= max(momento, flecha) - 0.02 * r
+    assert calculado <= 1 + r + 1e-9
 
 
 def _aproveitamentos(e) -> list:
@@ -330,6 +347,24 @@ def test_com_o_requadro_automatico_a_primeira_vez_ja_e_a_ultima(abertura, piso):
     antes = sorted((b.inicio, b.fim) for b in _das(e, g).values())
     cm.aplicar(e, cj.lancar(e, copy.deepcopy(_atual(e, g))))
     assert sorted((b.inicio, b.fim) for b in _das(e, _atual(e, g)).values()) == antes
+
+
+@pytest.mark.parametrize("aberturas, piso", [
+    (((3.2, 1.2, 4.1, 1.7), (0.35, 0.6, 0.85, 1.4)), dict(piso=cj.DE_GRADE, largura=1.2)),
+    (((0.35, 0.6, 0.85, 1.4), (3.2, 0.3, 3.7, 0.8)), dict(piso=cj.DE_XADREZ)),
+    (((0.35, 0.6, 0.85, 1.4), (3.2, 0.3, 3.7, 0.8)), dict(piso=cj.DE_GRADE)),
+    (((3.2, 1.2, 4.1, 1.7), (1.8, 0.6, 2.7, 1.4)), dict(piso=cj.DE_XADREZ, largura=1.2))])
+def test_o_guarda_corpo_nao_tira_barra_do_requadro_automatico(aberturas, piso):
+    _p, e, c = _com_piso(*(p for a in aberturas for p in _abertura(*a)), contorno=True, requadro=cj.AUTOMATICO, **piso)
+
+    def requadro():
+        return sorted((b.inicio, b.fim) for b in _das(e, _atual(e, c)).values() if b.funcao == bm.REQUADRO)
+    antes = requadro()
+    _gc(e, c)
+    assert len(antes) > 3 and requadro() == antes
+    # nem sobra uma lingueta estreita em balanço ao lado do montante: a chapa que passava continua passando
+    if piso["piso"] == cj.DE_XADREZ:
+        assert _aproveitamentos(e)[0][0] <= 1.0
 
 
 def test_nenhum_montante_fora_do_aco():

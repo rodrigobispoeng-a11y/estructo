@@ -490,3 +490,9 @@ def test_a_divisa_dos_pisos_nao_depende_do_arredondamento(y):
     dois = _por(e, cj.PISO, [*_abertura(0.0, y, 6.0, 4.0), *_abertura(1.0, y, 3.2, y + 0.8)])
     # as duas barras ao longo do vão do lado da divisa são as do primeiro
     assert len(_barras(e, dois)) == 4 and not _resolvido(e, dois).avisos
+
+
+def test_marca_da_barra_do_requadro():
+    from estructo.aco import numeracao
+    from estructo.criterios.catalogo.metalicas import PREFIXOS
+    assert PREFIXOS[numeracao.DA_FUNCAO[bm.REQUADRO]][1] == "RQ"

@@ -68,7 +68,7 @@ def _batem(e, g, piso) -> list:
 # --- onde ele nasce -------------------------------------------------------------------------------------------------------------------
 def test_altura_do_piso_e_pe_na_viga():
     _p, e, c = _com_piso()
-    g = _gc(e, c)
+    g = _gc(e, c, fixacao=cj.EM_CIMA)
     b = _das(e, g)
     # 1,10 m do piso ao topo do tubo: 3,030 + 1,100 − 0,0211; o montante nasce no eixo da viga, na face de cima dela (3,000), não na grade
     assert {round(x.inicio[2], 4) for k, x in b.items() if k.endswith("CM")} == {round(PISA + 1.10 - TUBO / 2, 4)}
@@ -244,7 +244,7 @@ def test_a_faixa_da_borda_deitada_na_viga_nao_pesa_na_vizinha():
     (momento M0 = q·w·L·a/2 na ponta: M0·L²/16EI contra 5q·B·L⁴/384EI)."""
     from estructo.modelo import macros_piso as mp
     p, e, c = _com_piso(contorno=True)
-    _gc(e, c)
+    _gc(e, c, fixacao=cj.EM_CIMA)
     s = mp.resolver(_atual(e, c), cj.conferir(cj.PISO, c.parametros), e)
     fatores = {q.chave: mp.fator_do_recorte(q.faixas)[0] for q in s.pecas}
     # montante em y = 0,15, de 0,11 a 0,19: ajudam os 11 cm até a borda e 30 cm do outro lado; em y = 1,075, de 1,035 a 1,115, os 3,4 cm até a
@@ -567,7 +567,7 @@ def test_o_piso_se_recorta_em_volta_e_nada_se_cruza(piso, fixacao):
 def test_o_rodape_nao_toma_mais_a_borda_do_piso():
     """Era o defeito: com o guarda-corpo nas vigas, o rodapé atravessava a espessura do piso e a borda inteira recuava."""
     _p, e, c = _com_piso()
-    _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id])
+    _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id], fixacao=cj.EM_CIMA)
     area = sum(Polygon(x.contorno).area for x in _pecas(e, _atual(e, c)).values())
     # 6 × 4 menos três juntas de 5 mm; na viga cabem cinco montantes (0,15 a 4,85 a cada 1,175; no piso, os de 1,325, 2,50 e 3,675 − 0,50, e os das
     # pontas), e cada recorte tira até a meia largura de 25 mm mais 15 de folga, por 80
@@ -725,7 +725,7 @@ def test_braco_do_montante_conta_da_viga():
     from estructo.aco import verificacao_edificio as ve
     from estructo.aplicacoes import pilares_do_modelo as pdm
     p, e, c = _com_piso()
-    g = _gc(e, c)
+    g = _gc(e, c, fixacao=cj.EM_CIMA)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     linha = next(x for x in r.perfis if x.tipo == bm.GUARDA_CORPO and x.elemento_id in {b.id for b in _postes(e, g).values()})
     assert linha.comprimento == pytest.approx(1.109, abs=1e-3)

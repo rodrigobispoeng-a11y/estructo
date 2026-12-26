@@ -198,3 +198,56 @@ def test_edificio_de_concreto_nao_tem_o_passo():
         for v in pav.vigas:
             v.perfil = ""
     assert eg.passos_do_plano(e, ("metalicas",)) == ()
+
+
+# --- D-3509: o comprimento destravado na flexão ---------------------------------------------------------------------------
+def _critico_do_balanco(s, comprimento, momento, termos=8):
+    """MN·m no engaste do balanço reto que flamba de lado, com o momento `momento(x)` (1 no engaste) e a carga no centro da seção: na barra
+    isostática o deslocamento lateral sai do giro, e fica ½∫[GJ·φ'² + E·Cw·φ''² − M²·φ²/(E·Iy)] (Timoshenko e Gere, 6.3). Ritz com φ(0) = 0."""
+    from scipy.linalg import eigh
+    g, w = np.polynomial.legendre.leggauss(40)
+    t, w = (g + 1) / 2, w / 2 * comprimento
+    k = np.arange(1, termos + 1)[:, None]
+    f, d, d2 = t ** k, k * t ** (k - 1) / comprimento, k * (k - 1) * t ** np.maximum(k - 2, 0) / comprimento ** 2
+    rigidez = 77000.0 * s.j * (d * w) @ d.T + 200000.0 * s.cw * (d2 * w) @ d2.T
+    carga = (f * w * momento(t * comprimento) ** 2 / (200000.0 * s.iy)) @ f.T
+    return eigh(carga, rigidez, eigvals_only=True)[-1] ** -0.5
+
+
+def test_o_oraculo_do_balanco_da_a_solucao_classica():
+    """Seção estreita: 4,013·√(EIy·GJ)/L² com a carga na ponta e 12,85 no total da distribuída (Timoshenko e Gere, 6.3)."""
+    from dataclasses import replace
+    s = replace(secao(W), cw=0.0)
+    raiz = math.sqrt(200000.0 * s.iy * 77000.0 * s.j) / 5.0
+    assert _critico_do_balanco(s, 5.0, lambda x: 1 - x / 5) == pytest.approx(4.013 * raiz, rel=1e-3)
+    assert _critico_do_balanco(s, 5.0, lambda x: (1 - x / 5) ** 2) == pytest.approx(12.85 / 2 * raiz, rel=1e-3)
+
+
+@pytest.mark.parametrize("comprimento", [6.0, 9.0])
+def test_balanco_reto_sem_ganho_do_diagrama(comprimento):
+    """NBR 8800:2024, 5.4.2.3-b: Cb = 1 com a ponta livre. O Cb do diagrama passaria do crítico elástico com a carga na ponta."""
+    p, e = _galpao()
+    b = _barra(e, (12.0, 0.0, 2.0), (12.0 + comprimento, 0.0, 2.0), carga_variavel=1.0)
+    q, = _de(_verificar(p, e), b)
+    s, v = secao(W), _v(q, ve.MX)
+    assert v.resistente == pytest.approx(ba.flexao_x(s, GR50, comprimento, 1.0).rd)
+    critico = 1000 * _critico_do_balanco(s, comprimento, lambda x: (1 - x / comprimento) ** 2)
+    assert v.resistente < critico / 1.1
+    na_ponta = 1000 * _critico_do_balanco(s, comprimento, lambda x: 1 - x / comprimento)
+    assert v.resistente < na_ponta / 1.1 < ba.flexao_x(s, GR50, comprimento, 1.65).rd            # 1,65: o do diagrama com a carga na ponta
+
+
+@pytest.mark.parametrize("no_topo", [False, True])
+def test_o_pilar_que_ninguem_segura_de_lado_no_mezanino(no_topo):
+    """As vigas chegam no plano da alma do pilar: na flexão ele vai da base ao que o segura de lado, nos dois lances, e o Cb de um lance não vale
+    para o comprimento inteiro."""
+    p, e = _galpao()
+    for x in e.pilares:
+        x.angulo = math.pi / 2
+    if no_topo:
+        e.pavimentos[2].vigas.append(type(e.pavimentos[2].vigas[0])(nome="V9", pontos=[(0.0, 0.0), (0.0, 5.0)], perfil=W))
+    lances = _de(_verificar(p, e), e.pilares[0])
+    assert [q.comprimento for q in lances] == pytest.approx([4.0, 3.0]) and [q.destravado for q in lances] == pytest.approx([7.0, 7.0])
+    s = secao(e.pilares[0].lances[0].perfil)
+    momentos = [v for q in lances for v in q.verificacoes if v.nome == ve.MX]
+    assert momentos and all(v.resistente == pytest.approx(ba.flexao_x(s, GR50, 7.0, 1.0).rd) for v in momentos)

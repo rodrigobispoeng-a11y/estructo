@@ -68,6 +68,14 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
+        # MET.35 (26/12/2026): as cargas sobre a estrutura metálica, como no CYPE 3D
+        GrupoRibbon("Cargas na estrutura", (_g("metalica.carga_no", "Carga em nó", "carga_no", palavras=("força", "momento", "pontual", "CYPE 3D")),
+                                            _g("metalica.carga_barra", "Carga em barra", "carga_barra",
+                                               palavras=("uniforme", "faixa", "triangular", "trapezoidal", "concentrada", "momento", "perfil", "CYPE 3D")),
+                                            _g("metalica.carga_plano", "Carga em plano", "carga_plano",
+                                               palavras=("superfície", "painel", "área", "telhado", "kN/m²", "faixas", "CYPE 3D")),
+                                            _p("metalica.editar_carga", "Editar carga", "carga_editar", palavras=("mudar", "apagar carga")),
+                                            _p("metalica.tabela_cargas", "Tabela de cargas", "carga_tabela", palavras=("lista", "soma", "casos")))),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
         GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),

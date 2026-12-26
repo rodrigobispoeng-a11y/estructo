@@ -2302,6 +2302,8 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
         *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
           for c, rotulo in (("permanente", "Permanente"), ("variavel", "Variável"))),
+        Propriedade("cargas_3d", "Outras cargas", "Carga por metro da barra", CALCULADO, calcular=lambda o: o.get("cargas_3d"),       # MET.35
+                    ajuda="As lançadas com Carga em barra, em Modelo › Cargas na estrutura. Editar carga abre a lista delas"),
         Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (em X)", True)),
@@ -2329,6 +2331,9 @@ class AtributosBarraMetalica:
             return _familia_do_perfil(self)
         if chave == "comprimento":
             return f"{formatar_numero(self.obj.comprimento, 3)} m"
+        if chave == "cargas_3d":
+            from estructo.aplicacoes.cargas_em_3d import rotulo
+            return "; ".join(map(rotulo, self.obj.cargas_3d)) or "—"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
         if chave == "conjunto":

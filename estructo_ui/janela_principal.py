@@ -6484,6 +6484,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.activateWindow()
         return janela
 
+    def abrir_cargas_na_estrutura(self, ferramenta: str):
+        """MET.35: a estrutura 3D com a ferramenta de carga na mão; vazia, a tabela das cargas."""
+        janela = self.abrir_nos_e_barras()
+        if janela is not None:
+            janela.usar(ferramenta) if ferramenta else janela.abrir_tabela_de_cargas()
+        return janela
+
     def abrir_macro_metalica(self, tipo: str):
         """MET.20d: a vista de trabalho com a macro na mão; aproveita a que já está aberta."""
         janela = self.vistas_de_trabalho[-1] if self.vistas_de_trabalho else self.abrir_vista_de_trabalho()

@@ -23,7 +23,7 @@ from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import quadro as qd
-from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
+from estructo_ui.vista_trabalho.quadro3d import DE_CARGA, MOVER, NO, Quadro3D
 
 EM_3D = "3d"                                    # o que o item «Estrutura 3D» da árvore guarda
 SO_3D = (NO, MOVER)
@@ -53,12 +53,12 @@ class _Carga(QFrame):
         grade.setContentsMargins(6, 6, 6, 6)
         self.caso = CampoEscolha(casos, f"{carga.natureza}|{carga.caso}")          # texto: o Qt devolve tupla como lista
         self.caso.escolhaAlterada.connect(lambda _v: self.mudou.emit())
-        tirar = QToolButton(icon=icone("apagar"), toolTip="Tira esta carga")
-        tirar.clicked.connect(lambda: self.sair.emit(self))
+        self.tirar = QToolButton(icon=icone("apagar"), toolTip="Tira esta carga")
+        self.tirar.clicked.connect(lambda: self.sair.emit(self))
         grade.setColumnStretch(1, 1)
         grade.setColumnStretch(3, 1)
         grade.addWidget(self.caso, 0, 0, 1, 3)
-        grade.addWidget(tirar, 0, 3)
+        grade.addWidget(self.tirar, 0, 3)
         self.campos = {}
         for k, c in enumerate(nm.COMPONENTES):
             campo = CampoNumerico("forca" if c[0] == "f" else "momento", getattr(carga, c), casas=2)
@@ -68,6 +68,9 @@ class _Carga(QFrame):
             grade.addWidget(QLabel(ROTULOS[c]), linha, coluna)
             grade.addWidget(campo, linha, coluna + 1)
             self.campos[c] = campo
+
+    def sem_lixeira(self) -> None:
+        self.tirar.hide()
 
     def carga(self) -> nm.CargaNoNo:
         natureza, _barra, caso = self.caso.valor().partition("|")
@@ -339,9 +342,9 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *DE_CARGA, *lgm.TIPOS):
             ferramenta = qd.BARRA
-        if not em_3d and ferramenta in SO_3D:
+        if not em_3d and ferramenta in (*SO_3D, *DE_CARGA):
             ferramenta = qd.SELECIONAR
         self.usar(ferramenta)
 
@@ -357,6 +360,7 @@ class Modo3D:
         existem = [n.ponto for n in e.nos]
         self.quadro_3d.nos_escolhidos = [p for p in self.quadro_3d.nos_escolhidos if any(math.dist(p, q) <= nm.MESMO_NO for q in existem)]
         self.definir_selecao(self.selecao)
+        self._reler_carga()                              # MET.35
 
     def _mudar_nivel(self, cota) -> None:
         self.quadro_3d.cota = float(cota)
@@ -457,7 +461,8 @@ class Modo3D:
                                              self.campos["modo"].valor()), "1 cópia feita." if vezes == 1 else f"{vezes} cópias feitas.")
 
     def _previa_da_copia(self) -> None:
-        copia = self.painel_nos.copia() if self.em_3d and self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
+        copia = self.painel_nos.copia() if self.em_3d and self.painel_cargas.isHidden() and \
+            self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
         self.quadro_3d.previa = []
         if copia is not None and math.hypot(*copia[0]) > bm.COMPRIMENTO_MINIMO:
             vetor, vezes = copia

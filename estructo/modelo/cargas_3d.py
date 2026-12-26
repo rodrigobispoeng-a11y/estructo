@@ -21,7 +21,6 @@ Ponto3 = tuple[float, float, float]
 UNIFORME, FAIXA, TRIANGULAR, TRAPEZOIDAL, CONCENTRADA, MOMENTO = TIPOS = (
     "Uniforme", "Em faixa", "Triangular", "Trapezoidal", "Concentrada", "Momento")
 PONTUAIS = (CONCENTRADA, MOMENTO)
-UNIDADES = {CONCENTRADA: "kN", MOMENTO: "kN·m"}                     # as outras em kN/m
 VERTICAL, X, Y = GLOBAIS = ("Vertical (Z)", "Horizontal X", "Horizontal Y")
 NO_EIXO, NA_LARGURA, NA_ALTURA = LOCAIS = ("No eixo da peça", "Na largura da seção", "Na altura da seção")
 DIRECOES = (*GLOBAIS, *LOCAIS)
@@ -465,13 +464,38 @@ def com_carga(edificio) -> list:
 
 
 # --- comandos -------------------------------------------------------------------------------------------------------
+def nos_nos(edificio, pontos, carga):
+    """A carga a mais em cada nó de `pontos`; o vínculo e as outras cargas ficam."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import nos_metalicos as nm
+    if carga.nula:
+        raise cm.ComandoRecusado("digite o valor da carga")
+    vistos, difs = nm.nos(edificio), []
+    for p in pontos:
+        v = nm.no_em(edificio, p, vistos)
+        guardado = v.guardado if v is not None and v.guardado is not None else nm.NoMetalico()
+        if carga not in guardado.cargas:
+            difs.append(nm.definir(edificio, [p], guardado.vinculo, guardado.restricoes, [*guardado.cargas, carga]))
+    if not difs:
+        raise cm.ComandoRecusado("o nó já tem esta carga")
+    return cm.Diferenca(f"Lançar carga em {len(difs)} nó(s)", edificio.id, criados=tuple(x for d in difs for x in d.criados),
+                        alterados=tuple(x for d in difs for x in d.alterados))
+
+
 def definir(edificio, ids, cargas):
     """As cargas das peças `ids`, no lugar das que elas tinham."""
     return _nas_pecas(edificio, ids, lambda x: list(cargas), "Cargas de {n} peça(s)")
 
 
 def acrescentar(edificio, ids, cargas):
-    return _nas_pecas(edificio, ids, lambda x: [*x.cargas_3d, *cargas], "Lançar carga em {n} peça(s)")
+    """As cargas a mais em cada peça; a que a peça já tem igual não entra de novo."""
+    from estructo.modelo import comandos as cm
+    pecas = objetos(edificio)
+    if all(c.nula for c in cargas):
+        raise cm.ComandoRecusado("digite o valor da carga")
+    if ids and all(i in pecas and all(c in pecas[i].cargas_3d for c in cargas) for i in ids):
+        raise cm.ComandoRecusado("a peça já tem esta carga")
+    return _nas_pecas(edificio, ids, lambda x: [*x.cargas_3d, *(c for c in cargas if c not in x.cargas_3d)], "Lançar carga em {n} peça(s)")
 
 
 def _nas_pecas(edificio, ids, novas, descricao: str):
@@ -535,12 +559,3 @@ def planos_das_pecas(edificio, ids) -> list[str]:
         if recebem and recebem <= ids:
             saida.append(c.id)
     return saida
-
-
-# --- texto ----------------------------------------------------------------------------------------------------------
-def rotulo(c, numero) -> str:
-    """O valor como vai no desenho e nas listas; `numero`: número → texto."""
-    if isinstance(c, CargaDePlano):
-        return f"{numero(c.valor)} kN/m²"
-    valor = f"{numero(c.valor)} a {numero(c.valor_fim)}" if c.tipo == TRAPEZOIDAL else numero(c.valor)
-    return f"{valor} {UNIDADES.get(c.tipo, 'kN/m')}"

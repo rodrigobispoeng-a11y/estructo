@@ -10,6 +10,12 @@ DICAS = {
                                "pilares, vigas e barras de aço em qualquer inclinação. " + CTRL_Z,
     "metalica.nos_e_barras": "Lança a estrutura de aço em 3D, de nó a nó, com o vínculo externo e as cargas de cada nó. Copia pórticos já ligados. "
                              + CTRL_Z,
+    "metalica.carga_no": "Força e momento nos nós da estrutura de aço, em 3D: digite o valor e clique nos nós. " + CTRL_Z,
+    "metalica.carga_barra": "Carga nas barras, vigas e pilares: uniforme, em faixa, triangular, trapezoidal, concentrada ou momento, em qualquer "
+                            "direção. Digite o valor e clique nas peças. " + CTRL_Z,
+    "metalica.carga_plano": "Carga por m² num plano qualquer, marcado pelos cantos. O programa reparte pelas peças do plano, de uma à outra. " + CTRL_Z,
+    "metalica.editar_carga": "Clique numa carga da estrutura de aço para mudar ou apagar. " + CTRL_Z,
+    "metalica.tabela_cargas": "Lista as cargas dos nós, das barras e dos planos, com a soma por caso.",
     "metalica.tesoura": "Cria a tesoura inteira pelos dois apoios: telhado, treliçado, painéis, perfis e repetição nos outros pórticos. " + CTRL_Z,
     "metalica.tercas": "Lança as terças sobre os banzos ou as vigas de cobertura escolhidos, em todos os pórticos paralelos, com a carga do telhado. "
                        + CTRL_Z,

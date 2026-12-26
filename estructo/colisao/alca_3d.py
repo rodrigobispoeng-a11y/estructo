@@ -9,6 +9,7 @@ from estructo.concreto import alca_icamento as ai
 from estructo.geometria.poligonos import distancia_ponto_segmento
 
 ALCA = "ALÇA"
+ATRAVESSAM = ("estribo", "bainha")
 FOLGA = 0.002                                   # m, às barras que correm ao lado dela
 ANDA, FOLGA_DO_GANCHO = 0.04, 0.008             # m: o mais que ela anda e o que o gancho do estribo toma ao lado dele
 
@@ -43,14 +44,14 @@ def _ao_lado_das_barras(phi: float, x: float, y: float, fundo: float, barras, pr
 def _estribos(barras, y: float, ponta: float) -> set[tuple[float, float]]:
     """(m até a ponta da peça, raio) dos estribos que passam pelos dois lados de `y`."""
     return {(round(abs(b.pontos[0][0] - ponta), 6), b.bitola / 2000.0) for b in barras
-            if b.papel == "estribo" and min(p[1] for p in b.pontos) < y < max(p[1] for p in b.pontos)}
+            if b.papel in ATRAVESSAM and min(p[1] for p in b.pontos) < y < max(p[1] for p in b.pontos)}
 
 
 def _travessas(barras, y: float, phi: float, ponta: float) -> list[tuple[float, float, float]]:
     """(m até a ponta da peça, z, raio) de onde os ramos deitados dos estribos cruzam o plano da alça."""
     saida = []
     for b in barras:
-        if b.papel != "estribo":
+        if b.papel not in ATRAVESSAM:
             continue
         r = b.diametro() / 2000.0
         perto, pontos = phi / 2 + r + FOLGA, list(b.pontos)

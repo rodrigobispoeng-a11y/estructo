@@ -6,6 +6,7 @@ as alças, porque ele é içado deitado (o levantamento é pelo furo). A mais ca
 """
 from __future__ import annotations
 
+import itertools
 import math
 
 from estructo.aplicacoes import peca_pre_moldada_desenho as pd
@@ -15,11 +16,13 @@ from estructo.desenho.ferros import texto_bitola
 from estructo.geometria import consolo_na_peca as cnp
 from estructo.geometria import secoes_pecas as sp
 from estructo.geometria import vista_3d_peca as v3
+from estructo.geometria.poligonos import distancia_ponto_segmento
 
 ALCAS = 2
 TOL = 1e-6
 ENTRE_AS_BARRAS = 0.002                 # m, do grampo ou da barra à perna, no pilar
-CONCRETO_NO_FURO = 0.02                 # m, do furo de levantamento à perna
+CONCRETO_NO_FURO = 0.02                 # m, do furo ou da bainha à perna
+PASSO = 0.005                           # m, dos desvios para o lado
 
 
 # --- cálculo --------------------------------------------------------------------------------------------------------
@@ -32,7 +35,8 @@ def da_viga(peca, armada, angulo: float) -> tuple[ai.Alca | None, str]:
     if any(t.secao == sp.CALHA for t in peca.trechos):
         return None, "na seção calha, a alça não tem altura para se ancorar: usar dispositivo de içamento do fabricante"
     try:
-        a = _da_peca(peca, d.alca, ai.descida(d.secao.h, topo), fck, angulo, max(dentes))
+        livre = _ate_o_pino(peca, d.alca)
+        a = _da_peca(peca, d.alca, _inteira(ai.descida(d.secao.h, topo)), fck, angulo, max(dentes), livre)
     except ai.SemAlca as erro:
         return None, str(erro)
     if not all(_cabe(peca, a, s, d.cobrimento) for s in (d.alca, L - d.alca)):
@@ -40,38 +44,77 @@ def da_viga(peca, armada, angulo: float) -> tuple[ai.Alca | None, str]:
     return a, ""
 
 
+def _ate_o_pino(peca, alca: float) -> float:
+    """m, da alça da viga ao furo do pino do consolo mais perto dela que cairia nas pernas."""
+    livre = math.inf
+    for s in (alca, peca.comprimento - alca):
+        u = v3.lugar_da_alca(peca, next(t for t in peca.trechos if t.s0 - TOL <= s <= t.s1 + TOL))
+        for onde, lado, diametro in peca.furos_pino:
+            if abs(lado - u) < diametro / 2 + CONCRETO_NO_FURO + ai.BITOLAS[-1] / 2000.0:
+                livre = min(livre, abs(onde - s) - diametro / 2 - CONCRETO_NO_FURO)
+    return livre
+
+
 def do_pilar(peca, saque, levantamento, cobrimento: float, arranjo, recuo_mm: float, angulo: float) -> tuple[ai.Alca | None, str, float]:
-    """(alça, por que não há, m do meio da face a cada uma). `saque`, `levantamento`: as `pilares.peca_unica.Fase`, com as alças e o furo;
-    `recuo_mm`: a bitola do estribo que recua as barras."""
+    """(alça, por que não há, m do meio da face a cada uma: a de baixo para +u e a de cima para −u). `saque`, `levantamento`: as
+    `pilares.peca_unica.Fase`, com as alças e o furo; `recuo_mm`: a bitola do estribo que recua as barras."""
     t, alca = peca.trechos[0], saque.apoio
     topo = cobrimento + (recuo_mm + arranjo.bitola_mm) / 1000.0
-    desce = _entre_os_grampos(ai.descida(t.h, topo), t.b, t.h, cobrimento, arranjo, recuo_mm)
-    ate_o_furo, fora = abs(levantamento.apoio - alca) - pd.FURO / 2 - CONCRETO_NO_FURO, 0.0
+    desce = _entre_os_grampos(_inteira(ai.descida(t.h, topo)), t.b, t.h, cobrimento, arranjo, recuo_mm)
+    tubos = _tubos(peca, levantamento.apoio)
     try:
         a = _da_peca(peca, alca, desce, saque.fck, angulo)
-        if a.alcance > ate_o_furo:                      # o furo atravessa o meio da face: as alças passam ao lado dele, uma para cada lado
-            fora = _ao_lado_do_furo(a.phi, t.b, t.h, cobrimento, arranjo, recuo_mm)
-            if fora is None:
-                a, fora = _da_peca(peca, alca, desce, saque.fck, angulo, ate=ate_o_furo), 0.0
+        fora = _entre_os_tubos(a, peca, alca, tubos, cobrimento, arranjo, recuo_mm)
     except ai.SemAlca as erro:
-        return None, str(erro) if fora is not None else "o furo de levantamento fica no caminho das pernas dela, e não há largura para desviar: afaste um do outro nos critérios", 0.0
+        return None, str(erro), 0.0
+    if fora is None:                                    # sem lugar ao lado deles: uma barra mais grossa, de perna curta, que pare antes
+        perto, nome = min((abs(s - onde) - d / 2 - CONCRETO_NO_FURO, n) for s in (alca, peca.comprimento - alca) for onde, _e, _x, d, n in tubos)
+        try:
+            a, fora = _da_peca(peca, alca, desce, saque.fck, angulo, ate=perto), 0.0
+        except ai.SemAlca:
+            return None, f"as pernas dela encontram {nome}: mude a distância da alça nos critérios", 0.0
     for c in cnp.do_pilar(peca):
         u0, u1 = c.na_vista("u")
-        meio, meia = (t.u0 + t.u1) / 2, fora + a.phi / 2000.0
+        meio, meia = (t.u0 + t.u1) / 2, abs(fora) + a.phi / 2000.0
         na_face = min(v for _u, v in c.planta) < t.v0 - TOL and u0 < meio + meia and u1 > meio - meia
         if na_face and any(c.base < s + a.alcance and c.topo > s - a.alcance for s in (alca, peca.comprimento - alca)):
             return None, f"um consolo ocupa o lugar dela, a {round(alca * 100)} cm da ponta: mude a distância da alça nos critérios ou a face do consolo", 0.0
     return a, "", fora
 
 
-def _ao_lado_do_furo(phi: float, b: float, h: float, cobrimento: float, arranjo, recuo_mm: float) -> float | None:
-    """m, do meio da face à alça que passa ao lado do furo de levantamento e entre as barras da face e os grampos delas."""
-    f, ft, meia = arranjo.bitola_mm / 1000.0, recuo_mm / 1000.0, phi / 2000.0 + ENTRE_AS_BARRAS
+def _tubos(peca, furo: float) -> list[tuple]:
+    """[(s, eixo da seção que segue, posição no outro, diâmetro, nome)] do que atravessa o pilar: o furo de levantamento e as bainhas da capa."""
+    t = peca.trechos[0]
+    return [(peca.comprimento - furo, "v", (t.u0 + t.u1) / 2, pd.FURO, "o furo de levantamento"),
+            *((*b, "as bainhas da armadura da capa") for b in peca.bainhas)]
+
+
+def _entre_os_tubos(a: ai.Alca, peca, alca: float, tubos, cobrimento: float, arranjo, recuo_mm: float) -> float | None:
+    """m, do meio da face às alças: 0 se nada atravessa as pernas, ou o menor desvio que passa ao lado dos `tubos` e entre as barras da face e
+    os grampos delas; None sem lugar."""
+    t, folga = peca.trechos[0], a.phi / 2000.0 + CONCRETO_NO_FURO
+    meio, laterais = (t.u0 + t.u1) / 2, []             # (u do meio, sinal da alça, distância livre)
+    for s, sinal in ((alca, 1.0), (peca.comprimento - alca, -1.0)):
+        for onde, eixo, posicao, d, _nome in tubos:
+            if abs(onde - s) >= a.alcance + d / 2 + CONCRETO_NO_FURO:
+                continue
+            if eixo == "v":
+                laterais.append((posicao - meio, sinal, d / 2 + folga))
+                continue
+            q = abs(onde - s), t.v0 - posicao           # de lado, a bainha é um ponto no plano da alça
+            linha = ai.metade(a, 1.0)
+            if min(distancia_ponto_segmento(q, m, n) for m, n in itertools.pairwise(linha)) < d / 2 + folga:
+                return None
+    f, ft, meia = arranjo.bitola_mm / 1000.0, recuo_mm / 1000.0, a.phi / 2000.0 + ENTRE_AS_BARRAS
     n_x = 4 + 2 * max(arranjo.nx - 2, 0)
-    da_face = {abs(q.x) for q in arranjo.barras(b, h, cobrimento=cobrimento, estribo_mm=recuo_mm)[:n_x]}
-    menor = math.ceil((pd.FURO / 2 + CONCRETO_NO_FURO + phi / 2000.0) / 0.005 - TOL)
-    lugares = (k * 0.005 for k in range(menor, math.floor((b / 2 - cobrimento) / 0.005)))
-    return next((v for v in lugares if v < max(da_face) and all(not x - 1.5 * f - ft - meia < v < x + f / 2 + meia for x in da_face)), None)
+    da_face = {abs(q.x) for q in arranjo.barras(t.b, t.h, cobrimento=cobrimento, estribo_mm=recuo_mm)[:n_x]}
+
+    def livre(v):
+        return all(abs(sinal * v - u) >= d - TOL for u, sinal, d in laterais)
+    if livre(0.0):
+        return 0.0
+    lugares = (sinal * k * PASSO for k in range(1, math.floor(max(da_face) / PASSO) + 1) for sinal in (1.0, -1.0))
+    return next((round(v, 4) for v in lugares if livre(v) and all(not x - 1.5 * f - ft - meia < abs(v) < x + f / 2 + meia for x in da_face)), None)
 
 
 def _da_peca(peca, alca: float, desce: float, fck: float, angulo: float, dente: float = 0.0, ate: float = math.inf) -> ai.Alca:
@@ -102,7 +145,12 @@ def _entre_os_grampos(desce: float, b: float, h: float, cobrimento: float, arran
         de, ate = y - (dentro if y > h / 2 - TOL else ft / 2), y + (dentro if y < h / 2 + TOL else ft / 2)
         if de - meia < fundo < ate + meia:
             fundo = ate + meia
-    return h - fundo if fundo < h / 2 else desce
+    return _inteira(h - fundo) if fundo < h / 2 else desce
+
+
+def _inteira(v: float) -> float:
+    """m, em centímetros inteiros para menos: a perna sobe."""
+    return math.floor(v * 100.0 + 1e-6) / 100.0
 
 
 # --- prancha --------------------------------------------------------------------------------------------------------

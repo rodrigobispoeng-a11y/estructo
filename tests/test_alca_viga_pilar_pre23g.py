@@ -10,10 +10,10 @@ from test_consolo_no_pilar_3d_pre13f import _peca as _com_consolo
 from test_peca_armadura_pre16b import _edificio as _edificio_dos_pilares
 from test_peca_armadura_pre16b import _pecas as _pilares
 from test_peca_armadura_pre16b import _textos
-from test_viga_peca_armadura_pre16c import DENTES
+from test_viga_capa_negativa_pre11b import _engastada
+from test_viga_peca_armadura_pre16c import DENTES, _sem_forma
 from test_viga_peca_armadura_pre16c import _edificio as _edificio_da_viga
 from test_viga_peca_armadura_pre16c import _pecas as _vigas
-from test_viga_peca_armadura_pre16c import _sem_forma
 from test_viga_peca_unica_pre16c import _dados
 
 from estructo import memoria as me
@@ -29,6 +29,7 @@ from estructo.colisao import realista as rl
 from estructo.concreto import alca_icamento as ai
 from estructo.geometria import secoes_pecas as sp
 from estructo.pilares import memoria_pilar as mp
+from estructo.pilares import processamento as pp
 from estructo.pilares.arranjos import ArranjoRetangular
 from estructo.vigas import peca_unica as pv
 
@@ -44,22 +45,22 @@ def _fases(furo=2.30):
 def test_alca_da_viga():
     """20 × 70 com 5,55 m e dentes de 25 × 35: 0,742 m³, 18,55 kN; 9,275 em cada alça; × 3,9 / sen 60° = 41,77 kN. ø10: 2 × 0,785 × 21,74 = 34,1, não
     basta; ø12,5: 53,36. No C15: fctd = 0,15 × 15^(2/3) = 0,912 MPa; lb = 12,5/4 × 217,4/0,912 = 745 mm; × 41,77/53,36 = 583. As barras ø16 a 3,93 cm acabam em
-    4,73: a perna desce 70 − 4,73 − 3 − 1,25 = 61,02 cm, que já basta, e deita os 10 mínimos."""
+    4,73: a perna desce 70 − 4,73 − 3 − 1,25 = 61,02 cm, em inteiros 61, que já basta, e deita os 10 mínimos."""
     _p, e = _edificio_da_viga()
     a, motivo = al.da_viga(_vigas(e)[0], pv.armar(_dados()), 60.0)
     assert motivo == "" and a.phi == 12.5 and a.carga == pytest.approx(9.275) and a.fd == pytest.approx(41.77, abs=0.01)
     assert a.frd == pytest.approx(53.36, abs=0.01) and a.ancoragem == pytest.approx(0.583, abs=5e-4)
-    assert a.desce == pytest.approx(0.6102) and a.perna == pytest.approx(0.10)
+    assert a.desce == pytest.approx(0.61) and a.perna == pytest.approx(0.10)
 
 
 def test_alca_do_pilar():
     """40 × 40 com 4,60 m: 18,4 kN; 9,2 × 3,9 / sen 60° = 41,43 kN. No C12: fctd = 0,786 MPa; lb = 864 mm; × 41,43/53,36 = 671. A perna desce 40 − (2,5 + 0,63 + 1,6) −
-    3 − 1,25 = 31,02 cm; faltam 36,1, deitados em passos de 5: 40."""
+    3 − 1,25 = 31,02 cm, em inteiros 31; faltam 36,1, deitados em passos de 5: 40."""
     _p, e = _edificio_dos_pilares()
     peca = _pilares(e)[0]
     a, motivo, _fora = al.do_pilar(peca, *_fases(), 0.025, ArranjoRetangular(3, 3, 16.0), 6.3, 60.0)
     assert motivo == "" and a.phi == 12.5 and a.fd == pytest.approx(41.43, abs=0.01) and a.ancoragem == pytest.approx(0.671, abs=5e-4)
-    assert a.desce == pytest.approx(0.3102) and a.perna == pytest.approx(0.40)
+    assert a.desce == pytest.approx(0.31) and a.perna == pytest.approx(0.40)
 
 
 def test_a_alca_mais_perto_do_centro_leva_mais():
@@ -69,11 +70,11 @@ def test_a_alca_mais_perto_do_centro_leva_mais():
 
 
 def test_a_perna_deitada_foge_do_grampo():
-    """40 × 40 com 6 ø16 na face lateral: a segunda barra fica a 3,93 + 6,43 = 10,36 cm da face oposta, e a perna cairia a 8,98. O grampo pode chegar a
-    10,36 + 1,5 × 1,6 + 0,63 = 13,39: a perna sobe para 13,39 + 1,25 + 0,2 = 14,84, ou 25,16 da face de cima."""
+    """40 × 40 com 6 ø16 na face lateral: a segunda barra fica a 3,93 + 6,43 = 10,36 cm da face oposta, e a perna cairia a 9. O grampo pode chegar a
+    10,36 + 1,5 × 1,6 + 0,63 = 13,39: a perna sobe para 13,39 + 1,25 + 0,2 = 14,84, ou 25 da face de cima."""
     _p, e = _edificio_dos_pilares()
     a, _m, _fora = al.do_pilar(_pilares(e)[0], *_fases(), 0.025, ArranjoRetangular(2, 6, 16.0), 6.3, 60.0)
-    assert a.desce == pytest.approx(0.2516, abs=1e-4) and a.desce + a.perna >= a.ancoragem
+    assert a.desce == pytest.approx(0.25) and a.desce + a.perna >= a.ancoragem
 
 
 def test_as_alcas_passam_ao_lado_do_furo_de_levantamento():
@@ -82,12 +83,67 @@ def test_as_alcas_passam_ao_lado_do_furo_de_levantamento():
     _p, e = _edificio_dos_pilares()
     peca, resto = _pilares(e)[0], (6.3, 60.0)
     a, _m, fora = al.do_pilar(peca, *_fases(1.10), 0.025, ArranjoRetangular(3, 3, 16.0), *resto)
-    assert fora == pytest.approx(0.055) and a.medidas == (12.5, 0.3102, 0.40)
+    assert fora == pytest.approx(0.055) and a.medidas == (12.5, 0.31, 0.40)
     assert al.do_pilar(peca, *_fases(), 0.025, ArranjoRetangular(3, 3, 16.0), *resto)[2] == 0.0
     fora = al.do_pilar(peca, *_fases(1.10), 0.025, ArranjoRetangular(4, 2, 16.0), *resto)[2]
     assert fora == pytest.approx(0.07)
     _p, e = _edificio_dos_pilares(b=0.20, h=0.60)
     assert "furo de levantamento" in al.do_pilar(_pilares(e)[0], *_fases(1.10), 0.025, ArranjoRetangular(2, 3, 16.0), *resto)[1]
+
+
+def test_as_alcas_passam_ao_lado_das_bainhas_da_capa():
+    """Bainha ø38 de face a face, a 40 cm da alça de cima (u = −fora) e a 2 cm do meio: 1,9 + 2 + 0,625 = 4,525 entre os eixos. Com +u para a de baixo, a de cima
+    fica em −3: distância 5. A 2,5 seriam 4,5. No outro sentido da seção, a bainha a 31 cm da face, na altura da perna
+    deitada, pede perna mais curta e barra mais grossa (a 40 cm: até 40 − 1,9 − 2 = 36,1) ou não deixa lugar (a 20 cm)."""
+    _p, e = _edificio_dos_pilares()
+    peca, resto = _pilares(e)[0], (*_fases(), 0.025, ArranjoRetangular(2, 2, 12.5), 6.3, 60.0)
+    com = replace(peca, bainhas=((3.70 - 0.40, "v", 0.22, 0.038),))
+    assert al.do_pilar(com, *resto)[2] == pytest.approx(0.03)
+    na_altura = replace(peca, bainhas=((3.70 - 0.40, "u", 0.31, 0.038),))
+    a = al.do_pilar(na_altura, *resto)[0]
+    assert a.phi == 16.0 and a.alcance <= 0.361
+    junto = replace(peca, bainhas=((3.70 - 0.20, "u", 0.31, 0.038),))
+    assert "bainhas" in al.do_pilar(junto, *resto)[1]
+    longe = replace(peca, bainhas=((3.70 - 0.40, "u", 0.20, 0.038),))
+    assert al.do_pilar(longe, *resto)[0] is not None
+
+
+def test_pilar_com_as_bainhas_da_viga_no_caminho():
+    """O pilar que passa 1 m da viga engastada tem as bainhas da capa junto da alça de cima: ou ela passa a 2 cm delas, ou sai o motivo."""
+    p, e = _engastada()
+    for q in e.pilares:
+        q.desnivel_topo = -1.0
+    docs, avisos = detalhar.gerar(p, e, ("pilares",), pilares=pp.processar(p, e))
+    vistos = 0
+    for d in docs:
+        m = d.aplicacao.get("modelo_3d", {})
+        if not m.get("bainhas"):
+            continue
+        vistos += 1
+        if "alca" not in m:
+            assert any("sem alça" in a and d.nome.partition("=")[0] in a for a in avisos)
+            continue
+        c = co.do_documento(d)
+        for x in (b for b in c.barras if b.aco == "A36"):
+            for t in c.bainhas:
+                assert min(_entre_segmentos(*i, *t.pontos) for i in zip(x.pontos, x.pontos[1:])) >= (x.bitola + t.bitola) / 2000.0
+    assert vistos
+
+
+def _entre_segmentos(a, b, c, d, n=60) -> float:
+    """m, a menor distância entre pontos dos dois segmentos."""
+    def em(p, q):
+        return [tuple(i + (j - i) * k / n for i, j in zip(p, q)) for k in range(n + 1)]
+    return min(math.dist(p, q) for p in em(a, b) for q in em(c, d))
+
+
+def test_o_gancho_para_antes_do_furo_do_pino_na_viga():
+    """O furo ø38 do pino a 30 cm da alça deixa 30 − 1,9 − 2 = 26,1 cm; a 10 cm, 6,1, e a perna mínima não cabe."""
+    _p, e = _edificio_da_viga()
+    peca, armada = _vigas(e)[0], pv.armar(_dados())
+    a, _m = al.da_viga(replace(peca, furos_pino=((1.11 - 0.30, 0.10, 0.038),)), armada, 60.0)
+    assert a.alcance <= 0.261
+    assert "não cabe" in al.da_viga(replace(peca, furos_pino=((1.11 - 0.10, 0.10, 0.038),)), armada, 60.0)[1]
 
 
 def test_peca_pesada_pede_o_dispositivo_do_fabricante():

@@ -147,7 +147,7 @@ def colocar(d: dict, pilar: str | None = None) -> tuple[list, list, set, list, l
             raise ValueError(f"N{marca}: {contador.get(marca, 0)} grampos no 3D e {quantidade} na prancha")
     concreto = [hp.Prisma(d["nome"], ((-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)), d["comprimento"], cobrimento=c, papel="pilar")]
     barras += dos_consolos
-    barras += _alcas(d, barras)
+    barras += _alcas(d, [*barras, *bainhas(d)])
     concreto += misulas
     tubos = bainhas(d)
     vista = [cn._solido(f"{d['nome']}:{x.id}", d["nome"], BAINHA, cn.tubo(x, lados=LADOS_BAINHA), COR_BAINHA, OPACIDADE_BAINHA) for x in tubos]

@@ -221,7 +221,7 @@ def _vista_3d(f, peca, x0: float, topo: float, alcas, largura: float | None = No
     for s in alcas:
         x = _trecho_em(peca, s)
         meia_volta = [(r * math.cos(a), r * math.sin(a)) for a in (math.pi * n / 8 for n in range(9))]
-        meio = (x.u0 + x.u1) / 2 + math.copysign(peca.alcas_fora, peca.comprimento / 2 - s) if peca.elemento == pc.PILAR else v3.lugar_da_alca(peca, x)
+        meio = (x.u0 + x.u1) / 2 + math.copysign(1.0, peca.comprimento / 2 - s) * peca.alcas_fora if peca.elemento == pc.PILAR else v3.lugar_da_alca(peca, x)
         pontos = ([v3.ponto(peca, s + i, meio, x.v0 - j) for i, j in meia_volta] if peca.elemento == pc.PILAR
                   else [v3.ponto(peca, s + i, meio, x.v1 + j) for i, j in meia_volta])
         for a, b in vista.visiveis(itertools.pairwise(pontos)):

@@ -595,7 +595,7 @@ def _notas(d, edificio, p: PilarArmado) -> None:
               (f"Içamento: alças a {n(saque.apoio * 100, 0)} cm das pontas; furo de levantamento a "
                f"{n(levantamento.apoio * 100, 0)} cm do topo"),
               *al.notas(a.alca, a.sem_alca, "com o laço ao longo do pilar" + (
-                  f", a {n(a.alcas_fora * 100)} cm do meio da face, uma de cada lado, por causa do furo" if a.alcas_fora else "")),
+                  f", a {n(abs(a.alcas_fora) * 100)} cm do meio da face, uma de cada lado, por causa dos furos" if a.alcas_fora else "")),
               f"Tolerâncias: comprimento ± {n(comprimento)} mm; seção {n(menos)} e + {n(mais)} mm"]
     if len(a.barras) > 1:
         linhas.append(f"Emenda das barras longitudinais: traspasse de {a.traspasse_cm} cm")

@@ -22,7 +22,7 @@ from estructo.geometria.solidos import (COR_ACO, Prisma, _desnivel_auxiliar, des
 
 PEDACOS_DO_ARCO = 16     # no mínimo, na peça curva do 3D (AS.4c)
 SOBRA = 0.02             # m: pedaço menor que isto entre dois apoios não é barra
-NO_ARCO = 0.001                  # m: o que os trechos retos do perfil curvo se afastam dele; menos que a folga até a qual as peças se soldam (AS.4p)
+NO_ARCO = 0.001                  # m: o que os trechos retos do perfil curvo se afastam dele; menos que a folga até a qual as peças se soldam (AS.4q)
 ESTICA = 1.50            # m que a barra ou o pilar cresce até o corte de uma ligação: o pilar do joelho sobe até a mesa de cima da viga (AS.4h)
 ALCANCE = 0.50           # m em volta do eixo: o que muda ali pode mudar a ponta da barra
 

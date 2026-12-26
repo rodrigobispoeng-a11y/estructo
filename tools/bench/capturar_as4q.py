@@ -1,6 +1,6 @@
-"""AS.4p: a chapa de nó no banzo curvo, criada pelo painel em cada nó dos dois banzos em arco: o uso (quadros do GIF), o 3D de perto e as folhas.
+"""AS.4q: a chapa de nó no banzo curvo, criada pelo painel em cada nó dos dois banzos em arco: o uso (quadros do GIF), o 3D de perto e as folhas.
 
-xvfb-run -a -s "-screen 0 1760x1100x24" env QT_QPA_PLATFORM=xcb python tools/bench/capturar_as4p.py <pasta de saída>"""
+xvfb-run -a -s "-screen 0 1760x1100x24" env QT_QPA_PLATFORM=xcb python tools/bench/capturar_as4q.py <pasta de saída>"""
 import os
 import sys
 
@@ -16,7 +16,7 @@ if __name__ == "__main__":
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.tema.qt import aplicar_tema
     from estructo_ui.vista_trabalho import quadro as qd
-    from tests.test_chapa_de_no_no_banzo_curvo_as4p import PERFIL_I, no, tesoura
+    from tests.test_chapa_de_no_no_banzo_curvo_as4q import PERFIL_I, no, tesoura
     saida = sys.argv[1]
     os.makedirs(saida, exist_ok=True)
     app = QApplication([])
@@ -32,7 +32,7 @@ if __name__ == "__main__":
 
     def foto(nome: str) -> None:
         QTest.qWait(700)
-        app.primaryScreen().grabWindow(w.winId()).save(os.path.join(saida, f"AS.4p-{nome}.png"))
+        app.primaryScreen().grabWindow(w.winId()).save(os.path.join(saida, f"AS.4q-{nome}.png"))
         print(nome)
 
     def perto(ponto, escala: float, giro: float = 262.0, altura: float = 8.0) -> None:
@@ -67,6 +67,6 @@ if __name__ == "__main__":
     perto((3.0, 0.0, 7.2), 420.0, 255.0, 10.0)
     foto("3d-de-perto")
     w.hide()
-    capturar_as4a.folhas(g.projeto, g.e, saida, "AS.4p")
+    capturar_as4a.folhas(g.projeto, g.e, saida, "AS.4q")
     sys.stdout.flush()
     os._exit(0)

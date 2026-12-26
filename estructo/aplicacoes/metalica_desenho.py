@@ -29,6 +29,7 @@ from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_nomes as nm
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
+from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.metalica_folha import (
     CHAPAS,
@@ -447,12 +448,14 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         centro = (m[0] + nx * fora, m[1] + ny * fora)
         f.prim(N_MARCA, "Círculo", [centro], raio=1.3 * t)
         f.texto(N_MARCA, str(numero[id(barra)]), centro)
+    das_chapas = []
     for c in x.chapas:                                       # MET.28c: as de nó, de frente, com a marca
         face = max(c.faces, key=lambda q: Polygon([plano([v / 1000 for v in p]) for p in q]).area)
         pts = [plano([v / 1000 for v in p]) for p in face]
         for p, q in zip(pts, pts[1:] + pts[:1]):
             f.prim(N_PERFIL, "Linha", [p, q])
-        f.texto(N_MARCA, o.f.chapas[c.chapa], (max(p[0] for p in pts) + 1.0 * t, max(p[1] for p in pts)), alinhar="esquerda")
+        das_chapas.append((o.f.chapas[c.chapa], pts))
+    _marcas_das_chapas(f, das_chapas)
     baixo, alto = min(q[1] for q in qs), H
     nos = _unicos((plano(p)[0] for _k, b in x.barras if b.funcao in ("Montante", "Diagonal") for p in (b.inicio, b.fim)), 0.02) or [0.0, L]
     y = baixo - 5.0 * t
@@ -486,6 +489,24 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     _cabecalho(f, marca, x.tipo, f"ESCALA 1:{f.escala}   {_dec(x.peso)} kg/conj   TOTAL {_dec(marca.quantidade * x.peso)} kg", x0, topo + 7.0 * t)
     return _documento(f, marca.marca, CONJUNTOS, 1000 + ordem, marca=marca.marca, elementos=marca.elementos, pecas=[y.nome for y in marca.pecas], quantidade=marca.quantidade,
                       peso=round(x.peso, 3), barras_do_desenho=[q for q, _d in das_tags], dados_das_pecas={f"#{k}": q for k, (_b, q) in enumerate(das_tags)})
+
+
+def _marcas_das_chapas(f: _Folha, das_chapas) -> None:
+    """AS.4q: a chamada de cada chapa de nó no lugar livre mais perto dela, fora das barras e dos números delas."""
+    oc = mv.Ocupado()
+    for g in [o.primitiva for o in f.objetos if o.primitiva is not None] if das_chapas else ():
+        if g.tipo == "Círculo":
+            (x, y), r = g.pontos[0], g.raio
+            oc.caixa(x - r, y - r, x + r, y + r)
+        elif g.tipo in ("Linha", "Polilinha"):
+            for a, b in pairwise(g.pontos):
+                oc.reta(a, b)
+    for marca, pts in das_chapas:
+        meio = tuple(sum(p[k] for p in pts) / len(pts) for k in (0, 1))
+        # a seta entra pelo canto que deixa a marca mais livre
+        lados = [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in zip(pts, pts[1:] + pts[:1])]
+        alvo = min(lados, key=lambda p: mv._lugar_livre(f, oc, [marca], p, 0.0, sd.TEXTO_MM, (3.5, 5.0, 7.0), (p[0] - meio[0], p[1] - meio[1]))[0])  # noqa: SLF001
+        mv.chamada_livre(f, oc, [marca], alvo)
 
 
 def _banzo_curvo(f: _Folha, pedacos, plano, meia: float, linha) -> None:

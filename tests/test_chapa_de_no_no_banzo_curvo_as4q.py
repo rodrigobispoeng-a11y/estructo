@@ -1,4 +1,4 @@
-"""AS.4p: a chapa de nó presa no banzo curvo (D-3738). A tesoura é a da AS.4o, de 12 m de vão e 1,50 m de flecha: R = (6² + 1,5²)/(2·1,5) = 12,75 m,
+"""AS.4q: a chapa de nó presa no banzo curvo (D-3738). A tesoura é a da AS.4o, de 12 m de vão e 1,50 m de flecha: R = (6² + 1,5²)/(2·1,5) = 12,75 m,
 com o centro 12,75 m abaixo do meio do arco. A distância ao centro diz onde está cada ponto: a face do banzo é outro círculo, a meia altura do perfil do
 eixo. As contas são feitas aqui, sem passar pelo programa."""
 from __future__ import annotations
@@ -313,3 +313,24 @@ def test_o_tirante_com_as_duas_pontas_no_arco():
     f = gl.gerar(e, lgm.LigacaoMetalica(tipo=lgm.NO, pecas=[arco.id, tirante.id, m.id]))
     c, = f.chapas.values()
     assert contorno3d(c)[:, 0].min() > 0.5
+
+
+def test_a_marca_da_chapa_nao_cai_sobre_as_barras():
+    """Na folha da tesoura, o texto de cada chapa fica fora das bordas dos perfis e dos números das barras."""
+    from shapely.geometry import LineString, Point, box
+
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.desenho import documento as dd
+    g = tesoura(PERFIL_I, cj.PARALELO, inferior_do_curvo=PERFIL_I, altura=0.8)
+    for banzo in ("BS1", "BI1"):
+        for x in (3.0, 6.0, 9.0):
+            fazer(g, lgm.NO, *no(g, banzo, x))
+    f = fb.fabricacao(g.e)
+    doc = md._trelica_na_escala(md.montar(g.e).o, f.trelicas[0], 0, 25)  # noqa: SLF001
+    marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("CH")]
+    assert len(marcas) == 6
+    linhas = [LineString(q) for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha") for q in [o.primitiva.pontos] if len(q) > 1]
+    numeros = [Point(o.primitiva.pontos[0]).buffer(o.primitiva.raio) for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Círculo"]
+    for m in marcas:
+        caixa = box(*dd.caixa_objeto(m))
+        assert not any(caixa.intersects(q) for q in (*linhas, *numeros))

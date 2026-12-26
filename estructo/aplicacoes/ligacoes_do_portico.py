@@ -355,7 +355,7 @@ def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
             if j == i or _dupla(w.nome) and not s0[k] + SEGUE < s[k] < s1[k] - SEGUE:
                 continue
             eixo = a[k]
-            if getattr(todas[j][1], "flecha", 0.0):          # AS.4p: o perfil curvo entra pela tangente em frente ao nó
+            if getattr(todas[j][1], "flecha", 0.0):          # AS.4q: o perfil curvo entra pela tangente em frente ao nó
                 w = gl.em_frente(todas[j][1], w, p)
                 eixo = w.R[:, 0]
             X = dentro - (dentro @ eixo) * eixo

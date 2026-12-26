@@ -168,7 +168,7 @@ class _Obra:
         """AS.4f: o perfil curvo entra na ligação pelas pontas, cada uma um pedaço reto na tangente do arco (D-3506)."""
         from estructo.modelo.barras_metalicas import arco_montado
         tipo = self.x.tipo
-        if tipo == lm.NO and k == 0:                             # AS.4p: o pedaço dele só se sabe com o ponto das barras (`_no`)
+        if tipo == lm.NO and k == 0:                             # AS.4q: o pedaço dele só se sabe com o ponto das barras (`_no`)
             self.arcos[i] = arco_montado(self.todas[i][1])
             return
         if not (tipo in lm.DE_PONTA and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo == lm.BASE):
@@ -189,7 +189,7 @@ class _Obra:
                        s1=0.0 if fora > 0 else L, n0=None, n1=None)
 
     def no_ponto(self, i: str, p) -> None:
-        """AS.4p: o perfil curvo que recebe a chapa de nó entra como o pedaço reto na tangente do arco em frente a `p`, até as pontas dele."""
+        """AS.4q: o perfil curvo que recebe a chapa de nó entra como o pedaço reto na tangente do arco em frente a `p`, até as pontas dele."""
         self.de[i] = [em_frente(self.todas[i][1], self.de[i][0], p)]
 
     def pontas(self, i: str) -> list[tuple]:
@@ -200,7 +200,7 @@ class _Obra:
 
 
 def em_frente(b, q, p):
-    """AS.4p: o prisma `q`, um trecho do perfil curvo `b`, como o pedaço reto que toca em frente a `p` o círculo dele, e as pontas do perfil, que o nó pode
+    """AS.4q: o prisma `q`, um trecho do perfil curvo `b`, como o pedaço reto que toca em frente a `p` o círculo dele, e as pontas do perfil, que o nó pode
     passar um pouco."""
     from estructo.geometria.solidos_metalicos import eixos_no_arco
     from estructo.modelo.barras_metalicas import arco_montado
@@ -1196,7 +1196,7 @@ class _Apoio:
         return self.centro - math.copysign(math.sqrt(r * r - x * x), self.centro)
 
     def borda(self, casco) -> list[tuple[float, float]]:
-        """AS.4p: a borda da chapa junto do perfil curvo, em cortes retos a até `FRESTA_NO_ARCO` da face e nunca dentro dela (D-3738)."""
+        """AS.4q: a borda da chapa junto do perfil curvo, em cortes retos a até `FRESTA_NO_ARCO` da face e nunca dentro dela (D-3738)."""
         from shapely.geometry import LineString
         x0, _y0, x1, _y1 = casco.bounds
         encosta = casco.intersection(LineString([(x, self.na_face(x) + 0.2) for x in np.linspace(x0, x1, 65)]))

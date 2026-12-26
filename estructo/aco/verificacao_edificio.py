@@ -20,6 +20,7 @@ from estructo.aco import dobrados as do
 from estructo.aco import parafusos_transpasse as ptr
 from estructo.aco import pilar_trelicado as pt
 from estructo.aco import fixadores_telha as ft
+from estructo.aco import flexao_telha as fx
 from estructo.aco import telha_no_giro as tg
 from estructo.aco import terca_do_edificio as te
 from estructo.aco import travamento as tv
@@ -114,6 +115,7 @@ class ResultadoMetalicas:
     perfis: list[PerfilVerificado] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
     vento_nas_telhas: dict[str, ft.NaBarra] = field(default_factory=dict)       # AS.9t: terça ou longarina → vento de cálculo
+    fatores_da_telha: fx.Fatores | None = None               # AS.9v
 
     @property
     def reprovados(self) -> list[PerfilVerificado]:
@@ -1548,7 +1550,8 @@ class Verificador:
 
     def resultado(self) -> ResultadoMetalicas:
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos, self._vento_nas_telhas)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos, self._vento_nas_telhas,
+                                  fx.Fatores(self._v("metalicas_gama_permanente"), self._v("metalicas_gama_variavel")))
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

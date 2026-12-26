@@ -125,6 +125,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9d Abertura na cobertura (corte das terças, travessas, barrotes, gola, vento) e telha translúcida em faixas (D-3904 e D-3905)
 - [x] AS.9s Abertura no steel deck e nos painéis de piso: chapas, carga, laje mista, viga mista e prancha (D-3906 a D-3909). Pronto com ok visual
 - [x] AS.9t Fixadores da telha pela sucção do vento: arrancamento, rasgamento e tração do parafuso, com quantos bastam por telha (D-4050)
+- [x] AS.9v Telha à flexão entre as terças e as longarinas: momento, esmagamento no apoio, flecha e pessoa, com a espessura ou o vão que atendem (D-4130)
 - [x] AS.9f Laje de steel deck: carga nas vigas e barras de apoio, fôrma na concretagem, laje mista em serviço (NBR 8800:2024, Anexo N) e catálogo do
   fabricante na tela ou por CSV (D-3675 a D-3678). Pronto com ok visual
 - [x] AS.9g Viga mista com pinos (NBR 8800:2024, Anexo L): concretagem sem escora, interação parcial, flecha, pinos no 3D, no IFC, na lista e na

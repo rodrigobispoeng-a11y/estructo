@@ -10,6 +10,7 @@ from estructo import unidades as un
 from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalicas
 
 NAO_ATENDE, NAO_VERIFICADO, GERAL, SEM_LAJE, FIXADOR, FIXADOR_SEM_DADO = "MET-01", "MET-02", "MET-03", "MET-04", "MET-05", "MET-06"
+TELHA, TELHA_SEM_DADO = "MET-07", "MET-08"
 GRANDEZA = {"kN": "forca", "kN·m": "momento"}
 
 
@@ -60,7 +61,7 @@ def avisos_dos_perfis(projeto, edificio, r: ResultadoMetalicas | None) -> list:
                 texto = f"{ps[0].nome}{_local(ps[0])} ({ps[0].perfil}) sem verificação: {ps[0].motivo}"
             mais = f"; e mais {len(ps) - 1} trecho(s)" if len(ps) > 1 else ""
             saida.append(av.Aviso(codigo, gravidade, f"{texto}{mais}.", ident, av.PERFIS_DE_ACO))
-    saida += _avisos_dos_fixadores(edificio, r)
+    saida += [*_avisos_dos_fixadores(edificio, r), *_avisos_da_flexao(edificio, r)]
     por_motivo: dict[str, list[PerfilVerificado]] = defaultdict(list)
     for p in r.perfis:
         if p.sem_laje:
@@ -85,6 +86,34 @@ def _avisos_dos_fixadores(edificio, r: ResultadoMetalicas) -> list:
         if t.sem_verificar:
             saida.append(av.Aviso(FIXADOR_SEM_DADO, av.AVISO, f"{t.nome}, fixação da telha: {'; '.join(t.sem_verificar)}.", None, av.PERFIS_DE_ACO))
     return saida
+
+
+def _telhas_a_flexao(edificio, r: ResultadoMetalicas) -> list:
+    """AS.9v: as telhas de agora com o vento do último processamento; o gravado antes não tem os fatores."""
+    from estructo.aco import flexao_telha as fx
+    fatores = getattr(r, "fatores_da_telha", None)
+    return fx.resultados(edificio, r.vento_nas_telhas, fatores) if fatores else []
+
+
+def _avisos_da_flexao(edificio, r: ResultadoMetalicas) -> list:
+    from estructo import avisos as av
+    from estructo.aco import fixadores_telha as ft
+    saida = []
+    for t in _telhas_a_flexao(edificio, r):
+        if t.situacao == ft.NAO_ATENDE:
+            x = t.itens[0]
+            saida.append(av.Aviso(TELHA, av.ERRO, f"{t.nome}, {x.face}: {_da_telha(x)} com {_pct(x.aproveitamento)}, {_vao(x)}. Para atender, {t.conselho()}.", None, av.PERFIS_DE_ACO))
+        if t.sem_verificar:
+            saida.append(av.Aviso(TELHA_SEM_DADO, av.AVISO, f"{t.nome}, telha à flexão: {'; '.join(t.sem_verificar)}.", None, av.PERFIS_DE_ACO))
+    return saida
+
+
+def _da_telha(x) -> str:
+    return f"{x.nome[0].lower()}{x.nome[1:]}, {x.sentido.lower()},"
+
+
+def _vao(x) -> str:
+    return f"{'balanço' if x.balanco else 'vão'} de {_n(x.vao)} m"
 
 
 def nome_do_elemento(ctx, elemento_id: str) -> str:
@@ -141,6 +170,7 @@ def pagina(ctx) -> str:
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
     corpo += _mistas(r)
     corpo += _lajes(ctx)
+    corpo += _flexao(ctx, r)
     corpo += _fixadores(ctx, r)
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão, terça com transpasse na linha inteira. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
@@ -184,6 +214,37 @@ def _lajes(ctx) -> list[str]:
                                   escape(x.norma)] for x in r.itens], ["left", "left", "center", "center", "left", "center"]))
         corpo += [f"<p><span style='color:{rr.COR['aviso']}'>Não verificado: {escape(t)}.</span></p>" for t in r.sem_verificar]
         corpo += [f"<p>{escape(t)}</p>" for t in r.notas]
+    return corpo
+
+
+def _flexao(ctx, r: ResultadoMetalicas) -> list[str]:
+    """AS.9v: a telha entre os apoios."""
+    from estructo import relatorios_resultados as rr
+    from estructo.aco import fixadores_telha as ft
+    telhas = _telhas_a_flexao(ctx.edificio, r)
+    if not telhas:
+        return []
+    u = "kgf" if rr._u("forca") == "tf" else rr._u("forca")
+
+    def valor(v: float, unidade: str) -> str:
+        if not unidade.startswith("kN"):
+            return f"{_n(v, 1 if unidade == 'mm' else 2)} {unidade}".strip()
+        return f"{un.de_interna(v, 'forca', u):.{0 if u == 'kgf' else 2}f} {u}{unidade[2:]}".replace(".", ",")
+    corpo = ["<h2>Telhas entre os apoios</h2>",
+             "<p>NBR 14762:2010, aço de 230 MPa, por metro de largura. A telha é contínua nos apoios que alcança, com a maior pressão e a maior sucção de cada face, a local incluída.</p>"]
+    for t in telhas:
+        cor = {ft.ATENDE: "ok", ft.NAO_ATENDE: "erro"}.get(t.situacao, "aviso")
+        corpo.append(f"<h3>{escape(t.nome)}: {escape(t.produto)}. <span style='color:{rr.COR[cor]}'>{t.situacao}</span></h3>")
+        if t.conselho():
+            corpo.append(f"<p><span style='color:{rr.COR['erro']}; font-weight:600'>Para atender, {escape(t.conselho())}.</span></p>")
+        if t.itens:
+            corpo.append(rr._tabela(["Verificação", "Sentido", "Ações", "Face", "Vão", "Solicitante", "Limite", "Item", "Aproveitamento"],
+                                    [[escape(x.nome), x.sentido, escape(x.caso), escape(x.face), f"{_n(x.vao)} m{' em balanço' if x.balanco else ''}", valor(x.solicitante, x.unidade),
+                                      valor(x.limite, x.unidade), escape(x.norma), _aproveitamento(x)] for x in t.itens],
+                                    ["left"] * 4 + ["center"] * 4 + ["left"]))
+        corpo += [f"<p><span style='color:{rr.COR['aviso']}'>Não verificado: {escape(x)}.</span></p>" for x in t.sem_verificar]
+    corpo.append("<p>Flecha até 1/120 do vão na cobertura e 1/180 na parede, como nos catálogos. Pessoa: 1,2 kN sobre uma tábua que atravessa a telha inteira; "
+                 "pisar direto na onda não está verificado.</p>")
     return corpo
 
 

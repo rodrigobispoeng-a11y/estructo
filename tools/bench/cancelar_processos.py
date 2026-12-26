@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import sys
 import time
+import traceback
 from concurrent.futures import ProcessPoolExecutor
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -44,7 +45,10 @@ def main() -> None:
         time.sleep(0.05 + 0.007 * k)
         encerrar(ex)
         linha.join(3.0)
-        presas += linha.is_alive()
+        if linha.is_alive():
+            presas += 1
+            pilha = traceback.extract_stack(sys._current_frames()[linha.ident])[-3:]
+            print(f"  presa na repetição {k}: " + " < ".join(f"{q.name}:{q.lineno}" for q in reversed(pilha)), flush=True)
     print(f"{sys.platform}: linha de controle presa em {presas} de {n} cancelamentos", flush=True)
     os._exit(0)                                  # com alguma presa, a saída normal não terminaria
 

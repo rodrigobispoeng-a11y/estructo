@@ -2,16 +2,19 @@
 que já roda num processo. Achado da varredura: «Processar fundações» cancelado logo no início levou 516 s para
 devolver a tela, preso no `shutdown(wait=True)` do executor. Oráculo: com uma tarefa de 60 s em curso,
 `encerrar_processos` volta em poucos segundos e os processos de trabalho terminam."""
+import multiprocessing
 import os
 import struct
 import sys
+import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor
+from multiprocessing import reduction
 from types import SimpleNamespace
 
 import pytest
 
-from estructo.processos_trabalho import encerrar_processos
+from estructo.processos_trabalho import _soltar_linha_de_controle, encerrar_processos
 
 
 def test_encerrar_nao_espera_a_tarefa_em_curso():
@@ -91,3 +94,46 @@ def test_linha_de_controle_termina_com_tarefa_em_curso():
         ex.submit(time.sleep, 60)
     time.sleep(1.0)
     assert _linhas_terminam([ex], [ex._executor_manager_thread], [ex._result_queue])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="leitura cancelada: só no Windows")
+def test_windows_solta_a_leitura_com_outra_ponta_de_escrita_aberta():
+    """CN.3: medido no Windows em 26/12/2026, 3 de 40 cancelamentos ainda presos só com a ponta de escrita fechada. A outra
+    ponta (`sobra`) faz o papel da que o `multiprocessing` guarda para o processo terminado enquanto abria."""
+    leitura, escrita = multiprocessing.Pipe(duplex=False)
+    sobra = reduction.DupHandle(escrita.fileno(), 0x40000000)     # GENERIC_WRITE
+    erros = []
+
+    def ler():
+        try:
+            leitura.recv()
+        except (OSError, EOFError, RuntimeError) as erro:
+            erros.append(erro)
+    linha = threading.Thread(target=ler, daemon=True)
+    linha.start()
+    time.sleep(0.3)
+    _soltar_linha_de_controle(linha, SimpleNamespace(_reader=leitura, _writer=escrita))
+    assert not linha.is_alive() and erros
+    assert sobra is not None
+
+
+def test_futuro_recebe_o_resultado_que_ja_estava_na_fila(monkeypatch):
+    """CN.3 (Windows, 26/12/2026): `encerrar_processos` marcava o futuro enquanto a linha de controle entregava o resultado
+    dele, e ela morria com `InvalidStateError`."""
+    falhas = []
+    monkeypatch.setattr(threading, "excepthook", falhas.append)
+    ex = ProcessPoolExecutor(1)
+    futuro = ex.submit(bytes, 30_000_000)
+    entregar = ex._executor_manager_thread.process_result_item
+
+    def devagar(item):
+        time.sleep(0.5)
+        entregar(item)
+    ex._executor_manager_thread.process_result_item = devagar
+    while futuro._state == "PENDING" or ex._processes and not ex._result_queue._reader.poll():
+        time.sleep(0.001)
+    time.sleep(0.2)                                               # a linha já tem o resultado e ainda não o entregou
+    linha = ex._executor_manager_thread
+    encerrar_processos(ex)
+    linha.join(5.0)
+    assert futuro.done() and not falhas

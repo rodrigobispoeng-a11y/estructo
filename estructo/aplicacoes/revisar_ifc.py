@@ -182,6 +182,7 @@ def _mover(crua: la.EstruturaLida, e: Encaixe) -> la.EstruturaLida:
         q.lugares = [(x[0], x[1], x[2] + e.dz, *x[3:]) for x in q.lugares]
     c, s = math.cos(e.angulo), math.sin(e.angulo)
     lida.vigas = [(a, b, m, [np.array([c * p[0] - s * p[1] + e.dx, s * p[0] + c * p[1] + e.dy, p[2] + e.dz]) for p in eixo]) for a, b, m, eixo in lida.vigas]
+    lida.niveis = [(nome, z + e.dz) for nome, z in lida.niveis]
     return lida
 
 
@@ -538,6 +539,7 @@ def _do_pilar(era, novo) -> dict:
     lances = {x.pavimento_id: x for x in era.lances}
     return {"x": novo.x, "y": novo.y, "angulo": novo.angulo, "insercao": novo.insercao, "nasce_pavimento_id": novo.nasce_pavimento_id,
             "morre_pavimento_id": novo.morre_pavimento_id,
+            "nasce_em": era.nasce_em if era.nasce_pavimento_id == novo.nasce_pavimento_id else novo.nasce_em,
             "lances": [replace(copy.deepcopy(lances[x.pavimento_id]), perfil=x.perfil, b=x.b, h=x.h) if x.pavimento_id in lances else x for x in novo.lances]}
 
 

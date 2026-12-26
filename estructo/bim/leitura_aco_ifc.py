@@ -78,7 +78,7 @@ class _Corpo:
         return self.prop(PERFIL_LIDO) or self.nome
 
 
-def _corpos(caminho: str, perdidos: list | None = None) -> list[_Corpo]:
+def _corpos(caminho: str, perdidos: list | None = None, niveis: list | None = None) -> list[_Corpo]:
     import ifcopenshell
     import ifcopenshell.util.placement as up
     import ifcopenshell.util.unit as uu
@@ -90,6 +90,8 @@ def _corpos(caminho: str, perdidos: list | None = None) -> list[_Corpo]:
     advance = any("advance steel" in f"{a.ApplicationFullName} {a.ApplicationIdentifier}".lower() for a in f.by_type("IfcApplication"))
     if not _tem_perfil(f, advance):
         raise ErroIFCMetalico(SEM_PERFIL)
+    if niveis is not None:
+        niveis += _niveis_do_arquivo(f, escala)
     dono = {}
     for r in f.by_type("IfcRelAggregates"):
         if r.RelatingObject.is_a("IfcElementAssembly"):
@@ -121,6 +123,33 @@ def _corpos(caminho: str, perdidos: list | None = None) -> list[_Corpo]:
             elif perdidos is not None:
                 perdidos.append(nome or classe)
     return saida
+
+
+# as palavras de nome de pavimento em que o Advance Steel troca a letra com acento por «?»
+COM_ACENTO = ("TÉRREO", "FUNDAÇÃO", "FUNDAÇÕES", "NÍVEL", "MÁQUINAS", "RESERVATÓRIO", "ÁGUA", "ÁTICO", "TÉCNICO", "GALPÃO", "PRÉDIO", "ELEVAÇÃO", "PÁTIO",
+              "PÓRTICO", "SALÃO", "ESCRITÓRIO", "DEPÓSITO", "TERRAÇO", "BALCÃO", "INTERMEDIÁRIO", "ELÉTRICA", "ESTAÇÃO")
+
+
+def _com_acento(nome: str) -> str:
+    """«T?RREO» → «TÉRREO», quando uma só palavra da lista cabe no lugar; «1? PAVIMENTO» → «1º PAVIMENTO». O resto fica como veio."""
+    def palavra(m):
+        achadas = [c for c in COM_ACENTO if re.fullmatch(m[0].upper().replace("?", "[^A-Z]"), c)]
+        if len(achadas) != 1:
+            return m[0]
+        return achadas[0] if m[0].isupper() else achadas[0].lower() if m[0][0].islower() else achadas[0].capitalize()
+    return re.sub(r"\S*\?\S*", palavra, re.sub(r"(?<=\d)\?(?!\S)", "º", nome))
+
+
+def _niveis_do_arquivo(f, escala: float) -> list[tuple[str, float]]:
+    """[(nome, cota em mm)] dos pavimentos do arquivo, de baixo para cima; o sem nome não entra."""
+    import ifcopenshell.util.placement as up
+    saida = []
+    for s in f.by_type("IfcBuildingStorey"):
+        nome = _com_acento(" ".join((s.Name or "").split()))
+        z = up.get_local_placement(s.ObjectPlacement)[2, 3] if s.ObjectPlacement else s.Elevation
+        if nome and z is not None:
+            saida.append((nome, float(z) * escala))
+    return sorted(saida, key=lambda x: x[1])
 
 
 def _tem_perfil(f, advance: bool) -> bool:
@@ -553,6 +582,7 @@ class EstruturaLida:
     vigas: list                      # [(lugar, perfil, marca, [pontos do eixo no topo, em mm])]
     avisos: list
     avisos_da_leitura: list = field(default_factory=list)      # os que vêm depois dos das marcas
+    niveis: list = field(default_factory=list)                 # [(nome, cota em mm)], os pavimentos do arquivo
 
 
 def ler(caminho: str) -> EstruturaLida:
@@ -567,7 +597,7 @@ def copiar(lida: EstruturaLida) -> EstruturaLida:
         return lugares.setdefault(id(x), replace(x))
     d = replace(lida.detalhamento, pecas=[replace(p, partes=[replace(x) for x in p.partes], lugares=[lugar(x) for x in p.lugares]) for p in lida.detalhamento.pecas],
                 parafusos=[replace(b, lugares=list(b.lugares)) for b in lida.detalhamento.parafusos])
-    return EstruturaLida(d, [(lugar(a), *x) for a, *x in lida.pilares], [(lugar(a), *x) for a, *x in lida.vigas], list(lida.avisos), list(lida.avisos_da_leitura))
+    return EstruturaLida(d, [(lugar(a), *x) for a, *x in lida.pilares], [(lugar(a), *x) for a, *x in lida.vigas], list(lida.avisos), list(lida.avisos_da_leitura), list(lida.niveis))
 
 
 def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> EstruturaLida:
@@ -597,8 +627,8 @@ def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None
 
 def ler_sem_marcas(caminho: str) -> EstruturaLida:
     """As peças com as marcas inteiras, como estão no arquivo."""
-    perdidos: list = []
-    corpos = _corpos(caminho, perdidos)
+    perdidos, niveis = [], []
+    corpos = _corpos(caminho, perdidos, niveis)
     if not any(_e_perfil(c) and not DE_CONCRETO.match(c.prop(ACO)) for c in corpos):
         raise ErroIFCMetalico(SEM_PERFIL)
     formas: dict = defaultdict(list)
@@ -692,7 +722,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         depois.append(f"{len(de_fora)} objeto(s) genérico(s) sem marca nem aço, como o concreto de referência, ficaram de fora.")
     if perdidos:
         depois.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
-    return EstruturaLida(d, pilares, vigas, avisos, depois)
+    return EstruturaLida(d, pilares, vigas, avisos, depois, niveis)
 
 
 def _espessura(c: _Corpo, lados) -> float:
@@ -776,7 +806,7 @@ def _eixo_no_topo(perfis, nome: str) -> list:
 def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis: dict | None = None, eixos=()):
     """(Edifício, avisos): os pilares, as vigas, os níveis e o detalhamento da estrutura do arquivo. `nivel`: a cota (m) do zero do arquivo.
 
-    `nomes_dos_niveis`: {cota em m: nome}; `eixos`: [(nome, ponto, ponto)] em m."""
+    `nomes_dos_niveis`: {cota em m: nome}, que vale antes do nome do arquivo; `eixos`: [(nome, ponto, ponto)] em m."""
     return montar(ler(caminho), nome, nivel, nomes_dos_niveis, eixos)
 
 
@@ -792,15 +822,18 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     for q in d.parafusos:
         q.lugares = [(*np.round(np.array(x[:3]) + subir, 2).tolist(), *x[3:]) for x in q.lugares]
     vigas = [(a, b, m, [p + subir for p in e]) for a, b, m, e in lida.vigas]
+    do_nivel = _alturas_dos_niveis([ev for *_x, ev in vigas])
     # os níveis: o topo das vigas, e o pé dos pilares
     pes = _agrupar([round(x.origem[2]) for x, _p, _m in lida.pilares], 200.0)
-    topos = _agrupar([round(float(e[0][2])) for *_x, e in vigas], 60.0)
+    topos = _agrupar([round(z) for z in do_nivel], 60.0)
     if not topos:                                            # só pilares: o nível é o topo deles
         topos = _agrupar([round(_topo_do_pilar(d, x)) for x, _p, _m in lida.pilares], 200.0)
     e = Edificio(nome or "Estrutura metálica", tipo_estrutura=pm.METALICA)
-    base = _pe_do_bloco(d, max(pes, key=pes.get) if pes else 0.0)
+    # a base é o pé mais baixo de vários pilares: um poço com poucos não a leva para baixo, nem os pilares emendados para cima (D-3977)
+    base = _pe_do_bloco(d, min((z for z, n in pes.items() if 4 * n >= max(pes.values())), default=0.0))
     cotas = sorted({base / 1000.0, *(t / 1000.0 for t in topos if t / 1000.0 > base / 1000.0 + 0.3)})
-    e.pavimentos, do_arquivo = _pavimentos([round(z, 3) for z in cotas], nomes, niveis)
+    cotas = [round(z, 3) for z in cotas]
+    e.pavimentos, do_arquivo = _pavimentos(cotas, {**_nomes_do_arquivo(cotas, [(n, z / 1000.0 + nivel) for n, z in lida.niveis]), **nomes}, niveis)
     from estructo.modelo.elementos import Eixo
     e.eixos = [Eixo(n, pontos=[tuple(a), tuple(b)]) for n, a, b in eixos]
     por_cota = [(p.cota * 1000.0, p) for p in do_arquivo]
@@ -811,40 +844,119 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
         chega = [p for z, p in por_cota[1:] if z < alto + 700.0] or [do_arquivo[-1]]
         if len(do_arquivo) < 2:
             break
-        # o eixo mais alto que ele alcança; as vigas de níveis do meio que não se prendem nele não cortam o pilar
+        # vai até o nível mais alto que alcança, passando pelos do meio, e sai do nível em que o pé está (D-3977)
+        nasce = max((k for k, (z, _p) in enumerate(por_cota) if k == 0 or z < lugar.origem[2] + PE_NO_NIVEL), default=0)
+        nasce = min(nasce, do_arquivo.index(chega[-1]) - 1)
         p = el.Pilar(nome=f"P{n}", x=round(lugar.origem[0] / 1000, 4), y=round(lugar.origem[1] / 1000, 4),
-                     angulo=round(math.atan2(lugar.eu[1], lugar.eu[0]), 6), nasce_pavimento_id=do_arquivo[0].id, morre_pavimento_id=chega[-1].id)
-        p.lances = [el.LancePilar(x.id, perfil=perfil) for x in e.pavimentos[e.pavimentos.index(do_arquivo[0]) + 1:e.pavimentos.index(chega[-1]) + 1]]
+                     angulo=round(math.atan2(lugar.eu[1], lugar.eu[0]), 6), nasce_pavimento_id=do_arquivo[nasce].id, morre_pavimento_id=chega[-1].id)
+        p.lances = _lances(e, p, perfil)
         e.pilares.append(p)
         lugar.elemento_id = p.id
     eixos_dos_pilares = np.array([[p.x * 1000, p.y * 1000] for p in e.pilares]).reshape(-1, 2)
     retas = [[np.array(p[:2]) for p in ev] for *_x, ev in vigas]
     conta: Counter = Counter()
     for k, (lugar, perfil, marca, eixo) in sorted(enumerate(vigas), key=lambda x: (_natural(x[1][2]), x[0])):
-        z = float(eixo[0][2])
+        z, topo = do_nivel[k], float(eixo[0][2])
         pav = min(do_arquivo[1:] or do_arquivo, key=lambda p: abs(p.cota * 1000 - z))
-        pontos = _ate_o_no(retas[k], eixos_dos_pilares, [r for j, r in enumerate(retas) if j != k and abs(float(vigas[j][3][0][2]) - z) < 700.0])
+        pontos = _ate_o_no(retas[k], eixos_dos_pilares, [r for j, r in enumerate(retas) if j != k and abs(do_nivel[j] - z) < 700.0])
         conta[pav.id] += 1
         v = el.Viga(nome=f"V{conta[pav.id]}", perfil=perfil, pontos=[(round(float(a) / 1000, 4), round(float(b) / 1000, 4)) for a, b in pontos],
-                    dfs=round(pav.cota - z / 1000, 4) + 0.0)
+                    dfs=round(pav.cota - topo / 1000, 4) + 0.0)
+        if abs(float(eixo[-1][2] - eixo[0][2])) > INCLINADA:
+            v.dfs, v.dfs_fim = (round(pav.cota - q / 1000, 4) + 0.0 for q in _alturas(eixo, pontos))
         pav.vigas.append(v)
         lugar.elemento_id = v.id
     for pav in e.pavimentos:
         _juntar_nos(pav.vigas)
+    _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
     todos = {x.id: x for x in (*e.pilares, *(v for p in e.pavimentos for v in p.vigas))}
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in todos.items()}
     e.detalhamentos_metalicos = [d]
     return e, lida.avisos
 
 
+INCLINADA, PE_NO_NIVEL = 5.0, 300.0      # mm: o desnível de uma ponta à outra; do pé do pilar ao nível de que ele nasce
+PE_ACIMA = 0.50                          # m: do pé do pilar, com o calço e a chapa de base, ao nível de baixo em que está o apoio dele
+NOME_DO_NIVEL = 0.10                     # m: do pavimento do arquivo ao topo das vigas ou dos blocos que levam o nome dele
 MESMO_NIVEL, NIVEL_QUE_ANDOU = 0.06, 0.30          # m: até o primeiro a cota fica; até o segundo o pavimento é o mesmo, com a cota nova
+
+
+def _lances(e, p, perfil: str) -> list:
+    ids = [x.id for x in e.pavimentos]
+    return [el.LancePilar(i, perfil=perfil) for i in ids[ids.index(p.nasce_pavimento_id) + 1:ids.index(p.morre_pavimento_id) + 1]]
+
+
+def _apoiar(e, do_arquivo, pes: dict[str, float]) -> None:
+    """D-3977: o que segura cada pilar que nasce acima da base, outro pilar ou uma viga, no nível do pé ou, sem apoio nele, no de baixo. O que não
+    tem nenhum dos dois no arquivo continua no solo, e a consistência pede a fundação dele (C-05)."""
+    from estructo.modelo import consistencia_planta as cp
+    solo, viga, _laje, pilar = el.APOIOS_PILAR
+    lugar = {p.id: k for k, p in enumerate(do_arquivo)}
+    for p in sorted(e.pilares, key=lambda p: lugar[p.nasce_pavimento_id]):
+        k = lugar[p.nasce_pavimento_id]
+        era = p.nasce_pavimento_id, p.lances
+        for j in (k, k - 1):
+            if k == 0 or j < k and pes[p.id] - do_arquivo[j].cota > PE_ACIMA:
+                break
+            if j < k:
+                p.nasce_pavimento_id = do_arquivo[j].id
+                p.lances = _lances(e, p, p.lances[0].perfil)
+            p.nasce_em = solo if j == 0 else next((a for a in (pilar, viga) if _segura(cp, e, p, a)), "")
+            if p.nasce_em:
+                break
+        if not p.nasce_em:
+            (p.nasce_pavimento_id, p.lances), p.nasce_em = era, solo
+
+
+def _segura(cp, e, p, apoio: str) -> bool:
+    p.nasce_em = apoio
+    return cp.apoio_do_pilar(e, p)
+
+
+def _alturas_dos_niveis(eixos) -> list[float]:
+    """mm: a altura que põe cada viga num nível. A inclinada fica no da ponta de baixo, onde se apoia, e a horizontal que trava as pontas de cima
+    das inclinadas (a cumeeira) vai com elas."""
+    saida = [float(min(e[0][2], e[-1][2])) for e in eixos]
+    altas = [(max(e[0], e[-1], key=lambda p: p[2]), z) for e, z in zip(eixos, saida) if abs(e[-1][2] - e[0][2]) > INCLINADA]
+    if altas:
+        pontas = np.array([p for p, _z in altas])
+        for k, e in enumerate(eixos):
+            perto = [np.linalg.norm(pontas - p, axis=1) for p in (e[0], e[-1])]
+            if abs(e[-1][2] - e[0][2]) <= INCLINADA and all(d.min() < ALCANCE_DO_NO / 2 for d in perto):
+                saida[k] = altas[int(np.argmin(perto[0]))][1]
+    return saida
+
+
+def _alturas(eixo, pontos) -> tuple[float, float]:
+    """mm: o topo da viga inclinada nas duas pontas de `pontos`, que podem estar além das do perfil, na mesma reta."""
+    a, b = eixo[0], eixo[-1]
+    d = (b - a)[:2]
+    return tuple(float(a[2] + (b[2] - a[2]) * ((p - a[:2]) @ d) / (d @ d)) for p in (pontos[0], pontos[-1]))
+
+
+def _nomes_do_arquivo(cotas, niveis) -> dict[float, str]:
+    """{cota: nome} dos pavimentos do arquivo, cada um no nível mais perto dele; o nome repetido fica só no primeiro."""
+    saida: dict[float, str] = {}
+    for _d, z, nome in sorted((abs(z - q), z, nome) for z in cotas for nome, q in niveis if abs(z - q) <= NOME_DO_NIVEL):
+        if round(z, 2) not in saida and nome not in saida.values():
+            saida[round(z, 2)] = nome
+    return saida
+
+
+def _nivel_livre(k: int, usados: set[str]) -> str:
+    """«Nível k», ou o número seguinte que nenhum pavimento tem."""
+    while f"Nível {max(k, 1)}" in usados:
+        k = max(k, 1) + 1
+    usados.add(f"Nível {max(k, 1)}")
+    return f"Nível {max(k, 1)}"
 
 
 def _pavimentos(cotas, nomes: dict, antes=()):
     """(todos os pavimentos, os do arquivo): um por cota ou, na revisão, o que já existia perto dela. Os outros de antes ficam."""
     from estructo.modelo import Pavimento
     if not antes:
-        lista = [Pavimento(nomes.get(round(z, 2)) or ("Topo dos blocos" if k == 0 else f"Nível {k}"), z, round(z - cotas[k - 1], 3) if k else 1.0,
+        usados = set(nomes.values())
+        lista = [Pavimento(nomes.get(round(z, 2)) or ("Topo dos blocos" if k == 0 else _nivel_livre(k, usados)), z, round(z - cotas[k - 1], 3) if k else 1.0,
                            "Fundação" if k == 0 else "Cobertura" if k == len(cotas) - 1 else "Tipo") for k, z in enumerate(cotas)]
         return lista, lista
     todos = [Pavimento(p.nome, p.cota, p.pe_direito, p.tipo, p.repeticoes, p.id) for p in antes]
@@ -858,8 +970,8 @@ def _pavimentos(cotas, nomes: dict, antes=()):
     usados = {p.nome for p in todos}
     for k, z in enumerate(cotas):
         if k not in par:
-            n = next(n for n in range(max(k, 1), len(usados) + len(cotas) + 2) if f"Nível {n}" not in usados)
-            par[k] = Pavimento(f"Nível {n}", z, 3.0, "Tipo")
+            nome = nomes.get(round(z, 2), "")
+            par[k] = Pavimento(nome if nome and nome not in usados else _nivel_livre(k, usados), z, 3.0, "Tipo")
             usados.add(par[k].nome)
             todos.append(par[k])
     todos.sort(key=lambda p: p.cota)

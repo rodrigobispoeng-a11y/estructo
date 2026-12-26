@@ -24,6 +24,7 @@ ENTRA = 0.80                     # m: até onde a ponta de uma barra pode entrar
 INCLINADA = 0.17                 # cosseno: a barra a menos de 10° da face não se apara nela
 FUNDA = 100.0                    # mm: mais que isto atrás da solda é o comprimento da peça, não a parede dela
 MENOR = 0.0005                   # m: trecho de cordão que não conta
+QUINA = 0.5                        # seno do ângulo: acima, o canto é vivo; abaixo, é um pedaço do raio
 FINA = 1.10                      # o contato é a ponta de uma chapa se um lado dele é a espessura dela
 
 
@@ -110,7 +111,7 @@ def inteiros(prismas) -> list:
     for p in sorted(prismas, key=lambda p: (p.id, p.s0)):
         q = saida[-1] if saida else None
         if q is not None and q.id == p.id and q.secao == p.secao and np.allclose(q.R, p.R) and np.allclose(q.local(p.origem), 0.0, atol=1e-4) and \
-                abs(q.s1 - p.s0) <= pa.CONTATO and p.nome:
+                abs(q.s1 - p.s0) <= pa.CONTATO and p.nome and not (p.secao1 or q.secao1):
             saida[-1] = replace(q, s1=p.s1, n1=p.n1)
         else:
             saida.append(p)
@@ -156,12 +157,29 @@ def regioes(a, b) -> list[Regiao]:
     return saida
 
 
+def _cortado(p, k: int, t: float, n: tuple):
+    """A barra encurtada de `t` na ponta `k`, com a normal `n` no corte; na altura variável, com a seção que ela tem ali."""
+    s = p.s0 + t if k == 0 else p.s1 - t
+    ali = {}
+    if p.secao1:
+        x = (s - p.s0) / (p.s1 - p.s0)
+        ali = {"secao" if k == 0 else "secao1": tuple(map(tuple, (np.array(p.secao) * (1 - x) + np.array(p.secao1) * x).tolist()))}
+    return replace(p, s0=s, n0=n, **ali) if k == 0 else replace(p, s1=s, n1=n, **ali)
+
+
+def _meio_da_altura(secao) -> float:
+    v = [c[1] for c in secao]
+    return (min(v) + max(v)) / 2
+
+
 def aparado(p, q):
     """A barra `p` cuja ponta entra na peça `q` (o eixo lançado até o eixo do pilar), cortada na face de `q` em que ela aparece; None se nenhuma
     ponta entra."""
     if not p.nome:
         return None
-    for k, (ponta, X) in enumerate(((p.origem + p.s0 * p.R[:, 0], p.R[:, 0]), (p.origem + p.s1 * p.R[:, 0], -p.R[:, 0]))):
+    meios = (_meio_da_altura(p.secao), _meio_da_altura(p.secao1)) if p.secao1 else (0.0, 0.0)      # o corte da altura variável passa pelo meio dela
+    for k, (s, X) in enumerate(((p.s0, p.R[:, 0]), (p.s1, -p.R[:, 0]))):
+        ponta = p.origem + s * p.R[:, 0] + meios[k] * p.R[:, 2]
         saidas = []
         for f in q.faces if q.nome else q.faces[:2]:           # da chapa, só as faces grandes: na borda dela ninguém se apara
             n = _normal(f)
@@ -173,7 +191,7 @@ def aparado(p, q):
                 saidas.append((t, tuple(float(c) for c in n @ p.R)))
         if saidas:
             t, n = max(saidas)
-            return replace(p, s0=p.s0 + t, n0=n) if k == 0 else replace(p, s1=p.s1 - t, n1=n)
+            return _cortado(p, k, t, n)
     return None
 
 
@@ -218,10 +236,12 @@ def _fundo(prisma, p: np.ndarray, n: np.ndarray) -> float:
 def _curtos(retas, paredes) -> list[bool]:
     """Os lados que são a ponta de uma parede (a borda da mesa, o topo da chapa), onde «dois lados» não solda."""
     n = len(retas)
+    d = [(q - p) / np.linalg.norm(q - p) for p, q in retas]
+    vivo = [abs(_vetorial(d[k - 1], d[k])) > QUINA for k in range(n)]             # no começo do lado; o pedaço do raio entre alma e mesa não tem
     saida = []
     for k, (p, q) in enumerate(retas):
         c = 1000 * float(np.linalg.norm(q - p))
-        saida.append(c < 0.999 * paredes[k] and c <= FINA * min(paredes[k - 1], paredes[(k + 1) % n]))
+        saida.append((vivo[k] or vivo[(k + 1) % n]) and c < 0.999 * paredes[k] and c <= FINA * min(paredes[k - 1], paredes[(k + 1) % n]))
     return saida
 
 
@@ -229,6 +249,25 @@ def _no_encosto(r: Regiao, *pontos) -> bool:
     """Os pontos estão todos na região?"""
     from shapely.geometry import Point
     return all(abs(float((q - r.o) @ r.normal)) < NA_BORDA and r.poligono.distance(Point(float((q - r.o) @ r.x), float((q - r.o) @ r.y))) < NA_BORDA for q in pontos)
+
+
+def _redondo(retas) -> bool:
+    """Muitos lados e nenhum grande: o círculo. O perfil I com os raios também tem muitos, mas as mesas e a alma são grandes."""
+    c = [float(np.linalg.norm(q - p)) for p, q in retas]
+    return len(c) > 12 and max(c) < 2 * sum(c) / len(c)
+
+
+def _no_raio(prisma, *pontos) -> bool:
+    """Os pontos estão todos na mesma linha em que começa o raio (ou o canto vivo) entre a alma e a mesa? Ali a outra peça segue por cima do raio, sem lugar para o filete."""
+    s = np.array(prisma.secao, float)
+    if not prisma.nome or prisma.secao1:
+        return False
+    d = np.roll(s, -1, 0) - s                                                      # o lado que sai de cada vértice
+    antes = np.roll(d, 1, 0)
+    giro = antes[:, 0] * d[:, 1] - antes[:, 1] * d[:, 0]
+    area = float((s[:, 0] * np.roll(s[:, 1], -1) - s[:, 1] * np.roll(s[:, 0], -1)).sum())
+    dentro = s[giro * np.sign(area) < -1e-12]
+    return any(all(float(np.linalg.norm(v - prisma.local(q)[1:])) < NA_BORDA for q in pontos) for v in dentro)
 
 
 def grupos(a, b, lados: str) -> list[Grupo]:
@@ -250,7 +289,7 @@ def grupos(a, b, lados: str) -> list[Grupo]:
         da_chapa |= de_chapa
         estreita = ponta_de_perfil or de_chapa
         curtos = _curtos(retas, finas)
-        fechado = any(p.vazio for p in (a, b)) or len(retas) > 12
+        fechado = any(p.vazio for p in (a, b)) or _redondo(retas)
 
         def cordao(k: int, parede: float, desvio=0.0, r=r, retas=retas, estreita=estreita):
             nonlocal sem_canto
@@ -259,7 +298,8 @@ def grupos(a, b, lados: str) -> list[Grupo]:
             if all(f.exterior.buffer(NA_BORDA).contains(reta) if f.geom_type == "Polygon" else False for f in r.faces):
                 sem_canto += 1
                 return []
-            if any(_no_encosto(x, r.ponto(p), r.ponto(q)) for x in rs if x is not r):       # o canto entre dois encostos (a mesa e a alma)
+            if any(_no_encosto(x, r.ponto(p), r.ponto(q)) for x in rs if x is not r) or \
+                    any(_no_raio(x, r.ponto(p), r.ponto(q)) for x, na_ponta in zip((a, b), r.na_ponta) if not na_ponta):       # entre a mesa e a alma
                 return []
             dentro = r.ponto((p + q) / 2 + 0.001 * _para_dentro(r.poligono, p, q))
             return [Cordao(r.ponto(p + desvio), r.ponto(q + desvio), r.normal, parede, (_fundo(a, dentro, r.normal), _fundo(b, dentro, r.normal)), not estreita)]

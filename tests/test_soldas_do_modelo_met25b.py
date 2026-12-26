@@ -110,13 +110,24 @@ def _face(g, esforcos_lugares):
     return -d[k, 2], abs(d[k, 4])
 
 
+def _raio(d, b, tw, tf, area):
+    """m, o raio entre alma e mesa que fecha a área da tabela: A = 2·b·tf + (d − 2·tf)·tw + (4 − π)·r²."""
+    return math.sqrt((area - 2 * b * tf - (d - 2 * tf) * tw) / (4 - math.pi))
+
+
+R_HP = _raio(0.246, 0.256, 0.0105, 0.0107, 79.6e-4)          # 12,0 mm
+
+
 def _linhas_do_w():
-    """(L, I) dos cordões em todo o contorno do W 310 × 38,7, em m e m³: mesas por fora, por dentro e pontas, e a alma dos dois lados."""
+    """(L, I) dos cordões em todo o contorno do W 310 × 38,7, em m e m³: mesas por fora, por dentro e pontas, a alma dos dois lados e os quatro
+    raios (o quarto de volta de centro em z0: ∫(z0 + r·sen θ)²·r·dθ)."""
     d, b, tw, tf = 0.310, 0.165, 0.0058, 0.0097
+    r = _raio(d, b, tw, tf, 49.7e-4)                         # 9,9 mm
     h = d - 2 * tf
-    dentro = b - tw
-    L = 2 * b + 2 * dentro + 4 * tf + 2 * h
-    inercia = 2 * b * (d / 2) ** 2 + 2 * dentro * (h / 2) ** 2 + 4 * (tf ** 3 / 12 + tf * ((d - tf) / 2) ** 2) + 2 * h ** 3 / 12
+    dentro, alma, z0 = b - tw - 2 * r, h - 2 * r, h / 2 - r
+    L = 2 * b + 2 * dentro + 4 * tf + 2 * alma + 2 * math.pi * r
+    inercia = 2 * b * (d / 2) ** 2 + 2 * dentro * (h / 2) ** 2 + 4 * (tf ** 3 / 12 + tf * ((d - tf) / 2) ** 2) + 2 * alma ** 3 / 12 + \
+        4 * r * (z0 ** 2 * math.pi / 2 + 2 * z0 * r + r ** 2 * math.pi / 4)
     return L, inercia
 
 
@@ -265,6 +276,38 @@ def test_barra_rotulada_nao_passa_momento():
     assert next(c for c in x.conferencias if c.titulo == "Metal da solda").sd == pytest.approx(V / _linhas_do_w()[0], rel=0.02)
 
 
+def test_ponta_do_perfil_com_raios_nao_e_redonda():
+    """MET.33: com os raios, a seção I tem mais de 12 lados. «Dois lados» deixa só as pontas das mesas sem solda, e a de um lado não se lê."""
+    g, b, *_ = _balanco(1.0)
+    s = _soldar(g, g.e.pilares[0].id, b.id, perna=6.0, lados=ps.DOIS_LADOS)
+    [x] = sm.verificar(g.projeto, g.e)
+    assert x.comprimento == pytest.approx(1000 * (_linhas_do_w()[0] - 4 * 0.0097), rel=1e-3)
+    s.lados = ps.UM_LADO
+    assert "borda de uma chapa" in sm.verificar(g.projeto, g.e)[0].motivo
+
+
+def test_barra_de_altura_variavel_soldada_no_pilar():
+    """AS.4: lançada até o eixo do pilar, ela é cortada na face dele, com a altura que tem ali."""
+    from estructo.geometria.pecas_de_aco import PrismaDeAco
+    def ret(b, h):
+        return (-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)
+    p = PrismaDeAco("p", np.zeros(3), np.eye(3), ret(0.10, 0.40), 0.0, 4.0, nome="VS", secao1=ret(0.10, 0.20))
+    q = PrismaDeAco("q", np.array([0.0, 0.0, -2.0]), np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]), ret(0.30, 0.20), 0.0, 4.0, nome="HP")
+    c = cd.aparado(p, q)
+    face = 0.30 / 2                                          # a face do pilar, que tem 30 cm nesta direção
+    assert c.s0 == pytest.approx(face) and np.ptp([v[1] for v in c.secao]) == pytest.approx(0.40 - 0.20 * face / 4.0)
+    assert c.secao1 == p.secao1 and c.s1 == p.s1
+
+
+def test_dupla_cantoneira_conta_a_forca_uma_vez():
+    """As duas cantoneiras são uma barra só no pórtico: as duas são a mesma peça no caminho das forças."""
+    g, b, *_ = _balanco(1.0)
+    b.perfil = next(n for n, p in pf.catalogo().items() if len(pf.contornos(p)) == 2)
+    v = _verificador_falso(g, {})
+    assert len(v.prismas[b.id]) == 2
+    assert {v._no(b.id, k, b.inicio) for k in (0, 1)} == {(b.id, 0, 0)}
+
+
 # --- a tela ---------------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def ligado():
@@ -377,13 +420,14 @@ def _enrijecido(mz: float = 0.0):
 def test_enrijecedor_leva_a_mesa_da_viga():
     g, b, s, altura = _enrijecido()
     feitas = [x for x in _verificador_falso(g, {b.id: ([20.0, 0.0, -50.0], [0.0, 60.0, 0.0])}).todas_as_soldas() if x.solda_id == s.id]
-    # mesa de cima: 60/0,3003 + 20/2 = 209,8 kN, metade em cada chapa; o cordão da mesa tem os dois lados de 110 mm e o da ponta livre de 9,5 mm
-    # (o da alma é o canto); os da alma têm dois lados de `altura`
+    # mesa de cima: 60/0,3003 + 20/2 = 209,8 kN, metade em cada chapa; o cordão da mesa tem os dois lados de 110 mm menos o raio do pilar e o
+    # da ponta livre de 9,5 mm (no raio não há canto); os da alma têm dois lados de `altura` menos os dois raios
     mesa = (60 / 0.3003 + 10.0) / 2
-    assert len(feitas) == 2 and mesa / (2 * altura) < mesa / 0.2295          # governa o da mesa
+    L = 2 * (0.110 - R_HP) + 0.0095
+    assert len(feitas) == 2 and mesa / (2 * (altura - 2 * R_HP)) < mesa / L          # governa o da mesa
     for x in feitas:
         solda = next(c for c in x.conferencias if c.titulo == "Metal da solda")
-        assert solda.sd == pytest.approx(mesa / 0.2295, rel=1e-3)
+        assert solda.sd == pytest.approx(mesa / L, rel=1e-3)
         assert solda.rd == pytest.approx(0.6 * 485 * 6 / math.sqrt(2) / 1.35) and x.situacao == sm.ATENDE and sm.DA_MESA in x.avisos and x.caso == "ELU 1"
 
 

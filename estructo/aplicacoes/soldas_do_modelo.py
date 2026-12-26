@@ -85,6 +85,8 @@ class Verificador:
         p = self.prismas[ident][k]
         if not p.nome:
             return ident, k
+        # as duas cantoneiras são a mesma barra: a força do pórtico é das duas juntas
+        k = next(j for j, x in enumerate(self.prismas[ident]) if abs(x.s0 - p.s0) + abs(x.s1 - p.s1) < 1e-6 and np.allclose(x.origem, p.origem))
         s, L = float(p.local(ponto)[0]) - p.s0, p.s1 - p.s0
         zona = min(max(PERTO_DA_PONTA, pf.perfil(p.nome).h / 1000.0), L / 3)
         return ident, k, 0 if s <= zona else 1 if s >= L - zona else MEIO
@@ -239,6 +241,8 @@ class Verificador:
             if len(no) != 3 or no[2] == MEIO or no[0] == pilar.id:
                 continue
             p = self.prismas[no[0]][no[1]]
+            if p.secao1:                                     # altura variável: a altura das mesas na ponta não é a do catálogo
+                continue
             dela = pf.perfil(p.nome)
             sai = p.R[:, 0] * (1 if no[2] == 0 else -1)
             _s, y, z = pilar.local(p.origem + (p.s0 if no[2] == 0 else p.s1) * p.R[:, 0])

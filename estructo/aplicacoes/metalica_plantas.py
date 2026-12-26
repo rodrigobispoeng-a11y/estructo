@@ -234,8 +234,8 @@ def _aparada(s, poli) -> list:
 
 
 # --- marcas -----------------------------------------------------------------------------------------------------------------
-def marca_ao_longo(f: _Folha, oc: mv.Ocupado, texto: str, a, b, meia: float, altura: float = sd.TEXTO_MM, preferir: float = 0.0) -> None:
-    """A marca paralela à peça, ao lado dela, no lugar mais livre. `a`, `b` e `meia` (largura) em m da folha."""
+def marca_ao_longo(f: _Folha, oc: mv.Ocupado, texto: str, a, b, meia: float, altura: float = sd.TEXTO_MM, preferir: float = 0.0, inteira: bool = False) -> None:
+    """A marca paralela à peça, ao lado dela, no lugar mais livre. `a`, `b` e `meia` (largura) em m da folha. `inteira`: nenhum outro texto passa entre as letras dela."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     n = float(np.linalg.norm(b - a))
     if n < 1e-6:
@@ -260,7 +260,7 @@ def marca_ao_longo(f: _Folha, oc: mv.Ocupado, texto: str, a, b, meia: float, alt
                     melhor = (v, c)
     _v, c = melhor
     f.texto(N_MARCA, texto, tuple(c), altura_mm=altura, angulo=math.atan2(d[1], d[0]))
-    for s in np.linspace(-0.5, 0.5, 5):
+    for s in np.linspace(-0.5, 0.5, max(5, round(w / (altura * f.mm))) if inteira else 5):
         m = c + d * w * s
         r = 0.55 * altura * f.mm
         oc.caixa(m[0] - r, m[1] - r, m[0] + r, m[1] + r)

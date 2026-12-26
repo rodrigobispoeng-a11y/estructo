@@ -24,6 +24,7 @@ from estructo.aplicacoes.metalica_folha import (
     N_QUADRO,
     _Folha,
     _largura,
+    _mm,
     _tracejar,
 )
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
@@ -486,6 +487,26 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
+def vao_na_planta(f: _Folha, oc: Ocupado, nivel: int, nivel_do_texto: int, nome: str, pontas) -> str:
+    """As diagonais do vão (`pontas`: a–b e c–d, na folha) e, no meio, o nome e as medidas. Devolve o texto quando ele não cabe ali."""
+    a, b, c, d = (np.asarray(p, float) for p in pontas)
+    m, (largo, alto) = (a + b) / 2, abs(b - a)
+    linhas = [nome, f"{_mm(1000 * largo)} × {_mm(1000 * alto)}"]
+    w, h = max(_largura(t, sd.TEXTO_MM) for t in linhas) * f.mm / 2 + 0.5 * f.mm, 4.0 * f.mm
+    cabe = w < 0.48 * largo and h < 0.45 * alto
+    for p, r in ((a, b), (c, d)):                            # interrompidas em volta do texto
+        meia = (r - p) / 2
+        u = min(w / abs(meia[0]), h / abs(meia[1])) if cabe else 0.0
+        for ponta, lado in ((p, -1.0), (r, 1.0)):
+            f.prim(nivel, "Linha", [tuple(ponta), tuple(m + lado * u * meia)])
+    oc.caixa(*np.minimum(a, b), *np.maximum(a, b))
+    if not cabe:
+        return " ".join(linhas)
+    for k, t in enumerate(linhas):
+        f.texto(nivel_do_texto, t, (m[0], m[1] + (1.9 - 3.8 * k) * f.mm))
+    return ""
+
+
 def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, para_dentro: bool = False) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o

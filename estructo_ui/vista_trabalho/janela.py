@@ -349,6 +349,17 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                 item.setData(0, PAPEL, c)
                 pai.addChild(item)
             pai.setExpanded(True)
+        if vaos := [c for c in self.edificio.conjuntos_metalicos if c.tipo == cj.VAZAR]:       # AS.9s: o vão sem barra não se escolhe no desenho
+            pai = QTreeWidgetItem(["Vãos no piso"])
+            pai.setFlags(Qt.ItemFlag.ItemIsEnabled)
+            self.arvore.addTopLevelItem(pai)
+            for c in vaos:
+                item = QTreeWidgetItem([c.nome])
+                item.setIcon(0, icone(mc.DESENHOS[c.tipo]))
+                item.setToolTip(0, "Abre os valores desta macro")
+                item.setData(0, PAPEL, c)
+                pai.addChild(item)
+            pai.setExpanded(True)
         if atual is not None:
             self.vista = atual
         elif self.vista is not None and self.vista.grupo != vt.PLANTA and self.vistas:
@@ -375,10 +386,10 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self._mostrar(enquadrar=True)
 
     def _mostrar(self, enquadrar: bool = False) -> None:
-        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA, cj.ABRIR)
+        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA, cj.ABRIR, cj.VAZAR)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
-                                                                b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA, bm.BARROTE)}
+                                                                b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA, bm.BARROTE, bm.REQUADRO)}
         self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
         self._reler_ligacao()
         if self.em_3d:
@@ -513,6 +524,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         try:
             if conjunto.tipo in cj.SEM_BARRAS:
                 return self._linhas_das_chapas(fc.paginar(self.edificio, conjunto))[0]
+            if conjunto.tipo == cj.VAZAR:
+                return self._linhas_do_vao(conjunto, [(b.inicio, b.fim) for b in self._barras_de(conjunto)])
             return [(b.inicio, b.fim) for b in self._barras_de(conjunto)]
         except cj.ConjuntoInvalido:
             return []
@@ -528,6 +541,11 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             if max(distancias) - min(distancias) > 0.01 or abs(distancias[0]) <= PERTO_DA_VISTA:
                 no_plano += lados
         return no_plano, linhas
+
+    @staticmethod
+    def _linhas_do_vao(conjunto, barras) -> list:
+        from estructo.modelo import aberturas_piso as ap
+        return [*barras, *(lado for _r, _n, q in ap.cantos(conjunto) for lado in (*zip(q, [*q[1:], q[0]]), (q[0], q[2]), (q[1], q[3])))]
 
     def _atualizar_previa(self) -> None:
         """O que o painel vai criar ou como a macro vai ficar, com a conta de barras e a massa."""
@@ -549,7 +567,11 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
                               + (f" Concreto: {formatar_numero(chapas.concreto, 1)} m³." if chapas.concreto else "")
                               + "".join(f"\n{a}" for a in chapas.avisos))
                 else:
-                    resumo = f"{len(barras)} barra{'' if len(barras) == 1 else 's'}, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
+                    if tipo == cj.VAZAR:                     # AS.9s: também o contorno do vão, que pode não ter barra
+                        from estructo.modelo import aberturas_piso as ap
+                        previa, todas, resumo = self._linhas_do_vao(conjunto, previa), None, ap.resumo(self.edificio, conjunto)
+                    else:
+                        resumo = f"{len(barras)} barra{'' if len(barras) == 1 else 's'}, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
         self.painel.resumo.setText(resumo)
@@ -570,6 +592,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if not self.executor(dif):
             self.avisar(self.recusa() or "Não feito: o modelo recusou.")
             return False
+        sem_carga = [e.objeto.nome for e in dif.apagados if e.tipo == "BarraMetalica" and conjunto.tipo == cj.VAZAR and (e.objeto.carga_permanente or e.objeto.carga_variavel)]
         self.painel.guardados[conjunto.tipo] = self.painel.valores()
         self.tipo_da_macro = ""
         self.quadro.definir_ferramenta(qd.SELECIONAR)      # criada, a macro fica escolhida para ajustar
@@ -577,6 +600,10 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.rotulo_instrucao.setText(INSTRUCAO[qd.SELECIONAR])
         self.recarregar()
         self._mostrar_macro(next(c for c in self.edificio.conjuntos_metalicos if c.id == conjunto.id), escolher=True)
+        if conjunto.tipo == cj.VAZAR:
+            self.avisar(f"{conjunto.nome}: {self.painel.resumo.text().partition(chr(10))[0]}"
+                        + (f" Saíram com a carga posta à mão: {', '.join(sem_carga)}." if sem_carga else ""))
+            return True
         self.avisar(f"{conjunto.nome}: " + (f"{len(self.macro.barras)} barras." if conjunto.tipo not in cj.SEM_BARRAS
                                             else f"{len(fc.paginar(self.edificio, self.macro).chapas)} chapas."))
         return True

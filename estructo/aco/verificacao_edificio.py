@@ -35,7 +35,7 @@ from estructo.analitico import vento, vento_cobertura, vento_paredes
 from estructo.cargas.somatorios import peso_especifico
 from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_TELHA, SIM, TELHA_COM_ANEXO_F
 from estructo.fundacoes.blocos import cargas as cb
-from estructo.modelo import aberturas_cobertura
+from estructo.modelo import aberturas_cobertura, aberturas_piso
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
@@ -939,7 +939,7 @@ class Verificador:
                         vento_paredes.sem_vento(edificio, motivo="o vento está desligado no pórtico"))
         if vento.ligado(projeto, edificio) and vento_paredes.ligado(edificio):
             self.avisos += vento_paredes.Paredes(edificio, snap).avisos
-        self.avisos += [*atravessadas(edificio), *aberturas_cobertura.avisos(edificio)]
+        self.avisos += [*atravessadas(edificio), *aberturas_cobertura.avisos(edificio), *aberturas_piso.avisos(edificio)]
         if self._juncoes.emendadas:
             nomes = sorted(set(self._juncoes.emendadas))
             self.avisos.append(f"Barras emendadas em linha, sem nada que segure o nó da emenda: {', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}. "

@@ -15,10 +15,11 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Barrote")
-CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE = FUNCOES[-6:]       # AS.9d: o barrote vai de terça a terça, ao lado do vão da cobertura
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Barrote", "Requadro de piso")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE = FUNCOES[-7:-1]       # AS.9d: o barrote vai de terça a terça, ao lado do vão da cobertura
+REQUADRO = FUNCOES[-1]                        # AS.9s: as barras em volta do vão do piso, com a face de cima na das vigas
 FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE, REQUADRO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
@@ -242,6 +243,14 @@ def _levar(b: BarraMetalica, inicio, fim, sinal: float) -> tuple[Ponto3, Ponto3]
     x = [(q - p) / n for p, q in zip(inicio, fim)] if n > 0.0 else [0.0] * 3
     return (tuple(p + sinal * (e - b.ponta_inicio * c) for p, e, c in zip(inicio, d, x)),
             tuple(p + sinal * (e + b.ponta_fim * c) for p, e, c in zip(fim, d, x)))
+
+
+def manter_a_face_de_cima(b: BarraMetalica, perfil_de_antes: str) -> None:
+    """Desce ou sobe o eixo da barra deitada para o perfil dela ficar com o topo onde estava o de antes."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    if {b.perfil, perfil_de_antes} <= set(catalogo()):
+        dz = (catalogo()[perfil_de_antes].h - catalogo()[b.perfil].h) / 2000
+        b.inicio, b.fim = ((*p[:2], p[2] + dz) for p in (b.inicio, b.fim))
 
 
 def posicao_de(b: BarraMetalica) -> tuple:

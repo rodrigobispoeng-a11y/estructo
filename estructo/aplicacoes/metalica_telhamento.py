@@ -10,6 +10,7 @@ from itertools import groupby, pairwise
 
 import numpy as np
 
+from estructo.aplicacoes import metalica_plantas as mp
 from estructo.aplicacoes import metalica_telha_detalhes as mt
 from estructo.aplicacoes import metalica_vistas as mv
 from estructo.aplicacoes import sapata_desenho as sd
@@ -21,8 +22,8 @@ from estructo.aplicacoes.metalica_folha import (
     LIGACOES,
     MONTAGEM,
     N_CHAPA,
-    N_FURO,
     N_COTA,
+    N_FURO,
     N_MARCA,
     N_OCULTA,
     N_QUADRO,
@@ -43,11 +44,12 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import arremates_fechamento as ar
-from estructo.modelo import calhas
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import calhas
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo.elementos import DesenhoPlanta
 
@@ -239,6 +241,13 @@ def paginacao(o, v: Vista, tabela, ordem: int):
         if not v.em_pe and face.inclinacao < 1.0:
             _caimento(f, oc, v, k, face)
     soltas = [s for k, face in faces for s in _marcas_das_chapas(f, oc, v, k, face, chapas[k])]
+    requadros = set()
+    for k, face in faces:                                    # AS.9s: o requadro dos vãos da área; o perfil vai nas notas
+        for a in (*face.travessas, *face.barrotes) if d.macro.tipo == cj.AREA else ():
+            de_pe = a in face.barrotes
+            peca, qa = a.peca(o.edificio)[0], (lambda t, s, k=k, de_pe=de_pe: v.q(k, s, t) if de_pe else v.q(k, t, s))
+            requadros.add(peca.perfil)
+            mp.marca_ao_longo(f, oc, a.nome, qa(a.t0, a.s), qa(a.t1, a.s), pf.perfil(peca.perfil).b / 2000)
     for marca, alvo in soltas:
         mv.chamada_livre(f, oc, [marca], alvo)
     for marca, alvo, fora in dos_arremates:
@@ -248,7 +257,7 @@ def paginacao(o, v: Vista, tabela, ordem: int):
     _hachurar_translucidas(f, oc, v, chapas)
     bx0, by0, bx1, _by1 = f.caixa()
     mv.titulo(f, v.titulo, (bx0, by0 - 6.0 * f.mm))
-    _quadros(f, v, [c for k in v.faces for c in chapas[k]], tabela, bx1 + 12.0 * f.mm, caixa[3] + 16.0 * f.mm)
+    _quadros(f, v, [c for k in v.faces for c in chapas[k]], tabela, bx1 + 12.0 * f.mm, caixa[3] + 16.0 * f.mm, sorted(requadros))
     return _documento(f, v.nome, MONTAGEM, ordem)
 
 
@@ -280,7 +289,8 @@ def _apoios(f: _Folha, oc: mv.Ocupado, edificio, v: Vista) -> None:
     retas = []
     if d.macro.tipo == cj.AREA:
         for k in v.faces:
-            retas += [(v.q(k, a.t0, a.s), v.q(k, a.t1, a.s)) for a in d.p.faces[k].donos]
+            face = d.p.faces[k]
+            retas += [(v.q(k, a.t0, a.s), v.q(k, a.t1, a.s)) for a in (*face.donos, *face.travessas)] + [(v.q(k, a.s, a.t0), v.q(k, a.s, a.t1)) for a in face.barrotes]
     else:
         macros = fc.macros_com_peso(edificio, d.macro)
         deles = {m.id for m in macros}
@@ -477,8 +487,13 @@ def _livre_na_chapa(c, t: float) -> tuple[float, float]:
 def _vaos(f: _Folha, oc: mv.Ocupado, v: Vista, k: int, face) -> list[tuple]:
     """As portas e janelas: as diagonais e a medida no meio. Devolve [(medida, onde a chamada chega)] das que não couberam ali."""
     soltas = []
-    for x0, x1, z0, z1, _no_pe in face.vaos:
+    nomes = [x.nome for x in face.domos] if v.d.macro.tipo == cj.AREA else []
+    for i, (x0, x1, z0, z1, *_no_pe) in enumerate(face.vaos):
         a, b, c, d = (v.q(k, x, z) for x, z in ((x0, z0), (x1, z1), (x0, z1), (x1, z0)))
+        if nomes:                                            # AS.9s: a planta da área é a da laje, com as medidas como estão na folha
+            if texto := mv.vao_na_planta(f, oc, N_OCULTA, N_QUADRO, nomes[i], (a, b, c, d)):
+                soltas.append((texto, tuple(np.add(a, b) / 2)))
+            continue
         texto = f"VÃO {_mm(1000 * (x1 - x0))} × {_mm(1000 * (z1 - z0))}"
         w, alto = _largura(texto, sd.TEXTO_MM) * f.mm, abs(b[1] - a[1])
         m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
@@ -606,7 +621,7 @@ def _linhas_das_chapas(d: DaMacro, chapas, translucidas: bool = False) -> tuple[
     return linhas, total
 
 
-def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
+def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float, requadros=()) -> None:
     d, mm = v.d, f.mm
     linhas, total = _linhas_das_chapas(d, chapas)
     _d, y = tabela(f, x0, y, f"{'PAINÉIS' if d.p.produto.linha not in (pr.TELHA, pr.TERMICA) else 'TELHAS'} - {mt.caixa_alta(d)}", COLUNAS, linhas,
@@ -634,14 +649,14 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     if n:
         linhas.append(["Telha translúcida", f"{_dec(100 * sum(c.area for c in chapas if c.translucida) / sum(c.area for c in chapas), 0)} % da área"])
     _d, y = tabela(f, x0, y - 9.0 * mm, "RESUMO", (("ITEM", 52), ("VALOR", 30)), linhas)
-    escrever_notas(f, _notas(v), x0, y - 8.0 * mm)
+    escrever_notas(f, _notas(v, requadros), x0, y - 8.0 * mm)
 
 
 def _fiadas(d: DaMacro, faces) -> int:
     return max((c.fiada for c in d.p.chapas if c.face in faces), default=0) + 1
 
 
-def _notas(v: Vista) -> list[str]:
+def _notas(v: Vista, requadros=()) -> list[str]:
     d = v.d
     recortadas = any(fc.corte_da(c) == "Recortada" for c in d.p.chapas if c.face in v.faces)
     return ["Conferir na obra os apoios e os vãos antes de cortar as chapas.",
@@ -649,6 +664,7 @@ def _notas(v: Vista) -> list[str]:
             *(["Medidas ao longo das telhas na inclinação da água, não em planta."] if not v.em_pe and (d.macro.tipo == cj.COBRIR or any(abs(d.p.faces[k].t[2]) > 1e-6 for k in v.faces)) else []),
             *(["Telha translúcida: não pisar nela, trabalhar sobre passarela apoiada nas terças; furo 2 mm maior que o parafuso e a 5 cm ou mais da borda."]
               if any(c.translucida for c in d.p.chapas if c.face in v.faces) else []),
+            *([f"Requadro dos vãos: {', '.join(requadros)}. O painel apoia-se e fixa-se nele. A ligação das barras não foi dimensionada."] if requadros else []),
             *([f"As chapas recortadas estão no desenho {RECORTADAS} - {d.nome}."] if recortadas else []),
             *(["Os cortes marcados estão nos detalhes do telhamento."] if any(x.face in v.faces for x in d.cortes) else []),
             *([d.p.faces[k].calha.nota() for k in v.faces if d.p.faces[k].calha][:1]),

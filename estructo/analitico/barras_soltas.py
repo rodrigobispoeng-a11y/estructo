@@ -28,6 +28,7 @@ SEM_CRUZAR = bm.PASSAM
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
 CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, bm.OMBREIRA, "Barra", "Terça")
 FOLGA = 0.02                 # m: pontos a até isto são o mesmo nó
+NO_TOPO = 0.05                       # m, entre as faces de cima do requadro do piso e da viga
 CURTA = 0.05                 # m: não se parte viga nem barra a menos disto da ponta
 _ROTULA = (False, False, False, False, True, True)
 _LIVRE = (False,) * 6
@@ -83,7 +84,7 @@ class BarrasSoltas:
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
         self.guardados = [n for n in sorted(gerador.ed.nos_metalicos, key=ordem_estavel) if n.conta_na_analise]       # MET.20g
         self.no_no_pilar: dict[str, tuple[str, float]] = {}
-        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa → (viga de alma cheia, abscissa)
+        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa ou do requadro → (a barra em que chega, abscissa)
 
     def _corte(self, barra, s: float) -> float:
         """A abscissa do nó da barra em `s`: a de um que já existe ali perto ou uma nova."""
@@ -158,6 +159,28 @@ class BarrasSoltas:
             if perto:
                 _d, k, x = min(perto)
                 self.na_mesa[(m.id, s)] = (cheias[k][0], self._corte(cheias[k][0], x))
+        self._do_requadro()
+
+    def _do_requadro(self) -> None:
+        """AS.9s: o requadro do piso tem a face de cima na da viga em que chega, e não o eixo: braço rígido na altura."""
+        from estructo.modelo.perfis_metalicos import perfil
+        for m in self.barras:
+            if m.funcao != bm.REQUADRO:
+                continue
+            for ponta, s in ((m.inicio, 0.0), (m.fim, m.comprimento)):
+                perto = []
+                for k, b in enumerate(self.barras):
+                    if b is m or b.funcao in bm.PASSAM:
+                        continue
+                    q = _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))
+                    if b.funcao == bm.REQUADRO and min(math.dist(q, b.inicio), math.dist(q, b.fim)) <= FOLGA:
+                        continue                             # a ponta do requadro do vão do outro lado da viga: cada uma se liga à viga
+                    meia, minha = (perfil(y.perfil).h / 2000 for y in (b, m))
+                    if math.dist(ponta[:2], q[:2]) <= FOLGA and (abs(ponta[2] - q[2]) <= meia + FOLGA or abs(ponta[2] + minha - q[2] - meia) <= NO_TOPO):
+                        perto.append((math.dist(ponta, q), k, x))
+                if perto and min(perto)[0] > FOLGA:          # mais perto que isto, já é o mesmo nó
+                    _d, k, x = min(perto)
+                    self.na_mesa[(m.id, s)] = (self.barras[k], self._corte(self.barras[k], x))
 
     def _no_pilar(self, b, pilar, prismas) -> None:
         cruza = b.funcao not in bm.NAO_CRUZAM or b.funcao == bm.LONGARINA
@@ -353,7 +376,11 @@ class BarrasSoltas:
         pilar = self.no_pilar.get((b.id, s))
         if pilar is not None and pilar in g._nos_pilar_escada:
             return g._nos_pilar_escada[pilar]
-        na_viga = self._no_da_viga(p)
+        if b.funcao == bm.REQUADRO:                          # AS.9s: o perfil mais alto que a viga encosta nela pela face de cima, não pelo eixo
+            from estructo.modelo.perfis_metalicos import perfil
+            na_viga = self._no_da_viga((*p[:2], p[2] + perfil(b.perfil).h / 2000))
+        else:
+            na_viga = self._no_da_viga(p)
         if na_viga is not None:
             return na_viga
         perto = min(self.livres, key=lambda n: math.dist(g.xyz(n), p), default=None)

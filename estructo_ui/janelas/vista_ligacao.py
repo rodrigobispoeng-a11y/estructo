@@ -120,7 +120,8 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         saida.append(Corpo(PERFIS if p.grupo == lm.PERFIL else CHAPAS, p.nome, np.concatenate([x + h, x - h]),
                            np.concatenate([inv, inv[:, ::-1] + n, np.column_stack([borda, borda[:, ::-1] + n])]),
                            np.concatenate([borda, borda + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
-        c3.arredondar(saida[-1], i, encontros, g, nos, d)
+        c3.afinar(saida[-1], i, encontros, g, nos, d, n, r)
+        c3.arredondar(saida[-1], i, encontros, g, nos, d, n)
     vazio = np.zeros((0, 2), int)
     for b in g.parafusos:
         cabeca, porca = pontas[b.nome] if pontas is not None else lm.pontas_do_parafuso(g, b)

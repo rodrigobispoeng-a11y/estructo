@@ -251,9 +251,9 @@ def test_contraventamento_vertical_cabe_entre_os_pilares(obra):
 
 def test_furos_da_ponta(obra):
     """Dois parafusos de 3/4" (19,05 mm): passo 3·d = 57,2, em múltiplo de 5 mm, 60; borda mínima da NBR 8800:2024, 6.3.11.1, 1,25·d = 24 na aba
-    de 63,5 mm, com o furo no meio dela. E o do cruzamento, no meio do vão: (2,5; 3,0) m no X dos pilares e (3,0; 2,5) m em planta no da cobertura."""
+    de 63,5 mm, com o furo no meio dela. E o do cruzamento, no meio do vão: (2,5; 2,95) m no X dos pilares, que sobe até o eixo da W 200, a 5,90 m, e (3,0; 2,5) m em planta no da cobertura."""
     _p, _e, f = obra
-    for nome, eixos, meio in (("CV1", (0, 1), (3000, 2500)), ("CV2", (1, 2), (2500, 3000))):
+    for nome, eixos, meio in (("CV1", (0, 1), (3000, 2500)), ("CV2", (1, 2), (2500, 2950))):
         c = _marca(f, nome).peca
         s = sorted(x.s for x in c.furos)
         assert len(s) == 5 and s[1] - s[0] == pytest.approx(60) and s[4] - s[3] == pytest.approx(60)
@@ -299,7 +299,7 @@ def test_calco_no_cruzamento_do_x(obra):
     ts = mn.tipos(ns)
     assert sorted((t.quantidade, t.espelhados) for t in ts) == [(2, 0), (4, 2)]
     # no X entre os pilares, as faces das duas cantoneiras encostam nas do calço, uma de cada lado
-    no = next(n for n in ns if abs(n.ponto[2] - 3000) < 1)
+    no = next(n for n in ns if abs(n.ponto[2] - 2950) < 1)
     c = no.chapas[0]
     assert c.caixa[1][0] - c.caixa[0][0] == pytest.approx(9.5, abs=0.03)
     faixas = sorted((float(q.caixa[0][0]), float(q.caixa[1][0])) for q in no.vigas)

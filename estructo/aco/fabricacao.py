@@ -41,8 +41,8 @@ RETO = math.radians(1.0)        # a viga que chega ao pilar ou à viga fora do e
 PERTO = 0.03                    # m
 DENSIDADE = 7850e-9             # kg/mm³
 POLEGADA = 25.4
-SEM_RESISTENCIA = ("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência: confira na calculadora «Ligação metálica» "
-                   "antes de fabricar.")
+SEM_RESISTENCIA = ("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência, salvo as chapas de nó dos contraventamentos, no processamento "
+                   "global: confira na calculadora «Ligação metálica» antes de fabricar.")
 
 
 # --- o que se fabrica -------------------------------------------------------------------------------------------------
@@ -993,6 +993,9 @@ class _Montador:
         for motivo, nomes in por_motivo.items():
             quais = ", ".join(sorted(nomes)[:6]) + (f" e mais {len(nomes) - 6}" if len(nomes) > 6 else "")
             self.f.avisos.append(f"sem a chapa de nó típica, com a ponta no eixo do nó: {quais} ({motivo}).")
+        if so_no_pilar := sorted(set(self.tipicos.sem_viga)) if self.tipicos is not None else []:
+            self.f.avisos.append("chapa de nó soldada só no pilar, por não caber na viga do nó: " + ", ".join(so_no_pilar[:6])
+                                 + (f" e mais {len(so_no_pilar) - 6}" if len(so_no_pilar) > 6 else "") + ". Confira se ela não bate na viga.")
         if cruzam := sorted(set(self.tipicos.sem_cruzamento)) if self.tipicos is not None else []:
             self.f.avisos.append("barras que se cruzam, com o cruzamento a detalhar à parte: " + ", ".join(cruzam[:6])
                                  + (f" e mais {len(cruzam) - 6}" if len(cruzam) > 6 else "") + ".")
@@ -1132,10 +1135,15 @@ def das_trelicas(edificio) -> list[tuple]:
     return saida
 
 
-def fabricacao(edificio, criterios=()) -> Fabricacao:
+def nos_da_fabricacao(edificio, criterios=()):
+    """O edifício com as chapas de nó típicas (`nos_tipicos.Tipicos`)."""
     from estructo.aco import nos_tipicos as nt
+    return nt.completar(edificio, regras(edificio, criterios), frozenset(px.exatas(edificio)[0]) if edificio.barras_metalicas else frozenset(),
+                        [[b for _k, b in barras] for _n, _t, barras in das_trelicas(edificio)])
+
+
+def fabricacao(edificio, criterios=()) -> Fabricacao:
     from estructo.geometria.pecas_de_aco import lendo
-    tipicos = nt.completar(edificio, regras(edificio, criterios), frozenset(px.exatas(edificio)[0]) if edificio.barras_metalicas else frozenset(),
-                           [[b for _k, b in barras] for _n, _t, barras in das_trelicas(edificio)])
+    tipicos = nos_da_fabricacao(edificio, criterios)
     with lendo(tipicos.edificio):
         return _Montador(tipicos.edificio, criterios, tipicos).montar()

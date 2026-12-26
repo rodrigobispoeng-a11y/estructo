@@ -320,10 +320,12 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
     barras = []
     for v in n.vigas:
         d, bs = _para_fora(n, v), n.dos(v)
-        longe = max(float((b.p - n.ponto) @ d) for b in bs) + BARRA_ALEM
+        # o ponto de trabalho de cada barra: a que chega por baixo da viga vai ao eixo dela, a de cima ao topo (D-3403)
+        dela = mc.no_eixo_do_apoio(n.apoio, v, np.mean([b.meio for b in bs], 0), bs[0].d) if len(n.vigas) > 1 else n.ponto
+        longe = max(float((b.p - dela) @ d) for b in bs) + BARRA_ALEM
         perfil = [c for c in v.corpos if c.tipo == pd.PERFIL]
-        corpos += cortado(perfil, [(n.ponto + longe * d, -d)])
-        barras.append((v, d, bs, longe, perfil))
+        corpos += cortado(perfil, [(dela + longe * d, -d)])
+        barras.append((v, d, bs, longe, perfil, dela))
     # a chapa que passa por trás da aba da barra fica tracejada
     _linhas(f, oc, corpos, n, x, y, ocultas=lambda c: c.tipo == pd.CHAPA)
     _parafusos_da_vista(f, n, n.parafusos, x, y)
@@ -340,26 +342,27 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
     pontas = tuple(k * (min(ate[0], 0.0) - 40)), tuple(k * (max(ate[1], 0.0) + 40))
     mv.reta_tracejada(f, mv.N_EIXO, *pontas, mv.EIXO_LONGO)
     oc.reta(f.p(pontas[0]), f.p(pontas[1]))
-    for v, d, bs, longe, perfil in barras:
+    for v, d, bs, longe, perfil, dela in barras:
+        c0 = np.array([(dela - n.ponto) @ x, (dela - n.ponto) @ y])
         e = np.array([d @ x, d @ y])
         g = np.array([-e[1], e[0]])
-        q = np.vstack([fa for c in perfil for fa in c.faces]) - n.ponto
+        q = np.vstack([fa for c in perfil for fa in c.faces]) - dela
         w = [float(p @ x * g[0] + p @ y * g[1]) for p in q]
         inicio = min(float(p @ d) for p in q)
-        _quebra(f, oc, e * longe + g * min(w), e * longe + g * max(w))
-        mv.reta_tracejada(f, mv.N_EIXO, (0.0, 0.0), tuple(e * (longe + 40)), mv.EIXO_LONGO)
+        _quebra(f, oc, c0 + e * longe + g * min(w), c0 + e * longe + g * max(w))
+        mv.reta_tracejada(f, mv.N_EIXO, tuple(c0), tuple(c0 + e * (longe + 40)), mv.EIXO_LONGO)
         lado = _lado_livre(e, barras, x, y)
         borda = max(w) if lado > 0 else -min(w)
-        furos = sorted(float((b.p - n.ponto) @ d) for b in bs)
+        furos = sorted(float((b.p - dela) @ d) for b in bs)
         marcos = [0.0, inicio, *furos]
-        base = g * lado * (borda + 7.0 * f.mm * 1000)
+        base = c0 + g * lado * (borda + 7.0 * f.mm * 1000)
         for p, q_ in zip(marcos, marcos[1:]):
             if q_ - p > 1.0:
-                f.cota(f.p(e * p + g * lado * borda), f.p(e * q_ + g * lado * borda), tuple(g * lado), 7.0 * f.mm, 0.0, texto=f"{q_ - p:.0f}")
+                f.cota(f.p(c0 + e * p + g * lado * borda), f.p(c0 + e * q_ + g * lado * borda), tuple(g * lado), 7.0 * f.mm, 0.0, texto=f"{q_ - p:.0f}")
         oc.caixa(*_caixa(f, [base, base + e * furos[-1], base + g * lado * 3.0 * f.mm * 1000]))
-        alvo = e * (longe - 0.35 * BARRA_ALEM) - g * lado * (-min(w) if lado > 0 else max(w))
+        alvo = c0 + e * (longe - 0.35 * BARRA_ALEM) - g * lado * (-min(w) if lado > 0 else max(w))
         chamadas.append((["CONTRAVENTAMENTO", v.perfil], alvo, e * 0.5 - g * lado))
-        b = max(bs, key=lambda b: float((b.p - n.ponto) @ d))
+        b = max(bs, key=lambda b: float((b.p - dela) @ d))
         q = b.p - n.ponto
         chamadas.append((_textos(bs), np.array([q @ x, q @ y]) - g * lado * 0.7 * b.ø, -g * lado - e * 0.4))
     for c in chapas:

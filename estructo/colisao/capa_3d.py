@@ -61,10 +61,11 @@ def _pecas(capa, centro: float, zero: float, junta: float) -> list[dict]:
         if apoio is None:
             so_no_vao |= {f"N{marca}:superior:{len(saida) + k}" for k in range(b.qtd)}
         canto = largura / 2 - borda - r                                 # o eixo dela encostada na perna do estribo
+        # o corte espaça as barras pela mais grossa do apoio: a mais fina do canto fica até a meia diferença dos ø para dentro dele
+        sobra = (max((phi for *_q, phi, _n in apoio.posicoes), default=b.phi) - b.phi) / 2000.0 if apoio is not None and dentro else 0.0
         for u, z, da_camada_de_cima in lugares:
-            # o corte espaça as barras pela mais grossa do apoio: a mais fina do canto fica até alguns milímetros dentro dele
-            lado = 0.0 if abs(u) < canto - max(entra, 0.001) else -math.copysign(1.0, u)
-            if lado:
+            lado = 0.0 if abs(u) < canto - sobra - 0.001 else -math.copysign(1.0, u)
+            if lado and dentro:
                 u = -lado * (canto - entra)
             if da_camada_de_cima:
                 z = (ent.h - borda - r if lado and dentro else z) - entra

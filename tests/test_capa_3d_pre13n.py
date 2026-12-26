@@ -78,6 +78,16 @@ def test_a_barra_fina_do_canto_assenta_na_dobra_com_outra_mais_grossa_no_apoio(v
     assert all(z == pytest.approx(65.0 - 5.107, abs=2e-3) for _y, z in de_canto)
 
 
+def test_a_barra_de_canto_bem_mais_fina_que_a_do_apoio():
+    """ø12,5 com ø25 no mesmo apoio e estribo ø10 (pino de 3 cm): o corte a deixa a 6,25 mm do canto. 2,5 + 1,0 + 0,625 = 4,125 cm das faces,
+    mais (1,5 − 0,625)·(1 − 1/√2) = 0,256, 4,381."""
+    d = _capas(detalhar.gerar(*_engastada(xs=(0.0, 9.0, 11.0, 18.0), q=20.0), ("vigas",))[0])[0].aplicacao["modelo_3d"]
+    no_meio = [b for b in d["barras"] if any(min(p[0] for p in b["pontos"]) < s < max(p[0] for p in b["pontos"]) for s in (878.0, 1078.0))]
+    assert {12.5, 25.0} <= {b["phi"] for b in no_meio}
+    finas = [b["pontos"][1][1:] for b in no_meio if b["phi"] == 12.5 and not 8.0 < b["pontos"][1][1] < 22.0]
+    assert finas and all((min(y, 30.0 - y), 65.0 - z) == pytest.approx((4.381, 4.381), abs=2e-3) for y, z in finas)
+
+
 def test_as_barras_da_capa_so_encostam_na_dobra_dos_estribos(vaos_7_3_7_7):
     """Até 1 mm é o encosto (D-3706). Antes, a ø12,5 entrava 3,9 mm em três estribos da ponta da primeira peça."""
     pecas = [doc for doc in vaos_7_3_7_7 if (doc.aplicacao or {}).get("tipo") == "viga_peca"]

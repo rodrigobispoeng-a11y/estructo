@@ -213,7 +213,6 @@ def ponta_da_mesa(fx: float, fy: float, my: float, s: SecaoAco, aco: Aco, alto: 
         ba.Passo("altura", alto, "mm")))
 
 
-
 # --- solda da travessa ------------------------------------------------------------------------------------------------
 def grupo_de_filetes(titulo: str, linhas, forca, momento, perna: float, fw: float) -> Conferencia:
     """Filetes num plano, tratados como linhas elásticas: `linhas` = [((y, z), (y, z))] em mm, `forca` = (x, y, z) em kN e `momento` em kN·m no centro delas, x para fora do

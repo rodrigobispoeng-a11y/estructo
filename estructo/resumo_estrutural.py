@@ -610,14 +610,14 @@ def _els(ctx, c) -> str:
         def razao(h, d):
             return f"H/{h / abs(d):.0f}" if abs(d) > 1e-9 else "—"
         linhas = [["Topo do edifício", f"({razao(v.htot, v.topo)}) {n(abs(v.topo) * 100, 2)}", escape(topo.caso),
-                   f"(H/1700) {n(v.limite_topo * 100, 2)}", _situacao(v.ok_topo)]]
+                   f"(H/{v.limites.topo:.0f}) {n(v.limite_topo * 100, 2)}", _situacao(v.ok_topo)]]
         falhou = not v.ok_topo
         hi = None
         if pisos_:
             caso, p = max(pisos_, key=lambda x: abs(x[1].relativo) / x[1].limite)
             hi = p.altura
             linhas.append(["Entre pisos", f"({razao(p.altura, p.relativo).replace('H/', 'Hi/')}) "
-                           f"{n(abs(p.relativo) * 100, 2)}", escape(caso), f"(Hi/850) {n(p.limite * 100, 2)}",
+                           f"{n(abs(p.relativo) * 100, 2)}", escape(caso), f"(Hi/{v.limites.piso:.0f}) {n(p.limite * 100, 2)}",
                            _situacao(p.ok)])
             falhou = falhou or not p.ok
         corpo += [_kv([("Altura total do edifício - H (m)", n(v.htot, 2)), ("Altura entre pisos - Hi (m)", n(hi, 2))]),

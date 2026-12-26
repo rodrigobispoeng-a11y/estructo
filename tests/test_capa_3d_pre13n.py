@@ -7,6 +7,7 @@ import json
 from collections import Counter
 
 import pytest
+from test_capa_vaos_curtos_pre11f import RIGIDEZ_DA_CONTA, _modelo
 from test_ligacoes_do_pilar_pre13b import com_bainhas  # noqa: F401
 from test_viga_capa_negativa_pre11b import _capas, _engastada
 
@@ -159,10 +160,13 @@ def _cruzam(doc, da_capa=None) -> dict:
             if sum(i in {b.id for b in capa} for i in o.ids) == 1}
 
 
+TRES_VAOS = (0.0, 9.0, 11.0, 18.0), 35.0
+
+
 @pytest.fixture(scope="module")
 def tres_vaos():
-    p, e = _engastada(xs=(0.0, 9.0, 11.0, 18.0), q=35.0)
-    return detalhar.gerar(p, e, ("vigas",))[0]
+    """Com a rigidez da época da conta (antes da D-3610): a contagem dos cruzamentos depende das barras que saem no P2 e no P3."""
+    return detalhar.gerar(*_modelo(*TRES_VAOS, RIGIDEZ_DA_CONTA), ("vigas",))[0]
 
 
 def test_as_barras_da_capa_chegam_a_peca_no_lugar_do_modelo(tres_vaos):
@@ -194,6 +198,23 @@ def test_os_ganchos_desviam_das_barras_da_capa(tres_vaos):
         assert set(_graves(co.do_documento(doc))) <= set(_graves(co.do_documento(cego)))                               # nenhum cruzamento novo na peça
         sem += len({ids for ids, v in _cruzam(cego, capa).items() if v > 0.001})
     assert sem > 50 and com <= 3
+
+
+def test_com_a_rigidez_do_pre_moldado_sobram_so_os_estribos_da_ponta():
+    """Com a D-3610 a capa leva 2 ø25 no meio sobre os pilares internos e 2 ø12,5 no extremo: sobram os ganchos dos estribos ø12,5 das pontas (os
+    do tirante, a menos de 50 cm da ponta), que não têm para onde desviar entre elas (pendência da D-3882). No resto da viga, nenhum."""
+    docs = detalhar.gerar(*_modelo(*TRES_VAOS, {}), ("vigas",))[0]
+    vistos = 0
+    for doc in (d for d in docs if (d.aplicacao or {}).get("tipo") == "viga_peca"):
+        barras = {b.id: b for b in co.do_documento(doc).barras}
+        comprimento = max(q[0] for b in barras.values() for q in b.pontos)
+        for ids, v in _cruzam(doc).items():
+            if v > 0.001:
+                estribo = next(barras[i] for i in ids if i in barras)
+                x = estribo.pontos[0][0]
+                assert estribo.bitola == 12.5 and min(x, comprimento - x) < 0.50
+                vistos += 1
+    assert vistos                                                          # quando o desvio os resolver, a pendência sai daqui e da D-3882
 
 
 def test_desenho_sem_as_barras_da_capa_abre_como_antes(engastada):

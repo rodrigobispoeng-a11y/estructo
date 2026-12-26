@@ -37,7 +37,8 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "viga_cobertura": ("vigas de cobertura", "VC"), "contraventamento": ("contraventamentos", "CV"), "tirante": ("tirantes", "TI"),
     "corrente": ("linhas de corrente", "BR"), "longarina": ("longarinas", "BR"), "montante": ("montantes de fechamento", "BR"),
     "mao_francesa": ("mãos-francesas", "BR"), "tesoura": ("tesouras", "TS"), "pilar_trelicado": ("pilares treliçados", "PT"),
-    "conjunto": ("conjuntos só de chapas", "CJ"), "chapa": ("chapas lançadas no modelo", "CH"), "chapa_base": ("chapas de base", "B"),
+    "conjunto": ("conjuntos só de chapas", "CJ"), "cantoneira": ("cantoneiras de ligação", "CL"),
+    "chapa": ("chapas lançadas no modelo", "CH"), "chapa_base": ("chapas de base", "B"),
     "chapa_topo": ("chapas de topo e emendas", "TP"), "chapa_ligacao": ("chapas de ligação", "LT"), "enrijecedor": ("enrijecedores", "ER"),
     "arruela": ("arruelas de chapa", "AR")}
 

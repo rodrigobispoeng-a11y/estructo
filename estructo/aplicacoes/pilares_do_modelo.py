@@ -625,7 +625,7 @@ def assinatura(lances, arranjos, nivel_base, arm) -> tuple:
 
 
 def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = True,
-                      soltar_grelhas: bool = False, antes_das_grelhas=None) -> tuple:
+                      soltar_grelhas: bool = False, antes_das_grelhas=None, etapa=None) -> tuple:
     """(snapshot, resultados dos casos, combinações, avisos): o pórtico do edifício com as cargas (`analitico.portico`
     e `cargas`, com a transferência das grelhas quando ela monta), os casos resolvidos e as combinações dos critérios.
     É a parte comum do processamento de pilares e de sapatas (fatia de sapatas, 19/11/2026).
@@ -635,16 +635,22 @@ def portico_resolvido(projeto, edificio, quem: str = "pilares", extras: bool = T
     transferência; só o processo de trabalho do pórtico pede (no processo principal as plantas as reaproveitam).
     `antes_das_grelhas` (RR.25): chamada sem argumentos depois de montar e carregar o pórtico e antes do que lê as
     grelhas (hiperestático das RPUs e transferência): o processo do pórtico monta o dele enquanto as grelhas rodam.
-    Só na 1ª volta (D-2335): na 2ª as grelhas já chegaram."""
+    Só na 1ª volta (D-2335): na 2ª as grelhas já chegaram.
+    `etapa` (PRE.10): `edificio` é o da etapa de montagem, com as cargas nas frações dela; sem ela, o edifício com etapas sai com o
+    cálculo delas em `portico.etapas` quando pede os `extras`."""
     # a 1ª volta sem o VTN (só a normal do enrijecido interessa a ela)
     # RR.27 (16/12/2026): a 2ª volta parte do pórtico carregado e com o hiperestático da 1ª (`carregado`): o mesmo
     carregado = {} if _normal_na_transferencia(projeto, edificio) else None
     montado = montar_volta(projeto, edificio, quem, soltar_grelhas and carregado is None, None, antes_das_grelhas,
-                           carregado)
-    return resolver_voltas(projeto, edificio, quem, extras, soltar_grelhas, montado, carregado)
+                           carregado, etapa)
+    saida = resolver_voltas(projeto, edificio, quem, extras, soltar_grelhas, montado, carregado, etapa)
+    if extras and etapa is None:
+        from estructo.aplicacoes import etapas_no_calculo as ec
+        ec.com_etapas(projeto, edificio, saida)
+    return saida
 
 
-def resolver_voltas(projeto, edificio, quem, extras, soltar_grelhas, montado, carregado):
+def resolver_voltas(projeto, edificio, quem, extras, soltar_grelhas, montado, carregado, etapa=None):
     """O resto de `portico_resolvido` com a 1ª volta montada (`montar_volta`); `carregado` None: uma volta só."""
     duas_voltas = carregado is not None
     saida = resolver_volta(projeto, edificio, montado, extras and not duas_voltas)
@@ -656,7 +662,7 @@ def resolver_voltas(projeto, edificio, quem, extras, soltar_grelhas, montado, ca
         if normais:
             del saida, enrijecido          # PG.57: os resultados da 1ª volta não ficam vivos durante a 2ª
             del montado
-            return _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, carregado)
+            return _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, carregado, etapa)
         fechar_primeira_volta(projeto, edificio, saida, extras, enrijecido)
     elif duas_voltas:                     # a transferência falhou: sem a 2ª volta, os extras desta
         fechar_primeira_volta(projeto, edificio, saida, extras)
@@ -706,14 +712,14 @@ def _normal_na_transferencia(projeto, edificio) -> bool:
             and ligado("grelha_transicao_normal_portico"))
 
 
-def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, carregado: dict | None = None):
+def _portico_resolvido(projeto, edificio, quem, extras, soltar_grelhas, normais, carregado: dict | None = None, etapa=None):
     """Uma volta inteira de `portico_resolvido`: `montar_volta` e `resolver_volta`."""
     return resolver_volta(projeto, edificio, montar_volta(projeto, edificio, quem, soltar_grelhas, normais,
-                                                          carregado=carregado), extras)
+                                                          carregado=carregado, etapa=etapa), extras)
 
 
 def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_grelhas=None,
-                 carregado: dict | None = None) -> tuple:
+                 carregado: dict | None = None, etapa=None) -> tuple:
     """Uma volta de `portico_resolvido` até antes dos casos: (pórtico com todas as cargas, `transferido`, avisos).
     `normais` (D-2335) vai à transferência (`transferencia.transferir_edificio`).
     `carregado` (RR.27): vazio, recebe o pórtico carregado e com o hiperestático (e os avisos até ali); cheio, a volta
@@ -742,6 +748,9 @@ def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_gre
     except Exception as erro:              # falha fora das grelhas: segue o pórtico com as cargas diretas, avisado
         falha = str(erro)
         avisos.append(f"{quem} sem a transferência das grelhas ({falha[:120]})")
+    if etapa is not None:                  # PRE.10: as frações da etapa, antes do vento e do desaprumo
+        from estructo.aplicacoes import etapas_no_calculo as ec
+        snap = ec.com_as_fracoes(snap, etapa)
     transferido = (snap, falha)
     if soltar_grelhas:
         from estructo.analitico import grelha as _grelha
@@ -803,6 +812,7 @@ class PorticoResolvido(tuple):
     transferido = None
     com_extras = False
     deslocamentos_absurdos = ()            # D-2911: diagnósticos para a Central
+    etapas = ()                            # PRE.10: `etapas_no_calculo.CalculoDaEtapa` do pré-moldado
 
     def __getstate__(self):
         """Sem as contas parciais do FAVt (D-2623), que não interessam a quem recebe o pickle do pórtico (processos e
@@ -899,6 +909,8 @@ def esforcos_do_dimensionamento(projeto, edificio, portico=None) -> tuple[list, 
     de_aco = {(p.id, lc.pavimento_id) for p in edificio.pilares for lc in p.lances if lc.perfil}
     if de_aco:
         esforcos = [x for x in esforcos if (x.pilar, x.lance.partition("#")[0]) not in de_aco]
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    esforcos += [x for x in ec.esforcos_dos_pilares(portico) if (x.pilar, x.lance.partition("#")[0]) not in de_aco]      # PRE.10
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
     return esforcos, avisos, len(resultados) > len(dos_casos)
 
@@ -1075,7 +1087,7 @@ def mapa_do_auxiliar(projeto, edificio, portico, qual: str, combs, mapa, avisos:
         saida[c.nome] = (_replace(maj, regra=f"{maj.regra}; FAVt do pórtico {ROTULO_AUXILIAR[qual]} (D-2623)"), f[0])
     if acima:
         avisos.append(f"FAVt do pórtico {ROTULO_AUXILIAR[qual]} acima de {dp.GAMA_Z_LIMITE:g} em {len(acima)} combinação(ões) "
-                      f"({acima[0]}…): horizontais × 0,95·γz mesmo assim; a 15.7.2 pede outro processo (D-2623)")
+                      f"({acima[0]}…): horizontais × {dp.nome_do_multiplicador(math.inf, dp.gama_z_inteiro_acima(snap))} mesmo assim; a 15.7.2 pede outro processo (D-2623)")
     if sem:
         avisos.append(f"FAVt do pórtico {ROTULO_AUXILIAR[qual]} não aplicável em {len(sem)} combinação(ões) ({sem[0]}…): fica o "
                       "do pórtico principal (D-2623)")
@@ -1146,6 +1158,9 @@ def acoes_nas_fundacoes(projeto, edificio, portico, finalidades) -> AcoesNasFund
     # S.11e3g2 (D-1054) e D-2022: a envoltória com o VTN (área dos pilares × MULAXI nas verticais) e com a transição
     # enrijecida (D-996), como o grupo ELU2 «Pilares e fundações» do TQS
     todas, acoes = acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, uteis, mapa, avisos)
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    das_etapas, acoes_das_etapas = ec.nas_fundacoes(portico, finalidades)                                               # PRE.10
+    todas, acoes = [*todas, *das_etapas], {**acoes, **acoes_das_etapas}
     tipos = {**cm.TIPO_DO_CASO, **{c.id: getattr(c, "tipo", None) for c in snap.casos if getattr(c, "tipo", None)}}
     return AcoesNasFundacoes(todas, acoes, tipos, tuple(avisos))
 
@@ -1170,7 +1185,9 @@ def segunda_ordem_do_projeto(projeto, edificio, snap, resultados, combs, portico
             ult[3] == chave and ult[4] is combs:
         mapa, res, av = ult[5]
         return dict(mapa), dict(res), list(av)
-    _gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo, favt=favt)
+    gamas, mapa, res, av = pd.segunda_ordem(snap, resultados, combs, limite, modo, favt=favt)
+    from estructo.analitico import estabilidade_pre_moldada as e7
+    av = [*av, *e7.avisos_do_gama_z(projeto, edificio, gamas)]                                 # PRE.7
     _SEGUNDA_ORDEM[0] = (snap, resultados, tuple(map(id, combs)), chave, combs, (dict(mapa), dict(res), list(av)))
     return mapa, res, av
 

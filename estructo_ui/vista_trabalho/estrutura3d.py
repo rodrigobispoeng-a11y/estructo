@@ -22,6 +22,7 @@ from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
 
@@ -339,7 +340,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, lgr.LIGAR, *lgm.TIPOS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in SO_3D:
             ferramenta = qd.SELECIONAR

@@ -395,7 +395,9 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
     if tubo:
         gabarito = max(_abaixo(p.b - 2 * minima), _acima(3 * d))
     else:
-        maior = _abaixo(min(largura, estreita) - 2 * minima - (2 * passo if quatro else 0.0))
+        cresce = quatro and v["largura"] is None             # a chapa se alarga para as duas colunas de fora
+        limite = min(cabe if cresce else largura, estreita)
+        maior = _abaixo(limite - 2 * minima - (2 * passo if quatro else 0.0)) if math.isfinite(limite) else math.inf
         gabarito = min(maior, max(100.0, 5.0 * round((p.tw + 4.5 * d) / 5.0)))
         livre = max(tw, alma_do_apoio) + 2 * max(_raio(q.nome), raio_do_apoio) + 1.25 * d
         if v["gabarito"] is None and gabarito < livre and v["largura"] is None and not quatro:
@@ -419,7 +421,7 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
             vaos = [(alto - fundo - 2 * v["borda"]) / (n - 1)] * (n - 1) if n > 1 else []
         zs = [topo - sum(vaos[:k]) for k in range(n)]
     else:
-        fora = [alto - cima / 2] * por_fora[0] + [fundo + baixo / 2] * por_fora[1]
+        fora = [alto - z for z in _linhas_na_sobra(cima, d)] + [fundo + z for z in _linhas_na_sobra(baixo, d)]
         if tubo:
             if not all(por_fora):
                 raise LigacaoInvalida("no tubo os parafusos ficam fora da seção: deixe sobra em cima e embaixo")
@@ -450,6 +452,15 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
         raise LigacaoInvalida("há parafuso em cima do perfil: mude o espaçamento, o gabarito ou a sobra")
     _conferir_furos(f, contorno, furos, d)
     return contorno, furos
+
+
+def _linhas_na_sobra(sobra: float, d: float) -> list[float]:
+    """mm da borda da chapa às linhas de parafusos para fora da mesa: uma no meio e, com lugar para 3 d entre elas, mais (D-3840)."""
+    if sobra < 2 * lg.borda_minima(d):
+        return []
+    borda = _borda(d)
+    n = 1 + max(0, math.floor((sobra - 2 * borda) / _acima(3 * d) + 1e-9))
+    return [sobra / 2] if n == 1 else [borda + k * (sobra - 2 * borda) / (n - 1) for k in range(n)]
 
 
 def _conferir_furos(f: Feito, contorno, furos, d: float, minima: float | None = None) -> None:

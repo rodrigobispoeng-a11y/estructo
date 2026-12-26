@@ -89,9 +89,9 @@ def parede_curva(p) -> bool:
 
 def _laminado(perfil: str) -> bool:
     """MET.33: no laminado as quinas já dão o contorno; a silhueta só redesenharia os raios entre a alma e a mesa a cada giro da câmera."""
-    from estructo.modelo.perfis_metalicos import CANTONEIRA, U_LAMINADO, W_HP, catalogo
+    from estructo.modelo.perfis_metalicos import CANTONEIRA, T_LAMINADO, U_LAMINADO, W_HP, catalogo
     p = catalogo().get(perfil)
-    return p is not None and p.familia in (W_HP, U_LAMINADO, CANTONEIRA)
+    return p is not None and p.familia in (W_HP, U_LAMINADO, CANTONEIRA, T_LAMINADO)
 
 
 @lru_cache(maxsize=1 << 17)

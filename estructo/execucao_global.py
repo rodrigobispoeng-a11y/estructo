@@ -57,7 +57,7 @@ ORDEM = (PORTICO, VIGAS, PILARES, SAPATAS, BLOCOS, BROCAS, RADIER, METALICAS, DE
 # grupos do plano → tipos do «Detalhar elementos» (`aplicacoes.detalhar.TIPOS`) que o passo de detalhamento gera
 # GD.2 (Eng. Rodrigo, 11/12/2026): os cabos de protensão (planta e elevação das lajes, «cabos_lajes») saem no «Gerar
 # detalhamento», etapa Protensão (`desenho.etapas_detalhamento.protensao`), depois de lançadas as RPUs; fora do global
-DETALHES_DO_GRUPO = {"vigas": ("vigas", "consolos"), "lajes": ("lajes", "puncao"), "pilares": ("pilares",),
+DETALHES_DO_GRUPO = {"vigas": ("vigas", "consolos"), "lajes": ("lajes", "puncao", "diafragma"), "pilares": ("pilares",),
                      "fundacoes": ("sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas", "calices"),
                      "escadas": ("escadas",)}
 # grupos que o Dimensionar de cada aba manda ao global (o pórtico e as grelhas sempre entram)
@@ -95,6 +95,7 @@ class ResultadoGlobal:
     recalques: object = None                             # interacao.modelo_conjunto.ModeloConjunto, sem blocos (SE.10)
     lispil: dict = field(default_factory=dict)           # PL.3b: (pilar, lance) → (LanceLispil, opções)
     avisos_portico: list = field(default_factory=list)
+    diafragmas: list | None = None                       # PRE.23i: lajes.diafragma_pre.Diafragma por piso e direção do vento; None: não rodou
     detalhes: list | None = None                         # documentos do passo de detalhamento (None: não rodou)
     tipos_detalhados: tuple = ()                         # tipos do Detalhar elementos que geraram `detalhes`
     avisos_detalhes: list = field(default_factory=list)
@@ -122,7 +123,7 @@ def tipos_a_detalhar(grupos) -> tuple[str, ...]:
     fundações, muro, lajes) seguida das escadas."""
     from estructo.aplicacoes import detalhar as dt
     pedidos = {t for g in grupos for t in DETALHES_DO_GRUPO.get(g, ())}
-    ordem = ("vigas", "pilares", "sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao",
+    ordem = ("vigas", "pilares", "sapatas", "blocos", "tubuloes", "brocas", "radier", "muros", "cortinas", "piscinas", "lajes", "puncao", "diafragma",
              "cabos_lajes", "consolos", "calices", "escadas")
     return tuple(t for t in ordem if t in pedidos and t in dt.TIPOS)
 
@@ -197,7 +198,7 @@ def completar(edificio, r: ResultadoGlobal, anterior: ResultadoGlobal) -> None:
     import re
 
     from estructo.aplicacoes import detalhar as dt
-    for c in ("pilares", "sapatas", "blocos", "brocas", "metalicas"):
+    for c in ("pilares", "sapatas", "blocos", "brocas", "metalicas", "diafragmas"):
         if getattr(r, c) is None:
             setattr(r, c, getattr(anterior, c))
     for c in ("lispil", "muros", "cortinas", "lajes", "piscinas", "escadas"):
@@ -612,6 +613,9 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     gravando_vigas.join()
                 voltar_portico()
                 esforcos_da_puncao()
+                if PORTICO in r.passos and PORTICO not in r.erros:
+                    checar()
+                    _diafragmas(projeto, edificio, r)     # PRE.23j: as pranchas levam o aço dele
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
             elif passo == INCENDIO:
                 avisar(passo, 0, 0, "Vigas, lajes e pilares em situação de incêndio")
@@ -741,11 +745,24 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 os.remove(arquivo_portico)
             except OSError:
                 pass
+    if PORTICO in r.passos and PORTICO not in r.erros and not r.cancelado and r.diafragmas is None:
+        _diafragmas(projeto, edificio, r)
     if portico is not None and PORTICO not in r.erros and not r.cancelado:
         guardar_portico(chave_portico, portico)      # IU.F10: o visualizador de esforços abre com ele
         if portico_da_memoria is None and arquivo_portico is None:
             mg.gravar_portico(k_portico, portico)    # PG.56: sem processos, se o pickle voltar igual
     return r
+
+
+def _diafragmas(projeto, edificio, r: ResultadoGlobal) -> None:
+    """PRE.23i: o vento no diafragma das lajes de painéis pré-moldados. O que falhar vira aviso, não erro do global."""
+    from estructo.lajes import diafragma_pre as dgp
+    try:
+        r.diafragmas = dgp.do_modelo(projeto, edificio, dgp.verificar(projeto, edificio))
+    except Exception as erro:                        # noqa: BLE001 (conferência à parte: não derruba o processamento)
+        r.avisos_portico.append(f"diafragma da laje de painéis não verificado ({erro})")
+    else:
+        r.avisos_portico += dgp.avisos(r.diafragmas)
 
 
 # --- pórtico para consulta (IU.F10, 05/12/2026, interface fluida) ---------------------------------------------------
@@ -1846,7 +1863,7 @@ def _detalhar(projeto, edificio, grupos, r: ResultadoGlobal, avisar, checar, pro
                     am.guardar_tracionadas(list(lances.values()), processos, executor=ex)
                 d, a = dt.gerar(projeto, edificio, (tipo,), pilares=r.pilares, sapatas=r.sapatas, blocos=r.blocos,
                                 grelhas=grelhas, muros=r.muros, cortinas=r.cortinas, lajes=r.lajes,
-                                pavimentos=pavimentos, piscinas=r.piscinas, escadas=r.escadas, radiers=r.radiers)
+                                pavimentos=pavimentos, piscinas=r.piscinas, escadas=r.escadas, radiers=r.radiers, diafragmas=r.diafragmas)
             except Exception as erro:                # noqa: BLE001 (um tipo que falha não derruba os outros)
                 avisos.append(f"{dt.ROTULOS[tipo]}: detalhamento não gerado ({erro})")
                 falhas.append(tipo)

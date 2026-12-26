@@ -600,10 +600,13 @@ class ReferenciasExternasMixin:
         from estructo_ui.janelas import em_segundo_plano
         if not any(f.conteudo == CONTEUDO_METALICA for f in e.folhas if f.id in folha_ids):
             return True
-        texto = cma.abertos(em_segundo_plano.executar(lambda: cma.conferir(e), "Conferindo as peças de aço...", self, "Emitir"))
-        if not texto:
+        casos, fora = em_segundo_plano.executar(lambda: cma.conferir_tudo(e), "Conferindo as peças de aço...", self, "Emitir")
+        texto, faltam = cma.abertos(casos), cma.fora_da_conferencia(fora)
+        if not texto:                                # só com peças fora não há o que corrigir: o aviso não segura a emissão
+            if faltam:
+                self.statusBar().showMessage(f"{faltam}.", 10000)
             return True
-        escolha = self.perguntar_erros_do_aco(f"O modelo de aço ainda tem {texto}. Emitir assim mesmo?")
+        escolha = self.perguntar_erros_do_aco(f"O modelo de aço ainda tem {texto}.{f' {faltam}.' if faltam else ''} Emitir assim mesmo?")
         if escolha == "conferir":
             self.conferir_modelo_de_aco()
         return escolha == "emitir"

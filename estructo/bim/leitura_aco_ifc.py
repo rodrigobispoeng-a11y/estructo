@@ -675,7 +675,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             nome = perfil_do_catalogo(principal.secao)
             if not nome:
                 fora[principal.secao] += 1
-            forma_i = nome and pf.perfil(nome).forma == "I"
+            forma_i = nome and pf.perfil(nome).forma in ("I", "T")
             elemento = pd.PILAR if forma_i and deitado > LIMITE_DO_MODELO else pd.VIGA if forma_i and deitado < 1 - LIMITE_DO_MODELO else \
                 pd.ESCADA if len(perfis) > 6 else pd.AVULSA
         else:

@@ -42,6 +42,13 @@ nem quando o modelo é salvo. Com ele a peça feita no Tekla e movida é a mesma
 - O eixo Y do sistema da peça é a altura da seção. Sem rotação, ela aponta para cima nas peças deitadas e para −X nas verticais.
 - U e Ue abrem para o lado do produto eixo × altura, com a alma do lado oposto; na cantoneira o canto fica do lado contrário à altura.
 - Viga e laje deitadas são lançadas pela linha de cima. O lado que põe a peça para baixo é conferido pelo sólido e trocado se preciso.
+- A viga em cantoneira vai pela linha do meio: o Y dela corre na largura, e o lançamento pela linha de cima a deslocava meia aba para o lado e meia para
+  cima (medido em 26/12/2026). O T, o I de mesas diferentes e a cantoneira de abas desiguais ficam no lugar e do lado certo, como pilar e barra;
+  o T e o I, também como viga (18 peças, `tools/bench/tekla_perfis_do_escritorio.py`).
+- Os NC só saem com o modelo numerado, e a API não numera: é pela tela. O NC da cantoneira paramétrica segue a ordem das abas no nome, e o do T
+  tem a mesa na face v e a alma na o (medido em 26/12/2026; D-3575).
+- A cantoneira paramétrica `Lh*b*t` do Tekla tem os cantos vivos, sem os raios: na L 150 × 90 × 10, 0,79 % a menos de volume, e a caixa da peça girada
+  passa até 2,6 mm.
 - O que não é prisma de prumo vai como `ContourPlate` cortada por planos (`CutPlane`): a sapata chanfrada em planta, com quatro cortes; o lance de
   escada e o muro pelo perfil, em pé, com a largura ou o comprimento como espessura (`estructo/tekla/malhas.py`). O corte tira o lado da normal do
   plano. Os planos não têm nome no Tekla: no reenvio dessas peças, os que estiverem nelas são refeitos.

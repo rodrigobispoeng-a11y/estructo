@@ -191,9 +191,14 @@ class _DoModelo:
 
     def __init__(self, edificio) -> None:
         self.apoio = {i: x.pecas[0] for x in edificio.ligacoes_metalicas if x.id.startswith(TIPICA) for i in x.criadas.values()}
-        self.meios = {tipica: np.array([self._meio(np.vstack(da_chapa(c).faces) * 1000) for c in edificio.chapas_metalicas
-                                        if c.id.startswith(TIPICA) == tipica and (c.perfil or not tipica)],
-                                       float).reshape(-1, 3) for tipica in (False, True)}
+        self.meios = {False: [], True: [], "cantoneira": []}                       # lançadas, cantoneiras de ligação típicas e cantoneiras lançadas
+        for c in edificio.chapas_metalicas:
+            meio, tipica = self._meio(np.vstack(da_chapa(c).faces) * 1000), c.id.startswith(TIPICA)
+            if c.perfil or not tipica:
+                self.meios[tipica].append(meio)
+            if c.perfil and not tipica:
+                self.meios["cantoneira"].append(meio)
+        self.meios = {k: np.array(v, float).reshape(-1, 3) for k, v in self.meios.items()}
         lancados = [(p, g.direcao) for g in edificio.parafusos_metalicos if not g.chumbador and not g.id.startswith(TIPICA) for p in g.lugares]
         self.pontos, self.direcoes = (np.array([x[k] for x in lancados], float).reshape(-1, 3) for k in (0, 1))
         self.pontos *= 1000
@@ -202,12 +207,12 @@ class _DoModelo:
     def _meio(pontos) -> np.ndarray:
         return (pontos.min(0) + pontos.max(0)) / 2
 
-    def _ha(self, c, tipica: bool) -> bool:
-        return bool((np.abs(self.meios[tipica] - (c.caixa[0] + c.caixa[1]) / 2).max(1, initial=0.0) < MESMA_PECA).any())
+    def _ha(self, c, quais) -> bool:
+        return bool((np.abs(self.meios[quais] - (c.caixa[0] + c.caixa[1]) / 2).max(1, initial=0.0) < MESMA_PECA).any())
 
     def chapa(self, c) -> bool:
         """A chapa ou a cantoneira de ligação lançada, que o 3D já desenha."""
-        return self._ha(c, False)
+        return self._ha(c, False if c.tipo == pd.CHAPA else "cantoneira")
 
     def tipica(self, c) -> bool:
         """A cantoneira de ligação típica."""
@@ -221,7 +226,7 @@ class _DoModelo:
 
 def montar(obra, prismas) -> Detalhe3D:
     """`obra`: a `metalica_desenho.Obra`; `prismas`: {elemento: [sólidos dele no 3D]}, de onde vêm o pavimento e a ocorrência."""
-    cena, f = obra.cena, obra.o.f
+    cena, f, prismas = obra.cena, obra.o.f, {i: ps for i, ps in prismas.items() if ps}          # sem os de perfil que saiu do catálogo
     do_modelo = f.do_modelo
     formas = {id(p) for p in do_modelo.pecas} if do_modelo is not None else set()
     lancado = _DoModelo(obra.o.edificio)
@@ -263,11 +268,12 @@ def montar(obra, prismas) -> Detalhe3D:
         donos = q.donos if q.elementos else [q.elemento_id if q.elemento_id in prismas else lancado.apoio.get(q.elemento_id)] * len(q.corpos)
         furos = aneis(q)
         for k, (c, t, dono) in enumerate(zip(q.corpos, ts, donos)):
-            if dono not in prismas or c.tipo == pd.CHAPA and lancado.chapa(c) or c.tipo == pd.PERFIL and k and id(q) in mistas and not lancado.tipica(c):
+            if dono not in prismas or (k or c.tipo == pd.CHAPA) and lancado.chapa(c) or \
+                    c.tipo == pd.PERFIL and k and id(q) in mistas and not lancado.tipica(c):
                 continue
             lugar = _lugar(prismas[dono], (c.caixa[0] + c.caixa[1]) / 2000.0)
             onde.setdefault(id(q), (dono, *lugar))
-            perfil = c.tipo == pd.PERFIL and not (q.forma in formas and lancado.tipica(c))          # a cantoneira de ligação vai com as chapas
+            perfil = c.tipo == pd.PERFIL and not (k and lancado.tipica(c))          # a cantoneira de ligação vai com as chapas
             if perfil:
                 cobertos[dono].update(p.id for p in prismas[dono] if _passa(p, c.caixa))
                 lo, hi = de_ponta_a_ponta.get(dono, c.caixa)

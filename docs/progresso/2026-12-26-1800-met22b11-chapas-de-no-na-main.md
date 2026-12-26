@@ -14,3 +14,5 @@
   chapas do modelo.
 - Com a MET.22f (#2482) na main, o 3D da tela mostra também as chapas de nó e as ligações típicas, que não estão no modelo: só o que foi lançado, já desenhado pelo
   modelo, fica de fora. O tubo partido na chapa do X aparece cortado. Teste: cada chapa típica sai uma vez, com os cantos no lugar, no elemento que a recebe.
+- Revisão independente da junção, corrigido: a cantoneira de ligação lançada e parafusada saía duas vezes no 3D; um perfil fora do catálogo derrubava o 3D. Ficam na
+  fila: a viga inclinada com ligação típica e a barra com uma ponta lançada e a outra típica aparecem com o perfil do modelo, sem o corte da ponta típica.

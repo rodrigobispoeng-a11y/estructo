@@ -256,6 +256,28 @@ def test_a_barra_cortada_da_tesoura_e_as_vizinhas_ficam_cada_uma_no_seu_lugar():
     assert vistas >= len(barras) - 1 and cortada.id in perfis
 
 
+def test_a_cantoneira_lancada_nao_sai_em_dobro():
+    """As duas cantoneiras da macro já estão no 3D pelo modelo: nenhuma peça daqui tem os cantos delas. E um perfil fora do catálogo não derruba o 3D."""
+    import test_macros_de_ligacao_met28 as t28
+
+    from estructo.geometria.pecas_de_aco import da_chapa
+    from estructo.modelo import ligacoes_modelo as lgm
+    g = t28.galpao()
+    t28.fazer(g, lgm.CANTONEIRAS, g.v1, g.p1)
+    d = m3.montar(md.montar(g.e, g.projeto.criterios), solidos_do_edificio(g.e))
+    cantoneiras = [c for c in g.e.chapas_metalicas if c.perfil]
+    assert len(cantoneiras) == 2
+    for c in cantoneiras:
+        cantos = np.unique(np.round(np.vstack(da_chapa(c).faces), 6), axis=0)
+        for s in d.solidos:
+            v = np.array(s.vertices)
+            assert sum(int((np.linalg.norm(v - q, axis=1) < 0.0005).any()) for q in cantos) < len(cantos) / 2, (c.nome, s.id)
+    _p, e = galpao()
+    b = e.barras_metalicas[-1]
+    b.perfil = "PERFIL QUE SAIU"
+    assert b.id not in m3.montar(md.montar(e, _p.criterios), solidos_do_edificio(e)).trocados
+
+
 def test_o_no_numerado_tem_no_3d_o_mesmo_nome_da_prancha():
     """AS.2b: depois de «Numerar», trocar o perfil de uma viga dá nome novo só aos nós dela, no 3D como nas pranchas."""
     from estructo.aplicacoes import numerar_pecas as np_

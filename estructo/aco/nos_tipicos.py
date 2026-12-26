@@ -666,8 +666,8 @@ class _Montagem:
     def juntar(self) -> None:
         from estructo.aco.ligacoes_tipicas import ids_fixos
         quantas: Counter = Counter()
-        for x, _f in self.pares:
-            x.nome = f"NT{len(self.e.ligacoes_metalicas) + 1}"
+        for k, (x, _f) in enumerate(self.pares, len(self.e.ligacoes_metalicas) + 1):
+            x.nome = f"NT{k}"
             quantas[lugar := f"{x.pecas[0]}/{'/'.join(sorted(x.pecas[1:]))}"] += 1
             x.id = f"{DO_NO}{lugar}" + (f"/{quantas[lugar]}" if quantas[lugar] > 1 else "")
         self.saida.chapas = sum(len(f.chapas) for _x, f in self.pares)

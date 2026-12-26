@@ -189,9 +189,8 @@ def montar(obra, prismas) -> Detalhe3D:
     cena, f = obra.cena, obra.o.f
     do_modelo = f.do_modelo
     formas = {id(p) for p in do_modelo.pecas} if do_modelo is not None else set()
-    guardados = sum(len(b.lugares) for b in do_modelo.parafusos if "mm" not in b.comprimento) if do_modelo is not None else 0
     pecas = [q for q in cena.pecas if q.forma not in formas and (q.elemento_id in prismas or any(i in prismas for i in q.elementos))]
-    parafusos = cena.parafusos[:len(cena.parafusos) - guardados]
+    parafusos = [b for b in cena.parafusos if not b.do_modelo]
     aco, chapas, miudos = defaultdict(_Malha), defaultdict(_Malha), defaultdict(_Malha)
     por_forma: dict[tuple, list] = {}
     aneis_da_forma: dict[tuple, list] = {}
@@ -219,10 +218,8 @@ def montar(obra, prismas) -> Detalhe3D:
     inteiros |= {i for q in cena.pecas if q.forma in formas for i in (q.elemento_id, *q.elementos)}
     for q in pecas:
         ts = triangulos(q)
-        if q.elementos:                                        # a tesoura: um corpo por barra e, depois, as chapas de nó
-            donos = [*q.elementos, *(q.elementos[0] for _c in q.corpos[len(q.elementos):])]
-        else:
-            donos = [q.elemento_id] * len(q.corpos)
+        # da tesoura, só os corpos das barras: as chapas de nó dela são lançadas no modelo
+        donos = q.donos if q.elementos else [q.elemento_id] * len(q.corpos)
         furos = aneis(q)
         for k, (c, t, dono) in enumerate(zip(q.corpos, ts, donos)):
             if dono not in prismas:
@@ -252,11 +249,13 @@ def montar(obra, prismas) -> Detalhe3D:
                 moldes[chave] = _parafuso(*chave)
             miudos[dono].copia(moldes[chave], mc.eixos(b.d, b.lado), b.p)
     grouts = defaultdict(_Malha)
-    pilares = [q for q in pecas if q.elemento == pd.PILAR and id(q) in onde]
+    pilares = [q for q in cena.pecas if q.elemento == pd.PILAR and q.elemento_id in prismas]
     pes = np.array([q.ponto(q.s0) for q in pilares]).reshape(-1, 3)
 
     def do_pilar(ponto) -> tuple:
-        return onde[id(pilares[int(np.argmin(((pes[:, :2] - ponto[:2]) ** 2).sum(1)))])]
+        k = int(np.argmin(((pes[:, :2] - ponto[:2]) ** 2).sum(1)))
+        dono = pilares[k].elemento_id
+        return onde.get(id(pilares[k])) or (dono, *_lugar(prismas[dono], pes[k] / 1000.0))       # o de um conjunto do modelo não está em `onde`
     lancados = np.array([p[:2] for g in obra.o.edificio.parafusos_metalicos if g.chumbador for p in g.lugares], float).reshape(-1, 2) * 1000
 
     def ja_no_modelo(baixo, alto) -> bool:

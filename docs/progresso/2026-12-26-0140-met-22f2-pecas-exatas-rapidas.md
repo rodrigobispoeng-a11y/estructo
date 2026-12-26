@@ -12,3 +12,5 @@
 - Revisão independente: aprovado; acertados a vez largada entre duas contas e o teste da tela.
 - Pendências: medir no notebook. O ramo `mt1` da frente de fluidez muda `vista_de_solidos.normal` à mão: ao juntar, fica uma das duas.
 - Tela da MET.22f (chapas, parafusos e nomes dos nós no 3D) aprovada pelo Eng. Rodrigo em 26/12 08h28 UTC.
+- Junção com a main do meio-dia: os pedaços da barra cortada da tesoura levam o id dela (`Peca.donos`), o pilar soldado a uma chapa do modelo fica
+  com os chumbadores da base típica dele, e os parafusos lançados são marcados (`Parafuso.do_modelo`) para não se repetirem no 3D. Com testes.

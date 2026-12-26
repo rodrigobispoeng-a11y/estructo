@@ -6,7 +6,7 @@ cruzamento dos planos médios, x ao longo da mesa e y ao longo da alma, em m.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import numpy as np
@@ -46,7 +46,12 @@ def da_ligacao(p) -> dict[str, Curva]:
     barras = [b for b in (p.viga, p.pilar, *(d.barra for d in p.diagonais)) if b is not None]
     r = pf.raio_da_cantoneira(p.largura_chapa) / 1000
     aba = Curva(r, ponta=r / 2)
-    return {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}
+    raios = {**dict.fromkeys(("Cantoneira esq.", "Cantoneira dir."), aba), **{b.nome: da_secao(b.secao) for b in barras}}
+    if p.outra is not None:                                  # a viga do outro lado do apoio (MET.29b)
+        from estructo.aco.ligacao_tipos import OUTRO
+        raios |= {nome + OUTRO: r for nome, r in da_ligacao(replace(p.outra, outra=None, pilar=None)).items()}
+        raios[p.viga.nome + OUTRO] = da_secao(p.outra.viga.secao)
+    return raios
 
 
 def _centro(raio: float, tx: float, ty: float, inclina: float, sobe: float) -> np.ndarray:
@@ -119,8 +124,9 @@ class Encontro:
         """[(sentido x, sentido y, célula)] da curva inteira."""
         return [(dx, dy, c) for dy in self.dirs[0] for dx in self.dirs[1] for c in self.celulas(t)]
 
-    def celulas(self, t: tuple[float, float]) -> list[np.ndarray]:
-        return celulas(self.raio, self.dobra, *t, self.quina, self.inclina, self._sobe(t))
+    def celulas(self, t: tuple[float, float], canto: bool = True) -> list[np.ndarray]:
+        """`canto`: também o canto de fora da quina, que falta às chapas que param na linha."""
+        return celulas(self.raio, self.dobra, *t, self.quina and canto, self.inclina, self._sobe(t))
 
 
 def encontro(i: int, j: int, dirs_i: list, dirs_j: list, curva: Curva, outras: bool = False,

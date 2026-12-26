@@ -172,7 +172,7 @@ def test_a_mesa_e_a_aba_do_3d_afinam_e_acabam_em_curva(perfil, peca):
     from collections import Counter
 
     import numpy as np
-    from shapely.geometry import MultiPoint
+    from shapely.geometry import MultiPoint, box
 
     from estructo.aco import ligacao_mef as lm
     from estructo_ui.janelas import vista_ligacao as vl
@@ -188,7 +188,13 @@ def test_a_mesa_e_a_aba_do_3d_afinam_e_acabam_em_curva(perfil, peca):
     area = larga * p.tf + i * (p.b - p.tw) / 2 * p.tw / 2 + i * p.tw ** 2 / 8 - r ** 2 * (1 / math.tan(teta / 2) - (math.pi - teta) / 2)
     pontos = c.p[np.unique(c.faces)]                                                          # as linhas do contorno têm pontos só delas
     ponta = pontos[pontos[:, 0] > pontos[:, 0].max() - 1e-9]                                  # a seção é convexa: a casca dos pontos da ponta
-    assert MultiPoint(ponta[:, 1:]).convex_hull.area == pytest.approx(area * 1e-6, rel=0.001)
+    # no desenho a chapa segue até a face de fora da outra e fecha o canto (MET.29b); a conta à mão é do plano médio dela em diante
+    outra = next(q for q in g.pecas if q.barra == "D1" and abs(q.normal @ g.peca(c.nome).normal) < 0.01)
+    n = outra.normal * np.sign((ponta.mean(axis=0) - outra.poligonos[0][0]) @ outra.normal)
+    x = (ponta - outra.poligonos[0][0]) @ n
+    assert x.min() == pytest.approx(-p.tw / 2000)
+    casca = MultiPoint(np.column_stack([x, ponta @ np.cross([1.0, 0.0, 0.0], n)])).convex_hull
+    assert casca.intersection(box(0, -1, 1, 1)).area == pytest.approx(area * 1e-6, rel=0.001)
     arestas = Counter()
     for f in c.faces.tolist():
         f = [v for v, w in zip(f, f[1:] + f[:1]) if v != w]

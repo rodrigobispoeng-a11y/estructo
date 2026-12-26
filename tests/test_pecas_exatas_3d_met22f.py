@@ -192,6 +192,52 @@ def test_base_com_macro_nao_repete_os_chumbadores():
             assert s.caixa[3] - s.caixa[0] < 1.0                                    # nenhum pilar leva os chumbadores do vizinho
 
 
+def test_o_pilar_soldado_a_uma_chapa_do_modelo_fica_com_a_base_tipica_dele():
+    """P4 vira um conjunto do modelo com a chapa simples da V2; os quatro chumbadores da base típica continuam com ele, e não com o vizinho."""
+    import test_macros_de_ligacao_met28 as t28
+
+    from estructo.modelo import ligacoes_modelo as lgm
+    g = t28.galpao()
+    antes = _chumbadores_de(g)
+    t28.fazer(g, lgm.SIMPLES, g.v2, g.e.pilares[3])
+    assert set(antes) == {p.id for p in g.e.pilares} and _chumbadores_de(g) == antes
+
+
+def _chumbadores_de(g) -> dict:
+    prismas = solidos_do_edificio(g.e)
+    d = m3.montar(md.montar(g.e, g.projeto.criterios), prismas)
+    return {s.elemento_id: tuple(round(v, 3) for v in s.caixa) for s in d.solidos if s.tipo == m3.TIPO_PARAFUSOS and s.z0 < -0.2}
+
+
+def test_a_barra_cortada_da_tesoura_e_as_vizinhas_ficam_cada_uma_no_seu_lugar():
+    """Cada corpo da tesoura leva o id da barra dele, e a chapa de nó, que é do modelo, não se repete."""
+    import test_macros_de_ligacao_met28 as t28
+    import test_macros_de_ligacao_met28c as t28c
+
+    from estructo.modelo import conjuntos_metalicos as cj
+    g = t28.galpao()
+    g.h.executar(cj.lancar(g.e, cj.ConjuntoMetalico("TS1", cj.TESOURA, [(0.0, 9.0, 6.0), (12.0, 9.0, 6.0)])))
+    [t] = fb.fabricacao(g.e).trelicas
+    g.barras = dict(t.peca.barras)
+    cortada, _x = t28c.cortar(g)
+    d = m3.montar(md.montar(g.e, g.projeto.criterios), solidos_do_edificio(g.e))
+    perfis = {s.elemento_id: s for s in d.solidos if s.id.endswith(":perfil")}
+    barras = {b.id: b for b in g.barras.values()}
+    assert not [s for s in d.solidos if s.elemento_id in barras and s.id.endswith(":chapas")]
+    vistas = 0
+    for i, b in barras.items():
+        if i not in perfis:
+            continue
+        vistas += 1
+        eixo = np.subtract(b.fim, b.inicio) / b.comprimento
+        meio = np.array(perfis[i].caixa).reshape(2, 3).mean(0)
+        fora = meio - b.inicio - ((meio - b.inicio) @ eixo) * eixo
+        assert np.linalg.norm(fora) < 0.15 and 0.2 < ((meio - b.inicio) @ eixo) / b.comprimento < 0.8
+        inteira = float(np.ptp(np.array(perfis[i].vertices) @ eixo)) > b.comprimento - 0.001
+        assert inteira == (i != cortada.id)
+    assert vistas >= len(barras) - 1 and cortada.id in perfis
+
+
 # --- na janela ----------------------------------------------------------------------------------------------------------
 @pytest.fixture
 def janela(qtbot):

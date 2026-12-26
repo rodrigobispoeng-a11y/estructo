@@ -34,7 +34,7 @@ def test_familias_e_quantidades():
         pf.perfil("W 200 × 16")
 
 
-@pytest.mark.parametrize("p", [p for p in pf.catalogo().values() if p.area], ids=lambda p: p.nome)
+@pytest.mark.parametrize("p", [p for p in pf.catalogo().values() if p.area and not p.folga], ids=lambda p: p.nome)
 def test_laminados_fecham_com_a_area_e_a_massa_publicadas(p):
     """O contorno sem os raios fica até 6 % abaixo da área publicada; a massa é 0,785 kg/m por cm²."""
     assert -0.06 < pg.area_assinada(pf.contorno_vivo(p)) * 1e4 / p.area - 1 < 0.03

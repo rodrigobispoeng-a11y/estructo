@@ -54,6 +54,8 @@ class Base:
     porcas: list = field(default_factory=list)            # [(x, y, z0, z1, meia largura)]
     grouts: list = field(default_factory=list)            # [(contorno de baixo, de cima, z0, z1)]
     chumbadores: list = field(default_factory=list)       # [(pontos (n, 3) nos eixos da base, d, nome)]
+    ancoras: list = field(default_factory=list)           # [(contorno, z de baixo, z de cima)]: a porca e a placa no fundo do chumbador reto
+    do_modelo: mc.DaBase | None = None                    # os aços, o tipo do chumbador e a solda; None: a base típica dos critérios
     numero: int = 0
 
     def planta(self, q) -> tuple[float, float]:
@@ -74,8 +76,8 @@ class Base:
 
 def _iguais(a: Base, b: Base) -> int | None:
     """0 ou 1 (meia volta) se são a mesma base."""
-    if [len(x) for x in (a.chapas, a.chumbadores, a.pilares)] != [len(x) for x in (b.chapas, b.chumbadores, b.pilares)] or abs(a.altura - b.altura) > IGUAL or \
-            sorted(p.perfil for p in a.pilares) != sorted(p.perfil for p in b.pilares):
+    if [len(x) for x in (a.chapas, a.chumbadores, a.pilares, a.ancoras)] != [len(x) for x in (b.chapas, b.chumbadores, b.pilares, b.ancoras)] or abs(a.altura - b.altura) > IGUAL or \
+            a.do_modelo != b.do_modelo or sorted(p.perfil for p in a.pilares) != sorted(p.perfil for p in b.pilares):
         return None
     for giro in (0, 1):
         s = -1.0 if giro else 1.0
@@ -135,6 +137,7 @@ def bases(cena: mc.Cena) -> list[Base]:
             x = -x
         o = Base([i[0] for i in em_cima], np.array([q[0], q[1], topo]), x, y, [], topo, topo - float(b.caixa[0][2]), b.dados == "nominal")
         o.bloco = [o.planta(v) for v in pts]
+        o.do_modelo = cena.bases_do_modelo.get(p.elemento_id)
         lo, hi = b.caixa[0] - 5, b.caixa[1] + 5
         for i in em_cima:
             chapas = [c for c in i[0].corpos if c.tipo == pd.CHAPA and c.caixa[0][2] < topo + 150 and c.caixa[1][2] - c.caixa[0][2] < 80]
@@ -144,7 +147,7 @@ def bases(cena: mc.Cena) -> list[Base]:
         def dentro(grupo: str, lo=lo, hi=hi, topo=topo) -> list:
             m = meios[grupo]
             dela = (m[:, :2] > lo[:2]).all(1) & (m[:, :2] < hi[:2]).all(1) & (topo - 200 < m[:, 2]) & (m[:, 2] < topo + 400)
-            return [getattr(cena, grupo)[k] for k in np.flatnonzero(dela)]
+            return [getattr(cena, grupo)[k] for k in np.flatnonzero(dela) if any(np.ptp(q[:, 2]) < 0.5 for q in getattr(cena, grupo)[k].faces)]
         o.arruelas = [([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo, getattr(c.dados, "marca", "")) for c in dentro("arruelas")]
         o.porcas = [(*o.planta((c.caixa[0] + c.caixa[1]) / 2), c.caixa[0][2] - topo, c.caixa[1][2] - topo, float(min(c.caixa[1][:2] - c.caixa[0][:2])) / 2)
                     for c in dentro("porcas")]
@@ -152,6 +155,9 @@ def bases(cena: mc.Cena) -> list[Base]:
                     for c in dentro("grouts")]
         o.chumbadores = [(np.array([o.local(v) for v in c.eixo]), c.d, c.nome) for c in cena.chumbadores
                          if (c.eixo[0][:2] > lo[:2]).all() and (c.eixo[0][:2] < hi[:2]).all() and abs(c.eixo[0][2] - topo) < 600]
+        o.ancoras = [([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo) for c in cena.ancoras
+                     if (c.caixa[0][:2] > lo[:2]).all() and (c.caixa[1][:2] < hi[:2]).all() and abs(c.caixa[1][2] - topo) < 3000 and
+                     any(np.ptp(q[:, 2]) < 0.5 for q in c.faces)]
         saida.append(o)
     # as formas, da base com mais chumbadores para a com menos
     formas: list[list[Base]] = []
@@ -179,6 +185,7 @@ def _virar(o: Base) -> None:
     o.chapas = [(v(c), a, b) for c, a, b in o.chapas]
     o.arruelas = [(v(c), a, b, m) for c, a, b, m in o.arruelas]
     o.grouts = [(v(c), v(d), a, b) for c, d, a, b in o.grouts]
+    o.ancoras = [(v(c), a, b) for c, a, b in o.ancoras]
     o.porcas = [(-x, -y, a, b, m) for x, y, a, b, m in o.porcas]
     o.chumbadores = [(p * (-1.0, -1.0, 1.0), d, n) for p, d, n in o.chumbadores]
 
@@ -428,27 +435,28 @@ def _trechos(valores, es) -> list:
 
 
 # --- os detalhes ------------------------------------------------------------------------------------------------------------
-def detalhes(o, cena: mc.Cena, lista: list[Base]) -> list:
+def detalhes(o, cena: mc.Cena, lista: list[Base], verificada=None) -> list:
+    """`verificada`: {«Base 01»: a linha embaixo do título, da ligação dimensionada} (MET.22c)."""
     por: dict[int, list[Base]] = {}
     for b in lista:
         por.setdefault(b.numero, []).append(b)
-    return [_detalhe(o, cena, n, bs, 200 + n) for n, bs in sorted(por.items())]
+    return [_detalhe(o, cena, n, bs, 200 + n, (verificada or {}).get(f"Base {n:02d}", "")) for n, bs in sorted(por.items())]
 
 
 def nome_do_desenho(numero: int) -> str:
     return f"Base {numero:02d}"
 
 
-def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int):
+def _detalhe(o, cena: mc.Cena, numero: int, bs: list[Base], ordem: int, sob: str = ""):
     nome = nome_do_desenho(numero)
     f = _Folha(o.escala(nome, o.escala_tipica("base")))
     f.em(0.0, 0.0)
-    desenhar(f, o, numero, bs[0], titulo=f"DETALHE BASE {numero:02d} ({len(bs)}X)")
+    desenhar(f, o, numero, bs[0], titulo=f"DETALHE BASE {numero:02d} ({len(bs)}X)", sob=sob)
     marcas = {cena.nome(q.marca) for x in bs for q in x.pilares}
     return _documento(f, nome, LIGACOES, ordem, pecas=sorted(marcas))
 
 
-def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo: str = "") -> None:
+def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo: str = "", sob: str = "") -> None:
     """A planta da base com as cotas e, ao lado, a vista com os chumbadores."""
     _planta_da_base(f, b)
     xs, ys = zip(*b.bloco)
@@ -502,17 +510,27 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
     if com_vista:
         mv.marca_de_vista(f, (x1 / m + 2.3 * passo, (y0 + 0.35 * (y1 - y0)) / m), (-1.0, 0.0), letra)
     p = b.pilares[0]
-    perna = o.r_solda(p, b)
+    d = b.do_modelo
+    solda = (d.perna or o.r_solda(p, b), d.de_obra, d.contorno) if d else (o.r_solda(p, b), True, True)
     mesa = min(((v[0], v[1]) for v in _secao(b, p)), key=lambda v: (v[1], v[0]))
     mesa = (mesa[0] * 0.6, mesa[1])
     alvo = f.p(mesa)
-    _solda(f, alvo, (x0 / m - 1.0 * passo, y0 / m - 0.9 * passo) if (y1 - y0) < 1400 else (x0 / m - 1.0 * passo, (y0 + 0.14 * (y1 - y0)) / m), perna)
+    _solda(f, alvo, (x0 / m - 1.0 * passo, y0 / m - 0.9 * passo) if (y1 - y0) < 1400 else (x0 / m - 1.0 * passo, (y0 + 0.14 * (y1 - y0)) / m), *solda)
     baixo = y0 / m - 3.0 * passo
     if not titulo:
         return
-    mv.titulo(f, titulo, (x0 / m - 0.2 * passo, baixo - 0.6 * passo))
+    mv.titulo(f, titulo, (x0 / m - 0.2 * passo, baixo - 0.6 * passo), sob="\n".join(x for x in (sob, *_materiais(b)) if x))
     if com_vista:
         _vista(f, o, b, letra, x1 / m + 2.3 * passo + 50.0 * f.mm + 3.2 * passo, y0 / m, baixo - 0.6 * passo)
+
+
+def _materiais(b: Base) -> list[str]:
+    """Os da base do modelo, que podem não ser os das notas."""
+    if b.do_modelo is None:
+        return []
+    from estructo.modelo import pecas_soldadas as ps
+    tipo = {ps.GANCHO: "EM J", ps.COM_PLACA: "RETO COM PLACA NO FUNDO", ps.PARABOLT: "PARABOLT", ps.QUIMICO: "QUÍMICO"}[b.do_modelo.chumbador]
+    return [f"CHUMBADOR {tipo}, {b.do_modelo.classe}", f"CHAPA {b.do_modelo.aco}"]
 
 
 def _letra_da_vista(numero: int) -> str:
@@ -530,20 +548,22 @@ def _mais_alto(b: Base, v: float, eixo: int) -> float:
     return (max(ps) if eixo == 0 else min(ps)) if ps else 0.0
 
 
-def _solda(f: _Folha, alvo, onde, perna: float) -> None:
-    """Solda de campo em todo o contorno, típica: a linha para a esquerda, com a cauda."""
+def _solda(f: _Folha, alvo, onde, perna: float, de_obra: bool, contorno: bool) -> None:
+    """Típica: a linha para a esquerda, com a cauda; a bandeira na de obra e o círculo na que dá a volta."""
     from estructo.aplicacoes.metalica_folha import N_SOLDA, _mm
     t, (x, y) = f.t, onde
     mv.seta_cheia(f, N_SOLDA, onde, alvo)
     fim = x - 5.6 * t
     f.prim(N_SOLDA, "Linha", [(x, y), (fim, y)])
-    f.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.5 * t)
+    if contorno:
+        f.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.5 * t)
     a = x - 2.4 * t
     f.prim(N_SOLDA, "Polilinha", [(a, y), (a, y - 1.4 * t), (a + 1.3 * t, y)])
     f.texto(N_SOLDA, _mm(perna), (a - 1.2 * t, y - 0.95 * t))
-    f.prim(N_SOLDA, "Linha", [(x, y), (x, y + 2.8 * t)])
-    f.objetos.append(mv.dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=mv.DesenhoPlanta(
-        tipo="Hachura", pontos=[(x, y + 2.8 * t), (x, y + 1.6 * t), (x - 1.8 * t, y + 2.2 * t)], padrao_hachura="Sólida")))
+    if de_obra:
+        f.prim(N_SOLDA, "Linha", [(x, y), (x, y + 2.8 * t)])
+        f.objetos.append(mv.dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=mv.DesenhoPlanta(
+            tipo="Hachura", pontos=[(x, y + 2.8 * t), (x, y + 1.6 * t), (x - 1.8 * t, y + 2.2 * t)], padrao_hachura="Sólida")))
     for s in (-1.0, 1.0):
         f.prim(N_SOLDA, "Linha", [(fim, y), (fim - 1.2 * t, y + s * 1.4 * t)])
     f.texto(N_SOLDA, "TÍP.", (fim - 1.4 * t, y), alinhar="direita")
@@ -605,6 +625,11 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
         if (round(a), round(z0)) not in ja:
             ja.add((round(a), round(z0)))
             f.anel(N_CHAPA, [(a, z0), (e, z0), (e, z1), (a, z1)])
+    for c, z0, z1 in b.ancoras:
+        a, e = min(q[1] for q in c), max(q[1] for q in c)
+        if (round(a), round(z0)) not in ja:
+            ja.add((round(a), round(z0)))
+            f.anel(N_CHUMBADOR, [(a, z0), (e, z0), (e, z1), (a, z1)])
     # cotas de cima
     hy = _unicos((p[0][1] for p, _d, _n in b.chumbadores), 2.0)
     cy = [b.planta(p.ponto(p.s0))[1] for p in b.pilares]
@@ -636,12 +661,13 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
         corrente([-b.altura, 0.0], esq - 1.4 * passo, True, esq - 1.0 * f.mm)
     # à direita: rosca, embutimento, total e o que falta até o fundo
     dire = max(X0 + y1 / m, X0 + (hy[-1] if hy else 0.0) / m + 50.0 * f.mm)
-    fundo = min((p[:, 2].min() - d / 2 for p, d, _n in b.chumbadores), default=0.0)
+    fundo = _fundo(b)
     if b.chumbadores:
         corrente([fundo, 0.0, ponta], dire + 1.4 * passo, True)
         for z, w in ((ponta, "ROSCA"), (0.0, "EMBUTIMENTO")):
             c = (z + (0.0 if w == "ROSCA" else fundo)) / 2
-            if w != "ROSCA" and _largura(w, sd.TEXTO_MM) * f.mm > -fundo / m - 1.0 * f.mm:
+            livre = min(-fundo / m, (ponta - fundo) / m - _largura("ROSCA", sd.TEXTO_MM) * f.mm)          # até a cota e até o nome da rosca
+            if w != "ROSCA" and _largura(w, sd.TEXTO_MM) * f.mm > livre - 2.5 * f.mm:
                 w = "EMBUT."
             f.texto(N_COTA, w, (dire + 1.4 * passo + 1.8 * f.mm, Y0 + c / m), angulo=math.pi / 2)
         corrente([-b.altura, fundo, ponta] if not b.nominal else [fundo, ponta], dire + 2.5 * passo, True)
@@ -658,6 +684,7 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
         nome_d = b.chumbadores[0][2]
         n_porcas = len({round(z0) for px, py, z0, z1, _w in b.porcas if abs(py - hy[0]) < 5 and z1 - z0 > 8})
         textos = (["PORCA+CONTRAPORCA", f"+ARRUELA ø{nome_d}"] if n_porcas > 1 else [f"PORCA+ARRUELA ø{nome_d}"]) + ([f"+PORCA DE NIVELAMENTO ø{nome_d}"] if n_porcas > 2 else [])
+        textos += ["+PLACA E PORCA NO FUNDO"] if b.ancoras else []
         alvo_y = alto + 0.75 * passo
         toco = f.p((hy[0], 0))[0]
         fim = f.p((hy[-1], 0))[0]
@@ -675,6 +702,11 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
     mv.chamada(f, ["VER INDICAÇÃO DO PILAR", "NA PLANTA DE LOCAÇÃO"], alvo, (alvo[0] + 6.0 * f.mm + max(0.0, f.p((hy[-1] if hy else 0, 0))[0] - alvo[0]), alto + 0.35 * passo), 1.0)
     if letra:
         mv.titulo(f, f"VISTA {letra}", (esq + 0.35 * (y1 - y0) / m, base_do_titulo))
+
+
+def _fundo(b: Base) -> float:
+    """O ponto mais baixo dos chumbadores: embaixo da volta do gancho ou na ponta da barra reta."""
+    return min((p[:, 2].min() - (d / 2 if np.ptp(p[:, :2], axis=0).max() > 0.5 else 0.0) for p, d, _n in b.chumbadores), default=0.0)
 
 
 def _curva(q) -> list:

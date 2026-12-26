@@ -103,9 +103,11 @@ def _balanco(s: Secao, L: float, e: float) -> np.ndarray:
     return f
 
 
-def giro_das_barras(barra: Secao, eixos: np.ndarray, no: np.ndarray, corte: np.ndarray, esforcos: np.ndarray, portantes, e: float) -> np.ndarray:
+def giro_das_barras(barra: Secao, eixos: np.ndarray, no: np.ndarray, corte: np.ndarray, esforcos: np.ndarray, portantes, e: float,
+                    outras=()) -> np.ndarray:
     """(3,) nos eixos da barra: o giro no corte dela com as barras ligadas por um nó rígido em `no`. `esforcos` (6,) atuam no corte. `portantes`: (seção,
-    eixos, ponta presa) de cada barra que segura o nó; sem nenhuma, o nó é fixo."""
+    eixos, ponta presa) de cada barra que segura o nó; sem nenhuma, o nó é fixo. `outras`: (eixos, corte, esforços) das demais barras carregadas,
+    que também giram o nó (D-3236)."""
     r = np.asarray(eixos, float)
     f, m = esforcos[:3] @ r, esforcos[3:] @ r
     fora = corte - no
@@ -121,7 +123,11 @@ def giro_das_barras(barra: Secao, eixos: np.ndarray, no: np.ndarray, corte: np.n
         b[3, 3] *= SEM_TORCAO                                             # a torção dela não se desconta: fica no giro da ligação (D-3230)
         k += T.T @ np.linalg.inv(b) @ T
     if len(portantes):
-        giro = giro + r @ np.linalg.solve(k, np.concatenate([f, m + np.cross(fora, f)]))[3:]
+        no_no = np.concatenate([f, m + np.cross(fora, f)])
+        for ex, c, x in outras:
+            f2, m2 = x[:3] @ ex, x[3:] @ ex
+            no_no += np.concatenate([f2, m2 + np.cross(c - no, f2)])
+        giro = giro + r @ np.linalg.solve(k, no_no)[3:]
     return giro
 
 

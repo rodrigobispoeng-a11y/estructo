@@ -34,6 +34,7 @@ class Continua:
     altura: tuple[float, float, float]                           # eixos da seção, no espaço
     largura: tuple[float, float, float]
     variavel: float                                              # kN/m, para baixo
+    trechos: tuple[tuple[float, float, float], ...] = ()         # AS.9d: (de, até, kN/m) da variável a mais junto de um vão da cobertura
 
     @property
     def cortes(self) -> tuple[float, ...]:
@@ -54,6 +55,21 @@ class Continua:
         livres = tuple(i for i, ponta in ((0, cortes[0]), (len(cortes) - 2, cortes[-1])) if ponta not in self.apoios)
         vaos = tuple(b - a for a, b in itertools.pairwise(cortes))
         return tc.Linha(vaos, tuple(lados), (1.0,) * len(vaos), 1.0, livres)
+
+    def dos_trechos(self) -> dict[int, float]:
+        """{vão: a carga uniforme que dá nos apoios o mesmo engaste perfeito que os `trechos` nele}: qeq = 6/L³·∫q·x·(L − x)dx, a média dos momentos de engaste de cada ponta
+        (Hibbeler, Structural Analysis, tabela de fixed-end moments) sobre o L²/12 da uniforme. No balanço, o momento na raiz: 2/L²·∫q·x dx."""
+        saida = {}
+        for i, (a, b) in enumerate(itertools.pairwise(self.cortes)):
+            vao, livre_no_inicio, livre_no_fim = b - a, a not in self.apoios, b not in self.apoios
+            for de, ate, q in self.trechos:
+                p, r = max(de, a) - a, min(ate, b) - a
+                if r <= p:
+                    continue
+                x1, x2 = (r * r - p * p) / 2, (r**3 - p**3) / 3
+                raiz = x1 if livre_no_fim else vao * (r - p) - x1
+                saida[i] = saida.get(i, 0.0) + q * (2 * raiz / vao**2 if livre_no_inicio or livre_no_fim else 6 * (vao * x1 - x2) / vao**3)
+        return saida
 
     def flambagem(self) -> tuple[tuple[float, float], ...]:
         """(KLx, KLy) de cada vão, rotulado nos apoios e, de lado, nos travamentos."""
@@ -107,23 +123,30 @@ def esforcos(x: np.ndarray, esf: np.ndarray, w: np.ndarray | None = None) -> bc.
     return bc.Esforcos(x, -esf[:, 4], -esf[:, 2], zero if w is None else w, esf[:, 5], -esf[:, 1], zero, 0.0)
 
 
+def _tirada(c: Continua, linha: tc.Linha, x: np.ndarray, q: float, vaos: tuple[int, ...]) -> np.ndarray:
+    """(m, v, w) nos dois eixos, por tirar `q` dos `vaos`."""
+    base = tc._base_dos_vaos(linha, linha, c.travados, vaos)
+    return np.array([-q * eixo[2] * np.interp(x, base.x, v) for eixo, g in ((c.altura, base.qy), (c.largura, base.qx)) for v in (g.m, g.v, g.w)])
+
+
 def acrescimos(c: Continua, linha: tc.Linha, x: np.ndarray) -> dict[str, bc.Esforcos]:
     """O que muda na carga variável (característica) quando ela sai dos outros vãos, na viga contínua sobre apoios fixos. `wy`, `wx`: flecha·EI."""
-    if not c.variavel:
+    trechos = c.dos_trechos()
+    if not c.variavel and not trechos:
         return {}
     vaos = linha.vaos
-    simetrica = all(abs(a - b) < 1e-6 for a, b in zip(vaos, reversed(vaos), strict=True)) and len(linha.balancos) != 1 and all(
+    simetrica = not trechos and all(abs(a - b) < 1e-6 for a, b in zip(vaos, reversed(vaos), strict=True)) and len(linha.balancos) != 1 and all(
         abs(a[0] - b[1]) + abs(a[1] - b[0]) < 1e-6 for a, b in zip(linha.transpasses, reversed(linha.transpasses), strict=True))
-    qy, qx = c.variavel * c.altura[2], c.variavel * c.largura[2]
     dentro = x.copy()
     dentro[0::2] += 1e-7
     dentro[1::2] -= 1e-7
     saida = {}
     for nome, vaos_com_q in tc.alternancias(len(vaos), simetrica).items():
         sem = tuple(i for i in range(len(vaos)) if i not in vaos_com_q)
-        base = tc._base_dos_vaos(linha, linha, c.travados, sem)
-        y, z = ([-q * np.interp(dentro, base.x, v) for v in (g.m, g.v, g.w)] for q, g in ((qy, base.qy), (qx, base.qx)))
-        saida[nome] = bc.Esforcos(x, *y, *z, 0.0)
+        soma = _tirada(c, linha, dentro, c.variavel, sem)
+        for i in trechos.keys() & set(sem):
+            soma = soma + _tirada(c, linha, dentro, trechos[i], (i,))
+        saida[nome] = bc.Esforcos(x, *soma, 0.0)
     return saida
 
 
@@ -145,7 +168,7 @@ def verificar(t: tc._Terca, c: Continua, nomes: list[str], x: np.ndarray, esf: n
             tc._verificar_combinacao(pior, t, e + mais * com_variavel[k], axiais, f"{nome}, {qual}", fixos, casos_n, ne, tem_my)
     if casos_n:
         tc._esbeltez(pior, t, True in casos_n)
-    return pior, notas(t, c.variavel)
+    return pior, notas(t, c.variavel or bool(c.trechos))
 
 
 def notas_da_telha(anexo_f: bool, motivo: str) -> list[str]:

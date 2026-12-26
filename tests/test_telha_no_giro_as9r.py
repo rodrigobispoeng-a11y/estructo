@@ -18,6 +18,7 @@ from estructo.criterios.catalogo.metalicas import NAO, SIM
 from estructo.modelo import Criterio
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import cargas_da_calha as cc
 from estructo.modelo import conjuntos_metalicos as cj
 from tests.test_carga_da_calha_as9p import TUBO, UE, W, _do_beiral, _galpao, _verificador
 from tests.test_calha_na_parede_as9q import _com_parede
@@ -216,3 +217,21 @@ def test_a_telha_conta_na_terca_inteira_ou_em_nenhum_vao(espessura, conta):
     ident = v.pecas[_do_beiral(v, e, meio=False)].elemento.id
     ks = v._calha.pecas_da(ident)
     assert len(ks) > 1 and [_linha(v.peca(k), tg.NOME) is not None for k in ks] == [conta] * len(ks)
+
+
+def test_a_telha_cortada_num_vao_ao_lado_nao_conta():
+    """AS.9d: o vão de y = 6,50 a 8,50 fica entre a terça do beiral e a seguinte; só a do beiral do mesmo tramo perde a telha."""
+    p, e, t = _galpao()
+    outra = copy.deepcopy(t)
+    outra.parametros.update(espessura="0,65 mm")
+    cm.aplicar(e, cj.lancar(e, outra))
+    _contar(p, e, SIM)
+    v = _verificador(p, e)
+    k = _do_beiral(v, e)
+    assert _linha(v.peca(k), tg.NOME) is not None
+    _por(e, cj.ABRIR, [(x, y, 6.0) for x, y in ((0.4, 6.5), (1.2, 6.5), (1.2, 8.5), (0.4, 8.5))], normal=(0.0, 0.0, 1.0))
+    v = _verificador(p, e)
+    ids = {c.barra.id for c in cc.do_edificio(e)[0]}
+    contam = {(round(q.elemento.inicio[0]), round(min(q.elemento.inicio[1], q.elemento.fim[1]))): _linha(v.peca(k), tg.NOME) is not None
+              for k, q in enumerate(v.pecas) if q.elemento.id in ids}
+    assert contam == {(x, y): (x, y) != (0, 5) for x in (0, 12) for y in (0, 5, 10)}

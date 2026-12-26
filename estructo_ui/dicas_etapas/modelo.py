@@ -37,6 +37,8 @@ DICAS = {
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.abertura": "Abre a parede fechada para uma porta, portão ou janela: corta as longarinas, põe verga, peitoril e ombreiras e leva a elas o "
                          "vento da folha. " + CTRL_Z,
+    "metalica.abertura_cobertura": "Abre a cobertura para um domo, uma claraboia, um alçapão ou um exaustor: corta as terças, põe travessas e barrotes e recorta a "
+                                   "telha, com a gola em volta. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.telhas": "Cobre as terças com telha de aço ou termoacústica: chapas cortadas, emendas sobre as terças, peso e quantidade. " + CTRL_Z,

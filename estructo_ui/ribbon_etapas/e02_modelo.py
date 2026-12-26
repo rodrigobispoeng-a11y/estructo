@@ -43,6 +43,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
                             _p("metalica.abertura", "Porta ou janela", "macro_abertura",                    # MET.20h
                                palavras=("portão", "abertura", "vão", "verga", "peitoril", "ombreira", "esquadria", "fechamento", "macro")),
+                            _p("metalica.abertura_cobertura", "Vão na cobertura", "macro_abertura_cobertura",   # AS.9d
+                               palavras=("abertura", "domo", "claraboia", "exaustor", "alçapão", "lanternim", "requadro", "telhado", "terça", "macro")),
                             _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
                                palavras=("telha", "termoacústica", "trapezoidal", "fechamento", "macro")),
                             _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",

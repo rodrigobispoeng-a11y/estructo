@@ -109,7 +109,7 @@ def na_cumeeira(filas, agua) -> bool:
         abs(filas[i][1] - filas[j][1]) < 0.01 or j == i + 1 and ate_o_encontro(filas, i) is not None)
 
 
-def correntes(c, v: dict, barras, grupos) -> _Barras:
+def correntes(c, v: dict, barras, grupos, abertos=()) -> _Barras:
     ids = set(c.base)
     for g in grupos:                                         # uma terça da macro traz todas as dela, também as que ela ganhar depois
         ids |= g if g & ids else set()
@@ -130,6 +130,8 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
         (ta, sa, za), (tb, sb, zb) = local(b.inicio), local(b.fim)
         if abs(sa - sb) <= NA_LINHA:
             linhas.append((min(ta, tb), max(ta, tb), (sa + sb) / 2, (za + zb) / 2))
+    if abertos:                                              # AS.9d: a terça cortada no vão conta inteira, e sai a corrente que passaria por ele
+        linhas = _inteiras(linhas, local, abertos)
     planos: list[list] = []                                  # [t, [(s0, z0, s1, z1)]] das peças que apoiam as terças
     for b in barras:
         if b.funcao not in cj.APOIAM:
@@ -165,8 +167,34 @@ def correntes(c, v: dict, barras, grupos) -> _Barras:
                 continue
             _linhas(saida, f"{vao}{chr(65 + q)}", pontos, t0, t1, n, perfis, v["inclinadas"] != cj.SEM_INCLINADA and not par,
                     v["inclinadas"] == cj.NAS_DUAS and not par)
+    for chave in [k for k, b in saida.items() if any(x.passa(b.inicio, b.fim) for x in abertos)]:
+        del saida[chave]
     if not saida:
         raise ConjuntoInvalido(f"as correntes precisam de duas terças do mesmo vão a até {VIZINHA:.0f} m uma da outra")
+    return saida
+
+
+def _inteiras(linhas, local, abertos) -> list[tuple[float, float, float, float]]:
+    """As linhas de terça com os vãos da cobertura fechados."""
+    saida = []
+    filas: list[tuple] = []                                  # (s, z, trechos)
+    for a, b, s, z in linhas:
+        fila = next((f for f in filas if math.dist(f[:2], (s, z)) <= PERTO), None)
+        if fila is None:
+            filas.append(fila := (s, z, []))
+        fila[2].append((a, b))
+    for s, z, trechos in filas:
+        for x in abertos:
+            (ta, sa, _za), (tb, sb, _zb) = local(x.ponto(x.a0, x.s0)), local(x.ponto(x.a1, x.s1))
+            if min(sa, sb) < s < max(sa, sb) and any(abs(t - q) <= NA_LINHA for par in trechos for t in par for q in (ta, tb)):
+                trechos.append((min(ta, tb), max(ta, tb)))
+        juntos: list[list[float]] = []
+        for a, b in sorted(trechos):
+            if juntos and a <= juntos[-1][1] + PERTO:
+                juntos[-1][1] = max(juntos[-1][1], b)
+            else:
+                juntos.append([a, b])
+        saida += [(a, b, s, z) for a, b in juntos]
     return saida
 
 

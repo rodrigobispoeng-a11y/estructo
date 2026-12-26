@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from estructo.geometria.solidos import SolidoMalha
+from estructo.modelo import produtos_fechamento as pr
 
 TIPO = "Fechamento"
 SOBRE = 0.003                # m: a chapa de cima, na emenda, fica sobre a de baixo
@@ -79,9 +80,9 @@ def _chapa(c, p, chapa, numero: int) -> ChapaNaVista:
     vs = tuple(map(tuple, vertices.tolist()))
     zs = vertices[:, 2]
     return ChapaNaVista(f"{c.id}:{face.pavimento_id}:{numero}", c.id, TIPO, face.pavimento_id, 1, _silhueta(vs), (), float(zs.min()), float(zs.max()),
-                        vertices=vs, triangulos=tuple(map(tuple, faces.tolist())), arestas=tuple(map(tuple, borda.tolist())), cor=p.produto.cor,
-                        volume_exato=chapa.area * (p.variante.nucleo or p.variante.e), nome=c.nome,
-                        produto=f"{p.produto.nome}, {p.variante.nome}", area=chapa.area, massa=chapa.area * p.variante.peso)
+                        vertices=vs, triangulos=tuple(map(tuple, faces.tolist())), arestas=tuple(map(tuple, borda.tolist())), cor=pr.LEITOSA if chapa.translucida else p.produto.cor,
+                        volume_exato=chapa.area * (p.da_chapa(chapa).nucleo or p.da_chapa(chapa).e), nome=c.nome,
+                        produto=p.nome_da(chapa), area=chapa.area, massa=chapa.area * p.da_chapa(chapa).peso)
 
 
 def _barra_dobrada(peca) -> tuple[list, list, list]:

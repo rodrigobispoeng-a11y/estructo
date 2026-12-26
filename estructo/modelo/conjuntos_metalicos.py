@@ -22,13 +22,14 @@ TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR = ("Tesoura", "Terças", "Contravent
                                                "Pilar treliçado")
 CORRENTES, FECHAMENTO, MAOS, ABERTURA = "Linhas de corrente", "Fechamento", "Mãos-francesas", "Porta ou janela"
 COBRIR, REVESTIR, AREA = "Telhas da cobertura", "Telhas e painéis da parede", "Steel deck e painéis"          # AS.9a
+ABRIR = "Abertura na cobertura"           # AS.9d
 SEM_BARRAS = (COBRIR, REVESTIR, AREA)                   # as chapas saem de `fechamentos`, do modelo de agora
-TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ABERTURA, *SEM_BARRAS)
-PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF", ABERTURA: "AB",
+TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ABERTURA, ABRIR, *SEM_BARRAS)
+PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF", ABERTURA: "AB", ABRIR: "AC",
             COBRIR: "TL", REVESTIR: "TP", AREA: "PN"}
 POR_BARRAS = (TERCAS, COBERTURA, CORRENTES, MAOS, COBRIR, REVESTIR)         # apoiam-se em barras escolhidas, não em pontos
-POR_CANTOS = (VERTICAL, FECHAMENTO, ABERTURA, AREA)           # os quatro cantos do painel
-ENCOSTAM = (CORRENTES, FECHAMENTO, MAOS, ABERTURA)      # refazem-se por último, quando muda de lugar uma barra em que encostam
+POR_CANTOS = (VERTICAL, FECHAMENTO, ABERTURA, ABRIR, AREA)           # os quatro cantos do painel
+ENCOSTAM = (CORRENTES, FECHAMENTO, MAOS, ABERTURA, ABRIR)      # refazem-se por último, quando muda de lugar uma barra em que encostam
 APOIAM = ("Viga de cobertura", "Banzo", "Barra")          # funções das barras que recebem terça
 MAXIMO_DE_BARRAS = 5000
 PERTO = 0.02                                  # m: o mesmo ponto
@@ -54,6 +55,7 @@ NA_CUMEEIRA, NAS_DUAS, SEM_INCLINADA = "Junto à cumeeira", "Na cumeeira e no be
 DOIS_LADOS, UM_LADO = "Dos dois lados", "De um lado só"
 FOLHA_EM_PE, FOLHA_NOS_LADOS, SEM_FOLHA = "Em cima e embaixo", "Nos lados", "Vão sem folha"
 ATE_AS_VIZINHAS, INTEIRAS = "Entre as longarinas vizinhas", "Do pé ao alto da parede"
+IGUAIS, OUTRAS = "Iguais às terças", "Escolher"
 CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 
 POR_FORA, POR_DENTRO = "Por fora", "Por dentro"
@@ -143,6 +145,9 @@ SUPORTES = {nome: (b * 0.0254, t * 0.0254) for nome, b, t in (               # A
     ('2" × 3/8"', 2.0, 3 / 8), ('2" × 1/2"', 2.0, 1 / 2), ('2.1/2" × 1/2"', 2.5, 1 / 2), ('3" × 1/2"', 3.0, 1 / 2), ('3" × 5/8"', 3.0, 5 / 8))}
 TELAS = ("Automática", "Q61", "Q75", "Q92", "Q113", "Q138", "Q159", "Q196", "Q246", "Q283")        # AS.9j
 _NO_DECK = (("linha", (pr.DECK,)),)
+SEM_TRANSLUCIDA, COM_TRANSLUCIDA = "Não", "Em faixas do beiral ao alto"                 # AS.9d
+_NA_TELHA = (("linha", (pr.TELHA,)),)
+_COM_FAIXAS = (*_NA_TELHA, ("translucida", (COM_TRANSLUCIDA,)))
 _COM_CALHA = (("calha", (RETANGULAR, INCLINADA)),)
 _NO_RINCAO = (("rincao", (RETANGULAR,)),)
 _COM_AGUA = ((("calha", "rincao"), (RETANGULAR, INCLINADA)),)           # AS.9o: vale para a do beiral e para a de entre as águas
@@ -272,11 +277,30 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   ajuda="Por área. Vai ao peitoril ou, sem ele, à verga."),
         Parametro("permanente", "Telha e isolamento", 0.06, "pressao", grupo="Carga", minimo=0.0, maximo=50.0, casas=3,
                   ajuda="A telha entre a abertura e as longarinas vizinhas, na verga e no peitoril."), *_REPETIR),
+    ABRIR: (
+        _medida("largura", "Largura (0 = a marcada)", 0.0, maximo=50.0, ajuda="Ao longo das terças, entre os eixos das peças em volta do vão."),
+        _medida("comprimento", "Comprimento (0 = o marcado)", 0.0, maximo=50.0, ajuda="Na inclinação da telha."),
+        _medida("andar", "Mover ao longo das terças", 0.0, -200.0, 200.0), _medida("subir", "Mover para o alto", 0.0, -100.0, 100.0, ajuda="Na inclinação. Negativo desce."),
+        _medida("gola", "Altura da gola", 0.20, 0.0, 1.0, ajuda="O arremate dobrado que sobe em volta do vão. Zero não põe."),
+        _medida("aba", "Aba sobre a telha", 0.20, 0.05, 1.0),
+        Parametro("aberta", "Pode estar aberta no vento forte", False, grupo="Vento", ajuda="Conta como abertura dominante na pressão interna."),
+        Parametro("pecas", "Travessas e barrotes", IGUAIS, opcoes=(IGUAIS, OUTRAS), grupo="Perfis"),
+        _perfil("perfil", "Travessas", "Ue 200 × 75 × 25 × 2,65", se=(("pecas", (OUTRAS,)),)),
+        _perfil("perfil_barrote", "Barrotes", "Ue 200 × 75 × 25 × 2,65", se=(("pecas", (OUTRAS,)),)),
+        Parametro("peso", "Peso do que fecha o vão", 0.15, "pressao", grupo="Carga", minimo=0.0, maximo=50.0, casas=2,
+                  ajuda="Domo, claraboia, alçapão ou exaustor, por área, com a gola. A telha e a sobrecarga vêm da macro das terças."),
+        Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=200, grupo="Repetir"),
+        _medida("afastamento", "Afastamento", 5.0, -200.0, grupo="Repetir", ajuda="Entre os centros, ao longo das terças. Negativo vai para o outro lado.")),
     COBRIR: (
         *_produto(pr.NA_COBERTURA, pr.TELHA, "Trapezoidal 40/980", "0,50 mm"),
         _medida("inferior", "Passar da terça do beiral", 0.10, -5.0, 5.0, se=(("calha", (SEM_CALHA,)),)), _medida("superior", "Passar da terça do alto", 0.10, -5.0, 5.0,
                                                                                 ajuda="Só na água que termina livre. Na cumeeira a chapa vai até ela."),
         _medida("lateral", "Passar das pontas das terças", 0.10, -5.0, 5.0),
+        Parametro("translucida", "Telha translúcida", SEM_TRANSLUCIDA, opcoes=(SEM_TRANSLUCIDA, COM_TRANSLUCIDA), grupo="Telha translúcida", se=_NA_TELHA,
+                  ajuda="De poliéster com fibra de vidro, com a mesma onda da telha de aço."),
+        Parametro("translucida_cada", "Uma a cada quantas telhas", 7, minimo=2, maximo=100, grupo="Telha translúcida", se=_COM_FAIXAS,
+                  ajuda="Sete dá perto de 14 % da área; o usual é de 10 a 20 %. As telhas das duas pontas são sempre de aço."),
+        Parametro("translucida_e", "Espessura da translúcida", "1,2 mm", opcoes=pr.DE_PRFV, grupo="Telha translúcida", se=_COM_FAIXAS),
         _medida("aba", "Aba da cumeeira", 0.30, maximo=1.0, grupo="Arremates", ajuda="De cada lado. Zero não põe."),
         _medida("rufo", "Aba dos rufos", 0.20, maximo=1.0, grupo="Arremates", ajuda="Nas laterais e no alto livre: sobre a telha e para baixo. Zero não põe."),
         Parametro("calha", "Calha no beiral", SEM_CALHA, opcoes=(SEM_CALHA, RETANGULAR, INCLINADA), grupo="Calha",
@@ -818,7 +842,8 @@ def _calhas(linhas) -> list[Ponto3]:
 
 
 def _e_escora(tipo: str, barra) -> bool:
-    return tipo == TERCAS and barra.funcao != "Terça"
+    """As barras cuja altura é dada pela macro: a escora sob a calha e, AS.9d, as peças em volta do vão da cobertura."""
+    return tipo == ABRIR or tipo == TERCAS and barra.funcao != "Terça"
 
 
 def _escoras_da_calha(saida: _Barras, v: dict, g: Porticos, baixos) -> None:
@@ -835,7 +860,8 @@ def _escoras_da_calha(saida: _Barras, v: dict, g: Porticos, baixos) -> None:
             saida.por(f"E{len(feitos)}.{j}", a, b, v["perfil_escora"], "Barra", desloc_altura=-round(sum(meias) + SOB_A_CALHA, 6))
 
 
-def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
+def _filas_das_tercas(v: dict, g: Porticos) -> tuple[list[dict], list[Ponto3]]:
+    """(as linhas de terça inteiras, no pórtico de referência, com a faixa de telha de cada uma; os pontos baixos entre duas águas)."""
     if len(g.posicoes) < 2:
         raise ConjuntoInvalido("as terças precisam de dois pórticos paralelos com as mesmas barras")
     tercas: list[dict] = []
@@ -861,27 +887,51 @@ def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos) -> _Barras:
             p, normal = g.no(k, x, 0.0), _normal_da_agua((a, b), g.n)
             mesma = next((t for t in tercas if math.dist(t["p"], p) <= 0.05), None)          # a da cumeeira serve às duas águas
             if mesma is None:
-                tercas.append({"p": p, "normal": normal, "inclinada": faixa, "planta": faixa * rampa, "virada": virada})
+                tercas.append({"p": p, "normal": normal, "inclinada": faixa, "planta": faixa * rampa, "virada": virada, "linha": k})
             else:
                 mesma["normal"] = _unitario(_soma(mesma["normal"], (1.0, normal)))
                 mesma["inclinada"] += faixa
                 mesma["planta"] += faixa * rampa
+    return tercas, baixos
+
+
+def _tercas(c: ConjuntoMetalico, v: dict, g: Porticos, aberturas=()) -> _Barras:
+    from estructo.modelo import aberturas_cobertura as ac
+    tercas, baixos = _filas_das_tercas(v, g)
+    abertos = ac.vaos_da_macro(aberturas, c, v, g, tercas) if aberturas else []
     saida, x = _Barras(), g.posicoes
     continuas = v["apoio"] != BIAPOIADAS
     transpasses = _transpasses(v, x) if v["apoio"] == COM_TRANSPASSE else ()
     vaos = [(x[0], x[-1])] if continuas else list(zip(x, x[1:]))
     for k, t in enumerate(tercas, 1):
+        permanente, variavel = v["permanente"] * t["inclinada"], v["variavel"] * t["planta"]
         for j, (p, q) in enumerate(vaos, 1):
             p, q = p - (v["balanco"] if j == 1 else 0.0), q + (v["balanco"] if j == len(vaos) else 0.0)
             solta = v["apoio"] != CONTINUAS                                     # no transpasse as pontas da linha são presas só pela alma
-            pontas = [_soma(t["p"], (z, g.n)) for z in ((q, p) if t["virada"] else (p, q))]
-            saida.por(f"{k}.{j}" if len(vaos) > 1 else str(k), *pontas, v["perfil"], "Terça",
-                      (solta, solta), t["normal"], carga_permanente=round(v["permanente"] * t["inclinada"], 6),
-                      carga_variavel=round(v["variavel"] * t["planta"], 6),
-                      transpasses=tuple((round(q - p - s, 6), depois, antes) for s, antes, depois in reversed(transpasses)) if t["virada"] else transpasses)
+            for m, (de, ate, *cortadas) in enumerate(ac.cortar(abertos, k - 1, p, q) if abertos else [(p, q, False, False)]):
+                dela = _no_pedaco(transpasses, de - p, ate - p, abertos)
+                pontas = [_soma(t["p"], (z, g.n)) for z in ((ate, de) if t["virada"] else (de, ate))]
+                presas = tuple(solta or x for x in (cortadas[::-1] if t["virada"] else cortadas))
+                saida.por((f"{k}.{j}" if len(vaos) > 1 else str(k)) + _letra(m), *pontas, v["perfil"], "Terça", presas, t["normal"],
+                          carga_permanente=round(permanente, 6), carga_variavel=round(variavel, 6),
+                          transpasses=tuple((round(ate - de - s, 6), depois, antes) for s, antes, depois in reversed(dela)) if t["virada"] else dela)
     if baixos and v["escora_calha"]:
         _escoras_da_calha(saida, v, g, baixos)
     return saida
+
+
+def _letra(m: int) -> str:
+    """O pedaço da terça cortada: nada no primeiro, depois b, c, d."""
+    return "" if m == 0 else chr(97 + m) if m < 26 else f"b{m}"
+
+
+def _no_pedaco(transpasses, de: float, ate: float, abertos) -> tuple:
+    """AS.9d: os transpasses que caem no pedaço [de, até] da terça, medidos do começo dele. O vão não pode cortar um transpasse."""
+    if not abertos or not transpasses:
+        return tuple(transpasses)
+    if any(s - antes < x - PERTO and x + PERTO < s + depois for s, antes, depois in transpasses for x in (de, ate)):
+        raise ConjuntoInvalido("um vão da cobertura corta o transpasse da terça: afaste-o do pórtico")
+    return tuple((round(s - de, 6), antes, depois) for s, antes, depois in transpasses if de < s < ate)
 
 
 def _transpasses(v: dict, x: list[float]) -> tuple[tuple[float, float, float], ...]:
@@ -991,17 +1041,27 @@ def entorno(edificio) -> dict:
     return {"pilares": [*((p.x, p.y) for p in edificio.pilares), *prumos], "vigas": vigas, "secoes": el.pilares_do(edificio), "base": min((i.cota for i in edificio.instancias()), default=0.0),
             "grupos": [set(c.barras.values()) for c in edificio.conjuntos_metalicos if c.tipo == TERCAS],
             "aberturas": [c for c in edificio.conjuntos_metalicos if c.tipo == ABERTURA],
-            "paredes": [c for c in edificio.conjuntos_metalicos if c.tipo == FECHAMENTO]}
+            "paredes": [c for c in edificio.conjuntos_metalicos if c.tipo == FECHAMENTO],
+            "abertos": [c for c in edificio.conjuntos_metalicos if c.tipo == ABRIR],
+            "tercas": [c for c in edificio.conjuntos_metalicos if c.tipo == TERCAS]}
 
 
 def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: float = 0.0, grupos=(), aberturas=(),
-          paredes=(), secoes=()) -> dict[str, bm.BarraMetalica]:
+          paredes=(), secoes=(), abertos=(), tercas=()) -> dict[str, bm.BarraMetalica]:
     """Chave → barra, sem nome. Do edifício: `barras`; (x, y) dos pilares; (ponta, ponta, cota do topo, altura) das vigas; cota do nível mais
-    baixo; os ids das terças de cada macro delas; as macros de abertura e de fechamento; e as seções dos pilares em planta."""
+    baixo; os ids das terças de cada macro delas; as macros de abertura e de fechamento; as seções dos pilares em planta; e
+    as macros de abertura na cobertura e de terças."""
     v = conferir(conjunto.tipo, conjunto.parametros)
     if conjunto.tipo in SEM_BARRAS:
         return {}
-    if conjunto.tipo in ENCOSTAM:
+    if abertos and conjunto.tipo in (CORRENTES, MAOS, COBERTURA):          # AS.9d: a travessa do vão não é uma linha de terça
+        do_vao = {i for c in abertos for i in c.barras.values()}
+        barras = [b for b in barras if b.id not in do_vao]
+    if conjunto.tipo == ABRIR:
+        from estructo.modelo import aberturas_cobertura as ac
+        minhas = set(conjunto.barras.values())
+        saida = ac.abertura(conjunto, v, [b for b in barras if b.id not in minhas], tercas, pilares)
+    elif conjunto.tipo in ENCOSTAM:
         from estructo.modelo import aberturas_metalicas as ma
         from estructo.modelo import encosto_longarinas as el
         from estructo.modelo import macros_secundarias as ms
@@ -1009,14 +1069,14 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         outras = [b for b in barras if b.id not in minhas]
         if conjunto.tipo in POR_CANTOS and len(conjunto.pontos) != 4:
             raise ConjuntoInvalido("faltam pontos")
-        saida = (ma.abertura(conjunto, v, outras, paredes, pilares) if conjunto.tipo == ABERTURA else ms.correntes(conjunto, v, outras, grupos) if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares)
+        saida = (ma.abertura(conjunto, v, outras, paredes, pilares) if conjunto.tipo == ABERTURA else ms.correntes(conjunto, v, outras, grupos, _vaos_das(tercas, abertos, barras, pilares)) if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares)
                  if conjunto.tipo == MAOS else ms.fechamento(conjunto, v, outras, pilares, vigas, base, ma.vaos(aberturas)))
         el.aplicar(conjunto, saida, paredes, barras, secoes)
     elif conjunto.tipo in POR_BARRAS:
         minhas = set(conjunto.barras.values())
         outras = [b for b in barras if b.id not in minhas]
         g = porticos(outras, conjunto.base, pilares)
-        saida = _tercas(conjunto, v, g) if conjunto.tipo == TERCAS else _cobertura(conjunto, v, g, outras)
+        saida = _tercas(conjunto, v, g, abertos) if conjunto.tipo == TERCAS else _cobertura(conjunto, v, g, outras)
     else:
         if len(conjunto.pontos) != (4 if conjunto.tipo == VERTICAL else 2):
             raise ConjuntoInvalido("faltam pontos")
@@ -1024,6 +1084,11 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
     if not saida:
         raise ConjuntoInvalido("nenhuma barra com estes parâmetros")
     return saida
+
+
+def _vaos_das(tercas, abertos, barras, pilares) -> list:
+    from estructo.modelo import aberturas_cobertura as ac
+    return [x for t in tercas for x in ac.das_tercas(abertos, t, barras, pilares)] if abertos else []
 
 
 def painel_da_vista(vista, a, b) -> list[Ponto3]:
@@ -1108,11 +1173,33 @@ def _paredes_com(edificio, *aberturas) -> list[ConjuntoMetalico]:
     return [c for c in edificio.conjuntos_metalicos if c.tipo == FECHAMENTO and any(ma.na_macro(c, v) for v in vaos)]
 
 
+def _tercas_com(edificio, *aberturas) -> list[ConjuntoMetalico]:
+    """AS.9d: as macros de terças em que caem as aberturas de cobertura dadas."""
+    from estructo.modelo import aberturas_cobertura as ac
+    pilares, saida = entorno(edificio)["pilares"], []
+    for t in edificio.conjuntos_metalicos:
+        if t.tipo != TERCAS:
+            continue
+        for c in aberturas:
+            try:
+                achou = bool(ac.das_tercas([c], t, edificio.barras_metalicas, pilares))
+            except ConjuntoInvalido as erro:                 # cai nela e não serve: quem refaz a macro diz por quê
+                achou = c.nome in str(erro)
+            if achou:
+                saida.append(t)
+                break
+    return saida
+
+
 def _perfil_de_origem(c: ConjuntoMetalico, chave: str) -> str:
     """O perfil que os parâmetros dão à barra do fechamento ou da abertura; "" na ombreira do pé ao alto, que segue sempre a abertura."""
     v, letra = {**padroes(c.tipo), **c.parametros}, chave.rpartition("|")[2][:1]
     if c.tipo == FECHAMENTO:
         return "" if letra == "O" else v[{"L": "perfil", "M": "perfil_montante", "C": "perfil_corrente"}.get(letra, "perfil_inclinada")]
+    if c.tipo == ABRIR:
+        return "" if v["pecas"] == IGUAIS else v["perfil_barrote" if letra == "B" else "perfil"]
+    if c.tipo == TERCAS:
+        return v["perfil_escora" if letra == "E" else "perfil"]
     return v["perfil_ombreira" if letra == "O" else "perfil"]
 
 
@@ -1133,6 +1220,33 @@ def _no_lugar(nova, antigas) -> tuple:
     return (em_cima[0][0], em_cima[0][1] if all(p for _b, p in em_cima) else "") if em_cima else (None, "")
 
 
+def _cargas_da_macro(edificio, origem, c: ConjuntoMetalico) -> dict[str, dict[str, float]]:
+    """{id da barra: as cargas que a macro lhe deu}, para achar as postas à mão. `origem`: o edifício de antes do comando, onde o vão ainda está no lugar velho. A macro que
+    nasceu numa cópia só está em `edificio`; o vão copiado sem as terças dele já está noutro lugar e perde a carga posta à mão. Mudados os parâmetros, valem as cargas novas."""
+    da_origem = next((x for x in origem.conjuntos_metalicos if x.id == c.id), None)
+    if da_origem is None:
+        daqui = next((x for x in edificio.conjuntos_metalicos if x.id == c.id), None)
+        if daqui is None or c.tipo == ABRIR and {t.id for t in _tercas_com(edificio, c)} & {x.id for x in origem.conjuntos_metalicos}:
+            return {}
+        origem, da_origem = edificio, daqui
+    if conferir(c.tipo, da_origem.parametros) != conferir(c.tipo, c.parametros):
+        return {}
+    c, antigas = da_origem, {b.id: b for b in origem.barras_metalicas}
+    try:
+        feitas = gerar(c, antigas.values(), **entorno(origem))
+    except ConjuntoInvalido:
+        return {}
+    # o pedaço que já não existe tinha a carga da linha dele
+    achadas = {i: feitas.get(chave) or feitas.get(chave.rstrip("bcdefghij")) for chave, i in c.barras.items() if i in antigas}
+    return {i: {k: getattr(b, k) for k in ("carga_permanente", "carga_variavel")} for i, b in achadas.items() if b is not None}
+
+
+def _no_meio(antiga, nova) -> bool:
+    """Se o meio da barra antiga está na nova."""
+    m = tuple((a + b) / 2 for a, b in zip(antiga.inicio, antiga.fim))
+    return antiga.funcao == nova.funcao and math.dist(nova.inicio, m) + math.dist(m, nova.fim) <= nova.comprimento + 1e-4
+
+
 def _aberturas_da_parede(edificio, fechamento) -> list[tuple]:
     """O que a parede vê de cada abertura, para saber se tem de se refazer."""
     from estructo.modelo import aberturas_metalicas as ma
@@ -1140,10 +1254,47 @@ def _aberturas_da_parede(edificio, fechamento) -> list[tuple]:
                   for v in ma.vaos(x for x in edificio.conjuntos_metalicos if x.tipo == ABERTURA) if ma.na_macro(fechamento, v))
 
 
+def _vaos_das_tercas(edificio, tercas) -> list[tuple]:
+    """O que a macro de terças vê de cada abertura da cobertura, para saber se tem de se refazer."""
+    from estructo.modelo import aberturas_cobertura as ac
+    return sorted((x.nome, *(round(y, 3) + 0.0 for y in (x.t0, x.t1, x.s0, x.s1))) for x in ac.do_edificio(edificio) if x.tercas == tercas.id)
+
+
+def _ajustar_coberturas(edificio, dif):
+    """AS.9d: o mesmo que `ajustar_paredes`, nas terças em que uma abertura da cobertura entrou ou saiu. Apagadas as terças, a abertura sai junto."""
+    from estructo.modelo import comandos as cm
+    mexidos = [x for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo == "ConjuntoMetalico" for x in (e.objeto, e.antes, e.depois) if x is not None]
+    if not any(x.tipo in (ABRIR, TERCAS) for x in mexidos) or not any(x.tipo == ABRIR for x in (*edificio.conjuntos_metalicos, *mexidos)):
+        return dif
+    depois = copy.deepcopy(edificio)
+    cm.aplicar(depois, dif)
+    barras = {b.id for b in depois.barras_metalicas}
+    antes = {x.id: x for x in edificio.conjuntos_metalicos}
+    try:
+        for x in [x for x in depois.conjuntos_metalicos if x.tipo == ABRIR and not _tercas_com(depois, x)]:
+            tinha = _tercas_com(edificio, antes[x.id]) if x.id in antes else []
+            if not tinha or any(t.id in {y.id for y in depois.conjuntos_metalicos} for t in tinha):
+                raise cm.ComandoRecusado(f"{x.nome} ficaria fora das terças; leve as terças junto ou escolha outro lugar nelas")
+            if not any(barras.intersection(t.barras.values()) for t in tinha):          # soltas da macro, as terças ficam como estão, com o vão
+                cm.aplicar(depois, cm.apagar.__wrapped__(depois, [*(i for i in x.barras.values() if i in barras), x.id]))
+        soltas = [x for i, x in antes.items() if x.tipo == ABRIR and all(y.id != i for y in depois.conjuntos_metalicos) and barras.intersection(x.barras.values())]
+        ficam = {t.id for x in soltas for t in _tercas_com(edificio, x)}
+        for ident in [x.id for x in depois.conjuntos_metalicos if x.tipo == TERCAS and x.id not in ficam]:
+            tercas = next(x for x in depois.conjuntos_metalicos if x.id == ident)
+            if (_vaos_das_tercas(edificio, antes[ident]) if ident in antes else []) != _vaos_das_tercas(depois, tercas):
+                cm.aplicar(depois, lancar(depois, tercas, manter_perfis=True, origem=edificio))
+    except cm.ComandoRecusado:
+        if not dif.apagados:
+            raise
+        return dif                                           # apagar nunca se recusa por causa das terças
+    return cm.diferenca_entre(edificio, depois, dif.descricao)
+
+
 def ajustar_paredes(edificio, dif):
-    """A diferença `dif` (apagar, mover, copiar, girar, espelhar) com as paredes refeitas onde uma abertura entrou ou saiu. Apagado o fechamento, as
+    """A diferença `dif` (apagar, mover, copiar, girar, espelhar) com as paredes e as terças refeitas onde uma abertura entrou ou saiu. Apagado o fechamento, as
     aberturas dele saem junto."""
     from estructo.modelo import comandos as cm
+    dif = _ajustar_coberturas(edificio, dif)
     mexidos = [x for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo == "ConjuntoMetalico" for x in (e.objeto, e.antes, e.depois) if x is not None]
     if not any(x.tipo in (ABERTURA, FECHAMENTO) for x in mexidos) or \
             not any(x.tipo == ABERTURA for x in (*edificio.conjuntos_metalicos, *mexidos)):
@@ -1178,10 +1329,10 @@ def ajustar_paredes(edificio, dif):
     return cm.diferenca_entre(edificio, depois, dif.descricao)
 
 
-def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
+def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False, origem=None):
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto. O fechamento e a abertura refeitos por
-    causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar."""
+    causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar. `origem`: o edifício de antes, quando `edificio` já traz a mudança (`_ajustar_coberturas`)."""
     from estructo.modelo import comandos as cm
     from estructo.modelo import encosto_longarinas as el
     conjunto = copy.deepcopy(conjunto)
@@ -1197,6 +1348,8 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
                                     if x.tipo == ABERTURA]
         do_edificio["grupos"] = [set(trocados.get(x.id, x).barras.values()) for x in edificio.conjuntos_metalicos if x.tipo == TERCAS]
         do_edificio["paredes"] = [trocados.get(x.id, x) for x in edificio.conjuntos_metalicos if x.tipo == FECHAMENTO]
+        do_edificio["tercas"] = [trocados.get(x.id, x) for x in edificio.conjuntos_metalicos if x.tipo == TERCAS]
+        do_edificio["abertos"] = [x for x in {**{x.id: x for x in edificio.conjuntos_metalicos}, conjunto.id: conjunto, **trocados}.values() if x.tipo == ABRIR]
         feitas = gerar(c, agora.values(), **do_edificio)
         meus = set(c.barras.values())
         nomes = {b.nome for i, b in agora.items() if i not in meus}
@@ -1211,12 +1364,19 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         posicoes = {bm.posicao_de(antigas[i])[:4] for i in meus if i in antigas and not da_macro and not _e_escora(c.tipo, antigas[i])}
         comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         iguais = [(antigas[i], _perfil_de_origem(de_antes, k)) for k, i in de_antes.barras.items() if i in antigas] if manter else ()
+        # AS.9d: a carga posta à mão numa terça ou travessa fica, quando a macro se refaz por causa de um vão
+        da_macro_antes = _cargas_da_macro(edificio, origem or edificio, c) if manter and c.tipo in (TERCAS, ABRIR) else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
             velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
             b.perfil = trocado or b.perfil
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
+            if da_macro_antes:
+                dali = [antigas[i] for i in da_macro_antes if i in antigas and _no_meio(antigas[i], b)] or [velha] * (velha is not None and velha.id in da_macro_antes)
+                for campo in ("carga_permanente", "carga_variavel"):
+                    a_mao = max((getattr(x, campo) - da_macro_antes[x.id][campo] for x in dali), key=abs, default=0.0)
+                    setattr(b, campo, round(getattr(b, campo) + a_mao, 6) + 0.0)
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
             for campo, valor in ({} if da_macro or _e_escora(c.tipo, b) else {k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
@@ -1238,16 +1398,22 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         if conjunto.tipo == ABERTURA:                     # primeiro a parede, que se abre para ela, e a de onde ela saiu
             for parede in _paredes_com(edificio, conjunto, *(c for c in edificio.conjuntos_metalicos if c.id == conjunto.id)):
                 refazer(copy.deepcopy(parede), True)
+        if conjunto.tipo == ABRIR:                        # AS.9d: primeiro as terças em que ela cai, e as de onde ela saiu
+            for tercas in _tercas_com(edificio, conjunto, *(c for c in edificio.conjuntos_metalicos if c.id == conjunto.id)):
+                refazer(copy.deepcopy(tercas), True)
         refazer(conjunto, manter_perfis)
-        for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: (c.tipo in ENCOSTAM, c.tipo == ABERTURA, c.tipo == COBERTURA)):
+        for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: (c.tipo in ENCOSTAM, c.tipo == ABERTURA, c.tipo == COBERTURA, c.tipo != ABRIR)):
             if outro.id in trocados or outro.tipo in SEM_BARRAS:
                 continue
             if outro.tipo == ABERTURA:
                 mudou = any(p.id in trocados for p in _paredes_com(edificio, outro))
+            elif outro.tipo == ABRIR:
+                mudou = any(c.id in trocados for c in _tercas_com(edificio, outro))
             elif outro.tipo in ENCOSTAM:
                 minhas = set(outro.barras.values())
                 sairam = [b for i, b in antigas.items() if i not in minhas and (i not in agora or _lugar(agora[i]) != _lugar(b))]
-                mudou = _encosta([antigas[i] for i in minhas if i in antigas], sairam)
+                mudou = _encosta([antigas[i] for i in minhas if i in antigas], sairam) or \
+                    conjunto.tipo == ABRIR and outro.tipo == CORRENTES and any(set(outro.base) & set(c.barras.values()) for c in trocados.values() if c.tipo == TERCAS)
             else:
                 mudou = any(antigas.get(i) != agora.get(i) for i in outro.base)
                 if not mudou and outro.tipo == COBERTURA and any(c.tipo == TERCAS for c in trocados.values()):
@@ -1255,7 +1421,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
                     antes, depois = (_apoios_do_x(porticos(x.values(), outro.base, do_edificio["pilares"]), x.values()) for x in (antigas, agora))
                     mudou = antes != depois
             if mudou:
-                refazer(copy.deepcopy(outro), outro.tipo in (FECHAMENTO, ABERTURA))
+                refazer(copy.deepcopy(outro), outro.tipo in (FECHAMENTO, ABERTURA, ABRIR))
         if do_edificio["aberturas"]:
             from estructo.modelo import aberturas_metalicas as ma
             ma.conferir_apoios([agora[i] for c in trocados.values() if c.tipo in (FECHAMENTO, ABERTURA) for i in c.barras.values()], agora.values(),
@@ -1300,7 +1466,9 @@ def _lancar_chapas(edificio, conjunto: ConjuntoMetalico):
             m.parametros["permanente"] = peso
             cm.aplicar(refeito, lancar(refeito, m, manter_perfis=True))
         cargas = {b.id: b.carga_permanente for b in refeito.barras_metalicas}
-        minhas = {i for m in trocar for i in m.barras.values()}
+        from estructo.modelo import aberturas_cobertura as ac
+        com_vao = {x.id for x in ac.do_edificio(edificio) if any(x.tercas == m.id for m in trocar)}                  # AS.9d: a travessa também leva a telha
+        minhas = {i for m in (*trocar, *(c for c in edificio.conjuntos_metalicos if c.id in com_vao)) for i in m.barras.values()}
         for b in depois.barras_metalicas:
             if b.id in minhas:
                 b.carga_permanente = cargas.get(b.id, b.carga_permanente)

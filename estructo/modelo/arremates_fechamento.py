@@ -27,6 +27,7 @@ class Arremate:
     desenvolvimento: float                    # m, a largura da chapa antes da dobra
     abas: list                                # [(quatro pontos no espaço)]
     face: int = 0                             # AS.9b: a água ou a parede dele; na cumeeira, a primeira das duas
+    vao: tuple = ()                           # AS.9b: (largura, altura) do vão, no contorno da abertura
 
     @property
     def nome(self) -> str:
@@ -122,7 +123,7 @@ def _da_parede(edificio, conjunto, v: dict, alto: float, faces) -> list[Arremate
                 if abs(z - w) > 1e-6:
                     abas.append(_quadro(f, [x0, x1, x1, x0], [z, z, w, w], [alto] * 4))
                 abas.append(_quadro(f, [x0, x1, x1, x0], [z] * 4, [alto, alto, alto - aba, alto - aba]))
-            saida.append(Arremate(CONTORNO, f.pavimento_id, 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2), 2 * aba, abas, k))
+            saida.append(Arremate(CONTORNO, f.pavimento_id, 2 * (z1 - z0) + (x1 - x0) * (1 if no_pe else 2), 2 * aba, abas, k, (round(x1 - x0, 2), round(z1 - z0, 2))))
     return saida
 
 

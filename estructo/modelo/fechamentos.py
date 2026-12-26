@@ -604,11 +604,12 @@ def grupos(p: Paginacao) -> list[tuple[float, float, str, list[Chapa]]]:
 
 
 def grupos_de_arremates(p: Paginacao) -> list[tuple[float, float, list]]:
-    """[(comprimento, desenvolvimento, arremates iguais)], na ordem das marcas."""
+    """[(comprimento, desenvolvimento, arremates iguais)], na ordem das marcas; o contorno só se junta com o de vão igual."""
     saida: dict[tuple, list] = {}
     for x in p.pecas:
-        saida.setdefault((x.tipo, round(x.comprimento, 2), round(x.desenvolvimento, 2)), []).append(x)
-    return [(round(max(x.comprimento for x in xs), 3), largura, xs) for (_tipo, _c, largura), xs in sorted(saida.items(), key=lambda g: (g[0][0], -g[0][1]))]
+        saida.setdefault((x.tipo, round(x.comprimento, 2), round(x.desenvolvimento, 2), x.vao), []).append(x)
+    return [(round(max(x.comprimento for x in xs), 3), largura, xs) for (_tipo, _c, largura, _vao), xs in
+            sorted(saida.items(), key=lambda g: (g[0][0], -g[0][1], g[0][3]))]
 
 
 def marcas(nome: str, p: Paginacao) -> tuple[dict[Chapa, str], list[tuple]]:

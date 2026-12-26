@@ -11,7 +11,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
 from tests.test_aberturas_met20h import JANELA, PORTAO
-from tests.test_fechamentos_as9a import OITAO, PLANTA, _parede, _produto, _telhado
+from tests.test_fechamentos_as9a import LATERAL, OITAO, PLANTA, _parede, _produto, _telhado
 from tests.test_macros_metalicas_met20d import _por
 from tests.test_macros_metalicas_met20e import _com_tercas
 
@@ -55,21 +55,35 @@ def test_chapas_em_diagonal_de_mao_trocada_nao_tem_a_mesma_marca():
 
 
 def test_recorte_diferente_nao_se_junta():
-    """Portão de 5,50 a 9,50 e janela de 1,50 a 3,50 m: nas recortadas da mesma marca, a área é a mesma."""
-    _p, e, _f, telha = _parede(aberturas=((JANELA, {}), (PORTAO, {"ombreiras": cj.INTEIRAS})))
+    """Janela de y = 1,50 a 3,50 m; chapas de 0,98 m a partir de y = −0,10. A de 0,88 a 1,86 perde 0,36 m do lado do +y, que de fora é o esquerdo; a de
+    2,84 a 3,82 perde 0,66 m do lado direito e fica com 0,32 m. Duas marcas."""
+    _p, e, _f, telha = _parede(aberturas=((JANELA, {}),))
     p = fc.paginar(e, telha)
-    for _c, _l, corte, xs in fc.grupos(p):
-        assert corte != "Recortada" or max(c.area for c in xs) - min(c.area for c in xs) < 1e-6
+    recortadas = [xs for _c, _l, corte, xs in fc.grupos(p) if corte == "Recortada"]
+    assert [len(xs) for xs in recortadas] == [1, 1]
+    c1, c2 = sorted((xs[0] for xs in recortadas), key=lambda c: min(p.faces[0].no_espaco(*q, 0.0)[1] for q in c.contorno))
+    x1, x2 = (sorted({round(x, 2) for x, _z in fc.forma(p.faces[0], c, 0.98)[0]}) for c in (c1, c2))
+    assert (x1, x2) == ([0.0, 0.36, 0.98], [0.0, 0.32, 0.98])
+    na_janela = [x for x, z in fc.forma(p.faces[0], c1, 0.98)[0] if 1.7 - 1e-6 < z < 2.7 + 1e-6]       # o pé da telha está em z = 0 ou 0,10 abaixo
+    assert na_janela and max(na_janela) == pytest.approx(0.36)
     itens = [i for i in fc.lista(e)[0] if i.corte != fc.ARREMATE]
-    assert sum(i.area for i in itens) == pytest.approx(15.2 * 6.1 - 2.0 - 16.0) and sum(i.quantidade for i in itens) == len(p.chapas)
+    assert sum(i.area for i in itens) == pytest.approx(15.2 * 6.1 - 2.0) and sum(i.quantidade for i in itens) == len(p.chapas)
+
+
+def test_contornos_de_mesmo_perimetro_tem_marcas_diferentes():
+    """Janelas de 2,00 × 1,00 e de 1,00 × 2,00 m: 6,00 m de contorno cada uma, e as dobras não são as mesmas."""
+    em_pe = {**JANELA, "pontos": [(0.0, 11.0, 1.6), (0.0, 12.0, 1.6), (0.0, 12.0, 3.6), (0.0, 11.0, 3.6)]}
+    p, e, _f, _telha = _parede(aberturas=((JANELA, {}), (em_pe, {})))
+    dos = [i for i in fc.lista(e)[0] if i.produto.startswith("Contorno")]
+    assert [(i.quantidade, i.comprimento) for i in dos] == [(1, 6.0), (1, 6.0)]
+    t = _textos(_docs(p, e)["Fechamento da parede - TP1"])
+    assert {"Contorno de abertura 2000 × 1000", "Contorno de abertura 1000 × 2000"} <= set(t)
 
 
 def test_comprimento_da_lista_em_milimetros():
-    """A chapa de 6,1299 m sai com 6,130 m; o oitão sem passar do alto vai a 7,10 m, e nenhuma chapa da lista é mais curta do que a peça."""
-    _p, e, _f, telha = _parede(OITAO, lateral=0.0, superior=0.0)
-    p = fc.paginar(e, telha)
-    for (comprimento, largura, _k, xs) in fc.grupos(p):
-        assert comprimento >= max(c.comprimento for c in xs) - 6e-4 and largura >= max(c.largura for c in xs) - 6e-4
+    """Oitão com chapas de 1 m: ao centímetro já eram certas; na água, 6,02993 + 0,10 sai com 6130 mm, e com 0,0963 m de beiral, 6126, não 6130."""
+    _p, e, _t, _telha = _telhado(inferior=0.0963)
+    assert [i.comprimento for i in fc.lista(e)[0] if i.corte != fc.ARREMATE] == [6.126, 6.126]
 
 
 # --- cobertura ------------------------------------------------------------------------------------------------------
@@ -106,6 +120,20 @@ def test_cortes_da_cobertura():
     assert t.count("300") == 2 and t.count("200") == 2 and "100" in t
     assert {"TL1-A1  CUMEEIRA", "TL1-A2  RUFO LATERAL"} <= set(t) and any(x.startswith("TR1  Ue 200") for x in t)
     assert t.count("TRAPEZOIDAL 40/980, 0,50 mm") == 3
+
+
+def test_o_corte_lateral_mostra_a_terca():
+    """Nas duas águas o plano fica entre quem olha e a terça, a 50 mm dela."""
+    p, e, _t, _telha = _telhado()
+    d, = mt.das_macros(e)
+    x = next(x for x in d.cortes if x.titulo == "LATERAL")
+    olha = -np.cross(x.direita, x.cima)
+    tercas = {round(b.inicio[0], 3) for b in e.barras_metalicas if b.funcao == "Terça"}
+    # os 0,10 m entre o eixo da terça e a face da telha, na perpendicular da água, levam 10 mm em x
+    a_frente = [(1000 * t - x.centro[0]) * np.sign(olha[0]) for t in tercas]
+    assert min(a for a in a_frente if a > 0) == pytest.approx(50.0, abs=11.0) and abs(olha[0]) > 0.9
+    t = _textos(_docs(p, e)["Detalhes do telhamento - TL1"])
+    assert any(q.startswith("TR1  Ue 200") for q in t[t.index("CORTE C - LATERAL"):])
 
 
 def test_cobertura_girada_sai_com_as_tercas_na_horizontal():
@@ -162,6 +190,32 @@ def test_chapas_recortadas_com_as_medidas():
     assert any("Chapas recortadas - TP1" in x for x in _textos(docs["Fechamento da parede - TP1"]))
 
 
+def test_recortadas_por_dentro_dizem_o_lado():
+    p, e, _f, _telha = _parede(aberturas=((JANELA, {}),), lado=cj.POR_DENTRO)
+    docs = _docs(p, e)
+    assert any(x.endswith("Vistas por dentro do edifício; medidas em mm.") for x in _textos(docs["Chapas recortadas - TP1"]))
+    assert any(x.endswith("VISTA POR DENTRO") for x in _textos(docs["Fechamento da parede - TP1"]))
+
+
+def test_area_de_pe_fora_da_cota_zero():
+    """De z = 1,00 a 7,50 m, com a viga em 6,00 e o banzo em 6,50: 5000, 500 e 1000 mm de baixo para cima."""
+    p, e, *_ = _com_tercas()
+    _por(e, cj.AREA, [(0.0, 0.0, 1.0), (0.0, 5.0, 1.0), (0.0, 5.0, 7.5), (0.0, 0.0, 7.5)], normal=(-1.0, 0.0, 0.0), sentido=cj.VERTICAL_DA_VISTA,
+         **_produto("Trapezoidal 40/980", "0,50 mm"))
+    t = _textos(_docs(p, e)["Fechamento da parede - PN1"])
+    k = t.index("6500")
+    assert t[k - 3:k] == ["5000", "500", "1000"] and "4000" not in t
+
+
+def test_area_que_sobe_com_as_chapas_na_horizontal():
+    """4 m em planta e 3 m de subida: 5 m na inclinação, 5 × 980 + 100 mm."""
+    p, e, *_ = _com_tercas()
+    _por(e, cj.AREA, [(0.0, 0.0, 6.5), (0.0, 5.0, 6.5), (4.0, 5.0, 9.5), (4.0, 0.0, 9.5)], normal=(0.0, 0.0, 1.0), sentido=cj.HORIZONTAL_DA_VISTA,
+         **_produto("Trapezoidal 40/980", "0,50 mm"))
+    t = _textos(_docs(p, e)["Paginação dos painéis - PN1"])
+    assert {"4900", "100", "5000"} <= set(t) and "3920" not in t and "80" not in t
+
+
 def test_paginacao_de_placas_no_piso():
     """12 × 5 m em placas de 1,20 × 2,50 m: 10 × 2 inteiras. O steel deck da mesma área tem a planta da laje, e não esta."""
     p, e, *_ = _com_tercas()
@@ -170,6 +224,17 @@ def test_paginacao_de_placas_no_piso():
     t = _textos(docs["Paginação dos painéis - PN1"])
     assert _linha(t, "PN1-1")[1:5] == ["20", "1200", "2500", "Inteira"] and "60,0 m²" in t
     assert mt.LISTA in docs and not any(n.startswith("Laje de steel deck") for n in docs)
+
+
+def test_o_corte_do_canto_e_o_do_arremate_da_propria_parede():
+    """Lateral e oitão se encontram em (0, 0): a peça dali é da lateral, lançada antes, e o oitão detalha a dele, em x = 12."""
+    p, e, *_ = _com_tercas()
+    for onde in (LATERAL, OITAO):
+        f = _por(e, cj.FECHAMENTO, **onde)
+        _por(e, cj.REVESTIR, base=list(f.barras.values())[:1])
+    t = _textos(_docs(p, e)["Detalhes do telhamento - TP2"])
+    canto = t[next(k for k, x in enumerate(t) if x.endswith("CANTO")):]
+    assert any(x.startswith("TP2-A") and x.endswith("CANTO") for x in canto) and canto.count("150") >= 2
 
 
 # --- emissão --------------------------------------------------------------------------------------------------------

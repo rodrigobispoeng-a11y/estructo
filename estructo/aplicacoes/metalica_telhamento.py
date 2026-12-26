@@ -167,8 +167,11 @@ def _elevacao(d: DaMacro, k: int, eixos) -> Vista:
     onde = _da_face(d, k)
     dela = np.array(face.pontos[0][:2]) @ n[:2]
     no_eixo = next((nome for nome, p, v in eixos if abs(np.dot(v, n[:2])) < 1e-3 and abs(np.dot(p, n[:2]) - dela) < 0.6), "")
-    lado = "POR DENTRO" if d.valores.get("lado") == cj.POR_DENTRO else "POR FORA"
-    return Vista(d, [k], f"{PAREDE} - {onde}", f"FECHAMENTO DA PAREDE {onde}{f' - EIXO {no_eixo}' if no_eixo else ''} - VISTA {lado}", q, cruzam, True)
+    return Vista(d, [k], f"{PAREDE} - {onde}", f"FECHAMENTO DA PAREDE {onde}{f' - EIXO {no_eixo}' if no_eixo else ''} - VISTA {_lado(d)}", q, cruzam, True)
+
+
+def _lado(d: DaMacro) -> str:
+    return "POR DENTRO" if d.valores.get("lado") == cj.POR_DENTRO else "POR FORA"
 
 
 def _da_parede(face) -> tuple[np.ndarray, np.ndarray]:
@@ -275,8 +278,11 @@ def _eixos_e_cotas(f: _Folha, oc: mv.Ocupado, v: Vista, faces, caixa) -> None:
         if vaos:
             mv.corrente(f, [x0, *(x for xs, _p, _q in vaos for x in xs), x1], y0 - 14.0 * mm, oc=oc)
         mv.corrente(f, [x0, x1], y0 - 22.0 * mm, oc=oc)
-        altura = [y0, *(s for s in face.apoios if y0 < s < y1), y1]
-        mv.corrente(f, altura, x0 - 14.0 * mm, True, oc=oc)
+        dos_apoios = [np.array([v.q(k, t, s) for t in (0.0, 1.0)]) for s in face.apoios]        # na folha, duas pontas da linha
+        deitados = [a[0][1] for a in dos_apoios if abs(a[1][1] - a[0][1]) < 1e-6]
+        if len(deitados) < len(dos_apoios):                  # a área com as chapas na horizontal: apoios de pé
+            mv.corrente(f, [x0, *(a[0][0] for a in dos_apoios if x0 < a[0][0] < x1), x1], y0 - 14.0 * mm, oc=oc)
+        mv.corrente(f, [y0, *(y for y in deitados if y0 < y < y1), y1], x0 - 14.0 * mm, True, oc=oc)
         mv.corrente(f, [y0, y1], x0 - 22.0 * mm, True, oc=oc)
         if vaos:
             mv.corrente(f, [y0, *(y for _xs, *zs in vaos for y in zs), y1], x1 + 14.0 * mm, True, oc=oc)
@@ -292,10 +298,14 @@ def _eixos_e_cotas(f: _Folha, oc: mv.Ocupado, v: Vista, faces, caixa) -> None:
         mv.corrente(f, lugar, onde, not corre_em_x, oc=oc, medidas=lugar if cresce else {a: -b for a, b in lugar.items()})
     fora = x1 + 14.0 * mm if corre_em_x else y0 - 14.0 * mm
     bordas = (y0, y1) if corre_em_x else (x0, x1)
-    juntas = sorted({round(v.q(k, t, 0.0)[1 if corre_em_x else 0], 4) for k, _f in faces for t in _bordas_das_series(v.d, k)})
-    mv.corrente(f, juntas, fora, corre_em_x, oc=oc)
+    juntas = {round(v.q(k, t, 0.0)[1 if corre_em_x else 0], 4): 1000 * t for k, _f in faces for t in _bordas_das_series(v.d, k)}
+    na_chapa = None                                          # a área que sobe com as chapas na horizontal: na medida dela, não em planta
+    if len(faces) == 1 and abs(faces[0][1].t[2]) > 1e-6:
+        na_chapa = juntas if juntas[max(juntas)] > juntas[min(juntas)] else {a: -b for a, b in juntas.items()}
+        bordas = (min(juntas), max(juntas))
+    mv.corrente(f, juntas, fora, corre_em_x, oc=oc, medidas=na_chapa)
     if len(juntas) > 2:
-        mv.corrente(f, bordas, x1 + 22.0 * mm if corre_em_x else y0 - 22.0 * mm, corre_em_x, oc=oc)
+        mv.corrente(f, bordas, x1 + 22.0 * mm if corre_em_x else y0 - 22.0 * mm, corre_em_x, oc=oc, medidas=na_chapa)
 
 
 def series(d: DaMacro, k: int) -> list[list]:
@@ -505,10 +515,10 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     linhas = []
     for marca, xs in groupby(sorted(dela, key=lambda i: int(i[1].rpartition("-A")[2])), key=lambda i: i[1]):
         xs = [x for x, _m in xs]
-        linhas.append([marca, str(len(xs)), ar.NOMES[xs[0].tipo], _int(xs[0].desenvolvimento), _int(xs[0].comprimento), _dec(sum(x.massa for x in xs), 1)])
+        linhas.append([marca, str(len(xs)), _peca(xs[0]), _int(xs[0].desenvolvimento), _int(xs[0].comprimento), _dec(sum(x.massa for x in xs), 1)])
     if linhas:
         _d, y = tabela(f, x0, y - 9.0 * mm, f"ARREMATES - {ar.NOME.upper().replace(' MM', ' mm')}",
-                       (("MARCA", 18), ("QUANT.", 14), ("PEÇA", 34), ("DESENV. (mm)", 24), ("COMPRIMENTO (mm)", 32), ("kg", 18)), linhas,
+                       (("MARCA", 18), ("QUANT.", 14), ("PEÇA", 34 if not any(x.vao for x, _m in dela) else 54), ("DESENV. (mm)", 24), ("COMPRIMENTO (mm)", 32), ("kg", 18)), linhas,
                        f"TOTAL {_dec(sum(x.massa for x, _m in dela), 1)} kg")
     faces = [d.p.faces[k] for k in v.faces]
     vao = max((b - a for face in faces for a, b in pairwise(face.apoios)), default=0.0)
@@ -520,6 +530,10 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     linhas.append(["Peso do produto", f"{_dec(d.p.variante.peso)} kg/m²"])
     _d, y = tabela(f, x0, y - 9.0 * mm, "RESUMO", (("ITEM", 52), ("VALOR", 30)), linhas)
     escrever_notas(f, _notas(v), x0, y - 8.0 * mm)
+
+
+def _peca(x) -> str:
+    return ar.NOMES[x.tipo] + (f" {_mm(1000 * x.vao[0])} × {_mm(1000 * x.vao[1])}" if x.vao else "")
 
 
 def _fiadas(d: DaMacro, faces) -> int:
@@ -534,6 +548,7 @@ def _notas(v: Vista) -> list[str]:
             *(["Medidas ao longo das telhas na inclinação da água, não em planta."] if not v.em_pe and d.macro.tipo == cj.COBRIR else []),
             *([f"As chapas recortadas estão no desenho {RECORTADAS} - {d.nome}."] if recortadas else []),
             *(["Os cortes marcados estão nos detalhes do telhamento."] if any(x.face in v.faces for x in d.cortes) else []),
+            *(["Arremates com o comprimento total; dividir em barras com transpasse."] if any(x.face in v.faces for x, _m in d.arremates) else []),
             "Fixadores: tipo, posição e quantidade pelo fabricante, com a sucção do vento do projeto. Não estão nos quadros.",
             *([f"Planta girada {_dec(v.giro, 1)}° para as terças saírem na horizontal."] if v.giro else []),
             *(f"VERIFICAR: {a}" for a in d.p.avisos)]
@@ -553,8 +568,8 @@ def tem_recortadas(d: DaMacro) -> bool:
 
 def recortadas(o, d: DaMacro, ordem: int) -> list:
     """Cada forma uma vez, como se vê de fora, com as medidas para cortar. Passando da altura da folha, continua noutro desenho."""
-    formas = [(d.marcas[xs[0]], len(xs), fc.forma(d.p.faces[xs[0].face], xs[0], d.p.produto.util), comprimento)
-              for comprimento, _l, corte, xs in fc.grupos(d.p) if corte == "Recortada"]
+    formas = [(d.marcas[xs[0]], len(xs), fc.forma(d.p.faces[c.face], c, d.p.produto.util), comprimento)
+              for comprimento, _l, corte, xs in fc.grupos(d.p) if corte == "Recortada" for c in [max(xs, key=lambda c: c.area)]]
     if not formas:
         return []
     nome = f"{RECORTADAS} - {d.nome}"
@@ -577,7 +592,7 @@ def recortadas(o, d: DaMacro, ordem: int) -> list:
     for k, f in enumerate(folhas):
         bx0, _y0, _x1, by1 = f.caixa()
         f.sublinhado(f"CHAPAS RECORTADAS - {d.nome}" + (" (CONT.)" if k else ""), (bx0, by1 + 17.0 * f.mm), f"1:{escala}", TITULO_DETALHE_MM, sd.N_TITULO)
-        f.texto(N_QUADRO, f"{d.p.produto.nome}, {d.p.variante.nome}. Vistas por fora; medidas em mm.", (bx0, by1 + 7.0 * f.mm), alinhar="esquerda")
+        f.texto(N_QUADRO, f"{d.p.produto.nome}, {d.p.variante.nome}. Vistas {_lado(d).lower()} do edifício; medidas em mm.", (bx0, by1 + 7.0 * f.mm), alinhar="esquerda")
         saida.append(_documento(f, nome + (f" ({k + 1})" if k else ""), LIGACOES, ordem + k))
     return saida
 
@@ -661,9 +676,10 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
         _tipo, t, sinal, s0, s1 = baixo
         s = min((a for a in ap if s0 < a < s1), key=lambda a: abs(a - (s0 + s1) / 2), default=None)
         if s is not None:
-            s -= 0.05
             fim = _fim_das_tercas(d, k, t, sinal)
             n = np.array(face.no_espaco(t, s, 1.0) - face.no_espaco(t, s, 0.0))
+            olha = np.cross(n, sinal * np.array(face.t))
+            s -= 0.05 * float(np.sign(olha @ (face.no_espaco(t, s + 0.1, 0.0) - face.no_espaco(t, s, 0.0))))              # a terça fica atrás do plano
             saida.append(Corte("", "LATERAL", _mm_em(face, t, s), sinal * np.array(face.t), n / np.linalg.norm(n), ((-min(900.0, 1000 * fim + 350.0), 180.0), (-330.0, 200.0)), k,
                                ((t - sinal * 0.35, s), (t + sinal * 0.35, s))))
     return saida
@@ -708,8 +724,11 @@ def _da_parede_em_corte(d: DaMacro, k: int, face) -> list[Corte]:
     if t is not None:
         topo = _livre_na_chapa(max((c for c in d.p.chapas if c.face == k and c.t0 <= t < c.t0 + d.p.produto.util), key=lambda c: max(q[1] for q in c.contorno)), t)[1]
         em_pe("TOPO DA PAREDE", topo, (topo - 0.3, topo - 1e-3), t, ((-480.0, 420.0), (-380.0, 300.0)))
-    if any(x.face == k and x.tipo == ar.CANTOS for x, _m in d.arremates):
-        t, sinal, _eixo, z0, z1 = next(c for c in face.cantos)
+    # os arremates da outra parede saem nos cortes dela; o desta vai até a face da outra, perto do fim das chapas
+    proprios = [_na_face(face, x.abas[0][0])[0] for x, _m in d.arremates if x.face == k and x.tipo == ar.CANTOS]
+    canto = next((c for c in face.cantos if any(abs(c[0] - t) < ar.MESMO_CANTO for t in proprios)), None)
+    if canto is not None:
+        t, sinal, _eixo, z0, z1 = canto
         s = next((a + 0.15 for a in face.apoios if z0 < a + 0.15 < z1), (z0 + z1) / 2)
         lado = sinal * float(np.dot(face.t, direita))
         meia = (-180.0, 620.0) if lado < 0 else (-620.0, 180.0)

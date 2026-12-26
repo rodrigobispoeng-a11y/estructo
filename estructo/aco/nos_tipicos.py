@@ -60,6 +60,7 @@ class Tipicos:
     onde: dict[str, str] = field(default_factory=dict)       # id da chapa → o lugar dela, o mesmo em toda montagem, para a marca fixa (AS.2)
     chapas: int = 0
     sem_no: dict[str, str] = field(default_factory=dict)     # barra do modelo → por que a ponta ficou no eixo
+    fora_das_mesas: set = field(default_factory=set)         # MET.37: as duas cantoneiras em U que não encostam nas mesas do banzo
     cruzadas: set = field(default_factory=set)               # as diagonais das treliças em X, uma de cada lado do plano
     contraventamentos: list = field(default_factory=list)    # [`ligacoes_metalicas.Feito`] das chapas deles
     cruzamentos: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] das chapas em que um tubo atravessa o outro (MET.22b7)
@@ -647,6 +648,8 @@ class _Montagem:
         for x in pontas:
             fundo, sobe = _por_dentro(x), float(x.d @ x.G)
             t, n = (x.face if fundo is None else fundo) / sobe, -x.G
+            if fundo is None and pf.perfil(x.barra.perfil).forma == "2LU":
+                self.saida.fora_das_mesas.add(x.barra.nome)
             if fundo is not None and (x is montante or len(pontas) == 1) and min(abs(float(x.banzo.local(x.p)[0]) - e) for e in (x.banzo.s0, x.banzo.s1)) < CHEGA:
                 # na cumeeira, onde o outro banzo desce para o outro lado, a ponta sai no esquadro
                 t, n = (fundo + x.meia * abs(float(x.d @ x.banzo.R[:, 0]))) / sobe, -x.d

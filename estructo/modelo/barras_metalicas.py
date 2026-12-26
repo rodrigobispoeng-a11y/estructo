@@ -139,7 +139,7 @@ def erro_da_curva(b: BarraMetalica) -> str:
     if b.so_tracao:
         return "o perfil curvo não trabalha só à tração."
     p = catalogo().get(b.perfil)
-    if p is not None and (p.alturas or p.familia in DOBRADOS or p.forma == "2L"):
+    if p is not None and (p.alturas or p.familia in DOBRADOS or p.forma in ("2L", "2LU")):
         return "perfil dobrado, dupla cantoneira e perfil de altura variável não são curvados (D-3507)."
     arco = arco_montado(b)
     if arco.raio <= 2.0 * max(meias_medidas(b.perfil, 0)):

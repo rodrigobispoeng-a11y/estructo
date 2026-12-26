@@ -459,6 +459,7 @@ class Fabricacao:
     do_modelo: object = None                          # MET.25: os conjuntos soldados e as chapas lançadas, como peças já detalhadas
     absorvidos: list = field(default_factory=list)    # as peças dos critérios que viraram parte de um conjunto do modelo (a placa de base continua nelas)
     trocados: set = field(default_factory=set)        # id() dos lugares lidos de um detalhamento que passaram a um conjunto do modelo
+    fora_das_mesas: set = field(default_factory=set)  # MET.37: nomes das barras em duas cantoneiras em U que não encostam nas mesas do banzo
     chapas_de_no: set = field(default_factory=set)    # as marcas das típicas dos contraventamentos (MET.22b)
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
     formas_do_modelo: dict = field(default_factory=dict)       # MET.30: id da chapa lançada no modelo → a forma dela em `chapas`
@@ -1283,6 +1284,10 @@ class _Montador:
         if cruzam := sorted(set(self.tipicos.sem_cruzamento)) if self.tipicos is not None else []:
             self.f.avisos.append("barras que se cruzam, com o cruzamento a detalhar à parte: " + ", ".join(cruzam[:6])
                                  + (f" e mais {len(cruzam) - 6}" if len(cruzam) > 6 else "") + ".")
+        if fora := sorted(self.tipicos.fora_das_mesas) if self.tipicos is not None else []:
+            self.f.fora_das_mesas = set(fora)
+            self.f.avisos.append("duas cantoneiras em U que não encostam nas mesas do banzo, cortadas na face dele: " + ", ".join(fora[:6])
+                                 + (f" e mais {len(fora) - 6}" if len(fora) > 6 else "") + ". Use o par com a altura entre as mesas do banzo.")
         outras = dict.fromkeys(m.peca.funcao for m in self.f.barras if m.peca.eixo_a_eixo and not {p.nome for p in m.pecas} <= set(sem_no))
         if outras:
             self.f.avisos.append("saem com o comprimento de eixo a eixo, sem a ligação das pontas: " + ", ".join(sorted(x or "Barra" for x in outras)) + ".")

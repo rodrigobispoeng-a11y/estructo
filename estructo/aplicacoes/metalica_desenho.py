@@ -526,7 +526,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
              "PT: ponto de trabalho, o encontro dos eixos das barras no nó. Os triângulos dão a inclinação das barras, com a distância de PT a PT em mm.",
              *(["Os eixos das terças mudam de uma tesoura para outra desta marca: ver a planta da cobertura."] if deitada and eixos is None else []),
              *(["Montantes e diagonais em duas cantoneiras, formando um U, soldadas por dentro das mesas dos banzos: uma aba encostada na mesa e a outra para dentro."]
-               if por_fora is not None else []),
+               if por_fora is not None and not any(b.nome in o.f.fora_das_mesas for _k, b in x.barras) else []),
              *(["* de eixo a eixo, com a ponta a definir."] if no_eixo else []),
              *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
              *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else [])]

@@ -24,3 +24,11 @@ Junção: ramo posto sobre o #2655 (chapas de nó menores, nó de treliça e lig
 Testes: `tests/test_folha_*_met37.py`, `tests/test_tesoura_em_u_met37.py` e outros da MET.37, com oráculo calculado à mão no próprio teste.
 
 Pendências: ok visual das elevações e da perspectiva; terça, escada e telhas, que dependem de outros ramos (MET.37b).
+
+Revisão independente (26/12/2026), corrigido:
+- Trocar o banzo leva as duas cantoneiras em U com a largura nova; a troca de um banzo só, ou por um em que elas não cabem, é recusada. O otimizador só oferece ao banzo perfis com a mesma largura entre as mesas.
+- As cantoneiras em U que não encostam nas mesas dão aviso na fabricação, e a folha deixa de dizer que estão soldadas por dentro.
+- Pilar treliçado com o par em U no banzo fica sem verificação (contava como barra composta, contra a segurança; D-3830).
+- «Conferir modelo»: as pontas do par no nó da tesoura não saem mais como choque. A lista de peças traz as cantoneiras uma a uma. O par em U não se curva.
+- Tesoura gravada antes com a alma «Deitada»: ao ser refeita, passa aos banzos virados e ao par em U. A gravada «De pé» não muda.
+- Fila: otimizar banzo e cantoneiras em U juntos; indicar a mão das cantoneiras espelhadas, se o escritório quiser.

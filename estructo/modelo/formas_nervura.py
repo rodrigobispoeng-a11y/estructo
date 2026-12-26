@@ -46,6 +46,11 @@ class FormaNervura:
     # o 3º número do INER da NERV no LDF); 0 = sem tabela. Só o critério `grelha_pp_nervurada_tqs` o usa: o
     # somatório segue com o volume calculado (`volume_do_vazio`)
     volume_vazio: float = 0.0
+    # D-3894: inércia da T de uma nervura com a capa pela tabela do fabricante (m⁴; os dois números anteriores do FABNER.DAT, os
+    # dois primeiros do INER da NERV no LDF) por direção em que a nervura corre, e a capa a que se referem (m); 0 = sem tabela
+    inercia_x: float = 0.0
+    inercia_y: float = 0.0
+    capa_inercia: float = 0.0
     # CT.3 (D-2541): calha transversal do bloco da treliçada em cada ponta (m; coluna 5 do ENCHTRE.DAT, 4,5 cm nos blocos
     # bidirecionais). Entre dois blocos fica a nervura transversal de 2 · calha, sobre a aba de altura da base da vigota
     calha: float = 0.0
@@ -97,6 +102,8 @@ def validar_forma(forma: FormaNervura) -> list[str]:
         erros.append(f"{forma.nome}: comprimento do bloco de enchimento negativo")
     if not forma.volume_vazio >= 0:
         erros.append(f"{forma.nome}: volume do vazio da tabela negativo")
+    if not (forma.inercia_x >= 0 and forma.inercia_y >= 0 and forma.capa_inercia >= 0):
+        erros.append(f"{forma.nome}: inércia da nervura da tabela negativa")
     if not forma.calha >= 0 or (forma.calha > 0 and (forma.tipo != "unidirecional" or not forma.comprimento > 0)):
         erros.append(f"{forma.nome}: calha transversal só no bloco da treliçada, com comprimento e sem valor negativo")
     for d in DIRECOES:
@@ -145,6 +152,22 @@ def secao_transversal_da_calha(forma: FormaNervura, capa: float, altura_aba: flo
     vazio = forma.comprimento
     t = FormaNervura(forma.nome, forma.fabricante, "unidirecional", hn, vazio + 2 * forma.calha, vazio, vazio)
     return secao_da_nervura(t, "x", capa)
+
+
+def inercia_da_tabela(forma: FormaNervura, direcao: str, capa: float) -> float:
+    """D-3894: a inércia (m⁴) da tabela do fabricante para a nervura que corre em `direcao`, 0 sem ela ou com outra capa (a tabela
+    vale para uma capa só)."""
+    if abs(forma.capa_inercia - capa) > 1e-6:
+        return 0.0
+    return getattr(forma, f"inercia_{direcao}")
+
+
+def volume_da_tabela(forma: FormaNervura) -> float:
+    """D-3858: o volume de um vazio da tabela do fabricante (m³), 0 sem ele ou quando não é o desta forma: mais de 10 % acima do vazio
+    desenhado (no FABNER.DAT do TQS as fôrmas chegam a 7 %). Na OBRA-6 (LDF do TQS V25) a NERV de intereixo 61 × 61 e HN 25 traz no
+    INER os 106 000 cm³ da Atex 800, contra 55 200 do vazio, e o FOR*M.GRE põe 0,116 tf/m na nervura, o peso com o calculado."""
+    calculado = volume_do_vazio(forma)
+    return forma.volume_vazio if calculado and 0.0 < forma.volume_vazio <= 1.10 * calculado else 0.0
 
 
 def volume_do_vazio(forma: FormaNervura, medida_x: float = 0.0, medida_y: float = 0.0) -> float | None:

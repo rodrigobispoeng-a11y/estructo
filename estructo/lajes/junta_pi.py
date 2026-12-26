@@ -21,6 +21,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from shapely.geometry import LineString, Polygon, box
+
 from estructo.concreto import ancoragem as anc
 
 LIMITE_DA_JUNTA = 0.15               # × fctd
@@ -37,6 +39,8 @@ FYD_PERNA = 500.0 / anc.GAMA_S
 FORCA_DA_PERNA = math.pi * (PHI / 2000.0) ** 2 * FYD_PERNA * 1000.0      # kN, a que a solda dela na cantoneira tem de levar
 DA_PONTA = 0.40                      # m, da ponta do painel ao primeiro conector, no mínimo
 PASSO_MINIMO = 0.30                  # m
+PASSO_DO_LUGAR = 0.05                # m, dos lugares tentados junto de recorte ou furo
+DO_LUGAR = 0.60                      # m, o mais que um conector anda
 
 
 @dataclass(frozen=True)
@@ -59,6 +63,76 @@ class Conector:
             return []
         n = max(math.ceil(util / self.espacamento - 1e-9), 1)
         return [DA_PONTA + k * util / n for k in range(n + 1)]
+
+
+def pernas(x: float, y: float, para_dentro: float, ancoragem: float) -> list[tuple]:
+    """As duas barras em planta: a 45°, da aba em pé para dentro do painel, a 3 cm das pontas da cantoneira. (`x`, `y`): o meio dela, na borda."""
+    y0, anda, dx = y + para_dentro * CANTONEIRA[2], ancoragem * math.sqrt(0.5), CANTONEIRA[0] / 2 - 0.03
+    return [((x + lado * dx, y0), (x + lado * (dx + anda), y0 + para_dentro * anda)) for lado in (-1.0, 1.0)]
+
+
+@dataclass(frozen=True)
+class Postos:
+    """Os conectores de um painel, nos lugares em que cabem."""
+    lugares: tuple[tuple[float, float, float], ...]     # (x, y, sentido para dentro)
+    leva: float                      # kN no mais carregado
+    ok: bool                         # nenhum leva mais que a resistência
+    mudou: bool                      # algum saiu do lugar por causa de um recorte ou furo
+
+
+def nas_bordas(planta: Polygon, conector: Conector, comprimento: float, bordas) -> Postos:
+    """`bordas`: (y, sentido para dentro) das duas compridas, com x de 0 a `comprimento`. O que cai no recorte do pilar ou num furo vai para o
+    lugar livre mais perto. Cada um leva o trecho da junta mais perto dele, e entra mais um onde esse trecho passa da resistência."""
+    p, normais = planta.buffer(1e-6), conector.posicoes(comprimento)
+    lugares, maior, mudou = [], 0.0, False
+    for y, dentro in bordas if normais else ():
+        def cabe(x: float) -> bool:
+            c, aba, _e = CANTONEIRA
+            return (p.covers(box(x - c / 2, min(y, y + dentro * aba), x + c / 2, max(y, y + dentro * aba)))    
+                    and all(p.covers(LineString(q)) for q in pernas(x, y, dentro, conector.ancoragem)))        
+        xs = [x for x in normais if cabe(x)]
+        leva = conector.vd
+        if len(xs) < len(normais):
+            mudou, trechos = True, _trechos_da_junta(p, y + dentro * CANTONEIRA[1] / 2, comprimento)
+            livres = [x for k in range(int(comprimento / PASSO_DO_LUGAR) + 1) if cabe(x := round(k * PASSO_DO_LUGAR, 3))]
+            xs = _repor(xs, [x for x in normais if x not in xs], livres, trechos, conector)
+            leva = max(_levam(xs, trechos)) * conector.v
+        maior = max(maior, leva)
+        lugares += [(x, y, dentro) for x in xs]
+    return Postos(tuple(lugares), maior, maior <= conector.rd_vertical * (1.0 + 1e-9), mudou)
+
+
+def _repor(xs: list[float], faltam, livres, trechos, conector: Conector) -> list[float]:
+    """Os que faltam vão para o lugar livre mais perto, sem cruzar as pernas com as do vizinho; depois entram os que a carga pede."""
+    sem_cruzar = CANTONEIRA[0] - 0.06 + 2.0 * conector.ancoragem * math.sqrt(0.5) + 0.002 * PHI
+
+    def longe(minimo: float) -> list[float]:
+        return [q for q in livres if all(abs(q - x) >= minimo - 1e-9 for x in xs)]
+
+    def passa(lugares) -> float:
+        return sum(max(q * conector.v - conector.rd_vertical, 0.0) for q in _levam(lugares, trechos))
+    for x in faltam:
+        perto = min(longe(sem_cruzar), key=lambda q: abs(q - x), default=None)
+        if perto is not None and abs(perto - x) <= DO_LUGAR + 1e-9:
+            xs = sorted([*xs, perto])
+    while passa(xs) > 1e-9:
+        melhor = min((sorted([*xs, q]) for q in longe(PASSO_MINIMO)), key=passa, default=None)
+        if melhor is None or passa(melhor) >= passa(xs) - 1e-9:
+            break
+        xs = melhor
+    return xs
+
+
+def _levam(xs, trechos) -> list[float]:
+    """m de junta de cada conector: a parte dos `trechos` mais perto dele que dos outros. Sem nenhum, a junta toda."""
+    meios = [-math.inf, *((a + b) / 2 for a, b in zip(xs, xs[1:])), math.inf]
+    return [sum(max(min(b, fim) - max(a, inicio), 0.0) for a, b in trechos) for inicio, fim in zip(meios, meios[1:])]
+
+
+def _trechos_da_junta(planta: Polygon, y: float, comprimento: float) -> list[tuple[float, float]]:
+    """Onde a borda do painel existe."""
+    corte = planta.intersection(LineString([(0.0, y), (comprimento, y)]))
+    return [(g.bounds[0], g.bounds[2]) for g in getattr(corte, "geoms", [corte]) if g.length > 0.0]
 
 
 def na_junta(por_area: float, concentradas: float, largura: float, vao: float) -> float:

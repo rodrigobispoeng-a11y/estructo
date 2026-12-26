@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 from shapely.geometry import MultiPoint, Polygon
 
-from estructo.tekla.marca import _normal, iguais, marca
+from estructo.tekla import ligacoes
+from estructo.tekla.marca import _normal, cantos, chapa_de_aco, espessura_da_chapa, iguais, marca
 from estructo.tekla.receber import Peca, _Leitura, _m
 from estructo.tekla.simular import leitura
 from estructo.tekla.vinculo import chave_da_peca, identificar, ligada
@@ -62,10 +64,28 @@ class _Lugar:
     def junto(self, outro: _Lugar) -> bool:
         if (self.planta is None) != (outro.planta is None):
             return False
+        if chapa_de_aco(self.dados) or chapa_de_aco(outro.dados):
+            return self._mesma_chapa(outro)
         if self.planta is None:
             return no_mesmo_lugar(self.linha[0], self.linha[-1], outro.linha[0], outro.linha[-1])
         return abs(self.topo - outro.topo) <= AO_LADO and self.planta.intersects(outro.planta) and (
             self.planta.intersection(outro.planta).area >= JUNTAS * min(self.planta.area, outro.planta.area))
+
+    def _mesma_chapa(self, outro: _Lugar) -> bool:
+        """TK.5: a chapa de aço só é a mesma que outra no mesmo plano, com espessura parecida e pela metade dentro dela.
+        O contorno pode estar no meio ou na face: até meia espessura. Duas chapas encostadas ficam a uma espessura inteira."""
+        a, b = self.dados, outro.dados
+        if not (chapa_de_aco(a) and chapa_de_aco(b)):
+            return False
+        p, q = (np.array(cantos(x["contorno"])) for x in (a, b))
+        n = np.array(_normal(p))
+        t, w = (espessura_da_chapa(x) for x in (a, b))
+        if abs(float(n @ np.array(_normal(q)))) < PARALELAS or np.abs((q - p[0]) @ n).max() > 0.4 * (t + w) or not 0.5 <= t / max(w, 0.1) <= 2.0:
+            return False
+        u = np.cross(n, np.eye(3)[int(np.argmin(np.abs(n)))])
+        u = u / np.linalg.norm(u)
+        f, g = (Polygon((x - p[0]) @ np.column_stack([u, np.cross(n, u)])).buffer(0) for x in (p, q))
+        return f.intersection(g).area >= JUNTAS * max(f.area, g.area)
 
 
 def _planta(d: dict) -> Polygon:
@@ -152,9 +172,10 @@ def casar(envio: dict, sem_catalogo: dict, lido: dict, substituir: bool = False,
         if g in ligadas:                                                  # a seção que o Tekla vai receber agora
             q = next(x.dados for x in livres if x.dados.get("guid") == g)
             ligadas[g]["marca"] = marca({**q, "perfil": s["perfil"], "material": s["material"] or q.get("material", "")})
-    return {**envio, "pecas": pecas, "manter": manter, "secoes": list(secoes.values()), "avisos": [*envio["avisos"], *avisos],
+    feito = {**envio, "pecas": pecas, "manter": manter, "secoes": list(secoes.values()), "avisos": [*envio["avisos"], *avisos],
             "mudadas_no_tekla": sorted(set(mudadas)), "apagadas_no_tekla": sorted(set(apagadas)), "reconhecidas": reconhecidas, "ligadas": ligadas,
             "feitas_la": feitas_la}
+    return ligacoes.nas_pecas_do_envio(feito, lido, substituir)
 
 
 def _secao(d: dict, p: Peca, q: Peca) -> dict | None:

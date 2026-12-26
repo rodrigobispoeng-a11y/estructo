@@ -937,7 +937,8 @@ def _nervura(laje, contorno, planta: PlantaLDF, usados: set[int]) -> NervuraLaje
                             comprimento=comprimento or (float(m.group(1)) / 100.0 if m else 0.0), calha=calha)
     else:
         forma = FormaNervura(f"LDF {laje.nome}", "TQS (LDF)", "bidirecional", n.altura, *medidas["y"], *medidas["x"],
-                             volume_vazio=n.volume_vazio)
+                             volume_vazio=n.volume_vazio, inercia_x=n.inercias[1], inercia_y=n.inercias[0],
+                             capa_inercia=n.capa if any(n.inercias) else 0.0)      # medidas X = nervuras que correm em y (D-99)
     proprios = [(k, v) for k, v in enumerate(planta.vazios_nervura)
                 if k not in usados and pg.ponto_no_poligono(tuple(v.centro), contorno) == pg.DENTRO]
     def girado(v):          # vazio girado de 90° em relação à fôrma (só a nervurada)

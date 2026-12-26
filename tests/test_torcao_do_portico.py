@@ -12,6 +12,7 @@ from estructo.aco import torcao_do_portico as tp
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import E, G, aco
 from estructo.aco.secoes import na_altura, secao
+from estructo.aplicacoes import pilares_do_modelo as pdm
 from estructo.modelo import perfis_metalicos as pf
 from tests.test_barras_no_portico_met20c2 import _barra
 from tests.test_verificacao_metalica_met21 import _de, _verificar
@@ -195,8 +196,47 @@ def test_caixao_como_tubo_e_a_solda_pela_formula_de_bredt():
     q, _r = _marquise(4.0, perfil="2U 150 × 50 × 3,00")
     v, t = _torcao(q), (1.5 * 4.0 + 1.25 * 77.0 * secao(W).area) * 2.0 / 2
     assert v.item == "5.5.2.2" and _passos(v)["TSd"] == pytest.approx(t, rel=0.02)
-    texto, = (a for a in q.avisos if "solda contínua" in a)
-    assert float(texto.split("com ")[1].split()[0].replace(",", ".")) == pytest.approx(t / (2 * 0.147 * 0.097) / 100, rel=0.03)
+    texto, = (a for a in q.avisos if "solda" in a)
+    assert float(texto.split("torção: ")[1].split()[0].replace(",", ".")) == pytest.approx(t / (2 * 0.147 * 0.097) / 100, rel=0.03)
+
+
+def test_caixao_abaixo_dos_20_por_cento_tambem_pede_solda_continua():
+    """5.5.2.2 dispensa a torção na interação, não a solda que fecha a seção."""
+    q, _r = _marquise(1.0, perfil="2U 150 × 50 × 3,00")
+    assert _torcao(q) is None and [("contínua" in a) for a in q.avisos if "solda" in a] == [True]
+
+
+def _da_viga_com_lateral(repeticoes, x=3.0, carga=0.65):
+    """V1 do mezanino, de 12 m sobre três pilares e mais 2 m se `x` passar do último, com uma barra de 2 m presa de lado em `x`."""
+    p, e = _galpao()
+    e.pavimentos[1].repeticoes = repeticoes
+    v1, z = e.pavimentos[1].vigas[0], e.pavimentos[1].cota
+    if x > 12.0:
+        v1.pontos.append((14.0, 0.0))
+    _barra(e, (x, 0.0, z), (x, 2.0, z), carga_variavel=carga)
+    return sorted((q.nome, round(_torcao(q).aproveitamento, 4)) for q in _de(_verificar(p, e), v1) if _torcao(q))
+
+
+def test_o_bimomento_passa_ao_vao_vizinho_sem_torcao():
+    """A viga contínua: no apoio do meio o empenamento de um vão passa ao outro, mesmo com T perto de zero nele."""
+    assert {n.split(" vão ")[-1] for n, _v in _da_viga_com_lateral(1)} >= {"1", "2"}
+
+
+def test_pavimento_repetido_da_a_mesma_torcao():
+    """Com a mesma viga em dois andares, a torção de cada um não se soma à do outro nem alonga a barra."""
+    um, dois = (max(v for _n, v in _da_viga_com_lateral(k, x=14.0)) for k in (1, 2))
+    assert dois == pytest.approx(um, rel=0.02)
+
+
+def test_pavimento_repetido_cada_andar_e_uma_viga():
+    p, e = _galpao()
+    v1 = e.pavimentos[1].vigas[0]
+    e.pavimentos[1].repeticoes = 2
+    portico = pdm.portico_resolvido(p, e)
+    v = ve.Verificador(p, e, portico)
+    ks = v.da_peca(v1.id)
+    assert len(ks) == 4 and all(v.torcao._linha(k).comprimento == pytest.approx(12.0, abs=0.01) for k in ks)
+    assert all(len(v.torcao._linha(k).pecas) == 2 for k in ks)
 
 
 def test_viga_em_dois_perfis_vale_o_limite():
@@ -208,7 +248,7 @@ def test_viga_em_dois_perfis_vale_o_limite():
         def direcao(self, _b):
             return 1.0, 0.0, 0.0
     from types import SimpleNamespace as N
-    peca = N(elemento=N(id="v", nome="V"), tipo="Viga", perfil=W, barras=[N(no_i="a", no_j="b")], x=[0.0, 6.0], L=6.0)
+    peca = N(elemento=N(id="v", nome="V"), tipo="Viga", perfil=W, barras=[N(no_i="a", no_j="b", origem=[N(ocorrencia=1)])], x=[0.0, 6.0], L=6.0)
     x, t = _com_torque(3.0, 1.0)
     d = tp.DoPortico(J(), [peca], lambda _k: x, lambda _k: t[None], None)
     bim, livre, empena = d.esforcos(0, peca)

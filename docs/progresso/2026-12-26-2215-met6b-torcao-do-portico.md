@@ -7,8 +7,10 @@ para o I de mesas diferentes.
 **Testes:** `tests/test_torcao_do_portico.py`, com as soluções fechadas de Vlasov, o Exemplo 5.1 do AISC Design Guide 9, a mesa como viga isolada (também na altura variável) e a estática à mão no
 edifício. `tests/test_torcao_ignorada.py` ficou só com a seção que segue em aviso.
 
-**Medida:** `tools/bench/medir_torcao_aco.py`, em três galpões de exemplo (260 peças): seis peças ganham a linha, no máximo de 0,15 para 0,17, nenhuma deixa de passar, e a conta soma até 0,2 s.
+**Medida:** `tools/bench/medir_torcao_aco.py`, em três galpões de exemplo (260 peças): seis peças ganham a linha, no máximo de 0,15 para 0,17, nenhuma deixa de passar, e a conta soma até 0,4 s.
 
 **O que reprocessar:** os edifícios metálicos com barra presa de lado noutra (marquise, balanço, carga fora do eixo). Vigas I comuns nessa situação podem deixar de passar.
+
+**Revisão independente:** o cálculo bateu com outro método (`solve_bvp`). Corrigidos: o pavimento repetido, o vão vizinho sem torção, a solda do caixão, os cortes e o limite por vão.
 
 **Pendências:** carga fora do centro de torção no U, giro em serviço e I de mesas diferentes.

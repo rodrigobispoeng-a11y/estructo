@@ -1092,7 +1092,12 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
             rd = _exigir(r[chave])
             c, k = np.unravel_index(np.abs(v).argmax(), v.shape)
             pior.por(nome, abs(v[c, k]), rd.rd, "kN", nomes[c], rd.modo, float(x[k]), "9.8.3" if dobrado else item, rd.passos)
-    avisos += _ligacoes_do_composto(s, p, r_c is not None, r_t is not None)
+    torce = float(np.abs(esf[..., 3]).max()) if s.forma in do.CAIXAS else 0.0
+    if torce and torce > tp.DESPREZIVEL * mono.torcao(replace(s, forma="TR"), aco, p.L).rd:      # entre cordões espaçados os dois perfis torcem como abertos
+        fluxo = torce / (2 * (s.h - s.tw) * (s.b - s.tw)) / 100                                  # Bredt
+        avisos.append(f"Conta com solda contínua entre os dois perfis, por causa da torção: {fluxo:.2f} kN/cm em cada linha.".replace(".", ",", 1))
+    else:
+        avisos += _ligacoes_do_composto(s, p, r_c is not None, r_t is not None)
     axial = np.zeros_like(n)
     for parte, rd, nome, item in ((n, r_c, "Compressão", "9.7" if dobrado else "5.3"), (-n, r_t, "Tração", "9.6" if dobrado else "5.2")):
         if rd is not None:
@@ -1182,9 +1187,6 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
             pior.por(TORCAO, soma[c, k], 1.0, "", nomes[com_torcao[c]], "", float(x[k]), "5.5.2.2" if de_t.forma in tb.TUBOS else "5.5.2.3", (
                 ba.Passo("TSd" if direta is None else "TSd das outras peças", float(abs(t[c, k])), "kN·m"), *dos_passos(k), *passos, ba.Passo("Nsd/Nrd", float(axial[com_torcao][c, k])), ba.Passo("ΣMsd/Mrd", float(momentos[c, k])),
                 ba.Passo("ΣVsd/Vrd", float(corte[c, k]))))
-            if caixao:
-                fluxo = float(np.abs(t).max()) / (2 * (s.h - s.tw) * (s.b - s.tw))                   # Bredt
-                avisos.append(f"A torção pede solda contínua entre os dois perfis, com {fluxo / 100:.2f} kN/cm em cada linha.".replace(".", ",", 1))
     return pior, avisos
 
 
@@ -1333,7 +1335,7 @@ class Verificador:
         s = na_altura(p.perfil, 0.0) if pf.perfil(p.perfil).alturas else secao(p.perfil)
         if s.forma in tp.SO_LIVRE:
             t = np.abs(self._do_portico(k)[..., 3])
-            return (0.0 * t, t, 0.0 * t) if t.max() > 1e-3 else None
+            return (0.0 * t, t, 0.0 * t) if t.max() > tp.RUIDO else None
         if s.forma not in tb.ABERTAS or not tb.tem_conta(s) or (q := self.torcao.esforcos(k, p)) is None:
             return None
         q = [e if k in self._acrescimo else e[:len(self._nomes)] for e in q]
@@ -1713,14 +1715,20 @@ class Verificador:
         for k in self.da_peca(elemento_id):
             p, aco, _f = self._com(k, "")
             s, esf = secao(p.perfil), np.abs(self._esforcos(k))
-            soma = esf[..., 0] / s.area + esf[..., 4] / s.wx + esf[..., 5] / s.wy
+            if pf.perfil(p.perfil).alturas:
+                (de, ate), x = _fracoes(p), self._estacoes[k][1]
+                ss = [na_altura(p.perfil, de + (ate - de) * float(v) / p.L) for v in x]
+                area, wx, wy = (np.array([getattr(q, nome) for q in ss]) for nome in ("area", "wx", "wy"))
+            else:
+                ss, area, wx, wy = [s], s.area, s.wx, s.wy
+            soma = esf[..., 0] / area + esf[..., 4] / wx + esf[..., 5] / wy
             if s.forma in tb.ABERTAS and tb.tem_conta(s):
                 da_escada = np.array([n.endswith(SOMAS) for n in self._nomes_da(k)])
                 soma = soma + np.where(da_escada[:, None], 1e3 * tb.na_aberta(s).normal * esf[..., 3], 0.0)
                 if (direta := self.corrimao.direta(k, p, self._estacoes[k][1])) is not None:
                     soma = soma + np.where(da_escada[:, None], 1e3 * tb.na_aberta(s).por_bimomento * direta[0], 0.0)
                 if (do_portico := self._torcao(k, p)) is not None:
-                    soma[:len(do_portico[0])] += 1e3 * tb.na_aberta(s).por_bimomento * do_portico[0]
+                    soma[:len(do_portico[0])] += 1e3 * tp.Tensoes.de(ss).bimomento * do_portico[0]
             maior.append(float(soma.max()) / (1e3 * aco.fy))
         return max(maior, default=1.0)
 

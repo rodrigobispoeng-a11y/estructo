@@ -22,7 +22,8 @@ from estructo.modelo import perfis_metalicos as pf
 RETA = 0.9999                            # cosseno entre dois trechos da mesma barra
 JUNTOS = 6                               # vínculos incertos em todas as combinações; com mais, em janelas de quatro vizinhos
 DESPREZIVEL = 0.01                       # da resistência: a torção que gasta menos que isto não entra
-UM_MPA = 1.0                             # nem com qualquer fixação das pontas a tensão chega a isto: dispensa a conta da barra inteira
+RUIDO = 1e-5                             # kN·m
+UM_MPA = 1.0                             # abaixo disto, com qualquer fixação das pontas, dispensa a conta da barra inteira
 FATIAS = 64                              # do perfil de altura variável: entre elas as propriedades são interpoladas
 PEQUENA = 0.05                           # até aqui a flexão fica com a resistência dela; acima, com a tensão elástica de 5.5.2.3
 SO_LIVRE = ("L", "2L", "T")              # as paredes se encontram num ponto: o empenamento não conta
@@ -58,7 +59,7 @@ def _trecho(ecw, gj, afina, c: float) -> np.ndarray:
 
 def _resposta(x: np.ndarray, propriedades, giros, incertos) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """De cada padrão de vínculos, as matrizes (lado × estação) × estação que levam o T do pórtico nas estações `x` ao bimomento (kN·m²), ao T de Saint-Venant e ao do
-    empenamento. `x` crescente, com a posição repetida onde T dá um degrau; `propriedades(s)`: (E·Cw, G·J, h′/h)."""
+    empenamento. `x` crescente, com a posição repetida onde T dá um degrau; `propriedades(s)`: (E·Cw, G·J, h′/h), em um ponto ou em vários."""
     fim, ns = float(x[-1]), len(x)
     ecw, gj, _a = propriedades(fim / 2)
     passo = max(min(math.sqrt(ecw / gj) / 3, fim / 12), fim / 240)
@@ -80,8 +81,11 @@ def _resposta(x: np.ndarray, propriedades, giros, incertos) -> list[tuple[np.nda
             repartido[a:b, i], repartido[a:b, i + 1] = 1 / (z[b] - z[a]), -1 / (z[b] - z[a])
     giro = np.zeros((n, ns))                                 # o do pórtico, ∫ T/(G·J)
     fixos = np.zeros((n - 1, 4, ns))
+    def nos_pontos(s):
+        return np.array([np.broadcast_to(q, s.shape) for q in propriedades(s)])
+    de_gauss, nos_nos = nos_pontos(z[:-1, None] + (_GAUSS[0] + 1) / 2 * np.diff(z)[:, None]), nos_pontos(z)
     for i, c in enumerate(np.diff(z)):
-        props = np.array([propriedades(z[i] + (q + 1) / 2 * c) for q in _GAUSS[0]]).T
+        props = de_gauss[:, i]
         m = _trecho(*props, c)
         rigidas.append(m)
         k[2 * i:2 * i + 4, 2 * i:2 * i + 4] += m
@@ -113,7 +117,7 @@ def _resposta(x: np.ndarray, propriedades, giros, incertos) -> list[tuple[np.nda
                 q = rigidas[i] @ d[2 * i:2 * i + 4] - fixos[i]
                 ponta = 2 if dele == 0 else 0
                 sinal = 1.0 if dele == 0 else -1.0
-                _ecw, gj, afina = propriedades(z[no])
+                _ecw, gj, afina = nos_nos[:, no]
                 bim[dele, s] = sinal * q[ponta + 1]
                 livre[dele, s] = gj * d[2 * no + 1]
                 # na mesa inclinada o bimomento também tem um cortante
@@ -128,14 +132,15 @@ class DoPortico:
 
     def __init__(self, juncoes, pecas, estacoes, torcoes, fracoes):
         self._j, self._pecas, self._x, self._t, self._fracoes = juncoes, pecas, estacoes, torcoes, fracoes
-        self._grupos: dict[str, list[int]] = defaultdict(list)
+        self._grupos: dict[tuple, list[int]] = defaultdict(list)
         for k, p in enumerate(pecas):
             self._grupos[self._dono(p)].append(k)
         self._linhas: dict[int, _Linha] = {}
         self._feitas: dict = {}
 
-    def _dono(self, p) -> str:
-        return self._j.linhas.get(p.elemento.id, p.elemento.id) if p.tipo == "Pilar" else p.elemento.id
+    def _dono(self, p) -> tuple:
+        """O pilar é um só da base ao topo; a viga do pavimento repetido é uma em cada andar."""
+        return (self._j.linhas.get(p.elemento.id, p.elemento.id),) if p.tipo == "Pilar" else (p.elemento.id, p.barras[0].origem[0].ocorrencia)
 
     # --- a barra inteira ------------------------------------------------------------------------------------------------
     def _linha(self, k: int) -> _Linha:
@@ -218,10 +223,10 @@ class DoPortico:
         return self._linha(k).limite
 
     def _calcular(self, k: int, peca):
-        if float(np.abs(self._t(k)).max()) < 1e-3:
-            return None
         linha = self._linha(k)
-        ts, xs, partes = [], [], {}
+        if max(float(np.abs(self._t(q)).max()) for q, _s, _d in linha.pecas) < RUIDO:             # o bimomento passa ao vão vizinho, mesmo sem T nele
+            return None
+        ts, xs, partes, pontas = [], [], {}, []
         i = 0
         for q, s0, desce in linha.pecas:
             x, t = self._x(q), self._t(q)
@@ -229,14 +234,18 @@ class DoPortico:
             partes[q] = slice(i, i + len(x)), desce
             ts.append(t)
             xs.append(x)
+            pontas += [i, i + len(x) - 1]
             i += len(x)
         aqui, desce = partes[k]
         t = np.concatenate(ts, axis=1)
-        limite = self._no_limite(k, peca, t)
+        limite = self._no_limite(k, peca, t, pontas)
         if linha.limite:
             return limite
         q = [tb.na_aberta(s) for s in _secoes(peca)]
-        if max(max(s.por_bimomento for s in q) * limite[0].max(), max(s.livre for s in q) * limite[1].max() + max(s.empenada for s in q) * limite[2].max()) < UM_MPA:
+        maior = max(max(s.por_bimomento for s in q) * limite[0].max(), max(s.livre for s in q) * limite[1].max() + max(s.empenada for s in q) * limite[2].max())
+        # o giro imposto torce mais a barra com o empenamento preso: 1/(1 − tanh(u)/u), com u = L/2a do menor vão; os torques aplicados não passam de 2·T*
+        u = min(np.diff(linha.giros), default=math.inf) / 2 / max(s.a for s in q)
+        if maior * (2 + (1 / (1 - math.tanh(u) / u) if math.isfinite(u) else 1.0)) < UM_MPA:
             return None
         x = np.maximum.accumulate(np.clip(np.concatenate(xs), 0.0, linha.comprimento))
         saida = [np.zeros((len(t), aqui.stop - aqui.start)) for _ in range(3)]
@@ -245,9 +254,9 @@ class DoPortico:
                 np.maximum(guardado, np.abs(m[:, aqui] @ t.T).max(axis=0).T, out=guardado)
         return tuple(q[:, ::-1] if desce else q for q in saida)
 
-    def _no_limite(self, k, peca, t):
+    def _no_limite(self, k, peca, t, pontas):
         """D-3813: |B| ≤ a·T*, o T de Saint-Venant ≤ T* e o do empenamento ≤ 2·T*, com quaisquer pontas."""
-        por_comb = np.array([tb.maior_torcao(linha[None], (0, len(linha) - 1)) for linha in t])
+        por_comb = np.array([tb.maior_torcao(linha[None], pontas) for linha in t])
         a = max(tb.na_aberta(s).a for s in _secoes(peca))
         um = np.outer(por_comb, np.ones(len(self._x(k))))
         return a * um, um, 2 * um
@@ -266,8 +275,8 @@ class DoPortico:
         h = np.array([q.h - q.tf for q in qs])
         tabela = np.array([[1e3 * E * q.cw for q in qs], [1e3 * G * q.j for q in qs], np.gradient(h, s) / h])
 
-        def em(onde: float):
-            return tuple(float(np.interp(onde, s, linha)) for linha in tabela)
+        def em(onde):
+            return tuple(np.interp(onde, s, linha) for linha in tabela)
         return em
 
 

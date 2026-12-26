@@ -76,6 +76,7 @@ class Peca:
     com_capa: bool = False          # viga com concreto moldado no local por cima (fora do volume e do peso da peça)
     consolos: tuple = ()            # (s do topo ou do eixo, direção, afastamento, medidas da família), fundidos com a peça
     nomes_consolos: tuple = ()      # pilar: a família de cada um dos `consolos`, na ordem deles
+    ids_consolos: tuple = ()        # pilar: o id de cada um deles (PRE.13f)
     pinos: tuple = ()               # pilar: (diâmetro, distância da face, altura acima do topo) ou None, por consolo (D-2972)
     furos_pino: tuple = ()          # viga: (s, u, diâmetro do pino) do furo em pé de cada pino de consolo (D-2976)
     bainhas: tuple = ()             # pilar: (s, eixo da seção que ela segue, posição no outro, diâmetro) de cada bainha da armadura da capa (D-2979)
@@ -83,6 +84,7 @@ class Peca:
     dobras: tuple = ()              # viga que não é reta em planta: (s, giro em graus) de cada dobra do eixo
     no_eixo: tuple | None = None    # viga entre dois apoios: (início da peça, centro de cada apoio) no eixo lançado
     alca: float | None = None       # viga: a distância digitada das alças às pontas (PRE.11d)
+    ordem: int = 0                  # viga: o número da peça ao longo do eixo, 1, 2..., como em `geometria.solidos_pecas`
 
     @property
     def comprimento(self) -> float:
@@ -733,7 +735,7 @@ def _cortar(viga, pavimento_id: str, entrada, recebem, folga: float, auxiliar: f
             apoios=tuple(entrada.rotulo(x.apoio.nome) if x.apoio else "" for x in (p, q)),
             consolos=tuple((s - x0, *resto) for s, *resto in consolos if x0 <= s <= x1),
             dobras=tuple((s - x0, giro) for s, giro in dobras if x0 + TOL < s < x1 - TOL),
-            no_eixo=(x0, p.apoio.centro, q.apoio.centro) if p.na_face and q.na_face else None, alca=viga.alca_ponta))
+            no_eixo=(x0, p.apoio.centro, q.apoio.centro) if p.na_face and q.na_face else None, alca=viga.alca_ponta, ordem=i))
     return saida
 
 
@@ -845,11 +847,11 @@ def _do_pilar(edificio, pilar, folga: float) -> Peca | None:
             f = familias.get(c.familia_id) if c.hospedeiro_id == pilar.id else None
             if f is not None:
                 consolos += [(((s.z1 - z0) * k, float(c.direcao), float(c.afastamento), f.b, f.comprimento, f.h_ponta,
-                               f.h_misula), f.nome, f.do_pino(folga, float(c.rebaixo))) for s in solidos_do_consolo(edificio, c, pav.id)]
+                               f.h_misula), f.nome, f.do_pino(folga, float(c.rebaixo)), c.id) for s in solidos_do_consolo(edificio, c, pav.id)]
     consolos.sort(key=lambda x: x[:2])
     return Peca(PILAR, pilar.id, pilar.nasce_pavimento_id, nome_exibido(pilar), _no_canto(trechos), embutimento=embutimento,
-                consolos=tuple(x for x, *_resto in consolos), nomes_consolos=tuple(nome for _x, nome, _pino in consolos),
-                pinos=tuple(pino for *_x, pino in consolos),
+                consolos=tuple(x for x, *_resto in consolos), nomes_consolos=tuple(nome for _x, nome, *_resto in consolos),
+                pinos=tuple(pino for _x, _nome, pino, _id in consolos), ids_consolos=tuple(x[-1] for x in consolos),
                 cota_base=None if k != 1.0 else z0, sem_embutimento=na_fundacao and embutimento <= TOL,
                 eixo_quebrado=k != 1.0 and bool(getattr(pilar, "eixo_por_lance", False)))
 

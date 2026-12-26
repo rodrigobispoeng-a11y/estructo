@@ -716,3 +716,17 @@ def test_mais_tesouras_depois_do_espelho_mantem_as_tercas_do_mesmo_lado():
     antes, _espelhada, refeita = _espelhada_e_refeita(cj.TERCAS, _POR_X, True, quantidade=2, depois={"quantidade": 3})
     assert len(refeita) == 2 * len(antes)
     assert sorted(set(np.round(refeita[..., 0], 4).ravel())) == pytest.approx(sorted(set(np.round(antes[..., 0], 4).ravel())), abs=2e-4)
+
+
+def test_contraventamento_com_mais_vaos_poe_as_barras_novas_na_posicao_das_outras():
+    from tests.test_macros_metalicas_met20d import _galpao as galpao_met20d
+    from tests.test_macros_metalicas_met20d import _por, _superiores, _tesoura
+    _p, e = galpao_met20d()
+    c = _por(e, cj.COBERTURA, base=_superiores(_tesoura(e)))
+    n = len(c.barras)
+    cm.aplicar(e, pp.posicionar(e, list(c.barras.values()), pos_plano=bm.DIREITA))
+    y = copy.deepcopy(c)
+    y.parametros["vaos"] = cj.TODOS
+    cm.aplicar(e, cj.lancar(e, y))
+    c = next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    assert len(c.barras) > n and {b.pos_plano for b in e.barras_metalicas if b.id in c.barras.values()} == {bm.DIREITA}

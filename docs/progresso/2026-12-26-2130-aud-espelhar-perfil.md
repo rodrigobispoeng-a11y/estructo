@@ -8,5 +8,6 @@ Conferir o lançamento: edifício metálico espelhado, ou com peças espelhadas,
 em edifício girado de 90°.
 
 Testes: o contorno de seis formas de perfil, deitadas e de prumo, contra o reflexo ponto a ponto; o recorte e o desvio da ligação, movendo e
-copiando; a ligação do U espelhada e refeita com as mesmas medidas; no grupo de perfis, a rótula troca de ponta só na barra espelhada. A macro de terças
-espelhada, movendo e copiando, e refeita depois: o eixo e as pontas de cada terça ficam no reflexo.
+copiando; a ligação do U espelhada e refeita com as mesmas medidas; no grupo de perfis, a rótula troca de ponta só na barra espelhada. As macros de terças,
+contraventamento da cobertura e correntes espelhadas e refeitas depois: o eixo e as pontas de cada barra ficam no reflexo. A posição do perfil
+fica no lugar da barra, e a barra nova da macro segue a das outras (em cima do #2751).

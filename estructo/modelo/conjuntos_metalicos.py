@@ -857,20 +857,17 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         novas: dict[str, str] = {}
         # MET.32: a posição dada às barras fica, a de cada lugar no lugar dela, mesmo se o espelho trocou o sentido ou a ordem das barras (D-4241);
         # a barra nova segue a das que já estavam, se for uma só
-        minhas = [antigas[i] for i in c.barras.values() if i in antigas]
-        no_lugar = {_lugar(v): v for v in minhas}
+        minhas = {k: antigas[i] for k, i in c.barras.items() if i in antigas}
+        no_lugar, refeitas = {_lugar(v): v for v in minhas.values()}, {_lugar(b): b for b in feitas.values()}
+        comuns = {tuple(bm.posicao_no_sentido(v, refeitas.get(_lugar(v)) or feitas.get(k, v)).values())[:4] for k, v in minhas.items()}
+        comum = dict(zip(bm.POSICAO, comuns.pop())) if len(comuns) == 1 else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
             velha = antigas.get(c.barras.get(chave) or c.barras.get(_a_mesma(c.tipo, chave), ""))
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
             de = no_lugar.get(_lugar(b), velha)
-            if de is not None:
-                posicao = bm.posicao_no_sentido(de, b)
-            else:
-                comuns = {tuple(bm.posicao_no_sentido(v, b).values())[:4] for v in minhas}
-                posicao = dict(zip(bm.POSICAO, comuns.pop())) if len(comuns) == 1 else {}
-            for campo, valor in posicao.items():
+            for campo, valor in (bm.posicao_no_sentido(de, b) if de is not None else comum).items():
                 setattr(b, campo, valor)
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             b.nome = _nome_da_barra(c.nome, chave)

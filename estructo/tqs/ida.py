@@ -45,6 +45,7 @@ from typing import Any
 from estructo.analitico.pilares_nascendo import ao_lado_do_de_baixo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos
+from estructo.fundacoes.blocos.mbt_tqs import lado_do_pentagono, quadrado_com_centro
 from estructo.modelo.casos_carga import caso_da_carga, padrao
 from estructo.modelo.elementos import (APOIOS_PILAR, NATUREZAS_CARGA, PROTENSAO_VIGA, TRABALHO_VIGA,
                                         carga_linear_da_viga, tem_desnivel_por_trecho)
@@ -1001,7 +1002,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
         sy = min((abs(q.y - p.y) for p in ests for q in ests if abs(q.x - p.x) < tol and abs(q.y - p.y) > tol),
                  default=0.0)
         formato = 0
-        if not malha:
+        # D-3862: o quadrado com uma no centro é o formato 0 do TQS com 5 estacas (BLOCO.LST: «Retang.», DisX e DisY entre as de canto)
+        if not malha and not quadrado_com_centro(ests):
             # PB.2b (rodada PB.2: 3 estacas em triângulo saíram em linha com o formato 0): fora da malha vai o formato
             # 1 do TQS (triangular/poligonal no LDF, T.1c) com o espaçamento = a menor distância entre eixos
             # (hipótese D-1117, a conferir na rodada)
@@ -1009,7 +1011,8 @@ def _fundacoes(edificio, pav, avisos: list[str]) -> list[dict[str, Any]]:
             sx = sy = min(math.hypot(q.x - p.x, q.y - p.y) for i, p in enumerate(ests) for q in ests[i + 1:])
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas fora de malha retangular (arranjo "
                           f"«{b.arranjo or 'livre'}»); vão no formato 1 do TQS com {_cm(sx):g} cm entre eixos; "
-                          "confira as posições (D-1117)")
+                          + ("com cinco estacas ele é o pentágono: refaça o arranjo lá (D-3862)" if len(ests) == 5 and lado_do_pentagono(ests) is None
+                             else "confira as posições (D-1117)"))
         face = _face(ests, list(b.contorno))
         if any(e.inclinacao for e in ests):
             avisos.append(f"{pav.nome}, bloco {b.nome}: estacas inclinadas vão verticais (o bloco do TQS não tem "

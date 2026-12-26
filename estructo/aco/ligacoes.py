@@ -177,3 +177,7 @@ def perna_maxima_na_borda(t: float) -> float:
 
 def conferir_perna(perna: float, t_menor: float) -> Conferencia:
     return Conferencia("Perna mínima do filete", "6.2.6.2.1", perna, perna_minima(t_menor), "mm", False, (Passo("t", t_menor, "mm"),))
+
+
+def perna_maxima(perna: float, t_borda: float) -> Conferencia:
+    return Conferencia("Perna máxima do filete", "6.2.6.2.2", perna, perna_maxima_na_borda(t_borda), "mm", passos=(Passo("t", t_borda, "mm"),))

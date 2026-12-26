@@ -16,10 +16,10 @@ from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import ligacoes as lt
 from estructo.tekla.casar import mudou_no_tekla
+from estructo.tekla.ligacoes import NA_ESPESSURA, TOL, mesma_chapa, mesmos_furos
 from estructo.tekla.marca import iguais
 from estructo.tekla.vinculo import chave_da_peca
 
-TOL = 0.0015              # m
 CAMPOS = {"ChapaMetalica": "chapas_metalicas", "ParafusosMetalicos": "parafusos_metalicos", "SoldaMetalica": "soldas_metalicas"}
 ROTULO = {"ChapaMetalica": "chapa", "ParafusosMetalicos": "parafusos", "SoldaMetalica": "solda"}
 FORA_DA_CHAPA = 0.15      # m: do lugar do chumbador ao meio da chapa que ele prende
@@ -33,6 +33,7 @@ def comparar(plano, envio: dict) -> None:
     aqui = {(t, x.id): x for t, campo in CAMPOS.items() for x in getattr(plano.e, campo)}
     marcas = {d["id"]: d["marca"] for k in ("parafusos", "soldas") for d in envio.get(k, ())}
     daqui = {(t, i): x for t, i, x, _p in _lidos(plano.daqui)}
+    mudadas: set[str] = set()                                              # ligações daqui com peças mudadas lá
     vistos, trazidos = set(), {}                                           # id lido → id daqui
     for tipo, ident, x, origem in _lidos(plano.tekla):
         meu = aqui.get((tipo, ident))
@@ -52,11 +53,12 @@ def comparar(plano, envio: dict) -> None:
         if tipo == "ChapaMetalica":
             plano.juntas.append((_Item(tipo, meu, None, (meu.id, ""), []), [_Item(tipo, x, None, None, plano.tekla.origem[x.id])]))
         a = daqui.get((tipo, meu.id))
-        if a is None or not (_mudou(tipo, a, x, origem) or _chapa_andou(plano, meu)):
-            continue
         macro = lm.da_peca(plano.e, meu.id)
+        if a is None or not (_mudou(tipo, a, x, origem, macro is not None) or _chapa_andou(plano, meu)):
+            continue
         nome = f"{ROTULO[tipo]} {meu.nome}"
         if macro is not None:
+            mudadas.add(macro.id)
             plano.linhas.append(("Não veio", f"{nome}: mudou no Tekla, e aqui sai da ligação {macro.nome}; mude os parâmetros dela se for o caso"))
         elif _mudou_aqui(tipo, origem, plano, marcas):
             # a mudança de lá já foi aceita aqui
@@ -67,6 +69,7 @@ def comparar(plano, envio: dict) -> None:
         else:
             _mudar(plano, tipo, meu, a, x, nome)
     _ausentes(plano, aqui, vistos)
+    _dos_componentes(plano, trazidos, mudadas)
 
 
 def _lidos(r):
@@ -81,32 +84,17 @@ def _lidos(r):
 
 
 # --- iguais ou não ------------------------------------------------------------------------------------------------------
-def mesma_chapa(a: ps.ChapaMetalica, b: ps.ChapaMetalica) -> bool:
-    (pa, ta), (pb, tb) = ((np.array([x.ponto(*q, sum(x.faixa) / 2) for q in x.contorno]), x.espessura) for x in (a, b))
-    if abs(ta - tb) > 0.11 or abs(float(np.dot(a.normal, b.normal))) < 0.99999:
-        return False
-    q = np.array([a.no_plano(p) for p in pb])
-    if np.abs(q[:, 2] - sum(a.faixa) / 2).max() > TOL:
-        return False
-    return Polygon(a.contorno).exterior.hausdorff_distance(Polygon(q[:, :2]).exterior) < TOL
-
-
-def _mesmos_furos(a, b) -> bool:
-    q = [(*a.no_plano(b.ponto(x, y))[:2], d) for x, y, d in b.furos]
-    return len(a.furos) == len(q) and all(any(math.dist(f[:2], g[:2]) < TOL and abs(f[2] - g[2]) < 0.6 for g in q) for f in a.furos)
-
-
 def _em_dados(g: ps.ParafusosMetalicos) -> dict:
     return {"pontos": [[1000.0 * c for c in q] for q in g.lugares], "direcao": g.direcao}
 
 
-def _mudou(tipo: str, a, b, origem) -> bool:
+def _mudou(tipo: str, a, b, origem, da_ligacao: bool = False) -> bool:
     """`a`: o que o Tekla devolveria se tudo estivesse como aqui; `b`: o que ele devolveu."""
     if tipo == "ChapaMetalica":
         gravada = origem[0].get("base")
         if gravada and origem[0].get("id") and not mudou_no_tekla(origem[0]):
             return False
-        return not mesma_chapa(a, b) or not _mesmos_furos(a, b) or a.aco != b.aco
+        return not mesma_chapa(a, b, NA_ESPESSURA if da_ligacao else TOL) or not mesmos_furos(a, b) or a.aco != b.aco
     if tipo == "ParafusosMetalicos" and "resumo" in origem[0]:
         if any(d.get("resumo") for d in origem):
             return any(lt.mudou_no_tekla(d) for d in origem)
@@ -146,7 +134,7 @@ def _mudar(plano, tipo: str, meu, a, x, nome: str) -> None:
     if tipo == "ChapaMetalica":
         if not mesma_chapa(meu, x):
             mudou += ["origem", "u", "v", "contorno", "espessura", "posicao", "furos"]
-        elif not _mesmos_furos(meu, x):
+        elif not mesmos_furos(meu, x):
             depois.furos = [(*(round(c, 6) for c in meu.no_plano(x.ponto(a, b))[:2]), d) for a, b, d in x.furos]
         if x.aco != meu.aco:
             mudou.append("aco")
@@ -261,6 +249,45 @@ def _criar(plano, tipo: str, x, origem, trazidos, item) -> None:
     ja = sum(c.tipo == tipo for c in plano.criados)
     plano.criados.append(cmd.Entrada(novo.id, tipo, "", len(getattr(plano.e, campo)) + ja, novo))
     plano.linhas.append(("Cria", f"{ROTULO[tipo]} {novo.nome}"))
+
+
+def _dos_componentes(plano, trazidos, mudadas) -> None:
+    """A ligação que um componente do Tekla fez (TK.5b): a nova entra com as peças dela, já criadas; a daqui que mudou lá diz os parâmetros de lá."""
+    novas = {c.id for c in plano.criados}
+    nomes = [c.objeto.nome for c in plano.criados if c.tipo == "LigacaoMetalica"]
+    for x in plano.tekla.e.ligacoes_metalicas:
+        def aqui(i):
+            return trazidos.get(i) or plano.daqui_do_lido(i)
+        criadas = {k: aqui(i) for k, i in x.criadas.items()}
+        meu = next((m for i in criadas.values() if i and (m := lm.da_peca(plano.e, i)) is not None), None)
+        if meu is not None:
+            if meu.id in mudadas and meu.tipo == x.tipo:
+                plano.linhas.append(("Não veio", f"ligação {meu.nome}: no Tekla ela tem {_diferentes(meu, x)}"))
+            continue
+        pecas = [aqui(i) for i in x.pecas]
+        if not all(pecas) or not criadas or not all(i in novas for i in criadas.values()):
+            continue                                                       # parte dela já estava aqui, solta: fica como está
+        nova = copy.deepcopy(x)
+        nova.nome = lm.proximo_nome(plano.e, x.tipo, nomes)
+        nomes.append(nova.nome)
+        nova.pecas, nova.criadas = pecas, criadas
+        nova.cortes, nova.recortes, nova.desvios = ([(aqui(i), *resto) for i, *resto in q] for q in (x.cortes, x.recortes, x.desvios))
+        for c in plano.criados:
+            chave = next((k for k, i in criadas.items() if i == c.id), None)
+            if chave is not None:
+                c.objeto.nome = f"{nova.nome}.{chave}"
+        plano.criados.append(cmd.Entrada(nova.id, "LigacaoMetalica", "", len(plano.e.ligacoes_metalicas) + len(nomes) - 1, nova))
+        dela = {f"{ROTULO[t]} {q.nome}" for t, campo in CAMPOS.items() for q in getattr(plano.tekla.e, campo) if q.id in x.criadas.values()}
+        plano.linhas = [q for q in plano.linhas if not (q[0] == "Cria" and q[1] in dela)]
+        plano.linhas.append(("Cria", f"ligação {nova.nome}: {x.tipo.lower()} feita com um componente do Tekla, com {len(criadas)} peça(s)"))
+
+
+def _diferentes(meu, x) -> str:
+    a, b = (lm.conferir(q.tipo, q.parametros) for q in (meu, x))
+    itens = [f"{p.rotulo.lower()} {b[p.chave]}" + (f" (aqui {a[p.chave]})" if a[p.chave] not in (None, "") else "") for p in lm.PARAMETROS[x.tipo]
+             if p.chave in lm.valendo(x.tipo, b) and a[p.chave] != b[p.chave] and b[p.chave] not in (None, "")
+             and not (isinstance(a[p.chave], float) and isinstance(b[p.chave], float) and abs(a[p.chave] - b[p.chave]) < 0.6)]
+    return "; ".join(itens) or "outras medidas"
 
 
 def _ausentes(plano, aqui, vistos) -> None:

@@ -1,19 +1,19 @@
 """As ligações do modelo do Tekla no edifício (TK.5, D-3331): chapas, parafusos, chumbadores e soldas. Sem Qt.
 
-Entram como peças soltas, também as que uma macro do Tekla fez: a macro não diz os parâmetros da ligação do Estructo que faria o mesmo. O nome e
-o número dela vão na lista do que entrou, com o tipo daqui que corresponde (`componentes`).
+Entram como peças soltas. As que um componente do Tekla fez viram depois a ligação do Estructo que faz o mesmo, quando há (`receber_componentes`).
 """
 from __future__ import annotations
 
 import math
-from collections import Counter, defaultdict
+import re
+from collections import defaultdict
 
 import numpy as np
 from shapely.geometry import Polygon
 
 from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import perfis as tp
-from estructo.tekla.componentes import equivalente
+from estructo.tekla import receber_componentes
 from estructo.tekla.ligacoes import lados_da_solda, so_com_parafusos, tipo_de_solda
 from estructo.tekla.marca import cantos, espessura_da_chapa
 from estructo.tekla.vinculo import chave_da_peca
@@ -21,7 +21,7 @@ from estructo.tekla.vinculo import chave_da_peca
 CLASSES = (("490", "ASTM A490"), ("10.9", "ASTM A490"), ("307", "ASTM A307"), ("325", "ASTM A325"), ("8.8", "ASTM A325"))
 
 
-def montar(r) -> None:
+def montar(r, chapas=(), ligacoes=()) -> None:
     donos = {p.dados["guid"]: i for i, pecas in r.origem.items() for p in pecas if p.dados.get("guid")}
     r.de_quem = donos
     for p in r.chapas:
@@ -39,7 +39,7 @@ def montar(r) -> None:
     _soldas(r)
     for campo, prefixo in ps.PREFIXOS.items():
         _numerar(getattr(r.e, campo), prefixo)
-    _componentes(r)
+    receber_componentes.montar(r, chapas, ligacoes)
 
 
 def _numerar(lista, prefixo: str) -> None:
@@ -66,10 +66,11 @@ def _chapa(r, p) -> ps.ChapaMetalica | None:
     if d.get("classe") == "ContourPlate":
         pontos = [q / 1000.0 for q in cantos(d.get("contorno", ()))]
         t = espessura_da_chapa(d)
-    else:                                                                # a chapa lançada como barra: o comprimento e o maior lado da seção
+    else:                                                                # a chapa lançada como barra
         a, b = (_m(q) for q in (d["linha"][0], d["linha"][-1]))
         lados = [float(d.get(k) or 0.0) for k in ("height", "width")]
-        t, largura = min(lados), max(lados) / 1000.0
+        t, largura = _secao_da_barra_chata(d, lados)
+        largura /= 1000.0
         x = (b - a) / np.linalg.norm(b - a)
         y = np.array(d["eixo_y"], float)
         v = y if lados[0] >= lados[1] else np.cross(x, y)
@@ -86,8 +87,10 @@ def _chapa(r, p) -> ps.ChapaMetalica | None:
     u = u / np.linalg.norm(u)
     v, o = np.cross(n, u), pontos[0]
     contorno = [(round(float((q - o) @ u), 6) + 0.0, round(float((q - o) @ v), 6) + 0.0) for q in pontos]
-    # o plano do contorno pode estar no meio ou numa das faces
+    # o plano do contorno pode estar no meio, numa das faces ou fora da chapa: o componente do Tekla a afasta dele
     fora = float((_m(d["centro"]) - o) @ n) if d.get("centro") and any(d["centro"]) else 0.0
+    if min(abs(fora), abs(abs(fora) - t / 2000.0)) > 0.0002:
+        o, fora = o + fora * n, 0.0
     posicao = ps.CENTRADA if abs(fora) < t / 4000.0 else ps.FRENTE if fora > 0 else ps.ATRAS
     furos = []
     for c in d.get("cortes", ()):
@@ -106,6 +109,15 @@ def _chapa(r, p) -> ps.ChapaMetalica | None:
     if list(ps._erros_da_chapa(c)):  # noqa: SLF001
         return None
     return c
+
+
+def _secao_da_barra_chata(d, lados) -> tuple[float, float]:
+    """(espessura, largura) mm. O Tekla dá em `height` o menor lado da chapa, que pode ser o comprimento dela: a largura é a do perfil (CH12*500)."""
+    t = min(lados)
+    do_perfil = [float(q) for q in re.findall(r"\d+(?:\.\d+)?", str(d.get("perfil") or "").replace(",", "."))]
+    if len(do_perfil) == 2 and min(abs(q - t) for q in do_perfil) < 0.11:
+        return t, do_perfil[1 if abs(do_perfil[0] - t) < 0.11 else 0]
+    return t, max(lados)
 
 
 def _t(v) -> tuple:
@@ -251,21 +263,3 @@ def _soldas(r) -> None:
         if elemento:
             grupos[elemento] = s
         r.e.soldas_metalicas.append(s)
-
-
-# --- as macros do Tekla -------------------------------------------------------------------------------------------------
-def _componentes(r) -> None:
-    feitas = {}
-    for d in (*r.dados.get("pecas", ()), *r.dados.get("parafusos", ()), *r.dados.get("soldas", ())):
-        c = d.get("componente")
-        if c and c.get("guid"):
-            feitas[c["guid"]] = (int(c.get("numero") or 0), str(c.get("nome") or ""))
-    if not feitas:
-        return
-    itens = []
-    for (numero, nome), n in sorted(Counter(feitas.values()).items(), key=lambda q: (-q[1], q[0])):
-        tipo = equivalente(numero, nome)
-        rotulo = f"{nome} ({numero})" if numero > 0 else nome or "sem nome"
-        itens.append(f"{n} × {rotulo}" + (f", aqui «{tipo}»" if tipo else ""))
-    r.avisos.append("Ligações feitas com componentes do Tekla, que entraram como chapas, parafusos e soldas soltas: " + "; ".join(itens[:20])
-                    + (f" e mais {len(itens) - 20}" if len(itens) > 20 else "") + ".")

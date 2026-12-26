@@ -13,6 +13,7 @@ import math
 from collections import defaultdict
 
 import numpy as np
+from shapely.geometry import Polygon
 
 from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import perfis as tp
@@ -21,6 +22,8 @@ from estructo.tekla.vinculo import chave_da_peca
 CHAPA, CHUMBADOR = "Chapa metálica", "Chumbador"
 COR_CHAPA, COR_CHUMBADOR = "8", "9"
 SOBRA = 20.0              # mm: o corte passa das faces da peça
+TOL = 0.0015              # m: duas chapas ou dois furos no mesmo lugar
+NA_ESPESSURA = 0.0025     # m: o componente do Tekla deixa até uns 2 mm entre a chapa e o apoio
 NO_EIXO = 60.0            # mm: do ponto do recorte ao eixo da peça a que ele pertence
 TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")       # os tipos de solda do Tekla
 NORMAS = {"ASTM A325": "A325", "ASTM A490": "A490", "ASTM A307": "A307"}
@@ -289,6 +292,22 @@ def mudou_no_tekla(d: dict) -> bool:
         return resumo_da_solda(d) != d["resumo"]
     a, b = resumo_dos_parafusos(d).split(), d["resumo"].split()
     return len(a) != len(b) or a[0] != b[0] or a[6:] != b[6:] or any(abs(float(p) - float(q)) > 1.5 for p, q in zip(a[1:6], b[1:6]))
+
+
+def mesma_chapa(a: ps.ChapaMetalica, b: ps.ChapaMetalica, na_espessura: float = TOL) -> bool:
+    """`na_espessura`: a folga (m) na direção da espessura, maior na chapa de um componente (NA_ESPESSURA)."""
+    (pa, ta), (pb, tb) = ((np.array([x.ponto(*q, sum(x.faixa) / 2) for q in x.contorno]), x.espessura) for x in (a, b))
+    if abs(ta - tb) > 0.11 or abs(float(np.dot(a.normal, b.normal))) < 0.99999:
+        return False
+    q = np.array([a.no_plano(p) for p in pb])
+    if np.abs(q[:, 2] - sum(a.faixa) / 2).max() > na_espessura:
+        return False
+    return Polygon(a.contorno).exterior.hausdorff_distance(Polygon(q[:, :2]).exterior) < TOL
+
+
+def mesmos_furos(a: ps.ChapaMetalica, b: ps.ChapaMetalica) -> bool:
+    q = [(*a.no_plano(b.ponto(x, y))[:2], d) for x, y, d in b.furos]
+    return len(a.furos) == len(q) and all(any(math.dist(f[:2], g[:2]) < TOL and abs(f[2] - g[2]) < 0.6 for g in q) for f in a.furos)
 
 
 def mesmos_parafusos(a: dict, b: dict) -> bool:

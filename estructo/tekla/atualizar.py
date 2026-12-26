@@ -20,6 +20,7 @@ from shapely.geometry import LineString, Point, Polygon
 
 from estructo.geometria.solidos import COMPRIMENTO_ESTACA_VISTA
 from estructo.modelo import comandos as cmd
+from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
@@ -111,7 +112,9 @@ class _Plano:
         self.conhecidas = pecas_do_modelo(edificio.ponte_tekla, lido)
         self.no_modelo = {p.get("guid") for p in lido["pecas"]}
         self.tekla = ler_modelo(lido, pecas=self.conhecidas, fundacoes={
-            x.id: tipo for pav in edificio.pavimentos for tipo, lista in FUNDACOES.items() for x in getattr(pav, lista)})
+            x.id: tipo for pav in edificio.pavimentos for tipo, lista in FUNDACOES.items() for x in getattr(pav, lista)},
+            chapas=[(c, lm.da_peca(edificio, c.id) is not None) for c in edificio.chapas_metalicas],
+            ligacoes=edificio.ligacoes_metalicas)
         self.simulado = leitura(edificio_para_tekla(edificio))
         self.daqui = ler_modelo(self.simulado)
         self.agora = agora

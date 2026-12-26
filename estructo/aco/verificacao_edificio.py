@@ -455,11 +455,31 @@ class _Pecas:
             return not (self._gira(linha[apoio - 1], no) or self._gira(linha[apoio], no))
         return not self._gira(linha[0 if ponta else -1], no) and self.seguros.isdisjoint(nos[apoio + 1:] if ponta else nos[:apoio])
 
+    def _trelicas(self, barras) -> list[set[str]]:
+        """Os nós de cada treliça. Um nó em pé termina a treliça: o console e a tesoura que chegam ao mesmo pilar são duas."""
+        por_no, vistas, trelicas = defaultdict(list), set(), []
+        for b in barras:
+            for no in (b.no_i, b.no_j):
+                por_no[self.raiz(no)].append(b)
+        for b in barras:
+            if b.id in vistas:
+                continue
+            nos, fila = set(), [b]
+            while fila:
+                b = fila.pop()
+                if b.id not in vistas:
+                    vistas.add(b.id)
+                    for no in (self.raiz(b.no_i), self.raiz(b.no_j)):
+                        nos.add(no)
+                        fila += [] if no in self.em_pe else por_no[no]
+            trelicas.append(nos)
+        return trelicas
+
     @cached_property
     def seguros(self) -> set[str]:
         """D-3731: os nós em pé, os que ficam entre dois deles numa reta (vista de cima, para valer a viga em arco e a de duas águas), os das treliças
-        que chegam a um e a outra ponta dos pendurais e pontaletes. A testeira que só liga as pontas de balanços fica de fora, e a escora também: ela
-        pode empurrar uma viga que cede de lado, e a descida da ponta é que diz se ela segura."""
+        com nós seguros em mais de um lugar da planta e a outra ponta dos pendurais e pontaletes. Ficam de fora a testeira que só liga as pontas de balanços, a treliça em
+        balanço e a escora: ela pode empurrar uma viga que cede de lado, e a descida da ponta é que diz se ela segura."""
         fracas = (bm.CORRENTE, bm.MAO, *SEM_TRAVAR)
         barras = {b.id: b for bs in self.chegam.values() for b in bs if self.funcao(b) not in fracas}
         ligam, retas, vistas = [], [], set()                     # o que leva o apoio de uma ponta à outra, e as retas em ordem
@@ -478,9 +498,11 @@ class _Pecas:
                       and (float(np.dot(de_cima(o, no), de_cima(b, no))) < -RETA or reto(b, no, o) < -RETA)]
             return min(seguem, key=lambda o: (round(reto(b, no, o), 6), o.id), default=None)
         for b in barras.values():
-            if self.funcao(b) in (*ALMA, *BANZOS) or abs(self.direcao(b)[2]) > RETA:
+            if abs(self.direcao(b)[2]) > RETA:
                 ligam.append((self.raiz(b.no_i), self.raiz(b.no_j)))
+            if self.funcao(b) in (*ALMA, *BANZOS) or abs(self.direcao(b)[2]) > RETA:
                 vistas.add(b.id)
+        trelicas = self._trelicas([b for b in barras.values() if self.funcao(b) in (*ALMA, *BANZOS)])
         for b in barras.values():
             if b.id in vistas:
                 continue
@@ -502,6 +524,10 @@ class _Pecas:
             for i, j in ligam:
                 if i in seguros or j in seguros:
                     seguros |= {i, j}
+            for nos in trelicas:
+                onde = [self.xyz[no][:2] for no in nos if no in seguros]
+                if any(math.dist(onde[0], q) > 0.1 for q in onde):
+                    seguros |= nos
             for nos in retas:
                 k = [q for q, no in enumerate(nos) if no in seguros]
                 if k:
@@ -525,7 +551,9 @@ class _Pecas:
             apoios = [k for k, no in enumerate(nos)
                       if self._apoia_guardado(no, linha[max(k - 1, 0)], linha[k] if 0 < k < ultimo else None, nas_telhas, rigida)]
             vaos += [(a, b, a, b) for a, b in zip(apoios, apoios[1:])]
-            for apoio, ponta in ((apoios[0], 0), (apoios[-1], ultimo)) if apoios else ():      # sem apoio nenhum, segue a medida de cada trecho
+            certos = [k for k in apoios if nos[k] in self.seguros]      # a escora ou a terça paralela pode ceder: mede-se também do último nó seguro
+            pontas = [(q[k], ponta) for q in (apoios, certos) if q for k, ponta in ((0, 0), (-1, ultimo))]
+            for apoio, ponta in pontas:                          # sem apoio nenhum, segue a medida de cada trecho
                 if apoio != ponta and self._e_balanco(linha, nos, apoio, ponta):
                     vaos.append((apoio, None, min(apoio, ponta), max(apoio, ponta)))
         vaos = list(dict.fromkeys(vaos))

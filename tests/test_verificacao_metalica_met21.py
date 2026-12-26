@@ -934,7 +934,7 @@ def _pelos_nos(lancamentos, xs, apoios, vizinhas=(), y=0.0, **campos):
         p, e = _galpao()
         bs = [_barra(e, (a, y, Z), (b, y, Z), funcao=f, **campos) for f, a, b in barras]
         for u, v, *c in vizinhas:
-            _barra(e, (*u, Z), (*v, Z), **(c[0] if c else {}))
+            _barra(e, (*u, Z)[:3], (*v, Z)[:3], **(c[0] if c else {}))
         snap = cargas.carregar_portico(p, e, portico.gerar(p, e))
         resultados = cm.resolver_casos(snap)
         verificador = ve.Verificador(p, e, (snap, resultados))
@@ -957,10 +957,11 @@ def _pelos_nos(lancamentos, xs, apoios, vizinhas=(), y=0.0, **campos):
 
 @pytest.mark.parametrize("funcao", ["Terça", "Longarina"])
 def test_pecas_soltas_no_meio_nao_partem_o_vao_da_terca(funcao):
-    """Vão de 8 m entre o pilar de x = 12 e a testeira de x = 20, com peças soltas no caminho: a flecha é a do vão, inteira ou emendada."""
-    vizinhas = [((20.0, 0.0), (20.0, 5.0)), ((12.0, 5.0), (20.0, 5.0)), *(((x, 0.0), (x, 1.0)) for x in (13.5, 15.0, 18.0))]
-    for v, (d, limite) in _pelos_nos([[(funcao, 6.0, 20.0)], [(funcao, 6.0, 17.0), (funcao, 17.0, 20.0)]], (13.5, 15.0, 18.0), (6.0, 12.0, 20.0),
-                                     vizinhas, perfil="W 200 × 46,1", carga_variavel=6.0):
+    """Vão de 8 m entre o pilar de x = 12 e a testeira de x = 20, com pilares nas pontas dela, e peças soltas no caminho: a flecha é a do vão, inteira ou emendada."""
+    pilares = (((20.0, y, 0.0), (20.0, y, Z), dict(funcao="Pilar")) for y in (-1.0, 5.0))
+    vizinhas = [((20.0, -1.0), (20.0, 5.0)), *pilares, ((12.0, 5.0), (20.0, 5.0)), *(((x, 0.0), (x, 1.0)) for x in (13.5, 15.0, 17.0, 18.0))]
+    for v, (d, limite) in _pelos_nos([[(funcao, 6.0, 20.0)], [(funcao, 6.0, 17.0), (funcao, 17.0, 20.0)]], (13.5, 15.0, 17.0, 18.0), (6.0, 12.0, 20.0),
+                                     vizinhas, perfil="W 200 × 46,1", carga_variavel=16.0):
         assert v.resistente == pytest.approx(limite) == 32.0 and d > limite
         assert d <= v.solicitante * 1.001 <= 1.02 * d
 
@@ -1076,17 +1077,20 @@ def _descida(p, e, onde) -> float:
     return max(-1000 * sum(f * res[c].deslocamentos[no][2] for c, f in r.parcelas) for r in raras)
 
 
-@pytest.mark.parametrize("h", [0.7, 1.0, 1.3, 1.9])
-def test_escora_presa_em_viga_que_cede_de_lado_nao_esconde_a_descida(h):
+@pytest.mark.parametrize("escora", ["Barra", "Diagonal", "Montante"])
+@pytest.mark.parametrize("funcao", ["Barra", "Viga de cobertura", "Terça", "Longarina"])
+@pytest.mark.parametrize("h", [0.7, 1.0, 1.3])
+def test_escora_presa_em_viga_que_cede_de_lado_nao_esconde_a_descida(h, funcao, escora):
     """O empuxo da escora dobra a viga de borda no eixo fraco, e a ponta do balanço de 2 m desce: vale a descida do nó sobre 2·L/350."""
     p, e = _galpao()
     for z in (Z, Z - h):
         _barra(e, (0.0, 0.0, z), (0.0, 5.0, z), perfil="W 410 × 60,0")
-    b = _barra(e, (0.0, 2.5, Z), (-2.0, 2.5, Z), perfil="W 200 × 46,1", carga_variavel=10.0)
-    _barra(e, (-2.0, 2.5, Z), (0.0, 2.5, Z - h), perfil="W 200 × 46,1")
+    b = _barra(e, (0.0, 2.5, Z), (-2.0, 2.5, Z), perfil="W 200 × 46,1", funcao=funcao, carga_variavel=10.0)
+    _barra(e, (-2.0, 2.5, Z), (0.0, 2.5, Z - h), perfil="W 200 × 46,1", funcao=escora)
     desce = _descida(p, e, (-2.0, 2.5, Z))
     w = _flecha_de(_verificar(p, e), b)
-    assert desce > 4000 / 350 and w.solicitante == pytest.approx(desce, rel=0.1) and w.resistente == pytest.approx(4000 / 350)
+    limite = 4000 / (350 if funcao == "Barra" else 250)
+    assert desce > limite and w.solicitante == pytest.approx(desce, rel=0.1) and w.resistente == pytest.approx(limite)
 
 
 def test_escora_no_plano_da_viga_vale_igual_no_espelho():
@@ -1099,3 +1103,28 @@ def test_escora_no_plano_da_viga_vale_igual_no_espelho():
         _barra(e, (x0 + 4 * s, 0.0, Z), (x0, 0.0, 0.4), perfil="W 200 × 46,1")
         lados.append(_flecha_de(_verificar(p, e), b).aproveitamento)
     assert lados[0] == pytest.approx(lados[1], rel=1e-3) and lados[0] > 1.0
+
+
+@pytest.mark.parametrize("graus", [20, 28, 32, 45])
+def test_bracos_que_se_encontram_na_ponta_nao_se_apoiam_um_no_outro(graus):
+    """Dois braços de dois pilares, em quina e com qualquer inclinação: a ponta desce como o balanço, e vale a descida do nó sobre 2·L/350."""
+    p, e = _galpao()
+    plano = math.hypot(3.0, 2.5)
+    ponta = (-3.0, 2.5, round(Z + plano * math.tan(math.radians(graus)), 3))
+    bs = [_barra(e, (0.0, y, Z), ponta, perfil="W 200 × 46,1", carga_variavel=8.0) for y in (0.0, 5.0)]
+    desce, r, L = _descida(p, e, ponta), _verificar(p, e), 1000 * math.dist((0.0, 0.0, Z), ponta)
+    for w in (_flecha_de(r, b) for b in bs):
+        assert w.solicitante == pytest.approx(desce, rel=0.05) and w.resistente == pytest.approx(2 * L / 350, rel=1e-3) and w.aproveitamento > 1.0
+
+
+def test_console_trelicado_mede_o_balanco():
+    """Treliça de 5 m por 0,4 m presa num pilar só: o banzo de cima se mede como balanço, pela descida do nó da ponta."""
+    p, e = _galpao()
+    x = [-float(k) for k in range(6)]
+    b = _barra(e, (0.0, 0.0, Z), (-5.0, 0.0, Z), perfil="W 150 × 13,0", carga_variavel=8.0)
+    _barra(e, (0.0, 0.0, Z - 0.4), (-5.0, 0.0, Z - 0.4), perfil="W 150 × 13,0", funcao="Banzo inferior")
+    for k in range(1, 6):
+        _barra(e, (x[k], 0.0, Z), (x[k], 0.0, Z - 0.4), perfil="W 150 × 13,0", funcao="Montante")
+        _barra(e, (x[k], 0.0, Z), (x[k - 1], 0.0, Z - 0.4), perfil="W 150 × 13,0", funcao="Diagonal")
+    w = _flecha_de(_verificar(p, e), b)
+    assert w.solicitante == pytest.approx(_descida(p, e, (-5.0, 0.0, Z)), rel=0.05) and w.resistente == pytest.approx(10000 / 350)

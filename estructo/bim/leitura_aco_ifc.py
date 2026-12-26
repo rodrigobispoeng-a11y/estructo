@@ -15,17 +15,22 @@ from itertools import pairwise
 
 import numpy as np
 
+from estructo.bim.solidos_ifc import Solidos, ligar_aneis, nome_da_secao
 from estructo.modelo import elementos as el
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
 CLASSES = ("IfcColumn", "IfcBeam", "IfcMember", "IfcPlate", "IfcBuildingElementProxy", "IfcMechanicalFastener", "IfcFastener",
            "IfcDiscreteAccessory", "IfcFooting", "IfcSlab")
+DE_PERFIL = ("IfcColumn", "IfcBeam", "IfcMember")
 MARCA_DO_CONJUNTO = ("assembly mark", "assembly_pos", "assembly position", "marca do conjunto")
 MARCA_DA_PECA = ("part mark", "part_pos", "part position", "marca da peça")
 ACO, PERFIL_LIDO = ("grade", "material", "aço"), ("profile", "perfil")
 # a designação de um aço (A36, ASTM A572, S275, USI-CIVIL, MR 250): a chapa grossa sem marca que não a tem é concreto ou grout
 DE_ACO = re.compile(r"^\s*(ASTM|A\W?\d{2,3}|S\W?\d{3}|USI|COS|SAC|MR\W?\d|AR\W?\d|SAE|AISI|EN\W|Q\W?\d{3}|A[CÇ]O|STEEL)", re.IGNORECASE)
+DE_CONCRETO = re.compile(r"^\s*(C\s?\d{2}(/\d{2,3})?\b|FCK|CONCRE)", re.IGNORECASE)
+SEM_PERFIL = "o arquivo não tem perfis de aço com marca ou seção reconhecida."
+REFERENCIA = 300.0                   # mm: o objeto genérico sem marca nem aço, mais grosso que isto, é o modelo de outra disciplina
 ENCOSTA = 3.0                        # mm: corpos da mesma marca a menos disto são da mesma peça
 LIMITE_DO_MODELO = 0.90              # |cosseno| com a vertical: acima, pilar; abaixo de 0,10, viga
 ALCANCE_DO_NO = 900.0                # mm: da ponta do perfil ao eixo do apoio em que ela se prende
@@ -47,6 +52,7 @@ class _Corpo:
     faces: list                      # [(n, 3)] em mm, nos eixos do corpo, com o caminho dos furos dentro do contorno
     chave: str = ""                  # o conjunto do arquivo (IfcElementAssembly), se houver
     pontos: np.ndarray = field(default=None, repr=False)
+    do_advance: bool = False
 
     def __post_init__(self) -> None:
         self.R, self.T = self.m[:3, :3], self.m[:3, 3]
@@ -56,7 +62,7 @@ class _Corpo:
         self.glo, self.ghi = self.pontos.min(0), self.pontos.max(0)
 
     def prop(self, nomes) -> str:
-        return next((str(v) for k, v in self.props.items() if k.strip().lower() in nomes and v not in (None, "")), "")
+        return _prop(self.props, nomes)
 
     @property
     def conjunto(self) -> str:
@@ -65,6 +71,11 @@ class _Corpo:
     @property
     def peca(self) -> str:
         return self.prop(MARCA_DA_PECA)
+
+    @property
+    def secao(self) -> str:
+        """O perfil dito nas propriedades; sem ele, o nome do corpo."""
+        return self.prop(PERFIL_LIDO) or self.nome
 
 
 def _corpos(caminho: str, perdidos: list | None = None) -> list[_Corpo]:
@@ -76,12 +87,15 @@ def _corpos(caminho: str, perdidos: list | None = None) -> list[_Corpo]:
     except (OSError, ifcopenshell.Error) as erro:
         raise ErroIFCMetalico(f"o arquivo não abre como IFC ({erro}).") from erro
     escala = uu.calculate_unit_scale(f) * 1000.0
+    advance = any("advance steel" in f"{a.ApplicationFullName} {a.ApplicationIdentifier}".lower() for a in f.by_type("IfcApplication"))
+    if not _tem_perfil(f, advance):
+        raise ErroIFCMetalico(SEM_PERFIL)
     dono = {}
     for r in f.by_type("IfcRelAggregates"):
         if r.RelatingObject.is_a("IfcElementAssembly"):
             for x in r.RelatedObjects:
                 dono[x.id()] = r.RelatingObject.GlobalId
-    saida, geral = [], None
+    saida, solidos, geral = [], Solidos(escala), None
     for classe in CLASSES:
         try:
             lista = f.by_type(classe, include_subtypes=False)
@@ -92,18 +106,35 @@ def _corpos(caminho: str, perdidos: list | None = None) -> list[_Corpo]:
                 continue
             m = np.array(up.get_local_placement(e.ObjectPlacement), float)
             m[:3, 3] *= escala
-            faces = _faces_planas(e, escala)
+            faces = None if getattr(e, "HasOpenings", ()) else _faces_planas(e, escala)
+            if faces is None:
+                faces = solidos.faces(e, m)
             if faces is None:
                 geral = geral or _Malhador()
                 faces = geral(e, m)
+            nome = (e.Name or "").strip()
             if faces:
-                saida.append(_Corpo(classe, e.Name or "", _propriedades(e), m, faces, dono.get(e.id(), "")))
+                props = _propriedades(e, advance)
+                if advance and props.get("Reference") and not _prop(props, MARCA_DA_PECA):
+                    props["Part Mark"] = props["Reference"]            # a marca da numeração dele (D-3974)
+                saida.append(_Corpo(classe, nome, props, m, faces, dono.get(e.id(), ""), do_advance=advance))
             elif perdidos is not None:
-                perdidos.append(e.Name or classe)
+                perdidos.append(nome or classe)
     return saida
 
 
-def _propriedades(e) -> dict:
+def _tem_perfil(f, advance: bool) -> bool:
+    """Se algum corpo pode ser um perfil, só pelas propriedades e pelos nomes: o arquivo sem nenhum não espera a geometria."""
+    for classe in DE_PERFIL:
+        for e in f.by_type(classe, include_subtypes=False):
+            if e.Representation is not None:
+                props = _propriedades(e, advance)
+                if _nomeado(e.Name or "", props) and not DE_CONCRETO.match(_prop(props, ACO)):
+                    return True
+    return False
+
+
+def _propriedades(e, advance: bool = False) -> dict:
     saida = {}
     for r in getattr(e, "IsDefinedBy", ()) or ():
         if r.is_a("IfcRelDefinesByProperties"):
@@ -114,7 +145,22 @@ def _propriedades(e) -> dict:
         for r in getattr(e, "HasAssociations", ()) or ():
             if r.is_a("IfcRelAssociatesMaterial") and hasattr(r.RelatingMaterial, "Name"):
                 saida["Material"] = r.RelatingMaterial.Name
+    aco = _prop(saida, ACO)
+    if e.is_a() in DE_PERFIL and not _prop(saida, PERFIL_LIDO) and not perfil_do_catalogo(e.Name or "") and not DE_CONCRETO.match(aco):
+        # o perfil dito só na seção: vale o do catálogo ou, na peça de aço, o nome que estiver ali; a seção «V 20x50» do concreto não conta
+        ditos = [x for x in (_prop(saida, ("section",)), nome_da_secao(e)) if x]
+        nome = next(filter(perfil_do_catalogo, ditos), ditos[0] if ditos and (advance or DE_ACO.match(aco)) else "")
+        if nome:
+            saida["Profile"] = nome
     return saida
+
+
+def _prop(props: dict, nomes) -> str:
+    return next((str(v) for k, v in props.items() if k.strip().lower() in nomes and v not in (None, "")), "")
+
+
+def _nomeado(nome: str, props: dict) -> bool:
+    return bool(_prop(props, MARCA_DO_CONJUNTO) or _prop(props, PERFIL_LIDO) or perfil_do_catalogo(nome))
 
 
 def _faces_planas(e, escala: float):
@@ -127,23 +173,15 @@ def _faces_planas(e, escala: float):
             if i.is_a("IfcFacetedBrep"):
                 for fc in i.Outer.CfsFaces:
                     aneis = [np.array([p.Coordinates for p in b.Bound.Polygon], float) * escala for b in fc.Bounds]
-                    faces.append(_ligar_aneis(aneis))
+                    faces.append(ligar_aneis(aneis))
             elif i.is_a("IfcPolygonalFaceSet"):
                 pts = np.array(i.Coordinates.CoordList, float) * escala
                 for fc in i.Faces:
                     dentro = getattr(fc, "InnerCoordIndices", None) or ()
-                    faces.append(_ligar_aneis([pts[[k - 1 for k in anel]] for anel in (fc.CoordIndex, *dentro)]))
+                    faces.append(ligar_aneis([pts[[k - 1 for k in anel]] for anel in (fc.CoordIndex, *dentro)]))
             else:
                 return None
     return [x for x in faces if len(x) >= 3] or None
-
-
-def _ligar_aneis(aneis) -> np.ndarray:
-    """O contorno com os furos ligados a ele por um caminho de ida e volta."""
-    a = aneis[0]
-    for b in aneis[1:]:
-        a = np.vstack([a, a[:1], b, b[:1], a[:1]]) if len(b) >= 3 else a
-    return a
 
 
 class _Malhador:
@@ -155,6 +193,7 @@ class _Malhador:
 
     def __call__(self, e, m) -> list:
         from shapely.geometry import Polygon
+        from shapely.geometry.polygon import orient
         from shapely.ops import unary_union
         try:
             g = self.geom.create_shape(self.op, e).geometry
@@ -179,7 +218,8 @@ class _Malhador:
                 -0.02, join_style="mitre").simplify(0.02)
             for p in getattr(juntos, "geoms", [juntos]):
                 if not p.is_empty:
-                    faces.append(_ligar_aneis([np.array([o + a * x + b * y for a, b in anel.coords[:-1]]) for anel in (p.exterior, *p.interiors)]))
+                    p = orient(p)                              # a face para fora do corpo
+                    faces.append(ligar_aneis([np.array([o + a * x + b * y for a, b in anel.coords[:-1]]) for anel in (p.exterior, *p.interiors)]))
         return faces
 
 
@@ -291,6 +331,10 @@ def perfil_do_catalogo(nome: str) -> str:
 
 def _chave_do_perfil(nome: str) -> tuple:
     texto = nome.upper().replace(",", ".").replace("×", "X").replace(" ", "")
+    texto = re.sub(r"(\(H\)|MM)$", "", texto)                  # «W 200x71.0(H)» e «U 150x50x2,65mm» do Advance Steel
+    m = re.match(r"^MET([\d.]+)X([\d.]+)X([\d.]+)$", texto)      # o metalon dele, na ordem altura, largura e parede
+    if m:
+        texto = f"TQ{m[1]}X{m[3]}" if m[1] == m[2] else f"TR{m[1]}X{m[2]}X{m[3]}"
     m = re.match(r"^([A-Z]+)(.+)$", texto)
     if not m:
         return ()
@@ -314,7 +358,7 @@ pf.ao_mudar(_POR_CHAVE.clear)
 
 
 def _e_perfil(c: _Corpo) -> bool:
-    return c.classe in ("IfcColumn", "IfcBeam", "IfcMember") and bool(c.conjunto or c.prop(PERFIL_LIDO) or perfil_do_catalogo(c.nome)) and not _barra_redonda(c)
+    return c.classe in DE_PERFIL and _nomeado(c.nome, c.props) and not _barra_redonda(c)
 
 
 def _barra_redonda(c: _Corpo) -> float:
@@ -429,7 +473,7 @@ def _eixos_da_peca(c: _Corpo) -> tuple[np.ndarray, np.ndarray]:
     lados = c.hi - c.lo
     longo = int(np.argmax(lados))
     outros = [k for k in range(3) if k != longo]
-    p = pf.catalogo().get(perfil_do_catalogo(c.prop(PERFIL_LIDO) or c.nome))
+    p = pf.catalogo().get(perfil_do_catalogo(c.secao))
     es = c.R[:, longo]
     if p is not None and abs(p.h - p.b) > 1.0:
         alto = min(outros, key=lambda k: abs(lados[k] - p.h))
@@ -461,6 +505,9 @@ class _Forma:
     nuvem: np.ndarray
     furos: np.ndarray
 
+    def __post_init__(self) -> None:
+        self.lados = np.ptp(self.nuvem, axis=0) if self.nuvem is not None else None
+
 
 def _nuvem(partes, R=None, T=None) -> np.ndarray:
     pts = np.array([p for x in partes for f in x.faces for p in f], float)
@@ -480,8 +527,10 @@ def _juntar_iguais(marca: str, elemento: str, partes, R, T, formas: dict) -> pd.
     resumo = (marca, elemento, tuple(sorted(Counter((x.tipo, x.nome, x.marca, x.aco) for x in partes).items())))
     nuvem = _nuvem(partes)
     furos = np.array([f[:7] for x in partes for f in x.furos], float).reshape(-1, 7)
-    meio = (nuvem.min(0) + nuvem.max(0)) / 2
+    meio, lados = (nuvem.min(0) + nuvem.max(0)) / 2, np.ptp(nuvem, axis=0)
     for f in formas[resumo]:
+        if (np.abs(f.lados - lados) > 2.0).any():            # os giros não mudam a caixa, e cada ponto tem o par a menos de 1 mm
+            continue
         for G in _giros(elemento == pd.PILAR):
             for T0 in (np.zeros(3), meio - G @ ((f.nuvem.min(0) + f.nuvem.max(0)) / 2)):
                 if _iguais(f.nuvem @ G.T + T0, nuvem) and nos_mesmos_eixos(np.hstack([f.furos[:, :3] @ G.T + T0, f.furos[:, 3:6] @ G.T, f.furos[:, 6:]]), furos):
@@ -550,12 +599,19 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
     """As peças com as marcas inteiras, como estão no arquivo."""
     perdidos: list = []
     corpos = _corpos(caminho, perdidos)
-    if not any(_e_perfil(c) for c in corpos):
-        raise ErroIFCMetalico("o arquivo não tem perfis de aço com marca ou seção reconhecida.")
+    if not any(_e_perfil(c) and not DE_CONCRETO.match(c.prop(ACO)) for c in corpos):
+        raise ErroIFCMetalico(SEM_PERFIL)
     formas: dict = defaultdict(list)
     parafusos: dict = defaultdict(list)
-    porcas, blocos, resto, outros = [], [], [], []
+    porcas, blocos, resto, outros, de_fora = [], [], [], [], []
     for c in corpos:
+        aco = str(c.prop(ACO) or "")
+        if DE_CONCRETO.match(aco) and not c.conjunto:
+            blocos.append(c)                                 # a laje de steel deck vem como IfcBeam
+            continue
+        if c.do_advance and c.classe == "IfcBuildingElementProxy" and not (c.conjunto or c.peca or DE_ACO.match(aco)) and min(c.hi - c.lo) > REFERENCIA:
+            de_fora.append(c)
+            continue
         m = re.match(r"^\s*BOLT\s*\((\w*)\)\s*([\d.]+)\s*[Xx]\s*([\d.]+)", c.nome)
         if m and float(m.group(2)) > 0:
             forma = tuple(tuple(map(tuple, (np.round(f, 2) + 0.0).tolist())) for f in c.faces)            # a porca muda de lugar com a pega
@@ -567,20 +623,28 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             _chumbador(c, formas)
         elif c.classe in ("IfcMechanicalFastener", "IfcFastener"):
             outros.append(c.nome or c.classe)                # nem parafuso conhecido nem chapa
-        elif c.classe in ("IfcPlate", "IfcFooting", "IfcSlab") and not c.conjunto and min(c.hi - c.lo) > 40.0 and not DE_ACO.match(str(c.prop(ACO) or "")):
+        elif c.classe in ("IfcPlate", "IfcFooting", "IfcSlab") and not c.conjunto and min(c.hi - c.lo) > 40.0 and not DE_ACO.match(aco):
             blocos.append(c)
         else:
             resto.append(c)
     pilares, vigas, avisos, fora = [], [], [], Counter()
+    prontas: dict = {}
+
+    def parte(c, R, T):
+        """Os corpos de mesma forma no arquivo, na mesma posição da peça, dividem as faces."""
+        chave = (id(c.faces), c.nome, c.peca, c.prop(ACO), *(np.round(c.R.T @ R, 6) + 0.0).ravel().tolist(), *(np.round((c.T - T) @ R, 2) + 0.0).tolist())
+        if chave not in prontas:
+            prontas[chave] = _parte(c, R, T)
+        return replace(prontas[chave])
     for g in _conjuntos(resto):
         perfis = sorted((c for c in g if _e_perfil(c)), key=lambda c: -max(c.hi - c.lo))
         if perfis:
             principal = perfis[0]
             R, T = _eixos_da_peca(principal)
             deitado = abs(R[2, 0])
-            nome = perfil_do_catalogo(principal.prop(PERFIL_LIDO) or principal.nome)
+            nome = perfil_do_catalogo(principal.secao)
             if not nome:
-                fora[principal.prop(PERFIL_LIDO) or principal.nome] += 1
+                fora[principal.secao] += 1
             forma_i = nome and pf.perfil(nome).forma == "I"
             elemento = pd.PILAR if forma_i and deitado > LIMITE_DO_MODELO else pd.VIGA if forma_i and deitado < 1 - LIMITE_DO_MODELO else \
                 pd.ESCADA if len(perfis) > 6 else pd.AVULSA
@@ -589,9 +653,9 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             R, T = principal.R, principal.T
         partes = []
         for c in sorted(g, key=lambda c: (c is not principal, not _e_perfil(c), c.nome, c.peca)):
-            x = _parte(c, R, T)
+            x = parte(c, R, T)
             if _e_perfil(c):
-                x.tipo, x.nome = pd.PERFIL, perfil_do_catalogo(c.prop(PERFIL_LIDO) or c.nome) or c.nome
+                x.tipo, x.nome = pd.PERFIL, perfil_do_catalogo(c.secao) or c.secao
             else:
                 lados = sorted(c.hi - c.lo)
                 x.espessura = _espessura(c, lados)
@@ -624,6 +688,8 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         depois.append(f"{grossas} chapa(s) com mais de 40 mm, sem marca nem material, foram lidas como concreto ou grout; confira.")
     if outros:
         depois.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
+    if de_fora:
+        depois.append(f"{len(de_fora)} objeto(s) genérico(s) sem marca nem aço, como o concreto de referência, ficaram de fora.")
     if perdidos:
         depois.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
     return EstruturaLida(d, pilares, vigas, avisos, depois)
@@ -633,7 +699,19 @@ def _espessura(c: _Corpo, lados) -> float:
     """A do nome («PLATE 720x600x38») quando fecha com a medida; a chapa dobrada só tem a do nome."""
     m = re.search(r"([\d.]+)\s*[xX×]\s*([\d.]+)\s*[xX×]\s*([\d.]+)\s*$", c.nome)
     dita = min(float(q) for q in m.groups()) if m else 0.0
-    return round(lados[0], 1) if not dita or abs(dita - lados[0]) < 1.0 else dita
+    if not dita:
+        return round(min(lados[0], _entre_faces(c)), 1)
+    return round(lados[0], 1) if abs(dita - lados[0]) < 1.0 else dita
+
+
+def _entre_faces(c: _Corpo) -> float:
+    """mm da maior face à maior das que estão de costas para ela: a espessura também da chapa dobrada."""
+    normais = [_normal(f - f[0]) for f in c.faces]
+    areas = [float(np.linalg.norm(a)) for a in normais]
+    maior = max(range(len(areas)), key=areas.__getitem__)
+    n = normais[maior] / areas[maior]
+    atras = [(area, float((c.faces[maior][0] - f[0]) @ n)) for f, a, area in zip(c.faces, normais, areas) if a @ n < -0.999 * area < 0.0]
+    return max((x for x in atras if x[1] > 0.5), default=(0.0, math.inf))[1]
 
 
 def _n(v: float) -> str:
@@ -670,10 +748,10 @@ def _polegadas_do_comprimento(mm: float) -> str:
 
 def _eixo_no_topo(perfis, nome: str) -> list:
     """O eixo da viga no topo da mesa: uma reta por trecho do mesmo perfil, na ordem, com os cantos no encontro delas."""
-    base = perfil_do_catalogo(perfis[0].prop(PERFIL_LIDO) or perfis[0].nome)
+    base = perfil_do_catalogo(perfis[0].secao)
     trechos = []
     for c in perfis:
-        if perfil_do_catalogo(c.prop(PERFIL_LIDO) or c.nome) != base or max(c.hi - c.lo) < 0.15 * max(perfis[0].hi - perfis[0].lo):
+        if perfil_do_catalogo(c.secao) != base or max(c.hi - c.lo) < 0.15 * max(perfis[0].hi - perfis[0].lo):
             continue
         R, T = _eixos_da_peca(c)
         if abs(R[2, 0]) > 0.1:

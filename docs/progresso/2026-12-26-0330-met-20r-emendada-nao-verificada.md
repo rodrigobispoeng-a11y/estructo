@@ -1,0 +1,6 @@
+## 26/12/2026 — MET.20r: barra emendada em linha sem pilar na emenda
+
+- A peça sai como não verificada, com o pedido de lançar uma barra só, na Central e no relatório. Nenhuma conta mudou.
+- Emenda no pilar, na treliça, sob a terça ou em viga de pilar a pilar segue verificada.
+- Testes em `tests/test_verificacao_metalica_met21.py`.
+- Pendências: D-3730; a conta da linha inteira é o MET.20q.

@@ -198,3 +198,50 @@ def test_edificio_de_concreto_nao_tem_o_passo():
         for v in pav.vigas:
             v.perfil = ""
     assert eg.passos_do_plano(e, ("metalicas",)) == ()
+
+
+# --- MET.20r: a barra emendada em linha sem pilar na emenda (D-3730) ----------------------------------------------------
+Z = 2.0
+
+
+def _com_emenda(a, m, b, *vizinhas, **campos):
+    """Duas barras em linha, de `a` a `m` e de `m` a `b`, com as `vizinhas` (início, fim, campos)."""
+    p, e = _galpao()
+    rotula = campos.pop("rotula", False)
+    partes = [_barra(e, a, m, articulada_fim=rotula, carga_variavel=5.0, **campos), _barra(e, m, b, articulada_inicio=rotula, carga_variavel=5.0, **campos)]
+    for u, v, *c in vizinhas:
+        _barra(e, u, v, **(c[0] if c else {}))
+    return p, e, _verificar(p, e), partes
+
+
+ROTULADA = dict(articulada_inicio=True, articulada_fim=True)
+VAO = (0.0, 0.0, Z), (3.0, 0.0, Z), (6.0, 0.0, Z)
+SOBRE_VIGA = (3.0, 2.5, Z), (6.0, 2.5, Z), (9.0, 2.5, Z)
+NO_PISO = (3.0, 0.0, Z), (3.0, 2.5, Z), (3.0, 5.0, Z)                 # entre duas vigas, com secundárias até as vigas de borda
+BORDAS = [((0.0, y, Z), (6.0, y, Z)) for y in (0.0, 5.0)] + [((x, 0.0, Z), (x, 5.0, Z)) for x in (0.0, 6.0)]
+
+
+@pytest.mark.parametrize("linha, vizinhas", [
+    (VAO, ()),
+    (VAO, (((3.0, 0.0, Z), (3.0, 1.0, Z)),)),                                             # a transversal que não chega a nada
+    (((12.0, 0.0, Z), (17.0, 0.0, Z), (21.0, 0.0, Z)), ()),                               # balanço
+    (NO_PISO, (*BORDAS, ((0.0, 2.5, Z), (3.0, 2.5, Z), ROTULADA), ((3.0, 2.5, Z), (6.0, 2.5, Z), ROTULADA))),
+    (NO_PISO, (*BORDAS, ((0.0, 2.5, Z), (6.0, 2.5, Z)))),
+], ids=["vão", "transversal solta", "balanço", "piso rotulado", "piso contínuo"])
+def test_emendada_sem_apoio_certo_sai_sem_verificacao(linha, vizinhas):
+    from estructo.aco import relatorio
+    p, e, r, partes = _com_emenda(*linha, *vizinhas)
+    for b in partes:
+        q, = _de(r, b)
+        assert "lance uma barra só" in q.motivo and not q.verificado and not q.verificacoes
+        assert any(a.elemento_id == b.id and "lance uma barra só" in a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r))
+
+
+@pytest.mark.parametrize("linha, vizinhas, campos", [
+    (((0.0, 0.0, Z), (6.0, 0.0, Z), (12.0, 0.0, Z)), (), {}),                             # no pilar
+    (SOBRE_VIGA, (((6.0, 0.0, Z), (6.0, 5.0, Z)),), {}),                                  # sobre a viga de pilar a pilar
+    (((0.0, 2.5, Z), (6.0, 2.5, Z), (12.0, 2.5, Z)), [((x, 0.0, Z), (x, 5.0, Z)) for x in (0.0, 6.0, 12.0)], dict(rotula=True)),
+], ids=["pilar", "viga", "viga, rotuladas"])
+def test_emendada_no_apoio_continua_verificada(linha, vizinhas, campos):
+    _p, _e, r, partes = _com_emenda(*linha, *vizinhas, **campos)
+    assert all(not _de(r, b)[0].motivo and _de(r, b)[0].verificacoes for b in partes)

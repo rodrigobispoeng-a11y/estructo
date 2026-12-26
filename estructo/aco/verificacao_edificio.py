@@ -41,6 +41,8 @@ MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Bar
 SEM_TRAVAR = bm.PASSAM
 COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal", "Montante", *bm.FECHAMENTO)
 NAS_TELHAS = ("Terça", bm.LONGARINA)         # levam a sucção local e contam com as linhas de corrente
+RETA = 0.9995                                # cosseno: até cerca de 2° as barras seguem na mesma reta (D-3181)
+EMENDADA = "a barra está emendada em linha sem pilar na emenda: lance uma barra só"      # D-3730
 BANZOS, ALMA = ("Banzo", "Banzo inferior"), ("Montante", "Diagonal")
 PILAR_TRELICADO = "Pilar treliçado"
 CURTO = 0.01                                 # m: a resistência do banzo sem flambagem da barra
@@ -440,11 +442,55 @@ class _Pecas:
             self.contidas.append(tv.Contida(p.rotulo or p.elemento.nome, tipo or p.tipo, p.barras, p.x, np.asarray(eixo, dtype=float), list(presos),
                                             pontos, fletida, self.direcao(p.barras[0])))
 
+    def _firme(self, no: str) -> bool:
+        """O nó é vínculo do pórtico ou de um pilar."""
+        return self.raiz(no) in self.apoiados or any(b.origem[0].motivo == "lance_pilar" or b.origem[0].elemento_id in self.de_pilar
+                                                     for b in self.chegam[self.raiz(no)])
+
+    def _seguinte(self, no: str, b, fora):
+        """A barra que continua `b` na mesma reta por `no`, entre as que não estão em `fora`."""
+        return next((o for o in self.chegam[self.raiz(no)] if o.id != b.id and o.id not in fora
+                     and abs(float(np.dot(self.direcao(o), self.direcao(b)))) >= RETA), None)
+
+    def _leva_a_firme(self, b, no: str) -> bool:
+        """Se a reta de `b`, para longe de `no`, chega a um nó firme."""
+        vistas = {b.id}
+        while not self._firme(no := self._na_outra_ponta(b, no)):
+            if (b := self._seguinte(no, b, vistas)) is None:
+                return False
+            vistas.add(b.id)
+        return True
+
+    def _gira(self, b, no: str) -> bool:
+        """Se a ponta de `b` no nó é articulada."""
+        return any((b.liberacoes_i if self.raiz(b.no_i) == self.raiz(no) else b.liberacoes_j)[3:])
+
+    def _emenda_apoiada(self, p: _Peca, no: str, b, segue) -> bool:
+        """D-3730: se há apoio certo na emenda: pilar, treliça, a peça sob a terça, um poste ou escora até um nó firme, ou a viga contínua que
+        passa ali, quando as duas barras são articuladas nela ou quando ela vai de um nó firme a outro e a linha emendada não chega a nenhum."""
+        if self._firme(no) or p.tipo in NAS_TELHAS and self._apoio_da_terca(no, "", atravessada=self.direcao(b)):
+            return True
+        passam = [o for o in self.chegam[self.raiz(no)] if o.id not in (b.id, segue.id) and self.funcao(o) not in (*SEM_TRAVAR, *bm.SECUNDARIAS, "Terça")]
+        if any(self.funcao(o) in (*ALMA, *BANZOS) or abs(self.direcao(o)[2]) > 0.5 and self._leva_a_firme(o, no) for o in passam):
+            return True
+        soltas = self._gira(b, no) and self._gira(segue, no)
+        for o in passam:
+            q = self._seguinte(no, o, (b.id, segue.id))
+            if q is None or self._gira(o, no) or self._gira(q, no):
+                continue
+            if soltas or self._leva_a_firme(o, no) and self._leva_a_firme(q, no) and not (self._leva_a_firme(b, no) or self._leva_a_firme(segue, no)):
+                return True
+        return False
+
     def _emendada(self, p: _Peca) -> None:
         """D-3181: a barra que segue na mesma reta por um nó em que nada mais chega não é segura ali: flamba com as que a continuam. A linha de
         corrente e a mão-francesa que chegam à emenda só seguram de lado, e só quando levam a um ponto fixo (D-3147, D-3149)."""
         linha = {"x": p.L, "y": p.L}
         livre, outras = bool(p.livre), {x.id for x in p.barras}
+        for no, b in ((p.barras[0].no_i, p.barras[0]), (p.barras[-1].no_j, p.barras[-1])):
+            segue = self._seguinte(no, b, outras)
+            if p.tipo not in (*SEM_TRAVAR, bm.CORRENTE, bm.MAO) and segue is not None and not self._emenda_apoiada(p, no, b, segue):
+                p.motivo = EMENDADA
         for no, b in ((p.barras[0].no_i, p.barras[0]), (p.barras[-1].no_j, p.barras[-1])):
             solta_de_lado = True
             while self.raiz(no) not in self.apoiados:
@@ -793,7 +839,7 @@ class Verificador:
         if self._juncoes.emendadas:
             nomes = sorted(set(self._juncoes.emendadas))
             self.avisos.append(f"Barras emendadas em linha, sem nada que segure o nó da emenda: {', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}. "
-                               "A flambagem foi verificada no comprimento da linha inteira (D-3181); a flecha, em cada barra. Lance uma barra só.")
+                               "A flambagem conta a linha inteira (D-3181), mas a flexão e a flecha não: ficam sem verificação. Lance uma barra só (D-3730).")
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
         grupos = [(b.id, cm.estacoes(snap, b.id, 8)) for p in self.pecas for b in p.barras]

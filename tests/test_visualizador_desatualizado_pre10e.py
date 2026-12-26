@@ -164,6 +164,25 @@ def test_piso_escolhido_fica_ao_recalcular(nova):
     assert j.piso_final.currentText() == nome and j.piso_final.currentData() == pytest.approx(j.edificio.instancias()[2].cota)
 
 
+def test_piso_inserido_embaixo_entra_nos_diagramas(nova):
+    from estructo.modelo import Pavimento
+    from estructo.modelo.elementos import sincronizar_lances
+    j = nova()
+    e = j.edificio
+    base = min(e.pavimentos, key=lambda p: p.cota)
+    subsolo = Pavimento("Subsolo", base.cota - 3.0, 3.0, "Subsolo")
+    e.pavimentos.insert(0, subsolo)
+    for p in e.pilares:
+        p.nasce_pavimento_id = subsolo.id
+        sincronizar_lances(e, p)
+    j.projeto.registrar_alteracao()
+    antes = len(j._barras_visiveis())
+    j.carregar()
+    outra = nova()
+    assert j.piso_inicial.currentText() == "Subsolo" and _pisos(j) == _pisos(outra)
+    assert len(j._barras_visiveis()) == len(outra._barras_visiveis()) > antes
+
+
 def test_elemento_apagado_sai_da_selecao(nova):
     j = nova()
     pav = next(p for p in j.edificio.pavimentos if p.vigas)
@@ -285,6 +304,19 @@ def test_tensoes_no_solo_recalculadas_na_mesma_combinacao(nova):
         return [t.maximo(combinacao)[0] for t in tensoes[0]]
     assert maximos(j.tensoes_solo) == pytest.approx(maximos(outra.tensoes_solo), rel=1e-9)
     assert max(maximos(j.tensoes_solo)) > max(maximos(velhas))
+
+
+def test_recalques_ligados_sobre_esforcos_velhos_tem_a_folga_calculada(nova):
+    from tests.test_portico_blocos_vizinhos_se3d import furo
+    fund = nova().edificio.pavimentos[0]
+    fund.sondagens.append(furo("SP-01", 0.0, 10, fund.cota))
+    j = _com_sapatas(nova)
+    j.folga_recalques.setValue(1)
+    _altear(j)
+    j.acao_recalques.setChecked(True)
+    outra = nova()
+    outra.acao_recalques.setChecked(True)
+    assert j.folga_recalques.value() == outra.folga_recalques.value() != 1
 
 
 def test_recalques_recalculados_nas_mesmas_escolhas(nova):

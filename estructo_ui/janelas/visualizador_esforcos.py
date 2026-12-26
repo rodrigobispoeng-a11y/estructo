@@ -2685,13 +2685,13 @@ class VisualizadorEsforcos(QWidget):
 
     def _refazer_pisos(self) -> None:
         """PRE.10e: «Piso inicial» e «Piso final» com os pisos e as cotas de agora (o pavimento-tipo, uma vez por repetição). Fica o piso escolhido;
-        quem estava no último continua no último, e o que não existe mais dá lugar ao primeiro ou ao último."""
+        quem estava no extremo (o primeiro no inicial, o último no final) continua nele, e o que não existe mais dá lugar ao primeiro ou ao último."""
         instancias, antes = self.edificio.instancias(), self._pisos
         self._pisos = [(p.pavimento_id, p.indice) for p in instancias]
         ultimo = len(self._pisos) - 1
-        for c, padrao in ((self.piso_inicial, 0), (self.piso_final, ultimo)):
+        for c, padrao, era in ((self.piso_inicial, 0, 0), (self.piso_final, ultimo, len(antes) - 1)):
             i, novo = c.currentIndex(), padrao
-            if 0 <= i < len(antes) and not (i == len(antes) - 1 and c is self.piso_final) and antes[i] in self._pisos:
+            if 0 <= i < len(antes) and i != era and antes[i] in self._pisos:
                 novo = self._pisos.index(antes[i])
             c.blockSignals(True)
             c.clear()
@@ -2702,13 +2702,13 @@ class VisualizadorEsforcos(QWidget):
 
     def _refazer_mapa(self, mudou, *listas) -> None:
         """O mapa do solo do modelo de agora, nas mesmas escolhas."""
-        antes, folga = [lista.currentData() for lista in listas], self.folga_recalques.value()
+        antes, folga = [lista.currentData() for lista in listas], self.folga_recalques.value() if self.recalques is not None else None
         mudou(True)
         for lista, escolha in zip(listas, antes):
             i = lista.findData(escolha)
             if i >= 0:
                 lista.setCurrentIndex(i)
-        if self.recalques is not None:
+        if self.recalques is not None and folga is not None:      # None: ligado agora, vale a calculada
             self.folga_recalques.setValue(folga)
 
     def _esforcos_em_dia(self, acao) -> bool:

@@ -103,6 +103,42 @@ def _txt(objetos, nivel, texto, x, y, h, alinhar="e", angulo=0.0, mm=1.0):
         objetos.append(ld._texto(nivel, texto, (x + dx, y), h))
 
 
+QUADRO_TITULO_MM, QUADRO_LINHA_MM, QUADRO_CABECALHO_MM, QUADRO_TEXTO_MM = 5.0, 4.0, 7.0, 2.0
+
+
+def quadro_simples(objetos, titulo: str, colunas, linhas, x0: float, topo: float, mm: float) -> float:
+    """Quadro com título, `colunas` (cabeçalho, segunda linha, largura mínima em mm) e as `linhas` de textos, com o canto de cima à
+    esquerda em (`x0`, `topo`); a linha de primeira célula vazia continua o grupo de cima. Devolve o fundo dele."""
+    xs = [0.0]
+    for k, (_a, _b, w) in enumerate(colunas):
+        xs.append(xs[-1] + max(w, 3.0 + max(largura_do_texto(linha[k], QUADRO_TEXTO_MM) for linha in linhas)))
+    y1 = QUADRO_TITULO_MM + QUADRO_CABECALHO_MM
+    fundo = y1 + QUADRO_LINHA_MM * len(linhas)
+
+    def reta(a, b):
+        objetos.append(_linha(N_TABELA, (x0 + a[0] * mm, topo - a[1] * mm), (x0 + b[0] * mm, topo - b[1] * mm)))
+    for y in (0.0, QUADRO_TITULO_MM, y1, *(y1 + QUADRO_LINHA_MM * (k + 1) for k in range(len(linhas)) if k == len(linhas) - 1 or linhas[k + 1][0])):
+        reta((0.0, y), (xs[-1], y))
+    for x in (xs[0], xs[-1]):
+        reta((x, 0.0), (x, fundo))
+    for x in xs[1:-1]:
+        reta((x, QUADRO_TITULO_MM), (x, fundo))
+
+    def texto(t, x, y, h=QUADRO_TEXTO_MM):
+        _txt(objetos, N_TABELA_TEXTO, t, x0 + x * mm, topo - y * mm, h, "c", mm=mm)
+    texto(titulo, xs[-1] / 2, QUADRO_TITULO_MM - 1.2, TITULO_TABELA_MM)
+    for k, (cima, baixo, _w) in enumerate(colunas):
+        meio = (xs[k] + xs[k + 1]) / 2
+        if baixo:
+            texto(cima, meio, QUADRO_TITULO_MM + 3.0)
+            texto(baixo, meio, QUADRO_TITULO_MM + 6.2)
+        else:
+            texto(cima, meio, QUADRO_TITULO_MM + QUADRO_CABECALHO_MM / 2 + QUADRO_TEXTO_MM / 2)
+        for n, linha in enumerate(linhas):
+            texto(linha[k], meio, y1 + QUADRO_LINHA_MM * (n + 1) - (QUADRO_LINHA_MM - QUADRO_TEXTO_MM) / 2)
+    return topo - fundo * mm
+
+
 def _tracejado(objetos, nivel, a, b, traco, vazio):
     """Linha tracejada em segmentos (traço e vazio em m)."""
     comp = math.dist(a, b)

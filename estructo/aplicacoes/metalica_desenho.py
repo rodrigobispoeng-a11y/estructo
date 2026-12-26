@@ -306,6 +306,7 @@ def _simples(o: _Obra, escalas: dict, marcas, livre=None) -> list:
 def peca_simples(edificio, criterios, marca: str) -> dd.DocumentoDesenho | None:
     """MET.30: o desenho só do perfil de um conjunto, pedido no editor. Depois de criado, o Detalhar elementos o refaz com os outros."""
     o = _obra(edificio, criterios, fb.fabricacao(edificio, criterios))
+    o.cena = mc.montar(edificio, o.f, o.r)                   # as medidas dos rasgos dos tubos
     return next(iter(_simples(o, _escalas(edificio, criterios), {marca})), None)
 
 

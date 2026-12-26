@@ -538,6 +538,43 @@ def _soldar_tubos(cena: Cena, edificio) -> None:
                                    for s in (0.0, cobre)]
 
 
+@dataclass(frozen=True)
+class Rasgo:
+    """O corte na parede do tubo por onde entra a chapa: de `s0` a `s1` mm no eixo da peça, com `largura` (a chapa e a folga de `chapa_de_no.RASGO`).
+    `outro`: o começo dele na parede oposta, que a chapa inclinada desloca."""
+    s0: float
+    s1: float
+    largura: float
+    passante: bool = False
+    outro: float = 0.0
+
+
+def rasgos_da_peca(cena: Cena, peca) -> list[Rasgo]:
+    """MET.22b9: os rasgos do tubo da marca, nas pontas e, no que passa inteiro no meio do X, o da chapa que o atravessa."""
+    from estructo.aco.chapa_de_no import RASGO
+    v = next((q for q in cena.pecas if q.elemento_id == peca.elemento_id and np.allclose(q.T, peca.origem[0], atol=0.5)), None)
+    if v is None:
+        return []
+    eixo, saida = v.R[:, 0], set()
+    for b in cena.soldas:
+        if b.pecas[1] is v:
+            s = float((b.p - v.T) @ eixo)
+            if abs(s - v.s0) < 1.0:
+                saida.add(Rasgo(v.s0, round(v.s0 + b.cobre, 1), round(b.espessura + RASGO, 1)))
+            elif abs(s - v.s1) < 1.0:
+                saida.add(Rasgo(round(v.s1 - b.cobre, 1), v.s1, round(b.espessura + RASGO, 1)))
+        elif b.pecas[0] is v and v.elemento == fb.BARRA:             # no pilar e na viga a chapa de nó encosta, não atravessa
+            f = max(b.chapa.faces, key=lambda f: float(np.linalg.norm(sum(np.cross(f[k] - f[0], f[k + 1] - f[0]) for k in range(1, len(f) - 1)))))
+            n = vs.normal(f)
+            meio, lado = float((np.mean(f, 0) - v.T) @ eixo), np.cross(n, eixo)
+            tubo = next(c for c in v.corpos if c.tipo == pd.PERFIL)
+            raio = max(abs(float((q - v.T) @ lado)) for fa in tubo.faces for q in fa)
+            paredes = [[meio + k * _dentro_da_chapa(f, n, v.T + meio * eixo + x * raio * lado, k * eixo) for k in (-1, 1)] for x in (-1, 1)]
+            (s0, s1), (outro, _fim) = sorted(paredes)
+            saida.add(Rasgo(round(s0, 1), round(s1, 1), round(b.espessura + RASGO, 1), True, round(outro, 1)))
+    return sorted(saida, key=lambda r: r.s0)
+
+
 def _dentro_da_chapa(face, n, p, d) -> float:
     """mm da reta que sai de `p` no sentido `d` até deixar a face."""
     from shapely.geometry import LineString, Polygon

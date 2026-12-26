@@ -107,7 +107,7 @@ def _da_viga(projeto, edificio, viga, pecas, proc, vp, criterios) -> list[PecaAr
     while True:
         capa = vc.armar(projeto, edificio, viga, pecas, vp, phi_t)
         armadas = [_armar(projeto, edificio, viga, p, proc, vp, criterios, capa) for p in pecas]
-        maior = max(x.armada.estribo_mm for x in armadas)
+        maior = max(x.armada.recuo_mm for x in armadas)
         if maior <= phi_t + 1e-9:
             return armadas
         phi_t = maior

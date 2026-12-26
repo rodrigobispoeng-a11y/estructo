@@ -162,6 +162,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.5b Ligações do degrau e da base do montante verificadas, com o que falta avisado na Central, e corrimão de 92 cm nas escadas (D-3636 a D-3638). Pronto
   com ok visual
 - [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
+- [x] AS.10 Escada marinheiro com gaiola, presa na parede, nas vigas e longarinas ou num pilar: modelo, listas, peso nos apoios e verificação (D-3710 a D-3713)
+- [ ] AS.10b Escada helicoidal metálica com poste central
+- [ ] AS.10c Escada marinheiro: força de quem sobe no perfil que a segura (flexão, alma e mesa) e solda da travessa no pilar
 - [ ] AS.5d Escada metálica: a força do corrimão por dentro da escada, conferida por modelo de cascas (D-3639); torção na viga em balanço; chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)

@@ -104,14 +104,14 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         for tipo in cj.TIPOS:                              # MET.20d
             acao = grupo.addAction(QAction(icone(mc.DESENHOS[tipo]), mc.CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {mc.COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
-            if tipo not in (cj.ESCADA, cj.GUARDA_CORPO):
+            if tipo not in mc.SEM_SOLTAR:
                 barra.addAction(acao)
             self.acoes[tipo] = acao
         self._montar_3d(barra, grupo, antes)
         self.addToolBarBreak()
         das_pecas = self._barra_das_pecas(grupo)
         primeira = das_pecas.actions()[0]                  # AS.5: na primeira linha elas não cabem
-        das_pecas.insertActions(primeira, [self.acoes[cj.ESCADA], self.acoes[cj.GUARDA_CORPO]])
+        das_pecas.insertActions(primeira, [self.acoes[t] for t in mc.SEM_SOLTAR])
         das_pecas.insertSeparator(primeira)
         self.addToolBar(das_pecas)
         self.addToolBarBreak()
@@ -356,11 +356,11 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     def _mostrar(self, enquadrar: bool = False) -> None:
         das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ESCADA,
-                                                                                       cj.GUARDA_CORPO)
+                                                                                       cj.GUARDA_CORPO, cj.MARINHEIRO)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.TRAVESSA_DE_ESCADA,
-                                                                               bm.GUARDA_CORPO)}
+                                                                               *bm.FORA_DO_PORTICO)}
         self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
         self._reler_ligacao()
         if self.em_3d:
@@ -477,6 +477,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         elif tipo == cj.TESOURA and len(pontos) == 2 and v.no_plano(pontos[0])[0] > v.no_plano(pontos[1])[0]:
             pontos = pontos[::-1] if self.painel.valores()["contorno"] != cj.UMA_AGUA else pontos          # a uma água sobe para o segundo
         valores = self.painel.valores()
+        if tipo == cj.MARINHEIRO and len(pontos) == 2 and abs(pontos[1][2] - pontos[0][2]) < 0.01:
+            valores["subida"] = cj.PELA_ALTURA                                     # e os pontos ficam na ordem: a face e o lado de quem sobe
         if tipo == cj.ESCADA and len(pontos) == 2:
             pontos = sorted(pontos, key=lambda p: round(p[2], 3))
             if pontos[1][2] - pontos[0][2] < 0.01:                                 # na planta a altura vem do painel
@@ -590,7 +592,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
             return ids & tercas
         if self.tipo_da_macro == cj.GUARDA_CORPO:
             vigas = {v.id for p in self.edificio.pavimentos for v in p.vigas}
-            barras = {b.id for b in self.edificio.barras_metalicas if b.funcao != bm.GUARDA_CORPO and
+            barras = {b.id for b in self.edificio.barras_metalicas if b.funcao not in bm.FORA_DO_PORTICO and
                       math.dist(b.inicio[:2], b.fim[:2]) >= 0.7 * b.comprimento}
             return ids_dos_apoios(replace(self._nova_macro(), base=sorted(ids)), self.edificio.conjuntos_metalicos) & (vigas | barras)
         for b in self.edificio.barras_metalicas:

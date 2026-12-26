@@ -65,6 +65,7 @@ class ChapaExata:
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
     grade: str = ""                          # AS.5: a grade de piso e o comprimento das barras portantes dela
     cheio: float = 1.0                       # quanto da caixa é aço
+    barra: str = ""                          # AS.10: a barra chata, no lugar da chapa cortada
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
 
@@ -72,6 +73,19 @@ class ChapaExata:
     def rotulo(self) -> str:
         """Antes das medidas nas listas; vazio na chapa."""
         return f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
+
+    @property
+    def comprada(self) -> bool:
+        """Não sai do corte de chapa."""
+        return bool(self.grade or self.barra)
+
+    def texto(self, da_chapa: str = "") -> str:
+        """O que a peça é, nas listas; `da_chapa` vai antes das medidas da chapa comum."""
+        from estructo.modelo.pecas_soldadas import texto_da_barra_chata
+        from estructo.unidades import formatar_numero as fn
+        if self.barra:
+            return texto_da_barra_chata(self.barra, self.area, self.t)
+        return (self.rotulo or da_chapa) + " × ".join(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura, self.t))
 
     @property
     def area(self) -> float:

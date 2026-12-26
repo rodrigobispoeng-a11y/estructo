@@ -29,6 +29,7 @@ FORA_PREFIXOS = ("dimensionamento.vigas.", "dimensionamento.pilares.", "dimensio
 SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.nos_e_barras", "metalica.otimizar_perfis", "metalica.tesoura", "metalica.tercas",
                             "metalica.contraventamento_cobertura", "metalica.contraventamento", "metalica.pilar_trelicado", "metalica.correntes",
                             "metalica.fechamento", "metalica.maos_francesas", "metalica.escada", "metalica.guarda_corpo",
+                            "metalica.escada_marinheiro",
                             "metalica.soldar", "metalica.separar", "metalica.ligacoes",
                             "metalica.pecas_conjuntos", "metalica.numerar", "metalica.exportar_cnc", "metalica.selecionar_conjunto", "metalica.isolar_conjunto",
                             "metalica.ocultar_conjunto", "metalica.reexibir_pecas", "metalica.vistas_desenho", "metalica.detalhar_selecao",

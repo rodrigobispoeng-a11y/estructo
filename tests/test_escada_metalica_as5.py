@@ -329,7 +329,7 @@ def test_painel_monta_todas_as_macros(qtbot):
         painel.abrir(tipo)
         assert painel.valido() and painel.titulo.text() == tipo
         assert cj.conferir(tipo, painel.valores()) == cj.conferir(tipo, cj.padroes(tipo))
-    assert SEM_SOLTAR == (cj.ESCADA, cj.GUARDA_CORPO)
+    assert SEM_SOLTAR == (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO)
 
 
 def _todas(e) -> dict:

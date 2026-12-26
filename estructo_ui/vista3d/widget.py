@@ -183,6 +183,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     selecaoMudou = Signal(object)            # G.2: seleção mostrada nesta vista (frozenset de IDs) mudou
     visibilidadeMudou = Signal()             # G.2: ocultar, isolar, mostrar tudo, cor ou transparência mudou
+    escopoMudou = Signal()                   # o modo ou o pavimento ativo mudou: outros sólidos à mostra
     modeloRecarregado = Signal()             # organizador (28/11/2026): os grupos por regra se refazem
     # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
     comandoModelo = Signal(str)
@@ -2663,11 +2664,13 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.cena.definir_modo(self.cena.modo, pavimento_id)
         if self.plano_corte.isChecked():
             self.definir_plano_corte(True, "Z")     # o plano horizontal acompanha o pavimento ativo
+        self.escopoMudou.emit()
         self.desenhar()
 
     def definir_modo(self, modo: str) -> None:
         self.cena.camera = self.renderer.camera()
         self.cena.definir_modo(modo, self.cena.pavimento_ativo)     # a câmera fica onde está
+        self.escopoMudou.emit()
         self._desenhar_planos()
         self.desenhar()
 

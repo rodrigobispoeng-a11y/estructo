@@ -406,6 +406,11 @@ class RendererVTK:
         if not ligado:
             self.definir_sombra(())
             self.definir_realista(self.realista)
+            if self.aparencia_trimble and not self.realista:       # a luz dela, e não a única da vista comum
+                self.definir_aparencia_trimble(True)
+            for lote in self._todos_os_lotes():
+                lote.sujo = True
+            self._transparente_sujo = True
             self._aplicar_fundo()
             return
         from estructo.geometria.sombra import direcao_sol

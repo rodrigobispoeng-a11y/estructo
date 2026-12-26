@@ -11,9 +11,10 @@ import weakref
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QToolBar, QVBoxLayout)
+                               QListWidgetItem, QToolBar, QVBoxLayout)
 
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista3d.lista_com_marca import ListaComMarca
 
 TIPOS_ORGANIZADOR = ("Pilar", "Viga", "Laje", "Sapata", "Bloco", "Estaca", "Tubulão", "Escada", "Muro", "Consolo",
                      "Barra metálica", "Chapa metálica", "Parafusos")
@@ -131,12 +132,12 @@ class PainelOrganizador(QFrame):
             a.triggered.connect(funcao)
             self.acoes[chave] = a
         col.addWidget(self.ferramentas)
-        self.lista = QListWidget()
+        self.lista = ListaComMarca()
         self.lista.setObjectName("tc_lista_grupos")
         self.lista.setFrameShape(QFrame.Shape.NoFrame)
         self.lista.setSpacing(2)
-        self.lista.itemClicked.connect(lambda item: self.janela.selecionar_grupo(item.data(self.ID)))
-        self.lista.itemDoubleClicked.connect(lambda item: self.janela.pedir_editar_grupo(item.data(self.ID)))
+        self.lista.linhaClicada.connect(lambda item: self.janela.selecionar_grupo(item.data(self.ID)))
+        self.lista.linhaDuploClicada.connect(lambda item: self.janela.pedir_editar_grupo(item.data(self.ID)))
         self.lista.itemChanged.connect(self._olho)
         self.lista.currentItemChanged.connect(lambda *_: self._atualizar_botoes())
         col.addWidget(self.lista, 1)

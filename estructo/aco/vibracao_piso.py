@@ -123,6 +123,7 @@ def viga_com_laje(area: float, inercia: float, altura: float, b: float, tc: floa
 
 # --- as do edifício -------------------------------------------------------------------------------------------------
 NO_APOIO = 0.30                               # m: do nó à peça ou ao pilar que a segura
+NA_FACHADA = 0.60                             # m: a laje que passa mais que isto da viga de borda põe a fachada longe dela
 SEM_APOIO = "com ponta em balanço, sem apoio reconhecido ou que segue para fora da área"
 IRREGULAR = 1.2                               # razão entre o maior e o menor espaço das secundárias no vão da principal
 
@@ -198,9 +199,9 @@ def _secao(edificio, a):
     return secao(nome) if nome else None
 
 
-def _segura(edificio, p: _Linha, a: _Linha) -> bool | None:
+def _segura(edificio, p: _Linha, a: _Linha, ao_longo: bool) -> bool | None:
     """Se `p` segura `a` no cruzamento: a que acaba ali se apoia na outra; com as duas passando ou as duas acabando, a mais baixa se apoia na mais alta.
-    None quando não dá para saber."""
+    None quando não dá para saber. `ao_longo`: `a` corre ao longo das nervuras, onde ficam as principais."""
     def altura(linha: _Linha, onde: float) -> float:
         dela = linha.em(onde - NO_APOIO, onde + NO_APOIO) or linha.pecas
         return max(s.h if (s := _secao(edificio, x)) else getattr(x.peca(edificio)[0], "h", 0.0) for x in dela)
@@ -208,7 +209,9 @@ def _segura(edificio, p: _Linha, a: _Linha) -> bool | None:
     if acaba[0] != acaba[1]:
         return acaba[0]
     hp, ha = altura(p, a.s), altura(a, p.s)
-    return None if abs(hp - ha) < 0.01 else hp > ha
+    if abs(hp - ha) < 0.01 or all(acaba) and (hp > ha) == ao_longo:                       # as duas em pedaços, e a secundária mais alta que a principal
+        return None
+    return hp > ha
 
 
 def _vaos(edificio, a: _Linha, cruzam, pilares, ao_longo: bool) -> tuple[list[_Vao], bool]:
@@ -217,12 +220,13 @@ def _vaos(edificio, a: _Linha, cruzam, pilares, ao_longo: bool) -> tuple[list[_V
     no_pilar, certo = tuple(nos), True
     for p in cruzam:
         if a.t0 - NO_APOIO <= p.s <= a.t1 + NO_APOIO and p.t0 - NO_APOIO <= a.s <= p.t1 + NO_APOIO and all(abs(p.s - x) > NO_APOIO for x in no_pilar):
-            segura = _segura(edificio, p, a)
+            segura = _segura(edificio, p, a, ao_longo)
             certo = certo and segura is not None
             if segura:
                 nos[p.s] = p
-    perto = [*nos, *(p.s for p in cruzam if p.t0 - NO_APOIO <= a.s <= p.t1 + NO_APOIO)]
-    if any(all(abs(j - x) > NO_APOIO for x in perto) for j in a.juntas[1:-1]):              # uma emenda onde nada chega: falta reconhecer o apoio
+    # a principal em pedaços pode ter a emenda nas secundárias que ela segura; fora disso, a emenda sem apoio diz que faltou reconhecer um
+    perto = [*nos, *(p.s for p in cruzam if ao_longo and p.t0 - NO_APOIO <= a.s <= p.t1 + NO_APOIO)]
+    if any(all(abs(j - x) > NO_APOIO for x in perto) for j in a.juntas[1:-1]):
         return [], False
     xs = sorted(nos)
     vaos = [_Vao(a, x, y, (nos[x], nos[y])) for x, y in zip(xs, xs[1:]) if y - x > 2 * NO_APOIO]
@@ -230,7 +234,7 @@ def _vaos(edificio, a: _Linha, cruzam, pilares, ao_longo: bool) -> tuple[list[_V
 
 
 def _pisos_vizinhos(edificio, face) -> list:
-    """Os polígonos das outras áreas e das lajes no nível da face."""
+    """Os polígonos das áreas, com a da própria face, e das lajes no nível dela."""
     from shapely.geometry import Polygon
 
     from estructo.modelo import cargas_steel_deck as csd
@@ -239,11 +243,11 @@ def _pisos_vizinhos(edificio, face) -> list:
     def planta(f):
         x0, y0, x1, y1 = f.regiao.bounds
         return Polygon([tuple(f.no_espaco(t, s, 0.0))[:2] for t, s in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
-    z, propria, por_id = face.pontos[0][2] - face.afastamento, planta(face), {p.id: p for p in edificio.pavimentos}
+    z, por_id = face.pontos[0][2] - face.afastamento, {p.id: p for p in edificio.pavimentos}
     areas = [planta(f) for _c, _v, faces in csd.horizontais(edificio) for f in faces if abs(f.pontos[0][2] - f.afastamento - z) < NO_APOIO]
     lajes = [Polygon(r.contorno).buffer(0) for i in edificio.instancias() if abs(i.cota - z) < NO_APOIO for x in por_id[i.pavimento_id].lajes
              for r in [pt.ler(x, i.pavimento_id, i.indice)] if len(r.contorno) > 2]
-    return [x for x in (*areas, *lajes) if not x.equals(propria)]
+    return [*areas, *lajes]
 
 
 def _vizinhas(a: _Linha, todas, de: float, ate: float, fim: float) -> tuple[float | None, float | None, float, float]:
@@ -289,16 +293,17 @@ def do_edificio(edificio, v: dict, faces, q, d) -> DaArea:
 
 
 def _da_face(edificio, face, r: DaArea, piores: dict, dados: dict) -> None:
-    from shapely.geometry import Point
+    from shapely.geometry import Polygon
     extensoes = float(face.s[-1]), float(face.regiao.bounds[2])                            # ao longo das principais e das secundárias
     pilares, laje, beta = _pilares(edificio, face), dados["laje"], dados["beta"]
     donos, paralelas = _linhas(face.donos), _linhas(face.paralelas)
     vizinhos = _pisos_vizinhos(edificio, face) if dados["na_fachada"] else []
 
-    def presa(onde: tuple[float, float], para: tuple[float, float]) -> bool:
-        """Se a viga de borda em `onde` (t, s) se dispensa: há fachada, e nenhum piso do outro lado."""
-        fora = [Point(*face.no_espaco(onde[0] + k * para[0], onde[1] + k * para[1], 0.0)[:2]) for k in (0.3, 0.6)]
-        return dados["na_fachada"] and not any(x.contains(q) for x in vizinhos for q in fora)
+    def presa(t: _Vao, para: float, ao_longo: bool) -> bool:
+        """Se a viga de borda se dispensa: há fachada, e nenhum piso além de `NA_FACHADA` do outro lado, em nenhum ponto do vão."""
+        cantos = [(x, t.linha.s + para * y) for x, y in ((t.a, NA_FACHADA), (t.b, NA_FACHADA), (t.b, NA_FACHADA + 0.3), (t.a, NA_FACHADA + 0.3))]
+        faixa = Polygon([tuple(face.no_espaco(*(c[::-1] if ao_longo else c), 0.0))[:2] for c in cantos])
+        return dados["na_fachada"] and not any(x.intersection(faixa).area > 0.01 for x in vizinhos)
 
     def perfis(t: _Vao) -> list | None:
         """As seções do vão; None, com o motivo guardado, quando a conta não serve para elas."""
@@ -343,7 +348,7 @@ def _da_face(edificio, face, r: DaArea, piores: dict, dados: dict) -> None:
             espacos, borda = [x for x in (antes, depois) if x is not None], antes is None or depois is None
             q = Secundaria(t.b - t.a, max(espacos), inercia(secoes, t.b - t.a, lados), borda, min(espacos))
             secundarias.append((t, q, secoes))
-            if borda and presa(((t.a + t.b) / 2, linha.s), (0.0, -1.0 if antes is None else 1.0)):
+            if borda and presa(t, -1.0 if antes is None else 1.0, False):
                 r.na_fachada.append(t.nome)
                 continue
             guardar("secundárias", modo_a(q, laje, dados["w"] + peso(secoes) / q.b, extensoes[0], beta), t.nome)
@@ -370,7 +375,7 @@ def _da_face(edificio, face, r: DaArea, piores: dict, dados: dict) -> None:
             onde = sorted({round(d.s, 2) for d in dela})
             espacos = [y - x for x, y in zip([t.a, *onde], [*onde, t.b])]
             alem = {(o.a + o.b) / 2 > linha.s for o, _q, _s in nela}
-            if len(alem) == 1 and presa((linha.s, (t.a + t.b) / 2), (-1.0 if True in alem else 1.0, 0.0)):
+            if len(alem) == 1 and presa(t, -1.0 if True in alem else 1.0, True):
                 r.na_fachada.append(t.nome)
                 continue
             if max(espacos) > IRREGULAR * min(espacos):

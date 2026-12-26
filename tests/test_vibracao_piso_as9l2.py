@@ -253,3 +253,32 @@ def test_secundarias_que_acabam_onde_nada_se_reconhece():
             x.pontos = [x.pontos[0], (x.pontos[0][0], 9.0)]
     r, itens = _da_area(e)
     assert any("V6 e V9" in t for t in r.sem_verificar) and not any("V6" in t for t in r.notas)
+
+
+def test_a_laje_que_passa_da_viga_afasta_a_fachada():
+    """A área que segue 1 m além de V2, e a outra área que só pega parte do vão de V4: nenhuma das duas se dispensa."""
+    import copy
+
+    def presas(e):
+        return [t for r in lm.do_edificio(e) for t in r.notas if t.startswith("Presas à fachada")]
+    e = _mezanino(**COM_TUDO)
+    a = e.conjuntos_metalicos[-1]
+    assert "V2" in presas(e)[0]
+    a.pontos = [(13.2 if x > 6 else x, y, z) for x, y, z in a.pontos]
+    assert "V2" not in presas(e)[0] and "V1" in presas(e)[0]
+    e = _mezanino(**COM_TUDO)
+    a = e.conjuntos_metalicos[-1]
+    b = copy.deepcopy(a)
+    b.id, b.nome = a.id + "b", "PN2"
+    a.pontos, b.pontos = [(x, min(y, 9.0), z) for x, y, z in a.pontos], [(min(x, 5.0), max(y, 9.0), z) for x, y, z in b.pontos]
+    e.conjuntos_metalicos.append(b)
+    assert "V4" not in presas(e)[0]
+
+
+def test_secundaria_em_pedacos_mais_alta_que_a_principal_em_pedacos():
+    from estructo.modelo import elementos as el
+    e = _mezanino(**COM_TUDO)
+    e.pavimentos[-1].vigas.remove(_principal(e))
+    e.pavimentos[-1].vigas += [el.Viga(nome=f"V4{k}", pontos=[(3.0 * k, 9.0), (3.0 * k + 3, 9.0)], perfil="W 200 × 15,0") for k in range(4)]
+    r, _i = _da_area(e)
+    assert any("V6 e V9" in t for t in r.sem_verificar) and not any("V6 e V9" in t for t in r.notas)

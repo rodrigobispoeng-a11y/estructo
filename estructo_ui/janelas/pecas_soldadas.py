@@ -172,8 +172,8 @@ def _situacao(v: sm.SoldaVerificada) -> str:
 
 def _medida(valor: float, unidade: str) -> str:
     """O cordão e a força na unidade da tela; as medidas em mm."""
-    if unidade in ("kN/m", "kN"):
-        return formatar_grandeza(valor, "forca_por_comprimento" if unidade == "kN/m" else "forca", 1, True)
+    if grandeza := {"kN/m": "forca_por_comprimento", "kN": "forca", "kN·m": "momento"}.get(unidade):
+        return formatar_grandeza(valor, grandeza, 2 if grandeza == "momento" else 1, True)
     return f"{formatar_numero(valor, 0 if unidade == 'mm' else 2)} {unidade}"
 
 

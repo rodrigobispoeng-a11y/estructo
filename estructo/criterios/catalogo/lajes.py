@@ -111,6 +111,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "NBR 6118:2023 17.3.5.2.1; faixas FAP/FAN do TQS na EST-OP-LAJES (D-2463)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_balanco_fracao_livre",
+                      "Lajes: fração do contorno em bordo livre a partir da qual a maciça é laje em balanço (com menos de 19 cm, os "
+                      "esforços de cálculo levam o γn)",
+                      "Lajes: dimensionamento", 0.30, 0.05, 1.0, "adimensional",
+                      "NBR 6118:2023 13.2.4.1; critério «% bordos livres p/considr laje em balanço» do TQS (D-4172)", _TODOS,
+                      ("dimensionamento de lajes",)),
     DefinicaoCriterio("lajes_faixa_unica_media_tqs",
                       "Lajes: com todas as faixas positivas até M̄·(1 + %M2), uma faixa só na laje com Md = M̄, como o "
                       "TQS (não: a zona do máximo com Mmáx)",
@@ -995,6 +1001,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_wood_armer_tqs": ("Lajes",),                                             # D-2466
     "lajes_momento_largura_secao_tqs": ("Lajes",),                                  # D-2467
     **{f"lajes_faixas_negativas_{k}": ("Lajes",) for k in ("tqs", "pm1", "pm2", "pc1", "pc2")},     # D-2468
+    "lajes_balanco_fracao_livre": ("Lajes",),                                       # D-4172
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",

@@ -804,7 +804,7 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         trelicada = laje.nervura is not None and laje.nervura.trelicada is not None
         nova = Laje(laje.nome, tipo="Treliçada" if trelicada else ("Nervurada" if laje.nervura else "Maciça"),
                     contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs,
-                    nivel_auxiliar=nivel)
+                    nivel_auxiliar=nivel, patamar=laje.patamar)
         nova.bordas_articuladas = [[a, b] for v, a, b in zip(laje.vertices, nova.contorno, nova.contorno[1:] + nova.contorno[:1])
                                    if v.articulado and a != b]                     # D-3170
         if rampa and inclinada is not None:

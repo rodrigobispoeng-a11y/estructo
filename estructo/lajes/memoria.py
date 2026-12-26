@@ -141,7 +141,9 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         + (f"armada em uma direção (λ > {_n(pa.lambda_lim)})" if pa.uma_direcao else "armada em duas direções"),
         f"h = {_n(pa.h * 100, 0)} cm, fck = {_n(dim.parametros.fck, 0)} MPa, c = {_n(cob * 100, 1)} cm",
         f"esforços: grelha do pavimento, envoltória das combinações de ELU, por metro (M da barra / largura "
-        f"tributária); {mom.barras} barras da laje"])]
+        f"tributária); {mom.barras} barras da laje",
+        *([f"laje em balanço com h < 19 cm: γn = {_n(lp.gama_n)} (NBR 6118:2023 13.2.4.1), já nos momentos e no Md,mín"]
+          if getattr(lp, "gama_n", 1.0) > 1.0 else [])])]
     d_baixo = max((c.d for c in dim.camadas if c.face == dm.INFERIOR), default=0.0)
     regs = fx.desenho_da_laje(lp, 0.0, vizinhas) if getattr(lp, "faixas_editadas", None) else []
     for cam in dim.camadas:

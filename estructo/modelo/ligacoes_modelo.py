@@ -33,6 +33,7 @@ MESAS_E_ALMA, SO_MESAS, SO_ALMA = "Mesas e alma", "Só mesas", "Só alma"
 PARAFUSADA, SOLDADA = "Parafusada", "Soldada"
 JUSTA, RETANGULAR = "Acompanha as barras", "Retangular"
 NENHUM = "Nenhum"
+SEM_NERVURA, COM_NERVURA = "Sem nervura", "Com nervura"
 NO_EIXO = 0.005                                             # m: a ponta está no eixo da terça
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
@@ -198,6 +199,11 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     SUPORTE: (                                                              # MET.9m: as medidas vazias são as do cálculo do suporte (MET.9j)
         _chapa(6.3), _mm("largura", "Largura", None, 30.0, ajuda="Ao longo da terça."), _mm("altura", "Altura", None, 50.0),
         _mm("folga", "Folga entre a viga e a terça", 10.0, 0.0, 300.0), _ACO,
+        Parametro("nervura", "Nervura", SEM_NERVURA, opcoes=(SEM_NERVURA, COM_NERVURA), grupo="Nervura",
+                  ajuda="Uma no meio da chapa que recebe duas terças; na de uma terça só, uma de cada lado."),
+        _mm("t_nervura", "Espessura", 6.3, 1.0, 50.0, grupo="Nervura", se=(("nervura", (COM_NERVURA,)),)),
+        _mm("c_nervura", "Comprimento", 60.0, 20.0, 500.0, grupo="Nervura", ajuda="Ao longo da viga, da face da chapa para trás.",
+            se=(("nervura", (COM_NERVURA,)),)),
         _conta("quantidade", "Por terça, na alma", 2, 6), _mm("passo", "Entre furos", None, 20.0, grupo=FURACAO),
         _mm("borda", "Do furo à ponta da terça", 40.0, 10.0, 300.0, grupo=FURACAO),
         _conta("no_transpasse", "Em cada ponta do transpasse", 2, 6, ajuda="Na terça contínua, os que prendem um perfil ao outro."),

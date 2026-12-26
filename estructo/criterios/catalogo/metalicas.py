@@ -9,6 +9,7 @@ _ESC = ("escritório", "edifício")
 _ACOS = tuple(a.nome for a in ACOS)
 SEM_PARAFUSO = "Não verificar"
 CHAPA_AUTOMATICA = "Automática"
+NERVURA_QUANDO_PRECISA, SEM_NERVURA = "Quando a chapa sozinha não passa", "Sem nervura"
 CHAPAS_DO_SUPORTE = tuple((f"{t:.2f} mm".replace(".", ","), t / 1000) for t in (4.75, 6.30, 8.00, 9.50, 12.50, 16.00, 19.00))      # nome, m
 SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F = "Não conta", "Segura a mesa de cima", "Segura a mesa de cima e Anexo F na sucção"
 VAO_INTEIRO, NAS_PECAS = "Vão inteiro sem travamento", "Travado nas peças que chegam"
@@ -60,6 +61,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("metalicas_suporte_chapa", "Metálicas: chapa do suporte das terças de perfil dobrado", _G, CHAPA_AUTOMATICA, 0.0, 0.0,
                       "adimensional", "D-3324", _ESC, _DIM, tipo="escolha",
                       opcoes=(CHAPA_AUTOMATICA, SEM_PARAFUSO, *(nome for nome, _t in CHAPAS_DO_SUPORTE))),
+    DefinicaoCriterio("metalicas_suporte_nervura", "Metálicas: nervura na chapa do suporte das terças", _G, NERVURA_QUANDO_PRECISA, 0.0, 0.0,
+                      "adimensional", "D-3327", _ESC, _DIM, tipo="escolha", opcoes=(NERVURA_QUANDO_PRECISA, SEM_NERVURA)),
     _numero("metalicas_suporte_folga", "da viga à terça, no suporte (mm)", 10.0, 0.0, 100.0, "D-3324"),
     # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
     _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),

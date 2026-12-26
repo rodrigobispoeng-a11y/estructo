@@ -2,7 +2,7 @@
 
 A cada nó em que a terça se apoia chegam as pontas dela, a da terça seguinte, quando são biapoiadas, e as correntes presas ali. A soma é o que a
 chapa leva à viga. As terças de uma macro, ou as avulsas do mesmo perfil, têm a mesma espessura de chapa: a do critério ou a menor da lista em que
-todos os suportes passam. As contas são as de `suporte_terca`.
+todos os suportes passam, com nervura quando a chapa sozinha ficaria grossa (D-3327). As contas são as de `suporte_terca`.
 """
 from __future__ import annotations
 
@@ -23,12 +23,16 @@ from estructo.aco.barras import NaoPrevisto
 from estructo.aco.materiais import DIAMETROS, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
-from estructo.criterios.catalogo.metalicas import CHAPA_AUTOMATICA, CHAPAS_DO_SUPORTE, SEM_PARAFUSO
+from estructo.criterios.catalogo.metalicas import CHAPA_AUTOMATICA, CHAPAS_DO_SUPORTE, SEM_NERVURA, SEM_PARAFUSO
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import perfis_metalicos as pf
 
 ACO, PERNA = "ASTM A36", 0.005
+MESA_SEM_CONTA = ("A flexão da mesa ou da parede de quem recebe a chapa, pelo momento dela, não é verificada: confira à parte, sobretudo no "
+                  "banzo em U ou tubo de parede fina.")
+SOZINHA_ATE = 0.0125                              # m: mais grossa que isto, a chapa ganha nervura antes de engrossar
+NERVURA, NERVURAS = 0.0063, (0.060, 0.080)       # m: espessura e comprimentos, no limite de esbeltez da NBR 8800
 ENTRE_PONTAS = 0.010                             # m, entre as duas terças biapoiadas
 QUEM_APOIA = ("Viga de cobertura", "Banzo")      # antes das outras barras que chegam ao nó
 
@@ -83,6 +87,7 @@ class _Leitor:
         self._esf: dict[int, np.ndarray] = {}
         d, f = v._parafusos_das_tercas(), v._v
         self.parafusos, self.folga = d, f("metalicas_suporte_folga") / 1000
+        self.nervura = f("metalicas_suporte_nervura") != SEM_NERVURA
         self.nomes = [*v._nomes, *v._nomes_locais]
 
     def esforcos(self, k: int) -> np.ndarray:
@@ -257,14 +262,27 @@ class _Leitor:
 
 
 # --- dimensionamento ------------------------------------------------------------------------------------------------
-def _chapa(n: _NoDeApoio, espessura: float, folga: float) -> st.Suporte:
+def _opcoes(lista: list[float], nervura: bool) -> list[tuple[float, float]]:
+    """(espessura da chapa, comprimento da nervura ou zero), na ordem em que se tentam."""
+    com = [(t, c) for t in lista for c in NERVURAS] if nervura else []
+    sozinhas = [(t, 0.0) for t in lista]
+    if len(lista) == 1:
+        return [*sozinhas, *com]
+    return [q for grossa in (False, True) for grupo in (sozinhas, com) for q in grupo if (q[0] > SOZINHA_ATE + 1e-6) == grossa]
+
+
+def _chapa(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) -> st.Suporte:
+    """`nervura`: o comprimento dela; no meio da chapa que recebe duas terças e dos dois lados da que tem uma linha só de parafusos."""
     perna, folga = max(PERNA, lg.perna_minima(espessura * 1000) / 1000), folga + n.mais_alta(espessura)
     altura = max(st.altura_automatica(q, folga) for q in n.pontas)
-    return st.Suporte(buscar_aco(ACO), espessura, n.largura, altura, folga, perna)
+    x = st.lugar_das_nervuras(n.largura, n.mesa, NERVURA) if len(n.pontas) == 1 else 0.0
+    reforco = st.Nervura(NERVURA, nervura, altura, x) if nervura else None
+    return st.Suporte(buscar_aco(ACO), espessura, n.largura, altura, folga, perna, nervura=reforco)
 
 
-def _verificar(n: _NoDeApoio, espessura: float, folga: float) -> dict[str, Verificacao]:
-    return st.verificar(_chapa(n, espessura, folga), n.pontas, *(n.forcas[:, :, q] for q in range(3)), n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa)
+def _verificar(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) -> dict[str, Verificacao]:
+    chapa, forcas = _chapa(n, espessura, folga, nervura), (n.forcas[:, :, q] for q in range(3))
+    return st.verificar(chapa, n.pontas, *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa)
 
 
 def suportes(v) -> list:
@@ -286,33 +304,50 @@ def suportes(v) -> list:
 
 def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
     lista = [t for nome, t in CHAPAS_DO_SUPORTE if escolha in (CHAPA_AUTOMATICA, nome)]
-    sem_conta, por_tamanho, feitos, espessura = [], defaultdict(list), defaultdict(list), lista[0]
+    primeira, *outras = _opcoes(lista, leitor.nervura)
+    sem_conta, nos, contas = [], [], []
     for n in g.nos:
         if isinstance(n, _NoDeApoio):
             try:
-                r, s = _verificar(n, espessura, leitor.folga), _chapa(n, espessura, leitor.folga)
+                contas.append(_verificar(n, primeira[0], leitor.folga, primeira[1]))
+                nos.append(n)
             except NaoPrevisto as motivo:
                 n = _SemConta(n.tercas, str(motivo))
-            else:
-                feitos[(s.largura, s.altura)].append(r)
-                por_tamanho[(s.largura, s.altura)].append(n)
         if isinstance(n, _SemConta):
             sem_conta.append(n)
-    for t in lista[1:]:
-        if all(q.ok for lado in feitos.values() for r in lado for q in r.values()):
-            break
-        try:
-            feitos, espessura = {k: [_verificar(n, t, leitor.folga) for n in nos] for k, nos in por_tamanho.items()}, t
-        except NaoPrevisto:                                         # a mais grossa não cabe: fica a última que coube
-            break
-    # na cumeeira a altura também depende da espessura: os grupos saem com a que ficou
+    barrada = ""
+
+    def contar(opcao, quais) -> list[dict] | None:
+        nonlocal barrada
+        saida = []
+        for n in quais:
+            try:
+                saida.append(_verificar(n, opcao[0], leitor.folga, opcao[1]))
+            except NaoPrevisto as motivo:                           # não cabe: a mais grossa ou a nervura junto da porca
+                if opcao[1] and not barrada:
+                    barrada = f"A nervura não coube no suporte de {' e '.join(e.nome for e in n.tercas)} e ficou fora de todos: {motivo}."
+                return None
+        return saida
+
+    melhor, menor = primeira, _pior(contas)
+    if menor > 1.0:
+        critico = max(range(len(nos)), key=lambda k: _pior(contas[k:k + 1]))
+        for opcao in outras:
+            so_ele = contar(opcao, nos[critico:critico + 1])        # o pior de todos primeiro: se nem ele passa, os outros não precisam da conta
+            if so_ele is None or _pior(so_ele) > 1.0 and _pior(so_ele) >= menor or (todos := contar(opcao, nos)) is None:
+                continue
+            if _pior(todos) < menor:                                # se nenhuma passa, fica a que chega mais perto
+                melhor, menor, contas = opcao, _pior(todos), todos
+            if menor <= 1.0:
+                break
+    # o tamanho sai com a chapa que ficou: na cumeeira a altura também depende da espessura
     finais: dict[tuple, tuple[list, list]] = defaultdict(lambda: ([], []))
-    for k, nos in por_tamanho.items():
-        for n, r in zip(nos, feitos[k], strict=True):
-            s = _chapa(n, espessura, leitor.folga)
-            for lista_, x in zip(finais[(s.largura, s.altura)], (n, r), strict=True):
-                lista_.append(x)
-    saida = [_juntar(g.nome, nos, contas, espessura, leitor) for _k, (nos, contas) in sorted(finais.items())]
+    for n, r in zip(nos, contas, strict=True):
+        s = _chapa(n, melhor[0], leitor.folga, melhor[1])
+        nervuras = (s.nervura.quantas, round(s.nervura.x, 5)) if s.nervura else (0, 0.0)
+        for lista_, x in zip(finais[(s.largura, s.altura, *nervuras)], (n, r), strict=True):
+            lista_.append(x)
+    saida = [_juntar(g.nome, quais, feitos, melhor, leitor, "" if melhor[1] or menor <= 1.0 else barrada) for _k, (quais, feitos) in sorted(finais.items(), key=lambda q: q[0])]
     por_motivo = defaultdict(list)
     for n in sem_conta:
         por_motivo[n.motivo].append(n)
@@ -321,13 +356,18 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
     return saida
 
 
-def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], t: float, leitor: _Leitor):
+def _pior(contas: list[dict]) -> float:
+    return max((q.aproveitamento for r in contas for q in r.values()), default=0.0)
+
+
+def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[float, float], leitor: _Leitor, barrada: str = ""):
     pior, quem = {}, {}
     for n, r in zip(nos, feitos, strict=True):
         for chave, q in r.items():
             if chave not in pior or q.aproveitamento > pior[chave].aproveitamento:
                 pior[chave], quem[chave] = q, n
-    s, d = _chapa(nos[0], t, leitor.folga), leitor.parafusos
+    t, nervura = opcao
+    s, d = _chapa(nos[0], t, leitor.folga, nervura), leitor.parafusos
     verificacoes = ve._em_ordem(pior)
     n = quem[verificacoes[0].nome] if verificacoes else nos[0]
     mm = " × ".join(f"{1000 * x:.0f}" for x in (s.largura, s.altura)) + f" × {1000 * t:.2f}".rstrip("0").rstrip(".").replace(".", ",")
@@ -339,9 +379,17 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], t: float, leit
         avisos.append(f"A chapa passa da mesa de quem a recebe, de {1000 * min(x.mesa for x in nos if x.mesa):.0f} mm: só essa largura entra na conta da solda.")
     if any(x.viga is None for x in nos):
         avisos.append("A mesa e a alma de quem recebe a chapa só são verificadas na viga I de pé.")
+    avisos.append(MESA_SEM_CONTA)
+    avisos += [barrada] if barrada else []
     avisos += dict.fromkeys(a for x in nos for a in x.avisos)
+    chapa = f"Chapa {mm} mm"
+    if s.nervura is not None:
+        medidas = f"{1000 * s.nervura.comprimento:.0f} × {1000 * s.nervura.espessura:.1f} mm".replace(".", ",")
+        chapa += f" com nervura{'s' if s.nervura.x else ''} de {medidas}"
+        avisos.append(f"{'Duas nervuras, uma de cada lado da chapa,' if s.nervura.x else 'Uma nervura no meio da chapa,'} do lado oposto ao da terça e na altura "
+                      f"da chapa, com filete de {1000 * s.perna:.0f} mm dos dois lados.")
     ids = tuple(dict.fromkeys(e.id for x in (n, *nos) for e in x.tercas))
-    return _resultado(nome, ids, f"Chapa {mm} mm", len(nos), tuple(verificacoes), avisos=tuple(avisos), altura=s.altura,
+    return _resultado(nome, ids, chapa, len(nos), tuple(verificacoes), avisos=tuple(avisos), altura=s.altura,
                       detalhe=ve.DetalheDoSuporte(s, d, leitor.folga, tuple((x.apoio, tuple(e.id for e in x.tercas)) for x in nos)))
 
 

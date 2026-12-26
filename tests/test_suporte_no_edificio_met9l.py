@@ -134,6 +134,7 @@ def test_flexao_da_chapa_a_mao():
 
 def test_a_chapa_automatica_e_a_menor_que_passa():
     p, e = _nas_vigas()
+    _criterio(p, "metalicas_suporte_nervura", "Sem nervura")
     escolhida = {s.perfil.split(" × ")[-1] for s in _verificador(p, e).resultado().suportes}
     assert len(escolhida) == 1
     nomes = [n for n, _t in sd.CHAPAS_DO_SUPORTE]
@@ -156,12 +157,13 @@ def test_a_chapa_automatica_e_a_menor_que_passa():
 
 def test_chapa_mais_grossa_que_nao_cabe_fica_na_ultima_que_coube(monkeypatch):
     p, e = _nas_vigas()
+    _criterio(p, "metalicas_suporte_nervura", "Sem nervura")
     original = sd._verificar
 
-    def so_finas(n, t, folga):
+    def so_finas(n, t, folga, nervura):
         if t > 0.007:
             raise sd.NaoPrevisto("não cabe")
-        return original(n, t, folga)
+        return original(n, t, folga, nervura)
     monkeypatch.setattr(sd, "_verificar", so_finas)
     suportes = _verificador(p, e).resultado().suportes
     assert suportes and all(s.perfil.endswith("× 6,3 mm") and s.verificado for s in suportes)

@@ -1261,7 +1261,8 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
     for t, _lado, sobe, conta in pontas:
         alto = 1000 * float((t.O - O) @ Y) + sobe
         furos += [(1000 * conta.x, alto + (k - (conta.parafusos - 1) / 2) * 1000 * conta.passo, furo) for k in range(conta.parafusos)]
-    f.auto.update(passo=1000 * pontas[0][3].passo, largura=1000 * st.largura_automatica([c for *_r, c in pontas], st.mesa_do_apoio(w.nome, float(getattr(obra.todas[apoio][1], "angulo", 0.0)))),
+    mesa = st.mesa_do_apoio(w.nome, float(getattr(obra.todas[apoio][1], "angulo", 0.0)))
+    f.auto.update(passo=1000 * pontas[0][3].passo, largura=1000 * st.largura_automatica([c for *_r, c in pontas], mesa),
                   altura=_acima(max(y for _x, y, _d0 in furos) + max(fora) - pe - 1e-3))
     f.auto["perna"] = max(5.0, lg.perna_minima(t_))              # a do cálculo do suporte
     largura, altura = v["largura"] or f.auto["largura"], v["altura"] or f.auto["altura"]
@@ -1271,6 +1272,9 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
     f.soldar("S", apoio, ["CH"], {**v, "perna": v["perna"] or f.auto["perna"]})
     if not w.s0 - 1e-3 <= w.local(meio + pe / 1000.0 * Y)[0] <= w.s1 + 1e-3:
         f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)}: prolongue-a ou vire a alma da terça para o outro lado.")
+    nervuras = []
+    if v["nervura"] == lm.COM_NERVURA:
+        nervuras = _nervuras(obra, v, f, w, O + (face + t_) / 1000.0 * N, (X, Y, N), largura, altura, pe + altura, furos, len(tercas) == 1)
     for x in (-largura / 2, largura / 2):
         na_borda = _topo_do_apoio(w, meio + x / 1000.0 * X, Y)
         if na_borda is None or abs(na_borda - pe) > 3.0:
@@ -1299,10 +1303,37 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
             zs = [(j - (n - 1) / 2) * passo for j in range(n)]
             for chave, x in (("PA", -1000 * quem[1] + v["borda"]), ("PD", 1000 * quem[2] - v["borda"])):
                 f.parafusar(chave, na_alma(x + 1000 * (quem[0] - t.s), zs), N, v)
-    f.vista = Vista(contorno, furos, [_retangulo(-largura / 2 - 60, largura / 2 + 60, pe - 40, pe),
+    f.vista = Vista(contorno, furos, [_retangulo(-largura / 2 - 60, largura / 2 + 60, pe - 40, pe), *nervuras,
                                       *([(x, y + sobe) for x, y in _retangulo(*lados_, t.fundo, -t.fundo)] for t, lado, sobe, _c in pontas
                                         for lados_ in [(-largura / 2 - 60, largura / 2 + 60) if not lado else
                                                        tuple(sorted((lado * ENTRE_AS_DUAS, lado * (largura / 2 + 60))))])], "Chapa do suporte, vista de lado")
+
+
+def _nervuras(obra: _Obra, v: dict, f: Feito, w, atras, eixos, largura: float, altura: float, topo: float, furos, duas: bool) -> list:
+    """Do lado oposto ao da terça, da mesa ao alto da chapa: uma no meio, entre as duas terças, ou uma de cada lado dos parafusos (D-3327). `atras`: o ponto
+    do eixo na face de trás da chapa; o pé acompanha a mesa, que na cumeeira desce. Devolve o contorno de cada uma na vista da chapa, em mm."""
+    from estructo.aco import suporte_terca as st
+    X, Y, N = eixos
+    apoio, t, c = obra.x.pecas[0], v["t_nervura"], v["c_nervura"]
+    mesa = st.mesa_do_apoio(w.nome, float(getattr(obra.todas[apoio][1], "angulo", 0.0)))
+    fora = 1000 * st.lugar_das_nervuras(largura / 1000, mesa, t / 1000) if duas else 0.0
+    porca = t / 2 + (v["perna"] or f.auto["perna"]) + _d(v)[0]
+    if duas and fora <= 0 or any(abs(abs(x) - fora) < porca - 1e-3 for x, _y, _d0 in furos):
+        raise LigacaoInvalida("a nervura não deixa lugar para a porca: alargue a chapa ou tire a nervura")
+    chaves = []
+    for k, x in enumerate((-fora, fora) if duas else (0.0,)):
+        o = atras + x / 1000.0 * X
+        pes = [_topo_do_apoio(w, o + s / 1000.0 * N, Y) for s in (0.0, c)]
+        if None in pes:
+            raise LigacaoInvalida(f"a nervura não toca {obra.nome(apoio)}")
+        if not w.s0 - 1e-3 <= w.local(o + (c * N + pes[1] * Y) / 1000.0)[0] <= w.s1 + 1e-3:
+            f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)} com a nervura: prolongue-a ou vire a alma da terça para o outro lado.")
+        chaves.append(f"NE{_numero(k)}")
+        f.chapa(chaves[-1], o, N, Y, [(0.0, pes[0]), (c, pes[1]), (c, topo), (0.0, topo)], t, v["aco"])
+    solda = {**v, "perna": v["perna"] or f.auto["perna"]}
+    f.soldas["S"].secundarias.extend(chaves)
+    f.soldar("SN", "CH", chaves, solda)
+    return [_retangulo(x - t / 2, x + t / 2, topo - altura, topo) for x in ((-fora, fora) if duas else (0.0,))]
 
 
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,

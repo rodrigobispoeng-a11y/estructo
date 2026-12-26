@@ -98,9 +98,43 @@ def test_chapa_da_nervura_ao_parafuso():
     assert v.solicitante == pytest.approx(0.12898, abs=1e-5) and v.resistente == pytest.approx(0.15075, abs=1e-5)
 
 
-def test_solda_com_nervura_equilibra_os_esforcos():
+DUAS = st.Nervura(0.0063, 0.060, 0.180, x=0.045)
+
+
+def test_duas_nervuras_dos_lados():
+    """Terça contínua, com os furos no meio, e nervuras de 6,3 × 60 a 45 mm do meio; t = 0,5 kN: M = 0,105 kN·m. A = 756 + 2·378 = 1512 mm²;
+    yg = 756·33,15/1512 = 16,575 mm; Ix = 2500,47 + 2·756·16,575² + 2·6,3·60³/12 = 644.693 mm⁴; na ponta, a 46,575 mm: 7,586 MPa.
+    Força de 0,105/0,04 = 2,625 kN: em quatro cordões de 180 mm, 3,646 kN/m; em duas nervuras, 7,292 kN/m."""
+    v = _um(replace(FLAT, nervura=DUAS), t=0.5)
+    assert v[st.CHAPA].solicitante == pytest.approx(7.586, abs=0.003)
+    assert v[st.SOLDA_NERVURA].solicitante == pytest.approx(3.646, abs=0.001)
+    assert v[st.NERVURA].solicitante == pytest.approx(7.292, abs=0.001)
+
+
+def test_no_plano_da_chapa_as_duas_nervuras_ajudam():
+    """a = 4 kN a 110 mm: 0,44 kN·m. Iy = 6,3·120³/12 + 2·60·6,3³/12 + 756·45² = 907.200 + 2.500 + 1.530.900 = 2.440.600 mm⁴;
+    0,44·10⁶·60/2440600 = 10,817 MPa."""
+    assert _um(replace(FLAT, nervura=DUAS), a=4.0)[st.CHAPA].solicitante == pytest.approx(10.817, abs=0.003)
+
+
+def test_chapa_entre_as_duas_nervuras():
+    """Parafuso no meio de 90 − 6,3 = 83,7 mm, com 0,5·1,75 = 0,875 kN: F·l/4 = 0,018309 kN·m. Faixa: 30 mm em cima (180 − 150) e 40 embaixo
+    (80/2, menos que 41,85): 70 mm; 70·6,3²/4·250/1,1 = 0,15786 kN·m."""
+    v = _um(replace(FLAT, nervura=DUAS), t=0.5)[st.ATE_O_PARAFUSO]
+    assert v.solicitante == pytest.approx(0.018309, abs=1e-6) and v.resistente == pytest.approx(0.15786, abs=1e-5)
+
+
+def test_duas_nervuras_nao_espalham_a_forca_na_alma():
+    """W 200 × 26,6: a alma recebe a força só pela chapa e os filetes, 6,3 + 2·5 mm, também com as nervuras fora dela."""
+    viga = secao("W 200 × 26,6")
+    rd = [_um(replace(FLAT, largura=0.12, nervura=n), p=5.0, viga=viga, aco_da_viga=aco("ASTM A572 Gr. 50"))[st.ALMA].resistente for n in (None, DUAS)]
+    assert rd[0] == pytest.approx(rd[1])
+
+
+@pytest.mark.parametrize("nervura", [st.Nervura(0.0063, 0.060, 0.100), replace(DUAS, altura=0.100)])
+def test_solda_com_nervura_equilibra_os_esforcos(nervura):
     """A força por metro em cada ponto dos cordões, integrada, devolve N e M; o maior valor é o da verificação."""
-    s = replace(FLAT, nervura=st.Nervura(0.0063, 0.060, 0.100))
+    s = replace(FLAT, nervura=nervura)
     m = 0.3
     pts, ds = [], []
     for x0, y0, x1, y1 in st._filetes(s):
@@ -154,6 +188,9 @@ def test_medidas_que_a_norma_recusa(troca, trecho):
 @pytest.mark.parametrize(("nervura", "pontas", "trecho"), [
     (st.Nervura(0.0063, 0.06, 0.18), (PONTA,), "lugar para a porca"),                        # a linha de furos da terça contínua, no meio
     (st.Nervura(0.0063, 0.06, 0.10), DUPLA, "último furo"),
+    (replace(DUAS, x=0.020), (PONTA,), "lugar para a porca"),
+    (replace(DUAS, x=0.058), (PONTA,), "passam da chapa"),
+    (DUAS, DUPLA, "uma linha só"),
     (None, tuple(replace(PONTA, x=x) for x in (-0.02, 0.02)), "se cruzam"),
     (None, tuple(replace(PONTA, x=x) for x in (0.0, 0.04)), "se cruzam")])
 def test_nervura_e_tercas_que_nao_cabem(nervura, pontas, trecho):

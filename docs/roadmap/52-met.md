@@ -48,7 +48,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   sozinha ou por critério (`aco/suportes_do_edificio.py`, D-3324). Pronto com ok visual
 - [x] MET.9m Suporte da terça como peça do modelo (D-3325): macro «Suporte de terça», «Importar ligações» com os suportes calculados, 3D, IFC, peso e
   prancha; a chapa mais larga que a mesa conta só com a largura soldada (D-3326). Falta o ok visual
-- [ ] MET.9n Nervura do suporte escolhida sozinha quando a chapa simples não passa, no cálculo e na macro
+- [x] MET.9n Nervura do suporte escolhida sozinha quando a chapa simples não passa, no cálculo e na macro (D-3327). Falta o ok visual
+- [ ] MET.9o Mesa ou parede de quem recebe o suporte da terça (viga I, banzo em U e tubo) sob o momento da chapa (D-3327)
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**

@@ -138,6 +138,7 @@ class _Peca:
     lx: float = 0.0
     ly: float = 0.0
     trechos: list[tuple[float, float]] = field(default_factory=list)
+    segue: dict[int, tuple] = field(default_factory=dict)       # AS.9n: ponta (0 ou -1) → (a peça que continua o trecho, a ponta dela, quanto)
     livre: str = ""                         # ponta sem apoio: "i", "j" ou ""
     lances: tuple[tuple[str, int], ...] = ()
     continua: te.Continua | None = None     # MET.9g: a terça com transpasse, a linha inteira numa peça só
@@ -491,9 +492,10 @@ class _Pecas:
             if len(soltas) != 2 or not any(s[5] or s[3] < junto for s in soltas):
                 continue
             for (p, contida, k, d, _no, resolvida), (_p, _c, _k, da_outra, no_dela, _r) in zip(soltas, soltas[::-1]):
-                if d >= da_outra - 1e-6:                     # o trecho é um só: quem o verifica, com os momentos dele (Cb), é a peça que tem a maior parte
-                    a, b = p.trechos[0 if k == 0 else -1]
-                    p.trechos[0 if k == 0 else -1] = (a - da_outra, b) if k == 0 else (a, b + da_outra)
+                ponta = 0 if k == 0 else -1
+                a, b = p.trechos[ponta]
+                p.trechos[ponta] = (a - da_outra, b) if k == 0 else (a, b + da_outra)
+                p.segue[ponta] = (_p, 0 if _k == 0 else -1, da_outra)
                 p.ly = max(p.ly, d + da_outra)
                 if contida is None or resolvida:
                     continue
@@ -719,8 +721,9 @@ def _cb(x, m, a, b) -> float:
     return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
-def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray) -> tuple[_Pior, list[str]]:
-    """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva."""
+def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, alem=None) -> tuple[_Pior, list[str]]:
+    """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva. `alem` (AS.9n): as abscissas e os
+    momentos Mx com os do trecho que continua na outra peça, para o Cb."""
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
@@ -786,7 +789,7 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 pico = float(mxa[c, dentro].max())
                 if pico <= tol:
                     continue
-                solta = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b))
+                solta = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b) if alem is None else _cb(alem[0], alem[1][c], a, b))
                 lados = ((mxa[c], solta),)
                 if telha:                                                         # My negativo comprime a mesa de cima, a da telha
                     # F.4: com o momento mudando de sinal no vão, alguma peça apoia a terça no meio, e em volta dela não é a sucção
@@ -1348,7 +1351,7 @@ class Verificador:
             if vao is not None:                                                   # o perfil sozinho responde pelo resto, com a sucção do vento
                 esforcos = esforcos.copy()
                 esforcos[..., 4] = np.where(np.abs(esforcos[..., 4]) > MOMENTO_NA_PONTA * np.abs(esforcos[..., 4]).max(), np.maximum(esforcos[..., 4], 0.0), 0.0)
-            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos)
+            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos, self._alem(p, self._estacoes[k][1], esforcos[..., 4]))
             if vao is not None:
                 com_a_laje, mais_notas, dados["costura"] = self._verificar_mista(k, p, aco, vao, fator)
                 pior.update(com_a_laje)
@@ -1361,6 +1364,26 @@ class Verificador:
             return PerfilVerificado(**dados, motivo=str(erro))
         mais = self._de_travamento(k, p, aco)
         return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
+
+    def _alem(self, p: _Peca, x: np.ndarray, mx: np.ndarray):
+        """AS.9n: o diagrama de Mx da peça com o do trecho comum da outra água. Sem as mesmas combinações nas duas, o momento da ponta se repete."""
+        if not p.segue:
+            return None
+        for ponta, (outra, dela, quanto) in p.segue.items():
+            j = next(j for j, q in enumerate(self.pecas) if q is outra)
+            xo, mo = self._estacoes[j][1], self._esforcos(j)[..., 4]
+            if len(mo) != len(mx):
+                continue
+            longe = xo if dela == 0 else outra.L - xo
+            usa = np.flatnonzero((longe <= quanto + 1e-9) & (longe > 1e-6))
+            usa = usa[np.argsort(longe[usa])]
+            e, o = (self._juncoes.eixos[q.barras[0].id] for q in (p, outra))
+            m = mo[:, usa] * (1.0 if float(np.dot(e[2], o[2])) > 0 else -1.0)      # o eixo da altura para o mesmo lado: o mesmo sinal
+            if ponta == 0:
+                x, mx = np.concatenate([-longe[usa][::-1], x]), np.concatenate([m[:, ::-1], mx], axis=1)
+            else:
+                x, mx = np.concatenate([x, p.L + longe[usa]]), np.concatenate([mx, m], axis=1)
+        return x, mx
 
     def _de_travamento(self, k: int, p: _Peca, aco: Aco) -> tuple[dict[str, Verificacao], list[str]]:
         """D-3360: a força e a rigidez que a peça tem de ter para travar as outras (NBR 8800:2024, 4.12)."""

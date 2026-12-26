@@ -229,3 +229,40 @@ def test_comprimento_destravado_vai_de_uma_agua_a_outra(recuo):
     _por(e, cj.MAOS, base=base, cada=1)
     lido = {x.nome: x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis}
     assert lido["B4"].destravado == pytest.approx(L + recuo, abs=2e-3)
+
+
+@pytest.mark.parametrize("paineis,x", [(2, [0, 3, 5.8507]), (4, [0, 1.5, 3, 4.4254, 5.8507])])
+def test_mais_paineis_do_que_tercas(paineis, x):
+    """Terças a 3 m: os painéis a mais dividem os espaços entre elas, e nenhum corte cai a poucos centímetros de uma terça."""
+    _p, e, base = _vigas((0.0, H), (6.0, H + 0.6), (12.0, H))
+    _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS, posicao=cj.ESPACAMENTO, espacamento=3.2)
+    cc = _das(e, _por(e, cj.COBERTURA, base=base, paineis=paineis, escoras=True))
+    assert sorted({round(q[0], 4) for b in cc.values() for q in (b.inicio, b.fim) if q[0] < 6}) == pytest.approx(x, abs=1e-3)
+    assert sorted({round(b.inicio[0], 4) for b in cc.values() if b.funcao == "Barra" and b.inicio[0] < 6}) == pytest.approx(x[1::2] if paineis == 4 else [], abs=1e-3)
+
+
+def test_trecho_comum_e_verificado_nas_duas_aguas():
+    """Águas de 6,5 e 5,5 m sem mão-francesa: a mesa de baixo só está segura nos beirais, 12,07 m nas duas vigas, e a menor, de perfil mais fraco, não passa.
+    O Cb sai do diagrama das duas, e desenhar a segunda água do beiral para o alto não muda nada."""
+    from estructo.aco import verificacao_edificio as ve
+
+    def lido(ao_contrario, perfis):
+        p, e, base = _vigas((0.0, H), (6.5, H + 0.65), (12.0, H))
+        for k, b in enumerate(e.barras_metalicas):
+            b.perfil = perfis[k % 2]
+            if ao_contrario and k % 2:
+                b.inicio, b.fim = b.fim, b.inicio
+        _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS, posicao=cj.ESPACAMENTO, espacamento=1.6, permanente=0.5, variavel=1.0)
+        e.vento.v0, e.vento.cobertura, e.vento.paredes = 35.0, True, True
+        _por(e, cj.COBERTURA, base=base, paineis=1)
+        return {x.nome: x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis}
+
+    um, outro = (lido(x, ("W 360 × 91,0", "HP 250 × 62,0")) for x in (False, True))
+    comum = math.hypot(6.5, 0.65) + math.hypot(5.5, 0.65)
+    for nome in ("B3", "B4"):
+        assert um[nome].destravado == pytest.approx(comum, abs=1e-3) and um[nome].flambagem[1] == pytest.approx(comum, abs=1e-3)
+        assert outro[nome].aproveitamento == pytest.approx(um[nome].aproveitamento, rel=1e-3)
+    assert um["B4"].aproveitamento > 1.0 > um["B3"].aproveitamento
+    # os momentos das duas águas nos quartos do trecho dão Cb 1,20 (o da ponta repetido daria 1,05 e 107,7 kN·m); na FLT o resistente cresce com ele
+    flexao = next(v for v in um["B4"].verificacoes if "Mx" in v.nome)
+    assert flexao.solicitante == pytest.approx(138.7, abs=0.2) and flexao.resistente == pytest.approx(107.7 * 1.20 / 1.05, abs=0.2)

@@ -887,12 +887,18 @@ def _cobertura(c: ConjuntoMetalico, v: dict, g: Porticos, barras) -> _Barras:
             # o pilar a poucos centímetros do eixo da cumeeira também é o da ponta
             s0, s1 = (next((x for (q, ponta), x in de_cima.items() if q == k and abs(ponta - s) < VAO_DA_CUMEEIRA / 2), s) for s in g.apoios[k])
             nos = sorted({s0, s1, *(s for s in g.nos[k] if s0 + 0.3 < s < s1 - 0.3)})
-            if (s0, s1) != tuple(g.apoios[k]) and len(nos) == 2:       # sem nós, o X continua nas terças do meio quando a de cima sai da cumeeira
+            recuado = (s0, s1) != tuple(g.apoios[k])
+            if recuado and len(nos) == 2:       # sem nós, o X continua nas terças do meio quando a de cima sai da cumeeira
                 nos = sorted({s0, s1, *(s for s in _tercas_na_linha(g, k, barras) if s0 + 0.3 < s < s1 - 0.3)})
             n = v["paineis"] or max(1, round((s1 - s0) / (q - p)))
             cortes = [s0 + (s1 - s0) * i / n for i in range(n + 1)]
             if len(nos) > n:                              # nos nós da treliça, para a força não entrar no meio do banzo
                 cortes = sorted({min(nos, key=lambda s, x=x: abs(s - x)) for x in cortes})
+            elif recuado:                                 # mais painéis do que espaços: cada corte a mais divide o espaço em que os painéis estão maiores
+                partes = [1] * (len(nos) - 1)
+                for _ in range(n - len(partes)):
+                    partes[max(range(len(partes)), key=lambda i: round((nos[i + 1] - nos[i]) / partes[i], 6))] += 1
+                cortes = [*(a + (b - a) * j / m for a, b, m in zip(nos, nos[1:], partes) for j in range(m)), nos[-1]]
             for i, (s, t) in enumerate(zip(cortes, cortes[1:]), 1):
                 nome = f"{vao + 1}{chr(65 + k)}{i}"
                 _painel(saida, f"D{nome}", (g.no(k, s, p), g.no(k, s, q), g.no(k, t, q), g.no(k, t, p)), v["arranjo"], v["perfil"], i % 2 == 1)

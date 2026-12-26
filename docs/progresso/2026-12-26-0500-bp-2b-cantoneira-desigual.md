@@ -7,4 +7,5 @@
 - Os testes da treliça que recusavam abas desiguais foram trocados: agora ela aceita.
 - O desenho da cantoneira na calculadora e na Central aponta a espessura na aba (antes as chamadas caíam fora da seção).
 - Revisão independente: pilar espelhado vindo do Tekla e abas trocadas no nome; agora com aviso e teste de ida e volta.
-- Pendências: ok visual do Eng. Rodrigo; conferir a orientação no Tekla; BP.2c em `docs/roadmap/56-bp.md`.
+- VALIDADO pelo Eng. Rodrigo em 26/12/2026: tela da cantoneira (PR 2510).
+- Pendências: conferir a orientação no Tekla; BP.2c em `docs/roadmap/56-bp.md`.

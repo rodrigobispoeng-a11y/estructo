@@ -472,9 +472,9 @@ class _Pecas:
             o = seguinte
             vistas.add(o.id)
 
-    def _apoia(self, no: str, linha: set[str], nivel: int = 3) -> bool:
+    def _apoia(self, no: str, linha: set[str], indireto: bool = True, nivel: int = 3) -> bool:
         """D-3508: se o nó da `linha` (ids das barras dela) está apoiado: num nó firme, numa treliça ou numa peça que passa ali e chega a um nó
-        firme, ou que se apoia, dos dois lados, em outras assim. A que só liga duas peças soltas não apoia."""
+        firme, ou que se apoia, dos dois lados, em outras assim (`indireto`). A que só liga duas peças soltas não apoia."""
         if self._firme(no):
             return True
         vistas: set[str] = set()
@@ -486,7 +486,8 @@ class _Pecas:
             lados = [o, *([q] if (q := self._segue(no, o, linha)) is not None else [])]
             vistas |= {q.id for q in lados}
             fins = [self._fim(q, no) for q in lados]
-            if any(map(self._firme, fins)) or len(fins) == 2 and all(self._apoia(f, linha | self._da_reta(o, no), nivel - 1) for f in fins):
+            if any(map(self._firme, fins)) or indireto and len(fins) == 2 and all(
+                    self._apoia(f, linha | self._da_reta(o, no), nivel=nivel - 1) for f in fins):
                 return True
         return False
 
@@ -511,6 +512,9 @@ class _Pecas:
         segura de lado, e só como seguraria o meio de uma peça (D-3147, D-3149, D-3508)."""
         linha = {"x": p.L, "y": p.L}
         livre, outras = bool(p.livre), {x.id for x in p.barras}
+        # a linha que já chega a um nó firme não conta com a que se apoia nas vizinhas dela: seria um apoio em volta (três vigas e as secundárias)
+        fins = self._fim(p.barras[0], p.barras[0].no_j), self._fim(p.barras[-1], p.barras[-1].no_i)
+        indireto = not any(map(self._firme, (*fins, *(n for b in p.barras for n in (b.no_i, b.no_j)))))
         pontas = []
         for q, no, b in ((0, p.barras[0].no_i, p.barras[0]), (len(p.trechos) - 1, p.barras[-1].no_j, p.barras[-1])):
             solta_de_lado, solta, alem = True, False, {"x": 0.0, "y": 0.0}
@@ -520,7 +524,8 @@ class _Pecas:
                     livre = solta = True
                     break
                 seguinte = self._segue(no, b, outras)
-                if seguinte is None or p.tipo in NAS_TELHAS and self._apoio_da_terca(no, "") and len(chegam) > 1 or self._apoia(no, {*outras, seguinte.id}):
+                if seguinte is None or p.tipo in NAS_TELHAS and self._apoio_da_terca(no, "") and len(chegam) > 1 or self._apoia(
+                        no, {*outras, seguinte.id}, indireto):
                     break
                 if self._segura_a_emenda(p, no, b, [o for o in chegam if o is not seguinte]):
                     solta_de_lado = False

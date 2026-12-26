@@ -338,3 +338,21 @@ def test_a_viga_apoiada_em_vigas_dos_dois_lados_tambem_apoia():
     a, b = _em_partes(e, (3.0, 1.0, 2.0), (3.0, 4.0, 2.0), (0.5,), carga_variavel=1.0)
     r = _verificar(p, e)
     assert [_de(r, x)[0].destravado for x in (a, b)] == pytest.approx([1.5, 1.5])
+
+
+def test_a_viga_do_meio_nao_se_apoia_nas_vizinhas():
+    """Três vigas paralelas entre pilares, partidas nos terços, com secundárias rotuladas: a do meio vale o mesmo que a inteira."""
+    def do_meio(fracoes):
+        p, e = _galpao()
+        vigas = [_em_partes(e, (x, 0.0, 2.0), (x, 5.0, 2.0), fracoes, carga_variavel=5.0) for x in (0.0, 6.0, 12.0)]
+        for y in (5 / 3, 10 / 3):
+            for x in (0.0, 6.0):
+                _barra(e, (x, y, 2.0), (x + 6.0, y, 2.0), carga_variavel=18.0, articulada_inicio=True, articulada_fim=True)
+        r = _verificar(p, e)
+        return [_de(r, b)[0] for b in vigas[1]]
+    inteira, = do_meio(())
+    partes = do_meio((1 / 3, 2 / 3))
+    assert [q.destravado for q in partes] == pytest.approx([5.0] * 3)
+    pior = max(_v(q, ve.MX).aproveitamento for q in partes)
+    assert _v(inteira, ve.MX).aproveitamento <= pior * (1 + 1e-6)                        # com Cb = 1, nunca a favor
+    assert max(_v(q, "Flecha").aproveitamento for q in partes) == pytest.approx(_v(inteira, "Flecha").aproveitamento, rel=0.01)

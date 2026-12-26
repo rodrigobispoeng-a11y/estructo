@@ -5,6 +5,7 @@ Uma força por vez, em qualquer ponto do piso. Cada posição é um caso de carg
 """
 from __future__ import annotations
 
+import itertools
 import math
 from collections import defaultdict
 from dataclasses import dataclass, replace
@@ -20,6 +21,7 @@ from estructo.modelo import produtos_fechamento as pr
 
 NAS_PONTAS = 0.05                # m da ponta da peça à carga mais próxima dela
 ENTRE = 1.0                      # m, no máximo, entre duas posições; um número par de partes, quatro ou mais, para uma cair no meio
+ESTACOES = 8                     # por barra, na verificação dos perfis
 MOTIVO = "carga_concentrada_piso"
 
 
@@ -91,6 +93,22 @@ def _no_eixo(eixo, x: float) -> tuple[float, float]:
     return tuple(eixo[0][:2])
 
 
+def _na_estacao(snap: ct.AnalysisSnapshot, terca, b, p: Posicao, pos: float) -> tuple[Posicao, float]:
+    """A força na estação mais próxima da barra `b`: na terça contínua o maior momento não cai no meio do vão, e entre duas estações ele se perderia.
+    Junto das pontas da barra ela fica onde está, pela cortante."""
+    from estructo.analitico import combinacoes as cm
+    parte = cm._comprimento(snap, b) / ESTACOES
+    n = round(pos / parte)
+    if not 0 < n < ESTACOES:
+        return p, pos
+    nos = {q.id: q for q in snap.nos if q.id in (b.no_i, b.no_j)}
+    i, j = nos[b.no_i], nos[b.no_j]
+    plano, anda = math.hypot(j.x - i.x, j.y - i.y), n * parte - pos
+    ux, uy = (j.x - i.x) / plano, (j.y - i.y) / plano
+    sentido = 1.0 if ux * (terca.fim[0] - terca.inicio[0]) + uy * (terca.fim[1] - terca.inicio[1]) > 0 else -1.0
+    return replace(p, x=p.x + sentido * anda, ponto=(p.ponto[0] + anda * ux, p.ponto[1] + anda * uy)), n * parte
+
+
 def no_portico(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot | None, dict[str, str], list[str]]:
     """(o pórtico só com a força, um caso por posição; {caso: a posição por extenso}; avisos). None quando nenhuma área tem carga concentrada."""
     from estructo.analitico import cargas as cg
@@ -104,17 +122,21 @@ def no_portico(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot
             solta = b.origem[0].motivo == barras_soltas.MOTIVO
             barras[b.origem[0].elemento_id, 1 if solta else b.origem[0].ocorrencia].append(b)
     casos, cargas, nomes, fora = [], [], {}, set()
+    continuas = {t.id: t for t in edificio.barras_metalicas if t.transpasses}
     for i, p in enumerate(onde):
         dela = barras.get((p.peca_id, p.ocorrencia))
         if not dela:
             fora.add(p.peca)
             continue
         pos, p3, _d, bid = min((cg._projecao(geo, b.id, p.ponto) + (b.id,) for b in dela), key=lambda q: (q[2], geo.ordem(q[3])))
+        fora_do_eixo = (p.ponto[0] - p3[0], p.ponto[1] - p3[1], 0.0)
+        if p.peca_id in continuas:
+            p, pos = _na_estacao(snap, continuas[p.peca_id], next(b for b in dela if b.id == bid), p, pos)
         caso, forca = f"Carga concentrada {i + 1}", (0.0, 0.0, -p.forca)
         origem = (ct.OrigemAnalitica(p.peca_id, 1, "carga", None, p.ocorrencia, 1, MOTIVO),)
         casos.append(ct.CasoAnalise(caso, snap.casos[0].conjunto_id, f"{p.macro}: {num(p.forca, 1)} kN em {p.peca}", tipo=cb.VARIAVEL))
         cargas.append(ct.CargaConcentrada(ct.id_curto("CCP", caso, bid), caso, bid, ct.arred(pos), tuple(map(ct.arred, forca)),
-                                          tuple(map(ct.arred, cg._transporte((p.ponto[0] - p3[0], p.ponto[1] - p3[1], 0.0), forca))), origem))
+                                          tuple(map(ct.arred, cg._transporte(fora_do_eixo, forca))), origem))
         nomes[caso] = f"carga concentrada em {p.peca}, a {num(p.x, 2)} m"
     avisos = [f"Carga concentrada do piso: {', '.join(sorted(fora))} não está no pórtico e não a recebe."] if fora else []
     if not casos:
@@ -123,19 +145,84 @@ def no_portico(edificio, snap: ct.AnalysisSnapshot) -> tuple[ct.AnalysisSnapshot
                    deformacoes_impostas=(), hash=""), nomes, avisos
 
 
+DIRECOES = tuple(d for d in itertools.product((-1.0, 0.0, 1.0), repeat=3) if any(d))      # de N, Mx e My na base de um pilar
+
+
+def _da_sobrecarga(c, tipos: dict) -> float:
+    return max((f for n, f in c.parcelas if tipos.get(n) == cb.VARIAVEL), default=0.0)
+
+
+def grupos_da_fundacao(edificio) -> list[set[str]]:
+    """Os pilares que se verificam juntos: os do mesmo bloco ou sapata, os das duas sapatas da viga alavanca e cada um dos outros."""
+    grupos = [set(f.pilares) for pav in edificio.pavimentos for f in (*pav.blocos, *pav.sapatas)]
+    por_sapata = {s.id: set(s.pilares) for pav in edificio.pavimentos for s in pav.sapatas}
+    grupos += [por_sapata.get(v.sapata_divisa, set()) | por_sapata.get(v.equilibrio, {v.equilibrio}) for pav in edificio.pavimentos for v in pav.vigas_alavanca]
+    juntos: list[set[str]] = []
+    for g in grupos:
+        com = [j for j in juntos if j & g]
+        juntos = [j for j in juntos if not j & g] + [g.union(*com)]
+    feitos = set().union(*juntos)
+    return [*(g for g in juntos if g), *({p.id} for p in edificio.pilares if p.id not in feitos)]
+
+
+def _que_pedem(casos: list[str], por_caso: dict, grupo: set[str]) -> list[str]:
+    """Os casos dos extremos do grupo: por pilar, N com os momentos em cada sentido e cada força horizontal; e a soma das normais."""
+    contas = []
+    for p in sorted(grupo):
+        v = np.array([por_caso[c][p].valores() if p in por_caso[c] else (0.0,) * 6 for c in casos])       # N, Vx, Vy, Mx, My, T
+        maior = np.abs(v).max(axis=0)
+        v = np.where(maior > 1e-3, v / np.where(maior > 1e-3, maior, 1.0), 0.0)
+        contas += [v[:, (0, 3, 4)] @ np.array(d) for d in DIRECOES] + [k * v[:, i] for i in (1, 2) for k in (1.0, -1.0)]
+    normal = np.array([sum(por_caso[c][p].N for p in grupo if p in por_caso[c]) for c in casos])
+    return sorted({casos[int(x.argmax())] for x in (*contas, normal, -normal) if x.max() > 1e-3}, key=casos.index)
+
+
+def na_fundacao(edificio, snap: ct.AnalysisSnapshot, combs, acoes: dict, tipos: dict, gama: float, psi1: float) -> tuple[list, dict, dict]:
+    """(combinações, ações na base {combinação: {pilar: Esforcos}}, tipos) a mais, com a carga concentrada: cada combinação com sobrecarga se repete com
+    as posições que mais pedem de cada fundação, uma por vez, com o fator da sobrecarga, e só com os pilares dela. Sem sobrecarga nenhuma no
+    modelo, `gama` no ELU, `psi1` na frequente e 1 na característica (D-4129)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.analitico.solver.casos import ResolvedorDeCasos
+    local, nomes, _avisos = no_portico(edificio, snap)
+    if local is None:
+        return [], {}, {}
+    resolver, casos = ResolvedorDeCasos(minimo=0), [c.id for c in local.casos]
+    por_caso = cm.acoes_na_fundacao(local, {c: resolver(local, c) for c in casos}, [cm.CombinacaoAnalise(c, cb.ELU, ((c, 1.0),)) for c in casos])
+    fatores_ = [_da_sobrecarga(c, tipos) for c in combs]
+    if not any(fatores_):
+        fatores_ = [{cb.ELU: gama, cb.CARACTERISTICA: 1.0, cb.FREQUENTE: psi1}.get(c.finalidade, 0.0) for c in combs]
+    grupos = grupos_da_fundacao(edificio)
+    do_grupo = [(g, set(_que_pedem(casos, por_caso, g))) for g in grupos]
+    novas, mais = [], {}
+    for c, f in zip(combs, fatores_):
+        antes = acoes.get(c.nome)
+        if not f or not antes:
+            continue
+        for caso in casos:
+            ids = set().union(*(g for g, pedem in do_grupo if caso in pedem))
+            com = {p: e + por_caso[caso][p] * f if p in por_caso[caso] else e for p, e in antes.items() if p in ids}
+            if com:
+                nome = f"{c.nome} com {nomes[caso]}".replace(", a ", " a ")                       # os relatórios separam as combinações por vírgula
+                novas.append(replace(c, nome=nome, parcelas=(*c.parcelas, (caso, f))))
+                mais[nome] = com
+    return novas, mais, dict.fromkeys(casos, cb.VARIAVEL)
+
+
 def quem_nao_recebe(edificio) -> list[tuple[str, str]]:
-    """[(id da macro, aviso)]: as peças que se dimensionam sem a carga concentrada. Ela só está na verificação dos perfis de aço, fora dos casos do pórtico."""
+    """[(id da macro, aviso)]: as peças que se dimensionam sem a carga concentrada. Ela está na verificação dos perfis de aço e nas ações das sapatas,
+    dos blocos e das brocas, fora dos casos do pórtico."""
+    from estructo.fundacoes.radier import lajes_radier
     from estructo.modelo import barras_de_aco as ba
     from estructo.unidades import formatar_numero as num
     por_macro: dict[str, tuple] = {}
-    for c, v, face in _com_a_carga(edificio):
-        por_macro.setdefault(c.id, (c.nome, v["carga_concentrada"], []))[2].extend(face.donos)
+    for c, v, _face in _com_a_carga(edificio):
+        por_macro.setdefault(c.id, (c.nome, v["carga_concentrada"]))
     concreto = [x for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas)) if not ba.de_aco(x)]
     saida = []
-    for ident, (nome, forca, apoios) in por_macro.items():
-        tercas = [a for a in apoios if getattr(a.peca(edificio)[0], "transpasses", ())]
-        pecas = ([f"nas peças de concreto ({ba._nomes(concreto)})"] if concreto else []) + ["na fundação"] + \
-            ([f"nas terças contínuas ({ba._nomes(tercas)})"] if tercas else [])
+    tubuloes = [t for p in edificio.pavimentos for t in p.tubuloes]
+    for ident, (nome, forca) in por_macro.items():
+        pecas = ([f"nas peças de concreto ({ba._nomes(concreto)})"] if concreto else []) + (["no radier"] if lajes_radier(edificio) else []) + \
+            ([f"nos tubulões ({ba._nomes(tubuloes)})"] if tubuloes else []) + ["na planta de cargas"]
         onde = f"{', '.join(pecas[:-1])} nem {pecas[-1]}" if len(pecas) > 1 else pecas[0]
         saida.append((ident, f"{nome}: a carga concentrada de {num(forca, 1)} kN não entra {onde}. Some-a à mão ao dimensionar"))
     return saida

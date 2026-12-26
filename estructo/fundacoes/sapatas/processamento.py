@@ -198,7 +198,7 @@ def _por_sapata(edificio, uteis, acoes, tipos) -> dict[str, list]:
             por_comb = {nome: {p: e for p, e in d.items() if p in ids} for nome, d in acoes.items()}
             if not any(por_comb.values()):
                 continue
-            saida[s.id] = sc.combinacoes_da_analise(uteis, por_comb, tipos)
+            saida[s.id] = sc.combinacoes_da_analise([c for c in uteis if por_comb.get(c.nome)], por_comb, tipos)
     return saida
 
 

@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
 )
 
 from estructo.analitico import estabilidade as es
+from estructo.analitico.estabilidade_limites import NBR_6118
 from estructo.unidades import KN_POR_TF
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import pintar
@@ -70,7 +71,7 @@ def situacao_da_combinacao(ln: es.LinhaCombinacao) -> str:
 def situacao_dos_deslocamentos(d: es.DeslocamentosEls) -> str:
     v = d.verificacao
     falhas = [n for n, ok in (("topo", v.ok_topo), ("entre pisos", all(p.ok for p in v.pisos))) if not ok]
-    return "atende H/1700 e hi/850" if not falhas else "excede: " + " e ".join(falhas)
+    return f"atende H/{v.limites.topo:.0f} e hi/{v.limites.piso:.0f}" if not falhas else "excede: " + " e ".join(falhas)
 
 
 def suave(cor: str, fracao: float) -> QColor:
@@ -219,9 +220,9 @@ class JanelaEstabilidadeGlobal(QDialog):
                                      "cada grupo)"))
         self.combinacoes = self._tabela("tabelaCombinacoesVento", COLUNAS_COMB)
         col_t.addWidget(self.combinacoes, 3)
-        col_t.addWidget(self._titulo("Deslocamentos de serviço pelo vento (ELS, 13.3: 30 % do vento, inércia bruta; o "
-                                     "pior piso de cada caso)"))
-        self.deslocamentos = self._tabela("tabelaDeslocamentosEls", COLUNAS_DESL)
+        col_t.addWidget(self._titulo("Deslocamentos de serviço pelo vento (ELS, " + self._norma_dos_deslocamentos()
+                                     + ": 30 % do vento, inércia bruta; o pior piso de cada caso)"))
+        self.deslocamentos = self._tabela("tabelaDeslocamentosEls", self._colunas_dos_deslocamentos())
         col_t.addWidget(self.deslocamentos, 2)
         divisor.addWidget(tabelas)
 
@@ -299,6 +300,19 @@ class JanelaEstabilidadeGlobal(QDialog):
         t.header().setStretchLastSection(True)
         return t
 
+    def _limites(self):
+        d = self.relatorio.deslocamentos
+        return d[0].verificacao.limites if d else NBR_6118
+
+    def _norma_dos_deslocamentos(self) -> str:
+        limites = self._limites()
+        return "13.3" if limites == NBR_6118 else limites.norma
+
+    def _colunas_dos_deslocamentos(self) -> tuple[str, ...]:
+        limites = self._limites()                    # PRE.7: os do pré-moldado são outros
+        return tuple({"H/1700 (cm)": f"H/{limites.topo:.0f} (cm)", "hi/850 (cm)": f"hi/{limites.piso:.0f} (cm)"}.get(c, c)
+                     for c in COLUNAS_DESL)
+
     def _texto_resumo(self) -> str:
         r = self.relatorio
         if r.no_dimensionamento:
@@ -310,8 +324,9 @@ class JanelaEstabilidadeGlobal(QDialog):
         if r.maior_gama_z is not None:
             nome, gz = r.maior_gama_z
             maior = f" Maior γz de cálculo entre as combinações de ELU: <b>{_num(gz)}</b> ({nome})."
+        inteiro = " (γz inteiro acima de 1,20, NBR 9062, 5.1.2.12)" if any(c.multiplicador == "γz" for c in r.combinacoes) else ""
         return (f"Limite de nós fixos: γz ≤ {_num(r.limite_nos_fixos, 2)} (15.5.3). Majoração dos horizontais por "
-                f"0,95·γz até 1,3 (15.7.2).{maior}<br>{dim}.")
+                f"0,95·γz até 1,3 (15.7.2){inteiro}.{maior}<br>{dim}.")
 
     def _preencher(self, *_a) -> None:
         _rot, k, uf, um = UNIDADES[self.unidades.currentIndex()]

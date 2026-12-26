@@ -89,7 +89,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_trecho_rigido_fracao_h", "portico_trecho_rigido_h_maior", "portico_mulaxi", "portico_area_pilar_compatibilizacao", "portico_divisor_torcao_vigas",
                   "portico_secao_t", "portico_mesa_capa_nervurada", "portico_mesa_capa_minima",
                   "portico_mesa_meia_distancia", "portico_mesa_laje_com_desnivel", "portico_mesa_vao_eixo_efetivo", "portico_mesa_inferior", "portico_mesa_ponta_curta", "portico_apoio_em_viga_sob_pilar_nascendo", "portico_mesa_capa_fina_vi_retangular", "portico_mesa_nervurada_vi",
-                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "portico_vi_mesa_do_lance", "grelha_mesa_trelicada_retangular", "grelha_mesa_vi_na_flexao",
+                  "portico_mesa_menor_aba", "portico_mesa_ate_o_furo", "portico_vi_mesa_do_lance", "portico_vi_escadas", "grelha_mesa_trelicada_retangular", "grelha_mesa_vi_na_flexao",
                   "portico_diafragma_fator_iz", "portico_diafragma_mestre_escravo",
                   "inercia_vigas", "inercia_pilares", "grelha_folga_laje_viga", "portico_fator_modulo",
                   "portico_mola_base_horizontal", "portico_mola_base_torcao", "portico_mola_base_rotacao", "portico_p1_comprimento",
@@ -2047,6 +2047,9 @@ class _Gerador:
         if flexao is not None and any(abs(f[0] - x[0]) > pg.TOL for f, x in zip(flexao, abas)):
             # D-2363: a mesa da flexão da viga (`mesas_da_viga`) maior que a da rigidez, só nas dimensões
             dims += (("b_esq_flexao", flexao[0][0]), ("b_dir_flexao", flexao[1][0]))
+        if flexao is not None and any(f[0] > pg.TOL and abs(f[1] - x[1]) > pg.TOL for f, x in zip(flexao, abas)):
+            # D-3878: a espessura também, quando a da rigidez é a do lance da escada, mais fino que a laje do outro lado
+            dims += (("hf_esq_flexao", flexao[0][1]), ("hf_dir_flexao", flexao[1][1]))
         if so_alma:
             # D-2326b: a mesa fica nas dimensões (flexão da viga, `mesas_da_viga`) e a rigidez é a da alma b × h
             ident = ct.id_curto("S", "T_alma", *(ct.arred(x) for _n, x in dims))
@@ -2068,12 +2071,13 @@ class _Gerador:
                                                    tuple((n, ct.arred(x)) for n, x in dims))
         return ident, pr.zc, com_laje
 
-    def abas(self, pav, v, r, eixo, sa, sb, fundidas, k) -> list[tuple[float, float]]:
+    def abas(self, pav, v, r, eixo, sa, sb, fundidas, k, com_lance=True) -> list[tuple[float, float]]:
         """Largura e espessura da aba de cada lado (esquerda, direita do sentido do eixo), NBR 6118, item 14.6.2.2:
         b1 ≤ 0,1·a e ≤ 0,5·b2 (b2 = distância livre até a viga vizinha), b3 ≤ 0,1·a e ≤ b4 (balanço até o bordo
         livre); a = distância entre pontos de momento nulo, pelo vão ℓ entre os apoios da viga: ℓ (sem continuidade),
         0,75·ℓ (um apoio contínuo), 0,60·ℓ (dois), 2·ℓ (balanço). "Máxima": sem o limite de 0,1·a. "Fixa":
-        `mesa_largura` total, repartida entre os lados com laje. Hipóteses em DUVIDAS D-53."""
+        `mesa_largura` total, repartida entre os lados com laje. Hipóteses em DUVIDAS D-53. `com_lance`: o lado sem laje
+        leva a mesa do lance da escada (D-3878), que a flexão não usa."""
         from estructo.analitico import grelha as gr          # (import aqui: a grelha importa este módulo)
         # vão entre os apoios da própria viga (pilares e vigas em que ela se apoia); vértices e encontros em que outra
         # viga se apoia nesta não partem o vão (revisão do K.2b)
@@ -2148,7 +2152,7 @@ class _Gerador:
         furo_na_viga = False
         lados = []
         lajes_lados = []
-        do_lance = []                                       # D-3878: lados com a mesa do lance da escada, só na rigidez
+        do_lance = False                                    # D-3878: há lado com a mesa do lance da escada, só na rigidez
         so_flexao_vi, fina_vi = [], False                   # D-2985: lados com a mesa da capa só na flexão (Modelo VI)
         for n in ((-d[1], d[0]), (d[1], -d[0])):            # esquerda, direita
             ts = r.b / 2 + 0.01
@@ -2164,9 +2168,9 @@ class _Gerador:
             if achada is None and ate_o_furo:              # não há outra laje dentro do furo: o lado é o da laje furada
                 achada = no_furo
             if achada is None:
-                lance = self.lance_que_chega(pav, r, q, n, d, L)
+                lance = self.lance_que_chega(pav, r, q, n, d, L) if com_lance else None
                 if lance is not None:
-                    do_lance.append(len(lados))
+                    do_lance = True
                     lados.append((lance.s[1] - lance.s[0], False, lance.h, math.inf, math.inf))
                 else:
                     lados.append(None)
@@ -2357,12 +2361,17 @@ class _Gerador:
         # viga usa a mesa até 0,1·a, como o «BCs» do RELGER do TQS V26 (obra-padrão, Piso 2: V8 vão 1 0,88 = 0,15 +
         # 2·0,364 com bf 0,599 no .GRE; V5 vão 5 0,90; V1 vão 4 0,51; V4 vão 1 0,52. OBRA-4: vigas da torre ao lado
         # da PavPlus com BCs de 0,50 a 0,81 pelo vão, bf 0,425 fixo no .POR). Vai para `secao_da_barra` à parte
-        self._abas_flexao = [(0.0, 0.0) if i in do_lance else x for i, x in enumerate(flexao)]
+        self._abas_flexao = flexao
+        if do_lance:
+            # D-3878: a flexão é a da viga sem o lance, com a espessura e a largura só das lajes
+            so_alma, self._mesa_so_dimensionamento, self._abas_flexao = self._mesa_so_dimensionamento, False, None
+            so_lajes = self.abas(pav, v, r, eixo, sa, sb, fundidas, k, com_lance=False)
+            self._mesa_so_dimensionamento, self._abas_flexao = so_alma, self._abas_flexao or so_lajes
         return saida
 
     def lances_da_planta(self, pav) -> list:
         """Os lances que entram no pórtico do Modelo VI lançados nesta ocorrência da planta (D-3878); vazio com o critério em 0."""
-        if self._nivel or getattr(self.ed, "modelo_estrutural", "IV") != "VI" or self.p("portico_vi_mesa_do_lance") < 0.5:
+        if self._nivel or getattr(self.ed, "modelo_estrutural", "IV") != "VI" or min(self.p("portico_vi_mesa_do_lance"), self.p("portico_vi_escadas")) < 0.5:
             return []
         if self._lances is None:
             from estructo.analitico import escadas_no_portico as ep
@@ -2380,17 +2389,22 @@ class _Gerador:
         meio do trecho, de direção `d` e comprimento `L`. O lance que corre ao longo da viga não conta. Critério `portico_vi_mesa_do_lance`."""
         if abs(r.dfs) > pg.TOL:
             return None
-        encostados, soma = [], 0.0
+        encostados, trechos = [], []
         for p in self.lances_da_planta(pav):
             (ux, uy), (x, y) = p.u, q
             s, t = x * ux + y * uy, -x * uy + y * ux
             if (abs(n[0] * ux + n[1] * uy) < math.cos(math.radians(5.0)) or not p.s[0] <= s <= p.s[1]
                     or min(s - p.s[0], p.s[1] - s) > r.b):
                 continue
-            comum = min(p.t[1], t + L / 2) - max(p.t[0], t - L / 2)
-            if comum > pg.TOL:
+            # abscissa ao longo da viga, a mesma para os dois sentidos do lance
+            a, b = sorted((d[0] * -uy + d[1] * ux) * (w - t) for w in p.t)
+            a, b = max(a, -L / 2), min(b, L / 2)
+            if b - a > pg.TOL:
                 encostados.append(p)
-                soma += comum
+                trechos.append((a, b))
+        soma, fim = 0.0, -math.inf                          # a união: lances um sobre o outro contam uma vez
+        for a, b in sorted(trechos):
+            soma, fim = soma + max(0.0, b - max(a, fim)), max(fim, b)
         return min(encostados, key=lambda p: p.h) if soma > L / 2 else None
 
     def compatibiliza_e_morre(self, est) -> bool:

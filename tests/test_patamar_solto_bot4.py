@@ -182,6 +182,9 @@ def test_a_consistencia_aceita_o_patamar_sustentado_pelos_lances():
     _proj, ed, tipo = _caso()
     assert not cp.lajes_sem_apoio(ed, tipo)
     assert not [m for m in cp._ocorrencias(ed) if m.codigo == "C-03"]
+    # com um lance só o patamar fica pendurado na ponta dele, que gira na viga: segue sem apoio
+    tipo.escadas.pop(0)
+    assert cp.lajes_sem_apoio(ed, tipo) == ["L1"]
     tipo.escadas.clear()
     assert cp.lajes_sem_apoio(ed, tipo) == ["L1"]
     assert [m for m in cp._ocorrencias(ed) if m.codigo == "C-03"]         # a memória não guarda a resposta antiga

@@ -670,8 +670,8 @@ def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool =
             continue
         # D-2363: a mesa da flexão, quando maior que a da rigidez (meio vazio da nervurada só na grelha/pórtico)
         saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq_flexao", dims.get("b_esq", 0.0))),
-                      float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
-                      float(dims.get("hf_dir", 0.0))))
+                      float(dims.get("hf_esq_flexao", dims.get("hf_esq", 0.0))), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
+                      float(dims.get("hf_dir_flexao", dims.get("hf_dir", 0.0)))))
     saida.sort()
     if not any(m[2] > 0 or m[4] > 0 for m in saida):
         return ()

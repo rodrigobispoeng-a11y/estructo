@@ -2681,6 +2681,8 @@ def main(argv=None) -> int:
         print(linha)
     ests = [op[1:] for op in ops if op[0] == "estacas_radier" and op[1:3] not in m._lajes_falhas]
     erro = inserir_estacas(TQSBuild, nome, pasta_tqs, ests) if ests else None
+    if not args.processar and _escada().plantas_com_escada(dados):
+        print("AVISO: sem --processar, a escada inteira e os pisos auxiliares dela não entram no edifício (D-3871)")
     if args.processar and not erro:
         print("processando no TQS (lote)...")
         perfis, com_escada = _perfis(dados), _escada().plantas_com_escada(dados)

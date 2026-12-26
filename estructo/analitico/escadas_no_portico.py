@@ -161,9 +161,9 @@ def _linhas(a: float, b: float, e: float) -> list[float]:
 class _Apoios:
     """O que as pontas dos lances acham no pórtico: nós, vigas e lajes das grelhas que entraram nele."""
 
-    def __init__(self, m, grelhas, mapas, projeto=None, edificio=None) -> None:
+    def __init__(self, m, grelhas, mapas, projeto=None, edificio=None, criterio=None) -> None:
         self.m, self.mapas = m, mapas
-        self.projeto, self.edificio, self._pilares = projeto, edificio, None
+        self.projeto, self.edificio, self.criterio, self._pilares = projeto, edificio, criterio, None
         self.grelhas = {(pav, oc, nv): g for pav, oc, nv, g in grelhas}
         self._vigas: dict[tuple, list] = {}
 
@@ -184,12 +184,17 @@ class _Apoios:
 
     def lance_do_pilar(self, pilar, p: Peca) -> tuple[float, float]:
         """(L, Σ 1/L) dos lances do pilar na planta da peça, como nas molas da grelha (D-183): na planta repetida o pé-direito dos dois lados; nas
-        outras o lance de baixo, em dobro se o pilar segue acima dela."""
+        outras o lance de baixo, em dobro se o pilar segue acima dela. Na mais baixa, onde o pilar nasce, o lance fictício da grelha
+        (`grelha_lance_fundacao`), que a planta de fundação sem pé-direito também usa."""
         pav = next(x for x in self.edificio.pavimentos if x.id == p.planta)
+        cotas = {(i.pavimento_id, i.indice): i.cota for i in self.edificio.instancias()}
+        if cotas[(p.planta, p.ocorrencia)] <= min(cotas.values()) + TOL_NO or pav.pe_direito <= 0.0:
+            L = float(self.criterio("grelha_lance_fundacao"))
+            return L, 1.0 / L
         L = float(pav.pe_direito)
         if pav.repeticoes > 1:
             return L, 2.0 / L
-        cota = next(i.cota for i in self.edificio.instancias() if i.pavimento_id == p.planta and i.indice == p.ocorrencia)
+        cota = cotas[(p.planta, p.ocorrencia)]
         segue = any(pr.z1 > cota + TOL_NO for outro, prismas in self.pilares() if outro is pilar for pr in prismas)
         return L, (2.0 if segue else 1.0) / L
 
@@ -223,7 +228,7 @@ def incorporar(projeto, edificio, m, grelhas, mapas, criterio) -> dict:
     if criterio("portico_vi_escadas") < 0.5:
         return saida
     e = criterio("grelha_espacamento_macica")
-    apoios = _Apoios(m, grelhas, mapas, projeto, edificio)
+    apoios = _Apoios(m, grelhas, mapas, projeto, edificio, criterio)
     fora = defaultdict(list)
     nos: dict[tuple, str] = {}
     pes: dict[str, tuple] = {}

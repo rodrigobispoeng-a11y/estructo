@@ -8,6 +8,8 @@ estática do corpo livre da escada inteira cortada em x = 0.
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -270,7 +272,7 @@ def test_linha_que_entra_no_pilar_apoia_nele():
     assert len(ponta) == 1 and dict(ponta[0].modificadores)["ELU_vertical"][:3] == pytest.approx((0.1, 0.3 / 40.0, 0.3))
     k_n = 4.0 * (0.35 * 0.15 ** 3 / 12.0) * (1.0 / 3.0) / 4.0
     secao = next(x for x in com.secoes if x.id == ligadas[0].secao_id)
-    assert secao.j / (0.10 * 2.4 * k_n) == pytest.approx(1.0, abs=0.1)                       # × Eci do pilar / E da laje no pórtico (D-2628)
+    assert secao.j / (0.10 * 2.4 * k_n) == pytest.approx(1.04, abs=0.01)                       # × Eci do pilar / E da laje no pórtico (D-2628)
     assert not [b for b in sem.barras if b.origem and b.origem[0].motivo == "vi_laje_pilar_p1" and b.origem[0].elemento_id == "E1"]
     for caso in CASOS:
         assert _total(com, caso)[1] == pytest.approx(_total(sem, caso)[1], rel=1e-6)
@@ -312,3 +314,72 @@ def test_faixa_da_borda_so_na_planta_com_nervurada_ou_trelicada():
     for tipo_da_laje, tem in (("Maciça", False), ("Treliçada", True)):
         s = _lance_entre_lajes(1.9, mudar=lambda pisos: setattr(pisos[1].lajes[0], "tipo", tipo_da_laje))
         assert bool(_barras(s, "E1", ep.MOTIVO_BORDA)) == tem
+
+
+def _com_laje_do_outro_lado(tipo_da_laje="Maciça", fixa=0.0):
+    """O U com uma laje LX de 0,15 m do outro lado da V4 (x de −3 a 0), com viga e pilares próprios na ponta."""
+    def mudar(ed, tipo):
+        tipo.lajes.append(el.Laje("LX", id="LX", contorno=[(-3.0, 0.0), (0.0, 0.0), (0.0, 3.0), (-3.0, 3.0)], espessura=0.15, tipo=tipo_da_laje))
+        tipo.vigas.append(el.Viga("VX", id="VX", b=0.20, h=0.50, pontos=[(-3.0, 0.0), (-3.0, 3.0)]))
+        for nome, y in (("PX", 0.0), ("PY", 3.0)):
+            p = el.Pilar(nome, id=nome, x=-3.0, y=y, nasce_pavimento_id=ed.pavimentos[0].id, morre_pavimento_id=ed.pavimentos[0].id)
+            el.converter_pilar_antigo(ed, p)
+            el.sincronizar_lances(ed, p)
+            for lc in p.lances:
+                lc.b = lc.h = 0.20
+            ed.pilares.append(p)
+        if fixa:
+            v4 = next(v for v in tipo.vigas if v.id == "V4")
+            v4.mesa, v4.mesa_largura = "Fixa", fixa
+    return mudar
+
+
+@pytest.mark.parametrize("fixa, aba", ((0.0, 0.30), (0.80, 0.60)))
+def test_o_lance_nao_muda_a_mesa_da_flexao(fixa, aba):
+    """D-3878: V4 com a laje de 0,15 m de um lado e os lances de 0,10 m do outro. Na rigidez a espessura é a menor (0,10, D-1557) nos dois lados; na
+    flexão fica a mesa só da laje: 0,10 · a = 0,30, ou 0,80 − 0,20 = 0,60 na mesa fixa, com 0,15 m, como sem o lance."""
+    from estructo.vigas.processamento import mesas_da_viga
+
+    def flexao(s):
+        como_grelha = SimpleNamespace(secoes=s.secoes, barras=[replace(b, tipo="grelha_viga") for b in s.barras if b.tipo == "portico"])
+        return {(round(m[2] + m[4], 4), max(m[3] * (m[2] > 0), m[5] * (m[4] > 0))) for m in mesas_da_viga(como_grelha, "V4")}
+    com, sem = (_transferir(1, _com_laje_do_outro_lado(fixa=fixa), ("portico_vi_mesa_do_lance", k)) for k in (1, 0))
+    assert _secoes(com, "V4") == {(0.60, 0.10)} and _secoes(sem, "V4") == {(aba, 0.15)}
+    assert flexao(com) == flexao(sem) == {(aba, 0.15)}
+
+
+def test_lances_sobrepostos_contam_uma_vez_na_viga():
+    """D-3878: o E1 (1,20 m) e outro lance igual em planta, 0,70 m abaixo, cobrem 1,20 m dos 3,00 m da V4: menos de metade, sem mesa."""
+    def dois_iguais(ed, tipo):
+        tipo.escadas[1].pontos = [(4.0, 0.6), (0.0, 0.6)]
+    assert _secoes(_transferir(1, dois_iguais), "V4") == {(0.0, 0.0)}
+
+
+def test_sem_a_escada_no_portico_nao_ha_mesa_do_lance():
+    assert _secoes(_transferir(0), "V4") == {(0.0, 0.0)}
+
+
+@pytest.mark.parametrize("pe_direito", (0.0, 3.0))
+def test_lance_da_planta_mais_baixa_apoia_no_pilar_com_o_lance_ficticio(pe_direito):
+    """D-3874: lance lançado na Fundação, do nível dela ao Piso 1, encostado em P0 e P1 (0,80 × 0,30). A mola usa o lance fictício de 1,00 m da grelha na planta
+    mais baixa (D-183), com ou sem pé-direito: k_n = 4 · (0,35 · d³ / 12) · (1 / 1,00) / 4, d = 1,5 · 0,12 = 0,18. Antes o pé-direito zero derrubava o pórtico."""
+    ed = Edificio("F", "Residencial", modelo_estrutural="VI", pavimentos=[
+        Pavimento("Fundação", 0.0, pe_direito, "Fundação"), Pavimento("Piso 1", 3.0, 3.0, "Tipo"), Pavimento("Piso 2", 6.0, 3.0, "Cobertura")])
+    proj, (fund, _p1, topo) = Projeto(edificios=[ed]), ed.pavimentos
+    for i, (x, y) in enumerate(((0.0, 0.0), (4.0, 0.0), (0.0, 4.0), (4.0, 4.0))):
+        p = el.Pilar(f"P{i}", id=f"P{i}", x=x, y=y, nasce_pavimento_id=fund.id, morre_pavimento_id=topo.id)
+        el.sincronizar_lances(ed, p)
+        for lc in p.lances:
+            lc.b, lc.h = 0.80, 0.30
+        ed.pilares.append(p)
+    for q in ed.pavimentos:
+        for n, (a, b) in {"VA": ((0, 0), (0, 4)), "VB": ((4, 0), (4, 4)), "VC": ((0, 0), (4, 0)), "VD": ((0, 4), (4, 4))}.items():
+            q.vigas.append(el.Viga(n, id=n + q.nome, b=0.20, h=0.50, pontos=[a, b]))
+    fund.escadas.append(el.Escada("E1", id="E1", pontos=[(0.0, 0.75), (4.0, 0.75)], largura=1.20, espessura=0.12, espelho=3 / 17, piso=0.25,
+                                  desnivel_inicio=0.0, desnivel_fim=-3.0))
+    s = tr.transferir_edificio(proj, ed, cg.carregar_portico(proj, ed, portico.gerar(proj, ed)), isolar=False).portico
+    assert _barras(s, "E1")
+    secoes = {x.id: x for x in s.secoes}
+    molas = [secoes[b.secao_id].j for b in s.barras if b.origem and b.origem[0].elemento_id == "E1" and b.origem[0].motivo == "vi_laje_pilar_p1"]
+    k_n = 4.0 * (0.35 * 0.18 ** 3 / 12.0) * 1.0 / 4.0
+    assert molas and all(j / (0.10 * 2.4 * k_n) == pytest.approx(1.04, abs=0.01) for j in molas)       # × Eci do pilar / E da laje no pórtico (D-2628)

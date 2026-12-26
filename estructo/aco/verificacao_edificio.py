@@ -129,6 +129,7 @@ class _Peca:
     trechos: list[tuple[float, float]] = field(default_factory=list)
     livre: str = ""                         # pontas sem apoio: "i", "j", "ij" ou ""
     apoios: tuple[float, ...] = ()          # D-3731: abscissas (m) dos pilares por onde a barra passa
+    sem_pilar: str = ""                     # D-3731: as pontas "i" e "j" que não descansam num pilar nem num nó preso
     lances: tuple[tuple[str, int], ...] = ()
     lb: dict[int, float] = field(default_factory=dict)       # D-3509: trecho → Lb (m) de onde Cb = 1: a ponta livre e o que passa da peça
 
@@ -325,6 +326,7 @@ class _Pecas:
     def _comprimentos(self, p: _Peca, ident: str) -> None:
         if ident not in self.banzos_de_pilar:
             p.apoios = tuple(x for x, b in zip(p.x[1:-1], p.barras[1:]) if self._descansa(b.no_i, ident))
+            p.sem_pilar = "".join(q for q, no in (("i", p.barras[0].no_i), ("j", p.barras[-1].no_j)) if not self._descansa(no, ident))
         if p.tipo in BANZOS:
             self._do_banzo(p, ident)
             return
@@ -619,15 +621,21 @@ def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: floa
     for c in raras:
         total = sum(f * w[n] for n, f in c.parcelas)
         for a, b in zip(cortes, cortes[1:]):                                      # D-3731: cada vão entre os pilares por onde a barra passa
-            i, j = "i" in p.livre and a == 0.0, "j" in p.livre and b == p.L
-            L = (b - a) * (2.0 if i or j else 1.0)                                # Tabela B.1, nota a
             onde = np.flatnonzero((x > a - 1e-6) & (x < b + 1e-6))
             de_a, de_b = np.interp((a, b), x, total)
-            rel = np.abs(total[onde] - (de_a if j else de_b if i else de_a + (de_b - de_a) * (x[onde] - a) / (b - a))) * fator
-            k = int(rel.argmax())
-            if rel[k] > 1e-7:
-                pior.por(nome, rel[k] * 1e3, L / limite * 1e3, "mm", c.nome, f"vão/{L / rel[k]:.0f}, limite vão/{limite:.0f}", float(x[onde[k]]),
-                         "Tabela B.1")
+            corda = de_a + (de_b - de_a) * (x[onde] - a) / (b - a)
+            i, j = a == 0.0, b == p.L
+            # a ponta livre, em relação ao apoio; a que não está em pilar e recebe outra peça, das duas maneiras: a peça pode ser carga ou apoio
+            medidas = [(de_a, 2.0)] if j and "j" in p.livre else [(de_b, 2.0)] if i and "i" in p.livre else [(corda, 1.0)]
+            if p.apoios:
+                medidas += [(de, 2.0) for ponta, de, vale in (("i", de_b, i), ("j", de_a, j)) if vale and ponta in p.sem_pilar]
+            for reta, k_vao in medidas:
+                L = (b - a) * k_vao                                               # Tabela B.1, nota a: o dobro no balanço
+                rel = np.abs(total[onde] - reta) * fator
+                k = int(rel.argmax())
+                if rel[k] > 1e-7:
+                    pior.por(nome, rel[k] * 1e3, L / limite * 1e3, "mm", c.nome, f"vão/{L / rel[k]:.0f}, limite vão/{limite:.0f}", float(x[onde[k]]),
+                             "Tabela B.1")
 
 
 class Verificador:

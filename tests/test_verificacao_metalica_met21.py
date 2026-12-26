@@ -317,3 +317,18 @@ def test_flecha_dos_dois_balancos_a_mao(a, vao):
     ponta, meio = q * a * (3 * a ** 3 + 6 * a ** 2 * vao - vao ** 3) / (24 * ei), q * vao ** 2 * (5 * vao ** 2 - 24 * a ** 2) / (384 * ei)
     esperado = max((ponta, 2 * a), (meio, vao), key=lambda c: abs(c[0]) / c[1])                 # com 2 m vale o meio; com 1 e 3 m, a ponta
     assert v.solicitante == pytest.approx(1000 * abs(esperado[0]), rel=1e-3) and v.resistente == pytest.approx(1000 * esperado[1] / 350)
+
+
+@pytest.mark.parametrize("funcao", ["Viga de cobertura", "Barra", "Banzo"])
+@pytest.mark.parametrize("fim", [6.0, 9.0])
+def test_peca_ligada_na_ponta_nao_vira_apoio_do_balanco(funcao, fim):
+    """Beiral com uma peça na ponta: a ponta desce o mesmo que solta, e a flecha dela conta."""
+    vs = []
+    for com in (False, True):
+        p, e = _galpao()
+        b = _barra(e, (-3.0, 0.0, 2.0), (fim, 0.0, 2.0), funcao=funcao, carga_variavel=30.0)
+        if com:
+            for x in {-3.0, fim} - {6.0}:
+                _barra(e, (x, 0.0, 2.0), (x, 1.0, 2.0), carga_permanente=0.0)
+        vs.append(_flecha_de(_verificar(p, e), b))
+    assert vs[0].resistente == vs[1].resistente and vs[1].aproveitamento >= vs[0].aproveitamento > 1.0 * (funcao == "Barra")

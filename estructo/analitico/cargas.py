@@ -54,6 +54,7 @@ from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.elementos import LAJES_DE_PAINEIS
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = {"PP": "peso_proprio", "Permanente": "cargas_lancadas", "Variável": "cargas_lancadas"}
@@ -103,7 +104,8 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         partes, avisos = _partes_da_laje(geo, barras, [tuple(map(float, q)) for q in r.contorno],
                                          [[tuple(map(float, q)) for q in f] for f in r.furos if len(f) >= 3]
                                          + aberturas[laje.id], r.nome, laje.id,
-                                         _larguras_da_malha(projeto, edificio, snap, r, barras))
+                                         _larguras_da_malha(projeto, edificio, snap, r, barras),
+                                         direcoes=1 if r.tipo in LAJES_DE_PAINEIS else 2)
         diag += avisos
         uni_tqs = nervurada_uni_tqs(snap, r, barras)
         if uni_tqs:                                            # D-2550: PP e demais casos pela largura da seção
@@ -173,9 +175,11 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
                                             diag)                                                          # D-834
-    concentradas += adp.cargas_ate_o_eixo(                                                    # PRE.6b (D-2838)
-        snap, [(v, ocorrencia, [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == v.id])
-               for v in sorted(pav.vigas, key=ordem_estavel) if v.id in adp.barras_rigidas(snap)], cargas)
+    pecas = [(v, ocorrencia, [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == v.id])
+             for v in sorted(pav.vigas, key=ordem_estavel) if v.id in adp.barras_rigidas(snap)]
+    concentradas += adp.cargas_ate_o_eixo(snap, pecas, cargas)                                # PRE.6b (D-2838)
+    cargas, no_apoio = adp.peso_no_ponto_de_apoio(snap, pecas, cargas)                        # PRE.6j (D-2975)
+    concentradas += no_apoio
     if _tres_casas_tqs(projeto, edificio):              # VI.11z21 (D-2353): as cargas do FOR*M.GRE do TQS
         cargas = cargas_em_tres_casas_tf(cargas)
     carregada = _com_cargas(snap, cargas, diag, "grelha", concentradas, usuario=_casos_do_usuario(projeto, edificio))
@@ -823,9 +827,12 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
     from estructo.analitico.empuxo_carga import cargas_de_empuxo
     empuxos = cargas_de_empuxo(edificio, snap, diag)                                              # EMP.2 (D-2274)
     momentos += empuxos
-    if any(o.motivo == adp.MOTIVO_APOIO_DA_PECA for o in snap.offsets):                          # PRE.6b (D-2838)
+    if adp.barras_rigidas(snap) or any(o.motivo == adp.MOTIVO_APOIO_DA_PECA for o in snap.offsets):      # PRE.6b (D-2838)
         por_id = {v.id: v for p in edificio.pavimentos for v in p.vigas}
-        momentos += adp.cargas_ate_o_eixo(snap, [(por_id[i], k, bs) for (i, k), bs in vigas.items() if i in por_id], cargas)
+        pecas = [(por_id[i], k, bs) for (i, k), bs in vigas.items() if i in por_id]
+        momentos += adp.cargas_ate_o_eixo(snap, pecas, cargas)
+        cargas, no_apoio = adp.peso_no_ponto_de_apoio(snap, pecas, cargas)                       # PRE.6j (D-2975)
+        momentos += no_apoio
     cargas += escada
     if any(p.lajes or getattr(p, "escadas", None) for p in edificio.pavimentos):
         diag.append(ct.Diagnostico("aviso", "K4-LAJES-PORTICO", "as cargas das lajes e das escadas chegam ao pórtico "
@@ -2861,8 +2868,8 @@ def _cargas_da_malha_que_sobra_tqs(geo, partes, larguras, secoes, barras, area, 
     return [(i, vig[i] * f if i in vig else ret[i] * r) for i, _f in partes]
 
 
-def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict[str, float] | None = None):
-    """(barra, fração) da laje: área tributária (largura × comprimento / 2) corrigida pelo fator linear que preserva a
+def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict[str, float] | None = None, direcoes: int = 2):
+    """(barra, fração) da laje: área tributária (largura × comprimento / 2, ou inteira na malha de uma direção só) corrigida pelo fator linear que preserva a
     área e os momentos estáticos da laje (D-59). Com `larguras` (D-2324, a do TQS): o peso de cada barra é a largura da
     malha × comprimento / 2 e um fator único por laje fecha a área (FOR*.GRE do TQS V26: q = p·b/2·A/Σ(b·L/2), o mesmo
     em toda a laje)."""
@@ -2880,7 +2887,7 @@ def _partes_da_laje(geo, barras, contorno, vazios, nome, laje_id, larguras: dict
     for b in sorted(barras, key=lambda b: geo.ordem(b.id)):         # A2: a soma pela geometria, não pelo id
         (xa, ya, _), (xb, yb, _), comp = geo.trecho(b.id)
         largura = larguras[b.id] if larguras is not None else b.largura_tributaria
-        pesos.append((b.id, largura * comp / 2, (xa + xb) / 2 - gx, (ya + yb) / 2 - gy))
+        pesos.append((b.id, largura * comp / direcoes, (xa + xb) / 2 - gx, (ya + yb) / 2 - gy))
     if larguras is not None:                             # D-2324: fator único da laje, como o TQS
         soma = sum(w for _i, w, _x, _y in pesos)
         return [(i, w / soma) for i, w, _x, _y in sorted(pesos)], avisos
@@ -3279,7 +3286,7 @@ def _com_cargas(snap, cargas, diag, conjunto, concentradas=(), superficie=(), us
                 excepcionais=(), nodais=(), empuxos=()) -> ct.AnalysisSnapshot:
     from estructo.analitico import empuxo_muro as em
     # PRE.6a (ADR-0022): o peso próprio (peça, laje e capa) entra antes da solidarização das vigas pré-moldadas
-    articula = any(b.rotula_caso_i or b.rotula_caso_j for b in snap.barras)
+    articula = any(b.rotula_caso_i or b.rotula_caso_j or b.liberacoes_caso_i or b.liberacoes_caso_j for b in snap.barras)
     casos = tuple(ct.CasoAnalise(c, conjunto, "do somatório por pavimento (K.4a/K.4b)", articulado=articula and c == "PP")
                   for c in som.CASOS)
     casos += tuple(ct.CasoAnalise(nome, conjunto, "caso do usuário (D-469)", tipo, p)        # D-469, em uso

@@ -211,6 +211,28 @@ def test_trelica_calcula_e_o_clique_acha_a_barra(calc):
     assert {calc.parafusos.item(i, 0).text() for i in range(4)} == {"D1-1", "D1-2", "D2-1", "D2-2"} and "D-3057" in calc.nota.text()
 
 
+def test_banzo_parafusado_troca_os_perfis_e_os_campos(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.elemento.setValue(calc.elemento.maximum())
+    calc.pilar.setCurrentText("W 200 × 46,1")
+    calc.banzo.setCurrentIndex(calc.banzo.findData("L"))
+    p, visivel = calc.dados(), lambda s, w: calc.secoes[s].layout_conteudo.itemAt(0).layout().isRowVisible(w)
+    assert (p.pilar.nome, p.pilar.secao.forma, p.gabarito_banzo, p.n_banzo) == ("Banzo", "L", 40.0, 3) and calc.pilar.findText("W 250 × 73,0") < 0
+    assert cj.SOLDAS not in calc._itens and not visivel(cj.CHAPA, calc.altura_chapa) and visivel(cj.PARAFUSOS, calc.n_banzo)
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.escolher(vl.PERFIS, "Banzo aba livre, esq.")
+    assert calc.item == cj.PILAR
+    calc.casos.item(0, 1).setText("3")
+    assert calc.calcular(), calc.erro.text()
+    assert "Força mínima: D1 com 3,00 tf abaixo dos 4,59 tf (45 kN)" in calc.nota.text() and "D2 com" not in calc.nota.text() and "D-3233" in calc.nota.text()
+    assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.soldas))
+    calc.banzo.setCurrentIndex(calc.banzo.findData("U"))
+    assert calc.dados().pilar.secao.forma == "U" and calc.atualizar_previa(), calc.erro.text()
+    _tipo(calc, lt.TOPO)
+    assert calc.pilar.currentText() == "W 200 × 46,1" and calc.dados().pilar.nome == "Pilar" and calc.atualizar_previa(), calc.erro.text()
+    assert calc.abas.isTabVisible(calc.abas.indexOf(calc.soldas)) and not visivel(cj.PARAFUSOS, calc.n_banzo) and not visivel(cj.PILAR, calc.banzo)
+
+
 def test_furos_repetidos_dizem_a_causa(calc):
     calc.alturas.setText("30; 30")
     assert not calc.atualizar_previa() and "furos" in calc.erro.text()
@@ -352,3 +374,71 @@ def test_animacao_vai_de_zero_a_carga_que_a_ligacao_leva(calc, tmp_path):
 def test_trelica_nao_tem_vao_nem_rigidez(calc):
     _tipo(calc, lt.TRELICA)
     assert not calc.abas.isTabVisible(calc.abas.indexOf(calc.pagina_rigidez)) and calc.vao.isHidden()
+
+
+def test_detalhe_em_dxf_so_do_resultado_em_dia(calc, tmp_path, monkeypatch):
+    """MET.13b: sem Calcular, ou com uma entrada mudada depois, o botão recusa; com o resultado, grava a ligação calculada."""
+    import ezdxf
+    recados = []
+    monkeypatch.setattr(calc.exportador, "_aviso", recados.append)
+    assert not calc.exportador.botao_dxf.isHidden()
+    assert calc.exportador.exportar_dxf(str(tmp_path / "a.dxf")) is None and len(recados) == 1
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    calc.nome.setText("LM-07")
+    assert calc.calcular(), calc.erro.text()
+    (arquivo,) = calc.exportador.exportar_dxf(str(tmp_path / "a.dxf"))
+    escrito = [e.dxf.text for e in ezdxf.readfile(arquivo).modelspace().query("TEXT")]
+    assert "LM-07" in escrito and any("W 310 x 38,7" in t for t in escrito) and any(t.startswith("Chapa simples CH") for t in escrito)
+    calc.nome.setText("LM-08")
+    calc.t_chapa.setValue(calc.t_chapa.value() + 3)
+    assert calc.exportador.exportar_dxf(str(tmp_path / "b.dxf")) is None and len(recados) == 2 and not (tmp_path / "b.dxf").exists()
+
+
+def _apoio(calc, apoio: str) -> None:
+    calc.apoio.setCurrentIndex(calc.apoio.findData(apoio))
+
+
+def test_apoio_muda_o_perfil_a_arvore_e_o_recorte(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    assert [calc.apoio.itemData(i) for i in range(calc.apoio.count())] == [lt.MESA, lt.ALMA, lt.VIGA]
+    pilar = calc.pilar.currentText()
+    _apoio(calc, lt.VIGA)
+    assert calc.pilar.currentText() == cj.PERFIL_DE_APOIO and cj.RECORTE in calc._itens and cj.ENRIJECEDORES not in calc._itens
+    p = calc.dados()
+    assert (p.apoio, p.pilar.nome, p.recorte_cima, p.recorte_comprimento) == (lt.VIGA, "Viga de apoio", 25.0, 100.0)
+    assert calc.atualizar_previa(), calc.erro.text()
+    calc.desnivel.setValue(60)
+    assert calc.dados().desnivel == 60 and calc.dados().recorte_cima == 0
+    _tipo(calc, lt.TOPO)                                                                    # este não se faz na alma de outra viga: volta ao pilar
+    assert calc.apoio.findData(lt.VIGA) < 0 and calc.pilar.currentText() == pilar and cj.RECORTE not in calc._itens
+    p = calc.dados()
+    assert (p.apoio, p.desnivel, p.recorte_cima, p.recorte_comprimento, p.dentro, p.chapa_z) == (lt.MESA, 0.0, 0.0, 0.0, False, 0.0)
+
+
+def test_viga_que_entra_entre_as_mesas_encurta_a_chapa(calc):
+    _tipo(calc, lt.CHAPA_SIMPLES)
+    assert not calc.dentro.isVisibleTo(calc)
+    _apoio(calc, lt.ALMA)
+    comprida = calc.dados().largura_chapa
+    calc.dentro.setChecked(True)
+    p = calc.dados()
+    assert p.dentro and p.largura_chapa < comprida - 100 and calc.atualizar_previa()
+
+
+def test_barra_de_uma_peca_ou_de_u(calc):
+    _tipo(calc, lt.TRELICA)
+    calc.barras.cellWidget(0, 4).setCurrentText("1 U")
+    d = calc.dados().diagonais[0]
+    assert (d.pecas, d.barra.secao.nome, calc.barras.item(0, 1).text()) == (1, cj.PERFIL_DA_BARRA["U"], cj.PERFIL_DA_BARRA["U"])
+    while calc.barras.rowCount() > 1:
+        calc.barras.setCurrentCell(calc.barras.rowCount() - 1, 0)
+        calc.tirar_barra()
+    calc.acrescentar_barra()                                                                # a nova copia a última
+    assert calc.barras.item(1, 4).text() == "1 U"
+    calc.barras.item(1, 2).setText("-45")
+    calc.sugerir()
+    assert calc.atualizar_previa(), calc.erro.text()
+    assert calc.calcular(), calc.erro.text()
+    calc.abas.setCurrentWidget(calc.parafusos)
+    calc._lados_do_memorial()
+    assert "D-3235" in calc.nota.text()

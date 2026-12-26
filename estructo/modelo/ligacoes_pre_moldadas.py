@@ -10,6 +10,9 @@ Onde a peça passa inteira sobre o apoio não há ligação: a viga é contínua
 
 PRE.6b (D-2837 a D-2839): a peça assenta fora do eixo do apoio, no consolo, na aba ou em metade do topo. A ligação traz o ponto
 de apoio (`APOIO`), e a análise vai do eixo até ele por barra rígida, em todas as cargas: o pilar recebe R·e, e a viga de apoio, torção.
+
+PRE.6j (D-2975): a viga solidarizada com o pilar (`ATE_O_PILAR`) só assenta no consolo no peso próprio. Nas cargas que vêm depois, o vão
+dela vai até o eixo do pilar, e a ligação fica nele. O critério `pre_moldados_solidarizada_no_consolo` ligado volta ao consolo.
 """
 from __future__ import annotations
 
@@ -21,6 +24,7 @@ from estructo.modelo.elementos import NA_MONTAGEM, PELA_CAPA, SOLTA
 
 ROTULA_NO_PESO = "rotula_no_peso"       # chave da ligação que gira livre só no caso do peso próprio
 APOIO = "apoio"                         # chave: abscissa (m) do ponto em que a peça assenta; None = no eixo, como a moldada no local
+ATE_O_PILAR = "ate_o_pilar"             # chave: a viga assenta no consolo do pilar só no peso próprio; solidarizada, vai até o eixo dele
 VIGA_DE_APOIO = "viga_de_apoio"         # chave: id da viga que recebe a peça fora do eixo e por isso torce
 PILAR_DO_APOIO = "pilar_do_apoio"       # chave: nome do pilar que recebe a peça, ou vazio (a ligação da NBR 9062, 5.1.2.10, é com ele)
 GIRO = "giro"                           # chave: abscissa (m) do ponto de apoio, também na viga inclinada; None sem consolo na face
@@ -111,6 +115,7 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
     if not lista:
         return {}
     vertical, lateral = (pc._criterio(f"pre_moldados_{c}", edificio, criterios) for c in ("engaste_vigas", "engaste_lateral_vigas"))
+    no_consolo = bool(pc._criterio("pre_moldados_solidarizada_no_consolo", edificio, criterios))
     vigas = {v.nome: v.id for p in edificio.pavimentos if p.id == pavimento_id for v in p.vigas}
     das_vigas: dict[str, list[PecaApoiada]] = {}
     for x in lista:
@@ -132,8 +137,11 @@ def ligacoes(edificio, pavimento_id: str, ocorrencia: int, criterios=()) -> dict
                 face = max(s, ponta.apoio.s1) if lado == "inicio" else min(s, ponta.apoio.s0)
                 assenta = None if entrada.inclinacao else giro
                 seguinte = (x.meio[0] if lado == "inicio" else x.meio[-1]).centro * no_plano if x.meio else None
-                na_viga = ponta.apoio.tipo != PILAR and assenta is not None and abs(assenta - s) > JUNTO
-                achadas.append((s * no_plano, face * no_plano, lado, balanco, {APOIO: assenta, VIGA_DE_APOIO:
+                fora_do_eixo = assenta is not None and abs(assenta - s) > JUNTO
+                na_viga = ponta.apoio.tipo != PILAR and fora_do_eixo
+                ate_o_pilar = (ponta.apoio.tipo == PILAR and fora_do_eixo and ponta.na_face and not ponta.na_aba and not no_consolo
+                               and solidarizada(viga))
+                achadas.append((s * no_plano, face * no_plano, lado, balanco, {APOIO: assenta, ATE_O_PILAR: ate_o_pilar, VIGA_DE_APOIO:
                                 vigas.get(ponta.apoio.nome, "") if na_viga else "", PILAR_DO_APOIO:
                                 ponta.apoio.nome if ponta.apoio.tipo == PILAR else "",
                                 GIRO: None if giro is None else giro * no_plano, NO_MEIO: seguinte}))

@@ -66,6 +66,7 @@ class ParametrosViga:
     # VI.11c2u (D-2429): resistências como o TQS, que guarda fck e fyk em kgf/cm² (300 e 5000) e os converte com
     # g = 9,80665 (29,42 e 490,3 MPa); só no cálculo (`dimensionar_viga`), o detalhe segue com os valores nominais
     materiais_kgf_tqs: bool = False
+    mesa_inf: tuple[float, float] | None = None  # D-3153: m, (largura, espessura) da mesa de baixo da seção em cálculo (viga invertida)
     largura_d: float = 0.0            # PRE.6d (D-2923): m, largura da face da peça para o arranjo das barras; 0 = bw
     crit: pm.Criterios = pm.PADRAO
     # V.6c3c: barras dobradas da cortante junto aos apoios (D47 do VigaCalc; opção, desligada como no VigaCalc)
@@ -1016,8 +1017,8 @@ def _phi_estribo_da_secao(entrada: VigaEntrada, s: float, v_lado, phi_t_vao: dic
 def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
                        ponto_l12: bool = False) -> dict[str, list[tuple[str, float, float]]]:
     """VI.11s (D-2313): por apoio (nome), os negativos de cada lado: (rótulo, s, Md) no eixo efetivo do lado
-    (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão daquele lado), como o M[-] do RELGER do TQS. Apoio junto a balanço
-    fica de fora (segue o maior entre as faces). Só os lados com Md < 0.
+    (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão daquele lado), como o M[-] do RELGER do TQS, também
+    junto a balanço (D-3375). Só os lados com Md < 0.
 
     `ponto_l12` (VI.11c2o, D-2423): o lado fica com o maior negativo entre o eixo efetivo e o ponto a L/12 dele (o 2º
     dos 13 pontos da VGESFS, L entre os eixos efetivos do vão), como o RELGER do TQS no «Diagrama M[-] não usual»
@@ -1041,13 +1042,11 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
         for apoio, nome_lado in ((v.apoio_esq, "dir."), (v.apoio_dir, "esq.")):
             if apoio is None:
                 continue
-            if _junto_a_balanco(entrada, apoio):
-                continue
             sp = ini if nome_lado == "dir." else fim
             # VI.11v (D-2316): eixo efetivo no centro do apoio (t/2 ≤ 0,3·h), onde o pórtico tem o salto do momento do
             # pilar: cada lado lê o seu limite (TQS, obra-padrão Piso 2, V5 no P7: −3,655 × −5,384 tf·m)
             md = _interp_x(xs, ms, sp, "dir" if nome_lado == "dir." else "esq")
-            if ponto_l12 and fim - ini > TOL:
+            if ponto_l12 and fim - ini > TOL and not v.balanco:
                 s12 = ini + (fim - ini) / 12.0 if nome_lado == "dir." else fim - (fim - ini) / 12.0
                 md12 = _interp_x(xs, ms, s12)
                 if md12 < md:
@@ -1296,11 +1295,26 @@ def _secoes_da_compatibilizacao(entrada: VigaEntrada, secoes: list, por_lado: bo
     novas = [(f"Vão {v.indice}", 0.5 * (v.s0 + v.s1), MD_SIMBOLICO, None, False) for v in _vaos(entrada) if not v.balanco]
     for a in dict.fromkeys(entrada.apoios):
         novas.append((f"Apoio {a.nome}", 0.5 * (a.s0 + a.s1), -MD_SIMBOLICO, a, False))
-        if por_lado and not _junto_a_balanco(entrada, a):
+        if por_lado:
             novas += [(f"Apoio {a.nome} ({lado})", 0.5 * (a.s0 + a.s1), -MD_SIMBOLICO, a, True)
                       for lado, tem in (("dir.", any(v.apoio_esq is a for v in entrada.vaos)),
                                         ("esq.", any(v.apoio_dir is a for v in entrada.vaos))) if tem]
     return [x for x in novas if x[0] not in feitas]
+
+
+def _barras_do_balanco(entrada: VigaEntrada, lados: list) -> list:
+    """D-3153 e D-3375: o lado do vão junto de um balanço fica pelo menos com a As do balanço, porque as barras de cima do balanço entram no
+    vão (viga invertida com 7,70 cm² dos dois lados no TQS)."""
+    por_rotulo = {x.rotulo: x for x in lados}
+    for a in dict.fromkeys(entrada.apoios):
+        esq, dir_ = (next((v for v in _vaos(entrada) if p(v) is a), None) for p in (lambda v: v.apoio_dir, lambda v: v.apoio_esq))
+        if esq is None or dir_ is None or esq.balanco == dir_.balanco:
+            continue
+        do_balanco, do_vao = (("esq.", "dir.") if esq.balanco else ("dir.", "esq."))
+        b, v = por_rotulo.get(f"Apoio {a.nome} ({do_balanco})"), por_rotulo.get(f"Apoio {a.nome} ({do_vao})")
+        if b is not None and v is not None and b.resultado.as_adotada > v.resultado.as_adotada:
+            por_rotulo[v.rotulo] = replace(v, resultado=b.resultado)
+    return [por_rotulo[x.rotulo] for x in lados]
 
 
 MD_SIMBOLICO = 1e-3                             # kN·m: D-3152, só para a seção existir; a armadura é a mínima
@@ -1310,16 +1324,17 @@ AVISO_NEGATIVO_T = "Momento negativo: a mesa fica tracionada"
 
 def ligacao_mesa_alma(r: fx.ResultadoFlexao, aba: float, vsd: float, fywk: float,
                       crit) -> ct.LigacaoMesaAlma | None:
-    """18.3.7 (D-1530, VT.1): o plano aba-alma da maior aba (`aba`, cm) da seção T comprimida em cima, com a
+    """18.3.7 (D-1530, VT.1): o plano aba-alma da maior aba (`aba`, cm) da seção T comprimida em cima (no negativo, a de baixo, D-3153), com a
     resultante de compressão do ELU do dimensionamento: Fc = Rc + As′·σs′ e z = Md/Fc (Md = Fc·z no equilíbrio).
     A parcela da aba é a do concreto nela: com o bloco na mesa, Rc·b_aba/bf; com o bloco na alma, Rc,abas·b_aba/(bf −
     bw). Mesma conta da calculadora de viga (`calculadora._ligacao`), sem a hipótese das abas iguais."""
     sec, blk = r.sec, r.bloco
-    if not r.positivo or sec.tipo != pm.SECAO_T or r.md <= 0 or blk.rc <= 0 or aba <= 0 or vsd <= 0:
+    b_mesa, h_mesa = (sec.bf, sec.hf) if r.positivo else (sec.bi, sec.hi)
+    if h_mesa <= 0 or b_mesa <= sec.bw or r.md <= 0 or blk.rc <= 0 or aba <= 0 or vsd <= 0:
         return None
     fc = blk.rc + r.as_comp * r.sigma_s_comp
-    fc_aba = blk.r_abas * aba / (sec.bf - sec.bw) if blk.na_alma else blk.rc * aba / sec.bf
-    return ct.ligacao_mesa_alma(vsd, r.md, fc, fc_aba, aba, sec.bf, sec.hf, not blk.na_alma, r.conc, fywk, crit)
+    fc_aba = blk.r_abas * aba / (b_mesa - sec.bw) if blk.na_alma else blk.rc * aba / b_mesa
+    return ct.ligacao_mesa_alma(vsd, r.md, fc, fc_aba, aba, b_mesa, h_mesa, not blk.na_alma, r.conc, fywk, crit)
 
 
 def ygs_do_vao(env: Envoltoria, v, par: ParametrosViga, bw: float, h: float, a_l: float, n: int) -> list[float]:
@@ -1581,7 +1596,7 @@ def _flexao_pelo_arranjo(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
     if r.d_linha / 100.0 >= piso - 1e-9:                # d′ do resultado em cm
         return r
     try:
-        return fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+        return fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim, inf=par.mesa_inf,
                                  d_linha_comp=_d_comprimida(dl, piso, par))
     except (ValueError, ArithmeticError):
         return r
@@ -1621,7 +1636,7 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
         piso = max(piso, par.cobrimento + max(par.phi_estribo, ESTRIBO_MINIMO_CG_TQS) / 1000.0 + par.cg_minimo_d)
     piso = min(piso, 0.5 * h)
     try:
-        base = fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+        base = fx.dimensionar_md(bw, h, piso, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim, inf=par.mesa_inf,
                                  d_linha_comp=_d_comprimida(dl, piso, par))
     except (ValueError, ArithmeticError):
         return None
@@ -1653,7 +1668,7 @@ def _escolha_direta(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, lim):
                             ADICIONAL_SUPERIOR_TQS) / 100.0
         d_l = min(max(cg, piso), 0.5 * h)
         try:
-            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim, inf=par.mesa_inf,
                                   d_linha_comp=_d_comprimida(dl, d_l, par))
         except (ValueError, ArithmeticError):
             return None
@@ -1687,7 +1702,7 @@ def comprimida_na_conta_do_vao(bw, h, dl, md, par: ParametrosViga, bf, hf, crit,
     xd = XD_LIMITE_CONTA_VAO_TQS if lim is None else min(lim, XD_LIMITE_CONTA_VAO_TQS)
     while True:
         try:
-            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=xd,
+            r = fx.dimensionar_md(bw, h, d_l, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=xd, inf=par.mesa_inf,
                                   d_linha_comp=_d_comprimida_da_bitola(PHI_COMPRIMIDA_TQS, par))
         except (ValueError, ArithmeticError):
             return None
@@ -1712,7 +1727,7 @@ def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, li
     """D-2311: o laço do d′ pelo CG do arranjo (ver `_flexao_pelo_arranjo`); com `piso`, o d′ (m) parte
     dele e não desce dele (D-2495)."""
     d_min = max(dl, piso) if par.bitolas_d else dl
-    r = fx.dimensionar_md(bw, h, d_min, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+    r = fx.dimensionar_md(bw, h, d_min, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim, inf=par.mesa_inf,
                           d_linha_comp=_d_comprimida(dl, d_min, par))
     if not par.bitolas_d:
         return r
@@ -1731,7 +1746,7 @@ def _flexao_pelo_arranjo_cg(bw, h, dl, md, par: ParametrosViga, bf, hf, crit, li
         vistos.add(round(novo, 6))
         atual = novo
         try:
-            r = fx.dimensionar_md(bw, h, atual, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim,
+            r = fx.dimensionar_md(bw, h, atual, par.fck, md, par.fyk, bf=bf, hf=hf, crit=crit, xd_lim=lim, inf=par.mesa_inf,
                                   d_linha_comp=_d_comprimida(dl, atual, par))
         except (ValueError, ArithmeticError):
             return base
@@ -1891,10 +1906,12 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         for rotulo, s, md, apoio in secoes:
             ls = por_lado.get(apoio.nome) if apoio is not None else None
             if apoio is None or rotulo != f"Apoio {apoio.nome}" or not ls:
-                # sem lado com negativo no eixo efetivo (ou junto a balanço): fica o maior entre as faces (a favor)
+                # sem lado com negativo no eixo efetivo: fica o maior entre as faces (a favor)
                 novas.append((rotulo, s, md, apoio, False))
                 continue
             rot_m, s_m, md_m = min(ls, key=lambda x: x[2])
+            if _junto_a_balanco(entrada, apoio):                          # D-3153: o apoio segue o maior entre as faces
+                s_m, md_m = s, md
             novas.append((rotulo, s_m, md_m, apoio, False))
             novas += [(r, sl, ml, apoio, True) for r, sl, ml in ls]
         secoes = novas
@@ -1902,11 +1919,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         secoes = [(*x, False) for x in secoes]
     if par.compatibilizacao:
         secoes += _secoes_da_compatibilizacao(entrada, secoes, par.negativo_por_lado)
-    def _preparar(rotulo, s, apoio, do_lado):
+    def _preparar(rotulo, s, apoio, do_lado, vizinho=None):
         lim = xd_lim if apoio is not None and xd_lim is not None and redistribuivel(entrada, apoio) else None
         bw, h = secao_flexao(entrada, s, apoio)                          # D-411: seção do trecho
         mesa = mesa_flexao(entrada, s, apoio)                            # VT.1 (D-1631): seção T
-        v_lado = _vao_do_lado(entrada, apoio, rotulo) if do_lado else None
+        v_lado = vizinho or (_vao_do_lado(entrada, apoio, rotulo) if do_lado else None)
         if v_lado is not None:
             # VI.11t (D-2314): cada lado com a seção e a T do próprio vão, como o RELGER do TQS (BCs e Asmn,sup da
             # ponta do vão; Cobertura da obra-padrão, V1 no P2: lado do vão 1 BCs = 51 e As = 2,24 cm², lado do vão 2
@@ -1924,13 +1941,17 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
                 mesa = entrada.mesa_apoio_extremo(apoio, a_neg) or mesa
         if mesa is not None and not 0.0 < mesa[1] < h:
             mesa = None
+        # D-3153: a mesa de baixo do vão da seção, comprimida no negativo; nos dois sinais, entra no W0 da mínima
+        inf = entrada.mesa_inf_vao(v_lado or entrada.vao_em(s)) if entrada.mesas_inf else None
+        if inf is not None and inf[1] + (mesa[1] if mesa is not None else 0.0) >= h:
+            inf = None
         bw = entrada.alma(bw)
         bf, hf = (bw + mesa[0], mesa[1]) if mesa is not None else (None, None)
-        par_d = par
+        par_d = par if inf is None else replace(par, mesa_inf=(bw + inf[0], inf[1]))
         if phi_t_vao:                                                    # VI.11y (D-2320)
             phi_t = _phi_estribo_da_secao(entrada, s, v_lado, phi_t_vao)
             if phi_t is not None and abs(phi_t - par.phi_estribo) > 1e-9:
-                par_d = replace(par, phi_estribo=phi_t)
+                par_d = replace(par_d, phi_estribo=phi_t)
         return bw, h, bf, hf, mesa, par_d, lim
 
     def _da_peca(par_d, md, mesa):
@@ -1969,19 +1990,29 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
             if len(phis) == len(xs):
                 bitola_apoio[chave] = max(phis)
 
-    for rotulo, s, md, apoio, do_lado in secoes:
-        bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, do_lado)
+    def _calcular(rotulo, s, md, apoio, do_lado, vizinho=None):
+        bw, h, bf, hf, mesa, par_d, lim = _preparar(rotulo, s, apoio, do_lado, vizinho)
         par_d = _da_peca(par_d, md, mesa)
         if md < 0.0 and apoio is not None and id(apoio) in bitola_apoio:
             par_d = replace(par_d, bitola_d=bitola_apoio[id(apoio)])
-        r = _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
+        return vizinho, bw, h, bf, hf, mesa, par_d, lim, _flexao_pelo_arranjo(bw, h, dl, md, par_d, bf, hf, crit, lim)
+
+    for rotulo, s, md, apoio, do_lado in secoes:
+        # D-3153: na viga invertida, o apoio é calculado com a seção de cada vão vizinho, e fica a maior As
+        vizinhos = [v for v in _vaos(entrada) if v.apoio_esq is apoio or v.apoio_dir is apoio] \
+            if entrada.mesas_inf and md < 0.0 and apoio is not None and not do_lado else []
+        v_sec, bw, h, bf, hf, mesa, par_d, lim, r = max((_calcular(rotulo, s, md, apoio, do_lado, v) for v in vizinhos or [None]),
+                                                 key=lambda x: x[-1].as_adotada + x[-1].as_comp)
         lig = None
-        if mesa is not None and md > 0:                                  # 18.3.7 (D-1530): a maior cortante do vão
-            v = next((v for v in entrada.vaos if v.s0 - 1e-9 <= s <= v.s1 + 1e-9), None) or min(
+        comprimida = mesa
+        if md < 0:                                                       # D-3153: no negativo, a de baixo
+            comprimida = entrada.mesa_inf_vao(v_sec or entrada.vao_em(s)) if r.sec.abas_inf > 0 else None
+        if comprimida is not None and not do_lado:                                  # 18.3.7 (D-1530): a maior cortante do vão
+            v = v_sec or next((v for v in entrada.vaos if v.s0 - 1e-9 <= s <= v.s1 + 1e-9), None) or min(
                 entrada.vaos, key=lambda w: min(abs(s - w.s0), abs(s - w.s1)))
             vsd = max(abs(extremo(env.x, env.v_max, v.s0, v.s1, maior=True)[1]),
                       abs(extremo(env.x, env.v_min, v.s0, v.s1, maior=False)[1]))
-            lig = ligacao_mesa_alma(r, mesa[2] * CM, vsd, par.fywk, crit)
+            lig = ligacao_mesa_alma(r, comprimida[2] * CM, vsd, par.fywk, crit)
             if lig is not None and not lig.ok:
                 avisos.append(f"{rotulo}: ligação mesa-alma com τsd = {_virg(lig.tau_sd * 10)} MPa maior que τRd2 = "
                               f"{_virg(lig.tau_rd2 * 10)} MPa no plano aba-alma (18.3.7): aumente a espessura da laje "
@@ -2004,6 +2035,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         if x.as_min_norma is not None:
             avisos = [a for a in avisos if not a.startswith(f"{x.rotulo}: As calculada")] + [f"{x.rotulo}: {AVISO_SEM_NEGATIVO}."]
     avisos += avisos_cortante
+    lados = _barras_do_balanco(entrada, lados)
 
     dec = envoltoria_decalada(env, entrada, a_l)
     res = ResultadoViga(entrada, par_nominal, env, dec, tuple(flexao), tuple(cortes), tuple(avisos), flexao_lados=tuple(lados))

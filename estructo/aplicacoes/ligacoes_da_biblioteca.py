@@ -4,7 +4,7 @@ dimensionada, e o detalhe guardado numa ligação do projeto. Sem Qt.
 from __future__ import annotations
 
 import copy
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import date
 
 import numpy as np
@@ -12,8 +12,9 @@ import numpy as np
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
-from estructo.aco.ligacao_mef import LigacaoInvalida
+from estructo.aco.ligacao_mef import LigacaoInvalida, pontas_do_parafuso
 from estructo.aplicacoes import importar_ligacoes as il
+from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import biblioteca_ligacoes as bl
@@ -73,25 +74,35 @@ def _topo_da_viga(e) -> float:
 
 def encontro_da_ligacao(x: lgp.LigacaoDeProjeto) -> bl.Encontro:
     e, chaves = x.entrada, {lgp.BASE: ("pilar",), lgp.EMENDA: ("viga", "viga"), lgp.CUMEEIRA: ("viga", "viga")}.get(x.no, ("viga", "pilar"))
-    return bl.Encontro(x.no, tuple((e.get(c) or {}).get("perfil", "") for c in chaves), float(e.get("desnivel", 0.0)))
+    perfis = tuple((e.get(c) or {}).get("perfil", "") for c in chaves)
+    if x.dois_detalhes:
+        return bl.Encontro(x.no, (*perfis, e["outra"]["viga"]["perfil"]), float(e.get("desnivel", 0.0)), float(e["outra"].get("desnivel", 0.0)))
+    return bl.Encontro(x.no, perfis, float(e.get("desnivel", 0.0)))
 
 
 # --- guardar ------------------------------------------------------------------------------------------------------------
 def da_ligacao(edificio, x: lgp.LigacaoDeProjeto, obra: str = "") -> bl.DetalheGuardado:
-    """O detalhe calculado de uma ligação do projeto, com os parâmetros da macro que o repete, se há."""
-    if getattr(x, "dois_detalhes", False):
-        raise LigacaoInvalida(f"{x.nome} tem um detalhe de cada lado, e a biblioteca guarda um por linha")
+    """O detalhe calculado de uma ligação do projeto, com os parâmetros da macro que o repete, se há; os dos dois lados do apoio quando são diferentes (D-3547)."""
     lugar = encontro_da_ligacao(x)
-    d = bl.DetalheGuardado(no=lugar.no, perfis=list(lugar.perfis), desnivel=lugar.desnivel, obra=obra, data=date.today().isoformat(),
-                           entrada={k: copy.deepcopy(v) for k, v in x.entrada.items() if k not in DA_OBRA})
+    d = bl.DetalheGuardado(no=lugar.no, perfis=list(lugar.perfis), desnivel=lugar.desnivel, desnivel_outra=lugar.desnivel_outra, obra=obra,
+                           data=date.today().isoformat(), entrada=_so_o_detalhe(x.entrada))
+    if x.dois_detalhes:
+        d.entrada["outra"] = _so_o_detalhe(x.entrada["outra"])
     try:
-        p = gd.ler(x.entrada)
-        d.parametros, d.tipo = il.parametros(p), il.MACRO[p.tipo]
-        d.vista = _vista(edificio, lgm.LigacaoMetalica(tipo=d.tipo, pecas=list(x.lugares[0].pecas), parametros=dict(d.parametros)))
+        de_cada, d.tipo = il.dos_lados(x), il.MACRO[x.entrada["tipo"]]
+        vistas = [_vista(edificio, lgm.LigacaoMetalica(tipo=d.tipo, pecas=list(next(q.pecas for q in x.lugares if q.lado == k)), parametros=dict(de_cada[k])))
+                  for k in range(1 + x.dois_detalhes)]
+        d.parametros, d.vista = de_cada[0], vistas[0]
+        if x.dois_detalhes:
+            d.parametros_outra, d.vista_outra = de_cada[1], vistas[1]
     except il.NaoVaiAo3D:
         pass
     d.nome = nome_sugerido(d)
     return d
+
+
+def _so_o_detalhe(entrada: dict) -> dict:
+    return {k: copy.deepcopy(v) for k, v in entrada.items() if k not in DA_OBRA}
 
 
 def da_macro(edificio, x: lgm.LigacaoMetalica, obra: str = "") -> bl.DetalheGuardado:
@@ -100,7 +111,7 @@ def da_macro(edificio, x: lgm.LigacaoMetalica, obra: str = "") -> bl.DetalheGuar
     if lugar is None or x.problema:
         raise LigacaoInvalida(f"{x.nome} está sem chapas: {x.problema or 'as peças não se encontram mais'}")
     dona = lgi.donas(edificio).get(x.id)
-    if dona is not None and not getattr(dona, "dois_detalhes", False) and il.no_3d(edificio, dona, next(q for q in dona.lugares if q.macro == x.id)):
+    if dona is not None and il.no_3d(edificio, dona, next(q for q in dona.lugares if q.macro == x.id)):
         return da_ligacao(edificio, dona, obra)
     d = bl.DetalheGuardado("", x.tipo, lugar.no, list(lugar.perfis), lugar.desnivel, obra=obra, data=date.today().isoformat(), vista=_vista(edificio, x),
                            parametros={k: v for k, v in lgm.conferir(x.tipo, x.parametros).items() if k not in lgi.DO_LUGAR})
@@ -183,14 +194,37 @@ def na_macro(d: bl.DetalheGuardado, atuais: dict) -> dict:
     return {**lgm.conferir(d.tipo, d.parametros), **{k: atuais[k] for k in lgi.DO_LUGAR if k in atuais and k in lgm.padroes(d.tipo)}}
 
 
+def do_lado(d: bl.DetalheGuardado, k: int) -> bl.DetalheGuardado:
+    """O detalhe de duas vigas visto de uma delas, para a macro, que é de uma viga só: com o mesmo nome e id."""
+    return replace(d, perfis=[d.perfis[2 * k], d.perfis[1]], desnivel=d.desnivel_outra if k else d.desnivel, desnivel_outra=0.0, entrada={},
+                   parametros=d.parametros_outra if k else d.parametros, vista=d.vista_outra if k else d.vista, parametros_outra={}, vista_outra={})
+
+
+def pelo_perfil(edificio, d: bl.DetalheGuardado, x: lgm.LigacaoMetalica) -> bl.DetalheGuardado:
+    """O detalhe de duas vigas escolhido à mão onde não há o par: o lado do perfil da viga de `x` e, em qualquer outro perfil, o primeiro."""
+    lugar = encontro_da_macro(edificio, x)
+    return do_lado(d, int(lugar is not None and lugar.perfis[0] != d.perfis[0] and lugar.perfis[0] == d.perfis[2]))
+
+
+def para_a_macro(edificio, b: bl.Biblioteca, x: lgm.LigacaoMetalica) -> list[bl.DetalheGuardado]:
+    """Os detalhes para o lugar de `x`, o que entra sozinho primeiro. O de duas vigas só serve com a outra do lado oposto, e vem antes dos de uma (D-3548)."""
+    if not any(d.tipo == x.tipo for d in b.detalhes) or (lugar := encontro_da_macro(edificio, x)) is None:
+        return []
+    pares = [d for d in b.detalhes if d.dois_lados and d.tipo == x.tipo and d.parametros and d.no == lugar.no and d.perfis[1] == lugar.perfis[1]
+             and lugar.perfis[0] in d.perfis[::2]]
+    opostas = [bl.Encontro(lugar.no, (lugar.perfis[0], lugar.perfis[1], q.perfis[1]), *q.desniveis) for q in lp.opostas_da_viga(edificio, *x.pecas[:2])] if pares else []
+    do_par = [do_lado(d, k) for d in pares if (k := next((k for q in opostas if (k := bl.lado(d, q)) is not None), None)) is not None]
+    return do_par + b.servem(x.tipo, lugar)
+
+
 # --- usar numa ligação do projeto ---------------------------------------------------------------------------------------
 def com_detalhe(x: lgp.LigacaoDeProjeto, d: bl.DetalheGuardado) -> lgp.LigacaoDeProjeto:
     """`x` com o detalhe guardado e os esforços, os perfis e a fundação dela. O resultado que havia deixa de valer: a ligação volta a «A dimensionar»."""
-    if getattr(x, "dois_detalhes", False):
-        raise LigacaoInvalida(f"{x.nome} tem um detalhe de cada lado: use a biblioteca em ligações separadas")
     if not d.entrada or not bl.serve(d, encontro_da_ligacao(x)):
         raise LigacaoInvalida(f"«{d.nome}» não é para os perfis de {x.nome}")
     y = copy.deepcopy(x)
+    if x.dois_detalhes:
+        return _com_os_dois(y, d)
     oposta = gd.casos_da_outra(x.entrada)
     y.entrada = {**copy.deepcopy(d.entrada), **{k: v for k, v in y.entrada.items() if k in DA_OBRA and k != "outra"}}
     if q := x.entrada.get("portico"):                        # a inclinação da cobertura e o pilar que segue acima da viga são da obra
@@ -200,6 +234,20 @@ def com_detalhe(x: lgp.LigacaoDeProjeto, d: bl.DetalheGuardado) -> lgp.LigacaoDe
     gd.por_a_outra(y.entrada, oposta)
     y.entrada = gd.guardar(gd.ler(y.entrada), y.entrada.get("limite", gd.LIMITE), y.entrada.get("vao", gd.VAO))      # campo que falta entra com o padrão
     gd.montar(y.entrada)
+    return y
+
+
+def _com_os_dois(y: lgp.LigacaoDeProjeto, d: bl.DetalheGuardado) -> lgp.LigacaoDeProjeto:
+    """Cada viga com o detalhe guardado para ela, seja qual for a primeira da ligação."""
+    dos_lados = [{k: v for k, v in d.entrada.items() if k != "outra"}, {**d.entrada["outra"], "tipo": d.entrada["tipo"]}]
+    if bl.lado(d, encontro_da_ligacao(y)):
+        dos_lados.reverse()
+    da_obra = lambda e: {k: v for k, v in e.items() if k in DA_OBRA and k != "outra"}  # noqa: E731
+    e = {**copy.deepcopy(dos_lados[0]), **da_obra(y.entrada), "outra": {**copy.deepcopy(dos_lados[1]), **da_obra(y.entrada["outra"])}}
+    y.entrada = gd.guardar(gd.ler(e), e.get("limite", gd.LIMITE), e.get("vao", gd.VAO))
+    g = gd.montar(y.entrada)
+    for b in g.parafusos:                                    # a porca de um lado não pode bater na chapa do outro
+        pontas_do_parafuso(g, b)
     return y
 
 
@@ -218,10 +266,9 @@ def que_entram_sozinhos(b: bl.Biblioteca, x: lgp.LigacaoDeProjeto) -> list[bl.De
 
 def pela_biblioteca(b: bl.Biblioteca, x: lgp.LigacaoDeProjeto) -> tuple[lgp.LigacaoDeProjeto, str]:
     """(a ligação nova com o primeiro detalhe da biblioteca que se monta nela, o nome dele); a mesma `x` e vazio quando não há."""
-    if not getattr(x, "dois_detalhes", False):
-        for d in que_entram_sozinhos(b, x):
-            try:
-                return com_detalhe(x, d), d.nome
-            except LigacaoInvalida:
-                continue
+    for d in que_entram_sozinhos(b, x):
+        try:
+            return com_detalhe(x, d), d.nome
+        except LigacaoInvalida:
+            continue
     return x, ""

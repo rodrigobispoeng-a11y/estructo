@@ -57,7 +57,7 @@ class UsoDaBiblioteca:
     """A parte de `ModoLigacoes` que fala com a biblioteca."""
 
     def _montar_faixa_da_biblioteca(self) -> None:
-        self.detalhe, self.detalhe_sozinho, self._base, self._da_biblioteca = "", False, {}, 0
+        self.detalhe, self.detalhe_sozinho, self._base, self._da_biblioteca, self._servindo = "", False, {}, 0, {}
         faixa = self.painel_ligacao.biblioteca
         faixa.escolhida.connect(self._escolher_detalhe)
         faixa.guardar.connect(self._guardar_na_biblioteca)
@@ -94,7 +94,7 @@ class UsoDaBiblioteca:
             return
         self.detalhe_sozinho = False
         try:
-            self._por_no_painel(b.por_id(ident))
+            self._por_no_painel(self._servindo.get(ident) or b.por_id(ident))
         except lgm.LigacaoInvalida as erro:                  # valor de outra versão do programa
             self.detalhe = ""
             self.avisar(f"Este detalhe não serve mais: {erro}.")
@@ -107,10 +107,9 @@ class UsoDaBiblioteca:
 
     def _servem(self, b, x) -> list:
         """Os detalhes para o lugar da macro `x`, já sem os que não se leem mais."""
-        from estructo.aplicacoes.ligacoes_da_biblioteca import encontro_da_macro, na_macro
-        lugar = encontro_da_macro(self.edificio, x) if any(d.tipo == x.tipo for d in b.detalhes) else None
+        from estructo.aplicacoes.ligacoes_da_biblioteca import na_macro, para_a_macro
         saida = []
-        for d in b.servem(x.tipo, lugar) if lugar is not None else ():
+        for d in para_a_macro(self.edificio, b, x):
             try:
                 na_macro(d, {})
                 saida.append(d)
@@ -121,7 +120,9 @@ class UsoDaBiblioteca:
     def _seguir_a_biblioteca(self) -> None:
         """A lista do painel e, ao criar, o detalhe que entra sozinho pelos perfis da primeira ligação."""
         from estructo.geometria.ligacoes_metalicas import candidatas
+        from estructo.aplicacoes.ligacoes_da_biblioteca import pelo_perfil
         b, faixa, criando = self._biblioteca(), self.painel_ligacao.biblioteca, self.ligacao is None
+        self._servindo = {}
         if b is None or criando and not any(d.tipo == self.tipo_da_ligacao for d in b.detalhes):
             faixa.hide()
             return
@@ -134,10 +135,14 @@ class UsoDaBiblioteca:
             servem = montadas(self.edificio, b, sorted(self.selecao))
         else:
             servem = self._servem(b, x) if x is not None else []
+        self._servindo = {d.id: d for d in servem}
         if self.detalhe_sozinho:
             self._por_no_painel(servem[0] if servem else None)
-        elif self.detalhe and (d := b.por_id(self.detalhe)) is not None and d not in servem:       # escolhido pela janela, para outros perfis
-            servem.append(d)
+        elif self.detalhe and (d := b.por_id(self.detalhe)) is not None:
+            if d.id not in self._servindo:                   # escolhido pela janela, para outros perfis
+                servem.append(d)
+            if d.dois_lados and x is not None:               # o painel mostra o lado da primeira viga
+                self._por_no_painel(self._servindo.get(d.id) or pelo_perfil(self.edificio, d, x))
         if not criando and not self.detalhe:                 # diz qual é o que ela já tem
             from estructo.aplicacoes.ligacoes_da_biblioteca import na_macro
             agora = lgm.conferir(x.tipo, self.painel_ligacao.valores()) if self.painel_ligacao.valido() else None
@@ -148,16 +153,21 @@ class UsoDaBiblioteca:
 
     def _com_a_biblioteca(self, novas: list) -> list:
         """Várias de uma vez: cada uma com o detalhe dos perfis dela, e as sem detalhe com os valores do usuário."""
-        b = self._biblioteca() if self.detalhe_sozinho else None
+        b = self._biblioteca() if self.detalhe_sozinho or self.detalhe else None
+        par = b.por_id(self.detalhe) if b is not None and not self.detalhe_sozinho else None
+        if not self.detalhe_sozinho and (par is None or not par.dois_lados):
+            b = None                                         # o escolhido vale para todas, como está no painel
         self._da_biblioteca = 0
         if self.tipo_da_ligacao == lgm.MONTADA:              # o modelo do painel é um só, e já é o da biblioteca
             return novas
         if b is not None and any(d.tipo == self.tipo_da_ligacao for d in b.detalhes):
-            from estructo.aplicacoes.ligacoes_da_biblioteca import na_macro
+            from estructo.aplicacoes.ligacoes_da_biblioteca import na_macro, pelo_perfil
             from estructo.geometria.ligacoes_metalicas import muitas
             with muitas(self.edificio, len(novas)):
                 for x in novas:
                     servem = self._servem(b, x)
+                    if par is not None:
+                        servem = [d for d in servem if d.id == par.id] or [pelo_perfil(self.edificio, par, x)]
                     x.parametros = na_macro(servem[0], self._base) if servem else dict(self._base)
                     self._da_biblioteca += bool(servem)
         return novas

@@ -15,6 +15,7 @@ from pathlib import Path
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo.arquivo_provisorio import ArquivoInvalido, _construir
 from estructo.modelo.elementos import _novo_id
+from estructo.modelo.ligacoes_projeto import NO_APOIO, VIGA
 
 FORMATO, VERSAO_FORMATO = "estructo-biblioteca-ligacoes", 1
 EXTENSAO = ".estructo-ligacoes.json"
@@ -30,15 +31,23 @@ class DetalheGuardado:
     nome: str = ""
     tipo: str = ""                                           # o da macro (`ligacoes_modelo.TIPOS`); vazio quando ela não repete o detalhe calculado
     no: str = ""                                             # onde se apoia: mesa, alma, viga, base, emenda, joelho ou cumeeira; vazio na chapa de nó e no enrijecedor
-    perfis: list[str] = field(default_factory=list)          # viga e apoio; pilar; as duas da emenda; apoio e barras do nó
+    perfis: list[str] = field(default_factory=list)          # viga e apoio, e a viga do outro lado quando o detalhe dela é outro; pilar; as duas da emenda; apoio e barras do nó
     desnivel: float = 0.0                                    # mm, do topo da viga ao da que a apoia, para cima
     parametros: dict = field(default_factory=dict)           # da macro
     entrada: dict = field(default_factory=dict)              # o detalhe da calculadora, sem esforços; vazio quando a ligação só foi montada no 3D
     vista: dict = field(default_factory=dict)                # o desenho da chapa, para a lista
+    desnivel_outra: float = 0.0                              # o da viga do outro lado do apoio, como a calculadora o conta, e o que é dela (AS.3c, D-3547)
+    parametros_outra: dict = field(default_factory=dict)
+    vista_outra: dict = field(default_factory=dict)
     nota: str = ""
     obra: str = ""
     data: str = ""
     id: str = field(default_factory=_novo_id)
+
+    @property
+    def dois_lados(self) -> bool:
+        """Se cada viga oposta tem o seu detalhe: o da segunda está em `entrada["outra"]` e nos campos `_outra`."""
+        return self.no in NO_APOIO and len(self.perfis) == 3
 
 
 @dataclass(frozen=True)
@@ -47,6 +56,7 @@ class Encontro:
     no: str
     perfis: tuple[str, ...]
     desnivel: float = 0.0
+    desnivel_outra: float = 0.0
 
 
 @dataclass
@@ -68,6 +78,8 @@ class Biblioteca:
 def serve(d: DetalheGuardado, lugar: Encontro) -> bool:
     if d.no != lugar.no or len(d.perfis) != len(lugar.perfis):
         return False
+    if d.dois_lados:
+        return lado(d, lugar) is not None
     if (d.entrada or any(d.parametros.get(k) is not None for k in PELO_NIVEL)) and abs(d.desnivel - lugar.desnivel) > MESMO_NIVEL:
         return False
     if d.tipo == lgm.MONTADA:                                # qual recebe a chapa quem diz é o modelo
@@ -76,6 +88,15 @@ def serve(d: DetalheGuardado, lugar: Encontro) -> bool:
         ordens = (d.perfis, d.perfis[::-1]) if d.no in DE_IGUAIS else (d.perfis,)
         return any(all(a in (QUALQUER, b) for a, b in zip(o, lugar.perfis)) for o in ordens)
     return d.perfis[0] in (QUALQUER, lugar.perfis[0]) and _barras_servem(d.perfis[1:], list(lugar.perfis[1:]))
+
+
+def lado(d: DetalheGuardado, lugar: Encontro) -> int | None:
+    """Qual lado do detalhe de duas vigas é o da primeira viga do lugar; None quando não são as mesmas vigas nos mesmos níveis."""
+    virados = (d.desnivel_outra, d.desnivel) if d.no == VIGA else (0.0, -d.desnivel_outra)       # no pilar o desnível se conta da primeira viga
+    for k, (perfis, niveis) in enumerate(((d.perfis, (d.desnivel, d.desnivel_outra)), (d.perfis[::-1], virados))):
+        if d.no == lugar.no and perfis == list(lugar.perfis) and all(abs(a - b) <= MESMO_NIVEL for a, b in zip(niveis, (lugar.desnivel, lugar.desnivel_outra))):
+            return k
+    return None
 
 
 def _barras_servem(guardadas, barras: list[str]) -> bool:
@@ -111,7 +132,7 @@ def abrir(caminho: str | os.PathLike) -> Biblioteca:
         raise ArquivoInvalido(f"{caminho.name} é de outra versão do Estructo")
     b = Biblioteca([_construir(DetalheGuardado, d, f"detalhes[{k}]") for k, d in enumerate(dados["detalhes"])])
     for d in b.detalhes:
-        if not all(isinstance(x, dict) for x in (d.parametros, d.entrada, d.vista)) or not isinstance(d.perfis, list) or not all(isinstance(p, str) for p in d.perfis):
+        if not all(isinstance(x, dict) for x in (d.parametros, d.entrada, d.vista, d.parametros_outra, d.vista_outra)) or not isinstance(d.perfis, list) or not all(isinstance(p, str) for p in d.perfis):
             raise ArquivoInvalido(f"{caminho.name}: «{d.nome}» tem dados inválidos")
     _LIDA[caminho] = chave, b
     return b
@@ -182,6 +203,8 @@ def texto_dos_perfis(d: DetalheGuardado) -> str:
         return f"{', '.join(nomes[1:-1])} e {nomes[-1]} em {nomes[0]}"
     if d.tipo in (lgm.NO, lgm.MONTADA):
         nomes = nomes[::-1]
+    if d.dois_lados:
+        return f"{nomes[0]} e {nomes[2]} em {nomes[1]}"
     if d.no in DE_IGUAIS:
         return " com ".join(dict.fromkeys(nomes))
     return " em ".join(nomes)

@@ -47,6 +47,14 @@ def descrever(d: bl.DetalheGuardado) -> list[tuple[str, str, str]]:
     return saida
 
 
+def dos_lados(d: bl.DetalheGuardado) -> list[tuple[str, bl.DetalheGuardado]]:
+    """(título, detalhe) de cada viga; sem título quando o detalhe é um só."""
+    if not d.dois_lados or not d.parametros:
+        return [("", d)]
+    from estructo.aplicacoes.ligacoes_da_biblioteca import do_lado
+    return [(f"Viga {d.perfis[2 * k]}", do_lado(d, k)) for k in (0, 1)]
+
+
 def _da_montada(m: dict) -> list[tuple[str, str, str]]:
     """AS.3b: as peças do modelo, as iguais numa linha só."""
     from estructo.modelo.pecas_soldadas import ChapaMetalica
@@ -129,7 +137,7 @@ def _papel(d: bl.DetalheGuardado, k: int) -> str:
         return "apoio" if k == 0 else "barra"
     if d.tipo == lgm.ENRIJECEDORES:
         return "peça"
-    return "viga" if k == 0 else "apoio"
+    return ("viga", "apoio", "viga do outro lado")[k]
 
 
 class JanelaBibliotecaLigacoes(QWidget):
@@ -179,8 +187,7 @@ class JanelaBibliotecaLigacoes(QWidget):
         esquerda.addLayout(linha)
         esquerda.addWidget(nota)
         esquerda.addWidget(self.onde)
-        self.desenho = DesenhoDaChapa()
-        self.desenho.setFixedHeight(230)
+        self.desenho, self.desenho_outra = DesenhoDaChapa(), DesenhoDaChapa()
         self.texto = QLabel(wordWrap=True)
         self.texto.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         rolagem = QScrollArea(widgetResizable=True)
@@ -191,6 +198,7 @@ class JanelaBibliotecaLigacoes(QWidget):
         direita = QVBoxLayout(self.lado)
         direita.setContentsMargins(0, 0, 0, 0)
         direita.addWidget(self.desenho)
+        direita.addWidget(self.desenho_outra)
         direita.addWidget(rolagem, 1)
         corpo = QWidget()
         meio = QHBoxLayout(corpo)
@@ -250,13 +258,17 @@ class JanelaBibliotecaLigacoes(QWidget):
         d, ids = self._escolhido(), self.escolhidos_ids()
         self.lado.setVisible(d is not None)
         if d is not None:
-            v = d.vista
-            self.desenho.definir(Vista(v["contorno"], v.get("furos", []), v.get("perfis", []), v.get("titulo", "")) if v.get("contorno") else None)
-            linhas, grupo = "", ""
-            for g, a, b in descrever(d):
-                linhas += f'<tr><td colspan="2"><br><b>{escape(g)}</b></td></tr>' if g != grupo else ""
-                linhas += f"<tr><td>{escape(a)}&nbsp;&nbsp;</td><td>{escape(b)}</td></tr>"
-                grupo = g
+            linhas = ""
+            for k, (w, v) in enumerate(((self.desenho, d.vista), (self.desenho_outra, d.vista_outra))):
+                w.setFixedHeight(180 if d.dois_lados else 230)
+                w.definir(Vista(v["contorno"], v.get("furos", []), v.get("perfis", []), f"Viga {d.perfis[2 * k]}" if d.dois_lados else v.get("titulo", "")) if v.get("contorno") else None)
+            for titulo, q in dos_lados(d):
+                grupo = ""
+                linhas += f'<tr><td colspan="2"><br><b>{escape(titulo)}</b></td></tr>' if titulo else ""
+                for g, a, b in descrever(q):
+                    linhas += f'<tr><td colspan="2"><br><b>{escape(g)}</b></td></tr>' if g != grupo else ""
+                    linhas += f"<tr><td>{escape(a)}&nbsp;&nbsp;</td><td>{escape(b)}</td></tr>"
+                    grupo = g
             self.texto.setText(f"<p><b>{escape(d.nome)}</b></p>" + (f"<p>{escape(d.nota)}</p>" if d.nota else "")
                                + (f"<table>{linhas}</table><p>{REPETE if d.tipo == lgm.MONTADA else AJUSTA}</p>" if linhas else
                                   "<p>Este detalhe abre na calculadora, mas o 3D ainda não o repete.</p>"))

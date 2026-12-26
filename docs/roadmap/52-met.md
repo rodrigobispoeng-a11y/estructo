@@ -155,3 +155,4 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.5 Escada metálica reta com patamares e guarda-corpo sobre vigas e longarinas, como macros: degraus de chapa ou de grade, pé e topo ligados, cargas
   no pórtico, verificação do degrau, do montante e do corrimão (pedido do Eng. Rodrigo, 25/12/2026; D-3630 a D-3635). Pronto com ok visual
 - [ ] AS.5b Escada metálica: corrimão de 80 a 92 cm, chegada numa viga de viés, verificação das ligações do degrau e da placa do montante
+- [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual

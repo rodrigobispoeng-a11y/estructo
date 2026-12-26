@@ -227,16 +227,6 @@ def test_o_contraventamento_continua_so_a_tracao():
     assert not any(q.nome == "Compressão" for q in dela) and {q.resistente for q in dela if q.nome == "Esbeltez"} == {300.0}
 
 
-def test_a_viga_com_quebra_em_planta_sai_com_o_motivo():
-    p, e, _a = _piso(_cantos(0.0, 2.0, 1.5, 3.5), **GUARDA)
-    v = _verificador(p, e)
-    k = next(k for k, q in enumerate(v.pecas) if q.rotulo == "V1")
-    no = v.pecas[k].barras[0].no_j
-    v._juncoes.xyz[no] = tuple(np.add(v._juncoes.xyz[no], (0.3, 0.0, 0.0)))
-    with pytest.raises(fb.NaoPrevisto, match="não é reta"):
-        v.na_borda.direta(k, v.pecas[k], np.zeros(1))
-
-
 def test_a_ligacao_metalica_le_a_normal_nos_dois_sentidos():
     """Na ponta de T1, cada combinação aparece com a normal da borda a mais e a menos."""
     p, e, a = _piso(**GUARDA)

@@ -91,3 +91,46 @@ def test_mapa_sugere_a_velocidade(qtbot):
 def test_exporta_o_memorial(calc, tmp_path):
     pdf = calc.exportador.exportar_pdf(str(tmp_path / "vento"))
     assert open(pdf, "rb").read(5) == b"%PDF-"
+
+
+def test_carga_por_terca_como_o_notus(calc):
+    # duas águas, 10°, vento a 90°, terças a 2 m e cpi de −0,332: o Notus dá 1,5618 kN/m na água de barlavento. (1,2 − 0,33)·0,900·2 = 1,566
+    escolher(calc.aberturas, cv.DIGITADO)
+    calc.cpi_max.setValue(-0.33)
+    calc.cpi_min.setValue(-0.33)
+    assert calc.calcular()
+    calc.caso.setCurrentIndex(calc.caso.findText("Vento a 90°"))
+    texto = calc.tabela.item(textos(calc.tabela, 0).index("Água esquerda"), 6).text()
+    assert float(texto.split()[0].replace("−", "-").replace(",", ".")) == pytest.approx(un.de_interna(-1.5618, "forca_por_comprimento", calc.u_linear), abs=0.01)
+    assert calc.tabela.item(textos(calc.tabela, 0).index("Lateral esquerda (barlavento)"), 6).text() == ""
+
+
+def test_salva_e_abre_o_calculo(calc, qtbot, tmp_path):
+    escolher(calc.tipo, cv.MARQUISE)
+    calc.largura.setValue(2.5)
+    calc.queda.setChecked(True)
+    calc.s3_por_vida.setChecked(True)
+    calc.vida_util.setValue(100)
+    calc.probabilidade.setValue(50)
+    escolher(calc.grupo_s3, 2)
+    gravado, caminho = calc.dados(), calc.salvar(str(tmp_path / "marquise"))
+    assert caminho.endswith(".vento.json")
+    from estructo_ui.janelas.calculadora_vento import CalculadoraVento
+    outra = CalculadoraVento()
+    qtbot.addWidget(outra)
+    assert outra.abrir(caminho) and outra.dados() == gravado and outra.grupo_s3.currentData() == 2
+    ruim = tmp_path / "ruim.vento.json"
+    ruim.write_text('{"formato": "estructo-vento", "dados": {"categoria": "IX"}}', encoding="utf-8")
+    assert not outra.abrir(str(ruim)) and "categoria" in outra.erro.text() and outra.dados() == gravado
+
+
+def test_municipio_da_a_velocidade(qtbot):
+    from estructo.normas.isopletas import ler_mapa
+    from estructo_ui.janelas.calculadora_vento import DialogoMapa
+    d = DialogoMapa(ler_mapa())
+    qtbot.addWidget(d)
+    d.busca.setText("foz do igua")
+    d.busca.returnPressed.emit()
+    assert d.v0 == 50.0 and d.ok.isEnabled() and d.busca.text() == "Foz do Iguaçu, PR" and d.mapa.ponto is not None
+    d.mapa.escolher(*d.mapa.mapa.limites[:2])
+    assert d.v0 is None and d.busca.text() == ""

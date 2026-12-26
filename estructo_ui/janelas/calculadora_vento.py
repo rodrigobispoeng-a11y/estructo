@@ -11,11 +11,13 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
+    QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QPushButton,
     QScrollArea,
     QSpinBox,
@@ -31,6 +33,7 @@ from estructo import unidades as un
 from estructo.cargas import calculadora_vento as cv
 from estructo.cargas import vento_outras_formas as vo
 from estructo.modelo.vento import DESCRICAO_CATEGORIA, DESCRICAO_CLASSE
+from estructo.normas import municipios as mu
 from estructo.normas.isopletas import MapaInvalido, ler_mapa
 from estructo_ui.exportar_calculadora import Exportador
 from estructo_ui.ferramenta_isolada import (
@@ -55,7 +58,8 @@ GRUPOS_S3 = ((3, "Grupo 3: residência, comércio, indústria"), (1, "Grupo 1: h
 ABERTURAS = ((cv.QUATRO, "Quatro faces igualmente permeáveis"), (cv.OPOSTAS_LATERAIS, "Só as duas laterais permeáveis"),
              (cv.OPOSTAS_FRENTE, "Só a frente e os fundos permeáveis"), (cv.DOMINANTE, "Abertura dominante numa face"),
              (cv.AREAS, "Pelas áreas das aberturas"), (cv.ESTANQUE, "Estanque, com janelas fixas"), (cv.DIGITADO, "Digitar o cpi"))
-COLUNAS_CASO = ("Superfície", "Ce", "cpi", "Ce − cpi", "Pressão", "Por pórtico")
+COLUNAS_CASO = ("Superfície", "Ce", "cpi", "Ce − cpi", "Pressão", "Por pórtico", "Por terça")
+FILTRO_ARQUIVO = "Calculadora de vento (*.vento.json)"
 COLUNAS_TODOS = ("Caso", "q", *COLUNAS_CASO)
 
 
@@ -97,7 +101,7 @@ def _valor(v: float, casas: int) -> str:
 
 
 class DialogoMapa(QDialog):
-    """O mapa de isopletas: um clique no local da obra sugere o V0."""
+    """O mapa de isopletas: o município ou um clique no local da obra sugere o V0."""
 
     def __init__(self, mapa, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -106,26 +110,66 @@ class DialogoMapa(QDialog):
         self.v0: float | None = None
         self.mapa = MapaIsopletasWidget(mapa)
         self.mapa.pontoEscolhido.connect(self._clicou)
-        self.texto = QLabel("Clique no local da obra.")
+        self.busca = QLineEdit()
+        self.busca.setPlaceholderText("Município da obra")
+        self.busca.setClearButtonEnabled(True)
+        self.busca.textChanged.connect(self._buscar)
+        self.busca.returnPressed.connect(self._primeiro)
+        self.achados = QListWidget()
+        self.achados.setMaximumHeight(130)
+        self.achados.hide()
+        self.achados.itemClicked.connect(self._escolher)
+        self.achados.itemActivated.connect(self._escolher)
+        self.texto = QLabel("Digite o município ou clique no local da obra.")
         self.texto.setWordWrap(True)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.ok = botoes.button(QDialogButtonBox.StandardButton.Ok)
         self.ok.setText("Usar esta velocidade")
         self.ok.setEnabled(False)
+        self.ok.setAutoDefault(False)                            # Enter na busca escolhe o município, não fecha
+        botoes.button(QDialogButtonBox.StandardButton.Cancel).setAutoDefault(False)
         botoes.button(QDialogButtonBox.StandardButton.Cancel).setText("Cancelar")
         botoes.accepted.connect(self.accept)
         botoes.rejected.connect(self.reject)
         col = QVBoxLayout(self)
+        col.addWidget(self.busca)
+        col.addWidget(self.achados)
         col.addWidget(self.mapa, 1)
         col.addWidget(self.texto)
         col.addWidget(botoes)
 
+    def _buscar(self, texto: str) -> None:
+        self.achados.clear()
+        for m in mu.procurar(texto):
+            item = QListWidgetItem(str(m))
+            item.setData(Qt.ItemDataRole.UserRole, m)
+            self.achados.addItem(item)
+        self.achados.setVisible(self.achados.count() > 0)
+
+    def _primeiro(self) -> None:
+        if self.achados.count():
+            self._escolher(self.achados.item(0))
+
+    def _escolher(self, item) -> None:
+        m = item.data(Qt.ItemDataRole.UserRole)
+        ponto, sugestao = mu.sugerir(self.mapa.mapa, m)
+        self.busca.blockSignals(True)
+        self.busca.setText(str(m))
+        self.busca.blockSignals(False)
+        self.achados.hide()
+        self.mapa.ponto = ponto
+        self.mapa.update()
+        self._mostrar(sugestao, f"{m.nome}. ")
+
     def _clicou(self, x: float, y: float) -> None:
-        s = self.mapa.mapa.sugerir((x, y))
+        self.busca.clear()
+        self._mostrar(self.mapa.mapa.sugerir((x, y)))
+
+    def _mostrar(self, s, onde: str = "") -> None:
         self.v0 = None if s is None else s.v0
         self.ok.setEnabled(s is not None)
-        self.texto.setText("Ponto fora do mapa: escolha um local dentro do Brasil." if s is None else
-                           f"Isopletas vizinhas: {s.menor:.0f} e {s.maior:.0f} m/s. Adotada a maior, {s.v0:.0f} m/s.")
+        self.texto.setText(f"{onde}Ponto fora do mapa: escolha um local dentro do contorno." if s is None else
+                           f"{onde}Isopletas vizinhas: {s.menor:.0f} e {s.maior:.0f} m/s. Adotada a maior, {s.v0:.0f} m/s.")
 
 
 class CalculadoraVento(QWidget):
@@ -158,11 +202,20 @@ class CalculadoraVento(QWidget):
         self.inclinacao_pct.setObjectName("textoSecundario")
         self.entre_porticos = campo_numero(0.5, 50.0, d.entre_porticos, 2, "m")
         self.entre_porticos.setToolTip("Leva a pressão à carga por metro de um pórtico interno")
+        self.entre_tercas = campo_numero(0.1, 20.0, d.entre_tercas, 2, "m")
+        self.entre_tercas.setToolTip("Medido ao longo da água; leva a pressão do telhado à carga por metro de terça, na normal da água")
+        self.obstrucao = QCheckBox("Com obstrução sob a cobertura ou junto dela")
+        self.obstrucao.setToolTip("Parede, estoque ou veículo: soma os casos de edificação fechada com cpi de +0,8 e −0,3 (NBR 6123:2023, 7.2.1)")
+        self.aba = campo_numero(0.0, 10.0, d.aba, 2, "m")
+        self.aba.setToolTip("Altura da platibanda ou testeira nas quatro bordas (NBR 6123:2023, 7.2.5)")
+        self.altura_edificio = campo_numero(0.5, 300.0, d.altura_edificio, 2, "m")
+        self.altura_edificio.setToolTip("Altura do edifício que segura a marquise; a pressão do vento é a do topo dele")
+        self.queda = QCheckBox("Água cai para o edifício")
         self.afastamento = campo_numero(0.0, 100.0, d.afastamento, 2, "m")
         self.placas = QCheckBox("Placas ou paredes nas duas pontas")
 
         self.v0 = campo_numero(20.0, 60.0, d.v0, 1, "m/s")
-        self.mapa_bt = QPushButton("Escolher no mapa…")
+        self.mapa_bt = QPushButton("Escolher pelo município ou no mapa…")
         self.mapa_bt.setToolTip("Escolher a velocidade no mapa de isopletas da NBR 6123")
         self.mapa_bt.clicked.connect(self.abrir_mapa)
         self.categoria = _caixa((k, f"{k}: {t}") for k, t in DESCRICAO_CATEGORIA.items())
@@ -170,6 +223,11 @@ class CalculadoraVento(QWidget):
         self.classe = _caixa(((cv.AUTOMATICA, "Pela dimensão da fachada"), *((k, f"{k}: {t}") for k, t in DESCRICAO_CLASSE.items())))
         self.grupo_s3 = _caixa((*GRUPOS_S3, (0, "Digitar o S3")))
         self.s3 = campo_numero(0.5, 1.5, d.s3, 2)
+        self.s3_por_vida = QCheckBox("S3 pela vida útil e probabilidade")
+        self.s3_por_vida.setToolTip("Anexo B da NBR 6123:2023; nunca fica abaixo do S3 do grupo")
+        self.vida_util = campo_numero(1.0, 1000.0, d.vida_util, 0, "anos")
+        self.probabilidade = campo_numero(1.0, 99.0, 100 * d.probabilidade, 0, "%")
+        self.probabilidade.setToolTip("De a velocidade básica ser passada pelo menos uma vez na vida útil")
         self.reduz_vedacao = QCheckBox("0,92·S3 nas telhas e fixações")
         self.reduz_vedacao.setToolTip("Redução que a norma permite, só para o projeto das vedações (NBR 6123:2023, Tabela 4)")
         self.relevo = _caixa(RELEVOS)
@@ -196,9 +254,11 @@ class CalculadoraVento(QWidget):
                 ("Nome", self.nome), ("Tipo", self.tipo), ("Comprimento", self.comprimento), ("Vão", self.largura), ("Tramos", self.tramos),
                 ("Altura até o beiral", self.altura), ("Inclinação", self.inclinacao), ("Flecha", self.flecha), ("Platibanda", self.platibanda),
                 (None, self.inclinacao_pct),
-                ("Entre pórticos", self.entre_porticos), ("Superfície", self.ct), ("Afastamento do solo", self.afastamento), (None, self.placas))),
+                ("Entre pórticos", self.entre_porticos), ("Entre terças", self.entre_tercas), ("Aba nas bordas", self.aba),
+                ("Altura do edifício", self.altura_edificio), (None, self.queda), (None, self.obstrucao), ("Superfície", self.ct), ("Afastamento do solo", self.afastamento), (None, self.placas))),
             "Vento": secao_formulario("Vento", "≋", (
                 ("V0", self.v0), (None, self.mapa_bt), ("Terreno", self.categoria), ("Classe", self.classe), ("Uso, S3", self.grupo_s3), ("S3", self.s3),
+                (None, self.s3_por_vida), ("Vida útil", self.vida_util), ("Probabilidade", self.probabilidade),
                 (None, self.reduz_vedacao), ("Relevo, S1", self.relevo), ("Encosta", self.encosta), ("Desnível", self.desnivel),
                 ("Distância da crista", self.distancia_topo))),
             "Aberturas": secao_formulario("Pressão interna", "▯", (
@@ -262,6 +322,11 @@ class CalculadoraVento(QWidget):
         self.divisor.setSizes([440, 1060])
 
         cabecalho = CabecalhoFerramenta("Calculadora de vento")
+        for texto, dica, funcao in (("Abrir…", "Abrir um cálculo gravado", self.abrir), ("Salvar…", "Gravar os dados deste cálculo num arquivo", self.salvar)):
+            botao = QPushButton(texto)
+            botao.setToolTip(dica)
+            botao.clicked.connect(lambda _marcado=False, funcao=funcao: funcao())
+            cabecalho.adicionar_acao(botao)
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, "Calculadora de vento", nome=lambda: self.nome.text().strip()).no_cabecalho(cabecalho)
         corpo = QWidget()
@@ -282,8 +347,8 @@ class CalculadoraVento(QWidget):
             w.valueChanged.connect(self._entrada_mudou)
         for w in entrada.findChildren(QComboBox):
             w.currentIndexChanged.connect(self._entrada_mudou)
-        self.placas.toggled.connect(self._entrada_mudou)
-        self.reduz_vedacao.toggled.connect(self._entrada_mudou)
+        for w in entrada.findChildren(QCheckBox):
+            w.toggled.connect(self._entrada_mudou)
         self.nome.textChanged.connect(self._entrada_mudou)
         self.caso.currentIndexChanged.connect(self._mostrar_caso)
         self.cpi.currentIndexChanged.connect(self._mostrar_cpi)
@@ -296,9 +361,74 @@ class CalculadoraVento(QWidget):
         if v.v0 > 0:
             self.v0.setValue(v.v0)
         self.categoria.setCurrentIndex(max(self.categoria.findData(v.categoria), 0))
-        grupo = next((g for g, s in cv.S3_GRUPOS.items() if abs(s - v.s3) < 1e-6), 0)
+        self._por_s3(v.s3)
+
+    def _por_s3(self, s3: float) -> None:
+        grupo = next((g for g, s in cv.S3_GRUPOS.items() if abs(s - s3) < 1e-6), 0)
         self.grupo_s3.setCurrentIndex(self.grupo_s3.findData(grupo))
-        self.s3.setValue(v.s3)
+        self.s3.setValue(s3)
+
+    # --- arquivo -----------------------------------------------------------------------------------------------------
+    def salvar(self, caminho: str | None = None) -> str | None:
+        if caminho is None:
+            caminho, _filtro = QFileDialog.getSaveFileName(self, "Salvar o cálculo de vento", f"{self.dados().nome}.vento.json", FILTRO_ARQUIVO)
+            if not caminho:
+                return None
+        if not caminho.endswith(".json"):
+            caminho += ".vento.json"
+        try:
+            with open(caminho, "w", encoding="utf-8") as arquivo:
+                arquivo.write(cv.para_texto(self.dados()))
+        except OSError as erro:
+            self.erro.setText(f"⚠ Não foi possível gravar o arquivo: {erro.strerror}.")
+            return None
+        self.erro.setText("")
+        return caminho
+
+    def abrir(self, caminho: str | None = None) -> bool:
+        if caminho is None:
+            caminho, _filtro = QFileDialog.getOpenFileName(self, "Abrir um cálculo de vento", "", FILTRO_ARQUIVO)
+            if not caminho:
+                return False
+        try:
+            with open(caminho, encoding="utf-8") as arquivo:
+                self.definir_dados(cv.de_texto(arquivo.read()))
+        except (OSError, ValueError) as erro:
+            texto = erro.strerror if isinstance(erro, OSError) else str(erro)
+            self.erro.setText(f"⚠ Não foi possível abrir: {texto}.")
+            return False
+        self.calcular()
+        return True
+
+    def _campos(self) -> dict[str, QWidget]:
+        """O campo da tela de cada dado; ficam de fora o nome, o S3 do grupo, a probabilidade (em %) e as áreas."""
+        return {"tipo": self.tipo, "comprimento": self.comprimento, "largura": self.largura, "altura": self.altura, "inclinacao": self.inclinacao,
+                "flecha": self.flecha, "platibanda": self.platibanda, "tramos": self.tramos, "entre_porticos": self.entre_porticos,
+                "entre_tercas": self.entre_tercas, "obstrucao": self.obstrucao, "aba": self.aba, "altura_edificio": self.altura_edificio,
+                "queda_para_o_edificio": self.queda, "afastamento": self.afastamento, "placas_nas_pontas": self.placas, "v0": self.v0,
+                "relevo": self.relevo, "encosta_graus": self.encosta, "desnivel": self.desnivel, "distancia_topo": self.distancia_topo,
+                "categoria": self.categoria, "classe": self.classe, "s3_por_vida": self.s3_por_vida, "vida_util": self.vida_util,
+                "reduz_vedacao": self.reduz_vedacao, "aberturas": self.aberturas, "face_dominante": self.face, "posicao_abertura": self.posicao,
+                "proporcao": self.proporcao, "cpi_max": self.cpi_max, "cpi_min": self.cpi_min, "ct": self.ct}
+
+    def definir_dados(self, d: cv.DadosVento) -> None:
+        campos = self._campos()
+        desconhecidos = [n for n, w in campos.items() if isinstance(w, QComboBox) and w.findData(getattr(d, n)) < 0]
+        if desconhecidos:                                       # antes de mudar a tela
+            raise ValueError(f"o arquivo tem um valor desconhecido em {', '.join(desconhecidos)}")
+        for nome, w in campos.items():
+            valor = getattr(d, nome)
+            if isinstance(w, QComboBox):
+                w.setCurrentIndex(w.findData(valor))
+            elif isinstance(w, QCheckBox):
+                w.setChecked(valor)
+            else:
+                w.setValue(valor)
+        self.nome.setText(d.nome)
+        self._por_s3(d.s3)
+        self.probabilidade.setValue(100 * d.probabilidade)
+        for face, w in self.areas.items():
+            w.setValue(d.areas[face])
 
     def abrir_mapa(self) -> None:
         try:
@@ -318,19 +448,21 @@ class CalculadoraVento(QWidget):
 
     def _entrada_mudou(self, *_args) -> None:
         tipo, muro = self.tipo.currentData(), self.tipo.currentData() == cv.MURO
-        fechada = tipo in cv.FECHADAS
+        fechada, isolada = tipo in cv.FECHADAS, tipo in cv.ISOLADAS
         relevo = self.relevo.currentData() in (cv.TALUDE, cv.MORRO)
         ab = self.aberturas.currentData()
         for campo, visivel in ((self.largura, not muro), (self.tramos, tipo in cv.MULTIPLOS), (self.inclinacao, not muro and tipo != cv.ARCO),
                                (self.flecha, tipo == cv.ARCO), (self.platibanda, tipo == cv.CALHA), (self.inclinacao_pct, not muro),
-                               (self.entre_porticos, not muro), (self.ct, fechada), (self.afastamento, muro), (self.placas, muro),
+                               (self.entre_porticos, not muro), (self.entre_tercas, not muro), (self.aba, isolada),
+                               (self.altura_edificio, tipo == cv.MARQUISE), (self.queda, tipo == cv.MARQUISE), (self.obstrucao, isolada and tipo != cv.MARQUISE),
+                               (self.vida_util, self.s3_por_vida.isChecked()), (self.probabilidade, self.s3_por_vida.isChecked()), (self.ct, fechada), (self.afastamento, muro), (self.placas, muro),
                                (self.reduz_vedacao, not muro), (self.encosta, relevo), (self.desnivel, relevo), (self.distancia_topo, relevo),
                                (self.face, ab == cv.DOMINANTE), (self.posicao, ab == cv.DOMINANTE), (self.proporcao, ab == cv.DOMINANTE),
                                (self.cpi_max, ab == cv.DIGITADO), (self.cpi_min, ab == cv.DIGITADO), *((c, ab == cv.AREAS and (f != cv.FACES_DA_SERRA or tipo in (cv.SERRA_60, cv.SERRA_VERTICAL))) for f, c in self.areas.items())):
             self._campo_visivel(campo, visivel)
         self.secoes["Aberturas"].setVisible(fechada)
-        self._rotular(self.largura, "Vão de cada tramo" if tipo in cv.MULTIPLOS else "Profundidade" if tipo in cv.ISOLADAS else "Vão")
-        self._rotular(self.altura, "Altura" if muro else "Altura livre" if tipo in cv.ISOLADAS else "Altura até o beiral")
+        self._rotular(self.largura, "Vão de cada tramo" if tipo in cv.MULTIPLOS else "Balanço" if tipo == cv.MARQUISE else "Profundidade" if isolada else "Vão")
+        self._rotular(self.altura, "Altura" if muro else "Altura livre" if isolada else "Altura até o beiral")
         grupo = self.grupo_s3.currentData()
         self.s3.setEnabled(grupo == 0)
         if grupo:
@@ -350,16 +482,10 @@ class CalculadoraVento(QWidget):
                 lay.setText(texto)
 
     def dados(self) -> cv.DadosVento:
-        return cv.DadosVento(
-            nome=self.nome.text().strip() or "Vento", tipo=self.tipo.currentData(), comprimento=self.comprimento.value(), largura=self.largura.value(),
-            altura=self.altura.value(), inclinacao=self.inclinacao.value(), flecha=self.flecha.value(),
-            platibanda=self.platibanda.value(), tramos=self.tramos.value(), entre_porticos=self.entre_porticos.value(),
-            afastamento=self.afastamento.value(), placas_nas_pontas=self.placas.isChecked(), v0=self.v0.value(), relevo=self.relevo.currentData(),
-            encosta_graus=self.encosta.value(), desnivel=self.desnivel.value(), distancia_topo=self.distancia_topo.value(),
-            categoria=self.categoria.currentData(), classe=self.classe.currentData(), s3=self.s3.value(), reduz_vedacao=self.reduz_vedacao.isChecked(),
-            aberturas=self.aberturas.currentData(), face_dominante=self.face.currentData(), posicao_abertura=self.posicao.value(),
-            proporcao=self.proporcao.value(), areas={f: c.value() for f, c in self.areas.items()}, cpi_max=self.cpi_max.value(),
-            cpi_min=self.cpi_min.value(), ct=self.ct.currentData())
+        valores = {nome: w.currentData() if isinstance(w, QComboBox) else w.isChecked() if isinstance(w, QCheckBox) else w.value()
+                   for nome, w in self._campos().items()}
+        return cv.DadosVento(nome=self.nome.text().strip() or "Vento", s3=self.s3.value(), probabilidade=self.probabilidade.value() / 100,
+                             areas={f: c.value() for f, c in self.areas.items()}, **valores)
 
     # --- resultado ---------------------------------------------------------------------------------------------------
     def calcular(self) -> bool:
@@ -394,7 +520,8 @@ class CalculadoraVento(QWidget):
             for j in (k + 1, k + 2):
                 t.setColumnHidden(j, isolada)
             t.setHorizontalHeaderItem(k, QTableWidgetItem("Coeficiente" if isolada else "Ce"))
-            t.setColumnHidden(k + 4, r.dados.tipo == cv.MURO)
+            for j in (k + 4, k + 5):
+                t.setColumnHidden(j, r.dados.tipo == cv.MURO)
         _preencher(self.todos, [(i.nome, self._pressao(i.velocidade.q), *linha) for i in r.incidencias for cpi in i.cpis for linha in self._linhas(i, cpi)])
         _preencher(self.forcas, [(i.nome, f.nome, self._forca(f), f.conta) for i in r.incidencias for f in i.forcas])
         _preencher(self.locais, [(l.nome, l.faixa, _sinal(l.cpe), _sinal(l.cpi), self._pressao(l.pressao)) for l in r.locais])
@@ -421,13 +548,16 @@ class CalculadoraVento(QWidget):
         return f"{_valor(un.de_interna(f.valor, 'forca', self.u_forca), 2)} {self.u_forca}"
 
     def _linhas(self, i: cv.Incidencia, cpi: float) -> list[tuple[str, ...]]:
-        vao = self.resultado.dados.entre_porticos
+        d = self.resultado.dados
+
+        def linear(v: float) -> str:
+            return f"{_valor(un.de_interna(v, 'forca_por_comprimento', self.u_linear), self._casas())} {self.u_linear}"
         saida = []
         for z in i.zonas:
             for ce, onde in ((z.ce, ""),) if z.ce_fim is None else ((z.ce, " (borda alta)"), (z.ce_fim, " (borda baixa)")):
                 p = (ce - cpi) * i.velocidade.q
-                linear = f"{_valor(un.de_interna(p * vao, 'forca_por_comprimento', self.u_linear), self._casas())} {self.u_linear}"
-                saida.append((z.nome + onde, _sinal(ce), _sinal(cpi), _sinal(ce - cpi), self._pressao(p), linear))
+                saida.append((z.nome + onde, _sinal(ce), _sinal(cpi), _sinal(ce - cpi), self._pressao(p), linear(p * d.entre_porticos),
+                              linear(p * d.entre_tercas) if z.face == cv.TELHADO else ""))
         return saida
 
     def _incidencia(self) -> cv.Incidencia | None:

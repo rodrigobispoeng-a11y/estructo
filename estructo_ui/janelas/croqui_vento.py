@@ -35,10 +35,8 @@ def perfil(d: cv.DadosVento) -> list[tuple[float, float]]:
         return [(y, h + z) for y, z in vo.divisas_do_arco(b, d.flecha)]
     if d.tipo == cv.ISOLADA_CALHA:
         return [(0.0, topo), (b / 2, h), (b, topo)]
-    if d.tipo == cv.UMA_AGUA:                      # as metades alta e baixa têm coeficientes próprios
+    if d.tipo in (cv.UMA_AGUA, cv.ISOLADA_UMA, cv.MARQUISE):          # as metades alta e baixa têm coeficientes próprios
         return [(0.0, topo), (b / 2, (h + topo) / 2), (b, h)]
-    if d.tipo == cv.ISOLADA_UMA:
-        return [(0.0, topo), (b, h)]
     pontos = [(0.0, h)]
     divisas = cv.divisas(d)
     for i, y in enumerate(divisas[1:]):
@@ -78,7 +76,7 @@ class CroquiVento(Croqui):
         meio = self.width() * 0.52
         self._titulo(p, 0, meio, f"Corte, visto da frente · h = {_n(d.altura)} m · topo {_n(d.altura_total)} m")
         self._titulo(p, meio, self.width(), "Planta")
-        self._enquadrar(QRectF(98, 100, meio - 188, alto - 152), d.largura_total, d.altura_total)
+        self._enquadrar(QRectF(98, 100, meio - 188, alto - 152), d.largura_total, d.altura_total * (1.25 if d.tipo == cv.MARQUISE else 1.0))
         self._corte(p)
         self._enquadrar(QRectF(meio + 74, 90, self.width() - meio - 140, alto - 152), d.comprimento, d.largura_total)
         self._planta(p)
@@ -195,10 +193,26 @@ class CroquiVento(Croqui):
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(QPen(self.cor("texto"), 2.0))
         if aberta:
-            for x in (0.04 * d.largura, 0.96 * d.largura):
+            if d.tipo == cv.MARQUISE:
+                x = d.largura if d.queda_para_o_edificio else 0.0
+                topo, chao = self.tela(x, 1.25 * d.altura_total), self.tela(x, 0.0)
+                predio = QRectF(topo, chao + QPointF(26 if x else -26, 0)).normalized()
+                p.fillRect(predio, self.cor("bloco_concreto"))
+                p.drawLine(topo, chao)
+                p.setPen(self.cor("texto_secundario"))
+                p.save()
+                p.translate(predio.center())
+                p.rotate(-90)
+                p.drawText(QRectF(-60, -9, 120, 18), Qt.AlignmentFlag.AlignCenter, "Edifício")
+                p.restore()
+                p.setPen(QPen(self.cor("texto"), 2.0))
+            for x in () if d.tipo == cv.MARQUISE else (0.04 * d.largura, 0.96 * d.largura):
                 z = next(a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1]) for a, b in zip(linha, linha[1:]) if a[0] <= x <= b[0])
                 p.drawLine(self.tela(x, 0), self.tela(x, z))
             p.drawPolyline(QPolygonF([self.tela(*q) for q in linha]))
+            for (x, z), livre in ((linha[0], d.tipo != cv.MARQUISE or d.queda_para_o_edificio), (linha[-1], d.tipo != cv.MARQUISE or not d.queda_para_o_edificio)):
+                if d.aba > 0 and livre:
+                    p.drawLine(self.tela(x, z), self.tela(x, z + d.aba))
         else:
             p.drawPolyline(contorno)
             if d.tipo == cv.CALHA and d.platibanda > 0:
@@ -208,6 +222,8 @@ class CroquiVento(Croqui):
         coef = self._coeficientes()
         if coef is not None:
             esq, dir_, telhado = coef
+            if len(telhado) == 1:                                       # um coeficiente que varia de uma borda à outra
+                linha = [linha[0], linha[-1]]
             maior = max([abs(v) for v in (esq, dir_) if v is not None] + [abs(v) for par in telhado for v in par] + [0.1])
             for lado, x, fora in ((esq, 0.0, (-1.0, 0.0)), (dir_, d.largura_total, (1.0, 0.0))):
                 if lado is not None:
@@ -279,6 +295,8 @@ class CroquiVento(Croqui):
         cor, meio = self.cor("petroleo"), fora.center()
         # do lado de onde o vento vem, além dos coeficientes da parede
         pontas = {0: (QPointF(fora.left() - 66, meio.y() - 26), QPointF(fora.left() - 22, meio.y() - 26)),
+                  45: (QPointF(fora.left() - 58, fora.top() - 46), QPointF(fora.left() - 24, fora.top() - 16)),
+                  315: (QPointF(fora.left() - 58, fora.bottom() + 46), QPointF(fora.left() - 24, fora.bottom() + 16)),
                   180: (QPointF(fora.right() + 62, meio.y() - 26), QPointF(fora.right() + 18, meio.y() - 26)),
                   270: (QPointF(fora.right() - 14, fora.bottom() + 54), QPointF(fora.right() - 14, fora.bottom() + 14)),
                   90: (QPointF(fora.right() - 14, fora.top() - 44), QPointF(fora.right() - 14, fora.top() - 10))}

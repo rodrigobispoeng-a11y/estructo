@@ -175,7 +175,7 @@ def _uso_do_apoio(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
         return 0.0
     usos = [leitura.esforcos.compressao(x) for x in lugares]
     if any(u is None for u in usos):
-        raise lm.LigacaoInvalida("não li no pórtico a compressão do tubo que recebe a chapa de nó")
+        raise lm.LigacaoInvalida(f"não li no pórtico a compressão do tubo {lugares[0].perfis[1]}, que recebe a chapa de nó")
     return float(min(100, math.ceil(100 * max(usos) - 1e-6)))
 
 

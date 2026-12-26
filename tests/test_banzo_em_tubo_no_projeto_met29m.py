@@ -14,6 +14,7 @@ from test_no_de_trelica_no_3d_met29h import L2, NO_PLANO, PERPENDICULAR, aprovad
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import parede_do_tubo as pt
 from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
@@ -121,15 +122,26 @@ def test_a_combinacao_que_mais_carrega_a_parede_nao_se_perde():
     assert "B" in lp.casos_da_trelica({"nó": lp.Demanda(list("ABC"), v)}, np.array([90.0, 90.0]), (45.0, -45.0), na_parede=True)
 
 
-@pytest.mark.parametrize("angulos", ((45.0, -45.0), (60.0, -35.0), (50.0, 0.0, -50.0)))
+def test_no_de_montante_com_uma_diagonal():
+    """Segundo achado da revisão: a 0° e −45° os eixos se encontram longe do centro da solda, e B, que não é a maior em nada, governa a parede calculada."""
+    combinacoes = {"A": (28.0, -57.0), "B": (22.0, 8.0), "C": (9.0, 33.0)}
+    p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", TQ, A36), diagonais=[lt.Diagonal(gd.barra(f"D{k + 1}", D48, A36), a, pecas=1) for k, a in enumerate((0.0, -45.0))])
+    p.casos = combinacoes
+    g = lt.montar(p)
+    uso = {k: pt.verificar(g.apoio.parede, *g.apoio.forcas(g, k))[0].aproveitamento for k in combinacoes}
+    assert max(uso, key=uso.get) == "B" and uso["B"] > 1 > uso["C"]
+    assert "B" in lp.casos_da_trelica({"nó": lp.Demanda(list("ABC"), np.array(list(combinacoes.values())))}, np.array([90.0, 90.0]), (0.0, -45.0), na_parede=True)
+
+
+@pytest.mark.parametrize("angulos", ((45.0, -45.0), (0.0, -45.0), (0.0, 60.0), (-60.0, -45.0), (50.0, 0.0, -50.0), (0.0, 40.0, -60.0)))
 def test_os_casos_escolhidos_cobrem_a_parede(angulos):
-    """Combinações sorteadas, com chapas e excentricidades variadas: a pior das escolhidas chega a 97 % da pior de todas."""
+    """Combinações sorteadas, com chapas e excentricidades variadas: a pior das escolhidas chega a 99 % da pior de todas."""
     sorteio, rd = np.random.default_rng(29), np.full(len(angulos), 90.0)
-    for _ in range(300):
+    for _ in range(150):
         v = sorteio.normal(size=(12, len(angulos))) * 40
         casos = np.array(list(lp.casos_da_trelica({"nó": lp.Demanda([f"C{k}" for k in range(12)], v)}, rd, angulos, na_parede=True).values()))
-        for h0, h1, z in ((100, 330, 0), (100, 260, 20), (150, 300, -30), (100, 150, 0), (60, 300, 25)):
-            assert np.all(_na_parede(casos, angulos, h0, h1, z).max(axis=1) >= 0.97 * _na_parede(v, angulos, h0, h1, z).max(axis=1))
+        for h0, h1, z in [(a, b, c) for a in (60, 150) for b in (120, 200, 330) for c in (-200, -60, 0, 60, 200)]:
+            assert np.all(_na_parede(casos, angulos, h0, h1, z).max(axis=1) >= 0.99 * _na_parede(v, angulos, h0, h1, z).max(axis=1))
 
 
 def test_tubo_que_nao_se_le_no_portico(monkeypatch):

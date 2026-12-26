@@ -4,6 +4,7 @@ Oráculos à mão. Piso: vão de 2 × 2 m, requadro W 410 × 38,8 (h = 39,9 cm) 
 até o eixo da peça é 1,10 + 0,15 + 0,399/2 = 1,4495 m. Cobertura: a de `test_aberturas_cobertura_as9d`, com terças de 20 cm e o vão de 2 × 2 m entre elas."""
 import copy
 import math
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -11,13 +12,15 @@ import pytest
 from estructo.aco import forca_na_borda as fb
 from estructo.aco import torcao_barras as tb
 from estructo.aco.secoes import secao
+from estructo.aplicacoes import ligacoes_do_portico as lgp
 from estructo.modelo import bordas_dos_vaos as bv
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from tests.test_aberturas_cobertura_as9d import VAO, _com_vao
 from tests.test_aberturas_piso_as9s import GRANDE, _cantos, _com_vigas_de_borda
 from tests.test_ligacao_requadro_as9u import _verificador
-from tests.test_macros_metalicas_met20d import _das
+from tests.test_macros_metalicas_met20d import _das, _por
+from tests.test_macros_metalicas_met20e import _de_aco_cheio
 
 GUARDA = dict.fromkeys(cj.BORDAS, cj.GUARDA_CORPO_NA_BORDA)
 W, UE = "W 410 × 38,8", "Ue 200 × 75 × 25 × 2,65"
@@ -129,11 +132,28 @@ def test_sem_vento_a_parede_da_cobertura_avisa():
 
 def test_soma_no_sinal_de_cada_esforco_e_comprime_quando_pode():
     nb = object.__new__(fb.NaBorda)
-    nb._por_peca = {0: np.array([[5.0, 1.0, 1.0, 1.0, 1.0, 1.0]])}
+    nb._por_peca, nb._v = {0: np.array([[5.0, 1.0, 1.0, 1.0, 1.0, 1.0]])}, SimpleNamespace(_x={})
     esf = np.array([[[3.0, 2.0, -2.0, 0.0, -4.0, 4.0]], [[10.0, 0, 0, 0, 0, 0]], [[-1.0, 0, 0, 0, 0, 0]]])
     saida = nb.somar(0, esf)
     assert saida[0, 0].tolist() == [-8.0, 3.0, -3.0, 1.0, -5.0, 5.0] and saida[1:, 0, 0].tolist() == [15.0, -6.0]
     assert nb.somar(1, esf) is esf
+    # na ligação, os dois sentidos da normal: a tração de 3 vai a 8 e a −2
+    nos_dois, nomes = nb.nas_ligacoes(0, esf[:1], ["ELU1"])
+    assert nos_dois[:, 0].tolist() == [[8.0, 3.0, -3.0, 1.0, -5.0, 5.0], [-2.0, 3.0, -3.0, 1.0, -5.0, 5.0]]
+    assert nomes == ["ELU1, borda do vão tracionando", "ELU1, borda do vão comprimindo"] and nb.nas_ligacoes(1, esf, ["A"]) == (esf, ["A"])
+    # a diagonal só à tração não comprime
+    nb._v = SimpleNamespace(_x={0: 1})
+    assert nb.somar(0, esf)[:, 0, 0].tolist() == [8.0, 15.0, 4.0]
+
+
+def test_a_compressao_da_diagonal_frouxa_passa_a_outra_e_a_borda():
+    """X com 6 e 4 kN nas diagonais: cada uma pode levar a dela e a que a outra larga, 10; a travessa, com 0,8 da diagonal, ganha 0,8 × 6 = 4,8 só no painel."""
+    nb = object.__new__(fb.NaBorda)
+    nb._v = SimpleNamespace(_x={0: 1, 1: 0}, _borda={2: [(np.array([True, False]), 0, 0.8)]})
+    total = np.zeros((6, 6))
+    total[:, 0] = [6, 6, 4, 4, 1, 1]
+    nb._diagonais_frouxas(total, [slice(0, 2), slice(2, 4), slice(4, 6)])
+    assert total[:, 0].tolist() == pytest.approx([10, 10, 10, 10, 5.8, 1])
 
 
 # --- na verificação ---------------------------------------------------------------------------------------------------
@@ -188,3 +208,41 @@ def test_so_as_pecas_que_recebem_mudam():
     _sem, zero = casos(guarda_horizontal=0.0)
     recebem = {com.pecas[k].rotulo for k in com.na_borda._por_peca}
     assert recebem and {n for n in cheio if cheio[n] != zero[n]} <= recebem
+
+
+def test_o_contraventamento_continua_so_a_tracao():
+    p, e, base, _t = _de_aco_cheio()
+    _por(e, cj.COBERTURA, base=base)
+    _por(e, cj.ABRIR, _cantos(2.0, 4.0, 1.5, 3.5), normal=(0.0, 0.0, 1.0), **GUARDA)
+    v = _verificador(p, e)
+    recebem = [k for k in v._x if k in v.na_borda._por_peca]
+    assert recebem and all(v._esforcos(k)[..., 0].min() >= 0.0 for k in recebem)
+    por = {x.elemento_id: x for x in v.resultado().perfis}
+    # a esbeltez é a da tração, 300, e não a da compressão, 200
+    dela = [q for k in recebem for q in por[v.pecas[k].elemento.id].verificacoes]
+    assert not any(q.nome == "Compressão" for q in dela) and {q.resistente for q in dela if q.nome == "Esbeltez"} == {300.0}
+
+
+def test_a_viga_com_quebra_em_planta_sai_com_o_motivo():
+    p, e, _a = _piso(_cantos(0.0, 2.0, 1.5, 3.5), **GUARDA)
+    v = _verificador(p, e)
+    k = next(k for k, q in enumerate(v.pecas) if q.rotulo == "V1")
+    no = v.pecas[k].barras[0].no_j
+    v._juncoes.xyz[no] = tuple(np.add(v._juncoes.xyz[no], (0.3, 0.0, 0.0)))
+    with pytest.raises(fb.NaoPrevisto, match="não é reta"):
+        v.na_borda.direta(k, v.pecas[k], np.zeros(1))
+
+
+def test_a_ligacao_metalica_le_a_normal_nos_dois_sentidos():
+    """Na ponta de T1, cada combinação aparece com a normal da borda a mais e a menos."""
+    p, e, a = _piso(**GUARDA)
+    v, t1 = _verificador(p, e), _das(e, a)["T1"]
+    lidos = object.__new__(lgp.Esforcos)
+    lidos.v, lidos.xyz = v, {n.id: np.array((n.x, n.y, n.z)) for n in v.snap.nos}
+    lidos.eixos, lidos._prontos = v._juncoes.eixos, {}
+    k = _k(v, t1.id)
+    lidos.da_peca = {t1.id: [k]}
+    nomes, valores, _rotulada = lidos._na_ponta(lgp.Ponta(t1.id, t1.inicio, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)))
+    meio, mais = len(nomes) // 2, v.na_borda.na_estacao(k, 0)[0]
+    assert len(set(nomes)) == len(nomes) == 2 * len(v._nomes_da(k)) and mais > 1.0
+    assert valores[:meio, 0] - valores[meio:, 0] == pytest.approx(np.full(meio, 2 * mais))

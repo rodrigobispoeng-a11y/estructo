@@ -194,7 +194,7 @@ class Esforcos:
         self.da_peca = defaultdict(list)
         for k, p in enumerate(self.v.pecas):
             self.da_peca[p.elemento.id].append(k)
-        self._prontos: dict[int, np.ndarray] = {}
+        self._prontos: dict[int, tuple[np.ndarray, list[str]]] = {}
 
     def no_lugar(self, x: Lugar) -> Demanda | None:
         """None quando o pórtico não tem a peça."""
@@ -224,16 +224,17 @@ class Esforcos:
             return None
         _longe, k, b, t, e = melhor
         if k not in self._prontos:
-            self._prontos[k] = self.v._esforcos(k)  # noqa: SLF001
+            self._prontos[k] = self.v.esforcos_nas_ligacoes(k)
+        esforcos, nomes = self._prontos[k]
         ests, sentido = self.v._estacoes[k][0], float(e @ X)  # noqa: SLF001
-        s = na_secao(self._prontos[k], ests, b.id, t, sentido)
-        no = na_secao(self._prontos[k], ests, b.id, 0.0 if sentido > 0 else float(np.linalg.norm(self.xyz[b.no_j] - self.xyz[b.no_i])), sentido)
+        s = na_secao(esforcos, ests, b.id, t, sentido)
+        no = na_secao(esforcos, ests, b.id, 0.0 if sentido > 0 else float(np.linalg.norm(self.xyz[b.no_j] - self.xyz[b.no_i])), sentido)
         rotulada = bool(np.abs(no[:, 3:]).max() < SEM_MOMENTO)
         s = s if sentido > 0 else -s
         ex, ey, ez = (np.array(v) for v in self.eixos[b.id])
         F = s[:, 0:1] * ex + s[:, 1:2] * ey + s[:, 2:3] * ez
         M = s[:, 3:4] * ex + s[:, 4:5] * ey + s[:, 5:6] * ez
-        return list(self.v._nomes_da(k)), np.column_stack([F, M]) @ np.kron(np.eye(2), np.array([p.X, p.Y, p.Z]).T), rotulada  # noqa: SLF001
+        return nomes, np.column_stack([F, M]) @ np.kron(np.eye(2), np.array([p.X, p.Y, p.Z]).T), rotulada
 
 
 def na_secao(esforcos: np.ndarray, estacoes, barra: str, t: float, para_dentro: float) -> np.ndarray:

@@ -129,19 +129,46 @@ class NaBorda:
         por_caso = [np.abs(np.asarray(cm.esforcos_em_bloco(local, resultados[c.id], grupos, preparo))) for c in casos]
         for n in range(len(self._partes)):
             total += np.max([e for e, q in zip(por_caso, de_quem) if q == n], axis=0)
+        self._diagonais_frouxas(total, onde)
         for k, meu in enumerate(onde):
             if total[meu, :3].max() > SEM_FORCA or total[meu, 3:].max() > SEM_MOMENTO:
                 self._por_peca[k] = total[meu]
 
+    def _diagonais_frouxas(self, total: np.ndarray, onde: list[slice]) -> None:
+        """D-3077: a compressão que a diagonal só à tração não leva passa à outra e às peças da borda do painel."""
+        v = self._v
+        media = {k: total[onde[k], 0].mean() for k in v._x}  # noqa: SLF001
+        for k, outra in v._x.items():  # noqa: SLF001
+            total[onde[k], 0] += media[outra]
+        for k, paineis in v._borda.items():  # noqa: SLF001
+            for dentro, diagonal, razao in paineis:
+                total[onde[k], 0] += np.where(dentro, abs(razao) * max(media[diagonal], media[v._x[diagonal]]), 0.0)  # noqa: SLF001
+
     def somar(self, k: int, esf: np.ndarray) -> np.ndarray:
-        """As combinações da peça com a força da borda: cada esforço cresce no sinal que já tem, e a normal, pela maior das duas somas, comprimindo se com ela a peça comprime."""
+        """As combinações da peça com a força da borda: cada esforço cresce no sinal que já tem, e a normal, pela maior das duas somas, comprimindo se com ela a peça comprime. A
+        diagonal só à tração só traciona."""
         if k not in self._por_peca:
             return esf
-        mais = self._por_peca[k]
-        x = esf + np.where(esf < 0, -mais, mais)
-        n = esf[..., 0]
-        x[..., 0] = np.where(n - mais[..., 0] < 0, -np.abs(n) - mais[..., 0], n + mais[..., 0])        # a compressão é negativa no pórtico
+        x, mais, n = self._no_sinal(k, esf), self._por_peca[k][..., 0], esf[..., 0]
+        x[..., 0] = np.where((n - mais < 0) & (k not in self._v._x), -np.abs(n) - mais, n + mais)  # noqa: SLF001            a compressão é negativa no pórtico
         return x
+
+    def _no_sinal(self, k: int, esf: np.ndarray) -> np.ndarray:
+        return esf + np.where(esf < 0, -self._por_peca[k], self._por_peca[k])
+
+    def nas_ligacoes(self, k: int, esf: np.ndarray, nomes: list[str]) -> tuple[np.ndarray, list[str]]:
+        """Para as ligações, em que a tração carrega os parafusos que a compressão alivia: cada combinação duas vezes, com a força da borda tracionando e comprimindo a peça."""
+        if k not in self._por_peca or k in self._v._x:  # noqa: SLF001
+            return self.somar(k, esf), list(nomes)
+        mais, saida = self._por_peca[k][..., 0], []
+        for sinal in (1.0, -1.0):
+            x = self._no_sinal(k, esf)
+            x[..., 0] = esf[..., 0] + sinal * mais
+            saida.append(x)
+        return np.concatenate(saida), [f"{n}, {como}" for como in ("borda do vão tracionando", "borda do vão comprimindo") for n in nomes]
+
+    def na_peca(self, ident: str) -> bool:
+        return any(q.f.apoio.id == ident for q in self._partes)
 
     def na_estacao(self, k: int, i: int) -> np.ndarray:
         """(N, Vy, Vz, T, My, Mz) numa estação da peça, em módulo."""
@@ -191,7 +218,7 @@ class NaBorda:
     def direta(self, k: int, p, x: np.ndarray) -> np.ndarray | None:
         """(bimomento, T de Saint-Venant, T do empenamento) × estação da peça `k` com o perfil de `p`, em módulo e de projeto; None sem força na peça."""
         ident = p.elemento.id
-        if all(q.f.apoio.id != ident for q in self._partes):
+        if not self.na_peca(ident):
             return None
         if (k, p.perfil) not in self._feitas:
             s = secao(p.perfil)
@@ -199,6 +226,9 @@ class NaBorda:
                 if not tb.tem_conta(s):
                     raise NaoPrevisto("só verifica I de mesas iguais, U, Ue e tubo")
                 comeco, rumo, comprimento, aqui = self._v._calha._linha(k, ident, x)  # noqa: SLF001
+                j = self._v._juncoes  # noqa: SLF001
+                if any(abs(float(np.cross(np.array(j.xyz[n]) - comeco, rumo)[2])) > ABAIXO for q in self._do_elemento[ident] for b in self._v.pecas[q].barras for n in (b.no_i, b.no_j)):
+                    raise NaoPrevisto("a viga não é reta")
                 nos, soma = self._vinculos(ident, comeco, rumo, comprimento), np.zeros((3, len(x)))
                 for formas in self._torques(ident, s, comeco, rumo):
                     soma += np.max([self._de_uma(s, comprimento, posicoes, torques, nos, aqui) for posicoes, torques in formas], axis=0)
@@ -217,7 +247,7 @@ class NaBorda:
 
     def nas_pontas(self, ident: str, perfil: str) -> tuple[float, float]:
         """kN·m que a peça do contorno entrega a cada ponta dela, na do começo e na do fim da reta da primeira peça: cada torque se divide como a força na viga biapoiada."""
-        if ident not in self._das_macros or all(q.f.apoio.id != ident for q in self._partes):
+        if ident not in self._das_macros or not self.na_peca(ident):
             return 0.0, 0.0
         k = self._do_elemento[ident][0]
         comeco, rumo, comprimento, _x = self._v._calha._linha(k, ident, np.zeros(1))  # noqa: SLF001

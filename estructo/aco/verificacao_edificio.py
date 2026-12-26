@@ -1370,7 +1370,16 @@ class Verificador:
         return w
 
     def _esforcos(self, k: int) -> np.ndarray:
-        """Combinação × estação × (N, Vy, Vz, T, My, Mz), com as diagonais em X só à tração."""
+        """Combinação × estação × (N, Vy, Vz, T, My, Mz), com as diagonais em X só à tração e a força horizontal na borda dos vãos."""
+        esf = self._sem_a_borda(k)
+        return self.na_borda.somar(k, esf) if self.na_borda else esf
+
+    def esforcos_nas_ligacoes(self, k: int) -> tuple[np.ndarray, list[str]]:
+        """Os mesmos e os nomes das combinações, com a normal da força na borda dos vãos nos dois sentidos."""
+        esf, nomes = self._sem_a_borda(k), list(self._nomes_da(k))
+        return self.na_borda.nas_ligacoes(k, esf, nomes) if self.na_borda else (esf, nomes)
+
+    def _sem_a_borda(self, k: int) -> np.ndarray:
         esf = self._lineares(k)
         if k in self._x:
             some = self._compressao_que_some(k)
@@ -1381,7 +1390,7 @@ class Verificador:
             some = np.concatenate([some, some[self._repetidas]]) if k in self._acrescimo else some
             esf[..., 0] -= np.outer(some * razao, dentro)
         if k not in self._do_conjunto:
-            return self.na_borda.somar(k, esf) if self.na_borda else esf
+            return esf
         menos, mais = esf.copy(), esf.copy()                     # a curvatura do pilar treliçado pode ser para os dois lados
         for dentro, posicao, valor in self._do_conjunto[k]:
             valor = np.where(dentro, valor[:, None] if valor.ndim == 1 else valor, 0.0)
@@ -1391,8 +1400,7 @@ class Verificador:
             else:
                 for x in (menos, mais):
                     x[..., posicao] += np.where(x[..., posicao] < 0, -valor, valor)
-        esf = np.concatenate([menos, mais])
-        return self.na_borda.somar(k, esf) if self.na_borda else esf
+        return np.concatenate([menos, mais])
 
     def _lineares(self, k: int) -> np.ndarray:
         """As combinações da peça, na ordem de `_nomes_da`."""
@@ -1514,7 +1522,8 @@ class Verificador:
         direta, notas = np.repeat(da_borda[:, None], len(self._nomes_da(k)), axis=1), [*notas, *self.na_borda.notas(p)]
         if calha is None:
             return _DaCalha(direta, de=(DA_BORDA,)), notas
-        return replace(calha, direta=calha.direta + direta, presa=None if calha.presa is None else calha.presa + direta, de=(*calha.de, DA_BORDA)), notas
+        de = calha.de if calha.direta.any() else ()                                # do contorno pode vir só o momento
+        return replace(calha, direta=calha.direta + direta, presa=None if calha.presa is None else calha.presa + direta, de=(*de, DA_BORDA)), notas
 
     def _com_os_vaos(self, k: int, p: _Peca, aco: Aco, decidir: bool) -> tuple[_DaCalha | None, list[str]]:
         calha, notas = self._so_da_calha(k, p, aco, decidir)
@@ -1522,7 +1531,7 @@ class Verificador:
         if dos_vaos is None:
             return calha, [*notas, *mais]
         direta, flexao = dos_vaos
-        if p.continua is not None and not direta.any():
+        if p.continua is not None and not direta.any() and not self.na_borda.na_peca(p.elemento.id):
             valor = f"{flexao.max():.2f}".replace(".", ",")
             mais = [*mais, f"O momento de até {valor} kN·m que as ligações do contorno do vão põem nesta terça não está somado à flexão, porque ela tem transpasse."]
         if calha is None:

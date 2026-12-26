@@ -155,7 +155,7 @@ def conferir(bainhas) -> list[str]:
     if juntas:
         avisos.append("bainhas da armadura da capa a menos de 2,5 cm uma da outra: use menos barras, mais grossas, ou alargue a faixa delas")
     if cruzam:
-        avisos.append("as bainhas das vigas das duas direções se cruzam na mesma altura: desça as barras da capa de uma delas")
+        avisos.append("as bainhas da capa das duas direções se cruzam na mesma altura: desça as barras da capa das vigas de uma delas")
     return avisos
 
 

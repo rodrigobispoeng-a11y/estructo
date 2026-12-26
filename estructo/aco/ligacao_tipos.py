@@ -15,7 +15,7 @@ from estructo.aco import concordancia
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacoes as lig
 from estructo.aco.ligacao_mef import Aco, Ligacao, LigacaoInvalida, Parafuso, Peca, Solda
-from estructo.aco.secoes import SecaoAco, na_altura
+from estructo.aco.secoes import SecaoAco, na_altura, virada
 from estructo.modelo import perfis_metalicos as pf
 
 if TYPE_CHECKING:
@@ -40,6 +40,7 @@ MESA, ALMA, VIGA = "mesa", "alma", "viga"                    # onde a ligação 
 APOIOS = {MESA: "Mesa do pilar", ALMA: "Alma do pilar", VIGA: "Alma de outra viga"}
 APOIOS_DO_TIPO = {TOPO: (MESA, ALMA, VIGA), SOLDADA: (MESA, ALMA), CHAPA_SIMPLES: (MESA, ALMA, VIGA), CANTONEIRAS: (MESA, ALMA, VIGA), TRELICA: (MESA, ALMA)}
 DOS_DOIS_LADOS = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS)  # os que aceitam outra viga do outro lado do apoio (MET.14g, D-3236)
+COM_OUTRA = (*DOS_DOIS_LADOS, JOELHO)                        # e o joelho, montado em `ligacao_portico` (AS.4k, D-3697)
 OUTRO = " (outro lado)"
 ENTRE_ENRIJECEDORES = 50.0                                  # mm, o mínimo para soldar os de duas vigas de alturas diferentes
 CHANFRO, RAIO_DO_RECORTE = 25.0, 20.0                       # mm, do enrijecedor e do canto do recorte: os que o CYPE Connect propõe
@@ -186,6 +187,7 @@ class Parametros:
     gabarito_banzo: float | None = None                     # da quina à linha dos furos na cantoneira; entre as duas filas no U, 0 = uma só no meio
     # apoio na alma do pilar ou de outra viga; `pilar` é o perfil de apoio em todos os casos
     apoio: str = MESA
+    mesa_de_baixo: bool = False                             # o pilar de mesas diferentes recebe a viga na mesa de baixo dele
     dentro: bool = False                                    # chapa simples na alma do pilar: a viga entra entre as mesas dele; senão para antes delas
     chapa_z: float = 0.0                                    # do meio da viga ao meio da chapa simples ou das cantoneiras, para cima
     desnivel: float = 0.0                                   # do topo da viga ao topo da viga de apoio, para cima
@@ -221,18 +223,19 @@ def _faixas(canto, v, lado, livre: float, largura: float) -> list[np.ndarray]:
 
 
 def perfil_i(b: Barra, a: np.ndarray, c: np.ndarray, y: np.ndarray, z: np.ndarray,
-             mesas: tuple[str, str] = ("mesa superior", "mesa inferior"), cresce: float = 0.0) -> list[Peca]:
-    """`cresce`: m, quanto a mesa do lado +z se afasta da outra de `a` a `c`. Mesas e alma de um I de `a` a `c` (no centro da altura), com a alma na direção `z` e as mesas na `y`. Cada mesa em duas metades,
-    para a alma casar com ela na malha."""
+             mesas: tuple[str, str] = ("mesa superior", "mesa inferior"), apoio: str = "", cresce: float = 0.0) -> list[Peca]:
+    """Mesas e alma de um I de `a` a `c` (no centro da altura), com a alma na direção `z` e as mesas na `y`. Cada mesa em duas metades,
+    para a alma casar com ela na malha. O T só tem a mesa de cima, e não serve de `apoio` (o nome da barra em que a outra se liga).
+    `cresce`: m, quanto a mesa do lado +z se afasta da outra de `a` a `c`."""
     s = b.secao
-    if s.forma != "I":
+    if s.forma != "I" and not (s.forma == "T" and b.nome != apoio):
         raise LigacaoInvalida(f"a barra «{b.nome}» tem de ser um perfil I ou H")
-    (bs, ts), (bi, ti) = s.mesas or ((s.b, s.tf), (s.b, s.tf))
+    (bs, ts), (bi, ti) = _mesas(s)
     a, c = np.asarray(a, float), np.asarray(c, float)
     zs, zi = (s.h / 2 - ts / 2) * z, (-s.h / 2 + ti / 2) * z
     fim = c + zs + cresce * np.asarray(z, float)
-    return [Peca(f"{b.nome} {mesas[0]}", [_faixa(a + zs, fim, k * bs / 2 * y) for k in (1, -1)], ts, b.aco, lm.PERFIL, b.nome),
-            Peca(f"{b.nome} {mesas[1]}", [_faixa(a + zi, c + zi, k * bi / 2 * y) for k in (1, -1)], ti, b.aco, lm.PERFIL, b.nome),
+    return [*(Peca(f"{b.nome} {nome}", [_faixa(p0, p1, k * larg / 2 * y) for k in (1, -1)], t, b.aco, lm.PERFIL, b.nome)
+              for nome, p0, p1, larg, t in ((mesas[0], a + zs, fim, bs, ts), (mesas[1], a + zi, c + zi, bi, ti)) if t),
             Peca(f"{b.nome} alma", [np.array([a + zi, c + zi, fim, a + zs])], s.tw, b.aco, lm.PERFIL, b.nome)]
 
 
@@ -259,15 +262,15 @@ def soldas_de_topo(p: Parametros, b: Barra, ponta: np.ndarray, na: str, prefixo:
     """Filetes em volta do I cortado em `ponta` contra a face da peça `na`: por fora e por dentro das mesas e dos dois lados da alma, que tem
     a direção `alma`. Do lado recortado não há mesa, e os da alma vão até a borda dela ou a da chapa de topo, a que vier antes."""
     s, r = b.secao, []
-    (bs, ts), (bi, ti) = s.mesas or ((s.b, s.tf), (s.b, s.tf))
+    (bs, ts), (bi, ti) = _mesas(s)
     raio, (sem_cima, sem_baixo) = s.raio, _recortada(p)
-    baixo, cima = -(s.h / 2 - ti - raio), s.h / 2 - ts - raio
+    baixo, cima = -(s.h / 2 - (ti + raio if ti else 0.0)), s.h / 2 - ts - raio
     if sem_cima or sem_baixo:
         inf, sup = (z - float(ponta @ alma) for z in _altura_da_chapa(p))
         baixo = max(-s.h / 2 + p.recorte_baixo / 1000, inf) if sem_baixo else baixo
         cima = min(s.h / 2 - p.recorte_cima / 1000, sup) if sem_cima else cima
     for nome, larg, z0, k, tirada in ((mesas[0], bs, s.h / 2 - ts / 2, 1, sem_cima), (mesas[1], bi, -s.h / 2 + ti / 2, -1, sem_baixo)):
-        if tirada:
+        if tirada or k < 0 and not ti:                      # o T não tem a de baixo
             continue
         c, peca = ponta + z0 * alma, f"{b.nome} {nome}"
         r.append(Solda(f"{prefixo}{nome}, por fora", peca, na, c - larg / 2 * Y, c + larg / 2 * Y, k * alma, p.solda_mesa, p.fw))
@@ -281,7 +284,9 @@ def soldas_de_topo(p: Parametros, b: Barra, ponta: np.ndarray, na: str, prefixo:
 
 
 def _mesas(s: SecaoAco) -> tuple[tuple[float, float], tuple[float, float]]:
-    """(largura, espessura) da mesa de cima e da de baixo."""
+    """(largura, espessura) da mesa de cima e da de baixo; no T, a de baixo é a ponta da alma, sem espessura."""
+    if s.forma == "T":
+        return (s.b, s.tf), (s.tw, 0.0)
     return s.mesas or ((s.b, s.tf), (s.b, s.tf))
 
 
@@ -294,7 +299,12 @@ def _reta(s: SecaoAco) -> tuple[float, float]:
     """A parte reta da alma, a partir do meio da altura: (embaixo, em cima), em m."""
     (_, ts), (_, ti) = _mesas(s)
     raio = _ate_a_parte_reta(s)
-    return -s.h / 2 + ti + raio, s.h / 2 - ts - raio
+    return -s.h / 2 + (ti + raio if ti else 0.0), s.h / 2 - ts - raio
+
+
+def _no_centroide(s: SecaoAco) -> float:
+    """m, do meio da altura ao centroide, por onde passa a força axial do pórtico."""
+    return s.yg - s.h / 2 if s.mesas or s.forma == "T" else 0.0
 
 
 def _face(p: Parametros) -> float:
@@ -338,14 +348,14 @@ def _apoiar(p: Parametros, g: Ligacao) -> float:
     else:
         eixo, alma, mesas, meio = Y, Z, ("mesa superior", "mesa inferior"), _meio_do_apoio(p) * Z
     largura = Y if p.apoio == MESA else X
-    g.pecas += perfil_i(p.pilar, meio - H * eixo, meio + H * eixo, largura, alma, mesas)
+    g.pecas += perfil_i(p.pilar, meio - H * eixo, meio + H * eixo, largura, alma, mesas, nome)
     y = largura if p.apoio == MESA else np.cross(alma, eixo)
     z = np.cross(eixo, y)
     g.extremos += [lm.Extremo(nome, meio + H * eixo, np.array([eixo, y, z]), True), lm.Extremo(nome, meio - H * eixo, np.array([-eixo, -y, z]), True)]
     if p.enrijecedores > 0 and p.viga is not None and p.apoio != VIGA:
         (_, ts), (_, ti) = _mesas(p.viga.secao)
         hv = p.viga.secao.h
-        for onde, z0 in (("superior", hv / 2 - ts / 2), ("inferior", -hv / 2 + ti / 2)):
+        for onde, z0 in (("superior", hv / 2 - ts / 2), ("inferior", -hv / 2 + ti / 2))[:2 if ti else 1]:
             (_enrijecer_a_mesa if p.apoio == MESA else _enrijecer_a_alma)(p, g, onde, z0)
     return _face(p)
 
@@ -372,10 +382,11 @@ def _enrijecedor(p: Parametros, nome: str, a: np.ndarray, c: np.ndarray, fora: n
 def _enrijecer_a_mesa(p: Parametros, g: Ligacao, nome: str, z0: float, atras: float | None = None) -> None:
     """Duas chapas entre as mesas do pilar, uma de cada lado da alma. `atras`: x da face de dentro da outra mesa, quando a altura varia."""
     s = p.pilar.secao
+    (bs, ts), (bi, ti) = _mesas(s)
     for lado, txt in ((-1, "esquerdo"), (1, "direito")):
-        larg, alt = (s.b - s.tw) / 2, s.h / 2 - s.tf
+        larg = (min(bs, bi) - s.tw) / 2
         peca = f"Enrijecedor {nome} {txt}"
-        a, c, y0 = (-alt if atras is None else atras) * X + z0 * Z, alt * X + z0 * Z, lado * s.tw / 2 * Y
+        a, c, y0 = (-(s.h / 2 - ti) if atras is None else atras) * X + z0 * Z, (s.h / 2 - ts) * X + z0 * Z, lado * s.tw / 2 * Y
         chapa, soldas = _enrijecedor(p, peca, a + y0, c + y0, lado * larg * Y, (
             (f"{p.pilar.nome} alma", "na alma"), (f"{p.pilar.nome} {MESAS_DO_PILAR[0]}", "na mesa da viga"), (f"{p.pilar.nome} {MESAS_DO_PILAR[1]}", "na outra mesa")))
         g.pecas.append(chapa)
@@ -401,8 +412,8 @@ def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float) -> None:
     pecas = _viga_recortada(p, x0 - face, x1 - face, p.recorte_comprimento / 1000) if recorte else _trecho(p.viga, q, x0 - face, x1 - face)
     g.pecas += [replace(k, poligonos=[a + face * X for a in k.poligonos]) for k in pecas] if face else pecas
     apl = face if p.distancia is None else p.distancia / 1000
-    e = _extremo(p.viga, q, x1 - face, aplicacao=apl * X, esforcos=dict(p.casos))
-    g.extremos.append(replace(e, origem=e.origem + face * X))
+    e, centro = _extremo(p.viga, q, x1 - face, aplicacao=apl * X, esforcos=dict(p.casos)), _no_centroide(p.viga.secao) * Z
+    g.extremos.append(replace(e, origem=e.origem + face * X + centro, aplicacao=e.aplicacao + centro))
 
 
 def _viga_recortada(p: Parametros, x0: float, x1: float, xr: float) -> list[Peca]:
@@ -433,7 +444,7 @@ def _viga_recortada(p: Parametros, x0: float, x1: float, xr: float) -> list[Peca
     topo, fundo = q.faces(xr)[1] - cima, q.faces(xr)[0] + baixo
     c = [(x0, q.faces(x0)[1] - cima if cima else zs(x0)), *([(x0, q.faces(x0)[0] + baixo), *canto(fundo, -1), (xr, zi(xr))] if baixo else [(x0, zi(x0))]), (x1, zi(x1)), (x1, zs(x1)),
          *([(xr, zs(xr)), *canto(topo, 1)[::-1]] if cima else [])]
-    return [menores[0] if cima else inteira[0], menores[1] if baixo else inteira[1],
+    return [menores[0] if cima else inteira[0], *([menores[1] if baixo else inteira[1]] if ti else []),
             Peca(f"{nome} alma", [np.array([x * X + z * Z for x, z in c])], s.tw, p.viga.aco, lm.PERFIL, nome)]
 
 
@@ -442,7 +453,7 @@ def _altura_livre(p: Parametros) -> tuple[float, float]:
     (_, ts), (_, ti) = _mesas(p.viga.secao)
     fundo, topo = p.viga.cunha.no_trecho(0.0, p.largura_chapa / 1000)
     raio = _ate_a_parte_reta(p.viga.secao)
-    baixo, cima = fundo + ti + raio, topo - ts - raio
+    baixo, cima = fundo + (ti + raio if ti else 0.0), topo - ts - raio
     if p.apoio == VIGA:
         m, (b2, c2) = _meio_do_apoio(p), _reta(p.pilar.secao)
         baixo, cima = max(baixo, fundo + p.recorte_baixo / 1000, m + b2), min(cima, topo - p.recorte_cima / 1000, m + c2)
@@ -542,13 +553,16 @@ def _chapa(t: float) -> float:
 
 
 def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 22.2, diagonais: list[Diagonal] | None = None,
-            apoio: str = MESA, desnivel: float = 0.0, dentro: bool = False, cone_outro: float | None = None) -> Parametros:
+            apoio: str = MESA, desnivel: float = 0.0, dentro: bool = False, mesa_de_baixo: bool = False, cone_outro: float | None = None) -> Parametros:
     """Ponto de partida para os perfis: medidas usuais de chapas, furos e pernas. Não é dimensionamento; quem decide é o cálculo."""
     if tipo in DE_PORTICO:
         from estructo.aco import ligacao_portico
-        return ligacao_portico.sugerir(tipo, viga, pilar)
+        return ligacao_portico.sugerir(tipo, viga, pilar, mesa_de_baixo=mesa_de_baixo)
     if tipo == BASE:
         return _sugerir_base(pilar)
+    if mesa_de_baixo and pilar is not None and apoio == MESA:
+        p = sugerir(tipo, viga, _virado(pilar), d_max, diagonais, apoio, desnivel, dentro)
+        return replace(p, pilar=pilar, mesa_de_baixo=True) if p.pilar is not None else p
     if tipo == TRELICA:
         return _sugerir_trelica(pilar, diagonais or [], apoio)
     if tipo in (EMENDA_TOPO, EMENDA_TALAS):
@@ -558,9 +572,11 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     if apoio == VIGA:
         _sugerir_recortes(p)
     na_mesa, entre_as_mesas = pilar is not None and apoio == MESA, 1000 * (_reta(pilar.secao)[1] - _reta(pilar.secao)[0]) if apoio == ALMA else math.inf
-    h, tf, tw, b = 1000 * s.h, 1000 * s.tf, 1000 * s.tw, 1000 * s.b
+    h, tf, tw = 1000 * s.h, 1000 * max(t for _, t in _mesas(s)), 1000 * s.tw
+    b = 1000 * (s.b if s.forma == "T" else min(b for b, _ in _mesas(s)))                 # a furação serve às duas mesas
     alma = max(1000 * (s.tw / 2 + s.raio), 1000 * (pilar.secao.tw / 2 + pilar.secao.raio) if na_mesa else 0)
-    largura = min(b, 1000 * pilar.secao.b) if na_mesa else min(b, entre_as_mesas)
+    ligada = 1000 * _mesas(pilar.secao)[0][0] if na_mesa else 0.0
+    largura = min(b, ligada) if na_mesa else min(b, entre_as_mesas)
     for d in (22.2, 19.05, 15.9, 12.7):                                                  # o maior que cabe na mesa
         if d > d_max:
             continue
@@ -579,7 +595,8 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
             return sugerir(tipo, viga, pilar, d - 0.1, None, apoio, desnivel)
         return p
     baixo, cima = (1000 * z for z in _altura_livre(p)) if pilar is not None else _alma_na_emenda(p, h, tf)
-    reta, topo = cima - baixo if apoio == VIGA else 2 * min(-baixo, cima), viga.cunha
+    fora_do_meio = apoio == VIGA or s.forma == "T"                                         # a parte reta da alma não é simétrica
+    reta, topo = cima - baixo if fora_do_meio else 2 * min(-baixo, cima), viga.cunha
     if tipo in (TOPO, EMENDA_TOPO):
         p.t_chapa = _chapa(0.8 * d)
         p.sobra_sup, p.sobra_inf, p.sobra_lat = 2 * borda + 10.0, 20.0, max(0.0, min(10.0, 5.0 * ((entre_as_mesas - b) // 10) if apoio == ALMA else 10.0))
@@ -600,14 +617,14 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         if tipo == CHAPA_SIMPLES and apoio == ALMA and not dentro:                                          # a chapa passa das mesas do pilar
             x = 5.0 * math.ceil((1000 * _aba(p) + x) / 5 - 1e-9)
             p.largura_chapa = x + borda + 5
-        if apoio == VIGA:                                                                   # no meio da viga ou o mais perto dele que o recorte deixa
+        if fora_do_meio:                                                                    # no meio da viga ou o mais perto dele que o recorte ou a mesa deixa
             de, ate = baixo + p.altura_chapa / 2, cima - p.altura_chapa / 2
             p.chapa_z = 5.0 * math.ceil(de / 5 - 1e-9) if de > 0 else min(0.0, 5.0 * math.floor(ate / 5 + 1e-9))
             zs = [z + p.chapa_z for z in zs]
         p.furos = Furacao(d, posicoes=[(float(x), z) for z in zs])
         if tipo == CANTONEIRAS:
             y = 5 * round((tw / 2 + max(x, p.t_chapa + 1.67 * d + 1)) / 5 + 0.49)
-            if 2 * (y + lig.borda_minima(d)) > (1000 * pilar.secao.b if na_mesa else entre_as_mesas) and d > 12.7:       # apoio estreito: parafuso menor
+            if 2 * (y + lig.borda_minima(d)) > (ligada if na_mesa else entre_as_mesas) and d > 12.7:       # apoio estreito: parafuso menor
                 return sugerir(tipo, viga, pilar, d - 0.1, None, apoio, desnivel)
             aba = max(x, y - tw / 2) + lig.borda_minima(d)
             p.largura_chapa = next((a for a in ABAS_COMERCIAIS if a >= aba), ABAS_COMERCIAIS[-1])
@@ -654,14 +671,19 @@ def _alma_na_emenda(p: Parametros, h: float, tf: float) -> tuple[float, float]:
 def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float | None = None) -> Parametros:
     """`p` com a viga do outro lado. A ligação dela é a mesma, quando o perfil e a altura são os mesmos; senão, a usual da viga, com os parafusos que
     atravessam a alma do apoio no lugar dos de `p`. Dos de `p` saem as filas que bateriam nas mesas da outra viga."""
+    if p.tipo == JOELHO:
+        from estructo.aco import ligacao_portico
+        return ligacao_portico.sugerir_outra(p, viga, p.desnivel if desnivel is None else desnivel)
     viga, desnivel = viga or p.viga, p.desnivel if desnivel is None else desnivel
-    casos, igual = {c: (0.0,) * 6 for c in p.casos}, (viga.secao, viga.cunha) == (p.viga.secao, p.viga.cunha) and desnivel == p.desnivel
+    casos = {c: (0.0,) * 6 for c in p.casos}
+    igual = (viga.secao, viga.cunha) == (p.viga.secao, p.viga.cunha) and desnivel == p.desnivel and not (p.apoio == MESA and p.pilar.secao.mesas)
     p = replace(p, outra=None, enrijecedores=0.0 if p.apoio == ALMA else p.enrijecedores)
     if igual:
         o = replace(p, viga=viga, distancia=None, furos=replace(p.furos, posicoes=list(p.furos.posicoes)), furos_mesa=replace(p.furos_mesa, posicoes=list(p.furos_mesa.posicoes)))
     else:
         na_alma = p.apoio != MESA and (p.tipo == TOPO or p.tipo == CANTONEIRAS and not p.solda_no_apoio)
-        o = sugerir(p.tipo, viga, p.pilar, (p.furos_mesa if p.tipo == CANTONEIRAS else p.furos).d if na_alma else 22.2, None, p.apoio, desnivel, p.dentro)
+        o = sugerir(p.tipo, viga, p.pilar, (p.furos_mesa if p.tipo == CANTONEIRAS else p.furos).d if na_alma else 22.2, None, p.apoio, desnivel, p.dentro, na_outra_mesa(p))
+        o.mesa_de_baixo = False
         o.enrijecedores = p.enrijecedores and o.enrijecedores
         o.solda_na_viga, o.solda_no_apoio = p.solda_na_viga, p.solda_no_apoio
         dz = 1000 * altura_da_outra(replace(p, outra=o))
@@ -864,10 +886,17 @@ def _sugerir_trelica(pilar: Barra, diagonais: list[Diagonal], apoio: str = MESA)
         x = filas_do_banzo(p)
         p.gabarito_banzo, p.n_banzo = 1000 * (x[0] + s.yg if s.forma == "L" else x[-1] - x[0]), max(2, math.ceil(max(d.n for d in diagonais) * 1.5 / len(x)))
         return p
-    p.no_x = 1000 * _face(p)
+    if banzo_t(p):
+        p.apoio = MESA
+    p.no_x = 1000 * (s.yg if banzo_t(p) else _face(p))                      # os eixos cruzam-se no centroide do T
     z = [b for q in _barras_na_chapa(p, _face(p)) for b in q.contorno().bounds[1::2]]
     p.altura_chapa = max(100.0, 10.0 * round(80 * (max(z) - min(z))))
     return p
+
+
+def _virado(b: Barra) -> Barra:
+    """O apoio com a mesa de baixo do lado +X, o que se liga."""
+    return replace(b, secao=virada(b.secao))
 
 
 def _media_da_solda(b: Barra) -> float:
@@ -877,6 +906,8 @@ def _media_da_solda(b: Barra) -> float:
 
 def montar(p: Parametros) -> Ligacao:
     """As peças da ligação pronta; `LigacaoInvalida` com o motivo quando os parâmetros não fecham."""
+    if p.mesa_de_baixo and p.pilar is not None and p.apoio == MESA and p.tipo != BASE:
+        p = replace(p, pilar=_virado(p.pilar), mesa_de_baixo=False)
     if p.tipo not in TIPOS:
         raise LigacaoInvalida(f"tipo de ligação desconhecido: {p.tipo}")
     if (p.viga is None and p.tipo not in SEM_VIGA) or (p.pilar is None and p.tipo in COM_PILAR):
@@ -897,7 +928,7 @@ def montar(p: Parametros) -> Ligacao:
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
                 BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico}[p.tipo]
     montador(p, g)
-    if p.outra is not None:
+    if p.outra is not None and p.tipo != JOELHO:
         _outro_lado(p, g, montador)
     sem_parafusos = p.tipo in (SOLDADA, BASE) or p.portico and not p.portico.parafusada or p.tipo == CANTONEIRAS and p.solda_na_viga and p.solda_no_apoio
     if not sem_parafusos and not g.parafusos:
@@ -907,7 +938,7 @@ def montar(p: Parametros) -> Ligacao:
 
 
 def _conferir_a_altura(p: Parametros) -> None:
-    barras = [b for b in (p.viga if p.tipo not in SEM_VIGA else None, p.pilar if p.tipo in COM_PILAR else None, *(d.barra for d in p.diagonais)) if b is not None]
+    barras = [b for b in (p.viga if p.tipo not in SEM_VIGA else None, p.pilar if p.tipo in COM_PILAR else None, p.outra.viga if p.outra is not None else None, *(d.barra for d in p.diagonais)) if b is not None]
     for b in barras:
         if not pf.medidas_do_variavel(b.secao.nome):
             continue
@@ -933,8 +964,33 @@ def altura_da_outra(p: Parametros) -> float:
     return (p.viga.secao.h - p.outra.viga.secao.h) / 2 + (p.desnivel - p.outra.desnivel) / 1000
 
 
+def pilar_de_frente(p: Parametros) -> Barra:
+    """O pilar com a mesa que recebe a viga em primeiro lugar."""
+    return _virado(p.pilar) if p.mesa_de_baixo else p.pilar
+
+
+def na_outra_mesa(p: Parametros) -> bool:
+    """`mesa_de_baixo` da viga do outro lado: no pilar de mesas diferentes, a mesa dela é a que sobra."""
+    return p.apoio == MESA and p.pilar is not None and bool(p.pilar.secao.mesas) and not p.mesa_de_baixo
+
+
+def da_outra(p: Parametros) -> Parametros:
+    """A viga do outro lado do apoio vista do lado dela, como uma ligação só. Em `p.outra` a mesa do pilar não se diz: sai da de `p`."""
+    if p.tipo == JOELHO:
+        from estructo.aco import ligacao_portico
+        return ligacao_portico.do_outro_lado(p).p
+    return replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, casos={c: p.outra.casos.get(c, (0.0,) * 6) for c in p.casos}, outra=None,
+                   mesa_de_baixo=na_outra_mesa(p), solda_na_viga=p.solda_na_viga, solda_no_apoio=p.solda_no_apoio)
+
+
+def sugerir_igual_nas_duas(tipo: str, viga: Barra, pilar: Barra, **k) -> Parametros:
+    """Um detalhe só para as vigas dos dois lados: no pilar de mesas diferentes, o que cabe na mais estreita."""
+    cima, baixo = _mesas(pilar.secao)
+    return replace(sugerir(tipo, viga, pilar, mesa_de_baixo=baixo < cima, **k), mesa_de_baixo=False)
+
+
 def _conferir_a_outra(p: Parametros) -> None:
-    if p.tipo not in DOS_DOIS_LADOS:
+    if p.tipo not in COM_OUTRA:
         raise LigacaoInvalida(f"«{TIPOS[p.tipo]}» não recebe viga do outro lado")
     if p.outra.viga is None:
         raise LigacaoInvalida("escolha o perfil da viga do outro lado")
@@ -947,8 +1003,8 @@ def _conferir_a_outra(p: Parametros) -> None:
 def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     """A segunda viga e a ligação dela: montadas como as da primeira e giradas 180° em volta do eixo vertical, com o apoio em comum. Na alma do apoio, os
     parafusos que coincidem viram um só, que atravessa as chapas dos dois lados."""
-    casos = {c: p.outra.casos.get(c, (0.0,) * 6) for c in p.casos}
-    o = replace(p.outra, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, casos=casos, outra=None, solda_na_viga=p.solda_na_viga, solda_no_apoio=p.solda_no_apoio, viga=replace(p.outra.viga, nome=p.viga.nome))
+    o = da_outra(p)                                         # no pilar de mesas diferentes, a que sobra é a dela
+    o = replace(o, pilar=pilar_de_frente(o), mesa_de_baixo=False, viga=replace(o.viga, nome=p.viga.nome))
     b = Ligacao(casos=g.casos)
     try:
         montador(o, b)
@@ -1092,8 +1148,8 @@ def _cantoneiras(p: Parametros, g: Ligacao) -> None:
         raise LigacaoInvalida("as cantoneiras pedem parafusos na alma da viga")
     if not p.solda_no_apoio and not all(any(k * y > 0 for y, _ in p.furos_mesa.posicoes) for k in (1, -1)):
         raise LigacaoInvalida("as cantoneiras pedem parafusos dos dois lados da viga, no apoio")
-    if p.solda_no_apoio and p.apoio == MESA and largura > p.pilar.secao.b + 1e-6:
-        raise LigacaoInvalida(f"a viga com as cantoneiras e os cordões ({1000 * largura:.0f} mm) não cabe na mesa do pilar, de {1000 * p.pilar.secao.b:.0f} mm")
+    if p.solda_no_apoio and p.apoio == MESA and largura > (ligada := _mesas(p.pilar.secao)[0][0]) + 1e-6:
+        raise LigacaoInvalida(f"a viga com as cantoneiras e os cordões ({1000 * largura:.0f} mm) não cabe na mesa do pilar, de {1000 * ligada:.0f} mm")
     if p.solda_na_viga:
         (_, ts), (_, ti) = _mesas(sv)
         cima = sv.h / 2 - (max(ts, p.recorte_cima / 1000) if p.apoio == VIGA else ts) - p.chapa_z / 1000 - h / 2
@@ -1179,7 +1235,7 @@ def _barras_na_chapa(p: Parametros, face: float) -> list[_NaChapa]:
 
 
 def _trelica(p: Parametros, g: Ligacao) -> None:
-    """A chapa de nó no plano da alma, soldada na mesa do pilar ou banzo I ou parafusada no banzo de peças duplas, e as barras de cantoneira ou U
+    """A chapa de nó no plano da alma, soldada na mesa do pilar ou banzo I, na ponta da alma do banzo T ou parafusada no banzo de peças duplas, e as barras de cantoneira ou U
     parafusadas nela, em corte duplo quando são de duas peças. A linha dos furos fica fora do eixo da barra, e essa excentricidade entra no cálculo."""
     from shapely.geometry import LineString, box
     from shapely.ops import unary_union
@@ -1192,7 +1248,8 @@ def _trelica(p: Parametros, g: Ligacao) -> None:
         _banzo(p, g, max(abs(contorno.bounds[1]), abs(contorno.bounds[3])))
         _barras_da_trelica(p, g, barras)
         return
-    face, h = _apoiar(p, g), p.altura_chapa / 1000
+    no_t = banzo_t(p)
+    face, h = _banzo_t(p, g) if no_t else _apoiar(p, g), p.altura_chapa / 1000
     for d in p.diagonais:                                   # a mais larga para um dos lados da chapa
         _caber_entre_as_mesas(p, t + 2 * d.barra.secao.b, f"a barra «{d.barra.nome}»")
     barras = _barras_na_chapa(p, face)
@@ -1202,13 +1259,37 @@ def _trelica(p: Parametros, g: Ligacao) -> None:
     if abs(meio) + h / 2 > g.extremos[0].origem[2]:
         raise LigacaoInvalida("a chapa de nó sai do trecho de pilar da análise: diminua o ângulo das barras")
     g.pecas.append(Peca(CHAPA_DE_NO, [np.array([x * X + z * Z for x, z in contorno.simplify(1e-4).exterior.coords[:-1]])], t, p.aco_chapa))
-    for lado, txt in ((-1, "esquerda"), (1, "direita")):
+    if no_t:
+        _continuar_a_alma(p, g, face, meio, h)
+    for lado, txt in () if no_t else ((-1, "esquerda"), (1, "direita")):
         g.soldas.append(Solda(f"{CHAPA_DE_NO}, {txt}", CHAPA_DE_NO, _no_apoio(p), *pe, lado * Y, p.solda_alma, p.fw))
     _barras_da_trelica(p, g, barras)
 
 
 def banzo_parafusado(p: Parametros) -> bool:
     return p.tipo == TRELICA and p.pilar.secao.forma in ("L", "U")
+
+
+def banzo_t(p: Parametros) -> bool:
+    """A chapa de nó continua a alma do T, no mesmo plano, com penetração total."""
+    return p.tipo == TRELICA and p.pilar.secao.forma == "T"
+
+
+def _banzo_t(p: Parametros, g: Ligacao) -> float:
+    """O T do banzo com a mesa para trás, preso nas duas pontas; devolve o x da ponta da alma."""
+    b, H = p.pilar, max(p.altura_chapa / 1000 + 2 * 1.25 * p.pilar.secao.h, 4 * p.pilar.secao.h) / 2
+    g.pecas += perfil_i(b, -H * Z, H * Z, Y, -X)
+    eixos = np.array([Z, Y, -X])
+    g.extremos += [lm.Extremo(b.nome, H * Z, eixos, True), lm.Extremo(b.nome, -H * Z, -eixos, True)]
+    return b.secao.h / 2
+
+
+def _continuar_a_alma(p: Parametros, g: Ligacao, face: float, meio: float, h: float) -> None:
+    """Os cantos da chapa entram na borda da alma do T: a malha das duas passa pelos mesmos nós, como numa solda de penetração total."""
+    alma = g.peca(f"{p.pilar.nome} alma")
+    z = [q[2] for q in alma.poligonos[0]]
+    x = [q[0] for q in alma.poligonos[0]]
+    alma.poligonos = [np.array([(a, 0.0, b) for a, b in ((min(x), min(z)), (face, min(z)), (face, meio - h / 2), (face, meio + h / 2), (face, max(z)), (min(x), max(z)))])]
 
 
 def _costas_do_banzo(s: SecaoAco) -> tuple[float, float]:
@@ -1320,11 +1401,13 @@ def _emenda_topo(p: Parametros, g: Ligacao) -> None:
 def _emenda_talas(p: Parametros, g: Ligacao) -> None:
     """Uma tala em cada mesa, por fora, e duas na alma. As posições dos furos são da ponta de cada viga e repetem-se do outro lado."""
     s, meia, t, tm = p.viga.secao, p.folga / 2000, p.t_chapa / 1000, p.t_tala / 1000
+    if s.forma == "T":
+        raise LigacaoInvalida("o T não tem as duas mesas para as talas: use a emenda com chapas de topo")
     b, daqui, de_la = _outra_viga(p, g, meia), p.viga.cunha, cunha_de_la(p)
     _ponta_da_viga(p, g, meia, 0.0)
     if p.furos_mesa.posicoes:
         comp = meia + max(x for x, _ in p.furos_mesa.posicoes) / 1000 + 1.75 * p.furos_mesa.d / 1000
-        for k, nome in ((1, "superior"), (-1, "inferior")):
+        for k, nome, (larg, _) in zip((1, -1), ("superior", "inferior"), _mesas(s)):
             sobe, la = (daqui.sobe_cima, de_la.sobe_cima) if k > 0 else (daqui.sobe_baixo, de_la.sobe_baixo)
             if abs(sobe + la) > QUEBRA_NA_TALA:
                 raise LigacaoInvalida(f"a mesa {nome} muda de inclinação na emenda, e a tala teria de ser dobrada: use a emenda com chapas de topo")
@@ -1332,7 +1415,7 @@ def _emenda_talas(p: Parametros, g: Ligacao) -> None:
             fora = k * np.array([-d[2], 0.0, d[0]])
             z0, na_face = k * s.h / 2 * Z + tm / 2 * fora, k * s.h / 2 * Z
             tala = f"Tala {nome}"
-            g.pecas.append(Peca(tala, [_faixa(-comp * d - s.b / 2 * Y + z0, comp * d - s.b / 2 * Y + z0, s.b * Y)], tm, p.aco_chapa))
+            g.pecas.append(Peca(tala, [_faixa(-comp * d - larg / 2 * Y + z0, comp * d - larg / 2 * Y + z0, larg * Y)], tm, p.aco_chapa))
             for lado, v in ((1, p.viga), (-1, b)):
                 mesa = f"{v.nome} mesa {nome}"
                 g.contatos.append((tala, mesa))
@@ -1394,6 +1477,7 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     abre = p.pilar.cone * (H - t)
     esquerda = -abre / 2 if p.pilar.reta == NENHUMA else 0.0                             # onde a mesa esquerda chega em cima
     g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa),
-                *perfil_i(p.pilar, t * Z, H * Z + esquerda * X, Y, X, MESAS_NA_BASE, abre)]
+                *perfil_i(p.pilar, t * Z, H * Z + esquerda * X, Y, X, MESAS_NA_BASE, p.pilar.nome, abre)]
     g.soldas += soldas_de_topo(p, p.pilar, t * Z, placa, "", X, MESAS_NA_BASE)
-    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z + (esquerda + abre / 2) * X, np.array([Z, -Y, X]), False, np.zeros(3), dict(p.casos)))
+    centro = _no_centroide(s) * X
+    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z + centro + (esquerda + abre / 2) * X, np.array([Z, -Y, X]), False, centro, dict(p.casos)))

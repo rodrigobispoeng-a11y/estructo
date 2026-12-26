@@ -18,9 +18,11 @@ import numpy as np
 from estructo.aco import biblioteca as bb
 from estructo.bim import barras_do_ifc as bi
 from estructo.bim.solidos_ifc import Solidos, ligar_aneis, lugar_no_arquivo, nome_da_secao
+from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.apoio_no_lado import topo_da_viga
 
 CLASSES = ("IfcColumn", "IfcBeam", "IfcMember", "IfcPlate", "IfcBuildingElementProxy", "IfcMechanicalFastener", "IfcFastener",
            "IfcDiscreteAccessory", "IfcFooting", "IfcSlab")
@@ -859,7 +861,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             R, T = _eixos_da_peca(principal)
             deitado = abs(R[2, 0])
             nome = perfil_do_catalogo(principal.secao)
-            forma_i = nome and pf.perfil(nome).forma == "I"
+            forma_i = nome and pf.perfil(nome).forma in ("I", "T")
             em_pe = abs(R[2, 2]) > LIMITE_DO_MODELO         # a viga do modelo tem a alma de prumo; a deitada é barra (AS.2i)
             elemento = pd.PILAR if forma_i and deitado > LIMITE_DO_MODELO else pd.VIGA if forma_i and em_pe and deitado < 1 - LIMITE_DO_MODELO else \
                 pd.ESCADA if len(perfis) > 6 else pd.AVULSA
@@ -1103,6 +1105,7 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
 INCLINADA, PE_NO_NIVEL = 5.0, 300.0      # mm: o desnível de uma ponta à outra; do pé do pilar ao nível de que ele nasce
 TOPO_NO_NIVEL = 700.0                    # mm: do topo do pilar ao nível a que ele chega
 PE_ACIMA = 0.50                          # m: do pé do pilar, com o calço e a chapa de base, ao nível de baixo em que está o apoio dele
+PE_ABAIXO = 0.30                         # m: do fundo da viga ao pé do pilar preso no lado dela
 NOME_DO_NIVEL = 0.10                     # m: do pavimento do arquivo ao topo das vigas ou dos blocos que levam o nome dele
 MESMO_NIVEL, NIVEL_QUE_ANDOU = 0.06, 0.30          # m: até o primeiro a cota fica; até o segundo o pavimento é o mesmo, com a cota nova
 
@@ -1113,30 +1116,42 @@ def _lances(e, p, perfil: str) -> list:
 
 
 def _apoiar(e, do_arquivo, pes: dict[str, float]) -> None:
-    """D-3977: o que segura cada pilar que nasce acima da base, outro pilar ou uma viga, no nível do pé ou, sem apoio nele, no de baixo. O que não
-    tem nenhum dos dois no arquivo continua no solo, e a consistência pede a fundação dele (C-05)."""
+    """D-3977: o que segura cada pilar que nasce acima da base, outro pilar ou uma viga, no nível do pé, no de baixo ou, preso no lado da viga, num de
+    cima (D-4165). O que não tem nenhum dos dois no arquivo continua no solo, e a consistência pede a fundação dele (C-05)."""
     from estructo.modelo import consistencia_planta as cp
     solo, viga, _laje, pilar = el.APOIOS_PILAR
     lugar = {p.id: k for k, p in enumerate(do_arquivo)}
     for p in sorted(e.pilares, key=lambda p: lugar[p.nasce_pavimento_id]):
         k = lugar[p.nasce_pavimento_id]
         era = p.nasce_pavimento_id, p.lances
-        for j in (k, k - 1):
-            if k == 0 or j < k and pes[p.id] - do_arquivo[j].cota > PE_ACIMA:
-                break
-            if j < k:
+        # no nível do pé, no de baixo se o pé está logo acima dele, ou num de cima, preso no lado da viga (D-4165)
+        embaixo = [] if k == 0 else [k, k - 1] if pes[p.id] - do_arquivo[k - 1].cota <= PE_ACIMA else [k]
+        # o pé na base é do solo; bem acima dela, só a viga de cima o segura
+        acima = range(k + 1, lugar[p.morre_pavimento_id]) if k or pes[p.id] - do_arquivo[0].cota > PE_ACIMA else ()
+        for j in (*embaixo, *acima):
+            if j != k:
                 p.nasce_pavimento_id = do_arquivo[j].id
                 p.lances = _lances(e, p, p.lances[0].perfil)
-            p.nasce_em = solo if j == 0 else next((a for a in (pilar, viga) if _segura(cp, e, p, a)), "")
+            p.nasce_em = pilar
+            if j == 0:
+                p.nasce_em = solo
+            elif j > k or not cp.apoio_do_pilar(e, p):
+                p.nasce_em = viga if _na_viga(cp, e, p, do_arquivo[j], pes[p.id], j > k) else ""
             if p.nasce_em:
                 break
         if not p.nasce_em:
             (p.nasce_pavimento_id, p.lances), p.nasce_em = era, solo
 
 
-def _segura(cp, e, p, apoio: str) -> bool:
-    p.nasce_em = apoio
-    return cp.apoio_do_pilar(e, p)
+def _na_viga(cp, e, p, pav, pe: float, acima: bool) -> bool:
+    """Uma viga do nível recebe o pilar de pé na cota `pe` (m): embaixo dele ou, a única que vale no nível `acima` do pé, ao lado, com o pé à altura
+    dela ou pouco abaixo (D-4165)."""
+    p.nasce_em, c = el.APOIOS_PILAR[1], (p.x, p.y)
+    for v in cp.base_do_pilar(e, p, pav):
+        embaixo = min(pg.distancia_ponto_segmento(c, a, b) for a, b in pairwise(v.pontos)) <= v.b / 2 + cp.TOL_CONTATO
+        if embaixo and not acima or not embaixo and -PE_ABAIXO <= pe - (topo_da_viga(v, pav.cota, c) - v.h) <= v.h + cp.TOL_CONTATO:
+            return True
+    return False
 
 
 def _emendado(pe, pes: np.ndarray, altos: np.ndarray) -> bool:

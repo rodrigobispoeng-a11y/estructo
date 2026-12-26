@@ -87,6 +87,9 @@ class OpcoesPilar:
     # diagrama da 2ª ordem em 1,10·fcd (Figura 15.1). Padrão da classe False (testes do U.7/D-1842); o dos critérios, sim
     le_direcao_esbelta: bool = False
     segunda_ordem_1_10_fcd: bool = False
+    # D-3510: 90 < λ ≤ 140 pelo pilar-padrão N-M-1/r com a rigidez secante, como o TQS Pilar, em vez do método geral.
+    # Padrão da classe False (testes do D-1842/D-2021); o dos critérios, sim
+    esbelto_nm1r: bool = False
     # D-2060: a maior bitola com até esta fração de área acima do arranjo de menor peso (como o TQS Pilar); 0 = só o
     # menor peso. O padrão da classe é 0 (calculadora direta e testes do U.10b1); o dos critérios é 10 %
     folga_bitola_maior: float = 0.0
@@ -138,6 +141,8 @@ class OpcoesPilar:
         kw.update(self.kw_tracao())
         if self.le_direcao_esbelta or self.segunda_ordem_1_10_fcd:
             kw["metodo_geral_tqs"] = (self.le_direcao_esbelta, self.segunda_ordem_1_10_fcd)
+        if self.esbelto_nm1r:                 # D-3510
+            kw["esbelto_nm1r"] = True
         if self.envoltoria_octogono:          # 8 pontos sobre a elipse (D-2448) ou do octógono circunscrito (D-982)
             kw.update(n_pontos_envoltoria=8, envoltoria_circunscrita=self.envoltoria_circunscrita)
         return kw
@@ -221,6 +226,7 @@ def opcoes_dos_criterios(sobrescritas=(), norma: str = NORMA_PADRAO, **escopo) -
         fluencia_phi=float(v("pilares_coeficiente_fluencia")),
         le_direcao_esbelta=bool(v("pilares_le_direcao_esbelta")),
         segunda_ordem_1_10_fcd=bool(v("pilares_segunda_ordem_1_10_fcd")),
+        esbelto_nm1r=bool(v("pilares_esbeltos_nm1r")),                                 # D-3510
         folga_bitola_maior=float(v("pilares_folga_bitola_maior")) / 100.0,
         estribo_tabela=v("pilares_estribo_por_bitola") == ESTRIBO_TABELA,
         materiais_kgf_tqs=bool(v("pilares_materiais_kgf_tqs")),                       # D-2431

@@ -120,16 +120,56 @@ class Entrada:
 
 
 @dataclass(frozen=True)
+class Nivel:
+    """O que a diferença muda de um pavimento; o que há nele muda pelas entradas."""
+    id: str
+    nome: str
+    cota: float
+    pe_direito: float
+    tipo: str = "Tipo"
+    repeticoes: int = 1
+
+
+def niveis_de(edificio) -> tuple[Nivel, ...]:
+    return tuple(Nivel(p.id, p.nome, p.cota, p.pe_direito, p.tipo, p.repeticoes) for p in edificio.pavimentos)
+
+
+def _conferir_niveis(edificio, dif: "Diferenca") -> None:
+    """O pavimento que a ação tira não pode ter peças que ela não conhece."""
+    ficam, saem = {n.id for n in dif.niveis[1]}, {n.id for n in dif.niveis[0]}
+    dela = {e.id for e in dif.apagados}
+    for p in edificio.pavimentos:
+        if p.id in saem - ficam and any(x.id not in dela for lista in _LISTAS_DA_PLANTA for x in getattr(p, lista)):
+            raise ComandoRecusado(f"{p.nome} já tem outros elementos; apague-os primeiro")
+
+
+def _por_niveis(edificio, dif: "Diferenca") -> None:
+    """Leva as cotas e cria os pavimentos que chegam. A cota que mudou depois, em Dados do edifício, fica."""
+    from estructo.modelo import Pavimento
+    de, aqui = {n.id: n for n in dif.niveis[0]}, {p.id: p for p in edificio.pavimentos}
+    for n in dif.niveis[1]:
+        p = aqui.get(n.id)
+        if p is None:
+            aqui[n.id] = Pavimento(n.nome, n.cota, n.pe_direito, n.tipo, n.repeticoes, n.id)
+        elif n.id in de and (p.cota, p.pe_direito) == (de[n.id].cota, de[n.id].pe_direito):
+            p.cota, p.pe_direito = n.cota, n.pe_direito
+    ordem = {n.id for n in dif.niveis[1]}
+    edificio.pavimentos[:] = [aqui[n.id] for n in dif.niveis[1]] + [p for p in edificio.pavimentos if p.id not in ordem]
+
+
+@dataclass(frozen=True)
 class Diferenca:
     descricao: str = ""
     edificio_id: str = ""
     criados: tuple[Entrada, ...] = ()
     alterados: tuple[Entrada, ...] = ()
     apagados: tuple[Entrada, ...] = ()
+    # AS.2d: os pavimentos antes e depois, quando a mesma ação os muda (o IFC revisado); None = não mudam. Um Ctrl+Z desfaz os dois
+    niveis: tuple[tuple[Nivel, ...], tuple[Nivel, ...]] | None = None
 
     @property
     def vazia(self) -> bool:
-        return not (self.criados or self.alterados or self.apagados)
+        return not (self.criados or self.alterados or self.apagados or self.niveis)
 
     def ids(self) -> dict[str, list[str]]:
         return {"criados": [e.id for e in self.criados], "alterados": [e.id for e in self.alterados],
@@ -147,7 +187,7 @@ class Diferenca:
     def sem_mudanca(self) -> bool:
         """Só alterações em que nenhum campo muda (fora a `revisao`): o grip solto no mesmo ponto, mover de 0. Executar
         não muda nada e custaria validar e refazer as vistas (11/12/2026, modelador sem travar)."""
-        if self.criados or self.apagados or not self.alterados:
+        if self.criados or self.apagados or self.niveis or not self.alterados:
             return False
         return all(type(e.antes) is type(e.depois) and is_dataclass(e.antes) and all(
             getattr(e.antes, f.name) == getattr(e.depois, f.name) for f in fields(e.antes) if f.name != "revisao")
@@ -157,7 +197,7 @@ class Diferenca:
         return Diferenca(f"Desfazer {self.descricao}".strip(), self.edificio_id, criados=self.apagados,
                          alterados=tuple(Entrada(e.id, e.tipo, e.pavimento_id, antes=e.depois, depois=e.antes)
                                          for e in self.alterados),
-                         apagados=self.criados)
+                         apagados=self.criados, niveis=self.niveis and self.niveis[::-1])
 
 
 # --- localizar e aplicar -----------------------------------------------------------------------
@@ -254,6 +294,9 @@ def aplicar(edificio, dif: Diferenca) -> None:
     # E1 (11/12/2026): o que uma `folha.memoria()` aberta guardou não vale mais (GD.8: o que só depende dos elementos
     # e documentos continua valendo numa diferença só de vistas)
     esquecer({e.tipo for e in (*dif.apagados, *dif.alterados, *dif.criados)})
+    if dif.niveis:
+        _conferir_niveis(edificio, dif)
+        _por_niveis(edificio, dif)
     for e in sorted(dif.apagados, key=lambda x: (x.tipo, x.pavimento_id, x.indice), reverse=True):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         k = next(k for k, x in enumerate(lista) if x.id == e.id)
@@ -263,6 +306,15 @@ def aplicar(edificio, dif: Diferenca) -> None:
     for e in sorted(dif.criados, key=lambda x: (x.tipo, x.pavimento_id, x.indice)):
         lista = _lista(edificio, e.tipo, e.pavimento_id)
         lista.insert(e.indice if 0 <= e.indice <= len(lista) else len(lista), e.objeto)
+    if dif.niveis:
+        from estructo.modelo.niveis import sincronizar_niveis
+        saem = {n.id for n in dif.niveis[0]} - {n.id for n in dif.niveis[1]}
+        edificio.pavimentos[:] = [p for p in edificio.pavimentos if p.id not in saem]
+        novas = {n.id: n.cota for n in dif.niveis[1]}
+        for embaixo, p in zip(edificio.pavimentos, edificio.pavimentos[1:]):       # a cota que o usuário mudou depois ficou: o pé-direito vai com ela
+            if novas.get(p.id) != p.cota or novas.get(embaixo.id) != embaixo.cota:
+                p.pe_direito = round(p.cota - embaixo.cota, 3)
+        sincronizar_niveis(edificio)                   # muros e escadas acompanham a cota do pavimento
     # P.6c7d e K.10a: o vínculo de nível é vivo; o que volta pelo desfazer (ou chega pelo refazer) é recalculado com as
     # cotas atuais dos pavimentos, que podem ter mudado depois da ação (Dados do edifício, fora deste histórico)
     from estructo.modelo.niveis import NIVEIS_DO_TIPO, sincronizar_elemento
@@ -2983,7 +3035,7 @@ class Historico:
         for e in (*dif.alterados, *dif.apagados):      # diferença obsoleta: recusa antes de mexer
             localizar(edificio, e.id)
         instantaneo = _instantaneo(edificio, dif)
-        estado_antes = {i: _estado_sem_copia(edificio, i) for i in _ids_da(dif)}
+        estado_antes, niveis = {i: _estado_sem_copia(edificio, i) for i in _ids_da(dif)}, dif.niveis
         docs = mexe_em_documento(dif)
         if docs:
             self.geracao_documentos += 1
@@ -3040,6 +3092,8 @@ class Historico:
             self._validacao = guardado
             raise ComandoRecusado(f"não foi possível redistribuir os painéis alveolares ({type(erro).__name__}: {erro})") from erro
         dif = self._tags_vivas(edificio, dif)
+        if dif.niveis != niveis:                       # quem completou a diferença a montou de novo
+            dif = dataclasses_replace(dif, niveis=niveis)
         if dif is not completa:          # I4: mexeram no modelo depois da validação: o "depois" não vale guardar
             retrato = None
         self.desfazer_pilha.append(dif)
@@ -3351,7 +3405,7 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
     # do OBRA-7. O documento ainda não montado não muda (o comando monta antes o que altera) e volta como estava
     listas = [(lista, list.copy(lista)) for lista in _containers(edificio)]
     leitores = _LEITORES_TODOS
-    if dif is not None and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
+    if dif is not None and not dif.niveis and not any(e.tipo in _TIPOS_QUE_COMPLETAM for e in (*dif.criados, *dif.alterados,
                                                                             *dif.apagados)):
         objs = []
         for e in (*dif.alterados, *dif.apagados):
@@ -3364,6 +3418,9 @@ def _instantaneo(edificio, dif: "Diferenca | None" = None):
     from estructo.modelo.documentos_sob_demanda import Pendente
     campos = [(obj, (leitores.get(type(obj)) or _leitor_todos(type(obj)))(obj))
               for _, objs in listas for obj in objs if type(obj) is not Pendente]
+    # AS.2d: a diferença que muda os pavimentos (ou qualquer uma, ao simular): a lista deles e as cotas
+    listas.append((edificio.pavimentos, list(edificio.pavimentos)))
+    campos += [(p, (("cota", "pe_direito"), (p.cota, p.pe_direito))) for p in edificio.pavimentos]
     return listas, campos
 
 

@@ -24,7 +24,9 @@ def parametros(detalhe) -> dict:
     if d.classe not in lgm.CLASSES:
         raise NaoVaiAo3D(f"o parafuso {d.classe} não está entre os do 3D")
     n = c.nervura
-    nervura = {} if n is None else {"nervura": lgm.COM_NERVURA, "t_nervura": round(1000 * n.espessura, 3), "c_nervura": round(1000 * n.comprimento, 3)}
+    nervura = {} if n is None else {"nervura": lgm.COM_NERVURA, "t_nervura": round(1000 * n.espessura, 3), "c_nervura": round(1000 * n.comprimento, 3),
+                                    "chanfro_x": round(1000 * n.chanfro[0], 3), "canto": round(1000 * n.canto, 3),
+                                    "chanfro_y": None if n.chanfro[0] == n.chanfro[1] else round(1000 * n.chanfro[1], 3)}
     return {**lgm.padroes(lgm.SUPORTE), **nervura, "espessura": round(1000 * c.espessura, 3), "largura": round(1000 * c.largura, 3), "folga": round(1000 * detalhe.folga, 3),
             "aco": c.aco.nome, "quantidade": d.no_suporte, "borda": round(1000 * d.borda, 3), "no_transpasse": d.na_ponta,
             "diametro": _diametro(1000 * d.diametro), "classe": d.classe, "perna": round(1000 * c.perna, 3)}
@@ -49,7 +51,7 @@ def importar(edificio, resultado) -> Importacao:
             for apoio, tercas in s.detalhe.lugares:
                 m = suporte_no_lugar(edificio, apoio, tercas)
                 pecas = [apoio_da_chapa(edificio, apoio, tercas), *tercas]
-                if m is not None and m.parametros == v and m.pecas == pecas and not m.problema:
+                if m is not None and {**lgm.padroes(lgm.SUPORTE), **m.parametros} == v and m.pecas == pecas and not m.problema:
                     continue
                 if m is None:
                     nomes.append(lgm.proximo_nome(edificio, lgm.SUPORTE, nomes))

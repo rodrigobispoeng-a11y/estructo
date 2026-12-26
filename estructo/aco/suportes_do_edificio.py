@@ -27,6 +27,7 @@ from estructo.aco.secoes import SecaoAco, secao
 from estructo.criterios.catalogo.metalicas import CHAPA_AUTOMATICA, CHAPAS_DO_SUPORTE, SEM_NERVURA, SEM_PARAFUSO
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import perfis_metalicos as pf
 
 ACO, PERNA = "ASTM A36", 0.005
@@ -53,6 +54,7 @@ class _NoDeApoio:
     mesa: float = 0.0                            # m, a largura da face que recebe a chapa; zero: não se conhece
     faces: tuple[ms.Apoio | None, ...] = ()      # a mesa que se dobra com o momento da chapa, de cada viga que chega ao nó; None: não se conhece
     ate_a_ponta: tuple[float, float] = (math.inf, math.inf)      # m, do nó às pontas livres da viga: para as costas da alma e para o outro lado
+    chanfros: tuple[float, float, float] = (0.0, 0.0, 0.0)       # m, da nervura que já está no 3D: os dois do alto e o do canto das soldas
     rampa: tuple[float, float] = (0.0, 0.0)      # quanto quem apoia cai (m/m) na largura da terça: para as costas da alma e para o outro lado
 
     @property
@@ -173,7 +175,18 @@ class _Leitor:
             avisos = (*avisos, NA_EMENDA)
         return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, s is not None and self._perto_da_ponta(viga, no, max(s.h, 10 * s.tf)),
                           (x, largura, altura), avisos, viga.origem[0].elemento_id, min((m for m in mesas if m), default=0.0), faces,
-                          tuple(self._ate_a_ponta(mesmas, no, lado * largura) for lado in (-1, 1)), self._rampa(apoios, no, largura, altura))
+                          tuple(self._ate_a_ponta(mesmas, no, lado * largura) for lado in (-1, 1)),
+                          self._chanfros(tercas, mesmas), self._rampa(apoios, no, largura, altura))
+
+    def _chanfros(self, tercas, vigas) -> tuple[float, float, float]:
+        """Os que o usuário deu à nervura na macro «Suporte de terça» deste nó: a conta os leva em consideração e não os desfaz."""
+        ids, apoios = {e.id for e in tercas}, {b.origem[0].elemento_id for b in vigas}
+        for x in self.j.ed.ligacoes_metalicas:
+            if x.tipo == lgm.SUPORTE and x.pecas[0] in apoios and ids.intersection(x.pecas[1:]) and x.parametros.get("nervura") == lgm.COM_NERVURA:
+                a, c = x.parametros.get("chanfro_x") or 0.0, x.parametros.get("canto") or 0.0
+                b = x.parametros.get("chanfro_y")
+                return a / 1000, (a if b is None else b) / 1000, c / 1000
+        return 0.0, 0.0, 0.0
 
     def _de_pe(self, apoios, altura) -> tuple[str, ...]:
         """A chapa acompanha a alma da terça: a conta vale com a alma de pé sobre a viga. Na cumeeira, a referência é a média das duas águas."""
@@ -315,7 +328,8 @@ def _chapa(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0.0) 
     reforco = None
     if nervura:
         t = NERVURAS[nervura]
-        reforco = st.Nervura(t, nervura, altura, st.lugar_das_nervuras(n.largura, n.mesa, t) if len(n.pontas) == 1 else 0.0)
+        reforco = st.Nervura(t, nervura, altura, st.lugar_das_nervuras(n.largura, n.mesa, t) if len(n.pontas) == 1 else 0.0,
+                             n.chanfros[:2], n.chanfros[2])
     return st.Suporte(buscar_aco(ACO), espessura, n.largura, altura, folga, perna, nervura=reforco)
 
 
@@ -396,10 +410,10 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
     finais: dict[tuple, tuple[list, list]] = defaultdict(lambda: ([], []))
     for n, r in zip(nos, contas, strict=True):
         s = _chapa(n, melhor[0], leitor.folga, melhor[1])
-        nervuras = (s.nervura.quantas, round(s.nervura.x, 5)) if s.nervura else (0, 0.0)
+        nervuras = (s.nervura.quantas, round(s.nervura.x, 5), *n.chanfros) if s.nervura else (0, 0.0, 0.0, 0.0, 0.0)
         for lista_, x in zip(finais[(s.largura, s.altura, *nervuras)], (n, r), strict=True):
             lista_.append(x)
-    saida = [_juntar(g.nome, quais, feitos, melhor, leitor, "" if melhor[1] or menor <= 1.0 else barrada) for _k, (quais, feitos) in sorted(finais.items(), key=lambda q: q[0])]
+    saida = [_juntar(g.nome, quais, feitos, melhor, leitor, "" if melhor[1] or menor <= 1.0 and not any(any(n.chanfros) for n in quais) else barrada) for _k, (quais, feitos) in sorted(finais.items(), key=lambda q: q[0])]
     por_motivo = defaultdict(list)
     for n in sem_conta:
         por_motivo[n.motivo].append(n)
@@ -410,6 +424,10 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
 
 def _pior(contas: list[dict]) -> float:
     return max((q.aproveitamento for r in contas for q in r.values()), default=0.0)
+
+
+def _lugares(nos: list[_NoDeApoio]) -> str:
+    return "1 suporte" if len(nos) == 1 else f"{len(nos)} suportes"
 
 
 def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[float, float], leitor: _Leitor, barrada: str = ""):
@@ -435,12 +453,18 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
         avisos.append(MESA_SEM_CONTA)
     avisos += [barrada] if barrada else []
     avisos += dict.fromkeys(a for x in nos for a in x.avisos)
+    if s.nervura is None and (com := [x for x in nos if any(x.chanfros)]):
+        avisos.append(f"O cálculo ficou sem nervura: ao importar, sai a nervura com chanfro que está no 3D em {_lugares(com)}.")
     chapa = f"Chapa {mm} mm"
     if s.nervura is not None:
         medidas = f"{1000 * s.nervura.comprimento:.0f} × {1000 * s.nervura.espessura:.1f} mm".replace(".", ",")
         chapa += f" com nervura{'s' if s.nervura.x else ''} de {medidas}"
         avisos.append(f"{'Duas nervuras, uma de cada lado da chapa,' if s.nervura.x else 'Uma nervura no meio da chapa,'} do lado oposto ao da terça e na altura "
                       f"da chapa, com filete de {1000 * s.perna:.0f} mm dos dois lados.")
+        a, b, c = (1000 * x for x in (*s.nervura.chanfro, s.nervura.canto))
+        partes = [*([f"de {a:.0f} × {b:.0f} mm no alto"] if a else []), *([f"de {c:.0f} mm no canto das soldas"] if c else [])]
+        if partes:
+            avisos.append(f"Nervura com chanfro {' e '.join(partes)}, como está no 3D.")
     ids = tuple(dict.fromkeys(e.id for x in (n, *nos) for e in x.tercas))
     return _resultado(nome, ids, chapa, len(nos), tuple(verificacoes), avisos=tuple(avisos), altura=s.altura,
                       detalhe=ve.DetalheDoSuporte(s, d, leitor.folga, tuple((x.apoio, tuple(e.id for e in x.tercas)) for x in nos)))

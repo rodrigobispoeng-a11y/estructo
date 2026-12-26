@@ -7,6 +7,7 @@ Estructo. Assim, o que a passagem pelo Tekla não guarda (cargas, tipo da laje, 
 - Elemento feito no Tekla: reconhecido pela peça (`vinculo`), mesmo movida, e na primeira vez pelo lugar; vale o que está no Tekla.
 - Elemento novo no Tekla entra. O apagado no Tekla é listado, e só sai daqui se a pessoa marcar (D-3214).
 - Pavimento repetido: a mudança vem se estiver em todas as repetições.
+- Armaduras enviadas: a mudança entra no detalhe (`receber_armaduras`).
 """
 from __future__ import annotations
 
@@ -21,10 +22,12 @@ from shapely.geometry import LineString, Point, Polygon
 from estructo.geometria.solidos import COMPRIMENTO_ESTACA_VISTA
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cmd
+from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
 from estructo.modelo.elementos import sincronizar_perfil
+from estructo.tekla import atualizar_componentes, atualizar_ligacoes, receber_armaduras
 from estructo.tekla.casar import _Lugar, no_mesmo_lugar
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.marca import iguais, marca
@@ -40,7 +43,7 @@ PREFIXOS = {"Pilar": "P", "Viga": "V", "Laje": "L", "BarraMetalica": "B", "Sapat
 FUNDACOES = {"Sapata": "sapatas", "BlocoEstacas": "blocos", "Tubulao": "tubuloes", "VigaAlavanca": "vigas_alavanca"}     # nesta ordem ao criar
 POR_PAVIMENTO = ("Viga", "Laje", "Escada")                    # os que se comparam em cada ocorrência do pavimento
 SEM_MARCA = ["", ""]                                # difere de qualquer peça: a mudança que não veio aparece de novo da próxima vez
-ORDEM = ("Resultado", "Muda", "Cria", "Apagado no Tekla", "Conflito", "Não veio", "Só no Tekla", "Não estão no Tekla")
+ORDEM = ("Resultado", "Muda", "Confira", "Cria", "Apagado no Tekla", "Conflito", "Não veio", "Só no Tekla", "Não estão no Tekla")
 ROTULO = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "BarraMetalica": "barra", "Sapata": "sapata", "BlocoEstacas": "bloco",
           "Tubulao": "tubulão", "VigaAlavanca": "viga-alavanca", "Escada": "escada"}
 
@@ -106,13 +109,17 @@ def _itens(r) -> list[_Item]:
 class _Plano:
     def __init__(self, edificio, lido: dict, catalogo, criterios):
         self.e = edificio
-        agora = {d["id"]: d for d in edificio_para_tekla(edificio, catalogo, criterios)["pecas"]}
+        self.envio = edificio_para_tekla(edificio, catalogo, criterios)
+        agora = {d["id"]: d for d in self.envio["pecas"]}
         self.lido = lido
         self.conhecidas = pecas_do_modelo(edificio.ponte_tekla, lido)
         self.no_modelo = {p.get("guid") for p in lido["pecas"]}
         self.tekla = ler_modelo(lido, pecas=self.conhecidas, fundacoes={
-            x.id: tipo for pav in edificio.pavimentos for tipo, lista in FUNDACOES.items() for x in getattr(pav, lista)})
-        self.simulado = leitura(edificio_para_tekla(edificio))
+            x.id: tipo for pav in edificio.pavimentos for tipo, lista in FUNDACOES.items() for x in getattr(pav, lista)},
+            chapas=[(c, lm.da_peca(edificio, c.id) is not None) for c in edificio.chapas_metalicas],
+            ligacoes=edificio.ligacoes_metalicas, componentes=atualizar_componentes.conhecidos(edificio) if self.conhecidas else ())
+        self.sem_catalogo = edificio_para_tekla(edificio)
+        self.simulado = leitura(self.sem_catalogo)
         self.daqui = ler_modelo(self.simulado)
         self.agora = agora
         self.niveis = {round(i.cota, 3): i for i in edificio.instancias()}
@@ -125,11 +132,19 @@ class _Plano:
         self.pilares_daqui: dict[str, str] = {}     # pilar (ou sapata) lido do Tekla → o do edifício
         self.pendentes: set[str] = set()       # elementos com mudança que não veio
         self.nascidos: list[tuple] = []        # (item do Tekla, id do elemento criado, pavimento)
+        self.componentes: list[atualizar_componentes.Par] = []      # os do Tekla que são ligações daqui
+        self.ligacoes_novas: list[tuple] = []  # (componente, id da ligação criada, a ligação lida)
         self.apagados: list[tuple[str, str]] = []
+        self.sumidas: list = []                # as ligações apagadas inteiras no Tekla, também as que saem com a viga
         self.guids: dict[str, dict[str, str]] = {}    # elemento → {guid: id gravado}
         for g, d in self.conhecidas.items():
             for i in d["ids"]:
                 self.guids.setdefault(chave_da_peca(i)[0], {})[g] = i
+
+    def daqui_do_lido(self, ident: str) -> str:
+        """O elemento daqui de um elemento lido do Tekla; vazio se ele não entrou."""
+        return next((m.chave[0] for m, ts in self.juntas if any(t.obj.id == ident for t in ts)),
+                    next((novo for t, novo, _o in self.nascidos if t.obj.id == ident), ""))
 
     # --- pares ------------------------------------------------------------------------------------------------------
     def _nivel(self, cota: float | None):
@@ -355,7 +370,11 @@ class _Plano:
             if fim is not None:
                 dfs, fim = fim, dfs
         if len(pontos) != len(a.pontos) or any(math.dist(p, q) > TOL for p, q in zip(a.pontos, pontos)):
-            yield "pontos", c, pontos, "traçado", _linha(a.pontos), _linha(pontos)
+            # com as pontas cortadas pelas ligações, a peça não vai de eixo a eixo: vem o quanto cada ponto andou
+            real = cmd.localizar(self.e, m.chave[0])[3].pontos
+            if len(pontos) == len(a.pontos) == len(real):
+                pontos = [tuple(round(i + k - j, 6) for i, j, k in zip(*q)) for q in zip(real, a.pontos, pontos)]
+            yield "pontos", c, pontos, "traçado", _linha(real), _linha(pontos)
         if a.perfil or b.perfil:
             if a.perfil != b.perfil and b.perfil:
                 yield "perfil", c, b.perfil, "perfil", a.perfil or _bh(a.b, a.h), b.perfil
@@ -385,7 +404,9 @@ class _Plano:
         if a.perfil != b.perfil:                           # antes das pontas: a linha sai do perfil novo
             yield "perfil", None, b.perfil, "perfil", a.perfil, b.perfil
         if math.dist(a0, p) > TOL or math.dist(a1, q) > TOL:
-            yield "pontas", None, (tuple(p), tuple(q)), "posição", _linha((a0, a1)), _linha((p, q))
+            real = bm.eixo_montado(cmd.localizar(self.e, m.chave[0])[3])      # com as pontas cortadas pelas ligações, vem o quanto cada uma andou
+            novas = tuple(tuple(round(i + k - j, 6) for i, j, k in zip(*r)) for r in zip(real, (a0, a1), (p, q)))
+            yield "pontas", None, novas, "posição", _linha(real), _linha(novas)
         if not invertida and abs(math.remainder(a.angulo - b.angulo, 2 * math.pi)) > 0.002 and math.dist(a0, p) + math.dist(a1, q) <= 2 * TOL:
             yield "angulo", None, b.angulo, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
 
@@ -687,13 +708,18 @@ class _Plano:
                     fica = getattr(x.depois, f.name)
                     setattr(depois, f.name, [q for q in atual if q in fica or q not in sai] if isinstance(atual, list) else fica)
             alterados[x.id] = cmd.Entrada(x.id, x.tipo, x.pavimento_id, antes=x.antes, depois=depois)
-        criados = copy.deepcopy(dif.criados)
+        # o que uma ligação mudada ganhou sai com ela
+        delas = {i for x in dif.alterados if x.tipo == "LigacaoMetalica" and x.id in saem for i in x.depois.criadas.values()}
+        delas |= {i for p in self.componentes if p.ligacao is not None and p.ligacao.id in saem for i in p.criados}
+        criados = tuple(x for x in copy.deepcopy(dif.criados) if x.id not in delas)
         for x in criados:
             if x.tipo == "Laje":
                 x.objeto.vigas_contorno = [v for v in x.objeto.vigas_contorno if v not in saem]
-        return cmd.Diferenca(dif.descricao, dif.edificio_id, criados=criados, alterados=tuple(alterados.values()), apagados=corte.apagados)
+        return cmd.Diferenca(dif.descricao, dif.edificio_id, criados=criados, alterados=tuple(alterados.values()),
+                              apagados=(*(x for x in dif.apagados if x.id not in saem), *corte.apagados))
 
     def registro(self, apagados: set[str]) -> dict:
+        apagados = apagados | {i for x in self.e.ligacoes_metalicas if x.id in apagados for i in x.criadas.values()}
         atual, saida, feitas = _marca_do_modelo(self.lido), dict(self.conhecidas), {}
         elementos = [(ident, f"{ident}:{oc or ':1'}", t) for (m, ts) in self.juntas for ident, oc in (m.chave,) for t in ts]
         elementos += [(ident, f"{ident}:{oc or ':1'}", t) for t, ident, oc in self.nascidos]
@@ -714,6 +740,9 @@ class _Plano:
         novo = guardar(guardado, saida)
         if atual and atual not in novo["envios"]:
             novo["envios"].append(atual)
+        novo.pop("componentes", None)
+        if componentes := atualizar_componentes.registros(self, apagados):
+            novo["componentes"] = componentes
         return novo if saida else self.e.ponte_tekla
 
 
@@ -869,20 +898,29 @@ def planejar(edificio, lido: dict, catalogo: dict | None = None, criterios=None)
     p.aplicar()
     p.criar()
     p.ausentes()
+    atualizar_ligacoes.comparar(p, p.envio)
     alterados = [x for x in p.alterados.values() if x.antes != x.depois]
     if any(x.tipo in ("Pilar", "Sapata") for x in alterados):       # como ao mover: a sapata que não cobre mais o pilar se solta dele
         alterados = cmd._soltar_sapatas_dos_pilares(edificio, alterados)
         for x in alterados:
             if x.tipo == "Sapata" and x.antes.pilares and not x.depois.pilares:
                 p.linhas.append(("Muda", f"{x.depois.nome}: não fica mais sob o pilar e se solta dele"))
-    alterados = tuple(alterados)
+    armaduras = receber_armaduras.receber(edificio, lido, p.sem_catalogo, catalogo, p.conhecidas)
+    p.linhas += armaduras.linhas
+    p.conflitos += armaduras.conflitos
+    alterados = (*alterados, *armaduras.documentos)
     dif = cmd.Diferenca("Atualizar pelo Tekla", edificio.id, criados=tuple(p.criados), alterados=alterados)
-    resumo = f"{len(alterados)} elemento(s) alterado(s), {len(p.criados)} criado(s), {p.conflitos} conflito(s)"
+    dif = atualizar_componentes.aplicar(p, dif)
+    detalhes = len(armaduras.documentos)
+    resumo = f"{len(dif.alterados) - detalhes} elemento(s) alterado(s), {len(dif.criados)} criado(s), {p.conflitos} conflito(s)"
+    if detalhes:
+        resumo += f", {detalhes} detalhe(s) com a armadura do Tekla"
     curto = resumo
     if p.apagados:
         resumo += f", {len(p.apagados)} apagado(s) no Tekla: marque na lista os que saem daqui também"
     elif dif.vazia and not p.conflitos:
-        resumo = "nada mudou no Tekla"
+        ficou = any(r == "Não veio" for r, _t in armaduras.linhas)
+        resumo = "nada do que mudou no Tekla pode vir" if ficou else "nada mudou no Tekla"
     linhas = [("Resultado", resumo, ""), *((*q, "") for q in p.linhas), *(("Apagado no Tekla", texto, i) for i, texto in p.apagados)]
     linhas.sort(key=lambda q: ORDEM.index(q[0]))
     return Atualizacao(dif, [q[:2] for q in linhas], p.conflitos, {k: q[2] for k, q in enumerate(linhas) if q[2]}, p, curto)

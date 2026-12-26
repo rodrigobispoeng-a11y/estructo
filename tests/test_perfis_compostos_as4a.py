@@ -21,6 +21,7 @@ from tests.test_verificacao_metalica_met21 import _de, _peca, _v, _verificar
 from tests.test_vistas_de_trabalho_met20c import _galpao
 
 A36, DUPLA = aco("ASTM A36"), '2L 2.1/2" × 1/4" (8 mm)'
+DUPLO_U = '2U 6" × 12,20 (8 mm)'
 CAIXA_U, CAIXA_UE = "2U 100 × 50 × 3,00", "2Ue 200 × 75 × 20 × 2,00"
 COMPOSTOS = [p for p in pf.catalogo().values() if p.forma.startswith("2")]
 ROTULADA = {"articulada_inicio": True, "articulada_fim": True}
@@ -198,7 +199,7 @@ def test_dupla_cantoneira_so_se_lanca_como_barra():
 def test_o_3d_da_barra_tem_o_volume_dos_dois_perfis():
     from estructo.geometria.solidos import solidos_do_elemento
     _p, e = _galpao()
-    for perfil in (DUPLA, CAIXA_U, CAIXA_UE):
+    for perfil in (DUPLA, DUPLO_U, CAIXA_U, CAIXA_UE):
         b = _barra(e, (0.0, 0.0, 5.0), (6.0, 0.0, 5.0), perfil=perfil)
         s, = solidos_do_elemento(e, b.id)
         assert s.volume == pytest.approx(6.0 * _area(pf.perfil(perfil)), rel=1e-4)
@@ -219,15 +220,16 @@ def test_a_ligacao_recusa_a_dupla_cantoneira_e_trata_o_caixao_como_tubo():
 
 
 # --- o que sai do programa ----------------------------------------------------------------------------------------------
-def test_ifc_da_dupla_e_a_composicao_das_duas_secoes():
+@pytest.mark.parametrize("dupla", (DUPLA, DUPLO_U))
+def test_ifc_do_par_e_a_composicao_das_duas_secoes(dupla):
     import ifcopenshell
 
     from estructo.bim.exportar_ifc import _perfil_do_catalogo
     f = ifcopenshell.file(schema="IFC4")
-    for nome in (DUPLA, CAIXA_UE):
+    for nome in (dupla, CAIXA_UE):
         _perfil_do_catalogo(f, nome, (m := {}), {})
     c, = f.by_type("IfcCompositeProfileDef")
-    assert c.ProfileName == DUPLA and [len(x.OuterCurve.Points) - 1 for x in c.Profiles] == [len(x.contorno) for x in pf.contornos(pf.perfil(DUPLA))]
+    assert c.ProfileName == dupla and [len(x.OuterCurve.Points) - 1 for x in c.Profiles] == [len(x.contorno) for x in pf.contornos(pf.perfil(dupla))]
     assert m and len(f.by_type("IfcArbitraryProfileDefWithVoids")) == 1
 
 
@@ -236,23 +238,24 @@ def _conjunto(perfil, L=2000.0):
     return fb.Conjunto(fb.BARRA, "b", "B1", perfil, "ASTM A36", 0.0, L)
 
 
-def test_prancha_da_barra_composta():
+@pytest.mark.parametrize("dupla", (DUPLA, DUPLO_U))
+def test_prancha_da_barra_composta(dupla):
     from estructo.aco import conjuntos_soldados as cs
     from estructo.aco import fabricacao as fb
     from estructo.aplicacoes import metalica_folha as mf
-    c = _conjunto(DUPLA)
-    assert c.peso == pytest.approx(2 * pf.componente(pf.perfil(DUPLA)).massa * 2)
+    c = _conjunto(dupla)
+    assert c.peso == pytest.approx(2 * pf.componente(pf.perfil(dupla)).massa * 2)
     # as duas pontas têm os dois corpos: nenhuma linha atravessa a folga de 8 mm
     pontas = [(a, b) for a, b, *_x in mf._arestas(c) if a[0] == b[0]]                              # noqa: SLF001
-    assert len(pontas) == 2 * sum(len(q.contorno) for q in pf.contornos(pf.perfil(DUPLA)))
+    assert len(pontas) == 2 * sum(len(q.contorno) for q in pf.contornos(pf.perfil(dupla)))
     assert not any(a[1] * b[1] < 0 for a, b in pontas)
     assert len([a for a, b, *_x in mf._arestas(c) if a[0] != b[0]]) >= 8                           # noqa: SLF001
-    assert max(abs(f[:, 1]).max() for f in cs.faces_do_perfil(c)) == pytest.approx(pf.perfil(DUPLA).b / 2)
+    assert max(abs(f[:, 1]).max() for f in cs.faces_do_perfil(c)) == pytest.approx(pf.perfil(dupla).b / 2)
     # a pintura cobre as duas cantoneiras inteiras: a face da folga também
-    assert fb.perimetro(DUPLA) == pytest.approx(2 * fb.perimetro('L 2.1/2" × 1/4"'))
+    assert fb.perimetro(dupla) == pytest.approx(2 * fb.perimetro(pf.componente(pf.perfil(dupla)).nome))
 
 
-@pytest.mark.parametrize("nome", (DUPLA, CAIXA_U, CAIXA_UE))
+@pytest.mark.parametrize("nome", (DUPLA, DUPLO_U, CAIXA_U, CAIXA_UE))
 def test_cnc_corta_os_dois_perfis_soltos(nome):
     from types import SimpleNamespace
 

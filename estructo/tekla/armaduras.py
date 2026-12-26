@@ -21,25 +21,25 @@ RETO = 0.5                # mm: até onde duas barras têm a mesma forma e estã
 LONGE = 1000.0            # mm: a barra a mais que isto de todas as peças do elemento não é delas
 
 
-def armaduras_do_edificio(edificio) -> tuple[list, list[str]]:
-    """As barras dos detalhamentos já gerados, no lugar delas no edifício, e os avisos."""
+def armaduras_do_edificio(edificio, donos: list | None = None) -> tuple[list, list[str]]:
+    """As barras dos detalhamentos já gerados, no lugar delas no edifício, e os avisos. `donos`: recebe (id do detalhe, primeira barra dele)."""
     from estructo.bim.dxf_3d import nomes_dos_elementos
     from estructo.bim.exportar_ifc import barras_do_edificio
     from estructo.cena3d import Cena3D
     cena = Cena3D()
     cena.carregar(edificio)
-    return barras_do_edificio(edificio, cena.exibidos.values(), nomes_dos_elementos(edificio))
+    return barras_do_edificio(edificio, cena.exibidos.values(), nomes_dos_elementos(edificio), donos)
 
 
-def armaduras_para_tekla(barras, sem_catalogo: dict, catalogo: dict | None = None) -> tuple[list[dict], list[str]]:
+def armaduras_para_tekla(barras, sem_catalogo: dict, catalogo: dict | None = None, origem: dict | None = None) -> tuple[list[dict], list[str]]:
     """[{"id": peça, "nome", "marca", "barras": [grupos]}] e os avisos. `sem_catalogo`: `edificio_para_tekla(edificio)`, de onde sai o lugar
-    das peças."""
+    das peças. `origem`: recebe {peça: [índices em `barras`, na ordem de cada grupo]}."""
     pecas = defaultdict(list)
     for p in leitura(sem_catalogo)["pecas"]:
         pecas[chave_da_peca(p["id"])[0]].append(p)
     aco = _Aco(catalogo)
     filas, nomes, cordoalhas, perdidas = defaultdict(list), {}, 0, 0
-    for b in barras:
+    for k, b in enumerate(barras):
         if b.uso == "cordoalha":
             cordoalhas += 1
             continue
@@ -53,10 +53,12 @@ def armaduras_para_tekla(barras, sem_catalogo: dict, catalogo: dict | None = Non
             perdidas += peca is None
             continue
         nomes[peca["id"]] = peca["nome"]
-        filas[peca["id"], b.posicao, float(b.bitola), tamanho, _raio(b), _forma(pontos)].append(pontos)
+        filas[peca["id"], b.posicao, float(b.bitola), tamanho, _raio(b), _forma(pontos)].append((pontos, k))
     por_peca = defaultdict(list)
     for (ident, posicao, bitola, (classe, tamanho), raio, _f), lista in filas.items():
-        for pontos, direcao, espacos in _em_filas(lista):
+        for pontos, direcao, espacos, indices in _em_filas(lista):
+            if origem is not None:
+                origem.setdefault(ident, []).append(indices)
             por_peca[ident].append({"nome": posicao, "bitola": tamanho, "diametro": bitola, "aco": classe, "raio": raio,
                                     "cor": COR.get(round(bitola, 1), "10"), "pontos": [list(q) for q in pontos], "direcao": direcao, "espacos": espacos})
     avisos = []
@@ -66,7 +68,34 @@ def armaduras_para_tekla(barras, sem_catalogo: dict, catalogo: dict | None = Non
         avisos.append(f"{perdidas} barras não foram ao Tekla: a peça delas não está no envio.")
     if aco.faltam:
         avisos.append(f"O catálogo de barras do Tekla não tem: {', '.join(sorted(aco.faltam))}. Essas barras não foram.")
-    return [{"id": i, "nome": nomes[i], "marca": _marca(grupos), "barras": grupos} for i, grupos in por_peca.items()], avisos
+    saida = [{"id": i, "nome": nomes[i], "marca": _marca(grupos), "barras": grupos} for i, grupos in por_peca.items()]
+    for a in saida:                                                       # depois da marca, que não a conta
+        for g in a["barras"]:
+            g["base"] = base_do_grupo(len(a["barras"]), g["nome"], g["aco"], g["diametro"], barras_do_grupo(g))
+    return saida, avisos
+
+
+def barras_do_grupo(g: dict) -> list[list]:
+    """O eixo de cada barra do grupo enviado, em mm."""
+    s, saida = 0.0, []
+    for d in (0.0, *g["espacos"]):
+        s += d
+        saida.append([[c + s * u for c, u in zip(q, g["direcao"] or (0.0, 0.0, 0.0))] for q in g["pontos"]])
+    return saida
+
+
+def base_do_grupo(grupos: int, nome: str, aco: str, bitola: float, barras) -> str:
+    """O grupo como foi enviado, em menos de 80 caracteres: diz depois se ele mudou no Tekla."""
+    centros = [centro_e_comprimento(b) for b in barras]
+    m = [sum(c[k] for c in centros) / len(centros) for k in range(4)]
+    return f"{grupos}|{nome[:12]}|{aco[:8]}|{bitola:g}|{len(centros)}|" + "|".join(f"{v:.0f}" for v in m)
+
+
+def centro_e_comprimento(pontos) -> tuple[float, float, float, float]:
+    """O centro do eixo e o comprimento: não dependem do sentido em que a barra é dada."""
+    c = [math.dist(a, b) for a, b in zip(pontos, pontos[1:])]
+    total = sum(c) or 1.0
+    return (*(sum(d * (a[k] + b[k]) / 2 for d, a, b in zip(c, pontos, pontos[1:])) / total for k in range(3)), sum(c))
 
 
 def nas_pecas_do_envio(armaduras: list[dict], dados: dict) -> tuple[list[dict], list[str]]:
@@ -137,12 +166,12 @@ def _no_plano(pontos: list, bitola: float) -> list:
         return pontos
     n = [v / c for v in n]
     cotas = [sum(p * q for p, q in zip(a, n)) for a in pontos]
-    if max(cotas) - min(cotas) > 1.5 * bitola:
-        return pontos
     eixo = max(range(3), key=lambda k: abs(n[k]))
     if abs(n[eixo]) > 0.99:                                               # o plano é o do desenho; a inclinação vem do próprio passo
         n = [float(k == eixo) for k in range(3)]
         cotas = [a[eixo] for a in pontos]
+    if max(cotas) - min(cotas) > 1.5 * bitola:
+        return pontos
     plano = sorted(cotas)[len(cotas) // 2]
     return [tuple(round(a[k] - (h - plano) * n[k], 2) for k in range(3)) for a, h in zip(pontos, cotas)]
 
@@ -178,14 +207,16 @@ def _peca_da_barra(pontos, pecas) -> dict | None:
 
 
 def _em_filas(lista: list) -> list[tuple]:
-    """[(pontos da primeira, direção, espaços)]: as barras de mesma forma, juntas quando estão numa reta. A barra só vai com espaços []."""
+    """[(pontos da primeira, direção, espaços, índices)]: as barras (pontos, índice) de mesma forma, juntas quando estão numa reta. A barra só vai
+    com espaços []."""
     livres = sorted(lista)
     saida = []
     while livres:
-        a = livres.pop(0)
+        primeira = livres.pop(0)
+        a = primeira[0]
         melhor: tuple = ((0.0, 0.0, 0.0), [])
         direcoes = []
-        for b in livres[:12]:                                             # as vizinhas dizem para onde a fila vai
+        for b, _k in livres[:12]:                                           # as vizinhas dizem para onde a fila vai
             d = math.dist(a[0], b[0])
             if d < RETO:
                 continue
@@ -194,18 +225,20 @@ def _em_filas(lista: list) -> list[tuple]:
                 direcoes.append(u)
         for u in direcoes:
             fila = []
-            for b in livres:
+            for item in livres:
+                b = item[0]
                 v = [b[0][k] - a[0][k] for k in range(3)]
                 s = sum(p * q for p, q in zip(u, v))
                 if abs(s) >= RETO and math.dist(v, [s * c for c in u]) < RETO:
-                    fila.append((s, b))
+                    fila.append((s, item))
             if len(fila) > len(melhor[1]):
                 melhor = (u, fila)
         u, fila = melhor
-        fila = sorted([(0.0, a), *fila], key=lambda q: q[0])
+        fila = sorted([(0.0, primeira), *fila], key=lambda q: q[0])
         usadas = {id(b) for _s, b in fila}
         livres = [b for b in livres if id(b) not in usadas]
-        saida.append((fila[0][1], [round(c, 6) for c in u] if len(fila) > 1 else [], [round(t - s, 2) for (s, _), (t, _) in zip(fila, fila[1:])]))
+        saida.append((fila[0][1][0], [round(c, 6) for c in u] if len(fila) > 1 else [], [round(t - s, 2) for (s, _), (t, _) in zip(fila, fila[1:])],
+                      [b[1] for _s, b in fila]))
     return saida
 
 

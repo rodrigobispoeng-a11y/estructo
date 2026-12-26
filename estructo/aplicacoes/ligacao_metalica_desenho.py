@@ -16,6 +16,7 @@ from shapely.ops import linemerge, unary_union
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import chapa_de_no as cn
 from estructo.aco import concordancia as cc
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
@@ -235,7 +236,15 @@ def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
 
 def solidos(g: lm.Ligacao) -> list[Solido]:
     """Peças, parafusos e o que é da base, na ordem em que se desenham."""
-    s = [solido(g, p) for p in g.pecas]
+    s, redondos = [], {}
+    for p in g.pecas:
+        x = solido(g, p)
+        if x.barra in redondos:                             # as faces do tubo redondo são um corpo só: a aresta entre elas é da malha
+            redondos[x.barra].partes += x.partes
+            continue
+        s.append(x)
+        if x.barra in g.redondos:
+            redondos[x.barra] = x
     for b in g.parafusos:
         cabeca, porca = lm.pontas_do_parafuso(g, b)
         n, d = (porca - cabeca) / np.linalg.norm(porca - cabeca), b.d / 1000
@@ -626,20 +635,36 @@ class Cordao:
     bordas: int                                             # quantas bordas soldadas ela representa
     ponto: tuple[float, float, float]                       # meio de um dos cordões
     peca: str                                               # e a peça dele
+    trechos: int = 1                                        # na aba deitada, quantas bordas dela o cordão percorre
+    comprimento: float = 0.0                                # mm, para escrever; 0 = a borda toda
+
+    @property
+    def nota(self) -> str:
+        """O que vai na cauda do símbolo."""
+        return " ".join(x for x in ("TIP." if self.bordas > 1 else "", f"{self.trechos} LADOS" if self.trechos > 1 else "") if x)
 
 
 def cordoes(g: lm.Ligacao) -> list[Cordao]:
     grupos: dict[tuple, dict[tuple, list]] = {}
-    for s in g.soldas:
+    tubos = {q.barra for q in g.tubos}
+    for s in (s for s in g.soldas if g.peca(s.de).barra not in tubos):
         perna = round(s.perna, 1)
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
-        # as metades de uma borda (por dentro, à esquerda e à direita da alma) são da mesma borda
-        grupos.setdefault((_familia(g.peca(s.de)), perna), {}).setdefault((s.de, s.na), []).append((meio, np.asarray(s.lado, float)))
+        # as metades de uma borda (por dentro, à esquerda e à direita da alma) são da mesma borda; as duas abas da cantoneira soldam-se em peças diferentes
+        onde = _familia(g.peca(s.na)) if lm.de_borda(g, s) else ""
+        de = _familia(g.peca(s.de))
+        if onde:                                            # a da esquerda e a da direita são iguais
+            de = de.replace(" esq.", "").replace(" dir.", "")
+        grupos.setdefault((de, perna, onde), {}).setdefault((s.de, s.na), []).append((meio, np.asarray(s.lado, float)))
     r = []
-    for (de, perna), bordas in grupos.items():
+    for (de, perna, onde), bordas in grupos.items():
         (peca, na), lista = next(iter(bordas.items()))
-        dois = all(any(a @ b < -0.5 for (_, a), (_, b) in combinations(v, 2)) for v in bordas.values())
-        r.append(Cordao(de, _familia(g.peca(na)), perna, dois, len(bordas), max(lista, key=lambda q: q[0][2] - 1e-3 * q[0][1])[0], peca))
+        dois = not onde and all(any(a @ b < -0.5 for (_, a), (_, b) in combinations(v, 2)) for v in bordas.values())
+        r.append(Cordao(de, _familia(g.peca(na)), perna, dois, len(bordas), max(lista, key=lambda q: q[0][2] - 1e-3 * q[0][1])[0], peca, len(lista) if onde else 1))
+    for q in g.tubos:                                       # um símbolo por tubo: em cima e embaixo dele, nos dois lados da chapa
+        s = max((s for s in g.soldas if g.peca(s.de).barra == q.barra), key=lambda s: float(s.a[2] + s.b[2] - 1e-3 * s.a[1]))
+        meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
+        r.append(Cordao(q.barra, q.na, round(s.garganta * 2 ** 0.5, 1), True, 2, meio, s.de, comprimento=q.ponta.comprimento))
     return r
 
 
@@ -815,7 +840,7 @@ class _Quadro:
 def _simbolo_de_solda(f: _Prancha, alvo, em, c: Cordao, para_direita: bool = True) -> None:
     """O filete pela AWS A2.4: a perna à esquerda do triângulo, embaixo da linha para o lado da seta e em cima para o outro."""
     s = 1 if para_direita else -1
-    comp = 1.2
+    comp = 1.2 + (0.1 + largura(_num(c.comprimento)) - 0.36 if c.comprimento else 0.0)
     x = em[0] if para_direita else em[0] - comp
     f.linha(vd.N_TEXTOS, em, (em[0] + s * comp, em[1]))
     f.seta(em, alvo)
@@ -823,11 +848,13 @@ def _simbolo_de_solda(f: _Prancha, alvo, em, c: Cordao, para_direita: bool = Tru
         f.poli(vd.N_TEXTOS, [(x + 0.55, em[1]), (x + 0.55, em[1] + lado * 0.24), (x + 0.79, em[1])], fechada=True)
         t = _num(c.perna)
         f.texto(vd.N_TEXTOS, t, (x + 0.48 - largura(t), em[1] + (0.06 if lado > 0 else -0.26)), pd.T)
-    if c.bordas > 1:
+        if c.comprimento:
+            f.texto(vd.N_TEXTOS, _num(c.comprimento), (x + 0.84, em[1] + (0.06 if lado > 0 else -0.26)), pd.T)
+    if c.nota:
         px = em[0] + s * comp
         f.linha(vd.N_TEXTOS, (px, em[1]), (px + s * 0.15, em[1] + 0.15))
         f.linha(vd.N_TEXTOS, (px, em[1]), (px + s * 0.15, em[1] - 0.15))
-        f.texto(vd.N_TEXTOS, "TIP.", (px + 0.22 if para_direita else px - 0.22 - largura("TIP."), em[1] - 0.1), pd.T)
+        f.texto(vd.N_TEXTOS, c.nota, (px + 0.22 if para_direita else px - 0.22 - largura(c.nota), em[1] - 0.1), pd.T)
 
 
 def _furos_iguais(folhas) -> str:
@@ -1049,6 +1076,9 @@ def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
         return Vista(X, Y, corte=-z), z * Z
     if _tem_chapa_de_no(g):
         u, _, n = solta.eixos
+        if tubo := next((q for q in g.tubos if q.barra == solta.barra), None):        # no meio do rasgo e dos cordões
+            s = min(float(u @ c) for p in g.pecas if p.barra == solta.barra for pol in p.poligonos for c in pol) + tubo.ponta.comprimento / 2000
+            return Vista(Y, n, corte=-s, ate=0.06), solta.origem + (s - float(u @ solta.origem)) * u
         dela = {p.nome for p in g.pecas if p.barra == solta.barra}
         c = min((b for b in g.parafusos if dela & set(b.pecas)), key=lambda b: float(u @ b.centro))
         s = float(u @ c.centro) + c.d / 1000
@@ -1157,7 +1187,7 @@ class _Etiquetas:
 
     def _com_seta(self, c: _Chamada) -> None:
         """No lugar livre com a seta mais curta e que menos cruza o desenho."""
-        l, baixo, cima = (largura(c.texto) + 0.05, 0.0, 0.06 + pd.T) if c.solda is None else (2.0 if c.solda.bordas > 1 else 1.25, 0.3, 0.3)
+        l, baixo, cima = (largura(c.texto) + 0.05, 0.0, 0.06 + pd.T) if c.solda is None else (2.0 + largura(c.solda.nota) - largura("TIP.") if c.solda.nota else 1.25, 0.3, 0.3)
         k, s, v, a, comp = (x.ravel() for x in np.meshgrid(np.arange(len(c.alvos)), (1, -1), (1, -1), _ANGULOS, _COMPRIMENTOS, indexing="ij"))
         alvo = np.array(c.alvos)[k]
         em = alvo + np.stack([s * np.cos(a), v * np.sin(a)], axis=1) * comp[:, None]
@@ -1474,11 +1504,16 @@ def _notas(r: lm.Resultado) -> list[str]:
     if g.soldas:
         eletrodos = sorted({next((k for k, v in lig.ELETRODOS.items() if abs(v - s.fw) < 1), f"fw = {_num(s.fw)} MPa") for s in g.soldas})
         n.append("Soldas em filete pela AWS A2.4, com a perna em mm; eletrodo " + " e ".join(eletrodos) + ".")
+        if any(lm.de_borda(g, s) and " na viga, " not in s.nome for s in g.soldas):
+            n.append("Aba da cantoneira no apoio: solda só na ponta, sem contornar em cima nem embaixo.")
         if abertas := [s for s in g.soldas if s.nome in set(po.soldas_fora_do_filete(g))]:
             onde = _e(sorted({_nome_corrido(g.peca(s.de)) for s in abertas}))
             minima = _num(max(round(s.garganta, 1) for s in abertas))
             n += [f"{onde[:1].upper()}{onde[1:]}: nas soldas em que o ângulo entre as peças sai de 60° a 120°,",
                   f"usar penetração parcial com garganta efetiva de {minima} mm no lugar do filete."]
+    for rasgo, na_chapa in sorted({(round(q.rasgo), round(q.chapa.t + cn.RASGO, 1)) for q in g.tubos}):
+        quais = [q.barra for q in g.tubos if (round(q.rasgo), round(q.chapa.t + cn.RASGO, 1)) == (rasgo, na_chapa)]
+        n.append(f"{_e(quais)}: ponta com rasgo de {_num(na_chapa)} x {rasgo} mm no eixo do tubo, para a chapa de nó.")
     if any(b.atrito > 0 for b in g.parafusos):
         n.append("Parafusos com protensão: ligação por atrito.")
     if any(_quina(g, p)[1] is not None and p.grupo == lm.CHAPA for p in g.pecas):
@@ -1521,10 +1556,12 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
         inclinado = 0.5 + 100 / ESCALA * (max(vs) - min(vs)) / 2
     _marcar_corte(f, q, ponto, vista, meia=inclinado)
     dois = _do_outro_lado(g)
+    marcas = [(vista, ponto)]
     if dois:
         do_outro, ponto_b = _corte_do_outro_lado(g)
         _marcar_corte(f, q, ponto_b, do_outro, "B")
-    embaixo = abs(vista.fundo[0]) > 0.99 and q.de(ponto)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3           # a letra do corte cai em cima do título
+        marcas.append((do_outro, ponto_b))
+    embaixo = any(abs(v.fundo[0]) > 0.99 and q.de(o)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3 for v, o in marcas)   # a letra do corte cai em cima do título
     base = y0 - (2.2 if embaixo else 1.6)
     _titulo(f, "ELEVAÇÃO", f"ESCALA 1:{ESCALA}", x0, base)
     e = _Etiquetas(f, q, y_min=base - 0.5)

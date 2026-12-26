@@ -13,6 +13,7 @@ from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
 from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import perfis_metalicos as pf
 
 TIPO, APLICACAO, PASTA = "estrutura_metalica", "estrutura_metalica", "metalicas"
@@ -269,7 +270,7 @@ def _arestas(c: fb.Conjunto):
     saida = []
     for u, v in geratrizes:
         livres = [(c.s0, c.s1)]
-        for a, b, v0, v1 in c.recortes:
+        for a, b, v0, v1, _raio in c.recortes:
             if v0 - 0.01 <= v <= v1 + 0.01:
                 livres = [x for i, j in livres for x in ((i, min(j, a)), (max(i, b), j)) if x[1] - x[0] > 0.1]
         de_cima = p.forma not in (*pf.FECHADAS, "L", "2L") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
@@ -283,12 +284,13 @@ def _arestas(c: fb.Conjunto):
                 continue
             saida.append(((s, u0, a), (s, u1, b), False, False))
     alma = p.tw / 2
-    for a, b, v0, v1 in c.recortes:
-        dentro = b if a <= c.s0 + 0.1 else a
-        nivel = v0 if v1 >= p.h / 2 - 0.1 else v1
-        saida += [((a, u, nivel), (b, u, nivel), False, True) for u in (-alma, alma)]
-        saida += [((dentro, u, v0), (dentro, u, v1), False, True) for u in (-alma, alma)]
-        saida.append(((dentro, -p.b / 2, v1 if nivel == v0 else v0), (dentro, p.b / 2, v1 if nivel == v0 else v0), False, False))
+    for a, b, v0, v1, raio in c.recortes:
+        fora, dentro = (a, b) if a <= c.s0 + 0.1 else (b, a)
+        nivel, mesa = (v0, v1) if v1 >= p.h / 2 - 0.1 else (v1, v0)
+        canto = arco(dentro, nivel, 1 if dentro > fora else -1, 1 if mesa > nivel else -1, raio) if raio else [(dentro, nivel)]
+        borda = [(fora, nivel), *canto, (dentro, mesa)]
+        saida += [((s, u, v), (t, u, w), False, True) for (s, v), (t, w) in zip(borda, borda[1:]) for u in (-alma, alma)]
+        saida.append(((dentro, -p.b / 2, mesa), (dentro, p.b / 2, mesa), False, False))
     if any(c.pontas) or c.variacao:                                                  # AS.4b e MET.28
         inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
         saida = [(*map(tuple, no_lugar(c, inteira, [a, b]).tolist()), *resto) for a, b, *resto in saida]

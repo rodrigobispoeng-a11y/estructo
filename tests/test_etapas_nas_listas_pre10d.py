@@ -162,10 +162,17 @@ def _montagem(j):
     return [t for t, d in _itens(j.modelo) if str(d).startswith(jv.ETAPA)]
 
 
+def _conferir(j):
+    """Duas voltas do relógio: o conteúdo só é conferido quando os comandos param. Sem depender da carga da máquina (PRE.10e)."""
+    j._tempo_do_conteudo = 0.0
+    j.conferir_modelos()
+    j.conferir_modelos()
+
+
 def _definir(j, etapas):
     comando = DefinirEtapas(j.projeto, j.edificio, j.edificio.pre_moldado.regioes, etapas)
     comando.redo()
-    j.conferir_modelos()
+    _conferir(j)
     return comando
 
 
@@ -192,21 +199,21 @@ def test_lista_acompanha_a_etapa_nova_renomeada_e_apagada(visualizador):
     assert _montagem(j) == ["Pórtico na montagem (Etapa 1)", "Pórtico na montagem (Etapa 2)"]
     _definir(j, [])
     assert not _montagem(j)
-    assert j.dados is antes and j.modelo.currentText() == "Pórtico espacial" and j.botao_etapa.isHidden()      # nada foi calculado de novo
+    assert j.dados is antes and j.modelo.currentText() == "Pórtico espacial" and j.botao_recalcular.isHidden()      # nada foi calculado de novo
 
 
 def test_etapa_na_tela_que_muda_oferece_o_calculo(visualizador):
     j = visualizador
     _mostrar(j, "Etapa 1")
-    assert _topo(j) == pytest.approx(12.0) and j.botao_etapa.isHidden()
+    assert _topo(j) == pytest.approx(12.0) and j.botao_recalcular.isHidden()
     j.combinacao.setCurrentIndex(j.combinacao.count() - 1)
     antes, combinacao = j.dados, j.combinacao.currentText()
     nova = copy.deepcopy(j.edificio.pre_moldado.etapas[0])
     nova.montada = {"A": 1, "B": 1}
     _definir(j, [nova])
-    assert j.dados is antes and not j.botao_etapa.isHidden()
-    j.botao_etapa.click()
-    assert _topo(j) == pytest.approx(4.0) and j.botao_etapa.isHidden() and j.combinacao.currentText() == combinacao
+    assert j.dados is antes and not j.botao_recalcular.isHidden()
+    j.botao_recalcular.click()
+    assert _topo(j) == pytest.approx(4.0) and j.botao_recalcular.isHidden() and j.combinacao.currentText() == combinacao
 
 
 def test_etapa_na_tela_que_e_apagada(visualizador):
@@ -215,12 +222,10 @@ def test_etapa_na_tela_que_e_apagada(visualizador):
     _mostrar(j, "Etapa 1")
     antes = j.dados
     comando = _definir(j, [])
-    assert j.modelo.currentText() == "Pórtico na montagem (Etapa 1) (não existe mais)" and j.dados is antes and j.botao_etapa.isHidden()
+    assert j.modelo.currentText() == "Pórtico na montagem (Etapa 1) (não existe mais)" and j.dados is antes and j.botao_recalcular.isHidden()
     comando.undo()
-    j.conferir_modelos()
-    assert j.modelo.currentText() == "Pórtico na montagem (Etapa 1)" and not j.botao_etapa.isHidden()
-    j.botao_etapa.click()
-    assert j.dados is antes and j.botao_etapa.isHidden()                             # o modelo é o mesmo: não calcula de novo
+    _conferir(j)
+    assert j.modelo.currentText() == "Pórtico na montagem (Etapa 1)" and j.dados is antes and j.botao_recalcular.isHidden()     # o modelo é o mesmo
     comando.redo()
     j.conferir_modelos()
     _mostrar(j, "Pórtico espacial")
@@ -262,7 +267,7 @@ def test_recalcular_traz_os_nomes_e_as_pecas_de_agora(visualizador):
     nova.montada = {"A": 1, "B": 1}
     _definir(j, [nova])
     assert not cargas                                  # nada se refaz antes do botão
-    j.botao_etapa.click()
+    j.botao_recalcular.click()
     assert cargas == [j.edificio] and j.vista.nomes_elementos[pilar.id] == "P77"
     _mostrar(j, "Pórtico espacial")
     _mostrar(j, "Etapa 1")

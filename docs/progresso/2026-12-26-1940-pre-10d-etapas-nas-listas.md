@@ -9,4 +9,3 @@
 - Conferido sem mudar: as curvas de interação N-Mx-My dos pilares já traziam as combinações das etapas.
 - Testes em `tests/test_etapas_nas_listas_pre10d.py`: a etapa com o dobro da permanente dá os diagramas, as molas e as tensões do edifício com o dobro da carga, calculado
   sozinho. Capturas e GIF no PR, pelo `tools/bench/capturar_pre10d.py`.
-- Pendência (já era assim): o pórtico espacial, o da fundação e as grelhas não avisam quando o modelo muda com a janela aberta; só as etapas têm o botão.

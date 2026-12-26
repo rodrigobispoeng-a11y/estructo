@@ -127,6 +127,7 @@ if __name__ == "__main__":
     def definir(etapas):
         DefinirEtapas(projeto, e, e.pre_moldado.regioes, etapas).redo()
         v.conferir_modelos()
+        v.conferir_modelos()
     v.modelo.setCurrentIndex(next(i for i in range(v.modelo.count()) if "Etapa 1" in v.modelo.itemText(i)))
     do_visualizador("5-visualizador-etapa-1")
     nova, tres = copy.deepcopy(um), copy.deepcopy(dois)
@@ -134,7 +135,7 @@ if __name__ == "__main__":
     tres.id = "etapa-3"
     definir([nova, dois, tres])
     do_visualizador("6-etapa-mudou", 3.0, aberta=True)
-    v.botao_etapa.click()
+    v.botao_recalcular.click()
     do_visualizador("7-recalculada")
     imagens = []
     for caminho, _s in quadros:

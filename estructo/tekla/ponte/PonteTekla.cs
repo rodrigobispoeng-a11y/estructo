@@ -37,6 +37,13 @@ static class PonteTekla
             string arquivo = Path.Combine(pastaBin, new AssemblyName(e.Name).Name + ".dll");
             return File.Exists(arquivo) ? System.Reflection.Assembly.LoadFrom(arquivo) : null;
         };
+        return Rodar(args);
+    }
+
+    // fora do Main: ao preparar o método que cita o Executor, o .NET já procura as bibliotecas do Tekla, e a busca acima tem de estar ligada
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static int Rodar(string[] args)
+    {
         try
         {
             Executor.Rodar(args);
@@ -58,7 +65,7 @@ class ErroDaPonte : Exception
 
 static class Executor
 {
-    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", ENVIO = "ESTRUCTO_ENVIO", FURO = "FURO ESTRUCTO";
+    const string ID = "ESTRUCTO_ID", TIPO = "ESTRUCTO_TIPO", PAV = "ESTRUCTO_PAV", BASE_G = "ESTRUCTO_GEO", BASE_S = "ESTRUCTO_SEC", ENVIO = "ESTRUCTO_ENVIO", PLANOS = "ESTRUCTO_PLANOS", FURO = "FURO ESTRUCTO";
     static readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 200 };
 
     public static void Rodar(string[] a)
@@ -160,7 +167,11 @@ static class Executor
         RebarItemEnumerator er = new CatalogHandler().GetRebarItems();
         while (er.MoveNext())
             if (er.Current != null) barras.Add(new Dictionary<string, object> { { "aco", er.Current.Grade }, { "bitola", er.Current.Size } });
-        return new Dictionary<string, object> { { "perfis", perfis }, { "materiais", materiais }, { "barras", barras } };
+        var parafusos = new List<object>();
+        BoltItemEnumerator eb = new CatalogHandler().GetBoltItems();
+        while (eb.MoveNext())
+            if (eb.Current != null) parafusos.Add(new Dictionary<string, object> { { "norma", eb.Current.Standard }, { "diametro", eb.Current.Size } });
+        return new Dictionary<string, object> { { "perfis", perfis }, { "materiais", materiais }, { "barras", barras }, { "parafusos", parafusos } };
     }
 
     static Dictionary<string, object> Perfil(LibraryProfileItem p)
@@ -238,6 +249,8 @@ static class Executor
         else if (p is PolyBeam) d["contorno"] = Contorno(((PolyBeam)p).Contour);
         if (cortes)
         {
+            Dictionary<string, object> componente = Componente(p);
+            if (componente != null) d["componente"] = componente;
             var lista = new List<object>();
             ModelObjectEnumerator en = p.GetBooleans();
             while (en.MoveNext())
@@ -249,6 +262,49 @@ static class Executor
             d["cortes"] = lista;
         }
         return d;
+    }
+
+    // a ligação do Tekla (macro) que fez a peça, o parafuso ou a solda
+    static Dictionary<string, object> Componente(ModelObject o)
+    {
+        BaseComponent c = o.GetFatherComponent();
+        if (c == null) return null;
+        return new Dictionary<string, object> { { "guid", c.Identifier.GUID.ToString() }, { "nome", c.Name }, { "numero", c.Number } };
+    }
+
+    static string Guid(ModelObject o) { return o == null ? "" : o.Identifier.GUID.ToString(); }
+
+    static Dictionary<string, object> Parafusos(BoltGroup b)
+    {
+        CoordinateSystem cs = b.GetCoordinateSystem();
+        var pecas = new List<object> { Guid(b.PartToBoltTo), Guid(b.PartToBeBolted) };
+        foreach (object q in b.OtherPartsToBolt) pecas.Add(Guid(q as ModelObject));
+        var d = new Dictionary<string, object> { { "guid", Guid(b) }, { "id", Uda(b, ID) }, { "marca", Uda(b, BASE_G) }, { "resumo", Uda(b, BASE_S) }, { "nome", Uda(b, PAV) }, { "diametro", b.BoltSize }, { "norma", b.BoltStandard },
+            { "folga", b.Tolerance }, { "obra", b.BoltType == BoltGroup.BoltTypeEnum.BOLT_TYPE_SITE }, { "so_furo", !b.Bolt }, { "comprimento", Medida(b, "LENGTH") },
+            { "pontos", b.BoltPositions.Cast<Point>().Select(q => (object)P(q)).ToList() }, { "direcao", V(cs.AxisX.Cross(cs.AxisY)) }, { "pecas", pecas.Distinct().ToList() } };
+        Dictionary<string, object> componente = Componente(b);
+        if (componente != null) d["componente"] = componente;
+        return d;
+    }
+
+    static Dictionary<string, object> Solda(BaseWeld w)
+    {
+        var d = new Dictionary<string, object> { { "guid", Guid(w) }, { "id", Uda(w, ID) }, { "marca", Uda(w, BASE_G) }, { "resumo", Uda(w, BASE_S) }, { "nome", Uda(w, PAV) }, { "principal", Guid(w.MainObject) }, { "secundaria", Guid(w.SecondaryObject) },
+            { "tipo", w.TypeAbove.ToString() }, { "tipo_embaixo", w.TypeBelow.ToString() }, { "perna", w.SizeAbove }, { "perna_embaixo", w.SizeBelow }, { "contorno", w.AroundWeld }, { "obra", !w.ShopWeld },
+            { "eletrodo", w.ElectrodeClassification.ToString() } };
+        Dictionary<string, object> componente = Componente(w);
+        if (componente != null) d["componente"] = componente;
+        return d;
+    }
+
+    // `T`: BoltGroup ou BaseWeld
+    static List<T> Todos<T>(Model m) where T : ModelObject
+    {
+        var lista = new List<T>();
+        ModelObjectEnumerator en = m.GetModelObjectSelector().GetAllObjectsWithType(new[] { typeof(T) });
+        while (en.MoveNext())
+            if (en.Current is T) lista.Add((T)en.Current);
+        return lista;
     }
 
     static object Ler()
@@ -274,6 +330,16 @@ static class Executor
                 catch (Exception erro) { avisos.Add(p.Name + " (" + p.Identifier.GUID + "): " + erro.Message); }
             }
             r["pecas"] = pecas;
+            var parafusos = new List<object>();
+            foreach (BoltGroup b in Todos<BoltGroup>(m))
+                try { parafusos.Add(Parafusos(b)); }
+                catch (Exception erro) { avisos.Add("Parafusos (" + b.Identifier.GUID + "): " + erro.Message); }
+            r["parafusos"] = parafusos;
+            var soldas = new List<object>();
+            foreach (BaseWeld w in Todos<BaseWeld>(m))
+                try { soldas.Add(Solda(w)); }
+                catch (Exception erro) { avisos.Add("Solda (" + w.Identifier.GUID + "): " + erro.Message); }
+            r["soldas"] = soldas;
             // as medidas dos perfis de catálogo usados: a peça nem sempre as informa
             var usados = new List<object>();
             foreach (string nome in pecas.Select(q => (string)((Dictionary<string, object>)q)["perfil"]).Distinct())
@@ -329,8 +395,11 @@ static class Executor
         else
         {
             Contour c = new Contour();
-            foreach (object q in L(d, "contorno")) c.AddContourPoint(new ContourPoint(new Point(Pt(q) + acima), new Chamfer()));
-            ((ContourPlate)p).Contour = c;
+            double raio = D(d, "raio", 0.0);                                // o chumbador com gancho: os cantos arredondados
+            foreach (object q in L(d, "contorno"))
+                c.AddContourPoint(new ContourPoint(new Point(Pt(q) + acima), raio > 0 ? new Chamfer(raio, 0, Chamfer.ChamferTypeEnum.CHAMFER_ROUNDING) : new Chamfer()));
+            if (p is PolyBeam) { ((PolyBeam)p).Contour = c; p.Position.Plane = Position.PlaneEnum.MIDDLE; }
+            else ((ContourPlate)p).Contour = c;
         }
         p.Position.Depth = acima.Z > 0 ? Lado(p, d) : Position.DepthEnum.MIDDLE;
         p.Position.DepthOffset = 0.0;
@@ -407,6 +476,7 @@ static class Executor
     static Part Nova(string classe)
     {
         if (classe == "ContourPlate") return new ContourPlate();
+        if (classe == "PolyBeam") return new PolyBeam();
         return new Beam(classe == "Pilar" ? Beam.BeamTypeEnum.COLUMN : Beam.BeamTypeEnum.BEAM);
     }
 
@@ -468,7 +538,7 @@ static class Executor
                     if (anterior != id && existentes.TryGetValue(anterior, out dona) && dona.Identifier.GUID == p.Identifier.GUID) existentes.Remove(anterior);
                     existentes[id] = p;
                 }
-                bool nova = !existentes.TryGetValue(id, out p) || (p is ContourPlate) != (classe == "ContourPlate");
+                bool nova = !existentes.TryGetValue(id, out p) || (p is ContourPlate) != (classe == "ContourPlate") || (p is PolyBeam) != (classe == "PolyBeam");
                 if (nova)
                 {
                     if (p != null) avisos.Add(S(d, "nome") + ": mudou de forma; a peça antiga ficou no Tekla, apague-a lá.");
@@ -481,7 +551,6 @@ static class Executor
                     continue;
                 }
                 if (nova) criadas++; else atualizadas++;
-                bool inclinado = !nova && Inclinado(Uda(p, TIPO), Uda(p, BASE_G));
                 if (!ConferirGiro(p, d)) avisos.Add(S(d, "nome") + ": a seção ficou girada no Tekla; confira a peça.");
                 if (!ConferirTopo(p, d)) avisos.Add(S(d, "nome") + ": o topo ficou fora do nível no Tekla; confira a peça.");
                 p.SetUserProperty(ID, id);
@@ -489,7 +558,9 @@ static class Executor
                 p.SetUserProperty(PAV, S(d, "pavimento"));
                 object[] b2 = L(d, "base");
                 if (b2.Length == 2) { p.SetUserProperty(BASE_G, b2[0].ToString()); p.SetUserProperty(BASE_S, b2[1].ToString()); }
-                if (!nova) TirarCortes(p, L(d, "planos").Length > 0 || inclinado);
+                // os planos de corte não têm nome: a peça diz se o envio anterior a cortou por eles
+                if (!nova) TirarCortes(p, L(d, "planos").Length > 0 || Uda(p, PLANOS) == "1");
+                p.SetUserProperty(PLANOS, L(d, "planos").Length > 0 ? "1" : "0");
                 foreach (object q in L(d, "planos"))
                     if (!Cortar(p, ((IEnumerable)q).Cast<object>().ToArray())) avisos.Add(S(d, "nome") + ": o Tekla recusou um corte; confira a forma da peça.");
                 foreach (Dictionary<string, object> c in L(d, "cortes"))
@@ -524,12 +595,137 @@ static class Executor
                     avisos.Add(S(d, "nome") + ": as armaduras não foram, porque a peça não está no Tekla.");
                 else Armar(p, d, barras, avisos);
             }
+            var ligacoes = new Dictionary<string, object> { { "parafusos", 0 }, { "soldas", 0 }, { "iguais", 0 }, { "tiradas", 0 } };
+            Func<object, Part> achar = delegate(object q)
+            {
+                var d = (Dictionary<string, object>)q;
+                Part p;
+                return novas.TryGetValue(S(d, "id"), out p) || pelaGuid.TryGetValue(S(d, "guid"), out p) || existentes.TryGetValue(S(d, "id"), out p) ? p : null;
+            };
+            Prender(m, entrada, achar, ligacoes, avisos);
             Grade(m, entrada, avisos);
             m.CommitChanges();
-            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "apagadas", apagadas }, { "secoes", secoes }, { "mapa", mapa }, { "fora_do_estructo", sobra }, { "armaduras", barras },
+            return new Dictionary<string, object> { { "criadas", criadas }, { "atualizadas", atualizadas }, { "apagadas", apagadas }, { "secoes", secoes }, { "mapa", mapa }, { "fora_do_estructo", sobra }, { "armaduras", barras }, { "ligacoes", ligacoes },
                 { "avisos", avisos }, { "tekla", Info() } };
         }
         finally { plano.SetCurrentTransformationPlane(antes); }
+    }
+
+    // --- ligações: os parafusos e as soldas entre as peças já gravadas ----------------------------------------------------------
+    static void Prender(Model m, Dictionary<string, object> entrada, Func<object, Part> achar, Dictionary<string, object> conta, List<object> avisos)
+    {
+        // as do Estructo que ficam: as deste envio e as que prendem peças mudadas no Tekla
+        var ficam = new HashSet<string>(L(entrada, "ligacoes").Select(q => q.ToString()));
+        object[] parafusos = L(entrada, "parafusos"), soldas = L(entrada, "soldas");
+        if (parafusos.Length == 0 && soldas.Length == 0 && !entrada.ContainsKey("ligacoes")) return;
+        var enviadas = new Dictionary<string, string>();
+        foreach (Dictionary<string, object> d in parafusos.Concat(soldas)) enviadas[S(d, "id")] = S(d, "marca");
+        var iguais = new HashSet<string>();
+        foreach (ModelObject o in Todos<BoltGroup>(m).Cast<ModelObject>().Concat(Todos<BaseWeld>(m).Cast<ModelObject>()))
+        {
+            string id = Uda(o, ID), marca;
+            if (id == "") continue;                                         // feita no Tekla: fica
+            if (enviadas.TryGetValue(id, out marca))
+            {
+                if (Uda(o, BASE_G) == marca && iguais.Add(id)) { conta["iguais"] = (int)conta["iguais"] + 1; continue; }
+                o.Delete();
+            }
+            else if (!ficam.Contains(id) && S(entrada, "apagar_sobras") == "True") { o.Delete(); conta["tiradas"] = (int)conta["tiradas"] + 1; }
+        }
+        foreach (Dictionary<string, object> d in parafusos)
+        {
+            if (iguais.Contains(S(d, "id"))) continue;
+            Part[] pecas = L(d, "pecas").Select(achar).ToArray();
+            if (pecas.Any(p => p == null)) { avisos.Add(S(d, "nome") + ": os parafusos não foram, porque uma das peças não está no Tekla."); continue; }
+            string erro = Parafusar(m, d, pecas);
+            if (erro != "") avisos.Add(S(d, "nome") + ": " + erro);
+            else conta["parafusos"] = (int)conta["parafusos"] + L(d, "pontos").Length;
+        }
+        foreach (Dictionary<string, object> d in soldas)
+        {
+            if (iguais.Contains(S(d, "id"))) continue;
+            Part principal = achar(d["principal"]), secundaria = achar(d["secundaria"]);
+            if (principal == null || secundaria == null) { avisos.Add(S(d, "nome") + ": a solda não foi, porque uma das peças não está no Tekla."); continue; }
+            if (Soldar(d, principal, secundaria)) conta["soldas"] = (int)conta["soldas"] + 1;
+            else avisos.Add(S(d, "nome") + ": o Tekla recusou a solda.");
+        }
+    }
+
+    // o grupo é lançado num plano de trabalho em que o eixo z é o do parafuso, da cabeça para a porca; confere o lugar de cada um
+    static string Parafusar(Model m, Dictionary<string, object> d, Part[] pecas)
+    {
+        Vector z = new Vector(Pt(d["direcao"])), x = Math.Abs(z.Z) > 0.9 ? new Vector(1, 0, 0) : new Vector(0, 0, 1);
+        x = new Vector(x - z * x.Dot(z));
+        x.Normalize();
+        Vector y = z.Cross(x);
+        Point[] pontos = L(d, "pontos").Select(q => Pt(q)).ToArray();
+        WorkPlaneHandler plano = m.GetWorkPlaneHandler();
+        TransformationPlane antes = plano.GetCurrentTransformationPlane();
+        plano.SetCurrentTransformationPlane(new TransformationPlane(new CoordinateSystem(pontos[0], x, y)));
+        try
+        {
+            var g = new BoltXYList();
+            g.PartToBoltTo = pecas[0];
+            g.PartToBeBolted = pecas[pecas.Length > 1 ? 1 : 0];
+            foreach (Part p in pecas.Skip(2)) g.AddOtherPartToBolt(p);
+            g.FirstPosition = new Point(0, 0, 0);
+            g.SecondPosition = new Point(100, 0, 0);
+            g.BoltSize = D(d, "diametro", 0.0);
+            g.BoltStandard = S(d, "norma");
+            g.Tolerance = D(d, "folga", 0.0);
+            g.BoltType = BoltGroup.BoltTypeEnum.BOLT_TYPE_SITE;
+            g.CutLength = D(d, "pega", 0.0) * 2 + 100;                      // só as peças do grupo são furadas
+            g.Bolt = g.Washer1 = g.Nut1 = true;
+            g.Position.Plane = Position.PlaneEnum.MIDDLE;
+            g.Position.Depth = Position.DepthEnum.MIDDLE;
+            g.Position.Rotation = Position.RotationEnum.FRONT;
+            foreach (Point q in pontos)
+            {
+                Vector v = new Vector(q - pontos[0]);
+                g.AddBoltDistX(v.Dot(x));
+                g.AddBoltDistY(v.Dot(y));
+            }
+            if (!g.Insert()) return "o Tekla recusou os parafusos (" + S(d, "norma") + ", " + D(d, "diametro", 0.0).ToString(CultureInfo.InvariantCulture) + " mm).";
+            g.SetUserProperty(ID, S(d, "id"));
+            g.SetUserProperty(PAV, S(d, "nome"));
+            g.SetUserProperty(BASE_G, S(d, "marca"));
+            g.SetUserProperty(BASE_S, S(d, "resumo"));
+            plano.SetCurrentTransformationPlane(new TransformationPlane());
+            g.Select();
+            double fora = 0.0;
+            Vector eixo = new Vector(z);
+            foreach (Point q in pontos)                                     // na reta do parafuso, seja qual for a altura
+                fora = Math.Max(fora, g.BoltPositions.Cast<Point>().Min(b => { Vector v = new Vector(b - q); return new Vector(v - eixo * v.Dot(eixo)).GetLength(); }));
+            return fora > 1.0 || g.BoltPositions.Count != pontos.Length ? "os parafusos ficaram fora do lugar no Tekla (" + Math.Round(fora) + " mm); confira." : "";
+        }
+        finally { plano.SetCurrentTransformationPlane(antes); }
+    }
+
+    static bool Soldar(Dictionary<string, object> d, Part principal, Part secundaria)
+    {
+        var w = new Weld();
+        w.MainObject = principal;
+        w.SecondaryObject = secundaria;
+        w.ShopWeld = S(d, "obra") != "True";
+        w.AroundWeld = S(d, "lados") == "Todo o contorno";
+        w.TypeAbove = Tipo(S(d, "tipo"));
+        w.SizeAbove = D(d, "perna", 0.0);
+        if (S(d, "lados") == "Dois lados") { w.TypeBelow = w.TypeAbove; w.SizeBelow = w.SizeAbove; }
+        else { w.TypeBelow = BaseWeld.WeldTypeEnum.WELD_TYPE_NONE; w.SizeBelow = 0.0; }
+        BaseWeld.WeldElectrodeClassificationEnum eletrodo;
+        if (Enum.TryParse("WELD_ELECTRODE_CLASSIFICATION_" + S(d, "eletrodo"), out eletrodo)) w.ElectrodeClassification = eletrodo;
+        if (!w.Insert()) return false;
+        w.SetUserProperty(ID, S(d, "id"));
+        w.SetUserProperty(PAV, S(d, "nome"));
+        w.SetUserProperty(BASE_G, S(d, "marca"));
+        w.SetUserProperty(BASE_S, S(d, "resumo"));
+        return true;
+    }
+
+    static BaseWeld.WeldTypeEnum Tipo(string t)
+    {
+        return t == "Penetração total" ? BaseWeld.WeldTypeEnum.WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT
+            : t == "Penetração parcial" ? BaseWeld.WeldTypeEnum.WELD_TYPE_SINGLE_BEVEL_BUTT_WITH_BROAD_ROOT_FACE : BaseWeld.WeldTypeEnum.WELD_TYPE_FILLET;
     }
 
     // --- armaduras: cada fila de barras iguais é um RebarGroup, e a barra só, um SingleRebar --------------------------------------
@@ -672,13 +868,6 @@ static class Executor
         c.Father = p;
         c.Plane = new Plane { Origin = Pt(plano[0]), AxisX = new Vector(x * 1000.0), AxisY = new Vector(n.Cross(x) * 1000.0) };
         return c.Insert();
-    }
-
-    // o pilar inclinado enviado antes tem os planos dos dois níveis, que não têm nome; posto a prumo, eles saem
-    static bool Inclinado(string tipo, string marca)
-    {
-        string[] v = marca.Split(' ');
-        return tipo == "Pilar" && v.Length > 6 && v[0] == "B" && (v[1] != v[4] || v[2] != v[5]);
     }
 
     // as peças de um mesmo "conjunto" (as fatias da escada helicoidal) numa unidade só, com a primeira como principal

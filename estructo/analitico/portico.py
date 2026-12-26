@@ -36,13 +36,14 @@ from estructo.analitico import molas_blocos
 from estructo.analitico import muro_casca as mc
 from estructo.analitico import rampas
 from estructo.analitico import secao_peca as peca
+from estructo.analitico import vtn as vt
 from estructo.analitico.pilares_nascendo import ao_lado_do_de_baixo, pendurado_na_viga
 from estructo.criterios.catalogo.metalicas import EXCENTRICIDADE, SIM
 from estructo.fundacoes import kv_nspt
 from estructo.geometria import nucleo
 from estructo.geometria import poligonos as pg
 from estructo.geometria import secoes as sec
-from estructo.geometria.solidos import caixa_do_pilar
+from estructo.geometria.solidos import caixa_do_pilar, circulo_de_16_lados
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacao_calculada as calculada
 from estructo.modelo import ligacoes_pre_moldadas as lig
@@ -104,7 +105,7 @@ def _parametros(projeto, edificio) -> dict[str, ct.Parametro]:
                   "portico_faixa_secao_tqs", "portico_faixa_larguras_max", "portico_faixa_ordem_tqs", "portico_faixa_angulo_oposto", "portico_faixa_desempate_tqs",
                   "portico_parede_inercia_faixas", "portico_vtn", "portico_hiperestatico_sem_mulaxi", "portico_transicao_multiplicador", "portico_base_na_altura_fundacao", "portico_vigas_com_dfs",
                   "portico_viga_no_plano_do_piso", "portico_p1_eixo_fora", "portico_inercia_lateral_vigas", "portico_secao_do_lance_de_baixo",
-                  "portico_tirante_articulado", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
+                  "portico_tirante_articulado", "portico_tirante_sem_mulaxi", "empuxo_pilar_no_trecho", "portico_p1_vigas_alinhadas", "portico_p1_perpendicular",
                   "portico_p1_braco_viga_continua", "portico_p1_braco_excentrico_no_pilar"):
         v = cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id)
         saida[chave] = ct.Parametro(chave, float(v.valor), v.escopo)
@@ -469,6 +470,13 @@ class _Gerador:
                 if p.trabalho == "Compatibilização" and not laminas and inercia_faixas is None:
                     k_area = area_reduzida = self.p("portico_area_pilar_compatibilizacao")
                     mods_barra = tuple((c, (k_area * m[0], *m[1:])) for c, m in mods_barra)
+
+                # D-4080 (OBRA-9, FOR0001.POR/.RSX do TQS V25): o tirante fica com a área × 1 nas verticais (a mesma dos
+                # outros casos); o MULAXI e o MULETR valem só para os pilares que levam a carga para baixo
+                if p.trabalho == vt.TIRANTE and inercia_faixas is None and self.p("portico_tirante_sem_mulaxi") >= 0.5:
+                    def sem_mulaxi(mm):
+                        return tuple((c, (1.0, *m[1:]) if c == "ELU_vertical" else m) for c, m in mm)
+                    mods, mods_barra = sem_mulaxi(mods), sem_mulaxi(mods_barra)
 
                 # D-1813 (OBRA-9, FOR0001.POR do TQS V22): o pilar «Só tração (tirante)» entra no pórtico como barra
                 # articulada nas duas pontas (P201 da Cobertura: seção 51 com o código de articulação, momentos e
@@ -1343,14 +1351,15 @@ class _Gerador:
                 vb, rb = dados[b]
                 desenhado = self.p("vigas_canto_desenhado_liga") >= 0.5        # 0: edifício lido do TQS (D-3919)
                 achados = _encontros_de_vigas(ra, rb, desenhado)
-                if (achados and self.p("portico_vigas_sem_contato_soltas") >= 0.5 and vb.id not in va.apoios and va.id not in vb.apoios
-                        and _sem_contato_na_altura(ra, rb, self.p("portico_vigas_sem_contato_folga"))):
-                    # D-3917: uma passa por baixo da outra, sem se tocar (nem apoio declarado). No lançamento do Estructo não há o
-                    # apoio do LDF («A», «R» ou «B») para dizer se a ponta sem pilar apoia: ela segue ligada, e não vira mecanismo
-                    achados = [(q, forma, ponta) for q, forma, ponta in achados if desenhado and ponta
-                               and not any(pg.ponto_no_poligono(q, poli) != pg.FORA for _p, _n, poli in pilares)]
-                    if not achados:
+                if achados and self.p("portico_vigas_sem_contato_soltas") >= 0.5:
+                    ligados = _encontros_ligados(achados, ra, rb, desenhado, self.p("portico_vigas_sem_contato_folga"),
+                                                 [poli for _p, _n, poli in pilares])
+                    if not ligados:
+                        if desenhado and (vb.id in va.apoios or va.id in vb.apoios):
+                            self.aviso("K2-APOIO-SEM-CONTATO", f"{va.nome} × {vb.nome}: apoio declarado, mas há distância livre entre as "
+                                       "alturas das duas; como no TQS, não se ligam (D-3917)", va.id)
                         continue
+                    achados = ligados
                 if not achados:
                     for v, outra in ((va, vb), (vb, va)):
                         if outra.id in v.apoios:
@@ -2604,7 +2613,7 @@ class _Gerador:
             # 14,8 cm do centro, saem no GREFOR com Lapo = 0,40 e Capo = 0,263 (a D-2044, medida com LEPMOL 1,5, dava o mesmo).
             # A viga que passa ao lado do círculo (V2, V13, V207 e V211, bw de 19 a 30) não tem apoio no GREFOR e a P1 dela é a
             # do pilar inteiro: a inércia do polígono no lugar de Leqv·Capo³/12, a mesma para todas (as seis batem a 0,6 %)
-            poli16 = _circulo_de_16_lados(cx, cy, math.sqrt(abs(pg.area(poli)) / math.pi))      # o do desenho tem a área do círculo (D-81)
+            poli16 = circulo_de_16_lados(poli)      # o do desenho tem a área do círculo (D-81)
             corda = gr.cordas_no_apoio(poli16, _ponto_em(eixo, s), t)
             de_lado = False
             if corda is not None:
@@ -3876,11 +3885,6 @@ def _distancia_a_regiao(p, contorno, vazios) -> float:
                for a, b in zip(poli, poli[1:] + poli[:1]))
 
 
-def _circulo_de_16_lados(cx: float, cy: float, raio: float) -> list[tuple[float, float]]:
-    """D-3912: o pilar circular como o TQS o desenha, um polígono de 16 lados inscrito, com um vértice em cada eixo."""
-    return [(cx + raio * math.cos(k * math.pi / 8), cy + raio * math.sin(k * math.pi / 8)) for k in range(16)]
-
-
 def _ponto_em(eixo, s) -> tuple[float, float]:
     acum = _acumulados(eixo)
     for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
@@ -3984,16 +3988,44 @@ def _corte_retas(a, b, c, d) -> tuple[float, float] | None:
 JUNTAR_ESTACOES = 0.05
 
 
-def _sem_contato_na_altura(ra, rb, folga: float = 0.0) -> bool:
-    """D-3917: as faixas de altura das duas vigas (do topo, na cota do piso menos o DFS, ao fundo) têm folga entre si:
-    os eixos se cruzam em planta, mas uma viga passa por baixo da outra. O fundo de uma encostado no topo da outra ainda é
-    contato. A viga inclinada (`dfs_fim`) fica de fora: as rampas têm regra própria (D-2011/D-2998). `folga`: a distância livre que
-    separa; no .POR do TQS V25 as vigas a 0,13 m uma da outra no mesmo nó do LDF se ligam (V102 e V137 da OBRA-2) e as a 0,90 m
-    ou mais, não (OBRAS 6, 14 e 15). O limite de 0,50 m é hipótese, entre as duas medidas."""
+def _sem_contato_na_altura(ra, rb, ponto, folga: float = 0.0) -> bool:
+    """D-3917: as faixas de altura das duas vigas no `ponto` do encontro (do topo, na cota do piso menos o DFS, ao fundo) têm folga entre si:
+    os eixos se cruzam em planta, mas uma viga passa por baixo da outra. O fundo de uma encostado no topo da outra ainda é contato.
+    Na mudança de seção valem os dois trechos: a V137 da OBRA-2 fica a 0,13 m do trecho de 50 cm da V102 e encosta no de 98 cm, e as
+    duas se ligam. A viga inclinada (`dfs_fim`) fica de fora: as rampas têm regra própria (D-2011/D-2998). `folga`: a distância livre a mais
+    que ainda liga; 0 como o TQS (EST-NIVEIS-SONDA2: o apoio declarado liga com 0 e não liga com 0,10 m ou mais)."""
     if getattr(ra, "dfs_fim", None) is not None or getattr(rb, "dfs_fim", None) is not None:
         return False
-    return (float(ra.dfs) > float(rb.dfs) + float(rb.h) + folga + pg.TOL
-            or float(rb.dfs) > float(ra.dfs) + float(ra.h) + folga + pg.TOL)
+    faixas = []
+    for r in (ra, rb):
+        trechos, s = trechos_ao_longo(r), _abscissa(r.pontos, ponto)
+        juntos = [t for t, fim in zip(trechos, [t[0] for t in trechos[1:]] + [math.inf]) if t[0] - 1e-3 <= s <= fim + 1e-3]
+        faixas.append((min(d for _s, _b, _h, d in juntos), max(d + h for _s, _b, h, d in juntos)))
+    (topo_a, fundo_a), (topo_b, fundo_b) = faixas
+    return topo_a > fundo_b + folga + pg.TOL or topo_b > fundo_a + folga + pg.TOL
+
+
+def _encontros_ligados(achados, ra, rb, desenhado: bool, folga: float, pilares) -> list:
+    """D-3917: os encontros (`_encontros_de_vigas`) em que o TQS liga as duas vigas, medidos na EST-NIVEIS-SONDA e na SONDA2 (V26.8, 26/12/2026).
+    - Com distância livre na altura, nem o apoio declarado liga. No lançamento do Estructo a ponta sem pilar continua ligada: solta
+      ela não teria apoio nenhum. No edifício lido do TQS (`desenhado` falso) o apoio do LDF já é o que o TQS aceitou.
+    - O cruzamento em X sem quem recebe e quem apoia («N» nas duas) não liga nem com as duas no mesmo nível. No lançamento do Estructo a
+      mais alta recebe (D-991), como a ponte manda ao TQS."""
+    declarado = rb.id in (ra.apoios or ()) or ra.id in (rb.apoios or ())
+    if declarado and not desenhado:
+        return achados
+    saida = []
+    for e in achados:
+        q, forma, ponta = e
+        if any(_distancia_a_regiao(q, poli, ()) <= max(ra.b, rb.b) / 2 + pg.TOL for poli in pilares):
+            liga = True          # no pilar (ou com o eixo a até meia largura da face) cada uma vai ao nó dele, na altura que for
+        elif _sem_contato_na_altura(ra, rb, q, folga):
+            liga = desenhado and bool(ponta)
+        else:
+            liga = desenhado or forma != "X"
+        if liga:
+            saida.append(e)
+    return saida
 
 
 def _encontros_de_vigas(ra, rb, canto_desenhado: bool = True) -> list[tuple[tuple[float, float], str, str]]:

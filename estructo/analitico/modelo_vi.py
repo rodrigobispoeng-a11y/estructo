@@ -88,6 +88,7 @@ class _Montagem:
         self.pilar_da_grelha = False            # D-3990: critério `portico_vi_face_no_pilar_da_grelha`
         self.laje_lisa_nos_lados = False        # D-3991: critério `portico_vi_laje_lisa_lados_do_pilar`
         self.central_so_no_centro = False       # D-3911: critério `portico_vi_central_so_no_centro_do_pilar`
+        self.laje_lisa_viga_ao_lado = False     # D-4084: critério `portico_vi_laje_lisa_viga_ao_lado`
         self.apoio_fora_do_centro = False       # D-3893: critério `portico_vi_no_do_apoio_fora_do_centro`
         self.no_do_apoio: dict[tuple, str] = {}      # D-3893: (nó do pilar, ponto do apoio) → nó da viga nele
         self.p1_do_super: dict[str, str] = {}   # D-3018: nó central → a barra da P1 do superelemento
@@ -1264,6 +1265,10 @@ def _medidas_laje_lisa(projeto, edificio, m, g, pav, oc, pilar_no: str, pilar, f
     # viga no pilar (a P1 dela) ou mudança de seção (elo ao lance, sem medida no TQS). D-3990: com o pilar que nasce sobre ele
     # (P102 sobre o P17 da OBRA-6) o TQS põe a mesma ligação: 3580, do nó da laje 1467 ao do pilar 2043
     do_pilar = {"lance_pilar", "pilar_sobre_pilar"} if m.pilar_da_grelha else {"lance_pilar"}
+    # D-4084: a viga que só passa ao lado do centro (D-3911) tem o nó dela à parte, e as faces ficam com a ligação da laje lisa
+    ao_lado = [b for b in no_pilar if m.central_so_no_centro and m.laje_lisa_viga_ao_lado and b.tipo == "portico" and b.origem
+               and b.origem[0].motivo.startswith("trecho_viga") and m._afastamento(b, m.nos[pilar_no]) > gr.APOIOS_JUNTOS]
+    no_pilar = [b for b in no_pilar if b not in ao_lado]
     if any(b.origem and b.origem[0].motivo not in do_pilar for b in no_pilar):
         return None
     no_pilar = [b for b in no_pilar if b.tipo != "elo_rigido"]
@@ -1359,6 +1364,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m.apoio_fora_do_centro = _criterio(projeto, edificio, "portico_vi_no_do_apoio_fora_do_centro") >= 0.5   # D-3893
     m.pilar_da_grelha = _criterio(projeto, edificio, "portico_vi_face_no_pilar_da_grelha") >= 0.5   # D-3990
     m.laje_lisa_nos_lados = _criterio(projeto, edificio, "portico_vi_laje_lisa_lados_do_pilar") >= 0.5   # D-3991
+    m.laje_lisa_viga_ao_lado = _criterio(projeto, edificio, "portico_vi_laje_lisa_viga_ao_lado") >= 0.5   # D-4084
     m.central_so_no_centro = _criterio(projeto, edificio, "portico_vi_central_so_no_centro_do_pilar") >= 0.5   # D-3911
     m.divisor_face = max(1.0, _criterio(projeto, edificio, "grelha_divisor_plastificacao"))
     pilares = {p.id: p for p in edificio.pilares}

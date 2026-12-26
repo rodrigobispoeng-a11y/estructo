@@ -20,6 +20,7 @@ from estructo.aco import ligacoes as lg
 from estructo.aco import numeracao as nu
 from estructo.aco import pecas_exatas as px
 from estructo.aco.peca_curva import CurvaDaPeca, da_barra
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria.canto_do_recorte import raio_que_cabe
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
@@ -155,6 +156,8 @@ class Conjunto:
     onde: str = ""               # AS.2: o elemento e o trecho dele, para a numeração reconhecer a peça
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
     alturas: tuple = ()          # AS.4b: na altura variável, (altura, v do meio da seção) em `s0` e em `s1`
+    bocas: tuple = ()            # MET.34b, só nas barras: (O, eixo, raio) em mm, nos eixos da peça, da boca de lobo de cada ponta, ou None
+    uma_ponta: bool = False      # MET.34b: com `eixo_a_eixo`, uma das pontas já é a da ligação
     rasgos: tuple = ()           # MET.22b10: do tubo, um por parede: (A, B, normal da chapa, largura), nos eixos da peça
     curva: CurvaDaPeca | None = None         # AS.4c: a da barra calandrada, com `s` ao longo da corda
 
@@ -247,6 +250,18 @@ class Conjunto:
         o, es, eu, ev = self.origem
         return tuple(o[k] + s * es[k] + u * eu[k] + v * ev[k] for k in range(3))
 
+    def s_na_ponta(self, k: int, u: float, v: float) -> float:
+        """Onde o perfil acaba neste ponto da seção: `s0` e `s1` são os da quina mais comprida da ponta cortada fora do esquadro."""
+        s, n = (self.s0, self.s1)[k], self.pontas[k] if self.pontas else ()
+        if self.bocas and self.bocas[k]:
+            fora = 1.0 if k else -1.0
+            return s + fora * float(bl.recuos(pf.perfil(self.perfil), [(u, v)], (s, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), (fora, 0.0, 0.0),
+                                              self.bocas[k], 1.0)[0])
+        if not n:
+            return s
+        eixo = self.eixos_dos_cortes([(1000 * a, 1000 * b) for a, b in pf.contorno(pf.perfil(self.perfil))])[k]
+        return eixo - (n[1] * u + n[2] * v) / n[0]
+
     def _giros(self) -> tuple[int, ...]:
         """As posições em que a barra sem chapas se monta igual (MET.22b): 3, o U de cabeça para baixo e lido da outra ponta; 4, a cantoneira de
         abas iguais com uma aba no lugar da outra."""
@@ -307,6 +322,8 @@ class Conjunto:
                 tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3]), n(x[4])) for x in self.recortes)),
                 tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas) if any(self.pontas) else (),
                 self.lado if any(self.pontas) and pf.perfil(self.perfil).forma in ("U", "Ue") else 1,
+                tuple(tuple(n(self.s_na_ponta(k, 1000 * u, 1000 * v) - a) for u, v in pf.contorno(pf.perfil(self.perfil))) if b else ()
+                      for k, b in enumerate(self.bocas)),
                 self._chave_dos_rasgos())
 
     def _chave_dos_rasgos(self) -> tuple:
@@ -342,6 +359,18 @@ def _sobra(n, k: int, secao, cheia: float = 0.0, altura: float = 0.0, dh: float 
         v, m = (lado * (altura / 2 - cheia / 2 + abs(v)), dc + lado * dh / 2) if cheia else (v, 0.0)
         saida.append((-1.0, 1.0)[k] * -(n[1] * u + n[2] * v) / (n[0] + n[2] * m))
     return max(saida)
+
+
+def _no_angulo(c: Conjunto, normais) -> Conjunto:
+    """A peça com as pontas nestes planos (normais no edifício, no sentido de s; None no esquadro), que passam pelo eixo em `s0` e `s1`: o lado
+    cortado fora do esquadro passa do eixo até a quina mais comprida."""
+    locais = [tuple(_esc(n, e) for e in c.origem[1:]) if n else (1.0, 0.0, 0.0) for n in normais]
+    pontas = tuple(n if abs(n[0]) < 0.99999 else () for n in locais)
+    if not any(pontas):
+        return c
+    contorno = [(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(c.perfil))]
+    a, b = (_sobra(n, k, contorno) if n else 0.0 for k, n in enumerate(pontas))
+    return replace(c, s0=c.s0 - a, s1=c.s1 + b, pontas=pontas)
 
 
 def _rasgos_no_trecho(x, t, R) -> tuple:
@@ -825,6 +854,9 @@ class _Montador:
                 self.f.avisos.append(f"{viga.nome}: trecho curto demais entre os apoios, sem detalhe de fabricação.")
                 continue
             self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
+            if viga.id in self.ligadas:                      # MET.34
+                pontos = [[c / 1000 for c in q.mundo(s, 0.0, 0.0)] for s in (s0, s1)]
+                self.prontos[-1] = _no_angulo(self.prontos[-1], [self.ligadas[viga.id].normal_em(p, q.es) for p in pontos])
         sem_macro = []
         for viga, t in self.inclinadas:
             # a ponta livre não pede ligação; a que chega a um apoio, sim. As duas já saem com o comprimento de corte
@@ -1188,8 +1220,10 @@ class _Montador:
                 # o que começa no corte pega a sobra oblíqua toda
                 a, b = s0 if a < 1.0 else a, s1 if b > s1 - sobras[1] - 1.0 else b
                 recortes.append((a, b, *(1000 * k for k in r[2:])))
+        bocas = tuple(x.boca_em(q) if x is not None and elemento == BARRA else None for q in (t.a, t.b))
+        bocas = tuple(b and (tuple(1000 * _esc([c - d for c, d in zip(b[0], t.a)], e) for e in R), tuple(_esc(b[1], e) for e in R), 1000 * b[2]) for b in bocas)
         return Conjunto(elemento, peca.id, peca.nome, nome, self.aco(nome), s0, s1, recortes=tuple(recortes), funcao=funcao,
-                        eixo_a_eixo=any(soltas), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
+                        bocas=bocas if any(bocas) else (), uma_ponta=elemento == BARRA and sum(soltas) == 1, eixo_a_eixo=any(soltas), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
                         pontas=tuple(n if s else () for n, s in zip(normais, sobras)), alturas=alturas, rasgos=_rasgos_no_trecho(x, t, R))
 
     # -- marcas

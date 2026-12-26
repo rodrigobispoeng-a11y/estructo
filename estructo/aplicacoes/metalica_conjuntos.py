@@ -81,6 +81,7 @@ class Desenho:
     do_perfil: tuple[float, float]
     vertical: bool
     simples: bool = False                     # só o perfil, de eixo a eixo
+    uma_ponta: bool = False                   # MET.34b: simples, com uma das pontas já cortada pela ligação
     escada: bool = False                      # muitas partes: sem as linhas encobertas nem os cortes
     zero: float | None = None                 # MET.30b: de onde se contam as acumuladas do pedaço de uma peça; None: do começo do perfil
     paredes: list = field(default_factory=list)          # mm da parede de cada corpo que é tubo, 0 nos outros
@@ -117,7 +118,7 @@ def da_peca(o, peca) -> Desenho:
     furos = [(np.array([x.s, x.u, x.v if peca.variacao else _na_mesa(p, x)]), np.array(peca.direcao_do_furo(x)), x.d, 0) for x in peca.furos] + \
             [(np.array([x.s, x.u, x.v]), eixo[x.eixo], x.d, k) for k, q in enumerate(peca.partes, 1) for x in q.furos]
     return Desenho([mc.corpo_do_perfil(peca), *(mc.corpo_da_parte(q) for q in peca.partes)], ["", *(o.f.marca_da_chapa(q) for q in peca.partes)],
-                   furos, peca.acabado, (peca.s0, peca.s1), peca.elemento == fb.PILAR, peca.eixo_a_eixo, curva=peca.curva, paredes=[_parede(peca.perfil), *(0.0 for _q in peca.partes)])
+                   furos, peca.acabado, (peca.s0, peca.s1), peca.elemento == fb.PILAR, peca.eixo_a_eixo, getattr(peca, "uma_ponta", False), curva=peca.curva, paredes=[_parede(peca.perfil), *(0.0 for _q in peca.partes)])
 
 
 def _parede(nome: str) -> float:
@@ -819,7 +820,7 @@ def nome_do_perfil(marca: str) -> str:
 
 def so_o_perfil(d: Desenho) -> Desenho:
     """MET.30: o desenho da peça simples, o perfil do conjunto com os furos e os cortes dele, sem o que se solda nele."""
-    return Desenho(d.corpos[:1], [""], [q for q in d.furos if q[3] == 0], d.do_perfil, d.do_perfil, d.vertical, d.simples, curva=d.curva, paredes=d.paredes[:1])
+    return Desenho(d.corpos[:1], [""], [q for q in d.furos if q[3] == 0], d.do_perfil, d.do_perfil, d.vertical, d.simples, d.uma_ponta, curva=d.curva, paredes=d.paredes[:1])
 
 
 def peso_do_perfil(peca) -> float:
@@ -865,7 +866,7 @@ def cotar(v: Vista, refs, dos_furos, pe0: float, pe1: float, ao_lado: float = 0.
     f, d, mm = v.f, v.d, v.f.mm
     s = -1.0 if d.vertical else 1.0                           # para que lado ficam as cotas totais
     k = FOLGA_MARCAS_MM * mm
-    texto = "" if not inteira else "DE EIXO A EIXO" if d.simples else ACABADO
+    texto = "" if not inteira else "DA PONTA CORTADA AO EIXO" if d.uma_ponta else "DE EIXO A EIXO" if d.simples else ACABADO
     if d.curva is not None:                                    # AS.4c
         meia = d.curva.corda / 2
         _fila(v, [d.curva.centro[0] - meia, d.curva.centro[0] + meia], pe0 + s * k, pe0, "CORDA DO EIXO" + (", DE EIXO A EIXO" if d.simples else ""))
@@ -970,7 +971,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     y0 = f.caixa()[1]
     notas = [f"PEÇAS: {posicoes(marca)}"] if any(x.nome != marca.marca for x in marca.pecas) else []
     if d.simples:
-        notas.append("Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
+        notas.append("Uma ponta cortada pela ligação; a outra no eixo, a definir com a ligação dela." if d.uma_ponta else
+                     "Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
     notas += _rasgos(mc.rasgos_da_peca(marca.peca), sum(d.do_perfil) / 2)
     if d.curva is not None:
         notas.append(_nota_da_curva(peca))

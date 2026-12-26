@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from estructo.aco import pecas_exatas as px
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -50,7 +51,7 @@ def faces_dos_componentes(c) -> list[tuple[str, list[np.ndarray], float]]:
 
 def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], list[tuple[int, np.ndarray]]]:
     p = pf.perfil(c.perfil)
-    secao, vazio = ([(u * 1000, v * 1000) for u, v in q] for q in (contorno_m, vazio_m))
+    secao, vazio = ([(u * 1000, v * 1000) for u, v in (bl.adensada(q) if c.bocas and q else q)] for q in (contorno_m, vazio_m))
     if c.curva is not None:                                  # AS.4c
         return c.curva.faces(secao, vazio)
     inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]          # a ponta inclinada passa por ela, também no perfil solto do composto
@@ -92,7 +93,13 @@ def cantos_do_recorte(c, secao) -> list[tuple[list, tuple[float, float]]]:
 
 
 def no_lugar(c, secao, pontos):
-    """Os pontos (s, u, v) da peça reta, no esquadro e com a maior altura, levados à altura de cada seção (AS.4b) e aos cortes das pontas (MET.28)."""
+    """Os pontos (s, u, v) da peça reta, no esquadro e com a maior altura, levados à altura de cada seção (AS.4b) e aos cortes das pontas (MET.28), planos ou em boca de lobo (MET.34b)."""
+    if any(c.bocas):
+        pontos = np.array(pontos, float)
+        for k, s in enumerate((c.s0, c.s1)):
+            na_ponta = np.abs(pontos[:, 0] - s) < 1e-6
+            if c.bocas[k] and na_ponta.any():
+                pontos[na_ponta, 0] = [c.s_na_ponta(k, u, v) for _s, u, v in pontos[na_ponta]]
     if not any(c.pontas):
         return c.afunilado(pontos)
     retos = np.array(pontos, float)

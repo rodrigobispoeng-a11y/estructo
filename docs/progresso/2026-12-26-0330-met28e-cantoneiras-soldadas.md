@@ -7,5 +7,6 @@
 - «Importar ligações»: a cantoneira soldada vai ao 3D; a macro ganhou «Lados soldados no apoio».
 - Fabricação: o aviso das vigas sem lugar para a ligação típica diz o motivo de cada uma.
 - Elementos finitos: a primeira parcela da carga tem mais iterações para achar o contato; sem isso, a aba presa só na ponta parava em 0 % da carga.
+- Revisão independente: três defeitos corrigidos (filas do apoio com vigas diferentes dos dois lados, cordão sem lugar junto do recorte e ajuste automático sem sobra na mesa).
 - Testes com conta à mão em `tests/test_cantoneiras_soldadas_met28e.py`; capturas por `tools/bench/capturar_met28e.py`.
 - Pendências: comparar um caso com o CYPE Connect; chapa de topo em viga com viga ainda não passa pela calculadora, então a viga recortada dela não é verificada (MET.28f).

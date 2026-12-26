@@ -192,15 +192,19 @@ class _Ajustador:
             for campo in ESPESSURAS + SOLDAS:
                 if not getattr(self.p, campo) > 0:
                     continue
-                try:
-                    h = self._montar(replace(self.p, **{campo: getattr(self.p, campo) + 0.1}))
-                except lm.LigacaoInvalida:
+                for passo in (0.1, -0.1):                   # sem lugar para o maior, serve o menor
+                    try:
+                        h = self._montar(replace(self.p, **{campo: getattr(self.p, campo) + passo}))
+                        break
+                    except lm.LigacaoInvalida:
+                        h = None
+                if h is None:
                     continue
                 for a, b in zip(g.pecas, h.pecas) if campo in ESPESSURAS else ():
-                    if b.t - a.t > 1e-6:
+                    if abs(b.t - a.t) > 1e-6:
                         pecas[a.nome] = self.k, campo
                 for a, b in zip(g.soldas, h.soldas) if campo in SOLDAS else ():
-                    if b.garganta - a.garganta > 1e-6:
+                    if abs(b.garganta - a.garganta) > 1e-6:
                         soldas[a.nome] = self.k, campo
         self.k = agora
         return pecas, soldas
@@ -403,7 +407,12 @@ class _Ajustador:
             if v.elemento in soldas:
                 self.k, campo = soldas[v.elemento]
                 if c.maximo:
-                    self._por(campo, max(x for x in PERNAS if x <= c.rd + 0.01) / RAIZ2, "perna máxima na borda da aba")
+                    nova = max((x for x in PERNAS if x <= c.rd + 0.01), default=0.0)
+                    minima = max(x.conferencia.rd for x in lm._disposicao(self._montar()) if x.elemento == v.elemento and not x.conferencia.maximo)  # noqa: SLF001
+                    if nova >= minima - 0.01:
+                        self._por(campo, nova / RAIZ2, "perna máxima na borda da aba")
+                    elif not self._chapa("t_chapa", "para caber a perna mínima na borda da aba"):       # aba de 6,4 mm: a mínima é 5 e a máxima, 4,9
+                        return f"{v.elemento}: a perna mínima não cabe na borda da aba. Mude a espessura dela"
                 else:
                     self._por(campo, next(x for x in PERNAS if x >= c.rd - 0.01) / RAIZ2, "perna mínima do filete")
             elif c.titulo in ("Comprimento do bloco", "Largura do bloco"):

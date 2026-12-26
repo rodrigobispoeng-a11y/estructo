@@ -223,3 +223,56 @@ def test_na_tela_a_opcao_troca_os_parafusos_pelas_soldas(qtbot):
     assert c.solda_na_viga.isChecked() and c.dados().outra.solda_no_apoio and "Soldadas no apoio" in c._descrever_a_outra()
     c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))
     assert not c.dados().solda_na_viga and not linha(cj.CHAPA, c.solda_na_viga)
+
+
+def test_so_a_viga_soldada_guarda_as_filas_do_apoio(qtbot):
+    """Vigas de alturas diferentes na alma do pilar: a fila que bateria na mesa da outra sai do apoio, e não volta pela tela nem pelo arquivo."""
+    from estructo_ui.janelas import calculadora_ligacao_metalica as cj
+    c = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
+    qtbot.addWidget(c)
+    c.tipo.setCurrentIndex(c.tipo.findData(lt.CANTONEIRAS))
+    c.apoio.setCurrentIndex(c.apoio.findData(lt.ALMA))
+    c.pilar.setCurrentText("W 530 × 82,0")
+    c.viga.setCurrentText("W 410 × 60,0")
+    c.solda_na_viga.setChecked(True)
+    c.dois_lados.setChecked(True)
+    c.trocar_lado(True)
+    c.viga.setCurrentText("W 250 × 25,3")
+    assert c.atualizar_previa(), c.erro.text()
+    p = c.dados()
+    assert p.solda_na_viga and p.outra.viga.secao.nome != p.viga.secao.nome
+    antes = [len(q.furos_mesa.posicoes) for q in (p, p.outra)]
+    c.trocar_lado(False)
+    assert c.atualizar_previa() and [len(q.furos_mesa.posicoes) for q in (c.dados(), c.dados().outra)] == antes
+    # o campo escondido não segura a conta
+    c.colunas.setText("")
+    assert c.atualizar_previa(), c.erro.text()
+    c.solda_na_viga.setChecked(False)
+    assert not c.atualizar_previa() and "Colunas" in c.erro.text()
+
+
+def test_o_cordao_de_cima_tem_de_caber_ate_o_recorte():
+    """W 310 (d 310) com 25 mm de recorte em cima: a alma acaba a 130 do meio. Com a aba de 160 e o meio a 48, ela vai a 128: sobram 2 para a perna de 5."""
+    apoio = lgu.barra("Pilar", "W 410 × 60,0", A)
+    p = lt.sugerir(lt.CANTONEIRAS, lgu.barra("Viga", W, A), apoio, apoio=lt.VIGA)
+    p = replace(p, solda_na_viga=True, solda_no_apoio=True, solda_alma=5 / math.sqrt(2), casos={"A": (0, 0, -40, 0, 0, 0)}, altura_chapa=160.0, recorte_cima=25.0)
+    with pytest.raises(lm.LigacaoInvalida, match="cordão de cima"):
+        lt.montar(replace(p, chapa_z=48.0))
+    lm.malhar(lt.montar(replace(p, chapa_z=45.0)))
+
+
+def test_o_ajuste_acha_o_dono_da_solda_sem_sobra_na_mesa():
+    """A mesa cabe a perna de 6 com 0,2 mm de sobra em cada lado; a de 6,14 já não cabe, e a conta do dono é feita pela menor."""
+    p = _do_catalogo(True, True, t_chapa=8.0, largura_chapa=76.2, solda_alma=6 / math.sqrt(2))
+    mesa = 1000 * p.viga.secao.tw + 2 * (76.2 + 6.0) + 0.2
+    p.pilar = lt.Barra("Pilar", se.secao_i(0.250, mesa / 1000, 0.0105, 0.0107, 0.013), A572)
+    _, soldas = aj._Ajustador(p)._donos()
+    assert len(soldas) == 8 and {campo for _k, campo in soldas.values()} == {"solda_alma"}
+
+
+def test_aba_em_que_a_perna_minima_nao_cabe_engrossa():
+    """Aba de 6,4 na alma de 10,5 e na mesa de 10,7: a mínima é 5 (acima de 6,35) e a máxima, 6,4 − 1,5 = 4,9. Vai à comercial seguinte, 8, com perna 5."""
+    p = _do_catalogo(True, True, t_chapa=6.4, solda_alma=5 / math.sqrt(2))
+    p.viga = lt.Barra("Viga", se.secao_i(0.310, 0.165, 0.0105, 0.0107, 0.010), A572)
+    a = aj._Ajustador(p)
+    assert a.acertar() == "" and a.p.t_chapa == 8.0 and a.p.solda_alma * math.sqrt(2) == pytest.approx(5.0)

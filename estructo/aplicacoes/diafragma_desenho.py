@@ -7,6 +7,7 @@ na prancha nem na tabela das peças.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 
 from estructo import criterios as cr
@@ -35,6 +36,7 @@ NIVEIS = (*(x for x in ld.NIVEIS if x[0] != ld.N_NUMERO), (N_TELA, "Tela a mais"
 DO_DETALHE = 20                      # 1:N dos detalhes
 TEXTO_MM, NOTA_MM, ENTRE_MM = 2.0, 3.6, 14.0
 DETALHE_MM = 4.0                     # título de detalhe de armadura
+NOMES_NO_TITULO = 3
 DEGRAU_MM = 1.6                      # entre as barras emendadas, no desenho
 PONTO_MM = 0.5
 CHAMADA_MM = 24.0                    # do texto de uma barra
@@ -48,6 +50,9 @@ def documentos(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) ->
     """Um por pavimento com laje de painéis verificada, e os avisos."""
     saida, avisos = [], []
     por_id = {p.id: p for p in edificio.pavimentos}
+    for nome in dict.fromkeys(por_id[d.pavimento_id].nome for d in diafragmas or () if d.tem_sem_capa and (pavimentos is None or d.pavimento_id in pavimentos)):
+        avisos.append(f"{nome}: laje sem capa: o aço do vento vai na viga de contorno ou numa cinta, e não está em desenho; as forças estão no relatório "
+                      "das peças pré-moldadas")
     for arm in da.do_edificio(projeto, edificio, diafragmas, ocupadas, pavimentos):
         pav = por_id[arm.pavimento_id]
         avisos += [f"{pav.nome}: {a}" for a in arm.avisos]
@@ -101,8 +106,8 @@ class _Desenho:
     def planta(self, titulos: bool) -> None:
         f, mm, rotulos = self.f, self.mm, []
         ld._forma(f.objetos, self.edificio, self.pav.id, mm, titulos, rotulos)  # noqa: SLF001
-        self._tela()
         ferros = [*self._das_bordas(), *self._das_ligacoes()]
+        self._tela(ferros)
         self._nomes(ferros)
         ld._deslocar_titulos_das_vigas(f.objetos, rotulos, ferros, f.escala, mm)  # noqa: SLF001
         self._nomes_dos_pilares(ferros)
@@ -135,7 +140,7 @@ class _Desenho:
             saida.append(self._ferro(x.a, x.b, x.phi, x.n, _lado(u, para_fora)))
         return saida
 
-    def _tela(self) -> None:
+    def _tela(self, ferros) -> None:
         if not self.arm.tela:
             return
         f, passo = self.f, RISCO_MM * self.mm * math.sqrt(2.0)
@@ -144,9 +149,22 @@ class _Desenho:
                 f.prim(N_TELA, "Polilinha", list(anel.coords)[:-1], fechada=True)
             for g in _riscos(p, passo):
                 f.prim(N_TELA, "Linha", g)
-            c = p.representative_point()
+            c = self._lugar_do_nome(p, ferros)
             for texto, dy in ((f"TELA {self.arm.tela}", 0.6), ("A MAIS", -0.6 - TEXTO_MM)):
                 td._txt(f.objetos, ld.N_NOME, texto, c.x, c.y + dy * self.mm, TEXTO_MM, "c", mm=self.mm)  # noqa: SLF001
+
+    def _lugar_do_nome(self, p, ferros):
+        """O ponto da região mais perto do meio dela em que o nome da tela não encosta em barra nem no texto da barra, que fica no meio dela."""
+        from shapely.geometry import LineString, Point, box
+        w, h, x0, y0, x1, y1 = 8.0 * self.mm, 3.5 * self.mm, *p.bounds
+        barras = [g for x in ferros for g in (LineString(x.pontos).buffer(self.mm), self._faixa_do_texto(x))]
+        meio = p.representative_point()
+        lugares = sorted((Point(x0 + (x1 - x0) * i / 12, y0 + (y1 - y0) * j / 12) for i in range(1, 12) for j in range(1, 12)), key=meio.distance)
+        for c in (meio, *lugares):
+            aqui = box(c.x - w, c.y - h, c.x + w, c.y + h)
+            if p.covers(aqui) and not any(aqui.intersects(b) for b in barras):
+                return c
+        return meio
 
     def _nomes(self, ferros) -> None:
         """O nome da laje no meio dela ou, se a tela ou um ferro passa ali, mais perto de um canto."""
@@ -168,7 +186,7 @@ class _Desenho:
     def _nomes_dos_pilares(self, ferros) -> None:
         """O nome do pilar que uma barra corta passa para outro canto da seção."""
         from shapely.geometry import LineString, Polygon, box
-        barras = [LineString(x.pontos).buffer(0.5 * self.mm) for x in ferros]
+        barras = [g for x in ferros for g in (LineString(x.pontos).buffer(0.5 * self.mm), self._faixa_do_texto(x))]
         cota = self.edificio.instancias_de(self.pav.id)[0].cota
         for pilar in self.edificio.pilares:
             for o in self.f.objetos:
@@ -186,6 +204,18 @@ class _Desenho:
                         o.anotacao.pontos[0] = (px + x - x0, py + y - y0)
                         break
 
+    def _faixa_do_texto(self, ferro):
+        """O retângulo do texto da barra: no meio dela, do lado da chamada."""
+        from shapely.geometry import LineString
+        (ax, ay), (bx, by) = ferro.pontos
+        n = math.dist(*ferro.pontos)
+        ux, uy = (bx - ax) / n, (by - ay) / n
+        if ux < -1e-6 or (abs(ux) <= 1e-6 and uy < 0.0):
+            ux, uy = -ux, -uy
+        c, d = ((ax + bx) / 2, (ay + by) / 2), CHAMADA_MM / 2 * self.mm
+        faixa = LineString([(c[0] - ux * d, c[1] - uy * d), (c[0] + ux * d, c[1] + uy * d)])
+        return faixa.buffer(ferro.lado_chamada_laje * 4.0 * self.mm, cap_style=2, single_sided=True)
+
     def _limpar(self, ferros) -> None:
         """O risco da tela para antes dos textos da planta e das barras."""
         from shapely.geometry import LineString, box
@@ -193,15 +223,7 @@ class _Desenho:
         mm = self.mm
         fora = [box(*td._caixa(o.anotacao, mm)).buffer(0.8 * mm) for o in self.f.objetos  # noqa: SLF001
                 if o.anotacao is not None and o.anotacao.tipo == "Texto"]
-        for x in ferros:
-            (ax, ay), (bx, by) = x.pontos
-            n = math.dist(*x.pontos)
-            ux, uy = (bx - ax) / n, (by - ay) / n
-            if ux < -1e-6 or (abs(ux) <= 1e-6 and uy < 0.0):
-                ux, uy = -ux, -uy
-            c, d = ((ax + bx) / 2, (ay + by) / 2), CHAMADA_MM / 2 * mm
-            faixa = LineString([(c[0] - ux * d, c[1] - uy * d), (c[0] + ux * d, c[1] + uy * d)])
-            fora.append(faixa.buffer(x.lado_chamada_laje * 4.0 * mm, cap_style=2, single_sided=True))
+        fora += [self._faixa_do_texto(x) for x in ferros]
         fora, saida = unary_union(fora), []
         for o in self.f.objetos:
             if o.nivel != N_TELA or o.primitiva is None or o.primitiva.tipo != "Linha":
@@ -220,7 +242,8 @@ class _Desenho:
         for x in self.arm.ligacoes:
             if not x.motivo:
                 saida.setdefault((x.phi, x.n, x.passa, round(x.comprimento, 3), x.posicoes, x.bainha), []).append(x)
-        return list(saida.values())
+        # os nomes em ordem: P2, P3, P10
+        return [sorted(x, key=lambda q: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", q.nome)]) for x in saida.values()]
 
     def quadro_e_notas(self, x0: float, topo: float) -> float:
         def n(v, casas=2):
@@ -324,7 +347,12 @@ class _Desenho:
         """A planta e, embaixo, o corte ao longo das barras."""
         f, k, mm, t, lig, capa = self.f, self.k, self.mm, self.f.t, tipo[0], self.arm.capa
         numero = self.marca(lig.phi, lig.comprimento)
-        y = self._titulo(f"LIGAÇÃO N{numero}: " + ", ".join(pd.lista_de_nomes([q.nome for q in tipo])), x, topo)
+        nomes = ", ".join(pd.lista_de_nomes([q.nome for q in tipo]))
+        if len(tipo) <= NOMES_NO_TITULO:
+            y = self._titulo(f"LIGAÇÃO N{numero}: {nomes}", x, topo)
+        else:                                                 # os nomes embaixo, para o título não passar do detalhe
+            y = self._titulo(f"LIGAÇÃO N{numero}", x, topo) - NOTA_MM * mm
+            td._txt(f.objetos, pd.N_SUBTITULO, nomes, x, topo - (DETALHE_MM + 1.5 + TEXTO_MM) * mm, TEXTO_MM, mm=mm)  # noqa: SLF001
         ao_longo, de_traves = self._secao(lig)
         antes = lig.ancoragem if lig.passa or self._laje_antes(lig) else 0.0
         depois = lig.ancoragem if lig.passa or not antes else 0.0

@@ -86,7 +86,7 @@ SEM_CONTAGEM = frozenset({"enchimentos", "vaos", "nos"})        # saem das lajes
 DA_FUNCAO = {"Barra": "barras", "Contraventamento": "contraventamentos", "Terça": "tercas", "Viga de cobertura": "vigas_cobertura",
              "Banzo": "banzos", "Banzo inferior": "banzos_inferiores", "Montante": "montantes", "Diagonal": "diagonais", "Tirante": "tirantes",
              bm.PILAR: "pilares_metalicos", bm.CORRENTE: "correntes", bm.LONGARINA: "longarinas", bm.MONTANTE: "montantes_fechamento",
-             bm.MAO: "maos_francesas"}
+             bm.MAO: "maos_francesas", bm.OMBREIRA: "montantes_fechamento"}
 
 # lista do pavimento → layer; pilares, vigas, lajes e desenhos dependem do elemento
 _DO_PAVIMENTO = {"aberturas": "aberturas", "bordos": "bordos", "furos_viga": "furos_viga", "volumetria": "volumetria", "escadas": "escadas",

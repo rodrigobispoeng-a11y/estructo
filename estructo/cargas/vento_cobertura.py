@@ -1,4 +1,5 @@
-"""Coeficientes de forma externos do vento em telhados de uma e de duas águas, planta retangular (MET.21c2, D-3078). Sem Qt.
+"""Coeficientes de forma externos do vento em telhados de uma e de duas águas (MET.21c2, D-3078) e em arco (AS.4p, D-3980), planta retangular.
+Sem Qt.
 
 NBR 6123:2023, Tabela 7 (duas águas simétricas) e Tabela 8 (uma água). `a` e `b` são o maior e o menor lado da planta, `h` a altura até o
 beiral e θ a inclinação em graus. Entre as linhas da tabela, interpolação linear em θ."""
@@ -27,7 +28,19 @@ TABELA_8_A_45 = {5: (-1.0, -0.9, -0.9, -1.0), 10: (-1.0, -0.8, -0.8, -1.0), 15: 
 CUMEEIRA = ((0.5, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.2, 30: -1.1}), (1.5, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.0}),
             (6.0, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.2, 30: -1.5, 40: -1.0}))
 SEM_CUMEEIRA = 1.0                          # graus
-DUAS_AGUAS, UMA_AGUA = "duas águas", "uma água"
+DUAS_AGUAS, UMA_AGUA, EM_ARCO = "duas águas", "uma água", "em arco"
+
+# Abóbada cilíndrica de seção circular (NBR 6123:2023, 6.2.3). Tabela 15: f/ℓ2 → {h/ℓ2: cpe das seis partes iguais do arco, da primeira que o
+# vento encontra à última}, com o vento perpendicular à geratriz. ℓ2 é o vão do arco e ℓ1 o comprimento da geratriz.
+TABELA_15 = {0.1: {0.125: (-1.0, -0.4, -0.4, -0.4, -0.4, -0.3), 0.25: (-1.2, -0.5, -0.4, -0.4, -0.4, -0.3),
+                   0.5: (-1.5, -1.0, -0.7, -0.5, -0.4, -0.3), 1.0: (-1.6, -1.0, -0.8, -0.6, -0.4, -0.3)},
+             0.2: {0.0: (0.3, -0.3, -0.6, -0.7, -0.6, -0.2), 0.125: (-0.5, -0.5, -0.7, -0.7, -0.5, -0.2),
+                   0.25: (-0.9, -0.6, -0.8, -0.8, -0.4, -0.2), 0.5: (-1.2, -0.7, -0.9, -0.8, -0.3, -0.2),
+                   1.0: (-1.4, -0.8, -0.9, -0.9, -0.4, -0.4), 5.0: (-1.8, -1.0, -1.1, -1.2, -0.8, -0.7)}}
+TABELA_16 = (-0.8, -0.6, -0.3, -0.2)        # quatro partes iguais de ℓ1, com o vento ao longo da geratriz
+PONTA_DO_ARCO = -1.8                        # Tabela 17: partes A1 e D1, com o vento oblíquo; só para telhas, fixações e terças
+ENSAIADO = (0.5, 3.0)                       # ℓ1/ℓ2 dos modelos das Tabelas 15 a 17
+FOLGA = 1e-3                                # nos limites de f/ℓ2 e h/ℓ2
 NAS_PONTAS_LONGAS = -0.2                    # partes I e J com a/b ≥ 2
 
 
@@ -101,3 +114,29 @@ def cpe_medio_na_cumeeira(forma: str, theta: float, h_b: float) -> float | None:
         return None
     tabela = next(t for ate, t in CUMEEIRA if h_b <= ate)
     return _linha({k: (v,) for k, v in tabela.items()}, min(theta, max(tabela)))[0]
+
+
+# --- telhado em arco (AS.4p, D-3980) --------------------------------------------------------------------------------
+def _entre(tabela: dict, x: float) -> tuple[float, ...]:
+    x = min(max(x, min(tabela)), max(tabela))
+    antes, depois = max(k for k in tabela if k <= x), min(k for k in tabela if k >= x)
+    k = (x - antes) / (depois - antes) if depois > antes else 0.0
+    return tuple(p + k * (q - p) for p, q in zip(tabela[antes], tabela[depois]))
+
+
+def arco_transversal(f_l2: float, h_l2: float) -> tuple[float, ...]:
+    """cpe das seis partes iguais do arco, de barlavento a sotavento, com o vento perpendicular à geratriz. Linear em f/ℓ2 e em h/ℓ2.
+
+    Arco mais abatido que 1/10, sem linha na tabela: em cada parte, a maior sucção entre a linha de 1/10 e o telhado plano da Tabela 7."""
+    menor, maior = min(TABELA_15), max(TABELA_15)
+    if f_l2 > maior + FOLGA:
+        raise ForaDaTabela("flecha do arco acima de 1/5 do vão")
+    if h_l2 > max(TABELA_15[maior if f_l2 > maior - FOLGA else menor]) + FOLGA:
+        raise ForaDaTabela("parede alta demais para a tabela de telhado em arco (altura maior que o vão)")
+    k = min(1.0, max(0.0, (f_l2 - menor) / (maior - menor)))
+    ce = _entre(TABELA_15[maior], h_l2) if k == 1.0 else tuple(
+        p + k * (q - p) for p, q in zip(_entre(TABELA_15[menor], h_l2), _entre(TABELA_15[maior], h_l2)))
+    if f_l2 < menor - FOLGA:
+        plano = _da_forma(DUAS_AGUAS, 0.0, h_l2)
+        ce = tuple(min(c, plano[0 if n < 3 else 1]) for n, c in enumerate(ce))
+    return ce

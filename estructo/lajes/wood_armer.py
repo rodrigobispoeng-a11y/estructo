@@ -45,6 +45,7 @@ class TorcaoDaGrelha:
             if b.tipo == "grelha_laje" and _direcao(b) and not b.origem[0].motivo.endswith(PLASTIFICADA):
                 inteiras[b.secao_id] = max(inteiras.get(b.secao_id, 0.0), _fator(b))
         self._barras: dict = {}                 # id → (direção, nó i, nó j) das barras de laje que entram na média
+        self._laje: dict = {}                   # id → laje da barra
         self._no: dict = {}                     # (nó, direção) → [ids]
         self._mx: dict = {}                     # (barra, caso) → torção
         self._perp: dict = {}                   # (barra, nó) → ids das perpendiculares
@@ -55,6 +56,7 @@ class TorcaoDaGrelha:
                              and _fator(b) < 0.999 * (inteiras.get(b.secao_id) or float("inf"))):
                 continue
             self._barras[b.id] = (d, b.no_i, b.no_j)
+            self._laje[b.id] = b.origem[0].elemento_id
             for no in (b.no_i, b.no_j):
                 self._no.setdefault((no, d), []).append(b.id)
 
@@ -79,10 +81,11 @@ class TorcaoDaGrelha:
 
     def _perpendiculares(self, barra_id: str, no: str, d: str, outra: str) -> list[str]:
         """As barras da direção `outra` no nó `no` da barra. Sem elas, seguindo pela mesma linha, as do primeiro nó que as
-        tem: o nó da face da viga só existe na nossa grelha, no TQS a barra vai direto ao nó seguinte (D-2468)."""
+        tem: o nó da face da viga só existe na nossa grelha, no TQS a barra vai direto ao nó seguinte (D-2468). A busca não passa para
+        a laje vizinha: na divisa sem perpendicular, no TQS, vale a outra ponta da barra (regra 2; D-3946)."""
         vistas = {barra_id}
         while not self._no.get((no, outra)):
-            seguinte = next((p for p in self._no.get((no, d), ()) if p not in vistas), None)
+            seguinte = next((p for p in self._no.get((no, d), ()) if p not in vistas and self._laje[p] == self._laje[barra_id]), None)
             if seguinte is None:
                 return []
             vistas.add(seguinte)

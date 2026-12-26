@@ -542,7 +542,7 @@ def cota_de_chegada(c, edificio) -> dict[str, float]:
 
 
 def passo_dos_degraus(edificio) -> dict[str, float]:
-    """id da longarina de lance → m, na inclinação, entre os degraus que a travam, nas escadas em que isso foi pedido (D-3631)."""
+    """id da longarina de lance → m, na inclinação, entre os degraus que a travam, nas escadas com a opção «Travam a longarina» (D-3631)."""
     saida = {}
     for c in edificio.conjuntos_metalicos:
         if c.tipo == cj.ESCADA and cj.conferir(cj.ESCADA, c.parametros)["travam"]:

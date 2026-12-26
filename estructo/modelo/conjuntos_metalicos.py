@@ -227,7 +227,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("t_lateral", "Chapa lateral", 6.35, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Degraus",
                   se=(("prender", (PARAFUSADO,)),)),
         Parametro("diametro", "Parafusos", '1/2"', opcoes=('3/8"', '1/2"', '5/8"'), grupo="Degraus", se=(("prender", (PARAFUSADO,)),)),
-        Parametro("travam", "Travam a longarina", False, grupo="Degraus", ajuda="Na verificação, a longarina flamba de lado entre degraus. Sem "
+        Parametro("travam", "Travam a longarina", True, grupo="Degraus", ajuda="Na verificação, a longarina flamba de lado entre degraus. Sem "
                   "isto, ela flamba no lance inteiro."),
         Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Degraus"),
         _perfil("longarina", "Longarinas", 'U 8" × 17,10'), _perfil("travessa", "Travessas do patamar", "U 75 × 40 × 3,00"),

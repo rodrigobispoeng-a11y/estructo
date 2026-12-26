@@ -287,7 +287,7 @@ def test_processamento_traz_as_longarinas_e_as_pecas_locais():
     from estructo.aco import verificacao_edificio as ve
     from estructo.aplicacoes import pilares_do_modelo as pdm
     p, e = _com_viga()
-    c = _escada(e, longarina=VIGA)
+    c = _escada(e, longarina=VIGA, travam=False)
     _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     tipos = {x.tipo for x in r.perfis}
@@ -295,9 +295,12 @@ def test_processamento_traz_as_longarinas_e_as_pecas_locais():
     for x in r.perfis:
         if x.tipo == "Longarina de escada":
             assert x.destravado == pytest.approx(x.comprimento)
-    # travada pelos degraus: Lb é o passo deles na inclinação, com o vão inteiro repartido por igual
+    # travada pelos degraus, que é a partida: Lb é o passo deles na inclinação, com o vão inteiro repartido por igual
     m = copy.deepcopy(c)
-    m.parametros["travam"] = True
+    cm.aplicar(e, cj.lancar(e, m))
+    assert next(x for x in e.conjuntos_metalicos if x.id == c.id).parametros["travam"] is False      # a lançada guarda a escolha
+    m = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == c.id))
+    del m.parametros["travam"]
     cm.aplicar(e, cj.lancar(e, m))
     s, lance = _resolvida(e, m), next(x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis if x.elemento_id == m.barras["LE1"])
     passo = math.hypot(s.p, s.e)
@@ -446,7 +449,7 @@ def test_mudar_a_macro_desatualiza_o_calculo():
     rodape = next(x for x in e.chapas_metalicas if x.id == g.criadas["RD1"])
     antes = marcas()
     assert None not in antes and marcas() == antes
-    for alvo, chave, valor in ((c.parametros, "travam", True), (g.parametros, "horizontal", 3.0), (rodape.__dict__, "espessura", 12.5)):
+    for alvo, chave, valor in ((c.parametros, "travam", False), (g.parametros, "horizontal", 3.0), (rodape.__dict__, "espessura", 12.5)):
         velho = dict(alvo)
         alvo[chave] = valor
         assert all(a != b for a, b in zip(antes, marcas())), chave

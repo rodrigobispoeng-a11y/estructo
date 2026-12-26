@@ -303,7 +303,7 @@ def test_copiar_com_vinculo_pela_tela(tela, em_3d):
         v.abrir_3d()
     assert not v.copiar_ligacao(True) and v.copia is None                                       # nada escolhido ainda
     v._mostrar_ligacao(m, escolher=True)
-    assert visiveis(g) == {"copiar_ligacao", "copiar_varias"}
+    assert visiveis(g) == {"copiar_ligacao", "copiar_varias", "por"}
     g.painel.do_grupo["copiar_varias"].click()
     assert v.copia == (m.id, True) and v.acoes["copiar_varias"].isChecked() and not g.painel.campos["espessura"].isEnabled()
     assert not g.painel.botao_aplicar.isEnabled() and g.painel.faixa.isHidden()
@@ -317,7 +317,7 @@ def test_copiar_com_vinculo_pela_tela(tela, em_3d):
     assert v.copia is None and g.painel.isHidden()
 
     v._mostrar_ligacao(da(g, m.id), escolher=True)                                               # a mestre muda todas
-    assert "Mestre de PB2, PB3 e PB4" in g.painel.texto_do_grupo.text() and visiveis(g) == {"copiar_ligacao", "copiar_varias", "escolher"}
+    assert "Mestre de PB2, PB3 e PB4" in g.painel.texto_do_grupo.text() and visiveis(g) == {"copiar_ligacao", "copiar_varias", "escolher", "por"}
     assert g.painel.campos["espessura"].isEnabled()
     g.painel.campos["espessura"].definir_valor(32.0)
     g.painel._ao_mudar()
@@ -329,7 +329,7 @@ def test_copiar_com_vinculo_pela_tela(tela, em_3d):
     c = g.e.ligacoes_metalicas[1]                                                                # a escrava só mostra
     v._peca_clicada(c.criadas["CH"], False)
     assert "Segue PB1" in g.painel.texto_do_grupo.text() and not g.painel.campos["espessura"].isEnabled()
-    assert visiveis(g) == {"copiar_ligacao", "copiar_varias", "mestre", "escolher", "tornar", "soltar"}
+    assert visiveis(g) == {"copiar_ligacao", "copiar_varias", "mestre", "escolher", "tornar", "soltar", "por"}
     g.painel.do_grupo["mestre"].click()
     assert v.ligacao.id == m.id
     v._peca_clicada(c.criadas["CH"], False)

@@ -6420,6 +6420,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         menu = QMenu(janela)
         menu.setObjectName("menuVistaTrabalho")
         self.acao_armaduras(menu, ident, len(janela.selecao) == 1)
+        janela.menu_da_ligacao(menu, ident)
         if self.conjuntos.tem_aco():
             menu.addMenu(self.conjuntos.menu(menu))
         return menu

@@ -62,17 +62,27 @@ def grupo_de(edificio, ident: str) -> Grupo | None:
     return next((g for g in grupos(edificio) if any(x.id == ident for x in g.todas)), None)
 
 
+def _fora_do_projeto(edificio) -> dict[tuple, lgm.LigacaoMetalica]:
+    """As peças → a macro que está nelas sem ser o detalhe de uma ligação do projeto."""
+    dona, saida = donas(edificio), {}
+    for x in edificio.ligacoes_metalicas:
+        if x.id not in dona and x.tipo in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA):
+            pecas = tuple(x.pecas[:2])
+            saida.update({q: x for q in ((pecas, pecas[::-1]) if x.tipo in lgm.DE_EMENDA else (pecas,))})
+    return saida
+
+
 def sem_calculo(edificio) -> dict[tuple, str]:
     """As peças → o que dizer da macro que está nelas sem ser o detalhe de uma ligação calculada: a escrava não herda o resultado da mestre (D-3471)."""
-    dona, saida = donas(edificio), {}
     segue = {x.id: g.mestre.nome for g in grupos(edificio) for x in g.escravas}
-    for x in edificio.ligacoes_metalicas:
-        if x.id in dona or x.tipo not in (lgm.BASE, *lgm.DE_PONTA, *lgm.DE_EMENDA):
-            continue
-        pecas = tuple(x.pecas[:2])
-        texto = f"{x.nome} no 3D, sem cálculo próprio" + (f" (segue {segue[x.id]})" if x.id in segue else "")
-        saida.update({q: texto for q in ((pecas, pecas[::-1]) if x.tipo in lgm.DE_EMENDA else (pecas,))})
-    return saida
+    return {q: f"{x.nome} no 3D, sem cálculo próprio" + (f" (segue {segue[x.id]})" if x.id in segue else "") for q, x in _fora_do_projeto(edificio).items()}
+
+
+def seguem_o_projeto(edificio) -> dict[tuple, tuple]:
+    """As peças → (a ligação do projeto, a macro) onde a macro segue o detalhe calculado sem que o nó esteja na ligação (MET.29f)."""
+    dona = donas(edificio)
+    segue = {x.id: dona[g.mestre.id] for g in grupos(edificio) if g.mestre.id in dona for x in g.escravas}
+    return {q: (segue[x.id], x) for q, x in _fora_do_projeto(edificio).items() if x.id in segue}
 
 
 def sem_dona(edificio, dif) -> list[lgm.LigacaoMetalica]:
@@ -202,6 +212,23 @@ def soltar(edificio, ident: str):
     if ident in dona:
         raise cm.ComandoRecusado(f"{x.nome} é um dos nós de {dona[ident].nome}: use «Separar» em «Ligações do projeto»")
     return _trocar_vinculos(edificio, {ident: ""}, f"Soltar {x.nome} de {g.mestre.nome}")
+
+
+def por_no_grupo(edificio, ident: str, alvo: str):
+    """A ligação `ident`, que já existe, passa a seguir a mestre do grupo de `alvo`, com o detalhe dela (MET.29f). As que a seguiam vão junto."""
+    from estructo.modelo import comandos as cm
+    por_id, dona = {x.id: x for x in edificio.ligacoes_metalicas}, donas(edificio)
+    x, mestre = por_id[ident], mestre_de(edificio, alvo) or por_id[alvo]
+    if ident in dona:
+        raise cm.ComandoRecusado(f"{x.nome} é o detalhe calculado de {dona[ident].nome}")
+    g = grupo_de(edificio, ident)
+    if alvo == ident or g is not None and any(y.id == alvo for y in g.todas):
+        raise cm.ComandoRecusado(f"{x.nome} já é deste grupo" if alvo != ident else f"escolha outra ligação, não a própria {x.nome}")
+    do_lugar = {k: x.parametros[k] for k in DO_LUGAR if k in x.parametros and k in lgm.conferir(mestre.tipo, mestre.parametros)}
+    y = next((y for y in copias(edificio, mestre, x.pecas, seguir=True, trocar=True, parametros=do_lugar)[0] if y.id == ident), None)
+    if y is None:
+        raise cm.ComandoRecusado(f"as peças de {x.nome} não formam a ligação de {mestre.nome}")
+    return lgm.lancar(edificio, y, f"Pôr {x.nome} no grupo de {mestre.nome}")
 
 
 def tornar_mestre(edificio, ident: str):

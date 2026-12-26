@@ -414,7 +414,8 @@ def transladar(n: NoMetalico, dx: float, dy: float) -> None:
 
 
 def transformar_em_planta(n: NoMetalico, ponto) -> None:
-    """O lugar, as forças horizontais e os momentos giram com a planta. O vínculo personalizado fica nos eixos do edifício."""
+    """O lugar, as forças horizontais e os momentos giram com a planta. O vínculo personalizado fica nos eixos do edifício: o
+    quarto de volta troca o X pelo Y, e no giro que não é reto ele não muda."""
     o = ponto((0.0, 0.0))
 
     def vetor(x, y):
@@ -422,6 +423,9 @@ def transformar_em_planta(n: NoMetalico, ponto) -> None:
         return q[0] - o[0], q[1] - o[1]
     n.ponto = (*ponto(n.ponto[:2]), n.ponto[2])
     ux, uy = vetor(1.0, 0.0), vetor(0.0, 1.0)
+    if abs(ux[0]) < 1e-9:
+        x, y, z, gx, gy, gz = n.restricoes
+        n.restricoes = (y, x, z, gy, gx, gz)
     sinal = 1.0 if ux[0] * uy[1] - ux[1] * uy[0] > 0 else -1.0             # no espelho o momento troca de sentido
     for c in n.cargas:
         c.fx, c.fy = vetor(c.fx, c.fy)

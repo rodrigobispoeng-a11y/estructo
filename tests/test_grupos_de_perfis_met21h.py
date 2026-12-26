@@ -92,6 +92,17 @@ def test_girar_e_espelhar_uma_nao_mexe_nas_que_ficaram_paradas():
     assert x.angulo == 0.5
 
 
+def test_espelhar_um_u_troca_a_rotula_so_nele():
+    """O U espelhado troca as pontas (D-4241); a rótula muda de ponta com elas, e as barras do grupo que ficaram paradas não."""
+    p, e = _galpao()
+    h = cm.Historico(p)
+    x, y = (_barra(e, (k, 0.0, 2.0), (k + 6.0, 0.0, 2.0), perfil="U 200 × 75 × 4,75", articulada_inicio=True, articulada_fim=False) for k in (0.0, 6.0))
+    _executar(h, e, gp.agrupar(e, [x.id, y.id]))
+    _executar(h, e, cm.espelhar(e, [x.id], (0.0, 20.0), (1.0, 20.0), apagar_originais=True))
+    assert (x.articulada_inicio, x.articulada_fim) == (False, True) and x.inicio[0] == pytest.approx(6.0)
+    assert (y.articulada_inicio, y.articulada_fim) == (True, False)
+
+
 def test_pincel_nao_poe_nem_tira_do_grupo():
     p, e, a, b, h = _duas_barras()
     livre = _barra(e, (0.0, 5.0, 2.0), (6.0, 5.0, 2.0), perfil=LEVE)

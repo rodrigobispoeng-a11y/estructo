@@ -1,0 +1,103 @@
+"""AUD (D-4242): a macro refeita depois de girar ou espelhar a planta deixa a seção das barras para o lado em que o giro ou o espelho a pôs.
+
+Oráculo: o contorno de cada barra é, ponto a ponto, o de antes transformado à mão (reflexo ou giro da planta).
+"""
+from __future__ import annotations
+
+import copy
+import math
+
+import numpy as np
+import pytest
+
+from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import comandos as cm
+from estructo.modelo import conjuntos_metalicos as cj
+from tests.test_macros_metalicas_met20d import H, PASSO, VAO, _das, _galpao, _por, _superiores, _tesoura
+
+U, UE, L = "U 200 × 75 × 4,75", "Ue 200 × 75 × 25 × 2,65", 'L 2" × 1/4"'
+ESPELHO_X = (lambda q: (40.0 - q[0], q[1], *q[2:]), lambda e, ids: cm.espelhar(e, ids, (20.0, 0.0), (20.0, 1.0), apagar_originais=True))
+ESPELHO_Y = (lambda q: (q[0], 40.0 - q[1], *q[2:]), lambda e, ids: cm.espelhar(e, ids, (0.0, 20.0), (1.0, 20.0), apagar_originais=True))
+MEIA_VOLTA = (lambda q: (-q[0], -q[1], *q[2:]), lambda e, ids: cm.girar(e, ids, (0.0, 0.0), math.pi))
+QUARTO = (lambda q: (q[1], -q[0], *q[2:]), lambda e, ids: cm.girar(e, ids, (0.0, 0.0), -math.pi / 2))
+
+
+def _tudo(e) -> list[str]:
+    return [*(b.id for b in e.barras_metalicas), *(p.id for p in e.pilares), *(v.id for v in e.pavimentos[1].vigas)]
+
+
+def _macro(tipo):
+    _p, e = _galpao()
+    if tipo == cj.TESOURA:
+        return e, _tesoura(e, montante=L, diagonal=L)
+    if tipo == cj.PILAR:
+        return e, _por(e, tipo, [(20.0, 0.0, 0.0), (20.0, 0.0, H)], banzo=U, trelicado=cj.TRAVESSAS)
+    if tipo == cj.FECHAMENTO:
+        return e, _por(e, tipo, [(0.0, 0.0, 0.0), (0.0, 3 * PASSO, 0.0), (0.0, 3 * PASSO, H), (0.0, 0.0, H)], u=(0.0, 1.0, 0.0),
+                       normal=(-1.0, 0.0, 0.0), perfil=UE, perfil_montante=U, vao_maximo=3.0)
+    t = _tesoura(e)
+    if tipo == cj.CORRENTES:
+        return e, _por(e, tipo, base=_por(e, cj.TERCAS, base=_superiores(t), perfil=U).barras.values(), perfil=L)
+    return e, _por(e, tipo, base=_superiores(t), **({"perfil": U} if tipo == cj.TERCAS else {"perfil": L}))
+
+
+def _contornos(e, c, como=lambda q: q) -> dict:
+    """{lugar da barra: os cantos das duas faces de ponta}."""
+    saida = {}
+    for b in _das(e, c).values():
+        cantos = np.vstack([np.vstack(x.faces[:2]) for x in pa.prismas(e, {b.id}, inteiras=True)])
+        saida[frozenset(tuple(round(x, 2) + 0.0 for x in como(p)) for p in (b.inicio, b.fim))] = np.array([como(tuple(q)) for q in cantos])
+    return saida
+
+
+def _iguais(a: dict, b: dict) -> None:
+    assert a.keys() == b.keys()
+    for k, alvo in a.items():
+        assert all(np.min(np.linalg.norm(b[k] - q, axis=1)) < 3e-5 for q in alvo), sorted(k)
+
+
+def _refazer(e, c, **valores):
+    y = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == c.id))
+    y.parametros.update(valores)
+    cm.aplicar(e, cj.lancar(e, y))
+    return next(x for x in e.conjuntos_metalicos if x.id == c.id)
+
+
+@pytest.mark.parametrize("como, comando", [ESPELHO_X, ESPELHO_Y, MEIA_VOLTA, QUARTO], ids=["espelho em X", "espelho em Y", "180°", "-90°"])
+@pytest.mark.parametrize("tipo", [cj.TESOURA, cj.TERCAS, cj.COBERTURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO])
+def test_refazer_nao_vira_a_secao(tipo, como, comando):
+    e, c = _macro(tipo)
+    alvo = _contornos(e, c, como)
+    cm.aplicar(e, comando(e, _tudo(e)))
+    c = next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    _iguais(alvo, _contornos(e, c))
+    _iguais(alvo, _contornos(e, _refazer(e, c)))
+
+
+@pytest.mark.parametrize("como, comando", [ESPELHO_X, ESPELHO_Y, MEIA_VOLTA, QUARTO], ids=["espelho em X", "espelho em Y", "180°", "-90°"])
+@pytest.mark.parametrize("antes, depois", [({"quantidade": 2}, {"quantidade": 4}), ({}, {"inclinacao": 0.2}), ({}, {"trelicado": "Howe"}),
+                                           ({}, {"alma": "Deitada"}), ({}, {"painel": 1.0, "beiral": 0.5}), ({}, {"montante": 'L 2.1/2" × 1/4"'})])
+def test_mudar_a_tesoura_espelhada_e_o_mesmo_que_espelhar_a_mudada(antes, depois, como, comando):
+    """As barras novas, e as que mudam de lugar, ficam para o lado das que já estavam: o resultado é o reflexo da macro lançada já com a mudança."""
+    alvo = None
+    for valores in ({**antes, **depois}, antes):
+        _p, e = _galpao()
+        t = _tesoura(e, **{"montante": L, "diagonal": L, **valores})
+        c = _por(e, cj.TERCAS, base=_superiores(t), perfil=U)
+        if alvo is None:
+            alvo = _contornos(e, t, como), _contornos(e, c, como)
+    cm.aplicar(e, comando(e, _tudo(e)))
+    t = _refazer(e, t, **depois)
+    _iguais(alvo[0], _contornos(e, t))
+    _iguais(alvo[1], _contornos(e, next(x for x in e.conjuntos_metalicos if x.id == c.id)))
+
+
+def test_barra_de_prumo_girada_a_mao_continua_girada():
+    """O montante girado de um quarto de volta fica com o giro dele; os outros, e a repetição nova, com o da macro."""
+    _p, e = _galpao()
+    t = _tesoura(e, quantidade=2)
+    b = _das(e, t)["1|M1"]
+    cm.aplicar(e, cm.alterar(e, b.id, angulo=math.pi / 2))
+    das = _das(e, _refazer(e, t, quantidade=3))
+    assert das["1|M1"].id == b.id and das["1|M1"].angulo == pytest.approx(math.pi / 2)
+    assert {x.angulo for k, x in das.items() if "|M" in k and k != "1|M1"} == {0.0}

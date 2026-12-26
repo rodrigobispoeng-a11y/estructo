@@ -4,6 +4,7 @@ W 310 × 38,7: h = 310 mm, b = 165 mm. HP 250 × 62,0: h = 246 mm, b = 256 mm (G
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 
@@ -113,18 +114,54 @@ def test_posicao_padrao_nao_muda_o_modelo_gravado():
     assert bm.posicao_de(b) == ()
 
 
+@pytest.mark.parametrize("perfil", ["W 200 × 15,0", "U 200 × 75 × 4,75", "Ue 200 × 75 × 25 × 2,65", 'L 2" × 1/4"', '2L 2" × 1/4" (6,3 mm)', "TR 100 × 50 × 3,00"])
 @pytest.mark.parametrize("de_prumo", [False, True])
-def test_girar_e_espelhar_levam_o_perfil_junto(de_prumo):
+def test_girar_e_espelhar_levam_o_perfil_junto(de_prumo, perfil):
     """O contorno do perfil depois da transformação é o de antes transformado."""
     _p, e = _galpao()
     fim = (20.0, 3.0, 4.0) if de_prumo else (24.0, 5.0, 1.0)
     for espelho, f in ((False, lambda q: (10.0 - q[1], q[0] - 3.0)), (True, lambda q: (-q[0], q[1]))):
-        b = _barra(e, (20.0, 3.0, 0.0), fim, pos_plano="Direita", pos_altura="Acima", desloc_lateral=0.04)
-        antes = np.vstack([x.faces[0] for x in pa.prismas(e, {b.id}, inteiras=True)])
+        b = _barra(e, (20.0, 3.0, 0.0), fim, pos_plano="Direita", pos_altura="Acima", desloc_lateral=0.04, angulo=0.3, perfil=perfil)
+        antes = np.vstack([np.vstack(x.faces[:2]) for x in pa.prismas(e, {b.id}, inteiras=True)])
         bm.transformar_em_planta(b, f, espelho)
-        depois = np.vstack([x.faces[0] for x in pa.prismas(e, {b.id}, inteiras=True)])
+        depois = np.vstack([np.vstack(x.faces[:2]) for x in pa.prismas(e, {b.id}, inteiras=True)])
         alvo = np.array([(*f(q[:2]), q[2]) for q in antes])
         assert all(np.min(np.linalg.norm(depois - q, axis=1)) < 1e-6 for q in alvo)
+
+
+def test_quarto_de_volta_leva_o_vinculo_personalizado():
+    """Solto só em X, o apoio passa a correr em Y; em 180° fica como está."""
+    from estructo.modelo import nos_metalicos as nm
+    n = nm.NoMetalico(vinculo=nm.OUTRO, restricoes=(False, True, True, True, False, False))
+    nm.transformar_em_planta(n, lambda q: (-q[1], q[0]))
+    assert n.restricoes == (True, False, True, False, True, False)
+    nm.transformar_em_planta(n, lambda q: (-q[0], -q[1]))
+    assert n.restricoes == (True, False, True, False, True, False)
+
+
+@pytest.mark.parametrize("copiar", [False, True])
+@pytest.mark.parametrize("perfil, fim", [("U 200 × 75 × 4,75", (4.0, 0.0, 0.0)), ("W 200 × 15,0", (0.0, 0.0, 4.0)), ("W 200 × 15,0", (4.0, 0.0, 0.0))])
+def test_espelhar_leva_o_recorte_da_ligacao(perfil, fim, copiar):
+    """O recorte tira de 60 a 100 mm do eixo, na altura da seção: no espelho, o meio dele é o reflexo do de antes."""
+    from estructo.modelo import comandos as cm
+    from estructo.modelo.ligacoes_modelo import LigacaoMetalica
+    _p, e = _galpao()
+    b, outra = _barra(e, (0.0, 0.0, 0.0), fim, perfil=perfil), _barra(e, (0.0, 0.0, 0.0), (0.0, 4.0, 1.0))
+    e.ligacoes_metalicas.append(LigacaoMetalica(nome="LG1", pecas=[b.id, outra.id], recortes=[(b.id, (0.0, 0.0, 0.0), tuple(c / 40 for c in fim), 0.06, 0.10)],
+                                                desvios=[(b.id, 0, (0.0, 0.03, 0.0))]))
+
+    def meio(e, x):
+        i, p, q, v0, v1 = x.recortes[0]
+        b = next(b for b in e.barras_metalicas if b.id == i)
+        v = bm.eixos_locais(b.inicio, b.fim, b.angulo)[2]
+        return np.add(np.add(p, q) / 2, np.multiply(v, (v0 + v1) / 2))
+    antes = meio(e, e.ligacoes_metalicas[0])
+    cm.aplicar(e, cm.espelhar(e, [b.id, outra.id, e.ligacoes_metalicas[0].id], (1.0, 1.0), (2.0, 1.0), apagar_originais=not copiar))
+    x = e.ligacoes_metalicas[-1]
+    assert meio(e, x) == pytest.approx([antes[0], 2.0 - antes[1], antes[2]])
+    i, k, d = x.desvios[0]
+    b = next(b for b in e.barras_metalicas if b.id == i)
+    assert (b.inicio, b.fim)[k] == pytest.approx((0.0, 2.0, 0.0)) and d == pytest.approx((0.0, -0.03, 0.0))        # a ponta que se desvia é a mesma
 
 
 # --- a viga e o pilar do pavimento ----------------------------------------------------------------------------------------
@@ -620,3 +657,76 @@ def test_ferramentas_da_ia():
     assert b.desloc_lateral < 0.0
     with pytest.raises(cm.ComandoRecusado):
         cat.CATALOGO["posicionar_perfis"].funcao(e, [b.id], {"lado": 1})
+
+
+def _espelhada_e_refeita(tipo, eixo, apagar, quantidade=4, depois=None):
+    """(o reflexo das pontas do perfil de cada barra da macro, as pontas depois do espelho, as de depois de refazer), com o perfil preso de lado e
+    uma ponta mais comprida. `depois`: muda o edifício antes de comparar a última."""
+    from tests.test_macros_metalicas_met20d import _galpao as galpao_met20d
+    from tests.test_macros_metalicas_met20d import _por, _superiores, _tesoura
+    _p, e = galpao_met20d()
+    t = _tesoura(e, quantidade=quantidade)
+    if tipo == cj.COBERTURA:
+        c = _por(e, tipo, base=_superiores(t))
+    else:
+        c = _por(e, cj.TERCAS, base=_superiores(t), perfil="U 200 × 75 × 4,75")
+        if tipo == cj.CORRENTES:
+            c = _por(e, tipo, base=c.barras.values())
+    cm.aplicar(e, pp.posicionar(e, list(c.barras.values()), pos_plano=bm.DIREITA, lateral=0.02, ponta_inicio=0.3))
+
+    def reflexo(q):
+        return (40.0 - q[0], q[1], q[2]) if eixo[0][0] else (q[0], 40.0 - q[1], q[2])
+
+    def pontas(b, como=lambda q: q) -> list:
+        """As duas pontas do perfil montado, no eixo dele."""
+        d, x = bm.deslocamento(b), [(q - p) / b.comprimento for p, q in zip(b.inicio, b.fim)]
+        return sorted(como([p + s * k + a for p, k, a in zip(o, x, d)]) for o, s in ((b.inicio, -b.ponta_inicio), (b.fim, b.ponta_fim)))
+
+    def todas(como=lambda q: q) -> np.ndarray:
+        return np.array(sorted((np.round(pontas(b, como), 5) + 0.0).tolist() for b in e.barras_metalicas if b.id in c.barras.values()))
+    antes, ja = todas(reflexo), {x.id for x in e.conjuntos_metalicos}
+    cm.aplicar(e, cm.espelhar(e, [b.id for b in e.barras_metalicas], *eixo, apagar_originais=apagar))
+    c = next(x for x in e.conjuntos_metalicos if x.tipo == tipo and (apagar or x.id not in ja))
+    espelhada = todas()
+    if depois is not None:
+        t = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.tipo == cj.TESOURA))
+        t.parametros.update(depois)
+        cm.aplicar(e, cj.lancar(e, t))
+    else:
+        cm.aplicar(e, cj.lancar(e, copy.deepcopy(c)))
+    c = next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    return antes, espelhada, todas()
+
+
+_POR_X, _POR_Y = ((20.0, 0.0), (20.0, 1.0)), ((0.0, 20.0), (1.0, 20.0))
+
+
+# copiada no sentido das terças, a macro refeita emenda com as tesouras de antes, que ficam alinhadas com as novas: por isso só movendo
+@pytest.mark.parametrize("tipo, eixo, apagar", [(cj.TERCAS, _POR_X, True), (cj.TERCAS, _POR_X, False), (cj.TERCAS, _POR_Y, True), (cj.COBERTURA, _POR_X, True),
+                                                (cj.COBERTURA, _POR_Y, True), (cj.CORRENTES, _POR_X, True), (cj.CORRENTES, _POR_Y, True)])
+def test_espelhar_a_macro_e_refaze_la_deixa_o_perfil_no_lugar(tipo, eixo, apagar):
+    """O eixo e as pontas do perfil de cada barra são o reflexo dos de antes, também depois de refazer a macro."""
+    antes, espelhada, refeita = _espelhada_e_refeita(tipo, eixo, apagar)
+    assert espelhada == pytest.approx(antes, abs=3e-5)
+    assert refeita == pytest.approx(antes, abs=3e-5)
+
+
+def test_mais_tesouras_depois_do_espelho_mantem_as_tercas_do_mesmo_lado():
+    """De duas para três tesouras a terça ganha um vão: o lado do perfil, em X, é o mesmo nas de antes e nas novas."""
+    antes, _espelhada, refeita = _espelhada_e_refeita(cj.TERCAS, _POR_X, True, quantidade=2, depois={"quantidade": 3})
+    assert len(refeita) == 2 * len(antes)
+    assert sorted(set(np.round(refeita[..., 0], 4).ravel())) == pytest.approx(sorted(set(np.round(antes[..., 0], 4).ravel())), abs=2e-4)
+
+
+def test_contraventamento_com_mais_vaos_poe_as_barras_novas_na_posicao_das_outras():
+    from tests.test_macros_metalicas_met20d import _galpao as galpao_met20d
+    from tests.test_macros_metalicas_met20d import _por, _superiores, _tesoura
+    _p, e = galpao_met20d()
+    c = _por(e, cj.COBERTURA, base=_superiores(_tesoura(e)))
+    n = len(c.barras)
+    cm.aplicar(e, pp.posicionar(e, list(c.barras.values()), pos_plano=bm.DIREITA))
+    y = copy.deepcopy(c)
+    y.parametros["vaos"] = cj.TODOS
+    cm.aplicar(e, cj.lancar(e, y))
+    c = next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    assert len(c.barras) > n and {b.pos_plano for b in e.barras_metalicas if b.id in c.barras.values()} == {bm.DIREITA}

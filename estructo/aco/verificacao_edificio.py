@@ -417,11 +417,6 @@ class _Pecas:
                      for q in [self._na_outra_ponta(b, no)] if self.xyz[q][2] > self.xyz[no][2]]
         return achados
 
-    def _gira(self, b, no: str) -> bool:
-        """Se a ponta de `b` no nó é articulada, pela rótula da barra ou pela articulação do trecho da viga."""
-        solta, fator = (b.liberacoes_i, b.articulacao_i) if self.raiz(b.no_i) == self.raiz(no) else (b.liberacoes_j, b.articulacao_j)
-        return any(solta[4:]) or bool(fator) and fator[0] <= 0.0
-
     def _sustenta(self, no: str, ident: str, nas_telhas: bool | None = None, segue: str = "") -> bool:
         """D-3731: se o nó da barra `ident` está em pé. A terça e a longarina, em qualquer peça de onde se chega a um pilar sem passar por outra
         terça; a testeira que só liga as pontas delas é carga. A viga do pavimento, no pilar, na escora que leva a ele ou na viga que vai em linha

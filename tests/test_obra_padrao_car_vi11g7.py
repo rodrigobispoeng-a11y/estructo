@@ -1,13 +1,13 @@
 """VI.11g7: modelo-padrão de concreto de alta resistência. O roteiro tem que dar um modelo válido e um pacote de ida sem
 perda, com o fck de cada grupo, a troca do fck dos pilares por planta e os cobrimentos da CAA III."""
-from estructo.modelo import validar
+from estructo.modelo import ERRO, validar
 from estructo.tqs import ida
 from tools.obra_padrao_car_tqs import projeto_car
 
 
 def test_modelo_valido_e_pacote_sem_perda():
     p = projeto_car()
-    assert not [x for x in validar(p) if x.severidade == "erro"]
+    assert not [x for x in validar(p) if x.severidade == ERRO]
     d = ida.pacote(p.edificios[0], p)
     assert d["avisos"] == []
     e = d["edificio"]

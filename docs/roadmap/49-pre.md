@@ -89,6 +89,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.10b1 Radier, brocas, tubulões, punção, planta de cargas e flecha das vigas pela envoltória das etapas. Feito em 26/12/2026: D-3616
   - [x] PRE.10b2 γz e esforços de cada etapa na janela de estabilidade e no visualizador de esforços. Feito em 26/12/2026; ok visual no PR
   - [x] PRE.10b3 Menos tempo e memória no processamento por etapas
+  - [x] PRE.10d Combinações das etapas na lista «Resultado» da interação solo-estrutura e lista «Modelo» do visualizador em dia com as etapas. Feito em 26/12/2026; ok visual de Rodrigo no cartão (#2679)
+  - [x] PRE.10e Aviso de resultado desatualizado no visualizador de esforços, em todos os modelos da lista. Feito em 26/12/2026; ok visual de Rodrigo no cartão (#2688)
   - [ ] PRE.10c Comparar com as etapas do EST-PRE-01 (espera a licença do módulo de pré-moldados)
 
 **D. Dimensionar a peça (concreto armado)**
@@ -188,4 +190,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [ ] PRE.23f Laje π: cantoneira do conector no IFC e no Viewer; em «Ferros em 3D», fio longitudinal da tela da mesa a 0,5 mm do estribo na nervura larga (20/24)
 - [x] PRE.23g Viga e pilar: alça de içamento em barra lisa A36, na memória, na prancha, em «Ferros em 3D», no IFC e no Viewer (D-4100)
 - [ ] PRE.23h «Ferros em 3D» da viga I de alma de 12 cm sem trecho maciço na ponta: o laço da ponta não cabe na alma e a janela não abre
+- [x] PRE.23i Vento no diafragma da laje alveolar e da π: junta, bordas e ligação com o pilar, no relatório de peças e nos avisos do global (D-4101)
+- [x] PRE.23j Diafragma nas pranchas: barras de borda, tela a mais nas juntas e ligação com o pilar por bainhas (D-4102 a D-4104)
+- [ ] PRE.23l Diafragma: laje sem capa, pelos conectores ou pelo graute das juntas, e laje em pedaços separados
+- [ ] PRE.23m Diafragma: desaprumo junto do vento; ligação no topo do pilar que termina no piso
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

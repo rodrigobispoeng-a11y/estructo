@@ -735,10 +735,16 @@ class Verificador:
             return
         da_escada = self._da_escada = self.marinheiros.envoltorias(self.pecas, grupos)
         frouxas = {k: float(-da_escada[k][0][:, 0].min()) for k in da_escada if k in self._x}
+        zeros = lambda k: (np.zeros_like(self._estacoes[k][2][0]),) * 2  # noqa: E731
+        for n, bordas in self._borda.items():                    # e comprime a borda do painel, como em `_do_portico`
+            for dentro, diagonal, razao in bordas:
+                s = max(frouxas.get(diagonal, 0.0), frouxas.get(self._x[diagonal], 0.0))
+                if s > 0.0:
+                    menos, mais = da_escada.get(n, zeros(n))
+                    da_escada[n] = menos - np.outer(s * razao * dentro, (1.0, 0.0, 0.0, 0.0, 0.0, 0.0)), mais
         for a, b in {tuple(sorted((k, self._x[k]))) for k in frouxas}:           # no X só à tração, o que comprime uma diagonal puxa a outra
             for k, outra in ((a, b), (b, a)):
-                zero = np.zeros_like(self._estacoes[k][2][0])
-                menos, mais = (x.copy() for x in da_escada.get(k, (zero, zero)))
+                menos, mais = (x.copy() for x in da_escada.get(k, zeros(k)))
                 menos[:, 0], mais[:, 0] = 0.0, mais[:, 0] + frouxas.get(outra, 0.0)
                 da_escada[k] = menos, mais
 

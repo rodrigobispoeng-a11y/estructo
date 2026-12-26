@@ -18,11 +18,12 @@ from estructo.aco import ligacoes_escada as le
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.materiais import E, GAMA_A1, Aco
 from estructo.aco.secoes import SecaoAco, secao
+from estructo.modelo import macros_marinheiro as mm
 from estructo.modelo import perfis_metalicos as pf
 
 ALINHADO = 0.9998                        # cosseno: a face do perfil está de frente para a escada
 EMENDA = 0.02                            # m entre dois trechos do mesmo perfil que se continuam
-SEM_FORCA, SEM_MOMENTO = 0.10, 0.05       # kN e kN·m: a peça do pórtico em que a escada faz menos que isto fica sem ela
+SEM_FORCA, SEM_MOMENTO = 0.02, 0.01       # kN e kN·m: a peça do pórtico em que a escada faz menos que isto fica sem ela
 SOMA = " com quem sobe na escada"        # no nome da combinação
 
 
@@ -232,14 +233,18 @@ def grupo_de_filetes(titulo: str, linhas, forca, momento, perna: float, fw: floa
                      ba.Passo("M", float(np.linalg.norm(M)) / 1e6, "kN·m"), ba.Passo("comprimento", L, "mm"))
 
 
-def filetes_da_travessa(nome: str, de_mesa: bool, travessa: str, larga: float) -> list | None:
+def filetes_da_travessa(nome: str, de_mesa: bool, travessa: str, larga: float, perna: float) -> list | None:
     """As linhas de filete da travessa no pilar `nome`, em mm, a partir do meio dela. `de_mesa`: a mesa, ou a face da largura, está de frente; `larga`: comprimento da
-    travessa. Na face plana, em cima e embaixo da travessa; nas pontas das mesas do I, em pé, dos dois lados de cada uma. None: sem face para ela."""
+    travessa. Na face plana, em cima e embaixo da travessa; nas pontas das mesas do I, em pé, dos dois lados de
+    cada uma; o de fora só conta se couber na travessa com a `perna`. None: sem face para ela, ou ela acaba antes da metade da espessura das mesas."""
     p, u = pf.perfil(nome), pf.perfil(travessa)
     canto = 2 * u.tw if u.familia in (pf.U_DOBRADO, pf.UE_DOBRADO) else 0.0
     if p.forma == "I" and not de_mesa:
         z = u.h / 2 - canto
-        return [((y, -z), (y, z)) for lado in (1, -1) for y in (lado * p.h / 2, lado * (p.h / 2 - p.tf))]
+        if larga < p.h - p.tf:
+            return None
+        faces = (p.h / 2, p.h / 2 - p.tf) if larga / 2 >= p.h / 2 + perna else (p.h / 2 - p.tf,)
+        return [((y, -z), (y, z)) for lado in (1, -1) for y in (lado * f for f in faces)]
     if p.forma == "I":
         plana = p.b
     elif p.forma == "TR":
@@ -298,13 +303,16 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
         return _na_viga(x, f, p, aco, de_mesa, pontas, comprimento, q.nome, falta) or sem
     trav = secao(v["travessa"])
     alto = 1000 * trav.h
-    larga = 2000 * s.y
-    linhas = filetes_da_travessa(q.nome, de_mesa, v["travessa"], larga) if not f.parafusos else None
+    larga = 2000 * (s.y + mm.sobra_da_travessa(pf.perfil(v["braco"])))
+    linhas = filetes_da_travessa(q.nome, de_mesa, v["travessa"], larga, solda[0] if solda else 0.0) if not f.parafusos else None
     if not f.parafusos:
-        motivo = "nele não há face plana para ela" if linhas is None else "ela passa da ponta do pilar" if min(pontas) < alto / 2 else "ela não está no modelo" if solda is None else ""
+        motivo = "ela não tem onde encostar nele" if linhas is None else "ela passa da ponta do pilar" if min(pontas) < alto / 2 else "ela não está no modelo" if solda is None else ""
         if motivo:
             falta(f"solda da travessa no pilar ({q.nome}): {motivo}")
             linhas = None
+    solta = p.forma == "I" and not de_mesa and larga < 1000 * (p.h - p.tf)
+    if solta:
+        falta(f"mesa do pilar ({q.nome}) junto da travessa: ela é mais curta que o pilar e não encosta nas mesas dele")
     if p.forma != "I":
         falta(f"parede do pilar ({q.nome}) em que a travessa se prende")
 
@@ -315,7 +323,7 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
         perfil, da_solda = [], []
         if linhas is not None:
             da_solda.append(grupo_de_filetes("Solda da travessa no pilar", linhas, F, M, perna_na_dobra(solda[0], v["travessa"]), solda[1]))
-        if p.forma != "I":
+        if p.forma != "I" or solta:
             return perfil, da_solda
         if f.parafusos:
             from estructo.aco.fabricacao import PARAFUSOS

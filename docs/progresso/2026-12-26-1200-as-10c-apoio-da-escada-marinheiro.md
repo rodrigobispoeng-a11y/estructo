@@ -8,5 +8,7 @@
 
 - 1ª revisão independente: reprovada, e corrigido o que ela achou. A força parava no perfil que segura a escada, sem chegar à barra emendada nele, aos pilares e vigas de apoio;
   o Cb saía da envoltória; a ponta rotulada da viga deixava de contar como rotulada.
+- 2ª revisão independente: reprovada, e corrigido o que ela achou. A solda e a mesa saíam aprovadas no pilar mais alto que a travessa, que não encosta nele; no X só à tração, a
+  compressão que some não chegava à borda do painel.
 
-Pendências: flecha e pilar treliçado inteiro com quem sobe, torção do perfil, parede dos tubos usados como pilar, solda do braço direto no perfil e flexão local da alma da travessa seguem em aviso.
+Pendências: travessa mais comprida no pilar de mais de 60 cm; flecha e pilar treliçado inteiro com quem sobe, torção do perfil, parede dos tubos usados como pilar, solda do braço direto no perfil e flexão local da alma da travessa seguem em aviso.

@@ -185,6 +185,12 @@ def test_x_so_a_tracao():
     ks = [k for k in v._x if k in v._da_escada]
     assert len(ks) == 2 and all(v._da_escada[k][0][:, 0].max() == 0.0 for k in ks) and max(v._da_escada[k][1][:, 0].max() for k in ks) > 0.1
     assert all(v._esforcos(k)[..., 0].min() >= 0.0 for k in ks)
+    # painel de 5 por 6 m, diagonal de √61: ela tirava s de compressão, e a borda leva s · 6/√61 no pilar e s · 5/√61 na viga
+    grupos = [(b.id, [q for q in v._estacoes[i][0] if q.barra == b.id]) for i, q in enumerate(v.pecas) for b in q.barras]
+    sem_x = v.marinheiros.envoltorias(v.pecas, grupos)
+    s = max(-sem_x[k][0][:, 0].min() for k in ks if k in sem_x)
+    lados = {round(s / d, 3) for n in v._borda if (d := float((sem_x.get(n, (np.zeros((1, 6)),))[0][:, 0] - v._da_escada[n][0][:, 0]).max())) > 1e-9}
+    assert s > 0.1 and {round(math.sqrt(61) / 5, 3), round(math.sqrt(61) / 6, 3)} <= lados
 
 
 def test_ponta_rotulada_continua_rotulada():
@@ -255,13 +261,28 @@ def test_grupo_de_filetes_a_mao():
 
 def test_filetes_no_pilar():
     # na mesa de 256: dois deitados no comprimento dela, a 100 mm; nas pontas das mesas: quatro em pé, 100 menos as dobras de 2 · 3 mm
-    deitados = ap.filetes_da_travessa("HP 250 × 62,0", True, "U 100 × 50 × 3,00", 510.0)
+    deitados = ap.filetes_da_travessa("HP 250 × 62,0", True, "U 100 × 50 × 3,00", 590.0, 3.0)
     assert [math.dist(*q) for q in deitados] == [256.0, 256.0] and {q[0][1] for q in deitados} == {50.0, -50.0}
-    em_pe = ap.filetes_da_travessa("HP 250 × 62,0", False, "U 100 × 50 × 3,00", 510.0)
+    em_pe = ap.filetes_da_travessa("HP 250 × 62,0", False, "U 100 × 50 × 3,00", 590.0, 3.0)
     assert [math.dist(*q) for q in em_pe] == pytest.approx([88.0] * 4)
     assert sorted(q[0][0] for q in em_pe) == pytest.approx([-123.0, -112.3, 112.3, 123.0])
     # no tubo, só a parte plana: 100 − 4 · 3
-    assert math.dist(*ap.filetes_da_travessa("TQ 100 × 3,00", True, "U 100 × 50 × 3,00", 510.0)[0]) == pytest.approx(88.0)
+    assert math.dist(*ap.filetes_da_travessa("TQ 100 × 3,00", True, "U 100 × 50 × 3,00", 590.0, 3.0)[0]) == pytest.approx(88.0)
+
+
+def test_travessa_curta_no_pilar_alto():
+    """A travessa tem 590 mm. No W 610 (603 de altura, mesas de 14,9) os filetes de fora não cabem e ficam os dois de dentro, a 603/2 − 14,9 = 286,6. No VS 800
+    ela acaba a 80 mm das mesas: nem solda nem mesa se conferem, e os dois saem em aviso."""
+    dentro = ap.filetes_da_travessa("W 610 × 101,0", False, "U 100 × 50 × 3,00", 590.0, 5.0)
+    assert sorted(q[0][0] for q in dentro) == pytest.approx([-286.6, 286.6])
+    p, e = _galpao(2)
+    for q in e.pilares:
+        q.lances[0].perfil = "VS 800 × 173"
+    c, faltas = _no_pilar(e, cj.A_DIREITA), {}
+    assert next(b.comprimento for b in e.barras_metalicas if b.id == c.barras["TV1"]) == pytest.approx(0.590)
+    r = am.verificar(e, c, lambda _n: A572, GAMAS, faltas)
+    assert not any("-apoio " in x.nome or q.nome == "Solda da travessa no pilar" for x in r for q in x.verificacoes)
+    assert {t.split(" (")[0] for _k, t in faltas} >= {"solda da travessa no pilar", "mesa do pilar"}
 
 
 def test_solda_da_travessa_com_as_duas_forcas():

@@ -150,6 +150,11 @@ def test_arco_abatido_nunca_leva_menos_que_o_telhado_plano():
     assert c.abatido and [ce for *_t, ce in c.ce(0.0).faixas(5.0)] == pytest.approx([-0.8, -0.6, -0.3, -0.2])
     alto = replace(c, h=5.5)                                                                     # h/b > 1/2: −1,0 no primeiro trecho do plano
     assert alto.ce(0.0).faixas(5.0)[0] == pytest.approx((0.0, 5.0, -1.0)) and alto.ce(math.pi).faixas(5.0)[0] == pytest.approx((15.0, 20.0, -1.0))
+    curto = replace(c, a=10.0, b=6.0, h=4.0, paredes=None)       # comprimento menor que o vão: h/b = 0,667 na Tabela 7, −0,6 a sotavento
+    assert {round(curto.ce(g).faixas(9.7, 0.1)[0][2], 3) for g in (math.pi / 2, 3 * math.pi / 2)} >= {-0.6}
+    # beirais: 12 m de telhado sobre paredes a 10 m, h = 5,5 m: h/b = 0,55 e não 0,46; −1,0 no primeiro trecho do plano ao longo da geratriz
+    largo = replace(c, b=12.0, h=5.5, paredes=(0.0, 20.0, 0.0, 10.0))
+    assert largo.h_b == pytest.approx(0.55) and largo.ce(0.0).faixas(5.0)[0][2] == pytest.approx(-1.0)
     beiral = next(x for x in c.panos if x.s < 0.625)
     for angulo in (0.0, math.pi / 2, math.pi, 3 * math.pi / 2):
         coef = c.ce(angulo)

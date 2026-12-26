@@ -40,12 +40,6 @@ def test_altura_ate_a_ponta_do_beiral(monkeypatch):
     """Beiral de 1 m a 17,5 %: a ponta fica 0,175 m abaixo da terça de borda."""
     _p, e = galpao(monkeypatch, 5.0, beiral=1.0)
     assert vcb.coberturas(e)[0][0].h == pytest.approx(4.825)
-    # uma água não muda: a terça mais baixa
-    _p, e = galpao(monkeypatch, 5.0, beiral=1.0, cotas_z=lambda y: 5.0 + 0.175 * y)
-    for b in e.barras_metalicas:
-        if b.fim[1] > 10.0:
-            b.fim = (b.fim[0], b.fim[1], 5.0 + 0.175 * b.fim[1])       # a ponta alta sobe
-    assert vcb.coberturas(e)[0][0].h == pytest.approx(5.0)
 
 
 @pytest.mark.parametrize("h_b, theta, esperado", [
@@ -59,10 +53,6 @@ def test_cpe_medio_de_cada_zona(h_b, theta, esperado):
     assert vc.cpe_medio(vc.DUAS_AGUAS, theta, h_b) == pytest.approx(min(v for v in esperado if v is not None))
 
 
-def test_uma_agua_segue_com_o_mais_nocivo_da_tabela_8():
-    assert vc.cpes_locais(vc.UMA_AGUA, 10, 0.5) == pytest.approx((-2.0, -2.0, -2.0, None))
-
-
 def test_zonas_ao_longo_da_terca_do_beiral(monkeypatch):
     """h = 7 m (h/b = 0,7), θ = 9,93°, a = 20 m: x = 5 m e y = 1,5 m. Vento a 270°, terça a sotavento (Ce −0,6): até 5 m de cada oitão,
     −2,0; no meio, −1,5."""
@@ -73,7 +63,7 @@ def test_zonas_ao_longo_da_terca_do_beiral(monkeypatch):
     assert [a for a, *_ in zonas] == pytest.approx([0, 1.5, 5, 15, 18.5]) and [b for _a, b, _d in zonas] == pytest.approx([1.5, 5, 15, 18.5, 20])
     assert [d for *_t, d in zonas] == pytest.approx([-1.4, -1.4, -0.9, -1.4, -1.4])
     texto = vcb.quadro(e)[0][1][-1][1]
-    assert "-2,00 junto aos oitões, -2,00 nos beirais até 5,0 m do oitão, -1,50 no resto deles e -1,20 na cumeeira" in texto
+    assert "Oitões: -2,00; nos beirais: -2,00 até 5,0 m do oitão, -1,50 no resto; cumeeira: -1,20" in texto
 
 
 # --- o que a revisão apontou: beirais, águas desiguais e cumeeira na menor dimensão -----------------------------------
@@ -130,7 +120,7 @@ def test_cumeeira_na_menor_dimensao_sem_alivio_no_beiral(monkeypatch):
             x.fim = (5.0, *x.fim[1:])
     (c,), _ = vcb.coberturas(e)
     assert c.t1 - c.t0 == pytest.approx(5.0) and c.a == pytest.approx(10.0)
-    oitao, perto, longe, _alto = c.locais(c.theta)
+    oitao, perto, longe, _alto = c.locais(1.0)
     assert oitao == perto == longe
 
 

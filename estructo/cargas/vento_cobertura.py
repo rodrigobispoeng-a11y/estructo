@@ -15,10 +15,14 @@ _ALTO = {0: (-0.8, -0.6, -0.9, -0.7), 5: (-0.8, -0.6, -0.8, -0.8), 10: (-0.8, -0
          60: (0.5, -0.5, -0.8, -0.7)}
 TABELA_7 = ((0.5, _BAIXO), (1.5, _MEDIO), (6.0, _ALTO))             # h/b até
 
-# θ → vento vindo do lado alto (metade alta, metade baixa); vento vindo do lado baixo (alta, baixa); ao longo: até b/2 e depois; cpe médio
-TABELA_8 = {5: (-1.0, -0.5, -0.5, -1.0, -1.0, -0.5, -2.0), 10: (-1.0, -0.5, -0.4, -1.0, -1.0, -0.5, -2.0),
-            15: (-0.9, -0.5, -0.3, -1.0, -1.0, -0.5, -2.0), 20: (-0.8, -0.5, -0.2, -1.0, -0.9, -0.5, -2.0),
-            25: (-0.7, -0.5, -0.1, -0.9, -0.8, -0.5, -2.0), 30: (-0.5, -0.5, 0.0, -0.6, -0.8, -0.5, -2.0)}
+# θ → vento vindo do lado alto (metade alta, metade baixa); vento vindo do lado baixo (alta, baixa); ao longo: até b/2 e depois
+TABELA_8 = {5: (-1.0, -0.5, -0.5, -1.0, -1.0, -0.5), 10: (-1.0, -0.5, -0.4, -1.0, -1.0, -0.5), 15: (-0.9, -0.5, -0.3, -1.0, -1.0, -0.5),
+            20: (-0.8, -0.5, -0.2, -1.0, -0.9, -0.5), 25: (-0.7, -0.5, -0.1, -0.9, -0.8, -0.5), 30: (-0.5, -0.5, 0.0, -0.6, -0.8, -0.5)}
+# θ → cpe médio da uma água: beiral alto até b do oitão (H1) e no meio (H2); beiral baixo, idem (L1 e L2). Junto aos oitões (He e Le), um valor só.
+# A linha de 0° é a da Tabela 7 (nota 2)
+LOCAIS_8 = {0: (-2.0, -2.0, -2.0, -2.0), 5: (-2.0, -1.5, -2.0, -1.5), 10: (-2.0, -1.5, -2.0, -1.5), 15: (-1.8, -0.9, -1.8, -1.4), 20: (-1.8, -0.8, -1.8, -1.4),
+            25: (-1.8, -0.7, -0.9, -0.9), 30: (-1.8, -0.5, -0.5, -0.5)}
+OITAO_8 = -2.0
 # θ → (metade alta, metade baixa) com o vento a 45° pelo lado alto; idem pelo lado baixo
 TABELA_8_A_45 = {5: (-1.0, -0.9, -0.9, -1.0), 10: (-1.0, -0.8, -0.8, -1.0), 15: (-1.0, -0.7, -0.6, -1.0), 20: (-1.0, -0.6, -0.5, -1.0),
                  25: (-1.0, -0.6, -0.3, -0.9), 30: (-1.0, -0.6, -0.1, -0.6)}
@@ -55,7 +59,7 @@ class ForaDaTabela(ValueError):
 def _linha(tabela: dict, theta: float) -> tuple:
     if theta > max(tabela) + 0.01:
         raise ForaDaTabela(f"inclinação de {theta:.1f}° acima dos {max(tabela)}° da tabela".replace(".", ","))
-    theta = min(max(theta, min(tabela)), max(tabela))         # uma água abaixo de 5°: a linha de 5°, mais nociva que a de 0° da Tabela 7
+    theta = min(max(theta, min(tabela)), max(tabela))
     antes, depois = max(t for t in tabela if t <= theta), min(t for t in tabela if t >= theta)
     if antes == depois:
         return tabela[antes]
@@ -67,7 +71,13 @@ def _da_forma(forma: str, theta: float, h_b: float) -> tuple:
     if forma == UMA_AGUA:
         if h_b >= 2.0:
             raise ForaDaTabela("altura de duas vezes ou mais o menor lado, fora da tabela de uma água")
-        return _linha(TABELA_8, theta)
+        v = _linha(TABELA_8, theta)
+        if theta >= 5.0:
+            return v
+        # abaixo de 5°, a mais nociva entre a linha de 5° e a interpolação até o 0° da Tabela 7 (nota 2)
+        barlavento, sotavento, perto, longe = _da_forma(DUAS_AGUAS, 0.0, h_b)
+        k = max(theta, 0.0) / 5.0
+        return tuple(min(y, x + k * (y - x)) for x, y in zip((barlavento, sotavento, sotavento, barlavento, perto, longe), v))
     tabela = next((t for ate, t in TABELA_7 if h_b <= ate), None)
     if tabela is None:
         raise ForaDaTabela("altura acima de seis vezes o menor lado")
@@ -125,13 +135,13 @@ def _sem_vazias(tabela: dict) -> dict:
 _LOCAIS = tuple((ate, _sem_vazias(t)) for ate, t in LOCAIS_7)
 
 
-def cpes_locais(forma: str, theta: float, h_b: float) -> tuple[float, float, float, float | None]:
+def cpes_locais(forma: str, theta: float, h_b: float, lado_alto: bool = False) -> tuple[float, float, float, float | None]:
     """cpe médio (junto aos oitões, nos beirais até x do oitão, nos beirais no meio, junto à cumeeira), só para telhas, fixações e terças.
-    None na cumeeira: telhado que não a tem. Uma água: o mais nocivo da Tabela 8 em toda a borda."""
-    if forma == UMA_AGUA:
-        v = _da_forma(forma, theta, h_b)[-1]
-        return v, v, v, None
+    None na cumeeira: telhado que não a tem. Na uma água, os beirais são os do lado alto ou os do baixo, e x é a dimensão b."""
     _da_forma(forma, theta, h_b)                                # os limites são os mesmos
+    if forma == UMA_AGUA:
+        h1, h2, l1, l2 = _linha(LOCAIS_8, theta)
+        return (OITAO_8, h1, h2, None) if lado_alto else (OITAO_8, l1, l2, None)
     v = _linha(next(t for ate, t in _LOCAIS if h_b <= ate), theta)
     return (*v[:3], v[3] if theta >= SEM_CUMEEIRA else None)
 
@@ -149,10 +159,11 @@ def _entre(tabela: dict, x: float) -> tuple[float, ...]:
     return tuple(p + k * (q - p) for p, q in zip(tabela[antes], tabela[depois]))
 
 
-def arco_transversal(f_l2: float, h_l2: float) -> tuple[float, ...]:
+def arco_transversal(f_l2: float, h_l2: float, h_b: float | None = None) -> tuple[float, ...]:
     """cpe das seis partes iguais do arco, de barlavento a sotavento, com o vento perpendicular à geratriz. Linear em f/ℓ2 e em h/ℓ2.
 
-    Arco mais abatido que 1/10, sem linha na tabela: em cada parte, a maior sucção entre a linha de 1/10 e o telhado plano da Tabela 7."""
+    Arco mais abatido que 1/10, sem linha na tabela: em cada parte, a maior sucção entre a linha de 1/10 e o telhado plano da Tabela 7,
+    lido com `h_b`, a altura ÷ o menor lado da planta, quando não é h/ℓ2."""
     menor, maior = min(TABELA_15), max(TABELA_15)
     if f_l2 > maior + FOLGA:
         raise ForaDaTabela("flecha do arco acima de 1/5 do vão")
@@ -162,6 +173,6 @@ def arco_transversal(f_l2: float, h_l2: float) -> tuple[float, ...]:
     ce = _entre(TABELA_15[maior], h_l2) if k == 1.0 else tuple(
         p + k * (q - p) for p, q in zip(_entre(TABELA_15[menor], h_l2), _entre(TABELA_15[maior], h_l2)))
     if f_l2 < menor - FOLGA:
-        plano = _da_forma(DUAS_AGUAS, 0.0, h_l2)
+        plano = _da_forma(DUAS_AGUAS, 0.0, h_l2 if h_b is None else h_b)
         ce = tuple(min(c, plano[0 if n < 3 else 1]) for n, c in enumerate(ce))
     return ce

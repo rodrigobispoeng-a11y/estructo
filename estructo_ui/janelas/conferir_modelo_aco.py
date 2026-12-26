@@ -36,6 +36,7 @@ class JanelaConferirModelo(QDialog):
         self.resize(740, 440)
         self.edificio, self.executor, self.selecao = edificio, executor, selecao
         self.casos: list[cma.Caso] = []
+        self.nao_fecham: tuple[str, ...] = ()
         coluna = QVBoxLayout(self)
         coluna.setSpacing(8)
         topo = QHBoxLayout()
@@ -98,7 +99,7 @@ class JanelaConferirModelo(QDialog):
             if not ids:
                 self.resumo.setText("Escolha as peças no modelo, ou desmarque «Só as peças escolhidas».")
                 return False
-        self.casos = em_segundo_plano.executar(lambda: cma.conferir(self.edificio, ids), "Conferindo as peças de aço...", self, "Conferir modelo")
+        self.casos, self.nao_fecham = em_segundo_plano.executar(lambda: cma.conferir_tudo(self.edificio, ids), "Conferindo as peças de aço...", self, "Conferir modelo")
         self.velho.hide()
         self._listar()
         return True
@@ -153,7 +154,8 @@ class JanelaConferirModelo(QDialog):
         ignorados = sum(bool(c.ignorado) for c in self.casos)
         n = len(self.casos) - ignorados
         texto = "Nenhum caso achado." if not n else "1 caso para ver." if n == 1 else f"{n} casos para ver."
-        self.resumo.setText(texto + (f" {ignorados} ignorado{'s' if ignorados > 1 else ''}." if ignorados else ""))
+        self.resumo.setText(texto + (f" {ignorados} ignorado{'s' if ignorados > 1 else ''}." if ignorados else "")
+                            + (f" Fora da conferência, por terem o sólido aberto: {_resumo(self.nao_fecham)}." if self.nao_fecham else ""))
 
     def _mostrar(self, item) -> None:
         if item is None:

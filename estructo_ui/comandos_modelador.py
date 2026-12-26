@@ -1244,7 +1244,8 @@ class ComandosModelador:
                                  "(Dimensionar) e compare de novo")
             esforcos, relger, avisos = cv.ler_planta(pasta, planta)
             tev, av_tev = cv.ler_tev_planta(pasta, planta)
-            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev)
+            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev,
+                                                modelo_vi=e.modelo_estrutural == "VI")
             return comps, avisos + av_tev + mais
 
         def comparar_pilares(pasta):

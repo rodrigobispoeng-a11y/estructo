@@ -19,8 +19,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from estructo.tekla.pedido_ia import nome_do_modelo
 from estructo_ui.janelas.em_segundo_plano import executar
 
+VERMELHO = "#C62828"                       # o do pedido da IA na janela Emitir
 EXPLICA = {
     "importar": "O modelo aberto no Tekla vira uma obra nova no Estructo: níveis, eixos, pilares, vigas, lajes e barras de aço. "
                 "O modelo do Tekla não muda.",
@@ -28,10 +30,6 @@ EXPLICA = {
                  "critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista e escolhe o que apagar. O modelo do Tekla não muda.",
     "enviar": "O edifício entra no modelo aberto no Tekla com peças nativas. As que já foram enviadas antes são atualizadas, sem duplicar.",
 }
-
-
-def nome_do_modelo(estado: dict) -> str:
-    return str(estado.get("modelo") or "").removesuffix(".db1")
 
 
 class DialogoTekla(QDialog):
@@ -91,6 +89,22 @@ class DialogoTekla(QDialog):
         self.botoes.rejected.connect(self.reject)
         coluna.addWidget(self.botoes)
         self._liberar()
+
+    def pedido_da_ia(self, ia) -> None:
+        """TK.6: o que a IA pediu já vem marcado, com um aviso no topo. O Enter cancela: a janela pode aparecer no meio de uma digitação."""
+        self.nome.setText(ia.nome)
+        self.substituir.setChecked(ia.substituir)
+        self.apagar.setChecked(ia.apagar)
+        self.armaduras.setChecked(ia.armaduras and self.armaduras.isEnabled())
+        aviso = self._texto(f"Pedido da IA ({ia.cliente}): confira o modelo e as opções. Nada acontece sem o seu «{self.concluir.text()}».")
+        aviso.setObjectName("pedidoIA")
+        aviso.setStyleSheet(f"color: {VERMELHO}; font-weight: bold;")
+        self.layout().insertWidget(0, aviso)
+        cancelar = self.botoes.button(QDialogButtonBox.StandardButton.Cancel)
+        self.concluir.setAutoDefault(False)
+        self.concluir.setDefault(False)
+        cancelar.setDefault(True)
+        cancelar.setFocus()
 
     @staticmethod
     def _texto(texto: str) -> QLabel:

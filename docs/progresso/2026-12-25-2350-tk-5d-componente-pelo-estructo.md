@@ -13,6 +13,11 @@ topo calculados à mão.
 mudança de até 3 mm perdida sem aviso e aceita na conferência, topo da viga inclinada na chapa simples e aviso falso com parâmetros automáticos. Seis corrigidos com teste
 e os roteiros da revisão repetidos; o do componente explodido ficou na D-3335. Não houve segunda rodada.
 
+**Conferido no Tekla 2025** (25/12, commit 9e3b572de, `tools/bench/tekla_componentes_daqui.py`): chapa de topo (144), chapa simples (146), placa de base (1042) e enrijecedores
+(1003). As 12 mudanças feitas no Estructo chegaram certas ao componente, sem peça dobrada, e a comparação seguinte não achou diferença. Nos cinco componentes, com a emenda (77), o
+apagado lá foi oferecido aqui como a ligação inteira. O modelo ficou com as mesmas peças e não foi salvo. A espessura das talas da alma da emenda entrou depois, pela sonda
+dessa rodada (`tpl1`), e só tem o teste simulado.
+
 **Pendências**
-- Conferir os atributos no Tekla com `tools/bench/tekla_componentes_daqui.py`; o roteiro já rodou contra o Tekla de mentira.
-- Emenda, viga soldada, chapa de nó e perna da solda não vão por atributo.
+- Talas das mesas, viga soldada, chapa de nó e perna da solda não vão por atributo.
+- Viga inclinada com componente ainda não foi vista no Tekla.

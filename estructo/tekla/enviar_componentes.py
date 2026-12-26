@@ -107,6 +107,10 @@ def _placa_da_base(v, _c) -> dict:
             "lbd": _texto(y)}
 
 
+def _talas_da_alma(v, _c) -> dict:
+    return {"tpl1": float(v["t_alma"])}
+
+
 def _dos_dois_lados(v, _c) -> dict:
     return {"tpl1": float(v["espessura"]), "tpl2": float(v["espessura"])}
 
@@ -125,6 +129,7 @@ GRUPOS: dict[str, tuple[tuple[tuple[str, ...], Callable], ...]] = {
                  (("largura", "colunas", "passo_colunas", "borda_h"), _colunas_da_simples)),
     lm.BASE: ((("espessura",), _espessura), (("aco",), _aco), (("diametro",), _chumbador),
               (("largura", "comprimento", "borda", "na_largura", "no_comprimento", "passo_x", "passo_y"), _placa_da_base)),
+    lm.TALAS: ((("t_alma",), _talas_da_alma),),              # as das mesas têm um atributo por mesa, e só o da de cima se conhece
     lm.ENRIJECEDORES: ((("espessura",), _dos_dois_lados), (("aco",), _aco_dos_dois_lados)),
 }
 

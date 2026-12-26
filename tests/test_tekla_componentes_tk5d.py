@@ -35,7 +35,7 @@ def refazer(tipo, v, a, h_viga):
     """Os parâmetros da ligação que têm a forma do componente com estes atributos."""
     n = dict(v)
     if "tpl1" in a:
-        n["espessura"] = a["tpl1"]
+        n["t_alma" if tipo == lgm.TALAS else "espessura"] = a["tpl1"]
     if "mat" in a:
         n["aco"] = ACOS[a["mat"]]
     if "diameter" in a:
@@ -118,6 +118,7 @@ CASOS = ((lgm.TOPO, ("v1", "p1"), {"espessura": 25.0}),
          (lgm.TOPO, ("v1", "p1"), {"aco": "ASTM A572 Gr. 50"}),
          (lgm.BASE, ("p1",), {"espessura": 31.5, "largura": 520.0, "comprimento": 400.0}),
          (lgm.BASE, ("p1",), {"passo_x": 300.0, "borda": 40.0, "largura": 440.0}),
+         (lgm.TALAS, ("v2",), {"t_alma": 16.0}),
          (lgm.ENRIJECEDORES, ("v1",), {"espessura": 12.5}))
 
 

@@ -90,8 +90,11 @@ conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguint
 - `componente.guid` é o do componente. O registro do edifício liga esse GUID à ligação e guarda os parâmetros lidos (TK.5c); as peças dele podem mudar de GUID.
 - `PonteTekla componentes` muda atributos de um componente (`SetAttribute`, `Modify`) e devolve os que ele tinha (TK.5d). O tipo conta: inteiro, medida e texto se
   guardam à parte. O atributo em branco é o menor inteiro (−2147483648) ou o texto vazio.
-- Atributos usados, por conferir no Tekla (D-3335): `tpl1` espessura, `mat` aço, `diameter` e `screwdin` parafuso, `nb`/`lbd` linhas e espaçamentos ("80 100"), `nw`/`lwd`
+- Atributos conferidos no Tekla 2025, nos componentes 144, 146, 1042 e 1003 (D-3335): `tpl1` espessura, `mat` aço, `diameter` e `screwdin` parafuso, `nb`/`lbd` linhas e espaçamentos ("80 100"), `nw`/`lwd`
   colunas, `rb1`/`rb2`/`rw1`/`rw2` bordas, `lba` com `lbtyp` 1 do topo da viga ao primeiro parafuso, `lwa` com `lwtyp` 2 do meio, `bpl1`/`hpl1` lados da placa de base.
+  `lba` cresce para baixo; negativo é acima do topo. No 1003, `tpl1` e `tpl2` são os dois lados. No 77, `tpl1` são as talas da alma, `tpl2` a de fora da mesa de cima e `tpl6` as
+  de dentro dela; `tpl4` e `tpl5` põem calços.
+- Soldas (`w1_size`…): no 146, `w5_size` é a da chapa no apoio, só um dos lados; no 1042, `w1_size` são todas; no 1003, `w1` a `w3`, duas a duas. O Tekla às vezes troca a ordem das peças ao refazer.
 - A leitura traz `componentes`, os GUIDs de todos eles, para separar o apagado do que ficou sem peças.
 - A chapa lançada como `Beam` tem em `HEIGHT` o menor lado, que pode ser o comprimento: a largura é a do perfil (`CH12*500`).
 - `tools/bench/tekla_componentes_daqui.py` muda um atributo por vez, anota o que cada um move e depois envia mudanças feitas no Estructo (TK.5d).

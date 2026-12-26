@@ -176,6 +176,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Pronto; ok visual de 26/12/2026
 - [x] AS.2c Nomes dos nós, das bases e das torres conferidos com IFC de obra, e aviso do detalhe típico quando só a espessura de uma chapa muda (D-3495 e
   D-3496). Pronto; ok visual de 26/12/2026
+- [x] AS.2d IFC revisado atualiza o edifício: as peças que continuam ficam com a marca, os nomes, os desenhos e as cargas; a janela mostra o que mudou (D-3970 a
+  D-3973). Pronto; ok visual de 26/12/2026
 
 **H. Segunda entrega**
 
@@ -199,8 +201,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Cholesky em frentes, os dois lados do colapso ao mesmo tempo)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
-- [ ] AS.1c Conferir o modelo de aço: parafusos lidos de IFC; furo da laje em volta do pilar de aço, para poder comparar os dois;
-  a pergunta da emissão dizer quais peças ficaram fora da conferência
+- [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão
+- [x] AS.1d Furo da laje em volta do pilar de aço: não se abre, a laje fica encostada no perfil (D-3484, decisão de 26/12/2026)
+- [ ] AS.1e Conferir o modelo de aço: chumbadores lidos de IFC e parafuso do modelo que prende chapa lida de um arquivo
 - [x] MET.20q Barras emendadas em linha: flexão e flecha pela linha inteira (D-3508)
 - [x] MET.20s Flecha da barra que passa por cima dos pilares, vão a vão, com o balanço dos dois lados (D-3731)
 - [x] MET.20t Flecha entre os apoios certos: peças soltas no meio do vão, barra por cima de outras vigas e linha que troca de função (D-3731)
@@ -228,6 +231,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   enrijecedores, parafusos e soldas); aviso na Central enquanto o do 3D não tiver cálculo aceito (D-3693). Pronto com ok visual
 - [x] AS.4j [validação] Emenda, chapa de topo, viga soldada e chapa simples no I de altura variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
   projeto» (D-3694 a D-3696). Pronto com ok visual
-- [ ] AS.4k Joelho com viga dos dois lados do pilar (D-3693)
+- [x] AS.4k [validação] Joelho com viga dos dois lados do pilar, de altura constante ou variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
+  projeto» (D-3697). Pronto com ok visual
 - [x] AS.4l [validação] Base do pilar de altura variável calculada a partir das «Ligações do projeto»: seção do pé, esforços do pórtico e ida ao 3D (D-3960)
+- [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
+  barra só (D-3737)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

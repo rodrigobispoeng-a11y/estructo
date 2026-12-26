@@ -341,7 +341,15 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("graute", "Graute", 25.0, "comprimento_armadura", minimo=0.0, maximo=100.0, casas=0, grupo="Pé"),
         Parametro("chumbador", "Chumbadores", '3/4"', opcoes=('1/2"', '5/8"', '3/4"'), grupo="Pé"),
         Parametro("fck", "fck do piso", 25.0, "resistencia", minimo=20.0, maximo=90.0, casas=0, grupo="Pé"),
-        Parametro("topo", "Topo do poste", PRESO, opcoes=(PRESO, LIVRE), grupo="Verificação", ajuda="Preso: a chegada se fixa no piso de cima e segura o poste de lado; a Central diz a força. "
+        Parametro("h_topo", "Altura da chapa da frente", 200.0, "comprimento_armadura", minimo=120.0, maximo=400.0, casas=0, grupo="Piso de cima", se=(("topo", (PRESO,)),),
+                  ajuda="A chapa reta da chegada, de frente para a viga do piso de cima."),
+        Parametro("t_topo", "Espessura dela", 12.5, "comprimento_armadura", minimo=8.0, maximo=31.5, casas=2, grupo="Piso de cima", se=(("topo", (PRESO,)),),
+                  ajuda="Vale também para as chapas que a ligam na alma da viga de aço."),
+        Parametro("h_chegada", "Altura das nervuras da chegada", 140.0, "comprimento_armadura", minimo=60.0, maximo=250.0, casas=0, grupo="Piso de cima", se=(("topo", (PRESO,)),),
+                  ajuda="Com a chegada ligada na viga. Não passam da chapa da frente nem descem até o degrau de baixo."),
+        Parametro("parafuso_topo", "Parafusos na viga de aço", '5/8"', opcoes=('1/2"', '5/8"', '3/4"', '7/8"'), grupo="Piso de cima", se=(("topo", (PRESO,)),)),
+        Parametro("chumbador_topo", "Chumbadores no concreto", '1/2"', opcoes=('1/2"', '5/8"', '3/4"'), grupo="Piso de cima", se=(("topo", (PRESO,)),)),
+        Parametro("topo", "Topo do poste", PRESO, opcoes=(PRESO, LIVRE), grupo="Verificação", ajuda="Preso: a chegada se fixa na viga do piso de cima que estiver de frente para ela e segura o poste. "
                   "Livre: o pé leva tudo."),
         Parametro("permanente", "Além do peso próprio", 0.0, "pressao", grupo="Verificação", minimo=0.0, maximo=50.0, casas=3),
         Parametro("variavel", "Sobrecarga", 3.0, "pressao", grupo="Verificação", minimo=0.0, maximo=50.0, casas=3,
@@ -926,7 +934,10 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
             return mm.escada_marinheiro(conjunto, v, edificio)
         if conjunto.tipo == HELICOIDAL:
             from estructo.modelo import macros_helicoidal as mh
-            return mh.escada_helicoidal(conjunto, v)
+            if edificio is not None:
+                edificio = copy.copy(edificio)
+                edificio.barras_metalicas = list(barras)
+            return mh.escada_helicoidal(conjunto, v, edificio)
         saida = {TESOURA: _tesoura, PILAR: _pilar, VERTICAL: _vertical}[conjunto.tipo](conjunto, v)
     if not saida:
         raise ConjuntoInvalido("nenhuma barra com estes parâmetros")

@@ -17,7 +17,7 @@ def pesos(edificio) -> dict[str, float]:
     vigas = {v.id: v for p in edificio.pavimentos for v in p.vigas}
     saida: dict[str, float] = {}
     for c in conjuntos:
-        total = _peso_da_macro(c, barras, chapas)
+        total = peso_da_macro(c, barras, chapas)
         if c.tipo == MARINHEIRO:
             apoios = Counter(_fixacoes(c, edificio))
         else:
@@ -40,7 +40,7 @@ def _fixacoes(c, edificio) -> list[str]:
         return []
 
 
-def _peso_da_macro(c, barras: dict, chapas: dict) -> float:
+def peso_da_macro(c, barras: dict, chapas: dict) -> float:
     from estructo.aco.materiais import PESO_ESPECIFICO
     from estructo.aco.secoes import secao
     from estructo.modelo.macros_escada import peso
@@ -58,11 +58,11 @@ def nos_lances(edificio, pilar, total: float) -> dict[tuple[str, int], float]:
 
 
 def em_parede(edificio) -> list[tuple[object, float]]:
-    """[(macro, kN)] das escadas marinheiro presas numa parede e das helicoidais, que descem no piso: o peso fica fora do pórtico."""
-    from estructo.modelo.conjuntos_metalicos import HELICOIDAL, MARINHEIRO
-    macros = [c for c in edificio.conjuntos_metalicos if c.tipo in (MARINHEIRO, HELICOIDAL) and not c.base]
+    """[(macro, kN)] das escadas marinheiro presas numa parede: o peso fica fora do pórtico."""
+    from estructo.modelo.conjuntos_metalicos import MARINHEIRO
+    macros = [c for c in edificio.conjuntos_metalicos if c.tipo == MARINHEIRO and not c.base]
     barras, chapas = {b.id: b for b in edificio.barras_metalicas}, {c.id: c for c in edificio.chapas_metalicas}
-    return [(c, _peso_da_macro(c, barras, chapas)) for c in macros]
+    return [(c, peso_da_macro(c, barras, chapas)) for c in macros]
 
 
 def _apoios(c, edificio, barras: dict, vigas: dict) -> dict[str, float]:
@@ -87,7 +87,7 @@ def soltos(edificio) -> list:
         return []
     barras, vigas = {b.id: b for b in edificio.barras_metalicas}, {v.id: v for p in edificio.pavimentos for v in p.vigas}
     meus = {i for c in edificio.conjuntos_metalicos if c.tipo == GUARDA_CORPO and _apoios(c, edificio, barras, vigas) for i in c.barras.values()}
-    meus |= {i for c in edificio.conjuntos_metalicos if c.tipo in (MARINHEIRO, HELICOIDAL) and (not c.base or _fixacoes(c, edificio)) for i in c.barras.values()}
+    meus |= {i for c in edificio.conjuntos_metalicos if c.tipo == HELICOIDAL or c.tipo == MARINHEIRO and (not c.base or _fixacoes(c, edificio)) for i in c.barras.values()}
     return [b for b in edificio.barras_metalicas if b.funcao in bm.FORA_DO_PORTICO and b.id not in meus]
 
 

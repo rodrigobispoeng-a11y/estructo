@@ -188,8 +188,8 @@ def test_fora_do_portico_com_aviso_do_peso():
     barras, chapas = _das(e, c), _pecas(e, c).values()
     # área × comprimento de cada tubo e contorno × espessura de cada chapa, a 77 kN/m³
     total = 77.0 * (sum(secao(b.perfil).area * b.comprimento for b in barras.values()) + sum(x.area * x.espessura / 1000 for x in chapas))
-    assert [(x.id, pytest.approx(q)) for x, q in gcs.em_parede(e)] == [(c.id, pytest.approx(total))]
-    assert gcs.pesos(e) == {} and gcs.soltos(e) == []
+    assert gcs.peso_da_macro(c, {b.id: b for b in barras.values()}, {x.id: x for x in chapas}) == pytest.approx(total)
+    assert gcs.em_parede(e) == [] and gcs.pesos(e) == {} and gcs.soltos(e) == []
     snap = _snap(p, e)
     assert not [x for x in snap.barras if x.origem and x.origem[0].elemento_id in c.barras.values()]
 
@@ -245,7 +245,7 @@ def test_peso_do_modelo_perto_do_das_pecas():
     """O modelo de barras pesa o mesmo que as peças, a menos dos encontros, em que ele vai de eixo a eixo."""
     _p, e = _galpao(2)
     x = _resolvida(e)
-    (_c, q), = gcs.em_parede(e)
+    q = gcs.peso_da_macro(e.conjuntos_metalicos[0], {b.id: b for b in e.barras_metalicas}, {x.id: x for x in e.chapas_metalicas})
     assert sum(x.m.peso.values()) == pytest.approx(q, rel=0.04)
 
 

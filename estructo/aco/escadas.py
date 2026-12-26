@@ -353,7 +353,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
             continue
         if c.tipo == cj.HELICOIDAL:                          # AS.10b
             from estructo.aco import helicoidal
-            saida += helicoidal.verificar(c, chapas, barras, aco_do_perfil, v_, faltas)
+            saida += helicoidal.verificar(c, chapas, barras, aco_do_perfil, v_, faltas, edificio)
             continue
         if c.tipo == cj.ESCADA:
             feito = _do_degrau(c, chapas, pecas, barras, v_, aco_do_perfil, faltas)

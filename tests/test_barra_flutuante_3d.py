@@ -9,8 +9,8 @@ from estructo_ui.vista3d.widget import Vista3D
 from tools.exemplo_3d import edificio_exemplo
 
 # pedido de 11/11/2026 19h20: só ferramentas da vista 3D (as edições do modelo saíram da barra)
-ESPERADOS = ("vista", "visibilidade", "corte", "medir", "enquadrar")
-GRUPOS = ("vista", "visibilidade", "corte", "medir")     # pedido de 11/11/2026: um botão por grupo, com a lista
+ESPERADOS = ("vista", "visibilidade", "exibicao", "corte", "medir", "enquadrar")
+GRUPOS = ("vista", "visibilidade", "exibicao", "corte", "medir")     # pedido de 11/11/2026: um botão por grupo, com a lista
 
 
 def _acao(vista, grupo, texto):

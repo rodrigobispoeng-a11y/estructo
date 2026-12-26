@@ -21,7 +21,7 @@ from functools import cache
 
 from estructo.aco.parede_fina import principais, propriedades_linha_media
 from estructo.modelo import perfis_metalicos as pf
-from estructo.modelo.perfis_metalicos import Perfil
+from estructo.modelo.perfis_metalicos import Perfil, raio_de_concordancia
 
 C_FILETE = (10 - 3 * math.pi) / (12 - 3 * math.pi)      # centroide do raio de concordância, a partir do canto (× r)
 A_FILETE = 1 - math.pi / 4                              # área do raio de concordância (× r²)
@@ -263,12 +263,6 @@ def secao_dobrada(h: float, b: float, t: float, enrijecedor: float = 0.0) -> Sec
 def _dividir(a, b, n: int):
     pontos = [(a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n) for k in range(n + 1)]
     return itertools.pairwise(pontos)
-
-
-def raio_de_concordancia(p: Perfil) -> float:
-    """Raio (m) entre a alma e a mesa do W e do HP, tirado da área publicada."""
-    falta = p.area * 1e-4 - (2 * p.b * p.tf + (p.h - 2 * p.tf) * p.tw) * 1e-6
-    return math.sqrt(max(falta, 0.0) / (4 * A_FILETE))
 
 
 def de_perfil(p: Perfil) -> SecaoAco:

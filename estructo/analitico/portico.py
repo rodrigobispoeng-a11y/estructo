@@ -2686,8 +2686,9 @@ class _Gerador:
         for lance in pilar.lances if pilar is not None else ():
             caixa = caixa_do_pilar(pilar, lance)
             # o lance deste apoio, pelos lados e pelo giro (o pilar inclinado desloca o contorno)
-            if len(caixa) == 4 and all(math.dist([a - b for a, b in zip(p, caixa[0])], [a - b for a, b in zip(q, est.poligono[0])]) <= 1e-3
-                                       for p, q in zip(caixa, est.poligono)):
+            if len(caixa) == 4 and all(
+                    math.dist([a - b for a, b in zip(p, caixa[0])], [a - b for a, b in zip(q, est.poligono[0])]) <= 1e-3
+                    for p, q in zip(caixa, est.poligono)):
                 return float(lance.b), float(lance.h)
         return None
 

@@ -114,10 +114,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20l Placa de base e chumbadores na prancha da sapata e do bloco sob pilar metálico (D-3552)
 - [x] MET.20m Aviso na Central e na prancha do chumbador que bate na armadura da sapata ou do bloco; a armadura não muda (D-3553)
 - [x] MET.20n Bases vizinhas na mesma fundação: cone, borda e pressão repartidos no meio (D-3554)
-- [ ] MET.20o Placa de base do pilar treliçado, do perfil U e da cantoneira
+- [x] MET.20o Placa de base do pilar treliçado, do perfil U e da cantoneira, com a força das barras que chegam ao pé (D-3555)
 - [ ] MET.20p Placa de base e chumbadores na sapata detalhada com a viga alavanca
 - [ ] MET.20q Chumbador contra a armadura da estaca que sobe no bloco
-- [ ] MET.20r Força do contraventamento, pela chapa de nó, na placa de base e nos chumbadores; chapa de nó com seis chumbadores ou mais
+- [ ] MET.20r Flexão da placa de base pela chapa de nó do contraventamento; chapa de nó com seis chumbadores ou mais
 - [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)

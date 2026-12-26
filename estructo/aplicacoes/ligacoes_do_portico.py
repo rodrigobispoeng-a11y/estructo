@@ -26,11 +26,12 @@ from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo.conjuntos_metalicos import prumos_da_fundacao
+from estructo.modelo.conjuntos_metalicos import banzos_na_fundacao, prumos_da_fundacao
 from estructo.modelo.elementos import APOIOS_PILAR
 
 GAMA = 1.10                      # γa1 da NBR 8800, só para medir o esforço em relação ao perfil
 TORTA = 0.02                     # tangente: a viga mais inclinada que isto não é a da calculadora
+NO_PE = 0.02                     # m, da ponta da barra ao pé do pilar
 PERTO = 0.02                     # m, entre os eixos das duas vigas opostas, ao longo da viga que as apoia
 MESMO_NIVEL = 0.005              # m, entre as vigas dos dois lados do pilar que recebem o mesmo detalhe e a mesma conta
 MESMO_PAINEL = 0.75              # m, entre as que dividem o painel da alma dele, em qualquer altura
@@ -46,12 +47,13 @@ TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.ALMA: (lt.
 @dataclass(frozen=True)
 class Ponta:
     """Uma ocorrência da ligação: onde fica e os eixos de N, Vy e Vz na calculadora, com X do apoio para dentro da peça. `peca` é a que traz o
-    esforço."""
+    esforço. `outras`: as barras que chegam ao mesmo pé, como a diagonal do pilar treliçado e o contraventamento, cuja força também passa pela base."""
     peca: str
     o: tuple
     X: tuple
     Y: tuple
     Z: tuple
+    outras: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -77,7 +79,7 @@ def lugares(edificio) -> list[Lugar]:
     saida: list[Lugar] = []
     if not todas:
         return saida
-    prumos = {i for q in prumos_da_fundacao(edificio) for i in [q.id]}        # a barra «Pilar» e o montante também têm base
+    prumos = {q.id for q in prumos_da_fundacao(edificio)} | set(banzos_na_fundacao(edificio))         # a barra «Pilar», o montante e o banzo também têm base
     with gl.muitas(edificio, gl.MUITAS + 1):
         lidas = gl._LIDAS.por_id  # noqa: SLF001
         ids = [i for i in todas if lidas.get(i)]
@@ -127,12 +129,28 @@ def _de_i(nome: str) -> bool:
     return pf.perfil(nome).forma == "I"
 
 
+def _chegam_ao_pe(edificio, i: str, pe) -> tuple[str, ...]:
+    """As barras de aço que terminam no pé da peça `i` ou passam por ele."""
+    barras = [b for b in edificio.barras_metalicas if b.id != i]
+    if not barras:
+        return ()
+    p = np.array([(b.inicio, b.fim) for b in barras], float) - np.asarray(pe, float)
+    d = p[:, 1] - p[:, 0]
+    t = np.clip(-(p[:, 0] * d).sum(axis=1) / np.maximum((d * d).sum(axis=1), 1e-12), 0.0, 1.0)
+    return tuple(barras[k].id for k in np.flatnonzero(np.linalg.norm(p[:, 0] + t[:, None] * d, axis=1) < NO_PE))
+
+
 def _pe(edificio, i: str, todas) -> Lugar:
     q, pe, fora = min(((q, p, n) for q in _obra(edificio, lgm.BASE, [i]).de[i] for p, n in gl._pontas(q)), key=lambda t: t[1][2])  # noqa: SLF001
-    motivo = "" if _de_i(q.nome) and fora[2] < -0.9999 else f"base de {q.nome}: a calculadora só tem perfil I ou H a prumo"
+    forma, invertida = pf.perfil(q.nome).forma, q.R[2, 0] < 0                        # lançada de cima para baixo
+    motivo = "" if forma in lt.FORMAS_NA_BASE and fora[2] < -0.9999 else f"base de {q.nome}: a calculadora só tem perfil I, H, U ou cantoneira a prumo"
+    if not motivo and forma == "L" and invertida:
+        motivo = "a cantoneira está lançada de cima para baixo: inverta a barra para calcular a base"
     motivo = _sem_bloco(todas[i][1], pe, todas) or motivo
-    ponta = _ponta(i, pe, np.array([0.0, 0.0, 1.0]), q.R[:, 2])                      # N, Vy e Vz da base: para cima, nas mesas e na alma
-    concreto, falta = cb.sob_o_pe(edificio, i, pe, q.R[:, 2]) if not motivo else (None, "")
+    alma = -q.R[:, 2] if forma == "U" and invertida else q.R[:, 2]                   # a alma do U fica do mesmo lado também na barra invertida
+    ponta = _ponta(i, pe, np.array([0.0, 0.0, 1.0]), alma)                           # N, Vy e Vz da base: para cima, nas mesas e na alma
+    ponta = replace(ponta, outras=_chegam_ao_pe(edificio, i, pe) if not motivo else ())
+    concreto, falta = cb.sob_o_pe(edificio, i, pe, alma) if not motivo else (None, "")
     motivo = motivo or falta
     return Lugar((i,), "" if motivo else lgp.BASE, _t(pe), ("", q.nome), (ponta,), motivo, concreto=concreto)
 
@@ -343,7 +361,7 @@ class Esforcos:
 
     def no_lugar(self, x: Lugar) -> Demanda | None:
         """None quando o pórtico não tem a peça."""
-        lidos = [self._na_ponta(p) for p in x.pontas]
+        lidos = [self._com_as_outras(p) for p in x.pontas]
         if not lidos or any(q is None for q in lidos):
             return None
         valores, rotulada = np.concatenate([q[1] for q in lidos]), x.no in lgp.NO_APOIO and all(q[2] for q in lidos)
@@ -351,11 +369,33 @@ class Esforcos:
             valores[:, 3:] = 0.0
         return Demanda([n for q in lidos for n in q[0]], valores, rotulada, np.repeat(np.arange(len(lidos)), [len(q[0]) for q in lidos]))
 
-    def _na_ponta(self, p: Ponta) -> tuple[list[str], np.ndarray, bool] | None:
-        """(combinações, esforços, se a ponta é rotulada)."""
-        o, X = np.array(p.o), np.array(p.X)
+    def _com_as_outras(self, p: Ponta) -> tuple[list[str], np.ndarray, bool] | None:
+        """O que chega ao pé pela peça e pelas outras barras dele, combinação por combinação: juntas são a reação da base."""
+        r = self._na_ponta(p)
+        if r is None:
+            return None
+        for i, perto, longe in self._no_pe(p):
+            nomes, valores, _rotulada = self._na_ponta(p, i, (longe - perto) / np.linalg.norm(longe - perto))
+            if (linhas := _mesmas_combinacoes(r[0], nomes)) is None:
+                return None
+            r = r[0], r[1] + valores[linhas], False
+        return r
+
+    def _no_pe(self, p: Ponta) -> list[tuple[str, np.ndarray, np.ndarray]]:
+        """(peça, nó do pé, outro nó) de cada trecho das outras barras que sai do nó do pé: a que passa por ele chega dos dois lados. O nó de cada barra é um só, o
+        mais perto; a que não tem nó ali no pórtico não descarrega nele."""
+        saem = []
+        for i in p.outras:
+            trechos = [q for k in self.da_peca.get(i, ()) for b in self.v.pecas[k].barras for q in ((b.no_i, b.no_j), (b.no_j, b.no_i))]
+            if trechos and math.dist(self.xyz[no := min(trechos, key=lambda q: math.dist(self.xyz[q[0]], p.o))[0]], p.o) < 5 * NO_PE:
+                saem += [(i, self.xyz[a], self.xyz[c]) for a, c in trechos if a == no]
+        return saem
+
+    def _na_ponta(self, p: Ponta, peca: str = "", para_dentro=None) -> tuple[list[str], np.ndarray, bool] | None:
+        """(combinações, esforços nos eixos de `p`, se a ponta é rotulada). `peca` e `para_dentro`: outra barra na mesma ponta e a direção dela."""
+        o, X = np.array(p.o), np.array(p.X if para_dentro is None else para_dentro)
         melhor = None
-        for k in self.da_peca.get(p.peca, ()):
+        for k in self.da_peca.get(peca or p.peca, ()):
             for b in self.v.pecas[k].barras:
                 a, c = self.xyz[b.no_i], self.xyz[b.no_j]
                 L = float(np.linalg.norm(c - a))
@@ -379,6 +419,20 @@ class Esforcos:
         F = s[:, 0:1] * ex + s[:, 1:2] * ey + s[:, 2:3] * ez
         M = s[:, 3:4] * ex + s[:, 4:5] * ey + s[:, 5:6] * ez
         return list(self.v._nomes_da(k)), np.column_stack([F, M]) @ np.kron(np.eye(2), np.array([p.X, p.Y, p.Z]).T), rotulada  # noqa: SLF001
+
+
+def _mesmas_combinacoes(de: list[str], em: list[str]) -> list[int] | None:
+    """A linha de `em` de cada combinação de `de`. A que se repete, como no banzo com a curvatura inicial para os dois lados, casa com a de mesma ordem ou, se a
+    outra barra só a tem uma vez, com essa."""
+    onde, vez, saida = defaultdict(list), Counter(), []
+    for k, n in enumerate(em):
+        onde[n].append(k)
+    for n in de:
+        if not onde[n]:
+            return None
+        saida.append(onde[n][min(vez[n], len(onde[n]) - 1)])
+        vez[n] += 1
+    return saida
 
 
 def na_secao(esforcos: np.ndarray, estacoes, barra: str, t: float, para_dentro: float) -> np.ndarray:

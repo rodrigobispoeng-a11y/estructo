@@ -362,6 +362,11 @@ class Regras:
         return max(5.0 * math.ceil(2 * self.d / 5.0 - 1e-9), 5.0 * math.ceil(lg.borda_minima(self.d) / 5.0 - 1e-9))
 
     @property
+    def lado_da_arruela(self) -> float:
+        """A quadrada do chumbador, na lista e no detalhe: três diâmetros, de 5 em 5 mm (nunca menos que a da NBR 8800, Tabela 18)."""
+        return 5.0 * math.ceil(3 * PARAFUSOS[self.chumbador][0] / 5.0 - 1e-9)
+
+    @property
     def rosca_do_chumbador(self) -> float:
         """Do topo do bloco à ponta: grout, chapa, arruela, porca, contraporca e folga, de 10 em 10 mm."""
         return 10.0 * math.ceil((self.grout + self.t_base + 9.5 + 3 * PARAFUSOS[self.chumbador][0] + 10) / 10.0)
@@ -1097,8 +1102,8 @@ class _Montador:
         return saida
 
     def _arruela(self) -> Chapa:
-        d, furo, _x = PARAFUSOS[self.r.chumbador]
-        lado = 5.0 * math.ceil(3 * d / 5.0 - 1e-9)
+        furo = PARAFUSOS[self.r.chumbador][1]
+        lado = self.r.lado_da_arruela
         return Chapa(ARRUELA, lado, lado, 9.5, self.r.aco_chapas, ((lado / 2, lado / 2, furo),)).forma
 
     def _conferir(self, m: Marca | None, x: Conjunto) -> None:

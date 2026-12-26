@@ -601,15 +601,25 @@ def _cargas(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: E
     b = np.column_stack([np.ones(len(y)), y[:, 2], -y[:, 1]])                               # σ·(1, z, −y) → N, My, Mz
     sig = b @ np.linalg.lstsq((b * w[:, None]).T @ b, np.array([F[0], M[1], M[2]]), rcond=None)[0]
     c = np.column_stack([tg[:, 1], tg[:, 2], y[:, 1] * tg[:, 2] - y[:, 2] * tg[:, 1]])       # τ ao longo da parede → Vy, Vz, Mx
-    tau = c @ np.linalg.lstsq((c * w[:, None]).T @ c, np.array([F[1], F[2], M[0]]), rcond=None)[0]
+    c /= (1.0, 1.0, np.abs(y).max())
+    k = 3 if np.linalg.matrix_rank(c, 1e-6 * np.linalg.norm(c, 2)) == 3 else 2                  # a cantoneira: ver a torção adiante
+    tau = c[:, :k] @ np.linalg.lstsq((c * w[:, None]).T[:k] @ c[:, :k], np.array([F[1], F[2], M[0] / np.abs(y).max()])[:k], rcond=None)[0]
     local = np.column_stack([sig * w, tau * w * tg[:, 1], tau * w * tg[:, 2]])
     falta = np.concatenate([F - local.sum(axis=0), M - np.cross(y, local).sum(axis=0)])
+    # as paredes que se cruzam num ponto só, como as da cantoneira, não levam torção em volta dele: ela entra torcendo cada chapa
+    torcao = falta[3] if k == 2 else 0.0
+    falta[3] -= torcao
     if np.abs(falta).max() > 1e-6 * max(1.0, np.abs(F).max(), np.abs(M).max()):
         raise LigacaoInvalida(f"a seção da barra «{x.barra}» no extremo não resiste a algum dos esforços dados")
     fg = local @ r
     for j in range(2):
         np.add.at(f, nos[:, j], fg * (s if j else 1 - s)[:, None])
-    return np.concatenate([f, np.zeros_like(f)], axis=1).ravel()
+    m = np.zeros_like(f)
+    if abs(torcao) > 1e-6 * max(1.0, np.abs(F).max(), np.abs(M).max()):
+        parte = w * np.repeat(esp, 2) ** 2                                                  # J de cada chapa: L·t³/3
+        for j in range(2):
+            np.add.at(m, nos[:, j], (torcao * parte / parte.sum() * (s if j else 1 - s))[:, None] * r[0])
+    return np.concatenate([f, m], axis=1).ravel()
 
 
 # ------------------------------------------------------------------------------------------------ cálculo
@@ -704,7 +714,7 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
             vao = x.vao or g.vao
             ei = g.e * 1000 * inercia / vao
             rigida = (rl.LIMITE_RIGIDA_BASE if g.base else rl.LIMITE_RIGIDA) * ei
-            medida = all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
+            medida = not s.desviada and all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
             r.append(rl.Rigidez(x.barra, plano, vao, *curva[-1], sj[-1], sj[0], rigida,
                                 rl.LIMITE_ROTULADA * ei, [(0.0, 0.0), *((fi, q) for q, fi in curva)], medida))
     return r

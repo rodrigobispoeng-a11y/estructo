@@ -18,6 +18,8 @@ from estructo.aco.secoes import SecaoAco
 X, Y, Z = np.eye(3)
 MESAS_DO_PILAR = "mesa ligada", "mesa de trás"
 MESAS_NA_BASE = "mesa direita", "mesa esquerda"
+ABAS_NA_BASE = "aba da alma", "aba da mesa"                 # da cantoneira em pé: a que vai na direção X e a da Y
+FORMAS_NA_BASE = "I", "U", "L"
 TOPO, CHAPA_SIMPLES, SOLDADA, EMENDA_TOPO, EMENDA_TALAS = "topo", "simples", "soldada", "emenda_topo", "emenda_talas"
 CANTONEIRAS, BASE, TRELICA = "cantoneiras", "base", "trelica"
 COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA)
@@ -181,6 +183,36 @@ def perfil_i(b: Barra, a: np.ndarray, c: np.ndarray, y: np.ndarray, z: np.ndarra
     return [Peca(f"{b.nome} {mesas[0]}", [_faixa(a + zs, c + zs, k * bs / 2 * y) for k in (1, -1)], ts, b.aco, lm.PERFIL, b.nome),
             Peca(f"{b.nome} {mesas[1]}", [_faixa(a + zi, c + zi, k * bi / 2 * y) for k in (1, -1)], ti, b.aco, lm.PERFIL, b.nome),
             Peca(f"{b.nome} alma", [_faixa(a + zi, c + zi, zs - zi)], s.tw, b.aco, lm.PERFIL, b.nome)]
+
+
+def pe_do_perfil(p: Parametros, b: Barra, pe: np.ndarray, topo: np.ndarray, na: str) -> tuple[list[Peca], list[Solda], np.ndarray]:
+    """(peças, filetes na peça `na`, centro de gravidade no plano) do pilar em pé, com a alma em X e as mesas em Y. Como no 3D, o meio da seção fica no eixo:
+    o U tem a alma para +Y, e a cantoneira, a quina para −X e +Y (o Y daqui é o contrário da largura da seção no 3D). Os filetes vão dos dois lados de cada chapa (D-3555)."""
+    s = b.secao
+    if s.forma == "I":
+        return perfil_i(b, pe, topo, Y, X, MESAS_NA_BASE), soldas_de_topo(p, b, pe, na, "", X, MESAS_NA_BASE), np.zeros(3)
+    if s.forma not in FORMAS_NA_BASE:
+        raise LigacaoInvalida(f"o pilar «{b.nome}» tem de ser perfil I, H, U ou cantoneira")
+    W = -Y                                                                                # a largura da seção no 3D
+    costas = (s.tw - s.b) / 2 * W                                                         # o plano médio da alma, ou da aba na direção dela
+    ponta, xm = s.b / 2 * W, (s.h - s.tf) / 2
+    peca = lambda nome, q0, q1, t: Peca(f"{b.nome} {nome}", [_faixa(pe + q0, topo + q0, q1 - q0)], t, b.aco, lm.PERFIL, b.nome)  # noqa: E731
+    solda = lambda nome, lado, q0, q1, n, perna: Solda(f"{nome}, {lado}", f"{b.nome} {nome}", na, pe + q0, pe + q1, n, perna, p.fw)  # noqa: E731
+    pecas, soldas = [], []
+    if s.forma == "U":
+        for nome, k in zip(MESAS_NA_BASE, (1, -1)):
+            pecas.append(peca(nome, k * xm * X + costas, k * xm * X + ponta, s.tf))
+            soldas += [solda(nome, "por fora", k * xm * X + costas, k * xm * X + ponta, k * X, p.solda_mesa),
+                       solda(nome, "por dentro", k * xm * X + costas + (s.tw / 2 + s.raio) * W, k * xm * X + ponta, -k * X, p.solda_mesa)]
+        livre = s.h / 2 - s.tf - s.raio
+        pecas.append(peca("alma", costas - xm * X, costas + xm * X, s.tw))
+        soldas += [solda("alma", lado, costas - livre * X, costas + livre * X, k * W, p.solda_alma) for lado, k in (("por fora", -1), ("por dentro", 1))]
+        return pecas, soldas, (s.xg - s.b / 2) * W
+    quina = costas - xm * X
+    for nome, ate, fora, d, t, perna in ((ABAS_NA_BASE[0], s.h / 2 * X + costas, -W, X, s.tw, p.solda_alma), (ABAS_NA_BASE[1], ponta - xm * X, -X, W, s.tf, p.solda_mesa)):
+        pecas.append(peca(nome, quina, ate, t))
+        soldas += [solda(nome, "por fora", quina, ate, fora, perna), solda(nome, "por dentro", quina + (t / 2 + s.raio) * d, ate, -fora, perna)]
+    return pecas, soldas, (s.xg - s.b / 2) * W + (s.yg - s.h / 2) * X
 
 
 def soldas_de_topo(p: Parametros, b: Barra, ponta: np.ndarray, na: str, prefixo: str, alma: np.ndarray = Z,
@@ -1097,7 +1129,7 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
         bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento, a) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000, a,
         tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), p.bloco_dx, p.bloco_dy, vizinhas)
     H = t + max(1.1 * s.h, 0.25)
-    g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa),
-                *perfil_i(p.pilar, t * Z, H * Z, Y, X, MESAS_NA_BASE)]
-    g.soldas += soldas_de_topo(p, p.pilar, t * Z, placa, "", X, MESAS_NA_BASE)
-    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z, np.array([Z, -Y, X]), False, np.zeros(3), dict(p.casos)))
+    pecas, soldas, cg = pe_do_perfil(p, p.pilar, t * Z, H * Z, placa)
+    g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa), *pecas]
+    g.soldas += soldas
+    g.extremos.append(lm.Extremo(p.pilar.nome, H * Z + cg, np.array([Z, -Y, X]), False, cg, dict(p.casos)))

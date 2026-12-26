@@ -631,6 +631,14 @@ def fundacoes_sem(edificio, ids: set[str]) -> list[tuple]:
     return saida
 
 
+def banzos_na_fundacao(edificio) -> dict[str, str]:
+    """{banzo: o id do pilar treliçado dele}, dos que chegam ao nível mais baixo: na fundação, quem está na lista é o pilar inteiro (D-3146)."""
+    feitos = pilares_trelicados(edificio)[0] if getattr(edificio, "conjuntos_metalicos", None) else []
+    inst = edificio.instancias() if feitos else []
+    base = min((i.cota for i in inst), default=0.0)
+    return {b.id: q.id for q in feitos if inst and q.t[2] >= DE_PE and abs(q.pe[2] - base) <= PERTO_DA_BASE for b in q.banzos}
+
+
 def banzos_por_pilar(edificio) -> dict[str, set[str]]:
     """{id do pilar metálico na fundação: ids das barras que chegam a ela}, dos pilares treliçados e dos prumos (D-3430)."""
     return {**{q.id: {b.id for b in q.banzos} for q in pilares_trelicados(edificio)[0]}, **{q.id: {q.id} for q in prumos_da_fundacao(edificio)}}

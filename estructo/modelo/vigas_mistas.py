@@ -21,6 +21,7 @@ SEM_LAJE = 0.30              # m: o que pode faltar de laje em cada ponta do vã
 BORDA = 6                    # diâmetros do pino até a borda da laje (L.1.3.7)
 LACO = 0.30                  # m: com a borda mais perto do que isto, armadura em laço
 VINCO = 0.014                # m: meia largura da costura e do vinco no meio da onda baixa, onde não se solda pino (D-3801)
+NO_NIVEL = 1.0               # m: da barra à cota do pavimento, para a laje dele poder se apoiar nela
 ANEL = 0.004                 # m: a solda em volta do pino
 OBRA = 1.0                   # kN/m², a sobrecarga da concretagem (N.4.1.3)
 
@@ -318,7 +319,8 @@ def do_vao(da_peca: list[Trecho], a: float, b: float) -> DoVao:
         else:
             falta.append((x0, x1))
     if any(x1 - x0 > SEM_LAJE + 1e-6 or (x0 > a + 1e-6 and x1 < b - 1e-6) for x0, x1 in falta):
-        return DoVao(macro=macro, motivo="a laje não cobre o vão inteiro")
+        sem_pinos = all(any(t.x0 - 1e-6 <= x0 and x1 <= t.x1 + 1e-6 for t in todos) for x0, x1 in falta)
+        return DoVao(macro=macro, motivo="os pinos não cobrem o vão inteiro" if sem_pinos else "a laje não cobre o vão inteiro")
     if len({t.igual for t in dele}) > 1:
         return DoVao(macro=macro, motivo="as áreas têm laje ou pinos diferentes ao longo do vão")
     if dele[0].ao_longo and not any(t.linhas for t in dele):
@@ -344,9 +346,12 @@ def da_obra(da_peca: list[Trecho], a: float, b: float) -> tuple:
 
 def laje_de_concreto(edificio, elemento, pontos) -> bool:
     """Há laje do lançamento de concreto apoiada na peça, com o eixo em `pontos`: o peso dela na concretagem não se separa. A barra não é de um
-    pavimento só: contam as lajes de todos."""
+    pavimento só: contam as lajes dos pavimentos a menos de `NO_NIVEL` dela."""
     from shapely.geometry import LineString, Polygon
-    delas = [p for p in edificio.pavimentos if any(v.id == elemento.id for v in p.vigas)] or edificio.pavimentos
+    from estructo.modelo.niveis import cota_da_planta, repeticoes
+    z = sum(p[2] for p in pontos) / len(pontos)
+    delas = [p for p in edificio.pavimentos if any(v.id == elemento.id for v in p.vigas)] or [
+        p for p in edificio.pavimentos if any(abs(cota_da_planta(edificio, p.id, k) - z) < NO_NIVEL for k in range(1, repeticoes(p) + 1))]
     lajes = [x for p in delas for x in p.lajes if len(x.contorno) > 2]
     if not lajes:
         return False

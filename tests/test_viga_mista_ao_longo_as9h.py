@@ -192,6 +192,21 @@ def test_laje_de_concreto_no_fim_da_cadeia_de_vigas():
     assert "laje de concreto apoiada em" in preso.sem_laje and not any("mista" in v.nome for v in preso.verificacoes)
 
 
+@pytest.mark.parametrize("andar, mista", [(0, True), (-1, False)])
+def test_barra_so_conta_a_laje_de_concreto_do_nivel_dela(andar, mista):
+    """O piso de concreto do térreo não se apoia na barra do mezanino."""
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo import elementos as el
+    from tests.test_macros_metalicas_met20d import H
+    p, e = _em_areas((-0.2, 12.2, -0.2, 5.2, {}))
+    pav = e.pavimentos[-1]
+    pav.vigas[:] = [v for v in pav.vigas if v.nome != "V6"]
+    e.barras_metalicas.append(bm.BarraMetalica(nome="B1", inicio=(6.0, 0.0, H), fim=(6.0, 5.0, H), perfil="W 200 × 15,0", funcao="Viga",
+                                               articulada_inicio=True, articulada_fim=True))
+    e.pavimentos[andar].lajes.append(el.Laje(nome="L1", contorno=[(3.0, 0.0), (9.0, 0.0), (9.0, 5.0), (3.0, 5.0)], espessura=0.15))
+    assert any("mista" in v.nome for v in _perfis(p, e)["B1"].verificacoes) == mista
+
+
 def test_pino_nao_vai_para_a_laje_vizinha_de_outro_tipo():
     """As áreas se encontram no eixo da V4, na costura da vizinha. Igual, a 28 mm para dentro dela; de MF-50 com 10 cm ou sem pinos, para cá: em t = 5,20 a
     parte plana acaba a 13,5 mm da borda, e o vinco está em 5.193,3; de 5.193,3 - 27,5 = 5.165,8 vêm 34,2 mm, arredondados para 35."""

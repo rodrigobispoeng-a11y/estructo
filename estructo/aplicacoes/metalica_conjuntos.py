@@ -685,14 +685,26 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict 
     X = lambda u: f.p((u, 0))[0]
     Y = lambda w: f.p((0, w))[1]
     alto, esq = Y(caixa[3]), X(caixa[0])
+
+    def gabarito(centro: float, borda0: float, borda1: float, k: int):
+        """Na aba estreita, sem frente para cotar, só a distância do canto da cantoneira ao furo, com o número por fora: (canto, furo) ou nada."""
+        if frente or min(centro - borda0, borda1 - centro) / 1000 > 7.5 * mm:
+            return None
+        return (borda0 if perfil[:, k].mean() < (borda0 + borda1) / 2 else borda1), centro
     n = 0
-    if hs:
+    if hs and len(_unicos([u0, u1, *hs])) == 3 and (g := gabarito(hs[0], u0, u1, 0)):
+        n += 1
+        _por_fora(f, *(X(u) for u in g), alto + n * FILA_MM * mm, abs(g[1] - g[0]), False, Y(w1))
+    elif hs:
         n += 1
         mv.corrente(f, [X(u) for u in _unicos([u0, u1, *hs])], alto + n * FILA_MM * mm, pes={X(u): Y(w1) for u in _unicos([u0, u1, *hs])}, oc=oc)
     extremos = _unicos([caixa[0], *(perfil[:, 0].min(), perfil[:, 0].max()), caixa[2]])
     mv.corrente(f, [X(u) for u in extremos], alto + (n + 1) * FILA_MM * mm, pes={X(u): alto for u in extremos}, oc=oc)
     n = 0
-    if vs_:
+    if vs_ and len(_unicos([w0, w1, *vs_])) == 3 and (g := gabarito(vs_[0], w0, w1, 1)):
+        n += 1
+        _por_fora(f, *(Y(w) for w in g), esq - n * FILA_MM * mm, abs(g[1] - g[0]), True, X(u0))
+    elif vs_:
         n += 1
         mv.corrente(f, [Y(w) for w in _unicos([w0, w1, *vs_])], esq - n * FILA_MM * mm, em_pe=True, pes={Y(w): X(u0) for w in _unicos([w0, w1, *vs_])}, oc=oc)
     extremos = _unicos([caixa[1], *(perfil[:, 1].min(), perfil[:, 1].max()), caixa[3]])
@@ -724,6 +736,20 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict 
                                                "corpos": [k for k, q in enumerate(d.corpos) if q.tipo == pd.PERFIL or any(q is z for z in c.corpos)]}))
     f.em(0.0, 0.0)
     return direita_, fundo
+
+
+def _por_fora(f: _Folha, canto: float, furo_: float, onde: float, medida: float, em_pe: bool, pe: float) -> None:
+    """A cota de um trecho curto, com o número além do canto, sobre a linha estendida."""
+    q = (lambda s, o: (o, s)) if em_pe else (lambda s, o: (s, o))
+    mm, para, texto, desde = f.mm, math.copysign(1.0, canto - furo_), _mm(math.floor(10 * medida + 0.5 + 1e-6) / 10), len(f.objetos)
+    w = _largura(texto, sd.TEXTO_MM) * mm
+    f.prim(N_COTA, "Linha", [q(furo_ - para * mm, onde), q(canto + para * (w + 1.6 * mm), onde)])
+    for v in (canto, furo_):
+        x, y = q(v, onde)
+        f.prim(N_COTA, "Linha", [(x - 0.8 * mm, y - 0.8 * mm), (x + 0.8 * mm, y + 0.8 * mm)])
+        f.chamada_da_cota(q(v, pe), q(v, onde + math.copysign(1.2 * mm, onde - pe)))
+    f.texto(N_COTA, texto, q(canto + para * (w / 2 + 1.2 * mm), onde + (-1.5 if em_pe else 1.5) * mm), angulo=math.pi / 2 if em_pe else 0.0)
+    f.juntar(COTA, desde)
 
 
 def _encosto(caixa: np.ndarray, faces) -> tuple[float, float] | None:

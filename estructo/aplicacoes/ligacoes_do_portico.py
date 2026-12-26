@@ -296,13 +296,18 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     return Lugar((i, j), "" if motivo else no, _t(e.o), (viga, apoio), pontas, motivo, float(round(niveis[0])))
 
 
+def tipos_para(no: str, viga: str) -> tuple[str, ...]:
+    """Os tipos que a calculadora trata neste nó com esta viga: a de perfil U só se liga pela chapa simples (D-3521)."""
+    return (lt.CHAPA_SIMPLES,) if no in lgp.NO_APOIO and viga and _de_u(viga) else TIPOS_DO_NO[no]
+
+
 @lru_cache(maxsize=4096)
 def cabem(no: str, viga: str, apoio: str, desnivel: float) -> tuple[tuple[str, ...], str]:
     """(os tipos de ligação que se montam com as medidas usuais, o motivo quando nenhum serve). Na mesa do pilar todos começam, com viga I."""
     if no == lgp.MESA and not _de_u(viga):
         return TIPOS_DO_NO[no], ""
     servem, motivo = [], ""
-    for tipo in TIPOS_DO_NO[no]:
+    for tipo in tipos_para(no, viga):
         try:
             p = lt.sugerir(tipo, *(gd.barra(n, x, SO_FORMA) for n, x in (("Viga", viga), ("Pilar", apoio))), apoio=no, desnivel=desnivel)
             lt.montar(replace(p, casos={"": (0.0,) * 6}))

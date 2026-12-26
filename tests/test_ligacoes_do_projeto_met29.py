@@ -361,7 +361,7 @@ def test_medidas_sugeridas_vao_ao_3d(tipo, viga, pilar):
 
 def test_o_que_a_macro_nao_repete_nao_vai(g):
     casos = [
-        (dataclasses.replace(entrada(lt.TOPO), tipo=lt.TRELICA), "ainda não tem macro"),
+        (dataclasses.replace(entrada(lt.TOPO), tipo="Tipo novo"), "ainda não tem macro"),
         (entrada(lt.TOPO, furos=lt.Furacao(20.0, posicoes=[(-50, 0), (50, 0)])), "M20"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, "8.8", posicoes=[(-50, 0), (50, 0)])), "8.8"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0), (50, 80)])), "linhas e colunas"),

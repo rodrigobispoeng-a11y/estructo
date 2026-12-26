@@ -664,7 +664,7 @@ def cordoes(g: lm.Ligacao) -> list[Cordao]:
     for q in g.tubos:                                       # um símbolo por tubo: em cima e embaixo dele, nos dois lados da chapa
         s = max((s for s in g.soldas if g.peca(s.de).barra == q.barra), key=lambda s: float(s.a[2] + s.b[2] - 1e-3 * s.a[1]))
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
-        r.append(Cordao(q.barra, q.na, round(s.garganta * 2 ** 0.5, 1), True, 2, meio, s.de, q.ponta.comprimento))
+        r.append(Cordao(q.barra, q.na, round(s.garganta * 2 ** 0.5, 1), True, 2, meio, s.de, comprimento=q.ponta.comprimento))
     return r
 
 

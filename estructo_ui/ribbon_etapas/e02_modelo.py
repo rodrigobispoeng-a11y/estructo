@@ -43,6 +43,13 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
                             _p("metalica.abertura", "Porta ou janela", "macro_abertura",                    # MET.20h
                                palavras=("portão", "abertura", "vão", "verga", "peitoril", "ombreira", "esquadria", "fechamento", "macro")),
+                            _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
+                               palavras=("telha", "termoacústica", "trapezoidal", "fechamento", "macro")),
+                            _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",
+                               palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
+                            _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",
+                               palavras=("piso", "laje", "forma", "Metform", "painel Wall", "fechamento", "macro")),
+                            _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),

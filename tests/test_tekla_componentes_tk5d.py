@@ -485,7 +485,7 @@ def test_filete_no_lugar_da_penetracao_nao_segura_o_resto(g):
 
 @pytest.mark.parametrize("sentido", (1, -1))
 def test_chapa_inclinada_mudada_aqui_muda_o_componente(g, sentido):
-    [x] = fazer(g, lgm.SIMPLES, _inclinada(g, sentido), g.p2, entre_mesas=True, inclinada=True, linhas=2, passos="80", colunas=2, passo_colunas=70.0, borda=40.0)
+    [x] = fazer(g, lgm.SIMPLES, _inclinada(g, sentido), g.p2, dentro=True, inclinada=True, linhas=2, passos="80", colunas=2, passo_colunas=70.0, borda=40.0)
     novo, y = importado(g.e, x)
     novo, y = com(novo, y, linhas=3, passos="70", borda=35.0, do_topo=45.0, altura=None)
     t = Tekla(g.e, x)

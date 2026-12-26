@@ -218,7 +218,7 @@ def test_chapa_simples_fora_do_plano_e_viga_entre_as_mesas(g):
     novo, avisos = tekla_para_edificio(lido)
     [y] = novo.ligacoes_metalicas
     v = y.parametros
-    assert v["entre_mesas"] is True and (v["folga"], v["borda_h"], v["largura"], v["altura"], v["do_topo"], v["borda"]) == (10.0, 35.0, 85.0, 230.0, 45.0, 35.0)
+    assert v["dentro"] is True and (v["folga"], v["borda_h"], v["largura"], v["altura"], v["do_topo"], v["borda"]) == (10.0, 35.0, 85.0, 230.0, 45.0, 35.0)
     assert v["lado"] == lgm.UM_LADO and (v["linhas"], v["colunas"], v["passos"]) == (3, 1, "80")
     [(_i, a, _b, _n)] = y.cortes
     assert a[0] == pytest.approx(0.01525, abs=1e-5)
@@ -242,7 +242,7 @@ def test_recorte_lido_do_tekla(g):
 # o Shear plate simple (146) na viga que sobe 1 m em 3 m, lido do Tekla 2025 em 26/12/2026: o lado soldado e o da ponta a prumo, as bordas com a viga
 CANTOS_DO_146 = [(5.25, 1117.7), (5.25, 883.914), (90.25, 912.247), (90.25, 1146.034)]
 FUROS_DO_146 = [(50.25, z) for z in (1095.807, 1015.807, 935.807)]
-DO_146 = {"espessura": 10.0, "largura": 85.0, "do_topo": 45.0, "linhas": 3, "passos": "80", "borda": 35.0, "borda_h": 35.0, "folga": 10.0, "entre_mesas": True, "inclinada": True}
+DO_146 = {"espessura": 10.0, "largura": 85.0, "do_topo": 45.0, "linhas": 3, "passos": "80", "borda": 35.0, "borda_h": 35.0, "folga": 10.0, "dentro": True, "inclinada": True}
 
 
 def _inclinada(g, sentido=1):
@@ -297,7 +297,7 @@ def test_folga_da_viga_pouco_inclinada(g, sobe, corte, folga):
     from estructo.modelo import barras_metalicas as bm
     b = bm.BarraMetalica("I1", inicio=(6.0, 0.0, 2.0), fim=(9.0, 0.0, 2.0 + 3 * sobe), perfil="W 310 × 38,7", funcao="Viga")
     g.e.barras_metalicas.append(b)
-    [x] = fazer(g, lgm.SIMPLES, b, g.p2, entre_mesas=True, linhas=2, passos="80", folga=15.0)
+    [x] = fazer(g, lgm.SIMPLES, b, g.p2, dentro=True, linhas=2, passos="80", folga=15.0)
     lido, a = do_tekla(g.e, x), math.atan(sobe)
     viga = next(p for p in lido["pecas"] if p["guid"].split(":")[0] == b.id)
     recua, desce = (155.0 * math.sin(a), 155.0 * math.cos(a)) if corte == "esquadro" else (0.0, 155.0 / math.cos(a))
@@ -311,15 +311,15 @@ def test_folga_da_viga_pouco_inclinada(g, sobe, corte, folga):
 @pytest.mark.parametrize("sentido", (1, -1))
 @pytest.mark.parametrize("inclinada", (True, False))
 def test_chapa_simples_inclinada_vai_e_volta(g, sentido, inclinada):
-    [x] = fazer(g, lgm.SIMPLES, _inclinada(g, sentido), g.p2, entre_mesas=True, linhas=2, passos="80", colunas=2, passo_colunas=70.0, inclinada=inclinada, borda=40.0, chanfro=15.0)
+    [x] = fazer(g, lgm.SIMPLES, _inclinada(g, sentido), g.p2, dentro=True, linhas=2, passos="80", colunas=2, passo_colunas=70.0, inclinada=inclinada, borda=40.0, chanfro=15.0)
     novo, avisos = importar(g.e, x)
-    confere(novo, x, entre_mesas=True, linhas=2, colunas=2, passo_colunas=70.0, passos="80", folga=10.0, inclinada=inclinada, borda=40.0, chanfro=15.0)
+    confere(novo, x, dentro=True, linhas=2, colunas=2, passo_colunas=70.0, passos="80", folga=10.0, inclinada=inclinada, borda=40.0, chanfro=15.0)
 
 
 @pytest.mark.parametrize("sentido", (1, -1))
 def test_folga_medida_na_viga_inclinada(g, sentido):
     """A caixa da viga cortada a prumo a 25 mm da alma: o canto é o de baixo na que sobe e o de cima na que desce, a h/2/cos do eixo."""
-    [x] = fazer(g, lgm.SIMPLES, b := _inclinada(g, sentido), g.p2, entre_mesas=True, inclinada=True, linhas=2, passos="80", folga=25.0)
+    [x] = fazer(g, lgm.SIMPLES, b := _inclinada(g, sentido), g.p2, dentro=True, inclinada=True, linhas=2, passos="80", folga=25.0)
     lido = do_tekla(g.e, x)
     viga = next(p for p in lido["pecas"] if p["guid"].split(":")[0] == b.id)
     eixo = 1000.0 * (2 - sentido) + sentido * (5.25 + 25.0) / 3

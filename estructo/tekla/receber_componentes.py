@@ -493,14 +493,14 @@ def _simples(r, obra, f: Feito) -> dict:
     folga = _folga(r, e, obra.x.pecas[0])
     if folga is not None and folga < 0.0 and abs(e.tan) > 1e-4:
         folga = None
-    entre_mesas = folga is not None and bool(folga < fora - 0.5)
-    fora = 0.0 if entre_mesas else fora
+    dentro = folga is not None and bool(folga < fora - 0.5)
+    fora = 0.0 if dentro else fora
     if folga is None:
         f.notas.append("a folga da viga não se mediu e ficou 10 mm")
         if xs[0] < fora + 10.0:                                # o parafuso está entre as mesas do pilar, e a viga também
-            entre_mesas, fora = True, 0.0
+            dentro, fora = True, 0.0
     folga = _r(folga - fora) if folga is not None else 10.0
-    v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(cantos[:, 0].max()), "altura": _r(np.ptp(cantos[:, 2])), "lado": lado, "folga": folga, "entre_mesas": entre_mesas, "inclinada": inclinada,
+    v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(cantos[:, 0].max()), "altura": _r(np.ptp(cantos[:, 2])), "lado": lado, "folga": folga, "dentro": dentro, "inclinada": inclinada,
          "chanfro": _chanfro(cantos, 0, 2), "do_topo": _r(p.h / 2 - (topo - desce) * cos), "linhas": len(zs), "colunas": len(xs), "passos": _passos([-z for z in zs[::-1]]),
          "borda": _r((topo - zs[-1]) * cos), "borda_h": _r(xs[0] - fora - folga), **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[1]], [q.id for q in chapas])}
     if len(xs) > 1:

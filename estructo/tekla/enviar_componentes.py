@@ -96,7 +96,7 @@ def _linhas_da_simples(v, c) -> dict:
 
 def _colunas_da_simples(v, c) -> dict:
     e = c.encontro()
-    fora = 0.0 if v["entre_mesas"] or not e.em_pe else max(0.0, gl._extensao(e.w, e, e.X)[1])  # noqa: SLF001
+    fora = 0.0 if v["dentro"] or not e.em_pe else max(0.0, gl._extensao(e.w, e, e.X)[1])  # noqa: SLF001
     vaos = [v["passo_colunas"]] * (v["colunas"] - 1)
     return {"nw": int(v["colunas"]), "lwd": _texto(vaos), "rw1": round(v["largura"] - fora - v["folga"] - v["borda_h"] - sum(vaos), 2), "lwa": float(v["borda_h"])}
 

@@ -54,7 +54,9 @@ MESAS = {"mesas_parafusadas": (ms.PARAFUSADAS, False, 0), "mesas_soldadas": (ms.
          "mesas_tampa_parafusadas": (ms.PARAFUSADAS, True, 0)}       # MET.14i: como, com a tampa do pilar e quantos reforços da alma
 
 CONTRAVENTOS = {"contra_simples": (lt.CHAPA_SIMPLES, lt.MESA), "contra_topo": (lt.TOPO, lt.MESA), "contra_redonda": (lt.CHAPA_SIMPLES, lt.MESA), "contra_alma": (lt.CHAPA_SIMPLES, lt.ALMA),
-                "contra_base": (lt.BASE, lt.MESA), "contra_base_alma": (lt.BASE, lt.ALMA), "cruzamento": (lt.CRUZAMENTO, cv.POR_CHAPA), "cruzamento_parafuso": (lt.CRUZAMENTO, cv.POR_PARAFUSO)}       # MET.14j
+                "contra_base": (lt.BASE, lt.MESA), "contra_base_alma": (lt.BASE, lt.ALMA), "cruzamento": (lt.CRUZAMENTO, cv.POR_CHAPA), "cruzamento_parafuso": (lt.CRUZAMENTO, cv.POR_PARAFUSO),
+                "contorno": (lt.CONTORNO, lt.MESA), "contorno_alma": (lt.CONTORNO, lt.ALMA), "contra_base_dois": (lt.BASE, lt.MESA), "contra_simples_dois": (lt.CHAPA_SIMPLES, lt.MESA),
+                "contra_alma_dois": (lt.CHAPA_SIMPLES, lt.ALMA), "contra_topo_duas": (lt.TOPO, lt.MESA)}       # MET.14j e MET.14j2
 
 
 ASSENTOS = {"assento_cantoneira": (lt.MESA, {}), "assento_soldada": (lt.MESA, {"soldada": True, "trava": ass.SOLDADA}), "assento_alma": (lt.ALMA, {}),
@@ -81,8 +83,21 @@ def contravento(qual: str) -> lt.Parametros:
         p = cv.sugerir(lt.Parametros(tipo=tipo), [barra("D1", 45), barra("D2", -45)], onde)
         p.casos = {"ELU 1": (80.0, -60.0)}
         return p
+    if tipo == lt.CONTORNO:
+        segunda = lt.Barra("Segunda viga", se.secao("W 250 × 32,7" if onde == lt.ALMA else VIGA.secao.nome), ACO)
+        p = cv.sugerir(lt.Parametros(tipo=tipo, viga=VIGA, pilar=PILAR, contra=cv.Contravento(segunda=segunda)), [redonda("D1", 45) if onde == lt.ALMA else barra("D1", 40)], onde=onde)
+        p.casos = {"ELU 1": (30.0 if onde == lt.ALMA else 80.0,)}
+        return p
+    if qual.endswith(("_dois", "_duas")) and tipo != lt.BASE:                                       # do outro lado, uma diagonal só
+        p = contravento(qual[:-5])
+        d, antes = p.diagonais, p
+        p = lt.sugerir_outra(p, None if qual.endswith("_dois") else lt.Barra("Viga", se.secao("W 250 × 32,7"), ACO))
+        p.contra, p.diagonais = antes.contra, d
+        p.outra = cv.sugerir(p.outra, [barra("D1", 40 if tipo == lt.TOPO else 50)], onde=onde)
+        p.outra.casos = {"ELU 1": (0.0, 0.0, -45.0, 0.0, 0.0, 0.0, 70.0)}
+        return p
     p = lt.sugerir(tipo, None if tipo == lt.BASE else VIGA, PILAR, **({"apoio": onde} if tipo != lt.BASE else {}))
-    p = cv.sugerir(p, [redonda("D1", 40), redonda("D2", -40)] if qual == "contra_redonda" else [barra("D1", 50)] if tipo == lt.BASE or um else [barra("D1", 45), barra("D2", -40)], onde=onde)
+    p = cv.sugerir(p, [redonda("D1", 40), redonda("D2", -40)] if qual == "contra_redonda" else [barra("D1", 50), barra("D2", 125)] if qual == "contra_base_dois" else [barra("D1", 50)] if tipo == lt.BASE or um else [barra("D1", 45), barra("D2", -40)], onde=onde)
     p.casos = {"ELU 1": ((-300.0, 0.0, 0.0, 0.0, 0.0, 0.0) if tipo == lt.BASE else (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)) + ((30.0, 25.0) if qual == "contra_redonda" else (80.0, -60.0))[:len(p.diagonais)]}
     return p
 
@@ -156,7 +171,7 @@ def parametros(tipo: str) -> lt.Parametros:
 def main(pasta: Path, tipos: list[str]) -> None:
     _app = QApplication.instance() or QApplication([])
     pasta.mkdir(parents=True, exist_ok=True)
-    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.ASSENTO, lt.SOBRE)), *ASSENTOS, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
+    for tipo in tipos or [*(t for t in lt.TIPOS if t not in (*lt.DE_PORTICO, lt.CHAPAS_DE_MESA, lt.CRUZAMENTO, lt.CONTORNO, lt.ASSENTO, lt.SOBRE)), *ASSENTOS, *CONTRAVENTOS, *MESAS, *PORTICOS, *(f"variavel_{v}" for v in VARIAVEIS), *ANCORAGENS, "trelica_l", "trelica_u", *APOIOS, *UMA_PECA]:
         p = parametros(tipo)
         vazio = np.zeros(0)
         r = lm.Resultado(lt.montar(p), vazio, vazio, vazio, [], [])

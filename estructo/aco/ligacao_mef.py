@@ -503,12 +503,22 @@ def _parafuso(g: Ligacao, chapas, L: lg.Ligadores, b: Parafuso) -> tuple[int, li
     resist_t, resist_v = lig.tracao(0, b.d, c).rd, lig.corte(0, b.d, c, 1, b.rosca_no_plano).rd
     h = L.novo(ponto(0, 1), ponto(len(pecas) - 1, -1), eixo, lg.Lei(E * 0.75e-6 * lig.area_bruta(b.d) / haste, 0.0, 0.0, fy_abre=resist_t))
     cortes = []
+    resist_v *= lig.fator_da_pega(pega_livre(g, b), b.d)
     for k in range(len(pecas) - 1):
         flex = 1 / (8 * d * d * c.fub * 1000 / 0.016)                                   # a tabela dá filas de dois parafusos: metade; kb no máximo
         for p in (pecas[k], pecas[k + 1]):
             flex += 1 / (12 * d * 1.25 * min(1.5 * p.t / 0.016, 2.5) * p.aco.fu * 1000)
         cortes.append(L.novo(ponto(k, 1), ponto(k + 1, -1), eixo, lg.Lei(0.0, 0.0, 1 / flex, fy_corte=resist_v)))
     return h, cortes
+
+
+def pega_livre(g: Ligacao, b: Parafuso) -> float:
+    """mm da face da cabeça à da porca, com a folga que houver entre as peças; 0 no protendido, em que a pega não conta (6.3.7)."""
+    if b.atrito > 0:
+        return 0.0
+    n = np.asarray(b.eixo, float) / np.linalg.norm(b.eixo)
+    a, z = g.peca(b.pecas[0]), g.peca(b.pecas[-1])
+    return 1000 * (float(n @ (z.projetar(np.asarray(b.centro, float), n) - a.projetar(np.asarray(b.centro, float), n))) + (a.t + z.t) / 2)
 
 
 def pontas_do_parafuso(g: Ligacao, b: Parafuso) -> tuple[np.ndarray, np.ndarray]:
@@ -903,9 +913,9 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
             modo = c.flambagem[0]
             r.append(Verificacao("Perfis" if g.peca(modo.peca).grupo == PERFIL else "Chapas", modo.peca, c.caso, _conferencia_da_flambagem(modo.fator)))
         for b in g.parafusos:
-            f, k = c.parafusos[b.nome], lig.classe(b.classe)
-            confs = [lig.tracao(f.tracao, b.d, k), lig.corte(f.corte, b.d, k, 1, b.rosca_no_plano),
-                     lig.combinados(f.tracao, f.corte, b.d, k, b.rosca_no_plano)]
+            f, k, pega = c.parafusos[b.nome], lig.classe(b.classe), pega_livre(g, b)
+            confs = [lig.tracao(f.tracao, b.d, k), lig.corte(f.corte, b.d, k, 1, b.rosca_no_plano, pega),
+                     lig.combinados(f.tracao, f.corte, b.d, k, b.rosca_no_plano, pega)]
             furo = [lig.contato(q, min(lf, 1e4), b.d, 1000 * g.peca(n).t, g.peca(n).aco.fu) for n, (q, lf) in f.contato.items()]
             confs.append(max(furo, key=lambda x: x.aproveitamento))
             if b.atrito > 0:

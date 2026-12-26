@@ -45,7 +45,8 @@ def conferir_parafuso(f: Forcas, d: float, classe: str, aba: float, t: float, fo
     """Um parafuso no meio da aba e da chapa. `d`, `aba`, `t` (da cantoneira) e `folga` (a chapa) em mm."""
     c, menor = lg.classe(classe), min(aba, CHAPA) / 2
     ft, k = f.tracao(aba), por_chapa_espessa(folga)
-    corte, juntos = lg.corte(f.corte, d, c), lg.combinados(ft, f.corte / k, d, c)
+    pega = 0.0 if protendido else 2 * t + folga
+    corte, juntos = lg.corte(f.corte, d, c, pega=pega), lg.combinados(ft, f.corte / k, d, c, pega=pega)
     if k < 1:
         corte = replace(corte, rd=k * corte.rd, passos=(*corte.passos, Passo("redução pela chapa", k)))
     lf = menor - (d + 1.5) / 2

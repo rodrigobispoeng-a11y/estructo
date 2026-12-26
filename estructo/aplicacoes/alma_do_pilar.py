@@ -1,6 +1,6 @@
 """MET.25f: o cisalhamento do painel de alma do pilar entre as mesas das vigas engastadas nele (NBR 8800:2024, 5.7.7; D-3417), com a
 chapa de reforço e o enrijecedor diagonal que ele tem (5.7.7.2 e 5.7.7.3; D-3419). MET.25h: a força de cada mesa das vigas no pilar sem enrijecedor na
-altura dela (5.7.2 a 5.7.6; D-3923). Sem Qt.
+altura dela (5.7.2 a 5.7.6; D-3923). MET.25i: com a mesa da mísula (D-3925) e a chapa de topo do pilar (D-3924). Sem Qt.
 
 O painel recebe a força das mesas das vigas e o cortante do pilar. Corta-se o pilar entre duas mesas seguidas: o cortante ali é o do trecho de cima
 mais a força das mesas acima do corte ou, por baixo, o do trecho de baixo mais a das mesas abaixo dele. Vale o maior dos dois."""
@@ -18,6 +18,7 @@ from estructo.aco import forcas_localizadas as fl
 from estructo.aco import ligacoes as lig
 from estructo.aplicacoes import chapa_de_reforco as cr
 from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.aplicacoes import misula_no_pilar as mp
 from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -30,16 +31,15 @@ INCOMPLETO = "não vai de uma mesa da viga à outra em toda a altura da alma"
 SEM_SOLDA = "a solda dele no pilar não encosta"
 SEM_MEDIDAS = "não tem a largura e a espessura mínimas da 5.7.9.5"
 SO_INSTABILIDADE = "a norma só a aceita contra a instabilidade da alma (5.7.6.4), e aqui a força passa de outro limite"
-OUTRA_CHAPA = "há uma chapa de través na altura da mesa da viga que não fica entre as mesas do pilar, como a de topo, e ela não se verifica como enrijecedor"
-OUTRO_USO = "o enrijecedor na altura da mesa da viga recebe também outra peça, e a força da mesa não entra na conta da solda dele"
+OUTRA_CHAPA = "há uma chapa de través na altura da mesa da viga que não é enrijecedor entre as mesas do pilar nem a chapa de topo dele"
+OUTRO_USO = "o enrijecedor ou a chapa de topo na altura da mesa da viga recebe também outra peça, e a força da mesa não entra na conta da solda dele"
 VIGA_SOLTA = "há enrijecedor na altura da mesa da viga, mas a viga não está presa ao pilar no modelo ou chega a mais de 20° da perpendicular, e a força dele não se conhece"
-MISULA = "há mísula ou chapa de canto junto desta mesa, e a força da viga chega ao pilar também por ela"
+MISULA = "há junto desta mesa chapa de canto, nervura ou mísula sem mesa ou sem solda no pilar, e a força da viga chega a ele também por ela"
 CONTENCAO = "a força passa da flambagem lateral da alma (5.7.5) com o pilar destravado só nas pontas: contenha a mesa oposta no nó ou ponha enrijecedores dos dois lados"
 FORA_DO_PORTICO = "a viga ou o pilar não está no pórtico"
 FORA_DA_ALMA = "a viga não está centrada na alma do pilar"
 NO_MESMO_NO = 0.60               # m, do nó da viga ao nó do pilar no pórtico
-PERTO = 0.10                     # m: da face do pilar, onde ainda cabe a chapa de topo entre ele e a mísula
-NO_PILAR = 0.005                 # m: a viga que entra menos que isto na altura do pilar passa por cima ou por baixo dele
+NO_PILAR = sm.POR_CIMA
 RETA = 0.70                      # cosseno: até 45° da mesa do pilar a barra leva momento a ele pelas mesas; daí em diante é diagonal
 
 
@@ -53,6 +53,7 @@ class ForcaNaMesa:
     conferencia: lig.Conferencia | None = None
     caso: str = ""
     reforco: fl.Reforco | None = None                # a chapa, só quando a alma sozinha não resiste
+    da_misula: bool = False                          # a mesa é a da mísula
 
     @property
     def pendente(self) -> bool:
@@ -222,6 +223,7 @@ class _Paineis:
     # -- o painel
     def _um(self, pilar, mesas) -> Painel | None:
         """None se nenhuma viga leva momento ao pilar, ou se a calculadora já dimensionou o nó inteiro."""
+        com_misula, mesas = mesas, self.v.mesas(pilar, list(dict.fromkeys(m.no for m in mesas)), RETA, com_misula=False)       # o painel não conta com ela (D-3417)
         uma = {m.no: m for m in mesas}
         lidas = {no: self._da_viga(m) for no, m in uma.items()}
         rigidas = [no for no, x in lidas.items() if x is None or x]
@@ -244,15 +246,16 @@ class _Paineis:
         pontas = [next(resto)[0] if x is not None else None for x in trechos]
         corte = [F @ z if F is not None else nada for F in pontas]
         normal = np.max([nada, *(-s * (F @ eixo) for s, F in zip((1, -1), pontas) if F is not None)], axis=0)
-        forca = []
-        for m in dela:
+
+        def da_mesa(m) -> np.ndarray:
+            """No sentido da altura da seção do pilar."""
             F, M, o = das_vigas[m.no]
-            X, Y = m.prisma.R[:, 0], m.prisma.R[:, 1]
-            braco = m.braco * float(np.cross(X, Y) @ m.prisma.R[:, 2])
+            X = m.prisma.R[:, 0]
             # com chapa entre a viga e o pilar, o momento é o da face dele, e não o da ponta da viga
             _s, _y, ate = pilar.local(m.centro)
             na_face = m.centro + (m.lado * max(m.lado * v for v in sm.alturas(pilar, _s)) - ate) / float(X @ z) * X
-            forca.append((m.s, (F @ z) / 2 + m.qual * ((M + np.cross(o - na_face, F)) @ Y) / braco * float(X @ z)))
+            return m.parte_n * (F @ z) + m.do_momento(F, M, o, na_face) * float(X @ z)
+        forca = [(m.s, da_mesa(m)) for m in dela]
         ss = sorted(s for s, _f in forca)
         # as mesas quase na mesma altura, de duas vigas opostas, contam juntas; na viga baixinha, as duas mesas dela é que estão perto
         vaos = [(a, b) for a, b in pairwise(ss) if b - a > sm.JUNTO_DA_MESA] or [(ss[0], ss[-1])]
@@ -268,18 +271,18 @@ class _Paineis:
             conta, k = max(feitas, key=lambda x: x[0].aproveitamento)
             return conta, nomes[k]
         c, caso = pior()
-        das_mesas, nas_chapas = self._forcas_nas_mesas(pilar, dela, [f for _s, f in forca], nomes)
+        das_mesas, nas_chapas = self._forcas_nas_mesas(pilar, [(m, da_mesa(m)) for m in com_misula if m.no in rigidas], nomes)
         reforcos = () if c.ok else self._reforcos(pilar, secoes[0], ss, dela, nas_chapas)
         if any(x.vrd for x in reforcos):
             c, caso = pior(reforcos)
         return Painel(*quem, sm.ATENDE if c.ok else sm.NAO_ATENDE, "", (c,), caso, reforcos, das_mesas)
 
     # -- a força de cada mesa (D-3923)
-    def _forcas_nas_mesas(self, pilar, dela, forca, nomes) -> tuple[tuple[ForcaNaMesa, ...], bool]:
-        """A força das mesas em cada altura do pilar em que não há enrijecedor, e se alguma delas conta com a chapa de reforço. `forca`: a de cada mesa, no sentido
-        da altura da seção do pilar."""
+    def _forcas_nas_mesas(self, pilar, dela, nomes) -> tuple[tuple[ForcaNaMesa, ...], bool]:
+        """A força das mesas em cada altura do pilar em que não há enrijecedor, e se alguma delas conta com a chapa de reforço. `dela`: cada mesa com a
+        força dela, no sentido da altura da seção do pilar."""
         saida, com_chapa, niveis = [], False, []
-        for m, f in sorted(zip(dela, forca), key=lambda x: x[0].s):
+        for m, f in sorted(dela, key=lambda x: x[0].s):
             if not niveis or m.s - niveis[-1][0][0].s > sm.JUNTO_DA_MESA:
                 niveis.append([])
             niveis[-1].append((m, f))
@@ -295,7 +298,8 @@ class _Paineis:
             feita, usa = self._na_altura(pilar, mesas, s, T, nomes)
             com_chapa |= usa
             if feita is not None:
-                saida.append(replace(feita, vigas=tuple(dict.fromkeys(m.no[0] for m in mesas)), nivel=float((pilar.origem + s * pilar.R[:, 0])[2])))
+                saida.append(replace(feita, vigas=tuple(dict.fromkeys(m.no[0] for m in mesas)), nivel=float((pilar.origem + s * pilar.R[:, 0])[2]),
+                                     da_misula=any(m.da_misula for m in mesas)))
         return tuple(saida), com_chapa
 
     @staticmethod
@@ -314,16 +318,18 @@ class _Paineis:
 
         def sem_conta(por_que: str) -> tuple[ForcaNaMesa, bool]:
             return ForcaNaMesa((), 0.0, sm.SEM_CONTA, por_que), usa
-        dali = [(c, onde) for c, (onde, _y, _z), n in cr.soldadas(self.v, pilar) if n[0] > 0.95 and any(abs(onde - m.s) <= sm.JUNTO_DA_MESA for m in mesas)]
-        if dentro := [(c, onde) for c, onde in dali if sm.entre_as_mesas(pilar, c)]:
-            if not all({m.no for m in mesas} <= {m.no for m in self.v.mesas_no(pilar, onde)} for _c, onde in dentro):
+        dali = [(c, onde) for c, (onde, _y, _z), n in cr.soldadas(self.v, pilar) if n[0] > 0.95 and any(self.v.na_altura(pilar, c, m) for m in mesas)]
+        if levam := [c for c, _onde in dali if sm.entre_as_mesas(pilar, c)] or [c for c, _onde in dali if self.v.tampa(pilar, c)]:
+            if not all({m.no for m in mesas} <= {m.no for m in self.v.mesas_no(pilar, c)} for c in levam):
                 return sem_conta(VIGA_SOLTA)
-            return (None, usa) if all([self.v.verifica_a_mesa(pilar, c) for c, _onde in dentro]) else sem_conta(OUTRO_USO)
+            if not all([self.v.verifica_a_mesa(pilar, c) for c in levam]):
+                return sem_conta(OUTRO_USO)
+            return sem_conta(MISULA) if any(mp.sem_conta(self.v, pilar, m) for m in mesas) else (None, usa)
         if any(self._de_traves(pilar, c, onde) for c, onde in dali):
             return sem_conta(OUTRA_CHAPA)
         if all(r is None for lado in T for r in limites[lado]):
             return sem_conta(FORA_DA_ALMA)
-        if any(self._com_misula(pilar, m) for m in mesas):
+        if any(mp.sem_conta(self.v, pilar, m) for m in mesas):
             return sem_conta(MISULA)
         # a ligação dimensionada em «Ligações do projeto» já tem o pilar; se falta nela a viga oposta, ela não está em `dimensionadas`
         prontos = {lado for lado in T if all((m.no[0], pilar.id) in self.dimensionadas for m in mesas if m.lado == lado)}
@@ -351,18 +357,6 @@ class _Paineis:
         (v0, v1), z = sm.alturas(pilar, s), pilar.local(c.faces[0])[:, 2]
         return z.min() < (v0 + v1) / 2 < z.max()
 
-    def _com_misula(self, pilar, m) -> bool:
-        """Se há, soldada na viga, uma chapa em pé que passa da mesa `m` para fora dela e chega perto do pilar."""
-        fora = m.qual * (1 if m.prisma.R[:, 2] @ pilar.R[:, 0] > 0 else -1)
-        for i in self.v.presas[m.no[0]]:
-            for c in self.v.prismas.get(i, ()):
-                if not c.nome and abs(c.R[:, 0] @ pilar.R[:, 1]) > 0.95:
-                    p = pilar.local(np.concatenate(c.faces[:2]))
-                    face = max(m.lado * v for v in sm.alturas(pilar, m.s))
-                    if (fora * (p[:, 0] - m.s)).max() > sm.JUNTO_DA_MESA and (m.lado * p[:, 2]).min() < face + PERTO:
-                        return True
-        return False
-
     def _enrijecedores(self, pilar, secao, ss: list[float], aco) -> float:
         """m, a distância entre os enrijecedores que fecham o painel, ou infinito."""
         em_cima: dict[float, set] = {ss[0]: set(), ss[-1]: set()}
@@ -370,10 +364,14 @@ class _Paineis:
         for c, (s, y, _z), n in cr.soldadas(self.v, pilar):
             altura = float(np.ptp(pilar.local(c.faces[0])[:, 2]))
             if n[0] > 0.95:
+                tampa = self.v.tampa(pilar, c)
+                if tampa:                            # só o que está entre as mesas do pilar
+                    z, (v0, v1) = pilar.local(c.faces[0])[:, 2], sm.alturas(pilar, s)
+                    altura = min(float(z.max()), v1 - secao.tf) - max(float(z.min()), v0 + secao.tf)
                 for alvo, lados in em_cima.items():
                     if abs(s - alvo) <= sm.JUNTO_DA_MESA and altura >= 0.95 * (secao.h - 2 * secao.tf) and \
-                            fl.enrijecedor_do_painel(sm.largura_da_chapa(pilar, c), c.s1 - c.s0, secao, aco, a):
-                        lados.add(bool(y > 0))
+                            fl.enrijecedor_do_painel(max(self.v.largura_do_enrijecedor(pilar, c), 1e-6), c.s1 - c.s0, secao, aco, a):
+                        lados |= {True, False} if tampa else {bool(y > 0)}
         return a if all(len(lados) == 2 for lados in em_cima.values()) else fl.SEM_ENRIJECEDOR
 
     # -- o reforço do painel (D-3419)

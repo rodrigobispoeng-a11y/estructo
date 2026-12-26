@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418 e D-3920). Sem Qt.
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924 e D-3925). Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
 recebe do pórtico as pontas das barras que terminam ali. A soma delas, levada ao centro dos cordões, é o esforço da solda. Quando há outro caminho
@@ -38,10 +38,16 @@ SEM_SOLDA_DIRETA = "a mesa tracionada não está soldada no pilar, e o que ele r
 DESCONTADA = "leva o que a força da mesa da viga passa da resistência do pilar sem enrijecedor"
 SEM_CORDAO = "falta o cordão que receberia a força da mesa da viga: o enrijecedor não encosta na mesa ou na alma do pilar"
 UM_LADO_SO = "a norma pede o enrijecedor dos dois lados da alma do pilar (NBR 8800, 5.7), e falta o de um deles"
+COM_ENRIJECEDOR = "os enrijecedores entre as mesas do pilar, na mesma altura, levam a força da mesa da viga"
+SO_FECHA = "a chapa de topo só fecha o pilar: a mesa da viga chega a mais de 50 mm dela, e nada mais se prende nela"
+SEM_FORCA = "a barra chega sem força a esta ponta"
+FORA_DO_PORTICO = "a barra não está no pórtico"
+OUTRO_PILAR = "a mesa da viga chega à altura da chapa de topo, e a norma só dá a conta do enrijecedor no pilar I, H ou U"
 DISPENSADO = "a mesa e a alma do pilar resistem sozinhas à força da mesa da viga"
 JUNTO_DA_MESA = 0.050            # m: o enrijecedor até aqui da mesa da viga recebe a força dela
 CENTRADA = 0.010                 # m: até aqui do meio da alma, a força da mesa conta como centrada nela
 PERTO_DA_PONTA = 0.30            # m: ou a altura do perfil; o que se prende até aí é da ponta da barra
+POR_CIMA = 0.005                 # m: a viga que entra menos que isto na altura do pilar passa por cima ou por baixo dele
 CONCRETO, MEIO = "concreto", "meio"
 MIUDO = 0.05                     # kN/m: abaixo disto não há força
 
@@ -80,18 +86,27 @@ class _Uniao:
 
 @dataclass(frozen=True)
 class _Mesa:
-    """A mesa de uma viga que chega à mesa do pilar."""
+    """A mesa de uma viga, ou da mísula dela, que chega à mesa do pilar. A força dela é `parte_n`·N + `parte_m`·M, com M no `centro` (D-3925)."""
     no: tuple                        # a ponta da viga
     prisma: object
     lado: int                        # do pilar: 1 ou −1
     qual: int                        # 1 a de cima, −1 a de baixo, nos eixos da viga
     s: float                         # m, a altura dela no pilar
-    centro: np.ndarray               # o meio da seção da viga ali
-    braco: float                     # m, entre os eixos das duas mesas
+    centro: np.ndarray               # o meio da seção da viga ali ou, com mísula, o da seção com ela
+    parte_n: float
+    parte_m: float                   # 1/m: ±1 sobre a distância entre as duas mesas de fora
     tf: float                        # m
     b: float                         # m, a largura
     centrada: bool                   # na alma do pilar
     soldada: bool                    # a viga direto no pilar, sem chapa no meio
+    da_misula: bool = False
+
+    def do_momento(self, F: np.ndarray, M: np.ndarray, o: np.ndarray, onde: np.ndarray | None = None) -> np.ndarray:
+        """kN ao longo da viga, no sentido do eixo dela, da parcela do momento. `F` e `M`: a ação da viga no ponto `o`; `onde`: a seção em que ele conta, sem ela a do
+        `centro`."""
+        X, Y = self.prisma.R[:, 0], self.prisma.R[:, 1]
+        direto = float(np.cross(X, Y) @ self.prisma.R[:, 2])
+        return self.parte_m * direto * ((M + np.cross(o - (self.centro if onde is None else onde), F)) @ Y)
 
 
 def alturas(p, s: float) -> tuple[float, float]:
@@ -124,6 +139,12 @@ def largura_da_chapa(pilar, chapa) -> float:
     return float(np.ptp(pilar.local(chapa.faces[0])[:, 1]))
 
 
+def nivel_da_chapa(pilar, chapa, z: float) -> float:
+    """m, onde o meio da chapa de través corta o pilar, na altura `z` da seção dele: na chapa inclinada muda de uma mesa à outra."""
+    n, (s, _y, zc) = chapa.R[:, 0] @ pilar.R, meio_da_chapa(pilar, chapa)
+    return float(s - n[2] * (z - zc) / n[0])
+
+
 class Verificador:
     """`esforcos`: os do pórtico (`ligacoes_do_portico.Esforcos`), ou None para só medir os cordões."""
 
@@ -134,6 +155,7 @@ class Verificador:
         self._acos: dict[str, object] = {}
         self._pontas: dict[tuple, tuple] = {}
         self._feitas: dict[tuple[str, str], SoldaVerificada] = {}
+        self._tampas: dict[tuple, bool] = {}
         self._com_a_mesa: set[str] = set()           # os enrijecedores cuja solda traz a força da mesa da viga
         with pa.lendo(edificio):
             for p in cd.inteiros(pa.prismas(edificio)):
@@ -157,6 +179,14 @@ class Verificador:
                 saida[a] |= set(s.ids) - {a}
         return saida
 
+    @cached_property
+    def juntas(self) -> dict[str, set]:
+        """As peças que a solda prende de fato em cada uma: as outras da mesma solda, que não a tocam, não entram."""
+        saida = defaultdict(set)
+        for no, i in self.soldadas:
+            saida[no[0]].add(i)
+        return saida
+
     def extremos(self, pilar) -> tuple[float, float]:
         """As abscissas do pé e do topo do pilar inteiro, com as emendas."""
         linha, mesmos = self.linhas
@@ -168,6 +198,46 @@ class Verificador:
         pe, topo = self.extremos(pilar)
         no_trecho = min(s - pilar.s0, pilar.s1 - s)
         return no_trecho if no_trecho < 2.5 * (secao.tf + secao.raio) + ln / 2 else min(s - pe, topo - s)
+
+    def tampa(self, pilar, chapa) -> bool:
+        """Se a chapa é a de topo do pilar: soldada na ponta de cima dele, de través, por cima da alma e das mesas (D-3924)."""
+        if chapa.nome or not pilar.nome or pilar.id not in self.juntas[chapa.id] or abs(chapa.R[:, 0] @ pilar.R[:, 0]) < 0.95:
+            return False
+        if (chapa.id, pilar.id, pilar.s0) not in self._tampas:
+            em_cima = float(pilar.R[2, 0]) > 0
+            ponta, fim = (pilar.s1, self.extremos(pilar)[1]) if em_cima else (pilar.s0, self.extremos(pilar)[0])
+            passa = float(meio_da_chapa(pilar, chapa)[0]) - ponta
+            self._tampas[chapa.id, pilar.id, pilar.s0] = abs(ponta - fim) < pa.CONTATO and (passa > 0) is em_cima and abs(pilar.R[2, 0]) > 0.5 and \
+                any(r.na_ponta[0] for r in cd.regioes(pilar, chapa))
+        return self._tampas[chapa.id, pilar.id, pilar.s0]
+
+    def so_fecha(self, pilar, chapa) -> bool:
+        """Se a chapa de topo não segura nada além do pilar, e as vigas dele chegam à mesa: a força do nó não passa por ela."""
+        if not self.tampa(pilar, chapa) or self.juntas[chapa.id] - {pilar.id} or \
+                len(self.de[chapa.id, next(k for k, q in enumerate(self.prismas[chapa.id]) if q is chapa)]) > 1:
+            return False
+        fora = float(np.sign(pilar.R[2, 0])) * (chapa.s1 - chapa.s0) / 2
+        n = chapa.R[:, 0] * np.sign(chapa.R[:, 0] @ pilar.R[:, 0])
+        de_fora = pilar.origem + pilar.R @ meio_da_chapa(pilar, chapa) + fora * n
+        apoiada = any(abs(float((r.o - de_fora) @ n)) < pa.CONTATO for i, ps_ in self.prismas.items() if i not in (pilar.id, chapa.id) for q in ps_ for r in cd.regioes(chapa, q))
+        return not apoiada and bool(self.chegam(pilar))
+
+    def largura_do_enrijecedor(self, pilar, chapa) -> float:
+        """m, da alma para fora, de cada lado; na chapa de topo, a do lado mais estreito, sem passar da mesa do pilar."""
+        if not self.tampa(pilar, chapa):
+            return largura_da_chapa(pilar, chapa)
+        y, p = pilar.local(chapa.faces[0])[:, 1], pf.perfil(pilar.nome)
+        return max(min(float(y.max()), float(-y.min()), p.b / 2000) - p.tw / 2000, 0.0)
+
+    def _meias(self, pilar, chapa) -> list:
+        """As duas partes da chapa de topo em cima do pilar, uma de cada lado da alma, no plano dela e já sem os furos."""
+        from shapely.geometry import Polygon
+        p, cheia, saida = pf.perfil(pilar.nome), self.cheia(chapa), []
+        faces = alturas(pilar, float(meio_da_chapa(pilar, chapa)[0]))
+        for k in (1, -1):
+            cantos = [(k * y, z) for y, z in ((p.tw / 2000, faces[0]), (p.b / 2000, faces[0]), (p.b / 2000, faces[1]), (p.tw / 2000, faces[1]))]
+            saida.append(cheia.intersection(Polygon([chapa.local(pilar.origem + pilar.R @ np.array([nivel_da_chapa(pilar, chapa, z), y, z]))[1:] for y, z in cantos])))
+        return saida
 
     # -- o grafo do nó
     def _no(self, ident: str, k: int, ponto) -> tuple:
@@ -328,12 +398,26 @@ class Verificador:
         return sorted(no for no in lado if len(no) == 3), ""
 
     # -- o enrijecedor na mesa da viga (D-3413 a D-3415)
-    def mesas_no(self, pilar, s: float) -> list[_Mesa]:
-        """As mesas das vigas presas ao nó que chegam à mesa do pilar na altura `s` dele."""
-        return [m for m in self.mesas(pilar, (no for no in self.de if len(no) == 3 and no[2] != MEIO)) if abs(m.s - s) <= JUNTO_DA_MESA]
+    @staticmethod
+    def na_altura(pilar, chapa, m: _Mesa) -> bool:
+        """Se a chapa de través está na altura da mesa da viga, na face do pilar em que ela chega."""
+        faces = alturas(pilar, m.s)
+        return abs(nivel_da_chapa(pilar, chapa, faces[1] if m.lado > 0 else faces[0]) - m.s) <= JUNTO_DA_MESA
 
-    def mesas(self, pilar, nos, reta: float = 0.94) -> list[_Mesa]:
-        """As duas mesas de cada viga que chega à mesa do pilar, entre as pontas `nos` (peça, prisma, 0 ou 1). `reta`: cosseno do maior ângulo com a perpendicular a ela."""
+    def mesas_no(self, pilar, chapa) -> list[_Mesa]:
+        """As mesas das vigas presas ao nó que chegam à mesa do pilar na altura da chapa. A viga apoiada em cima do pilar não chega à mesa dele."""
+        return [m for m in self.chegam(pilar) if self.na_altura(pilar, chapa, m)]
+
+    def chegam(self, pilar) -> list[_Mesa]:
+        """Todas as mesas das vigas presas ao nó que cruzam a altura do pilar."""
+        todas = self.mesas(pilar, (no for no in self.de if len(no) == 3 and no[2] != MEIO))
+        dentro = {m.no for m in todas if m.s < pilar.s1 - POR_CIMA} & {m.no for m in todas if m.s > pilar.s0 + POR_CIMA}
+        return [m for m in todas if m.no in dentro]
+
+    def mesas(self, pilar, nos, reta: float = 0.94, com_misula: bool = True) -> list[_Mesa]:
+        """As duas mesas de cada viga que chega à mesa do pilar, entre as pontas `nos` (peça, prisma, 0 ou 1), e as das mísulas dela (D-3925). `reta`: cosseno do maior
+        ângulo com a perpendicular a ela."""
+        from estructo.aplicacoes import misula_no_pilar as mp
         eixo, para_fora = pilar.R[:, 0], pilar.R[:, 2]
         perfil, saida = pf.perfil(pilar.nome), []
         for no in nos:
@@ -355,10 +439,10 @@ class Verificador:
             ali = float(pilar.local(p.origem + na_face * p.R[:, 0])[0])
             # a mesa da viga inclinada encontra a do pilar mais longe do eixo: v/cos
             por_v = float(p.R[:, 2] @ eixo) - float(p.R[:, 2] @ para_fora) * float(p.R[:, 0] @ eixo) / float(p.R[:, 0] @ para_fora)
-            for qual, v in ((1, v1 - dela.tf / 2000), (-1, v0 + dela.tf / 2000)):
-                aqui = ali + v * por_v
-                saida.append(_Mesa(no, p, lado, qual, aqui, p.origem + na_face * p.R[:, 0] + (v0 + v1) / 2 * p.R[:, 2], v1 - v0 - dela.tf / 1000,
-                                   dela.tf / 1000, dela.b / 1000, abs(y) <= CENTRADA, (no, pilar.id) in self.soldadas))
+            duas = [_Mesa(no, p, lado, qual, ali + v * por_v, p.origem + na_face * p.R[:, 0] + (v0 + v1) / 2 * p.R[:, 2], 0.5, qual / (v1 - v0 - dela.tf / 1000),
+                          dela.tf / 1000, dela.b / 1000, abs(y) <= CENTRADA, (no, pilar.id) in self.soldadas)
+                    for qual, v in ((1, v1 - dela.tf / 2000), (-1, v0 + dela.tf / 2000))]
+            saida += mp.com_misulas(self, pilar, duas) if com_misula else duas
         return saida
 
     @staticmethod
@@ -406,29 +490,33 @@ class Verificador:
 
         def meio(p) -> np.ndarray:
             return meio_da_chapa(pilar, p)
-        aqui = meio(chapa)
-        mesas = self.mesas_no(pilar, aqui[0])
+        aqui, tampa = meio(chapa), self.tampa(pilar, chapa)
+        mesas = self.mesas_no(pilar, chapa)
         lidas = self._alinhadas([m.no for m in mesas]) if mesas else None
         if lidas is None:
             return None
         nomes, valores = lidas
         inteiras = {1: np.zeros((len(nomes), 3)), -1: np.zeros((len(nomes), 3))}
         for m, (F, M, o) in zip(mesas, valores):
-            X, Y = m.prisma.R[:, 0], m.prisma.R[:, 1]
-            braco = m.braco * float(np.cross(X, Y) @ m.prisma.R[:, 2])
-            inteiras[m.lado] += np.outer((F @ X) / 2 + m.qual * ((M + np.cross(o - m.centro, F)) @ Y) / braco, X)
+            inteiras[m.lado] += np.outer(m.parte_n * (F @ m.prisma.R[:, 0]) + m.do_momento(F, M, o), m.prisma.R[:, 0])
         T = {lado: lado * (F @ pilar.R[:, 2]) for lado, F in inteiras.items()}
         limites, motivo = self.resistencias(pilar, mesas, T)
         forcas = {lado: F * np.array([1.0 if r is None else max(1.0 - r.rd / max(abs(t), 1e-9), 0.0) for r, t in zip(limites[lado], T[lado])])[:, None]
                   for lado, F in inteiras.items()}
         # os dois lados da alma dividem a força
         presas = {i for x in self.e.soldas_metalicas if pilar.id in x.ids for i in x.ids}            # cada lado pode estar numa solda
-        pares = {entre_as_mesas(pilar, q) for x in sorted(presas) for q in self.prismas.get(x, ())
-                 if not q.nome and abs(q.R[:, 0] @ pilar.R[:, 0]) > 0.95 and abs(meio(q)[0] - aqui[0]) < 0.02} - {0}
-        parte = 1.0 / max(len(pares), 1)
+        de_traves = [q for x in sorted(presas) for q in self.prismas.get(x, ()) if not q.nome and abs(q.R[:, 0] @ pilar.R[:, 0]) > 0.95]
+        largura = self.largura_do_enrijecedor(pilar, chapa)
+        if tampa:
+            if all(any(entre_as_mesas(pilar, q) and self.na_altura(pilar, q, m) for q in de_traves) for m in mesas):
+                return COM_ENRIJECEDOR
+            lados, parte = 2 if largura > 0 else 1, 1.0                                             # uma chapa só, com os cordões dos dois lados da alma
+        else:
+            lados = len({entre_as_mesas(pilar, q) for q in de_traves if abs(meio(q)[0] - aqui[0]) < 0.02} - {0})
+            parte = 1.0 / max(lados, 1)
         acos = (self.aco(pilar), self.aco(chapa)) if s.principal == pilar.id else (self.aco(chapa), self.aco(pilar))
         faces, tf = alturas(pilar, aqui[0]), pf.perfil(pilar.nome).tf / 1000
-        contato = {1: largura_da_chapa(pilar, chapa), -1: largura_da_chapa(pilar, chapa)}
+        contato, na_tampa = {1: largura, -1: largura}, {1: [], -1: []}
         melhor = None
         for g in grupos:
             por: dict[int, list] = {1: [], -1: [], 0: []}
@@ -437,7 +525,9 @@ class Verificador:
                 por[1 if z >= faces[1] - tf - 0.005 else -1 if z <= faces[0] + tf + 0.005 else 0].append(c)
             for x in contato:
                 if por[x]:                           # sem os recortes: onde há cordão
-                    contato[x] = min(contato[x], float(np.ptp([pilar.local(q)[1] for c in por[x] for q in (c.a, c.b)])))
+                    ys = [float(pilar.local(q)[1]) for c in por[x] for q in (c.a, c.b)]
+                    contato[x] = min(contato[x], max(ys) - min(ys))
+                    na_tampa[x] += ys
             for quais, F in (((1,), forcas[1]), ((-1,), forcas[-1]), ((1, -1), forcas[1] + forcas[-1])):
                 cordoes = por[quais[0] if len(quais) == 1 else 0]
                 if np.abs(F).max() < MIUDO:
@@ -447,16 +537,18 @@ class Verificador:
                 lista, k = cd.verificar(cd.Grupo(cordoes, g.da_chapa), s.tipo, perna, s.eletrodo, acos, parte * F, 0.0 * F)
                 if lista and (melhor is None or lista[0].aproveitamento > melhor[0][0].aproveitamento):
                     melhor = lista, k, max(quais, key=lambda lado: float(np.linalg.norm(forcas[lado][k])))
+        if tampa:                                    # o lado da alma em que ela encosta menos na mesa; zero, se falta ali
+            contato = {x: max(min(contato[x], min(max(ys), -min(ys)) - pf.perfil(pilar.nome).tw / 2000), 0.0) if ys else contato[x] for x, ys in na_tampa.items()}
         if melhor is None or melhor[0][0].sd < MIUDO:
             return DISPENSADO if max(np.abs(F).max() for F in inteiras.values()) >= MIUDO else None
         lista, k, lado = melhor
         limite = limites[lado][k]
         dela = [m for m in mesas if m.lado == lado]
-        if not (feitas := self._do_proprio_enrijecedor(pilar, chapa, T, limites, contato, len(pares))):
+        if not (feitas := self._do_proprio_enrijecedor(pilar, chapa, T, limites, contato, lados)):
             return DISPENSADO
         dele, governa = feitas
         caso = nomes[governa if dele[0].aproveitamento > lista[0].aproveitamento else k]
-        medidas = fl.medidas_do_enrijecedor(largura_da_chapa(pilar, chapa), chapa.s1 - chapa.s0, self.secao(pilar, aqui[0]), max(m.b for m in dela),
+        medidas = fl.medidas_do_enrijecedor(largura, chapa.s1 - chapa.s0, self.secao(pilar, aqui[0]), max(m.b for m in dela),
                                             max(m.tf for m in dela))                         # 5.7.9.5 (D-3416)
         if limite is not None:
             passos = lig.Passo("Força da mesa", abs(float(T[lado][k])), "kN"), lig.Passo("Pilar sem enrijecedor", limite.rd, "kN")
@@ -471,11 +563,15 @@ class Verificador:
         t, aco, aco_pilar = chapa.s1 - chapa.s0, self.aco(chapa), self.aco(pilar)
         s = float(meio_da_chapa(pilar, chapa)[0])
         secao, ponta = self.secao(pilar, s), min(s - pilar.s0, pilar.s1 - s)
-        altura = float(np.ptp(pilar.local(chapa.faces[0])[:, 2]))
+        z = pilar.local(chapa.faces[0])[:, 2]
+        altura, partes = float(np.ptp(z)), None
+        if self.tampa(pilar, chapa):                 # só o que está entre as mesas, e a mais fraca das duas metades
+            (v0, v1), partes = alturas(pilar, s), self._meias(pilar, chapa)
+            altura = max(min(float(z.max()), v1 - secao.tf) - max(float(z.min()), v0 + secao.tf), 0.0)
         # a força tracionada sai para a alma pelo caminho: vale a seção até o meio da chapa, do lado da mesa que puxa
         para_fora = pilar.R[:, 2]
-        puxada = {lado: self.largura_livre(chapa, lado * para_fora, 0.50, 0.85) for lado in T}
-        comprimida = self.largura_livre(chapa, para_fora)
+        puxada = {lado: self.largura_livre(chapa, lado * para_fora, 0.50, 0.85, partes) for lado in T}
+        comprimida = self.largura_livre(chapa, para_fora, partes=partes)
         forcas, alturas_ = [], []
         for lado, forca in T.items():
             for k, (f, r) in enumerate(zip(forca, limites[lado])):
@@ -485,10 +581,13 @@ class Verificador:
                 passou = None if r is None else r.superados(abs(float(f)))
                 if lados < 2 and secao.forma == "I" and (passou is None or set(passou) - {"5.7.4", "5.7.6"}):
                     raise cd.SemConta(UM_LADO_SO)
+                if contato[lado] <= 0:
+                    raise cd.SemConta(UM_LADO_SO)
                 if f > 0:
                     c = fl.tracao_do_enrijecedor(puxada[lado], min(contato[lado], puxada[lado]), t, aco, sobra / max(lados, 1))
                 else:
-                    c = fl.compressao_do_enrijecedor(comprimida, t, max(lados, 1), secao, min(aco, aco_pilar, key=lambda a: a.fy), abs(float(f)), ponta < secao.h)
+                    b = min(comprimida, contato[lado]) if partes else comprimida
+                    c = fl.compressao_do_enrijecedor(b, t, max(lados, 1), secao, min(aco, aco_pilar, key=lambda a: a.fy), abs(float(f)), ponta < secao.h)
                 forcas.append((c, k))
                 alturas_.append(fl.altura_do_enrijecedor(altura, secao, bool(f < 0), passou))
         if not forcas:
@@ -527,15 +626,20 @@ class Verificador:
         dela = next(c for c in self.e.chapas_metalicas if c.id == chapa.id)
         return Polygon(dela.contorno).buffer(0).difference(unary_union([Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)]))
 
-    def largura_livre(self, chapa, ao_longo: np.ndarray, de: float = 0.15, ate: float = 0.85) -> float:
+    def largura_livre(self, chapa, ao_longo: np.ndarray, de: float = 0.15, ate: float = 0.85, partes: list | None = None) -> float:
         """m, a menor seção de material da chapa atravessada à direção `ao_longo` (do edifício), entre duas frações do comprimento dela: os recortes dos
-        cantos ficam nas pontas e se veem no cordão."""
+        cantos ficam nas pontas e se veem no cordão. `partes`: a menor delas, em vez da chapa inteira."""
         from shapely.geometry import LineString
         eixo = chapa.R[:, 1:].T @ ao_longo
         eixo = eixo / np.linalg.norm(eixo)
-        outro, poligono = np.array([-eixo[1], eixo[0]]), self.cheia(chapa)
-        t = np.array(chapa.secao) @ eixo
-        return min(poligono.intersection(LineString([x * eixo - 10 * outro, x * eixo + 10 * outro])).length for x in t.min() + np.ptp(t) * np.linspace(de, ate, 71))
+        outro, menor = np.array([-eixo[1], eixo[0]]), []
+        for poligono in partes or [self.cheia(chapa)]:
+            if poligono.is_empty:
+                return 0.0
+            cantos = [p for g in getattr(poligono, "geoms", [poligono]) if g.geom_type == "Polygon" for p in g.exterior.coords] if partes else chapa.secao
+            t = np.array(cantos) @ eixo
+            menor += [poligono.intersection(LineString([x * eixo - 10 * outro, x * eixo + 10 * outro])).length for x in t.min() + np.ptp(t) * np.linspace(de, ate, 71)]
+        return min(menor)
 
     # -- as soldas
     def todas_as_soldas(self, checar=None) -> list[SoldaVerificada]:
@@ -600,23 +704,28 @@ class Verificador:
         if self.esforcos is None:
             return sem(SEM_CONTA, SEM_PORTICO)
         pontas, texto = self._quem_passa(u, a, b, rs)
-        if not pontas:
+        pilar, chapa = (a, b) if a.nome else (b, a)                            # a peça principal da solda pode ser qualquer das duas
+        fecha = bool(pontas) and self.so_fecha(pilar, chapa)
+        if not pontas or fecha:
             try:
-                pilar, chapa = (a, b) if a.nome else (b, a)                    # a peça principal da solda pode ser qualquer das duas
-                da_mesa = self._do_enrijecedor(s, pilar, chapa, feito, perna) if texto == NADA_PRESO else None
+                da_mesa = self._do_enrijecedor(s, pilar, chapa, feito, perna) if fecha or texto == NADA_PRESO else None
                 if da_mesa is not None:
                     self._com_a_mesa.add(chapa.id)
             except cd.SemConta as erro:
                 self._com_a_mesa.add(chapa.id)
                 return sem(SEM_CONTA, str(erro))
+            if da_mesa is None and fecha and (perto := self.mesas_no(pilar, chapa)):
+                if pf.perfil(pilar.nome).forma not in ("I", "U"):
+                    return sem(SEM_CONTA, OUTRO_PILAR)
+                return sem(SEM_CONTA, FORA_DO_PORTICO) if any(self._da_ponta(m.no) is None for m in perto) else sem(SEM_ESFORCO, SEM_FORCA)
             if da_mesa is None or isinstance(da_mesa, str):
-                return sem(SEM_ESFORCO, da_mesa or texto)
+                return sem(SEM_ESFORCO, da_mesa or (SO_FECHA if fecha else texto))
             return pronta(*da_mesa)
         melhor = None
         for g in feito:
             soma = self._somar(pontas, g.centro)
             if soma is None:
-                return sem(SEM_CONTA, "a barra não está no pórtico")
+                return sem(SEM_CONTA, FORA_DO_PORTICO)
             nomes, F, M = soma
             try:
                 lista, k = cd.verificar(g, s.tipo, perna, s.eletrodo, (self.aco(a), self.aco(b)), F, M)
@@ -628,7 +737,7 @@ class Verificador:
             return sem(ATENDE, "penetração total: vale o metal-base, verificado com a barra")
         lista, caso = melhor
         if lista[0].sd < MIUDO:
-            return sem(SEM_ESFORCO, "a barra chega sem força a esta ponta")
+            return sem(SEM_ESFORCO, SEM_FORCA)
         return pronta(lista, caso, texto)
 
 

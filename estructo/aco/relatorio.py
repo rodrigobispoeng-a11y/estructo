@@ -131,7 +131,7 @@ def avisos_das_mesas(edificio, paineis) -> list:
     for (ident, com_conta), lista in por.items():
         m = max(lista, key=lambda m: m.aproveitamento or 0.0)
         pilar, vigas = ap.nomes(edificio, ap.Painel(ident, m.vigas, m.nivel, m.situacao))
-        onde = f"{pilar} na mesa de {vigas}, nível {_nivel(m)}"
+        onde = f"{pilar} na mesa {'da mísula ' if m.da_misula else ''}de {vigas}, nível {_nivel(m)}"
         mais = f"; e mais {len(lista) - 1} mesa(s)" if len(lista) > 1 else ""
         if com_conta:
             fora = f" A chapa de reforço não entra na conta: {m.reforco.motivo}." if m.reforco and m.reforco.motivo else ""
@@ -152,7 +152,8 @@ def _quadro_das_mesas(edificio, paineis) -> str:
     todas = [(m, *ap.nomes(edificio, ap.Painel(x.pilar, m.vigas, m.nivel, m.situacao)), x.pilar) for x in paineis for m in x.mesas]
     for m, pilar, vigas, ident in sorted(todas, key=lambda q: (sm.SITUACOES.index(q[0].situacao), -round(q[0].aproveitamento or 0.0, 3), q[1], q[2], q[0].nivel)):
         c = m.conferencia
-        linhas.append([f'<a href="estructo:perfil/{ident}">{escape(pilar)}</a>', escape(vigas), _n(m.nivel), *((rr._g(c.sd, "forca"), rr._g(c.rd, "forca")) if c else ("—", "—")),
+        linhas.append([f'<a href="estructo:perfil/{ident}">{escape(pilar)}</a>', escape(vigas) + (" (mísula)" if m.da_misula else ""), _n(m.nivel),
+                       *((rr._g(c.sd, "forca"), rr._g(c.rd, "forca")) if c else ("—", "—")),
                        escape(f"{c.titulo} ({c.item})") if c else "—", escape(_texto_do_reforco(m.reforco)), _aproveitamento(c) if c else escape(m.motivo[:1].upper() + m.motivo[1:]),
                        f'<span style="color:{rr.COR[cores[m.situacao]]}; font-weight:600">{escape(m.situacao)}</span>'])
     return "<h2>Força das mesas das vigas nos pilares</h2>" + rr._tabela(

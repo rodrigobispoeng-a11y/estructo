@@ -298,7 +298,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("vibracao_fachada", "Vigas de borda presas à fachada", False, grupo="Vibração do piso", se=_COM_USO,
                   ajuda="A fachada segura a viga em todo o comprimento, e ela não vibra."),
         Parametro("viga_mista", "Vigas mistas com a laje", False, grupo="Viga mista", se=_NO_DECK,
-                  ajuda="Pinos com cabeça nas vigas e barras sob a laje. Calcula como mista só a peça articulada nas duas pontas."),
+                  ajuda="Pinos com cabeça nas vigas e barras sob a laje. Com momento nas pontas, a laje conta só no trecho de momento positivo."),
         Parametro("vigas_escoradas", "Vigas escoradas até a cura", False, grupo="Viga mista", se=_COM_PINOS,
                   ajuda="As vigas com pinos ficam apoiadas em escoras até o concreto chegar a 75 % do fck, e o perfil não trabalha sozinho."),
         Parametro("conector_d", "Pino", '3/4"', opcoes=tuple(PINOS), grupo="Viga mista", se=_COM_PINOS),

@@ -216,7 +216,7 @@ class JanelaLajeMista(QDialog):
             tons.append(_cor(bom or not dela, not dela or bool(falta)))
         _escrever(self.vigas, linhas, (2,), lambda i, k: tons[i] if k == 5 else None)
         texto = ("Ligue «Vigas mistas com a laje» na macro do steel deck para lançar os pinos." if not linhas else
-                 "NBR 8800:2024, Anexo L: viga biapoiada, sem escora, com interação parcial. " +
+                 "NBR 8800:2024, Anexo L: interação parcial; com momento nas pontas, a laje conta só no trecho de momento positivo. " +
                  ("Resultado do último processamento global; a conta de cada viga está no relatório «Perfis de aço»." if self.metalicas is not None
                   else "Rode o Processamento global para verificar."))
         coluna.addWidget(QLabel(texto, wordWrap=True))

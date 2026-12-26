@@ -82,12 +82,12 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.9 Regiões e etapas: tabela «monta até o piso / solidariza até o piso» por região, região nos elementos, cargas por etapa
   (peso próprio, parte das permanentes, vento, desaprumo), 3D colorido por etapa com controle para avançar a montagem
   - [x] PRE.9a Regiões e etapas no modelo e o edifício de cada etapa deduzido, com avisos e sugestão. Feito em 25/12/2026: D-3614
-  - [x] PRE.9b Tabela das etapas na tela, região nos elementos escolhidos e 3D colorido pela etapa. Feito em 25/12/2026; ok visual de Rodrigo no cartão (#2679)
+  - [x] PRE.9b Tabela das etapas na tela, região nos elementos escolhidos e 3D colorido pela etapa. Feito em 25/12/2026; ok visual no PR
 - [ ] PRE.10 Processar as etapas: um modelo por etapa, γf próprio, estabilidade de cada uma e envoltória única para o
   dimensionamento. Pronto com as etapas do EST-PRE-01 comparadas e o tempo e a memória medidos
   - [x] PRE.10a Cálculo de cada etapa e envoltória em vigas, pilares, sapatas e blocos; tempo e memória medidos. Feito em 26/12/2026: D-3615
   - [x] PRE.10b1 Radier, brocas, tubulões, punção, planta de cargas e flecha das vigas pela envoltória das etapas. Feito em 26/12/2026: D-3616
-  - [x] PRE.10b2 γz e esforços de cada etapa na janela de estabilidade e no visualizador de esforços. Feito em 26/12/2026; ok visual de Rodrigo no cartão (#2679)
+  - [x] PRE.10b2 γz e esforços de cada etapa na janela de estabilidade e no visualizador de esforços. Feito em 26/12/2026; ok visual no PR
   - [x] PRE.10b3 Menos tempo e memória no processamento por etapas
   - [x] PRE.10d Combinações das etapas na lista «Resultado» da interação solo-estrutura e lista «Modelo» do visualizador em dia com as etapas. Feito em 26/12/2026; ok visual de Rodrigo no cartão (#2679)
   - [ ] PRE.10c Comparar com as etapas do EST-PRE-01 (espera a licença do módulo de pré-moldados)

@@ -58,8 +58,10 @@ class ListaChapas(QDialog):
     def _resumo(self) -> str:
         if not self.itens:
             return "Nenhuma telha ou painel neste edifício. Lance por Aço › Telhas da cobertura, Telhas da parede ou Steel deck e painéis."
-        n = sum(i.quantidade for i in self.itens)
-        return f"{n} chapas, {num(sum(i.area for i in self.itens), 1)} m² com os recobrimentos, {num(sum(i.massa for i in self.itens), 0)} kg."
+        chapas = [i for i in self.itens if i.corte != fc.ARREMATE]
+        resto = sum(i.massa for i in self.itens if i.corte == fc.ARREMATE)
+        return (f"{sum(i.quantidade for i in chapas)} chapas, {num(sum(i.area for i in chapas), 1)} m² com os recobrimentos, "
+                f"{num(sum(i.massa for i in chapas), 0)} kg." + (f" Arremates: {num(resto, 0)} kg." if resto else ""))
 
     def _arremates(self) -> str:
         return "\n".join(f"{nome}: " + ", ".join(f"{a.lower()} {num(m, 2)} m" for a, m in ms.items() if m > 0.005) + "." for nome, ms in self.arremates.items())

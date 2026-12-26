@@ -115,7 +115,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
       steel deck e painéis numa área, com chapas cortadas, peso, avisos, 3D, IFC e lista (pedido do Eng. Rodrigo, 26/12/2026; D-3580 a D-3583).
       Pronto com ok visual
 - [ ] AS.9b Prancha de telhamento e paginação das paredes, e a lista de chapas na emissão
-- [ ] AS.9c Aberturas na cobertura e no piso, telhas translúcidas, cumeeira e rufos no 3D, fixadores
+- [x] AS.9c Arremates: cumeeira, rufos, cantos e contorno das aberturas no 3D, no IFC e na lista, com peso (D-3584). Pronto com ok visual
+- [ ] AS.9d Aberturas na cobertura e no piso, telhas translúcidas, fixadores
 
 **G. Pranchas**
 

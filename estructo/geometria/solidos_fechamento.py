@@ -19,6 +19,7 @@ class ChapaNaVista(SolidoMalha):
     produto: str = field(default="", kw_only=True)
     area: float = field(default=0.0, kw_only=True)            # m²
     massa: float = field(default=0.0, kw_only=True)           # kg
+    arremate: str = field(default="", kw_only=True)           # AS.9c: «Cumeeira», «Cantos»…; vazio na chapa
 
 
 def de_fechamentos(edificio, somente=None) -> dict[str, list[SolidoMalha]]:
@@ -33,7 +34,7 @@ def de_fechamentos(edificio, somente=None) -> dict[str, list[SolidoMalha]]:
             except cj.ConjuntoInvalido:
                 saida[c.id] = []
                 continue
-            saida[c.id] = [_chapa(c, p, x, k) for k, x in enumerate(p.chapas, 1)]
+            saida[c.id] = [_chapa(c, p, x, k) for k, x in enumerate(p.chapas, 1)] + [_arremate(c, x, k) for k, x in enumerate(p.pecas, 1)]
     return saida
 
 
@@ -74,6 +75,28 @@ def _chapa(c, p, chapa, numero: int) -> ChapaNaVista:
                         vertices=vs, triangulos=tuple(map(tuple, faces.tolist())), arestas=tuple(map(tuple, borda.tolist())), cor=p.produto.cor,
                         volume_exato=chapa.area * (p.variante.nucleo or p.variante.e), nome=c.nome,
                         produto=f"{p.produto.nome}, {p.variante.nome}", area=chapa.area, massa=chapa.area * p.variante.peso)
+
+
+def _arremate(c, peca, numero: int) -> ChapaNaVista:
+    """Uma caixa fina por aba, em volta do retângulo dela."""
+    from estructo.geometria.solidos_metalicos import _silhueta
+    from estructo.modelo import arremates_fechamento as ar
+    vs, tris, arestas = [], [], []
+    for aba in peca.abas:
+        q = np.array(aba)
+        n = np.cross(q[1] - q[0], q[2] - q[1])
+        n *= ar.ESPESSURA / 2 / np.linalg.norm(n)
+        o = len(vs)
+        vs += [*map(tuple, (q + n).tolist()), *map(tuple, (q - n).tolist())]
+        tris += [(o, o + 1, o + 2), (o, o + 2, o + 3), (o + 6, o + 5, o + 4), (o + 7, o + 6, o + 4)]
+        for i in range(4):
+            j = (i + 1) % 4
+            tris += [(o + j, o + i, o + i + 4), (o + j, o + i + 4, o + j + 4)]
+            arestas.append((o + i, o + j))
+    zs = [p[2] for p in vs]
+    return ChapaNaVista(f"{c.id}:{peca.pavimento_id}:A{numero}", c.id, TIPO, peca.pavimento_id, 1, _silhueta(tuple(vs)), (), min(zs), max(zs),
+                        vertices=tuple(vs), triangulos=tuple(tris), arestas=tuple(arestas), volume_exato=peca.massa / 7850, nome=c.nome,
+                        produto=peca.nome, area=peca.massa / ar.PESO, massa=peca.massa, arremate=peca.tipo)
 
 
 def _malha_plana(chapa, ts, ss) -> tuple[np.ndarray, np.ndarray]:

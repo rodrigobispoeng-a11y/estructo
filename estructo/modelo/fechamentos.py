@@ -14,8 +14,10 @@ import numpy as np
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import produtos_fechamento as pr
+from estructo.modelo import arremates_fechamento as ar
 from estructo.modelo.conjuntos_metalicos import PERTO, ConjuntoInvalido, _escalar, _soma, _unitario
 
+ARREMATE = "Dobrada"
 NA_LINHA = 0.05              # m
 DO_BEIRAL = 0.60             # m: a terça até aqui da parede é a do beiral dela
 MENOR_CHAPA = 0.30           # m
@@ -39,6 +41,11 @@ class Face:
     arremates: dict[str, float] = field(default_factory=dict)
     inclinacao: float = 1.0                   # a menor; só do telhado
     pavimento_id: str = ""
+    # para os arremates (AS.9c): no telhado, as bordas; na parede, os cantos (t, lado, eixo do canto, z0, z1) e os vãos (x0, x1, z0, z1, no pé)
+    afastamento: float = 0.0
+    bordas: list = field(default_factory=list)
+    cantos: list = field(default_factory=list)
+    vaos: list = field(default_factory=list)
 
     def __post_init__(self) -> None:
         self._p, self._n = np.array(self.pontos, dtype=float), np.array(self.normais, dtype=float)
@@ -76,6 +83,7 @@ class Paginacao:
     apoio: float                              # m, a maior distância entre apoios
     avisos: list[str]
     concreto: float = 0.0                     # m³
+    pecas: list = field(default_factory=list)                # os arremates
 
     @property
     def massa(self) -> float:
@@ -148,7 +156,7 @@ def _face(nome: str, caminho, normais_dos_trechos, afastar: float, t, regiao, ap
         soma = _soma(a, (1.0, b))
         normais.append(tuple(2 * c / _escalar(soma, soma) for c in soma))
     pontos = [_soma(p, (afastar, n)) for p, n in zip(caminho, normais)]
-    face = Face(nome, pontos, normais, t, regiao, list(apoios), **k)
+    face = Face(nome, pontos, normais, t, regiao, list(apoios), afastamento=afastar, **k)
     return face
 
 
@@ -239,24 +247,36 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
                 if ponta in curta:
                     passa[i] = abs(linhas[curta[0]][0] - linhas[curta[-1]][0]) / 2 / max(0.2, math.hypot(*trechos[-i][:2]))
                     livre[i] = False
-        caixas, larguras = [], []
+        caixas, larguras, bordas = [], [], []
         for k, (i, j) in enumerate(zip(agua, agua[1:])):
             comuns = [(max(a, x), min(b, y)) for a, b in _unir(linhas[i][2]) for x, y in _unir(linhas[j][2]) if min(b, y) - max(a, x) > NA_LINHA]
             larguras.append(sum(b - a + 2 * v["lateral"] for a, b in comuns))
             de, ate = ss[k] - (passa[0] if k == 0 else 0.0), ss[k + 1] + (passa[1] if k + 2 == len(agua) else 0.0)
             caixas += [box(a - v["lateral"], de, b + v["lateral"], ate) for a, b in comuns]
+            for t, sinal in ((x, s) for a, b in comuns for x, s in ((a - v["lateral"], -1.0), (b + v["lateral"], 1.0))):
+                antes = next((x for x in bordas if x[1:3] == [t, sinal] and abs(x[4] - de) < 1e-6), None)
+                if antes is not None:                        # a mesma borda, no trecho de cima
+                    antes[4] = ate
+                else:
+                    bordas.append([ar.LATERAIS, t, sinal, de, ate])
         regiao = unary_union(caixas)
         if regiao.is_empty:
             continue
         arremates = {"Beiral" if livre[0] else "Calha": larguras[0], "Laterais": 2 * (ss[-1] + sum(passa))}
+        alto = None
         if livre[1]:
+            alto = ar.ALTO
             arremates["Fechamento no alto"] = larguras[-1]
         elif not _segue(de_cima, agua[-1], max((math.acos(min(1.0, _escalar(p, q))) for p, q in zip(trechos, trechos[1:])), default=0.0)):
+            alto = ar.CUMEEIRA
             arremates["Cumeeira"] = larguras[-1] / 2         # a outra metade é da água vizinha
+        if alto:
+            tangente = abs(trechos[-1][2]) / max(1e-9, math.hypot(*trechos[-1][:2]))
+            bordas += [[alto, a - v["lateral"], b + v["lateral"], ate, tangente] for a, b in comuns]
         if not livre[0]:
             arremates["Calha"] /= 2
         pav = bm.pavimento_da_cota(edificio, max(linhas[i][1] for i in agua))
-        faces.append(_face(f"Água {n}", caminho, normais, linhas[agua[0]][3], u, regiao, ss, arremates=arremates, pavimento_id=pav,
+        faces.append(_face(f"Água {n}", caminho, normais, linhas[agua[0]][3], u, regiao, ss, arremates=arremates, pavimento_id=pav, bordas=bordas,
                            inclinacao=min(abs(d[2]) / max(1e-9, math.hypot(d[0], d[1])) for d in trechos)))
     return faces
 
@@ -326,13 +346,17 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
             regiao = regiao.simplify(1e-4)
             x0, _z0, x1, _z1 = regiao.bounds
             arremates = {"Pé da parede": x1 - x0 - sum(x[1] - x[0] for x, vao in buracos if vao.z0 <= pe[2] + NA_LINHA), "Cantos": 0.0}
-            arremates["Cantos"] = sum(regiao.intersection(box(x - NO_CANTO, -1e4, x + NO_CANTO, 1e4)).area / NO_CANTO for x, y in ((x0, -v["lateral"]), (x1, largura + v["lateral"]))
-                                      if abs(x - y) <= PERTO)
+            cantos = []
+            for x, y, sinal in ((x0, -v["lateral"], -1.0), (x1, largura + v["lateral"], 1.0)):
+                if abs(x - y) <= PERTO:
+                    _a, z0, _b, z1 = regiao.intersection(box(x - NO_CANTO, -1e4, x + NO_CANTO, 1e4)).bounds
+                    cantos.append((x, sinal, _soma(pe, (0.0 if sinal < 0 else largura, u))[:2], z0, z1))
             if buracos:
                 arremates["Contorno das aberturas"] = sum(2 * vao.altura + (x[1] - x[0]) * (1 if vao.z0 <= pe[2] + NA_LINHA else 2) for x, vao in buracos)
             base = (pe[0], pe[1], 0.0)
             faces.append(_face(f"{m.nome}{'.' + r.rstrip('|') if r else ''}", [base, (*base[:2], 1.0)], [n], _altura_do_perfil(minhas[0]) / 2, u, regiao,
-                               _sem_repetir(b.inicio[2] for b in minhas), arremates=arremates, pavimento_id=bm.pavimento_da_cota(edificio, topo)))
+                               _sem_repetir(b.inicio[2] for b in minhas), arremates=arremates, pavimento_id=bm.pavimento_da_cota(edificio, topo), cantos=cantos,
+                               vaos=[(*x, max(vao.z0, pe[2] - v["inferior"]), vao.z1, vao.z0 <= pe[2] + NA_LINHA) for x, vao in buracos]))
     if not faces:
         raise ConjuntoInvalido("escolha as longarinas de um fechamento")
     return faces
@@ -400,6 +424,7 @@ def paginar(edificio, conjunto) -> Paginacao:
     p = Paginacao(produto, variante, faces, chapas, area, apoio, [])
     if produto.concreto:
         p.concreto = area * max(0.0, v["laje"] - produto.concreto)
+    p.pecas = ar.montar(edificio, conjunto, v, produto, variante, faces)
     p.avisos = _avisos(edificio, conjunto, v, p)
     return p
 
@@ -458,6 +483,12 @@ def lista(edificio) -> tuple[list[Item], dict[str, dict[str, float]], list[str]]
         for k, (chave, xs) in enumerate(sorted(grupos.items(), key=lambda g: (-g[0][0], -g[0][1], g[0][2])), 1):
             area = sum(x.area for x in xs)
             itens.append(Item(f"{c.nome}-{k}", c.nome, f"{p.produto.nome}, {p.variante.nome}", len(xs), chave[1], chave[0], chave[2], area, area * p.variante.peso))
+        iguais: dict[tuple, list] = {}
+        for x in p.pecas:
+            iguais.setdefault((x.tipo, round(x.comprimento, 2), round(x.desenvolvimento, 2)), []).append(x)
+        for k, ((_tipo, comprimento, largura), xs) in enumerate(sorted(iguais.items(), key=lambda g: (g[0][0], -g[0][1])), 1):
+            massa = sum(x.massa for x in xs)
+            itens.append(Item(f"{c.nome}-A{k}", c.nome, xs[0].nome, len(xs), largura, comprimento, ARREMATE, massa / ar.PESO, massa))
     return itens, arremates, avisos
 
 

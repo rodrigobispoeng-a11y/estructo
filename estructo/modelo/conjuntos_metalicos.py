@@ -240,14 +240,18 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         *_produto(pr.NA_COBERTURA, pr.TELHA, "Trapezoidal 40/980", "0,50 mm"),
         _medida("inferior", "Passar da terça do beiral", 0.10, -5.0, 5.0), _medida("superior", "Passar da terça do alto", 0.10, -5.0, 5.0,
                                                                                 ajuda="Só na água que termina livre. Na cumeeira a chapa vai até ela."),
-        _medida("lateral", "Passar das pontas das terças", 0.10, -5.0, 5.0), _CARGA),
+        _medida("lateral", "Passar das pontas das terças", 0.10, -5.0, 5.0),
+        _medida("aba", "Aba da cumeeira", 0.30, maximo=1.0, grupo="Arremates", ajuda="De cada lado. Zero não põe."),
+        _medida("rufo", "Aba dos rufos", 0.20, maximo=1.0, grupo="Arremates", ajuda="Nas laterais e no alto livre: sobre a telha e para baixo. Zero não põe."),
+        _CARGA),
     REVESTIR: (
         *_produto(pr.NA_PAREDE, pr.TELHA, "Trapezoidal 40/980", "0,43 mm"),
         Parametro("lado", "Lado", POR_FORA, opcoes=(POR_FORA, POR_DENTRO)),
         _medida("inferior", "Passar do pé (negativo sobe)", 0.0, -20.0, 5.0, ajuda="Use um valor negativo quando houver mureta."),
         _medida("superior", "Passar do alto", 0.10, -5.0, 5.0), _medida("lateral", "Passar dos cantos", 0.10, -5.0, 5.0),
         Parametro("beiral", "Subir até a terça do beiral", True, ajuda="Na parede lateral, fecha o vão entre o alto da parede e a telha da cobertura."),
-        _CARGA),
+        _medida("rufo", "Aba dos arremates", 0.15, maximo=1.0, grupo="Arremates", ajuda="Nos cantos e em volta das portas e janelas, por fora e para dentro. "
+                                                                                       "Zero não põe."), _CARGA),
     AREA: (
         *_produto(pr.NA_AREA, pr.DECK, "MF-75", "0,80 mm"),
         Parametro("sentido", "Sentido das chapas", ATRAVESSA, opcoes=(ATRAVESSA, HORIZONTAL_DA_VISTA, VERTICAL_DA_VISTA),

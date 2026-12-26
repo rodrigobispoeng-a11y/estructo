@@ -12,3 +12,5 @@
 - 2ª revisão independente: aprovada. Acertados o limite arredondado da chegada larga e a faixa de altura em que um pilar atrapalha.
 
 Pendências: a sobrecarga de um lado só e a força no corrimão ainda não viram casos do edifício; a flexão de lado e a torção da viga ficam em aviso.
+
+Ok visual do Eng. Rodrigo em 26/12/2026; item marcado no roadmap.

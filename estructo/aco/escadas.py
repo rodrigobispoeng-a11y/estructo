@@ -84,32 +84,35 @@ def _piores(casos: list[Verificacao]) -> tuple[Verificacao, ...]:
 def _do_guarda_corpo(c, barras, cortes, aco_do_perfil, gama: float) -> list[tuple]:
     """[(barra, verificações, motivo)] do pior montante e do corrimão."""
     from estructo.geometria.solidos_metalicos import trechos_da_barra
+    from estructo.modelo.macros_guarda_corpo import e_corrimao, e_montante
     v = cj.conferir(cj.GUARDA_CORPO, c.parametros)
     minhas = {k: barras[i] for k, i in c.barras.items() if i in barras}
     postes: dict[str, list] = {}
     for k, b in minhas.items():
-        pano, _m, n = k.rpartition("M")
-        if n.isdigit() and not pano.endswith("C"):
+        if e_montante(k):
+            pano, _m, n = k.rpartition("M")
             postes.setdefault(pano, []).append((int(n), b))
-    h, pior, vao = v["horizontal"], None, 0.0
-    for lista in postes.values():
+    h, pior, vao, do_vao = v["horizontal"], None, 0.0, ""
+    for pano, lista in postes.items():
         lista = [b for _n, b in sorted(lista, key=lambda x: x[0])]
-        vaos = [math.dist(a.inicio[:2], b.inicio[:2]) for a, b in zip(lista, lista[1:])]
+        # a força é por metro de corrimão: o vão é o inclinado, entre os topos dos montantes
+        vaos = [math.dist(a.fim, b.fim) for a, b in zip(lista, lista[1:])]
         for k, b in enumerate(lista):
             trechos = trechos_da_barra(b, cortes.get(b.id))
             braco = b.fim[2] - min(t.a[2] for t in trechos) if trechos else b.comprimento
-            # o da ponta leva meio vão e a sobra do corrimão, que não passa de meio vão
-            leva = sum(vaos[max(0, k - 1):k + 1]) / 2 + ((vaos[0] if vaos else 0.0) / 2 if k in (0, len(lista) - 1) else 0.0) if vaos else v["ponta"] * 2
+            # o da ponta leva meio vão e, para o lado de fora, outro tanto ou a sobra do corrimão até o canto, a maior
+            meios = [max(vaos[0] / 2, v["ponta"]), *(x / 2 for x in vaos), max(vaos[-1] / 2, v["ponta"])] if vaos else [v["ponta"]] * 2
+            leva = meios[k] + meios[k + 1]
             if pior is None or leva * braco > pior[1] * pior[2]:
                 pior = (b, leva, braco)
-        # o corrimão é medido na inclinação dele, que é a dos topos dos montantes
-        vao = max([vao, *(math.dist(a.fim, b.fim) for a, b in zip(lista, lista[1:]))])
+        if vaos and max(vaos) > vao:
+            vao, do_vao = max(vaos), pano
     saida = []
     if pior is not None and h > 0.0:
         b, leva, braco = pior
         saida.append((b, braco, *_flexao(b.perfil, aco_do_perfil(b.perfil), gama * h * leva * braco, braco, "Flexão no pé do montante", 0.0, (
             ba.Passo("força no corrimão", h, "kN/m", "NBR 6120, Tabela 12"), ba.Passo("comprimento que o montante leva", leva, "m"), ba.Passo("altura da força", braco, "m")))))
-    corrimao = next((b for k, b in minhas.items() if "CM" in k), None)
+    corrimao = next((b for k, b in minhas.items() if e_corrimao(k) and k.rpartition("CM")[0] == do_vao), None)
     if corrimao is not None and vao > 0.0 and h > 0.0:
         saida.append((corrimao, vao, *_flexao(corrimao.perfil, aco_do_perfil(corrimao.perfil), gama * h * vao ** 2 / 8, vao, "Flexão do corrimão", vao / 2, (
             ba.Passo("força no corrimão", h, "kN/m", "NBR 6120, Tabela 12"), ba.Passo("vão entre montantes", vao, "m")))))

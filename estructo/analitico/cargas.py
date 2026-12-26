@@ -812,7 +812,7 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             soltas[b.origem[0].elemento_id].append(b)
     dos_guarda_corpos = guarda_corpos.pesos(edificio)
     if fora := guarda_corpos.soltos(edificio):
-        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{fora[0].nome}: guarda-corpo sem a macro ({len(fora)} barras); o peso fica fora do pórtico. "
+        diag.append(ct.Diagnostico("aviso", "K4-SEM-BARRA", f"{fora[0].nome}: guarda-corpo sem apoio conhecido ({len(fora)} barras); o peso fica fora do pórtico. "
                                    "Some-o na carga permanente do apoio", fora[0].id))
     for barra in sorted(edificio.barras_metalicas, key=ordem_estavel):
         if barra.funcao == GUARDA_CORPO:                                                         # AS.5 (D-3633): pesa no apoio

@@ -51,6 +51,16 @@ class Apoio:
 
 
 # --- os apoios ------------------------------------------------------------------------------------------------------
+def e_montante(chave: str) -> bool:
+    """Das barras da macro: `M1`, `B2.M3`, e também `CM1`, o montante da linha C. O corrimão é `CM`, `CCM` ou `CCM.2`."""
+    return chave.rpartition("M")[2].isdigit()
+
+
+def e_corrimao(chave: str) -> bool:
+    antes, m, depois = chave.rpartition("CM")
+    return bool(m) and (not depois or depois[0] == ".")
+
+
 def ids_dos_apoios(c, conjuntos) -> set[str]:
     """Os escolhidos; uma longarina da escada traz as outras do mesmo lado."""
     ids = set(c.base)
@@ -241,7 +251,7 @@ def guarda_corpo(c, v: dict, barras, edificio, conjuntos=()) -> _Barras:
     except LigacaoInvalida as erro:
         raise ConjuntoInvalido(str(erro)) from None
     from estructo.unidades import formatar_numero
-    postes = sum(k.rpartition("M")[2].isdigit() and not k.rpartition("M")[0].endswith("C") for k in saida)
+    postes = sum(map(e_montante, saida))
     saida.resumo = f"{formatar_numero(total, 2)} m em planta, {postes} montantes."
     return saida
 

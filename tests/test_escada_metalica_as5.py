@@ -17,6 +17,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import elementos as el
 from estructo.modelo import macros_escada as me
+from estructo.modelo import macros_guarda_corpo as mg
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import validar
 from tests.test_barras_no_portico_met20c2 import _snap
@@ -175,8 +176,8 @@ def test_altura_do_guarda_corpo():
     a, q = np.array(inclinado.inicio), np.array(inclinado.fim)
     y = s.O[1] + s.degraus[3].x - s.bocel                             # a borda do 4º degrau
     z = a[2] + (y - a[1]) * (q[2] - a[2]) / (q[1] - a[1])
-    if min(a[1], q[1]) <= y <= max(a[1], q[1]):
-        assert z + 0.0422 / 2 == pytest.approx(s.degraus[3].z + 1.10, abs=0.002)
+    assert min(a[1], q[1]) <= y <= max(a[1], q[1])
+    assert z + 0.0422 / 2 == pytest.approx(s.degraus[3].z + 1.10, abs=0.002)
     assert topo is not None
 
 
@@ -367,3 +368,92 @@ def test_copiar_mover_apagar_e_desfazer():
     assert len(_todas(e)) == quantas and len(e.conjuntos_metalicos) == 1
     cm.reverter(e, dif)
     assert set(_todas(e)) == set(_todas(antes)) and e.conjuntos_metalicos == antes.conjuntos_metalicos
+
+
+def _do_montante(e, g) -> tuple[float, float]:
+    """(m de corrimão no pior montante, vão do corrimão), do relatório."""
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    m, c = [x for x in ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B")) if x.tipo == "Guarda-corpo"]
+    assert m.elemento_id in {i for k, i in g.barras.items() if mg.e_montante(k)}
+    assert c.elemento_id in {i for k, i in g.barras.items() if mg.e_corrimao(k)}
+    return next(p.valor for p in m.verificacoes[0].passos if "leva" in p.simbolo), c.comprimento
+
+
+def test_as_tres_linhas_do_guarda_corpo_sao_verificadas():
+    _p, e = _com_viga()
+    comps = (2.7, 2.7, 5.1)                                   # menos 0,15 em cada ponta: 1 vão de 2,40 m; na terceira, 2 de 2,40 m
+    barras = [bm.BarraMetalica(f"B{k}", inicio=(0.0, -5.0 - 3 * k, 6.0), fim=(c, -5.0 - 3 * k, 6.0), perfil=VIGA, funcao="Viga de cobertura") for k, c in enumerate(comps)]
+    e.barras_metalicas.extend(barras)
+    g = _por(e, cj.GUARDA_CORPO, base=[b.id for b in barras], vao_poste=2.4)
+    assert sum(map(mg.e_montante, g.barras)) == 2 + 2 + 3
+    assert _do_montante(e, g) == (pytest.approx(2.4), pytest.approx(2.4))
+    # só a terceira com vão grande: é ela que governa
+    for b in barras[:2]:
+        b.fim = (1.3, b.fim[1], b.fim[2])                      # 1 vão de 1,00 m
+    cm.aplicar(e, cj.lancar(e, copy.deepcopy(g)))
+    assert _do_montante(e, e.conjuntos_metalicos[-1]) == (pytest.approx(2.4), pytest.approx(2.4))
+
+
+def test_montante_da_escada_leva_o_vao_inclinado():
+    _p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    s = _resolvida(e, c)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    y = sorted(x.inicio[1] for k, x in _das(e, g).items() if mg.e_montante(k))
+    # o maior vão em planta, levado à inclinação da escada: e/p
+    inclinado = max(b - a for a, b in zip(y, y[1:])) * math.hypot(s.p, s.e) / s.p
+    assert _do_montante(e, g) == (pytest.approx(inclinado, rel=1e-3), pytest.approx(inclinado, rel=1e-3))
+
+
+def test_montante_da_ponta_leva_o_vao_dele():
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    _p, e = _com_viga()
+    g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id])
+    m = sorted((x for k, x in _das(e, g).items() if mg.e_montante(k)), key=lambda x: x.inicio[0])
+    # tira o penúltimo: sobra na ponta um vão dobrado, e o montante do fim leva um vão inteiro, como o de antes dele leva 1,5/2
+    chave = next(k for k, i in g.barras.items() if i == m[-2].id)
+    vao = m[1].inicio[0] - m[0].inicio[0]
+    del g.barras[chave]
+    pior = next(x for x in ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B")) if x.tipo == "Guarda-corpo")
+    assert pior.elemento_id == m[-1].id
+    assert next(p.valor for p in pior.verificacoes[0].passos if "leva" in p.simbolo) == pytest.approx(2 * vao)
+
+
+def test_mudar_a_macro_desatualiza_o_calculo():
+    from estructo import memoria_global as mgl
+    from estructo import processamento as prc
+    from estructo.modelo import revisoes as rv
+    p, e = _com_viga()
+
+    def marcas():
+        return prc.assinatura_edificio(e), prc.assinaturas_da_analise(e)[prc.EDIFICIO], mgl.conteudo_do_modelo(p, e), rv.calcular_hash(p, e)
+    # sem escada nem guarda-corpo a macro continua fora, como nas assinaturas já gravadas
+    vazio = marcas()
+    e.conjuntos_metalicos.append(cj.ConjuntoMetalico("T1", cj.TESOURA))
+    assert marcas() == vazio
+    e.conjuntos_metalicos.clear()
+    c = _escada(e)
+    g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id])
+    rodape = next(x for x in e.chapas_metalicas if x.id == g.criadas["RD1"])
+    antes = marcas()
+    assert None not in antes and marcas() == antes
+    for alvo, chave, valor in ((c.parametros, "travam", True), (g.parametros, "horizontal", 3.0), (rodape.__dict__, "espessura", 12.5)):
+        velho = dict(alvo)
+        alvo[chave] = valor
+        assert all(a != b for a, b in zip(antes, marcas())), chave
+        alvo.clear()
+        alvo.update(velho)
+        assert marcas() == antes
+
+
+def test_guarda_corpo_sem_o_apoio_e_avisado():
+
+    _p, e = _com_viga()
+    b = bm.BarraMetalica("B1", inicio=(0.0, -5.0, 6.0), fim=(3.0, -5.0, 6.0), perfil=VIGA, funcao="Viga de cobertura")
+    e.barras_metalicas.append(b)
+    g = _por(e, cj.GUARDA_CORPO, base=[b.id])
+    assert gcs.pesos(e) and not gcs.soltos(e)
+    e.barras_metalicas.remove(b)
+    assert not gcs.pesos(e) and {x.id for x in gcs.soltos(e)} == set(g.barras.values())

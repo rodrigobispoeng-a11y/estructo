@@ -27,6 +27,7 @@ TIPOS = {DUAS_AGUAS: "Galpão de duas águas", UMA_AGUA: "Galpão de uma água",
          ISOLADA_CALHA: "Cobertura isolada com calha central", MARQUISE: "Marquise junto ao edifício", MURO: "Muro ou placa"}
 MULTIPLOS = {MULTIPLO: vo.SIMETRICO, SERRA_60: vo.SERRA_60, SERRA_VERTICAL: vo.SERRA_VERTICAL}
 ISOLADAS = (ISOLADA_UMA, ISOLADA_DUAS, ISOLADA_CALHA, MARQUISE)
+COM_PLATIBANDA = (DUAS_AGUAS, UMA_AGUA, CALHA)
 FECHADAS = (DUAS_AGUAS, UMA_AGUA, ARCO, CALHA, *MULTIPLOS)
 
 FRENTE, FUNDOS, ESQUERDA, DIREITA, TELHADO = "Frente", "Fundos", "Lateral esquerda", "Lateral direita", "Telhado"
@@ -56,7 +57,7 @@ class DadosVento:
     altura: float = 6.0              # até o beiral; na isolada, a altura livre; no muro, a altura dele
     inclinacao: float = 10.0
     flecha: float = 3.0              # do arco, acima do beiral
-    platibanda: float = 0.0          # acima do beiral, no telhado de calha central
+    platibanda: float = 0.0          # acima do beiral, em COM_PLATIBANDA
     tramos: int = 3
     entre_porticos: float = 5.0
     entre_tercas: float = 2.0        # medido na água
@@ -98,6 +99,11 @@ class DadosVento:
         return math.tan(math.radians(self.inclinacao))
 
     @property
+    def altura_h(self) -> float:
+        """h da norma, que vai até o topo da platibanda (seção 4). O da calha central é o da figura da Tabela 9, até o beiral."""
+        return self.altura + (self.platibanda if self.tipo in (DUAS_AGUAS, UMA_AGUA) else 0.0)
+
+    @property
     def fator_s3(self) -> float:
         return max(self.s3, s3_da_vida(self.vida_util, self.probabilidade)) if self.s3_por_vida else self.s3
 
@@ -110,7 +116,9 @@ class DadosVento:
             return self.altura + self.flecha
         if self.tipo == CALHA:                                       # as águas descem para o meio
             return self.altura + self.platibanda
-        if self.tipo in (DUAS_AGUAS, MULTIPLO, ISOLADA_DUAS, ISOLADA_CALHA):
+        if self.tipo in (DUAS_AGUAS, UMA_AGUA):                      # a platibanda pode esconder o telhado
+            return max(self.altura_h, self.altura + self.largura * self.tg / (2 if self.tipo == DUAS_AGUAS else 1))
+        if self.tipo in (MULTIPLO, ISOLADA_DUAS, ISOLADA_CALHA):
             return self.altura + self.largura / 2 * self.tg
         if self.tipo == SERRA_60:                                    # as duas águas do tramo se encontram: x·tg 60° = (a' − x)·tg θ
             t60 = math.tan(math.radians(60.0))
@@ -272,7 +280,7 @@ def _paredes(d: DadosVento, angulo: int) -> list[Zona]:
     com_x = angulo in (0, 180)
     ao_longo_de_a = com_x == (cx >= cy)
     volta = angulo in (180, 270)
-    frente, fundo = vp.frontais(ao_longo_de_a, a, b, d.altura)
+    frente, fundo = vp.frontais(ao_longo_de_a, a, b, d.altura_h)
     na_face = {FRENTE: (0.0, 0.0, 0.0, cy), FUNDOS: (cx, cx, 0.0, cy), ESQUERDA: (0.0, cx, 0.0, 0.0), DIREITA: (0.0, cx, cy, cy)}
     barlavento = BARLAVENTO[angulo]
     zonas = [Zona(f"{barlavento} (barlavento)", barlavento, na_face[barlavento], frente),
@@ -281,7 +289,7 @@ def _paredes(d: DadosVento, angulo: int) -> list[Zona]:
         if face in (barlavento, OPOSTA[barlavento]):
             continue
         x0, x1, y0, y1 = na_face[face]
-        for de, ate, ce in _ao_longo(vp.laterais(ao_longo_de_a, a, b, d.altura), cx if com_x else cy, volta):
+        for de, ate, ce in _ao_longo(vp.laterais(ao_longo_de_a, a, b, d.altura_h), cx if com_x else cy, volta):
             caixa = (de, ate, y0, y1) if com_x else (x0, x1, de, ate)
             zonas.append(Zona(f"{face}, de {_n(de, 1)} a {_n(ate, 1)} m", face, caixa, ce))
     return zonas
@@ -298,7 +306,7 @@ def divisas(d: DadosVento) -> list[float]:
         if d.tipo == MULTIPLO:
             saida.append((k + 0.5) * d.largura)
         elif d.tipo == SERRA_60:
-            saida.append(k * d.largura + (d.altura_total - d.altura) / math.tan(math.radians(60.0)))
+            saida.append(k * d.largura + (d.altura_total - d.altura_h) / math.tan(math.radians(60.0)))
         else:
             saida.append(k * d.largura)                              # a face vertical não tem largura em planta
         saida.append((k + 1) * d.largura)
@@ -333,7 +341,7 @@ def _telhado(d: DadosVento, angulo: int) -> list[Zona]:
         elif d.tipo == CALHA:
             ces = _calha(d)[:2][::-1 if volta else 1]
         else:
-            forma, h_b = (vc.DUAS_AGUAS if d.tipo == DUAS_AGUAS else vc.UMA_AGUA), d.altura / min(cx, cy)
+            forma, h_b = (vc.DUAS_AGUAS if d.tipo == DUAS_AGUAS else vc.UMA_AGUA), d.altura_h / min(cx, cy)
             ces = [vc.transversal(forma, d.inclinacao, h_b, barlavento=(i == 0) != volta, lado_alto=i == 0) for i in (0, 1)]
         return [Zona(n, TELHADO, (0.0, cx, y0, y1), ce) for n, y0, y1, ce in zip(nomes, linhas, linhas[1:], ces)]
     if d.tipo in MULTIPLOS:
@@ -343,7 +351,7 @@ def _telhado(d: DadosVento, angulo: int) -> list[Zona]:
     elif d.tipo == CALHA:
         faixas = tuple(zip((cx / 2, cx), _calha(d)[2:]))
     else:
-        faixas = vc.longitudinal(vc.DUAS_AGUAS if d.tipo == DUAS_AGUAS else vc.UMA_AGUA, d.inclinacao, cx, cy, d.altura, d.altura / min(cx, cy))
+        faixas = vc.longitudinal(vc.DUAS_AGUAS if d.tipo == DUAS_AGUAS else vc.UMA_AGUA, d.inclinacao, cx, cy, d.altura_h, d.altura_h / min(cx, cy))
     return [Zona(f"Telhado, de {_n(de, 1)} a {_n(ate, 1)} m", TELHADO, (de, ate, 0.0, cy), ce)
             for de, ate, ce in _ao_longo(faixas, cx, angulo == 180)]
 
@@ -381,7 +389,7 @@ def pressao_interna(d: DadosVento, angulo: int, zonas) -> tuple[tuple[float, ...
     total = d.comprimento if face in (ESQUERDA, DIREITA) else d.largura_total
     b = min(d.comprimento, d.largura_total)
     do_vento = total - d.posicao_abertura if angulo in (180, 270) else d.posicao_abertura
-    if do_vento <= min(0.2 * b, d.altura):
+    if do_vento <= min(0.2 * b, d.altura_h):
         return (vo.cpi_dominante_em_alta_succao(d.proporcao),), "abertura dominante na zona de alta sucção"
     eixo = 0 if face in (ESQUERDA, DIREITA) else 2
     zona = next(z for z in zonas if z.face == face and z.caixa[eixo] - 1e-9 <= d.posicao_abertura <= z.caixa[eixo + 1] + 1e-9)
@@ -393,8 +401,19 @@ def area_do_oitao(d: DadosVento) -> float:
         return d.largura * d.altura + vo.area_do_arco(d.largura, d.flecha)
     if d.tipo == CALHA:                                             # a fachada da frente cobre as águas
         return d.largura * d.altura_total
-    acima = d.altura_total - d.altura
+    acima = d.altura_total - d.altura_h
+    if d.tipo in (DUAS_AGUAS, UMA_AGUA):                            # a parede com a platibanda e a ponta da empena que passa dela
+        return d.largura * (d.altura_h + (acima ** 2 / (2 * (d.altura_total - d.altura)) if acima > 0.0 else 0.0))
     return d.largura_total * (d.altura + acima / 2)
+
+
+def platibandas(angulo: int, zonas) -> tuple[float, float]:
+    """Coeficiente das duas faces da platibanda de barlavento e da de sotavento, que a norma não dá (D-4014). A de barlavento: a pressão da parede por
+    fora e, por dentro, a maior sucção do telhado. A de sotavento: por dentro, a pressão de uma parede a barlavento, e por fora a sucção da parede."""
+    bar = next(z.ce for z in zonas if z.face == BARLAVENTO[angulo])
+    sot = next(z.ce for z in zonas if z.face == OPOSTA[BARLAVENTO[angulo]])
+    telhado = min(z.ce for z in zonas if z.face == TELHADO)
+    return bar - min(telhado, 0.0), bar - min(sot, 0.0)
 
 
 def _forcas_fechada(d: DadosVento, angulo: int, v: Velocidade, zonas, cpis, avisos: list[str]) -> tuple[Forca, ...]:
@@ -410,17 +429,20 @@ def _forcas_fechada(d: DadosVento, angulo: int, v: Velocidade, zonas, cpis, avis
         ct = vo.atrito_serra_vertical(d.inclinacao, angulo == 270)
         saida.append(Forca("Atrito no telhado", ct * v.q * d.comprimento * d.largura_total, f"Ct = {_n(ct, 3)} × q × planta (Tabela 12)"))
     elif com_x or d.tipo not in MULTIPLOS:                          # nos múltiplos, a 90° o atrito já está nos Ce das águas
-        ft = vo.atrito(d.ct, d.ct, l1, l2, d.altura)
+        ft = vo.atrito(d.ct, d.ct, l1, l2, d.altura_h)
         if ft > 0.0:
             saida.append(Forca("Atrito no telhado e nas paredes", ft * v.q, f"Ct = {_n(d.ct)} × q × {_n(ft / d.ct, 1)} m² (6.1.5)"))
     saida.append(_arrancamento(zonas, cpis, v))
+    if d.tipo in COM_PLATIBANDA and d.platibanda > 0.0:
+        for lado, c in zip(("barlavento", "sotavento"), platibandas(angulo, zonas)):
+            saida.append(Forca(f"Platibanda de {lado}", c * v.q * d.platibanda, f"{_n(c)} × q × {_n(d.platibanda)} m, nas duas faces (D-4014)", por_metro=True))
     return tuple(saida)
 
 
 def _a_45(d: DadosVento, casos: list[Incidencia]) -> list[Incidencia]:
     """Uma água com o vento a 45° (Tabela 8): só o telhado tem coeficiente. Vale o maior q e os cpi das duas direções vizinhas (D-4012)."""
     nomes, linhas = nomes_do_telhado(d), divisas(d)
-    h_b = d.altura / min(d.comprimento, d.largura)
+    h_b = d.altura_h / min(d.comprimento, d.largura)
     por_angulo = {i.angulo: i for i in casos}
     saida = []
     for angulo, vizinhos, do_alto in ((45, (0, 90), True), (135, (180, 90), True), (225, (180, 270), False), (315, (0, 270), False)):
@@ -470,7 +492,7 @@ def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     q = velocidade(d, 0.0, vedacao=True).q
     cpi = max(c for i in casos for c in i.cpis)
     a, b = max(d.comprimento, d.largura_total), min(d.comprimento, d.largura_total)
-    cpe, faixa = vp.cpe_medio(a, b, d.altura)
+    cpe, faixa = vp.cpe_medio(a, b, d.altura_h)
     locais = [("Paredes, junto às arestas", f"{_n(faixa)} m", cpe)]
     if d.tipo in MULTIPLOS:
         y, y1 = min(d.altura, 0.1 * d.comprimento), min(d.altura, 0.1 * d.comprimento, 0.25 * d.largura)
@@ -491,11 +513,11 @@ def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
                    ("Telhado, frente e fundos", faixa, frente)]
     else:
         forma = vc.DUAS_AGUAS if d.tipo == DUAS_AGUAS else vc.UMA_AGUA
-        faixa = f"{_n(min(d.altura, 0.15 * b))} m"
-        x = b if forma == vc.UMA_AGUA else vc.faixa_de_barlavento(d.comprimento, d.largura, d.altura)
+        faixa = f"{_n(min(d.altura_h, 0.15 * b))} m"
+        x = b if forma == vc.UMA_AGUA else vc.faixa_de_barlavento(d.comprimento, d.largura, d.altura_h)
         lados = ((" do lado alto", True), (" do lado baixo", False)) if forma == vc.UMA_AGUA else (("", False),)
         for lado, alto in lados:
-            oitao, beiral, meio, cumeeira = vc.cpes_locais(forma, d.inclinacao, d.altura / b, alto)
+            oitao, beiral, meio, cumeeira = vc.cpes_locais(forma, d.inclinacao, d.altura_h / b, alto)
             if d.comprimento < 0.95 * d.largura:                     # cumeeira na menor dimensão: sem o alívio dos beirais (D-3983)
                 beiral = meio = oitao
             if lado != " do lado baixo":
@@ -515,6 +537,9 @@ def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
         for sentido, (ce, ci) in (("sucção", pior), ("pressão", max(pares, key=lambda p: p[0] - p[1]))):
             if (ce < ci) == (sentido == "sucção"):
                 resto.append(Local(f"{parte}, fora das bordas, {sentido}", "", ce, ci, (ce - ci) * q))
+    if d.tipo in COM_PLATIBANDA and d.platibanda > 0.0:
+        c = max(x for i in casos if i.angulo in BARLAVENTO for x in platibandas(i.angulo, i.zonas))
+        saida.append(Local("Platibanda, as duas faces", "toda a altura", c, 0.0, c * q))
     return casos, saida + resto, avisos
 
 
@@ -642,8 +667,8 @@ def validar(d: DadosVento) -> None:
         raise ValueError("a vida útil precisa ser maior que zero e a probabilidade fica entre 0 e 100 %")
     if d.tipo == MARQUISE and d.altura_edificio < d.altura_total:
         raise ValueError("a marquise está acima do topo do edifício")
-    if d.aba < 0.0 or d.proporcao < 0.0 or min(d.areas.values()) < 0.0:
-        raise ValueError("a aba e as áreas de abertura não podem ser negativas")
+    if d.platibanda < 0.0 or d.aba < 0.0 or d.proporcao < 0.0 or min(d.areas.values()) < 0.0:
+        raise ValueError("a platibanda, a aba e as áreas de abertura não podem ser negativas")
 
 
 def calcular(d: DadosVento) -> ResultadoVento:

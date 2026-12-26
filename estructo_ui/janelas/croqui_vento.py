@@ -74,7 +74,7 @@ class CroquiVento(Croqui):
             self._muro(p, QRectF(70, 60, self.width() - 140, alto - 100))
             return
         meio = self.width() * 0.52
-        self._titulo(p, 0, meio, f"Corte, visto da frente · h = {_n(d.altura)} m · topo {_n(d.altura_total)} m")
+        self._titulo(p, 0, meio, f"Corte, visto da frente · {'livre' if d.tipo in cv.ISOLADAS else 'beiral'} {_n(d.altura)} m · topo {_n(d.altura_total)} m")
         self._titulo(p, meio, self.width(), "Planta")
         self._enquadrar(QRectF(98, 100, meio - 188, alto - 152), d.largura_total, d.altura_total * (1.25 if d.tipo == cv.MARQUISE else 1.0))
         self._corte(p)
@@ -215,19 +215,26 @@ class CroquiVento(Croqui):
                     p.drawLine(self.tela(x, z), self.tela(x, z + d.aba))
         else:
             p.drawPolyline(contorno)
-            if d.tipo == cv.CALHA and d.platibanda > 0:
-                for x in (0.0, d.largura):
-                    p.drawLine(self.tela(x, d.altura), self.tela(x, d.altura_total))
+            if d.tipo in cv.COM_PLATIBANDA and d.platibanda > 0:
+                for x, z in (linha[0], linha[-1]):
+                    p.drawLine(self.tela(x, z), self.tela(x, max(z, d.altura + d.platibanda)))
         self._rotulos: list = []
         coef = self._coeficientes()
         if coef is not None:
             esq, dir_, telhado = coef
             if len(telhado) == 1:                                       # um coeficiente que varia de uma borda à outra
                 linha = [linha[0], linha[-1]]
-            maior = max([abs(v) for v in (esq, dir_) if v is not None] + [abs(v) for par in telhado for v in par] + [0.1])
+            bordas = (0.0, 0.0)                                         # coeficientes nas platibandas do corte: a força vai com o vento
+            if self.incidencia.angulo in (90, 270) and d.tipo in cv.COM_PLATIBANDA and d.platibanda > 0:
+                bar, sot = cv.platibandas(self.incidencia.angulo, self.incidencia.zonas)
+                bordas = (bar, -sot) if self.incidencia.angulo == 90 else (-sot, bar)
+            maior = max([abs(v) for v in (*bordas, esq, dir_) if v is not None] + [abs(v) for par in telhado for v in par] + [0.1])
             for lado, x, fora in ((esq, 0.0, (-1.0, 0.0)), (dir_, d.largura_total, (1.0, 0.0))):
                 if lado is not None:
                     self._carga(p, (x, 0.0), (x, linha[0][1] if x == 0.0 else linha[-1][1]) if d.tipo != cv.SERRA_VERTICAL else (x, d.altura), lado, lado, fora, maior)
+            for c, (x, z), fora in zip(bordas, (linha[0], linha[-1]), ((-1.0, 0.0), (1.0, 0.0))):
+                if c and d.altura + d.platibanda > z + 0.1:
+                    self._carga(p, (x, z), (x, d.altura + d.platibanda), c, c, fora, maior)
             for (a, b), (c0, c1) in zip(zip(linha, linha[1:]), telhado):
                 pa, pb = self.tela(*a), self.tela(*b)
                 dx, dy = pb.x() - pa.x(), pb.y() - pa.y()

@@ -2176,7 +2176,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _sincronizar_selecao_3d(self, itens) -> None:
         ids = {d[-1] for d in (i.data() for i in itens)
-               if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria")}
+               if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria", "piscina")}
         self._selecao_3d = frozenset(ids) | self._fora_da_arvore
         self.conjuntos.conferir()                   # MET.26
         if not self._do_3d:
@@ -4485,16 +4485,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.realcar_ia([e.id for e in (*diferenca.criados, *diferenca.alterados)])
 
     def realcar_ia(self, ids) -> None:
-        """M.2b2 (ADR-0008, 6): o que a IA criou ou mudou fica selecionado na planta e no 3D (o realce some na
-        próxima seleção do engenheiro)."""
+        """M.2b2 (ADR-0008, 6): o que a IA criou ou mudou fica selecionado na planta, no 3D e na árvore, e é nele que o Delete, o
+        Mover e as propriedades agem (antes agiam na seleção anterior, que a tela já não mostrava)."""
         ids = frozenset(ids)
-        if not ids:
-            return
-        for planta in self._plantas():
-            planta.selecionar(ids)
-        for vista in self._vistas_3d():
-            if shiboken6.isValid(vista):
-                vista.selecionar(ids)
+        if ids:
+            self._selecionar_do_3d(ids)
 
     def mostrar_previa_ia(self, previa) -> None:
         """M.2b2: prévia fantasma da proposta selecionada no painel (planta e 3D); None tira."""
@@ -5722,6 +5717,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                          f"({getattr(vp, 'erro', None) or 'processe o pavimento'})", 8000)
             return None
         par = pv.parametros_da_viga(self.projeto, e, pav, viga)
+        self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         return vpro.viga_do_modelo(vp.entrada, vp.protensao), {"entrada": vp.entrada, "esforco": vp.esforco,
                                                                 "par": par}
 
@@ -6643,6 +6639,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
         if proc is None or viga_id not in proc.vigas:
             return None
+        self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         try:
             dados = dg.montar(proc, viga_id)
         except ValueError as erro:

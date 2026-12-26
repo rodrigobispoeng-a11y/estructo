@@ -146,6 +146,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29k Dois U laminados pelas costas: perfil do catálogo, verificação pela NBR 8800 e nó de treliça na conta, na macro «Chapa de nó» e no 3D (D-3269)
 - [x] MET.29l Tubos no nó de treliça: redondo, quadrado e retangular, rasgados e soldados na chapa, na conta, no detalhe em DXF e no 3D (D-3520)
 - [x] MET.29i Viga em perfil U na alma do pilar ou em outra viga, com chapa simples nas costas, na conta, nas ligações do projeto e no 3D (D-3521)
+- [x] MET.29m Banzo ou pilar em tubo no nó de treliça: chapa soldada na parede do tubo redondo, quadrado ou retangular, na conta, nas ligações do projeto, no detalhe em DXF e no 3D (D-3522)
+- [x] MET.29n Detalhe do nó de treliça com ponto de trabalho, triângulo de inclinação e a ponta rasgada do tubo, pelas convenções do manual do SENAI
+- [x] MET.29o Chapa de nó, rasgos e começo das barras em múltiplos de 5 mm, para fora, na conta, no DXF e no 3D, como critério da ligação
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
 - [ ] MET.28d Cantoneiras na alma pelas macros; ligação típica dos critérios na viga inclinada e no pilar U

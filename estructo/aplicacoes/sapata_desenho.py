@@ -277,6 +277,7 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
         circ = None if arm.compativel_sapatacalc or nome in d.perfis else circulo_de(contorno)
         if nome in d.perfis:                        # pilar metálico: a seção real dos perfis
             pda.na_planta(f, N_PILAR, d.perfis[nome])
+            pda.placas_na_planta(f, N_PILAR, d.placas.get(nome, ()))
         elif circ is not None:                       # pilar circular: o círculo de verdade, com o diâmetro do modelo
             hachura_pilar(f, contorno_desenhado(contorno))
             f.prim(N_PILAR, "Círculo", [circ[:2]], raio=circ[2] / 2)
@@ -779,7 +780,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
         trechos = sorted(tr for cn in de_concreto for tr in trechos_corte(cn, eixo, v))
     else:
         trechos = [tr for tr in (intervalo_corte(cn, eixo, v) for cn in de_concreto) if tr]
-    toco = max(0.8 * h, 6.0 * t)
+    toco = max(0.8 * h, 6.0 * t, pda.ponta_dos_chumbadores([p for nome in d.perfis for p in d.placas.get(nome, ())], 0.0, t))
     vistas = []                 # trechos do pilar em vista (além do plano), para a chamada dos arranques
     if novo:
         # pedido do Eng. Rodrigo (21/11/2026): conforme a direção do corte, a parte do pilar além do plano aparece em
@@ -801,8 +802,12 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
                     if u0 - 1e-9 <= u <= u1 + 1e-9 and not any(abs(u - a) < 1e-9 or abs(u - b) < 1e-9
                                                                 for a, b in trechos):
                         f.prim(N_PILAR_CORTE, "Linha", [(u, h), (u, topo)])
-    for cs in d.perfis.values():
-        pda.no_corte(f, N_PILAR_CORTE, cs, eixo, h, h + toco, 0.6 * t)
+    for nome, cs in d.perfis.items():
+        placas = d.placas.get(nome, ())
+        pda.no_corte(f, N_PILAR_CORTE, cs, eixo, pda.pe_do_perfil(placas, h), h + toco, 0.6 * t)
+        pda.placas_no_corte(f, N_PILAR_CORTE, placas, eixo, h)
+    if eixo == "x":
+        pda.chamar_placas(f, N_COTA, [p for nome in d.perfis for p in d.placas.get(nome, ())], eixo, h, t)
     for k, (u0, u1) in enumerate(trechos):
         topo = h + toco
         m = u1 - u0
@@ -1022,7 +1027,8 @@ def notas(arm: sp.ArmacaoSapata, magro: float = MAGRO_PADRAO) -> list[str]:
            f"Aço CA {d.aco.rstrip('AB')}" + (f"; concreto fck = {sp.br_num(d.fck, 0)} MPa." if d.fck else ".")]
     if magro > 1e-9:
         lin.append(f"Lastro de concreto magro com {sp.br_num(magro * 100, 1)} cm sob a sapata.")
-    lin.append("Arranques dos pilares não detalhados.")
+    if not d.pilares or any(nome not in d.perfis for nome, _c in d.pilares):          # o metálico não tem arranques
+        lin.append("Arranques dos pilares não detalhados.")
     return lin + list(arm.avisos)
 
 

@@ -24,7 +24,7 @@ from estructo.modelo.macros_escada import peso
 CONCENTRADA = 2.5                        # kN
 CRITERIOS = {"gama_peso_proprio": 1.25, "gama_permanente": 1.50, "gama_variavel": 1.50, "flecha_viga": 350.0}        # os valores de partida
 DA_FRENTE = 0.125                        # m: a faixa de grade, da borda para trás, que ajuda a frente com a força concentrada (D-3632)
-SEM_APOIO = "torção que ele causa na viga em balanço ou emendada fora de um apoio"
+NA_VIGA = "torção que ele causa na viga de aço de apoio"
 NA_ESCADA = "passagem da força no corrimão pela escada: flexão de lado e torção das longarinas, degraus e travessas (D-3639)"
 DEGRAU, GUARDA_CORPO, PE_E_TOPO = "Degrau de escada", "Guarda-corpo", "Pé e topo de escada"
 
@@ -167,9 +167,9 @@ def _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, gama: fl
             bases += _conferidas(feitas, "Força horizontal")
             for texto in falta:
                 faltas.setdefault(("Guarda-corpo", f"base do montante; {texto}"), []).append(c.nome)
-        # a torção depende do vão e da flexão de cada viga: confere-se em todas
+        # a alma do apoio confere-se em cada viga
         for b, leva, braco, x in por_viga.values() if portico is not None else ():
-            feitas, falta = _torcao(edificio, c, v, chave_da[b.id], b, x, gama * h, leva, gama * h * leva * braco, pecas, barras, portico, aco_do_perfil, gama)
+            feitas, falta = _no_apoio(edificio, c, v, chave_da[b.id], b, x, leva, gama * h * leva * braco, pecas, aco_do_perfil)
             bases += feitas
             for texto in falta:
                 faltas.setdefault(("Guarda-corpo", texto), []).append(c.nome)
@@ -303,42 +303,24 @@ def _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, gama: float, 
     return [(chapa, nome, casos) for nome, (chapa, casos) in saida.items()]
 
 
-def _torcao(edificio, c, v, chave: str, montante, apoio, q: float, leva: float, m: float, pecas, barras, portico, aco_do_perfil, gama: float) -> tuple[list[Verificacao], list[str]]:
-    """O que a força `q` (kN/m) no corrimão faz na mesa e na alma do apoio, com o momento `m` na base do montante; na viga de aço I, a torção entre as seções seguras.
-    A longarina de escada e a viga com uma ponta fora de apoio ficam sem a conta da torção, com aviso (D-3639)."""
+def _no_apoio(edificio, c, v, chave: str, montante, apoio, leva: float, m: float, pecas, aco_do_perfil) -> tuple[list[Verificacao], list[str]]:
+    """O que o momento `m` (kN·m) da base do montante faz na alma do apoio. A torção da viga de apoio e a da longarina ficam sem conta, com aviso (D-3639)."""
     if not apoio.perfil:
         return [], ["torção que ele causa na viga de concreto"]
     s, aco = secao(apoio.perfil), aco_do_perfil(apoio.perfil)
     if s.forma not in ("I", "U", "Ue"):
         return [], [f"torção que ele causa no {apoio.perfil}"]
-    braco, feitas = montante.fim[2] - montante.inicio[2], []                     # do eixo do apoio ao do corrimão
     antes, _m, k = chave.rpartition("M")
     placa = pecas.get(c.criadas.get(f"{antes}PL{k}"))
     poste = secao(montante.perfil)
     # a largura em que o momento chega à alma: a parede do montante, com 45° na placa, espalhada até a raiz da mesa
     raiz = (s.b - s.tw) / 2 if s.forma == "I" else s.b / 2 + poste.h / 2 - s.tw
     larg = 1000 * poste.b + (2 * placa.espessura if placa is not None else 0.0) + (3500 * min(raiz, poste.h / 2) if s.forma == "I" else 3500 * raiz)
-    feitas += _conferidas([pt.alma_sob_a_mesa(m, larg, 1000 * leva, s, aco)], "Força horizontal")
+    feitas = _conferidas([pt.alma_sob_a_mesa(m, larg, 1000 * leva, s, aco)], "Força horizontal")
     escada = next((x for x in edificio.conjuntos_metalicos if x.tipo == cj.ESCADA and apoio.id in x.barras.values()), None)
     if escada is not None:
         return feitas, [NA_ESCADA]
-    if s.forma != "I":
-        return feitas, [f"torção que ele causa no {apoio.perfil}"]
-    if v["piso_segura"]:
-        return feitas, []
-    from estructo.aco.verificacao_edificio import MX, VY
-    if not portico.da_peca(apoio.id):
-        return feitas, ["torção que ele causa na viga de apoio, que não está no pórtico"]
-    faltas = []
-    for n in portico.da_peca(apoio.id):
-        p, r = portico.pecas[n], portico.peca(n)
-        if portico.gira_nas_pontas(n):
-            faltas = [SEM_APOIO]
-            continue
-        plano = max((x.aproveitamento for x in r.verificacoes if x.nome == MX), default=0.0)
-        corta = max((abs(x.solicitante) for x in r.verificacoes if x.nome == VY), default=0.0)
-        feitas += _conferidas(pt.torcao_no_i(q, braco, max(b - a for a, b in p.trechos), leva, s, aco, plano, corta), "Com a força no corrimão")
-    return feitas, faltas
+    return feitas, [] if v["piso_segura"] else [NA_VIGA]
 
 
 def _flexao(perfil: str, aco: Aco, md: float, lb: float, nome: str, x: float, passos) -> tuple[Aco, tuple[Verificacao, ...], str]:
@@ -385,7 +367,7 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
         for b, comp, aco, casos, motivo in _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, v_["gama_variavel"], faltas, portico):
             notas = [f"Sem verificação da {falta}." for (quem, falta), nomes in faltas.items() if quem == "Guarda-corpo" and c.nome in nomes]
             if cj.conferir(cj.GUARDA_CORPO, c.parametros)["piso_segura"]:
-                notas.append("Torção da viga de aço I sem conta: o guarda-corpo diz que o piso a segura.")
+                notas.append("Torção da viga de aço de apoio sem conta: o guarda-corpo diz que o piso a segura.")
             saida.append(PerfilVerificado(b.id, b.nome, GUARDA_CORPO, b.perfil, aco.nome, comp, (comp, comp), comp, (), verificacoes=casos, motivo=motivo, avisos=tuple(notas)))
     if avisos is not None:
         avisos += _sem_conferir(faltas)

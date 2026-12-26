@@ -175,6 +175,7 @@ def test_vai_e_volta_do_arquivo(tmp_path):
 def test_degraus_iguais_na_lista():
     _p, e = _galpao(2)
     _escada(e)
+    assert any(m.marca.startswith("EH") for m in fb.fabricacao(e).marcas)
     iguais = Counter(x.texto() for m in fb.fabricacao(e).marcas if hasattr(m.peca, "geometria") for _parte, x in m.peca.geometria.chapas)
     # 15 degraus iguais: duas nervuras, um piso e uma chapa de ponta em cada; a chegada e a placa do pé são à parte
     assert sorted(iguais.values())[-3:] == [15, 15, 30]

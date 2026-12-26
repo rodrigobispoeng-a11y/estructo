@@ -20,7 +20,7 @@ from estructo.modelo import cargas_da_calha
 
 NOME = "Torção com flexão"
 CASOS = ("Permanente", "Variável")
-RESOLVE = ("A calha cheia torce esta terça mais do que ela aguenta. Troque o perfil dela por um tubo ou um I, ou prenda o suporte da calha também na parede, com uma "
+RESOLVE = ("A calha cheia torce esta terça mais do que ela aguenta. Troque o perfil dela por um tubo ou um I, ou, no beiral, prenda o suporte da calha também na parede, com uma "
            "linha de corrente nas terças.")
 
 

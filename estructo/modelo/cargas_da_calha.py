@@ -3,6 +3,8 @@
 Cada suporte entrega à terça o aço e a água da faixa de calha dele, no meio da calha. As forças saem do modelo de agora e não ficam gravadas nas barras: mudou a calha,
 a telha ou a terça, elas mudam junto. O aço vai no caso Permanente e a água no Variável, para não aliviar a sucção do vento.
 
+AS.9o (D-3902): na calha entre duas águas, cada suporte se apoia nas terças dos dois lados e o peso se divide entre elas, nos parafusos.
+
 AS.9q (D-3901): com o suporte escorado na longarina, a terça recebe o peso no parafuso, rente à alma, e um empuxo para fora; a longarina, o mesmo empuxo para dentro."""
 from __future__ import annotations
 
@@ -12,6 +14,7 @@ from dataclasses import dataclass
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
+from estructo.modelo.calha_central import CalhaCentral
 from estructo.modelo.conjuntos_metalicos import _escalar, _soma
 
 NA_LINHA = 0.05              # m, do suporte à linha da terça que o segura
@@ -22,7 +25,7 @@ class CargaDaCalha:
     """Um suporte: as forças para baixo, características, em kN."""
     macro: str
     barra: bm.BarraMetalica
-    ponto: tuple[float, float, float]         # o meio da calha, no prumo da força; com a escora, o parafuso do suporte na terça
+    ponto: tuple[float, float, float]         # o meio da calha, no prumo da força; com a escora, ou entre águas, o parafuso do suporte na terça
     permanente: float
     variavel: float
     fora: tuple[float, float, float]          # da terça para a calha, na horizontal
@@ -101,7 +104,7 @@ def nas_barras(edificio) -> tuple[list[CargaDaCalha], list[EmpuxoDaCalha], list[
     cargas, empuxos, falhas = [], [], []
     tercas = None
     for c in edificio.conjuntos_metalicos:
-        if c.tipo != cj.COBRIR or c.parametros.get("calha", cj.SEM_CALHA) == cj.SEM_CALHA:
+        if c.tipo != cj.COBRIR or not fc.com_calha(c.parametros):
             continue
         try:
             calhas = fc.calhas_do_telhado(edificio, c)
@@ -110,6 +113,18 @@ def nas_barras(edificio) -> tuple[list[CargaDaCalha], list[EmpuxoDaCalha], list[
             continue
         tercas = [b for b in edificio.barras_metalicas if b.funcao == "Terça"] if tercas is None else tercas
         for calha in calhas:
+            if isinstance(calha, CalhaCentral):              # AS.9o: o peso se divide entre as duas terças, em cada parafuso
+                soltos = 0
+                for k, t, aco, agua in calha.nas_tercas():
+                    b, (x, z) = calha.lados[k], calha.no_parafuso_de(k)
+                    no_eixo = _soma(b.origem, (t, b.t))
+                    if (barra := _barra_do_suporte(tercas, no_eixo)) is None:
+                        soltos += 1
+                        continue
+                    cargas.append(CargaDaCalha(c.nome, barra, _soma(no_eixo, (x, b.fora), (z, (0.0, 0.0, 1.0))), aco, agua, b.fora))
+                if soltos:
+                    falhas.append((c.id, f"{c.nome}: {soltos} apoios da calha entre águas sem terça; o peso deles não entra na análise"))
+                continue
             soltos, b = 0, calha.beiral
             x, z = calha.no_parafuso if calha.empuxo else (calha.x_da_forca, 0.0)
             da_parede = _na_altura(edificio, calha) if calha.empuxo else []

@@ -56,7 +56,7 @@ def test_graute_do_detalhe_exato_nao_e_aco():
 def test_pilar_de_aco_inclinado_e_aco():
     g = galpao()
     g.e.pilares[0] = replace(g.e.pilares[0], inclinado=True, topo_dx=0.8)
-    trechos = [p for p in solidos_do_edificio(g.e) if p.elemento_id == g.e.pilares[0].id]
+    trechos = solidos_do_edificio(g.e)[g.e.pilares[0].id]
     assert trechos and all(map(e_de_aco, trechos))
 
 

@@ -13,10 +13,10 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aplicacoes import ligacao_metalica_desenho as de
 
 
-def _doc(perfil="TC 73,00 × 3,75", angulos=(45, -45), pilar="W 250 × 73,0", apoio=lt.MESA):
+def _doc(perfil="TC 73,00 × 3,75", angulos=(45, -45), pilar="W 250 × 73,0", apoio=lt.MESA, passo=0.0):
     aco = "ASTM A36"
     p = lt.sugerir(lt.TRELICA, None, gd.barra("Pilar", pilar, aco), apoio=apoio, diagonais=[lt.Diagonal(gd.barra(f"D{k}", perfil, aco), a, pecas=1) for k, a in enumerate(angulos)])
-    p.casos = {"ELU 1": (30.0,) * len(angulos)}
+    p.casos, p.passo_chapa = {"ELU 1": (30.0,) * len(angulos)}, passo
     g = lt.montar(p)
     return p, g, de.documento(resultado(g), "LM1", de.perfis_dos(p))
 
@@ -63,7 +63,7 @@ def test_corte_mostra_o_tubo_redondo():
 @pytest.mark.parametrize("pilar", ("W 250 × 73,0", "TQ 100 × 4,75"))
 @pytest.mark.parametrize("angulos", ((45, -45), (45, 0, -45), (30,), (60, -30), (-45,), (0,)))
 def test_nenhum_numero_sobre_outro(perfil, pilar, angulos):
-    assert not _sobrepostos(_doc(perfil, angulos, pilar)[2])
+    assert not _sobrepostos(_doc(perfil, angulos, pilar)[2]) and not _sobrepostos(_doc(perfil, angulos, pilar, passo=5.0)[2])
 
 
 @pytest.mark.parametrize("angulos", ((0,), (30,), (45, -45), (60, 0, -60)))

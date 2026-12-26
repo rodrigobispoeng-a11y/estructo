@@ -15,6 +15,7 @@ import numpy as np
 
 from estructo.aco import ligacoes as lg
 from estructo.geometria import canto_do_recorte as cr
+from estructo.geometria import medidas_redondas
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -1241,6 +1242,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             vistos = [float(c @ ao_longo) for c in pontos[:4 * len(barras)]]
             f.auto["pe"] = max(100.0, 10.0 * round(0.08 * (max(vistos) - min(vistos))))
             pe = v["pe"] or f.auto["pe"]
+            if len(meios) == 1:
+                s0 = medidas_redondas.arredondar(s0, v["medidas"] or 0.0)
             if len(meios) == 1:                              # no canto de dois perfis, a face do outro corta o que sobra
                 lo, hi = _de_ponta_a_ponta(obra, ap.ident, O, ao_longo[0] * X + ao_longo[1] * Y)
                 if s0 - pe / 2 < lo - 1.0 or s0 + pe / 2 > hi + 1.0:
@@ -1250,6 +1253,17 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         (p1, g1), (p2, g2) = meios[:2]
         pontos.append(np.linalg.solve(np.array([g1, g2]), np.array([p1.face, p2.face])))
     casco = MultiPoint([tuple(p) for p in pontos]).convex_hull
+    if v["forma"] == lm.ENVOLVE and v["medidas"] and len(meios) == 1:
+        g = meios[0][1]
+        no_apoio = lambda q: (float(q[0] * g[0] + q[1] * g[1]), float(q[1] * g[0] - q[0] * g[1]))  # noqa: E731
+        exata = Polygon([no_apoio(q) for q in casco.exterior.coords[:-1]])
+        try:
+            dados = medidas_redondas.ler_cantos(v["cantos"])
+            pronta = medidas_redondas.da_conta(dados, [no_apoio(q) for q in pontos[:4 * len(barras)]], exata, v["medidas"])
+            cantos = pronta.exterior.coords[:-1] if pronta is not None else medidas_redondas.em_multiplos(exata.exterior.coords[:-1], v["medidas"])
+        except ValueError as erro:
+            raise LigacaoInvalida(f"cantos da chapa: {erro}") from None
+        casco = Polygon([(a * g[0] - b * g[1], a * g[1] + b * g[0]) for a, b in cantos])
     if v["forma"] == lm.RETANGULAR:
         x0, _y0, x1, y1 = casco.bounds
         y0 = min(y for _x, y in entre[0]) if banzo else apoios[0].face

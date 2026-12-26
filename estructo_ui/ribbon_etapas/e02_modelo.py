@@ -28,6 +28,8 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                _p("modelo.regerar", "Regerar", "regerar", palavras=("redesenhar",)))),
         GrupoRibbon("Aço", (_g("metalica.vista_trabalho", "Vista de trabalho", "vista_trabalho",      # MET.20c
                                palavras=("plano", "elevação", "contraventamento", "terça", "barra inclinada", "perfil")),
+                            _g("metalica.nos_e_barras", "Nós e barras 3D", "nos_e_barras",                    # MET.20g
+                               palavras=("nó", "3D", "pórtico", "vínculo", "apoio", "carga no nó", "copiar pórtico", "perfil")),
                             _p("metalica.tesoura", "Tesoura", "macro_tesoura",                              # MET.20d
                                palavras=("treliça", "cobertura", "telhado", "macro", "Pratt", "Howe", "Warren", "Fink")),
                             _p("metalica.tercas", "Terças", "macro_tercas", palavras=("cobertura", "telhado", "macro")),
@@ -40,6 +42,29 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.fechamento", "Fechamento", "macro_fechamento",
                                palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
+                            _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
+                               palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
+                                         "parafuso", "graute", "macro", "Advance Steel")),
+                            _g("metalica.ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto",         # MET.29
+                               palavras=("dimensionar", "grupo", "esforços", "calculadora", "conexão", "nó", "elementos finitos", "CYPE Connect")),
+                            _p("metalica.importar_ligacoes", "Importar ligações", "importar_ligacoes",
+                               palavras=("3D", "atualizar", "dimensionada", "detalhe", "conexão")),
+                            _p("metalica.soldar", "Soldar peças", "soldar_pecas",                              # MET.25
+                               palavras=("solda", "conjunto", "composta", "chapa", "fábrica", "multiple part", "weld")),
+                            _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),
+                            _p("metalica.pecas_conjuntos", "Peças e conjuntos", "pecas_conjuntos",
+                               palavras=("single part", "marcas", "lista", "simples", "composta", "chapa", "parafuso", "peso")),
+                            _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
+                               palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
+                            _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
+                               palavras=("filtro", "anexadas", "soldadas", "assembly", "vermelho", "fábrica")),
+                            _p("metalica.isolar_conjunto", "Isolar conjunto", "isolar", palavras=("filtro", "só o conjunto", "esconder")),
+                            _p("metalica.ocultar_conjunto", "Ocultar conjunto", "sel_ocultar", palavras=("filtro", "esconder")),
+                            _p("metalica.reexibir_pecas", "Reexibir peças", "mostrar_tudo", palavras=("mostrar", "desisolar", "conjunto")),
+                            _p("metalica.vistas_desenho", "Vistas da prancha", "vista_desenho",                  # MET.22g
+                               palavras=("câmera", "caixa de vista", "escopo", "elevação", "corte", "ligação", "3D", "região", "detalhe")),
+                            _p("metalica.detalhar_selecao", "Detalhar a seleção", "detalhar_selecao",             # MET.22e
+                               palavras=("fabricação", "chapa", "peça", "conjunto", "folha", "croqui")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
@@ -78,7 +103,12 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
         # R.13: «Configurações» e «Visualização» tinham um botão cada
         GrupoRibbon("Visualização", (_g("modelo.visualizacao_3d", "Visualização do modelo 3D", "vista3d",
                                         palavras=("3D", "modelo 3D")),
-                                     _g("modelo.parametros_visualizacao", "Parâmetros de visualização",
+                                     _g("modelo.layers", "Layers", "layers",
+                                        palavras=("camadas", "ocultar", "reexibir", "congelar", "bloquear", "isolar", "layoff", "layon",
+                                                  "layiso", "layfrz", "laythw", "laylck", "layer")),
+                                     _g("modelo.grupos", "Grupos", "grupos_nomeados",                  # MET.22g
+                                        palavras=("nome", "ocultar", "bloquear", "reexibir", "isolar", "conjunto", "seleção", "group")),
+                                     _p("modelo.parametros_visualizacao", "Parâmetros de visualização",
                                         "parametros_visualizacao",
                                         palavras=("eixos na plotagem", "auxiliares", "grupo padrão")))),
         GrupoRibbon("Consistência", (_g("modelagem.consistencia", "Consistência da planta", "consistencia_planta",

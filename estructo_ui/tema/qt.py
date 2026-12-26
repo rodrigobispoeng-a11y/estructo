@@ -5,8 +5,8 @@ import re
 import sys
 from functools import lru_cache
 
-from PySide6.QtCore import QPoint, QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QIcon, QIconEngine, QPainter, QPalette, QPixmap
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QIcon, QIconEngine, QImage, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication
 
 from estructo_ui.tema import CORES, TEMAS, TIPOGRAFIA, caminho_icone, definir_tamanho_texto, definir_tema, folha_de_estilo, tema_atual
@@ -80,6 +80,9 @@ class _MotorIcone(QIconEngine):
         pintor.restore()
 
     def pixmap(self, tamanho, modo, estado) -> QPixmap:  # noqa: N802 (Qt)
+        return QPixmap.fromImage(_imagem_do_icone(self.nome, tema_atual(), tamanho.width(), tamanho.height(), modo == QIcon.Mode.Disabled))
+
+    def _imagem(self, tamanho, modo, estado=QIcon.State.Off) -> QPixmap:
         imagem = QPixmap(tamanho)
         imagem.fill(Qt.GlobalColor.transparent)
         pintor = QPainter(imagem)
@@ -89,6 +92,12 @@ class _MotorIcone(QIconEngine):
 
     def clone(self) -> "_MotorIcone":
         return _MotorIcone(self.nome)
+
+
+@lru_cache(maxsize=2048)
+def _imagem_do_icone(nome: str, tema: str, largura: int, altura: int, apagado: bool) -> QImage:
+    """MT.2: a janela inteira repintada pede uns 70 ícones; cada SVG se desenha uma vez por tema e tamanho."""
+    return _MotorIcone(nome)._imagem(QSize(largura, altura), QIcon.Mode.Disabled if apagado else QIcon.Mode.Normal).toImage()  # noqa: SLF001
 
 
 @lru_cache(maxsize=None)

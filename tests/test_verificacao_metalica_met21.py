@@ -284,6 +284,16 @@ def test_barra_sobre_pilar_no_meio_vale_como_a_partida_nele(inicio, fim, cortes)
     assert resultado[0].resistente == pytest.approx(resultado[1].resistente)
 
 
+def test_barra_com_dois_balancos_sobre_barras_pilar():
+    """As barras com a função Pilar (D-3180) apoiam como o pilar do pavimento: vale o balanço de 3 m."""
+    from estructo.modelo import barras_metalicas as bm
+    p, e = _galpao()
+    for x in (0.0, 6.0):
+        _barra(e, (x, 9.0, 0.0), (x, 9.0, 2.0), funcao=bm.PILAR)
+    b = _barra(e, (-3.0, 9.0, 2.0), (9.0, 9.0, 2.0), carga_variavel=10.0)
+    assert _flecha_de(_verificar(p, e), b).resistente == pytest.approx(2 * 3000 / 350)
+
+
 def test_o_pilar_que_nasce_na_barra_nao_a_apoia():
     """Viga de transição de 6 m com um pilar plantado no meio: o vão continua de 6 m."""
     from estructo.modelo import elementos as el

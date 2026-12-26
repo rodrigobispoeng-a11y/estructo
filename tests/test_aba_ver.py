@@ -29,7 +29,7 @@ def _modelador(janela):
 def test_aba_ver_tem_os_grupos_pedidos():
     """16/11/2026: o grupo Interface sai da Ver (que segue em todas as etapas) e vai para Ferramentas › Ferramentas."""
     from estructo_ui.ribbon import ETAPAS
-    assert [g.nome for g in ABA_VER.grupos] == ["Janelas", "Vista", "Consultar"]
+    assert [g.nome for g in ABA_VER.grupos] == ["Janelas", "Vista", "Estilo do 3D", "Consultar"]      # IU.EX1: os estilos (25/12/2026)
     ids = {i.id for g in ABA_VER.grupos for i in g.itens}
     assert {"ver.lado_a_lado", "ver.parametros", "ver.vista3d_janela", "ver.chamada"} <= ids
     assert not {"janela.paineis", "ver.tema"} & ids

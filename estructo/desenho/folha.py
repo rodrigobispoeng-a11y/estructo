@@ -208,6 +208,7 @@ class Papel:
     carimbo: Retangulo
     faixas_livres: tuple[Retangulo, Retangulo]
     reservas: dict = None          # nome → retângulo: «notas», «corte» e «detalhes_tipicos» (as que os critérios pedem)
+    faixa: bool = False            # MET.22e: o carimbo é a faixa no pé da folha (`carimbo.desenhar_faixa`)
 
 
 def e_armadura(conteudo: str) -> bool:
@@ -229,6 +230,10 @@ def com_observacoes(conteudo: str, criterios=None) -> bool:
     if conteudo in ("Armação de vigas", "Armação de vigas protendidas"):
         return bool(getattr(c, "observacoes_vigas", False))
     return True
+
+
+FORMATOS_COM_FAIXA = ("A4", "A3")                       # da fabricação metálica: o carimbo inteiro tomaria a folha da peça
+LARGURA_DA_FAIXA, ALTURA_DA_FAIXA = 265.0, 24.0        # mm; no A4 a faixa vai de lado a lado da moldura
 
 
 def papel_da_folha(folha, criterios=None) -> Papel:
@@ -254,7 +259,8 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     c = criterios or CriteriosPranchas()
     w, h = FORMATOS_MM[formato]
     moldura = (c.margem_esquerda, c.margem_demais, w - c.margem_demais, h - c.margem_demais)
-    ls, hs = tamanho_do_carimbo(c, moldura)
+    faixa = conteudo == CONTEUDO_DA_PASTA["metalicas"] and formato in FORMATOS_COM_FAIXA
+    ls, hs = (min(LARGURA_DA_FAIXA, moldura[2] - moldura[0]), ALTURA_DA_FAIXA) if faixa else tamanho_do_carimbo(c, moldura)
     if moldura[2] - moldura[0] < ls or moldura[3] - moldura[1] < hs:
         raise FolhaInvalida(f"o carimbo de {ls:g} × {hs:g} mm não cabe na moldura do {formato}")
     carimbo = (moldura[2] - ls, moldura[1], moldura[2], moldura[1] + hs)
@@ -263,15 +269,15 @@ def papel(formato: str, criterios=None, conteudo: str = "") -> Papel:
     reservas = _reservas(moldura, carimbo, c, e_armadura(conteudo), com_observacoes(conteudo, c))
     if conteudo == "Perspectivas":       # G.10: a folha das perspectivas não tem corte nem detalhes típicos no pé
         reservas = {k: r for k, r in reservas.items() if k == "notas"}
-    elif conteudo == "Cortes":           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
-        reservas = {}                    # na entrega real (OBRA-3, folhas 031/032), sem notas, corte nem típicos
+    elif conteudo in ("Cortes", CONTEUDO_DA_PASTA["metalicas"]):           # EO.2 (07/12/2026): a folha dos cortes do edifício é toda dos cortes, como
+        reservas = {}                    # na entrega real (OBRA-3, folhas 031/032), sem notas, corte nem típicos; a metálica também (MET.22)
     elif conteudo == CONTEUDO_VIGAS_PROTENDIDAS and getattr(c, "notas_vigas_protendidas", None):
         # OBRA-3 R02, folha 016 (09/12/2026): a coluna do carimbo inteira é das notas das protendidas, como a entrega
         reservas = dict(reservas, notas=(carimbo[0], carimbo[3], moldura[2], moldura[3]))
         pe = float(getattr(c, "altura_pe_vigas_protendidas", 0.0) or 0.0)
         if pe > 0:           # o pé da folha (atenções, notas de protensão, ancoragens) é dos típicos
             reservas["detalhes_tipicos"] = (moldura[0], moldura[1], carimbo[0], min(moldura[1] + pe, moldura[3]))
-    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas)
+    return Papel(formato, w, h, moldura, carimbo, (acima, esquerda), reservas, faixa)
 
 
 def tamanho_do_carimbo(c, moldura=None) -> tuple[float, float]:
@@ -644,8 +650,8 @@ def alterar_vista(edificio, vista_id: str, **campos):
             centro_doc = do_papel(v, (cx, cy))
             k = 1000.0 / int(campos["escala"])
             campos["posicao"] = (cx - (centro_doc[0] - v.origem[0]) * k, cy - (centro_doc[1] - v.origem[1]) * k)
-        if v.nome.endswith(f"1:{v.escala}") and "nome" not in campos:
-            campos["nome"] = v.nome[: -len(f"1:{v.escala}")] + f"1:{int(campos['escala'])}"
+    if campos.get("escala", v.escala) != v.escala and "nome" not in campos and v.nome.endswith(f"1:{v.escala}"):
+        campos["nome"] = v.nome[: -len(f"1:{v.escala}")] + f"1:{int(campos['escala'])}"
     return cm.alterar(edificio, vista_id, **campos)
 
 
@@ -748,7 +754,7 @@ def folha_nova_para(edificio, documento_id: str, criterios=None):
 CONTEUDO_DA_PASTA = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "pilares": "Armação de pilares",
                      "fundacoes": "Armação de fundações", "contencoes": "Armação de fundações",
                      "escadas": "Escadas e reservatórios", "desenhos": "Detalhes",
-                     "pre_moldados": "Peças pré-moldadas"}
+                     "pre_moldados": "Peças pré-moldadas", "metalicas": "Estrutura metálica"}
 
 
 

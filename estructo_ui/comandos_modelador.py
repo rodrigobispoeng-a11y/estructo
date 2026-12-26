@@ -104,6 +104,8 @@ class ComandosModelador:
         r.definir_acao("ver.chamada", lambda: self.iniciar_ponto("chamada_detalhe"))
         r.definir_acao("ver.isolar", lambda: j._mostrar_menu(self.menu_isolar(), "ver.isolar"))
         r.definir_acao("ver.visibilidade", self.visibilidade)
+        for ident in ("modelo.layers", "ver.layers"):       # IU.LM1
+            r.definir_acao(ident, lambda: j.layers.abrir_caixa())
         r.definir_acao("ver.cortes", lambda: j._mostrar_menu(self.menu_cortes(), "ver.cortes"))
         # lote 2: Vigas
         r.definir_acao("vigas.retificar", self.retificar_vigas)
@@ -1242,7 +1244,8 @@ class ComandosModelador:
                                  "(Dimensionar) e compare de novo")
             esforcos, relger, avisos = cv.ler_planta(pasta, planta)
             tev, av_tev = cv.ler_tev_planta(pasta, planta)
-            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev)
+            comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=str(__version__), tev=tev,
+                                                modelo_vi=e.modelo_estrutural == "VI")
             return comps, avisos + av_tev + mais
 
         def comparar_pilares(pasta):
@@ -1349,6 +1352,12 @@ class ComandosModelador:
         menu.addAction("Isolar a seleção", self.isolar)
         menu.addAction("Ocultar a seleção", self.ocultar)
         menu.addAction("Mostrar tudo", self.mostrar_tudo)
+        menu.addSeparator()
+        menu.addMenu(self.j.layers.menu(menu))
+        if self.j.conjuntos.tem_aco():                      # MET.26
+            menu.addMenu(self.j.conjuntos.menu(menu))
+        menu.addMenu(self.j.grupos.menu(menu))              # MET.22g
+        self.j.vistas_desenho.no_menu(menu)
         return menu
 
     def isolar(self) -> bool:

@@ -1266,6 +1266,25 @@ def test_leitura_desiste_depois_das_tentativas_e_nao_repete_4xx(monkeypatch):
     assert chamadas == ["GET"]
 
 
+def test_prs_abertos_le_todas_as_paginas(monkeypatch):
+    """Oráculo: o caso de 26/12/2026 (109 PRs abertos; o #2401 estava na 2ª página e o lote verde não o mesclou).
+    Página 1 com 100 PRs e página 2 com 9: a fila vê os 109, e para de pedir na página incompleta."""
+    import json as _json
+    p1 = _json.dumps([{"number": n} for n in range(2600, 2500, -1)])
+    p2 = _json.dumps([{"number": n} for n in range(2409, 2400, -1)])
+    api, chamadas = _api_com_respostas(monkeypatch, [p1, p2])
+    numeros = [p["number"] for p in api.prs_abertos()]
+    assert len(numeros) == 109 and 2401 in numeros and numeros[0] == 2600
+    assert chamadas == ["GET", "GET"]
+
+
+def test_prs_abertos_pagina_cheia_pede_a_seguinte(monkeypatch):
+    """Exatamente 100 abertos: a página 2 vem vazia e a leitura para nela (2 pedidos, 100 PRs)."""
+    import json as _json
+    api, chamadas = _api_com_respostas(monkeypatch, [_json.dumps([{"number": n} for n in range(100)]), "[]"])
+    assert len(api.prs_abertos()) == 100 and chamadas == ["GET", "GET"]
+
+
 def test_escrita_nunca_tenta_de_novo(monkeypatch):
     """Um merge ou rótulo nunca é repetido: escrita com 503 sobe na 1ª tentativa."""
     api, chamadas = _api_com_respostas(monkeypatch, [503, "{}"])

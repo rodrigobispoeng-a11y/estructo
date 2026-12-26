@@ -19,11 +19,12 @@ PASTA_DO_TIPO = {
     "armadura_escada": "escadas", "armadura_piscina": "contencoes", "forma_piscina": "contencoes",      # PS.5b: a piscina fica em Geotecnia
     "armadura_consolo": "pre_moldados", "armadura_calice": "pre_moldados",
     "forma_pre_moldado": "pre_moldados",                              # PRE.4
+    "estrutura_metalica": "metalicas",                                # MET.22
     "detalhe_tipico": "desenhos", "planta_formas": "desenhos", "prancha": "desenhos",
     "perspectiva": "desenhos", "corte_esquematico": "desenhos", "corte_edificio": "desenhos",
     "ampliado_formas": "desenhos", "ampliado_armaduras": "desenhos",      # chamada de detalhe (04/12/2026)
 }
-PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes", "pre_moldados")      # o resto é pasta do pavimento
+PASTAS_DO_EDIFICIO = ("pilares", "fundacoes", "contencoes", "pre_moldados", "metalicas")      # o resto é pasta do pavimento
 SEM_PAVIMENTO = "edificio"                                         # a seção Desenhos do edifício
 
 
@@ -130,8 +131,8 @@ def _preenche_vaos(folha) -> bool:
     """D-1546: só as folhas de vigas preenchem os vãos fora de ordem (pilares seguem a ordem crescente sem voltar,
     regra do Eng. Rodrigo de 08/12/2026)."""
     from estructo.desenho.folha import CONTEUDO_DA_PASTA
-    # PRE.4: as peças pré-moldadas também, compridas como as vigas
-    return folha.conteudo.startswith((CONTEUDO_DA_PASTA["vigas"], CONTEUDO_DA_PASTA["pre_moldados"]))
+    # PRE.4 e MET.22: as peças pré-moldadas e as metálicas também, compridas como as vigas
+    return folha.conteudo.startswith((CONTEUDO_DA_PASTA["vigas"], CONTEUDO_DA_PASTA["pre_moldados"], CONTEUDO_DA_PASTA["metalicas"]))
 
 
 @dataclass
@@ -155,11 +156,13 @@ def titulo_da_continuacao(titulo: str, n: int) -> str:
 def puxar_com_continuacao(edificio, folha_id: str, documento_ids, criterios=None, max_folhas: int = 20):
     """`_puxar_com_continuacao` em ordem crescente; nas folhas de vigas, também preenchendo os vãos fora de ordem, que
     fica só quando poupa folha (D-1546, hipótese; OBRA-1 Superior: 3 folhas → 2, como a entrega)."""
-    r = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas)
-    folha = next(f for f in edificio.folhas if f.id == folha_id)
-    if not r.novas or not _preenche_vaos(folha):
-        return r
-    r2 = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas, preencher_vaos=True)
+    from estructo.desenho import folha as fl
+    with fl.memoria():          # MET.22d: a caixa de cada documento uma vez, e não a cada folha de continuação tentada
+        r = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas)
+        folha = next(f for f in edificio.folhas if f.id == folha_id)
+        if not r.novas or not _preenche_vaos(folha):
+            return r
+        r2 = _puxar_com_continuacao(edificio, folha_id, documento_ids, criterios, max_folhas, preencher_vaos=True)
     return r2 if (len(r2.novas), len(r2.nao_couberam)) < (len(r.novas), len(r.nao_couberam)) else r
 
 

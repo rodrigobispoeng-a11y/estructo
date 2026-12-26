@@ -3,6 +3,7 @@
 - A flecha se mede em cada vão entre os pilares; na ponta livre, em relação ao apoio, com o dobro do balanço. Antes ia de ponta a ponta, contra a
   segurança.
 - Testes em `tests/test_verificacao_metalica_met21.py`: fórmula fechada e a viga partida nos pilares.
+- Com a main de 26/12 (PR 2401), a barra com a função Pilar também conta como pilar, com teste.
 - Pendências: D-3731 (barra por cima de outras vigas).
 - Bloqueio: o revisor reprovou nas três rodadas. Os achados foram corrigidos, com teste; o último ficou sem nova revisão.
 

@@ -29,9 +29,10 @@ TOL = 1e-9
 # VI.10b7 (C1b, D-1227): só os saltos de pelo menos esta fração do maior salto dentro do apoio somam na reação; os
 # menores são a carga distribuída da viga (ou da barra de laje) no trecho dentro do pilar
 FRACAO_SALTO_APOIO = 0.25
+FOLGA_DO_NO = 1e-3            # m, D-4085: estação no eixo da viga de apoio (a precisão dos nós da malha)
 
 
-def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6, cargas=()) -> float | None:
+def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6, cargas=(), no_eixo: bool = False) -> float | None:
     """Reação do apoio [s0, s1] (para cima positiva) pela soma dos saltos do cortante DENTRO dele, ou None quando o
     diagrama tem menos de duas estações dentro do apoio (quem chama segue a leitura no eixo).
 
@@ -44,10 +45,19 @@ def reacao_dentro_do_apoio(x, v, s0: float, s1: float, tol: float = 1e-6, cargas
     que tenham |ΔV| ≥ `FRACAO_SALTO_APOIO` do maior deles (os menores são carga distribuída no trecho); com dois
     saltos (nó intermediário e ponta da viga dentro do pilar) a soma dá o salto líquido. O trecho reto do cortante (carga
     distribuída) fica de fora também quando o salto é pequeno (`_trechos_de_carga`, D-2625). `cargas` (`DiagramaViga.cargas`, D-3125): os saltos das
-    cargas concentradas aplicadas na barra, que são ação sobre a viga e não força do apoio, também ficam de fora."""
+    cargas concentradas aplicadas na barra, que são ação sobre a viga e não força do apoio, também ficam de fora.
+
+    `no_eixo` (D-4085): o apoio é outra viga e o eixo dela está no meio de [s0, s1]. Uma viga entrega a força à outra no nó do cruzamento; os
+    demais saltos dentro da largura são da laje, que chega ali às duas. Vale só o salto do nó, se há estação nele."""
     xs, vs = list(x), list(v)
     if not xs or not vs:
         return None
+    if no_eixo:
+        c, pts = 0.5 * (s0 + s1), [(xs[0], 0.0), *zip(xs, vs), (xs[-1], 0.0)]
+        no_no = [b[1] - a[1] for k, (a, b) in enumerate(zip(pts, pts[1:]))
+                 if abs(a[0] - c) <= FOLGA_DO_NO and abs(b[0] - c) <= FOLGA_DO_NO and k - 1 not in cargas]
+        if no_no:
+            return sum(no_no)
     dentro = [i for i, s in enumerate(xs) if s0 - tol <= s <= s1 + tol]
     if len(dentro) < 2:
         return None

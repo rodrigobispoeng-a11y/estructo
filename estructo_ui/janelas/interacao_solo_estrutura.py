@@ -914,8 +914,8 @@ def abrir(principal, edificio, calcular=None) -> JanelaInteracao:
             raise ValueError("esta janela é de outro projeto, que não está mais aberto.")
 
         def conta():
-            modelo = mc.guardado(mc.chave(projeto, edificio))
-            if modelo is None or not modelo.completo:              # o do global deixa as sapatas do edifício só com elas na base dos critérios
+            modelo = mc.guardado_da_interacao(projeto, edificio)
+            if modelo is None:
                 modelo = mc.calcular(projeto, edificio, sapatas=True)
             if (modelo.elementos or modelo.rasas) and any(c.finalidade == cb.CARACTERISTICA for c in modelo.combinacoes):
                 ba.dos_pilares(modelo)                            # os avisos e o estado da janela já saem prontos

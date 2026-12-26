@@ -115,16 +115,18 @@ def pagina(ctx) -> str:
         corpo += ["<h2>Vento nas paredes</h2>", f"<p>{escape(titulo)}. cpi de {_n(ctx.edificio.vento.cpi_max)} e {_n(ctx.edificio.vento.cpi_min)}.</p>",
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
     corpo.append(rr._notas(
-        "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
+        "Pilares por lance, vigas por vão, terça com transpasse na linha inteira. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
         "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
-        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação."))
+        "«Força de travamento» e «Rigidez do travamento» são o mínimo que a peça precisa ter para segurar as outras de lado (NBR 8800:2024, 4.12); não se somam às outras ações.",
+        "Ligações, chapas de base, furos e força concentrada na alma não entram nesta verificação, salvo os parafusos da terça com transpasse."))
     return rr._pagina("".join(corpo))
 
 
 PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga": "Vigas", "Barra": "Barras",
           "Contraventamento": "Contraventamentos", "Terça": "Terças",
           "Viga de cobertura": "Vigas de cobertura", "Banzo": "Banzos", "Banzo inferior": "Banzos inferiores", "Montante": "Montantes", "Diagonal": "Diagonais", "Tirante": "Tirantes",
-          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas"}
+          "Corrente": "Correntes", "Longarina": "Longarinas", "Montante de fechamento": "Montantes de fechamento", "Mão-francesa": "Mãos-francesas",
+          "Ombreira": "Ombreiras"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:

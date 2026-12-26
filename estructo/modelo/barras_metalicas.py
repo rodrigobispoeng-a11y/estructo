@@ -14,10 +14,10 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa")
-CORRENTE, LONGARINA, MONTANTE, MAO = FUNCOES[-4:]
-FECHAMENTO = (LONGARINA, MONTANTE)
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA = FUNCOES[-5:]
+FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
@@ -43,6 +43,8 @@ class BarraMetalica:
     revisao: int = 0
     so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    # MET.9g, terça contínua: (abscissa do apoio, quanto o perfil passa dele para trás, para a frente), em m. Ali há dois perfis encaixados
+    transpasses: tuple[tuple[float, float, float], ...] = ()
 
     @property
     def comprimento(self) -> float:
@@ -51,6 +53,8 @@ class BarraMetalica:
 
 def construir_barra(dados: dict, construir) -> BarraMetalica:
     dados = {**dados, **{c: tuple(dados[c]) for c in ("inicio", "fim") if isinstance(dados.get(c), list)}}
+    if isinstance(dados.get("transpasses"), list):
+        dados["transpasses"] = tuple(tuple(t) if isinstance(t, list) else t for t in dados["transpasses"])
     return construir(BarraMetalica, dados, "barra")
 
 
@@ -83,7 +87,18 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("angulo", "giro da seção inválido.")
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
         erro("cargas", "carga inválida.")
+    if not isinstance(b.transpasses, tuple) or not all(
+            isinstance(t, tuple) and len(t) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in t) and min(t[1:]) >= 0.0
+            for t in b.transpasses):
+        erro("transpasses", "transpasse inválido.")
     return saida
+
+
+def trechos_duplos(b: BarraMetalica) -> list[tuple[float, float]]:
+    """De onde a onde (m, a partir do início) a terça tem dois perfis encaixados."""
+    L = b.comprimento
+    trechos = ((max(0.0, x - antes), min(L, x + depois)) for x, antes, depois in b.transpasses)
+    return sorted((i, j) for i, j in trechos if j - i > 1e-6)
 
 
 # --- geometria ------------------------------------------------------------------------------------------------------
@@ -157,9 +172,14 @@ def proximo_nome(edificio) -> str:
 
 
 def massa(barra) -> float:
-    """kg, pela massa por metro do catálogo."""
+    """kg, pela massa por metro do catálogo, com os transpasses."""
     from estructo.modelo.perfis_metalicos import perfil
-    return perfil(barra.perfil).massa * barra.comprimento
+    return perfil(barra.perfil).massa * comprimento_de_perfil(barra)
+
+
+def comprimento_de_perfil(barra) -> float:
+    """m de perfil: o da barra mais os transpasses."""
+    return barra.comprimento + sum(j - i for i, j in trechos_duplos(barra))
 
 
 def pares_em_x(edificio) -> dict[str, str]:

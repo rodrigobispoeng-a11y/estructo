@@ -41,3 +41,9 @@ def aco(nome: str) -> Aco:
     if a is None:
         raise ValueError(f"aço fora da lista: {nome or 'vazio'}")
     return a
+
+
+# Parafusos das terças de perfil dobrado (`parafusos_transpasse`). NBR 14762, Tabela 16: diâmetros (m) e fub (MPa); o A307 abaixo de 1/2" tem outra resistência
+CLASSES = {"ASTM A307": (0.0063, 0.102, 415.0), "ASTM A325": (0.0126, 0.0255, 825.0), "ISO 4.6": (0.006, 0.036, 400.0),
+           "ISO 8.8": (0.006, 0.036, 800.0), "ISO 10.9": (0.006, 0.036, 1000.0)}
+DIAMETROS = (("M10", 0.010), ("M12", 0.012), ('1/2"', 0.0127), ("M16", 0.016), ('5/8"', 0.0159))

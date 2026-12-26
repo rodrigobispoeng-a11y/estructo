@@ -10,22 +10,25 @@ chapas. Três análises, cada uma num passo:
    residual (NBR 8800, 4.10.2.4). A carga de colapso, com o fy característico, divide-se por γa1 (nos dobrados comprimidos, pelo γ de
    1,20 da NBR 14762, 9.7). Atende quando sobra pelo menos uma vez a carga da combinação.
 
-Hipóteses e conferências na D-3190. Eixos e unidades em `perfil_malha`; tensões do resultado em MPa.
+A dupla cantoneira e o caixão são dois perfis que só se tocam nas ligações; a terça contínua é a linha inteira, com os dois perfis no transpasse; e
+a força que entra pela mesa num comprimento de apoio dobra e enruga a alma (MET.24c). Hipóteses e conferências nas D-3190 e D-3191. Eixos e unidades em `perfil_malha`; tensões do resultado em MPa.
 """
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.linalg import LinearOperator, eigsh, splu
 
 from estructo.aco import barra_carregada as bc
+from estructo.aco import caixao_dobrado as cx
 from estructo.aco import dobrados as do
 from estructo.aco import ligacoes as lg
 from estructo.aco import perfil_malha as pm
+from estructo.aco import terca_continua as tc
 from estructo.aco.barras import NaoPrevisto, Passo
 from estructo.aco.materiais import GAMA_A1, NI, Aco, E
 from estructo.aco.materiais import aco as buscar_aco
@@ -36,15 +39,18 @@ from estructo.mef import nao_linear as nl
 from estructo.mef.corrotacional import CascaCorrotacional
 
 LOCAL, DISTORCIONAL, LATERAL, FLEXAO, TORCAO = "Local", "Distorcional", "Lateral com torção", "Flexão", "Flexo-torção"
+COMPONENTE, ENRUGAMENTO = "De um perfil entre ligações", "Enrugamento da alma"
 GLOBAIS = (LATERAL, FLEXAO, TORCAO)
 MODOS = 6
-DUAS_SIMETRIAS = ("I", "TQ", "TR", "TC")
+DUAS_SIMETRIAS = ("I", "TQ", "TR", "TC", *do.CAIXAS)
 RESIDUAL = 0.3                                              # tensão residual nas mesas do I sobre fy (NBR 8800, D.2)
 TORTA, ONDULADA = 1 / 1000, 1 / 200                         # imperfeição da barra (× comprimento da onda) e da chapa (× largura)
 PATAMAR = E / 1000                                          # inclinação do patamar de escoamento
 MAIOR_FATOR = 3.0                                           # a subida da carga para aqui: folga de três vezes
 ESCOOU, NAO_EQUILIBROU, FOLGA = "Deformação plástica no limite de 5 %", "Perda de estabilidade", "Folga maior que três vezes"
 DESLOCOU = "Deslocamento de 1/25 do vão"
+MAXIMO_DA_CONTINUA = range(6000, 15001, 1000)               # elementos: o menor que não alonga demais a malha
+CHAPA_DE_LIGACAO = 0.06                                     # comprimento da chapa entre as duas cantoneiras (m)
 
 
 class Cancelado(Exception):
@@ -61,6 +67,7 @@ class Opcoes:
     residual: bool = True
     perna: float = 0.0                                      # mm, do filete entre a alma e as mesas (dos dois lados); 0: não verifica
     eletrodo: str = "E70"
+    cordao: float = 0.05                                    # m, de cada cordão intermitente do caixão
 
 
 @dataclass(frozen=True)
@@ -80,6 +87,7 @@ class Colapso:
     plastica: np.ndarray = field(repr=False)                # (m,), deformação plástica
     historico: tuple[tuple[float, float], ...] = ()         # (fator já com γ, maior deslocamento em m)
     imperfeicao: tuple[str, ...] = ()
+    juntas: tuple[np.ndarray, ...] = field(default=(), repr=False)     # `forcas_na_junta` por vez a carga, no caixão torto para cada lado
 
     @property
     def aproveitamento(self) -> float:
@@ -88,7 +96,8 @@ class Colapso:
 
 @dataclass(frozen=True)
 class Solda:
-    """O ponto mais carregado do cordão entre a alma e uma mesa; forças por metro de barra, dos dois filetes juntos (kN/m)."""
+    """O ponto mais carregado do cordão entre a alma e uma mesa, com as forças por metro de barra dos dois filetes juntos (kN/m), ou o de uma
+    junta do caixão, por metro de cordão."""
     mesa: str
     combinacao: str
     x: float
@@ -101,7 +110,7 @@ class Solda:
     @property
     def pela_forca(self) -> float:
         """Sem a perna mínima, que não depende da carga."""
-        return max((c.aproveitamento for c in self.conferencias[:2]), default=0.0)
+        return max((c.aproveitamento for c in self.conferencias if c.unidade != "mm"), default=0.0)
 
     @property
     def aproveitamento(self) -> float:
@@ -154,48 +163,146 @@ class Modelo:
     """A barra discretizada, com a rigidez elástica fatorada e as cargas unitárias de cada ação."""
 
     def __init__(self, d: bc.DadosBarra, op: Opcoes | None = None) -> None:
+        self._geometria(d, op)
+        self._montar()
+
+    def _geometria(self, d: bc.DadosBarra, op: Opcoes | None) -> None:
         self.d, self.op = d, op or Opcoes()
         d.validar()
-        if d.esquema == bc.CONTINUA:
-            raise NaoPrevisto("a terça contínua com transpasse ainda não é verificada por elementos finitos")
         self.secao, self.aco = bc.secao_da_barra(d.perfil, d.afastamento, d.solda_continua), buscar_aco(d.aco)
         self.contorno = pm.contorno(self.secao)
-        marcas = [d.lb * k for k in range(1, d.travamentos + 1)]
-        if any(c.p for c in (d.permanente, d.variavel, d.vento)):
-            marcas.append(d.posicao_p)
-        self.malha = m = pm.gerar(self.contorno, d.vao, marcas, self.op.finura)
+        self.terca = tc._terca(d, self.secao, self.aco) if d.esquema == bc.CONTINUA else None
+        self.comprimento = d.comprimento
+        self.apoios = self.terca.linha.apoios if self.terca else {bc.BIAPOIADA: (0.0, d.vao), bc.ENGASTE_APOIO: (d.vao,)}.get(d.esquema, ())
+        self.travamentos = self.terca.travamentos if self.terca else tuple(d.lb * k for k in range(1, d.travamentos + 1))
+        self.tem_p = any(c.p for c in (d.permanente, d.variavel, d.vento))
+        m = self.malha = self._malhar()
+        self.contorno = m.contorno
+        self.solta = m.de_ligacao[m.tira]                                         # elementos que só ligam os dois perfis
+
+    def _montar(self) -> None:
+        d, m = self.d, self.malha
         n, nq = len(m.nos), len(m.quads)
         xyz = m.nos[m.quads]
         xy = np.einsum("mij,mkj->mki", m.eixos[:, :2], xyz - xyz.mean(axis=1, keepdims=True))
         e, v = np.full(nq, 1000.0 * E), np.full(nq, NI)
+        if self.terca:                                                            # folga dos furos no transpasse
+            meio = xyz[:, :, 0].mean(axis=1)
+            for k in range(1, d.numero_vaos):
+                a, b = self.terca.linha.transpasse(k)
+                e[(meio > a) & (meio < b)] *= d.rigidez_transpasse
         self.lote = cl.Lote(xy, e, v, m.espessura, np.zeros(nq), e, v, np.ones(nq, bool))
         self.gl = (6 * m.quads[:, :, None] + np.arange(6)).reshape(nq, 24)
         self.ke = an._girar(self.lote.rigidez(), m.eixos)
-        self.extra = self._topo_rigido() + self._garfos()
+        self.extra = self._topo_rigido() + self._garfos() + self._mesas_apoiadas() + self._chapas_rigidas() + self._lacos()
         self.K = an._espalhar(self.gl, self.ke, 6 * n) + self.extra
         self.livres = np.flatnonzero(~self._presos())
         kl = self.K[self.livres][:, self.livres].tocsc()
         self.lu = splu((kl + kl.T) / 2, permc_spec="NATURAL", diag_pivot_thresh=0.0, options={"SymmetricMode": True})
         self.acoes = self._acoes()
 
+    def _malhar(self) -> pm.Malha:
+        d, s, h = self.d, self.secao, self.secao.h
+        marcas = [*self.apoios, *self.travamentos, *([d.posicao_p] if self.tem_p else ())]
+        passo, finos, L = 1.25 * h / self.op.finura, [], self.comprimento
+        if self.tem_p and d.apoio_p:
+            a, b = d.posicao_p - d.apoio_p / 2, d.posicao_p + d.apoio_p / 2
+            marcas += [a, b]
+            finos.append((a - h, b + h, min(passo, d.apoio_p / 4)))
+        if d.apoio and self.apoios:
+            if s.forma in ("L", "TC", "2L"):
+                raise NaoPrevisto("cantoneira e tubo circular apoiados pela mesa: ligue a aba ou a parede no apoio")
+            for x in self.apoios:
+                marcas += [x - d.apoio / 2, x + d.apoio / 2]
+                finos.append((x - d.apoio / 2 - h, x + d.apoio / 2 + h, min(passo, d.apoio / 4)))
+        sobra = self._sobra()
+        maximos = (pm.MAXIMO_ELEMENTOS,)
+        if self.terca:
+            maximos, linha = MAXIMO_DA_CONTINUA, self.terca.linha
+            tr = [linha.transpasse(k) for k in range(1, d.numero_vaos)]
+            marcas += [x for par in tr for x in par]
+            finos += [(a - h / 2, b + h / 2, passo) for a, b in tr]
+        finos = [(max(a, -sobra[0]), min(b, L + sobra[1]), q) for a, b, q in finos]
+        for maximo in maximos:
+            m = pm.gerar(self.contorno, L, marcas, self.op.finura, maximo, sobra, self._ligados(), tuple(finos))
+            if not m.avisos:
+                break
+        if not self.terca:
+            return m
+        if m.avisos:                                                              # com a malha alongada a flambagem das chapas sairia alta
+            raise NaoPrevisto("terça contínua comprida demais para esta malha: use menos vãos, que os do meio se repetem, ou uma malha mais aberta")
+        ts = [p.tw for p in self.terca.perfis]
+        return pm.sobrepor(m, [(-1.0 if k == 0 else linha.apoios[k], linha.apoios[k + 1] + (1.0 if k == len(ts) - 1 else 0.0), t) for k, t in enumerate(ts)],
+                           [(a, b, ts[k], ts[k + 1]) for k, (a, b) in enumerate(tr) if b - a > 1e-6])
+
+    def _sobra(self) -> tuple[float, float]:
+        """Quanto a barra passa de cada ponta: meio comprimento de apoio, ou o que falta para a carga da ponta do balanço assentar inteira."""
+        d, L = self.d, self.comprimento
+        a, b = (d.apoio / 2 if x in self.apoios else 0.0 for x in (0.0, L))
+        return a, max(b, d.posicao_p + d.apoio_p / 2 - L) if self.tem_p and d.esquema == bc.BALANCO else b
+
+    def _ligados(self) -> tuple[tuple[float, float], ...] | None:
+        """Onde os dois perfis estão ligados: chapas espaçadas na dupla cantoneira; cordões no caixão, contínuos numa altura junto das pontas e da carga
+        concentrada. None: em toda a barra."""
+        d, s, L = self.d, self.secao, self.comprimento
+        acoes = (d.permanente, d.variavel, d.vento)
+        comprimida, tracionada = any(c.n > 0 for c in acoes), any(c.n < 0 for c in acoes)
+        if s.forma == "2L":
+            n = bc.ligacoes_intermediarias(d, s, comprimida)
+            c = min(CHAPA_DE_LIGACAO, L / (n + 1) / 2)
+            return tuple((min(max(x - c / 2, 0.0), L - c), min(max(x + c / 2, c), L)) for x in np.linspace(0, L, n + 2).tolist())
+        if s.forma not in do.CAIXAS or d.solda_continua:
+            return None
+        if self.op.cordao <= 0:
+            raise ValueError("informe o comprimento do cordão de solda")
+        self.entre_cordoes = d.espacamento_solda or math.floor(200 * bc.espacamento_da_solda(d, s, comprimida, tracionada) + 1e-6) / 200
+        if (livre := self.entre_cordoes - self.op.cordao) < 1e-3:                  # de eixo a eixo
+            return None
+        antes, depois = self._sobra()
+        cheios = [(-antes, s.h), (L - s.h, L + depois)]
+        if self.tem_p:
+            cheios.append((d.posicao_p - max(d.apoio_p, s.h) / 2, d.posicao_p + max(d.apoio_p, s.h) / 2))
+        juntos: list[list[float]] = []
+        for a, b in sorted((max(a, -antes), min(b, L + depois)) for a, b in cheios):
+            if juntos and a <= juntos[-1][1] + self.op.cordao:
+                juntos[-1][1] = max(b, juntos[-1][1])
+            else:
+                juntos.append([a, b])
+        saida = [tuple(juntos[0])]
+        for a, b in juntos[1:]:
+            vazio = a - saida[-1][1]
+            n = max(math.ceil((vazio - livre) / (livre + self.op.cordao) - 1e-9), 0)                 # cordões no meio
+            folga, x = (vazio - n * self.op.cordao) / (n + 1), saida[-1][1]
+            if folga < 1e-3:
+                return None
+            for _ in range(n):
+                saida.append((x + folga, x + folga + self.op.cordao))
+                x += folga + self.op.cordao
+            saida.append((a, b))
+        return tuple(saida)
+
     def _presos(self) -> np.ndarray:
-        d, m = self.d, self.malha
+        d, m, almas = self.d, self.malha, self.contorno.almas
         preso = np.zeros((len(m.nos), 6), bool)
         a, b = m.nos_da_secao(0), m.nos_da_secao(len(m.x) - 1)
-        if d.esquema == bc.BIAPOIADA:                                              # garfo: a seção não se desloca nem gira no plano dela
-            preso[a, 3] = preso[b, 3] = True                                       # o deslocamento fica nas molas de `_garfos`
-            preso[a[self.contorno.almas[0][0]], 0] = True
+        apoiadas = [m.nos_da_secao(m.secao(x)) for x in self.apoios]
+        for nos in apoiadas:                                                      # garfo: a seção não se desloca nem gira no plano dela
+            if d.apoio:                                                           # apoiada pela mesa: só as pontas da alma param de lado
+                preso[nos[[k for par in almas for k in par]], 1] = True
+            else:
+                preso[nos, 3] = True                                              # o deslocamento fica nas molas de `_garfos`
+        if d.esquema in (bc.BIAPOIADA, bc.CONTINUA):
+            preso[apoiadas[0][almas[0][0]], 0] = True
         else:
             preso[a] = True
             if d.esquema == bc.BIENGASTADA:
                 preso[b, 1:] = True                                                # livre só para encurtar, inteira: `_topo_rigido`
-            elif d.esquema == bc.ENGASTE_APOIO:
-                preso[b, 3] = True
         travados = pm.nos_travados(self.contorno, self.op.travada)
-        for k in range(1, d.travamentos + 1):
-            preso[m.nos_da_secao(m.secao(d.lb * k))[travados], 1] = True
+        for x in self.travamentos:
+            preso[m.nos_da_secao(m.secao(x))[travados], 1] = True
         if d.mesa_contida:
-            preso[np.arange(len(m.x)) * m.ns + self.contorno.almas[0][1], 1] = True
+            for no in pm.nos_travados(self.contorno, pm.SO_EM_CIMA):
+                preso[np.arange(len(m.x)) * m.ns + no, 1] = True
         return preso.ravel()
 
     def _topo_rigido(self) -> sp.csr_matrix:
@@ -211,7 +318,7 @@ class Modelo:
         """Na ponta apoiada, a seção não anda nem gira no plano dela, mas pode encolher por igual em cada direção. Com grandes deslocamentos a
         seção se inclina e a projeção dela encurta: presa nó a nó, o apoio viraria engaste (a largura das mesas daria o binário)."""
         m, n = self.malha, 6 * len(self.malha.nos)
-        pontas = {bc.BIAPOIADA: (0, len(m.x) - 1), bc.ENGASTE_APOIO: (len(m.x) - 1,)}.get(self.d.esquema, ())
+        pontas = () if self.d.apoio else [m.secao(x) for x in self.apoios]
         k = 1e3 * E * 1000 * m.area / m.larguras.min() / m.ns
         soma = sp.csr_matrix((n, n))
         for i in pontas:
@@ -221,47 +328,116 @@ class Modelo:
                 soma = soma + an._espalhar(g[None], (k * (np.eye(m.ns) - np.outer(a, a) / (a @ a)))[None], n)
         return soma
 
+    def _mesas_apoiadas(self) -> sp.csr_matrix:
+        """Apoio pela mesa de baixo: a média do deslocamento vertical no comprimento de apoio é zero. A reação sai uniforme e não engasta."""
+        m, n = self.malha, 6 * len(self.malha.nos)
+        soma, meio = sp.csr_matrix((n, n)), self.d.apoio / 2
+        for x in self.apoios if self.d.apoio else ():
+            w, nos = m.tributaria(x - meio, x + meio), [i for i, _ in self.contorno.assentos or self.contorno.almas]
+            k = np.flatnonzero(w > 1e-12)
+            pesos = np.repeat(w[k] / w.sum() / len(nos), len(nos))
+            g = 6 * (k[:, None] * m.ns + np.array(nos)).ravel() + 2
+            soma = soma + an._espalhar(g[None], 1e3 * E * 1000 * m.t.max() * np.outer(pesos, pesos)[None] * len(pesos), n)
+        return soma
+
+    def _lugares_apoiados(self) -> list[tuple[float, float, int]]:
+        """(posição, comprimento, mesa: 0 embaixo, 1 em cima) de cada força que entra pela mesa."""
+        d = self.d
+        saida = [(x, d.apoio, 0) for x in self.apoios if d.apoio]
+        if self.tem_p and d.apoio_p:
+            saida.append((d.posicao_p, d.apoio_p, int(self.op.ponto_da_carga != pm.NA_MESA_DE_BAIXO)))
+        return saida
+
+    @property
+    def _na_alma(self) -> np.ndarray:
+        """(ns,): os nós da seção que são da alma, ou do que faz as vezes dela na cantoneira e no tubo circular."""
+        m = self.malha
+        saida = np.zeros(m.ns, bool)
+        saida[m.tiras[np.array([p.nome in ("Alma", "Aba vertical", "Parede") for p in self.contorno.chapas])[m.chapa]].ravel()] = True
+        return saida
+
+    def _chapas_rigidas(self) -> sp.csr_matrix:
+        """Onde a força entra pela mesa há uma chapa que não dobra: os nós sob ela ficam em linha reta ao longo da barra, com inclinação livre."""
+        m, n = self.malha, 6 * len(self.malha.nos)
+        assentos = self.contorno.assentos or self.contorno.almas
+        soma = sp.csr_matrix((n, n))
+        for x, comprimento, lado in self._lugares_apoiados():
+            k = np.flatnonzero(np.abs(m.x - x) <= comprimento / 2 + 1e-9)
+            for par in assentos:
+                g = 6 * (k * m.ns + par[lado]) + 2
+                q = np.linalg.qr(np.column_stack([np.ones(len(k)), m.x[k] - x]))[0]
+                soma = soma + an._espalhar(g[None], 1e2 * E * 1000 * m.t.max() * (np.eye(len(k)) - q @ q.T)[None], n)
+        return soma
+
+    def _lacos(self) -> sp.csr_matrix:
+        """A solda de topo do caixão de dois U: os dois nós do mesmo lugar andam e giram juntos onde há cordão."""
+        n = 6 * len(self.malha.nos)
+        i, j, k = self._pares_unidos()
+        if not len(i):
+            return sp.csr_matrix((n, n))
+        gi, gj = (6 * v[:, None] + np.arange(6) for v in (i, j))
+        blocos = np.block([[np.diag(k), -np.diag(k)], [-np.diag(k), np.diag(k)]])
+        return an._espalhar(np.hstack([gi, gj]), np.broadcast_to(blocos, (len(i), 12, 12)), n)
+
+    def _pares_unidos(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(nós de um perfil, nós do outro, rigidez de cada grau): as juntas de `lacos`, uma depois da outra, nas seções com cordão."""
+        m, t = self.malha, self.secao.tw
+        com = np.flatnonzero(np.any([(m.x > a - 1e-9) & (m.x < b + 1e-9) for a, b in m.ligados], axis=0))
+        i, j = (np.array([com * m.ns + par[k] for par in self.contorno.lacos], int).ravel() for k in (0, 1))
+        return i, j, 1e3 * E * 1000 * t * np.repeat([1.0, t * t], 3)
+
     def _acoes(self) -> dict[str, np.ndarray]:
         """Os vetores de carga (6·nós,) de cada ação característica."""
-        d, m, op = self.d, self.malha, self.op
+        d, m, op, L = self.d, self.malha, self.op, self.comprimento
         s, k = math.sin(math.radians(d.inclinacao)), math.cos(math.radians(d.inclinacao))
-        trib = m.tributaria()
         peso = np.zeros(m.ns)
-        for (i, j), w in zip(m.tiras, m.larguras * m.t):
+        for (i, j), w in zip(m.tiras, m.areas):
             peso[[i, j]] += w / 2
         topo = peso / peso.sum()
 
-        def vetor(q=(0.0, 0.0), p=(0.0, 0.0), n=0.0) -> np.ndarray:
+        def vetor(q=(0.0, 0.0), p=(0.0, 0.0), n=0.0, trechos=((0.0, L),)) -> np.ndarray:
             f = np.zeros((len(m.x), m.ns, 6))
             if any(q):
-                f[:, :, 1:3] += trib[:, None, None] * pm.carga_na_secao(m, op.ponto_da_carga, *q)
+                f[:, :, 1:3] += sum(m.tributaria(*t) for t in trechos)[:, None, None] * pm.carga_na_secao(m, op.ponto_da_carga, *q)
             if any(p):
-                f[self._secoes_de_p(), :, 1:3] += self._parcelas_de_p()[:, None, None] * pm.carga_na_secao(m, op.ponto_da_carga, *p)
+                f[:, :, 1:3] += self._parcelas_de_p()[:, None, None] * pm.carga_na_secao(m, op.ponto_da_carga, *p, assentada=bool(d.apoio_p))
             if n:
-                f[0, :, 0] += n * topo
-                f[-1, :, 0] -= n * topo
+                f[m.secao(0.0), :, 0] += n * topo
+                f[m.secao(L), :, 0] -= n * topo
             return f.ravel()
         saida = {}
         for nome, c, gravidade in ((bc.G, d.permanente, True), (bc.Q, d.variavel, True), (bc.V, d.vento, False)):
             sen, cos = (s, k) if gravidade else (0.0, 1.0)
             saida[nome] = vetor((c.q * sen + c.qx, -c.q * cos), (c.p * sen, -c.p * cos), c.n)
+        for nome, vaos in self.alternadas().items():
+            c, a = d.variavel, self.apoios
+            saida[nome] = vetor((c.q * s + c.qx, -c.q * k), trechos=[(a[i], a[i + 1]) for i in vaos])
+        massa = bc.massa(self.secao) * m.tributaria()
+        if self.terca:
+            massa = sum(bc.massa(p) * m.tributaria(*self.terca.linha.perfil_do_vao(i)) for i, p in enumerate(self.terca.perfis))
         pp = np.zeros((len(m.x), m.ns, 6))
-        pp[:, :, 1:3] = bc.massa(self.secao) * bc.GRAVIDADE * trib[:, None, None] * topo[:, None] * np.array([s, -k])
+        pp[:, :, 1:3] = bc.GRAVIDADE * massa[:, None, None] * topo[:, None] * np.array([s, -k])
         saida[bc.PP] = pp.ravel()
         return saida
 
-    def _secoes_de_p(self) -> np.ndarray:
-        """As seções em que a concentrada se espalha: as do comprimento em que ela assenta ou, sem ele, meia altura."""
-        m, meio = self.malha, max(self.d.apoio_p, self.secao.h / 2) / 2
-        k = np.flatnonzero(np.abs(m.x - self.d.posicao_p) <= meio + 1e-9)
-        return k if len(k) else np.array([m.secao(self.d.posicao_p)])
+    def alternadas(self) -> dict[str, tuple[int, ...]]:
+        d = self.d
+        return tc.alternancias(d.numero_vaos) if self.terca and d.alternar and not d.variavel.nula else {}
+
+    def combinacoes(self) -> list[dict[str, float]]:
+        return tc._alternar(bc.combinacoes_ultimas(self.d), list(self.alternadas()))
 
     def _parcelas_de_p(self) -> np.ndarray:
-        """Partes iguais, corrigidas para a resultante cair na posição pedida."""
-        x = self.malha.x[self._secoes_de_p()]
-        w = np.full(len(x), 1 / len(x))
-        dx = x - x.mean()
-        return w + (dx * (self.d.posicao_p - x.mean()) / (dx @ dx) if len(x) > 1 else 0.0)
+        """A parte da concentrada em cada seção: uniforme no comprimento em que ela assenta ou, sem ele, em meia altura."""
+        m, p, a = self.malha, self.d.posicao_p, self.d.apoio_p / 2
+        saida = m.tributaria(p - a, p + a)
+        if saida.sum() > 0:
+            return saida / saida.sum()
+        k = np.flatnonzero(np.abs(m.x - p) <= self.secao.h / 4 + 1e-9)
+        k = k if len(k) else np.array([m.secao(p)])
+        dx = m.x[k] - m.x[k].mean()                                               # partes iguais, corrigidas para a resultante cair em `p`
+        saida[k] = 1 / len(k) + (dx * (p - m.x[k].mean()) / (dx @ dx) if len(k) > 1 else 0.0)
+        return saida
 
     def carga(self, fatores: dict[str, float]) -> np.ndarray:
         return sum(v * self.acoes[a] for a, v in fatores.items())
@@ -281,7 +457,7 @@ class Modelo:
         """(m,), MPa: no centro do elemento, a maior das duas faces."""
         t = self.malha.espessura[:, None]
         c = e.mean(axis=1)
-        return np.max([_vm(c[:, :3] / t + k * 6 * c[:, 3:] / t ** 2) for k in (-1, 1)], axis=0) / 1000
+        return np.where(self.solta, 0.0, np.max([_vm(c[:, :3] / t + k * 6 * c[:, 3:] / t ** 2) for k in (-1, 1)], axis=0) / 1000)
 
     # -------------------------------------------------------------------------------------------- flambagem
     def flambagem(self, e: np.ndarray, quantos: int = MODOS) -> tuple[Modo, ...]:
@@ -312,10 +488,10 @@ class Modelo:
         k = K[i][:, i].tocsr()
         mi, x = eigsh(kg, k=quantos, M=k, Minv=LinearOperator((n, n), matvec=lu.solve), which="LA", tol=1e-7,
                       v0=np.random.default_rng(0).standard_normal(n), ncv=max(4 * quantos, 24))
+        ordem = [j for j in np.argsort(-mi) if mi[j] > 1e-9]
+        mi, x = mi[ordem], _repetivel(mi[ordem], x[:, ordem])
         modos = []
-        for j in np.argsort(-mi):
-            if mi[j] <= 1e-9:
-                continue
+        for j in range(len(mi)):
             forma = np.zeros(self.K.shape[0])
             forma[i] = x[:, j]
             forma = forma.reshape(-1, 6)
@@ -341,7 +517,22 @@ class Modelo:
             if gira < 0.02 * (anda + gira):
                 return FLEXAO
             return LATERAL if self._fletida() else TORCAO
-        dobras = [k for k in range(len(self.contorno.xy)) if sum(k in (p.i, p.j) for p in self.contorno.chapas) > 1]
+        paredes = self.contorno.paredes
+        if lugares := self._lugares_apoiados():
+            perto = np.any([np.abs(m.x - x) <= a / 2 + self.secao.h for x, a, _ in lugares], axis=0)
+            quanto = np.linalg.norm(resto, axis=2).max(axis=0)
+            if (resto[perto] ** 2).sum() > 0.9 * (resto ** 2).sum() and quanto[self._na_alma].max() > 0.4 * quanto.max():
+                return ENRUGAMENTO
+        if self.contorno.partes:
+            sobra, partes = 0.0, m.partes
+            for parte in np.unique(partes):
+                k = np.flatnonzero(partes == parte)
+                B = A[np.column_stack([2 * k, 2 * k + 1]).ravel()]
+                yk = d[:, k].reshape(len(m.x), -1).T
+                sobra += ((yk - B @ np.linalg.lstsq(B, yk, rcond=None)[0]) ** 2).sum()
+            if sobra < 0.15 * total:
+                return COMPONENTE
+        dobras = [k for k in range(len(self.contorno.xy)) if sum(k in (p.i, p.j) for p in paredes) > 1]
         return LOCAL if (d[:, dobras] ** 2).sum(axis=2).max() < 0.05 * (d ** 2).sum(axis=2).max() else DISTORCIONAL
 
     def _fletida(self) -> bool:
@@ -373,26 +564,48 @@ class Modelo:
         peso = bool(fatores.get(bc.PP))
         if s in DUAS_SIMETRIAS and not peso and not any(c.q or c.qx or c.p for c in acoes) and len(set(self.secao.mesas)) < 2:
             return False
-        if s not in (*DUAS_SIMETRIAS, "T") or d.inclinacao or any(c.qx for c in acoes):
+        if s not in (*DUAS_SIMETRIAS, "T", "2L") or d.inclinacao or any(c.qx for c in acoes):
             return True
         anda = forma[:, 1:3].reshape(len(self.malha.x), -1, 2).mean(axis=1)
         return float((anda[:, 1] ** 2).sum()) > 0.02 * float((anda ** 2).sum())
 
-    def imperfeicao(self, modos: tuple[Modo, ...], glob: Modo | None = None, lado: int = 1) -> tuple[np.ndarray, tuple[str, ...]]:
+    def imperfeicao(self, modos: tuple[Modo, ...], glob: Modo | None = None, lado: int = 1,
+                    onda: int = 1) -> tuple[np.ndarray, tuple[str, ...]]:
         """(nós, 3), m: o primeiro modo global e o primeiro de chapa, com a amplitude de fabricação de cada um."""
         d0, notas = np.zeros((len(self.malha.nos), 3)), []
         n = "{:.1f}".format
         glob = glob or next((x for x in modos if x.tipo in GLOBAIS), None)
-        chapa = next((x for x in modos if x.tipo not in GLOBAIS), None)
+        chapa = self._modo_de_chapa(modos)
         if glob is not None and self.op.torta:
-            onda = self.d.vao * (2 if self.d.esquema == bc.BALANCO else 1) / self._meias_ondas(glob.forma)
-            d0 += lado * self.op.torta * onda * glob.forma[:, :3]
-            notas.append(f"{glob.tipo}: {n(1000 * self.op.torta * onda)} mm".replace(".", ","))
-        if chapa is not None and self.op.ondulada and chapa.fator < 4 * modos[0].fator:
-            larg = max(math.dist(self.contorno.xy[p.i], self.contorno.xy[p.j]) for p in self.contorno.chapas)
-            d0 += self.op.ondulada * larg * chapa.forma[:, :3]
-            notas.append(f"{chapa.tipo}: {n(1000 * self.op.ondulada * larg)} mm".replace(".", ","))
+            meia = min(self.comprimento * (2 if self.d.esquema == bc.BALANCO else 1) / self._meias_ondas(glob.forma), 2 * self.maior_vao)
+            d0 += lado * self.op.torta * meia * glob.forma[:, :3]
+            notas.append(f"{glob.tipo}: {n(1000 * self.op.torta * meia)} mm".replace(".", ","))
+        if chapa is not None:
+            amp = self.op.ondulada * self.contorno.maior_chapa
+            if chapa.tipo == COMPONENTE:                                          # cada perfil torto entre uma ligação e outra
+                amp = self.op.torta * max(b - a for (_, a), (b, _) in zip(self.malha.ligados, self.malha.ligados[1:]))
+            formas = [chapa] if chapa.tipo != ENRUGAMENTO else self._um_por_lugar(modos)
+            d0 += onda * amp * sum(k.forma[:, :3] for k in formas)
+            notas.append(f"{chapa.tipo}: {n(1000 * amp)} mm".replace(".", ","))
         return d0, tuple(notas)
+
+    def _modo_de_chapa(self, modos: tuple[Modo, ...]) -> Modo | None:
+        """O que ondula as chapas na imperfeição, se estiver perto do primeiro modo."""
+        chapa = next((x for x in modos if x.tipo not in GLOBAIS), None)
+        return chapa if chapa is not None and self.op.ondulada and chapa.fator < 4 * modos[0].fator else None
+
+    def _um_por_lugar(self, modos: tuple[Modo, ...]) -> list[Modo]:
+        """O primeiro modo de enrugamento de cada apoio e da carga: a alma nasce ondulada em todos."""
+        lugares, achados = np.array([x for x, _, _ in self._lugares_apoiados()]), {}
+        for k in modos:
+            if k.tipo == ENRUGAMENTO:
+                onde = self.malha.nos[int(np.linalg.norm(k.forma[:, 1:3], axis=1).argmax()), 0]
+                achados.setdefault(int(np.abs(lugares - onde).argmin()), k)
+        return list(achados.values())
+
+    @property
+    def maior_vao(self) -> float:
+        return max(self.terca.linha.vaos) if self.terca else self.d.vao
 
     def _meias_ondas(self, forma: np.ndarray) -> int:
         """Quantas vezes o deslocamento lateral do modo troca de lado, mais uma."""
@@ -402,13 +615,14 @@ class Modelo:
         return 1 + int((np.diff(s) != 0).sum())
 
     def colapso(self, f: np.ndarray, modos: tuple[Modo, ...], primeiro: float, gama: float = GAMA_A1, maximo: float = MAIOR_FATOR,
-                avanco: Callable[[float], None] | None = None, glob: Modo | None = None, lado: int = 1) -> Colapso:
-        """Sobe a carga `f` até o último equilíbrio estável. `primeiro`: estimativa do fator, para o tamanho dos passos."""
+                avanco: Callable[[float], None] | None = None, glob: Modo | None = None, lado: int = 1, onda: int = 1) -> Colapso:
+        """Sobe a carga `f` até o último equilíbrio estável. `primeiro`: estimativa do fator, para o tamanho dos passos. `lado` e `onda`: os
+        sinais da barra torta e da chapa ondulada."""
         maximo = maximo * gama
         m, nq = self.malha, len(self.malha.quads)
-        d0, notas = self.imperfeicao(modos, glob, lado)
+        d0, notas = self.imperfeicao(modos, glob, lado, onda)
         et = PATAMAR
-        fy = np.full(nq, 1000.0 * self.aco.fy)
+        fy = np.where(self.solta, 1e3, 1.0) * 1000.0 * self.aco.fy                # as ligações ficam elásticas
         casca = CascaCorrotacional(self.lote, m.quads, fy, np.full(nq, 1000 * E * et / (E - et)), m.nos + d0, self.tensao_residual())
         k0 = casca.avaliar(np.zeros(len(f)), True)[1]
         K = an._espalhar(self.gl, k0, len(f)) + self.extra
@@ -421,7 +635,7 @@ class Modelo:
         casca.aceitar()
         P, du, hist, parada = 0.0, None, [(0.0, 0.0)], NAO_EQUILIBROU
         # passado o joelho, a barra vira um arco e a carga ainda sobe um pouco com ela já inutilizada
-        solto = self.d.vao * (2 if self.d.esquema == bc.BALANCO else 1) / 25
+        solto = self.maior_vao * (2 if self.d.esquema == bc.BALANCO else 1) / 25
         passo, menor = 0.3 * min(primeiro, maximo), 0.006 * min(primeiro, maximo)
         bom = casca.tentativa
         while True:
@@ -448,17 +662,21 @@ class Modelo:
                 break
         est, _, s = bom
         t = np.sqrt(np.maximum(s[..., 0] ** 2 - s[..., 0] * s[..., 1] + s[..., 1] ** 2 + 3 * s[..., 2] ** 2, 0.0))
-        return Colapso(P / gama, gama, parada, u.reshape(-1, 6), t[:, :, -2:].max(axis=(1, 2)) / 1000, est.alfa[:, :, -2:].max(axis=(1, 2)), tuple((a / gama, b) for a, b in hist), notas)
+        tensao = np.where(self.solta, 0.0, t[:, :, -2:].max(axis=(1, 2)) / 1000)
+        juntas = (self.forcas_na_junta(u, casca.avaliar(u, False)[0]) / P,) if self.e_caixao and P > 0 else ()
+        return Colapso(P / gama, gama, parada, u.reshape(-1, 6), tensao, est.alfa[:, :, -2:].max(axis=(1, 2)), tuple((a / gama, b) for a, b in hist), notas, juntas)
 
     def pior_colapso(self, fatores: dict[str, float], e: np.ndarray, modos: tuple[Modo, ...], primeiro: float,
                      avanco: Callable[[float], None] | None = None) -> Colapso:
-        """O colapso com a barra torta para o lado mais desfavorável. O segundo lado só sobe até onde o primeiro chegou."""
+        """O colapso com a imperfeição mais desfavorável: a barra torta para um lado e para o outro ou, se eles são iguais, a chapa ondulada nos dois
+        sentidos, que somam com a barra torta ou a aliviam. O segundo lado só sobe até onde o primeiro chegou."""
         f, gama, glob = self.carga(fatores), self.gama(fatores), self.modo_global(e, modos) if self.op.torta else None
         um = self.colapso(f, modos, primeiro, gama, avanco=avanco, glob=glob)
-        if glob is None or not self.lado_importa(glob.forma, fatores):
+        lado = glob is not None and self.lado_importa(glob.forma, fatores)
+        if not lado and (glob is None or self._modo_de_chapa(modos) is None):
             return um
-        outro = self.colapso(f, modos, min(primeiro, um.fator * gama), gama, um.fator, avanco, glob, -1)
-        return um if outro.parada == FOLGA else outro
+        outro = self.colapso(f, modos, min(primeiro, um.fator * gama), gama, um.fator, avanco, glob, *((-1, 1) if lado else (1, -1)))
+        return replace(um if outro.parada == FOLGA else outro, juntas=um.juntas + outro.juntas)
 
     # -------------------------------------------------------------------------------------------- solda entre a alma e as mesas
     def forcas_na_solda(self, u: np.ndarray) -> dict[str, np.ndarray]:
@@ -473,9 +691,54 @@ class Modelo:
         baixo, cima = self.contorno.almas[0]
         return {"Mesa de cima": -nos[:, cima], "Mesa de baixo": -nos[:, baixo]}
 
+    @property
+    def e_caixao(self) -> bool:
+        return self.secao.forma in do.CAIXAS
+
+    def forcas_na_junta(self, u: np.ndarray, f: np.ndarray | None = None) -> np.ndarray:
+        """(2 juntas, seções, 4): o que um perfil do caixão passa ao outro em cada seção, ao longo da barra, na lateral e na vertical (kN), e o momento
+        que dobra a junta (kN·m). A primeira junta é a de baixo. `f`: forças dos elementos (m, 24); None: as da análise linear."""
+        m, c = self.malha, self.contorno
+        saida = np.zeros((2, len(m.x), 4))
+        if c.lacos:
+            i, j, k = self._pares_unidos()
+            v = u.reshape(-1, 6)
+            for no, q in zip(i, (k * (v[j] - v[i]))[:, :4]):
+                saida[[p[0] for p in c.lacos].index(no % m.ns), no // m.ns] += q
+            return saida
+        for junta, chapa in enumerate(k for k, p in enumerate(c.chapas) if p.ligacao):
+            e = np.flatnonzero(m.chapa[m.tira] == chapa)
+            fe = np.einsum("mij,mj->mi", self.ke[e], u[self.gl[e]]) if f is None else f[e]
+            for ponta, sinal in ((0, 0.5), (1, 0.5), (2, -0.5), (3, -0.5)):       # o que passa: a parte igual dos dois lados é da própria solda
+                np.add.at(saida[junta], m.quads[e, ponta] // m.ns, sinal * fe[:, 6 * ponta:6 * ponta + 4])
+        return saida
+
+    def soldas_do_caixao(self, nome: str, q: np.ndarray) -> list[Solda]:
+        """O pior cordão de cada junta. Força do cordão intermitente repartida por igual no comprimento dele; no contínuo, seção por seção."""
+        m, s, continua = self.malha, self.secao, len(self.malha.ligados) == 1
+        if s.tw > cx.T_MAXIMA_DA_SOLDA:
+            return []
+        saida, meio = [], (m.x[1:] + m.x[:-1]) / 2
+        com = np.any([(meio > a) & (meio < b) for a, b in m.ligados], axis=0)
+        trechos = [((a + b) / 2, np.flatnonzero((m.x > a - 1e-9) & (m.x < b + 1e-9)), b - a) for a, b in m.ligados]
+        d = np.diff(m.x) * com / 2
+        trib = np.append(d, 0.0) + np.insert(d, 0, 0.0)
+        cheio = 1.5 * self.op.cordao if not continua else 0.0                     # o trecho contínuo do apoio também vai seção por seção
+        trechos = [t for t in trechos if t[2] <= cheio] + [(float(m.x[k]), np.array([k]), float(trib[k])) for x, ks, c in trechos if c > cheio for k in ks]
+        for junta, titulo in ((1, "Junta de cima"), (0, "Junta de baixo")):
+            casos = []
+            for x, ks, c in trechos:
+                fl, ft, fv, mo = (abs(float(v)) for v in q[junta, ks].sum(axis=0) / c)
+                casos.append(Solda(titulo, nome, x, fl, fv, ft, mo, cx.conferir_solda(s.forma, 1000 * s.tw, 1000 * s.raio, self.aco, fl, ft, fv, mo,
+                                                                                        lg.ELETRODOS[self.op.eletrodo])))
+            saida.append(max(casos, key=lambda k: k.pela_forca))
+        return saida
+
     def soldas(self, nome: str, u: np.ndarray) -> list[Solda]:
         """O pior ponto de cada mesa. Filetes iguais dos dois lados da alma; o momento vira um binário entre eles."""
         op, s = self.op, self.secao
+        if self.e_caixao:
+            return self.soldas_do_caixao(nome, self.forcas_na_junta(u))
         if not (s.forma == "I" and s.soldado and op.perna > 0):
             return []
         a, fw, tw = op.perna / math.sqrt(2), lg.ELETRODOS[op.eletrodo], 1000 * s.tw
@@ -497,6 +760,18 @@ class Modelo:
         return saida
 
 
+def so_do_dobrado(d: bc.DadosBarra) -> bc.DadosBarra:
+    """Os comprimentos de apoio da calculadora só valem no perfil dobrado: nos demais ela os ignora."""
+    return d if do.e_dobrada(bc.secao_da_barra(d.perfil, d.afastamento, d.solda_continua)) else replace(d, apoio=0.0, apoio_p=0.0)
+
+
+def malha_da_barra(d: bc.DadosBarra, op: Opcoes | None = None) -> pm.Malha:
+    """A malha com que a barra seria calculada, sem calcular."""
+    mod = Modelo.__new__(Modelo)
+    mod._geometria(d, op)
+    return mod.malha
+
+
 @dataclass
 class _Montagem:
     """O que `nao_linear.Sistema` lê da montagem."""
@@ -504,6 +779,21 @@ class _Montagem:
     kl: sp.csr_matrix
     il: np.ndarray
     g: object
+
+
+def _repetivel(mi: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """O sinal de um autovetor, e a base dos que têm o mesmo autovalor, saem ao acaso do processador. Aqui ficam presos a direções fixas: a
+    decomposição QR das projeções nelas, com a diagonal positiva, é a mesma para qualquer sinal ou base de partida."""
+    x, inicio = x.copy(), 0
+    fixas = np.random.default_rng(1).standard_normal(x.shape)
+    for fim in range(1, len(mi) + 1):
+        if fim < len(mi) and mi[fim - 1] - mi[fim] < 1e-5 * mi[fim - 1]:
+            continue
+        k = slice(inicio, fim)
+        q, r = np.linalg.qr(x[:, k].T @ fixas[:, :fim - inicio])
+        x[:, k] = x[:, k] @ (q * np.where(np.diag(r) < 0, -1.0, 1.0))
+        inicio = fim
+    return x
 
 
 def _vm(s: np.ndarray) -> np.ndarray:
@@ -551,7 +841,12 @@ def verificar(d: bc.DadosBarra, op: Opcoes | None = None, colapsos: int = 1, ava
     passo("Montando a malha", 0.02)
     mod = Modelo(d, op)
     combos, soldas = [], {}
-    fatores = bc.combinacoes_ultimas(d)
+
+    def guardar(novas: list[Solda]) -> None:
+        for s in novas:
+            if s.mesa not in soldas or s.pela_forca > soldas[s.mesa].pela_forca:
+                soldas[s.mesa] = s
+    fatores = mod.combinacoes()
     if not fatores:
         raise ValueError("informe pelo menos uma carga")
     for k, c in enumerate(fatores):
@@ -560,9 +855,7 @@ def verificar(d: bc.DadosBarra, op: Opcoes | None = None, colapsos: int = 1, ava
         u = mod.linear(mod.carga(c))
         e = mod.esforcos(u)
         combos.append(Combinacao(nome, c, u.reshape(-1, 6), mod.von_mises(e), mod.flambagem(e)))
-        for s in mod.soldas(nome, u):
-            if s.mesa not in soldas or s.pela_forca > soldas[s.mesa].pela_forca:
-                soldas[s.mesa] = s
+        guardar(mod.soldas(nome, u))
     fy = mod.aco.fy
     ordem = sorted(combos, key=lambda c: _estimativa(c, fy) / mod.gama(c.fatores))
     razao = None
@@ -575,6 +868,8 @@ def verificar(d: bc.DadosBarra, op: Opcoes | None = None, colapsos: int = 1, ava
         alvo = min(estimado, MAIOR_FATOR)
         c.colapso = mod.pior_colapso(c.fatores, mod.esforcos(c.u.ravel()), c.modos, estimado, avanco=lambda p, c=c, k=k, base=base, alvo=alvo: passo(
             f"Colapso: {c.nome}", base + 0.5 ** (k + 1) * 0.5 * min(p / alvo, 0.98)))
+        for q in c.colapso.juntas:                                                # a barra torta também carrega a junta
+            guardar(mod.soldas_do_caixao(c.nome, q))
         r = c.colapso.fator * c.colapso.gama / estimado
         razao = r if razao is None else min(razao, r)
     return ResultadoMEF(d, mod.op, mod.secao, mod.aco, mod.malha, combos, list(soldas.values()), _avisos(mod))
@@ -590,6 +885,23 @@ def _avisos(m: Modelo) -> list[str]:
     a = list(m.malha.avisos)
     if m.secao.forma == "I" and not m.secao.soldado:
         a.append("Perfil laminado sem os raios entre a alma e a mesa, a favor da segurança na torção.")
+    d, s = m.d, m.secao
+    virgula = lambda v, casas=2: f"{v:.{casas}f}".replace(".", ",")          # noqa: E731
+    if s.forma == "2L":
+        n = len(m.malha.ligados) - 2
+        a.append(f"Cantoneiras ligadas nas pontas e em {n} {'ponto' if n == 1 else 'pontos'} do vão, sem folga nos furos. As ligações não são verificadas.")
+    if m.e_caixao:
+        if len(m.malha.ligados) > 1:
+            a.append(f"Cordões de {1000 * m.op.cordao:.0f} mm a cada {1000 * m.entre_cordoes:.0f} mm no máximo, de eixo a eixo, e solda contínua em "
+                     f"{1000 * s.h:.0f} mm junto das pontas e da carga concentrada.")
+        if s.tw > cx.T_MAXIMA_DA_SOLDA:
+            a.append("A solda do caixão não é verificada com chapa acima de 4,75 mm (NBR 14762, 10.2.1).")
+    if m.terca:
+        a.append(f"Linha inteira de {d.numero_vaos} vãos. No transpasse os dois perfis trabalham juntos, sem verificar os parafusos.")
+    if m.tem_p and d.apoio_p:
+        a.append(f"A carga concentrada assenta em {virgula(1000 * d.apoio_p, 0)} mm da mesa: o enrugamento da alma está no colapso.")
+    if d.apoio and m.apoios:
+        a.append(f"Barra apoiada em {virgula(1000 * d.apoio, 0)} mm da mesa de baixo, com a alma segura de lado nas duas pontas: o enrugamento no apoio está no colapso.")
     if m.op.ponto_da_carga == pm.NO_CENTRO:
-        a.append("Carga no centro de cisalhamento, como na conta pela norma. Se ela assenta na mesa de cima, escolha esse ponto: a barra resiste menos.")
+        a.append(f"Carga {'distribuída ' if m.tem_p and d.apoio_p else ''}no centro de cisalhamento, como na conta pela norma. Se ela assenta na mesa de cima, escolha esse ponto: a barra resiste menos.")
     return a

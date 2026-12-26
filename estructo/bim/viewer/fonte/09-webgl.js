@@ -56,7 +56,17 @@ function eixoReal(c,fecha,r,passo){const m=c.length,nl=fecha?m:m-1,sub=(a,b)=>[a
  if(fecha&&arcos[0])arcos[0].forEach(por);
  const f=fecha&&out.length>2&&Math.hypot(...sub(out[0],out[out.length-1]))<=1e-9;if(f)out.pop();return[out,fecha&&out.length>2];}
 // </eixoReal>
-function tubos(B,idBase,raioDe,corDe,guardar){const P=b64(B.p,Float32Array),L=B.lados||8,fechadas=new Set(B.f||[]),saida=[];let o=0;const por={};
+// perfilL: a cantoneira do conector das mesas do painel π (PRE.23f). `q`: as duas pontas da quina de fora e o fim da aba deitada; `s`: a
+// seção [ao longo da aba, para baixo]. Sai meio milímetro das faces do concreto, que na tela se misturariam com ela.
+// <perfilL>
+function perfilL(q,s,v,ind,base){const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],un=a=>{const l=Math.hypot(...a);return a.map(x=>x/l);};
+ const e=un(sub(q[1],q[0])),n=un(sub(q[2],q[1])),pt=(o,a)=>[0,1,2].map(j=>o[j]+n[j]*(a[0]-.0005)-(j===2?a[1]-.0005:0)),m=s.length;let k=base;
+ for(let i=0;i<m;i++){const a=s[i],b=s[(i+1)%m],l=Math.hypot(b[0]-a[0],b[1]-a[1]),u=[(b[1]-a[1])/l,-(b[0]-a[0])/l],nx=[n[0]*u[0],n[1]*u[0],-u[1]];
+  v(pt(q[0],a),nx);v(pt(q[0],b),nx);v(pt(q[1],b),nx);v(pt(q[1],a),nx);ind.push(k,k+1,k+2,k,k+2,k+3);k+=4;}
+ [0,1].forEach(p=>{const nx=e.map(x=>p?x:-x);for(let i=0;i<m;i++)v(pt(q[p],s[i]),nx);
+  for(let i=1;i<m-1;i++){const a=k+(3+i)%m,b=k+(4+i)%m;if(p)ind.push(k+3,a,b);else ind.push(k+3,b,a);}k+=m;});}
+// </perfilL>
+function tubos(B,idBase,raioDe,corDe,guardar){const P=b64(B.p,Float32Array),L=B.lados||8,fechadas=new Set(B.f||[]),emL=new Set(B.L?B.L.i:[]),saida=[];let o=0;const por={};
  B.n.forEach((n,i)=>{(por[B.k[i]]=por[B.k[i]]||[]).push([o,n,i]);o+=n*3;});
  const nrm=v=>{const l=Math.hypot(...v);return l>1e-12?v.map(x=>x/l):null;},cruz=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
   prodEscalar=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],pt=(e,q)=>[P[e+q*3],P[e+q*3+1],P[e+q*3+2]],
@@ -64,6 +74,7 @@ function tubos(B,idBase,raioDe,corDe,guardar){const P=b64(B.p,Float32Array),L=B.
    return[0,1,2].map(j=>v[j]*c+kv[j]*s+k[j]*d*(1-c));};
  Object.entries(por).forEach(([k,lista])=>{const pos=[],nor=[],cor=[],idc=[],ind=[];
   lista.forEach(([o,n,i])=>{const r=raioDe(i),cc=corDe(i),id=idBase+i,ic=[(id&255)/255,((id>>8)&255)/255,((id>>16)&255)/255];
+   if(emL.has(i)){perfilL([0,1,2].map(q=>pt(o,q)),B.L.secao,(p,nx)=>{pos.push(...p);nor.push(...nx);cor.push(...B.L.cor);idc.push(...ic);},ind,pos.length/3);return;}
    let ps=[];for(let q=0;q<n;q++){const c=pt(o,q);if(!ps.length||Math.hypot(c[0]-ps[ps.length-1][0],c[1]-ps[ps.length-1][1],c[2]-ps[ps.length-1][2])>1e-6)ps.push(c);}
    let fecha=fechadas.has(i)&&ps.length>2;if(fecha&&Math.hypot(...[0,1,2].map(e=>ps[0][e]-ps[ps.length-1][e]))<=1e-6)ps.pop();
    if(B.r&&ps.length>1)[ps,fecha]=eixoReal(ps,fecha&&ps.length>2,B.r[i]||0,B.passo);
@@ -103,5 +114,6 @@ if(C&&inst){const O=b64(C.anc.o,Float32Array),mod={};
  Object.values(por).forEach(e=>lotesAnc.push({chave:C.chaves[e.k],partes:mod[e.t]||[],bo:buf(new Float32Array(e.o)),bd:buf(new Float32Array(e.d)),bi:buf(new Float32Array(e.c)),n:e.o.length/3}));}
 if(lotesArm.length||lotesCab.length){$("#caixaarm").style.display="block";
  $("#legarm").innerHTML=(D.barras?Object.entries(D.barras.cores).sort((a,b)=>+a[0]-+b[0]).map(([d,c])=>chip(c,`Ø ${String(d).replace(".",",")} mm`)).join(""):"")
+  +(D.barras&&D.barras.L?chip(D.barras.L.cor,"Cantoneira dos conectores"):"")
   +(C?chip(C.cores.cordoalha,"Cordoalha engraxada (capa de PEAD)"):"");
  if(C)$("#linhacab").style.display="flex";}

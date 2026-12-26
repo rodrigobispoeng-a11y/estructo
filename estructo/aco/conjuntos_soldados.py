@@ -268,7 +268,7 @@ class Soldado:
             vertices = tuple(sorted({r(v) for f in x.faces for v in f}))
             furos = tuple(sorted(furo(*y[:3]) for y in x.furos))
             chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos))
-        soldas = tuple(sorted((repr(s.peca), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
+        soldas = tuple(sorted((repr(s.peca) + (repr(b) if (b := getattr(s.peca, "biseis", ())) else ""), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
         return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas), o, R
 
     def lugar(self) -> pd.LugarDaPeca:

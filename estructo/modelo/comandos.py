@@ -389,7 +389,7 @@ FORA_DA_COPIA = {
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim"},
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos"}, "ParafusosMetalicos": {"lugares", "direcao"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre"},
     "LigacaoDeProjeto": {"lugares"},

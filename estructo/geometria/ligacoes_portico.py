@@ -631,6 +631,8 @@ def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco
     plano = lambda p: [tuple(1000 * float((q - origem) @ e) for e in (u, v)) for q in p]  # noqa: E731
     regiao = unary_union([Polygon(plano(p)).buffer(0) for p in x.poligonos]).buffer(0.001, join_style=2).buffer(-0.001, join_style=2)
     regiao, biseis = _aparar(x, g, regiao, origem, u, v, em_bisel)
+    if em_bisel and "Mísula, mesa" in x.nome and not biseis:
+        f.avisar(f"A ponta da mesa da mísula ficou no esquadro: o bisel vai de {BISEL_MINIMO:.0f}° a 45°.")
     if regiao.geom_type != "Polygon" or regiao.interiors:
         raise LigacaoInvalida(f"a peça «{x.nome}» não sai de uma chapa só")
     contorno = [(round(a, 3), round(b, 3)) for a, b in regiao.simplify(0.01).exterior.coords[:-1]]

@@ -18,12 +18,15 @@ from test_solda_da_misula_met25k import ALFA, _com_misula, _verificar
 from test_topo_e_misula_met25i import _conta
 
 from estructo.aco import conjuntos_soldados as cs
+from estructo.aco import fabricacao as fb
 from estructo.aco import numeracao as nm
 from estructo.aco import ponta_inclinada as pi
 from estructo.aplicacoes import exportar_cnc as ex
 from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import soldas_do_modelo as sm
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import comandos as cm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.arquivo_provisorio import _construir
 
@@ -242,3 +245,52 @@ def test_o_ifc_leva_o_corpo_com_o_bisel(tmp_path):
     f = ifcopenshell.open(str(tmp_path / "x.ifc"))
     xs = [p[0] for q in f.by_type("IfcCartesianPointList3D") for p in q.CoordList]
     assert any(abs(v - (30.0 - ANDA)) < 1e-5 for v in xs) and any(abs(v - (30.0 + ANDA)) < 1e-5 for v in xs)
+
+
+# --- o que a revisão achou ----------------------------------------------------------------------------------------------
+def _dos_conjuntos(e):
+    """As assinaturas dos conjuntos soldados, com que a obra numerada se confere."""
+    guardadas, original = [], cs.Montagem.marcar
+
+    def marcar(self, marca):
+        guardadas.extend(nm.assinatura(x.chave) for x in self.soldados)
+        return original(self, marca)
+    cs.Montagem.marcar = marcar
+    try:
+        fb.fabricacao(e, ())
+    finally:
+        cs.Montagem.marcar = original
+    return set(guardadas)
+
+
+def test_o_conjunto_sem_bisel_guarda_a_assinatura_de_antes():
+    """As duas assinaturas são as que o programa dava antes desta mudança: a obra já numerada não pode aparecer como mudada. O bisel, por pequeno que seja, muda a da viga."""
+    g = portico()
+    x, = fazer(g, lgm.JOELHO, g.C1, g.V1, **MISULA)
+    antes = _dos_conjuntos(g.e)
+    assert antes == {"60af53ac07656c65", "9c9d38cd19004e70"}
+    chapa(g, x, "MM1").biseis = [(3, 1.0)]
+    assert len(_dos_conjuntos(g.e) & antes) == 1
+
+
+def test_aplicar_propriedades_nao_leva_o_bisel():
+    assert not {"biseis", "contorno"} & set(cm.campos_copiaveis("ChapaMetalica", _prova())) and "espessura" in cm.campos_copiaveis("ChapaMetalica", _prova())
+
+
+def test_bisel_pequeno_tambem_vai_ao_nc():
+    """3° em 25 mm: 1,3 mm no total e 0,66 além do meio, que a leitura do corpo não toma por chanfro."""
+    g = portico()
+    c = _prova(3.0)
+    c.espessura = 25.0
+    g.e.chapas_metalicas.append(c)
+    p, = (q.peca for q in ex.linhas(g.e) if q.chapa and "× 25" in q.descricao and "200,7" in q.descricao)
+    chanfro, = (k.chanfro for y in p.contornos for k in y.pontos[:-1] if any(k.chanfro))
+    assert abs(chanfro[0]) == pytest.approx(3.0, abs=0.25)
+
+
+def test_mesa_ingreme_fica_no_esquadro_e_avisa():
+    """Mísula de 900 por 500 mm: a mesa desce mais de 45°."""
+    g = portico(H=8.0)
+    x = lgm.LigacaoMetalica("JO1", lgm.JOELHO, [g.V1.id, g.C1.id], {**lgm.padroes(lgm.JOELHO), **MISULA, "uniao": lgm.SOLDADA, "misula_h": 900.0, "misula_l": 500.0, "misula_bisel": True})
+    feito = gl.gerar(g.e, x)
+    assert any("ficou no esquadro" in t for t in feito.avisos) and all(not c.biseis for c in feito.chapas.values())

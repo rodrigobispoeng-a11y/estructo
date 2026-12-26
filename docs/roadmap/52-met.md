@@ -135,6 +135,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.22e «Gerar detalhamento» com o que detalhar: uma ligação e as vistas dela (padrão por tipo), peças, conjuntos ou chapas escolhidas, ou todas as chapas da obra (pedido de 25/12/2026). Com a folha por conjunto de peças: uma por folha em A4, A3 ou A2, ou várias em A2 ou A1
 - [x] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)
 - [x] MET.22f Peças exatas (perfis cortados, chapas, parafusos, chumbadores e grout) no 3D do programa, como nas perspectivas das pranchas, e o nome de cada nó e de cada base («DET. 01», «Base 01»)
+- [x] MET.22f2 As peças exatas aparecem em 6 s, e não em 22 s, na primeira vez no edifício de 4.718 parafusos
 
 **H. Segunda entrega**
 

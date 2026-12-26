@@ -119,8 +119,8 @@ def _leque(n: int) -> np.ndarray:
 def _convexas(faces: np.ndarray) -> np.ndarray:
     """De cada uma das m faces de n lados (m, n, 3): os giros de um lado para o outro são todos no sentido da normal."""
     lados = np.roll(faces, -1, 1) - faces
-    giros = np.cross(lados, np.roll(lados, -1, 1))
-    normais = np.cross(faces - faces[:, :1], np.roll(faces, -1, 1) - faces[:, :1]).sum(1)
+    giros = vs.cruz(lados, np.roll(lados, -1, 1))
+    normais = vs.cruz(faces - faces[:, :1], np.roll(faces, -1, 1) - faces[:, :1]).sum(1)
     return (np.einsum("mnk,mk->mn", giros, normais) >= -1e-6 * np.linalg.norm(normais, axis=1)[:, None]).all(1)
 
 
@@ -164,9 +164,9 @@ def _medidas(c: vs.Corpo) -> tuple:
 
 def _no_plano(f: np.ndarray, vazios) -> np.ndarray:
     n = vs.normal(f)
-    x = np.cross(n, np.eye(3)[int(np.argmin(np.abs(n)))])
+    x = vs.cruz(n, np.eye(3)[int(np.argmin(np.abs(n)))])
     x /= np.linalg.norm(x)
-    eixos = np.column_stack([x, np.cross(n, x)])
+    eixos = np.column_stack([x, vs.cruz(n, x)])
     aneis, indices, inicio = [], [], 0
     for anel in (f, *vazios):
         p, i = (anel - f[0]) @ eixos, np.arange(inicio, inicio + len(anel))

@@ -1,6 +1,6 @@
 """MET.22f: as peças exatas do aço (perfis cortados, chapas, parafusos e chumbadores) e os nomes dos nós nas vistas 3D da janela principal.
 
-Ligar vale para todas as vistas 3D do edifício. A conta é a da montagem das pranchas (~2 s numa obra de 440 ligações): sai noutra linha, um
+Ligar vale para todas as vistas 3D do edifício. A conta é a da montagem das pranchas: sai noutra linha, um
 pouco depois da última edição, e até ela chegar o elemento editado aparece como no modelo."""
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import logging
 import shiboken6
 from PySide6.QtCore import QObject, QTimer
 
+from estructo import prioridade
 from estructo.modelo.pre_moldado import e_metalico
 
 PECAS, NOMES = "pecas", "nomes"
@@ -39,6 +40,8 @@ class ControlePecasExatas(QObject):
         self._espera.timeout.connect(self._comecar)
         self._olhar = QTimer(self, interval=OLHAR_MS)
         self._olhar.timeout.connect(self._colher)
+        self._ate_aparecer = QTimer(self, interval=OLHAR_MS)
+        self._ate_aparecer.timeout.connect(self._apareceu)
 
     @property
     def ligado(self) -> bool:
@@ -127,20 +130,26 @@ class ControlePecasExatas(QObject):
     def _executor(cls):
         if cls._linha is None:
             from concurrent.futures import ThreadPoolExecutor
-
-            from estructo.prioridade import baixa_prioridade
-            cls._linha = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pecas-exatas", initializer=baixa_prioridade)
+            cls._linha = ThreadPoolExecutor(max_workers=1, thread_name_prefix="pecas-exatas", initializer=prioridade.baixa_prioridade)
         return cls._linha
 
     def _comecar(self) -> None:
         if not self.ligado or self._conta is not None or (e := self._falta()) is None:
             return
         self.j.statusBar().showMessage("Montando as chapas e os parafusos do 3D…", 4000)
+        prioridade.pedir_a_vez(id(self))
+        self._ate_aparecer.start()
         self._conta = (self._executor().submit(_calcular, e, getattr(self.j.projeto, "criterios", ())), e, self.versao)
         if any(v.na_tela for v in self.vistas()):
             self._olhar.start()
         else:
             self._colher(esperar=True)
+
+    def _apareceu(self) -> None:
+        """Com a conta colhida e as malhas dela na tela, o preparo das folhas continua."""
+        if self._conta is None and not any(v.na_tela and v.renderer.malhas_pendentes() for v in self.vistas()):
+            self._ate_aparecer.stop()
+            prioridade.largar_a_vez(id(self))
 
     def _colher(self, esperar: bool = False) -> None:
         if self._conta is None:

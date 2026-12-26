@@ -509,9 +509,9 @@ CABECA, PORCA, SEXTAVADO = 0.625, 0.98, 1.625          # alturas e largura entre
 
 def eixos(d: np.ndarray, lado=None) -> np.ndarray:
     if lado is None:
-        lado = np.cross(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0))
+        lado = vs.cruz(d, np.array((0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0)))
         lado /= np.linalg.norm(lado)
-    return np.column_stack([lado, np.cross(d, lado), d])
+    return np.column_stack([lado, vs.cruz(d, lado), d])
 
 
 def _roda(n: int, raio: float) -> list:

@@ -106,7 +106,7 @@ def _contorno(c: vs.Corpo, cima: bool = True) -> list:
 
 def _sem_alinhados(f) -> list:
     n = len(f)
-    fica = [k for k in range(n) if abs(np.cross(f[k] - f[k - 1], f[(k + 1) % n] - f[k])[2]) > 1.0]
+    fica = [k for k in range(n) if abs(vs.cruz(f[k] - f[k - 1], f[(k + 1) % n] - f[k])[2]) > 1.0]
     return [f[k] for k in fica]
 
 
@@ -115,6 +115,7 @@ def bases(cena: mc.Cena) -> list[Base]:
     from shapely.geometry import Point, Polygon
     saida: list[Base] = []
     pes = [(p, p.ponto(p.s0)) for p in cena.pilares]
+    meios = {g: np.array([(c.caixa[0] + c.caixa[1]) / 2 for c in getattr(cena, g)]).reshape(-1, 3) for g in ("arruelas", "porcas", "grouts")}
     for b in cena.blocos:
         pts = _contorno(b)
         poli, topo = Polygon(pts), float(b.caixa[1][2])
@@ -140,14 +141,15 @@ def bases(cena: mc.Cena) -> list[Base]:
             for c in sorted(chapas, key=lambda c: c.caixa[0][2])[:1]:
                 o.chapas.append(([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo))
 
-        def dentro(c, lo=lo, hi=hi, topo=topo):
-            m = (c.caixa[0] + c.caixa[1]) / 2
-            return (m[:2] > lo[:2]).all() and (m[:2] < hi[:2]).all() and topo - 200 < m[2] < topo + 400
-        o.arruelas = [([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo, getattr(c.dados, "marca", "")) for c in cena.arruelas if dentro(c)]
+        def dentro(grupo: str, lo=lo, hi=hi, topo=topo) -> list:
+            m = meios[grupo]
+            dela = (m[:, :2] > lo[:2]).all(1) & (m[:, :2] < hi[:2]).all(1) & (topo - 200 < m[:, 2]) & (m[:, 2] < topo + 400)
+            return [getattr(cena, grupo)[k] for k in np.flatnonzero(dela)]
+        o.arruelas = [([o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo, getattr(c.dados, "marca", "")) for c in dentro("arruelas")]
         o.porcas = [(*o.planta((c.caixa[0] + c.caixa[1]) / 2), c.caixa[0][2] - topo, c.caixa[1][2] - topo, float(min(c.caixa[1][:2] - c.caixa[0][:2])) / 2)
-                    for c in cena.porcas if dentro(c)]
+                    for c in dentro("porcas")]
         o.grouts = [([o.planta(v) for v in _contorno(c, False)], [o.planta(v) for v in _contorno(c)], c.caixa[0][2] - topo, c.caixa[1][2] - topo)
-                    for c in cena.grouts if dentro(c)]
+                    for c in dentro("grouts")]
         o.chumbadores = [(np.array([o.local(v) for v in c.eixo]), c.d, c.nome) for c in cena.chumbadores
                          if (c.eixo[0][:2] > lo[:2]).all() and (c.eixo[0][:2] < hi[:2]).all() and abs(c.eixo[0][2] - topo) < 600]
         saida.append(o)

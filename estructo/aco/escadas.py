@@ -24,8 +24,7 @@ from estructo.modelo.macros_escada import peso
 CONCENTRADA = 2.5                        # kN
 CRITERIOS = {"gama_peso_proprio": 1.25, "gama_permanente": 1.50, "gama_variavel": 1.50, "flecha_viga": 350.0}        # os valores de partida
 DA_FRENTE = 0.125                        # m: a faixa de grade, da borda para trás, que ajuda a frente com a força concentrada (D-3632)
-# torção da longarina entre travessas: viga contínua de vãos iguais com os montantes na pior posição, M ≤ máx(0,19·P·L; 0,135·p·L²)
-POR_MONTANTE, POR_METRO = 0.19, 0.135
+NA_ESCADA = "passagem da força no corrimão pela escada: flexão de lado e torção das longarinas, degraus e travessas (D-3639)"
 DEGRAU, GUARDA_CORPO, PE_E_TOPO = "Degrau de escada", "Guarda-corpo", "Pé e topo de escada"
 
 
@@ -304,7 +303,8 @@ def _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, gama: float, 
 
 
 def _torcao(edificio, c, v, chave: str, montante, apoio, q: float, leva: float, m: float, pecas, barras, portico, aco_do_perfil, gama: float) -> tuple[list[Verificacao], list[str]]:
-    """O que a força `q` (kN/m) no corrimão faz na mesa e na alma do apoio, com o momento `m` na base do montante; na longarina, que a devolve aos degraus, ou na viga de aço, que torce entre as seções seguras."""
+    """O que a força `q` (kN/m) no corrimão faz na mesa e na alma do apoio, com o momento `m` na base do montante; na viga de aço I, a torção entre as seções seguras.
+    A longarina de escada e a viga em balanço ficam sem a conta da torção, com aviso (D-3639)."""
     if not apoio.perfil:
         return [], ["torção que ele causa na viga de concreto"]
     s, aco = secao(apoio.perfil), aco_do_perfil(apoio.perfil)
@@ -320,8 +320,7 @@ def _torcao(edificio, c, v, chave: str, montante, apoio, q: float, leva: float, 
     feitas += _conferidas([pt.alma_sob_a_mesa(m, larg, 1000 * leva, s, aco)], "Força horizontal")
     escada = next((x for x in edificio.conjuntos_metalicos if x.tipo == cj.ESCADA and apoio.id in x.barras.values()), None)
     if escada is not None:
-        mais, falta = _nos_degraus(escada, apoio, q, leva, braco, m, pecas, barras, s, aco, portico, aco_do_perfil, gama)
-        return feitas + mais, falta
+        return feitas, [NA_ESCADA]
     if s.forma != "I":
         return feitas, [f"torção que ele causa no {apoio.perfil}"]
     if v["piso_segura"]:
@@ -329,98 +328,16 @@ def _torcao(edificio, c, v, chave: str, montante, apoio, q: float, leva: float, 
     from estructo.aco.verificacao_edificio import MX, VY
     if not portico.da_peca(apoio.id):
         return feitas, ["torção que ele causa na viga de apoio, que não está no pórtico"]
+    faltas = []
     for n in portico.da_peca(apoio.id):
         p, r = portico.pecas[n], portico.peca(n)
+        if p.livre:
+            faltas = ["torção que ele causa na viga em balanço"]
+            continue
         plano = max((x.aproveitamento for x in r.verificacoes if x.nome == MX), default=0.0)
         corta = max((abs(x.solicitante) for x in r.verificacoes if x.nome == VY), default=0.0)
-        feitas += _conferidas(pt.torcao_no_i(q, braco, max(b - a for a, b in p.trechos), s, aco, plano, corta), "Com a força no corrimão")
-    return feitas, []
-
-
-def _nos_degraus(c, apoio, q, leva, braco, do_montante, pecas, barras, s, aco_da_longarina, portico, aco_do_perfil, gama: float) -> tuple[list[Verificacao], list[str]]:
-    """O degrau e a travessa do patamar seguram a longarina contra o giro. O mais perto do montante leva a metade do momento dele, ou a parte do
-    trecho entre dois degraus, a maior (D-3639)."""
-    from estructo.aco.fabricacao import PARAFUSOS
-    from estructo.modelo.macros_escada import _frente
-    v, aco = cj.conferir(cj.ESCADA, c.parametros), buscar_aco(cj.conferir(cj.ESCADA, c.parametros)["aco"])
-    vao_da_alma, tw = 1000 * (s.h - 2 * s.tf), 1000 * s.tw
-    chave = next((k for k in ("DG2", "DG1") if c.criadas.get(k) in pecas), None)
-    if chave is None:
-        return [], ["torção que ele causa na longarina, sem degraus no modelo"]
-    piso, casos = pecas[c.criadas[chave]], []
-    _x, largura = _lados(piso)
-    m = q * braco * max(leva / 2, largura / 1000)                                # a força é por metro na inclinação e o braço, perpendicular a ela: p·braço
-    frente, grade = _frente(v) / 1000, v["degrau"] == cj.DE_GRADE
-    vao = v["largura"]
-    _i, w, _p = degrau_de_grade(largura / 1000, v["espessura"] / 1000, frente, v["grade"]) if grade else degrau_de_chapa(largura / 1000, v["espessura"] / 1000, frente, aco)
-    resto = 1.5 * (v["variavel"] + v["permanente"] + 1.0) * largura / 1000       # kN/m: o peso do degrau, a favor da segurança, como 1 kN/m²
-    md = m + resto * vao ** 2 / 8
-    casos.append(le.Conferencia("Flexão do degrau com o guarda-corpo", "5.4.2", md, w * aco.fy * 1000 / GAMA_A1, "kN·m", passos=(
-        ba.Passo("M do guarda-corpo", m, "kN·m"), ba.Passo("M das outras cargas", md - m, "kN·m"), ba.Passo("W", w * 1e6, "cm³"))))
-    lateral, grupo = pecas.get(c.criadas.get(chave + "E")), pecas.get(c.criadas.get("PE" + chave[2:]))
-    fu = aco_da_longarina.fu
-    if v["prender"] == cj.PARAFUSADO:
-        if lateral is None or grupo is None:
-            return _conferidas(casos, "Força horizontal"), []                    # o degrau já avisa
-        d = PARAFUSOS[grupo.diametro][0]
-        furos, (comp, alto) = _na_chapa(lateral, grupo.lugares), _lados(lateral)
-        y = furos[0][1]
-        fora = _fora_do_eixo(c, barras, grupo.lugares)
-        casos += pt.degrau_segura(m, resto * vao / 4 + m / vao / 2, alto / 2 - abs(y), alto / 2 - y, comp / 2 - max(abs(x) for x, _y in furos), comp, lateral.espessura, max(vao_da_alma / 2 - fora, 0.0), d, vao_da_alma, tw, fu, aco)
-    else:
-        solda = 4 * (1000 * frente) ** 2 / 6                                     # dois filetes em cada frente
-        casos.append(le.cordao("Solda do degrau com o guarda-corpo", math.hypot(1e6 * m / solda, 1000 * (resto * vao / 2 + m / vao) / (4000 * frente)),
-                               le.lg.perna_minima(min(v["espessura"], tw)), le.eletrodo("E70XX"), ba.Passo("M", m, "kN·m"), ba.Passo("W da linha", solda, "mm²")))
-        bordas = [np.asarray(pecas[i].origem, float) + (0.0, 0.0, frente / 2) for t in "FT" if (i := c.criadas.get(chave + t)) in pecas]
-        casos.append(pt.alma_no_degrau(m, min(1.0, 0.5 + _fora_do_eixo(c, barras, bordas) / vao_da_alma), largura, tw, fu))
-    casos.append(_longarina(c, q, braco, do_montante, largura / 1000, barras, s, aco_da_longarina, portico, gama))
-    travessas = [barras[i] for k, i in c.barras.items() if k[0] == "T" and i in barras]
-    if travessas:
-        t = secao(travessas[0].perfil)
-        mt = q * braco * max(leva / 2, v["vao_piso"])
-        do_piso = max((abs(portico._esforcos(n)[..., 4]).max() for b in travessas for n in portico.da_peca(b.id)), default=0.0)  # noqa: SLF001
-        fy = aco_do_perfil(travessas[0].perfil).fy
-        casos.append(le.Conferencia("Flexão da travessa com o guarda-corpo", "5.4.2", mt + float(do_piso), t.wx * fy * 1000 / GAMA_A1, "kN·m", passos=(
-            ba.Passo("M do guarda-corpo", mt, "kN·m"), ba.Passo("M do piso", float(do_piso), "kN·m"))))
-        linha = 1e6 * (t.b * t.h + t.h ** 2 / 6)                                 # só o lado de fora das mesas e da alma
-        casos.append(le.cordao("Solda da travessa com o guarda-corpo", 1e6 * mt / linha, le.lg.perna_minima(1000 * min(t.tw, s.tw)), le.eletrodo("E70XX"),
-                               ba.Passo("M", mt, "kN·m"), ba.Passo("W da linha", linha, "mm²")))
-    return _conferidas(casos, "Força horizontal"), []
-
-
-def _fora_do_eixo(c, barras, pontos) -> float:
-    """mm do eixo da longarina de lance ao ponto mais afastado dele, perpendicular a ela, no plano da alma."""
-    lance = next((barras[i] for k, i in c.barras.items() if k.startswith("LE") and i in barras and abs(barras[i].fim[2] - barras[i].inicio[2]) > 0.05), None)
-    if lance is None:
-        return 0.0
-    # o trecho em que o degrau está: o primeiro lance
-    a = np.asarray(lance.inicio, float)
-    u = (np.asarray(lance.fim, float) - a) / lance.comprimento
-    normal = np.array([-u[0] * u[2], -u[1] * u[2], u[0] ** 2 + u[1] ** 2]) / math.hypot(u[0], u[1])
-    return max((abs(1000 * float((np.asarray(p, float) - a) @ normal)) for p in pontos), default=0.0)
-
-
-def _entre_travessas(c, barras) -> float:
-    """m: o maior vão da longarina entre duas travessas seguidas do mesmo patamar, onde não há degrau que a segure."""
-    por_patamar: dict[str, list] = {}
-    for k, i in c.barras.items():
-        if k[0] == "T" and i in barras:
-            por_patamar.setdefault(k.partition(".")[0], []).append((int(k.partition(".")[2]), barras[i].inicio))
-    return max((math.dist(a[1], b[1]) for x in por_patamar.values() for a, b in zip(sorted(x), sorted(x)[1:])), default=0.0)
-
-
-def _longarina(c, q, braco, m, passo, barras, s, aco, portico, gama: float):
-    """A longarina com o binário vertical que o tombamento põe nela, a torção entre dois degraus e a flexão do conjunto de lado."""
-    v = cj.conferir(cj.ESCADA, c.parametros)
-    minhas = [barras[i] for k, i in c.barras.items() if k[:2] == "LE" and i in barras]
-    comp, plano = sum(b.comprimento for b in minhas), sum(math.dist(b.inicio[:2], b.fim[:2]) for b in minhas)
-    entre = _entre_longarinas(c, barras)
-    mx = max((float(abs(portico._esforcos(n)[..., 4]).max()) for k, i in c.barras.items() if k[0] == "L" for n in portico.da_peca(i)), default=0.0)  # noqa: SLF001
-    inclina = max((b.comprimento / max(math.dist(b.inicio[:2], b.fim[:2]), 1e-6) for b in minhas), default=1.0)
-    vao = _entre_travessas(c, barras)
-    return pt.longarina_com_corrimao(mx, gama * v["variavel"] * v["largura"] / 2 * plano ** 2 / 8, q * braco / entre * comp * plano / 8,
-                                     max(m * passo * inclina / 8, POR_MONTANTE * m * vao, POR_METRO * q * braco * vao ** 2),
-                                     q * comp ** 2 / 8 / entre, s, aco)
+        feitas += _conferidas(pt.torcao_no_i(q, braco, max(b - a for a, b in p.trechos), leva, s, aco, plano, corta), "Com a força no corrimão")
+    return feitas, faltas
 
 
 def _flexao(perfil: str, aco: Aco, md: float, lb: float, nome: str, x: float, passos) -> tuple[Aco, tuple[Verificacao, ...], str]:

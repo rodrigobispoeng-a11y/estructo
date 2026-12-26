@@ -157,5 +157,5 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.5b Ligações do degrau e da base do montante verificadas, com o que falta avisado na Central, e corrimão de 92 cm nas escadas (D-3636 a D-3638). Pronto
   com ok visual
 - [ ] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, e a torção do guarda-corpo no apoio (D-3639)
-- [ ] AS.5d Escada metálica: chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
+- [ ] AS.5d Escada metálica: a força do corrimão por dentro da escada, conferida por modelo de cascas (D-3639); torção na viga em balanço; chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual

@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 import json
 import math
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -14,7 +15,7 @@ import pytest
 from shapely.geometry import Polygon
 from test_chapa_de_no_no_banzo_curvo_as4q import PERFIL_I, contorno3d
 from test_ligacoes_do_projeto_met29 import importar, leitura
-from test_macros_de_ligacao_met28 import chapa, fazer
+from test_macros_de_ligacao_met28 import chapa, fazer, galpao
 from test_no_de_trelica_no_3d_met29h import aprovada, trocar
 from test_no_do_apoio_do_banzo_curvo_as4r import NO_PILAR, tesoura
 
@@ -26,9 +27,11 @@ from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
+from estructo.modelo import nos_metalicos as nm
 
 ANGULO, H, TUBO = 27.69, 152.0, "TC 60,30 × 3,00"
 
@@ -92,6 +95,17 @@ def test_o_banzo_no_pilar():
         conferir(g, g.e.ligacoes_projeto[0], k)
 
 
+@pytest.mark.parametrize("perfil", ("TC 114,30 × 6,00", "W 150 × 22,5"))
+def test_outra_trelica_do_outro_lado_do_apoio_fica_com_o_motivo(g, perfil):
+    """O painel da alma do montante leva a força dos dois lados, e a conta só tem um."""
+    z = g.b["BS1"].inicio[2]
+    g.e.barras_metalicas += [bm.BarraMetalica("X1", inicio=(0.0, 0.0, z), fim=(-3.0, 0.0, z), perfil=perfil, funcao="Barra"),
+                             bm.BarraMetalica("X2", inicio=(0.0, 0.0, z), fim=(-3.0, 0.0, z - 1.5), perfil=TUBO, funcao="Barra")]
+    assert [nomes(g, x)[0] for x in cantos(g)] == ["M9"]
+    x = next(x for x in lp.lugares(g.e) if x.pecas[:2] == (g.b["M1"].id, g.b["BS1"].id))
+    assert "do outro lado do apoio" in x.motivo
+
+
 def test_apoio_virado_para_a_alma_fica_com_o_motivo():
     g = girada(())
     xs = [x for x in lp.lugares(g.e) if x.pecas[1:2] == (g.b["BS1"].id,)]
@@ -107,15 +121,29 @@ def test_o_que_a_macro_nao_aceita_se_diz_antes(g):
 
 # --- os esforços --------------------------------------------------------------------------------------------------------
 def test_os_esforcos_fecham_o_no(g):
-    """No nó sem carga, sem momento no montante engastado só em si: N do banzo e da diagonal e a força que o montante leva fecham na horizontal, a menos do cortante dele.
-    N·cos 27,69° − V·sen 27,69° + D·cos 18,43° ≈ 0, com a diagonal a atan(0,5/1,5) = 18,43° para baixo."""
-    l = leitura(g)
-    x = cantos(g)[0]
-    d = l.demanda(x)
-    assert d.valores.shape[1] == 7
+    """40 kN no meio do primeiro painel do banzo, para o cortante contar. As forças do banzo, da diagonal (a atan(0,5/1,5) = 18,43° para baixo) e do montante somam zero
+    no nó. O montante não leva momento a ele, então o do banzo na face é o do cortante com o braço de 76/cos 27,69° = 85,8 mm."""
+    x = 0.75
+    g.e.nos_metalicos.append(nm.NoMetalico(ponto=(x, 0.0, g.z + 1.5 - 12.75 + math.sqrt(12.75**2 - (x - 6) ** 2)), cargas=[nm.CargaNoNo(fz=40.0)]))
+    l, c = leitura(g), cantos(g)[0]
+    para_baixo = lp.Ponta(c.pecas[0], c.ponto, (0.0, 0.0, -1.0), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0))
+    montante = l.demanda(replace(c, no=lgp.MESA, pecas=(c.pecas[0],) * 2, pontas=(para_baixo,), barras=())).valores
     a, b = math.radians(ANGULO), math.atan2(0.5, 1.5)
-    n, v, diagonal = d.valores[:, 0], d.valores[:, 2], d.valores[:, 6]
-    assert np.abs(n).max() > 1.0 and np.abs(n * math.cos(a) - v * math.sin(a) + diagonal * math.cos(b)).max() < 0.03 * np.abs(n).max()
+    assert np.abs(montante[:, 4]).max() < 0.01
+    for (n, _vy, v, _mx, m, _mz, d), (nm_, _y, vm, *_r) in zip(l.demanda(c).valores, montante):
+        assert abs(v) > 10 and n < -30
+        assert n * math.cos(a) - v * math.sin(a) + d * math.cos(b) + vm == pytest.approx(0.0, abs=0.15)
+        assert n * math.sin(a) + v * math.cos(a) - d * math.sin(b) - nm_ == pytest.approx(0.0, abs=0.15)
+        assert m == pytest.approx(v * 0.0858, abs=0.06)
+
+
+def test_o_caso_que_traciona_a_linha_de_parafusos_nao_se_perde():
+    """Banzo com N e M, diagonal com D: na linha de cima, metade da horizontal e M/z. O caso C não é o maior em nenhum esforço, e é o que mais traciona ali."""
+    rd = lp.resistencias("W 150 × 22,5", 345.0)
+    v = np.array([[-90.0, 0, 0, 0, 0, 0, 100.0], [0, 0, 0, 0, 8.0, 0, -60.0], [-10.0, 0, 0, 0, 7.0, 0, 70.0], [0, 0, 0, 0, -8.0, 0, 0]])
+    casos = lp.casos_do_canto({"a": lp.Demanda(["A", "B", "C", "D"], v)}, np.append(rd, 200.0), ANGULO, [-18.43])
+    linha = v[:, 0] * math.cos(math.radians(ANGULO)) / 2 + v[:, 6] * math.cos(math.radians(18.43)) / 2 + v[:, 4] / 0.145
+    assert linha.argmax() == 2 and "C" in casos
 
 
 def test_a_ligacao_nasce_com_os_esforcos_do_portico(g):
@@ -181,7 +209,7 @@ def conferir(g, x, k: int):
     return p
 
 
-@pytest.mark.parametrize("mudar", ({}, {"t_chapa": 19.0, "t_tala": 12.5, "sobra_sup": 75.0, "sobra_inf": 80.0}, {"enrijecedores": 0.0}, {"enrijecedores": 9.5}))
+@pytest.mark.parametrize("mudar", ({}, {"t_chapa": 19.0, "t_tala": 12.5, "sobra_sup": 75.0, "sobra_inf": 80.0}, {"enrijecedores": 0.0}, {"enrijecedores": 9.5}, {"altura_chapa": 320.0}))
 def test_o_3d_e_o_detalhe_calculado(g, mudar):
     x = do_canto(g, **mudar)
     assert il.situacao(g.e, x).nome == il.PRONTA and not il.situacao(g.e, x).motivo
@@ -243,8 +271,31 @@ def test_se_uma_nao_cabe_a_outra_nao_entra(g, monkeypatch, cai):
     do_canto(g)
     monkeypatch.setattr(gl, "gerar", recusa)
     r = importar(g)
-    assert r.lugares == 1 and [t for _q, t in r.fora] == ["não coube"] or "não coube" in r.fora[0][1]
+    assert r.lugares == 1 and len(r.fora) == 1 and "não coube" in r.fora[0][1]
     assert len(g.e.ligacoes_metalicas) == 2 and all(g.b["M9"].id in m.pecas for m in g.e.ligacoes_metalicas)
+
+
+@pytest.mark.parametrize("cai", (lgm.TOPO, lgm.NO))
+@pytest.mark.parametrize("onde", ("M1", "M9"))
+def test_na_reimportacao_o_canto_que_nao_cabe_fica_com_o_detalhe_que_tinha(g, monkeypatch, cai, onde):
+    from estructo.geometria import ligacoes_metalicas as gl
+    gerar = gl.gerar
+    do_canto(g)
+    importar(g)
+    aprovada(g, trocar(g.e.ligacoes_projeto[0], t_chapa=19.0, t_tala=12.5))
+    monkeypatch.setattr(gl, "gerar", lambda e, m, *a, **k: _recusa() if m.tipo == cai and g.b[onde].id in m.pecas else gerar(e, m, *a, **k))
+    r = importar(g)
+    assert r.lugares == 1 and len(r.fora) == 1 and "não coube" in r.fora[0][1]
+    for m in g.e.ligacoes_metalicas:
+        velha = g.b[onde].id in m.pecas
+        assert not m.problema and (chapa(g, m, "CH").espessura in (19.0, 12.5)) is not velha
+    aceitas = il.cantos_aceitos(g.projeto, g.e, "")
+    assert [c.apoio for c in lgi.cantos_sem_calculo(g.e, aceitas)] == [g.b[onde].id]
+
+
+def _recusa():
+    from estructo.geometria import ligacoes_metalicas as gl
+    raise gl.LigacaoInvalida("não coube")
 
 
 # --- o aviso, a folha e o relatório -------------------------------------------------------------------------------------
@@ -279,7 +330,7 @@ def test_o_aviso_sai_com_o_calculo_e_volta_sem_ele(g):
             y.resultado["assinatura"] = lgp.assinatura(y.entrada)
         else:
             chapa(h, next(m for m in h.e.ligacoes_metalicas if m.id == y.lugares[0].macro), "CH").espessura += 3.0
-        assert avisos(h)[3], estraga
+        assert avisos(h) == (True,) * 4, estraga
     assert x.lugares
 
 
@@ -303,6 +354,23 @@ def test_esforcos_do_portico_antigo_nao_valem(g):
     y.origem, y.modelo = lgp.DO_PORTICO, "a"
     assert len(il.cantos_aceitos(g.projeto, g.e, "a")) == 4 and not il.cantos_aceitos(g.projeto, g.e, "b")
     assert not il.cantos_aceitos(None, g.e)
+
+
+def test_a_viga_curva_com_calculo_tambem_sai_do_aviso():
+    """O arco W 310 × 38,7 de R = 20 m, com a tangente horizontal no pilar, é uma viga em mesa de pilar para a calculadora."""
+    g = galpao()
+    fim = 5.0 + math.sqrt(20.0**2 - 2.5**2) - 20.0
+    corda = math.hypot(2.5, fim - 5.0)
+    g.e.barras_metalicas.append(bm.BarraMetalica("VC2", inicio=(0.0, 0.0, 5.0), fim=(0.0, 2.5, fim), perfil="W 310 × 38,7", funcao="Barra",
+                                                 flecha=20.0 - math.sqrt(20.0**2 - corda**2 / 4)))
+    x, = [x for x in lp.lugares(g.e) if g.e.barras_metalicas[-1].id in x.pecas]
+    assert x.calculavel and x.no != lgp.CANTO
+    y = aprovada(g, lj.nova(leitura(g), [x]))
+    importar(g)
+    assert lgi.cantos_sem_calculo(g.e) and not lgi.cantos_sem_calculo(g.e, il.cantos_aceitos(g.projeto, g.e))
+    y = g.e.ligacoes_projeto[0]
+    y.resultado["ok"] = False
+    assert lgi.cantos_sem_calculo(g.e, il.cantos_aceitos(g.projeto, g.e))
 
 
 # --- o que muda no modelo -----------------------------------------------------------------------------------------------

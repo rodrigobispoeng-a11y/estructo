@@ -503,14 +503,14 @@ def _canto(edificio, todas, lidas, pontas, j: str, w, no, X, barras) -> Lugar | 
                  barras=tuple(vistas), apoio=lt.MESA, angulo=round(angulo, 2) + 0.0)
 
 
-def _sozinho(x: Lugar, outros, cantos) -> Lugar:
-    """O canto com viga ou banzo do outro lado do mesmo trecho do apoio fica para depois: as duas dividem o painel da alma dele, e a calculadora tem uma."""
+def _sozinho(x: Lugar, outros, nos) -> Lugar:
+    """O canto com viga, banzo ou diagonal do outro lado do mesmo trecho do apoio fica para depois: as duas dividem o painel da alma dele, e a calculadora tem uma."""
     if x.no != lgp.CANTO:
         return x
     p = x.pontas[0]
-    la = [q for y in outros if len(y.pecas) == 2 and y.pecas[1] == x.pecas[0] for q in y.pontas] + [y.pontas[0] for y in cantos if y is not x and y.angulo and y.pecas[0] == x.pecas[0]]
+    la = [q for y in outros if len(y.pecas) == 2 and y.pecas[1] == x.pecas[0] for q in y.pontas] + [q for y in nos if y is not x and y.pecas[0] == x.pecas[0] for q in y.pontas]
     if any(abs(p.o[2] - q.o[2]) < MESMO_PAINEL and math.dist(p.o, q.o) < 2.0 and np.dot(p.X, q.X) < -0.5 for q in la):
-        return replace(x, no="", motivo="há outra viga do outro lado do apoio: o canto da calculadora tem uma só")
+        return replace(x, no="", motivo="há outra barra do outro lado do apoio: o canto da calculadora só tem um lado")
     return x
 
 
@@ -912,6 +912,9 @@ def casos_do_canto(demandas: dict[str, Demanda], rd: np.ndarray, angulo: float, 
     somas = np.column_stack([x, z, x * math.cos(s) + z * math.sin(s), z * math.cos(s) - x * math.sin(s), x + bx, z + bz]) / float(np.max(rd[b:]))
     u = np.hstack([_relativos(v, rd), np.where(np.abs(somas) < 1e-6, 0.0, somas)])
     alvos = _alvos(v[:, :b], u[:, :b], rd[:b], minimo) + [k * c for c in u[:, b:].T for k in (1, -1)]
+    # a horizontal das barras com o momento do banzo: é o que traciona cada linha de parafusos da chapa de topo
+    mesa = 2.0 * rd[4] / rd[0]                                                    # m, o braço entre as mesas
+    alvos += [(k * (x + bx) / 2 + q * v[:, 4] / mesa) / rd[0] for k in (1, -1) for q in (1, -1)]
     alvos += [np.abs(u[:, :-6]).sum(axis=1), np.hypot(u[:, -6], u[:, -5]), np.hypot(u[:, -2], u[:, -1])]
     ficam: list[int] = []
     for k in _governam(alvos, u, minimo):

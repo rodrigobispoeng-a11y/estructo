@@ -113,7 +113,7 @@ def montar(edificio, criterios=(), f: fb.Fabricacao | None = None, modelo: str =
         return None
     com_as_tipicas = f.edificio or edificio                                  # MET.28d: as que só a fabricação e as pranchas veem
     o = _obra(com_as_tipicas, criterios, f)
-    o.cantos = frozenset(il.cantos_aceitos(SimpleNamespace(criterios=criterios), edificio, modelo))
+    o.cantos = frozenset(il.cantos_aceitos(SimpleNamespace(criterios=criterios), edificio, modelo or il.SEM_CHAVE))
     cena = o.cena = mc.montar(com_as_tipicas, f, o.r)
     niveis = mp.niveis(edificio, cena)
     torres = me.torres(cena, niveis)

@@ -1775,6 +1775,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas, chao
                     raise LigacaoInvalida(f"a chapa de nó passa da ponta de {obra.nome(ap.ident)}")
             pontos += [(ap.face - alem[id(ap)]) * g + (s0 + k * pe / 2) * ao_longo if ap.centro is None or id(ap) in curvo2 else np.array([-s0 + k * pe / 2, ap.na_face(-s0 + k * pe / 2)])
                        for k in (-1, 1)]
+            if id(ap) in curvo2:                             # o pé inteiro na face: só os pontos de dentro do perfil, depois do corte no arco, o deixavam mais curto (AS.4t)
+                pontos += [ap.face * g + (s0 + k * pe / 2) * ao_longo for k in (-1, 1)]
     if len(meios) > 1:                                       # o canto entre os dois perfis
         (p1, g1), (p2, g2) = meios[:2]
         canto = np.linalg.solve(np.array([g1, g2]), np.array([p1.face, p2.face - alem[id(p2)]]))

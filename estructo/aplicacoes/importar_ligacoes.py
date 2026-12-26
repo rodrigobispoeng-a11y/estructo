@@ -546,6 +546,7 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
     if not novas:
         return r
     motivos: dict[str, str] = {}
+    ficam: set[str] = set()                          # as do canto que não coube: seguem com o detalhe que têm
     dif = cm.Diferenca("", edificio.id)
 
     def do_lugar(i: str) -> tuple[str, int]:
@@ -555,16 +556,18 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
     while novas:
         puladas: list[lgm.Pulada] = []
         try:
-            dif = lgm.lancar(edificio, novas, puladas=puladas)
+            dif = lgm.lancar(edificio, novas, puladas=puladas, ficam=ficam)
         except cm.ComandoRecusado:                   # nenhuma coube
             dif = cm.Diferenca("", edificio.id)
         motivos |= {q.id: str(q) for q in puladas}
         # as duas chapas do canto entram juntas ou não entram
         sem_par = {do_lugar(i): motivo for i, motivo in motivos.items()}
         sozinhas = {m.id: sem_par[do_lugar(m.id)] for m in novas if m.id not in motivos and do_lugar(m.id) in sem_par}
-        if not sozinhas:
-            break
         motivos |= sozinhas
+        do_canto = {i for i in motivos if dono[i][0].no == lgp.CANTO}
+        if do_canto <= ficam:
+            break
+        ficam = do_canto
         novas = [m for m in novas if m.id not in motivos]
         dif = cm.Diferenca("", edificio.id)
     guardadas: dict[str, lgp.LigacaoDeProjeto] = {}
@@ -608,9 +611,10 @@ SEM_CALCULO = {A_DIMENSIONAR: "a calcular", NAO_ATENDE: "não atende", DESATUALI
 
 
 def cantos_aceitos(projeto, edificio, modelo: str | None = None) -> set[str]:
-    """AS.4t: as macros que são o detalhe de um canto de treliça calculado, em dia, que atende e está no 3D como a conta o tem. `modelo`: a chave do pórtico de agora, quando já
-    se tem; sem `projeto` ela não se lê, e a ligação com esforços do pórtico não conta."""
-    quais = [x for x in edificio.ligacoes_projeto if x.no == lgp.CANTO and any(q.macros for q in x.lugares)]
+    """AS.4t: as macros que são o detalhe calculado da ponta de um perfil I curvo (`lgi.cantos_sem_calculo`), em dia, que atende e está no 3D como a conta o tem. `modelo`: a chave
+    do pórtico de agora, quando já se tem; sem `projeto` ela não se lê, e a ligação com esforços do pórtico não conta."""
+    a_ver = {m.id for c in lgi.cantos_sem_calculo(edificio) for m in c.macros}
+    quais = [x for x in edificio.ligacoes_projeto if any(a_ver.intersection(q.macros) for q in x.lugares)] if a_ver else []
     if not quais:
         return set()
     if modelo is None:

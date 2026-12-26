@@ -8,4 +8,6 @@
 - Testes: `test_canto_nas_ligacoes_do_projeto_as4t.py` (ângulo e equilíbrio à mão; chapas, furos, enrijecedores e solda do 3D contra a geometria da análise, com cantoneira,
   tubo e pilar) e `test_canto_nas_ligacoes_tela_as4t.py`.
 - Roteiro: `tools/bench/capturar_as4t.py`.
+- Revisão independente: três erros corrigidos com teste (a viga curva calculada ficava no aviso; a reimportação que não cabia num canto apagava uma das chapas dele; treliça em
+  tubo do outro lado do apoio passava sem motivo), mais o pé curto da chapa de nó no 3D e um caso governante a mais, o que traciona cada linha de parafusos.
 - Pendências: ok visual; comparar um caso com o CYPE Connect.

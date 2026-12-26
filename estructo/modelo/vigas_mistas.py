@@ -301,10 +301,10 @@ def por_peca(edificio, gama: float = csd.GAMA) -> dict[tuple[str, int], list[Tre
     return saida
 
 
-def do_vao(da_peca: list[Trecho], a: float, b: float) -> DoVao:
-    """O vão de `a` a `b` do eixo da peça."""
+def do_vao(da_peca: list[Trecho], a: float, b: float, positivo: float = 1.0) -> DoVao:
+    """O vão de `a` a `b` do eixo da peça. `positivo`: a parte dele com momento positivo, de que sai a largura efetiva (L.2.2.2)."""
     from estructo.aco.viga_mista import Laje
-    vao = b - a
+    oitavo = positivo * (b - a) / 8
     dele = [t for t in da_peca if min(t.x1, b) - max(t.x0, a) > 1e-3]
     todos, dele = dele, [t for t in dele if t.mista]
     if not dele:
@@ -317,8 +317,8 @@ def do_vao(da_peca: list[Trecho], a: float, b: float) -> DoVao:
         if aqui:
             if len([t for t in todos if t.x0 <= (x0 + x1) / 2 <= t.x1]) == 1:                 # com outra área ao lado a laje segue
                 borda = min([borda, *(x for x, acaba in zip(aqui[0].lados, aqui[0].bordas) if acaba)])
-            larguras.append((min(vao / 8, sum(t.lados[0] for t in aqui)), min(vao / 8, sum(t.lados[1] for t in aqui))) if len(aqui) == 1 else
-                            _dos_dois_lados(aqui, vao))
+            larguras.append((min(oitavo, sum(t.lados[0] for t in aqui)), min(oitavo, sum(t.lados[1] for t in aqui))) if len(aqui) == 1 else
+                            _dos_dois_lados(aqui, oitavo))
         else:
             falta.append((x0, x1))
     if any(x1 - x0 > SEM_LAJE + 1e-6 or (x0 > a + 1e-6 and x1 < b - 1e-6) for x0, x1 in falta):
@@ -362,10 +362,10 @@ def laje_de_concreto(edificio, elemento, pontos) -> bool:
     return any(Polygon(x.contorno).buffer(NA_LAJE).intersection(linha).length > SEM_LAJE for x in lajes)
 
 
-def _dos_dois_lados(aqui: list[Trecho], vao: float) -> tuple[float, float]:
+def _dos_dois_lados(aqui: list[Trecho], oitavo: float) -> tuple[float, float]:
     """Áreas que se encontram na viga: cada uma cobre um lado, seja qual for o sentido das chapas dela."""
     maiores = sorted((x for t in aqui for x in t.lados if x > 1e-6), reverse=True)[:2]
-    lados = [min(vao / 8, x) for x in (*maiores, 0.0, 0.0)[:2]]
+    lados = [min(oitavo, x) for x in (*maiores, 0.0, 0.0)[:2]]
     return lados[0], lados[1]
 
 

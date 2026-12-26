@@ -22,6 +22,7 @@ from estructo.aco import pilar_trelicado as pt
 from estructo.aco import terca_do_edificio as te
 from estructo.aco import travamento as tv
 from estructo.aco import viga_mista as vmi
+from estructo.aco import viga_mista_continua as vmc
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
@@ -672,8 +673,9 @@ def _cb(x, m, a, b) -> float:
     return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
-def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray) -> tuple[_Pior, list[str]]:
-    """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva."""
+def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, sob_a_laje=None) -> tuple[_Pior, list[str]]:
+    """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva. `sob_a_laje`: o diagrama inteiro de
+    My da viga mista, em que o de `esf` só tem o lado negativo."""
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
@@ -739,7 +741,8 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                 pico = float(mxa[c, dentro].max())
                 if pico <= tol:
                     continue
-                solta = _rd_mx(s, aco, dobrado, round(b - a, 4), _cb(x, mx[c], a, b))
+                fator = _cb(x, mx[c], a, b) if sob_a_laje is None else math.floor(min(vmc.cb_sob_a_laje(x, -sob_a_laje[c], a, b), CB_MAXIMO) * 20 + 1e-9) / 20
+                solta = _rd_mx(s, aco, dobrado, round(b - a, 4), fator)
                 lados = ((mxa[c], solta),)
                 if telha:                                                         # My negativo comprime a mesa de cima, a da telha
                     # F.4: com o momento mudando de sinal no vão, alguma peça apoia a terça no meio, e em volta dela não é a sucção
@@ -1274,7 +1277,8 @@ class Verificador:
         if not da_peca:
             return None, ""
         onde = [self._no_eixo(p, da_peca[0], no) for no in (p.barras[0].no_i, p.barras[-1].no_j)]
-        vao = mistas.do_vao(da_peca, min(onde), max(onde))
+        presas = self._presas(k)
+        vao = mistas.do_vao(da_peca, min(onde), max(onde), vmc.regiao_positiva(presas or (False, False)))
         if vao.laje is None:
             return None, vao.motivo
         if onde[0] > onde[1]:
@@ -1288,8 +1292,12 @@ class Verificador:
             return None, porque
         if self._juncoes.eixos[p.barras[0].id][2][2] < 0.99:
             return None, "a alma do perfil não está de pé"
-        if not self._biapoiada(k):
-            return None, "as pontas não estão articuladas"
+        if presas is None:
+            return None, "a viga tem ponta em balanço ou não tem momento positivo"
+        if np.maximum(-esf[..., 4], 0.0)[:, [0, -1]].max() > MOMENTO_NA_PONTA * np.maximum(-esf[..., 4], 0.0).max():      # D-4127
+            return None, "o momento muda de sinal numa ponta, com o vento ou outra força horizontal"
+        if any(presas) and self._apoio_que_cede(k):
+            return None, "a viga é contínua e a linha dela se apoia em outra viga, que cede"
         if np.abs(esf[..., 0]).max() > AXIAL_DE_VIGA * s.area * aco.fy / ba.GAMA_A1 * 1e3:
             return None, "a viga tem força axial"
         if vao.escorada:                                                          # AS.9l: nada chega no perfil sozinho
@@ -1299,21 +1307,47 @@ class Verificador:
         except _NaoSeSepara as erro:
             return None, str(erro)
 
-    def _biapoiada(self, k: int) -> bool:
+    def _presas(self, k: int) -> tuple[bool, bool] | None:
+        """AS.9l3: se cada ponta da viga tem momento, por ser contínua ou rígida; nada com balanço ou sem momento positivo."""
         m = self._esforcos(k)[..., 4]
         positivo = np.maximum(-m, 0.0).max()
-        return not self.pecas[k].livre and positivo >= 1e-3 and np.abs(m[:, [0, -1]]).max() <= MOMENTO_NA_PONTA * positivo
+        if self.pecas[k].livre or positivo < 1e-3:
+            return None
+        return tuple(bool(np.abs(m[:, i]).max() > MOMENTO_NA_PONTA * positivo) for i in (0, -1))
+
+    def _apoio_que_cede(self, k: int) -> bool:
+        """D-4127: se a peça, ou uma que segue rígida na linha dela, tem ponta fora de pilar e de apoio do modelo."""
+        donas, vistas, fila = self._donas(), set(), [k]
+        while fila:
+            p = self.pecas[j := fila.pop()]
+            vistas.add(j)
+            for no, presa, b in zip((p.barras[0].no_i, p.barras[-1].no_j), self._presas(j) or (True, True), (p.barras[0], p.barras[-1])):
+                if not self._juncoes._apoio_da_viga(no, p.elemento.id):                              # noqa: SLF001
+                    if p.livre:                                                                   # o balanço não depende da rigidez
+                        continue
+                    return True
+                if presa:
+                    seguem = (donas.get(o.id) for o in self._juncoes.chegam[self._juncoes.raiz(no)]
+                              if abs(float(np.dot(self._juncoes.direcao(o), self._juncoes.direcao(b)))) > 0.7)
+                    fila += [i for i in seguem if i is not None and i not in vistas]
+        return False
+
+    def _donas(self) -> dict[str, int]:
+        self._peca_da_barra = self._peca_da_barra or {b.id: j for j, q in enumerate(self.pecas) for b in q.barras}
+        return self._peca_da_barra
+
+    def _biapoiada(self, k: int) -> bool:
+        return self._presas(k) == (False, False)
 
     def _chegadas(self, k: int, acima: tuple[int, ...] = ()) -> tuple:
         """AS.9h: as reações, na concretagem, das vigas que chegam no vão da peça `k`, com o peso do perfil de agora de cada uma."""
         if k in self._de_obra:
             return self._de_obra[k]
-        p, saida = self.pecas[k], []
-        self._peca_da_barra = self._peca_da_barra or {b.id: j for j, q in enumerate(self.pecas) for b in q.barras}
+        p, saida, donas = self.pecas[k], [], self._donas()
         for x, b in zip(p.x[1:], p.barras[1:]):
             # a que chega quase no sentido da viga carrega, mas não segura a mesa de lado
             trava = self._juncoes.trava(b.no_i, {p.elemento.id}, self._juncoes.eixos[b.id][1])
-            for j in dict.fromkeys(self._peca_da_barra.get(o.id) for o in self._juncoes.outras(b.no_i, p.elemento.id)):
+            for j in dict.fromkeys(donas.get(o.id) for o in self._juncoes.outras(b.no_i, p.elemento.id)):
                 saida.append(self._reacao_de_obra(j, x, b.no_i, (*acima, k), trava))
         self._de_obra[k] = tuple(saida)
         return self._de_obra[k]
@@ -1376,8 +1410,10 @@ class Verificador:
                 partes += [sum((-f * blocos[n][:, 4] for n, f in deles), np.zeros(len(x))),
                            (desce - (desce[0] + (desce[-1] - desce[0]) * x / p.L)) * fator]
             raras.append(vmi.Rara(partes[0], partes[2], partes[1], partes[3]))
-        r = vmi.verificar(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in das_raras], raras,
-                          self._psi2, self._limite_da_flecha(p), travas, vao.escorada, self._contraflecha(p))
+        presas = self._presas(k)
+        conta, continua = (vmc.verificar, dict(presas=presas, trechos=p.trechos)) if any(presas) else (vmi.verificar, {})
+        r = conta(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in das_raras], raras,
+                  self._psi2, self._limite_da_flecha(p), travas=travas, escorada=vao.escorada, contraflecha=self._contraflecha(p), **continua)
         texto = f"{r.costura / 100:.2f}".replace(".", ",")
         n = len(vao.linhas) * vao.laje.linha
         borda = []
@@ -1390,7 +1426,7 @@ class Verificador:
             "da fôrma (L.1.3.4 e L.1.3.6).",
             *(["Escoras encostadas, sem folga, até o concreto chegar a 75 % do fck (L.1.1.2 g); o piso de baixo tem de aguentar a carga delas."]
               if vao.escorada else ["Nervuras ao longo da viga: na concretagem ela só conta com as vigas que chegam para não flambar de lado."] if ao_longo else []),
-            f"Prenda a fôrma à mesa a cada 45 cm ou menos ({'L.2.6.3 b' if ao_longo else 'L.2.6.2 b'}). A vibração do piso (Anexo I) sai na janela «Laje de steel deck», com o uso do piso escolhido."], dict(costura=r.costura, escorada=vao.escorada, sugerida=r.sugerida), r.permanente
+            f"Prenda a fôrma à mesa a cada 45 cm ou menos ({'L.2.6.3 b' if ao_longo else 'L.2.6.2 b'}). A vibração do piso (Anexo I) sai na janela «Laje de steel deck», com o uso do piso escolhido.", *r.notas], dict(costura=r.costura, escorada=vao.escorada, sugerida=r.sugerida), r.permanente
 
     def _direcoes(self, p: _Peca):
         """As flechas da peça: a descida e, no fechamento, a do vento, na direção da altura da seção (Tabela B.1)."""
@@ -1491,10 +1527,11 @@ class Verificador:
                 return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
             vao, dados["sem_laje"] = self._mista(k, p, aco) if self._sob_laje else (None, "")
             esforcos = self._esforcos(k)
-            if vao is not None:                                                   # o perfil sozinho responde pelo resto, com a sucção do vento
+            inteiro = esforcos[..., 4]
+            if vao is not None:                                                   # o perfil sozinho responde pelo resto: a sucção do vento e o apoio com momento
                 esforcos = esforcos.copy()
-                esforcos[..., 4] = np.where(np.abs(esforcos[..., 4]) > MOMENTO_NA_PONTA * np.abs(esforcos[..., 4]).max(), np.maximum(esforcos[..., 4], 0.0), 0.0)
-            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos)
+                esforcos[..., 4] = np.where(np.abs(inteiro) > MOMENTO_NA_PONTA * np.abs(inteiro).max(), np.maximum(inteiro, 0.0), 0.0)
+            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos, None if vao is None else inteiro)
             if vao is not None:
                 com_a_laje, mais_notas, mais_dados, permanente = self._verificar_mista(k, p, aco, vao, fator)
                 dados.update(mais_dados)

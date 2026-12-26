@@ -115,6 +115,12 @@ class Resultado:
     sugerida: float = 0.0                     # m, a contraflecha sugerida
     notas: list[str] = field(default_factory=list)
 
+    def guardar(self, v: Verificacao) -> None:
+        """Fica a pior de cada nome."""
+        antes = next((y for y in self.verificacoes if y.nome == v.nome), None)
+        if antes is None or v.aproveitamento > antes.aproveitamento:
+            self.verificacoes = [y for y in self.verificacoes if y is not antes] + [v]
+
 
 def fora(s: SecaoAco, aco: Aco, laje: Laje) -> str:
     """Por que esta viga não se calcula como mista; vazio quando se calcula."""
@@ -297,6 +303,31 @@ def _superficies(s: SecaoAco, laje: Laje) -> list[tuple[float, float]]:
     return [(s.b * laje.tc, 2 * laje.tc * 1000), (cabeca * laje.hcs, (2 * laje.hcs + cabeca) * 1000)]
 
 
+def concretagem(s: SecaoAco, aco: Aco, vao: float, obra, travas) -> list[Verificacao]:
+    """A fase de concretagem, só com o perfil, como viga biapoiada."""
+    cargas = [(q.x0, q.x1, q.ultima) for q in obra]
+    m, v, _w = biapoiada(vao, cargas, 1.0)
+    vrd, onde = ba.cortante_y(s, aco), pontos_do_vao(vao, cargas)
+    preso, i = max(_concretagem(s, aco, onde, m, travas), key=lambda q: m[q[1]] / q[0].rd)
+    return [Verificacao(nome, float(valores[i]), rd.rd, un, float(valores[i] / rd.rd), "Concretagem", rd.modo, float(onde[i]), item, rd.passos)
+            for nome, valores, i, rd, un, item in ((OBRA, m, i, preso, "kN·m", "L.2.3.2 a"), (CORTANTE_OBRA, abs(v), int(abs(v).argmax()), vrd, "kN", "5.4.3"))]
+
+
+def na_laje(s: SecaoAco, laje: Laje, completa: float, lados) -> tuple[float, Verificacao]:
+    """A laje ao lado da viga: a armadura de costura, que corta os dois lados (As = 2·At), em mm²/m, e o cisalhamento. `lados`: (kN dos pinos, m) entre
+    o maior momento e o momento nulo de cada lado."""
+    lados, cortes = list(lados), []
+    costura = (0.002 if laje.ao_longo else 0.001) * laje.tc * 1e6                   # L.1.3.6
+    for comprimida, acv in _superficies(s, laje):
+        ablc = comprimida * laje.tensao
+        vsd = max((max(0.0, (laje.assimetria * min(q, completa) - ablc) / lm) for q, lm in lados if lm > 1e-6), default=0.0)
+        maximo = 0.2 * acv * fragilidade(laje.fck) * laje.fck / GAMA_C
+        cortes.append((vsd / maximo, vsd, maximo))
+        costura = max(costura, (vsd - 0.6 * acv * 0.21 * laje.fck ** (2 / 3) / GAMA_C) / FSD * 1000 / 2)
+    razao, vsd, maximo = max(cortes)
+    return costura, Verificacao(COSTURA, vsd, maximo, "kN/m", razao, "—", "", None, "L.1.3.4")
+
+
 def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, nomes, momentos, nomes_raras, raras, psi2: float, limite: float,
               travas=None, escorada: bool = False, contraflecha: float = 0.0) -> Resultado:
     """`linhas`: abscissas das linhas de pinos; `momentos`: combinação última × estação `x`, positivos com a laje comprimida. `travas`: onde a viga está
@@ -323,17 +354,11 @@ def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, no
     eta = min(min(lados) / completa, 1.0)
     minimo = eta_minimo(aco.fy, vao, float(momentos[c, k] / mrd[k]), COM_ESCORA if escorada else SEM_ESCORA)
     r.verificacoes.append(Verificacao(INTERACAO, minimo, eta, "", minimo / eta if eta > 0 else math.inf, nomes[c], "", float(x[k]), "L.2.3.1.1.2"))
-    # a fase de concretagem, só com o perfil
-    cargas = [(q.x0, q.x1, q.ultima) for q in obra]
-    m, v, _w = biapoiada(vao, cargas, 1.0)
-    vrd, onde = ba.cortante_y(s, aco), pontos_do_vao(vao, cargas)
-    preso, i = max(_concretagem(s, aco, onde, m, travas), key=lambda q: m[q[1]] / q[0].rd)
-    for nome, valores, i, rd, un, item in ((OBRA, m, i, preso, "kN·m", "L.2.3.2 a"), (CORTANTE_OBRA, abs(v), int(abs(v).argmax()), vrd, "kN", "5.4.3")):
-        if escorada:
-            break
-        r.verificacoes.append(Verificacao(nome, float(valores[i]), rd.rd, un, float(valores[i] / rd.rd), "Concretagem", rd.modo, float(onde[i]), item, rd.passos))
+    if not escorada:
+        r.verificacoes += concretagem(s, aco, vao, obra, travas)
     # serviço: antes da cura, só o perfil; depois, o permanente e a parte quase permanente com 3n
     m0, _v, w0 = biapoiada(vao, [(q.x0, q.x1, 0.0 if escorada else q.aco + q.concreto) for q in obra], E * 1000 * s.ix)
+    onde = pontos_do_vao(vao, [(q.x0, q.x1, 0.0) for q in obra])
     m0, w0 = np.interp(x, onde, m0), np.interp(x, onde, w0)
     wa, grandes, flechas = s.ix / (s.h / 2), {}, []
     for longa in (True, False):
@@ -348,23 +373,13 @@ def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, no
         r.permanente = max(r.permanente, float(permanente.max()))
         flechas.append((flecha, permanente))
         flecha = abs(com_contraflecha(flecha, permanente, contraflecha, x, vao)) * 1000
-        for v in (_maior(TENSAO, tensao, aco.fy, "MPa", nome, x, "L.2.3.2 b"), _maior(FLECHA, flecha, vao / limite * 1000, "mm", nome, x, "L.1.2.3 e Tabela B.1")):
-            antes = next((y for y in r.verificacoes if y.nome == v.nome), None)
-            if antes is None or v.aproveitamento > antes.aproveitamento:
-                r.verificacoes = [y for y in r.verificacoes if y is not antes] + [v]
+        r.guardar(_maior(TENSAO, tensao, aco.fy, "MPa", nome, x, "L.2.3.2 b"))
+        r.guardar(_maior(FLECHA, flecha, vao / limite * 1000, "mm", nome, x, "L.1.2.3 e Tabela B.1"))
     r.sugerida = contraflecha_sugerida(vao, r.permanente if escorada else float(w0.max()), r.permanente,
                                        lambda c: atendem(flechas, c, x, vao, vao / limite))
-    # a laje ao lado da viga; a armadura de costura corta os dois lados: As = 2·At
-    xm, cortes = float(x[k]), []
-    r.costura = (0.002 if laje.ao_longo else 0.001) * laje.tc * 1e6                 # L.1.3.6
-    for comprimida, acv in _superficies(s, laje):
-        ablc = comprimida * laje.tensao
-        vsd = max((max(0.0, (laje.assimetria * min(q, completa) - ablc) / lm) for q, lm in zip(lados, (xm, vao - xm)) if lm > 1e-6), default=0.0)
-        maximo = 0.2 * acv * fragilidade(laje.fck) * laje.fck / GAMA_C
-        cortes.append((vsd / maximo, vsd, maximo))
-        r.costura = max(r.costura, (vsd - 0.6 * acv * 0.21 * laje.fck ** (2 / 3) / GAMA_C) / FSD * 1000 / 2)
-    razao, vsd, maximo = max(cortes)
-    r.verificacoes.append(Verificacao(COSTURA, vsd, maximo, "kN/m", razao, "—", "", None, "L.1.3.4"))
+    xm = float(x[k])
+    r.costura, corte = na_laje(s, laje, completa, zip(lados, (xm, vao - xm)))
+    r.verificacoes.append(corte)
     r.verificacoes += [v for v in (_atende(*q) for q in disposicoes(s, laje)) if not v.ok]
     return r
 

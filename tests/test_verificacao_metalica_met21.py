@@ -17,6 +17,7 @@ from estructo.aco.secoes import secao
 from estructo.analitico import cargas, portico
 from estructo.analitico import combinacoes as cm
 from estructo.modelo import Criterio
+from estructo.modelo import barras_metalicas as bm
 from tests.test_barras_no_portico_met20c2 import _barra
 from tests.test_vistas_de_trabalho_met20c import W, _galpao
 
@@ -227,7 +228,9 @@ BORDAS = [((0.0, y, Z), (6.0, y, Z)) for y in (0.0, 5.0)] + [((x, 0.0, Z), (x, 5
     (((12.0, 0.0, Z), (17.0, 0.0, Z), (21.0, 0.0, Z)), ()),                               # balanço
     (NO_PISO, (*BORDAS, ((0.0, 2.5, Z), (3.0, 2.5, Z), ROTULADA), ((3.0, 2.5, Z), (6.0, 2.5, Z), ROTULADA))),
     (NO_PISO, (*BORDAS, ((0.0, 2.5, Z), (6.0, 2.5, Z)))),
-], ids=["vão", "transversal solta", "balanço", "piso rotulado", "piso contínuo"])
+    (VAO, (((3.0, 0.0, Z), (3.0, 0.0, 3.0), dict(funcao="Pilar")),)),
+    (VAO, (((3.0, 0.0, Z), (3.0, 1.0, Z), dict(funcao="Diagonal")),)),
+], ids=["vão", "transversal solta", "balanço", "piso rotulado", "piso contínuo", "pilar plantado", "diagonal solta"])
 def test_emendada_sem_apoio_certo_sai_sem_verificacao(linha, vizinhas):
     from estructo.aco import relatorio
     p, e, r, partes = _com_emenda(*linha, *vizinhas)
@@ -245,3 +248,32 @@ def test_emendada_sem_apoio_certo_sai_sem_verificacao(linha, vizinhas):
 def test_emendada_no_apoio_continua_verificada(linha, vizinhas, campos):
     _p, _e, r, partes = _com_emenda(*linha, *vizinhas, **campos)
     assert all(not _de(r, b)[0].motivo and _de(r, b)[0].verificacoes for b in partes)
+
+
+@pytest.mark.parametrize("funcao", ["Terça", bm.LONGARINA, "Banzo", "Banzo inferior", "Viga de cobertura"])
+def test_emendada_sem_apoio_em_cada_funcao(funcao):
+    """Também com uma transversal de 1 m, solta na outra ponta, no nó da emenda."""
+    for vizinhas in ((), (((3.0, 0.0, Z), (3.0, 1.0, Z)),)):
+        _p, _e, r, partes = _com_emenda(*VAO, *vizinhas, funcao=funcao)
+        assert all(q.motivo == ve.EMENDADA for b in partes for q in _de(r, b))
+
+
+def test_emenda_em_no_preso_so_de_lado():
+    from estructo.modelo import nos_metalicos as nm
+    p, e = _galpao()
+    partes = [_barra(e, VAO[0], VAO[1], carga_variavel=5.0), _barra(e, VAO[1], VAO[2], carga_variavel=5.0)]
+    e.nos_metalicos.append(nm.NoMetalico("N1", ponto=VAO[1], vinculo=nm.OUTRO, restricoes=(False, True, False, False, False, False)))
+    r = _verificar(p, e)
+    assert all(_de(r, b)[0].motivo == ve.EMENDADA for b in partes)
+
+
+def test_escora_articulada_na_cumeeira_continua_verificada():
+    """As duas águas não ficam na mesma reta, mas as vigas não giram no nó e recebem as escoras."""
+    p, e = _galpao()
+    for y in (0.0, 5.0):
+        _barra(e, (0.0, y, Z), (3.0, y, 2.3))
+        _barra(e, (3.0, y, 2.3), (6.0, y, Z))
+    escoras = [_barra(e, (3.0, a, 2.3), (3.0, b, 2.3), articulada_inicio=True, articulada_fim=True, carga_variavel=1.0) for a, b in ((-3.0, 0.0), (0.0, 5.0))]
+    _barra(e, (3.0, -3.0, 2.3), (0.0, 0.0, 3.0))
+    r = _verificar(p, e)
+    assert not any(_de(r, b)[0].motivo for b in escoras)

@@ -16,7 +16,7 @@ from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import perfis_metalicos as pf
-from estructo.modelo.pecas_soldadas import UM_LADO
+from estructo.modelo.pecas_soldadas import FILETE, UM_LADO
 from estructo.tekla import perfis as tp
 from estructo.tekla.atualizar_componentes import TOL_ESPESSURA, _difere, _valor, sem_pecas
 from estructo.tekla.ligacoes import mesmos_furos, norma_no_tekla
@@ -88,10 +88,10 @@ def _colunas_do_topo(v, _c) -> dict:
 
 
 def _linhas_da_simples(v, c) -> dict:
-    """`do_topo` é na altura do perfil, e `lba`, na face do apoio: na viga inclinada não são iguais."""
-    e, vaos = c.encontro(), _vaos(v)
-    return {"nb": int(v["linhas"]), "lbd": _texto(vaos), "rb1": float(v["borda"]), "rb2": round(v["altura"] - v["borda"] - sum(vaos), 2),
-            "lbtyp": DE_CIMA, "lba": round(v["do_topo"] + v["borda"] + pf.perfil(e.q.nome).h / 2 * (1 / e.cos - 1), 2)}
+    """Na viga inclinada o componente mede as bordas e `lba` perpendiculares à viga, e os espaçamentos na vertical, como a chapa inclinada daqui."""
+    vaos, cos = _vaos(v), c.encontro().cos if v["inclinada"] else 1.0
+    return {"nb": int(v["linhas"]), "lbd": _texto(vaos), "rb1": float(v["borda"]), "rb2": round((v["altura"] - sum(vaos)) * cos - v["borda"], 2),
+            "lbtyp": DE_CIMA, "lba": round(v["do_topo"] + v["borda"], 2)}
 
 
 def _colunas_da_simples(v, c) -> dict:
@@ -307,6 +307,8 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     como_esta = _gerar(c.edificio, _com(meu, la))
     grupos = grupos_do(meu.tipo, par.lido.feito.numero)
     faz = {k for chaves, _f in grupos for k in chaves}
+    if la.get("solda", FILETE) != FILETE:                             # o tipo não vai, e a perna sem ele não faz nada lá
+        faz.discard("perna")
     vao = [p for p in ps if p.chave in faz]
     tudo = {**la, **{p.chave: valores[p.chave] for p in ps}}
     ficam = [p for p in ps if p.chave not in faz and _faz_diferenca(c.edificio, meu, tudo, p.chave, la[p.chave])]

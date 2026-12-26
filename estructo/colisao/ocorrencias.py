@@ -303,15 +303,22 @@ def _ponta_a_arestas(ps, u, r, borda, alcance, n: int = 128) -> float:
     return melhor
 
 
-def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA) -> list[Ocorrencia]:
+def externas_do_concreto(hospedeiros) -> list:
+    """As faces externas dos hospedeiros de concreto, com os furos de todos os vizinhos."""
+    return list(faces_externas(_concreto(hospedeiros), list(hospedeiros)))
+
+
+def cobrimentos(barras, hospedeiros, erro_corda: float = b3.ERRO_CORDA, externas=None) -> list[Ocorrencia]:
     """C3: cobrimento (face externa do concreto à superfície da barra) abaixo do nominal do hospedeiro.
     Com o diâmetro nominal: grave. Só com o envolvente: leve (alerta, PLANEJAMENTO 12.2). Uma por barra e hospedeiro,
     no menor cobrimento. O raio da corda de uma dobra soma a flecha (conservador). A distância é à borda da união
-    dos hospedeiros (faces de todos, sem os furos), não só às faces do hospedeiro onde o trecho está."""
+    dos hospedeiros (faces de todos, sem os furos), não só às faces do hospedeiro onde o trecho está. `externas`: as faces já
+    achadas (`externas_do_concreto`), para quem confere barra a barra."""
     # a superfície externa é a borda da união: as faces de TODOS os hospedeiros, cada uma sem os furos dos vizinhos
     todas = []
-    vizinhos, hospedeiros = list(hospedeiros), _concreto(hospedeiros)
-    for faces_h in faces_externas(hospedeiros, vizinhos):
+    externas = externas_do_concreto(hospedeiros) if externas is None else externas
+    hospedeiros = _concreto(hospedeiros)
+    for faces_h in externas:
         for f in faces_h:
             borda = f.borda()
             pts = [f.para_3d(q) for q in f.poligono]

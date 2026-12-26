@@ -7,6 +7,7 @@ import math
 import pytest
 from test_macros_de_ligacao_met28 import fazer, galpao
 
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.tekla import ligacoes as lt
@@ -238,14 +239,95 @@ def test_recorte_lido_do_tekla(g):
     assert (v["sobra_cima"], v["sobra_baixo"], v["borda"], v["gabarito"], v["largura"]) == (-45.0, -5.0, 35.0, 90.0, 170.0)
 
 
-def test_chapa_simples_inclinada_entre_as_mesas(g):
-    """Na viga inclinada a folga não se mede: o parafuso a menos de 122 mm da alma do pilar diz que a viga está entre as mesas dele."""
+# o Shear plate simple (146) na viga que sobe 1 m em 3 m, lido do Tekla 2025 em 26/12/2026: o lado soldado e o da ponta a prumo, as bordas com a viga
+CANTOS_DO_146 = [(5.25, 1117.7), (5.25, 883.914), (90.25, 912.247), (90.25, 1146.034)]
+FUROS_DO_146 = [(50.25, z) for z in (1095.807, 1015.807, 935.807)]
+DO_146 = {"espessura": 10.0, "largura": 85.0, "do_topo": 45.0, "linhas": 3, "passos": "80", "borda": 35.0, "borda_h": 35.0, "folga": 10.0, "entre_mesas": True, "inclinada": True}
+
+
+def _inclinada(g, sentido=1):
+    """A viga sai do P2 subindo (ou, com o sentido trocado, descendo) 1 m em 3 m."""
     from estructo.modelo import barras_metalicas as bm
-    g.e.barras_metalicas.append(b := bm.BarraMetalica("I1", inicio=(6.0, 0.0, 1.0), fim=(9.0, 0.0, 2.0), perfil="W 310 × 38,7", funcao="Viga"))
-    [x] = fazer(g, lgm.SIMPLES, b, g.p2, entre_mesas=True, linhas=2, passos="80")
+    b = bm.BarraMetalica("I1", inicio=(6.0, 0.0, 2.0 - sentido), fim=(9.0, 0.0, 2.0), perfil="W 310 × 38,7", funcao="Viga")
+    g.e.barras_metalicas.append(b)
+    return b
+
+
+def _inclinada_no_tekla(g, comeco=15.25, canto=841.699):
+    b = _inclinada(g)
+    lido, _p = _modelo(g)
+    viga, pilar = (next(p for p in lido["pecas"] if p["guid"].split(":")[0] == x.id) for x in (b, g.p2))
+    viga["minimo"][0], viga["minimo"][2] = 6000.0 + comeco, canto
+    c = {"guid": "C", "numero": 146, "nome": "Shear plate simple", "pecas": [pilar["guid"], viga["guid"]]}
+    lido["pecas"].append(_chapa_lida("CH", c, [(6000 + x, 0, z) for x, z in CANTOS_DO_146], 10.0, [6047.75, 7.9, 1014.974]))
+    lido["parafusos"].append(_grupo(c, [(6000 + x, 0, z) for x, z in FUROS_DO_146], [0, -1, 0]))
+    lido["soldas"].append(_solda("S", c, pilar["guid"], "CH"))
+    return lido
+
+
+def test_chapa_inclinada_com_a_viga_e_a_do_tekla(g):
+    """TK.5g: com as mesmas medidas, a ligação daqui põe os cantos e os furos onde o Tekla os pôs."""
+    [x] = fazer(g, lgm.SIMPLES, _inclinada(g), g.p2, **DO_146)
+    [c] = [q for q in g.e.chapas_metalicas if q.id in x.criadas.values()]
+    [pf] = [q for q in g.e.parafusos_metalicos if q.id in x.criadas.values()]
+
+    def iguais(pontos, esperados):
+        return sorted((1000 * p[0] - 6000, 1000 * p[2]) for p in pontos) == [pytest.approx(q, abs=0.02) for q in sorted(esperados)]
+    assert iguais([c.ponto(*q) for q in c.contorno], CANTOS_DO_146) and iguais(pf.lugares, FUROS_DO_146)
+    assert gl.gerar(g.e, x).vista.altura == pytest.approx(1117.7 - 883.914, abs=0.02)      # a cota do painel é a do lado a prumo
+
+
+def test_componente_inclinado_vira_ligacao(g):
+    novo, avisos = tekla_para_edificio(_inclinada_no_tekla(g))
+    [y] = novo.ligacoes_metalicas
+    assert {k: y.parametros[k] for k in DO_146} == DO_146 and y.parametros["altura"] == pytest.approx(233.79, abs=0.01)
+    assert not any("não se mediu" in a or "soltas" in a for a in avisos), avisos
+
+
+def test_folga_da_viga_inclinada_cortada_de_outro_jeito(g):
+    """A ponta em esquadro com a viga: o canto de baixo não fica onde o corte a prumo o deixaria, e a folga não se mede."""
+    novo, avisos = tekla_para_edificio(_inclinada_no_tekla(g, canto=858.0))
+    [y] = novo.ligacoes_metalicas
+    assert y.parametros["folga"] == 10.0 and any("a folga da viga não se mediu" in a for a in avisos)
+
+
+@pytest.mark.parametrize("sobe, corte, folga", ((0.03, "esquadro", None), (0.05, "esquadro", None), (0.05, "prumo", 15.0), (0.01, "prumo", None)))
+def test_folga_da_viga_pouco_inclinada(g, sobe, corte, folga):
+    """W 310: o eixo da viga acaba a 15 mm da alma do pilar. No corte em esquadro o canto de baixo avança h/2·sen; no corte a prumo, não."""
+    from estructo.modelo import barras_metalicas as bm
+    b = bm.BarraMetalica("I1", inicio=(6.0, 0.0, 2.0), fim=(9.0, 0.0, 2.0 + 3 * sobe), perfil="W 310 × 38,7", funcao="Viga")
+    g.e.barras_metalicas.append(b)
+    [x] = fazer(g, lgm.SIMPLES, b, g.p2, entre_mesas=True, linhas=2, passos="80", folga=15.0)
+    lido, a = do_tekla(g.e, x), math.atan(sobe)
+    viga = next(p for p in lido["pecas"] if p["guid"].split(":")[0] == b.id)
+    recua, desce = (155.0 * math.sin(a), 155.0 * math.cos(a)) if corte == "esquadro" else (0.0, 155.0 / math.cos(a))
+    viga["minimo"][0], viga["minimo"][2] = 6020.25 - recua, 2000.0 + 20.25 * sobe - desce
+    novo, avisos = tekla_para_edificio(lido)
+    [y] = novo.ligacoes_metalicas
+    assert y.parametros["folga"] == pytest.approx(folga or 10.0, abs=0.05)
+    assert any("a folga da viga não se mediu" in q for q in avisos) == (folga is None)
+
+
+@pytest.mark.parametrize("sentido", (1, -1))
+@pytest.mark.parametrize("inclinada", (True, False))
+def test_chapa_simples_inclinada_vai_e_volta(g, sentido, inclinada):
+    [x] = fazer(g, lgm.SIMPLES, _inclinada(g, sentido), g.p2, entre_mesas=True, linhas=2, passos="80", colunas=2, passo_colunas=70.0, inclinada=inclinada, borda=40.0, chanfro=15.0)
     novo, avisos = importar(g.e, x)
-    confere(novo, x, entre_mesas=True, linhas=2, folga=10.0)
-    assert any("a folga da viga não se mediu" in a for a in avisos)
+    confere(novo, x, entre_mesas=True, linhas=2, colunas=2, passo_colunas=70.0, passos="80", folga=10.0, inclinada=inclinada, borda=40.0, chanfro=15.0)
+
+
+@pytest.mark.parametrize("sentido", (1, -1))
+def test_folga_medida_na_viga_inclinada(g, sentido):
+    """A caixa da viga cortada a prumo a 25 mm da alma: o canto é o de baixo na que sobe e o de cima na que desce, a h/2/cos do eixo."""
+    [x] = fazer(g, lgm.SIMPLES, b := _inclinada(g, sentido), g.p2, entre_mesas=True, inclinada=True, linhas=2, passos="80", folga=25.0)
+    lido = do_tekla(g.e, x)
+    viga = next(p for p in lido["pecas"] if p["guid"].split(":")[0] == b.id)
+    eixo = 1000.0 * (2 - sentido) + sentido * (5.25 + 25.0) / 3
+    viga["minimo"][0] = 6000.0 + 5.25 + 25.0
+    viga["minimo" if sentido > 0 else "maximo"][2] = eixo - sentido * 155.0 * 10 ** 0.5 / 3
+    novo, avisos = tekla_para_edificio(lido)
+    confere(novo, x, folga=25.0, borda_h=x.parametros["borda_h"] or 40.0)
+    assert not any("não se mediu" in a for a in avisos)
 
 
 def test_placa_de_base_so_com_os_furos(g):
@@ -264,12 +346,59 @@ def test_placa_de_base_so_com_os_furos(g):
     assert not any("furos sem parafuso" in a for a in avisos)
 
 
-def test_solda_de_penetracao_nao_vira_filete(g):
-    lido, p = _modelo(g, comeco=(0, 5.25))
-    c = {"guid": "C", "numero": 128, "nome": "", "pecas": [p["P1"]["guid"], p["V1"]["guid"]]}
-    lido["soldas"].append(_solda("S", c, p["P1"]["guid"], p["V1"]["guid"], 0.0, tipo="WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT"))
-    novo, _a = tekla_para_edificio(lido)
-    assert not novo.ligacoes_metalicas and [s.tipo for s in novo.soldas_metalicas] == [ps.TOTAL]
+BISEL, PARCIAL = "WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT", "WELD_TYPE_SINGLE_BEVEL_BUTT_WITH_BROAD_ROOT_FACE"
+
+
+def _soldada_do_tekla(g):
+    """Welded column with stiffeners (128) na mesa do pilar, lido do Tekla 2025 em 26/12/2026: a viga a 2 mm da mesa, três soldas dela no pilar (as mesas e a
+    alma) e quatro enrijecedores de 120 × 221,6 com três soldas cada, todas em bisel dos dois lados e sem medida."""
+    g.p1.angulo = math.pi / 2
+    lido, p = _modelo(g, comeco=(0, 125.0))
+    c = {"guid": "C", "numero": 128, "nome": "Welded column with stiffeners", "pecas": [p["P1"]["guid"], p["V1"]["guid"]]}
+    for k, (sy, z) in enumerate(((-1, 3695), (1, 3995), (1, 3695), (-1, 3995))):
+        q = _chapa_lida(f"EN{k}", c, [(110.8, sy * 5.25, z), (110.8, sy * 125.25, z), (-110.8, sy * 125.25, z), (-110.8, sy * 5.25, z)], 10.0, [0, sy * 65.5, z])
+        for n in (0, 3):
+            q["contorno"][n].update(chanfro="CHAMFER_LINE", x=12, y=12)
+        lido["pecas"].append(q)
+        lido["soldas"] += [{**_solda(f"SE{k}{n}", c, p["P1"]["guid"], f"EN{k}", 0.0, tipo=BISEL), "tipo_embaixo": BISEL} for n in range(3)]
+    lido["soldas"] += [{**_solda(f"S{n}", c, p["P1"]["guid"], p["V1"]["guid"], 0.0, tipo=BISEL), "tipo_embaixo": BISEL} for n in range(3)]
+    return lido
+
+
+def test_viga_soldada_de_penetracao_vira_ligacao(g):
+    novo, avisos = tekla_para_edificio(_soldada_do_tekla(g))
+    [y] = novo.ligacoes_metalicas
+    assert (y.tipo, y.parametros["solda"], y.parametros["lados"], y.parametros["onde"]) == (lgm.VIGA_SOLDADA, ps.TOTAL, ps.CONTORNO, ps.FABRICA)
+    [dela] = [s for s in novo.soldas_metalicas if s.id in y.criadas.values()]
+    assert (dela.tipo, dela.perna) == (ps.TOTAL, 0.0)
+    # os enrijecedores de lá têm outra medida: ficam soltos, com as soldas deles, também de penetração
+    assert len(novo.chapas_metalicas) == 4 and {s.tipo for s in novo.soldas_metalicas} == {ps.TOTAL} and len(novo.soldas_metalicas) == 1 + 12
+    assert any("com 4 chapa(s) solta(s)" in a and "a viga começa a 2 mm da face do pilar" in a for a in avisos), avisos
+
+
+@pytest.mark.parametrize("tipo, pecas", ((lgm.TOPO, ("v1", "p1")), (lgm.SIMPLES, ("v3", "v1")), (lgm.VIGA_SOLDADA, ("v1", "p1")), (lgm.BASE, ("p1",)), (lgm.ENRIJECEDORES, ("v1",))))
+def test_solda_de_penetracao_vai_e_volta(g, tipo, pecas):
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas), solda=ps.TOTAL, perna=8.0)
+    dela = [s for s in g.e.soldas_metalicas if s.id in x.criadas.values()]
+    assert [(s.tipo, s.perna) for s in dela] == [(ps.TOTAL, 0.0)]                      # a perna só vale no filete
+    novo, _avisos = importar(g.e, x)
+    confere(novo, x, solda=ps.TOTAL, perna=None)
+
+
+def test_enrijecedor_do_pilar_continua_de_filete(g):
+    g.p1.angulo = math.pi / 2
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, solda=ps.TOTAL)
+    tipos = {k: s.tipo for k, i in x.criadas.items() for s in g.e.soldas_metalicas if s.id == i}
+    assert tipos == {"S": ps.TOTAL, "SE": ps.FILETE}
+
+
+@pytest.mark.parametrize("muda, porque", ((PARCIAL, "penetração parcial"), ("WELD_TYPE_FILLET", "filete e solda de penetração")))
+def test_solda_que_a_ligacao_nao_guarda_fica_solta(g, muda, porque):
+    lido = _soldada_do_tekla(g)
+    lido["soldas"][-1].update(tipo=muda, perna=6.0)
+    novo, avisos = tekla_para_edificio(lido)
+    assert not novo.ligacoes_metalicas and any(porque in a for a in avisos), avisos
+    assert {s.tipo for s in novo.soldas_metalicas} == {ps.TOTAL, lt.tipo_de_solda(muda)}
 
 
 def test_emenda_com_chapas_de_topo_pelo_mesmo_componente(g):

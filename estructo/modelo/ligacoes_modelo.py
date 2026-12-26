@@ -99,8 +99,10 @@ def _parafusos(se=()) -> tuple[Parametro, ...]:
 
 
 def _solda(lados: str, rotulo="Lados soldados", se=()) -> tuple[Parametro, ...]:
-    return (Parametro("lados", rotulo, lados, opcoes=ps.LADOS, grupo=SOLDA, se=se),
-            _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças.", se=se))
+    return (Parametro("solda", "Tipo de solda", ps.FILETE, opcoes=(ps.FILETE, ps.TOTAL), grupo=SOLDA, se=se),
+            Parametro("lados", rotulo, lados, opcoes=ps.LADOS, grupo=SOLDA, se=se),
+            _mm("perna", "Perna do filete", None, 3.0, 50.0, grupo=SOLDA, ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças.",
+                se=(*se, ("solda", (ps.FILETE,)))))
 
 
 _ACO = Parametro("aco", "Aço da chapa", "ASTM A36", opcoes=ACOS, grupo=CHAPA)
@@ -151,7 +153,9 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("do_topo", "Do topo do perfil à chapa", None, 0.0, ajuda="Vazio: no meio da altura do perfil."),
         _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0),
         Parametro("entre_mesas", "Viga entre as mesas do pilar", False, grupo=CHAPA, ajuda="Na alma do pilar: a viga entra até perto da alma. Sem marcar, "
-                  "ela para antes das mesas."), _ACO, _CHANFRO,
+                  "ela para antes das mesas."),
+        Parametro("inclinada", "Chapa inclinada com a viga", False, grupo=CHAPA, ajuda="Na viga inclinada: as bordas de cima e de baixo e as linhas de furos "
+                  "acompanham a viga, e o lado soldado fica a prumo. Sem marcar, a chapa toda fica a prumo."), _ACO, _CHANFRO,
         _conta("linhas", "Linhas", 0), _conta("colunas", "Colunas", 1, 6), _passos("passos", "Entre as linhas"),
         _mm("passo_colunas", "Entre as colunas", None, 20.0, grupo=FURACAO), _mm("borda", "À borda, na altura", None, 5.0, grupo=FURACAO),
         _mm("borda_h", "À borda, no comprimento", None, 5.0, grupo=FURACAO, ajuda="Da ponta do perfil ao furo e do furo à ponta da chapa."),
@@ -202,6 +206,11 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
 
 def padroes(tipo: str) -> dict:
     return {p.chave: p.padrao for p in PARAMETROS[tipo]}
+
+
+def completos(x: LigacaoMetalica) -> dict:
+    """Os parâmetros dela. O que ela não guarda, por ser de antes de o parâmetro existir, vale o padrão."""
+    return {**padroes(x.tipo), **x.parametros}
 
 
 def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:
@@ -393,6 +402,8 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
             if isinstance(o, ps.SoldaMetalica):
                 o.principal, o.secundarias = novas.get(o.principal, o.principal), [novas.get(i, i) for i in o.secundarias]
             velha = antigas.get(o.id)
+            if velha is not None and isinstance(o, ps.SoldaMetalica):
+                o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
             if velha is None:
                 criados.append(cm.Entrada(o.id, t, "", contas[t], o))
                 contas[t] += 1

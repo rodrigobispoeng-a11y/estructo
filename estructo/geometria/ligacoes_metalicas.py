@@ -37,6 +37,7 @@ class Vista:
     furos: list = field(default_factory=list)                # [(x, y, ø)]
     perfis: list = field(default_factory=list)               # contornos do que se vê atrás ou na frente
     titulo: str = ""
+    altura: float | None = None                              # a do lado a prumo, na chapa inclinada; sem ela, a do contorno
 
 
 @dataclass
@@ -72,8 +73,8 @@ class Feito:
                                                           classe=v["classe"], **k)
 
     def soldar(self, chave: str, principal: str, secundarias, v: dict, uniao: str = ps.FABRICA, lados: str = "") -> None:
-        self.soldas[chave] = ps.SoldaMetalica(chave, principal=principal, secundarias=list(secundarias), uniao=uniao, perna=float(v["perna"] or 0.0),
-                                              lados=lados or v["lados"])
+        self.soldas[chave] = ps.SoldaMetalica(chave, principal=principal, secundarias=list(secundarias), uniao=uniao, tipo=v["solda"],
+                                              perna=float(v["perna"] or 0.0) if v["solda"] == ps.FILETE else 0.0, lados=lados or v["lados"])
 
     def cortar(self, ident: str, a, b, n) -> None:
         self.cortes.append((ident, _t(a), _t(b), _t(n)))
@@ -466,7 +467,7 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
             f.chapa(f"EN{nome}{letra}{s}", meio + lado * w.tw / 2000 * u, lado * u, h, _retangulo(0.0, largura, -meia, meia, c, (0, 3)), t, v["aco"])
             feitas.append(f"EN{nome}{letra}{s}")
     if feitas:
-        f.soldar(f"SE{s}", apoio, feitas, {**v, "perna": None}, lados=ps.CONTORNO)
+        f.soldar(f"SE{s}", apoio, feitas, {**v, "solda": ps.FILETE, "perna": None}, lados=ps.CONTORNO)
 
 
 # --- a viga soldada ---------------------------------------------------------------------------------------------------------
@@ -528,8 +529,8 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
     from estructo.aco.fabricacao import linhas_de_parafusos
     viga, apoio = obra.x.pecas[:2]
     d, furo = _d(v)
-    for k, e in enumerate(_encontros(obra, viga, apoio)):
-        s, p, w = _numero(k), pf.perfil(e.q.nome), pf.perfil(e.w.nome)
+    for i, e in enumerate(_encontros(obra, viga, apoio)):
+        s, p, w = _numero(i), pf.perfil(e.q.nome), pf.perfil(e.w.nome)
         if p.forma not in ("I", "U", "Ue"):
             raise LigacaoInvalida(f"{obra.nome(viga)}: a chapa simples pede um perfil com alma (I, U ou Ue)")
         x1 = max(0.0, _extensao(e.w, e, e.X)[1])
@@ -541,6 +542,8 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
                 raise LigacaoInvalida("a viga não cabe entre as mesas do pilar")
             fora = 0.0
         cima, baixo, ate = _recortes(f, v, e, p, w, aba)
+        # as distâncias entre furos e a altura da chapa são na vertical; as bordas e o lugar na alma, perpendiculares à viga: `k` leva umas às outras
+        sobe, k = (e.tan, 1.0 / e.cos) if v["inclinada"] else (0.0, 1.0)
         # linhas, na altura livre da alma
         kk = p.tf + _raio(e.q.nome)
         alto, fundo = p.h / 2 - max(cima, kk), -p.h / 2 + max(baixo, kk)
@@ -552,26 +555,27 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         elif ";" in v["passos"] or "*" in v["passos"]:
             n = next((i + 1 for i in range(1, 50) if _serve(v["passos"], i)), 2)
         else:
-            n, padrao, b1 = linhas_de_parafusos((altura or alto - fundo), padrao, borda, d)
+            n, cabem, b1 = linhas_de_parafusos((altura / k if altura else alto - fundo), padrao / k, borda, d)
+            padrao = padrao if cabem == padrao / k else _abaixo(cabem * k)
             borda = b1 if v["borda"] is None else borda
             if not n:
                 raise LigacaoInvalida(f"não cabe parafuso de {v['diametro']} na alma de {obra.nome(viga)}")
         vaos = lm.passos(v["passos"], n - 1) if v["passos"] and n > 1 else [padrao] * (n - 1)
-        if v["passos"] == "" and n > 1 and sum(vaos) + 2 * borda > alto - fundo + 0.5 and altura is None:
-            vaos = [_abaixo((alto - fundo - 2 * borda) / (n - 1))] * (n - 1)
+        if v["passos"] == "" and n > 1 and sum(vaos) + 2 * borda * k > (alto - fundo) * k + 0.5 and altura is None:
+            vaos = [_abaixo((alto - fundo - 2 * borda) * k / (n - 1))] * (n - 1)
         if altura is None:
-            altura = sum(vaos) + 2 * borda
+            altura = sum(vaos) + 2 * borda * k
         elif v["borda"] is None:
-            borda = (altura - sum(vaos)) / 2
-        if altura > alto - fundo + 0.5:
-            raise LigacaoInvalida(f"a chapa de {altura:.0f} mm não cabe na altura livre da alma, de {alto - fundo:.0f} mm")
-        meio = min(max(0.0, fundo + altura / 2), alto - altura / 2)
-        f.auto["do_topo"] = p.h / 2 - meio - altura / 2
+            borda = (altura - sum(vaos)) / 2 / k
+        if altura > (alto - fundo) * k + 0.5:
+            raise LigacaoInvalida(f"a chapa de {altura:.0f} mm não cabe na altura livre da alma, de {(alto - fundo) * k:.0f} mm")
+        meio = min(max(0.0, fundo * k + altura / 2), alto * k - altura / 2)
+        f.auto["do_topo"] = p.h / 2 - (meio + altura / 2) / k
         if v["do_topo"] is not None:
-            meio = p.h / 2 - v["do_topo"] - altura / 2
-            if meio + altura / 2 > alto + 0.5 or meio - altura / 2 < fundo - 0.5:
+            meio = (p.h / 2 - v["do_topo"]) * k - altura / 2
+            if meio + altura / 2 > alto * k + 0.5 or meio - altura / 2 < fundo * k - 0.5:
                 raise LigacaoInvalida("nesta posição a chapa passa da parte reta da alma")
-        zs = [meio + altura / 2 - borda - sum(vaos[:i]) for i in range(n)]
+        zs = [meio + altura / 2 - borda * k - sum(vaos[:i]) for i in range(n)]
         # no comprimento
         recuo = fora + v["folga"]
         bh, colunas = v["borda_h"] if v["borda_h"] is not None else _borda(d), v["colunas"]
@@ -581,8 +585,9 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         f.auto.update(linhas=n, altura=altura, borda=borda, borda_h=bh, passo_colunas=passo, largura=largura)
         if n > 1:
             f.auto["passos"] = "; ".join(f"{x:.0f}" for x in vaos)
-        contorno = _retangulo(0.0, largura, meio - altura / 2, meio + altura / 2, v["chanfro"], (1, 2))
-        furos = [(x, z, furo) for x in xs for z in zs]
+        contorno = [(x, z + x * sobe) for x, z in _retangulo(0.0, largura, meio - altura / 2, meio + altura / 2, v["chanfro"], (1, 2))]
+        furos = [(x, z + x * sobe, furo) for x in xs for z in zs]
+        desce = 0.0 if sobe else e.tan * (xs[0] + xs[-1]) / 2          # a chapa a prumo fica com os furos no meio da altura da viga
         _conferir_furos(f, contorno, furos, d)
         if bh < lg.borda_minima(d) - 0.5:
             f.avisar(f"Furo a {bh:.0f} mm da ponta do perfil; a mínima da NBR 8800 é {lg.borda_minima(d):.0f} mm.")
@@ -595,12 +600,10 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         for i, lado in enumerate(lados):
             y = b + t / 2 if lado > 0 else a - t / 2
             nome = f"CH{s}" if not i else f"CHB{s}"
-            desce = e.tan * (xs[0] + xs[-1]) / 2
             f.chapa(nome, e.p(0.0, y, desce), e.X, e.Z, contorno, t, v["aco"])
             chapas.append((nome, y, lado))
         f.soldar(f"S{s}", apoio, [c[0] for c in chapas], v)
         y, lado = max((c[1] for c in chapas)) if len(chapas) > 1 else chapas[0][1], 1 if len(chapas) > 1 else chapas[0][2]
-        desce = e.tan * (xs[0] + xs[-1]) / 2
         f.parafusar(f"PF{s}", [e.p(x, y + lado * t / 2, z + desce) for x, z, _o in furos], -lado * e.Y, v)
         f.cortar(viga, e.no_eixo(recuo), e.fim, -e.X)
         _recortar(f, viga, e, p, recuo, cima, baixo, ate)
@@ -608,7 +611,9 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
             fim, h = largura + 60.0, p.h / 2
             perfil = [(recuo, -h + baixo), *([(ate, -h + baixo), (ate, -h)] if baixo else []), (fim, -h), (fim, h),
                       *([(ate, h), (ate, h - cima)] if cima else []), (recuo, h - cima)]
-            f.vista = Vista(contorno, furos, [perfil, [(-40.0, -h - 30), (0.0, -h - 30), (0.0, h + 30), (-40.0, h + 30)]], "Chapa na alma, vista de lado")
+            perfil = [(x, z * k + x * sobe) for x, z in perfil]
+            z0, z1 = min(z for _x, z in perfil) - 30, max(z for _x, z in perfil) + 30
+            f.vista = Vista(contorno, furos, [perfil, [(-40.0, z0), (0.0, z0), (0.0, z1), (-40.0, z1)]], "Chapa na alma, vista de lado", altura)
 
 
 def _serve(texto: str, vaos: int) -> bool:

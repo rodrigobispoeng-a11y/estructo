@@ -102,6 +102,7 @@ class DaBase:
     perna: float = 0.0                        # mm; 0: a mínima
     de_obra: bool = False
     contorno: bool = True
+    solda: str = ps.FILETE                    # o tipo
 
 
 @dataclass(eq=False)
@@ -358,7 +359,7 @@ def _chumbadores_do_modelo(cena: Cena, edificio) -> None:
                 c = chapas[i]
                 for x in edificio.soldas_metalicas:
                     if i in x.ids:
-                        cena.bases_do_modelo.update({k: DaBase(g.tipo, g.classe, c.aco, x.perna, x.uniao == ps.OBRA, x.lados == ps.CONTORNO)
+                        cena.bases_do_modelo.update({k: DaBase(g.tipo, g.classe, c.aco, x.perna, x.uniao == ps.OBRA, x.lados == ps.CONTORNO, x.tipo)
                                                      for k in x.ids if k in pilares})
                 if g.graute > 0 and c.id not in com_grout and w[2] > 0.95:
                     com_grout.add(c.id)
@@ -483,6 +484,7 @@ def _ligar(cena: Cena) -> None:
         b.pecas = vistos
 
 
+FORA_DO_EIXO = 1000.0                     # mm: mais que a meia altura de qualquer perfil com a chapa de topo
 NO_PILAR, NA_VIGA, NO_POSTE, EMENDA = "pilar", "viga", "poste", "emenda"
 
 
@@ -558,14 +560,22 @@ def nos(cena: Cena) -> list[No]:
     return saida
 
 
+def _no_braco(p: Peca, ponto) -> bool:
+    """Longe do eixo do pilar: é a ponta de uma viga soldada nele, num conjunto."""
+    return p.elemento == pd.PILAR and float(np.linalg.norm(p.local(ponto)[1:])) > FORA_DO_EIXO
+
+
 def _da_ponta(p: Peca, ponto) -> float:
+    if _no_braco(p, ponto):
+        return 0.0
     s = p.local(ponto)[0]
     return float(min(abs(s - p.s0), abs(s - p.s1)))
 
 
 def _de_apoio(p: Peca, ponto) -> tuple:
-    """Na frente, quem apoia: o pilar, depois a viga que passa pelo encontro."""
-    return p.elemento != pd.PILAR, _da_ponta(p, ponto) < 150, -_da_ponta(p, ponto)
+    """Na frente, quem apoia: o pilar, depois a viga que passa pelo encontro. O pilar com uma viga soldada chega ao outro pilar pela ponta dela: vale o de eixo mais perto."""
+    pilar = p.elemento == pd.PILAR
+    return not pilar, pilar and round(float(np.linalg.norm(p.local(ponto)[1:])) / 100), _da_ponta(p, ponto) < 150, -_da_ponta(p, ponto)
 
 
 def _por_lugar(itens, apoio: Peca) -> list:

@@ -220,7 +220,7 @@ def no_3d(edificio, x: lgp.LigacaoDeProjeto, lugar: lgp.LugarDaLigacao, v: dict 
     if m is None or m.problema or m.id in (lgm.mexidas(edificio, {m.id}) if mexidas is None else mexidas):
         return False
     try:
-        return m.tipo == MACRO[x.entrada["tipo"]] and m.parametros == (parametros(gd.ler(x.entrada)) if v is None else v)
+        return m.tipo == MACRO[x.entrada["tipo"]] and lgm.completos(m) == (parametros(gd.ler(x.entrada)) if v is None else v)
     except (NaoVaiAo3D, EntradaInvalida):
         return False
 
@@ -284,7 +284,7 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
         mexidas = lgm.mexidas(edificio, {q.macro for q in x.lugares})
         for k, q in enumerate(x.lugares):
             m = existentes.get(q.macro) or _nas_pecas(edificio, x.no, q.pecas)
-            if m is not None and m.tipo == tipo and m.parametros == v and not m.problema and q.macro == m.id and m.id not in mexidas:
+            if m is not None and m.tipo == tipo and lgm.completos(m) == v and not m.problema and q.macro == m.id and m.id not in mexidas:
                 continue
             if m is None or m.tipo != tipo:
                 nomes.append(lgm.proximo_nome(edificio, tipo, nomes))

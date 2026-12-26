@@ -417,18 +417,74 @@ def _enrijecido(mz: float = 0.0):
     return g, b, s, altura
 
 
-def test_enrijecedor_leva_a_mesa_da_viga():
+def _do_par(g, b, s, momento: float, normal: float = 20.0):
+    return [x for x in _verificador_falso(g, {b.id: ([normal, 0.0, -50.0], [0.0, momento, 0.0])}).todas_as_soldas() if x.solda_id == s.id]
+
+
+# HP 250 × 62,0 de fy 345, com k = 10,7 + 12,0 = 22,7 mm, e a mesa de 9,7 mm da viga: 5.7.2, 5.7.3 e 5.7.4 à mão
+FLEXAO = 6.25 * 10.7 ** 2 * 345 / 1.1 / 1000                                                                         # 224,4 kN
+ESCOAMENTO = 1.10 * (5 * (10.7 + 1000 * R_HP) + 9.7) * 345 * 10.5 / 1.1 / 1000                                       # 446,3 kN
+ENRUGAMENTO = 0.66 * 10.5 ** 2 / 1.1 * (1 + 3 * 9.7 / 246 * (10.5 / 10.7) ** 1.5) * math.sqrt(200e3 * 345 * 10.7 / 10.5) / 1000      # 618,6 kN
+
+
+def test_enrijecedor_leva_o_que_passa_do_pilar():
     g, b, s, altura = _enrijecido()
-    feitas = [x for x in _verificador_falso(g, {b.id: ([20.0, 0.0, -50.0], [0.0, 60.0, 0.0])}).todas_as_soldas() if x.solda_id == s.id]
-    # mesa de cima: 60/0,3003 + 20/2 = 209,8 kN, metade em cada chapa; o cordão da mesa tem os dois lados de 110 mm menos o raio do pilar e o
-    # da ponta livre de 9,5 mm (no raio não há canto); os da alma têm dois lados de `altura` menos os dois raios
-    mesa = (60 / 0.3003 + 10.0) / 2
+    feitas = _do_par(g, b, s, 120.0)
+    # mesa de cima tracionada: 120/0,3003 + 20/2 = 409,6 kN. O pilar leva 224,4 (flexão da mesa); o resto, 185,2, metade em cada chapa. O cordão
+    # da mesa tem os dois lados de 110 mm menos o raio do pilar e o da ponta livre de 9,5 mm; os da alma, dois lados de `altura` menos dois raios
+    mesa = (120 / 0.3003 + 10.0 - FLEXAO) / 2
     L = 2 * (0.110 - R_HP) + 0.0095
+    assert pytest.approx((224.4, 446.3, 618.6), abs=0.3) == (FLEXAO, ESCOAMENTO, ENRUGAMENTO)
     assert len(feitas) == 2 and mesa / (2 * (altura - 2 * R_HP)) < mesa / L          # governa o da mesa
     for x in feitas:
         solda = next(c for c in x.conferencias if c.titulo == "Metal da solda")
         assert solda.sd == pytest.approx(mesa / L, rel=1e-3)
-        assert solda.rd == pytest.approx(0.6 * 485 * 6 / math.sqrt(2) / 1.35) and x.situacao == sm.ATENDE and sm.DA_MESA in x.avisos and x.caso == "ELU 1"
+        assert solda.rd == pytest.approx(0.6 * 485 * 6 / math.sqrt(2) / 1.35) and x.situacao == sm.ATENDE and x.caso == "ELU 1"
+        assert x.avisos[-1] == f"{sm.DESCONTADA} (flexão local da mesa, 5.7.2)"
+        assert [p.valor for p in solda.passos[:2]] == pytest.approx([120 / 0.3003 + 10.0, FLEXAO], rel=1e-3)
+
+
+def test_pilar_que_resiste_sozinho_dispensa_o_enrijecedor():
+    g, b, s, _altura = _enrijecido()
+    feitas = _do_par(g, b, s, 60.0)                                                  # 60/0,3003 + 10 = 209,8 kN < 224,4
+    assert {(x.situacao, x.motivo) for x in feitas} == {(sm.SEM_ESFORCO, sm.DISPENSADO)}
+
+
+def test_mesa_comprimida_desconta_o_escoamento_da_alma():
+    g, b, s, _altura = _enrijecido()
+    x = _do_par(g, b, s, -180.0, 0.0)[0]                                             # 180/0,3003 = 599,4 kN, acima do escoamento e abaixo do enrugamento
+    solda = next(c for c in x.conferencias if c.titulo == "Metal da solda")
+    assert solda.sd == pytest.approx((180 / 0.3003 - ESCOAMENTO) / 2 / (2 * (0.110 - R_HP) + 0.0095), rel=2e-3)
+    assert "escoamento local da alma, 5.7.3" in x.avisos[-1]
+
+
+def test_sem_solda_direta_so_a_compressao_se_desconta():
+    """Com uma chapa de topo parafusada, a mesa tracionada não chega numa linha à do pilar: a 5.7.2 não vale."""
+    g, b, s, _altura = _enrijecido()
+    g.e.soldas_metalicas = [s]
+    b.inicio = (FACE + 0.0125, 0.0, 3.5)
+    c = _ret("CT", (FACE, 0.0, 3.5), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.20, 0.36, 12.5, ps.FRENTE)
+    g.e.chapas_metalicas.append(c)
+    _soldar(g, b.id, c.id, perna=6.0)
+    g.e.parafusos_metalicos.append(ps.ParafusosMetalicos(lugares=[(FACE, y, 3.5 + z) for y in (-0.06, 0.06) for z in (-0.1, 0.1)], direcao=(-1.0, 0.0, 0.0)))
+    x = _do_par(g, b, s, 60.0)[0]
+    solda = next(q for q in x.conferencias if q.titulo == "Metal da solda")
+    # a força de 50 kN a 12,5 mm da face, entre o centro dos cordões da chapa e a ponta da barra, não muda o momento: os dois são o mesmo ponto
+    assert solda.sd == pytest.approx((60 / 0.3003 + 10.0) / 2 / (2 * (0.110 - R_HP) + 0.0095), rel=0.02)
+    assert x.avisos[-1] == f"{sm.DA_MESA}: {sm.SEM_SOLDA_DIRETA}"
+    assert _do_par(g, b, s, -60.0)[0].motivo == sm.DISPENSADO
+
+
+def test_viga_de_altura_variavel_no_enrijecedor():
+    """A altura que vale é a da ponta soldada, 300 mm, e não a maior, 600: o braço é 300 − 12,5 = 287,5 mm."""
+    g, b, s, _altura = _enrijecido()
+    b.perfil = pf.nome_variavel(300, 600, 200, 8, 12.5)
+    x = _do_par(g, b, s, 120.0, 0.0)[0]
+    solda = next(c for c in x.conferencias if c.titulo == "Metal da solda")
+    assert solda.passos[0].valor == pytest.approx(120 / 0.2875, rel=1e-3)
+    assert solda.sd == pytest.approx((120 / 0.2875 - FLEXAO) / 2 / (2 * (0.110 - R_HP) + 0.0095), rel=2e-3)
+    b.perfil = pf.nome_variavel(600, 300, 200, 8, 12.5)                              # a mesa sobe 150 mm e deixa o enrijecedor longe dela
+    assert {y.motivo for y in _do_par(g, b, s, 120.0, 0.0)} == {sm.NADA_PRESO}
 
 
 def test_enrijecedor_longe_da_mesa_fica_sem_esforco():

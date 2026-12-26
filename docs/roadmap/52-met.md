@@ -138,7 +138,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   mudou depois de numerado e comparação de duas peças (pedido do Eng. Rodrigo, 25/12/2026; D-3490 a D-3492). Pronto com ok visual
 - [ ] AS.2b Marca digitada à mão, aviso na Central de avisos e no «Gerar detalhamento», e nome fixo dos nós (DET. 01…)
 - [x] AS.8 «Listas e lotes» das peças de aço: busca por propriedade salva com nome, peso e centro de gravidade da seleção (também no 3D), lote e fase por peça e
-  lista de material em planilha `.xlsx` (pedido do Eng. Rodrigo, 25/12/2026; D-3640 e D-3641). Pronto com ok visual
+  lista de material em planilha `.xlsx` (pedido do Eng. Rodrigo, 25/12/2026; D-3640 e D-3641). Ok visual em 26/12/2026
 - [ ] AS.8b Cores por lote ou fase no 3D, lote no painel Propriedades e na lista das pranchas, parafusos por lote, buscas no template do escritório
 - [ ] MET.22f Peças exatas (chapas, parafusos, chumbadores) no 3D do programa, como nas perspectivas das pranchas
 
@@ -154,3 +154,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Pronto com ok visual
 - [x] MET.24c Dupla cantoneira, caixão com solda intermitente e solda do caixão, terça contínua, e carga concentrada com o comprimento de apoio
   (D-3191). Pronto com ok visual
+- [x] MET.24d Colapso igual em qualquer máquina: sinal e base dos modos de flambagem fixos, e a onda das chapas nos dois sentidos na seção simétrica
+- [x] MET.24e Enrugamento da alma no perfil dobrado: o ponto de contato rola para a alma quando a dobra gira (D-3191)
+- [x] MET.24f Tempo da barra por elementos finitos: terça contínua de três vãos de 309 s para 88 s (tangente exata, elementos elásticos sem camadas,
+  Cholesky em frentes, os dois lados do colapso ao mesmo tempo)
+- [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
+- [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)

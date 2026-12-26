@@ -103,6 +103,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       False, 0.0, 0.0, "adimensional", "D-2977 (NBR 9062:2017, 7.3.3.14)", _ESC, _DIM, tipo="sim/não"),
     DefinicaoCriterio("pre_moldados_cintamento_topo", "Pré-moldados: cintamento do topo do pilar em que a viga assenta", _G,
                       True, 0.0, 0.0, "adimensional", "D-2978 (NBR 9062:2017, 6.2.3)", _ESC, _DIM, tipo="sim/não"),
+    DefinicaoCriterio("pre_moldados_tensao_almofada_topo",
+                      "Pré-moldados: tensão admissível da almofada no topo do pilar, em serviço, em MPa (0 = não confere)", _G,
+                      7.0, 0.0, 15.0, "adimensional", "D-3626 (NBR 9062:2017, 7.2.1.6)", _ESC, _DIM),
     # PRE.14 (D-2973): cálice de fundação
     DefinicaoCriterio("pre_moldados_calice_interface", "Cálice: interface do furo com o pilar", _G, "Rugosa", 0.0, 0.0, "adimensional",
                       "NBR 9062:2017, 7.7.1.3; D-2973 e D-2974", _ESC, _DIM, tipo="escolha", opcoes=("Lisa", "Rugosa", "Com chaves")),

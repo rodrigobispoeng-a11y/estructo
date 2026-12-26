@@ -1,4 +1,4 @@
-"""PRE.8: as posições dos painéis alveolares do edifício (LA1, LA2…): os painéis de mesma seção, planta e recortes são a mesma
+"""PRE.8 e PRE.23: as posições dos painéis pré-moldados do edifício, alveolares (LA1, LA2…) e π (LP1, LP2…): os painéis de mesma seção, planta e recortes são a mesma
 peça de fábrica. Quantidade por pavimento, volume, peso e o que a fábrica ou a montagem não aceitam. Sem Qt."""
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from estructo.unidades import KN_POR_TF
 GAMA = 25.0                  # kN/m³, concreto armado (NBR 6118, 8.2.2)
 CASAS = 3                    # mm: diferença que a fábrica não distingue
 TOL_APOIO = 0.005            # m
-NAO_ATENDEM = ("PRE-38",)     # saem como erro na Central
+NAO_ATENDEM = ("PRE-38", "PRE-41")     # saem como erro na Central
 ENTRA_NA_PECA = 1e-3         # m², área do painel dentro da viga pré-moldada que já é interferência
 
 
@@ -35,6 +35,9 @@ class PosicaoPainel:
     tabela: str = ""                                         # «PA20 Tatu», a que verifica o painel; vazio: nenhuma (PRE.8b)
     armacao: str = ""                                        # a armação dela
     verificacoes: list = field(default_factory=list)         # (nome da laje, motivo da laje inteira, `VerificacaoPainel` ou None)
+
+    pi: bool = False                                         # PRE.23: painel π
+    ocorrencias: list = field(default_factory=list)          # do π: (id do pavimento, repetição, id da laje, índice do painel nela)
 
     @property
     def quantidade(self) -> int:
@@ -79,7 +82,13 @@ class PosicaoPainel:
 
 
 def posicoes(edificio) -> list[PosicaoPainel]:
-    return _agrupar(edificio, verificar=True)[0]
+    """As dos painéis alveolares, com a verificação pela tabela do fabricante."""
+    return [p for p in _agrupar(edificio, verificar=True)[0] if not p.pi]
+
+
+def posicoes_do_pi(edificio) -> list[PosicaoPainel]:
+    """As dos painéis π; o cálculo delas é de `lajes.paineis_pi`."""
+    return [p for p in _agrupar(edificio)[0] if p.pi]
 
 
 def nomes(edificio, pavimento_id: str) -> dict[str, list[str]]:
@@ -95,24 +104,29 @@ def _agrupar(edificio, verificar: bool = False) -> tuple[list[PosicaoPainel], di
     achadas: dict[tuple, PosicaoPainel] = {}
     por_pavimento: dict[str, dict[str, list[str]]] = {}
     for pav in edificio.pavimentos:
-        for laje in sorted((x for x in pav.lajes if al.e_alveolar(x)), key=lambda x: _ordem(x.nome)):
+        for laje in sorted((x for x in pav.lajes if al.e_de_paineis(x)), key=lambda x: _ordem(x.nome)):
             dela = por_pavimento.setdefault(pav.id, {}).setdefault(laje.id, [])
             lidas = [(k, pt.ler(laje, pav.id, k)) for k in range(1, len(edificio.instancias_de(pav.id)) + 1)]
-            lidas = [(k, x, lpa.verificar(edificio, pav.id, x, k) if verificar else None) for k, x in lidas if al.e_alveolar(x)]
+            lidas = [(k, x, lpa.verificar(edificio, pav.id, x, k) if verificar and not al.e_laje_pi(x) else None)
+                     for k, x in lidas if al.e_de_paineis(x)]
+            pi = al.e_laje_pi(laje)
             for vez, i, q, n, v in ((k, i, q, x.nervura, v) for k, x, v in lidas for i, q in enumerate(x.nervura.paineis)):
                 chave, planta, cortes = _forma(q, n)
                 da_tabela = (nome_da_tabela(n.tabela), n.armacao) if n.tabela is not None else ("", "")
-                chave = (*chave, *da_tabela)                         # a armação faz do painel outra peça de fábrica
+                # a armação faz do painel outra peça de fábrica; no π, também a capa, que muda o cálculo dele
+                chave = (*chave, *da_tabela, round(n.capa, 4) if pi else None)
                 p = achadas.get(chave)
                 if p is None:
-                    p = achadas[chave] = PosicaoPainel(f"LA{len(achadas) + 1}", n.painel, planta, *cortes, tabela=da_tabela[0],
-                                                       armacao=da_tabela[1])
+                    nome = f"{'LP' if pi else 'LA'}{sum(x.pi == pi for x in achadas.values()) + 1}"
+                    p = achadas[chave] = PosicaoPainel(nome, n.painel, planta, *cortes, tabela=da_tabela[0], armacao=da_tabela[1], pi=pi)
                 p.onde[pav.id] += 1
                 p.lajes[(pav.id, laje.nome)] = p.lajes.get((pav.id, laje.nome), 0) + 1
+                if pi:
+                    p.ocorrencias.append((pav.id, vez, laje.id, i))
                 if v is not None:
                     p.verificacoes.append((laje.nome, v.motivo, None if v.motivo else v.paineis[i]))
                 p.capas.add(round(n.capa, 4))
-                p.largura_minima = max(p.largura_minima, al.criterios_guardados(n).recorte_minimo)
+                p.largura_minima = max(p.largura_minima, al.menor_largura_do_pi(n.painel) if pi else al.criterios_guardados(n).recorte_minimo)
                 if vez == 1:
                     dela.append(p.nome)
     return list(achadas.values()), por_pavimento
@@ -165,31 +179,41 @@ def _simetrica(secao: SecaoPainel) -> bool:
 
 
 def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
-    from estructo.modelo.pecas_pre_moldadas import TOL, _criterio, _nomes, _numero
-    lista = posicoes(edificio)
-    if not lista:
+    from estructo.lajes import paineis_pi as lpi
+    alveolares, do_pi = posicoes(edificio), posicoes_do_pi(edificio)
+    if not alveolares and not do_pi:
         return []
+    por_pavimento = _agrupar(edificio)[1]
+    curtos, dentro = _apoios(edificio, por_pavimento), _dentro_das_pecas(edificio, por_pavimento)
+    saida = []
+    for lista, nome, sigla in ((alveolares, "painéis alveolares", "LA"), (do_pi, "painéis π", "LP")):
+        if lista:
+            saida += _da_fabrica(edificio, criterios, lista, nome, *([t for t in x if t.startswith(sigla)] for x in (curtos, dentro)))
+    return saida + _da_tabela(alveolares) + lpi.avisos(edificio, criterios)
+
+
+def _da_fabrica(edificio, criterios, lista, nome: str, curtos, dentro) -> list[tuple[str, str]]:
+    from estructo.modelo.pecas_pre_moldadas import TOL, _criterio, _nomes, _numero
     saida = []
     cmax = _criterio("pre_moldados_comprimento_maximo", edificio, criterios)
     pmax = _criterio("pre_moldados_peso_maximo", edificio, criterios)
     longos = [f"{p.nome} ({_numero(p.comprimento)} m)" for p in lista if p.comprimento > cmax + TOL]
     pesados = [f"{p.nome} ({_numero(p.peso / KN_POR_TF)} tf)" for p in lista if p.peso > pmax + 1e-6]
     if longos:
-        saida.append(("PRE-31", f"painéis alveolares mais compridos que o máximo de {_numero(cmax)} m: {_nomes(longos)}."))
+        saida.append(("PRE-31", f"{nome} mais compridos que o máximo de {_numero(cmax)} m: {_nomes(longos)}."))
     if pesados:
-        saida.append(("PRE-32", f"painéis alveolares mais pesados que o máximo de {_numero(pmax / KN_POR_TF)} tf: {_nomes(pesados)}."))
+        saida.append(("PRE-32", f"{nome} mais pesados que o máximo de {_numero(pmax / KN_POR_TF)} tf: {_nomes(pesados)}."))
     estreitos = [f"{p.nome} ({_numero(p.largura * 100, 0)} cm)" for p in lista if p.largura < p.largura_minima - TOL]
-    curtos, dentro = _apoios(edificio), _dentro_das_pecas(edificio)
     if curtos:
-        saida.append(("PRE-33", "painéis alveolares com ponta sem viga embaixo ou com menos apoio que o pedido: "
+        saida.append(("PRE-33", f"{nome} com ponta sem viga embaixo ou com menos apoio que o pedido: "
                                 f"{_nomes(curtos)}. Ponha uma viga na ponta, mude a direção ou preveja o suporte metálico da abertura."))
     if dentro:
-        saida.append(("PRE-34", "painéis alveolares que entram na parte já fabricada da viga pré-moldada: "
+        saida.append(("PRE-34", f"{nome} que entram na parte já fabricada da viga pré-moldada: "
                                 f"{_nomes(dentro)}. A viga precisa de aba ou de capa com a altura da laje."))
     if estreitos:
-        saida.append(("PRE-36", f"painéis alveolares cortados abaixo da largura mínima: {_nomes(estreitos)}. Mude a direção ou o lado do "
+        saida.append(("PRE-36", f"{nome} cortados abaixo da largura mínima: {_nomes(estreitos)}. Mude a direção ou o lado do "
                                 "painel cortado, ou concrete a faixa no local."))
-    return saida + _da_tabela(lista)
+    return saida
 
 
 def _da_tabela(lista) -> list[tuple[str, str]]:
@@ -250,24 +274,25 @@ def kgf(v: float) -> str:
     return f"{v / KN_POR_TF * 1000:.0f}"
 
 
-def _apoios(edificio) -> list[str]:
+def _apoios(edificio, por_pavimento: dict) -> list[str]:
     from shapely.ops import unary_union
 
     from estructo.modelo import pavimento_tipo as pt
     achados: Counter = Counter()
     for pav in edificio.pavimentos:
-        dela = nomes(edificio, pav.id)
+        dela = por_pavimento.get(pav.id, {})
+        lida = al.PlantaLida(edificio, pav.id) if dela else None
         for laje in (x for x in pav.lajes if x.id in dela):
             n = pt.ler(laje, pav.id, 1).nervura
-            vigas = unary_union([Polygon(c).buffer(0) for c in al.obstaculos(edificio, pav.id, laje)[0]])
+            vigas = unary_union([Polygon(c).buffer(0) for c in lida.em_volta(laje)[0]])
             pedido = al.criterios_guardados(n).apoio - TOL_APOIO
             for q, nome in zip(n.paineis, dela[laje.id]):
-                if min(al.medidas(q, n.angulo, vigas).apoios) < pedido:
+                if min(al.medidas(q, n.angulo, vigas, al.nervuras_apoiadas(n, q)).apoios) < pedido:
                     achados[f"{nome} na {laje.nome}"] += 1
     return list(achados)
 
 
-def _dentro_das_pecas(edificio) -> list[str]:
+def _dentro_das_pecas(edificio, por_pavimento: dict) -> list[str]:
     from shapely.strtree import STRtree
 
     from estructo.geometria import solidos as so
@@ -278,7 +303,7 @@ def _dentro_das_pecas(edificio) -> list[str]:
         return []
     arvore, achados = STRtree([f[1] for f in faixas]), {}
     for pav in edificio.pavimentos:
-        dela = nomes(edificio, pav.id)
+        dela = por_pavimento.get(pav.id, {})
         for laje in (x for x in pav.lajes if x.id in dela):
             paineis = [p for p in so.solidos_da_laje_na_vista(edificio, laje, pav.id) if p.tipo == "Painel" and p.ocorrencia == 1]
             for p, nome in zip(paineis, dela[laje.id]):

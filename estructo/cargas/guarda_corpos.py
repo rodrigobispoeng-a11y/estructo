@@ -29,11 +29,11 @@ def pesos(edificio) -> dict[str, float]:
 
 def _apoios(c, edificio, barras: dict, vigas: dict) -> dict[str, float]:
     """{id: comprimento, m} das vigas e barras que ainda existem embaixo do guarda-corpo."""
-    from estructo.modelo.barras_metalicas import GUARDA_CORPO
+    from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
     from estructo.modelo.macros_guarda_corpo import ids_dos_apoios
     apoios = {}
     for i in sorted(ids_dos_apoios(c, edificio.conjuntos_metalicos)):
-        if i in barras and barras[i].funcao != GUARDA_CORPO:
+        if i in barras and barras[i].funcao not in FORA_DO_PORTICO:
             apoios[i] = barras[i].comprimento
         elif i in vigas:
             apoios[i] = sum(math.dist(p, q) for p, q in zip(vigas[i].pontos, vigas[i].pontos[1:]))
@@ -41,14 +41,15 @@ def _apoios(c, edificio, barras: dict, vigas: dict) -> dict[str, float]:
 
 
 def soltos(edificio) -> list:
-    """As barras de guarda-corpo que não são de macro nenhuma, ou cuja macro perdeu todos os apoios: ninguém sabe onde elas pesam."""
+    """As barras de guarda-corpo e as nervuras de piso que não são de macro nenhuma, ou cujo guarda-corpo perdeu todos os apoios: ninguém sabe onde
+    elas pesam."""
     from estructo.modelo import barras_metalicas as bm
-    from estructo.modelo.conjuntos_metalicos import GUARDA_CORPO
-    if not any(b.funcao == bm.GUARDA_CORPO for b in edificio.barras_metalicas):
+    from estructo.modelo.conjuntos_metalicos import GUARDA_CORPO, PISO
+    if not any(b.funcao in bm.FORA_DO_PORTICO for b in edificio.barras_metalicas):
         return []
     barras, vigas = {b.id: b for b in edificio.barras_metalicas}, {v.id: v for p in edificio.pavimentos for v in p.vigas}
-    meus = {i for c in edificio.conjuntos_metalicos if c.tipo == GUARDA_CORPO and _apoios(c, edificio, barras, vigas) for i in c.barras.values()}
-    return [b for b in edificio.barras_metalicas if b.funcao == bm.GUARDA_CORPO and b.id not in meus]
+    meus = {i for c in edificio.conjuntos_metalicos if c.tipo == PISO or c.tipo == GUARDA_CORPO and _apoios(c, edificio, barras, vigas) for i in c.barras.values()}
+    return [b for b in edificio.barras_metalicas if b.funcao in bm.FORA_DO_PORTICO and b.id not in meus]
 
 
 def lidas_pelo_calculo(edificio) -> list:

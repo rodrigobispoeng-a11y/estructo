@@ -83,7 +83,15 @@ class Desenho:
 
     @property
     def perfis(self) -> list:
-        return [c for c in self.corpos if c.tipo == pd.PERFIL]
+        """Os da peça principal; na chapa com cantoneiras soldadas (AS.6b), só a chapa: elas são o que se solda nela."""
+        return self.corpos[:1] if self.na_chapa else [c for c in self.corpos if c.tipo == pd.PERFIL]
+
+    @property
+    def na_chapa(self) -> bool:
+        return self.corpos[0].tipo == pd.CHAPA
+
+    def principal(self, c) -> bool:
+        return c is self.corpos[0] if self.na_chapa else c.tipo == pd.PERFIL
 
     @property
     def quebrada(self) -> bool:
@@ -98,7 +106,9 @@ def da_peca(o, peca) -> Desenho:
         marca = {id(p): o.f.chapas[c] for p, c in g.chapas} | {id(p): p.marca for p, _c in g.perfis}
         furos = [(np.array(f[:3], float), np.array(f[3:6], float), f[6], k) for k, p in enumerate(partes) for f in p.furos]
         avulsa = peca.elemento not in (pd.PILAR, pd.VIGA)
-        varios = sum(p.tipo == pd.PERFIL for p in partes) > 1
+        varios = partes[0].tipo == pd.PERFIL and sum(p.tipo == pd.PERFIL for p in partes) > 1
+        if partes[0].tipo == pd.CHAPA:                       # o perfil soldado na chapa não tem marca: diz qual é e o comprimento
+            marca |= {id(p): p.marca or f"{x.nome} C={_mm(x.comprimento)}" for p, x in g.perfis}
         return Desenho([mc.corpo_detalhado(p) for p in partes], [marca[id(p)] for p in partes], furos, g.acabado,
                        g.acabado if varios else g.do_perfil, peca.elemento == pd.PILAR, escada=avulsa and varios)
     eixo = {"s": ES, "u": EU, "v": EV}
@@ -147,7 +157,7 @@ def trechos(d: Desenho, escala: int, margem_mm: float = MARGEM_MM) -> Trechos:
     ocupa = [(d.acabado[0], d.do_perfil[0]), (d.do_perfil[1], d.acabado[1]), *((p[0], p[0]) for p, *_x in d.furos)]
     for c in d.corpos:
         q = c.arestas
-        if c.tipo != pd.PERFIL:
+        if not d.principal(c) or d.na_chapa:
             ocupa.append((float(c.caixa[0][0]), float(c.caixa[1][0])))
             continue
         v = q[:, 1] - q[:, 0]
@@ -266,7 +276,7 @@ class Vista:
             if nome and (nome, *caixa) not in vistos:
                 vistos.add((nome, *caixa))
                 saida.append({"marca": nome, "tipo": "Chapa" if c.tipo == pd.CHAPA else "Perfil", "caixa": caixa,
-                              **({"solda": soldas[nome]} if nome in soldas else {})})
+                              **({"solda": s} if (s := soldas.get(nome) or soldas.get(nome.partition(" C=")[0])) else {})})
         return saida
 
     def _interrupcao(self, s: float, w0: float, w1: float) -> None:
@@ -433,7 +443,7 @@ def _referencias(v: Vista, dos_furos: bool) -> list[float]:
         if a + 1 < s < b - 1:
             tr.add(round(s, 1))
     if dos_furos:
-        tr |= {round(float(p[0]), 1) for p, dire, _ø, k in d.furos if abs(float(dire @ v.para)) > 0.9 and d.corpos[k].tipo == pd.PERFIL}
+        tr |= {round(float(p[0]), 1) for p, dire, _ø, k in d.furos if abs(float(dire @ v.para)) > 0.9 and d.principal(d.corpos[k])}
     if d.escada:                                             # os degraus: sem as cantoneiras e as chapas coladas neles
         return [a, *(s for s in _unicos(sorted(tr), ENTRE_DEGRAUS) if a + ENTRE_DEGRAUS < s < b - ENTRE_DEGRAUS), b]
     return [a, *sorted(tr), b]
@@ -453,7 +463,7 @@ def _marcas(v: Vista, lados: bool) -> None:
         mv.chamada_livre(f, v.oc, [d.nomes[0]], v.p(fica[0] + 0.72 * (fica[1] - fica[0]), w), preferir=(1.0, 1.0))
     ditas = set()
     for (nome, _s, _w), cs in sorted(grupos.items(), key=lambda i: (i[0][1], i[0][2])):
-        if d.escada and nome in ditas:
+        if d.escada and nome in ditas or d.na_chapa and lados:   # na chapa, a vista de cima já marca o que se solda nela
             continue
         ditas.add(nome)
         c = cs[0]
@@ -465,7 +475,7 @@ def _marcas(v: Vista, lados: bool) -> None:
             lado = " (L.A. E L.P.)" if len(zs) == 2 else " (L.A.)" if zs == {True} else " (L.P.)"
         texto = (f"{len(cs)}x " if len(cs) > 1 and not d.escada else "") + nome + lado
         alvo = v.p(float(lo[0] + hi[0]) / 2, w0 + 0.75 * (w1 - w0))
-        if c.tipo == pd.PERFIL:                              # em ângulo, o meio da caixa cai fora dele
+        if c.tipo == pd.PERFIL and not d.na_chapa:           # em ângulo, o meio da caixa cai fora dele
             x, y = max(c.arestas, key=lambda q: abs(float((q[1] - q[0])[0])) + 0.01 * float((q[0] + q[1]) @ v.outro))
             alvo = v.p(*(0.4 * np.array([x[0], x @ v.outro]) + 0.6 * np.array([y[0], y @ v.outro])))
         mv.chamada_livre(f, v.oc, [texto], alvo)
@@ -520,8 +530,8 @@ class Corte:
 def cortes(d: Desenho) -> list[Corte]:
     """Um por grupo de chapas e furos diferente, olhado do lado de dentro da peça; sem nenhum, um no meio."""
     a, b = d.do_perfil
-    itens = sorted([(float(c.caixa[0][0] + c.caixa[1][0]) / 2, c, None) for c in d.corpos if c.tipo != pd.PERFIL] +
-                   [(float(q[0][0]), None, q) for q in d.furos if d.corpos[q[3]].tipo == pd.PERFIL], key=lambda i: i[0])
+    itens = sorted([(float(c.caixa[0][0] + c.caixa[1][0]) / 2, c, None) for c in d.corpos if not d.principal(c)] +
+                   [(float(q[0][0]), None, q) for q in d.furos if d.principal(d.corpos[q[3]])], key=lambda i: i[0])
     grupos: list[list] = []
     for i in itens:
         if grupos and i[0] - grupos[-1][-1][0] <= MESMO_GRUPO:
@@ -563,9 +573,9 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
         para = np.cross(direita, cima)
         planos = [(ponto, -para), *([(ponto - para * ve, para)] if ve else [])]
     desde, titulo = len(f.objetos), c.titulo or f"CORTE {c.nome}-{c.nome}"
-    meus = [k for k in d.corpos if k.tipo == pd.PERFIL or any(k is q for q in c.corpos)]
+    meus = [k for k in d.corpos if d.principal(k) or any(k is q for q in c.corpos)]
     ls = vs.vista(meus, direita, cima, planos, max(0.4, mv.QUADRO_MM * f.escala),
-                  ocultas=(lambda k: k.tipo != pd.PERFIL or c.eixos is not None) if c.ocultas else None)
+                  ocultas=(lambda k: not d.principal(k) or c.eixos is not None) if c.ocultas else None)
     ls = mv.sem_coladas(ls, mv.JUNTO_MM * f.escala)
     if not ls:
         return x, y
@@ -591,13 +601,13 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
             faces = sem_furos(d, k, faces, planos[0][0], direita, cima)
         for face in faces:
             hachurar(f, k, face)
-        if k.tipo == pd.PERFIL:
+        if d.principal(k):
             cortados += faces
     hs, vs_ = [], []
     feitos = set()
     for p, dire, ø, j in d.furos:
         dono = d.corpos[j]
-        if not (any(dono is k for k in c.corpos) or dono.tipo == pd.PERFIL and all(float((p - o_) @ n_) > 0 for o_, n_ in planos)):
+        if not (any(dono is k for k in c.corpos) or d.principal(dono) and all(float((p - o_) @ n_) > 0 for o_, n_ in planos)):
             continue
         q = (float(p @ direita), float(p @ cima))
         if abs(dire @ para) > 0.9:
@@ -614,7 +624,7 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
             continue
         a, b = (np.array(q) + e * t for t in (min(t0, t1) - 0.9 * ø, max(t0, t1) + 0.9 * ø))
         f.reta(N_FURO, tuple(a), tuple(b))
-        if dono.tipo == pd.PERFIL:
+        if d.principal(dono):
             (hs if abs(e[1]) > 0.9 else vs_).append(q[0] if abs(e[1]) > 0.9 else q[1])
     # as cotas: a chapa da frente e os furos; atrás, o total
     perfil = np.array([q for face in cortados for q in face] or [caixa[:2], caixa[2:]])
@@ -623,6 +633,8 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
     X = lambda u: f.p((u, 0))[0]
     Y = lambda w: f.p((0, w))[1]
     alto, esq = Y(caixa[3]), X(caixa[0])
+    if d.na_chapa and c.eixos is None:                                        # o que se solda na chapa: onde começa a face de cada peça
+        hs += [min(float(q @ direita) for q in k.caixa) for k in c.corpos]
     n = 0
     if hs:
         n += 1
@@ -650,7 +662,7 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
     direita_, fundo = max(xs) + 8.0 * mm, min(ys)
     c.projecao = projecao(f"corte {c.nome}", direita, cima, (x0, y0), (X(caixa[0]), Y(caixa[1]), X(caixa[2]), Y(caixa[3])), [[desde, len(f.objetos)]],
                           **({} if c.eixos else {"plano": round(float(c.plano), 1), "sentido": c.sentido,
-                                               "corpos": [k for k, q in enumerate(d.corpos) if q.tipo == pd.PERFIL or any(q is z for z in c.corpos)]}))
+                                               "corpos": [k for k, q in enumerate(d.corpos) if d.principal(q) or any(q is z for z in c.corpos)]}))
     f.em(0.0, 0.0)
     return direita_, fundo
 
@@ -716,7 +728,7 @@ def _mostra(d: Desenho, para: np.ndarray) -> bool:
     def chapas(k):
         return {(round(float(c.caixa[0][0]) / 3), n) for c, n in zip(d.corpos[1:], d.nomes[1:]) if c.tipo == pd.CHAPA and float((c.caixa[0] + c.caixa[1]) @ para) * k > 40
                 and d.do_perfil[0] + 1 < float(c.caixa[0][0]) < d.do_perfil[1] - 1}
-    return bool(deste(1) - deste(-1) or chapas(1) - chapas(-1))
+    return bool(deste(1) - deste(-1) or not d.na_chapa and chapas(1) - chapas(-1))    # a chapa com nervuras já as mostra tracejadas
 
 
 def nome_do_perfil(marca: str) -> str:
@@ -763,7 +775,7 @@ def o_que_cotar(v: Vista, alma: bool) -> tuple[list, list]:
     """(onde começa cada chapa, os furos do perfil que se veem), cada lista entre as pontas do perfil."""
     d = v.d
     a, b = d.do_perfil
-    furos = [q for q in d.furos if abs(float(q[1] @ v.para)) > 0.9 and d.corpos[q[3]].tipo == pd.PERFIL and not v._encoberto(q[0], q[3])]
+    furos = [q for q in d.furos if abs(float(q[1] @ v.para)) > 0.9 and d.principal(d.corpos[q[3]]) and not v._encoberto(q[0], q[3])]
     return _referencias(v, False) if alma or not furos else [a, b], [a, *(float(q[0][0]) for q in furos), b] if furos else []
 
 
@@ -859,6 +871,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
                 x, y = x0, fundo - 12.0 * mm
     x0, y0, _x1, y1 = f.caixa()
     aco, peso = peca.aco, peso_do_perfil(peca) if simples else peca.peso
+    if d.na_chapa and (outros := {x.aco for _p, x in peca.geometria.perfis} - {aco}):
+        aco = f"{aco} na chapa e {', '.join(sorted(outros))} nos perfis"
     segunda = f"Aço {aco} / Esc.: 1:{esc} / {_kg(peso)} kg/{'conj' if len(d.corpos) > 1 else 'pç'}"
     cabecalho(f, marca, peca.perfil, segunda, x0, y1 + 13.0 * mm)
     y0 = f.caixa()[1]
@@ -926,7 +940,7 @@ def _soldas_do_editor(o, c) -> dict:
     saida = {}
     for s in _lista_de_soldas(c):
         filete = s.tipo == ps.FILETE
-        q = sm.lado("Filete", tamanho=_mm(s.perna) if s.perna else "") if filete else sm.lado("Meio V (bisel)")
+        q = sm.lado("Filete", tamanho=_mm(s.perna) if s.perna else "", **({"comprimento": _mm(s.trecho), "passo": _mm(s.passo)} if s.passo else {})) if filete else sm.lado("Meio V (bisel)")
         cauda = "\n".join(x for x in ("" if filete else s.tipo.upper(), "" if s.eletrodo == ps.ELETRODOS[0] else s.eletrodo) if x)   # E70XX: nota geral
         saida[o.f.chapas.get(s.peca) or str(s.peca)] = sm.solda(q, dict(q) if s.lados == ps.DOIS_LADOS else None, contorno=s.lados == ps.CONTORNO,
                                                                 cauda=cauda)
@@ -939,12 +953,13 @@ def _soldas(o, c) -> list[str]:
     soldas = _lista_de_soldas(c)
     por: dict[tuple, dict[str, float]] = {}
     for s in soldas:
-        por.setdefault((s.tipo, s.lados, s.eletrodo), {})[o.f.chapas.get(s.peca) or str(s.peca)] = s.perna
+        por.setdefault((s.tipo, s.lados, s.eletrodo, (s.trecho, s.passo)), {})[o.f.chapas.get(s.peca) or str(s.peca)] = s.perna
     notas = []
-    for (tipo, lados, eletrodo), pecas in por.items():
+    for (tipo, lados, eletrodo, (trecho, passo)), pecas in por.items():
         onde = {ps.CONTORNO: " EM TODO O CONTORNO", ps.DOIS_LADOS: " NOS DOIS LADOS", ps.UM_LADO: " EM UM LADO"}[lados]
         aco = f", {eletrodo}" if eletrodo != ps.ELETRODOS[0] else ""           # o E70XX é o da nota geral
-        notas.append(f"SOLDA DE {tipo.upper()}{onde}{aco}: " + "; ".join(f"{m} {_mm(v)} mm" if v else m for m, v in sorted(pecas.items())))
+        quanto = f", {_mm(trecho)} mm A CADA {_mm(passo)} mm" if passo else ""
+        notas.append(f"SOLDA DE {tipo.upper()}{onde}{quanto}{aco}: " + "; ".join(f"{m} {_mm(v)} mm" if v else m for m, v in sorted(pecas.items())))
     return notas
 
 

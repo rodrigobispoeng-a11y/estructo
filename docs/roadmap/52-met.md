@@ -164,7 +164,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.5b Ligações do degrau e da base do montante verificadas, com o que falta avisado na Central, e corrimão de 92 cm nas escadas (D-3636 a D-3638). Pronto
   com ok visual
 - [ ] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, chegada numa viga de viés, corrimão de 70 cm e o prolongamento de 30 cm
-- [ ] AS.6b Piso metálico: guarda-corpo por cima do piso, abertura poligonal, barra de borda na grade recortada e nervura embaixo da chapa xadrez.
+- [x] AS.6b Piso metálico: nervuras de barra chata ou de cantoneira soldadas embaixo da chapa xadrez, com a seção e o espaçamento sugeridos até o vão
+  atender, no 3D, na lista, no peso e na prancha da peça com a solda (D-3665 a D-3667)
+- [ ] AS.6c Piso metálico: guarda-corpo por cima do piso, abertura poligonal e barra de borda na grade recortada.
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 

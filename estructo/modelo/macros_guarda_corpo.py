@@ -84,7 +84,7 @@ def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
             faltas.update(falta_no_topo(x, edificio))
             lados.update({i: -1 if k[1] == "E" else 1 for k, i in x.barras.items()})             # o lado de dentro
     for b in barras:
-        if b.id not in ids or b.funcao == bm.GUARDA_CORPO or b.perfil not in catalogo():
+        if b.id not in ids or b.funcao in bm.FORA_DO_PORTICO or b.perfil not in catalogo():
             continue
         plano = math.dist(b.inicio[:2], b.fim[:2])
         if plano < 0.7 * b.comprimento:

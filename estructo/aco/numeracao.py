@@ -23,7 +23,8 @@ _PREFIXO = re.compile(r"[^\W\d_](?:[\w.-]{0,6}[^\W\d_]|-)?")               # let
 DA_FUNCAO = {"Pilar": "pilar", "Viga": "viga", "Terça": "terca", "Viga de cobertura": "viga_cobertura", "Contraventamento": "contraventamento",
              "Tirante": "tirante", "Corrente": "corrente", "Longarina": "longarina", "Montante de fechamento": "montante",
              "Mão-francesa": "mao_francesa", "Tesoura": "tesoura", "Pilar treliçado": "pilar_trelicado", "Conjunto de chapas": "conjunto",
-             "Longarina de escada": "longarina_escada", "Travessa de escada": "travessa_escada", "Guarda-corpo": "guarda_corpo"}
+             "Longarina de escada": "longarina_escada", "Travessa de escada": "travessa_escada", "Guarda-corpo": "guarda_corpo",
+             "Nervura de piso": "nervura_piso"}
 DA_CHAPA = {"CH": "chapa", "B": "chapa_base", "TP": "chapa_topo", "LT": "chapa_ligacao", "ER": "enrijecedor", "AR": "arruela", "GR": "grade"}
 
 

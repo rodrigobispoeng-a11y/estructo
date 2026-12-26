@@ -3,7 +3,7 @@ Sem Qt.
 
 O painel é o retângulo marcado na planta. Ele assenta nas vigas e nas barras que têm a face de cima no mesmo nível e atravessam a direção em
 que ele vence o vão, com emenda só em cima delas. Os pontos além dos quatro primeiros são as aberturas, de quatro em quatro cantos. A macro não
-cria barra: tudo dela é chapa, parafuso e solda. A carga chega às vigas em `cargas.pisos_metalicos` e o vão se verifica em `aco.pisos`.
+cria barra a não ser a nervura de cantoneira: o resto é chapa, parafuso e solda. A carga chega às vigas em `cargas.pisos_metalicos` e o vão se verifica em `aco.pisos`.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
@@ -57,7 +58,6 @@ class Apoio:
 
 def vigas(edificio) -> list[Viga]:
     from estructo.geometria.solidos import solidos_da_viga
-    from estructo.modelo import barras_metalicas as bm
     from estructo.modelo.perfis_metalicos import catalogo
     cat, saida = catalogo(), []
     for pav in edificio.pavimentos:
@@ -70,7 +70,7 @@ def vigas(edificio) -> list[Viga]:
                     saida.append(Viga(v.id, q.ocorrencia, tuple(a), tuple(b), q.z1, cat[v.perfil].b / 2000 if aco else float(np.linalg.norm(p[0] - p[3])) / 2,
                                       v.perfil if aco else ""))
     for b in edificio.barras_metalicas:
-        if b.funcao != bm.GUARDA_CORPO and b.perfil in cat and b.comprimento > 0.05 and abs(b.inicio[2] - b.fim[2]) <= NIVEL and abs(math.sin(b.angulo)) < PARALELA:
+        if b.funcao not in bm.FORA_DO_PORTICO and b.perfil in cat and b.comprimento > 0.05 and abs(b.inicio[2] - b.fim[2]) <= NIVEL and abs(math.sin(b.angulo)) < PARALELA:
             saida.append(Viga(b.id, 1, b.inicio[:2], b.fim[:2], (b.inicio[2] + b.fim[2]) / 2 + cat[b.perfil].h / 2000, cat[b.perfil].b / 2000, b.perfil))
     return saida
 
@@ -475,6 +475,7 @@ def piso(c, v: dict, edificio) -> _Barras:
             if v["rodape"]:
                 _rodapes(s, v, f, p)
         fixacoes = _fixar(s, v, f, saida)
+        nervuras = "" if grade or v["nervura"] == cj.SEM_NERVURA else _nervurar(s, v, f, saida, edificio)
     except LigacaoInvalida as erro:
         raise ConjuntoInvalido(str(erro)) from None
     saida.avisos = s.avisos
@@ -482,7 +483,7 @@ def piso(c, v: dict, edificio) -> _Barras:
     vaos = [b - a for p in s.pecas for q in p.faixas for a, b in q.vaos]
     n = len({(x.viga.id, x.viga.ocorrencia) for x in s.apoios})
     saida.resumo = (f"{len(s.pecas)} {'painéis' if len(s.pecas) > 1 else 'painel'}, {formatar_numero(sum(p.forma.area for p in s.pecas), 2)} m². " +
-                    (f"Maior vão {formatar_numero(max(vaos), 2)} m, em {n} apoios. " if vaos else "") + fixacoes)
+                    (f"Maior vão {formatar_numero(max(vaos), 2)} m, em {n} apoios. " if vaos else "") + nervuras + fixacoes)
     return saida
 
 
@@ -514,6 +515,189 @@ def _rodapes(s: Piso, v: dict, f, p: Peca) -> None:
         feitas.append(chave)
     if feitas:
         f.soldar(f"S{p.chave}", p.chave, feitas, {"perna": 0.0, "lados": ps.UM_LADO})
+
+
+# --- as nervuras da chapa xadrez (AS.6b, D-3665) ----------------------------------------------------------------------------------------
+DA_MESA = 0.010                  # m, da mesa da viga ou do pilar à ponta da nervura
+NA_BORDA = 0.10                  # m, da borda livre da peça à primeira nervura
+ESTREITA = 0.25                  # m: a tira até aqui leva uma nervura só, no meio
+CURTA = 0.15                     # m: a nervura mais curta que isto não se põe
+PASSOS = (0.80, 0.70, 0.60, 0.50, 0.45, 0.40, 0.35, 0.30, 0.25, 0.20)          # m, do mais leve ao mais pesado
+
+
+@dataclass(frozen=True)
+class NoPiso:
+    """Uma nervura no plano da peça: a posição da alma e as pontas ao longo do vão."""
+    t: float
+    s0: float
+    s1: float
+    secao: object                # `aco.nervuras.Nervura`
+
+
+def celulas(fs: list[Faixa]) -> list[tuple[Apoio, Apoio, float, float, float, float]]:
+    """[(apoio, apoio, a, b, t0, t1)]: os vãos entre dois apoios seguidos e o pedaço da largura em que a peça os vence inteiros."""
+    saida: list[list] = []
+    for f in sorted(fs, key=lambda f: f.t0):
+        for (a, b), x, y in zip(f.vaos, f.apoios, f.apoios[1:]):
+            c = next((c for c in saida if abs(c[5] - f.t0) < 1e-5 and abs(c[2] - a) < 1e-4 and abs(c[3] - b) < 1e-4), None)
+            if c is None:
+                saida.append([x, y, a, b, f.t0, f.t1])
+            else:                                                  # a viga pode mudar no meio da largura: manda a de mesa mais larga
+                c[0], c[1], c[5] = max(c[0], x, key=lambda q: q.s + q.viga.meia), min(c[1], y, key=lambda q: q.s - q.viga.meia), f.t1
+    return [tuple(c) for c in saida]
+
+
+def trechos(fs: list[Faixa], nervuras: list[NoPiso]) -> list[tuple[object, object]]:
+    """[(`aco.nervuras.Trecho`, `Nervura`)] dos vãos que têm nervura de viga a viga."""
+    from estructo.aco.nervuras import Trecho
+    saida = []
+    for _x, _y, a, b, t0, t1 in celulas(fs):
+        minhas = sorted((n for n in nervuras if t0 < n.t < t1 and max(n.s0 - a, b - n.s1) <= 0.25 * (b - a) and n.s0 < b and n.s1 > a), key=lambda n: n.t)
+        if minhas:
+            saida.append((Trecho(round(b - a, 4), round(t0, 5), round(t1, 5), tuple(round(n.t, 5) for n in minhas), round(max(max(n.s0 - a, b - n.s1) for n in minhas), 5)),
+                          min((n.secao for n in minhas), key=lambda n: n.inercia)))
+    return saida
+
+
+def _posicoes(t0: float, t1: float, passo: float, vigas_ao_longo, largura: float) -> list[float]:
+    """Onde a nervura entra na largura de `t0` a `t1`: a `NA_BORDA` das bordas, encostada nas vigas que correm ao longo dela e a `passo` ou menos."""
+    livres, de = [], t0
+    for a, b in sorted(vigas_ao_longo):
+        if b > t0 and a < t1:
+            livres.append((de, a))
+            de = max(de, b)
+    livres.append((de, t1))
+    saida = []
+    for a, b in livres:
+        if b - a < 0.06:
+            continue
+        x0, x1 = a + (NA_BORDA if a == t0 else largura), b - (NA_BORDA if b == t1 else largura)
+        if b - a <= ESTREITA or x1 - x0 < 0.05:
+            saida.append((a + b) / 2)
+            continue
+        n = max(1, math.ceil((x1 - x0) / passo - 1e-6))
+        saida += [x0 + (x1 - x0) * k / n for k in range(n + 1)]
+    return saida
+
+
+class _EmbaixoDoPiso:
+    """O que a nervura encontra embaixo da chapa: as vigas que correm ao longo dela, as que a cruzam mais baixo e os pilares que param no piso."""
+
+    def __init__(self, s: Piso, edificio, z: float) -> None:
+        from shapely.geometry import LineString, Polygon, box
+
+        from estructo.geometria.solidos import solidos_do_pilar
+        dentro, apoiam = box(0.0, 0.0, s.S, s.T), {(x.viga.id, x.viga.ocorrencia, x.viga.a) for x in s.apoios}
+        self.ao_longo, self.cruzam = [], []
+        for v in vigas(edificio):
+            if z - 0.15 < v.topo <= z + NIVEL and (v.id, v.ocorrencia, v.a) not in apoiam:
+                (s0, t0), (s1, t1) = s.local(v.a), s.local(v.b)
+                eixo = LineString([(s0, t0), (s1, t1)])
+                if not eixo.buffer(v.meia, cap_style=2).intersects(dentro):
+                    continue
+                if abs(t1 - t0) <= PARALELA * eixo.length:
+                    self.ao_longo.append((min(s0, s1), max(s0, s1), (t0 + t1) / 2 - v.meia - DA_MESA, (t0 + t1) / 2 + v.meia + DA_MESA, z - v.topo))
+                else:
+                    self.cruzam.append((eixo.buffer(v.meia + DA_MESA, cap_style=2), z - v.topo))
+        self.pilares = [Polygon([s.local(p) for p in q.contorno]).buffer(DA_MESA, join_style=2) for p in edificio.pilares for q in solidos_do_pilar(edificio, p)
+                        if q.z0 < z - 0.001 and q.z1 > z - 0.15 and len(q.contorno) > 2]
+
+    def nervuras(self, fs: list[Faixa], n, passo: float) -> list[NoPiso]:
+        from shapely.geometry import box
+        saida = []
+        for x, y, a, b, t0, t1 in celulas(fs):
+            s0, s1 = max(a, x.s + x.viga.meia + DA_MESA), min(b, y.s - y.viga.meia - DA_MESA)
+            if s1 - s0 < CURTA:
+                continue
+            zonas = [(ta, tb) for m0, m1, ta, tb, baixo in self.ao_longo if m0 < s1 and m1 > s0 and baixo < n.h]
+            for t in _posicoes(t0, t1, passo, zonas, n.largura):
+                de, ate = s0, s1
+                corpo = box(s0, t - n.t / 2, s1, t - n.t / 2 + n.largura)
+                if any(folga < n.h + 0.005 and q.intersects(corpo) for q, folga in self.cruzam):
+                    continue                                        # sem lugar: o vão fica sem esta nervura e a conta diz se passa
+                for q in self.pilares:                              # a que esbarra num pilar começa depois dele
+                    if q.intersects(corpo):
+                        q0, _t0, q1, _t1 = q.intersection(corpo).bounds
+                        if (q0 + q1) / 2 < (a + b) / 2:
+                            de = max(de, q1)
+                        else:
+                            ate = min(ate, q0)
+                if ate - de >= CURTA:
+                    saida.append(NoPiso(t, de, ate, n))
+        return saida
+
+
+def _nervurar(s: Piso, v: dict, f, saida: _Barras, edificio) -> str:
+    """Escolhe a seção e o espaçamento mais leves que atendem e põe as nervuras de cada peça; devolve a conta para o painel. A escolha usa os
+    coeficientes de partida; o relatório confere com os critérios do projeto."""
+    from estructo.aco import nervuras as nv
+    from estructo.aco import pisos as ap
+    from estructo.aco.escadas import CRITERIOS
+    from estructo.aco.materiais import aco as buscar_aco
+    from estructo.modelo.perfis_metalicos import perfil
+    from estructo.unidades import formatar_numero
+    fy, z = buscar_aco(v["aco"]).fy, float(s.O[2])
+    pecas = [p for p in s.pecas if any(q.firme for q in p.faixas)]
+    ponta = max((ap.pior_com_nervuras(p.faixas, (), v, CRITERIOS, balanco=True) for p in pecas), default=0.0)
+    if ponta > 1.0 + 1e-6:
+        s.avisos.append(f"a chapa em balanço, na borda ou na abertura, fica a {100 * ponta:.0f} % do que resiste ou do limite de flecha, e a nervura não ajuda ali. "
+                        "Ponha uma viga ou uma barra na borda ou diminua o balanço.")
+    if v["nervura"] == cj.AUTOMATICO:
+        casos = [x for p in pecas for x in ap.da_peca(p.faixas, v, v["permanente"], ap.peso_da_xadrez(v), CRITERIOS)[1] if not x.combinacao.startswith("Balanço")]
+        if all(x.ok for x in casos):
+            return ""
+    if v["nervura"] == cj.CANTONEIRA:
+        nomes = cj.CANTONEIRAS if v["cantoneira"] == cj.AUTOMATICO else (v["cantoneira"],)
+        secoes = [nv.Nervura(perfil(n).h / 1000, perfil(n).tw / 1000, n, ap.aco_de_partida(n)) for n in nomes]
+    else:
+        nomes = cj.CHATAS if v["chata"] == cj.AUTOMATICO else (v["chata"],)
+        secoes = [nv.Nervura(h / 1000, t / 1000) for h, t in map(cj.medidas_da_chata, nomes)]
+    embaixo = _EmbaixoDoPiso(s, edificio, z)
+    melhor = None
+    for nome, n in zip(nomes, secoes):
+        postas, piores = {}, []
+        for p in pecas:                                            # cada peça com o espaçamento dela: a da abertura não adensa as outras
+            da_peca = None
+            for passo in (v["passo_nervura"],) if v["passo_nervura"] else PASSOS:
+                xs = embaixo.nervuras(p.faixas, n, passo)
+                if not xs:
+                    break
+                pior = ap.pior_com_nervuras(p.faixas, xs, v, CRITERIOS)
+                if da_peca is None or pior < da_peca[0]:
+                    da_peca = (pior, xs)
+                if pior <= 1.0 + 1e-6:
+                    break
+            postas[p.chave] = da_peca[1] if da_peca else []
+            piores.append(da_peca[0] if da_peca else ap.pior_com_nervuras(p.faixas, (), v, CRITERIOS))
+        if not any(postas.values()):
+            continue
+        pior, peso = max(piores), sum((x.s1 - x.s0) * n.area for xs in postas.values() for x in xs)
+        nota = (0, peso, pior) if pior <= 1.0 + 1e-6 else (1, pior, peso)
+        if melhor is None or nota < melhor[0]:
+            melhor = (nota, nome, n, postas)
+    if melhor is None:
+        if embaixo.cruzam:
+            s.avisos.append("a nervura esbarra numa peça logo abaixo do piso: use uma mais baixa ou desça essa peça.")
+        return ""
+    nota, nome, n, postas = melhor
+    if nota[0]:
+        s.avisos.append(f"com {nome} o piso fica a {100 * nota[1]:.0f} % do que resiste ou do limite de flecha. Engrosse a chapa ou a nervura, "
+                        + ("diminua o espaçamento das nervuras ou aproxime as vigas." if v["passo_nervura"] else "ou aproxime as vigas."))
+    perna, trecho = nv.solda(n, s.t)
+    for chave, xs in postas.items():
+        for k, x in enumerate(xs, 1):
+            minha = f"{chave}N{k}"
+            if n.perfil:
+                centro = x.t + (n.largura - n.t) / 2                    # a barra corre no meio da caixa do perfil
+                saida.por(minha, s.ponto(x.s0, centro, -n.h / 2), s.ponto(x.s1, centro, -n.h / 2), n.perfil, bm.NERVURA, (False, False), Z)
+            else:
+                f.chapa(minha, s.ponto(x.s0, x.t), s.d, Z, [(0.0, -1000 * n.h), (1000 * (x.s1 - x.s0), -1000 * n.h), (1000 * (x.s1 - x.s0), 0.0), (0.0, 0.0)],
+                        1000 * n.t, v["aco"])
+        if xs:
+            f.soldar(f"N{chave}", chave, [f"{chave}N{k}" for k in range(1, len(xs) + 1)], {"perna": perna, "lados": ps.DOIS_LADOS}, trecho=trecho, passo=nv.PASSO_DA_SOLDA)
+    espacos = [x.espaco for p in pecas for x, _n in trechos(p.faixas, postas[p.chave]) if x.espaco]
+    quantas = sum(map(len, postas.values()))
+    return f"{quantas} nervuras de {nome}" + (f", a cada até {formatar_numero(max(espacos), 2)} m. " if espacos else ". ")
 
 
 def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:

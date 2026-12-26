@@ -23,7 +23,7 @@ TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR = ("Tesoura", "Terças", "Contravent
                                                "Pilar treliçado")
 CORRENTES, FECHAMENTO, MAOS = "Linhas de corrente", "Fechamento", "Mãos-francesas"
 ESCADA, GUARDA_CORPO = "Escada", "Guarda-corpo"             # AS.5, geometria em `macros_escada` e `macros_guarda_corpo`
-PISO = "Piso metálico"                        # AS.6, geometria em `macros_piso`: só chapas, parafusos e soldas, nenhuma barra
+PISO = "Piso metálico"                        # AS.6, geometria em `macros_piso`: chapas, parafusos e soldas; barra, só a nervura de cantoneira
 TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ESCADA, GUARDA_CORPO, PISO)
 PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF",
             ESCADA: "ES", GUARDA_CORPO: "GC", PISO: "PM"}
@@ -54,6 +54,10 @@ NO_CENTRO, NA_ESQUERDA, NA_DIREITA = "No centro", "À esquerda da escada", "À d
 DE_CHAPA, DE_GRADE = "Chapa", "Grade"
 DE_XADREZ, NA_HORIZONTAL, NA_VERTICAL = "Chapa xadrez", "Na horizontal da planta", "Na vertical da planta"
 PECAS_IGUAIS, MEDIDA_E_SOBRA = "Peças iguais", "Medida cheia e sobra"
+SEM_NERVURA, BARRA_CHATA, CANTONEIRA = "Sem nervura", "Barra chata", "Cantoneira"
+# AS.6b: as nervuras da chapa xadrez, da mais leve à mais pesada
+CHATAS = tuple(f"{h} × {t} mm" for h, t in ((40, "4,75"), (50, "4,75"), (50, "6,3"), (60, "6,3"), (75, "6,3"), (75, "8"), (100, "8"), (100, "9,5")))
+CANTONEIRAS = ('L 1.1/2" × 1/8"', 'L 1.3/4" × 1/8"', 'L 2" × 1/8"', 'L 2" × 3/16"', 'L 2.1/2" × 3/16"', 'L 2.1/2" × 1/4"', 'L 3" × 1/4"')
 PARAFUSADO, SOLDADO = "Parafusado", "Soldado"
 CHUMBADO, SEM_CHAPA = "Placa chumbada", "Sem placa"
 TRAVESSAS_, BALAUSTRES, ABERTO = "Travessas", "Balaústres", "Aberto"
@@ -283,6 +287,14 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("folga", "Folga entre as peças", 5.0, "comprimento_armadura", minimo=0.0, maximo=30.0, casas=0),
         Parametro("folga_pilar", "Folga em volta dos pilares", 15.0, "comprimento_armadura", minimo=0.0, maximo=200.0, casas=0,
                   ajuda="Os pilares, as barras em pé e as chapas que atravessam o piso recortam as peças."),
+        Parametro("nervura", "Nervuras embaixo", AUTOMATICO, se=(("piso", (DE_XADREZ,)),), opcoes=(AUTOMATICO, SEM_NERVURA, BARRA_CHATA, CANTONEIRA),
+                  grupo="Nervuras", ajuda="Soldadas na chapa, de viga a viga. No automático, barra chata só quando a chapa sozinha não vence o vão."),
+        Parametro("chata", "Barra chata", AUTOMATICO, se=(("piso", (DE_XADREZ,)), ("nervura", (AUTOMATICO, BARRA_CHATA))), opcoes=(AUTOMATICO, *CHATAS),
+                  grupo="Nervuras", ajuda="Altura × espessura. No automático, a que dá o menor peso com o espaçamento."),
+        Parametro("cantoneira", "Cantoneira", AUTOMATICO, se=(("piso", (DE_XADREZ,)), ("nervura", (CANTONEIRA,))), opcoes=(AUTOMATICO, *CANTONEIRAS),
+                  grupo="Nervuras", ajuda="Com a ponta de uma aba soldada na chapa."),
+        Parametro("passo_nervura", "Nervura a cada até", 0.0, "comprimento", se=(("piso", (DE_XADREZ,)), ("nervura", (AUTOMATICO, BARRA_CHATA, CANTONEIRA))),
+                  minimo=0.0, maximo=2.0, grupo="Nervuras", ajuda="Zero: o maior espaçamento em que a chapa e a nervura atendem."),
         Parametro("rodape", "Rodapé nas aberturas", 100.0, "comprimento_armadura", minimo=0.0, maximo=300.0, casas=0, grupo="Aberturas",
                   ajuda="Altura da chapa em pé na borda da abertura, acima do piso. Zero não põe."),
         Parametro("t_rodape", "Chapa do rodapé", 4.75, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Aberturas"),
@@ -297,6 +309,12 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("concentrada", "Força concentrada", 1.0, "forca", grupo="Carga no piso", minimo=0.0, maximo=100.0,
                   ajuda="Num quadrado de 20 cm, sem somar com a sobrecarga. Só para verificar o piso.")),
 }
+
+
+def medidas_da_chata(nome: str) -> tuple[float, float]:
+    """(altura, espessura) da barra chata, em mm."""
+    h, t = nome.removesuffix(" mm").split(" × ")
+    return float(h), float(t.replace(",", "."))
 
 
 def padroes(tipo: str) -> dict:
@@ -907,8 +925,12 @@ def porticos_paralelos(vista, pilares) -> tuple[int, float] | None:
 
 
 def da_barra(edificio, ident: str) -> ConjuntoMetalico | None:
-    """A macro da barra; o piso não tem barra e se acha por qualquer peça dele (AS.6)."""
-    return next((c for c in edificio.conjuntos_metalicos if ident in (c.criadas if c.tipo == PISO else c.barras).values()), None)
+    """A macro da barra; a do piso se acha por qualquer peça dele (AS.6)."""
+    return next((c for c in edificio.conjuntos_metalicos if ident in _pecas_que_a_mostram(c)), None)
+
+
+def _pecas_que_a_mostram(c: ConjuntoMetalico) -> set[str]:
+    return {*c.barras.values(), *(c.criadas.values() if c.tipo == PISO else ())}
 
 
 def proximo_nome(edificio, tipo: str) -> str:
@@ -919,11 +941,11 @@ def proximo_nome(edificio, tipo: str) -> str:
 
 
 def inteiros(edificio, ids) -> list[str]:
-    """Os ids das macros com todas as barras que ainda existem em `ids`: elas acompanham o que se faz com as barras. No piso, que não tem barra,
-    valem as chapas."""
+    """Os ids das macros com todas as barras que ainda existem em `ids`: elas acompanham o que se faz com as barras. No piso valem
+    também as chapas."""
     ids = set(ids)
     existem = {b.id for b in (*edificio.barras_metalicas, *edificio.chapas_metalicas)} if edificio.conjuntos_metalicos else set()
-    saida = [c for c in edificio.conjuntos_metalicos if (vivas := existem.intersection((c.criadas if c.tipo == PISO else c.barras).values())) and vivas <= ids]
+    saida = [c for c in edificio.conjuntos_metalicos if (vivas := existem.intersection(_pecas_que_a_mostram(c))) and vivas <= ids]
     criadas = [i for c in saida for i in c.criadas.values() if i not in ids]                    # AS.5: as chapas vão com a macro
     if criadas:
         from estructo.modelo.pecas_soldadas import CAMPOS

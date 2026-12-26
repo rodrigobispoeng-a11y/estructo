@@ -65,6 +65,7 @@ LAYERS = (
     Layer("longarinas_escada", "Longarinas de escada", ACO, "#5E35B1"),
     Layer("travessas_escada", "Travessas de escada", ACO, "#9575CD"),
     Layer("guarda_corpos", "Guarda-corpos", ACO, "#F9A825"),
+    Layer("nervuras_de_piso", "Nervuras de piso", ACO, "#8D6E63"),
     Layer("barras", "Outras barras", ACO, "#607D8B"),
     Layer("chapas", "Chapas", ACO, "#EF6C00"),
     Layer("parafusos", "Parafusos", ACO, "#8D6E63"),
@@ -90,7 +91,7 @@ DA_FUNCAO = {"Barra": "barras", "Contraventamento": "contraventamentos", "Terça
              "Banzo": "banzos", "Banzo inferior": "banzos_inferiores", "Montante": "montantes", "Diagonal": "diagonais", "Tirante": "tirantes",
              bm.PILAR: "pilares_metalicos", bm.CORRENTE: "correntes", bm.LONGARINA: "longarinas", bm.MONTANTE: "montantes_fechamento",
              bm.MAO: "maos_francesas", bm.LONGARINA_DE_ESCADA: "longarinas_escada", bm.TRAVESSA_DE_ESCADA: "travessas_escada",
-             bm.GUARDA_CORPO: "guarda_corpos"}
+             bm.GUARDA_CORPO: "guarda_corpos", bm.NERVURA: "nervuras_de_piso"}
 
 # lista do pavimento → layer; pilares, vigas, lajes e desenhos dependem do elemento
 _DO_PAVIMENTO = {"aberturas": "aberturas", "bordos": "bordos", "furos_viga": "furos_viga", "volumetria": "volumetria", "escadas": "escadas",

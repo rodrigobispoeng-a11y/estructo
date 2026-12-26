@@ -133,5 +133,6 @@ def descrever(edificio, s: ps.SoldaMetalica) -> str:
     """«Filete de 5 mm, todo o contorno, E70XX»."""
     if s.tipo != ps.FILETE:
         return f"{s.tipo}, {s.lados.lower()}, {s.eletrodo}"
+    trechos = f", {_mm(s.trecho)} mm a cada {_mm(s.passo)} mm" if s.passo else ""
     perna = s.perna or cs.perna_minima(edificio, s.principal, s.secundarias)
-    return f"Filete de {_mm(perna)} mm{'' if s.perna else ' (mínima)'}, {s.lados.lower()}, {s.eletrodo}"
+    return f"Filete de {_mm(perna)} mm{'' if s.perna else ' (mínima)'}, {s.lados.lower()}{trechos}, {s.eletrodo}"

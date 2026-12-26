@@ -260,8 +260,8 @@ def _plana(f: _Folha, peca: Peca, c: dict) -> tuple[dict, list]:
     ve = float(c.get("ve") or 0.0)
     perto = float(ponto @ para)
     meus = [x for x in d.corpos if float((np.vstack(x.faces) @ para).min()) < perto - 0.1 and (not ve or float((np.vstack(x.faces) @ para).max()) > perto - ve + 0.1)]
-    x = mj.Corte(c["letra"], 0.0, 1.0, 0.0, [q for q in meus if q.tipo != pd.PERFIL], [], eixos=(ponto, direita, cima, ve), titulo=c["titulo"], ocultas=c["ocultas"])
-    x.furos = [q for q in d.furos if c["tipo"] == CORTE and d.corpos[q[3]].tipo == pd.PERFIL and -(ve or 1e9) < float((q[0] - ponto) @ para) < 0]
+    x = mj.Corte(c["letra"], 0.0, 1.0, 0.0, [q for q in meus if not d.principal(q)], [], eixos=(ponto, direita, cima, ve), titulo=c["titulo"], ocultas=c["ocultas"])
+    x.furos = [q for q in d.furos if c["tipo"] == CORTE and d.principal(d.corpos[q[3]]) and -(ve or 1e9) < float((q[0] - ponto) @ para) < 0]
     mj._corte(None, f, d, x, 0.0, 0.0)
     if x.projecao is None:
         raise cd.ComandoRecusado("não há peça nessa vista")

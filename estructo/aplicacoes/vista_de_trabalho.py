@@ -15,7 +15,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
 from estructo.modelo.perfis_metalicos import linhas_do_lance
-from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar
+from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar, vetorial
 
 Ponto2 = tuple[float, float]
 Ponto3 = tuple[float, float, float]
@@ -212,6 +212,13 @@ def _corpo(edificio, peca: Peca, vista: VistaTrabalho, guardados: dict) -> tuple
         return (), ()
     casco = MultiPoint(pontos).convex_hull
     unicas = {tuple(sorted(((round(a[0], 5), round(a[1], 5)), (round(b[0], 5), round(b[1], 5))))) for a, b in arestas}
+    chapa = None
+    if peca.tipo == CHAPA:
+        if "" not in guardados:
+            guardados[""] = {c.id: c for c in edificio.chapas_metalicas}
+        chapa = guardados[""].get(peca.id)
+    if chapa is not None and abs(abs(escalar(vetorial(chapa.u, chapa.v), vista.normal)) - 1.0) < 1e-6:
+        return tuple(vista.no_plano(chapa.ponto(*p))[:2] for p in chapa.contorno), tuple(sorted(unicas))          # de frente: com os recortes dela
     return (tuple(casco.exterior.coords)[:-1] if casco.geom_type == "Polygon" else ()), tuple(sorted(unicas))
 
 

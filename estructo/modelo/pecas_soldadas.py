@@ -156,6 +156,8 @@ class SoldaMetalica:
     eletrodo: str = ELETRODOS[0]
     manda: str = ""                                  # AS.2: a peça desta solda escolhida como principal do conjunto; vazia: a do programa (D-3492)
     revisao: int = 0
+    trecho: float = 0.0                              # AS.6b: mm de cada trecho do filete intermitente; 0 = contínuo
+    passo: float = 0.0                               # mm, de meio a meio dos trechos
 
     @property
     def ids(self) -> list[str]:
@@ -241,6 +243,8 @@ def _erros_da_solda(s: SoldaMetalica):
         yield "tipo", "tipo de solda desconhecido."
     if not isinstance(s.perna, (int, float)) or not 0.0 <= s.perna <= 50.0:
         yield "perna", "perna fora do intervalo de 0 a 50 mm."
+    if (s.trecho or s.passo) and not (s.tipo == FILETE and s.lados != CONTORNO and 0.0 < s.trecho < s.passo <= 1000.0):
+        yield "passo", "no filete intermitente o trecho é menor que o passo, até 1.000 mm, de um lado ou dos dois."
 
 
 def validar(x, base: str) -> list:

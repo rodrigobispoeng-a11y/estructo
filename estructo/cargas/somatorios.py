@@ -165,10 +165,10 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
         s.parcelas.append(Parcela("PP", pilar_id, nomes.get(pilar_id, pilar_id),
                                   f"peso próprio do perfil que chega à cota {inst.cota:g} m", PESO_DO_ACO, v, PESO_DO_ACO * v))
     if ocorrencia == 1:                                                                  # MET.20c2: a barra é do edifício
-        from estructo.modelo.barras_metalicas import GUARDA_CORPO
+        from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
         dos_guarda_corpos = guarda_corpos.pesos(edificio)                                # AS.5
         for barra in edificio.barras_metalicas:
-            if barra.funcao != GUARDA_CORPO and pavimento_da_barra(edificio, barra) == pavimento_id:
+            if barra.funcao not in FORA_DO_PORTICO and pavimento_da_barra(edificio, barra) == pavimento_id:
                 _barra_metalica(barra, s)
                 _guarda_corpo(barra, dos_guarda_corpos, s)
         for viga in pav.vigas:

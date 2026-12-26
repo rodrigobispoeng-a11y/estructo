@@ -90,7 +90,7 @@ def ficha(x, funcao: str) -> dict:
 
 def _solda(s: cs.SoldaNoDetalhe) -> str:
     nome = s.peca if isinstance(s.peca, str) else f"Ch {_medidas((s.peca.largura, s.peca.altura, s.peca.t))}"
-    return f"{nome}: {s.tipo.lower()}{f' de {_mm(s.perna)} mm' if s.tipo == ps.FILETE else ''}, {s.lados.lower()}, {s.eletrodo}"
+    return f"{nome}: {s.tipo.lower()}{f' de {_mm(s.perna)} mm' if s.tipo == ps.FILETE else ''}, {s.lados.lower()}, {f'{_mm(s.trecho)} mm a cada {_mm(s.passo)} mm, ' if s.passo else ''}{s.eletrodo}"
 
 
 # --- a comparação -------------------------------------------------------------------------------------------------------

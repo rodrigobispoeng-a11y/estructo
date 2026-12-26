@@ -14,13 +14,14 @@ from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
-           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Longarina de escada", "Travessa de escada", "Guarda-corpo")
-CORRENTE, LONGARINA, MONTANTE, MAO, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO = FUNCOES[-7:]
+           "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Longarina de escada", "Travessa de escada", "Guarda-corpo", "Nervura de piso")
+CORRENTE, LONGARINA, MONTANTE, MAO, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, NERVURA = FUNCOES[-8:]
+FORA_DO_PORTICO = (GUARDA_CORPO, NERVURA)     # pesam no que as segura (D-3633, D-3665)
 DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO)          # AS.5; o guarda-corpo fica fora do pórtico (D-3633)
 FECHAMENTO = (LONGARINA, MONTANTE)
 SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
-NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA)          # as que só se ligam pelas pontas
+NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
 PREFIXO = "B"
 COMPRIMENTO_MINIMO = 0.05        # m

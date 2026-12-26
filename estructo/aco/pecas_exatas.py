@@ -399,12 +399,17 @@ class Exata:
         return self.geometria.do_perfil[1]
 
     @property
+    def _da_chapa(self) -> bool:
+        """A principal é uma chapa: os perfis soldados nela (a cantoneira do piso, AS.6b) não dão nome à peça."""
+        return not self.geometria.perfis or self.geometria.peca.partes[0].tipo == pd.CHAPA
+
+    @property
     def perfil(self) -> str:
-        return self.geometria.perfis[0][1].nome if self.geometria.perfis else f"Ch {self.geometria.peca.partes[0].nome}"
+        return f"Ch {self.geometria.peca.partes[0].nome}" if self._da_chapa else self.geometria.perfis[0][1].nome
 
     @property
     def aco(self) -> str:
-        return self.geometria.perfis[0][1].aco if self.geometria.perfis else self.geometria.peca.partes[0].aco
+        return self.geometria.peca.partes[0].aco if self._da_chapa else self.geometria.perfis[0][1].aco
 
     @property
     def acabado(self) -> tuple[float, float]:
@@ -412,7 +417,7 @@ class Exata:
 
     @property
     def comprimento(self) -> float:
-        return self.geometria.perfis[0][1].comprimento if self.geometria.perfis else self.s1 - self.s0
+        return self.s1 - self.s0 if self._da_chapa else self.geometria.perfis[0][1].comprimento
 
     @property
     def peso(self) -> float:

@@ -88,8 +88,13 @@ class PainelPropriedades(QGroupBox):
                     self._hachura(o)
                 elif o.anotacao is not None and o.anotacao.tipo in ("Texto", "Nota", "Chamada", "Tag", "Título"):
                     self._texto(o)
+                else:
+                    self._outro(o)
         finally:
             self._montando = False
+
+    def _outro(self, o) -> None:
+        """Os campos dos demais tipos (o editor das peças metálicas, MET.30)."""
 
     def _nivel(self, sel) -> None:
         doc = self.vista.doc

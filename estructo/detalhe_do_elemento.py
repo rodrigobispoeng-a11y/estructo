@@ -11,7 +11,8 @@ METALICAS = "metalicas"                      # MET.22: montagem e fabricação d
 # tipo do elemento → tipos do «Detalhar elementos» que o desenham, na ordem de procura
 TIPOS = {"Pilar": ("pilares",), "Viga": ("vigas",), "Laje": ("lajes", "cabos_lajes"), "Sapata": ("sapatas",), "VigaAlavanca": ("sapatas",),
          "BlocoEstacas": ("blocos",), "Tubulao": ("tubuloes",), "Muro": ("muros",), "CortinaEstacas": ("cortinas",),
-         "Escada": ("escadas",), "Piscina": ("piscinas",), "Consolo": ("consolos",), "BarraMetalica": (METALICAS,)}
+         "Escada": ("escadas",), "Piscina": ("piscinas",), "Consolo": ("consolos",), "BarraMetalica": (METALICAS,),
+         "ChapaMetalica": (METALICAS,)}
 DO_PAVIMENTO = frozenset({"vigas", "lajes", "cabos_lajes", "consolos"})     # saem da grelha do pavimento do elemento
 _IDS = ("viga_id", "elemento_id", "bloco_id", "escada_id", "laje_id", "pilar_id")
 _LISTAS_DE_IDS = ("elementos", "lajes")
@@ -23,10 +24,11 @@ _DE_PLANTA = frozenset({"planta_formas", "prancha", "perspectiva", "corte_esquem
 
 
 def de_aco(obj) -> bool:
-    """A barra metálica, a viga em perfil de aço ou o pilar com todos os lances em perfil de aço."""
+    """A barra ou a chapa metálica, a viga em perfil de aço ou o pilar com todos os lances em perfil de aço."""
     from estructo.modelo.barras_metalicas import BarraMetalica
+    from estructo.modelo.pecas_soldadas import ChapaMetalica
     lances = getattr(obj, "lances", None)
-    return isinstance(obj, BarraMetalica) or bool(getattr(obj, "perfil", "")) or (
+    return isinstance(obj, (BarraMetalica, ChapaMetalica)) or bool(getattr(obj, "perfil", "")) or (
         bool(lances) and all(getattr(la, "perfil", "") for la in lances))
 
 
@@ -119,3 +121,44 @@ def documentos(edificio, tipo: str, obj, pavimento_id: str = "", no_pavimento: s
         saida.append(((par not in pares, pares.get(par, 0), ap.get("tipo") in _DEPOIS, "=" not in (d.nome or ""), not do_lance, i), d))
     return [d for _k, d in sorted(saida, key=lambda x: x[0])]
 
+
+
+# --- a peça metálica (MET.30) -------------------------------------------------------------------------------------------
+def desenhos_da_peca(edificio, obj) -> tuple:
+    """(o desenho do conjunto de fábrica, o da peça simples) da peça de aço; None no que ainda não existe. A peça sem nada soldado tem um
+    desenho só, e ele vem nos dois lugares; a chapa solta não tem conjunto."""
+    conjunto = simples = None
+    for d in edificio.documentos:
+        ap = d.aplicacao if isinstance(d.aplicacao, dict) else {}
+        if d.tipo != "estrutura_metalica" or obj.id not in (ap.get("elementos") or ()):
+            continue
+        if ap.get("peca_simples") or "elemento_id" not in ap and "pecas" not in ap:
+            simples = simples or d
+        else:
+            conjunto = conjunto or d
+    if conjunto is not None and simples is None and not e_chapa(obj) and "elemento_id" in conjunto.aplicacao \
+            and not conjunto.aplicacao.get("pecas_no_desenho"):
+        simples = conjunto
+    return conjunto, simples
+
+
+def e_chapa(obj) -> bool:
+    from estructo.modelo.pecas_soldadas import ChapaMetalica
+    return isinstance(obj, ChapaMetalica)
+
+
+CONJUNTO, PECA = "conjunto", "peca"
+
+
+def opcoes_da_peca(edificio, obj) -> tuple[str, ...]:
+    """Que desenhos a peça de aço tem: o do conjunto, se sai da fábrica com outras soldadas nela, e o dela sozinha. Antes de o detalhamento
+    existir, os dois: só ele diz se a peça leva chapas."""
+    from estructo.modelo import pecas_soldadas as ps
+    if e_chapa(obj):
+        return (CONJUNTO, PECA) if ps.conjunto_da(edificio, obj.id) is not None else (PECA,)
+    conjunto, simples = desenhos_da_peca(edificio, obj)
+    if conjunto is None:
+        return (CONJUNTO, PECA)
+    if "elemento_id" not in conjunto.aplicacao:              # a barra da treliça sai no desenho dela
+        return (CONJUNTO,)
+    return (PECA,) if simples is conjunto else (CONJUNTO, PECA)

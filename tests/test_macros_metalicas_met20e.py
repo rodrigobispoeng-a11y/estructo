@@ -381,3 +381,49 @@ def test_pela_vista_de_trabalho(qtbot):
     assert w.painel.resumo.text().startswith("36 barras")
     w.painel.botao_aplicar.click()
     assert e.conjuntos_metalicos[-1].nome == "LC1"
+
+
+# --- com a estrutura lançada por nós e barras (MET.20g) --------------------------------------------------------------
+def _pilares_em_barras(e):
+    """Troca cada pilar do pavimento por uma barra «Pilar» no mesmo lugar, com o mesmo perfil."""
+    for q in e.pilares:
+        e.barras_metalicas.append(bm.BarraMetalica(f"B{len(e.barras_metalicas) + 1}", inicio=(q.x, q.y, 0.0), fim=(q.x, q.y, H), perfil=q.lances[0].perfil,
+                                                   funcao=bm.PILAR))
+    e.pilares.clear()
+    for v in e.pavimentos[1].vigas:
+        v.apoios = []
+
+
+def test_fechamento_nos_pilares_lancados_como_barras():
+    """A longarina apoia na barra «Pilar» e leva a mesma pressão que leva entre pilares do pavimento; a reação somada também é a mesma."""
+    quadros = []
+    for em_barras in (False, True):
+        p, e = _galpao()
+        if em_barras:
+            _pilares_em_barras(e)
+        _vento(e)
+        f = _por(e, cj.FECHAMENTO, **LATERAL, linhas=0)
+        s, resultados = pdm.portico_resolvido(p, e)[:2]
+        caso = next(c.id for c in s.casos if c.id.startswith("Vento 0°"))
+        cargas = sorted((c.origem[0].elemento_id == f.barras["L2.2"], np.round(c.q, 4).tolist()) for c in s.cargas
+                        if c.caso == caso and c.origem and c.origem[0].elemento_id in f.barras.values())
+        quadros.append((cargas, sum(np.array(v[:2]) for v in resultados[caso].reacoes.values())))
+    assert quadros[0][0] and quadros[0][0] == quadros[1][0]
+    assert quadros[0][1] == pytest.approx(quadros[1][1], abs=1e-3) and abs(quadros[0][1][0]) > 5.0
+
+
+def test_terca_emendada_no_meio_do_vao():
+    """D-3181 com D-3147: a emenda no meio do vão não segura a terça em pé; a corrente que chega à cumeeira a segura de lado."""
+    kl = {}
+    for com_corrente in (False, True):
+        p, e, _t, tr = _com_tercas()
+        if com_corrente:
+            _por(e, cj.CORRENTES, base=tr.barras.values())
+        alvo = next(b for b in e.barras_metalicas if b.id in tr.barras.values() and abs(b.inicio[0] - 3.0) < 1e-6 and min(b.inicio[1], b.fim[1]) == 0.0)
+        fim, meio = alvo.fim, tuple((x + y) / 2 for x, y in zip(alvo.inicio, alvo.fim))
+        rotula, alvo.fim, alvo.articulada_fim = alvo.articulada_fim, meio, False
+        e.barras_metalicas.append(replace(alvo, id="emenda", nome="T-emenda", inicio=meio, fim=fim, articulada_inicio=False, articulada_fim=rotula))
+        r = {q.elemento_id: q.flambagem for q in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis}
+        kl[com_corrente] = (r[alvo.id], r["emenda"])
+    assert kl[False] == (pytest.approx((PASSO, PASSO)),) * 2
+    assert kl[True] == (pytest.approx((PASSO, PASSO / 2)),) * 2

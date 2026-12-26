@@ -164,6 +164,7 @@ def test_nomes_e_ferramenta_desconhecida():
                                    *("Protensão: " + n for n in ("Eixo", "Seção", "Cota", "Ancoragem", "Encontro",
                                                                  "Mover eixo", "Mover seção", "Mover camada", "Curva",
                                                                  "Apagar", "Elevação do cabo", "Trecho reto do cabo")),
+                                   *(n for n in fd.FERRAMENTAS if n.startswith("Metálica: ")),         # MET.30: test_editor_metalica_met30
                                    # anotações do modelador no editor de armaduras (23/11/2026)
                                    "Texto com chamada", "Tag", "Nota", "Título", "Nuvem de revisão",
                                    "Nível em planta", "Nível em vista", "Inclinação", "Cota linear", "Cota alinhada",

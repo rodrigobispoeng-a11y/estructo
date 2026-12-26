@@ -79,6 +79,7 @@ class Parametro:
     perfil: bool = False
     se: tuple[tuple[str, tuple], ...] = ()    # só vale com estes valores nos outros
     ajuda: str = ""
+    automatico: bool = False                  # MET.28: vazio (None; zero nos inteiros) deixa a macro escolher
 
     @property
     def inteiro(self) -> bool:
@@ -442,6 +443,12 @@ def banzos_de_pilar(edificio) -> set[str]:
     return {i for c in edificio.conjuntos_metalicos if c.tipo == PILAR for k, i in c.barras.items() if k.rpartition("|")[2].startswith("BZ")}
 
 
+def fazem_de_pilar(edificio) -> set[str]:
+    """As barras que levam o vento e apoiam as vigas como o pilar do pavimento: os banzos dos pilares treliçados (D-3145) e as barras com a
+    função Pilar (D-3180)."""
+    return banzos_de_pilar(edificio) | {b.id for b in edificio.barras_metalicas if b.funcao == bm.PILAR}
+
+
 def pilares_da_fundacao(edificio) -> list:
     """Os pilares do edifício e, para a fundação, cada pilar treliçado que chega ao nível mais baixo como um pilar só (D-3146): a seção é o
     retângulo em volta dos banzos. Sem pilar treliçado, a própria lista do edifício."""
@@ -708,7 +715,9 @@ def entorno(edificio) -> dict:
     """O que `gerar` lê do edifício além das barras."""
     vigas = [(p, q, i.cota, v.h) for i in edificio.instancias() for pav in edificio.pavimentos if pav.id == i.pavimento_id
              for v in pav.vigas for p, q in zip(v.pontos, v.pontos[1:])]
-    return {"pilares": [(p.x, p.y) for p in edificio.pilares], "vigas": vigas, "base": min((i.cota for i in edificio.instancias()), default=0.0),
+    prumos = dict.fromkeys((round(b.inicio[0], 3), round(b.inicio[1], 3)) for b in edificio.barras_metalicas      # as barras «Pilar» (D-3180)
+                           if b.funcao == bm.PILAR and math.dist(b.inicio[:2], b.fim[:2]) <= PERTO)
+    return {"pilares": [*((p.x, p.y) for p in edificio.pilares), *prumos], "vigas": vigas, "base": min((i.cota for i in edificio.instancias()), default=0.0),
             "grupos": [set(c.barras.values()) for c in edificio.conjuntos_metalicos if c.tipo == TERCAS]}
 
 

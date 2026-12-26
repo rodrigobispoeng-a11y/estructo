@@ -22,6 +22,7 @@ from estructo.modelo.conjuntos_metalicos import pilares_trelicados
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = "barra_metalica"
+MOTIVO_DO_NO = "no_metalico"
 SEM_CRUZAR = bm.PASSAM
 # D-3148: o que chega ao meio do montante de fechamento e da longarina; o resto passa ao lado (a tesoura do oitão não se apoia neles)
 CHEGAM_AO_FECHAMENTO = (*bm.PASSAM, bm.LONGARINA, bm.CORRENTE, "Barra", "Terça")
@@ -79,6 +80,8 @@ class BarrasSoltas:
                        if b.perfil in catalogo() and b.comprimento >= bm.COMPRIMENTO_MINIMO]
         self.cortes: dict[str, list[float]] = {b.id: [0.0, b.comprimento] for b in self.barras}
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
+        self.guardados = [n for n in sorted(gerador.ed.nos_metalicos, key=ordem_estavel) if n.conta_na_analise]       # MET.20g
+        self.no_no_pilar: dict[str, tuple[str, float]] = {}
         self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa → (viga de alma cheia, abscissa)
 
     def _corte(self, barra, s: float) -> float:
@@ -92,14 +95,33 @@ class BarrasSoltas:
 
     # --- antes dos pilares ------------------------------------------------------------------------------------------
     def preparar(self) -> None:
-        if not self.barras:
+        if not self.barras and not self.guardados:
             return
-        self._entre_barras()
+        if self.barras:
+            self._entre_barras()
+        cotas = [i.cota for i in self.g.instancias]
+        for b in self.barras:
+            for n in self.guardados:
+                s = _abscissa(n.ponto, b.inicio, b.fim)
+                if math.dist(n.ponto, _em(b.inicio, b.fim, s)) <= FOLGA:
+                    self._corte(b, s)
+            if b.funcao == bm.PILAR and abs(b.fim[2] - b.inicio[2]) > CURTA:          # o vento de cada piso precisa de um nó
+                for z in cotas:
+                    if min(b.inicio[2], b.fim[2]) < z < max(b.inicio[2], b.fim[2]):
+                        self._corte(b, (z - b.inicio[2]) / (b.fim[2] - b.inicio[2]) * b.comprimento)
         from estructo.geometria.solidos import solidos_do_pilar
         for pilar in sorted(self.g.ed.pilares, key=ordem_estavel):
             prismas = sorted(solidos_do_pilar(self.g.ed, pilar), key=lambda p: p.z0)
             for b in self.barras:
                 self._no_pilar(b, pilar, prismas)
+            for n in self.guardados:
+                prisma = next((p for p in prismas if p.z0 - FOLGA <= n.ponto[2] <= p.z1 + FOLGA
+                               and pg.ponto_no_poligono(n.ponto[:2], _alargado(p.contorno, FOLGA)) != pg.FORA), None)
+                if prisma is not None and n.id not in self.no_no_pilar:
+                    z = ct.arred(next((c for c in (prisma.z0, prisma.z1) if abs(c - n.ponto[2]) <= CURTA), n.ponto[2]))
+                    self.no_no_pilar[n.id] = (pilar.id, z)
+                    if z not in self.g._cotas_escada[pilar.id]:
+                        self.g._cotas_escada[pilar.id].append(z)
 
     def _entre_barras(self) -> None:
         caixas = np.array([[*map(min, b.inicio, b.fim), *map(max, b.inicio, b.fim)] for b in self.barras])
@@ -162,7 +184,7 @@ class BarrasSoltas:
 
     # --- depois dos pilares e das vigas -----------------------------------------------------------------------------
     def ligar(self) -> None:
-        if not self.barras:
+        if not self.barras and not self.guardados:
             return
         g = self.g
         self.livres: list[str] = []
@@ -184,7 +206,7 @@ class BarrasSoltas:
             for s in cortes:
                 usos[nos[(b.id, s)]].append((b.id, s, s == cortes[0] and b.articulada_inicio or s == cortes[-1] and b.articulada_fim))
         outros = {n for x in g.barras for n in (x.no_i, x.no_j)}
-        self._apoiar(nos)
+        self._apoiar(nos, self._dos_nos(nos))
         rotulada = {b.id: b.articulada_inicio and b.articulada_fim for b in self.barras}
         presas = set()                                       # nó só de barras articuladas: uma delas segura o giro dele
         for no, quem in usos.items():
@@ -215,11 +237,43 @@ class BarrasSoltas:
                         lib_i=rotula_i if solta_i else _LIVRE, lib_j=rotula_j if solta_j else _LIVRE, off_i=off_i, off_j=off_j,
                         modificadores=aco.MEIA_AREA if b.id in em_x else aco.SEM_REDUCAO)
 
-    def _apoiar(self, nos) -> None:
+    def _dos_nos(self, nos) -> set[str]:
+        """O nó do pórtico de cada nó guardado (MET.20g), com o vínculo externo dele. Devolve os que não levam o apoio automático."""
+        g, definidos, sem_base = self.g, {}, []
+        presos = {v.no: v for v in g.vinculos}
+        for n in self.guardados:
+            perto = min(((math.dist(n.ponto, _em(b.inicio, b.fim, s)), nos[(b.id, s)]) for b in self.barras for s in self.cortes[b.id]),
+                        default=(math.inf, ""))
+            no = perto[1] if perto[0] <= CURTA + FOLGA else g._nos_pilar_escada.get(self.no_no_pilar.get(n.id)) or self._no_da_viga(n.ponto)
+            if no is None:
+                g.erro("K2-NO-SOLTO", f"nó {n.nome}: tem vínculo ou carga e nenhuma peça passa por ele", n.id)
+                continue
+            origem = ct.OrigemAnalitica(n.id, n.revisao, "no", None, 1, 1, MOTIVO_DO_NO)
+            if origem not in g.nos[no]["origem"]:
+                g.nos[no]["origem"].append(origem)
+            if n.presos is None:
+                continue
+            if no in presos:
+                g.aviso("K2-NO-NO-APOIO", f"nó {n.nome}: já é a base de um pilar, e vale o apoio do pilar; o vínculo do nó não foi usado", n.id)
+                continue
+            if definidos.setdefault(no, n.presos) != n.presos:
+                g.erro("K2-NO-REPETIDO", f"nó {n.nome}: outro nó no mesmo lugar tem vínculo diferente", n.id)
+                continue
+            if any(n.presos) and no not in {v.no for v in g.vinculos}:
+                sem_base.append(n.nome)
+                g.vinculos.append(ct.Vinculo(ct.id_curto("V", no), no, n.presos, (), "", False,
+                                             (ct.OrigemAnalitica(n.id, n.revisao, "apoio", None, 1, 1, MOTIVO_DO_NO),)))
+        if sem_base:
+            g.aviso("K2-BASE-DO-NO", f"{', '.join(sem_base[:8])}{'…' if len(sem_base) > 8 else ''}: apoio do nó, sem sapata nem bloco "
+                    "(hipótese D-3142)", self.guardados[0].id)
+        self.giro_preso = {no for no, p in definidos.items() if all(p[3:])}
+        return set(definidos)
+
+    def _apoiar(self, nos, definidos) -> None:
         """D-3142: a ponta que chega ao nível mais baixo do edifício sem pilar é base, como a do banzo do pilar treliçado: apoio fixo, com o
         giro solto pela rótula da barra. O contraventamento não vira apoio: sem pilar no pé dele, falta peça."""
         g, base, nomes = self.g, min((i.cota for i in self.g.instancias), default=0.0), []
-        self.no_chao: set[str] = set()
+        self.no_chao: set[str] = set(self.giro_preso)
         do_banzo = {i: q for q in pilares_trelicados(g.ed)[0] for i in (b.id for b in q.banzos)}
         com_fundacao = {i for pav in g.ed.pavimentos for f in (*pav.blocos, *pav.sapatas, *pav.tubuloes) for i in f.pilares} if do_banzo else set()
         for b in self.barras:
@@ -227,7 +281,7 @@ class BarrasSoltas:
                 continue
             for s, p in ((0.0, b.inicio), (b.comprimento, b.fim)):
                 no = nos[(b.id, s)]
-                if no in self.livres and no not in self.no_chao and abs(p[2] - base) <= FOLGA:
+                if no in self.livres and no not in self.no_chao and no not in definidos and abs(p[2] - base) <= FOLGA:
                     self.no_chao.add(no)
                     q = do_banzo.get(b.id)
                     origens = (ct.OrigemAnalitica(b.id, b.revisao, "apoio", None, 1, 1, MOTIVO),)
@@ -346,3 +400,25 @@ def cargas(barra) -> dict[str, float]:
     """kN de cada caso: o peso do perfil e as cargas por metro da barra."""
     n = barra.comprimento
     return {"PP": aco.peso_por_metro(barra.perfil) * n, "Permanente": barra.carga_permanente * n, "Variável": barra.carga_variavel * n}
+
+
+def cargas_dos_nos(edificio, snap) -> list[ct.CargaNodal]:
+    """MET.20g: as forças e os momentos dos nós guardados, no nó do pórtico em que eles caíram. Fora do lugar lançado, o braço da força vira momento
+    (M = r × F)."""
+    from estructo.modelo.casos_carga import nome_do_caso
+    onde = {o.elemento_id: n for n in snap.nos for o in n.origem if o.motivo == MOTIVO_DO_NO}
+    saida = []
+    for n in sorted(edificio.nos_metalicos, key=ordem_estavel):
+        alvo = onde.get(n.id)
+        if alvo is None:
+            continue                                         # sem peça: já é erro do pórtico (K2-NO-SOLTO)
+        braco = _menos(n.ponto, (alvo.x, alvo.y, alvo.z))
+        for k, c in enumerate(n.cargas):
+            if c.nula:
+                continue
+            caso = nome_do_caso(edificio, c.caso, c.natureza)
+            momento = _soma(c.momento, np.cross(braco, c.forca).tolist())
+            saida.append(ct.CargaNodal(ct.id_curto("CN", n.id, k, caso), caso, alvo.id, tuple(ct.arred(v) + 0.0 for v in c.forca),
+                                       tuple(ct.arred(v) + 0.0 for v in momento),
+                                       (ct.OrigemAnalitica(n.id, n.revisao, "carga", None, 1, 1, MOTIVO_DO_NO),)))
+    return saida

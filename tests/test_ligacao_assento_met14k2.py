@@ -61,8 +61,8 @@ def _de_baixo(g: lm.Ligacao, viga: str, x: float) -> float:
 @pytest.mark.parametrize("qual", [*DUAS, *INCLINADAS])
 def test_a_medida_de_partida_monta_e_cumpre_as_distancias(qual, graus, viga, pilar):
     apoio, q = {**DUAS, **INCLINADAS}[qual]
-    if graus and apoio == lt.NA_MESA_DA_VIGA or qual == "chapa entre as mesas" and viga.startswith("W 610"):
-        pytest.skip("não se monta por definição")
+    if graus and apoio == lt.NA_MESA_DA_VIGA :
+        pytest.skip("inclinada sobre outra viga é recusada (D-4030)")
     g = lt.montar(_p(apoio, q, viga=viga, pilar=pilar, inclinacao=graus))
     lm.malhar(g)
     assert [f"{v.elemento}: {v.conferencia.titulo}" for v in lm._disposicao(g) if not v.conferencia.ok] == []
@@ -127,7 +127,8 @@ def test_a_reacao_vertical_da_viga_inclinada_chega_ao_pilar(qual, graus):
     p = _p(*INCLINADAS[qual], -40 * math.sin(a), 0, -40 * math.cos(a), 0, 0, 0, inclinacao=graus)
     f, m = _presos(_calcular(p), (p.pilar.secao.h / 2, 0, 0))
     assert f == pytest.approx([0, 0, 40], abs=0.05)
-    assert m[1] == pytest.approx(-40 * ass.apoio_x(p) / 1000, abs=0.03)
+    e = 0.8 * p.assento.projecao if p.assento.como == ass.CONSOLE else (p.folga + p.assento.projecao) / 2
+    assert m[1] == pytest.approx(-40 * e / 1000, abs=0.03)
 
 
 def test_o_que_escorrega_fica_nos_parafusos():
@@ -143,6 +144,29 @@ def test_o_topo_inclinado_soma_os_dois_lados():
     n, v = 30 * math.sin(a), -30 * math.cos(a)
     f, _m = _presos(_calcular(_p(*INCLINADAS["topo"], -n, 0, v, 0, 0, 0, n, v, 0, inclinacao=10.0)), (0, 0, 0))
     assert f == pytest.approx([0, 0, 60], abs=0.05)
+
+
+@pytest.mark.parametrize("graus", [-20.0, 30.0])
+@pytest.mark.parametrize("escolhas", [A(enrijecedor=8.0), A(enrijecedor=8.0, girado=True), A(enrijecedor=8.0, duas=True)], ids=("segue", "girado", "duas"))
+def test_o_topo_inclinado_guarda_o_momento_com_empuxo(escolhas, graus):
+    """Com força horizontal a sobrar. À mão, por estática: em cada lado, F = N·u + Vz·n no ponto de apoio, que é o eixo do pilar na viga que segue e, com duas, o meio do contato
+    de cada uma; o pilar devolve o contrário da soma, com o momento em torno de z = 0 no eixo dele."""
+    c, s = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+    p = _p(lt.NO_TOPO, escolhas, 8.0, 0, -50.0, 0, 0, 0, -5.0, -20.0, 0, inclinacao=graus)
+    x = (p.placa_x / 2 + 5) / 2000 if escolhas.duas else 0.0           # de 5 mm do eixo à borda da tampa
+    n, u = np.array([-s, 0, c]), np.array([c, 0, s])
+    forcas = [(np.array([x, 0, x * s / c]), 8.0 * u - 50.0 * n), (np.array([-x, 0, -x * s / c]), 5.0 * u - 20.0 * n)]     # N' puxa para o outro lado
+    f, m = _presos(_calcular(p), (0, 0, 0))
+    assert f == pytest.approx(-sum(q for _, q in forcas), abs=0.05)
+    assert m[1] == pytest.approx(-sum(np.cross(r, q)[1] for r, q in forcas), abs=0.02)
+
+
+def test_a_tampa_inclinada_fica_centrada_nos_furos():
+    """Do meio dos furos ao meio da chapa só há a espessura: ao longo da inclinação, nada. Assim ela serve montada dos dois jeitos."""
+    a = math.radians(25.0)
+    g = lt.montar(_p(*INCLINADAS["topo"], inclinacao=25.0))
+    furos, meio = np.mean([b.centro for b in g.parafusos], axis=0), g.peca(ass.TAMPA).poligonos[0].mean(axis=0)
+    assert (furos - meio) @ np.array([math.cos(a), 0, math.sin(a)]) == pytest.approx(0, abs=1e-9)
 
 
 # --- o que não se monta e o que se guarda --------------------------------------------------------------------------------------

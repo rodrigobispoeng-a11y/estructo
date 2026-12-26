@@ -239,7 +239,7 @@ class _Ajustador:
         if campo == "solda_mesa" and self.p.assento is not None and self.p.assento.como == ass.CHAPA and self.p.folga < (minima := RAIZ2 * valor + 2):
             self.p = ass.com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))
             self._por("folga", self.p.folga, "o cordão de cima do assento tem de caber nela")
-            for c in ("projecao", "trava_aba") if self.p.assento.trava != ass.SEM else ("projecao",):
+            for c in ("projecao", "trava_aba") if ass.tem_trava(self.p.assento) else ("projecao",):
                 self.motivos.setdefault(f"assento.{c}", "acompanha a folga")
         if campo == "solda_mesa" and self.p.tipo == lt.CHAPAS_DE_MESA and self.p.folga < (minima := lt.ligacao_mesas().folga_minima(self.p)):
             self.p = lt.ligacao_mesas().com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))

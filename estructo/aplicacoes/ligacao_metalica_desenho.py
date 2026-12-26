@@ -1290,6 +1290,7 @@ def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
         s = max(float(u @ b.centro) + b.d / 1000 for b in g.parafusos)
         if not _por_cima(g):
             s = (min(float((q @ u).min()) for p in g.pecas if p.barra == solta.barra for q in p.poligonos) + fim) / 2
+        s = max(s, *(float((q @ u).min()) + 0.005 for p in g.pecas if p.barra == solta.barra for q in p.poligonos))            # com a ponta a prumo, uma das mesas começa mais adiante
         return Vista(Y, n, corte=-s), solta.origem + (s - fim) * u
     na_alma = [b for b in g.parafusos if abs(b.eixo[1]) > 0.9 and b.centro[0] > 0 and not any(n.startswith(lt.CHAPA_DE_NO) for n in b.pecas)]
     if _por_cima(g):

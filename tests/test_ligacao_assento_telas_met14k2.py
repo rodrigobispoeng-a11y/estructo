@@ -57,6 +57,14 @@ def test_o_corte_da_viga_inclinada_sai_em_verdadeira_grandeza(tipo, apoio, escol
     assert any(f"i = {100 * math.tan(math.radians(abs(graus))):.1f} %".replace(".", ",") in x for x in t), t
 
 
+@pytest.mark.parametrize("graus", [-25.0, 16.0, 25.0])
+def test_o_corte_pega_as_duas_mesas_da_viga_que_acaba_a_prumo(graus):
+    """Com a ponta a prumo, a mesa de cima de um W 530 começa bem depois da de baixo: o corte espera por ela."""
+    p = lt.sugerir(lt.SOBRE, lt.Barra("Viga", se.secao("W 530 × 66,0"), ACO), PILAR, apoio=lt.NO_TOPO, assento=ass.Assento(duas=True, inclinacao=graus))
+    p.casos = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)}
+    assert "525" in _textos(p)
+
+
 # ------------------------------------------------------------------------------------------------ calculadora
 @pytest.fixture()
 def janela(qapp):

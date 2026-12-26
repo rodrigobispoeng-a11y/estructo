@@ -17,7 +17,7 @@ NOTA_TRAVA_CONTA = ("Trava da mesa de cima (D-3358): conta na resistência. Pert
 NOTA_DA_CHAPA = "Os dois cordões da chapa de assento no pilar contam o momento dela: um puxa e o outro empurra."
 NOTA_SEM_TRAVA_INCLINADA = ("Viga inclinada (D-4030): a cantoneira de trava, de abas em esquadro, não encosta na mesa dela. A viga precisa de outra contenção à torção no apoio, como a laje ou "
                             "um contraventamento.")
-NOTA_INCLINADA = ("Os esforços seguem os eixos da viga inclinada: uma reação a prumo R entra como Vz = −R·cos α e N = −R·sen α, e quem segura o que escorrega são os parafusos. As "
+NOTA_INCLINADA = ("Os esforços seguem os eixos da viga inclinada: uma reação a prumo R entra como Vz = −R·cos α e N = −R·sen α (do outro lado, N' = +R·sen α), e quem segura o que escorrega são os parafusos. As "
                   "medidas a partir do pilar ou do eixo são na horizontal.")
 NOTA_DUAS = ("Duas vigas no mesmo apoio (D-4031): cada uma descarrega no meio do contato dela, a {x} mm do eixo. Com reações diferentes dos dois lados, o apoio recebe o momento da diferença.")
 NOTA_SOBRE = ("Viga por cima do apoio (D-3359): a força desce por contato, e os parafusos seguram o arrancamento, o cortante e o momento que sobra. A estabilidade lateral da viga no apoio e, "

@@ -173,6 +173,8 @@ def montar_assento(p: lt.Parametros, g: Ligacao) -> None:
             g.sem_carga = (f"{NO_PILAR}, trava",)
     if q.enrijecedor > 0:
         _enrijecer_a_viga(p, g, p.viga, r, face + q.enrijecedor_x / 1000)
+    if tan:
+        _deitar_os_cordoes(g)
 
 
 @dataclass(frozen=True)
@@ -354,6 +356,7 @@ def montar_sobre(p: lt.Parametros, g: Ligacao) -> None:
     de_la = {c: (n, 0.0, vz, 0.0, my, 0.0) for c, (n, vz, my) in de_la.items()}
     if q.duas:
         _as_duas(p, g, r, vigas, fim, de_la)
+        _deitar_os_cordoes(g)
         return
     x1 = fim(p.viga)
     x0 = -x1 if q.segue else -q.sobra / 1000
@@ -366,6 +369,7 @@ def montar_sobre(p: lt.Parametros, g: Ligacao) -> None:
     if q.enrijecedor > 0:
         for k, txt in ((0, ""),) if q.enrijecedor_x <= 0 else ((-1, ", par 1"), (1, ", par 2")):
             _enrijecer_a_viga(p, g, p.viga, r, k * q.enrijecedor_x / 1000, txt)
+    _deitar_os_cordoes(g)
 
 
 def _as_duas(p: lt.Parametros, g: Ligacao, r: _Rampa, vigas: list[tuple[int, lt.Barra]], fim, de_la: dict) -> None:
@@ -437,9 +441,20 @@ def _na_outra_viga(p: lt.Parametros, g: Ligacao, r: _Rampa, vigas: list[lt.Barra
     return max(max(b for b, _ in lt._mesas(s)), p.placa_x / 1000 if q.calco else 0.0) / 2
 
 
+def _deitar_os_cordoes(g: Ligacao) -> None:
+    """O lado de cada cordão no plano da peça em que ele assenta: as duas pernas de uma borda soldada na chapa inclinada ficam na face dela, senão o par delas perde momento."""
+    for w in g.soldas:
+        n = g.peca(w.na).normal
+        no_plano = w.lado - (w.lado @ n) * n
+        if (l := float(np.linalg.norm(no_plano))) > 0.5:
+            w.lado = no_plano / l
+
+
 def _placa(p: lt.Parametros, g: Ligacao, nome: str, r: _Rampa, longe: float) -> None:
-    a, b = p.placa_x / 2000, p.placa_y / 2000
-    g.pecas.append(Peca(nome, [np.array([x * X + y * Y + r.z(x, longe) * Z for x, y in ((-a, -b), (a, -b), (a, b), (-a, b))])], p.t_chapa / 1000, p.aco_chapa))
+    """Centrada nos furos, para poder ser montada dos dois jeitos."""
+    a, b, t = p.placa_x / 2000, p.placa_y / 2000, p.t_chapa / 1000
+    meio = r.z(0.0, longe + t / 2) * Z - t / 2 * r.n
+    g.pecas.append(Peca(nome, [np.array([meio + x * r.D + y * Y for x, y in ((-a, -b), (a, -b), (a, b), (-a, b))])], p.t_chapa / 1000, p.aco_chapa))
 
 
 # ------------------------------------------------------------------------------------------------ medidas de partida

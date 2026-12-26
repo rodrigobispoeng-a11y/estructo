@@ -569,14 +569,14 @@ class _Arco:
 
 
 def _arco(c: _Corpo) -> _Arco | None:
-    """O arco do corpo curvo. O eixo dele é um dos do corpo ou o da maior face plana; a mediatriz de cada corda passa pelo centro."""
+    """O arco do corpo curvo. O eixo dele é um dos do corpo, o da maior face plana ou o do plano que passa pelo meio dos vértices; a mediatriz de cada corda passa pelo centro."""
     medidas = _medidas(c)
     if medidas is None or (np.abs(np.sort(c.hi - c.lo)[:2] - sorted(medidas)) < NA_SECAO).all() or len(c.faces) < 12:
         return None
     a = np.vstack(c.faces)
     d = np.vstack([np.roll(f, -1, 0) for f in c.faces]) - a
     maior = max(c.faces, key=len)
-    for n in (*np.eye(3)[np.argsort(c.hi - c.lo)], _unitaria(_normal(maior - maior[0]))):
+    for n in (*np.eye(3)[np.argsort(c.hi - c.lo)], _unitaria(_normal(maior - maior[0])), np.linalg.svd(a - a.mean(0), full_matrices=False)[2][2]):
         arco = _arco_em_volta(c, medidas, n, a, d)
         if arco is not None:
             return arco
@@ -618,7 +618,17 @@ def _arco_em_volta(c: _Corpo, medidas, n: np.ndarray, a: np.ndarray, d: np.ndarr
         pesos, soma = pesos + a, soma + a * np.array([np.linalg.norm(g[:, :2] - centro, axis=1).mean(), g[:, 2].mean()])
     fora = soma / pesos - ((r0 + r1) / 2, (z0 + z1) / 2)
     return _Arco(c.R @ (P @ np.array([*centro, (z0 + z1) / 2])) + c.T, c.R @ (P[:, :2] @ eixo), c.R @ (P[:, :2] @ ao_lado), float(r0 + r1) / 2,
-                 (float(t.min()), float(t.max())), no_raio, tuple(fora.tolist()))
+                 _abertura(t), no_raio, tuple(fora.tolist()))
+
+
+def _abertura(t: np.ndarray) -> tuple[float, float]:
+    """Os ângulos das pontas do arco, dados os dos vértices: o vão entre as pontas é o maior sem vértice. No anel fechado ele é igual aos outros, e a volta é inteira."""
+    t = np.sort(t)
+    vaos = np.append(np.diff(t), t[0] + 2 * math.pi - t[-1])
+    k = int(vaos.argmax())
+    inicio = float(t[(k + 1) % len(t)])
+    fechado = vaos[k] < 1.5 * np.partition(vaos, -2)[-2]
+    return inicio, inicio + 2 * math.pi - (0.0 if fechado else float(vaos[k]))
 
 
 def _eixo_do_perfil(c: _Corpo, R: np.ndarray, T: np.ndarray) -> tuple[list, list]:
@@ -993,7 +1003,8 @@ def _eixo_no_topo(perfis, nome: str) -> list:
         if abs(R[2, 0]) > 0.1:
             continue
         if (arco := _arco(c)) is not None and not arco.alto_no_raio and abs(np.cross(arco.x, arco.y)[2]) > LIMITE_DO_MODELO:
-            trechos.append([np.array([*p[:2], c.pontos[:, 2].max()]) for p in _pontos_do_arco(arco)])
+            cima = np.cross(arco.x, arco.y)
+            trechos.append([p + cima * math.copysign(_medidas(c)[0] / 2, cima[2]) for p in _pontos_do_arco(arco)])
             continue
         q = (c.pontos - T) @ R
         alto = q[:, 2].max()
@@ -1272,9 +1283,17 @@ def _juntar_nos(vigas) -> None:
                 v.pontos[i] = perto
 
 
+def _continua(p, d, outras) -> bool:
+    """A peça curva segue na vizinha: a ponta de outra está ali, na mesma direção."""
+    pontas = ((q, a) for r in outras for q, a in ((r[0], r[1]), (r[-1], r[-2])))
+    return any(np.linalg.norm(q - p) < 120.0 and (a - q) @ d > 0.95 * np.linalg.norm(a - q) for q, a in pontas)
+
+
 def _ate_o_no(linha, pilares: np.ndarray, outras) -> list:
     """As pontas do eixo levadas ao eixo do pilar em que a viga se prende ou ao da viga que a recebe."""
     linha = [p.copy() for p in linha]
+    if len(linha) > 2 and np.linalg.norm(linha[0] - linha[-1]) < 1.0:            # o anel não tem ponta
+        return linha
     for i, j in ((0, 1), (-1, -2)):
         p, d = linha[i], linha[i] - linha[j]
         d = d / np.linalg.norm(d)
@@ -1287,7 +1306,7 @@ def _ate_o_no(linha, pilares: np.ndarray, outras) -> list:
                 linha[i] = pilares[bons[np.argmin(np.abs(s[bons]))]].copy()
                 continue
         melhor = None
-        for outra in outras:
+        for outra in outras if len(linha) == 2 or not _continua(p, d, outras) else ():
             for a, b in pairwise(outra):
                 w = b - a
                 det = d[0] * w[1] - d[1] * w[0]
@@ -1299,7 +1318,7 @@ def _ate_o_no(linha, pilares: np.ndarray, outras) -> list:
                     melhor = s
         if melhor is not None:
             linha[i] = p + melhor * d
-            linha[i] = next((v.copy() for r in outras for v in r[1:-1] if np.linalg.norm(v - linha[i]) < NO_VERTICE), linha[i])
+            linha[i] = min((v.copy() for r in outras for v in r[1:-1] if np.linalg.norm(v - linha[i]) < NO_VERTICE), key=lambda v: np.linalg.norm(v - linha[i]), default=linha[i])
         else:                                                     # emenda: no encontro com a ponta da vizinha
             pontas = [q for r in outras for q in (r[0], r[-1]) if np.linalg.norm(q - p) < 200.0]
             if pontas:

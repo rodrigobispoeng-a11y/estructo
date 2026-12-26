@@ -61,6 +61,7 @@ class CombinacaoAnalise:
     finalidade: str                              # ELU | característica | frequente | quase permanente
     parcelas: tuple[tuple[str, float], ...]      # (caso, fator γ·ψ)
     regra: str = "gerador dos blocos (D-215)"
+    etapa: str = ""                              # PRE.10: a etapa de montagem de que veio; "" = estrutura acabada
 
 
 @dataclass(frozen=True)

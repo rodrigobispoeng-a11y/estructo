@@ -91,6 +91,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
+        GrupoRibbon("Pré-moldado", (_g("premoldado.etapas", "Etapas de montagem", "etapas_montagem", funcionalidade="pre_moldados",     # PRE.9b
+                                       palavras=("região", "solidarizar", "sequência", "fases", "construtivas", "içamento")),)),
         # R.13 (24/12/2026): Modificar ao lado de Planta (regra 3.1.2: Criar · Modificar · Verificar…); no fim da aba ele
         # era o primeiro a virar menu quando faltava largura
         GrupoRibbon("Modificar", (_p("editar.mover", "Mover", "mover"), _p("editar.copiar", "Copiar", "copiar"),

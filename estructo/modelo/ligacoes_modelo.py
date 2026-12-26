@@ -22,9 +22,10 @@ BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA, CANTONEIRAS = "Chapa de nó", "Enrijecedores", "Viga soldada", "Cantoneiras na alma"
 JOELHO, CUMEEIRA = "Joelho de pórtico", "Cumeeira"            # AS.4h
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, CANTONEIRAS, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
+MONTADA = "Montada à mão"                                    # AS.3b: chapas, parafusos e soldas soltos guardados como modelo
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, CANTONEIRAS, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, MONTADA)
 PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", CANTONEIRAS: "CL",
-            JOELHO: "JO", CUMEEIRA: "CM"}
+            JOELHO: "JO", CUMEEIRA: "CM", MONTADA: "LM"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA, CANTONEIRAS)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
@@ -39,6 +40,7 @@ EM_PE, DEITADA, NO_CANTO, NA_BISSETRIZ = "Em pé, na mesa do pilar", "Deitada, n
 A_PRUMO = "Em pé"
 SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS = "Sem mísula", "Embaixo da viga", "Em cima da viga", "Embaixo e em cima"
 PONTA_RETA, PONTA_INCLINADA, PONTA_CONTINUA = "Reta, acima da viga", "Na inclinação da viga", "Continua para cima"
+NO_INICIO, NO_FIM = "No início da peça", "No fim da peça"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
 DO_CATALOGO = "Do catálogo"
@@ -72,6 +74,7 @@ class LigacaoMetalica:
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
+    comuns: list[str] = field(default_factory=list)          # as chapas de outra ligação do nó que esta também usa (AS.3b, D-3546)
     mestre: str = ""                                         # a ligação que esta segue (MET.29e); o grupo se lê em `ligacoes_iguais`
 
 
@@ -273,11 +276,15 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("chanfro", "Chanfro junto da alma", 20.0, 0.0, 200.0), _ACO,
         Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=50, grupo="Repetir"),
         _mm("passo", "Espaçamento", 500.0, 20.0, 20000.0, grupo="Repetir"), *_solda(ps.CONTORNO)),
+    MONTADA: (                                               # AS.3b: o resto está no modelo, que não se digita
+        Parametro("ponta", "Ponta", AUTOMATICO, opcoes=(AUTOMATICO, NO_INICIO, NO_FIM), grupo="Lugar na peça"),
+        _mm("posicao", "Do início da peça", None, 0.0, 200000.0, grupo="Lugar na peça", ajuda="Vazio: no meio.")),
 }
+MODELO = "modelo"                                            # em `parametros` da montada à mão; ver `geometria.ligacao_montada`
 
 
 def padroes(tipo: str) -> dict:
-    return {p.chave: p.padrao for p in PARAMETROS[tipo]}
+    return {**{p.chave: p.padrao for p in PARAMETROS[tipo]}, **({MODELO: {}} if tipo == MONTADA else {})}
 
 
 def completos(x: LigacaoMetalica) -> dict:
@@ -290,6 +297,9 @@ def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:
 
 
 def valendo(tipo: str, valores: dict) -> set[str]:
+    if tipo == MONTADA:                                      # só na de uma peça há o que dizer do lugar
+        lugar = (valores.get(MODELO) or {}).get("lugar")
+        return {"ponta"} if lugar == "ponta" else {"posicao"} if lugar == "meio" else set()
     return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se)}
 
 
@@ -316,6 +326,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
     if tipo not in PARAMETROS:
         raise LigacaoInvalida(f"ligação desconhecida: {tipo}")
     v = {**padroes(tipo), **{k: x for k, x in parametros.items() if k in padroes(tipo)}}
+    if tipo == MONTADA and not isinstance(v[MODELO], dict):
+        raise LigacaoInvalida("o modelo guardado não se lê")
     valem = valendo(tipo, v)
     for p in PARAMETROS[tipo]:
         x = v[p.chave]
@@ -457,6 +469,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
 def _acumulador(edificio, refeitas=()):
     """Cópia para gerar uma ligação depois da outra, sem as peças antigas das que se refazem: o parafuso que vai sair não dispensa o da ligação vizinha."""
     novo, saem = copy.copy(edificio), {i for x in refeitas for i in x.criadas.values()}
+    novo.saem = {campo: [o for o in getattr(edificio, campo) if o.id in saem] for campo in ps.CAMPOS}      # a montada à mão olha de que lado estava (AS.3b)
     for campo in ps.CAMPOS:
         setattr(novo, campo, [o for o in getattr(edificio, campo) if o.id not in saem])
     return novo
@@ -465,6 +478,9 @@ def _acumulador(edificio, refeitas=()):
 def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     """A ligação seguinte da mesma ação enxerga o que esta pôs: a viga do outro lado da alma usa os mesmos parafusos e enrijecedores."""
     minhas = set(x.criadas.values())
+    nomes = {chave: o.id for chave, o in feito.objetos().items()}
+    for s in feito.soldas.values():                              # nas do edifício a peça é o id
+        s.principal, *s.secundarias = [nomes.get(i, i) for i in (s.principal, *s.secundarias)]
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
 
@@ -482,19 +498,21 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
     contas = {t: len(lista) for t, lista in listas.items()}
     n = len(existentes)
     criados, alterados, apagados = [], [], []
+    ids: dict[str, str] = {}                                         # a solda pode pegar a chapa que a ligação ao lado pôs (AS.3b)
     for x, feito in pares:
         novas: dict[str, str] = {}
         objetos = list(feito.objetos().items()) if feito is not None else []
         for chave, o in objetos:
             velha = antigas.get(x.criadas.get(chave, ""))
             if velha is not None and velha[0] == type(o).__name__:
+                ids[o.id] = velha[2].id
                 o.id, o.revisao = velha[2].id, velha[2].revisao
             novas[chave] = o.id
         for chave, o in objetos:
             t = type(o).__name__
             o.nome = f"{x.nome}.{chave}"
             if isinstance(o, ps.SoldaMetalica):
-                o.principal, o.secundarias = novas.get(o.principal, o.principal), [novas.get(i, i) for i in o.secundarias]
+                o.principal, *o.secundarias = [novas.get(i) or ids.get(i, i) for i in (o.principal, *o.secundarias)]
             velha = antigas.get(o.id)
             if velha is not None and isinstance(o, ps.SoldaMetalica):
                 o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
@@ -509,6 +527,7 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
                 apagados.append(cm.Entrada(i, t, "", k, o))
         x.criadas = novas
         x.cortes, x.recortes, x.desvios = (list(feito.cortes), list(feito.recortes), list(feito.desvios)) if feito is not None else ([], [], [])
+        x.comuns = [ids.get(i, i) for i in feito.comuns] if feito is not None else []
         if feito is not None:
             x.problema = ""
         if x.id not in existentes:
@@ -529,13 +548,21 @@ def ajustar_ligacoes(edificio, dif):
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
     podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
+    # AS.3b: a que usa a chapa de outra ligação do nó passa a criar a sua quando uma das duas sai do lugar sem a outra; a chapa só mudada fica como está
+    sairam = {e.id for e in dif.apagados} | {e.id for e in dif.alterados if e.tipo == "ChapaMetalica"
+                                             and any(getattr(e.antes, c) != getattr(e.depois, c) for c in ("origem", "u", "v"))}
+    juntas = {x.id for x in podem if not sairam.isdisjoint(x.comuns)}
+    juntas |= {e.id for e in dif.criados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.objeto.comuns)}
+    juntas |= {e.id for e in dif.alterados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.depois.comuns)
+               and not {q.id for q in dif.alterados}.isdisjoint(e.depois.pecas)}
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
-    mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
+    mudaram |= {x.pecas[0 if x.tipo == MONTADA else 1] for x in podem if (x.tipo in DE_PONTA or x.tipo == MONTADA and len(x.pecas) > 1)
+                and mudaram.intersection(x.pecas)}
     alvo = [x for x in podem if mudaram.intersection(x.pecas)]
-    if not alvo:
+    if not alvo and not juntas:
         return dif
     depois = _depois(edificio, dif)
-    ids = {x.id for x in alvo}
+    ids = {x.id for x in alvo} | juntas
     alvo = [x for x in depois.ligacoes_metalicas if x.id in ids]
     extra = _refeitas(depois, alvo)
     if not any(extra):
@@ -654,6 +681,7 @@ def transformar_em_planta(x: LigacaoMetalica, ponto) -> None:
 def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:
     x.pecas = [mapa.get(i, i) for i in x.pecas]
     x.criadas = {k: mapa[i] for k, i in x.criadas.items() if i in mapa}
+    x.comuns = [mapa.get(i, i) for i in x.comuns]
     x.mestre = mapa.get(x.mestre, x.mestre)                  # a cópia da escrava sem a mestre continua a segui-la
     for campo in ("cortes", "recortes", "desvios"):
         setattr(x, campo, [(mapa.get(i, i), *resto) for i, *resto in getattr(x, campo)])

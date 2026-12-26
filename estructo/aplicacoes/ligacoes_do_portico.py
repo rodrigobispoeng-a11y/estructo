@@ -35,6 +35,7 @@ TORTA = 0.02                     # tangente: a viga mais inclinada que isto não
 PERTO = 0.02                     # m, entre os eixos das duas vigas opostas, ao longo da viga que as apoia
 MESMO_NIVEL = 0.005              # m, entre as vigas dos dois lados do pilar que recebem o mesmo detalhe e a mesma conta
 NO_TOPO = 1.0                    # m, da cumeeira à ponta de viga ligada a um pilar embaixo dela
+PERTO_DO_NO = 1.5                # m, da face do apoio às peças do lado oposto, com o painel
 MESMO_PAINEL = 0.75              # m, entre as que dividem o painel da alma dele, em qualquer altura
 SEMELHANTES = 0.30               # um lugar entra no grupo se os esforços dele não ficam mais que isto abaixo da envoltória
 MIUDO = 0.05                     # diferença, em relação à resistência do perfil, que não separa ninguém
@@ -510,6 +511,23 @@ def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL, todas: bool = False
                 usadas |= {i, j}
                 pares.append((pontas[i], pontas[j]))
     return pares
+
+
+def opostas_da_viga(edificio, viga: str, apoio: str) -> list[DoisLados]:
+    """O que `viga` e cada uma das que chegam do lado oposto do mesmo apoio têm de diferente, com `viga` primeiro; só se leem as peças perto do nó (AS.3c)."""
+    todas = ps.pecas(edificio)
+    with gl.lidas(edificio, ids={viga, apoio}):
+        meu = _na_face(edificio, todas, viga, apoio)
+    if meu is None or not meu.calculavel:
+        return []
+    de, ate, perto = [c - PERTO_DO_NO for c in meu.ponto], [c + PERTO_DO_NO for c in meu.ponto], [meu]
+    with gl.lidas(edificio, perto=(np.array(de), np.array(ate))):
+        for i, qs in gl._LIDAS.por_id.items():  # noqa: SLF001
+            if i not in (viga, apoio) and todas[i][0] != ps.PILAR and any(
+                    all(baixo <= b and a <= alto for baixo, alto, a, b in zip(*q.caixa, de, ate)) for q in qs):
+                x = _na_face(edificio, todas, i, apoio)
+                perto += [x] if x is not None else []
+    return [_dois_lados(a, b) if a[0] is meu else _dois_lados(b, a) for a, b in opostas(perto, MESMO_PAINEL) if (a[0] is meu) != (b[0] is meu)]
 
 
 # --- vigas opostas de perfis ou níveis diferentes (MET.29d, D-3266) -------------------------------------------------------

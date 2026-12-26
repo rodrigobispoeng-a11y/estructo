@@ -1270,7 +1270,11 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
     tamanhos: dict[tuple[str, str], int] = {}
     grupos_novos: dict[str, str] = {}
     criados = []
+    # AS.3b: a solda numa chapa que fica, de outra ligação do nó, se refaz com a cópia
+    das_macros = {i for x in getattr(edificio, "ligacoes_metalicas", ()) if x.id in mapa and x.tipo == lgm.MONTADA for i in x.criadas.values()}
     for tipo, pav_id, _, obj in origem:
+        if isinstance(obj, ps.SoldaMetalica) and obj.id in das_macros and not mapa.keys() >= set(obj.ids):
+            continue
         chave = (tipo, pav_id)
         if chave not in usados:
             lista = _lista(edificio, tipo, pav_id)

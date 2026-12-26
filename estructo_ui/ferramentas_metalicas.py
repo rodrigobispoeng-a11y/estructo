@@ -26,7 +26,8 @@ FORA_IDS = frozenset({
 FORA_PREFIXOS = ("dimensionamento.vigas.", "dimensionamento.pilares.", "dimensionamento.lajes.",
                  "dimensionamento.outros.", "dimensionamento.protensao.", "protensao.", "protensao_isolada.", "piscinas.")
 
-SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.nos_e_barras", "metalica.otimizar_perfis", "metalica.tesoura", "metalica.tercas",
+SO_NO_METALICO = frozenset({"metalica.biblioteca_ligacoes",
+                            "metalica.vista_trabalho", "metalica.nos_e_barras", "metalica.otimizar_perfis", "metalica.tesoura", "metalica.tercas",
                             "metalica.contraventamento_cobertura", "metalica.contraventamento", "metalica.pilar_trelicado", "metalica.correntes",
                             "metalica.fechamento", "metalica.maos_francesas", "metalica.soldar", "metalica.separar", "metalica.ligacoes",
                             "metalica.pecas_conjuntos", "metalica.numerar", "metalica.conferir_modelo", "metalica.exportar_cnc", "metalica.selecionar_conjunto", "metalica.isolar_conjunto",

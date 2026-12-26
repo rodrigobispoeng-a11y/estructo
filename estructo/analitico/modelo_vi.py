@@ -5,8 +5,8 @@ pórtico espacial; as vigas ficam divididas nos nós em que a laje chega (OBRA-1
 com as reduções de rigidez da análise global (NBR 6118, 15.7.3: lajes `inercia_lajes`, vigas como no pórtico). Aqui:
 
 - barras de laje (`grelha_laje`) da grelha de cada planta da transferência, com os nós internos de 6 GL; a seção e a
-  torção (divisor G1) da grelha; flexão (Iy e Iz) multiplicada por `inercia_lajes` nos conjuntos ELU (ELS integral,
-  como as vigas do pórtico, P9);
+  torção (divisor G1) da grelha; flexão (Iy) multiplicada por `inercia_lajes` nos conjuntos ELU (ELS integral,
+  como as vigas do pórtico, P9); no plano da laje (Iz), a inércia inteira (D-3516);
 - nó da grelha sobre uma viga (até 0,50 m do eixo dela no pórtico, que pode ter excentricidade): a barra da viga no
   pórtico é dividida ali (mesma seção, liberações nas pontas originais);
   o nó novo fica na cota da laje e liga ao eixo da viga por offset rígido, como as pontas da viga no pilar (o TQS liga a
@@ -1223,6 +1223,7 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     m.laje_na_viga_junto_da_p1 = _criterio(projeto, edificio, "portico_vi_laje_na_viga_junto_da_p1") >= 0.5   # D-3012
     m.p1_pela_face = _criterio(projeto, edificio, "portico_vi_p1_central_pela_face") >= 0.5   # D-2561
     laje_lisa = _criterio(projeto, edificio, "portico_vi_laje_lisa_no_central") >= 0.5   # D-2593
+    plano_inteiro = _criterio(projeto, edificio, "portico_vi_laje_inercia_no_plano") >= 0.5   # D-3516
     mais_perto = _criterio(projeto, edificio, "portico_vi_nasce_laje_no_mais_perto") >= 0.5   # D-2407
     m.divisor_face = max(1.0, _criterio(projeto, edificio, "grelha_divisor_plastificacao"))
     pilares = {p.id: p for p in edificio.pilares}
@@ -1308,8 +1309,9 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             mods = dict(b.modificadores)
             fa, fy, fz, fj = mods.get("grelha", (1.0, 1.0, 1.0, 1.0))
             f = da_placa.get(b.origem[0].elemento_id, f_laje) if da_placa and b.origem else f_laje
-            novos = tuple((c, (fa, fy * (1.0 if c == "ELS" else f), fz * (1.0 if c == "ELS" else f), fj))
-                          for c in CONJUNTOS)
+            # D-3516: a redução da laje fissurada e o I/40 da faixa plastificada são da flexão da laje; no plano, a inércia inteira
+            novos = tuple((c, (fa, fy * (1.0 if c == "ELS" else f),
+                               1.0 if plano_inteiro else fz * (1.0 if c == "ELS" else f), fj)) for c in CONJUNTOS)
             ni, nj = mapa[b.no_i], mapa[b.no_j]
             if ni == nj:
                 continue

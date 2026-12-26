@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage
 from vtkmodules.util.numpy_support import numpy_to_vtk
 from vtkmodules.vtkCommonCore import reference
@@ -33,6 +33,9 @@ FAIXAS_USO = ((0.6, (0.72, 0.75, 0.78), "até 60 %"), (0.95, (0.30, 0.69, 0.36),
 RECUO_DAS_FACES = (0.75, 0.1)              # o do 3D do modelo (`renderer_vtk`): a aresta sai inteira sem a linha avançar
 COR_LETRA = (0.10, 0.13, 0.17)
 COR_MALHA, COR_REALCE = (0.12, 0.14, 0.17), (0.05, 0.35, 0.95)
+COR_SOB = (0.04, 0.78, 0.69)               # a da seleção nas vistas: o azul do realce é o da normal
+OPACIDADE_CARGA = 0.45                     # as cargas não escondem a ligação (Eng. Rodrigo, 26/12/2026); a que está sob o cursor fica inteira
+CARGA_PX = 7                               # até onde o clique pega a seta da carga
 
 
 def cor_do_uso(v: float) -> tuple[float, float, float]:
@@ -258,6 +261,7 @@ def valores_nos_nos(nos: int, quads: np.ndarray, peca: np.ndarray, v: np.ndarray
 
 class VistaLigacao(VistaMEF):
     pecaClicada = Signal(str, str)                          # grupo, nome
+    cargaClicada = Signal(object, float, float)             # a `cg.Carga` e o pixel do clique, na janela do VTK
 
     def __init__(self, parent=None) -> None:
         super().__init__(LIVRE, parent)
@@ -270,6 +274,8 @@ class VistaLigacao(VistaMEF):
         self.escolhida: tuple[str, str] | None = None
         self._tri = (np.zeros((0, 3, 3)), np.zeros(0, int))
         self.cargas: list[cg.Carga] = []
+        self.sob: cg.Carga | None = None                    # a carga debaixo do cursor ou a que se está mudando
+        self.mudando = False                                # com o campo aberto, o destaque não segue o cursor
         self.ren_cargas = vtkRenderer()                     # camada de cima, com a mesma câmera: as setas não somem dentro das chapas
         self.ren_cargas.SetLayer(1)
         self.ren_cargas.InteractiveOff()
@@ -389,6 +395,7 @@ class VistaLigacao(VistaMEF):
     def mostrar_cargas(self, lista: list[cg.Carga], valor=None, titulo: str = "") -> None:
         """As setas e os arcos por cima das peças; `valor(carga)` dá o texto de cada uma, e `titulo` vai no canto, também no memorial."""
         self.cargas = lista
+        self._por_sob(next((c for c in lista if self.sob and (c.barra, c.esforco, c.tipo) == (self.sob.barra, self.sob.esforco, self.sob.tipo)), None))
         self._titulo_cargas.SetInput(titulo)
         self._titulo_cargas.SetVisibility(bool(lista and titulo))
         for tipo in cg.TIPOS:
@@ -399,17 +406,59 @@ class VistaLigacao(VistaMEF):
                 continue
             p, f, _ = _juntar([(c.p, c.faces, c.faces[:, :2]) for c in deste])
             self._saem_de[nomes[1]] = np.array([c.corte for c in deste])
-            seta = self._ator(nomes[0], cena.poli(p, faces=f), cg.CORES[tipo], luz=True)
-            textos = self._textos(nomes[1], cena.com_textos([c.texto for c in deste], [f" {valor(c) if valor else c.esforco} " for c in deste]), cg.CORES[tipo], 15)
+            seta = self._ator(nomes[0], cena.poli(p, faces=f), cg.CORES[tipo], opacidade=OPACIDADE_CARGA, luz=True)
+            seta.GetProperty().BackfaceCullingOn()          # transparente, o lado de trás do tubo escureceria a seta
+            textos = self._textos(nomes[1], cena.com_textos([c.texto for c in deste], [f" {valor(c) if valor else c.esforco} " for c in deste]), cg.CORES[tipo], 13)
             tp = textos.GetMapper().GetLabelTextProperty()
-            tp.BoldOn()
             tp.SetBackgroundColor(1.0, 1.0, 1.0)
-            tp.SetBackgroundOpacity(0.85)
-            for a in (seta, textos):
-                if not self.ren_cargas.HasViewProp(a):
-                    self.ren.RemoveViewProp(a)
-                    self.ren_cargas.AddViewProp(a)
+            tp.SetBackgroundOpacity(0.6)
+            self._por_cima(seta, textos)
         self.pedir_desenho()
+
+    def _por_cima(self, *atores) -> None:
+        for a in atores:
+            if not self.ren_cargas.HasViewProp(a):
+                self.ren.RemoveViewProp(a)
+                self.ren_cargas.AddViewProp(a)
+
+    def carga_em(self, x: float, y: float) -> cg.Carga | None:
+        """A carga cuja seta, arco ou valor está sob o pixel. As reações não: não são dadas, saem da análise."""
+        perto = []
+        for tipo in cg.TIPOS:
+            deste = [c for c in self.cargas if c.tipo == tipo]
+            if tipo == cg.REACAO or not deste:
+                continue
+            nome = f"cargas {tipo} t"
+            onde, (_, textos) = self._atores[nome].GetMapper().GetInput(), self._escritos[nome]
+            alto = self._atores[nome].GetMapper().GetLabelTextProperty().GetFontSize()
+            for n, k in enumerate(self._ficaram.get(nome, ())):
+                if n < onde.GetNumberOfPoints():
+                    a, b = self.na_janela(onde.GetPoint(n))[0]
+                    if a <= x <= a + 7.2 * len(textos[k]) and b - 4 <= y <= b + alto + 3:
+                        return deste[k]
+            for c in deste:
+                q = self.na_janela(c.p).reshape(-1, cg.LADOS, 2)
+                eixo = q.mean(axis=1)
+                a, d = eixo[:-1], np.diff(eixo, axis=0)
+                t = np.clip(((np.array([x, y]) - a) * d).sum(axis=1) / np.maximum((d * d).sum(axis=1), 1e-12), 0, 1)
+                grossura = np.linalg.norm(q - eixo[:, None], axis=2).max(axis=1)
+                fora = np.linalg.norm(a + t[:, None] * d - (x, y), axis=1) - (1 - t) * grossura[:-1] - t * grossura[1:]
+                perto.append((float(fora.min()), len(perto), c))
+        fora, _, c = min(perto, default=(np.inf, 0, None))
+        return c if fora <= CARGA_PX else None
+
+    def destacar(self, barra: str = "", esforco: str = "") -> None:
+        """A carga que se está mudando; nenhuma, se ela está em zero ou sem argumentos."""
+        self.mudando = bool(barra)
+        self._por_sob(next((c for c in self.cargas if (c.barra, c.esforco) == (barra, esforco) and c.tipo != cg.REACAO), None))
+        self.pedir_desenho()
+
+    def _por_sob(self, c: cg.Carga | None) -> None:
+        self.sob = c
+        if c is None:
+            self.ocultar("carga sob")
+        else:
+            self._por_cima(self._ator("carga sob", cena.poli(c.p, faces=c.faces), COR_SOB, luz=True))
 
     TEXTOS_FIXOS = tuple(f"cargas {t} t" for t in cg.TIPOS)
     ORDEM_TEXTOS = (*TEXTOS_FIXOS, *VistaMEF.ORDEM_TEXTOS)
@@ -474,10 +523,18 @@ class VistaLigacao(VistaMEF):
         return c.grupo, c.nome
 
     def _clicar(self, x: float, y: float, somar: bool, duplo: bool) -> None:
-        self.pecaClicada.emit(*(self.peca_em(x, y) or ("", "")))
+        if (c := self.carga_em(x, y)) is not None:
+            self.cargaClicada.emit(c, x, y)
+        else:
+            self.pecaClicada.emit(*(self.peca_em(x, y) or ("", "")))
 
     def _passar(self, x: float, y: float, reto: bool) -> None:
-        pass
+        c = self.sob if self.mudando else self.carga_em(x, y)
+        if c is not self.sob:
+            self._por_sob(c)
+            alvo = self.interator or self
+            alvo.setCursor(Qt.CursorShape.IBeamCursor if c else Qt.CursorShape.ArrowCursor)
+            self.pedir_desenho()
 
     def terminar(self) -> None:
         pass
@@ -490,6 +547,18 @@ class VistaLigacao(VistaMEF):
         self.ren.ResetCamera([v for k in range(3) for v in (lo[k], hi[k])])
         self.ren.GetActiveCamera().Zoom(0.95 if any(c.grupo == CONCRETO for c in self.lista) else 1.08)      # os cantos do bloco cabem na tela
         self.pedir_desenho()
+
+    def cabem(self) -> bool:
+        """As cargas e as reações estão inteiras na vista."""
+        if not self.cargas:
+            return True
+        q = self.na_janela(np.concatenate([c.p for c in self.cargas]))
+        return bool((q >= 0).all() and (q <= self.janela.GetSize()).all())
+
+    def caber(self) -> None:
+        """Afasta a vista só se alguma ficou de fora."""
+        if not self.fechada and not self.cabem():
+            self.enquadrar()
 
     def girar(self, graus: float) -> None:
         """A câmera anda em volta da ligação, para a direita da tela."""

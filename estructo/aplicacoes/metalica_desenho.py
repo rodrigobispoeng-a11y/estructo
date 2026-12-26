@@ -66,6 +66,7 @@ from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 from estructo.unidades import KN_POR_TF
@@ -153,13 +154,13 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
             k, c, marca = x.dados
             docs.append(mj.chapa(o, c, marca, k, _cabecalho, (limites or {}).get(CHAPAS)))
     # a peça simples pedida no editor (MET.30) se refaz com a obra ou com o conjunto dela
-    simples = {d.aplicacao["marca"] for d in edificio.documentos if (d.aplicacao or {}).get("peca_simples")}
+    simples = {a["marca"] for (a,) in sob_demanda.campos(edificio.documentos, "aplicacao") if (a or {}).get("peca_simples")}
     docs += _simples(o, escalas, simples if escolha is None else simples & escolha.desenhos, (limites or {}).get(CONJUNTOS))
     if escolha is None or any(x.grupo == GRUPO_LISTAS for x in pedidos):
         quais = {x.nome for x in pedidos if x.grupo == GRUPO_LISTAS}
         docs += [*([mj.simbologia(d for c in o.f.chapas for _x, _y, d, *_r in c.furos)] if SIMBOLOGIA in quais else ()), *(_lista(o, obra.verificadas) if LISTA in quais else ())]
     # a vista fora da lista de emissão que já foi desenhada segue em dia com o modelo
-    ja_desenhadas = {(d.aplicacao or {}).get("vista_id") for d in edificio.documentos if d.tipo == TIPO}
+    ja_desenhadas = {(a or {}).get("vista_id") for tipo, a in sob_demanda.campos(edificio.documentos, "tipo", "aplicacao") if tipo == TIPO}
     vistas = [v for v in edificio.vistas_desenho if (v.emitir or v.id in ja_desenhadas if escolha is None else v.id in escolha.vistas)]
     ms.marcar(docs, o, obra.ligacoes, obra.bases)
     avisos = [*f.avisos, *obra.nomes.avisos()]

@@ -12,3 +12,5 @@
   tem as duas regras de medidas redondas: a que acompanha as barras (MET.22b11) e a que as cobre (MET.29o).
 - As chapas de nó típicas têm agora a mesma identificação em toda montagem (`tipica:no:…`), como as ligações típicas da MET.28d: a lista de desenhos não as toma por
   chapas do modelo.
+- Com a MET.22f (#2482) na main, o 3D da tela mostra também as chapas de nó e as ligações típicas, que não estão no modelo: só o que foi lançado, já desenhado pelo
+  modelo, fica de fora. O tubo partido na chapa do X aparece cortado. Teste: cada chapa típica sai uma vez, com os cantos no lugar, no elemento que a recebe.

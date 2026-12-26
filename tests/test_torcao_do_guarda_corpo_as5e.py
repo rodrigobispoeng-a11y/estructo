@@ -199,6 +199,38 @@ def test_barra_que_continua_noutra_sem_apoio_fica_em_aviso():
     assert any("torção que ele causa em B1" in a for a in r.avisos)
 
 
+def _avisos_com_piso(contorno=None, rebaixo=0.0, chapa=None, **v):
+    p, e = _modelo(com_guarda=False)
+    pav = e.pavimentos[-1]
+    if contorno:
+        pav.lajes.append(el.Laje(nome="L1", contorno=contorno, espessura=0.10, rebaixo=rebaixo))
+    if chapa:
+        e.chapas_metalicas.append(chapa)
+    _por(e, cj.GUARDA_CORPO, base=[pav.vigas[0].id], **v)
+    _v, r = _resolver(p, e)
+    return r
+
+
+def test_sugere_a_marca_quando_ha_piso_junto_da_viga():
+    from estructo.modelo.pecas_soldadas import GRADES, ChapaMetalica, altura_da_grade
+    def dica(r):
+        return [a for a in r.avisos if "marque «O piso segura a viga»" in a]
+    laje = [(0.0, 0.0), (6.0, 0.0), (6.0, 3.0), (0.0, 3.0)]
+    com = _avisos_com_piso(laje)
+    assert dica(com) == ["Guarda-corpo (GC1): laje L1 junto de V1: se estiver presa nela, marque «O piso segura a viga», e a força no corrimão deixa de torcer a viga e de "
+                         "fleti-la de lado."]
+    # só sugere: a conta continua, e a rotação em serviço sai na lista do que falta
+    assert _torcao(com).aproveitamento > 1.0 and any("sem verificação da rotação de V1 em serviço" in a for a in com.avisos)
+    assert any("marque «O piso segura a viga»" in a for x in com.perfis if x.tipo == "Guarda-corpo" for a in x.avisos)
+    # marcada, some tudo; sem laje, com ela longe, só num pedaço ou noutra altura, não sugere
+    marcada = _avisos_com_piso(laje, piso_segura=True)
+    assert not dica(marcada) and not any("rotação de V1" in a for a in marcada.avisos)
+    for contorno, rebaixo in ((None, 0.0), ([(x, y + 1.0) for x, y in laje], 0.0), ([(x / 3, y) for x, y in laje], 0.0), (laje, 1.0)):
+        assert not dica(_avisos_com_piso(contorno, rebaixo))
+    grade = ChapaMetalica(nome="GR1", origem=(0.0, 0.0, 3.4), u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0), contorno=laje, grade=GRADES[2], espessura=altura_da_grade(GRADES[2]))
+    assert dica(_avisos_com_piso(chapa=grade))[0].startswith("Guarda-corpo (GC1): piso de grade ou de chapa junto de V1: se estiver preso nela")
+
+
 def test_viga_de_altura_variavel_fica_em_aviso():
     from estructo.modelo.perfis_metalicos import nome_variavel
     p, e = _modelo(4.0, com_guarda=False)
@@ -286,6 +318,15 @@ def _processar(**v):
     p, e = _modelo(5.0, "", **v)
     pav = e.pavimentos[-1]
     return next(iter(pr.processar_pavimento(p, e, pav.id).vigas.values()))
+
+
+def test_viga_de_concreto_com_laje_sugere_a_marca():
+    p, e = _modelo(5.0, "", com_guarda=False)
+    pav = e.pavimentos[-1]
+    pav.lajes.append(el.Laje(nome="L1", contorno=[(0.0, 0.0), (5.0, 0.0), (5.0, 3.0), (0.0, 3.0)], espessura=0.10))
+    _por(e, cj.GUARDA_CORPO, base=[pav.vigas[0].id])
+    vp = next(iter(pr.processar_pavimento(p, e, pav.id).vigas.values()))
+    assert any(a.startswith("Laje junto de V1: se estiver presa nela, marque") for a in vp.avisos) and not any("flexão de lado da força" in a for a in vp.avisos)
 
 
 def test_viga_de_concreto_em_l_avisa_quando_nao_ha_pilar_no_canto():

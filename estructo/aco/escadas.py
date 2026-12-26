@@ -504,12 +504,21 @@ def _na_viga(portico, apoio, v: dict) -> list[str]:
     do_corrimao, nome = portico.corrimao, next((p.elemento.nome for p in portico.pecas if p.elemento.id == apoio.id), "")
     if apoio.id not in do_corrimao.somados:
         return [f"flexão de lado e torção que ele causa no {apoio.perfil}, que não está no pórtico"]
-    falta = []
+    falta = [f"rotação de {nome} em serviço, com a força no corrimão"]
     if nome in do_corrimao.sem_torcao:
         falta.append(f"torção que ele causa em {nome}, de até {do_corrimao.sem_torcao[nome]:.2f} kN·m".replace(".", ","))
     if nome in do_corrimao.nas_pontas:
         falta.append(f"ligação rotulada ou sem conta das pontas de {nome} com a torção que chega lá, de até {do_corrimao.nas_pontas[nome]:.2f} kN·m".replace(".", ","))
     return falta
+
+
+def _do_piso(edificio, c, barras, cortes, portico) -> list[str]:
+    """A sugestão de dizer que o piso segura a viga de aço, quando há laje ou piso junto dela. A marca fica com quem projeta."""
+    if portico is None or cj.conferir(cj.GUARDA_CORPO, c.parametros)["piso_segura"]:
+        return []
+    apoios = {m.apoio.id: m.apoio for m in fc.montantes(edificio, c, barras, cortes).lista if m.apoio is not None and m.apoio.perfil and m.apoio.id in portico.corrimao.quem}
+    nomes = {p.elemento.id: p.elemento.nome for p in portico.pecas}
+    return [fc.sugestao(piso, nomes[i]) for i, a in apoios.items() if (piso := fc.piso_junto(edificio, a))]
 
 
 def _flexao(perfil: str, aco: Aco, md: float, lb: float, nome: str, x: float, passos) -> tuple[Aco, tuple[Verificacao, ...], str]:
@@ -557,10 +566,16 @@ def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: li
                 for chapa, nome, casos in _pe_e_topo(edificio, c, pecas, barras, portico, aco_do_perfil, v_["gama_variavel"], faltas):
                     saida.append(PerfilVerificado(chapa.id, f"{c.nome}-{nome}", PE_E_TOPO, f"Chapa {chapa.descricao}", chapa.aco, 0.0, (0.0, 0.0), 0.0, (), verificacoes=_piores(casos)))
             continue
+        from estructo.modelo.macros_guarda_corpo import e_montante
+        dicas, postes = _do_piso(edificio, c, barras, cortes, portico), {i for k, i in c.barras.items() if e_montante(k)}
+        if avisos is not None:
+            avisos += [f"Guarda-corpo ({c.nome}): {x[0].lower()}{x[1:]}" for x in dicas]
         for b, comp, aco, casos, motivo in _do_guarda_corpo(edificio, c, barras, pecas, cortes, aco_do_perfil, v_["gama_variavel"], faltas, portico, nas_escadas):
             notas = [f"Sem verificação da {falta}." for (quem, falta), nomes in faltas.items() if quem == "Guarda-corpo" and c.nome in nomes]
             if cj.conferir(cj.GUARDA_CORPO, c.parametros)["piso_segura"]:
                 notas.append("Torção da viga de apoio sem conta: o guarda-corpo diz que o piso a segura.")
+            if b.id in postes:
+                notas += dicas
             saida.append(PerfilVerificado(b.id, b.nome, GUARDA_CORPO, b.perfil, aco.nome, comp, (comp, comp), comp, (), verificacoes=casos, motivo=motivo, avisos=tuple(notas)))
     if portico is not None:
         saida += _forca_nas_escadas(edificio, nas_escadas, chapas, pecas, barras, v_, portico, aco_do_perfil, faltas)

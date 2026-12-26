@@ -9,4 +9,5 @@
   V3 dá 1,39 e a V4, 1,37.
 - A 1ª revisão achou a malha da barra com trechos de centésimo de milímetro, que aprovava vigas de vão quebrado (0,84 no lugar de 1,20), a queda da verificação com barra inclinada e a
   viga em L sem parte da torção. Corrigido, com um teste para cada.
+- A Central avisa que a rotação da viga de aço em serviço fica sem verificação e sugere «O piso segura a viga» quando há laje ou piso junto dela.
 - Pendências: casos de geometria da escada, no item AS.5k.

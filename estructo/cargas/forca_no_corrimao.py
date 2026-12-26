@@ -104,3 +104,42 @@ def montantes(edificio, c, barras: dict, cortes: dict) -> Montantes:
         if vaos and max(vaos) > saida.vao:
             saida.vao, saida.pano_do_vao = max(vaos), pano
     return saida
+
+
+def piso_junto(edificio, apoio) -> str:
+    """A laje ou o piso de grade ou de chapa que acompanha a viga `apoio` em dois terços dela ou mais, na altura dela: vazio sem isso. Diz só que está junto; se está
+    preso nela, o modelo não sabe."""
+    from estructo.geometria import poligonos as pg
+    from estructo.geometria.solidos import solidos_da_laje
+    from estructo.modelo import conjuntos_metalicos as cj
+    v = (apoio.b - apoio.a)[:2]
+    lado = np.array([-v[1], v[0]]) / max(float(np.linalg.norm(v)), 1e-9)
+    pontos = [[tuple(apoio.a[:2] + t * v + q * apoio.largura * lado) for q in (-0.6, -0.25, 0.25, 0.6)] for t in np.linspace(0.05, 0.95, 10)]
+    cotas = [float(apoio.a[2] + t * (apoio.b[2] - apoio.a[2])) for t in np.linspace(0.05, 0.95, 10)]
+    na_altura = lambda z, z0, z1: z1 > z - apoio.alto and z0 < z + apoio.alto + 0.05  # noqa: E731
+    nomes, com_laje, com_chapa = [], set(), set()
+    for pav in edificio.pavimentos:
+        for laje in pav.lajes:
+            for x in solidos_da_laje(edificio, laje, pav.id, pav.aberturas):
+                for k, (ps, z) in enumerate(zip(pontos, cotas)):
+                    if na_altura(z, x.z0, x.z1) and any(pg.ponto_no_poligono(p, x.contorno) != pg.FORA and all(pg.ponto_no_poligono(p, f) == pg.FORA for f in x.furos) for p in ps):
+                        com_laje.add(k)
+                        nomes.append(laje.nome)
+    if len(com_laje) >= 7:
+        return f"laje {max(set(nomes), key=nomes.count)}"
+    das_macros = {i for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.HELICOIDAL, cj.MARINHEIRO, cj.GUARDA_CORPO) for i in c.criadas.values()}
+    for q in edificio.chapas_metalicas:
+        if abs(q.normal[2]) < 0.999 or q.id in das_macros:
+            continue
+        x, y = zip(*q.contorno)
+        if (max(x) - min(x)) * (max(y) - min(y)) < 0.25:     # chapa de ligação, e não de piso
+            continue
+        for k, (ps, z) in enumerate(zip(pontos, cotas)):
+            if na_altura(z, q.origem[2] - q.espessura / 1000, q.origem[2] + q.espessura / 1000) and any(
+                    pg.ponto_no_poligono(q.no_plano((*p, q.origem[2]))[:2], q.contorno) != pg.FORA for p in ps):
+                com_chapa.add(k)
+    return "piso de grade ou de chapa" if len(com_chapa) >= 7 else ""
+
+
+def sugestao(piso: str, viga: str) -> str:
+    return f"{piso[0].upper()}{piso[1:]} junto de {viga}: se estiver pres{'a' if piso.startswith('laje') else 'o'} nela, marque «O piso segura a viga», e a força no corrimão deixa de torcer a viga e de fleti-la de lado."

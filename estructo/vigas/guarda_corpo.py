@@ -9,6 +9,7 @@ from dataclasses import replace
 
 import numpy as np
 
+from estructo.cargas.forca_no_corrimao import sugestao
 from estructo.vigas import entrada as en
 from estructo.vigas import esforcos as esf
 
@@ -102,7 +103,9 @@ def aplicar(projeto, edificio, viga, vp) -> bool:
     vp.esforco = somar(vp.esforco, vp.entrada.vaos, cargas, gama)
     maior = gama * max(torcao(vp.entrada.vaos, cargas, x) for v in vp.entrada.vaos for x in (v.s0, v.s1))
     vp.avisos.append(f"torção do guarda-corpo no dimensionamento: até {maior:.2f} kN·m (NBR 6118, 17.5.1.2; D-3725)".replace(".", ",", 1))
-    if not vp.entrada.lajes_lado:
+    if vp.entrada.lajes_lado:
+        vp.avisos.append(sugestao("laje", vp.nome))
+    else:
         vp.avisos.append("flexão de lado da força no guarda-corpo sem verificação: não há laje encostada na viga (D-3725)")
     if _dobra_sem_pilar(vp.entrada, k):
         vp.avisos.append("a viga muda de direção sem pilar no canto: a torção do guarda-corpo num trecho vira flexão do outro, e essa parte não está na conta (D-3725)")

@@ -20,6 +20,7 @@ ACOES = (
     ("metalica.separar", "separar_pecas"),
     ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),
     ("metalica.conferir_modelo", "conferir_modelo_de_aco"),  # AS.1
+    ("metalica.numerar", lambda j: j.abrir_pecas_e_conjuntos(marcas=True)),  # AS.2
     ("metalica.exportar_cnc", "abrir_exportar_cnc"),  # MET.31
     ("metalica.selecionar_conjunto", lambda j: j.conjuntos.selecionar()),  # MET.26
     ("metalica.isolar_conjunto", lambda j: j.conjuntos.isolar()),
@@ -31,6 +32,7 @@ ACOES = (
     ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
+    ("metalica.posicao", "posicionar_perfis"),  # MET.32
     ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
     ("metalica.desagrupar", "desagrupar_perfis"),
     ("modelagem.padrao_titulos", "editar_padroes_titulo"),

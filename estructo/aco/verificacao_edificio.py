@@ -495,6 +495,20 @@ class _Pecas:
         solta, fator = (b.liberacoes_i, b.articulacao_i) if self.raiz(b.no_i) == self.raiz(no) else (b.liberacoes_j, b.articulacao_j)
         return any(solta[4:]) or bool(fator) and fator[0] <= 0.0
 
+    def _da_trelica(self, o, no: str, b) -> bool:
+        """Se `o` é da treliça da peça emendada `b`, no plano de prumo dela: a que chega de través é carga. O montante de prumo cabe em qualquer
+        plano, e quem diz de qual treliça ele é são as barras da outra ponta. Na peça de prumo, valem todas."""
+        de_lado = np.cross(self.direcao(b), (0.0, 0.0, 1.0))
+
+        def no_plano(x):
+            return self.funcao(x) in (*ALMA, *BANZOS) and abs(float(np.dot(self.direcao(x), de_lado))) < 0.1
+        if not no_plano(o) or not self._ligada(o, no):
+            return False
+        if abs(self.direcao(o)[2]) < 0.99 or float(np.linalg.norm(de_lado)) < 0.1:
+            return True
+        fim, vistas = self._fim_da_reta(o, no)
+        return any(x.id not in vistas and no_plano(x) and abs(self.direcao(x)[2]) < 0.99 for x in self.chegam[fim])
+
     def _emenda_apoiada(self, p: _Peca, no: str, b, segue) -> bool:
         """D-3730: se há apoio certo na emenda: pilar, treliça, a peça sob a terça, um poste ou escora até um nó firme, ou a viga que passa
         ali, quando as duas barras são articuladas nela ou quando ela vai de um nó firme a outro e a linha emendada não chega a nenhum."""
@@ -503,8 +517,7 @@ class _Pecas:
         if p.tipo in NAS_TELHAS and any(self._ligada(o, no) for o in self._sob_a_terca(no, "", atravessada=self.direcao(b))):
             return True
         passam = [o for o in self.chegam[self.raiz(no)] if o.id not in (b.id, segue.id) and self.funcao(o) not in (*SEM_TRAVAR, *bm.SECUNDARIAS, "Terça")]
-        da_trelica = p.tipo in (*ALMA, *BANZOS)                  # noutra peça, a treliça que chega à emenda é carga, não apoio
-        if any(da_trelica and self.funcao(o) in (*ALMA, *BANZOS) and self._ligada(o, no) or abs(self.direcao(o)[2]) > 0.5 and self._leva_a_firme(o, no) for o in passam):
+        if any(p.tipo in (*ALMA, *BANZOS) and self._da_trelica(o, no, b) or abs(self.direcao(o)[2]) > 0.5 and self._leva_a_firme(o, no) for o in passam):
             return True
         if self._gira(b, no) and self._gira(segue, no):          # a carga das duas só pode ir para a peça que não gira ali
             return any(not self._gira(o, no) and self._ligada(o, no) for o in passam)

@@ -4,3 +4,6 @@
 - Emenda no pilar, na treliça, sob a terça ou em viga de pilar a pilar segue verificada.
 - Testes em `tests/test_verificacao_metalica_met21.py`.
 - Pendências: D-3730; a conta da linha inteira é o MET.20q.
+- Bloqueio: o revisor reprovou nas três rodadas. Todos os achados foram corrigidos, com teste; o último ficou sem nova revisão.
+
+AGUARDA VALIDAÇÃO: uma quarta rodada de revisão do MET.20r.

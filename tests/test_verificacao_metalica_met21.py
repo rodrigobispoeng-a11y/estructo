@@ -278,3 +278,28 @@ def test_escora_articulada_na_cumeeira_continua_verificada():
     _barra(e, (3.0, -3.0, 2.3), (0.0, 0.0, 3.0))
     r = _verificar(p, e)
     assert not any(_de(r, b)[0].motivo for b in escoras)
+
+
+@pytest.mark.parametrize("montante", [False, True])
+def test_tesoura_de_traves_nao_segura_o_banzo_emendado(montante):
+    """Nem pelo banzo que chega de través, nem pelo montante de prumo da ponta dela."""
+    p, e = _galpao()
+    partes = [_barra(e, VAO[0], VAO[1], funcao="Banzo", carga_variavel=5.0), _barra(e, VAO[1], VAO[2], funcao="Banzo", carga_variavel=5.0)]
+    _barra(e, (3.0, 0.0, Z), (3.0, 5.0, Z), funcao="Banzo inferior")
+    if montante:
+        _barra(e, (3.0, 0.0, Z), (3.0, 0.0, 3.0), funcao="Montante")
+        _barra(e, (3.0, 0.0, 3.0), (3.0, 5.0, Z), funcao="Banzo")
+    for a, b in ((0.0, 3.0), (3.0, 6.0)):
+        _barra(e, (a, 5.0, Z), (b, 5.0, Z))
+    r = _verificar(p, e)
+    assert all(_de(r, b)[0].motivo == ve.EMENDADA for b in partes)
+
+
+def test_banzo_partido_no_no_da_trelica_continua_verificado():
+    """Treliça de banzos paralelos: o montante de prumo leva ao outro banzo, no mesmo plano."""
+    p, e = _galpao()
+    partes = [_barra(e, VAO[0], VAO[1], funcao="Banzo inferior"), _barra(e, VAO[1], VAO[2], funcao="Banzo inferior")]
+    _barra(e, (0.0, 0.0, 3.0), (6.0, 0.0, 3.0), funcao="Banzo")
+    _barra(e, (3.0, 0.0, Z), (3.0, 0.0, 3.0), funcao="Montante")
+    r = _verificar(p, e)
+    assert not any(_de(r, b)[0].motivo for b in partes)

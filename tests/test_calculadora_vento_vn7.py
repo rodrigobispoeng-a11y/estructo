@@ -4,7 +4,6 @@ from dataclasses import replace
 import pytest
 
 from estructo.cargas import calculadora_vento as cv
-from estructo.cargas import vento_cobertura as vc
 from estructo.normas import municipios as mu
 from estructo.normas.isopletas import ler_mapa
 
@@ -161,7 +160,8 @@ def test_platibanda_no_galpao():
     # barlavento: 0,7 da parede por fora e 1,2 do telhado por dentro; sotavento: 0,7 por dentro e 0,5 por fora
     assert forca(i, "Platibanda de barlavento") == pytest.approx(1.9 * q) and forca(i, "Platibanda de sotavento") == pytest.approx(1.2 * q)
     assert not any("Platibanda" in f.nome for f in caso(sem, "Vento a 90°").forcas)
-    assert any(l.nome.startswith("Platibanda") for l in cv.calcular(d).locais)
+    # nas fixações, a sucção local de −1,4 junto aos oitões: 0,7 + 1,4
+    assert [l.cpe for l in cv.calcular(d).locais if l.nome.startswith("Platibanda")] == [pytest.approx(2.1)]
 
 
 def test_platibanda_que_esconde_o_telhado_muda_h():
@@ -170,7 +170,7 @@ def test_platibanda_que_esconde_o_telhado_muda_h():
     assert d.altura_total == 11.0 and cv.area_do_oitao(d) == pytest.approx(220.0)
     i = caso(d, "Vento a 90°")
     assert i.velocidade.z == 11.0
-    assert [z.ce for z in i.zonas if z.face == cv.TELHADO] == [vc.transversal(vc.DUAS_AGUAS, 10.0, 0.55, b) for b in (True, False)]
+    assert [z.ce for z in i.zonas if z.face == cv.TELHADO] == [-1.1, -0.6]
     # a mesma pressão e os mesmos coeficientes de um galpão de 11 m de beiral
     assert [z.ce for z in i.zonas] == [z.ce for z in caso(cv.DadosVento(altura=11.0), "Vento a 90°").zonas]
 
@@ -179,6 +179,11 @@ def test_platibanda_na_uma_agua():
     d = cv.DadosVento(tipo=cv.UMA_AGUA, platibanda=1.0)
     assert d.altura_total == pytest.approx(6 + 20 * 0.17633, abs=1e-3)              # o lado alto passa da platibanda
     assert {f"Platibanda de {x}" for x in ("barlavento", "sotavento")} <= {f.nome for f in caso(d, "Vento a 0°").forcas}
+    # lado alto a 9,527 m: a platibanda de 1 m não aparece nele; a de 4 m passa 0,473 m. 0,7 + 1,0 = 1,7
+    assert not any(f.nome == "Platibanda de barlavento" for f in caso(d, "Vento a 90°").forcas)
+    assert forca(caso(d, "Vento a 270°"), "Platibanda de barlavento") > 0 and not any("sotavento" in f.nome for f in caso(d, "Vento a 270°").forcas)
+    alta = caso(replace(d, platibanda=4.0), "Vento a 90°")
+    assert forca(alta, "Platibanda de barlavento") == pytest.approx(1.7 * 0.4735 * alta.velocidade.q, abs=1e-3)
     assert replace(d, platibanda=4.0).altura_total == 10.0
     with pytest.raises(ValueError, match="platibanda"):
         cv.calcular(replace(d, platibanda=-1.0))

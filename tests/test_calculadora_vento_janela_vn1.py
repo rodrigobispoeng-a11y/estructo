@@ -135,3 +135,11 @@ def test_municipio_da_a_velocidade(qtbot):
     assert d.v0 == 50.0 and d.ok.isEnabled() and d.busca.text() == "Foz do Iguaçu, PR" and d.mapa.ponto is not None
     d.mapa.escolher(*d.mapa.mapa.limites[:2])
     assert d.v0 is None and d.busca.text() == ""
+
+
+def test_platibanda_nao_muda_a_inclinacao_desenhada():
+    from estructo_ui.janelas.croqui_vento import perfil
+    for tipo, topo in ((cv.DUAS_AGUAS, 7.763), (cv.UMA_AGUA, 9.527)):
+        d = cv.DadosVento(tipo=tipo, platibanda=5.0)
+        assert max(z for _y, z in perfil(d)) == pytest.approx(topo, abs=1e-3)
+        assert perfil(d) == perfil(cv.DadosVento(tipo=tipo))

@@ -104,6 +104,17 @@ class DadosVento:
         return self.altura + (self.platibanda if self.tipo in (DUAS_AGUAS, UMA_AGUA) else 0.0)
 
     @property
+    def altura_do_telhado(self) -> float:
+        """Do terreno ao ponto mais alto do telhado, sem a platibanda."""
+        return replace(self, platibanda=0.0).altura_total
+
+    def platibanda_exposta(self, face: str) -> float:
+        """Quanto a platibanda passa do telhado junto da fachada; no lado alto da uma água ela pode nem aparecer."""
+        if self.tipo == UMA_AGUA and face == ESQUERDA:
+            return max(0.0, self.altura_h - self.altura_do_telhado)
+        return self.platibanda
+
+    @property
     def fator_s3(self) -> float:
         return max(self.s3, s3_da_vida(self.vida_util, self.probabilidade)) if self.s3_por_vida else self.s3
 
@@ -434,8 +445,11 @@ def _forcas_fechada(d: DadosVento, angulo: int, v: Velocidade, zonas, cpis, avis
             saida.append(Forca("Atrito no telhado e nas paredes", ft * v.q, f"Ct = {_n(d.ct)} × q × {_n(ft / d.ct, 1)} m² (6.1.5)"))
     saida.append(_arrancamento(zonas, cpis, v))
     if d.tipo in COM_PLATIBANDA and d.platibanda > 0.0:
-        for lado, c in zip(("barlavento", "sotavento"), platibandas(angulo, zonas)):
-            saida.append(Forca(f"Platibanda de {lado}", c * v.q * d.platibanda, f"{_n(c)} × q × {_n(d.platibanda)} m, nas duas faces (D-4014)", por_metro=True))
+        faces = (BARLAVENTO[angulo], OPOSTA[BARLAVENTO[angulo]])
+        for lado, face, c in zip(("barlavento", "sotavento"), faces, platibandas(angulo, zonas)):
+            exposta = d.platibanda_exposta(face)
+            if exposta > 0.0:
+                saida.append(Forca(f"Platibanda de {lado}", c * v.q * exposta, f"{_n(c)} × q × {_n(exposta)} m, nas duas faces (D-4014)", por_metro=True))
     return tuple(saida)
 
 
@@ -538,7 +552,10 @@ def _fechada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
             if (ce < ci) == (sentido == "sucção"):
                 resto.append(Local(f"{parte}, fora das bordas, {sentido}", "", ce, ci, (ce - ci) * q))
     if d.tipo in COM_PLATIBANDA and d.platibanda > 0.0:
-        c = max(x for i in casos if i.angulo in BARLAVENTO for x in platibandas(i.angulo, i.zonas))
+        # por dentro, a sucção local da borda do telhado, que é maior que a média dele
+        borda = min(cpe for nome, _onde, cpe in locais if nome.startswith("Telhado"))
+        c = max(max(x, z.ce - borda) for i in casos if i.angulo in BARLAVENTO for x in platibandas(i.angulo, i.zonas)
+                for z in i.zonas if z.face == BARLAVENTO[i.angulo])
         saida.append(Local("Platibanda, as duas faces", "toda a altura", c, 0.0, c * q))
     return casos, saida + resto, avisos
 

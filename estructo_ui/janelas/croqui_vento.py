@@ -26,7 +26,7 @@ def _c(v: float) -> str:
 
 def perfil(d: cv.DadosVento) -> list[tuple[float, float]]:
     """A linha do telhado no corte, da esquerda para a direita (m)."""
-    h, topo, b = d.altura, d.altura_total, d.largura
+    h, topo, b = d.altura, d.altura_do_telhado, d.largura
     if d.tipo in (cv.DUAS_AGUAS, cv.ISOLADA_DUAS):
         return [(0.0, h), (b / 2, topo), (b, h)]
     if d.tipo == cv.CALHA:
@@ -233,7 +233,7 @@ class CroquiVento(Croqui):
                 if lado is not None:
                     self._carga(p, (x, 0.0), (x, linha[0][1] if x == 0.0 else linha[-1][1]) if d.tipo != cv.SERRA_VERTICAL else (x, d.altura), lado, lado, fora, maior)
             for c, (x, z), fora in zip(bordas, (linha[0], linha[-1]), ((-1.0, 0.0), (1.0, 0.0))):
-                if c and d.altura + d.platibanda > z + 0.1:
+                if c and d.altura + d.platibanda > z + 1e-6:
                     self._carga(p, (x, z), (x, d.altura + d.platibanda), c, c, fora, maior)
             for (a, b), (c0, c1) in zip(zip(linha, linha[1:]), telhado):
                 pa, pb = self.tela(*a), self.tela(*b)

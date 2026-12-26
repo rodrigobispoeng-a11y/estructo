@@ -163,6 +163,7 @@ class Parametros:
     furos_mesa: Furacao = field(default_factory=Furacao)    # talas das mesas: (x, y) da ponta da viga; cantoneiras no pilar: (y, z)
     enrijecedores: float = 0.0                              # espessura dos enrijecedores do pilar nas mesas da viga; 0 = sem
     chanfro: float = 0.0                                    # dos cantos do enrijecedor junto da alma do pilar, que livra o raio de concordância; 0 = vivos
+    cantos_vivos: bool = False                              # aceita o enrijecedor sem chanfro: só para comparar com outro programa (D-3697); não se guarda
     # placa de base: dimensões na direção da alma (x) e das mesas (y); os chumbadores vão em `furos`, (x, y) do eixo do pilar
     placa_x: float = 400.0
     placa_y: float = 300.0
@@ -352,15 +353,27 @@ def _apoiar(p: Parametros, g: Ligacao) -> float:
     return _face(p)
 
 
+def chanfros_que_servem(larg: float, comp: float, raio: float) -> tuple[float, float] | None:
+    """(mínimo, máximo) em mm do chanfro de um enrijecedor de `larg` × `comp` na barra de concordância `raio` (m); None quando nenhum serve. O mínimo é o de 25 mm, ou mais se
+    o raio pede, ou o que couber, de 5 em 5: com cantos vivos a solda na alma sai até 45 % abaixo da do CYPE (D-3697). Sobram 20 mm de cordão."""
+    cabe = 1000 * min(larg - 0.020, comp / 2 - 0.020)
+    minimo = min(max(CHANFRO, 5.0 * math.ceil(200 * raio - 1e-6)), 5.0 * math.floor(cabe / 5 + 1e-6))
+    return (minimo, cabe) if minimo > 0 and minimo >= 1000 * raio - 1e-3 else None
+
+
 def _enrijecedor(p: Parametros, nome: str, a: np.ndarray, c: np.ndarray, fora: np.ndarray, soldas_em) -> tuple[Peca, list[Solda]]:
     """A chapa do pé `a`–`c` na alma até a borda livre, `fora`, com os dois cantos da alma chanfrados e cordões nos dois lados. `soldas_em`: a peça da
     alma, a mesa em `c` e a em `a`, cada uma com o texto do cordão."""
     q, larg = p.chanfro / 1000, float(np.linalg.norm(fora))
     ao_longo, para_fora = (c - a) / np.linalg.norm(c - a), fora / larg
-    if q > min(larg - 0.020, np.linalg.norm(c - a) / 2 - 0.020):
-        raise LigacaoInvalida(f"o chanfro de {p.chanfro:.0f} mm não deixa lugar para a solda do enrijecedor: diminua-o")
-    if 0 < q < p.pilar.secao.raio - 1e-6:
-        raise LigacaoInvalida(f"o chanfro do enrijecedor é menor que o raio de concordância do pilar, de {1000 * p.pilar.secao.raio:.1f} mm: aumente-o".replace(".", ","))
+    if not (p.cantos_vivos and not q):
+        faixa = chanfros_que_servem(larg, float(np.linalg.norm(c - a)), p.pilar.secao.raio)
+        if faixa is None:
+            raise LigacaoInvalida(f"a barra «{p.pilar.nome}» é estreita demais para o chanfro do enrijecedor e a solda dele: tire o enrijecedor ou troque o perfil")
+        if p.chanfro > faixa[1] + 1e-3:
+            raise LigacaoInvalida(f"o chanfro de {p.chanfro:.0f} mm não deixa lugar para a solda do enrijecedor: use no máximo {math.floor(faixa[1] + 1e-3)} mm")
+        if p.chanfro < faixa[0] - 1e-3:
+            raise LigacaoInvalida(f"o enrijecedor precisa de cantos chanfrados, para livrar a concordância do perfil: use ao menos {faixa[0]:.0f} mm de chanfro")
     pol = [a + q * ao_longo, c - q * ao_longo, c + q * para_fora, c + fora, a + fora, a + q * para_fora] if q else [a, c, c + fora, a + fora]
     (alma, onde_alma), (mesa_c, onde_c), (mesa_a, onde_a) = soldas_em
     soldas = []
@@ -572,6 +585,11 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
     if tipo in (TOPO, SOLDADA):
         p.enrijecedores = _chapa(0.8 * tf)
     p.chanfro = CHANFRO if pilar is None else max(CHANFRO, 5.0 * math.ceil(200 * pilar.secao.raio - 1e-9))
+    if pilar is not None:
+        s = pilar.secao
+        (bs, ts), (bi, ti) = _mesas(s)
+        serve = chanfros_que_servem((min(bs, bi) - s.tw) / 2, s.h - ts - ti, s.raio)
+        p.chanfro = serve[0] if serve else p.chanfro
     return p
 
 
@@ -782,19 +800,7 @@ def _media_da_solda(b: Barra) -> float:
     return min(0.060, max(0.050, b.secao.h / 5))
 
 
-def _conferir_os_cantos(p: Parametros) -> None:
-    """O enrijecedor pede 25 mm de chanfro, ou o que couber num pilar estreito: com cantos vivos a solda dele na alma sai até 45 % abaixo da do CYPE (D-3697)."""
-    s = p.pilar.secao
-    (bs, ts), (bi, ti) = _mesas(s)
-    cabe = 1000 * min((min(bs, bi) - s.tw) / 2, (s.h - ts - ti) / 2) - 20
-    minimo = min(CHANFRO, 5.0 * math.floor(cabe / 5 + 1e-6))
-    if minimo <= 0:
-        raise LigacaoInvalida("o pilar é estreito demais para um enrijecedor de cantos chanfrados: tire o enrijecedor ou troque o perfil")
-    if p.chanfro < minimo - 1e-6:
-        raise LigacaoInvalida(f"o enrijecedor precisa de cantos chanfrados: use ao menos {minimo:.0f} mm de chanfro")
-
-
-def montar(p: Parametros, cantos_vivos: bool = False) -> Ligacao:
+def montar(p: Parametros) -> Ligacao:
     """As peças da ligação pronta; `LigacaoInvalida` com o motivo quando os parâmetros não fecham."""
     if p.mesa_de_baixo and p.pilar is not None and p.apoio == MESA and p.tipo != BASE:
         p = replace(p, pilar=_virado(p.pilar), mesa_de_baixo=False)
@@ -822,8 +828,6 @@ def montar(p: Parametros, cantos_vivos: bool = False) -> Ligacao:
         _outro_lado(p, g, montador)
     if p.tipo not in (SOLDADA, BASE) and not (p.portico and not p.portico.parafusada) and not g.parafusos:
         raise LigacaoInvalida("a ligação não tem parafusos")
-    if not cantos_vivos and any("Enrijecedor " in q.nome for q in g.pecas):
-        _conferir_os_cantos(p)
     lm.acertar_gargantas(g)
     return g
 
@@ -920,9 +924,12 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
 
 
 def _chanfro_comum(p: Parametros) -> Parametros:
-    """As duas vigas com o maior chanfro entre as que pedem enrijecedor: os que caem no mesmo lugar são uma chapa só."""
-    q = max((x.chanfro for x in (p, p.outra) if x.enrijecedores > 0), default=p.chanfro)
-    return replace(p, chanfro=q, outra=replace(p.outra, chanfro=q))
+    """As duas vigas com o maior dos dois chanfros, quando as duas vigas pedem enrijecedor: os que caem no mesmo lugar são uma chapa só. Quando só a outra pede e o chanfro
+    desta não serve, vale o dela, que no joelho é o que se vê na tela junto do enrijecedor."""
+    q = max(p.chanfro, p.outra.chanfro)
+    if p.enrijecedores > 0 and p.outra.enrijecedores > 0:
+        return replace(p, chanfro=q, outra=replace(p.outra, chanfro=q))
+    return replace(p, chanfro=q) if p.outra.enrijecedores > 0 and p.chanfro < CHANFRO else p
 
 
 def _enrijecedores_em_comum(p: Parametros, g: Ligacao, b: Ligacao, dz: float) -> set[str]:

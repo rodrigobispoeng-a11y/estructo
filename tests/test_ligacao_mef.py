@@ -257,10 +257,10 @@ def test_emenda_com_talas_em_equilibrio():
 def test_enrijecedor_alivia_a_alma_do_pilar():
     g = _topo_de_referencia()
     p = lt.Parametros(tipo=lt.SOLDADA, viga=lt.Barra("V1", se.secao_i(0.300, 0.150, 0.0071, 0.0107, 0.015), S275),
-                      pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), casos={"A": (30, 5, -20, 0.2, 60, 5)}, elemento=50)
+                      pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), casos={"A": (30, 5, -20, 0.2, 60, 5)}, elemento=50, cantos_vivos=True)
     eps = []
     for p.enrijecedores in (0.0, 9.5):
-        r = lm.calcular(lt.montar(p, cantos_vivos=True))
+        r = lm.calcular(lt.montar(p))
         c = r.casos[0]
         assert np.abs(c.reacoes[:, :3].sum(axis=0) + [30, 5, -20]).max() < 1e-3
         face = np.array([0.1, 0, 0])

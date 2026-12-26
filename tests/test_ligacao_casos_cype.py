@@ -57,7 +57,8 @@ def _joelho_dos_dois_lados(m1, m2, classe="6.8", chanfro=0.0):
                       casos={"LC1": (0, 0, -10, 0, m1, 0)}, furos=furos(1), portico=portico(10.0))
     p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, m2, 0)}, furos=furos(-1), portico=portico(-10.0),
                       desnivel=200 * np.tan(np.radians(10)))
-    return lt.montar(p, cantos_vivos=not chanfro)
+    p.cantos_vivos = not chanfro
+    return lt.montar(p)
 
 
 def _filetes(r):
@@ -132,13 +133,43 @@ def test_enrijecedor_de_cantos_vivos_nao_se_calcula():
         p.chanfro = chanfro
         with pytest.raises(lm.LigacaoInvalida, match="25 mm"):
             lt.montar(p)
-    assert lt.montar(p, cantos_vivos=True).pecas
+    p.chanfro = 0.0
+    assert lt.montar(replace(p, cantos_vivos=True)).pecas
     p.enrijecedores = 0.0                                   # sem a chapa, o chanfro não importa
     assert lt.montar(p).pecas
     estreito = replace(p, tipo=lt.SOLDADA, enrijecedores=8.0, chanfro=0.0, pilar=lt.Barra("P2", se.secao_i(0.300, 0.080, 0.006, 0.010, 0.0), S275))
     with pytest.raises(lm.LigacaoInvalida, match="15 mm"):
         lt.montar(estreito)
     assert lt.montar(replace(estreito, chanfro=15.0)).pecas
+    with pytest.raises(lm.LigacaoInvalida, match="no máximo 17 mm"):
+        lt.montar(replace(estreito, chanfro=25.0))
+    assert lt.sugerir(lt.SOLDADA, viga, estreito.pilar).chanfro == 15.0
+    fino = lt.Barra("P3", se.secao_i(0.100, 0.055, 0.0041, 0.0057, 0.007), S275)           # cabem 5 mm, e o raio pede 7
+    for chanfro in (0.0, 5.0, 10.0, 25.0):
+        with pytest.raises(lm.LigacaoInvalida, match="tire o enrijecedor"):
+            lt.montar(replace(estreito, pilar=fino, chanfro=chanfro))
+
+
+@pytest.mark.parametrize("larga,estreita", [("viga", "pilar"), ("pilar", "viga")])
+def test_na_chapa_deitada_o_chanfro_e_o_da_viga(larga, estreita):
+    """O enrijecedor fica na viga: numa mesa de 200 mm vão 25 mm e numa de 80 vão 15, seja qual for o pilar."""
+    b = {larga: 0.200, estreita: 0.080}
+    p = po.sugerir(lt.JOELHO, lt.Barra("V1", se.secao_i(0.300, b["viga"], 0.006, 0.0095, 0.0), S275), lt.Barra("P1", se.secao_i(0.300, b["pilar"], 0.006, 0.0095, 0.0), S275),
+                   po.Portico(angulo=5.0, chapa=po.HORIZONTAL, misula=po.NENHUMA, parafusada=False))
+    p.enrijecedores, p.casos, p.chanfro = 8.0, {"LC1": (0, 0, -10, 0, 20, 0)}, 25.0 if larga == "viga" else 15.0
+    assert any(q.nome.startswith("Enrijecedor") for q in lt.montar(p).pecas)
+    p.chanfro -= 5
+    with pytest.raises(lm.LigacaoInvalida, match="ao menos"):
+        lt.montar(p)
+
+
+@pytest.mark.parametrize("tipo", [lt.JOELHO, lt.CUMEEIRA])
+def test_o_enrijecedor_da_viga_nao_pede_chanfro(tipo):
+    pilar = lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275) if tipo == lt.JOELHO else None
+    p = po.sugerir(tipo, lt.Barra("V1", IPE300, S275), pilar, po.Portico(angulo=8.0, misula=po.SOLDADA, enrijecedor_viga=8.0) if pilar else
+                   po.Portico(angulo=-8.0, chapa=po.DIAGONAL, misula=po.SOLDADA, enrijecedor_viga=8.0))
+    p.enrijecedores, p.chanfro, p.casos = 0.0, 0.0, {"LC1": (0, 0, -10, 0, 20, 0)}
+    assert any("Enrijecedor da viga" in q.nome for q in lt.montar(p).pecas)
 
 
 def test_so_a_viga_com_enrijecedor_conta_no_chanfro():

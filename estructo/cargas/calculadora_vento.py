@@ -891,9 +891,14 @@ def _corpo(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
 
 
 # --- barras, reticulados e torres ------------------------------------------------------------------------------------
+def _re(re: float) -> str:
+    expoente = math.floor(math.log10(re))
+    return f"Re = {_n(re / 10 ** expoente, 1)}·10{'⁰¹²³⁴⁵⁶⁷⁸⁹'[expoente]}" if 0 <= expoente <= 9 else f"Re = {re:.1e}"
+
+
 def _do_vento(vel: float, v: Velocidade, re: float | None) -> str:
     fraco = "" if vel >= v.vk - 1e-9 else f"; vento de {_n(vel, 1)} m/s, mais desfavorável que Vk"
-    return f"{fraco}; Re = {_n(re / 1e5, 1)}·10⁵" if re is not None else fraco
+    return f"{fraco}; {_re(re)}" if re is not None else fraco
 
 
 def _momento_da_base(f: float, braco: float) -> Forca:
@@ -913,6 +918,7 @@ def _barra(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
         giro = "" if d.angulo_corda >= 90.0 else f" × sen² {_n(d.angulo_corda, 0)}°"
         forcas = [Forca("Força perpendicular à corda", f, f"Ca = {_n(ca)} × q × ℓ·d{giro}{_do_vento(vel, v, vr.reynolds(vel, c))}"),
                   Forca("Força por metro", f / comp, "", por_metro=True)]
+        avisos.append(AVISO_DE_VORTICES)
         return [Incidencia("Vento no fio ou cabo", 0, v, (), (0.0,), "", tuple(forcas))], [], avisos
     vezes = {DOIS_LIVRES: 1.0, UM_LIVRE: 2.0, CONFINADO: math.inf}[d.extremos]                    # 8.1.3
 
@@ -927,9 +933,11 @@ def _barra(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
         f = ca * k * fv.q(vel) * comp * c
         conta = f"Ca = {_n(ca)} × K = {_n(k)} × q × ℓ·d{_do_vento(vel, v, vr.reynolds(vel, c))}"
         casos.append(Incidencia("Vento perpendicular à barra", 0, v, (), (0.0,), "", fechar([Forca("Arrasto", f, conta)], f)))
-        if comp / c >= ESBELTEZ_DE_VORTICES - 1e-9:
-            avisos.append(AVISO_DE_VORTICES)
+        menor = 1.0
     else:
+        menor = min(vt.largura_projetada(d.perfil, alfa) for alfa in vt.PERFIS[d.perfil].coeficientes)
+        if d.perfil == "l_desigual":
+            avisos.append("A norma dá a cantoneira de abas desiguais só com o vento de 0° a 180°; do outro lado não há valor.")
         for alfa, (cx, cy) in vt.PERFIS[d.perfil].coeficientes.items():
             k = vt.fator_k(vt.FACES_PLANAS, vezes * comp / (vt.largura_projetada(d.perfil, alfa) * c))
             base = k * v.q * comp * c
@@ -939,6 +947,8 @@ def _barra(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
                 Forca("Força Fx", cx * base, f"Cx = {_c(cx) if cx else 0} × K = {_n(k)} × q × ℓ·c"),
                 Forca("Força Fy", cy * base, f"Cy = {_c(cy) if cy else 0} × K = {_n(k)} × q × ℓ·c{dois}"),
                 Forca("Resultante", f, "")], f)))
+    if comp / (menor * c) >= ESBELTEZ_DE_VORTICES - 1e-9:
+        avisos.append(AVISO_DE_VORTICES)
     return casos, [], avisos
 
 
@@ -984,13 +994,13 @@ def _reticulado(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]
 FACES_DA_TORRE = ("I", "II", "III", "IV")
 
 
-def trechos_da_torre(d: DadosVento) -> list[tuple[float, float, float, float, float]]:
-    """(z0, z1, largura embaixo, largura em cima, ϕ no meio) de cada trecho."""
+def trechos_da_torre(d: DadosVento) -> list[tuple[float, float, float, float, float, float]]:
+    """(z0, z1, largura embaixo, largura em cima, ϕ embaixo, ϕ em cima) de cada trecho."""
     def entre(a: float, b: float, t: float) -> float:
         return a + (b - a) * t
     n = d.trechos
     return [(d.afastamento + d.altura * k / n, d.afastamento + d.altura * (k + 1) / n, entre(d.largura, d.largura_topo, k / n),
-             entre(d.largura, d.largura_topo, (k + 1) / n), entre(d.indice, d.indice_topo, (k + 0.5) / n)) for k in range(n)]
+             entre(d.largura, d.largura_topo, (k + 1) / n), entre(d.indice, d.indice_topo, k / n), entre(d.indice, d.indice_topo, (k + 1) / n)) for k in range(n)]
 
 
 def _torre(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
@@ -1000,25 +1010,33 @@ def _torre(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
         diagonal = d.secao_torre == vt.QUADRADA and vento.faces is not None
         forcas, total, momento = [], 0.0, 0.0
         faces = [[0.0, 0.0] for _ in range(3 if d.secao_torre == vt.TRIANGULAR else 4)]
-        for z0, z1, b0, b1, fi in trechos_da_torre(d):
-            vz = velocidade(d, max(d.altura, d.largura), trecho=(z0, z1))
-            ca, vel, re = _ca_das_barras(d, lambda re, fi=fi: vt.ca_torre(d.secao_torre, fi, re, diagonal), vz.vk)
-            area = fi * (b0 + b1) / 2 * (z1 - z0)
+        for z0, z1, b0, b1, fi0, fi1 in trechos_da_torre(d):
+            vz, fi = velocidade(d, max(d.altura, d.largura), trecho=(z0, z1)), (fi0 + fi1) / 2
+            # embaixo, no meio e em cima, com os pesos de Simpson: exato para a área e o centro dela, que variam com a largura vezes o ϕ
+            pontos = [(peso * f_i * b * (z1 - z0) / 6, f_i, z) for peso, f_i, b, z in ((1, fi0, b0, z0), (4, fi, (b0 + b1) / 2, (z0 + z1) / 2), (1, fi1, b1, z1))]
+            area = sum(a for a, _f, _z in pontos)
+
+            def no_trecho(re, pontos=pontos, area=area) -> float:
+                return sum(a * vt.ca_torre(d.secao_torre, f_i, re, diagonal) for a, f_i, _z in pontos) / area
+            ca, vel, re = _ca_das_barras(d, no_trecho, vz.vk)
             f = ca * fv.q(vel) * area
+            circular = _com_circulares(d)
+            braco = sum(a * z * vt.misturado(lambda x, f_i=f_i: vt.ca_torre(d.secao_torre, f_i, x, diagonal), circular, re or 0.0) for a, f_i, z in pontos) / (ca * area)
             forcas.append(Forca("Arrasto" if d.trechos == 1 else f"Arrasto, de {_n(z0)} a {_n(z1)} m", f,
                                 f"Ca = {_n(ca)} × q × Ae = {_n(area)} m²; vento de {_n(vel, 1)} m/s{', mais desfavorável que Vk' if vel < vz.vk - 1e-9 else ''}"
-                                + (f"; Re = {_n(re / 1e5, 1)}·10⁵" if re is not None else "")))
-            total, momento = total + f, momento + f * (z0 + z1) / 2
+                                + (f"; {_re(re)}" if re is not None else "")))
+            total, momento = total + f, momento + f * braco
             for soma, (n, t) in zip(faces, vt.faces_da_torre(vento, fi)):
                 soma[0], soma[1] = soma[0] + n * f, soma[1] + t * f
         if d.trechos > 1:
             forcas.append(Forca("Arrasto total", total, "soma dos trechos"))
-        forcas.append(Forca("Momento no nível do terreno", momento, "cada força no meio da altura do seu trecho", momento=True))
+        forcas.append(Forca("Momento no nível do terreno", momento, "cada força no centro da área do seu trecho", momento=True))
         for nome, (n, t) in zip(FACES_DA_TORRE, faces):
             forcas += [Forca(f"Face {nome}, {onde}", x, f"{_n(x / total)} do arrasto total (Tabela 30)")
                        for onde, x in (("perpendicular a ela", n), ("no plano dela", t)) if x > 0.0]
         casos.append(Incidencia(vento.nome, vento.direcao, v, (), (0.0,), "", tuple(forcas)))
     avisos = [*_avisos_das_barras(d, v), "Antenas, plataformas, escadas e cabos presos à torre não estão incluídos.",
+              *([AVISO_DE_VORTICES] if d.altura / min(d.largura, d.largura_topo) >= ESBELTEZ_DE_VORTICES - 1e-9 else []),
               "Torre com período acima de 1 s pede a análise dinâmica da seção 9 da NBR 6123:2023, que não está aqui."]
     return casos, [], avisos
 

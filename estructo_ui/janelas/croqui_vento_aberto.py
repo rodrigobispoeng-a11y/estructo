@@ -189,7 +189,7 @@ def _torre(c, p, esq: QRectF, dir_: QRectF) -> None:
     forcas = [f.valor for f in inc.forcas if f.nome.startswith("Arrasto") and f.nome != "Arrasto total"] if inc is not None else []
     maior = max(forcas, default=1.0)
     antes = None
-    for k, (z0, z1, b0, b1, _fi) in enumerate(trechos):
+    for k, (z0, z1, b0, b1, *_fi) in enumerate(trechos):
         cantos = [c.tela(larg / 2 + s * b / 2, z) for s, b, z in ((-1, b0, z0), (1, b0, z0), (1, b1, z1), (-1, b1, z1))]
         n = max(1, min(PAINEL_MAX // len(trechos) + 1, round(2 * (z1 - z0) / (b0 + b1))))
         _trelica(c, p, (cantos[0], cantos[3], cantos[2], cantos[1]), n)

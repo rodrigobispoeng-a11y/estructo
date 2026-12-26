@@ -7,3 +7,6 @@
 - O teste de nomes de obras passou a conferir também o SHA-256 da lista de municípios.
 - Testes: `tests/test_calculadora_vento_reticulados_vn5.py`, com contas à mão. Capturas: `tools/bench/capturar_vn5.py`.
 - Hipóteses: D-4091. Pendente: comparar com o Notus na tela.
+
+Revisão independente (26/12/2026): reprovou a primeira versão, corrigida com teste. O momento da torre punha a força no meio do trecho, contra a segurança quando a área cresce para o
+topo; e faltava o aviso de vórtices nas barras de faces planas, nos cabos e nas torres.

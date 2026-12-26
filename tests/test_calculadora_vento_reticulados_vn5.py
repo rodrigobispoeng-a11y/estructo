@@ -134,12 +134,39 @@ def test_torre_que_afina_soma_os_trechos():
     d = cv.DadosVento(tipo=cv.TORRE, altura=30.0, largura=3.0, largura_topo=1.0, trechos=3, indice=0.2, indice_topo=0.2, afastamento=2.0)
     trechos = cv.trechos_da_torre(d)
     assert [t[:2] for t in trechos] == [(2.0, 12.0), (12.0, 22.0), (22.0, 32.0)]
-    # largura média de 2,667, 2 e 1,333 m; Ca = 2,9 em ϕ = 0,2, com o q do topo de cada trecho
-    r = cv.calcular(d)
-    qs = [cv.velocidade(d, 30.0, trecho=t[:2]).q for t in trechos]
+    # classe B, categoria II: S2 = 0,98·(z/10)^0,09 com z = 12, 22 e 32 m. Largura média de 2,667, 2 e 1,333 m; Ca = 2,9 em ϕ = 0,2
+    qs = [0.613e-3 * (40.0 * 0.98 * (z / 10) ** 0.09) ** 2 for z in (12.0, 22.0, 32.0)]
     contas = [2.9 * q * 0.2 * 10.0 * b for q, b in zip(qs, (8 / 3, 2.0, 4 / 3))]
-    assert forca(r, "Arrasto total") == pytest.approx(sum(contas), rel=1e-9)
-    assert forca(r, "Momento no nível do terreno") == pytest.approx(sum(f * z for f, z in zip(contas, (7.0, 17.0, 27.0))), rel=1e-9)
+    # centro de cada trapézio: (10/3)·(b0 + 2·b1)/(b0 + b1) acima do pé dele, com as larguras 3, 7/3, 5/3 e 1 m
+    centros = (2.0 + 4.79167, 12.0 + 4.72222, 22.0 + 4.58333)
+    r = cv.calcular(d)
+    assert forca(r, "Arrasto total") == pytest.approx(sum(contas), rel=2e-3)
+    assert forca(r, "Momento no nível do terreno") == pytest.approx(sum(f * z for f, z in zip(contas, centros)), rel=2e-3)
+
+
+def test_torre_mais_fechada_no_topo_tem_a_forca_mais_alta():
+    # um trecho de 10 m, largura de 2 m e ϕ de 0,1 a 0,3: a área é 2·0,2·10 = 4 m². Ca·ϕ vale 3,4·0,1 no pé, 2,9·0,2 no meio e 2,5·0,3 no topo;
+    # por Simpson, força = q·2·(10/6)·(0,34 + 4·0,58 + 0,75) = 11,3667·q, a (0,34·0 + 4·0,58·5 + 0,75·10)/3,41 = 5,6012 m
+    r = calcular(tipo=cv.TORRE, altura=10.0, largura=2.0, largura_topo=2.0, indice=0.1, indice_topo=0.3)
+    assert forca(r, "Arrasto") == pytest.approx(11.36667 * Q, rel=1e-4)
+    assert forca(r, "Momento no nível do terreno") == pytest.approx(11.36667 * Q * 5.60117, rel=1e-4)
+
+
+@pytest.mark.parametrize("campos", [{"indice": 0.1, "indice_topo": 0.5}, {"largura": 1.0, "largura_topo": 6.0, "indice": 0.1, "indice_topo": 0.5},
+                                    {"indice": 0.15, "indice_topo": 0.5, "barras": vt.CIRCULARES, "barra": 0.12}])
+def test_um_trecho_so_nao_perde_momento(campos):
+    d = {"tipo": cv.TORRE, "altura": 10.0, "largura": 2.0, "largura_topo": 2.0, **campos}
+    um, muitos = (calcular(**d, trechos=n) for n in (1, 100))
+    for k in (0, 1):
+        assert forca(um, "Momento no nível do terreno", k) > 0.99 * forca(muitos, "Momento no nível do terreno", k)
+
+
+def test_aviso_de_vortices():
+    def avisa(**campos) -> bool:
+        return cv.AVISO_DE_VORTICES in calcular(**campos).avisos
+    assert all(avisa(tipo=cv.BARRA, perfil=p, barra=0.02, comprimento=10.0) for p in ("quadrado", "chapa", "cabo_fino", vt.CIRCULAR))
+    assert not avisa(tipo=cv.BARRA, perfil="quadrado", barra=0.5, comprimento=2.0)
+    assert avisa(tipo=cv.TORRE, altura=24.0, largura=4.0, largura_topo=4.0) and not avisa(tipo=cv.TORRE, altura=23.0, largura=4.0, largura_topo=4.0)
 
 
 @pytest.mark.parametrize("secao,k", [(s, k) for s, ventos in vt.VENTOS.items() for k in range(len(ventos))])

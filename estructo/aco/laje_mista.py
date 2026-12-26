@@ -199,11 +199,15 @@ def inercia_mista(produto: Produto, d: DadosDeck, ht: float, fck: float) -> floa
         fissurada = (tc ** 3 / 12 + tc * (x - tc / 2) ** 2) / n + a * (df - x) ** 2 + i
     else:
         fissurada = x ** 3 / (3 * n) + a * (df - x) ** 2 + i
-    hf = produto.altura
-    area = tc + bm * hf + n * a
-    y = (tc * tc / 2 + bm * hf * (tc + hf / 2) + n * a * df) / area
-    cheia = (tc ** 3 / 12 + tc * (y - tc / 2) ** 2 + bm * hf ** 3 / 12 + bm * hf * (tc + hf / 2 - y) ** 2) / n + a * (df - y) ** 2 + i
-    return (fissurada + cheia) / 2
+    return (fissurada + inercia_sem_fissura(produto, d, ht, n)) / 2
+
+
+def inercia_sem_fissura(produto: Produto, d: DadosDeck, ht: float, n: float) -> float:
+    """m⁴/m, em aço: a laje inteira com a fôrma; `n`: a razão entre os módulos do aço e do concreto."""
+    a, i, df, tc, hf = d.area * 1e-6, d.inercia * 1e-12, ht - d.cg / 1000, ht - produto.altura, produto.altura
+    bm = (nervura(produto, ht)[0] + produto.rampa) / produto.passo
+    y = (tc * tc / 2 + bm * hf * (tc + hf / 2) + n * a * df) / (tc + bm * hf + n * a)
+    return (tc ** 3 / 12 + tc * (y - tc / 2) ** 2 + bm * hf ** 3 / 12 + bm * hf * (tc + hf / 2 - y) ** 2) / n + a * (df - y) ** 2 + i
 
 
 def momento_resistente(produto: Produto, d: DadosDeck, ht: float, fck: float) -> float | None:
@@ -377,6 +381,7 @@ def _sem_repetir(textos) -> tuple[str, ...]:
 def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
     from estructo.aco import armadura_laje_mista as al
     from estructo.aco import carga_concentrada_deck as cc
+    from estructo.aco import vibracao_piso as vp
     from estructo.modelo import cargas_steel_deck as csd
     from estructo.modelo import catalogo_steel_deck as ct
     from estructo.modelo import fechamentos as fc
@@ -417,8 +422,9 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
         da_carga = [cc.nota(carga, barras, [x for x in piores.values() if x.fase == cc.FASE])] if carga is not None and lajes else []
         concreto = sorted({a.nome for face in faces for a in (*face.donos, *face.paralelas) if not a.peca(edificio)[0].perfil}) if carga is not None else []
         faltou += [f"a carga concentrada em {', '.join(concreto)}: a viga de concreto não a recebe"] if concreto else []
+        vibra = vp.do_edificio(edificio, v, faces, q, d)
         saida.append(DoEdificio(
-            c.id, c.nome, produto.nome, variante.nome, v["laje"], v["escoras"], tuple(sorted(piores.values(), key=lambda x: ((CONCRETAGEM, SERVICO, cc.FASE).index(x.fase), -x.aproveitamento))),
-            _sem_repetir([*faltou, *(t for laje in lajes for t in laje.sem_verificar)]), _sem_repetir([*da_carga, *(t for laje in lajes for t in laje.notas)]),
+            c.id, c.nome, produto.nome, variante.nome, v["laje"], v["escoras"], tuple(sorted(piores.values(), key=lambda x: ((CONCRETAGEM, SERVICO, cc.FASE).index(x.fase), -x.aproveitamento))) + tuple(vibra.itens),
+            _sem_repetir([*faltou, *(t for laje in lajes for t in laje.sem_verificar), *vibra.sem_verificar]), _sem_repetir([*da_carga, *(t for laje in lajes for t in laje.notas), *vibra.notas]),
             max((x for laje in lajes for x in laje.vaos), default=0.0), d.fonte, barras))
     return saida

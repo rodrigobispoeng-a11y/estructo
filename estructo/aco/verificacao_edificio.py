@@ -1390,7 +1390,7 @@ class Verificador:
             "da fôrma (L.1.3.4 e L.1.3.6).",
             *(["Escoras encostadas, sem folga, até o concreto chegar a 75 % do fck (L.1.1.2 g); o piso de baixo tem de aguentar a carga delas."]
               if vao.escorada else ["Nervuras ao longo da viga: na concretagem ela só conta com as vigas que chegam para não flambar de lado."] if ao_longo else []),
-            f"Prenda a fôrma à mesa a cada 45 cm ou menos ({'L.2.6.3 b' if ao_longo else 'L.2.6.2 b'}). A vibração do piso (Anexo I) não entra na conta."], dict(costura=r.costura, escorada=vao.escorada, sugerida=r.sugerida), r.permanente
+            f"Prenda a fôrma à mesa a cada 45 cm ou menos ({'L.2.6.3 b' if ao_longo else 'L.2.6.2 b'}). A vibração do piso (Anexo I) sai na janela «Laje de steel deck»."], dict(costura=r.costura, escorada=vao.escorada, sugerida=r.sugerida), r.permanente
 
     def _direcoes(self, p: _Peca):
         """As flechas da peça: a descida e, no fechamento, a do vento, na direção da altura da seção (Tabela B.1)."""

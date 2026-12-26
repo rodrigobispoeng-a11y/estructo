@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QFileDialo
 
 from estructo.aco import carga_concentrada_deck as cc
 from estructo.aco import laje_mista as lm
+from estructo.aco import vibracao_piso as vp
 from estructo.modelo import catalogo_steel_deck as ct
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import vigas_mistas as mistas
@@ -56,6 +57,14 @@ def _escrever(t: QTableWidget, linhas, a_direita=(), cor=None) -> None:
             if cor is not None and (tom := cor(i, k)) is not None:
                 c.setForeground(tom)
             t.setItem(i, k, c)
+
+
+def _valores(x) -> tuple[str, str]:
+    """O solicitante e o limite; na frequência, que tem mínimo, a do piso e o mínimo."""
+    if x.unidade == "Hz":
+        return f"{num(x.limite, 2)} Hz", f"≥ {num(x.solicitante, 2)} Hz"
+    casas = 3 if x.unidade == "m/s²" else 2
+    return f"{num(x.solicitante, casas)} {x.unidade}".strip(), f"{num(x.limite, casas)} {x.unidade}".strip()
 
 
 class QuadroSecao(QWidget):
@@ -147,7 +156,7 @@ class JanelaLajeMista(QDialog):
     def recalcular(self) -> None:
         self.resultados = lm.resultados(self.projeto, self.edificio)
         n = len(self.resultados)
-        self.resumo.setText("NBR 8800:2024, Anexo N; a fôrma na concretagem pela NBR 14762:2010. "
+        self.resumo.setText("NBR 8800:2024, Anexos I e N; a fôrma na concretagem pela NBR 14762:2010. "
                             f"{sum(r.situacao == 'Atende' for r in self.resultados)} de {n} áreas atendem." if n else SEM_AREA)
 
         def pior(r, obra: bool):
@@ -170,7 +179,7 @@ class JanelaLajeMista(QDialog):
     def _mostrar_area(self, linha: int) -> None:
         r = self.resultados[linha] if 0 <= linha < len(self.resultados) else None
         xs = r.itens if r else ()
-        _escrever(self.itens, [(x.fase, x.nome, f"{num(x.solicitante, 2)} {x.unidade}".strip(), f"{num(x.limite, 2)} {x.unidade}".strip(), x.quanto, x.norma)
+        _escrever(self.itens, [(x.fase, x.nome, *_valores(x), x.quanto, x.norma)
                                for x in xs], (2, 3, 4), lambda i, k: _cor(xs[i].ok) if k == 4 else None)
         self.secao.setVisible(r is not None)
         if r is None:
@@ -180,7 +189,9 @@ class JanelaLajeMista(QDialog):
         self.secao.mostrar(produto, produto.variante(r.espessura), r.altura)
         self.recados.setText("".join(f"<p><span style='color:{CORES.ambar}'><b>Não verificado:</b></span> {t}.</p>" for t in r.sem_verificar)
                              + "".join(f"<p>{t}</p>" for t in r.notas)
-                             + ("" if any(x.fase == cc.FASE for x in xs) else "<p>Sem carga concentrada: ela e a punção se pedem nas propriedades da área.</p>"))
+                             + ("" if any(x.fase == cc.FASE for x in xs) else "<p>Sem carga concentrada: ela e a punção se pedem nas propriedades da área.</p>")
+                             + ("" if any(x.fase == vp.FASE for x in xs) or any("vibração" in t for t in r.sem_verificar) else
+                                "<p>Sem verificação da vibração: escolha o uso do piso nas propriedades da área.</p>"))
 
     # --- vigas mistas (AS.9g) ---------------------------------------------------------------------------------------
     def _montar_vigas(self) -> QWidget:

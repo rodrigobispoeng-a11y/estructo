@@ -236,7 +236,7 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
     from shapely.geometry import box
     from shapely.ops import unary_union
 
-    from estructo.modelo.macros_secundarias import _aguas, _horizontal
+    from estructo.modelo.macros_secundarias import _aguas, _horizontal, ate_a_cumeeira, na_cumeeira
     tercas = [b for b in _das_mesmas_macros(edificio, c.base, cj.TERCAS, "Terça")[0] if _horizontal(b)]
     if not tercas:
         raise ConjuntoInvalido("escolha as terças")
@@ -255,8 +255,9 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
             linhas.append(linha := [s, z, [], _altura_do_perfil(b) / 2])
         linha[2].append((min(p[0], q[0]), max(p[0], q[0])))
     linhas.sort()
-    aguas = _aguas([x[:2] for x in linhas]) if len(linhas) > 1 else []
-    curtas = [a for a in aguas if abs(linhas[a[0]][1] - linhas[a[-1]][1]) < 0.01 and abs(linhas[a[0]][0] - linhas[a[-1]][0]) < cj.VAO_DA_CUMEEIRA]
+    filas = [x[:2] for x in linhas]
+    aguas = _aguas(filas) if len(filas) > 1 else []
+    curtas = [a for a in aguas if na_cumeeira(filas, a)]
     aguas = [a for a in aguas if a not in curtas]
     if not aguas:
         raise ConjuntoInvalido("a telha precisa de duas terças da mesma água")
@@ -287,7 +288,9 @@ def _aguas_do_telhado(edificio, c, v: dict) -> list[Face]:
         for curta in curtas:                                 # a cumeeira entre duas terças: metade para cada água
             for ponta, i in ((agua[0], 0), (agua[-1], 1)):
                 if ponta in curta:
-                    passa[i] = abs(linhas[curta[0]][0] - linhas[curta[-1]][0]) / 2 / max(0.2, math.hypot(*trechos[-i][:2]))
+                    d, x = abs(linhas[curta[0]][0] - linhas[curta[-1]][0]), ate_a_cumeeira(filas, min(curta))
+                    ate = d / 2 if x is None else x if ponta == min(curta) else d - x
+                    passa[i] = ate / max(0.2, math.hypot(*trechos[-i][:2]))
                     livre[i] = False
         caixas, larguras, bordas = [], [], []
         for k, (i, j) in enumerate(zip(agua, agua[1:])):

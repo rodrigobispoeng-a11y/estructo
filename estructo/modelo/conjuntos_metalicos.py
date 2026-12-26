@@ -844,26 +844,37 @@ def _vaos_escolhidos(v: dict, total: int) -> list[int]:
     return lista
 
 
+def _tercas_na_linha(g: Porticos, k: int, barras) -> list[float]:
+    """As abscissas em que as terças cruzam a linha `k` do pórtico."""
+    from estructo.modelo.macros_secundarias import _horizontal
+    a, b = g.linhas[k]
+    L, eixo, saida = math.dist(a, b), _unitario([y - x for x, y in zip(a, b)]), []
+    for t in barras:
+        if t.funcao == "Terça" and _horizontal(t):
+            w = [x - y for x, y in zip(t.inicio, a)]
+            w = [x - _escalar(w, g.n) * n for x, n in zip(w, g.n)]                          # no plano do pórtico
+            s = _escalar(w, eixo)
+            if -PERTO < s < L + PERTO and math.dist(w, [s * x for x in eixo]) <= PERTO_DA_CUMEEIRA and all(abs(s - x) > PERTO for x in saida):
+                saida.append(s)
+    return sorted(saida)
+
+
 def _na_terca_de_cima(g: Porticos, barras) -> dict[tuple[int, float], float]:
     """AS.9n: (linha, ponta na cumeeira) → a terça desta água junto dela, quando não há nenhuma na ponta. É ela que faz de escora do X."""
-    from estructo.modelo.macros_secundarias import _horizontal
-    tercas, saida = [b for b in barras if b.funcao == "Terça" and _horizontal(b)], {}
-    altos = _cumeeiras(g.linhas) if tercas else []
+    altos, saida = _cumeeiras(g.linhas), {}
     for k, (a, b) in enumerate(g.linhas):
-        L, eixo = math.dist(a, b), _unitario([y - x for x, y in zip(a, b)])
-        for ponta, p in ((0.0, a), (L, b)):
-            if not any(math.dist(p, q) <= PERTO_DA_CUMEEIRA for q in altos):
-                continue
-            perto = []
-            for t in tercas:
-                w = [x - y for x, y in zip(t.inicio, a)]
-                w = [x - _escalar(w, g.n) * n for x, n in zip(w, g.n)]                      # no plano do pórtico
-                s = _escalar(w, eixo)
-                if math.dist(w, [s * x for x in eixo]) <= PERTO_DA_CUMEEIRA and abs(s - ponta) < VAO_DA_CUMEEIRA / 2 and -PERTO < s < L + PERTO:
-                    perto.append(s)
-            if perto and min(abs(s - ponta) for s in perto) > PERTO_DA_CUMEEIRA:
-                saida[k, ponta] = min(perto, key=lambda s, ponta=ponta: abs(s - ponta))
+        for ponta, p in ((0.0, a), (math.dist(a, b), b)):
+            if any(math.dist(p, q) <= PERTO_DA_CUMEEIRA for q in altos):
+                s = min(_tercas_na_linha(g, k, barras), key=lambda s, ponta=ponta: abs(s - ponta), default=None)
+                if s is not None and PERTO_DA_CUMEEIRA < abs(s - ponta) < VAO_DA_CUMEEIRA / 2:
+                    saida[k, ponta] = s
     return saida
+
+
+def _apoios_do_x(g: Porticos, barras) -> tuple:
+    """O que o X da cobertura lê das terças: nada quando há uma só na cumeeira."""
+    de_cima = _na_terca_de_cima(g, barras)
+    return de_cima, [[round(s, 4) for s in _tercas_na_linha(g, k, barras)] for k in range(len(g.linhas))] if de_cima else []
 
 
 def _cobertura(c: ConjuntoMetalico, v: dict, g: Porticos, barras) -> _Barras:
@@ -873,8 +884,11 @@ def _cobertura(c: ConjuntoMetalico, v: dict, g: Porticos, barras) -> _Barras:
     for vao in _vaos_escolhidos(v, len(g.posicoes) - 1):
         p, q = g.posicoes[vao], g.posicoes[vao + 1]
         for k in range(len(g.linhas)):
-            s0, s1 = (de_cima.get((k, s), s) for s in g.apoios[k])
+            # o pilar a poucos centímetros do eixo da cumeeira também é o da ponta
+            s0, s1 = (next((x for (q, ponta), x in de_cima.items() if q == k and abs(ponta - s) < VAO_DA_CUMEEIRA / 2), s) for s in g.apoios[k])
             nos = sorted({s0, s1, *(s for s in g.nos[k] if s0 + 0.3 < s < s1 - 0.3)})
+            if (s0, s1) != tuple(g.apoios[k]) and len(nos) == 2:       # sem nós, o X continua nas terças do meio quando a de cima sai da cumeeira
+                nos = sorted({s0, s1, *(s for s in _tercas_na_linha(g, k, barras) if s0 + 0.3 < s < s1 - 0.3)})
             n = v["paineis"] or max(1, round((s1 - s0) / (q - p)))
             cortes = [s0 + (s1 - s0) * i / n for i in range(n + 1)]
             if len(nos) > n:                              # nos nós da treliça, para a força não entrar no meio do banzo
@@ -1159,7 +1173,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
                 mudou = any(antigas.get(i) != agora.get(i) for i in outro.base)
                 if not mudou and outro.tipo == COBERTURA and any(c.tipo == TERCAS for c in trocados.values()):
                     # o X acompanha a terça de cima quando ela sai da cumeeira ou volta para ela
-                    antes, depois = (_na_terca_de_cima(porticos(x.values(), outro.base, do_edificio["pilares"]), x.values()) for x in (antigas, agora))
+                    antes, depois = (_apoios_do_x(porticos(x.values(), outro.base, do_edificio["pilares"]), x.values()) for x in (antigas, agora))
                     mudou = antes != depois
             if mudou:
                 refazer(copy.deepcopy(outro), outro.tipo in (FECHAMENTO, ABERTURA))

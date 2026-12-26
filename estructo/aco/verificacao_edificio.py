@@ -178,6 +178,7 @@ class _Pecas:
         self.macro_do_banzo = {i: set(c.barras.values()) for c in edificio.conjuntos_metalicos for i in c.barras.values() if i in self.banzos_de_pilar}
         self.linhas = bm.linhas_de_pilar(edificio)                # D-3180
         self.emendadas: list[str] = []
+        self._soltas: dict[tuple, list] = defaultdict(list)       # AS.9n: (nó, tipo) → as peças que se encontram sem apoio de lado
         self.contidas: list[tv.Contida] = []                      # os pontos travados que contam na flambagem (D-3360)
 
     def raiz(self, n: str) -> str:
@@ -293,6 +294,7 @@ class _Pecas:
                 p.rotulo = e.nome + (f" vão {k}" if len(partes) > 1 else "")
                 self._comprimentos(p, ident)
                 saida.append(p)
+        self._de_uma_agua_a_outra()
         pilares = defaultdict(list)                              # o pilar inteiro, com todos os pavimentos
         for (ident, _oc), bs in por_elemento.items():
             if bs[0].origem[0].motivo == "lance_pilar" and ident in self.elementos:
@@ -407,15 +409,13 @@ class _Pecas:
             else:
                 contam = [k for k, no in enumerate(nos) if (nome, k) not in da_alma and (
                     p.x[k] in presos[1:-1] or nome == "y" and k in (0, len(nos) - 1) and self._segue_igual(no, p))]
+            contida = self._contida(p, eixo, presos, [(p.x[k], nos[k], tv.LINHA) for k in contam], False, "Pilar" if ident in self.banzos_de_pilar else "")
             trechos = list(zip(presos, presos[1:]))
-            # AS.9n (D-3588): com uma terça de cada lado da cumeeira, é nelas que o banzo está seguro, e não na ponta entre as duas
-            entre = {k: q for k, q in ((0, 0), (len(nos) - 1, len(trechos) - 1)) if nome == "y" and k in contam and len(trechos) > 1
-                     and trechos[q][1] - trechos[q][0] < cj.VAO_DA_CUMEEIRA / 2 and not seguro(k)}
-            contam = [k for k in contam if k not in entre]
-            self._contida(p, eixo, [x for x in presos if x not in [p.x[k] for k in entre]], [(p.x[k], nos[k], tv.LINHA) for k in contam], False,
-                          "Pilar" if ident in self.banzos_de_pilar else "")
+            for k in (0, len(nos) - 1):
+                if nome == "y" and k in contam and not seguro(k):
+                    self._ponta_solta(p, contida, nos, k, presos)
             balanco = {q for q, livre in ((0, livres[0]), (len(trechos) - 1, livres[1])) if livre}
-            comprimentos[nome] = max((b - a) * (K_FLAMBAGEM[BALANCO] if q in balanco else 2.0 if q in entre.values() else 1.0) for q, (a, b) in enumerate(trechos))
+            comprimentos[nome] = max((b - a) * (K_FLAMBAGEM[BALANCO] if q in balanco else 1.0) for q, (a, b) in enumerate(trechos))
         p.lx, p.ly, p.trechos = comprimentos["x"], comprimentos["y"], trechos
 
     def _comprimentos(self, p: _Peca, ident: str) -> None:
@@ -443,9 +443,12 @@ class _Pecas:
                 nas_pontas[k if junto is None else junto] = tv.LINHA
                 if junto is not None:
                     presos = presos - {p.x[k]} | {p.x[junto]}
-        self._contida(p, self.eixos[p.barras[0].id][1], sorted(presos), [(x, no, self._como(p, no)) for k, (x, no) in enumerate(zip(p.x, nos))
-                                                                         if x in cortes[1:-1] and k not in nas_pontas]
-                      + [(p.x[k], nos[k], como) for k, como in nas_pontas.items()])
+        contida = self._contida(p, self.eixos[p.barras[0].id][1], sorted(presos), [(x, no, self._como(p, no)) for k, (x, no) in enumerate(zip(p.x, nos))
+                                                                                   if x in cortes[1:-1] and k not in nas_pontas]
+                                + [(p.x[k], nos[k], como) for k, como in nas_pontas.items()])
+        for k in (0, len(nos) - 1):
+            if nas_pontas and k not in nas_pontas and self._segue_igual(nos[k], p):
+                self._ponta_solta(p, contida, nos, k, cortes, True)
         for ponta, no in (("i", p.barras[0].no_i), ("j", p.barras[-1].no_j)):
             segue = [b for b in self.chegam[self.raiz(no)] if b.id not in {x.id for x in p.barras}]
             if not segue and self.raiz(no) not in self.apoiados:
@@ -468,10 +471,38 @@ class _Pecas:
             return tv.CORRENTES if self.corrente_segura(no, self.direcao(p.barras[0])) else tv.LINHA
         return tv.LINHA if self.nas_pecas else tv.MAOS
 
-    def _contida(self, p: _Peca, eixo, presos, pontos, fletida: bool = True, tipo: str = "") -> None:
-        if pontos:
-            self.contidas.append(tv.Contida(p.rotulo or p.elemento.nome, tipo or p.tipo, p.barras, p.x, np.asarray(eixo, dtype=float), list(presos),
-                                            pontos, fletida, self.direcao(p.barras[0])))
+    def _contida(self, p: _Peca, eixo, presos, pontos, fletida: bool = True, tipo: str = "") -> tv.Contida | None:
+        if not pontos:
+            return None
+        self.contidas.append(tv.Contida(p.rotulo or p.elemento.nome, tipo or p.tipo, p.barras, p.x, np.asarray(eixo, dtype=float), list(presos),
+                                        pontos, fletida, self.direcao(p.barras[0])))
+        return self.contidas[-1]
+
+    def _ponta_solta(self, p: _Peca, contida, nos, k: int, presos, resolvida: bool = False) -> None:
+        """AS.9n: guarda, para `_de_uma_agua_a_outra`, a ponta que continua noutra peça e em que nada segura. `resolvida`: a contida já não conta com ela."""
+        q = min((q for q in range(len(nos)) if p.x[q] in presos and q != k), key=lambda q: abs(p.x[q] - p.x[k]))
+        self._soltas[self.raiz(nos[k]), p.tipo].append((p, contida, k, abs(p.x[q] - p.x[k]), nos[q] if 0 < q < len(nos) - 1 else None, resolvida))
+
+    def _de_uma_agua_a_outra(self) -> None:
+        """AS.9n (D-3588): com uma terça de cada lado da cumeeira, as peças que se encontram nela estão seguras nas terças ou na mão-francesa de
+        uma delas, e não na ponta: o comprimento destravado vai do último ponto seguro de uma ao da outra."""
+        for soltas in self._soltas.values():
+            junto = cj.VAO_DA_CUMEEIRA / 2
+            if len(soltas) != 2 or not any(s[5] or s[3] < junto for s in soltas):
+                continue
+            for (p, contida, k, d, _no, resolvida), (_p, _c, _k, da_outra, no_dela, _r) in zip(soltas, soltas[::-1]):
+                if d >= da_outra - 1e-6:                     # o trecho é um só: quem o verifica, com os momentos dele (Cb), é a peça que tem a maior parte
+                    a, b = p.trechos[0 if k == 0 else -1]
+                    p.trechos[0 if k == 0 else -1] = (a - da_outra, b) if k == 0 else (a, b + da_outra)
+                p.ly = max(p.ly, d + da_outra)
+                if contida is None or resolvida:
+                    continue
+                x = p.x[k]
+                contida.pontos[:] = [q for q in contida.pontos if q[0] != x]
+                if d < junto:
+                    contida.presos.remove(x)
+                elif no_dela is not None:                    # quem segura esta água é o ponto da outra
+                    contida.pontos.append((x, no_dela, tv.LINHA))
 
     def _emendada(self, p: _Peca) -> None:
         """D-3181: a barra que segue na mesma reta por um nó em que nada mais chega não é segura ali: flamba com as que a continuam. A linha de

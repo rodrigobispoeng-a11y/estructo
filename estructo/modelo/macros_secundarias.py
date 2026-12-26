@@ -46,7 +46,7 @@ def _aguas(filas: list[tuple[float, float]]) -> list[list[int]]:
     aguas, atual, sobe = [], [0], 0                          # corta em cada cumeeira e em cada calha
     for i in range(1, len(filas)):
         dz = filas[i][1] - filas[i - 1][1]
-        sentido = 0 if abs(dz) < 0.01 else 1 if dz > 0 else -1
+        sentido = 0 if abs(dz) < 0.01 or ate_a_cumeeira(filas, i - 1) is not None else 1 if dz > 0 else -1
         if sentido != sobe and i > 1:
             aguas.append(atual)
             atual = [i - 1]
@@ -66,10 +66,28 @@ def _aguas(filas: list[tuple[float, float]]) -> list[list[int]]:
     return [a for a in saida if len(a) > 1]
 
 
+def ate_a_cumeeira(filas, i: int) -> float | None:
+    """AS.9n: da terça `i` à cumeeira, em planta, quando ela e a seguinte são o par dos dois lados dela: vizinhas, com as águas retas descendo para
+    fora e se encontrando entre as duas. Com águas diferentes, as duas ficam em cotas diferentes. None quando não são."""
+    if i < 1 or i + 2 >= len(filas) or filas[i + 1][0] - filas[i][0] >= cj.VAO_DA_CUMEEIRA:
+        return None
+
+    def rampa(a: int, b: int) -> float:
+        return (filas[b][1] - filas[a][1]) / (filas[b][0] - filas[a][0])
+    d, sobe, desce = filas[i + 1][0] - filas[i][0], rampa(i - 1, i), rampa(i + 2, i + 1)
+    if sobe < 0.01 or -desce < 0.01:
+        return None
+    if i > 1 and abs(rampa(i - 2, i - 1) - sobe) > 0.02 * sobe or i + 3 < len(filas) and abs(rampa(i + 3, i + 2) - desce) > -0.02 * desce:
+        return None                                          # arco
+    x = (filas[i + 1][1] - filas[i][1] - desce * d) / (sobe - desce)
+    return x if 0.1 * d < x < 0.9 * d else None
+
+
 def na_cumeeira(filas, agua) -> bool:
-    """AS.9n: o par de terças dos dois lados da cumeeira. Entre elas vai só a corrente reta."""
-    (s0, z0), (s1, z1) = filas[agua[0]], filas[agua[-1]]
-    return len(agua) == 2 and abs(z0 - z1) < 0.01 and abs(s0 - s1) < cj.VAO_DA_CUMEEIRA
+    """O par de terças dos dois lados da cumeeira, ou duas vizinhas na mesma cota. Entre elas não há água: vai só a corrente reta."""
+    i, j = min(agua[0], agua[-1]), max(agua[0], agua[-1])
+    return len(agua) == 2 and abs(filas[i][0] - filas[j][0]) < cj.VAO_DA_CUMEEIRA and (
+        abs(filas[i][1] - filas[j][1]) < 0.01 or j == i + 1 and ate_a_cumeeira(filas, i) is not None)
 
 
 def correntes(c, v: dict, barras, grupos) -> _Barras:
@@ -334,7 +352,7 @@ def maos(c, v: dict, barras, pilares) -> _Barras:
         raise ConjuntoInvalido("a mão-francesa prende na terça: lance as terças antes")
     inferiores = [(p, q) if p[0] < q[0] else (q, p) for b in barras if b.funcao == "Banzo inferior"
                   for p, q in ((local(b.inicio), local(b.fim)),) if abs(p[2] - q[2]) <= NA_LINHA and abs(p[0] - q[0]) > NA_LINHA]
-    saida, feitos = _Barras(), []
+    saida, feitos, cumeeiras, com_mao = _Barras(), [], cj._cumeeiras(g.linhas), set()  # noqa: SLF001
     for k, linha in enumerate(g.linhas):
         (s0, z0, _), (s1, z1, _) = (local(p) for p in linha)
         L = math.dist(*linha)
@@ -344,8 +362,10 @@ def maos(c, v: dict, barras, pilares) -> _Barras:
         for i in escolhidas:
             de_cima = g.no(k, nela[i], 0.0)
             # a cumeeira é das duas águas; com uma terça de cada lado, uma mão-francesa basta
-            if any(math.dist(de_cima, p) <= (cj.VAO_DA_CUMEEIRA if i == len(nela) - 1 and abs(de_cima[2] - p[2]) < 0.01 else NA_LINHA) for p in feitos):
+            alto = next((q for q, p in enumerate(cumeeiras) if i == len(nela) - 1 and math.dist(de_cima, p) < cj.VAO_DA_CUMEEIRA / 2), None)
+            if any(math.dist(de_cima, p) <= NA_LINHA for p in feitos) or alto in com_mao:
                 continue
+            com_mao |= {alto} - {None}
             feitos.append(de_cima)
             for j, x in enumerate(g.posicoes, 1):
                 topo = g.no(k, nela[i], x)

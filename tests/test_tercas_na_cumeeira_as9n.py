@@ -165,3 +165,67 @@ def test_macro_gravada_antes_fica_com_uma():
     assert lida() == cj.DUAS
     del tr.parametros["cumeeira"]                            # como a macro gravada antes da AS.9n
     assert lida() == cj.UMA
+
+
+def _vigas(*pontos, porticos: int = 4):
+    """Pórticos de alma cheia pelos (x, z) dados."""
+    p, e = _galpao()
+    for k in range(porticos):
+        for (a, za), (b, zb) in zip(pontos, pontos[1:]):
+            e.barras_metalicas.append(bm.BarraMetalica(f"B{len(e.barras_metalicas) + 1}", inicio=(a, k * PASSO, za), fim=(b, k * PASSO, zb), perfil="W 310 × 38,7",
+                                                       funcao="Viga de cobertura"))
+    return p, e, [b.id for b in e.barras_metalicas[:len(pontos) - 1]]
+
+
+@pytest.mark.parametrize("de_la", [0.2, 0.5])
+def test_aguas_diferentes(de_la):
+    """Água de 8 m a 10 % e outra mais inclinada: as duas terças de cima ficam em cotas diferentes, e cada coisa continua na sua água."""
+    vao = 8 + 0.8 / de_la
+    _p, e, base = _vigas((0.0, H), (8.0, H + 0.8), (vao, H))
+    tr = _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS, posicao=cj.ESPACAMENTO, espacamento=0.8)
+    por_x = _linhas(e, tr)
+    la, ca = 0.15 / math.sqrt(1 + de_la ** 2), 0.15 / math.sqrt(1.01)
+    assert abs(por_x[-1].inicio[0] - vao) < 1e-6 and any(abs(b.inicio[0] - 8 - la) < 1e-5 for b in por_x)
+    lc = _das(e, _por(e, cj.CORRENTES, base=list(tr.barras.values())))
+    # nenhuma inclinada nem escora passa de uma água para a outra; entre as duas terças, uma reta por vão
+    entre = [b for b in lc.values() if min(b.inicio[0], b.fim[0]) < 8 - 1e-6 and max(b.inicio[0], b.fim[0]) > 8 + 1e-6]
+    assert len(entre) == 3 and all(b.perfil == 'L 1.3/4" × 1/8"' and sorted((b.inicio[0], b.fim[0])) == pytest.approx([8 - ca, 8 + la], abs=1e-5) for b in entre)
+    assert sum(b.perfil == "TQ 50 × 2,00" for b in lc.values()) == 3 * 2 * 3               # em cada vão e água, uma escora e duas inclinadas
+    maos = _das(e, _por(e, cj.MAOS, base=base, cada=50))
+    assert len([x for x in {round(max(b.inicio, b.fim, key=lambda q: q[2])[0], 2) for b in maos.values()} if abs(x - 8) < 1]) == 1
+    telha = _por(e, cj.COBRIR, base=list(tr.barras.values()), inferior=0.0, lateral=0.0)
+    from estructo.modelo import fechamentos as fc
+    areas = sorted(f.regiao.area for f in fc.paginar(e, telha).faces)
+    assert areas == pytest.approx(sorted([3 * PASSO * 8 * math.sqrt(1.01), 3 * PASSO * 0.8 / de_la * math.sqrt(1 + de_la ** 2)]), rel=1e-4)
+
+
+@pytest.mark.parametrize("paineis", [2, 4])
+def test_na_alma_cheia_o_x_acaba_nas_tercas(paineis):
+    """Terças a 1,5 m em planta: com dois ou quatro painéis, o X e as escoras caem nelas, e a escora em cima de uma terça não entra."""
+    _p, e, base = _vigas((0.0, H), (6.0, H + 0.6), (12.0, H))
+    tr = _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS, posicao=cj.ESPACAMENTO, espacamento=1.6)
+    de = {round(b.inicio[0], 4) for b in _das(e, tr).values()}
+    cc = _das(e, _por(e, cj.COBERTURA, base=base, paineis=paineis, escoras=True))
+    assert {round(q[0], 4) for b in cc.values() for q in (b.inicio, b.fim)} <= de and not [b for b in cc.values() if b.funcao == "Barra"]
+
+
+@pytest.mark.parametrize("recuo", [0.15, 0.45])
+def test_comprimento_destravado_vai_de_uma_agua_a_outra(recuo):
+    """Uma mão-francesa só na cumeeira, na primeira água. O banzo inferior da segunda vai do último ponto seguro dela, a um painel da ponta (1,5075 m), até essa
+    mão: 1,5075 + o recuo. Na viga de alma cheia com X de um painel, a mesa de baixo vai do beiral até lá: 6,0299 + o recuo."""
+    from estructo.aco import verificacao_edificio as ve
+    p, e = _galpao()
+    base = _superiores(_tesoura(e, inferior=cj.PARALELO, banzo_superior="U 200 × 75 × 4,75", banzo_inferior="U 200 × 75 × 4,75"))
+    _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS, da_cumeeira=recuo)
+    _por(e, cj.COBERTURA, base=base, perfil="TQ 60 × 2,00", paineis=4)
+    _por(e, cj.MAOS, base=base, cada=1)
+    lido = {x.nome: x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis}
+    assert lido["TS1.2-BI2"].flambagem[1] == pytest.approx(L / 4 + recuo, abs=2e-3)
+    assert not any("BI2" in a for a in ve.verificar(p, e, pdm.portico_resolvido(p, e)).avisos)
+    p, e = _galpao()
+    base = _de_alma_cheia(e)
+    _por(e, cj.TERCAS, base=base, cumeeira=cj.DUAS, da_cumeeira=recuo, posicao=cj.ESPACAMENTO, espacamento=1.6)
+    _por(e, cj.COBERTURA, base=base, perfil="TQ 60 × 2,00", paineis=1)
+    _por(e, cj.MAOS, base=base, cada=1)
+    lido = {x.nome: x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis}
+    assert lido["B4"].destravado == pytest.approx(L + recuo, abs=2e-3)

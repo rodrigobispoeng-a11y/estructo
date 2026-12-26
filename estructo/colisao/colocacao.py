@@ -1424,17 +1424,62 @@ def _pilar(doc) -> Colocacao:
     return Colocacao(barras, hosp, grupos, contatos, editavel=False, origem="pilar")
 
 
-def _pilar_lance(doc) -> Colocacao:
+def _pilar_lance(doc, pilar: str | None = None) -> Colocacao:
     """Lance isolado do modelo de pilares (`aplicacoes.pilar_detalhe`): a colocação 3D do pilar inteiro fica no
-    documento do 1º lance; os outros lances não repetem as barras. O pilar pré-moldado (PRE.13d) tem um documento só, com a peça inteira."""
+    documento do 1º lance; os outros lances não repetem as barras. O pilar pré-moldado (PRE.13d) tem um documento só, com a peça inteira.
+    `pilar`: de que pilar do grupo vêm os consolos (PRE.13f)."""
     da_peca = (doc.aplicacao or {}).get("modelo_3d")
     if da_peca:
         from estructo.colisao import pilar_pre_3d as pp3
-        barras, hosp, contatos, pecas, bainhas = pp3.colocar(da_peca)
+        barras, hosp, contatos, pecas, bainhas = pp3.colocar(da_peca, pilar)
         marcas = _objetos_por_marca(doc)
-        return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="pilar",
+        return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) if b.elemento == da_peca["nome"] else () for b in barras},
+                         contatos, editavel=False, origem="pilar",
                          pecas=pecas, bainhas=bainhas)
     return Colocacao([], editavel=False, origem="pilar")
+
+
+def _viga_peca(doc) -> Colocacao:
+    """PRE.13e: a viga pré-moldada, com a peça inteira."""
+    from estructo.colisao import viga_pre_3d as vp3
+    d = (doc.aplicacao or {}).get("modelo_3d")
+    if not d:
+        raise ValueError("documento da viga pré-moldada sem os dados da armação (refaça o detalhe)")
+    barras, hosp, contatos = vp3.colocar(d)
+    marcas = _objetos_por_marca(doc)
+    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="viga_peca")
+
+
+def _viga_capa(doc) -> Colocacao:
+    """PRE.13n: as barras da capa da viga pré-moldada, colocadas na obra."""
+    from estructo.colisao import capa_3d
+    d = (doc.aplicacao or {}).get("modelo_3d")
+    if not d:
+        raise ValueError("desenho da armadura da capa sem os dados para o 3D (refaça o detalhe)")
+    barras, hosp, contatos = capa_3d.colocar(d, "capa")
+    marcas = _objetos_por_marca(doc)
+    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="viga_capa")
+
+
+def _consolo(doc) -> Colocacao:
+    """PRE.13o: o consolo do edifício, com um trecho do pilar, como na calculadora."""
+    from estructo.colisao import consolo_3d
+    d = (doc.aplicacao or {}).get("modelo_3d")
+    if not d:
+        raise ValueError("detalhe do consolo sem os dados para o 3D (refaça o detalhe)")
+    barras, hosp, contatos = consolo_3d.colocar(d)
+    return Colocacao(barras, hosp, {}, contatos, editavel=False, origem="consolo")      # o desenho não liga os objetos às posições
+
+
+def _painel_pi(doc) -> Colocacao:
+    """PRE.13m: o painel π, com as duas nervuras e as telas."""
+    from estructo.colisao import painel_pi_3d as p3
+    d = (doc.aplicacao or {}).get("modelo_3d")
+    if not d:
+        raise ValueError("desenho do painel π sem a armação para o 3D: painel não verificado ou desenho antigo (refaça o detalhe)")
+    barras, hosp, contatos = p3.colocar(d)
+    marcas = _objetos_por_marca(doc)
+    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="painel_pi")
 
 
 # --- W.8 (23/11/2026): viga protendida ----------------------------------------------------------------------------
@@ -3130,35 +3175,47 @@ def _dados_estaca_do_trecho(d: dict) -> dict | None:
 APLICACOES = {"viga": _viga, "sapata": _sapata, "alavanca": _alavanca, "bloco": _bloco, "muro": _muro, "pilar": _pilar,
               "pilar_lance": _pilar_lance, "estaca": _estaca, "tubulao": _estaca,
               "laje": _laje, "escada": _escada, "escada_especial": _escada_especial,
-              "cortina": _cortina}
+              "cortina": _cortina, "viga_peca": _viga_peca, "painel_pi": _painel_pi, "viga_capa": _viga_capa, "consolo": _consolo}
 
 
-REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco")
+REALISTA = ("sapata", "alavanca", "muro", "pilar", "bloco", "viga_peca", "painel_pi")
 
 
-def do_documento(doc, realista: bool = True, inicio: float | None = None) -> Colocacao:
+def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar: str | None = None) -> Colocacao:
     """A colocação 3D do documento: pela aplicação que o gerou, se conhecida; senão os ferros no plano do desenho. As posições mudadas no Tekla
-    entram como estão lá (TK.4c). `inicio`: na cortina, onde começa o pedaço mostrado (m ao longo dela)."""
-    c = _do_documento(doc, realista, inicio)
+    entram como estão lá (TK.4c). `inicio`: na cortina, onde começa o pedaço mostrado (m ao longo dela); `pilar`: na peça pré-moldada, o id do
+    pilar do grupo."""
+    c = _do_documento(doc, realista, inicio, pilar)
     if not getattr(doc, "armadura_tekla", None):
         return c
     from estructo.colisao.armadura_tekla import aplicar
     return aplicar(doc, c)
 
 
-def _do_documento(doc, realista: bool, inicio: float | None) -> Colocacao:
+def _do_documento(doc, realista: bool, inicio: float | None, pilar: str | None) -> Colocacao:
     tipo = (doc.aplicacao or {}).get("tipo")
     if tipo == "cortina":
         return _cortina(doc, inicio)
     if tipo in APLICACOES:
-        c = APLICACOES[tipo](doc)
+        c = _pilar_lance(doc, pilar) if tipo == "pilar_lance" else APLICACOES[tipo](doc)
         if realista and c.origem in REALISTA:
             # ferro realista (23/11/2026): estribos fechados com ganchos de 135° e defasagem (NBR 6118:2023 9.4.6.1;
             # Manual de boas práticas cap. 7); a viga já sai assim do seu modelo. Pilar e bloco: defasagem só no fim
             # do lado que fecha e gancho no canto livre, abraçando a barra que encosta na de canto (D-551)
             from estructo.colisao import realista as rl
-            pb = c.origem in ("pilar", "bloco")
-            c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else ())
+            pb = c.origem in ("pilar", "bloco", "viga_peca", "painel_pi")
+            serve = None
+            if tipo == "pilar_lance":                          # o gancho do ferro do consolo não desce no cobrimento da mísula
+                from estructo.colisao.consolo_no_pilar import fora_da_misula
+                serve = fora_da_misula(c.hospedeiros)
+            elif tipo == "painel_pi":                          # nem no das faces da nervura
+                from estructo.colisao.painel_pi_3d import dentro_da_nervura
+                serve = dentro_da_nervura(doc.aplicacao["modelo_3d"])
+            c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else (),
+                                     so_livres=c.origem in ("viga_peca", "painel_pi") or tipo == "pilar_lance", serve=serve)
+        elif realista and tipo == "consolo":                    # como na calculadora de consolo (PRE.12)
+            from estructo.colisao import realista as rl
+            c.barras = rl.da_peca(c.barras, c.hospedeiros, c.contatos)
         return c
     barras = cn.barras_do_documento(doc)
     return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

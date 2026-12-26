@@ -17,6 +17,9 @@ Verificações no ELU (γf·V, γf·M), com o braço z do banzo de viga-parede n
 - borda: As = Md/(z·fyd) nas duas, porque o vento inverte;
 - ligação com o pilar: As = Rd/fyd, com R a diferença dos cortantes do pilar no piso, toda ela passando pela laje.
 
+Com o desaprumo no pórtico (critério `desaprumo_no_portico`), ele entra aqui do mesmo jeito (D-4107): sozinho e somado ao vento do mesmo lado, com o mesmo γf.
+Cada carga vertical do piso ganha a componente horizontal dela, no lugar em que está, e a laje a recebe espalhada como a do vento.
+
 Na laje em pedaços separados, ou com pilar longe dela, cada pedaço é um corpo rígido (`em_pedacos`): recebe os cortantes e o vento dos pilares dele e as
 forças das vigas que o ligam ao resto. O equilíbrio do piso é conferido em cada caso. O que não fecha (pilar em cascas, carga fora dos pilares) sai como NÃO VERIFICADO.
 
@@ -127,6 +130,7 @@ class Diafragma:
     viga: str = ""                   # a viga mais solicitada entre o pedaço e o resto do piso
     viga_kn: float = 0.0
     tem_sem_capa: bool = False       # alguma laje do pedaço
+    com_desaprumo: bool = False      # somado ao vento, como no pórtico
 
     @property
     def ligacao(self) -> float:
@@ -223,6 +227,36 @@ class Lances:
             for no, z in ((b.no_i, p[2]), (b.no_j, q[2])):
                 self.dono.setdefault(no, b.origem[0].elemento_id)
 
+    def cargas_de_barra(self, caso: str, baixo: float | None, cima: float | None, dentro: set[str] | None = None, pilares=None):
+        """[(pilar ou "", x, y, Fx, Fy)]: as resultantes das cargas de `caso` nas barras do piso. A do lance é toda do piso de cima dele, porque o corte de
+        `forcas` leva a força do pé do lance. `dentro`, `pilares`: os nós e os pilares do pedaço."""
+        barras = {b.id: b for b in self.snap.barras}
+        soltas = [(x, None, x.q) for x in self.snap.cargas if x.caso == caso]
+        soltas += [(x, x.posicao, x.forca) for x in self.snap.cargas_concentradas if x.caso == caso]
+        for x, posicao, f in soltas:
+            b = barras.get(x.barra_id)
+            if b is None:
+                continue
+            (p, _i, _oi), (q, _j, _oj) = dp._pontas(self.snap, b, self.offs)  # noqa: SLF001
+            dono = b.origem[0].elemento_id if b.origem else ""
+            lance = dono in self.de_pilar and abs(p[2] - q[2]) > TOL
+            comprimento = math.dist(p, q)
+            if lance:
+                alto = max(p[2], q[2])
+                aqui = (baixo is None or alto >= baixo) and (cima is None or alto < cima) and (pilares is None or dono in pilares)
+            else:
+                meio = (p[2] + q[2]) / 2.0
+                aqui = (baixo is None or meio > baixo) and (cima is None or meio <= cima) and (dentro is None or {b.no_i, b.no_j} <= dentro)
+            if not aqui or comprimento <= TOL:
+                continue
+            if posicao is None:
+                de, ate = x.trecho if x.trecho else (0.0, comprimento)
+                posicao, vezes = (de + ate) / 2.0, ate - de
+            else:
+                vezes = 1.0
+            t = posicao / comprimento
+            yield dono if lance else "", p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]), f[0] * vezes, f[1] * vezes
+
     def das_vigas(self, resultado, dentro: set[str]):
         """[(viga, x, y, Fx, Fy, Mz)]: o que cada barra que sai do pedaço faz nele. `dentro`: os nós do pedaço."""
         for b in self.snap.barras:
@@ -265,6 +299,8 @@ def nos_do_piso(lances: Lances, resultado, caso: str, angulo: float, baixo: floa
             if viga in lances.de_pilar:
                 continue                                  # o lance do pilar já entrou, no corte
             saida.append(NoPiso("", x * t[0] + y * t[1], x * d[0] + y * d[1], 0.0, fx * d[0] + fy * d[1], fx * t[0] + fy * t[1], mz, viga or "viga"))
+    for pilar, x, y, fx, fy in lances.cargas_de_barra(caso, baixo, cima, dentro, pedaco.pilares if pedaco else None):
+        saida.append(NoPiso(pilar, x * t[0] + y * t[1], x * d[0] + y * d[1], fx * d[0] + fy * d[1], 0.0, fx * t[0] + fy * t[1]))
     for c in snap.cargas_nodais:
         n = posicao[c.no]
         if dentro is not None and c.no not in dentro:
@@ -462,8 +498,26 @@ def tem_paineis(edificio) -> bool:
     return any(al.e_de_paineis(x) for p in edificio.pavimentos for x in p.lajes)
 
 
-def portico_do_vento(projeto, edificio) -> tuple:
-    """(snapshot, {caso: resultado}, {(pavimento, repetição): [Pedaco]}) só dos casos de vento, com cada piso, ou cada pedaço dele, rígido no plano."""
+def desaprumo_ligado(projeto, edificio) -> bool:
+    return vt.ligado(projeto, edificio) and float(vt._valor(projeto, edificio, "desaprumo_no_portico")) >= 0.5  # noqa: SLF001
+
+
+def _com_cargas(projeto, edificio, snap, portico):
+    """`snap` com as cargas verticais do pórtico do global (`portico`, um `PorticoResolvido`) ou, sem ele, montadas agora."""
+    from estructo import execucao_global as eg
+    from estructo.aplicacoes import pilares_do_modelo as pmo
+    pronto = portico if portico is not None else eg.portico_guardado(projeto, edificio)
+    carregado, falha = pronto.transferido if getattr(pronto, "transferido", None) else pmo.montar_volta(projeto, edificio, "o diafragma", False, None)[1]
+    if falha:
+        raise ValueError(f"o desaprumo precisa das cargas das lajes, e a transferência delas falhou: {falha[:120]}")
+    barras, nos = {b.id for b in snap.barras}, {n.id for n in snap.nos}
+    if not {x.barra_id for x in (*carregado.cargas, *carregado.cargas_concentradas)} <= barras or not {x.no for x in carregado.cargas_nodais} <= nos:
+        raise ValueError("o pórtico com as cargas não é o mesmo do vento")
+    return replace(snap, casos=carregado.casos, cargas=carregado.cargas, cargas_concentradas=carregado.cargas_concentradas, cargas_nodais=carregado.cargas_nodais)
+
+
+def portico_do_vento(projeto, edificio, portico_do_global=None) -> tuple:
+    """(snapshot, {caso: resultado}, {(pavimento, repetição): [Pedaco]}) só dos casos de vento e, com o critério, dos de desaprumo, com cada piso, ou cada pedaço dele, rígido no plano."""
     from estructo.analitico import portico
     from estructo.analitico.solver.casos import ResolvedorDeCasos
     from estructo.modelo import Criterio
@@ -473,17 +527,32 @@ def portico_do_vento(projeto, edificio) -> tuple:
         return None, {}, {}
     snap = portico.gerar(rigido, edificio)
     casos = vt.casos_do_edificio(rigido, edificio)[0]
+    if desaprumo_ligado(projeto, edificio):
+        snap = vt.desaprumo_do_edificio(rigido, edificio, _com_cargas(projeto, edificio, snap, portico_do_global), casos)[0]
     snap, _avisos = vt.com_vento(snap, edificio, casos, vt.base_no_primeiro_piso(rigido, edificio), vt.faixa_de_cima_no_pe(rigido, edificio))
     snap, pedacos = em_pedacos(edificio, snap)
     resolver = ResolvedorDeCasos()
-    return snap, {c.nome: resolver(snap, c.nome) for c in casos}, pedacos
+    return snap, {c: resolver(snap, c) for c in (*(c.nome for c in casos), *_desaprumos(snap))}, pedacos
 
 
-def verificar(projeto, edificio) -> list[Diafragma]:
-    """Vazia sem laje de painéis."""
+def _desaprumos(snap) -> list[str]:
+    nomes = {dp.nome_do_caso(d) for d in dp.DIRECOES}
+    return [c.id for c in snap.casos if c.id in nomes]
+
+
+def _grupos(casos, resultados) -> list[tuple[float, tuple[str, ...]]]:
+    """[(ângulo, casos somados)]: cada vento, cada desaprumo e os pares em que os dois se somam, como nas combinações do pórtico (D-376)."""
+    desaprumos = [(math.radians(d), dp.nome_do_caso(d)) for d in dp.DIRECOES if dp.nome_do_caso(d) in resultados]
+    ventos = [(c.angulo, c.nome) for c in casos]
+    return [*((a, (n,)) for a, n in (*ventos, *desaprumos)),
+            *((a, (n, m)) for a, n in ventos for b, m in desaprumos if math.cos(a - b) > 1e-9)]
+
+
+def verificar(projeto, edificio, portico_do_global=None) -> list[Diafragma]:
+    """Vazia sem laje de painéis. `portico_do_global`: o que acabou de ser resolvido, com as cargas que o desaprumo pede."""
     if not tem_paineis(edificio):
         return []
-    return do_portico(projeto, edificio, portico_do_vento(projeto, edificio))
+    return do_portico(projeto, edificio, portico_do_vento(projeto, edificio, portico_do_global))
 
 
 _ULTIMO: list = [None, None]          # PRE.23j: (chave do modelo, resultado), para a prancha avulsa não refazer o pórtico a cada tipo
@@ -521,13 +590,14 @@ def do_portico(projeto, edificio, portico) -> list[Diafragma]:
         baixo = (instancias[k - 1].cota + inst.cota) / 2.0 if k else None
         cima = (inst.cota + instancias[k + 1].cota) / 2.0 if k + 1 < len(instancias) else None
         por_direcao: dict[int, list] = {}
-        for c in casos:
-            por_direcao.setdefault(round(math.degrees(c.angulo)) % 180, []).append(c)
+        for angulo, somados in _grupos(casos, resultados):
+            por_direcao.setdefault(round(math.degrees(angulo)) % 180, []).append((angulo, somados))
         for pedaco in pedacos.get((pav.id, inst.indice)) or [None]:
             numero = pedaco.numero if pedaco else 0
             este = piso.so(numero)
             trechos = este.trechos({k: v for (p, vez, k), v in dos_paineis.items() if (p, vez) == (pav.id, inst.indice)})
-            base = Diafragma(pav.nome, inst.indice, "", pavimento_id=pav.id, pedaco=numero, tem_sem_capa=any(c <= 0.0 for _p, c in este.capas))
+            base = Diafragma(pav.nome, inst.indice, "", pavimento_id=pav.id, pedaco=numero, tem_sem_capa=any(c <= 0.0 for _p, c in este.capas),
+                             com_desaprumo=any(len(x) > 1 for _a, x in _grupos(casos, resultados)))
             for graus, deles in por_direcao.items():
                 saida.append(_da_direcao(este, trechos, lances, resultados, deles, gama, baixo, cima, replace(base, direcao=f"{graus}°", graus=graus), pedaco))
     nomes = {v.id: v.nome for p in edificio.pavimentos for v in p.vigas}
@@ -561,10 +631,10 @@ def _da_direcao(piso: Piso, trechos, lances: Lances, resultados, casos, gama: fl
     if baixo is None:
         return replace(base, motivo="o piso não tem lance de pilar embaixo: a força vai direto à fundação")
     x, forcas, passam = base, {}, []
-    for c in casos:
-        nos = nos_do_piso(lances, resultados[c.nome], c.nome, c.angulo, baixo, cima, pedaco)
+    for angulo, somados in casos:
+        nos = [n for caso in somados for n in nos_do_piso(lances, resultados[caso], caso, angulo, baixo, cima, pedaco)]
         forca = sum(n.vento for n in nos)
-        planta, paineis = piso.girado(c.angulo)
+        planta, paineis = piso.girado(angulo)
         extensao = planta.bounds[0], planta.bounds[2]
         # a referência: o vento do piso ou, se for pouco, o cortante que passa pelos pilares
         passa = max(abs(forca), sum(abs(n.fd) for n in nos) / 2.0)
@@ -599,7 +669,7 @@ def _da_direcao(piso: Piso, trechos, lances: Lances, resultados, casos, gama: fl
             soma = por_pilar.setdefault(n.pilar, [0.0, 0.0])
             soma[0] += n.fd
             soma[1] += n.fs
-        (dx, dy), (tx, ty) = (math.cos(c.angulo), math.sin(c.angulo)), vt._transversal(c.angulo)  # noqa: SLF001
+        (dx, dy), (tx, ty) = (math.cos(angulo), math.sin(angulo)), vt._transversal(angulo)  # noqa: SLF001
         for pilar, (a, b) in por_pilar.items():
             forcas.setdefault(pilar, []).append((float(gama * (a * dx + b * tx)), float(gama * (a * dy + b * ty))))
             if gama * math.hypot(a, b) > x.rd:

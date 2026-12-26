@@ -139,7 +139,7 @@ def test_duas_chapas_de_reforco_somam_na_alma():
     ({"lados": (1,)}, ap.UM_LADO),
     ({"altura": 0.58}, ap.CURTA),                                         # 300,3 + 2·150 = 600,3 mm
     ({"y": 0.0115}, ap.SOLTA),                                            # colada na alma, cai no raio do pilar
-    ({"vao": 0.200}, ap.SOLTA)])
+    ({"vao": 0.200}, ap.SOLTA), ({"y": 0.110}, ap.LONGE)])
 def test_chapa_fora_da_norma_nao_conta_e_diz_por_que(mais, motivo):
     g, _b, pilar = _no()
     _chapas(g, pilar, **mais)
@@ -148,6 +148,30 @@ def test_chapa_fora_da_norma_nao_conta_e_diz_por_que(mais, motivo):
     assert [(r.nome, r.vrd, r.motivo) for r in x.reforcos] == [(ap.CHAPA, 0, motivo)]
     [a] = ra.avisos_da_alma(g.e, [x])
     assert a.codigo == ra.ALMA_NAO_ATENDE and a.mensagem.endswith(f"A chapa de reforço não entra na conta: {motivo}.")
+
+
+@pytest.mark.parametrize("tipo", [ps.FILETE, ps.TOTAL])
+@pytest.mark.parametrize("estrago", ["furo", "C"])
+def test_chapa_vazada_nao_conta(tipo, estrago):
+    g, _b, pilar = _no()
+    _chapas(g, pilar, tipo=tipo)
+    for c in g.e.chapas_metalicas:
+        if estrago == "furo":
+            c.furos = [(0.0, 0.0, 180.0)]
+        else:                                                             # 40 mm de largura no painel
+            a, b = VAO / 2, 0.31
+            c.contorno = [(-a, -b), (a, -b), (a, -0.2), (0.04 - a, -0.2), (0.04 - a, 0.2), (a, 0.2), (a, b), (-a, b)]
+    [x] = _paineis(g)
+    assert x.situacao == sm.NAO_ATENDE and x.conferencias[0].rd == pytest.approx(VRD) and x.reforcos[0].motivo == ap.VAZADA
+
+
+def test_ligacao_por_fora_da_mesa_nao_e_reforco():
+    g, _b, pilar = _no()
+    c = _ret("CS", (0.123 + 0.105, 0.0, Z), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.210, 0.25, 9.5)
+    g.e.chapas_metalicas.append(c)
+    _soldar(g, pilar.id, c.id, perna=6.0)
+    [x] = _paineis(g)
+    assert x.reforcos == () and "Reforce a alma" in ra.avisos_da_alma(g.e, [x])[0].mensagem
 
 
 def test_lados_diferentes_contam_duas_vezes_o_mais_fraco():
@@ -187,6 +211,17 @@ def test_enrijecedores_diagonais_levam_a_componente_deles():
     [r] = x.reforcos
     assert r.nome == ap.DIAGONAL and r.vrd == pytest.approx(2 * n * VAO / L, rel=1e-3)
     assert x.conferencias[0].rd == pytest.approx(VRD + r.vrd)
+
+
+def test_diagonal_furada_conta_pelo_que_sobra():
+    g, _b, pilar = _no()
+    L = _diagonais(g, pilar, perna=10.0)
+    for c in g.e.chapas_metalicas:
+        c.furos = [(0.0, 0.0, 90.0)]                                      # sobram 20 mm
+    [x] = _paineis(g)
+    t = 12.5
+    n = _chi(20 * t, t * (25.25 ** 3 - 5.25 ** 3) / 3, 750 * L) * 20 * t * 345 / 1.1 / 1000
+    assert x.reforcos[0].vrd == pytest.approx(2 * n * VAO / L, rel=0.01)
 
 
 @pytest.mark.parametrize("mais,motivo", [({"lados": (-1,)}, ap.UM_LADO), ({"dz": 0.15}, ap.INCOMPLETO), ({"b": 0.060}, ap.SEM_MEDIDAS), ({"t": 5.0}, ap.SEM_MEDIDAS)])
@@ -269,3 +304,27 @@ def test_enrijecedor_de_meia_altura():
         c = _conta(x, "Altura mínima do enrijecedor")
         assert (c.sd, c.rd) == pytest.approx((80.0, 112.3), abs=0.1) and x.situacao == sm.NAO_ATENDE
     assert len(vistas) == 2 and np.isfinite(vistas[0].aproveitamento)
+
+
+def test_chapa_na_face_de_fora_nao_faz_par_com_o_enrijecedor():
+    """A chapa da mesa da viga, soldada por fora do pilar na mesma altura, não é o enrijecedor do outro lado da alma."""
+    for y in (-0.003, 0.0, 0.003):
+        g, b, s, _altura = _enrijecido()
+        s.secundarias = s.secundarias[:1]
+        c = _ret("CM", (0.123 + 0.1, y, Z + 0.160), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), 0.20, 0.15, 9.5)
+        g.e.chapas_metalicas.append(c)
+        _soldar(g, s.principal, c.id, perna=6.0, lados=ps.DOIS_LADOS)
+        [x] = _do_par(g, b, s, 120.0)
+        assert (x.situacao, x.motivo) == (sm.SEM_CONTA, sm.UM_LADO_SO)
+
+
+def test_enrijecedor_furado():
+    g, b, s, _altura = _enrijecido()
+    a = aco(g.e.chapas_metalicas[0].aco)
+    cheia = _conta(_do_par(g, b, s, -180.0, 0.0)[0], "Compressão do enrijecedor com a faixa da alma").rd
+    for c in g.e.chapas_metalicas:
+        c.furos = [(0.0, 0.0, 90.0)]                                      # sobram 20 × 9,5 mm
+    x = _do_par(g, b, s, 120.0)[0]
+    assert x.situacao == sm.NAO_ATENDE
+    assert _conta(x, "Tração do enrijecedor").rd == pytest.approx(min(a.fy / 1.1, a.fu / 1.35) * 20 * 9.5 / 1000, rel=0.02)
+    assert _conta(_do_par(g, b, s, -180.0, 0.0)[0], "Compressão do enrijecedor com a faixa da alma").rd < 0.75 * cheia

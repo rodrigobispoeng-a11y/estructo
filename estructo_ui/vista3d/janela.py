@@ -663,7 +663,9 @@ class BarraSelecao(_DaJanela, QFrame):
         """Só as camadas (tipos de elemento) da seleção ficam à mostra."""
         vista = self.janela.vista
         cena = vista.cena
-        tipos = {p.tipo for i in cena.selecao for p in cena.prismas_de(i)}
+        # elemento inteiro: a camada dele (o bloco, sem as estacas que ele carrega); peça escolhida: o tipo da peça
+        tipos = {p.tipo for i in cena.selecao
+                 for p in (cena.prismas_de(i)[:1] if i in cena.por_elemento else cena.prismas_de(i))}
         if not tipos:
             return
         outros = frozenset(i for i, ps in cena.por_elemento.items() if ps and not any(p.tipo in tipos for p in ps))
@@ -1809,6 +1811,7 @@ class JanelaVista3D(QWidget):
                                        escondidos_dos_grupos(self.grupos_3d, prismas, nomes))
         self.organizador.montar()
         self.vista.desenhar()
+        self._sombra_envelheceu()
 
     def _mudou_grupos(self, escolher: str | None = None) -> None:
         import copy
@@ -1998,6 +2001,8 @@ class JanelaVista3D(QWidget):
             else:
                 self.erros_ifc[m.id] = erro
         self.camada_ifc.definir([(m, self._ifc_lidos[m.id][1]) for m in self.modelos_ifc if m.id in self._ifc_lidos])
+        if self.selecao_ifc is not None and self.camada_ifc.destaque is None:
+            self.selecionar_ifc(None)          # a peça escolhida saiu com o arquivo de antes
         self.modelos.montar_ifc()
         self.vista.desenhar()
 
@@ -2193,6 +2198,8 @@ class JanelaVista3D(QWidget):
     def enquadrar_modelo(self, modelo_id: str | None) -> None:
         """Enquadra o IFC escolhido (pela caixa dele) ou, sem IFC, a estrutura."""
         from estructo.bim.leitura_ifc import ErroLeituraIFC, limites, ler_ifc
+        if self.editor_bim.travada:
+            return
         m = self._modelo(modelo_id) if modelo_id else None
         if m is None:
             self.vista.enquadrar(None)

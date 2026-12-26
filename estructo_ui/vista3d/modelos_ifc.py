@@ -59,6 +59,8 @@ class CamadaIFC:
         for modelo, malhas in itens:
             de_onde = (malhas, modelo.cor)          # as mesmas malhas (o próprio objeto) e a mesma cor: ator aproveitado
             antes = self._montados.get(modelo.id)
+            if antes is not None and antes[0] is not malhas and self.destaque and self.destaque[0] == modelo.id:
+                self.destaque = None                # o arquivo mudou: a peça de mesmo número pode ser outra, ou não existir
             if antes is None or antes[0] is not malhas or antes[1] != modelo.cor:
                 self._tirar(modelo.id)
                 self.atores[modelo.id] = self._montar(modelo, malhas)

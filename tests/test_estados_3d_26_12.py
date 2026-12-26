@@ -72,6 +72,11 @@ def test_a_sombra_do_detalhe_bim_acompanha_o_que_esta_a_mostra(janela, qtbot, mo
     v.definir_modo("isolado")
     v.definir_pavimento(janela.edificio.pavimentos[0].id)
     qtbot.waitUntil(em_dia, timeout=5000)
+    v.definir_modo("edificio")
+    janela.grupos_por_tipo()
+    janela.mostrar_grupo(janela.grupos_3d[0].id, False)
+    assert not em_dia()
+    qtbot.waitUntil(em_dia, timeout=5000)
     n = len(postas)
     janela.definir_detalhe_bim(False)
     v.mostrar_tudo()
@@ -87,7 +92,7 @@ def test_isolar_camadas_olha_todos_os_solidos_e_acumula(janela):
         for p in ps:
             por_tipo.setdefault(p.tipo, set()).add(i)
     assert {"Pilar", "Viga", "Laje"} <= set(por_tipo)
-    # uma viga com uma chapa como segundo sólido (peças exatas da metálica): isolar a chapa não esconde a viga dela
+    # uma viga com uma chapa como segundo sólido : isolar pela chapa não esconde a viga dela
     viga, outra = sorted(por_tipo["Viga"])[:2]
     solidos = cena.por_elemento[viga]
     chapa = replace(solidos[0], id="chapa", tipo="Chapa metálica", ocorrencia=99)
@@ -96,7 +101,16 @@ def test_isolar_camadas_olha_todos_os_solidos_e_acumula(janela):
     barra.isolar_camadas()
     assert viga not in cena.escondidos() and outra in cena.escondidos()
     barra.desisolar_camadas()
-    cena.por_elemento[viga] = solidos
+    cena.selecao = frozenset({outra})                    # e a camada da outra viga não puxa quem só tem uma chapa
+    pilar = sorted(por_tipo["Pilar"])[0]
+    do_pilar = cena.por_elemento[pilar]
+    cena.por_elemento[pilar] = [*do_pilar, chapa]
+    cena.por_elemento[outra] = [*cena.por_elemento[outra], chapa]
+    barra.isolar_camadas()
+    assert pilar in cena.escondidos()
+    barra.desisolar_camadas()
+    cena.por_elemento[viga], cena.por_elemento[pilar] = solidos, do_pilar
+    cena.por_elemento[outra] = cena.por_elemento[outra][:-1]
     antes = cena.escondidos()
     pilar = sorted(por_tipo["Pilar"])[0]
     janela.vista.selecionar(frozenset({pilar, viga}))
@@ -234,3 +248,18 @@ def test_substituir_o_ifc_le_fora_da_linha_da_tela(janela, dois_ifc, tmp_path, m
     assert janela.substituir_ifc(dois_ifc[0], str(c))
     assert linhas and threading.main_thread() not in linhas
     assert not janela.substituir_ifc(dois_ifc[0], str(tmp_path / "nao-existe.ifc")) and janela.ultimo_erro_ifc
+
+
+def test_substituir_o_ifc_com_uma_peca_escolhida(janela, dois_ifc, tmp_path):
+    a = dois_ifc[0]
+    parede = IFC_PAREDE_MM.replace("ENDSEC;\nEND-ISO", "#19=IFCWALL('2hSrX7Lu5BqfQq2V0Tq1aX',$,'Parede 2',$,$,#11,#20,$,$);\n"
+                                   "#20=IFCPRODUCTDEFINITIONSHAPE($,$,(#16));\nENDSEC;\nEND-ISO")
+    duas, uma = tmp_path / "duas.ifc", tmp_path / "uma.ifc"
+    duas.write_text(parede, encoding="ascii")
+    uma.write_text(IFC_PAREDE_MM, encoding="ascii")
+    assert janela.substituir_ifc(a, str(duas)) and len(janela.camada_ifc.malhas[a]) == 2
+    janela.selecionar_ifc((a, 1))
+    gravados = []
+    janela.modelosIfcAlterados.connect(gravados.append)
+    assert janela.substituir_ifc(a, str(uma))
+    assert len(gravados) == 1 and janela.camada_ifc.destaque is None and janela.selecao_ifc is None

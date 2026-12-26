@@ -111,6 +111,8 @@ def test_sombra_desligada_e_ligada_no_painel_volta_igual(janela, monkeypatch):
     """26/12/2026: a caixa «Sombra no chão» punha a sombra das outras janelas, sem a folga do chão e com os marcadores de
     colisão."""
     import numpy as np
+    janela.sessao.hospedeiros = [h for h in janela.sessao.hospedeiros if getattr(h, "papel", "") != "fundacao"]
+    janela._carregar()
     r = janela.vista.renderer
     postas, original = [], r.definir_sombra
     monkeypatch.setattr(r, "definir_sombra", lambda c: (postas.append(list(c)), original(c))[1])

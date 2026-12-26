@@ -431,7 +431,8 @@ def _fila(v: Vista, valores, onde: float, pe: float, texto: str = "", acumuladas
     if apertadas:                                            # duas cotas curtas seguidas: só as acumuladas dizem onde é
         mv.corrente(f, _folgadas(sorted(pos), 3.5 * f.mm), onde, em_pe=v.em_pe, pes={}, oc=v.oc, medidas=pos)
         for q in pos:
-            f.prim(N_COTA, "Linha", [(pe, q), (onde, q)] if v.em_pe else [(q, pe), (q, onde)])
+            na_peca, fim = ((pe, q), (onde, q)) if v.em_pe else ((q, pe), (q, onde))
+            f.chamada_da_cota(na_peca, fim)
         f.juntar(COTA, desde)
     else:
         mv.corrente(f, list(pos), onde, em_pe=v.em_pe, pes={q: pe for q in pos}, oc=v.oc, medidas=pos)
@@ -681,13 +682,13 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict 
         n += 1
         mv.corrente(f, [X(u) for u in _unicos([u0, u1, *hs])], alto + n * FILA_MM * mm, pes={X(u): Y(w1) for u in _unicos([u0, u1, *hs])}, oc=oc)
     extremos = _unicos([caixa[0], *(perfil[:, 0].min(), perfil[:, 0].max()), caixa[2]])
-    mv.corrente(f, [X(u) for u in extremos], alto + (n + 1) * FILA_MM * mm, pes={X(u): alto + 0.8 * mm for u in extremos}, oc=oc)
+    mv.corrente(f, [X(u) for u in extremos], alto + (n + 1) * FILA_MM * mm, pes={X(u): alto for u in extremos}, oc=oc)
     n = 0
     if vs_:
         n += 1
         mv.corrente(f, [Y(w) for w in _unicos([w0, w1, *vs_])], esq - n * FILA_MM * mm, em_pe=True, pes={Y(w): X(u0) for w in _unicos([w0, w1, *vs_])}, oc=oc)
     extremos = _unicos([caixa[1], *(perfil[:, 1].min(), perfil[:, 1].max()), caixa[3]])
-    mv.corrente(f, [Y(w) for w in extremos], esq - (n + 1) * FILA_MM * mm, em_pe=True, pes={Y(w): esq - 0.8 * mm for w in extremos}, oc=oc)
+    mv.corrente(f, [Y(w) for w in extremos], esq - (n + 1) * FILA_MM * mm, em_pe=True, pes={Y(w): esq for w in extremos}, oc=oc)
     # as marcas das chapas do grupo
     ditas: dict[str, list] = {}
     for k, nome in zip(d.corpos, d.nomes):

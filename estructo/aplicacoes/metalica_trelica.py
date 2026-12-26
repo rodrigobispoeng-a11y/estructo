@@ -275,10 +275,10 @@ def cortes(f: _Folha, o, g: Solida, planos, x0: float, y: float) -> None:
                 mv.chamada_livre(f, oc, [o.f.chapas[c.dono.chapa]], f.p(ponta), nivel=N_CHAPA)
         X, Y = (lambda u: f.p((u, 0))[0]), (lambda w: f.p((0, w))[1])
         xs = _unicos([caixa[0], *(v for q in cortados[:1] for v in (min(p[0] for p in q), max(p[0] for p in q))), caixa[2]])
-        mv.corrente(f, [X(v) for v in xs], Y(caixa[3]) + 6.0 * mm, pes={X(v): Y(caixa[3]) + 0.8 * mm for v in xs}, medidas={X(v): v for v in xs})
+        mv.corrente(f, [X(v) for v in xs], Y(caixa[3]) + 6.0 * mm, pes={X(v): Y(caixa[3]) for v in xs}, medidas={X(v): v for v in xs})
         ys = sorted((min(p[1] for p in q), max(p[1] for p in q)) for q in cortados)
         if len(ys) == 2:                                     # como no projeto de exemplo: o vão entre os banzos e, por fora, o total
             for k_, (v0, v1) in enumerate(((ys[0][1], ys[1][0]), (ys[0][0], ys[1][1])), 1):
-                mv.corrente(f, [Y(v0), Y(v1)], X(caixa[0]) - 6.5 * k_ * mm, em_pe=True, pes={Y(v): X(caixa[0]) - 0.8 * mm for v in (v0, v1)}, medidas={Y(v0): v0, Y(v1): v1})
+                mv.corrente(f, [Y(v0), Y(v1)], X(caixa[0]) - 6.5 * k_ * mm, em_pe=True, pes={Y(v): X(caixa[0]) for v in (v0, v1)}, medidas={Y(v0): v0, Y(v1): v1})
         x0 = X(caixa[2]) + 16.0 * mm
         f.em(0.0, 0.0)

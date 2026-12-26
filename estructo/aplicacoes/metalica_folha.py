@@ -10,6 +10,7 @@ from estructo.aco.conjuntos_soldados import no_corte
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
+from estructo.desenho.cotas_metalica import comeco_da_chamada
 from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import perfis_metalicos as pf
@@ -142,6 +143,10 @@ class _Folha(sd._Folha):
                 self.texto(N_COTA, texto, (m[0] + lado[0] * fora, m[1] + lado[1] * fora), alinhar="centro",
                            angulo=math.pi / 2 if em_pe else 0.0)
         return saiu
+
+    def chamada_da_cota(self, peca, fim) -> None:
+        """A linha de chamada da cota, do ponto medido até `fim` (m da folha), sem encostar no desenho (MET.37)."""
+        self.prim(N_COTA, "Linha", [comeco_da_chamada(peca, fim, self.mm), tuple(fim)])
 
     def acumuladas(self, valores, y: float, afastamento: float, origem: float = 0.0) -> float:
         """As distâncias desde a ponta da peça, em pé, embaixo da linha. Devolve o fundo (m)."""

@@ -490,19 +490,19 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
     corrente(_unicos([*borda_x, *hx] if not livre else [chapa_x[0], *hx, chapa_x[-1]], 2.0), cima + 2 * passo)
     corrente(borda_x or [chapa_x[0], chapa_x[-1]], cima + 3 * passo)
     for v in hx:
-        f.prim(N_COTA, "Linha", [f.p((v, _mais_alto(b, v, 0))), f.p((v, (cima + 2 * passo) * m))])
+        f.chamada_da_cota(f.p((v, _mais_alto(b, v, 0))), f.p((v, (cima + 2 * passo) * m)))
     for v in borda_x:
-        f.prim(N_COTA, "Linha", [f.p((v, y1 + 1.0 * f.mm * m)), f.p((v, (cima + 3 * passo) * m))])
+        f.chamada_da_cota(f.p((v, y1)), f.p((v, (cima + 3 * passo) * m)))
     corrente(_unicos([*hy, *centros], 2.0), esq - passo, True)
     corrente(_unicos([*borda_y, *hy] if not livre else [chapa_y[0], *hy, chapa_y[-1]], 2.0), esq - 2 * passo, True)
     corrente(borda_y or [chapa_y[0], chapa_y[-1]], esq - 3 * passo, True)
     for v in hy:
-        f.prim(N_COTA, "Linha", [f.p((_mais_alto(b, v, 1), v)), f.p(((esq - 2 * passo) * m, v))])
+        f.chamada_da_cota(f.p((_mais_alto(b, v, 1), v)), f.p(((esq - 2 * passo) * m, v)))
     for v in borda_y:
-        f.prim(N_COTA, "Linha", [f.p((x0 - 1.0 * f.mm * m, v)), f.p(((esq - 3 * passo) * m, v))])
+        f.chamada_da_cota(f.p((x0, v)), f.p(((esq - 3 * passo) * m, v)))
     if not livre:                                           # do eixo do pilar às bordas do bloco
-        corrente(_unicos([x0, 0.0, x1], 2.0), y0 / m - 1.3 * passo, pe=y0 - 1.0 * f.mm * m)
-        corrente(_unicos([y0, *cy, y1], 2.0), x1 / m + 1.3 * passo, True, pe=x1 + 1.0 * f.mm * m)
+        corrente(_unicos([x0, 0.0, x1], 2.0), y0 / m - 1.3 * passo, pe=y0)
+        corrente(_unicos([y0, *cy, y1], 2.0), x1 / m + 1.3 * passo, True, pe=x1)
     # a chapa e o grout
     letra = _letra_da_vista(numero)
     if com_vista:
@@ -642,10 +642,10 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
     if not b.nominal:
         corrente([y0, y1], alto + 4.0 * passo)
     for v in hy:
-        f.prim(N_COTA, "Linha", [f.p((v, ponta + 1.0 * mmp)), (f.p((v, 0))[0], alto + 3.0 * passo)])
+        f.chamada_da_cota(f.p((v, ponta)), (f.p((v, 0))[0], alto + 3.0 * passo))
     for v in () if b.nominal else (y0, y1):
-        f.prim(N_COTA, "Linha", [f.p((v, 1.0 * mmp)), (f.p((v, 0))[0], alto + 4.0 * passo)])
-        f.prim(N_COTA, "Linha", [f.p((v, -b.altura - 1.0 * mmp)), (f.p((v, 0))[0], Y0 - b.altura / m - 1.3 * passo)])
+        f.chamada_da_cota(f.p((v, 0.0)), (f.p((v, 0))[0], alto + 4.0 * passo))
+        f.chamada_da_cota(f.p((v, -b.altura)), (f.p((v, 0))[0], Y0 - b.altura / m - 1.3 * passo))
     if not b.nominal:
         corrente(_unicos([y0, *cy, y1], 2.0), Y0 - b.altura / m - 1.3 * passo)
         for v in cy:
@@ -656,7 +656,7 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
     if zg > 1:
         _de_fora(f, zg, 0.0, min(esq - 1.4 * passo, X0 + (hy[0] if hy else 0.0) / m - 60.0 * f.mm), X0 + min(q[1] for g in fora for q in g[1]) / m, f"{_mm(zg)}", "GROUT")
     if not b.nominal:
-        corrente([-b.altura, 0.0], esq - 1.4 * passo, True, esq - 1.0 * f.mm)
+        corrente([-b.altura, 0.0], esq - 1.4 * passo, True, esq)
     # à direita: rosca, embutimento, total e o que falta até o fundo
     dire = max(X0 + y1 / m, X0 + (hy[-1] if hy else 0.0) / m + 50.0 * f.mm)
     fundo = _fundo(b)
@@ -670,10 +670,10 @@ def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo
             f.texto(N_COTA, w, (dire + 1.4 * passo + 1.8 * f.mm, Y0 + c / m), angulo=math.pi / 2)
         corrente([-b.altura, fundo, ponta] if not b.nominal else [fundo, ponta], dire + 2.5 * passo, True)
         ultimo = max(b.chumbadores, key=lambda c: c[0][0][1])
-        f.prim(N_COTA, "Linha", [f.p((ultimo[0][0][1] + ultimo[1], ponta)), (dire + 2.5 * passo, Y0 + ponta / m)])
-        f.prim(N_COTA, "Linha", [f.p((ultimo[0][0][1] + ultimo[1], fundo)), (dire + 2.5 * passo, Y0 + fundo / m)])
+        f.chamada_da_cota(f.p((ultimo[0][0][1] + ultimo[1], ponta)), (dire + 2.5 * passo, Y0 + ponta / m))
+        f.chamada_da_cota(f.p((ultimo[0][0][1] + ultimo[1], fundo)), (dire + 2.5 * passo, Y0 + fundo / m))
         if not b.nominal:
-            f.prim(N_COTA, "Linha", [(dire + 1.0 * f.mm, Y0 - b.altura / m), (dire + 2.5 * passo, Y0 - b.altura / m)])
+            f.chamada_da_cota((X0 + y1 / m, Y0 - b.altura / m), (dire + 2.5 * passo, Y0 - b.altura / m))
     nomes = {round(p.cota, 2): p.nome.upper() for p in o.edificio.pavimentos}
     nome = nomes.get(round(b.topo / 1000, 2), "TOPO DO BLOCO")
     mv.nivel_el(f, (dire + 3.4 * passo, Y0), b.topo, nome)
@@ -719,7 +719,7 @@ def _de_fora(f: _Folha, a: float, b: float, x: float, pe: float, numero: str, no
     f.prim(N_COTA, "Linha", [(x, yb - 1.0 * f.mm), (x, alto)])
     for y in (ya, yb):
         f.prim(N_COTA, "Linha", [(x - 0.8 * f.mm, y - 0.8 * f.mm), (x + 0.8 * f.mm, y + 0.8 * f.mm)])
-    f.prim(N_COTA, "Linha", [(x - 1.2 * f.mm, ya), (pe - 1.0 * f.mm, ya)])
+    f.chamada_da_cota((pe, ya), (x - 1.2 * f.mm, ya))
     f.texto(N_COTA, numero, (x - 1.5 * f.mm, ya + 9.0 * f.mm), angulo=math.pi / 2)
     f.texto(N_COTA, nome, (x + 1.8 * f.mm, ya + 9.0 * f.mm), angulo=math.pi / 2)
 

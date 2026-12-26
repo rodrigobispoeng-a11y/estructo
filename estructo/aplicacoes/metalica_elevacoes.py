@@ -277,7 +277,7 @@ def _locacao_das_escadas(f: _Folha, cena, pl: Plano, vigas, pilares, oc, zp: flo
         pe = f.p((0, z))[1]
         y = pe + 9.0 * f.mm
         xs = [round(f.p((v, 0))[0], 5) for v in valores]
-        mv.corrente(f, xs, y, pes=dict.fromkeys(xs, pe + 1.0 * f.mm), oc=oc)
+        mv.corrente(f, xs, y, pes=dict.fromkeys(xs, pe), oc=oc)
         for a, b, e in es:
             m = f.p(((a + b) / 2, 0))[0]
             texto = f"LOCAÇÃO ESCADA {cena.nome(e.marca)}"
@@ -343,7 +343,7 @@ def _niveis(f: _Folha, pl: Plano, edificio, u0: float, zp: float) -> None:
     y = {z: f.p((0, z - zp))[1] for z in (zp, *zs)}
     dentro, fora = x - 7.0 * f.mm, x - 14.0 * f.mm
     if len(zs) > 1:
-        mv.corrente(f, [y[zp], *(y[z] for z in zs)], dentro, True, {y[z]: x - 1.5 * f.mm for z in (zp, *zs)})
+        mv.corrente(f, [y[zp], *(y[z] for z in zs)], dentro, True, {y[z]: x for z in (zp, *zs)})
         mv.corrente(f, [y[zp], y[zs[-1]]], fora, True)
     else:
         fora = dentro
@@ -352,7 +352,7 @@ def _niveis(f: _Folha, pl: Plano, edificio, u0: float, zp: float) -> None:
         pav = min(edificio.pavimentos, key=lambda p: abs(1000 * p.cota - z), default=None)
         nome = pav.nome if pav is not None and (abs(1000 * pav.cota - z) < 700 or z == zp and z < 1000 * pav.cota) else ""
         mv.nivel_el(f, (fora - 3.0 * f.mm, y[z]), z, nome.upper(), -1.0)
-        f.prim(mv.N_COTA, "Linha", [(fora - 3.0 * f.mm, y[z]), (x - 1.0 * f.mm, y[z])])
+        f.chamada_da_cota((x, y[z]), (fora - 3.0 * f.mm, y[z]))
 
 
 def _cotas_de_cima(f: _Folha, cena, pl: Plano, zt: float, zp: float) -> float:
@@ -369,7 +369,7 @@ def _cotas_de_cima(f: _Folha, cena, pl: Plano, zt: float, zp: float) -> float:
         extras = _unicos([*soltos, *fora_do_eixo], 20.0)
         if extras:
             for g in _grupos(extras, es):
-                mv.corrente(f, [x(u) for u in g], alto, pes={x(u): y + 1.0 * f.mm for u in extras if u in g})
+                mv.corrente(f, [x(u) for u in g], alto, pes={x(u): y for u in extras if u in g})
             alto += 7.0 * f.mm
         if len(es) > 1:
             mv.corrente(f, [x(u) for u in es], alto)
@@ -385,7 +385,7 @@ def _cotas_de_cima(f: _Folha, cena, pl: Plano, zt: float, zp: float) -> float:
         return alto + 2 * r
     us = _unicos([*pil, *pl.prolongar], 20.0)
     if len(us) > 1:
-        mv.corrente(f, [x(u) for u in us], alto, pes={x(u): y + 1.0 * f.mm for u in us})
+        mv.corrente(f, [x(u) for u in us], alto, pes={x(u): y for u in us})
         alto += 7.0 * f.mm
         if len(us) > 2:
             mv.corrente(f, [x(us[0]), x(us[-1])], alto)

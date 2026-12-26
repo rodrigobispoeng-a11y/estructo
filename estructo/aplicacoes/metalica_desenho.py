@@ -473,7 +473,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     y = min(p[1] for q in contornos for p in q) - 4.3 * t if deitada else baixo - 5.0 * t        # abaixo das letras dos cortes
     if L > 1.0:
         mv.corrente(f, nos, y - 2.0 * t, pes=dict.fromkeys(nos, y))
-        mv.corrente(f, [0.0, L], y - 5.2 * t, pes=dict.fromkeys((0.0, L), y - 2.0 * t))
+        mv.corrente(f, [0.0, L], y - 5.2 * t, pes=dict.fromkeys((0.0, L), y))
         f.acumuladas([1000 * v for v in nos], 1000 * y, 7.4)
     else:
         f.cota((0.0, y), (L, y), (0.0, -1.0), 2.0 * t, 0.0, texto=_mm(1000 * L))

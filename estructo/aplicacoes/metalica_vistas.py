@@ -30,7 +30,7 @@ from estructo.aplicacoes.metalica_folha import (
 )
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
-from estructo.desenho.cotas_metalica import COTA, MARCA
+from estructo.desenho.cotas_metalica import COTA, MARCA, comeco_da_chamada
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
@@ -527,7 +527,8 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             f.prim(N_COTA, "Linha", [q(v, onde - 1.2 * f.mm), q(v, onde + 1.2 * f.mm)])
         else:
             s = 1.0 if onde > pe else -1.0
-            f.prim(N_COTA, "Linha", [q(v, pe), q(v, onde + s * 1.2 * f.mm)])
+            fim = q(v, onde + s * 1.2 * f.mm)
+            f.prim(N_COTA, "Linha", [comeco_da_chamada(q(v, pe), fim, f.mm), fim])
     vaos = []
     for x, y in pairwise(vs_):
         mm = abs(medidas[y] - medidas[x]) if medidas else 1000 * (y - x)

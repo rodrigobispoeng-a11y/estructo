@@ -538,11 +538,11 @@ def _cotas_dos_furos(f: _Folha, oc, bs, pecas, ref, x, y) -> None:
     juntas = [linhas[0]] + [b for a, b in zip(linhas, linhas[1:]) if b - a > 4.0]
     if len(juntas) > 1:
         onde = f.p(lo)[0] - 8.0 * f.mm
-        mv.corrente(f, [round(f.p((0, q))[1], 5) for q in juntas], onde, True, {round(f.p((0, q))[1], 5): f.p(lo)[0] - 1.0 * f.mm for q in juntas}, oc)
+        mv.corrente(f, [round(f.p((0, q))[1], 5) for q in juntas], onde, True, {round(f.p((0, q))[1], 5): f.p(lo)[0] for q in juntas}, oc)
     colunas = sorted({round(float((b.p - ref) @ x) / 2) * 2 for b in de_frente})
     if len(colunas) > 1:
         onde = f.p(lo)[1] - 8.0 * f.mm
-        mv.corrente(f, [round(f.p((q, 0))[0], 5) for q in colunas], onde, False, {round(f.p((q, 0))[0], 5): f.p(lo)[1] - 1.0 * f.mm for q in colunas}, oc)
+        mv.corrente(f, [round(f.p((q, 0))[0], 5) for q in colunas], onde, False, {round(f.p((q, 0))[0], 5): f.p(lo)[1] for q in colunas}, oc)
 
 
 # --- todas ------------------------------------------------------------------------------------------------------------------

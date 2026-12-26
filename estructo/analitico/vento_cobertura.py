@@ -94,8 +94,8 @@ class Cobertura:
 
     @property
     def h_b(self) -> float:
-        """A altura relativa. Fora do arco, b é a distância entre paredes, sem os beirais (cortes da Tabela 7)."""
-        if self.forma == vc.EM_ARCO or self.paredes is None:
+        """A altura relativa das Tabelas 6 a 8: b é a menor distância entre paredes, sem os beirais (cortes da Tabela 7)."""
+        if self.paredes is None:
             return self.h / self.b
         return self.h / min(self.paredes[1] - self.paredes[0], self.paredes[3] - self.paredes[2])
 
@@ -209,7 +209,7 @@ class Coeficientes:
             return ((-math.inf, math.inf, sum(k * ce for k, ce in zip(c.nas_partes(s, meia), ces))),)
         total = c.t1 - c.t0
         faixas = [((k + 1) * total / 4, ce) for k, ce in enumerate(vc.TABELA_16)]
-        plano = vc.longitudinal(vc.DUAS_AGUAS, 0.0, max(total, c.b), c.b, c.h) if c.abatido else ()
+        plano = vc.longitudinal(vc.DUAS_AGUAS, 0.0, max(total, c.b), c.b, c.h, c.h_b) if c.abatido else ()
         cortes = sorted({x for x, _ce in (*faixas, *plano) if x < total - 1e-6} | {0.0, total})
         partes = []
         for x0, x1 in zip(cortes, cortes[1:]):
@@ -543,7 +543,7 @@ def _ressalvas_do_arco(c: Cobertura) -> list[str]:
                      "não valem.")
     if c.abatido:
         saida.append(f"Vento na {c.nome}: arco mais abatido que 1/10 do vão, sem linha na tabela. Usada a maior sucção entre a linha de 1/10 e o telhado plano; "
-                     f"nas terças, telhas e fixações junto às bordas, cpe {_c(vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h / c.b))}.")
+                     f"nas terças, telhas e fixações junto às bordas, cpe {_c(vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h_b))}.")
     return saida
 
 
@@ -646,7 +646,7 @@ def _na_faixa(p: Pano, a: float, b: float) -> float:
 def _acrescimos_do_arco(c: Cobertura, p: Pano, coef: Coeficientes):
     """Tabela 17: as partes A1 e D1, nas duas extremidades do comprimento (D-3981). No arco abatido, também as bordas do telhado plano."""
     y = faixa_local(c) if c.abatido else 0.0
-    borda = vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h / c.b) if c.abatido else 0.0
+    borda = vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h_b) if c.abatido else 0.0
     no_beiral = min(1.0, _na_faixa(p, c.s0, c.s0 + y) + _na_faixa(p, c.s1 - y, c.s1))
     cortes = sorted({c.t0, c.t0 + y, c.t0 + c.ponta, c.t1 - c.ponta, c.t1 - y, c.t1})
     for f0, f1, ce in coef.faixas(p.s, _em_planta(p) / 2):
@@ -781,7 +781,7 @@ def quadro(edificio) -> list[tuple[str, list[tuple[str, str]]]]:
         if c.forma == vc.EM_ARCO:
             local = f"cpe {_c(vc.PONTA_DO_ARCO)} em {_n(c.ponta, 1)} m de cada extremidade, com vento oblíquo"
             if c.abatido:
-                local += f"; {_c(vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h / c.b))} na faixa de {_n(faixa_local(c), 1)} m junto às bordas"
+                local += f"; {_c(vc.cpe_medio(vc.DUAS_AGUAS, 0.0, c.h_b))} na faixa de {_n(faixa_local(c), 1)} m junto às bordas"
             saida.append((titulo, [*((" e ".join(angulos), texto) for texto, angulos in por_texto.items()), ("Só as terças", local)]))
             continue
         saida.append((titulo, [*((" e ".join(angulos), texto) for texto, angulos in por_texto.items()), ("Só as terças", _texto_local(c))]))

@@ -2759,12 +2759,16 @@ class _Gerador:
                 # células ANTES da primeira nervura da caixa («de entrada») não é capitel nas linhas dos centros que a
                 # atravessam quando a face do capitel corta a nervura de antes (P6: face 5,10 na nervura 4,958–5,118);
                 # quando a face corta a própria célula, ela é capitel (CT-D4, TQS V26: face 3,90 na célula 3,75–4,25)
+                # D-3941 (FOR0006MSE.GRE do EST-OP-LAJES-C50, TQS V26.8, P6 e P7): a face que entra na célula a menos da
+                # distância mínima dos nós (5 cm) da face da nervura de antes também a deixa fora do capitel (face 4,80
+                # na célula 4,752–5,201 e face 11,80 na célula 11,799–12,248; no CT-D4 a face entra 15 cm)
                 entrada = {}
+                dmin = self.p("grelha_distancia_contorno")
                 for d, (a, _b) in (("y", (min(xs), max(xs))), ("x", (min(ys), max(ys)))):
                     nerv_d = [t for t in linhas_c[d] if t not in centros_c[d]]
                     lead = [t for t in centros_c[d] if nerv_d and t < min(nerv_d)]
                     antes = min(lead) - e[d] / 2 if lead else None          # a nervura antes da célula de entrada
-                    entrada[d] = (min(nerv_d) - bw[d] / 2) if antes is not None and antes + bw[d] / 2 > a + 1e-9 \
+                    entrada[d] = (min(nerv_d) - bw[d] / 2) if antes is not None and antes + bw[d] / 2 > a - dmin + 1e-9 \
                         else None
                 caixas.append({"caixa": caixa, "linhas": linhas_c, "W": larguras, "centros": centros_c,
                                "entrada": entrada})
@@ -5375,7 +5379,12 @@ class _Gerador:
         e a laje da alma ia aos pilares vizinhos (P13 −9 tf, P7 e P14 +3 a +4 tf na grelha do tipo). A linha do meio que
         chegaria ao mesmo pilar, saindo de maciço (1 cm fora da face, fora de vazio), soma metade da largura do vazio
         (intereixo − alma) ao b do G11 da nervura de cada lado; sem vazios desenhados ou com o vazio encostado na face,
-        nada muda (D-1077)."""
+        nada muda (D-1077).
+        D-3940 (VI.11l): com a malha do TQS nas células (`grelha_nervurada_celulas_tqs`, padrão), a linha do meio já
+        existe onde o TQS a põe, e a soma sobra. EST-OP-LAJES-C50, Cobertura, P2: a nervura x = 8,062 é a única que
+        chega à face e a ligação do FOR0006MSE.GRE tem o b da alma (0,16), não 0,385."""
+        if self.p("grelha_nervurada_celulas_tqs") >= 0.5:
+            return largura
         o = self._laje_do_no(no)
         if o is None:
             return largura

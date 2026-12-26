@@ -1,6 +1,10 @@
 """VI.11l: a obra-padrão de lajes especiais em C50, a sonda do empuxo da escada e o que a ponte leva delas ao TQS."""
 from __future__ import annotations
 
+import importlib
+import sys
+from pathlib import Path
+
 import pytest
 
 from estructo.geometria import poligonos as pg
@@ -34,3 +38,14 @@ def test_sonda_da_escada_vai_inteira():
     dados = ida.pacote(proj.edificios[0], proj, escada_inteira=True)
     escadas = next(p for p in dados["plantas"] if p["nome"] == "Tipo")["escadas_ldf"]
     assert (len(escadas["lances"]), len(escadas["patamares"]), len(escadas["vigas"])) == (4, 4, 4)
+
+
+def test_planta_sem_laje_ganha_os_blocos_vazios():
+    """A sonda não tem laje de piso, e o TQS grava o LDF sem CAD/LAJES nem GRELHA; a escada entrava só na planta que tem os dois."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "tqs_ponte"))
+    escadas = importlib.import_module("escadas_no_tqs")
+    sem = "PROJETO 0\nGEOMETRIA\n$\nFIM\n$\nCAD/VIGAS\n$\nFIM\n"
+    com = escadas._com_blocos_de_laje(sem)
+    assert com.count("\nCAD/LAJES\n$\nFIM\n") == com.count("\nGRELHA\nFIM\n") == 1
+    assert com.index("CAD/LAJES") < com.index("CAD/VIGAS") < com.index("GRELHA")
+    assert escadas._com_blocos_de_laje(com) == com

@@ -162,7 +162,7 @@ class _Montagem:
         return self._fck_pilar.get(no, 0.0)
 
     def ligacao_g11(self, pilar_no: str, face: str, v: ct.Vinculo, chave, fator: float = 1.0,
-                    corda_unica: bool = False) -> bool:
+                    corda_unica: bool = False, rampa: float = 0.0) -> bool:
         """D-1972 (OBRA-9, Superior; superelemento FOR0004MSE.GRE e FOR0004MSEE3p01.RSX do TQS V22 em Modelo VI): o
         apoio G11 da barra de laje no pilar não vira elo rígido. O TQS leva a face por RIGID a d/2 dentro do pilar (o nó
         do meio da mola G11) e dali ao nó do pilar por uma barra P1 de 0,10 m PERPENDICULAR à barra de laje,
@@ -176,6 +176,7 @@ class _Montagem:
         P1 só, e a perpendicular é a da barra que chega pela face de coordenada MAIOR (a última que o TQS monta), qualquer
         que seja a face que ficou com a mola. O lado muda o braço até o nó do pilar. Medido numa corda em x; em y, por
         analogia (hipótese).
+        `rampa` (D-3943): dz por metro da barra inclinada (o lance da escada) para dentro do pilar; o trecho rígido segue a inclinação dela.
         No canto reentrante, com duas linhas rentes às faces (D-2232), a mola é a soma de duas, e cada uma tem a sua ligação (D-3875).
         Devolve False quando a mola do vínculo não tem a forma da G11 (fica o elo rígido)."""
         regra = v.mola_regra
@@ -203,7 +204,7 @@ class _Montagem:
         meio = ct.id_curto("N", "vi_g11_meio", chave, face)
         if meio not in self.nos:
             f = self.nos[face]
-            self.nos[meio] = replace(f, id=meio, x=xf[0] + rx, y=xf[1] + ry)
+            self.nos[meio] = replace(f, id=meio, x=xf[0] + rx, y=xf[1] + ry, z=ct.arred(xf[2] + rampa * r))
         self.elo(face, meio, v.origem[0], "vi_laje_pilar")
         comprimento = 0.10
         s = t[0] + t[1]                                 # malha a −45° (s ≈ 0): desempata pelo x

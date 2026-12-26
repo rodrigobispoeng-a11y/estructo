@@ -685,6 +685,20 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-3874: barras RIGID 2200 e 2881 do FOR0004MSE.GRE do EST-OP-ESCADA, TQS V26)",
                       ("escritório", "edifício"), _GLOBAL),
+    # D-3943 (VI.11l, 26/12/2026): o canto do lance sobre a viga e dentro do pilar é o nó do pilar, como no contorno do TQS
+    DefinicaoCriterio("portico_vi_escadas_canto_no_pilar",
+                      "Pórtico (Modelo VI): o canto do lance que cai na viga dentro de um pilar vai ao nó do pilar, e a linha da malha que "
+                      "chega ali apoia nele (1 sim, como o TQS; 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3943: contorno e barras do lance E21 no FOR0004MSE.GRE da EST-SONDA-ESCADA-R2, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
+    # D-3879 (VI.11l, 26/12/2026): no plano do lance a inércia é a inteira, com as transversais nos eixos dele, e o patamar tem a área do lance
+    DefinicaoCriterio("portico_vi_escadas_inercia_no_plano",
+                      "Pórtico (Modelo VI): lance de escada com a inércia no plano dele inteira, as barras transversais inclinadas com ele e "
+                      "o patamar com a área dividida, como o lance (1 sim, como o TQS; 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3879: seções 6 a 8 do FOR0004MSE.GRE da EST-SONDA-ESCADA-R2, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-3877 (VI.11k, 26/12/2026): a faixa na borda livre da escada, só na planta com laje nervurada ou treliçada
     DefinicaoCriterio("portico_vi_escadas_faixa_da_borda",
                       "Pórtico (Modelo VI): faixa de 1/20 da malha na borda livre dos lances e patamares (1 só na planta com laje nervurada ou "
@@ -2273,6 +2287,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_vi_escadas_divisor_axial": ("Análise", "Lajes"),
     "portico_vi_escadas_articuladas_na_viga": ("Análise", "Lajes"),
     "portico_vi_escadas_no_pilar": ("Análise", "Lajes"),
+    "portico_vi_escadas_canto_no_pilar": ("Análise", "Lajes"),
+    "portico_vi_escadas_inercia_no_plano": ("Análise", "Lajes"),
     "portico_vi_escadas_faixa_da_borda": ("Análise", "Lajes"),
     "portico_vi_mesa_do_lance": ("Análise", "Lajes", "Vigas"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),

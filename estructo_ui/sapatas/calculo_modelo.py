@@ -228,7 +228,9 @@ class JanelaSapataDoModelo(QWidget):
         self.resultado = processada.resultado
         self._mostrar(processada.resultado)
         if not processada.resultado.erro:
-            self.faixa_estado.definir(ATUALIZADO, "Resultado do último processamento do edifício.",
+            self.faixa_estado.definir(DESATUALIZADO if modelo_mudou else ATUALIZADO,
+                                      "Resultado do último processamento do edifício"
+                                      + (", anterior às mudanças no modelo." if modelo_mudou else "."),
                                       nao_atende=verificacao.ok is False)
 
     def _combinacoes(self) -> tuple[list, list]:
@@ -333,7 +335,7 @@ class JanelaSapataDoModelo(QWidget):
             reprovadas = sum(1 for ln in sk.linhas_do_resultado(r) if ln.atende is False)
             self.faixa_estado.definir(
                 ATUALIZADO, "Resultado das entradas atuais" + (f"; {reprovadas} verificação(ões) não atende(m)."
-                                                               if reprovadas else "."))
+                                                               if reprovadas else "."), nao_atende=bool(reprovadas))
             partes = []
             for eixo, rotulo in (("x", "barras em x"), ("y", "barras em y")):
                 arr, comb = r.armadura.get(eixo, (None, ""))

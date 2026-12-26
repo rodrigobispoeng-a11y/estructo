@@ -26,14 +26,26 @@ def _m(valor: float) -> str:
     return f"{valor:.2f}".replace(".", ",")
 
 
-def _campo(minimo: float, maximo: float, valor: float, sufixo: str = " m", passo: float = 0.05) -> QDoubleSpinBox:
-    campo = QDoubleSpinBox()
-    campo.setRange(minimo, maximo)
-    campo.setDecimals(2)
-    campo.setSingleStep(passo)
-    campo.setValue(valor)
-    campo.setSuffix(sufixo)
-    return campo
+class CampoMedida(QDoubleSpinBox):
+    """Campo de duas casas que devolve o valor inteiro com que abriu enquanto ninguém o muda: «Aplicar» sem mexer na
+    janela não arredonda o elemento lançado (altura de 62,5 cm, base centrada na resultante, espaçamento lido do TQS)."""
+
+    def __init__(self, minimo: float, maximo: float, valor: float, sufixo: str, passo: float) -> None:
+        super().__init__()
+        self.setDecimals(2)
+        self.setRange(min(minimo, valor), max(maximo, valor))
+        self.setSingleStep(passo)
+        self.setValue(valor)
+        self.setSuffix(sufixo)
+        self._inicial = (super().value(), float(valor))
+
+    def value(self) -> float:
+        mostrado = super().value()
+        return self._inicial[1] if mostrado == self._inicial[0] else mostrado
+
+
+def _campo(minimo: float, maximo: float, valor: float, sufixo: str = " m", passo: float = 0.05) -> CampoMedida:
+    return CampoMedida(minimo, maximo, valor, sufixo, passo)
 
 
 class PreviaSapata(QWidget):

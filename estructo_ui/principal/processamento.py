@@ -1378,6 +1378,7 @@ class ProcessamentoMixin:
         try:
             novo = montar_bloco(dialogo.valores(), e, pav.id, bloco.pilares, bloco.nome, crit, origem=bloco.origem,
                                 angulo=bloco.angulo, embutimento=bloco.embutimento)
+            novo.estacas = bl.manter_dados_das_estacas(novo.estacas, bloco.estacas)
             dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
                              arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
                              altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno,

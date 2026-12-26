@@ -367,6 +367,8 @@ class VisualizadorBloco(QWidget):
             self.botao_csfm.setEnabled(False)
             self.botao_csfm_3d.setEnabled(False)
             self._contexto_csfm = None
+            self.resultado = self.destaque = None        # o «Por quê?» não explica a barra do método anterior
+            self._atualizar_por_que()
             return
         self.atualizar()
 

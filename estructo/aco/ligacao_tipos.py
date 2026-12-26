@@ -421,11 +421,17 @@ def _viga_recortada(p: Parametros, x0: float, x1: float, xr: float) -> list[Peca
             Peca(f"{nome} alma", [np.array([x * X + z * Z for x, z in c])], s.tw, p.viga.aco, lm.PERFIL, nome)]
 
 
+def _ate_a_parte_reta(s: SecaoAco) -> float:
+    """m, da mesa à parte plana da alma: o raio do laminado ou, no perfil soldado, a perna mínima do filete da alma (NBR 8800:2024, 6.2.6.2.1), como na macro."""
+    return s.raio or lig.perna_minima(1000 * s.tw) / 1000
+
+
 def _altura_livre(p: Parametros) -> tuple[float, float]:
     """(z de baixo, z de cima), em m, em que a chapa ou a cantoneira cabe na alma da viga, na largura toda dela, e na do apoio."""
     (_, ts), (_, ti) = _mesas(p.viga.secao)
     fundo, topo = p.viga.cunha.no_trecho(0.0, p.largura_chapa / 1000)
-    baixo, cima = fundo + ti + p.viga.secao.raio, topo - ts - p.viga.secao.raio
+    raio = _ate_a_parte_reta(p.viga.secao)
+    baixo, cima = fundo + ti + raio, topo - ts - raio
     if p.apoio == VIGA:
         m, (b2, c2) = _meio_do_apoio(p), _reta(p.pilar.secao)
         baixo, cima = max(baixo, fundo + p.recorte_baixo / 1000, m + b2), min(cima, topo - p.recorte_cima / 1000, m + c2)
@@ -551,7 +557,7 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
 
 def _alma_na_emenda(p: Parametros, h: float, tf: float) -> tuple[float, float]:
     """mm: a faixa reta da alma que a tala encontra nos dois lados, com 200 mm para cada um."""
-    raio, perde = 1000 * p.viga.secao.raio, 200.0 * max(abs(p.viga.cunha.sobe_cima), abs(p.viga.cunha.sobe_baixo), abs(cunha_de_la(p).sobe_cima), abs(cunha_de_la(p).sobe_baixo))
+    raio, perde = 1000 * _ate_a_parte_reta(p.viga.secao), 200.0 * max(abs(p.viga.cunha.sobe_cima), abs(p.viga.cunha.sobe_baixo), abs(cunha_de_la(p).sobe_cima), abs(cunha_de_la(p).sobe_baixo))
     return tf + raio + perde - h / 2, h / 2 - tf - raio - perde
 
 
@@ -782,7 +788,7 @@ def _conferir_a_altura(p: Parametros) -> None:
         if p.tipo in SEM_ALTURA_VARIAVEL:
             raise LigacaoInvalida(f"«{TIPOS[p.tipo]}» ainda não aceita perfil de altura variável")
         if b is p.pilar and p.tipo in APOIOS_DO_TIPO and p.apoio == MESA:
-            raise LigacaoInvalida("a mesa do pilar de altura variável é inclinada: ligue a viga nela com o joelho de pórtico")
+            raise LigacaoInvalida("o pilar tem altura variável: ligue a viga na mesa dele com o joelho de pórtico")
         if b.comprimento <= 0:
             raise LigacaoInvalida(f"informe o comprimento da barra «{b.nome}»: dele sai a inclinação da mesa do perfil de altura variável")
         if abs(b.cone) > CONE_MAXIMO:

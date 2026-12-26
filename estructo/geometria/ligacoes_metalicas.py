@@ -250,6 +250,11 @@ class _Encontro:
         """mm: (baixo, cima) da viga de altura variável a `x` da face."""
         return -self.h / 2 + x * self.mesas[0], self.h / 2 + x * self.mesas[1]
 
+    @property
+    def segue(self) -> float:
+        """Quanto a linha dos furos da chapa simples sobe por metro: a barra; na altura variável, a mais nivelada entre as mesas e o meio da altura (D-3694)."""
+        return min((*self.mesas, sum(self.mesas) / 2), key=abs) if self.mesas else self.tan
+
     def perfil(self, x: float = 0.0) -> pf.Perfil:
         """O da viga, com a altura que ela tem a `x` da face, medida no esquadro dela."""
         if not self.mesas:
@@ -611,7 +616,7 @@ def _recortes_na_viga(e: _Encontro, p, w) -> tuple[float, float]:
     fundo = -meia
     if e.mesas:                                              # a mesa que se abre alcança mais longe no fim do recorte
         fim = _extensao(e.w, e, e.X)[1] + FOLGA_DO_RECORTE
-        fundo, topo = min(e.faces(x)[0] - x * e.tan for x in (0.0, fim)), max(e.faces(x)[1] - x * e.tan for x in (0.0, fim))
+        fundo, topo = min(e.faces(x)[0] for x in (0.0, fim)), max(e.faces(x)[1] for x in (0.0, fim))
     cima = _acima(topo - (z1 - tf) + FOLGA_DO_RECORTE) if topo > z1 - tf - FOLGA_DO_RECORTE and fundo < z1 else 0.0
     baixo = _acima(z0 + tf - fundo + FOLGA_DO_RECORTE) if fundo < z0 + tf + FOLGA_DO_RECORTE and topo > z0 else 0.0
     if e.mesas:
@@ -651,9 +656,10 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         largura = v["largura"] or xs[-1] + bh
         # linhas, na altura livre da alma
         kk = p.tf + _raio(e.q.nome)
-        alto, fundo = p.h / 2 - max(cima, kk), -p.h / 2 + max(baixo, kk)
-        if e.mesas:                                          # a mais apertada na largura da chapa, contada da reta da barra
-            alto, fundo = alto + min(0.0, largura * (e.mesas[1] - e.tan)), fundo + max(0.0, largura * (e.mesas[0] - e.tan))
+        meia = (e.h if e.mesas else p.h) / 2                 # na altura variável, medida na face, como na calculadora
+        alto, fundo = meia - max(cima, kk), -meia + max(baixo, kk)
+        if e.mesas:                                          # a mais apertada na largura da chapa, contada da linha dos furos
+            alto, fundo = alto + min(0.0, largura * (e.mesas[1] - e.segue)), fundo + max(0.0, largura * (e.mesas[0] - e.segue))
         borda = v["borda"] if v["borda"] is not None else _borda(d)
         padrao = lm.passos(v["passos"], 1)[0] if v["passos"] and ";" not in v["passos"] and "*" not in v["passos"] else 75.0
         altura = v["altura"]
@@ -676,9 +682,9 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         if altura > alto - fundo + 0.5:
             raise LigacaoInvalida(f"a chapa de {altura:.0f} mm não cabe na altura livre da alma, de {alto - fundo:.0f} mm")
         meio = min(max(0.0, fundo + altura / 2), alto - altura / 2)
-        f.auto["do_topo"] = p.h / 2 - meio - altura / 2
+        f.auto["do_topo"] = meia - meio - altura / 2
         if v["do_topo"] is not None:
-            meio = p.h / 2 - v["do_topo"] - altura / 2
+            meio = meia - v["do_topo"] - altura / 2
             if meio + altura / 2 > alto + 0.5 or meio - altura / 2 < fundo - 0.5:
                 raise LigacaoInvalida("nesta posição a chapa passa da parte reta da alma")
         zs = [meio + altura / 2 - borda - sum(vaos[:i]) for i in range(n)]
@@ -695,16 +701,14 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         lados = {lm.UM_LADO: (1,), lm.OUTRO_LADO: (-1,), lm.DOIS_LADOS: (1, -1)}[v["lado"]]
         if p.forma != "I":
             lados = tuple(-x for x in lados)
-        chapas, t = [], v["espessura"]
+        chapas, t, desce = [], v["espessura"], e.segue * (xs[0] + xs[-1]) / 2
         for i, lado in enumerate(lados):
             y = b + t / 2 if lado > 0 else a - t / 2
             nome = f"CH{s}" if not i else f"CHB{s}"
-            desce = e.tan * (xs[0] + xs[-1]) / 2
             f.chapa(nome, e.p(0.0, y, desce), e.X, e.Z, contorno, t, v["aco"])
             chapas.append((nome, y, lado))
         f.soldar(f"S{s}", apoio, [c[0] for c in chapas], v)
         y, lado = max((c[1] for c in chapas)) if len(chapas) > 1 else chapas[0][1], 1 if len(chapas) > 1 else chapas[0][2]
-        desce = e.tan * (xs[0] + xs[-1]) / 2
         f.parafusar(f"PF{s}", [e.p(x, y + lado * t / 2, z + desce) for x, z, _o in furos], -lado * e.Y, v)
         f.cortar(viga, *e.corte(recuo), -e.X)
         alta = pf.perfil(e.q.nome).h / 2                     # os níveis do recorte contam na maior altura do perfil; a mesa os leva à de cada seção
@@ -712,7 +716,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
             if tira and ate > recuo + 0.5:
                 f.recortes.append((viga, _t(e.no_eixo(recuo)), _t(e.no_eixo(ate)), v0 / 1000, v1 / 1000))
         if f.vista is None:
-            fim, h = largura + 60.0, p.h / 2
+            fim, h = largura + 60.0, meia
             perfil = [(recuo, -h + baixo), *([(ate, -h + baixo), (ate, -h)] if baixo else []), (fim, -h), (fim, h),
                       *([(ate, h), (ate, h - cima)] if cima else []), (recuo, h - cima)]
             f.vista = Vista(contorno, furos, [perfil, [(-40.0, -h - 30), (0.0, -h - 30), (0.0, h + 30), (-40.0, h + 30)]], "Chapa na alma, vista de lado")
@@ -780,6 +784,8 @@ def _emendas(obra: _Obra, v: dict, f: Feito) -> list[_Emenda]:
                 continue
             eixo = b.R[:, 0]
             pa, pb = (_meio_em(q, float(q.local(p)[0])) for q, p in ((a, pa), (b, pb)))
+            if float(np.linalg.norm(pb - pa)) > 0.10:         # as linhas lançadas podem se afastar mais, até a altura da peça; as pontas, não
+                continue
             if abs(abs(float(fora @ eixo)) - 1.0) > 2e-4 or float(np.linalg.norm(np.cross(pb - pa, a.R[:, 0]))) > 0.01 \
                     or abs(abs(float(a.R[:, 1] @ b.R[:, 1])) - 1.0) > 1e-3:
                 raise LigacaoInvalida("as duas peças da emenda não estão na mesma linha ou têm giros diferentes")

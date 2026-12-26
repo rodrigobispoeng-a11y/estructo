@@ -5,6 +5,7 @@ z = 5 m; o pilar P é W 610 × 174,0 (d 616, tw 14 mm).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -90,6 +91,32 @@ def test_na_alma_do_pilar_vai_ao_3d_igual_ao_calculado(tipo, nome, chave, posica
     furos = [q for q in g.e.parafusos_metalicos if q.id == m.criadas["PF"]][0].lugares
     alturas = sorted({round(float(q[2]), 4) for q in furos})
     assert alturas == pytest.approx(sorted({round(x.pontas[0].o[2] + z / 1000, 4) for _a, z in p.furos.posicoes}), abs=2e-4)
+
+
+@pytest.mark.parametrize("tipo, nome", [(lt.TOPO, "Chapa de topo"), (lt.CHAPA_SIMPLES, "Chapa simples")])
+@pytest.mark.parametrize("L", [2.0, 4.0])
+@pytest.mark.parametrize("sobe", [1, -1])
+@pytest.mark.parametrize("h0, h1", [(800, 400), (400, 800)])
+def test_linha_inclinada_com_a_mesa_em_nivel(tipo, nome, L, sobe, h0, h1):
+    """Lançada pelo meio da altura, com a ponta de lá mais alta ou mais baixa em metade da diferença de altura, a viga fica com uma mesa em nível. A chapa
+    e os furos ficam no meio da altura da face, sem subir com a linha. As alturas do nome ficam no esquadro da linha lançada, em cada ponta: daí saem as duas retas das mesas."""
+    g = obra(("VX", (0.0, Y, 5.0), (L, Y, 5.0 + sobe * (h0 - h1) / 2000), f"IV {h0}/{h1} × 200 × 8 × 12,5", "Meio"), giro="alma")
+    x = lugar(g, lgp.ALMA)
+    assert g.P.perfil == PILAR and x.medida(0).reta == (lt.CIMA if sobe > 0 else lt.BAIXO)
+    dz = sobe * (h0 - h1) / 2000
+    c, s = L / math.hypot(L, dz), dz / math.hypot(L, dz)
+    mesas = []
+    for k in (0.5, -0.5):
+        xa, za, xb, zb = -k * h0 / 1000 * s, 5.0 + k * h0 / 1000 * c, L - k * h1 / 1000 * s, 5.0 + dz + k * h1 / 1000 * c
+        mesas.append(za + (0.007 - xa) * (zb - za) / (xb - xa))              # na face da alma, a 7 mm do eixo do pilar
+    meio = sum(mesas) / 2
+    p = gd.ler(lj.nova(leitura(g), [x], tipo).entrada)
+    _y, m = no_3d(g, p, x)
+    c = faixa(cantos(chapa(g, m, "CH")))
+    assert c == pytest.approx(faixa(da_montagem(p, nome, x.pontas[0].o)), abs=2e-4)
+    if tipo == lt.CHAPA_SIMPLES:
+        assert sum(c) / 2 == pytest.approx(meio, abs=5e-4)
+        assert c[1] - c[0] == pytest.approx(p.altura_chapa / 1000, abs=1e-5)
 
 
 # --- a emenda -------------------------------------------------------------------------------------------------------------
@@ -247,3 +274,13 @@ def test_vigas_iguais_dos_dois_lados_da_alma_entram_na_mesma_conta():
     assert x.dois_detalhes and {round(lp.Medida.guardada(e["viga"]).altura) for e in (x.entrada, x.entrada["outra"])} == {800, 700}
     gd.montar(x.entrada)
     assert lj.reler(leitura(g), x).entrada == x.entrada
+
+
+@pytest.mark.parametrize("posicao", ["Meio", "Abaixo", "Acima"])
+def test_a_chapa_simples_sugerida_na_ponta_baixa_cabe_na_macro(posicao):
+    """A ponta de 400 mm tem 400 − 2 × (12,5 + 5) = 365 mm de alma plana: a chapa sugerida respeita o filete e vai ao 3D."""
+    g = obra(("VX", (0.0, Y, 5.0), (4.0, Y, 5.0), "IV 400/800 × 200 × 8 × 12,5", posicao), giro="alma")
+    x = lugar(g, lgp.ALMA)
+    p = gd.ler(lj.nova(leitura(g), [x], lt.CHAPA_SIMPLES).entrada)
+    assert p.altura_chapa <= 365.0
+    no_3d(g, p, x)

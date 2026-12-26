@@ -106,17 +106,17 @@ def test_tala_dobrada_se_recusa():
 
 
 def test_chapa_simples_na_alma_que_encolhe():
-    """Na ponta baixa do IV 200/800 de 4 m a altura cresce 0,15 por metro; na alta, cai 0,15. A chapa de largura L cabe até 100 − 12,5 = 87,5 mm do meio na ponta
-    baixa, e na alta até 400 − 12,5 − 150·L embaixo."""
+    """Na ponta baixa do IV 200/800 de 4 m a altura cresce 0,15 por metro; na alta, cai 0,15. O filete da alma de 8 mm tem 5 mm (NBR 8800:2024, Tabela 10).
+    A chapa de largura L cabe até 100 − 12,5 − 5 = 82,5 mm do meio na ponta baixa, e na alta até 400 − 12,5 − 5 − 150·L embaixo."""
     p = pronta(lt.CHAPA_SIMPLES, barra("IV 200/800 × 200 × 8 × 12,5", 1, 4.0))
-    livre = 0.3875 - 0.15 * p.largura_chapa / 1000
+    livre = 0.3825 - 0.15 * p.largura_chapa / 1000
     p.chapa_z, p.furos.posicoes = -(1000 * livre - p.altura_chapa / 2) + 0.5, [(x, z) for x, z in p.furos.posicoes]
     p.furos.posicoes = [(x, z + p.chapa_z) for x, z in p.furos.posicoes]
     lt.montar(p)
     with pytest.raises(lm.LigacaoInvalida, match="parte reta das almas"):
         lt.montar(replace(p, chapa_z=p.chapa_z - 1.0))
     baixa = pronta(lt.CHAPA_SIMPLES, barra("IV 200/800 × 200 × 8 × 12,5", 0, 4.0))
-    assert baixa.altura_chapa <= 175.0
+    assert baixa.altura_chapa <= 165.0
     lt.montar(baixa)
 
 

@@ -17,6 +17,7 @@ from test_vistas_de_trabalho_met20c import _galpao
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aplicacoes import exportar_cnc as ex
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
@@ -206,3 +207,28 @@ def test_a_viga_vai_ao_cnc_em_tres_chapas(tipo, valores):
     alma, mesa = {lgm.SIMPLES: (n["PF"], 0), lgm.TALAS: (n["PA"] // 2, n["PMC"] // 2)}.get(tipo, (0, 0))
     assert furos == {"ALMA": alma, "MESA1": mesa, "MESA2": mesa}
     assert alma > 0 or tipo not in (lgm.SIMPLES, lgm.TALAS)
+
+
+@pytest.mark.parametrize("d, junta", [(0.05, True), (0.3, False), (0.85, False)])
+def test_emenda_so_com_as_pontas_juntas(d, junta):
+    """As pontas se medem ao longo da viga: até 0,10 m é emenda; com vão maior a macro não estica as peças para fechá-lo."""
+    g = obra(("V1", (0.5, Y + 3, Z), (4.0, Y + 3, Z), "IV 800/600 × 200 × 8 × 12,5", "Meio"), ("V2", (4.0 + d, Y + 3, Z), (8.0, Y + 3, Z), "IV 600/400 × 200 × 8 × 12,5", "Meio"))
+    if junta:
+        x, = fazer(g, lgm.EMENDA_TOPO, g.V1, g.V2)
+        assert cantos(chapa(g, x, "CH"))[:, 0].mean() == pytest.approx(4.0 + d / 2, abs=0.02)
+    else:
+        with pytest.raises(lgm.LigacaoInvalida, match="não se encontram ponta com ponta"):
+            gl.gerar(g.e, lgm.LigacaoMetalica(tipo=lgm.EMENDA_TOPO, pecas=[g.V1.id, g.V2.id], parametros=lgm.padroes(lgm.EMENDA_TOPO)))
+
+
+@pytest.mark.parametrize("h0, h1, sobe", [(620, 1000, 1), (620, 1000, -1), (640, 1000, 1)])
+def test_recorte_com_a_linha_inclinada_guarda_a_folga(h0, h1, sobe):
+    """Viga de 2 m com uma mesa em nível e a linha do meio inclinada, na alma de um W 610 × 174,0 no mesmo nível. O recorte vai até 10 mm além da mesa do apoio
+    (x = 0,1725 m do eixo), onde a mesa que se abre passa mais longe; ali ainda sobram os 10 mm de folga da mesa do apoio, de 21,6 mm."""
+    dz, cone = sobe * (h1 - h0) / 2000, (h1 - h0) / 2000
+    g = obra(("VX", (0.0, Y, Z), (2.0, Y, Z + dz), f"IV {h0}/{h1} × 200 × 8 × 12,5", "Meio"), ("VA", (0.0, Y - 3, Z), (0.0, Y + 3, Z), PILAR, "Meio"))
+    x, = fazer(g, lgm.SIMPLES, g.VX, g.VA)
+    f = gl.gerar(g.e, x)
+    abre = h0 / 2000 + cone * 0.1725                        # m, da linha do apoio à mesa que se abre, no fim do recorte
+    tira = f.auto["recorte_cima" if sobe > 0 else "recorte_baixo"] / 1000
+    assert 0.308 - 0.0216 - (abre - tira) >= 0.010 - 1e-3

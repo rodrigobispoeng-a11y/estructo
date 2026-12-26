@@ -328,7 +328,7 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     elif not _de_i(apoio):
         motivo = f"{'viga de apoio' if no == lgp.VIGA else 'pilar'} {apoio}: a calculadora só tem apoio de perfil I ou H"
     elif no != lgp.VIGA and True in na_mesa and e.apoio is not None:
-        motivo = f"a mesa do pilar {apoio} é inclinada: ligue a viga nela com o joelho de pórtico"
+        motivo = f"o pilar {apoio} tem altura variável: ligue a viga na mesa dele com o joelho de pórtico"
     elif len(em_pe) > 1 or len(na_mesa) > 1 or max(niveis) - min(niveis) > 1000 * MESMO_NIVEL:
         motivo = "chega a lugares diferentes do mesmo apoio"
     elif no == lgp.VIGA and na_mesa == {True}:

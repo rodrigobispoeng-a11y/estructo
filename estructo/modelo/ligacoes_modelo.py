@@ -39,7 +39,9 @@ MESAS_E_ALMA, SO_MESAS, SO_ALMA = "Mesas e alma", "Só mesas", "Só alma"
 PARAFUSADA, SOLDADA = "Parafusada", "Soldada"
 JUSTA, RETANGULAR = "Acompanha as barras", "Retangular"
 NENHUM = "Nenhum"
-SEM_NERVURA, COM_NERVURA = "Sem nervura", "Com nervura"
+SEM_NERVURA, COM_NERVURA, NERVURA_CENTRAL = "Sem nervura", "Com nervura", "Nervura central"
+NERVURAS = (COM_NERVURA, NERVURA_CENTRAL)
+CHANFRO_DA_CENTRAL = 0.5                                    # do comprimento da nervura, a 45°, quando o usuário não diz outro (D-4070)
 NO_EIXO = 0.005                                             # m: a ponta está no eixo da terça
 EM_PE, DEITADA, NO_CANTO, NA_BISSETRIZ = "Em pé, na mesa do pilar", "Deitada, no topo do pilar", "Na diagonal do canto", "Na bissetriz das duas vigas"
 A_PRUMO = "Em pé"
@@ -255,18 +257,22 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     SUPORTE: (                                                              # MET.9m: as medidas vazias são as do cálculo do suporte (MET.9j)
         _chapa(6.3), _mm("largura", "Largura", None, 30.0, ajuda="Ao longo da terça."), _mm("altura", "Altura", None, 50.0),
         _mm("folga", "Folga entre a viga e a terça", 10.0, 0.0, 300.0), _ACO,
-        Parametro("nervura", "Nervura", SEM_NERVURA, opcoes=(SEM_NERVURA, COM_NERVURA), grupo="Nervura",
-                  ajuda="Uma no meio da chapa que recebe duas terças; na de uma terça só, uma de cada lado."),
-        _mm("t_nervura", "Espessura", 6.3, 1.0, 50.0, grupo="Nervura", se=(("nervura", (COM_NERVURA,)),)),
+        Parametro("nervura", "Nervura", SEM_NERVURA, opcoes=(SEM_NERVURA, NERVURA_CENTRAL, COM_NERVURA), grupo="Nervura",
+                  ajuda="Central: um enrijecedor no meio da chapa, com chanfro e uma coluna de parafusos de cada lado. Com nervura: no meio da chapa que recebe duas "
+                        "terças e, na de uma terça só, uma de cada lado."),
+        _mm("t_nervura", "Espessura", 6.3, 1.0, 50.0, grupo="Nervura", se=(("nervura", NERVURAS),)),
         _mm("c_nervura", "Comprimento", 60.0, 20.0, 500.0, grupo="Nervura", ajuda="Ao longo da viga, da face da chapa para trás.",
-            se=(("nervura", (COM_NERVURA,)),)),
-        _mm("chanfro_x", "Chanfro no alto, na horizontal", 0.0, 0.0, 500.0, grupo="Nervura", ajuda="No canto de cima, do lado de fora. Zero: sem chanfro.",
-            se=(("nervura", (COM_NERVURA,)),)),
+            se=(("nervura", NERVURAS),)),
+        _mm("chanfro_x", "Chanfro no alto, na horizontal", None, 0.0, 500.0, grupo="Nervura",
+            ajuda="No canto de cima, do lado de fora. Vazio: metade do comprimento na nervura central e nenhum nas outras. Zero: sem chanfro.",
+            se=(("nervura", NERVURAS),)),
         _mm("chanfro_y", "Chanfro no alto, na vertical", None, 0.0, 2000.0, grupo="Nervura", ajuda="Vazio: igual ao da horizontal.",
-            se=(("nervura", (COM_NERVURA,)),)),
+            se=(("nervura", NERVURAS),)),
         _mm("canto", "Chanfro no canto das soldas", 0.0, 0.0, 30.0, grupo="Nervura", ajuda="No pé, junto da chapa, para as soldas não se cruzarem.",
-            se=(("nervura", (COM_NERVURA,)),)),
-        _conta("quantidade", "Por terça, na alma", 2, 6), _mm("passo", "Entre furos", None, 20.0, grupo=FURACAO),
+            se=(("nervura", NERVURAS),)),
+        _conta("quantidade", "Por terça, na alma", 2, 6, ajuda="Com a nervura central e uma terça só, em cada coluna."), _mm("passo", "Entre furos", None, 20.0, grupo=FURACAO),
+        _mm("gabarito", "Entre as duas colunas", None, 20.0, 500.0, grupo=FURACAO, se=(("nervura", (NERVURA_CENTRAL,)),),
+            ajuda="Com a nervura central, na terça que passa sozinha pelo suporte."),
         _mm("borda", "Do furo à ponta da terça", 40.0, 10.0, 300.0, grupo=FURACAO),
         _conta("no_transpasse", "Em cada ponta do transpasse", 2, 6, ajuda="Na terça contínua, os que prendem um perfil ao outro."),
         Parametro("diametro", "Diâmetro", '1/2"', opcoes=DIAMETROS, grupo=PARAFUSOS_),
@@ -283,6 +289,20 @@ def na_parede(texto: str) -> str:
 
 
 PARAMETROS[SUPORTE_DA_LONGARINA] = tuple(replace(p, rotulo=na_parede(p.rotulo), ajuda=na_parede(p.ajuda)) for p in PARAMETROS[SUPORTE] if p.chave != "no_transpasse")
+
+
+def chanfros_da_nervura(parametros: dict) -> tuple[float, float, float]:
+    """mm: os do alto, na horizontal e na vertical, e o do canto das soldas do suporte de terça ou de longarina."""
+    v = {**padroes(SUPORTE), **parametros}
+    a, b = v["chanfro_x"], v["chanfro_y"]
+    if a is None:
+        a = CHANFRO_DA_CENTRAL * v["c_nervura"] if v["nervura"] == NERVURA_CENTRAL else 0.0
+    return a, a if b is None else b, v["canto"] or 0.0
+
+
+def chanfro_automatico(parametros: dict) -> bool:
+    """Se o chanfro do alto acompanha o comprimento da nervura central."""
+    return parametros.get("nervura") == NERVURA_CENTRAL and parametros.get("chanfro_x") is None and parametros.get("chanfro_y") is None
 
 
 def padroes(tipo: str) -> dict:
@@ -574,6 +594,7 @@ def ajustar_ligacoes(edificio, dif):
     if not getattr(edificio, "ligacoes_metalicas", None):
         return dif
     from estructo.modelo import comandos as cm
+    dif = _sem_as_da_macro(edificio, dif)
     do_comando = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados)}
     mudaram = {e.id for e in dif.alterados}
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
@@ -608,6 +629,19 @@ def ajustar_ligacoes(edificio, dif):
     if not any(extra):
         return dif
     return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra))
+
+
+def _sem_as_da_macro(edificio, dif):
+    """A barra que a macro refeita não tem mais leva a ligação dela, como em `comandos.apagar`: a chapa não fica solta no ar."""
+    from estructo.modelo import comandos as cm
+    da_macro = {i for e in dif.alterados if e.tipo == "ConjuntoMetalico" for i in e.antes.barras.values()}
+    sairam = da_macro.intersection(e.id for e in dif.apagados)
+    ja = {e.id for e in dif.apagados}
+    ids = [i for i in sem_as_pecas(edificio, sairam) if i not in ja] if sairam else []
+    if not ids:
+        return dif
+    fora = cm.apagar(_depois(edificio, dif), ids)
+    return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, fora.criados, fora.alterados, fora.apagados))
 
 
 def refazer(edificio, ids, descricao: str = "Refazer ligações"):

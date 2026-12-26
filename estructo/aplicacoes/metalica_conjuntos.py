@@ -615,6 +615,7 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float) -> tuple[floa
             if (r := (round(q[0]), round(q[1]))) not in feitos:
                 feitos.add(r)
                 furo(f, f.p(q), ø)
+                oc.caixa(*f.p((q[0] - ø / 2, q[1] - ø / 2)), *f.p((q[0] + ø / 2, q[1] + ø / 2)))
                 if any(dono is k for k in frente):
                     hs.append(q[0])
                     vs_.append(q[1])

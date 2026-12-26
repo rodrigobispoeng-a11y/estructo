@@ -59,20 +59,21 @@ def test_a_face_de_cada_perfil():
 
 
 def test_entra_na_verificacao_do_suporte():
-    """t = 0,5 kN a 210 mm da solda e p = 0: 0,105 kN·m contra 0,22836."""
+    """t = 0,5 kN a 210 mm da solda e p = 0: 0,105 kN·m contra 0,22836. Com p = 2 kN no meio da mesa, a 36 mm da alma do U, e a terça sem poder segurar a
+    chapa, mais 0,072 kN·m no plano dela, contra 0,106824 (D-3777)."""
     ponta = st.Ponta((secao("Ue 200 × 75 × 25 × 2,65"),), 0.0127, "ASTM A307", 2, 0.08)
     s = st.Suporte(aco("ASTM A36"), 0.0063, 0.075, 0.18)
     v = st.verificar(s, (ponta,), [[0.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, faces=(U75,))
     assert v[st.FACE].aproveitamento == pytest.approx(0.105 / 0.22836, rel=1e-3)
     com_p = st.verificar(s, (ponta,), [[2.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075, faces=(U75,))[st.FACE]
-    assert com_p.aproveitamento == pytest.approx((0.105 + 2.0 * 0.004475) / 0.22836 + 2.0 / 21.341, rel=1e-3)
+    assert com_p.aproveitamento == pytest.approx((0.105 + 2.0 * 0.004475) / 0.22836 + 2.0 / 21.341 + 0.072 / 0.106824, rel=1e-3)
     assert st.FACE not in st.verificar(s, (ponta,), [[0.0]], [[0.5]], [[0.0]], ["C1"], mesa=0.075)
 
 
 def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: float, p_kN: float, malha: float = 0.0125,
-             ponta: float | None = None) -> float:
-    """O fator de (M, P) no colapso, com 5 % de deformação plástica: 50 cm de perfil presos nas pontas, a chapa e as nervuras rígidas, e o alto da
-    chapa sem andar de lado nem girar no plano dela, como na terça. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura."""
+             ponta: float | None = None, no_plano: float = 0.0) -> float:
+    """O fator de (M, P) e do momento `no_plano` da chapa (kN·m) no colapso, com 5 % de deformação plástica: 50 cm de perfil presos nas pontas, a chapa e as nervuras rígidas, e o alto da
+    chapa sem andar de lado nem girar no plano dela, como na terça; com `no_plano`, solto. `ponta`: da chapa à ponta livre do perfil, para o lado da nervura."""
     trecho, alto, et = 0.5, 0.10, 200.0
     duro = mo.aco()
     duro.nome = "Rígido"
@@ -103,11 +104,13 @@ def _colapso(a: ms.Apoio, h: float, larg: float, nervuras, comp: float, m_kNm: f
                 presa((x0, y, z), (x1, y, z), mo.ENGASTE)
         for x in a.almas:
             presa((x, y, -h), (x, y, 0), mo.ENGASTE)
-    q = (0.0, m_kNm / alto / larg, -p_kN / larg)
+    def q(x):
+        return 0.0, m_kNm / alto / larg, -p_kN / larg - 12 * no_plano / larg ** 3 * x
     for x0, x1 in zip(na_chapa, na_chapa[1:]):
         p0, p1 = (x0, 0, alto), (x1, 0, alto)
-        presa(p0, p1, (True, False, False, False, True, True))
-        m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em(p0), m.ponto_em(p1), q, q))
+        if not no_plano:
+            presa(p0, p1, (True, False, False, False, True, True))
+        m.cargas_linha.append(mo.CargaLinha("Q", m.ponto_em(p0), m.ponto_em(p1), q(x0), q(x1)))
     return nl.calcular(m, "Q", {"Aço": pl.AcoPlastico(a.fy, et)}, ate=4.0, limite=0.05, precisao=0.005).fator
 
 

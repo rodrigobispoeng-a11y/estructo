@@ -117,6 +117,7 @@ class DetalheDoSuporte:
     folga: float                                     # m, da mesa da viga à terça
     lugares: tuple[tuple[str, tuple[str, ...]], ...]             # (viga ou banzo, a terça ou as duas) de cada chapa
     tipo: str = SUPORTE                              # a macro: a da terça ou a da longarina
+    central: bool = False                            # uma nervura no meio, também com uma terça só (D-4070)
 
 
 @dataclass(frozen=True)

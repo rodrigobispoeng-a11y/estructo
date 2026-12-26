@@ -1009,6 +1009,17 @@ def _nome_da_barra(conjunto: str, chave: str) -> str:
     return f"{conjunto}{'.' + r if r else ''}-{resto}"
 
 
+def _na_repeticao(c: ConjuntoMetalico, barras: dict[str, str]) -> dict[str, str]:
+    """As `barras` de antes com as chaves da quantidade de agora: a única passa a ser a primeira de várias, e a primeira, a única. Assim ela guarda os
+    ids, e as ligações, as folgas e os travamentos que apontam para eles."""
+    if all(p.chave != "quantidade" for p in PARAMETROS[c.tipo]):
+        return barras
+    varias = c.parametros.get("quantidade", 1) > 1
+    if varias == any("|" in k for k in barras):
+        return barras
+    return {f"1|{k}": i for k, i in barras.items()} if varias else {k[2:] if k.startswith("1|") else k: i for k, i in barras.items()}
+
+
 def _lugar(b) -> frozenset:
     return frozenset(tuple(round(c, 2) + 0.0 for c in p) for p in (b.inicio, b.fim))
 
@@ -1123,6 +1134,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
                                     if x.tipo == ABERTURA]
         do_edificio["grupos"] = [set(trocados.get(x.id, x).barras.values()) for x in edificio.conjuntos_metalicos if x.tipo == TERCAS]
         do_edificio["paredes"] = [trocados.get(x.id, x) for x in edificio.conjuntos_metalicos if x.tipo == FECHAMENTO]
+        c.barras = _na_repeticao(c, c.barras)
         feitas = gerar(c, agora.values(), **do_edificio)
         meus = set(c.barras.values())
         nomes = {b.nome for i, b in agora.items() if i not in meus}

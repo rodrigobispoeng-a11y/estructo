@@ -1485,6 +1485,10 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
         lado = 0.0 if len(tercas) == 1 else math.copysign(1.0, float((1 if t.ponta == 0 else -1) * (t.X @ X)))
         conta = st.Ponta(tuple(secao(q.nome) for q in t.perfis), d / 1000.0, v["classe"], v["quantidade"], (v["passo"] or 0.0) / 1000.0,
                          lado * (v["borda"] + ENTRE_AS_DUAS) / 1000.0, v["borda"] / 1000.0)
+        if v["nervura"] == lm.NERVURA_CENTRAL and len(tercas) == 1:
+            t_ = v["espessura"]
+            f.auto["gabarito"] = 1000 * st.colunas_automaticas(d / 1000.0, v["t_nervura"] / 1000.0, (v["perna"] or max(5.0, lg.perna_minima(t_))) / 1000.0)
+            conta = replace(conta, entre_colunas=(v["gabarito"] or f.auto["gabarito"]) / 1000.0)
         pontas.append((t, lado, _sobe(obra, t), conta))
     if len(tercas) == 2 and pontas[0][1] == pontas[1][1]:
         raise LigacaoInvalida(diz("as duas terças saem para o mesmo lado do suporte"))
@@ -1501,7 +1505,7 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
     furos = []
     for t, _lado, sobe, conta in pontas:
         alto = 1000 * float((t.O - O) @ Y) + sobe
-        furos += [(1000 * conta.x, alto + (k - (conta.parafusos - 1) / 2) * 1000 * conta.passo, furo) for k in range(conta.parafusos)]
+        furos += [(1000 * x, alto + (k - (conta.parafusos - 1) / 2) * 1000 * conta.passo, furo) for x in conta.colunas for k in range(conta.parafusos)]
     mesa, entre = _mesa_do_apoio(obra, apoio, w, Y, da_longarina)
     f.auto.update(passo=1000 * pontas[0][3].passo, largura=1000 * st.largura_automatica([c for *_r, c in pontas], mesa),
                   altura=_acima(max(y for _x, y, _d0 in furos) + max(fora) - pe - 1e-3))
@@ -1512,15 +1516,16 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
     if entre is not None:
         from estructo.aco import chapa_entre_mesas as em
         contorno = em.contorno(entre, largura, pe, pe + altura)
-        if v["nervura"] == lm.COM_NERVURA:
+        if v["nervura"] in lm.NERVURAS:
             raise LigacaoInvalida(f"{obra.nome(apoio)} está de lado para a parede, e a nervura não tem onde se apoiar: use a chapa mais grossa")
     f.chapa("CH", meio, X, Y, contorno, t_, v["aco"])
     f.soldar("S", apoio, ["CH"], {**v, "perna": v["perna"] or f.auto["perna"]})
     if not w.s0 - 1e-3 <= w.local(meio + pe / 1000.0 * Y)[0] <= w.s1 + 1e-3:
         f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)}: prolongue-a ou vire a alma da {'longarina' if da_longarina else 'terça'} para o outro lado.")
     nervuras = []
-    if v["nervura"] == lm.COM_NERVURA:
-        nervuras = _nervuras(obra, v, f, w, O + (face + t_) / 1000.0 * N, (X, Y, N), largura, altura, pe + altura, furos, len(tercas) == 1)
+    if v["nervura"] in lm.NERVURAS:
+        nervuras = _nervuras(obra, v, f, w, O + (face + t_) / 1000.0 * N, (X, Y, N), largura, altura, pe + altura, furos,
+                             len(tercas) == 1 and v["nervura"] == lm.COM_NERVURA)
     for x in (-largura / 2, largura / 2):
         na_borda = _topo_do_apoio(w, meio + x / 1000.0 * X, Y)
         if na_borda is None or abs(na_borda - pe) > 3.0:
@@ -1534,13 +1539,16 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
 
         def na_alma(x, zs, t=t, sobe=sobe):
             return [t.O + (t.dentro * N + x * t.X + (sobe + z) * Y) / 1000.0 for z in zs]
-        x = 1000 * conta.x * float(np.sign(X @ t.X)) - 1000 * float((t.O - O) @ t.X)
-        f.parafusar(f"PF{s}", na_alma(x, [y - 1000 * float((t.O - O) @ Y) - sobe for x0, y, _d0 in furos if abs(x0 - 1000 * conta.x) < 1e-6]), N, v)
+        lugares = []
+        for c in conta.colunas:
+            x = 1000 * c * float(np.sign(X @ t.X)) - 1000 * float((t.O - O) @ t.X)
+            lugares += na_alma(x, [y - 1000 * float((t.O - O) @ Y) - sobe for x0, y, _d0 in furos if abs(x0 - 1000 * c) < 1e-6])
+        f.parafusar(f"PF{s}", lugares, N, v)
         if sobe or da_longarina:                                # a longarina já está no lugar: o zero diz que a ponta dela está pronta
             f.desvios.append((t.ident, lm.INTEIRA, _t(sobe / 1000.0 * Y)))
         if t.ponta is not None:                                 # acaba na distância do furo à ponta ou, com a vizinha, junto dela
             passa = (t.s + t.barra.ponta_inicio if t.ponta == 0 else t.barra.comprimento - t.s + t.barra.ponta_fim) * 1000
-            ate = v["borda"] if len(pontas) == 1 else -ENTRE_AS_DUAS
+            ate = v["borda"] + 500 * conta.entre_colunas if len(pontas) == 1 else -ENTRE_AS_DUAS
             avanca = ate - passa if len(pontas) == 2 else max(0.0, ate - passa)
             f.desvios.append((t.ident, t.ponta, _t(avanca / 1000.0 * (t.X if t.ponta else -t.X))))
         if "no_transpasse" in v and len(t.perfis) > 1 and (quem := next((c for c in t.barra.transpasses if abs(c[0] - t.s) < NA_PONTA), None)):
@@ -1559,7 +1567,7 @@ SOBRA_DO_CHANFRO = 10.0          # mm que ficam retos em cada lado da nervura
 
 
 def _nervuras(obra: _Obra, v: dict, f: Feito, w, atras, eixos, largura: float, altura: float, topo: float, furos, duas: bool) -> list:
-    """Do lado oposto ao da terça, da mesa ao alto da chapa: uma no meio, entre as duas terças, ou uma de cada lado dos parafusos (D-3327). `atras`: o ponto
+    """Do lado oposto ao da terça, da mesa ao alto da chapa: uma no meio, entre as duas terças ou as duas colunas de parafusos (D-4070), ou uma de cada lado deles (D-3327). `atras`: o ponto
     do eixo na face de trás da chapa; o pé acompanha a mesa, que na cumeeira desce. Devolve o contorno de cada uma na vista da chapa, em mm."""
     from estructo.aco import suporte_terca as st
     X, Y, N = eixos
@@ -1569,8 +1577,8 @@ def _nervuras(obra: _Obra, v: dict, f: Feito, w, atras, eixos, largura: float, a
     porca = t / 2 + (v["perna"] or f.auto["perna"]) + _d(v)[0]
     if duas and fora <= 0 or any(abs(abs(x) - fora) < porca - 1e-3 for x, _y, _d0 in furos):
         raise LigacaoInvalida("a nervura não deixa lugar para a porca: alargue a chapa ou tire a nervura")
-    f.auto["chanfro_y"] = cx = v["chanfro_x"]
-    cy, canto = cx if v["chanfro_y"] is None else v["chanfro_y"], v["canto"]
+    cx, cy, canto = lm.chanfros_da_nervura(v)
+    f.auto.update(chanfro_x=lm.chanfros_da_nervura({**v, "chanfro_x": None})[0], chanfro_y=cx)
     if (cx > 0) != (cy > 0):
         raise LigacaoInvalida("o chanfro no alto da nervura pede as duas medidas")
     chaves = []

@@ -65,7 +65,7 @@ def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
                         opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in (ba.FAMILIAS if em_barra else ba.DE_VIGA_E_PILAR)))),
             Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
                         opcoes=tuple((n, n) for f in familias for n in (dict.fromkeys(x for x in nomes if ba.familia_de(x) == f) if f in ba.COM_MEDIDAS
-                                                                        else ba.da_familia(f)))),
+                                                                        else ba.da_familia(f, *(x for x in nomes if ba.familia_de(x) == f))))),
             *(_medidas_do_perfil() if nomes and all(ba.familia_de(n) in ba.COM_MEDIDAS for n in nomes) else ()),
             Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))
 
@@ -2436,9 +2436,9 @@ def _conjunto_da_peca(edificio, ident: str) -> str:
 
 def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
     from estructo.aco.fabricacao import CHAPAS_COMERCIAIS
-    from estructo.aco.materiais import ACOS
+    from estructo.aco.materiais import acos
     from estructo.modelo.pecas_soldadas import PEDACO_MAXIMO, POSICOES
-    aco = Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in ACOS), *(o.obj.aco for o in objetos)))))
+    aco = Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in acos()), *(o.obj.aco for o in objetos)))))
     fabricacao = (Propriedade("classe", "Classe", "Fabricação", CALCULADO, calcular=lambda o: o.get("classe")),
                   Propriedade("conjunto", "Conjunto", "Fabricação", CALCULADO, calcular=lambda o: o.get("conjunto")))
     if all(o.obj.perfil for o in objetos):                   # MET.28d

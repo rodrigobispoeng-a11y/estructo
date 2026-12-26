@@ -19,9 +19,19 @@ def _g(v: float) -> str:
     return f"{round(v, 2):g}"
 
 
+def _altura_e_largura(p) -> tuple[float, float]:
+    """No Tekla a altura da cantoneira vai ao longo da aba deitada daqui (`enviar.altura_no_tekla`)."""
+    return (p.b, p.h) if p.forma == "L" else (p.h, p.b)
+
+
+def _mesmo_nome(p, nome: str) -> bool:
+    """O nome da cantoneira de abas desiguais não diz qual aba está em pé: ela só casa pelas medidas."""
+    return _chave(p.nome) == _chave(nome) and (p.forma != "L" or p.h == p.b)
+
+
 def parametrico(p) -> str:
     """O nome que o Tekla monta pelas medidas, em mm."""
-    h, b, tw, tf = map(_g, (p.h, p.b, p.tw, p.tf))
+    h, b, tw, tf = map(_g, (*_altura_e_largura(p), p.tw, p.tf))
     return {"I": f"HI{h}-{tw}-{tf}*{b}", "L": f"L{h}*{b}*{tw}", "U": f"U{h}*{b}*{tw}", "Ue": f"CC{h}-{tw}-{_g(p.enrijecedor)}-{b}",
             "TR": f"P{h}*{b}*{tw}", "TC": f"PD{h}*{tw}"}[p.forma]
 
@@ -39,7 +49,7 @@ def _numeros(nome: str) -> tuple:
 def _diferenca(p, medidas: dict) -> float | None:
     """0 = igual; None = outro perfil. A medida que o catálogo do Tekla não informa não decide."""
     total, vistas = 0.0, 0
-    for alvo, chave, tol in zip((p.h, p.b, p.tw, p.tf), MEDIDAS, (TOL_MEDIDA, TOL_MEDIDA, TOL_CHAPA, TOL_CHAPA)):
+    for alvo, chave, tol in zip((*_altura_e_largura(p), p.tw, p.tf), MEDIDAS, (TOL_MEDIDA, TOL_MEDIDA, TOL_CHAPA, TOL_CHAPA)):
         v = float(medidas.get(chave) or 0.0)
         if v <= 0.0:
             continue
@@ -55,7 +65,7 @@ def nome_no_tekla(nome: str, catalogo: dict | None) -> str:
     p = pm.perfil(nome)
     melhor = None
     for q in (catalogo or {}).get("perfis", ()):
-        if _chave(q["nome"]) == _chave(nome):
+        if _mesmo_nome(p, q["nome"]):
             return q["nome"]
         if p.forma not in ("I", "U"):
             continue                                      # cantoneira e tubos: o paramétrico é a própria seção
@@ -89,7 +99,7 @@ def perfil_do_estructo(peca: dict, item: dict | None = None) -> tuple[str, bool]
         return "", False
     nome = peca.get("perfil") or ""
     for p in candidatos:
-        if _chave(p.nome) == _chave(nome) or parametrico(p) == nome:
+        if _mesmo_nome(p, nome) or parametrico(p) == nome:
             return p.nome, True
     do_catalogo = {k.lower(): v for k, v in (item or {}).get("medidas", {}).items()}
     h, b, tw, tf = (float(do_catalogo.get(k) or peca.get(k) or 0.0) for k in MEDIDAS)
@@ -112,7 +122,11 @@ def perfil_do_estructo(peca: dict, item: dict | None = None) -> tuple[str, bool]
     iguais = [(d, p.nome) for p in candidatos if (d := _diferenca(p, medidas)) is not None]
     if iguais:
         return min(iguais)[1], True
-    perto = min(candidatos, key=lambda p: (abs(p.h - h) / h + abs(p.b - b) / b + 0.5 * abs(p.tw - tw) / tw + 0.5 * abs(p.tf - tf) / tf, p.nome))
+    def fora(p) -> float:
+        """Quanto a altura e a largura se afastam; na cantoneira, com as abas trocadas também serve."""
+        x, y = _altura_e_largura(p)
+        return min(abs(c - h) / h + abs(d - b) / b for c, d in ((x, y), (y, x))[:2 if forma == "L" else 1])
+    perto = min(candidatos, key=lambda p: (fora(p) + 0.5 * abs(p.tw - tw) / tw + 0.5 * abs(p.tf - tf) / tf, p.nome))
     return perto.nome, False
 
 

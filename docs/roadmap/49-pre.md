@@ -15,6 +15,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [ ] PRE.2 Edifício de referência no TQS (EST-PRE-01: 3 pisos, 4 etapas, consolos, uma viga com dente Gerber, laje alveolar, cálices): confirmar que a
   licença abre o PREO, processar e guardar em `privado/` as listagens de cada etapa. Precisa do notebook. Pronto com o inventário
   dos arquivos e das palavras do LDF
+  _25/12/2026: a licença do escritório não tem o módulo de pré-moldados, e o edifício não pode ser processado. Os valores de fábrica foram lidos no arquivo de
+  critérios e adotados (D-2974)._
 
 **B. Lançar e analisar a estrutura pronta**
 
@@ -60,10 +62,16 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   - [x] PRE.6h «Mover face» e «Ajustar face» pela face do trecho clicado, com largura ou excentricidade própria
     Feito em 24/12/2026: D-2927
   - [x] PRE.6i Excentricidade do trecho na ida e na volta da ponte com o TQS (conferida na rodada EST-EXC, 24/12/2026, D-2927)
+  - [x] PRE.6j Critério «viga solidarizada apoia no consolo», desligado como no TQS: nas cargas depois da solidarização, o vão vai até o pilar (D-2835 e D-2974). Feito em 25/12/2026: D-2975
 - [ ] PRE.7 Estabilidade: rigidez de vigas e pilares da NBR 9062, γz e P-Δ com as ligações, deslocamento no topo; aviso quando a
   estabilidade depende só dos pilares engastados na base
-- [ ] PRE.8 Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios
-  e verificação pela tabela do fabricante (vão × sobrecarga). Sem tabela cadastrada: «NÃO VERIFICADO»
+- [x] PRE.8a Laje alveolar: distribuir painéis no contorno (largura, apoio, recorte, faixa de ajuste), capa, carga só para os apoios,
+  planta, 3D, IFC, relatório e desenho de cada posição. Sai «NÃO VERIFICADO» (D-3080 a D-3082)
+- [x] PRE.8b Laje alveolar: verificação pela tabela do fabricante (vão × sobrecarga), importada pelo usuário (D-3083)
+- [x] PRE.8c Laje alveolar pela NBR 14861:2022: repartição transversal, apoio mínimo e combinação (D-3085, D-3086)
+- [x] PRE.8d Laje alveolar: painel até o eixo da viga ou passando direto, e ajustes à mão nos encontros (D-3084)
+- [x] PRE.8e Laje treliçada no edifício pré-moldado: fck e cobrimento da peça no cálculo, vigotas no relatório de peças, lado sem viga, e
+  saque, içamento, montagem e escoramento com planta própria (D-3310 a D-3312)
 
 **C. Etapas construtivas**
 
@@ -84,6 +92,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
     Feito em 24/12/2026: D-2929; a final por fases toma o lugar da flecha da grelha na Central, nos relatórios e na memória
   - [x] PRE.11d Posição das alças: a que iguala os momentos ou a digitada, e a conferência do tombamento lateral
     Feito em 24/12/2026: D-2970; 20 % continua o padrão, e o tombamento é conferido pelo método de Mast, com aviso
+  - [x] PRE.11e Junta com a capa: conferir as condições do 6.3.5 antes de dispensar armadura (contra a segurança)
+    Feito em 25/12/2026: D-3347; junta estreita ou com engaste leva 0,2 %, e a larga leva o cortante todo no estribo
 - [ ] PRE.12 Extremidade e dente Gerber: biela, tirante, suspensão, costura e estribos, também como calculadora isolada
 - [x] PRE.13 Pilar: peça inteira com armadura única, saque e transporte nas alças, levantamento pelo furo, pior caso entre lances e
   etapas, momento do consolo e estribos junto de consolo e embutimento
@@ -91,6 +101,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.13b Pilar: bainha da armadura da capa na fôrma, cintamento do topo e armadura da face × tirante do consolo
   Feito em 25/12/2026: D-2977 a D-2979; bainha corrugada grauteada
 - [x] PRE.13c Pino dos consolos (o desenho saiu com a PRE.13, D-2972): cálculo, barra na armadura do consolo e furo na viga
+- [x] PRE.13g Pilar: tensão na almofada da viga que assenta no topo
+  Feito em 26/12/2026: D-3626
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como
   calculadora
 - [ ] PRE.14b Cálice no modelo 3D e no IFC, concreto e fôrma dele nos quantitativos e contorno na planta de fundações
@@ -125,4 +137,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [ ] PRE.22 Laje alveolar por cálculo próprio: flexão, cortante sem estribo, fendilhamento, tensões e flecha
 - [ ] PRE.23 Complementos, um de cada vez, a pedido: painel de fachada, laje π, escada pré-moldada, alça e inserto com cálculo, água
   pluvial no pilar, tirantes contra colapso progressivo (a NBR 9062 não os exige)
+- [x] PRE.23a Laje π (duplo T) em concreto armado, sem protensão
+  - [x] PRE.23a1 Cálculo do painel: saque, içamento, montagem sem escora, uso final com a capa, mesa, pontas e flecha (D-3340 a D-3343)
+  - [x] PRE.23a2 Lançamento no contorno, corte nas bordas, grelha, 3D, relatório de peças e memória (D-3344 e D-3345)
+  - [x] PRE.23a3 Desenho da peça (fôrma, armadura e tabela de ferros) e planta de montagem (D-3346)
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

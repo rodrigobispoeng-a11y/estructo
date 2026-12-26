@@ -136,11 +136,11 @@ def test_corte_segue_escolhido_no_redesenho_e_fica_fora_do_mover(qtbot):
     planta.redesenhar()
     assert corte.id in planta.selecao and len(planta.grips_corte) == 3
     # só o corte: Mover e Copiar não começam; no menu só Apagar, Ir para o Corte (18h25), Mostrar no 3D
-    # e Layers (IU.LM1: o corte tem o layer «Cortes»)
+    # Layers (IU.LM1: o corte tem o layer «Cortes») e Grupos (MET.22g: o corte também entra em grupo)
     assert not janela.mover_selecao() and not janela.copiar_selecao()
     menu = janela.menu_da_planta(planta, corte.id)
     ligados = {a.text().split("\t")[0] for a in menu.actions() if a.isEnabled() and a.text()}
-    assert ligados == {"Apagar", "Ir para o Corte", "Layers", "Mostrar no 3D"}
+    assert ligados == {"Apagar", "Grupos", "Ir para o Corte", "Layers", "Mostrar no 3D"}
     # viga e corte juntos: o Mover leva a viga e deixa o corte
     viga = tipo.vigas[0]
     janela._selecionar_do_3d(frozenset({corte.id, viga.id}))

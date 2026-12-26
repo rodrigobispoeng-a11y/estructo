@@ -665,7 +665,11 @@ def test_trocar_o_aco_nos_criterios_desatualiza(g):
 def test_viga_dos_dois_lados_do_pilar(g):
     lida = leitura(g)
     ponta, meio = (next(q for q in lida.lugares if q.pecas == (g.e.pavimentos[1].vigas[0].id, g.e.pilares[k].id)) for k in (0, 1))
-    assert not lj.dos_dois_lados(lida, lj.nova(lida, [ponta])) and lj.dos_dois_lados(lida, lj.nova(lida, [ponta, meio]))
+    so_um, dois = lj.nova(lida, [ponta]), lj.nova(lida, [meio])
+    assert "outra" not in so_um.entrada and set(gd.casos_da_outra(dois.entrada)) == set(dois.entrada["casos"])
+    assert not lj.falta_o_outro_lado(lida, so_um) and not lj.falta_o_outro_lado(lida, dois)
+    del dois.entrada["outra"]
+    assert lj.falta_o_outro_lado(lida, dois)
 
 
 def test_parecidos_de_uma_ligacao_so(g):
@@ -700,3 +704,18 @@ def test_calcular_guarda_o_resumo(g):
     y = lj.calcular(x)
     assert y.resultado["ok"] and 0 < y.resultado["aproveitamento"] < 1 and y.resultado["caso"] == "ELU 1"
     assert y.resultado["assinatura"] == lgp.assinatura(x.entrada) and not x.resultado
+
+
+def test_ligacao_na_alma_do_pilar_nao_vai_ao_3d():
+    with pytest.raises(il.NaoVaiAo3D, match="alma do pilar"):
+        il.parametros(entrada(lt.TOPO, apoio=lt.ALMA))
+
+
+def test_chapa_simples_fora_do_meio_da_viga():
+    """Viga de 310 mm e chapa de 180: no meio ela começa a 155 − 90 = 65 mm do topo; 20 mm mais alta, a 45, com os furos à mesma distância da borda."""
+    from dataclasses import replace
+    p = entrada(lt.CHAPA_SIMPLES, altura_chapa=180.0)
+    p.furos.posicoes = [(45.0, z) for z in (-60.0, 0.0, 60.0)]
+    v = il.parametros(p)
+    alta = il.parametros(replace(p, chapa_z=20.0, furos=replace(p.furos, posicoes=[(x, z + 20) for x, z in p.furos.posicoes])))
+    assert (v["do_topo"], v["borda"]) == (65.0, 30.0) and (alta["do_topo"], alta["borda"]) == (45.0, 30.0)

@@ -20,7 +20,13 @@ from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import DESATUALIZADO
 
 DO_PROJETO = "Vem dos nós desta ligação: mude no modelador"
+DAS_DUAS = "As vigas opostas têm o mesmo detalhe: o que muda de um lado para o outro são os esforços, sempre os da mesma combinação"
+SO_UMA = "Nenhum nó desta ligação tem viga igual, no mesmo nível, do outro lado do pilar"
 ESFORCOS = {lgp.DO_PORTICO: "esforços do pórtico", lgp.DIGITADOS: "esforços digitados", lgp.DE_EXEMPLO: "esforços de exemplo: digite os do projeto"}
+
+
+def _casos_de(entrada: dict) -> tuple[dict, dict]:
+    return entrada.get("casos", {}), gd.casos_da_outra(entrada)
 
 
 class LigacaoVinculada(QObject):
@@ -39,7 +45,9 @@ class LigacaoVinculada(QObject):
                 c.tipo.removeItem(i)
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
-        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar):
+        c.faixa.texto.setMinimumWidth(700)                   # sem isto a altura mínima da janela conta o texto quebrado em sete linhas
+        c.mesmo_detalhe, c.casos_da_oposta = True, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
+        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()
@@ -79,19 +87,21 @@ class LigacaoVinculada(QObject):
                                      f"{100 * r['aproveitamento']:.0f} % em {r['governa'].lower()}. Calcule para ver de novo as tensões")
         self.mostrar()
 
-    def _trocar_casos(self) -> None:
-        """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam."""
-        if self._partida is None or self._casos_da_tela() != self._partida["casos"]:
+    def _trocar_casos(self, digitados: bool = False) -> None:
+        """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam, a não ser com `digitados`."""
+        if self._partida is None or not digitados and self._casos_da_tela() != _casos_de(self._partida):
             return
-        self.calc.escrever_casos({k: tuple(v) for k, v in self.x.entrada["casos"].items()})
+        self.calc.escrever_casos_dos_lados(*({k: tuple(v) for k, v in c.items()} for c in _casos_de(self.x.entrada)))
         self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
-        self._partida = {**self._partida, "casos": self._casos_da_tela()}
+        casos, dela = self._casos_da_tela()
+        self._partida["casos"] = casos
+        gd.por_a_outra(self._partida, dela)
         self.calc._entrada_mudou()  # noqa: SLF001
 
-    def _casos_da_tela(self) -> dict | None:
-        """Só os esforços: outro campo que não se lê não impede de trocá-los."""
+    def _casos_da_tela(self) -> tuple[dict, dict] | None:
+        """Só os esforços, os da viga e os da do outro lado: outro campo que não se lê não impede de trocá-los."""
         try:
-            return {k: list(v) for k, v in self.calc._casos().items()}  # noqa: SLF001
+            return tuple({k: list(v) for k, v in c.items()} for c in self.calc.casos_dos_lados())
         except LigacaoInvalida:
             return None
 
@@ -114,8 +124,10 @@ class LigacaoVinculada(QObject):
             return None
         y = copy.deepcopy(self.x)
         if e != self._partida or resultado is not None:
-            if e.get("casos") != self.x.entrada.get("casos"):
-                y.origem, y.modelo = lgp.DIGITADOS, ""
+            if _casos_de(e) != _casos_de(self.x.entrada):
+                if self.x.origem != lgp.DE_EXEMPLO or e["casos"] != self.x.entrada["casos"]:      # só os da oposta: os desta ainda são de exemplo
+                    y.origem = lgp.DIGITADOS
+                y.modelo = ""
             y.entrada = e
         if resultado is not None:
             y.resultado = resultado
@@ -177,7 +189,10 @@ class LigacaoVinculada(QObject):
 
     def _ver_parecidos(self) -> None:
         lida = self.controle.leitura(com_esforcos=False)
-        antes, self._dois_lados = self._dois_lados, lj.dos_dois_lados(lida, self.x)
+        duas = lj.tem_as_duas(lida, self.x)
+        self.calc.dois_lados.setEnabled(duas)
+        self.calc.dois_lados.setToolTip(DAS_DUAS if duas else SO_UMA)
+        antes, self._dois_lados = self._dois_lados, lj.falta_o_outro_lado(lida, self.x)
         if antes != self._dois_lados:
             self.mostrar()
         self._parecidos = lj.parecidos(lida, self.x) if self.x.origem == lgp.DO_PORTICO else []
@@ -242,9 +257,10 @@ class LigacaoVinculada(QObject):
                              f"{s.nome}: {s.motivo}.")
             except (il.NaoVaiAo3D, LigacaoInvalida) as erro:
                 texto.append(f"<b>Não vai ao 3D:</b> {erro}.")
+        if y is not None and "outra" in y.entrada:
+            texto.append("As vigas dos dois lados do pilar estão na mesma conta, com um detalhe só.")
         if self._dois_lados:
-            texto.append("Há viga dos dois lados do pilar: cada lado é conferido sozinho, e o painel da alma do pilar com os dois momentos juntos "
-                         "fica para conferir à parte.")
+            texto.append("Há viga do outro lado do pilar fora desta conta: o painel da alma do pilar com os dois momentos juntos fica para conferir à parte.")
         if self.mensagem:
             texto.append(self.mensagem)
         self.importar_bt.setEnabled(pode)
@@ -269,7 +285,13 @@ class LigacaoVinculada(QObject):
                 self._carregar()                            # outro perfil ou aço: a edição não vale mais
             elif nova and not editando:
                 self._carregar()
-            elif atual.entrada.get("casos") != antes.get("casos"):
+            elif ("outra" in atual.entrada) != ("outra" in antes):
+                try:
+                    self._trocar_casos(digitados=True)      # ganhou ou perdeu a viga do outro lado: o detalhe é o mesmo e a edição dele fica
+                    self.mensagem = "As vigas do pilar mudaram no projeto: os esforços são os de lá, e o detalhe continua como estava aqui."
+                except LigacaoInvalida:                     # um campo que não se lê: valem os do projeto
+                    self._carregar()
+            elif _casos_de(atual.entrada) != _casos_de(antes):
                 self._trocar_casos()
 
     def perguntar(self) -> str:

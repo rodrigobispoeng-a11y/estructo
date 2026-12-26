@@ -26,6 +26,8 @@ PROCESSAMENTO = "Processamento"
 # M.4b (D-872): grava arquivos e dá revisão às folhas; não se desfaz. Sem tela, só no nível Execução e numa pasta nova
 # ou vazia; com tela, a janela Emitir abre com o pedido da IA e só o engenheiro emite
 EMISSAO = "Emissão"
+# TK.6 (D-3332): os pedidos à ponte com o Tekla que mudam algo; só com tela, e a pessoa conclui em qualquer nível
+PONTE = "Ponte"
 ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus na borda
 
 
@@ -33,7 +35,7 @@ ANGULOS_VOLUMETRIA = ("angulo", "angulo_revolucao")     # rad no núcleo, graus 
 class EntradaCatalogo:
     nome: str
     funcao: Callable[..., Any]
-    nivel: str                                   # LEITURA, MODELAGEM ou PROCESSAMENTO
+    nivel: str                                   # LEITURA, MODELAGEM, PROCESSAMENTO, EMISSAO ou PONTE
     descricao: str
     unidades: dict[str, str] = field(default_factory=dict)
     desfaz: bool = True
@@ -1243,6 +1245,19 @@ def trocar_perfis(edificio, trocas: list[dict]):
     return trocar(edificio, trocas)
 
 
+@registrar("agrupar_perfis", MODELAGEM, "Agrupa peças de aço do mesmo tipo (`ids`): passam a dividir o perfil, os extremos e as outras propriedades "
+           "comuns, e mudar uma muda todas. Valem as da peça de perfil mais pesado.")
+def agrupar_perfis(edificio, ids: list[str]):
+    from estructo.modelo import grupos_de_perfis as gp
+    return gp.agrupar(edificio, ids)
+
+
+@registrar("desagrupar_perfis", MODELAGEM, "Tira as peças de aço `ids` do grupo de perfis; elas ficam com as propriedades que têm.")
+def desagrupar_perfis(edificio, ids: list[str]):
+    from estructo.modelo import grupos_de_perfis as gp
+    return gp.desagrupar(edificio, ids)
+
+
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
     from estructo.modelo import comandos as cmd
@@ -1758,3 +1773,6 @@ def como_json(valor: Any) -> Any:
     if isinstance(valor, (list, tuple)):
         return [como_json(v) for v in valor]
     return valor
+
+
+from estructo.aplicacao import catalogo_tekla  # noqa: E402,F401  (registra os comandos da ponte com o Tekla)

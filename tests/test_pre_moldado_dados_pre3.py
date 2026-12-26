@@ -164,6 +164,7 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_fck_minimo_norma", "pre_moldados_folga_viga", "pre_moldados_furo_pino", "pre_moldados_altura_aparelho",
                                                "pre_moldados_engaste_vigas", "pre_moldados_engaste_lateral_vigas",
                                                "pre_moldados_ponto_de_apoio", "pre_moldados_consolo_laje_no_pilar",
+                                               "pre_moldados_solidarizada_no_consolo",
                                                "pre_moldados_consolo_gama_n", "pre_moldados_consolo_hk_min",
                                                "pre_moldados_comprimento_maximo", "pre_moldados_peso_maximo",
                                                "pre_moldados_escala_forma",
@@ -176,12 +177,19 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_estribo_pilar", "pre_moldados_estribo_consolo",
                                                "pre_moldados_estribo_embutimento", "pre_moldados_pilar_montagem", "pre_moldados_face_do_consolo",
                                                "pre_moldados_cintamento_topo",
+                                               "pre_moldados_tensao_almofada_topo",
                                                "pre_moldados_calice_interface", "pre_moldados_calice_parede", "pre_moldados_calice_folga",
                                                "pre_moldados_calice_cobrimento", "pre_moldados_calice_alfa",
                                                "pre_moldados_calice_gama_n", "pre_moldados_calice_somar_direcoes", "pre_moldados_hd_apoio",
                                                "pre_moldados_ponta_gama_n", "pre_moldados_ponta_pela_norma",
                                                "pre_moldados_estribo_dente", "pre_moldados_kapa_capa", "pre_moldados_vista_3d",
-                                               "pre_moldados_estribos_na_elevacao"]
+                                               "pre_moldados_estribos_na_elevacao", "pre_moldados_alveolar_capa",
+                                               "pre_moldados_alveolar_apoio", "pre_moldados_alveolar_folga_pilar",
+                                               "pre_moldados_alveolar_recorte_minimo", "pre_moldados_alveolar_faixa_maxima",
+                                               "pre_moldados_alveolar_escala", "pre_moldados_vigota_carga_construcao",
+                                               "pre_moldados_vigota_carga_total",
+                                               "pre_moldados_vigota_distancia_escoras", "pre_moldados_vigota_balanco",
+                                               "pre_moldados_vigota_entre_pontos"]
     assert "Pré-moldados" in dict(cr.GRUPOS)["Elementos"]
 
 

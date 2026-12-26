@@ -502,18 +502,19 @@ def _uniao(trechos) -> float:
 def _elevacao(o, cena, nomes, pl: Plano, ordem: int):
     us = [float((p - pl.origem) @ pl.direita) for q in pl.pecas for p in q.pontas]
     zs = [float(p[2]) for q in pl.pecas for p in q.pontas]
-    f = _Folha(_escala(ESCALAS_DE_ELEVACAO, (max(us) - min(us), ELEVACAO_MM[0] - 40), (max(zs) - min(zs), ELEVACAO_MM[1] - 60)))
+    nome = f"ELEVAÇÃO DO EIXO {nomes[0]}" if len(nomes) == 1 else f"ELEVAÇÃO DOS EIXOS {', '.join(nomes[:-1])} E {nomes[-1]}"
+    do_doc = "Elevação do" + nome.removeprefix("ELEVAÇÃO DO").replace("S EIXOS", "s eixos").replace(" EIXO ", " eixo ")
+    f = _Folha(o.escala(do_doc, _escala(ESCALAS_DE_ELEVACAO, (max(us) - min(us), ELEVACAO_MM[0] - 40), (max(zs) - min(zs), ELEVACAO_MM[1] - 60))))
     u0, u1, zp, zt, fundo, oc = vista(f, o, cena, pl, (0.0, 0.0))
     _cotas_de_cima(f, cena, pl, zt, zp)
     _niveis(f, pl, o.edificio, u0, zp)
     _nomes_dos_nos(f, cena, pl, oc, (u0, zp, zt))
-    nome = f"ELEVAÇÃO DO EIXO {nomes[0]}" if len(nomes) == 1 else f"ELEVAÇÃO DOS EIXOS {', '.join(nomes[:-1])} E {nomes[-1]}"
     mv.titulo(f, nome, (f.p((u0, 0))[0], f.p((0, fundo - zp))[1] - 14.0 * f.mm))
     x0, y0, x1, _y1 = f.caixa()
     if cena.prefixo and ordem == 100:
         w = (_largura(f"* = {cena.prefixo}", 2.5) + 8) * f.mm
         mv.legenda(f, cena.prefixo, (x1 - w, y0 + 8.0 * f.mm))
-    return _documento(f, "Elevação do" + nome.removeprefix("ELEVAÇÃO DO").replace("S EIXOS", "s eixos").replace(" EIXO ", " eixo "), MONTAGEM, ordem)
+    return _documento(f, do_doc, MONTAGEM, ordem)
 
 
 # --- torres -----------------------------------------------------------------------------------------------------------------
@@ -721,13 +722,14 @@ def _corpos_da_torre(cena: mc.Cena, t: Torre) -> list:
     perto = lambda q: any((a < q).all() and (q < b).all() for a, b in caixas)                             # noqa: E731
     junto = lambda corpos: [c for c in corpos if perto((c.caixa[0] + c.caixa[1]) / 2)]                    # noqa: E731
     blocos = [*(b for b, _p in _blocos(cena, t.pilares)), *(b for b in cena.blocos if any(_sob(b, e) for e in t.escadas))]
-    return [*(c for p in t.pecas for c in p.corpos), *blocos, *junto(cena.grouts), *junto(cena.arruelas), *junto(cena.porcas),
+    return [*(c for p in t.pecas for c in p.corpos), *blocos, *junto(cena.grouts), *junto(cena.arruelas), *junto(cena.porcas), *junto(cena.ancoras),
             *mp.miudos([b for b in cena.parafusos if b.pecas and all(id(p) in meus for p in b.pecas)], [c for c in cena.chumbadores if perto(c.eixo[0])])]
 
 
 def _planta_da_torre(o, cena, t: Torre, cs, ordem: int):
     x0, y0, x1, y1 = t.contorno.bounds
-    f = _Folha(_escala(ESCALAS_DA_TORRE, (1000 * (x1 - x0), TORRE_MM[0]), (1000 * (y1 - y0), TORRE_MM[1])))
+    nome = f"Detalhe {t.numero:02d} - {t.nome.lower()}"
+    f = _Folha(o.escala(nome, _escala(ESCALAS_DA_TORRE, (1000 * (x1 - x0), TORRE_MM[0]), (1000 * (y1 - y0), TORRE_MM[1]))))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
     perto = [v for v in t.nivel.vigas if t.contorno.intersects(_reta(v))]
@@ -752,7 +754,7 @@ def _planta_da_torre(o, cena, t: Torre, cs, ordem: int):
     x0, y0, x1, _y1 = f.caixa()
     texto = f"DETALHE {t.numero:02d} ({t.nome})"
     mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, 4.0) / 2 * f.mm, y0 - 6.0 * f.mm))
-    return _documento(f, f"Detalhe {t.numero:02d} - {t.nome.lower()}", MONTAGEM, ordem)
+    return _documento(f, nome, MONTAGEM, ordem)
 
 
 def _reta(v: mc.Peca):
@@ -795,14 +797,15 @@ def _corte(o, cena, t: Torre, c: Corte, ordem: int):
     pl = c.plano
     us = [float((p - pl.origem) @ pl.direita) for q in t.pecas for p in q.pontas]
     zs = [float(p[2]) for q in t.pecas for p in q.pontas]
-    f = _Folha(_escala(ESCALAS_DE_CORTE, (max(us) - min(us), CORTE_MM[0] - 40), (max(zs) - min(zs), CORTE_MM[1] - 30)))
+    nome = f"Detalhe {t.numero:02d} - corte {c.numero}-{c.numero}"
+    f = _Folha(o.escala(nome, _escala(ESCALAS_DE_CORTE, (max(us) - min(us), CORTE_MM[0] - 40), (max(zs) - min(zs), CORTE_MM[1] - 30))))
     u0, u1, zp, zt, fundo, oc = vista(f, o, cena, pl, (0.0, 0.0))
     _cotas_de_cima(f, cena, pl, zt, zp)
     _niveis(f, pl, o.edificio, u0, zp)
     _nomes_dos_nos(f, cena, pl, oc, (u0, zp, zt))
     texto = f"CORTE {c.numero}-{c.numero}"
     mv.titulo(f, texto, (f.p(((u0 + u1) / 2, 0))[0] - _largura(texto, 4.0) / 2 * f.mm, f.p((0, fundo - zp))[1] - 8.0 * f.mm))
-    return _documento(f, f"Detalhe {t.numero:02d} - corte {c.numero}-{c.numero}", MONTAGEM, ordem)
+    return _documento(f, nome, MONTAGEM, ordem)
 
 
 def centro_da_obra(cena: mc.Cena) -> np.ndarray:

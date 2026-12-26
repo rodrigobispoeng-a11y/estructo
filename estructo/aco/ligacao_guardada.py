@@ -4,6 +4,7 @@ Perfis e aços vão pelo nome, para o projeto acompanhar o catálogo. Campo que 
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import fields, replace
 
 from estructo.aco import ancoragem as anc
@@ -14,7 +15,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra")
 
 
 def barra(nome: str, perfil: str, aco: str) -> lt.Barra:
@@ -23,7 +24,7 @@ def barra(nome: str, perfil: str, aco: str) -> lt.Barra:
 
 
 def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
-    """`limite` em % e `vao` em m, os dois campos da análise que não estão em `Parametros`."""
+    """`limite` em % e `vao` em m, os da análise; o vão da viga do outro lado é o dela, em `p.outra`."""
     if p.diagonais:
         raise LigacaoInvalida("o nó de treliça ainda não se guarda no projeto")
 
@@ -47,6 +48,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     d.update(viga=das(p.viga), pilar=das(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
              casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
+    if p.outra is not None:
+        d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
     return d
 
 
@@ -70,9 +73,22 @@ def ler(d: dict) -> lt.Parametros:
             campos = {f.name for f in fields(anc.Ancoragem)}
             aco = next(x for x in (*anc.ACOS[a["tipo"]], bp.A36) if x.nome == a["aco"])
             v["ancoragem"] = anc.Ancoragem(**{**{k: q for k, q in a.items() if k in campos}, "aco": aco, "tau": tuple(a["tau"])})
+        if outra := d.get("outra"):
+            v["outra"] = replace(ler(outra), vao=outra.get("vao", VAO))
         return lt.Parametros(**v)
     except (KeyError, StopIteration, TypeError, ValueError) as erro:
         raise LigacaoInvalida(f"a ligação guardada não se lê mais: {erro}") from None
+
+
+def casos_da_outra(d: dict) -> dict:
+    return (d.get("outra") or {}).get("casos", {})
+
+
+def por_a_outra(d: dict, casos: dict) -> None:
+    """No projeto a viga do outro lado do pilar tem o mesmo perfil e o mesmo detalhe: ela é a entrada `d` com os esforços dela. Sem casos, `d` fica de um lado só."""
+    d.pop("outra", None)
+    if casos:
+        d["outra"] = {**copy.deepcopy(d), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
 
 
 def montar(d: dict):

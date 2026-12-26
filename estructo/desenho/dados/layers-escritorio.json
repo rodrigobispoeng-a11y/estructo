@@ -548,6 +548,7 @@
    "desnivel_negativo": "HACHURA_DFS",
    "desnivel_positivo": "HACHURA_DFS",
    "direcao": "DIRLAJE",
+   "paineis": "DIRLAJE",
    "rampa": "HACHURA_GERAL",
    "rampa_interrupcao": "INDICACAO"
   },

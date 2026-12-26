@@ -650,8 +650,8 @@ def alterar_vista(edificio, vista_id: str, **campos):
             centro_doc = do_papel(v, (cx, cy))
             k = 1000.0 / int(campos["escala"])
             campos["posicao"] = (cx - (centro_doc[0] - v.origem[0]) * k, cy - (centro_doc[1] - v.origem[1]) * k)
-        if v.nome.endswith(f"1:{v.escala}") and "nome" not in campos:
-            campos["nome"] = v.nome[: -len(f"1:{v.escala}")] + f"1:{int(campos['escala'])}"
+    if campos.get("escala", v.escala) != v.escala and "nome" not in campos and v.nome.endswith(f"1:{v.escala}"):
+        campos["nome"] = v.nome[: -len(f"1:{v.escala}")] + f"1:{int(campos['escala'])}"
     return cm.alterar(edificio, vista_id, **campos)
 
 

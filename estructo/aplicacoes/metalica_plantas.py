@@ -55,12 +55,13 @@ def perspectiva(o, corpos, titulo: str, ordem: int, papel=PERSPECTIVA_MM, furos=
         return None
     x, y = olhar(*de_onde)
     lo, hi = extensao(corpos, x, y)
-    f = _Folha(escala or _escala(escalas or ESCALAS_DA_PERSPECTIVA, (hi[0] - lo[0], papel[0]), (hi[1] - lo[1], papel[1])))
+    nome = nome or titulo.capitalize()
+    f = _Folha(escala or o.escala(nome, _escala(escalas or ESCALAS_DA_PERSPECTIVA, (hi[0] - lo[0], papel[0]), (hi[1] - lo[1], papel[1]))))
     f.em(0.0, 0.0)
     linhas_da_perspectiva(f, corpos, x, y, furos)
     x0, y0, x1, _y1 = f.caixa()
     mv.titulo(f, titulo, ((x0 + x1) / 2 - _largura(titulo, 4.0) / 2 * f.mm, y0 - 8.0 * f.mm))
-    d = _documento(f, nome or titulo.capitalize(), MONTAGEM, ordem, **dados)
+    d = _documento(f, nome, MONTAGEM, ordem, **dados)
     for n in d.niveis:                                       # a pena fina: na escala dela, parafusos e chapas ficam a menos de 0,3 mm um do outro
         if n.numero in mv.NIVEL_DO_TIPO.values():
             n.nome += " " + PERSPECTIVA
@@ -85,7 +86,7 @@ def linhas_da_perspectiva(f: _Folha, corpos, x, y, furos=()) -> None:
 def da_perspectiva(cena: mc.Cena) -> list:
     """Tudo, menos as lajes, que esconderiam a estrutura."""
     return [*(c for p in cena.pecas for c in p.corpos), *cena.blocos, *cena.grouts, *miudos(cena.parafusos, cena.chumbadores),
-            *cena.arruelas, *cena.porcas]
+            *cena.arruelas, *cena.porcas, *cena.ancoras]
 
 
 def miudos(parafusos, chumbadores) -> list:
@@ -284,7 +285,8 @@ def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
     pilares = {id(p): p for p in cena.pilares if p.caixa[0][2] < n.z - 700 and p.caixa[1][2] > n.z - 600}
     xs = [p[:2] / 1000 for v in n.vigas for p in v.pontas] + [p.T[:2] / 1000 for p in pilares.values()]
     (x0, y0), (x1, y1) = np.min(xs, 0), np.max(xs, 0)
-    f = _Folha(_escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65)))
+    nome = f"Planta de montagem das vigas - {n.nome}"
+    f = _Folha(o.escala(nome, _escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65))))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
     parafusos = [b for b in cena.parafusos if any(id(p) in dela for p in b.pecas)]
@@ -306,7 +308,7 @@ def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
     if cena.prefixo:
         w = (_largura(f"* = {cena.prefixo}", 2.5) + 8) * f.mm
         mv.legenda(f, cena.prefixo, (bx1 - w, y + 3.0 * f.mm))
-    return _documento(f, f"Planta de montagem das vigas - {n.nome}", MONTAGEM, ordem, pavimento_nome=n.nome)
+    return _documento(f, nome, MONTAGEM, ordem, pavimento_nome=n.nome)
 
 
 def etiquetas(f: _Folha, oc, cena: mc.Cena, itens, raio: float = 0.10) -> None:
@@ -333,7 +335,8 @@ def cobertura(o, cena: mc.Cena, ordem: int):
         return None
     xs = [q[:2] / 1000 for p in barras for q in p.caixa] + [p.T[:2] / 1000 for p in cena.pilares]
     (x0, y0), (x1, y1) = np.min(xs, 0), np.max(xs, 0)
-    f = _Folha(_escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65)))
+    nome = "Planta da cobertura"
+    f = _Folha(o.escala(nome, _escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65))))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
     ls = mv.linhas(f, [*(c for p in barras for c in p.corpos), *(p.corpos[0] for p in cena.pilares)], np.zeros(3), mv.X, mv.Y)
@@ -352,7 +355,7 @@ def cobertura(o, cena: mc.Cena, ordem: int):
         marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)
     bx0, by0, *_ = f.caixa()
     mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm))
-    return _documento(f, "Planta da cobertura", MONTAGEM, ordem)
+    return _documento(f, nome, MONTAGEM, ordem)
 
 
 def _em_planta(p: mc.Peca) -> float:

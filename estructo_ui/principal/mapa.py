@@ -157,7 +157,7 @@ class MapaAproveitamentoMixin:
             legenda.criterioEscolhido.connect(self.escolher_criterio_do_mapa)
             legenda.classeLigada.connect(self.ligar_classe_do_mapa)
             legenda.fecharPedido.connect(lambda: self.alternar_mapa(False))
-        legenda.mostrar(self.mapa_criterio, ma.contar(notas, self.mapa_criterio), self.classes_desligadas(),
+        legenda.mostrar(self.mapa_criterio, self._mapa_lido[1].classes(self.mapa_criterio), ma.contar(notas, self.mapa_criterio), self.classes_desligadas(),
                         self.modelo_mudou_depois_do_resultado())
 
     @staticmethod

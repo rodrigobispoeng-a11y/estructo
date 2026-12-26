@@ -24,6 +24,7 @@ from estructo.modelo import produtos_fechamento as pr
 
 CABECA, ARRUELA_MINIMA = 0.00794, 0.00127   # m: o sextavado de 5/16" entre faces; a espessura mínima de 10.5
 DWE_MAXIMO = 0.016 - 1e-9                   # m: 10.5.3.2 c, e a arruela da folha de telhamento
+ZINCO = 0.00004                             # m: as duas faces do revestimento, que a espessura da norma não conta (Seção 4)
 FU_DA_TELHA, GAMA = 310.0, 2.0              # MPa: ZAR 230, o aço mais fraco das telhas; 10.5
 ARRANCA, RASGA, ROMPE, NA_LUZ = "Arrancamento do parafuso do apoio", "Rasgamento da telha em volta do parafuso", "Tração do próprio parafuso", "Rasgamento da telha translúcida em volta do parafuso"
 NA_LINHA, CURTO = 0.06, 0.50                # m: da barra à linha de apoio da telha; o vão que não engasta a telha
@@ -45,8 +46,9 @@ def arrancamento(tf: float, d: float, fu: float) -> float:
 
 
 def rasgamento(e: float, fu: float = FU_DA_TELHA) -> float:
-    """kN, 10.5.3.2: a chapa da telha, com a arruela metálica mínima sob a cabeça."""
-    return 1.5 * e * min(CABECA + 2 * ARRUELA_MINIMA + e, DWE_MAXIMO) * fu * 1e3 / GAMA
+    """kN, 10.5.3.2: a chapa da telha de espessura nominal `e`, sem o zinco, com a arruela metálica mínima sob a cabeça."""
+    t = e - ZINCO
+    return 1.5 * t * min(CABECA + 2 * ARRUELA_MINIMA + t, DWE_MAXIMO) * fu * 1e3 / GAMA
 
 
 def resistencias(e: float, tf: float, fu: float, d: float, tracao: float = 0.0, ensaio: float | None = None) -> list[Resistencia]:

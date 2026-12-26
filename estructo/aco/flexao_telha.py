@@ -19,7 +19,6 @@ from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
 
 FY = 230.0                                  # MPa: o menor que a NBR 14513 aceita em telha de 0,40 mm ou mais
-ZINCO = 0.00004                             # m: as duas faces do revestimento, fora da espessura resistente
 GAMA_CONCENTRADA = 1.35                     # Anexo D
 EXTREMIDADE, INTERNA = (4.0, 0.25, 0.68, 0.04), (19.5, 0.13, 0.13, 0.04)     # α, αr, αc, αh da Tabela D.4: mesa conectada, uma mesa carregada
 RAIO = 5.0                                  # ri/t: o maior da força de extremidade; o catálogo não dá o raio
@@ -215,7 +214,7 @@ def combinacoes(c: Cargas, ultima: bool) -> list[tuple[str, str, float, float]]:
 
 def verificar(o: Onda, e: float, telha: Telha, c: Cargas, limite: int, util: float = 0.0) -> list[Item]:
     """O pior de cada verificação. `e`: a espessura nominal; `util`: a largura da tábua em que se pisa, ou zero na parede."""
-    t, piores = e - ZINCO, {}
+    t, piores = e - ft.ZINCO, {}
     v = lm._continua(telha.comprimento, telha.apoios, 1.0)                                                          # noqa: SLF001
     md = {crista: momento(o, t, not crista) for crista in (True, False)}                   # pela mesa comprimida
     vd = cortante(o, t)

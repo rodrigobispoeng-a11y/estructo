@@ -56,7 +56,7 @@ def _parede(e):
                                                              (OND, 0.43, 1.62, 1.86, 0.15), (OND, 0.50, 1.91, 2.20, 0.15), (OND, 0.65, 2.53, 2.92, 0.15)])
 def test_a_secao_inteira_e_a_do_catalogo(onda, e, inercia, modulo, folga):
     """cm⁴/m e cm³/m do catálogo. A onda dele tem frisos e cantos redondos; o módulo, que dá a resistência, não passa do dele em mais de 3 %."""
-    s = fx.efetiva(onda, e / 1000 - fx.ZINCO, 0.0, True)
+    s = fx.efetiva(onda, e / 1000 - ft.ZINCO, 0.0, True)
     assert s.inercia * 1e8 == pytest.approx(inercia, rel=folga)
     assert modulo * (1 - folga) <= s.modulo * 1e6 <= modulo * 1.03
 
@@ -92,8 +92,8 @@ def _em_fatias(comprida, outra, o, t, fy=230.0, n=4000):
 def test_a_secao_efetiva_em_fatias(onda, e, vale):
     mesas = 1000 * onda.vale, 1000 * onda.crista
     w = _em_fatias(*(mesas if vale else mesas[::-1]), onda, e - 0.04)
-    assert fx.efetiva(onda, e / 1000 - fx.ZINCO, fx.FY, vale).modulo * 1e6 == pytest.approx(w, rel=2e-3)
-    assert fx.momento(onda, e / 1000 - fx.ZINCO, vale) == pytest.approx(w * 230 / 1.10 / 1000, rel=2e-3)
+    assert fx.efetiva(onda, e / 1000 - ft.ZINCO, fx.FY, vale).modulo * 1e6 == pytest.approx(w, rel=2e-3)
+    assert fx.momento(onda, e / 1000 - ft.ZINCO, vale) == pytest.approx(w * 230 / 1.10 / 1000, rel=2e-3)
 
 
 def test_cortante_e_esmagamento_a_mao():

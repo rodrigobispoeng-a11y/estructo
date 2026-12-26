@@ -6,5 +6,6 @@
 - Mudar a telha ou os apoios refaz a conta sem processar de novo. Projeto processado antes desta versão mostra o quadro depois de processar.
 - Testes: `tests/test_flexao_telha_as9v.py`. Capturas e GIF: `tools/bench/capturar_as9v.py`.
 - Revisão independente, duas rodadas: entraram o balanço da termoacústica pela carga do catálogo, o conselho só com o que a conta confirma e a longarina que falta num tramo.
+- Corrigido na AS.9t e na trava ao giro (AS.9r): o rasgamento da telha em volta do parafuso desconta o zinco, de 5 a 10 % menos resistência.
 
-Pendências: descontar o zinco no rasgamento da telha em volta do parafuso (AS.9t).
+Pendências: nenhuma.

@@ -28,7 +28,7 @@ from estructo.modelo.ligacoes_modelo import LigacaoInvalida
 VIGA, PILAR = "Viga", "Pilar"                               # os nomes das barras dentro da montagem
 ENCAIXE = 0.0015                                            # m: da viga ao que está embaixo dela, e entre as duas vigas do mesmo apoio
 NO_EIXO = 0.005                                             # m, do eixo da viga ao do pilar, em planta
-FURO_PADRAO = 2.5                                           # mm além do parafuso; acima disto o furo é alargado, e o do 3D é o padrão
+FURO_PADRAO = 2.5                                           # mm além do parafuso; acima disto, e do furo que o 3D faz para o diâmetro, ele é alargado
 FORA_DO_EIXO = "não passa por cima do eixo"
 SEGUE = 0.50                                                # m além do eixo do apoio, para a viga continuar do outro lado
 IGUAL = 0.0002                                              # m: diferença que não é diferença
@@ -161,6 +161,11 @@ def montar(tipo: str, v: dict, e: Encontro, auto: dict | None = None) -> tuple[l
         raise LigacaoInvalida(str(erro)) from None
 
 
+def _alargado(d: float, folga: float) -> bool:
+    """O 3D só faz o furo padrão, que no parafuso de 1 1/2" tem 3,9 mm de folga."""
+    return folga > max([FURO_PADRAO, *(furo - x + 0.1 for x, furo, *_r in PARAFUSOS.values() if abs(x - d) < 0.5)])
+
+
 def difere(p: lt.Parametros, v: dict, e: Encontro) -> str:
     """O que a macro com os parâmetros `v`, no encontro `e`, montaria diferente da ligação calculada `p`; vazio quando é a mesma."""
     if abs(e.inclinacao - p.assento.inclinacao) > DE_NIVEL:
@@ -175,7 +180,7 @@ def difere(p: lt.Parametros, v: dict, e: Encontro) -> str:
     except (LigacaoInvalida, mef.LigacaoInvalida) as erro:
         return str(erro)
     peca = lambda x: (x.nome, np.vstack([*x.poligonos, [[x.t] * 3]]))  # noqa: E731
-    parafuso = lambda b: ((b.pecas, b.classe, b.atrito, b.folga > FURO_PADRAO), np.array([*b.centro, b.d / 1000]))  # noqa: E731
+    parafuso = lambda b: ((b.pecas, b.classe, b.atrito, _alargado(b.d, b.folga)), np.array([*b.centro, b.d / 1000]))  # noqa: E731
     for o_que, a, b in (("as chapas", map(peca, g.pecas), map(peca, h.pecas)),
                         ("os parafusos", map(parafuso, g.parafusos), map(parafuso, h.parafusos)),
                         ("as soldas", [((w.de, w.na), np.array([w.perna / 1000])) for w in g.soldas], [((w.de, w.na), np.array([w.perna / 1000])) for w in h.soldas])):
@@ -554,7 +559,9 @@ def _que_chegam(obra: _Obra, a: np.ndarray, topo: float) -> list[str]:
     """Os nomes das outras peças que se ligavam ao pilar da tampa para cima."""
     from estructo.geometria.pecas_de_aco import prismas
     pontas = {i: [p[:2] for p in (o.pontos if t == ps.VIGA else (o.inicio, o.fim))] for i, (t, o) in obra.todas.items() if t in (ps.VIGA, ps.BARRA) and i not in obra.x.pecas}
-    perto = {i for i, ps_ in pontas.items() if any(math.dist(p, a[:2]) < 0.30 for p in ps_)}
+    vigas = {obra.x.pecas[0], *obra.x.pecas[2:3]}            # a que já se ligou à viga que passa está resolvida
+    ligadas = {i for y in obra.e.ligacoes_metalicas if y.id != obra.x.id and vigas & set(y.pecas) for i in y.pecas}
+    perto = {i for i, ps_ in pontas.items() if i not in ligadas and any(math.dist(p, a[:2]) < 0.30 for p in ps_)}
     achadas = {q.id for q in prismas(obra.e, perto, inteiras=True) for p, _fora in gl._pontas(q)  # noqa: SLF001
                if math.dist(p[:2], a[:2]) < 0.50 and a[2] < p[2] < topo + 0.05} if perto else set()
     return sorted(obra.nome(i) for i in achadas)

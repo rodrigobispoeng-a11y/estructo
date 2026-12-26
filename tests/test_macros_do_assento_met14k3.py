@@ -5,6 +5,7 @@ z = 4 m: d 310, bf 165, tf 9,7, tw 5,8 mm, face de baixo em z = 3,845 m e a de c
 """
 from __future__ import annotations
 
+import copy
 import math
 from dataclasses import replace
 from types import SimpleNamespace
@@ -389,3 +390,60 @@ def test_ao_lancar_a_tela_diz_por_que_a_viga_nao_passa_por_cima():
     g = cena(viga=((-5.0, Y, Z), (6.0, Y, Z)))                                               # o pilar segue até 6 m
     with pytest.raises(cm.ComandoRecusado, match="segue para cima"):
         fazer(g, lgm.SOBRE, g.V1, g.C1)
+
+
+def subir(g, barras, dz):
+    """O comando de mover essas barras na vertical; o pé que está no chão fica."""
+    alterados = []
+    for b in barras:
+        antes = next(q for q in g.e.barras_metalicas if q.id == b.id)
+        depois = copy.deepcopy(antes)
+        depois.inicio, depois.fim = ((*p[:2], p[2] + (dz if p[2] > 0.1 else 0.0)) for p in (depois.inicio, depois.fim))
+        alterados.append(cm.Entrada(b.id, "BarraMetalica", "", antes=copy.deepcopy(antes), depois=depois))
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cm.Diferenca("Mover", g.e.id, alterados=tuple(alterados))))
+
+
+@pytest.mark.parametrize("a_tampa_antes", (False, True))
+@pytest.mark.parametrize("dz", (1.0, -1.0))
+def test_mover_tudo_junto_conserva_as_ligacoes_do_pilar(dz, a_tampa_antes):
+    """A V2 chega 0,60 m abaixo da V1, que passa por cima. Subindo ou descendo as três peças, nada muda entre elas."""
+    g = cena(viga=((-5.0, Y, Z), (6.0, Y, Z)), pilar=NO_MEIO, outra=((0.0, Y, Z - 0.6), (0.0, Y + 5, Z - 0.6)), perfil_outra="W 200 × 15,0")
+    ordem = [(lgm.SIMPLES, g.V2), (lgm.SOBRE, g.V1)]
+    for tipo, viga in ordem[::-1] if a_tampa_antes else ordem:
+        so_esta(g, tipo, viga, g.C1)
+    antes = {c.nome: caixa(c) for c in g.e.chapas_metalicas}
+    subir(g, (g.V1, g.V2, g.C1), dz)
+    assert [x.problema for x in g.e.ligacoes_metalicas] == ["", ""]
+    assert {c.nome: caixa(c) for c in g.e.chapas_metalicas} == {n: pytest.approx([*c[:2], c[2] + dz, *c[3:5], c[5] + dz], abs=1e-4) for n, c in antes.items()}
+
+
+def test_descer_so_a_viga_que_passa_aponta_a_que_ficou_no_ar():
+    g = cena(viga=((-5.0, Y, Z), (6.0, Y, Z)), pilar=NO_MEIO, outra=((0.0, Y, Z - 0.6), (0.0, Y + 5, Z - 0.6)), perfil_outra="W 200 × 15,0")
+    so_esta(g, lgm.SIMPLES, g.V2, g.C1)
+    so_esta(g, lgm.SOBRE, g.V1, g.C1)
+    subir(g, (g.V1, g.C1), -0.6)
+    assert sum(bool(x.problema) for x in g.e.ligacoes_metalicas) == 1
+    subir(g, (g.V1, g.C1), 0.6)
+    assert not any(x.problema for x in g.e.ligacoes_metalicas)
+
+
+def test_duas_vigas_em_cruz_nao_ganham_duas_tampas():
+    g = cena(viga=((-5.0, Y, Z), (6.0, Y, Z)), pilar=NO_MEIO, outra=((0.0, Y - 4, Z), (0.0, Y + 5, Z)))
+    novas, fora = gl.candidatas(g.e, lgm.SOBRE, [g.V1.id, g.V2.id, g.C1.id]), []
+    assert len(novas) == 2
+    g.h.executar(lgm.lancar(g.e, novas, puladas=fora))
+    assert len(g.e.ligacoes_metalicas) == 1 and len(fora) == 1 and "acaba na tampa" in str(fora[0])
+
+
+def test_o_aviso_da_transversal_some_quando_ela_se_liga_a_viga():
+    g = cena(viga=((-5.0, Y, Z), (6.0, Y, Z)), pilar=NO_MEIO, outra=((0.0, Y, Z), (0.0, Y + 5, Z)), perfil_outra="W 200 × 15,0")
+    x, = so_esta(g, lgm.SOBRE, g.V1, g.C1)
+    assert any(a.startswith("V2 chega") for a in gl.gerar(g.e, x).avisos)
+    so_esta(g, lgm.SIMPLES, g.V2, g.V1)
+    assert not any(a.startswith("V2 chega") for a in gl.gerar(g.e, x).avisos)
+
+
+def test_furo_padrao_do_parafuso_de_uma_e_meia_nao_e_alargado():
+    """O furo padrão de 1 1/2" é de 42 mm no 3D, com 3,9 mm de folga; o alargado, na calculadora, tem mais."""
+    assert not la._alargado(38.1, 1.5) and not la._alargado(38.1, 3.9) and la._alargado(38.1, 8.0)  # noqa: SLF001
+    assert not la._alargado(19.05, 1.95) and la._alargado(19.05, 5.0)  # noqa: SLF001

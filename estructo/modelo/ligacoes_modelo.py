@@ -485,6 +485,16 @@ def _acumulador(edificio, refeitas=()):
     novo, saem = copy.copy(edificio), {i for x in refeitas for i in x.criadas.values()}
     for campo in ps.CAMPOS:
         setattr(novo, campo, [o for o in getattr(edificio, campo) if o.id not in saem])
+    ids = {x.id for x in refeitas}
+    novo.ligacoes_metalicas = [_com_o_feito(x) if x.id in ids else x for x in edificio.ligacoes_metalicas]
+    return novo
+
+
+def _com_o_feito(x: LigacaoMetalica, feito=None) -> LigacaoMetalica:
+    """Cópia da ligação com as peças e os cortes que ela acaba de gerar; sem `feito`, a que ainda vai se refazer: os de antes já não valem."""
+    novo = copy.copy(x)
+    novo.criadas = {k: o.id for k, o in feito.objetos().items()} if feito is not None else {}
+    novo.cortes, novo.recortes, novo.desvios = (list(feito.cortes), list(feito.recortes), list(feito.desvios)) if feito is not None else ([], [], [])
     return novo
 
 
@@ -493,6 +503,8 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     minhas = set(x.criadas.values())
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
+    feita, lista = _com_o_feito(x, feito), edificio.ligacoes_metalicas
+    edificio.ligacoes_metalicas = [feita if y.id == x.id else y for y in lista] if any(y.id == x.id for y in lista) else [*lista, feita]
 
 
 def _nomes(nomes) -> str:

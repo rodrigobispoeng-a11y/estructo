@@ -33,12 +33,13 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import produtos_fechamento as pr
+from estructo.modelo.produtos_fechamento import POR_TELHA, nas_ondas
 
 TOTAL = {"Trapezoidal 40/980": 1040.0, "Trapezoidal 25/1020": 1061.0}         # mm: Eternit 02/2022 e Ananda; as outras não têm no catálogo
 NA_TERCA = {"Ondulada 17/980": ('PFS 10-16x3/4"', 19.0)}                                              # Ananda; as outras, 12-14
 PELO_NUCLEO = {0.030: ('PFS 12-14x2.3/8"', 60.0), 0.050: ('PFS 12-14x3.1/4"', 83.0)}                  # Ananda, termoacústica
 COSTURA = ('PFS 1/4"-14x7/8"', 22.0)
-VEDACAO, POR_TELHA, DA_COSTURA = "COM ARRUELA E NEOPRENE", 4, "01x A CADA 500 mm"
+VEDACAO, DA_COSTURA = "COM ARRUELA E NEOPRENE", "01x A CADA 500 mm"
 FIM_DO_PARAFUSO = 60.0       # mm, do parafuso de costura à ponta do arremate
 BALANCO, FITA = 0.300, 0.08  # m, o maior balanço usual no beiral; a inclinação abaixo da qual o transpasse leva fita
 DA_BORDA = 8.0               # mm, o menos que a costura fica da ponta da aba
@@ -56,12 +57,6 @@ def na_terca(produto, variante) -> tuple[str, float] | None:
     if variante.nucleo:
         return PELO_NUCLEO.get(round(variante.nucleo, 3), ("PFS PELA ESPESSURA DA TELHA", 1000 * variante.nucleo + 30.0))
     return NA_TERCA.get(produto.nome, ('PFS 12-14x3/4"', 19.0))
-
-
-def nas_ondas(quantas: int) -> list[int]:
-    """As ondas baixas, de 0 a `quantas` − 1, que levam parafuso: as das pontas e as outras repartidas."""
-    n = min(POR_TELHA, quantas)
-    return sorted({round(k * (quantas - 1) / max(n - 1, 1)) for k in range(n)})
 
 
 def parafuso(f: _Folha, p, n, compr: float, d: float = 5.5) -> None:

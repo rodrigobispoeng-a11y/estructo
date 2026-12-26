@@ -470,7 +470,7 @@ class DesenhoPlantaMixin:
         # ficam na cena com os itens delas; só as que mudaram (e o que vem depois das figuras) são refeitas
         contexto = self._contexto_das_partes()
         partes = getattr(self, "_partes", None)
-        if partes is not None and (contexto is None or partes["contexto"] != contexto):
+        if partes is not None and (contexto is None or partes["contexto"] != contexto and not self._so_mudaram_os_layers(partes["contexto"], contexto)):
             partes = None
         cena = self.cena
         gravar = isinstance(cena, CenaPlanta)
@@ -699,9 +699,16 @@ class DesenhoPlantaMixin:
                 # que leu (`_partes_lidas`) e fica se elas saem iguais (OBRA-7: OK dos parâmetros refazia ~1.900)
                 self.estilo_plotagem_escolhido,
                 None if modelo is None else repr(modelo),
-                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False), self._chave_dos_layers(),
+                getattr(self, "locacao_conjunta", False), getattr(self, "forma_sem_locacao", False),
                 un.unidade_de_apresentacao("comprimento"), un.casas_de_apresentacao("comprimento", 2),
-                self._fonte_base().toString())
+                self._fonte_base().toString(), self._chave_dos_layers())
+
+    def _so_mudaram_os_layers(self, antes: tuple, agora: tuple) -> bool:
+        """MT.2e: os layers só escolhem as figuras que aparecem e as que ficam mais claras; as que continuam à vista ficam na cena."""
+        if antes[:-1] != agora[:-1]:
+            return False
+        self._voltar_dos_bloqueados()
+        return True
 
     def _valor_da_figura(self, f: pl.Figura, apoios_iguais: bool):
         """O que decide os itens da figura além do contexto; None: refeita sempre (a cortina lê o último cálculo)."""

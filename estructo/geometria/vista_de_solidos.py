@@ -125,9 +125,9 @@ def prisma(contorno, a: float, b: float, R=None, T=None, **k) -> Corpo:
     n = len(base)
     baixo, alto = base + (0.0, 0.0, a), base + (0.0, 0.0, b)
     faces = [baixo, alto, *(np.array([baixo[i], baixo[(i + 1) % n], alto[(i + 1) % n], alto[i]]) for i in range(n))]
-    if R is None:
-        return corpo(faces, **k)
     quais = _DO_PRISMA((tuple(map(tuple, contorno)), a, b), lambda: _quais_arestas(faces))
+    if R is None:
+        return corpo(faces, quais=quais, **k)
     faces = [f @ np.asarray(R).T + np.asarray(T) for f in faces]
     return corpo(faces, quais=quais, **k)
 

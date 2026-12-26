@@ -2833,8 +2833,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if canvas is None or not hasattr(canvas, "depois_de_pintar") or not canvas.isVisible():
             return False
         ids = frozenset(ids)
-        dados = {i: self._dado_do_elemento(i) for i in ids}
-        fora = frozenset(i for i, d in dados.items() if d is None and self._elemento_fora_da_arvore(i) is not None)
+        metalicas = {x.id for e in (self.projeto.edificios if self.projeto else ()) for x in (*e.barras_metalicas, *e.chapas_metalicas, *e.parafusos_metalicos)} \
+            if len(ids) > 8 else frozenset()                      # MT.2e: a janela de seleção pega o galpão inteiro
+        dados = {i: self._dado_do_elemento(i) for i in ids - metalicas}
+        fora = ids & metalicas | {i for i, d in dados.items() if d is None and self._elemento_fora_da_arvore(i) is not None}
         # a mesma conta de `_sincronizar_selecao_3d` (o que a árvore marcaria), feita sem percorrer a árvore
         selecao = frozenset(d[-1] for d in dados.values() if d is not None and d[0] in ("pilar", "viga")) | fora
         self._fora_da_arvore = fora

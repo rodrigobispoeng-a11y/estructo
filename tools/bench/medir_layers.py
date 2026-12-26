@@ -55,8 +55,9 @@ def main() -> None:
             fazer(k)
             for _ in range(3):
                 app.processEvents()
-            for w in telas():
-                w.repaint()
+            for w in telas():                                         # o quadro que o comando pediu já saiu; na plataforma sem janela, força
+                if app.platformName() == "offscreen":
+                    w.repaint()
             perfil.disable()
             tempos.append(1000 * (time.perf_counter() - t))
             gc.enable()

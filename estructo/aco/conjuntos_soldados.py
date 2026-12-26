@@ -212,7 +212,8 @@ class Soldado:
             return *q.tolist(), k, n
         chave = []
         for x in self.partes:
-            vertices = tuple(sorted({r(v) for f in x.faces for v in f}))
+            pontos = np.concatenate(x.faces) if len(x.faces) else np.empty((0, 3))
+            vertices = tuple(sorted(set(map(tuple, np.round((pontos - o) @ R + MEIO_DO_ARREDONDAMENTO).astype(int).tolist()))))
             furos = tuple(sorted(furo(*y[:3]) for y in x.furos))
             chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos))
         soldas = tuple(sorted((repr(s.peca), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
@@ -245,6 +246,13 @@ class Montagem:
         self.ativa = bool(self.e.chapas_metalicas or self.e.parafusos_metalicos or self.e.soldas_metalicas)
         self.conjuntos = ps.conjuntos(self.e) if self.ativa else []
         self.unidas = {frozenset((s.principal, i)) for s in self.e.soldas_metalicas if s.uniao != ps.OBRA for i in s.secundarias}
+        self.todas = ps.pecas(self.e) if self.ativa else {}
+        # MT.2f: principal → [(posição no modelo, solda)], só as de fábrica; percorrer todas a cada conjunto cresce com o quadrado do galpão
+        self.de_fabrica: dict[str, list] = {}
+        for k, s in enumerate(self.e.soldas_metalicas):
+            if s.uniao != ps.OBRA:
+                self.de_fabrica.setdefault(s.principal, []).append((k, s))
+        self.cabecas = set(self.de_fabrica) - {i for xs in self.de_fabrica.values() for _k, s in xs for i in s.secundarias}
         self.soldados: list[Soldado] = []
         self.absorvidos: list = []                   # as peças pelos critérios que viraram parte de um conjunto
         self.soltas: Counter = Counter()             # ChapaExata → quantidade, das chapas sem solda de fábrica
@@ -325,7 +333,7 @@ class Montagem:
         t.chapas += [partes[i] for i in minhas]
         fora = [i for i in c.ids if i not in partes and da_trelica.get(i) is not t]
         if fora:
-            todas = ps.pecas(self.e)
+            todas = self.todas
             self.m.f.avisos.append(f"{t.nome}: peças soldadas na treliça que saem com marca própria: " + ", ".join(todas[i][1].nome for i in fora) + ".")
         return set(minhas)
 
@@ -346,15 +354,13 @@ class Montagem:
         for a, b in self._encontros(nos, chapas):
             novo, velho = sorted((grupo[a], grupo[b]))
             grupo = [novo if g == velho else g for g in grupo]
-        de_fabrica = [s for s in self.e.soldas_metalicas if s.uniao != ps.OBRA]
-        cabecas = {s.principal for s in de_fabrica} - {i for s in de_fabrica for i in s.secundarias}
         usadas: set[str] = set()
         for g in dict.fromkeys(grupo):
             todas = [n for k, n in enumerate(nos) if grupo[k] == g]
             if len(todas) < 2:
                 continue
             # sem a principal do conjunto neste pedaço, manda a principal de uma das soldas dele, de preferência um perfil
-            todas.sort(key=lambda n: (n[0] != c.principal, n[0] not in cabecas, n[0] in chapas))
+            todas.sort(key=lambda n: (n[0] != c.principal, n[0] not in self.cabecas, n[0] in chapas))
             i, x = todas[0]
             corpos = [p for j, q in todas for p in self._partes(j, q, partes)]
             soldas = self._soldas(todas, partes)
@@ -366,12 +372,18 @@ class Montagem:
                                          tuple(dict.fromkeys(j for j, _q in todas)), c.composta, getattr(x, "eixo_a_eixo", False), soldas))
         return usadas
 
+    def _soldas_de(self, ids) -> list:
+        """As de fábrica em que uma destas peças é a principal, na ordem do modelo."""
+        return [s for _k, s in sorted((x for i in dict.fromkeys(ids) for x in self.de_fabrica.get(i, ())), key=lambda x: x[0])]
+
     def _encontros(self, nos, chapas) -> list[tuple[int, int]]:
         """Os pares de peças de fabricação que as soldas unem. A chapa vai só na peça mais perto dela; o perfil, em cada trecho que chega ali."""
-        saida = []
-        for s in self.e.soldas_metalicas:
-            for i in s.secundarias if s.uniao != ps.OBRA else ():
-                a, b = ([k for k, (j, _x) in enumerate(nos) if j == quem] for quem in (s.principal, i))
+        saida, lugares = [], {}
+        for k, (j, _x) in enumerate(nos):
+            lugares.setdefault(j, []).append(k)
+        for s in self._soldas_de(lugares):
+            for i in s.secundarias:
+                a, b = lugares[s.principal], lugares.get(i, ())
                 pares = sorted((_entre_eixos(_eixo(nos[p][1]), _eixo(nos[q][1])), p, q) for p in a for q in b)
                 if not pares:
                     continue
@@ -384,10 +396,10 @@ class Montagem:
         from estructo.aco import fabricacao as fb
         aqui = dict(todas)
         saida = [SoldaNoDetalhe(forma, perna) for x in aqui.values() if isinstance(x, fb.Conjunto) for forma, perna in fb.pernas_dos_criterios(x)]
-        for s in self.e.soldas_metalicas:
-            for i in s.secundarias if s.uniao != ps.OBRA and s.principal in aqui else ():
+        for s in self._soldas_de(aqui):
+            for i in s.secundarias:
                 if i in aqui:
-                    perna = (s.perna or perna_minima(self.e, s.principal, [i])) if s.tipo == ps.FILETE else 0.0
+                    perna = (s.perna or perna_minima(self.e, s.principal, [i], self.todas)) if s.tipo == ps.FILETE else 0.0
                     saida.append(SoldaNoDetalhe(partes[i].chapa if i in partes else aqui[i].perfil, perna, s.tipo, s.lados, s.eletrodo))
         return tuple(saida)
 
@@ -512,11 +524,11 @@ def espessuras(tipo: str, obj) -> list[float]:
     return [t for n in ps.perfis_da_peca(tipo, obj) if n in pf.catalogo() for t in (pf.perfil(n).tw, pf.perfil(n).tf)]
 
 
-def perna_minima(edificio, principal: str, secundarias) -> float:
+def perna_minima(edificio, principal: str, secundarias, todas: dict | None = None) -> float:
     """mm, a da NBR 8800:2024, 6.2.6.2.1 (Tabela 10), pela menor espessura das peças unidas. No perfil, que tem alma e mesa, conta a parede
     mais grossa, o que nunca dá perna menor que a exigida."""
     from estructo.aco import ligacoes as lg
-    todas = ps.pecas(edificio)
+    todas = ps.pecas(edificio) if todas is None else todas
     ts = {i: espessuras(*todas[i]) for i in (principal, *secundarias) if i in todas}
     if not ts.get(principal):
         return lg.perna_minima(0.0)

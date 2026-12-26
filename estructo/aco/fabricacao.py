@@ -534,10 +534,13 @@ class _Montador:
         self.sem_topo: list[str] = []
         self.cobertos, self.grupos, self.avulsas, self.dos_nos = px.exatas(edificio)      # as já detalhadas (`modelo.pecas_detalhadas`)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
+        self.acos: dict[str, str] = {}
         self.ligadas = dos_perfis(edificio)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
-        return _aco_do_perfil(self.e, self.criterios, perfil)
+        if perfil not in self.acos:
+            self.acos[perfil] = _aco_do_perfil(self.e, self.criterios, perfil)
+        return self.acos[perfil]
 
     # -- pilares
     def ler_pilares(self) -> None:

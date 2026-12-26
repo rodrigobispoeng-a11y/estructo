@@ -76,6 +76,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self.ligacao, self.tipo_da_ligacao = None, ""                      # MET.28
         self._montar()
         self._solidos, self._depois_do_comando = SolidosProntos(), []
+        self._pegas = None                       # as dos parafusos, até o modelo mudar
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
         self._refazer.timeout.connect(self._reler_o_tocado)
@@ -309,6 +310,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     def recarregar(self) -> None:
         """As vistas e o desenho pelo modelo de agora, lido por inteiro."""
         self._solidos.esquecer()
+        self._pegas = None
         self._reler_o_tocado()
 
     def _reler_o_tocado(self) -> None:
@@ -739,7 +741,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     # --- o conjunto da peça (MET.26) ----------------------------------------------------------------------------------
     def _anexadas(self):
-        achado = cp.anexadas(self.edificio, self.selecao)
+        if self._pegas is None:                       # MT.2e: ler as pegas do galpão custa mais que o resto do comando
+            self._pegas = cp.pegas_dos_parafusos(self.edificio)
+        achado = cp.anexadas(self.edificio, self.selecao, self._pegas)
         if not achado.ids:
             self.usar(qd.SELECIONAR)
             self.avisar("Escolha uma peça de aço e repita o comando.")
@@ -945,6 +949,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         if not diferenca.edificio_id or diferenca.edificio_id == self.edificio.id:
             self._lida = None
             self._solidos.mudou(diferenca)
+            self._pegas = None
             self._refazer.start(0)
 
     def depois_do_comando(self, fazer) -> None:

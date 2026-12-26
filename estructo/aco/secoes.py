@@ -17,7 +17,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, replace
-from functools import cache
+from functools import cache, lru_cache
 
 from estructo.aco.parede_fina import principais, propriedades_linha_media
 from estructo.modelo import perfis_metalicos as pf
@@ -267,6 +267,14 @@ def _dividir(a, b, n: int):
 
 def de_perfil(p: Perfil) -> SecaoAco:
     h, b, tw, tf, area = p.h / 1000, p.b / 1000, p.tw / 1000, p.tf / 1000, p.area / 1e4
+    if p.familia == pf.U_LAMINADO and p.categoria:
+        return _u_proprio(p, secao_u(h, b, tw, tf))
+    if p.familia in (pf.CAIXAO_U, pf.CAIXAO_UE):
+        from estructo.aco.dobrados import secao_dobrada as caixao          # que importa este módulo
+        return replace(caixao(p.forma, h, b / 2, tw, p.enrijecedor / 1000), nome=p.nome)
+    if p.forma == "2L":
+        folga = p.folga / 1000
+        return replace(secao_2l(h, (b - folga) / 2, tw, folga, area / 2), nome=p.nome)
     if p.forma == "I":
         s = secao_i(h, b, tw, tf, raio_de_concordancia(p) if p.area else 0.0)
     elif p.forma == "TR":
@@ -277,20 +285,103 @@ def de_perfil(p: Perfil) -> SecaoAco:
         s = secao_dobrada(h, b, tw, p.enrijecedor / 1000)
     elif p.forma == "L":
         s = secao_l(h, b, tw)
+        if p.h != p.b:
+            s = _l_desigual(p, s)
     else:
         s = _u_laminado(p.nome, secao_u(h, b, tw, tf))
     if area:
         s = replace(s, area=area)
-    return replace(s, nome=p.nome, soldado=p.familia in pf.SOLDADO.values())
+    return replace(s, nome=p.nome, soldado=p.familia in (*pf.SOLDADO.values(), pf.VARIAVEL))
 
 
 def _u_laminado(nome: str, s: SecaoAco) -> SecaoAco:
-    ix, iy, wy, xg = (v * e for v, e in zip(_U_LAMINADO[nome[2:]], (1e-8, 1e-8, 1e-6, 1e-2)))
+    return _com_publicadas(s, *(v * e for v, e in zip(_U_LAMINADO[nome[2:]], (1e-8, 1e-8, 1e-6, 1e-2))))
+
+
+def do_contorno(pontos) -> tuple[float, float, float, float, float]:
+    """Área, ix, iy e o centroide (x, y) do polígono anti-horário, nos eixos do centroide (fórmulas do trapézio)."""
+    a = sx = sy = ixx = iyy = 0.0
+    for (x0, y0), (x1, y1) in itertools.pairwise([*pontos, pontos[0]]):
+        c = x0 * y1 - x1 * y0
+        a, sx, sy = a + c / 2, sx + (y0 + y1) * c / 6, sy + (x0 + x1) * c / 6
+        ixx, iyy = ixx + (y0 * y0 + y0 * y1 + y1 * y1) * c / 12, iyy + (x0 * x0 + x0 * x1 + x1 * x1) * c / 12
+    xg, yg = sy / a, sx / a
+    return a, ixx - a * yg * yg, iyy - a * xg * xg, xg, yg
+
+
+def _u_proprio(p: Perfil, s: SecaoAco) -> SecaoAco:
+    """BP.1 (D-3570): o U laminado próprio não tem as propriedades publicadas; elas saem da seção com a mesa inclinada e os raios."""
+    area, ix, iy, xg, _yg = do_contorno(pf.contorno(p))
+    xg += s.b / 2                                                       # o contorno tem a origem no centro da caixa
+    s = _com_publicadas(s, ix, iy, iy / max(xg, s.b - xg), xg)
+    if p.mesa:
+        s = _u_europeu(p, s)
+    return replace(s, area=p.area / 1e4 or area, nome=p.nome)
+
+
+def _l_desigual(p: Perfil, s: SecaoAco) -> SecaoAco:
+    """BP.2b (D-3572): sem tabela de fábrica, as inércias da cantoneira de abas desiguais saem da seção com os raios; de cantos vivos, a da aba
+    menor passa da publicada em até 3,5 %."""
+    pontos = pf.contorno(p)
+    _area, ix, iy, xg, yg = do_contorno(pontos)
+    ixy = sum((x0 * y1 - x1 * y0) * (x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0) for (x0, y0), (x1, y1) in
+              itertools.pairwise([(x - xg, y - yg) for x, y in (*pontos, pontos[0])])) / 24
+    xg, yg = xg + s.b / 2, yg + s.h / 2                                 # o contorno tem a origem no centro da caixa
+    return replace(s, ix=ix, iy=iy, ixy=ixy, i2=principais(ix, iy, ixy)[1], wx=ix / max(yg, s.h - yg), wy=iy / max(xg, s.b - xg),
+                   zx=s.zx * ix / s.ix, zy=s.zy * iy / s.iy, xg=xg, yg=yg, x0=s.tw / 2 - xg, y0=s.tw / 2 - yg)
+
+
+def _u_europeu(p: Perfil, s: SecaoAco) -> SecaoAco:
+    """BP.2a (D-3571): os módulos plásticos saem do contorno; J, Cw e o centro de cisalhamento, da linha média com a espessura da mesa
+    que varia da raiz à ponta. No padrão americano ficam as contas de mesa constante, que são as da tabela publicada dele."""
+    trechos, eixo = 20, s.tw / 2
+    xs = [s.b - (s.b - eixo) * k / trechos for k in range(trechos + 1)]
+    mesa = [(x, pf.espessura_da_mesa(p, x)) for x in xs]
+    nos = [(x, t / 2) for x, t in mesa] + [(x, s.h - t / 2) for x, t in reversed(mesa)]
+    t = [pf.espessura_da_mesa(p, (a + b) / 2) for a, b in itertools.pairwise(xs)]
+    m = propriedades_linha_media(nos, [(k, k + 1, e) for k, e in enumerate([*t, s.tw, *reversed(t)])])
+    pontos = pf.contorno(p)
+    return replace(s, zx=_plastico_do_contorno([(y, x) for x, y in reversed(pontos)]), zy=_plastico_do_contorno(pontos), j=m.j, cw=m.cw,
+                   x0=m.xg + m.x0 - s.xg)
+
+
+def _plastico_do_contorno(pontos) -> float:
+    """Módulo plástico do polígono anti-horário para a flexão em torno da linha vertical que divide a área ao meio."""
+    def ate(linha: float) -> tuple[float, float]:
+        """Área e momento estático, em torno da linha, da parte à esquerda dela."""
+        corte = []
+        for (x0, y0), (x1, y1) in itertools.pairwise([*pontos, pontos[0]]):
+            if x0 <= linha:
+                corte.append((x0 - linha, y0))
+            if (x0 <= linha) != (x1 <= linha):
+                corte.append((0.0, y0 + (y1 - y0) * (linha - x0) / (x1 - x0)))
+        lados = [(a, b, a[0] * b[1] - b[0] * a[1]) for a, b in itertools.pairwise([*corte, *corte[:1]])]
+        return sum(c for *_, c in lados) / 2, sum((a[0] + b[0]) * c for a, b, c in lados) / 6
+    menor, maior = min(x for x, _ in pontos), max(x for x, _ in pontos)
+    total = ate(maior)
+    for _ in range(60):
+        linha = (menor + maior) / 2
+        menor, maior = (linha, maior) if ate(linha)[0] < total[0] / 2 else (menor, linha)
+    fim = max(x for x, _ in pontos)
+    return total[1] + total[0] * (fim - linha) - 2 * ate(linha)[1]
+
+
+def _com_publicadas(s: SecaoAco, ix: float, iy: float, wy: float, xg: float) -> SecaoAco:
     return replace(s, ix=ix, iy=iy, i2=iy, wx=2 * ix / s.h, wy=wy, xg=xg, x0=s.x0 + s.xg - xg, zx=min(s.zx, s.zx * ix / s.ix),
                    zy=s.zy * iy / s.iy)
 
 
 @cache
 def secao(nome: str) -> SecaoAco:
-    """Seção do catálogo (`perfis_metalicos.catalogo()`) pelo nome."""
-    return de_perfil(pf.perfil(nome))
+    """Seção do catálogo (`perfis_metalicos.catalogo()`) pelo nome; na altura variável, a do meio da barra, que tem a área média."""
+    return na_altura(nome, 0.5)
+
+
+@lru_cache(maxsize=20000)
+def na_altura(nome: str, t: float) -> SecaoAco:
+    """A seção na fração `t` da barra, de 0 no início a 1 no fim."""
+    return de_perfil(pf.na_altura(pf.perfil(nome), t))
+
+
+pf.ao_mudar(secao.cache_clear)
+pf.ao_mudar(na_altura.cache_clear)

@@ -39,15 +39,20 @@ DICAS = {
     "modelo.grupos": "Reúne elementos num grupo com nome, para ocultar, bloquear, isolar e reexibir de uma vez.",
     "metalica.numerar": "Guarda as marcas das peças de aço, mostra as que mudaram depois de numeradas e compara duas peças.",
     "metalica.pecas_conjuntos": "Lista o que sai da fábrica: conjuntos soldados, peças individuais, parafusos e soldas, com marcas e pesos.",
+    "metalica.conferir_modelo": "Procura choques entre perfis, chapas e parafusos, peças repetidas ou sem ligação e parafusos que não se montam, e "
+                                "mostra cada caso no 3D.",
     "metalica.exportar_cnc": "Grava os arquivos das máquinas da fábrica, uma peça por arquivo: NC no padrão DSTV dos perfis e das chapas e DXF das "
                              "chapas para o corte. Grava também a lista de peças para o programa de produção (.xsr).",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,
+    "metalica.posicao": "Põe o perfil ao lado, acima ou abaixo da linha lançada, gira, desloca, avança as pontas e encosta noutra peça. " + CTRL_Z,
     "metalica.agrupar": "As peças de aço selecionadas passam a dividir perfil, extremos e giro: mudar uma muda todas. Valem as propriedades da "
                         "peça de perfil mais pesado. " + CTRL_Z,
     "metalica.desagrupar": "As peças selecionadas saem do grupo e ficam com as propriedades que têm. " + CTRL_Z,
+    "premoldado.etapas": "Divide o edifício pré-moldado em regiões e diz, em cada etapa, até que piso cada uma está montada e solidarizada. O 3D mostra "
+                         "a montagem etapa por etapa.",
     "modelo.pavimento_atual": "Abre a lista de pavimentos para escolher em qual planta trabalhar.",
     "modelo.pavimento_acima": "Passa a planta de trabalho para o pavimento de cima.",
     "modelo.pavimento_abaixo": "Passa a planta de trabalho para o pavimento de baixo.",

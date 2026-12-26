@@ -53,5 +53,5 @@ def test_criterio_ligado_por_padrao_nas_escolhas_da_sapata():
     d = cr.POR_CHAVE["fundacoes_materiais_kgf_tqs"]
     assert d.tipo == "sim/não" and d.padrao is True
     ed = SimpleNamespace(id="E", norma="NBR 6118:2023")
-    assert psp.escolhas_tqs(SimpleNamespace(criterios=()), ed) == (True, True, True, True, True)   # + D-2439 e D-2499
+    assert psp.escolhas_tqs(SimpleNamespace(criterios=()), ed) == (False, False, *(True,) * 5, 1.2, True)
     assert sk.kgf_tqs((True, True, True)) and not sk.kgf_tqs((True, True))

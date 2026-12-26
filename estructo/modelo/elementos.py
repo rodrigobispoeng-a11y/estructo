@@ -706,6 +706,7 @@ class Pilar:
     # título do pilar que nasce na sapata ou no bloco com o rótulo da fundação; o grip ajusta); None = o de cima
     deslocamento_titulo_nascimento: tuple[float, float] | None = None
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
 
@@ -861,6 +862,7 @@ class Viga:
     # J.15h (pedido de 11/11/2026 02h01): sentido invertido: título e dimensão girados 180° (lidos do outro lado)
     titulo_invertido: bool = False
     revisao: int = 0
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
     def __post_init__(self) -> None:
@@ -1131,6 +1133,7 @@ class Laje:
     # um pelos dois pontos dele em planta, m. As barras desta laje na grelha chegam a eles sem momento
     bordas_articuladas: list[list[tuple[float, float]]] = field(default_factory=list)
     revisao: int = 0
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
     @property
@@ -2183,11 +2186,14 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()
         pecas[antigo] = x.id
+    for x in getattr(edificio, "ligacoes_metalicas", ()):                # a mestre pode vir depois da escrava
         trocar_ids(x, pecas)
     from estructo.modelo.ligacoes_projeto import trocar_ids as trocar_lugares           # MET.29
     for x in getattr(edificio, "ligacoes_projeto", ()):
         x.id = _novo_id()
         trocar_lugares(x, pecas)
+    for x in getattr(edificio, "casos_ignorados", ()):                   # AS.1
+        x.id, x.pecas = _novo_id(), [pecas.get(i, i) for i in x.pecas]
     from estructo.modelo.marcas_fixas import trocar_ids as trocar_pecas                  # AS.2
     for x in getattr(edificio, "numeracao_metalica", ()):
         x.id = _novo_id()
@@ -2871,8 +2877,12 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     """MET.20b: o perfil da viga ou do lance existe no catálogo."""
     from estructo.modelo import ERRO, Problema
     from estructo.modelo.perfis_metalicos import catalogo
-    if not barra.perfil or barra.perfil in catalogo():
+    if not barra.perfil:
         return []
+    if barra.perfil in catalogo():
+        from estructo.modelo.barras_de_aco import so_de_barra
+        recusa = so_de_barra(barra.perfil)
+        return [Problema(ERRO, f"{base}.perfil", f"{nome}: {recusa}.")] if recusa else []
     return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 
 
@@ -3515,7 +3525,20 @@ def pilar_alcanca(edificio, pilar: Pilar, pavimento) -> bool:
     if faixa is None or not faixa[0] - pg.TOL <= pavimento.cota <= faixa[1] + pg.TOL:
         return False
     na_base = abs(pavimento.cota - faixa[0]) <= pg.TOL
-    return not (na_base and pilar.nasce_em in ("Viga", "Laje"))
+    return not (na_base and pilar.nasce_em in ("Viga", "Laje")) or pendura_a_viga(pilar)
+
+
+def pendura_a_viga(pilar: Pilar) -> bool:
+    """D-3853: o pilar que trabalha à tração (TRACAO ou TIRANTE do LDF do TQS) e nasce em viga: a viga de baixo se
+    apoia nele, e a de cima, em que ele morre, o recebe (D-1624/D-1847)."""
+    return pilar.nasce_em == "Viga" and pilar.trabalho in (TRABALHO_PILAR[1], TRABALHO_PILAR[3])
+
+
+def so_compatibiliza(pavimento, pilar: Pilar) -> bool:
+    """D-3133/D-3852: o pilar de compatibilização não apoia a planta em que morre, a não ser que uma viga dela o tenha
+    como apoio escolhido (`Viga.apoios`), como no TQS: no LDF da OBRA-3 remontada a V312 e a V315 listam «34P108» e a
+    grelha apoia nele; na OBRA-13 a V207 o recebe («16RP901») e a grelha não apoia. Quem chama confere que ele morre ali."""
+    return pilar.trabalho == TRABALHO_PILAR[2] and not any(pilar.id in (v.apoios or ()) for v in pavimento.vigas)
 
 
 def validar_relacoes(edificio, base: str) -> list:
@@ -3718,9 +3741,9 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     if aponta_para is None:                             # MET.20c
-        from estructo.modelo.barras_metalicas import pavimento_da_barra
+        from estructo.modelo.barras_metalicas import pavimento_da_barra, posicao_de
         saida += [ElementoFisico(b.id, b.revisao, "BarraMetalica", b.nome, (pavimento_da_barra(edificio, b),), (b.inicio, b.fim),
-                                 (None,), (b.perfil, b.angulo), (), b) for b in getattr(edificio, "barras_metalicas", ())]
+                                 (None,), (b.perfil, b.angulo, *posicao_de(b)), (), b) for b in getattr(edificio, "barras_metalicas", ())]
         from estructo.modelo.pecas_soldadas import pavimento_de          # MET.25
         saida += [ElementoFisico(c.id, c.revisao, "ChapaMetalica", c.nome, (pavimento_de(edificio, c),), tuple(c.ponto(x, y) for x, y in c.contorno),
                                  (None,), (c.espessura,), (), c) for c in getattr(edificio, "chapas_metalicas", ())]

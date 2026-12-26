@@ -11,6 +11,7 @@ from functools import cached_property
 
 from estructo.geometria import poligonos as pg
 from estructo.geometria.pecas_de_aco import lendo
+from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
@@ -394,10 +395,10 @@ def _numero(t: str) -> float:
 
 
 # --- lançamento -----------------------------------------------------------------------------------------------------
-def tipo_do_traco(edificio, a, b, modo: str = AUTOMATICO) -> str:
+def tipo_do_traco(edificio, a, b, modo: str = AUTOMATICO, perfil: str = "") -> str:
     """O que o traço de `a` a `b` cria: "Pilar" quando é de prumo entre dois pavimentos, "Viga" quando corre na cota de um
-    pavimento e "Barra" no resto."""
-    if modo != AUTOMATICO:
+    pavimento e "Barra" no resto e no perfil que só existe em barra (a dupla cantoneira)."""
+    if modo != AUTOMATICO or ba.familia_de(perfil) in ba.SO_DE_BARRA:
         return "Barra"
     if math.dist(a[:2], b[:2]) <= TOL_PRUMO:
         plantas = _pavimentos_do_pilar(edificio, a[2], b[2])
@@ -431,7 +432,7 @@ def lancar(edificio, a, b, perfil: str, modo: str = AUTOMATICO, *, funcao: str =
     a, b = (tuple(round(float(c), 6) for c in p) for p in (a, b))
     if math.dist(a, b) < bm.COMPRIMENTO_MINIMO:
         raise cm.ComandoRecusado("os dois pontos são quase o mesmo")
-    tipo = tipo_do_traco(edificio, a, b, modo)
+    tipo = tipo_do_traco(edificio, a, b, modo, perfil)
     padroes = list(padroes)
     if tipo == "Pilar":
         nasce, morre = _pavimentos_do_pilar(edificio, a[2], b[2])

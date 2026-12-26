@@ -95,6 +95,8 @@ class DiagramaViga:
     t: tuple[float, ...] = field(default_factory=tuple)
     # D-3125: índices i em que a passagem do ponto i ao i + 1 é o salto de uma carga concentrada aplicada na barra (não de apoio)
     cargas: tuple[int, ...] = ()
+    etapa: str = ""                                          # PRE.10: a etapa de montagem de que veio; "" = estrutura acabada
+    sem_a_capa: bool = False                                 # PRE.10: a viga ainda não estava solidarizada: resiste só a peça
 
     def compactar(self) -> None:
         """PG.58 (23/12/2026): x, m, v e t numa matriz (8 bytes por número; em tuplas, 32 ou mais) até a próxima

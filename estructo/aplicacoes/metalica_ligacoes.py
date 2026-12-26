@@ -70,12 +70,13 @@ def nome_do_desenho(d: mn.Tipo) -> str:
     return f"Detalhe {d.numero:02d}"
 
 
-def desenhos(o, ds: list[mn.Tipo]) -> list:
-    return [_detalhe(o, d, 300 + d.numero) for d in ds]
+def desenhos(o, ds: list[mn.Tipo], verificada=None) -> list:
+    """`verificada`: {«DET. 03»: a linha embaixo do título, da ligação dimensionada} (MET.22c)."""
+    return [_detalhe(o, d, 300 + d.numero, (verificada or {}).get(d.nome, "")) for d in ds]
 
 
 # --- o desenho --------------------------------------------------------------------------------------------------------------
-def _detalhe(o, d: mn.Tipo, ordem: int):
+def _detalhe(o, d: mn.Tipo, ordem: int, verificada: str = ""):
     n = d.nos[0]
     nome = nome_do_desenho(d)
     f = _Folha(o.escala(nome, o.escala_tipica("ligacao")))
@@ -84,7 +85,7 @@ def _detalhe(o, d: mn.Tipo, ordem: int):
     {mc.NO_PILAR: _no_pilar}.get(n.tipo, _em_vista)(f, oc, n)
     x0, y0, x1, _y1 = f.caixa()
     texto, espelhados = mn.titulo(d)
-    mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob=espelhados)
+    mv.titulo(f, texto, ((x0 + x1) / 2 - _largura(texto, TITULO_DETALHE_MM) / 2 * f.mm, y0 - 5.0 * f.mm), sob="; ".join(x for x in (espelhados, verificada) if x))
     return _documento(f, nome, LIGACOES, ordem, no=d.nome, quantidade=d.quantidade, espelhados=d.espelhados)
 
 
@@ -163,29 +164,30 @@ def _no_pilar(f: _Folha, oc, n: mc.No) -> None:
     ds = [_saida(n, v) for v in n.vigas]
     if sum(float(d @ y) for d in ds) < -0.5 or abs(sum(float(d @ y) for d in ds)) <= 0.5 and sum(float(d @ x) for d in ds) < 0:
         x, y = -x, -y                                       # a viga sem par para cima
-    topo = max(v.topo for v in n.vigas) + 1.0
-    fundo = min(v.fundo for v in n.vigas) - 60.0
+    perfis = [_na_ligacao(n, v) for v in n.vigas]
+    topo = max(float(c.caixa[1][2]) for c in perfis) + 1.0
+    fundo = min(float(c.caixa[0][2]) for c in perfis) - 60.0
     eixo = n.apoio.ponto(0.0)[:2]
     # a tampa do pilar esconderia o nó
     corpos = cortado([c for c in n.apoio.corpos if c.caixa[1][2] > fundo and not (c.tipo == pd.CHAPA and np.ptp(c.caixa, 0)[2] < 60 and
                                                                                 c.caixa[0][2] > topo - 80 and (c.caixa[0][:2] < eixo).all() and
                                                                                 (c.caixa[1][:2] > eixo).all())], [((0, 0, fundo), mv.Z)])
     fim = []
-    for v, d in zip(n.vigas, ds):
+    for v, d, perfil in zip(n.vigas, ds, perfis):
         bs = n.dos(v)
         alcance = max(float(np.dot(p - n.ponto, d)) for b in bs for p in (b.p, b.p + b.d * b.mm)) + ALEM_DOS_PARAFUSOS
         q = n.ponto + d * alcance
         corpos += cortado(v.corpos, [(q, -d)])
-        fim.append((alcance, d, v, bs))
+        lado = np.cross(mv.Z, d)
+        fim.append((alcance, d, _meia_largura(v) if perfil is v.corpos[0] else max(abs(float((q - n.ponto) @ lado)) for fa in perfil.faces for q in fa), bs))
     _linhas(f, oc, corpos, n, x, y, [((0, 0, topo), (0, 0, -1.0))],
             ocultas=lambda c: c.tipo == pd.PERFIL and c.dono is not n.apoio)
-    _parafusos_da_vista(f, n, n.parafusos, x, y)
+    _parafusos_da_vista(f, n, n.todos, x, y)
     centro = np.zeros(2)
     chamadas = []
-    for alcance, d, v, bs in fim:
+    for alcance, d, w, bs in fim:
         e = np.array([d @ x, d @ y])
         g = np.array([-e[1], e[0]])
-        w = _meia_largura(v)
         m = centro + e * alcance
         _quebra(f, oc, m - g * w, m + g * w)
         # a marca de um lado, os parafusos do outro: por fora do nó
@@ -193,7 +195,7 @@ def _no_pilar(f: _Folha, oc, n: mc.No) -> None:
         chamadas.append((["VIGA"], centro + e * (alcance - 0.45 * ALEM_DOS_PARAFUSOS) + g * lado * w, g * lado))
         b = max(bs, key=lambda b: float(((b.p - n.ponto) @ x) * -g[0] * lado + ((b.p - n.ponto) @ y) * -g[1] * lado))
         q = b.p - n.ponto
-        chamadas.append((_textos(bs), np.array([q @ x, q @ y]) - g * lado * 0.8 * b.ø - 0 * e, -g * lado))
+        chamadas.append((_textos([*bs, *n.da_alma(v)]), np.array([q @ x, q @ y]) - g * lado * 0.8 * b.ø - 0 * e, -g * lado))
     cs = [np.array([(q - n.ponto) @ x, (q - n.ponto) @ y]) for c in n.apoio.corpos if c.tipo == pd.PERFIL for fa in c.faces for q in fa]
     baixo = min(cs, key=lambda q: (round(q[1]), abs(q[0])))
     livres = [d for d in ds if float(d @ y) < -0.7]
@@ -209,6 +211,11 @@ def _chamar(f, oc, chamadas) -> None:
     for textos, alvo, para in chamadas:
         mv.chamada_livre(f, oc, textos, f.p(alvo), nivel=mv.N_MARCA, preferir=(float(para[0]) * 1.4, float(para[1]) * 1.4),
                          distancias=(6.0, 9.0, 12.0, 16.0, 20.0, 25.0))
+
+
+def _na_ligacao(n: mc.No, v: mc.Peca) -> vs.Corpo:
+    """O perfil da peça que chega ao nó: do pilar com a viga soldada nele, a viga."""
+    return v.corpos[0] if v.elemento != pd.PILAR else min((c for c in v.corpos if c.tipo == pd.PERFIL), key=lambda c: _afastado(c, n.ponto))
 
 
 def _meia_largura(v: mc.Peca) -> float:
@@ -256,7 +263,7 @@ def _em_vista(f: _Folha, oc, n: mc.No) -> None:
     # a chapa que os parafusos de frente prendem fica por trás da alma: tracejada
     de_frente = n.tipo == mc.NA_VIGA and any(abs(float(b.d @ para)) > 0.7 for b in bs)
     _linhas(f, oc, corpos, n, x, y, corte, ocultas=lambda c: c.tipo == pd.CHAPA and de_frente)
-    _parafusos_da_vista(f, n, bs, x, y)
+    _parafusos_da_vista(f, n, n.todos, x, y)
     for a, b in quebras:
         _quebra(f, oc, a, b)
     if n.tipo in (mc.NA_VIGA, mc.EMENDA):
@@ -265,7 +272,7 @@ def _em_vista(f: _Folha, oc, n: mc.No) -> None:
             s = 1.0 if float(_saida(n, v) @ x) >= 0 else -1.0
             b = min(seus, key=lambda b: (round(float((b.p - n.ponto) @ y)), -s * float((b.p - n.ponto) @ x)))
             q = b.p + (b.d * mv.pega(b) / 2 if abs(float(b.d @ para)) > 0.7 else 0) - n.ponto
-            chamadas.append((_textos(seus), np.array([q @ x, q @ y - 0.7 * b.ø]), np.array([0.45 * s, -1.0])))
+            chamadas.append((_textos([*seus, *n.da_alma(v)]), np.array([q @ x, q @ y - 0.7 * b.ø]), np.array([0.45 * s, -1.0])))
     else:
         b = min(bs, key=lambda b: float((b.p - n.ponto) @ y))
         q = b.p - n.ponto

@@ -24,6 +24,7 @@ from estructo.aco import fabricacao as fb
 from estructo.aco import lista_mis as lm
 from estructo.aco import pecas_exatas as px
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import perfis_metalicos as pf
 
 NC, DXF, LISTA = "nc", "dxf", "lista"
 PASTAS = {(NC, False): "NC perfis", (NC, True): "NC chapas", (DXF, True): "DXF chapas"}
@@ -67,9 +68,12 @@ def _perfis_da(m: fb.Marca) -> list[tuple]:
     """[(marca, perfil, aço, comprimento, (faces, furos, vazios, kg/m))] de uma peça da marca."""
     x = m.peca
     if isinstance(x, fb.Conjunto):
-        eixos = {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}
-        return [(m.marca, x.perfil, x.aco, x.comprimento,
-                 (cs.faces_do_perfil(x), [((f.s, f.u, f.v), eixos[f.eixo], f.d) for f in x.furos]))]
+        furos = [((f.s, f.u, f.v), x.direcao_do_furo(f), f.d) for f in x.furos]
+        soltos = cs.faces_dos_componentes(x)                                      # AS.4a: a máquina corta cada perfil do composto
+        if soltos:
+            return [(f"{m.marca}-P1", nome, x.aco, x.comprimento, (faces, [f for f in furos if f[0][1] * lado > 0])) for nome, faces, lado in soltos]
+        faces, vazios = cs.corpo_do_perfil(x)
+        return [(m.marca, x.perfil, x.aco, x.comprimento, (faces, furos, vazios))]
     saida = []
     for k, (parte, p) in enumerate(x.geometria.perfis, 1):
         nome = parte.marca or (m.marca if k == 1 else f"{m.marca}-P{k}")
@@ -115,6 +119,12 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
                 nova.avisos.append(EIXO_A_EIXO)
             else:
                 try:
+                    if pf.medidas_do_variavel(nome):         # AS.4e: solda-se de três chapas, e são elas que se cortam
+                        for sufixo, p, avisos in cp.do_variavel(marca, nome, aco, *corpo[:3]):
+                            parte = "Alma" if sufixo == cp.ALMA_DO_VARIAVEL else "Mesa"
+                            _juntar(perfis.setdefault(p.marca, []), Linha(p.marca, True, f"{parte} de {nome}, {_mm(p.comprimento)} × {_mm(p.medidas[0])} × {_mm(p.medidas[1])}",
+                                                                         aco, m.quantidade, p, avisos, [m.marca]))
+                        continue
                     nova.peca, nova.avisos = cp.do_perfil(marca, nome, aco, *corpo)
                 except cp.SemNC as e:
                     nova.avisos.append(str(e))
@@ -181,13 +191,16 @@ def _juntar(mesmas: list[Linha], nova: Linha) -> None:
 def _nuvem(p: nc.PecaCNC, giro: tuple[bool, bool]) -> dict[tuple, np.ndarray]:
     """Os vértices e os furos por face, com a peça virada de ponta a ponta: com o alto para baixo, com a frente para trás, ou as duas."""
     deitado, de_costas = giro
+    volta = deitado != de_costas
     trocas = {"o": "u", "u": "o"} if deitado else {}
+    if p.codigo == "L" and deitado:                           # a de abas iguais: as pontas e as abas trocam, e as alturas são todas da quina
+        deitado, trocas = False, {"u": "v", "v": "u"}
     if de_costas and p.codigo == "M":
         trocas |= {"v": "h", "h": "v"}
     saida: dict[tuple, list] = {}
 
     def por(face: str, tipo: str, x: float, y: float) -> None:
-        if giro != (False, False) and deitado != de_costas:
+        if volta:
             x = p.comprimento - x
         largura, vira = (p.medidas[0], deitado) if face in "vh" else (p.medidas[1], de_costas)
         saida.setdefault((trocas.get(face, face), tipo), []).append((x, largura - y if vira else y))
@@ -220,8 +233,11 @@ def _igual(a: nc.PecaCNC | None, b: nc.PecaCNC | None) -> bool:
         if len(x) != len(y) or any(abs(i - j) > folga for i, j in zip(sorted(x), sorted(y))):
             return False
     na = _nuvem(a, (False, False))
+    giros = _GIROS.get(a.codigo, ((False, False),))
+    if a.codigo == "L" and abs(a.medidas[0] - a.medidas[1]) < 0.1:
+        giros = ((False, False), (True, False))
     return any(na.keys() == nb.keys() and all(len(na[k]) == len(nb[k]) and px._perto(na[k], nb[k]) for k in na)
-               for nb in (_nuvem(b, g) for g in _GIROS.get(a.codigo, ((False, False),))))
+               for nb in (_nuvem(b, g) for g in giros))
 
 
 def _com_nomes(perfis: dict[str, list[Linha]]) -> list[Linha]:

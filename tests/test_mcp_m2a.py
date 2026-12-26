@@ -337,8 +337,10 @@ MESA = {"nome": "Mesa", "parametros": [{"nome": "L", "valor": 1.2, "minimo": 0.3
 # detalhar_elementos e refazer_detalhe: em test_mcp_m4a e test_mcp_m4c; fundações (na Fundação): m2k e m2m
 FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5: em test_volumetria_booleanas
                          "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
-                         "numerar_pecas", "escolher_peca_principal",      # pedem peças de aço: em test_marcas_fixas_as2
+                         "posicionar_perfis", "encostar_perfis",     # idem, em test_posicao_perfis_met32
+                         "numerar_pecas", "trocar_marca", "escolher_peca_principal",      # pedem peças de aço: em test_marcas_fixas_as2
                          "agrupar_perfis", "desagrupar_perfis",      # idem, em test_grupos_de_perfis_met21h
+                         "atribuir_regiao_de_montagem",  # pede edifício pré-moldado com regiões: em test_etapas_montagem_tela_pre9b
                          "trocar_perfis",                # pede peças de aço: em test_troca_perfis_met21b
                          "alterar_rampa",                # pede uma rampa na planta: em test_rampa_comando_vi10e7
                          "manter_armadura_tqs",          # T.9: precisa de armadura do TQS (test_tqs_emissao_t9)
@@ -363,7 +365,9 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
     assert set(MODELAGEM) == {"mover", "copiar", "girar", "apagar", "criar_volumetria", "alterar_volumetria",
                               "apagar_volumetria", "criar_pilar", "criar_viga", "criar_laje", "criar_eixo",
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas", "trocar_perfis", "agrupar_perfis",
-                              "desagrupar_perfis", "numerar_pecas", "escolher_peca_principal",
+                              "desagrupar_perfis", "atribuir_regiao_de_montagem",
+                              "desagrupar_perfis", "posicionar_perfis", "encostar_perfis",
+                              "numerar_pecas", "trocar_marca", "escolher_peca_principal",
                               "desagrupar_volumetria", "combinar_volumetria", "separar_volumetria",
                               "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",

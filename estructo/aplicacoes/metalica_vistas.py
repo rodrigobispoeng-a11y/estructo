@@ -133,9 +133,9 @@ def pega(b: mc.Parafuso) -> float:
 
 
 def _dentro(face, b: mc.Parafuso) -> bool:
-    e = np.cross(b.d, X if abs(b.d[0]) < 0.9 else Y)
+    e = vs.cruz(b.d, X if abs(b.d[0]) < 0.9 else Y)
     e /= np.linalg.norm(e)
-    g = np.cross(b.d, e)
+    g = vs.cruz(b.d, e)
     x, y = (face - b.p) @ e, (face - b.p) @ g
     x1, y1 = np.roll(x, -1), np.roll(y, -1)
     c = (y > 0) != (y1 > 0)
@@ -263,9 +263,11 @@ class Ocupado:
             w = np.minimum(q[:, 2], x1) - np.maximum(q[:, 0], x0)
             h = np.minimum(q[:, 3], y1) - np.maximum(q[:, 1], y0)
             v += 10.0 * float((np.clip(w, 0, None) * np.clip(h, 0, None)).sum()) / max((x1 - x0) * (y1 - y0), 1e-9) + 3.0 * int(((w > 0) & (h > 0)).sum())
-        if self.retas:
-            v += int(_cruzam(_perto(self._matriz("retas"), c), c).sum())
-        return v
+        return v + self.linhas(c)
+
+    def linhas(self, c) -> int:
+        """Quantas linhas do desenho passam pela caixa."""
+        return int(_cruzam(_perto(self._matriz("retas"), c), c).sum()) if self.retas else 0
 
     def cruza(self, a, b) -> int:
         """Quantas caixas e linhas o trecho a–b atravessa."""
@@ -396,22 +398,22 @@ def etiqueta(f: _Folha, oc: Ocupado, texto: str, alvo, raio: float, altura: floa
 
 
 def titulo(f: _Folha, texto: str, p, escala: int | None = None, altura: float = TITULO_DETALHE_MM, nivel: int = N_TITULO, sob: str = "") -> None:
-    """O título sublinhado com a escala embaixo e, se há, `sob` depois dela, a partir da esquerda."""
+    """O título sublinhado com a escala embaixo e, se há, `sob` depois dela, uma linha embaixo da outra, a partir da esquerda."""
     x, y = p
     w = _largura(texto, altura) * f.mm
     f.texto(nivel, texto, (x, y), altura_mm=altura, alinhar="esquerda")
     baixo = y - (altura / 2 + 1.0) * f.mm
     f.prim(nivel, "Linha", [(x - 0.8 * f.mm, baixo), (x + w + 0.8 * f.mm, baixo)])
     f.texto(N_QUADRO, f"Escala: 1/{escala or f.escala}", (x, baixo - 1.8 * f.mm), alinhar="esquerda")
-    if sob:
-        f.texto(N_QUADRO, sob, (x, baixo - 5.2 * f.mm), alinhar="esquerda")
+    for k, linha in enumerate(sob.splitlines()):
+        f.texto(N_QUADRO, linha, (x, baixo - (5.2 + 3.4 * k) * f.mm), alinhar="esquerda")
 
 
 def nivel_el(f: _Folha, p, cota_mm: float, nome: str = "", sentido: float = 1.0, comprimento: float = 9.0) -> None:
     """«EL. +206,84» sobre a linha do nível, com o triângulo meio cheio e o nome do nível embaixo."""
     x, y = p
     t = f.t
-    texto = f"EL. {cota_mm / 1000:+.2f}".replace(".", ",").replace("EL,", "EL.")
+    texto = f"EL. {round(cota_mm / 1000, 2) + 0.0:+.2f}".replace(".", ",").replace("EL,", "EL.")
     w = max(_largura(texto, sd.TEXTO_MM), _largura(f"({nome})", sd.TEXTO_MM) if nome else 0) * f.mm
     fim = x + sentido * max(comprimento * t, w + 3.4 * t)
     f.prim(N_COTA, "Linha", [(x, y), (fim, y)])

@@ -218,5 +218,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.4j Emenda, chapa de topo e chapa simples no I de altura variável (D-3504); joelho com viga dos dois lados do pilar (D-3693)
 - [x] AS.4o [validação] Tesoura de banzo curvo: telhado «Arco de banzo curvo» na macro, com o banzo superior numa peça só (o inferior também, quando paralelo),
   terças e contraventamento sobre ele, verificação, pranchas e lista de material pelo desenvolvimento (D-3736)
-- [ ] AS.4n Travamento lateral do banzo de barras retas no telhado «Arco» (D-3737)
+- [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
+  barra só (D-3737)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

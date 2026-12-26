@@ -12,4 +12,4 @@
   corrigidos, com teste. A segunda achou o vão da flecha errado com pilar no meio; corrigido, com teste.
 - Pendências: chapa de nó sobre o banzo curvo, vento em cobertura curva e peça curva no Tekla.
 
-AGUARDA VALIDAÇÃO: ok visual das capturas do PR.
+Ok visual do Eng. Rodrigo no cartão, em 26/12/2026.

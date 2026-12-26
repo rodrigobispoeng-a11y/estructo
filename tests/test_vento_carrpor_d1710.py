@@ -7,6 +7,8 @@ CARRPOR.DAT dessa rodada (um valor por linha, rótulo depois de «//», CRLF, la
 """
 import math
 
+import pytest
+
 from estructo.modelo import Edificio
 from estructo.tqs.carrpor import ler_vento, vento_do_carrpor
 
@@ -104,3 +106,17 @@ def test_excentricidade_so_em_alguns_pisos_avisa_d3780(tmp_path):
     (tmp_path / "ESPACIAL").mkdir()
     (tmp_path / "ESPACIAL" / "CARRPOR.DAT").write_bytes(_carrpor() + _bloco_de_excentricidades([(1, 2, 4, 7.5)]))
     assert any("por piso" in a for a in vento_do_carrpor(tmp_path, Edificio(nome="E")))
+
+
+@pytest.mark.parametrize("resto", [b"\r\n", b"TITULO\r\n", b"7\r\n8\r\n"])
+def test_lista_de_excentricidades_acaba_no_ultimo_campo_d3780(resto):
+    """O que vier depois do último campo (linha vazia, texto ou números de outra versão do TQS) não entra na excentricidade."""
+    bloco = _bloco_de_excentricidades([(1, -1, -1, 15.0)])
+    bloco = bloco[:bloco.index("0\t\t\t// Número de casos de prot".encode("latin-1"))] + resto
+    assert ler_vento(_carrpor() + bloco)["casos"][0]["excentricidades"] == [[-1, -1, -1, 15.0] + [0.0] * 7]
+
+
+def test_excentricidade_de_caso_inexistente_avisa_d3780(tmp_path):
+    (tmp_path / "ESPACIAL").mkdir()
+    (tmp_path / "ESPACIAL" / "CARRPOR.DAT").write_bytes(_carrpor() + _bloco_de_excentricidades([(0, -1, -1, 15.0)]))
+    assert any("não existe" in a for a in vento_do_carrpor(tmp_path, Edificio(nome="E")))

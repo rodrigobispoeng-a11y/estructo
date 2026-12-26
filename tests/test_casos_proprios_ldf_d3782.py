@@ -44,6 +44,19 @@ def test_casos_proprios_do_carrpor():
     assert casos_proprios(_carrpor((0.7, 0.6, 0.4))) == {5: ("Equipamento", "Variável", None)}   # os ψ da variável padrão
 
 
+def test_titulo_repetido_ou_reservado_leva_o_prefixo_do_tqs():
+    """O nome do caso é único no Estructo: «Empuxo» é reservado e o segundo «Equipamento» repete."""
+    texto = _carrpor().replace("Equipamento\n", "Empuxo\n")
+    assert casos_proprios(texto)[5][0] == "Empuxo (EST5)"
+
+
+def test_psi_incompleto_usa_os_da_variavel():
+    texto = _carrpor()
+    i = texto.index("0.8000\t\t\t// Psi0")
+    texto = texto[:i] + texto[texto.index("\n", i) + 1:]
+    assert casos_proprios(texto)[5] == ("Equipamento", "Variável", None)
+
+
 LDF = """GEOMETRIA
  1 0.0, 0.0
  2 400.0, 0.0

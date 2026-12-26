@@ -226,7 +226,9 @@ def gerar(casos: list[CasoCarga], coef: Coeficientes = Coeficientes(),
             for gg in ((coef.gama_g, coef.gama_g_favoravel) if pode_favoravel else (coef.gama_g,)) if elu else (1.0,):
                 fat = [(c.nome, coef.gama_g if (elu and c.tipo == MISTO) else gg) for c in perm]
                 specs.append((finalidade, fat, gg, False, elu and gg != coef.gama_g))
-                if variaveis_sempre and elu and len(verticais) > 1:
+            if variaveis_sempre and elu and len(verticais) > 1:
+                for gg in (coef.gama_g, coef.gama_g_favoravel) if pode_favoravel else (coef.gama_g,):
+                    fat = [(c.nome, coef.gama_g if c.tipo == MISTO else gg) for c in perm]
                     # D-3783: com casos variáveis próprios, o TQS mantém a «PERMACID» (PP + PERM + ACID), só com a primeira
                     # ação variável (a padrão); sem ela, o caso próprio favorável ficava em todas as combinações
                     specs.append((finalidade, fat + fatores_da(verticais[0], coef.gama_q), gg, False, gg != coef.gama_g))

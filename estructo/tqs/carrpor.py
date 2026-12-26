@@ -39,6 +39,9 @@ def _num(v: str) -> float:
     return float(v.replace(",", "."))
 
 
+CAMPOS_EXCENTRICIDADE = 11          # D-3780: os dez do arquivo e o pilar (−1) da API
+
+
 def _excentricidades_por_caso(pares: list[tuple[str, str]]) -> dict[int, list[list[float]]]:
     """D-3780: {nº do caso de vento (1, 2, ...): [[piso inicial, piso final, −1, %, largura, força, S2B, S2Fr, S2P, força
     lateral, torsor]]} do bloco «Número de excentricidades», na ordem da API do TQS (que tem ainda o pilar, −1 = todos)."""
@@ -57,9 +60,14 @@ def _excentricidades_por_caso(pares: list[tuple[str, str]]) -> dict[int, list[li
         elif not saida or r.startswith("número de") or r.startswith("numero de"):
             break
         else:
-            atual.append(_num(v))
+            try:
+                atual.append(_num(v))
+            except ValueError:                             # texto depois do bloco: a lista acabou
+                break
             if len(atual) == 2:
                 atual.append(-1.0)
+            if len(atual) == CAMPOS_EXCENTRICIDADE and sum(map(len, saida.values())) >= int(_num(pares[i][0])):
+                break
     return {caso: [e for e in lista if len(e) >= 4] for caso, lista in saida.items()}
 
 
@@ -112,6 +120,7 @@ def ler_vento(conteudo: bytes | str) -> dict | None:
     por_caso = _excentricidades_por_caso(pares)
     for i, c in enumerate(casos, start=1):
         c["impostas"] = por_caso.get(i, [])
+    sem_caso = sorted(k for k in por_caso if not 1 <= k <= len(casos))
     casos = [c for c in casos if c["angulo"] is not None]
     if not casos:
         return None
@@ -123,7 +132,7 @@ def ler_vento(conteudo: bytes | str) -> dict | None:
     return {"v0": v0, "s1": s1, "s3": s3,
             "categoria": CATEGORIAS[int(rug) - 1] if 1 <= int(rug) <= 5 else None,
             "classe": CLASSES[int(classe)] if 0 <= int(classe) <= 2 else None,
-            "casos": casos}
+            "casos": casos, "excentricidades_sem_caso": sem_caso}
 
 
 def vento_do_carrpor(pasta, edificio) -> list[str]:
@@ -137,6 +146,9 @@ def vento_do_carrpor(pasta, edificio) -> list[str]:
     from estructo.tqs.volta import _vento
     avisos: list[str] = []
     _vento(edificio, dados, avisos)
+    if dados["excentricidades_sem_caso"]:
+        avisos.append("vento: excentricidade do TQS associada a um caso de vento que não existe (nº "
+                      f"{', '.join(map(str, dados['excentricidades_sem_caso']))}); não foi importada, confira")
     v = edificio.vento
     v.origem_v0 = "lido do ESPACIAL/CARRPOR.DAT do TQS"
     angulos = ", ".join(f"{c['angulo']:g}° (Ca {c['ca']:g})" for c in dados["casos"])
@@ -191,6 +203,8 @@ def casos_proprios(conteudo: bytes | str) -> dict[int, tuple[str, str, tuple[flo
                if i and r.startswith("caso do cad/formas")}
     coeficientes = ler_coeficientes(texto)
     padrao = coeficientes.get("ACID", {})
+    from estructo.modelo.casos_carga import RESERVADOS
+    usados = {n.casefold() for n in RESERVADOS}
     saida: dict[int, tuple[str, str, tuple[float, float, float] | None]] = {}
     for i, (v, r) in enumerate(pares):
         if not r.startswith("(0)car") or v != "0" or i + 4 >= len(pares):
@@ -205,9 +219,14 @@ def casos_proprios(conteudo: bytes | str) -> dict[int, tuple[str, str, tuple[flo
         if not adicional or vtn or c is None or c.get("tipo") not in (0, 1) or numeros.get(nome, 0) <= 0:
             continue
         psi = None
-        if c["tipo"] == 1 and any(abs(c[k] - padrao.get(k, -1.0)) > 1e-9 for k in ("psi0", "psi1", "psi2")):
+        chaves = ("psi0", "psi1", "psi2")                   # ψ incompletos no arquivo: os da ação variável
+        if c["tipo"] == 1 and all(k in c for k in chaves) and any(abs(c[k] - padrao.get(k, -1.0)) > 1e-9 for k in chaves):
             psi = (c["psi0"], c["psi1"], c["psi2"])
-        saida[numeros[nome]] = (titulo or nome, "Variável" if c["tipo"] == 1 else "Permanente", psi)
+        titulo = titulo or nome
+        if titulo.strip().casefold() in usados:             # nome reservado do Estructo ou repetido no TQS
+            titulo = f"{titulo} ({nome})"
+        usados.add(titulo.strip().casefold())
+        saida[numeros[nome]] = (titulo, "Variável" if c["tipo"] == 1 else "Permanente", psi)
     return saida
 
 

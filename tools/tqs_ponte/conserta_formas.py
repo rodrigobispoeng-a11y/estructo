@@ -1,8 +1,8 @@
-"""Faz uma obra passar na extração de fôrmas do TQS: planta a planta, tira o menor número de peças que a param (VI.11j, 26/12/2026).
+"""Faz uma obra passar na extração de fôrmas do TQS: planta a planta, tira as peças que a param (VI.11j, 26/12/2026).
 
 Para a obra real remontada do zero como referência de comparação: o pouco que o TQS não aceita sai da ida, e a lista do que saiu
 fica gravada. Monta a obra inteira num EST- descartável, vê em que planta o TQS para, procura o grupo de peças dela que, retirado,
-a faz passar, devolve o que puder do grupo e segue para a planta seguinte.
+a faz passar, devolve as metades do grupo que cabem de volta e segue para a planta seguinte.
 
     python conserta_formas.py ida.json ida-consertada.json --prefixo EST-CON-6 [--enchtre ARQUIVO] [--balanco-min CM]
 
@@ -30,7 +30,8 @@ def itens(dados: dict, planta: str, grupo: tuple[str, str]) -> list[tuple]:
     if campo == "pilares":
         return [(grupo, "", x["nome"]) for x in dados["pilares"] if x.get("nasce") == planta]
     if dona:
-        return [(grupo, x["nome"], i) for x in p.get(dona, ()) for i in range(len(x.get(campo) or ()))]
+        return [(grupo, x["nome"], i) for x in p.get(dona, ())
+                for i in (x[campo] if isinstance(x.get(campo), dict) else range(len(x.get(campo) or ())))]
     return [(grupo, "", i) for i in range(len(p.get(campo) or ()))]
 
 
@@ -45,6 +46,9 @@ def sem(dados: dict, planta: str, fora: list[tuple]) -> dict:
             d["pilares"] = [x for x in d["pilares"] if x["nome"] not in nomes]
         elif dona:
             for x in p.get(dona, ()):
+                if isinstance(x.get(campo), dict):              # as cargas da laje vão por caso
+                    x[campo] = {i: c for i, c in x[campo].items() if ((campo, dona), x["nome"], i) not in fora}
+                    continue
                 x[campo] = [c for i, c in enumerate(x.get(campo) or ()) if ((campo, dona), x["nome"], i) not in fora]
         else:
             p[campo] = [c for i, c in enumerate(p[campo]) if ((campo, dona), "", i) not in fora]
@@ -105,9 +109,10 @@ def main(argv=None) -> int:
     def altura(d: dict) -> int:
         """Posição da planta em que o TQS para (−1: passa inteira). O TQS vai de cima para baixo."""
         onde = s.onde_para(d)
-        nome = re.split(r" \(prj", onde)[0].strip() if onde else ""
+        nome = re.split(r"\s*\(prj", onde)[0].strip()
         return ordem.index(nome) if nome in ordem else (-1 if not onde else len(ordem))
 
+    saida.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
     while True:
         k = altura(dados)
         if k < 0:

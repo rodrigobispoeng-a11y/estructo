@@ -475,3 +475,79 @@ def test_carga_linear_de_milimetros_nao_vai():
     """D-3796: o pedaço de 0,02 cm sai; o de 3 cm (a OBRA-1 passa com um deles) fica."""
     ops = [("carga_linear", "Cima", (0.0, 0.0), (0.02, 0.0), 2.0, 0.0, ()), ("carga_linear", "Cima", (0.0, 0.0), (3.0, 0.0), 2.0, 0.0, ())]
     assert mt.afastar_linhas_iguais(ops) == ops[1:]
+
+
+def test_altura_no_ponto_do_encontro_na_rampa_e_no_trecho():
+    """D-3799: V1 (DFS 100, h 50: 100 a 150) no fim da V2 (h 40), que chega em x = 300. Com a V2 em rampa de DFS 0 a 100, no
+    encontro ela vai de 100 a 140: tocam-se; no meio da rampa (DFS 50, 50 a 90) não. O mesmo com dois trechos, 0 e 100."""
+    v1 = _viga("V1", (0, 0), (600, 0), dfs=100.0)
+    rampa = _viga("V2", (300, -400), (300, 0), h=40.0, dfs_fim=100.0)
+    assert [s[2:4] for s in mt.cruzamentos([v1, rampa], "Cima", [])] == [("V1", "V2")]
+    assert mt.cruzamentos([v1, _viga("V2", (300, -200), (300, 200), h=40.0, dfs_fim=100.0)], "Cima", []) == []
+    trechos = [{"trecho": 0, "b": 20.0, "h": 40.0, "dfs": 0.0}, {"trecho": 1, "b": 20.0, "h": 40.0, "dfs": 100.0}]
+    degraus = _viga("V2", (300, -400), (300, -200), (300, 0), h=40.0, trechos=trechos)
+    assert [s[2:4] for s in mt.cruzamentos([v1, degraus], "Cima", [])] == [("V1", "V2")]
+    assert mt.cruzamentos([v1, {**degraus, "trechos": [{**t, "dfs": 100.0 - t["dfs"]} for t in trechos]}],
+                          "Cima", []) == []
+
+
+def test_apoio_escolhido_vale_entre_niveis_e_alturas():
+    """D-3790 e D-3799: a V1 escolhida como apoio da V2 no Estructo recebe a V2, também de outro nível ou com folga."""
+    v1, v2 = _viga("V1", (0, 0), (600, 0), dfs=176.0), _viga("V2", (300, 0), (300, 400), nivel_auxiliar=1)
+    assert mt.cruzamentos([v1, v2], "Cima", []) == []
+    assert [s[2:4] for s in mt.cruzamentos([v1, {**v2, "apoios": ["V1"]}], "Cima", [])] == [("V1", "V2")]
+
+
+def test_no_mesmo_no_a_escolha_e_o_encontro_em_t_valem_antes():
+    """D-3797: a V1 (h 60) já recebe a V2 no ponto (300; 0). Ela termina no meio da V3 (h 80, contínua): a V3 recebe a V1; com o
+    apoio escolhido (V1 em V3) também quando as duas terminam ali."""
+    v1, v2 = _viga("V1", (0, 0), (300, 0), h=60.0), _viga("V2", (300, 0), (600, 0))
+    inteira = _viga("V3", (300, -400), (300, 400), h=80.0)
+    assert ("V3", "V1") in [s[2:4] for s in mt.cruzamentos([v1, v2, inteira], "Cima", [])]
+    ponta = _viga("V3", (300, 0), (300, 400), h=30.0)
+    assert ("V1", "V3") in [s[2:4] for s in mt.cruzamentos([v1, v2, ponta], "Cima", [])]
+    r = [s[2:4] for s in mt.cruzamentos([{**v1, "apoios": ["V3"]}, v2, ponta], "Cima", [])]
+    assert ("V3", "V1") in r and ("V1", "V3") not in r
+
+
+def test_viga_que_anda_inteira_leva_as_que_chegam_nela():
+    """D-3795: a V3 cruza a V1 a 3 cm da ponta (x = 297 e 300) e anda 3 cm inteira. A V4, que termina nela, vai junto e segue apoiada; a
+    V5, do outro lado, também, e não traz a V3 de volta. A outra ponta delas fica."""
+    vigas = [_viga("V1", (0, 0), (300, 0)), _viga("V3", (297, -200), (297, 200)),
+             _viga("V4", (0, 100), (297, 100)), _viga("V5", (297, 100), (600, 100))]
+    novas, avisos = mt.unir_nos_proximos(vigas, [], "Cima")
+    assert [v["pontos"] for v in novas] == [[(0, 0), (300, 0)], [(300, -200), (300, 200)],
+                                            [(0, 100), (300, 100)], [(300, 100), (600, 100)]]
+    assert len(avisos) == 1 and "V3" in avisos[0] and "3.0 cm" in avisos[0]
+
+
+def test_pilar_que_nasce_em_pilar_e_marcado_depois_dos_nos():
+    """D-3791: o P1 nasce em pilar acima da fundação: vai «Vinculado no solo» e a marca vem numa op à parte, que a montagem
+    aplica só depois de definir os nós das vigas. Na fundação nada muda."""
+    e, _ = _importar()
+    d = ida.pacote(e)
+    pil = d["pilares"][0]
+    ordem = [p["nome"] for p in d["plantas"]]
+    pil["nasce_em"], pil["nasce"] = mt.NASCE_EM_FUNDACAO, ordem[1]
+    ops, _ = mt.plano(d)
+    lanca = next(op for op in ops if op[0] == "pilar" and op[2] == pil["nome"])
+    assert "Vinculado no solo" in lanca and ("pilar_nasce_em_pilar", pil["nome"]) in ops
+    fonte = Path(mt.__file__).read_text(encoding="utf-8")
+    assert fonte.index("self._nos_e_trechos(piso, ops)") < fonte.index("NASCEPIFU\n                self.log")
+    assert "D-3791" in mt.texto_do_plano(ops, [])
+
+
+def test_carga_por_area_no_mesmo_poligono_comecando_noutro_vertice():
+    """D-3792: o mesmo quadrado, a partir do outro vértice e ao contrário, é a mesma carga."""
+    q = [[0, 0], [100, 0], [100, 100], [0, 100]]
+    juntas = mt._distribuidas_juntas([{"tipo": "area", "caso": "G", "valor": 0.1, "poligono": q},
+                                    {"tipo": "area", "caso": "Q", "valor": 0.2, "poligono": q[2::-1] + q[3:]}])
+    assert [c["itens"] for c in juntas] == [[("G", 0.1), ("Q", 0.2)]]
+
+
+def test_vizinha_de_outro_nivel_auxiliar_nao_faz_vao_curto():
+    """D-3795: a V3 a 3 cm da V2, no patamar (outro nível), não tem nó na V1: ninguém anda."""
+    vigas = [_viga("V1", (0, 0), (600, 0)), _viga("V2", (300, 0), (300, 400)),
+             _viga("V3", (303, 0), (303, -200), nivel_auxiliar=1)]
+    novas, avisos = mt.unir_nos_proximos(vigas, [], "Cima")
+    assert not avisos and [v["pontos"] for v in novas] == [[tuple(q) for q in v["pontos"]] for v in vigas]

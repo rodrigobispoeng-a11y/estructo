@@ -87,7 +87,7 @@ class Sonda:
 
     def para(self, dados: dict) -> bool:
         """Monta e extrai as fôrmas; True se o TQS parou NESTA planta (as de cima já foram extraídas antes)."""
-        return self.onde_para(dados).startswith(self.planta) and "FXEXTME" in self.texto
+        return self.onde_para(dados).split(" (prj")[0].strip() == self.planta and "FXEXTME" in self.texto
 
     def onde_para(self, dados: dict) -> str:
         """Monta e extrai as fôrmas; «planta (prj n)» em que o TQS parou ou "" se passou inteira."""
@@ -118,7 +118,8 @@ class Sonda:
             job.Execute()
         erros = pasta / "ERROS.TXT"
         texto = erros.read_bytes().decode("cp1252", "replace") if erros.is_file() else ""
-        onde = texto.split("Pavimento")[-1].strip()[:40] if "Pavimento" in texto else ""
+        onde = m.re.search(r"\) Pavimento (.*?\(prj \d+\))", texto)
+        onde = onde.group(1) if onde else ""
         self.texto = texto
         print(f"    {nome}: {'para em ' + onde if texto.strip() else 'passa'}", flush=True)
         if self.guardar:                # os LDF já saíram quando o FXEXTME para: comparar com os da obra

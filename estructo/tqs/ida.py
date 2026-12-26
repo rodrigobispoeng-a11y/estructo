@@ -1718,7 +1718,7 @@ def _classes_em_ordem(plantas: list[dict]) -> None:
     for i, p in enumerate(plantas[1:], 1):
         maior = max(q["classe"] for q in plantas[:i])
         if p["classe"] <= 2 < maior:
-            p["classe"] = 6
+            p["classe"] = min([6, *(q["classe"] for q in plantas[i + 1:] if q["classe"] >= maior)])
         elif p["classe"] == 1:
             p["classe"] = 2
 

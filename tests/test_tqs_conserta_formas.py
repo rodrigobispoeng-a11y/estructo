@@ -33,3 +33,12 @@ def test_sem_tira_so_as_pecas_pedidas_e_nao_muda_a_ida():
     assert [c["valor"] for c in e["plantas"][0]["vigas"][1]["cargas"]] == [11, 12]
     assert e["plantas"][0]["aberturas"] == [{"nome": "F1"}] and [p["nome"] for p in e["pilares"]] == ["P2"]
     assert d == _dados()
+
+
+def test_cargas_das_lajes_vao_por_caso():
+    """As cargas da laje são um dicionário por caso: sai o caso pedido e o campo segue dicionário."""
+    d = {"plantas": [{"nome": "Cima", "lajes": [{"nome": "L1", "cargas": {"G": 0.1, "Q": 0.3}}, {"nome": "L2", "cargas": {}}]}]}
+    g = ("cargas", "lajes")
+    assert cf.itens(d, "Cima", g) == [(g, "L1", "G"), (g, "L1", "Q")]
+    assert [x["cargas"] for x in cf.sem(d, "Cima", [(g, "L1", "Q")])["plantas"][0]["lajes"]] == [{"G": 0.1}, {}]
+    assert cf.descrever(d, "Cima", (g, "L1", "Q"))["peca"] == 0.3

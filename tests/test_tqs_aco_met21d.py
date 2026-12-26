@@ -272,6 +272,42 @@ def test_formas_por_planta_com_o_ldf_completado(tmp_path):
     assert "não gravou o LDF" in aq.formas(tmp_path, ["Cobertura"], perfis, tmp_path, lambda *a: 1)
 
 
+def test_formas_sem_perfis_nao_mexe_no_ldf_e_junta_os_erros_de_todas_as_plantas(tmp_path):
+    """D-3850: sem perfis o LDF fica como o TQS gravou, a primeira planta com erro não segura as outras, e só a causa aparece."""
+    _, aq = _modulos()
+    saidas = {"A": b"ok", "B": "****** ERRO: Viga com ZERO nós\r\n****** ERRO: Comando nao reconhecido\r\n",
+              "C": "****** ERRO: A área deste pavimento (  1220.32m2 ) excede o limite desta versão:  1000.00m2\r\n"}
+
+    def rodar(programa, pasta, entrada=None, saida=None):
+        if programa.name == "FXEXTME.EXE":
+            (pasta / f"{pasta.name}.LDF").write_bytes(b"PROJETO 0\r\n")
+        else:
+            assert entrada.read() == b"PROJETO 0\r\n"
+            texto = saidas[pasta.name]
+            saida.write(texto if isinstance(texto, bytes) else texto.encode("cp1252"))
+        return 1
+    for n in saidas:
+        (tmp_path / n).mkdir()
+    assert aq.formas(tmp_path, ["A"], [], tmp_path, rodar) is None
+    b, c = aq.formas(tmp_path, ["B", "A", "C"], [], tmp_path, rodar).splitlines()
+    assert b.startswith("B:") and "ZERO nós" in b and "Comando" not in b
+    assert c.startswith("C:") and "excede o limite" in c
+
+
+@pytest.mark.parametrize("erro_das_formas, chamadas", [(None, ["formas", "lote"]), ("B: Viga com ZERO nós", ["formas"])])
+def test_planta_a_planta_so_segue_com_o_lote_sem_erro(monkeypatch, tmp_path, erro_das_formas, chamadas):
+    """D-3850: de cima para baixo; sem erro o lote segue com as plantas prontas, com erro ele não roda e a mensagem volta."""
+    m, aq = _modulos()
+    feitas = []
+    monkeypatch.setattr(aq, "formas", lambda pasta, plantas, perfis, prog: (
+        feitas.append("formas"), erro_das_formas)[1] if (plantas, perfis) == (["Topo", "Base"], []) else "ordem errada")
+    monkeypatch.setattr(m, "processar", lambda *a, **k: feitas.append("lote") if k == {"vigas_grelha": True, "plantas_prontas": True}
+                        else "opções erradas")
+    exec_tqs = type("X", (), {"__file__": str(tmp_path / "TQSExec.py")})
+    assert m.processar_planta_a_planta(exec_tqs, "EST-X", tmp_path, ["Base", "Topo"], vigas_grelha=True) == erro_das_formas
+    assert feitas == chamadas
+
+
 # --- achados da revisão -----------------------------------------------------------------------------------------------
 W = "SEC 'W 310 x 38,7' MAT 'ASTM A572 50 345MPa'"
 

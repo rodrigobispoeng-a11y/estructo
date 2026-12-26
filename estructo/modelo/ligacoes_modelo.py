@@ -395,6 +395,8 @@ def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, 
                     continue
             o.principal, o.secundarias = onde.get(o.principal, o.principal), [onde.get(i, i) for i in o.secundarias]
         velha = antigas.get(o.id)
+        if velha is not None and isinstance(o, ps.SoldaMetalica):
+            o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
         if velha is None:
             criados.append(cm.Entrada(o.id, t, "", contas[t], o))
             contas[t] += 1

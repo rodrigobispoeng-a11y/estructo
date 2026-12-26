@@ -146,7 +146,7 @@ def test_tubos_fecham_com_a_massa_publicada(p):
 
 def test_contorno_e_vazio_dos_tubos():
     p = pf.perfil("TR 200 × 100 × 6,30")
-    liquida = pg.area_assinada(pf.contorno(p)) - pg.area_assinada(pf.vazio(p))
+    liquida = pg.area_assinada(pf.contorno_vivo(p)) - pg.area_assinada(pf.vazio_vivo(p))
     r = pf.retangulos(p)
     assert liquida * 1e6 == pytest.approx(200 * 100 - 187.4 * 87.4)
     assert sum((b - a) * (d - c) for a, b, c, d in r) * 1e6 == pytest.approx(liquida * 1e6 + 4 * 6.3 ** 2)

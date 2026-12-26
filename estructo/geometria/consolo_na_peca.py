@@ -40,6 +40,7 @@ class ConsoloNaPeca:
     face: tuple                      # direita e esquerda, onde a mísula começa (a raiz entra mais na face curva)
     trecho: object                   # o trecho do pilar em que ele encosta
     pino: Pino | None = None
+    id: str = ""                     # o do consolo no modelo
 
     @property
     def secao(self) -> tuple:
@@ -70,7 +71,8 @@ def do_pilar(peca) -> list[ConsoloNaPeca]:
         pino = peca.pinos[k] if k < len(peca.pinos) else None
         saida.append(ConsoloNaPeca(nome, topo, direcao, b, c, h_ponta, h_misula, planta,
                                    (onde.ponto(0.0, -m), onde.ponto(0.0, m)), trecho,
-                                   Pino(pino[0], pino[2], onde.ponto(pino[1])) if pino else None))
+                                   Pino(pino[0], pino[2], onde.ponto(pino[1])) if pino else None,
+                                   peca.ids_consolos[k] if k < len(peca.ids_consolos) else ""))
     return sorted(saida, key=lambda x: (-x.topo, x.direcao))
 
 

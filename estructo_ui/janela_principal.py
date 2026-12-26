@@ -2185,6 +2185,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.tabelas.selecionar(self._selecao_3d)
         for janela in self.vistas_de_trabalho:
             janela.definir_selecao(self._selecao_3d)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.definir_selecao(self._selecao_3d)
 
     # Capturas da barra de estado → snaps da planta (J.1; J.19: o nome da captura é o tipo do snap)
     def _snaps_das_capturas(self) -> set[str]:
@@ -4512,6 +4514,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.vista.aplicar(diferenca)
         for janela in self.vistas_de_trabalho:
             janela.aplicar(diferenca)
+        if (posicao := self._janela_da_posicao()) is not None:         # MET.32
+            posicao.recarregar()
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
             if isinstance(aba, EditorEmConstrucao):
@@ -5878,7 +5882,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                         None) if self.projeto is not None else None
         from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
         metalico = edificio is not None and e_metalico(edificio)
-        ids = fora(c.id for c in self.registro.todos()) if metalico else SO_NO_METALICO if edificio is not None else frozenset()
+        ids = fora(c.id for c in self.registro.todos()) if metalico else SO_NO_METALICO
         if ids == self.registro.fora_do_tipo:
             return
         self.registro.fora_do_tipo = ids

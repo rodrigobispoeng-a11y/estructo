@@ -2,6 +2,7 @@
 botões novos de uma frente não colidirem com os das outras em `ribbon.py`). Sem Qt."""
 from __future__ import annotations
 
+from estructo_ui.ribbon_aco import organizar
 from estructo_ui.ribbon_dados import (
     AbaRibbon,
     Etapa,
@@ -11,8 +12,9 @@ from estructo_ui.ribbon_dados import (
     _l,
     _p,
 )
+from estructo_ui.ribbon_etapas import e01_projeto
 
-ETAPA = Etapa(2, "Modelo", "pilar", (
+DECLARADA = Etapa(2, "Modelo", "pilar", (
     # Aba Modelo (D.2J, pedido de 07/11/2026, MOD-03): como a aba Modelo do modelador do TQS
     AbaRibbon("Modelo", (
         # IU.7 (Eng. Rodrigo, 28/11/2026): o pavimento de trabalho se troca só no combo da barra superior e na
@@ -67,6 +69,9 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("câmera", "caixa de vista", "escopo", "elevação", "corte", "ligação", "3D", "região", "detalhe")),
                             _p("metalica.detalhar_selecao", "Detalhar a seleção", "detalhar_selecao",             # MET.22e
                                palavras=("fabricação", "chapa", "peça", "conjunto", "folha", "croqui")),
+                            _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
+                               palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
+                                         "Tekla", "position")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
@@ -351,3 +356,5 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                  palavras=("EI", "eixo de locação", "inclinado")))),
     )),
 ))
+
+ETAPA = organizar(DECLARADA, e01_projeto.ETAPA)      # IU.RM1: o grupo «Aço» acima vira as abas da estrutura metálica (`ribbon_aco.ARRANJO`)

@@ -288,6 +288,7 @@ def test_ida_e_volta_por_stdio(ctx, tmp_path):
 # --- cada ferramenta de modelagem (ADR-0008, 7) --------------------------------------------------------------------
 def _parametros(nome, e, tipo, vol):
     """Um pedido válido de cada ferramenta de Modelagem, sobre o sólido `vol` da planta Tipo."""
+    v1 = next(v for v in tipo.vigas if v.nome == "V1")
     return {"mover": {"ids": [vol.id], "dx": 1.0, "dy": 0.5},
             "copiar": {"ids": [vol.id], "dx": 3.0, "dy": 0.0},
             "girar": {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "angulo": 45.0},
@@ -315,6 +316,10 @@ def _parametros(nome, e, tipo, vol):
             "matriz": {"ids": [vol.id], "dx": 3.0, "nx": 2},
             "matriz_polar": {"ids": [vol.id], "cx": 0.0, "cy": 0.0, "n_itens": 4, "angulo_entre": 90.0},
             "dividir_viga": {"id": next(v.id for v in tipo.vigas if v.nome == "V1"), "posicao": 1.5},
+            "dividir_pecas": {"ids": [v1.id], "partes": 3},
+            "ajustar_ponta": {"ids": [v1.id], "x1": v1.pontos[-1][0] + 0.5, "y1": -1.0, "x2": v1.pontos[-1][0] + 0.5,
+                              "y2": 1.0},
+            "cortar_pecas": {"ids": [v1.id], "contorno": [[1.0, -1.0], [2.0, -1.0], [2.0, 1.0], [1.0, 1.0]]},
             "inserir_parametrico": {"pavimento_id": tipo.id, "definicao": MESA, "ponto": [20.0, 5.0]},
             "pedido_composto": {"acoes": [
                 {"ferramenta": "criar_volumetria", "parametros": {"pavimento_id": tipo.id, "tipo": "Caixa",
@@ -339,6 +344,7 @@ FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5
                          "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
                          "posicionar_perfis", "encostar_perfis",     # idem, em test_posicao_perfis_met32
                          "numerar_pecas", "escolher_peca_principal",      # pedem peças de aço: em test_marcas_fixas_as2
+                         "unir_pecas", "copiar_para_pavimentos",     # IU.TM2: em test_edicao_especial_iu_tm2
                          "agrupar_perfis", "desagrupar_perfis",      # idem, em test_grupos_de_perfis_met21h
                          "trocar_perfis",                # pede peças de aço: em test_troca_perfis_met21b
                          "alterar_rampa",                # pede uma rampa na planta: em test_rampa_comando_vi10e7
@@ -366,6 +372,7 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "espelhar", "matriz", "matriz_polar", "dividir_viga", "unir_vigas", "trocar_perfis", "agrupar_perfis",
                               "desagrupar_perfis", "posicionar_perfis", "encostar_perfis",
                               "numerar_pecas", "escolher_peca_principal",
+                              "dividir_pecas", "unir_pecas", "ajustar_ponta", "cortar_pecas", "copiar_para_pavimentos",
                               "desagrupar_volumetria", "combinar_volumetria", "separar_volumetria",
                               "inserir_parametrico", "pedido_composto",
                               "detalhar_elementos", "criar_abertura", "alterar_laje", "refazer_detalhe",

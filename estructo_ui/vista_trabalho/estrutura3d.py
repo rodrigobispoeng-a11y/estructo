@@ -466,7 +466,7 @@ class Modo3D:
         self.quadro_3d.update()
 
     def _ponto_digitado_3d(self) -> None:
-        if self.quadro_3d.ferramenta == qd.SELECIONAR:
+        if self.quadro_3d.ferramenta == qd.SELECIONAR and self.quadro_3d.alca is None:
             self.usar(qd.BARRA)
         try:
             p = e3.ponto_digitado(self.coordenada.text(), self.quadro_3d.ultimo_ponto, self.quadro_3d.cursor_no_espaco, self.quadro_3d.cota)
@@ -474,7 +474,8 @@ class Modo3D:
             self.avisar(str(erro).capitalize() + ".")
             return
         self.coordenada.clear()
-        self.quadro_3d.marcar(tuple(round(c, 6) + 0.0 for c in p))
+        p = tuple(round(c, 6) + 0.0 for c in p)
+        self.quadro_3d.soltar_alca(p) if self.quadro_3d.alca is not None else self.quadro_3d.marcar(p)
 
     def _funcao_no_3d(self, a, b, valores: dict) -> None:
         if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"], valores["perfil"]) == "Barra":

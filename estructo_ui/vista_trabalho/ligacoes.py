@@ -36,7 +36,7 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
         lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher.",
         lgm.SUPORTE_DA_LONGARINA: "Escolha as longarinas. A macro acha os pilares e montantes, ou usa só os que você também escolher."}
-SEM_CHANFRO = {"chanfro_x": 0.0, "chanfro_y": None, "canto": 0.0}
+SEM_CHANFRO = {"chanfro_x": None, "chanfro_y": None, "canto": 0.0}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
 COPIAR, COPIAR_VARIAS = "copiar_ligacao", "copiar_varias"          # MET.29e
@@ -224,7 +224,7 @@ class PainelLigacao(mc.PainelMacro):
             elif isinstance(campo, CampoNumerico):
                 campo.editor.setPlaceholderText(f"auto: {formatar_numero(valor, 0 if abs(valor - round(valor)) < 0.05 else 1)}" if valor is not None else "auto")
         self.botao_chanfros.setVisible(feito is not None and self.tipo in lgm.SUPORTES and not self.botao_apagar.isHidden()
-                                       and self.valores()["nervura"] == lgm.COM_NERVURA)
+                                       and self.valores()["nervura"] in lgm.NERVURAS)
         self.desenho.definir(feito.vista if feito is not None else None)
         self.avisos.setText("\n".join(feito.avisos) if feito is not None else "")
         self.avisos.setVisible(bool(self.avisos.text()))
@@ -515,7 +515,7 @@ class ModoLigacoes:
             if not self.painel_ligacao.valido():
                 raise cm.ComandoRecusado("corrija os valores marcados")
             outros = [replace(x, parametros={**x.parametros, **novos}) for x in self.edificio.ligacoes_metalicas
-                      if x.id != self.ligacao.id and x.tipo == self.ligacao.tipo and x.parametros.get("nervura") == lgm.COM_NERVURA
+                      if x.id != self.ligacao.id and x.tipo == self.ligacao.tipo and x.parametros.get("nervura") in lgm.NERVURAS
                       and {k: x.parametros.get(k, p) for k, p in SEM_CHANFRO.items()} != novos]
             dif = lgm.lancar(self.edificio, [replace(self.ligacao, parametros=v), *outros], "Chanfrar as nervuras dos suportes", puladas=fora)
         except cm.ComandoRecusado as recusa:

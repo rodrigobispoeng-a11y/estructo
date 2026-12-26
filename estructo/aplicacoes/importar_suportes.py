@@ -24,13 +24,22 @@ def parametros(detalhe) -> dict:
     if d.classe not in lgm.CLASSES:
         raise NaoVaiAo3D(f"o parafuso {d.classe} não está entre os do 3D")
     n = c.nervura
-    nervura = {} if n is None else {"nervura": lgm.COM_NERVURA, "t_nervura": round(1000 * n.espessura, 3), "c_nervura": round(1000 * n.comprimento, 3),
+    nervura = {} if n is None else {"nervura": lgm.NERVURA_CENTRAL if detalhe.central else lgm.COM_NERVURA, "t_nervura": round(1000 * n.espessura, 3), "c_nervura": round(1000 * n.comprimento, 3),
                                     "chanfro_x": round(1000 * n.chanfro[0], 3), "canto": round(1000 * n.canto, 3),
                                     "chanfro_y": None if n.chanfro[0] == n.chanfro[1] else round(1000 * n.chanfro[1], 3)}
     v = {**lgm.padroes(lgm.SUPORTE), **nervura, "espessura": round(1000 * c.espessura, 3), "largura": round(1000 * c.largura, 3), "folga": round(1000 * detalhe.folga, 3),
             "aco": c.aco.nome, "quantidade": d.no_suporte, "borda": round(1000 * d.borda, 3), "no_transpasse": d.na_ponta,
             "diametro": _diametro(1000 * d.diametro), "classe": d.classe, "perna": round(1000 * c.perna, 3)}
+    if detalhe.central and all(abs(q - lgm.CHANFRO_DA_CENTRAL * n.comprimento) < 1e-6 for q in n.chanfro):
+        v["chanfro_x"] = v["chanfro_y"] = None                                               # o automático segue a nervura que se escolher depois
     return {k: x for k, x in v.items() if k in lgm.padroes(detalhe.tipo)}
+
+
+def _iguais(a: dict, b: dict) -> bool:
+    """Se as duas macros dão o mesmo suporte: o chanfro conta pela medida, e só com nervura."""
+    fora = {"chanfro_x", "chanfro_y"}
+    return {k: x for k, x in a.items() if k not in fora} == {k: x for k, x in b.items() if k not in fora} and (
+        a["nervura"] not in lgm.NERVURAS or lgm.chanfros_da_nervura(a) == lgm.chanfros_da_nervura(b))
 
 
 def importar(edificio, resultado) -> Importacao:
@@ -52,7 +61,7 @@ def importar(edificio, resultado) -> Importacao:
             for apoio, tercas in s.detalhe.lugares:
                 m = suporte_no_lugar(edificio, apoio, tercas)
                 pecas = [apoio_da_chapa(edificio, apoio, tercas), *tercas]
-                if m is not None and {**lgm.padroes(m.tipo), **m.parametros} == v and m.tipo == s.detalhe.tipo and m.pecas == pecas and not m.problema:
+                if m is not None and _iguais({**lgm.padroes(m.tipo), **m.parametros}, v) and m.tipo == s.detalhe.tipo and m.pecas == pecas and not m.problema:
                     continue
                 if m is None:
                     nomes.append(lgm.proximo_nome(edificio, s.detalhe.tipo, nomes))

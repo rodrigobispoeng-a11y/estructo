@@ -21,7 +21,9 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_escala as ms
+from estructo.aplicacoes import metalica_propriedades as mp
 from estructo.aplicacoes import metalica_vistas_da_peca as vp
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import cotas_metalica as cm
@@ -83,11 +85,15 @@ def base_do_desenho(antes, acoes=()) -> dict:
             base |= {e.id: e.depois for e in ms.com_a_edicao(_com_a_base(doc, base), campos["escala"][1]).alterados if e.id in base}
         velhas = {v["nome"]: v for v in pj.projecoes(doc)}
         do_objeto = pj.vista_do_objeto(doc) if "aplicacao" in campos else {}
+        era = copy.copy(doc)
         cd.aplicar(doc, dif)
         if "aplicacao" not in campos:
             continue
         for v in pj.projecoes(doc):                          # «Mover vista» também não é
             w = velhas.get(v["nome"])
+            if w is not None and not v["nome"].startswith(pj.CRIADA) and abs(v["k"] - w["k"]) > 1e-9:      # nem a escala dela (MET.30d)
+                base |= mp.levar_gerados(era, w, v, [base[i] for i, nome in do_objeto.items() if nome == v["nome"] and i in base], doc.aplicacao)
+                continue
             dx, dy = (0.0, 0.0) if w is None else (v["o"][0] - w["o"][0], v["o"][1] - w["o"][1])
             if (dx or dy) and dif.alterados:
                 base |= {i: pj.deslocado(base[i], dx, dy) for i, nome in do_objeto.items() if nome == v["nome"] and i in base}
@@ -329,7 +335,8 @@ class _Mao:
             resto = [(q[0] + (x - a[0]) * self.mapa.fator, q[1] + (y - a[1]) * self.mapa.fator) for x, y in d.pontos[1 + len(outras):]]
             d.pontos = [q, *outras, *resto]
             return o
-        return pj.deslocado(o, *self.mapa.desvio(_centro(o)))
+        dona = ((self.mapa.velho.aplicacao or {}).get("textos_das_vistas") or {}).get(o.id)
+        return pj.deslocado(o, *self.mapa.desvio(_centro(o), next((v for v in pj.projecoes(self.mapa.velho) if v["nome"] == dona), None)))
 
     def _cota(self, o):
         d = o.anotacao
@@ -557,8 +564,10 @@ class _Edicoes:
         if a.primitiva is None:
             if a.anotacao.tipo != b.anotacao.tipo:
                 return None
-            d = math.dist(self.mapa.leva(_pontos(a)[0], v)[0], _pontos(b)[0]) / mm if v else math.dist(_pontos(a)[0], _pontos(b)[0]) / mm * 0.2
-            return d + (0.0 if a.anotacao.texto == b.anotacao.texto else 8.0)
+            mesmo = ms.sem_a_escala(a.anotacao.texto) == ms.sem_a_escala(b.anotacao.texto)
+            if not v:                                        # o cabeçalho e as notas andam com o tamanho do desenho
+                return math.dist(_pontos(a)[0], _pontos(b)[0]) / mm * (0.02 if mesmo else 0.2) + (0.0 if mesmo else 8.0)
+            return math.dist(self.mapa.leva(_pontos(a)[0], v)[0], _pontos(b)[0]) / mm + (0.0 if mesmo else 8.0)
         p, q = a.primitiva, b.primitiva
         if p.tipo != q.tipo or len(p.pontos) != len(q.pontos) or abs(p.raio - q.raio) > 2e-3:
             return None
@@ -663,15 +672,22 @@ class Refeito:
     igual: bool = False                                     # o desenho sai como já estava: não há o que refazer
 
 
-def refazer(edificio, criterios, doc, base: dict | None = None) -> Refeito:
+def refazer(edificio, criterios, doc, base: dict | None = None, trocas: dict | None = None,
+            interrupcao: tuple | None = None) -> Refeito:
     """A diferença que põe no documento a peça de agora com as edições dele. `base`: {id: objeto gerado, antes da edição}; None: a do próprio
-    documento (`aplicacao["originais"]`)."""
+    documento (`aplicacao["originais"]`). `trocas` (MET.30d): {id da vista criada: campos novos da definição dela}.
+    `interrupcao` (MET.30e): (vão, mm de papel; quanto da peça aparece, mm dela) da peça comprida; None: a que o desenho já tem."""
     from estructo.aplicacoes import metalica_desenho as md
     vp._exigir_peca(doc)
     base = dict(_base_de(doc) if base is None else base)
     sem_edicao = {o.id for o in doc.objetos if iguais(o, base.get(o.id))}
     editado = copy.deepcopy(doc)
-    novo, peca = md.desenho_da_peca(edificio, criterios, doc)
+    com_ela = copy.copy(doc)
+    if interrupcao is not None:
+        com_ela.aplicacao = {k: v for k, v in doc.aplicacao.items() if k != "interrupcao"}
+        if tuple(interrupcao) != (mj.VAO_MM, 0.0):
+            com_ela.aplicacao["interrupcao"] = list(interrupcao)
+    novo, peca = md.desenho_da_peca(edificio, criterios, com_ela)
     a = editado.aplicacao
     escala, gerada = editado.escala, int(a.get("escala_gerada") or editado.escala)
     if escala != gerada:                                     # compara na escala em que a folha saiu; a escolhida volta no fim
@@ -684,15 +700,21 @@ def refazer(edificio, criterios, doc, base: dict | None = None) -> Refeito:
     mapa = _Mapa(editado, ancoras, {}, fator)
     avisos: list[str] = []
     _casar_vistas(mapa, novo)
+    for nome, (k, *_da_folha) in (a.get("ampliadas") or {}).items():                  # MET.30d: a vista na escala escolhida, qualquer que seja a do desenho
+        w = mapa.novas.get(nome)
+        if w is not None:
+            mapa.novas[nome] = mp.ampliar(novo, w["nome"], k * fator)
     for nome, (dx, dy) in (a.get("deslocadas") or {}).items():
         w = mapa.novas.get(nome)
         if w is not None:
             cd.aplicar(novo, pj.mover_vista(novo, w["nome"], dx * fator, dy * fator))
             mapa.novas[nome] = next(v for v in pj.projecoes(novo) if v["nome"] == w["nome"])
     # as vistas criadas, na ordem (um corte pode ter saído de outra)
+    circulos: dict[str, float] = {}
     detalhes, vivos = [], {o.id for o in editado.objetos}
     for c in a.get("criadas") or ():
-        nome = pj.CRIADA + c["id"]
+        nome, pedida = pj.CRIADA + c["id"], (trocas or {}).get(c["id"], {})
+        c = {**c, **pedida}
         if not any(i in vivos for i in c["objetos"]):        # a vista inteira foi apagada
             continue
         velha = next(v for v in pj.projecoes(editado) if v["nome"] == nome)
@@ -700,11 +722,16 @@ def refazer(edificio, criterios, doc, base: dict | None = None) -> Refeito:
         dx, dy = _desvio_da_vista(mapa, editado, meio)
         try:
             if c["tipo"] == vp.DETALHE:
+                mae, dela = mapa.novas.get(c["mae"]), next((v for v in pj.projecoes(editado) if v["nome"] == c["mae"]), None)
+                r = mae["k"] / dela["k"] if mae and dela and c["mae"].startswith(pj.CRIADA) else 1.0
+                if abs(r - 1.0) > 1e-9:                      # MET.30d: a vista de onde ele sai mudou de escala: a mesma região, na escala dele
+                    c = {**c, "raio": c["raio"] * r, "k": c["k"] / r}
+                    circulos |= dict.fromkeys(c["marcas"], r)
                 detalhes.append((c, (meio[0] + dx, meio[1] + dy)))
                 _projetar_detalhe(mapa, c, detalhes[-1][1])
                 continue
             nova = _definicao(mapa, novo, peca, c)
-            nova, feita = _na_escala(novo, peca, nova, velha["k"], gerada, escala)
+            nova, feita = _na_escala(novo, peca, nova, escala / pedida["escala"] if "escala" in pedida else velha["k"], gerada, escala)
         except cd.ComandoRecusado as erro:
             avisos.append(f"{c['titulo']}: não dá mais para desenhar ({erro})")
             continue
@@ -729,6 +756,9 @@ def refazer(edificio, criterios, doc, base: dict | None = None) -> Refeito:
             refeitos[o.conjunto] = []
         else:
             levados.append(mao.objeto(o))
+    for o in levados:
+        if o.id in circulos and o.primitiva is not None and o.primitiva.raio:
+            o.primitiva.raio *= circulos[o.id]
     for c, lugar in detalhes:                                # por último: a região ampliada leva as linhas feitas à mão nela
         _refazer_detalhe(mapa, novo, levados, c, lugar, avisos)
     edicoes = _Edicoes(base, editado, novo, mapa)
@@ -747,6 +777,10 @@ def refazer(edificio, criterios, doc, base: dict | None = None) -> Refeito:
     saida.id, saida.objetos, saida.niveis = doc.id, [*feitos, *levados], niveis
     saida.aplicacao = {**novo.aplicacao, **({"deslocadas": {mapa.novas[n]["nome"]: [x * fator, y * fator] for n, (x, y) in a["deslocadas"].items() if n in mapa.novas}}
                                             if a.get("deslocadas") else {})}
+    if a.get("textos_das_vistas"):
+        saida.aplicacao["textos_das_vistas"] = {i: mapa.novas[n]["nome"] if n in mapa.novas else n for i, n in a["textos_das_vistas"].items()}
+    if a.get("passos_devidos"):                              # o lugar guardado diz se ainda vale
+        saida.aplicacao["passos_devidos"] = {mapa.novas[n]["nome"] if n in mapa.novas else n: list(x) for n, x in a["passos_devidos"].items()}
     if escala != gerada:
         antes = _com_a_base(saida, {o.id: o for o in novo.objetos})
         como_a_folha_fez |= {e.id: e.depois for e in ms.com_a_edicao(antes, escala).alterados if e.id in como_a_folha_fez}
@@ -755,6 +789,14 @@ def refazer(edificio, criterios, doc, base: dict | None = None) -> Refeito:
     saida.aplicacao = pj.sem_as_apagadas(saida.aplicacao, saida.objetos) or saida.aplicacao
     if como_a_folha_fez:
         saida.aplicacao["originais"] = [pj.para_dict(o) for o in como_a_folha_fez.values()]
+    if interrupcao is not None and novo.escala != gerada:
+        avisos.insert(0, f"com essa interrupção a peça só cabe na folha em 1:{novo.escala} (era 1:{gerada})")
+    if interrupcao is not None and interrupcao[1] != mj.INTEIRA:
+        aparece, comprimento = pj.mostrado(novo)
+        if comprimento - aparece < 0.1:
+            avisos.insert(0, "com essas medidas a peça sai inteira, sem interrupção")
+        elif interrupcao[1] and abs(aparece - interrupcao[1]) > 1.0:
+            avisos.insert(0, f"aparecem {aparece:.0f} mm da peça, e não os {interrupcao[1]:.0f} pedidos")
     if ancoras.sairam:
         avisos.insert(0, "saiu do modelo: " + _contados(ancoras.sairam))
     if ancoras.mudou and vp._folha_do(doc) == vp.CHAPAS and not a.get("elementos") and _medidas(a["ancoras"]) != _medidas(novo.aplicacao["ancoras"]):
@@ -868,6 +910,8 @@ def _na_escala(novo, peca, c: dict, k: float, gerada: int, escala: int) -> tuple
     distância das cotas são os que se veem."""
     feita_em = int(c.get("escala_doc") or gerada)
     if feita_em == gerada == escala:                         # sem escala escolhida, vale a da folha de agora
+        if c["tipo"] == vp.CORTE and c["escala"] == feita_em:                        # MET.30d: o corte acompanha a escala dos da folha
+            c = {**c, "escala": int(novo.escala)}
         return {**c, "escala_doc": novo.escala}, vp.desenhar(peca, c, novo.escala)
     c = {**c, "escala": pj.escala_inteira(feita_em / k), "escala_doc": feita_em}
     feita, so_ela = vp.desenhar(peca, c, feita_em), copy.copy(novo)

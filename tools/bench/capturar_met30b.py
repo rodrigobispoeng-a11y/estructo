@@ -60,8 +60,8 @@ def capturar(pasta: str) -> None:
     x0, y0, x1, _y1 = fl.caixa_ocupada(doc)
     a = vistas["alma"]
     meio = (a[1] + a[3]) / 2
-    fazer(w, CORTE, (a[0] - 0.02, meio), (a[2] + 0.02, meio), (a[0], meio - 0.05), (x0 + 0.42, y0 - 0.3), peca=peca, escala=10)
-    fazer(w, CORTE, (a[0] + 0.1, a[1] - 0.02), (a[0] + 0.1, a[3] + 0.02), (a[0], meio), (x0 + 1.2, y0 - 0.3), peca=peca, escala=5)
+    fazer(w, CORTE, (a[0] - 0.02, meio), (a[2] + 0.02, meio), (a[0], meio - 0.05), (x0 + 0.42, y0 - 0.3), peca=peca)
+    fazer(w, CORTE, (a[0] + 0.1, a[1] - 0.02), (a[0] + 0.1, a[3] + 0.02), (a[0], meio), (x0 + 1.2, y0 - 0.3), peca=peca)
     fazer(w, VISTA, (x0 + 0.45, y0 - 0.82), peca=peca, escala=20, olhar="Isométrica SO")
     w.vista.selecionar([])
     w.vista.enquadrar()
@@ -80,7 +80,7 @@ def capturar(pasta: str) -> None:
     fazer(w, M + "Marca de furos", furos[1], (c[2] + 0.12, furos[1][1] + 0.1))
     fazer(w, SOLDA, (c[2], c[1]), (c[2] + 0.1, c[1] - 0.05), espec=sm.solda(sm.lado("Filete", tamanho="6"), contorno=True), altura=2.5)
     fazer(w, M + "Texto", ((m[0] + m[2]) / 2, y0 - 0.06), texto="PINTAR SÓ DEPOIS DE SOLDAR", moldura="Retangular", altura=2.5)
-    fazer(w, CORTE, (m[0] - 0.03, alto), (m[2] + 0.03, alto), (m[0], alto - 0.1), (x1 + 0.62, y1 - 0.45), peca=peca, escala=5)
+    fazer(w, CORTE, (m[0] - 0.03, alto), (m[2] + 0.03, alto), (m[0], alto - 0.1), (x1 + 0.62, y1 - 0.45), peca=peca)
     w.vista.selecionar([])
     w.vista.enquadrar()
     gravar(w, "2-pilar-editado")
@@ -102,7 +102,7 @@ def capturar(pasta: str) -> None:
     j.olhar.setCurrentIndex(j.olhar.findData("Isométrica SO"))
     j.show()
     gravar(j, "4-criar-vista")
-    j = JanelaCorte("E", 5)
+    j = JanelaCorte("E")
     j.show()
     gravar(j, "5-criar-corte")
 

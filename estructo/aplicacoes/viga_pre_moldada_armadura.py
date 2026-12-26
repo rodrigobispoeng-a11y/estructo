@@ -189,7 +189,17 @@ def _da_flecha(projeto, edificio, viga, peca, proc, vp, dados, criterios) -> pf.
         alfas = dif.alfa_peso_proprio, dif.alfa_permanentes, 0.0
     else:                                                   # sem a taxa comprimida, a favor da segurança
         alfas = (fd.alfa_f(0.0, dif.t0_meses),) * 3
-    return pf.DadosFlecha((xs, [k * m for m in ms], [k * v for v in vs]), tuple((diagrama(p), diagrama(t)) for p, t in depois), n, *alfas, fator=k)
+    return pf.DadosFlecha((xs, [k * m for m in ms], [k * v for v in vs]), tuple((diagrama(p), diagrama(t)) for p, t in depois), n, *alfas, fator=k,
+                          etapas=_flechas_das_etapas(edificio, peca, vp, criterios, k))
+
+
+def _flechas_das_etapas(edificio, peca, vp, criterios, k: float) -> tuple:
+    """PRE.10b (D-3616): os diagramas de ELU de cada etapa de montagem ÷ o γf dela, que é o mesmo em todas as ações, biapoiados e vezes `k`."""
+    from estructo.aplicacoes.etapas_no_calculo import CRITERIO_GAMA
+    das_etapas = [d for d in vp.esforco.do_tipo(ELU) if d.etapa]
+    f = k / pc._criterio(CRITERIO_GAMA, edificio, criterios)
+    return tuple((d.etapa, d.sem_a_capa, (xs, [f * m for m in ms], [f * v for v in vs]))
+                 for d, (xs, ms, vs) in zip(das_etapas, pv.biapoiados(das_etapas, *peca.no_eixo)))
 
 
 def _momento_na_ligacao(peca, esforco) -> float:

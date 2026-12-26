@@ -190,3 +190,88 @@ def test_sem_etapas_nada_e_lido():
     p, e = plataforma("VI")
     r = pm.portico_resolvido(p, e)
     assert r.etapas == () and ec.nas_fundacoes(r, ((cb.CARACTERISTICA,),)) == ([], {})
+
+
+# --- interação solo-estrutura: tubulões e blocos ------------------------------------------------------------------------------------------
+def _sobre_o_solo(fundacao, etapas=(), q=300.0):
+    """Dois pilares com uma viga de `q` kN/m entre eles, sobre um tubulão ou um bloco de quatro estacas."""
+    from tests.test_modelo_conjunto_se7 import QUATRO
+    from tests.test_portico_molas_dos_blocos_p12e6 import _edificio as com_bloco
+    from tests.test_tubulao_interacao_se6b2 import edificio as com_tubulao
+    if fundacao not in _BASE:
+        ed, _x, projeto = com_tubulao(modelo=0, dois=True) if fundacao == "tubulão" else com_bloco(QUATRO, modelo=0, dois=True)
+        ed.pavimentos[1].vigas = [el.Viga("V1", b=0.15, h=0.50, pontos=[(p.x, p.y) for p in ed.pilares], moldada_no_local=True)]
+        _BASE[fundacao] = projeto
+    projeto = copy.deepcopy(_BASE[fundacao])
+    ed, = projeto.edificios
+    viga, = ed.pavimentos[1].vigas
+    viga.cargas.append(el.CargaAplicada(valor=q, natureza="Permanente"))
+    ed.tipo_estrutura = pre.PRE_MOLDADA
+    ed.pre_moldado.regioes = [em.RegiaoMontagem("A", "A")]
+    for x in (*ed.pilares, viga):
+        x.regiao = "A"
+    ed.pre_moldado.etapas = list(etapas)
+    projeto.criterios.append(Criterio(ec.CRITERIO_GAMA, 1.4, "edifício", ed.id))
+    return projeto, ed
+
+
+@pytest.mark.parametrize("fundacao", ("tubulão", "bloco"))
+def test_fundacao_profunda_pela_etapa_que_governa(fundacao):
+    """A etapa com 200 % da permanente: carga, tensão, recalque e armadura do fuste são os do edifício com o dobro da carga."""
+    from estructo.fundacoes.interacao import modelo_conjunto as mc
+    m = mc.calcular(*_sobre_o_solo(fundacao, [_tudo(permanente=2.0)]))
+    dobro = mc.calcular(*_sobre_o_solo(fundacao, q=600.0))
+    sem = mc.calcular(*_sobre_o_solo(fundacao))
+    assert [n for n, _m in m.etapas] == ["Etapa 1"] and not any("Etapa" in c.nome for c in m.combinacoes)
+    a, b, c = ((x.tubuloes or x.elementos)[0] for x in (m, dobro, sem))
+    assert a.pior.combinacao.endswith("(Etapa 1)")
+    if fundacao == "tubulão":
+        assert (a.nk_max, a.recalque) == pytest.approx((b.nk_max, b.recalque), rel=1e-6)
+        assert a.pior.aproveitamento == pytest.approx(b.pior.aproveitamento, rel=1e-6) and a.nk_min == pytest.approx(c.nk_min, rel=1e-6)
+        assert a.topo.atende == b.topo.atende and max(x.sigma for x in a.topo.contatos) == pytest.approx(max(x.sigma for x in b.topo.contatos), rel=1e-6)
+        assert m.no_fundo(a.id, a.pior.combinacao, a.pior.modelo)[0] == pytest.approx(a.pior.n)
+    else:
+        assert (a.pior.nk_max, a.recalque) == pytest.approx((b.pior.nk_max, b.recalque), rel=1e-6)
+    assert m.armadura(a.id, 0).adotada == dobro.armadura(b.id, 0).adotada
+    n, dn = (max(x.extremos(e.id, 0), key=lambda z: (z.esforco == "n", z.valor)) for x, e in ((m, a), (dobro, b)))
+    assert n.valor == pytest.approx(dn.valor, rel=1e-6) and "Etapa 1" in n.combinacao
+    assert mc.calcular(*_sobre_o_solo(fundacao, [_tudo(permanente=2.0)]), etapas=False).etapas == ()
+
+
+# --- flecha da viga -----------------------------------------------------------------------------------------------------------------------
+def _flecha(*etapas, **outros):
+    from estructo.vigas import peca_flecha as pf
+    from tests import test_viga_flecha_pre11c as t
+    return t, pf, t._armada(5.0, 1.0, 2.0, etapas=tuple((n, sem, t._diagrama(q)) for n, sem, q in etapas), **outros).flecha
+
+
+@pytest.mark.norma("NBR 9062", "5.4.2.4")
+def test_flecha_na_etapa_antes_e_depois_da_capa():
+    """Sem a capa, 6 kN/m (48 kN·m, abaixo de Mr = 51,9) na peça sozinha: 5·6·L⁴/(384·E·I). Solidarizada, os 5 da montagem na peça e o 1 que falta na
+    seção com a capa. As duas contra L/350."""
+    t, pf, r = _flecha(("Etapa 1", True, 6.0), ("Etapa 1", True, 5.5), ("Etapa 2", False, 6.0))
+    ip, ic = 0.3 * 0.5 ** 3 / 12, pf.bruta(pf.faixas(t.SECAO, 0.5, t.CAPA.faixas, 0.5))[0]
+    um, dois = (f for f in r.fases if "Etapa" in f.nome)
+    assert "Etapa 1" in um.nome and um.flecha == pytest.approx(t._w(6.0, t._ecs(28) * ip))
+    assert "Etapa 2" in dois.nome and dois.flecha == pytest.approx(t._w(5.0, t._ecs(28) * ip) + t._w(1.0, t._ecs(40) * ic))
+    assert um.den == dois.den == 350 and r.fases[-1].nome == pf.FINAL and r.fases[0].nome == pf.SOZINHA
+
+
+def test_flecha_da_etapa_no_modelo():
+    """20 kN/m de permanente com a viga ainda sem a capa: a etapa entra na flecha com a carga sem o γf, 23,25 kN/m no máximo, e passa a memória."""
+    from estructo.aplicacoes import viga_pre_moldada_armadura as va
+    from estructo.vigas import memoria_viga as mv
+    from estructo.vigas import processamento as pv
+
+    def cargas(_p, e):
+        for v in e.pavimentos[1].vigas:
+            v.cargas.append(el.CargaAplicada(valor=20.0, natureza="Permanente"))
+    p, e, r = _resolver(_etapa({"A": 2}, permanente=1.0), regioes=("A",), antes=cargas)
+    proc = pv.processar_pavimento(p, e, e.pavimentos[1].id, portico=r)
+    pecas, _av, _f = va.armar_vigas(p, e, {i: (proc, x) for i, x in proc.vigas.items()})
+    dados = pecas[0].armada.dados
+    (_nome, sem_a_capa, (_x, ms, _v)), = [max(dados.flecha.etapas, key=lambda t: max(t[2][1]))]
+    k = dados.flecha.fator
+    assert sem_a_capa and 23.0 * dados.vao ** 2 / 8 * 0.98 <= max(ms) / k <= 23.25 * dados.vao ** 2 / 8 * 1.01
+    fase, = (f for f in pecas[0].armada.flecha.fases if "Etapa 1" in f.nome)
+    assert fase.flecha > 0.0 and any("Etapa 1" in getattr(b, "nome", "") for b in mv._flecha_da_peca("V1-1", pecas[0].armada.flecha).blocos)

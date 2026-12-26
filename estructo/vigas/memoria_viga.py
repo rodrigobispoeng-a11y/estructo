@@ -251,7 +251,7 @@ def _flecha_da_peca(nome: str, f) -> me.Secao:
                 ("Demais permanentes", f"{cm(f.permanentes)} cm, αf = {_br(f.alfas[1])}"),
                 ("Variável, quase permanente", f"{cm(f.variaveis)} cm, αf = {_br(f.alfas[2])}")]
     fases = [me.Verificacao(f"Flecha: {x.nome}", x.flecha * 100.0, x.limite * 100.0, "cm", "NBR 9062:2017 5.4.2, tabela 8", _situacao(x.ok),
-                            combinacao="quase permanente", expressao=f"a ≤ L/{x.den}",
+                            combinacao="característica da etapa" if x.nome.startswith(pf.NA_ETAPA) else "quase permanente", expressao=f"a ≤ L/{x.den}",
                             calculo=f"a = {cm(x.flecha)} cm {'≤' if x.ok else '>'} L/{x.den} = {cm(x.limite)} cm") for x in f.fases]
     blocos = [me.ChaveValor(parcelas), *fases]
     if f.contraflecha > 0.0:

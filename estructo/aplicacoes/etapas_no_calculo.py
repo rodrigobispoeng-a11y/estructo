@@ -305,14 +305,20 @@ def tem_etapas(edificio) -> bool:
     return e_pre_moldado(edificio) and bool(edificio.pre_moldado.etapas)
 
 
+def portico_da_etapa(x):
+    """O `PorticoResolvido` do edifício da etapa (`projeto_da_etapa`), com as grelhas dela soltas no fim; as do modelo ficam."""
+    from estructo.analitico import grelha
+    from estructo.aplicacoes import pilares_do_modelo as pm
+    with grelha.mesas_da_etapa():
+        return pm.portico_resolvido(x.projeto, x.edificio, x.etapa.nome, etapa=x.etapa)
+
+
 def calcular(projeto, edificio, etapa, snap_modelo) -> CalculoDaEtapa:
     """Uma etapa: o pórtico dela resolvido e os esforços levados ao modelo (`snap_modelo`: o pórtico da estrutura acabada)."""
     from estructo.analitico import grelha
-    from estructo.aplicacoes import pilares_do_modelo as pm
     from estructo.fundacoes import planta_cargas
     x = projeto_da_etapa(projeto, edificio, etapa)
-    with grelha.mesas_da_etapa():                                          # as grelhas dela, soltas no fim; as do modelo ficam
-        portico = pm.portico_resolvido(x.projeto, x.edificio, etapa.nome, etapa=etapa)
+    portico = portico_da_etapa(x)
     avisos: list[str] = list(portico[3])
     gama_z = _gama_z(x, portico) if etapa.vento > 0.0 or etapa.desaprumo else ()
     vigas = _vigas(x, edificio, portico, avisos)

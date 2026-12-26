@@ -1438,7 +1438,7 @@ def _recalques_do_edificio(projeto, edificio, portico, r) -> None:
     if modelo_conjunto.tem_fundacao_profunda(edificio):
         return
     try:
-        modelo = modelo_conjunto.calcular(projeto, edificio, lambda _p, _e: portico)
+        modelo = modelo_conjunto.calcular(projeto, edificio, lambda _p, _e: portico, etapas=False)
         if modelo.rasas:
             bacia.dos_pilares(modelo)
         r.recalques = modelo

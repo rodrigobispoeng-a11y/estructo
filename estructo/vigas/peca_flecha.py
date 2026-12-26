@@ -4,7 +4,8 @@ A peça recebe sozinha o peso próprio dela, o da laje e o da capa; o que vem de
 com a seção, o concreto e a rigidez da fase em que entra (NBR 9062:2017, 5.4.2.4), e são comparadas aos limites da tabela 8:
 - peça sozinha, logo depois de montada, só com o peso dela: L/500;
 - solidarizada, sem a carga variável, sem fluência: L/350;
-- final, na quase permanente, com a fluência de cada parcela: L/250 até 15 m, L/300 até 20 m e L/350 acima.
+- final, na quase permanente, com a fluência de cada parcela: L/250 até 15 m, L/300 até 20 m e L/350 acima;
+- em cada etapa de montagem do edifício (PRE.10b, D-3616), sem fluência, com a carga característica dela: L/350, o de antes da carga variável.
 
 Rigidez: a de Branson (NBR 6118, 17.3.2.1.1). Na seção com a capa, a fissuração conta a tração que a montagem deixou no fundo da peça: o momento
 da montagem entra multiplicado pela razão dos módulos de resistência, Wcomposta/Wpeça. Unidades: m, kN e MPa.
@@ -20,6 +21,7 @@ from estructo.normas import materiais_6118 as mt
 from estructo.vigas import els
 
 SOZINHA, SOLIDARIZADA, FINAL = "peça sozinha, com o peso dela", "solidarizada, sem a carga variável", "final, com a fluência"
+NA_ETAPA = "na montagem, "
 DEN_SOZINHA, DEN_SOLIDARIZADA = 500, 350            # NBR 9062:2017, tabela 8
 DEN_FINAL = ((15.0, 250), (20.0, 300), (math.inf, 350))
 DEN_FABRICACAO = 300                                # a maior contraflecha de fabricação
@@ -38,6 +40,7 @@ class DadosFlecha:
     alfa_permanentes: float = 1.3
     alfa_variaveis: float = 0.0
     fator: float = 1.0              # D-2603, o que já multiplica os diagramas
+    etapas: tuple = ()              # PRE.10b: ((nome da etapa de montagem, sem a capa solidarizada, (x, M, V) biapoiado da carga toda), ...)
 
 
 @dataclass(frozen=True)
@@ -200,6 +203,16 @@ def calcular(d, baixo, cima) -> FlechaDaPeca | None:
     so_a_peca = 5.0 * q_peca * vao ** 4 / 384.0 / sozinha.ei(q_peca * vao ** 2 / 8.0)
     ficou = m_montagem * composta.w / sozinha.w                             # a tração da montagem, como momento na seção composta
 
+    def da_etapa(sem_a_capa, diagrama) -> float:
+        """Antes da capa, tudo na peça; depois, o peso da montagem na peça e o que passa dele na seção com a capa."""
+        if sem_a_capa:
+            return flecha_ei(diagrama) / sozinha.ei(_maximo(diagrama))
+        a_mais = max(flecha_ei(diagrama) - flecha_ei(f.montagem), 0.0)
+        return na_montagem + a_mais / composta.ei(ficou + max(_maximo(diagrama) - m_montagem, 0.0))
+    das_etapas: dict[str, float] = {}
+    for nome, sem_a_capa, diagrama in f.etapas:
+        das_etapas[nome] = max(das_etapas.get(nome, 0.0), da_etapa(sem_a_capa, diagrama))
+
     def resultado(permanentes, tudo) -> FlechaDaPeca:
         perm = flecha_ei(permanentes) / composta.ei(ficou + _maximo(permanentes))
         ei_final = composta.ei(ficou + max(_maximo(permanentes), _maximo(tudo)))
@@ -210,6 +223,7 @@ def calcular(d, baixo, cima) -> FlechaDaPeca | None:
         fases = [Fase(SOZINHA, so_a_peca, DEN_SOZINHA, vao / DEN_SOZINHA)]
         if junto:
             fases.append(Fase(SOLIDARIZADA, na_montagem + perm, DEN_SOLIDARIZADA, vao / DEN_SOLIDARIZADA))
+        fases += [Fase(NA_ETAPA + nome, w, DEN_SOLIDARIZADA, vao / DEN_SOLIDARIZADA) for nome, w in das_etapas.items()]
         return FlechaDaPeca(vao, (*fases, Fase(FINAL, final, den, vao / den)), na_montagem, perm, var, alfas, ei_montagem, ei_final)
     return max((resultado(*par) for par in f.depois), key=lambda r: r.fases[-1].flecha)
 

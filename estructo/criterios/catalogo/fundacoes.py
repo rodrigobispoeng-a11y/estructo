@@ -177,6 +177,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("blocos_mbt_pilar_excentrico", "Blocos: MBT também com o pilar fora do centro das estacas (1 sim, 0 não)",
                       "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
                       "BLOCO.LST do TQS: FEq com a excentricidade como momento; D-3122", _B_ESC, _BLOCOS),
+    # D-3786 (26/12/2026, BLOCO.LST da EST-OP-FUNDACOES, B6 sob dois pilares): a conta do TQS com um pilar só, o retângulo que contém
+    # todos; a treliça com cada pilar no lugar fica como mínimo (substitui a D-709 pela regra «padrão = TQS»)
+    DefinicaoCriterio("blocos_mbt_varios_pilares", "Blocos: MBT também com vários pilares, pelo retângulo que os contém (1 sim, 0 não)",
+                      "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
+                      "BLOCO.LST do TQS: pilar fictício envolvente; D-3786", _B_ESC, _BLOCOS),
+    # D-3787 (26/12/2026, BLOCO.LST do TQS, 5 blocos de três estacas): Rs = Rd·c/(z·√3) nos três lados
+    DefinicaoCriterio("blocos_mbt_triangular", "Blocos: MBT do TQS no bloco de três estacas em triângulo (1 sim, 0 não)",
+                      "Blocos sobre estacas", 1.0, 0.0, 1.0, "adimensional",
+                      "BLOCO.LST do TQS: Rs = Rd·c/(z·√3); D-3787", _B_ESC, _BLOCOS),
     # D-2446 (22/12/2026, BLOCO.LST do TQS V26, 13 blocos): a área espraiada do nó sob o pilar não passa de 0,85 da largura
     DefinicaoCriterio("blocos_largura_no_superior", "Blocos: largura máxima do nó sob o pilar, fração da largura do "
                       "bloco (0 = sem limite)", "Blocos sobre estacas", 0.85, 0.0, 1.0, "adimensional",
@@ -278,7 +287,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                    "blocos_flexivel", "blocos_gama_solo", "blocos_secao_pilar_b1",
                                    "blocos_taxa_pilar_fusco", "blocos_gama_n", "blocos_gama_n_no_estaca", "blocos_mult_malha", "blocos_braco_bielas",
                                    "blocos_no_pilar", "blocos_tirante_principal", "blocos_coef_altura_util",
-                                   "blocos_mbt_pilar_excentrico",
+                                   "blocos_mbt_pilar_excentrico", "blocos_mbt_varios_pilares", "blocos_mbt_triangular",
                                    "blocos_largura_no_superior",
                                    "blocos_quadrado_tolerancia", "blocos_tirante_7_24", "blocos_ceb_mult",
                                    "estacas_comprimento", "estacas_armadura_comprimento_min", "estacas_armadura_por",

@@ -2813,8 +2813,16 @@ class _Gerador:
                 # coluna de células de DENTRO que corre na viga segue a D-2121
                 lo_o, hi_o = nv.get("fileiras_com_forma", {}).get(outra, (-math.inf, math.inf))
                 faixas_v = [poli for _v, _r, _e, fx in self.faixas for poli in fx]
-                uteis = [cel for cel in uteis if lo_o < cel[kk] < hi_o or
-                         not any(pg.ponto_no_poligono(cel, f) != pg.FORA for f in faixas_v)]
+                # D-3788 (FOR0004M.GRE do EST-OP-VAOS, Tipo): com o centro 2,2 cm FORA da viga (55 % do vazio da célula livre) o TQS também
+                # não tem a linha; na OBRA-8 a célula está inteira fora dela. Entre os dois, hipótese: a linha pede 3/4 do vazio livre
+                quarto = (e[outra] - bw[outra]) / 4 - 1e-6
+
+                def _na_viga(cel):
+                    para_fora = quarto if cel[kk] >= hi_o else -quarto
+                    pontos = [cel[kk] + para_fora * i / 2 for i in range(3)]           # do centro ao meio da meia largura do vazio
+                    return any(pg.ponto_no_poligono((cel[0], t) if d == "y" else (t, cel[1]), f) != pg.FORA
+                               for t in pontos for f in faixas_v)
+                uteis = [cel for cel in uteis if lo_o < cel[kk] < hi_o or not _na_viga(cel)]
             for c in sorted({cel[k] for cel in uteis}):
                 ao_longo = sorted(cel[kk] for cel in uteis if abs(cel[k] - c) < 1e-6)
                 corridas = []

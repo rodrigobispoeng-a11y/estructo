@@ -91,10 +91,13 @@ def angulo_do_caso(snap, caso: str) -> float | None:
 
 def gamas_do_estructo(portico) -> dict[str, tuple[float | None, float | None]]:
     """{caso de vento: (ângulo, γz)} do pórtico do Estructo (`ProcessamentoPilares.portico`)."""
+    from estructo.analitico import desaprumo as dp
     from estructo.analitico import estabilidade as es
     from estructo.fundacoes.blocos import cargas as cb
     snap, resultados = portico[0], portico[1]
-    verticais = [c for c in es.casos_verticais(snap) if c in resultados]
+    # D-3789: a carga vertical do PORALF é a do caso 1 («Todas permanentes e acidentais dos pavimentos»), sem os casos próprios do usuário;
+    # só aqui, na comparação: o relatório e o dimensionamento do Estructo contam a carga inteira
+    verticais = [c for c in es.casos_verticais(snap) if c in resultados and c in dp.CASOS_VERTICAIS]
     saida = {}
     for k in snap.casos:
         if k.tipo == cb.VENTO and k.id in resultados:

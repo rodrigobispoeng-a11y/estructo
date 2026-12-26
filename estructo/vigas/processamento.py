@@ -260,7 +260,7 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, 
     `normais` (`pilares_nascendo.normais_do_portico`) dá a carga pela normal do pórtico enrijecido, como o TQS."""
     from estructo.analitico import pilares_nascendo as pn
     snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)      # PG.16: a da transferência, no global
-    if snap.erros or not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia):
+    if snap.erros or not tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
         return snap
 
     def de_cima(pav_id, k):
@@ -274,9 +274,10 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, 
 
 
 def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool:
-    """S.13c: a planta recebe pilar que nasce em viga (a grelha dela muda com o pórtico, D-1055)."""
+    """S.13c: a planta recebe pilar que nasce em viga (a grelha dela muda com o pórtico, D-1055) ou segura um tirante
+    (D-3853)."""
     from estructo.analitico import pilares_nascendo as pn
-    return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia))
+    return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia) or pn.tirantes_na_planta(edificio, pavimento_id, ocorrencia))
 
 
 def inercia_das_rpus(projeto, edificio, pavimento, ocorrencia: int = 1) -> tuple | None:
@@ -1015,12 +1016,14 @@ def suspensoes(proc: ProcessamentoGrelha, projeto, edificio) -> None:
 
 def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNascendo]:
     """Pilares que nascem em viga nesta planta (`nasce_em` «Viga», primeira planta = esta) com o centro da seção
-    dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410)."""
+    dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410). O tirante e o pilar de
+    tração não contam: apoiam a viga (D-3853)."""
     from estructo.geometria import poligonos as pg
+    from estructo.modelo.elementos import pendura_a_viga
     from estructo.geometria.solidos import caixa_do_pilar
     saida = []
     for pilar in edificio.pilares:
-        if pilar.nasce_em != "Viga" or not pilar.lances or pilar.nasce_pavimento_id != pavimento_id:
+        if pilar.nasce_em != "Viga" or not pilar.lances or pilar.nasce_pavimento_id != pavimento_id or pendura_a_viga(pilar):
             continue
         lance = pilar.lances[0]                 # o primeiro lance, que sobe do nível desta planta (D-590)
         poli = caixa_do_pilar(pilar, lance)

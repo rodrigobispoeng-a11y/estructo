@@ -311,7 +311,7 @@ class JanelaParametricos(QDialog):
         """N.8: a escolha numa lista. O texto da célula continua sendo o valor; digitar procura por qualquer pedaço do nome."""
         lista = QComboBox()
         lista.setObjectName(f"lista_{p.nome}")
-        opcoes = pf.opcoes(p.lista)
+        opcoes = [n for n in pf.opcoes(p.lista) if n == valor or n not in pf.catalogo() or not pf.fora_de_uso(pf.catalogo()[n])]
         lista.addItems(opcoes)
         lista.setCurrentText(valor)
         if len(opcoes) > 10:

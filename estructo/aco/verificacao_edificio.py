@@ -99,9 +99,19 @@ class PerfilVerificado:
 
 
 @dataclass(frozen=True)
+class DetalheDoSuporte:
+    """MET.9m: o que a macro «Suporte de terça» precisa para pôr no 3D a chapa calculada."""
+    chapa: object                                    # `suporte_terca.Suporte`
+    parafusos: te.Parafusos
+    folga: float                                     # m, da mesa da viga à terça
+    lugares: tuple[tuple[str, tuple[str, ...]], ...]             # (viga ou banzo, a terça ou as duas) de cada chapa
+
+
+@dataclass(frozen=True)
 class SuporteVerificado(PerfilVerificado):
     """MET.9l: as chapas de suporte iguais das terças de uma macro; `perfil` é a chapa e `banzos`, as outras terças."""
     quantos: int = 0
+    detalhe: DetalheDoSuporte | None = None
 
 
 @dataclass

@@ -29,7 +29,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import perfis_metalicos as pf
 
 ACO, PERNA = "ASTM A36", 0.005
-LARGURA_MINIMA, ENTRE_PONTAS = 0.10, 0.010       # m; a segunda, entre as duas terças biapoiadas
+ENTRE_PONTAS = 0.010                             # m, entre as duas terças biapoiadas
 QUEM_APOIA = ("Viga de cobertura", "Banzo")      # antes das outras barras que chegam ao nó
 
 
@@ -44,12 +44,19 @@ class _NoDeApoio:
     na_ponta: bool
     eixos: tuple[np.ndarray, np.ndarray, np.ndarray]        # da terça: comprimento, largura e altura
     avisos: tuple[str, ...] = ()
+    apoio: str = ""                              # o id da viga ou do banzo
+    mesa: float = 0.0                            # m, a largura da face que recebe a chapa; zero: não se conhece
+    rampa: tuple[float, float] = (0.0, 0.0)      # quanto quem apoia cai (m/m) na largura da terça: para as costas da alma e para o outro lado
 
     @property
     def largura(self) -> float:
-        """Da chapa (m), de 10 em 10 mm."""
-        lateral = max(max(2 * q.diametro, lg.borda_minima(q.diametro * 1000) / 1000) + abs(q.x) for q in self.pontas)
-        return max(LARGURA_MINIMA, math.ceil(200 * lateral - 1e-6) / 100)
+        return st.largura_automatica(self.pontas, self.mesa)
+
+    def mais_alta(self, espessura: float) -> float:
+        """m a mais da solda à terça, com a alma dela fora do esquadro da viga ou na cumeeira: a borda da mesa que encosta primeiro levanta a terça,
+        e o pé da chapa, nas costas da alma, fica mais embaixo (D-3325)."""
+        metade = max(c.b for q in self.pontas for c in q.perfis) / 2
+        return max(0.0, max(0.0, *(-r * metade for r in self.rampa)) + self.rampa[0] * (metade + espessura / 2))
 
 
 @dataclass
@@ -132,6 +139,7 @@ class _Leitor:
             if p.motivo:
                 raise NaoPrevisto(p.motivo)
         x, largura, altura = (np.array(e, float) for e in self.j.eixos[next(iter(por_terca.values()))[0].id])
+        altura = -altura if altura[2] < 0 else altura                # a terça girada 180° para virar a alma continua em cima da viga
         viga, avisos = apoios[0], self._de_pe(apoios, altura)
         correntes = sum((self.no_no(b, no) for b in self.j.chegam[no] if self.j.funcao(b) == bm.CORRENTE and b.id in self.onde),
                         np.zeros((len(self.nomes), 3)))
@@ -147,7 +155,7 @@ class _Leitor:
         forcas = np.stack([-(forcas @ altura), forcas @ largura, forcas @ x], axis=2)
         s, aco = self._viga(viga)
         return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, s is not None and self._perto_da_ponta(viga, no, max(s.h, 10 * s.tf)),
-                          (x, largura, altura), avisos)
+                          (x, largura, altura), avisos, viga.origem[0].elemento_id, self._mesa(viga), self._rampa(apoios, no, largura, altura))
 
     def _de_pe(self, apoios, altura) -> tuple[str, ...]:
         """A chapa acompanha a alma da terça: a conta vale com a alma de pé sobre a viga. Na cumeeira, a referência é a média das duas águas."""
@@ -225,6 +233,21 @@ class _Leitor:
         return [(qual, -tc._salto(x, mais.vy, onde) * altura - tc._salto(x, mais.vx, onde) * largura)
                 for qual, mais in te.acrescimos(p.continua, t, x, todos=True).items()]
 
+    def _rampa(self, apoios, no: str, largura, altura) -> tuple[float, float]:
+        """Do lado em que nenhuma viga sai do nó vale a continuação da outra."""
+        quedas: dict[int, float] = {}
+        for b in apoios:
+            d = np.array(self.j.direcao(b), float) * (1.0 if self.j.raiz(b.no_i) == no else -1.0)
+            lado = float(d @ largura)
+            if self.j.funcao(b) == self.j.funcao(apoios[0]) and abs(lado) > 0.5:
+                quedas.setdefault(0 if lado < 0 else 1, -float(d @ altura) / abs(lado))           # as costas do U ficam em −largura
+        costas = quedas.get(0, -quedas.get(1, 0.0))
+        return costas, quedas.get(1, -costas)
+
+    def _mesa(self, b) -> float:
+        nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
+        return st.mesa_do_apoio(nome, getattr(e, "angulo", 0.0)) if nome and abs(self.j.direcao(b)[2]) <= 0.7 else 0.0
+
     def _viga(self, b) -> tuple[SecaoAco | None, Aco | None]:
         """A seção da viga, para a mesa e a alma dela: só a I de pé."""
         nome, e = self.j.perfil.get(b.secao_id, ""), self.j.elementos.get(b.origem[0].elemento_id)
@@ -235,13 +258,13 @@ class _Leitor:
 
 # --- dimensionamento ------------------------------------------------------------------------------------------------
 def _chapa(n: _NoDeApoio, espessura: float, folga: float) -> st.Suporte:
-    perna = max(PERNA, lg.perna_minima(espessura * 1000) / 1000)
+    perna, folga = max(PERNA, lg.perna_minima(espessura * 1000) / 1000), folga + n.mais_alta(espessura)
     altura = max(st.altura_automatica(q, folga) for q in n.pontas)
     return st.Suporte(buscar_aco(ACO), espessura, n.largura, altura, folga, perna)
 
 
 def _verificar(n: _NoDeApoio, espessura: float, folga: float) -> dict[str, Verificacao]:
-    return st.verificar(_chapa(n, espessura, folga), n.pontas, *(n.forcas[:, :, q] for q in range(3)), n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta)
+    return st.verificar(_chapa(n, espessura, folga), n.pontas, *(n.forcas[:, :, q] for q in range(3)), n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa)
 
 
 def suportes(v) -> list:
@@ -282,7 +305,14 @@ def _do_grupo(g: _Grupo, escolha: str, leitor: _Leitor) -> list:
             feitos, espessura = {k: [_verificar(n, t, leitor.folga) for n in nos] for k, nos in por_tamanho.items()}, t
         except NaoPrevisto:                                         # a mais grossa não cabe: fica a última que coube
             break
-    saida = [_juntar(g.nome, nos, feitos[k], espessura, leitor) for k, nos in sorted(por_tamanho.items())]
+    # na cumeeira a altura também depende da espessura: os grupos saem com a que ficou
+    finais: dict[tuple, tuple[list, list]] = defaultdict(lambda: ([], []))
+    for k, nos in por_tamanho.items():
+        for n, r in zip(nos, feitos[k], strict=True):
+            s = _chapa(n, espessura, leitor.folga)
+            for lista_, x in zip(finais[(s.largura, s.altura)], (n, r), strict=True):
+                lista_.append(x)
+    saida = [_juntar(g.nome, nos, contas, espessura, leitor) for _k, (nos, contas) in sorted(finais.items())]
     por_motivo = defaultdict(list)
     for n in sem_conta:
         por_motivo[n.motivo].append(n)
@@ -303,15 +333,19 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], t: float, leit
     mm = " × ".join(f"{1000 * x:.0f}" for x in (s.largura, s.altura)) + f" × {1000 * t:.2f}".rstrip("0").rstrip(".").replace(".", ",")
     parafuso = next(nome for nome, x in DIAMETROS if abs(x - d.diametro) < 1e-9)
     por_terca = f"{d.no_suporte} parafuso{'s' if d.no_suporte > 1 else ''} {d.classe} de {parafuso}" + (" em cada terça" if len(nos[0].pontas) > 1 else "")
-    avisos = [f"Chapa de pé soldada na viga, com {1000 * s.folga:.0f} mm entre a viga e a terça, filete de {1000 * s.perna:.0f} mm dos dois lados e {por_terca}.",
+    avisos = [f"Chapa de pé soldada na viga, com {1000 * leitor.folga:.0f} mm entre a viga e a terça, filete de {1000 * s.perna:.0f} mm dos dois lados e {por_terca}.",
               f"Suporte mais solicitado: {' e '.join(e.nome for e in n.tercas)}."]
+    if any(0 < x.mesa < s.largura - 1e-6 for x in nos):
+        avisos.append(f"A chapa passa da mesa de quem a recebe, de {1000 * min(x.mesa for x in nos if x.mesa):.0f} mm: só essa largura entra na conta da solda.")
     if any(x.viga is None for x in nos):
         avisos.append("A mesa e a alma de quem recebe a chapa só são verificadas na viga I de pé.")
     avisos += dict.fromkeys(a for x in nos for a in x.avisos)
     ids = tuple(dict.fromkeys(e.id for x in (n, *nos) for e in x.tercas))
-    return _resultado(nome, ids, f"Chapa {mm} mm", len(nos), tuple(verificacoes), avisos=tuple(avisos), altura=s.altura)
+    return _resultado(nome, ids, f"Chapa {mm} mm", len(nos), tuple(verificacoes), avisos=tuple(avisos), altura=s.altura,
+                      detalhe=ve.DetalheDoSuporte(s, d, leitor.folga, tuple((x.apoio, tuple(e.id for e in x.tercas)) for x in nos)))
 
 
-def _resultado(nome: str, ids: tuple[str, ...], chapa: str, quantos: int, verificacoes=(), avisos=(), motivo: str = "", altura: float = 0.0):
+def _resultado(nome: str, ids: tuple[str, ...], chapa: str, quantos: int, verificacoes=(), avisos=(), motivo: str = "", altura: float = 0.0,
+               detalhe=None):
     return ve.SuporteVerificado(ids[0], f"Suportes de {nome}", ve.SUPORTE, chapa, ACO, altura, (0.0, 0.0), 0.0, (), verificacoes=verificacoes,
-                                motivo=motivo, avisos=avisos, banzos=ids[1:], quantos=quantos)
+                                motivo=motivo, avisos=avisos, banzos=ids[1:], quantos=quantos, detalhe=detalhe)

@@ -1,0 +1,105 @@
+"""MET.9m: os suportes das terças que o cálculo verificou no 3D da estrutura («Importar ligações»). Sem Qt.
+
+Cada nó em que a terça se apoia vira uma macro «Suporte de terça» com a chapa, os parafusos e a solda do cálculo (`aco.suportes_do_edificio`); a que
+já existe no mesmo lugar se refaz com eles. O suporte que não atende, ou que sairia no 3D diferente do calculado, fica de fora com o motivo.
+"""
+from __future__ import annotations
+
+from estructo.aplicacoes.importar_ligacoes import Importacao, NaoVaiAo3D, _diametro
+from estructo.modelo import ligacoes_modelo as lgm
+
+DIFERENCA = 0.0025               # m: a chapa mais alta que isto não é a calculada
+
+
+def tem_o_que_verificar(edificio) -> bool:
+    """Se há terça de perfil dobrado U ou Ue no edifício."""
+    from estructo.modelo import perfis_metalicos as pf
+    cat = pf.catalogo()
+    return any(b.funcao == "Terça" and b.perfil in cat and cat[b.perfil].familia in (pf.U_DOBRADO, pf.UE_DOBRADO) for b in edificio.barras_metalicas)
+
+
+def parametros(detalhe) -> dict:
+    """Os parâmetros da macro para o suporte calculado (`verificacao_edificio.DetalheDoSuporte`); `NaoVaiAo3D` com o motivo."""
+    c, d = detalhe.chapa, detalhe.parafusos
+    if d.classe not in lgm.CLASSES:
+        raise NaoVaiAo3D(f"o parafuso {d.classe} não está entre os do 3D")
+    return {**lgm.padroes(lgm.SUPORTE), "espessura": round(1000 * c.espessura, 3), "largura": round(1000 * c.largura, 3), "folga": round(1000 * detalhe.folga, 3),
+            "aco": c.aco.nome, "quantidade": d.no_suporte, "borda": round(1000 * d.borda, 3), "no_transpasse": d.na_ponta,
+            "diametro": _diametro(1000 * d.diametro), "classe": d.classe, "perna": round(1000 * c.perna, 3)}
+
+
+def importar(edificio, resultado) -> Importacao:
+    """`resultado`: o `ResultadoMetalicas` do modelo de agora."""
+    from estructo.geometria.ligacoes_metalicas import ALEM_DA_PONTA, apoio_da_chapa, gerar, muitas, suporte_no_lugar
+    from estructo.modelo import comandos as cm
+    r, novas, alturas, nomes = Importacao(), [], {}, []
+    lugares = sum(len(s.detalhe.lugares) for s in resultado.suportes if s.detalhe is not None)
+    with muitas(edificio, lugares):
+        for s in resultado.suportes:
+            if not s.ok or s.detalhe is None:
+                r.fora.append((s.nome, s.motivo or "a chapa não atende: veja o relatório dos perfis de aço"))
+                continue
+            try:
+                v = parametros(s.detalhe)
+            except NaoVaiAo3D as erro:
+                r.fora.append((s.nome, str(erro)))
+                continue
+            for apoio, tercas in s.detalhe.lugares:
+                m = suporte_no_lugar(edificio, apoio, tercas)
+                pecas = [apoio_da_chapa(edificio, apoio, tercas), *tercas]
+                if m is not None and m.parametros == v and m.pecas == pecas and not m.problema:
+                    continue
+                if m is None:
+                    nomes.append(lgm.proximo_nome(edificio, lgm.SUPORTE, nomes))
+                x = lgm.LigacaoMetalica(m.nome if m is not None else nomes[-1], lgm.SUPORTE, pecas, dict(v))
+                if m is not None:
+                    x.id, x.revisao, x.criadas = m.id, m.revisao, dict(m.criadas)
+                novas.append(x)
+                alturas[x.id] = (s.nome, s.detalhe.chapa.altura)
+            r.em_dia.append(s.nome)
+        if not novas:
+            return r
+        puladas: list[lgm.Pulada] = []
+        dif = _lancar(edificio, novas, puladas)
+        chapas = {e.id: e.objeto or e.depois for e in (*dif.criados, *dif.alterados) if e.tipo == "ChapaMetalica"}
+        macros = [e.objeto or e.depois for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica"]
+        fora = {}
+        for x in macros:
+            if x.id not in alturas:
+                continue
+            c = chapas.get(x.criadas.get("CH", ""))
+            if c is not None and _altura(c) > alturas[x.id][1] + DIFERENCA:
+                fora[x.id] = "a viga é mais baixa que as outras da mesma terça, e a chapa sairia mais alta que a calculada"
+            elif any(ALEM_DA_PONTA in a for a in gerar(edificio, x).avisos):
+                fora[x.id] = "a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado"
+        if fora:
+            novas = [x for x in novas if x.id not in fora]
+            dif = _lancar(edificio, novas, puladas := []) if novas else cm.Diferenca("", edificio.id)
+    for motivo in dict.fromkeys(fora.values()):
+        r.fora.append((_contar(sum(1 for m in fora.values() if m == motivo)), motivo))
+    for motivo in dict.fromkeys(str(q) for q in puladas):
+        r.fora.append((_contar(sum(1 for q in puladas if str(q) == motivo)), motivo))
+    feitas = {x.id for x in novas} - {q.id for q in puladas}
+    r.lugares = len(feitas)
+    r.ligacoes = list(dict.fromkeys(alturas[x.id][0] for x in novas if x.id in feitas))
+    r.em_dia = [n for n in r.em_dia if n not in {nome for nome, _h in alturas.values()}]
+    if not dif.vazia:
+        r.diferenca = cm.Diferenca(f"Importar {_contar(r.lugares)} de terça", edificio.id, dif.criados, dif.alterados, dif.apagados)
+    return r
+
+
+def _contar(n: int) -> str:
+    return f"{n} suporte{'s' if n > 1 else ''}"
+
+
+def _lancar(edificio, novas, puladas):
+    from estructo.modelo import comandos as cm
+    try:
+        return lgm.lancar(edificio, novas, puladas=puladas)
+    except cm.ComandoRecusado:                           # nenhuma coube
+        return cm.Diferenca("", edificio.id)
+
+
+def _altura(chapa) -> float:
+    ys = [y for _x, y in chapa.contorno]
+    return max(ys) - min(ys)

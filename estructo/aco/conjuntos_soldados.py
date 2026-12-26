@@ -185,7 +185,8 @@ class Soldado:
     def __post_init__(self) -> None:
         """Escolhe, das posições em que a peça se vira sem mudar de mão, a que dá a menor chave: peças iguais ficam nos mesmos eixos."""
         giros = {pd.PILAR: ((1, 1, 1), (1, -1, -1)), pd.VIGA: ((1, 1, 1), (-1, -1, 1))}.get(
-            self.elemento, ((1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)))
+            pd.VIGA if self.funcao == "Viga de cobertura" else self.elemento,          # com os suportes das terças para cima (MET.9m)
+            ((1, 1, 1), (1, -1, -1), (-1, 1, -1), (-1, -1, 1)))
         self.chave, self.origem, self.R = min((self._em(g) for g in giros), key=lambda x: x[0])
 
     def _em(self, giro) -> tuple:
@@ -268,8 +269,11 @@ class Montagem:
             for nome, lugares in por_comprimento.items():
                 f.parafusos[(g.diametro, nome, g.classe)] += len(lugares)
                 self.parafusos.append(pd.ParafusoDetalhado(g.diametro, nome, g.classe, lugares))
+        com_transpasse = {b.id for b in self.e.barras_metalicas if b.transpasses}
         for k, c in enumerate(self.m.prontos):
             meus = [x for x in self.furos.get(c.elemento_id, ()) if self._no_trecho(c, x[0])]
+            if c.elemento_id in com_transpasse:                  # MET.9m: o parafuso fura os dois perfis, um furo em cada um
+                meus = [x for x in meus if self._na_parede(c, x[0])]
             novos = [y for x in meus if (y := _furo_local(c, x)) is not None]
             inclinados += [c.nome] if len(novos) < len(meus) else []
             if novos:
@@ -291,6 +295,14 @@ class Montagem:
     def _no_trecho(c, ponto) -> bool:
         s = float((ponto - np.array(c.origem[0], float)) @ np.array(c.origem[1], float))
         return c.s0 - 1.0 <= s <= c.s1 + 1.0
+
+    @staticmethod
+    def _na_parede(c, ponto) -> bool:
+        from shapely.geometry import Point, Polygon
+
+        from estructo.modelo import perfis_metalicos as pf
+        o, _es, eu, ev = (np.array(x, float) for x in c.origem)
+        return Polygon([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(c.perfil))]).distance(Point((ponto - o) @ eu, (ponto - o) @ ev)) < 0.1
 
     # -- os conjuntos
     def montar(self) -> None:

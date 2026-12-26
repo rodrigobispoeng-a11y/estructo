@@ -429,6 +429,15 @@ def _no_eixo(p, t) -> tuple:
     return tuple(a + k * c for a, c in zip(t.a, d))
 
 
+def _no_suporte(b, x, t, k: int, p) -> bool:
+    """MET.9m: a ponta que o suporte da terça já pôs no lugar, ou a do transpasse, que é a do perfil do vão."""
+    from estructo.modelo.ligacoes_modelo import INTEIRA
+    if INTEIRA not in x.desvios:
+        return False
+    longe = [math.dist(p, [a + c for a, c in zip(q, x.desvio(j))]) for j, q in enumerate((b.inicio, b.fim))]
+    return k in x.desvios if longe[k] < 0.02 else bool(t.perfil)
+
+
 def _reto(dx: float) -> bool:
     return abs(dx) >= math.cos(RETO)
 
@@ -905,7 +914,8 @@ class _Montador:
                 normais = [tuple(_esc(n, e) for e in R) for n in (t.na, t.nb)]
                 sobras = [max(0.0, *(-k * 1000 * (n[1] * u + n[2] * v) / n[0] for u, v in pf.contorno(pf.perfil(perfil)))) if abs(n[0]) < 0.99999 else 0.0
                           for k, n in ((-1, normais[0]), (1, normais[1]))]
-                prontas = x is not None and all(any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t))) for p in (t.a, t.b))
+                prontas = x is not None and all(any(math.dist(p, c) < 0.005 for a, z, _n in x.cortes for c in (_no_eixo(a, t), _no_eixo(z, t)))
+                                                or _no_suporte(b, x, t, k, p) for k, p in enumerate((t.a, t.b)))
                 self.prontos.append(Conjunto(BARRA, b.id, b.nome, perfil, self.aco(perfil), -sobras[0], math.dist(t.a, t.b) * 1000 + sobras[1],
                                              recortes=tuple((*sorted(1000 * _esc([p - q for p, q in zip(c, t.a)], es) for c in (r[0], r[1])), 1000 * r[2],
                                                              1000 * r[3]) for r in (x.recortes if x else ())),
@@ -953,8 +963,8 @@ class _Montador:
         self._avisar_dos_vencidos()
         f.avisos = list(dict.fromkeys(f.avisos))
         if f.trelicas or any(m.peca.eixo_a_eixo for m in f.barras):
-            f.avisos.append("barras da cobertura, contraventamentos e treliças saem com o comprimento de eixo a eixo, sem as chapas de nó e os "
-                            "suportes das terças.")
+            f.avisos.append("barras da cobertura, contraventamentos e treliças sem macro de ligação saem com o comprimento de eixo a eixo, sem "
+                            "as chapas de nó e os suportes das terças.")
         if f.ligacoes or f.bases:
             f.avisos.append("ligações e bases típicas, montadas pelos critérios, sem verificação da resistência: confira na calculadora «Ligação "
                             "metálica» antes de fabricar.")

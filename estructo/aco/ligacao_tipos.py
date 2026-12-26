@@ -30,7 +30,9 @@ MESAS_NA_BASE = "mesa direita", "mesa esquerda"
 TOPO, CHAPA_SIMPLES, SOLDADA, EMENDA_TOPO, EMENDA_TALAS = "topo", "simples", "soldada", "emenda_topo", "emenda_talas"
 CANTONEIRAS, BASE, TRELICA = "cantoneiras", "base", "trelica"
 JOELHO, CUMEEIRA = "joelho", "cumeeira"                      # montados em `ligacao_portico` (MET.14h, D-3350)
-COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO)
+CANTO = "canto"                                             # montado em `ligacao_canto` (AS.4s, D-4063)
+COM_PILAR = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, BASE, TRELICA, JOELHO, CANTO)
+COM_DIAGONAIS = (TRELICA, CANTO)
 SEM_VIGA = (BASE, TRELICA)
 DE_PORTICO = (JOELHO, CUMEEIRA)
 DE_ALTURA_VARIAVEL = (JOELHO, CUMEEIRA, BASE)
@@ -64,6 +66,7 @@ TIPOS = {
     TRELICA: "Nó de treliça com chapa",
     JOELHO: "Joelho de pórtico, com mísula",
     CUMEEIRA: "Cumeeira ou viga quebrada",
+    CANTO: "Canto de treliça, com chapa de topo e chapa de nó",
 }
 
 
@@ -540,6 +543,9 @@ def sugerir(tipo: str, viga: Barra, pilar: Barra | None = None, d_max: float = 2
         return ligacao_portico.sugerir(tipo, viga, pilar)
     if tipo == BASE:
         return _sugerir_base(pilar)
+    if tipo == CANTO:
+        from estructo.aco import ligacao_canto
+        return ligacao_canto.sugerir(viga, pilar, diagonais or [])
     if tipo == TRELICA:
         return _sugerir_trelica(pilar, diagonais or [], apoio)
     if tipo in (EMENDA_TOPO, EMENDA_TALAS):
@@ -879,11 +885,11 @@ def montar(p: Parametros) -> Ligacao:
         p = _chanfro_comum(p)
     barra = p.pilar if p.tipo in SEM_VIGA else p.viga
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra), raios=concordancia.da_ligacao(p))
-    if p.tipo == TRELICA and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
+    if p.tipo in COM_DIAGONAIS and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
         g.media_solda = min(g.media_solda, 0.025)           # a peça única concentra a força na chapa: é o que chega à solda do programa de referência (D-3235)
     g.vao = p.vao or g.vao
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,
-                BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico}[p.tipo]
+                BASE: _base_de_pilar, TRELICA: _trelica, JOELHO: _de_portico, CUMEEIRA: _de_portico, CANTO: _de_canto}[p.tipo]
     montador(p, g)
     if p.outra is not None:
         _outro_lado(p, g, montador)
@@ -910,6 +916,11 @@ def _conferir_a_altura(p: Parametros) -> None:
 def _de_portico(p: Parametros, g: Ligacao) -> None:
     from estructo.aco import ligacao_portico
     ligacao_portico.montar(p, g)
+
+
+def _de_canto(p: Parametros, g: Ligacao) -> None:
+    from estructo.aco import ligacao_canto
+    ligacao_canto.montar(p, g)
 
 
 def altura_da_outra(p: Parametros) -> float:
@@ -1145,7 +1156,7 @@ def _fora_da_chapa(d: Diagonal) -> float:
 
 
 def com_tubos(p: Parametros) -> bool:
-    return p.tipo == TRELICA and any(d.barra.secao.forma in TUBOS for d in p.diagonais)
+    return p.tipo in COM_DIAGONAIS and any(d.barra.secao.forma in TUBOS for d in p.diagonais)
 
 
 def _borda(p: Parametros) -> float:
@@ -1314,12 +1325,13 @@ def _barras_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> Non
                                      {caso: (v[k] if k < len(v) else 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for caso, v in p.casos.items()}, FORA_DO_PLANO))
 
 
-def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> None:
-    """Os tubos rasgados na ponta, com a chapa no plano do eixo e quatro cordões, nos dois lados de cada parede cortada."""
+def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa], pes=None) -> None:
+    """Os tubos rasgados na ponta, com a chapa no plano do eixo e quatro cordões, nos dois lados de cada parede cortada. `pes`: os trechos (a, b) em que a chapa se solda
+    nos perfis; nada = o da primeira solda."""
     from shapely.geometry import LineString, Polygon
     t, contorno = p.t_chapa / 1000, g.peca(CHAPA_DE_NO).poligonos[0][:, [0, 2]]
-    pes = [tuple(1000 * np.array(x)[[0, 2]]) for x in (g.soldas[0].a, g.soldas[0].b)]
-    na_conta = cn.Chapa(tuple(map(tuple, 1000 * contorno)), p.t_chapa, p.aco_chapa, (tuple(pes),), p.solda_alma * 2 ** 0.5)
+    pes = tuple(tuple(tuple(1000 * np.array(x)[[0, 2]]) for x in q) for q in pes or [(g.soldas[0].a, g.soldas[0].b)])
+    na_conta = cn.Chapa(tuple(map(tuple, 1000 * contorno)), p.t_chapa, p.aco_chapa, pes, p.solda_alma * 2 ** 0.5)
     for k, q in enumerate(barras):
         barra, u, n = q.diagonal.barra, q.u, q.n
         s, nome, a = barra.secao, barra.nome, q.no + q.r * q.u

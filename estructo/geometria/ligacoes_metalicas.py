@@ -115,7 +115,7 @@ FLECHA_NA_CHAPA = 3.0            # mm: o que o perfil curvo se afasta da reta no
 MEIO_DA_PONTA = 0.25             # m, da ponta do perfil curvo a onde se lê a tangente dela, enquanto não se sabe onde ela cobre a chapa (D-4060)
 FOLGA_NO_CANTO = 2.0             # mm, entre a chapa de topo do banzo e o recorte da chapa de nó
 TORCE = 2.0                      # mm que a borda da aba se afasta da chapa inclinada em relação a ela, dos dois lados do meio, e que o aperto assenta
-PE_NO_CANTO = 60.0               # mm da chapa de nó no apoio, além da chapa de topo do banzo
+PE_NO_CANTO = 60.0               # mm da chapa de nó no apoio e no banzo, além da chapa de topo dele
 SOBRA_NO_TOPO = 10.0             # mm que o perfil que acaba no nó passa do que se prende nele
 EM_PE = 0.90                     # cosseno: o perfil a prumo ou quase
 TOMBADA = 0.20                   # seno: até onde a chapa do contraventamento se inclina em relação ao plano que tangencia a curva
@@ -1783,6 +1783,9 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas, chao
         g = meios[1][1]
         x = max((c[0] for c in caixa.exterior.coords), key=lambda x: x * g[0])
         pontos.append(np.array([x + math.copysign(v["pe"] or PE_NO_CANTO, g[0]), apoios[0].face]))
+        lado = np.array([-g[1], g[0]]) * math.copysign(1.0, g[0])                       # AS.4s: e pelo banzo também, mesmo com a diagonal em pé
+        y = max(c[1] for c in caixa.exterior.coords)
+        pontos.append(canto + ((y - canto[1]) / lado[1] + (v["pe"] or PE_NO_CANTO)) * lado)
     if apoios[0].centro is not None:                         # do lado de dentro do arco, a borda desce no meio até a face
         pes = [c[0] for c in pontos if abs(c[1] - apoios[0].na_face(c[0])) < 0.01]
         pontos += [np.array([x, apoios[0].na_face(x)]) for x in (np.linspace(min(pes), max(pes), 33) if pes else ())]

@@ -23,6 +23,7 @@ from estructo.modelo import perfis_metalicos as pf
 
 NO_BANZO, EM_TODOS = "Barras soldadas nos banzos", "Chapa de nó em todos os nós"
 CHEGA = 0.10                     # m, da ponta da barra ao eixo do perfil que a recebe
+SAI_DO_NO = 0.10                 # m, quanto a viga passa do nó para contar daquele lado
 NO_MESMO_PLANO = 0.9995          # cosseno entre os planos das chapas das duas pontas (1,8°)
 PARALELAS = 0.97                 # cosseno: a barra que corre ao longo do perfil não se prende nele
 NO_ESQUADRO = 0.3                # seno: daí para baixo `trechos_da_barra` corta no esquadro, e a ponta pede chapa
@@ -43,6 +44,8 @@ class Tipicos:
     chapas: int = 0
     sem_no: dict[str, str] = field(default_factory=dict)     # barra do modelo → por que a ponta ficou no eixo
     cruzadas: set = field(default_factory=set)               # as diagonais das treliças em X, uma de cada lado do plano
+    contraventamentos: list = field(default_factory=list)    # [`ligacoes_metalicas.Feito`] das chapas deles
+    sem_viga: list = field(default_factory=list)             # barras com a chapa só no pilar, por não caber na viga do nó
     sem_cruzamento: list = field(default_factory=list)       # as barras que se cruzam sem a solução do cruzamento
 
 
@@ -113,6 +116,8 @@ class _Montagem:
             if not all(achados):
                 self.saida.sem_no[b.nome] = "a ponta não chega ao eixo de um pilar, viga ou banzo de aço"
                 continue
+            if len(livres) == 2:                             # a já presa numa ponta pelo projetista não gira
+                b = self._no_eixo_da_viga(b, livres, achados)
             escolhas = [(sum(x[0] for x in c), sum(x[1] for x in c), k, c) for k, c in enumerate(itertools.product(*achados))
                         if all(abs(float(c[0][3] @ x[3])) > NO_MESMO_PLANO for x in c)]
             if not escolhas:
@@ -120,6 +125,7 @@ class _Montagem:
                 continue
             c = min(escolhas, key=lambda x: x[:3])[3]
             n = c[0][3]
+            giradas[b.id] = b
             if len(livres) == 2:                             # a barra já presa pelo projetista fica como ele a pôs
                 outra = outra_do_x.get(b.id, b)
                 lado = -1 if (_pe(outra), outra.id) < (_pe(b), b.id) else 1             # as duas do X, uma de cada lado da chapa
@@ -132,7 +138,7 @@ class _Montagem:
         with gl.muitas(self.e, len(nos)):
             for (apoio, ponto, n), chegam in nos.items():
                 bs = [b for b, _q in chegam]
-                vigas = self._no_canto(apoio, np.array(ponto), np.array(n))
+                vigas = list(dict.fromkeys(i for b in bs for i in self._no_canto(apoio, np.array(ponto), np.array(n), _para_dentro(b, np.array(ponto)))))
                 motivo = ""
                 for juntas in ([bs], [[b] for b in bs]) if len(bs) > 1 else ([bs],):
                     faltam = []
@@ -140,6 +146,7 @@ class _Montagem:
                         for v in ([vigas, []] if vigas else [[]]):
                             motivo = self._chapa(apoio, g, v, np.array(ponto), self._dividido((apoio, ponto, n), g, nos))
                             if not motivo:
+                                self.saida.sem_viga += [b.nome for b in g] if vigas and not v else []
                                 break
                         else:
                             faltam.append((g, motivo))
@@ -147,6 +154,29 @@ class _Montagem:
                         break
                 for g, motivo in faltam:
                     self.saida.sem_no.update({b.nome: motivo for b in g})
+
+    def _no_eixo_da_viga(self, b, livres, achados):
+        """A viga fica pendurada no nível do pavimento, e a barra que chega por baixo dela teria de desviar da altura toda. O ponto de trabalho vai
+        para o cruzamento do eixo do pilar com o eixo da viga, que é onde as forças se encontram, e a chapa encurta (D-3403)."""
+        pontas = [np.array(b.inicio, float), np.array(b.fim, float)]
+        for k, apoios in zip(livres, achados):
+            p, para = pontas[k], _uni(np.array((b.fim, b.inicio)[k], float) - np.array((b.inicio, b.fim)[k], float))
+            for _d, _j, q, n in apoios:
+                if self.tipo[q.id] != ps.PILAR:
+                    continue
+                for i in self._no_canto(q.id, p, n, para):
+                    v = min((x for x in self.de[i]), key=lambda x: gl._da_reta(x, p))
+                    g = _uni(np.cross(n, v.R[:, 0]))
+                    g = g if g @ para > 0 else -g            # da viga para o lado da barra
+                    ws = [float(y * (v.R[:, 1] @ g) + z * (v.R[:, 2] @ g)) for y, z in v.secao]
+                    desce = float((v.origem - p) @ g) + (min(ws) + max(ws)) / 2
+                    if desce > ALEM:
+                        pontas[k] = p + desce * g
+                    break
+                else:
+                    continue
+                break
+        return replace(b, inicio=tuple(map(float, pontas[0])), fim=tuple(map(float, pontas[1])))
 
     def calcar(self, barras) -> None:
         """No cruzamento do X, um calço da espessura das chapas de nó entre as duas barras e um parafuso que atravessa os três."""
@@ -187,12 +217,22 @@ class _Montagem:
         outra = any(x != no and x[1] == ponto and abs(float(self.de[x[0]][0].R[:, 0] @ a)) > 0.9 for x in nos)
         return outra and len({float(((np.array(b.inicio) + np.array(b.fim)) / 2 - ponto) @ a) > 0 for b in barras}) == 1
 
-    def _no_canto(self, apoio: str, p, n) -> list[str]:
-        """A viga que chega ao mesmo nó no plano da chapa: a chapa se solda também nela."""
+    def _no_canto(self, apoio: str, p, n, para) -> list[str]:
+        """A viga que chega ao mesmo nó no plano da chapa e sai do apoio para o lado da barra (`para`): a chapa se solda também nela."""
         a = self.de[apoio][0].R[:, 0]
-        perto = [(gl._da_reta(q, p), q.id) for q in self.prismas if self.tipo[q.id] == ps.VIGA and q.id != apoio and q.id not in self.cobertos
-                 and abs(float(q.R[:, 0] @ n)) < 0.05 and abs(float(q.R[:, 0] @ a)) < 0.3]
-        return [i for d, i in sorted(perto)[:1] if d < 0.30]
+        lado = para - float(para @ a) * a
+
+        def sai(q) -> bool:
+            return max(float((ponta - p) @ lado) for ponta, _fora in gl._pontas(q)) > SAI_DO_NO * float(np.linalg.norm(lado))
+
+        def alcanca(q) -> float:
+            """A viga fica pendurada no nível: o nó dista meia altura do eixo dela."""
+            zs = [float(y * (q.R[:, 1] @ a) + z * (q.R[:, 2] @ a)) for y, z in q.secao]
+            return max(0.30, (max(zs) - min(zs)) / 2 + CHEGA)
+        perto = [(d, q.id) for q in self.prismas if self.tipo[q.id] == ps.VIGA and q.id != apoio and q.id not in self.cobertos
+                 and abs(float(q.R[:, 0] @ n)) < 0.05 and abs(float(q.R[:, 0] @ a)) < 0.3 and sai(q)
+                 and (d := gl._da_reta(q, p)) < alcanca(q)]
+        return [i for _d, i in sorted(perto)[:1]]
 
     def _chapa(self, apoio: str, barras, vigas, p, dividido: bool = False) -> str:
         """Acrescenta a chapa de nó parafusada; «» ou o motivo de não caber."""
@@ -222,6 +262,7 @@ class _Montagem:
         if self._vizinhas(feito):
             return "a chapa de nó bate noutra chapa"
         self.pares.append((x, feito))
+        self.saida.contraventamentos.append(feito)
         return ""
 
     def _vizinhas(self, feito) -> bool:
@@ -541,6 +582,12 @@ def _para_um_lado(n) -> np.ndarray:
     """A normal do plano com o sentido que não depende de quem a calculou; a da cobertura aponta para cima."""
     n = _uni(n)
     return n if next((c for c in (n[2], n[0], n[1]) if abs(c) > 1e-3), 1.0) > 0 else -n
+
+
+def _para_dentro(b, p) -> np.ndarray:
+    """Do nó em `p` para dentro da barra."""
+    a, z = np.array(b.inicio, float), np.array(b.fim, float)
+    return _uni(z - a if np.linalg.norm(a - p) < np.linalg.norm(z - p) else a - z)
 
 
 def _diametro(nome: str) -> float:

@@ -40,6 +40,27 @@ class Vista:
 
 
 @dataclass
+class PontaNaChapa:
+    """A ponta de uma barra na chapa de nó, em mm no plano dela."""
+    ident: str
+    ponta: int
+    eixo: tuple                  # um ponto do eixo da barra
+    direcao: tuple               # da ponta para dentro da barra
+    inicio: tuple                # onde a ligação começa, do lado do nó: a ponta do tubo ou o primeiro furo
+    comprimento: float
+    largura: float               # da face encostada na chapa, ou do tubo
+    furos: int = 0
+    borda: float = 0.0           # do último furo à ponta da barra e à borda da chapa
+
+
+@dataclass(frozen=True)
+class ChapaDeNo:
+    chave: str                   # em `Feito.chapas`
+    apoios: tuple                # [(id, direção para fora da face, mm até ela)]
+    barras: tuple[PontaNaChapa, ...]
+
+
+@dataclass
 class Feito:
     chapas: dict = field(default_factory=dict)
     parafusos: dict = field(default_factory=dict)
@@ -50,6 +71,7 @@ class Feito:
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
     vista: Vista | None = None
+    nos: list = field(default_factory=list)                  # `ChapaDeNo`, para a verificação da resistência
 
     def objetos(self) -> dict:
         return {**self.chapas, **self.parafusos, **self.soldas}
@@ -936,6 +958,12 @@ def _da_reta(q, p) -> float:
     return math.hypot(u, v, max(0.0, q.s0 - s, s - q.s1))
 
 
+def _na_chapa(b: _Barra, v: dict, borda: float, soldada: bool) -> PontaNaChapa:
+    comeca, w = (b.t, 0.0) if soldada else (b.t + borda, sum(b.contato) / 2)
+    return PontaNaChapa(b.ident, b.ponta, tuple(b.E), tuple(b.D), tuple(b.E + comeca * b.D + w * b.W),
+                        (v["cobre"] or _acima(max(60.0, 1.5 * b.largura))) if soldada else (v["quantidade"] - 1) * v["passo"], b.largura, *((0, 0.0) if soldada else (v["quantidade"], borda)))
+
+
 def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> None:
     from shapely.geometry import MultiPoint, Polygon, box
     from shapely.affinity import affine_transform
@@ -1055,6 +1083,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         contorno.reverse()
     _conferir_furos(f, contorno, furos, d)
     f.chapa(f"CH{s}", O + desvio / 1000.0 * N, X, Y, contorno, t, v["aco"])
+    f.nos.append(ChapaDeNo(f"CH{s}", tuple((ap.ident, tuple(g), ap.face) for ap, g in meios), tuple(_na_chapa(b, v, borda, soldada) for b in barras)))
     f.soldar(f"S{s}", apoios[0].ident, [f"CH{s}"], v)
     for j, ap in enumerate(apoios[1:], 2):                   # o segundo perfil vem solto da fábrica: solda de obra
         f.soldar(f"S{j}{s}", ap.ident, [f"CH{s}"], v, ps.OBRA)

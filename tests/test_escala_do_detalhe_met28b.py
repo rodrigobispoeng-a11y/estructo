@@ -111,7 +111,7 @@ def test_sem_lugar_na_folha_cheia_a_folha_avisa():
     p, e = galpao()
     cm.aplicar(e, etapas.estrutura_metalica(p, e).diferenca)
     _nas_folhas(p, e)
-    cm.aplicar(e, ms.trocar(e, p.criterios, _doc(e, "Detalhe 03").id, 4, p.criterios_pranchas))
+    cm.aplicar(e, ms.trocar(e, p.criterios, _doc(e, "Detalhe 03").id, 3, p.criterios_pranchas))
     v = next(x for x in e.vistas_folha if x.documento_id == _doc(e, "Detalhe 03").id)
     folha = next(f for f in e.folhas if f.id == v.folha_id)
     assert any("Detalhe 03" in c for c in fl.conflitos_da_folha(e, folha, p.criterios_pranchas))

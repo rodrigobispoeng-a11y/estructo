@@ -643,10 +643,11 @@ def _nos_de_barra(cena: Cena) -> list[No]:
             for g in _por_lugar([i for i in itens if i[2] is v], v):                # a barra que chega ao mesmo pilar pelas duas pontas
                 bs = [i[0] for i in g]
                 meio = np.mean([b.meio for b in bs], 0)
-                por_barra.append((_no_eixo_do_apoio(apoio, v, meio, bs[0].d), v, bs))
+                por_barra.append((no_eixo_do_apoio(apoio, v, meio, bs[0].d), v, bs))
         juntos: list[list] = []
+        ate = MESMO_NO if apoio.elemento == pd.PILAR else MESMO_NO_NA_VIGA         # no pilar, as que chegam por cima e por baixo da viga
         for x in por_barra:
-            perto = next((j for j in juntos if np.linalg.norm(j[0][0] - x[0]) < MESMO_NO_NA_VIGA and abs(float(j[0][2][0].d @ x[2][0].d)) > 0.99), None)
+            perto = next((j for j in juntos if np.linalg.norm(j[0][0] - x[0]) < ate and abs(float(j[0][2][0].d @ x[2][0].d)) > 0.99), None)
             juntos.append([x]) if perto is None else perto.append(x)
         for j in juntos:
             tipo = CRUZAMENTO if len(j) > 1 and apoio.corpos and all(c.tipo == pd.CHAPA for c in apoio.corpos) else DE_BARRA
@@ -654,7 +655,7 @@ def _nos_de_barra(cena: Cena) -> list[No]:
     return saida
 
 
-def _no_eixo_do_apoio(apoio: Peca, v: Peca, meio, normal) -> np.ndarray:
+def no_eixo_do_apoio(apoio: Peca, v: Peca, meio, normal) -> np.ndarray:
     """O ponto do eixo do perfil que recebe a chapa mais perto do eixo da barra."""
     d = v.R[:, 0]
     if apoio.elemento == fb.TRELICA:                         # o banzo que a reta da barra encontra mais perto da chapa

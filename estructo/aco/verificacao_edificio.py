@@ -97,6 +97,7 @@ class PerfilVerificado:
 class ResultadoMetalicas:
     perfis: list[PerfilVerificado] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
+    chapas: list[PerfilVerificado] = field(default_factory=list)         # MET.22b4: as de nó dos contraventamentos
 
     @property
     def reprovados(self) -> list[PerfilVerificado]:
@@ -657,6 +658,7 @@ class Verificador:
     def __init__(self, projeto, edificio, portico, checar=None):
         """`portico`: (snapshot, resultados dos casos, ...) de `portico_resolvido`. `checar`: chamada entre as peças, para cancelar."""
         self.snap, self.resultados = snap, resultados = portico[0], portico[1]
+        self._projeto, self._edificio = projeto, edificio
         self.checar = checar or (lambda: None)
         self._v = lambda chave: cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
         um = next(iter(resultados.values()))
@@ -1005,8 +1007,14 @@ class Verificador:
                                 avisos=tuple(notas))
 
     def resultado(self) -> ResultadoMetalicas:
+        from estructo.aco import verificacao_chapas_de_no as vc
+        chapas, faltam = vc.verificar(self, self._projeto, self._edificio)
+        avisos = [*self.avisos]
+        if faltam:
+            avisos.append(f"Contraventamentos com ponta sem a verificação da chapa de nó, por ligação lançada ou por não caber a chapa típica: "
+                          f"{', '.join(faltam[:12])}{f' e mais {len(faltam) - 12}' if len(faltam) > 12 else ''}.")
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], self.avisos)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())], avisos, chapas)
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

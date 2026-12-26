@@ -14,6 +14,7 @@ from estructo.aplicacoes import ligar_pecas as lp
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import pintar
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.enrijecer import PEDE
 
@@ -135,7 +136,7 @@ class ModoLigar:
         """A linha de instrução, como a linha de comando do Advance Steel."""
         if self.copia is not None or not self.tipo_da_ligacao:
             return
-        titulo = TEXTO if self.ligando else self.modelo.nome if self.modelo is not None else self.tipo_da_ligacao
+        titulo = TEXTO if self.ligando else self.modelo.titulo if self.modelo is not None else self.tipo_da_ligacao
         passos, k = self._passos(), len(self.ordem)
         todas, falta = ps.pecas(self.edificio), self._falta()
         nome = lambda i: todas[i][1].nome  # noqa: E731
@@ -163,8 +164,9 @@ class ModoLigar:
             elif self.modelo is not None and self.modelo.mais:
                 texto = f"{quem}. {self.modelo.mais}. Enter cria."
         self.rotulo_instrucao.setText(f"{titulo}: {texto}" if texto[:len(titulo)] != titulo else texto)
-        fundo, borda = (CORES.ambar_fundo, CORES.ambar) if self.recusado else (CORES.hover_botao, CORES.petroleo)
-        self.rotulo_instrucao.setStyleSheet(EM_DESTAQUE.format(texto=CORES.texto, fundo=fundo, borda=borda))
+        em_ambar = bool(self.recusado)
+        pintar(self.rotulo_instrucao, lambda: EM_DESTAQUE.format(texto=CORES.texto, fundo=CORES.ambar_fundo if em_ambar else CORES.hover_botao,
+                                                                 borda=CORES.ambar if em_ambar else CORES.petroleo))
 
     # --- Enter --------------------------------------------------------------------------------------------------------
     def keyPressEvent(self, ev) -> None:  # noqa: N802

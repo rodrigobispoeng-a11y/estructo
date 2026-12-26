@@ -140,6 +140,7 @@ class PainelLigacao(mc.PainelMacro):
     AO_MUDAR = "Mude os valores e aplique. A ligação se refaz sozinha quando uma das peças muda."
     tipoEscolhido = Signal(str)                         # MET.36: na lista de «Ligar peças»
     vinculo = Signal(str)                               # MET.29e: uma chave de DO_GRUPO
+    guardarPadrao = Signal()                            # MET.38c
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -159,6 +160,9 @@ class PainelLigacao(mc.PainelMacro):
         self.coluna.insertWidget(4, self._faixa_do_grupo())
         self.coluna.insertWidget(self.coluna.count() - 1, self.avisos)
         self.coluna.insertWidget(self.coluna.count() - 1, self.trocar)
+        self.botao_padrao = QPushButton("Salvar como padrão…", toolTip="Guarda estes valores com nome e código seus, na categoria desta ligação.")
+        self.botao_padrao.clicked.connect(self.guardarPadrao)
+        self.coluna.itemAt(self.coluna.count() - 1).layout().addWidget(self.botao_padrao)
         self.botao_apagar.setToolTip("Apaga as chapas, os parafusos e as soldas da ligação. O perfil volta a ficar inteiro.")
 
     def _faixa_do_grupo(self) -> QWidget:
@@ -184,6 +188,7 @@ class PainelLigacao(mc.PainelMacro):
         self.faixa.setVisible(conjunto is not None)
         self.trocar.hide()
         self.tipos.hide()
+        self.botao_padrao.show()
         self._travar(False)
 
     def mostrar_tipos(self, tipos, atual: str, titulo: str) -> None:
@@ -193,11 +198,12 @@ class PainelLigacao(mc.PainelMacro):
         self.tipos.setVisible(bool(tipos))
         self.como.setText(lgr.DICA if not tipos else self.COMO[atual])
         self.como.setVisible(not tipos)
+        self.botao_padrao.setVisible(bool(tipos))
         self.rolagem.setVisible(bool(tipos))
 
     def mostrar_modelo(self, modelo) -> None:
         """MET.38: o nome, os cliques na ordem e os valores da figura."""
-        self.titulo.setText(modelo.nome)
+        self.titulo.setText(modelo.titulo)
         self.como.setText(ct.ordem(modelo))
         self.levar({**self.valores(), **ct.da_figura(modelo)})
 
@@ -244,6 +250,7 @@ class PainelLigacao(mc.PainelMacro):
         """Os valores de `modelo`, para criar as cópias dele."""
         self.abrir(modelo.tipo, modelo)
         self.faixa.hide()
+        self.botao_padrao.hide()
         self.trocar.show()
         self.titulo.setText(f"{COPIAS[COPIAR_VARIAS if seguir else COPIAR][0]}: {modelo.nome}")
         self.como.setText(self.COMO[modelo.tipo] + " " + COPIAS[COPIAR_VARIAS if seguir else COPIAR][1])
@@ -340,6 +347,7 @@ class ModoLigacoes:
         self.painel_ligacao.aplicar.connect(self.aplicar_ligacao)
         self.painel_ligacao.apagar.connect(self.apagar_ligacao)
         self.painel_ligacao.vinculo.connect(self._do_grupo)
+        self.painel_ligacao.guardarPadrao.connect(self.salvar_padrao)            # MET.38c
         self.copia: tuple[str, bool] | None = None          # MET.29e: a ligação que se copia e se as cópias a seguem
         self.vai_ao_grupo = ""                               # MET.29f: a ligação que espera o clique na que vai seguir
         self.painel_ligacao.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
@@ -466,8 +474,7 @@ class ModoLigacoes:
 
     def _largar_ligacao(self) -> None:
         self.vai_ao_grupo = ""
-        if self.tipo_da_ligacao and self.copia is None:
-            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_a_guardar()
+        self._guardar_usados()
         if self.tipo_da_ligacao or self.ligacao is not None:
             self.quadro_plano.previa = self.quadro_3d.previa = self.posicao.previa = []
             self.quadro.update()
@@ -475,7 +482,7 @@ class ModoLigacoes:
         self.ligando, self.ordem, self.chave_editada, self.solda_escolhida = False, [], "", None
         if self.modelo is not None:
             self.modelo, self.recusado = None, ""
-            self.biblioteca.marcar("")
+            self.categorias.marcar("")
         self.rotulo_instrucao.setStyleSheet("")
         self.lugar, self._retas = None, {}
         self._pedir_choques(None, None)
@@ -484,6 +491,11 @@ class ModoLigacoes:
             quadro.editor.definir(None)
             quadro.editor.choques, quadro.editor.fantasma = [], None
         self.painel_ligacao.hide()
+
+    def _guardar_usados(self) -> None:
+        """Os últimos valores de cada macro, para a próxima. Os de um padrão do usuário são só dele (MET.38c)."""
+        if self.tipo_da_ligacao and self.copia is None and not (self.modelo is not None and self.modelo.do_usuario):
+            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_a_guardar()
 
     def _que_ligam(self, ids) -> set[str]:
         todas = ps.pecas(self.edificio)
@@ -602,7 +614,6 @@ class ModoLigacoes:
                 return True
             self.usar(qd.SELECIONAR)
         elif criando:
-            self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_a_guardar()
             self.usar(qd.SELECIONAR)                        # criada, fica escolhida para ajustar
         self.recarregar()
         feitas = [x for x in self.edificio.ligacoes_metalicas if x.id in ids]

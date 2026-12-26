@@ -34,7 +34,7 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.inspector import Inspector
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import alcas as al
-from estructo_ui.vista_trabalho import biblioteca as bi
+from estructo_ui.vista_trabalho import por_categoria as pc
 from estructo_ui.vista_trabalho import enrijecer as enr
 from estructo_ui.vista_trabalho import estrutura3d as m3
 from estructo_ui.vista_trabalho import ligacoes as lg
@@ -56,7 +56,7 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delet
              qd.PARAFUSOS: "Marque o centro do grupo de parafusos."}
 
 
-class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
+class JanelaVistaTrabalho(pc.ModoCategorias, enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
@@ -143,7 +143,7 @@ class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, a
         self.painel.apagar.connect(self.apagar_macro)
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
-        self._montar_biblioteca()                          # MET.38
+        self._montar_categorias()                          # MET.38
         self._montar_painel_da_ligacao()
         self.painel_pecas = pn.PainelPecas()               # MET.25
         self.painel_pecas.mudou.connect(self.quadro.update)
@@ -165,7 +165,7 @@ class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, a
         coluna.addWidget(self.posicao, 2)
         self.abas = QTabWidget(documentMode=True)
         self.abas.addTab(lado, "Vistas")
-        self.abas.addTab(self.biblioteca, "Ligações")
+        self.abas.addTab(self.categorias, "Ligações")
         self.abas.setTabToolTip(1, "As ligações por categoria: escolha a figura e clique nos perfis na ordem dos números.")
         centro = QWidget()
         linhas = QVBoxLayout(centro)
@@ -481,7 +481,7 @@ class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, a
     def usar(self, ferramenta: str) -> None:
         """`ferramenta`: uma do quadro ou o tipo de uma macro. As que só valem no plano ou no 3D trocam de vista."""
         self._largar_ligacao()
-        if ferramenta in ct.POR_ID:                        # MET.38
+        if ferramenta in ct.POR_ID or ferramenta.startswith(ct.DO_USUARIO):       # MET.38
             self._usar_modelo(ferramenta)
             return
         if ferramenta in lgm.TIPOS:

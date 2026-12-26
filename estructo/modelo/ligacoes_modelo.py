@@ -73,6 +73,7 @@ class LigacaoMetalica:
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
+    comuns: list[str] = field(default_factory=list)          # as chapas de outra ligação do nó que esta também usa (AS.3b, D-3546)
     mestre: str = ""                                         # a ligação que esta segue (MET.29e); o grupo se lê em `ligacoes_iguais`
 
 
@@ -493,6 +494,7 @@ def _diferenca(edificio, pares) -> tuple[tuple, tuple, tuple]:
                 apagados.append(cm.Entrada(i, t, "", k, o))
         x.criadas = novas
         x.cortes, x.recortes, x.desvios = (list(feito.cortes), list(feito.recortes), list(feito.desvios)) if feito is not None else ([], [], [])
+        x.comuns = [ids.get(i, i) for i in feito.comuns] if feito is not None else []
         if feito is not None:
             x.problema = ""
         if x.id not in existentes:
@@ -513,11 +515,13 @@ def ajustar_ligacoes(edificio, dif):
     # a que sai ou muda podia dividir parafusos ou enrijecedores com a do outro lado do mesmo pilar
     mudaram |= {i for e in (*dif.apagados, *dif.alterados) if e.tipo == "LigacaoMetalica" for i in (e.objeto or e.antes).pecas}
     podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
-    # AS.3b: a montada à mão que usa a chapa de outra ligação do nó, copiada ou movida sem ela, passa a criar a sua
-    from estructo.geometria.ligacao_montada import usa_de_outra
-    juntas = {e.id for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (x := e.objeto or e.depois).tipo == MONTADA and usa_de_outra(x)}
-    if any(e.tipo == "ChapaMetalica" for e in (*dif.alterados, *dif.apagados)):
-        mudaram |= {i for x in podem if x.tipo == MONTADA and usa_de_outra(x) for i in x.pecas}
+    # AS.3b: a que usa a chapa de outra ligação do nó passa a criar a sua quando uma das duas sai do lugar sem a outra; a chapa só mudada fica como está
+    sairam = {e.id for e in dif.apagados} | {e.id for e in dif.alterados if e.tipo == "ChapaMetalica"
+                                             and any(getattr(e.antes, c) != getattr(e.depois, c) for c in ("origem", "u", "v"))}
+    juntas = {x.id for x in podem if not sairam.isdisjoint(x.comuns)}
+    juntas |= {e.id for e in dif.criados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.objeto.comuns)}
+    juntas |= {e.id for e in dif.alterados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.depois.comuns)
+               and not sairam.isdisjoint(e.depois.criadas.values())}
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
     mudaram |= {x.pecas[0 if x.tipo == MONTADA else 1] for x in podem if (x.tipo in DE_PONTA or x.tipo == MONTADA and len(x.pecas) > 1)
                 and mudaram.intersection(x.pecas)}
@@ -644,6 +648,7 @@ def transformar_em_planta(x: LigacaoMetalica, ponto) -> None:
 def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:
     x.pecas = [mapa.get(i, i) for i in x.pecas]
     x.criadas = {k: mapa[i] for k, i in x.criadas.items() if i in mapa}
+    x.comuns = [mapa.get(i, i) for i in x.comuns]
     x.mestre = mapa.get(x.mestre, x.mestre)                  # a cópia da escrava sem a mestre continua a segui-la
     for campo in ("cortes", "recortes", "desvios"):
         setattr(x, campo, [(mapa.get(i, i), *resto) for i, *resto in getattr(x, campo)])

@@ -636,7 +636,7 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
     chapas, grupos = _pecas(m, c, sufixo)
     minhas = set(obra.x.criadas.values())
     la = [q for q in obra.e.chapas_metalicas if q.id not in minhas]
-    nomes, comuns = {}, set()
+    nomes, comuns, de_outra = {}, set(), []
     for nome, chapa in chapas.items():
         _sem_erros(chapa, ps._erros_da_chapa)  # noqa: SLF001
         q = _igual_a(chapa, la)
@@ -644,6 +644,8 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
         nomes[nome] = nome + sufixo if n is None else n
         if n is not None:
             comuns.add(nome)
+        if q is not None:
+            de_outra.append(q.id)
     for grupo in grupos.values():
         _sem_erros(grupo, ps._erros_dos_parafusos)  # noqa: SLF001
         grupo.lugares = [gl._t(p) for p in gl._a_furar(obra, f, grupo.lugares, grupo.direcao)]  # noqa: SLF001
@@ -669,6 +671,7 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
     f.chapas.update({nome + sufixo: chapa for nome, chapa in chapas.items() if nome not in comuns})
     f.parafusos.update({nome + sufixo: grupo for nome, grupo in grupos.items() if grupo.lugares})
     f.soldas.update(soldas)
+    f.comuns += de_outra
     for ident, a, b, n in c.cortes:
         f.cortar(ident, a, b, n)
     for k, a, b, v0, v1 in m["recortes"]:
@@ -683,14 +686,6 @@ def _sem_erros(x, erros):
     for _campo, erro in erros(x):
         raise LigacaoInvalida(erro.rstrip("."))
     return x
-
-
-def usa_de_outra(x: lm.LigacaoMetalica) -> bool:
-    """Se falta nela alguma chapa ou parafuso do modelo, que é de outra ligação do mesmo nó."""
-    m = x.parametros.get(lm.MODELO) or {}
-    nomes = {*m.get("chapas", ()), *m.get("parafusos", ())}
-    lugares_ = {sufixo for i in x.criadas for _nome, _sep, sufixo in (i.partition("-"),)}
-    return any(n + ("-" + k if k else "") not in x.criadas for k in lugares_ for n in nomes)
 
 
 def _vista(f, m: dict, c: Lugar):

@@ -314,6 +314,35 @@ def test_o_pilar_com_uma_so_das_vigas_leva_a_ligacao_inteira(g, como, comum_mand
     assert lugares_das_chapas(n.e) == NO_P2
 
 
+def test_o_ajuste_a_mao_fica_quando_nada_saiu_do_lugar(g):
+    """A chapa engrossada no painel não se desfaz por mexer nela, numa chapa alheia, nem por mover ou copiar o nó inteiro."""
+    d, (n, p2, va, vb) = com_enrijecedores(g), duas_vigas()
+    solta = ps.ChapaMetalica("CX", origem=(50.0, 0.0, 0.0))
+    n.e.chapas_metalicas.append(solta)
+    [x] = repetir(n, d, p2, va)
+    [y] = repetir(n, d, p2, vb)
+    assert not x.comuns and sorted(y.comuns) == sorted((x.criadas["C3"], x.criadas["C4"]))
+
+    def faz(dif):
+        n.h.executar(lgm.ajustar_ligacoes(n.e, dif))
+
+    def espessuras():
+        return sorted(c.espessura for c in n.e.chapas_metalicas if c.espessura > 20.0)
+    faz(cm.alterar(n.e, y.criadas["C1"], espessura=25.0))
+    faz(cm.alterar(n.e, x.criadas["C2"], espessura=22.4))
+    assert espessuras() == [22.4, 25.0]
+    faz(cm.alterar(n.e, solta.id, espessura=12.5))
+    faz(cm.apagar(n.e, [solta.id]))
+    assert espessuras() == [22.4, 25.0]
+    ids = [p2.id, va.id, vb.id]
+    ids += lgm.inteiras(n.e, ids)
+    faz(cm.mover(n.e, ids, 0.0, 20.0))
+    faz(cm.copiar(n.e, ids, 0.0, 20.0))
+    assert espessuras() == [22.4, 22.4, 25.0, 25.0] and len(n.e.chapas_metalicas) == 12
+    novas = n.e.ligacoes_metalicas[-2:]
+    assert sorted(novas[1].comuns) == sorted((novas[0].criadas["C3"], novas[0].criadas["C4"]))
+
+
 def test_duas_vigas_no_mesmo_pilar_dividem_os_enrijecedores(g):
     d, (n, p2, va, vb) = com_enrijecedores(g), duas_vigas()
     [x] = repetir(n, d, p2, va)

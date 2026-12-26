@@ -16,5 +16,8 @@ direto no nó de destino. Capturas: `tools/bench/capturar_as3b.py`.
 
 Primeira revisão independente: reprovou por chapas comuns aos dois lados do pilar repetidas, ligação espelhada que trocava de lado ao se refazer, pilar que muda de
 perfil atrás dos parafusos, nó achado duas vezes entre perfis iguais e modelo só de parafusos repetido no próprio nó. Corrigidos, cada um com teste.
+A segunda e a terceira reprovaram pela chapa comum a duas ligações: faltava a solda da segunda viga, mover ou copiar o pilar com uma só das vigas perdia os
+enrijecedores, e o ajuste manual de uma chapa se desfazia. A ligação passou a guardar quais chapas de outra ela usa (`comuns`) e só se refaz quando uma sai do
+lugar sem a outra.
 
 Pendências: AS.3c, o detalhe diferente de cada lado do pilar na biblioteca; botão da biblioteca na ribbon da metálica quando ela estiver na main.

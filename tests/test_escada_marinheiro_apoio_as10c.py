@@ -10,6 +10,7 @@ import pytest
 from estructo.aco import apoio_marinheiro as ap
 from estructo.aco import marinheiro as am
 from estructo.aco import verificacao_edificio as ve
+from estructo.aco.conjuntos_soldados import sem_contato
 from estructo.aco.materiais import aco
 from estructo.aco.secoes import secao
 from estructo.aplicacoes import pilares_do_modelo as pdm
@@ -261,39 +262,59 @@ def test_grupo_de_filetes_a_mao():
 
 def test_filetes_no_pilar():
     # na mesa de 256: dois deitados no comprimento dela, a 100 mm; nas pontas das mesas: quatro em pé, 100 menos as dobras de 2 · 3 mm
-    deitados = ap.filetes_da_travessa("HP 250 × 62,0", True, "U 100 × 50 × 3,00", 590.0, 3.0)
+    deitados = ap.filetes_da_travessa("HP 250 × 62,0", True, "U 100 × 50 × 3,00", (-295.0, 295.0))
     assert [math.dist(*q) for q in deitados] == [256.0, 256.0] and {q[0][1] for q in deitados} == {50.0, -50.0}
-    em_pe = ap.filetes_da_travessa("HP 250 × 62,0", False, "U 100 × 50 × 3,00", 590.0, 3.0)
+    em_pe = ap.filetes_da_travessa("HP 250 × 62,0", False, "U 100 × 50 × 3,00", (-295.0, 295.0))
     assert [math.dist(*q) for q in em_pe] == pytest.approx([88.0] * 4)
     assert sorted(q[0][0] for q in em_pe) == pytest.approx([-123.0, -112.3, 112.3, 123.0])
     # no tubo, só a parte plana: 100 − 4 · 3
-    assert math.dist(*ap.filetes_da_travessa("TQ 100 × 3,00", True, "U 100 × 50 × 3,00", 590.0, 3.0)[0]) == pytest.approx(88.0)
+    assert math.dist(*ap.filetes_da_travessa("TQ 100 × 3,00", True, "U 100 × 50 × 3,00", (-295.0, 295.0))[0]) == pytest.approx(88.0)
 
 
-def test_travessa_curta_no_pilar_alto():
-    """A travessa tem 590 mm. No W 610 (603 de altura, mesas de 14,9) os filetes de fora não cabem e ficam os dois de dentro, a 603/2 − 14,9 = 286,6. No VS 800
-    ela acaba a 80 mm das mesas: nem solda nem mesa se conferem, e os dois saem em aviso."""
-    dentro = ap.filetes_da_travessa("W 610 × 101,0", False, "U 100 × 50 × 3,00", 590.0, 5.0)
-    assert sorted(q[0][0] for q in dentro) == pytest.approx([-286.6, 286.6])
-    p, e = _galpao(2)
+def test_travessa_alcanca_o_pilar_alto():
+    """AS.10e. No VS 800 as mesas ficam de 375 a 400 mm do eixo: a travessa passa delas 15 mm, com 830 no todo. Presa no meio das mesas, a 387,5 mm, com os braços a
+    255 mm, ela vence de mesa a mesa. No HP 250, mais estreito que a escada, segue com 590 mm."""
+    for perfil, comprimento, meio in (("VS 800 × 173", 0.830, 0.3875), ("HP 250 × 62,0", 0.590, 0.123 - 0.0107 / 2)):
+        p, e = _galpao(2)
+        for q in e.pilares:
+            q.lances[0].perfil = perfil
+        c = _no_pilar(e, cj.A_DIREITA)
+        assert next(b.comprimento for b in e.barras_metalicas if b.id == c.barras["TV1"]) == pytest.approx(comprimento)
+        assert "P1" not in str(sem_contato(e))
+        x = am.resolvida(e, c, GAMAS)
+        assert sorted({round(x.m.nos[n][1], 5) for n in x.m.presos}) == pytest.approx([-meio, meio], abs=1e-5)
+        r = {q.nome: q for q in _verificador(p, e).resultado().perfis}
+        assert r["EM1-apoio P1"].verificacoes and any(q.nome == "Solda da travessa no pilar" for q in r["EM1-fixação"].verificacoes)
+
+
+def test_travessa_de_mesa_a_mesa():
+    """Girando, a travessa do VS 800 é biapoiada nas mesas: o momento nela, onde o braço chega, é a reação da mesa vezes 0,3875 − 0,255 = 0,1325 m."""
+    _p, e = _galpao(2)
     for q in e.pilares:
         q.lances[0].perfil = "VS 800 × 173"
-    c, faltas = _no_pilar(e, cj.A_DIREITA), {}
-    assert next(b.comprimento for b in e.barras_metalicas if b.id == c.barras["TV1"]) == pytest.approx(0.590)
-    r = am.verificar(e, c, lambda _n: A572, GAMAS, faltas)
-    assert not any("-apoio " in x.nome or q.nome == "Solda da travessa no pilar" for x in r for q in x.verificacoes)
-    assert {t.split(" (")[0] for _k, t in faltas} >= {"solda da travessa no pilar", "mesa do pilar"}
+    x = am.resolvida(e, _no_pilar(e, cj.A_DIREITA), GAMAS)
+    caso = x.nomes.index("Pessoa no degrau 9, fixações girando")
+    for n in x.m.presos:
+        (i, el), = [(i, el) for i, (t, el) in enumerate(zip(x.m.tipos, x.m.elementos)) if t == am.TRAVESSA and n in (el.i, el.j)]
+        pontas = x.esforcos[caso, i].reshape(2, 6)
+        no_braco = pontas[1 if el.i == n else 0]
+        fx, _fy, fz = x.reacoes[n][caso, :3] - (0.0, 0.0, 1.25 * x.m.peso[n])            # o peso que cai no próprio apoio não flete
+        assert sorted(np.abs(no_braco[4:])) == pytest.approx(sorted((0.1325 * abs(fx), 0.1325 * abs(fz))), abs=1e-6)
 
 
-@pytest.mark.parametrize("lado, ponto, texto", [(cj.A_DIREITA, (0.0, 0.08), "solda da travessa"), (cj.ATRAS, (0.08, 0.0), "ligação parafusada")])
-def test_escada_fora_do_eixo_do_pilar(lado, ponto, texto):
-    """A 80 mm do eixo do pilar, a solda e a mesa não se conferem e saem em aviso."""
-    _p, e = _galpao(2)
+@pytest.mark.parametrize("lado, ponto", [(cj.A_DIREITA, (0.0, 0.08)), (cj.ATRAS, (0.08, 0.0))])
+def test_escada_fora_do_eixo_do_pilar(lado, ponto):
+    """A 80 mm do eixo do pilar, os parafusos seguem no meio das meias mesas (± 64) e a solda, nas mesas; a força fica fora do centro e gira o grupo."""
+    p, e = _galpao(2)
     c = _por(e, cj.MARINHEIRO, [(*ponto, 0.0), (*ponto, 6.0)], lado=lado, fixacao=cj.NO_PERFIL)
-    faltas: dict = {}
-    r = am.verificar(e, c, lambda _n: A572, GAMAS, faltas)
-    assert any(texto in t and "fora do eixo" in t for _k, t in faltas)
-    assert not any("-apoio " in x.nome or q.nome == "Solda da travessa no pilar" for x in r for q in x.verificacoes)
+    x = am.resolvida(e, c, GAMAS)
+    ys = sorted({round(x.m.nos[n][1], 5) for n in x.m.presos})
+    assert sum(ys) / 2 == pytest.approx(x.s.fixacoes[0].eixo) and abs(x.s.fixacoes[0].eixo) == pytest.approx(0.08)
+    if lado == cj.ATRAS:
+        eixos = {round(float(q[0]), 4) for g in e.parafusos_metalicos if g.id == c.criadas["PT1"] for q in g.lugares}
+        assert eixos == {-0.064, 0.064}
+    r = {q.nome: q for q in _verificador(p, e).resultado().perfis}
+    assert r["EM1-apoio P1"].verificacoes
 
 
 def test_solda_da_travessa_com_as_duas_forcas():

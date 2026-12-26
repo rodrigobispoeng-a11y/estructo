@@ -42,6 +42,8 @@ class Fixacao:
     travessa: bool = False               # vai de montante a montante, porque o pilar é mais estreito que a escada
     parafusos: float = 0.0               # mm: metade da distância entre os dois; zero, soldada no perfil
     placa: float = 0.0                   # mm: altura da placa do braço no perfil
+    eixo: float = 0.0                    # m: y do eixo do pilar em que a travessa se prende
+    mesas: tuple[float, float] | None = None     # m, desse eixo às faces de dentro e de fora das mesas do I, que ficam de topo para a travessa
 
 
 @dataclass
@@ -217,7 +219,7 @@ def _nos_perfis(s: Marinheiro, c, v: dict, edificio, recuo: float, poste) -> Non
         for z in novas:
             for z0, z1, x, frente, q in pilares:
                 if z0 + 0.06 <= z <= z1 - 0.06:
-                    escolhidas.append(Fixacao(z, frente, q.id, True, _no_pilar(q, v, frente - x)))
+                    escolhidas.append(Fixacao(z, frente, q.id, True, _no_pilar(q, v, frente - x), 0.0, float((q.origem - s.O) @ s.w), _mesas_de_topo(q, s.n)))
                     break
     s.fixacoes = sorted(escolhidas, key=lambda f: f.z)
     zs = [0.0, *(f.z for f in s.fixacoes)]
@@ -256,6 +258,11 @@ def _no_pilar(q, v: dict, recuo: float) -> float:
     if v["prender"] != cj.PARAFUSADO or p.forma != "I" or recuo > 0.002 or min(p.b / 4, p.b / 4 - p.tw / 2) < 1.25 * d:
         return 0.0
     return p.b / 4
+
+
+def _mesas_de_topo(q, n) -> tuple[float, float] | None:
+    p = perfil(q.nome)
+    return ((p.h / 2 - p.tf) / 1000, p.h / 2000) if p.forma == "I" and abs(float(q.R[:, 1] @ n)) > 0.9998 else None
 
 
 def _ate_o_parafuso(v: dict, lado: float) -> float:
@@ -360,9 +367,11 @@ def _fixar(s: Marinheiro, v: dict, saida: _Barras, poste) -> None:
         f.soldar(f"SM{letra}", f"M{letra}", bracos, todo)
 
 
-def sobra_da_travessa(braco) -> float:
-    """m, do eixo do montante à ponta dela."""
-    return _acima(braco.b / 2 + 15.0) / 1000
+def pontas_da_travessa(s: Marinheiro, q: Fixacao, braco) -> tuple[float, float]:
+    """y das duas, o menor primeiro: passam dos montantes, dos parafusos e, no I com a alma de frente, das mesas do pilar com o filete de fora (D-3812)."""
+    sobra = _acima(braco.b / 2 + 15.0) / 1000
+    no_pilar = q.mesas[1] + 0.015 if q.mesas else (q.parafusos + 25.0) / 1000 if q.parafusos else 0.0
+    return min(-s.y - sobra, -_acima(1000 * (no_pilar - q.eixo)) / 1000), max(s.y + sobra, _acima(1000 * (q.eixo + no_pilar)) / 1000)
 
 
 def _travessa(s: Marinheiro, v: dict, saida: _Barras, q: Fixacao, k: int, braco) -> float:
@@ -370,14 +379,14 @@ def _travessa(s: Marinheiro, v: dict, saida: _Barras, q: Fixacao, k: int, braco)
     f, p = saida.feito, _do_perfil(v["travessa"])
     if p.h - 2 * p.tf < braco.h + 6.0:
         raise ConjuntoInvalido("Travessa no pilar: o braço não cabe entre as abas dela")
-    sobra = sobra_da_travessa(braco)
     if p.forma == "Ue" and p.b / 1000 > s.x:
         raise ConjuntoInvalido("Travessa no pilar: a aba é larga demais para este afastamento")
     x = q.face + p.b / 2000
     # as costas do U ficam no lado −largura do perfil: o sentido da barra as põe no pilar
-    saida.por(f"TV{k}", s.ponto(x, s.y + sobra, q.z), s.ponto(x, -s.y - sobra, q.z), v["travessa"], bm.MARINHEIRO, (False, False), Z)
+    de, ate = pontas_da_travessa(s, q, braco)
+    saida.por(f"TV{k}", s.ponto(x, ate, q.z), s.ponto(x, de, q.z), v["travessa"], bm.MARINHEIRO, (False, False), Z)
     if q.parafusos:
-        lugares = [s.ponto(q.face + p.tw / 1000, i * q.parafusos / 1000, q.z) for i in (-1, 1)]
+        lugares = [s.ponto(q.face + p.tw / 1000, q.eixo + i * q.parafusos / 1000, q.z) for i in (-1, 1)]
         f.parafusar(f"PT{k}", lugares, -s.n, {"diametro": v["diametro"], "classe": "ASTM A325"})
     else:
         f.soldar(f"ST{k}", q.id, [f"TV{k}"], {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.OBRA)

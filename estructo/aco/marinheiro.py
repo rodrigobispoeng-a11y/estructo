@@ -103,11 +103,11 @@ def montar(s: mm.Marinheiro, v: dict) -> tuple[Modelo, dict]:
         x = f.face
         if f.travessa:
             x += secoes[TRAVESSA].b / 2
-            q = _na_travessa(s, f)
-            m.linha(TRAVESSA, [(x, y, f.z) for y in (s.y, q, -q, -s.y)], secoes[TRAVESSA], para_cima)
-            m.presos.update({m.no(x, q, f.z): (k, 1), m.no(x, -q, f.z): (k, -1)})
+            presos = {f.eixo + lado * _na_travessa(f): lado for lado in (1, -1)}
+            m.linha(TRAVESSA, [(x, y, f.z) for y in sorted({s.y, -s.y, *presos}, reverse=True)], secoes[TRAVESSA], para_cima)
+            m.presos.update({m.no(x, y, f.z): (k, lado) for y, lado in presos.items()})
             if f.parafusos:
-                m.giram.update((m.no(x, q, f.z), m.no(x, -q, f.z)))
+                m.giram.update(m.no(x, y, f.z) for y in presos)
         for lado in (1, -1):
             m.linha(BRACO, [(x, lado * s.y, f.z), (s.x, lado * s.y, f.z)], braco, para_cima)
             if not f.travessa:
@@ -367,8 +367,8 @@ class Resolvida:
     com_giro: bool
 
     def parafuso(self, k: int) -> float:
-        """m do meio da travessa a cada ponto em que ela se prende."""
-        return _na_travessa(self.s, self.s.fixacoes[k])
+        """m do eixo do pilar a cada ponto em que a travessa se prende."""
+        return _na_travessa(self.s.fixacoes[k])
 
     def tracao_da_travessa(self, F, M) -> float:
         """kN num parafuso dela, com a ação da escada no nó: o binário entre ele e a borda do U, e a força vertical na meia largura do U."""
@@ -376,8 +376,9 @@ class Resolvida:
         return abs(float(F[0])) + 1000 * (abs(float(M[1])) + abs(float(F[2])) * trav.b / 2 + abs(float(M[2]))) / (500 * trav.h)
 
 
-def _na_travessa(s: mm.Marinheiro, f: mm.Fixacao) -> float:
-    return min(f.parafusos / 1000 or 0.05, s.y - 0.01)
+def _na_travessa(f: mm.Fixacao) -> float:
+    """O parafuso, o meio da mesa que fica de topo para ela ou, na face soldada, 50 mm."""
+    return f.parafusos / 1000 or (sum(f.mesas) / 2 if f.mesas else 0.05)
 
 
 def resolvida(edificio, c, gamas: dict) -> Resolvida:

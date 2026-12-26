@@ -22,7 +22,6 @@ from estructo.modelo import macros_marinheiro as mm
 from estructo.modelo import perfis_metalicos as pf
 
 ALINHADO = 0.9998                        # cosseno: a face do perfil está de frente para a escada
-FORA_DO_EIXO = 0.005                    # m
 EMENDA = 0.02                            # m entre dois trechos do mesmo perfil que se continuam
 SEM_FORCA, SEM_MOMENTO = 0.02, 0.01       # kN e kN·m: a peça do pórtico em que a escada faz menos que isto fica sem ela
 SOMA = " com quem sobe na escada"        # no nome da combinação
@@ -233,26 +232,22 @@ def grupo_de_filetes(titulo: str, linhas, forca, momento, perna: float, fw: floa
                      ba.Passo("M", float(np.linalg.norm(M)) / 1e6, "kN·m"), ba.Passo("comprimento", L, "mm"))
 
 
-def filetes_da_travessa(nome: str, de_mesa: bool, travessa: str, larga: float, perna: float) -> list | None:
-    """As linhas de filete da travessa no pilar `nome`, em mm, a partir do meio dela. `de_mesa`: a mesa, ou a face da largura, está de frente; `larga`: comprimento da
-    travessa. Na face plana, em cima e embaixo da travessa; nas pontas das mesas do I, em pé, dos dois lados de
-    cada uma; o de fora só conta se couber na travessa com a `perna`. None: sem face para ela, ou ela acaba antes da metade da espessura das mesas."""
+def filetes_da_travessa(nome: str, de_mesa: bool, travessa: str, pontas: tuple[float, float]) -> list | None:
+    """As linhas de filete da travessa no pilar `nome`, em mm, a partir do eixo dele. `de_mesa`: a mesa, ou a face da largura, está de frente; `pontas`: as da travessa.
+    Na face plana, em cima e embaixo da travessa; nas pontas das mesas do I, em pé, dos dois lados de cada uma. None: sem face para ela."""
     p, u = pf.perfil(nome), pf.perfil(travessa)
     canto = 2 * u.tw if u.familia in (pf.U_DOBRADO, pf.UE_DOBRADO) else 0.0
     if p.forma == "I" and not de_mesa:
         z = u.h / 2 - canto
-        if larga < p.h - p.tf:
-            return None
-        faces = (p.h / 2, p.h / 2 - p.tf) if larga / 2 >= p.h / 2 + perna else (p.h / 2 - p.tf,)
-        return [((y, -z), (y, z)) for lado in (1, -1) for y in (lado * f for f in faces)]
+        return [((y, -z), (y, z)) for lado in (1, -1) for y in (lado * p.h / 2, lado * (p.h / 2 - p.tf))]
     if p.forma == "I":
         plana = p.b
     elif p.forma == "TR":
         plana = (p.b if de_mesa else p.h) - 4 * p.tw
     else:
         return None
-    y = min(plana, larga) / 2
-    return [((-y, z), (y, z)) for z in (u.h / 2, -u.h / 2)] if y > 0 else None
+    a, b = max(-plana / 2, pontas[0]), min(plana / 2, pontas[1])
+    return [((a, z), (b, z)) for z in (u.h / 2, -u.h / 2)] if b > a else None
 
 
 def perna_na_dobra(perna: float, travessa: str) -> float:
@@ -301,32 +296,26 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
     de_mesa = abs(para_v) >= ALINHADO                        # a normal da escada segue a altura do perfil
     if not f.travessa:
         return _na_viga(x, f, p, aco, de_mesa, pontas, comprimento, q.nome, falta) or sem
-    if abs(float((q.origem - s.O) @ s.w)) > FORA_DO_EIXO:    # os filetes, os parafusos e a mesa contam o pilar no meio da travessa
-        falta(f"mesa do pilar ({q.nome}) e da {'ligação parafusada' if f.parafusos else 'solda'} da travessa nele, com a escada fora do eixo do pilar")
-        return sem
     trav = secao(v["travessa"])
     alto = 1000 * trav.h
-    larga = 2000 * (s.y + mm.sobra_da_travessa(pf.perfil(v["braco"])))
-    linhas = filetes_da_travessa(q.nome, de_mesa, v["travessa"], larga, solda[0] if solda else 0.0) if not f.parafusos else None
+    dela = tuple(1000 * (y - f.eixo) for y in mm.pontas_da_travessa(s, f, pf.perfil(v["braco"])))
+    linhas = filetes_da_travessa(q.nome, de_mesa, v["travessa"], dela) if not f.parafusos else None
     if not f.parafusos:
-        motivo = "ela não tem onde encostar nele" if linhas is None else "ela passa da ponta do pilar" if min(pontas) < alto / 2 else "ela não está no modelo" if solda is None else ""
+        motivo = "nele não há face plana para ela" if linhas is None else "ela passa da ponta do pilar" if min(pontas) < alto / 2 else "ela não está no modelo" if solda is None else ""
         if motivo:
             falta(f"solda da travessa no pilar ({q.nome}): {motivo}")
             linhas = None
-    solta = p.forma == "I" and not de_mesa and larga < 1000 * (p.h - p.tf)
-    if solta:
-        falta(f"mesa do pilar ({q.nome}) junto da travessa: ela é mais curta que o pilar e não encosta nas mesas dele")
     if p.forma != "I":
         falta(f"parede do pilar ({q.nome}) em que a travessa se prende")
 
     def conferir(forcas):
         F = sum(a for a, _m in forcas.values())
-        # no meio da travessa, na face do pilar: os nós ficam a meia largura do U dela
+        # no eixo do pilar, na face dele: os nós ficam a meia largura do U dela
         M = sum(m + np.cross((trav.b / 2, lado * x.parafuso(k), 0.0), a) for lado, (a, m) in forcas.items())
         perfil, da_solda = [], []
         if linhas is not None:
             da_solda.append(grupo_de_filetes("Solda da travessa no pilar", linhas, F, M, perna_na_dobra(solda[0], v["travessa"]), solda[1]))
-        if p.forma != "I" or solta:
+        if p.forma != "I":
             return perfil, da_solda
         if f.parafusos:
             from estructo.aco.fabricacao import PARAFUSOS
@@ -336,7 +325,7 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
             perfil.append(le.placa_rigida("Flexão da mesa do apoio", 1000 * p.tf, b, _largura(1.75 * b, math.inf, pontas), d, max(fts), aco.fu))
             perfil += na_mesa_do_i(sum(fts), sum(fts), p, aco, 0.0, min(pontas), comprimento, False)
         elif de_mesa:                                        # as duas linhas de filete: o binário do momento e a ponta mais puxada da linha
-            pela = abs(F[0]) + 1000 * abs(M[1]) / alto + 6000 * abs(M[2]) / min(1000 * p.b, larga)
+            pela = abs(F[0]) + 1000 * abs(M[1]) / alto + 6000 * abs(M[2]) / (min(500 * p.b, dela[1]) - max(-500 * p.b, dela[0]))
             perfil += na_mesa_do_i(pela, pela, p, aco, 0.0, min(pontas), comprimento)
         else:
             entre = p.h - p.tf

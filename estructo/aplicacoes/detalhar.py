@@ -715,7 +715,9 @@ def _metalicas(projeto, edificio, escolha=None):
     from estructo.modelo.pre_moldado import e_metalico
     if not e_metalico(edificio):
         return [], []
-    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)))
+    from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
+    modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo)
 
 
 def _muros(projeto, edificio, calculados=None):

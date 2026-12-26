@@ -185,15 +185,41 @@ def _fatia(c: Corpo, p: np.ndarray, n: np.ndarray, tampa: bool) -> tuple[Corpo |
 
 
 def _tampas(segs: np.ndarray, n: np.ndarray) -> list:
-    from shapely.geometry import LineString
+    """As faces do corte, só do que é cheio. A do perfil fechado sai em duas, uma de cada lado do vazio."""
+    return [f for face, furos in secoes_cortadas(segs, n) for f in (_em_duas(face, furos, n) if furos else (face,))]
+
+
+def _em_duas(face, furos, n) -> list:
+    from shapely.geometry import Polygon, box
+    x = np.cross(n, (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
+    x /= np.linalg.norm(x)
+    y, o = np.cross(n, x), face[0]
+
+    def plano(a) -> np.ndarray:
+        return np.column_stack([(a - o) @ x, (a - o) @ y])
+    cheio, meio = Polygon(plano(face), [plano(q) for q in furos]), float(plano(furos[0])[:, 0].mean())
+    lados = (cheio.intersection(box(a, -1e6, b, 1e6)) for a, b in ((-1e6, meio), (meio, 1e6)))
+    return [np.array([o + a * x + b * y for a, b in p.exterior.coords[:-1]]) for g in lados for p in getattr(g, "geoms", [g])
+            if p.geom_type == "Polygon"]
+
+
+def secoes_cortadas(segs: np.ndarray, n: np.ndarray) -> list[tuple[np.ndarray, list[np.ndarray]]]:
+    """[(contorno, vazios)] do que o plano de normal n corta, pelo contorno do corte. Dentro do vazio do perfil fechado não há aço."""
+    from shapely.geometry import LineString, Polygon
     from shapely.ops import polygonize, unary_union
     x = np.cross(n, (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
     x /= np.linalg.norm(x)
     y, o = np.cross(n, x), segs[0, 0]
     linhas = [LineString([(round(float((q - o) @ x), 2), round(float((q - o) @ y), 2)) for q in s]) for s in segs]
     saida = []
-    for p in polygonize(unary_union([q for q in linhas if q.length > 0])):
-        saida.append(np.array([o + a * x + b * y for a, b in p.exterior.coords[:-1]]))
+
+    def anel(coords) -> np.ndarray:
+        return np.array([o + a * x + b * y for a, b in coords[:-1]])
+    partes = list(polygonize(unary_union([q for q in linhas if q.length > 0])))
+    buracos = [Polygon(r) for p in partes for r in p.interiors]
+    for p in partes:
+        if sum(q.covers(p) for q in buracos) % 2 == 0:
+            saida.append((anel(p.exterior.coords), [anel(r.coords) for r in p.interiors]))
     return saida
 
 

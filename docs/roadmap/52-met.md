@@ -214,5 +214,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   inteiro (D-3691, D-3692). Pronto com ok visual
 - [x] AS.4i [validação] Joelho e cumeeira nas «Ligações do projeto»: ângulos, alturas e esforços lidos do modelo, e o detalhe calculado na macro do 3D (chapas, mísula,
   enrijecedores, parafusos e soldas); aviso na Central enquanto o do 3D não tiver cálculo aceito (D-3693). Pronto com ok visual
-- [ ] AS.4j Emenda, chapa de topo e chapa simples no I de altura variável (D-3504); joelho com viga dos dois lados do pilar (D-3693)
+- [x] AS.4j [validação] Emenda, chapa de topo, viga soldada e chapa simples no I de altura variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
+  projeto» (D-3694 a D-3696). Pronto com ok visual
+- [ ] AS.4k Joelho com viga dos dois lados do pilar (D-3693); base do pilar de altura variável calculada a partir das «Ligações do projeto»
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

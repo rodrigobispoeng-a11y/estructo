@@ -18,4 +18,4 @@ Dúvidas D-3840 a D-3842. Fila: MET.36b.
 - Ligação calculada e depois mudada no desenho: o painel diz «Diferente do calculado em LG…» e a lista «No 3D, diferente do calculado em n de m».
   A prancha já voltava a «A CONFERIR» e a Central já avisava do joelho e da cumeeira. Teste em `test_mudada_no_desenho_met36.py`.
 
-AGUARDA VALIDAÇÃO: ok visual do Eng. Rodrigo nas telas.
+Ok visual do Eng. Rodrigo em 26/12/2026.

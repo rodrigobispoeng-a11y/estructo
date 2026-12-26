@@ -115,7 +115,7 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
     if lugares[0].no == lgp.TRELICA:
         rd = lp.normais([(b.perfil, lp.aco_do_perfil(leitura.projeto, leitura.edificio, b.perfil)) for b in lugares[0].barras])
         return lp.casos_da_trelica(dict(zip(nomes, demandas)), rd, [b.angulo for b in lugares[0].barras], na_parede=secao(lugares[0].perfis[1]).forma in lt.TUBOS), {}
-    rd = lp.resistencias(barra["perfil"], buscar_aco(barra["aco"]).fy)
+    rd = lp.resistencias(barra["perfil"], buscar_aco(barra["aco"]).fy, lugares[0].medida(1) if lugares[0].no == lgp.BASE else None)
     por_nome, nome = dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
     na_alma = lugares[0].no in (lgp.ALMA, lgp.VIGA)
     if outra is None:

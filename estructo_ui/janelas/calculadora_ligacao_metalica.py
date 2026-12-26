@@ -119,11 +119,14 @@ NOTA_PORTICO = ("Pórtico (D-3350): os esforços são os da viga na chapa de lig
                 "junto da mísula, é conferida no dimensionamento das barras.")
 NOTA_VARIAVEL = ("Altura variável (D-3690): os esforços entram no meio da altura, na direção da mesa de fora, que é a da barra lançada. A mesa de dentro, inclinada, leva "
                  "parte do cortante, e a análise já conta isso.")
+NOTA_NA_BASE = ("Altura variável (D-3960): a placa e os esforços ficam no meio da altura do pé. My positivo puxa os chumbadores do lado da mesa que se inclina. O pórtico já "
+                "calcula o pilar pelo eixo do perfil, a não ser com a excentricidade das barras desligada nos critérios. Os esforços digitados entram no meio do pé.")
 NOTA_FORA_DO_PORTICO = ("Altura variável (D-3694): os esforços entram no meio da altura que a viga tem na ligação, nos eixos da mesa reta. A mesa inclinada leva parte do cortante, e a "
                         "análise já conta isso.")
 NOTA_DA_JANELA = "A mesa de fora do pórtico fica reta, e a de dentro acompanha a altura."
 NOTA_DA_MESA_RETA = "Qual das mesas fica reta se escolhe depois, em «Mesa reta»."
 SEGUE, CONSTANTE, ESPELHO, OUTRA_ABERTURA = "segue", "constante", "espelho", "outra"
+RETA_NA_BASE = {lt.CIMA: "A de fora", lt.NENHUMA: lt.RETAS[lt.NENHUMA]}
 OUTRO_LADO = {SEGUE: "A mesma peça, que segue", CONSTANTE: "Altura constante", ESPELHO: "Como a deste lado", OUTRA_ABERTURA: "Outra variação"}
 NOTA_PENETRACAO = "Solda em ângulo (D-3350): {pecas} se encontram fora de 60° a 120°. A garganta da conta tem de ser efetiva: na obra, penetração parcial no lugar do filete."
 NOTA_BANZO = "Banzo (D-3233): a força do próprio banzo não entra na conta. Confira a seção líquida dele, com estes furos, no dimensionamento da barra."
@@ -326,11 +329,12 @@ class CalculadoraLigacaoMetalica(QWidget):
             b.clicked.connect(lambda *_, q=perfil: self.escolher_variavel(q))
             w.setToolTip("Qual das duas alturas do perfil chega à ligação")
             c.setToolTip("De uma altura do perfil à outra: dá a inclinação da mesa que não é reta")
-        self.reta_viga, self.outro_lado = QComboBox(), QComboBox()
-        for w, itens in ((self.reta_viga, lt.RETAS), (self.outro_lado, OUTRO_LADO)):
+        self.reta_viga, self.outro_lado, self.reta_pilar = QComboBox(), QComboBox(), QComboBox()
+        for w, itens in ((self.reta_viga, lt.RETAS), (self.outro_lado, OUTRO_LADO), (self.reta_pilar, RETA_NA_BASE)):
             for chave, rotulo in itens.items():
                 w.addItem(rotulo, chave)
         self.reta_viga.setToolTip("A mesa que segue na linha da viga; a outra acompanha a altura")
+        self.reta_pilar.setToolTip("A mesa que sobe a prumo no pilar; a outra acompanha a altura")
         self.outro_lado.setToolTip("Como a altura da viga do outro lado da emenda muda, saindo dela. As duas têm a mesma altura na emenda")
         self.abre_outro = campo_numero(-270, 270, 0, 1, "mm/m")
         self.abre_outro.setToolTip("Quanto a altura da outra viga cresce por metro, saindo da emenda; negativo se ela se estreita")
@@ -517,7 +521,7 @@ class CalculadoraLigacaoMetalica(QWidget):
                                                    ("Mesa reta", self.reta_viga), ("Outro lado da emenda", self.outro_lado), ("Variação da altura", self.abre_outro),
                                                    ("Aço", self.aco_viga), ("Rebaixo do topo", self.rebaixo), (None, self.travada))),
             PILAR: secao_formulario("Pilar", "I", (("Ligação na", self.apoio), ("Seção", self.banzo), ("Perfil", self.pilar), (None, self.variavel_pilar), ("Altura na ligação", self.ponta_pilar),
-                                                      ("Comprimento", self.comprimento_pilar), ("Aço", self.aco_pilar), ("Compressão no tubo", self.uso_do_apoio))),
+                                                      ("Comprimento", self.comprimento_pilar), ("Mesa reta", self.reta_pilar), ("Aço", self.aco_pilar), ("Compressão no tubo", self.uso_do_apoio))),
             BARRAS: secao_formulario("Barras da treliça", "╱", ((None, self.barras), (None, botoes_barra), ("Aço", self.aco_barras), (None, nota_barras))),
             ESFORCOS_ITEM: secao_formulario("Esforços", "↧", ((None, self.casos), (None, botoes), (None, nota))),
             CHAPA: secao_formulario("Chapa", "▭", (
@@ -1020,7 +1024,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.currentIndexChanged.connect(lambda *_: self._listar_posicoes())
         for w in (self.posicao_chapa, self.junta, self.fim_pilar, self.misula, self.misula_lado, self.misula_perfil):
             w.currentIndexChanged.connect(lambda *_: self.sugerir())
-        for w in (self.ponta_viga, self.ponta_pilar, self.reta_viga, self.outro_lado):
+        for w in (self.ponta_viga, self.ponta_pilar, self.reta_viga, self.reta_pilar, self.outro_lado):
             w.currentIndexChanged.connect(lambda *_: self.sugerir())
         for w in (self.desnivel, self.rebaixo, self.inclinacao, self.inclinacao_outra, self.comprimento_viga, self.comprimento_pilar, self.abre_outro):
             w.valueChanged.connect(lambda *_: None if self._preenchendo else self.sugerir())
@@ -1172,7 +1176,7 @@ class CalculadoraLigacaoMetalica(QWidget):
                     self.solda_na_viga: cant, self.solda_no_apoio: cant},
             PARAFUSOS: {self.alturas: not trelica, self.alturas_apoio: cant and not no_apoio, self.entre_furos: trelica, self.ponta: trelica, self.gabarito: topo or cant and not no_apoio, self.colunas: alma and not na_viga, self.mesa_colunas: talas, self.gabarito_mesa: talas,
                         self.n_banzo: duplo, self.gabarito_banzo: duplo},
-            PILAR: {self.variavel_pilar: t not in lt.SEM_ALTURA_VARIAVEL and not na_mesa, self.ponta_pilar: self.ponta_pilar.count() > 0, self.comprimento_pilar: self.ponta_pilar.count() > 0, self.banzo: trelica, self.apoio: self.apoio.count() > 1 and not duplo and not self._faces_iguais(),
+            PILAR: {self.variavel_pilar: t not in lt.SEM_ALTURA_VARIAVEL and not na_mesa, self.ponta_pilar: self.ponta_pilar.count() > 0, self.comprimento_pilar: self.ponta_pilar.count() > 0, self.reta_pilar: base and self.ponta_pilar.count() > 0, self.banzo: trelica, self.apoio: self.apoio.count() > 1 and not duplo and not self._faces_iguais(),
                     self.uso_do_apoio: bool(self._apoio_em_tubo())},
             SOLDAS: {self.perna_mesa: q or t in (lt.TOPO, lt.SOLDADA, lt.EMENDA_TOPO, lt.BASE)}}
         for nome, campos in visiveis.items():
@@ -1289,7 +1293,7 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     @property
     def _do_pilar(self) -> tuple:
-        return self.ponta_pilar, self.comprimento_pilar
+        return self.ponta_pilar, self.comprimento_pilar, *((self.reta_pilar,) if self.tipo.currentData() == lt.BASE else ())
 
     @staticmethod
     def _campos_da_barra(perfil, ponta, comp, *reta) -> tuple:
@@ -2324,7 +2328,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             notas.append(("", NOTA_APOIO_EM_TUBO.format(uso=f"{self.uso_do_apoio.value():.0f} %")))
         t = self.tipo.currentData()
         if not self._e_portico() and (self.ponta_viga.count() and t not in lt.SEM_VIGA or self.ponta_pilar.count() and t in COM_PILAR):
-            notas.append(("", NOTA_VARIAVEL if t == lt.BASE else NOTA_FORA_DO_PORTICO))
+            notas.append(("", NOTA_NA_BASE if t == lt.BASE else NOTA_FORA_DO_PORTICO))
         if self._e_portico():
             notas.append(("", NOTA_PORTICO))
             if self.ponta_viga.count() or self.ponta_pilar.count():

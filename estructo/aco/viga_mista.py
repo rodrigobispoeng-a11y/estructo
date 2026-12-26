@@ -1,7 +1,8 @@
-"""Viga mista biapoiada com a laje de steel deck, sem escora: NBR 8800:2024, Anexo L. As nervuras atravessam a viga (AS.9g, D-3679 a D-3682) ou
-correm ao longo dela (AS.9h, D-3800 a D-3803). Sem Qt.
+"""Viga mista biapoiada com a laje de steel deck: NBR 8800:2024, Anexo L. As nervuras atravessam a viga (AS.9g, D-3679 a D-3682) ou correm ao longo
+dela (AS.9h, D-3800 a D-3803); sem escora ou escorada, com ou sem contraflecha (AS.9l, D-4120 e D-4121). Sem Qt.
 
-Antes da cura o perfil trabalha sozinho; depois, com a laje, pela interação que os pinos com cabeça dão. Distâncias em m, forças em kN, momentos em
+Antes da cura o perfil trabalha sozinho; depois, com a laje, pela interação que os pinos com cabeça dão. Na viga escorada, a laje já trabalha com ela
+quando as cargas chegam. Distâncias em m, forças em kN, momentos em
 kN·m, tensões em MPa. Os itens são os do índice da norma (L.1 a L.4); no texto do anexo eles aparecem como L.5 a L.8.
 """
 from __future__ import annotations
@@ -22,7 +23,8 @@ RP_ATRAVESSADA = 0.60                         # L.4.2.1.3 c: o pino do lado frac
 RP_AO_LONGO = 0.75                            # L.4.2.1.3 b2
 NERVURA_LARGA = 1.5                           # bF/hF de L.4.2.1.2 a3 e c2
 RG = {1: 1.00, 2: 0.85}                       # L.4.2.1.2; três ou mais, 0,70
-SEM_ESCORA = 0.85                             # cp
+SEM_ESCORA, COM_ESCORA = 0.85, 1.0            # cp
+DA_PERMANENTE, DEGRAU, MINIMA, VAO_COM_CONTRAFLECHA = 0.80, 0.005, 0.020, 7.0      # a contraflecha sugerida (D-4121), em m
 FSD = 500 / 1.15
 MOMENTO, INTERACAO, OBRA = "Momento da viga mista", "Grau de interação", "Momento do perfil na concretagem"
 CORTANTE_OBRA, TENSAO, FLECHA, COSTURA = "Cortante na concretagem", "Tensão na mesa de baixo em serviço", "Flecha da viga mista", "Cisalhamento na laje"
@@ -109,6 +111,8 @@ class Rara:
 class Resultado:
     verificacoes: list[Verificacao] = field(default_factory=list)
     costura: float = 0.0                      # mm²/m de armadura atravessando a viga
+    permanente: float = 0.0                   # m, a maior flecha das cargas permanentes, sem a fluência (δ1 da Figura B.1)
+    sugerida: float = 0.0                     # m, a contraflecha sugerida
     notas: list[str] = field(default_factory=list)
 
 
@@ -171,11 +175,11 @@ def plastica(s: SecaoAco, aco: Aco, laje: Laje, pinos: float) -> Plastica:
     return Plastica(a, cad, yp, yc, yt, cad * (s.h - yt - yc) + ccd * (laje.tc - a / 2 + laje.hf + s.h - yt))
 
 
-def eta_minimo(fy: float, le: float, utilizacao: float) -> float:
-    """L.2.3.1.1.2, com mesas iguais e sem escora; `utilizacao`: MSd/MRd."""
+def eta_minimo(fy: float, le: float, utilizacao: float, cp: float = SEM_ESCORA) -> float:
+    """L.2.3.1.1.2, com mesas iguais; `utilizacao`: MSd/MRd."""
     cr = max(utilizacao, 0.7)
     basico = min(1.0, 1 - E / (580 * fy) * (0.75 - 0.030 * le))
-    return min(1.0, max(SEM_ESCORA * cr * cr * basico, 0.4 * cr))
+    return min(1.0, max(cp * cr * cr * basico, 0.4 * cr))
 
 
 # --- serviço --------------------------------------------------------------------------------------------------------
@@ -215,6 +219,35 @@ def biapoiada(vao: float, cargas, ei: float) -> tuple[np.ndarray, np.ndarray, np
         return np.concatenate([[0.0], np.cumsum((f[1:] + f[:-1]) / 2 * np.diff(x))])
     w = -integral(integral(m)) / ei
     return m, v, w - w[-1] * x / vao
+
+
+def com_contraflecha(flecha, permanente, contraflecha: float, x, vao: float) -> np.ndarray:
+    """B.3.2: a flecha menos a contraflecha, uma parábola com o valor dado no meio do vão, até a flecha das cargas permanentes sem a fluência. A peça que
+    sobe não a desconta."""
+    parabola = contraflecha * 4 * x * (vao - x) / vao ** 2
+    return flecha - np.minimum(np.minimum(parabola, np.maximum(permanente, 0.0)), np.maximum(flecha, 0.0))
+
+
+def atendem(flechas, contraflecha: float, x, vao: float, limite: float) -> bool:
+    """`flechas`: [(flecha, a das permanentes)] de cada combinação, em m."""
+    return all(np.abs(com_contraflecha(w, p, contraflecha, x, vao)).max() <= limite * (1 + 1e-6) for w, p in flechas)
+
+
+def contraflecha_sugerida(vao: float, base: float, permanente: float, atende) -> float:
+    """D-4121, em m: 80 % da flecha `base`, a que aparece antes de a laje trabalhar com a viga (na escorada, a permanente), de 5 em 5 mm. Se com ela a
+    flecha ainda não `atende` (uma função da contraflecha), a menor que atende, até a flecha `permanente` (B.3.2). Zero quando não compensa: vão curto ou menos de 2 cm."""
+    def abaixo(v):
+        return math.floor(v / DEGRAU + 1e-6) * DEGRAU
+    if vao < VAO_COM_CONTRAFLECHA:
+        return 0.0
+    c = abaixo(DA_PERMANENTE * base)
+    c = c if c >= MINIMA - 1e-9 else 0.0
+    if atende(c):
+        return c
+    c = max(c + DEGRAU, MINIMA)
+    while c <= permanente + 1e-9 and not atende(c):
+        c += DEGRAU
+    return round(c, 6) if c <= permanente + 1e-9 else 0.0                          # nem a maior resolve
 
 
 # --- a viga ---------------------------------------------------------------------------------------------------------
@@ -265,9 +298,10 @@ def _superficies(s: SecaoAco, laje: Laje) -> list[tuple[float, float]]:
 
 
 def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, nomes, momentos, nomes_raras, raras, psi2: float, limite: float,
-              travas=None) -> Resultado:
+              travas=None, escorada: bool = False, contraflecha: float = 0.0) -> Resultado:
     """`linhas`: abscissas das linhas de pinos; `momentos`: combinação última × estação `x`, positivos com a laje comprimida. `travas`: onde a viga está
-    presa de lado na concretagem; None, a fôrma a prende no vão inteiro (L.2.3.2 a)."""
+    presa de lado na concretagem; None, a fôrma a prende no vão inteiro (L.2.3.2 a).
+    `escorada`: o perfil fica sem carga até a cura, e `obra` não conta. `contraflecha`, em m."""
     r, linhas, x = Resultado(), np.sort(np.asarray(linhas, dtype=float)), np.asarray(x, dtype=float)
     momentos = np.maximum(momentos, 0.0)
     cada, completa = por_linha(laje), interacao_completa(s, aco, laje)
@@ -287,7 +321,7 @@ def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, no
     c, k = np.unravel_index(momentos.argmax(), momentos.shape)
     lados = dos_lados(float(x[k]))
     eta = min(min(lados) / completa, 1.0)
-    minimo = eta_minimo(aco.fy, vao, float(momentos[c, k] / mrd[k]))
+    minimo = eta_minimo(aco.fy, vao, float(momentos[c, k] / mrd[k]), COM_ESCORA if escorada else SEM_ESCORA)
     r.verificacoes.append(Verificacao(INTERACAO, minimo, eta, "", minimo / eta if eta > 0 else math.inf, nomes[c], "", float(x[k]), "L.2.3.1.1.2"))
     # a fase de concretagem, só com o perfil
     cargas = [(q.x0, q.x1, q.ultima) for q in obra]
@@ -295,23 +329,31 @@ def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, no
     vrd, onde = ba.cortante_y(s, aco), pontos_do_vao(vao, cargas)
     preso, i = max(_concretagem(s, aco, onde, m, travas), key=lambda q: m[q[1]] / q[0].rd)
     for nome, valores, i, rd, un, item in ((OBRA, m, i, preso, "kN·m", "L.2.3.2 a"), (CORTANTE_OBRA, abs(v), int(abs(v).argmax()), vrd, "kN", "5.4.3")):
+        if escorada:
+            break
         r.verificacoes.append(Verificacao(nome, float(valores[i]), rd.rd, un, float(valores[i] / rd.rd), "Concretagem", rd.modo, float(onde[i]), item, rd.passos))
     # serviço: antes da cura, só o perfil; depois, o permanente e a parte quase permanente com 3n
-    m0, _v, w0 = biapoiada(vao, [(q.x0, q.x1, q.aco + q.concreto) for q in obra], E * 1000 * s.ix)
+    m0, _v, w0 = biapoiada(vao, [(q.x0, q.x1, 0.0 if escorada else q.aco + q.concreto) for q in obra], E * 1000 * s.ix)
     m0, w0 = np.interp(x, onde, m0), np.interp(x, onde, w0)
-    wa, grandes = s.ix / (s.h / 2), {}
+    wa, grandes, flechas = s.ix / (s.h / 2), {}, []
     for longa in (True, False):
         h = homogeneizada(s, laje, longa)
         grandes[longa] = (inercia_efetiva(s, h.inercia, eta), wa + math.sqrt(eta) * (h.inercia / h.y_inferior - wa))
     for nome, q in zip(nomes_raras, raras):
         lenta, rapida = np.maximum(q.m_permanente - m0, 0.0) + psi2 * q.m_variavel, (1 - psi2) * q.m_variavel
         tensao = np.maximum(m0 / wa + lenta / grandes[True][1] + rapida / grandes[False][1], 0.0) / 1000
-        lenta, rapida = np.maximum(q.w_permanente - w0, 0.0) + psi2 * q.w_variavel, (1 - psi2) * q.w_variavel
-        flecha = abs(w0 + s.ix * (lenta / grandes[True][0] + rapida / grandes[False][0])) * 1000
+        fixa = np.maximum(q.w_permanente - w0, 0.0)
+        lenta, rapida = fixa + psi2 * q.w_variavel, (1 - psi2) * q.w_variavel
+        flecha, permanente = w0 + s.ix * (lenta / grandes[True][0] + rapida / grandes[False][0]), w0 + s.ix * fixa / grandes[False][0]
+        r.permanente = max(r.permanente, float(permanente.max()))
+        flechas.append((flecha, permanente))
+        flecha = abs(com_contraflecha(flecha, permanente, contraflecha, x, vao)) * 1000
         for v in (_maior(TENSAO, tensao, aco.fy, "MPa", nome, x, "L.2.3.2 b"), _maior(FLECHA, flecha, vao / limite * 1000, "mm", nome, x, "L.1.2.3 e Tabela B.1")):
             antes = next((y for y in r.verificacoes if y.nome == v.nome), None)
             if antes is None or v.aproveitamento > antes.aproveitamento:
                 r.verificacoes = [y for y in r.verificacoes if y is not antes] + [v]
+    r.sugerida = contraflecha_sugerida(vao, r.permanente if escorada else float(w0.max()), r.permanente,
+                                       lambda c: atendem(flechas, c, x, vao, vao / limite))
     # a laje ao lado da viga; a armadura de costura corta os dois lados: As = 2·At
     xm, cortes = float(x[k]), []
     r.costura = (0.002 if laje.ao_longo else 0.001) * laje.tc * 1e6                 # L.1.3.6

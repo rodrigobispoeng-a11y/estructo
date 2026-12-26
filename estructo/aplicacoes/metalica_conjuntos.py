@@ -751,6 +751,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     cabecalho(f, marca, peca.perfil, segunda, x0, y1 + 13.0 * mm)
     y0 = f.caixa()[1]
     notas = [f"PEÇAS: {posicoes(marca)}"] if any(x.nome != marca.marca for x in marca.pecas) else []
+    if getattr(peca, "contraflecha", 0.0):                                    # AS.9l; NBR 8800:2024, 10.2.1
+        notas.append(f"CONTRAFLECHA DE {_mm(peca.contraflecha)} mm NO MEIO DO VÃO, PARA CIMA.")
     if d.simples:
         notas.append("Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
     if simples:

@@ -698,6 +698,7 @@ class Viga:
     # são a mesa e a altura do perfil e saem do catálogo
     perfil: str = ""
     grupo_perfil: str = ""             # MET.21h: vigas de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    contraflecha: float = 0.0          # AS.9l: m, em cada vão da viga de aço, de fábrica
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0
@@ -2816,7 +2817,13 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     """MET.20b: o perfil da viga ou do lance existe no catálogo."""
     from estructo.modelo import ERRO, Problema
     from estructo.modelo.perfis_metalicos import catalogo
-    if not barra.perfil or barra.perfil in catalogo():
+    if not barra.perfil:
+        return []
+    if isinstance(barra, Viga):
+        from estructo.modelo.barras_metalicas import erro_na_contraflecha
+        if texto := erro_na_contraflecha(barra.contraflecha, sum(math.dist(p, q) for p, q in zip(barra.pontos, barra.pontos[1:]))):
+            return [Problema(ERRO, f"{base}.contraflecha", f"{nome}: {texto}")]
+    if barra.perfil in catalogo():
         return []
     return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 

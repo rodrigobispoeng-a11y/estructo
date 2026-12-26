@@ -1243,6 +1243,13 @@ def trocar_perfis(edificio, trocas: list[dict]):
     return trocar(edificio, trocas)
 
 
+@registrar("contraflecha_das_vigas", MODELAGEM, "Põe a contraflecha de fábrica em vigas e barras de aço de uma vez. `contraflechas`: {id: metros}, "
+           "para cima no meio do vão; zero a tira. O relatório Perfis de aço sugere a de cada viga mista.")
+def contraflecha_das_vigas(edificio, contraflechas: dict[str, float]):
+    from estructo.modelo.barras_de_aco import dar_contraflechas
+    return dar_contraflechas(edificio, contraflechas)
+
+
 @registrar("agrupar_perfis", MODELAGEM, "Agrupa peças de aço do mesmo tipo (`ids`): passam a dividir o perfil, os extremos e as outras propriedades "
            "comuns, e mudar uma muda todas. Valem as da peça de perfil mais pesado.")
 def agrupar_perfis(edificio, ids: list[str]):

@@ -79,6 +79,21 @@ def trocar_perfis(edificio, trocas):
     return cm.Diferenca(f"Trocar o perfil de {len(difs)} peça(s)", edificio.id, alterados=tuple(e for d in difs for e in d.alterados))
 
 
+def dar_contraflechas(edificio, contraflechas: dict[str, float]):
+    """AS.9l: a diferença que põe a contraflecha (m) em várias vigas e barras de aço de uma vez. Zero a tira."""
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo import comandos as cm
+    difs = []
+    for ident, valor in contraflechas.items():
+        tipo, _pav, _k, obj = cm.localizar(edificio, ident)
+        if tipo not in ("Viga", "BarraMetalica") or not de_aco(obj) or getattr(obj, "funcao", tipo) not in bm.COM_CONTRAFLECHA:
+            raise cm.ComandoRecusado(f"{obj.nome} não é viga de aço")
+        difs.append(cm.alterar(edificio, ident, contraflecha=float(valor)))
+    if not (difs := [d for d in difs if not d.sem_mudanca]):
+        raise cm.ComandoRecusado("nada muda: as peças já têm essa contraflecha")
+    return cm.Diferenca(f"Contraflecha em {len(difs)} peça(s)", edificio.id, alterados=tuple(e for d in difs for e in d.alterados))
+
+
 def _nomes(elementos) -> str:
     nomes = list(dict.fromkeys(x.nome for x in elementos))
     resto = len(nomes) - LISTA_MAXIMA

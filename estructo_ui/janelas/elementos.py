@@ -67,6 +67,12 @@ def _propriedades_do_perfil(edificio, objetos) -> tuple:
             Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))
 
 
+def _contraflecha() -> Propriedade:
+    """AS.9l: só na viga de aço e na barra que trabalha como viga."""
+    return Propriedade("contraflecha", "Contraflecha", "Seção", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                       ajuda="De fábrica, para cima no meio do vão. O relatório Perfis de aço sugere a das vigas mistas")
+
+
 def _texto_do_grupo(edificio, objeto) -> str:
     """MET.21h."""
     from estructo.modelo.grupos_de_perfis import texto
@@ -79,7 +85,7 @@ def _ocultos_pelo_perfil(valores: dict[str, Any]) -> set[str]:
     familia = valores.get("perfil_familia")
     if familia is None or not isinstance(familia, str):
         return set()
-    return set(SO_DO_CONCRETO) if familia else {"perfil", "grupo_perfil"}
+    return set(SO_DO_CONCRETO) if familia else {"perfil", "grupo_perfil", "contraflecha"}
 
 
 def _familia_do_perfil(objeto) -> str:
@@ -275,7 +281,7 @@ def descricao_viga(edificio, objetos=()) -> DescricaoObjeto:
     if perfis := _propriedades_do_perfil(edificio, objetos):           # MET.20b
         props = DESCRICAO_VIGA.propriedades
         k = next(i for i, p in enumerate(props) if p.chave == "b")
-        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, *props[k:]))
+        return dataclasses.replace(DESCRICAO_VIGA, propriedades=(*props[:k], *perfis, _contraflecha(), *props[k:]))
     marca = _moldada_no_local(edificio)
     if not marca:
         return DESCRICAO_VIGA
@@ -2258,7 +2264,7 @@ class AtributosConsolo:
 
 def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
     """MET.20c: a barra de aço fora do pavimento (contraventamento, terça, banzo, viga inclinada)."""
-    from estructo.modelo.barras_metalicas import FUNCOES, NA_ALTURA, NO_PLANO
+    from estructo.modelo.barras_metalicas import COM_CONTRAFLECHA, FUNCOES, NA_ALTURA, NO_PLANO
     pontas = [Propriedade(f"{ponta}_{k}", f"{texto}: {nome}", "Pontas", NUMERO, grandeza="comprimento", casas=3)
               for ponta, texto in (("inicio", "Início"), ("fim", "Fim")) for k, nome in enumerate(("X", "Y", "cota"))]
     return DescricaoObjeto("Barra metálica", "barra_metalica", (
@@ -2266,6 +2272,7 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("funcao", "Função", "Identificação", ESCOLHA, opcoes=_opcoes(FUNCOES)),
         *(p if p.chave != "perfil_familia" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
           for p in _propriedades_do_perfil(edificio, objetos)),
+        *([_contraflecha()] if any(o.get("funcao") in COM_CONTRAFLECHA for o in objetos) else []),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         Propriedade("pos_plano", "No plano", "Posição em relação à linha", ESCOLHA, opcoes=_opcoes(NO_PLANO),            # MET.32
                     ajuda="De que lado da linha fica o perfil, para quem olha do início para o fim. Na barra de prumo, em planta"),
@@ -2331,7 +2338,7 @@ class AtributosBarraMetalica:
         alterados = []
         for o in objetos:
             campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
-                                                                   "perfil", "carga_permanente", "carga_variavel")}
+                                                                   "perfil", "contraflecha", "carga_permanente", "carga_variavel")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
             for ponta in ("inicio", "fim"):

@@ -282,6 +282,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   ajuda="De utilização, pela NBR 6120:2019."),
         Parametro("viga_mista", "Vigas mistas com a laje", False, grupo="Viga mista", se=_NO_DECK,
                   ajuda="Pinos com cabeça nas vigas e barras sob a laje. Calcula como mista só a peça articulada nas duas pontas."),
+        Parametro("vigas_escoradas", "Vigas escoradas até a cura", False, grupo="Viga mista", se=_COM_PINOS,
+                  ajuda="As vigas com pinos ficam apoiadas em escoras até o concreto chegar a 75 % do fck, e o perfil não trabalha sozinho."),
         Parametro("conector_d", "Pino", '3/4"', opcoes=tuple(PINOS), grupo="Viga mista", se=_COM_PINOS),
         _medida("conector_h", "Altura do pino soldado", 0.125, 0.05, 0.30, casas=3, grupo="Viga mista", se=_COM_PINOS,
                 ajuda="Passa 4 cm ou mais da fôrma e fica 1 cm ou mais abaixo da face da laje."),
@@ -1080,6 +1082,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
             velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
             b.perfil = trocado or b.perfil
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
+            b.contraflecha = velha.contraflecha if velha is not None else 0.0       # AS.9l: nem tira a contraflecha
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
             for campo, valor in ({} if da_macro else {k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():

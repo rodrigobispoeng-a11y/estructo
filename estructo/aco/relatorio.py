@@ -122,7 +122,7 @@ def pagina(ctx) -> str:
     for titulo, ventos in vpa.quadro(ctx.edificio) if projeto is not None and vento.ligado(projeto, ctx.edificio) else ():
         corpo += ["<h2>Vento nas paredes</h2>", f"<p>{escape(titulo)}. cpi de {_n(ctx.edificio.vento.cpi_max)} e {_n(ctx.edificio.vento.cpi_min)}.</p>",
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
-    corpo += _mistas(r)
+    corpo += _mistas(r) + _adotar(r)
     corpo += _lajes(ctx)
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão, terça com transpasse na linha inteira. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
@@ -140,13 +140,40 @@ def _mistas(r: ResultadoMetalicas) -> list[str]:
     if not vigas:
         return []
     colunas = {vm.OBRA: "Concretagem", vm.MOMENTO: "Momento", vm.INTERACAO: "Interação mínima", vm.TENSAO: "Tensão em serviço", vm.FLECHA: "Flecha"}
-    linhas = []
+    linhas, com_contra = [], any(p.contraflecha or p.sugerida for p in vigas)
     for p in sorted(vigas, key=_ordem):
         por = {v.nome: v for v in p.verificacoes}
-        linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>' + escape(_local(p)), escape(p.perfil), *(_aproveitamento(por.get(n)) for n in colunas),
-                       f"{_n(p.costura / 100)} cm²/m", _situacao(p)])
-    return ["<h2>Vigas mistas</h2>", "<p>NBR 8800:2024, Anexo L: sem escora, com interação parcial. A costura é a armadura CA-50 que atravessa a viga em cima da fôrma.</p>",
-            rr._tabela(["Viga", "Perfil", *colunas.values(), "Costura", "Situação"], linhas, ["left", "left", *["left"] * len(colunas), "center", "left"])]
+        linhas.append([f'<a href="estructo:perfil/{p.elemento_id}">{escape(p.nome)}</a>' + escape(_local(p)), escape(p.perfil), *(_aproveitamento(por.get(n)) if n in por else "Escorada" if n == vm.OBRA else "—" for n in colunas),
+                       *([_contraflecha(p)] if com_contra else []), f"{_n(p.costura / 100)} cm²/m", _situacao(p)])
+    return ["<h2>Vigas mistas</h2>", f"<p>NBR 8800:2024, Anexo L: {_escora(vigas)}, com interação parcial. A costura é a armadura CA-50 que atravessa a viga em cima da fôrma.</p>",
+            rr._tabela(["Viga", "Perfil", *colunas.values(), *(["Contraflecha"] if com_contra else []), "Costura", "Situação"], linhas,
+                       ["left", "left", *["left"] * len(colunas), *(["center"] if com_contra else []), "center", "left"])]
+
+
+def _escora(vigas) -> str:
+    escoradas = sum(p.escorada for p in vigas)
+    return "sem escora" if not escoradas else "escoradas até a cura" if escoradas == len(vigas) else "parte delas escorada até a cura"
+
+
+def _contraflecha(p: PerfilVerificado) -> str:
+    """AS.9l: a que a peça tem ou a sugerida, em mm."""
+    return f"{1000 * p.contraflecha:.0f} mm" if p.contraflecha else f"sugerida {1000 * p.sugerida:.0f} mm" if p.sugerida else "—"
+
+
+def sugestoes_de_contraflecha(r: ResultadoMetalicas) -> dict[str, float]:
+    """{id: m} das vigas e barras sem contraflecha a que o programa sugere uma (D-4121); da viga de vários vãos, a maior."""
+    saida: dict[str, float] = {}
+    for p in r.perfis if r is not None else ():
+        if p.sugerida and not p.contraflecha:
+            saida[p.elemento_id] = max(saida.get(p.elemento_id, 0.0), p.sugerida)
+    return saida
+
+
+def _adotar(r: ResultadoMetalicas) -> list[str]:
+    from estructo import relatorios_resultados as rr
+    n = len(sugestoes_de_contraflecha(r))
+    return [f"<p><a href='acao:contraflechas/' style='color:{rr.COR['destaque']}'>Adotar as contraflechas sugeridas em {n} "
+            f"{'peça' if n == 1 else 'peças'}</a></p>"] if n else []
 
 
 def _lajes(ctx) -> list[str]:

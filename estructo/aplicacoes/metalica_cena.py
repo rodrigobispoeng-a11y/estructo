@@ -110,6 +110,7 @@ class Cena:
     lajes: list = field(default_factory=list)
     grouts: list = field(default_factory=list)
     prefixo: str = ""
+    contraflechas: dict = field(default_factory=dict)    # {marca: mm}, só das que têm (AS.9l)
     nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "DET. 01"}, de `metalica_nos`
 
     @property
@@ -123,6 +124,11 @@ class Cena:
     def nome(self, marca: str) -> str:
         """Com o asterisco no lugar do que as marcas têm em comum."""
         return ("*" if self.prefixo else "") + marca
+
+    def na_planta(self, marca: str) -> str:
+        """O nome com a contraflecha, como «VG1 CF 25»."""
+        c = self.contraflechas.get(marca)
+        return self.nome(marca) + (f" CF {c:g}".replace(".", ",") if c else "")
 
 
 def diametro(nome: str) -> float:
@@ -245,6 +251,7 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
                     furos.append((q, x, parte.caixa[2 * n + 1] - parte.caixa[2 * n], parte.prefixo == fb.BASE))
             cena.pecas.append(q)
             _base_dos_criterios(cena, c, q, r)
+    cena.contraflechas = {m.marca: c for m in f.marcas if (c := getattr(m.peca, "contraflecha", 0.0))}
     cena.pecas += [_da_trelica(m.marca, x) for m in f.trelicas for x in m.pecas]
     _parafusos_dos_furos(cena, furos, r)
 

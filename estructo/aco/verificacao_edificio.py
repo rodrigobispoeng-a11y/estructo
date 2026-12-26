@@ -84,6 +84,9 @@ class PerfilVerificado:
     banzos: tuple[str, ...] = ()            # do pilar treliçado inteiro: os ids dos banzos, que respondem por ele na tela
     costura: float = 0.0                    # AS.9g, da viga mista: mm²/m de armadura atravessando a viga
     sem_laje: str = ""                      # por que a peça com pinos se verificou só com o perfil
+    escorada: bool = False                  # AS.9l, da viga mista
+    contraflecha: float = 0.0               # m, a que a peça tem
+    sugerida: float = 0.0                   # m, a que o programa sugere (D-4121)
 
     @property
     def verificado(self) -> bool:
@@ -782,17 +785,35 @@ def _descidas(p: _Peca, snap, resultados, raras, ests, para=(0.0, 0.0, -1.0)) ->
     return w
 
 
-def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: float = 1.0, nome: str = "Flecha") -> None:
-    """`fator`: inércia do perfil do pórtico sobre a do perfil verificado."""
+def _da_reta(p: _Peca, w: dict, parcelas, x, so_permanentes: dict | None = None):
+    """A descida da peça em relação à reta entre os apoios, com todas as parcelas ou, com o tipo de cada caso, só as permanentes."""
+    total = sum((f * w[n] for n, f in parcelas if so_permanentes is None or so_permanentes.get(n) == cb.PERMANENTE), np.zeros(len(x)))
+    reta = total[-1] if p.livre == "i" else total[0] if p.livre == "j" else total[0] + (total[-1] - total[0]) * x / p.L
+    return total - reta
+
+
+def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: float = 1.0, nome: str = "Flecha", contra=None) -> None:
+    """`fator`: inércia do perfil do pórtico sobre a do perfil verificado. `contra`: (contraflecha em m, tipo de cada caso)."""
     L = p.L * (2.0 if p.livre else 1.0)                                           # Tabela B.1, nota a
     for c in raras:
-        total = sum(f * w[n] for n, f in c.parcelas)
-        reta = total[-1] if p.livre == "i" else total[0] if p.livre == "j" else total[0] + (total[-1] - total[0]) * x / p.L
-        rel = np.abs(total - reta) * fator
+        rel = _da_reta(p, w, c.parcelas, x) * fator
+        if contra is not None:
+            rel = vmi.com_contraflecha(rel, _da_reta(p, w, c.parcelas, x, contra[1]) * fator, contra[0], x, p.L)
+        rel = np.abs(rel)
         k = int(rel.argmax())
         if rel[k] > 1e-7:
             pior.por(nome, rel[k] * 1e3, L / limite * 1e3, "mm", c.nome, f"vão/{L / rel[k]:.0f}, limite vão/{limite:.0f}", float(x[k]),
                      "Tabela B.1")
+
+
+def _nota_da_contraflecha(tem: float, sugerida: float, permanente: float, mista: bool) -> list[str]:
+    """AS.9l, D-4121."""
+    if tem:
+        return [f"Contraflecha de {1000 * tem:.0f} mm no meio do vão, descontada da flecha até a flecha das cargas permanentes (B.3.2)."
+                + (f" Essa flecha é de {1000 * permanente:.0f} mm: a viga fica mais alta no meio do que devia." if tem > permanente + 0.0005 else "")]
+    if sugerida:
+        return [f"Contraflecha sugerida: {1000 * sugerida:.0f} mm no meio do vão." + ("" if mista else " Com ela a flecha atende.")]
+    return []
 
 
 def _em_ordem(pior: dict) -> tuple[Verificacao, ...]:
@@ -1131,9 +1152,26 @@ class Verificador:
         if p.tipo in ("Pilar", *SEM_TRAVAR, *ALMA, bm.CORRENTE, bm.MAO) or not self.raras or secao(p.perfil).forma == "L":
             return
         x = self._estacoes[k][1]
-        limite = self._limite_da_flecha(p)
+        limite, c = self._limite_da_flecha(p), self._contraflecha(p)
         for nome, w in self._descidas_da(k, p):
-            _flecha(p, w, self._raras_da(k), x, limite, pior, fator, nome)
+            _flecha(p, w, self._raras_da(k), x, limite, pior, fator, nome, (c, self._tipos) if c and nome == "Flecha" else None)
+
+    @staticmethod
+    def _contraflecha(p: _Peca) -> float:
+        """AS.9l: a da viga ou da barra que trabalha como viga, sem balanço."""
+        return 0.0 if p.livre or p.tipo not in bm.COM_CONTRAFLECHA else p.elemento.contraflecha
+
+    def _sugerida(self, k: int, p: _Peca, fator: float) -> tuple[float, float]:
+        """(D-4121: a sugerida, na viga sem a laje só quando a flecha não atende sem ela; a flecha das permanentes), em m."""
+        if p.livre or p.tipo not in bm.COM_CONTRAFLECHA or not self.raras or secao(p.perfil).forma == "L":
+            return 0.0, 0.0
+        x, limite = self._estacoes[k][1], p.L / self._limite_da_flecha(p)
+        w = next((w for nome, w in self._descidas_da(k, p) if nome == "Flecha"), None)
+        if w is None:
+            return 0.0, 0.0
+        flechas = [tuple(_da_reta(p, w, c.parcelas, x, so) * fator for so in (None, self._tipos)) for c in self._raras_da(k)]
+        permanente = max(float(q.max()) for _w, q in flechas)
+        return vmi.contraflecha_sugerida(p.L, 0.0, permanente, lambda c: vmi.atendem(flechas, c, x, p.L, limite)), permanente
 
     def _limite_da_flecha(self, p: _Peca) -> float:
         return self._v("metalicas_flecha_cobertura" if p.tipo in COBERTURA else "metalicas_flecha_viga")
@@ -1158,7 +1196,7 @@ class Verificador:
         s, esf = secao(p.perfil), self._esforcos(k)
         if pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
             return None, "o perfil é dobrado"
-        if self._sob_concreto(p):
+        if not vao.escorada and self._sob_concreto(p):
             return None, "há laje de concreto apoiada na viga, e o peso dela na concretagem não se separa"
         if porque := vmi.fora(s, aco, vao.laje):
             return None, porque
@@ -1168,6 +1206,8 @@ class Verificador:
             return None, "as pontas não estão articuladas"
         if np.abs(esf[..., 0]).max() > AXIAL_DE_VIGA * s.area * aco.fy / ba.GAMA_A1 * 1e3:
             return None, "a viga tem força axial"
+        if vao.escorada:                                                          # AS.9l: nada chega no perfil sozinho
+            return vao, ""
         try:
             return replace(vao, obra=(*vao.obra, *self._chegadas(k))), ""
         except _NaoSeSepara as erro:
@@ -1233,7 +1273,7 @@ class Verificador:
             soma += L
         return melhor[1]
 
-    def _verificar_mista(self, k: int, p: _Peca, aco: Aco, vao, fator: float) -> tuple[dict[str, Verificacao], list[str], float]:
+    def _verificar_mista(self, k: int, p: _Peca, aco: Aco, vao, fator: float) -> tuple[dict[str, Verificacao], list[str], dict, float]:
         s, x = secao(p.perfil), self._estacoes[k][1]
         obra = [*vao.obra, vmi.Obra(0.0, p.L, PESO_DO_ACO * s.area, 0.0, 0.0)]
         ao_longo = vao.laje.ao_longo
@@ -1251,7 +1291,7 @@ class Verificador:
                            (desce - (desce[0] + (desce[-1] - desce[0]) * x / p.L)) * fator]
             raras.append(vmi.Rara(partes[0], partes[2], partes[1], partes[3]))
         r = vmi.verificar(s, aco, vao.laje, p.L, vao.linhas, obra, x, self._nomes_da(k), -self._esforcos(k)[..., 4], [c.nome for c in self.raras], raras,
-                          self._psi2, self._limite_da_flecha(p), travas)
+                          self._psi2, self._limite_da_flecha(p), travas, vao.escorada, self._contraflecha(p))
         texto = f"{r.costura / 100:.2f}".replace(".", ",")
         n = len(vao.linhas) * vao.laje.linha
         borda = []
@@ -1260,10 +1300,11 @@ class Verificador:
             borda = [f"Borda da laje a menos de 30 cm dos pinos: armadura em laço de {laco} cm²/m (CA-50) em volta deles, 2,5 cm ou mais abaixo do topo do "
                      "pino (L.1.3.7)."]
         return {v.nome: v for v in r.verificacoes}, [*borda,
-            f"Viga mista com a laje de {vao.macro}: {n} pinos no vão, sem escora. Armadura de costura de {texto} cm²/m (CA-50) atravessando a viga em cima "
+            f"Viga mista com a laje de {vao.macro}: {n} pinos no vão, {'escorada até a cura' if vao.escorada else 'sem escora'}. Armadura de costura de {texto} cm²/m (CA-50) atravessando a viga em cima "
             "da fôrma (L.1.3.4 e L.1.3.6).",
-            *(["Nervuras ao longo da viga: na concretagem ela só conta com as vigas que chegam para não flambar de lado."] if ao_longo else []),
-            f"Prenda a fôrma à mesa a cada 45 cm ou menos ({'L.2.6.3 b' if ao_longo else 'L.2.6.2 b'}). A vibração do piso (Anexo I) não entra na conta."], r.costura
+            *(["Escoras encostadas, sem folga, até o concreto chegar a 75 % do fck (L.1.1.2 g); o piso de baixo tem de aguentar a carga delas."]
+              if vao.escorada else ["Nervuras ao longo da viga: na concretagem ela só conta com as vigas que chegam para não flambar de lado."] if ao_longo else []),
+            f"Prenda a fôrma à mesa a cada 45 cm ou menos ({'L.2.6.3 b' if ao_longo else 'L.2.6.2 b'}). A vibração do piso (Anexo I) não entra na conta."], dict(costura=r.costura, escorada=vao.escorada, sugerida=r.sugerida), r.permanente
 
     def _direcoes(self, p: _Peca):
         """As flechas da peça: a descida e, no fechamento, a do vento, na direção da altura da seção (Tabela B.1)."""
@@ -1358,13 +1399,17 @@ class Verificador:
                 esforcos[..., 4] = np.where(np.abs(esforcos[..., 4]) > MOMENTO_NA_PONTA * np.abs(esforcos[..., 4]).max(), np.maximum(esforcos[..., 4], 0.0), 0.0)
             pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos)
             if vao is not None:
-                com_a_laje, mais_notas, dados["costura"] = self._verificar_mista(k, p, aco, vao, fator)
+                com_a_laje, mais_notas, mais_dados, permanente = self._verificar_mista(k, p, aco, vao, fator)
+                dados.update(mais_dados)
                 pior.update(com_a_laje)
                 notas = [*notas, *mais_notas]
             else:
                 if porque := dados["sem_laje"]:
                     notas = [*notas, f"Viga mista não considerada: {porque}. A verificação é a do perfil sozinho."]
                 self._por_flecha(k, p, fator, pior)
+                dados["sugerida"], permanente = self._sugerida(k, p, fator)
+            dados["contraflecha"] = self._contraflecha(p)
+            notas = [*notas, *_nota_da_contraflecha(dados["contraflecha"], dados["sugerida"], permanente, vao is not None)]
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
         mais = self._de_travamento(k, p, aco)

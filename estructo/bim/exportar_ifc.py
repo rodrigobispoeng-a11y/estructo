@@ -33,6 +33,7 @@ from typing import Callable, Iterable
 from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
 from estructo.estilo3d import CORES_EXTRA
 from estructo.bim.dxf_3d import _ordem_prisma
+from estructo.colisao.barra3d import ACO_LISO
 from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
@@ -417,7 +418,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             tipo = f.createIfcReinforcingBarType(
                 guid(f"tipo-barra:{len(tipos_barra)}:{chave_tipo}"), dono, f"{b.posicao} ø{b.bitola:g}", None, None,
                 None, [mapa], None, None, "MAIN", b.bitola / 1000.0, math.pi * raio ** 2, comprimento(pts),
-                "TEXTURED", None, None)
+                "PLAIN" if b.aco == ACO_LISO else "TEXTURED", None, None)
             tipos_barra[chave_tipo] = (tipo, mapa, [])
         tipo, mapa, instancias = tipos_barra[chave_tipo]
         operador = f.createIfcCartesianTransformationOperator3D(None, None, ponto(x0, y0, z0 - cota), None, None)

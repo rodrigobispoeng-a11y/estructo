@@ -1473,13 +1473,14 @@ def _consolo(doc) -> Colocacao:
 
 def _painel_pi(doc) -> Colocacao:
     """PRE.13m: o painel π, com as duas nervuras e as telas."""
-    from estructo.colisao import painel_pi_3d as p3
+    from estructo.colisao import cena as cn_, painel_pi_3d as p3
     d = (doc.aplicacao or {}).get("modelo_3d")
     if not d:
         raise ValueError("desenho do painel π sem a armação para o 3D: painel não verificado ou desenho antigo (refaça o detalhe)")
     barras, hosp, contatos = p3.colocar(d)
     marcas = _objetos_por_marca(doc)
-    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="painel_pi")
+    return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="painel_pi",
+                      pecas=[cn_._solido(q.id, "conectores", "ancoragem", cn_.malha_hospedeiro(q), cn_.COR_ACO) for q in p3.cantoneiras(d)])
 
 
 # --- W.8 (23/11/2026): viga protendida ----------------------------------------------------------------------------

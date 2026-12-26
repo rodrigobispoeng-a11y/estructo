@@ -247,7 +247,7 @@ def id_do_item(item: Any):
 
 def campos(documentos: Iterable, *nomes: str) -> list[tuple]:
     """Os campos simples de cada documento, sem montar os pendentes (MET.22f: a conta da metálica montava os 227 da obra para ler a escala)."""
-    return [tuple(x.dados.get(n) for n in nomes) if type(x) is Pendente else tuple(getattr(x, n) for n in nomes) for x in itens_crus(documentos)]
+    return [tuple(campo_do_item(x, n) for n in nomes) for x in itens_crus(documentos)]
 
 
 class _PorId:

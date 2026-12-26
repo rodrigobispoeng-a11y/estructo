@@ -147,7 +147,7 @@ class ControlePecasExatas(QObject):
 
     def _apareceu(self) -> None:
         """Com a conta colhida e as malhas dela na tela, o preparo das folhas continua."""
-        if self._conta is None and not any(v.na_tela and v.renderer.malhas_pendentes() for v in self.vistas()):
+        if self._conta is None and not (self.ligado and self._espera.isActive()) and not any(v.na_tela and v.renderer.malhas_pendentes() for v in self.vistas()):
             self._ate_aparecer.stop()
             prioridade.largar_a_vez(id(self))
 

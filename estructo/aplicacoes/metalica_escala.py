@@ -44,7 +44,7 @@ def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
         if tipo != TIPO or not (n := (dados or {}).get(ESCOLHIDA)):
             continue
         if lugar := dados.get(LUGAR):
-            if not _TIPICO.fullmatch(nome):                    # a cópia de «Salvar como», com outro nome
+            if not _TIPICO.fullmatch(nome or ""):                    # a cópia de «Salvar como», com outro nome
                 continue
             perto = min(((math.dist(lugar, p), x) for x, pontos in tipicos.items() for p in pontos), default=(math.inf, ""))
             if perto[0] > MESMO_LUGAR:                         # o nó saiu do modelo

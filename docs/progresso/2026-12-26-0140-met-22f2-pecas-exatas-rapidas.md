@@ -9,4 +9,5 @@
   o `vista_de_solidos.cruz`, bit a bit o do numpy. A conta sozinha: 11,3 → uns 5 s.
 - Conferido contra o código de antes: os 1.303 sólidos do edifício iguais bit a bit e os 283 desenhos (galpão e edifício) iguais.
 - Testes: `tests/test_pecas_exatas_rapidas_met22f2.py`.
+- Revisão independente: aprovado; acertados a vez largada entre duas contas e o teste da tela.
 - Pendências: medir no notebook. O ramo `mt1` da frente de fluidez muda `vista_de_solidos.normal` à mão: ao juntar, fica uma das duas.

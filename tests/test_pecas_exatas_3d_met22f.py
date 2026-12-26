@@ -239,6 +239,29 @@ def test_botao_liga_as_pecas_e_os_nomes(janela):
     assert v._nomes_dos_nos is None  # noqa: SLF001
 
 
+@pytest.mark.parametrize("erro", [False, True])
+def test_o_preparo_das_folhas_espera_ate_as_pecas_aparecerem(janela, monkeypatch, erro):
+    from estructo import prioridade
+    from estructo_ui import pecas_exatas_tela as pt
+    c, na_conta = janela.pecas_exatas, []
+    calcular = pt._calcular  # noqa: SLF001
+
+    def conta(*a):
+        na_conta.append(id(c) in prioridade._pedidas)  # noqa: SLF001
+        if erro:
+            raise ValueError("teste")
+        return calcular(*a)
+    monkeypatch.setattr(pt, "_calcular", conta)
+    c.alternar("pecas", True)
+    assert na_conta == [True]
+    c._espera.start()  # noqa: SLF001 (editado: a próxima conta já vem)
+    c._apareceu()  # noqa: SLF001
+    assert (id(c) in prioridade._pedidas) == c.ligado == (not erro)  # noqa: SLF001
+    c._espera.stop()  # noqa: SLF001
+    c._apareceu()  # noqa: SLF001
+    assert id(c) not in prioridade._pedidas and not c._ate_aparecer.isActive()  # noqa: SLF001
+
+
 def test_edificio_de_concreto_nao_tem_o_botao(app):
     from estructo.modelo import Edificio, Obra, Pavimento, Projeto
     from estructo_ui.janela_principal import JanelaPrincipal

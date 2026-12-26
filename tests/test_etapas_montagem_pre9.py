@@ -270,13 +270,36 @@ def test_apoio_na_planta_do_tipo_dividido():
     p, e = predio()
     tipo = e.pavimentos[1]
     q = copy.deepcopy(e.pilares[0])
-    q.id, q.nome, q.apoio_na_planta, q.lances = "AP", "P9", True, []
+    q.id, q.nome, q.apoio_na_planta, q.lances = "AP", "P9", True, [el.LancePilar(tipo.id, 0.4, 0.4)]
     q.x, q.nasce_pavimento_id, q.morre_pavimento_id = 4.0, tipo.id, tipo.id
     e.pilares.append(q)
     x = em.do_edificio(p, e, _etapa(3, 1))
     apoios = [(r.id, r.nasce_pavimento_id, r.morre_pavimento_id) for r in x.edificio.pilares if r.apoio_na_planta]
     a, b = (y.id for y in x.edificio.pavimentos[1:3])
     assert apoios == [("AP", a, a), ("AP@2", b, b)] and x.no_modelo("AP@2") == "AP"
+    assert _novos_erros(p, x) == [] and q.lances[0].pavimento_id == tipo.id
+    s = pt.gerar(x.projeto, x.edificio)
+    # um nó do apoio no nível de cada piso, fora os do eixo da viga, 10 cm abaixo
+    assert not s.erros and {round(n.z, 2) for n in s.nos if n.origem and n.origem[0].elemento_id in ("AP", "AP@2")} >= {4.0, 8.0, 12.0}
+
+
+def test_empuxo_do_tipo_dividido_vale_uma_vez():
+    """10 kN/m² da Fundação à primeira repetição, em 16 m: fica na planta do piso 1, como no modelo inteiro."""
+    p, e = predio()
+    fund, tipo, _cob = e.pavimentos
+    tipo.cargas_empuxo = [el.CargaEmpuxo(pontos=[(0.0, 0.0), (16.0, 0.0)], pavimento_base_id=fund.id, g_base=10.0, g_topo=10.0)]
+    x = em.do_edificio(p, e, _etapa(5, 1))
+    assert [len(q.cargas_empuxo) for q in x.edificio.pavimentos] == [0, 1, 0, 0]
+
+
+def test_viga_alavanca_sai_sem_o_pilar_de_equilibrio():
+    p, e = predio(("A", "B"))
+    fund, (p1, _p2, p3) = e.pavimentos[0], e.pilares
+    fund.sapatas = [el.Sapata("S1", pilares=[p1.id])]
+    fund.vigas_alavanca = [el.VigaAlavanca("VA1", sapata_divisa=fund.sapatas[0].id, equilibrio=p3.id)]
+    def vas(b):
+        return len(em.do_edificio(p, e, _etapa({"A": 3, "B": b}, {"A": 0, "B": 0})).edificio.pavimentos[0].vigas_alavanca)
+    assert (vas(0), vas(1)) == (0, 1)
 
 
 def test_pilar_com_planta_que_nao_existe_nao_quebra():

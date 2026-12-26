@@ -126,7 +126,8 @@ def validar(edificio) -> list[tuple[str, str]]:
             elif s > m:
                 erros.append((f"{base}[{k}]", f"{e.nome}, {nome}: solidarizada até {nome_do_piso(edificio, s)}, acima do que está montado "
                               f"({nome_do_piso(edificio, m)})."))
-            if anterior is not None and all(type(d.get(r, NENHUM)) is int for d in (anterior.montada, anterior.solidarizada)) and (m < anterior.montada_ate(r) or s < anterior.solidarizada_ate(r)):
+            inteiros = anterior is not None and all(type(d.get(r, NENHUM)) is int for d in (anterior.montada, anterior.solidarizada))
+            if inteiros and (m < anterior.montada_ate(r) or s < anterior.solidarizada_ate(r)):
                 erros.append((f"{base}[{k}]", f"{e.nome}, {nome}: a etapa volta atrás do que a {anterior.nome} já tinha."))
         for campo, texto in FRACOES.items():
             v = getattr(e, campo)
@@ -311,6 +312,8 @@ def _planta(pav, a: int, b: int, etapa: EtapaMontagem, numero: int, elementos_: 
     nova.furos_viga = [x for x in nova.furos_viga if x.viga_id not in fora]
     nova.consolos = [x for x in nova.consolos if not saiu(x.hospedeiro_id)]
     nova.impactos_pilar = [x for x in nova.impactos_pilar if not saiu(x.pilar_id)]
+    if a > 1:
+        nova.cargas_empuxo = []                                          # vale uma vez, da base dela até a primeira repetição
     nova.escadas = [x for x in nova.escadas if not any(saiu(y.elemento_id) for y in x.apoios)]
     for lista in FUNDACOES:
         todas = getattr(nova, lista)
@@ -319,7 +322,7 @@ def _planta(pav, a: int, b: int, etapa: EtapaMontagem, numero: int, elementos_: 
         for x in ficam:
             x.pilares = [i for i in x.pilares if de_pe(i) > NENHUM]
         setattr(nova, lista, ficam)
-    nova.vigas_alavanca = [x for x in nova.vigas_alavanca if x.sapata_divisa not in fora and x.equilibrio not in fora]
+    nova.vigas_alavanca = [x for x in nova.vigas_alavanca if x.sapata_divisa not in fora and x.equilibrio not in fora and de_pe(x.equilibrio) > NENHUM]
     for x in nova.vigas:
         x.apoios = [i for i in x.apoios if not saiu(i)]
     for x in nova.lajes:
@@ -427,7 +430,9 @@ def _pilar(novo, edificio, pilar, ate: int, dos_antigos, pisos_da_planta, trocad
                 q = copy.copy(pilar)
                 q.id = pilar.id if a == 1 else f"{pilar.id}@{a}"
                 if a > 1:
+                    q.nome = f"{pilar.nome}-{a}"
                     trocados[q.id] = pilar.id
+                q.lances = [replace(lc, pavimento_id=p.id) for lc in pilar.lances]
                 q.nasce_pavimento_id = q.morre_pavimento_id = p.id
                 q.excecoes = _excecoes(pilar.excecoes, pilar.nasce_pavimento_id, p.id, a, b)
                 saida.append(q)

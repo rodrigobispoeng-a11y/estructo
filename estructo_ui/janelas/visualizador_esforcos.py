@@ -39,6 +39,7 @@ from estructo.analitico import visualizador_grelha as vg
 from estructo.analitico import vista as va
 from estructo.analitico.solver.nucleo import Mecanismo
 from estructo.analitico.solver.snapshot import Bloqueado
+from estructo.aplicacoes.etapas_no_calculo import tem_etapas
 from estructo.fundacoes.interacao import fundacoes_rasas, modelo_conjunto
 from estructo_ui.janelas import bacia_visualizador as bv
 from estructo_ui.janelas import esforcos_fundacao as ef
@@ -46,6 +47,7 @@ from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vista3d.analitico import VistaAnalitica3D
 
+ETAPA = "@etapa:"                          # PRE.10b2: a chave do pórtico de uma etapa de montagem, `ETAPA` + id dela
 RESULTADOS = tuple((rot, chave) for chave, (rot, *_r) in ve.GRANDEZAS.items())
 COR_POSITIVO, COR_NEGATIVO = (0.91, 0.36, 0.31), (0.31, 0.63, 0.91)
 COR_SELECAO = (1.0, 1.0, 1.0)
@@ -1648,6 +1650,9 @@ def resolver_modelo(projeto, edificio, chave: str):
     if ef.e_da_fundacao(chave):
         from estructo.fundacoes.interacao import portico_com_fundacao as pf
         return pf.resolver(projeto, edificio, chave[len(ef.PREFIXO):])
+    if chave.startswith(ETAPA):
+        from estructo.aplicacoes import etapas_no_calculo as ec
+        return ec.para_consulta(projeto, edificio, chave[len(ETAPA):])
     from estructo.vigas import processamento as pr
     pav_id, nivel = va.chave_da_grelha(chave)
     if nivel:
@@ -1746,7 +1751,8 @@ class VisualizadorEsforcos(QWidget):
         self.modelo = QComboBox()
         self.modelo.setObjectName("modeloEsforcos")
         modelos = va.modelos_do_edificio(edificio)
-        modelos[1:1] = ef.itens(projeto, edificio)         # SE.7c: depois do pórtico, antes das grelhas
+        etapas = [(f"Pórtico na montagem ({e.nome})", ETAPA + e.id) for e in edificio.pre_moldado.etapas] if tem_etapas(edificio) else []
+        modelos[1:1] = ef.itens(projeto, edificio) + etapas          # SE.7c: depois do pórtico, antes das grelhas
         for rotulo, chave in modelos:
             self.modelo.addItem(rotulo, chave)
         self.combinacao = QComboBox()
@@ -1755,9 +1761,9 @@ class VisualizadorEsforcos(QWidget):
         self.piso_inicial, self.piso_final = QComboBox(), QComboBox()
         self.piso_inicial.setObjectName("pisoInicialEsforcos")
         self.piso_final.setObjectName("pisoFinalEsforcos")
-        for pav in sorted(edificio.pavimentos, key=lambda p: p.cota):
+        for piso in edificio.instancias():                  # o pavimento-tipo, uma vez por repetição
             for c in (self.piso_inicial, self.piso_final):
-                c.addItem(pav.nome, float(pav.cota))
+                c.addItem(piso.nome, float(piso.cota))
         self.piso_final.setCurrentIndex(self.piso_final.count() - 1)
         # o resultado é escolhido pelos botões do grupo «Resultado»; a lista fica como o estado (não aparece)
         self.resultado = QComboBox(self)
@@ -2389,7 +2395,7 @@ class VisualizadorEsforcos(QWidget):
     def _chave_da_grelha(self) -> str:
         """A chave do modelo escolhido quando é uma grelha; vazia nos pórticos."""
         chave = self.modelo.currentData() or ""
-        return "" if ef.e_da_fundacao(chave) else chave
+        return "" if ef.e_da_fundacao(chave) or chave.startswith(ETAPA) else chave
 
     def _snap_da_vista(self):
         return ef.so_a_fundacao(self.dados[0]) if self._molas and self.acao_so_fundacao.isChecked() else self.dados[0]
@@ -2481,7 +2487,7 @@ class VisualizadorEsforcos(QWidget):
         if not self._segundo_plano:
             return funcao()
         from estructo_ui.janelas.em_segundo_plano import executar
-        texto = "Resolvendo o pórtico com a fundação" if ef.e_da_fundacao(chave) else "Resolvendo o pórtico espacial" if not chave else "Resolvendo a grelha do pavimento"
+        texto = "Resolvendo o pórtico com a fundação" if ef.e_da_fundacao(chave) else "Resolvendo o pórtico da etapa de montagem" if chave.startswith(ETAPA) else "Resolvendo o pórtico espacial" if not chave else "Resolvendo a grelha do pavimento"
         return executar(funcao, texto, self)
 
     def carregar(self) -> None:
@@ -2490,13 +2496,13 @@ class VisualizadorEsforcos(QWidget):
             try:
                 self._cache[chave] = self._calcular(chave)
             except Exception as erro:
-                if self.dados is None or not ef.e_da_fundacao(chave):
+                if self.dados is None or not (ef.e_da_fundacao(chave) or chave.startswith(ETAPA)):
                     raise
                 # SE.7c: sem a fundação (falta a sondagem, por exemplo): a lista volta ao modelo que está na tela
                 self.modelo.blockSignals(True)
                 self.modelo.setCurrentIndex(max(0, self.modelo.findData(self._chave_aberta)))
                 self.modelo.blockSignals(False)
-                self.titulo_dados.setText(f"Pórtico com a fundação não calculado: {erro}")
+                self.titulo_dados.setText(f"{'Pórtico com a fundação' if ef.e_da_fundacao(chave) else 'Pórtico da etapa'} não calculado: {erro}")
                 return
             from estructo_ui import coleta_lixo
             coleta_lixo.congelar_resultados()     # VE.14: árvore sem ciclos; sai das coletas depois da completa
@@ -2507,7 +2513,7 @@ class VisualizadorEsforcos(QWidget):
             self._avaliadores[chave] = (ve.avaliador(self.dados[0], self.dados[1]), set())
         self._avaliador, self._aquecidas = self._avaliadores[chave]
         snap, _res, combs, _av = self.dados
-        da_fundacao, antes = ef.e_da_fundacao(chave), self.combinacao.currentData()
+        da_fundacao, da_etapa, antes = ef.e_da_fundacao(chave), chave.startswith(ETAPA), self.combinacao.currentData()
         self._molas = ef.molas(snap) if da_fundacao else {}
         if not da_fundacao:
             for a in (self.acao_so_fundacao, self.acao_reacoes_solo):
@@ -2535,7 +2541,7 @@ class VisualizadorEsforcos(QWidget):
             self.acao_flechas.setChecked(False)
         self.flechas = None
         tem_sapatas = any(getattr(p, "sapatas", None) for p in self.edificio.pavimentos)
-        sem = bool(pav) or da_fundacao            # os dois mapas são do pórtico do edifício, resolvido com a base dos critérios
+        sem = bool(pav) or da_fundacao or da_etapa            # os dois mapas são do pórtico do edifício, resolvido com a base dos critérios
         self.acao_tensoes_solo.setEnabled(not sem and tem_sapatas)     # as sapatas apoiam o pórtico do edifício
         if sem and self.acao_tensoes_solo.isChecked():
             self.acao_tensoes_solo.setChecked(False)
@@ -2545,7 +2551,7 @@ class VisualizadorEsforcos(QWidget):
             self.acao_recalques.setChecked(False)
         # grelha («só o pavimento», 28/11/2026 10h31): o modelo 3D mostra só a ocorrência do pavimento na cota da grelha
         z_grelha = max((n.z for n in snap.nos), default=0.0) if pav else None
-        self.vista.renderer.filtro_transparente = (
+        self.vista.renderer.filtro_transparente = self._so_o_montado(chave) if da_etapa else (
             None if pav is None else
             lambda p, pav=pav, z=z_grelha: p.pavimento_id == pav and abs(p.z1 - z) <= TOLERANCIA_COTA_GRELHA)
         self.vista.cena.definir_modo("isolado" if pav else "edificio", pav)
@@ -2566,6 +2572,15 @@ class VisualizadorEsforcos(QWidget):
             self._flechas_mudou(True)
             return
         self._enquadrar_barras()
+
+    def _so_o_montado(self, chave: str):
+        """PRE.10b2: o filtro do modelo 3D que deixa só as peças de pé na etapa."""
+        from estructo.cena3d import peca_de
+        from estructo.modelo import etapas_montagem as em
+        from estructo_ui.janelas.etapas_montagem import peca_principal
+        etapa = next(e for e in self.edificio.pre_moldado.etapas if ETAPA + e.id == chave)
+        de_pe = em.situacoes(self.projeto, self.edificio, etapa)
+        return lambda p: peca_principal(peca_de(p)) in de_pe
 
     def _enquadrar_barras(self) -> None:
         """Enquadra pelas barras do modelo analítico e pelos diagramas (a grelha fica no meio da área gráfica, como

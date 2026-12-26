@@ -9,7 +9,8 @@ Gráfico polar do γz dos casos (ou do FAVt das combinações) por ângulo de ve
 rosa além; o pior valor de cada ângulo (`estabilidade.pontos_polares`).
 Clicar numa linha abre a árvore de explicação dela (PLANEJAMENTO 6.5 e 8): combinação → ações → critérios → fórmula com
 o item da norma → valores intermediários → resultado. Forças e momentos em tf e tf·m na tela (kN interno), com a troca
-para kN. O cálculo roda fora da linha da interface (`em_segundo_plano`, regra de 22/11/2026, #567). Não é modal.
+para kN. No pré-moldado com etapas de montagem (PRE.10b2), o quadro de cima compara a estrutura acabada com cada etapa, e
+a linha escolhida diz de quem são as tabelas, o gráfico e a explicação. O cálculo roda fora da linha da interface (`em_segundo_plano`, regra de 22/11/2026, #567). Não é modal.
 """
 from __future__ import annotations
 
@@ -43,6 +44,9 @@ COLUNAS_DESL = ("Caso", "Topo (cm)", "H/d", "H/1700 (cm)", "Entre pisos (cm)", "
 COLUNAS_COMB = ("Combinação", "Vento", "ψ", "CTot", "CHor", "M1", "M2", "FAVt", "γz cálculo", "Fator hor.", "RM2M1",
                 "α", "Situação")
 
+COLUNAS_SITUACOES = ("Edifício", "Maior γz de cálculo", "Combinação", "Pior deslocamento no topo", "Limite", "Situação")
+ACABADA = "Estrutura acabada"
+
 
 def _num(v, casas=3) -> str:
     return "—" if v is None else f"{v:.{casas}f}".replace(".", ",")
@@ -72,6 +76,16 @@ def situacao_dos_deslocamentos(d: es.DeslocamentosEls) -> str:
     v = d.verificacao
     falhas = [n for n, ok in (("topo", v.ok_topo), ("entre pisos", all(p.ok for p in v.pisos))) if not ok]
     return f"atende H/{v.limites.topo:.0f} e hi/{v.limites.piso:.0f}" if not falhas else "excede: " + " e ".join(falhas)
+
+
+def situacao_do_edificio(r: es.RelatorioEstabilidade) -> tuple[str, str | None]:
+    """(texto, cor do tema ou None) de uma linha do quadro que compara a estrutura acabada com as etapas."""
+    if r.maior_gama_z is None:
+        return "sem combinação com vento ou desaprumo", None
+    gz, falhas = r.maior_gama_z[1], [d for d in r.deslocamentos if not d.verificacao.ok]
+    texto, cor = ("γz não aplicável ou instável", CORES.vermelho) if gz is None else (f"γz acima de {_num(1.3, 1)}", CORES.vermelho) if gz > 1.3 else (
+        "nós fixos", None) if gz <= r.limite_nos_fixos else ("nós móveis", CORES.ambar)
+    return (f"{texto}; deslocamento excedido", CORES.vermelho) if falhas else (texto, cor)
 
 
 def suave(cor: str, fracao: float) -> QColor:
@@ -183,14 +197,24 @@ class GraficoPolar(QWidget):
 
 
 class JanelaEstabilidadeGlobal(QDialog):
-    def __init__(self, relatorio: es.RelatorioEstabilidade, edificio_nome: str = "", pai: QWidget | None = None) -> None:
+    def __init__(self, relatorio: es.RelatorioEstabilidade, edificio_nome: str = "", pai: QWidget | None = None,
+                 etapas=()) -> None:
         super().__init__(pai)
         self.setObjectName("janelaEstabilidadeGlobal")
         self.setWindowTitle(f"Estabilidade global — {edificio_nome}" if edificio_nome else "Estabilidade global")
         self.setModal(False)
         self.resize(1380, 760)
-        self.relatorio = relatorio
+        self.relatorio, self.motivo = relatorio, ""
+        self._edificios = [(ACABADA, relatorio, ""), *((x.nome, x.relatorio, x.motivo) for x in etapas)]
         coluna = QVBoxLayout(self)
+        self.quadro_situacoes = QWidget()                  # PRE.10b2
+        col_s = QVBoxLayout(self.quadro_situacoes)
+        col_s.setContentsMargins(0, 0, 0, 0)
+        col_s.addWidget(self._titulo("Estrutura acabada e etapas de montagem (escolha uma linha para ver o relatório dela)"))
+        self.situacoes = self._tabela("tabelaSituacoesEstabilidade", COLUNAS_SITUACOES)
+        col_s.addWidget(self.situacoes)
+        coluna.addWidget(self.quadro_situacoes)
+        self.quadro_situacoes.setVisible(bool(etapas))
 
         self.resumo = QLabel(self._texto_resumo())
         self.resumo.setObjectName("resumoEstabilidade")
@@ -275,6 +299,46 @@ class JanelaEstabilidadeGlobal(QDialog):
         self.casos.currentItemChanged.connect(lambda item, _a: self._explicar(item))
         self.combinacoes.currentItemChanged.connect(lambda item, _a: self._explicar(item))
         self.deslocamentos.currentItemChanged.connect(lambda item, _a: self._explicar(item))
+        self._preencher_situacoes()
+        self._mostrar_relatorio()
+        self.situacoes.currentItemChanged.connect(lambda item, _a: self._trocar_situacao(item))
+
+    # --- estrutura acabada e etapas (PRE.10b2) --------------------------------------------------------------------
+    def _preencher_situacoes(self) -> None:
+        for nome, r, motivo in self._edificios:
+            if r is None:
+                textos, cor = (nome, "—", "—", "—", "—", motivo), None if motivo.startswith("sem ") else CORES.vermelho
+            else:
+                comb, gz = r.maior_gama_z or ("—", None)
+                pior = max(r.deslocamentos, key=lambda d: abs(d.verificacao.topo) / d.verificacao.limite_topo, default=None)
+                v = None if pior is None else pior.verificacao
+                topo = "—" if v is None else f"{_num(100 * abs(v.topo), 2)} cm" + (f" (H/{v.htot / abs(v.topo):.0f})" if abs(v.topo) > 1e-12 else "")
+                texto, cor = situacao_do_edificio(r)
+                textos = (nome, _num(gz), comb, topo, "—" if v is None else f"{_num(100 * v.limite_topo, 2)} cm (H/{v.limites.topo:.0f})", texto)
+            item = QTreeWidgetItem(textos)
+            self._alinhar(item, len(COLUNAS_SITUACOES) - 1)
+            item.setTextAlignment(2, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+            if cor is not None:
+                item.setForeground(len(COLUNAS_SITUACOES) - 1, QBrush(QColor(cor)))
+            self.situacoes.addTopLevelItem(item)
+        self.situacoes.setCurrentItem(self.situacoes.topLevelItem(0))
+        linhas = min(len(self._edificios), 6)
+        altura = self.situacoes.sizeHintForRow(0) * linhas + self.situacoes.header().sizeHint().height() + 2 * self.situacoes.frameWidth() + 4
+        self.situacoes.setFixedHeight(altura)
+
+    def _trocar_situacao(self, item: QTreeWidgetItem | None) -> None:
+        if item is None:
+            return
+        _nome, r, self.motivo = self._edificios[self.situacoes.indexOfTopLevelItem(item)]
+        acabada = self._edificios[0][1]
+        self.relatorio = r or es.RelatorioEstabilidade((), (), acabada.no_dimensionamento, acabada.limite_nos_fixos, None, ())
+        self._mostrar_relatorio()
+
+    def _mostrar_relatorio(self) -> None:
+        self.resumo.setText(self._texto_resumo())
+        for t in (self.casos, self.combinacoes, self.deslocamentos):
+            t.setCurrentItem(None)
+        self.explicacao.clear()
         self._preencher()
         self._atualizar_polar()
         primeira = self.combinacoes.topLevelItem(0) or self.casos.topLevelItem(0)
@@ -315,6 +379,8 @@ class JanelaEstabilidadeGlobal(QDialog):
 
     def _texto_resumo(self) -> str:
         r = self.relatorio
+        if self.motivo:
+            return self.motivo[:1].upper() + self.motivo[1:] + "."
         if r.no_dimensionamento:
             dim = "vento e desaprumo <b>entram</b> no dimensionamento (critério «Ações horizontais» ligado)"
         else:
@@ -456,9 +522,9 @@ def abrir(projeto, edificio, pai: QWidget | None = None, calcular=None) -> Janel
         from estructo.analitico import estabilidade_guardada as eg
 
         def calcular():            # IU.F13: as grelhas do pórtico guardado; R.8: o mesmo relatório do Resumo estrutural
-            return eg.calcular(projeto, edificio)
-    funcao = calcular
-    relatorio = em_segundo_plano.executar(funcao, "Calculando a estabilidade global (vento, γz e α)…", pai)
-    janela = JanelaEstabilidadeGlobal(relatorio, edificio.nome, pai)
+            return eg.calcular(projeto, edificio), eg.das_etapas(projeto, edificio)
+    resultado = em_segundo_plano.executar(calcular, "Calculando a estabilidade global (vento, γz e α)…", pai)
+    relatorio, etapas = resultado if isinstance(resultado, tuple) else (resultado, ())
+    janela = JanelaEstabilidadeGlobal(relatorio, edificio.nome, pai, etapas)
     janela.show()
     return janela

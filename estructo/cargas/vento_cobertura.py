@@ -5,16 +5,14 @@ NBR 6123:2023, Tabela 7 (duas águas simétricas) e Tabela 8 (uma água). `a` e 
 beiral e θ a inclinação em graus. Entre as linhas da tabela, interpolação linear em θ."""
 from __future__ import annotations
 
-# θ → (barlavento, sotavento) com o vento perpendicular à cumeeira; (faixa E/G, faixa F/H) com o vento ao longo dela; cpe médio mais nocivo
-_BAIXO = {0: (-0.8, -0.4, -0.8, -0.4, -2.0), 5: (-0.9, -0.4, -0.8, -0.4, -1.4), 10: (-1.2, -0.4, -0.8, -0.6, -1.4),
-          15: (-1.0, -0.4, -0.8, -0.6, -1.4), 20: (-0.4, -0.4, -0.7, -0.6, -1.2), 30: (0.0, -0.4, -0.7, -0.6, -1.1),
-          45: (0.3, -0.5, -0.7, -0.6, -1.1), 60: (0.7, -0.6, -0.7, -0.6, -1.1)}
-_MEDIO = {0: (-0.8, -0.6, -1.0, -0.6, -2.0), 5: (-0.9, -0.6, -0.9, -0.6, -2.0), 10: (-1.1, -0.6, -0.8, -0.6, -2.0),
-          15: (-1.0, -0.6, -0.8, -0.6, -1.8), 20: (-0.7, -0.5, -0.8, -0.6, -1.5), 30: (-0.2, -0.5, -0.8, -0.8, -1.0),
-          45: (0.2, -0.5, -0.8, -0.8, -1.0), 60: (0.6, -0.5, -0.8, -0.8, -1.0)}
-_ALTO = {0: (-0.8, -0.6, -0.9, -0.7, -2.0), 5: (-0.8, -0.6, -0.8, -0.8, -2.0), 10: (-0.8, -0.6, -0.8, -0.8, -2.0),
-         15: (-0.8, -0.6, -0.8, -0.8, -1.8), 20: (-0.8, -0.6, -0.8, -0.8, -1.5), 30: (-1.0, -0.5, -0.8, -0.7, -1.5),
-         40: (-0.2, -0.5, -0.8, -0.7, -1.0), 50: (0.2, -0.5, -0.8, -0.7, -1.0), 60: (0.5, -0.5, -0.8, -0.7, -1.0)}
+# θ → (barlavento, sotavento) com o vento perpendicular à cumeeira; (faixa E/G, faixa F/H) com o vento ao longo dela
+_BAIXO = {0: (-0.8, -0.4, -0.8, -0.4), 5: (-0.9, -0.4, -0.8, -0.4), 10: (-1.2, -0.4, -0.8, -0.6), 15: (-1.0, -0.4, -0.8, -0.6),
+          20: (-0.4, -0.4, -0.7, -0.6), 30: (0.0, -0.4, -0.7, -0.6), 45: (0.3, -0.5, -0.7, -0.6), 60: (0.7, -0.6, -0.7, -0.6)}
+_MEDIO = {0: (-0.8, -0.6, -1.0, -0.6), 5: (-0.9, -0.6, -0.9, -0.6), 10: (-1.1, -0.6, -0.8, -0.6), 15: (-1.0, -0.6, -0.8, -0.6),
+          20: (-0.7, -0.5, -0.8, -0.6), 30: (-0.2, -0.5, -0.8, -0.8), 45: (0.2, -0.5, -0.8, -0.8), 60: (0.6, -0.5, -0.8, -0.8)}
+_ALTO = {0: (-0.8, -0.6, -0.9, -0.7), 5: (-0.8, -0.6, -0.8, -0.8), 10: (-0.8, -0.6, -0.8, -0.8), 15: (-0.8, -0.6, -0.8, -0.8),
+         20: (-0.8, -0.6, -0.8, -0.8), 30: (-1.0, -0.5, -0.8, -0.7), 40: (-0.2, -0.5, -0.8, -0.7), 50: (0.2, -0.5, -0.8, -0.7),
+         60: (0.5, -0.5, -0.8, -0.7)}
 TABELA_7 = ((0.5, _BAIXO), (1.5, _MEDIO), (6.0, _ALTO))             # h/b até
 
 # θ → vento vindo do lado alto (metade alta, metade baixa); vento vindo do lado baixo (alta, baixa); ao longo: até b/2 e depois; cpe médio
@@ -24,9 +22,14 @@ TABELA_8 = {5: (-1.0, -0.5, -0.5, -1.0, -1.0, -0.5, -2.0), 10: (-1.0, -0.5, -0.4
 # θ → (metade alta, metade baixa) com o vento a 45° pelo lado alto; idem pelo lado baixo
 TABELA_8_A_45 = {5: (-1.0, -0.9, -0.9, -1.0), 10: (-1.0, -0.8, -0.8, -1.0), 15: (-1.0, -0.7, -0.6, -1.0), 20: (-1.0, -0.6, -0.5, -1.0),
                  25: (-1.0, -0.6, -0.3, -0.9), 30: (-1.0, -0.6, -0.1, -0.6)}
-# θ → cpe médio da faixa da cumeeira nas duas águas (última coluna da Tabela 7, vazia em θ = 0); fora da faixa de θ, o valor da ponta
-CUMEEIRA = ((0.5, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.2, 30: -1.1}), (1.5, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.0}),
-            (6.0, {5: -1.0, 10: -1.2, 15: -1.2, 20: -1.2, 30: -1.5, 40: -1.0}))
+# θ → cpe médio das zonas da figura da Tabela 7: junto aos oitões; nos beirais até x do oitão; nos beirais no meio; junto à cumeeira.
+# None: célula vazia na norma
+LOCAIS_7 = ((0.5, {0: (-2.0, -2.0, -2.0, None), 5: (-1.4, -1.2, -1.2, -1.0), 10: (-1.4, -1.4, None, -1.2), 15: (-1.4, -1.2, None, -1.2),
+                   20: (-1.0, None, None, -1.2), 30: (-0.8, None, None, -1.1), 45: (None, None, None, -1.1), 60: (None, None, None, -1.1)}),
+            (1.5, {0: (-2.0, -2.0, -2.0, None), 5: (-2.0, -2.0, -1.5, -1.0), 10: (-2.0, -2.0, -1.5, -1.2), 15: (-1.8, -1.5, -1.5, -1.2),
+                   20: (-1.5, -1.5, -1.5, -1.0), 30: (-1.0, None, None, -1.0), 60: (None, None, None, None)}),
+            (6.0, {0: (-2.0, -2.0, -2.0, None), 5: (-2.0, -2.0, -1.5, -1.0), 10: (-2.0, -2.0, -1.5, -1.2), 15: (-1.8, -1.8, -1.5, -1.2),
+                   20: (-1.5, -1.5, -1.5, -1.2), 30: (-1.5, None, None, None), 40: (-1.0, None, None, None), 60: (None, None, None, None)}))
 SEM_CUMEEIRA = 1.0                          # graus
 DUAS_AGUAS, UMA_AGUA, EM_ARCO = "duas águas", "uma água", "em arco"
 
@@ -92,11 +95,16 @@ def parede_a_barlavento(h_b: float) -> float:
     return 0.7 if h_b <= 1.5 else 0.8
 
 
-def longitudinal(forma: str, theta: float, a: float, b: float, h: float) -> tuple[tuple[float, float], ...]:
-    """((distância da ponta de barlavento até onde vale, Ce), …) com o vento ao longo da cumeeira."""
-    v = _da_forma(forma, theta, h / b)
+def faixa_de_barlavento(a: float, b: float, h: float) -> float:
+    """m: x da figura da Tabela 7, o maior entre b/3 e a/4, até 2h. `a` é a dimensão ao longo da cumeeira."""
+    return min(max(b / 3, a / 4), 2 * h)
+
+
+def longitudinal(forma: str, theta: float, a: float, b: float, h: float, h_b: float | None = None) -> tuple[tuple[float, float], ...]:
+    """((distância da ponta de barlavento até onde vale, Ce), …) com o vento ao longo da cumeeira. `h_b`: quando não é h ÷ b, no telhado com beiral."""
+    v = _da_forma(forma, theta, h / b if h_b is None else h_b)
     if forma == DUAS_AGUAS:
-        primeira, ce1, ce2 = max(b / 3, a / 4), v[2], v[3]
+        primeira, ce1, ce2 = faixa_de_barlavento(a, b, h), v[2], v[3]
     else:
         primeira, ce1, ce2 = b / 2, v[4], v[5]
     k = min(max(a / b - 1.0, 0.0), 1.0)
@@ -104,17 +112,33 @@ def longitudinal(forma: str, theta: float, a: float, b: float, h: float) -> tupl
     return ((primeira, ce1), (max(a / 2, primeira), ce2), (float("inf"), ce3))
 
 
+def _sem_vazias(tabela: dict) -> dict:
+    """As células vazias, a favor da segurança (D-3982): o último valor da coluna, sem passar do valor dos oitões na mesma linha."""
+    saida, ultimo = {}, (None,) * 4
+    for theta, linha in sorted(tabela.items()):
+        ultimo = tuple(u if c is None else c for c, u in zip(linha, ultimo))
+        saida[theta] = tuple(u if c is not None or u is None else max(u, ultimo[0]) for c, u in zip(linha, ultimo))
+    del saida[0]
+    return {0: (*tabela[0][:3], saida[5][3]), **saida}          # sem cumeeira em θ = 0: a linha de 5°, para interpolar
+
+
+_LOCAIS = tuple((ate, _sem_vazias(t)) for ate, t in LOCAIS_7)
+
+
+def cpes_locais(forma: str, theta: float, h_b: float) -> tuple[float, float, float, float | None]:
+    """cpe médio (junto aos oitões, nos beirais até x do oitão, nos beirais no meio, junto à cumeeira), só para telhas, fixações e terças.
+    None na cumeeira: telhado que não a tem. Uma água: o mais nocivo da Tabela 8 em toda a borda."""
+    if forma == UMA_AGUA:
+        v = _da_forma(forma, theta, h_b)[-1]
+        return v, v, v, None
+    _da_forma(forma, theta, h_b)                                # os limites são os mesmos
+    v = _linha(next(t for ate, t in _LOCAIS if h_b <= ate), theta)
+    return (*v[:3], v[3] if theta >= SEM_CUMEEIRA else None)
+
+
 def cpe_medio(forma: str, theta: float, h_b: float) -> float:
-    """O cpe médio mais nocivo das bordas, só para telhas, fixações e terças de borda."""
-    return _da_forma(forma, theta, h_b)[-1]
-
-
-def cpe_medio_na_cumeeira(forma: str, theta: float, h_b: float) -> float | None:
-    """O cpe médio da faixa junto à cumeeira; None no telhado que não a tem."""
-    if forma != DUAS_AGUAS or theta < SEM_CUMEEIRA:
-        return None
-    tabela = next(t for ate, t in CUMEEIRA if h_b <= ate)
-    return _linha({k: (v,) for k, v in tabela.items()}, min(theta, max(tabela)))[0]
+    """O cpe médio mais nocivo do telhado."""
+    return min(v for v in cpes_locais(forma, theta, h_b) if v is not None)
 
 
 # --- telhado em arco (AS.4p, D-3980) --------------------------------------------------------------------------------

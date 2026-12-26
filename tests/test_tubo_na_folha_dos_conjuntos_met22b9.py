@@ -1,0 +1,74 @@
+"""MET.22b9: o tubo na folha dos conjuntos: o corte com a parede e as medidas dos rasgos."""
+import math
+
+import pytest
+from shapely.geometry import Polygon
+
+from estructo.aplicacoes import metalica_cena as mc
+from estructo.aplicacoes import metalica_conjuntos as mj
+from estructo.aplicacoes import metalica_desenho as md
+from tools.bench.capturar_met21b import galpao
+
+
+@pytest.fixture(scope="module")
+def obra():
+    p, e = galpao()
+    return e, md.montar(e, p.criterios).o
+
+
+def _marca(o, nome):
+    return next(m for m in o.f.barras if m.marca == nome)
+
+
+def _area(secao) -> float:
+    return sum(Polygon(c, v).area for c, v in secao)
+
+
+def test_o_corte_do_tubo_tem_so_a_parede():
+    """Quadrado de 100 com parede de 5: 100² − 90² = 1900 mm². Redondo de 88,9 × 3: π·85,9·3 = 809,6 mm²."""
+    quadrado = [(0, 0), (100, 0), (100, 100), (0, 100)]
+    assert _area(mj.secao_cortada([quadrado], 5.0)) == pytest.approx(1900)
+    redondo = [(44.45 * math.cos(k * math.pi / 180), 44.45 * math.sin(k * math.pi / 180)) for k in range(360)]
+    assert _area(mj.secao_cortada([redondo], 3.0)) == pytest.approx(809.6, rel=0.001)
+
+
+def test_o_perfil_aberto_continua_cheio_e_o_oco_do_arquivo_tambem_fica_oco():
+    quadrado, dentro = [(0, 0), (100, 0), (100, 100), (0, 100)], [(5, 5), (95, 5), (95, 95), (5, 95)]
+    assert _area(mj.secao_cortada([quadrado], 0.0)) == pytest.approx(10000)
+    assert _area(mj.secao_cortada([dentro, quadrado], 5.0)) == pytest.approx(1900)
+
+
+def test_rasgos_das_pontas(obra):
+    """A chapa tem 9,5 mm e o rasgo 3 mm a mais; o cobre-solda do tubo de 88,9 é 1,5·88,9 → 135 mm."""
+    _e, o = obra
+    m = _marca(o, "CV1")
+    rs = mc.rasgos_da_peca(o.cena, m.pecas[0])
+    assert [(r.largura, r.s1 - r.s0, r.passante) for r in rs] == [(12.5, pytest.approx(135, abs=0.1), False)] * 2
+    assert rs[0].s0 == pytest.approx(0, abs=0.1) and rs[1].s1 == pytest.approx(m.peca.comprimento, abs=0.1)
+    assert mj._rasgos(rs, 1000.0) == ["RASGO NAS DUAS PONTAS, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: 12,5 × 135 mm"]
+    assert mj._rasgos(rs[1:], 1000.0) == ["RASGO NA PONTA DIREITA, DE LADO A LADO DO TUBO, NO PLANO DA CHAPA DE NÓ: 12,5 × 135 mm"]
+
+
+def test_rasgo_passante(obra):
+    """CV5 vai de (0; 0) a (6; 3,845) m e cruza a outra a 90° menos o dobro do ângulo: sen θ = 2·6·3,845/(6² + 3,845²). A chapa de 118,9 mm pede 118,9/sen θ = 130,9 mm, com o
+    meio no cruzamento, a metade do comprimento entre os nós."""
+    _e, o = obra
+    m = _marca(o, "CV5")
+    r, = (r for r in mc.rasgos_da_peca(o.cena, m.pecas[0]) if r.passante)
+    assert r.s1 - r.s0 == pytest.approx(118.9 * (36 + 3.845 ** 2) / (2 * 6 * 3.845), abs=0.2)
+    q = m.pecas[0]
+    assert math.dist(q.ponto((r.s0 + r.s1) / 2, 0, 0), (3000, q.ponto(0, 0, 0)[1], 1922.5)) < 0.2
+
+
+def test_perfil_aberto_nao_tem_rasgo(obra):
+    _e, o = obra
+    assert not mc.rasgos_da_peca(o.cena, _marca(o, "TR1").pecas[0])
+
+
+def test_a_folha_traz_as_notas(obra):
+    """No conjunto e na peça simples, que é a que vai para o corte do tubo."""
+    p, e = galpao()
+    docs = {d.nome: d for d in md.documentos(e, p.criterios)[0]}
+    for d in (next(d for n, d in docs.items() if "CV5" in n), md.peca_simples(e, p.criterios, "CV5")):
+        textos = " ".join(x.anotacao.texto for x in d.objetos if x.anotacao is not None and x.anotacao.texto)
+        assert "RASGO PASSANTE PARA A CHAPA DO CRUZAMENTO, NO MESMO PLANO: 12,5 × 131 mm" in textos and "RASGO NAS DUAS PONTAS" in textos

@@ -133,9 +133,9 @@ def pega(b: mc.Parafuso) -> float:
 
 
 def _dentro(face, b: mc.Parafuso) -> bool:
-    e = np.cross(b.d, X if abs(b.d[0]) < 0.9 else Y)
+    e = vs.cruz(b.d, X if abs(b.d[0]) < 0.9 else Y)
     e /= np.linalg.norm(e)
-    g = np.cross(b.d, e)
+    g = vs.cruz(b.d, e)
     x, y = (face - b.p) @ e, (face - b.p) @ g
     x1, y1 = np.roll(x, -1), np.roll(y, -1)
     c = (y > 0) != (y1 > 0)

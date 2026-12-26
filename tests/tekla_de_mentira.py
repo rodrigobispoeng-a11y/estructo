@@ -23,3 +23,10 @@ def edificio_metalico():
         ((0.0, 0.0, 0.0), (0.0, 5.0, 4.0), "TC 60,30 × 2,00", 0.0, "Contraventamento"),
         ((6.0, 5.0, 4.0), (6.0, 0.0, 0.0), "TR 100 × 50 × 3,00", -0.5, "Contraventamento")), start=1)]
     return e
+
+
+def armaduras_lidas(armaduras):
+    """As armaduras como a ponte as lê depois de `gravar`: a peça pelo GUID, que nestes testes é o id dela, e uma lista de barras por grupo."""
+    from estructo.tekla.armaduras import barras_do_grupo
+    return [{"guid": f"{a['id']}#{k}", "peca": a["id"], "id": a["marca"], "base": g["base"], "nome": g["nome"], "aco": g["aco"], "bitola": g["bitola"],
+             "barras": [[list(q) for q in b] for b in barras_do_grupo(g)]} for a in armaduras for k, g in enumerate(a["barras"])]

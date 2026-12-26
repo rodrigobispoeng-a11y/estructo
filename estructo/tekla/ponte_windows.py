@@ -59,10 +59,10 @@ def pasta_do_tekla() -> Path:
     return pasta
 
 
-def programa(pasta: Path) -> Path:
-    """O executável da ponte para esta versão do Tekla e desta versão do código."""
-    marca = hashlib.sha256(FONTE.read_bytes() + str(pasta).encode() + str((pasta / BIBLIOTECAS[1]).stat().st_mtime_ns).encode()).hexdigest()[:12]
-    destino = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "Estructo" / "tekla" / f"PonteTekla-{marca}.exe"
+def programa(pasta: Path, fonte: Path = FONTE) -> Path:
+    """O executável da ponte, ou de outro `fonte` em C#, para esta versão do Tekla e desta versão do código."""
+    marca = hashlib.sha256(fonte.read_bytes() + str(pasta).encode() + str((pasta / BIBLIOTECAS[1]).stat().st_mtime_ns).encode()).hexdigest()[:12]
+    destino = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "Estructo" / "tekla" / f"{fonte.stem}-{marca}.exe"
     if destino.is_file():
         return destino
     csc = Path(os.environ.get("SystemRoot", r"C:\Windows")) / CSC
@@ -71,7 +71,7 @@ def programa(pasta: Path) -> Path:
     destino.parent.mkdir(parents=True, exist_ok=True)
     provisorio = destino.with_name(f"{destino.stem}-{os.getpid()}.exe")
     r = subprocess.run([str(csc), "/nologo", "/utf8output", "/optimize", "/platform:x64", f"/out:{provisorio}", "/r:System.Web.Extensions.dll",
-                        *(f"/r:{pasta / b}" for b in BIBLIOTECAS), str(FONTE)],
+                        *(f"/r:{pasta / b}" for b in BIBLIOTECAS), str(fonte)],
                        capture_output=True, encoding="utf-8", errors="replace", timeout=120, creationflags=SEM_JANELA)
     if r.returncode or not provisorio.is_file():
         raise ErroDoTekla(f"A ponte não foi preparada para esta versão do Tekla ({pasta.parent.name}): {r.stdout.strip()[:400]}")
@@ -112,6 +112,11 @@ def ler() -> dict:
 
 def gravar(dados: dict) -> dict:
     return _pela_pasta("gravar", dados)
+
+
+def componentes(dados: dict) -> dict:
+    """Muda atributos de componentes do modelo: {"componentes": [{guid, mudou, antes, erro}]}."""
+    return _pela_pasta("componentes", dados)
 
 
 def _pela_pasta(comando: str, entrada: dict | None) -> dict:

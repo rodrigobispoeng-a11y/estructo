@@ -678,7 +678,7 @@ def _soldas(f: Feito, g: mef.Ligacao, chaves: dict[str, str], ids: dict[str, str
         na_obra = duas or soldada and outra.startswith("CH") and principal != next(iter(ids.values()))
         grupos.setdefault((principal, x["perna"], ps.OBRA if na_obra else ps.FABRICA, ps.CONTORNO if duas or outra.startswith("CH") else ps.DOIS_LADOS), []).append(outra)
     for k, ((principal, perna, uniao, lados), outras) in enumerate(grupos.items(), 1):
-        f.soldar(f"S{k}{s}", principal, outras, {**v, "perna": perna, "lados": lados}, uniao)
+        f.soldar(f"S{k}{s}", principal, outras, {**v, "solda": ps.FILETE, "perna": perna, "lados": lados}, uniao)
 
 
 def fazer(obra: _Obra, v: dict, f: Feito) -> None:

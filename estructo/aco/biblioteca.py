@@ -57,6 +57,8 @@ TIPOS = {
 _ROTULO = {"h": "altura", "b": "largura", "tw": "espessura", "tf": "espessura da mesa", "raio": "raio", "enrijecedor": "enrijecedor",
            "area": "área", "massa": "massa"}
 
+MESAS = {pf.MESA_AMERICANA: "Inclinada, padrão americano", pf.MESA_UPN: "Inclinada, UPN", pf.MESA_PARALELA: "Paralela, UPE"}
+
 
 # as categorias da biblioteca padrão, na ordem da Central
 CATEGORIAS_DE_FABRICA = (
@@ -75,7 +77,7 @@ class ArquivoInvalido(ValueError):
 
 @dataclass
 class PerfilProprio:
-    """Medidas externas em mm, área em cm² e massa em kg/m; zero nas opcionais = calculada."""
+    """Medidas externas em mm, área em cm² e massa em kg/m; zero nas opcionais = calculada. `mesa`: só no U laminado."""
     nome: str
     tipo: str = I_SOLDADO
     categoria: str = CATEGORIA_PADRAO
@@ -87,6 +89,7 @@ class PerfilProprio:
     enrijecedor: float = 0.0
     area: float = 0.0
     massa: float = 0.0
+    mesa: str = pf.MESA_AMERICANA
 
 
 @dataclass
@@ -110,6 +113,10 @@ def _conferir_numeros(d: PerfilProprio, t: Tipo) -> None:
             raise ValueError(f"{_ROTULO[campo]}: valor inválido")
         if campo in t.medidas and campo != "raio" and not v > 0:
             raise ValueError(f"informe a {_ROTULO[campo]}" if campo != "enrijecedor" else "informe o enrijecedor")
+    if d.mesa != "" and (d.tipo != U_LAMINADO or d.mesa not in tuple(MESAS)):
+        raise ValueError("mesa do U desconhecida")
+    if d.mesa == pf.MESA_PARALELA and not d.raio:
+        raise ValueError("informe o raio entre a alma e a mesa")
     h, b, tw = d.h, d.b, d.tw
     if t.forma in ("I", "U") and "tf" in t.medidas and (2 * d.tf >= h or tw >= b):
         raise ValueError("as mesas e a alma não cabem nas medidas externas")
@@ -150,7 +157,8 @@ def perfil(d: PerfilProprio) -> pf.Perfil:
     elif t.forma == "TC":
         b = h
     p = pf.Perfil(d.nome, t.familia or _serie_soldada(h, b), t.forma, h, b, tw, tf, 0.0, d.enrijecedor if t.forma == "Ue" else 0.0,
-                  categoria=d.categoria, raio=d.raio if t.forma in ("U", "L") and "raio" in t.opcionais else 0.0)
+                  categoria=d.categoria, raio=d.raio if t.forma in ("U", "L") and "raio" in t.opcionais else 0.0,
+                  mesa=d.mesa)
     area = d.area if "area" in t.opcionais else 0.0
     if d.tipo == I_LAMINADO:                                 # daqui para a frente o raio é o que a área dá (D-3043)
         chapas = (2 * b * tf + (h - 2 * tf) * tw) / 100
@@ -190,6 +198,7 @@ def de_catalogo(p: pf.Perfil, nome: str, categoria: str = CATEGORIA_PADRAO) -> P
         d.raio, d.area = round(1000 * pf.raio_de_concordancia(p), 2), p.area
     elif tipo in (U_LAMINADO, L_LAMINADO):
         d.raio, d.area = round(1000 * pf.raios(p)[0], 2), p.area
+        d.mesa = p.mesa
     d.massa = p.massa if tipo not in (TUBO_RETANGULAR,) else 0.0          # a do tubo de fábrica é a do redondo de origem
     return d
 

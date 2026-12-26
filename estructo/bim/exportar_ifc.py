@@ -455,7 +455,7 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
     IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra."""
     chave = "perfil:" + nome
     if chave not in materiais:
-        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contornos, raios
+        from estructo.modelo.perfis_metalicos import U_LAMINADO, catalogo, contornos, inclinacao_da_mesa, raios
         if "aço" not in materiais:
             materiais["aço"] = f.createIfcMaterial("Aço estrutural", None, "steel")
         p = catalogo().get(nome)
@@ -467,7 +467,7 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
         elif p is not None and p.familia == U_LAMINADO:
             secao = f.create_entity("IfcUShapeProfileDef", ProfileType="AREA", ProfileName=nome, Depth=medidas[0],
                                     FlangeWidth=medidas[1], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r,
-                                    EdgeRadius=r2, FlangeSlope=math.atan(INCLINACAO_DA_MESA_U))
+                                    EdgeRadius=r2, FlangeSlope=math.atan(inclinacao_da_mesa(p)))
         elif p is not None:
             def anel(xy):
                 pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in xy]

@@ -194,6 +194,13 @@ class JanelaPerfil(QDialog):
         form.addRow("Nome", self.nome)
         form.addRow("Categoria", self.categoria)
         form.addRow("Tipo de seção", self.tipo)
+        self.mesa = QComboBox()
+        self.mesa.setObjectName("perfilMesa")
+        for chave, texto in bb.MESAS.items():
+            self.mesa.addItem(texto, chave)
+        self.mesa.setCurrentIndex(self.mesa.findData(d.mesa))
+        self.mesa.setToolTip("Face de dentro da mesa: 16,67 % no padrão americano, 8 % na UPN até 300 mm e 5 % acima, paralela na UPE")
+        form.addRow("Mesa", self.mesa)
         self.medidas: dict[str, QDoubleSpinBox] = {}
         for campo, unidade in (("h", "mm"), ("b", "mm"), ("enrijecedor", "mm"), ("tw", "mm"), ("tf", "mm"), ("raio", "mm"), ("area", "cm²"),
                                ("massa", "kg/m")):
@@ -244,6 +251,7 @@ class JanelaPerfil(QDialog):
         self.nome.textChanged.connect(self._mudou)
         self.categoria.currentTextChanged.connect(self._mudou)
         self.tipo.currentTextChanged.connect(self._trocar_tipo)
+        self.mesa.currentIndexChanged.connect(self._mudou_a_medida)
         self._trocar_tipo()
 
     def _trocar_tipo(self) -> None:
@@ -251,6 +259,7 @@ class JanelaPerfil(QDialog):
         rotulos = {"h": "Diâmetro externo" if t.forma == "TC" else "Altura", "b": "Aba" if t.forma == "L" else "Largura",
                    "enrijecedor": "Enrijecedor", "tw": "Espessura da alma" if "tf" in t.medidas else "Espessura", "tf": "Espessura da mesa",
                    "raio": "Raio entre alma e mesa" if t.forma != "L" else "Raio entre as abas", "area": "Área publicada", "massa": "Massa publicada"}
+        self.form.setRowVisible(self.mesa, t.familia == pf.U_LAMINADO)
         for campo, c in self.medidas.items():
             opcional = campo in t.opcionais
             visivel = opcional or campo in t.medidas
@@ -263,7 +272,8 @@ class JanelaPerfil(QDialog):
     def definicao(self) -> bb.PerfilProprio:
         t = bb.TIPOS[self.tipo.currentText()]
         valem = {c: round(v.value(), 2) if c in t.medidas or c in t.opcionais else 0.0 for c, v in self.medidas.items()}
-        return bb.PerfilProprio(self.nome.text().strip(), self.tipo.currentText(), self.categoria.currentText().strip(), **valem)
+        return bb.PerfilProprio(self.nome.text().strip(), self.tipo.currentText(), self.categoria.currentText().strip(),
+                                mesa=self.mesa.currentData() if t.familia == pf.U_LAMINADO else pf.MESA_AMERICANA, **valem)
 
     def _mudou_a_medida(self) -> None:
         """A área e a massa publicadas eram da seção de antes: voltam a ser calculadas."""

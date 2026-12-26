@@ -312,7 +312,44 @@ def _u_proprio(p: Perfil, s: SecaoAco) -> SecaoAco:
     area, ix, iy, xg, _yg = do_contorno(pf.contorno(p))
     xg += s.b / 2                                                       # o contorno tem a origem no centro da caixa
     s = _com_publicadas(s, ix, iy, iy / max(xg, s.b - xg), xg)
+    if p.mesa:
+        s = _u_europeu(p, s)
     return replace(s, area=p.area / 1e4 or area, nome=p.nome)
+
+
+def _u_europeu(p: Perfil, s: SecaoAco) -> SecaoAco:
+    """BP.2a (D-3571): os módulos plásticos saem do contorno; J, Cw e o centro de cisalhamento, da linha média com a espessura da mesa
+    que varia da raiz à ponta. No padrão americano ficam as contas de mesa constante, que são as da tabela publicada dele."""
+    trechos, eixo = 20, s.tw / 2
+    xs = [s.b - (s.b - eixo) * k / trechos for k in range(trechos + 1)]
+    mesa = [(x, pf.espessura_da_mesa(p, x)) for x in xs]
+    nos = [(x, t / 2) for x, t in mesa] + [(x, s.h - t / 2) for x, t in reversed(mesa)]
+    t = [pf.espessura_da_mesa(p, (a + b) / 2) for a, b in itertools.pairwise(xs)]
+    m = propriedades_linha_media(nos, [(k, k + 1, e) for k, e in enumerate([*t, s.tw, *reversed(t)])])
+    pontos = pf.contorno(p)
+    return replace(s, zx=_plastico_do_contorno([(y, x) for x, y in reversed(pontos)]), zy=_plastico_do_contorno(pontos), j=m.j, cw=m.cw,
+                   x0=m.xg + m.x0 - s.xg)
+
+
+def _plastico_do_contorno(pontos) -> float:
+    """Módulo plástico do polígono anti-horário para a flexão em torno da linha vertical que divide a área ao meio."""
+    def ate(linha: float) -> tuple[float, float]:
+        """Área e momento estático, em torno da linha, da parte à esquerda dela."""
+        corte = []
+        for (x0, y0), (x1, y1) in itertools.pairwise([*pontos, pontos[0]]):
+            if x0 <= linha:
+                corte.append((x0 - linha, y0))
+            if (x0 <= linha) != (x1 <= linha):
+                corte.append((0.0, y0 + (y1 - y0) * (linha - x0) / (x1 - x0)))
+        lados = [(a, b, a[0] * b[1] - b[0] * a[1]) for a, b in itertools.pairwise([*corte, *corte[:1]])]
+        return sum(c for *_, c in lados) / 2, sum((a[0] + b[0]) * c for a, b, c in lados) / 6
+    menor, maior = min(x for x, _ in pontos), max(x for x, _ in pontos)
+    total = ate(maior)
+    for _ in range(60):
+        linha = (menor + maior) / 2
+        menor, maior = (linha, maior) if ate(linha)[0] < total[0] / 2 else (menor, linha)
+    fim = max(x for x, _ in pontos)
+    return total[1] + total[0] * (fim - linha) - 2 * ate(linha)[1]
 
 
 def _com_publicadas(s: SecaoAco, ix: float, iy: float, wy: float, xg: float) -> SecaoAco:

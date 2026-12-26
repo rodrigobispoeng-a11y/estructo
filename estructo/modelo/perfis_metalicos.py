@@ -232,7 +232,7 @@ class Perfil:
     """Medidas em mm e massa em kg/m. `forma`: "I", "U", "Ue", "L" (na cantoneira h = b = aba),
     "TR" (tubo quadrado ou retangular) ou "TC" (circular, h = b = diâmetro); nos compostos, "2L", "2U" e "2Ue", com `b` do conjunto.
     `area` em cm², a publicada (0 = a fonte só traz a massa). `folga`: na dupla cantoneira, entre as costas das duas. `categoria`: a que o
-    usuário deu ao perfil próprio; vazia nos de fábrica. `raio`: do U laminado e da cantoneira próprios, entre as abas (0 = pela regra)."""
+    usuário deu ao perfil próprio; vazia nos de fábrica. `raio`: do U laminado e da cantoneira próprios, entre as abas (0 = pela regra). `mesa`: a do U laminado próprio (`MESA_…`)."""
     nome: str
     familia: str
     forma: str
@@ -246,6 +246,7 @@ class Perfil:
     folga: float = 0.0
     categoria: str = ""
     raio: float = 0.0
+    mesa: str = ""
 
 
 def _n(texto: str) -> float:
@@ -462,6 +463,9 @@ def contorno_vivo(p: Perfil) -> list[tuple[float, float]]:
 # MET.33: raios que os catálogos não trazem (D-3450)
 _POL = 25.4
 INCLINACAO_DA_MESA_U = 1 / 6                    # 16 2/3 %, a face de dentro da mesa do perfil U padrão americano
+# BP.2a: a mesa dos U próprios. Na DIN 1026-1 a espessura é a da metade da largura até 300 mm de altura, com 8 %, e a do meio do trecho
+# livre acima, com 5 %; o raio de dentro é a espessura da mesa e o da ponta, a metade. A UPE (DIN 1026-2) tem mesas paralelas.
+MESA_AMERICANA, MESA_UPN, MESA_PARALELA = "", "UPN", "UPE"
 # raio entre as abas da cantoneira, pela aba (mm). De 2" em diante, a distância k menos a espessura das tabelas do AISC; abaixo, o r1 da
 # ISO 657-1 na aba vizinha. O raio da ponta é a metade, como na ISO 657-1.
 _RAIO_DA_CANTONEIRA = ((25.4, 3.5), (31.75, 5.0), (38.1, 6.0), (63.5, 6.35), (101.6, 9.525), (152.4, 12.7), (math.inf, 15.875))
@@ -479,6 +483,19 @@ def raio_da_cantoneira(aba: float) -> float:
     return next(r for ate, r in _RAIO_DA_CANTONEIRA if aba <= ate + 0.01)
 
 
+def inclinacao_da_mesa(p: Perfil) -> float:
+    """A da face de dentro da mesa do U laminado."""
+    if p.mesa == MESA_UPN:
+        return 0.08 if p.h <= 300 else 0.05
+    return 0.0 if p.mesa == MESA_PARALELA else INCLINACAO_DA_MESA_U
+
+
+def espessura_da_mesa(p: Perfil, x: float) -> float:
+    """(m) A do U laminado a `x` metros da face de fora da alma."""
+    referencia = p.b / 2 if p.mesa == MESA_UPN and p.h <= 300 else (p.b + p.tw) / 2
+    return (p.tf + inclinacao_da_mesa(p) * (referencia - 1000 * x)) / 1000
+
+
 def raios(p: Perfil) -> tuple[float, float]:
     """(m) Entre a alma e a mesa, ou entre as abas, e o da ponta da mesa ou da aba; nos dobrados e nos tubos com costura, o de dentro e o
     de fora da dobra. (0, 0) nos soldados e no tubo redondo.
@@ -492,6 +509,10 @@ def raios(p: Perfil) -> tuple[float, float]:
         r = p.raio or raio_da_cantoneira(p.b)
         return r / 1000, min(r / 2, 0.9 * p.tf) / 1000
     if p.familia == U_LAMINADO:
+        if p.mesa == MESA_UPN:
+            return (p.raio or p.tf) / 1000, p.tf / 2000
+        if p.mesa == MESA_PARALELA:
+            return p.raio / 1000, 0.0
         if p.categoria:                                      # o próprio: a regra com a alma dele, ou o raio informado
             return (p.raio or p.tw + 0.1 * _POL) / 1000, 0.6 * p.tw / 1000
         alma = min(_n(q.split()[4]) for q in _linhas(_U_LAMINADO) if abs(_n(q.split()[2]) - p.h) < 0.01)
@@ -575,9 +596,10 @@ def _real(p: Perfil) -> tuple[tuple, tuple, frozenset]:
         return tuple(vivo), (), frozenset(range(len(vivo)))
     if not r:
         return tuple(vivo), tuple(furo), frozenset(() if p.forma == "TC" else range(len(vivo)))
-    if p.familia == U_LAMINADO:                              # a espessura do catálogo é a do meio do trecho livre da mesa
-        cai = INCLINACAO_DA_MESA_U * (p.b - p.tw) / 2000
-        vivo = [(x, y + {2: -cai, 3: cai, 4: -cai, 5: cai}.get(k, 0.0)) for k, (x, y) in enumerate(vivo)]
+    if p.familia == U_LAMINADO:                              # a mesa afina da raiz à ponta
+        ponta, raiz = espessura_da_mesa(p, p.b / 1000), espessura_da_mesa(p, p.tw / 1000)
+        y = p.h / 2000
+        vivo = [(x, {2: -y + ponta, 3: -y + raiz, 4: y - raiz, 5: y - ponta}.get(k, v)) for k, (x, v) in enumerate(vivo)]
         dentro, fora, dobras = (3, 4), (2, 5), ()
     elif p.forma == "L":
         dentro, fora, dobras = (3,), (2, 4), ()

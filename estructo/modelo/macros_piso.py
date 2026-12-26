@@ -341,10 +341,10 @@ def _pela_ponta(r: float, x: float) -> float:
     return min(max(r, 0.0), max(2.4 * k, 2 * k + 2 * k * k if (1 - k) / 2 >= x else 4 * (1 - x) * (x + k) - 1))
 
 
-def fator_do_recorte(fs: list[Faixa]) -> tuple[float, float]:
+def fator_do_recorte(fs: list[Faixa], na_ponta: bool = False) -> tuple[float, float]:
     """(quanto a carga cresce na faixa vizinha do recorte, a maior borda seguida sem apoio em m). A carga da faixa pendurada vai para até 30 cm de
     cada lado dela que assentem; infinito quando não há nenhum. O recorte do montante tira a peça de uma viga só: à vizinha passa a
-    reação daquela ponta (D-3744)."""
+    reação daquela ponta (D-3744). `na_ponta`: quanto crescem o cortante e o momento junto do apoio, em que a reação conta inteira."""
     fator, borda = 1.0, max((g[-1].t1 - g[0].t0 for g in _seguidas([f for f in fs if not f.firme])), default=0.0)
     if not any(len(f.apoios) > 1 for f in fs):                             # solta, a não ser que esteja inteira em cima de uma viga
         ao_longo_da_viga = any(f.na_mesa for f in fs) and all(_dentro(f.a, f.b, f.quase) for f in fs)
@@ -368,7 +368,8 @@ def fator_do_recorte(fs: list[Faixa]) -> tuple[float, float]:
             return math.inf, borda
         quanto = (t1 - t0) / sum(x[2] - x[1] for x in ajudam)
         for k, m, n, a, b, x in ajudam:
-            dos_montantes.append((k, m, n, _pela_ponta(quanto * perdeu / (b - a), x), a, b))
+            r = quanto * perdeu / (b - a) if x > 0.0 else 0.0               # a força que cai no apoio vai direto a ele
+            dos_montantes.append((k, m, n, r if na_ponta else _pela_ponta(r, x), a, b))
     maior = max((b - a for f in fs for a, b in f.vaos_livres), default=0.0)
     for lado in (0, 1):
         a_mais = [x for x in dos_montantes if not fs[x[0]].pende[lado]]    # (faixa que ajuda, de, até, quanto a mais, de onde até onde no vão)
@@ -821,6 +822,18 @@ def _posicoes(t0: float, t1: float, passo: float, vigas_ao_longo, largura: float
     return saida
 
 
+def _ao_lado(posicoes: list[float], cortes, t0: float, t1: float, zonas, n) -> list[float]:
+    """As posições das nervuras e mais uma de cada lado do recorte em que uma delas acaba, onde houver chapa e não houver outra a menos de 5 cm: é por
+    elas que a ponta da que ficou no recorte chega à viga."""
+    livre = lambda t: t0 + n.t / 2 + DA_MESA <= t <= t1 - n.largura - DA_MESA + n.t / 2 \
+        and not any(t + n.largura > ta and t - n.t / 2 < tb for ta, tb in (*cortes, *zonas))
+    saida = list(posicoes)
+    for ta, tb in cortes:
+        if any(ta - n.t / 2 < t < tb + n.t / 2 for t in posicoes):
+            saida += [t for t in (ta - n.largura - DA_MESA, tb + n.t / 2 + DA_MESA) if livre(t) and not any(abs(t - x) < 0.05 for x in saida)]
+    return sorted(saida)
+
+
 class _EmbaixoDoPiso:
     """O que a nervura encontra embaixo da chapa: as vigas que correm ao longo dela, as que a cruzam mais baixo e os pilares que param no piso."""
 
@@ -846,13 +859,17 @@ class _EmbaixoDoPiso:
 
     def nervuras(self, fs: list[Faixa], n, passo: float) -> list[NoPiso]:
         from shapely.geometry import box
-        saida = []
+        saida, recortes = [], sorted({r for f in fs for r in f.recortes})
         for x, y, a, b, t0, t1 in celulas(fs):
             s0, s1 = max(a, x.s + x.viga.meia + DA_MESA), min(b, y.s - y.viga.meia - DA_MESA)
             if s1 - s0 < CURTA:
                 continue
             zonas = [(ta, tb) for m0, m1, ta, tb, baixo in self.ao_longo if m0 < s1 and m1 > s0 and baixo < n.h]
-            for t in _posicoes(t0, t1, passo, zonas, n.largura):
+            # no recorte que passa da mesa não há chapa que leve a ponta da nervura à viga: ela começa depois dele e ganha companhia dos lados
+            pontas = [(0, m1, ta, tb) for m0, m1, ta, tb in recortes if m0 < s0 < m1 + DA_MESA - 0.001] + [
+                (1, m0, ta, tb) for m0, m1, ta, tb in recortes if m0 - DA_MESA + 0.001 < s1 < m1]
+            cortes = sorted({(ta, tb) for _lado, _s, ta, tb in pontas})
+            for t in _ao_lado(_posicoes(t0, t1, passo, zonas, n.largura), cortes, t0, t1, zonas, n):
                 de, ate = s0, s1
                 corpo = box(s0, t - n.t / 2, s1, t - n.t / 2 + n.largura)
                 if any(folga < n.h + 0.005 and q.intersects(corpo) for q, folga in self.cruzam):
@@ -864,6 +881,9 @@ class _EmbaixoDoPiso:
                             de = max(de, q1)
                         else:
                             ate = min(ate, q0)
+                for lado, ate_onde, ta, tb in pontas:
+                    if ta - n.t / 2 < t < tb + n.t / 2:
+                        de, ate = (max(de, ate_onde), ate) if lado == 0 else (de, min(ate, ate_onde))
                 if ate - de >= CURTA:
                     saida.append(NoPiso(t, de, ate, n))
         return saida

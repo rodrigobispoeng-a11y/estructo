@@ -102,6 +102,7 @@ class Carga:
     movel_d: float
     servico: float
     concentrada_d: float
+    na_ponta: float = 1.0        # quanto a distribuída ainda cresce junto do apoio, pela reação que o recorte de um montante passa ao lado (D-3744)
 
 
 def solda(n: Nervura, t: float) -> tuple[float, float]:
@@ -147,9 +148,9 @@ def casos(x: Trecho, n: Nervura, t: float, aco: Aco, q: Carga, limite: float) ->
         flecha("Flecha da borda da chapa", q.servico * c ** 3 * (4 * x.espaco + 3 * c) / 24 / eip, 2 * c / limite, "Distribuída", passo)
     if (r := x.recuo) > 1e-6:                                             # entre o eixo da viga e a ponta da nervura a chapa vai sozinha
         passo = ba.Passo("da viga à ponta da nervura", r, "m")
-        chapa("Flexão da chapa junto da viga", total * r * (L - r) / 2, "Distribuída", passo)
+        chapa("Flexão da chapa junto da viga", q.na_ponta * total * r * (L - r) / 2, "Distribuída", passo)
         if q.concentrada_d:
-            chapa("Flexão da chapa junto da viga", q.fixa_d * r * (L - r) / 2 + q.concentrada_d * r * (L - r) / L / min(QUADRADO, x.t1 - x.t0), "Concentrada", passo)
+            chapa("Flexão da chapa junto da viga", q.na_ponta * q.fixa_d * r * (L - r) / 2 + q.concentrada_d * r * (L - r) / L / min(QUADRADO, x.t1 - x.t0), "Concentrada", passo)
     b = x.quinhao
     s, fyn = conjunta(n, t, b, L, fy), min(fy, (n.aco or aco).fy)         # o começo do escoamento, no aço mais fraco dos dois
     rn, passos = s.w * fyn * 1000 / GAMA_A1, (ba.Passo("vão", L, "m"), ba.Passo("piso na nervura", b, "m"), ba.Passo("chapa que trabalha com ela", s.b, "m"),
@@ -159,7 +160,7 @@ def casos(x: Trecho, n: Nervura, t: float, aco: Aco, q: Carga, limite: float) ->
         saida.append(Verificacao("Flexão da nervura", 100 * md, 100 * rn, "kN·cm", md / rn, comb, "Escoamento", L / 2, "5.4.2", passos))
     flecha("Flecha da nervura", 5 * q.servico * b * L ** 4 / 384 / (E * 1000 * s.i), L / limite, "Distribuída", *passos[:4])
     perna, trecho = solda(n, t)
-    v = max(total * b * L / 2, q.fixa_d * b * L / 2 + q.concentrada_d)
+    v = max(q.na_ponta * total * b * L / 2, q.na_ponta * q.fixa_d * b * L / 2 + q.concentrada_d)
     f = v * s.s / s.i * PASSO_DA_SOLDA / 1000                             # kN em cada passo
     r = lg.filete(f, 2 * trecho, perna / math.sqrt(2), 0.0, lg.ELETRODOS["E70"])
     base, fyb = metal_base(n, t, trecho, aco)

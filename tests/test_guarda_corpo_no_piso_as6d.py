@@ -268,6 +268,67 @@ def test_o_vao_que_recebe_a_reacao_da_faixa_cortada_pela_estatica(r, x):
     assert calculado <= 1 + r + 1e-9
 
 
+@pytest.mark.parametrize("largura, variavel, vao", [(0.40, 3.0, 3.0), (0.50, 5.0, 3.0), (0.50, 5.0, 2.5), (0.40, 3.0, 2.5)])
+def test_a_chapa_xadrez_junto_da_viga_pela_secao_que_sobra(largura, variavel, vao):
+    """Oráculo: o equilíbrio da peça inteira cortada na ponta da nervura, em que só há chapa. O momento q·B·r·(L − r)/2 cabe na largura que o recorte da
+    placa deixou, qualquer que seja a distribuição: é o mínimo que a verificação pode dar."""
+    from estructo.aco import pisos
+    from estructo.aco.escadas import CRITERIOS as criterios
+    from estructo.cargas import pisos_metalicos as pc
+    from estructo.modelo import macros_piso as mp
+    p, e = _mezanino((0.0, vao, 2 * vao))
+    for x in p.edificios[0].pavimentos[1].vigas:
+        x.perfil = "W 200 × 46,1"
+    c = _por(e, cj.PISO, [(x, y, COTA) for x, y in ((0.0, 0.0), (2 * vao, 0.0), (2 * vao, 4.0), (0.0, 4.0))], piso=cj.DE_XADREZ, largura=largura, variavel=variavel)
+    _por(e, cj.GUARDA_CORPO, base=[c.id], fixacao=cj.COM_PLACA)
+    c = _atual(e, c)
+    v = cj.conferir(cj.PISO, c.parametros)
+    chapas, barras = {q.id: q for q in e.chapas_metalicas}, {b.id: b for b in e.barras_metalicas}
+    fixa, _q = pc.por_area(c, chapas, barras)
+    q, rd, conferidas = criterios["gama_peso_proprio"] * fixa + criterios["gama_variavel"] * variavel, 0.0063 ** 2 / 6 * 250e3 / 1.1, 0
+    for chave, chapa, forma, fs in pc.pecas(c, chapas, mp.vigas(e), e):
+        nervuras = pisos.nervuras_de(c, chave, chapa, chapas, barras, pisos.aco_de_partida)
+        casos = pisos.da_peca(fs, v, v["permanente"], fixa - v["permanente"], criterios, nervuras)[1]
+        da_conta = max(x.aproveitamento for x in casos if x.nome == "Flexão da chapa junto da viga" and x.combinacao == "Distribuída")
+        t0, t1 = forma.bounds[1], forma.bounds[3]
+        for f in fs:
+            for a, b in f.vaos:
+                for s, r in ((min(n.s0 for n in nervuras if a < n.s0 < b) - 1e-4, 0), (max(n.s1 for n in nervuras if a < n.s1 < b) + 1e-4, 1)):
+                    r = b - s if r else s - a
+                    liquida = forma.intersection(box(s - 1e-6, t0, s + 1e-6, t1)).area / 2e-6
+                    if t1 - t0 - liquida < 0.30:                   # além de 30 cm de cada lado a vizinha não ajuda: a conta pede mais que o equilíbrio
+                        assert da_conta >= 0.995 * q * r * (b - a - r) / 2 * (t1 - t0) / liquida / rd
+                        conferidas += liquida < t1 - t0 - 0.01
+    assert conferidas
+
+
+def test_a_nervura_que_acaba_no_recorte_do_montante_tem_outra_ao_lado_que_chega():
+    """O recorte da placa passa da mesa: a que acaba nele passa a carga da ponta pela chapa à do lado, que tem chapa até a viga."""
+    from shapely.geometry import LineString
+    from estructo.modelo import macros_piso as mp
+    no_recorte = 0
+    for largura in (0.40, 0.50, 1.00):
+        _p, e, c = _com_piso(piso=cj.DE_XADREZ, contorno=True, largura=largura, variavel=5.0)
+        _gc(e, c, fixacao=cj.COM_PLACA)
+        c = _atual(e, c)
+        s = mp.resolver(c, cj.conferir(cj.PISO, c.parametros), e)
+        for q in s.pecas:
+            chegam, nao = {}, []
+            for x in [x for k, i in c.criadas.items() if k.startswith(f"{q.chave}N") for x in e.chapas_metalicas if x.id == i]:
+                xs = [k[0] for k in x.contorno]
+                (s0, t), (s1, _t) = s.local(x.ponto(min(xs), 0.0)), s.local(x.ponto(max(xs), 0.0))
+                for eixo, a, b in ((1.5 * round(s0 / 1.5), s0 - 0.01, s0), (1.5 * round(s1 / 1.5), s1, s1 + 0.01)):
+                    lado = (eixo, a >= eixo)
+                    if LineString([(a, t), (b, t)]).difference(q.forma.buffer(1e-6)).length < 1e-4:
+                        chegam.setdefault(lado, []).append(t)
+                    else:
+                        nao.append((lado, t))
+            for lado, t in nao:
+                assert min(abs(t - x) for x in chegam[lado]) <= 0.25, (largura, q.chave, lado, t)
+            no_recorte += len(nao)
+    assert no_recorte
+
+
 def _aproveitamentos(e) -> list:
     from estructo.aco import pisos
     from estructo.aco.escadas import CRITERIOS

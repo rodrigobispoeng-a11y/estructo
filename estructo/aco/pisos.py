@@ -97,7 +97,8 @@ def da_peca(fs, v: dict, g: float, proprio: float, gamas: dict, nervuras=()) -> 
     balancos = {(round(c, 4), round(L, 4), min(ajuda(f, f.a), ajuda(f, f.b))) for f in fs for c, L in f.balancos if c > 0.001}
     base = (ba.Passo("I por metro", i * 1e8, "cm⁴/m"), ba.Passo("W por metro", w * 1e6, "cm³/m"), ba.Passo("fy", aco.fy, "MPa"),
             *([ba.Passo("carga a mais pelo recorte", fator, "vez")] if fator > 1.001 else []))
-    carga = nv.Carga(round(fixa, 6), round(movel * q, 6), round(servico, 6), movel * p)
+    na_ponta = mp.fator_do_recorte(fs, na_ponta=True)[0] / fator if com and math.isfinite(_borda) and fator > 1.0 else 1.0
+    carga = nv.Carga(round(fixa, 6), round(movel * q, 6), round(servico, 6), movel * p, round(max(na_ponta, 1.0), 6))
     casos = [y for x, n in com for y in _casos(x, n, t, aco, carga, gamas["flecha_viga"])]
 
     def flexao(md: float, x: float, comb: str, *passos) -> None:

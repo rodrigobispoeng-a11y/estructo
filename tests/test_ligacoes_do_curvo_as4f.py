@@ -220,3 +220,25 @@ def test_a_barra_reta_volta_ao_arco(g):
         p = c.centro + (c.raio + w) * (math.sin(a) * np.array([1.0, 0.0, 0.0]) + math.cos(a) * n) + lado * l_
         q, d = c.na_reta(p, math.cos(a) * n + math.sin(a) * np.array([1.0, 0.0, 0.0]))
         assert q[0] == pytest.approx(s * np.array([1.0, 0.0, 0.0]) + w * n + lado * l_, abs=1e-6) and d[0] == pytest.approx(n)
+
+
+def test_ligar_por_cliques_na_barra_curva(g):
+    """MET.36: o número da ordem dos cliques fica no arco, e não na corda, e o arco oferece só as ligações que aceita."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QPointF
+
+    from estructo.aplicacoes import ligar_pecas as lp
+    from estructo.aplicacoes import vista_de_trabalho as av
+    from estructo_ui.vista_trabalho.ligar import onde_clicou
+    b = bm.BarraMetalica("VC9", inicio=(20.0, 0.0, 3.0), fim=(26.0, 0.0, 3.0), perfil=W, flecha=1.0)
+    r = bm.BarraMetalica("B9", inicio=(26.0, 0.0, 3.0), fim=(26.0, 4.0, 3.0), perfil=W)
+    g.e.barras_metalicas += [b, r]
+    peca = next(p for p in av.pecas(g.e) if p.id == b.id)
+    quadro = SimpleNamespace(conteudo=SimpleNamespace(pecas=[SimpleNamespace(peca=peca)]),
+                             editor=SimpleNamespace(na_tela=lambda p: QPointF(100 * p[0], -100 * p[2])))
+    assert onde_clicou(quadro, b.id, None) == pytest.approx((23.0, 0.0, 4.0))
+    # triângulo 3-4-5: o centro está em (23; −1) e o clique, a 6 m dele, cai no raio de 5 m
+    x, _y, z = onde_clicou(quadro, b.id, QPointF(100 * (23 + 6 * 0.28), -100 * (-1 + 6 * 0.96)))
+    assert (x, z) == pytest.approx((23 + 5 * 0.28, -1 + 5 * 0.96), abs=0.02)
+    assert not {lgm.NO, lgm.TALAS} & set(lp.servem(g.e, [b.id, r.id]))

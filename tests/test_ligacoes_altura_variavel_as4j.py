@@ -133,6 +133,34 @@ def test_viga_em_viga_com_recorte():
     assert topo[0][2] == pytest.approx(0.150 - p.recorte_cima / 1000 + 0.05 * (topo[0][0] - p.pilar.secao.tw / 2), abs=1e-9)
 
 
+def test_chapa_de_topo_em_viga_com_recorte():
+    """MET.28f com a viga de 300 mm na ligação que abre 0,05 embaixo, no W 610 × 174,0 (tf 21,6) de mesmo topo: 21,6 + 10 → recorte de 35 mm. A chapa encosta na viga a t
+    da alma do apoio: em cima acaba na parte reta da alma dele, 21,6 + 16 (raio) = 37,6 → 40 mm abaixo do topo, a 110 mm do meio, e embaixo passa 15 mm da mesa, que ali está a 150 + 0,05·t. O cordão da alma vai do
+    mesa de baixo (9,5 mm) à borda da chapa. Numa viga que cai de 500 para 300 a chapa segue a mesa do mesmo jeito."""
+    for p, h, sobe in ((_topo_na_viga(0), 300.0, -0.05), (_topo_na_viga(1), 500.0, 0.05)):
+        g, t = lt.montar(p), p.t_chapa
+        assert (p.recorte_cima, p.recorte_baixo, p.sobra_sup, p.sobra_inf) == (35.0, 0.0, -40.0, 15.0)
+        baixo = -h / 2 + sobe * t
+        assert 1000 * caixa(g, "Chapa de topo")[:, 2] == pytest.approx([baixo - 15.0, h / 2 - 40.0], abs=1e-6)
+        alma = next(s for s in g.soldas if s.nome == "alma, direita")
+        assert 1000 * np.array([alma.a[2], alma.b[2]]) == pytest.approx([baixo + 9.5 + 1000 * p.viga.secao.raio, h / 2 - 40.0], abs=1e-6)
+        assert not any("superior" in s.nome for s in g.soldas)
+        lm.malhar(g)
+
+
+def _topo_na_viga(ponta: int) -> lt.Parametros:
+    return pronta(lt.TOPO, barra("IV 300/500 × 150 × 6,3 × 9,5", ponta, 4.0), lt.VIGA)
+
+
+def test_chapa_de_topo_na_alma_da_viga_de_apoio_que_abre():
+    """O apoio IV 600/800 de 4 m abre 0,05 por metro: na largura da chapa, de 150 mm, a parte reta da alma, de
+    300 − 12,5 − 5 (filete da alma de 8 mm) = 282,5 mm para cada lado do meio, perde 0,05 · 75 = 3,75 mm."""
+    p = _topo_na_viga(0)
+    p.pilar = barra("IV 600/800 × 200 × 8 × 12,5", 0, 4.0, "Viga de apoio")
+    reta = 282.5
+    assert 1000 * np.array(lt._alma_do_apoio(p, 0.075)) == pytest.approx([150.0 - 300.0 - reta + 3.75, 150.0 - 300.0 + reta - 3.75], abs=1e-6)
+
+
 def test_apoio_na_alma_do_pilar_de_altura_variavel():
     """O pilar IV 300/800 de 6 m abre 0,08333 por metro: na alma dele, com viga de 310 mm, a parte reta, de
     400 − 12,5 − 5 (filete da alma de 8 mm) = 382,5 mm para cada lado do meio, perde 155 · 0,0833 = 12,9 mm."""

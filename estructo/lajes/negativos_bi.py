@@ -230,7 +230,7 @@ def _iguais(cams: list[dm.Camada]) -> list[dm.Camada]:
             saida.append(c)
             continue
         q = saida[k]
-        pior = c if c.as_necessaria > q.as_necessaria else q
+        pior = max((q, c), key=lambda k: (round(k.as_necessaria, 6), k.md))        # as duas na mínima: o maior momento
         saida[k] = replace(pior, regioes=tuple(sorted((*q.regioes, *c.regioes))))
     return saida
 

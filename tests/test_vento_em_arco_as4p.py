@@ -187,15 +187,16 @@ def test_telhado_que_muda_de_forma_no_comprimento_nao_e_um_arco_so(outra, arco_a
     assert not any(c.t1 - c.t0 > 10.1 for c in cs) and avisos
 
 
-@pytest.mark.parametrize("ys", [(0.0, 1.665, 3.33, 5.0, 6.67, 8.335, 10.0), (0.0, 3.33, 5.0, 6.67, 10.0)])
+@pytest.mark.parametrize("ys", [(0.0, 1.665, 3.33, 5.0, 6.67, 8.335, 10.0), (0.0, 3.33, 5.0, 6.67, 10.0),
+                                (0.0, 1.665, 3.13, 3.53, 5.0, 6.47, 6.87, 8.335, 10.0)])
 def test_topo_plano_nao_vira_arco(ys):
     assert not vcb.coberturas(galpao(cotas_z=lambda y: H + 0.15 * min(y, B - y, 3.33), ys=ys)[1])[0]
 
 
-@pytest.mark.parametrize("passo", [2.5, 1.25])
-def test_quatro_panos_retos_saem_com_aviso(passo):
+@pytest.mark.parametrize("ys", [(0.0, 2.5, 5.0, 7.5, 10.0), tuple(1.25 * k for k in range(9)),
+                                *((0.0, 1.25, 2.5, 3.75, 5.0 - d, 5.0 + d, 6.25, 7.5, 8.75, 10.0) for d in (0.1, 0.2, 0.3))])
+def test_quatro_panos_retos_saem_com_aviso(ys):
     """Quatro panos iguais aos de um arco: não há como distinguir da mansarda pelas terças."""
-    ys = tuple(k * passo for k in range(round(B / passo) + 1))
     z = lambda y: H + (0.48 * min(y, B - y) if min(y, B - y) <= 2.5 else 1.2 + 0.2 * (min(y, B - y) - 2.5))  # noqa: E731
     _p, e = galpao(cotas_z=z, ys=ys)
     assert vcb.coberturas(e)[0][0].forma == vc.EM_ARCO and any("mansarda" in a for a in vcb.avisos_do_edificio(e))
@@ -212,6 +213,7 @@ def test_avisos_do_arco():
     avisos = " ".join(vcb.avisos_do_edificio(e))
     assert "mais abatido que 1/10" in avisos and "-1,80" in avisos and "estudo especial" in avisos and "faixa ensaiada" not in avisos
     (c,), _ = vcb.coberturas(e)
+    assert "junto às bordas, cpe -2,00" in avisos and "-2,00 na faixa de 1,5 m" in vcb.quadro(e)[0][1][-1][1]
     assert "faixa ensaiada" in " ".join(vcb._ressalvas(replace(c, t1=c.t0 + 40.0)))                  # noqa: SLF001
 
 

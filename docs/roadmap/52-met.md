@@ -72,7 +72,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.14i2 Chapa de topo com chapas de mesa, em viga com viga e no pilar (4 componentes; depois do MET.28f)
 - [x] MET.14j Contraventamentos: chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador (14 componentes) (D-3354, D-3355, D-3356)
 - [x] MET.14j2 Contraventamento com vigas dos dois lados do pilar, diagonais dos dois lados da base e chapa que contorna o pilar (58) (D-4020, D-4021)
-- [ ] MET.14j3 Contraventamentos na macro do 3D
+- [ ] MET.14j3 Contraventamentos na macro do 3D (depois da chapa de nó do MET.22b e da macro do assento do MET.14k2)
 - [ ] MET.14j4 Contraventamentos, o que ficou: nervuras na chapa (165), cantoneira entre a chapa e o pilar (57), medida sugerida que afasta a diagonal íngreme das porcas da chapa de topo
 - [x] MET.14k Apoio por assento: cantoneira de assento, console, chapa grossa e viga por cima do pilar ou de outra viga (21 componentes) (D-3357, D-3358, D-3359)
 - [ ] MET.14k2 Assento, o que ficou: duas vigas na mesma tampa (39), viga inclinada (37), assento inclinado (74, 75) e em T (1049), grampos (36), chapa de topo sobre console (97, perfil HQ), dois perfis lado a lado (28); criar a partir do nó do projeto; macro do 3D

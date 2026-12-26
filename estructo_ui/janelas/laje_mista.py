@@ -175,7 +175,7 @@ class JanelaLajeMista(QDialog):
         if r is None:
             self.recados.clear()
             return
-        produto = pr.PRODUTOS[r.produto]
+        produto = pr.produtos()[r.produto]
         self.secao.mostrar(produto, produto.variante(r.espessura), r.altura)
         self.recados.setText("".join(f"<p><span style='color:{CORES.ambar}'><b>Não verificado:</b></span> {t}.</p>" for t in r.sem_verificar)
                              + "".join(f"<p>{t}</p>" for t in r.notas)
@@ -263,7 +263,7 @@ class JanelaLajeMista(QDialog):
         coluna.addLayout(meio, 1)
         self.aviso = QLabel(wordWrap=True)
         self.aviso.setStyleSheet(f"color: {CORES.vermelho}")
-        self.botao_fabrica = QPushButton("Voltar ao de fábrica", autoDefault=False)
+        self.botao_fabrica = QPushButton("Voltar ao da biblioteca", autoDefault=False)
         self.botao_fabrica.clicked.connect(lambda: self._guardar(None))
         self.botao_gravar = QPushButton("Aplicar", default=True)
         self.botao_gravar.clicked.connect(self.aplicar)
@@ -290,8 +290,8 @@ class JanelaLajeMista(QDialog):
         try:
             d = ct.dados(self.edificio, *self._chapa())
         except ValueError as erro:
-            d = ct.DE_FABRICA.get(self._chapa(), ct.DadosDeck())
-            self.aviso.setText(f"Os dados gravados no projeto não valem ({erro}); aqui estão os de fábrica.")
+            d = ct.de_partida(*self._chapa())
+            self.aviso.setText(f"Os dados gravados no projeto não valem ({erro}); aqui estão os da biblioteca.")
         self._calado = True
         for nome, _r, _u, casas in ct.CAMPOS:
             v = getattr(d, nome)
@@ -329,7 +329,7 @@ class JanelaLajeMista(QDialog):
         try:
             de_agora = ct.dados(self.edificio, *self._chapa())
         except ValueError:
-            de_agora = ct.DE_FABRICA.get(self._chapa(), ct.DadosDeck())
+            de_agora = ct.de_partida(*self._chapa())
         # o que não foi mexido volta igual, sem o arredondamento da tela
         valores = {nome: getattr(de_agora, nome) if self.campos[nome].text() == (num(getattr(de_agora, nome), casas) if getattr(de_agora, nome) else "0")
                    else numero(self.campos[nome].text(), rotulo) for nome, rotulo, _u, casas in ct.CAMPOS}

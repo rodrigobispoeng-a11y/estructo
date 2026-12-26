@@ -22,13 +22,15 @@ def _texto(v: float) -> str:
     return f"{v:.6f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-class TabelaParabolt(QTableWidget):
-    """Uma coluna por diâmetro, como nas avaliações técnicas. Ctrl+V cola do Excel a partir da célula atual."""
+class TabelaEmColunas(QTableWidget):
+    """Uma coluna por diâmetro ou espessura, como nos catálogos, e uma linha por (chave, rótulo, unidade) de `campos`. Ctrl+V cola do Excel a
+    partir da célula atual."""
 
-    def __init__(self, medidas) -> None:
-        super().__init__(len(mp.COLUNAS), 0)
-        self.setObjectName("tabelaParabolt")
-        self.setVerticalHeaderLabels([f"{r} ({u})" if u else r for _c, r, u in mp.COLUNAS])
+    def __init__(self, campos, medidas, nome: str) -> None:
+        super().__init__(len(campos), 0)
+        self.linhas = tuple(campos)
+        self.setObjectName(nome)
+        self.setVerticalHeaderLabels([f"{r} ({u})" if u else r for _c, r, u in self.linhas])
         self.horizontalHeader().hide()
         self.verticalHeader().setDefaultSectionSize(26)
         self.setAlternatingRowColors(True)
@@ -57,7 +59,7 @@ class TabelaParabolt(QTableWidget):
         saida = []
         for c in range(self.columnCount()):
             linha = []
-            for r, (_chave, rotulo, _u) in enumerate(mp.COLUNAS):
+            for r, (_chave, rotulo, _u) in enumerate(self.linhas):
                 texto = self.item(r, c).text().strip() if self.item(r, c) else ""
                 try:
                     linha.append(float(ler_numero(texto)) if texto else 0.0)
@@ -140,7 +142,7 @@ class JanelaMeio(QDialog):
         self.nervurada.setToolTip("Marcada, a aderência ao longo do trecho reto é a da barra nervurada; desmarcada, a da barra lisa")
         self.nervurada.toggled.connect(self._mudou)
         form.addRow("", self.nervurada)
-        self.tabela = TabelaParabolt(m.medidas)
+        self.tabela = TabelaEmColunas(mp.COLUNAS, m.medidas, "tabelaParabolt")
         self.tabela.itemChanged.connect(self._mudou)
         self.caixa_da_tabela = self.campos["tabela"] = QWidget()
         caixa = QVBoxLayout(self.caixa_da_tabela)

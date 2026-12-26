@@ -183,7 +183,7 @@ def do_vao(da_peca: list[Trecho], a: float, b: float) -> DoVao:
     borda -= max(na_linha(t.d, t.linha))
     if borda < BORDA * t.d - 1e-6:                                            # L.1.3.7
         return DoVao(macro=macro, motivo=f"a borda da laje fica a menos de 6 diâmetros do pino ({600 * t.d:.1f} cm); leve a área para além da viga".replace(".", ","))
-    produto = pr.PRODUTOS[t.produto]
+    produto = pr.produtos()[t.produto]
     laje = Laje(b=sum(menor), tc=t.altura - produto.altura, hf=produto.altura, fck=min(x.fck for x in dele), hef=t.altura - produto.concreto,
                 assimetria=2 * max(menor) / sum(menor), nervura=passo_da_nervura(produto) - produto.crista - produto.rampa, d=t.d, hcs=t.hcs, linha=t.linha,
                 passo=t.passo)

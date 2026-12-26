@@ -155,12 +155,9 @@ class JanelaAco(QDialog):
         self.salvar.setEnabled(not motivo)
 
 
-def _guardar(b: bb.Biblioteca, x: mt.Aco | mp.Meio, no_lugar_de: str = "") -> None:
-    (bb.guardar_meio if isinstance(x, mp.Meio) else bb.guardar_aco)(b, x, no_lugar_de)
-
-
 class PainelMateriais(QWidget):
-    """`central`: a janela que grava a biblioteca (`mudar`, `em_uso`)."""
+    """`central`: a janela que grava a biblioteca (`mudar`, `em_uso`). O dos fechamentos (`central_fechamentos`) troca só de que lista vêm os itens."""
+    notas, sem_edicao, objetos = NOTAS, CONCRETO, ("gruposDeMateriais", "tabelaDeMateriais")
 
     def __init__(self, central, abrir_materiais=None) -> None:
         super().__init__()
@@ -168,8 +165,8 @@ class PainelMateriais(QWidget):
         self._itens: list[tuple[str, str]] = []
         linha = QHBoxLayout(self)
         self.grupos = QListWidget()
-        self.grupos.setObjectName("gruposDeMateriais")
-        self.grupos.addItems(list(NOTAS))
+        self.grupos.setObjectName(self.objetos[0])
+        self.grupos.addItems(list(self.notas))
         self.grupos.setFixedWidth(230)
         self.grupos.setSpacing(3)
         self.grupos.currentRowChanged.connect(lambda _r: self.recarregar())
@@ -177,7 +174,7 @@ class PainelMateriais(QWidget):
         coluna = QVBoxLayout()
         linha.addLayout(coluna, 1)
         self.tabela = t = QTableWidget()
-        t.setObjectName("tabelaDeMateriais")
+        t.setObjectName(self.objetos[1])
         t.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         t.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         t.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -209,7 +206,11 @@ class PainelMateriais(QWidget):
 
     def grupo(self) -> str:
         item = self.grupos.currentItem()
-        return item.text() if item is not None else ACOS
+        return item.text() if item is not None else next(iter(self.notas))
+
+    def _dados(self, grupo: str) -> tuple:
+        """(cabeçalho, linhas, itens)"""
+        return *linhas(grupo), itens(grupo)
 
     def recarregar(self, escolher: str = "") -> None:
         if self.grupos.currentRow() < 0:
@@ -217,7 +218,7 @@ class PainelMateriais(QWidget):
             return
         grupo, t = self.grupo(), self.tabela
         escolher = escolher or self.selecionado()
-        (cabecalho, dados), self._itens = linhas(grupo), itens(grupo)
+        cabecalho, dados, self._itens = self._dados(grupo)
         t.clear()
         t.setColumnCount(len(cabecalho))
         t.setHorizontalHeaderLabels(cabecalho)
@@ -225,23 +226,29 @@ class PainelMateriais(QWidget):
         for r, linha in enumerate(dados):
             for c, texto in enumerate(linha):
                 celula = QTableWidgetItem(texto)
-                if texto[:1].isdigit() and "MPa" in cabecalho[c] or "(mm)" in cabecalho[c] or cabecalho[c] in ("fu/fy", "Peso específico (kN/m³)"):
+                if texto[:1].isdigit() and "MPa" in cabecalho[c] or "(m)" in cabecalho[c] or "(mm)" in cabecalho[c] or cabecalho[c] in ("fu/fy", "Peso específico (kN/m³)"):
                     celula.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 t.setItem(r, c, celula)
         for c in range(len(cabecalho)):
             t.horizontalHeader().setSectionResizeMode(c, QHeaderView.ResizeMode.ResizeToContents)
         t.horizontalHeader().setMinimumSectionSize(110)
         t.horizontalHeader().setStretchLastSection(False)
-        self.nota.setText(NOTAS[grupo])
+        self.nota.setText(self.notas[grupo])
         r = next((r for r, (_tipo, nome) in enumerate(self._itens) if nome == escolher), 0)
         t.selectRow(r)
         t.scrollToItem(t.item(r, 0))
         for b in (self.novo, self.copiar, self.editar, self.apagar):
-            b.setVisible(grupo != CONCRETO)
-        self.novo.setText(_NOVO.get(grupo, ""))
+            b.setVisible(grupo != self.sem_edicao)
+        self.novo.setText(self._novo(grupo))
         self.trazer.setVisible(any(nome in self._soltos() for _tipo, nome in self._itens))
-        self.do_projeto.setVisible(grupo == CONCRETO and self._tem_projeto)
+        self.do_projeto.setVisible(grupo == self.sem_edicao and self._tem_projeto)
         self._botoes()
+
+    def _novo(self, grupo: str) -> str:
+        return _NOVO.get(grupo, "")
+
+    def _pode_copiar(self, tipo: str) -> bool:
+        return self.grupo() == ACOS or bool(tipo)            # o chumbador da Tabela 18 é só o de A36
 
     def selecionado(self) -> str:
         return self._item()[1]
@@ -262,29 +269,36 @@ class PainelMateriais(QWidget):
     def _botoes(self) -> None:
         tipo, nome = self._item()
         proprio = any(a.nome == nome for a in self._do_escritorio())
-        self.copiar.setEnabled(bool(nome) and (self.grupo() == ACOS or bool(tipo)))          # o chumbador da Tabela 18 é só o de A36
+        self.copiar.setEnabled(bool(nome) and self._pode_copiar(tipo))
         self.editar.setEnabled(proprio)
         self.apagar.setEnabled(proprio)
         self.trazer.setEnabled(nome in self._soltos())
 
-    def _motivo(self, a: mt.Aco | mp.Meio, no_lugar_de: str, usados: set[str]) -> str:
-        valem = bb.definicoes()
-        if a.nome in usados and (valem.meios if isinstance(a, mp.Meio) else valem.acos).get(a.nome) != a:
+    def _guardar(self, b: bb.Biblioteca, x, no_lugar_de: str = "") -> None:
+        (bb.guardar_meio if isinstance(x, mp.Meio) else bb.guardar_aco)(b, x, no_lugar_de)
+
+    def _janela(self, a, titulo: str, conferir, em_uso: bool, tipos: tuple[str, ...]) -> tuple[QDialog, object]:
+        """(a janela, o que devolve o item dela)"""
+        j = JanelaMeio(a, titulo, conferir, em_uso, tipos, self) if isinstance(a, mp.Meio) else JanelaAco(a, titulo, conferir, em_uso, self)
+        return j, j.meio if isinstance(a, mp.Meio) else j.aco
+
+    def _motivo(self, a, no_lugar_de: str, usados: set[str]) -> str:
+        if a.nome in usados and next((d[a.nome] for d in bb.definicoes()[1:] if a.nome in d), None) != a:
             return f"{a.nome} está em uso no projeto aberto com outros valores: escolha outro nome"
         try:
-            _guardar(bb.copia(bb.do_escritorio()), a, no_lugar_de)
+            self._guardar(bb.copia(bb.do_escritorio()), a, no_lugar_de)
         except ValueError as erro:
             return str(erro)
         return ""
 
-    def _editar(self, a: mt.Aco | mp.Meio, titulo: str, no_lugar_de: str = "", em_uso: bool = False, tipos: tuple[str, ...] = ()) -> bool:
+    def _editar(self, a, titulo: str, no_lugar_de: str = "", em_uso: bool = False, tipos: tuple[str, ...] = ()) -> bool:
         usados = self.central.em_uso()
         conferir = lambda x: self._motivo(x, no_lugar_de, usados)  # noqa: E731
-        janela = JanelaMeio(a, titulo, conferir, em_uso, tipos, self) if isinstance(a, mp.Meio) else JanelaAco(a, titulo, conferir, em_uso, self)
+        janela, ler = self._janela(a, titulo, conferir, em_uso, tipos)
         if not janela.exec():
             return False
-        novo = janela.meio() if isinstance(a, mp.Meio) else janela.aco()
-        feito = self.central.mudar(lambda b: _guardar(b, novo, no_lugar_de))
+        novo = ler()
+        feito = self.central.mudar(lambda b: self._guardar(b, novo, no_lugar_de))
         self.recarregar(novo.nome)
         return feito
 
@@ -316,6 +330,7 @@ class PainelMateriais(QWidget):
 
     def apagar_proprio(self) -> bool:
         nome = self.selecionado()
+        item = next(x for x in self._do_escritorio() if x.nome == nome)
         texto = f"Apagar {nome} da biblioteca do escritório?"
         if nome in self.central.em_uso():
             texto += "\n\nEle está em uso no projeto aberto, que guarda os valores dele."
@@ -323,7 +338,7 @@ class PainelMateriais(QWidget):
             return False
 
         def fazer(b: bb.Biblioteca) -> None:
-            b.acos, b.meios = ([a for a in lista if a.nome != nome] for lista in (b.acos, b.meios))
+            b.acos, b.meios, b.produtos = ([a for a in lista if a != item] for lista in (b.acos, b.meios, b.produtos))
         feito = self.central.mudar(fazer)
         self.recarregar()
         return feito
@@ -331,6 +346,6 @@ class PainelMateriais(QWidget):
     def trazer_do_projeto(self) -> bool:
         a = self._soltos()[self.selecionado()]
         novo = replace(a, nome=bb.nome_livre(bb.do_escritorio(), a.nome))
-        feito = self.central.mudar(lambda b: _guardar(b, novo))
+        feito = self.central.mudar(lambda b: self._guardar(b, novo))
         self.recarregar(novo.nome)
         return feito

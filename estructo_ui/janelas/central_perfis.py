@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog,
 from estructo.aco import biblioteca as bb
 from estructo.modelo import perfis_metalicos as pf
 from estructo.unidades import formatar_numero
+from estructo_ui.janelas.central_fechamentos import PainelFechamentos
 from estructo_ui.janelas.central_materiais import PainelMateriais
 from estructo_ui.janelas.croqui_perfil_metalico import CroquiPerfil
 from estructo_ui.tema import CORES
@@ -322,10 +323,12 @@ class CentralDePerfis(QDialog):
         self.abas.addTab(self._aba_perfis(), "Perfis")
         self.materiais = PainelMateriais(self, abrir_materiais)
         self.abas.addTab(self.materiais, "Materiais")
+        self.fechamentos = PainelFechamentos(self)
+        self.abas.addTab(self.fechamentos, "Telhas e painéis")
         coluna.addWidget(self.abas, 1)
         rodape = QHBoxLayout()
         self.importar = QPushButton("Importar…")
-        self.importar.setToolTip("Traz os perfis e os aços de um arquivo de biblioteca; os de nome já existente ficam como estão")
+        self.importar.setToolTip("Traz os perfis, os materiais, as telhas e os painéis de um arquivo de biblioteca; os de nome já existente ficam como estão")
         self.importar.clicked.connect(lambda: self.importar_arquivo())
         self.exportar = QPushButton("Exportar…")
         self.exportar.setToolTip("Grava uma cópia da biblioteca do escritório para levar a outra máquina")
@@ -499,6 +502,7 @@ class CentralDePerfis(QDialog):
         if perfil:
             self.selecionar(perfil)
         self.materiais.recarregar()
+        self.fechamentos.recarregar()
 
     def onde(self) -> tuple[str, str]:
         item = self.arvore.currentItem()

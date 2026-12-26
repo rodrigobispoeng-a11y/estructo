@@ -74,16 +74,25 @@ def dos_dicionarios(d: dict) -> DadosDeck:
     return x
 
 
+def de_partida(produto: str, espessura: str) -> DadosDeck:
+    """Os da biblioteca: os de fábrica ou os do produto do escritório (BP.4b)."""
+    p = pr.produtos().get(produto)
+    if deck := getattr(p, "deck", ()):
+        k = next((k for k, v in enumerate(p.variantes) if v.nome == espessura), None)
+        return DadosDeck(**dict(zip((c for c, _r, _u, _k in CAMPOS), deck[k])), fonte=p.fonte) if k is not None else DadosDeck()
+    return DE_FABRICA.get((produto, espessura), DadosDeck())
+
+
 def dados(edificio, produto: str, espessura: str) -> DadosDeck:
     do_projeto = (getattr(edificio, "catalogo_steel_deck", None) or {}).get(chave(produto, espessura))
-    return dos_dicionarios(do_projeto) if do_projeto is not None else DE_FABRICA.get((produto, espessura), DadosDeck())
+    return dos_dicionarios(do_projeto) if do_projeto is not None else de_partida(produto, espessura)
 
 
 def com_mudanca(edificio, produto: str, espessura: str, novo: DadosDeck | None) -> dict:
     """O catálogo do projeto com `novo` nessa chapa; igual ao de fábrica (ou None), a chapa sai do projeto."""
     atual = dict(getattr(edificio, "catalogo_steel_deck", None) or {})
     atual.pop(chave(produto, espessura), None)
-    if novo is not None and novo != DE_FABRICA.get((produto, espessura), DadosDeck()):
+    if novo is not None and novo != de_partida(produto, espessura):
         x = asdict(novo)
         x["tabela"] = [list(p) for p in novo.tabela]
         dos_dicionarios(x)
@@ -119,7 +128,7 @@ def tabelas_do_csv(texto: str) -> dict[tuple[str, str], tuple[tuple, str]]:
             continue
         d = {**dict.fromkeys(COLUNAS, ""), **dict(zip(cabecalho, (c.strip() for c in celulas)))}
         ident = d["fôrma"], d["espessura"]
-        if ident[0] not in pr.PRODUTOS or pr.PRODUTOS[ident[0]].linha != pr.DECK or ident[1] not in pr.espessuras(ident[0]):
+        if ident[0] not in pr.da_linha(pr.DECK) or ident[1] not in pr.espessuras(ident[0]):
             raise ValueError(f"linha {n}: a fôrma «{ident[0]}» de «{ident[1]}» não está entre os produtos")
         fator = UNIDADES.get(d["unidade"].casefold())
         if fator is None:

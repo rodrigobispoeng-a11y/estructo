@@ -84,7 +84,7 @@ def _pino(f: _Folha, x: float, t) -> None:
 
 def _detalhe(f: _Folha, t, perfil, n: int, y: float) -> float:
     """O corte na viga, à esquerda, e o corte ao longo dela. Devolve o fundo (m)."""
-    produto = pr.PRODUTOS[t.produto]
+    produto = pr.produtos()[t.produto]
     ht, hf, mm = t.altura * 1000, produto.altura * 1000, f.mm
     topo = y - 30.0 * mm - ht / 1000
     laje = f"LAJE {_mm(ht / 10)} cm, C{t.fck:g}, FÔRMA {t.produto.upper()}"

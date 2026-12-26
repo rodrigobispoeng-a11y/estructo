@@ -12,6 +12,7 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco.materiais import Aco
 from estructo.aco.secoes import SecaoAco
+from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
 
 NOME = "Parafusos da telha"
@@ -60,6 +61,8 @@ def da_macro(v: dict) -> tuple[Telha | None, str]:
     produto, variante = pr.do_painel(v)
     if produto.linha != pr.TELHA or not produto.crista:
         return None, "só a telha trapezoidal de aço, de uma chapa, tem a rigidez na norma"
+    if fc.tem_luz(v):
+        return None, "há telha translúcida entre as de aço, e ela não tem a rigidez na norma"
     ondas = max(1, round(produto.util / produto.passo))
     com = pr.nas_ondas(ondas)
     salto = max(b - a for a, b in zip(com, [*com[1:], com[0] + ondas]))           # a vizinha continua a contagem

@@ -1,0 +1,240 @@
+"""Aberturas na cobertura do edifício metálico (AS.9d, D-3904): o corte das terças, as travessas e os barrotes em volta do vão. Sem Qt.
+
+A abertura é uma macro à parte, com dois cantos marcados em planta. O vão fica numa água só e acompanha a inclinação dela. A macro das terças lê o vão e corta nele
+as terças que o atravessam; aqui saem as peças em volta: as travessas, ao longo das terças, na borda de baixo e na de cima, e os barrotes, ao lado do vão, da terça
+de baixo à de cima. A travessa tem a função Terça e recebe a telha, a sobrecarga e o vento como as outras.
+
+As medidas são em (t, s), em metros e em planta: t ao longo das terças, s para o alto da água, a partir do primeiro ponto do primeiro pórtico. O comprimento do vão e as
+distâncias entre as terças são os da inclinação.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras, _escalar, _soma
+
+NO_APOIO = 0.15              # m: o lado do vão a menos disto do pórtico usa a viga dele, sem barrote
+JUNTO = 0.10                 # m: a terça a menos disto da borda do vão faz o papel da travessa
+MENOR = 0.30                 # m: largura e comprimento mínimos do vão
+NA_LINHA = 0.02              # m
+ENTRE_VAOS = 0.10            # m: folga mínima entre dois vãos entre as mesmas terças
+
+
+@dataclass(frozen=True)
+class VaoDaCobertura:
+    nome: str
+    id: str                                   # da macro da abertura
+    tercas: str                               # da macro das terças
+    o: cj.Ponto3
+    n: cj.Ponto3                              # ao longo das terças
+    d: cj.Ponto3                              # em planta, para o alto da água
+    t0: float
+    t1: float
+    s0: float
+    s1: float
+    a0: float                                 # o eixo da peça de cada lado: o do vão ou o do pórtico
+    a1: float
+    no_portico: tuple[bool, bool]
+    abaixo: dict                              # a terça antes da borda s0, ou a que faz o papel dela
+    acima: dict
+    nas_bordas: tuple[bool, bool]             # se a terça faz o papel da travessa
+    dentro: tuple[int, ...]                   # as terças cortadas, na ordem da macro delas
+    rampa: float                              # dz/ds, nunca negativa
+    v: dict                                   # os parâmetros da abertura
+
+    @property
+    def inclinado(self) -> float:
+        """m na inclinação por metro em planta."""
+        return math.hypot(1.0, self.rampa)
+
+    @property
+    def largura(self) -> float:
+        return self.t1 - self.t0
+
+    @property
+    def comprimento(self) -> float:
+        return (self.s1 - self.s0) * self.inclinado
+
+    @property
+    def aberta(self) -> bool:
+        return bool(self.v["aberta"])
+
+    def ponto(self, t: float, s: float) -> cj.Ponto3:
+        """No plano dos eixos das terças."""
+        return _soma((self.o[0], self.o[1], self.abaixo["p"][2] + self.rampa * (s - self.abaixo["s"])), (t, self.n), (s, self.d))
+
+    def local(self, p) -> tuple[float, float, float]:
+        """(t, s, distância ao plano dos eixos, para cima)."""
+        w = [a - b for a, b in zip(p, self.o)]
+        t, s = _escalar(w, self.n), _escalar(w, self.d)
+        return t, s, (p[2] - self.ponto(t, s)[2]) / self.inclinado
+
+    def passa(self, p, q, folga: float = 0.05) -> bool:
+        """Se a reta de p a q passa pelo vão, em planta."""
+        from estructo.modelo.aberturas_metalicas import passa
+        return passa(self.local(p)[:2], self.local(q)[:2], (self.t0 + folga, self.t1 - folga), (self.s0 + folga, self.s1 - folga))
+
+
+def vaos_da_macro(aberturas, tercas, v: dict, g, filas: list[dict]) -> list[VaoDaCobertura]:
+    """Os vãos que caem nas terças da macro `tercas`; `g` e `filas`: os pórticos e as terças inteiras dela."""
+    saida: list[VaoDaCobertura] = []
+    for c in aberturas:
+        saida += _vaos(c, tercas, v, g, filas, (-g.n[1], g.n[0], 0.0))
+    for k, x in enumerate(saida):
+        for y in saida[:k]:
+            if x.d == y.d and min(x.acima["s"], y.acima["s"]) - max(x.abaixo["s"], y.abaixo["s"]) > NA_LINHA and min(x.t1, y.t1) - max(x.t0, y.t0) > -ENTRE_VAOS:
+                raise ConjuntoInvalido(f"{x.nome} e {y.nome} ficam entre as mesmas terças a menos de {100 * ENTRE_VAOS:.0f} cm um do outro: afaste-os ou faça um vão só")
+    return saida
+
+
+def _vaos(c, tercas, da_macro: dict, g, filas, d) -> list[VaoDaCobertura]:
+    if len(c.pontos) != 4:
+        raise ConjuntoInvalido("faltam pontos")
+    v = {**cj.padroes(cj.ABRIR), **c.parametros}
+    o, n = g.linhas[0][0], g.n
+
+    def local(p):
+        w = [a - b for a, b in zip(p, o)]
+        return _escalar(w, n), _escalar(w, d)
+    (ta, sa), (tb, sb) = local(c.pontos[0]), local(c.pontos[2])
+    marcada, marcado = abs(tb - ta), abs(sb - sa)
+    ss = [local(f["p"])[1] for f in filas]
+    ordem = sorted(range(len(filas)), key=lambda i: ss[i])
+    centro = (sa + sb) / 2
+    par = next(((i, j) for i, j in zip(ordem, ordem[1:]) if ss[i] - NA_LINHA <= centro <= ss[j] + NA_LINHA and ss[j] - ss[i] > NA_LINHA), None)
+    if par is None:
+        return []
+    zs = [f["p"][2] for f in filas]
+    rampa = (zs[par[1]] - zs[par[0]]) / (ss[par[1]] - ss[par[0]])
+    if rampa < -1e-6:                                        # s cresce para o alto da água
+        return _vaos(c, tercas, da_macro, g, filas, tuple(-x + 0.0 for x in d))
+    centro += v["subir"] / math.hypot(1.0, rampa)
+    comprimento = (v["comprimento"] or marcado * math.hypot(1.0, rampa)) / math.hypot(1.0, rampa)
+    largura = v["largura"] or marcada
+    if min(largura, comprimento * math.hypot(1.0, rampa)) < MENOR - 1e-6:
+        raise ConjuntoInvalido(f"{c.nome}: o vão tem pelo menos 30 cm de cada lado")
+    s0, s1 = centro - comprimento / 2, centro + comprimento / 2
+    junto = JUNTO / math.hypot(1.0, rampa)
+    abaixo = max((i for i in ordem if ss[i] <= s0 + junto), key=lambda i: ss[i], default=None)
+    acima = min((i for i in ordem if ss[i] >= s1 - junto), key=lambda i: ss[i], default=None)
+    ponta0, ponta1 = g.posicoes[0] - da_macro["balanco"], g.posicoes[-1] + da_macro["balanco"]
+    saida = []
+    for r in range(v["quantidade"]):
+        nome = f"{c.nome}.{r + 1}" if v["quantidade"] > 1 else c.nome
+        meio = (ta + tb) / 2 + v["andar"] + r * v["afastamento"]
+        t0, t1 = meio - largura / 2, meio + largura / 2
+        if t1 <= ponta0 or t0 >= ponta1:
+            if v["quantidade"] > 1:
+                raise ConjuntoInvalido(f"{nome} fica fora da cobertura")
+            continue
+        if abaixo is None or acima is None or t0 < ponta0 - 1e-6 or t1 > ponta1 + 1e-6:
+            raise ConjuntoInvalido(f"{nome} passa da borda da cobertura; o vão fica entre duas terças e antes das pontas delas")
+        entre = [i for i in ordem if ss[abaixo] - 1e-6 <= ss[i] <= ss[acima] + 1e-6]
+        reta = (zs[acima] - zs[abaixo]) / (ss[acima] - ss[abaixo])
+        if any(abs(zs[i] - zs[abaixo] - reta * (ss[i] - ss[abaixo])) > NA_LINHA for i in entre) or abs(reta - rampa) > 0.01:
+            raise ConjuntoInvalido(f"{nome} passa de uma água para outra; o vão fica numa água só, sem passar da terça mais perto da cumeeira ou da calha")
+        a0 = min((p for p in g.posicoes if abs(p - t0) <= NO_APOIO), key=lambda p, t=t0: abs(p - t), default=None)
+        a1 = min((p for p in g.posicoes if abs(p - t1) <= NO_APOIO), key=lambda p, t=t1: abs(p - t), default=None)
+        if any(t0 + NO_APOIO < p < t1 - NO_APOIO for p in g.posicoes):
+            raise ConjuntoInvalido(f"o pórtico passa pelo meio de {nome}: mude o vão de lugar ou diminua a largura")
+        saida.append(VaoDaCobertura(nome, c.id, tercas.id, o, n, d, t0, t1, s0, s1, t0 if a0 is None else a0, t1 if a1 is None else a1, (a0 is not None, a1 is not None),
+                                    {**filas[abaixo], "s": ss[abaixo], "k": abaixo}, {**filas[acima], "s": ss[acima], "k": acima},
+                                    (abs(ss[abaixo] - s0) <= junto, abs(ss[acima] - s1) <= junto),
+                                    tuple(i for i in entre if s0 + junto < ss[i] < s1 - junto), rampa, v))
+    return saida
+
+
+def das_tercas(aberturas, tercas, barras, pilares=()) -> list[VaoDaCobertura]:
+    """Os vãos que caem na macro de terças dada."""
+    v = cj.conferir(cj.TERCAS, tercas.parametros)
+    minhas = set(tercas.barras.values())
+    g = cj.porticos([b for b in barras if b.id not in minhas], tercas.base, pilares)
+    return vaos_da_macro(aberturas, tercas, v, g, cj._filas_das_tercas(v, g)[0])  # noqa: SLF001
+
+
+def do_edificio(edificio) -> list[VaoDaCobertura]:
+    """Os vãos da cobertura no edifício de agora. A macro que não se resolve fica de fora: quem a lança recebe o motivo."""
+    aberturas = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.ABRIR]
+    if not aberturas:
+        return []
+    saida, pilares = [], cj.entorno(edificio)["pilares"]
+    for t in edificio.conjuntos_metalicos:
+        if t.tipo == cj.TERCAS:
+            for c in aberturas:
+                try:
+                    saida += das_tercas([c], t, edificio.barras_metalicas, pilares)
+                except ConjuntoInvalido:
+                    continue
+    return saida
+
+
+def cortar(vaos, k: int, p: float, q: float) -> list[tuple[float, float, bool, bool]]:
+    """Os pedaços [de, até] da terça `k`, de p a q, e se cada ponta foi cortada num vão."""
+    pedacos = [(p, q, False, False)]
+    for v in sorted((v for v in vaos if k in v.dentro and v.a0 < q - NA_LINHA and v.a1 > p + NA_LINHA), key=lambda v: v.a0):
+        de, ate, cortada, no_fim = pedacos.pop()
+        pedacos += [x for x in ((de, v.a0, cortada, True), (v.a1, ate, True, no_fim)) if x[1] - x[0] > bm.COMPRIMENTO_MINIMO]
+        if not pedacos or pedacos[-1][1] != ate:
+            break
+    return pedacos
+
+
+def carga_a_mais(vaos, k: int, da_macro: dict) -> float:
+    """kN/m permanentes, da terça inteira que faz o papel da travessa: metade do que fecha o vão, no que pesa mais que a telha dali."""
+    return max((max(0.0, x.v["peso"] - da_macro["permanente"]) * x.comprimento / 2 for x in vaos
+                if k in (x.abaixo["k"] if x.nas_bordas[0] else None, x.acima["k"] if x.nas_bordas[1] else None)), default=0.0)
+
+
+def _na_altura_da_telha(terca, perfil: str, outro: str) -> dict:
+    """A posição que põe a mesa de cima do perfil `outro` no plano da mesa de cima da terça, para a telha assentar nos dois."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    sobra = (catalogo()[perfil].h - catalogo()[outro].h) / 1000
+    onde = terca.pos_altura if terca is not None else bm.MEIO
+    desce = {bm.MEIO: sobra / 2, bm.ACIMA: sobra, bm.ABAIXO: 0.0}[onde] + (terca.desloc_altura if terca is not None else 0.0)
+    return {"pos_altura": onde, "desloc_altura": round(desce, 6) + 0.0}
+
+
+def abertura(c, v: dict, barras, macros, pilares=()) -> _Barras:
+    """As travessas e os barrotes. Cada travessa leva a telha até o meio do caminho da terça vizinha e metade do que fecha o vão; as terças vizinhas ficam com a carga que
+    tinham, a favor da segurança."""
+    saida, achou = _Barras(), False
+    exemplo = {m.id: next((b for b in barras if b.funcao == "Terça" and b.id in dela), None) for m in macros for dela in (set(m.barras.values()),)}
+    for macro in macros:
+        vaos = das_tercas([c], macro, barras, pilares)
+        da_terca = cj.conferir(cj.TERCAS, macro.parametros)
+        for r, x in enumerate(vaos, 1):
+            achou, prefixo = True, f"{r}|" if v["quantidade"] > 1 else ""
+            normal = cj._normal_da_agua((x.ponto(0.0, 0.0), x.ponto(0.0, 1.0)), x.n)  # noqa: SLF001
+            iguais = v["pecas"] == cj.IGUAIS
+            travessa, barrote = (da_terca["perfil"],) * 2 if iguais else (v["perfil"], v["perfil_barrote"])
+            lugar = {p: _na_altura_da_telha(exemplo.get(macro.id), da_terca["perfil"], p) for p in (travessa, barrote)}
+            for nome, s, vizinha, na_borda in (("T1", x.s0, x.abaixo, x.nas_bordas[0]), ("T2", x.s1, x.acima, x.nas_bordas[1])):
+                if na_borda:
+                    continue
+                telha = abs(s - vizinha["s"]) / 2
+                pontas = [x.ponto(t, s) for t in ((x.a1, x.a0) if x.abaixo["virada"] else (x.a0, x.a1))]
+                saida.por(prefixo + nome, *pontas, travessa, "Terça", (True, True), normal, **lugar[travessa],
+                          carga_permanente=round(da_terca["permanente"] * telha * x.inclinado + v["peso"] * x.comprimento / 2, 6),
+                          carga_variavel=round(da_terca["variavel"] * (telha + (x.s1 - x.s0) / 2), 6))
+            for nome, t, no_portico in (("B1", x.a0, x.no_portico[0]), ("B2", x.a1, x.no_portico[1])):
+                if not no_portico:
+                    saida.por(prefixo + nome, x.ponto(t, x.abaixo["s"]), x.ponto(t, x.acima["s"]), barrote, bm.BARROTE, (True, True), normal, **lugar[barrote])
+    if not achou:
+        raise ConjuntoInvalido("marque o vão em planta sobre as terças de uma macro")
+    if not saida:
+        raise ConjuntoInvalido("o vão já está fechado pelas terças e pelos pórticos em volta: não há peça a pôr")
+    return saida
+
+
+def avisos(edificio, vaos=None) -> list[str]:
+    """O que cruza o vão e não é cortado por ele: o contraventamento da cobertura."""
+    saida = []
+    for x in do_edificio(edificio) if vaos is None else vaos:
+        nomes = [b.nome for b in edificio.barras_metalicas if b.funcao not in ("Terça", bm.BARROTE, bm.CORRENTE)
+                 and all(abs(x.local(p)[2]) <= 0.30 for p in (b.inicio, b.fim)) and x.passa(b.inicio, b.fim)]
+        if nomes:
+            saida.append(f"{x.nome}: {', '.join(nomes[:8])} {'passam' if len(nomes) > 1 else 'passa'} pelo vão da cobertura. Mude a abertura ou o contraventamento.")
+    return saida

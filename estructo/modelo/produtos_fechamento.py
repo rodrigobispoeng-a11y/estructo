@@ -15,9 +15,12 @@ NA_AREA = (DECK, WALL, CIMENTICIA, GLASROC, TELHA, TERMICA, ISOTERMICO, OUTRO)
 LINHAS = (TELHA, TERMICA, DECK, WALL, CIMENTICIA, GLASROC, ISOTERMICO, OUTRO)
 EM_PLACAS = (WALL, CIMENTICIA, GLASROC)       # cortadas em módulos, com junta de topo; as outras correm na onda e se sobrepõem
 BOBINA, ACO, NUCLEO = 1.200, 7850.0, 38.0     # m; kg/m³; kg/m³ do PIR
+PRFV = 1500.0                                 # kg/m³ do poliéster com fibra de vidro da telha translúcida (D-3905)
+DE_PRFV = ("0,8 mm", "1,0 mm", "1,2 mm", "1,5 mm", "2,0 mm")
 POR_TELHA = 4                                 # parafusos de cada telha em cada apoio
 KN = 9.80665 / 1000                           # kN por kg
 ACO_CLARO, BRANCO, CINZA, AMARELO, MADEIRA = (0.80, 0.83, 0.86), (0.93, 0.94, 0.94), (0.70, 0.71, 0.70), (0.93, 0.83, 0.45), (0.78, 0.74, 0.66)
+LEITOSA = (0.62, 0.86, 0.93)                  # a telha translúcida, que tem de se distinguir da de aço
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,12 @@ PRODUTOS: dict[str, Produto] = {p.nome: p for p in (
                                                          Variante("100 mm", 0.100, 13.7, 4.70)), BRANCO, _KINGSPAN),
 )}
 PRODUTO_LIVRE, ESPESSURA_LIVRE = "Medidas abaixo", "A de baixo"
+
+
+def translucida(produto: Produto, espessura: str) -> Variante:
+    """AS.9d: a telha de PRFV com a mesma onda da de aço, com o peso da folha que a forma, como na bobina."""
+    e = float(espessura.split()[0].replace(",", ".")) / 1000
+    return Variante(espessura, e, round(e * BOBINA * PRFV / produto.util, 2))
 
 
 def nas_ondas(quantas: int) -> list[int]:

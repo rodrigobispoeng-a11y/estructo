@@ -35,8 +35,10 @@ from estructo.analitico import vento, vento_cobertura, vento_paredes
 from estructo.cargas.somatorios import peso_especifico
 from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_TELHA, SIM, TELHA_COM_ANEXO_F
 from estructo.fundacoes.blocos import cargas as cb
+from estructo.modelo import aberturas_cobertura
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import fechamentos as fc
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas as mistas
 from estructo.modelo.aberturas_metalicas import atravessadas
@@ -45,7 +47,7 @@ from estructo.modelo.elementos import trechos_do_pilar
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = bm.PASSAM
-COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal", "Montante", *bm.FECHAMENTO)
+COBERTURA = ("Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Diagonal", "Montante", bm.BARROTE, *bm.FECHAMENTO)
 NAS_TELHAS = ("Terça", bm.LONGARINA)         # levam a sucção local e contam com as linhas de corrente
 BANZOS, ALMA = ("Banzo", "Banzo inferior"), ("Montante", "Diagonal")
 PILAR_TRELICADO = "Pilar treliçado"
@@ -314,8 +316,12 @@ class _Pecas:
 
     def _apoio_da_terca(self, no: str, ident: str, atravessada=None, entre=None) -> bool:
         """`atravessada`: a direção da terça, para só contar a peça que passa atravessada a ela. `entre`: só estas das que chegam ao nó."""
-        return any((b.origem[0].motivo != "barra_metalica" or self.funcao(b) in ("Viga de cobertura", "Banzo", "Montante", "Barra", bm.MONTANTE, bm.PILAR))
+        return any((b.origem[0].motivo != "barra_metalica" or self.funcao(b) in ("Viga de cobertura", "Banzo", "Montante", "Barra", bm.MONTANTE, bm.PILAR) or self._passa_o_barrote(b, no))
                    and (atravessada is None or abs(float(np.dot(self.direcao(b), atravessada))) < 0.87) for b in (self.outras(no, ident) if entre is None else entre))
+
+    def _passa_o_barrote(self, b, no: str) -> bool:
+        """AS.9d: o barrote segura a terça cortada e a travessa que chegam no meio dele; nas pontas é ele que se apoia na terça."""
+        return self.funcao(b) == bm.BARROTE and sum(o.origem[0].elemento_id == b.origem[0].elemento_id for o in self.chegam[self.raiz(no)]) > 1
 
     def _trava_a_terca(self, b, ident: str) -> bool:
         """Se no início da barra `b` da terça chega o que a segura de lado."""
@@ -899,6 +905,12 @@ def _sem_vento(combs) -> dict[int, float]:
             for n, f in c.parcelas if n == te.VARIAVEL and f > 0.0}
 
 
+def _tercas_com_luz(edificio) -> set[str]:
+    """AS.9d: os ids das terças sob uma cobertura com telha translúcida."""
+    return {i for c in edificio.conjuntos_metalicos if c.tipo == cj.COBRIR and fc.tem_luz({**cj.padroes(c.tipo), **c.parametros})
+            for m in fc.macros_de_apoio(edificio, c) for i in m.barras.values()}
+
+
 class Verificador:
     """As peças de aço do pórtico com os esforços das combinações prontos. `peca(k)` verifica a peça com o perfil dela; `peca(k, nome)`, com
     outro perfil e os mesmos esforços, para a escolha do mais leve (MET.21b)."""
@@ -911,7 +923,7 @@ class Verificador:
         um = next(iter(resultados.values()))
         self._juncoes = _Pecas(edificio, snap, um.eixos, self._v("metalicas_travamento_lateral") == NAS_PECAS)
         self.pecas = self._juncoes.todas()
-        self._telha_nas_tercas(self._v("metalicas_telha_nas_tercas"))
+        self._telha_nas_tercas(edificio, self._v("metalicas_telha_nas_tercas"))
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
         if not self.pecas:
@@ -921,7 +933,7 @@ class Verificador:
                         vento_paredes.sem_vento(edificio, motivo="o vento está desligado no pórtico"))
         if vento.ligado(projeto, edificio) and vento_paredes.ligado(edificio):
             self.avisos += vento_paredes.Paredes(edificio, snap).avisos
-        self.avisos += atravessadas(edificio)
+        self.avisos += [*atravessadas(edificio), *aberturas_cobertura.avisos(edificio)]
         if self._juncoes.emendadas:
             nomes = sorted(set(self._juncoes.emendadas))
             self.avisos.append(f"Barras emendadas em linha, sem nada que segure o nó da emenda: {', '.join(nomes[:8])}{'…' if len(nomes) > 8 else ''}. "
@@ -1177,13 +1189,16 @@ class Verificador:
             p = replace(p, perfil=perfil)
         return p, buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(p.perfil).familia])), fator
 
-    def _telha_nas_tercas(self, telha: str) -> None:
+    def _telha_nas_tercas(self, edificio, telha: str) -> None:
         """D-3321: só na terça com a altura da seção virada para cima, onde a telha fica na mesa de cima."""
+        com_luz = _tercas_com_luz(edificio) if telha != SEM_TELHA else set()
         for p in self.pecas if telha != SEM_TELHA else ():
             if p.tipo != "Terça":
                 continue
             if self._juncoes.eixos[p.barras[0].id][2][2] <= 0.5:
                 p.notas = ("A telha não conta como travamento: a seção está girada, e a mesa de cima não é a da telha.",)
+            elif com_luz.intersection(b.origem[0].elemento_id for b in p.barras):
+                p.notas = ("A telha não conta como travamento: há telha translúcida entre as de aço, e ela não segura a mesa.",)
             else:
                 e = p.elemento
                 p.telha = telha

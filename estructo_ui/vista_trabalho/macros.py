@@ -16,8 +16,8 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
-            cj.ABERTURA: "macro_abertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area"}
-CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
+            cj.ABERTURA: "macro_abertura", cj.ABRIR: "macro_abertura_cobertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area"}
+CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura", cj.ABRIR: "Vão na cobertura",
           cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
@@ -27,6 +27,7 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.CORRENTES: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
         cj.ABERTURA: "Marque dois cantos opostos do vão, na vista da parede já fechada.",
+        cj.ABRIR: "Em planta, marque dois cantos opostos do vão, entre dois pórticos e sobre uma água só.",
         cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
         cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
@@ -129,7 +130,7 @@ class PainelMacro(QFrame):
         self.botao_lista.setVisible(chapas)
         self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
-        self.botao_soltar.setVisible(conjunto is not None and tipo != cj.ABERTURA and not chapas)        # sem a macro a parede se fecharia
+        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, cj.ABRIR) and not chapas)        # sem a macro a parede e as terças se fechariam
         self.botao_apagar.setVisible(conjunto is not None)
         self._mostrar_os_que_valem()
 

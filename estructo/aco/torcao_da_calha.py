@@ -17,6 +17,7 @@ from estructo.aco import telha_no_giro as tg
 from estructo.aco import torcao_barras as tb
 from estructo.aco.materiais import Aco
 from estructo.aco.secoes import SecaoAco, secao
+from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import cargas_da_calha
 
@@ -41,6 +42,7 @@ class DaCalha:
     def __init__(self, edificio, juncoes, pecas):
         self._juncoes, self._pecas, self._feitas, self._com_telha = juncoes, pecas, {}, {}
         self._macros = {c.id: c.parametros for c in edificio.conjuntos_metalicos}
+        self._vaos = ac.do_edificio(edificio)                # AS.9d
         self._cargas = defaultdict(list)
         for c in cargas_da_calha.do_edificio(edificio)[0] if edificio.conjuntos_metalicos else ():
             self._cargas[c.barra.id].append(c)
@@ -124,6 +126,12 @@ class DaCalha:
         comeco = np.array(min(pontos, key=lambda p: float(np.dot(p, rumo))), float)
         return comeco, rumo, max(float((np.array(p) - comeco) @ rumo) for p in pontos), float(np.subtract(j.xyz[self._pecas[k].barras[0].no_i], comeco) @ rumo) + x
 
+    @staticmethod
+    def _junto_do_vao(barra, vao) -> bool:
+        """Se a terça é uma das duas entre as quais está o vão, ou passa por ele: ali a telha está cortada."""
+        (t0, s, h), (t1, *_r) = (vao.local(p) for p in (barra.inicio, barra.fim))
+        return abs(h) <= 0.05 and vao.abaixo["s"] - 0.05 <= s <= vao.acima["s"] + 0.05 and min(max(t0, t1), vao.t1) - max(min(t0, t1), vao.t0) > 0.0
+
     def com_telha(self, k: int, peca, x: np.ndarray, aco: Aco) -> tuple[ComTelha | None, str]:
         """D-3903: a mesma torção com a telha como mola ao giro, ou por que ela não conta. O quanto a telha segura a mesa de lado não se sabe: entram os dois extremos, a terça
         girando em torno do centro de torção e em torno da mesa de cima, e vale o maior."""
@@ -138,6 +146,8 @@ class DaCalha:
         telha, porque = tg.da_macro(self._macros[self._cargas[ident][0].conjunto])
         if telha is None:
             return None, porque
+        if any(self._junto_do_vao(self._cargas[ident][0].barra, x) for x in self._vaos):
+            return None, "há um vão aberto na telha junto desta terça"
         if (na_terca := tg.na_terca(telha, s, aco)) is None:
             return None, "a mesa da terça fica fora dos limites da norma para o parafuso da telha"
         comeco, rumo, comprimento, aqui = self._linha(k, ident, x)

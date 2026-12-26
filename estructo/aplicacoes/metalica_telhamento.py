@@ -38,8 +38,10 @@ from estructo.aplicacoes.metalica_folha import (
     _tracejar,
     letra,
 )
+from estructo.desenho import documento as dd
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.geometria import vista_de_solidos as vs
+from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import arremates_fechamento as ar
 from estructo.modelo import calhas
 from estructo.modelo import barras_metalicas as bm
@@ -47,6 +49,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import produtos_fechamento as pr
+from estructo.modelo.elementos import DesenhoPlanta
 
 COBERTURA, PAREDE, PAINEIS = "Planta de telhamento", "Fechamento da parede", "Paginação dos painéis"
 CORTES, RECORTADAS, LISTA = "Detalhes do telhamento", "Chapas recortadas", "Lista de telhas e painéis"
@@ -242,10 +245,33 @@ def paginacao(o, v: Vista, tabela, ordem: int):
         mv.chamada_livre(f, oc, [marca], alvo, preferir=fora)
     for texto, alvo in dos_vaos:
         mv.chamada_livre(f, oc, [texto], alvo, nivel=N_QUADRO)
+    _hachurar_translucidas(f, oc, v, chapas)
     bx0, by0, bx1, _by1 = f.caixa()
     mv.titulo(f, v.titulo, (bx0, by0 - 6.0 * f.mm))
     _quadros(f, v, [c for k in v.faces for c in chapas[k]], tabela, bx1 + 12.0 * f.mm, caixa[3] + 16.0 * f.mm)
     return _documento(f, v.nome, MONTAGEM, ordem)
+
+
+def _hachurar_translucidas(f: _Folha, oc: mv.Ocupado, v: Vista, chapas) -> None:
+    """AS.9d: por último, interrompida em volta dos textos. O pedaço que cerca um texto se parte ao meio, porque a hachura não tem furo."""
+    from shapely.geometry import LineString, Polygon, box
+    from shapely.ops import split, unary_union
+    textos = unary_union([box(*c) for c in oc.caixas])
+    for k in v.faces:
+        for c in chapas[k]:
+            if not c.translucida:
+                continue
+            resta = [Polygon([v.q(k, *p) for p in c.contorno], [[v.q(k, *p) for p in anel] for anel in c.furos]).difference(textos)]
+            while resta:
+                g = resta.pop()
+                if hasattr(g, "geoms"):
+                    resta += [x for x in g.geoms if x.geom_type == "Polygon"]
+                elif g.interiors:
+                    x, (_x0, y0, _x1, y1) = g.interiors[0].centroid.x, g.bounds
+                    resta.append(split(g, LineString([(x, y0 - 1.0), (x, y1 + 1.0)])))
+                elif not g.is_empty:
+                    f.objetos.append(dd.ObjetoDesenho(nivel=N_CHAPA, anotacao=DesenhoPlanta(
+                        tipo="Hachura", pontos=list(g.exterior.coords)[:-1], padrao_hachura="Diagonal", escala_hachura=1.2, borda_hachura="Sem borda")))
 
 
 def _apoios(f: _Folha, oc: mv.Ocupado, edificio, v: Vista) -> None:
@@ -256,7 +282,10 @@ def _apoios(f: _Folha, oc: mv.Ocupado, edificio, v: Vista) -> None:
         for k in v.faces:
             retas += [(v.q(k, a.t0, a.s), v.q(k, a.t1, a.s)) for a in d.p.faces[k].donos]
     else:
-        ids = {i for m in fc.macros_com_peso(edificio, d.macro) for i in m.barras.values()}
+        macros = fc.macros_com_peso(edificio, d.macro)
+        deles = {m.id for m in macros}
+        macros += [c for c in edificio.conjuntos_metalicos if c.id in {x.id for x in ac.do_edificio(edificio) if x.tercas in deles}]                    # AS.9d
+        ids = {i for m in macros for i in m.barras.values()}
         for b in edificio.barras_metalicas:
             if b.id not in ids or b.funcao == bm.CORRENTE:
                 continue
@@ -334,6 +363,29 @@ def _eixos_e_cotas(f: _Folha, oc: mv.Ocupado, v: Vista, faces, caixa) -> None:
     mv.corrente(f, juntas, fora, corre_em_x, oc=oc, medidas=na_chapa)
     if len(juntas) > 2:
         mv.corrente(f, bordas, x1 + 22.0 * mm if corre_em_x else y0 - 22.0 * mm, corre_em_x, oc=oc, medidas=na_chapa)
+    # AS.9d: os vãos, por fora das outras: ao longo de cada água na medida da chapa, e de través
+    mais = 30.0 * mm if len(juntas) > 2 else 22.0 * mm
+    de_traves: dict[float, float] = {}
+    for k, face in faces:
+        t0, s0, t1, s1 = face.regiao.bounds
+        if not face.vaos:
+            continue
+        lugar = {v.q(k, 0.0, s)[0 if corre_em_x else 1]: 1000 * s for s in _sem_repetir((s0, *(s for x in face.vaos for s in x[2:4]), s1))}
+        cresce = lugar[max(lugar)] > lugar[min(lugar)]
+        mv.corrente(f, lugar, y0 - 22.0 * mm if corre_em_x else x1 + 22.0 * mm, not corre_em_x, oc=oc, medidas=lugar if cresce else {a: -b for a, b in lugar.items()}, para_dentro=True)
+        de_traves |= {round(v.q(k, t, 0.0)[1 if corre_em_x else 0], 4): 1000 * t for t in (t0, *(t for x in face.vaos for t in x[:2]), t1)}
+    if de_traves:
+        if na_chapa is not None and de_traves[max(de_traves)] < de_traves[min(de_traves)]:
+            de_traves = {a: -b for a, b in de_traves.items()}
+        mv.corrente(f, _sem_repetir(de_traves), x1 + mais if corre_em_x else y0 - mais, corre_em_x, oc=oc, medidas=de_traves if na_chapa is not None else None)
+
+
+def _sem_repetir(xs) -> list[float]:
+    saida: list[float] = []
+    for x in sorted(xs):
+        if not saida or x - saida[-1] > 1e-3:
+            saida.append(x)
+    return saida
 
 
 def series(d: DaMacro, k: int) -> list[list]:
@@ -542,12 +594,13 @@ def _int(m: float) -> str:
     return f"{1000 * m:.0f}"
 
 
-def _linhas_das_chapas(d: DaMacro, chapas) -> tuple[list, float]:
+def _linhas_das_chapas(d: DaMacro, chapas, translucidas: bool = False) -> tuple[list, float]:
+    chapas = [c for c in chapas if c.translucida == translucidas]
     quantas, linhas, total = Counter(d.marcas[c] for c in chapas), [], 0.0
     for comprimento, largura, corte, xs in fc.grupos(d.p):
         n = quantas[d.marcas[xs[0]]]
         if n:
-            massa = n * sum(c.area for c in xs) / len(xs) * d.p.variante.peso
+            massa = n * sum(c.area for c in xs) / len(xs) * d.p.da_chapa(xs[0]).peso
             total += massa
             linhas.append([d.marcas[xs[0]], str(n), _int(largura), _int(comprimento), corte, _dec(massa, 1)])
     return linhas, total
@@ -557,7 +610,10 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     d, mm = v.d, f.mm
     linhas, total = _linhas_das_chapas(d, chapas)
     _d, y = tabela(f, x0, y, f"{'PAINÉIS' if d.p.produto.linha not in (pr.TELHA, pr.TERMICA) else 'TELHAS'} - {mt.caixa_alta(d)}", COLUNAS, linhas,
-                   f"TOTAL {len(chapas)} CHAPAS, {_dec(total, 1)} kg")
+                   f"TOTAL {len(chapas) - sum(c.translucida for c in chapas)} CHAPAS, {_dec(total, 1)} kg")
+    if n := sum(c.translucida for c in chapas):
+        linhas, total = _linhas_das_chapas(d, chapas, True)
+        _d, y = tabela(f, x0, y - 9.0 * mm, f"TELHAS TRANSLÚCIDAS (HACHURADAS) - PRFV {d.p.prfv.nome}", COLUNAS, linhas, f"TOTAL {n} CHAPAS, {_dec(total, 1)} kg")
     dela = [(x, marca) for x, marca in d.arremates if x.face in v.faces]
     linhas, com_calha = [], any(x.tipo in ar.DA_CALHA for x, _m in dela)
     for marca, xs in groupby(sorted(dela, key=lambda i: int(i[1].rpartition("-A")[2])), key=lambda i: i[1]):
@@ -575,6 +631,8 @@ def _quadros(f: _Folha, v: Vista, chapas, tabela, x0: float, y: float) -> None:
     if not d.p.produto.em_placas and _fiadas(d, v.faces) > 1:
         linhas.append(["Recobrimento na emenda", f"{_mm(1000 * d.valores['recobrimento'])} mm"])
     linhas.append(["Peso do produto", f"{_dec(d.p.variante.peso)} kg/m²"])
+    if n:
+        linhas.append(["Telha translúcida", f"{_dec(100 * sum(c.area for c in chapas if c.translucida) / sum(c.area for c in chapas), 0)} % da área"])
     _d, y = tabela(f, x0, y - 9.0 * mm, "RESUMO", (("ITEM", 52), ("VALOR", 30)), linhas)
     escrever_notas(f, _notas(v), x0, y - 8.0 * mm)
 
@@ -589,6 +647,8 @@ def _notas(v: Vista) -> list[str]:
     return ["Conferir na obra os apoios e os vãos antes de cortar as chapas.",
             "Largura das chapas: a útil. O recobrimento lateral é o do fabricante." if not d.p.produto.em_placas else "Medidas das placas de eixo a eixo das juntas; descontar a folga do fabricante.",
             *(["Medidas ao longo das telhas na inclinação da água, não em planta."] if not v.em_pe and (d.macro.tipo == cj.COBRIR or any(abs(d.p.faces[k].t[2]) > 1e-6 for k in v.faces)) else []),
+            *(["Telha translúcida: não pisar nela, trabalhar sobre passarela apoiada nas terças; furo 2 mm maior que o parafuso e a 5 cm ou mais da borda."]
+              if any(c.translucida for c in d.p.chapas if c.face in v.faces) else []),
             *([f"As chapas recortadas estão no desenho {RECORTADAS} - {d.nome}."] if recortadas else []),
             *(["Os cortes marcados estão nos detalhes do telhamento."] if any(x.face in v.faces for x in d.cortes) else []),
             *([d.p.faces[k].calha.nota() for k in v.faces if d.p.faces[k].calha][:1]),
@@ -736,6 +796,11 @@ def _do_telhado(d: DaMacro, k: int, face) -> list[Corte]:
         ao_longo("CUMEEIRA", s_alto, 0.40, 1.0, ((-480.0, 480.0), (-330.0, 120.0)), [(ap[-1], s_alto, 0.0, -1.0)] if s_alto - ap[-1] > 0.03 else ())
     elif any(b[0] == ar.ALTO for b in face.bordas):
         ao_longo("TOPO DA ÁGUA", s_alto, 0.40, 1.0, ((-480.0, 200.0), (-330.0, 200.0)), [(ap[-1], s_alto, alto, 1.0)] if s_alto - ap[-1] > 0.03 else ())
+    if face.vaos and d.valores["rufo"]:                      # AS.9d: a gola, embaixo e em cima do vão
+        x0, x1, z0, z1, _no_pe = face.vaos[0]
+        meia = (-340.0, 220.0), (-300.0, 60.0 + 1000 * d.p.produto.altura + 1000 * d.valores["rufo"])
+        ao_longo("ABERTURA, LADO DE BAIXO", z0, min(0.30, z0 - s_baixo), 1.0, meia, (), x0 + 0.2 * (x1 - x0))
+        ao_longo("ABERTURA, LADO DE CIMA", z1, min(0.30, s_alto - z1), -1.0, meia, (), x0 + 0.8 * (x1 - x0))
     if (e := _emenda(d, k)) is not None:
         ao_longo("EMENDA DAS TELHAS", sum(e) / 2, 0.40, 1.0, ((-300.0, 300.0), (-260.0, 120.0)), [(*e, alto, 1.0), *_ao_apoio(ap, e, alto)])
     if baixo is not None and ap:                             # de través, rente à terça

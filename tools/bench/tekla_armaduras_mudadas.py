@@ -3,8 +3,9 @@
     python tools/bench/tekla_armaduras_mudadas.py
 
 Envia o edifício-exemplo com as armaduras de quatro detalhes (apaga do modelo as peças de rodadas anteriores do Estructo), muda-as com
-`tekla_mudar_armadura.ps1` e confere. Não salva o modelo.
+`tekla_mudar_armadura.cs` e confere. Não salva o modelo.
 """
+import os
 import subprocess
 import sys
 import time
@@ -39,9 +40,13 @@ def enviar(e, catalogo, substituir=False, apagar=False):
 
 
 def mudar(*argumentos):
-    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RAIZ / "tools/bench/tekla_mudar_armadura.ps1"),
-                        *argumentos], check=False, capture_output=True, text=True, timeout=300)
-    print("mudar", argumentos, r.stdout.strip(), r.stderr.strip()[:300])
+    """Muda no Tekla e para a rodada se não conseguiu: um canal travado só volta reabrindo o Tekla."""
+    pasta = ponte.pasta_do_tekla()
+    r = subprocess.run([str(ponte.programa(pasta, Path(__file__).with_name("tekla_mudar_armadura.cs"))), *argumentos], check=False, capture_output=True,
+                       encoding="utf-8", errors="replace", timeout=60, env={**os.environ, "ESTRUCTO_TEKLA_BIN": str(pasta)})
+    print("mudar", argumentos, r.stdout.strip(), r.stderr.strip()[:1500], flush=True)
+    if r.returncode:
+        sys.exit("a mudança não foi feita no Tekla; a rodada parou aqui")
 
 
 def trazer(e, catalogo):
@@ -66,10 +71,10 @@ def main():
     ca50 = next(b["aco"] for b in catalogo["barras"] if "50" in b["aco"])
     enviar(e, catalogo, substituir=True, apagar=True)
     trazer(e, catalogo)                                            # esperado: nada mudou nas armaduras
-    mudar("-Peca", "S3", "-Posicao", "N1", "-Bitola", nome["16"])
-    mudar("-Peca", "S3", "-Posicao", "N2", "-Passo", "200")
-    mudar("-Peca", "B3", "-Posicao", "N2", "-Apagar")
-    mudar("-Peca", "P12", "-Posicao", "N2", "-Bitola", nome["6.3"], "-Aco", ca50)
+    mudar("S3", "N1", f"bitola={nome['16']}")
+    mudar("S3", "N2", "passo=200")
+    mudar("B3", "N2", "apagar")
+    mudar("P12", "N2", f"bitola={nome['6.3']}", f"aco={ca50}")
     enviar(e, catalogo)                                            # as mudadas ficam como estão lá, com o aviso
     trazer(e, catalogo)                                            # S3 N1 e N2 e P12 N2 vêm; B3 N2 é listada
     for d in e.documentos:

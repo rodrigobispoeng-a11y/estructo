@@ -79,6 +79,11 @@ comprimento médios. Sem mudança nesses valores, nada precisa ser comparado.
 `estructo/tekla/receber_armaduras.py` liga cada barra à posição do detalhe de onde saiu e a muda no desenho (D-3650). O que veio fica em
 `DocumentoDesenho.armadura_tekla`, que o 3D do detalhe usa enquanto a posição não for editada.
 
+## Roteiros que mudam o modelo
+
+Escreva em C#, compilado por `ponte_windows.programa(pasta, fonte)`. No PowerShell, o bloco de script do `AssemblyResolve` é chamado numa thread do Tekla
+sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12/2026, com `tekla_mudar_armadura`).
+
 ## Conferência
 
 TK.4: `tools/bench/tekla_armaduras.py` envia o edifício-exemplo com 5.377 barras em 754 grupos e 357 peças em 27 s, sem nenhuma recusada nem fora do lugar. O

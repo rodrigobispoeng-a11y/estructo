@@ -3204,6 +3204,9 @@ def do_documento(doc, realista: bool = True, inicio: float | None = None, pilar:
                 serve = dentro_da_nervura(doc.aplicacao["modelo_3d"])
             c.barras = rl.realista(c.barras, local=pb, livrar=pb, contatos=c.contatos if pb else (),
                                      so_livres=c.origem in ("viga_peca", "painel_pi") or tipo == "pilar_lance", serve=serve)
+        elif realista and tipo == "consolo":                    # como na calculadora de consolo (PRE.12)
+            from estructo.colisao import realista as rl
+            c.barras = rl.da_peca(c.barras, c.hospedeiros, c.contatos)
         return c
     barras = cn.barras_do_documento(doc)
     return Colocacao(barras, [], {b.id: (b.id,) for b in barras})

@@ -44,6 +44,18 @@ def test_o_par_oposto_sai_inteiro_e_simetrico(docs):
     assert len(c.hospedeiros) == 3
 
 
+@pytest.mark.parametrize("nome", ("C1=C4", "C2=C3"))
+def test_estribos_com_ganchos_como_na_calculadora(docs, nome):
+    """Só o estribo sem canto livre para o gancho fica fechado (o do meio dos opostos); abrir não cria cruzamento nem falta de cobrimento."""
+    doc = docs[1][nome]
+    antes, c = co.do_documento(doc, realista=False), co.do_documento(doc)
+    fechados = [b for b in antes.barras if b.fechada]
+    assert fechados and len([b for b in c.barras if b.fechada]) <= (0 if nome == "C1=C4" else len(fechados) // 3)
+    assert [b.marca for b in c.barras] == [b.marca for b in antes.barras]
+    itens = [i[0] if isinstance(i, tuple) else i.ocorrencia for i in pr.SessaoColisao(list(c.barras), list(c.hospedeiros), tuple(c.contatos)).itens]
+    assert not [i.mensagem for i in itens if i.severidade != "leve"]
+
+
 def test_o_ifc_segue_com_as_barras_do_pilar(docs):
     """A armadura do consolo vai com a do pilar (PRE.13f): o detalhe dele não a repete, também quando é de um consolo só."""
     e, por_nome = copy.deepcopy(docs[0]), copy.deepcopy(docs[1])

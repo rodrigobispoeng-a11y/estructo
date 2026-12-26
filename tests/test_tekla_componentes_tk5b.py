@@ -242,9 +242,9 @@ def test_chapa_simples_inclinada_entre_as_mesas(g):
     """Na viga inclinada a folga não se mede: o parafuso a menos de 122 mm da alma do pilar diz que a viga está entre as mesas dele."""
     from estructo.modelo import barras_metalicas as bm
     g.e.barras_metalicas.append(b := bm.BarraMetalica("I1", inicio=(6.0, 0.0, 1.0), fim=(9.0, 0.0, 2.0), perfil="W 310 × 38,7", funcao="Viga"))
-    [x] = fazer(g, lgm.SIMPLES, b, g.p2, entre_mesas=True, linhas=2, passos="80")
+    [x] = fazer(g, lgm.SIMPLES, b, g.p2, dentro=True, linhas=2, passos="80")
     novo, avisos = importar(g.e, x)
-    confere(novo, x, entre_mesas=True, linhas=2, folga=10.0)
+    confere(novo, x, dentro=True, linhas=2, folga=10.0)
     assert any("a folga da viga não se mediu" in a for a in avisos)
 
 

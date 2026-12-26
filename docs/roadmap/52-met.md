@@ -160,3 +160,4 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.6b Piso metálico: nervuras de barra chata ou de cantoneira soldadas embaixo da chapa xadrez, com a seção e o espaçamento sugeridos até o vão
   atender, no 3D, na lista, no peso e na prancha da peça com a solda (D-3665 a D-3667)
 - [ ] AS.6c Piso metálico: guarda-corpo por cima do piso, abertura poligonal e barra de borda na grade recortada.
+- [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual

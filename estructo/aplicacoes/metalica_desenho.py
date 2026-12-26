@@ -121,6 +121,12 @@ class Escolha:
 def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: dict | None = None) -> tuple[list[dd.DocumentoDesenho], list[str]]:
     """(os desenhos da estrutura metálica, na ordem das folhas, avisos). `escolha` None: a estrutura inteira, com as vistas marcadas para
     emitir. `limites`: {conjunto de peças: espaços livres, em mm, da folha escolhida} (`folhas_metalicas.limites`)."""
+    from estructo.geometria import pecas_de_aco as pa
+    with pa.lendo(edificio):                         # MT.1: as chapas, os furos e as pegas lidos uma vez para todos os desenhos
+        return _documentos(edificio, criterios, escolha, limites)
+
+
+def _documentos(edificio, criterios, escolha, limites) -> tuple[list[dd.DocumentoDesenho], list[str]]:
     f = fb.fabricacao(edificio, criterios)
     obra = montar(edificio, criterios, f)
     if obra is None:

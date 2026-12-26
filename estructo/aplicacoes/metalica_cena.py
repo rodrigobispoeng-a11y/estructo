@@ -84,7 +84,7 @@ class Parafuso:
 
     @property
     def mm(self) -> float:
-        return polegadas(self.comprimento)
+        return float(self.comprimento[:-3]) if self.comprimento.endswith(" mm") else polegadas(self.comprimento)       # o chumbador vem em mm
 
     @property
     def meio(self) -> np.ndarray:

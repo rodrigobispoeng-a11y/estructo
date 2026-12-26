@@ -319,9 +319,12 @@ def conjuntos(edificio) -> list[ConjuntoSoldado]:
     grupos: dict[str, list[str]] = {}
     for i in dict.fromkeys(i for _s, ids in soldas for i in ids):
         grupos.setdefault(achar(i), []).append(i)
+    das_raizes: dict[str, list] = {}
+    for s, ids in soldas:
+        das_raizes.setdefault(achar(ids[0]), []).append((s, ids))
     saida = []
     for ids in grupos.values():
-        minhas = [(s, js) for s, js in soldas if js[0] in ids]
+        minhas = das_raizes[achar(ids[0])]
         secundarias = {j for s, _js in minhas for j in s.secundarias}
         cabecas = [i for i in ids if any(s.principal == i for s, _js in minhas) and i not in secundarias] or ids
         principal = cabecas[0] if len(cabecas) == 1 else max(cabecas, key=lambda i: (massa(edificio, *todas[i]), -ids.index(i)))

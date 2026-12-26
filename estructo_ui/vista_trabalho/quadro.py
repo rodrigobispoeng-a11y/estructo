@@ -6,13 +6,16 @@ Mouse: esquerdo escolhe ou marca o ponto, botão do meio arrasta, a roda aproxim
 from __future__ import annotations
 
 import math
+from itertools import groupby
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPolygonF
+import numpy as np
+from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap, QPolygonF, QTransform
 from PySide6.QtWidgets import QWidget
 
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.aplicacoes.lancar_pecas import medidas
+from estructo.geometria.guardados import Guardados
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
 
@@ -26,6 +29,7 @@ DE_PECAS = (CHAPA, CONTORNO, PARAFUSOS)                       # as que capturam 
 PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1}      # a do contorno acaba quando ele fecha
 ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO)
 PASSO_ORTO = math.radians(45.0)
+_FORMAS = Guardados(1 << 14)                                  # MT.1: o contorno e as arestas de cada peça, prontos para o Qt
 
 
 def _caneta(cor, largura: float = 1.0, estilo=Qt.PenStyle.SolidLine) -> QPen:
@@ -34,22 +38,91 @@ def _caneta(cor, largura: float = 1.0, estilo=Qt.PenStyle.SolidLine) -> QPen:
     return p
 
 
+def pintor(tela: QWidget, onde, tipo=QPainter) -> QPainter:
+    p = tipo(onde)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    fonte = QFont(tela.font())
+    fonte.setPixelSize(12)
+    p.setFont(fonte)
+    return p
+
+
+def fundo_em_imagem(tela: QWidget, pintar, tipo=QPainter) -> QPixmap:
+    """O que não acompanha o cursor, pintado uma vez por `pintar(p)` (MT.1)."""
+    razao = tela.devicePixelRatioF()
+    imagem = QPixmap(tela.size() * razao)
+    imagem.setDevicePixelRatio(razao)
+    imagem.fill(QColor(CORES.fundo_vista))
+    p = pintor(tela, imagem, tipo)
+    pintar(p)
+    p.end()
+    return imagem
+
+
+def cores_do_tema() -> tuple:
+    return tuple(getattr(CORES, c) for c in ("fundo_vista", "texto", "texto_secundario", "borda", "borda_forte", "petroleo", "ambar", "vermelho",
+                                             "selecao_vista"))
+
+
 class Ocupados:
     """Os lugares da tela que já têm texto, em quadrados de `LADO` px."""
     LADO = 6
+    ANTES, DEPOIS = 1000, 9000                                 # colunas fora da tela em que tudo o que está longe cai junto
 
-    def __init__(self):
-        self._quadros: set[tuple[int, int]] = set()
+    def __init__(self) -> None:
+        self._linhas: dict[int, int] = {}                      # linha → colunas ocupadas, um bit cada (MT.1)
 
-    def _de(self, r: QRectF):
-        (x0, x1), (y0, y1) = ((int(u // self.LADO), int(v // self.LADO)) for u, v in ((r.left(), r.right()), (r.top(), r.bottom())))
-        return ((x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1))
+    @classmethod
+    def _de(cls, r: QRectF) -> tuple[range, int]:
+        x0, x1 = (min(max(int(v // cls.LADO), -cls.ANTES), cls.DEPOIS) + cls.ANTES for v in (r.left(), r.right()))
+        return range(int(r.top() // cls.LADO), int(r.bottom() // cls.LADO) + 1), ((1 << (x1 - x0 + 1)) - 1) << x0
+
+    def copia(self) -> "Ocupados":
+        nova = Ocupados()
+        nova._linhas = dict(self._linhas)
+        return nova
 
     def append(self, r: QRectF) -> None:
-        self._quadros.update(self._de(r))
+        linhas, colunas = self._de(r)
+        for y in linhas:
+            self._linhas[y] = self._linhas.get(y, 0) | colunas
+
+    def quadrados(self, meios: np.ndarray, d: float) -> None:
+        """O mesmo que um `append` do quadrado de meio lado `d` em volta de cada ponto (n × 2)."""
+        if not len(meios):
+            return
+        lo, hi = ((v // self.LADO).clip(-1e6, 1e6).astype(int) for v in (meios - d, meios + d))
+        lo[:, 0], hi[:, 0] = (v[:, 0].clip(-self.ANTES, self.DEPOIS) + self.ANTES for v in (lo, hi))
+        linhas = self._linhas
+        for x0, y0, x1, y1 in {*map(tuple, np.concatenate([lo, hi], axis=1).tolist())}:
+            colunas = ((1 << (x1 - x0 + 1)) - 1) << x0
+            for y in range(y0, y1 + 1):
+                linhas[y] = linhas.get(y, 0) | colunas
 
     def toca(self, r: QRectF) -> bool:
-        return any(q in self._quadros for q in self._de(r))
+        linhas, colunas = self._de(r)
+        return any(self._linhas.get(y, 0) & colunas for y in linhas)
+
+    @classmethod
+    def lugar(cls, rs) -> tuple[tuple[int, int], ...]:
+        """As linhas e as colunas dos retângulos juntos, para `cabe` e `ocupar`."""
+        linhas: dict[int, int] = {}
+        for r in rs:
+            ys, colunas = cls._de(r)
+            for y in ys:
+                linhas[y] = linhas.get(y, 0) | colunas
+        return tuple(linhas.items())
+
+    def cabe(self, lugar) -> bool:
+        linhas = self._linhas
+        for y, colunas in lugar:
+            if linhas.get(y, 0) & colunas:
+                return False
+        return True
+
+    def ocupar(self, lugar) -> None:
+        for y, colunas in lugar:
+            self._linhas[y] = self._linhas.get(y, 0) | colunas
 
     @staticmethod
     def girado(meio: QPointF, ang: float, largura: float, altura: float) -> list[QRectF]:
@@ -59,7 +132,33 @@ class Ocupados:
         return [QRectF(meio.x() + s * ux - altura / 2, meio.y() + s * uy - altura / 2, altura, altura) for s in passos]
 
 
-class QuadroVista(QWidget):
+class DepoisDoQuadro:
+    """MT.1: no clique, o quadro com a peça realçada sai antes do resto (a árvore, o painel e as outras telas)."""
+    no_clique = False                            # dentro de um evento do mouse
+    _depois = ()
+
+    def clicando(self, emitir, *args) -> None:
+        self.no_clique = True
+        try:
+            emitir(*args)
+        finally:
+            self.no_clique = False
+
+    def depois_de_pintar(self, fazer) -> None:
+        self._depois = (*self._depois, fazer)
+        self.update()
+
+    def _pintado(self) -> None:
+        if self._depois:
+            QTimer.singleShot(0, self, self._fazer_o_resto)
+
+    def _fazer_o_resto(self) -> None:
+        depois, self._depois = self._depois, ()
+        for fazer in depois:
+            fazer()
+
+
+class QuadroVista(QWidget, DepoisDoQuadro):
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça, com nenhum ponto marcado: id e lugar na tela
     pecaClicada = Signal(str, bool)              # id ("" no vazio), somando à seleção
     pontosMarcados = Signal(str, object)         # ferramenta e os pontos do edifício (x, y, cota)
@@ -87,10 +186,12 @@ class QuadroVista(QWidget):
         self._cursor: tuple[float, float] | None = None
         self._centro, self._escala, self._ajustar = (0.0, 0.0), 40.0, True
         self._arrasto = None
+        self._fundo, self._estado_pintado, self._versao = None, None, 0
 
     # --- conteúdo -------------------------------------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
         self.conteudo, self.captura = conteudo, None
+        self._versao += 1
         self._ajustar = self._ajustar or enquadrar
         self.update()
 
@@ -149,7 +250,7 @@ class QuadroVista(QWidget):
             self.apontar(ev.position(), ev.modifiers())
             if self.ferramenta in ESCOLHEM:
                 peca = av.peca_no_ponto(self.conteudo, self._cursor, ESCOLHA_PX / self._escala)
-                self.pecaClicada.emit(peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
+                self.clicando(self.pecaClicada.emit, peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
             else:
                 self.marcar(self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor))
 
@@ -240,18 +341,25 @@ class QuadroVista(QWidget):
     # --- desenho --------------------------------------------------------------------------------------------------
     def paintEvent(self, _ev) -> None:  # noqa: N802
         self._ajuste()
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor(CORES.fundo_vista))
-        fonte = QFont(self.font())
-        fonte.setPixelSize(12)
-        p.setFont(fonte)
-        self._referencias(p)
-        self._pecas(p)
+        estado = self._estado_do_fundo()
+        if estado != self._estado_pintado:                         # MT.1: o cursor andando só repinta o que está na mão
+            self._fundo, self._estado_pintado = fundo_em_imagem(self, self._pintar_fundo, QPainter), estado
+        p = pintor(self, self, QPainter)
+        p.drawPixmap(0, 0, self._fundo)
         self._previa(p)
         self._traco(p)
         self._eixos_da_vista(p)
         p.end()
+        self._pintado()
+
+    def _estado_do_fundo(self) -> tuple:
+        """Tudo o que muda o desenho das referências e das peças."""
+        return (self.size().toTuple(), self.devicePixelRatioF(), self.font().key(), cores_do_tema(), self._versao, self._centro, self._escala,
+                self.selecao, self.em_conjunto, self.mostrar_rotulos, self.mostrar_fora, self.cores, frozenset(self.sem_nome))
+
+    def _pintar_fundo(self, p) -> None:
+        self._referencias(p)
+        self._pecas(p)
 
     def _referencias(self, p) -> None:
         r = QRectF(self.rect())
@@ -297,12 +405,23 @@ class QuadroVista(QWidget):
             a, b = min(dentro, key=lambda q: q[1]), max(dentro, key=lambda q: q[1])
         return (self.na_tela(a), self.na_tela(b)) if math.dist(a, b) > folga * 10 else None
 
+    def _do_plano_para_a_tela(self) -> QTransform:
+        """`na_tela` como transformação: o Qt leva as formas prontas, sem uma conta por ponto aqui. As canetas são cosméticas."""
+        k = self._escala
+        return QTransform(k, 0.0, 0.0, -k, self.width() / 2 - k * self._centro[0], self.height() / 2 + k * self._centro[1])
+
+    @staticmethod
+    def _formas(x) -> tuple[QPolygonF, list[QLineF]]:
+        return _FORMAS((id(x.contorno), id(x.arestas)), lambda: (QPolygonF([QPointF(*q) for q in x.contorno]), [QLineF(*a, *b) for a, b in x.arestas]),
+                       (x.contorno, x.arestas))
+
     def _pecas(self, p) -> None:
+        do_widget = p.transform()
+        no_plano = self._do_plano_para_a_tela() * do_widget
+        p.setTransform(no_plano)
         if self.mostrar_fora:
             p.setPen(_caneta(CORES.borda, 1.0))
-            for x in self.conteudo.pecas:
-                if x.situacao == "fora":
-                    p.drawLine(self.na_tela(x.a), self.na_tela(x.b))
+            p.drawLines([QLineF(*x.a, *x.b) for x in self.conteudo.pecas if x.situacao == "fora"])
         nomes = []
         for x in sorted(self.conteudo.pecas, key=lambda x: (x.peca.tipo in av.DETALHES, x.peca.id in self.selecao, x.situacao == "cruza")):
             if x.situacao == "fora":
@@ -315,22 +434,25 @@ class QuadroVista(QWidget):
                 fundo.setAlpha(70 if escolhida else 38)
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QBrush(fundo))
-                p.drawPolygon(QPolygonF([self.na_tela(q) for q in x.contorno]))
+                p.drawPolygon(self._formas(x)[0])
                 p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(_caneta(cor, 1.8 if escolhida else 1.0))
-            for a, b in x.arestas:
-                p.drawLine(self.na_tela(a), self.na_tela(b))
+            if x.arestas:
+                p.drawLines(self._formas(x)[1])
             if x.peca.tipo in av.DETALHES:                 # MET.25: sem linha de cálculo; o nome só do que está escolhido
                 if x.peca.id in self.selecao:
                     nomes.append((x, cor))
             elif x.situacao == "no plano":
                 p.setPen(_caneta(cor, 1.2, Qt.PenStyle.DashLine))
-                p.drawLine(self.na_tela(x.a), self.na_tela(x.b))
+                p.drawLine(QPointF(*x.a), QPointF(*x.b))
                 nomes.append((x, cor))
             elif not x.arestas:                            # corta o plano em diagonal: só a marca
                 c = self.na_tela(x.a)
+                p.setTransform(do_widget)
                 for d in (4.0, -4.0):
                     p.drawLine(QPointF(c.x() - 4, c.y() - d), QPointF(c.x() + 4, c.y() + d))
+                p.setTransform(no_plano)
+        p.setTransform(do_widget)
         self._ocupados = Ocupados()
         for x, cor in sorted(nomes if self.mostrar_rotulos else (), key=lambda n: n[0].peca.id not in self.selecao):
             if x.peca.id not in self.sem_nome or self.selecao == {x.peca.id}:
@@ -476,17 +598,22 @@ class PosicaoNoEdificio(QWidget):
         self.pecas, self.vista = pecas, vista
         self.update()
 
-    def _projetar(self, p) -> tuple[float, float]:
-        cg, sg, ca, sa = math.cos(self._giro), math.sin(self._giro), math.cos(self._altura), math.sin(self._altura)
-        fundo = cg * p[0] + sg * p[1]                     # para longe de quem olha
-        return sg * p[0] - cg * p[1], -(p[2] * ca + fundo * sa)
-
     def _transformacao(self):
-        cantos = [self._projetar(q) for x in self.pecas for q in (x.a, x.b)] or [(0.0, 0.0), (1.0, 1.0)]
+        cg, sg, ca, sa = math.cos(self._giro), math.sin(self._giro), math.cos(self._altura), math.sin(self._altura)
+
+        def projetar(p) -> tuple[float, float]:
+            fundo = cg * p[0] + sg * p[1]                 # para longe de quem olha
+            return sg * p[0] - cg * p[1], -(p[2] * ca + fundo * sa)
+        cantos = [projetar(q) for x in self.pecas for q in (x.a, x.b)] or [(0.0, 0.0), (1.0, 1.0)]
         xs, ys = zip(*cantos)
         k = min((self.width() - 44) / max(max(xs) - min(xs), 1e-3), (self.height() - 44) / max(max(ys) - min(ys), 1e-3))
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
-        return lambda p: (lambda q: QPointF(self.width() / 2 + (q[0] - cx) * k, self.height() / 2 + (q[1] - cy) * k))(self._projetar(p))
+        meio_x, meio_y = self.width() / 2, self.height() / 2
+
+        def na_tela(p) -> QPointF:
+            x, y = projetar(p)
+            return QPointF(meio_x + (x - cx) * k, meio_y + (y - cy) * k)
+        return na_tela
 
     def nos(self) -> list:
         return list(dict.fromkeys(tuple(round(c, 4) for c in q) for x in self.pecas for q in (x.a, x.b)))
@@ -504,9 +631,9 @@ class PosicaoNoEdificio(QWidget):
                 p.setBrush(cor)
                 p.setPen(_caneta(CORES.petroleo, 1.4))
                 p.drawPolygon(QPolygonF([t(q) for q in cantos]))
-        for x in self.pecas:
-            p.setPen(_caneta(CORES.petroleo if x.tipo == "Barra" else CORES.texto_secundario, 1.2))
-            p.drawLine(t(x.a), t(x.b))
+        for barra, xs in groupby(self.pecas, key=lambda x: x.tipo == "Barra"):
+            p.setPen(_caneta(CORES.petroleo if barra else CORES.texto_secundario, 1.2))
+            p.drawLines([QLineF(t(x.a), t(x.b)) for x in xs])
         p.setPen(_caneta(CORES.ambar, 1.2))
         for a, b in self.previa:
             p.drawLine(t(a), t(b))

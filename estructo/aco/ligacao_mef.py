@@ -10,6 +10,9 @@ flambagem das chapas, D-3231.
 from __future__ import annotations
 
 import math
+import os
+import threading
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -25,6 +28,7 @@ from estructo.mef import malha as mm
 from estructo.mef import modelo as mo
 from estructo.mef import nao_linear as nl
 from estructo.mef import plasticidade as pl
+from estructo.processos_trabalho import um_fio_de_algebra
 
 Z = np.array([0.0, 0.0, 1.0])
 PERFIL, CHAPA = "Perfil", "Chapa"
@@ -33,6 +37,7 @@ PASSO_SOLDA = 0.010                                         # m, entre os ligado
 RIGIDEZ_SOLDA = 0.7                                         # do cordão, por metro, ÷ E; hipótese (D-3052)
 FLAMBAGEM = "Flambagem da chapa, fator crítico"
 SONDAS = (0.2, 0.5, 0.75)                                   # parcelas da carga em que se lê o giro da ligação
+JUNTAS = 4                                                  # análises ao mesmo tempo, com um processador livre para a tela
 FORCA_MINIMA = 45.0                                          # kN, NBR 8800, 6.1.5.2
 FATOR_MINIMO, FATOR_FOLGADO = 3.0, 15.0                     # D-3231: abaixo do primeiro reprova, e entre os dois avisa
 
@@ -611,6 +616,37 @@ def malhar(g: Ligacao) -> tuple[mo.Modelo, dict[str, list[int]], mm.MalhaGerada,
     return m, areas, malha, peca
 
 
+class _Juntas(ThreadPoolExecutor):
+    """MT.1: as análises de uma ligação, uma por caso e a da rigidez, não dependem umas das outras e correm juntas. O acompanhamento segue a
+    ordem dos casos: mostra o primeiro que falta, e o que acabou antes da vez dele sai inteiro quando ela chega. Quando uma falha ou o
+    acompanhamento cancela, as outras param no passo seguinte da carga."""
+
+    def __init__(self, casos: list[str], avanco) -> None:
+        super().__init__(max(1, min(2 * len(casos), JUNTAS, (os.cpu_count() or 2) - 1)))
+        self.avanco, self.partes, self.faltam, self.trava, self.fim = avanco, dict.fromkeys(casos, 0.0), list(casos), threading.Lock(), False
+
+    def aviso(self, caso: str):
+        def avisar(parte: float) -> None:
+            with self.trava:
+                if self.fim:
+                    raise CancelledError
+                self.partes[caso] = max(parte, self.partes[caso])
+                while self.faltam:
+                    c = self.faltam[0]
+                    if self.avanco:
+                        self.avanco(c, self.partes[c])
+                    if self.partes[c] < 1.0:
+                        break
+                    del self.faltam[0]
+        avisar.outra = lambda _parte: avisar(0.0)
+        return avisar
+
+    def __exit__(self, tipo, *resto):
+        self.fim = tipo is not None
+        self.shutdown(cancel_futures=self.fim)
+        return False
+
+
 def calcular(g: Ligacao, avanco=None, rigidez: bool = True) -> Resultado:
     """Todos os casos. `avanco(caso, parte)` acompanha a carga. Sem `rigidez`, fica de fora a análise à parte dela, que nenhuma conferência usa."""
     if g.base is None and not any(x.preso for x in g.extremos):
@@ -618,30 +654,40 @@ def calcular(g: Ligacao, avanco=None, rigidez: bool = True) -> Resultado:
     m, areas, malha, peca = malhar(g)
     try:
         acos = {p.aco.nome: pl.AcoPlastico(p.aco.fy / GAMA_A1, g.e / 1000) for p in g.pecas}
-        casos = []
+        L0, mapa = _ligar(g, malha, areas)
 
         def levar(esforcos: list[tuple[Extremo, np.ndarray]], **k) -> tuple:
             f = sum((_cargas(g, malha, areas, x, e) for x, e in esforcos), np.zeros(6 * len(malha.nos)))
-            L, mapa = _ligar(g, malha, areas)
-            return nl.calcular(m, "Q", acos, g.limite, malha=malha, ligadores=L, forcas=f, precisao=0.01, **k), L, mapa
-        for caso in g.casos:
+            L = L0.sem_carga()
+            return nl.calcular(m, "Q", acos, g.limite, malha=malha, ligadores=L, forcas=f, precisao=0.01, **k), L
+
+        def analisar(caso: str, aviso) -> tuple:
             carga = [(x, np.asarray(x.esforcos[caso], float)) for x in g.extremos if not x.preso and any(x.esforcos.get(caso, ()))]
             if not carga:
                 raise LigacaoInvalida(f"o caso «{caso}» não tem esforços")
             # a rigidez é ao momento: com cortante no caso, mede-se numa análise à parte, sem ele (D-3230)
             com_momento, com_cortante = (any(e[i:j].any() for _, e in carga) for i, j in ((4, 6), (1, 3)))
-            r, L, mapa = levar(carga, modos=g.flambagem, sondas=SONDAS,
-                               flambar=np.flatnonzero(np.any([_nos_do_corte(malha, x) for x in g.extremos], axis=0)),
-                               avanco=(lambda p, c=caso: avanco(c, p)) if avanco else None)
             puro = [(x, e * [1, 0, 0, 1, 1, 1]) for x, e in carga]
-            trajeto = (levar(puro, sondas=SONDAS)[0].trajeto if com_cortante else r.trajeto) if com_momento and rigidez else []
-            vm, eps = _nos_elementos(g, r)
-            casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
-                                       r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,
-                                       _forcas_da_base(g, malha, L.forca, mapa) if g.base else None,
-                                       _rigidezes(g, malha, puro, trajeto),
-                                       [ModoFlambagem(a, _peca_que_flamba(g, malha, peca, v), v) for a, v in r.flambagem],
-                                       [_etapa_da_carga(g, malha, mapa, e) for e in r.trajeto]))
+            a_parte = com_cortante and com_momento and rigidez
+            sem_cortante = juntas.submit(levar, puro, sondas=SONDAS, avanco=aviso.outra) if a_parte else None
+            r, L = levar(carga, modos=g.flambagem, sondas=SONDAS,
+                         flambar=np.flatnonzero(np.any([_nos_do_corte(malha, x) for x in g.extremos], axis=0)), avanco=aviso)
+            aviso(1.0)                                               # também a que para antes da carga toda
+            return r, L, puro, sem_cortante, com_momento and rigidez
+
+        casos = []
+        with um_fio_de_algebra(), _Juntas(g.casos, avanco) as juntas:
+            feitos = [juntas.submit(analisar, c, juntas.aviso(c)) for c in g.casos]
+            for caso, feito in zip(g.casos, feitos):
+                r, L, puro, sem_cortante, le_giro = feito.result()
+                trajeto = sem_cortante.result()[0].trajeto if sem_cortante is not None else r.trajeto if le_giro else []
+                vm, eps = _nos_elementos(g, r)
+                casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
+                                           r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,
+                                           _forcas_da_base(g, malha, L.forca, mapa) if g.base else None,
+                                           _rigidezes(g, malha, puro, trajeto),
+                                           [ModoFlambagem(a, _peca_que_flamba(g, malha, peca, v), v) for a, v in r.flambagem],
+                                           [_etapa_da_carga(g, malha, mapa, e) for e in r.trajeto]))
     except mo.ModeloInvalido as erro:
         raise LigacaoInvalida(str(erro)) from erro
     return Resultado(g, malha.nos, malha.quads, peca, casos, _verificar(g, peca, casos))

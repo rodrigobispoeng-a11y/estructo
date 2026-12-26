@@ -9,11 +9,14 @@ import math
 from dataclasses import dataclass, field
 from functools import cached_property
 
+import numpy as np
+
 from estructo.geometria import poligonos as pg
-from estructo.geometria.pecas_de_aco import lendo
+from estructo.geometria.guardados import Guardados
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
+from estructo.modelo.consistencia_planta import memorizado
 from estructo.modelo.perfis_metalicos import linhas_do_lance
 from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar
 
@@ -27,6 +30,7 @@ AUTOMATICO, SO_BARRA = "Automático", "Barra"
 MODOS = (AUTOMATICO, SO_BARRA)
 CHAPA, PARAFUSOS = "Chapa", "Parafusos"                 # MET.25: peças de detalhe, sem linha de cálculo
 DETALHES = (CHAPA, PARAFUSOS)
+_LINHAS, _CORPOS, _AFASTADO = Guardados(1 << 14), Guardados(1 << 15), Guardados(1 << 15)          # MT.1: por sólido e por vista
 
 
 @dataclass(frozen=True)
@@ -135,12 +139,20 @@ def detalhes(edificio) -> list[Peca]:
 
 
 # --- a vista --------------------------------------------------------------------------------------------------------
-def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE, mostra=None) -> Conteudo:
-    """`mostra`: Peca → False na que está em layer oculto (IU.LM1) ou oculta com o conjunto dela (MET.26)."""
+def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: float = PROFUNDIDADE, mostra=None, solidos=None) -> Conteudo:
+    """`mostra`: Peca → False na que está em layer oculto (IU.LM1) ou oculta com o conjunto dela (MET.26). `solidos`: os `prontos` já lidos."""
+    with memorizado({}):                   # MT.1: os lances de cada pilar uma vez só
+        return _conteudo(edificio, vista, divisoes, profundidade, mostra, prontos(edificio) if solidos is None else solidos)
+
+
+def _conteudo(edificio, vista: VistaTrabalho, divisoes: int, profundidade: float, mostra, solidos: dict) -> Conteudo:
     c = Conteudo(vista, referencias=referencias(edificio, vista))
-    solidos = vigas_prontas(edificio)
-    for p in pecas(edificio) if mostra is None else filter(mostra, pecas(edificio)):
-        (xa, ya, da), (xb, yb, db) = vista.no_plano(p.a), vista.no_plano(p.b)
+    plano = repr((vista.origem, vista.u, vista.v))
+    vistas, corpos = [], []                                  # os argumentos de cada `NaVista` e os sólidos do que tem corpo na vista
+    todas = pecas(edificio) if mostra is None else list(filter(mostra, pecas(edificio)))
+    pontas = np.array([(p.a, p.b) for p in todas], float).reshape(-1, 3)
+    pontas = np.column_stack([_na_direcao(pontas, vista, e) for e in (vista.u, vista.v, vista.normal)]).tolist()
+    for p, (xa, ya, da), (xb, yb, db) in zip(todas, pontas[::2], pontas[1::2]):
         if abs(da) <= profundidade and abs(db) <= profundidade:
             situacao, a, b = "no plano", (xa, ya), (xb, yb)
             if math.dist(a, b) <= TOL_NO_PLANO:                  # curta e perpendicular ao plano
@@ -151,23 +163,22 @@ def conteudo(edificio, vista: VistaTrabalho, divisoes: int = 2, profundidade: fl
             a = b = (xa + t * (xb - xa), ya + t * (yb - ya))
         else:
             situacao, a, b = "fora", (xa, ya), (xb, yb)
-        contorno, arestas = (), ()
         reto = situacao == "cruza" and math.dist((xa, ya), (xb, yb)) <= 1e-6 * math.dist(p.a, p.b) + 1e-6
-        if situacao == "no plano" or reto:
-            contorno, arestas = _corpo(edificio, p, vista, solidos)
-        c.pecas.append(NaVista(p, situacao, a, b, contorno, arestas))
+        vistas.append((p, situacao, a, b))
+        corpos.append(solidos_da_peca(edificio, p, solidos) if situacao == "no plano" or reto else [])
     das_chapas = [p for p in detalhes(edificio) if mostra is None or mostra(p)]
-    with lendo(edificio):
-        solidos.update((p.id, _solidos(edificio, p)) for p in das_chapas)
-    for p in das_chapas:
-        ds = [vista.no_plano(q)[2] for s in solidos[p.id] for q in s.vertices]
-        if ds and min(ds) <= profundidade and max(ds) >= -profundidade:
-            contorno, arestas = _corpo(edificio, p, vista, solidos)
+    for p, (perto, longe) in zip(das_chapas, _afastamentos([solidos[p.id] for p in das_chapas], vista, plano)):
+        dentro = perto <= profundidade and longe >= -profundidade
+        vistas.append((p, "no plano" if dentro else "fora", None, None))
+        corpos.append(solidos[p.id] if dentro else [])
+    for (p, situacao, a, b), (contorno, arestas) in zip(vistas, _corpos(corpos, vista, plano)):
+        if a is None and situacao == "fora":
+            a, b = vista.no_plano(p.a)[:2], vista.no_plano(p.b)[:2]
+        elif a is None:
             xs, ys = zip(*contorno) if contorno else ((0.0,), (0.0,))
             meio = (min(ys) + max(ys)) / 2
-            c.pecas.append(NaVista(p, "no plano", (min(xs), meio), (max(xs), meio), contorno, arestas))
-        else:
-            c.pecas.append(NaVista(p, "fora", vista.no_plano(p.a)[:2], vista.no_plano(p.b)[:2]))
+            a, b = (min(xs), meio), (max(xs), meio)
+        c.pecas.append(NaVista(p, situacao, a, b, contorno, arestas))
     c.capturas = _capturas(c, divisoes)
     return c
 
@@ -193,26 +204,76 @@ def _reta(vista, nome: str, tipo: str, ponto, normal) -> list[Referencia]:
     return [Referencia(nome, tipo, a / n, b / n, escalar(normal, [p - o for p, o in zip(ponto, vista.origem)]) / n)]
 
 
-def _corpo(edificio, peca: Peca, vista: VistaTrabalho, guardados: dict) -> tuple[tuple, tuple]:
-    """Contorno e arestas dos sólidos da peça, projetados. Do pilar entra só o lance; da viga, o trecho mais próximo."""
-    from shapely.geometry import MultiPoint
-    pontos, arestas = [], []
-    for s in solidos_da_peca(edificio, peca, guardados):
-        if getattr(s, "vertices", ()):
-            vs = [vista.no_plano(p)[:2] for p in s.vertices]
-            pares = s.arestas
-        else:
-            n = len(s.contorno)
-            vs = [vista.no_plano((x, y, z))[:2] for z in (s.z0, s.z1) for x, y in s.contorno]
-            pares = [(i, (i + 1) % n) for i in range(n)] + [(i + n, (i + 1) % n + n) for i in range(n)] \
-                + [(i, i + n) for i in linhas_do_lance(getattr(s, "perfil", ""), n)]
-        pontos += vs
-        arestas += [(vs[i], vs[j]) for i, j in pares if math.dist(vs[i], vs[j]) > 1e-6]
-    if len(pontos) < 3:
-        return (), ()
-    casco = MultiPoint(pontos).convex_hull
-    unicas = {tuple(sorted(((round(a[0], 5), round(a[1], 5)), (round(b[0], 5), round(b[1], 5))))) for a, b in arestas}
-    return (tuple(casco.exterior.coords)[:-1] if casco.geom_type == "Polygon" else ()), tuple(sorted(unicas))
+def _linhas_de(s) -> tuple[np.ndarray, np.ndarray]:
+    """(vértices n × 3, arestas m × 2) do sólido; do prisma, os dois contornos e as quinas."""
+    if getattr(s, "vertices", ()):
+        return np.array(s.vertices, float).reshape(-1, 3), np.array(s.arestas, int).reshape(-1, 2)
+    n = len(s.contorno)
+    i = np.arange(n)
+    j = (i + 1) % n
+    quinas = np.array(sorted(linhas_do_lance(getattr(s, "perfil", ""), n)), int)
+    pares = np.concatenate([np.column_stack(x) for x in ((i, j), (i + n, j + n), (quinas, quinas + n))])
+    return np.array([(x, y, z) for z in (s.z0, s.z1) for x, y in s.contorno], float).reshape(-1, 3), pares
+
+
+def _linhas(s) -> tuple[np.ndarray, np.ndarray]:
+    return _LINHAS(id(s), lambda: _linhas_de(s), (s,))
+
+
+def _na_direcao(pontos: np.ndarray, vista: VistaTrabalho, e) -> np.ndarray:
+    d = pontos - np.array(vista.origem, float)
+    return d[:, 0] * e[0] + d[:, 1] * e[1] + d[:, 2] * e[2]
+
+
+def _dos_que_faltam(memo: Guardados, grupos, plano: str, fazer) -> list:
+    """O guardado de cada grupo de sólidos nesta vista; `fazer(grupos)` calcula juntos os que faltam."""
+    chaves = [(plano, *map(id, solidos)) for solidos in grupos]
+    faltam = {chave: solidos for chave, solidos in zip(chaves, grupos) if solidos and chave not in memo}
+    novos = dict(zip(faltam, fazer(list(faltam.values())))) if faltam else {}
+    return [memo(chave, lambda c=chave, x=solidos: novos[c] if c in novos else fazer([x])[0], tuple(solidos)) if solidos else None
+            for chave, solidos in zip(chaves, grupos)]
+
+
+def _afastamentos(grupos, vista: VistaTrabalho, plano: str) -> list[tuple[float, float]]:
+    """De cada grupo de sólidos, a menor e a maior distância ao plano da vista."""
+    def fazer(faltam):
+        pontos = [np.concatenate([_linhas(s)[0] for s in solidos]) for solidos in faltam]
+        ds, comeco = _na_direcao(np.concatenate(pontos), vista, vista.normal), np.cumsum([0, *map(len, pontos[:-1])])
+        return list(zip(np.minimum.reduceat(ds, comeco).tolist(), np.maximum.reduceat(ds, comeco).tolist()))
+    return [x or (math.inf, -math.inf) for x in _dos_que_faltam(_AFASTADO, grupos, plano, fazer)]
+
+
+def _corpos(grupos, vista: VistaTrabalho, plano: str) -> list[tuple[tuple, tuple]]:
+    """Contorno e arestas de cada grupo de sólidos, projetados na vista."""
+    return [x or ((), ()) for x in _dos_que_faltam(_CORPOS, grupos, plano, lambda faltam: _projetar(faltam, vista))]
+
+
+def _projetar(grupos, vista: VistaTrabalho) -> list[tuple[tuple, tuple]]:
+    import shapely
+    pontos, pares, do_ponto, do_par, base = [], [], [], [], 0
+    for k, solidos in enumerate(grupos):
+        for s in solidos:
+            vs, ij = _linhas(s)
+            pontos.append(vs)
+            pares.append(ij + base)
+            do_ponto.append(np.full(len(vs), k))
+            do_par.append(np.full(len(ij), k))
+            base += len(vs)
+    pontos, pares, do_ponto, do_par = map(np.concatenate, (pontos, pares, do_ponto, do_par))
+    xy = np.column_stack([_na_direcao(pontos, vista, e) for e in (vista.u, vista.v)])
+    a, b = xy[pares[:, 0]], xy[pares[:, 1]]
+    ficam = np.hypot(*(a - b).T) > 1e-6
+    a, b, do_par = np.round(a[ficam], 5), np.round(b[ficam], 5), do_par[ficam]
+    troca = (b[:, 0] < a[:, 0]) | (b[:, 0] == a[:, 0]) & (b[:, 1] < a[:, 1])
+    a[troca], b[troca] = b[troca], a[troca]
+    linhas = np.column_stack([do_par, a, b])
+    linhas = linhas[np.lexsort(linhas.T[::-1])]              # por grupo e, nele, na ordem das pontas
+    linhas = linhas[np.concatenate([[True], (linhas[1:] != linhas[:-1]).any(axis=1)])] if len(linhas) else linhas
+    corte = np.searchsorted(linhas[:, 0], np.arange(len(grupos) + 1)).tolist()
+    arestas = [((x0, y0), (x1, y1)) for x0, y0, x1, y1 in linhas[:, 1:].tolist()]
+    cascos = shapely.convex_hull(shapely.multipoints(xy, indices=do_ponto))
+    return [(tuple(casco.exterior.coords)[:-1] if casco.geom_type == "Polygon" else (), tuple(arestas[i:j]))
+            for casco, i, j in zip(cascos.tolist(), corte, corte[1:])]
 
 
 def solidos_da_peca(edificio, peca: Peca, guardados: dict) -> list:
@@ -235,6 +296,22 @@ def vigas_prontas(edificio) -> dict[str, list]:
     """Os sólidos de todas as vigas de aço numa leitura só, para começar o `guardados` de `solidos_da_peca`."""
     from estructo.geometria.solidos_metalicos import das_vigas
     return {i: s for i, s in das_vigas(edificio).items() if s}
+
+
+def prontos(edificio) -> dict[str, list]:
+    """MT.1: os sólidos dos pilares, das vigas de aço, das barras, das chapas e dos parafusos numa leitura só. Peça por peça, cada uma procura a si
+    mesma no edifício e relê as ligações."""
+    from estructo.geometria import pecas_de_aco as pa
+    from estructo.geometria.solidos import solidos_do_pilar
+    from estructo.geometria.solidos_metalicos import da_barra, do_pilar
+    from estructo.modelo.ligacoes_modelo import dos_perfis
+    with pa.lendo(edificio):
+        saida, ligadas = vigas_prontas(edificio), dos_perfis(edificio)
+        saida.update((p.id, do_pilar(edificio, p, solidos_do_pilar(edificio, p), ligadas)) for p in edificio.pilares)
+        saida.update((b.id, da_barra(edificio, b, ligadas)) for b in edificio.barras_metalicas)
+        saida.update((c.id, pa.solidos_da_chapa(edificio, c)) for c in edificio.chapas_metalicas)
+        saida.update((g.id, pa.solidos_dos_parafusos(edificio, g)) for g in edificio.parafusos_metalicos)
+    return saida
 
 
 def _solidos(edificio, peca: Peca) -> list:
@@ -282,8 +359,9 @@ def _capturas(c: Conteudo, divisoes: int) -> list[Captura]:
             det = r.a * s.b - s.a * r.b
             if abs(det) > 1e-6:
                 por("Cruzamento", ((r.c * s.b - s.c * r.b) / det, (r.a * s.c - s.a * r.c) / det), None, f"{r.nome} × {s.nome}")
+    pontas = np.array([(*p.a, *p.b) for p in no_plano], float).reshape(-1, 4)
     for i, p in enumerate(no_plano):
-        for q in no_plano[i + 1:]:
+        for q in (no_plano[k] for k in _que_cruzam(pontas, i)):
             if (x := _cruzam(p.a, p.b, q.a, q.b)) is not None:
                 por("Interseção", x, None, f"{p.peca.nome} × {q.peca.nome}")
         for r in retas:
@@ -300,6 +378,18 @@ def _capturas(c: Conteudo, divisoes: int) -> list[Captura]:
 
 def _entre(a, b, t: float) -> tuple:
     return tuple(x + t * (y - x) for x, y in zip(a, b))
+
+
+def _que_cruzam(pontas: np.ndarray, i: int) -> list[int]:
+    """MT.1: as linhas (n × 4) depois de `i` que podem cruzá-la; a conta exata é de `_cruzam`."""
+    ax, ay, bx, by = pontas[i]
+    outras = pontas[i + 1:]
+    ux, uy, vx, vy = bx - ax, by - ay, outras[:, 2] - outras[:, 0], outras[:, 3] - outras[:, 1]
+    wx, wy, det = outras[:, 0] - ax, outras[:, 1] - ay, ux * vy - uy * vx
+    folga = 1e-6 * np.abs(det) + 1e-15
+    t, s = (wx * vy - wy * vx) * np.sign(det), (wx * uy - wy * ux) * np.sign(det)
+    fim = np.abs(det) + folga
+    return (np.flatnonzero((det != 0.0) & (t >= -folga) & (t <= fim) & (s >= -folga) & (s <= fim)) + i + 1).tolist()
 
 
 def _cruzam(a, b, c, d):

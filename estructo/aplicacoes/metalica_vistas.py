@@ -267,6 +267,22 @@ class Ocupado:
             v += int(_cruzam(_perto(self._matriz("retas"), c), c).sum())
         return v
 
+    def pesos(self, caixas) -> list[float]:
+        """O `peso` de cada caixa, todas de uma vez (MT.1)."""
+        c = np.array(caixas, float).reshape(-1, 4)
+        x0, y0, x1, y1 = (c[:, k, None] for k in range(4))
+        v = np.zeros(len(c))
+        if self.caixas:
+            q = self._matriz("caixas")
+            w = np.minimum(q[:, 2], x1) - np.maximum(q[:, 0], x0)
+            h = np.minimum(q[:, 3], y1) - np.maximum(q[:, 1], y0)
+            v += 10.0 * (np.clip(w, 0, None) * np.clip(h, 0, None)).sum(axis=1) / np.maximum((c[:, 2] - c[:, 0]) * (c[:, 3] - c[:, 1]), 1e-9) \
+                + 3.0 * ((w > 0) & (h > 0)).sum(axis=1)
+        if self.retas:
+            r = _perto(self._matriz("retas"), (x0.min(), y0.min(), x1.max(), y1.max()))
+            v += _cruzam_todas(r, c)
+        return v.tolist()
+
     def cruza(self, a, b) -> int:
         """Quantas caixas e linhas o trecho a–b atravessa."""
         n = 0
@@ -297,6 +313,23 @@ def _cruzam(r: np.ndarray, c) -> np.ndarray:
         a, b = np.where(parado, -np.inf, np.minimum(a, b)), np.where(parado, np.inf, np.maximum(a, b))
         t0, t1 = np.maximum(t0, a), np.minimum(t1, b)
     return ok & (t0 < t1)
+
+
+def _cruzam_todas(r: np.ndarray, c: np.ndarray) -> np.ndarray:
+    """Quantas das retas passam por dentro de cada caixa: o `_cruzam` com todas as caixas juntas."""
+    d = r[:, 2:] - r[:, :2]
+    ok = np.ones((len(c), len(r)), bool)
+    for a, b in ((0, 2), (1, 3)):
+        ok &= (np.maximum(r[:, a], r[:, b]) >= c[:, a, None]) & (np.minimum(r[:, a], r[:, b]) <= c[:, b, None])
+    t0, t1 = np.zeros(ok.shape), np.ones(ok.shape)
+    for k in (0, 1):
+        lo, hi, parado = c[:, k, None], c[:, k + 2, None], np.abs(d[:, k]) < 1e-12
+        ok &= ~parado | ((r[:, k] > lo) & (r[:, k] < hi))
+        with np.errstate(divide="ignore", invalid="ignore"):
+            a, b = (lo - r[:, k]) / d[:, k], (hi - r[:, k]) / d[:, k]
+        a, b = np.where(parado, -np.inf, np.minimum(a, b)), np.where(parado, np.inf, np.maximum(a, b))
+        t0, t1 = np.maximum(t0, a), np.minimum(t1, b)
+    return (ok & (t0 < t1)).sum(axis=1)
 
 
 # --- chamadas, títulos e símbolos ---------------------------------------------------------------------------------------

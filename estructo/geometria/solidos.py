@@ -374,7 +374,19 @@ def _instancias(edificio, pavimento_id: str):
 
 
 def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
-    """Um prisma por lance físico, do nível de baixo ao de cima; o prisma é da planta de cima (a dona do lance, D-590)."""
+    """Um prisma por lance físico, do nível de baixo ao de cima; o prisma é da planta de cima (a dona do lance, D-590). Como `trechos_do_pilar`,
+    guarda dentro de `consistencia_planta.memorizado`."""
+    from estructo.modelo import consistencia_planta as cp
+    memo = cp.memo_atual()
+    if memo is None:
+        return _solidos_do_pilar(edificio, pilar)
+    chave = "solidos_do_pilar", id(edificio), id(pilar), pilar.nasce_pavimento_id, pilar.morre_pavimento_id
+    if chave not in memo:
+        memo[chave] = _solidos_do_pilar(edificio, pilar), edificio, pilar          # os dois seguros: o id não passa a outro objeto
+    return list(memo[chave][0])
+
+
+def _solidos_do_pilar(edificio, pilar) -> list[Prisma]:
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import pilar_inclinado as pi
     from estructo.modelo.elementos import trechos_do_pilar

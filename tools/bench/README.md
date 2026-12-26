@@ -132,5 +132,8 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `portico_se_tqs.py`: resolve o pórtico do Modelo VI do TQS a partir dos arquivos dele (malha .GRE dos superelementos e casos de carga) e guarda os esforços de cada barra por caso, quando a obra só traz as envoltórias das vigas (VI.11f3).
 - `viga_se_tqs_estructo.py`: V e M de uma viga, trecho a trecho e caso a caso, do pórtico acima contra o do Estructo (VI.11f3).
 - `rigidez_portico_tqs.py`: rigidez efetiva das vigas e dos pilares no pórtico do TQS, caso a caso, tirada dos deslocamentos e esforços do .RSX: mostra onde o MULAXI, o MULETR e o pilar de compatibilização entraram (VI.11f4i).
+- `medir_metalica.py`: comandos da metálica num galpão com todas as macros, no modelador, nas vistas de trabalho e na Estrutura 3D, do comando ao quadro na tela (MT.1).
+- `medir_folhas_metalicas.py`: gerar os desenhos da metálica, montar as folhas e exportar em PDF e DXF (MT.1).
+- `medir_layers.py`: ligar e desligar layers no modelador e na Estrutura 3D (MT.2).
 - `medir_3d_apos_comando.py`: do comando de mover um pilar até o 3D do modelador em dia, num galpão metálico; o Render do VTK fica de fora (MT.2a).
 - `medir_pre_moldado.py`: comandos na laje alveolar e na laje π, com muitas lajes por pavimento (MT.2b).

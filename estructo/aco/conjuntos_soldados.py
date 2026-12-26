@@ -14,6 +14,7 @@ import numpy as np
 from estructo.aco import pecas_exatas as px
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
+from estructo.geometria.guardados import Guardados
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -74,6 +75,9 @@ def faces_da_parte(q) -> list[np.ndarray]:
     return faces
 
 
+_EXATAS = Guardados(1 << 13)                      # MT.1
+
+
 # --- a chapa do modelo --------------------------------------------------------------------------------------------------
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     """A chapa como sai do corte. Duas chapas iguais, viradas, giradas ou espelhadas pela outra face, dão a mesma."""
@@ -81,6 +85,10 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     if ps._area(pontos) < 0:
         pontos.reverse()
     furos = [(1000 * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    return _EXATAS(repr((pontos, furos, c.espessura, c.aco)), lambda: _exata(c, pontos, furos))
+
+
+def _exata(c: ps.ChapaMetalica, pontos: list, furos: list) -> px.ChapaExata:
     melhor = None
     for espelho in (1.0, -1.0):
         ps_, fs = [(espelho * x, y) for x, y in pontos], [(espelho * x, y, d) for x, y, d in furos]
@@ -492,7 +500,7 @@ def sem_contato(edificio, soldas=None) -> list[tuple[str, str]]:
     saida = []
     for s in soldas:
         for i in s.secundarias:
-            if s.principal in por and i in por and pa.folga(por[s.principal], por[i]) > pa.CONTATO:
+            if s.principal in por and i in por and not pa.encostam(por[s.principal], por[i]):
                 saida.append((todas[s.principal][1].nome, todas[i][1].nome))
     return saida
 

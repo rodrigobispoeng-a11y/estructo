@@ -839,7 +839,7 @@ class Cena3D:
         layers = self.layers_de(self.edificio) if self.layers_de is not None and self.edificio is not None else None
         if layers is None or not layers.estado.esconde:
             return set()
-        return {i for i, prismas in self.por_elemento.items() if not layers.visivel(i, prismas[0].tipo if prismas else "")}
+        return layers.invisiveis((i, prismas[0].tipo if prismas else "") for i, prismas in self.por_elemento.items())
 
     def _avisar_visibilidade(self) -> None:
         definir_apagados = getattr(self.renderer, "definir_apagados", None)
@@ -847,14 +847,13 @@ class Cena3D:
             definir_apagados(self.apagados())
         transparentes = frozenset(i for i in self.transparentes if self.existe(i))
         opacidades = {i: self.opacidade(i) for i in transparentes}
-        escondidos_render = self.escondidos()
+        escondidos = escondidos_render = self.escondidos()
         if self.solido == SOLIDO_DESLIGADO:              # K.5: a vista analítica desliga o sólido físico
             escondidos_render = frozenset(self.por_elemento)
         elif self.solido == SOLIDO_TRANSPARENTE:
             transparentes = frozenset(self.por_elemento) - escondidos_render
             opacidades = {i: self.opacidade_solido for i in transparentes}
         self.renderer.definir_visibilidade(escondidos_render, transparentes, opacidades)
-        escondidos = self.escondidos()
         saem = {i for i in self.selecao if self._escondido(i, escondidos)}
         if saem:                                         # o que sai do desenho sai da seleção
             self.selecionar(self.selecao - saem)

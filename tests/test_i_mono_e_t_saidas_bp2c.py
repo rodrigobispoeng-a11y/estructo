@@ -6,6 +6,7 @@ import ifcopenshell
 import numpy as np
 import pytest
 
+from estructo.aco import cnc_dstv as nc
 from estructo.aco import cnc_pecas as cp
 from estructo.aco import fabricacao as fb
 from estructo.aco import ligacao_mef as lm
@@ -174,13 +175,41 @@ def _limites(peca, face: str):
     return min(q.x for q in c.pontos), max(q.x for q in c.pontos), min(q.y for q in c.pontos), max(q.y for q in c.pontos)
 
 
-def test_cnc_do_t_tem_a_mesa_na_face_de_cima():
-    """T de 200 × 150: furos no meio da alma, a 100 mm do fundo, e na mesa, a 30 mm da borda."""
-    peca, avisos = _nc(TS, [_furo(300, 100, 75, "z", 18), _furo(500, 195, 30, "y", 22)])
-    assert not avisos and peca.codigo == "T" and peca.medidas[:4] == pytest.approx((200, 150, 9.5, 6.3))
+def test_cnc_do_t_tem_a_mesa_na_face_da_frente():
+    """Oráculo: o arquivo que o Tekla 2025 gerou em 26/12/2026 do T de 200 × 150 × 3000 com um furo de 22 na alma (a 500 mm da ponta e 60 do fundo) e outro na
+    mesa (a 1000 mm e 30 da borda), e o desenho do T no padrão DSTV (7ª ed., p. 7): a mesa é a face v e a alma, vista de cima, a o, contada da mesa."""
+    faces, _vazios = _corpo((_secao(TS), _reto(0), _reto(3000)))
+    peca, avisos = cp.do_perfil("X", TS, "ASTM A36", faces, [_furo(500, 60, 75, "z", 22), _furo(1000, 195, 30, "y", 22)])
+    assert not avisos and peca.codigo == "T" and peca.medidas[:4] == pytest.approx((150, 200, 9.5, 6.3))
     assert {c.face for c in peca.contornos} == {"v", "o"}
-    assert _limites(peca, "v") == pytest.approx((0, 1000, 0, 200)) and _limites(peca, "o") == pytest.approx((0, 1000, 0, 150))
-    assert {f.face: (f.x, f.y, f.d) for f in peca.furos} == {"v": pytest.approx((300, 100, 18)), "o": pytest.approx((500, 30, 22))}
+    assert _limites(peca, "v") == pytest.approx((0, 3000, 0, 150)) and _limites(peca, "o") == pytest.approx((0, 3000, 0, 200))
+    furos = {f.face: (f.x, f.y, f.d) for f in peca.furos}
+    assert furos["o"] == pytest.approx((500, 140, 22))
+    assert furos["v"][::2] == pytest.approx((1000, 22)) and min(furos["v"][1], 150 - furos["v"][1]) == pytest.approx(30)
+    linhas = nc.escrever(peca).splitlines()
+    assert [x[2:15].split() for x in linhas if x[:4] in ("  v ", "  o ")][:2] == [["v", "0.00u"], ["o", "0.00o"]]
+
+
+def test_cnc_do_t_nao_espelha_a_peca():
+    """Olhando a mesa de fora, com o começo da peça à esquerda: o furo a 30 mm de uma borda, na peça e no arquivo do Tekla, fica do mesmo lado. O eixo x
+    do arquivo, vezes o y, dá o z, que vai da mesa para a ponta da alma (regra da mão direita)."""
+    faces, _vazios = _corpo((_secao(TS), _reto(0), _reto(1000)))
+    furos = [_furo(300, 195, 30, "y", 22), _furo(700, 60, 75, "z", 18)]
+    peca, _avisos = cp.do_perfil("X", TS, "ASTM A36", faces, furos)
+    f, g = (next(q for q in peca.furos if q.face == k) for k in "vo")
+    x = 1.0 if f.x == pytest.approx(300) else -1.0
+    assert g.x == pytest.approx(700 if x > 0 else 300)
+    # no corpo do teste, o alto é z e a largura vai para -y: z do arquivo = -z, e y do arquivo = z × x
+    para = np.cross((0.0, 0.0, -1.0), (x, 0.0, 0.0))[1]
+    assert f.y - 75 == pytest.approx(45 * para)                                     # o furo está 45 mm para o lado positivo da largura
+
+
+def test_marca_do_t_na_alma():
+    """Na frente da mesa está a alma: a marca vai na alma, fora da mesa."""
+    peca, _avisos = _nc(TS, [])
+    assert cp.gravar_marca(peca)
+    [g] = peca.gravacoes
+    assert g.face == "o" and g.y >= 9.5 and g.y + g.altura <= 200
 
 
 def test_cnc_do_i_de_mesas_diferentes_e_perfil_especial():

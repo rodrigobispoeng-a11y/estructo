@@ -136,15 +136,15 @@ def test_sem_vento_a_parede_da_cobertura_avisa():
 
 def test_soma_no_sinal_de_cada_esforco_e_comprime_quando_pode():
     nb = object.__new__(fb.NaBorda)
-    nb._por_peca, nb._v = {0: np.array([[5.0, 1.0, 1.0, 1.0, 1.0, 1.0]])}, SimpleNamespace(_x={})
+    nb._partes, nb._por_peca, nb._v = [], {0: np.array([[5.0, 1.0, 1.0, 1.0, 1.0, 1.0]])}, SimpleNamespace(_x={})
     esf = np.array([[[3.0, 2.0, -2.0, 0.0, -4.0, 4.0]], [[10.0, 0, 0, 0, 0, 0]], [[-1.0, 0, 0, 0, 0, 0]]])
     saida = nb.somar(0, esf)
     assert saida[0, 0].tolist() == [-8.0, 3.0, -3.0, 1.0, -5.0, 5.0] and saida[1:, 0, 0].tolist() == [15.0, -6.0]
     assert nb.somar(1, esf) is esf
-    # na ligação, os dois sentidos da normal: a tração de 3 vai a 8 e a −2
+    # na ligação, os dois sentidos da normal, em que a tração de 3 vai a 8 e a −2, e os dois da torção
     nos_dois, nomes = nb.nas_ligacoes(0, esf[:1], ["ELU1"])
-    assert nos_dois[:, 0].tolist() == [[8.0, 3.0, -3.0, 1.0, -5.0, 5.0], [-2.0, 3.0, -3.0, 1.0, -5.0, 5.0]]
-    assert nomes == ["ELU1, borda do vão tracionando", "ELU1, borda do vão comprimindo"] and nb.nas_ligacoes(1, esf, ["A"]) == (esf, ["A"])
+    assert nos_dois[:, 0].tolist() == [[n, 3.0, -3.0, t, -5.0, 5.0] for n in (8.0, -2.0) for t in (1.0, -1.0)]
+    assert nomes == [f"ELU1, borda do vão {como}, torção {para}" for como in ("tracionando", "comprimindo") for para in ("positiva", "negativa")] and nb.nas_ligacoes(1, esf, ["A"]) == (esf, ["A"])
     # a diagonal só à tração não comprime
     nb._v = SimpleNamespace(_x={0: 1})
     assert nb.somar(0, esf)[:, 0, 0].tolist() == [8.0, 15.0, 4.0]
@@ -163,10 +163,15 @@ def test_a_compressao_da_diagonal_frouxa_passa_a_outra_e_a_borda():
 # --- na verificação ---------------------------------------------------------------------------------------------------
 def test_a_viga_de_apoio_e_o_requadro_dizem_o_que_fazer():
     p, e, a = _piso(_cantos(0.0, 2.0, 1.5, 3.5), **GUARDA)
-    por, b = {x.elemento_id: x for x in _verificador(p, e).resultado().perfis}, _das(e, a)
+    v = _verificador(p, e)
+    por, b = {x.elemento_id: x for x in v.resultado().perfis}, _das(e, a)
     viga = next(x for x in por.values() if x.nome == "V1")
     assert _razao(viga, "Torção com flexão") > 1 and fb.NO_PISO in viga.avisos
-    assert any("torção de até 0,37 tf·m" in n for n in por[b["B1"].id].avisos)            # 3 × 1,4495 × 5/6 = 3,62 kN·m
+    # 3 × 1,4495 × 5/6 = 3,62 kN·m pela estática e, com o empenamento preso só nesta ponta, B0/L a mais: 4,06 kN·m (D-4047)
+    k = _k(v, b["B1"].id)
+    da_ponta = 3 * BRACO * 5 / 6 + v.na_borda.direta(k, v.pecas[k], v._estacoes[k][1])[0][0] / 6.0
+    assert v.na_borda._na_ligacao(k)[0][0] == pytest.approx(da_ponta, rel=2e-3) and da_ponta > 3.7
+    assert any(f"torção de até {da_ponta / 9.80665:.2f} tf·m".replace(".", ",") in n for n in por[b["B1"].id].avisos)
 
 
 def test_o_piso_que_segura_tira_a_torcao():
@@ -228,7 +233,7 @@ def test_o_contraventamento_continua_so_a_tracao():
 
 
 def test_a_ligacao_metalica_le_a_normal_nos_dois_sentidos():
-    """Na ponta de T1, cada combinação aparece com a normal da borda a mais e a menos."""
+    """Na ponta de T1, cada combinação aparece com a normal e a torção da borda a mais e a menos."""
     p, e, a = _piso(**GUARDA)
     v, t1 = _verificador(p, e), _das(e, a)["T1"]
     lidos = object.__new__(lgp.Esforcos)
@@ -238,5 +243,5 @@ def test_a_ligacao_metalica_le_a_normal_nos_dois_sentidos():
     lidos.da_peca = {t1.id: [k]}
     nomes, valores, _rotulada = lidos._na_ponta(lgp.Ponta(t1.id, t1.inicio, (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)))
     meio, mais = len(nomes) // 2, v.na_borda.na_estacao(k, 0)[0]
-    assert len(set(nomes)) == len(nomes) == 2 * len(v._nomes_da(k)) and mais > 1.0
+    assert len(set(nomes)) == len(nomes) == 4 * len(v._nomes_da(k)) and mais > 1.0
     assert valores[:meio, 0] - valores[meio:, 0] == pytest.approx(np.full(meio, 2 * mais))

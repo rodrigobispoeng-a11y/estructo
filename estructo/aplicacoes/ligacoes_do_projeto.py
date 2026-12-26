@@ -133,8 +133,8 @@ def nova(leitura: Leitura, lugares: list[lp.Lugar], tipo: str = "", nomes=()) ->
     """A ligação dos `lugares`, todos com o mesmo tipo de nó e os mesmos perfis, com as medidas usuais e os casos que governam."""
     if len({(x.no, x.perfis) for x in lugares}) != 1 or not lugares[0].calculavel:
         raise lm.LigacaoInvalida("só nós do mesmo tipo e com os mesmos perfis recebem o mesmo detalhe")
-    rotuladas = [d is not None and d.rotulada for d in map(leitura.demanda, lugares)]
-    partida = lp.tipo_de_partida(lugares[0], leitura.demanda(lugares[0])) if all(rotuladas) else lp.TIPOS_DO_NO[lugares[0].no][0]
+    tipos = {lp.tipo_de_partida(x, leitura.demanda(x)) for x in lugares}
+    partida = tipos.pop() if len(tipos) == 1 else lp.TIPOS_DO_NO[lugares[0].no][0]
     entrada, origem = _entrada(leitura, lugares, tipo or partida)
     return lgp.LigacaoDeProjeto(lgp.proximo_nome(leitura.edificio, nomes), lugares[0].no, [lgp.LugarDaLigacao(list(x.pecas)) for x in lugares],
                                 entrada, origem, leitura.modelo if origem == lgp.DO_PORTICO else "")

@@ -91,11 +91,12 @@ CHAVES = 16                              # vínculos incertos em todas as combin
 JUNTO = 2e-3                             # m: posições mais perto que isto são o mesmo ponto; um trecho minúsculo estraga a conta
 
 
-def empenamento(s: SecaoAco, comprimento: float, torques, nos, x, mola: float = 0.0) -> tuple[np.ndarray, ...]:
+def empenamento(s: SecaoAco, comprimento: float, torques, nos, x, mola: float = 0.0, inteira: bool = False) -> tuple[np.ndarray, ...]:
     """(bimomento kN·m², T de Saint-Venant e T do empenamento, kN·m), em módulo e em cada `x`, da barra contínua de seção aberta com os `torques` [(posição, kN·m)].
     `nos`: [(posição, PRESO ou TALVEZ)] em que algo segura o giro. O que não se sabe, a peça que pode ceder e o empenamento nas pontas e nos apoios, entra nos dois
     extremos, livre e preso, em todas as combinações: cada esforço varia num só sentido com a rigidez de cada mola, e o maior deles fica num dos extremos.
-    `mola`: kN·m/m por rad, a que segura o giro ao longo da barra toda; com ela sai também o giro, em rad."""
+    `mola`: kN·m/m por rad, a que segura o giro ao longo da barra toda; com ela sai também o giro, em rad. `inteira`: sai também, no fim, a
+    torção inteira, que é menor que a soma dos maiores das duas partes."""
     ej, gj = 1e3 * E * s.cw, 1e3 * G * s.j
     malha = np.linspace(0.0, comprimento, math.ceil(comprimento / max(min(math.sqrt(ej / gj) / 3, comprimento / 12), comprimento / 120)) + 1)
     z: list[float] = []
@@ -107,7 +108,7 @@ def empenamento(s: SecaoAco, comprimento: float, torques, nos, x, mola: float = 
     n, onde = len(z), lambda p: int(np.abs(z - p).argmin())
     k, f = np.zeros((2 * n, 2 * n)), np.zeros(2 * n)
     # de cada lado de cada nó: (bimomento, G·J·φ′, o resto da torção), do deslocamento dos nós
-    saidas, no_da_saida = np.zeros((2 * (n - 1), 4 if mola else 3, 2 * n)), np.repeat(np.arange(n), 2)[1:-1]
+    saidas, no_da_saida = np.zeros((2 * (n - 1), 3 + bool(mola) + inteira, 2 * n)), np.repeat(np.arange(n), 2)[1:-1]
     for i, c in enumerate(np.diff(z)):
         m, g = _hermite(ej, c) + _saint_venant(gj, c) + mola * _apoiada(c), slice(2 * i, 2 * i + 4)
         k[g, g] += m
@@ -115,6 +116,8 @@ def empenamento(s: SecaoAco, comprimento: float, torques, nos, x, mola: float = 
             q = saidas[2 * i + lado]
             q[1, 2 * (i + lado) + 1] = gj
             q[0, g], q[2, g] = m[j + 1], sinal * m[j]
+            if inteira:
+                q[-1] = q[2]
             q[2] -= q[1]
             if mola:
                 q[3, 2 * (i + lado)] = 1.0

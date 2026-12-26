@@ -29,6 +29,7 @@ TORTA = 0.02                     # tangente: a viga mais inclinada que isto não
 PERTO = 0.02                     # m
 SEMELHANTES = 0.30               # um lugar entra no grupo se os esforços dele não ficam mais que isto abaixo da envoltória
 MIUDO = 0.05                     # diferença, em relação à resistência do perfil, que não separa ninguém
+FY_BAIXO = 250.0                 # MPa: do aço mais fraco dos perfis, só para saber se a torção conta
 SEM_MOMENTO = 1e-3               # kN·m na ponta da barra: abaixo disto ela é rotulada
 COMPONENTES = ("N", "Vy", "Vz", "Mx", "My", "Mz")
 TIPOS_DO_NO = {lgp.MESA: (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES), lgp.BASE: (lt.BASE,), lgp.EMENDA: (lt.EMENDA_TOPO, lt.EMENDA_TALAS)}
@@ -203,7 +204,7 @@ class Esforcos:
             return None
         valores, rotulada = np.concatenate([q[1] for q in lidos]), x.no == lgp.MESA and all(q[2] for q in lidos)
         if rotulada:                                 # a rótula do pórtico está no eixo do pilar; a da ligação, na face dele (D-3260)
-            valores[:, 3:] = 0.0
+            valores[:, 4:] = 0.0                     # a torção continua: a rótula não a solta (D-4047)
         return Demanda([n for q in lidos for n in q[0]], valores, rotulada)
 
     def _na_ponta(self, p: Ponta) -> tuple[list[str], np.ndarray, bool] | None:
@@ -229,7 +230,7 @@ class Esforcos:
         ests, sentido = self.v._estacoes[k][0], float(e @ X)  # noqa: SLF001
         s = na_secao(esforcos, ests, b.id, t, sentido)
         no = na_secao(esforcos, ests, b.id, 0.0 if sentido > 0 else float(np.linalg.norm(self.xyz[b.no_j] - self.xyz[b.no_i])), sentido)
-        rotulada = bool(np.abs(no[:, 3:]).max() < SEM_MOMENTO)
+        rotulada = bool(np.abs(no[:, 4:]).max() < SEM_MOMENTO)
         s = s if sentido > 0 else -s
         ex, ey, ez = (np.array(v) for v in self.eixos[b.id])
         F = s[:, 0:1] * ex + s[:, 1:2] * ey + s[:, 2:3] * ez
@@ -280,6 +281,8 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     alvos += [sn * n + sm * my for sn in (1, -1) for sm in (1, -1)]                                        # as mesas
     alvos += [np.abs(u).sum(axis=1), np.abs(vz) + np.maximum(my, 0), np.abs(vz) + np.maximum(-my, 0), np.abs(vz) + np.maximum(n, 0),
               np.abs(n) + np.abs(my) + np.abs(mz), n + np.abs(mz), n + np.abs(my) + np.abs(mz)]
+    if np.abs(mx).max() > minimo:                    # a torção que vai para os dois lados, cada um com o maior cortante
+        alvos += [np.abs(vz) + np.maximum(mx, 0), np.abs(vz) + np.maximum(-mx, 0)]
     # os chumbadores, |M|/z + N/2: com z perto de quatro vezes Mpl/Npl, em relação ao perfil fica |m| + 2n
     alvos += [2 * n + np.abs(my), 2 * n + np.abs(mz), 2 * n + np.abs(my) + np.abs(mz)]
     corte = np.hypot(v[:, 1], v[:, 2])               # kN: com pouca compressão falta atrito na base, e o parafuso não se alivia
@@ -359,8 +362,15 @@ def _juntar(envs: list[np.ndarray], tolerancia: float) -> list[list[int]]:
 
 
 def tipo_de_partida(x: Lugar, d: Demanda | None) -> str:
-    """A ponta rotulada no pórtico começa pela chapa simples na alma; a que tem momento, pela chapa de topo."""
-    return lt.CHAPA_SIMPLES if d is not None and d.rotulada else TIPOS_DO_NO[x.no][0]
+    """A ponta rotulada no pórtico começa pela chapa simples na alma; a que tem momento ou torção que conte, pela chapa de topo: a chapa simples, de um lado só da alma,
+    quase não segura o giro (D-4047)."""
+    if d is not None and d.rotulada:
+        return lt.TOPO if _torce(x, d) else lt.CHAPA_SIMPLES
+    return TIPOS_DO_NO[x.no][0]
+
+
+def _torce(x: Lugar, d: Demanda) -> bool:
+    return bool(np.abs(d.valores[:, 3]).max(initial=0.0) > MIUDO * resistencias(x.perfis[0], FY_BAIXO)[3])
 
 
 def aco_do_perfil(projeto, edificio, perfil: str) -> str:

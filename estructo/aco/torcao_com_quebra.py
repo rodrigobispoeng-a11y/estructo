@@ -24,9 +24,10 @@ RETA = 1e-3                              # rad: abaixo disto não há quebra
 NA_TORCAO, NA_FLEXAO = [2, 3, 6, 7], [0, 1, 4, 5]                  # em (w, w′, φ, φ′) das duas pontas do trecho
 
 
-def esforcos(s: SecaoAco, comprimento: float, quebras, torques, nos, x) -> np.ndarray:
+def esforcos(s: SecaoAco, comprimento: float, quebras, torques, nos, x, inteira: bool = False) -> np.ndarray:
     """(bimomento, T de Saint-Venant, T do empenamento, giro, Mx) × `x`, em módulo e sempre o pior dos vínculos. `quebras`: [(posição, ângulo em rad, positivo para a esquerda)];
     `torques` e `nos`: como em `empenamento`, na abscissa ao longo do eixo. No tubo, a torção inteira sai na de Saint-Venant.
+    `inteira`: sai também, no fim, a torção inteira.
     Quem segura o giro numa quebra segura os dois trechos: um não passa momento ao outro. O empenamento talvez passe, e por isso a barra também se resolve como se ali fosse reta."""
     x = np.asarray(x, float)
     presos = [p for p, q in nos if q == tb.PRESO]
@@ -40,7 +41,7 @@ def esforcos(s: SecaoAco, comprimento: float, quebras, torques, nos, x) -> np.nd
             if b - a > tb.JUNTO and dele and aqui.any():
                 saida[:, aqui] = np.maximum(saida[:, aqui], _de_uma(s, b - a, [(p - a, g) for p, g in livres if a < p < b], dele,
                                                                     [(p - a, q) for p, q in nos if a - tb.JUNTO <= p <= b + tb.JUNTO], x[aqui] - a))
-    return saida
+    return saida if inteira else saida[:5]
 
 
 class _Malha:
@@ -53,7 +54,7 @@ class _Malha:
         # na quebra as rotações giram, e o φ′ de lá é o de cá mais um salto, o do empenamento que não passa; na pequena ele passa
         self.salto = {no: 4 * n + i for i, no in enumerate(sorted(no for no, a in self.angulo.items() if abs(a) > PASSA))}
         self.total = 4 * n + len(self.salto)
-        self.k, self.saidas, self.trechos = np.zeros((self.total, self.total)), np.zeros((2 * (n - 1), 5, self.total)), []
+        self.k, self.saidas, self.trechos = np.zeros((self.total, self.total)), np.zeros((2 * (n - 1), 6, self.total)), []
         for i, c in enumerate(np.diff(self.z)):
             m = np.zeros((8, 8))
             m[np.ix_(NA_TORCAO, NA_TORCAO)] = _hermite(ej, c) + _saint_venant(gj, c)
@@ -66,7 +67,7 @@ class _Malha:
             self.trechos.append(a)
             for lado, sinal, j in ((0, -1.0, 0), (1, 1.0, 4)):
                 livre, resto = gj * a[j + 3], sinal * forca[j + 2]
-                self.saidas[2 * i + lado] = [forca[j + 3] * (not tubo), resto if tubo else livre, (resto - livre) * (not tubo), a[j + 2], sinal * forca[j + 1]]
+                self.saidas[2 * i + lado] = [forca[j + 3] * (not tubo), resto if tubo else livre, (resto - livre) * (not tubo), a[j + 2], sinal * forca[j + 1], resto]
         self.no_da_saida = np.repeat(np.arange(n), 2)[1:-1]
 
     def onde(self, p: float) -> int:
@@ -168,13 +169,14 @@ def no_limite(s: SecaoAco, t: np.ndarray) -> np.ndarray:
     return np.array([tb.na_aberta(s).a * maior, maior, 2.0 * maior])
 
 
-def das_cargas(s: SecaoAco, eixo: Eixo, x, t: np.ndarray, m: np.ndarray, balanco: bool = False) -> tuple[np.ndarray, np.ndarray]:
-    """((bimomento, T de Saint-Venant, T do empenamento) × combinação × estação, em módulo; o que o Mx cresce, por combinação) da torção `t` e do momento `m` (combinação × estação,
+def das_cargas(s: SecaoAco, eixo: Eixo, x, t: np.ndarray, m: np.ndarray, balanco: bool = False) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """((bimomento, T de Saint-Venant, T do empenamento) × combinação × estação, em módulo; o que o Mx cresce, por combinação;
+    (T inteira, Mx) × (menor, maior) × combinação × estação, com o sinal deles) da torção `t` e do momento `m` (combinação × estação,
     positivo com tração embaixo) que o pórtico, só com a rigidez de Saint-Venant, dá na peça com quebra.
     O empenamento enrijece os trechos e muda a divisão. Se as pontas cedem à vontade, a torção fica a do pórtico e vale `no_limite`. Senão, a peça é resolvida de novo com as mesmas cargas e as pontas onde ele as deixou ou sem ceder nada. Fica a maior delas."""
-    limite = no_limite(s, t)
+    limite, inteiros = no_limite(s, t), np.array([[t, t], [m, m]])
     if balanco or s.forma in tb.TUBOS:                       # no balanço a estática dá a torção; no tubo não há empenamento
-        return limite, np.zeros(len(t))
+        return limite, np.zeros(len(t)), inteiros
     x = np.asarray(x, float)
     z, primeiro = [x[0]], [0]
     for i, p in enumerate(x):
@@ -205,13 +207,17 @@ def das_cargas(s: SecaoAco, eixo: Eixo, x, t: np.ndarray, m: np.ndarray, balanco
             d = np.zeros((malha.total, 2 * casos))
             d[nas_pontas] = ponta
             d[solto] = np.linalg.solve(malha.k[np.ix_(solto, solto)], f[solto] - malha.k[np.ix_(solto, nas_pontas)] @ ponta)
-            valor = np.abs(np.einsum("lqd,dc->qcl", malha.saidas, d)).reshape(5, 2, casos, -1).max(axis=1)
-            por_no = np.zeros((5, casos, n))
+            com_sinal = np.einsum("lqd,dc->qcl", malha.saidas, d).reshape(6, 2, casos, -1)
+            valor, por_no = np.abs(com_sinal).max(axis=1), np.zeros((6, casos, n))
             for lado, no in enumerate(malha.no_da_saida):
                 por_no[:, :, no] = np.maximum(por_no[:, :, no], valor[:, :, lado])
             direta = np.maximum(direta, por_no[:3][..., [malha.onde(p) for p in x]])
+            for lado, no in enumerate(malha.no_da_saida):
+                aqui, dele = np.array([malha.onde(p) == no for p in x]), com_sinal[[5, 4], ..., lado]
+                inteiros[:, 0, :, aqui] = np.minimum(inteiros[:, 0, :, aqui], dele.min(axis=1))
+                inteiros[:, 1, :, aqui] = np.maximum(inteiros[:, 1, :, aqui], dele.max(axis=1))
             fletida = np.maximum(fletida, por_no[4].max(axis=1))
-    return direta, np.maximum(fletida - momento, 0.0)
+    return direta, np.maximum(fletida - momento, 0.0), inteiros
 
 
 class Eixo:

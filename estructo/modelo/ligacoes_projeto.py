@@ -19,6 +19,7 @@ ALMA, VIGA = "alma", "viga"                          # ponta de viga na alma do 
 JOELHO, CUMEEIRA = "joelho", "cumeeira"              # do pórtico de cobertura (AS.4i): viga inclinada no pilar e as duas vigas no alto
 DE_PORTICO = (JOELHO, CUMEEIRA)
 NO_APOIO = (MESA, ALMA, VIGA)                        # os de ponta de viga, com os nomes dos apoios da calculadora
+COM_OPOSTA = (*NO_APOIO, JOELHO)                      # os que podem ter viga dos dois lados do apoio na mesma conta
 NOS = (*NO_APOIO, BASE, EMENDA, *DE_PORTICO)
 DO_PORTICO, DIGITADOS, DE_EXEMPLO = "Pórtico", "Digitados", "Exemplo"
 ORIGENS = (DO_PORTICO, DIGITADOS, DE_EXEMPLO)

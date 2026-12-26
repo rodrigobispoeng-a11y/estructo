@@ -274,10 +274,16 @@ def _furos(p: lt.Parametros, v: dict, auto: dict) -> None:
         borda = v["borda"] if v["borda"] is not None else cima - zs[0]
         vaos = lm.passos(v["passos"], n - 1) if v["passos"] else [(cima - baixo - 2 * borda) / (n - 1)] * (n - 1) if n > 1 else []
         zs = [cima - borda - sum(vaos[:k]) for k in range(n)]
-    auto.update(linhas=len(zs), borda=cima - zs[0], diametro=diametro)
+    auto["diametro"] = diametro
+    p.furos.posicoes = [(y, z) for z in zs for y in ys]
+    _filas_em(auto, zs, cima)
+
+
+def _filas_em(auto: dict, zs: list[float], cima: float) -> None:
+    """`zs`: de cima para baixo."""
+    auto.update(linhas=len(zs), borda=cima - zs[0])
     if len(zs) > 1:
         auto["passos"] = "; ".join(f"{a - b:.0f}" for a, b in zip(zs, zs[1:]))
-    p.furos.posicoes = [(y, z) for z in zs for y in ys]
 
 
 def _iguais(a: str, b: str) -> bool:
@@ -369,6 +375,99 @@ def _montar(v: dict, tipo: str, a: _Reta, b: _Reta) -> tuple[mef.Ligacao, _Lugar
     return g, lugar, p, auto
 
 
+# --- viga dos dois lados do pilar (AS.4k, D-3697) -----------------------------------------------------------------------------
+MESMO_PAINEL = 0.75                                         # m, entre as vigas que dividem o painel da alma do pilar, em qualquer altura
+DO_PILAR = ("fim", "sobra_pilar", "tampa", "t_tampa")       # o que é um só, com viga dos dois lados
+DOS_FUROS = ("sobra_cima", "sobra_baixo", "linhas", "passos", "borda")
+
+
+def _no_topo(a: _Reta, b: _Reta) -> np.ndarray:
+    """Onde a face de cima da viga encontra a face do pilar em que ela chega."""
+    (p, d, n), (q, e, m) = a.fora(-b.u)[0], b.fora(-a.u)[1]
+    return _cruzam(p + a.tf / 2 * n, d, q + b.tf / 2 * m, e)
+
+
+def desnivel(no: tuple[_Reta, _Reta], outro: tuple[_Reta, _Reta]) -> float:
+    """mm, do topo da outra viga ao desta, ao longo da mesa do pilar em que a outra chega: como a calculadora o conta."""
+    a, b = no
+    return 1000 * float((_no_topo(*no) - _no_topo(*outro)) @ -b.fora(-a.u)[0][1])
+
+
+def _opostos(no: tuple[_Reta, _Reta], outro: tuple[_Reta, _Reta]) -> bool:
+    (a, b), (c, d) = no, outro
+    return float(a.u[:2] @ c.u[:2]) < -0.9 * float(np.linalg.norm(a.u[:2]) * np.linalg.norm(c.u[:2])) and math.dist(_no_topo(a, b)[:2], _no_topo(c, d)[:2]) < 2.0 \
+        and abs(float(_no_topo(a, b)[2] - _no_topo(c, d)[2])) < MESMO_PAINEL
+
+
+def torto(no: tuple[_Reta, _Reta]) -> float:
+    """O que falta para a mesa de trás do pilar estar a prumo: é nela que a conta se apoia."""
+    a, b = no
+    return round(1.0 - abs(float(b.fora(-a.u)[0][1][2])), 7)
+
+
+def _do_outro_lado(edificio, ligacoes, ib: str, no: tuple[_Reta, _Reta], menos=()) -> list:
+    """[(a ligação, as peças dela)] dos joelhos de `ligacoes` que chegam ao pilar `ib` do outro lado deste nó, no mesmo trecho."""
+    achadas = []
+    for y in ligacoes:
+        if y.tipo != lm.JOELHO or y.id in menos or ib not in y.pecas[:2]:
+            continue
+        try:
+            achadas += [(y, par) for par in _achar(_Obra(edificio, y), next(i for i in y.pecas[:2] if i != ib), ib) if _opostos(no, par)]
+        except LigacaoInvalida:
+            continue
+    return achadas
+
+
+def _vizinha(obra: _Obra, ia: str, ib: str, no: tuple[_Reta, _Reta]):
+    """(a ligação, as peças dela) do joelho do outro lado do mesmo pilar; nada quando ele não há ou não coube."""
+    vivas = [y for y in obra.e.ligacoes_metalicas if not y.problema and ia not in y.pecas[:2]]
+    achadas = _do_outro_lado(obra.e, vivas, ib, no, (obra.x.id,))
+    if not achadas:
+        return None
+    y, par = achadas[0]
+    if len(achadas) > 1 or _do_outro_lado(obra.e, vivas, ib, par, (obra.x.id, y.id)):
+        raise LigacaoInvalida(f"{obra.nome(ib)} recebe mais de duas vigas neste trecho, e a conta do joelho vale para uma de cada lado")
+    return y, par
+
+
+def opostos(edificio, x: lm.LigacaoMetalica, outros) -> list[lm.LigacaoMetalica]:
+    """Dos joelhos em `outros`, os que dividem com `x` o painel do pilar: chegam a ele do outro lado, no mesmo trecho."""
+    try:
+        obra = _Obra(edificio, x)
+        ia, ib = _viga_e_pilar(obra)
+        lados = [y for no in _achar(obra, ia, ib) for y, _par in _do_outro_lado(edificio, [y for y in outros if ia not in y.pecas[:2]], ib, no, (x.id,))]
+    except LigacaoInvalida:
+        return []
+    return list({y.id: y for y in lados}.values())
+
+
+def _montar_os_dois(v: dict, v2: dict, no: tuple[_Reta, _Reta], outro: tuple[_Reta, _Reta]) -> tuple[mef.Ligacao, _Lugar, lt.Parametros, dict, dict]:
+    """As duas vigas na mesma montagem, no lugar da primeira, que é a que diz como o pilar acaba."""
+    if any(x["posicao_chapa"] != lm.EM_PE for x in (v, v2)):
+        raise LigacaoInvalida("com viga dos dois lados do pilar, a chapa de ligação fica em pé, na mesa dele, nas duas")
+    if v2.get("diagonal"):
+        raise LigacaoInvalida("com viga dos dois lados, o pilar leva uma diagonal só: tire a de um dos joelhos")
+    v2 = {**v2, **{k: v[k] for k in DO_PILAR}}
+    _g, lugar, p, auto = _montar(v, lm.JOELHO, *no)
+    _g, _lugar, p2, auto2 = _montar(v2, lm.JOELHO, *outro)
+    try:
+        p = po.juntar(p, p2, desnivel(no, outro))
+        livres = [not any(x[k] for k in DOS_FUROS) for x in (v, v2)]
+        po.livrar_dos_enrijecedores(p, *livres)
+        g = lt.montar(p)
+    except mef.LigacaoInvalida as erro:
+        raise LigacaoInvalida(str(erro)) from None
+    for q, x, livre in ((p, auto, livres[0]), (replace(po.do_outro_lado(p).p, furos=p.outra.furos), auto2, livres[1])):
+        if livre and q.portico.parafusada:
+            _filas_em(x, sorted({z for _y, z in q.furos.posicoes}, reverse=True), 1000 * _limites(q)[1])
+            x.update(sobra_cima=q.sobra_sup, sobra_baixo=q.sobra_inf)
+    a, b = outro
+    mesas = sorted(_mesas_montadas(g, VIGA + lt.OUTRO), key=lambda x: float(np.vstack([lugar.ponto(q) for q in np.vstack(x.poligonos)]).mean(0) @ b.u))
+    if max(float(np.linalg.norm(_longe(q, m))) for x, m in zip(mesas, a.fora(-b.u)) for q in _linha(x, lugar)) > ENCAIXE:
+        raise LigacaoInvalida("a ligação montada não acompanha as mesas da viga do outro lado: confira a posição e o perfil dela")
+    return g, lugar, p, auto, auto2
+
+
 # --- o nó, para a calculadora (AS.4i) -------------------------------------------------------------------------------------
 IGUAIS = {"angulo": 0.1, "altura": 2.0, "cone": 0.001, "medida": 0.06, "furo": 2.0}          # graus, mm e m/m: diferença que não é diferença
 
@@ -455,6 +554,14 @@ class No:
             return self.a.fora(-self.b.u)[0]
         Y = _uni(np.cross(self.a.mesas[0][2], self.a.u))
         return self.a.fora(np.array([0.0, 0.0, 1.0]) - Y[2] * Y)[0]
+
+    @property
+    def torto(self) -> float:
+        return torto((self.a, self.b))
+
+    def desnivel(self, outro: "No") -> float:
+        """No joelho, mm do topo da viga de `outro`, do outro lado do pilar, ao desta."""
+        return desnivel((self.a, self.b), (outro.a, outro.b))
 
     @property
     def esforcos_em(self) -> np.ndarray:
@@ -660,10 +767,10 @@ def _cortar(obra: _Obra, f: Feito, r: _Reta, g: mef.Ligacao, nome: str, porta: b
     f.cortar(r.ident, a, r.perto - 0.005 * r.u if falta < 0 else a - 0.005 * r.u, n)
 
 
-def _soldas(f: Feito, g: mef.Ligacao, chaves: dict[str, str], ids: dict[str, str], v: dict, soldada: bool, s: str) -> None:
+def _soldas(f: Feito, g: mef.Ligacao, soldas: list, chaves: dict[str, str], ids: dict[str, str], v: dict, soldada: bool, s: str) -> None:
     """Um cordão do modelo por peça que encosta em outra, com a perna do maior filete entre as duas; as iguais na mesma peça vão juntas."""
     de_cada: dict[tuple, dict] = {}
-    for w in g.soldas:
+    for w in soldas:
         a, b = (ids.get(g.peca(k).barra) or chaves[k] for k in (w.de, w.na))
         if a in ids.values() and b not in ids.values() or a in ids.values() and b in ids.values() and w.na.startswith(PILAR):
             principal, outra = a, b
@@ -683,37 +790,68 @@ def _soldas(f: Feito, g: mef.Ligacao, chaves: dict[str, str], ids: dict[str, str
         f.soldar(f"S{k}{s}", principal, outras, {**v, "perna": perna, "lados": lados}, uniao)
 
 
-def fazer(obra: _Obra, v: dict, f: Feito) -> None:
+def _viga_e_pilar(obra: _Obra) -> tuple[str, str]:
+    """As duas peças do joelho; o pilar é a mais em pé, qualquer que seja a ordem em que foram escolhidas."""
     ia, ib = obra.x.pecas[:2]
+    em_pe = [abs(float(_uni(np.subtract(*_eixo(obra.de[i][0])))[2])) for i in (ia, ib)]
+    return (ib, ia) if em_pe[0] > em_pe[1] else (ia, ib)
+
+
+def fazer(obra: _Obra, v: dict, f: Feito) -> None:
     tipo = obra.x.tipo
-    if tipo == lm.JOELHO and abs(float(_uni(np.subtract(*_eixo(obra.de[ia][0])))[2])) > abs(float(_uni(np.subtract(*_eixo(obra.de[ib][0])))[2])):
-        ia, ib = ib, ia
+    ia, ib = _viga_e_pilar(obra) if tipo == lm.JOELHO else obra.x.pecas[:2]
     for k, (a, b) in enumerate(_achar(obra, ia, ib)):
         s = "" if k == 0 else f"-{k + 1}"
-        g, lugar, p, auto = _montar(v, tipo, a, b)
+        vizinha = _vizinha(obra, ia, ib, (a, b)) if tipo == lm.JOELHO else None
+        sou = VIGA                                          # o nome desta viga na montagem
+        if vizinha is None:
+            g, lugar, p, auto = _montar(v, tipo, a, b)
+        else:
+            y, par = vizinha
+            dela = {**lm.padroes(tipo), **y.parametros}
+            if _manda(obra, v, dela, (a, b), vizinha):
+                g, lugar, p, auto, _dela = _montar_os_dois(v, dela, (a, b), par)
+            else:
+                g, lugar, p, _dela, auto = _montar_os_dois(dela, v, par, (a, b))
+                sou = VIGA + lt.OUTRO
+                if any(v[c] != dela[c] for c in DO_PILAR):
+                    f.avisar(f"o pilar acaba como em {y.nome}, a ligação do outro lado dele")
         f.auto.update(auto)
+        minha = lambda nome: vizinha is None or po.e_da_outra(nome) is (sou != VIGA)  # noqa: E731, B023
         usadas: set[str] = set()
         chaves, vistas = {}, {}
         for x in g.pecas:
-            if x.grupo == mef.CHAPA:
+            if x.grupo == mef.CHAPA and minha(x.nome):
                 chaves[x.nome] = _sigla(x.nome, usadas) + s
                 vistas[x.nome] = _chapa(f, chaves[x.nome], x, g, lugar, v["aco"])
-        _parafusos(f, g, lugar, v, s)
-        ids = {VIGA: ia, PILAR if tipo == lm.JOELHO else VIGA + lt.OUTRO: ib}
-        _soldas(f, g, chaves, ids, v, not p.portico.parafusada, s)
-        _cortes(obra, f, p, g, lugar, a, b)
+        parafusos = [x for x in g.parafusos if minha(x.pecas[0])]
+        _parafusos(f, g, parafusos, lugar, v, s)
+        ids = {sou: ia, PILAR if tipo == lm.JOELHO else VIGA + lt.OUTRO: ib}
+        _soldas(f, g, [x for x in g.soldas if vizinha is None or x.nome.startswith("Outro lado: ") is (sou != VIGA)], chaves, ids, v, not p.portico.parafusada, s)
+        if sou == VIGA:
+            _cortes(obra, f, p, g, lugar, a, b)
+        else:
+            _cortar(obra, f, a, g, sou, False, lugar)
         if f.vista is None:
-            _vista(f, g, p, vistas)
+            _vista(f, g, parafusos, vistas)
 
 
-def _parafusos(f: Feito, g: mef.Ligacao, lugar: _Lugar, v: dict, s: str) -> None:
-    if not g.parafusos:
+def _manda(obra: _Obra, v: dict, dela: dict, no: tuple[_Reta, _Reta], vizinha) -> bool:
+    """Se é esta a primeira viga da conta, com as peças do pilar: a que tem a diagonal; senão a que tem a mesa de trás do pilar a prumo; senão a mais antiga."""
+    y, par = vizinha
+    ordem = [x.id for x in obra.e.ligacoes_metalicas]
+    daqui, de_la = ((not w["diagonal"], torto(n), ordem.index(x.id) if x.id in ordem else len(ordem)) for w, n, x in ((v, no, obra.x), (dela, par, y)))
+    return daqui < de_la
+
+
+def _parafusos(f: Feito, g: mef.Ligacao, parafusos: list, lugar: _Lugar, v: dict, s: str) -> None:
+    if not parafusos:
         return
     try:
-        lugares = [lugar.ponto(mef.pontas_do_parafuso(g, x)[0]) for x in g.parafusos]
+        lugares = [lugar.ponto(mef.pontas_do_parafuso(g, x)[0]) for x in parafusos]
     except mef.LigacaoInvalida as erro:
         raise LigacaoInvalida(str(erro)) from None
-    f.parafusar(f"PF{s}", lugares, lugar.E @ g.parafusos[0].eixo, {**v, "diametro": f.auto["diametro"]})
+    f.parafusar(f"PF{s}", lugares, lugar.E @ parafusos[0].eixo, {**v, "diametro": f.auto["diametro"]})
 
 
 def _cortes(obra: _Obra, f: Feito, p: lt.Parametros, g: mef.Ligacao, lugar: _Lugar, a: _Reta, b: _Reta) -> None:
@@ -734,15 +872,15 @@ def _cortes(obra: _Obra, f: Feito, p: lt.Parametros, g: mef.Ligacao, lugar: _Lug
         raise LigacaoInvalida(f"{obra.nome(porta[0].ident)} acaba no nó e não pode continuar para cima: suba a ponta dela ou termine-a reta")
 
 
-def _vista(f: Feito, g: mef.Ligacao, p: lt.Parametros, vistas: dict) -> None:
+def _vista(f: Feito, g: mef.Ligacao, parafusos: list, vistas: dict) -> None:
     """A chapa de ligação de frente; sem ela, a alma da viga e o que se solda nela."""
     nome = next((n for n in vistas if n.startswith(("Chapa de topo", "Chapa do canto"))), None)
     if nome is None:
         return
     origem, u, v, contorno = vistas[nome]
     no_plano = lambda q: (1000 * float((q - origem) @ u), 1000 * float((q - origem) @ v))  # noqa: E731
-    furos = [(*no_plano(x.centro), x.d + x.folga) for x in g.parafusos]
-    _conferir_furos(f, contorno, furos, g.parafusos[0].d) if furos else None
+    furos = [(*no_plano(x.centro), x.d + x.folga) for x in parafusos]
+    _conferir_furos(f, contorno, furos, parafusos[0].d) if furos else None
     perfis = []
     for x in g.pecas:                                        # as mesas e almas que chegam nesta chapa
         if x.grupo == mef.CHAPA and "Mísula" not in x.nome:

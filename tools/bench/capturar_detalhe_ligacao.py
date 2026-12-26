@@ -2,7 +2,7 @@
 
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
-os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e);
+os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j);
 com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
 """
 from __future__ import annotations
@@ -43,11 +43,19 @@ PORTICOS = {"joelho": (lt.JOELHO, {}), "joelho_inclinado": (lt.JOELHO, {"fim": p
             "cumeeira_quebrada": (lt.CUMEEIRA, {"angulo": 20.0, "angulo_outro": 0.0, "misula": po.NENHUMA})}
 
 VARIAVEIS = {"joelho": {}, "deitada": {"chapa": po.HORIZONTAL}, "diagonal": {"chapa": po.DIAGONAL}, "misula": {"misula": po.SOLDADA}, "cumeeira": None, "base": None}     # AS.4e
+FORA_DO_PORTICO = {"topo": (lt.TOPO, lt.ALMA, None), "simples": (lt.CHAPA_SIMPLES, lt.ALMA, None), "viga": (lt.CHAPA_SIMPLES, lt.VIGA, None),
+                   "emenda": (lt.EMENDA_TOPO, "", None), "pico": (lt.EMENDA_TOPO, "", -0.05), "talas": (lt.EMENDA_TALAS, "", None)}     # AS.4j: (tipo, apoio, abertura do outro lado)
+VARIAVEIS |= dict.fromkeys(FORA_DO_PORTICO)
 
 
 def variavel(qual: str) -> lt.Parametros:
     barra = lambda nome, perfil, ponta=1: lt.barra_do_perfil(nome, perfil, ACO, ponta, 6.0)  # noqa: E731
     pilar = "IV 300/800 × 200 × 8 × 12,5"
+    if qual in FORA_DO_PORTICO:
+        t, apoio, cone_outro = FORA_DO_PORTICO[qual]
+        onde = barra("Viga de apoio", "IV 700/900 × 250 × 8 × 12,5") if apoio == lt.VIGA else lt.Barra("Pilar", se.secao("W 610 × 174,0"), ACO)
+        p = lt.sugerir(t, lt.barra_do_perfil("Viga", "IV 400/800 × 200 × 8 × 12,5", ACO, 1, 8.0), onde if apoio else None, apoio=apoio or lt.MESA, cone_outro=cone_outro)
+        return replace(p, casos={"ELU 1": (0.0, 0.0, -60.0, 0.0, 0.0 if t == lt.CHAPA_SIMPLES else 60.0, 0.0)})
     if qual == "base":
         p = lt.sugerir(lt.BASE, None, barra("Pilar", pilar, 0))
     elif qual == "cumeeira":

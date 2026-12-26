@@ -60,6 +60,7 @@ class Contexto:
     piscinas: dict | None = None
     escadas: dict | None = None
     radiers: object = None                # SE.4b: `fundacoes.radier.ProcessamentoRadiers`
+    escolha: object = None                # MET.22e: `metalica_desenho.Escolha`; None = a estrutura metálica inteira
     interacao: dict | None = None         # SE.6c: a interação solo-estrutura já calculada para os blocos, que os tubulões reaproveitam
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
@@ -127,7 +128,7 @@ class Resultado:
 # --- geração ---------------------------------------------------------------------------------------------------------
 def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
           andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None, piscinas=None,
-          escadas=None, radiers=None) -> tuple[list, list[str]]:
+          escadas=None, radiers=None, escolha=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
@@ -142,9 +143,10 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
     antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe). `pavimentos` e `detalhe`
     restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`). `lajes`: dicionário onde o
-    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9)."""
+    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9).
+    `escolha`: os desenhos da estrutura metálica pedidos (MET.22e)."""
     ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes,
-                   piscinas, escadas, radiers)
+                   piscinas, escadas, radiers, escolha)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
         if tipo not in DETALHADORES:
@@ -704,6 +706,17 @@ def _pecas(projeto, edificio, grelhas=None):
     return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios) + do_pi, avisos
 
 
+def _metalicas(projeto, edificio, escolha=None):
+    """MET.22: a montagem e a fabricação da estrutura metálica, pela geometria do modelo e pelos critérios do detalhe. `escolha`
+    (`metalica_desenho.Escolha`): só esses desenhos."""
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.desenho import folhas_metalicas as fm
+    from estructo.modelo.pre_moldado import e_metalico
+    if not e_metalico(edificio):
+        return [], []
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)))
+
+
 def _muros(projeto, edificio, calculados=None):
     """Muros de arrimo (22/11/2026, processamento global): o cálculo do motor do MuroCalc
     (`fundacoes.muros.central.calcular_muro`, o mesmo do Calcular muro) e o detalhe aprovado (`muro_desenho`, versão 7
@@ -876,6 +889,9 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
                                                 ("forma_pre_moldado", "painel_pi"), ("armadura_laje", "painel_pi"),
                                                 ("forma_pre_moldado", "montagem_paineis_pi")},
          lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
+    # MET.22: também só geometria, na etapa da estrutura metálica
+    _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},
+         lambda c: _metalicas(c.projeto, c.edificio, c.escolha)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}
@@ -897,7 +913,7 @@ def chave(doc) -> tuple:
     tipo = a.get("tipo", "")
     if tipo == "impossivel_dimensionar":
         tipo = a.get("elemento", tipo)
-    return (doc.tipo, tipo, doc.pavimento_id, doc.nome)
+    return (doc.tipo, tipo, doc.pavimento_id, a.get("vista_id") or doc.nome)          # MET.22g: a vista criada muda de nome
 
 
 def _sem_ids(v):
@@ -914,7 +930,10 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
-    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros")}     # `numeros`: os da locação (SE.8b)
+    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
+                                               "vistas", "pecas_no_desenho",                        # MET.30: só para as cotas e marcas do editor
+                                               "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas",           # MET.30b
+                                               "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
     return _sem_ids(a)
@@ -1044,7 +1063,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if not mudou_forma and not forcar and _otimizada_fica(atual, novo):
             res.iguais.append(atual.nome)         # PG.34: a planta de lajes otimizada não volta ao arranjo rápido
             continue
-        refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and not mesmo_desenho(atual, novo)
+        # MET.30b e 30c: o desenho de peça metálica de antes ganha as projeções, para criar vistas no editor, e os dados que as tags leem
+        sem_projecoes = any(c in (novo.aplicacao or {}) and c not in (atual.aplicacao or {}) for c in ("projecoes", "dados_das_pecas"))
+        refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and (sem_projecoes or not mesmo_desenho(atual, novo))
         if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
             # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS
@@ -1055,6 +1076,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             depois = copy.deepcopy(atual)
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+            depois.nome = novo.nome
             depois.desatualizado = False
             if forcar:
                 depois.verificacao = vf.GERADA
@@ -1122,6 +1144,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                     alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
+    from estructo.aplicacoes import metalica_escala as ms
+    res.diferenca = ms.vistas_junto(edificio, res.diferenca, getattr(projeto, "criterios_pranchas", None))
     return res
 
 
@@ -1260,6 +1284,8 @@ def sem_refazer(res: Resultado, ids) -> Resultado:
     ids = set(ids)
     alterados = []
     for e in res.diferenca.alterados:
+        if e.tipo == "VistaFolha" and e.antes.documento_id in ids:      # MET.28b: a vista segue o desenho, que não mudou
+            continue
         if e.id in ids:
             depois = copy.deepcopy(e.antes)
             depois.desatualizado = True
@@ -1305,9 +1331,10 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str, grelhas=None) -> 
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
     depois.verificacao, depois.desatualizado = vf.GERADA, False
     depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
-    return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
-                        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
-                                              depois=depois),))
+    from estructo.aplicacoes import metalica_escala as ms
+    return ms.vistas_junto(edificio, cm.Diferenca(
+        f"Refazer {doc.nome} pelo cálculo", edificio.id,
+        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc), depois=depois),)), getattr(projeto, "criterios_pranchas", None))
 
 
 def _sem_marca_rapida(doc):

@@ -1,0 +1,290 @@
+"""MET.29: a calculadora de ligação metálica ligada a uma ligação do projeto.
+
+Os perfis vêm dos nós e os esforços do pórtico; o Calcular guarda o detalhe e o resultado no projeto, e «Importar para o 3D» leva o detalhe a
+todos os nós da ligação. A faixa de cima diz de quem é o detalhe e se o 3D consegue repeti-lo.
+"""
+from __future__ import annotations
+
+import copy
+
+import shiboken6
+from PySide6.QtCore import QObject, Qt
+from PySide6.QtWidgets import QMessageBox, QPushButton
+
+from estructo.aco import ligacao_guardada as gd
+from estructo.aco.ligacao_mef import LigacaoInvalida
+from estructo.aplicacoes import importar_ligacoes as il
+from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.modelo import ligacoes_projeto as lgp
+from estructo_ui.ferramenta_isolada import DESATUALIZADO
+
+DO_PROJETO = "Vem dos nós desta ligação: mude no modelador"
+ESFORCOS = {lgp.DO_PORTICO: "esforços do pórtico", lgp.DIGITADOS: "esforços digitados", lgp.DE_EXEMPLO: "esforços de exemplo: digite os do projeto"}
+
+
+class LigacaoVinculada(QObject):
+    def __init__(self, controle, x: lgp.LigacaoDeProjeto) -> None:
+        from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
+        from estructo_ui.teclas_globais import vigiar_verificacao
+        self.calc = c = vigiar_verificacao(CalculadoraLigacaoMetalica(calcular_ao_abrir=False))
+        super().__init__(c)
+        c.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)     # a vista 3D dela não reabre
+        self.controle, self.x = controle, copy.deepcopy(x)
+        self.mensagem, self._dois_lados, self.ilegivel = "", False, ""
+        self._em_calculo: dict | None = None
+        for i in reversed(range(c.tipo.count())):
+            if c.tipo.itemData(i) not in lp.TIPOS_DO_NO[x.no]:
+                c.tipo.blockSignals(True)
+                c.tipo.removeItem(i)
+                c.tipo.blockSignals(False)
+        c.nome.setReadOnly(True)
+        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio):
+            w.setEnabled(False)
+            w.setToolTip(DO_PROJETO)
+        self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()
+        self.guardar_bt.setToolTip("Guarda o detalhe no projeto sem calcular. O Calcular já guarda")
+        self.importar_bt.setToolTip("Põe ou refaz este detalhe em todos os nós da ligação, no 3D da estrutura")
+        self.parecidos_bt.setToolTip("Os nós ainda sem ligação, de mesmos perfis e esforços parecidos, passam a usar este detalhe")
+        for b, f in ((self.parecidos_bt, self.juntar_parecidos), (self.guardar_bt, self.guardar), (self.importar_bt, self.importar)):
+            b.setMinimumHeight(40)
+            b.clicked.connect(lambda *_, f=f: f())
+            c.cabecalho.adicionar_acao(b)
+        self.parecidos_bt.hide()
+        c.pode_fechar = self.pode_fechar
+        c.vai_calcular.connect(self._vai_calcular)
+        c.calculada.connect(self._calculada)
+        c.redesenhada.connect(self._redesenhada)
+        controle.mudou.connect(self.modelo_mudou)
+        self._ligado = True
+        self._carregar()
+        self._ver_parecidos()
+
+    # --- entre o projeto e os campos --------------------------------------------------------------------------------------
+    def _carregar(self) -> None:
+        e = self.x.entrada
+        self.calc.setWindowTitle(f"Ligação {self.x.nome}")
+        self.calc.cabecalho.titulo.setText(f"Estructo / Ligação {self.x.nome}")
+        self.calc.nome.setText(self.x.nome)
+        try:
+            self.calc.abrir_dados(gd.ler(e), e.get("limite", gd.LIMITE), e.get("vao", gd.VAO), self.x.origem == lgp.DE_EXEMPLO)
+            self.ilegivel = ""
+        except LigacaoInvalida as erro:
+            self.ilegivel = str(erro)
+        self._partida = self.entrada()                      # como os campos a escrevem: é com ela que se vê o que mudou
+        self.calc.atualizar_previa()
+        r = self.x.resultado
+        if r and r.get("assinatura") == lgp.assinatura(e):
+            self.calc.estado.definir(DESATUALIZADO, f"calculada antes: {'atende' if r['ok'] else 'não atende'}, com "
+                                     f"{100 * r['aproveitamento']:.0f} % em {r['governa'].lower()}. Calcule para ver de novo as tensões")
+        self.mostrar()
+
+    def _trocar_casos(self) -> None:
+        """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam."""
+        if self._partida is None or self._casos_da_tela() != self._partida["casos"]:
+            return
+        self.calc.escrever_casos({k: tuple(v) for k, v in self.x.entrada["casos"].items()})
+        self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
+        self._partida = {**self._partida, "casos": self._casos_da_tela()}
+        self.calc._entrada_mudou()  # noqa: SLF001
+
+    def _casos_da_tela(self) -> dict | None:
+        """Só os esforços: outro campo que não se lê não impede de trocá-los."""
+        try:
+            return {k: list(v) for k, v in self.calc._casos().items()}  # noqa: SLF001
+        except LigacaoInvalida:
+            return None
+
+    def entrada(self) -> dict | None:
+        """A dos campos; None quando algum não se lê."""
+        c = self.calc
+        try:
+            return gd.guardar(c.dados(), c.limite.value(), c.vao.value())
+        except LigacaoInvalida:
+            return None
+
+    @property
+    def mudada(self) -> bool:
+        return self.entrada() != self._partida
+
+    def _pronta(self, resultado: dict | None = None) -> lgp.LigacaoDeProjeto | None:
+        """A ligação com o que está nos campos."""
+        e = self.entrada()
+        if e is None:
+            return None
+        y = copy.deepcopy(self.x)
+        if e != self._partida or resultado is not None:
+            if e.get("casos") != self.x.entrada.get("casos"):
+                y.origem, y.modelo = lgp.DIGITADOS, ""
+            y.entrada = e
+        if resultado is not None:
+            y.resultado = resultado
+        return y
+
+    def _gravar(self, y: lgp.LigacaoDeProjeto, descricao: str) -> bool:
+        if y == self.controle.ligacao(self.x.id):
+            return True
+        if not self.controle.guardar(y, descricao):
+            return False
+        self.x, self._partida = copy.deepcopy(self.controle.ligacao(y.id)), self.entrada()
+        return True
+
+    # --- os botões --------------------------------------------------------------------------------------------------------
+    def _vai_calcular(self) -> None:
+        """A entrada do cálculo é a dos campos de agora, já com o que mudou no projeto."""
+        if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
+            self._sincronizar()
+        self._em_calculo = self.entrada()
+
+    def _calculada(self, r) -> None:
+        if self.controle.ligacao(self.x.id) is None or self.ilegivel:
+            self.mostrar()
+            return
+        self._sincronizar()
+        e = self.entrada()
+        if e != self._em_calculo:                           # a entrada mudou enquanto o cálculo corria: o resultado é da anterior
+            self.mensagem = "O projeto mudou enquanto a ligação era calculada: calcule de novo."
+            self.mostrar()
+            return
+        self._gravar(self._pronta(lj.resumo(e, r)), f"Dimensionar {self.x.nome}")
+        self.mensagem = ""
+        self.mostrar()
+
+    def guardar(self) -> bool:
+        self._sincronizar()
+        y = self._pronta()
+        if y is None:
+            self.mensagem = "Corrija a entrada antes de guardar."
+            self.mostrar()
+            return False
+        feito = self._gravar(y, f"Guardar {self.x.nome}")
+        if feito:
+            self.mensagem = f"{self.x.nome} guardada no projeto."
+        self.mostrar()
+        return feito
+
+    def importar(self) -> bool:
+        if self.mudada and not self.guardar():
+            return False
+        textos = []
+        self.controle.avisou.connect(textos.append)
+        feito = self.controle.importar([self.x.id])
+        self.controle.avisou.disconnect(textos.append)
+        self.x = copy.deepcopy(self.controle.ligacao(self.x.id))            # com a macro de cada nó
+        self.mensagem = " ".join(textos)
+        self.mostrar()
+        return feito
+
+    def _ver_parecidos(self) -> None:
+        lida = self.controle.leitura(com_esforcos=False)
+        antes, self._dois_lados = self._dois_lados, lj.dos_dois_lados(lida, self.x)
+        if antes != self._dois_lados:
+            self.mostrar()
+        self._parecidos = lj.parecidos(lida, self.x) if self.x.origem == lgp.DO_PORTICO else []
+        n = len(self._parecidos)
+        self.parecidos_bt.setVisible(n > 0)
+        self.parecidos_bt.setText(f"Usar em mais {n} nó{'s' if n > 1 else ''} parecido{'s' if n > 1 else ''}")
+
+    def juntar_parecidos(self) -> bool:
+        """Os nós parecidos entram, e os casos passam a ser os que governam no grupo inteiro."""
+        y = self._pronta()
+        if y is None or not self._parecidos:
+            return False
+        lida = self.controle.leitura(pai=self.calc)
+        try:
+            y = lj.com_lugares(lida, y, [*(q.pecas for q in y.lugares), *(q.pecas for q in self._parecidos)])
+        except LigacaoInvalida as erro:
+            self.mensagem = f"{erro}."
+            self.mostrar()
+            return False
+        if not self.controle.guardar(y, f"Juntar nós a {self.x.nome}"):
+            return False
+        self.x = copy.deepcopy(self.controle.ligacao(y.id))
+        self._carregar()
+        self._ver_parecidos()
+        return True
+
+    def _redesenhada(self) -> None:
+        self.mensagem = ""
+        self.mostrar()
+
+    # --- a faixa ----------------------------------------------------------------------------------------------------------
+    def mostrar(self) -> None:
+        if not shiboken6.isValid(self.calc):
+            return
+        c, e = self.calc, self.controle.edificio
+        existe = self.controle.ligacao(self.x.id) is not None
+        for b in (self.guardar_bt, self.importar_bt):
+            b.setEnabled(existe)
+        if not existe:
+            c.faixa.texto.setText(f"{self.x.nome} saiu do projeto: o cálculo continua aqui, sem vínculo com o modelo.")
+            return
+        for b in (self.calc.calcular_bt, self.calc.ajustar_bt):
+            b.setEnabled(not self.ilegivel)
+        if self.ilegivel:
+            for b in (self.guardar_bt, self.importar_bt, self.parecidos_bt):
+                b.setEnabled(False)
+            c.faixa.texto.setText(f"<b>{self.x.nome}</b>: {self.ilegivel}. Apague-a na lista e crie de novo.")
+            return
+        nomes = lj.nomes_dos_lugares(e, [q.pecas for q in self.x.lugares])
+        nos = ", ".join(nomes[:3]) + (f" e mais {len(nomes) - 3}" if len(nomes) > 3 else "")
+        y = self._pronta()
+        texto = [f"<b>{self.x.nome}</b> · {len(nomes)} nó{'s' if len(nomes) > 1 else ''}: {nos} · {ESFORCOS[y.origem if y else self.x.origem]}"]
+        pode = False
+        if y is None:
+            texto.append("Corrija a entrada.")
+        else:
+            try:
+                il.parametros(gd.ler(y.entrada))
+                s = il.situacao(e, y, self.controle.chave(), self.controle.j.projeto, self.controle.leitura(com_esforcos=False).por_pecas())
+                pode = s.nome == il.PRONTA
+                texto.append("No 3D com este detalhe." if s.nome == il.NO_3D else "Pronta para o 3D." if pode else
+                             f"{s.nome}: {s.motivo}.")
+            except (il.NaoVaiAo3D, LigacaoInvalida) as erro:
+                texto.append(f"<b>Não vai ao 3D:</b> {erro}.")
+        if self._dois_lados:
+            texto.append("Há viga dos dois lados do pilar: cada lado é conferido sozinho, e o painel da alma do pilar com os dois momentos juntos "
+                         "fica para conferir à parte.")
+        if self.mensagem:
+            texto.append(self.mensagem)
+        self.importar_bt.setEnabled(pode)
+        c.faixa.texto.setText(texto[0] + "<br>" + " ".join(texto[1:]))
+
+    def modelo_mudou(self) -> None:
+        if not self._ligado or not shiboken6.isValid(self.calc):
+            return
+        self._sincronizar()
+        self.mostrar()
+        if self.controle.ligacao(self.x.id) is not None:
+            self._ver_parecidos()
+
+    def _sincronizar(self) -> None:
+        """Desfeita, refeita ou mudada na lista: os campos seguem o projeto. A edição em curso fica, com os esforços novos."""
+        atual = self.controle.ligacao(self.x.id)
+        if atual is not None and atual != self.x:
+            antes, editando = self.x.entrada, self.mudada
+            nova = atual.entrada != antes or atual.resultado != self.x.resultado
+            self.x = copy.deepcopy(atual)
+            if any(atual.entrada.get(c) != antes.get(c) for c in ("viga", "pilar")):
+                self._carregar()                            # outro perfil ou aço: a edição não vale mais
+            elif nova and not editando:
+                self._carregar()
+            elif atual.entrada.get("casos") != antes.get("casos"):
+                self._trocar_casos()
+
+    def perguntar(self) -> str:
+        r = QMessageBox.question(self.calc, self.x.nome, f"Guardar no projeto as mudanças de {self.x.nome}?",
+                                 QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
+        return {QMessageBox.StandardButton.Save: "guardar", QMessageBox.StandardButton.Discard: "descartar"}.get(r, "cancelar")
+
+    def pode_fechar(self) -> bool:
+        if not self._ligado or self.ilegivel or self.controle.ligacao(self.x.id) is None or not self.mudada:
+            return True
+        resposta = self.perguntar()
+        return resposta == "descartar" or resposta == "guardar" and self.guardar()
+
+    def soltar(self) -> None:
+        """O projeto fechou: a calculadora fecha sem perguntar."""
+        self._ligado = False
+        if shiboken6.isValid(self.calc):
+            self.calc.close()

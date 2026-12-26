@@ -40,7 +40,7 @@ def do_catalogo(nome: str) -> str:
 def posicao(nome: str, poligono) -> tuple[tuple[float, float], float] | None:
     """(centro da caixa, ângulo em graus) do perfil no contorno do TQS (m), com a altura no y local; None se o contorno não for o do
     perfil. Na seção simétrica fica o menor ângulo."""
-    alvo = pf.contorno(pf.perfil(nome))
+    alvo = pf.contorno_vivo(pf.perfil(nome))
     pts = [tuple(map(float, q)) for q in poligono]
     if len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
         pts = pts[:-1]

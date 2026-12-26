@@ -74,7 +74,7 @@ class ResultadoCa:
 def _pontos_da_planta(edificio, pav, indice) -> list[tuple[float, float]]:
     from estructo.analitico.cargas import _contornos_dos_pilares
     from estructo.modelo import pavimento_tipo as pt
-    from estructo.modelo.conjuntos_metalicos import banzos_de_pilar
+    from estructo.modelo.conjuntos_metalicos import fazem_de_pilar
     pts = []
     for viga in pav.vigas:
         r = pt.ler(viga, pav.id, indice)
@@ -91,14 +91,14 @@ def _pontos_da_planta(edificio, pav, indice) -> list[tuple[float, float]]:
         pts += [tuple(map(float, q)) for q in pt.ler(laje, pav.id, indice).contorno]
     for contorno in _contornos_dos_pilares(edificio, pav.id).values():
         pts += [tuple(map(float, q)) for q in contorno]
-    banzos = banzos_de_pilar(edificio)
-    if banzos:
+    de_pilar = fazem_de_pilar(edificio)
+    if de_pilar:
         from estructo.aco.secoes import secao
         from estructo.modelo.barras_metalicas import eixos_locais
-        # D-3145: a seção dos banzos dos pilares treliçados que passam pelo piso
+        # D-3145 e D-3180: a seção das barras que fazem de pilar e passam pelo piso
         cota = next(i.cota for i in edificio.instancias() if i.pavimento_id == pav.id and i.indice == indice)
         for b in edificio.barras_metalicas:
-            if b.id in banzos and min(b.inicio[2], b.fim[2]) - 0.05 <= cota <= max(b.inicio[2], b.fim[2]) + 0.05:
+            if b.id in de_pilar and min(b.inicio[2], b.fim[2]) - 0.05 <= cota <= max(b.inicio[2], b.fim[2]) + 0.05:
                 s, (_x, larg, alt) = secao(b.perfil), eixos_locais(b.inicio, b.fim, b.angulo)
                 pts += [tuple(b.inicio[k] + i * s.b / 2 * larg[k] + j * s.h / 2 * alt[k] for k in (0, 1)) for i in (-1, 1) for j in (-1, 1)]
     return pts

@@ -13,7 +13,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Iterable, Protocol
 
-from estructo.estilo3d import OPACIDADE_MINIMA, EstiloVisualizacao
+from estructo.estilo3d import EXIBICOES, OPACIDADE_MINIMA, OPACO, EstiloVisualizacao
 from estructo.geometria.encontros import CantosGuardados, IndiceVizinhos, recortar_encontros
 from estructo.prioridade import resposta_do_comando
 from estructo.geometria.solidos import Prisma, solidos_do_elemento, tem_rampa
@@ -367,6 +367,7 @@ class Cena3D:
         self.selecao: frozenset[str] = frozenset()
         self.ocultos: frozenset[str] = frozenset()          # I.4: ocultar elementos
         self.isolados: frozenset[str] | None = None         # I.4: isolar (None = sem isolamento)
+        self.layers_de = None                               # IU.LM1: edifício → `modelo.layers_modelo.LayersDoEdificio` (None: não segue)
         self.transparentes: frozenset[str] = frozenset()    # I.4: elementos transparentes
         self.cores: dict[str, Cor] = {}                     # I.6: cor por elemento (VIS-05)
         self.opacidades: dict[str, float] = {}              # I.6d: opacidade dos transparentes (VIS-07)
@@ -378,9 +379,11 @@ class Cena3D:
         self.solido = SOLIDO_NORMAL                         # K.5: sólido sob a vista analítica
         self.opacidade_solido = OPACIDADE_TRANSPARENTE
         self.fantasma = False                               # ocultos quase invisíveis em vez de sumir
+        self.exibicao = OPACO                               # estilo de exibição da vista (`estilo3d.EXIBICOES`)
         self.opacidade_modelos = 1.0                        # fator de opacidade de todos os modelos (1 = opacos)
         # organizador (28/11/2026): cor e olho dos grupos, à parte do ocultar e da cor da seleção
         self.cores_grupos: dict[str, Cor] = {}
+        self.cores_layers: dict[str, Cor] = {}              # do aço, por baixo das outras (25/12/2026)
         self.ocultos_grupos: frozenset[str] = frozenset()
 
     # MS.4 (11/12/2026, modelador sem travar): a vista 3D na tela liga; o recorte dos encontros de uma edição (0,3–0,5 s
@@ -525,6 +528,7 @@ class Cena3D:
             self.ocultos_grupos = frozenset()
             self.definir_mapa(None)                # R.12: o mapa é do resultado do outro edifício
         self.edificio = edificio
+        self._ler_cores_dos_layers()
         if self.recorte_em_segundo_plano:
             self.por_elemento = {}
             self._carga = [None, []]
@@ -544,6 +548,7 @@ class Cena3D:
         for pid in self.exibidos:
             self.renderer.remover(pid)
         self.edificio = outra.edificio
+        self._ler_cores_dos_layers()
         self.por_elemento = {k: list(v) for k, v in outra.por_elemento.items()}
         self.exibidos = dict(outra.exibidos)
         for p in self.exibidos.values():
@@ -587,6 +592,8 @@ class Cena3D:
         afetados: set[str] = set()
         for entrada in (*diferenca.criados, *diferenca.alterados, *diferenca.apagados):
             afetados.add(entrada.id)
+            if entrada.tipo == "LigacaoMetalica":                    # MET.28: os perfis que ela corta
+                afetados.update(i for x in (entrada.objeto, entrada.antes, entrada.depois) if x is not None for i in x.pecas)
             if entrada.tipo == "Abertura":
                 for obj in (entrada.objeto, entrada.antes, entrada.depois):
                     if obj is not None and getattr(obj, "laje_id", ""):
@@ -645,6 +652,7 @@ class Cena3D:
         # Era quase todo o recorte do apagar viga no LAZER da OBRA-7 (463 dos 502 prismas: o pilar inteiro, todos os
         # lances do edifício, a cada viga apagada perto dele)
         refazer = {ident for ident in refazer if ident in afetados or not _so_pilares(self.por_elemento.get(ident))}
+        self._ler_cores_dos_layers()             # trocar a função ou o perfil muda o layer
         if self.recorte_em_segundo_plano:
             self._recortar_noutra_linha(refazer)
         else:
@@ -653,7 +661,7 @@ class Cena3D:
         isolamento_saiu = self.isolados is not None and not any(self.existe(i) for i in self.isolados)
         if isolamento_saiu:
             self.isolados = None                 # o último isolado foi apagado: a vista não fica vazia
-        if (isolamento_saiu or self.ocultos or self.isolados is not None or self.transparentes or self.mapa_cores is not None
+        if (isolamento_saiu or self.ocultos or self.layers_de is not None or self.isolados is not None or self.transparentes or self.mapa_cores is not None
                 or self.solido != SOLIDO_NORMAL):     # K.5: elemento novo também sai desligado ou transparente
             self._avisar_visibilidade()     # elemento que voltou pelo desfazer volta oculto ou transparente
         return afetados
@@ -814,7 +822,7 @@ class Cena3D:
     # --- ocultar, isolar, transparência (I.4) --------------------------------------------------
     def escondidos(self) -> frozenset[str]:
         """Elementos fora do desenho: os ocultos e, com isolamento, todos os que não estão isolados."""
-        fora = set(self.ocultos) | set(self.ocultos_grupos)
+        fora = set(self.ocultos) | set(self.ocultos_grupos) | self._fora_por_layer()
         if self.isolados is not None:
             pecas_isoladas: dict[str, set[str]] = {}
             for i in self.isolados:
@@ -828,6 +836,13 @@ class Cena3D:
                 else:
                     fora.add(e)
         return frozenset(i for i in fora if self.existe(i))
+
+    def _fora_por_layer(self) -> set[str]:
+        """Elementos de layer oculto ou congelado na caixa de layers do modelador."""
+        layers = self.layers_de(self.edificio) if self.layers_de is not None and self.edificio is not None else None
+        if layers is None or not layers.estado.esconde:
+            return set()
+        return {i for i, prismas in self.por_elemento.items() if not layers.visivel(i, prismas[0].tipo if prismas else "")}
 
     def _avisar_visibilidade(self) -> None:
         definir_apagados = getattr(self.renderer, "definir_apagados", None)
@@ -921,13 +936,22 @@ class Cena3D:
         return frozenset(saida)
 
     def cores_efetivas(self) -> dict[str, Cor]:
-        """As cores dos grupos do organizador com as cores próprias por cima: a cor dada a um elemento vence a do grupo
+        """As cores dos layers do aço, as dos grupos do organizador e, por cima, as próprias: a cor dada a um elemento vence a do grupo
         das peças dele (a peça vence o elemento na busca, por isso as peças do grupo pintadas pelo usuário saem)."""
         if self.mapa_cores is not None:
             return dict(self.mapa_cores)
         grupos = {c: v for c, v in self.cores_grupos.items()
                   if c not in self.cores and elemento_da_chave(c) not in self.cores}
-        return grupos | dict(self.cores)
+        proprias = grupos | dict(self.cores)
+        return {i: c for i, c in self.cores_layers.items() if i not in proprias} | proprias
+
+    def _ler_cores_dos_layers(self) -> None:
+        """Os elementos metálicos na cor do layer deles (pedido do Eng. Rodrigo de 25/12/2026)."""
+        from estructo.modelo.layers_modelo import cores_do_aco
+        cores = cores_do_aco(self.edificio) if self.edificio is not None else {}
+        if cores != self.cores_layers:
+            self.cores_layers = cores
+            self.renderer.definir_cores(self.cores_efetivas())
 
     def definir_grupos(self, cores: dict[str, Cor], ocultos: Iterable[str]) -> None:
         """Organizador: cor das chaves dos grupos visíveis com cor e as chaves dos grupos com o olho fechado."""
@@ -957,6 +981,15 @@ class Cena3D:
         definir = getattr(self.renderer, "definir_fantasma", None)
         if definir is not None:
             definir(self.fantasma)
+
+    def definir_exibicao(self, exibicao: str) -> None:
+        """Estilo de exibição da vista: opaco, transparente, raio X, wireframe ou só as ligações opacas."""
+        if exibicao not in EXIBICOES:
+            raise ValueError(f"estilo de exibição '{exibicao}' desconhecido")
+        self.exibicao = exibicao
+        definir = getattr(self.renderer, "definir_exibicao", None)
+        if definir is not None:
+            definir(exibicao)
 
     def definir_opacidade_modelos(self, opacidade: float) -> float:
         """Opacidade de todos os modelos (o «Ajustar transparência» do Trimble): 1 = opacos; de 0,05 a 1."""

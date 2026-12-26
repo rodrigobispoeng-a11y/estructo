@@ -1,11 +1,14 @@
 """Calha do beiral, suportes, pingadeira e condutores (AS.9m, D-3589). Sem Qt.
 
 A forma é a do manual «Desenho de Estruturas Metálicas» (SENAI, 1979), módulo 8: chapa dobrada com a borda virada, por fora da parede, em barra chata presa na terça. O
-corte é montado num plano (x para fora e z para cima, a partir do eixo da terça do beiral) e repetido ao longo dela."""
+corte é montado num plano (x para fora e z para cima, a partir do eixo da terça do beiral) e repetido ao longo dela.
+
+AS.9q (D-3901): o suporte pode escorar na longarina do alto da parede. A barra gira no parafuso da terça e só encosta na longarina, por furo oblongo na vertical: o peso
+desce todo na terça, rente à alma, e o tombamento vira um par de forças horizontais, uma na terça, para fora, e outra na longarina, para dentro."""
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from estructo.analitico import aguas_pluviais as ap
 from estructo.modelo import arremates_fechamento as ar
@@ -27,6 +30,10 @@ DO_BOCAL = 0.05              # m, do condutor ao suporte
 DO_PISO = 0.10               # m, onde o condutor acaba
 JUNTO_DO_PILAR = 1.0         # m, da linha da terça ao pilar do condutor
 LADOS = 12
+ALCANCE, MENOR_ALTURA = 0.60, 0.15                          # m: da longarina abaixo da calha; do parafuso da terça a ela
+MAIOR_CALCO = 0.12           # m, entre a barra e a longarina
+ABAIXO_DA_LONGARINA = 0.04   # m, a barra passa do eixo dela
+FALTA_NAS_PONTAS = 0.30      # m: a calha pode passar isto da longarina
 
 
 @dataclass
@@ -46,6 +53,7 @@ class Beiral:
     subida: float
     pilares: list                             # t dos pilares junto da linha
     piso: float
+    longarinas: list = field(default_factory=list)                # AS.9q: [(z do eixo, x da face de fora)] das que correm o beiral todo, da mais alta à mais baixa
     barra: tuple = ()                         # do suporte: (nome, largura, espessura); a calha se afasta da parede para ela caber
 
     def telha(self, x: float) -> float:
@@ -64,6 +72,11 @@ class Beiral:
     def z_do_suporte(self) -> float:
         """O eixo do braço, por cima da parede."""
         return self.telha(self.dentro) - SOB_A_TELHA - FOLGA
+
+    @property
+    def z_do_parafuso(self) -> float:
+        """No meio da aba encostada na alma."""
+        return self.z_do_suporte - ABA_DO_SUPORTE / 2
 
     @property
     def dentro(self) -> float:
@@ -88,14 +101,39 @@ def meio_da_cheia(s: ap.Secao) -> float:
     return s.b / 2 + s.abertura * s.altura / 2
 
 
+def alturas(v: dict, beiral: Beiral) -> tuple[float, float, float]:
+    """z do alto do lado da parede, do alto do lado de fora e do fundo."""
+    z_dentro = beiral.telha(beiral.dentro) - SOB_A_TELHA
+    z_fora = min(z_dentro - TRANSBORDA, beiral.telha(beiral.fim_da_telha) - FOLGA)
+    return z_dentro, z_fora, z_fora - v["calha_a"]
+
+
+def longarina(v: dict, beiral: Beiral) -> float | None:
+    """AS.9q: z da longarina em que o suporte escora, a mais alta ao alcance; None quando ele fica só na terça."""
+    if v.get("apoio", cj.SO_NA_TERCA) != cj.NA_PAREDE:
+        return None
+    fundo = alturas(v, beiral)[2]
+    return next((z for z, x in beiral.longarinas if fundo - ALCANCE <= z <= beiral.z_do_parafuso - MENOR_ALTURA and beiral.dentro - beiral.barra[2] - x <= MAIOR_CALCO), None)
+
+
 def _longe(v: dict, barra: tuple) -> float:
     """m, do eixo do condutor ao do suporte."""
     return v["condutor_d"] / 2 + barra[1] / 2 + DO_BOCAL
 
 
 def no_suporte(v: dict, beiral: Beiral, peso: float, barra: tuple, faixa: float) -> float:
-    """kN·m de cálculo: a barra chata em balanço do pé da aba dela, na alma da terça, ao meio da calha cheia. A parede não conta como apoio."""
+    """kN·m de cálculo na barra chata com a calha cheia. Só na terça, em balanço do pé da aba dela, na alma, ao meio da calha. Com a escora (AS.9q), gira no parafuso da terça
+    e encosta na longarina: o maior dos momentos na quina de cima, na de baixo e no pé da escora."""
     s = secao(v)
+    if (z := longarina(v, beiral)) is not None:
+        x, meio = beiral.dentro - barra[2] / 2, beiral.dentro + meio_da_cheia(s)
+        alma, fundo = beiral.x_da_alma(beiral.z_do_parafuso), alturas(v, beiral)[2]
+        alto = beiral.z_do_suporte - min(z, fundo)
+        carga = GAMA_F * (peso * faixa + 77.0 * barra[1] * barra[2] * (alto + 2 * (meio - alma)))
+        empuxo = carga * (meio - alma) / (beiral.z_do_parafuso - z)
+        na_quina = carga * (x - alma) + empuxo * (beiral.z_do_suporte - beiral.z_do_parafuso)
+        no_pe = empuxo * max(0.0, fundo - z)
+        return max(na_quina, carga * (meio - x), no_pe, carga * (meio - x) - no_pe)
     braco = beiral.dentro - beiral.x_da_alma(beiral.z_do_suporte - ABA_DO_SUPORTE) + meio_da_cheia(s)
     return GAMA_F * braco * (peso * faixa + 77.0 * barra[1] * barra[2] * braco / 2)
 
@@ -124,9 +162,8 @@ class Calha:
         if v["condutor_d"] > v["calha_b"] - 0.02:
             raise ConjuntoInvalido("o condutor não cabe no fundo da calha")
         x0, x1 = beiral.dentro, beiral.dentro + v["calha_b"]
-        z_dentro = beiral.telha(x0) - SOB_A_TELHA
-        z_fora = min(z_dentro - TRANSBORDA, beiral.telha(beiral.fim_da_telha) - FOLGA)
-        fundo = z_fora - v["calha_a"]
+        z_dentro, z_fora, fundo = alturas(v, beiral)
+        self.z_da_longarina = longarina(v, beiral)
         x2 = x1 + self.secao.abertura * v["calha_a"]
         self.perfil = [(x0, z_dentro), (x0, fundo), (x1, fundo), (x2, z_fora), (x2 - BORDA, z_fora)]
         self.condutores = [_nos_pilares(t0, t1, beiral.pilares, v["condutor_cada"], v["condutor_d"]) for t0, t1 in beiral.faixas]
@@ -171,13 +208,27 @@ class Calha:
 
     def forcas_na_terca(self) -> list[tuple[float, float, float]]:
         """AS.9p: [(t do suporte, kN de aço, kN de água)], no x de `x_da_forca`. O condutor se apoia na parede."""
-        agua, caminho = 10.0 * self.secao.area_cheia, self.caminho_do_suporte()
-        suporte = 77.0 * self.barra[1] * self.barra[2] * sum(math.dist(a, b) for a, b in zip(caminho, caminho[1:]))
+        agua = 10.0 * self.secao.area_cheia
+        suporte = 77.0 * self.barra[1] * self.barra[2] * sum(math.dist(a, b) for c in (self.caminho_do_suporte(), self.caminho_da_escora()) for a, b in zip(c, c[1:]))
         return [(t, (self.peso_cheia - agua) * m + suporte, agua * m) for t, m in self.faixas_dos_suportes()]
 
     @property
     def x_da_forca(self) -> float:
         return self.beiral.dentro + meio_da_cheia(self.secao)
+
+    @property
+    def no_parafuso(self) -> tuple[float, float]:
+        """AS.9q: (x, z) em que o suporte escorado na parede entrega o peso à terça."""
+        z = self.beiral.z_do_parafuso
+        return self.beiral.x_da_alma(z), z
+
+    @property
+    def empuxo(self) -> float:
+        """AS.9q: a força horizontal do par, por kN de peso. Zero só na terça."""
+        if self.z_da_longarina is None:
+            return 0.0
+        x, z = self.no_parafuso
+        return (self.x_da_forca - x) / (z - self.z_da_longarina)
 
     @property
     def resistente(self) -> float:
@@ -190,6 +241,10 @@ class Calha:
             saida.append(f"Calha pequena: {num(self.vazao, 0)} L/min pedem mais que os {num(100 * self.util, 0)} cm de água que cabem nela. Aumente a seção, o caimento ou os condutores.")
         if self.no_condutor > min(self.bocal, self.tubo):
             saida.append(f"Condutor pequeno: chegam {num(self.no_condutor, 0)} L/min e ele leva {num(min(self.bocal, self.tubo), 0)}. Aumente o diâmetro ou ponha mais condutores.")
+        if self.v.get("apoio", cj.SO_NA_TERCA) == cj.NA_PAREDE and self.z_da_longarina is None:
+            saida.append(f"Nenhuma longarina serve de apoio à calha, e o suporte fica preso só na terça. Ela tem de correr o beiral todo, até {num(100 * ALCANCE, 0)} cm abaixo da "
+                         f"calha, {num(100 * MENOR_ALTURA, 0)} cm abaixo do parafuso da terça e a {num(100 * MAIOR_CALCO, 0)} cm do suporte. No fechamento, «Longarina no alto do painel» "
+                         "põe uma.")
         z = self.perfil[0][1]
         if self.momento > self.resistente:
             saida.append(f"Suporte da calha fraco: com a calha cheia, {num(self.momento, 2)} kN·m contra {num(self.resistente, 2)}. Aproxime os suportes ou use uma barra maior.")
@@ -204,7 +259,8 @@ class Calha:
         from estructo.unidades import formatar_numero as num
         agua = f"lâmina de {num(1000 * self.lamina, 0)} mm" if self.lamina is not None else "sem capacidade"
         return (f"Calha com caimento de {num(100 * self.v['calha_i'], 1)} % para os condutores, para chuva de {self.v['chuva']:.0f} mm/h: {num(self.vazao, 0)} L/min no maior trecho, "
-                f"{agua}; {num(self.no_condutor, 0)} L/min no condutor, que leva até {num(min(self.bocal, self.tubo), 0)}.")
+                f"{agua}; {num(self.no_condutor, 0)} L/min no condutor, que leva até {num(min(self.bocal, self.tubo), 0)}."
+                + (" Suportes com um parafuso na terça e um na longarina, este em furo oblongo na vertical, com calço até a longarina." if self.z_da_longarina is not None else ""))
 
     # --- peças ----------------------------------------------------------------------------------------------------------
     def _p(self, t: float, x: float, z: float) -> tuple:
@@ -253,6 +309,12 @@ class Calha:
             return (b.alma + self.barra[2] / 2 + z * sen) / cos, z
         return [na_alma(z - ABA_DO_SUPORTE), na_alma(z), (x0 - e, z), (x0 - e, fundo - e), (x1 + e, fundo - e), (x2 + e, z2 - 0.01)]
 
+    def caminho_da_escora(self) -> list[tuple[float, float]]:
+        """AS.9q: do fundo do suporte, soldada nele, até a longarina. Vazio quando a longarina está atrás da calha."""
+        x = self.perfil[0][0] - self.barra[2] / 2 - ESPESSURA / 2
+        alto = self.perfil[1][1] - ESPESSURA / 2 - self.barra[2]
+        return [] if self.z_da_longarina is None or self.z_da_longarina - ABAIXO_DA_LONGARINA > alto - 0.01 else [(x, alto), (x, self.z_da_longarina - ABAIXO_DA_LONGARINA)]
+
     def pecas(self, face: int, pavimento_id: str) -> list:
         saida, b, v = [], self.beiral, self.v
         (x0, _z0), (_x, fundo), (x1, _z), (x2, z2), _borda = self.perfil
@@ -264,9 +326,8 @@ class Calha:
                 x, sob = x0 + PINGO[0], 0.001
                 caminho = [(0.0, b.telha(0.0) - sob), (x, b.telha(x) - sob), (x, b.telha(x) - sob - PINGO[1])]
                 saida.append(ar.Arremate(ar.PINGADEIRA, pavimento_id, t1 - t0, sum(math.dist(p, q) for p, q in zip(caminho, caminho[1:])), self._ao_longo(caminho, t0, t1), face))
-            caminho = self.caminho_do_suporte()
-            for t in self.posicoes_dos_suportes(t0, t1):
-                saida.append(ar.Arremate(ar.SUPORTE, pavimento_id, sum(math.dist(p, q) for p, q in zip(caminho, caminho[1:])), self.barra[1],
+            for t, tipo, caminho in ((t, *c) for c in ((ar.SUPORTE, self.caminho_do_suporte()), (ar.ESCORA, self.caminho_da_escora())) if c[1] for t in self.posicoes_dos_suportes(t0, t1)):
+                saida.append(ar.Arremate(tipo, pavimento_id, sum(math.dist(p, q) for p, q in zip(caminho, caminho[1:])), self.barra[1],
                                          self._ao_longo(caminho, t - self.barra[1] / 2, t + self.barra[1] / 2), face, espessura=self.barra[2],
                                          medida=f" {self.barra[0]}"))
             d = v["condutor_d"]

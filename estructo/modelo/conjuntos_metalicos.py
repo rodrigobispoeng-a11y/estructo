@@ -58,6 +58,7 @@ CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 POR_FORA, POR_DENTRO = "Por fora", "Por dentro"
 POR_FORA_DO_PILAR, NO_EIXO = "Por fora dos pilares", "No eixo dos pilares"
 SEM_CALHA, RETANGULAR, INCLINADA = "Sem calha", "Retangular", "Lado de fora inclinado"
+SO_NA_TERCA, NA_PAREDE = "Só na terça", "Na terça e na parede"        # AS.9q
 MANTER, TROCAR = "Manter a da macro", "Trocar pelo peso do produto"
 ATRAVESSA, HORIZONTAL_DA_VISTA, VERTICAL_DA_VISTA = "De apoio a apoio", "Na horizontal da vista", "Na vertical da vista"
 
@@ -276,7 +277,10 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _medida("calha_a", "Altura do lado de fora", 0.15, 0.05, 1.0, grupo="Calha", se=_COM_CALHA, ajuda="O lado da parede fica mais alto, para a água que transborda sair por fora."),
         Parametro("calha_i", "Caimento", 0.005, "adimensional", minimo=0.005, maximo=0.05, casas=1, unidade="%", grupo="Calha", se=_COM_CALHA),
         _medida("suportes", "Suportes a cada", 1.0, 0.2, 5.0, grupo="Calha", se=_COM_CALHA, ajuda="Barra chata presa na terça do beiral."),
-        Parametro("suporte", "Barra do suporte", PELA_CONTA, opcoes=(PELA_CONTA, *SUPORTES), grupo="Calha", se=_COM_CALHA, ajuda="Pela conta, a mais leve que segura a calha cheia em balanço."),
+        Parametro("apoio", "Suporte preso", SO_NA_TERCA, opcoes=(SO_NA_TERCA, NA_PAREDE), grupo="Calha", se=_COM_CALHA,
+                  ajuda="Na parede, a barra desce por trás da calha e escora na longarina do alto, o que quase tira a torção da terça. Pede uma longarina "
+                        "até 60 cm abaixo da calha: no fechamento, ligue Longarina no alto do painel."),
+        Parametro("suporte", "Barra do suporte", PELA_CONTA, opcoes=(PELA_CONTA, *SUPORTES), grupo="Calha", se=_COM_CALHA, ajuda="Pela conta, a mais leve que segura a calha cheia."),
         Parametro("pingadeira", "Pingadeira sob a telha", True, grupo="Calha", se=_COM_CALHA, ajuda="Leva para a calha a água que volta por baixo da telha."),
         _medida("condutor_d", "Diâmetro do condutor", 0.10, 0.07, 0.50, grupo="Calha", se=_COM_CALHA),
         _medida("condutor_cada", "Condutores a cada até", 15.0, 1.0, 100.0, grupo="Calha", se=_COM_CALHA, ajuda="Nos pilares: nos das pontas e nos mais perto da divisão igual entre eles."),

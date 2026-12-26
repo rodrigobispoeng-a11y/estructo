@@ -348,3 +348,12 @@ def test_o_joelho_depois_da_chapa_da_no_mesmo(perfil):
         g.h.refazer()
         return sorted((c.nome, *(tuple(round(v, 5) for v in q) for q in sorted(_pontos(c)))) for c in g.e.chapas_metalicas), sorted(s.nome for s in g.e.soldas_metalicas)
     assert pecas((lgm.REFORCO, lgm.JOELHO)) == pecas((lgm.JOELHO, lgm.REFORCO))
+
+
+def test_ligacao_noutra_altura_nao_desfaz_a_chapa_mudada_a_mao():
+    g, p, _x = _joelho(VS, (lgm.REFORCO, lgm.JOELHO))
+    en = next(c for c in g.e.chapas_metalicas if c.nome == "JO1.EN1")
+    en.espessura = 25.0
+    v = _viga(g, "V9", (0.0, 0.0, 1.5), (2.0, 0.0, 1.5), 10.0)
+    _fazer(g, lgm.TOPO, v, p)
+    assert next(c for c in g.e.chapas_metalicas if c.nome == "JO1.EN1").espessura == 25.0

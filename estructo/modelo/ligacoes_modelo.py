@@ -28,6 +28,7 @@ PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
+CORTAM_O_PILAR = (BASE, *DE_EMENDA, *DE_PORTICO)          # mudam até onde vai a chapa de reforço da alma
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
 
 UM_LADO, OUTRO_LADO, DOIS_LADOS = "De um lado", "Do outro lado", "Dos dois lados"
@@ -508,14 +509,14 @@ def ajustar_ligacoes(edificio, dif):
     # MET.25j: a chapa de reforço encurta os enrijecedores do pilar, e a ligação que corta o pilar muda até onde ela vai
     novas = [e.objeto for e in dif.criados if e.tipo == "LigacaoMetalica"]
     com_reforco = {x.pecas[0] for x in (*edificio.ligacoes_metalicas, *novas) if x.tipo == REFORCO and x.pecas}
-    mudaram |= {i for x in novas for i in x.pecas if i in com_reforco}
+    mudaram |= {i for x in novas if x.tipo in (REFORCO, *CORTAM_O_PILAR) for i in x.pecas if i in com_reforco}
     podem = [x for x in edificio.ligacoes_metalicas if x.id not in do_comando and not any(e.id in x.pecas for e in dif.apagados)]
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
     mudaram |= {x.pecas[1] for x in podem if x.tipo in DE_PONTA and mudaram.intersection(x.pecas)}
     alvo = [x for x in podem if mudaram.intersection(x.pecas)]
     # a chapa de reforço que já estava muda com o corte desta, que então nasce de novo na face dela
     do_reforco = [*novas, *(e.depois for e in dif.alterados if e.tipo == "LigacaoMetalica" and e.depois.parametros != e.antes.parametros)]
-    alvo += [x for x in do_reforco if x.tipo != REFORCO and com_reforco.intersection(x.pecas)]
+    alvo += [x for x in do_reforco if x.tipo in CORTAM_O_PILAR and com_reforco.intersection(x.pecas)]
     if not alvo:
         return dif
     depois = _depois(edificio, dif)
@@ -541,7 +542,7 @@ def _refeitas(edificio, alvo) -> tuple[tuple, tuple, tuple]:
     pares, edificio_ = [], _acumulador(edificio, alvo)
     with muitas(edificio, len(alvo)):
         if any(x.tipo == REFORCO for x in alvo):             # ela vai até o corte do pilar, e o enrijecedor das outras nasce na face dela
-            _com_os_cortes(edificio_, [x for x in alvo if x.tipo in (BASE, *DE_EMENDA, *DE_PORTICO)])
+            _com_os_cortes(edificio_, [x for x in alvo if x.tipo in CORTAM_O_PILAR])
             alvo = sorted(alvo, key=lambda x: x.tipo != REFORCO)
         for x in alvo:
             pares.append(_refeita(edificio_, copy.deepcopy(x)))

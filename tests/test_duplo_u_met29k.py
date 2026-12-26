@@ -175,3 +175,12 @@ def test_as_outras_macros_recusam():
     g = solto(2.0, (DUPLO, DUPLO), 0.0, BANZO_U)
     with pytest.raises(lgm.LigacaoInvalida, match="um par de U pelas costas"):
         gl.gerar(g.e, lgm.LigacaoMetalica("EN1", lgm.ENRIJECEDORES, [g.e.barras_metalicas[-1].id], lgm.padroes(lgm.ENRIJECEDORES)))
+
+
+def test_os_dois_u_saem_tambem_do_perfil_proprio():
+    """MET.28h: do U próprio, com a chapa de 8 mm: largura 2 b + 8, e massa e área em dobro."""
+    from dataclasses import replace
+    u = next(p for p in pf.de_fabrica().values() if p.familia == pf.U_LAMINADO)
+    dois = next(p for p in pf.compostos([replace(u, nome="U próprio")]) if p.nome == "2U próprio (8 mm)")
+    assert (dois.forma, dois.folga) == ("2UC", 8.0) and pf.nome_do_componente(dois) == "U próprio"
+    assert (dois.b, dois.massa, dois.area) == pytest.approx((2 * u.b + 8, 2 * u.massa, 2 * u.area))

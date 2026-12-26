@@ -2361,7 +2361,13 @@ class _Gerador:
                     limite = math.inf
                 else:
                     limite = 0.5 * distancia if vizinha else distancia
-                b = min(limite if r.mesa == "Máxima" else min(0.1 * a, limite), livre)
+                # D-3950: no TQS a largura máxima da viga só corta a mesa calculada; sem o limite da laje, a «Máxima» é
+                # 0,1·a, não uma aba infinita (rigidez NaN, o pórtico não saía)
+                ate_a_laje = r.mesa == "Máxima" and limite < math.inf
+                if r.mesa == "Máxima" and not ate_a_laje:
+                    self.aviso("K2-MESA-MAXIMA", f"{v.nome}: mesa «Máxima» limitada a 0,1·a de cada lado, como o TQS "
+                               "(D-3950); para outra largura, use a mesa «Fixa»", v.id)
+                b = min(limite if ate_a_laje else min(0.1 * a, limite), livre)
                 b_flexao = b
                 # D-1965: ao lado de nervurada, b1 ≤ 0,5·b2 com b2 = vão livre entre as nervuras paralelas à viga
                 if vao_nervuras < math.inf and self.p("portico_mesa_nervurada_sem_vao") >= 0.5:
@@ -3652,8 +3658,6 @@ def entrada_no_pilar_declarado(viga, eixo, s, pilar_id, poli) -> tuple[float, fl
 
 def _abas_ate(abas, limite: float) -> list[tuple[float, float]]:
     """As abas (largura, espessura) reduzidas na mesma proporção até a soma `limite`."""
-    if any(math.isinf(b) for b, _hf in abas):                        # a mesa «Máxima» chega aqui sem limite: a largura toda é dela
-        abas = [(limite if math.isinf(b) else 0.0, hf) for b, hf in abas]
     total = sum(b for b, _hf in abas)
     if total <= limite + pg.TOL:
         return abas

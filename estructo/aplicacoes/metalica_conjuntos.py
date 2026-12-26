@@ -878,7 +878,7 @@ def cotar(v: Vista, refs, dos_furos, pe0: float, pe1: float, ao_lado: float = 0.
         _fila(v, _unicos([*dos_furos, *refs]), pe1 - s * (k + ao_lado + n * FILA_MM * mm), pe1 - s * (k + ao_lado + (n - 0.4) * FILA_MM * mm), acumuladas=True, sentido=-s)
 
 
-def aos_eixos(v: Vista, folga: tuple[float, float], pe: float) -> None:
+def aos_eixos(v: Vista, folga: tuple[float, float], pe: float, texto: str = "DE EIXO A EIXO DOS APOIOS") -> None:
     """MET.37: na linha do comprimento acabado, o que vai de cada ponta da viga ao eixo do apoio; na de cima, de eixo a eixo. `pe`: o alto da
     peça (m da folha). Fora da peça a distância não está em escala."""
     f, d, mm = v.f, v.d, v.f.mm
@@ -895,8 +895,22 @@ def aos_eixos(v: Vista, folga: tuple[float, float], pe: float) -> None:
         _tracejar(f, N_EIXO, (e, pe - 6.0 * mm), (e, alto + 1.2 * mm), TRACO_PONTO)
     desde = len(f.objetos)                                   # cada corrente é um grupo: o editor lê uma de cada vez
     mv.corrente(f, [e0, e1], alto, medidas={e0: 0.0, e1: b - a + sum(folga)}, oc=v.oc)
-    f.texto(N_COTA, "DE EIXO A EIXO DOS APOIOS", ((e0 + e1) / 2, alto - 1.6 * mm))
+    f.texto(N_COTA, texto, ((e0 + e1) / 2, alto - 1.6 * mm))
     f.juntar(COTA, desde)
+
+
+def _inclinacao(f: _Folha, catetos: tuple[float, float], x: float, y: float) -> None:
+    """MET.37: o triângulo da inclinação da barra, semelhante ao de verdade, com os catetos e a distância de PT a PT; o canto esquerdo em `x`."""
+    mm = f.mm
+    a, b = catetos
+    k = min(22.0 / a, 16.0 / b) * mm
+    w, h = max(k * a, 9.0 * mm), max(k * b, 4.0 * mm)
+    p0, p1, p2 = (x, y - h / 2), (x + w, y - h / 2), (x + w, y + h / 2)
+    f.prim(N_COTA, "Polilinha", [p0, p1, p2], fechada=True)
+    f.texto(N_COTA, f"{a:.0f}", (x + w / 2, y - h / 2 - 1.9 * mm))
+    f.texto(N_COTA, f"{b:.0f}", (x + w + 1.2 * mm, y), alinhar="esquerda")
+    ang, n = math.atan2(h, w), math.hypot(w, h)
+    f.texto(N_COTA, f"{math.hypot(a, b):.0f}", (x + w / 2 - h / n * 1.9 * mm, y + w / n * 1.9 * mm), angulo=ang)
 
 
 def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida: int, simples: bool = False, exata: bool = False, localizar: bool = True):
@@ -912,11 +926,14 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if d.vertical:
         olhares = [(-EU, "mesa"), (EV, "alma"), *([(EU, "mesa")] if _mostra(d, -EV) else [])]
     else:
-        olhares = [(EU, "mesa"), (EV, "alma"), *([(-EU, "mesa")] if _mostra(d, -EV) else [])]
+        cantoneira = len(d.corpos) == 1 and peca.perfil.startswith("L ")                   # as duas vistas já mostram as duas abas
+        olhares = [(EU, "mesa"), (EV, "alma"), *([(-EU, "mesa")] if not cantoneira and _mostra(d, -EV) else [])]
     if d.simples or d.escada:
         olhares = [x for x in olhares[:2] if d.escada or x[1] == "alma"]
     onde, vistas, faixas = 0.0, [], []
     folga = None if d.vertical or d.simples or d.escada or simples else ma.folgas_da_marca(o.f, marca)
+    pts = None if folga or d.vertical or d.simples or d.escada or simples else ma.pts_da_marca(o.f, marca)
+    folga = pts[0] if pts else folga
     for outro, qual in olhares:
         v = Vista(f, d, tr, outro, 0.0, 0.0)
         w0, w1 = v.largura()
@@ -941,7 +958,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             _dos_perfis(v)
         cotar(v, refs, dos_furos, pe0, pe1, ao_lado)
         if folga and not vistas:
-            aos_eixos(v, folga, pe0)
+            aos_eixos(v, folga, pe0, *(("DE PT A PT",) if pts else ()))
         s = -1.0 if d.vertical else 1.0
         if qual == "alma":
             for c in lista:
@@ -993,6 +1010,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
             x = dir_ + 4.0 * mm
             if x - x0 > (VISTA_MM - 60.0) * mm:
                 x, y = x0, fundo - 12.0 * mm
+    if pts and pts[1]:
+        _inclinacao(f, pts[1], x1 + 14.0 * mm, sum(vistas[0][0].p(0.0, w)[1] for w in vistas[0][0].largura()) / 2)
     if montagem and localizar and any(hasattr(q, "origem") for m in o.f.pilares for q in m.pecas):
         baixo = min(c[1] for c in caixas) - 10.0 * mm if caixas else y1
         if baixo - mpl.altura(o) * mm >= y0 - 1.0 * mm:      # embaixo dos cortes, se couber sem passar do pé do pilar; se não, ao lado deles

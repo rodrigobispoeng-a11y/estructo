@@ -5,6 +5,8 @@ de cada ponta dela ao eixo do apoio e, na outra linha, de eixo a eixo.
 """
 from __future__ import annotations
 
+import math
+
 import numpy as np
 
 from estructo.aco import fabricacao as fb
@@ -76,3 +78,45 @@ def folgas_da_marca(f: fb.Fabricacao, marca) -> tuple[float, float] | None:
         if dela is None or not any(max(abs(i - j) for i, j in zip(v, minhas)) <= 0.6 for v in (dela, dela[::-1])):
             return None
     return minhas
+
+
+PT_ATE = 1200.0                                  # mm: mais longe do que isto, o ponto de trabalho é o da outra metade da barra emendada
+
+
+def pts_da_marca(f: fb.Fabricacao, marca) -> tuple[tuple[float, float], tuple[float, float] | None] | None:
+    """MET.37, da barra solta (contraventamento): (mm de cada ponta dela ao ponto de trabalho, os catetos da inclinação de PT a PT), iguais em todas
+    as da marca; None: alguma vai de eixo a eixo ou não tem a mesma medida. Os catetos: na parede, a horizontal e a altura; na cobertura, a
+    medida ao longo do eixo mais próximo e a outra no plano dela; None: a barra não dá nenhum dos dois casos."""
+    iguais = []
+    for q in marca.pecas:
+        if not _tem_eixo(q) or q.elemento != fb.BARRA or getattr(q, "eixo_a_eixo", True) or q.elemento_id not in f.pontos:
+            return None
+        a, b = _reta(q)
+        e = (b - a) / np.linalg.norm(b - a)
+        s0, s1 = sorted(float((np.array(p) - a) @ e) for p in f.pontos[q.elemento_id])
+        folga = (-s0, s1 - float(np.linalg.norm(b - a)))
+        if not all(-0.5 <= g <= PT_ATE for g in folga):
+            return None
+        iguais.append((folga, _catetos(*f.pontos[q.elemento_id])))
+    if not iguais:
+        return None
+    primeira, catetos = iguais[0]
+    for folga, dela in iguais:
+        if not any(max(abs(i - j) for i, j in zip(v, primeira)) <= 0.6 for v in (folga, folga[::-1])):
+            return None
+        if catetos is not None and (dela is None or max(abs(i - j) for i, j in zip(dela, catetos)) > 1.0):
+            catetos = None
+    return primeira, catetos
+
+
+def _catetos(p, q) -> tuple[float, float] | None:
+    x, y, z = (abs(a - b) for a, b in zip(p, q))
+    n = math.dist(p, q)
+    if min(x, y) < 0.01 * n:                                      # na parede, ou na cobertura e paralela a um eixo
+        a, b = max(x, y), z
+    elif z < 0.3 * n:
+        a = max(x, y)
+        b = math.sqrt(n * n - a * a)
+    else:
+        return None
+    return (a, b) if min(a, b) > 0.02 * n else None

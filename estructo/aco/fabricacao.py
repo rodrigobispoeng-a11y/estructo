@@ -365,6 +365,7 @@ class Fabricacao:
     chapas_de_no: set = field(default_factory=set)    # as marcas das típicas dos contraventamentos (MET.22b)
     conjuntos: dict = field(default_factory=dict)     # marca → [(ids das peças do modelo)] dos conjuntos soldados
     formas_do_modelo: dict = field(default_factory=dict)       # MET.30: id da chapa lançada no modelo → a forma dela em `chapas`
+    pontos: dict = field(default_factory=dict)        # MET.37: id da barra solta → (início, fim), mm: os pontos de trabalho com que ela foi cortada
 
     @property
     def marcas(self) -> list[Marca]:
@@ -990,6 +991,7 @@ class _Montador:
         for b in self.e.barras_metalicas:
             if b.id in nas_trelicas or b.perfil not in pf.catalogo():
                 continue
+            self.f.pontos[b.id] = tuple(tuple(1000 * c for c in p) for p in (b.inicio, b.fim))
             self.prontos += self._pedacos(b)
 
     def _pedacos(self, b) -> list[Conjunto]:

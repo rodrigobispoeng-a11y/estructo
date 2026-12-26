@@ -69,6 +69,9 @@ ETAPA = Etapa(2, "Modelo", "pilar", (
                                palavras=("câmera", "caixa de vista", "escopo", "elevação", "corte", "ligação", "3D", "região", "detalhe")),
                             _p("metalica.detalhar_selecao", "Detalhar a seleção", "detalhar_selecao",             # MET.22e
                                palavras=("fabricação", "chapa", "peça", "conjunto", "folha", "croqui")),
+                            _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
+                               palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
+                                         "Tekla", "position")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),

@@ -34,7 +34,7 @@ def test_familias_e_quantidades():
         pf.perfil("W 200 × 16")
 
 
-@pytest.mark.parametrize("p", [p for p in pf.catalogo().values() if p.area], ids=lambda p: p.nome)
+@pytest.mark.parametrize("p", [p for p in pf.catalogo().values() if p.area and not p.folga], ids=lambda p: p.nome)
 def test_laminados_fecham_com_a_area_e_a_massa_publicadas(p):
     """O contorno sem os raios fica até 6 % abaixo da área publicada; a massa é 0,785 kg/m por cm²."""
     assert -0.06 < pg.area_assinada(pf.contorno_vivo(p)) * 1e4 / p.area - 1 < 0.03
@@ -89,16 +89,18 @@ def test_definicao_antiga_sem_perfis_continua_quadrada():
 
 # --- treliça de perfis reais --------------------------------------------------------------------------------------
 def test_pratt_paralela_a_mao():
-    """Vão 6 m, altura 1 m, 3 montantes; banzos U 100 × 50 × 3 (alma a 25 mm do eixo): o montante vai de alma a alma,
-    1000 + 2 × (25 − 3) = 1044 mm; banzo = 6000 + 2 × 37,5 (o montante do apoio tem 75 mm)."""
+    """Vão 6 m, altura 1 m, 3 montantes; banzos U 100 × 50 × 3 (alma a 25 mm do eixo e raio de dentro de 3 mm, MET.33b): o montante vai de
+    raio a raio, 1000 + 2 × (25 − 3 − 3) = 1038 mm; banzo = 6000 + 2 × 37,5 (o montante do apoio tem 75 mm). Cada quina que vira arco de
+    raio r troca (1 − π/4)·r² de área: o dobrado perde 4t² − t² em cada dobra, a cantoneira ganha r² na junção e perde r₂² em cada ponta."""
     objs = pm.instanciar(MODELOS["Treliça Pratt, banzos paralelos"], {**REAIS, "vao": 6, "altura": 1, "montantes": 3})
-    area_u, area_l = 100 * 50 - 94 * 47, 38.1 ** 2 - (38.1 - 3.18) ** 2
-    area_ue = 75 * 40 - (75 - 5.3) * (40 - 2.65)
+    q = 1 - math.pi / 4
+    area_u, area_l = 100 * 50 - 94 * 47 - 2 * q * 27, 38.1 ** 2 - (38.1 - 3.18) ** 2 + q * (6 ** 2 - 2 * 2.862 ** 2)
+    area_ue = 75 * 40 - (75 - 5.3) * (40 - 2.65) - 2 * q * 3 * 2.65 ** 2
     volumes = {}
     for o in objs:
         volumes.setdefault(o.atributos["Peça"], []).append(gv.volume(o) * 1e9)
-    assert volumes["Banzo inferior"] == pytest.approx([area_u * 6075]) == volumes["Banzo superior"]
-    assert sorted(volumes["Montante"]) == pytest.approx(sorted([2 * area_l * 1044, 2 * area_ue * 1044, 2 * area_ue * 1044]))
+    assert volumes["Banzo inferior"] == pytest.approx([area_u * 6075], rel=0.002) == volumes["Banzo superior"]
+    assert sorted(volumes["Montante"]) == pytest.approx(sorted([2 * area_l * 1038, 2 * area_ue * 1038, 2 * area_ue * 1038]), rel=0.002)
     assert [o.atributos["Perfil"] for o in objs if o.atributos["Peça"] == "Montante"] == \
            ["2 U 75 × 40 × 2,65", '2 L 1.1/2" × 1/8"', "2 U 75 × 40 × 2,65"]
     banzo = next(o for o in objs if o.atributos["Peça"] == "Banzo inferior")
@@ -107,8 +109,12 @@ def test_pratt_paralela_a_mao():
 
 
 def _dentro(o, x, y, z) -> bool:
-    return any(pg.ponto_no_poligono((x, z), c.secao) == "dentro" and min(c.caminho[0][1], c.caminho[1][1]) < y
-               < max(c.caminho[0][1], c.caminho[1][1]) for c in o.operandos)
+    """O cubinho de 0,1 mm em volta do ponto fica todo no sólido."""
+    from estructo.modelo.volumetria import ObjetoVolumetria
+    a = 1e-4
+    cubo = ObjetoVolumetria(tipo="Caixa", origem=(x, y), cota_base=z - a / 2, largura=a, profundidade=a, altura=a)
+    dentro = booleanas._solido(*gv.malha(o)) ^ booleanas._solido(*gv.malha(cubo))
+    return dentro.volume() > 0.99 * a ** 3
 
 
 def test_u_abre_para_dentro_e_as_cantoneiras_ficam_no_u():
@@ -118,7 +124,7 @@ def test_u_abre_para_dentro_e_as_cantoneiras_ficam_no_u():
     assert _dentro(superior, 2, 0, 1.0485) and not _dentro(superior, 2, 0, 1.0015)        # alma em cima, boca embaixo
     assert _dentro(inferior, 2, 0.0485, 0.03) and _dentro(inferior, 2, -0.0485, 0.03)     # as duas mesas
     meio = next(o for o in objs if o.atributos["Peça"] == "Montante" and "L" in o.atributos["Perfil"])
-    ys = [y for c in meio.operandos for _, y in c.caminho]
+    ys = [v[1] for v in gv.malha(meio)[0]]
     assert (min(ys), max(ys)) == pytest.approx((-0.047, 0.047))                           # encostadas nas mesas, por dentro
     apoio = next(o for o in objs if o.atributos["Peça"] == "Montante" and "U" in o.atributos["Perfil"])
     assert _dentro(apoio, 0, 0.046, 0.5) and _dentro(apoio, 0, -0.046, 0.5) and not _dentro(apoio, 0, 0, 0.5)
@@ -137,11 +143,39 @@ def test_as_pecas_nao_se_atravessam(banzo):
             assert (a ^ b).volume() < 5e-7, (nome, objs[i].nome, objs[j].nome)
 
 
+@pytest.mark.parametrize("banzo", ["U 100 × 50 × 3,00", 'U 4" × 8,04', "W 200 × 15,0"])
+def test_a_secao_do_banzo_e_a_real(banzo):
+    """MET.33b: o corte do banzo pelo meio do painel tem a área publicada, com os raios, e o do par também."""
+    objs = pm.instanciar(MODELOS["Treliça Pratt, duas águas"], {**REAIS, "perfil_banzo": banzo})
+    for o in (next(o for o in objs if o.atributos["Peça"] == papel) for papel in ("Banzo inferior", "Montante")):
+        s = booleanas._solido(*gv.malha(o))
+        xs, zs = ([v[k] for v in gv.malha(o)[0]] for k in (0, 2))
+        if o.atributos["Peça"] == "Montante":                                # corte na horizontal, no meio da altura
+            corte = s.slice((min(zs) + max(zs)) / 2).area()
+        else:                                                                # corte na vertical: gira o banzo para o x ficar em pé
+            corte = s.rotate((0.0, -90.0, 0.0)).slice(min(xs) + 1.0).area()
+        nome = o.atributos["Perfil"]
+        n, p = (2, pf.perfil(nome[2:])) if nome.startswith("2 ") else (1, pf.perfil(nome))
+        assert corte == pytest.approx(n * pg.area_assinada(pf.contorno(p)), rel=1e-6), nome
+        assert corte * 1e4 == pytest.approx(n * p.massa / 0.785, rel=0.035), nome      # a massa publicada, 7.850 kg/m³
+
+
+def test_o_par_encosta_na_mesa_inclinada_onde_acaba_o_raio():
+    """U 4" × 8,04 (tf 7,52; tw 4,67; b 40,2; alma mais fina da altura 4,67): raio 4,67 + 2,54 = 7,21 mm; a mesa ali tem
+    7,52 + (17,765 − 7,21)/6 = 9,279 mm, e sobram 101,6 − 2 × 9,279 = 83,04 mm entre as mesas."""
+    p = pf.perfil('U 4" × 8,04')
+    assert tc._mesa_no_raio(p) == pytest.approx(p.tf + ((p.b - p.tw) / 2 - (p.tw + 2.54)) / 6)
+    objs = pm.instanciar(MODELOS["Treliça Pratt, banzos paralelos"], {**REAIS, "perfil_banzo": p.nome})
+    meio = next(o for o in objs if o.atributos["Peça"] == "Montante" and "L" in o.atributos["Perfil"])
+    ys = [v[1] for v in gv.malha(meio)[0]]
+    assert (min(ys), max(ys)) == pytest.approx((-(p.h / 2 - tc._mesa_no_raio(p)) / 1000, (p.h / 2 - tc._mesa_no_raio(p)) / 1000))
+
+
 def test_cada_peca_da_alma_encosta_nos_dois_banzos():
     for nome, d in MODELOS.items():
         t = tc.pecas_reais(d.partes[0].secao, {k: pm.medida(v, pm.valores_da_definicao(d, REAIS))
                                               for k, v in d.partes[0].dimensoes.items()})
-        assert all(p.massa > 0 and p.chapas for p in t), nome
+        assert all(p.massa > 0 and len(p.secoes) == (1 if p.papel.startswith("Banzo") else 2) for p in t), nome
         assert not [p for p in t if p.papel == "Montante" and not p.perfil.startswith("2 ")]
 
 

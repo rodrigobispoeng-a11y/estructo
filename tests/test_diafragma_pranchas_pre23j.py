@@ -220,18 +220,44 @@ def test_braco_com_recuos_diferentes():
     assert [cima.necessaria, baixo.necessaria] == pytest.approx([d.borda * z / min(z, z / 0.8 - c1 - c2)] * 2, rel=1e-6)
 
 
-def test_canto_reentrante_passa_a_forca_de_uma_fila_para_a_outra():
-    """Recorte de 0,70 m na borda de cima, de x = 8 a 14. A fila do fundo do recorte passa dos dois cantos o traspasse, 0,55, mais o afastamento, 0,70, e a
-    de cima acaba a 3 cm do canto: sobrepõem-se 1,25 m."""
-    planta = Polygon([(0, 0), (22, 0), (22, 9), (14, 9), (14, 8.3), (8, 8.3), (8, 9), (0, 9)])
-    piso = SimpleNamespace(tudo=planta, fck=30.0)
+def _bordas_a_90(contorno, pilares=None):
     lista = [dg.Diafragma("Piso", 1, "90°", graus=90, md=300.0, borda=300.0 / 6.4 / (FYD / 10.0))]
-    bordas, avisos = da._bordas(piso, {}, lista)
-    assert avisos == []
-    fundo = next(b for b in bordas if 8.2 < b.a[1] + b.recuo < 8.4)
+    return da._bordas(SimpleNamespace(tudo=Polygon(contorno), fck=30.0), pilares or {}, lista)
+
+
+RECORTE = [(0, 0), (22, 0), (22, 9), (14, 9), (14, 8.3), (8, 8.3), (8, 9), (0, 9)]
+
+
+def test_canto_reentrante_passa_a_forca_de_uma_fila_para_a_outra():
+    """Recorte de 0,70 m na borda de cima, de x = 8 a 14, barras a 4 cm da borda. A fila do fundo passa dos dois cantos o traspasse, 0,55, mais o degrau e
+    o recuo, 0,74: vai de 6,71 a 15,29. A de cima acaba a 3 cm do canto. Com um pilar em x = 6,9 a 7,3, a fila do fundo para antes dele, com aviso."""
+    bordas, avisos = _bordas_a_90(RECORTE)
+    assert avisos == [] and len(bordas) == 4
+    fundo = next(b for b in bordas if 8.2 < b.a[1] < 8.3)
     cima = next(b for b in bordas if b.a[1] > 8.5 and max(b.a[0], b.b[0]) < 9.0)
+    assert sorted((fundo.a[0], fundo.b[0])) == pytest.approx([6.71, 15.29])
     assert max(cima.a[0], cima.b[0]) == pytest.approx(7.97)
-    assert max(cima.a[0], cima.b[0]) - min(fundo.a[0], fundo.b[0]) == pytest.approx(1.25)
+    bordas, avisos = _bordas_a_90(RECORTE, {"P": box(6.9, 8.0, 7.3, 8.5)})
+    fundo = next(b for b in bordas if 8.2 < b.a[1] < 8.3)
+    assert min(fundo.a[0], fundo.b[0]) == pytest.approx(7.33) and len(avisos) == 1 and "canto reentrante" in avisos[0]
+
+
+def test_planta_em_u_tem_barra_em_cada_ala():
+    """Rasgo de x = 2 a 4 e y = 3 a 9: a ponta da ala esquerda tem a fila dela, de 0,03 a 1,97, sem atravessar o vão."""
+    bordas, _avisos = _bordas_a_90([(0, 0), (22, 0), (22, 9), (4, 9), (4, 3), (2, 3), (2, 9), (0, 9)])
+    pontas = sorted(sorted((b.a[0], b.b[0])) for b in bordas if b.a[1] > 8.5)
+    assert pontas == [pytest.approx([0.03, 1.97]), pytest.approx([4.03, 21.97])]
+
+
+def test_forca_de_traves_que_a_capa_nao_leva(dois_pisos):
+    """Capa C30 de 5 cm: 0,27 · (1 − 30/250) · 30/1,4 · 50 = 254,6 kN/m. O P2 tem 50 cm: em duas faces, no máximo 2 · 0,50 · 254,6 =
+    255 kN; 300 kN em cada direção não passam."""
+    projeto, e, lista, _a = dois_pisos
+    assert dg.resistencias(30.0, 0.05)[1] == pytest.approx(254.6, abs=0.1)
+    p2 = _pilar(e, "P2").id
+    forte = [replace(d, por_pilar=tuple((k, ((300.0, 300.0),) if k == p2 else f) for k, f in d.por_pilar)) for d in lista]
+    motivo = next(x for x in da.do_edificio(projeto, e, forte)[0].ligacoes if x.nome == "P2").motivo
+    assert motivo.startswith("o concreto da capa encostado no pilar")
 
 
 def test_falha_do_diafragma_aparece_em_todo_tipo(monkeypatch, dois_pisos):

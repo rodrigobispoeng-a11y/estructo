@@ -56,6 +56,7 @@ class BarrasDaBorda:
     n: int
     pecas: tuple                     # m, de cada barra da fila, com o traspasse
     traspasse: float
+    curta: bool = False              # no canto reentrante, sem o comprimento para passar a força à fila vizinha
 
     @property
     def adotada(self) -> float:
@@ -210,30 +211,40 @@ def _bordas(piso, pilares: dict, lista) -> tuple[tuple, list[str]]:
                 nec, z = d.borda / c, d.md / (d.borda * FYD) * 10.0
         if nec > 0.0:
             # no canto reentrante a força passa para a fila vizinha, afastada do comprimento do lado entre as duas
-            alem = [_degrau((a, b), todos[(k + s) % len(todos)]) for s in (-1, 1)]
+            alem = [_degrau(todos, k, s) for s in (-1, 1)]
             com_aco[k] = (a, b, u, (-u[1], u[0]), nec, z, alem)
     feitas: dict = {}
-    for _volta in range(6):
+    centros: dict = {}               # o maior de cada lado até aqui: só cresce, e por isso a conta fecha
+    for _volta in range(60):
         antes, feitas = feitas, {}
         for k, (a, b, u, dentro, nec, z, alem) in com_aco.items():
-            opostas = [_centro(x) for i, x in antes.items() if not isinstance(x, str) and com_aco[i][3][0] * dentro[0] + com_aco[i][3][1] * dentro[1] < -COSSENO_MINIMO]
+            opostas = [x for i, x in centros.items() if com_aco[i][3][0] * dentro[0] + com_aco[i][3][1] * dentro[1] < -COSSENO_MINIMO]
             feitas[k] = _do_lado(a, b, u, dentro, nec, z, max(opostas, default=None), alem, contornos, miolo, piso.fck)
+        for k, x in feitas.items():
+            if not isinstance(x, str):
+                centros[k] = max(centros.get(k, 0.0), _centro(x))
         if feitas == antes:
             break
-    else:
-        avisos.append("as barras das bordas opostas não fecham o braço da conta: aumente a altura do piso na direção do vento ou a rigidez dos pilares")
     for k, x in feitas.items():
+        onde = _onde(*todos[k], piso.tudo)
         if isinstance(x, str):
-            avisos.append(f"borda {_onde(*todos[k], piso.tudo)}: {x}")
+            avisos.append(f"borda {onde}: {x}")
+        elif x.curta:
+            avisos.append(f"borda {onde}: no canto reentrante não cabe o traspasse com a fila vizinha, por falta de laje ou por um pilar: "
+                          "reforce o canto ou mude o recorte")
     return tuple(x for x in feitas.values() if not isinstance(x, str)), avisos
 
 
-def _degrau(lado, vizinho) -> float:
-    """m, entre a fila deste lado e a seguinte: o comprimento do vizinho ou, se ele é paralelo (o dente entre os dois é curto), a distância até ele."""
-    (ux, uy), (vx, vy), (a, _b), (c, d) = _versor(*lado), _versor(*vizinho), lado, vizinho
-    if abs(ux * vy - uy * vx) > 0.1:
-        return math.dist(c, d)
-    return abs((c[0] - a[0]) * -uy + (c[1] - a[1]) * ux)
+def _degrau(todos, k: int, sentido: int) -> float | None:
+    """m, até a fila do lado anterior (−1) ou seguinte (+1), se o canto é reentrante; None no saliente, onde a fila acaba. O lado vizinho paralelo é o
+    do outro lado de um dente curto."""
+    (a, b), (c, d) = todos[k], todos[(k + sentido) % len(todos)]
+    (ux, uy), (vx, vy) = _versor(a, b), _versor(c, d)
+    gira = (ux * vy - uy * vx) * sentido                     # contorno anti-horário: à esquerda é saliente
+    if abs(gira) > 0.1:
+        return math.dist(c, d) if gira < 0.0 else None
+    para_dentro = (c[0] - a[0]) * -uy + (c[1] - a[1]) * ux
+    return -para_dentro if para_dentro < -1e-6 else None
 
 
 def _centro(x: BarrasDaBorda) -> float:
@@ -270,10 +281,10 @@ def _do_lado(a, b, u, dentro, nec: float, z: float, oposta: float | None, alem, 
                 if muitas else "não há faixa de laje livre dos pilares para as barras")
     _as, n, phi, recuo, pede = melhor
     lt = _para_cima(max(ALFA_0T * anc.lb(fck, phi) / 1000.0, 15.0 * phi / 1000.0, 0.20))
-    fim = _pontas(a, b, u, dentro, recuo, (n - 1) * ENTRE_BARRAS, miolo, [lt + x + COBRIMENTO for x in alem])
+    fim = _pontas(a, b, u, dentro, recuo, (n - 1) * ENTRE_BARRAS, miolo, [None if x is None else lt + x + recuo for x in alem])
     if fim is None:
         return "uma abertura interrompe as barras: ligue os dois lados dela com um reforço em volta"
-    return BarrasDaBorda(*fim, dentro, recuo, pede, phi, n, dividir(math.dist(*fim), lt), lt)
+    return BarrasDaBorda(*fim[:2], dentro, recuo, pede, phi, n, dividir(math.dist(*fim[:2]), lt), lt, fim[2])
 
 
 def _linha(a, b, dentro, d: float) -> tuple:
@@ -293,22 +304,22 @@ def _recuo(a, b, u, dentro, n: int, phi: float, contornos) -> float | None:
 
 
 def _pontas(a, b, u, dentro, recuo: float, faixa: float, miolo, alem) -> tuple | None:
-    """As pontas comuns às barras do grupo: até o cobrimento da borda ou, no canto reentrante, `alem` (começo e fim) depois dele."""
-    trechos = []
-    comprimento = math.dist(a, b)
+    """As pontas comuns às barras do grupo, até o cobrimento da borda ou, no canto reentrante, `alem` (começo e fim) depois dele; e se faltou lugar."""
+    trechos, comprimento = [], math.dist(a, b)
+    s0, s1 = -(alem[0] or 0.0), comprimento + (alem[1] or 0.0)
     for d in (recuo, recuo + faixa):
-        p, q = _linha(a, b, dentro, d)
-        reta = LineString([(p[0] - u[0] * alem[0], p[1] - u[1] * alem[0]), (q[0] + u[0] * alem[1], q[1] + u[1] * alem[1])])
-        x = reta.intersection(miolo)
-        partes = [g for g in getattr(x, "geoms", [x]) if g.geom_type == "LineString"]
-        maior = max(partes, key=lambda g: g.length, default=None)
-        if maior is None or maior.length < comprimento - 2.0 * (DENTE + COBRIMENTO):
+        p, _q = _linha(a, b, dentro, d)
+        x = LineString([(p[0] + u[0] * s, p[1] + u[1] * s) for s in (s0, s1)]).intersection(miolo)
+        partes = [sorted((c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1] for c in (g.coords[0], g.coords[-1]))
+                  for g in getattr(x, "geoms", [x]) if g.geom_type == "LineString" and g.length > 0.0]
+        dele = max(partes, key=lambda t: min(t[1], comprimento) - max(t[0], 0.0), default=None)
+        if dele is None or min(dele[1], comprimento) - max(dele[0], 0.0) < comprimento - 2.0 * (DENTE + COBRIMENTO):
             return None
-        s = sorted((c[0] - p[0]) * u[0] + (c[1] - p[1]) * u[1] for c in (maior.coords[0], maior.coords[-1]))
-        trechos.append(s)
-    s0, s1 = max(t[0] for t in trechos), min(t[1] for t in trechos)
+        trechos.append(dele)
+    de, ate = max(t[0] for t in trechos), min(t[1] for t in trechos)
     p, _q = _linha(a, b, dentro, recuo)
-    return tuple((round(p[0] + u[0] * s, 4), round(p[1] + u[1] * s, 4)) for s in (s0, s1))
+    curta = (alem[0] is not None and de > s0 + 0.01) or (alem[1] is not None and ate < s1 - 0.01)
+    return *(((round(p[0] + u[0] * s, 4), round(p[1] + u[1] * s, 4)) for s in (de, ate))), curta
 
 
 def dividir(total: float, traspasse: float) -> tuple:

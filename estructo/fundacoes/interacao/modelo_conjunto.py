@@ -147,6 +147,19 @@ class ModeloConjunto:
         """(o modelo da etapa de montagem, a combinação nele) de um nome com o da etapa; senão, este."""
         return next(((m, combinacao.removesuffix(f" ({nome})")) for nome, m in self.etapas if combinacao.endswith(f" ({nome})")), (self, combinacao))
 
+    def na_etapa(self, ident: str, combinacao: str) -> tuple[ModeloConjunto, str] | None:
+        """PRE.10d: `_onde`; None quando a fundação não tem resultado na etapa da combinação (`por_que_sem_a_etapa`)."""
+        m, nome = self._onde(combinacao)
+        tem = m is self or ident in next(iter(m._fundacoes.values()), ()) or any(e.id == ident for e in m.sapatas_no_solo)
+        return (m, nome) if tem else None
+
+    def por_que_sem_a_etapa(self, ident: str, combinacao: str) -> str:
+        return next((texto for i, texto in self._onde(combinacao)[0].fora if i == ident), "ainda não há pilar de pé nesta fundação")
+
+    def combinacoes_das_etapas(self) -> list[list[tuple[str, str]]]:
+        """PRE.10d: por etapa de montagem, na ordem delas, [(combinação com o nome da etapa, finalidade)]."""
+        return [[(ec.marcada(c.nome, nome), c.finalidade) for c in m.combinacoes] for nome, m in self.etapas]
+
     def _nas_etapas(self, ident: str):
         """[(nome da etapa, modelo dela)] das que já têm a fundação."""
         return [(nome, m) for nome, m in self.etapas if ident in next(iter(m._fundacoes.values()))]

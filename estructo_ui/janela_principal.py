@@ -2341,7 +2341,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def definir_origem_compartilhada(self, ref) -> bool:
         """Grava X, Y e rotação no projeto (Ctrl+Z das configurações, como os Dados do projeto)."""
         import math
-        if self.projeto is None or not all(math.isfinite(v) for v in (ref.x0, ref.y0, ref.rotacao)):
+        if (self.projeto is None or not all(math.isfinite(v) for v in (ref.x0, ref.y0, ref.rotacao))
+                or not self._licenca_permite_edicao()):
             return False
         pilha = self.pilha_configuracoes
         pilha.beginMacro("Transformação global")
@@ -2422,7 +2423,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """J.1c: corte novo na planta, com a próxima letra livre (A, B, …, Z, AA, …) entre os do pavimento e os do
         edifício; o corte do edifício vai para o edifício (aparece em todas as plantas). Desfaz com Ctrl+Z."""
         from estructo.modelo import CortePlanta
-        if self._sem_edicao_nas_formas(anotacao=True):
+        if self._sem_edicao_nas_formas(anotacao=True) or not self._licenca_permite_edicao():
             return
         ed = planta.edificio
         pav = next((p for p in ed.pavimentos if p.id == planta.pavimento_ativo), None) if ed else None
@@ -2460,9 +2461,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.redesenhar_folhas()
 
     def _editar_corte(self, ident: str, a, b, profundidade: float) -> bool:
+        """J.1h: grips do corte (pontas e profundidade): uma ação que o Ctrl+Z desfaz; o corte segue escolhido."""
         if self._sem_edicao_nas_formas(anotacao=True):
             return False
-        """J.1h: grips do corte (pontas e profundidade): uma ação que o Ctrl+Z desfaz; o corte segue escolhido."""
+        if not self._licenca_permite_edicao():
+            for p in self._plantas():                  # o corte arrastado volta ao lugar
+                p.redesenhar()
+            return False
         import dataclasses
         corte, dono = self._corte_e_dono(ident)
         if corte is None:
@@ -2477,10 +2482,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         return True
 
     def _apagar_cortes(self, cortes: list[str], outros: list[str]) -> bool:
-        if self._sem_edicao_nas_formas(anotacao=True):
-            return False
         """J.1h: Delete com cortes escolhidos: saem numa ação só (Ctrl+Z desfaz); os elementos escolhidos junto ficam
         para um segundo Delete (a pilha do modelo é outra, MOD-21)."""
+        if self._sem_edicao_nas_formas(anotacao=True) or not self._licenca_permite_edicao():
+            return False
         donos: dict[int, tuple] = {}
         for ident in cortes:
             corte, dono = self._corte_e_dono(ident)
@@ -4443,7 +4448,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não foi possível: {motivo}", 8000)
             return False
         if edificio is not None:                      # J.3c: lajes que o comando abre ou fecha, na mesma ação
+            niveis = diferenca.niveis
             diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))          # MET.21h: os grupos de perfis; MET.28: as ligações das peças mudadas
+            if diferenca.niveis != niveis:            # AS.2d: quem ajusta monta a diferença de novo
+                from dataclasses import replace
+                diferenca = replace(diferenca, niveis=niveis)
         if self._sem_edicao_nas_formas(diferenca):    # depois do ajuste: o que ele acrescenta também conta
             return False
         if diferenca.sem_mudanca:                     # grip solto no mesmo ponto: nada a fazer nem a desfazer
@@ -4513,13 +4522,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.ligacoes.modelo_mudou()                 # MET.29
         historico = getattr(self, "historico", None)
         self._memo_consistencia = historico.memo_consistencia() if historico is not None else {}
-        if shiboken6.isValid(self.vista_principal):
-            self.vista_principal.aplicar_diferenca(diferenca)
-        for janela in self.janelas_3d:
-            if shiboken6.isValid(janela):
-                janela.vista.aplicar(diferenca)
-        for janela in self.vistas_de_trabalho:
-            janela.aplicar(diferenca)
+        if diferenca.niveis:                         # AS.2d: os pavimentos mudaram junto: tudo se monta de novo, como em Dados do edifício
+            self._referencial_nas_plantas()
+            self._recarregar_3d(None)
+        else:
+            if shiboken6.isValid(self.vista_principal):
+                self.vista_principal.aplicar_diferenca(diferenca)
+            for janela in self.janelas_3d:
+                if shiboken6.isValid(janela):
+                    janela.vista.aplicar(diferenca)
+            for janela in self.vistas_de_trabalho:
+                janela.aplicar(diferenca)
         if (posicao := self._janela_da_posicao()) is not None:         # MET.32
             posicao.recarregar()
         for i in range(1, self.abas_centrais.count()):
@@ -6465,9 +6478,6 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
             return False
-
-    def _marca_do_modelo(self):
-        return self.historico.marca_do_modelo() if self.historico is not None else None
 
     def abrir_pecas_e_conjuntos(self, marcas: bool = False):
         """MET.25: o que sai da fábrica, com marcas e pesos. `marcas` (AS.2): na aba de numerar."""

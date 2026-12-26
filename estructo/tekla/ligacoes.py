@@ -71,15 +71,16 @@ class _Vista:
 def recortes(envio) -> None:
     """Os recortes das mesas nas pontas dos perfis, como cortes das peças já montadas."""
     from estructo.modelo.ligacoes_modelo import dos_perfis
-    ligadas = dos_perfis(envio.e)
+    ligadas, barras = dos_perfis(envio.e), {b.id: b for b in envio.e.barras_metalicas}
     for d in envio.pecas:
-        x = ligadas.get(chave_da_peca(d["id"])[0])
+        ident = chave_da_peca(d["id"])[0]
+        x = ligadas.get(ident)
         if x is None or not x.recortes or d["classe"] == "ContourPlate":
             continue
         a, b = np.array(d["inicio"]), np.array(d["fim"])
         c = float(np.linalg.norm(b - a))
         u = (b - a) / c
-        v = _altura(d, u)
+        v = _altura(d, u, tp.pm.perfil((barras.get(ident) or envio.elementos[ident]).perfil).forma)
         for p, q, v0, v1 in x.recortes:
             p, q = (1000.0 * np.array(k, float) for k in (p, q))
             s = sorted(float((k - a) @ u) for k in (p, q))
@@ -94,17 +95,17 @@ def recortes(envio) -> None:
                 "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]})
 
 
-def _altura(d: dict, u) -> np.ndarray:
-    """Para cima da seção: nos perfis em que o Tekla mede a altura para o outro lado, os recortes são simétricos e o sinal volta pelo eixo z."""
+def _altura(d: dict, u, forma: str) -> np.ndarray:
+    """A altura da seção como é aqui, de onde se medem os recortes: no U, o Tekla a conta para o outro lado (`enviar.altura_no_tekla`)."""
     v = np.array(d["altura"], float)
     v = v - (v @ u) * u
     v = v / np.linalg.norm(v)
-    return -v if v[2] < -1e-6 else v
+    return -v if forma in ("U", "Ue") else v
 
 
 def chumbadores(envio) -> None:
     from estructo.aco.fabricacao import PARAFUSOS
-    from estructo.geometria.pecas_de_aco import pegas, rosca_do_chumbador
+    from estructo.geometria.pecas_de_aco import pegas, raio_do_gancho, rosca_do_chumbador
     e = envio.e
     for g in e.parafusos_metalicos:
         if not g.chumbador:
@@ -116,13 +117,14 @@ def chumbadores(envio) -> None:
             base = -(1000.0 * p.espessura + g.graute)                    # a face do concreto, a partir do topo da chapa
             pontos = [o + (base + rosca_do_chumbador(g, 1000.0 * p.espessura)) * w, o + (base - g.embutimento) * w]
             dados = {"classe": "Pilar", "inicio": _p(pontos[0]), "fim": _p(pontos[1])}
-            if g.tipo == ps.GANCHO:                                      # meia volta com raio 2·d no eixo e ponta de 2·d, para o meio do grupo
+            if g.tipo == ps.GANCHO:                                      # a meia volta do 3D (o pino da NBR 6118) e ponta de 2·d, para o meio do grupo
                 pontos[1] = pontos[1] + d / 2 * w
                 r = 1000.0 * centro - o
                 r = r - (r @ w) * w
                 r = r / np.linalg.norm(r) if np.linalg.norm(r) > 1.0 else _perpendicular(w)
-                pontos += [pontos[1] + 4 * d * r, pontos[1] + 4 * d * r + 4 * d * w]
-                dados = {"classe": "PolyBeam", "contorno": [_p(q) for q in pontos], "raio": round(2 * d, 2)}
+                raio = raio_do_gancho(g)
+                pontos += [pontos[1] + 2 * raio * r, pontos[1] + 2 * raio * r + (raio + 2 * d) * w]
+                dados = {"classe": "PolyBeam", "contorno": [_p(q) for q in pontos], "raio": round(raio, 2)}
             envio.pecas.append({"id": f"{g.id}:{pav}:1:{k}", "tipo": CHUMBADOR, "nome": g.nome, "pavimento": envio.niveis.get((pav, 1), ""),
                                 "cor": COR_CHUMBADOR, "perfil": f"D{d:g}", "material": tp.aco_no_tekla(g.classe, envio.catalogo), **dados})
 
@@ -291,7 +293,7 @@ def mudou_no_tekla(d: dict) -> bool:
     if "pontos" not in d:
         return resumo_da_solda(d) != d["resumo"]
     a, b = resumo_dos_parafusos(d).split(), d["resumo"].split()
-    return len(a) != len(b) or a[0] != b[0] or a[6:] != b[6:] or any(abs(float(p) - float(q)) > 1.5 for p, q in zip(a[1:6], b[1:6]))
+    return len(a) != len(b) or a[0] != b[0] or a[5:] != b[5:] or any(abs(float(p) - float(q)) > 1.5 for p, q in zip(a[1:5], b[1:5]))
 
 
 def mesma_chapa(a: ps.ChapaMetalica, b: ps.ChapaMetalica, na_espessura: float = TOL) -> bool:

@@ -174,4 +174,6 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23b Laje π: alça de içamento em barra lisa A36, na memória e na prancha (D-3880)
 - [x] PRE.23c Laje π: junta entre painéis conferida na capa e conector soldado das mesas, na prancha e na montagem (D-3881)
 - [ ] PRE.23d Laje π: alça e conector em «Ferros em 3D», no IFC e no Viewer
+- [x] PRE.23i Vento no diafragma da laje alveolar e da π: junta, bordas e ligação com o pilar, no relatório de peças e nos avisos do global (D-4101)
+- [ ] PRE.23j Diafragma: barras de borda e ligação com o pilar nas pranchas; desaprumo; laje sem capa pelos conectores
 - [ ] PRE.24 Ponte com o TQS: importar e gravar edifício do PREO (peças, consolos, regiões e etapas)

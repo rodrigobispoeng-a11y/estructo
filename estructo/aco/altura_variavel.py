@@ -16,7 +16,6 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco.materiais import Aco, E, G
 from estructo.aco.secoes import SecaoAco, na_altura
-from estructo.modelo import perfis_metalicos as pf
 
 TERMOS = 12                                 # senos da série: o erro na força crítica fica abaixo de 0,1 % com alturas de 1 para 5
 _GAUSS = np.polynomial.legendre.leggauss(48)

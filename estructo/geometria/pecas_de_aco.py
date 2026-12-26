@@ -14,7 +14,6 @@ from functools import cached_property, lru_cache
 
 import numpy as np
 
-from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_soldadas as ps
 
 ALCANCE = 0.15                   # m, do ponto lançado à face da peça que o parafuso prende

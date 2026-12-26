@@ -264,7 +264,7 @@ def _cruzamentos(e) -> list[tuple[Ponto2, str]]:
     return saida
 
 
-def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0, detalhes: bool = True) -> av.Peca | None:
+def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0, detalhes: bool = True, linhas: dict | None = None) -> av.Peca | None:
     """A peça sob o cursor; entre as que se cobrem, a da frente. `detalhes`: também as chapas e os parafusos (de longe não se desenham)."""
     perto = [(d, camera.fundo(x.arestas[0][0]), k) for k, x in enumerate(e.detalhes if detalhes else ()) if x.arestas
                 and (d := min(av._distancia_ao_segmento(q, camera.na_tela(a), camera.na_tela(b))[0] for a, b in x.arestas)) <= raio / 2]  # noqa: SLF001
@@ -275,7 +275,31 @@ def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0, det
         d, t = _na_linha(camera, x.peca, q)
         if d <= raio:
             achados.append((round(d / 3.0), camera.fundo(x.peca.em(t)), k))
-    return e.pecas[min(achados)[2]].peca if achados else None
+    if achados:
+        return e.pecas[min(achados)[2]].peca
+    if not detalhes:
+        return None
+    dentro = _sob_o_cursor(e.detalhes, camera, q, linhas) or _sob_o_cursor(e.pecas, camera, q, linhas)      # MET.36: no meio da chapa ou do corpo do perfil
+    return dentro.peca if dentro is not None else None
+
+
+def _sob_o_cursor(itens, camera: Camera, q: Ponto2, linhas: dict | None) -> Item | None:
+    """O item da frente cujo corpo cobre o ponto da tela. O grupo de parafusos não: entre um e outro há chapa. `linhas`: id do item → as arestas
+    dele em matriz (n × 6), que o quadro já tem."""
+    import numpy as np
+    from shapely.geometry import MultiPoint, Point
+    itens = [x for x in itens if x.arestas and x.peca.tipo != av.PARAFUSOS]
+    if not itens:
+        return None
+    corpos = [linhas[id(x)] if linhas and id(x) in linhas else np.asarray(x.arestas, dtype=float).reshape(-1, 6) for x in itens]
+    direita, cima, _longe = camera.base()
+    tudo = (np.concatenate(corpos).reshape(-1, 3) - np.asarray(camera.alvo)) @ np.array([direita, [-c for c in cima]]).T * camera.escala
+    tudo -= np.asarray(q) - (camera.largura / 2, camera.alto / 2)                        # o cursor fica na origem
+    inicio = np.cumsum([0, *(2 * len(c) for c in corpos)])
+    perto = np.flatnonzero((np.minimum.reduceat(tudo, inicio[:-1]) <= 0).all(axis=1) & (np.maximum.reduceat(tudo, inicio[:-1]) >= 0).all(axis=1))
+    achados = [(camera.fundo(itens[k].arestas[0][0]), k) for k in perto.tolist()
+               if MultiPoint(tudo[inicio[k]:inicio[k + 1]]).convex_hull.covers(Point(0.0, 0.0))]
+    return itens[min(achados)[1]] if achados else None
 
 
 def na_janela(e: Estrutura, camera: Camera, p: Ponto2, q: Ponto2, detalhes: bool = True) -> tuple[list[str], list[Ponto3]]:

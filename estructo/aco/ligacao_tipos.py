@@ -684,12 +684,26 @@ def _livre_de(z: float, d: float, chapas) -> bool:
     return all(abs(z - q) >= 0.866 * d + t / 2 + 2 for q, t in chapas)
 
 
+def _ao_encontro(p: Parametros, serve) -> Parametros:
+    """`p` com as cantoneiras no lugar mais perto do delas, de 5 em 5 mm, em que uma fila `serve` à viga baixa do outro lado; o mesmo `p` se não há (D-4200)."""
+    baixo, cima = (1000 * z for z in _altura_livre(p))
+    meia, zs = p.altura_chapa / 2, {z for _, z in p.furos_mesa.posicoes}
+    anda = next((k * 5.0 * sinal for k in range(1, 400) for sinal in (1, -1) if baixo - 1e-6 <= p.chapa_z + k * 5.0 * sinal - meia
+                 and p.chapa_z + k * 5.0 * sinal + meia <= cima + 1e-6 and any(serve(z + k * 5.0 * sinal) for z in zs)), 0.0)
+    levado = lambda f: replace(f, posicoes=[(x, z + anda) for x, z in f.posicoes])  # noqa: E731
+    return replace(p, chapa_z=p.chapa_z + anda, furos=levado(p.furos), furos_mesa=levado(p.furos_mesa))
+
+
 def _casar_cantoneiras(p: Parametros, o: Parametros, dz: float) -> Parametros:
     """As filas de `p` que cabem na outra viga e, com o mesmo passo, as que ainda cabem além delas."""
     baixo, cima = (1000 * z for z in _altura_livre(o))
-    daqui, d = sorted({z - dz for _, z in p.furos_mesa.posicoes}), p.furos_mesa.d
-    borda, passo = 5 * round(1.75 * d / 5 + 0.49), min((b - a for a, b in zip(daqui, daqui[1:])), default=5 * round(3 * d / 5 + 0.49))
+    d = p.furos_mesa.d
+    borda = 5 * round(1.75 * d / 5 + 0.49)
     cabe = lambda z: baixo + borda - 1e-6 <= z <= cima - borda + 1e-6  # noqa: E731
+    if not any(cabe(z - dz) for _, z in p.furos_mesa.posicoes):
+        p = _ao_encontro(p, lambda z: cabe(z - dz))
+    daqui = sorted({z - dz for _, z in p.furos_mesa.posicoes})
+    passo = min((b - a for a, b in zip(daqui, daqui[1:])), default=5 * round(3 * d / 5 + 0.49))
     zs = [z for z in daqui if cabe(z)]
     if not zs:
         raise LigacaoInvalida("nenhuma fila de parafusos desta viga cabe na alma da do outro lado: mude o desnível ou a altura das cantoneiras")
@@ -698,7 +712,7 @@ def _casar_cantoneiras(p: Parametros, o: Parametros, dz: float) -> Parametros:
     while len(zs) < 6 and cabe(zs[-1] + passo):
         zs.append(zs[-1] + passo)
     o.altura_chapa, o.chapa_z = zs[-1] - zs[0] + 2 * borda, (zs[0] + zs[-1]) / 2
-    x = min(x for x, _ in o.furos.posicoes)
+    x = max(min(x for x, _ in q.furos.posicoes) for q in (o, p))          # o parafuso é o de `p`, e a borda da alma até ele também
     ys = sorted({y for y, _ in p.furos_mesa.posicoes})
     o.furos = replace(p.furos, posicoes=[(x, z) for z in zs])
     o.furos_mesa = replace(p.furos_mesa, posicoes=[(y, z) for z in zs if _livre_de(z, d, _meio_das_mesas(p.viga.secao, -dz)) for y in ys])
@@ -735,14 +749,14 @@ def _casar_chapas_na_viga(p: Parametros, o: Parametros, dz: float) -> Parametros
     """Na alma da viga de apoio: a chapa da outra viga recebe as filas de `p` que cabem nela e, com o mesmo passo, as que ainda cabem fora da chapa de `p`;
     de `p` saem as que bateriam na da outra."""
     d, (de, ate) = p.furos.d, _filas_na_chapa(o, p.furos.d)
-    livre = 0.866 * d + 2                                   # da porca à borda de uma chapa sem furo para ela
-    ys, daqui = sorted({y for y, _ in p.furos.posicoes}), sorted({z - dz for _, z in p.furos.posicoes})
+    livre = da_porca_a_chapa(d)
+    daqui = sorted({z - dz for _, z in p.furos.posicoes})
     zs = [z for z in daqui if de - 1e-6 <= z <= ate + 1e-6]
     fora = lambda z, q, desce: not q[0] - livre < z + desce < q[1] + livre  # noqa: E731
     dela, desta = ([1000 * z for z in _altura_da_chapa(q)] for q in (o, p))
     ficam = [(y, z) for y, z in p.furos.posicoes if z - dz in zs or fora(z, dela, -dz)]
     if not zs or len({z for _, z in ficam}) < 2:
-        raise LigacaoInvalida("sobra menos de duas filas de parafusos em comum nas chapas dos dois lados: mude o desnível")
+        return _repartir_as_filas(p, o, dz)
     passo = min((b - a for a, b in zip(daqui, daqui[1:])), default=5 * round(3 * d / 5 + 0.49))
     for sinal in (-1, 1):
         z = (zs[0] if sinal < 0 else zs[-1]) + sinal * passo
@@ -751,11 +765,64 @@ def _casar_chapas_na_viga(p: Parametros, o: Parametros, dz: float) -> Parametros
                 zs = sorted([*zs, z])
             z += sinal * passo
     if len(zs) < 2:
-        raise LigacaoInvalida("a chapa da viga do outro lado fica com menos de duas filas de parafusos: mude o desnível")
-    o.furos = replace(p.furos, posicoes=[(y, z) for z in zs for y in ys])
-    borda = 5 * round(1.75 * d / 5 + 0.49)
+        return _repartir_as_filas(p, o, dz)
+    return _com_as_filas(p, o, d, ficam, zs)
+
+
+def da_porca_a_chapa(d: float) -> float:
+    """mm, do eixo do parafuso à borda de uma chapa sem furo para ele: meia porca, na diagonal, e 2 mm."""
+    return 0.866 * d + 2
+
+
+def _com_as_filas(p: Parametros, o: Parametros, d: float, daqui: list[tuple[float, float]], dela: list[float]) -> Parametros:
+    """`p` com os furos `daqui` e a outra viga com as filas `dela`, nas mesmas colunas e com a chapa larga o bastante para elas."""
+    ys, borda = sorted({y for y, _ in p.furos.posicoes}), 5 * round(1.75 * d / 5 + 0.49)
+    o.furos = replace(p.furos, d=d, posicoes=[(y, z) for z in dela for y in ys])
     o.sobra_lat = max(o.sobra_lat, ys[-1] + borda - 500 * max(b for b, _ in _mesas(o.viga.secao)))
-    return replace(p, furos=replace(p.furos, posicoes=ficam))
+    return replace(p, furos=replace(p.furos, d=d, posicoes=daqui))
+
+
+def _repartir_as_filas(p: Parametros, o: Parametros, dz: float) -> Parametros:
+    """Vigas de alturas muito diferentes: as filas de `p` não servem à outra. Onde as duas chapas se cobrem, as filas são comuns e ficam na altura que serve às
+    duas; o resto de cada chapa tem as suas, que a outra não alcança. O parafuso só diminui se com o de `p` não houver duas filas em cada chapa (D-4200)."""
+    for d in (p.furos.d, *(x for x in (19.05, 15.9, 12.7) if x < p.furos.d - 0.05)):
+        faixas, chapas = [], []
+        for q, sobe in ((p, 0.0), (o, dz)):
+            faixas.append(tuple(z + sobe for z in _filas_na_chapa(q, d)))
+            chapas.append(tuple(1000 * z + sobe for z in _altura_da_chapa(q)))
+        if filas := filas_dos_dois(d, faixas, chapas):
+            ys = sorted({y for y, _ in p.furos.posicoes})
+            return _com_as_filas(p, o, d, [(y, z) for z in filas[0] for y in ys], [z - dz for z in filas[1]])
+    raise LigacaoInvalida("não cabem duas filas de parafusos em cada uma das chapas dos dois lados: mude o desnível")
+
+
+def _redonda(de: float, ate: float) -> float:
+    """O múltiplo de 5 mm, ou de 1, mais perto do meio da faixa que ainda está nela; sem nenhum, o meio."""
+    meio = (de + ate) / 2
+    return next((q for m in (5, 1) if de - 1e-6 <= (q := float(m * round(meio / m))) <= ate + 1e-6), meio)
+
+
+def filas_dos_dois(d: float, faixas, chapas) -> tuple[list[float], list[float]] | None:
+    """As filas de cada lado, de baixo para cima, com o maior número delas em comum; None quando um dos lados fica com menos de duas. `faixas`: onde cabe uma
+    fila em cada chapa; `chapas`: (borda de baixo, de cima). Tudo em mm, da mesma origem."""
+    livre, de, ate = da_porca_a_chapa(d), max(q[0] for q in faixas), min(q[1] for q in faixas)
+    for passo in (5 * round(3 * d / 5 + 0.49), 5 * math.ceil(2.7 * d / 5)):                      # o usual e, sem lugar, o mínimo da NBR 8800, 6.3.9
+        cabem = min(6, int((ate - de + 1e-6) // passo) + 1) if ate >= de - 1e-6 else 0
+        for n in range(cabem, -1, -1):
+            comuns = [_redonda(de, ate - passo * (n - 1)) + passo * k for k in range(n)]
+            lados = []
+            for faixa, outra in zip(faixas, reversed(chapas)):
+                filas = list(comuns)
+                # abaixo e acima da outra chapa; as mais perto das comuns primeiro
+                for sinal, z in ((-1, min([faixa[1], outra[0] - livre, *(q - passo for q in comuns[:1])])), (1, max([faixa[0], outra[1] + livre, *(q + passo for q in comuns[-1:])]))):
+                    z = 5.0 * (math.ceil if sinal > 0 else math.floor)(z / 5 + sinal * -1e-9)
+                    while len(filas) < 6 and faixa[0] - 1e-6 <= z <= faixa[1] + 1e-6:
+                        filas.append(z)
+                        z += sinal * passo
+                lados.append(sorted(filas))
+            if min(map(len, lados)) >= 2:
+                return lados[0], lados[1]
+    return None
 
 
 def _livrar_dos_enrijecedores(p: Parametros, o: Parametros, dz: float) -> None:

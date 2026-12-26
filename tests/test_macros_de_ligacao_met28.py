@@ -13,6 +13,7 @@ import pytest
 from test_vistas_de_trabalho_met20c import _galpao
 
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.geometria.pecas_de_aco import furos_dos_parafusos
 from estructo.geometria.solidos import solidos_do_elemento
 from estructo.geometria.solidos_metalicos import das_vigas
 from estructo.modelo import barras_metalicas as bm
@@ -383,6 +384,16 @@ def test_mudar_uma_ligacao_refaz_a_do_outro_lado_da_alma(g):
     um = next(x for x in g.e.ligacoes_metalicas if x.id == um.id)
     um = copy.deepcopy(um)
     um.parametros["linhas"] = 4
+    dif = lgm.ajustar_ligacoes(g.e, lgm.lancar(g.e, um))
+    g.h.executar(dif)
+    [grupo] = g.e.parafusos_metalicos                                                 # a outra, no automático, segue as quatro filas (D-4200)
+    chapas = [next(c for c in g.e.chapas_metalicas if c.id == x.criadas["CH"]) for x in g.e.ligacoes_metalicas]
+    assert len(grupo.lugares) == 8 and [len(furos_dos_parafusos(g.e, c)) for c in chapas] == [8, 8]
+    dois = copy.deepcopy(next(x for x in g.e.ligacoes_metalicas if x.id == dois.id))
+    dois.parametros["linhas"] = 4                                                     # com as filas escritas à mão, ela não se acerta
+    g.h.executar(lgm.ajustar_ligacoes(g.e, lgm.lancar(g.e, dois)))
+    um = copy.deepcopy(next(x for x in g.e.ligacoes_metalicas if x.id == um.id))
+    um.parametros["linhas"] = 3
     dif = lgm.ajustar_ligacoes(g.e, lgm.lancar(g.e, um))
     assert dois.id in {e.id for e in dif.alterados}
     g.h.executar(dif)

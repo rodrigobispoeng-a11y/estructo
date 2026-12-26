@@ -128,6 +128,8 @@ class _Parte:
     espessura: float = 0.0
     dono: str = ""                                   # id da peça do modelo
     vazios: list = field(default_factory=list)       # [(índice da face, contorno)], da peça lida
+    marca: str = ""                                  # da cantoneira de ligação soldada no conjunto (MET.28d)
+    forma: object = None                             # a dela, igual na solta e na soldada
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -139,12 +141,14 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
 
 def _do_conjunto(c) -> list[_Parte]:
     """O perfil e as chapas de uma peça pelos critérios."""
+    from estructo.aco.fabricacao import CANTONEIRA
     o, es, eu, ev = c.origem
     R, T = np.column_stack([es, eu, ev]).astype(float), np.array(o, float)
 
     def furo(f):
         return R @ np.array([f.s, f.u, f.v]) + T, R[:, "suv".index(f.eixo)], f.d
-    saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces_do_perfil(c)], [furo(f) for f in c.furos], dono=c.elemento_id)]
+    saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces_do_perfil(c)], [furo(f) for f in c.furos], dono=c.elemento_id,
+                     forma=c.forma if c.funcao == CANTONEIRA else None)]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))
@@ -222,7 +226,7 @@ class Soldado:
         """Nos eixos da peça. As chapas são as que a fabricação já conta, sem as medir de novo pelas faces."""
         partes, chapas = [], []
         for x in self.partes:
-            q = pd.ParteDetalhada(x.tipo, x.nome, "", x.aco, [[tuple(p) for p in ((f - self.origem) @ self.R).tolist()] for f in x.faces],
+            q = pd.ParteDetalhada(x.tipo, x.nome, x.marca, x.aco, [[tuple(p) for p in ((f - self.origem) @ self.R).tolist()] for f in x.faces],
                                   [(*((p - self.origem) @ self.R).tolist(), *(d @ self.R).tolist(), *n) for p, d, *n in x.furos], [], x.espessura,
                                   vazios=[(k, [tuple(p) for p in ((v - self.origem) @ self.R).tolist()]) for k, v in x.vazios])
             partes.append(q)
@@ -283,10 +287,11 @@ class Montagem:
         na_trelica = [da_trelica[i] for i in self.furos if i in da_trelica]
         if na_trelica:
             f.avisos.append("parafusos em barras de treliça, contados e sem o furo no desenho: " + ", ".join(dict.fromkeys(na_trelica)) + ".")
-        na_borda = [c.nome for c in self.e.chapas_metalicas if pa.furos_na_borda(self.e, c)]
+        chapas = [c for c in self.e.chapas_metalicas if not c.perfil]
+        na_borda = [c.nome for c in chapas if pa.furos_na_borda(self.e, c)]
         if na_borda:
             f.avisos.append("chapas com furo cortando a borda ou outro furo: " + ", ".join(na_borda) + ".")
-        inclinados += [c.nome for c in self.e.chapas_metalicas if len(self.furos.get(c.id, ())) > len(pa.furos_dos_parafusos(self.e, c))]
+        inclinados += [c.nome for c in chapas if len(self.furos.get(c.id, ())) > len(pa.furos_dos_parafusos(self.e, c))]
         if soltos:
             f.avisos.append("parafusos que não atravessam peça nenhuma: " + ", ".join(dict.fromkeys(soltos)) + ".")
         if inclinados:
@@ -299,7 +304,7 @@ class Montagem:
 
     # -- os conjuntos
     def montar(self) -> None:
-        chapas = {c.id: c for c in self.e.chapas_metalicas}
+        chapas = {c.id: c for c in self.e.chapas_metalicas if not c.perfil}              # o pedaço de perfil já está entre as peças prontas
         partes = {i: _da_chapa(self.e, c) for i, c in chapas.items()}
         self.formas = {i: p.chapa for i, p in partes.items()}
         da_trelica = {b.id: t for t in self.m.trelicas for _k, b in t.barras}
@@ -364,15 +369,17 @@ class Montagem:
         return usadas
 
     def _encontros(self, nos, chapas) -> list[tuple[int, int]]:
-        """Os pares de peças de fabricação que as soldas unem. A chapa vai só na peça mais perto dela; o perfil, em cada trecho que chega ali."""
+        """Os pares de peças de fabricação que as soldas unem. A chapa e a cantoneira de ligação vão só na peça mais perto delas; o perfil, em
+        cada trecho que chega ali."""
         saida = []
+        de_uma = {*chapas, *(c.id for c in self.e.chapas_metalicas if c.perfil)}
         for s in self.e.soldas_metalicas:
             for i in s.secundarias if s.uniao != ps.OBRA else ():
                 a, b = ([k for k, (j, _x) in enumerate(nos) if j == quem] for quem in (s.principal, i))
                 pares = sorted((_entre_eixos(_eixo(nos[p][1]), _eixo(nos[q][1])), p, q) for p in a for q in b)
                 if not pares:
                     continue
-                perto = pares[:1] if s.principal in chapas or i in chapas else [x for x in pares if x[0] <= pares[0][0] + MESMO_ENCONTRO]
+                perto = pares[:1] if s.principal in de_uma or i in de_uma else [x for x in pares if x[0] <= pares[0][0] + MESMO_ENCONTRO]
                 saida += [(p, q) for _d, p, q in perto]
         return saida
 
@@ -419,7 +426,15 @@ class Montagem:
     # -- as marcas
     def marcar(self, usadas: set[str]) -> list[tuple[str, px.Geometria, list[Soldado], list[px.Exata]]]:
         """[(marca, geometria, conjuntos iguais, peças)], com números que nenhuma outra peça usa."""
-        from estructo.aco.fabricacao import BARRA, PREFIXO_DA_FUNCAO
+        from estructo.aco.fabricacao import BARRA, CANTONEIRA, PREFIXO_DA_FUNCAO
+        # a cantoneira soldada tem a marca da solta igual a ela
+        das_soltas = {m.peca.forma: m.marca for m in self.m.f.barras if not isinstance(m.peca, px.Exata) and m.peca.funcao == CANTONEIRA}
+        for p in (p for x in self.soldados for p in x.partes if p.forma is not None):
+            n = 1
+            while p.forma not in das_soltas and (nova := f"{PREFIXO_DA_FUNCAO[CANTONEIRA]}{n}") in usadas:
+                n += 1
+            p.marca = das_soltas.setdefault(p.forma, das_soltas.get(p.forma) or nova)
+            usadas = usadas | {p.marca}
         grupos: dict[tuple, list[Soldado]] = {}
         for x in self.soldados:
             grupos.setdefault(x.chave, []).append(x)
@@ -505,7 +520,7 @@ def sem_contato(edificio, soldas=None) -> list[tuple[str, str]]:
 def espessuras(tipo: str, obj) -> list[float]:
     """mm, das paredes em que se pode soldar."""
     if tipo == ps.CHAPA:
-        return [obj.espessura]
+        return [obj.espessura] if obj.perfil not in pf.catalogo() else [pf.perfil(obj.perfil).tw]
     return [t for n in ps.perfis_da_peca(tipo, obj) if n in pf.catalogo() for t in (pf.perfil(n).tw, pf.perfil(n).tf)]
 
 

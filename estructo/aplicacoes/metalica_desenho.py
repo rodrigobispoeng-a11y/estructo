@@ -190,7 +190,7 @@ def inventario(obra: Obra) -> list[Item]:
                           frozenset(i for x in onde for i in x.elementos if i)))
     if obra.ligacoes or obra.bases and obra.verificadas:
         saida.append(Item(GRUPO_LIGACOES, QUADRO, f"{len(obra.ligacoes)} detalhes"))
-    das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas}
+    das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas if not c.perfil}
     for k, m in enumerate((*f.pilares, *f.vigas, *f.barras)):
         soldadas = {i for ids in f.conjuntos.get(m.marca, ()) for i in ids} - das_chapas       # a chapa escolhida pede só o desenho dela
         saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.perfil}", frozenset(soldadas | set(m.elementos)), (k, m)))
@@ -230,7 +230,7 @@ def _elementos_das_chapas(obra: Obra) -> dict[str, frozenset]:
                 if c.prefixo == fb.ARRUELA:
                     saida.setdefault(marca, set()).update(m.elementos)
     for c in e.chapas_metalicas:                               # a da ligação típica não está no modelo
-        marca = f.chapas.get(chapa_exata(e, c))
+        marca = None if c.perfil else f.chapas.get(chapa_exata(e, c))
         if marca and not c.id.startswith("tipica:"):
             saida.setdefault(marca, set()).add(c.id)
     return {k: frozenset(v) for k, v in saida.items()}

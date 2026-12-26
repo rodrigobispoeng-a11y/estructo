@@ -19,10 +19,10 @@ from estructo.modelo.elementos import _novo_id
 
 BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
-NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
-PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV"}
-DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
+NO, ENRIJECEDORES, VIGA_SOLDADA, CANTONEIRAS = "Chapa de nó", "Enrijecedores", "Viga soldada", "Cantoneiras na alma"
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, CANTONEIRAS, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
+PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV", CANTONEIRAS: "CL"}
+DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA, CANTONEIRAS)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_UMA_PECA = (BASE, ENRIJECEDORES)
 
@@ -67,11 +67,15 @@ class LigacaoMetalica:
 
 
 # --- parâmetros ---------------------------------------------------------------------------------------------------------
-CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE = "Chapa", "Furos: quantidade e posição", "Parafusos", "Solda", "Recortes do perfil"
+CHAPA, FURACAO, PARAFUSOS_, SOLDA, RECORTE, CANTONEIRA = "Chapa", "Furos: quantidade e posição", "Parafusos", "Solda", "Recortes do perfil", "Cantoneira"
 
 
 DIAMETROS = ('3/8"', '1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '1 3/4"', '2"')          # os de `aco.fabricacao.PARAFUSOS`
 ACOS = ("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588", "NBR 6648 CG-26", "NBR 6648 CG-28", "NBR 5008 CGR 400")          # de `aco.materiais`, para chapas
+# as de abas iguais do catálogo, de 2" para cima, da menor à maior (MET.28d)
+CANTONEIRAS_DO_CATALOGO = tuple(f'L {aba}" × {t}"' for aba, ts in (
+    ("2", ("3/16", "1/4", "5/16", "3/8")), ("2.1/2", ("3/16", "1/4", "5/16", "3/8")), ("3", ("3/16", "1/4", "5/16", "3/8", "1/2")), ("3.1/2", ("1/4", "5/16", "3/8")),
+    ("4", ("1/4", "5/16", "3/8", "7/16", "1/2")), ("5", ("1/4", "5/16", "3/8", "1/2", "5/8")), ("6", ("3/8", "1/2", "5/8", "3/4")), ("8", ("5/8", "3/4"))) for t in ts)
 
 
 def _mm(chave, rotulo, padrao, minimo=0.0, maximo=5000.0, grupo=CHAPA, **k) -> Parametro:
@@ -153,6 +157,23 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("passo_colunas", "Entre as colunas", None, 20.0, grupo=FURACAO), _mm("borda", "À borda, na altura", None, 5.0, grupo=FURACAO),
         _mm("borda_h", "À borda, no comprimento", None, 5.0, grupo=FURACAO, ajuda="Da ponta do perfil ao furo e do furo à ponta da chapa."),
         *_parafusos(), *_solda(ps.DOIS_LADOS),
+        _mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Vazio: o que a mesa da viga de apoio pede. Zero: sem recorte."),
+        _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE),
+        _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Da face do apoio ao fim do recorte.")),
+    CANTONEIRAS: (                                                          # MET.28d
+        Parametro("perfil", "Perfil", AUTOMATICO, opcoes=(AUTOMATICO, *CANTONEIRAS_DO_CATALOGO), grupo=CANTONEIRA, ajuda="Automático: a menor em que os furos cabem."),
+        _mm("altura", "Comprimento", None, 30.0, grupo=CANTONEIRA),
+        Parametro("lado", "Posição na alma", DOIS_LADOS, opcoes=(DOIS_LADOS, UM_LADO, OUTRO_LADO), grupo=CANTONEIRA),
+        _mm("do_topo", "Do topo do perfil à cantoneira", None, 0.0, grupo=CANTONEIRA, ajuda="Vazio: no meio da altura do perfil."),
+        _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0, grupo=CANTONEIRA),
+        Parametro("aco", "Aço", "ASTM A36", opcoes=ACOS, grupo=CANTONEIRA),
+        Parametro("na_viga", "Aba na viga", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo=CANTONEIRA),
+        Parametro("no_apoio", "Aba no apoio", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo=CANTONEIRA,
+                  ajuda="Com as duas abas soldadas, a do apoio é solda de obra."),
+        _conta("linhas", "Linhas", 0), _passos("passos", "Entre as linhas"), _mm("borda", "Do furo à ponta da cantoneira", None, 5.0, grupo=FURACAO),
+        _mm("furo_na_viga", "Do apoio ao furo na viga", None, 20.0, grupo=FURACAO, se=(("na_viga", (PARAFUSADA,)),)),
+        _mm("entre_colunas", "Entre as colunas no apoio", None, 40.0, grupo=FURACAO, se=(("no_apoio", (PARAFUSADA,)),), ajuda="Uma de cada lado da alma da viga."),
+        *_parafusos(), *_solda(ps.CONTORNO),
         _mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Vazio: o que a mesa da viga de apoio pede. Zero: sem recorte."),
         _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE),
         _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, ajuda="Da face do apoio ao fim do recorte.")),

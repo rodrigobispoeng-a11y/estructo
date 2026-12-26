@@ -28,7 +28,8 @@ PILAR, VIGA, BARRA, TRELICA = "Pilar", "Viga", "Barra", "Treliça"
 PELA_VINCULACAO, SIMPLES, TOPO = "Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo"
 LIGACOES = (PELA_VINCULACAO, SIMPLES, TOPO)
 BASE, DE_TOPO, ENRIJECEDOR, DE_LIGACAO, ARRUELA = "B", "TP", "ER", "LT", "AR"       # prefixos das chapas
-PREFIXO_DA_FUNCAO = {"Terça": "TR", "Contraventamento": "CV", "Viga de cobertura": "VC", "Tirante": "TI"}
+CANTONEIRA = "Cantoneira de ligação"        # MET.28d: a função do pedaço de perfil das ligações
+PREFIXO_DA_FUNCAO = {"Terça": "TR", "Contraventamento": "CV", "Viga de cobertura": "VC", "Tirante": "TI", CANTONEIRA: "CL"}
 PREFIXO_DO_CONJUNTO = {cj.TESOURA: "TS", cj.PILAR: "PT"}
 # parafuso em polegada: (mm, furo-padrão em mm, o que passa da pega com a porca e a arruela em mm); furos da série de montagem do escritório
 PARAFUSOS = {'3/8"': (9.5, 11.0, 18.0), '1/2"': (12.7, 14.0, 21.5), '5/8"': (15.9, 18.0, 26.0), '3/4"': (19.05, 21.0, 29.5),
@@ -1003,6 +1004,7 @@ class _Montador:
             self.montar_pilares()
         self.prontos = [x for x in self.prontos if x.elemento_id not in self.cobertos]
         self.montar_barras()
+        self.prontos += [_pedaco_de_perfil(c) for c in self.e.chapas_metalicas if c.perfil in pf.catalogo()]
         if self.soldadas.ativa:
             self.soldadas.furar()
             self.soldadas.montar()
@@ -1119,6 +1121,12 @@ class _Montador:
 
 
 CHUMBADOR = "ASTM A36"
+
+
+def _pedaco_de_perfil(c) -> Conjunto:
+    """A cantoneira de ligação lançada no modelo (`pecas_soldadas.ChapaMetalica.perfil`), como barra."""
+    return Conjunto(BARRA, c.id, c.nome, c.perfil, c.aco, 0.0, c.espessura, funcao=CANTONEIRA,
+                    origem=(tuple(1000 * x for x in c.ponto(0.0, 0.0, c.faixa[0])), c.normal, c.u, c.v))
 
 
 def pernas_dos_criterios(c: Conjunto) -> list[tuple[Chapa, float]]:

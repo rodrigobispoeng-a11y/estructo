@@ -101,6 +101,8 @@ class Parametros:
     bloco_x: float = 800.0
     bloco_y: float = 800.0
     bloco_h: float = 800.0
+    bloco_dx: float = 0.0                                   # do centro da placa ao do bloco
+    bloco_dy: float = 0.0
     fck: float = 25.0
     argamassa: float = 40.0
     cortante: str = bp.ATRITO
@@ -1047,6 +1049,8 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
         raise LigacaoInvalida("a placa de base é menor que o perfil do pilar com a solda")
     if p.bloco_x < p.placa_x or p.bloco_y < p.placa_y:
         raise LigacaoInvalida("o bloco de concreto é menor que a placa de base")
+    if p.bloco_x / 2 - abs(p.bloco_dx) < p.placa_x / 2 or p.bloco_y / 2 - abs(p.bloco_dy) < p.placa_y / 2:
+        raise LigacaoInvalida("a placa de base passa da borda do bloco de concreto")
     if any(abs(x) >= p.placa_x / 2 or abs(y) >= p.placa_y / 2 for x, y in p.furos.posicoes):
         raise LigacaoInvalida("há chumbador fora da placa de base")
     medida = bp.Chumbador("", np.zeros(3), (), d, p.embutimento, a)
@@ -1068,7 +1072,7 @@ def _base_de_pilar(p: Parametros, g: Ligacao) -> None:
     placa = "Placa de base"
     g.base = bp.Base(placa, p.placa_x, p.placa_y, p.t_chapa, p.bloco_x, p.bloco_y, p.bloco_h, p.fck, p.argamassa, p.cortante, [
         bp.Chumbador(f"B{k + 1}", x / 1000 * X + y / 1000 * Y, (placa,), d, p.embutimento, a) for k, (x, y) in enumerate(p.furos.posicoes)], chave, s.h * 1000, a,
-        tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))))
+        tuple(1000 * v for v in max(s.mesas or ((s.b, s.tf),))), p.bloco_dx, p.bloco_dy)
     H = t + max(1.1 * s.h, 0.25)
     g.pecas += [Peca(placa, [_faixa(-lx / 2 * X - ly / 2 * Y + t / 2 * Z, lx / 2 * X - ly / 2 * Y + t / 2 * Z, ly * Y)], t, p.aco_chapa),
                 *perfil_i(p.pilar, t * Z, H * Z, Y, X, MESAS_NA_BASE)]

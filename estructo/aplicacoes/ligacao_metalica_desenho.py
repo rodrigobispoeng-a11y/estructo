@@ -172,9 +172,10 @@ def solidos(g: lm.Ligacao) -> list[Solido]:
 
 def _da_base(b) -> list[Solido]:
     en, h = b.argamassa / 1000, b.altura / 1000
-    gx, gy = min(b.bx, b.lx + b.argamassa) / 2000, min(b.by, b.ly + b.argamassa) / 2000
-    s = [Solido("Bloco", CONCRETO, [_caixa((-b.bx / 2000, -b.by / 2000, -en - h), (b.bx / 2000, b.by / 2000, -en))]),
-         Solido("Argamassa", CONCRETO, [_caixa((-gx, -gy, -en), (gx, gy, 0.0))])]
+    x0, x1, y0, y1 = (v / 1000 for v in b.faces(bp.ALEM_DA_PLACA))
+    g0, g1, g2, g3 = (v / 1000 for v in b.faces(b.argamassa / 2))
+    s = [Solido("Bloco", CONCRETO, [_caixa((x0, y0, -en - h), (x1, y1, -en))]),
+         Solido("Argamassa", CONCRETO, [_caixa((g0, g2, -en), (g1, g3, 0.0))])]
     if b.chave is not None:
         c = b.chave
         s.append(Solido(PLACA_DE_CISALHAMENTO, lm.CHAPA, [_caixa((-c.t / 2000, -c.largura / 2000, -c.altura / 1000), (c.t / 2000, c.largura / 2000, 0.0))]))
@@ -1111,7 +1112,7 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
     k, borda = 10.0 * ESCALA, q.limites()[0]
     if g.base is not None:
         b = g.base
-        en, x = b.argamassa / 1000, q.em((b.bx / 2000, 0))[0]
+        en, x = b.argamassa / 1000, q.em((b.faces(bp.ALEM_DA_PLACA)[1] / 1000, 0))[0]
         ys = [q.em((0, z))[1] for z in (-en - b.altura / 1000, -en - b.chumbadores[0].embutimento / 1000 if b.chumbadores else -en, -en, 0.0)]
         f.cadeia(ys, x, (1, 0), 0.45, k)
         f.cadeia([ys[0], ys[2]], x, (1, 0), 0.95, k)
@@ -1193,13 +1194,15 @@ def _cotas_do_corte(f: _Prancha, g: lm.Ligacao, q: _Quadro, outro: bool = False)
     if g.base is not None:
         b = g.base
         perfil = max(v.cortadas, key=lambda a: a.area).bounds
-        for i, (lado, fixo) in enumerate((((-1, 0), -b.bx / 2000), ((0, -1), -b.by / 2000))):
+        inteiro, visto = b.faces(), b.faces(bp.ALEM_DA_PLACA)
+        for i, (lado, fixo) in enumerate((((-1, 0), visto[0] / 1000), ((0, -1), visto[2] / 1000))):
             j = 1 - i
-            bloco, placa = (b.bx, b.by)[j] / 2000, (b.lx, b.ly)[j] / 2000
+            placa = (b.lx, b.ly)[j] / 2000
+            faces = [k / 1000 for k, m in zip(inteiro[2 * j:2 * j + 2], visto[2 * j:2 * j + 2]) if abs(k - m) < 0.5]          # a face que o desenho corta fica sem cota
             em = lambda c: q.em((0, c))[1] if i == 0 else q.em((c, 0))[0]  # noqa: B023
             onde = q.em((fixo, 0))[0] if i == 0 else q.em((0, fixo))[1]
             f.cadeia([em(c) for c in (-placa, perfil[j], perfil[j + 2], placa)], onde, lado, 0.45, k)
-            f.cadeia([em(c) for c in (-bloco, -placa, placa, bloco)], onde, lado, 0.95, k)
+            f.cadeia([em(c) for c in sorted((-placa, placa, *faces))], onde, lado, 0.95, k)
         return 1.4
     solta = next(e.barra for e in g.extremos if not e.preso and e.barra.endswith(lt.OUTRO) is outro)
     x = v.corte if outro else -v.corte

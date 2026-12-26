@@ -175,9 +175,9 @@ def _gancho(c: bp.Chumbador, z0: float, d: float) -> list:
 def _corpos_da_base(b: bp.Base) -> list[Corpo]:
     """Bloco, argamassa, chumbadores com a ponta do tipo deles e a placa de cisalhamento; não acompanham a deformada."""
     en, z = b.argamassa / 1000, np.array([0.0, 0.0, 1.0])
-    meia = lambda x, y: np.array([x, y]) / 2000  # noqa: E731
-    (x, y), (gx, gy) = meia(b.bx, b.by), meia(min(b.bx, b.lx + b.argamassa), min(b.by, b.ly + b.argamassa))
-    s = [_caixa((-x, -y, -en - b.altura / 1000), (x, y, -en), CONCRETO, "Bloco"), _caixa((-gx, -gy, -en), (gx, gy, 0.0), CONCRETO, "Argamassa")]
+    x0, x1, y0, y1 = (v / 1000 for v in b.faces(bp.ALEM_DA_PLACA))
+    g0, g1, g2, g3 = (v / 1000 for v in b.faces(b.argamassa / 2))
+    s = [_caixa((x0, y0, -en - b.altura / 1000), (x1, y1, -en), CONCRETO, "Bloco"), _caixa((g0, g2, -en), (g1, g3, 0.0), CONCRETO, "Argamassa")]
     vazio = np.zeros((0, 2), int)
     for c in b.chumbadores:
         (larg, ta), d = c.arruela, c.d / 1000
@@ -204,7 +204,7 @@ def _corpos_da_base(b: bp.Base) -> list[Corpo]:
         p, f, ln = _juntar(prismas)
         s.append(Corpo(CHUMBADORES, c.nome, p, f, ln, vazio))
     if b.chave is not None:
-        t, w = meia(b.chave.t, b.chave.largura)
+        t, w = b.chave.t / 2000, b.chave.largura / 2000
         s.append(_caixa((-t, -w, -b.chave.altura / 1000), (t, w, 0.0), CHAVE, "Placa de cisalhamento"))
     return s
 

@@ -13,6 +13,7 @@ from PySide6.QtWidgets import QMessageBox, QPushButton
 
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco.ligacao_mef import LigacaoInvalida
+from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
@@ -22,6 +23,7 @@ from estructo_ui.ferramenta_isolada import DESATUALIZADO
 DO_PROJETO = "Vem dos nós desta ligação: mude no modelador"
 DAS_DUAS = "As vigas opostas têm o mesmo detalhe: o que muda de um lado para o outro são os esforços, sempre os da mesma combinação"
 DIFERENTES = "As vigas opostas têm perfis ou níveis diferentes: cada uma tem o seu detalhe. Troque a viga à vista em «Lado nos campos»"
+DA_FUNDACAO = "Vem de {}, a fundação lançada sob o pilar: mude-a no modelo e use «Atualizar esforços» na lista de ligações"
 SO_UMA = "Nenhum nó desta ligação tem viga igual, no mesmo nível, do outro lado do apoio"
 ESFORCOS = {lgp.DO_PORTICO: "esforços do pórtico", lgp.DIGITADOS: "esforços digitados", lgp.DE_EXEMPLO: "esforços de exemplo: digite os do projeto"}
 
@@ -80,6 +82,7 @@ class LigacaoVinculada(QObject):
             self.ilegivel = ""
         except LigacaoInvalida as erro:
             self.ilegivel = str(erro)
+        self._ver_concreto()
         self._partida = self.entrada()                      # como os campos a escrevem: é com ela que se vê o que mudou
         self.calc.atualizar_previa()
         r = self.x.resultado
@@ -87,6 +90,15 @@ class LigacaoVinculada(QObject):
             self.calc.estado.definir(DESATUALIZADO, f"calculada antes: {'atende' if r['ok'] else 'não atende'}, com "
                                      f"{100 * r['aproveitamento']:.0f} % em {r['governa'].lower()}. Calcule para ver de novo as tensões")
         self.mostrar()
+
+    def _ver_concreto(self) -> None:
+        """Com fundação lançada sob as bases, o bloco é o dela."""
+        c, achado = self.calc, lj.concreto(self.controle.leitura(com_esforcos=False), self.x)
+        c.do_modelo = achado.nomes if achado is not None else ()
+        for w in (c.bloco_x, c.bloco_y, c.bloco_h, c.bloco_dx, c.bloco_dy, c.fck):
+            w.setEnabled(achado is None)
+            if achado is not None:
+                w.setToolTip(DA_FUNDACAO.format(" e ".join(achado.nomes)))
 
     def _trocar_casos(self, digitados: bool = False) -> None:
         """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam, a não ser com `digitados`."""
@@ -243,9 +255,10 @@ class LigacaoVinculada(QObject):
             c.faixa.texto.setText(f"<b>{self.x.nome}</b>: {self.ilegivel}. Apague-a na lista e crie de novo.")
             return
         nomes = lj.nomes_dos_lugares(e, [q.pecas for q in self.x.lugares])
+        sobre = f" · sobre {', '.join(c.do_modelo[:3])}" + (f" e mais {len(c.do_modelo) - 3}" if len(c.do_modelo) > 3 else "") if c.do_modelo else ""
         nos = ", ".join(nomes[:3]) + (f" e mais {len(nomes) - 3}" if len(nomes) > 3 else "")
         y = self._pronta()
-        texto = [f"<b>{self.x.nome}</b> · {len(nomes)} nó{'s' if len(nomes) > 1 else ''}: {nos} · {ESFORCOS[y.origem if y else self.x.origem]}"]
+        texto = [f"<b>{self.x.nome}</b> · {len(nomes)} nó{'s' if len(nomes) > 1 else ''}: {nos} · {ESFORCOS[y.origem if y else self.x.origem]}{sobre}"]
         pode = False
         if y is None:
             texto.append("Corrija a entrada.")
@@ -282,7 +295,7 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *(e.get(k) for k in cb.CAMPOS), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
             if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
                 self.calc.mesmo_detalhe = not atual.dois_detalhes
                 self._carregar()                            # outro perfil, aço ou desnível, ou a oposta com detalhe próprio: a edição não vale mais

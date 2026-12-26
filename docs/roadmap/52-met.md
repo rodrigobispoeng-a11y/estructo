@@ -34,6 +34,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9b Terça contínua com transpasse na calculadora «Perfil metálico» (`aco/terca_continua.py`, D-3064). Pronto com ok visual
 - [x] MET.9c Corrente inclinada e escora da cumeeira na mesma calculadora (D-3065). Pronto com ok visual
 - [x] MET.9d Cantoneira dobrada (D-3066) e caixão de dois U ou Ue (D-3067) na mesma calculadora. Pronto com ok visual
+- [x] MET.9f Parafusos do transpasse e do suporte da terça contínua (`aco/parafusos_transpasse.py`, D-3068) e terça com força axial, com a
+  compressão da corrente inclinada na terça da cumeeira (D-3069). Pronto com ok visual
+- [x] MET.9g Terça contínua com transpasse no edifício metálico (`aco/terca_do_edificio.py`, D-3320): opção na macro de terças, dois perfis no
+  transpasse no pórtico, linha inteira verificada com os esforços do edifício, parafusos pelos critérios e relatório. Pronto com ok visual
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
@@ -102,6 +106,12 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20f2 Pilar treliçado: reação na fundação, com sapata, bloco e tubulão sob os banzos (D-3146)
 - [x] MET.20g Edifício por nós e barras em 3D: lançamento no espaço, vínculos externos e cargas nos nós, cópia em série e barra «Pilar» com vento
       (pedido do Eng. Rodrigo, 25/12/2026; referência: CYPE 3D; D-3180 a D-3182). Ok visual do Eng. Rodrigo em 25/12/2026
+- [x] MET.20h Portas, portões e janelas no fechamento, com o vento da folha e a pressão interna da abertura dominante (D-3362)
+- [x] MET.20i Fundação da barra «Pilar» e do montante, reações dos nós na planta de cargas, tabela de nós com colar e nome da peça no erro do pórtico
+  (D-3430, D-3431)
+- [x] MET.20j Molas da fundação no pé das barras de aço: sapata, bloco e tubulão sob a barra «Pilar», o montante e o pilar treliçado (D-3550)
+- [x] MET.20k Placa de base com chumbadores ligada à fundação lançada: faces, altura e fck da sapata, do bloco ou do tubulão, com o pilar fora do centro (D-3551)
+- [ ] MET.20l Placa de base e chumbadores na prancha da sapata e do bloco sob pilar metálico
 - [x] MET.21a Verificação dos perfis no processamento global com os esforços do pórtico, avisos na Central e relatório (D-3075)
 - [x] MET.21b Aproveitamento dos perfis em cores na planta e no 3D, e troca pelo perfil mais leve que atende (D-3076)
 - [x] MET.21c1 Diagonais em X que só trabalham à tração (D-3077)
@@ -113,6 +123,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.21g «Aproveitamento» em Propriedades abre os perfis da mesma família com o percentual de cada um; clicar num deles pergunta e troca
       no modelo, como no CYPE 3D (pedido do Eng. Rodrigo, 25/12/2026)
 - [x] MET.21h Agrupar perfis: as peças do grupo dividem perfil, extremos e giro; mudar uma muda todas (pedido do Eng. Rodrigo, 25/12/2026)
+- [x] MET.21i Força e rigidez mínimas do travamento nas diagonais, terças, correntes e mãos-francesas (NBR 8800:2024, 4.12; D-3360)
+- [x] MET.21j Perfil U como aço na ida e na volta do TQS (D-3361)
+- [x] MET.21k Rodada no TQS: sapata e bloco sob pilar em U e origem da carga menor no pórtico (D-3432, D-3433)
 
 **G. Pranchas**
 
@@ -159,4 +172,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   escoamento e grandes deslocamentos, e solda alma-mesa do perfil soldado; conferido com solução exata, faixas finitas e fórmulas (D-3190)
 - [x] MET.24b Na calculadora «Perfil metálico»: vista 3D com tensões, modos e colapso em cores, solda, comparação com a norma e memorial.
   Pronto com ok visual
-- [ ] MET.24c Dupla cantoneira, caixão com solda intermitente e solda do caixão, terça contínua, e carga concentrada com o comprimento de apoio
+- [x] MET.24c Dupla cantoneira, caixão com solda intermitente e solda do caixão, terça contínua, e carga concentrada com o comprimento de apoio
+  (D-3191). Pronto com ok visual
+- [x] MET.24d Colapso igual em qualquer máquina: sinal e base dos modos de flambagem fixos, e a onda das chapas nos dois sentidos na seção simétrica
+- [x] MET.24e Enrugamento da alma no perfil dobrado: o ponto de contato rola para a alma quando a dobra gira (D-3191)
+- [x] MET.24f Tempo da barra por elementos finitos: terça contínua de três vãos de 309 s para 88 s (tangente exata, elementos elásticos sem camadas,
+  Cholesky em frentes, os dois lados do colapso ao mesmo tempo)

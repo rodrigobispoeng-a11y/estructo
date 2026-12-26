@@ -17,6 +17,7 @@ from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aplicacoes import ajustar_ligacao as aj
+from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
@@ -96,6 +97,11 @@ def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     return bool(na_conta and so_uma or dela(lp.opostas(leitura.lugares, lp.MESMO_PAINEL, todas=True)) - na_conta)
 
 
+def concreto(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> cb.Concreto | None:
+    """O das fundações lançadas sob as bases da ligação; None sem nenhuma."""
+    return cb.juntos(q.concreto for q in _lugares_de(leitura, x))
+
+
 # --- a entrada da calculadora -------------------------------------------------------------------------------------------
 def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | None = None, outra: dict | None = None) -> tuple[dict[str, tuple], dict[str, tuple]]:
     """Os casos que governam no grupo, e os da viga oposta em cada um quando há viga dos dois lados do apoio; vazios quando falta o esforço de algum
@@ -142,6 +148,8 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
     viga = gd.barra("Viga", x.perfis[0], aco(x.perfis[0])) if x.perfis[0] else None
     pilar = gd.barra("Pilar", x.perfis[1], aco(x.perfis[1])) if x.perfis[1] else None
     p = lt.sugerir(tipo, viga, pilar, apoio=x.no if x.no in lgp.NO_APOIO else lt.MESA, desnivel=x.desnivel)
+    if (c := cb.juntos(q.concreto for q in lugares)) is not None:
+        p = cb.sugerir(p, c)
     if dif is not None:
         p.casos = {"": SEM_CARGA}
         p = lt.sugerir_outra(p, gd.barra("Viga", dif.perfis[1], aco(dif.perfis[1])), dif.desniveis[1])
@@ -391,6 +399,8 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     for chave, perfil in zip(("viga", "pilar"), perfis):
         if perfil and entrada.get(chave):
             entrada[chave] = com_o_aco(entrada[chave], perfil)
+    if (c := cb.juntos(q.concreto for q in lugares)) is not None:
+        cb.por_na_entrada(entrada, c)
     if "outra" in entrada and not dois:                           # com os mesmos perfis; e sai com o último par de vigas opostas
         dela = copy.deepcopy(gd.casos_da_outra(entrada))
         gd.por_a_outra(entrada, dela if tem_as_duas(leitura, y) else {})
@@ -443,11 +453,12 @@ def calcular(x: lgp.LigacaoDeProjeto, avanco=None) -> lgp.LigacaoDeProjeto:
     return y
 
 
-def ajustar(x: lgp.LigacaoDeProjeto, avanco=None) -> tuple[lgp.LigacaoDeProjeto, aj.Ajuste]:
-    """`x` com o detalhe engrossado até atender (MET.29c). Sem solução, o detalhe fica, com o resultado dele se a análise chegou a ser feita."""
+def ajustar(x: lgp.LigacaoDeProjeto, avanco=None, concreto: cb.Concreto | None = None) -> tuple[lgp.LigacaoDeProjeto, aj.Ajuste]:
+    """`x` com o detalhe engrossado até atender (MET.29c). Sem solução, o detalhe fica, com o resultado dele se a análise chegou a ser feita.
+    `concreto`: o da fundação lançada, que o ajuste não aumenta."""
     y = copy.deepcopy(x)
     limite, vao = y.entrada.get("limite", gd.LIMITE), y.entrada.get("vao", gd.VAO)
-    a = aj.ajustar(gd.ler(y.entrada), limite, vao, avanco)
+    a = aj.ajustar(gd.ler(y.entrada), limite, vao, avanco, do_modelo=concreto and concreto.nomes)
     if a.ok:
         y.entrada = gd.guardar(a.parametros, limite, vao)
         y.resultado = resumo(y.entrada, a.resultado)

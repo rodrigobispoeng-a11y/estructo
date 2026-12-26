@@ -2114,7 +2114,10 @@ class _Gerador:
 
     def sem_toco_do_bordo_ao_pilar(self, direcao, c, trechos, contorno) -> list[tuple[float, float]]:
         """Sem a barra do bordo livre, o trecho de poucos centímetros entre ele e o pilar não cruza nada e ficava solto da
-        laje (P3 circular do EST-OP-LAJES-PUN, 2 cm em x = 11,90). Sai o menor que `grelha_distancia_contorno`."""
+        laje (P3 circular do EST-OP-LAJES-PUN, 2 cm em x = 11,90). Sai o menor que `grelha_distancia_contorno`. D-4083: o FOR0003M.GRE tem essa
+        barra (2508, de y = 0 a 0,0219), e a linha atravessa o pilar, com RIGID das duas faces ao centro. Com o polígono do TQS a face liga e
+        ela fica; sem ela, a face de cima caía na mola do pilar de borda. Só sai a menor que `SAIDA_DO_PILAR`, com que
+        a linha ainda não conta como atravessando o pilar (a barra de 3 mm ficava solta, com apoio próprio)."""
         p0, d = _reta(direcao, c)
 
         def no_bordo(t):
@@ -2125,7 +2128,9 @@ class _Gerador:
             q = (p0[0] + (t + sentido * 1e-3) * d[0], p0[1] + (t + sentido * 1e-3) * d[1])
             return any(pg.ponto_no_poligono(q, poli) == pg.DENTRO for _p, poli, _c in self.pilares)
         limite = self.p("grelha_distancia_contorno")
-        return [(a, b) for a, b in trechos if not (b - a < limite and (
+        if self.p("grelha_pilar_circular_poligono") >= 0.5:
+            limite = min(limite, SAIDA_DO_PILAR)
+        return [(a, b) for a, b in trechos if not (b - a < limite - pg.TOL and (
             no_bordo(a) and no_pilar(b, 1.0) or no_bordo(b) and no_pilar(a, -1.0)))]
 
     def _bordo_livre_no_meio(self, p0, d, t, delta: float = 1e-3) -> bool:
@@ -2487,6 +2492,8 @@ class _Gerador:
             params.insert(1, params[0] + cpa)
         if cpb > 0.0 and params[-1] - params[-2] > cpb + CRUZ_NO_FIM_DA_PONTA:
             params.insert(len(params) - 1, params[-1] - cpb)
+        toques = self.pontas_no_vertice_do_circulo(p0, d, params)                                                # D-4083
+        params = sorted({*params, *(t for x in toques for t in x)})
         meio = params[1:-1]
         ponto = lambda t: self.no(p0[0] + t * d[0], p0[1] + t * d[1], origem_no)   # noqa: E731
         nos = [ponto(t0) if toco_a else na, *(ponto(t) for t in meio), ponto(t1) if toco_b else nb]
@@ -2577,7 +2584,7 @@ class _Gerador:
             larguras.append(largura)
             secoes.append((secao, fj_barra, fi_barra))
             if any(abs(min(sa, sb) - min(x)) < 1e-9 and abs(max(sa, sb) - max(x)) < 1e-9
-                   for k in canto.values() for x in k["pontas"]):
+                   for x in (*toques, *(x for k in canto.values() for x in k["pontas"]))):
                 fi_barra = fi_barra / self.p("grelha_divisor_plastificacao")      # D-2369: ponta G13 na face
             if i_barra in na_face:
                 # D-1976: a vigota que atravessa o pilar tem nas faces o divisor G13 (seção 54 do .GRE, I/40)
@@ -2760,6 +2767,30 @@ class _Gerador:
                     self._sem_ponta(ponta)
                 continue
             self._ligar_face_da_malha(no, q, u, pilar, poli, c, (), laje, direcao, motivo=MOTIVO_ATE_PILAR)
+
+    def pontas_no_vertice_do_circulo(self, p0, d, params) -> list[tuple[float, float]]:
+        """D-4083: a linha da laje maciça que só toca um vértice do pilar circular (polígono de 16 lados) não entra nele, mas o TQS põe a ponta
+        plastificada do G13 dos dois lados do toque. FOR0003M.GRE do EST-OP-LAJES-PUN (TQS V26), linha x = 12,25, tangente ao P3 e ao P11 Ø 50:
+        barras de 1 cm com I/40 de 0,24 a 0,25 e a 0,26 e de 9,44 a 9,45 e a 9,46, sem RIGID próprio. Devolve os trechos [t, t ± 1 cm]."""
+        cp, n = self.c_ponta_no_pilar(), math.hypot(*d)
+        if self._nerv is not None or cp <= 0.0 or n <= pg.TOL or self.p("grelha_pilar_circular_poligono") < 0.5:
+            return []
+        saida = []
+        for pilar, poli, _c in self.pilares:
+            if pilar.forma != "Circular":
+                continue
+            lados = [((q[0] - p0[0]) * d[1] - (q[1] - p0[1]) * d[0]) / n for q in poli]          # afastamento da linha, com sinal
+            if min(abs(min(lados)), abs(max(lados))) > 1e-4:
+                continue
+            q = min(zip(map(abs, lados), poli))[1]
+            t = ((q[0] - p0[0]) * d[0] + (q[1] - p0[1]) * d[1]) / n ** 2
+            t = min(params, key=lambda x: abs(x - t)) if min(abs(x - t) for x in params) * n <= 1e-4 else t
+            for fim in (t - cp / n, t + cp / n):
+                a, b = sorted((t, fim))
+                if a >= params[0] - 1e-9 and b <= params[-1] + 1e-9 and not any(a + 1e-9 < x < b + CRUZ_NO_FIM_DA_PONTA / n - 1e-9
+                                                                              for x in params if abs(x - t) > 1e-9):
+                    saida.append((t, fim))
+        return saida
 
     def _na_faixa_de_viga(self, p0, d, a, b) -> bool:
         """D-3891: o trecho [a, b] da reta p0 + t·d corre inteiro na largura de vigas (sem laje livre no meio)."""

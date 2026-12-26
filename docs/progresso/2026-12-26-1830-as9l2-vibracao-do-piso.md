@@ -8,4 +8,4 @@
 
 **Testes:** `tests/test_vibracao_piso_as9l2.py`, com as contas à mão.
 
-**Pendências:** ok visual da janela e da macro; entra depois do #2702. Fila: AS.9l3 (viga contínua).
+**Pendências:** visual aprovado pelo Eng. Rodrigo em 26/12; entra depois do #2702. Fila: AS.9l3 (viga contínua).

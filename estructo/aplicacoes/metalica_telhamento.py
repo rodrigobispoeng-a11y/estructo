@@ -318,7 +318,7 @@ def _eixos_e_cotas(f: _Folha, oc: mv.Ocupado, v: Vista, faces, caixa) -> None:
         s0, s1 = face.regiao.bounds[1], face.regiao.bounds[3]
         lugar = {v.q(k, 0.0, s)[0 if corre_em_x else 1]: 1000 * s for s in [s0, *(s for s in face.apoios if s0 < s < s1), s1]}
         cresce = lugar[max(lugar)] > lugar[min(lugar)]
-        mv.corrente(f, lugar, onde, not corre_em_x, oc=oc, medidas=lugar if cresce else {a: -b for a, b in lugar.items()})
+        mv.corrente(f, lugar, onde, not corre_em_x, oc=oc, medidas=lugar if cresce else {a: -b for a, b in lugar.items()}, para_dentro=True)
     fora = x1 + 14.0 * mm if corre_em_x else y0 - 14.0 * mm
     bordas = (y0, y1) if corre_em_x else (x0, x1)
     juntas = {round(v.q(k, t, 0.0)[1 if corre_em_x else 0], 4): 1000 * t for k, _f in faces for t in _bordas_das_series(v.d, k)}

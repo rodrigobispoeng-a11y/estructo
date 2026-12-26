@@ -486,10 +486,10 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
-def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None) -> None:
+def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, para_dentro: bool = False) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
-    vão."""
+    vão; `para_dentro`: o da primeira ponta também recua para dentro da corrente, quando outra começa onde esta acaba."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -520,7 +520,8 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
         if w > (y - x) - 0.2 * f.mm:                         # não cabe: na outra fila, com a linha até o vão
             subiu += 1
             d = 3.6 * f.mm
-            deslocado = m + (0.5 * w + 0.5 * f.mm) * (-1 if subiu % 2 else 1)
+            lado = 1 if para_dentro and x == vs_[0] else -1 if subiu % 2 else 1
+            deslocado = m + (0.5 * w + 0.5 * f.mm) * lado
             f.texto(N_COTA, texto, q(deslocado, onde + fora * (1.5 * f.mm + d)), angulo=ang)
             f.prim(N_COTA, "Linha", [q(m, onde), q(deslocado, onde + fora * (d + 0.1 * f.mm))])
         else:

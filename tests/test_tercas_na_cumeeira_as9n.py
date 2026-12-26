@@ -308,3 +308,12 @@ def test_transpasse_da_terca_virada_fica_no_mesmo_portico():
         sentido = 1 if b.fim[1] > b.inicio[1] else -1
         assert sorted(round(b.inicio[1] + sentido * s, 6) for s, _a, _d in b.transpasses) == [5.0, 10.0]
     assert {b.fim[1] > b.inicio[1] for b in _das(e, tr).values()} == {True, False}
+
+
+def test_na_planta_as_duas_cotas_curtas_da_cumeeira_nao_se_encostam():
+    from estructo.aplicacoes import metalica_desenho as md
+    p, e, _t, tr = _telhado()
+    _por(e, cj.COBRIR, base=list(tr.barras.values()))
+    folha = next(d for d in md.documentos(e, p.criterios)[0] if d.nome.startswith("Planta de telhamento"))
+    xs = sorted(o.anotacao.pontos[0][0] for o in folha.objetos if o.anotacao is not None and o.anotacao.texto == "150")
+    assert len(xs) == 2 and xs[1] - xs[0] > 0.3              # m na folha em 1:50: o número tem 5,4 mm de papel

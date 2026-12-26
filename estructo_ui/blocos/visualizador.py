@@ -40,6 +40,7 @@ from estructo.fundacoes.blocos.criterios import ParametrosBlocos, parametros
 from estructo.fundacoes.blocos.reacoes import ForaDoDominio
 from estructo_ui.blocos.planta_bloco import VISTAS as VISTAS_2D, PlantaBloco
 from estructo_ui.blocos.vista3d_bloco import COR_NO, Vista3DBloco
+from estructo_ui.textos_tela import nas_unidades_da_tela
 from estructo_ui.ferramenta_isolada import (
     ATUALIZADO, DESATUALIZADO, FALHA, BarraContexto, BotaoCamadas, FaixaAviso, FaixaEstado, cartao)
 
@@ -352,7 +353,7 @@ class VisualizadorBloco(QWidget):
         except (ForaDoDominio, ValueError, RuntimeError) as erro:    # a tela não cai nem mostra outro método
             self.envoltoria = None
             self.lista_avisos.clear()
-            self.lista_avisos.addItem(f"Reações: {erro}")
+            self.lista_avisos.addItem(nas_unidades_da_tela(f"Reações: {erro}"))
             self.abas.setCurrentWidget(self.lista_avisos)
             self.vista3d.mostrar(None)
             self.planta.mostrar(None)
@@ -578,7 +579,7 @@ class VisualizadorBloco(QWidget):
         self._preencher_nos()
         self._preencher_comparacao(c, crit, so_pilares)
         self.lista_avisos.clear()
-        self.lista_avisos.addItems(avisos or ["Sem avisos."])
+        self.lista_avisos.addItems([nas_unidades_da_tela(a) for a in avisos] or ["Sem avisos."])
         self.abas.setTabText(self.abas.indexOf(self.lista_avisos), f"Avisos ({len(avisos)})")
         self._preencher_edicao()
         self._mostrar_estado()

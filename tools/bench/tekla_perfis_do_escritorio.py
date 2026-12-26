@@ -181,7 +181,7 @@ def main():
     biblioteca()
     com_nc = "--nc" in sys.argv
     e, lido = so_as_vigas(edificio()) if com_nc else edificio(), ponte.ler()
-    aberto = str(lido["tekla"].get("modelo", ""))
+    aberto = str(lido["tekla"].get("modelo", "")).removesuffix(".db1")     # o Tekla dá o nome do arquivo
     if com_nc and (aberto != MODELO_NC or lido["pecas"]):                # numerar muda as marcas de todas as peças
         sys.exit(f"abra o modelo {MODELO_NC}, vazio; está aberto {aberto or 'nenhum'}, com {len(lido['pecas'])} peças")
     if not aberto.startswith("EST-"):

@@ -63,6 +63,17 @@ def test_nc_so_no_modelo_vazio_feito_para_isso(roteiro, monkeypatch):
             roteiro.main()
 
 
+def test_nc_aceita_o_nome_com_a_extensao(roteiro, monkeypatch):
+    """O Tekla 2025 devolve «EST-TEKLA-01.db1» (lido no notebook em 26/12/2026)."""
+    monkeypatch.setattr("sys.argv", ["x", "--nc", "pasta"])
+    monkeypatch.setattr(roteiro.ponte, "ler", lambda: {"tekla": {"modelo": "EST-TEKLA-NC.db1"}, "pecas": []})
+    monkeypatch.setattr(roteiro.ponte, "catalogo", lambda: {})                                  # passou da trava
+    monkeypatch.setattr(roteiro, "edificio_para_tekla", lambda *_a: (_ for _ in ()).throw(InterruptedError))
+    monkeypatch.setattr(roteiro.ponte, "gravar", lambda _d: {"apagadas": 0})
+    with pytest.raises(InterruptedError):
+        roteiro.main()
+
+
 def test_nc_das_tres_vigas_e_a_comparacao(roteiro):
     """Oráculo: as medidas dadas aos perfis. A peça do Tekla com uma mesa mais curta tem de aparecer."""
     from dataclasses import replace

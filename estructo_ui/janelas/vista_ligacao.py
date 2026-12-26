@@ -12,10 +12,12 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QImage
 from vtkmodules.util.numpy_support import numpy_to_vtk
 from vtkmodules.vtkCommonCore import reference
+from vtkmodules.vtkRenderingCore import vtkRenderer, vtkTextActor
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_mef as lm
+from estructo_ui.janelas import cargas_ligacao as cg
 from estructo_ui.janelas import concordancia_3d as c3
 from estructo_ui.mef import cena
 from estructo_ui.mef.vista import LIVRE, VistaMEF, _letra
@@ -248,6 +250,18 @@ class VistaLigacao(VistaMEF):
         self._clicaveis: list[Corpo] = []
         self.escolhida: tuple[str, str] | None = None
         self._tri = (np.zeros((0, 3, 3)), np.zeros(0, int))
+        self.cargas: list[cg.Carga] = []
+        self.ren_cargas = vtkRenderer()                     # camada de cima, com a mesma câmera: as setas não somem dentro das chapas
+        self.ren_cargas.SetLayer(1)
+        self.ren_cargas.InteractiveOff()
+        self.ren_cargas.SetActiveCamera(self.ren.GetActiveCamera())
+        self.janela.SetNumberOfLayers(max(2, self.janela.GetNumberOfLayers()))
+        self.janela.AddRenderer(self.ren_cargas)
+        self._titulo_cargas = vtkTextActor()
+        _letra(self._titulo_cargas.GetTextProperty(), 15, COR_LETRA)
+        self._titulo_cargas.SetPosition(14, 12)
+        self._titulo_cargas.VisibilityOff()
+        self.ren_cargas.AddViewProp(self._titulo_cargas)
 
     # ------------------------------------------------------------------ desenho
     def mostrar(self, lista: list[Corpo], uso: dict[tuple[str, str], float] | None = None, campo: dict[str, np.ndarray] | None = None,
@@ -353,6 +367,43 @@ class VistaLigacao(VistaMEF):
         tp.SetBackgroundOpacity(0.85)
         self.pedir_desenho()
 
+    def mostrar_cargas(self, lista: list[cg.Carga], valor=None, titulo: str = "") -> None:
+        """As setas e os arcos por cima das peças; `valor(carga)` dá o texto de cada uma, e `titulo` vai no canto, também no memorial."""
+        self.cargas = lista
+        self._titulo_cargas.SetInput(titulo)
+        self._titulo_cargas.SetVisibility(bool(lista and titulo))
+        for tipo in cg.TIPOS:
+            deste = [c for c in lista if c.tipo == tipo]
+            nomes = f"cargas {tipo}", f"cargas {tipo} t"
+            if not deste:
+                self.ocultar(*nomes)
+                continue
+            p, f, _ = _juntar([(c.p, c.faces, c.faces[:, :2]) for c in deste])
+            self._saem_de[nomes[1]] = np.array([c.corte for c in deste])
+            seta = self._ator(nomes[0], cena.poli(p, faces=f), cg.CORES[tipo], luz=True)
+            textos = self._textos(nomes[1], cena.com_textos([c.texto for c in deste], [f" {valor(c) if valor else c.esforco} " for c in deste]), cg.CORES[tipo], 15)
+            tp = textos.GetMapper().GetLabelTextProperty()
+            tp.BoldOn()
+            tp.SetBackgroundColor(1.0, 1.0, 1.0)
+            tp.SetBackgroundOpacity(0.85)
+            for a in (seta, textos):
+                if not self.ren_cargas.HasViewProp(a):
+                    self.ren.RemoveViewProp(a)
+                    self.ren_cargas.AddViewProp(a)
+        self.pedir_desenho()
+
+    TEXTOS_FIXOS = tuple(f"cargas {t} t" for t in cg.TIPOS)
+    ORDEM_TEXTOS = (*TEXTOS_FIXOS, *VistaMEF.ORDEM_TEXTOS)
+
+    def _profundidade(self) -> None:
+        """As cargas saem das peças: sem elas na conta, a câmera cortaria as pontas."""
+        p = np.concatenate([self._xyz, *(c.p for c in self.cargas)])
+        if not len(p):
+            super()._profundidade()
+            return
+        lo, hi = p.min(axis=0), p.max(axis=0)
+        self.ren.ResetCameraClippingRange([v for k in range(3) for v in (lo[k], hi[k])])
+
     def _linhas(self, nome: str, lista: list[Corpo], qual: str, largura: float) -> None:
         if not lista:
             self.ocultar(nome)
@@ -415,7 +466,8 @@ class VistaLigacao(VistaMEF):
     def enquadrar(self) -> None:
         if not len(self._xyz):
             return
-        lo, hi = self._xyz.min(axis=0), self._xyz.max(axis=0)
+        p = np.concatenate([self._xyz, *(c.p for c in self.cargas)])
+        lo, hi = p.min(axis=0), p.max(axis=0)
         self.ren.ResetCamera([v for k in range(3) for v in (lo[k], hi[k])])
         self.ren.GetActiveCamera().Zoom(0.95 if any(c.grupo == CONCRETO for c in self.lista) else 1.08)      # os cantos do bloco cabem na tela
         self.pedir_desenho()

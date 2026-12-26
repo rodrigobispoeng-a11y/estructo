@@ -439,7 +439,7 @@ def _primeiro_x(n_eq, a, b, c, lado_x, lado_y, braco, lim, x_max) -> float:
 
 
 def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
-              largura_no: float = 0.0) -> tuple[float, float]:
+              largura_no: float = 0.0, c_biela: float | None = None) -> tuple[float, float]:
     """(x, z) do MBT do TQS (D-706, rodada da ponte de 30/11/2026 no TQS V26, critérios L112/L115/L116/L121/L123 do
     INB): o nó superior fica x/2 abaixo do topo, z = d − x/2, com x o menor valor (passo de 0,001 cm, até 0,5·h) em que
     a força do pilar, espraiada a 45° a partir da seção a × b e projetada na direção da biela, cabe na tensão limite do
@@ -457,7 +457,9 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
     44,97).
 
     `largura_no` > 0 (D-2446, critério `blocos_largura_no_superior`): a área espraiada não passa dessa fração da largura
-    do bloco em cada direção, (a + 2x) ≤ f·Lx e (b + 2x) ≤ f·Ly; f = 0,85 no TQS (13 blocos de 2 e 6 estacas)."""
+    do bloco em cada direção, (a + 2x) ≤ f·Lx e (b + 2x) ≤ f·Ly; f = 0,85 no TQS (13 blocos de 2 e 6 estacas).
+
+    `c_biela` (D-3787): a distância c já calculada, no lugar da de grade (bloco de três estacas em triângulo)."""
     def braco(x):
         return coef_d * (bloco.altura - bloco.embutimento - x / 2) if coef_d > 0 else d - x / 2
     fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
@@ -478,7 +480,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
         ys = [q[1] for q in p.contorno()]
         a, b = max(xs) - min(xs), max(ys) - min(ys)
         c = max((math.hypot(max(abs(est.x - p.x) - rx * a, 0.0), max(abs(est.y - p.y) - ry * b, 0.0))
-                 for est in bloco.estacas), default=0.0)
+                 for est in bloco.estacas), default=0.0) if c_biela is None else c_biela
         x = _primeiro_x(n_eq, a, b, c, lado_x, lado_y, braco, lim, x_max)
         pior = max(pior, min(x, x_max))
     return pior, braco(pior)

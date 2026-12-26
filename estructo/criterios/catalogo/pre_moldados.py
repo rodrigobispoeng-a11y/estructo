@@ -158,6 +158,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       0.25, 0.0, 0.60, "dimensao_secao", "D-3080 (guia de fabricante)", _ESC, _DIM),
     DefinicaoCriterio("pre_moldados_alveolar_escala", "Laje alveolar: escala da planta no desenho do painel, 1:N", _G,
                       75.0, 10.0, 100.0, "adimensional", "D-3080", _ESC, _DIM),
+    # PRE.23b e 23c (D-3880 e D-3881): alça e conector do painel π
+    DefinicaoCriterio("pre_moldados_pi_angulo_do_cabo", "Laje π: menor ângulo do cabo de içamento com o painel", _G,
+                      60.0, 45.0, 90.0, "angulo", "NBR 9062:2017, 5.3.3 (45° ou mais); D-3880", _ESC, _DIM),
+    DefinicaoCriterio("pre_moldados_pi_conector", "Laje π: distância máxima entre os conectores soldados das mesas (0 = sem conector)", _G,
+                      1.50, 0.0, 3.0, "comprimento", "D-3881", _ESC, _DIM),
     # PRE.8e (D-3311): vigota treliçada na montagem
     DefinicaoCriterio("pre_moldados_vigota_carga_construcao", "Vigota treliçada: sobrecarga de construção no escoramento", _G,
                       2.0, 1.0, 5.0, "pressao", "NBR 15696:2009; D-3311", _ESC, _DIM),

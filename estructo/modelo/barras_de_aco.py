@@ -96,5 +96,7 @@ def avisos_da_central(projeto, edificio) -> list:
     if e_metalico(edificio) and (sem := [x for x in barras if not de_aco(x)]):
         saida.append(("ACO-03", AVISO, "sem perfil de aço, tratados como concreto armado: " + _nomes(sem) + "."))
     from estructo.aco.laje_mista import avisos as das_lajes
+    from estructo.modelo.vigas_mistas import trechos as com_pinos
     return [*(Aviso(c, g, m, None, ESTRUTURA_METALICA) for c, g, m in saida),
+            *(Aviso("VMX-01", AVISO, f"{texto}.", ident, ESTRUTURA_METALICA) for ident, texto in dict.fromkeys(com_pinos(edificio)[1])),       # AS.9g
             *(Aviso(*(("LMX-01", ERRO) if erro else ("LMX-02", AVISO)), m, ident, ESTRUTURA_METALICA) for ident, erro, m in das_lajes(projeto, edificio))]

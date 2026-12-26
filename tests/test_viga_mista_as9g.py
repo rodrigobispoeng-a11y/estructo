@@ -287,3 +287,128 @@ def test_os_pinos_entram_na_assinatura_so_quando_ha_viga_mista():
     um = assinaturas(e, p.criterios)
     area.parametros["conector_linha"] = 1
     assert assinaturas(e, p.criterios) != um != antes
+
+
+# --- no 3D, na lista, no IFC e na prancha ---------------------------------------------------------------------------
+def _pinos(e, area):
+    from estructo.geometria import solidos_fechamento as sf
+    return [x for x in sf.de_fechamentos(e)[area.id] if x.pinos]
+
+
+def test_pinos_no_3d_na_nervura_sobre_a_viga():
+    _p, e, area = _piso()
+    from estructo.modelo import vigas_mistas as mo
+    malhas = _pinos(e, area)
+    ts = mo.trechos(e)[0]
+    assert sum(m.pinos for m in malhas) == sum(len(t.linhas) for t in ts) and len(malhas) == len(ts)
+    m = next(m for m in malhas if abs(m.vertices[0][0] - 6.0) < 0.05 and m.pinos == 18)
+    xs, ys, zs = zip(*m.vertices)
+    from tests.test_macros_metalicas_met20d import H
+    assert (min(xs) + max(xs)) / 2 == pytest.approx(6.0) and max(xs) - min(xs) == pytest.approx(0.0317, abs=1e-4)       # a cabeça
+    assert (min(zs), max(zs)) == pytest.approx((H, H + 0.125)) and min(ys) == pytest.approx(0.82 / 3 - 0.0317 / 2, abs=1e-4)
+    # volume da malha: fuste e cabeça de 16 lados, 18 vezes
+    import numpy as np
+    v = np.array(m.vertices)
+    tri = v[np.array(m.triangulos)]
+    volume = np.einsum("ij,ij->i", tri[:, 0], np.cross(tri[:, 1], tri[:, 2])).sum() / 6
+    lado = 16 / 2 * math.sin(2 * math.pi / 16)
+    assert volume == pytest.approx(18 * lado * ((0.01905 / 2) ** 2 * (0.125 - 0.0095) + (0.0317 / 2) ** 2 * 0.0095), rel=1e-6)
+
+
+def test_dois_pinos_por_nervura_ficam_a_quatro_diametros():
+    _p, e, area = _piso(conector_linha=2)
+    m = next(m for m in _pinos(e, area) if m.pinos == 36 and abs(m.vertices[0][0] - 6.0) < 0.08)
+    xs = [v[0] for v in m.vertices]
+    assert max(xs) - min(xs) == pytest.approx(4 * 0.01905 + 0.0317, abs=1e-4)
+
+
+def test_a_vista_3d_segue_a_viga_e_a_macro_vizinha():
+    from types import SimpleNamespace as N
+
+    from estructo.geometria import solidos_fechamento as sf
+    _p, e, area = _piso()
+    viga = e.pavimentos[-1].vigas[0]
+    d = N(criados=[], apagados=[], alterados=[N(tipo="Viga", id=viga.id)])
+    assert sf.afetados(e, d) == {area.id}
+    area.parametros["viga_mista"] = False
+    assert sf.afetados(e, d) == set() and not _pinos(e, area)
+
+
+def test_lista_de_chapas_com_os_pinos():
+    from estructo.modelo import fechamentos as fc
+    from estructo.modelo import vigas_mistas as mo
+    _p, e, _area = _piso()
+    itens, _arremates, _avisos = fc.lista(e)
+    pinos = [i for i in itens if i.corte == fc.CONECTOR]
+    um = 7850 * math.pi / 4 * (0.01905 ** 2 * (0.125 - 0.0095) + 0.0317 ** 2 * 0.0095)
+    n = sum(len(t.linhas) for t in mo.trechos(e)[0])
+    assert [(i.quantidade, i.produto) for i in pinos] == [(n, 'Pino com cabeça ø3/4" × 125 mm')] and pinos[0].massa == pytest.approx(n * um)
+
+
+def test_ifc_e_viewer_dizem_que_e_pino(tmp_path):
+    import ifcopenshell
+
+    from estructo.bim.exportar_ifc import exportar_edificio
+    from estructo.bim.viewer.informacoes import elementos
+    from estructo.geometria import solidos_fechamento as sf
+    p, e, area = _piso()
+    exportar_edificio(e, str(tmp_path / "piso.ifc"), projeto=p)
+    ifc = ifcopenshell.open(str(tmp_path / "piso.ifc"))
+    pinos = [x for x in ifc.by_type("IfcMechanicalFastener") if x.PredefinedType == "STUDSHEARCONNECTOR"]
+    malhas = sf.de_fechamentos(e)[area.id]
+    assert len(pinos) == len(_pinos(e, area)) and pinos[0].Name.startswith("PN1 pinos") and len(ifc.by_type("IfcCovering")) == sum(not m.pinos for m in malhas)
+    chave = f"{area.id}|{malhas[0].pavimento_id}"
+    q = dict(elementos(e, {chave: malhas})[chave]["grupos"][0][1])
+    assert q["Pinos"].startswith(f"{sum(m.pinos for m in malhas)} (") and int(q["Chapas"]) == sum(not m.pinos for m in malhas) and "Arremates" not in q
+
+
+def test_prancha_com_o_detalhe_e_o_quadro_dos_pinos():
+    from estructo.aplicacoes import metalica_desenho as md
+    p, e, area = _piso()
+    docs, _avisos = md.documentos(e, p.criterios)
+    doc = next(d for d in docs if d.nome == "Vigas mistas")
+    textos = [o.anotacao.texto for o in doc.objetos if o.anotacao is not None and o.anotacao.texto]
+    assert {"VIGA MISTA TÍPICA 1", "CONECTORES DE CISALHAMENTO", "V6"} <= set(textos)
+    assert any('ø3/4"' in t and "125" in t for t in textos) and "18" in textos
+    area.parametros["viga_mista"] = False
+    assert "Vigas mistas" not in [d.nome for d in md.documentos(e, p.criterios)[0]]
+
+
+# --- relatório, Central e tela --------------------------------------------------------------------------------------
+def _resultado(p, e):
+    from tests.test_verificacao_metalica_met21 import _verificar as rodar
+    return rodar(p, e)
+
+
+def test_relatorio_e_central():
+    from types import SimpleNamespace as N
+
+    from estructo.aco import relatorio as ra
+    from estructo.modelo import barras_de_aco as ba
+    p, e, area = _piso()
+    r = _resultado(p, e)
+    v6 = next(q for q in r.perfis if q.nome == "V6")
+    assert v6.costura == pytest.approx(75.0) and "articuladas" in next(q for q in r.perfis if q.nome == "V1").sem_laje
+    html = ra.pagina(N(projeto=p, edificio=e, resultado=N(metalicas=r)))
+    assert "<h2>Vigas mistas</h2>" in html and "0,75 cm²/m" in html
+    aviso, = [a for a in ra.avisos_dos_perfis(p, e, r) if a.codigo == ra.SEM_LAJE]
+    assert "V1" in aviso.mensagem and "as pontas não estão articuladas" in aviso.mensagem and "V6" not in aviso.mensagem
+    # a viga torta em relação às chapas fica sem pinos, e a Central diz antes de processar
+    from estructo.modelo import elementos as el
+    e.pavimentos[-1].vigas.append(el.Viga(nome="V8", pontos=[(3.5, 0.0), (5.5, 5.0)], perfil="W 200 × 15,0"))
+    assert any(a.codigo == "VMX-01" and "V8" in a.mensagem for a in ba.avisos_da_central(p, e))
+    area.parametros["viga_mista"] = False
+    r = _resultado(p, e)
+    assert "Vigas mistas" not in ra.pagina(N(projeto=p, edificio=e, resultado=N(metalicas=r)))
+
+
+def test_aba_das_vigas_mistas(qapp):
+    from estructo_ui.janelas.laje_mista import JanelaLajeMista
+    p, e, _a = _piso()
+    j = JanelaLajeMista(p, e, lambda _n: None)
+    assert j.abas.tabText(1) == "Vigas mistas"
+    linhas = {j.vigas.item(i, 0).text(): [j.vigas.item(i, k).text() for k in range(j.vigas.columnCount())] for i in range(j.vigas.rowCount())}
+    assert linhas["V6"][1:4] == ["W 200 × 15,0", "18", '1 pino ø3/4" × 125 mm a cada 27,3 cm'] and linhas["V6"][-1] == "Não processada"
+    j = JanelaLajeMista(p, e, lambda _n: None, metalicas=_resultado(p, e))
+    linhas = {j.vigas.item(i, 0).text(): [j.vigas.item(i, k).text() for k in range(j.vigas.columnCount())] for i in range(j.vigas.rowCount())}
+    assert linhas["V6"][-1] == "Não atende" and "Flecha" in linhas["V6"][-2] and linhas["V1"][-1].startswith("Só o perfil")

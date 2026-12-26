@@ -6533,7 +6533,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
         def gravar(novo: dict) -> None:
             self.pilha_desfazer.push(AlterarValor("Catálogo de steel deck", f"catalogo_steel_deck:{e.id}", lambda: dict(e.catalogo_steel_deck), escrever, novo))
-        JanelaLajeMista(self.projeto, e, gravar, pai or self).exec()
+        guardado = getattr(self, "resultado_global", None)
+        metalicas = getattr(guardado[1], "metalicas", None) if guardado and guardado[0] == e.id else None               # AS.9g
+        JanelaLajeMista(self.projeto, e, gravar, pai or self, metalicas=metalicas).exec()
 
     def abrir_visualizador_esforcos(self, modelo: str | None = None, resultado: str = "My",
                                     finalidade: str | None = None):

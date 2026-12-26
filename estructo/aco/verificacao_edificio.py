@@ -80,6 +80,8 @@ class PerfilVerificado:
     lances: tuple[tuple[str, int], ...] = ()        # do pilar: (planta, ocorrência) de cada lance por onde a peça passa
 
     banzos: tuple[str, ...] = ()            # do pilar treliçado inteiro: os ids dos banzos, que respondem por ele na tela
+    costura: float = 0.0                    # AS.9g, da viga mista: mm²/m de armadura atravessando a viga
+    sem_laje: str = ""                      # por que a peça com pinos se verificou só com o perfil
 
     @property
     def verificado(self) -> bool:
@@ -1169,7 +1171,7 @@ class Verificador:
             soma += L
         return melhor[1]
 
-    def _verificar_mista(self, k: int, p: _Peca, aco: Aco, vao, fator: float) -> tuple[dict[str, Verificacao], list[str]]:
+    def _verificar_mista(self, k: int, p: _Peca, aco: Aco, vao, fator: float) -> tuple[dict[str, Verificacao], list[str], float]:
         s, x = secao(p.perfil), self._estacoes[k][1]
         obra = [*vao.obra, vmi.Obra(0.0, p.L, 77.0 * s.area, 0.0, 0.0)]
         w = next((w for nome, w in self._descidas_da(k, p) if nome == "Flecha"), {})
@@ -1190,7 +1192,7 @@ class Verificador:
         return {v.nome: v for v in r.verificacoes}, [
             f"Viga mista com a laje de {vao.macro}: {n} pinos no vão, sem escora. Armadura de costura de {texto} cm²/m (CA-50) atravessando a viga em cima "
             "da fôrma (L.1.3.4 e L.1.3.6).",
-            "Prenda a fôrma à mesa a cada 45 cm ou menos (L.2.6.2 b). A vibração do piso (Anexo I) não entra na conta."]
+            "Prenda a fôrma à mesa a cada 45 cm ou menos (L.2.6.2 b). A vibração do piso (Anexo I) não entra na conta."], r.costura
 
     def _direcoes(self, p: _Peca):
         """As flechas da peça: a descida e, no fechamento, a do vento, na direção da altura da seção (Tabela B.1)."""
@@ -1278,18 +1280,19 @@ class Verificador:
                 pior, notas = self._terca_continua(k, p, aco, fator)
                 mais = self._de_travamento(k, p, aco)
                 return PerfilVerificado(**dados, verificacoes=_em_ordem({**pior, **mais[0]}), avisos=(*notas, *p.notas, *mais[1]))
-            vao, porque = self._mista(k, p, aco) if self._sob_laje else (None, "")
+            vao, dados["sem_laje"] = self._mista(k, p, aco) if self._sob_laje else (None, "")
             esforcos = self._esforcos(k)
             if vao is not None:                                                   # o perfil sozinho responde pelo resto, com a sucção do vento
                 esforcos = esforcos.copy()
                 esforcos[..., 4] = np.where(np.abs(esforcos[..., 4]) > MOMENTO_NA_PONTA * np.abs(esforcos[..., 4]).max(), np.maximum(esforcos[..., 4], 0.0), 0.0)
             pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos)
             if vao is not None:
-                com_a_laje, mais_notas = self._verificar_mista(k, p, aco, vao, fator)
+                com_a_laje, mais_notas, dados["costura"] = self._verificar_mista(k, p, aco, vao, fator)
                 pior.update(com_a_laje)
                 notas = [*notas, *mais_notas]
             else:
-                notas = [*notas, *([f"Viga mista não considerada: {porque}. A verificação é a do perfil sozinho."] if porque else [])]
+                if porque := dados["sem_laje"]:
+                    notas = [*notas, f"Viga mista não considerada: {porque}. A verificação é a do perfil sozinho."]
                 self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))

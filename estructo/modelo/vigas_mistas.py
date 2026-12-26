@@ -4,13 +4,16 @@ Tudo sai do modelo de agora, como as cargas de `cargas_steel_deck`: a macro da �
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from dataclasses import dataclass, replace
 
 from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import fechamentos as fc
 from estructo.modelo import produtos_fechamento as pr
 
+CABECAS = {0.0127: (0.0254, 0.0071), 0.0159: (0.0317, 0.0079), 0.01905: (0.0317, 0.0095)}        # m: diâmetro e altura da cabeça (AWS D1.1, tipo B)
+ACO = 7850.0                 # kg/m³
 NO_APOIO = 0.05              # m: a nervura a menos disto da ponta da viga não recebe pino
 SEM_LAJE = 0.30              # m: o que pode faltar de laje em cada ponta do vão (a folga da borda e a largura do pilar)
 OBRA = 1.0                   # kN/m², a sobrecarga da concretagem (N.4.1.3)
@@ -39,6 +42,19 @@ class Trecho:
     linhas: tuple[float, ...]                 # onde há pinos
 
     @property
+    def quantos(self) -> int:
+        return len(self.linhas) * self.linha
+
+    @property
+    def pino(self) -> str:
+        return descrever_pino(self.d, self.hcs)
+
+    def pontos(self, face) -> list[tuple[float, float]]:
+        """(t, s) de cada pino na face da área."""
+        a = self.apoio
+        return [(a.t0 + a.sentido * (x - a.x0), a.s + dx) for x in self.linhas for dx in na_linha(self.d, self.linha)]
+
+    @property
     def igual(self) -> tuple:
         return self.altura, self.produto, self.d, self.hcs, self.linha, round(self.passo, 6)
 
@@ -53,10 +69,18 @@ class DoVao:
     motivo: str = ""
 
 
-def _faces(edificio, somente=None):
-    for c, v, faces in csd.horizontais(edificio):
-        if v.get("viga_mista") and v["linha"] == pr.DECK and (somente is None or c.id in somente):
-            yield c, v, faces
+def na_linha(d: float, quantos: int) -> list[float]:
+    """Os pinos de uma nervura, a 4 diâmetros um do outro, em volta do eixo da viga (L.4.3.4)."""
+    return [4 * d * (k - (quantos - 1) / 2) for k in range(quantos)]
+
+
+def descrever_pino(d: float, hcs: float) -> str:
+    return f"Pino com cabeça ø{next(n for n, x in cj.PINOS.items() if x == d)} × {hcs * 1000:.0f} mm"
+
+
+def massa_do_pino(d: float, hcs: float) -> float:
+    cabeca, alta = CABECAS[d]
+    return ACO * math.pi / 4 * (d * d * (hcs - alta) + cabeca * cabeca * alta)
 
 
 def passo_da_nervura(produto: pr.Produto) -> float:
@@ -69,10 +93,12 @@ def _nervuras(produto: pr.Produto, cada: int, t0: float, t1: float) -> list[floa
     return [k * p for k in range(int(t1 / p) + 1) if t0 + NO_APOIO < k * p < t1 - NO_APOIO]
 
 
-def trechos(edificio, somente=None, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[str, str]]]:
+def trechos(edificio, gama: float = csd.GAMA) -> tuple[list[Trecho], list[tuple[str, str]]]:
     """(os trechos com pinos, [(id da macro, a peça que os pinos não alcançam)])."""
     saida, avisos = [], []
-    for c, v, faces in _faces(edificio, somente):
+    for c, v, faces in csd.horizontais(edificio):
+        if not v["viga_mista"] or v["linha"] != pr.DECK:
+            continue
         produto, _variante = pr.do_painel(v)
         q = csd.por_area(v, gama)
         for n, face in enumerate(faces):
@@ -97,7 +123,6 @@ def trechos(edificio, somente=None, gama: float = csd.GAMA) -> tuple[list[Trecho
 
 def _sem_repetir(todos: list[Trecho]) -> list[Trecho]:
     """Duas áreas que se encontram numa viga: os pinos são os da primeira."""
-    from dataclasses import replace
     donos: dict[tuple, list[Trecho]] = {}
     saida = []
     for t in todos:
@@ -110,7 +135,7 @@ def _sem_repetir(todos: list[Trecho]) -> list[Trecho]:
 
 def por_peca(edificio, gama: float = csd.GAMA) -> dict[tuple[str, int], list[Trecho]]:
     saida: dict[tuple[str, int], list[Trecho]] = {}
-    for t in trechos(edificio, gama=gama)[0]:
+    for t in trechos(edificio, gama)[0]:
         saida.setdefault((t.apoio.id, t.apoio.ocorrencia), []).append(t)
     return saida
 

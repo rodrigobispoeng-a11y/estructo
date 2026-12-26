@@ -13,7 +13,7 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.laje_mista import GAMA_C, OBRA_ACO, OBRA_VARIAVEL, fragilidade
-from estructo.aco.materiais import E, GAMA_A1, Aco
+from estructo.aco.materiais import GAMA_A1, Aco, E
 from estructo.aco.secoes import SecaoAco
 
 GAMA_CS, FU_PINO = 1.25, 415.0                # L.4.2.1.1; ruptura do pino com cabeça (D-3680)

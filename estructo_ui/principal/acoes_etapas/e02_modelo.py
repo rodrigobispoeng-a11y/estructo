@@ -21,6 +21,7 @@ ACOES = (
     ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),
     ("metalica.conferir_modelo", "conferir_modelo_de_aco"),  # AS.1
     ("metalica.numerar", lambda j: j.abrir_pecas_e_conjuntos(marcas=True)),  # AS.2
+    ("metalica.listas", "abrir_listas_do_aco"),  # AS.8
     ("metalica.exportar_cnc", "abrir_exportar_cnc"),  # MET.31
     ("metalica.selecionar_conjunto", lambda j: j.conjuntos.selecionar()),  # MET.26
     ("metalica.isolar_conjunto", lambda j: j.conjuntos.isolar()),

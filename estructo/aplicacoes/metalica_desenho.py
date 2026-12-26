@@ -462,7 +462,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     for q in (baixo, alto):                                  # as linhas de chamada da altura
         oc.reta((-6.0 * t, q), (-3.0 * t, q))
     oc.reta((-6.0 * t, baixo), (-6.0 * t, alto))
-    for a_, b_, meia, barra, lado in barras:                 # MET.36: o perfil em cada barra e, uma vez por posição, a inclinação
+    for a_, b_, meia, barra, lado in barras:                 # MET.37: o perfil em cada barra e, uma vez por posição, a inclinação
         mt.perfil_na_barra(f, oc, a_, b_, meia, barra.perfil, lado)
     for a_, b_, meia, barra, _lado in barras:
         if barra.funcao != "Montante" and numero[id(barra)] not in ditas and mt.inclinacao(f, oc, a_, b_, meia, barra.funcao.startswith("Banzo")):

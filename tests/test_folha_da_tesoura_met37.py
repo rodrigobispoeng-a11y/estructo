@@ -1,4 +1,4 @@
-"""MET.36: a folha da tesoura com o perfil em cada barra, a inclinação, a vista de cima e os cortes.
+"""MET.37: a folha da tesoura com o perfil em cada barra, a inclinação, a vista de cima e os cortes.
 
 Oráculo, na mão: tesoura do exemplo de 12 m em 8 painéis de 1,5 m, com 0,5 m entre eixos na ponta e 1,1 m no meio (sobe 0,6 em 6 m, 10 %).
 Diagonal do painel 4: catetos de 1500 e 0,5 + 0,6 · 4,5/6 = 0,95 m; hipotenusa √(1500² + 950²) = 1775,5 mm.

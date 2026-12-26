@@ -1,4 +1,4 @@
-"""O que a folha da tesoura traz além da elevação (MET.36): o perfil escrito em cada barra, a inclinação das barras, as distâncias desde a
+"""O que a folha da tesoura traz além da elevação (MET.37): o perfil escrito em cada barra, a inclinação das barras, as distâncias desde a
 ponta, o banzo superior visto de cima com os eixos das terças e os cortes. Sem Qt.
 
 A forma é a das treliças do projeto de exemplo do escritório; a inclinação com a distância entre pontos de trabalho vem do manual «Desenho de

@@ -473,7 +473,7 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
-    vão."""
+    vão, no meio dele."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -494,20 +494,33 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
         else:
             s = 1.0 if onde > pe else -1.0
             f.prim(N_COTA, "Linha", [q(v, pe), q(v, onde + s * 1.2 * f.mm)])
-    subiu = 0
+    vaos = []
     for x, y in pairwise(vs_):
         mm = abs(medidas[y] - medidas[x]) if medidas else 1000 * (y - x)
         texto = _mm(mm) if f.com_meio and mm < 1000.0 else f"{mm:.0f}"
         w = _largura(texto, sd.TEXTO_MM) * f.mm
-        m = (x + y) / 2
-        if w > (y - x) - 0.2 * f.mm:                         # não cabe: na outra fila, com a linha até o vão
-            subiu += 1
-            d = 3.6 * f.mm
-            deslocado = m + (0.5 * w + 0.5 * f.mm) * (-1 if subiu % 2 else 1)
-            f.texto(N_COTA, texto, q(deslocado, onde + fora * (1.5 * f.mm + d)), angulo=ang)
-            f.prim(N_COTA, "Linha", [q(m, onde), q(deslocado, onde + fora * (d + 0.1 * f.mm))])
+        vaos.append(((x + y) / 2, w, texto, w > (y - x) - 0.2 * f.mm))
+    # o número fica no meio do trecho; o que não cabe, na outra fila, também no meio: só se afasta, por igual, de outro que encoste nele
+    grupos: list[list] = []
+    for m, w, _texto, sobe in vaos:
+        if not sobe:
+            continue
+        grupos.append([[m], [w]])
+        while len(grupos) > 1 and _de_ponta_a_ponta(grupos[-2], f.mm)[1] + 0.8 * f.mm > _de_ponta_a_ponta(grupos[-1], f.mm)[0]:
+            ms, ws = grupos.pop()
+            grupos[-1] = [[*grupos[-1][0], *ms], [*grupos[-1][1], *ws]]
+    lugares = []
+    for g in grupos:
+        s = _de_ponta_a_ponta(g, f.mm)[0]
+        for w in g[1]:
+            lugares.append(s + w / 2)
+            s += w + 0.8 * f.mm
+    for m, w, texto, sobe in vaos:
+        if sobe:
+            d, lugar = 3.6 * f.mm, lugares.pop(0)
+            f.texto(N_COTA, texto, q(lugar, onde + fora * (1.5 * f.mm + d)), angulo=ang)
+            f.prim(N_COTA, "Linha", [q(m, onde), q(lugar, onde + fora * (d + 0.1 * f.mm))])
         else:
-            subiu = 0
             f.texto(N_COTA, texto, q(m, onde + fora * 1.5 * f.mm), angulo=ang)
         if oc is not None:
             p0, p1 = q(m - w / 2, onde), q(m + w / 2, onde + fora * 2.8 * f.mm)
@@ -518,6 +531,13 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
         for v in vs_:
             if (pes or {}).get(v) is not None:
                 oc.reta(q(v, pes[v]), q(v, onde))
+
+
+def _de_ponta_a_ponta(grupo, mm: float) -> tuple[float, float]:
+    """O começo e o fim dos números do grupo, encostados e centrados no meio dos trechos deles."""
+    ms, ws = grupo
+    meio, w = sum(ms) / len(ms), sum(ws) + 0.8 * mm * (len(ws) - 1)
+    return meio - w / 2, meio + w / 2
 
 
 def _som(a, b):

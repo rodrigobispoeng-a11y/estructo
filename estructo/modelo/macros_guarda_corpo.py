@@ -42,10 +42,11 @@ class Apoio:
     dentro: int = 0                      # AS.6d: idem, no piso metálico
     sobre: float = 0.0                   # m de piso metálico em cima do apoio
     serve: tuple[float, float] | None = None                     # no piso, o trecho em que cabe montante, em m a partir de `a`
+    encosta: tuple[bool, bool] = (False, False)                  # no piso, a ponta que vai até o guarda-corpo que passa ali
 
     @property
     def virado(self) -> Apoio:
-        return replace(self, a=self.b, b=self.a, faltam=self.faltam[::-1], lado=-self.lado, dentro=-self.dentro)
+        return replace(self, a=self.b, b=self.a, faltam=self.faltam[::-1], lado=-self.lado, dentro=-self.dentro, encosta=self.encosta[::-1])
 
     @property
     def rumo(self) -> np.ndarray:
@@ -292,8 +293,9 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
     eixo_do_topo = v["altura"] - d_topo / 2
     if v["altura"] - d_topo < v["rodape"] / 1000 + 0.10:
         raise ConjuntoInvalido("o guarda-corpo é baixo demais para o rodapé")
-    s0 = 0.0 if antes else postes[0] - meio_poste
-    s1 = q.L if depois else postes[-1] + meio_poste
+    inteiras = (antes is not None or q.apoios[0].encosta[0], depois is not None or q.apoios[-1].encosta[1])
+    s0 = 0.0 if inteiras[0] else postes[0] - meio_poste
+    s1 = q.L if inteiras[1] else postes[-1] + meio_poste
 
     def barra(chave, a, b, qual, altura=None):
         saida.por(nome + chave, a, b, v[qual], bm.GUARDA_CORPO, (False, False), altura)
@@ -385,7 +387,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
                 pares.setdefault(f"{nome}M{k}", []).append(tubos[0])
                 pares.setdefault(f"{nome}M{k + 1}", []).append(tubos[-1])
             de_baixo[k] = tubos
-        for k, (a, b, perto) in enumerate(((0.0, postes[0], antes), (postes[-1], q.L, depois))):               # até a dobra em planta
+        for k, (a, b, perto) in enumerate(((0.0, postes[0], inteiras[0]), (postes[-1], q.L, inteiras[1]))):    # até a dobra em planta
             if perto and b - a > 0.03:
                 tubos = corrida(f"T{j}.{'PU'[k]}", a, b, h, "travessa", meio_poste if k else 0.0, 0.0 if k else meio_poste)
                 if tubos:

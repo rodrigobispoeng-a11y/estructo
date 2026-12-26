@@ -80,7 +80,7 @@ def test_borda_sem_viga_avisa_e_nao_cria():
     _p, e, c = _com_piso()
     g = _gc(e, c)
     # as bordas de y = 0 e y = 4 têm 6 m cada e nenhuma viga embaixo
-    assert "a borda tem 12,00 m sem viga embaixo" in _avisos(e, g)
+    assert "a borda tem 12,00 m sem viga" in _avisos(e, g)
     assert set(g.base) == {c.id, e.pavimentos[1].vigas[0].id, e.pavimentos[1].vigas[-1].id}
 
 
@@ -132,7 +132,7 @@ def test_abertura_sem_viga_em_parte_da_borda_nao_ganha_montante_solto():
     """Abertura de 1,00 a 3,20: as vigas de x = 1,50 e 3,00 passam por ela, e nas bordas longas não há aço de 1,50 a 3,00."""
     _p, e, c = _com_piso(*_abertura(1.0, 1.1, 3.2, 1.9))
     g = _gc(e, c, onde=cj.SO_ABERTURAS)
-    assert "a abertura 1 tem 3,50 m sem viga embaixo" in _avisos(e, g)            # 2 × (1,50 + 0,25), do fim do aço ao canto em 3,25
+    assert "a abertura 1 tem 3,50 m sem viga" in _avisos(e, g)            # 2 × (1,50 + 0,25), do fim do aço ao canto em 3,25
     assert not [x for x in _postes(e, g).values() if 1.5 < x.inicio[0] < 3.0]
 
 
@@ -156,14 +156,38 @@ def test_a_viga_que_serve_a_dois_contornos_leva_um_guarda_corpo_so(abertura):
     assert len(set(ps_)) == len(ps_)
 
 
+def test_trecho_partido_sem_lugar_para_montante_avisa_em_vez_de_recusar():
+    _p, e, c = _com_piso(*_abertura(0.9, 1.66, 2.95, 3.0), contorno=True, requadro=cj.AUTOMATICO, piso=cj.DE_XADREZ)
+    _gc(e, c, onde=cj.SO_BORDAS, ponta=0.4)
+    g = _gc(e, _atual(e, c), onde=cj.SO_ABERTURAS, ponta=0.4)
+    assert "a abertura 1 tem" in _avisos(e, g)
+
+
 def test_abertura_na_borda_cerca_os_outros_tres_lados():
     _p, e, c = _com_piso(*_abertura(1.8, 0.0, 2.7, 0.9), contorno=True)
     g = _gc(e, c)
     corrimao = [x for k, x in _das(e, g).items() if k.endswith("CM")]
-    # a volta de 20 m inteira e o U: o fundo de 1,00 m, em y = 0,95, e dois lados que param no primeiro montante, a 5 + 15 cm da borda ou pouco mais
+    # a volta de 20 m inteira e o U: o fundo de 1,00 m, em y = 0,95, e dois lados que vão até 3,5 cm do eixo do corrimão da borda
     assert sum(x.comprimento for x in corrimao if round(x.inicio[1], 3) != 0.95 and round(x.fim[1], 3) != 0.95) == pytest.approx(20.0)
     assert [x.comprimento for x in corrimao if x.inicio[1] == x.fim[1] and round(x.inicio[1], 3) == 0.95] == [pytest.approx(1.0)]
     assert len([x for x in corrimao if x.inicio[0] == x.fim[0] and round(max(x.inicio[1], x.fim[1]), 3) == 0.95]) == 2
+    assert {round(min(x.inicio[1], x.fim[1]), 3) for x in corrimao if x.inicio[0] == x.fim[0] and 1.0 < x.inicio[0] < 3.0} == {0.035}
+
+
+@pytest.mark.parametrize("abertura", [(x0, y0, x1, y1) for y0, y1 in ((0.0, 0.25), (0.0, 0.4), (0.0, 0.5), (3.5, 4.0), (0.04, 0.5)) for x0, x1 in ((1.8, 2.7), (3.0, 6.0), (0.0, 2.95))])
+@pytest.mark.parametrize("contorno", [True, False])
+def test_lado_curto_nao_trava_nem_deixa_montante_solto(abertura, contorno):
+    _p, e, c = _com_piso(*_abertura(*abertura), contorno=contorno)
+    g = _gc(e, c)
+    corrimao = [x for k, x in _das(e, g).items() if k.endswith("CM")]
+    assert min(x.comprimento for x in corrimao) > 0.20
+    assert _repetidos(e) == [] and _batem(e, g, _atual(e, c)) == [] and sem_contato(e) == []
+    # nenhuma ponta de corrimão a mais de 5 cm e a menos de 40 cm de outro corrimão, a não ser que a macro avise
+    from shapely.geometry import LineString, Point
+    linhas = [LineString([x.inicio[:2], x.fim[:2]]) for x in corrimao]
+    soltas = [p for k, x in enumerate(linhas) for p in (x.coords[0], x.coords[-1])
+              if 0.05 < min((q.distance(Point(p)) for j, q in enumerate(linhas) if j != k), default=9.0) < 0.40]
+    assert not soltas or "ali o guarda-corpo não foi criado" in _avisos(e, g)
 
 
 @pytest.mark.parametrize("primeiro", ["viga", cj.SO_BORDAS, cj.SO_ABERTURAS])
@@ -178,6 +202,57 @@ def test_outro_guarda_corpo_no_mesmo_lugar_nao_se_repete_e_devolve_o_lugar(prime
     antes = corrido()
     cm.aplicar(e, cm.apagar(e, [*_atual(e, a).barras.values(), a.id], propagar=True))
     assert corrido() > antes + 0.5
+
+
+def test_o_da_viga_lancado_depois_toma_o_lugar():
+    _p, e, c = _com_piso(contorno=True)
+    g = _gc(e, c)
+    v = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[1].vigas[0].id])
+    assert _repetidos(e) == [] and _postes(e, v) and not [x for x in _postes(e, _atual(e, g)).values() if abs(x.inicio[0]) < 1e-6]
+
+
+@pytest.mark.parametrize("ordem", [(cj.SO_BORDAS, cj.SO_ABERTURAS), (cj.SO_ABERTURAS, cj.SO_BORDAS)])
+def test_refazer_um_nao_muda_o_outro(ordem):
+    _p, e, c = _com_piso(*_abertura(1.8, 0.0, 2.7, 0.9), *_abertura(4.7, 1.1, 5.95, 1.9), contorno=True)
+    ids = [_gc(e, _atual(e, c), onde=o).id for o in ordem]
+
+    def tudo():
+        return sorted((b.inicio, b.fim, b.id) for b in e.barras_metalicas)
+    antes = tudo()
+    assert _repetidos(e) == []
+    for i in (*ids, *ids, c.id):
+        cm.aplicar(e, cj.lancar(e, copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == i))))
+        assert tudo() == antes
+
+
+# --- a conta do piso com os recortes -----------------------------------------------------------------------------------------------------
+def test_a_faixa_da_borda_deitada_na_viga_nao_pesa_na_vizinha():
+    """O montante tira 4 cm da borda, que está inteira na mesa de 5 cm da viga: nada se pendura ali. Nas pontas da peça, em x = 0 e 6, o recorte de 8 cm tira a
+    faixa do apoio, e a carga dela vai para 30 cm de cada lado: 1 + 8/60 = 1,13; a menos de 30 cm da borda da peça a ajuda é menor."""
+    from estructo.modelo import macros_piso as mp
+    p, e, c = _com_piso(contorno=True)
+    _gc(e, c)
+    s = mp.resolver(_atual(e, c), cj.conferir(cj.PISO, c.parametros), e)
+    fatores = {q.chave: mp.fator_do_recorte(q.faixas)[0] for q in s.pecas}
+    # na peça de 0 a 0,996 o montante de y = 0,15 vai de 0,11 a 0,19: ajudam 30 cm de um lado e, do outro, os 11 cm até a borda, menos os 4 da mesa
+    assert 1.13 <= max(fatores.values()) <= 1 + 0.08 / 0.30 + 1e-6, fatores
+
+
+@pytest.mark.parametrize("piso", [cj.DE_GRADE, cj.DE_XADREZ])
+@pytest.mark.parametrize("onde", [cj.SO_BORDAS, cj.SO_ABERTURAS, cj.BORDAS_E_ABERTURAS])
+def test_o_recorte_do_montante_nao_vira_balanco(onde, piso):
+    """O aproveitamento da peça só pode subir pela carga a mais do recorte: a carga em 1,27 no máximo, e a força concentrada em menos largura."""
+    from estructo.aco import pisos
+    _p, e, c = _com_piso(*ABERTURA, contorno=True, piso=piso)
+
+    def pior() -> float:
+        from estructo.aco.escadas import CRITERIOS
+        (x,) = pisos.verificar(e, CRITERIOS)
+        assert x.aproveitamento is not None, x.motivo
+        return x.aproveitamento
+    antes = pior()
+    _gc(e, c, onde=onde)
+    assert pior() <= 1.35 * antes
 
 
 @pytest.mark.parametrize("piso", [cj.DE_GRADE, cj.DE_XADREZ])

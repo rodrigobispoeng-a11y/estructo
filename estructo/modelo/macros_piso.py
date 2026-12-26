@@ -28,6 +28,7 @@ FAIXA = 0.10                     # m: a largura das faixas em que se partem as b
 SOBRA_MINIMA = 0.15              # m: a sobra mais estreita que isto se reparte com a peça vizinha
 RETALHO = 0.05                   # m: pedaço mais estreito que isto não vira peça
 RECORTE = 0.30                   # m de largura do recorte que a peça vence pendurando-se em igual largura de cada lado (D-3662)
+BALANCO_CURTO = 0.10             # m além da mesa: junto de um recorte, a ponta até aqui vai em balanço em vez de se pendurar na vizinha
 CLIPE = (0.060, 0.040, 4.75)     # m, m e mm: a chapinha sobre duas barras portantes, com o parafuso no meio delas
 ENCOSTADA = 1e-9                 # m
 DO_OUTRO = 0.15                  # m, da borda da abertura ao rodapé do guarda-corpo que a cerca
@@ -132,6 +133,15 @@ class Faixa:
         """Assenta em dois apoios ou mais."""
         return len(self.apoios) > 1
 
+    def sobre_a_mesa(self, a: float, b: float) -> bool:
+        """Se de `a` a `b` ela está deitada na mesa de uma viga ao longo do vão."""
+        return any(s0 - 1e-4 <= a and b <= s1 + 1e-4 for s0, s1 in self.deitada)
+
+    @property
+    def na_mesa(self) -> bool:
+        """Deitada de ponta a ponta: não pede apoio nem se pendura."""
+        return self.sobre_a_mesa(self.a, self.b)
+
     @property
     def vaos(self) -> list[tuple[float, float]]:
         s = [min(max(x.s, self.a), self.b) for x in self.apoios]
@@ -140,14 +150,15 @@ class Faixa:
     @property
     def vaos_livres(self) -> list[tuple[float, float]]:
         """Sem os que a faixa vence deitada na mesa de uma viga."""
-        return [(a, b) for a, b in self.vaos if not any(s0 - 1e-4 <= a and b <= s1 + 1e-4 for s0, s1 in self.deitada)]
+        return [(a, b) for a, b in self.vaos if not self.sobre_a_mesa(a, b)]
 
     @property
     def balancos(self) -> list[tuple[float, float]]:
-        """[(balanço, vão ao lado)] das duas pontas, sem a que se pendura."""
+        """[(balanço, vão ao lado)] das duas pontas, sem a que se pendura nem a que está deitada numa mesa."""
         v = self.vaos
         pontas = [(v[0][0] - self.a, v[0][1] - v[0][0]), (self.b - v[-1][1], v[-1][1] - v[-1][0])] if v else []
-        return [x for x, pende in zip(pontas, self.pende) if not pende]
+        deitadas = [self.sobre_a_mesa(self.a, v[0][0]), self.sobre_a_mesa(v[-1][1], self.b)] if v else []
+        return [x for x, pende, mesa in zip(pontas, self.pende, deitadas) if not pende and not mesa]
 
 
 def ao_longo(todas, O, d, w, z: float) -> list[tuple[float, float, float, float]]:
@@ -196,15 +207,22 @@ def faixas(forma, os_apoios, deitam=()) -> list[Faixa]:
 
 def _pendurar(fs: list[Faixa]) -> None:
     """Marca as pontas em que um recorte de até `RECORTE` de largura tirou a faixa do apoio: ali ela se pendura nas vizinhas da mesma peça, pelas
-    barras de ligação ou pela própria chapa (D-3662). No recorte mais largo a faixa vai em balanço, se tiver com quê."""
+    barras de ligação ou pela própria chapa (D-3662). No recorte mais largo a faixa vai em balanço, se tiver com quê. A largura se mede na ponta da faixa:
+    a vizinha que só começa mais adiante, atrás de uma abertura, não alarga o recorte de um montante."""
     inicio, fim = min(f.a for f in fs), max(f.b for f in fs)
     for lado in (0, 1):
-        moles = [f for f in fs if not f.firme or (f.a > inicio + 1e-6 and f.apoios[0].s > f.a + 0.001 if lado == 0 else
-                                                  f.b < fim - 1e-6 and f.apoios[-1].s < f.b - 0.001)]
-        for grupo in _seguidas(moles):
-            if grupo[-1].t1 - grupo[0].t0 <= RECORTE + 1e-6:
-                for f in grupo:
-                    f.pende[lado] = True
+        def sobra(f) -> float:                               # m além do apoio e da mesa dele; pouco, a faixa vence em balanço
+            x = f.apoios[-lado]
+            return (x.s - f.a if lado == 0 else f.b - x.s) - x.viga.meia
+        moles = [f for f in fs if not f.na_mesa and (not f.firme or (f.a > inicio + 1e-6 if lado == 0 else f.b < fim - 1e-6) and sobra(f) > BALANCO_CURTO)]
+        for f in moles:
+            grupo = next(g for g in _seguidas([x for x in moles if _alcanca(x, f, lado)]) if any(x is f for x in g))
+            f.pende[lado] = grupo[-1].t1 - grupo[0].t0 <= RECORTE + 1e-6
+
+
+def _alcanca(x: Faixa, f: Faixa, lado: int) -> bool:
+    """Se a faixa `x` existe na posição da ponta de `f`."""
+    return x.a <= f.a + ASSENTO and x.b > f.a if lado == 0 else x.b >= f.b - ASSENTO and x.a < f.b
 
 
 def _seguidas(fs: list[Faixa]) -> list[list[Faixa]]:
@@ -221,21 +239,21 @@ def _seguidas(fs: list[Faixa]) -> list[list[Faixa]]:
 
 def fator_do_recorte(fs: list[Faixa]) -> tuple[float, float]:
     """(quanto a carga cresce na faixa vizinha do recorte, a maior borda seguida sem apoio em m). A carga da faixa pendurada vai para até 30 cm de
-    cada lado dela que assentem; infinito quando não há nenhum."""
-    fator, borda = 1.0, max((g[-1].t1 - g[0].t0 for g in _seguidas([f for f in fs if not f.firme])), default=0.0)
+    cada lado dela que assentem, no comprimento dela: os recortes que se seguem ao longo do vão não se somam. Infinito quando não há nenhum."""
+    fator, borda = 1.0, max((g[-1].t1 - g[0].t0 for g in _seguidas([f for f in fs if not f.firme and not f.na_mesa])), default=0.0)
     if not any(f.firme for f in fs):
         return math.inf, borda
     for lado in (0, 1):
-        a_mais: list[tuple[int, float, float, float]] = []                # (faixa que ajuda, de, até, quanto a mais): dois recortes podem dividir a mesma
+        a_mais: list[tuple[int, float, float, float, float, float]] = []  # (faixa que ajuda, de, até, quanto a mais, em que trecho do vão)
         for g in _seguidas([f for f in fs if f.pende[lado]]):
             t0, t1, a, b = g[0].t0, g[-1].t1, min(f.a for f in g), max(f.b for f in g)
             ajudam = [(k, max(f.t0, de), min(f.t1, para)) for de, para in ((t0 - RECORTE, t0), (t1, t1 + RECORTE)) for k, f in enumerate(fs)
-                      if f.firme and not f.pende[lado] and min(f.b, b) > max(f.a, a) and min(f.t1, para) - max(f.t0, de) > 1e-6]
+                      if f.firme and not f.pende[lado] and _alcanca(f, g[0], lado) and min(f.b, b) > max(f.a, a) and min(f.t1, para) - max(f.t0, de) > 1e-6]
             if not ajudam:
                 return math.inf, borda
-            a_mais += [(k, m, n, (t1 - t0) / sum(y - x for _k, x, y in ajudam)) for k, m, n in ajudam]
-        for k, m, n, _q in a_mais:                                         # o máximo está logo depois do começo de algum trecho
-            fator = max(fator, 1.0 + sum(q for j, x, y, q in a_mais if j == k and x <= m + 1e-9 and y > m + 1e-6))
+            a_mais += [(k, m, n, (t1 - t0) / sum(y - x for _k, x, y in ajudam), a, b) for k, m, n in ajudam]
+        for k, m, _n, _q, s, _b in {(x[0], x[1], 0, 0, y[4], 0) for x in a_mais for y in a_mais if x[0] == y[0]}:     # o máximo está logo depois do começo de algum trecho
+            fator = max(fator, 1.0 + sum(q for j, x, y, q, a, b in a_mais if j == k and x <= m + 1e-9 and y > m + 1e-6 and a <= s + 1e-9 and b > s + 1e-6))
     return fator, borda
 
 

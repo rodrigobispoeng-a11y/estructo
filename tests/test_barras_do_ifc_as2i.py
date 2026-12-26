@@ -23,6 +23,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import consistencia_planta as cp
 from estructo.modelo import elementos as el
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import perfis_metalicos as pf
 
 U150, U200, L40 = "U 150x50x2,65mm", "U 200x100x6,35mm", "L 40x40x2,00mm"
 
@@ -267,7 +268,6 @@ def test_o_galpao_inteiro_entra_na_analise(lido):
     assert len(e.barras_metalicas) == n and not ms.tem_soltas(e) and not any("não se ligam" in x for x in avisos)
     assert not pd.vencidos(e, e.detalhamentos_metalicos[0])
     _s, r = _resolver(e)
-    from estructo.modelo import perfis_metalicos as pf
 
     def kn_m(perfil) -> float:
         p = pf.perfil(perfil)
@@ -587,3 +587,89 @@ def test_o_arco_de_lados_miudos_nao_encolhe():
     faces += [[(*p, 0.0), (*q, 0.0), (*q, alto), (*p, alto)] for p, q in zip(base, base[1:] + base[:1])]
     certo = n / 2 * r * r * math.sin(2 * math.pi / n) * alto
     assert cf._das_faces(faces, []).volume() * 1e9 == pytest.approx(certo, rel=3e-3)  # noqa: SLF001
+
+
+# --- AS.2j: o que faltava para a obra calcular -------------------------------------------------------------------------------------------
+def test_montante_entre_duas_diagonais_vai_aos_nos_delas(tmp_path):
+    """O montante chega aos banzos a menos de 6 cm do nó de uma diagonal em cima e do da outra embaixo, em lados opostos: vai aos dois e entra na análise."""
+    a = _Advance()
+    _pilares(a, (-3000.0, 0.0), (3000.0, 0.0))
+    for z in (2690.0, 3590.0):
+        _peca(a, U200, _u(200.0, 100.0, 6.35), (-2890.0, 0.0, z), (2890.0, 0.0, z), (0.0, 0.0, 1.0))
+    for p, q in (((-486.0, 74.0, 2670.0), (-35.0, 74.0, 3615.0)), ((35.0, 74.0, 2670.0), (978.0, 74.0, 3615.0))):
+        _peca(a, L40, _cantoneira(), p, q, Y, "Truss_DiagonalElement#1")
+    _peca(a, L40, _cantoneira(), (0.0, 74.0, 2650.0), (0.0, 74.0, 3630.0), Y, "Truss_VerticalElement#1")
+    e, avisos = _ler(a, tmp_path)
+    assert not [x for x in avisos if "não se ligam" in x]
+    montante, = (b for b in e.barras_metalicas if b.funcao == "Montante")
+    nos = sorted((montante.inicio, montante.fim), key=lambda p: p[2])
+    assert [p[2] for p in nos] == pytest.approx([2.69, 3.59], abs=1e-3) and all(abs(p[0]) < 0.06 and abs(p[1]) < 1e-3 for p in nos)
+    das_diagonais = [p for b in e.barras_metalicas if b.funcao == "Diagonal" for p in (b.inicio, b.fim)]
+    assert all(any(_junto(p, q) for q in das_diagonais) for p in nos)
+
+
+def _viga_curva(a, raio, giro, inicio=0.0, lados=72, inclina=0.0):
+    """O I de 310 calandrado em planta, de 0 a `giro`, com o meio da altura em z = 4 m, ou inclinada em torno de x."""
+    h, b, tw, tf = 310.0, 165.0, 5.8, 9.7
+    i = [(-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, tf - h / 2), (tw / 2, tf - h / 2), (tw / 2, h / 2 - tf), (b / 2, h / 2 - tf)]
+    i += [(b / 2, h / 2), (-b / 2, h / 2), (-b / 2, h / 2 - tf), (-tw / 2, h / 2 - tf), (-tw / 2, tf - h / 2), (-b / 2, tf - h / 2)]
+    aneis = []
+    c, s = math.cos(inclina), math.sin(inclina)
+    vira = np.array([(1, 0, 0), (0, c, -s), (0, s, c)])
+    for t in np.linspace(inicio, inicio + giro, lados + 1):
+        r = np.array([math.cos(t), math.sin(t), 0.0])
+        aneis.append([vira @ (r * (raio + x) + np.array([0, 0, z])) + np.array([0, 0, 4000.0]) for x, z in i])
+    _brep(a, VIGA, aneis, "Viga")
+
+
+def test_a_viga_curva_em_planta_segue_o_arco(tmp_path):
+    """Raio de 10 m e 60°, com pilares nas pontas e no meio: a corda passaria a 10 × (1 − cos 30°) = 1,34 m do pilar do meio."""
+    a, raio, giro = _Advance(), 10000.0, math.radians(60)
+    _pilares(a, *((raio * math.cos(t), raio * math.sin(t)) for t in (0.0, giro / 2, giro)), alto=4155.0)
+    _viga_curva(a, raio, giro)
+    e, _avisos = _ler(a, tmp_path)
+    v, = (v for p in e.pavimentos for v in p.vigas)
+    assert [math.hypot(*p) for p in v.pontos] == pytest.approx([10.0] * len(v.pontos), abs=2e-3)
+    assert sum(math.dist(p, q) for p, q in zip(v.pontos, v.pontos[1:])) == pytest.approx(10.0 * giro, rel=1e-3)
+    meio = next(p for p in e.pilares if abs(math.atan2(p.y, p.x) - giro / 2) < 0.01)
+    trecho = min(math.dist((meio.x, meio.y), np.add(p, np.subtract(q, p) * k / 50)) for p, q in zip(v.pontos, v.pontos[1:]) for k in range(51))
+    assert trecho < 0.006 and not cp.ocorrencias(e)
+    _s, r = _resolver(e)
+    assert len(r.reacoes) == 3 and min(q[2] for q in r.reacoes.values()) > 0
+
+
+def test_a_viga_curva_inclinada_guarda_as_duas_alturas(tmp_path):
+    """3° em torno de x, do ângulo 0 ao de 60°: a ponta de cima fica 10 sen 60° sen 3° = 0,4532 m acima da outra."""
+    a, giro, inclina = _Advance(), math.radians(60), math.radians(3)
+    _pilares(a, (10000.0, 0.0), alto=4155.0)
+    _pilares(a, (5000.0, 8660.3 * math.cos(inclina)), alto=4155.0 + 453.2)
+    _viga_curva(a, 10000.0, giro, inclina=inclina)
+    e, _avisos = _ler(a, tmp_path)
+    p, v = next((p, v) for p in e.pavimentos for v in p.vigas)
+    topos = [p.cota - v.dfs, p.cota - v.dfs_fim]
+    assert max(topos) - min(topos) == pytest.approx(10 * math.sin(giro) * math.sin(inclina), abs=0.005) and min(topos) == pytest.approx(4.155, abs=0.005)
+
+
+@pytest.mark.parametrize("fase, lados", [(0, 72), (37, 72), (37, 36), (200, 40)])
+def test_o_anel_de_viga_fecha_e_recebe_as_radiais(tmp_path, fase, lados):
+    """Raio de 2 m e a volta inteira, com a emenda em qualquer lugar: antes saía uma reta no diâmetro."""
+    a = _Advance()
+    lugares = [(6000 * math.cos(t), 6000 * math.sin(t)) for t in (0.0, math.pi / 2, math.pi, 3 * math.pi / 2)]
+    _pilares(a, *lugares, alto=4155.0)
+    _viga_curva(a, 2000.0, 2 * math.pi, math.radians(fase), lados)
+    for x, y in lugares:
+        u = np.array([x, y, 0.0]) / 6000
+        a.viga(3700.0, tuple(2120 * u + (0, 0, 4000.0)), z=tuple(u), x=(-u[1], u[0], 0.0), furos=False)
+    e, _avisos = _ler(a, tmp_path)
+    vigas = [v for p in e.pavimentos for v in p.vigas]
+    anel, = (v for v in vigas if len(v.pontos) > 2)
+    assert anel.pontos[0] == anel.pontos[-1] and sum(math.dist(p, q) for p, q in zip(anel.pontos, anel.pontos[1:])) == pytest.approx(4 * math.pi, rel=5e-3)
+    assert len(vigas) == 5 and not cp.ocorrencias(e)
+    s, r = _resolver(e)
+    onde = {n.id: (round(n.x), round(n.y)) for n in s.nos}
+    z = {onde[k]: q[2] for k, q in r.reacoes.items()}
+    # a obra é igual a ela mesma girada de meia volta; o pilar em I tem inércias diferentes em x e em y, e por isso os quatro não são iguais
+    assert z[(6, 0)] == pytest.approx(z[(-6, 0)], rel=5e-3) and z[(0, 6)] == pytest.approx(z[(0, -6)], rel=5e-3)
+    massa = {n: pf.perfil(n).massa * 9.80665e-3 for n in {v.perfil for v in vigas} | {e.pilares[0].lances[0].perfil}}       # kN/m
+    peso = massa[anel.perfil] * (4 * math.pi + 4 * 4.0) + 4 * massa[e.pilares[0].lances[0].perfil] * 4.155
+    assert sum(z.values()) == pytest.approx(peso, rel=0.01)

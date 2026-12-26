@@ -35,6 +35,27 @@ def _itens(e) -> list:
     return [i for r in e.Representation.Representations if r.RepresentationIdentifier in CORPO for i in r.Items]
 
 
+def lugar_no_arquivo(o) -> np.ndarray:
+    """A matriz (4 × 4, na unidade do arquivo) de um `IfcLocalPlacement`. O `RefDirection` só dá o plano do eixo x, que é a projeção dele na
+    perpendicular ao `Axis` (IFC4, `IfcBuildAxes`); o `get_local_placement` do IfcOpenShell não projeta, e a seção sai deformada (AS.2h)."""
+    import ifcopenshell.util.placement as up
+    if o is None or not o.is_a("IfcLocalPlacement") or not o.RelativePlacement.is_a("IfcAxis2Placement3D"):
+        return np.array(up.get_local_placement(o), float)
+    p = o.RelativePlacement
+    z = np.array(p.Axis.DirectionRatios if p.Axis else (0.0, 0.0, 1.0), float)
+    x = np.array(p.RefDirection.DirectionRatios if p.RefDirection else (1.0, 0.0, 0.0), float)
+    z /= np.linalg.norm(z)
+    x /= np.linalg.norm(x)
+    if np.linalg.norm(np.cross(z, x)) < 1e-9:                # paralelos: o arquivo não diz para onde vai o x
+        x = np.array((0.0, 0.0, 1.0) if abs(z[0]) > 0.9 else (1.0, 0.0, 0.0))
+    x -= (x @ z) * z
+    x /= np.linalg.norm(x)
+    m = np.eye(4)
+    m[:3, :3] = np.column_stack([x, np.cross(z, x), z])
+    m[:3, 3] = p.Location.Coordinates
+    return m if o.PlacementRelTo is None else lugar_no_arquivo(o.PlacementRelTo) @ m
+
+
 class Solidos:
     """Os corpos de um arquivo; guarda as formas já feitas. `escala`: mm por unidade de comprimento dele."""
 
@@ -72,8 +93,7 @@ class Solidos:
             return None
 
     def _lugar(self, o) -> np.ndarray:
-        import ifcopenshell.util.placement as up
-        lugar = np.array(up.get_local_placement(o.ObjectPlacement), float)
+        lugar = lugar_no_arquivo(o.ObjectPlacement)
         lugar[:3, 3] *= self.escala
         return lugar
 

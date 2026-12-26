@@ -25,6 +25,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.5 Calculadora «Perfil metálico» (`aco/barra_carregada.py`): barra com vão, apoios, travamentos e cargas; combinações, diagramas e
   flecha; aproveitamento por verificação com a conta aberta; «Achar o mais leve»; seção, esquema 3D e memória em PDF (D-3045)
 - [x] MET.6 Comparação com o MetalCheck nas edições 2008 e 2024: 458 de 549 valores a até 2 %; o resto explicado na D-3047 (`docs/validacao/METALCHECK-MET6.md`)
+- [x] MET.6b Torção do pórtico na verificação das barras do edifício, com o empenamento: I, U, Ue, tubos, caixões, cantoneiras e altura variável (D-4240)
 
 **C. Formados a frio (NBR 14762)**
 

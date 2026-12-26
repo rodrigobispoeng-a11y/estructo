@@ -72,7 +72,7 @@ def test_cantos_de_5_em_5_mm_e_a_medida_da_lista():
             assert x.largura % 5 == 0 and x.altura % 5 == 0 and max(x.largura, x.altura) <= 410
 
 
-def test_a_medida_redonda_so_passa_na_frente_da_menor_ate_50_por_cento():
+def test_a_medida_redonda_so_passa_na_frente_da_menor_ate_o_dobro():
     """Triângulo 200 × 100 (hipotenusa 223,6 × 89,4, a mesma área): fica 200 × 100. Tira de 300 × 20 a 45°, com pés de 5 mm no esquadro: continua a tira."""
     @dataclass
     class _E:
@@ -222,3 +222,14 @@ def test_pilar_em_cantoneira_avisa_que_nao_verificou_a_excentricidade():
                 x.perfil = q.perfil
     r = ve.Verificador(p, e, portico_resolvido(p, e, "teste")).resultado()
     assert any("não foi verificado com a excentricidade" in a for c in r.chapas for a in c.avisos)
+
+
+def test_as_chapas_das_cantoneiras_tambem_saem_em_multiplos_de_5():
+    """O galpão com tesouras e contraventamentos em cantoneira: todas as medidas da lista, e os cantos da chapa no desenho dela."""
+    from tests.test_macros_metalicas_met20d import _completo
+    p, e, *_ = _completo()
+    t = fb.nos_da_fabricacao(e, p.criterios)
+    xs = {cs.chapa_exata(t.edificio, f.chapas[n.chave]) for f in t.contraventamentos for n in f.nos}
+    assert len(xs) == 4
+    for x in xs:
+        assert all(abs(v / 5 - round(v / 5)) < 0.03 for v in (x.largura, x.altura, *(w for q in x.contorno for w in q)))

@@ -5,7 +5,7 @@
 - A causa era o ponto de trabalho no eixo da viga, com a diagonal rasa. Agora ele desce até junto da face de baixo dela, e o pilar é verificado para essa excentricidade (D-3751). No pé, sobe ao topo da
   chapa de base (D-3752). Critério novo: «ponto de trabalho do contraventamento sob a viga».
 - Solda do tubo de 1,0 vez o diâmetro, folga de 10 mm e cantos de 5 em 5 mm, com `medidas_redondas` da MET.29o, também na chapa presa em dois perfis. O rasgo da ponta acompanha a chapa redonda.
-- A lista de chapas mostra o retângulo de medidas múltiplas de 5 mm, quando ele gasta até 50 % mais do que o menor.
+- A lista de chapas mostra o retângulo de medidas múltiplas de 5 mm, com todos os cantos neles, quando ele tem até o dobro da área do menor.
 - Testes antigos com medidas da chapa anterior: a conta à mão foi refeita com as regras novas em cada um. O do tubo grosso perto dos chumbadores passou a medir a distância ao cilindro, e não só ao eixo.
 - Maior aproveitamento nas chapas de tubo: 27 % na solda; o pilar com a excentricidade fica em 55 %.
 

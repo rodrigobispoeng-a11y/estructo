@@ -1153,6 +1153,7 @@ def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
 def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     """O contorno com as cotas dos furos em cima e à esquerda e as dos cantos à direita e embaixo; a dobrada, com a seção."""
     f = _Folha(escala)
+    f.com_meio = True
     mm, n = f.mm, o.f.quantas[c]
     f.em(0.0, 0.0)
     f.anel(N_CHAPA, c.contorno)
@@ -1168,14 +1169,14 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     alto, larg = f.p((0, H))[1], f.p((L, 0))[0]
 
     def fila(valores, onde, pe, em_pe, acumular):
-        vs_ = _unicos(valores)
-        pos = {f.p((v, v))[1 if em_pe else 0]: v for v in vs_}
+        # de meio em meio milímetro, para os trechos somarem a medida toda
+        pos = {f.p((v, v))[1 if em_pe else 0]: round(2 * v) / 2 for v in _unicos(valores)}
         mv.corrente(f, list(pos), onde, em_pe=em_pe, pes={q: pe for q in pos}, oc=oc, medidas=pos)
         if not acumular:
             return
         s, desde = -1.0 if em_pe else 1.0, len(f.objetos)
         for (q, v), lugar in zip(pos.items(), _espalhar(list(pos), 2.9 * mm)):
-            t = f"{v:.0f}"
+            t = _mm(v)
             z = onde + s * (3.4 * mm + _largura(t, sd.TEXTO_MM) * mm / 2)
             f.texto(N_COTA, t, (z, lugar) if em_pe else (lugar, z), angulo=0.0 if em_pe else math.pi / 2)
         f.juntar(ACUMULADAS, desde)

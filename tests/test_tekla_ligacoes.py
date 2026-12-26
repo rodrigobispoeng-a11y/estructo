@@ -7,10 +7,13 @@ import math
 import pytest
 from test_macros_de_ligacao_met28 import fazer, galpao
 
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 from estructo.tekla import atualizar_ligacoes as al
+from estructo.tekla import ligacoes as lt
 from estructo.tekla.atualizar import planejar
 from estructo.tekla.casar import casar
 from estructo.tekla.componentes import equivalente
@@ -56,8 +59,10 @@ def test_placa_de_base_com_chumbadores(g):
         topo, pe, curva, ponta = b["contorno"]
         assert abs(topo[0]) == 125.0 and abs(topo[1]) == 185.0
         assert pe[2] == pytest.approx(-500.0 + 25.4 / 2)                   # 500 mm abaixo do concreto, na cota 0, menos meia barra
-        assert math.dist(pe, curva) == pytest.approx(4 * 25.4, abs=0.01) and math.hypot(*curva[:2]) < math.hypot(*pe[:2])       # para dentro
-        assert ponta[2] - curva[2] == pytest.approx(4 * 25.4, abs=0.01) and b["raio"] == pytest.approx(2 * 25.4)
+        # NBR 6118, 9.4.2.3: no aço liso, pino de 5·ø a partir de 20 mm; no eixo da barra, raio de 3·ø. A ponta reta tem 2·ø
+        assert b["raio"] == pytest.approx(3 * 25.4)
+        assert math.dist(pe, curva) == pytest.approx(6 * 25.4, abs=0.01) and math.hypot(*curva[:2]) < math.hypot(*pe[:2])       # para dentro
+        assert ponta[2] - curva[2] == pytest.approx(5 * 25.4, abs=0.01)
     [solda] = envio["soldas"]
     assert (solda["principal"], solda["secundaria"]) == (min(_de(envio, g.p1), key=lambda d: d["inicio"][2])["id"], chapa["id"])
     assert solda["lados"] == ps.CONTORNO and not solda["obra"]
@@ -86,6 +91,28 @@ def test_viga_em_viga_leva_o_recorte_das_mesas(g):
     # as duas vigas têm o topo a 4,00 m; o recorte passa 20 mm para fora do perfil
     assert max(zs) == pytest.approx(4020.0) and min(zs) == pytest.approx(3900.0 + 1000 * recorte[3], abs=0.01)
     assert max(q[1] for q in corte["contorno"]) == pytest.approx(1000 * max(recorte[1][1], recorte[2][1]), abs=0.01)
+
+
+@pytest.mark.parametrize("perfil", ["W 200 × 15,0", "U 200 × 75 × 4,75"])
+@pytest.mark.parametrize("angulo", [0.0, math.pi])
+def test_recorte_da_barra_de_cabeca_para_baixo(g, perfil, angulo):
+    """Com o topo no nível da V1, o recorte tira a mesa de cima, qualquer que seja o giro da barra: a virada tem em cima a mesa de baixo dela."""
+    h = pf.perfil(perfil).h / 1000
+    b = bm.BarraMetalica("B9", inicio=(4.5, 0.0, 4.0 - h / 2), fim=(4.5, 5.0, 4.0 - h / 2), perfil=perfil, angulo=angulo)
+    g.e.barras_metalicas.append(b)
+    fazer(g, lgm.SIMPLES, b, g.v1)
+    [d] = _de(edificio_para_tekla(g.e), b)
+    cortes = [c for c in d["cortes"] if c["classe"] == "ContourPlate"]
+    assert cortes and all(max(q[2] for q in c["contorno"]) == pytest.approx(4020.0) and min(q[2] for q in c["contorno"]) > 4000 - 500 * h for c in cortes)
+
+
+def test_troca_do_diametro_por_um_vizinho_e_vista(g):
+    """De 3/4" (19,05 mm) para M20 no Tekla, com a mesma norma: é outro parafuso."""
+    fazer(g, lgm.TOPO, g.v1, g.p1)
+    lido = leitura(edificio_para_tekla(g.e))
+    [grupo] = lido["parafusos"]
+    assert not lt.mudou_no_tekla(grupo)
+    assert lt.mudou_no_tekla({**grupo, "diametro": 20.0})
 
 
 def test_barra_esquadrejada_e_encostada_na_chapa(g):

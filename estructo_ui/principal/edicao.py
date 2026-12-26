@@ -1541,6 +1541,8 @@ class EdicaoPlantaMixin:
         sem o X na emissão: contrapiso, piso sobre o solo) ou «Sem tipo» (X sem nome). Ctrl+Z desfaz."""
         from estructo import planta as pl
         from estructo_ui.desfazer import AlterarValor
+        if not self._licenca_permite_edicao():
+            return False
         pav = next((p for p in planta.edificio.pavimentos if p.id == planta.pavimento_ativo), None)
         contorno = next((c for c in pl.vazios(planta.figuras) if pl._dentro(tuple(ponto), c)), None)
         if pav is None or contorno is None:

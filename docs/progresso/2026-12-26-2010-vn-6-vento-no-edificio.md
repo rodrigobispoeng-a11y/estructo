@@ -9,3 +9,5 @@
 
 Revisão independente (26/12/2026): reprovou a primeira versão, corrigida com teste. Uma leitura recusada deixava os valores padrão na tela e «Levar» os gravava; e os pilares
 treliçados não entravam na distância entre pórticos.
+
+Telas aprovadas pelo Eng. Rodrigo em 26/12/2026.

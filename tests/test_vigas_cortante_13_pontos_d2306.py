@@ -78,3 +78,15 @@ def test_ponta_sem_amostra_no_eixo_nao_mistura_o_vao_vizinho():
     vs = (20.0, 0.0, -84.0, -100.0, 100.0, -20.0)
     env = EsforcoViga("V1", DIGITADO, (DiagramaViga("ELU1", ELU, xs, (0.0,) * 6, vs),)).envoltoria(ELU)
     assert dm.vsd_nos_pontos(env, ent.vaos[0], 13) == pytest.approx(106.0, abs=1e-6)
+
+
+def test_ponto_em_cima_da_carga_le_os_dois_lados_do_salto():
+    """Revisão de 26/12/2026. Viga de 6 m com 60 kN a 2,50 m (o ponto 5 dos 13, L/12 = 0,50), sem carga distribuída: V = 60·3,5/6 = 35 kN antes da
+    carga e −25 kN depois. Com o trecho de antes zerado fora do salto, só a leitura dos dois lados acha os 35 kN, e a viga guardada ao contrário
+    (carga a 3,50 m, 25 e −35 kN) dá o mesmo."""
+    from types import SimpleNamespace as NS
+    vao = _entrada().vaos[0]
+    direta = NS(x=(0.0, 2.4, 2.5, 2.5, 2.6, 6.0), v_max=(0.0, 0.0, 35.0, 0.0, 0.0, 0.0), v_min=(0.0, 0.0, 0.0, -25.0, 0.0, 0.0))
+    ao_contrario = NS(x=(0.0, 3.4, 3.5, 3.5, 3.6, 6.0), v_max=(0.0, 0.0, 25.0, 0.0, 0.0, 0.0), v_min=(0.0, 0.0, 0.0, -35.0, 0.0, 0.0))
+    assert dm.vsd_nos_pontos(direta, vao, 13) == pytest.approx(35.0)
+    assert dm.vsd_nos_pontos(ao_contrario, vao, 13) == pytest.approx(35.0)

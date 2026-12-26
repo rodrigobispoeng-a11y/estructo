@@ -21,6 +21,7 @@ from estructo.aco.parafuso_telha import (  # noqa: F401  (quem já lia a conta d
     ZINCO,
     Resistencia,
     arrancamento,
+    conselho,
     largura_por_parafuso,
     no_parafuso,
     rasgamento,
@@ -130,10 +131,7 @@ class DaTelha:
     def conselho(self) -> str:
         if self.situacao != NAO_ATENDE:
             return ""
-        if self.pedem:
-            return f"passe para {self.pedem} parafusos por telha"
-        governa = self.apoios[0].resistencias[0].nome
-        return f"use {'telha mais grossa' if governa in (RASGA, NA_LUZ) else 'apoio de mesa mais grossa' if governa == ARRANCA else 'parafuso mais resistente'} ou aproxime os apoios"
+        return conselho(self.pedem, self.apoios[0].resistencias[0].nome)
 
 
 def resultados(edificio, vento: dict[str, NaBarra] | None) -> list[DaTelha]:

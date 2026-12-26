@@ -80,6 +80,13 @@ def no_parafuso(pressao: float, reacao: float, largura: float) -> float:
     return max(0.0, pressao) * reacao * largura
 
 
+def conselho(pedem: int | None, governa: str) -> str:
+    """Quando não atende. `pedem`: parafusos por telha que servem em todos os apoios; `governa`: o nome da menor resistência."""
+    if pedem:
+        return f"passe para {pedem} parafusos por telha"
+    return f"use {'telha mais grossa' if governa in (RASGA, NA_LUZ) else 'apoio de mesa mais grossa' if governa == ARRANCA else 'parafuso mais resistente'} ou aproxime os apoios"
+
+
 # --- um caso avulso -------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class TelhaAvulsa:

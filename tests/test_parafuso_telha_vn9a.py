@@ -61,3 +61,8 @@ def test_termoacustica_pede_o_ensaio():
 def test_dados_impossiveis(ruim):
     with pytest.raises(ValueError):
         pt.verificar(_telha(**ruim), 1.0, 1.8)
+
+
+def test_conselho():
+    assert pt.conselho(5, pt.RASGA) == "passe para 5 parafusos por telha"
+    assert "telha mais grossa" in pt.conselho(None, pt.RASGA) and "mesa mais grossa" in pt.conselho(None, pt.ARRANCA) and "mais resistente" in pt.conselho(None, pt.ROMPE)

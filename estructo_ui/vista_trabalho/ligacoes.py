@@ -12,6 +12,7 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QPainter, QPolygonF
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSpinBox, QToolBar, QWidget
 
+from estructo.aplicacoes import importar_ligacoes as il
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import ligacoes_modelo as lgm
@@ -183,20 +184,20 @@ class PainelLigacao(mc.PainelMacro):
         for chave, campo in self.campos.items():
             campo.setEnabled(not so_do_lugar or chave in lgi.DO_LUGAR)
 
-    def mostrar_grupo(self, ligacao, grupo, dona) -> None:
-        """`grupo`: o dela, se há; `dona`: a ligação do projeto de que ela é o detalhe calculado."""
+    def mostrar_grupo(self, ligacao, grupo, calculo: str = "") -> None:
+        """`grupo`: o dela, se há; `calculo`: o `texto_do_calculo`, quando ela é de uma ligação do projeto."""
         mestre = grupo is None or grupo.mestre.id == ligacao.id
-        escrava_solta = not mestre and dona is None
+        escrava_solta = not mestre and not calculo
         if grupo is None:
-            texto = f"Detalhe calculado de {dona.nome}." if dona is not None else ""
+            texto = calculo
         elif mestre:
             texto = f"Mestre de {_lista(grupo.escravas)}. O que mudar aqui vale em todas."
-            if dona is not None:
-                texto += f" É o detalhe calculado de {dona.nome}: mudado aqui, deixa de ser o que foi verificado."
+            if calculo:
+                texto += f" {calculo}"
         else:
             texto = f"Segue {grupo.mestre.nome}: os valores se mudam nela" + ("" if lgi.DO_LUGAR.isdisjoint(self.campos) else ", menos a posição") + "."
-            if dona is not None:
-                texto += f" As duas são o detalhe calculado de {dona.nome}; para mudar só este nó, separe-o em «Ligações do projeto»."
+            if calculo:
+                texto += f" {calculo} Para mudar só este nó, separe-o em «Ligações do projeto»."
             else:
                 texto += " O resultado do cálculo da mestre não vale para esta."
         self.texto_do_grupo.setText(texto)
@@ -540,7 +541,8 @@ class ModoLigacoes:
 
     def _mostrar_grupo(self) -> None:
         x = self.ligacao
-        self.painel_ligacao.mostrar_grupo(x, lgi.grupo_de(self.edificio, x.id), lgi.donas(self.edificio).get(x.id))
+        dona = lgi.donas(self.edificio).get(x.id)
+        self.painel_ligacao.mostrar_grupo(x, lgi.grupo_de(self.edificio, x.id), texto_do_calculo(self.edificio, x, dona) if dona is not None else "")
 
     def _reler_ligacao(self) -> None:
         """Desfeita, refeita ou mudada noutra tela."""
@@ -563,6 +565,14 @@ class ModoLigacoes:
             self.avisar(f"{self.ligacao.nome} apagada.")
             self._mostrar_ligacao(None)
             self.recarregar()
+
+
+def texto_do_calculo(edificio, ligacao, dona) -> str:
+    """Se a ligação do 3D ainda é o detalhe calculado da ligação do projeto `dona`: mudada no desenho, o resultado não vale mais para ela (MET.36)."""
+    lugar = next(q for q in dona.lugares if q.macro == ligacao.id)
+    if il.no_3d(edificio, dona, lugar):
+        return f"É o detalhe calculado de {dona.nome}. Mudado aqui, o cálculo deixa de valer."
+    return f"Diferente do calculado em {dona.nome}: o cálculo não vale para este detalhe. Calcule-o em «Ligações do projeto», ou importe de novo o calculado."
 
 
 def _resumo(feito) -> str:

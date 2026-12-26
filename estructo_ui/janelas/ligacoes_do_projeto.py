@@ -31,6 +31,13 @@ VAZIA = ("Ainda não há ligações. «Sugerir grupos» lê os esforços do pór
 CORES_DA_SITUACAO = {il.NO_3D: "verde_ok", il.PRONTA: "petroleo", il.NAO_ATENDE: "vermelho", il.DESATUALIZADA: "ambar", il.A_DIMENSIONAR: "texto_secundario"}
 
 
+def texto_da_situacao(s, n: int) -> str:
+    """O que a lista diz da situação da ligação de `n` nós."""
+    if s.diferentes:
+        return f"No 3D, diferente do calculado em {s.diferentes} de {n}"
+    return s.nome + (f" em {s.no_3d} de {n}" if s.no_3d and s.nome != il.NO_3D else "") + (f": {s.motivo}" if s.motivo else "")
+
+
 def _detalhe(x) -> str:
     """O tipo de ligação com o apoio do nó: os nomes da calculadora dizem «mesa do pilar»."""
     nome = lt.TIPOS[x.entrada["tipo"]]
@@ -131,14 +138,13 @@ class JanelaLigacoesDoProjeto(QWidget):
             if x.dois_detalhes:
                 perfis = f"{x.entrada['viga']['perfil']} e {x.entrada['outra']['viga']['perfil']} em {x.entrada['pilar']['perfil']}"
             n = len(x.lugares)
-            nome = s.nome + (f" em {s.no_3d} de {n}" if s.no_3d and s.nome != il.NO_3D else "")
             item = QTreeWidgetItem([f"{x.nome} ({n} nó{'s' if n > 1 else ''})", perfis, _detalhe(x), self._dos_casos(x),
-                                    f"{100 * r['aproveitamento']:.0f} %" if r else "", nome + (f": {s.motivo}" if s.motivo else "")])
+                                    f"{100 * r['aproveitamento']:.0f} %" if r else "", texto_da_situacao(s, n)])
             item.setData(0, PAPEL, x.id)
             fonte = item.font(0)
             fonte.setBold(True)
             item.setFont(0, fonte)
-            item.setForeground(5, QBrush(QColor(getattr(CORES, CORES_DA_SITUACAO[s.nome]))))
+            item.setForeground(5, QBrush(QColor(getattr(CORES, "ambar" if s.diferentes else CORES_DA_SITUACAO[s.nome]))))
             t.addTopLevelItem(item)
             for q, texto in zip(x.lugares, lj.nomes_dos_lugares(e, [q.pecas for q in x.lugares])):
                 chave_do_lugar = tuple(q.pecas)

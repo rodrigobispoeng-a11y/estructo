@@ -304,6 +304,8 @@ def main() -> None:
     F = np.stack([p.cargas(c)[0] for c in casos], axis=1)
     lin, col, val, ses = [], [], [], []
     for arq, nos, pos in tabela(esp):
+        if re.search(r"^BARRAS\s+0\b", "\n".join(_texto(arq)), re.M):   # a planta de fundação sem vigas nem lajes
+            continue
         s = condensar(arq, nos, casos, a.mult)
         s["pos"] = [np.concatenate([6 * p.ix[i] + np.arange(6) for i in q]) for q in pos]
         for q in s["pos"]:

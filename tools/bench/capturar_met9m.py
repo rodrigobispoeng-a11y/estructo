@@ -1,12 +1,15 @@
-"""MET.9m: capturas do suporte da terça como peça do modelo: 3D de perto, painel da macro e pranchas de fabricação.
+"""MET.9m e MET.9n: capturas do suporte da terça como peça do modelo: 3D de perto, painel da macro e pranchas de fabricação. Com `nervura` no fim, as terças
+levam mais carga e os suportes ganham a nervura do cálculo.
 
-QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas"""
+QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1.5 xvfb-run -a -s "-screen 0 2700x1700x24" python tools/bench/capturar_met9m.py <pasta de saída> 3d|painel|pronta|folhas [nervura]"""
 import os
 import sys
 import time
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
+NERVURA = sys.argv[-1] == "nervura"
+NOME = "met-9n" if NERVURA else "met-9m"
 
 
 def montar(continua: bool, importar: bool = True):
@@ -15,6 +18,9 @@ def montar(continua: bool, importar: bool = True):
     from estructo.modelo import comandos as cm
     from tests.test_suporte_da_terca_met9m import _nas_vigas, _resultado
     p, e = _nas_vigas(continua=continua)
+    for b in e.barras_metalicas:
+        if NERVURA and b.funcao == "Terça":
+            b.carga_variavel *= 2.0 if continua else 4.0
     if importar:
         r = sp.importar(e, _resultado(p, e))
         print(r.lugares, r.fora)
@@ -41,7 +47,7 @@ def folhas(saida: Path) -> None:
     for k, f in enumerate(e.folhas, 1):
         saida_folha.exportar_pdf(p, e, f, tmp, p.criterios_pranchas)
         print(k, f.titulo, f.formato)
-        png(tmp, saida / f"met-9m-folha-{k:02d}.png", 110)
+        png(tmp, saida / f"{NOME}-folha-{k:02d}.png", 110)
 
 
 def main(saida: Path, qual: str) -> None:
@@ -63,6 +69,8 @@ def main(saida: Path, qual: str) -> None:
         v.resize(1700, 1000)
         v.acao_rotulos.setChecked(False)
         v.abrir_3d()
+        if NERVURA:
+            v.painel_ligacao.guardados[lgm.SUPORTE] = {**lgm.padroes(lgm.SUPORTE), "nervura": lgm.COM_NERVURA}
         v.usar(lgm.SUPORTE)
         v._pecas_da_ligacao({b.id for b in j.projeto.edificios[0].barras_metalicas if b.funcao == "Terça"}, True)
         if qual == "pronta":
@@ -76,7 +84,7 @@ def main(saida: Path, qual: str) -> None:
         for _ in range(60):
             app.processEvents()
             time.sleep(0.02)
-        v.grab().save(str(saida / f"met-9m-{qual}.png"))
+        v.grab().save(str(saida / f"{NOME}-{qual}.png"))
         return
     from estructo_ui.vista3d.widget import Vista3D
     for nome, continua in (("biapoiadas", False), ("transpasse", True)):
@@ -103,7 +111,7 @@ def main(saida: Path, qual: str) -> None:
                 vista.renderer.ren.GetRenderWindow().Render()
                 app.processEvents()
                 time.sleep(0.05)
-            app.primaryScreen().grabWindow(vista.winId()).save(str(saida / f"met-9m-{nome}-{lado}.png"))
+            app.primaryScreen().grabWindow(vista.winId()).save(str(saida / f"{NOME}-{nome}-{lado}.png"))
         vista.hide()
 
 

@@ -59,10 +59,57 @@ def comprimento_de_flambagem(s: SecaoAco, no_alma: bool, comprimento: float, rai
 def comprimento_destravado(s: SecaoAco, comprimento: float, raio: float) -> float:
     """m: o Lb da barra reta com o mesmo momento crítico, com a curva no plano da alma."""
     b, c = rigidezes(s, True, comprimento)
-    m = momento_critico(b, c, comprimento, raio)
+    return _da_reta(s, momento_critico(b, c, comprimento, raio))
+
+
+def _da_reta(s: SecaoAco, m: float) -> float:
+    """m: o Lb em que a barra reta flamba com o momento constante `m` (MN·m)."""
+    b = E * s.iy
     gj, w = b * G * s.j, b * E * s.cw                                             # w·k⁴ + gj·k² = M²
     k2 = m * m / gj if w <= 0.0 else (-gj + math.sqrt(gj * gj + 4 * w * m * m)) / (2 * w)
     return math.pi / math.sqrt(k2)
+
+
+def momento_critico_do_balanco(s: SecaoAco, raio: float, comprimento: float, x: np.ndarray, n: np.ndarray, m: np.ndarray) -> float:
+    """MN·m: o maior momento do diagrama `m` na carga que flamba para fora do plano o balanço curvo no plano da alma. `x` (m) vai do engaste à ponta
+    livre; `m` (MN·m) é positivo com tração na face de dentro da curva; `n` (MN), só a tração: a compressão entra na conta dela, e somar as duas
+    razões é seguro, porque o domínio estável é convexo nas cargas (Papkovich). Infinito quando nenhum múltiplo do diagrama flamba.
+
+    Barra inextensível de eixo t(s), com o raio para fora r e b = t × r. A rotação w = (w·t) t + (w·r) r, nula no engaste, tem a energia
+    ½∫[B(w′·r)² + GJ(w′·t)² + ECw((w′·t)′)²] − ½∫M b·(w × w′) − ½∫(N t + V r)·(w × (w × t)), com M′ = −V e as cargas mortas no eixo. Ritz com s vezes
+    os polinômios de Legendre. Reta, dá as soluções do balanço de Timoshenko e Gere, 6.3."""
+    maior = _maior_multiplo(s, raio, comprimento, x, n, m, 0.0)
+    return float(np.abs(m).max()) / maior if maior > 1e-9 else math.inf
+
+
+def forca_critica_do_balanco(s: SecaoAco, raio: float, comprimento: float) -> float:
+    """MN: a compressão, constante ao longo do balanço, que o flamba para fora do plano, com a parcela N·r0² do giro. A que cai para a ponta fica do
+    lado seguro. Reta, a menor entre π²·EIy/(4·L²) e a da torção."""
+    x = np.array([0.0, comprimento])
+    return 1.0 / _maior_multiplo(s, raio, comprimento, x, -np.ones(2), np.zeros(2), s.r0)
+
+
+def _maior_multiplo(s: SecaoAco, raio: float, comprimento: float, x: np.ndarray, n: np.ndarray, m: np.ndarray, r0: float) -> float:
+    """O inverso do fator de carga crítico, pela energia de `momento_critico_do_balanco`."""
+    g, pesos = np.polynomial.legendre.leggauss(32)
+    v, pesos = (g + 1) / 2, pesos / 2 * comprimento
+    a, p, q = v * comprimento / raio, v * comprimento, 1.0 / raio
+    meios, passos = (x[1:] + x[:-1]) / 2, np.diff(x)
+    bons = passos > 1e-6
+    corta = -np.interp(p, meios[bons], (np.diff(m)[bons] / passos[bons]))
+    momento, normal = np.interp(p, x, m), np.interp(p, x, n)
+    formas = [np.polynomial.Polynomial((0, 1)) * np.polynomial.Legendre.basis(k, (0, 1)).convert(kind=np.polynomial.Polynomial) for k in range(10)]
+    f, d1, d2 = (np.stack([(forma.deriv(k) if k else forma)(v) for forma in formas]) / comprimento ** k for k in range(3))
+    # cada forma multiplica um eixo fixo: o de t e o de r no engaste; t = (cos a, −sen a), r = (sen a, cos a)
+    c, z = np.cos(a), np.sin(a)
+    em_t, em_r = (lambda h: np.concatenate([h * c, -h * z])), (lambda h: np.concatenate([h * z, h * c]))
+    torce = em_t(d2) - q * em_r(d1)                                               # (w′·t)′, com t′ = −r/R
+    rigidez = (em_r(d1) * E * s.iy * pesos) @ em_r(d1).T + (em_t(d1) * G * s.j * pesos) @ em_t(d1).T + (torce * E * s.cw * pesos) @ torce.T
+    gira = (em_t(f) * momento * pesos) @ em_r(d1).T - (em_r(f) * momento * pesos) @ em_t(d1).T           # b·(w × w′)
+    puxa = (em_r(f) * corta * pesos) @ em_t(f).T - (em_r(f) * normal * pesos) @ em_r(f).T                # n·(w × (w × t)) = V wr wt − N wr²
+    carga = gira + puxa - (em_t(d1) * normal * r0 ** 2 * pesos) @ em_t(d1).T
+    raiz = np.linalg.inv(np.linalg.cholesky(rigidez))
+    return float(np.linalg.eigvalsh(raiz @ (carga + carga.T) / 2 @ raiz.T)[-1])
 
 
 # --- a seção ------------------------------------------------------------------------------------------------------------
@@ -138,21 +185,29 @@ def exigir_previsto(s: SecaoAco, no_alma: bool, raio: float) -> None:
 
 
 def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray, *, raio: float, no_alma: bool, desenvolvimento: float, lx: float,
-              ly: float, trechos, viga: bool, axial_de_viga: float, giro: float = 0.0) -> list[str]:
+              ly: float, trechos, viga: bool, axial_de_viga: float, giro: float = 0.0,
+              balanco: float = 1.0, tracao_dentro: float = 1.0, livre_no_comeco: bool = False) -> list[str]:
     """Como `verificacao_edificio._verificar_peca`, com a curva. `raio`: do eixo do perfil; `no_alma`: a curva no plano da alma; `lx`, `ly` e
-    `trechos` medidos ao longo do arco; `giro` (rad): o ângulo dos arcos em que a barra segue, sem nada que a segure na emenda. Devolve os avisos."""
+    `trechos` medidos ao longo do arco; `giro` (rad): o ângulo dos arcos em que a barra segue, sem nada que a segure na emenda;
+    `balanco`: o K da linha com a ponta livre, que já está em `lx` e `ly`; `tracao_dentro`:
+    o sinal do momento Mx que traciona a face de dentro da curva; `livre_no_comeco`: a ponta livre está em x = 0. Devolve os avisos."""
     exigir_previsto(s, no_alma, raio)
     n, vx, vy, mx, my, t = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5], np.abs(esf[..., 3])
     dentro, fora = (lx, ly) if no_alma else (max(lx, ly), lx)
 
     def curva(comprimento: float) -> float:
         """O raio do trecho; no que segue além do arco, reto ou noutros arcos, a curvatura se distribui no comprimento."""
-        angulo = min(comprimento, desenvolvimento) / raio + (giro if comprimento > desenvolvimento * (1 + 1e-6) else 0.0)
+        fisico = comprimento / balanco                                            # no balanço, K vezes o arco: a metade do arco espelhado no engaste
+        angulo = balanco * (min(fisico, desenvolvimento) / raio + (giro if fisico > desenvolvimento * (1 + 1e-6) else 0.0))
         if angulo > CURVA_FORTE:
-            raise ba.NaoPrevisto("trecho em semicírculo sem contenção lateral no meio: ele gira em volta da corda (D-3505)")
+            raise ba.NaoPrevisto("trecho em semicírculo sem contenção lateral no meio: ele gira em volta da corda (D-3505)" if balanco == 1.0 else
+                                 "balanço curvo de quase um quarto de volta ou mais sem contenção lateral (D-3505)")
         return comprimento / angulo
-    lado = ly if ly > desenvolvimento * (1 + 1e-6) else 0.0                       # a emenda não segura de lado: vale a linha inteira
+    lado = ly if ly > balanco * desenvolvimento + 1e-3 else 0.0                              # a emenda não segura de lado: vale a linha inteira
     equivalente = comprimento_de_flambagem(s, no_alma, fora, curva(fora))
+    sozinho = balanco > 1.0 and no_alma and not lado and len(trechos) == 1                   # a barra é o balanço inteiro
+    if sozinho:
+        equivalente = max(fora, math.pi * math.sqrt(E * s.iy / forca_critica_do_balanco(s, raio, desenvolvimento)))
     lex, ley = (dentro, equivalente) if no_alma else (equivalente, dentro)
     avisos = []
     if (e := altura_na_curva(s, no_alma) / (2 * raio)) > DEFORMACAO_A_FRIO:
@@ -171,7 +226,7 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
         return avisos
     b1x, b1y = (1.0 / (1.0 - nc / v) for v in ne)                                 # C.2.2, com a carga no vão (Cm = 1)
     mxa, mya = np.abs(mx) * b1x[:, None], np.abs(my) * b1y[:, None]
-    lateral = _momento_das_mesas(s, no_alma, raio, x, mxa, t, trechos, lado) if s.forma == "I" else np.zeros_like(t)
+    lateral = _momento_das_mesas(s, no_alma, raio, x, mxa, t, trechos, lado, balanco) if s.forma == "I" else np.zeros_like(t)
     sn, sx, sy = np.abs(n) / s.area / ba.KN, mxa / s.wx / ba.KN, (mya + 2 * np.minimum(lateral, 1e6)) / s.wy / ba.KN
     paredes = reducao_das_paredes(s, aco, no_alma, raio, sn, sx, sy)
     axial = np.zeros_like(n)
@@ -196,13 +251,16 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
             aqui = (x >= a - 1e-9) & (x <= b + 1e-9)
             if not aqui.any() or mxa[:, aqui].max() <= _TOL:
                 continue
-            livre = lado or b - a
+            livre = lado or balanco * (b - a)
             lb = comprimento_destravado(s, livre, curva(livre)) if no_alma else livre
-            rd = ba.flexao_x(s, aco, lb)                                         # Cb = 1: o do trecho reto não vale na curva
-            resiste = rd.rd * paredes * (face if no_alma else 1.0)
+            rds = [(ba.flexao_x(s, aco, lb), lb)] * len(mx)                      # Cb = 1: o do trecho reto não vale na curva
+            if sozinho:
+                rds = _no_balanco(s, aco, raio, x, np.maximum(-n, 0.0), tracao_dentro * mx, livre_no_comeco)
+            resiste = np.array([r.rd for r, _lb in rds])[:, None] * paredes * (face if no_alma else 1.0)
             razao = np.where(aqui, mxa / resiste, 0.0)
             razao_x = np.maximum(razao_x, razao)
             c, k = np.unravel_index(razao.argmax(), razao.shape)
+            rd, lb = rds[c]
             pior.por(MX, mxa[c, k], resiste[c, k], "kN·m", nomes[c], rd.modo, float(x[k]), "5.4.2 e Anexo D",
                      (*rd.passos, ba.Passo("Lb equivalente", lb, "m", "D-3505"), ba.Passo("Redução pelas paredes", float(paredes[c, k]), "", "D-3505"),
                       ba.Passo("Redução por h/R", face if no_alma else 1.0, "", "D-3505")))
@@ -237,13 +295,30 @@ def verificar(pior, s: SecaoAco, aco: Aco, nomes, x: np.ndarray, esf: np.ndarray
     return avisos
 
 
-def _momento_das_mesas(s: SecaoAco, no_alma: bool, raio: float, x: np.ndarray, mxa: np.ndarray, t: np.ndarray, trechos, lado: float) -> np.ndarray:
+def _no_balanco(s: SecaoAco, aco: Aco, raio: float, x: np.ndarray, n: np.ndarray, m: np.ndarray, livre_no_comeco: bool) -> list:
+    """[(a resistência à flexão, Lb)] do balanço curvo em cada combinação, pelo Lb da barra reta com o momento crítico do diagrama dela, nunca menor que o
+    balanço: a norma não dá Cb maior que 1 à ponta livre (5.4.2.3)."""
+    s_, lado = (x[-1] - x)[::-1] if livre_no_comeco else x - x[0], slice(None, None, -1 if livre_no_comeco else 1)
+    prontas: dict[float, object] = {}
+    saida = []
+    for nc, mc in zip(n[:, lado] / ba.KN, m[:, lado] / ba.KN):
+        critico = momento_critico_do_balanco(s, raio, s_[-1], s_, nc, mc) if np.abs(mc).max() * ba.KN > _TOL else math.inf
+        lb = max(s_[-1], _da_reta(s, critico) if math.isfinite(critico) else 0.0)
+        lb = math.ceil(lb * 100 - 1e-6) / 100                                     # a favor da segurança, para reaproveitar a conta
+        if lb not in prontas:
+            prontas[lb] = ba.flexao_x(s, aco, lb)
+        saida.append((prontas[lb], lb))
+    return saida
+
+
+def _momento_das_mesas(s: SecaoAco, no_alma: bool, raio: float, x: np.ndarray, mxa: np.ndarray, t: np.ndarray, trechos, lado: float,
+                       balanco: float) -> np.ndarray:
     """kN·m em cada mesa do I, entre contenções a Lb: a torção inteira vira um par de cortantes T/h0 nas mesas, com momento até T·Lb/(2·h0). Na
     curva em planta, também a força M/h0 da mesa que se desvia, M/(h0·R) por metro, numa viga biapoiada: M·Lb²/(8·R·h0), com o acréscimo
     1/(1 − M/Mcr) da mesa comprimida que se afasta."""
     h0, saida = s.h - s.tf, np.zeros_like(t)
     for a, b in trechos:
-        aqui, lb = (x >= a - 1e-9) & (x <= b + 1e-9), lado or b - a
+        aqui, lb = (x >= a - 1e-9) & (x <= b + 1e-9), lado or balanco * (b - a)
         if not aqui.any():
             continue
         lateral = t[:, aqui].max(axis=1) * lb / (2 * h0)

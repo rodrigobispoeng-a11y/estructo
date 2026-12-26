@@ -65,7 +65,7 @@ def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
                         opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in (ba.FAMILIAS if em_barra else ba.DE_VIGA_E_PILAR)))),
             Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
                         opcoes=tuple((n, n) for f in familias for n in (dict.fromkeys(x for x in nomes if ba.familia_de(x) == f) if f in ba.COM_MEDIDAS
-                                                                        else ba.da_familia(f)))),
+                                                                        else ba.da_familia(f, *(x for x in nomes if ba.familia_de(x) == f))))),
             *(_medidas_do_perfil() if nomes and all(ba.familia_de(n) in ba.COM_MEDIDAS for n in nomes) else ()),
             Propriedade("grupo_perfil", "Grupo", "Seção", CALCULADO, calcular=lambda o: _texto_do_grupo(edificio, o)))
 
@@ -2447,7 +2447,7 @@ def _conjunto_da_peca(edificio, ident: str) -> str:
 
 def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
     from estructo.aco.fabricacao import CHAPAS_COMERCIAIS
-    from estructo.aco.materiais import ACOS
+    from estructo.aco.materiais import acos
     from estructo.modelo.pecas_soldadas import POSICOES
     aviso = "" if all(o.retangular for o in objetos) else "Chapa por contorno: as medidas da caixa"
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
@@ -2458,7 +2458,7 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
         Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
                     ajuda="Comerciais: " + ", ".join(f"{t:g}".replace(".", ",") for t in CHAPAS_COMERCIAIS) + " mm"),
         *lados,
-        Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in ACOS), *(o.obj.aco for o in objetos))))),
+        Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in acos()), *(o.obj.aco for o in objetos))))),
         Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),
         Propriedade("furos", "Furos", "Chapa", CALCULADO, calcular=lambda o: o.get("furos"), ajuda="Os parafusos que passam pela chapa abrem os furos dela"),
         Propriedade("massa", "Massa", "Chapa", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"),

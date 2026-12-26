@@ -54,6 +54,7 @@ class Quadro3D(QWidget):
         self.sem_nome: set[str] = set()
         self.cores: dict[str, str] = {}                       # do layer de cada peça de aço
         self.previa: list = []
+        self.destaque: tuple | None = None                    # AS.1: (linhas, ponto) do caso da conferência, em vermelho
         self.marcados: list = []
         self.apontado: e3.Apontado | None = None
         self.plano, self.cota, self.divisoes = e3.HORIZONTAL, 0.0, 2
@@ -221,6 +222,7 @@ class Quadro3D(QWidget):
         if self.mostrar_cargas:
             self._cargas(p)
         self._nomes(p)
+        self._destaque(p)
         self._traco(p)
         self._eixos(p)
         if self._botao == Qt.MouseButton.LeftButton and self._andou:
@@ -345,6 +347,24 @@ class Quadro3D(QWidget):
         p.setPen(qd._caneta(CORES.ambar, 2.0))  # noqa: SLF001
         for a, b in self.previa:
             self._reta(p, a, b)
+
+    def ir_ate(self, ponto, raio: float) -> None:
+        """AS.1: `ponto` no meio da tela, com `raio` metros à vista para cada lado."""
+        self._camera()
+        self.camera.alvo = tuple(ponto)
+        self.camera.escala = min(self.camera.largura, self.camera.alto) / (2.0 * max(raio, 0.05))
+        self.update()
+
+    def _destaque(self, p) -> None:
+        if self.destaque is None:
+            return
+        linhas, ponto = self.destaque
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(qd._caneta(CORES.vermelho, 2.4))  # noqa: SLF001
+        for a, b in linhas:
+            self._reta(p, a, b)
+        p.setPen(qd._caneta(CORES.vermelho, 1.6))  # noqa: SLF001
+        p.drawEllipse(self._t(ponto), 26.0, 26.0)
 
     def _nos(self, p) -> None:
         escolhidos = {_chave(q) for q in self.nos_escolhidos}

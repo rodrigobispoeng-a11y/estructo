@@ -561,21 +561,27 @@ def test_encostar_a_viga_que_repete_ao_lado_do_pilar_que_muda_de_perfil():
     assert _caixa(e, v.id)[0][1] == pytest.approx(max(perto), abs=2e-6)
 
 
+@pytest.mark.parametrize("de_barra", [False, True])
 @pytest.mark.parametrize("lado", [pp.A_DIREITA, pp.A_ESQUERDA])
-def test_encostar_de_lado_a_viga_inclinada_que_pega_no_apoio_so_com_a_borda(lado):
+def test_encostar_de_lado_a_viga_inclinada_que_pega_no_apoio_so_com_a_borda(lado, de_barra):
     """O fundo da viga cruza o topo de V1 (4,00 m) onde 4,12 + 0,30·s/L − 0,246·√(1 + (0,30/L)²) = 4: ela só pega em V1 até ali. V1 fica a B/2
     do eixo, e a linha da viga desce de y = +0,25 a −0,25 em 7 m."""
     p, e = _galpao()
-    v1, v = e.pavimentos[1].vigas[0], _viga(e, [(2.0, 0.25), (9.0, -0.25)], dfs=-0.12, dfs_fim=-0.42)
-    _aplicar(p, pp.encostar(e, [v.id], v1.id, lado))
     comprimento = math.hypot(7.0, 0.5)
+    v1 = e.pavimentos[1].vigas[0]
+    if de_barra:                                                   # o eixo fica meia altura abaixo do topo, a prumo
+        meia = 0.123 * math.hypot(1.0, 0.30 / comprimento)
+        v = _barra(e, (2.0, 0.25, 4.12 - meia), (9.0, -0.25, 4.42 - meia), perfil=HP)
+    else:
+        v = _viga(e, [(2.0, 0.25), (9.0, -0.25)], dfs=-0.12, dfs_fim=-0.42)
+    _aplicar(p, pp.encostar(e, [v.id], v1.id, lado))
     ate = comprimento * (0.246 * math.hypot(1.0, 0.30 / comprimento) - 0.12) / 0.30
     cos, sen = 7.0 / comprimento, 0.5 / comprimento
     # a distância da borda de V1 à linha, na normal dela, cresce para a esquerda ao longo da viga; à direita, o pior ponto é o começo
     s = ate if lado == pp.A_ESQUERDA else 0.0
     sinal = 1 if lado == pp.A_ESQUERDA else -1
     y = 0.25 - s * sen
-    assert sinal * v.excentricidade == pytest.approx((B / 2 - sinal * y) / cos, abs=2e-5)          # + é para a esquerda
+    assert sinal * (-v.desloc_lateral if de_barra else v.excentricidade) == pytest.approx((B / 2 - sinal * y) / cos, abs=2e-5)          # + é para a esquerda
 
 
 @pytest.mark.parametrize(("lado", "vira"), [(pp.A_DIREITA, -2.0), (pp.A_ESQUERDA, 2.0)])
@@ -619,6 +625,94 @@ def test_encostar_a_viga_que_dobra_junto_do_apoio(pontos, apoio, lado):
     _aplicar(p, pp.encostar(e, [v.id], alvo.id, lado))
     entra, falta = _em_planta(e, v, alvo.id)
     assert entra == pytest.approx(0.0, abs=1e-6) and falta == pytest.approx(0.0, abs=1e-3)
+
+
+def _de_eixo_quebrado(e, pontos=((0.0, 20.0), (4.0, 20.0), (8.0, 23.0)), **campos):
+    """W 310 com o topo a 4,00 m; o segundo trecho sai a 3-4-5."""
+    v = el.Viga(nome="V9", pontos=list(pontos), perfil=W, **campos)
+    e.pavimentos[1].vigas.append(v)
+    return v
+
+
+def test_trechos_da_viga_de_eixo_quebrado():
+    """Os trechos têm o contorno desenhado em planta, o volume da seção vezes o comprimento do eixo e a cota da viga."""
+    from shapely.geometry import MultiPoint, Polygon
+    from shapely.ops import unary_union
+
+    from estructo.geometria.solidos_metalicos import das_vigas
+    _p, e = _galpao()
+    v = _de_eixo_quebrado(e, dfs=0.1, excentricidade=0.05)
+    assert not pa.prismas(e, {v.id}, inteiras=True)                                              # as ligações continuam só com as retas
+    trechos = pa.prismas(e, {v.id}, inteiras=True, quebradas=True)
+    assert len(trechos) == 2
+    planta = unary_union([MultiPoint(np.concatenate(q.faces[:2])[:, :2]).convex_hull for q in trechos])
+    desenho = unary_union([Polygon(x.contorno) for x in das_vigas(e, {v.id}, True)[v.id]])
+    assert planta.symmetric_difference(desenho).area == pytest.approx(0.0, abs=1e-6)
+    assert trechos[0].faces[1][:, :2].min(0) == pytest.approx(trechos[1].faces[0][:, :2].min(0), abs=1e-6)          # a dobra não tem fresta
+    zs = np.concatenate([np.concatenate(q.faces[:2]) for q in trechos])[:, 2]
+    assert (zs.min(), zs.max()) == pytest.approx((3.9 - H, 3.9), abs=1e-6)
+
+
+@pytest.mark.parametrize("de_barra", [False, True])
+@pytest.mark.parametrize("x", [2.0, 4.0, 6.0])
+def test_encostar_em_cima_e_embaixo_da_viga_de_eixo_quebrado(x, de_barra):
+    """Atravessando o primeiro trecho, a dobra ou o segundo: em cima a 4,00 m e embaixo a 3,69 m."""
+    p, e = _galpao()
+    apoio = _de_eixo_quebrado(e)
+    v = _barra(e, (x, 18.0, 4.0), (x, 24.0, 4.0), perfil=HP) if de_barra else _viga(e, [(x, 18.0), (x, 24.0)])
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.EM_CIMA))
+    assert _caixa(e, v.id)[0][2] == pytest.approx(4.0, abs=2e-6)
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.EMBAIXO, 0.01))
+    assert _caixa(e, v.id)[1][2] == pytest.approx(4.0 - H - 0.01, abs=2e-6)
+
+
+@pytest.mark.parametrize("de_barra", [False, True])
+@pytest.mark.parametrize("trecho", [0, 1])
+def test_encostar_ao_lado_de_um_trecho_da_viga_de_eixo_quebrado(trecho, de_barra):
+    """Do lado de fora da dobra a peça toca a face do trecho, a B/2 do eixo; do lado de dentro ela teria de atravessar o outro."""
+    p, e = _galpao()
+    apoio = _de_eixo_quebrado(e)
+    a, b = [((1.0, 20.0), (4.5, 20.0)), ((3.6, 19.7), (7.2, 22.4))][trecho]
+    z = 4.0 - H / 2
+    v = _barra(e, (*a, z), (*b, z), perfil=HP) if de_barra else _viga(e, [a, b])
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.A_DIREITA))
+    u = np.subtract(b, a) / math.dist(a, b)
+    face = max(float(np.max((f[:, :2] - a) @ np.array((-u[1], u[0])))) for q in pa.prismas(e, {v.id}, inteiras=True)
+               for f in q.faces[:2])
+    assert face == pytest.approx(-B / 2, abs=2e-6)
+    with pytest.raises(cm.ComandoRecusado, match="corre na direção"):
+        pp.encostar(e, [v.id], apoio.id, pp.A_ESQUERDA)
+
+
+@pytest.mark.parametrize("de_barra", [False, True])
+@pytest.mark.parametrize("vira", [20, -20])
+def test_encostar_a_peca_inclinada_por_fora_da_dobra(vira, de_barra):
+    """O apoio dobra 20° em x = 4 m e se afasta: a peça que sobe 0,40 m ao longo dele toca só a face do primeiro trecho, a B/2 do eixo."""
+    p, e = _galpao()
+    g = math.radians(vira)
+    apoio = _de_eixo_quebrado(e, [(0.0, 20.0), (4.0, 20.0), (4.0 + 4 * math.cos(g), 20.0 + 4 * math.sin(g))])
+    if de_barra:
+        v = _barra(e, (3.0, 20.0, 3.75), (4.6, 20.0, 4.15), perfil=HP)
+    else:
+        v = _viga(e, [(3.0, 20.0), (4.6, 20.0)], dfs=0.127, dfs_fim=-0.273)
+    _aplicar(p, pp.encostar(e, [v.id], apoio.id, pp.A_DIREITA if vira > 0 else pp.A_ESQUERDA))
+    assert abs(v.desloc_lateral if de_barra else v.excentricidade) == pytest.approx(B / 2, abs=2e-6)
+
+
+def test_encostar_uma_viga_de_eixo_quebrado_na_outra():
+    """As duas fazem a mesma dobra: por fora e por dentro, a face corre na face, inclusive na bissetriz."""
+    p, e = _galpao()
+    apoio, v = _de_eixo_quebrado(e), _viga(e, [(0.0, 20.0), (4.0, 20.0), (8.0, 23.0)])
+    for lado in (pp.A_DIREITA, pp.A_ESQUERDA):
+        _aplicar(p, pp.encostar(e, [v.id], apoio.id, lado))
+        assert abs(v.excentricidade) == pytest.approx(B / 2, abs=2e-6)
+
+
+def test_encostar_na_viga_inclinada_de_eixo_quebrado_e_recusada():
+    _p, e = _galpao()
+    apoio, v = _de_eixo_quebrado(e, dfs=0.0, dfs_fim=-1.0), _viga(e, [(2.0, 18.0), (2.0, 22.0)])
+    with pytest.raises(cm.ComandoRecusado, match="inclinada de eixo quebrado"):
+        pp.encostar(e, [v.id], apoio.id, pp.EM_CIMA)
 
 
 @pytest.mark.parametrize(("da_viga", "da_repeticao"), [({"dfs": 0.5, "dfs_fim": -0.5}, {"dfs": 0.3}), ({}, {"dfs_fim": -0.5})])

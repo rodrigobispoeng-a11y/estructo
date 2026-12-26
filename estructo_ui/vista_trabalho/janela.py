@@ -12,7 +12,7 @@ from dataclasses import replace
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
-                               QTabWidget, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo.aco import conferencia_modelo as cma
 from estructo.aplicacoes import catalogo_ligacoes as ct
@@ -42,6 +42,7 @@ from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import pecas as pn
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho.fita import FitaVistaTrabalho, acao_da_fita
 
 SO_TRACAO = 2                       # valor do campo Extremos
 TERCA = "Terça"
@@ -96,34 +97,21 @@ class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, a
 
     # --- montagem -------------------------------------------------------------------------------------------------
     def _montar(self) -> None:
-        barra = QToolBar("Ferramentas")
-        barra.setMovable(False)
-        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        self.addToolBar(barra)
         grupo = QActionGroup(self)
-        self.acoes: dict[str, QAction] = {}
-        for nome, texto, desenho, dica in ((qd.SELECIONAR, "Selecionar", "selecionar", INSTRUCAO[qd.SELECIONAR]),
-                                           (qd.BARRA, "Lançar perfil", "barra_metalica", INSTRUCAO[qd.BARRA]),
-                                           (qd.PLANO_2, "Plano por 2 pontos", "plano_dois_pontos", INSTRUCAO[qd.PLANO_2]),
-                                           (qd.PLANO_3, "Plano por 3 pontos", "plano_tres_pontos", INSTRUCAO[qd.PLANO_3])):
-            acao = grupo.addAction(QAction(icone(desenho), texto, self, checkable=True, toolTip=dica))
-            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
-            barra.addAction(acao)
-            self.acoes[nome] = acao
-        antes = barra.addSeparator()
+        self.acoes: dict[str, QAction] = {}                # IU.RM2: o lugar de cada uma na ribbon está em `fita.ARRANJO`
+        for nome, texto, desenho in ((qd.SELECIONAR, "Selecionar", "selecionar"), (qd.BARRA, "Lançar perfil", "barra_metalica"),
+                                     (qd.PLANO_2, "Plano por 2 pontos", "plano_dois_pontos"), (qd.PLANO_3, "Plano por 3 pontos", "plano_tres_pontos")):
+            self.acoes[nome] = acao_da_fita(self, texto, desenho, INSTRUCAO[nome], lambda n=nome: self.usar(n), grupo)
         for tipo in cj.TIPOS:                              # MET.20d
-            acao = grupo.addAction(QAction(icone(mc.DESENHOS[tipo]), mc.CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {mc.COMO[tipo]}"))
-            acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
-            barra.addAction(acao)
-            self.acoes[tipo] = acao
-        self._montar_3d(barra, grupo, antes)
-        self.addToolBarBreak()
-        self.addToolBar(self._barra_das_pecas(grupo))
-        self.addToolBar(self._barra_das_copias(grupo))                     # MET.29e
-        self.addToolBarBreak()
-        self.addToolBar(self._barra_das_ligacoes(grupo))
-        self.addToolBarBreak()
-        self.addToolBar(self._barra_do_perfil())
+            self.acoes[tipo] = acao_da_fita(self, mc.CURTOS.get(tipo, tipo), mc.DESENHOS[tipo], f"{tipo}. {mc.COMO[tipo]}", lambda t=tipo: self.usar(t), grupo)
+        self._montar_3d(grupo)
+        self._acoes_das_pecas(grupo)
+        self._acoes_das_copias(grupo)                      # MET.29e
+        self._acoes_das_ligacoes(grupo)
+        self.fita = FitaVistaTrabalho(self.acoes)
+        self._campos_do_perfil()
+        self._botoes_do_canto()
+        self.setMenuWidget(self.fita)
 
         self.arvore = QTreeWidget(headerHidden=True, minimumWidth=210)
         self.arvore.itemClicked.connect(lambda item, _c: self._abrir_item(item))
@@ -197,17 +185,10 @@ class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, a
                               ("PgDown", lambda: self.ir_para_vizinha(-1))):
             QShortcut(QKeySequence(tecla), self, activated=funcao)
 
-    def _barra_das_pecas(self, grupo) -> QToolBar:
+    def _acoes_das_pecas(self, grupo) -> None:
         """MET.25: chapas, parafusos e a solda das peças em conjuntos."""
-        barra = QToolBar("Peças e soldas")
-        barra.setMovable(False)
-        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for nome, desenho in ((qd.CHAPA, "chapa_metalica"), (qd.CONTORNO, "chapa_contorno"), (qd.PARAFUSOS, "parafusos")):
-            acao = grupo.addAction(QAction(icone(desenho), pn.TITULOS[nome], self, checkable=True, toolTip=pn.COMO[nome]))
-            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
-            barra.addAction(acao)
-            self.acoes[nome] = acao
-        barra.addSeparator()
+            self.acoes[nome] = acao_da_fita(self, pn.TITULOS[nome], desenho, pn.COMO[nome], lambda n=nome: self.usar(n), grupo)
         for nome, texto, desenho, dica, funcao in (
                 ("soldar", "Soldar", "soldar_pecas", "Une as peças escolhidas num conjunto de fábrica, numa peça composta ou com solda de obra.", self.soldar_escolhidas),
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
@@ -219,29 +200,14 @@ class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, a
                 ("listas", "Listas e lotes", "listas_aco", "Busca por propriedade, peso e centro de gravidade, lote e fase, e a lista de material em planilha.",
                  self.abrir_listas_do_aco),            # AS.8
                 ("conferir", "Conferir modelo", "conferir_modelo_aco", "Procura choques, peças repetidas ou soltas e parafusos que não se montam.",
-                 self.abrir_conferencia)):
-            acao = QAction(icone(desenho), texto, self, toolTip=dica)
-            acao.triggered.connect(lambda _=False, f=funcao: f())
-            barra.addAction(acao)
-            self.acoes[nome] = acao
-        barra.addSeparator()
-        for nome, texto, desenho, dica, funcao in (            # MET.26
+                 self.abrir_conferencia),
+                # MET.26
                 ("selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",
                  "Marca em vermelho todas as peças soldadas à escolhida, com os parafusos delas.", self.selecionar_conjunto),
                 ("isolar_conjunto", "Isolar", "isolar", "Deixa só o conjunto da peça escolhida à vista.", self.isolar_conjunto),
                 ("ocultar_conjunto", "Ocultar", "sel_ocultar", "Oculta o conjunto da peça escolhida.", self.ocultar_conjunto),
                 ("reexibir_pecas", "Reexibir", "mostrar_tudo", "Traz de volta as peças ocultas ou isoladas.", self.reexibir_pecas)):
-            acao = QAction(icone(desenho), texto, self, toolTip=dica)
-            acao.triggered.connect(lambda _=False, f=funcao: f())
-            barra.addAction(acao)
-            self.acoes[nome] = acao
-        barra.addSeparator()
-        self.acao_rotulos = QAction(icone("tag"), "Rótulos dos perfis", self, checkable=True, checked=True,
-                                    toolTip="Mostra ou oculta o nome e o perfil ao lado das peças. As propriedades da peça clicada aparecem no "
-                                            "painel à direita.")            # MET.27
-        self.acao_rotulos.toggled.connect(self._mostrar_rotulos)
-        barra.addAction(self.acao_rotulos)
-        return barra
+            self.acoes[nome] = acao_da_fita(self, texto, desenho, dica, funcao)
 
     def _mostrar_rotulos(self, ligado: bool) -> None:
         for quadro in (self.quadro_plano, self.quadro_3d):
@@ -249,9 +215,8 @@ class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, a
             quadro.update()
         self.rotulosMudaram.emit(ligado)
 
-    def _barra_do_perfil(self) -> QToolBar:
-        barra = QToolBar("Perfil")
-        barra.setMovable(False)
+    def _campos_do_perfil(self) -> None:
+        """A série, o perfil e os extremos das próximas peças, ao lado de «Lançar perfil»."""
         padrao = ba.PADRAO["modelagem.viga"]
         self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], ba.familia_de(padrao)),
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(ba.familia_de(padrao), padrao)], padrao),
@@ -267,30 +232,40 @@ class JanelaVistaTrabalho(bi.ModoBiblioteca, enr.ModoEnrijecer, lgr.ModoLigar, a
         self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
                                            "diagonais de um X com o mesmo perfil; a função passa a Contraventamento.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
-        for chave, texto in (("familia", "Série"), ("perfil", "Perfil"), ("modo", "Criar"), ("funcao", "Função"), ("extremos", "Extremos"),
-                             ("angulo", "Giro")):
-            rotulo = QLabel(f"  {texto} ")
-            barra.addWidget(rotulo)
-            barra.addWidget(self.campos[chave])
-            if chave == "perfil":                            # AS.4b: a série sem tabela
-                botao = QToolButton(text="Medidas…", toolTip="Alturas no início e no fim, mesa e espessuras do I de altura variável")
-                botao.clicked.connect(self.editar_medidas)
-                self.acao_medidas = barra.addWidget(botao)
+        self.acao_medidas = QToolButton(text="Medidas…", toolTip="Alturas no início e no fim, mesa e espessuras do I de altura variável")      # AS.4b
+        self.acao_medidas.clicked.connect(self.editar_medidas)
         self.campos["perfil"].escolhaAlterada.connect(self._mostrar_medidas)
         self._mostrar_medidas()
         self.botao_aplicar = QToolButton(text="Aplicar aos escolhidos", enabled=False,
                                          toolTip="Leva a série e o perfil acima aos elementos escolhidos; nas barras, também a "
                                                  "função, os extremos e o giro.")
         self.botao_aplicar.clicked.connect(self.aplicar_aos_escolhidos)
-        barra.addWidget(self.botao_aplicar)
-        barra.addSeparator()
-        for nome, texto, desenho, funcao in (("desfazer", "Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()),
-                                             ("refazer", "Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
-                                             ("enquadrar", "Enquadrar (F)", "enquadrar", lambda: self.quadro.enquadrar())):
-            botao = QToolButton(icon=icone(desenho), toolTip=texto)
-            botao.clicked.connect(funcao)
-            barra.addWidget(botao)
-        return barra
+        def juntos(*campos) -> QWidget:
+            caixa = QWidget()
+            linha = QHBoxLayout(caixa)
+            linha.setContentsMargins(0, 0, 0, 0)
+            for campo in campos:
+                linha.addWidget(campo)
+            return caixa
+        c = self.campos
+        self.fita.por_campos("Lançar", "Perfil das próximas peças", ((("Série", c["familia"]), ("Função", c["funcao"])),
+                                                                     (("Perfil", juntos(c["perfil"], self.acao_medidas)), ("Extremos", c["extremos"])),
+                                                                     (("Criar", c["modo"]), ("Giro", juntos(c["angulo"], self.botao_aplicar)))))
+
+    def _botoes_do_canto(self) -> None:
+        self.acao_rotulos = QAction(icone("tag"), "Rótulos", self, checkable=True, checked=True,
+                                    toolTip="Mostra ou oculta o nome e o perfil ao lado das peças. As propriedades da peça clicada aparecem no "
+                                            "painel à direita.")            # MET.27
+        self.acao_rotulos.toggled.connect(self._mostrar_rotulos)
+        rotulos = QToolButton()
+        rotulos.setDefaultAction(self.acao_rotulos)
+        rotulos.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        botoes = [rotulos]
+        for texto, desenho, funcao in (("Desfazer (Ctrl+Z)", "desfazer", lambda: self.desfazer()), ("Refazer (Ctrl+Y)", "refazer", lambda: self.refazer()),
+                                       ("Enquadrar (F)", "enquadrar", lambda: self.quadro.enquadrar())):
+            botoes.append(QToolButton(icon=icone(desenho), toolTip=texto))
+            botoes[-1].clicked.connect(funcao)
+        self.fita.por_no_canto(botoes)
 
     def _mostrar_medidas(self, _valor=None) -> None:
         com_medidas = self.campos["familia"].valor() in ba.COM_MEDIDAS

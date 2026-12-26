@@ -10,8 +10,8 @@ import math
 from dataclasses import replace
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QAction, QColor, QPainter, QPolygonF
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSpinBox, QToolBar, QWidget
+from PySide6.QtGui import QColor, QPainter, QPolygonF
+from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSpinBox, QWidget
 
 from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import importar_ligacoes as il
@@ -27,6 +27,7 @@ from estructo_ui.vista_trabalho import alcas as al
 from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho.fita import acao_da_fita
 
 # na barra, para caberem todos em 1.700 px; a dica traz o nome inteiro
 CURTOS = {lgm.SIMPLES: "Chapa simples", lgm.CANTONEIRAS: "Cantoneiras", lgm.VIGA_SOLDADA: "Soldada", lgm.ASSENTO: "Assento", lgm.SOBRE: "Sobre o apoio", lgm.JOELHO: "Joelho", lgm.TALAS: "Talas",
@@ -291,43 +292,23 @@ def _linhas(c) -> list[tuple]:
 class ModoLigacoes:
     """A parte da janela da vista de trabalho que cria e muda as ligações, no plano e no 3D."""
 
-    def _barra_das_ligacoes(self, grupo) -> QToolBar:
-        barra = QToolBar("Ligações")
-        barra.setMovable(False)
-        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        acao = grupo.addAction(QAction(icone("ligar_pecas"), lgr.TEXTO, self, checkable=True, toolTip=lgr.DICA))      # MET.36
-        acao.triggered.connect(lambda _=False: self.usar(lgr.LIGAR))
-        barra.addAction(acao)
-        barra.addSeparator()
-        self.acoes[lgr.LIGAR] = acao
+    def _acoes_das_ligacoes(self, grupo) -> None:
+        self.acoes[lgr.LIGAR] = acao_da_fita(self, lgr.TEXTO, "ligar_pecas", lgr.DICA, lambda: self.usar(lgr.LIGAR), grupo)      # MET.36
         for tipo in lgm.TIPOS:
-            acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
-            acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
-            barra.addAction(acao)
-            self.acoes[tipo] = acao
-        barra.addSeparator()
-        for nome, texto, desenho, dica, funcao in (            # MET.29
+            self.acoes[tipo] = acao_da_fita(self, CURTOS.get(tipo, tipo), DESENHOS[tipo], f"{tipo}. {COMO[tipo]}", lambda t=tipo: self.usar(t), grupo)
+        for nome, texto, desenho, dica, funcao in (
+                ("biblioteca", "Ligações por categoria", "ligacoes_categoria", "As figuras de todas as ligações, no painel à esquerda.", self.abrir_biblioteca),      # MET.38
+                # MET.29
                 ("ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto", "Os nós, os grupos sugeridos pelos esforços e o dimensionamento.",
                  lambda: self.ligacoes_do_projeto.abrir_lista()),
                 ("importar_ligacoes", "Importar ligações", "importar_ligacoes", "Traz para o 3D as ligações dimensionadas que atendem.",
                  self.importar_ligacoes)):
-            acao = QAction(icone(desenho), texto, self, toolTip=dica)
-            acao.triggered.connect(lambda _=False, f=funcao: f())
-            barra.addAction(acao)
-            self.acoes[nome] = acao
-        return barra
+            self.acoes[nome] = acao_da_fita(self, texto, desenho, dica, funcao)
 
-    def _barra_das_copias(self, grupo) -> QToolBar:
-        """MET.29e, na linha das peças, que tem lugar."""
-        barra = QToolBar("Copiar ligações")
-        barra.setMovable(False)
-        barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+    def _acoes_das_copias(self, grupo) -> None:
+        """MET.29e."""
         for nome, (texto, dica) in COPIAS.items():
-            acao = grupo.addAction(QAction(icone(nome), texto, self, checkable=True, toolTip=dica))
-            acao.triggered.connect(lambda _=False, n=nome: self.copiar_ligacao(n == COPIAR_VARIAS))
-            barra.addAction(acao)
-            self.acoes[nome] = acao
-        return barra
+            self.acoes[nome] = acao_da_fita(self, texto, nome, dica, lambda n=nome: self.copiar_ligacao(n == COPIAR_VARIAS), grupo)
 
     def importar_ligacoes(self) -> bool:
         feito = self.ligacoes_do_projeto.importar()

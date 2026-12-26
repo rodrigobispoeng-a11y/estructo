@@ -8,7 +8,6 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
                                QWidget)
 
@@ -24,6 +23,7 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho.fita import acao_da_fita
 from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
 
 EM_3D = "3d"                                    # o que o item «Estrutura 3D» da árvore guarda
@@ -264,8 +264,8 @@ class PainelNos(QFrame):
 class Modo3D:
     """A parte 3D da janela. Usa dela: edificio, projeto, executor, campos, selecao, quadro_plano, vista e os avisos."""
 
-    def _montar_3d(self, barra, grupo, antes) -> None:
-        """As ferramentas, o quadro e o painel. `antes`: a ação da barra antes da qual entram as do 3D."""
+    def _montar_3d(self, grupo) -> None:
+        """As ferramentas, o quadro e o painel."""
         self.em_3d = False
         self.quadro_3d = Quadro3D()
         self.quadro_3d.pontosMarcados.connect(self._pontos_marcados_3d)
@@ -276,11 +276,8 @@ class Modo3D:
         self.quadro_3d.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
         self.quadro_3d.rotulo_do_traco = self._rotulo_do_traco
         for nome, texto, desenho in ((NO, "Nó", "no_metalico"), (MOVER, "Mover nó", "mover")):
-            acao = grupo.addAction(QAction(icone(desenho), texto, self, checkable=True, toolTip=INSTRUCAO[nome]))
-            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
-            barra.insertAction(antes, acao)
-            acao.setVisible(False)
-            self.acoes[nome] = acao
+            self.acoes[nome] = acao_da_fita(self, texto, desenho, INSTRUCAO[nome], lambda n=nome: self.usar(n), grupo)
+            self.acoes[nome].setVisible(False)
         self.painel_nos = PainelNos()
         self.painel_nos.aplicarNo.connect(self.aplicar_no)
         self.painel_nos.mover.connect(lambda destino: self.mover_no(self.painel_nos.pontos[0], destino))

@@ -204,8 +204,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Cholesky em frentes, os dois lados do colapso ao mesmo tempo)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
-- [ ] AS.1c Conferir o modelo de aço: parafusos lidos de IFC; furo da laje em volta do pilar de aço, para poder comparar os dois;
-  a pergunta da emissão dizer quais peças ficaram fora da conferência
+- [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão
+- [x] AS.1d Furo da laje em volta do pilar de aço: não se abre, a laje fica encostada no perfil (D-3484, decisão de 26/12/2026)
+- [ ] AS.1e Conferir o modelo de aço: chumbadores lidos de IFC e parafuso do modelo que prende chapa lida de um arquivo
 - [x] MET.20q Barras emendadas em linha: flexão e flecha pela linha inteira (D-3508)
 - [x] MET.20s Flecha da barra que passa por cima dos pilares, vão a vão, com o balanço dos dois lados (D-3731)
 - [x] MET.20t Flecha entre os apoios certos: peças soltas no meio do vão, barra por cima de outras vigas e linha que troca de função (D-3731)

@@ -22,6 +22,7 @@ from estructo.geometria.solidos import COMPRIMENTO_ESTACA_VISTA
 from estructo.modelo import comandos as cmd
 from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
+from estructo.modelo.barras_metalicas import transpasses_na_nova_posicao
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
 from estructo.modelo.elementos import sincronizar_perfil
 from estructo.tekla.casar import _Lugar, no_mesmo_lugar
@@ -479,6 +480,7 @@ class _Plano:
         elif campo == "dfs":
             x.dfs, x.dfs_fim = valor
         elif campo == "pontas":
+            x.transpasses = transpasses_na_nova_posicao(x, *valor)          # MET.9i
             x.inicio, x.fim = valor
         elif campo == "contorno":
             x.contorno = valor[0]

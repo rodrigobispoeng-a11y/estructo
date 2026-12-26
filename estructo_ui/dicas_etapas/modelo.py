@@ -35,6 +35,8 @@ DICAS = {
     "metalica.exportar_cnc": "Grava os arquivos das máquinas da fábrica, uma peça por arquivo: NC no padrão DSTV dos perfis e das chapas e DXF das "
                              "chapas para o corte. Grava também a lista de peças para o programa de produção (.xsr).",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
+    "metalica.abertura": "Abre a parede fechada para uma porta, portão ou janela: corta as longarinas, põe verga, peitoril e ombreiras e leva a elas o "
+                         "vento da folha. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
     "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,

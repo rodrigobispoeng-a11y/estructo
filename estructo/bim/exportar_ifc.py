@@ -610,7 +610,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
         lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica") else None
-        return getattr(lance, "perfil", "")
+        return p.tipo == "Barra metálica" and getattr(p, "perfil", "") or getattr(lance, "perfil", "")      # MET.9k: na terça, o do vão
 
     solidos = [p for p in cena.exibidos.values()
                if (pavimentos is None or p.pavimento_id in set(pavimentos))

@@ -186,12 +186,13 @@ def vinculos_da_malha(vinculos, k: np.ndarray) -> list:
     return saida
 
 
-def aplicar(gerador, modelo: int, pilares: dict, por_pilar: dict) -> None:
-    """Troca a base dos critérios pela rigidez da sapata em malha nos vínculos dos pilares dela. `por_pilar`: {pilar: índices dos vínculos}."""
+def aplicar(gerador, modelo: int, pilares: dict, por_pilar: dict, metalicos: dict | None = None) -> None:
+    """Troca a base dos critérios pela rigidez da sapata em malha nos vínculos dos pilares dela. `por_pilar`: {pilar: índices dos vínculos};
+    `metalicos`: o de `molas_blocos.aplicar`."""
     if modelo != mbl.DISCRETIZADA:
         return
     for pav in gerador.ed.pavimentos:
-        for s in sorted(getattr(pav, "sapatas", ()) or (), key=lambda x: (x.nome, x.id)):
+        for s in mbl.da_vez(gerador, getattr(pav, "sapatas", ()), metalicos):
             membros = [pilares[i] for i in s.pilares if i in pilares]
             if not membros:
                 continue
@@ -219,11 +220,12 @@ def texto(nome: str, d: DadosSapata, m: sapata_malha.Malha) -> str:
 
 def discretizadas(edificio, snapshot) -> list[tuple[tuple[int, ...], object, object]]:
     """[(índices dos vínculos dos pilares, na ordem da sapata, pavimento, sapata)] das que estão com as molas do solo em `snapshot`."""
-    do_pilar = {o.elemento_id: i for i, v in enumerate(snapshot.vinculos) if v.acopladas for o in v.origem if o.motivo == "base_pilar"}
-    saida = []
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
+    do_pilar = {o.elemento_id: i for i, v in enumerate(snapshot.vinculos) if v.acopladas for o in v.origem if o.motivo in ("base_pilar", ct.BASE_TRELICADO)}
+    pilares, saida = {p.id for p in pilares_da_fundacao(edificio)} if do_pilar else set(), []
     for pav in edificio.pavimentos:
         for s in getattr(pav, "sapatas", ()) or ():
-            existem = [i for i in s.pilares if any(p.id == i for p in edificio.pilares)]
+            existem = [i for i in s.pilares if i in pilares]
             if existem and all(i in do_pilar for i in existem):
                 saida.append((tuple(do_pilar[i] for i in existem), pav, s))
     return saida

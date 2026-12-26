@@ -2125,7 +2125,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     barras = {}
     for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
         antigo, b.id = b.id, _novo_id()
-        barras[antigo] = b.id
+        mapa[antigo] = barras[antigo] = b.id             # a fundação sob a barra «Pilar» aponta para ela (D-3430)
     for x in getattr(edificio, "nos_metalicos", ()):     # MET.20g
         x.id = _novo_id()
     for x in getattr(edificio, "vistas_trabalho", ()):

@@ -40,7 +40,7 @@ def arred(v: float) -> float:
     return 0.0 if r == 0 else r
 
 
-BASE_TRELICADO = "base_trelicado"               # motivo da 2ª origem do apoio do banzo: o pilar treliçado metálico (D-3146)
+BASE_TRELICADO = "base_trelicado"               # motivo da 2ª origem do apoio do banzo: o pilar metálico da fundação (D-3146, D-3430)
 
 
 @dataclass(frozen=True)

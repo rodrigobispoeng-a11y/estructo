@@ -29,6 +29,7 @@ ACOES = (
     ("modelo.grupos", lambda j: j.grupos.abrir_caixa()),  # MET.22g
     ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
+    ("metalica.abertura", lambda j: j.abrir_macro_metalica("Porta ou janela")),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
     ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
     ("metalica.desagrupar", "desagrupar_perfis"),

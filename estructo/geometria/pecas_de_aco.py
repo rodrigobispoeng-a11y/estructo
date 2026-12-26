@@ -132,9 +132,9 @@ def prismas(edificio, ids=None, perto=None, inteiras: bool = False) -> list[Pris
     for b in edificio.barras_metalicas:
         if quer(b.id) and b.perfil in cat and b.comprimento > 1e-6 and na_planta((b.inicio, b.fim), 0.5):
             for t in trechos_da_barra(b, ligadas.get(b.id)):
-                R = np.column_stack(bm.eixos_locais(t.a, t.b, b.angulo))
+                R, nome = np.column_stack(bm.eixos_locais(t.a, t.b, b.angulo)), t.perfil or b.perfil
                 n0, n1 = (tuple(x.tolist()) if abs(x[0]) < 0.99999 else None for x in (np.array(t.na) @ R, np.array(t.nb) @ R))
-                saida.append(PrismaDeAco(b.id, np.array(t.a, float), R, secao(b.perfil)[0], 0.0, math.dist(t.a, t.b), secao(b.perfil)[1], b.perfil,
+                saida.append(PrismaDeAco(b.id, np.array(t.a, float), R, secao(nome)[0], 0.0, math.dist(t.a, t.b), secao(nome)[1], nome,
                                          n0, n1))
     saida += [da_chapa(c) for c in edificio.chapas_metalicas if quer(c.id)]
     if perto is not None:

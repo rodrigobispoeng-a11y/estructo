@@ -811,6 +811,9 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
             soltas[b.origem[0].elemento_id].append(b)
     for barra in sorted(edificio.barras_metalicas, key=ordem_estavel):
         totais = {(barra.id, caso): v for caso, v in barras_soltas.cargas(barra).items()}
+        if barra.transpasses:                                                                    # D-3320
+            peso = {k: totais.pop(k) for k in [(barra.id, "PP")]}
+            cargas += _distribuir(geo, barra, 1, barras_soltas.partes_do_peso(barra, soltas[barra.id]), peso, barra.nome, diag)
         cargas += _distribuir(geo, barra, 1, _partes_por_intervalo(soltas[barra.id]), totais, barra.nome, diag)
     superficie = _peso_dos_muros(edificio, snap, gama, diag) + _cargas_do_aterro(projeto, edificio, snap, diag)
     escada, momentos = _cargas_das_vigas_de_escada(edificio, snap, gama, diag)

@@ -641,7 +641,7 @@ class ProcessamentoMixin:
             mensagem = ra.mensagem(r.metalicas)
             self.lista_processamento.addItem(mensagem)
             mensagens.append(mensagem)
-            if (r.metalicas.reprovados or r.metalicas.sem_verificacao) and estado == "ok":
+            if (r.metalicas.reprovados or r.metalicas.sem_verificacao or r.metalicas.suportes_a_ver) and estado == "ok":
                 estado = "aviso"
         elif av.PERFIS_DE_ACO in self.central.por_origem:
             self.central.registrar(av.PERFIS_DE_ACO, [])

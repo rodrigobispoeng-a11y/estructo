@@ -249,55 +249,169 @@ def apagar_nos(edificio, pontos):
     ids = list(dict.fromkeys([*(n.guardado.id for n in vistos if n.guardado is not None), *(i for n in vistos for i in n.pecas)]))
     if not ids:
         raise cm.ComandoRecusado("escolha o nó a apagar")
-    return cm.apagar(edificio, ids)
+    return cm.apagar(edificio, ids, propagar=True)             # a fundação sob a barra fica, sem ela
 
 
 def mover_no(edificio, ponto, destino):
-    """O nó muda de lugar e as pontas ligadas a ele vão junto. O pilar é vertical e do pavimento: anda inteiro, com as pontas que chegam ao longo
-    dele, e só em planta. A viga também só anda em planta."""
-    from estructo.modelo import comandos as cm
-    ponto, destino = (tuple(float(c) for c in p) for p in (ponto, destino))
-    d = [b - a for a, b in zip(ponto, destino)]
-    if math.dist(ponto, destino) < 1e-6:
-        raise cm.ComandoRecusado("o nó já está nesse ponto")
-    depois = copy.deepcopy(edificio)
-    from estructo.aplicacoes.vista_de_trabalho import pecas
-    trechos = pecas(edificio)
-    colunas = {x.id for x in trechos if x.tipo == "Pilar" and distancia(ponto, x.a, x.b) <= MESMO_NO}
-    eixos = [(x.a, x.b) for x in trechos if x.id in colunas]
+    """O nó muda de lugar e as pontas ligadas a ele vão junto (`mover_nos`)."""
+    return mover_nos(edificio, [(ponto, destino)])
 
-    def vai(p) -> bool:
-        return math.dist(p, ponto) <= MESMO_NO or any(distancia(p, a, b) <= MESMO_NO for a, b in eixos)
+
+def mover_nos(edificio, pares):
+    """Os nós de `pares` (ponto, destino) mudam de lugar ao mesmo tempo e as pontas ligadas vão junto. O pilar é vertical e do pavimento: anda
+    inteiro, com as pontas que chegam ao longo dele, e só em planta. A viga também só anda em planta. A fundação de uma barra só acompanha o pé
+    dela (D-3430)."""
+    from estructo.aplicacoes.vista_de_trabalho import pecas
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import conjuntos_metalicos as cjm
+    pares = [tuple(tuple(float(c) for c in p) for p in par) for par in pares]
+    pares = [(a, b) for a, b in pares if math.dist(a, b) >= 1e-6]
+    if not pares:
+        raise cm.ComandoRecusado("o nó já está nesse ponto")
+    depois, trechos = copy.deepcopy(edificio), pecas(edificio)
+    grade, passos = _Grade(), []
+    for a, b in pares:
+        if grade.por(a) == len(passos):
+            passos.append(tuple(y - x for x, y in zip(a, b)))
+    colunas: dict[str, tuple] = {}                         # id do pilar → o passo dele
+    eixos = [x for x in trechos if x.tipo == "Pilar"]
+    for a, d in zip(grade.pontos, passos):
+        for x in eixos:
+            if distancia(a, x.a, x.b) <= MESMO_NO and math.dist(colunas.setdefault(x.id, d), d) > 1e-6:
+                raise cm.ComandoRecusado(f"o pilar {x.nome} é vertical: os dois nós dele têm de andar juntos")
+    eixos = [(x.a, x.b, colunas[x.id]) for x in eixos if x.id in colunas]
+
+    def passo(p):
+        k = grade.achar(p)
+        return passos[k] if k is not None else next((d for a, b, d in eixos if distancia(p, a, b) <= MESMO_NO), None)
 
     def novo(p):
-        return tuple(a + b + 0.0 for a, b in zip(p, d))
-    vigas = {}                                             # id → os vértices do eixo que andam
+        d = passo(p)
+        return p if d is None else tuple(a + b + 0.0 for a, b in zip(p, d))
+    vigas: dict[str, dict] = {}                            # id → os vértices do eixo que andam, com o passo
     for x in trechos:
         if x.tipo == "Viga":
-            vigas.setdefault(x.id, set()).update(p[:2] for p in (x.a, x.b) if vai(p))
-    vigas = {i: ps for i, ps in vigas.items() if ps}
-    if abs(d[2]) > 1e-6 and (colunas or vigas):
+            for p in (x.a, x.b):
+                if (d := passo(p)) is not None:
+                    vigas.setdefault(x.id, {})[p[:2]] = d
+    if any(abs(d[2]) > 1e-6 for d in (*colunas.values(), *(d for ps in vigas.values() for d in ps.values()))):
         raise cm.ComandoRecusado("a cota do pilar e da viga é a do pavimento: mude-a em Dados do edifício, ou lance a peça como barra")
-    if colunas:
-        for f in (f for pav in edificio.pavimentos for f in (*pav.sapatas, *pav.blocos, *pav.tubuloes) if colunas & set(f.pilares)):
-            raise cm.ComandoRecusado(f"o pilar tem a fundação {f.nome}: mova-o na planta, com ela")
+    for f in (f for pav in edificio.pavimentos for f in (*pav.sapatas, *pav.blocos, *pav.tubuloes) if set(colunas) & set(f.pilares)):
+        raise cm.ComandoRecusado(f"o pilar tem a fundação {f.nome}: mova-o na planta, com ela")
+    pes = {q.id: d for q in cjm.prumos_da_fundacao(edificio) if (d := passo(q.pe)) is not None}
+    for f in (f for pav in depois.pavimentos for f in (*pav.sapatas, *pav.blocos, *pav.tubuloes) if set(pes) & set(f.pilares)):
+        d = pes[next(i for i in f.pilares if i in pes)]
+        if any(i not in pes or math.dist(pes[i], d) > 1e-6 for i in f.pilares):
+            raise cm.ComandoRecusado(f"a fundação {f.nome} também é de outro pilar: mova-a na planta")
+        if abs(d[2]) > 1e-6:
+            raise cm.ComandoRecusado(f"a fundação {f.nome} está no nível mais baixo: solte-a antes de mudar a cota do pé")
+        cm._transladar(f, d[0], d[1])  # noqa: SLF001
     for b in depois.barras_metalicas:
-        b.inicio, b.fim = (novo(p) if vai(p) else p for p in (b.inicio, b.fim))
+        pontas = [novo(b.inicio), novo(b.fim)]
+        b.transpasses = bm.transpasses_na_nova_posicao(b, *pontas)
+        b.inicio, b.fim = pontas
         if b.comprimento < bm.COMPRIMENTO_MINIMO:
             raise cm.ComandoRecusado(f"a barra {b.nome} ficaria sem comprimento")
     for n in depois.nos_metalicos:
-        n.ponto = novo(n.ponto) if vai(n.ponto) else n.ponto
+        n.ponto = novo(n.ponto)
     for p in depois.pilares:
         if p.id in colunas:
-            p.x, p.y = p.x + d[0], p.y + d[1]
+            p.x, p.y = p.x + colunas[p.id][0], p.y + colunas[p.id][1]
     for v in (v for pav in depois.pavimentos for v in pav.vigas if v.id in vigas):
-        v.pontos = [(q[0] + d[0], q[1] + d[1]) if any(math.dist(q, e) <= v.b / 2 + MESMO_NO for e in vigas[v.id]) else q for q in v.pontos]
-    if (outro := no_em(depois, destino)) is not None and sum(math.dist(n.ponto, destino) <= MESMO_NO for n in depois.nos_metalicos) > 1:
-        raise cm.ComandoRecusado(f"o nó {outro.nome} já está nesse ponto e os dois têm vínculo ou carga")
-    dif = cm.diferenca_entre(edificio, depois, "Mover o nó")
-    if dif.sem_mudanca:
+        v.pontos = [next(((q[0] + d[0], q[1] + d[1]) for e, d in vigas[v.id].items() if math.dist(q, e) <= v.b / 2 + MESMO_NO), q) for q in v.pontos]
+    juntos = _Grade()
+    ocupados: dict[int, str] = {}
+    for n in depois.nos_metalicos:
+        outro = ocupados.setdefault(juntos.por(n.ponto), n.nome)
+        if outro != n.nome:
+            raise cm.ComandoRecusado(f"os nós {outro} e {n.nome} ficariam no mesmo ponto, e os dois têm vínculo ou carga")
+    dif = cm.diferenca_entre(edificio, depois, "Mover o nó" if len(pares) == 1 else f"Mover {len(pares)} nós")
+    if not (dif.criados or dif.alterados or dif.apagados):
         raise cm.ComandoRecusado("não há nó nesse ponto")
     return dif
+
+
+# --- a tabela de nós ------------------------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class LinhaDaTabela:
+    """Uma linha da tabela de nós depois de editada ou colada. `era`: onde o nó está no edifício; None no nó novo."""
+    ponto: Ponto3
+    vinculo: str = AUTOMATICO
+    nome: str = ""
+    era: Ponto3 | None = None
+
+
+def ler_colado(texto: str) -> list[list[str]]:
+    """As células de um bloco copiado de uma planilha ou de um texto: tabulação, ponto e vírgula ou espaços separam as colunas."""
+    linhas = [x.strip("\r") for x in texto.split("\n")]
+    sep = "\t" if "\t" in texto else ";" if ";" in texto else None
+    return [[c.strip() for c in x.split(sep)] for x in linhas if x.strip()]
+
+
+def numero(texto: str) -> float | None:
+    """A coordenada escrita com vírgula ou com ponto decimal; None no que não é número."""
+    t = texto.strip().replace(" ", "")
+    if "," in t:
+        t = t.replace(".", "").replace(",", ".") if t.rfind(",") > t.rfind(".") else t.replace(",", "")
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return v if math.isfinite(v) else None
+
+
+def da_tabela(edificio, linhas):
+    """(diferença, quantas linhas novas caíram em nó que já existe) da tabela: num comando só, move os nós que mudaram de lugar com as pontas
+    ligadas, cria os novos e troca os vínculos. As cargas dos nós ficam."""
+    from estructo.modelo import comandos as cm
+    linhas = list(linhas)
+    pares = [(x.era, x.ponto) for x in linhas if x.era is not None and math.dist(x.era, x.ponto) >= 1e-6]
+    depois = copy.deepcopy(edificio)
+    if pares:
+        cm.aplicar(depois, mover_nos(edificio, pares))
+    vistos, repetidos = nos(depois), 0
+    grade, por_indice = _Grade(), {}
+    for v in vistos:
+        por_indice[grade.por(v.ponto)] = v
+    usados = {n.nome for n in depois.nos_metalicos} | {x.nome for x in linhas if x.era is not None}          # os nomes que a tabela mostra
+    k = max((int(n[1:]) for n in usados if n[:1] == PREFIXO and n[1:].isdigit()), default=0)
+    for x in linhas:
+        i = grade.achar(x.ponto)
+        v = por_indice.get(i)
+        if v is None:                                      # novo
+            nome = x.nome.strip()
+            if not nome or nome in usados:
+                k += 1
+                while f"{PREFIXO}{k}" in usados:
+                    k += 1
+                nome = f"{PREFIXO}{k}"
+            usados.add(nome)
+            n = NoMetalico(nome, ponto=tuple(float(c) for c in x.ponto), vinculo=x.vinculo)
+            depois.nos_metalicos.append(n)
+            por_indice[grade.por(n.ponto)] = NoVisto(nome, n.ponto, (), n)
+            continue
+        if x.era is None:
+            repetidos += 1
+            if x.vinculo == AUTOMATICO:
+                continue
+        atual = v.guardado.vinculo if v.guardado is not None else AUTOMATICO
+        if x.vinculo == atual:
+            continue
+        if v.guardado is None:
+            n = NoMetalico(x.nome if x.era is not None and x.nome else v.nome, ponto=v.ponto, vinculo=x.vinculo)
+            depois.nos_metalicos.append(n)
+            por_indice[i] = replace(v, guardado=n)
+        else:
+            n = v.guardado
+            n.vinculo = x.vinculo
+            n.restricoes = n.restricoes if x.vinculo == OUTRO else (False,) * 6
+            if v.pecas and not n.conta_na_analise:
+                depois.nos_metalicos.remove(n)
+                por_indice[i] = replace(v, guardado=None)
+    dif = cm.diferenca_entre(edificio, depois, "Tabela de nós")
+    if not (dif.criados or dif.alterados or dif.apagados):
+        raise cm.ComandoRecusado("nada mudou na tabela" if not repetidos else "já há nó em todos os pontos colados")
+    return dif, repetidos
 
 
 def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), modo: str = "Automático"):
@@ -330,7 +444,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
         repetida = next((x for x in escolhidas if _chave(_mais(x.a, passo), _mais(x.b, passo)) in ja), None)
         if repetida is not None:
             raise cm.ComandoRecusado(f"já existe uma peça onde cairia a cópia de {repetida.nome}")
-        dif = cm.copiar(edificio, ids, passo[0], passo[1], nomear=_nomeador(depois, edificio, padroes))
+        dif = cm.copiar.__wrapped__(edificio, ids, passo[0], passo[1], nomear=_nomeador(depois, edificio, padroes))
         for e in dif.criados:
             if e.tipo == "BarraMetalica":
                 bm.transladar(e.objeto, 0.0, 0.0, passo[2])
@@ -351,7 +465,12 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
                     continue                                                  # já há peça entre os dois
                 for e in dif.criados:
                     _acrescentar(depois, e, cm)
-    return cm.diferenca_entre(edificio, depois, f"Copiar {len(tipos)} peça(s) {vezes} vez(es)")
+    return cjm_ajustar(edificio, cm.diferenca_entre(edificio, depois, f"Copiar {len(tipos)} peça(s) {vezes} vez(es)"))
+
+
+def cjm_ajustar(edificio, dif):
+    from estructo.modelo.conjuntos_metalicos import ajustar_paredes
+    return ajustar_paredes(edificio, dif)
 
 
 def cjm_inteiros(edificio, ids) -> list[str]:

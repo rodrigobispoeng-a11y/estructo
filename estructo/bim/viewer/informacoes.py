@@ -62,6 +62,13 @@ def _perfil(obj, tipo: str, pavimento_id: str) -> str:
     return str(getattr(obj, "perfil", "") or "") if tipo in ("Pilar", "Viga", "Barra metálica") else ""
 
 
+def _vaos_extremos(barra) -> str:
+    """MET.9k: o perfil do primeiro e do último vão da terça com transpasse, quando é outro."""
+    from estructo.modelo.barras_metalicas import pecas_da_linha
+    nome = pecas_da_linha(barra)[0][2]
+    return nome if nome != barra.perfil else ""
+
+
 def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
     """Frase curta do elemento, como o engenheiro diria ao cliente («Pilar retangular 20 × 40 cm»)."""
     if tipo == "Estaca":
@@ -77,7 +84,8 @@ def descricao(obj, tipo: str, pavimento_id: str, caixa) -> str:
     perfil = _perfil(obj, tipo, pavimento_id)
     if perfil:                                             # MET.20
         nome = getattr(obj, "funcao", "Barra") if tipo == "Barra metálica" else tipo
-        return f"{nome} em perfil {perfil}"
+        extremo = _vaos_extremos(obj) if tipo == "Barra metálica" else ""
+        return f"{nome} em perfil {perfil}" + (f", vãos extremos em {extremo}" if extremo else "")
     if tipo == "Pilar":
         lance = _lance(obj, pavimento_id)
         forma = str(getattr(obj, "forma", "") or "Retangular")

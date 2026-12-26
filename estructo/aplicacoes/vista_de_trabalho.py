@@ -396,7 +396,7 @@ def _numero(t: str) -> float:
 # --- lançamento -----------------------------------------------------------------------------------------------------
 def tipo_do_traco(edificio, a, b, modo: str = AUTOMATICO, perfil: str = "") -> str:
     """O que o traço de `a` a `b` cria: "Pilar" quando é de prumo entre dois pavimentos, "Viga" quando corre na cota de um
-    pavimento e "Barra" no resto e no perfil que só existe em barra (a dupla cantoneira)."""
+    pavimento e "Barra" no resto e no perfil que só existe em barra (a dupla cantoneira e os dois U)."""
     if modo != AUTOMATICO or ba.familia_de(perfil) in ba.SO_DE_BARRA:
         return "Barra"
     if math.dist(a[:2], b[:2]) <= TOL_PRUMO:

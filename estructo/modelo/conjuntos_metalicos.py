@@ -308,6 +308,8 @@ def _retos(pontos: list) -> list[tuple]:
 
 
 def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
+    from estructo.modelo.perfis_metalicos import DE_COSTAS
+    from estructo.modelo.perfis_metalicos import perfil as do_catalogo
     a, b = c.pontos
     vao = math.hypot(b[0] - a[0], b[1] - a[1])
     if vao < 0.5:
@@ -346,7 +348,9 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
         for k, (p, q) in enumerate(sorted(montantes.values()), 1):
             no_apoio = p[0] <= tr.TOL or p[0] >= vao - tr.TOL
             saida.por(f"{r}M{k}", ponto(p), ponto(q), v["montante_do_apoio" if no_apoio else "montante"], "Montante",
-                      (not (no_apoio and v["montante_apoio"] == ENGASTADO), True))
+                      (not (no_apoio and v["montante_apoio"] == ENGASTADO), True),
+                      ((1.0 if p[0] < vao / 2 else -1.0) * d[0], (1.0 if p[0] < vao / 2 else -1.0) * d[1], 0.0)
+                      if do_catalogo(v["montante_do_apoio" if no_apoio else "montante"]).forma in DE_COSTAS else None)          # as costas no plano da tesoura e os dois lados iguais
         for k, (p, q) in enumerate(sorted((t.nos[i], t.nos[j]) for papel, i, j in t.barras if papel == "Diagonal"), 1):
             saida.por(f"{r}D{k}", ponto(p), ponto(q), v["diagonal"], "Diagonal")
     return saida

@@ -25,7 +25,8 @@ LIMITE_PLASTICO = 0.05                      # deformação plástica equivalente
 LIMITE = "deformação plástica no limite"
 SEM_EQUILIBRIO = "sem equilíbrio para mais carga"
 TOL, ITERACOES, PASSOS, MENOR_PASSO = 1e-6, 16, 400, 1e-3
-# Achar quais pontos de contato fecham pode levar mais iterações, e dividir a carga não ajuda: segue quem já chegou perto do equilíbrio.
+# Achar quais pontos de contato fecham pode levar mais iterações, e dividir a carga não ajuda: segue quem já chegou perto do equilíbrio
+# e quem parte do zero, onde nada escoou ainda e a resposta só muda de escala com a carga.
 ITERACOES_PERTO, PERTO = 40, 0.02
 # Busca de cada passo: avaliações, sem montar a matriz, e a parcela de du·r com que ela se contenta.
 BUSCAS, FOLGA_BUSCA = 12, 0.5
@@ -128,15 +129,15 @@ class Sistema:
         x = None if self.lu is None else self.lu.solve(r)
         return x if x is not None and np.isfinite(x).all() else None
 
-    def equilibrar(self, u: np.ndarray, P: float) -> np.ndarray | None:
-        """Os deslocamentos em equilíbrio com P·f, partindo de `u`, ou None."""
+    def equilibrar(self, u: np.ndarray, P: float, do_zero: bool = False) -> np.ndarray | None:
+        """Os deslocamentos em equilíbrio com P·f, partindo de `u`, ou None. `do_zero`: nada foi aceito ainda."""
         alvo, il = P * self.f[self.il], self.il
         escala = np.linalg.norm(alvo)
         fi, K = self.avaliar(u)
         r = alvo - fi
         nr = np.linalg.norm(r)
         for volta in range(ITERACOES_PERTO):
-            if volta >= ITERACOES and nr > PERTO * escala:
+            if volta >= ITERACOES and nr > PERTO * escala and not do_zero:
                 return None
             if nr <= TOL * escala:
                 return u if all(getattr(p, "convergiu", True) for p in self.parcelas) else None      # o equilíbrio interno também vale
@@ -290,7 +291,7 @@ def calcular(m: Modelo, nome: str, acos: dict[str, pl.AcoPlastico], limite: floa
     menor = max(MENOR_PASSO * passo, precisao * ate)
     for _ in range(PASSOS):
         novo = min(P + passo, ate)
-        ut = sis.equilibrar(u + du * (novo - P), novo)
+        ut = sis.equilibrar(u + du * (novo - P), novo, P == 0.0)
         if ut is None:
             passo /= 4
             if passo < menor:

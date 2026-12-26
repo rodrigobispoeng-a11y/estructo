@@ -112,13 +112,46 @@ def test_viga_em_viga_com_recorte(posicao, cima):
     a, z = (0.0, Y, Z), (6.0, Y, Z)
     g = obra(("VX", a, z, "IV 300/600 × 200 × 8 × 12,5", posicao), ("VA", (0.0, Y - 3, Z), (0.0, Y + 3, Z), PILAR, posicao))
     x, = fazer(g, lgm.SIMPLES, g.VX, g.VA)
-    (_i, a0, a1, v0, v1), = x.recortes
+    (_i, a0, a1, v0, v1, raio), = x.recortes
+    assert 0 < raio <= 0.020
     assert v1 - v0 == pytest.approx(0.035) and (v0 > 0) is cima
     assert a1[0] == pytest.approx(0.325 / 2 + 0.010, abs=1e-6)
     m = next(m for m in fb.fabricacao(g.e).marcas if g.VX.id in m.elementos)
     alma = np.vstack(cs.faces_do_perfil(m.pecas[0]))
     no_recorte = alma[(alma[:, 0] < alma[:, 0].min() + 1.0)]
     assert np.ptp(no_recorte[:, 2]) == pytest.approx(300.0 + 50.0 * a0[0] - 35.0, abs=0.1)
+
+
+@pytest.mark.parametrize("posicao, cima", [("Abaixo", True), ("Acima", False)])
+def test_chapa_de_topo_em_viga_com_recorte(posicao, cima):
+    """MET.28f: a mesma obra. A face da alma do apoio está em x = 7 mm e a chapa, de 16 mm, encosta na viga em x = 23 mm, com 300 + 50·0,023 = 301,15 mm de altura.
+    Do lado recortado a chapa acaba na parte reta da alma do apoio, a 21,6 + 16 (raio) = 37,6 → 40 mm do topo; do outro passa 15 mm da mesa que se abre."""
+    a, z = (0.0, Y, Z), (6.0, Y, Z)
+    g = obra(("VX", a, z, "IV 300/600 × 200 × 8 × 12,5", posicao), ("VA", (0.0, Y - 3, Z), (0.0, Y + 3, Z), PILAR, posicao))
+    x, = fazer(g, lgm.TOPO, g.VX, g.VA, espessura=16.0, linhas=2, diametro='5/8"')
+    c, passa = cantos(chapa(g, x, "CH")), 0.30115 + 0.015
+    assert (c[:, 0].min(), c[:, 0].max()) == pytest.approx((0.007, 0.023), abs=1e-6)
+    assert (c[:, 2].min(), c[:, 2].max()) == pytest.approx((Z - passa, Z - 0.040) if cima else (Z + 0.040, Z + passa), abs=1e-6)
+    (_i, a0, _a1, v0, v1, raio), = x.recortes
+    assert 0 < raio <= 0.020
+    assert a0[0] == pytest.approx(0.023, abs=1e-6) and v1 - v0 == pytest.approx(0.035) and (v0 > 0) is cima
+
+
+@pytest.mark.parametrize("tipo, mais", [(lgm.CANTONEIRAS, {}), (lgm.SIMPLES, {"inclinada": True})])
+@pytest.mark.parametrize("posicao", POSICOES)
+def test_as_pecas_da_alma_seguem_a_altura_na_ligacao(tipo, mais, posicao):
+    """MET.28d e TK.5g na ponta alta da VX, em x = 7 mm: as peças ficam na parte reta da alma dali, a 12,5 + 5 mm das faces da viga (o filete da alma de 8 mm tem 5),
+    e todo parafuso da viga a atravessa."""
+    g = com_viga(posicao, giro="alma")
+    x, = fazer(g, tipo, g.VX, g.P, **mais)
+    c = cantos(chapa(g, x, "CL" if tipo == lgm.CANTONEIRAS else "CH"))
+    for q in c:
+        baixo, cima = faces(posicao, q[0])
+        assert baixo + 0.0175 - 1e-6 <= q[2] <= cima - 0.0175 + 1e-6
+    na_face = c[c[:, 0] < 0.0071]
+    assert na_face[:, 2].mean() == pytest.approx(sum(faces(posicao, 0.007)) / 2, abs=0.003)
+    grupo = next(p for p in g.e.parafusos_metalicos if p.id == x.criadas["PF"])
+    assert all(g.VX.id in p.ids and len(p.ids) >= 2 for p in pa.pegas(g.e, grupo))
 
 
 # --- as emendas -----------------------------------------------------------------------------------------------------------

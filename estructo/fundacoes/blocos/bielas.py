@@ -60,8 +60,8 @@ ACO = ("tirante", "superior", "arranque", "suspensao")     # barras de aço (EA 
 
 
 def alpha_v2(fck: float) -> float:
-    """NBR 6118:2023, 22.3.2 (com 17.4.2.2): αv2 = 1 − fck/250, fck em MPa."""
-    return 1.0 - fck / 250.0
+    """NBR 6118:2023, 22.3.2 (com 17.4.2.2): αv2 = 1 − fck/250, fck em MPa, o da classe (D-2434; TensLimP do BLOCO.LST)."""
+    return 1.0 - mt.fck_da_classe(fck) / 250.0
 
 
 def limites_nos(fck: float, gama_c: float = GAMA_C) -> dict:
@@ -461,7 +461,7 @@ def braco_tqs(bloco: Bloco, carga: Carregamento, d: float, coef_d: float = 0.0,
     def braco(x):
         return coef_d * (bloco.altura - bloco.embutimento - x / 2) if coef_d > 0 else d - x / 2
     fcd = bloco.fck / 1.4 * 1000.0                                       # kPa
-    lim = 0.85 * (1.0 - bloco.fck / 250.0) * fcd
+    lim = 0.85 * alpha_v2(bloco.fck) * fcd
     x_max = 0.5 * bloco.altura
     lado_x = lado_y = math.inf
     if largura_no > 0:

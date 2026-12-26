@@ -33,7 +33,7 @@ PERTO_DA_BASE = 0.05       # m: o pé do pilar treliçado a até isto do nível 
 MINIMA = 0.05                                 # m: altura em que os dois banzos já se encontraram
 
 DUAS_AGUAS, UMA_AGUA, PARALELOS, ARCO = "Duas águas", "Uma água", "Banzos paralelos", "Arco"
-ARCO_CURVO = "Arco de banzo curvo"           # AS.4m: os nós são os do arco, com o banzo calandrado no lugar das barras retas entre eles
+ARCO_CURVO = "Arco de banzo curvo"           # AS.4o: os nós são os do arco, com o banzo calandrado no lugar das barras retas entre eles
 CONTORNOS = {DUAS_AGUAS: tr.DUAS_AGUAS, UMA_AGUA: tr.UMA_AGUA, PARALELOS: tr.PARALELOS, ARCO: tr.ARCO, ARCO_CURVO: tr.ARCO}
 EM_ARCO = (ARCO, ARCO_CURVO)
 _BANZO_RETO = (("contorno", tuple(c for c in CONTORNOS if c != ARCO_CURVO)),)
@@ -84,7 +84,7 @@ class Parametro:
     perfil: bool = False
     se: tuple[tuple[str, tuple], ...] = ()    # só vale com estes valores nos outros
     ajuda: str = ""
-    curvo: bool = False                       # AS.4m: só perfis que se curvam e se verificam curvos
+    curvo: bool = False                       # AS.4o: só perfis que se curvam e se verificam curvos
     automatico: bool = False                  # MET.28: vazio (None; zero nos inteiros) deixa a macro escolher
 
     @property

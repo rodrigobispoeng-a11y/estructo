@@ -1241,13 +1241,17 @@ def _flecha(p: _Peca, w: dict, raras, x, limite: float, pior: _Pior, fator: floa
             L = vao * (2.0 if p.livre else 1.0)                                   # Tabela B.1, nota a
             reta = total[-1] if p.livre == "i" else total[0] if p.livre == "j" else total[0] + (total[-1] - total[0]) * na_corda / vao
             casos.append((np.arange(len(x)), reta, L))
-            # D-3736: entre os pilares e entre as pontas do treliçado, que são coisas diferentes na treliça em balanço, e o beiral além deles
-            for onde in dict.fromkeys((p.apoios, p.da_trelica)) if p.tipo in BANZOS else ():
+            # D-3736: vão a vão entre os pilares, entre as pontas do treliçado e entre todos eles, e o balanço além do último; vale a pior
+            nos_pilares = (*((0.0,) if "i" not in p.sem_pilar else ()), *p.apoios, *((p.L,) if "j" not in p.sem_pilar else ())) if p.apoios else ()
+            for onde in dict.fromkeys((nos_pilares, p.da_trelica, tuple(sorted({*nos_pilares, *p.da_trelica})))) if p.tipo in BANZOS else ():
                 if not onde:
                     continue
                 cs, ws = np.interp(onde, x, na_corda), np.interp(onde, x, total)
-                casos.append((np.arange(len(x)), np.interp(na_corda, cs, ws), float(cs[-1] - cs[0])) if len(cs) > 1 else casos[0])
-                for fora, k, balanco in ((na_corda < cs[0], 0, cs[0]), (na_corda > cs[-1], -1, vao - cs[-1])):
+                for a, b, wa, wb in zip(cs, cs[1:], ws, ws[1:]):
+                    dentro = np.flatnonzero((na_corda > a - 1e-6) & (na_corda < b + 1e-6))
+                    if b - a > 1e-6 and len(dentro):
+                        casos.append((dentro, wa + (wb - wa) * (na_corda[dentro] - a) / (b - a), float(b - a)))
+                for fora, k, balanco in ((na_corda < cs[0] - 1e-6, 0, cs[0]), (na_corda > cs[-1] + 1e-6, -1, vao - cs[-1])):
                     if fora.any():
                         casos.append((np.flatnonzero(fora), ws[k], 2.0 * balanco))
         extras, da_linha = np.split(extras, [sum(1 + (v.fim is not None) for v in p.vaos)])

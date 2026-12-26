@@ -330,7 +330,7 @@ class Trelica:
     cortadas: dict[str, list[Conjunto]] = field(default_factory=dict)      # MET.28c: id da barra que as ligações cortam → os pedaços dela
 
     def comprimento_da(self, barra) -> float:
-        """m: o de corte da barra que as ligações cortam; o de eixo a eixo das outras, que no banzo curvo é o desenvolvimento (AS.4m)."""
+        """m: o de corte da barra que as ligações cortam; o de eixo a eixo das outras, que no banzo curvo é o desenvolvimento (AS.4o)."""
         return sum(c.comprimento for c in self.cortadas[barra.id]) / 1000.0 if barra.id in self.cortadas else bm.desenvolvimento(barra)
 
     def pedacos_da(self, barra) -> list[Conjunto]:
@@ -355,7 +355,7 @@ class Trelica:
 
         def dist(p):
             return round(math.dist(p[:2], o[:2]), 3), round(p[2] - o[2], 3)
-        def curva(b):                                        # AS.4m: vazia na barra reta, que guarda a assinatura de antes
+        def curva(b):                                        # AS.4o: vazia na barra reta, que guarda a assinatura de antes
             return tuple(dist(p) for p in (bm.ponto_em(b, bm.desenvolvimento(b) / 2),)) if b.flecha else ()
         return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))) + curva(b),
                                                   tuple(c._chave()[4:6] + c._chave()[-3:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),

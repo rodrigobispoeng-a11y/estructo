@@ -1,4 +1,4 @@
-"""AS.4m: tesoura de banzo curvo (D-3736). Vão de 12 m e flecha de 1,50 m: R = (6² + 1,5²)/(2·1,5) = 12,75 m, com o centro 12,75 m abaixo do meio do arco.
+"""AS.4o: tesoura de banzo curvo (D-3736). Vão de 12 m e flecha de 1,50 m: R = (6² + 1,5²)/(2·1,5) = 12,75 m, com o centro 12,75 m abaixo do meio do arco.
 As posições, os comprimentos entre nós e o momento da força do banzo no desvio da curva são contas feitas aqui."""
 from __future__ import annotations
 
@@ -18,7 +18,8 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
-from tests.test_macros_metalicas_met20d import PASSO, VAO, H, _das, _galpao, _por, _superiores, _tesoura
+from estructo.modelo.elementos import LancePilar, Pilar
+from tests.test_macros_metalicas_met20d import PASSO, VAO, H, Pavimento, _das, _galpao, _por, _superiores, _tesoura
 from tests.test_perfil_curvo_as4c import _da, _snap
 
 R, TUBO, ALTURA = 12.75, "TC 114,30 × 6,30", 0.5
@@ -234,6 +235,29 @@ def test_a_flecha_do_beiral_com_a_tesoura_apoiada_pelo_banzo_inferior(beiral):
     x = _verificada(p, e, t)
     v = next(v for v in x.verificacoes if v.nome == "Flecha")
     assert v.resistente == pytest.approx(2000 * beiral / 250, rel=1e-3) and x.ok == (beiral < 2.0) == (v.solicitante <= v.resistente)
+
+
+def test_a_flecha_do_banzo_curvo_com_pilar_no_meio():
+    """Pilar no meio do vão até o banzo inferior curvo: cada vão vai do apoio ao pilar, com 6 m de corda em planta e limite de 6.000/250 = 24 mm. Com 40 mm
+    de descida no meio de um deles, a flecha é 40 mm; o vão inteiro ou o dobro do meio vão daria 48 mm e deixaria passar."""
+    from types import SimpleNamespace
+    p, e = _galpao()
+    base, cobertura = e.pavimentos[0], e.pavimentos[1]
+    topo = Pavimento("Topo", H + 1.5, 1.5, "Topo")
+    e.pavimentos.append(topo)
+    for j in range(4):
+        q = Pilar(nome=f"M{j}", x=VAO / 2, y=j * PASSO, nasce_pavimento_id=base.id, morre_pavimento_id=topo.id)
+        q.lances = [LancePilar(cobertura.id, perfil="HP 250 × 62,0"), LancePilar(topo.id, perfil="HP 250 × 62,0")]
+        e.pilares.append(q)
+    t = _tesoura(e, contorno=cj.ARCO_CURVO, inferior=cj.PARALELO)
+    v = ve.Verificador(p, e, pdm.portico_resolvido(p, e))
+    k = next(k for k, x in enumerate(v.pecas) if x.elemento.id == t.barras["2|BI1"])
+    [meio] = v.pecas[k].apoios
+    x = np.union1d(np.linspace(0.0, v.pecas[k].L, 201), [meio, meio / 2])
+    desce = np.where(x < meio, 0.040 * np.sin(np.pi * x / meio), 0.0)
+    pior = ve._Pior()
+    ve._flecha(v.pecas[k], {"Q": desce}, [SimpleNamespace(nome="rara", parcelas=[("Q", 1.0)])], x, 250.0, pior)
+    assert (pior["Flecha"].solicitante, pior["Flecha"].resistente) == (pytest.approx(40.0, rel=1e-3), pytest.approx(24.0, rel=0.02))
 
 
 # --- fabricação e tela ----------------------------------------------------------------------------------------------------

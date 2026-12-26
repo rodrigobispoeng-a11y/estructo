@@ -1,6 +1,6 @@
-"""AS.4m: a tesoura de banzo curvo lançada pelo painel, com terças e contraventamento: o uso passo a passo (quadros do GIF), o 3D, a verificação e as folhas.
+"""AS.4o: a tesoura de banzo curvo lançada pelo painel, com terças e contraventamento: o uso passo a passo (quadros do GIF), o 3D, a verificação e as folhas.
 
-QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1100x24" python tools/bench/capturar_as4m.py <pasta de saída>"""
+QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1760x1100x24" python tools/bench/capturar_as4o.py <pasta de saída>"""
 import os
 import sys
 
@@ -29,7 +29,7 @@ if __name__ == "__main__":
     def foto(w, nome, n=40):
         for _ in range(n):
             app.processEvents()
-        w.screen().grabWindow(w.winId()).save(os.path.join(saida, f"AS.4m-{nome}.png"))
+        w.screen().grabWindow(w.winId()).save(os.path.join(saida, f"AS.4o-{nome}.png"))
         print(nome)
     projeto, ed = _galpao()
     j = JanelaPrincipal()
@@ -95,6 +95,6 @@ if __name__ == "__main__":
     t.show()
     t.setHtml(relatorio.pagina_do_elemento(ctx, banzo.id))
     foto(janela, "verificacao")
-    capturar_as4a.folhas(projeto, ed, saida, "AS.4m")
+    capturar_as4a.folhas(projeto, ed, saida, "AS.4o")
     sys.stdout.flush()
     os._exit(0)

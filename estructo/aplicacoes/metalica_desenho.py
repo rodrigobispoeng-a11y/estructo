@@ -404,7 +404,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     def plano(p):
         return p[0] * d[0] + p[1] * d[1] - ref, p[2] - z0
     qs = [plano(p) for p in pontos]
-    curvas = {b.id: [plano(p) for p in bm.linha(b)] for _k, b in x.barras if b.flecha}        # AS.4m
+    curvas = {b.id: [plano(p) for p in bm.linha(b)] for _k, b in x.barras if b.flecha}        # AS.4o
     L, H = max(q[0] for q in qs), max(q[1] for q in (*qs, *(q for c in curvas.values() for q in c)))
     f = _Folha(escala or _escala(ESCALAS_DE_PECA, (1000 * L, PECA_MM), (1000 * H, 300.0)))
     t = f.t
@@ -487,7 +487,7 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
 
 
 def _banzo_curvo(f: _Folha, pedacos, plano, meia: float, linha) -> None:
-    """AS.4m: as duas bordas do banzo no arco, fechadas nas pontas, e o eixo dele."""
+    """AS.4o: as duas bordas do banzo no arco, fechadas nas pontas, e o eixo dele."""
     for q in pedacos:
         n = np.array(q.curva.n)
         a, b = ([plano([c / 1000 for c in q.ponto(*map(float, v))]) for v in q.curva.linha(tuple(w * n))] for w in (-1000 * meia, 1000 * meia))

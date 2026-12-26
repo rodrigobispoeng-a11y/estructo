@@ -101,3 +101,19 @@ def test_barra_de_prumo_girada_a_mao_continua_girada():
     das = _das(e, _refazer(e, t, quantidade=3))
     assert das["1|M1"].id == b.id and das["1|M1"].angulo == pytest.approx(math.pi / 2)
     assert {x.angulo for k, x in das.items() if "|M" in k and k != "1|M1"} == {0.0}
+
+
+@pytest.mark.parametrize("tipo, antes, depois", [
+    (cj.TESOURA, {}, {"trelicado": "Fink"}), (cj.TESOURA, {}, {"trelicado": "Belga"}), (cj.TESOURA, {}, {"trelicado": "Polonceau"}),
+    (cj.TESOURA, {}, {"alma": "Deitada"}), (cj.PILAR, {"linha": cj.BANZO_1}, {"linha": cj.BANZO_2}), (cj.FECHAMENTO, {}, {"vao_maximo": 1.5})])
+def test_mudar_sem_girar_e_o_mesmo_que_lancar_ja_mudada(tipo, antes, depois):
+    """O sentido que muda com os parâmetros é da macro: só o giro e o espelho da planta viram a seção."""
+    e, c = _macro(tipo)
+    c = _refazer(e, c, **antes)
+    alvo = _contornos(e, c)
+    voltar = {k: c.parametros[k] for k in depois}
+    novo = _refazer(e, c, **depois)
+    feitas = {k: (b.inicio, b.fim, b.angulo) for k, b in _das(e, novo).items()}
+    zero = cj.gerar(novo, (), **cj.entorno(e))
+    assert feitas == {k: (b.inicio, b.fim, b.angulo) for k, b in zero.items()}
+    _iguais(alvo, _contornos(e, _refazer(e, novo, **voltar)))

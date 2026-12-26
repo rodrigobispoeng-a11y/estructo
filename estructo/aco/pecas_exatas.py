@@ -10,6 +10,7 @@ from collections import Counter
 from dataclasses import InitVar, dataclass, field
 from fractions import Fraction
 from functools import cached_property
+from itertools import pairwise
 
 import numpy as np
 
@@ -65,6 +66,8 @@ class ChapaExata:
     grade: str = ""                          # AS.5: a grade de piso e o comprimento das barras portantes dela
     cheio: float = 1.0                       # quanto da caixa é aço
     barra: str = ""                          # AS.10: a barra chata, no lugar da chapa cortada
+    # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
+    linhas_de_dobra: tuple = field(default=(), compare=False)
 
     @property
     def rotulo(self) -> str:
@@ -160,10 +163,13 @@ def _deitada(q: np.ndarray) -> np.ndarray:
 
 
 EM_ESQUADRO = 0.9                          # seno do ângulo do canto
+FACETA = math.radians(50.0)                # o arco de uma dobra desenhado em lados gira menos que isto em cada um
+
+VIVAS_JUNTAS = 3.0                         # espessuras: entre uma dobra viva e a vizinha
 
 
-def _ponta_da_tira(q: np.ndarray, t: float) -> np.ndarray:
-    """O meio de uma das pontas da seção da chapa dobrada: a aresta com a espessura entre dois cantos salientes em esquadro. As facetas do
+def _ponta_da_tira(q: np.ndarray, t: float) -> tuple[np.ndarray, float]:
+    """O meio e a largura de uma das pontas da seção da chapa dobrada: a aresta com a espessura entre dois cantos salientes em esquadro. As facetas do
     arco da dobra giram pouco e ficam de fora."""
     antes, depois = q - np.roll(q, 1, 0), np.roll(q, -1, 0) - q
     giro = (antes[:, 0] * depois[:, 1] - antes[:, 1] * depois[:, 0]) / (np.linalg.norm(antes, axis=1) * np.linalg.norm(depois, axis=1))
@@ -171,7 +177,7 @@ def _ponta_da_tira(q: np.ndarray, t: float) -> np.ndarray:
     saliente = giro * sinal > EM_ESQUADRO
     fora = np.abs(np.linalg.norm(depois, axis=1) - t) + 1e6 * ~(saliente & np.roll(saliente, -1))
     k = int(np.argmin(fora))
-    return q[k] + depois[k] / 2
+    return q[k] + depois[k] / 2, float(np.linalg.norm(depois[k]))
 
 
 def _no_desenvolvimento(secao, ponta, t: float, p: np.ndarray, v: np.ndarray) -> float | None:
@@ -183,8 +189,87 @@ def _no_desenvolvimento(secao, ponta, t: float, p: np.ndarray, v: np.ndarray) ->
     return float(min(lados, key=lambda g: g.distance(Point(ponta))).area) / t if len(lados) == 2 else None
 
 
+def _lados_da_tira(q: np.ndarray, ponta: np.ndarray, t: float) -> tuple[np.ndarray, np.ndarray] | None:
+    """Os dois lados compridos da seção da chapa dobrada, de `ponta` à outra ponta: o da esquerda de quem anda e o da direita."""
+    p = q if (q[:, 0] * np.roll(q[:, 1], -1) - np.roll(q[:, 0], -1) * q[:, 1]).sum() > 0 else q[::-1]
+    antes, depois = p - np.roll(p, 1, 0), np.roll(p, -1, 0) - p
+    comp = np.linalg.norm(depois, axis=1)
+    giro = (antes[:, 0] * depois[:, 1] - antes[:, 1] * depois[:, 0]) / (np.linalg.norm(antes, axis=1) * comp)
+    canto = (giro > EM_ESQUADRO) & (np.roll(giro, -1) > EM_ESQUADRO) & (np.abs(comp - t) < 0.05 * t + 0.1)
+    pontas = np.nonzero(canto)[0]
+    if len(pontas) != 2:
+        return None
+    i, j = sorted(pontas, key=lambda k: float(np.linalg.norm(p[k] + depois[k] / 2 - ponta)))
+    n = len(p)
+    direita = p[[(i + 1 + k) % n for k in range((j - i - 1) % n + 1)]]
+    esquerda = p[[(j + 1 + k) % n for k in range((i - j - 1) % n + 1)]][::-1]
+    return esquerda, direita
+
+
+def _giros_do_lado(p: np.ndarray) -> list[tuple[float, float, np.ndarray, int]]:
+    """[(ângulo, raio, meio do arco, facetas)] das dobras de um lado da seção: os vértices ligados por facetas do mesmo arco são uma dobra só."""
+    d = np.diff(p, axis=0)
+    comp, ang = np.linalg.norm(d, axis=1), np.arctan2(d[:, 1], d[:, 0])
+    giro = (np.diff(ang) + math.pi) % (2 * math.pi) - math.pi                    # no vértice k + 1
+
+    def facetas(k: int) -> int:
+        """Quantas facetas tem o arco que começa no vértice k + 1: em cada uma se gira o mesmo, e metade ao entrar nele e ao sair."""
+        passo = giro[k + 1] if k + 1 < len(giro) else 0.0
+        if not 0.001 < abs(passo) < FACETA:
+            return 0
+
+        def igual(x: float, y: float) -> bool:
+            return abs(x - y) < 0.1 * abs(y) + 0.002
+        m = k + 1
+        while m < len(giro) and abs(comp[m] - comp[k + 1]) < 0.1 * comp[k + 1] + 0.05 and igual(giro[m], passo):
+            m += 1
+        inteiro = m < len(giro) and abs(comp[m] - comp[k + 1]) < 0.1 * comp[k + 1] + 0.05 and igual(giro[m], passo / 2)
+        return m - k if inteiro and igual(giro[k], passo / 2) else 0
+
+    grupos, k = [], 0
+    while k < len(giro):
+        n = facetas(k)
+        if abs(giro[k]) > 0.002:
+            grupos.append(range(k, k + n + 1))
+        k += n + 1
+    saida = []
+    for g in grupos:
+        total, cordas = float(giro[g[0]:g[-1] + 1].sum()), comp[g[0] + 1:g[-1] + 1]
+        a, b = p[g[0] + 1], p[g[-1] + 1]
+        raio = float(cordas.mean()) / 2 / math.sin(abs(total) / len(cordas) / 2) if len(cordas) else 0.0
+        meio = (a + b) / 2
+        if raio:                                                                  # do meio da corda ao arco, para fora da curva
+            u = (b - a) / np.linalg.norm(b - a)
+            meio = meio + np.array([u[1], -u[0]]) * math.copysign(raio * (1 - math.cos(total / 2)), total)
+        saida.append((total, raio, meio, len(cordas)))
+    return saida
+
+
+def _dobras_da_tira(secao, q: np.ndarray, ponta: np.ndarray, t: float) -> list[tuple[float, float, float, float]] | None:
+    """[(distância do meio da dobra à ponta na chapa aberta, ângulo em graus, raio interno, o que falta ao arco em facetas para o redondo, na linha
+    média)]; positivo vira à esquerda de quem anda da ponta."""
+    lados = _lados_da_tira(q, ponta, t)
+    if lados is None:
+        return None
+    esquerda, direita = map(_giros_do_lado, lados)
+    if len(esquerda) != len(direita) or any(abs(a[0] - b[0]) > 0.02 for a, b in zip(esquerda, direita)):
+        return None
+    saida = []
+    for (giro, re, me, n), (_g, rd, md, _n) in zip(esquerda, direita):
+        s = _no_desenvolvimento(secao, ponta, t, (me + md) / 2, me - md)
+        if s is None:
+            return None
+        raio, angulo = re if giro > 0 else rd, abs(giro)
+        saida.append((s, math.degrees(giro), raio, (raio + t / 2) * (angulo - n * math.sin(angulo / n)) if raio else 0.0))
+    # duas dobras vivas quase juntas não se fazem na dobradeira: são os lados de um arco que não se reconheceu
+    if any((not a[2] or not b[2]) and abs(b[0] - a[0]) < VIVAS_JUNTAS * t for a, b in pairwise(saida)):
+        return None
+    return saida
+
+
 def _dobrada(parte, faces, n) -> ChapaExata | None:
-    """A chapa dobrada: a seção é a das pontas, e o desenvolvimento, a área dela pela espessura."""
+    """A chapa dobrada: a seção é a das pontas, e o desenvolvimento, a área dela pela espessura desenhada: a chapa de 5 pode estar no arquivo
+    com 4,75, e as faces da ponta podem se sobrepor nos arcos."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
     t, pontos = parte.espessura, np.concatenate(faces)
@@ -199,22 +284,39 @@ def _dobrada(parte, faces, n) -> ChapaExata | None:
     secao = unary_union([p.buffer(0.05) for p in pontas]).buffer(-0.05)
     if secao.is_empty or secao.geom_type != "Polygon":
         return None
-    comprimento, desenvolvido = float(np.ptp(pontos @ e)), sum(p.area for p in pontas) / t
     q = np.array(secao.simplify(0.1).exterior.coords)[:-1]
-    ponta, inicio, furos = _ponta_da_tira(q, t), float((pontos @ e).min()), []
+    ponta, desenhada = _ponta_da_tira(q, t)
+    if abs(desenhada - t) > 0.1 * t:                                              # a ponta não está em esquadro
+        desenhada = t
+    comprimento, desenvolvido = float(np.ptp(pontos @ e)), unary_union(pontas).area / desenhada
+    inicio, furos = float((pontos @ e).min()), []
     for f in parte.furos:
         if abs(float(np.dot(f[3:6], e))) > 0.1:
             continue
-        s = _no_desenvolvimento(secao, ponta, t, np.array([np.dot(f[:3], x), np.dot(f[:3], y)]), np.array([np.dot(f[3:6], x), np.dot(f[3:6], y)]))
+        s = _no_desenvolvimento(secao, ponta, desenhada, np.array([np.dot(f[:3], x), np.dot(f[:3], y)]), np.array([np.dot(f[3:6], x), np.dot(f[3:6], y)]))
         if s is None:
             return None
-        furos.append((round(float(np.dot(f[:3], e)) - inicio, 1), round(s, 1), f[6]))
+        furos.append((round(float(np.dot(f[:3], e)) - inicio, 1), s, f[6]))
+    # a mesma seção com os cantos vivos e as facetas dos arcos
+    viva = unary_union([p.buffer(0.05, join_style="mitre") for p in pontas]).buffer(-0.05, join_style="mitre").simplify(0.002)
+    dobras = _dobras_da_tira(secao, np.array(viva.exterior.coords)[:-1], ponta, desenhada) or () if viva.geom_type == "Polygon" else ()
+    dobras = sorted(dobras)
+
+    def no_redondo(s: float) -> float:
+        """A mesma distância à ponta com os arcos redondos, e não em facetas."""
+        return s + sum(falta * (0.5 if abs(d - s) < 0.01 else d < s) for d, _g, _r, falta in dobras)
+    furos, desenvolvido = [(c, round(no_redondo(s), 1), d) for c, s, d in furos], no_redondo(desenvolvido)
+    dobras = [(no_redondo(s), g, r) for s, g, r, _f in dobras]
     q -= q.min(0)
     a, b = (round(v, 1) for v in sorted((comprimento, desenvolvido), reverse=True))
+    # (e, tira, à esquerda) é um sistema direto: com a tira no x e o eixo da dobra no y, a face que se olha é a outra
+    linhas = tuple((0.0, s, a, s, g, r) for s, g, r in dobras)
     if comprimento < desenvolvido:
         furos = [(s, c, d) for c, s, d in furos]
+        linhas = tuple((s, 0.0, s, b, -g, r) for s, g, r in dobras)
     return ChapaExata(parte.marca, a, b, t, parte.aco, ((0.0, 0.0), (a, 0.0), (a, b), (0.0, b)), tuple(sorted(furos)),
-                      dobra=tuple((round(float(p), 1), round(float(r), 1)) for p, r in q))
+                      dobra=tuple((round(float(p), 1), round(float(r), 1)) for p, r in q),
+                      linhas_de_dobra=tuple(tuple(round(float(v), 2) + 0.0 for v in x) for x in linhas))
 
 
 @dataclass(frozen=True)
@@ -463,6 +565,16 @@ def _mesma_dobra(a, b) -> bool:
     return any(_perto(a, (b[:, ::-1] if troca else b) * (sx, sy)) for troca in (False, True) for sx in (1, -1) for sy in (1, -1))
 
 
+def _linhas_viradas(c: ChapaExata, k: int = 0) -> list[tuple]:
+    """[(meio da linha, direção, ângulo, raio)] das dobras com a chapa na posição `k` de `_mesma_chapa`: vista do verso, a dobra muda de lado."""
+    saida = []
+    for x1, y1, x2, y2, angulo, raio in c.linhas_de_dobra:
+        x, y, u, v = (x1 + x2) / 2, (y1 + y2) / 2, abs(x2 - x1), abs(y2 - y1)
+        x, y = (c.largura - x if k & 1 else x), (c.altura - y if k & 2 else y)
+        saida.append((*((y, x, v, u) if k & 4 else (x, y, u, v)), -angulo if k.bit_count() % 2 else angulo, raio))
+    return saida
+
+
 def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
     """As mesmas medidas, contorno e furos, com a chapa virada para qualquer lado."""
     if a.aco != b.aco or len(a.furos) != len(b.furos) or len(a.vazios) != len(b.vazios) or max(abs(a.largura - b.largura), abs(a.altura - b.altura), abs(a.t - b.t)) >= IGUAIS:
@@ -477,7 +589,8 @@ def _mesma_chapa(a: ChapaExata, b: ChapaExata) -> bool:
     for k in range(8 if quadrada else 4):
         furos = np.column_stack([girada([f[:2] for f in b.furos], k), [f[2] for f in b.furos]]) if b.furos else ()
         if _perto(a.contorno, girada(b.contorno, k)) and _perto(a.furos, furos) and \
-                (not a.vazios or _perto([p for v in a.vazios for p in v], girada([p for v in b.vazios for p in v], k))):
+                (not a.vazios or _perto([p for v in a.vazios for p in v], girada([p for v in b.vazios for p in v], k))) and \
+                _perto(_linhas_viradas(a), _linhas_viradas(b, k)):
             return _mesma_dobra(a.dobra, b.dobra)
     return False
 

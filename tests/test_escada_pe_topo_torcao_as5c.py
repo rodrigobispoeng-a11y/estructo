@@ -4,7 +4,6 @@ from __future__ import annotations
 import copy
 import math
 
-import numpy as np
 import pytest
 
 from estructo.aco import pe_topo_escada as pt
@@ -15,7 +14,7 @@ from estructo.aco.secoes import secao
 from estructo.aplicacoes import pilares_do_modelo as pdm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
-from tests.test_escada_metalica_as5 import VIGA, _com_viga, _escada
+from tests.test_escada_metalica_as5 import _com_viga, _escada
 from tests.test_macros_metalicas_met20d import _por
 
 A36 = aco("ASTM A36")
@@ -113,26 +112,6 @@ def test_topo_no_concreto_a_mao():
     assert max(c.sd for c in r if c.titulo == "Chumbadores do topo: tração no chumbador") == pytest.approx(8.5)
 
 
-def test_torcao_na_viga_i_por_diferencas_finitas():
-    """Oráculo independente: G·J·φ″ − E·Cw·φ⁗ = −t integrada por diferenças finitas, com φ = φ″ = 0 nas pontas."""
-    s, q, braco, vao = secao(VIGA), 1.5, 1.2, 6.0
-    n = 1200
-    h = vao / n
-    d2 = (np.diag(-2.0 * np.ones(n - 1)) + np.diag(np.ones(n - 2), 1) + np.diag(np.ones(n - 2), -1)) / h ** 2
-    ecw, gj = 200e6 * s.cw, 77e6 * s.j                       # kN·m⁴ e kN·m²
-    # com c = φ″, nula nas pontas: E·Cw·c″ − G·J·c = t
-    curva = np.linalg.solve(ecw * d2 - gj * np.eye(n - 1), np.full(n - 1, q * braco))
-    bimomento = ecw * abs(curva).max()
-    c, corte = pt.torcao_no_i(q, braco, vao, 0.05, s, aco("ASTM A572 Gr. 50"), 0.10, 0.0)
-    assert next(x.valor for x in c.passos if x.simbolo == "bimomento") == pytest.approx(bimomento, rel=2e-3)
-    # σ do empenamento = B·ω/Cw, com ω = b·h0/4 na ponta da mesa; flexão lateral: 1,5 · 6²/8 = 6,75 kN·m em Wy
-    sigma = bimomento * (0.165 * (0.310 - 0.0097) / 4) / s.cw / 1000 + 6.75 / s.wy / 1000
-    assert c.sd == pytest.approx(0.10 + sigma / (345 / 1.10), rel=2e-3)
-    # na ponta, o torçor t·L/2 menos o do empenamento, E·Cw·dc/dx, é o de Saint-Venant
-    na_ponta = q * braco * vao / 2 - ecw * abs(4 * curva[0] - curva[1]) / (2 * h)
-    assert next(x.valor for x in corte.passos if x.simbolo == "T de Saint-Venant") == pytest.approx(na_ponta, rel=0.02)
-
-
 def test_alma_sob_a_mesa_a_mao():
     # U 8" × 17,10: mesa torcida a 0,6·fy: 9,5² · (57,4 − 9,5/3)/2 · 136,4 = 333,7 N·m de cada lado; alma: 5,59² · 400/4/1,1 = 2,841 kN·m/m
     u = secao('U 8" × 17,10')
@@ -142,19 +121,21 @@ def test_alma_sob_a_mesa_a_mao():
     assert pt.alma_sob_a_mesa(1.2, 240.0, 300.0, u, A36).rd == pytest.approx(2.841 * 0.300, rel=3e-3)
 
 
-def test_torcao_entra_no_resultado_e_o_piso_dispensa():
+def test_torcao_da_viga_de_apoio_e_avisada_e_o_piso_dispensa():
     p, e = _com_viga()
     g = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id])
     _v, r = _resolver(p, e)
     x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    # 12 m de vão com a força no corrimão: não passa
-    assert next(v for v in x.verificacoes if v.nome == "Torção na viga de apoio").aproveitamento > 1.0 and not x.ok
+    # a conta saiu (D-3639): aviso na Central e na página da peça, sem número nenhum de torção
+    assert any(f"({g.nome}): sem verificação da torção que ele causa na viga de aço de apoio" in a for a in r.avisos)
+    assert any("torção que ele causa na viga de aço de apoio" in a for a in x.avisos) and not any("orção" in v.nome for v in x.verificacoes)
     m = copy.deepcopy(g)
     m.parametros["piso_segura"] = True
     cm.aplicar(e, cj.lancar(e, m))
     _v, r = _resolver(p, e)
     x = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
     assert x.ok and not any("orção" in v.nome for v in x.verificacoes)
+    assert not any("sem verificação da torção" in a for a in r.avisos) and any("o piso a segura" in a for a in x.avisos)
 
 
 def test_topo_em_viga_de_concreto_e_o_que_falta():
@@ -194,14 +175,6 @@ def _porticos(vaos, perfil: str):
     return _resolver(Projeto(edificios=[e], materiais=[Material("C30", 30.0)]), e)
 
 
-def test_torcao_em_cada_viga_de_apoio():
-    def torcao(vaos):
-        _v, r = _porticos(vaos, VIGA)
-        return next(v.aproveitamento for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes if v.nome == "Torção na viga de apoio")
-    # o montante mais carregado está na viga de 5 m, e a torção governa na de 8
-    assert torcao((5.0, 8.0)) == pytest.approx(torcao((8.0,)), rel=0.02) and torcao((5.0,)) < 0.8 * torcao((8.0,))
-
-
 def test_torcao_na_viga_de_concreto_e_avisada_sem_peca_de_aco():
     v, r = _porticos((5.0,), "")
     assert v.pecas == [] and any("viga de concreto" in a for a in r.avisos)
@@ -225,49 +198,6 @@ def test_a_forca_no_corrimao_chega_ao_pe_e_ao_topo():
 
 def _horizontal(v, c):
     return max(float((f[:, 0] ** 2 + f[:, 1] ** 2).max()) ** 0.5 for k in ("LE1", "LD1") for _n, f in [v.no_apoio(c.barras[k], False)])
-
-
-def test_montantes_na_pior_posicao_a_mao():
-    # biapoiada de 5 m, 1 kN/m por montantes a cada 2,5 m: trem de duas forças, P·(2·L − s)²/(8·L) = 2,5 · 7,5²/40 = 3,516
-    assert pt.pior_trem(5.0, 2.5) == pytest.approx(3.516, rel=1e-3)
-    # vão menor que o espaço: um só, no meio: P·L/4 = 1,2 · 1,0/4, e não L²/8 = 0,125
-    assert pt.pior_trem(1.0, 1.2) == pytest.approx(0.30, rel=1e-3)
-    # três no vão de 3 m a cada 1 m: reação 1,5 · 1,5 − 1 · 1 = 1,25, mais que 9/8
-    assert pt.pior_trem(3.0, 1.0) == pytest.approx(1.25, rel=1e-3)
-    # um torçor concentrado no meio: T·a/2·tanh(L/2a)
-    assert pt.pior_trem(2.0, 2.0, 1.5) == pytest.approx(2.0 * 1.5 / 2 * math.tanh(2.0 / 3.0), rel=1e-3)
-
-
-def _vigas(pilares, vigas):
-    """Um pavimento com pilares e vigas de aço, e o guarda-corpo na primeira viga: [(aviso da torção), (vãos conferidos)]."""
-    from estructo.modelo import Edificio, Material, Pavimento, Projeto
-    from estructo.modelo import elementos as el
-    pavs = [Pavimento("Fundação", 0.0, 1.0, "Fundação"), Pavimento("Piso", 3.4, 3.4, "Cobertura")]
-    e = Edificio("Teste", "Residencial", pavimentos=pavs)
-    for n, (x, y) in enumerate(pilares, 1):
-        e.pilares.append(el.Pilar(nome=f"P{n}", x=x, y=y, nasce_pavimento_id=pavs[0].id, morre_pavimento_id=pavs[1].id,
-                                  lances=[el.LancePilar(pavs[1].id, perfil="HP 250 × 62,0")]))
-    for n, pontos in enumerate(vigas, 1):
-        (x0, y0), (x1, y1) = pontos
-        nela = [p.id for p in e.pilares if min(x0, x1) - 1e-6 <= p.x <= max(x0, x1) + 1e-6 and min(y0, y1) - 1e-6 <= p.y <= max(y0, y1) + 1e-6]
-        pavs[1].vigas.append(el.Viga(nome=f"V{n}", pontos=list(pontos), perfil=VIGA, apoios=nela))
-    _por(e, cj.GUARDA_CORPO, base=[pavs[1].vigas[0].id])
-    _v, r = _resolver(Projeto(edificios=[e], materiais=[Material("C30", 30.0)]), e)
-    montante = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    avisado = any("sem verificação da torção que ele causa na viga em balanço" in a for a in r.avisos)
-    assert avisado == any("em balanço" in a for a in montante.avisos)
-    return avisado, any(v.nome == "Torção na viga de apoio" for v in montante.verificacoes)
-
-
-@pytest.mark.parametrize("pilares, vigas, avisa, confere", [
-    ([(0, 0), (5, 0)], [((0, 0), (5, 0))], False, True),
-    ([(0, 0), (5, 0)], [((0, 0), (7.5, 0))], True, True),                                                            # balanço livre
-    ([(0, 0), (5, 0), (0, 4), (5, 4)], [((0, 0), (7.5, 0)), ((0, 4), (7.5, 4)), ((7.5, 0), (7.5, 4))], True, True),  # com viga de borda
-    ([(0, 0), (8, 0)], [((0, 0), (4, 0)), ((4, 0), (8, 0))], True, False),                                           # emendada no meio
-    ([(0, 0), (6, 0), (0, 5), (6, 5)], [((3, 0), (3, 5)), ((0, 0), (6, 0)), ((0, 5), (6, 5))], False, True),         # secundária entre duas principais
-])
-def test_torcao_so_com_as_pontas_em_apoio(pilares, vigas, avisa, confere):
-    assert _vigas(pilares, vigas) == (avisa, confere)
 
 
 @pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])

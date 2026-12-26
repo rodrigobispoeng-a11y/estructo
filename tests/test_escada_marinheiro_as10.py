@@ -164,6 +164,7 @@ def test_barra_chata_nas_listas_e_fora_do_corte():
     _p, e = _galpao(2)
     c = _escada(e)
     f = fb.fabricacao(e)
+    assert any(q.marca.startswith("EM") for q in f.marcas) and any(m.startswith("BC") for m in f.chapas.values())
     chapas = [x for q in f.marcas if hasattr(q.peca, "geometria") for _parte, x in q.peca.geometria.chapas]
     textos = {x.texto() for x in chapas if x.barra}
     s = _s(e, c)

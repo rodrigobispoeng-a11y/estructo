@@ -33,7 +33,7 @@ def _peca(d):
         e = [abs(q) * h / 2 for q in n]
         s.update(contorno=[{"p": [*q[:2], q[2] + d.get("meia_altura", 0.0)], "chanfro": "CHAMFER_NONE"} for q in c], linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0],
                  minimo=[min(q[k] for q in c) - e[k] for k in range(3)], maximo=[max(q[k] for q in c) + e[k] for k in range(3)])
-    elif d.get("arco"):                                                    # AS.4l
+    elif d.get("arco"):                                                    # AS.4m
         c = d["contorno"]
         s.update(contorno=[{"p": q, "chanfro": PONTO_DE_ARCO if k == 1 else "CHAMFER_NONE"} for k, q in enumerate(c)], linha=c, arco=c, quarto=d["quarto"],
                  minimo=d["caixa"][0], maximo=d["caixa"][1], bruto=d["caixa"], centro=d["centro"], eixo_x=[1, 0, 0], eixo_y=[0, 1, 0])

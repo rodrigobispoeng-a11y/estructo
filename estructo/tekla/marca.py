@@ -28,7 +28,7 @@ def marca(d: dict) -> list[str]:
         fx, fy = ((sum(f[0] * f[k] for f in furos) / a for k in (1, 2)) if a else (0.0, 0.0))
         z = sum(q[2] for q in contorno) / max(len(contorno), 1) + d.get("meia_altura", 0.0)
         return [f"P {area / 1e4:.0f} {x:.0f} {y:.0f} {z:.0f} {len(furos)} {a / 1e4:.0f} {fx:.0f} {fy:.0f}", secao]
-    if d.get("arco"):                                                    # AS.4l: o perfil curvo, pelos três pontos e o quarto de volta da seção
+    if d.get("arco"):                                                    # AS.4m: o perfil curvo, pelos três pontos e o quarto de volta da seção
         return [" ".join(["C", *(f"{v:.0f}" for r in d["arco"] for v in r), str(10 * d["quarto"])]), secao]
     if d.get("classe") == "PolyBeam":
         pontas = [q["p"] if isinstance(q, dict) else q for q in (d["contorno"][0], d["contorno"][-1])]

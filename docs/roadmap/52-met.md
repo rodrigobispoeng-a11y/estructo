@@ -208,7 +208,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   efeitos da curvatura, 3D, vistas, IFC e pranchas com corda, flecha, raio e desenvolvimento (D-3505 a D-3507). Pronto com ok visual
 - [x] AS.4f [validação] Perfil curvo completo: marquise em balanço, ligações nas pontas, terças, contraventamento, correntes e mãos-francesas
       automáticos sobre o arco, e CNC da barra reta antes da calandra (D-3505 a D-3507)
-- [ ] AS.4l Perfil curvo no Tekla: vai como peça curva nativa, volta e se atualiza (D-3732). Pronto na nuvem; falta a rodada no Tekla com
+- [ ] AS.4m Perfil curvo no Tekla: vai como peça curva nativa, volta e se atualiza (D-3732). Pronto na nuvem; falta a rodada no Tekla com
   `tools/bench/tekla_curvos.py`
 - [x] AS.4g Barras retas emendadas em linha: feito no MET.20q e no MET.20t (D-3508, D-3731)
 - [x] AS.4e [validação] I de altura variável no joelho e na cumeeira da calculadora «Ligação metálica», na placa de base (calculadora e 3D), no detalhe e

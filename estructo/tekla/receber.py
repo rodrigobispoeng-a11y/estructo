@@ -116,7 +116,7 @@ class _Leitura:
         self.lajes: list[Peca] = []
         self.fundacoes: list[Peca] = []
         self.helicoidais: list[Peca] = []
-        self.recusadas: dict[str, str] = {}                        # AS.4l: elemento → por que a barra dele não vem
+        self.recusadas: dict[str, str] = {}                        # AS.4m: elemento → por que a barra dele não vem
         self.quebradas: set[str] = set()                           # escadas helicoidais a que faltam placas, ou com alguma fora do lugar
         self.grossas: list[Peca] = []                              # placas grossas demais para laje: fundação, se houver pilar ou estaca
         for d in dados.get("pecas", ()):
@@ -849,7 +849,7 @@ class _Leitura:
                                                             for b in self.e.barras_metalicas])
 
     def _barra_curva(self, p: Peca, funcao: str) -> None:
-        """AS.4l: o perfil curvo, com a linha no eixo dele. O que aqui não se curva fica fora, com o motivo."""
+        """AS.4m: o perfil curvo, com a linha no eixo dele. O que aqui não se curva fica fora, com o motivo."""
         arco = curvas.por_tres_pontos(*map(_m, p.dados["arco"]))
         if arco.abertura > curvas.VOLTA:
             self._recusar(p, "o arco tem mais de meia volta; divida-o em duas barras")

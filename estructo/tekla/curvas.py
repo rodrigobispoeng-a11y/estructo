@@ -1,4 +1,4 @@
-"""O perfil de aço curvo entre o Estructo e o Tekla (AS.4l, D-3732). Sem Qt.
+"""O perfil de aço curvo entre o Estructo e o Tekla (AS.4m, D-3732). Sem Qt.
 
 No Tekla ele é um `PolyBeam` de três pontos, com o do meio como ponto de arco (`CHAMFER_ARC_POINT`). A posição da seção não se lê do sistema de
 eixos dessa peça, que não foi medido: sai da caixa e do centro de gravidade do sólido, comparados com os da seção varrida no arco em cada um dos

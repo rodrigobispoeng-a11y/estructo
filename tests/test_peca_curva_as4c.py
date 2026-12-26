@@ -125,7 +125,7 @@ def test_a_volta_do_tekla_nao_traz_a_reta_de_antes():
         lido, quantas = _ler(e, identificada), len(e.barras_metalicas)
         b.flecha = 0.3
         linhas = repr(_aplicar(e, lido)[1].linhas)
-        # com a identificação, a peça é a mesma e só mudou aqui: segue no próximo envio (AS.4l)
+        # com a identificação, a peça é a mesma e só mudou aqui: segue no próximo envio (AS.4m)
         assert len(e.barras_metalicas) == quantas and b.flecha == 0.3 and ("B4: aqui o perfil é curvo" in linhas) != identificada
 
 

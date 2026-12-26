@@ -1,4 +1,4 @@
-"""AS.4l: o perfil de aço curvo na ponte com o Tekla. Corda de 6 m com flecha de 1 m: R = 5 m e meio ângulo asen(0,6), do triângulo 3-4-5."""
+"""AS.4m: o perfil de aço curvo na ponte com o Tekla. Corda de 6 m com flecha de 1 m: R = 5 m e meio ângulo asen(0,6), do triângulo 3-4-5."""
 from __future__ import annotations
 
 import copy

@@ -1,4 +1,4 @@
-"""AS.4l no Tekla de verdade: envia ao modelo de teste aberto (EST-...) perfis curvos em várias posições, lê de volta e compara a caixa, o centro, o
+"""AS.4m no Tekla de verdade: envia ao modelo de teste aberto (EST-...) perfis curvos em várias posições, lê de volta e compara a caixa, o centro, o
 volume e os campos com os do Estructo; reenvia e, no fim, tira do modelo só o que pôs. Não salva o modelo.
 
     python tools/bench/tekla_curvos.py [--deixar]

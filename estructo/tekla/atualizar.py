@@ -402,7 +402,7 @@ class _Plano:
             yield "angulo", None, b.angulo, "giro", f"{math.degrees(a.angulo):.1f}°", f"{math.degrees(b.angulo):.1f}°"
 
     def _curva(self, m: _Item, t: _Item):
-        """AS.4l: a barra curva dos dois lados, ou só de um. A linha, a curva e o giro vêm juntos, na posição que a barra tem aqui."""
+        """AS.4m: a barra curva dos dois lados, ou só de um. A linha, a curva e o giro vêm juntos, na posição que a barra tem aqui."""
         a, b = m.obj, t.obj
         tres, meus = _tres_pontos(b), _tres_pontos(a)
         k = curvas.quarto(b) if b.flecha else None

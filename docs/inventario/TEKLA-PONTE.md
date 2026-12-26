@@ -64,7 +64,7 @@ A linha de centro que a API devolve é a da peça sem os cortes; as cotas saem d
 
 A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "Escada helicoidal"`, juntas num `Assembly`.
 
-## Perfil curvo (AS.4l)
+## Perfil curvo (AS.4m)
 
 `PolyBeam` de três pontos, com o do meio `CHAMFER_ARC_POINT` (`estructo/tekla/curvas.py`). O giro da seção e a leitura dele saem da caixa e do centro de
 gravidade do sólido, porque o repouso da seção nessa peça não está documentado (D-3732). Ainda não conferido no Tekla.

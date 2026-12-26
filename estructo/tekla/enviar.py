@@ -403,7 +403,7 @@ class _Envio:
             _x, largura, altura = bm.eixos_locais(a, z, b.angulo)
             peca = {"id": f"{b.id}:{pav}:1", "tipo": f"Barra:{b.funcao}", "nome": b.nome, "classe": "Viga", "pavimento": self.niveis.get((pav, 1), ""),
                     **_aco(b.perfil, a, z, altura, largura, self.catalogo, self.criterios)}
-            if b.flecha:                                 # AS.4l
+            if b.flecha:                                 # AS.4m
                 if not curvas.vai_reta(b):
                     peca |= curvas.para_o_tekla(b)
                 if curvas.reta_no_tekla(b):

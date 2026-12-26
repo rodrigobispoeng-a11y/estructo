@@ -159,6 +159,8 @@ def _notas(d, p: va.PecaArmada) -> None:
 
 # --- prancha ----------------------------------------------------------------------------------------
 class _Prancha:
+    vezes = 1                                           # elevações iguais na peça: as nervuras do painel π (PRE.23)
+
     def __init__(self, d, p: va.PecaArmada, estribos_na_elevacao: bool = True):
         self.d, self.p, self.a = d, p, p.armada
         self.estribos_na_elevacao = estribos_na_elevacao
@@ -169,7 +171,6 @@ class _Prancha:
         self.altura = self.c.secao.h
         self.estribo_ate = self.c.altura                # PRE.11a: com capa, os estribos sobem até ela
         self.corpo = tuple(x[0] if x else 0.0 for x in p.peca.dentes)
-        self.vezes = 1                                  # elevações iguais na peça: as nervuras do painel π (PRE.23)
 
     def _conta(self, n: int) -> str:
         return f"{self.vezes}x{n}" if self.vezes > 1 else str(n)

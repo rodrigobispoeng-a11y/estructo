@@ -9,8 +9,8 @@ from estructo.aplicacoes.viga_pre_moldada_desenho import lugares_dos_verticais
 from estructo.colisao import barra3d as b3
 from estructo.colisao import cena as cn
 from estructo.colisao import hospedeiro as hp
-from estructo.concreto import dente_gerber as dg
 from estructo.geometria.poligonos import distancia_ponto_segmento
+from estructo.vigas import ponta_pre_moldada as pt
 
 COR_BARRAS = (0.55, 0.60, 0.66)
 ALEM = 0.30                              # m de viga depois do fim das armaduras
@@ -94,7 +94,7 @@ def barras_dente(r) -> tuple[list, list, set]:
             z += s if de_baixo else 0.0
             # o laço estreito para a bitola abre com a dobra que cabe; o cálculo avisa
             lacos.append(nova(peca, ((fim, s - m, z), (a, s - m, z), (a, m - s, z), (fim, m - s, z)), papel="laco",
-                              pino=min(dg.pino_do_laco(x), 0.98 * (2000.0 * (m - s) - x.phi))))
+                              pino=min(pt.pino_do_laco(x), 0.98 * (2000.0 * (m - s) - x.phi))))
     for peca, xs in lugares_dos_verticais(p).items():
         estribos += [nova(peca, _estribo(d, peca, r.pecas[peca].phi, s).pontos, uso="estribo", fechada=True, papel="estribo") for s in xs]
     return barras, [concreto(r)], {frozenset((a, b)) for a in lacos for b in estribos}

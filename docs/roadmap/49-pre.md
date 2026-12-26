@@ -129,6 +129,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
   Feito em 24/12/2026: D-2823
 - [x] PRE.16f Vista 3D da peça com alças e centro de gravidade, e estribos e laços um a um na elevação armada da viga
   Feito em 24/12/2026: D-2824
+- [x] PRE.16g Barras e laços por dentro do estribo mais grosso da ponta, e costura abaixo das barras de cima
+  Feito em 26/12/2026: D-3623
 - [ ] PRE.17 Planta de montagem por etapa e lista de peças (quantidade, volume, peso, pavimento e etapa), em prancha e em planilha
 - [ ] PRE.18 Peça, grupo e etapa no IFC e no Viewer 3D
 - [ ] PRE.19 `[validação]` Aceite da primeira entrega: EST-PRE-01 do lançamento à emissão, com o placar × TQS e as pranchas

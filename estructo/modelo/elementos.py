@@ -675,6 +675,7 @@ class Pilar:
     deslocamento_titulo_nascimento: tuple[float, float] | None = None
     revisao: int = 0                       # revisão do elemento (H.1); avançada pelo histórico no H.4
     # H.3: exceções por ocorrência do pavimento tipo: "pavimento_id#n" → {campo: valor}
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def lance(self, pavimento_id: str) -> LancePilar | None:
@@ -828,6 +829,7 @@ class Viga:
     # J.15h (pedido de 11/11/2026 02h01): sentido invertido: título e dimensão girados 180° (lidos do outro lado)
     titulo_invertido: bool = False
     revisao: int = 0
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
     def __post_init__(self) -> None:
@@ -1090,6 +1092,7 @@ class Laje:
     # um pelos dois pontos dele em planta, m. As barras desta laje na grelha chegam a eles sem momento
     bordas_articuladas: list[list[tuple[float, float]]] = field(default_factory=list)
     revisao: int = 0
+    regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
 
     @property

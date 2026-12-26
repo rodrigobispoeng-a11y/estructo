@@ -158,6 +158,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25j [validação] Macro que lança a chapa de reforço da alma do pilar no 3D, com a solda e os enrijecedores encurtados até ela (NBR 8800, 5.7.7.2; D-3926 e D-3927). Pronto com ok visual
 - [x] MET.25k Resistência da solda da mesa inclinada da mísula no pilar, na chapa de ligação e na mesa da viga (NBR 8800, 6.2.5; D-3928 e D-3929)
 - [x] MET.25l Resistência das soldas da alma da mísula na mesa dela, na viga e no pilar ou na chapa de ligação (NBR 8800, 6.2.5; D-4000)
+- [x] MET.25m Ponta da mesa da mísula em bisel, rente ao pilar ou à chapa: opção do joelho e da cumeeira, no 3D, na solda, na prancha da chapa, no CNC e no IFC (D-4001)
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
 - [ ] MET.22b Chapas de nó da treliça, suportes de terça e pontas dos contraventamentos, com o comprimento de corte (D-3162)

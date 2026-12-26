@@ -2449,6 +2449,8 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
         *lados,
         Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in ACOS), *(o.obj.aco for o in objetos))))),
         Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),
+        *([Propriedade("biseis", "Bisel da borda", "Chapa", CALCULADO, calcular=lambda o: o.get("biseis"), ajuda="O ângulo do corte com o esquadro; as medidas são as do meio da espessura")]
+          if any(o.obj.biseis for o in objetos) else []),
         Propriedade("furos", "Furos", "Chapa", CALCULADO, calcular=lambda o: o.get("furos"), ajuda="Os parafusos que passam pela chapa abrem os furos dela"),
         Propriedade("massa", "Massa", "Chapa", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"),
         Propriedade("classe", "Classe", "Fabricação", CALCULADO, calcular=lambda o: o.get("classe")),
@@ -2480,6 +2482,8 @@ class AtributosChapaMetalica(_DetalheMetalico):
             return self._lado(chave)
         if chave == "massa":
             return f"{formatar_numero(ps.massa(self.edificio, ps.CHAPA, self.obj), 2)} kg"
+        if chave == "biseis":
+            return ", ".join(f"{formatar_numero(abs(g), 1)}°" for _k, g in self.obj.biseis) or "—"
         if chave == "furos":
             return str(len(furos_da_chapa(self.edificio, self.obj)) or "—")
         if chave == "classe":

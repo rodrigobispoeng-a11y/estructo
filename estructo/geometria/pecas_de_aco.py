@@ -98,7 +98,11 @@ class PrismaDeAco:
 
 
 def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
-    return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.normal, c.u, c.v]), tuple(map(tuple, c.contorno)), *c.faixa)
+    R = np.column_stack([c.normal, c.u, c.v])
+    if c.biseis:                                             # MET.25m
+        atras, frente = (tuple(map(tuple, f)) for f in c.nas_faces)
+        return PrismaDeAco(c.id, np.array(c.origem, float), R, atras, *c.faixa, secao1=frente)
+    return PrismaDeAco(c.id, np.array(c.origem, float), R, tuple(map(tuple, c.contorno)), *c.faixa)
 
 
 def do_trecho(ident: str, t, angulo: float, contorno, vazio, perfil: str) -> PrismaDeAco:
@@ -432,7 +436,13 @@ def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     dentro = [f for f in furos if f not in fora]
     aneis = [_circulo(x, y, d / 2000.0) for x, y, d in dentro]
     area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
-    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
+    ponto = chapa.ponto
+    if chapa.biseis:                                         # cada canto do contorno vai ao lugar dele na face
+        na_face = {z: dict(zip(map(tuple, chapa.contorno), face)) for z, face in zip(chapa.faixa, chapa.nas_faces)}
+
+        def ponto(x, y, z):
+            return chapa.ponto(*na_face[z].get((x, y), (x, y)), z)
+    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
 
 
 def rosca_do_chumbador(grupo: ps.ParafusosMetalicos, espessura: float) -> float:

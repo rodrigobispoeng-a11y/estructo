@@ -145,6 +145,8 @@ def _do_portico(chapas: tuple[str, ...], misulas: tuple[str, ...], do_pilar: tup
             ("misula_h", "Altura na chapa", 50.0, 3000.0, {"ajuda": "Da mesa da viga à face de fora da mísula."}),
             ("misula_l", "Comprimento", 100.0, 10000.0, {"ajuda": "Da chapa à ponta da mísula, na perpendicular à chapa."}),
             ("misula_b", "Largura da mesa", 40.0, 1000.0, {}), ("misula_tf", "Espessura da mesa", 3.0, 100.0, {}), ("misula_tw", "Espessura da alma", 3.0, 100.0, {}))),
+        Parametro("misula_bisel", "Ponta da mesa em bisel", False, grupo="Mísula de chapas soldadas", se=com_misula,
+                  ajuda="A mesa encosta inteira na chapa ou no pilar, e o filete vale dos dois lados. Desligado, ela sai cortada no esquadro."),
         Parametro("enrijecer_viga", "Enrijecedores na ponta da mísula", False, grupo="Mísula de chapas soldadas", se=com_misula),
         _mm("t_enrijecer_viga", "Espessura deles", None, 3.0, 100.0, grupo="Mísula de chapas soldadas", se=(*com_misula, ("enrijecer_viga", (True,)))),
         *do_pilar,

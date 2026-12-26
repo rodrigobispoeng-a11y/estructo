@@ -179,6 +179,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2f Edifício lido do IFC: pilar no nível em que nasce, com o apoio dele, viga inclinada com as duas alturas e nome dos pavimentos do arquivo (D-3977 e D-3978)
 - [x] AS.2g Treliças, terças, U e cantoneiras do IFC no 3D do programa (D-3979)
 - [x] AS.2h Lugar da peça do IFC com o eixo da seção não perpendicular ao da peça
+- [x] AS.2i Treliças, terças, balanços e anéis do IFC como barras do modelo, no pórtico (D-4160 a D-4163)
 
 **H. Segunda entrega**
 

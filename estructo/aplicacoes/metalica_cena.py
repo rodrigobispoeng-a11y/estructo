@@ -44,6 +44,7 @@ class Peca:
     furados: list = field(default_factory=list)          # [(corpo, ponto, direção, ø, distâncias das faces furadas, se houver)]
     forma: object = None                      # as peças com a mesma forma têm os mesmos corpos nos eixos próprios
     elementos: tuple = ()                     # os ids das barras da tesoura ou do pilar treliçado
+    outros: tuple = ()                        # da peça curva do IFC, as barras dos outros trechos dela
     donos: tuple = ()                         # e o da barra de cada corpo de perfil: a cortada pode ter mais de um
 
     def __post_init__(self) -> None:
@@ -172,11 +173,10 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
                 continue
             R, T = np.column_stack([lugar.es, lugar.eu, lugar.ev]), np.array(lugar.origem, float)
             if peca.elemento != pd.AVULSA or peca.partes[0].tipo == pd.PERFIL:
-                if lugar.elemento_id:
-                    cobre.add(lugar.elemento_id)
+                cobre.update(lugar.elementos)
                 q = Peca(peca.marca, peca.elemento, peca.partes[0].nome, R, T, [b.movido(R, T) for b in base if b is not None],
                          float(s.min()), float(s.max()), [(R @ np.array(f[:3]) + T, R @ np.array(f[3:6])) for x in peca.partes for f in x.furos],
-                         lugar.elemento_id, forma=id(peca))
+                         lugar.elemento_id, forma=id(peca), outros=lugar.outros)
                 for c in q.corpos:
                     c.dono = q
                 q.furados = [(c, R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), f[6], f[7:]) for c, x in zip(q.corpos, (x for x in peca.partes if x.faces))

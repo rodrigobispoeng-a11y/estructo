@@ -480,6 +480,13 @@ def completar(projeto) -> None:
         _mudar_projeto(perfis, acos)
 
 
+def acrescentar(perfis: list[PerfilProprio]) -> None:
+    """AS.2i: os perfis que um arquivo lido traz e o catálogo não tem. O nome que já existe fica com as medidas dele; o projeto só leva os que usa."""
+    novos = {d.nome: d for d in perfis if d.nome not in pf.catalogo()}
+    if novos:
+        _mudar_projeto(_PERFIS_DO_PROJETO | novos, _ACOS_DO_PROJETO)
+
+
 def assumir(projeto) -> None:
     """O projeto passa a ser o aberto na tela: valem os próprios dele e saem os do anterior. None: nenhum aberto."""
     global _ABERTO

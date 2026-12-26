@@ -154,7 +154,7 @@ def test_perfis_marcas_e_edificio(tmp_path):
     assert por_nome["W 200 × 71,0"][0].marca == "PL1"                   # sem marca no arquivo, a do programa
     e, avisos = la.montar(lida, "Obra")
     assert len(e.pilares) == 2 and sum(len(p.vigas) for p in e.pavimentos) == 2
-    assert any(CANTONEIRA + " (3)" in x for x in avisos)
+    assert not e.barras_metalicas and any("3 peça(s) não se ligam" in x for x in avisos)          # as cantoneiras estão soltas no ar (AS.2i)
 
 
 def test_reference_so_e_marca_no_advance_steel(tmp_path):

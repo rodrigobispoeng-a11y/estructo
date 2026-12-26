@@ -2193,11 +2193,13 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "numeracao_metalica", ()):
         x.id = _novo_id()
         trocar_pecas(x, pecas)
+    novos = {**mapa, **barras}
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
-        d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}
+        d.assinaturas = {novos[i]: a for i, a in d.assinaturas.items() if i in novos}
         for lugar in (x for p in d.pecas for x in p.lugares):
-            lugar.elemento_id = mapa.get(lugar.elemento_id, "")
+            lugar.elemento_id, *lugar.outros = [novos[i] for i in lugar.elementos if i in novos] or [""]
+            lugar.outros = tuple(lugar.outros)
     def _chave(chave: str) -> str:
         pav_id, _, n = chave.partition("#")
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"

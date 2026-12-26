@@ -65,8 +65,9 @@ def galpao(a):
 def lido(tmp_path_factory):
     a = _Advance()
     n = galpao(a)
-    e = la.edificio(_gravar(a, tmp_path_factory.mktemp("as2g")), "Galpão")[0]
-    return e, n
+    crua = la.ler_sem_marcas(_gravar(a, tmp_path_factory.mktemp("as2g")))
+    crua.barras = []                                     # como as que não se ligam a nada: as outras são barras do modelo desde a AS.2i
+    return la.montar(la.dar_marcas(crua), "Galpão")[0], n
 
 
 class _Registro:

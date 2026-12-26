@@ -15,6 +15,8 @@ from itertools import pairwise
 
 import numpy as np
 
+from estructo.aco import biblioteca as bb
+from estructo.bim import barras_do_ifc as bi
 from estructo.bim.solidos_ifc import Solidos, ligar_aneis, lugar_no_arquivo, nome_da_secao
 from estructo.modelo import elementos as el
 from estructo.modelo import pecas_detalhadas as pd
@@ -31,6 +33,9 @@ DE_ACO = re.compile(r"^\s*(ASTM|A\W?\d{2,3}|S\W?\d{3}|USI|COS|SAC|MR\W?\d|AR\W?\
 DE_CONCRETO = re.compile(r"^\s*(C\s?\d{2}(/\d{2,3})?\b|FCK|CONCRE)", re.IGNORECASE)
 SEM_PERFIL = "o arquivo não tem perfis de aço com marca ou seção reconhecida."
 REFERENCIA = 300.0                   # mm: o objeto genérico sem marca nem aço, mais grosso que isto, é o modelo de outra disciplina
+ACO_KG_MM3 = 7.85e-6
+RETO = math.cos(math.radians(0.5))
+NA_SECAO = 1.5                       # mm: entre a medida do corpo e a do nome do perfil
 ENCOSTA = 3.0                        # mm: corpos da mesma marca a menos disto são da mesma peça
 LIMITE_DO_MODELO = 0.90              # |cosseno| com a vertical: acima, pilar; abaixo de 0,10, viga
 ALCANCE_DO_NO = 900.0                # mm: da ponta do perfil ao eixo do apoio em que ela se prende
@@ -302,15 +307,18 @@ def _circulo(anel: np.ndarray) -> tuple[np.ndarray, float] | None:
     perto dele que o do hexágono (0,866 do raio), como o lado reto da janela de cantos arredondados."""
     if len(anel) < 6:
         return None
-    v = np.cross(anel - anel[0], np.roll(anel, -1, 0) - anel[0])
-    n = v.sum(0)
-    if not n.any():
+    meio = _centro_da_area(anel)                       # a média dos vértices sai do lugar quando um deles se repete
+    if meio is None:
         return None
-    # o centro da área: a média dos vértices sai do lugar quando um deles se repete
-    meio = anel[0] + ((v @ n)[:, None] * (anel + np.roll(anel, -1, 0) - 2 * anel[0])).sum(0) / (3 * float(n @ n))
     r = np.linalg.norm(anel - meio, axis=1)
     lados = np.linalg.norm((anel + np.roll(anel, 1, 0)) / 2 - meio, axis=1)
     return (meio, float(r.max())) if r.min() > 0.93 * r.max() and lados.min() > 0.85 * r.max() else None
+
+
+def _centro_da_area(anel: np.ndarray) -> np.ndarray | None:
+    v = np.cross(anel - anel[0], np.roll(anel, -1, 0) - anel[0])
+    n = v.sum(0)
+    return anel[0] + ((v @ n)[:, None] * (anel + np.roll(anel, -1, 0) - 2 * anel[0])).sum(0) / (3 * float(n @ n)) if n.any() else None
 
 
 def _boca_de_tubo(fora: np.ndarray, centro: np.ndarray, raio: float, comprimento: float) -> bool:
@@ -378,7 +386,9 @@ def _chave_do_perfil(nome: str) -> tuple:
 
 def _catalogo_por_chave() -> dict:
     if not _POR_CHAVE:
-        _POR_CHAVE.update({_chave_do_perfil(n): n for n in pf.catalogo()})
+        # os que uma leitura anterior trouxe não contam: a peça da revisão guarda o mesmo nome do arquivo
+        trazidos = {n for n, d in bb.definicoes()[0].items() if d.categoria == bi.CATEGORIA}
+        _POR_CHAVE.update({_chave_do_perfil(n): n for n in pf.catalogo() if n not in trazidos})
     return _POR_CHAVE
 
 
@@ -497,22 +507,175 @@ def _conjuntos(corpos: list[_Corpo]) -> list[list[_Corpo]]:
 
 
 # --- as peças ---------------------------------------------------------------------------------------------------------
+def _medidas(c: _Corpo) -> tuple[float, float] | None:
+    """(altura, largura) em mm da seção que o nome do perfil diz."""
+    p = pf.catalogo().get(perfil_do_catalogo(c.secao)) or bi.perfil_do_nome(c.secao)
+    return (p.h or p.b, p.b) if p is not None else None
+
+
+def _pontas_do_perfil(c: _Corpo) -> tuple | None:
+    """AS.2i: ((meio, direção da altura) de cada ponta), no edifício, do corpo reto cujos eixos no arquivo não são os do perfil: o de faces planas dado
+    nos eixos do mundo. None no que está nos eixos dele ou sem as duas pontas com a seção do perfil."""
+    medidas = _medidas(c)
+    if medidas is None:
+        return None
+    h, b = medidas
+    lados = np.sort(c.hi - c.lo)[:2]
+    if (np.abs(lados - sorted((h, b))) < NA_SECAO).all():
+        return None
+    achadas = []
+    for f in c.faces:
+        f = separar_furos(f)[0]
+        if len(f) < 4:
+            continue
+        n = _normal(f - f[0])
+        area = float(np.linalg.norm(n))
+        if area < 1.0:
+            continue
+        n, arestas = n / area, np.roll(f, -1, 0) - f
+        x = arestas[int(np.argmax(np.linalg.norm(arestas, axis=1)))]
+        x = x / np.linalg.norm(x)
+        q = f @ np.column_stack([x, np.cross(n, x)])
+        lo, hi = q.min(0), q.max(0)
+        for k in (0, 1):                                 # qual dos dois lados da face é a altura
+            if abs(hi[k] - lo[k] - h) < NA_SECAO and abs(hi[1 - k] - lo[1 - k] - b) < NA_SECAO:
+                y = np.cross(n, x)
+                meio = x * (lo[0] + hi[0]) / 2 + y * (lo[1] + hi[1]) / 2 + n * float(f[0] @ n)
+                achadas.append((len(f), c.R @ meio + c.T, c.R @ (x if k == 0 else y), c.R @ n))
+                break
+    if len(achadas) < 2:
+        return None
+    lados_da_ponta = max(a[0] for a in achadas)              # a ponta tem o contorno da seção; o lado do corpo é um retângulo
+    pontas = [a[1:] for a in achadas if a[0] == lados_da_ponta]
+    if len(pontas) != 2 or np.linalg.norm(vao := pontas[1][0] - pontas[0][0]) < 1.0:
+        return None
+    return tuple((meio, alto) for meio, alto, _n in pontas) if all(abs(_unitaria(vao) @ n) > RETO for *_x, n in pontas) else None
+
+
+@dataclass
+class _Arco:
+    """O perfil calandrado, no edifício (mm): o centro no meio da largura dele, o raio do meio da seção e os ângulos das pontas a partir de `x`."""
+    centro: np.ndarray
+    x: np.ndarray
+    y: np.ndarray
+    raio: float
+    pontas: tuple[float, float]
+    alto_no_raio: bool                                   # a altura da seção está no plano do arco
+    fora: tuple[float, float]                            # do meio da caixa ao centro da seção: no raio e no eixo do arco
+
+    def radial(self, t: float) -> np.ndarray:
+        return math.cos(t) * self.x + math.sin(t) * self.y
+
+
+def _arco(c: _Corpo) -> _Arco | None:
+    """O arco do corpo curvo. O eixo dele é um dos do corpo ou o da maior face plana; a mediatriz de cada corda passa pelo centro."""
+    medidas = _medidas(c)
+    if medidas is None or (np.abs(np.sort(c.hi - c.lo)[:2] - sorted(medidas)) < NA_SECAO).all() or len(c.faces) < 12:
+        return None
+    a = np.vstack(c.faces)
+    d = np.vstack([np.roll(f, -1, 0) for f in c.faces]) - a
+    maior = max(c.faces, key=len)
+    for n in (*np.eye(3)[np.argsort(c.hi - c.lo)], _unitaria(_normal(maior - maior[0]))):
+        arco = _arco_em_volta(c, medidas, n, a, d)
+        if arco is not None:
+            return arco
+    return None
+
+
+def _arco_em_volta(c: _Corpo, medidas, n: np.ndarray, a: np.ndarray, d: np.ndarray) -> _Arco | None:
+    x = np.cross(n, (1.0, 0.0, 0.0) if abs(n[0]) < 0.9 else (0.0, 1.0, 0.0))
+    x = _unitaria(x)
+    P = np.column_stack([x, np.cross(n, x), n])
+    q, e = a @ P, d @ P
+    tam = np.linalg.norm(e[:, :2], axis=1)
+    cordas = (np.abs(e[:, 2]) < 0.5) & (tam > 0.5)
+    if cordas.sum() < 6:
+        return None
+    e, tam = e[cordas, :2] / tam[cordas, None], tam[cordas]
+    valor = (e * (q[cordas, :2] + e * tam[:, None] / 2)).sum(1)
+    ao_longo = np.linalg.svd(q[:, :2] - q[:, :2].mean(0), full_matrices=False)[2][0]
+    peso = tam * (e @ ao_longo) ** 4                         # começa pelas que vão com o comprimento
+    for _vez in range(12):                                   # as arestas da seção não são cordas e perdem o peso
+        centro = np.linalg.lstsq(e * peso[:, None], valor * peso, rcond=None)[0]
+        longe = np.abs(e @ centro - valor)
+        peso = tam / (1.0 + (longe / 2.0) ** 2)
+    todos = np.vstack(c.faces) @ P
+    raios = np.linalg.norm(todos[:, :2] - centro, axis=1)
+    (r0, r1), (z0, z1) = (raios.min(), raios.max()), (todos[:, 2].min(), todos[:, 2].max())
+    h, b = medidas
+    folga = 2 * NA_SECAO + min(20.0, float(tam[longe < 2.0].max(initial=0.0)) ** 2 / (8 * max(raios.min(), 1.0)))      # o canto cortado em cima da corda
+    no_raio = abs(r1 - r0 - h) < folga and abs(z1 - z0 - b) < folga
+    if not no_raio and not (abs(r1 - r0 - b) < folga and abs(z1 - z0 - h) < folga):
+        return None
+    eixo = _unitaria(todos[:, :2].mean(0) - centro)
+    ao_lado = np.array([-eixo[1], eixo[0]])
+    t = np.arctan2((todos[:, :2] - centro) @ ao_lado, (todos[:, :2] - centro) @ eixo)
+    pesos, soma = 0.0, np.zeros(2)                           # o centro das faces ao longo do perfil: o lado da alma do U
+    for g in c.faces:
+        g = g @ P
+        a = _area(g)
+        pesos, soma = pesos + a, soma + a * np.array([np.linalg.norm(g[:, :2] - centro, axis=1).mean(), g[:, 2].mean()])
+    fora = soma / pesos - ((r0 + r1) / 2, (z0 + z1) / 2)
+    return _Arco(c.R @ (P @ np.array([*centro, (z0 + z1) / 2])) + c.T, c.R @ (P[:, :2] @ eixo), c.R @ (P[:, :2] @ ao_lado), float(r0 + r1) / 2,
+                 (float(t.min()), float(t.max())), no_raio, tuple(fora.tolist()))
+
+
+def _eixo_do_perfil(c: _Corpo, R: np.ndarray, T: np.ndarray) -> tuple[list, list]:
+    """(pontos do eixo pelo meio da seção, [(direção da altura, do meio da caixa ao centro da área) de cada trecho]), no edifício (mm). O reto tem
+    um trecho; no arco, a corda de cada um passa a até `FLECHA` dele."""
+    arco = _arco(c)
+    if arco is None:
+        s = (c.pontos - T) @ R[:, 0]
+        # a face da ponta, também a cortada em ângulo: ao longo do eixo, o centro da área dela cai no da seção
+        faces = [(c.R @ _normal(f - f[0]) @ R[:, 0], f) for f in (separar_furos(f)[0] for f in c.faces)]
+        faces = [(abs(a), f) for a, f in faces if abs(a) > 0.3 * _area(f) > 0.0]
+        meio = _centro_da_area(max(faces, key=lambda x: x[0])[1]) if faces else None
+        fora = np.zeros(3) if meio is None else R @ (((c.R @ meio + c.T - T) @ R) * (0.0, 1.0, 1.0))
+        return [T + R[:, 0] * s.min(), T + R[:, 0] * s.max()], [(R[:, 2], fora)]
+    t0, t1 = arco.pontas
+    n = max(2, math.ceil((t1 - t0) / (2 * math.acos(1 - min(1.0, bi.FLECHA / arco.raio)))))
+    angulos, k = np.linspace(t0, t1, n + 1), np.cross(arco.x, arco.y)
+    trechos = []
+    for t in (angulos[:-1] + angulos[1:]) / 2:
+        raio = arco.radial(t)
+        trechos.append((raio if arco.alto_no_raio else k, arco.fora[0] * raio + arco.fora[1] * k))
+    return [arco.centro + arco.raio * arco.radial(t) for t in angulos], trechos
+
+
+def _unitaria(v: np.ndarray) -> np.ndarray:
+    return v / max(float(np.linalg.norm(v)), 1e-12)
+
+
 def _eixos_da_peca(c: _Corpo) -> tuple[np.ndarray, np.ndarray]:
     """(R com as colunas s, u, v, origem) do perfil principal: s ao longo dele, v na altura da seção, a origem no centro da caixa na ponta."""
     lados = c.hi - c.lo
     longo = int(np.argmax(lados))
     outros = [k for k in range(3) if k != longo]
-    p = pf.catalogo().get(perfil_do_catalogo(c.secao))
+    medidas = _medidas(c)
+    pontas = _pontas_do_perfil(c)
+    if pontas is not None:                             # AS.2i: os eixos saem das pontas do perfil, e não da caixa do corpo
+        es = pontas[1][0] - pontas[0][0]
+        es = es / np.linalg.norm(es)
+        return _no_sentido(c, es, _unitaria(pontas[0][1] - (pontas[0][1] @ es) * es))
+    if (arco := _arco(c)) is not None:                 # o calandrado: a corda e o plano do arco
+        meio = sum(arco.pontas) / 2
+        return _no_sentido(c, _unitaria(np.cross(np.cross(arco.x, arco.y), arco.radial(meio))), arco.radial(meio) if arco.alto_no_raio else np.cross(arco.x, arco.y))
     es = c.R[:, longo]
-    if p is not None and abs(p.h - p.b) > 1.0:
-        alto = min(outros, key=lambda k: abs(lados[k] - p.h))
+    if medidas is not None and abs(medidas[0] - medidas[1]) > 1.0:
+        alto = min(outros, key=lambda k: abs(lados[k] - medidas[0]))
     else:                                              # seção de lados iguais: a altura é a direção que o arquivo dá por segundo
         alto = outros[1]
     ev = c.R[:, alto]
     if abs(es[2]) < 0.7:                               # a peça deitada tem v para cima
-        if abs(ev[2]) < 0.5 and p is None:
+        if abs(ev[2]) < 0.5 and medidas is None:
             alto = next(k for k in outros if k != alto)
             ev = c.R[:, alto]
+    return _no_sentido(c, es, ev)
+
+
+def _no_sentido(c: _Corpo, es: np.ndarray, ev: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(R, origem) com o sentido de sempre: a altura para cima e o eixo para +x, ou para cima na peça em pé."""
+    if abs(es[2]) < 0.7:
         ev = ev if ev[2] > 0 or abs(ev[2]) < 1e-6 else -ev
         es = es if (es[0], es[1]) > (1e-6, 0.0) or abs(es[0]) <= 1e-6 and es[1] > 0 else -es
     elif es[2] < 0:
@@ -583,6 +746,8 @@ class EstruturaLida:
     avisos: list
     avisos_da_leitura: list = field(default_factory=list)      # os que vêm depois dos das marcas
     niveis: list = field(default_factory=list)                 # [(nome, cota em mm)], os pavimentos do arquivo
+    barras: list = field(default_factory=list)                 # AS.2i: [`barras_do_ifc.BarraLida`]
+    perfis: list = field(default_factory=list)                 # os perfis que o catálogo não tem, como `biblioteca.PerfilProprio`
 
 
 def ler(caminho: str) -> EstruturaLida:
@@ -597,7 +762,8 @@ def copiar(lida: EstruturaLida) -> EstruturaLida:
         return lugares.setdefault(id(x), replace(x))
     d = replace(lida.detalhamento, pecas=[replace(p, partes=[replace(x) for x in p.partes], lugares=[lugar(x) for x in p.lugares]) for p in lida.detalhamento.pecas],
                 parafusos=[replace(b, lugares=list(b.lugares)) for b in lida.detalhamento.parafusos])
-    return EstruturaLida(d, [(lugar(a), *x) for a, *x in lida.pilares], [(lugar(a), *x) for a, *x in lida.vigas], list(lida.avisos), list(lida.avisos_da_leitura), list(lida.niveis))
+    return EstruturaLida(d, [(lugar(a), *x) for a, *x in lida.pilares], [(lugar(a), *x) for a, *x in lida.vigas], list(lida.avisos), list(lida.avisos_da_leitura), list(lida.niveis),
+                          [replace(x, lugar=lugar(x.lugar)) for x in lida.barras], list(lida.perfis))
 
 
 def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> EstruturaLida:
@@ -622,6 +788,7 @@ def dar_marcas(crua: EstruturaLida, antes: pd.DetalhamentoMetalico | None = None
     lida.avisos += lida.avisos_da_leitura
     lida.pilares = [(a, b, m.removeprefix(d.prefixo)) for a, b, m in lida.pilares]
     lida.vigas = [(a, b, m.removeprefix(d.prefixo), e) for a, b, m, e in lida.vigas]
+    lida.barras = [replace(x, marca=x.marca.removeprefix(d.prefixo)) for x in lida.barras]
     return lida
 
 
@@ -657,7 +824,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             blocos.append(c)
         else:
             resto.append(c)
-    pilares, vigas, avisos, fora = [], [], [], Counter()
+    pilares, vigas, barras, avisos, fora, proprios = [], [], [], [], Counter(), {}
     prontas: dict = {}
 
     def parte(c, R, T):
@@ -673,10 +840,9 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             R, T = _eixos_da_peca(principal)
             deitado = abs(R[2, 0])
             nome = perfil_do_catalogo(principal.secao)
-            if not nome:
-                fora[principal.secao] += 1
             forma_i = nome and pf.perfil(nome).forma == "I"
-            elemento = pd.PILAR if forma_i and deitado > LIMITE_DO_MODELO else pd.VIGA if forma_i and deitado < 1 - LIMITE_DO_MODELO else \
+            em_pe = abs(R[2, 2]) > LIMITE_DO_MODELO         # a viga do modelo tem a alma de prumo; a deitada é barra (AS.2i)
+            elemento = pd.PILAR if forma_i and deitado > LIMITE_DO_MODELO else pd.VIGA if forma_i and em_pe and deitado < 1 - LIMITE_DO_MODELO else \
                 pd.ESCADA if len(perfis) > 6 else pd.AVULSA
         else:
             principal, elemento, nome = g[0], pd.AVULSA, ""
@@ -697,6 +863,10 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
             pilares.append((lugar, nome, marca))
         elif elemento == pd.VIGA:
             vigas.append((lugar, nome, marca, _eixo_no_topo(perfis, nome)))
+        elif elemento == pd.AVULSA and len(perfis) == 1 and (barra := _barra(principal, R, T, nome, marca, lugar, proprios)):
+            barras.append(barra)
+        elif perfis and not nome:
+            fora[principal.secao] += 1
     for tipo, lista in ((pd.PORCA, porcas), (None, blocos)):
         for c in lista:
             R, T = c.R, c.T
@@ -710,7 +880,7 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
     d = pd.DetalhamentoMetalico(pecas=pecas, parafusos=[
         pd.ParafusoDetalhado(a, b, lugares=v, faces=[list(f) for f in forma]) for (a, b, forma), v in sorted(parafusos.items())])
     if fora:
-        avisos.append("perfis fora do catálogo, que saem só no detalhamento, sem pilar nem viga no modelo: " +
+        avisos.append("perfis fora do catálogo, que saem só no detalhamento, sem peça no modelo: " +
                       ", ".join(f"{n} ({k})" for n, k in sorted(fora.items())) + ".")
     depois: list = []
     grossas = sum(1 for c in blocos if not str(c.prop(ACO) or "").strip())
@@ -722,7 +892,33 @@ def ler_sem_marcas(caminho: str) -> EstruturaLida:
         depois.append(f"{len(de_fora)} objeto(s) genérico(s) sem marca nem aço, como o concreto de referência, ficaram de fora.")
     if perdidos:
         depois.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
-    return EstruturaLida(d, pilares, vigas, avisos, depois, niveis)
+    return EstruturaLida(d, pilares, vigas, avisos, depois, niveis, barras, list(proprios.values()))
+
+
+def _barra(c: _Corpo, R, T, nome: str, marca: str, lugar, proprios: dict) -> bi.BarraLida | None:
+    """AS.2i: a peça de um perfil só como barra; None na curta, que é ligação, e na de perfil que nem o nome dela descreve."""
+    proprio = None if nome else bi.perfil_do_nome(c.secao)
+    if not (nome or proprio):
+        return None
+    eixo, trechos = _eixo_do_perfil(c, R, T)
+    massa = (pf.perfil(nome) if nome else bb.perfil(proprio)).massa
+    comprimento = sum(float(np.linalg.norm(b - a)) for a, b in pairwise(eixo))
+    if comprimento < bi.CURTA * max(_medidas(c)) or _volume(c) * ACO_KG_MM3 < bi.CHEIA * massa * comprimento / 1000.0:
+        return None
+    if proprio is not None:
+        nome = proprios.setdefault(proprio.nome, replace(proprio)).nome
+    P, origem = lugar.R, np.array(lugar.origem, float)       # nos eixos da peça, que são os da igual a ela
+    return bi.BarraLida(lugar, nome, marca, bi.funcao(c.nome), [tuple(np.round((q - origem) @ P, 2).tolist()) for q in eixo],
+                        [tuple(tuple(np.round(v @ P, 4).tolist()) for v in t) for t in trechos])
+
+
+def _volume(c: _Corpo) -> float:
+    """mm³, pelo teorema da divergência."""
+    a = np.vstack(c.faces)
+    b = np.vstack([np.roll(f, -1, 0) for f in c.faces])
+    quantos = [len(f) for f in c.faces]
+    o = np.repeat([f[0] for f in c.faces], quantos, axis=0)
+    return abs(float((o * np.cross(a - o, b - o)).sum())) / 6
 
 
 def _espessura(c: _Corpo, lados) -> float:
@@ -874,10 +1070,11 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
     for pav in e.pavimentos:
         _juntar_nos(pav.vigas)
     _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
-    todos = {x.id: x for x in (*e.pilares, *(v for p in e.pavimentos for v in p.vigas))}
-    d.assinaturas = {i: pd.assinatura(e, x) for i, x in todos.items()}
+    bb.acrescentar(lida.perfis)
+    avisos = [*lida.avisos, *bi.criar(e, lida.barras)]
+    d.assinaturas = {i: pd.assinatura(e, x) for i, x in pd.elementos(e).items()}
     e.detalhamentos_metalicos = [d]
-    return e, lida.avisos
+    return e, avisos
 
 
 INCLINADA, PE_NO_NIVEL = 5.0, 300.0      # mm: o desnível de uma ponta à outra; do pé do pilar ao nível de que ele nasce

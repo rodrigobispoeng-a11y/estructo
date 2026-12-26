@@ -1043,7 +1043,7 @@ class _Montador:
                 self.trelicas.append(Trelica(c.nome + (f".{r}" if len(grupos) > 1 else ""), c.tipo, barras, cortadas=cortadas,
                                              onde=c.id + (f"{mf.SEPARADOR}{r}" if r else "")))
         for b in self.e.barras_metalicas:
-            if b.id in nas_trelicas or b.perfil not in pf.catalogo():
+            if b.id in nas_trelicas or b.id in self.cobertos or b.perfil not in pf.catalogo():
                 continue
             self.prontos += self._pedacos(b)
 
@@ -1167,7 +1167,7 @@ class _Montador:
 
     def _avisar_dos_vencidos(self) -> None:
         """O elemento que mudou depois do detalhe do arquivo volta aos critérios; o vizinho dele continua com o do arquivo."""
-        nomes = {x.id: x.nome for x in (*self.e.pilares, *(v for p in self.e.pavimentos for v in p.vigas))}
+        nomes = {i: x.nome for i, x in pd.elementos(self.e).items()}
         fora = {nomes[i] for d in self.e.detalhamentos_metalicos for i in pd.vencidos(self.e, d) if i in nomes}
         if fora:
             self.f.avisos.append("mudaram no modelo depois do detalhe lido do IFC e agora seguem os critérios: " + ", ".join(sorted(fora)) + ".")

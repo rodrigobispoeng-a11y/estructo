@@ -229,6 +229,8 @@ def montar(obra, prismas) -> Detalhe3D:
             perfil = c.tipo == pd.PERFIL
             if perfil:
                 cobertos[dono].update(p.id for p in prismas[dono] if _passa(p, c.caixa))
+                for i in q.outros:                             # a peça curva é o corpo de todas as barras dela
+                    cobertos[i].update(p.id for p in prismas.get(i, ()))
                 if dono in inteiros:
                     continue
             malha = (aco if perfil else chapas)[(dono, *lugar)]

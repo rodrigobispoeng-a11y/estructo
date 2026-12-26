@@ -603,9 +603,12 @@ def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | 
     orfas = [p for p in d.pecas if not p.marca and p.partes and p.partes[0].tipo == pd.PERFIL] if velhas.pecas else []
     unicas = _Unicas()
     das_pecas = {}
-    for elemento in {p.elemento for p in orfas}:                 # o pilar não herda a marca de uma viga
-        destas = [p for p in orfas if p.elemento == elemento]
-        delas = {p.marca for p in velhas.pecas if p.elemento == elemento} - do_arquivo
+    # o pilar não herda a marca de uma viga; a avulsa que não tem a dela, sim: o I deitado já foi lido como viga (AS.2i)
+    for elemento, era in [*((x, x) for x in dict.fromkeys(p.elemento for p in orfas)), (pd.AVULSA, pd.VIGA)]:
+        destas = [p for p in orfas if p.elemento == elemento and id(p) not in das_pecas]
+        delas = {p.marca for p in velhas.pecas if p.elemento == era} - do_arquivo - set(das_pecas.values())
+        if not destas or not delas:
+            continue
         das_pecas |= {id(destas[k]): m for k, m in velhas.conjuntos([(Geometria(p), _meios(p, p.partes), "") for p in destas], delas.__contains__).items()}
     for p in d.pecas:
         for x in p.partes:
@@ -733,7 +736,7 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
     furos, pes, firmes = [], [], []
     for p in d.pecas:
         for x in p.lugares:
-            if x.elemento_id in fora:
+            if not fora.isdisjoint(x.elementos):
                 sai.add(id(x))
                 R, T = np.column_stack([x.es, x.eu, x.ev]), np.array(x.origem, float)
                 furos += [R @ np.array(f[:3], float) + T for q in p.partes for f in q.furos]
@@ -742,7 +745,7 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
                 R, T = np.column_stack([x.es, x.eu, x.ev]), np.array(x.origem, float)
                 pts = np.vstack(chapas) @ R.T + T
                 baixo = pts[pts[:, 2] < pts[:, 2].min() + 60.0]
-                (pes if x.elemento_id in fora else firmes).append((baixo.min(0), baixo.max(0)))
+                (pes if not fora.isdisjoint(x.elementos) else firmes).append((baixo.min(0), baixo.max(0)))
     for p in d.pecas:
         if p.elemento != pd.AVULSA or not p.partes or p.partes[0].tipo == pd.PERFIL:
             continue
@@ -798,7 +801,7 @@ def exatas(edificio):
                         nome = x.nome.removeprefix("BARRA ROSCADA ")
                         parafusos[(nome, f"{comprimento:.0f} mm", x.aco or "ASTM A36")] += len(lugares)
                 continue
-            cobertos |= {x.elemento_id for x in lugares if x.elemento_id}
+            cobertos |= {i for x in lugares for i in x.elementos}
             g = unica.geometria(p)
             igual = next((y for y in grupos if y[0] == p.marca and _a_mesma(y[2], g)), None)
             if igual is not None:                            # a mesma marca com décimos de diferença: uma peça só

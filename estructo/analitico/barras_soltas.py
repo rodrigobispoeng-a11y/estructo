@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from dataclasses import replace
+from functools import cached_property
+from itertools import product
 
 import numpy as np
 
@@ -115,7 +117,7 @@ class BarrasSoltas:
         from estructo.geometria.solidos import solidos_do_pilar
         for pilar in sorted(self.g.ed.pilares, key=ordem_estavel):
             prismas = sorted(solidos_do_pilar(self.g.ed, pilar), key=lambda p: p.z0)
-            for b in self.barras:
+            for b in self._perto_do_pilar(prismas):
                 self._no_pilar(b, pilar, prismas)
             for n in self.guardados:
                 prisma = next((p for p in prismas if p.z0 - FOLGA <= n.ponto[2] <= p.z1 + FOLGA
@@ -127,7 +129,7 @@ class BarrasSoltas:
                         self.g._cotas_escada[pilar.id].append(z)
 
     def _entre_barras(self) -> None:
-        caixas = np.array([[*map(min, b.inicio, b.fim), *map(max, b.inicio, b.fim)] for b in self.barras])
+        caixas = self._caixas
         for i, p in enumerate(self.barras):
             perto = ((caixas[i + 1:, :3] <= caixas[i, 3:] + FOLGA) & (caixas[i + 1:, 3:] >= caixas[i, :3] - FOLGA)).all(axis=1)
             for q in (self.barras[i + 1 + k] for k in np.flatnonzero(perto)):
@@ -164,6 +166,20 @@ class BarrasSoltas:
                 _d, k, x = min(perto)
                 self.na_mesa[(m.id, s)] = (cheias[k], self._corte(cheias[k], x))
 
+    @cached_property
+    def _caixas(self) -> np.ndarray:
+        """(barras, 6): os menores e os maiores x, y e z de cada uma."""
+        return np.array([[*map(min, b.inicio, b.fim), *map(max, b.inicio, b.fim)] for b in self.barras]).reshape(-1, 6)
+
+    def _perto_do_pilar(self, prismas) -> list:
+        """As barras com a caixa encostada na do pilar, na ordem delas: numa treliça lida do IFC são poucas de milhares."""
+        if not prismas or not self.barras:
+            return []
+        xy = np.array([c for p in prismas for c in p.contorno], float)[:, :2]
+        lo = (*(xy.min(0) - 2 * FOLGA), min(p.z0 for p in prismas) - 2 * FOLGA)
+        hi = (*(xy.max(0) + 2 * FOLGA), max(p.z1 for p in prismas) + 2 * FOLGA)
+        return [self.barras[k] for k in np.flatnonzero((self._caixas[:, :3] <= hi).all(1) & (self._caixas[:, 3:] >= lo).all(1))]
+
     def _no_pilar(self, b, pilar, prismas) -> None:
         cruza = b.funcao not in bm.NAO_CRUZAM or b.funcao == bm.LONGARINA
         for prisma in prismas:
@@ -184,6 +200,7 @@ class BarrasSoltas:
                     continue
                 z = _em(b.inicio, b.fim, s)[2]
                 z = next((c for c in (prisma.z0, prisma.z1) if abs(c - z) <= CURTA), z)
+                z = next((c for c in self.g._cotas_escada[pilar.id] if abs(c - z) <= FOLGA), z)            # o pilar não se parte em pedaço de milímetro
                 self.no_pilar[(b.id, s)] = (pilar.id, ct.arred(z))
                 if ct.arred(z) not in self.g._cotas_escada[pilar.id]:
                     self.g._cotas_escada[pilar.id].append(ct.arred(z))
@@ -193,8 +210,10 @@ class BarrasSoltas:
         if not self.barras and not self.guardados:
             return
         g = self.g
-        self.livres: list[str] = []
+        self.livres: dict[str, None] = {}
+        self._grade: dict[tuple, list[tuple[int, str]]] = defaultdict(list)          # os nós livres por célula de 2 × FOLGA
         self.vigas = self._medidas_das_vigas()
+        self._trechos = _TrechosDeViga(self._das_vigas())
         for b in self.barras:
             if b.funcao not in bm.NAO_CRUZAM:
                 self._cruzar_vigas(b)
@@ -334,22 +353,22 @@ class BarrasSoltas:
         return saida
 
     def _das_vigas(self):
-        """(índice, pontas do trecho deformável, medidas) das barras de viga, com as partidas agora."""
-        g = self.g
-        for k, b in enumerate(g.barras):
+        """(barra, pontas do trecho deformável, medidas) das barras de viga."""
+        for b in self.g.barras:
             o = b.origem[0] if b.tipo == "portico" and b.origem else None
             medidas = self.vigas.get((o.elemento_id, o.ocorrencia)) if o is not None and o.motivo == "trecho_viga" else None
             if medidas is not None:
-                yield k, *self._pontas(b), medidas
+                yield b, *self._pontas(b), medidas
 
     def _pontas(self, b):
         return tuple(_soma(self.g.xyz(n), self.g.offsets[o].vetor) if o else self.g.xyz(n)
                      for n, o in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)))
 
     def _cruzar_vigas(self, b) -> None:
-        for _k, p, q, (meia, abaixo, acima) in list(self._das_vigas()):
-            achado = _mais_perto((*b.inicio[:2], 0.0), (*b.fim[:2], 0.0), (*p[:2], 0.0), (*q[:2], 0.0)) \
-                if math.dist(b.inicio[:2], b.fim[:2]) > pg.TOL else None
+        if math.dist(b.inicio[:2], b.fim[:2]) <= pg.TOL:
+            return
+        for _v, p, q, (_meia, abaixo, acima) in self._trechos.perto(b.inicio, b.fim):
+            achado = _mais_perto((*b.inicio[:2], 0.0), (*b.fim[:2], 0.0), (*p[:2], 0.0), (*q[:2], 0.0))
             if achado is None:
                 continue
             s = achado[0] * b.comprimento / math.dist(b.inicio[:2], b.fim[:2])
@@ -364,28 +383,32 @@ class BarrasSoltas:
         na_viga = self._no_da_viga(p)
         if na_viga is not None:
             return na_viga
-        perto = min(self.livres, key=lambda n: math.dist(g.xyz(n), p), default=None)
-        if perto is not None and math.dist(g.xyz(perto), p) <= 2 * FOLGA:
+        celula = [math.floor(c / (2 * FOLGA)) for c in p]
+        longe, _k, perto = min(((math.dist(g.xyz(n), p), k, n) for d in product((-1, 0, 1), repeat=3)
+                                for k, n in self._grade.get(tuple(c + x for c, x in zip(celula, d)), ())), default=(math.inf, 0, ""))
+        if longe <= 2 * FOLGA:
             return perto
         novo = g.no(*p, planta, indice, ct.OrigemAnalitica(b.id, b.revisao, "no", None, indice, 1, MOTIVO))
-        self.livres.append(novo)
+        if novo not in self.livres:
+            self._grade[tuple(math.floor(c / (2 * FOLGA)) for c in g.xyz(novo))].append((len(self.livres), novo))
+            self.livres[novo] = None
         return novo
 
     def _no_da_viga(self, p) -> str | None:
         """O nó da viga em que `p` cai: o da ponta mais perto ou um novo, que parte a barra dela."""
         g, melhor = self.g, None
-        for k, a, c, (meia, abaixo, acima) in self._das_vigas():
+        for b, a, c, (meia, abaixo, acima) in self._trechos.perto(p, p):
             if math.dist(a[:2], c[:2]) <= pg.TOL:
                 continue
             s = _abscissa((*p[:2], 0.0), (*a[:2], 0.0), (*c[:2], 0.0))
             q = _em(a, c, s * math.dist(a, c) / math.dist(a[:2], c[:2]))
             d = math.dist(p[:2], q[:2])
             if d <= meia and -abaixo <= p[2] - q[2] <= acima and (melhor is None or (d, abs(p[2] - q[2])) < melhor[0]):
-                melhor = (d, abs(p[2] - q[2])), k, a, c, math.dist(a, q), q
+                melhor = (d, abs(p[2] - q[2])), b, a, c, math.dist(a, q), q
         if melhor is None:
             return None
-        _d, k, a, c, s, q = melhor
-        b, total = g.barras[k], math.dist(a, c)
+        _d, b, a, c, s, q = melhor
+        total = math.dist(a, c)
         antes, depois = (CURTA + (m.comprimento if m is not None else 0.0) for m in (b.mola_i, b.mola_j))
         if s <= antes or total - s <= depois:
             return b.no_i if s <= total / 2 else b.no_j
@@ -395,7 +418,7 @@ class BarrasSoltas:
         s0, s1 = o.intervalo
         ini, _fim = g._trecho_deformavel.get(b.id, (s0, s1))
         meio = ct.arred(min(max(ini + s, s0), s1))
-        self.partir(k, novo, meio)
+        self.partir(next(k for k, x in enumerate(g.barras) if x is b), novo, meio)
         return novo
 
     def partir(self, k: int, novo: str, meio: float) -> None:
@@ -413,6 +436,32 @@ class BarrasSoltas:
             partes.append(replace(b, id=ident, no_i=no_i, no_j=no_j, origem=origem, **{f"{c}_{lado}": v for c, v in solto.items()}))
             g._trecho_deformavel[ident] = trecho
         g.barras[k:k + 1] = partes
+        self._trechos.trocar(b, [(x, *self._pontas(x), self.vigas[(o.elemento_id, o.ocorrencia)]) for x in partes])
+
+
+class _TrechosDeViga:
+    """As barras de viga do pórtico, na ordem dele, achadas pela caixa em planta."""
+
+    def __init__(self, trechos) -> None:
+        self.trechos = list(trechos)                         # [(barra, ponta, ponta, medidas)]
+        self.caixas = np.array([self._caixa(t) for t in self.trechos]).reshape(-1, 4)
+
+    @staticmethod
+    def _caixa(t) -> tuple:
+        _b, a, c, (meia, _abaixo, _acima) = t
+        folga = meia + FOLGA
+        return min(a[0], c[0]) - folga, min(a[1], c[1]) - folga, max(a[0], c[0]) + folga, max(a[1], c[1]) + folga
+
+    def perto(self, a, c) -> list:
+        """Os trechos com a caixa cruzada com a de `a` a `c`."""
+        x = self.caixas
+        fora = (x[:, 0] > max(a[0], c[0])) | (x[:, 2] < min(a[0], c[0])) | (x[:, 1] > max(a[1], c[1])) | (x[:, 3] < min(a[1], c[1]))
+        return [self.trechos[k] for k in np.flatnonzero(~fora)]
+
+    def trocar(self, barra, novos) -> None:
+        k = next(k for k, t in enumerate(self.trechos) if t[0] is barra)
+        self.trechos[k:k + 1] = novos
+        self.caixas = np.concatenate([self.caixas[:k], [self._caixa(t) for t in novos], self.caixas[k + 1:]])
 
 
 def _alargado(contorno, folga: float) -> list:

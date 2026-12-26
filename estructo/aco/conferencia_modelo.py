@@ -208,8 +208,25 @@ def _prisma(s):
     return planta.extrude(s.z1 - s.z0).translate((0.0, 0.0, s.z0))
 
 
+MESMO_CANTO = 0.2                 # mm
+
+
 def _corpo(i: str, s) -> _Corpo:
     return _Corpo(i, s, *_caixa(s), s.volume(), 2000.0 * s.volume() / s.surface_area())
+
+
+def _soldados(pontos: np.ndarray) -> np.ndarray:
+    """Os cantos a menos de `MESMO_CANTO` um do outro passam a ser o mesmo: o arredondamento do arquivo e o plano da face inclinada os separam."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    unicos, de = np.unique(np.round(pontos, 2), axis=0, return_inverse=True)
+    pares = cKDTree(unicos).query_pairs(MESMO_CANTO, output_type="ndarray")
+    if len(pares):
+        n = len(unicos)
+        grupo = connected_components(coo_matrix((np.ones(len(pares)), pares.T), shape=(n, n)), directed=False)[1]
+        unicos = unicos[np.unique(grupo, return_index=True)[1]][grupo]
+    return unicos[de.reshape(-1)]
 
 
 def _das_faces(faces, vazios):
@@ -227,8 +244,8 @@ def _das_faces(faces, vazios):
         virados = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) @ n < 0
         t[virados] = t[virados][:, ::-1]
         todos.append(t)
-    t = np.round(np.concatenate(todos) / 1000.0, 5)
-    s = solido_da_malha(t.reshape(-1, 3), np.arange(3 * len(t)).reshape(-1, 3))
+    t = np.concatenate(todos)
+    s = solido_da_malha(_soldados(t.reshape(-1, 3)) / 1000.0, np.arange(3 * len(t)).reshape(-1, 3))
     if s.is_empty() or s.volume() <= 0:
         raise ValueError("o sólido não fecha")
     return s
@@ -408,7 +425,7 @@ class _Conferencia:
                     if id(x) in sai or not partes:
                         continue
                     i = x.elemento_id or f"{d.id}/{k}/{n}"
-                    self.detalhadas.add(i)
+                    self.detalhadas.update((i, *x.outros))
                     self.nomes.setdefault(i, p.marca or p.partes[0].nome or d.nome)
                     R = np.column_stack([x.es, x.eu, x.ev, np.array(x.origem, float) / 1000.0])
                     saida += [_corpo(i, s.transform(R)) for s in partes]

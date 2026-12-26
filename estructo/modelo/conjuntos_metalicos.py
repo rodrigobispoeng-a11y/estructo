@@ -129,6 +129,10 @@ def _produto(linhas, linha: str, produto: str, espessura: str) -> tuple[Parametr
 _CARGA = Parametro("carga", "Peso da telha", MANTER, opcoes=(MANTER, TROCAR), grupo="Carga",
                    ajuda="As terças e as longarinas já levam uma carga por área. Trocar põe nela só o peso deste produto, sem forro nem instalações.")
 
+PINOS = {'1/2"': 0.0127, '5/8"': 0.0159, '3/4"': 0.01905}        # AS.9g: m, dos pinos com cabeça
+_NO_DECK = (("linha", (pr.DECK,)),)
+_COM_PINOS = (*_NO_DECK, ("viga_mista", (True,)))
+
 PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     TESOURA: (
         Parametro("contorno", "Telhado", DUAS_AGUAS, opcoes=tuple(CONTORNOS), ajuda="Uma água sobe do primeiro para o segundo ponto."),
@@ -274,7 +278,15 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("revestimento", "Revestimento e forro", 1.0, "pressao", grupo="Carga no piso", minimo=0.0, maximo=50.0, casas=3,
                   ajuda="Além do peso da laje."),
         Parametro("sobrecarga", "Sobrecarga", 2.5, "pressao", grupo="Carga no piso", minimo=0.0, maximo=50.0, casas=3,
-                  ajuda="De utilização, pela NBR 6120:2019."), *_REPETIR),
+                  ajuda="De utilização, pela NBR 6120:2019."),
+        Parametro("viga_mista", "Vigas mistas com a laje", False, grupo="Viga mista", se=_NO_DECK,
+                  ajuda="Pinos com cabeça nas vigas e barras que as nervuras atravessam. Calcula como mista só a peça articulada nas duas pontas."),
+        Parametro("conector_d", "Pino", '3/4"', opcoes=tuple(PINOS), grupo="Viga mista", se=_COM_PINOS),
+        _medida("conector_h", "Altura do pino soldado", 0.125, 0.05, 0.30, casas=3, grupo="Viga mista", se=_COM_PINOS,
+                ajuda="Passa 4 cm ou mais da fôrma e fica 1 cm ou mais abaixo da face da laje."),
+        Parametro("conector_linha", "Pinos por nervura", 1, minimo=1, maximo=3, grupo="Viga mista", se=_COM_PINOS),
+        Parametro("conector_passo", "Uma nervura a cada", 1, minimo=1, maximo=4, grupo="Viga mista", se=_COM_PINOS,
+                  ajuda="1 põe pinos em todas; 2, em uma sim, outra não."), *_REPETIR),
 }
 
 

@@ -1,0 +1,272 @@
+"""Viga mista biapoiada com a laje de steel deck atravessada nela, sem escora (AS.9g, D-3679 a D-3682): NBR 8800:2024, Anexo L. Sem Qt.
+
+Antes da cura o perfil trabalha sozinho; depois, com a laje, pela interação que os pinos com cabeça dão. Distâncias em m, forças em kN, momentos em
+kN·m, tensões em MPa. Os itens são os do índice da norma (L.1 a L.4); no texto do anexo eles aparecem como L.5 a L.8.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from estructo.aco import barras as ba
+from estructo.aco.barra_carregada import Verificacao
+from estructo.aco.laje_mista import GAMA_C, OBRA_ACO, OBRA_VARIAVEL, fragilidade
+from estructo.aco.materiais import E, GAMA_A1, Aco
+from estructo.aco.secoes import SecaoAco
+
+GAMA_CS, FU_PINO = 1.25, 415.0                # L.4.2.1.1; ruptura do pino com cabeça (D-3680)
+RP_ATRAVESSADA = 0.60                         # L.4.2.1.3 c: o pino do lado fraco da nervura, a favor da segurança
+RG = {1: 1.00, 2: 0.85}                       # L.4.2.1.2; três ou mais, 0,70
+SEM_ESCORA = 0.85                             # cp
+FSD = 500 / 1.15
+MOMENTO, INTERACAO, OBRA = "Momento da viga mista", "Grau de interação", "Momento do perfil na concretagem"
+CORTANTE_OBRA, TENSAO, FLECHA, COSTURA = "Cortante na concretagem", "Tensão na mesa de baixo em serviço", "Flecha da viga mista", "Cisalhamento na laje"
+
+
+@dataclass(frozen=True)
+class Laje:
+    """A laje que trabalha com a viga e os pinos dela."""
+    b: float                                  # largura efetiva
+    tc: float                                 # concreto acima da fôrma
+    hf: float
+    fck: float
+    hef: float                                # altura equivalente (N.3.2.1.3)
+    assimetria: float                         # n de L.1.3.4
+    nervura: float                            # largura média
+    d: float                                  # do pino
+    hcs: float                                # altura dele depois de soldado
+    linha: int                                # pinos na mesma nervura
+    passo: float                              # entre linhas de pinos
+
+    @property
+    def altura(self) -> float:
+        return self.tc + self.hf
+
+    @property
+    def tensao(self) -> float:
+        """kN/m²: 0,85·ηc·fcd."""
+        return 0.85 * fragilidade(self.fck) * self.fck * 1000 / GAMA_C
+
+
+@dataclass(frozen=True)
+class Plastica:
+    a: float
+    cad: float
+    yp: float
+    yc: float
+    yt: float
+    mrd: float
+
+
+@dataclass(frozen=True)
+class Homogeneizada:
+    razao: float                              # n, ou 3n
+    inercia: float                            # m⁴, em aço
+    y_inferior: float                         # da linha neutra à face de baixo do perfil
+
+
+@dataclass(frozen=True)
+class Obra:
+    """Carga num trecho da viga antes da cura, em kN/m nominais."""
+    x0: float
+    x1: float
+    aco: float
+    concreto: float
+    sobrecarga: float
+
+
+@dataclass(frozen=True)
+class Rara:
+    """Uma combinação rara nas estações: momento (kN·m) e descida (m) com a inércia do perfil, do permanente e do variável."""
+    m_permanente: np.ndarray
+    m_variavel: np.ndarray
+    w_permanente: np.ndarray
+    w_variavel: np.ndarray
+
+
+@dataclass
+class Resultado:
+    verificacoes: list[Verificacao] = field(default_factory=list)
+    costura: float = 0.0                      # mm²/m de armadura atravessando a viga
+    notas: list[str] = field(default_factory=list)
+
+
+def fora(s: SecaoAco, aco: Aco, laje: Laje) -> str:
+    """Por que esta viga não se calcula como mista; vazio quando se calcula."""
+    if s.forma != "I" or s.mesas:
+        return "a viga mista aqui é só com perfil I de mesas iguais"
+    if ba.altura_plana(s) / s.tw > 3.76 * math.sqrt(E / aco.fy):                    # L.1.1.2 c
+        return "a alma do perfil é esbelta para a análise plástica (L.2.3.1.2 não está implementado)"
+    if not 20.0 <= laje.fck <= 50.0:
+        return "o fck da laje fica fora de 20 a 50 MPa (4.6.3.1)"
+    return ""
+
+
+# --- resistência ----------------------------------------------------------------------------------------------------
+def modulo_do_concreto(fck: float) -> float:
+    """Secante, 4.6.3.1, com brita de granito ou gnaisse."""
+    return 0.85 * 5600 * math.sqrt(fck)
+
+
+def concreto_inteiro(laje: Laje) -> float:
+    return laje.tensao * laje.b * laje.tc
+
+
+def interacao_completa(s: SecaoAco, aco: Aco, laje: Laje) -> float:
+    """Fhd."""
+    return min(s.area * aco.fy / GAMA_A1 * 1000, concreto_inteiro(laje))
+
+
+def resistencia_do_pino(d: float, fck: float, rg: float, rp: float) -> float:
+    acs = math.pi * d * d / 4 * 1000
+    return min(0.5 * acs * math.sqrt(fck * modulo_do_concreto(fck)), rg * rp * acs * FU_PINO) / GAMA_CS
+
+
+def por_linha(laje: Laje) -> float:
+    """kN da linha de pinos numa nervura."""
+    return laje.linha * resistencia_do_pino(laje.d, laje.fck, RG.get(laje.linha, 0.70), RP_ATRAVESSADA)
+
+
+def plastica(s: SecaoAco, aco: Aco, laje: Laje, pinos: float) -> Plastica:
+    """L.2.3.1.1.1, com a soma `pinos` das resistências entre a seção e o momento nulo. O raio de concordância conta na área e no centro do perfil."""
+    fyd = aco.fy / GAMA_A1 * 1000
+    ccd = min(pinos, interacao_completa(s, aco, laje))
+    a, cad = ccd / (laje.tensao * laje.b), (s.area * fyd - ccd) / 2
+    mesa = s.b * s.tf
+    comprimida = cad / fyd
+    if comprimida <= mesa:
+        yp = comprimida / s.b
+        yc = yp / 2
+    else:
+        na_alma = (comprimida - mesa) / s.tw
+        yp = s.tf + na_alma
+        yc = (mesa * s.tf / 2 + (comprimida - mesa) * (s.tf + na_alma / 2)) / comprimida
+    tracionada = s.area - comprimida
+    yt = s.h - (s.area * s.h / 2 - comprimida * yc) / tracionada
+    return Plastica(a, cad, yp, yc, yt, cad * (s.h - yt - yc) + ccd * (laje.tc - a / 2 + laje.hf + s.h - yt))
+
+
+def eta_minimo(fy: float, le: float, utilizacao: float) -> float:
+    """L.2.3.1.1.2, com mesas iguais e sem escora; `utilizacao`: MSd/MRd."""
+    cr = max(utilizacao, 0.7)
+    basico = min(1.0, 1 - E / (580 * fy) * (0.75 - 0.030 * le))
+    return min(1.0, max(SEM_ESCORA * cr * cr * basico, 0.4 * cr))
+
+
+# --- serviço --------------------------------------------------------------------------------------------------------
+def homogeneizada(s: SecaoAco, laje: Laje, longa: bool) -> Homogeneizada:
+    """L.1.2.1: a laje acima da fôrma dividida pela razão modular, três vezes maior nas ações de longa duração, sem o concreto tracionado."""
+    n = E / modulo_do_concreto(laje.fck) * (3 if longa else 1)
+    b, yg = laje.b / n, laje.altura + s.h / 2
+    y = (b * laje.tc ** 2 / 2 + s.area * yg) / (b * laje.tc + s.area)
+    if y < laje.tc:
+        y = (math.sqrt(s.area ** 2 + 2 * b * s.area * yg) - s.area) / b
+        concreto = b * y ** 3 / 3
+    else:
+        concreto = b * laje.tc ** 3 / 12 + b * laje.tc * (y - laje.tc / 2) ** 2
+    return Homogeneizada(n, concreto + s.ix + s.area * (yg - y) ** 2, laje.altura + s.h - y)
+
+
+def inercia_efetiva(s: SecaoAco, inercia: float, eta: float) -> float:
+    return s.ix + math.sqrt(min(eta, 1.0)) * (inercia - s.ix)
+
+
+def biapoiada(vao: float, cargas, ei: float, partes: int = 400) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(momento, cortante, descida) em `partes` + 1 pontos do vão, com as cargas (x0, x1, kN/m)."""
+    x = np.linspace(0.0, vao, partes + 1)
+    m, v = np.zeros_like(x), np.zeros_like(x)
+    for a, b, q in cargas:
+        p, dentro = q * (b - a), np.clip(x - a, 0.0, b - a)
+        r = p * (1 - (a + b) / 2 / vao)
+        v += r - q * dentro
+        m += r * x - q * dentro * (np.maximum(x - a, 0.0) - dentro / 2)
+
+    def integral(f):
+        return np.concatenate([[0.0], np.cumsum((f[1:] + f[:-1]) / 2)]) * vao / partes
+    w = -integral(integral(m)) / ei
+    return m, v, w - w[-1] * x / vao
+
+
+# --- a viga ---------------------------------------------------------------------------------------------------------
+def disposicoes(s: SecaoAco, laje: Laje) -> list[tuple[str, float, float, str]]:
+    """(nome, o que se pede, o que há, item), em mm; atende quando há o que se pede. Os máximos entram com o sinal trocado."""
+    ht, d = laje.altura, laje.d
+    lista = [("Altura da nervura (máxima)", -75.0, -laje.hf * 1000, "L.2.6.1 a"), ("Largura da nervura", 50.0, laje.nervura * 1000, "L.2.6.1 b"),
+             ("Pino acima da fôrma", 40.0, (laje.hcs - laje.hf) * 1000, "L.2.6.1 d"), ("Concreto sobre a fôrma", 50.0, laje.tc * 1000, "L.2.6.1 e"),
+             ("Cobrimento do pino", 10.0, (ht - laje.hcs) * 1000, "L.4.1"), ("Altura do pino", 4000 * d, laje.hcs * 1000, "L.4.1"),
+             ("Espaçamento dos pinos (mínimo)", 4000 * d, laje.passo * 1000, "L.4.3.4"),
+             ("Espaçamento dos pinos (máximo)", -min(8 * ht, 0.915) * 1000, -laje.passo * 1000, "L.4.3.3")]
+    if laje.linha > 1:
+        lista += [("Mesa para os pinos da linha", ((laje.linha - 1) * 4 + 1) * d * 1000, s.b * 1000, "L.4.3.4"),
+                  ("Diâmetro do pino fora da alma (máximo)", -2500 * s.tf, -d * 1000, "L.4.4.1")]
+    return lista
+
+
+def _atende(nome: str, pede: float, ha: float, item: str) -> Verificacao:
+    pede, ha, maximo = abs(pede), abs(ha), pede < 0
+    razao = (ha / pede if maximo else pede / ha) if min(pede, ha) > 0 else math.inf
+    return Verificacao(nome, ha if maximo else pede, pede if maximo else ha, "mm", razao, "—", "", None, item)
+
+
+def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, nomes, momentos, nomes_raras, raras, psi2: float, limite: float) -> Resultado:
+    """`linhas`: abscissas das linhas de pinos; `momentos`: combinação última × estação `x`, positivos com a laje comprimida."""
+    r, linhas, x = Resultado(), np.sort(np.asarray(linhas, dtype=float)), np.asarray(x, dtype=float)
+    momentos = np.maximum(momentos, 0.0)
+    cada, completa = por_linha(laje), interacao_completa(s, aco, laje)
+    apoiado = ba.flexao_x(s, aco, 0.0)                                              # a fôrma presa à mesa a trava de lado (L.2.3.2 a)
+
+    def dos_lados(onde: float) -> tuple[float, float]:
+        antes = np.searchsorted(linhas, onde - 1e-6)
+        return float(antes) * cada, float(len(linhas) - np.searchsorted(linhas, onde + 1e-6)) * cada
+    # momento em cada estação, com os pinos que há entre ela e o apoio mais pobre: cobre também o nP de L.4.3.1
+    mrd = np.array([p.mrd if (q := min(dos_lados(a))) > 0 and (p := plastica(s, aco, laje, q)) else apoiado.rd for a in x])
+    razao = momentos / mrd
+    c, k = np.unravel_index(razao.argmax(), razao.shape)
+    r.verificacoes.append(Verificacao(MOMENTO, float(momentos[c, k]), float(mrd[k]), "kN·m", float(razao[c, k]), nomes[c], "Plastificação da seção mista",
+                                      float(x[k]), "L.2.3.1.1", (ba.Passo("Largura efetiva", laje.b, "m", "L.2.2.1.1"),
+                                                                ba.Passo("Pinos até o apoio", min(dos_lados(float(x[k]))), "kN", "L.4.2.1"),
+                                                                ba.Passo("Interação completa", completa, "kN", "L.2.3.1.1.2"))))
+    c, k = np.unravel_index(momentos.argmax(), momentos.shape)
+    lados = dos_lados(float(x[k]))
+    eta = min(min(lados) / completa, 1.0)
+    minimo = eta_minimo(aco.fy, vao, float(momentos[c, k] / mrd[k]))
+    r.verificacoes.append(Verificacao(INTERACAO, minimo, eta, "", minimo / eta if eta > 0 else math.inf, nomes[c], "", float(x[k]), "L.2.3.1.1.2"))
+    # a fase de concretagem, só com o perfil
+    m, v, _w = biapoiada(vao, [(q.x0, q.x1, OBRA_ACO * q.aco + OBRA_VARIAVEL * (q.concreto + q.sobrecarga)) for q in obra], 1.0)
+    vrd = ba.cortante_y(s, aco)
+    onde = np.linspace(0.0, vao, len(m))
+    for nome, valores, rd, un, item in ((OBRA, m, apoiado, "kN·m", "L.2.3.2 a"), (CORTANTE_OBRA, abs(v), vrd, "kN", "5.4.3")):
+        i = int(valores.argmax())
+        r.verificacoes.append(Verificacao(nome, float(valores[i]), rd.rd, un, float(valores[i] / rd.rd), "Concretagem", rd.modo, float(onde[i]), item, rd.passos))
+    # serviço: antes da cura, só o perfil; depois, o permanente e a parte quase permanente com 3n
+    m0, _v, w0 = biapoiada(vao, [(q.x0, q.x1, q.aco + q.concreto) for q in obra], E * 1000 * s.ix)
+    m0, w0 = np.interp(x, onde, m0), np.interp(x, onde, w0)
+    wa, grandes = s.ix / (s.h / 2), {}
+    for longa in (True, False):
+        h = homogeneizada(s, laje, longa)
+        grandes[longa] = (inercia_efetiva(s, h.inercia, eta), wa + math.sqrt(eta) * (h.inercia / h.y_inferior - wa))
+    for nome, q in zip(nomes_raras, raras):
+        lenta, rapida = np.maximum(q.m_permanente - m0, 0.0) + psi2 * q.m_variavel, (1 - psi2) * q.m_variavel
+        tensao = np.maximum(m0 / wa + lenta / grandes[True][1] + rapida / grandes[False][1], 0.0) / 1000
+        lenta, rapida = np.maximum(q.w_permanente - w0, 0.0) + psi2 * q.w_variavel, (1 - psi2) * q.w_variavel
+        flecha = abs(w0 + s.ix * (lenta / grandes[True][0] + rapida / grandes[False][0])) * 1000
+        for v in (_maior(TENSAO, tensao, aco.fy, "MPa", nome, x, "L.2.3.2 b"), _maior(FLECHA, flecha, vao / limite * 1000, "mm", nome, x, "L.1.2.3 e Tabela B.1")):
+            antes = next((y for y in r.verificacoes if y.nome == v.nome), None)
+            if antes is None or v.aproveitamento > antes.aproveitamento:
+                r.verificacoes = [y for y in r.verificacoes if y is not antes] + [v]
+    # a laje ao lado da viga, na seção d-d da Figura L.2, sem contar a fôrma nem a armadura longitudinal
+    ablc, acv, xm = s.b * laje.tc * laje.tensao, 2 * laje.hef * 1000, float(x[k])
+    vsd = max((max(0.0, (laje.assimetria * min(q, completa) - ablc) / lm) for q, lm in zip(lados, (xm, vao - xm)) if lm > 1e-6), default=0.0)
+    maximo = 0.2 * acv * fragilidade(laje.fck) * laje.fck / GAMA_C
+    r.verificacoes.append(Verificacao(COSTURA, vsd, maximo, "kN/m", vsd / maximo, "—", "", None, "L.1.3.4"))
+    falta = vsd - 0.6 * acv * 0.21 * laje.fck ** (2 / 3) / GAMA_C
+    r.costura = max(falta / FSD * 1000 / 2, 0.001 * laje.tc * 1e6)                  # a de cima corta os dois lados: As = 2·At
+    r.verificacoes += [v for v in (_atende(*q) for q in disposicoes(s, laje)) if not v.ok]
+    return r
+
+
+def _maior(nome, valores, limite, unidade, combinacao, x, item) -> Verificacao:
+    i = int(np.argmax(valores))
+    return Verificacao(nome, float(valores[i]), limite, unidade, float(valores[i] / limite), combinacao, "", float(x[i]), item)

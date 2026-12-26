@@ -171,15 +171,38 @@ def test_as_bordas_dos_vaos_entram():
     assert da_janela["AB1-P"].pressao == pytest.approx(next(x for x in r.apoios if x.ordem == 1).pressao, rel=1e-2)
 
 
+@pytest.mark.parametrize("folha", [cj.FOLHA_EM_PE, cj.FOLHA_NOS_LADOS])
+def test_janelas_de_pilar_a_pilar(folha):
+    """Janelas de 1,60 a 2,60 m nos três vãos: a carga das longarinas de 1,20 e 2,80 m fica menor em toda a parede, mas a pressão é a mesma, 1,4 · q · (0,9 + 0,2)."""
+    p, e, f = _com_vaos_na_parede()
+    for y in (0.0, 5.0, 10.0):
+        _por(e, cj.ABERTURA, [(0.0, y, 1.6), (0.0, y + 5.0, 1.6), (0.0, y + 5.0, 2.6), (0.0, y, 2.6)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0), folha=folha)
+    telha = _por(e, cj.REVESTIR, base=[f.barras["L1.1"]], beiral=False)
+    _vento(e)
+    r = _da(e, _verificador(p, e)._vento_nas_telhas, telha)                                      # noqa: SLF001
+    por = {x.ordem: x.pressao for x in r.apoios if x.ordem}
+    assert (por[1], por[2]) == pytest.approx([1.4 * _q(6.0) * 1.1] * 2, rel=5e-3)
+
+
+def test_verga_acima_da_ultima_longarina():
+    """Portão até 5,0 m, com a última longarina a 4,40 m: a verga segura a telha dali ao alto."""
+    p, e, f = _com_vaos_na_parede(portao={"altura": 5.0})
+    telha = _por(e, cj.REVESTIR, base=[f.barras["L1.1"]], beiral=False)
+    _vento(e)
+    r = _da(e, _verificador(p, e)._vento_nas_telhas, telha)                                      # noqa: SLF001
+    verga = next(x for x in r.apoios if x.barra.startswith("AB"))
+    assert verga.reacao == pytest.approx(fc.paginar(e, telha).faces[0].regiao.bounds[3] - 5.0, abs=1e-3)
+
+
 def test_passa_ou_nao_e_quantos_bastam(galpao):
     """Com o vento 3,2 vezes maior, o parafuso passa do limite com 4 por telha: 0,569 · 3,2 = 1,82 contra 1,28 kN. Cinco levam 1 onda cada um, 1,21 kN."""
     _p, e, telha, vento = galpao
-    forte = {i: ft.NaBarra(n.aco, tuple((c, tuple(3.2 * x for x in q)) for c, q in n.trechos)) for i, n in vento.items()}
+    forte = {i: ft.NaBarra(n.aco, tuple((c, tuple(3.2 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()}
     r = _da(e, forte, telha)
     assert r.situacao == ft.NAO_ATENDE and r.pedem == 5 and r.conselho() == "passe para 5 parafusos por telha"
     com5 = _da(_mudar(e, telha, parafusos=5, parafuso_tracao=12.36), forte, telha)
     assert com5.situacao == ft.ATENDE and com5.apoios[0].forca == pytest.approx(r.apoios[0].forca / 1.5)
-    muito = {i: ft.NaBarra(n.aco, tuple((c, tuple(9 * x for x in q)) for c, q in n.trechos)) for i, n in vento.items()}
+    muito = {i: ft.NaBarra(n.aco, tuple((c, tuple(9 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()}
     assert _da(e, muito, telha).pedem is None and "telha mais grossa" in _da(e, muito, telha).conselho()
 
 
@@ -227,7 +250,7 @@ def test_relatorio_e_central(galpao):
     assert "Fixação das telhas à sucção do vento" in html and "Incompleta" in html and "TQS" not in html
     avisos = ra.avisos_dos_perfis(p, e, r)
     assert {a.codigo for a in avisos} == {ra.FIXADOR_SEM_DADO} and len(avisos) == 3
-    forte = ResultadoMetalicas([], [], {i: ft.NaBarra(n.aco, tuple((c, tuple(3.2 * x for x in q)) for c, q in n.trechos)) for i, n in vento.items()})
+    forte = ResultadoMetalicas([], [], {i: ft.NaBarra(n.aco, tuple((c, tuple(3.2 * x for x in q), o) for c, q, o in n.trechos)) for i, n in vento.items()})
     a = next(a for a in ra.avisos_dos_perfis(p, e, forte) if a.codigo == ra.FIXADOR)
     assert "Para atender, passe para 5 parafusos por telha." in a.mensagem and a.elemento_id in vento
     # sem vento, nada; e o resultado gravado antes não tem o campo

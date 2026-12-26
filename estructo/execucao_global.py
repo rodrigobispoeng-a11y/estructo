@@ -145,7 +145,8 @@ def passos_do_plano(edificio, grupos, detalhar: bool = False, trrf: int = 0) -> 
            RADIER: _tem_radier(edificio), METALICAS: bool(barras_do_edificio(edificio))}
     escolhidos = {s for g in grupos if g != "metalicas" or tem[METALICAS] for s in DO_GRUPO.get(g, ())}
     passos = [s for s in ORDEM if s in escolhidos and (s == PORTICO or tem[s])]
-    if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS, BROCAS, RADIER}) and not edificio.pilares:
+    if PORTICO in passos and not (set(passos) & {PILARES, SAPATAS, BLOCOS, BROCAS, RADIER}) and not edificio.pilares \
+            and not edificio.barras_metalicas:           # MET.20g: a estrutura só de barras tem pórtico
         passos.remove(PORTICO)                   # sem pilares não há pórtico a montar
     if detalhar and tipos_a_detalhar(grupos):
         passos.append(DETALHAR)

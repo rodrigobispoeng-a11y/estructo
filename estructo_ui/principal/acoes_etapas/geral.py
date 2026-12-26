@@ -5,6 +5,8 @@ I1 da revisão do código (10/12/2026): cada etapa registra os seus comandos num
 (id do comando, nome do método da janela) ou (id, função que recebe a janela)."""
 from __future__ import annotations
 
+from estructo.estilo3d import EXIBICOES
+
 ACOES = (
     ("projeto.novo", "novo_projeto"),
     ("projeto.abrir", "abrir_projeto"),
@@ -48,4 +50,5 @@ ACOES = (
     ("lajes.aberturas", "iniciar_abertura"),
     ("ver.distancia", "medir_distancia"),
     ("ver.vista3d", "mostrar_vista3d"),
+    *((f"ver.exibicao_{k}", lambda j, k=k: j.definir_exibicao_3d(k)) for k in EXIBICOES),
 )

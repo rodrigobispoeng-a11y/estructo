@@ -89,7 +89,7 @@ def montar_grupos(edificio, agrupar: str = POR_PERFIL, ids=None) -> list[Grupo]:
         if ids is not None and e.id not in ids:
             continue
         perfis: dict[str, list[str]] = defaultdict(list)
-        if tipo == "Pilar":
+        if hasattr(e, "lances"):
             for lance in e.lances:
                 if lance.perfil:
                     perfis[lance.perfil].append(lance.pavimento_id)
@@ -113,8 +113,9 @@ def _pecas_do_grupo(v: ve.Verificador, g: Grupo) -> list[int]:
 
 
 def _candidatos(perfil: str, altura_maxima: float | None) -> list[pf.Perfil]:
-    familia = pf.perfil(perfil).familia
-    return sorted((p for p in pf.catalogo().values()
+    atual = pf.perfil(perfil)
+    familia = atual.familia
+    return sorted((p for p in (pf.mesmas_alturas(atual) if atual.alturas else pf.catalogo().values())
                    if p.familia == familia and (altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9)), key=lambda p: (p.massa, p.h))
 
 

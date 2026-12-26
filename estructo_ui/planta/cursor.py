@@ -129,7 +129,7 @@ class CursorSnapsMixin:
             from estructo.desenho import cotas as ct
             mapa = self.mapa_de_ancoras()
             linhas = []
-            for d in self._desenhos_do_pavimento():
+            for d in self._desenhos_visiveis():
                 if d.tipo in ("Cota linear", "Cota alinhada"):
                     g = self.geometria_da_cota(d.tipo, ct.pontos_da_cota(d, mapa)[0], d.orientacao)
                     if g is not None and g.linhas:

@@ -1481,6 +1481,7 @@ TIPOS_DESENHO = ("Texto", "Nível", "Inclinação", "Nota", "Título", "Nuvem", 
                  # cotas (pedidos de 11/11/2026): estructo.desenho.cotas
                  "Cota linear", "Cota alinhada", "Cota angular", "Cota de arco", "Cota de raio", "Cota de diâmetro",
                  "Hachura",      # pedido de 11/11/2026 19h27: polígono fechado ou retângulo, padrão, cor e transparência
+                 "Solda", "Marca",   # MET.30 (25/12/2026): símbolo de solda e marca com moldura (estructo.desenho.simbolos_metalica)
                  "Detalhe")      # J.20 (pedido de 11/11/2026 20h22): detalhe típico inserido (estructo.desenho.detalhes_tipicos)
 ESTILOS_NIVEL = ("planta", "vista")
 ESTILO_CHAMADA_FERRO = "ferro"          # Chamada: TAG do ferro (descrição com as linhas centradas)
@@ -1489,7 +1490,8 @@ ESTILO_CHAMADA_FERRO = "ferro"          # Chamada: TAG do ferro (descrição com
 ESTILO_CHAMADA_TAG = "tag"
 PONTOS_DO_DESENHO = {"Texto": 1, "Nível": 1, "Inclinação": 2, "Nota": 1, "Título": 1, "Nuvem": 2, "Chamada": 2,
                      "Tag": 2, "Cota linear": 3, "Cota alinhada": 3, "Cota angular": 4, "Cota de arco": 4,
-                     "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1}
+                     "Cota de raio": 2, "Cota de diâmetro": 2, "Hachura": 3, "Detalhe": 1,
+                     "Solda": 2, "Marca": 1}
 PADROES_HACHURA = ("Sólida", "Diagonal", "Diagonal invertida", "Cruzada", "Cruzada diagonal", "Horizontal", "Vertical",
                    "Pontilhada", "Terra", "Solo",
                    # 22/11/2026 20h49 (pedido do Eng. Rodrigo): os padrões do CAD (estructo.desenho.padroes_hachura)
@@ -1537,6 +1539,7 @@ TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Seta aberta", "Círculo", "
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")
 ALINHAMENTOS_CHAMADA = ("", "esquerda", "direita", "centro")   # DT.2c: linhas do texto da chamada
 CHAMADA_MAX_PONTOS = 6                 # ponta, até quatro dobras e a quebra (DT.2c)
+TAG_MAX_PONTOS = 24                    # MET.30c: as setas, as dobras e o texto da «Marca» e da «Solda»
 DESENHOS_COM_GRIP = ("Inclinação", "Nuvem", "Chamada", "Tag")   # os dois pontos são grips (pedidos de 10/11/2026)
 
 
@@ -1551,6 +1554,8 @@ def pontos_aceitos(d) -> tuple[int, ...]:
         # DT.2c (07/12/2026, pedido do Eng. Rodrigo): a chamada aceita dobras entre a ponta e a quebra, para a linha
         # em L (patamar a 90°) ou inclinada como nos detalhes típicos do escritório: [ponta, *dobras, quebra]
         return tuple(range(2, CHAMADA_MAX_PONTOS + 1))
+    if d.tipo in ("Solda", "Marca"):                         # MET.30: [ponta, *dobras, joelho]; a marca pode ficar sem linha
+        return tuple(range(PONTOS_DO_DESENHO[d.tipo], TAG_MAX_PONTOS + 1))
     return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
@@ -2094,6 +2099,13 @@ def alterar_secao(pilar: Pilar, pavimento_id: str, b: float | None = None, h: fl
     return [lc.pavimento_id for lc in alvos]
 
 
+def _chave_da_peca(chave: str, ids: dict[str, str], pavimentos: dict[str, str]) -> str:
+    """A chave «id» ou «id@pavimento#n» do organizador com os ids novos."""
+    ident, arroba, resto = chave.partition("@")
+    pav, cerquilha, n = resto.partition("#")
+    return ids.get(ident, ident) + arroba + pavimentos.get(pav, pav) + cerquilha + n
+
+
 def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     """Depois de copiar um edifício com ids de pavimento novos: ids novos para todos os elementos e
     as referências (plantas dos pilares, apoios das vigas, vigas do contorno, laje da abertura)
@@ -2117,8 +2129,14 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
         antigo, b.id = b.id, _novo_id()
         barras[antigo] = b.id
+    for x in getattr(edificio, "nos_metalicos", ()):     # MET.20g
+        x.id = _novo_id()
     for x in getattr(edificio, "vistas_trabalho", ()):
         x.id = _novo_id()
+    novo_do_grupo = {}
+    for g in getattr(edificio, "grupos_3d", ()):
+        antigo, g.id = g.id, _novo_id()
+        novo_do_grupo[antigo] = g.id
     from estructo.modelo.conjuntos_metalicos import trocar_id
     for c in getattr(edificio, "conjuntos_metalicos", ()):              # MET.20d
         antigo, c.id = c.id, _novo_id()
@@ -2146,6 +2164,41 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
                          *getattr(pav, "consolos", ())):
             antigo, elemento.id = elemento.id, _novo_id()
             mapa[antigo] = elemento.id
+    pecas = {**mapa, **barras}                                            # MET.25
+    for c in (*getattr(edificio, "chapas_metalicas", ()), *getattr(edificio, "parafusos_metalicos", ())):
+        antigo, c.id = c.id, _novo_id()
+        pecas[antigo] = c.id
+    for g in getattr(edificio, "grupos_3d", ()):                          # MET.22g
+        g.chaves = [_chave_da_peca(c, pecas, mapa_pavimentos) for c in g.chaves]
+        g.pavimentos = [mapa_pavimentos.get(p, p) for p in g.pavimentos]
+    for v in getattr(edificio, "vistas_desenho", ()):
+        v.id, v.grupo_id = _novo_id(), novo_do_grupo.get(v.grupo_id, "")
+        v.elementos = [pecas.get(i, i) for i in v.elementos]
+    for s in getattr(edificio, "soldas_metalicas", ()):
+        antigo, s.id = s.id, _novo_id()
+        pecas[antigo] = s.id
+        s.principal = pecas.get(s.principal, s.principal)
+        s.secundarias = [pecas.get(i, i) for i in s.secundarias]
+        s.manda = pecas.get(s.manda, s.manda)
+    from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
+    for x in getattr(edificio, "ligacoes_metalicas", ()):
+        antigo, x.id = x.id, _novo_id()
+        pecas[antigo] = x.id
+    for x in getattr(edificio, "ligacoes_metalicas", ()):                # a mestre pode vir depois da escrava
+        trocar_ids(x, pecas)
+    from estructo.modelo.ligacoes_projeto import trocar_ids as trocar_lugares           # MET.29
+    for x in getattr(edificio, "ligacoes_projeto", ()):
+        x.id = _novo_id()
+        trocar_lugares(x, pecas)
+    from estructo.modelo.marcas_fixas import trocar_ids as trocar_pecas                  # AS.2
+    for x in getattr(edificio, "numeracao_metalica", ()):
+        x.id = _novo_id()
+        trocar_pecas(x, pecas)
+    for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
+        d.id = _novo_id()
+        d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}
+        for lugar in (x for p in d.pecas for x in p.lugares):
+            lugar.elemento_id = mapa.get(lugar.elemento_id, "")
     def _chave(chave: str) -> str:
         pav_id, _, n = chave.partition("#")
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
@@ -2627,6 +2680,9 @@ def validar_desenho(d: DesenhoPlanta, base: str) -> list:
             dt.de_dict(d.conteudo, "conteudo")
         except (dt.ArquivoInvalido, TypeError) as erro:
             p.append(Problema(ERRO, f"{base}.conteudo", f"{rotulo}: detalhe inválido ({erro})."))
+    elif d.tipo in ("Solda", "Marca"):
+        from estructo.desenho import simbolos_metalica as sm
+        p += [Problema(ERRO, f"{base}.conteudo", f"{rotulo}: {e}.") for e in sm.erros(d)]
     elif d.conteudo:
         p.append(Problema(ERRO, f"{base}.conteudo", f"{rotulo}: só o detalhe típico tem conteúdo."))
     return p
@@ -2809,8 +2865,12 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     """MET.20b: o perfil da viga ou do lance existe no catálogo."""
     from estructo.modelo import ERRO, Problema
     from estructo.modelo.perfis_metalicos import catalogo
-    if not barra.perfil or barra.perfil in catalogo():
+    if not barra.perfil:
         return []
+    if barra.perfil in catalogo():
+        from estructo.modelo.barras_de_aco import so_de_barra
+        recusa = so_de_barra(barra.perfil)
+        return [Problema(ERRO, f"{base}.perfil", f"{nome}: {recusa}.")] if recusa else []
     return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 
 
@@ -3656,9 +3716,14 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     if aponta_para is None:                             # MET.20c
-        from estructo.modelo.barras_metalicas import pavimento_da_barra
+        from estructo.modelo.barras_metalicas import pavimento_da_barra, posicao_de
         saida += [ElementoFisico(b.id, b.revisao, "BarraMetalica", b.nome, (pavimento_da_barra(edificio, b),), (b.inicio, b.fim),
-                                 (None,), (b.perfil, b.angulo), (), b) for b in getattr(edificio, "barras_metalicas", ())]
+                                 (None,), (b.perfil, b.angulo, *posicao_de(b)), (), b) for b in getattr(edificio, "barras_metalicas", ())]
+        from estructo.modelo.pecas_soldadas import pavimento_de          # MET.25
+        saida += [ElementoFisico(c.id, c.revisao, "ChapaMetalica", c.nome, (pavimento_de(edificio, c),), tuple(c.ponto(x, y) for x, y in c.contorno),
+                                 (None,), (c.espessura,), (), c) for c in getattr(edificio, "chapas_metalicas", ())]
+        saida += [ElementoFisico(p.id, p.revisao, "ParafusosMetalicos", p.nome, (pavimento_de(edificio, p),), tuple(p.lugares),
+                                 (None,), (p.diametro,), (), p) for p in getattr(edificio, "parafusos_metalicos", ())]
     for pav in edificio.pavimentos:
         fck_guardado: list = []
 

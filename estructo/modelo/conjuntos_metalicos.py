@@ -79,6 +79,7 @@ class Parametro:
     perfil: bool = False
     se: tuple[tuple[str, tuple], ...] = ()    # só vale com estes valores nos outros
     ajuda: str = ""
+    automatico: bool = False                  # MET.28: vazio (None; zero nos inteiros) deixa a macro escolher
 
     @property
     def inteiro(self) -> bool:
@@ -218,6 +219,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
             raise ConjuntoInvalido(f"{p.rotulo}: {x} não existe aqui")
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
             raise ConjuntoInvalido(f"{p.rotulo}: perfil fora do catálogo")
+        if p.perfil and catalogo()[x].alturas:
+            raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
         if p.grandeza or p.inteiro:
             if not isinstance(x, (int, float)) or isinstance(x, bool) or not math.isfinite(x) or p.inteiro and x != int(x):
                 raise ConjuntoInvalido(f"{p.rotulo}: valor inválido")
@@ -329,6 +332,8 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
             trechos, solta = _retos(pts), preso and fora < MINIMA
             for k, (p, q) in enumerate(trechos, 1):
                 saida.por(f"{r}{nome}{k}", ponto(p), ponto(q), perfil, funcao, (solta and k == 1, solta and k == len(trechos)), n if deitada else None)
+                if nome == "BI" and not deitada and perfil.startswith("2L"):          # AS.4a: as costas para dentro da tesoura, como no de cima
+                    saida[f"{r}{nome}{k}"].angulo = math.pi
         montantes: dict = {}                                 # na K o montante é um só, com as diagonais no meio
         for papel, i, j in t.barras:
             if papel == "Montante":
@@ -442,6 +447,12 @@ def banzos_de_pilar(edificio) -> set[str]:
     return {i for c in edificio.conjuntos_metalicos if c.tipo == PILAR for k, i in c.barras.items() if k.rpartition("|")[2].startswith("BZ")}
 
 
+def fazem_de_pilar(edificio) -> set[str]:
+    """As barras que levam o vento e apoiam as vigas como o pilar do pavimento: os banzos dos pilares treliçados (D-3145) e as barras com a
+    função Pilar (D-3180)."""
+    return banzos_de_pilar(edificio) | {b.id for b in edificio.barras_metalicas if b.funcao == bm.PILAR}
+
+
 def pilares_da_fundacao(edificio) -> list:
     """Os pilares do edifício e, para a fundação, cada pilar treliçado que chega ao nível mais baixo como um pilar só (D-3146): a seção é o
     retângulo em volta dos banzos. Sem pilar treliçado, a própria lista do edifício."""
@@ -477,12 +488,12 @@ def pilares_da_fundacao(edificio) -> list:
 
 
 def contornos_dos_banzos(q: PilarTrelicado) -> list[list[tuple[float, float]]]:
-    """O contorno de cada banzo na planta."""
-    from estructo.modelo.perfis_metalicos import contorno, perfil
+    """O contorno de cada banzo na planta; os dois, no de dupla cantoneira."""
+    from estructo.modelo.perfis_metalicos import contornos, perfil
     saida = []
     for b in q.banzos:
         _x, larg, alt = bm.eixos_locais(b.inicio, b.fim, b.angulo)
-        saida.append([_soma(b.inicio, (u, larg), (v, alt))[:2] for u, v in contorno(perfil(b.perfil))])
+        saida += [[_soma(b.inicio, (u, larg), (v, alt))[:2] for u, v in c.contorno] for c in contornos(perfil(b.perfil))]
     return saida
 
 
@@ -708,7 +719,9 @@ def entorno(edificio) -> dict:
     """O que `gerar` lê do edifício além das barras."""
     vigas = [(p, q, i.cota, v.h) for i in edificio.instancias() for pav in edificio.pavimentos if pav.id == i.pavimento_id
              for v in pav.vigas for p, q in zip(v.pontos, v.pontos[1:])]
-    return {"pilares": [(p.x, p.y) for p in edificio.pilares], "vigas": vigas, "base": min((i.cota for i in edificio.instancias()), default=0.0),
+    prumos = dict.fromkeys((round(b.inicio[0], 3), round(b.inicio[1], 3)) for b in edificio.barras_metalicas      # as barras «Pilar» (D-3180)
+                           if b.funcao == bm.PILAR and math.dist(b.inicio[:2], b.fim[:2]) <= PERTO)
+    return {"pilares": [*((p.x, p.y) for p in edificio.pilares), *prumos], "vigas": vigas, "base": min((i.cota for i in edificio.instancias()), default=0.0),
             "grupos": [set(c.barras.values()) for c in edificio.conjuntos_metalicos if c.tipo == TERCAS]}
 
 
@@ -828,11 +841,16 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         nomes = {b.nome for i, b in agora.items() if i not in meus}
         ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
         novas: dict[str, str] = {}
+        # MET.32: a posição dada às barras fica; a barra nova segue a das que já estavam, se for uma só
+        posicoes = {bm.posicao_de(antigas[i])[:4] for i in meus if i in antigas}
+        comum = dict(zip(bm.POSICAO, posicoes.pop())) if len(posicoes) == 1 else {}
         for chave, b in feitas.items():
             if _lugar(b) in ocupados:
                 continue
             velha = antigas.get(c.barras.get(chave, ""))
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None else (b.id, 0)
+            for campo, valor in ({k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
+                setattr(b, campo, valor)
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:

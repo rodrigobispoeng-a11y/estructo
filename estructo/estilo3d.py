@@ -20,9 +20,33 @@ CORES_TIPO: dict[str, Cor] = {"Pilar": (0.765, 0.749, 0.718), "Viga": (0.784, 0.
 # quase branco e opaco; a cubeta recuperável (vazio sem material) transparente, para as nervuras aparecerem por baixo
 CORES_EXTRA: dict[str, Cor] = {"Enchimento": (0.97, 0.94, 0.80), "Cubeta": (0.36, 0.55, 0.80),
                               "Painel": (0.72, 0.74, 0.76),       # PRE.8: painel alveolar
+                              "Enchimento do cálice": (0.86, 0.64, 0.38),       # PRE.14b
                               "Capa": (0.86, 0.64, 0.38)}      # PRE.4c: concreto moldado no local sobre a pré-moldada
 OPACIDADES_EXTRA: dict[str, float] = {"Enchimento": 1.0, "Cubeta": 0.30}
 HACHURAS = ("Sem hachura", "Diagonal", "Diagonal cruzada", "Horizontal", "Vertical", "Concreto")
+# --- estilo de exibição da vista (pedidos do Eng. Rodrigo de 25/12/2026, como no Tekla) -------------------------------
+# É de cada vista, não do projeto, e só muda como as peças prontas são pintadas: nenhuma malha se refaz. Tekla:
+# «rendered» = opaco; «shaded wireframe» = transparente; «show only selected» = raio X (o escolhido fica opaco);
+# «wireframe» = wireframe.
+OPACO, TRANSPARENTE, RAIO_X, WIREFRAME, SO_LIGACOES = "opaco", "transparente", "raio_x", "wireframe", "ligacoes"
+EXIBICOES: dict[str, tuple[str, str]] = {          # chave → (rótulo, dica)
+    OPACO: ("Faces opacas", "Faces cheias e arestas"),
+    TRANSPARENTE: ("Transparente", "Faces translúcidas, com as arestas de trás à mostra"),
+    RAIO_X: ("Raio X", "Tudo quase invisível, menos o que estiver selecionado"),
+    WIREFRAME: ("Wireframe", "Só as arestas, sem as faces"),
+    SO_LIGACOES: ("Só ligações opacas", "Chapas, parafusos, chumbadores e consolos opacos; o restante transparente"),
+}
+# (opacidade da face, opacidade da aresta) do que não está em destaque; face 0 = não se desenha
+PINTURA_DA_EXIBICAO = {OPACO: (1.0, 1.0), TRANSPARENTE: (0.35, 1.0), RAIO_X: (0.07, 0.30), WIREFRAME: (0.0, 1.0),
+                       SO_LIGACOES: (0.08, 0.35)}
+TIPOS_DE_LIGACAO = ("Chapa metálica", "Parafusos", "Consolo")          # os chumbadores são do tipo «Parafusos»
+
+
+def pintura(exibicao: str, tipo: str) -> tuple[float, float]:
+    """(opacidade da face, opacidade da aresta) de um elemento do tipo, no estilo de exibição."""
+    return (1.0, 1.0) if exibicao == SO_LIGACOES and tipo in TIPOS_DE_LIGACAO else PINTURA_DA_EXIBICAO[exibicao]
+
+
 OPACIDADE_MINIMA = 0.05        # abaixo disso o elemento sumiria; para tirar da vista existe o Ocultar
 ESPACAMENTO_MIN, ESPACAMENTO_MAX = 0.005, 1.0     # m
 

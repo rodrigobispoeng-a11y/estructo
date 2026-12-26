@@ -200,6 +200,7 @@ class _Pecas:
         self.banzos_de_pilar, self.de_pilar = banzos_de_pilar(edificio), fazem_de_pilar(edificio)
         self.linhas = bm.linhas_de_pilar(edificio)                # D-3180
         self.emendadas: list[str] = []
+        self._apoiam: dict = {}
 
     def raiz(self, n: str) -> str:
         while self.grupo[n] != n:
@@ -439,14 +440,33 @@ class _Pecas:
         return any(abs(float(np.dot(self.direcao(o), self.direcao(q)))) > RETA for k, o in enumerate(passam) for q in passam[:k]
                    if not rigida or self._rigidez(o, q, no) >= rigida * self._rigidez(b, segue, no, ate_a_outra=True))
 
+    def _apoia_guardado(self, no: str, b, segue, nas_telhas: bool, rigida: float) -> bool:
+        """`_apoia_a_linha`, uma vez por nó: cada barra de uma linha emendada faz as mesmas perguntas."""
+        chave = no, frozenset((b.id, segue.id if segue else "")), nas_telhas, rigida
+        if chave not in self._apoiam:
+            self._apoiam[chave] = self._apoia_a_linha(no, b, segue, nas_telhas, rigida)
+        return self._apoiam[chave]
+
     def _e_balanco(self, linha, nos, apoio: int, ponta: int) -> bool:
         """Se a linha é um balanço do último apoio à ponta: ela segue por cima dele sem rótula ou, se começa nele, nada mais a pode apoiar."""
         no, ids = nos[apoio], {b.id for b in linha}
         if 0 < apoio < len(linha):
             return not (self._gira(linha[apoio - 1], no) or self._gira(linha[apoio], no))
-        alem = nos[apoio + 1:] if ponta else nos[:apoio]
-        return not self._gira(linha[0 if ponta else -1], no) and not any(
-            o.id not in ids and self.funcao(o) not in (bm.CORRENTE, bm.MAO) and self._ligada(o, n) for n in alem for o in self.chegam[n])
+        return not self._gira(linha[0 if ponta else -1], no) and not self._chega_a_pilar(nos[apoio + 1:] if ponta else nos[:apoio], ids, no)
+
+    def _chega_a_pilar(self, nos, fora, menos: str) -> bool:
+        """Se de um dos `nos` se chega a um nó em pé pelas outras peças, sem as barras de `fora` e sem passar pelo nó `menos`."""
+        vistos, fila = {menos}, list(nos)
+        while fila:
+            n = fila.pop()
+            if n in vistos:
+                continue
+            vistos.add(n)
+            passam = [o for o in self.chegam[n] if o.id not in fora and self.funcao(o) not in (bm.CORRENTE, bm.MAO)]
+            if passam and n in self.em_pe:
+                return True
+            fila += [self._na_outra_ponta(o, n) for o in passam]
+        return False
 
     def _medir_linha(self, pecas: list[_Peca]) -> None:
         """D-3731: na barra inteira ou emendada (D-3508), o vão entre dois apoios certos se mede entre eles, mesmo com peças soltas no caminho, e a
@@ -463,7 +483,7 @@ class _Pecas:
         ultimo, vaos = len(linha), []
         for rigida in (RIGIDA, 0.0):                             # na dúvida de qual viga apoia qual, das duas maneiras: vale a pior
             apoios = [k for k, no in enumerate(nos)
-                      if self._apoia_a_linha(no, linha[max(k - 1, 0)], linha[k] if 0 < k < ultimo else None, nas_telhas, rigida)]
+                      if self._apoia_guardado(no, linha[max(k - 1, 0)], linha[k] if 0 < k < ultimo else None, nas_telhas, rigida)]
             vaos += [(a, b, a, b) for a, b in zip(apoios, apoios[1:])]
             for apoio, ponta in ((apoios[0], 0), (apoios[-1], ultimo)) if apoios else ():      # sem apoio nenhum, segue a medida de cada trecho
                 if apoio != ponta and self._e_balanco(linha, nos, apoio, ponta):

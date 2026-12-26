@@ -990,3 +990,15 @@ def test_secundaria_entre_pilar_e_viga_flexivel_nao_e_balanco():
     vizinhas = [((0.0, 0.0), (0.0, 5.0)), ((6.0, 0.0), (6.0, 5.0))]
     (v, _nos), = _pelos_nos([[("Barra", 0.0, 6.0)]], (), (0.0,), vizinhas, y=2.5, perfil="W 310 × 38,7", carga_variavel=5.0)
     assert v.resistente == pytest.approx(6000 / 350)
+
+
+@pytest.mark.parametrize("pontas", [(0.0, 5.0), (-1.0, 6.0)], ids=["sem balanços", "com balanços"])
+def test_secundaria_curta_sobre_viga_apoiada_em_vigas_nao_e_balanco(pontas):
+    """A secundária de 1 m acaba numa viga que se apoia em duas de pilar a pilar, com ou sem balanço nas pontas: a viga a segura."""
+    p, e = _galpao()
+    for y in (0.0, 5.0):
+        _barra(e, (0.0, y, Z), (6.0, y, Z), perfil="W 610 × 155,0")
+    _barra(e, (0.0, 0.0, Z), (0.0, 5.0, Z), perfil="W 610 × 155,0")
+    _barra(e, (1.0, pontas[0], Z), (1.0, pontas[1], Z), carga_variavel=15.0)
+    b = _barra(e, (0.0, 2.5, Z), (1.0, 2.5, Z), perfil="W 200 × 46,1", carga_variavel=2.0)
+    assert _flecha_de(_verificar(p, e), b).aproveitamento < 0.1

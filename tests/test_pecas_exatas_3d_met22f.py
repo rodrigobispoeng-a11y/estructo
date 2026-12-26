@@ -1,0 +1,240 @@
+"""MET.22f: chapas, parafusos, chumbadores e nomes dos nós no 3D da tela. As contas esperadas são feitas à mão sobre o galpão das capturas:
+pilares W 310 × 52,0 em x = 0, 6 e 12 m e y = 0 e 8 m, vigas de ponta a ponta nos níveis 4,00 e 7,00."""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from estructo.aco import fabricacao as fb
+from estructo.aplicacoes import metalica_3d as m3
+from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes import metalica_nos as mn
+from estructo.cena3d import CaixaCorte, Cena3D
+from estructo.geometria.malha3d import malha_de_prismas
+from estructo.geometria.solidos import solidos_do_edificio
+from tools.bench.capturar_met21b import galpao
+
+
+@pytest.fixture(scope="module")
+def tudo():
+    p, e = galpao()
+    obra = md.montar(e, p.criterios)
+    prismas = solidos_do_edificio(e)
+    return e, obra, prismas, m3.montar(obra, prismas)
+
+
+def _area(s) -> float:
+    v, t = np.array(s.vertices), np.array(s.triangulos)
+    return float(np.linalg.norm(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]]), axis=1).sum() / 2)
+
+
+def _viga(e, nome, pavimento="Mezanino"):
+    return next(v for q in e.pavimentos if q.nome == pavimento for v in q.vigas if v.nome == nome)
+
+
+def test_a_viga_aparece_com_o_comprimento_cortado(tudo):
+    """V3 vai de y = 0 a y = 8 entre as mesas de dois W 310 × 52,0 (d = 317 mm), com uma chapa de topo de 16 mm em cada ponta:
+    8.000 − 317 − 2 × 16 = 7.651 mm."""
+    e, _o, prismas, d = tudo
+    v = _viga(e, "V3")
+    s = next(s for s in d.solidos if s.elemento_id == v.id and s.id.endswith(":perfil"))
+    ys = [p[1] for p in s.vertices]
+    assert max(ys) - min(ys) == pytest.approx(7.651, abs=1e-5) and max(ys) + min(ys) == pytest.approx(8.0, abs=1e-5)
+    assert s.pavimento_id == prismas[v.id][0].pavimento_id and v.id in d.trocados
+    assert s.tipo == "Viga" and s.cor_propria is None
+
+
+def test_triangulacao_cobre_as_faces_dos_corpos(tudo):
+    """A área dos triângulos é a das faces: a do contorno pela soma dos produtos vetoriais, menos a dos vazios."""
+    from estructo.geometria import vista_de_solidos as vs
+    _e, obra, _p, _d = tudo
+
+    def area(f):
+        return float(np.linalg.norm(np.cross(f - f[0], np.roll(f, -1, 0) - f[0]).sum(0)) / 2)
+    for q in obra.cena.pecas:
+        for c in q.corpos:
+            malha = m3._Malha()  # noqa: SLF001
+            malha.corpo(c, m3._triangulos(c))  # noqa: SLF001
+            esperada = sum(area(f) - sum(area(x) for x in c.vazios.get(k, ())) for k, f in enumerate(c.faces))
+            assert _area(malha.solido("x", "x", "Viga", "", 0, None, None)) * 1e6 == pytest.approx(esperada, rel=1e-4)
+    l_ = np.array([(0, 0, 0), (30, 0, 0), (30, 10, 0), (10, 10, 0), (10, 30, 0), (0, 30, 0)], float)       # em L: 30·10 + 10·20 = 500
+    furo = np.array([(2, 2, 0), (2, 8, 0), (8, 8, 0), (8, 2, 0)], float)                                    # 36
+    c = vs.Corpo([l_], np.zeros((0, 2, 3)), vazios={0: [furo]})
+    malha = m3._Malha()  # noqa: SLF001
+    malha.corpo(c, m3._triangulos(c))  # noqa: SLF001
+    assert _area(malha.solido("x", "x", "Viga", "", 0, None, None)) * 1e6 == pytest.approx(464.0, abs=1e-6)
+
+
+def test_cada_parafuso_da_cena_esta_no_3d(tudo):
+    """A superfície dos parafusos das vigas, à mão: cabeça e porca sextavadas (lado r = 1,625·d/√3; duas faces de 3√3/2·r² e seis lados de
+    r·h, com h de 0,625·d e 0,98·d) e a haste de oito lados (corda 2·R·sen 22,5°, com a ponta de 4·R²·sen 45°)."""
+    e, obra, _p, d = tudo
+    esperado = 0.0
+    for b in obra.cena.parafusos:
+        x = fb.PARAFUSOS[b.nome][0]
+        r = 1.625 * x / math.sqrt(3)
+        esperado += 4 * 1.5 * math.sqrt(3) * r ** 2 + 6 * r * (0.625 + 0.98) * x
+        esperado += 8 * x * math.sin(math.pi / 8) * b.mm + 4 * (x / 2) ** 2 * math.sin(math.pi / 4)
+    pilares = {p.id for p in e.pilares}
+    achado = sum(_area(s) for s in d.solidos if s.tipo == m3.TIPO_PARAFUSOS and s.elemento_id not in pilares)
+    assert obra.cena.parafusos and achado * 1e6 == pytest.approx(esperado, rel=1e-3)
+
+
+def test_chumbadores_e_chapa_de_base_ficam_com_o_pilar(tudo):
+    """Seis pilares, cada um com a sua base: os ganchos descem abaixo do nível 0 do pavimento de fundação."""
+    e, _o, prismas, d = tudo
+    for p in e.pilares:
+        meus = [s for s in d.solidos if s.elemento_id == p.id]
+        assert {s.id.rsplit(":", 1)[1] for s in meus} == {"chapas", "parafusos", "grout"}
+        miudos = min((s for s in meus if s.tipo == m3.TIPO_PARAFUSOS), key=lambda s: s.z0)
+        x0, y0, _z0, x1, y1, _z1 = miudos.caixa
+        assert (x0 + x1) / 2 == pytest.approx(p.x, abs=0.06) and (y0 + y1) / 2 == pytest.approx(p.y, abs=0.06)
+        assert miudos.z0 < min(q.z0 for q in prismas[p.id]) - 0.2
+        assert p.id not in d.trocados                                              # dois lances, em dois pavimentos: fica o do modelo
+
+
+def test_nomes_dos_nos_sao_os_das_pranchas(tudo):
+    e, obra, _p, d = tudo
+    nomes = [r.texto for r in d.rotulos]
+    dets = [t.nome for t in obra.ligacoes for _n in t.nos]
+    assert sorted(n for n in nomes if n.startswith("DET.")) == sorted(dets) and len(dets) == 12        # 6 pilares × 2 níveis
+    assert sum(n.startswith("Base") for n in nomes) == 6
+    assert mn.juntos(sorted(set(dets)))
+    canto = next(r for r in d.rotulos if r.texto.startswith("DET.") and np.allclose(r.ponto[:2], (0.0, 0.0), atol=1e-3) and r.ponto[2] < 5)
+    assert set(canto.elementos) == {_viga(e, "V1").id, _viga(e, "V3").id}
+
+
+class _Registro:
+    """Guarda o que está no desenho, como o `RendererVTK`."""
+
+    def __init__(self) -> None:
+        self.p: dict = {}
+
+    def adicionar(self, p) -> None:
+        self.p[p.id] = p
+
+    def remover(self, i) -> None:
+        self.p.pop(i, None)
+
+    def __getattr__(self, _nome):
+        return lambda *a, **k: None
+
+
+def test_ligar_editar_e_desligar_na_cena(tudo):
+    from estructo.modelo.comandos import Diferenca, Entrada
+    e, _o, _p, d = tudo
+    r = _Registro()
+    cena = Cena3D(r)
+    cena.carregar(e)
+    simples = dict(r.p)
+    cena.definir_detalhe(d)
+    v = _viga(e, "V3")
+    outra = _viga(e, "V1")
+    assert {p.elemento_id for p in simples.values()} == {p.elemento_id for p in r.p.values()}
+    assert {i for i, p in r.p.items() if p.elemento_id == v.id} == {s.id for s in d.solidos if s.elemento_id == v.id}
+    malha_de_prismas(tuple(r.p.values()))
+    # a caixa, a seleção e o ocultar continuam os do elemento
+    assert cena.caixa([*cena.prismas_de(v.id)]) == cena.caixa(simples[i] for i in simples if simples[i].elemento_id == v.id)
+    cena.ocultar([v.id])
+    assert not any(p.elemento_id == v.id for p in cena.desenhados()) and any(isinstance(p, m3.PecaExata) for p in cena.desenhados())
+    cena.mostrar([v.id])
+    # editar: só o que mudou volta ao sólido do modelo
+    cena.aplicar(Diferenca(edificio_id=e.id, alterados=(Entrada(v.id, "Viga", "", objeto=v),)))
+    assert {i for i, p in r.p.items() if p.elemento_id == v.id} == {i for i, p in simples.items() if p.elemento_id == v.id}
+    assert any(isinstance(p, m3.PecaExata) for p in r.p.values() if p.elemento_id == outra.id) and cena.detalhe_em_falta
+    cena.definir_detalhe(d)
+    assert not cena.detalhe_em_falta and all(isinstance(p, m3.PecaExata) for p in r.p.values() if p.elemento_id == v.id)
+    cena.definir_detalhe(None)
+    assert r.p == simples
+
+
+def test_o_que_o_modelo_ja_guarda_nao_se_repete(tudo):
+    """Uma chapa e um grupo de parafusos lançados já têm sólido no 3D: o detalhe só traz as ligações típicas."""
+    _e, _o, prismas, d = tudo
+    assert {s.elemento_id for s in d.solidos} <= set(prismas)
+    assert len({s.id for s in d.solidos}) == len(d.solidos)
+
+
+# --- na janela ----------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def app():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
+
+
+@pytest.fixture
+def janela(app):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    p, _e = galpao()
+    j = JanelaPrincipal()
+    j.definir_projeto(p)
+    j.selecionar_na_arvore(j.nos["Edifícios"].child(0).data())
+    yield j
+    j.close()
+
+
+def test_botao_liga_as_pecas_e_os_nomes(janela):
+    from estructo.modelo import comandos as cm
+    j = janela
+    v, c = j.vista_principal.vista3d, j.pecas_exatas
+    assert not v.botao_exatas.isHidden() and v.cena.detalhe is None
+    v.acoes_exatas["pecas"].trigger()
+    assert v.cena.detalhe is not None and not v.nomes_dos_nos_ligados and v.acoes_exatas["pecas"].isChecked()
+    assert j.vistas_desenho._obra is not None                                       # noqa: SLF001 (a mesma montagem serve às pranchas)
+    v.acoes_exatas["nomes"].trigger()
+    assert len(v.rotulos_dos_nos_a_vista()) == 18 and v._nomes_dos_nos[1].n_rotulos == 18  # noqa: SLF001
+    e = v.cena.edificio
+    v.cena.cortar(CaixaCorte((-1, -1, 2), (1, 1, 5)))                                # só o nó do canto no nível 4,00
+    assert [r.ponto[:2] for r in v.rotulos_dos_nos_a_vista()] == [(0.0, 0.0)]
+    v.cena.cortar(None)
+    v3 = _viga(e, "V3")
+    antes = v.cena.detalhe
+    assert j._executar_dominio(cm.alterar(e, v3.id, perfil="W 310 × 38,7"))  # noqa: SLF001
+    v.em_dia()                                                                      # o 3D espera o quadro da planta
+    assert v3.id in v.cena._soltos and c._falta()  # noqa: SLF001
+    c._espera.stop()  # noqa: SLF001
+    c._comecar()  # noqa: SLF001
+    assert v.cena.detalhe is not antes and not v.cena.detalhe_em_falta
+    v.acoes_exatas["pecas"].trigger()
+    assert v.cena.detalhe is None and v.nomes_dos_nos_ligados
+    v.acoes_exatas["nomes"].trigger()
+    v.desenhar()
+    assert v._nomes_dos_nos is None  # noqa: SLF001
+
+
+def test_edificio_de_concreto_nao_tem_o_botao(app):
+    from estructo.modelo import Edificio, Obra, Pavimento, Projeto
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j = JanelaPrincipal()
+    j.definir_projeto(Projeto(obra=Obra("Exemplo", autores=["Autor"]), edificios=[Edificio("Torre", "Residencial", pavimentos=[Pavimento("T", 0.0, 3.0)])]))
+    j.selecionar_na_arvore(j.nos["Edifícios"].child(0).data())
+    assert j.vista_principal.vista3d.botao_exatas.isHidden()
+    j.close()
+
+
+def test_janela_3d_propria_e_parafusos_de_longe(janela, app):
+    """Na janela 3D própria o botão fica na barra do alto. De longe, os parafusos menores que um ponto da tela não se desenham."""
+    from dataclasses import replace
+
+    from estructo_ui.vista3d.janela import JanelaVista3D
+    j = janela
+    j.pecas_exatas.alternar("pecas", True)
+    e = j.vista_principal.vista3d.cena.edificio
+    w = JanelaVista3D(e)
+    j.janelas_3d.append(w)
+    j.atualizar_mapa()
+    v = w.vista
+    assert w.acoes_barra["pecas_exatas"].isVisible() and v.acoes_exatas["pecas"].isChecked() and v.cena.detalhe is not None
+    r = v.renderer
+    v.desenhar_agora()
+    lotes = [x for x in r.lotes.values() if x.chave[1] == m3.TIPO_PARAFUSOS]
+    assert lotes
+    cam = r.camera()
+    for distancia, longe in ((8.0, False), (400.0, True), (8.0, False)):
+        r.definir_camera(replace(cam, ortogonal=False, alvo=(6.0, 4.0, 4.0), posicao=(6.0, 4.0 - distancia, 4.0)))
+        r.desenhar()
+        assert all(x.longe == longe and bool(x.solido.GetVisibility()) != longe for x in lotes)
+    j.janelas_3d.remove(w)
+    w.close()

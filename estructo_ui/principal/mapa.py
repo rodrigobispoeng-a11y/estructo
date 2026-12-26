@@ -79,6 +79,7 @@ class MapaAproveitamentoMixin:
             else:
                 self._mapa_no_3d(vista, mapa)
             vista.botao_mapa.setChecked(self.mapa_ligado)
+        self.pecas_exatas.atualizar()                  # MET.22f
 
     def vista_3d_do_inicio_no_mapa(self) -> None:
         """A vista 3D do Início nasce na primeira vez que o edifício é mostrado nela."""

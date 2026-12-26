@@ -8,6 +8,7 @@ mappers. Acabamento das capturas da I.2: luz da câmera, MSAA e oclusão ambient
 """
 from __future__ import annotations
 
+import math
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
@@ -172,6 +173,7 @@ class Lote:
     sem_faces: bool = False                  # wireframe
     linhas_coloridas: bool = False           # há cor por linha: a do wireframe e a de quando há faces
     plano: object = None                     # o plano do corte, no lote da seção cortada
+    longe: bool = False                      # os parafusos menores que um ponto da tela não se desenham (`_parafusos_de_longe`)
 
 
 def _normais_por_vertice(poly):
@@ -209,6 +211,14 @@ def _poly(pontos: np.ndarray, celulas: np.ndarray, tipo: str):
     return poly
 
 
+TIPO_DOS_PARAFUSOS, CABECA_DO_PARAFUSO = "Parafusos", 0.03          # m: a do parafuso de 3/4
+
+
+def cor_propria(p) -> tuple | None:
+    """MET.22f: a das chapas e dos parafusos, na frente da cor do layer do elemento de que fazem parte."""
+    return getattr(p, "cor_propria", None)
+
+
 class RendererVTK:
     """Implementa o protocolo `Renderer` da `estructo.cena3d` sobre um `vtkRenderer`."""
 
@@ -230,7 +240,7 @@ class RendererVTK:
         self.ren.AddLight(luz)
         import weakref
         eu = weakref.ref(self)                    # sem ciclo renderer VTK ↔ objeto Python
-        self.ren.AddObserver("StartEvent", lambda *_: eu() is not None and eu()._corte_de_frente())
+        self.ren.AddObserver("StartEvent", lambda *_: eu() is not None and (eu()._corte_de_frente(), eu()._parafusos_de_longe()))
         if ssao:
             self.ren.UseSSAOOn()
             self.ren.SetSSAORadius(0.6)
@@ -691,7 +701,7 @@ class RendererVTK:
             face, aresta = 1.0, 1.0
         base_face, base_aresta = lote.opacidades
         lote.sem_faces = not face
-        visivel = self.estados.get(lote.chave[0], NORMAL) != OCULTO
+        visivel = self.estados.get(lote.chave[0], NORMAL) != OCULTO and not lote.longe
         lote.solido.SetVisibility(bool(visivel and face))
         lote.solido.GetProperty().SetOpacity(base_face * (face or 1.0))
         if lote.linhas is not None:
@@ -1277,8 +1287,8 @@ class RendererVTK:
             # transparente vai também a opacidade de cada elemento, no canal alfa (VIS-07)
             # objeto de volumetria (N.2): a cor do material de aparência quando o usuário não pintou o elemento
             tabela = np.array([self.cor_transparente if transparente and self.cor_transparente is not None
-                               else valor_da_chave(p, self.cores, getattr(p, "cor", None)
-                                                   or (self.estilo.cor(p.tipo) if transparente else cor))
+                               else cor_propria(p) or valor_da_chave(p, self.cores, getattr(p, "cor", None)
+                                                                      or (self.estilo.cor(p.tipo) if transparente else cor))
                                for p in prismas], dtype=np.float64)
             if transparente:
                 alfa = [self._alfa(p) for p in prismas]
@@ -1334,7 +1344,7 @@ class RendererVTK:
         lote.linhas_coloridas = not realce and not curvos and len(m.arestas) > 0 and any(na_chave(p, self.cores) for p in prismas)
         if lote.linhas_coloridas:                 # IU.EX2: sem as faces, a cor do elemento; com elas, só o aço, mais escuro
             padrao = cor if self.escuro else cor_aresta
-            cores = [valor_da_chave(p, self.cores) for p in prismas]
+            cores = [cor_propria(p) or valor_da_chave(p, self.cores) for p in prismas]
             tabelas = {"cor": [c or padrao for c in cores],
                        "cor_com_faces": [tuple(FATOR_ARESTA_DO_ACO * x for x in c) if c and getattr(p, "cor", None) == COR_ACO else cor_aresta
                                          for c, p in zip(cores, prismas)]}
@@ -1398,7 +1408,7 @@ class RendererVTK:
         prismas = list(sel.prismas.values())
         if poly is None or not prismas or sel.celulas is None:
             return
-        base = np.array([valor_da_chave(p, self.cores, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
+        base = np.array([cor_propria(p) or valor_da_chave(p, self.cores, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
                          for p in prismas], dtype=np.float64)
         tabela = np.clip(base * np.array(TINTA_SELECAO), 0.0, 1.0)
         rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[sel.celulas] * 255).astype(np.uint8)), deep=True)
@@ -1538,7 +1548,7 @@ class RendererVTK:
         if lote.solido is None:
             return
         estado = self.estados.get(lote.chave[0], NORMAL)
-        lote.linhas.SetVisibility(estado != OCULTO)
+        lote.linhas.SetVisibility(estado != OCULTO and not lote.longe)
         esmaecido = estado == ESMAECIDO
         # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
         lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
@@ -1546,6 +1556,24 @@ class RendererVTK:
                            * self.opacidade_modelos,
                            OPACIDADE_ARESTA_NO_MAPA if self.no_mapa and lote.chave[1] == TIPO_DA_BARRA else 1.0)
         self._pintar(lote)
+
+    def _parafusos_de_longe(self) -> None:
+        """MET.22f: a cada quadro, tira os parafusos que ficariam menores que um ponto da tela. Numa obra com 4.700 deles são 9 em cada 10
+        triângulos da vista inteira."""
+        lotes = [x for x in self.lotes.values() if x.chave[1] == TIPO_DOS_PARAFUSOS and x.solido is not None]
+        if not lotes:
+            return
+        cam = self.ren.GetActiveCamera()
+        olho = np.asarray(cam.GetPosition(), dtype=np.float64)
+        altura = max(1, self.ren.GetSize()[1])
+        for x in lotes:
+            c = np.asarray(x.solido.GetBounds(), dtype=np.float64)
+            distancia = float(np.linalg.norm(np.maximum(np.maximum(c[::2] - olho, olho - c[1::2]), 0.0)))
+            alcance = 2 * cam.GetParallelScale() if cam.GetParallelProjection() else 2 * distancia * math.tan(math.radians(cam.GetViewAngle()) / 2)
+            longe = alcance / altura > CABECA_DO_PARAFUSO
+            if longe != x.longe:
+                x.longe = longe
+                self._aplicar_estado(x)
 
     def definir_no_mapa(self, ligado: bool) -> None:
         if ligado != self.no_mapa:

@@ -55,9 +55,13 @@ class Linha:
     corpo: Corpo
 
 
+_YZX, _ZXY = (1, 2, 0), (2, 0, 1)
+
+
 def normal(p: np.ndarray) -> np.ndarray:
     q = p - p[0]
-    n = np.cross(q, np.roll(q, -1, 0)).sum(0)
+    r = np.concatenate([q[1:], q[:1]])
+    n = (q.take(_YZX, 1) * r.take(_ZXY, 1) - q.take(_ZXY, 1) * r.take(_YZX, 1)).sum(0)          # o de `np.cross`, bit a bit, em menos tempo
     t = np.linalg.norm(n)
     return n / t if t > 1e-9 else n
 

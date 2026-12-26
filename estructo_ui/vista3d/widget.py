@@ -26,7 +26,8 @@ from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
-from estructo.cena3d import MODOS, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
+from estructo.cena3d import (MODOS, NORMAL, OCULTO, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave,
+                             planos_do_corte, regiao_do_corte_da_planta)
 from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
@@ -121,6 +122,52 @@ def orbitar_turntable(camera, d_azimute: float, d_elevacao: float) -> None:
 
 def _dist(a, b) -> float:
     return sum((float(i) - float(j)) ** 2 for i, j in zip(a, b)) ** 0.5
+
+
+DICA_PECAS_EXATAS = "Metálica: chapas, parafusos, chumbadores e nomes dos nós"
+OPCOES_EXATAS = (
+    ("pecas", "Chapas, parafusos e chumbadores", "Mostra os perfis cortados, as chapas, os parafusos e os chumbadores das pranchas"),
+    ("nomes", "Nomes dos nós", "Mostra em cada nó e em cada base o nome do detalhe nas pranchas, como DET. 01"))
+
+
+LONGE = 3.0
+
+
+def nomes_no_3d(rotulos, escuro: bool):
+    """Um ator com os nomes nos pontos, do mesmo tamanho na tela; os que se sobrepõem saem e voltam quando a câmera chega perto."""
+    from vtkmodules.vtkCommonCore import vtkPoints, vtkStringArray
+    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
+    from vtkmodules.vtkRenderingCore import vtkActor2D
+    from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
+    pontos, celulas, textos = vtkPoints(), vtkCellArray(), vtkStringArray()
+    textos.SetName("nome")
+    for r in rotulos:
+        celulas.InsertNextCell(1)
+        celulas.InsertCellPoint(pontos.InsertNextPoint(*r.ponto))
+        textos.InsertNextValue(r.texto)
+    poly = vtkPolyData()
+    poly.SetPoints(pontos)
+    poly.SetVerts(celulas)
+    poly.GetPointData().AddArray(textos)
+    hier = vtkPointSetToLabelHierarchy()
+    hier.SetInputData(poly)
+    hier.SetLabelArrayName("nome")
+    tp = hier.GetTextProperty()
+    tp.SetFontSize(15)
+    tp.SetColor(*((1.0, 1.0, 1.0) if escuro else (0.05, 0.12, 0.22)))
+    tp.BoldOn()
+    mapper = vtkLabelPlacementMapper()
+    mapper.SetInputConnection(hier.GetOutputPort())
+    mapper.SetShapeToRoundedRect()
+    mapper.SetStyleToFilled()
+    mapper.SetBackgroundColor(*((0.13, 0.18, 0.16) if escuro else (1.0, 1.0, 1.0)))
+    mapper.SetBackgroundOpacity(0.85)
+    mapper.SetMargin(4)
+    ator = vtkActor2D()
+    ator.SetMapper(mapper)
+    ator.PickableOff()
+    ator.n_rotulos = len(rotulos)
+    return ator
 
 
 class Vista3D(PlanosDeCorte, QWidget):
@@ -605,6 +652,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.botao_mapa.setCheckable(True)
         self.botao_mapa.setVisible(False)
         self.botoes_flutuantes.pop("mapa")           # não é um dos grupos de sempre da barra
+        # MET.22f: aparece quando a janela principal mostra um edifício com peças de aço
+        self.botao_exatas = botao("pecas_exatas", "parafusos", DICA_PECAS_EXATAS, self.menu_pecas_exatas())
+        self.botao_exatas.setVisible(False)
+        self.botoes_flutuantes.pop("pecas_exatas")
         separador()
         botao("enquadrar", "enquadrar", "Enquadrar a seleção (ou tudo, sem seleção)").clicked.connect(
             lambda: self.enquadrar(self.cena.selecao or None))
@@ -673,9 +724,81 @@ class Vista3D(PlanosDeCorte, QWidget):
         self._posicionar_barra_flutuante()
         barra.raise_()
 
+    _rotulos_dos_nos: tuple = ()
+
     def mostrar_botao_do_mapa(self) -> None:
         self.botao_mapa.setVisible(True)
         self._posicionar_barra_flutuante()
+
+    # --- as peças exatas do aço (MET.22f) -----------------------------------------------------------------------------
+    pecasExatasPedidas = Signal(str, bool)               # "pecas" ou "nomes", ligar
+    _menu_exatas: QMenu | None = None
+    _nomes_dos_nos = None                                # (chave, ator)
+    nomes_dos_nos_ligados = False
+
+    def menu_pecas_exatas(self) -> QMenu:
+        if self._menu_exatas is None:
+            menu = self._menu_exatas = QMenu(self)
+            menu.setObjectName("menuPecasExatas3d")
+            menu.setToolTipsVisible(True)
+            self.acoes_exatas: dict[str, QAction] = {}
+            for chave, rotulo, dica in OPCOES_EXATAS:
+                a = menu.addAction(rotulo)
+                a.setObjectName(f"vista3d_exatas_{chave}")
+                a.setToolTip(dica)
+                a.setCheckable(True)
+                a.triggered.connect(lambda ligar, k=chave: self.pecasExatasPedidas.emit(k, ligar))
+                self.acoes_exatas[chave] = a
+        return self._menu_exatas
+
+    def mostrar_botao_das_exatas(self, mostrar: bool) -> None:
+        self.botao_exatas.setVisible(mostrar)
+        self._posicionar_barra_flutuante()
+
+    def definir_pecas_exatas(self, detalhe, rotulos=(), nomes: bool = False) -> None:
+        """`detalhe`: `aplicacoes.metalica_3d.Detalhe3D` ou None (o modelo como é); `rotulos`: os nomes dos nós."""
+        self.nomes_dos_nos_ligados, self._rotulos_dos_nos = nomes, tuple(rotulos)
+        self.cena.definir_detalhe(detalhe)
+        self.desenhar()
+
+    def rotulos_dos_nos_a_vista(self) -> list:
+        """Os dos nós com algum elemento à mostra, dentro do corte."""
+        if not self.nomes_dos_nos_ligados:
+            return []
+        fora, planos, rotulos = self.renderer.escondidos, planos_do_corte(self.cena.corte), self._rotulos_dos_nos
+        estados = self.renderer.estados
+        ocultos = {e for e, ps in self.cena.por_elemento.items() if all(estados.get(p.pavimento_id, NORMAL) == OCULTO for p in ps)} \
+            if OCULTO in estados.values() else ()
+        rotulos = [r for r in rotulos if not all(i in fora or i in ocultos for i in r.elementos)
+                and all(p.distancia(r.ponto) >= 0 for p in planos)]
+        if not rotulos:
+            return []
+        # de perto, os nós do fundo apareceriam através da estrutura: ficam os que estão a até LONGE vezes a distância do mais próximo
+        cam = self.renderer.camera()
+        olho = np.array(cam.posicao)
+        frente = np.array(cam.alvo) - olho
+        v = np.array([r.ponto for r in rotulos]) - olho
+        d = np.linalg.norm(v, axis=1)
+        a_frente = v @ frente > 0
+        if cam.ortogonal or not a_frente.any():
+            return rotulos
+        limite = LONGE * max(1.0, float(d[a_frente].min()))
+        return [r for r, longe, sim in zip(rotulos, d, a_frente) if sim and longe <= limite]
+
+    def _desenhar_nomes_dos_nos(self) -> None:
+        guardado = self._nomes_dos_nos
+        if not self.nomes_dos_nos_ligados and guardado is None:
+            return
+        rotulos = self.rotulos_dos_nos_a_vista()
+        chave = (self.nomes_dos_nos_ligados, tuple(map(id, rotulos)), self.renderer.escuro)
+        if guardado is not None and guardado[0] == chave:
+            return
+        if guardado is not None and guardado[1] is not None:
+            self.renderer.ren.RemoveActor(guardado[1])
+        ator = nomes_no_3d(rotulos, self.renderer.escuro) if rotulos else None
+        if ator is not None:
+            self.renderer.ren.AddActor(ator)
+        self._nomes_dos_nos = (chave, ator) if self.nomes_dos_nos_ligados else None
 
     def definir_mapa(self, cores: dict | None) -> None:
         """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga."""
@@ -999,6 +1122,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         if self._texto_em_edicao is not None:            # 05/12/2026: a caixa do texto não acompanha a câmera
             self.confirmar_texto_marcacao()
         self.cena.camera = self.renderer.camera()
+        self._desenhar_nomes_dos_nos()
         self.cameraMudou.emit()
         if getattr(self.renderer, "nervuras", None) is not None:
             self._pedir_nervuras()
@@ -2601,6 +2725,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             self._suja_escondida = True
             return
         self._desenhar_rotulos_inclinados()
+        self._desenhar_nomes_dos_nos()
         self.renderer.atualizar()
         no_fundo = bool(self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
         if no_fundo and not self._relogio_malhas.isActive():

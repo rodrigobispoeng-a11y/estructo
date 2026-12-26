@@ -310,7 +310,7 @@ ENCOSTADAS, CHAPA_GROSSA = 3.0, 110.0          # mm: a folga entre as que o para
 
 def aperto(p, d, pecas) -> tuple[float, float] | None:
     """Onde começa e acaba, ao longo de d a partir de p, o que o parafuso aperta: as chapas, almas e mesas encostadas que o eixo atravessa."""
-    R, trechos = _eixos(np.asarray(d, float)), []
+    R, trechos = eixos(np.asarray(d, float)), []
     for c in (c for q in pecas for c in q.corpos):
         m = (c.caixa[0] + c.caixa[1]) / 2 - p
         meia = (c.caixa[1] - c.caixa[0]) / 2
@@ -330,7 +330,7 @@ def aperto(p, d, pecas) -> tuple[float, float] | None:
 def _no_corpo(c: vs.Corpo, p) -> bool:
     """Dentro do sólido: um raio inclinado corta as faces um número ímpar de vezes."""
     d = np.array([0.36, 0.48, 0.8])
-    R, n = _eixos(d), 0
+    R, n = eixos(d), 0
     for f in c.faces:
         k = vs.normal(f)
         if abs(float(k @ d)) < 1e-9:
@@ -507,7 +507,7 @@ LADOS_DO_FURO = 12
 CABECA, PORCA, SEXTAVADO = 0.625, 0.98, 1.625          # alturas e largura entre faces sobre o ø: parafuso sextavado pesado (ASME B18.2.6)
 
 
-def _eixos(d: np.ndarray, lado=None) -> np.ndarray:
+def eixos(d: np.ndarray, lado=None) -> np.ndarray:
     if lado is None:
         lado = np.cross(d, (0.0, 0.0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0.0, 0.0))
         lado /= np.linalg.norm(lado)
@@ -520,7 +520,7 @@ def _roda(n: int, raio: float) -> list:
 
 def corpos_do_parafuso(b: Parafuso, pega: float) -> list:
     """O corpo que o arquivo deu ou a cabeça, a haste e a porca pela norma do parafuso; `pega` (mm): da cabeça à porca."""
-    R = _eixos(b.d, b.lado)
+    R = eixos(b.d, b.lado)
     if b.forma is not None:
         return [b.forma.movido(R, b.p, b)]
     sextavado = _roda(6, SEXTAVADO * b.ø / math.sqrt(3))
@@ -534,7 +534,7 @@ def corpos_do_chumbador(c: Chumbador) -> list:
     for a, b in zip(c.eixo, c.eixo[1:]):
         n = float(np.linalg.norm(b - a))
         if n > 0.1:
-            saida.append(vs.prisma(_roda(10, c.d / 2), 0.0, n, _eixos((b - a) / n), a, tipo=pd.CHUMBADOR, dono=c))
+            saida.append(vs.prisma(_roda(10, c.d / 2), 0.0, n, eixos((b - a) / n), a, tipo=pd.CHUMBADOR, dono=c))
     return saida
 
 
@@ -551,7 +551,7 @@ def aneis_dos_furos(p: Peca) -> list:
         segs = []
         for _c, ponto, d, ø, *onde in furos:
             onde = onde[0] if onde else ()
-            R = _eixos(d)
+            R = eixos(d)
             for n, f in planos:
                 h = float((f[0] - ponto) @ d)
                 if abs(float(n @ d)) > 0.99 and (any(abs(h - x) < 0.5 for x in onde) if onde else abs(h) < 80.0) and _na_face(f, ponto, R):

@@ -275,5 +275,7 @@ def _deixam_de_atender(antes, depois, trocados) -> list[str]:
     novos = [p.nome for p in reprovam if p.elemento_id not in trocados and not p.banzos]
     saida = [f"Pilares treliçados que deixam de atender à flambagem do conjunto: {', '.join(inteiros)}. Mantenha o banzo ou a diagonal de "
              "agora."] if inteiros else []
-    return saida + [f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
-            + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + "."] if novos else []
+    if novos:
+        saida.append(f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
+                     + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + ".")
+    return saida

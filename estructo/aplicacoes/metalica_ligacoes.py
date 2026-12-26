@@ -303,6 +303,17 @@ ENTRE_AS_VISTAS = 34.0           # mm no papel
 BARRA_ALEM = 170.0               # mm da barra depois do último parafuso
 
 
+def _porcas_da_base(o, n: mc.No, chapas, a) -> list:
+    """MET.22b5: as porcas e as arruelas em cima da chapa de base do nó no pé do pilar, das quais a chapa de nó e a barra se afastam."""
+    saida = []
+    for c in chapas:
+        if abs(float((n.ponto - (c.caixa[0] + c.caixa[1]) / 2) @ a)) > ALEM_DA_CHAPA:
+            continue
+        saida += [q for q in (*o.cena.porcas, *o.cena.arruelas) if np.all((q.caixa[0] + q.caixa[1])[:2] / 2 > c.caixa[0][:2])
+                  and np.all((q.caixa[0] + q.caixa[1])[:2] / 2 < c.caixa[1][:2]) and c.caixa[1][2] - 1 < q.caixa[0][2] < c.caixa[1][2] + 200]
+    return saida
+
+
 def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> None:
     """MET.22b: a chapa de nó do contraventamento, de frente, com as medidas dos furos e da ponta de cada barra, e olhando ao longo do perfil que a
     recebe."""
@@ -316,7 +327,7 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
     recebe = n.perfil_do_apoio
     # no pé do pilar aparecem também a placa de base e as outras chapas dele
     outras = [c for c in n.apoio.corpos if c.tipo == pd.CHAPA and not any(c is q for q in chapas)] if n.apoio.elemento == pd.PILAR else []
-    corpos = [*cortado([recebe, *outras], do_apoio), *chapas]
+    corpos = [*cortado([recebe, *outras], do_apoio), *chapas, *_porcas_da_base(o, n, outras, a)]
     barras = []
     for v in n.vigas:
         d, bs = _para_fora(n, v), n.dos(v)

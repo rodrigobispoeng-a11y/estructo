@@ -112,7 +112,7 @@ def test_chapa_mais_curta_com_o_no_no_eixo_da_viga(obra):
 def test_solda_nos_dois_perfis(obra):
     p, e, _r = obra
     t = fb.nos_da_fabricacao(e, p.criterios)
-    for f in t.contraventamentos:
+    for f in t.contraventamentos:                            # no pé, o segundo apoio é a chapa de base
         for n in f.nos:
             onde = vc._apoios(n, tuple((1000 * x, 1000 * y) for x, y in f.chapas[n.chave].contorno))
             assert {i for i, _s in onde} == {i for i, _g, _f in n.apoios}
@@ -136,7 +136,7 @@ def test_cada_chapa_com_a_forca_da_barra(obra):
     p, e, port = obra
     v = ve.Verificador(p, e, port)
     r = v.resultado()
-    assert {c.perfil for c in r.chapas} == {"Ch 594,1 × 160,1 × 9,5", "Ch 472,1 × 164 × 9,5", "Ch 267,6 × 142,4 × 9,5"}          # as da prancha
+    assert {c.perfil for c in r.chapas} == {"Ch 594,1 × 160,1 × 9,5", "Ch 472,1 × 164 × 9,5", "Ch 267,6 × 142,4 × 9,5", "Ch 352,4 × 154,9 × 9,5"}          # as da prancha
     assert r.chapas and all(c.ok and c.tipo == vc.TIPO for c in r.chapas)
     for c in r.chapas:
         k = next(k for k, q in enumerate(v.pecas) if q.elemento.id == c.elemento_id)
@@ -145,9 +145,12 @@ def test_cada_chapa_com_a_forca_da_barra(obra):
     assert not any(a.codigo == rl.CHAPA for a in rl.avisos_dos_perfis(p, e, r))
 
 
-def test_pontas_sem_chapa_sao_ditas(obra):
-    """B12, B13, B16 e B17 chegam na placa de base, ainda sem chapa de nó para o tubo."""
+def test_pontas_sem_chapa_sao_ditas(obra, monkeypatch):
+    """Se a chapa bate no chumbador, B12, B13, B16 e B17 ficam sem ela no pé do pilar."""
+    from estructo.aco import base_do_no as bn
     p, e, port = obra
+    assert not any("sem a verificação da chapa de nó" in a for a in ve.verificar(p, e, port).avisos)
+    monkeypatch.setattr(bn, "bate", lambda *_a: True)
     r = ve.verificar(p, e, port)
     assert any("sem a verificação da chapa de nó" in a and "B12, B13, B16, B17" in a for a in r.avisos)
 
@@ -181,7 +184,7 @@ def test_barra_de_baixo_para_sob_a_viga_de_qualquer_altura(perfil, altura):
     v1 = e.pavimentos[1].vigas[0].id
     t = fb.nos_da_fabricacao(e, p.criterios)
     de_baixo = {b.id for b in e.barras_metalicas if b.nome in ("B12", "B13")}
-    chapas = [(f.chapas[n.chave], n) for f in t.contraventamentos for n in f.nos if n.barras[0].ident in de_baixo]
+    chapas = [(f.chapas[n.chave], n) for f in t.contraventamentos for n in f.nos if n.barras[0].ident in de_baixo and n.barras[0].ponta == 1]
     assert len(chapas) == 2
     for c, n in chapas:
         assert v1 in [i for i, _g, _f in n.apoios]
@@ -203,7 +206,7 @@ def test_tirante_tambem_se_verifica():
     for b in e.barras_metalicas:
         if b.funcao == "Contraventamento":
             b.funcao = "Tirante"
-    assert len(ve.verificar(p, e, portico_resolvido(p, e, "teste")).chapas) == 12
+    assert len(ve.verificar(p, e, portico_resolvido(p, e, "teste")).chapas) == 16
 
 
 def test_chapa_que_nao_atende_vai_para_a_central(obra, monkeypatch):

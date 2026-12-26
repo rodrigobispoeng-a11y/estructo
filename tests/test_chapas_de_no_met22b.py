@@ -331,8 +331,11 @@ def test_contraventamento_vai_para_o_corte_cnc(obra):
     assert xs["TS1"].peca is None and ec.TRELICA in xs["TS1"].avisos
 
 
-def test_ponta_sem_lugar_para_a_chapa_sai_no_aviso():
-    """No galpão da MET.21b o X de baixo chega raso na chapa de base; e o tubo é soldado na chapa, sem parafuso."""
+def test_ponta_sem_lugar_para_a_chapa_sai_no_aviso(monkeypatch):
+    """No galpão da MET.21b o X de baixo chega na chapa de base: se a chapa bate no chumbador, a ponta fica no eixo; e o tubo é soldado na chapa, sem
+    parafuso."""
+    from estructo.aco import base_do_no as bn
+    monkeypatch.setattr(bn, "bate", lambda *_a: True)
     from tools.bench.capturar_met21b import galpao
     p, e = galpao()
     f = fb.fabricacao(e, p.criterios)
@@ -342,13 +345,13 @@ def test_ponta_sem_lugar_para_a_chapa_sai_no_aviso():
 
 
 def test_contraventamento_em_tubo_tem_nome_e_solda_de_obra():
-    """Os quatro X de tubo do galpão da MET.21b: o nó de cima e os da coluna levam «DET.», com a solda dos dois lados da chapa no tubo rasgado."""
+    """Os quatro X de tubo do galpão da MET.21b: o nó de cima e os da coluna, com o do pé, levam «DET.», com a solda dos dois lados da chapa no tubo rasgado."""
     from tools.bench.capturar_met21b import galpao
     p, e = galpao()
     cena = md.montar(e, p.criterios).cena
     ns = [n for n in mc.nos(cena) if n.tipo == mc.DE_BARRA]
     ts = mn.tipos(ns)
-    assert [t.quantidade for t in ts] == [4, 2, 2] and all(t.nome.startswith("DET. ") for t in ts)
+    assert [t.quantidade for t in ts] == [4, 4, 2, 2] and all(t.nome.startswith("DET. ") for t in ts)
     quadro = [linha for t in ts for linha in mn.linhas_do_quadro([t])]
     assert all("Solda de obra" in linha and "Contraventamento" in linha for linha in quadro)
     textos = {str(x) for d in md.documentos(e, p.criterios)[0] for x in _textos(d)}

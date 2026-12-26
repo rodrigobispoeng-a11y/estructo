@@ -314,6 +314,33 @@ def test_o_pilar_com_uma_so_das_vigas_leva_a_ligacao_inteira(g, como, comum_mand
     assert lugares_das_chapas(n.e) == NO_P2
 
 
+@pytest.mark.parametrize("como", ["mover", "copiar"])
+def test_a_ligacao_so_de_chapas_comuns_passa_a_ter_as_suas(como):
+    """Um diafragma de 700 × 700 × 12,5 passante num pilar, soldado nele e nas vigas de cima: a da segunda viga só tem a solda. Movida sem a primeira, cria a chapa."""
+    def no(*lados):
+        n = de_mesa()
+        pilar = bm.BarraMetalica("PT", inicio=(30.0, 0.0, 0.0), fim=(30.0, 0.0, 6.0), perfil=HP, funcao="Pilar")
+        vigas = [bm.BarraMetalica(f"V{k}", inicio=(30.0 + 0.25 * x, 0.0, 3.0), fim=(30.0 + 4.0 * x, 0.0, 3.0), perfil=W310, funcao="Terça") for k, x in enumerate(lados)]
+        n.e.barras_metalicas = [pilar, *vigas]
+        return n, pilar, vigas
+    from estructo.geometria.pecas_de_aco import prismas
+    o, pilar, [v] = no(1)
+    z = max(p[2] for q in prismas(o.e, {v.id}) for p in q.faces[0])
+    c = ps.ChapaMetalica("D1", origem=(30.0, 0.0, z), u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0), contorno=ret(-0.35, 0.35, -0.35, 0.35), espessura=12.5, posicao=ps.FRENTE)
+    o.e.chapas_metalicas.append(c)
+    o.e.soldas_metalicas += [ps.SoldaMetalica("S1", principal=pilar.id, secundarias=[c.id]), ps.SoldaMetalica("S2", principal=v.id, secundarias=[c.id])]
+    n, pilar, (v0, v1) = no(1, -1)
+    d = lb.da_montada(o.e, [c.id])
+    [x] = repetir(n, d, pilar, v0)
+    [y] = repetir(n, d, pilar, v1)
+    assert (set(x.criadas), set(y.criadas), y.comuns) == ({"C1", "S1", "S2"}, {"S2"}, [x.criadas["C1"]])
+    ids = [pilar.id, v1.id]
+    n.h.executar(lgm.ajustar_ligacoes(n.e, getattr(cm, como)(n.e, ids + list(lgm.inteiras(n.e, ids)), 0.0, 20.0)))
+    y = n.e.ligacoes_metalicas[-1]
+    assert set(y.criadas) == {"C1", "S1", "S2"} and not y.comuns and not y.problema
+    assert sorted(round(float(meio(q)[1]), 3) for q in n.e.chapas_metalicas) == ([20.0] if como == "mover" else [0.0, 20.0])
+
+
 def test_o_ajuste_a_mao_fica_quando_nada_saiu_do_lugar(g):
     """A chapa engrossada no painel não se desfaz por mexer nela, numa chapa alheia, nem por mover ou copiar o nó inteiro."""
     d, (n, p2, va, vb) = com_enrijecedores(g), duas_vigas()

@@ -521,7 +521,7 @@ def ajustar_ligacoes(edificio, dif):
     juntas = {x.id for x in podem if not sairam.isdisjoint(x.comuns)}
     juntas |= {e.id for e in dif.criados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.objeto.comuns)}
     juntas |= {e.id for e in dif.alterados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.depois.comuns)
-               and not sairam.isdisjoint(e.depois.criadas.values())}
+               and not {q.id for q in dif.alterados}.isdisjoint(e.depois.pecas)}
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
     mudaram |= {x.pecas[0 if x.tipo == MONTADA else 1] for x in podem if (x.tipo in DE_PONTA or x.tipo == MONTADA and len(x.pecas) > 1)
                 and mudaram.intersection(x.pecas)}

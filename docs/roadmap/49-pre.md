@@ -101,6 +101,8 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.13b Pilar: bainha da armadura da capa na fôrma, cintamento do topo e armadura da face × tirante do consolo
   Feito em 25/12/2026: D-2977 a D-2979; bainha corrugada grauteada
 - [x] PRE.13c Pino dos consolos (o desenho saiu com a PRE.13, D-2972): cálculo, barra na armadura do consolo e furo na viga
+- [x] PRE.13d Pilar: armadura única e bainhas da capa em «Ferros em 3D», no IFC, no Viewer e no Tekla
+  Feito em 26/12/2026: D-3621; falta o mesmo para a viga pré-moldada
 - [x] PRE.13g Pilar: tensão na almofada da viga que assenta no topo
   Feito em 26/12/2026: D-3626
 - [x] PRE.14 Cálice em bloco e sapata: paredes lisas, rugosas ou com chaves, embutimento, paredes e punção na montagem, também como

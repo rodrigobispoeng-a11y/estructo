@@ -60,7 +60,7 @@ def manda(c, paredes=()) -> bool:
 
 
 def pilares_do(edificio) -> list[Apoio]:
-    """Os pilares do edifício, de qualquer material, com a seção em planta. Vazio quando nenhum fechamento precisa deles."""
+    """Os pilares do edifício, de qualquer material, com a seção em planta."""
     from estructo.geometria.solidos import solidos_do_pilar
     saida = []
     for p in edificio.pilares:
@@ -82,16 +82,23 @@ def _das_barras(barras) -> list[Apoio]:
     return saida
 
 
-def para_fora(n, meio, centro) -> tuple:
-    """`n` virada para o lado oposto ao centro dos pilares."""
-    if centro is None or _escalar(n, (meio[0] - centro[0], meio[1] - centro[1], 0.0)) >= 0:
-        return n
-    return tuple(-x + 0.0 for x in n)
-
-
-def centro_de(pontos) -> tuple[float, float] | None:
-    pontos = list(pontos)
-    return tuple(sum(p[k] for p in pontos) / len(pontos) for k in (0, 1)) if pontos else None
+def lados(c, barras, pilares) -> str:
+    """"+" ou "-" de cada repetição: se o lado de fora é o da `normal` da macro ou o outro. O que já foi achado fica, para o edifício que cresce não virar
+    a parede. Dentro é o lado do pilar mais perto entre os que estão atrás da parede; sem nenhum, o lado do centro dos pilares."""
+    a, b = c.pontos[:2]
+    u, largura, normal = _unitario((b[0] - a[0], b[1] - a[1], 0.0)), math.dist(a[:2], b[:2]), _unitario(c.normal)
+    eixos = list(dict.fromkeys(tuple(round(x, 3) for x in p.eixo) for p in (*pilares, *_das_barras(b for b in barras if b.funcao in DE_PE))))
+    saida = ""
+    for k, (_r, desvio) in enumerate(cj._repeticoes({**cj.padroes(c.tipo), **c.parametros}, c.normal)):  # noqa: SLF001
+        if k < len(c.fora):
+            saida += c.fora[k]
+            continue
+        pe = _soma(a, (1.0, desvio))
+        d = [((x - pe[0], y - pe[1], 0.0)) for x, y in eixos]
+        atras = [n for w in d if abs(n := _escalar(w, normal)) > NA_LINHA and -NA_LINHA <= _escalar(w, u) <= largura + NA_LINHA]
+        dentro = min(atras, key=lambda n: (round(abs(n), 3), n)) if atras else sum(_escalar(w, normal) for w in d)
+        saida += "-" if dentro > 0 else "+"
+    return saida
 
 
 def planos(paredes, barras, pilares) -> list[Plano]:
@@ -101,16 +108,15 @@ def planos(paredes, barras, pilares) -> list[Plano]:
         return []
     por_id = {b.id: b for b in barras}
     apoios = [*pilares, *_das_barras(por_id.values())]
-    centro = centro_de(dict.fromkeys(tuple(round(x, 3) for x in eixo) for eixo in
-                                     (*(p.eixo for p in pilares), *(b.inicio[:2] for b in por_id.values() if b.funcao == bm.PILAR))))
     saida = []
     for c in paredes:
         a, b, _tb, topo = c.pontos
         v = {**cj.padroes(c.tipo), **c.parametros}
         u, largura = _unitario((b[0] - a[0], b[1] - a[1], 0.0)), math.dist(a[:2], b[:2])
-        for r, desvio in cj._repeticoes(v, c.normal):  # noqa: SLF001
-            pe = _soma(a, (1.0, desvio))
-            n = para_fora((-u[1], u[0], 0.0), _soma(pe, (largura / 2, u)), centro)
+        for (r, desvio), sinal in zip(cj._repeticoes(v, c.normal), lados(c, por_id.values(), pilares)):  # noqa: SLF001
+            pe, n = _soma(a, (1.0, desvio)), (-u[1], u[0], 0.0)
+            if (_escalar(n, c.normal) >= 0) != ((sinal == "+") != bool(v["inverter"])):
+                n = tuple(-x + 0.0 for x in n)
             face, t0, t1, antes, depois = 0.0, 0.0, 0.0, False, False
             for x in apoios:
                 eixo = (x.eixo[0] - pe[0], x.eixo[1] - pe[1], 0.0)
@@ -161,7 +167,9 @@ def posicoes(c, minhas: dict, lista: list[Plano]) -> dict[str, dict]:
         if c.tipo == cj.FECHAMENTO:
             plano = next((p for p in lista if p.macro == c.id and p.r == (f"{r}|" if r else "")), None)
         else:
-            plano = next((p for p in lista if _na_parede(b, p)), None)
+            # das paredes uma em cima da outra, a que começa mais perto, abaixo da barra
+            pe = min(b.inicio[2], b.fim[2]) + NA_LINHA
+            plano = max((p for p in lista if _na_parede(b, p) and p.pe[2] <= pe), key=lambda p: p.pe[2], default=None)
         if plano is None:
             continue
         inteira = b.funcao == bm.MONTANTE
@@ -183,7 +191,9 @@ def aplicar(c, minhas: dict, paredes, barras, pilares) -> None:
         return
     if c.tipo == cj.FECHAMENTO:
         # as barras desta macro são as de agora, que ainda não estão em `barras`
-        c = replace(c, barras={k: b.id for k, b in minhas.items()})
+        # a prévia da macro em edição não traz o lado que a gravada já tem
+        gravada = next((p for p in paredes if p.id == c.id), None)
+        c = replace(c, barras={k: b.id for k, b in minhas.items()}, fora=c.fora or (gravada.fora if gravada else ""))
         paredes, novas = [c], {b.id for b in minhas.values()}
         barras = [*(b for b in barras if b.id not in novas), *minhas.values()]
     for chave, campos in posicoes(c, minhas, planos(paredes, barras, pilares)).items():

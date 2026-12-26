@@ -321,8 +321,7 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
     if not macros:
         raise ConjuntoInvalido("escolha as longarinas de um fechamento")
     por_id, abertos = {b.id: b for b in longarinas}, vaos(edificio.conjuntos_metalicos)
-    centro = el.centro_de([*((p.x, p.y) for p in edificio.pilares),
-                           *dict.fromkeys(tuple(round(x, 3) for x in b.inicio[:2]) for b in edificio.barras_metalicas if b.funcao == bm.PILAR)])
+    centro = [sum(getattr(p, k) for p in edificio.pilares) / len(edificio.pilares) for k in "xy"] if edificio.pilares else None
     planos, por_dentro = el.do_edificio(edificio), v["lado"] == cj.POR_DENTRO
     faces = []
     for m in macros:
@@ -331,15 +330,20 @@ def _paredes(edificio, c, v: dict) -> list[Face]:
         u, largura, topo = _unitario((b[0] - a[0], b[1] - a[1], 0.0)), math.dist(a[:2], b[:2]), topo_a[2]
         for r, desvio in cj._repeticoes(vm, m.normal):  # noqa: SLF001
             pe, n = _soma(a, (1.0, desvio)), (-u[1], u[0], 0.0)
-            n = el.para_fora(n, _soma(pe, (largura / 2, u)), centro)
-            n = tuple(-x + 0.0 for x in n) if por_dentro else n
+            plano = next((p for p in planos if p.macro == m.id and p.r == r), None)
+            if plano is not None:                            # AS.9e: o lado de fora é o da longarina
+                n = tuple(-x + 0.0 for x in plano.fora) if por_dentro else plano.fora
+            else:
+                meio = _soma(pe, (largura / 2, u))
+                fora = _escalar(n, (meio[0] - centro[0], meio[1] - centro[1], 0.0)) if centro else 1.0
+                n = tuple(-x + 0.0 for x in n) if (fora >= 0) == por_dentro else n
             minhas = [por_id[i] for k, i in m.barras.items() if k.startswith(r) and i in por_id]
             if not minhas:
                 continue
             trechos = _unir(sorted((_escalar([p - q for p, q in zip(x, pe)], u) for x in (b.inicio, b.fim))) for b in minhas)
             # a face das longarinas, medida da linha para o lado da telha
             afastamento = max(_escalar(bm.deslocamento(b), n) + _altura_do_perfil(b) / 2 for b in minhas if abs(b.inicio[2] - b.fim[2]) <= PERTO)
-            plano, sobras = next((p for p in planos if p.macro == m.id and p.r == r), None), []
+            sobras = []
             for k, x in enumerate((0.0, largura)):           # AS.9e: no canto, até a face das longarinas da outra parede
                 d = el.saliencia(planos, _soma(pe, (x, u)), tuple((2 * k - 1) * q for q in u), por_dentro)
                 sobras.append(v["lateral"] + (plano.pontas[k] if plano and not por_dentro else 0.0) if d is None else d)

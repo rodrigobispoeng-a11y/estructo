@@ -7,5 +7,7 @@
 - Cálculo: linha e vãos iguais; o peso da parede chega fora do eixo do pilar, com aviso no pórtico. Oráculo: 5,4 kN de telha × 0,228 m.
 - Testes: `tests/test_encosto_as9e.py`. Os da AS.9a e da AS.9c, com contas a partir do eixo, passaram a pedir «No eixo dos pilares».
 - Capturas: `docs/capturas/AS.9e-*.png` (`tools/bench/capturar_as9e.py`).
+- Revisão independente: reprovou o lado de fora pelo centro de todos os pilares (planta em L, segundo galpão) e a janela em paredes empilhadas. Corrigidos,
+  com um teste para cada.
 
 Pendências: AS.9b (prancha de telhamento) e AS.9d (aberturas na cobertura). O suporte da longarina entra com o suporte da terça (MET.9m).

@@ -73,6 +73,7 @@ class ConjuntoMetalico:
     barras: dict[str, str] = field(default_factory=dict)     # chave da barra na macro → id
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
+    fora: str = ""           # AS.9e: na parede com a longarina por fora, "+" ou "-" de cada repetição: o lado de fora é o da `normal` ou o outro
 
 
 # --- parâmetros -----------------------------------------------------------------------------------------------------
@@ -206,6 +207,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("encosto", "Longarinas", POR_FORA_DO_PILAR, opcoes=(POR_FORA_DO_PILAR, NO_EIXO),
                   ajuda="Por fora: encostam na face do pilar, e a telha segue. O peso da parede passa a chegar ao pilar fora do eixo dele, o que dá "
                         "momento no pilar."),
+        Parametro("inverter", "Trocar o lado de fora", False, se=(("encosto", (POR_FORA_DO_PILAR,)),),
+                  ajuda="O lado de fora é achado no lançamento, pelos pilares que ficam atrás da parede. Ligue se ela saiu para o lado errado."),
         Parametro("topo", "Longarina no alto do painel", False, ajuda="Ligue quando não há viga nem banzo no alto do painel."),
         _medida("vao_maximo", "Vão da longarina até", 6.0, 1.0, 30.0, ajuda="Vão maior entre pilares ganha montantes de fechamento."),
         Parametro("oitao", "Subir até a cobertura", True, ajuda="No oitão: montantes e longarinas seguem acima do painel até a viga de cobertura ou o "
@@ -1034,6 +1037,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
         nomes = {b.nome for i, b in agora.items() if i not in meus}
         ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
         novas: dict[str, str] = {}
+        c.fora = el.lados(c, agora.values(), do_edificio["secoes"]) if el.por_fora(c) else ""
         de_antes = next((x for x in edificio.conjuntos_metalicos if x.id == c.id), c)
         # MET.32: a posição dada às barras fica; a barra nova segue a das que já estavam, se for uma só
         # AS.9e: na parede com a longarina por fora, quem dá a posição é a macro; de volta ao eixo, ela se desfaz

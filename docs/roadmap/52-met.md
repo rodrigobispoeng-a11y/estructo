@@ -117,7 +117,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.9b Prancha de telhamento e paginação das paredes, e a lista de chapas na emissão
 - [x] AS.9c Arremates: cumeeira, rufos, cantos e contorno das aberturas no 3D, no IFC e na lista, com peso (D-3584). Pronto com ok visual
 - [ ] AS.9d Aberturas na cobertura e no piso, telhas translúcidas, fixadores
-- [ ] AS.9e Longarina por fora do pilar, com montante, correntes, aberturas e telha no lugar (D-3585; usa a MET.32). Pronto com ok visual
+- [x] AS.9e Longarina por fora do pilar, com montante, correntes, aberturas e telha no lugar (D-3585; usa a MET.32). Pronto com ok visual
 
 **G. Pranchas**
 

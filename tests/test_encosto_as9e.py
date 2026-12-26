@@ -18,7 +18,7 @@ from estructo.modelo import fechamentos as fc
 from estructo.modelo import posicao_perfis as pp
 from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
 from tests.test_aberturas_met20h import JANELA, PORTAO
-from tests.test_macros_metalicas_met20d import _das, _galpao, _por
+from tests.test_macros_metalicas_met20d import H, VAO, _das, _galpao, _por
 from tests.test_macros_metalicas_met20e import LATERAL, OITAO, _com_tercas
 
 FACE_X, FACE_Y = 0.128, 0.123
@@ -211,3 +211,69 @@ def test_o_peso_da_parede_chega_ao_pilar_com_a_excentricidade():
     fora, m1, com = bases(cj.POR_FORA_DO_PILAR)
     assert np.allclose(fora, total, atol=1e-6) and abs(m1 - m0) == pytest.approx(5.4 * 0.228)
     assert not sem and len(com) == 1 and "23 cm" in com[0]
+
+
+# --- achados da revisão ---------------------------------------------------------------------------------------------
+def _x(e, c, funcao=bm.LONGARINA) -> set:
+    return {round(p[0], 4) for k, b in _das(e, c).items() if b.funcao == funcao for p in bm.eixo_montado(b)}
+
+
+def test_o_edificio_que_cresce_nao_vira_a_parede():
+    """Parede em x = 12 com o lado de fora em +x. Copiados os pilares 20 m para lá, ela fica; a cópia da parede vai para o lado de fora da cópia."""
+    p, e = _galpao()
+    f = _por(e, cj.FECHAMENTO, **{**LATERAL, "pontos": [(VAO, *q[1:]) for q in LATERAL["pontos"]]})
+    h = cm.Historico(p)
+    h.executar(cm.copiar(e, [*(q.id for q in e.pilares), *(v.id for v in e.pavimentos[1].vigas)], 20.0, 0.0))
+    assert _x(e, f) == {12.228}
+    macro = next(c for c in e.conjuntos_metalicos if c.id == f.id)
+    h.executar(cj.lancar(e, replace(macro, parametros={**macro.parametros, "espacamento": 1.5})))
+    assert _x(e, next(c for c in e.conjuntos_metalicos if c.id == f.id)) == {12.228}
+
+
+@pytest.mark.parametrize("copia", [False, True])
+def test_copiar_ou_espelhar_o_galpao_leva_o_lado(copia):
+    p, e = _galpao()
+    f = _por(e, cj.FECHAMENTO, **LATERAL)
+    ids = [*(q.id for q in e.pilares), *(v.id for v in e.pavimentos[1].vigas), f.id, *f.barras.values()]
+    h = cm.Historico(p)
+    h.executar(cm.copiar(e, ids, 30.0, 0.0) if copia else cm.espelhar(e, ids, (-10.0, 0.0), (-10.0, 1.0)))
+    nova = next(c for c in e.conjuntos_metalicos if c.id != f.id)
+    assert _x(e, f) == {-0.228} and _x(e, nova) == ({29.772} if copia else {-19.772})
+
+
+def test_planta_em_l_e_a_troca_de_lado():
+    """Perna de 5 m de largura: atrás da parede x = 5 só há os pilares de x = 0, embora o centro de todos esteja para lá dela."""
+    _p, e = _galpao()
+    modelo, e.pilares = e.pilares[0], []
+    e.pavimentos[1].vigas.clear()
+    for x, y in [(x, y) for x in range(0, 31, 5) for y in (0, 5)] + [(x, y) for x in (0, 5) for y in range(10, 31, 5)]:
+        q = copy.deepcopy(modelo)
+        q.id, q.nome, q.x, q.y = f"L{x}-{y}", f"L{x}-{y}", float(x), float(y)
+        e.pilares.append(q)
+    e.pilares = [q for q in e.pilares if q.y != 5.0 or q.x <= 5.0]
+    f = _por(e, cj.FECHAMENTO, [(5.0, 10.0, 0.0), (5.0, 30.0, 0.0), (5.0, 30.0, H), (5.0, 10.0, H)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0))
+    assert _x(e, f) == {5.228}
+    cm.aplicar(e, cj.lancar(e, replace(f, parametros={**f.parametros, "inverter": True})))
+    assert _x(e, next(c for c in e.conjuntos_metalicos if c.id == f.id)) == {4.772}
+
+
+def test_janela_em_paredes_uma_em_cima_da_outra():
+    """HP 310 (306 mm) embaixo e W 200 × 35,9 (165 mm) em cima: a verga da janela de cima fica com as longarinas de cima, a 0,0825 + 0,100 m."""
+    _p, e = _galpao()
+    alto = e.pavimentos[1]
+    meio = copy.deepcopy(alto)
+    meio.id, meio.nome, meio.cota, meio.vigas = "meio", "Meio", 3.0, []
+    e.pavimentos.insert(1, meio)
+    for q in e.pilares:
+        q.lances = [el.LancePilar(meio.id, perfil="HP 310 × 79,0"), el.LancePilar(alto.id, perfil="W 200 × 35,9")]
+        for lance in q.lances:
+            el.sincronizar_perfil(lance)
+    meio.vigas = [el.Viga(nome=f"VM{k}", pontos=[(k * VAO, j * 5.0) for j in range(4)], perfil="W 200 × 15,0", apoios=[q.id for q in e.pilares[k::2]])
+                  for k in (0, 1)]
+
+    def parede(z0, z1):
+        return _por(e, cj.FECHAMENTO, [(0.0, 0.0, z0), (0.0, 15.0, z0), (0.0, 15.0, z1), (0.0, 0.0, z1)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0),
+                    oitao=False, primeira=0.6, espacamento=1.0, topo=True)
+    baixo, cima = parede(0.0, 3.0), parede(3.0, 6.0)
+    janela = _por(e, cj.ABERTURA, [(0.0, 1.5, 3.9), (0.0, 3.5, 3.9), (0.0, 3.5, 4.7), (0.0, 1.5, 4.7)], u=(0.0, 1.0, 0.0), normal=(1.0, 0.0, 0.0))
+    assert _x(e, baixo) == {-0.253} and _x(e, cima) == {-0.1825} == _x(e, janela)

@@ -1497,6 +1497,7 @@ TERMINACOES_CHAMADA = ("Seta cheia", "Seta vazada", "Seta aberta", "Círculo", "
 FORMAS_TAG = ("Círculo", "Slot", "Retangular")
 ALINHAMENTOS_CHAMADA = ("", "esquerda", "direita", "centro")   # DT.2c: linhas do texto da chamada
 CHAMADA_MAX_PONTOS = 6                 # ponta, até quatro dobras e a quebra (DT.2c)
+TAG_MAX_PONTOS = 24                    # MET.30c: as setas, as dobras e o texto da «Marca» e da «Solda»
 DESENHOS_COM_GRIP = ("Inclinação", "Nuvem", "Chamada", "Tag")   # os dois pontos são grips (pedidos de 10/11/2026)
 
 
@@ -1512,7 +1513,7 @@ def pontos_aceitos(d) -> tuple[int, ...]:
         # em L (patamar a 90°) ou inclinada como nos detalhes típicos do escritório: [ponta, *dobras, quebra]
         return tuple(range(2, CHAMADA_MAX_PONTOS + 1))
     if d.tipo in ("Solda", "Marca"):                         # MET.30: [ponta, *dobras, joelho]; a marca pode ficar sem linha
-        return tuple(range(PONTOS_DO_DESENHO[d.tipo], CHAMADA_MAX_PONTOS + 1))
+        return tuple(range(PONTOS_DO_DESENHO[d.tipo], TAG_MAX_PONTOS + 1))
     return (PONTOS_DO_DESENHO[d.tipo],)
 ALTURA_TITULO_MM, ALTURA_ESCALA_MM = 8.0, 4.0     # Título da planta: 8 mm e 4 mm impressos (pedido de 04h59)
 
@@ -2816,8 +2817,12 @@ def problemas_do_perfil(barra, base: str, nome: str) -> list:
     """MET.20b: o perfil da viga ou do lance existe no catálogo."""
     from estructo.modelo import ERRO, Problema
     from estructo.modelo.perfis_metalicos import catalogo
-    if not barra.perfil or barra.perfil in catalogo():
+    if not barra.perfil:
         return []
+    if barra.perfil in catalogo():
+        from estructo.modelo.barras_de_aco import so_de_barra
+        recusa = so_de_barra(barra.perfil)
+        return [Problema(ERRO, f"{base}.perfil", f"{nome}: {recusa}.")] if recusa else []
     return [Problema(ERRO, f"{base}.perfil", f"{nome}: perfil fora do catálogo ({barra.perfil}).")]
 
 
@@ -3660,9 +3665,9 @@ def elementos_fisicos(edificio, aponta_para: str | None = None) -> list[Elemento
                                     fcks, tuple((lc.b, lc.h, tuple(lc.poligono or ()), tuple(lc.abas or ())) for lc in pilar.lances),
                                     relacoes, pilar))
     if aponta_para is None:                             # MET.20c
-        from estructo.modelo.barras_metalicas import pavimento_da_barra
+        from estructo.modelo.barras_metalicas import pavimento_da_barra, posicao_de
         saida += [ElementoFisico(b.id, b.revisao, "BarraMetalica", b.nome, (pavimento_da_barra(edificio, b),), (b.inicio, b.fim),
-                                 (None,), (b.perfil, b.angulo), (), b) for b in getattr(edificio, "barras_metalicas", ())]
+                                 (None,), (b.perfil, b.angulo, *posicao_de(b)), (), b) for b in getattr(edificio, "barras_metalicas", ())]
         from estructo.modelo.pecas_soldadas import pavimento_de          # MET.25
         saida += [ElementoFisico(c.id, c.revisao, "ChapaMetalica", c.nome, (pavimento_de(edificio, c),), tuple(c.ponto(x, y) for x, y in c.contorno),
                                  (None,), (c.espessura,), (), c) for c in getattr(edificio, "chapas_metalicas", ())]

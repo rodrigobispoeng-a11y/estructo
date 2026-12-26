@@ -187,6 +187,27 @@ class ProcessamentoMixin:
             self._processar_com_os_perfis_novos(e)
         return janela
 
+    def posicionar_perfis(self):
+        """MET.32: a janela «Posição do perfil», que acompanha a seleção."""
+        from estructo_ui.janelas.posicao_perfis import JanelaPosicao
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        aberta = self._janela_da_posicao()
+        if aberta is not None and aberta.edificio is not e:
+            aberta.close()
+            aberta = None
+        if aberta is None:
+            aberta = self.janela_posicao = JanelaPosicao(e, self._selecao_3d, self._executar_dominio, self._selecionar_do_3d, self)
+            aberta.finished.connect(lambda _r: setattr(self, "janela_posicao", None))
+        aberta.show()
+        aberta.raise_()
+        return aberta
+
+    def _janela_da_posicao(self):
+        return getattr(self, "janela_posicao", None)
+
     def agrupar_perfis(self) -> bool:
         """MET.21h: as peças de aço selecionadas num grupo só, como no CYPE 3D."""
         from estructo.modelo import grupos_de_perfis as gp

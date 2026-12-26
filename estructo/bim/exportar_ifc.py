@@ -445,30 +445,49 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         f.createIfcRelContainedInSpatialStructure(guid("cont:edif:" + edificio_id), dono, None, None, sem_andar, edif)
     for mat, els in por_material.items():
         if els:
-            f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{mat.Name}"), dono, None, None, els, mat)
+            f.createIfcRelAssociatesMaterial(guid(f"mat:{edificio_id}:{_nome_do_material(mat)}"), dono, None, None, els, mat)
     f.write(str(caminho))
     return len(elementos)
 
 
+def _nome_do_material(mat) -> str:
+    return mat.ForProfileSet.Name if mat.is_a("IfcMaterialProfileSetUsage") else mat.Name
+
+
 def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
     """MET.20b: o IfcMaterialProfileSet (IFC4 8.10.3.11) do perfil de aço. O I vai como IfcIShapeProfileDef, o U como
-    IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra."""
+    IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra. O de altura variável
+    (AS.4b) leva a seção do início e a do fim (IfcMaterialProfileSetUsageTapering, 8.10.3.13)."""
     chave = "perfil:" + nome
     if chave not in materiais:
-        from estructo.modelo.perfis_metalicos import catalogo, contorno
+        from estructo.modelo.perfis_metalicos import INCLINACAO_DA_MESA_U, U_LAMINADO, catalogo, contornos, na_altura, raios
         if "aço" not in materiais:
             materiais["aço"] = f.createIfcMaterial("Aço estrutural", None, "steel")
         p = catalogo().get(nome)
+        if p is not None and p.alturas:
+            pontas = [f.createIfcMaterialProfileSet(nome, None, [f.createIfcMaterialProfile(
+                nome, None, materiais["aço"], f.create_entity(
+                    "IfcIShapeProfileDef", ProfileType="AREA", ProfileName=nome, OverallWidth=q.b / 1000.0, OverallDepth=q.h / 1000.0,
+                    WebThickness=q.tw / 1000.0, FlangeThickness=q.tf / 1000.0), None, None)], None) for q in (na_altura(p, 0.0), na_altura(p, 1.0))]
+            materiais[chave] = f.createIfcMaterialProfileSetUsageTapering(pontas[0], None, None, pontas[1], None)
+            por_material[materiais[chave]] = []
+            return materiais[chave]
         medidas = [x / 1000.0 for x in (p.h, p.b, p.tw, p.tf)] if p is not None else []
+        r, r2 = raios(p) if p is not None else (0.0, 0.0)                    # MET.33
         if p is not None and p.forma == "I":
             secao = f.create_entity("IfcIShapeProfileDef", ProfileType="AREA", ProfileName=nome, OverallWidth=medidas[1],
-                                    OverallDepth=medidas[0], WebThickness=medidas[2], FlangeThickness=medidas[3])
-        elif p is not None and p.forma == "U":
+                                    OverallDepth=medidas[0], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r or None)
+        elif p is not None and p.familia == U_LAMINADO:
             secao = f.create_entity("IfcUShapeProfileDef", ProfileType="AREA", ProfileName=nome, Depth=medidas[0],
-                                    FlangeWidth=medidas[1], WebThickness=medidas[2], FlangeThickness=medidas[3])
+                                    FlangeWidth=medidas[1], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r,
+                                    EdgeRadius=r2, FlangeSlope=math.atan(INCLINACAO_DA_MESA_U))
         elif p is not None:
-            pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in contorno(p)]
-            secao = f.createIfcArbitraryClosedProfileDef("AREA", nome, f.createIfcPolyline([*pts, pts[0]]))
+            def anel(xy):
+                pts = [f.createIfcCartesianPoint((float(u), float(v))) for u, v in xy]
+                return f.createIfcPolyline([*pts, pts[0]])
+            corpos = [f.createIfcArbitraryProfileDefWithVoids("AREA", nome, anel(c.contorno), [anel(c.vazio)]) if c.vazio else
+                      f.createIfcArbitraryClosedProfileDef("AREA", nome, anel(c.contorno)) for c in contornos(p)]
+            secao = corpos[0] if len(corpos) == 1 else f.createIfcCompositeProfileDef("AREA", nome, corpos, None)
         else:
             secao = f.create_entity("IfcProfileDef", ProfileType="AREA", ProfileName=nome)
         materiais[chave] = f.createIfcMaterialProfileSet(nome, None, [f.createIfcMaterialProfile(

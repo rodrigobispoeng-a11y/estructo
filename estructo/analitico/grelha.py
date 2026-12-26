@@ -2116,7 +2116,8 @@ class _Gerador:
         """Sem a barra do bordo livre, o trecho de poucos centímetros entre ele e o pilar não cruza nada e ficava solto da
         laje (P3 circular do EST-OP-LAJES-PUN, 2 cm em x = 11,90). Sai o menor que `grelha_distancia_contorno`. D-4083: o FOR0003M.GRE tem essa
         barra (2508, de y = 0 a 0,0219), e a linha atravessa o pilar, com RIGID das duas faces ao centro. Com o polígono do TQS a face liga e
-        ela fica; sem ela, a face de cima caía na mola do pilar de borda. Só sai a que é menor que a precisão dos nós (as duas pontas seriam o mesmo nó)."""
+        ela fica; sem ela, a face de cima caía na mola do pilar de borda. Só sai a menor que `SAIDA_DO_PILAR`, com que
+        a linha ainda não conta como atravessando o pilar (a barra de 3 mm ficava solta, com apoio próprio)."""
         p0, d = _reta(direcao, c)
 
         def no_bordo(t):
@@ -2128,8 +2129,8 @@ class _Gerador:
             return any(pg.ponto_no_poligono(q, poli) == pg.DENTRO for _p, poli, _c in self.pilares)
         limite = self.p("grelha_distancia_contorno")
         if self.p("grelha_pilar_circular_poligono") >= 0.5:
-            limite = min(limite, self.p("grelha_precisao_nos"))
-        return [(a, b) for a, b in trechos if not (b - a <= limite and (
+            limite = min(limite, SAIDA_DO_PILAR)
+        return [(a, b) for a, b in trechos if not (b - a < limite - pg.TOL and (
             no_bordo(a) and no_pilar(b, 1.0) or no_bordo(b) and no_pilar(a, -1.0)))]
 
     def _bordo_livre_no_meio(self, p0, d, t, delta: float = 1e-3) -> bool:

@@ -1,0 +1,798 @@
+"""Estrutura metálica de um IFC de fabricação para o modelo do Estructo (MET.22d, pedido do Eng. Rodrigo de 25/12/2026). Sem Qt.
+
+Lê os corpos (perfis, chapas, parafusos, porcas, chumbadores, blocos e grout), junta os que têm a mesma marca de conjunto e se encostam, e
+devolve as peças com a geometria exata delas. Os pilares e as vigas viram elementos do modelo, com os perfis do catálogo; as outras peças
+ficam só no detalhamento. Serve ao IFC2X3 e ao IFC4 com corpos de faces planas (TecnoMETAL e outros); o corpo de outra forma passa pela
+malha do IfcOpenShell, com as faces no mesmo plano juntas.
+"""
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
+from itertools import pairwise
+
+import numpy as np
+
+from estructo.modelo import elementos as el
+from estructo.modelo import pecas_detalhadas as pd
+from estructo.modelo import perfis_metalicos as pf
+
+CLASSES = ("IfcColumn", "IfcBeam", "IfcMember", "IfcPlate", "IfcBuildingElementProxy", "IfcMechanicalFastener", "IfcFastener",
+           "IfcDiscreteAccessory", "IfcFooting", "IfcSlab")
+MARCA_DO_CONJUNTO = ("assembly mark", "assembly_pos", "assembly position", "marca do conjunto")
+MARCA_DA_PECA = ("part mark", "part_pos", "part position", "marca da peça")
+ACO, PERFIL_LIDO = ("grade", "material", "aço"), ("profile", "perfil")
+# a designação de um aço (A36, ASTM A572, S275, USI-CIVIL, MR 250): a chapa grossa sem marca que não a tem é concreto ou grout
+DE_ACO = re.compile(r"^\s*(ASTM|A\W?\d{2,3}|S\W?\d{3}|USI|COS|SAC|MR\W?\d|AR\W?\d|SAE|AISI|EN\W|Q\W?\d{3}|A[CÇ]O|STEEL)", re.IGNORECASE)
+ENCOSTA = 3.0                        # mm: corpos da mesma marca a menos disto são da mesma peça
+LIMITE_DO_MODELO = 0.90              # |cosseno| com a vertical: acima, pilar; abaixo de 0,10, viga
+ALCANCE_DO_NO = 900.0                # mm: da ponta do perfil ao eixo do apoio em que ela se prende
+FORA_DO_NO = 150.0                   # mm: o eixo do apoio fora da reta da viga, no máximo
+POLEGADAS = {9.5: '3/8"', 12.7: '1/2"', 15.9: '5/8"', 19.05: '3/4"', 22.2: '7/8"', 25.4: '1"', 31.8: '1 1/4"', 38.1: '1 1/2"', 44.5: '1 3/4"', 50.8: '2"'}
+
+
+class ErroIFCMetalico(ValueError):
+    pass
+
+
+# --- os corpos --------------------------------------------------------------------------------------------------------
+@dataclass
+class _Corpo:
+    classe: str
+    nome: str
+    props: dict
+    m: np.ndarray                    # 4 × 4, em mm
+    faces: list                      # [(n, 3)] em mm, nos eixos do corpo, com o caminho dos furos dentro do contorno
+    chave: str = ""                  # o conjunto do arquivo (IfcElementAssembly), se houver
+    pontos: np.ndarray = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        self.R, self.T = self.m[:3, :3], self.m[:3, 3]
+        self.locais = np.vstack(self.faces)
+        self.pontos = self.locais @ self.R.T + self.T
+        self.lo, self.hi = self.locais.min(0), self.locais.max(0)
+        self.glo, self.ghi = self.pontos.min(0), self.pontos.max(0)
+
+    def prop(self, nomes) -> str:
+        return next((str(v) for k, v in self.props.items() if k.strip().lower() in nomes and v not in (None, "")), "")
+
+    @property
+    def conjunto(self) -> str:
+        return self.prop(MARCA_DO_CONJUNTO)
+
+    @property
+    def peca(self) -> str:
+        return self.prop(MARCA_DA_PECA)
+
+
+def _corpos(caminho: str, perdidos: list | None = None) -> list[_Corpo]:
+    import ifcopenshell
+    import ifcopenshell.util.placement as up
+    import ifcopenshell.util.unit as uu
+    try:
+        f = ifcopenshell.open(caminho)
+    except (OSError, ifcopenshell.Error) as erro:
+        raise ErroIFCMetalico(f"o arquivo não abre como IFC ({erro}).") from erro
+    escala = uu.calculate_unit_scale(f) * 1000.0
+    dono = {}
+    for r in f.by_type("IfcRelAggregates"):
+        if r.RelatingObject.is_a("IfcElementAssembly"):
+            for x in r.RelatedObjects:
+                dono[x.id()] = r.RelatingObject.GlobalId
+    saida, geral = [], None
+    for classe in CLASSES:
+        try:
+            lista = f.by_type(classe, include_subtypes=False)
+        except RuntimeError:                             # a classe não existe neste esquema
+            continue
+        for e in lista:
+            if e.Representation is None:
+                continue
+            m = np.array(up.get_local_placement(e.ObjectPlacement), float)
+            m[:3, 3] *= escala
+            faces = _faces_planas(e, escala)
+            if faces is None:
+                geral = geral or _Malhador()
+                faces = geral(e, m)
+            if faces:
+                saida.append(_Corpo(classe, e.Name or "", _propriedades(e), m, faces, dono.get(e.id(), "")))
+            elif perdidos is not None:
+                perdidos.append(e.Name or classe)
+    return saida
+
+
+def _propriedades(e) -> dict:
+    saida = {}
+    for r in getattr(e, "IsDefinedBy", ()) or ():
+        if r.is_a("IfcRelDefinesByProperties"):
+            for p in getattr(r.RelatingPropertyDefinition, "HasProperties", ()) or ():
+                valor = getattr(p, "NominalValue", None)
+                saida[p.Name] = valor.wrappedValue if valor is not None else None
+    if not any(k.strip().lower() in ACO for k in saida):
+        for r in getattr(e, "HasAssociations", ()) or ():
+            if r.is_a("IfcRelAssociatesMaterial") and hasattr(r.RelatingMaterial, "Name"):
+                saida["Material"] = r.RelatingMaterial.Name
+    return saida
+
+
+def _faces_planas(e, escala: float):
+    """As faces dos corpos de faces planas; None quando há outra forma de sólido."""
+    faces = []
+    for r in e.Representation.Representations:
+        if r.RepresentationIdentifier not in (None, "", "Body", "Facetation"):
+            continue
+        for i in r.Items:
+            if i.is_a("IfcFacetedBrep"):
+                for fc in i.Outer.CfsFaces:
+                    aneis = [np.array([p.Coordinates for p in b.Bound.Polygon], float) * escala for b in fc.Bounds]
+                    faces.append(_ligar_aneis(aneis))
+            elif i.is_a("IfcPolygonalFaceSet"):
+                pts = np.array(i.Coordinates.CoordList, float) * escala
+                for fc in i.Faces:
+                    dentro = getattr(fc, "InnerCoordIndices", None) or ()
+                    faces.append(_ligar_aneis([pts[[k - 1 for k in anel]] for anel in (fc.CoordIndex, *dentro)]))
+            else:
+                return None
+    return [x for x in faces if len(x) >= 3] or None
+
+
+def _ligar_aneis(aneis) -> np.ndarray:
+    """O contorno com os furos ligados a ele por um caminho de ida e volta."""
+    a = aneis[0]
+    for b in aneis[1:]:
+        a = np.vstack([a, a[:1], b, b[:1], a[:1]]) if len(b) >= 3 else a
+    return a
+
+
+class _Malhador:
+    """O corpo de outra forma (extrudado, booleano): a malha do IfcOpenShell com as faces do mesmo plano juntas."""
+
+    def __init__(self) -> None:
+        import ifcopenshell.geom
+        self.geom, self.op = ifcopenshell.geom, ifcopenshell.geom.settings()
+
+    def __call__(self, e, m) -> list:
+        from shapely.geometry import Polygon
+        from shapely.ops import unary_union
+        try:
+            g = self.geom.create_shape(self.op, e).geometry
+        except RuntimeError:
+            return []
+        v = np.array(g.verts).reshape(-1, 3) * 1000.0
+        t = v[np.array(g.faces).reshape(-1, 3)]
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        tam = np.linalg.norm(n, axis=1)
+        t, n = t[tam > 1e-6], n[tam > 1e-6] / tam[tam > 1e-6, None]
+        grupos = defaultdict(list)
+        for tri, w in zip(t, n):
+            grupos[(*np.round(w, 3), round(float(w @ tri[0]), 1))].append((tri, w))
+        faces = []
+        for itens in grupos.values():
+            w = itens[0][1]
+            x = np.cross(w, (0.0, 0.0, 1.0) if abs(w[2]) < 0.9 else (1.0, 0.0, 0.0))
+            x /= np.linalg.norm(x)
+            y = np.cross(w, x)
+            o = itens[0][0][0]
+            juntos = unary_union([Polygon([((p - o) @ x, (p - o) @ y) for p in tri]).buffer(0.02, join_style="mitre") for tri, _w in itens]).buffer(
+                -0.02, join_style="mitre").simplify(0.02)
+            for p in getattr(juntos, "geoms", [juntos]):
+                if not p.is_empty:
+                    faces.append(_ligar_aneis([np.array([o + a * x + b * y for a, b in anel.coords[:-1]]) for anel in (p.exterior, *p.interiors)]))
+        return faces
+
+
+def separar_furos(face: np.ndarray) -> tuple[np.ndarray, list[np.ndarray]]:
+    """(contorno, [furos]) da face cujo contorno entra nos furos e volta pelo mesmo caminho."""
+    chaves = list(map(tuple, (np.round(face, 2) + 0.0).tolist()))
+    if len(set(chaves)) == len(chaves):
+        return (_sem_colineares(face) if len(face) > 4 else face), []
+    pilha, onde, aneis = [], {}, []
+    for k, c in enumerate([*chaves, chaves[0]]):
+        if c in onde:
+            i = onde[c]
+            anel = pilha[i:]
+            if len(anel) >= 3:
+                aneis.append(face[[j for j, _c in anel]])
+            for _j, d in pilha[i:]:
+                onde.pop(d, None)
+            del pilha[i:]
+        onde[c] = len(pilha)
+        pilha.append((k % len(chaves), c))
+    if not aneis:
+        return face, []
+    aneis = [a for a in (_sem_colineares(a) for a in aneis) if len(a) >= 3]
+    aneis.sort(key=lambda a: -_area(a))
+    return (aneis[0], aneis[1:]) if aneis else (face, [])
+
+
+def _normal(p: np.ndarray) -> np.ndarray:
+    q = np.roll(p, -1, 0)
+    return np.cross(p, q).sum(0) / 2
+
+
+def _area(p: np.ndarray) -> float:
+    return float(np.linalg.norm(_normal(p - p[0])))
+
+
+def _sem_colineares(p: np.ndarray) -> np.ndarray:
+    while len(p) > 3:
+        a, b = p - np.roll(p, 1, 0), np.roll(p, -1, 0) - p
+        c = np.linalg.norm(np.cross(a, b), axis=1)
+        fica = c > 2e-3 * np.maximum(np.linalg.norm(a, axis=1) * np.linalg.norm(b, axis=1), 1e-9)
+        if fica.all() or fica.sum() < 3:
+            break
+        p = p[fica]
+    return p
+
+
+# --- as partes --------------------------------------------------------------------------------------------------------
+def _circulo(anel: np.ndarray) -> tuple[np.ndarray, float] | None:
+    """(centro, raio) do contorno redondo: vértices à mesma distância do centro e nenhum lado com o meio mais
+    perto dele que o do hexágono (0,866 do raio), como o lado reto da janela de cantos arredondados."""
+    if len(anel) < 6:
+        return None
+    v = np.cross(anel - anel[0], np.roll(anel, -1, 0) - anel[0])
+    n = v.sum(0)
+    if not n.any():
+        return None
+    # o centro da área: a média dos vértices sai do lugar quando um deles se repete
+    meio = anel[0] + ((v @ n)[:, None] * (anel + np.roll(anel, -1, 0) - 2 * anel[0])).sum(0) / (3 * float(n @ n))
+    r = np.linalg.norm(anel - meio, axis=1)
+    lados = np.linalg.norm((anel + np.roll(anel, 1, 0)) / 2 - meio, axis=1)
+    return (meio, float(r.max())) if r.min() > 0.93 * r.max() and lados.min() > 0.85 * r.max() else None
+
+
+def _boca_de_tubo(fora: np.ndarray, centro: np.ndarray, raio: float, comprimento: float) -> bool:
+    """O vazio redondo no centro de um contorno redondo, num corpo mais comprido que largo ou de parede fina; a arruela e a chapa redonda com um
+    furo no meio não são tubos."""
+    c = _circulo(fora)
+    return c is not None and float(np.linalg.norm(c[0] - centro)) < 1.0 and (comprimento > 2 * c[1] or raio > 0.8 * c[1])
+
+
+def _parte(c: _Corpo, R: np.ndarray, T: np.ndarray) -> pd.ParteDetalhada:
+    """O corpo nos eixos da peça (R, T), sem os furos nas faces."""
+    passar = lambda p: (p @ c.R.T + c.T - T) @ R
+    contornos, furos, do_furo, aneis = [], [], set(), []
+    for face in c.faces:
+        fora, dentro = separar_furos(face)
+        contornos.append(fora)
+        for anel in dentro:
+            n = _normal(anel - anel[0])
+            n /= np.linalg.norm(n)
+            redondo = _circulo(anel)
+            if redondo is None or _boca_de_tubo(fora, *redondo, float(np.ptp(np.concatenate(c.faces) @ n))):
+                aneis.append((len(contornos) - 1, anel))
+                continue
+            meio, raio = redondo
+            furos.append((meio, n, 2 * raio))
+            do_furo |= {tuple(np.round(p, 1) + 0.0) for p in anel}
+    ficam = [k for k, f in enumerate(contornos) if not all(tuple(np.round(p, 1) + 0.0) in do_furo for p in f)]
+    faces, novo = [contornos[k] for k in ficam], {k: i for i, k in enumerate(ficam)}
+    unicos: list = []
+    for p, n, d in furos:                             # o mesmo furo aparece nas duas faces da chapa
+        igual = next((x for x in unicos if abs(d - x[2]) < 1.0 and np.linalg.norm(np.cross(p - x[0], n)) < 1.0 and abs((p - x[0]) @ n) < 80.0), None)
+        if igual is None:
+            unicos.append((p, n, d, [0.0]))
+        else:
+            igual[3].append(round(float((p - igual[0]) @ igual[1]), 1))
+    grau = re.sub(r"\s+", " ", c.prop(ACO)).strip()
+    return pd.ParteDetalhada(pd.CHAPA, c.nome, c.peca, grau, [[tuple(np.round(p, 2).tolist()) for p in passar(f)] for f in faces],
+                             [(*np.round(passar(p), 2).tolist(), *np.round(n @ c.R.T @ R, 4).tolist(), round(d, 1), *onde) for p, n, d, onde in unicos],
+                             vazios=[(novo[k], [tuple(np.round(p, 2).tolist()) for p in passar(a)]) for k, a in aneis if k in novo])
+
+
+def perfil_do_catalogo(nome: str) -> str:
+    """O nome do catálogo para o do arquivo: «W530X92.00» → «W 530 × 92,0»; "" quando não há."""
+    chave = _chave_do_perfil(nome)
+    return _catalogo_por_chave().get(chave, "") if chave else ""
+
+
+def _chave_do_perfil(nome: str) -> tuple:
+    texto = nome.upper().replace(",", ".").replace("×", "X").replace(" ", "")
+    m = re.match(r"^([A-Z]+)(.+)$", texto)
+    if not m:
+        return ()
+    numeros = []
+    for parte in m.group(2).split("X"):
+        try:
+            numeros.append(round(float(parte), 1))
+        except ValueError:
+            return (texto,)
+    return m.group(1), *numeros
+
+
+def _catalogo_por_chave() -> dict:
+    if not _POR_CHAVE:
+        _POR_CHAVE.update({_chave_do_perfil(n): n for n in pf.catalogo()})
+    return _POR_CHAVE
+
+
+_POR_CHAVE: dict[tuple, str] = {}
+
+
+def _e_perfil(c: _Corpo) -> bool:
+    return c.classe in ("IfcColumn", "IfcBeam", "IfcMember") and bool(c.conjunto or c.prop(PERFIL_LIDO) or perfil_do_catalogo(c.nome)) and not _barra_redonda(c)
+
+
+def _barra_redonda(c: _Corpo) -> float:
+    """O ø (mm) do chumbador ou da barra roscada, pela seção; 0 quando é outra coisa."""
+    if not re.match(r"^\s*(FE|Ø|BARRA|CHUMB|ROD)", c.nome.upper()):
+        return 0.0
+    lados = sorted(c.hi - c.lo)
+    return float(lados[0])
+
+
+def _eixo_do_chumbador(c: _Corpo) -> tuple[list, float]:
+    """(pontos do eixo no edifício, ø): a haste reta, com o gancho de meia volta quando a outra ponta está ao lado dela."""
+    d = _barra_redonda(c)
+    pontas = sorted((f for f in c.faces if len(f) > 4), key=lambda f: -len(f))[:2]
+    z = c.R[:, 2]
+    if len(pontas) == 2:
+        a, b = (c.R @ separar_furos(f)[0].mean(0) + c.T for f in pontas)
+        n = c.R @ _normal(pontas[0] - pontas[0][0])
+        z = n / np.linalg.norm(n)
+    else:
+        longo = int(np.argmax(c.hi - c.lo))
+        z = c.R[:, longo]
+        meio = c.R @ ((c.lo + c.hi) / 2) + c.T
+        a, b = meio + z * (c.hi - c.lo)[longo] / 2, meio - z * (c.hi - c.lo)[longo] / 2
+    if a[2] < b[2]:
+        a, b = b, a
+    if z[2] < 0:
+        z = -z
+    ao_lado = (b - a) - ((b - a) @ z) * z
+    raio = float(np.linalg.norm(ao_lado)) / 2
+    if raio < d:                                      # barra reta
+        return [a, b], d
+    x = ao_lado / (2 * raio)
+    fundo = float(((c.pontos - a) @ z).min()) + d / 2 + raio              # onde a curva começa, medido da ponta de cima
+    meia = [a + z * fundo + x * raio * (1 - math.cos(t)) - z * raio * math.sin(t) for t in np.linspace(0.0, math.pi, 13)]
+    return [a, *meia, *([b] if np.linalg.norm(b - meia[-1]) > 1.0 else [])], d
+
+
+def _chumbador(c: _Corpo, formas: dict) -> None:
+    """O chumbador nos eixos dele: s para baixo na haste, u para o lado do gancho, com a origem na ponta de cima."""
+    eixo, d = _eixo_do_chumbador(c)
+    a = eixo[0]
+    es = eixo[1] - a
+    es = es / np.linalg.norm(es)
+    lado = eixo[-1] - a - ((eixo[-1] - a) @ es) * es
+    if np.linalg.norm(lado) < d:
+        lado = np.cross(es, c.R[:, int(np.argmin(np.abs(es @ c.R)))])
+    eu = lado / np.linalg.norm(lado)
+    R = np.column_stack([es, eu, np.cross(es, eu)])
+    pontos = [tuple((np.round((p - a) @ R, 1) + 0.0).tolist()) for p in eixo]
+    marca = c.conjunto or c.peca
+    parte = pd.ParteDetalhada(pd.CHUMBADOR, re.sub(r"^FE", "", c.nome.replace("''", '"')), c.peca, c.prop(ACO), [], [], pontos, round(d, 1))
+    chave = ("chumbador", marca, tuple(tuple(round(q) for q in p) for p in (pontos[0], pontos[-1])))
+    if formas[chave]:
+        formas[chave][0].peca.lugares.append(_lugar(R, a))
+    else:
+        formas[chave].append(_Forma(pd.PecaDetalhada(marca, pd.AVULSA, [parte], [_lugar(R, a)]), None, ()))
+
+
+def _encostam(a: _Corpo, b: _Corpo) -> bool:
+    """As caixas dos dois, cada uma nos seus eixos, a menos de ENCOSTA (eixos separadores)."""
+    if (a.glo > b.ghi + ENCOSTA).any() or (b.glo > a.ghi + ENCOSTA).any():
+        return False
+    ha, hb = (a.hi - a.lo) / 2 + ENCOSTA / 2, (b.hi - b.lo) / 2 + ENCOSTA / 2
+    d = (b.R @ ((b.lo + b.hi) / 2) + b.T) - (a.R @ ((a.lo + a.hi) / 2) + a.T)
+    eixos = [*a.R.T, *b.R.T]
+    for i in range(3):
+        for j in range(3):
+            v = np.cross(a.R[:, i], b.R[:, j])
+            n = np.linalg.norm(v)
+            if n > 1e-6:
+                eixos.append(v / n)
+    return all(abs(d @ x) <= np.abs(a.R.T @ x) @ ha + np.abs(b.R.T @ x) @ hb for x in eixos)
+
+
+def _conjuntos(corpos: list[_Corpo]) -> list[list[_Corpo]]:
+    """Os corpos de cada peça: pelo conjunto do arquivo ou, sem ele, os da mesma marca que se encostam."""
+    por = defaultdict(list)
+    for c in corpos:
+        por[c.chave or c.conjunto].append(c)
+    saida = []
+    for marca, cs in por.items():
+        if any(c.chave for c in cs):
+            saida.append(cs)
+            continue
+        if not marca:
+            saida += [[c] for c in cs]
+            continue
+        pai = list(range(len(cs)))
+
+        def raiz(i, pai=pai):
+            while pai[i] != i:
+                i = pai[i]
+            return i
+        for i in range(len(cs)):
+            for j in range(i + 1, len(cs)):
+                if raiz(i) != raiz(j) and _encostam(cs[i], cs[j]):
+                    pai[raiz(i)] = raiz(j)
+        grupos = defaultdict(list)
+        for i, c in enumerate(cs):
+            grupos[raiz(i)].append(c)
+        # a peça de um corpo só que encosta na igual (viga na viga, chumbador no chumbador) não é uma peça só
+        for g in grupos.values():
+            saida += [[c] for c in g] if len({(c.peca, c.nome) for c in g}) == 1 and any(len(h) == 1 for h in grupos.values()) or \
+                len(g) > 1 and len({(c.peca, c.nome) for c in g}) == 1 and all(c.conjunto == c.peca for c in g) else [g]
+    return saida
+
+
+# --- as peças ---------------------------------------------------------------------------------------------------------
+def _eixos_da_peca(c: _Corpo) -> tuple[np.ndarray, np.ndarray]:
+    """(R com as colunas s, u, v, origem) do perfil principal: s ao longo dele, v na altura da seção, a origem no centro da caixa na ponta."""
+    lados = c.hi - c.lo
+    longo = int(np.argmax(lados))
+    outros = [k for k in range(3) if k != longo]
+    p = pf.catalogo().get(perfil_do_catalogo(c.prop(PERFIL_LIDO) or c.nome))
+    es = c.R[:, longo]
+    if p is not None and abs(p.h - p.b) > 1.0:
+        alto = min(outros, key=lambda k: abs(lados[k] - p.h))
+    else:                                              # seção de lados iguais: a altura é a direção que o arquivo dá por segundo
+        alto = outros[1]
+    ev = c.R[:, alto]
+    if abs(es[2]) < 0.7:                               # a peça deitada tem v para cima
+        if abs(ev[2]) < 0.5 and p is None:
+            alto = next(k for k in outros if k != alto)
+            ev = c.R[:, alto]
+        ev = ev if ev[2] > 0 or abs(ev[2]) < 1e-6 else -ev
+        es = es if (es[0], es[1]) > (1e-6, 0.0) or abs(es[0]) <= 1e-6 and es[1] > 0 else -es
+    elif es[2] < 0:
+        es = -es
+    eu = np.cross(ev, es)
+    R = np.column_stack([es, eu, ev])
+    q = c.pontos @ R
+    return R, R @ np.array([q[:, 0].min(), (q[:, 1].min() + q[:, 1].max()) / 2, (q[:, 2].min() + q[:, 2].max()) / 2])
+
+
+def _giros(vertical: bool):
+    """As outras leituras da mesma peça: o pilar girado 180° em torno do eixo; a viga lida da outra ponta."""
+    return (np.eye(3), np.diag([1.0, -1.0, -1.0])) if vertical else (np.eye(3), np.diag([-1.0, -1.0, 1.0]))
+
+
+@dataclass
+class _Forma:
+    peca: pd.PecaDetalhada
+    nuvem: np.ndarray
+    furos: np.ndarray
+
+
+def _nuvem(partes, R=None, T=None) -> np.ndarray:
+    pts = np.array([p for x in partes for f in x.faces for p in f], float)
+    return pts if R is None else (pts - T) @ R
+
+
+def _iguais(a: np.ndarray, b: np.ndarray) -> bool:
+    if len(a) != len(b):
+        return False
+    from scipy.spatial import cKDTree
+    return bool(cKDTree(a).query(b)[0].max() < 1.0 and cKDTree(b).query(a)[0].max() < 1.0)
+
+
+def _juntar_iguais(marca: str, elemento: str, partes, R, T, formas: dict) -> pd.LugarDaPeca:
+    """Põe a peça no lugar dela: na forma que já existe com a mesma geometria ou numa nova."""
+    from estructo.aco.pecas_exatas import nos_mesmos_eixos
+    resumo = (marca, elemento, tuple(sorted(Counter((x.tipo, x.nome, x.marca, x.aco) for x in partes).items())))
+    nuvem = _nuvem(partes)
+    furos = np.array([f[:7] for x in partes for f in x.furos], float).reshape(-1, 7)
+    meio = (nuvem.min(0) + nuvem.max(0)) / 2
+    for f in formas[resumo]:
+        for G in _giros(elemento == pd.PILAR):
+            for T0 in (np.zeros(3), meio - G @ ((f.nuvem.min(0) + f.nuvem.max(0)) / 2)):
+                if _iguais(f.nuvem @ G.T + T0, nuvem) and nos_mesmos_eixos(np.hstack([f.furos[:, :3] @ G.T + T0, f.furos[:, 3:6] @ G.T, f.furos[:, 6:]]), furos):
+                    lugar = _lugar(R @ G, R @ T0 + T)
+                    f.peca.lugares.append(lugar)
+                    return lugar
+    lugar = _lugar(R, T)
+    formas[resumo].append(_Forma(pd.PecaDetalhada(marca, elemento, partes, [lugar]), nuvem, furos))
+    return lugar
+
+
+def _lugar(R, T) -> pd.LugarDaPeca:
+    return pd.LugarDaPeca(tuple(np.round(T, 2).tolist()), tuple(np.round(R[:, 0], 7).tolist()), tuple(np.round(R[:, 1], 7).tolist()))
+
+
+@dataclass
+class EstruturaLida:
+    detalhamento: pd.DetalhamentoMetalico
+    pilares: list                    # [(lugar, perfil, marca)]
+    vigas: list                      # [(lugar, perfil, marca, [pontos do eixo no topo, em mm])]
+    avisos: list
+
+
+def ler(caminho: str) -> EstruturaLida:
+    perdidos: list = []
+    corpos = _corpos(caminho, perdidos)
+    if not any(_e_perfil(c) for c in corpos):
+        raise ErroIFCMetalico("o arquivo não tem perfis de aço com marca ou seção reconhecida.")
+    formas: dict = defaultdict(list)
+    parafusos: dict = defaultdict(list)
+    porcas, blocos, resto, outros = [], [], [], []
+    for c in corpos:
+        m = re.match(r"^\s*BOLT\s*\((\w*)\)\s*([\d.]+)\s*[Xx]\s*([\d.]+)", c.nome)
+        if m and float(m.group(2)) > 0:
+            forma = tuple(tuple(map(tuple, (np.round(f, 2) + 0.0).tolist())) for f in c.faces)            # a porca muda de lugar com a pega
+            parafusos[(_polegada(float(m.group(2))), _polegadas_do_comprimento(float(m.group(3))), forma)].append(
+                (*np.round(c.T, 2).tolist(), *np.round(c.R[:, 2], 6).tolist(), *np.round(c.R[:, 0], 6).tolist()))
+        elif m:
+            porcas.append(c)
+        elif _barra_redonda(c):
+            _chumbador(c, formas)
+        elif c.classe in ("IfcMechanicalFastener", "IfcFastener"):
+            outros.append(c.nome or c.classe)                # nem parafuso conhecido nem chapa
+        elif c.classe in ("IfcPlate", "IfcFooting", "IfcSlab") and not c.conjunto and min(c.hi - c.lo) > 40.0 and not DE_ACO.match(str(c.prop(ACO) or "")):
+            blocos.append(c)
+        else:
+            resto.append(c)
+    pilares, vigas, avisos, fora = [], [], [], Counter()
+    for g in _conjuntos(resto):
+        perfis = sorted((c for c in g if _e_perfil(c)), key=lambda c: -max(c.hi - c.lo))
+        if perfis:
+            principal = perfis[0]
+            R, T = _eixos_da_peca(principal)
+            deitado = abs(R[2, 0])
+            nome = perfil_do_catalogo(principal.prop(PERFIL_LIDO) or principal.nome)
+            if not nome:
+                fora[principal.prop(PERFIL_LIDO) or principal.nome] += 1
+            forma_i = nome and pf.perfil(nome).forma == "I"
+            elemento = pd.PILAR if forma_i and deitado > LIMITE_DO_MODELO else pd.VIGA if forma_i and deitado < 1 - LIMITE_DO_MODELO else \
+                pd.ESCADA if len(perfis) > 6 else pd.AVULSA
+        else:
+            principal, elemento, nome = g[0], pd.AVULSA, ""
+            R, T = principal.R, principal.T
+        partes = []
+        for c in sorted(g, key=lambda c: (c is not principal, not _e_perfil(c), c.nome, c.peca)):
+            x = _parte(c, R, T)
+            if _e_perfil(c):
+                x.tipo, x.nome = pd.PERFIL, perfil_do_catalogo(c.prop(PERFIL_LIDO) or c.nome) or c.nome
+            else:
+                lados = sorted(c.hi - c.lo)
+                x.espessura = _espessura(c, lados)
+                x.nome = f"Ch {_n(lados[2])} × {_n(lados[1])} × {_n(x.espessura)}"
+            partes.append(x)
+        marca = principal.conjunto or principal.peca
+        lugar = _juntar_iguais(marca, elemento, partes, R, T, formas)
+        if elemento == pd.PILAR:
+            pilares.append((lugar, nome, marca))
+        elif elemento == pd.VIGA:
+            vigas.append((lugar, nome, marca, _eixo_no_topo(perfis, nome)))
+    for tipo, lista in ((pd.PORCA, porcas), (None, blocos)):
+        for c in lista:
+            R, T = c.R, c.T
+            x = _parte(c, R, T)
+            lados = sorted(c.hi - c.lo)
+            x.tipo = tipo or (pd.GROUT if lados[0] <= 80.0 and lados[2] < 2000.0 else pd.CONCRETO)
+            x.nome = f"{_n(lados[2])} × {_n(lados[1])} × {_n(lados[0])}"
+            x.aco = ""
+            _juntar_iguais("", pd.AVULSA, [x], R, T, formas)
+    pecas = [f.peca for fs in formas.values() for f in fs]
+    d = pd.DetalhamentoMetalico(pecas=pecas, prefixo=_prefixo([p.marca for p in pecas if p.elemento in (pd.PILAR, pd.VIGA)]), parafusos=[
+        pd.ParafusoDetalhado(a, b, lugares=v, faces=[list(f) for f in forma]) for (a, b, forma), v in sorted(parafusos.items())])
+    for p in d.pecas:
+        p.marca = p.marca.removeprefix(d.prefixo)
+        for x in p.partes:
+            x.marca = x.marca.removeprefix(d.prefixo)
+    d.pecas.sort(key=lambda p: (pd.ELEMENTOS.index(p.elemento), _natural(p.marca)))
+    from estructo.aco.pecas_exatas import separar_marcas
+    sem, repetidas = separar_marcas(d)
+    if fora:
+        avisos.append("perfis fora do catálogo, que saem só no detalhamento, sem pilar nem viga no modelo: " +
+                      ", ".join(f"{n} ({k})" for n, k in sorted(fora.items())) + ".")
+    if sem:
+        avisos.append(f"{sem} peça(s) sem marca no arquivo receberam uma do programa.")
+    if repetidas:
+        avisos.append("peças diferentes com a mesma marca no arquivo, agora com uma letra no fim: " + ", ".join(repetidas) + ".")
+    grossas = sum(1 for c in blocos if not str(c.prop(ACO) or "").strip())
+    if grossas:
+        avisos.append(f"{grossas} chapa(s) com mais de 40 mm, sem marca nem material, foram lidas como concreto ou grout; confira.")
+    if outros:
+        avisos.append(f"{len(outros)} fixador(es) com nome que o programa não reconhece ficaram de fora ({', '.join(list(dict.fromkeys(outros))[:3])}).")
+    if perdidos:
+        avisos.append(f"{len(perdidos)} corpo(s) sem geometria legível ficaram de fora ({', '.join(list(dict.fromkeys(perdidos))[:3])}).")
+    limpa = lambda m: m.removeprefix(d.prefixo)
+    return EstruturaLida(d, [(a, b, limpa(m)) for a, b, m in pilares], [(a, b, limpa(m), e) for a, b, m, e in vigas], avisos)
+
+
+def _espessura(c: _Corpo, lados) -> float:
+    """A do nome («PLATE 720x600x38») quando fecha com a medida; a chapa dobrada só tem a do nome."""
+    m = re.search(r"([\d.]+)\s*[xX×]\s*([\d.]+)\s*[xX×]\s*([\d.]+)\s*$", c.nome)
+    dita = min(float(q) for q in m.groups()) if m else 0.0
+    return round(lados[0], 1) if not dita or abs(dita - lados[0]) < 1.0 else dita
+
+
+def _n(v: float) -> str:
+    v = round(v, 1)
+    return f"{v:.0f}" if abs(v - round(v)) < 0.06 else f"{v:.1f}".replace(".", ",")
+
+
+def _natural(marca: str) -> tuple:
+    return tuple(int(x) if x.isdigit() else x for x in re.split(r"(\d+)", marca) if x != "") and tuple(
+        (0, int(x), "") if x.isdigit() else (1, 0, x) for x in re.split(r"(\d+)", marca) if x)
+
+
+def _prefixo(marcas) -> str:
+    """O que todas as marcas têm em comum, até o último traço."""
+    if len(marcas) < 2:
+        return ""
+    comum = marcas[0]
+    for m in marcas[1:]:
+        while not m.startswith(comum):
+            comum = comum[:-1]
+    return comum[:comum.rfind("-") + 1]
+
+
+def _polegada(d: float) -> str:
+    """O ø comercial mais perto: o arquivo métrico arredonda (24 mm é 1", 30 mm é 1 1/4")."""
+    return POLEGADAS[min(POLEGADAS, key=lambda k: (abs(k - d), k))]
+
+
+def _polegadas_do_comprimento(mm: float) -> str:
+    quartos = round(mm / 25.4 * 4)
+    a, b = divmod(quartos, 4)
+    return " ".join(x for x in (str(a) if a else "", {0: "", 1: "1/4", 2: "1/2", 3: "3/4"}[b]) if x) + '"'
+
+
+def _eixo_no_topo(perfis, nome: str) -> list:
+    """O eixo da viga no topo da mesa: uma reta por trecho do mesmo perfil, na ordem, com os cantos no encontro delas."""
+    base = perfil_do_catalogo(perfis[0].prop(PERFIL_LIDO) or perfis[0].nome)
+    trechos = []
+    for c in perfis:
+        if perfil_do_catalogo(c.prop(PERFIL_LIDO) or c.nome) != base or max(c.hi - c.lo) < 0.15 * max(perfis[0].hi - perfis[0].lo):
+            continue
+        R, T = _eixos_da_peca(c)
+        if abs(R[2, 0]) > 0.1:
+            continue
+        q = (c.pontos - T) @ R
+        alto = q[:, 2].max()
+        trechos.append((T + R @ np.array([0.0, 0.0, alto]), T + R @ np.array([q[:, 0].max(), 0.0, alto])))
+    linha = list(trechos[0])
+    faltam = trechos[1:]
+    while faltam:
+        a, b = faltam.pop(min(range(len(faltam)), key=lambda k: min(np.linalg.norm(p - q) for p in faltam[k] for q in (linha[0], linha[-1]))))
+        # o trecho entra na ponta mais perto dele, se for continuação e não um pedaço ao lado
+        op = min(((float(np.linalg.norm(linha[i] - p)), i, p, q) for i in (0, -1) for p, q in ((a, b), (b, a))), key=lambda x: x[0])
+        if op[0] < 120.0:                            # continuação; o pedaço ao lado fica fora
+            meio = (linha[op[1]] + op[2]) / 2
+            linha[op[1]] = meio
+            linha.insert(0 if op[1] == 0 else len(linha), op[3])
+    return linha
+
+
+# --- o edifício -------------------------------------------------------------------------------------------------------
+def edificio(caminho: str, nome: str = "", nivel: float = 0.0, nomes_dos_niveis: dict | None = None, eixos=()):
+    """(Edifício, avisos): os pilares, as vigas, os níveis e o detalhamento da estrutura do arquivo. `nivel`: a cota (m) do zero do arquivo.
+
+    `nomes_dos_niveis`: {cota em m: nome}; `eixos`: [(nome, ponto, ponto)] em m."""
+    from estructo.modelo import Edificio, Pavimento
+    from estructo.modelo import pre_moldado as pm
+    lida = ler(caminho)
+    d, nomes = lida.detalhamento, {round(k, 2): v for k, v in (nomes_dos_niveis or {}).items()}
+    subir = np.array([0.0, 0.0, nivel * 1000.0])
+    for p in d.pecas:
+        for x in p.lugares:
+            x.origem = tuple(np.round(np.array(x.origem) + subir, 2).tolist())
+    for q in d.parafusos:
+        q.lugares = [(*np.round(np.array(x[:3]) + subir, 2).tolist(), *x[3:]) for x in q.lugares]
+    vigas = [(a, b, m, [p + subir for p in e]) for a, b, m, e in lida.vigas]
+    # os níveis: o topo das vigas, e o pé dos pilares
+    pes = _agrupar([round(x.origem[2]) for x, _p, _m in lida.pilares], 200.0)
+    topos = _agrupar([round(float(e[0][2])) for *_x, e in vigas], 60.0)
+    if not topos:                                            # só pilares: o nível é o topo deles
+        topos = _agrupar([round(_topo_do_pilar(d, x)) for x, _p, _m in lida.pilares], 200.0)
+    e = Edificio(nome or "Estrutura metálica", tipo_estrutura=pm.METALICA)
+    base = _pe_do_bloco(d, max(pes, key=pes.get) if pes else 0.0)
+    cotas = sorted({base / 1000.0, *(t / 1000.0 for t in topos if t / 1000.0 > base / 1000.0 + 0.3)})
+    for k, z in enumerate(cotas):
+        z = round(z, 3)
+        rotulo = nomes.get(round(z, 2)) or ("Topo dos blocos" if k == 0 else f"Nível {k}")
+        tipo = "Fundação" if k == 0 else "Cobertura" if k == len(cotas) - 1 else "Tipo"
+        e.pavimentos.append(Pavimento(rotulo, z, round(z - cotas[k - 1], 3) if k else 1.0, tipo))
+    from estructo.modelo.elementos import Eixo
+    e.eixos = [Eixo(n, pontos=[tuple(a), tuple(b)]) for n, a, b in eixos]
+    por_cota = [(p.cota * 1000.0, p) for p in e.pavimentos]
+    n = 0
+    for lugar, perfil, marca in sorted(lida.pilares, key=lambda x: (_natural(x[2]), x[0].origem)):
+        n += 1
+        alto = _topo_do_pilar(d, lugar)
+        chega = [p for z, p in por_cota[1:] if z < alto + 700.0] or [e.pavimentos[-1]]
+        if len(e.pavimentos) < 2:
+            break
+        # o eixo mais alto que ele alcança; as vigas de níveis do meio que não se prendem nele não cortam o pilar
+        p = el.Pilar(nome=f"P{n}", x=round(lugar.origem[0] / 1000, 4), y=round(lugar.origem[1] / 1000, 4),
+                     angulo=round(math.atan2(lugar.eu[1], lugar.eu[0]), 6), nasce_pavimento_id=e.pavimentos[0].id, morre_pavimento_id=chega[-1].id)
+        p.lances = [el.LancePilar(x.id, perfil=perfil) for x in e.pavimentos[1:e.pavimentos.index(chega[-1]) + 1]]
+        e.pilares.append(p)
+        lugar.elemento_id = p.id
+    eixos_dos_pilares = np.array([[p.x * 1000, p.y * 1000] for p in e.pilares]).reshape(-1, 2)
+    retas = [[np.array(p[:2]) for p in ev] for *_x, ev in vigas]
+    conta: Counter = Counter()
+    for k, (lugar, perfil, marca, eixo) in sorted(enumerate(vigas), key=lambda x: (_natural(x[1][2]), x[0])):
+        z = float(eixo[0][2])
+        pav = min(e.pavimentos[1:] or e.pavimentos, key=lambda p: abs(p.cota * 1000 - z))
+        pontos = _ate_o_no(retas[k], eixos_dos_pilares, [r for j, r in enumerate(retas) if j != k and abs(float(vigas[j][3][0][2]) - z) < 700.0])
+        conta[pav.id] += 1
+        v = el.Viga(nome=f"V{conta[pav.id]}", perfil=perfil, pontos=[(round(float(a) / 1000, 4), round(float(b) / 1000, 4)) for a, b in pontos],
+                    dfs=round(pav.cota - z / 1000, 4) + 0.0)
+        pav.vigas.append(v)
+        lugar.elemento_id = v.id
+    for pav in e.pavimentos:
+        _juntar_nos(pav.vigas)
+    todos = {x.id: x for x in (*e.pilares, *(v for p in e.pavimentos for v in p.vigas))}
+    d.assinaturas = {i: pd.assinatura(e, x) for i, x in todos.items()}
+    e.detalhamentos_metalicos = [d]
+    return e, lida.avisos
+
+
+def _topo_do_pilar(d, lugar) -> float:
+    """mm, o topo do perfil dele."""
+    peca = next(p for p in d.pecas if any(x is lugar for x in p.lugares))
+    return lugar.origem[2] + max(f[0] for q in peca.partes[:1] for face in q.faces for f in face)
+
+
+def _agrupar(valores, folga: float) -> dict[float, int]:
+    """{valor mais comum do grupo: quantos}, juntando os que estão a menos da folga."""
+    grupos: list[list[float]] = []
+    for v in sorted(valores):
+        if grupos and v - grupos[-1][-1] <= folga:
+            grupos[-1].append(v)
+        else:
+            grupos.append([v])
+    return {Counter(g).most_common(1)[0][0]: len(g) for g in grupos}
+
+
+def _pe_do_bloco(d, pe: float) -> float:
+    """O topo dos blocos perto do pé dos pilares; sem blocos, o próprio pé."""
+    topos = [x.origem[2] + max(p[0] * x.es[2] + p[1] * x.eu[2] + p[2] * x.ev[2] for f in q.faces for p in f)
+             for m in d.pecas for q in m.partes if q.tipo == pd.CONCRETO for x in m.lugares]
+    perto = Counter(round(t) for t in topos if abs(t - pe) < 400.0)
+    return float(perto.most_common(1)[0][0]) if perto else pe
+
+
+def _juntar_nos(vigas) -> None:
+    """As pontas que chegam ao mesmo encontro, de um lado e do outro da viga que as recebe, ficam no mesmo ponto."""
+    nos: list[tuple[float, float]] = []
+    for v in vigas:
+        for i in (0, -1):
+            perto = next((q for q in nos if math.dist(q, v.pontos[i]) < 0.10), None)
+            if perto is None:
+                nos.append(v.pontos[i])
+            else:
+                v.pontos[i] = perto
+
+
+def _ate_o_no(linha, pilares: np.ndarray, outras) -> list:
+    """As pontas do eixo levadas ao eixo do pilar em que a viga se prende ou ao da viga que a recebe."""
+    linha = [p.copy() for p in linha]
+    for i, j in ((0, 1), (-1, -2)):
+        p, d = linha[i], linha[i] - linha[j]
+        d = d / np.linalg.norm(d)
+        n = np.array([-d[1], d[0]])
+        if len(pilares):
+            r = pilares - p
+            s, fora = r @ d, np.abs(r @ n)
+            bons = np.where((s > -250.0) & (s < ALCANCE_DO_NO) & (fora < FORA_DO_NO))[0]
+            if len(bons):
+                linha[i] = pilares[bons[np.argmin(np.abs(s[bons]))]].copy()
+                continue
+        melhor = None
+        for outra in outras:
+            for a, b in pairwise(outra):
+                w = b - a
+                det = d[0] * w[1] - d[1] * w[0]
+                if abs(det) < 0.2 * np.linalg.norm(w):                 # quase paralela: a continuação dela, não o apoio
+                    continue
+                q = a - p
+                s, t = (q[0] * w[1] - q[1] * w[0]) / det, (q[0] * d[1] - q[1] * d[0]) / det
+                if -150.0 < s < ALCANCE_DO_NO / 2 and -0.05 < t < 1.05 and (melhor is None or abs(s) < abs(melhor)):
+                    melhor = s
+        if melhor is not None:
+            linha[i] = p + melhor * d
+        else:                                                     # emenda: no encontro com a ponta da vizinha
+            pontas = [q for r in outras for q in (r[0], r[-1]) if np.linalg.norm(q - p) < 200.0]
+            if pontas:
+                linha[i] = (p + min(pontas, key=lambda q: np.linalg.norm(q - p))) / 2
+    return linha

@@ -17,6 +17,7 @@ import pytest
 
 from estructo import unidades as un
 from estructo.aplicacoes import dente_desenho as dt
+from estructo.colisao import barra3d as b3
 from estructo.colisao import dente_3d as d3
 from estructo.colisao import ocorrencias as oc
 from estructo.concreto import dente_gerber as dg
@@ -94,8 +95,20 @@ def test_barras_em_3d_iguais_as_da_tabela_e_sem_colisao(campos):
     assert sum(i.n for i in dt.itens(r).values()) == sum(getattr(x, "camadas", 0) or x.quantidade for x in r.pecas.values())
     assert not [o.mensagem for o in oc.verificar(barras, hospedeiros, tuple(contatos)) if o.severidade != "leve"]
     d = r.dados
-    dentro = [hospedeiros[0].contem(p) for b in barras for p in b.pontos]
+    dentro = [hospedeiros[0].contem(p) for b in barras for x in b3.capsulas(b) for p in (x.a, x.b)]     # o eixo já dobrado: o vértice do gancho sai dele
     assert all(dentro) and len(d3.barras_de_baixo(r)) == d.barras[0]
+
+
+@pytest.mark.parametrize("campos", CASOS)
+def test_estribos_com_ganchos_e_defasagem_na_dobra(campos):
+    """Rodrigo, 26/12/2026: o estribo não é um anel fechado. As duas pontas são ganchos de 135°, com 5 bitolas (no mínimo 5 cm) retas depois da dobra, e o
+    lado que fecha passa ao lado do outro: a distância entre as duas pontas, na direção da viga, é a bitola com as nervuras."""
+    r = dg.calcular(dg.DadosDente(**campos))
+    estribos = [b for b in d3.barras_dente(r)[0] if b.papel == "estribo"]
+    assert estribos and not any(b.fechada for b in estribos)
+    for b in estribos:
+        assert abs(b.pontos[-1][0] - b.pontos[0][0]) == pytest.approx(b.diametro(True) / 1000.0, abs=1e-6)
+        assert math.dist(b.pontos[0], b.pontos[1]) >= max(5 * b.bitola, 50.0) / 1000.0
 
 
 def test_medidas_do_laco_em_3d():

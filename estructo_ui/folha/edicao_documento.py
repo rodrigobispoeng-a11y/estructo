@@ -282,6 +282,19 @@ PEDIDOS_AO_MODELO = ("tipo_estribo_pedido", "liberar_tqs_pedido", "juntar_pedido
 class EdicaoDocumento(CapturasEditor, EdicaoLaje):
     """Mixin de um QDialog com `self.vista` (VistaDocumento). `montar_edicao` põe as barras no layout da janela."""
     TITULO_CONFIRMAR = "Editor de detalhe"
+    # o que outro editor troca (MET.30: o das peças metálicas): botão do ribbon → ferramenta, e o painel de propriedades
+    ferramentas_do_ribbon = FERRAMENTA_DO_ID
+
+    def criar_ribbon(self, extra):
+        doc = getattr(self.vista, "doc", None)
+        return ribbon_do_editor(extra, getattr(doc, "tipo", ""), protendida=isinstance(getattr(doc, "aplicacao", None), dict) and "protensao" in doc.aplicacao)
+
+    def acoes_proprias(self) -> dict:
+        return {}
+
+    def criar_propriedades(self):
+        from estructo_ui.folha.propriedades_editor import PainelPropriedades
+        return PainelPropriedades(self.vista, self)
 
     def preparar_documento_no_editor(self) -> None:
         """O documento recém-posto na vista fica como o editor de armaduras abre: só os níveis dos ferros e o da
@@ -332,10 +345,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.opcoes_ferro = {"bitola": 10.0, "aco": "50A", "marca": None, "quantidade": 1, "gancho_inicio": None,
                              "gancho_fim": None, "lado": 1, "gancho": 135, "espacamento": 0.15, "pino": None,
                              "traspasse_cm": None}
-        doc = self.vista.doc if getattr(self, "vista", None) is not None else None
-        self.ribbon = ribbon_do_editor(extra_desfazer, getattr(doc, "tipo", "") if doc is not None else "",
-                                       protendida=isinstance(getattr(doc, "aplicacao", None), dict)
-                                       and "protensao" in doc.aplicacao)
+        self.ribbon = self.criar_ribbon(extra_desfazer)
         self.ribbon.setObjectName("ribbonEditorArmaduras")
         if "Protensão" in self.ribbon.nomes_das_abas():      # a viga protendida abre na aba dos cabos (23/11/2026)
             self.ribbon.setCurrentIndex(self.ribbon.nomes_das_abas().index("Protensão"))
@@ -370,7 +380,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                  "prot_secoes_eixos": lambda: self.pedir_protensao({"tipo": "secoes_eixos"}),
                  "prot_gerar_cabos": self.gerar_cabos_da_viga,
                  "prot_diagramas": self.diagramas_da_protendida,
-                 **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}}
+                 **{f"extra{k}": acao for k, (_t, _n, acao) in enumerate(extra_desfazer)}, **self.acoes_proprias()}
         nomes_antigos = {"desfazer": "desfazerDetalhe", "refazer": "refazerDetalhe", "enquadrar": "enquadrarDetalhe",
                          "novo_nivel": "novoNivel", "renomear_nivel": "renomearNivel", "apagar_nivel": "apagarNivel",
                          "levar_ao_nivel": "levarAoNivel", "linha_em_ferro": "linhaEmFerro",
@@ -378,15 +388,15 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
                          **{f"extra{k}": n for k, (_t, n, _a) in enumerate(extra_desfazer)}}
         for chave, botao in self.ribbon.botoes.items():
             local = chave.split(".", 1)[1]
-            if local == "selecionar" or local in FERRAMENTA_DO_ID:
+            if local == "selecionar" or local in self.ferramentas_do_ribbon:
                 botao.setCheckable(True)
                 self.grupo.addButton(botao)
             if local == "selecionar":
                 botao.setObjectName("ferramentaSelecionar")
                 botao.setChecked(True)
                 self.botao_selecionar = botao
-            elif local in FERRAMENTA_DO_ID:
-                nome = FERRAMENTA_DO_ID[local]
+            elif local in self.ferramentas_do_ribbon:
+                nome = self.ferramentas_do_ribbon[local]
                 botao.setObjectName("ferramenta" + nome.replace(" ", "").replace("é", "e"))
                 self.botoes[nome] = botao
             elif local in nomes_antigos:
@@ -416,8 +426,7 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         lateral = QVBoxLayout(self.barra_lateral)
         lateral.setContentsMargins(0, 0, 0, 0)
         # pedido do Eng. Rodrigo (23/11/2026): as propriedades do selecionado na barra lateral, editáveis na hora
-        from estructo_ui.folha.propriedades_editor import PainelPropriedades
-        self.propriedades = PainelPropriedades(self.vista, self)
+        self.propriedades = self.criar_propriedades()
         lateral.addWidget(self.propriedades)
         # P.15d2: armadura adotada × calculada por posição, refeita a cada edição; some sem exigência guardada
         from estructo_ui.janelas.conferencia_armadura import TabelaConferencia
@@ -537,8 +546,8 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         if local == "liberar_tqs":
             self.liberar_tqs()
             return
-        if local in FERRAMENTA_DO_ID:
-            self.usar(FERRAMENTA_DO_ID[local])
+        if local in self.ferramentas_do_ribbon:
+            self.usar(self.ferramentas_do_ribbon[local])
         elif local in acoes:
             acoes[local]()
 
@@ -629,12 +638,41 @@ class EdicaoDocumento(CapturasEditor, EdicaoLaje):
         self.combo_escala.setEditText(pl.texto_da_escala(self.vista.doc.escala))
         self.combo_escala.blockSignals(False)
 
+    # MET.28b: `refazer_na_escala(doc, n) -> documento | None` da estrutura metálica: sem edição, o desenho é refeito, com os textos, as cotas, as
+    # etiquetas e os símbolos do mesmo tamanho no papel. Com edição, a peça muda de tamanho e os textos acompanham (`definir_escala`)
+    refazer_na_escala = None
+    refeitos: tuple = ()
+
+    def _refeito_na_escala(self, n: int):
+        doc = self.vista.doc
+        sem_edicao = doc.objetos == self.original.objetos or self.so_a_escala() is not None
+        return self.refazer_na_escala(self.original, n) if sem_edicao and n != doc.escala else None
+
+    def _com_a_edicao(self):
+        from estructo.aplicacoes import metalica_escala as ms
+        return ms.com_a_edicao if ms.tem_escala(self.vista.doc) else cd.definir_escala
+
+    def _por_o_refeito(self, novo) -> bool:
+        from estructo.aplicacoes import metalica_escala as ms
+        if not self.vista.comando_documento(ms.no_editor, novo):
+            return False
+        self.refeitos += (novo,)
+        self.vista.selecionar([])
+        self.vista.enquadrar()
+        return True
+
+    def so_a_escala(self):
+        """O desenho refeito noutra escala e sem edição nenhuma (continua «Gerada»); None nos demais."""
+        doc = self.vista.doc
+        return next((x for x in self.refeitos if x.escala == doc.escala and x.objetos == doc.objetos), None)
+
     def trocar_escala(self, n) -> bool:
         if n is None:
             self.mensagem.setText("Escala: digite 1:N")
             self._mostrar_escala_do_detalhe()
             return False
-        feito = self.vista.comando_documento(cd.definir_escala, n)
+        novo = self._refeito_na_escala(int(n)) if self.refazer_na_escala is not None else None
+        feito = self.vista.comando_documento(self._com_a_edicao(), n) if novo is None else self._por_o_refeito(novo)
         self._mostrar_escala_do_detalhe()
         if feito:
             self.mensagem.setText(f"Escala do detalhe: 1:{int(self.vista.doc.escala)}")

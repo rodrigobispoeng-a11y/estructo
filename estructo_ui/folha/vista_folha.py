@@ -548,7 +548,7 @@ class VistaFolha(VistaDesenho2D):
         """07/12/2026: o carimbo do template particular do escritório (quadros, logotipo, rótulos e revisões)."""
         from estructo.desenho import carimbo as cb
         from estructo.desenho import template_escritorio as te
-        if not te.disponivel(self.criterios):
+        if p.faixa or not te.disponivel(self.criterios):
             return
         try:
             from estructo_ui.folha.desenho_vista import grupo_do_carimbo
@@ -1274,6 +1274,8 @@ class AbaFolha(QWidget):
         # 04/12/2026: `refazer_corte(doc, escala) -> dxf` refaz o corte esquemático na escala nova com os textos na
         # mesma altura impressa (pedido do Eng. Rodrigo, 18h56 Cuiabá)
         self.refazer_corte = None
+        # MET.28b: `refazer_metalica(doc, escala) -> Diferenca | None` refaz o desenho da estrutura metálica na escala nova
+        self.refazer_metalica = None
         # pedido de 25/11/2026: os espaçamentos da folha à mão; `alterar_criterios(criterios) -> bool` grava os
         # critérios de pranchas (a janela principal, com desfazer); `caminho_espacamentos` é o arquivo das predefinições
         self._alterar_criterios = alterar_criterios
@@ -1904,11 +1906,17 @@ class AbaFolha(QWidget):
             return False
         dif = fl.alterar_vista(self.vista.edificio, vista_id, escala=n)
         doc = next((d for d in self.vista.edificio.documentos if d.id == v.documento_id), None)
+        from estructo.aplicacoes import metalica_escala as ms
         from estructo.desenho import chamada_detalhe as ch
         from estructo.desenho import perspectivas_folha as pf
         if doc is not None and ch.e_ampliado(doc):
             # 04/12/2026: o ampliado troca de escala com o título e a «ESCALA 1:N» (textos com a altura impressa)
             dif = ch.trocar_escala(self.vista.edificio, vista_id, n)
+        elif doc is not None and self.refazer_metalica is not None and ms.tem_escala(doc):
+            dif = self.refazer_metalica(doc, n)
+            if dif is None:
+                self.vista.redesenhar()                     # a caixa volta a mostrar a escala de antes
+                return False
         elif doc is not None and (pf.e_perspectiva(doc) or pf.e_titulo(doc)):
             # 28/11/2026: a perspectiva troca de escala com o documento (textos com a mesma altura impressa)
             dif = pf.trocar_escala(self.vista.edificio, vista_id, n)
@@ -2139,7 +2147,7 @@ class DialogoPuxarDetalhes(QDialog):
 
 CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("escadas", "Escadas"), ("pilares", "Pilares"),
                     ("fundacoes", "Fundações"), ("contencoes", "Contenções"), ("pre_moldados", "Pré-moldados"),
-                    ("desenhos", "Desenhos"))
+                    ("metalicas", "Estrutura metálica"), ("desenhos", "Desenhos"))
 
 
 class BarraDobravel(QWidget):

@@ -300,7 +300,9 @@ class NaBorda:
         """Se a flecha de lado da peça vizinha pode passar de `POUCO` do limite: ela nunca é maior que M·L²/(8·E·I), com o maior momento."""
         if k not in self._por_peca:
             return False
-        s, vao = secao(p.perfil), max((b - a) * (2.0 if solta else 1.0) for a, b, solta in self._vaos(p))
+        if any(solta for _a, _b, solta in self._vaos(p)):                            # no balanço o giro do apoio também conta
+            return self._por_peca[k][:, 4 if girada else 5:].max() > SEM_MOMENTO
+        s, vao = secao(p.perfil), max(b - a for a, b, _solta in self._vaos(p))
         m, inercia = self._por_peca[k][:, 4 if girada else 5:].max(), min(s.ix, s.iy) if girada else s.iy
         return m * vao ** 2 / (8e3 * tb.E * inercia) > POUCO * vao / limite
 

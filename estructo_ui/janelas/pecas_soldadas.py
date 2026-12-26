@@ -343,13 +343,13 @@ class JanelaPecasEConjuntos(QDialog):
         elif not vistas:
             self.nota.setText(sm.resumo(self.verificadas) + ". Escolha uma solda para ver a conta.")
         else:
-            textos = []
+            textos: dict[str, list[str]] = {}                # as peças da mesma solda com a mesma nota saem juntas
             for v in vistas:
                 partes = [f"filete de {formatar_numero(v.perna, 0)} mm em {formatar_numero(v.comprimento, 0)} mm de cordão" if v.perna and v.comprimento else "",
                           v.caso, *v.avisos]
                 if texto := "; ".join(x for x in partes if x):
-                    textos.append(f"{nomes.get(v.pecas[1], '')}: {texto}.")
-            self.nota.setText("\n".join(textos))
+                    textos.setdefault(texto, []).append(nomes.get(v.pecas[1], ""))
+            self.nota.setText("\n".join(f"{', '.join(quem)}: {texto}." for texto, quem in textos.items()))
 
     @staticmethod
     def _no(i: pc.Item) -> QTreeWidgetItem:

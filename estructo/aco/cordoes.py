@@ -225,6 +225,12 @@ def _curtos(retas, paredes) -> list[bool]:
     return saida
 
 
+def _no_encosto(r: Regiao, *pontos) -> bool:
+    """Os pontos estão todos na região?"""
+    from shapely.geometry import Point
+    return all(abs(float((q - r.o) @ r.normal)) < NA_BORDA and r.poligono.distance(Point(float((q - r.o) @ r.x), float((q - r.o) @ r.y))) < NA_BORDA for q in pontos)
+
+
 def grupos(a, b, lados: str) -> list[Grupo]:
     """Os cordões entre os prismas `a` e `b`. Mais de um grupo: jeitos diferentes de ler «dois lados», e vale o pior."""
     from shapely.geometry import LineString
@@ -252,6 +258,8 @@ def grupos(a, b, lados: str) -> list[Grupo]:
             reta = LineString([p, q])
             if all(f.exterior.buffer(NA_BORDA).contains(reta) if f.geom_type == "Polygon" else False for f in r.faces):
                 sem_canto += 1
+                return []
+            if any(_no_encosto(x, r.ponto(p), r.ponto(q)) for x in rs if x is not r):       # o canto entre dois encostos (a mesa e a alma)
                 return []
             dentro = r.ponto((p + q) / 2 + 0.001 * _para_dentro(r.poligono, p, q))
             return [Cordao(r.ponto(p + desvio), r.ponto(q + desvio), r.normal, parede, (_fundo(a, dentro, r.normal), _fundo(b, dentro, r.normal)), not estreita)]

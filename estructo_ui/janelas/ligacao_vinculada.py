@@ -30,8 +30,8 @@ ESFORCOS = {lgp.DO_PORTICO: "esforços do pórtico", lgp.DIGITADOS: "esforços d
 
 
 def _nos_de(entrada: dict) -> list:
-    """As chapas de nó da base, sem as forças, que vão com os casos."""
-    return [{**n, "barras": [{k: v for k, v in b.items() if k != "forcas"} for b in n["barras"]]} for n in entrada.get("nos", ())]
+    """As chapas de nó da base, sem as forças, que vão com os casos, nem os nomes das barras (`_nomear`)."""
+    return [{**n, "barras": [{k: v for k, v in b.items() if k not in ("forcas", "nome")} for b in n["barras"]]} for n in entrada.get("nos", ())]
 
 
 def _casos_de(entrada: dict) -> tuple[dict, dict]:
@@ -95,6 +95,7 @@ class LigacaoVinculada(QObject):
         except LigacaoInvalida as erro:
             self.ilegivel = str(erro)
         self._ver_concreto()
+        self._nomear()
         self._partida = self.entrada()                      # como os campos a escrevem: é com ela que se vê o que mudou
         self.calc.atualizar_previa()
         r = self.x.resultado
@@ -111,6 +112,18 @@ class LigacaoVinculada(QObject):
             w.setEnabled(achado is None)
             if achado is not None:
                 w.setToolTip(DA_FUNDACAO.format(" e ".join(achado.nomes)))
+
+    def _nomear(self) -> None:
+        """As colunas das forças com o nome que cada contraventamento tem agora no modelo."""
+        c = self.calc
+        if not c.nos or self.x.no != lgp.BASE or (pe := self.controle.leitura(com_esforcos=False).por_pecas().get(tuple(self.x.lugares[0].pecas))) is None:
+            return
+        nos = nb.com_os_nomes(c.nos, self.controle.edificio, pe)
+        if nos != c.nos:
+            c.nos = nos
+            c._colunas_dos_casos()  # noqa: SLF001
+            if self._partida is not None:
+                nb.guardar(self._partida, nb.com_os_nomes(gd.ler(self._partida).nos, self.controle.edificio, pe))
 
     def _trocar_casos(self, digitados: bool = False) -> None:
         """Os esforços novos do projeto entram sem perder a edição do detalhe; os que o usuário digitou aqui ficam, a não ser com `digitados`."""
@@ -311,6 +324,8 @@ class LigacaoVinculada(QObject):
         if not self._ligado or not shiboken6.isValid(self.calc):
             return
         self._sincronizar()
+        if self.controle.ligacao(self.x.id) is not None and not self.ilegivel:
+            self._nomear()
         self.mostrar()
         if self.controle.ligacao(self.x.id) is not None:
             self._ver_parecidos()

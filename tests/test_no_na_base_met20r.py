@@ -513,6 +513,55 @@ def test_a_diagonal_que_so_muda_de_inclinacao_leva_a_forca(redesenhada):
     assert nb.mudaram_de_direcao(x.entrada, y.entrada)
 
 
+def test_ajustar_recusa_quando_a_forca_da_diagonal_se_perderia(redesenhada, monkeypatch):
+    """Ajustar logo depois de redesenhar, sem atualizar antes: sem par certo para a força, nada se calcula. No mesmo lugar, a conta segue com as forças certas."""
+    p, e, x = redesenhada
+    vistos = []
+
+    def motor(q, *_a, **_k):
+        vistos.append({b.nome: b.forcas["ELU 1"] for n in q.nos for b in n.barras})
+        return aj.Ajuste(q, None, True)
+    monkeypatch.setattr(lj.aj, "ajustar", motor)
+    monkeypatch.setattr(lj, "resumo", lambda *_a: {})
+    _redesenhar(e, x, 2.9)
+    with pytest.raises(lm.LigacaoInvalida, match="Atualize os esforços antes"):
+        lj.ajustar(x, leitura=_leitura(p, e))
+    assert not vistos
+    baixa = next(b for b in e.barras_metalicas if b.funcao == "Contraventamento" and b.fim[2] < 5.0)
+    baixa.fim = (*baixa.fim[:2], 2.5)
+    y, a = lj.ajustar(x, leitura=_leitura(p, e))
+    assert a.ok and vistos[-1] == {"B13": 66.0, "B12": -11.0}
+    assert {b.nome: b.forcas["ELU 1"] for n in gd.ler(y.entrada).nos for b in n.barras} == vistos[-1]
+
+
+def test_a_diagonal_nova_com_o_nome_da_antiga_nao_leva_a_forca_dela(redesenhada):
+    """Só a B12 baixa, com 66 kN; apagada, a alta nova é que se chama B12, e a baixa nova, em outra inclinação, B13."""
+    p, e, x = redesenhada
+    baixa, alta = e.barras_metalicas[-2:]
+    e.barras_metalicas.remove(alta)
+    x = lj.nova(_leitura(p, e), _bases(_leitura(p, e), "P2"))
+    x.origem, x.nome, x.entrada["casos"] = lgp.DIGITADOS, "LG1", {"ELU 1": [40.0, -50.0, 0.0, 0.0, 0.0, 2.0]}
+    nb.guardar(x.entrada, nb.com_forcas(gd.ler(x.entrada).nos, {"ELU 1": (66.0,)}))
+    alta.nome, baixa.nome, baixa.fim = "B12", "B13", (*baixa.fim[:2], 2.9)
+    e.barras_metalicas.append(alta)
+    with pytest.raises(lm.LigacaoInvalida, match="do pé mudou ou saiu"):
+        lj.reler(_leitura(p, e), x)
+
+
+def test_renomear_a_diagonal_troca_o_nome_e_o_resultado_continua_valendo(redesenhada):
+    p, e, x = redesenhada
+    x.resultado = {"ok": True, "aproveitamento": 0.5, "assinatura": lgp.assinatura(x.entrada)}
+    baixa, alta = e.barras_metalicas[-2:]
+    baixa.nome, alta.nome = "B13", "B12"
+    y = lj.reler(_leitura(p, e), x)
+    assert {b.nome: b.forcas["ELU 1"] for n in gd.ler(y.entrada).nos for b in n.barras} == {"B13": 66.0, "B12": -11.0}
+    assert lgp.assinatura(y.entrada) == x.resultado["assinatura"]
+    trocadas = nb.com_forcas(gd.ler(y.entrada).nos, {"ELU 1": (-11.0, 66.0)})
+    outra = copy.deepcopy(y.entrada)
+    nb.guardar(outra, trocadas)
+    assert lgp.assinatura(outra) != x.resultado["assinatura"]
+
+
 def test_a_chapa_que_cresce_sobre_a_placa_muda_a_conta():
     """A placa que passa de 200 para 260 leva a ponta fina da chapa 30 mm mais longe: a solda na placa muda, embora o contorno mal se afaste."""
     p, e = galpao()
@@ -606,6 +655,15 @@ def test_a_calculadora_vinculada_mostra_e_guarda_a_chapa_de_no():
         j.ligacoes.guardar(y)
         v.modelo_mudou()
         assert forcas()["Vento"] == (77.0,)
+        # a diagonal renomeada no modelo muda o título da coluna, sem perder a edição nem virar mudança por guardar
+        assert v.guardar()
+        pe = j.ligacoes.leitura(com_esforcos=False).por_pecas()[tuple(v.x.lugares[0].pecas)]
+        minha = next(b for b in j.ligacoes.edificio.barras_metalicas if b.funcao == "Contraventamento" and math.dist(b.inicio, pe.ponto) < 0.1)
+        velho, minha.nome = minha.nome, "B99"
+        v.modelo_mudou()
+        assert c.casos.horizontalHeaderItem(7).text().startswith("N B99") and not v.mudada and forcas()["Vento"] == (77.0,)
+        minha.nome = velho
+        v.modelo_mudou()
         # na lista, atualizar todas não apaga a força quando a diagonal de um dos nós saiu, e separar avisa a que ficou sem ela
         from estructo_ui.janelas.ligacoes_do_projeto import PAPEL, JanelaLigacoesDoProjeto
         v.guardar()

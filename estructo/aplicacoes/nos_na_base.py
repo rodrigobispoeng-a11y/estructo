@@ -23,6 +23,7 @@ from estructo.modelo import ligacoes_projeto as lgp
 
 MESMA = 5.0                      # mm: a chapa que muda menos que isso continua valendo na conta
 MESMA_DIRECAO = 0.01             # rad
+PERTO_DA_DIRECAO = 0.06          # rad, entre o eixo da barra no modelo e o que a fabricação leva à placa de base
 ACIMA_DO_PE = 1.0                # m, até onde a chapa de nó desce à placa de base (`nos_tipicos`)
 NO_EIXO = 0.10                   # m, da ponta da barra ao eixo do pilar
 EM_VOLTA = 1.0                   # m, das pontas das barras: o que pode receber ou apertar a chapa de nó
@@ -225,6 +226,19 @@ def por_na_entrada(entrada: dict, nos, a_que_sobra: bool = False) -> None:
     antes = gd.ler(entrada).nos
     if not iguais(antes, nos):
         guardar(entrada, com_as_forcas_de(antes, nos, a_que_sobra))
+    elif [b.nome for b in _barras(antes)] != [b.nome for b in _barras(nos)]:
+        guardar(entrada, _com_as_barras(antes, [replace(a, nome=b.nome) for a, b in zip(_barras(antes), _barras(nos))]))
+
+
+def com_os_nomes(nos, edificio, x) -> tuple[lt.NoNaBase, ...]:
+    """`nos` com o nome que as barras têm agora no pé `x`: a de direção mais próxima, com a folga do eixo que a fabricação leva para cima da placa. Como estavam, se
+    alguma não se acha ou duas seriam a mesma."""
+    ex, ey = _eixos(x)
+    no_pe = [(b.nome, (float(d[:2] @ ex), float(d[:2] @ ey), float(d[2]))) for b, p, q in _no_pe(edificio, x) for d in ((q - p) / np.linalg.norm(q - p),)]
+    achadas = [min(((math.dist(d, b.direcao), nome) for nome, d in no_pe), default=(1.0, "")) for b in _barras(nos)]
+    if any(longe > PERTO_DA_DIRECAO for longe, _nome in achadas) or len({nome for _longe, nome in achadas}) < len(achadas):
+        return tuple(nos)
+    return _com_as_barras(nos, [replace(b, nome=nome) for b, (_longe, nome) in zip(_barras(nos), achadas)])
 
 
 def com_as_forcas_de(antes, nos, a_que_sobra: bool = False) -> tuple[lt.NoNaBase, ...]:
@@ -263,7 +277,8 @@ def _pares(antes, nos, a_que_sobra: bool = False) -> list[int | None]:
             return [None] * len(outras)                                          # os nomes trocaram de barra: não dizem quem é a que mudou de direção
         sobram = [j for j, k in enumerate(saida) if k is None]
         pelo_nome = {j: velhos.index(novos[j]) for j in sobram if novos[j] in velhos}
-        if all(k == min(livres, key=lambda q: longe(q, outras[j])) for j, k in pelo_nome.items()):          # duas que mudaram, cada uma mais perto da outra: em dúvida
+        # em dúvida, se a barra está mais perto de outra que saiu, ou a que saiu está mais perto de outra nova
+        if all(k == min(livres, key=lambda q: longe(q, outras[j])) and j == min(sobram, key=lambda i: longe(k, outras[i])) for j, k in pelo_nome.items()):
             for j, k in pelo_nome.items():
                 saida[j] = k
                 livres.remove(k)
@@ -281,6 +296,10 @@ def forcas_de(uma: dict, outra: dict) -> dict[str, tuple[float, ...]]:
     if not uns or len(pares) != len(_barras(uns)) or None in pares:
         return {}
     return {k: tuple(v[i] for i in pares) for k, v in forcas(uns).items()}
+
+
+def quantas_com_forca(nos) -> int:
+    return sum(any(b.forcas.values()) for b in _barras(nos))
 
 
 def com_forca(entrada: dict) -> list[lt.BarraNaBase]:

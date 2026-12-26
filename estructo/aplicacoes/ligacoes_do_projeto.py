@@ -470,8 +470,8 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False, m
         dos_nos = nb.do_detalhe(leitura.projeto, leitura.edificio, lugares, gd.ler(entrada))
         nb.por_na_entrada(entrada, dos_nos.nos, a_que_sobra=mudam_os_nos)
         if not (do_portico or mudam_os_nos) and perdeu_a_forca(x, replace(y, entrada=entrada)):
-            raise lm.LigacaoInvalida(f"{x.nome}: o contraventamento de um dos nós mudou ou saiu, e a força digitada nele se perderia. Separe os nós diferentes ou escolha "
-                                     "a ligação e volte aos esforços do pórtico")
+            raise lm.LigacaoInvalida(f"{x.nome}: o contraventamento {'de um dos nós' if len(x.lugares) > 1 else 'do pé'} mudou ou saiu, e a força digitada nele se perderia. "
+                                     + ("Separe os nós diferentes ou escolha" if len(x.lugares) > 1 else "Escolha") + " a ligação e volte aos esforços do pórtico")
         bv.por_na_entrada(entrada, bv.do_detalhe(leitura.edificio, lugares, leitura.lugares, leitura.edificio.ligacoes_projeto))
     if "outra" in entrada and not dois:                           # com os mesmos perfis; e sai com o último par de vigas opostas
         dela = copy.deepcopy(gd.casos_da_outra(entrada))
@@ -535,6 +535,10 @@ def ajustar(x: lgp.LigacaoDeProjeto, avanco=None, concreto: cb.Concreto | None =
     y = copy.deepcopy(x)
     limite, vao = y.entrada.get("limite", gd.LIMITE), y.entrada.get("vao", gd.VAO)
     p, mudancas, analises, partida = gd.ler(y.entrada), [], 0, None
+    if leitura is not None and x.no == lgp.BASE and nb.com_forca(y.entrada):
+        agora = nb.do_detalhe(leitura.projeto, leitura.edificio, _lugares_de(leitura, x), p).nos
+        if nb.quantas_com_forca(nb.com_as_forcas_de(p.nos, agora)) < nb.quantas_com_forca(p.nos):
+            raise lm.LigacaoInvalida("o contraventamento do pé mudou ou saiu, e a força dele na conta se perderia. Atualize os esforços antes de ajustar")
     for vez in range(AJUSTES):
         a = aj.ajustar(p, limite, vao, avanco, do_modelo=concreto and concreto.nomes)
         mudancas, analises, partida = [*mudancas, *a.mudancas], analises + a.analises, partida if vez else a.partida

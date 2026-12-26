@@ -299,12 +299,12 @@ class JanelaLigacoesDoProjeto(QWidget):
                 continue
             if y != x:
                 novas.append(y)
-                mudaram += y.entrada != x.entrada
+                mudaram += lgp.assinatura(y.entrada) != lgp.assinatura(x.entrada)
                 viradas += [y.nome] if _mudou_de_direcao(x, y) else []
         feito = bool(novas) and self.controle.guardar(novas, "Atualizar esforços das ligações")
         texto = (f"Esforços atualizados: {mudaram} {'ligação mudou' if mudaram == 1 else 'ligações mudaram'} e pede{'' if mudaram == 1 else 'm'} cálculo novo."
-                 if mudaram else "Os esforços não mudaram: os resultados continuam valendo.")
-        self.controle.avisar(" ".join([texto, *(f"{f}." for f in falhas), *([_OUTRA_DIRECAO.format(" e ".join(viradas))] if feito and viradas else [])]))
+                 if mudaram else "" if falhas else "Os esforços não mudaram: os resultados continuam valendo.")
+        self.controle.avisar(" ".join([*([texto] if texto else []), *(f"{f}." for f in falhas), *([_OUTRA_DIRECAO.format(" e ".join(viradas))] if feito and viradas else [])]))
         return feito
 
     def apagar(self) -> bool:

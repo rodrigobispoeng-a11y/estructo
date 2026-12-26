@@ -54,6 +54,9 @@ class LigacaoDeProjeto:
 
 
 def assinatura(entrada: dict) -> str:
+    """Sem os nomes das barras presas na placa de base, que não entram na conta: renomear a diagonal não desatualiza o resultado."""
+    if "nos" in entrada:
+        entrada = {**entrada, "nos": [{**n, "barras": [{k: v for k, v in b.items() if k != "nome"} for b in n["barras"]]} for n in entrada["nos"]]}
     texto = json.dumps(entrada, sort_keys=True, ensure_ascii=False)
     return hashlib.sha256(texto.encode()).hexdigest()[:16]
 

@@ -9,6 +9,6 @@ Continuação da MET.34b, sobre o #2473.
 
 **Testes:** `tests/test_gabarito_tubo_met34c.py`: sela à mão e o papel enrolado no espaço caindo no cilindro do outro tubo, nos dois sentidos da peça.
 
-**Capturas:** `docs/capturas/MET.34c-*.png`, aguardam o ok visual do Eng. Rodrigo.
+- VALIDADO por Eng. Rodrigo em 26/12/2026 (04h43, Cuiabá): ok visual nas três capturas `docs/capturas/MET.34c-*.png`.
 
 **Pendências:** MET.34d, boca de lobo na viga do pavimento em tubo e gabarito do tubo de conjunto soldado.

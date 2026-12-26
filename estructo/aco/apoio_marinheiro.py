@@ -1,4 +1,4 @@
-"""AS.10c: o perfil que segura a escada marinheiro (D-3810 a D-3812). Sem Qt.
+"""AS.10c: o perfil que segura a escada marinheiro (D-3810 a D-3814). Sem Qt.
 
 As forças que a escada faz nas fixações, com quem sobe em cada degrau, vão ao pórtico em barras e somam-se à verificação da viga, da longarina ou do
 pilar em que ela se prende (`NoPortico`). Junto da fixação conferem-se a alma e a mesa do perfil e a solda da travessa no pilar (`conferencias`).
@@ -15,6 +15,7 @@ import numpy as np
 
 from estructo.aco import barras as ba
 from estructo.aco import ligacoes_escada as le
+from estructo.aco import torcao_barras as tb
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.materiais import E, GAMA_A1, Aco
 from estructo.aco.secoes import SecaoAco, secao
@@ -38,9 +39,11 @@ class NoPortico:
         self.resolvidas: dict[str, am.Resolvida] = {}
         self._pontos: list[tuple[str, float]] = []           # (barra, posição)
         self._casos: list[np.ndarray] = []                   # por escada: caso × 6·pontos
+        self._torques: list[dict[str, list]] = []            # por escada: barra → [(posição, torque por caso)]
         self.elementos: set[str] = set()                     # os que a seguram
         self.somados: set[str] = set()                       # os elementos com a força da escada na verificação deles
-        self.torcao = 0.0                                    # kN·m, a maior nessas peças, só da escada
+        self.sem_torcao: dict[str, float] = {}               # nome → kN·m só da escada, nas peças em que a torção fica sem conta
+        self.nas_pontas: dict[str, float] = {}               # nome da viga ou barra → kN·m que chega às ligações das pontas
         self.snap = snap
         macros = [c for c in edificio.conjuntos_metalicos if c.tipo == cj.MARINHEIRO and c.base]
         if not macros:
@@ -70,6 +73,7 @@ class NoPortico:
     def _forcas(self, x, barras) -> dict[int, np.ndarray]:
         """{ponto: caso × (F, M) globais, no eixo do perfil}."""
         saida: dict[int, np.ndarray] = {}
+        torques: dict[str, list] = defaultdict(list)
         giro = np.array([x.s.n, x.s.w, (0.0, 0.0, 1.0)])
         for n, (k, _lado) in x.m.presos.items():
             f = x.s.fixacoes[k]
@@ -79,13 +83,23 @@ class NoPortico:
             F, M = -x.reacoes[n][:, :3] @ giro, -x.reacoes[n][:, 3:] @ giro
             q = x.apoios[k]                                  # o braço conta do eixo da peça, e não do eixo do pórtico, que pode estar no topo da viga
             s, _u, _v = q.local(p)
-            M = M + np.cross(p - (q.origem + s * q.R[:, 0]), F)
+            eixo, ao_longo, largura = q.origem + s * q.R[:, 0], q.R[:, 0], q.R[:, 1]
+            # a flexão conta do eixo da peça; a torção, do centro de torção, que no U fica atrás da alma (D-3813)
+            no_eixo = M + np.cross(p - eixo, F)
+            torcao = (M + np.cross(p - eixo - tb.centro_de_torcao(secao(q.nome)) * largura, F)) @ ao_longo
+            if x.com_giro and not f.travessa and secao(q.nome).forma in tb.ABERTAS:
+                torcao = np.tile(torcao[len(torcao) // 2:], 2)              # a viga aberta gira com o braço: não o engasta (D-3813)
+            M = no_eixo + np.outer(torcao - no_eixo @ ao_longo, ao_longo)
             _longe, _o, barra, t = min((*_na_reta(p, a, b), i, _posicao(p, a, b)) for i, a, b in barras[f.id])
             ponto = (barra, round(t, 4))
             if ponto not in self._pontos:
                 self._pontos.append(ponto)
             i = self._pontos.index(ponto)
             saida[i] = saida.get(i, 0.0) + np.concatenate([F, M], axis=1)
+            sinal = math.copysign(1.0, ao_longo[np.abs(ao_longo).argmax()])                       # o mesmo em toda a peça, qualquer que seja o sentido do trecho
+            torques[barra].append((sinal * float(p @ ao_longo), sinal * torcao))
+        if saida:
+            self._torques.append(torques)
         return saida
 
     def _resolver(self) -> None:
@@ -116,21 +130,36 @@ class NoPortico:
         unitarios = np.stack([np.asarray(cm.esforcos_em_bloco(self._local, self._resultados[c.id], grupos, preparo)) for c in self._local.casos])
         return [np.tensordot(casos, unitarios, axes=(1, 0)) for casos in self._casos]
 
-    def envoltorias(self, pecas, grupos) -> dict[int, tuple[np.ndarray, np.ndarray]]:
-        """{peça: (mínimo, máximo), estação × (N, Vy, Vz, T, My, Mz)}, entre os casos, das que a escada solicita: soma das escadas, uma pessoa em cada uma.
-        `grupos`: as estações das barras de todas as peças, em ordem."""
-        todas, saida, i, g = self.por_caso(grupos), {}, 0, 0
+    def envoltorias(self, pecas, grupos, linhas: dict[str, str], emendadas) -> dict[int, tuple[np.ndarray, np.ndarray]]:
+        """{peça: (mínimo, máximo), estação × (N, Vy, Vz, T, My, Mz)}, entre os casos, das que a escada solicita: soma das escadas, uma pessoa em cada uma. A torção é a
+        maior do elemento (`torcao_barras.maior_torcao`), nos dois sentidos. `grupos`: as estações das barras de todas as peças, em ordem; `linhas`: barra → pilar das que
+        fazem um só; `emendadas`: os nomes das que seguem na mesma reta sem apoio."""
+        todas, saida, g = self.por_caso(grupos), {}, 0
         menos, mais = (sum(sinal * np.maximum((sinal * q).max(axis=0), 0.0) for q in todas) for sinal in (-1.0, 1.0))
+        onde, inteiros = [], defaultdict(list)
         for k, p in enumerate(pecas):
-            n = sum(len(e) for _b, e in grupos[g:g + len(p.barras)])
-            a, b = menos[i:i + n], mais[i:i + n]
-            maior = np.maximum(-a, b).max(axis=0)
-            if p.elemento.id in self.elementos or maior[:3].max() > SEM_FORCA or maior[4:].max() > SEM_MOMENTO:
-                saida[k] = a, b
-                self.somados.add(p.elemento.id)
-                self.torcao = max(self.torcao, float(maior[3]))
+            i = onde[-1].stop if onde else 0
+            onde.append(slice(i, i + sum(len(e) for _b, e in grupos[g:g + len(p.barras)])))
             g += len(p.barras)
-            i += n
+            # o pilar é um só da base ao topo; a viga e a terça se partem nos apoios
+            inteiros[linhas.get(p.elemento.id, p.elemento.id) if p.tipo == "Pilar" else k].append(k)
+        for ks in inteiros.values():
+            i = np.concatenate([np.arange(onde[k].start, onde[k].stop) for k in ks])
+            pontas = {0, len(i) - 1, onde[ks[0]].stop - onde[ks[0]].start - 1, len(i) - onde[ks[-1]].stop + onde[ks[-1]].start}      # a barra pode descer
+            barras = [b.id for k in ks for b in pecas[k].barras]
+            torcao = sum(tb.maior_torcao(q[:, i, 3], pontas, [t for b in barras for t in dela.get(b, ())]) for q, dela in zip(todas, self._torques))
+            for k in ks:
+                a, b, p = menos[onde[k]].copy(), mais[onde[k]].copy(), pecas[k]
+                a[:, 3], b[:, 3] = -torcao, torcao
+                maior = np.maximum(-a, b).max(axis=0)
+                if p.elemento.id in self.elementos or maior[:3].max() > SEM_FORCA or maior[3:].max() > SEM_MOMENTO:
+                    saida[k] = a, b
+                    self.somados.add(p.elemento.id)
+                    if torcao > SEM_MOMENTO and p.tipo != "Pilar":
+                        self.nas_pontas[p.elemento.nome] = max(self.nas_pontas.get(p.elemento.nome, 0.0), torcao)
+                    # na emenda de dois perfis o empenamento de um passa ao outro, e o limite de cada um deixa de valer
+                    if torcao > SEM_MOMENTO and (len({pecas[q].perfil for q in ks}) > 1 or p.elemento.nome in emendadas or not tb.tem_conta(secao(p.perfil))):
+                        self.sem_torcao[p.elemento.nome] = max(self.sem_torcao.get(p.elemento.nome, 0.0), torcao)
         return saida
 
 
@@ -213,6 +242,56 @@ def ponta_da_mesa(fx: float, fy: float, my: float, s: SecaoAco, aco: Aco, alto: 
         ba.Passo("altura", alto, "mm")))
 
 
+# --- parede do pilar em tubo ou U ---------------------------------------------------------------------------------------
+def parede_do_tubo(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, linha: float, t1: float, alto: float, ponta: float, n: float) -> list[Conferencia]:
+    """Os dois filetes deitados da travessa como duas chapas de través na face do tubo (D-3814): AISC 360, 9-44, 9-43 e J10-2, iguais às da EN 1993-1-8, 7.5, com γa1.
+    `f` (kN) e `m` (kN·m) no centro da face, x para fora dela; `linha`, o comprimento de cada filete, `t1`, a espessura da travessa, `alto`, entre os filetes, e `ponta`, da
+    força à ponta do pilar, em mm; `n`: tensão no pilar sobre fy."""
+    b, h, t, fy = *((1000 * s.b, 1000 * s.h) if de_mesa else (1000 * s.h, 1000 * s.b)), 1000 * s.tw, aco.fy / GAMA_A1 / 1e3
+    f, m = [float(q) for q in f], [float(q) for q in m]
+    beta, solta = linha / b, ponta - alto / 2
+    kn = min(1.0, max(1.3 - 0.4 * n / beta, 0.4))
+    # em cada filete: metade da força, o binário do momento e a ponta mais puxada pelo momento de lado
+    por_linha = abs(f[0]) / 2 + 1000 * abs(m[1]) / alto + 3000 * abs(m[2]) / linha
+    livre = math.sqrt(1 - beta)
+    perto = 0.5 if solta < b * livre else 1.0                # a charneira não se forma inteira
+    face = kn * fy * t * t * (2 * t1 / b / (1 - beta) + 4 / livre) * perto
+    puncao = 0.60 * fy * t * (2 * t1 + 2 * min(10 * linha * t / b, linha)) * perto
+    k = 1.5 * t
+    lado = 2 * fy * t * ((5.0 if solta > h else 2.5) * k + t1)
+    enruga = 2 * (0.66 if solta >= h / 2 else 0.33) * t * t * math.sqrt(E * aco.fy) / GAMA_A1 / 1e3
+    passos = (ba.Passo("β", beta, ""), ba.Passo("t", t, "mm"), ba.Passo("filete", linha, "mm"), ba.Passo("fy", aco.fy, "MPa"))
+    # os dois filetes cedendo juntos, como o contorno de um tubo da altura da travessa
+    eta = alto / b
+    base = kn * fy * t * t * perto
+    juntos = abs(f[0]) / (base * (2 * eta / (1 - beta) + 4 / livre)) + 1000 * (abs(m[1]) / alto + 3 * abs(m[2]) / linha) / (base * (1 / (2 * eta) + 2 / livre + eta / (1 - beta)))
+    return [Conferencia("Flexão da parede do pilar", "AISC 360, 9-44", por_linha, face, passos=(*passos, ba.Passo("Qf", kn, ""))),
+            Conferencia("Flexão da parede do pilar, os dois filetes juntos", "EN 1993-1-8, 7.5.2", float(juntos), 1.0, "", passos=passos),
+            Conferencia("Punção na parede do pilar", "AISC 360, 9-43", por_linha, puncao, passos=passos),
+            Conferencia("Escoamento das paredes de lado do pilar", "AISC 360, J10-2", por_linha, lado, passos=(*passos, ba.Passo("k", k, "mm"))),
+            Conferencia("Enrugamento das paredes de lado do pilar", "5.7.4", por_linha, enruga, passos=passos)]
+
+
+def parede_do_u(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, alto: float, ponta: float, n: float) -> Conferencia:
+    """A travessa soldada na mesa do pilar em U, em balanço da alma até o meio dela, ou nas costas da alma, que vence de mesa a mesa. Cada filete leva metade da força e o
+    binário do momento; o momento de lado flete a parede direto. Faixas como em `mesa_do_u` e `alma_de_frente`. A tensão do pilar sobre fy, `n`, atravessa a faixa e tira
+    resistência dela: von Mises em estado plano, (1 − r²)/√(1 − 3r²/4) do momento plástico, com r = n·γa1."""
+    f, m = [float(q) for q in f], [float(q) for q in m]
+    cada = abs(f[0]) / 2 + 1000 * abs(m[1]) / alto
+    if de_mesa:
+        vao, t = 1000 * (s.b / 2 - s.tw), 1000 * min(s.tw, s.tf)
+        espalha, na_parede = 1.75 * vao, cada * vao / 1e3 + abs(m[2]) / 2
+    else:
+        vao, t = 1000 * s.h, 1000 * s.tw
+        espalha, na_parede = vao / 2, cada * vao / 4e3 + abs(m[2]) / 4
+    faixa = min(espalha, alto / 2) + min(espalha, max(ponta - alto / 2, 0.0))
+    r = n * GAMA_A1                                          # a faixa resiste com fy/γa1
+    kn = (1 - r * r) / math.sqrt(1 - 0.75 * r * r) if r < 1.0 else 0.0
+    return Conferencia("Flexão da parede do pilar", "5.4.2", na_parede, kn * faixa * t * t / 4 * aco.fy / GAMA_A1 / 1e6, "kN·m", passos=(
+        ba.Passo("em cada filete", cada, "kN"), ba.Passo("vão da parede", vao, "mm"), ba.Passo("faixa", faixa, "mm"), ba.Passo("t", t, "mm"), ba.Passo("tensão do pilar/fy", n, ""),
+        ba.Passo("kn", kn, ""), ba.Passo("fy", aco.fy, "MPa")))
+
+
 # --- solda da travessa ------------------------------------------------------------------------------------------------
 def grupo_de_filetes(titulo: str, linhas, forca, momento, perna: float, fw: float) -> Conferencia:
     """Filetes num plano, tratados como linhas elásticas: `linhas` = [((y, z), (y, z))] em mm, `forca` = (x, y, z) em kN e `momento` em kN·m no centro delas, x para fora do
@@ -232,21 +311,28 @@ def grupo_de_filetes(titulo: str, linhas, forca, momento, perna: float, fw: floa
                      ba.Passo("M", float(np.linalg.norm(M)) / 1e6, "kN·m"), ba.Passo("comprimento", L, "mm"))
 
 
-def filetes_da_travessa(nome: str, de_mesa: bool, travessa: str, pontas: tuple[float, float]) -> list | None:
+def filetes_da_travessa(nome: str, de_mesa: bool, travessa: str, pontas: tuple[float, float], costas: bool = False) -> list | None:
     """As linhas de filete da travessa no pilar `nome`, em mm, a partir do eixo dele. `de_mesa`: a mesa, ou a face da largura, está de frente; `pontas`: as da travessa.
-    Na face plana, em cima e embaixo da travessa; nas pontas das mesas do I, em pé, dos dois lados de cada uma. None: sem face para ela."""
+    `costas`: a alma do U está de frente. Na face plana, em cima e embaixo da travessa; nas pontas das mesas do I, em pé, dos dois lados de cada uma. None: sem face
+    para ela."""
     p, u = pf.perfil(nome), pf.perfil(travessa)
     canto = 2 * u.tw if u.familia in (pf.U_DOBRADO, pf.UE_DOBRADO) else 0.0
     if p.forma == "I" and not de_mesa:
         z = u.h / 2 - canto
         return [((y, -z), (y, z)) for lado in (1, -1) for y in (lado * p.h / 2, lado * (p.h / 2 - p.tf))]
+    lado = (p.b if de_mesa else p.h) / 2
+    dobra = 2 * p.tw if p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO) else 0.0
     if p.forma == "I":
-        plana = p.b
+        plana = (-lado, lado)
     elif p.forma == "TR":
-        plana = (p.b if de_mesa else p.h) - 4 * p.tw
+        plana = (2 * p.tw - lado, lado - 2 * p.tw)
+    elif p.forma in ("U", "Ue") and de_mesa:                 # a borda solta da mesa, sem enrijecedor, é reta até o fim
+        plana = (dobra - lado, lado - (dobra if p.forma == "Ue" else 0.0))
+    elif p.forma in ("U", "Ue") and costas:
+        plana = (dobra - lado, lado - dobra)
     else:
         return None
-    a, b = max(-plana / 2, pontas[0]), min(plana / 2, pontas[1])
+    a, b = max(plana[0], pontas[0]), min(plana[1], pontas[1])
     return [((a, z), (b, z)) for z in (u.h / 2, -u.h / 2)] if b > a else None
 
 
@@ -282,8 +368,9 @@ def prisma_da_fixacao(s, f, prismas) -> object | None:
     return replace(este, s0=s0, s1=s1)
 
 
-def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | None):
-    """A função (forças da escada nos dois lados da fixação `k`: {lado: (F, M)}) → (conferências do perfil, conferências da solda da travessa). `solda`: (perna, fw)."""
+def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | None, tensao: float = 1.0):
+    """A função (forças da escada nos dois lados da fixação `k`: {lado: (F, M)}) → (conferências do perfil, conferências da solda da travessa). `solda`: (perna, fw);
+    `tensao`: a do pilar sobre fy."""
     s, f, q, v = x.s, x.s.fixacoes[k], x.apoios[k], x.v
     p, aco = secao(q.nome), aco_do_perfil(q.nome)
     _s, para_u, para_v = (float(e @ s.n) for e in q.R.T)
@@ -299,14 +386,17 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
     trav = secao(v["travessa"])
     alto = 1000 * trav.h
     dela = tuple(1000 * (y - f.eixo) for y in mm.pontas_da_travessa(s, f, pf.perfil(v["braco"])))
-    linhas = filetes_da_travessa(q.nome, de_mesa, v["travessa"], dela) if not f.parafusos else None
+    linhas = filetes_da_travessa(q.nome, de_mesa, v["travessa"], dela, para_u < 0) if not f.parafusos else None
     if not f.parafusos:
         motivo = "nele não há face plana para ela" if linhas is None else "ela passa da ponta do pilar" if min(pontas) < alto / 2 else "ela não está no modelo" if solda is None else ""
         if motivo:
             falta(f"solda da travessa no pilar ({q.nome}): {motivo}")
             linhas = None
-    if p.forma != "I":
+    comprida = math.dist(*linhas[0]) if linhas else 0.0
+    # a chapa de través no tubo só tem fórmula centrada na face
+    if p.forma != "I" and (not linhas or p.forma == "TR" and abs(linhas[0][0][0] + linhas[0][1][0]) > 1.0):
         falta(f"parede do pilar ({q.nome}) em que a travessa se prende")
+        comprida = 0.0
 
     def conferir(forcas):
         F = sum(a for a, _m in forcas.values())
@@ -316,6 +406,10 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
         if linhas is not None:
             da_solda.append(grupo_de_filetes("Solda da travessa no pilar", linhas, F, M, perna_na_dobra(solda[0], v["travessa"]), solda[1]))
         if p.forma != "I":
+            if comprida and p.forma == "TR":
+                perfil += parede_do_tubo(F, M, p, aco, de_mesa, comprida, 1000 * trav.tw, alto, min(pontas), tensao)
+            elif comprida:
+                perfil.append(parede_do_u(F, M, p, aco, de_mesa, alto, min(pontas), tensao))
             return perfil, da_solda
         if f.parafusos:
             from estructo.aco.fabricacao import PARAFUSOS
@@ -347,6 +441,8 @@ def _na_viga(x, f, p: SecaoAco, aco: Aco, de_mesa: bool, pontas, comprimento: fl
         falta(f"alma e da mesa do {nome}, que acaba junto da escada")
         return None
     if p.forma in ("I", "U", "Ue") and not de_mesa:
+        if x.com_giro:                                       # medido em vigas de Vlasov engastadas: até 9 % (D-3813)
+            falta(f"torção que o giro da escada impõe ao {nome}, perto de 10 % da resistência junto de ponta engastada")
         return de_cada(lambda fx, e: [alma_de_frente(abs(fx), p, aco, entre, e)])
     if p.forma in ("U", "Ue"):
         return de_cada(lambda fx, e: [mesa_do_u(abs(fx), p, aco, f.parafusos, 1000 * braco.b, entre, e)])

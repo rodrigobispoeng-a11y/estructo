@@ -66,9 +66,11 @@ def test_longarina_com_quem_sobe_pela_estatica():
     i = em(a, "esq")
     m = q[i, 5] - (q[0, 5] + (q[-1, 5] - q[0, 5]) * a / L)
     assert abs(m) == pytest.approx(f1 * a * (L - a) / L + f2 * a * (L - b) / L, rel=1e-6)
-    # a torção é a força vezes a distância da face ao eixo, 100 mm
+    # a torção conta do centro de torção (AS.10f): 100 mm da face até ele na horizontal e, na vertical, 37,5 do meio da mesa à alma mais os 33,3 dele atrás dela
     salto = abs(q[em(a, "dir"), 3] - q[em(a, "esq"), 3])
-    assert salto == pytest.approx(0.100 * f1, rel=1e-3)
+    fx = {round(float(x.s.ponto(*x.m.nos[n])[1]), 3): x.reacoes[n][caso, 0] for n, (i, _l) in x.m.presos.items() if i == 1}[a]
+    # My = z·Fx − x·Fz com o ponto a (−0,100; +0,0708) do centro de torção, abaixo dele: Fx = +fx e Fz = −f1 sobre o perfil giram em sentidos opostos
+    assert salto == pytest.approx(abs(0.0708 * fx - 0.100 * f1), rel=2e-3)
 
 
 def test_pilar_recebe_a_forca_toda():
@@ -188,14 +190,14 @@ def test_x_so_a_tracao():
     assert all(v._esforcos(k)[..., 0].min() >= 0.0 for k in ks)
     # painel de 5 por 6 m, diagonal de √61: ela tirava s de compressão, e a borda leva s · 6/√61 no pilar e s · 5/√61 na viga
     grupos = [(b.id, [q for q in v._estacoes[i][0] if q.barra == b.id]) for i, q in enumerate(v.pecas) for b in q.barras]
-    sem_x = v.marinheiros.envoltorias(v.pecas, grupos)
+    sem_x = v.marinheiros.envoltorias(v.pecas, grupos, {}, set())
     s = max(-sem_x[k][0][:, 0].min() for k in ks if k in sem_x)
     lados = {round(s / d, 3) for n in v._borda if (d := float((sem_x.get(n, (np.zeros((1, 6)),))[0][:, 0] - v._da_escada[n][0][:, 0]).max())) > 1e-9}
     assert s > 0.1 and {round(math.sqrt(61) / 5, 3), round(math.sqrt(61) / 6, 3)} <= lados
 
 
 def test_ponta_rotulada_continua_rotulada():
-    """A viga articulada nas pontas segue com a ligação simples: a torção que a escada faz nela sai em aviso."""
+    """A viga articulada nas pontas segue com a ligação simples: a torção que a escada faz nela sai em aviso na escada (D-3813)."""
     from estructo.aplicacoes import ligacoes_do_portico as lp
     from estructo.modelo import ligacoes_projeto as lgp
     p, e = _galpao(2)
@@ -383,7 +385,9 @@ def test_linhas_do_apoio_e_avisos():
     apoios = {x.nome: x for x in r.perfis if "-apoio " in x.nome}
     assert len(apoios) == 4 and "EM1-apoio V1" in apoios and all(x.verificacoes for x in apoios.values())
     avisos = [a for a in r.avisos if "EM1" in a]
-    assert any("torção que ela causa nos perfis" in a for a in avisos) and any("flecha dos perfis com quem sobe" in a for a in avisos)
+    assert not any("torção que ela causa" in a for a in avisos) and any("pontas dos perfis com a torção" in a for a in avisos)
+    assert any("giro da escada impõe ao W 200" in a for a in avisos)
+    assert any("flecha dos perfis com quem sobe" in a for a in avisos)
     assert not any("flexão de" in a or "solda da travessa" in a for a in avisos)
 
 

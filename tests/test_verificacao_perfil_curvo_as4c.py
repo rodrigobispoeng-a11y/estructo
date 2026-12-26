@@ -1,6 +1,7 @@
 """AS.4c: verificação do perfil curvo (D-3505). Oráculos: soluções fechadas de Timoshenko e Gere refeitas aqui, integrais feitas à mão e o limite reto."""
 from __future__ import annotations
 
+import dataclasses
 import math
 
 import numpy as np
@@ -379,3 +380,142 @@ def test_o_balanco_curvo_fica_do_lado_seguro(nome, graus):
         if fator > 0.0:
             comprime = max(0.0, -(n * t).sum(1).min())
             assert fator * (comprime / ncr + np.abs(m[:, 1]).max() / mcr) >= 1.0
+
+
+def _diagramas(comprimento, giro, carga, ponta, n=161):
+    """(x, N, M) do balanço que sobe em arco, para `momento_critico_do_balanco`: M > 0 traciona a face de dentro, a de cima aqui."""
+    x, k = np.linspace(0.0, comprimento, n), giro / comprimento
+    g, pesos = np.polynomial.legendre.leggauss(20)
+
+    def ponto(v):
+        return np.stack([np.sin(k * v) / k, (1 - np.cos(k * v)) / k], -1)
+    axial, momento = [], []
+    for s in x:
+        u, resta = s + (g + 1) / 2 * (comprimento - s), comprimento - s
+        alem = ponto(np.array([comprimento]))[0] - ponto(np.array([s]))[0]
+        braco = ponto(u) - ponto(np.array([s]))[0]
+        # para baixo, além da seção, traciona em cima
+        momento.append(alem[1] * ponta[0] - alem[0] * ponta[2] + float((braco[:, 1] * carga[0] - braco[:, 0] * carga[2]) @ pesos) * resta / 2)
+        axial.append((ponta[0] + carga[0] * resta) * math.cos(k * s) + (ponta[2] + carga[2] * resta) * math.sin(k * s))
+    return x, np.array(axial), np.array(momento)
+
+
+CARGAS = (((0, 0, -1), (0, 0, 0)), ((0, 0, 1), (0, 0, 0)), ((0, 0, 0), (0, 0, -1)), ((0, 0, 0), (0, 0, 1)), ((0, 0, 0), (1, 0, 0)))
+
+
+@pytest.mark.parametrize("carga, ponta", CARGAS)
+@pytest.mark.parametrize("graus", [2, 20, 38, 60])
+def test_momento_critico_do_balanco_pelo_diagrama(graus, carga, ponta):
+    """O do programa, com os diagramas, contra o oráculo no espaço, com as cargas; sem o empenamento, que o oráculo não tem."""
+    s, a, comprimento = dataclasses.replace(secao(W), cw=0.0), math.radians(graus), 4.0
+    x, n, m = _diagramas(comprimento, a, carga, ponta)
+    fator = _fator_critico_do_balanco(1e6, E * s.iy, G * s.j, comprimento, a, carga, ponta)[0]
+    # a força horizontal na barra quase reta não a flamba: o fator é o do momento que quase não há
+    assert pc.momento_critico_do_balanco(s, comprimento / a, comprimento, x, n, m) == pytest.approx(fator * np.abs(m).max(), rel=2e-2 if graus == 2 else 5e-3)
+    com = pc.momento_critico_do_balanco(secao(W), comprimento / a, comprimento, x, n, m)
+    assert com > fator * np.abs(m).max()                                           # o empenamento só ajuda
+
+
+def _energia_em_rotacoes_finitas(b, c, comprimento, giro, carga, ponta, campos):
+    """(rigidez, carga) da mesma barra sem expandir nada à mão: corrente de trechos com rotações finitas exatas, energia de ½Δκ·K·Δκ + m·Δκ por
+    comprimento (m, os momentos que equilibram as cargas mortas na forma dada) menos o trabalho delas, e as derivadas segundas por diferenças."""
+    from scipy.spatial.transform import Rotation as Giro
+    n = 400
+    h = comprimento / n
+    meio, junta = (np.arange(n) + 0.5) * h, np.arange(n) * h
+    k = giro / comprimento
+    base = Giro.from_rotvec(np.outer(-k * np.concatenate([[0.0], meio]), (0, 1, 0)))          # t = R·x, para dentro da curva R·z, fora do plano y
+    x, _n, m = _diagramas(comprimento, giro, carga, ponta, 801)
+    em_y = np.interp(junta, x, m)                                                  # tração em cima: giro positivo em volta de y
+    passo = np.concatenate([[h / 2], np.full(n - 1, h)])
+    resta = np.concatenate([carga]) * (comprimento - meio)[:, None] + ponta
+    campos = np.stack([np.concatenate([np.zeros((1, 3)), f(meio)]) for f in campos])
+    k0 = (base[:-1].inv() * base[1:]).as_rotvec()
+
+    def energia(q):
+        r = Giro.from_rotvec(np.tensordot(q, campos, 1)) * base
+        muda = ((r[:-1].inv() * r[1:]).as_rotvec() - k0) / passo[:, None]
+        t = r[1:].apply((1.0, 0.0, 0.0))
+        return (np.array([(c * muda[:, 0] ** 2 + 1e6 * muda[:, 1] ** 2 + b * muda[:, 2] ** 2) @ passo / 2, (em_y * muda[:, 1]) @ passo - (t * resta).sum() * h]))
+    d, um = 1e-3, np.eye(len(campos))
+    h2 = np.array([[(energia(d * (p + q)) - energia(d * (p - q)) - energia(d * (q - p)) + energia(-d * (p + q))) / (4 * d * d) for q in um] for p in um])
+    return h2[..., 0], h2[..., 1]
+
+
+@pytest.mark.parametrize("carga, ponta", CARGAS[:4])
+def test_o_oraculo_do_balanco_em_rotacoes_finitas(carga, ponta):
+    b, c, comprimento, a = 3.0, 0.4, 4.0, math.radians(40)
+    campos = [lambda s, i=i, e=e: np.outer((s / comprimento) ** i, e) for i in range(1, 6) for e in ((1.0, 0.0, 0.0), (0.0, 0.0, 1.0))]
+    rigidez, geometrica = _energia_em_rotacoes_finitas(b, c, comprimento, a, np.array(carga, float), np.array(ponta, float), campos)
+    raiz = np.linalg.inv(np.linalg.cholesky((rigidez + rigidez.T) / 2))
+    fator = 1 / np.linalg.eigvalsh(-raiz @ (geometrica + geometrica.T) / 2 @ raiz.T)[-1]
+    assert _fator_critico_do_balanco(1e6, b, c, comprimento, a, carga, ponta)[0] == pytest.approx(fator, rel=0.01)
+
+
+@pytest.mark.parametrize("lado", [bm.ACIMA, bm.ABAIXO])
+@pytest.mark.parametrize("invertida", [False, True])
+def test_marquise_conta_o_sentido_da_carga(lado, invertida):
+    """Com o centro da curva embaixo a carga da cobertura empurra o balanço contra ele e quase não o flamba: Lb é o balanço, como na reta. Com o centro
+    em cima, o Lb é o da carga que se afasta dele, pelo oráculo; a tangente no engaste desce ou sobe metade do ângulo."""
+    p, e = _galpao()
+    raio, a = 4.0, math.radians(50)
+    corda = 2 * raio * math.sin(a / 2)
+    pontas = ((12.0, 0.0, 2.0), (12.0 + corda, 0.0, 2.0))
+    b = _barra(e, *(pontas[::-1] if invertida else pontas), perfil=W, flecha=raio * (1 - math.cos(a / 2)), curva_para=lado, carga_permanente=2.0)
+    q, = _de(_verificar(p, e), b)
+    assert q.verificado, q.motivo
+    lb = next(x.valor for x in _v(q, "Flexão no plano da alma (Mx)").passos if x.simbolo == "Lb equivalente")
+    L = raio * a
+    if lado == bm.ACIMA:
+        assert lb == pytest.approx(L, abs=0.011)
+    else:
+        x, n, m = _diagramas(L, a, (math.sin(a / 2), 0, -math.cos(a / 2)), (0, 0, 0))
+        critico = pc.momento_critico_do_balanco(secao(W), raio, L, x, np.maximum(n, 0.0), m)
+        s = secao(W)
+        k = math.pi / lb
+        assert math.sqrt(E * s.iy * (G * s.j + E * s.cw * k * k)) * k == pytest.approx(critico, rel=0.02) and lb > 1.2 * L
+
+
+def _compressao_por_elementos_finitos(s, raio, comprimento, partes=40):
+    """MN: o mesmo caso no deslocamento lateral u e no giro φ do arco circular (Vlasov): flexão φ/R − u″, torção φ′ + u′/R, e o encurtamento
+    u′² + r0²·(φ′ + u′/R)² da compressão. Elementos de Hermite; no engaste u = u′ = φ = 0 e o empenamento livre."""
+    from scipy.linalg import eigh
+    h, k, kg = comprimento / partes, np.zeros((4 * partes + 4,) * 2), np.zeros((4 * partes + 4,) * 2)
+    for z, p in zip(*np.polynomial.legendre.leggauss(5)):
+        t, p, nada = (z + 1) / 2, p * h / 2, np.zeros(4)
+        f = np.array([1 - 3 * t * t + 2 * t ** 3, h * (t - 2 * t * t + t ** 3), 3 * t * t - 2 * t ** 3, h * (t ** 3 - t * t)])
+        d = np.array([-6 * t + 6 * t * t, h * (1 - 4 * t + 3 * t * t), 6 * t - 6 * t * t, h * (3 * t * t - 2 * t)]) / h
+        c = np.array([-6 + 12 * t, h * (-4 + 6 * t), 6 - 12 * t, h * (6 * t - 2)]) / h ** 2
+        flete, torce, empena, gira = np.r_[-c, f / raio], np.r_[d / raio, d], np.r_[c / raio, c], np.r_[d, nada]
+        ke = p * (E * s.iy * np.outer(flete, flete) + G * s.j * np.outer(torce, torce) + E * s.cw * np.outer(empena, empena))
+        ge = p * (np.outer(gira, gira) + s.r0 ** 2 * np.outer(torce, torce))
+        for e in range(partes):
+            onde = np.ix_(*[[4 * e, 4 * e + 1, 4 * e + 4, 4 * e + 5, 4 * e + 2, 4 * e + 3, 4 * e + 6, 4 * e + 7]] * 2)
+            k[onde] += ke
+            kg[onde] += ge
+    return 1 / eigh(kg[3:, 3:], k[3:, 3:], eigvals_only=True)[-1]
+
+
+@pytest.mark.parametrize("nome", [TR, W, HP])
+@pytest.mark.parametrize("graus", [0.1, 20, 50, 80])
+def test_forca_critica_do_balanco(nome, graus):
+    """Contra os elementos finitos em u e φ; reta, também Euler com 2·L (Timoshenko e Gere, 2.1)."""
+    s, raio, comprimento = secao(nome), 4.0 / math.radians(graus), 4.0
+    ncr = pc.forca_critica_do_balanco(s, raio, comprimento)
+    assert ncr == pytest.approx(_compressao_por_elementos_finitos(s, raio, comprimento), rel=2e-3)
+    if graus < 1:
+        assert ncr == pytest.approx(math.pi ** 2 * E * s.iy / (2 * comprimento) ** 2, rel=2e-3)
+
+
+@pytest.mark.parametrize("nome", [TR, W, HP])
+@pytest.mark.parametrize("graus", [5, 20, 40, 60, 80])
+def test_as_duas_razoes_do_balanco_somadas_ficam_do_lado_seguro(nome, graus):
+    """N/Ncr + M/Mcr, cada um com a sua parte do diagrama, já passou de 1 na carga que flamba a barra pelo oráculo, que tem as duas juntas."""
+    s, a, comprimento = dataclasses.replace(secao(nome), cw=0.0), math.radians(graus), 4.0
+    ncr = pc.forca_critica_do_balanco(s, comprimento / a, comprimento)
+    for carga, ponta in (*CARGAS, ((0, 0, 0), (-1, 0, 0)), ((-0.6, 0, -0.8), (0, 0, 0)), ((0, 0, 0), (-0.7, 0, 0.7))):
+        fator = _fator_critico_do_balanco(1e6, E * s.iy, G * s.j, comprimento, a, carga, ponta)[0]
+        if fator > 0.0:
+            x, n, m = _diagramas(comprimento, a, carga, ponta)
+            mcr = pc.momento_critico_do_balanco(s, comprimento / a, comprimento, x, np.maximum(n, 0.0), m)
+            assert fator * (max(0.0, -n.min()) / ncr + np.abs(m).max() / mcr) >= 0.999

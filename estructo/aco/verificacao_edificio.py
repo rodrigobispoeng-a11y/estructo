@@ -586,11 +586,14 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                      ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA)
         return pior, []
     if getattr(p.elemento, "flecha", 0.0):                                        # AS.4c
-        pior = _Pior()
-        return pior, pc.verificar(pior, secao(p.perfil), aco, nomes, x, esf, raio=bm.arco_montado(p.elemento).raio, no_alma=bm.na_altura_da_secao(p.elemento),
+        pior, arco = _Pior(), bm.arco_montado(p.elemento)
+        altura = bm.eixos_locais(p.elemento.inicio, p.elemento.fim, p.elemento.angulo)[2]
+        return pior, pc.verificar(pior, secao(p.perfil), aco, nomes, x, esf, raio=arco.raio, no_alma=bm.na_altura_da_secao(p.elemento),
                                   desenvolvimento=p.L, lx=round(p.lx, 4), ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga",
                                   axial_de_viga=AXIAL_DE_VIGA, giro=p.giro,
-                                  balanco=K_FLAMBAGEM[BALANCO] if p.livre or p.linha_livre else 1.0)
+                                  balanco=K_FLAMBAGEM[BALANCO] if p.livre or p.linha_livre else 1.0,
+                                  tracao_dentro=-math.copysign(1.0, sum(u * v for u, v in zip(arco.n, altura))),       # My > 0 traciona a face +z
+                                  livre_no_comeco=p.livre == "i")
     if p.giro:                                                                    # a reta que segue num arco flamba junto com ele
         fora, curvada = p.ly if p.giro_na_alma else p.lx, secao(p.perfil)
         k = K_FLAMBAGEM[BALANCO] if p.linha_livre else 1.0

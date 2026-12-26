@@ -394,6 +394,10 @@ def secao_da_barra(nome: str, afastamento: float = 0.0, solda_continua: bool = F
     return replace(secao_2l(p.h / 1000, p.b / 2000, p.tf / 1000, afastamento, p.area / 2e4), nome=nome)
 
 
+pf.ao_mudar(catalogo.cache_clear)
+pf.ao_mudar(secao_da_barra.cache_clear)
+
+
 def espacamento_da_solda(d: DadosBarra, s: SecaoAco, comprimida: bool, tracionada: bool) -> float:
     """Maior distância (m) entre os cordões do caixão."""
     return do.espacamento_da_solda(s, d.vao, *d.comprimentos_de_flambagem, comprimida, tracionada)
@@ -869,8 +873,10 @@ def calcular(d: DadosBarra) -> ResultadoBarra:
     return _verificador(d)(d, secao_da_barra(d.perfil, d.afastamento, d.solda_continua), buscar_aco(d.aco))
 
 
-def perfis_da_familia(familia: str) -> list[pf.Perfil]:
-    return [p for p in catalogo().values() if p.familia == familia]
+def perfis_da_familia(familia: str, atual: str = "") -> list[pf.Perfil]:
+    """Sem os que o escritório tirou de uso, mas sempre com o `atual`; família inteira fora de uso: todos."""
+    todos = [p for p in catalogo().values() if p.familia == familia]
+    return [p for p in todos if p.nome == atual or not pf.fora_de_uso(p)] or todos
 
 
 def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | None = None, aproveitamento: float = 1.0,
@@ -880,7 +886,7 @@ def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | Non
     def passa(r: ResultadoBarra) -> bool:
         return all(v.aproveitamento <= aproveitamento + 1e-6 for v in r.verificacoes if v.nome not in FORA_DA_BUSCA)
     verificar, aco, familias = _verificador(d), buscar_aco(d.aco), set(familias)
-    for p in sorted((p for p in catalogo().values() if p.familia in familias), key=lambda p: (p.massa, p.h)):
+    for p in sorted((p for f in familias for p in perfis_da_familia(f)), key=lambda p: (p.massa, p.h)):
         if cancelar is not None and cancelar():
             return None
         if altura_maxima is not None and p.h / 1000 > altura_maxima + TOL:

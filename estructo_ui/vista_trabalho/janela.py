@@ -110,6 +110,7 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
         self._montar_3d(barra, grupo, antes)
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_pecas(grupo))
+        self.addToolBar(self._barra_das_copias(grupo))                     # MET.29e
         self.addToolBarBreak()
         self.addToolBar(self._barra_das_ligacoes(grupo))
         self.addToolBarBreak()
@@ -844,7 +845,9 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, m3.Modo3D, QMainWindow):
 
     def abrir_pecas_e_conjuntos(self):
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
-        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self)
+        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao)
+        if (marca := getattr(self, "marca_do_modelo", None)) is not None:
+            janela.acompanhar(marca)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         def escolher(ids) -> None:

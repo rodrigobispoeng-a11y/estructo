@@ -8,6 +8,7 @@ import pytest
 
 from estructo.aco import altura_variavel as av
 from estructo.aco import barras as ba
+from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import E, G, aco
 from estructo.aco.secoes import na_altura, secao
 from estructo.modelo import perfis_metalicos as pf
@@ -113,6 +114,22 @@ def test_a_reducao_fica_a_favor_da_seguranca():
             r = av.flexao_x(nome, A572, 0.0, 1.0, lb)
             for t in np.linspace(0, 1, 9):
                 assert r.rd * av.reducao_x(nome, 0.0, 1.0, t) <= ba.flexao_x(na_altura(nome, float(t)), A572, lb).rd * (1 + 1e-9)
+
+
+def test_lb_maior_que_a_peca_vale_na_flexao():
+    """D-3509 com altura variável: 3 m de peça num trecho de 6 m sem contenção lateral. O momento resistente é o da seção maior com Lb = 6 m e Cb = 1."""
+    x = np.array([0.0, 1.5, 3.0])
+    esf = np.zeros((1, 3, 6))
+    esf[0, :, 4] = 0.0, 50.0, 100.0
+    rd = {}
+    for lb in ({}, {0: 6.0}):
+        pior = ve._Pior()
+        av.verificar(pior, IV, A572, ["C1"], x, esf, fracao=lambda v: v / 3.0, comprimento=3.0, lx=3.0, ly=3.0, trechos=[(0.0, 3.0)], viga=True,
+                     axial_de_viga=ve.AXIAL_DE_VIGA, destravados=lb)
+        rd[bool(lb)] = pior[ve.MX].resistente
+    maior = na_altura(IV, 1.0)
+    assert rd[True] == pytest.approx(ba.flexao_x(maior, A572, 6.0, 1.0).rd) and rd[False] == pytest.approx(ba.flexao_x(maior, A572, 3.0, 1.0).rd)
+    assert rd[True] < rd[False]
 
 
 def test_a_alma_mais_alta_pode_resistir_menos_ao_cortante():

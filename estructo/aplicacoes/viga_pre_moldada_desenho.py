@@ -169,6 +169,10 @@ class _Prancha:
         self.altura = self.c.secao.h
         self.estribo_ate = self.c.altura                # PRE.11a: com capa, os estribos sobem até ela
         self.corpo = tuple(x[0] if x else 0.0 for x in p.peca.dentes)
+        self.vezes = 1                                  # elevações iguais na peça: as nervuras do painel π (PRE.23)
+
+    def _conta(self, n: int) -> str:
+        return f"{self.vezes}x{n}" if self.vezes > 1 else str(n)
 
     def x(self, s: float) -> float:
         return s * self.k
@@ -281,13 +285,9 @@ class _Prancha:
             def da_ponta(s, final=final):
                 return self.comprimento - s if final else s
             dente = ponta.dados.dente
-            recuo = cob if dente else 0.0                   # a suspensão começa na face do rebaixo, com o cobrimento
-            v = ponta.suspensao
-            if v is not None:
-                passo = v.espacamento_cm / 100.0
-                em_pe([da_ponta(v.s0 + recuo + passo * i) for i in range(v.quantidade)], cob, ate)
-            v = ponta.estribos
-            em_pe([da_ponta(max(s, cob)) for s in _ao_longo(v.s0, v.s1, v.quantidade)], (H - dente[1] if dente else 0.0) + cob, ate)
+            lugares = lugares_dos_verticais(ponta)
+            em_pe([da_ponta(s) for s in lugares.get("suspensao", ())], cob, ate)
+            em_pe([da_ponta(s) for s in lugares["estribos"]], (H - dente[1] if dente else 0.0) + cob, ate)
             for laco, desde in ((ponta.costura, 0.0), (ponta.tirante, 0.0), (ponta.adicionais, dente[0] if dente else 0.0)):
                 for v in laco.y if laco else ():
                     self.d.linha(N_ESTRIBO, *((self.x(da_ponta(s)), v * k)
@@ -346,7 +346,7 @@ class _Prancha:
                 with d.no_conjunto(f"N{pos.numero}"):
                     pts = _dobrada(x0, x1, yy, e / d.E, f / d.E, em_cima)
                     arcos = [[i, _raio(pos.phi) / d.E] for i in range(1, len(pts) - 1)]
-                    d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=n, tipo="reto",
+                    d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=n * self.vezes, tipo="reto",
                                   comprimento_cm=pos.comprimento, arcos=arcos))
                     meio = (x0 + x1) / 2
                     if e or f:
@@ -371,7 +371,7 @@ class _Prancha:
         return fim
 
     def _chamada(self, n, pos, x, y, espacamento=None, prefixo: str = "") -> None:
-        palavras = [prefixo or str(n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi)]
+        palavras = [prefixo or self._conta(n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi)]
         if espacamento is not None:
             palavras.append(f"C/{texto_bitola(espacamento)}")
         palavras.append(f"C={pos.comprimento}")
@@ -382,7 +382,7 @@ class _Prancha:
         d, s = self.d, self.c.secao
         g = 100.0 / d.S
         H = self.estribo_ate * g
-        y0 = topo - H
+        y0 = topo - max(H, max((f[3] for f in self.c.capa.faixas), default=0.0) * g if self.c.capa else 0.0)
         # a capa mais larga que a peça abre espaço dos dois lados
         faixas = self.c.capa.faixas if self.c.capa else ()
         antes, depois = max((-f[0] for f in faixas), default=0.0), max((f[1] - s.b for f in faixas), default=0.0)
@@ -475,7 +475,7 @@ class _Prancha:
         pts = [(x + g, y0 + h), (x, y0 + h), (x, y0), (x + w, y0), (x + w, y0 + h), (x - 0.02, y0 + h + sobe),
                (x - 0.05, y0 + h + sobe - g * 0.8)]
         with d.no_conjunto(f"N{pos.numero}"):
-            d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, uso="estribo", marca=pos.numero, quantidade=n, tipo="estribo",
+            d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, uso="estribo", marca=pos.numero, quantidade=n * self.vezes, tipo="estribo",
                           comprimento_cm=pos.comprimento, arcos=[], esquematico=True))
             t = str(round(h_cm))
             if h > pdt.largura(t):
@@ -484,7 +484,7 @@ class _Prancha:
                 d.texto(pdt.N_TEXTOS, t, (x - 0.1 - pdt.largura(t), y0 + h / 2 - T / 2), T)
             t = str(round(b_cm))
             self._centrado(t, x + w / 2 + 0.03, y0 + h + sobe + 0.06)
-            palavras = pdt.comprimento_linha([str(n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi), f"C={pos.comprimento}"]
+            palavras = pdt.comprimento_linha([self._conta(n), f"N{pos.numero}", pdt.palavras_bitola(pos.phi), f"C={pos.comprimento}"]
                                              + ([f"C/{texto_bitola(espacamento)}"] if espacamento is not None else []))
             centro = max(x + w / 2, x - 0.3 + palavras / 2)
             self._chamada(n, pos, centro, y0 - 0.12 - T, espacamento)
@@ -555,11 +555,10 @@ class _Prancha:
         lacos = [(ponta.costura, "costura", 0.0), (ponta.tirante, "tirante", 0.0)]
         if ponta.adicionais:
             lacos.append((ponta.adicionais, "adicionais", c))
-        elif not dente:
-            lacos = [lacos[0], lacos[1]]
-        posicoes, usados = {}, []
+        medidas = medidas_dos_estribos(ponta, cob, self.estribo_ate, self.c.acima)
+        posicoes, usados = posicoes_da_ponta(ponta, self.pos, medidas), []
         for laco, chave, desde in lacos:
-            pos = posicoes[chave] = self.pos(laco.phi, laco.comprimento_cm, "laco", laco.perna_cm, laco.largura_cm)
+            pos = posicoes[chave]
             fim = X(desde + cob + laco.perna_cm / 100.0)
             for v in laco.y:
                 d.linha(N_DENTRO, (X(desde + cob), base + v * k), (fim, base + v * k))
@@ -583,13 +582,9 @@ class _Prancha:
                    fora="b" if i else "a", origem=0.9 if i else None)
         # estribos do trecho: a cota de cada região com a chamada em cima
         regioes = [(ponta.estribos, "estribos")] + ([(ponta.suspensao, "suspensao")] if ponta.suspensao else [])
-        bw_ponta, bw_viga = (_cm(b - 2 * cob) for b in ponta.larguras_dos_estribos)
-        h = _cm(self.estribo_ate - 2 * cob)
-        medidas = {"estribos": (bw_ponta, _cm(dente[1] + self.c.acima - 2 * cob) if dente else h), "suspensao": (bw_viga, h)}
         yl = y + 0.4
         for i, (v, chave) in enumerate(regioes):
-            b, a = medidas[chave]
-            pos = posicoes[chave] = self.pos(v.phi, comprimento_do_estribo(b, a, v.phi), "estribo", b, a)
+            pos = posicoes[chave]
             xa, xb = sorted((X(v.s0), X(v.s1)))
             with d.no_conjunto(f"N{pos.numero}"):
                 d.linha(pdt.N_TEXTOS, (xa - 0.12, yl), (xb + 0.12, yl))
@@ -623,13 +618,13 @@ class _Prancha:
         """O laço em perspectiva: as duas pernas paralelas e a largura a 45° na ponta da peça. Devolve (y seguinte, direita)."""
         d = self.d
         w = _projecao(laco)
-        L, vezes = laco.perna_cm / d.E, f"{laco.camadas}x1" if laco.camadas > 1 else "1"
+        L, vezes = laco.perna_cm / d.E, self._conta(laco.camadas) if self.vezes > 1 else f"{laco.camadas}x1" if laco.camadas > 1 else "1"
         if final:
             pts = [(x, y), (x + L, y), (x + L + w, y + w), (x + w, y + w)]
         else:
             pts = [(x + w + L, y + w), (x + w, y + w), (x, y), (x + L, y)]
         with d.no_conjunto(f"N{pos.numero}"):
-            d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=laco.camadas,
+            d.ferro(Ferro(pontos=pts, bitola=pos.phi, aco=pos.aco, marca=pos.numero, quantidade=laco.camadas * self.vezes,
                           tipo="generico", comprimento_cm=pos.comprimento, arcos=[], esquematico=True))
             t = str(laco.largura_cm)
             meio = (x + L + w / 2 if final else x + w / 2, y + w / 2)
@@ -642,6 +637,38 @@ class _Prancha:
 
 
 # --- formas -----------------------------------------------------------------------------------------
+def medidas_dos_estribos(ponta, cob: float, estribo_ate: float, acima: float = 0.0) -> dict:
+    """{«estribos» e «suspensao»: (largura, altura) externas em cm}. `acima`: o que o estribo sobe na capa, em m."""
+    bw_ponta, bw_viga = (_cm(b - 2 * cob) for b in ponta.larguras_dos_estribos)
+    h, dente = _cm(estribo_ate - 2 * cob), ponta.dados.dente
+    return {"estribos": (bw_ponta, _cm(dente[1] + acima - 2 * cob) if dente else h), "suspensao": (bw_viga, h)}
+
+
+def posicoes_da_ponta(ponta, pos: Posicoes, medidas: dict) -> dict[str, Posicao]:
+    """A posição de cada armadura da ponta, na ordem da leitura: os laços e depois os estribos."""
+    saida = {}
+    for chave in ("costura", "tirante", "adicionais", "estribos", "suspensao"):
+        x = getattr(ponta, chave)
+        if x is None:
+            continue
+        if chave in medidas:
+            b, a = medidas[chave]
+            saida[chave] = pos(x.phi, comprimento_do_estribo(b, a, x.phi), "estribo", b, a)
+        else:
+            saida[chave] = pos(x.phi, x.comprimento_cm, "laco", x.perna_cm, x.largura_cm)
+    return saida
+
+
+def lugares_dos_verticais(ponta) -> dict[str, list[float]]:
+    """m da ponta da peça a cada estribo da ponta e da suspensão."""
+    cob, v, saida = ponta.dados.cobrimento, ponta.estribos, {}
+    saida["estribos"] = [max(s, cob) for s in _ao_longo(v.s0, v.s1, v.quantidade)]
+    if (v := ponta.suspensao) is not None:
+        recuo = cob if ponta.dados.dente else 0.0           # a suspensão começa na face do rebaixo, com o cobrimento
+        saida["suspensao"] = [v.s0 + recuo + v.espacamento_cm / 100.0 * i for i in range(v.quantidade)]
+    return saida
+
+
 def _ao_longo(s0: float, s1: float, n: int) -> list[float]:
     """As posições de `n` estribos iguais no trecho, a meio passo das pontas dele, para duas faixas vizinhas não porem dois no
     mesmo lugar."""

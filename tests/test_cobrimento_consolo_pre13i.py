@@ -94,7 +94,9 @@ def test_laco_nao_sobe_alem_do_tirante():
     consolos = doc.aplicacao["modelo_3d"]["consolos"]["x"]
     barras, concreto, _c = cnp.colocar(consolos, [])
     serve = cnp.fora_da_misula(concreto)
-    for nome in ("C1", "C2", "C3", "C4"):
+    donos = {c["nome"] for c in consolos if "par" not in c}
+    assert len(donos) == 2                                     # os opostos dividem o tirante e a costura (D-3702)
+    for nome in donos:
         dele = [b for b in barras if b.elemento == nome]
         tirante = max(b.pontos[-1][2] for b in dele if b.marca == 1)
         lacos = [b for b in dele if b.uso == "estribo" and abs(b.pontos[0][2] - b.pontos[2][2]) < 1e-9]

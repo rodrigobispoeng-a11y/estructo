@@ -8,7 +8,7 @@ mesma peça articulada nas pontas. Sem barra rígida, a reação sai dos diagram
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from estructo.concreto import consolo as cc
 from estructo.concreto import pino_consolo as pn
@@ -37,6 +37,7 @@ class ConsoloCalculado:
     vigas: tuple[str, ...] = ()
     motivo: str = ""                            # por que não dimensiona, com a carga conhecida
     aviso: str = ""                             # por que não foi calculado
+    par: ConsoloCalculado | None = field(default=None, repr=False)       # o igual na face oposta, com o tirante e a costura passantes (D-3702)
 
 
 def _fora_da_face(curva, face: float, sentido: float) -> list[tuple[float, float]]:
@@ -365,6 +366,7 @@ def calcular(projeto, edificio, grelhas=None, pavimentos=None) -> list[ConsoloCa
                 item.aviso = dados
                 continue
             _dimensionar(item, dados)
+    _juntar_opostos(edificio, saida)
     _cruzar(edificio, saida)
     return saida
 
@@ -403,9 +405,45 @@ def _no_pilar(lugar, topo: float, r: cc.ResultadoConsolo) -> TiranteNoPilar:
                           topo - d.h + r.d, r.phi)
 
 
+NO_EIXO = 0.005                             # m, entre os eixos de dois consolos opostos que dividem o tirante
+
+
+def _do_pino(d: cc.DadosConsolo) -> tuple | None:
+    return (d.pino.phi, round(d.pino.x, 4), round(d.pino.altura, 4)) if d.pino else None
+
+
+def _juntar_opostos(edificio, itens: list[ConsoloCalculado]) -> None:
+    """D-3702: dois consolos de mesmas medidas, frente a frente no pilar e na mesma altura, têm o tirante e a costura de ponta a ponta, como na
+    referência. Os dois ficam com a armadura do mais carregado; o que não dimensiona segue sozinho, com o motivo dele."""
+    plantas = {p.id: p for p in edificio.pavimentos}
+    for k, x in enumerate(itens):
+        if x.par is not None or x.resultado is None or x.motivo:
+            continue
+        ox = cs.lugar(edificio, plantas[x.pavimento_id], x.consolo)
+        for y in itens[k + 1:]:
+            if (y.pavimento_id, y.consolo.hospedeiro_id) != (x.pavimento_id, x.consolo.hospedeiro_id) or y.par is not None or y.resultado is None or y.motivo:
+                continue
+            a, b = x.dados, y.dados
+            if any(abs(getattr(a, m) - getattr(b, m)) > 1e-4 for m in ("b", "comprimento", "h_ponta", "h_misula", "pilar")) or \
+                    abs(float(x.consolo.rebaixo) - float(y.consolo.rebaixo)) > 1e-3 or _do_pino(a) != _do_pino(b):
+                continue
+            oy = cs.lugar(edificio, plantas[y.pavimento_id], y.consolo)
+            (ux, uy), (vx, vy) = ox.direcao, oy.direcao
+            (xx, xy), (yx, yy) = ox.ponto(0.0), oy.ponto(0.0)
+            fora = abs((yx - xx) * -uy + (yy - xy) * ux)
+            if ux * vx + uy * vy > -0.9998 or fora > NO_EIXO:
+                continue
+            fg = max(a.fg, b.fg)
+            for q in (x, y):
+                _dimensionar(q, replace(q.dados, fg=fg, oposto=True))
+            x.par, y.par = y, x
+            break
+
+
 def _cruzar(edificio, itens: list[ConsoloCalculado]) -> None:
     """D-3627: os tirantes de consolos em faces vizinhas se cruzam dentro do pilar. O do consolo mais alto e, na mesma altura, o do mais
-    carregado fica no lugar; o outro desce de centímetro em centímetro até passar por baixo, e é dimensionado com a altura útil que sobra."""
+    carregado fica no lugar; o outro desce de centímetro em centímetro até passar por baixo, e é dimensionado com a altura útil que sobra. Os
+    dois opostos, de tirante passante, descem juntos."""
     plantas = {p.id: p for p in edificio.pavimentos}
     nos: dict[tuple[str, str], list[ConsoloCalculado]] = {}
     for x in itens:
@@ -413,19 +451,25 @@ def _cruzar(edificio, itens: list[ConsoloCalculado]) -> None:
             nos.setdefault((x.pavimento_id, x.consolo.hospedeiro_id), []).append(x)
     for (pav_id, _pilar), dele in nos.items():
         postos: list[TiranteNoPilar] = []
-        for x in sorted(dele, key=lambda x: (round(float(x.consolo.rebaixo), 2), -round(x.reacao, 3))) if len(dele) > 1 else ():
-            onde, original = cs.lugar(edificio, plantas[pav_id], x.consolo), x.dados
+        vistos: set[int] = set()
+        for x in sorted(dele, key=lambda x: (round(float(x.consolo.rebaixo), 2), -round(max(x.reacao, x.par.reacao if x.par else 0.0), 3))) if len(dele) > 1 else ():
+            if id(x) in vistos:
+                continue
+            juntos = [(q, q.dados, cs.lugar(edificio, plantas[pav_id], q.consolo)) for q in ((x, x.par) if x.par else (x,))]
+            vistos |= {id(q) for q, *_r in juntos}
             for cm in range(DESCE_MAX + 1):
                 if cm:
-                    _dimensionar(x, replace(original, desce=cm / 100.0))
-                    if x.resultado is None:                     # não dimensiona com a altura que sobra: o motivo já diz
+                    for q, original, _onde in juntos:
+                        _dimensionar(q, replace(original, desce=cm / 100.0))
+                    if any(q.resultado is None for q, *_r in juntos):      # não dimensiona com a altura que sobra: o motivo já diz
                         break
-                este = _no_pilar(onde, -float(x.consolo.rebaixo), x.resultado)
-                if not any(este.cruza(y) for y in postos):
-                    postos.append(este)
+                estes = [_no_pilar(onde, -float(q.consolo.rebaixo), q.resultado) for q, _o, onde in juntos]
+                if not any(este.cruza(y) for este in estes for y in postos):
+                    postos += estes
                     break
             else:
-                x.motivo = f"o tirante não passa sob os dos consolos vizinhos, nem {DESCE_MAX} cm mais baixo"
+                for q, *_r in juntos:
+                    q.motivo = f"o tirante não passa sob os dos consolos vizinhos, nem {DESCE_MAX} cm mais baixo"
 
 
 def _nome_na_analise(edificio, pav, apoio_id: str) -> str:
@@ -448,8 +492,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
             avisos.append(f"{onde}: consolo não detalhado: {x.aviso}")
             continue
         d = x.dados
-        forma = (x.pavimento_id, d.b, d.comprimento, d.h_ponta, d.h_misula, d.pilar, d.cobrimento, d.desce, d.cobrimento_no_estribo, d.fck,
-                 (d.pino.phi, d.pino.x, d.pino.altura) if d.pino else None)
+        forma = (x.pavimento_id, d.b, d.comprimento, d.h_ponta, d.h_misula, d.pilar, d.cobrimento, d.desce, d.cobrimento_no_estribo, d.oposto, d.fck,
+                 _do_pino(d))
         if x.motivo:
             avisos.append(f"{onde}: impossível dimensionar o consolo ({x.motivo})")
             grupos.setdefault((*forma, x.motivo), []).append(x)
@@ -461,7 +505,8 @@ def documentos(projeto, edificio, grelhas=None, pavimentos=None) -> tuple[list, 
     for membros in grupos.values():
         maior = max(membros, key=lambda x: x.reacao)
         nome = "=".join(x.consolo.nome for x in membros)
-        vezes = len(membros)                   # como nas vigas: as repetições do pavimento entram no consumo
+        # como nas vigas: as repetições do pavimento entram no consumo. Os dois opostos estão no mesmo desenho
+        vezes = len(membros) // 2 if maior.dados.oposto and not maior.motivo else len(membros)
         if maior.motivo:
             doc = imp.de_consolo(maior.dados, nome, maior.motivo, maior.consolo.id, maior.pavimento_id)
         else:

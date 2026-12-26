@@ -111,6 +111,7 @@ class DadosConsolo:
     pino: pn.DadosPino | None = None
     desce: float = 0.0            # m, o quanto o tirante fica abaixo do cobrimento, para passar sob o do consolo da face vizinha (D-3627)
     cobrimento_no_estribo: bool = False       # o tirante desce a bitola do estribo vertical (D-3700)
+    oposto: bool = False          # há um igual na face oposta do pilar, e o tirante e a costura passam de um para o outro (D-3702)
 
     @property
     def h(self) -> float:
@@ -402,7 +403,7 @@ def calcular(d: DadosConsolo) -> ResultadoConsolo:
     if n * _area(phi) < as_tir - 1e-9:
         avisos.append(f"Tirante adotado {texto(100 * (1 - n * _area(phi) / as_tir), 1)} % abaixo do calculado: "
                       "aceito até 1 %.")
-    if lb_nec > lb_disp + 1e-9:
+    if lb_nec > lb_disp + 1e-9 and not d.oposto:            # o passante ancora na barra soldada de cada ponta
         avisos.append(f"Ancoragem do tirante no pilar: com gancho pede {texto(100 * lb_nec, 0)} cm e o pilar tem "
                       f"{texto(100 * lb_disp, 0)} cm; dobre a barra para dentro do pilar e confira o trecho vertical.")
     if not d.direta:

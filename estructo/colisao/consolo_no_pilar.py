@@ -14,6 +14,7 @@ import numpy as np
 
 from estructo.colisao import barra3d as b3
 from estructo.colisao import hospedeiro as hp
+from estructo.colisao.consolo_3d import AMARRADAS
 from estructo.colisao.distancia import segmentos
 from estructo.colisao.ocorrencias import espacamento_minimo
 
@@ -27,24 +28,37 @@ NO_ESTRIBO = 0.07                # m, o quanto o estribo do pilar sobe ou desce
 
 
 def dados(peca, armados: dict) -> list[dict]:
-    """Os consolos dimensionados da `Peca` do pilar, em tipos simples; `armados`: {id do consolo: (nome, `ResultadoConsolo`)}."""
+    """Os consolos dimensionados da `Peca` do pilar, em tipos simples; `armados`: {id do consolo: (nome, `ResultadoConsolo`)}. Dos dois opostos de
+    tirante passante, o primeiro leva o tirante e a costura inteiros, e o outro tem em «par» o nome dele (D-3702)."""
     from estructo.colisao.consolo_3d import barras_consolo
     from estructo.geometria.consolo_na_peca import do_pilar
-    saida = []
-    for x in do_pilar(peca):
-        if x.id not in armados:
-            continue
+    saida, passantes = [], []
+    todos = [x for x in do_pilar(peca) if x.id in armados]
+    for x in todos:
         nome, r = armados[x.id]
+        par = None
+        if r.dados.oposto:
+            em_frente = next((y for y in todos if y is not x and armados[y.id][1].dados.oposto and abs(y.base - x.base) < 1e-3
+                              and math.cos(y.direcao - x.direcao) < -0.9998), None)
+            if em_frente is None:
+                r = replace(r, dados=replace(r.dados, oposto=False))
+            elif any(em_frente is y for y in passantes):
+                par = armados[em_frente.id][0]
+            else:
+                passantes.append(x)
         us, vs = zip(*x.secao)
         centro = ((min(us) + max(us)) / 2, (min(vs) + max(vs)) / 2)
         face = [sum(p[k] for p in x.face) / 2 - centro[k] for k in (0, 1)]
         barras, _hosp, contatos = barras_consolo(r)
+        if par is not None:
+            barras = [b for b in barras if _peca(b.id) not in ("tirante", "costura")]
         ordem = {b.id: k for k, b in enumerate(barras)}
         saida.append({"nome": nome, "origem": [*(round(v, 6) for v in face), round(x.base, 6)], "direcao": round(x.direcao, 9),
                       "medidas": [x.b, x.comprimento, x.h_ponta, x.h_misula], "cobrimento": float(r.dados.cobrimento),
                       "barras": [[_peca(b.id), b.marca, float(b.bitola), b.uso, b.fechada, [[float(v) for v in q] for q in b.pontos]]
                                  for b in barras],
-                      "contatos": sorted(sorted(ordem[i] for i in par) for par in contatos)})
+                      "contatos": sorted(sorted(ordem[i] for i in ij) for ij in contatos if all(i in ordem for i in ij)),
+                      **({"par": par} if par is not None else {})})
     return saida
 
 
@@ -218,9 +232,12 @@ def _lacos(em_ordem: list, postas: dict[str, list], do_pilar: list, sem_lugar) -
     """Põe em `postas` os laços e as construtivas no lugar. Os laços dos consolos ficam um acima do outro, com um diâmetro livre, o que o gancho
     pede, ou com o maior espaço que couber. `sem_lugar(barras)`: quantos estribos do pilar não acham lugar entre elas."""
     nomes = list(postas)
+    dono = _donos(em_ordem, nomes)
     retas = [postas[nome][n] for c, nome in zip(em_ordem, nomes) for n in _quais(c, "tirante", "solda", "pino")]
     recuadas = {nome: _recuadas(c, postas[nome]) for c, nome in zip(em_ordem, nomes)}
-    lacos = [_Laco(nome, c, n, postas[nome][n], retas, recuadas[nome]) for c, nome in zip(em_ordem, nomes) for n in _quais(c, "costura")]
+    # o laço passante cruza as construtivas dos dois consolos opostos, que recuam juntas
+    juntas = {nome: [sum(q, []) for q in zip(*(recuadas[x] for x in nomes if dono[x] == nome))] for nome in nomes if dono[nome] == nome}
+    lacos = [_Laco(nome, c, n, postas[nome][n], retas, juntas[dono[nome]]) for c, nome in zip(em_ordem, nomes) for n in _quais(c, "costura")]
     lacos.sort(key=lambda x: -round(x.z, 3))
     planta = {(x.b.id, y.b.id): _em_planta(x.b, y.b) for x, y in itertools.combinations(lacos, 2)}
     planta |= {(b, a): v for (a, b), v in planta.items()}
@@ -230,7 +247,7 @@ def _lacos(em_ordem: list, postas: dict[str, list], do_pilar: list, sem_lugar) -
         for x in lacos:
             saida[x.nome][x.n] = x.em(alturas[x.nome, x.n])
         for c, nome in zip(em_ordem, nomes):
-            for n, b in zip(_quais(c, "construtiva"), recuadas[nome][recuos.get(nome, 0)]):
+            for n, b in zip(_quais(c, "construtiva"), recuadas[nome][recuos.get(dono[nome], 0)]):
                 saida[nome][n] = b
         return saida
     melhor, falta = None, math.inf
@@ -262,9 +279,16 @@ def _lacos(em_ordem: list, postas: dict[str, list], do_pilar: list, sem_lugar) -
             feitas.append(barras[n])
 
 
+def _donos(em_ordem: list, nomes: list[str]) -> dict[str, str]:
+    """{consolo: o que leva o tirante e a costura dele}: ele mesmo ou, nos opostos, o par na mesma altura."""
+    return {nome: next((outro for x, outro in zip(em_ordem, nomes) if x["nome"] == c.get("par") and abs(x["origem"][2] - c["origem"][2]) < 1e-3), nome)
+            for c, nome in zip(em_ordem, nomes)}
+
+
 def _do_tirante(c: dict) -> float:
     """m, a altura do tirante no pilar."""
-    return c["origem"][2] + next((pontos[-1][2] for peca, *_r, pontos in c["barras"] if peca == "tirante"), 0.0)
+    altura = {peca: pontos[-1][2] + (bitola / 1000.0 if peca == "solda" else 0.0) for peca, _m, bitola, _u, _f, pontos in c["barras"]}
+    return c["origem"][2] + altura.get("tirante", altura.get("solda", 0.0))             # a soldada fica encostada por baixo dele
 
 
 def colocar(consolos, do_pilar: list, sem_lugar=lambda barras: 0) -> tuple[list, list, set]:
@@ -278,6 +302,12 @@ def colocar(consolos, do_pilar: list, sem_lugar=lambda barras: 0) -> tuple[list,
         nome = c["nome"] + (f" ({vezes[c['nome']]})" if vezes[c["nome"]] > 1 else "")       # o mesmo consolo em cada repetição do pavimento
         postas[nome] = _tirantes(c, nome, [*do_pilar, *(outro[n] for outro, x in zip(postas.values(), em_ordem) for n in _quais(x, "tirante", "solda"))])
     _lacos(em_ordem, postas, do_pilar, sem_lugar)
+    dono = _donos(em_ordem, list(postas))
+    for c, nome in zip(em_ordem, postas):
+        if dono[nome] != nome:                              # amarrados no tirante e na costura que vêm do outro
+            x = next(q for q, n in zip(em_ordem, postas) if n == dono[nome])
+            contatos |= {frozenset((postas[dono[nome]][i].id, postas[nome][j].id)) for a, b in AMARRADAS for p, q in ((a, b), (b, a))
+                         for i in _quais(x, p) for j in _quais(c, q) if p in ("tirante", "costura")}
     for c, (nome, suas) in zip(em_ordem, postas.items()):
         contatos |= {frozenset((suas[i].id, suas[j].id)) for i, j in c["contatos"]}
         contatos |= {frozenset((a.id, x.id)) for a in suas for x in barras if (a.uso == "estribo") != (x.uso == "estribo")}      # dobra no laço
@@ -296,16 +326,18 @@ def fora_da_misula(concreto):
     misulas = {h.id: h for h in concreto if h.id.startswith("Consolo ")}
 
     def serve(b: b3.Barra3D) -> bool:
-        h = misulas.get(f"Consolo {b.elemento}")
-        if h is None:
+        dele = misulas.get(f"Consolo {b.elemento}")
+        if dele is None:
             return True
-        (u0, v0), (u1, v1) = h.contorno[:2]
-        tang = (v1 - v0) / (u1 - u0)
-        pede = (h.cobrimento + b.bitola / 2000.0) * math.hypot(1.0, tang) - 1e-6
-        for p in b.pontos:
-            x, z = (sum((p[k] - h.origem[k]) * e[k] for k in range(3)) for e in (h.eixo_u, h.eixo_v))
-            if x > 0 and z - tang * x < pede:
-                return False
+        # a dele e a do oposto, onde o laço passante entra
+        for h in (h for h in misulas.values() if abs(h.origem[2] - dele.origem[2]) < 1e-3 and (h is dele or sum(p * q for p, q in zip(h.eixo_u, dele.eixo_u)) < -0.9998)):
+            (u0, v0), (u1, v1) = h.contorno[:2]
+            tang = (v1 - v0) / (u1 - u0)
+            pede = (h.cobrimento + b.bitola / 2000.0) * math.hypot(1.0, tang) - 1e-6
+            for p in b.pontos:
+                x, z = (sum((p[k] - h.origem[k]) * e[k] for k in range(3)) for e in (h.eixo_u, h.eixo_v))
+                if x > 0 and z - tang * x < pede:
+                    return False
         return True
     return serve
 

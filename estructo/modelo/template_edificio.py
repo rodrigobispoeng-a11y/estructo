@@ -48,8 +48,12 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.caixas_corte = []            # nem as caixas de corte salvas
     copia.grupos_3d = []               # nem os grupos do organizador (citam pavimentos e elementos da obra)
     copia.familias_consolo = []        # nem as famílias de consolo (P.12e1c)
+    copia.detalhamentos_metalicos = []
+    copia.chapas_metalicas, copia.parafusos_metalicos, copia.soldas_metalicas = [], [], []           # MET.25
+    copia.ligacoes_metalicas, copia.ligacoes_projeto = [], []      # MET.28 e MET.29
     copia.barras_metalicas, copia.conjuntos_metalicos, copia.vistas_trabalho = [], [], []            # MET.20c e MET.20d
     copia.nos_metalicos = []           # MET.20g
+    copia.vistas_desenho = []          # MET.22g
     copia.ponte_tekla = {}             # nem as peças no modelo do Tekla (TK.2b)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
     copia.grupos_titulos, copia.cotagens = [], []   # nem os títulos replicados (G.18) nem a cotagem (G.17c)
@@ -118,8 +122,12 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("familias_consolo", None)
     bruto.pop("barras_metalicas", None)
     bruto.pop("conjuntos_metalicos", None)
+    bruto.pop("detalhamentos_metalicos", None)
+    for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto"):
+        bruto.pop(campo, None)
     bruto.pop("nos_metalicos", None)
     bruto.pop("vistas_trabalho", None)
+    bruto.pop("vistas_desenho", None)
     bruto.pop("ponte_tekla", None)
     bruto.pop("eixos", None)            # nem os eixos de locação (J.3i)
     bruto["vento"] = _construir(Vento, bruto.get("vento", {}), "vento")   # D.2Q

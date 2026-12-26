@@ -20,6 +20,16 @@ def _numero(chave: str, rotulo: str, padrao: float, minimo: float, maximo: float
     return DefinicaoCriterio(chave, f"Metálicas: {rotulo}", _G, padrao, minimo, maximo, "adimensional", item, _ESC, _DIM)
 
 
+def _escolha(chave: str, rotulo: str, padrao: str, opcoes: tuple) -> DefinicaoCriterio:
+    return DefinicaoCriterio("metalicas_detalhe_" + chave, f"Metálicas: detalhe, {rotulo}", _G, padrao, 0.0, 0.0, "adimensional", "D-3160",
+                             _ESC, _DIM, tipo="escolha", opcoes=opcoes)
+
+
+def _medida(chave: str, rotulo: str, padrao: float, minimo: float, maximo: float) -> DefinicaoCriterio:
+    return DefinicaoCriterio("metalicas_detalhe_" + chave, f"Metálicas: detalhe, {rotulo}", _G, padrao, minimo, maximo, "adimensional",
+                             "D-3160", _ESC, _DIM)
+
+
 CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _aco("metalicas_perfil_w", "perfis W e HP", "ASTM A572 Gr. 50"),
     _aco("metalicas_perfil_u_l", "perfis U e cantoneiras laminados", "ASTM A36"),
@@ -42,6 +52,27 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _numero("metalicas_terca_parafusos_ponta", "parafusos em cada ponta do transpasse", 2.0, 1.0, 6.0, "D-3068"),
     _numero("metalicas_terca_parafusos_suporte", "parafusos da terça em cada suporte", 2.0, 1.0, 6.0, "D-3068"),
     _numero("metalicas_terca_parafuso_borda", "do parafuso à ponta da terça (mm)", 40.0, 15.0, 300.0, "D-3068"),
+    # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
+    _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),
+    _escolha("escala_viga", "escala dos conjuntos de viga, a maior", "5", ("5", "10", "15", "20", "25")),
+    _escolha("escala_ligacao", "escala dos detalhes de ligação", "10", ("2", "5", "10", "15", "20", "25")),
+    _escolha("escala_base", "escala dos detalhes de base", "20", ("5", "10", "15", "20", "25")),
+    _escolha("ligacao", "ligação da viga no pilar", "Pela vinculação do modelo",
+             ("Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo")),
+    _escolha("aco_chapas", "aço das chapas", "ASTM A36", _ACOS),
+    _escolha("classe_parafuso", "parafusos", "ASTM A325", ("ASTM A325", "ASTM A490")),
+    _escolha("parafuso", "diâmetro dos parafusos", '3/4"', ('1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"')),
+    _medida("chapa_simples", "espessura da chapa simples (mm)", 9.5, 4.75, 50.0),
+    _medida("chapa_topo", "espessura da chapa de topo e das emendas (mm)", 16.0, 6.35, 75.0),
+    _medida("folga", "folga entre a viga e a face do apoio (mm)", 10.0, 0.0, 50.0),
+    _medida("passo", "distância entre linhas de parafusos (mm)", 75.0, 40.0, 200.0),
+    _medida("chapa_base", "espessura da chapa de base (mm)", 25.0, 9.5, 100.0),
+    _escolha("chumbador", "diâmetro dos chumbadores", '1"', ('5/8"', '3/4"', '7/8"', '1"', '1 1/4"', '1 1/2"', '2"')),
+    _escolha("chumbadores", "chumbadores por base", "4", ("4", "6", "8", "10")),
+    _medida("embutimento", "embutimento dos chumbadores (mm)", 500.0, 150.0, 2000.0),
+    _medida("grout", "espessura do grout sob a base (mm)", 50.0, 0.0, 100.0),
+    _medida("barra_maxima", "maior barra sem emenda (mm)", 12000.0, 3000.0, 24000.0),
+    _medida("emenda", "altura da emenda do pilar acima do piso (mm)", 500.0, 0.0, 1500.0),
 )
 
 ELEMENTOS = {c.chave: ("Metálicas",) for c in CRITERIOS}

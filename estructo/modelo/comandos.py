@@ -68,6 +68,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
           "LigacaoMetalica": "ligacoes_metalicas",     # MET.28: macros de ligação
           "LigacaoDeProjeto": "ligacoes_projeto",      # MET.29: ligações dimensionadas, por grupo de nós
           "NumeracaoMetalica": "numeracao_metalica",   # AS.2: as marcas guardadas das peças de aço
+          "OrganizacaoMetalica": "organizacao_metalica",      # AS.8: lote, fase e buscas salvas
           "DetalhamentoMetalico": "detalhamentos_metalicos",      # MET.22d: peças já detalhadas
           "VistaTrabalho": "vistas_trabalho",     # MET.20c: planos criados para o lançamento
           "GrupoOrganizador": "grupos_3d",        # MET.22g: grupos com nome
@@ -95,7 +96,7 @@ LISTAS = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Abertura": "abe
 DO_EDIFICIO = ("Pilar", "Eixo", "DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta",
                "PerfilCatalogado", "FamiliaConsolo", "BarraMetalica", "NoMetalico", "ConjuntoMetalico",
                "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",
-               "NumeracaoMetalica", "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
+               "NumeracaoMetalica", "OrganizacaoMetalica", "DetalhamentoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho")   # tipos guardados no edifício, não no pavimento
 
 
 class ComandoRecusado(ValueError):
@@ -902,7 +903,7 @@ TIPOS_ANOTACAO = frozenset({"DesenhoPlanta", "Eixo",          # textos, cotas, l
                             "DocumentoDesenho", "VistaFolha",   # P.7c: documentos e folhas são documentação
                             "ConjuntoMetalico",                 # MET.20d: os parâmetros da macro; as barras são estrutura
                             "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica", "LigacaoDeProjeto",      # MET.25, 28 e 29: detalhe de fabricação, fora do cálculo
-                            "NumeracaoMetalica",                # AS.2
+                            "NumeracaoMetalica", "OrganizacaoMetalica",         # AS.2 e AS.8
                             "VistaTrabalho",                    # MET.20c: plano de lançamento, não é estrutura
                             "GrupoOrganizador", "VistaDesenho",         # MET.22g: grupos e vistas da prancha
                             "GrupoTitulosPlanta", "CotagemPlanta"})   # G.18 e G.17c: registros das anotações

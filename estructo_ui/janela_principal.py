@@ -6468,6 +6468,22 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.show()
         return janela
 
+    def abrir_listas_do_aco(self):
+        """AS.8: busca, peso, lote, fase e planilha das peças de aço."""
+        from estructo_ui.janelas import listas_aco
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        janela = listas_aco.abrir(self.projeto, e, self._executar_dominio, self, self._selecao_3d, self._marca_do_modelo)
+        janela.pecasEscolhidas.connect(self._selecionar_do_3d)
+
+        def no_3d(ponto, ids) -> None:
+            if (vista := self.abrir_nos_e_barras()) is not None:
+                vista.mostrar_centro_de_gravidade(ponto, ids)
+        janela.centroPedido.connect(no_3d)
+        return janela
+
     def abrir_exportar_cnc(self, marcas=()):
         """MET.31: as peças metálicas nos arquivos das máquinas CNC."""
         from estructo_ui.janelas import exportar_cnc

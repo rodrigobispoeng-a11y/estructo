@@ -424,7 +424,7 @@ class Montagem:
             x = xs[0]
             g = x.geometria()
             g.peca.marca, g.peca.lugares = marca(x), [y.lugar() for y in xs]
-            saida.append((g.peca.marca, g, xs, [px.Exata(g, lugar, y.nome, y.elemento, y.funcao or y.elemento, y.eixo_a_eixo, y.soldas)
+            saida.append((g.peca.marca, g, xs, [px.Exata(g, lugar, y.nome, y.elemento, y.funcao or y.elemento, y.eixo_a_eixo, y.soldas, y.onde)
                                                 for y, lugar in zip(xs, g.peca.lugares)]))
         return saida
 

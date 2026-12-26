@@ -61,6 +61,7 @@ class Quadro3D(QWidget):
         self.mostrar_nos = self.mostrar_cargas = True        # IU.LM1: os layers «Nós» e «Cargas»
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
+        self.centro_de_gravidade: tuple | None = None         # AS.8: das peças escolhidas, em m
 
     # --- o que a janela usa igual nos dois quadros --------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -220,6 +221,7 @@ class Quadro3D(QWidget):
         if self.mostrar_cargas:
             self._cargas(p)
         self._nomes(p)
+        self._centro_de_gravidade(p)
         self._traco(p)
         self._eixos(p)
         if self._botao == Qt.MouseButton.LeftButton and self._andou:
@@ -434,6 +436,22 @@ class Quadro3D(QWidget):
     def _de_perto(self) -> bool:
         """Se o zoom já dá lugar aos rótulos; de mais longe só saem os dos escolhidos."""
         return self._mediana * self.camera.escala >= NOMES_PX
+
+    def _centro_de_gravidade(self, p) -> None:
+        """AS.8: o círculo de quatro quartos, dois cheios, por cima das peças."""
+        if self.centro_de_gravidade is None:
+            return
+        q, r = self._t(self.centro_de_gravidade), 9.0
+        caixa, cor = QRectF(q.x() - r, q.y() - r, 2 * r, 2 * r), QColor(CORES.texto)
+        p.setPen(qd._caneta(cor, 1.6))  # noqa: SLF001
+        p.setBrush(QColor(CORES.fundo_vista))
+        p.drawEllipse(caixa)
+        p.setBrush(cor)
+        for inicio in (0, 180):
+            p.drawPie(caixa, inicio * 16, 90 * 16)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        texto = "CG  " + "  ".join(f"{e} {formatar_numero(v, 3)}" for e, v in zip("xyz", self.centro_de_gravidade)) + " m"
+        self._texto(p, QPointF(q.x() + r + 6, q.y()), texto, cor)
 
     def _nomes(self, p) -> None:
         """Dos escolhidos sempre; dos outros, de perto, os que não caem sobre outro."""

@@ -66,7 +66,7 @@ def _resumo(dados) -> str:
 
 
 EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das plantas são uuid)
-FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
+FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "organizacao_metalica", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
                       "esquema_plotagem", "config_dwg", "estilos_anotacao", "variante_de", "variante",
                       "estilos_plotagem", "hachuras", "ponte_tekla"}   # só documentação e desenho (D-16)
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das

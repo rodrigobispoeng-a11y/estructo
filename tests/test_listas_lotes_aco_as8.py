@@ -1,0 +1,441 @@
+"""AS.8: listas de material em planilha, peso e centro de gravidade, lote e fase por peça e busca salva com nome.
+
+Contas à mão com o galpão da MET.20c: 6 pilares HP 250 × 62,0 de 7 m e 4 vigas W 310 × 38,7 de dois vãos de 6 m, ou 8 peças de viga.
+"""
+from __future__ import annotations
+
+import math
+import random
+import xml.etree.ElementTree as ET
+import zipfile
+
+import numpy as np
+import pytest
+from test_pecas_soldadas_met25 import _chapa, obra  # noqa: F401
+from test_vistas_de_trabalho_met20c import _galpao
+
+from estructo.aco import fabricacao as fb
+from estructo.aplicacao import catalogo as cat
+from estructo.aplicacoes import listas_aco as li
+from estructo.aplicacoes import planilha_aco as pl
+from estructo.geometria.centro_de_massa import centro
+from estructo.modelo import arquivo_provisorio as ap
+from estructo.modelo import comandos as cm
+from estructo.modelo import duplicar_edificio, validar
+from estructo.modelo import lotes_aco as la
+
+ACO = 7850.0
+
+
+@pytest.fixture
+def galpao():
+    p, e = _galpao()
+    return p, e, cm.Historico(p)
+
+
+def _por(todas, **campos):
+    return [p for p in todas if all(getattr(p, k) == v for k, v in campos.items())]
+
+
+def _busca(*condicoes, todas=True, nome=""):
+    return la.BuscaSalva(nome, [la.CondicaoDeBusca(*c) for c in condicoes], todas)
+
+
+# --- o centro de um corpo de faces planas -------------------------------------------------------------------------------
+def _prisma(contorno, z0, z1):
+    b = [np.array([(x, y, z) for x, y in contorno], float) for z in (z0, z1)]
+    n = len(contorno)
+    return [b[0][::-1], b[1], *(np.array([b[0][k], b[0][(k + 1) % n], b[1][(k + 1) % n], b[1][k]]) for k in range(n))]
+
+
+L = [(0, 0), (100, 0), (100, 20), (20, 20), (20, 100), (0, 100)]
+# 100 × 20 com centro (50; 10) e 20 × 80 com centro (10; 60): A = 3600, x = (2000 · 50 + 1600 · 10) / 3600 = 32,222; y igual, pela simetria
+
+
+def test_centro_do_prisma_em_l():
+    c, v = centro(_prisma(L, 0, 30))
+    assert c == pytest.approx((116000 / 3600, 116000 / 3600, 15.0)) and v == pytest.approx(3600 * 30)
+
+
+def test_centro_nao_depende_do_sentido_das_faces():
+    faces = _prisma(L, 0, 30)
+    sorteio = random.Random(8)
+    for _ in range(20):
+        c, v = centro([f[::-1] if sorteio.random() < 0.5 else f for f in faces])
+        assert c == pytest.approx((116000 / 3600, 116000 / 3600, 15.0)) and v == pytest.approx(3600 * 30)
+
+
+def test_centro_de_dois_corpos_e_de_corpo_com_boca():
+    a, b = _prisma([(0, 0), (10, 0), (10, 10), (0, 10)], 0, 10), _prisma([(100, 0), (110, 0), (110, 10), (100, 10)], 0, 30)
+    c, v = centro([*a, *b])                                      # volumes 1000 e 3000
+    assert v == pytest.approx(4000) and c == pytest.approx(((5 + 3 * 105) / 4, 5, (5 + 3 * 15) / 4))
+    fora, dentro = [(0, 0), (40, 0), (40, 40), (0, 40)], [(10, 10), (30, 10), (30, 20), (10, 20)]
+    tubo, miolo = _prisma(fora, 0, 100), _prisma(dentro, 0, 100)
+    # as paredes de dentro olham para o vazio; as bocas ficam nas duas tampas
+    c, v = centro([*tubo, *(f[::-1] for f in miolo[2:])], [(0, miolo[0]), (1, miolo[1])])
+    assert v == pytest.approx((1600 - 200) * 100)
+    assert c == pytest.approx((20, (1600 * 20 - 200 * 15) / 1400, 50))
+
+
+def test_superficie_aberta_fica_com_o_centro_da_caixa():
+    c, v = centro(_prisma(L, 0, 30)[1:])
+    assert v == 0.0 and c == pytest.approx((50, 50, 15))
+
+
+# --- as peças, o peso e o centro ----------------------------------------------------------------------------------------
+def test_pecas_do_galpao_somam_a_lista_da_prancha(galpao):
+    p, e, _h = galpao
+    f = fb.fabricacao(e, p.criterios)
+    todas = li.pecas(e, p.criterios, f)
+    assert (len(_por(todas, funcao="Pilar")), len(_por(todas, funcao="Viga"))) == (6, 8) and len(todas) == 14
+    arruelas = sum(n * c.peso for c, n in f.quantas.items() if c.prefixo == fb.ARRUELA)
+    assert sum(x.peso for x in todas) + arruelas == pytest.approx(f.peso)
+    assert len({x.chave for x in todas}) == 14 and {x.pavimento for x in _por(todas, funcao="Viga")} == {"Mezanino", "Cobertura"}
+
+
+def test_centro_do_pilar_e_da_viga_a_mao(galpao):
+    p, e, _h = galpao
+    todas = li.pecas(e, p.criterios)
+    [p4] = _por(todas, nome="P4")
+    # chapa de base 480 × 360 × 25 com quatro furos de 27, sobre 50 mm de argamassa; o perfil vai do topo dela a 7,00 m
+    base = (0.480 * 0.360 - math.pi * 0.027 ** 2) * 0.025 * ACO
+    perfil = 62.0 * 6.925
+    assert p4.peso == pytest.approx(base + perfil, abs=0.01)
+    assert p4.centro == pytest.approx((0.0, 5.0, (base * 0.0625 + perfil * (0.075 + 6.925 / 2)) / (base + perfil)), abs=1e-4)
+    v1 = _por(todas, nome="V1", pavimento="Mezanino")            # topo no nível: 4,00 − 0,310 / 2, no meio de cada vão
+    assert sorted(x.centro[0] for x in v1) == pytest.approx([3.0, 9.0], abs=1e-6)
+    assert v1[0].centro[1:] == pytest.approx((0.0, 4.0 - 0.155), abs=1e-6)
+
+
+def test_peso_e_centro_das_escolhidas(galpao):
+    p, e, _h = galpao
+    todas = li.pecas(e, p.criterios)
+    conta = li.pesar(_por(todas, funcao="Viga"))                 # as oito, simétricas no galpão: meio de 12 × 5 m e das duas cotas
+    assert conta.quantidade == 8 and conta.peso == pytest.approx(8 * _por(todas, funcao="Viga")[0].peso)
+    assert conta.centro == pytest.approx((6.0, 2.5, (4.0 + 7.0) / 2 - 0.155), abs=1e-6)
+    assert li.pesar([]).centro is None
+
+
+def test_chapa_soldada_entra_no_peso_e_no_centro_do_pilar(obra):  # noqa: F811
+    p, e, _h, _v = obra
+    from estructo.aplicacoes import lancar_pecas as lp
+    antes = next(x for x in li.pecas(e, p.criterios) if x.nome == "P1")
+    c = _chapa(obra, (-0.1, 1.0), (0.1, 1.3), espessura=12.5, onde=lp.FACE_DA_FRENTE)
+    [depois] = [x for x in li.pecas(e, p.criterios) if e.pilares[0].id in x.ids]
+    chapa = 0.2 * 0.3 * 0.0125 * ACO                             # na face da mesa, a 123 mm do eixo, mais meia espessura
+    assert set(depois.ids) == {e.pilares[0].id, c.id} and depois.peso == pytest.approx(antes.peso + chapa, abs=0.01)
+    y = -chapa * (0.123 + 0.00625) / depois.peso
+    z = (antes.peso * antes.centro[2] + chapa * 1.15) / depois.peso
+    assert depois.centro == pytest.approx((0.0, y, z), abs=1e-4)
+    assert depois.chave == f"{e.pilares[0].id}#1"                # a do principal: soldar uma chapa não tira o pilar do lote
+
+
+def test_chapa_solta_e_uma_peca(obra):  # noqa: F811
+    p, e, _h, _v = obra
+    c = _chapa(obra, (2.0, 0.5), (2.3, 0.8), espessura=9.5)
+    [x] = [x for x in li.pecas(e, p.criterios) if x.ids == (c.id,)]
+    assert (x.funcao, x.perfil, x.chave) == ("Chapa", "Ch 300 × 300 × 9,5", f"{c.id}#1")
+    assert x.peso == pytest.approx(0.3 * 0.3 * 0.0095 * ACO) and x.centro == pytest.approx((2.15, 0.0, 0.65), abs=1e-6)
+
+
+def test_tesoura_e_uma_peca_no_meio_do_vao():
+    from tests.test_macros_metalicas_met20d import VAO, _tesoura
+    from tests.test_macros_metalicas_met20d import _galpao as _galpao_de_macros
+    p, e = _galpao_de_macros()
+    _tesoura(e)
+    f = fb.fabricacao(e, p.criterios)
+    todas = li.pecas(e, p.criterios, f)
+    das_tesouras = [x for x in todas if len(x.perfis) > 5]
+    assert das_tesouras and all(len(set(x.ids)) >= len(x.perfis) for x in das_tesouras)
+    for x in das_tesouras:
+        assert min(abs(x.centro[k] - VAO / 2) for k in (0, 1)) < 1e-3         # simétrica
+    arruelas = sum(n * c.peso for c, n in f.quantas.items() if c.prefixo == fb.ARRUELA)
+    assert sum(x.peso for x in todas) + arruelas == pytest.approx(f.peso)
+
+
+# --- lote e fase --------------------------------------------------------------------------------------------------------
+def _definir(h, e, escolhidas, **campos):
+    todas = li.pecas(e)
+    quais = [x for x in todas if x.chave in {p.chave for p in escolhidas}]
+    h.executar(li.definir(e, quais, todas, **campos))
+    return li.pecas(e)
+
+
+def test_lote_por_trecho_e_por_elemento(galpao):
+    _p, e, h = galpao
+    v1 = _por(li.pecas(e), nome="V1", pavimento="Mezanino")
+    todas = _definir(h, e, v1[:1], lote="  Lote   1 ")
+    ident = v1[0].ids[0]
+    assert la.da(e).lotes == {f"{ident}#1": "Lote 1"}                       # só um dos dois trechos
+    assert sum(x.lote == "Lote 1" for x in todas) == 1
+    _definir(h, e, v1, lote="Lote 1")
+    assert la.da(e).lotes == {ident: "Lote 1"}                              # os dois: o elemento inteiro
+    _definir(h, e, v1[1:], lote="Lote 2", fase="A")
+    assert la.da(e).lotes == {f"{ident}#1": "Lote 1", f"{ident}#2": "Lote 2"} and la.da(e).fases == {f"{ident}#2": "A"}
+    _definir(h, e, v1, lote="")
+    assert la.da(e).lotes == {} and la.da(e).fases == {f"{ident}#2": "A"}   # a fase não muda com o lote
+    for _ in range(4):
+        h.desfazer()
+    assert la.da(e) is None or not la.da(e).lotes
+
+
+def test_trecho_novo_continua_no_lote_da_viga(galpao):
+    _p, e, h = galpao
+    v = e.pavimentos[1].vigas[0]
+    _definir(h, e, _por(li.pecas(e), nome="V1", pavimento="Mezanino"), lote="1")
+    v.pontos = [(0.0, 0.0), (6.0, 0.0), (12.0, 0.0), (18.0, 0.0)]
+    dela = [x for x in li.pecas(e) if x.ids == (v.id,)]
+    assert len(dela) >= 2 and {x.lote for x in dela} == {"1"}
+
+
+def test_lote_nao_muda_marca_nem_peso_e_o_que_saiu_do_modelo_sai_da_lista(galpao):
+    p, e, h = galpao
+    antes = [(x.marca, x.peso) for x in li.pecas(e)]
+    pilares = _por(li.pecas(e), funcao="Pilar")
+    depois = _definir(h, e, pilares, lote="1")
+    assert [(x.marca, x.peso) for x in depois] == antes and not [m for m in validar(p) if m.severidade == "Erro"]
+    fora = e.pilares.pop()
+    _definir(h, e, _por(li.pecas(e), funcao="Viga")[:1], lote="2")
+    assert fora.id not in la.da(e).lotes and len(la.da(e).lotes) == 6
+
+
+def test_recusas_do_lote(galpao):
+    _p, e, _h = galpao
+    todas = li.pecas(e)
+    for escolhidas, campos, texto in (([], {"lote": "1"}, "escolha antes"), (todas[:1], {}, "diga o lote"), (todas[:1], {"lote": "x" * 31}, "passa de 30"),
+                                      (todas[:1], {"lote": " "}, "nada mudou")):
+        with pytest.raises(cm.ComandoRecusado, match=texto):
+            li.definir(e, escolhidas, todas, **campos)
+
+
+def test_grava_le_e_duplica(galpao, tmp_path):
+    p, e, h = galpao
+    v1 = _por(li.pecas(e), nome="V1", pavimento="Mezanino")
+    _definir(h, e, v1[:1], lote="1", fase="A")
+    h.executar(la.salvar_busca(e, _busca(("Lote", "é", "1"), ("Peso (kg)", "a partir de", "100"), nome="Do lote 1")))
+    ap.salvar(p, tmp_path / "a.estructo")
+    lido = ap.abrir(tmp_path / "a.estructo")
+    lido = lido[0] if isinstance(lido, tuple) else lido
+    assert la.da(lido.edificios[0]) == la.da(e)
+    novo = duplicar_edificio(p, e, "Outro")
+    dele = la.da(novo)
+    assert dele.id != la.da(e).id and [x.lote for x in li.pecas(novo) if x.lote] == ["1"]
+    assert set(dele.lotes).isdisjoint(la.da(e).lotes) and dele.buscas == la.da(e).buscas
+
+
+# --- busca --------------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("condicoes, todas, quantas", [
+    ([("Peça", "é", "viga")], True, 8), ([("Peça", "não é", "Viga")], True, 6), ([("Perfil", "contém", "310 x 38,7")], True, 8),
+    ([("Marca", "começa com", "PL")], True, 6), ([("Nome", "não contém", "1")], True, 9), ([("Pavimento", "é", "Mezanino")], True, 4),
+    ([("Peso (kg)", "a partir de", "300")], True, 6), ([("Comprimento (mm)", "até", "6.000")], True, 8), ([("Espessura de chapa (mm)", "é", "25")], True, 6),
+    ([("Nome", "é", "V1"), ("Pavimento", "é", "Cobertura")], True, 2), ([("Nome", "é", "V1"), ("Pavimento", "é", "Cobertura")], False, 12),
+    ([("Lote", "é", "")], True, 14), ([("Lote", "não é", "")], True, 0)])
+def test_busca(galpao, condicoes, todas, quantas):
+    """V1 e V2 têm dois trechos em dois pavimentos. Sem «1» no nome: P2 a P6 e as quatro V2. V1 ou da cobertura: 4 V1, mais 2 V2 e os 6 pilares."""
+    _p, e, _h = galpao
+    assert len(li.buscar(li.pecas(e), _busca(*condicoes, todas=todas))) == quantas
+
+
+@pytest.mark.parametrize("texto, valor", [("1.200", 1200.0), ("1200,5", 1200.5), ("9.5", 9.5), ("0.125", 0.125), ("1.234,5", 1234.5), ("abc", None), ("", None), ("inf", None)])
+def test_numero_como_se_digita(texto, valor):
+    assert la.numero(texto) == valor
+
+
+def test_salvar_trocar_e_apagar_busca(galpao):
+    p, e, h = galpao
+    h.executar(la.salvar_busca(e, _busca(("Peça", "é", "Viga"), nome=" Vigas ")))
+    h.executar(la.salvar_busca(e, _busca(("Peça", "é", "Viga"), ("Pavimento", "é", "Mezanino"), nome="vigas")))
+    [b] = la.da(e).buscas
+    assert b.nome == "vigas" and len(b.condicoes) == 2 and not [m for m in validar(p) if m.severidade == "Erro"]
+    with pytest.raises(cm.ComandoRecusado, match="nome"):
+        la.salvar_busca(e, _busca(("Peça", "é", "Viga"), nome=" "))
+    with pytest.raises(cm.ComandoRecusado, match="número"):
+        la.salvar_busca(e, _busca(("Peso (kg)", "é", "leve"), nome="x"))
+    h.executar(la.apagar_busca(e, "vigas"))
+    assert not la.da(e).buscas
+    h.desfazer()
+    assert la.da(e).buscas
+
+
+def test_comandos_da_ia(galpao):
+    p, e, h = galpao
+    f = {n: cat.CATALOGO[n].funcao for n in ("definir_lote_fase", "salvar_busca_de_aco", "apagar_busca_de_aco", "buscar_pecas_de_aco")}
+    h.executar(f["definir_lote_fase"](e, [q.id for q in e.pilares], lote="1"))
+    h.executar(f["salvar_busca_de_aco"](e, "Lote 1", [{"campo": "Lote", "valor": "1"}]))
+    r = f["buscar_pecas_de_aco"](p, busca="lote 1")
+    assert r["quantidade"] == 6 and r["centro"][:2] == pytest.approx([6.0, 2.5]) and {x["ids"][0] for x in r["pecas"]} == {q.id for q in e.pilares}
+    assert f["buscar_pecas_de_aco"](p, condicoes=[{"campo": "Peça", "operador": "é", "valor": "Viga"}])["quantidade"] == 8
+    for errado in ([{"operador": "é"}], [{"campo": "Cor", "valor": "azul"}], ["Viga"]):
+        with pytest.raises(cm.ComandoRecusado):
+            f["buscar_pecas_de_aco"](p, condicoes=errado)
+    with pytest.raises(cm.ComandoRecusado):
+        f["buscar_pecas_de_aco"](p, busca="outra")
+    h.executar(f["apagar_busca_de_aco"](e, "Lote 1"))
+
+
+# --- planilha -----------------------------------------------------------------------------------------------------------
+NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+
+
+def _ler(caminho):
+    """{folha: linhas de valores}, direto do arquivo gravado."""
+    with zipfile.ZipFile(caminho) as z:
+        textos = ["".join(t.text or "" for t in si.iter(f"{{{NS['m']}}}t")) for si in ET.fromstring(z.read("xl/sharedStrings.xml"))]
+        nomes = [s.get("name") for s in ET.fromstring(z.read("xl/workbook.xml")).find("m:sheets", NS)]
+        saida = {}
+        for k, nome in enumerate(nomes, 1):
+            saida[nome] = [[None if (v := c.find("m:v", NS)) is None else textos[int(v.text)] if c.get("t") == "s" else float(v.text) for c in linha]
+                           for linha in ET.fromstring(z.read(f"xl/worksheets/sheet{k}.xml")).find("m:sheetData", NS)]
+    return saida
+
+
+def test_planilha_da_obra_inteira(galpao, tmp_path):
+    p, e, h = galpao
+    todas = _definir(h, e, _por(li.pecas(e), funcao="Pilar"), lote="1")
+    f = fb.fabricacao(e, p.criterios)
+    folhas = _ler(pl.gravar(e, f, todas, tmp_path / "lista", "Obra"))
+    assert list(folhas) == ["Resumo", "Peças", "Corte dos perfis", "Resumo dos perfis", "Chapas", "Parafusos"]
+    resumo = {x[0]: x for x in folhas["Resumo"] if x}
+    assert resumo["1"][2] == 6 and resumo["Sem lote"][2] == 8 and resumo["Total"][3] == pytest.approx(f.peso)
+    corte = [x for x in folhas["Corte dos perfis"] if len(x) > 3 and x[1] == "HP 250 × 62,0"]
+    assert [(x[2], x[3]) for x in corte] == [(6925.0, 6.0)] and corte[0][5] == pytest.approx(6 * 6.925 * 62.0)
+    metros = {x[1]: x for x in folhas["Resumo dos perfis"] if len(x) > 3}
+    assert metros["HP 250 × 62,0"][3] == pytest.approx(6 * 6.925) and metros["HP 250 × 62,0"][4] == pytest.approx(62.0)
+    assert folhas["Chapas"][-1][1] == sum(f.quantas.values())
+    assert folhas["Parafusos"][-1][4] == sum(n for n in f.parafusos.values() if n > 0)
+
+
+def test_planilha_de_parte_das_pecas(galpao, tmp_path):
+    p, e, _h = galpao
+    pilares = _por(li.pecas(e, p.criterios), funcao="Pilar")
+    folhas = _ler(pl.gravar(e, fb.fabricacao(e, p.criterios), pilares, tmp_path / "a.xlsx", "Obra", "Pilares"))
+    assert "Parafusos" not in folhas and folhas["Resumo"][1][0].endswith("Pilares")
+    assert folhas["Resumo"][-1][3] == pytest.approx(sum(x.peso for x in pilares))
+    assert folhas["Chapas"][-1][1] == 6                                     # as seis bases, sem as arruelas
+
+
+def test_texto_que_parece_formula_fica_texto(galpao, tmp_path):
+    p, e, h = galpao
+    todas = _definir(h, e, li.pecas(e)[:1], lote="=1+1")
+    folhas = _ler(pl.gravar(e, fb.fabricacao(e, p.criterios), todas, tmp_path / "a.xlsx"))
+    assert any(x and x[0] == "=1+1" for x in folhas["Resumo"])
+
+
+# --- as peças lidas do arquivo de fabricação ----------------------------------------------------------------------------
+def test_pecas_do_ifc(tmp_path):
+    import ifc_metalico_sintetico as si
+
+    from estructo.bim import leitura_aco_ifc
+    si.gravar(str(tmp_path / "a.ifc"))
+    e, _avisos = leitura_aco_ifc.edificio(str(tmp_path / "a.ifc"), "P", nivel=100.0)
+    f = fb.fabricacao(e, ())
+    todas = li.pecas(e, (), f)
+    arruelas = sum(n * c.peso for c, n in f.quantas.items() if c.prefixo == fb.ARRUELA)
+    assert sum(x.peso for x in todas) + arruelas == pytest.approx(f.peso)
+    com_lugar = [x for x in todas if x.chave]
+    assert com_lugar and len({x.chave for x in com_lugar}) == len(com_lugar)
+    for x in com_lugar:                                                     # o centro cai dentro da peça
+        if x.ids and x.funcao == "Pilar":
+            q = next(q for q in e.pilares if q.id == x.ids[0])
+            assert math.hypot(x.centro[0] - q.x, x.centro[1] - q.y) < 0.2
+
+
+# --- a janela -----------------------------------------------------------------------------------------------------------
+@pytest.fixture
+def janela(galpao, qtbot):
+    from estructo_ui.janelas.listas_aco import JanelaListasDoAco
+    p, e, h = galpao
+    j = JanelaListasDoAco(p, e, lambda d: (h.executar(d), True)[1], selecao=[e.pilares[0].id])
+    qtbot.addWidget(j)
+    j.show()
+    return j
+
+
+def _condicao(j, campo, operador, valor):
+    return j.adicionar(la.CondicaoDeBusca(campo, operador, valor)), j._mudou_a_busca()
+
+
+def test_janela_abre_com_a_selecao_do_modelo(janela, galpao):
+    [x] = janela.escolhidas()
+    assert x.nome == "P1" and "462,8 kg" in janela.pesagem.text() and "3,286" in janela.pesagem.text()
+
+
+def test_janela_busca_salva_e_define_o_lote(janela, galpao):
+    _p, e, h = galpao
+    ouvidas = []
+    janela.pecasEscolhidas.connect(ouvidas.append)
+    _condicao(janela, "Peça", "é", "Viga")
+    assert janela.modelo.rowCount() == 8 and janela.contagem.text() == "8 de 14 peças" and not janela.escolhidas()
+    janela.pedir_nome = lambda _n: "Vigas"
+    assert janela.salvar() and janela.salvas.currentText() == "Vigas"
+    janela.tabela.selectAll()
+    assert set(ouvidas[-1]) == {v.id for pav in e.pavimentos for v in pav.vigas}
+    janela.campos["lote"][0].setEditText("Lote 1")
+    assert janela.definir("lote") and len(janela.escolhidas()) == 8 and {x.lote for x in janela.modelo.pecas} == {"Lote 1"}
+    assert janela.campos["lote"][0].findText("Lote 1") >= 0
+    janela.abrir_busca("")
+    assert janela.modelo.rowCount() == 14 and not janela.condicoes
+    janela.abrir_busca("Vigas")
+    assert janela.modelo.rowCount() == 8 and len(janela.escolhidas()) == 8
+    assert janela.apagar() and not la.da(e).buscas and janela.modelo.rowCount() == 14
+
+
+def test_janela_avisa_a_busca_incompleta_e_ordena(janela):
+    _condicao(janela, "Peso (kg)", "a partir de", "x")
+    assert janela.modelo.rowCount() == 14 and "número" in janela.aviso.text() and not janela.botao_salvar.isEnabled()
+    janela.condicoes[0].valor.setEditText("300")
+    assert janela.modelo.rowCount() == 6 and not janela.aviso.text()
+    janela.tirar(janela.condicoes[0])
+    from PySide6.QtCore import Qt
+    janela.tabela.horizontalHeader().setSortIndicator(5, Qt.SortOrder.DescendingOrder)
+    pesos = [x.peso for x in janela.modelo.pecas]
+    assert pesos == sorted(pesos, reverse=True) and [x.nome for x in janela.escolhidas()] == ["P1"]
+
+
+def test_janela_grava_e_avisa_o_arquivo_aberto(janela, tmp_path, monkeypatch):
+    janela.pedir_caminho = lambda nome: str(tmp_path / nome)
+    destino = janela.gravar("Obra inteira")
+    assert destino.name == "Lista de material - Galpão.xlsx" and destino.exists() and destino.name in janela.aviso.text()
+    assert janela.gravar("Peças escolhidas").name == "Lista de material - Galpão - Peças escolhidas.xlsx"
+    janela.pedir_caminho = lambda _n: str(tmp_path / "nao existe" / "a.xlsx")
+    assert janela.gravar("Obra inteira") is None and "Não foi possível gravar" in janela.aviso.text()
+
+
+def test_janela_relê_o_modelo_mudado(janela, galpao):
+    _p, e, h = galpao
+    marca = [0]
+    janela.acompanhar(lambda: marca[0])
+    h.executar(cm.alterar(e, e.pavimentos[1].vigas[0].id, perfil="W 310 × 52,0"))
+    marca[0] += 1
+    janela.recarregar()
+    assert sum(x.perfil == "W 310 × 52,0" for x in janela.modelo.pecas) == 2
+
+
+def test_centro_de_gravidade_no_3d(galpao, qtbot):
+    from estructo_ui.vista_trabalho.janela import JanelaVistaTrabalho
+    p, e, h = galpao
+
+    def executar(d):
+        h.executar(d)
+        return True
+    v = JanelaVistaTrabalho(p, e, executar)
+    qtbot.addWidget(v)
+    v.show()
+    j = v.abrir_listas_do_aco()
+    j.escolher([e.pilares[0].id])
+    j.botao_3d.click()
+    assert v.em_3d and v.selecao == {e.pilares[0].id} and v.quadro_3d.centro_de_gravidade == pytest.approx((0.0, 0.0, 3.2863), abs=1e-3)
+    v.grab()
+    v.definir_selecao([e.pilares[1].id])                                    # outra seleção: o centro era da antiga
+    assert v.quadro_3d.centro_de_gravidade is None
+    j.botao_3d.click()
+    v.recarregar()                                                          # o modelo mudou
+    assert v.quadro_3d.centro_de_gravidade is None
+    j.close()
+
+
+def test_template_nao_leva_os_lotes_da_obra(galpao):
+    from estructo.modelo import template_edificio as te
+    p, e, h = galpao
+    _definir(h, e, li.pecas(e)[:1], lote="1")
+    assert not te.do_projeto(p, e).edificio.organizacao_metalica and la.da(e).lotes

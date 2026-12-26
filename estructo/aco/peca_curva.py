@@ -7,7 +7,6 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from estructo.modelo import barras_metalicas as bm
 
 PEDACOS, MAIS_PEDACOS = 16, 64    # nos desenhos
 DESVIO = 1.0                      # mm: do trecho reto ao arco

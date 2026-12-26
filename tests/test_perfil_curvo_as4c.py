@@ -6,8 +6,9 @@ import math
 
 import pytest
 
+from estructo.aco import conferencia_modelo as cf
 from estructo.cargas import somatorios as som
-from estructo.modelo import arcos
+from estructo.modelo import Edificio, arcos
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import curvar_perfis as cp
@@ -184,3 +185,34 @@ def test_comando_curvar():
     assert "Endireitar" in d.descricao
     hist.desfazer()
     assert not e.barras_metalicas[0].flecha
+
+
+# --- a conferência do modelo (AS.1) ---------------------------------------------------------------------------------------
+@pytest.mark.parametrize("outra, iguais", [({}, False), ({"flecha": 1.0, "curva_para": bm.ABAIXO}, False), ({"flecha": 1.0}, True),
+                                           ({"flecha": 1.0, "volta": True}, True)])
+def test_conferencia_o_arco_e_a_corda_dele_nao_sao_a_mesma_peca(outra, iguais):
+    """O tirante liga as pontas do arco: mesmas pontas e mesmo perfil, outro lugar. Lançado de trás para a frente, o arco é o mesmo."""
+    e, outra = Edificio("Aço"), dict(outra)
+    a, c = (0.0, 0.0, 6.0), (6.0, 0.0, 6.0)
+    pontas = (c, a) if outra.pop("volta", False) else (a, c)
+    e.barras_metalicas += [_b(a, c, flecha=1.0), _b(*pontas, **outra)]
+    casos = cf.conferir(e)
+    assert [c.tipo for c in casos if c.tipo in (cf.REPETIDA, cf.CHOQUE)] == ([cf.REPETIDA] if iguais else [])
+    [encontro] = [c for c in casos if c.tipo == cf.SEM_LIGACAO]
+    assert encontro.lugares == 2                                # só nas duas pontas, e não em cada trecho reto do arco
+
+
+def test_conferencia_a_barra_que_cruza_o_meio_do_arco_se_choca():
+    e = Edificio("Aço")
+    e.barras_metalicas += [_b((0.0, 0.0, 6.0), (6.0, 0.0, 6.0), flecha=1.0), _b((3.0, -2.0, 7.0), (3.0, 2.0, 7.0))]
+    [caso] = cf.conferir(e)
+    assert caso.tipo == cf.CHOQUE and caso.ponto == pytest.approx((3.0, 0.0, 7.0), abs=0.02)
+
+
+def test_conferencia_o_tubo_curvo_e_oco():
+    """Pappus: V = A · R · 2θ, com R = 5 m, θ = asen(3/5) e A = π (114,3 − 6,3) · 6,3 = 2137,5 mm²."""
+    e = Edificio("Aço")
+    e.barras_metalicas.append(_b((0.0, 0.0, 6.0), (6.0, 0.0, 6.0), flecha=1.0, perfil="TC 114,30 × 6,30"))
+    [corpo] = cf._Conferencia(e).corpos  # noqa: SLF001
+    assert corpo.volume == pytest.approx(math.pi * 0.108 * 0.0063 * 10 * math.asin(0.6), rel=0.01)
+    assert corpo.espessura == pytest.approx(6.3, rel=0.03)       # 2·V/A da parede, e não a do tubo cheio

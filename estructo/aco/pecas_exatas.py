@@ -6,8 +6,9 @@ O peso é o do material: massa do catálogo vezes o comprimento no perfil, área
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
-from dataclasses import InitVar, dataclass, field
+from dataclasses import InitVar, dataclass, field, replace
 from fractions import Fraction
 from functools import cached_property
 from itertools import pairwise
@@ -488,10 +489,106 @@ def _letra(k: int) -> str:
     return (_letra((k - 1) // 26) if k > 26 else "") + chr(65 + (k - 1) % 26)
 
 
-def separar_marcas(d: pd.DetalhamentoMetalico) -> tuple[int, list[str]]:
+MESMO_LUGAR = 100.0              # mm: a peça que mudou de uma revisão do arquivo para outra continua a esta distância
+
+
+def _meios(p: pd.PecaDetalhada, partes) -> list[np.ndarray]:
+    """O centro da caixa destas partes em cada lugar da peça."""
+    pontos = np.array([q for x in partes for f in x.faces for q in f], float).reshape(-1, 3)
+    if not len(pontos):
+        return []
+    c = (pontos.min(0) + pontos.max(0)) / 2
+    return [np.column_stack([x.es, x.eu, x.ev]) @ c + np.array(x.origem, float) for x in p.lugares]
+
+
+def _herdar(novas: list[tuple], velhas: list[tuple], iguais) -> dict[int, str]:
+    """{posição em `novas`: a marca que ela já tinha}. Cada item é (forma, [centros], marca). Primeiro a de mesma forma no mesmo lugar, depois a de
+    mesma forma em outro e, das marcas que sobram, a da peça que estava ali (D-3490: a peça revista fica com a marca)."""
+    from scipy.spatial import cKDTree
+    juntas = []                                          # [(−quantos lugares em comum, nova, velha)]
+    com_lugar = [i for i, v in enumerate(velhas) if v[1]]
+    if com_lugar:
+        dono = [i for i in com_lugar for _ in velhas[i][1]]
+        arvore = cKDTree(np.array([c for i in com_lugar for c in velhas[i][1]]))
+        for k, (_forma, onde, _m) in enumerate(novas):
+            perto = Counter(i for c in onde for i in {dono[q] for q in arvore.query_ball_point(c, MESMO_LUGAR)})
+            juntas += [(-n, k, i) for i, n in perto.items()]
+    juntas.sort()
+    saida: dict[int, str] = {}
+    dadas: set[str] = set()
+
+    def dar(k: int, i: int, servem) -> None:
+        if k not in saida and velhas[i][2] not in dadas and servem(velhas[i][0], novas[k][0]):
+            saida[k] = velhas[i][2]
+            dadas.add(velhas[i][2])
+    for _n, k, i in juntas:
+        dar(k, i, iguais)
+    for k in range(len(novas)):
+        for i in range(len(velhas)):
+            dar(k, i, iguais)
+    for _n, k, i in juntas:
+        dar(k, i, lambda _a, _b: True)
+    return saida
+
+
+class _DeAntes:
+    """As marcas da revisão anterior do arquivo, para a leitura nova (AS.2d, D-3970)."""
+
+    def __init__(self, antes: pd.DetalhamentoMetalico | None, do_arquivo: set[str]) -> None:
+        self.pecas = [p for p in antes.pecas if p.marca and p.partes] if antes is not None else []
+        self.do_arquivo = do_arquivo                     # as que o arquivo novo traz escritas não se dão a peça sem marca
+        self.usadas = {p.marca for p in self.pecas} | {x.marca for p in self.pecas for x in p.partes if x.marca} | set(antes.aposentadas if antes is not None else ())
+
+    def _das_partes(self, tipo: str, forma, chave) -> list[tuple]:
+        por: dict = {}
+        for p in self.pecas:
+            for x in p.partes:
+                if x.tipo == tipo and x.faces and x.marca and x.marca not in self.do_arquivo:
+                    f = forma(x)
+                    por.setdefault((x.marca, chave(f)), (f, [], x.marca))[1].extend(_meios(p, [x]))
+        return list(por.values())
+
+    def partes(self, d: pd.DetalhamentoMetalico, unicas: _Unicas) -> tuple[dict, dict]:
+        """({id da chapa única: marca}, {chave do perfil: marca}) das partes sem marca no arquivo novo."""
+        if not self.pecas:
+            return {}, {}
+        chapas, perfis = {}, {}
+        for p in d.pecas:
+            for x in p.partes:
+                if x.marca or not x.faces or x.tipo not in (pd.CHAPA, pd.PERFIL):
+                    continue
+                f = unicas(chapa(x)) if x.tipo == pd.CHAPA else perfil(x)
+                (chapas if x.tipo == pd.CHAPA else perfis).setdefault(id(f) if x.tipo == pd.CHAPA else _do_perfil(f), (f, [], ""))[1].extend(_meios(p, [x]))
+        saida = []
+        for novas, tipo, forma, chave, iguais in ((chapas, pd.CHAPA, chapa, lambda c: (c.aco, round(c.largura), round(c.altura), c.t, len(c.furos)), _mesma_chapa),
+                                                  (perfis, pd.PERFIL, perfil, _do_perfil, lambda a, b: _do_perfil(a) == _do_perfil(b))):
+            achadas = _herdar(list(novas.values()), self._das_partes(tipo, forma, chave), iguais) if novas else {}
+            saida.append({k: achadas[i] for i, k in enumerate(novas) if i in achadas})
+        return saida[0], saida[1]
+
+    def conjuntos(self, novos: list[tuple], quais) -> dict[int, str]:
+        """{posição em `novos` (geometria, centros, ""): marca} contra as peças de perfil de antes com `quais(marca)`."""
+        unicas = _Unicas()
+        velhas = [(unicas.geometria(_sem_marcas(p)), _meios(p, p.partes), p.marca) for p in self.pecas if p.partes[0].tipo == pd.PERFIL and quais(p.marca)]
+        return _herdar([(unicas.geometria(_sem_marcas(g.peca)), onde, m) for g, onde, m in novos], velhas, _a_mesma) if velhas else {}
+
+
+def _do_perfil(q) -> tuple:
+    return q.nome, q.aco, round(q.comprimento)
+
+
+def _sem_marcas(p: pd.PecaDetalhada) -> pd.PecaDetalhada:
+    """A peça sem as marcas das partes, que podem mudar de uma revisão para a outra sem ela mudar."""
+    return replace(p, partes=[replace(x, marca="") for x in p.partes])
+
+
+def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> tuple[int, list[str]]:
     """Dá marca ao que o arquivo trouxe sem ela e distingue as peças diferentes de mesma marca («VG1», «VG1-A»). Devolve (quantas peças
-    ganharam marca, marcas repetidas)."""
-    usadas = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
+    ganharam marca, marcas repetidas). Com `antes`, a peça que já tinha marca do programa fica com ela. `reservadas`: as de «Numerar peças», que são de
+    outras peças do edifício."""
+    do_arquivo = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
+    velhas = _DeAntes(antes, do_arquivo)
+    usadas = do_arquivo | velhas.usadas | set(reservadas)
     sem = 0
 
     def nova(prefixo: str) -> str:
@@ -502,38 +599,60 @@ def separar_marcas(d: pd.DetalhamentoMetalico) -> tuple[int, list[str]]:
         return f"{prefixo}{n}"
     sem_marca, perfis = _Unicas(), {}
     dadas: dict[int, str] = {}
+    das_chapas, dos_perfis = velhas.partes(d, sem_marca)
+    orfas = [p for p in d.pecas if not p.marca and p.partes and p.partes[0].tipo == pd.PERFIL] if velhas.pecas else []
+    unicas = _Unicas()
+    das_pecas = {}
+    for elemento in {p.elemento for p in orfas}:                 # o pilar não herda a marca de uma viga
+        destas = [p for p in orfas if p.elemento == elemento]
+        delas = {p.marca for p in velhas.pecas if p.elemento == elemento} - do_arquivo
+        das_pecas |= {id(destas[k]): m for k, m in velhas.conjuntos([(Geometria(p), _meios(p, p.partes), "") for p in destas], delas.__contains__).items()}
     for p in d.pecas:
         for x in p.partes:
             if x.marca or not x.faces or x.tipo not in (pd.CHAPA, pd.PERFIL):
                 continue
             if x.tipo == pd.CHAPA:
                 c = sem_marca(chapa(x))
-                x.marca = dadas[id(c)] = dadas.get(id(c)) or nova("CH")
+                x.marca = dadas[id(c)] = dadas.get(id(c)) or das_chapas.get(id(c)) or nova("CH")
             else:
-                q = perfil(x)
-                chave = (q.nome, q.aco, round(q.comprimento))
-                x.marca = perfis[chave] = perfis.get(chave) or nova("PF")
+                chave = _do_perfil(perfil(x))
+                x.marca = perfis[chave] = perfis.get(chave) or dos_perfis.get(chave) or nova("PF")
         if not p.marca and p.partes and p.partes[0].tipo in (pd.PERFIL, pd.CHAPA):
-            p.marca = nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(p.elemento, "PC")) if p.partes[0].tipo == pd.PERFIL else p.partes[0].marca
+            p.marca = (das_pecas.get(id(p)) or nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(p.elemento, "PC"))) \
+                if p.partes[0].tipo == pd.PERFIL else p.partes[0].marca
             sem += len(p.lugares)
-    unicas, vistas, repetidas = _Unicas(), {}, []
+    grupos: dict[str, list] = {}                                 # {marca do arquivo: [(geometria, [peças])]}
     for p in d.pecas:
         if not p.partes or p.partes[0].tipo != pd.PERFIL:
             continue
         g = unicas.geometria(p)
-        for marca, h in vistas.setdefault(p.marca, []):
-            if _a_mesma(h, g):
-                p.marca = marca
-                break
+        igual = next((x for x in grupos.setdefault(p.marca, []) if _a_mesma(x[0], g)), None)
+        if igual is not None:
+            igual[1].append(p)
         else:
-            original, k = p.marca, len(vistas[p.marca])
-            if k:
+            grupos[p.marca].append((g, [p]))
+    repetidas = []
+    for original, formas in grupos.items():
+        com_letra = re.compile(re.escape(original) + r"(-[A-Z]+)?").fullmatch
+        minhas = {}
+        if velhas.pecas and (len(formas) > 1 or any(com_letra(p.marca) and p.marca != original for p in velhas.pecas)):
+            minhas = velhas.conjuntos([(g, [m for p in ps for m in _meios(p, p.partes)], "") for g, ps in formas],
+                                      lambda m, com_letra=com_letra: bool(com_letra(m)) and (m == original or m not in do_arquivo))
+        for k, (_g, ps) in enumerate(formas):
+            marca = minhas.get(k)
+            if marca is None and original not in minhas.values() and k == next(i for i in range(len(formas)) if i not in minhas):
+                marca = original
+            if marca is None:
+                letra = max(k, 1)
+                while f"{original}-{_letra(letra)}" in usadas:
+                    letra += 1
+                marca = f"{original}-{_letra(letra)}"
                 repetidas.append(original)
-                while f"{original}-{_letra(k)}" in usadas:
-                    k += 1
-                p.marca = f"{original}-{_letra(k)}"
-                usadas.add(p.marca)
-            vistas[original].append((p.marca, g))
+            usadas.add(marca)
+            for p in ps:
+                p.marca = marca
+    agora = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
+    d.aposentadas = sorted(velhas.usadas - agora)
     return sem, list(dict.fromkeys(repetidas))
 
 

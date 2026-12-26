@@ -97,8 +97,9 @@ class JanelaCalculadoraViga(QDialog):
 
         for w in (self.secao_t, self.com_fissuracao):
             w.toggled.connect(self._habilitar)
+        self.modelo.currentIndexChanged.connect(self._habilitar)            # o θ só vale no modelo II
         for c in (self.fck, self.aco, self.aco_estribo, self.phi, self.phi_c, self.phi_t, self.phi_pele, self.brita,
-                  self.agregado, self.caa, self.modelo, self.ramos):
+                  self.agregado, self.caa, self.ramos):
             c.currentIndexChanged.connect(lambda *_: self._entrada_mudou())
 
         # P.12d4: padrão visual das ferramentas isoladas (seções recolhíveis, indicadores, memória e estado)
@@ -208,7 +209,7 @@ class JanelaCalculadoraViga(QDialog):
         self.recalcular()
 
     # --- dados e cálculo -------------------------------------------------------------------------------------------
-    def _habilitar(self) -> None:
+    def _habilitar(self, *_args) -> None:
         for w in (self.bf, self.hf):
             w.setEnabled(self.secao_t.isChecked())
         self.m_freq.setEnabled(self.com_fissuracao.isChecked())
@@ -351,7 +352,7 @@ class JanelaCalculadoraViga(QDialog):
                 f"<p>As,calc = {_n(f.as_calc)} cm², As,mín = {_n(f.as_min)} cm² → <b>{r.arranjo.texto()}</b> "
                 f"({_n(r.arranjo.area)} cm², {r.arranjo.camadas} camada(s)){dupla}<br>"
                 f"d real = {_n(v.d)} cm; x/d = {_n(v.x / v.d, 3)} (domínio {v.dominio}); "
-                f"MRd = {_n(v.mrd / 100 / km)} {um} ≥ |Md| = {_n(abs(r.dados.md) / km)} {um}</p>")
+                f"MRd = {_n(v.mrd / 100 / km)} {um} {'≥' if v.md <= v.mrd * (1 + 1e-9) else '<'} |Md| = {_n(abs(r.dados.md) / km)} {um}</p>")
             if r.pele is not None:
                 partes.append(f"<p>Pele (17.3.5.2.3): {r.pele.texto()} ({_n(r.pele.area_face)} cm² por face)</p>")
         c = r.cortante
@@ -366,7 +367,7 @@ class JanelaCalculadoraViga(QDialog):
         partes.append(f"<br><b>Estribos: {r.estribos.texto()}</b> (s,máx = {_n(r.estribos.s_max, 1)} cm)</p>")
         if r.fissuracao is not None:
             fi = r.fissuracao
-            texto = (f"wk = {_n(fi.wk, 3)} mm ≤ {_n(fi.wk_lim, 1)} mm" if fi.fissurada
+            texto = (f"wk = {_n(fi.wk, 3)} mm {'≤' if fi.ok else '>'} {_n(fi.wk_lim, 1)} mm" if fi.fissurada
                      else "M frequente < Mr: seção não fissurada")
             partes.append(f"<h4>Abertura de fissuras (17.3.3)</h4><p>Mr = {_n(fi.mr / 100 / km)} {um}; "
                           f"σs = {_n(fi.sigma_s * 10, 1)} MPa; {texto}</p>")

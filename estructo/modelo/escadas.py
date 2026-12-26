@@ -186,6 +186,12 @@ def area_inclinada(e) -> float:
     return area_projetada(e) * um_sobre_cos(e)
 
 
+def degraus_na_area_inclinada(e) -> float:
+    """D-3872: m³ de degraus do lance liso por m² na inclinação dele: o volume menos a laje h na área inclinada. Sem piso de ajuste, e / 2 × cos α."""
+    area = area_inclinada(e)
+    return volume(e) / area - float(e.espessura)
+
+
 def volume(e) -> float:
     """m³ por tipo (K.9b5, D-116; as pontas ficam fora, como na D-115):
     - lisa: (h / cos α + e / 2) × L × b (D-115);

@@ -70,6 +70,8 @@ def serve(d: DetalheGuardado, lugar: Encontro) -> bool:
         return False
     if (d.entrada or any(d.parametros.get(k) is not None for k in PELO_NIVEL)) and abs(d.desnivel - lugar.desnivel) > MESMO_NIVEL:
         return False
+    if d.tipo == lgm.MONTADA:                                # qual recebe a chapa quem diz é o modelo
+        return sorted(d.perfis) == sorted(lugar.perfis)
     if d.no or len(d.perfis) < 2:                            # a emenda não tem primeira nem segunda viga
         ordens = (d.perfis, d.perfis[::-1]) if d.no in DE_IGUAIS else (d.perfis,)
         return any(all(a in (QUALQUER, b) for a, b in zip(o, lugar.perfis)) for o in ordens)
@@ -176,9 +178,9 @@ def titulo_do_tipo(d: DetalheGuardado) -> str:
 def texto_dos_perfis(d: DetalheGuardado) -> str:
     """«W 310 × 38,7 em HP 250 × 62,0»."""
     nomes = [p or "qualquer perfil" for p in d.perfis]
-    if d.tipo == lgm.NO and len(nomes) > 2:
+    if d.tipo in (lgm.NO, lgm.MONTADA) and len(nomes) > 2:
         return f"{', '.join(nomes[1:-1])} e {nomes[-1]} em {nomes[0]}"
-    if d.tipo == lgm.NO:
+    if d.tipo in (lgm.NO, lgm.MONTADA):
         nomes = nomes[::-1]
     if d.no in DE_IGUAIS:
         return " com ".join(dict.fromkeys(nomes))

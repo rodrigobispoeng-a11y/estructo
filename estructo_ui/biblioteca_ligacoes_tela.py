@@ -85,6 +85,11 @@ class ControleBiblioteca(QObject):
         from estructo.aplicacoes import ligacoes_da_biblioteca as lb
         return self._guardar(lambda e, obra: lb.da_ligacao(e, x, obra), pai)
 
+    def guardar_montada(self, ids, pai=None) -> bool:
+        """AS.3b: `ids`: chapas ou parafusos da ligação montada à mão."""
+        from estructo.aplicacoes import ligacoes_da_biblioteca as lb
+        return self._guardar(lambda e, obra: lb.da_montada(e, ids, obra), pai)
+
     def _guardar(self, montar, pai) -> bool:
         try:
             d = montar(self.controle.edificio, self.controle.j.projeto.obra.nome)

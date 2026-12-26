@@ -1,0 +1,16 @@
+## 26/12/2026 — AS.3b: ligação montada à mão guardada na biblioteca
+
+Pedido do Eng. Rodrigo de 25/12/2026 (ferramentas do Advance Steel), continuação da AS.3.
+
+- «Guardar ligação», na barra das peças da vista de trabalho: da chapa escolhida saem os parafusos, as chapas presas por eles, as soldas e os perfis, e o conjunto
+  vai para a biblioteca do escritório como um detalhe «Montada à mão» (D-3543).
+- «Montada à mão», na barra das ligações: escolhidos os perfis, o detalhe guardado para eles entra sozinho em todos os nós em que cabe, nos dois lados do pilar e
+  em todos os pisos, girado ou espelhado se preciso. A ponta do perfil é cortada ou esticada como no modelo (D-3542).
+- Depois de criada é uma ligação como as outras: se refaz quando a peça muda, copia-se com vínculo, desfaz-se e vai no arquivo do projeto. Não tem cálculo próprio
+  (D-3544).
+- Peças que ainda não entram: D-3545.
+
+Testes: `tests/test_ligacao_montada_as3b.py`, com posições calculadas à mão e com a comparação entre o detalhe guardado como peças soltas e a macro da MET.28 feita
+direto no nó de destino. Capturas: `tools/bench/capturar_as3b.py`.
+
+Pendências: AS.3c, o detalhe diferente de cada lado do pilar na biblioteca; botão da biblioteca na ribbon da metálica quando ela estiver na main.

@@ -21,9 +21,10 @@ BASE, TOPO, SIMPLES = "Placa de base", "Chapa de topo", "Chapa simples na alma"
 TALAS, EMENDA_TOPO = "Emenda com talas", "Emenda com chapa de topo"
 NO, ENRIJECEDORES, VIGA_SOLDADA = "Chapa de nó", "Enrijecedores", "Viga soldada"
 JOELHO, CUMEEIRA = "Joelho de pórtico", "Cumeeira"            # AS.4h
-TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES)
+MONTADA = "Montada à mão"                                    # AS.3b: chapas, parafusos e soldas soltos guardados como modelo
+TIPOS = (BASE, TOPO, VIGA_SOLDADA, SIMPLES, JOELHO, CUMEEIRA, TALAS, EMENDA_TOPO, NO, ENRIJECEDORES, MONTADA)
 PREFIXOS = {BASE: "PB", TOPO: "CT", SIMPLES: "CA", TALAS: "ET", EMENDA_TOPO: "EC", NO: "CN", ENRIJECEDORES: "EN", VIGA_SOLDADA: "SV",
-            JOELHO: "JO", CUMEEIRA: "CM"}
+            JOELHO: "JO", CUMEEIRA: "CM", MONTADA: "LM"}
 DE_PONTA = (TOPO, SIMPLES, VIGA_SOLDADA)                    # a ponta de uma viga ou barra num apoio
 DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
@@ -38,6 +39,7 @@ EM_PE, DEITADA, NO_CANTO, NA_BISSETRIZ = "Em pé, na mesa do pilar", "Deitada, n
 A_PRUMO = "Em pé"
 SEM_MISULA, MISULA_EMBAIXO, MISULA_EM_CIMA, MISULA_DOIS = "Sem mísula", "Embaixo da viga", "Em cima da viga", "Embaixo e em cima"
 PONTA_RETA, PONTA_INCLINADA, PONTA_CONTINUA = "Reta, acima da viga", "Na inclinação da viga", "Continua para cima"
+NO_INICIO, NO_FIM = "No início da peça", "No fim da peça"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
 CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
 DO_CATALOGO = "Do catálogo"
@@ -245,11 +247,15 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("chanfro", "Chanfro junto da alma", 20.0, 0.0, 200.0), _ACO,
         Parametro("quantidade", "Quantidade", 1, minimo=1, maximo=50, grupo="Repetir"),
         _mm("passo", "Espaçamento", 500.0, 20.0, 20000.0, grupo="Repetir"), *_solda(ps.CONTORNO)),
+    MONTADA: (                                               # AS.3b: o resto está no modelo, que não se digita
+        Parametro("ponta", "Ponta", AUTOMATICO, opcoes=(AUTOMATICO, NO_INICIO, NO_FIM), grupo="Lugar na peça"),
+        _mm("posicao", "Do início da peça", None, 0.0, 200000.0, grupo="Lugar na peça", ajuda="Vazio: no meio.")),
 }
+MODELO = "modelo"                                            # em `parametros` da montada à mão; ver `geometria.ligacao_montada`
 
 
 def padroes(tipo: str) -> dict:
-    return {p.chave: p.padrao for p in PARAMETROS[tipo]}
+    return {**{p.chave: p.padrao for p in PARAMETROS[tipo]}, **({MODELO: {}} if tipo == MONTADA else {})}
 
 
 def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:
@@ -257,6 +263,8 @@ def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:
 
 
 def valendo(tipo: str, valores: dict) -> set[str]:
+    if tipo == MONTADA:                                      # só na de uma peça há o que dizer do lugar
+        return {{"ponta": "ponta", "meio": "posicao"}.get((valores.get(MODELO) or {}).get("lugar"), "")} - {""}
     return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se)}
 
 
@@ -283,6 +291,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
     if tipo not in PARAMETROS:
         raise LigacaoInvalida(f"ligação desconhecida: {tipo}")
     v = {**padroes(tipo), **{k: x for k, x in parametros.items() if k in padroes(tipo)}}
+    if tipo == MONTADA and not isinstance(v[MODELO], dict):
+        raise LigacaoInvalida("o modelo guardado não se lê")
     valem = valendo(tipo, v)
     for p in PARAMETROS[tipo]:
         x = v[p.chave]

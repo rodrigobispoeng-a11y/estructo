@@ -9,6 +9,7 @@ from PySide6.QtCore import QSignalBlocker, Signal
 from PySide6.QtWidgets import QComboBox, QGridLayout, QLabel, QPushButton, QSizePolicy, QWidget
 
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo_ui.vista_trabalho import quadro as qd
 
 DO_PAINEL = "Sem biblioteca: valores do painel"
 ESCOLHA = "Escolha um detalhe"
@@ -125,9 +126,14 @@ class UsoDaBiblioteca:
             faixa.hide()
             return
         x = self.ligacao
-        if criando:
+        montada = criando and self.tipo_da_ligacao == lgm.MONTADA
+        if criando and not montada:
             x = next(iter(candidatas(self.edificio, self.tipo_da_ligacao, sorted(self.selecao), self._base)), None)
-        servem = self._servem(b, x) if x is not None else []
+        if montada:                                          # AS.3b
+            from estructo.aplicacoes.ligacoes_da_biblioteca import montadas
+            servem = montadas(self.edificio, b, sorted(self.selecao))
+        else:
+            servem = self._servem(b, x) if x is not None else []
         if self.detalhe_sozinho:
             self._por_no_painel(servem[0] if servem else None)
         elif self.detalhe and (d := b.por_id(self.detalhe)) is not None and d not in servem:       # escolhido pela janela, para outros perfis
@@ -144,6 +150,8 @@ class UsoDaBiblioteca:
         """Várias de uma vez: cada uma com o detalhe dos perfis dela, e as sem detalhe com os valores do usuário."""
         b = self._biblioteca() if self.detalhe_sozinho else None
         self._da_biblioteca = 0
+        if self.tipo_da_ligacao == lgm.MONTADA:              # o modelo do painel é um só, e já é o da biblioteca
+            return novas
         if b is not None and any(d.tipo == self.tipo_da_ligacao for d in b.detalhes):
             from estructo.aplicacoes.ligacoes_da_biblioteca import na_macro
             from estructo.geometria.ligacoes_metalicas import muitas
@@ -161,13 +169,29 @@ class UsoDaBiblioteca:
         return " Todas com o detalhe da biblioteca para os perfis delas." if n == todas else f" {n} com o detalhe da biblioteca, as outras com os valores do painel."
 
     def _guardar_na_biblioteca(self) -> None:
-        x, bib = self.ligacao, self.ligacoes_do_projeto.biblioteca
+        self._guardando(lambda bib: bib.guardar_macro(self.ligacao, self))
+        self._atualizar_ligacao()
+
+    def _guardando(self, guardar) -> bool:
         textos: list[str] = []
         self.ligacoes_do_projeto.avisou.connect(textos.append)
         try:
-            bib.guardar_macro(x, self)
+            return guardar(self.ligacoes_do_projeto.biblioteca)
         finally:
             self.ligacoes_do_projeto.avisou.disconnect(textos.append)
-        if textos:
-            self.avisar(textos[-1])
-        self._atualizar_ligacao()
+            if textos:
+                self.avisar(textos[-1])
+
+    def guardar_montada(self) -> bool:
+        """AS.3b: a ligação das chapas escolhidas, com os parafusos, as soldas e os perfis dela."""
+        from estructo.aplicacoes.ligacoes_da_biblioteca import macro_escolhida
+        if self.ligacoes_do_projeto is None or self.ligacoes_do_projeto.biblioteca.caminho is None:
+            self.avisar("Sem a biblioteca de ligações nesta janela.")
+            return False
+        ids = set(self.selecao)
+        if self.tipo_da_ligacao or not ids.intersection(o.id for o in (*self.edificio.chapas_metalicas, *self.edificio.parafusos_metalicos)):
+            self.usar(qd.SELECIONAR)
+            self.avisar("Escolha uma chapa da ligação e clique em Guardar ligação. O que está preso nela por parafuso vem junto; com Ctrl se somam outras.")
+            return False
+        x = macro_escolhida(self.edificio, ids)
+        return self._guardando(lambda bib: bib.guardar_macro(x, self) if x is not None else bib.guardar_montada(ids, self))

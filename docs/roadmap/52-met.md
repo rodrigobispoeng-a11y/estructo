@@ -146,7 +146,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   D-3470 e D-3471)
 - [x] AS.3 Biblioteca de ligações do escritório: o detalhe guardado com o tipo e os perfis entra sozinho em outras obras, no 3D e nas ligações do projeto
   (lista do Advance Steel, pedido do Eng. Rodrigo de 25/12/2026; D-3540 e D-3541)
-- [ ] AS.3b Guardar como modelo a ligação montada à mão, com chapas, parafusos e soldas soltos
+- [x] AS.3b Guardar como modelo a ligação montada à mão, com chapas, parafusos e soldas soltos, e repeti-la onde os mesmos perfis se encontram do mesmo jeito,
+  também girada ou espelhada (D-3542 a D-3545)
+- [ ] AS.3c Guardar na biblioteca o detalhe diferente de cada lado do pilar (MET.29d)
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
 - [ ] MET.28d Cantoneiras na alma pelas macros; ligação típica dos critérios na viga inclinada e no pilar U

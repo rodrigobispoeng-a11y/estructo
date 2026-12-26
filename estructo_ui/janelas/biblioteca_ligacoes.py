@@ -20,7 +20,10 @@ from estructo_ui.tema.qt import pintar
 COLUNAS = ("Detalhe", "Ligação", "Perfis", "Serve para", "De onde veio")
 PAPEL = Qt.ItemDataRole.UserRole
 VAZIA = ("A biblioteca ainda não tem detalhes. Abra uma ligação no 3D e use «Guardar…», ou escolha uma na lista «Ligações do projeto». "
+         "A montada à mão se guarda com «Guardar ligação», na vista de trabalho. "
          "Nas próximas obras, a ligação criada entre os mesmos perfis já nasce com o detalhe guardado.")
+AJUSTA = "O que não aparece aqui é automático e se ajusta a cada lugar."
+REPETE = "Montada à mão: se repete como está, onde estes perfis se encontram do mesmo jeito, também girada ou espelhada."
 ORDEM = "Quando mais de um detalhe serve para os mesmos perfis, entra sozinho o que está mais acima."
 
 
@@ -28,6 +31,8 @@ def descrever(d: bl.DetalheGuardado) -> list[tuple[str, str, str]]:
     """(grupo, rótulo, valor) do que o detalhe fixa; o automático se ajusta a cada lugar e não aparece."""
     if not d.parametros:
         return []
+    if d.tipo == lgm.MONTADA:
+        return _da_montada(d.parametros.get(lgm.MODELO) or {})
     try:
         v = lgm.conferir(d.tipo, d.parametros)
     except lgm.LigacaoInvalida as erro:
@@ -40,6 +45,18 @@ def descrever(d: bl.DetalheGuardado) -> list[tuple[str, str, str]]:
         texto = ("Sim" if x else "Não") if isinstance(x, bool) else f"{formatar_numero(x, 0 if abs(x - round(x)) < 0.05 else 1)} mm" if p.grandeza else str(x)
         saida.append((p.grupo, p.rotulo, texto))
     return saida
+
+
+def _da_montada(m: dict) -> list[tuple[str, str, str]]:
+    """AS.3b: as peças do modelo, as iguais numa linha só."""
+    from estructo.modelo.pecas_soldadas import ChapaMetalica
+    try:
+        chapas = [f"{ChapaMetalica(contorno=[tuple(p) for p in c['contorno']], espessura=c['espessura']).descricao} mm, {c['aco']}" for c in m["chapas"].values()]
+        parafusos = [t for g in m["parafusos"].values() for t in [f"{g['diametro']} {g['classe']}{'' if g['tipo'] == 'Parafuso' else ', ' + g['tipo'].lower()}"] * len(g["lugares"])]
+        soldas = [f"{s['tipo']}{f' de {formatar_numero(s['perna'], 0)} mm' if s['perna'] else ''}, {s['uniao'].lower()}" for s in m["soldas"].values()]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return [("", "Não serve mais", "o modelo guardado não se lê")]
+    return [(grupo, f"{textos.count(t)} ×", t) for grupo, textos in (("Chapas", chapas), ("Parafusos", parafusos), ("Soldas", soldas)) for t in dict.fromkeys(textos)]
 
 
 class DialogoDetalhe(QDialog):
@@ -60,15 +77,19 @@ class DialogoDetalhe(QDialog):
         linhas = QVBoxLayout()
         for k, perfil in enumerate(detalhe.perfis):
             caixa = QCheckBox(f"Só para {_papel(detalhe, k)} {perfil}" if perfil else f"Qualquer {_papel(detalhe, k)}", checked=bool(perfil))
-            caixa.setEnabled(bool(perfil) and not detalhe.entrada)
+            caixa.setEnabled(bool(perfil) and not detalhe.entrada and detalhe.tipo != lgm.MONTADA)
             caixa.toggled.connect(self._conferir)
             linhas.addWidget(caixa)
             self.so.append(caixa)
         campos.addRow("Perfis", linhas)
         campos.addRow("Observação", self.nota)
         coluna.addLayout(campos)
-        texto = ("O detalhe calculado vale só para estes perfis. " if detalhe.entrada else "Desmarque um perfil para o detalhe servir a qualquer outro. ") + \
-            "Os esforços e o resultado do cálculo não vão para a biblioteca: em cada obra a ligação se confere de novo."
+        if detalhe.tipo == lgm.MONTADA:
+            pecas = "; ".join(f"{n} {t}" for _g, n, t in descrever(detalhe))
+            texto = f"{pecas}. A ligação se repete como está, onde estes perfis se encontram do mesmo jeito, também girada ou espelhada. "
+        else:
+            texto = ("O detalhe calculado vale só para estes perfis. " if detalhe.entrada else "Desmarque um perfil para o detalhe servir a qualquer outro. ")
+        texto += "Os esforços e o resultado do cálculo não vão para a biblioteca: em cada obra a ligação se confere de novo."
         nota = QLabel(texto, wordWrap=True)
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         coluna.addWidget(nota)
@@ -102,6 +123,8 @@ def _papel(d: bl.DetalheGuardado, k: int) -> str:
         return "viga" if d.no == "cumeeira" else "peça"
     if d.no == "joelho":
         return "viga" if k == 0 else "pilar"
+    if d.tipo == lgm.MONTADA:
+        return "perfil"
     if d.tipo == lgm.NO:
         return "apoio" if k == 0 else "barra"
     if d.tipo == lgm.ENRIJECEDORES:
@@ -235,7 +258,7 @@ class JanelaBibliotecaLigacoes(QWidget):
                 linhas += f"<tr><td>{escape(a)}&nbsp;&nbsp;</td><td>{escape(b)}</td></tr>"
                 grupo = g
             self.texto.setText(f"<p><b>{escape(d.nome)}</b></p>" + (f"<p>{escape(d.nota)}</p>" if d.nota else "")
-                               + (f"<table>{linhas}</table><p>O que não aparece aqui é automático e se ajusta a cada lugar.</p>" if linhas else
+                               + (f"<table>{linhas}</table><p>{REPETE if d.tipo == lgm.MONTADA else AJUSTA}</p>" if linhas else
                                   "<p>Este detalhe abre na calculadora, mas o 3D ainda não o repete.</p>"))
         ordem = [x.id for x in self.biblioteca.detalhes]
         k = ordem.index(d.id) if d is not None else -1

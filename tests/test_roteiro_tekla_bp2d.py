@@ -101,7 +101,7 @@ def test_nc_do_t_com_furos_diz_a_face_de_cada_um(roteiro):
     [viga] = e.pavimentos[1].vigas
     [alma, mesa] = [f for f in roteiro.nc_do_estructo(viga.perfil, roteiro.FUROS_DO_T).furos if f.d == 22.0]
     achados = {f.face: (f.x, f.y) for f in (alma, mesa)}
-    assert achados["v"] == pytest.approx((500, 60)) and achados["o"][0] == pytest.approx(1000) and min(achados["o"][1], 150 - achados["o"][1]) == pytest.approx(30)
+    assert achados == {"o": pytest.approx((500, 140)), "v": pytest.approx((1000, 30))}                 # os do arquivo do Tekla, em 26/12/2026
     envio = edificio_para_tekla(e)
     roteiro.furar(envio)
     [peca] = [p for p in envio["pecas"] if p["id"].startswith("PERF-V1")]
@@ -113,7 +113,7 @@ def test_nc_do_t_com_furos_diz_a_face_de_cada_um(roteiro):
     meu = roteiro.nc_do_estructo(viga.perfil, roteiro.FUROS_DO_T)
     volta = nc.ler(nc.escrever(meu))
     assert roteiro.comparar_nc(meu, volta) == []
-    volta.furos = [replace(f, face="o") for f in volta.furos]
+    volta.furos = [replace(f, face="h") for f in volta.furos]
     assert [x[:5] for x in roteiro.comparar_nc(meu, volta)] == ["furos"]
 
 

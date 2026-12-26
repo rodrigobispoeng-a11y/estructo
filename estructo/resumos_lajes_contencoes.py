@@ -23,7 +23,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-TIPO_MACICA, TIPO_TRELICADA, TIPO_NERVURADA, TIPO_ALVEOLAR = "Maciça", "Treliçada", "Nervurada", "Alveolar"
+TIPO_MACICA, TIPO_TRELICADA, TIPO_NERVURADA, TIPO_ALVEOLAR, TIPO_PI = "Maciça", "Treliçada", "Nervurada", "Alveolar", "Painel π"
 
 
 def _razao(num, den) -> float | None:
@@ -91,6 +91,7 @@ class ResumoLaje:
     armaduras: tuple = ()               # ArmaduraLajeRel
     erro: str | None = None
     avisos: tuple = ()
+    pi: object = None                   # PRE.23: `paineis_pi.VerificacaoPi`
     alveolar: object = None             # PRE.8b: `paineis_alveolares.VerificacaoLaje`
 
     def _pior(self, filtro) -> ArmaduraLajeRel | None:
@@ -146,6 +147,8 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
     if getattr(lp, "alveolar", None) is not None:
         return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, TIPO_ALVEOLAR, h=lp.altura_alveolar, erro=lp.erro,
                           avisos=tuple(lp.avisos), alveolar=lp.alveolar)
+    if getattr(lp, "pi", None) is not None:
+        return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, TIPO_PI, h=lp.altura_alveolar, erro=lp.erro, avisos=tuple(lp.avisos), pi=lp.pi)
     if lp.dimensionamento is None or lp.erro:
         return ResumoLaje(lp.laje_id, lp.nome, pavimento_id, tipo, erro=lp.erro or "laje sem dimensionamento",
                           avisos=tuple(lp.avisos), **geo)

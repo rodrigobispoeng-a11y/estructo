@@ -61,6 +61,9 @@ class EsforcoPilar:
     # PRE.10: (comprimento, ℓe,x, ℓe,y), em m, do lance em que a combinação age, quando não é o do modelo (na etapa de montagem um nível
     # ainda sem viga alonga o lance); ℓe nos eixos da seção, como no `LancePilar`
     do_lance: tuple[float, float, float] | None = None
+    # D-3510: N da combinação quase permanente na mesma estação (Nsg da 15.8.4, fluência dos lances com λ > 90);
+    # None = não informado (vale a hipótese da D-229, Nd/1,4)
+    n_qp: float | None = None
 
     def __post_init__(self):
         if self.estacao not in ESTACOES:

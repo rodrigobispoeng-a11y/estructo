@@ -1017,8 +1017,8 @@ def _phi_estribo_da_secao(entrada: VigaEntrada, s: float, v_lado, phi_t_vao: dic
 def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
                        ponto_l12: bool = False) -> dict[str, list[tuple[str, float, float]]]:
     """VI.11s (D-2313): por apoio (nome), os negativos de cada lado: (rótulo, s, Md) no eixo efetivo do lado
-    (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão daquele lado), como o M[-] do RELGER do TQS. Apoio junto a balanço
-    fica de fora (segue o maior entre as faces). Só os lados com Md < 0.
+    (14.6.2.4: a = mín(t/2; 0,3·h) da face, h do vão daquele lado), como o M[-] do RELGER do TQS, também
+    junto a balanço (D-3375). Só os lados com Md < 0.
 
     `ponto_l12` (VI.11c2o, D-2423): o lado fica com o maior negativo entre o eixo efetivo e o ponto a L/12 dele (o 2º
     dos 13 pontos da VGESFS, L entre os eixos efetivos do vão), como o RELGER do TQS no «Diagrama M[-] não usual»
@@ -1041,8 +1041,6 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
         fim = eixo_efetivo(v, v.apoio_dir, "esq.") if v.apoio_dir is not None else v.s1
         for apoio, nome_lado in ((v.apoio_esq, "dir."), (v.apoio_dir, "esq.")):
             if apoio is None:
-                continue
-            if _junto_a_balanco(entrada, apoio) and not entrada.mesas_inf:            # D-3153: na viga invertida, também
                 continue
             sp = ini if nome_lado == "dir." else fim
             # VI.11v (D-2316): eixo efetivo no centro do apoio (t/2 ≤ 0,3·h), onde o pórtico tem o salto do momento do
@@ -1297,7 +1295,7 @@ def _secoes_da_compatibilizacao(entrada: VigaEntrada, secoes: list, por_lado: bo
     novas = [(f"Vão {v.indice}", 0.5 * (v.s0 + v.s1), MD_SIMBOLICO, None, False) for v in _vaos(entrada) if not v.balanco]
     for a in dict.fromkeys(entrada.apoios):
         novas.append((f"Apoio {a.nome}", 0.5 * (a.s0 + a.s1), -MD_SIMBOLICO, a, False))
-        if por_lado and (entrada.mesas_inf or not _junto_a_balanco(entrada, a)):
+        if por_lado:
             novas += [(f"Apoio {a.nome} ({lado})", 0.5 * (a.s0 + a.s1), -MD_SIMBOLICO, a, True)
                       for lado, tem in (("dir.", any(v.apoio_esq is a for v in entrada.vaos)),
                                         ("esq.", any(v.apoio_dir is a for v in entrada.vaos))) if tem]
@@ -1305,8 +1303,8 @@ def _secoes_da_compatibilizacao(entrada: VigaEntrada, secoes: list, por_lado: bo
 
 
 def _barras_do_balanco(entrada: VigaEntrada, lados: list) -> list:
-    """D-3153: na viga invertida, o lado do vão junto de um balanço fica pelo menos com a As do balanço (V110 da OBRA-13: 7,70 cm² dos dois
-    lados), porque as barras de cima do balanço entram no vão."""
+    """D-3153 e D-3375: o lado do vão junto de um balanço fica pelo menos com a As do balanço, porque as barras de cima do balanço entram no
+    vão (viga invertida com 7,70 cm² dos dois lados no TQS)."""
     por_rotulo = {x.rotulo: x for x in lados}
     for a in dict.fromkeys(entrada.apoios):
         esq, dir_ = (next((v for v in _vaos(entrada) if p(v) is a), None) for p in (lambda v: v.apoio_dir, lambda v: v.apoio_esq))
@@ -1908,11 +1906,11 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         for rotulo, s, md, apoio in secoes:
             ls = por_lado.get(apoio.nome) if apoio is not None else None
             if apoio is None or rotulo != f"Apoio {apoio.nome}" or not ls:
-                # sem lado com negativo no eixo efetivo (ou junto a balanço): fica o maior entre as faces (a favor)
+                # sem lado com negativo no eixo efetivo: fica o maior entre as faces (a favor)
                 novas.append((rotulo, s, md, apoio, False))
                 continue
             rot_m, s_m, md_m = min(ls, key=lambda x: x[2])
-            if _junto_a_balanco(entrada, apoio):                          # D-3153: segue o maior entre as faces
+            if _junto_a_balanco(entrada, apoio):                          # D-3153: o apoio segue o maior entre as faces
                 s_m, md_m = s, md
             novas.append((rotulo, s_m, md_m, apoio, False))
             novas += [(r, sl, ml, apoio, True) for r, sl, ml in ls]
@@ -2037,8 +2035,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         if x.as_min_norma is not None:
             avisos = [a for a in avisos if not a.startswith(f"{x.rotulo}: As calculada")] + [f"{x.rotulo}: {AVISO_SEM_NEGATIVO}."]
     avisos += avisos_cortante
-    if entrada.mesas_inf:
-        lados = _barras_do_balanco(entrada, lados)
+    lados = _barras_do_balanco(entrada, lados)
 
     dec = envoltoria_decalada(env, entrada, a_l)
     res = ResultadoViga(entrada, par_nominal, env, dec, tuple(flexao), tuple(cortes), tuple(avisos), flexao_lados=tuple(lados))

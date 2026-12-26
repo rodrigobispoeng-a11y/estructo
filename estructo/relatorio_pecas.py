@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from html import escape
 
+from estructo.lajes import paineis_pi as lpi
+from estructo.lajes import vigota_montagem as vm
 from estructo.modelo import pecas_alveolares as pa
 from estructo.lajes import vigota_montagem as vm
 from estructo.modelo import pecas_pre_moldadas as pc
@@ -19,11 +21,11 @@ def pagina(ctx) -> str:
     criterios = getattr(getattr(ctx, "projeto", None), "criterios", ()) or ()
     lista = pc.pecas(e, criterios)
     corpo = [f"<h1>{TITULO} — {escape(e.nome)}</h1>"]
-    paineis = pa.posicoes(e)
+    paineis, do_pi = pa.posicoes(e), lpi.pecas(e, tuple(criterios))
     lajes = getattr(ctx.resultado, "lajes", None) or {}
     vigotas = vm.pecas(e, lajes)
     sem_calculo = pm.e_pre_moldado(e) and any(x.tipo == "Treliçada" for p in e.pavimentos if p.id not in lajes for x in p.lajes)
-    if not lista and not paineis and not vigotas and not sem_calculo:
+    if not lista and not paineis and not do_pi and not vigotas and not sem_calculo:
         return _pagina(corpo[0] + "<p class='sub'>O edifício não tem viga, pilar, painel nem vigota pré-moldada.</p>")
     corpo.append("<p class='sub'>Uma linha por fôrma: as peças iguais saem juntas.</p>")
     grupos = pc.grupos(lista)
@@ -41,16 +43,23 @@ def pagina(ctx) -> str:
         corpo.append("<h2>Painéis alveolares pela tabela do fabricante</h2>")
         corpo.append(_tabela(["Posição", "Tabela", "Armação", "Laje mais desfavorável", "Vão (m)", "Sobrecarga (kgf/m²)", "Limite (kgf/m²)",
                               "Situação"], [_da_tabela(p) for p in paineis], ALINHAR))
+    if do_pi:
+        corpo.append("<h2>Painéis π</h2>")
+        corpo.append(_tabela(["Posição", "Peças", "Lajes", "Seção", "Comprimento (m)", "Largura (cm)", "Volume (m³)", "Peso (tf)"],
+                             [_do_painel(p.posicao) for p in do_pi], ALINHAR))
+        corpo.append("<h2>Armadura dos painéis π</h2>")
+        corpo.append(_tabela(["Posição", "Vão (m)", "Embaixo", "Em cima", "Estribos", "Telas da mesa e da capa", "Contraflecha (cm)", "Situação"],
+                             [_do_pi(p) for p in do_pi], ALINHAR))
     if vigotas:
         corpo.append("<h2>Vigotas treliçadas</h2>")
         corpo.append(_tabela(["Vigota", "Peças", "Laje", "Treliça", "Comprimento (m)", "Volume (m³)", "Peso (kgf)", "Total (tf)"],
                              [_da_vigota(v) for v in vigotas], ALINHAR))
     if sem_calculo:
         corpo.append("<p>As vigotas das lajes treliçadas dependem do cálculo da laje: rode o processamento global.</p>")
-    todas = [*lista, *paineis, *vigotas]
+    todas = [*lista, *paineis, *(p.posicao for p in do_pi), *vigotas]
     volume = sum(p.volume * p.quantidade for p in todas)
     peso = sum(p.peso * p.quantidade for p in todas) / KN_POR_TF
-    corpo.append(f"<h2>Total</h2><p>{sum(p.quantidade for p in todas)} peças em {len(grupos) + len(paineis) + len(vigotas)} fôrmas, "
+    corpo.append(f"<h2>Total</h2><p>{sum(p.quantidade for p in todas)} peças em {len(grupos) + len(paineis) + len(do_pi) + len(vigotas)} fôrmas, "
                  f"{pc._numero(volume)} m³ de concreto e {pc._numero(peso)} tf.</p>")
     avisos = pc.avisos(e, criterios, lista) + pa.avisos(e, criterios)
     if avisos:
@@ -84,6 +93,19 @@ def _do_painel(p) -> list[str]:
     return [p.nome, str(p.quantidade), escape(lajes), escape(f"{p.secao.nome} {p.secao.fabricante}".strip()),
             pc._numero(p.comprimento), pc._numero(p.largura * 100, 0) + ("" if p.inteiro else " (cortado)"),
             pc._numero(p.volume), pc._numero(p.peso / KN_POR_TF)]
+
+
+def _do_pi(p) -> list[str]:
+    nada = "—"
+    if p.armado is None:
+        return [p.nome, *[nada] * 6, f"NÃO ATENDE: {escape(p.falha)}" if p.falha else f"NÃO VERIFICADO: {escape(p.motivo)}"]
+    textos = [o_que for _onde, o_que in lpi.armadura(p.armado)]
+    fora = next((x.motivo for _laje, x in p.paineis if x.motivo), "")
+    situacao = f"Atende, {100 * p.armado.pior.razao:.0f} %" if p.ok else f"NÃO ATENDE: {escape(p.texto_da_falta)}"
+    if fora:
+        situacao = f"NÃO VERIFICADO: {escape(fora)}" + ("" if p.ok else f". {situacao}")
+    return [p.nome, pc._numero(p.armado.dados.vao), f"2 × {textos[0]}", f"2 × {textos[1]}", textos[2], " e ".join(textos[3:]),
+            pc._numero(p.contraflecha * 100, 1) if p.contraflecha > 0 else nada, situacao]
 
 
 def _da_tabela(p) -> list[str]:

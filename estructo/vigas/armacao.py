@@ -2452,7 +2452,6 @@ def _armar_viga(res: ResultadoViga, par: ParametrosArmacao) -> ArmacaoViga:
     phit, phi = pv.phi_estribo, pv.phi_long
     ini, fim = ent.s_inicio + pv.cobrimento, ent.s_fim - pv.cobrimento
     conc, aco = fx.concreto(pv.fck, crit), fx.aco(pv.fyk, crit)
-    sec = fx.secao(bw, h)
     env = res.envoltoria
     vaos = sorted(ent.vaos, key=lambda v: v.s0)
     apoios = sorted(ent.apoios, key=lambda a: a.s0)

@@ -126,6 +126,11 @@ def _candidatos(perfil: str, altura_maxima: float | None, com_pares: bool = Fals
     return sorted((p for p in todos if altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9), key=lambda p: (p.massa, p.h))
 
 
+def recebem_pares(edificio) -> set[str]:
+    """Os ids dos banzos com duas cantoneiras em U por dentro das mesas (MET.37)."""
+    return {b.id for _par, banzos in ba.pares_e_banzos(edificio) for b in banzos}
+
+
 def _pior(verificados) -> float | None:
     return max((q.aproveitamento for q in verificados if q.aproveitamento is not None), default=None)
 
@@ -167,7 +172,7 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
     if not grupos:
         proposta.impedimento = "Nenhuma peça em perfil de aço na escolha."
         return proposta
-    com_pares = {b.id for _par, banzos in ba.pares_e_banzos(copia_ed) for b in banzos}
+    com_pares = recebem_pares(copia_ed)
     recebe = [bool(com_pares & set(g.alvos)) for g in grupos]
     parados: set[int] = set()                        # grupos que ficam como estão
     condicao = " ".join(t for t in (f"até {formatar_numero(altura_maxima * 100, 1)} cm" if altura_maxima else "",

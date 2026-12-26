@@ -95,13 +95,13 @@ def _levar_os_pares(edificio, novos: dict[str, dict]) -> None:
     for par, banzos in pares_e_banzos(edificio) if any(set(c) == {"perfil"} for c in novos.values()) else ():
         if not any(abs(largura(b, True) - largura(b, False)) > 0.1 for b in banzos if b.id in novos):
             continue
+        atual = pf.perfil(novos.get(par.id, {}).get("perfil") or par.perfil)
+        if atual.forma != "2LU":                                 # a mesma troca já tira o par
+            continue
         medidas = [largura(b, True) for b in banzos]
         if min(medidas) <= 0.0 or max(medidas) - min(medidas) > 0.5:
             raise cm.ComandoRecusado(f"{par.nome} são duas cantoneiras em U, por dentro das mesas dos banzos: troque os dois banzos juntos, por perfis U com a mesma altura "
                                      "entre as mesas")
-        atual = pf.perfil(novos.get(par.id, {}).get("perfil") or par.perfil)
-        if atual.forma != "2LU":
-            continue
         nome = pf.em_u(pf.componente(atual).nome, medidas[0])
         if not nome:
             raise cm.ComandoRecusado(f"{par.nome}: as duas cantoneiras em U não cabem entre as mesas do banzo novo")

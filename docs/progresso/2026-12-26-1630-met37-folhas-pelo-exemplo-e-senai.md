@@ -32,3 +32,5 @@ Revisão independente (26/12/2026), corrigido:
 - «Conferir modelo»: as pontas do par no nó da tesoura não saem mais como choque. A lista de peças traz as cantoneiras uma a uma. O par em U não se curva.
 - Tesoura gravada antes com a alma «Deitada»: ao ser refeita, passa aos banzos virados e ao par em U. A gravada «De pé» não muda.
 - Fila: otimizar banzo e cantoneiras em U juntos; indicar a mão das cantoneiras espelhadas, se o escritório quiser.
+- Segunda rodada da revisão: aprovado. Corrigidos também os menores: a troca que já tira o par não é recusada, a «Lista de perfis» só oferece ao banzo o que recebe o par, e a barra solta em par sai em duas cantoneiras na lista.
+- Capturas: `docs/capturas/met37-1` a `met37-4`.

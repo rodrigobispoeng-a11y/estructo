@@ -179,10 +179,11 @@ class _Leitor:
                 onde = x.onde or x.elemento_id or f"{pd.AVULSA} {m.marca}"           # a do arquivo sem elemento: pela marca e pela ordem dela
             else:
                 c, alto = self.conjunto(x)
-                perfis = (Perfil(x.perfil, x.aco, x.comprimento, x.peso_do_perfil, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000),)
+                um, n = separado(x.perfil)
+                perfis = (Perfil(um, x.aco, x.comprimento, x.peso_do_perfil / n, fb.perimetro_da_secao(x.seccao_media) * x.comprimento / 1000 / n),) * n
                 chapas, onde = tuple(p.chapa.forma for p in x.partes), x.onde
             ids = do_modelo[k] if k < len(do_modelo) else (x.elemento_id,)
-            saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=x.perfil, aco=x.aco, comprimento=b - a if x.curva is None else x.comprimento,
+            saida.append(self.nova(onde, alto, marca=m.marca, funcao=funcao, nome=x.nome, perfil=escrito(x.perfil), aco=x.aco, comprimento=b - a if x.curva is None else x.comprimento,
                                    peso=x.peso, centro=_m(c), ids=tuple(i for i in ids if i), perfis=perfis, chapas=chapas, de_eixo=x.eixo_a_eixo))
         return saida
 

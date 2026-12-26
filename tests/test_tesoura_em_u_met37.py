@@ -204,6 +204,8 @@ def test_trocar_o_banzo_leva_o_par():
         ba.trocar_perfis(e, [{"id": b.id, "perfil": novo} for b in banzos if b.funcao == "Banzo"])
     with pytest.raises(cm.ComandoRecusado, match="não cabem"):
         ba.trocar_perfis(e, [{"id": b.id, "perfil": "U 100 × 50 × 3,00"} for b in banzos])
+    # a mesma troca que tira os pares não é recusada
+    assert ba.trocar_perfis(e, [*({"id": b.id, "perfil": "W 150 × 13,0"} for b in banzos), *({"id": b.id, "perfil": 'L 2" × 1/4"'} for b in alma if "em U" in b.perfil)])
     cm.aplicar(e, ba.trocar_perfis(e, [{"id": b.id, "perfil": novo} for b in banzos]))
     assert pares and {b.perfil for b in _da_tesoura(e, "Diagonal", "Montante") if b.id in {x.id for x in pares}} == {'2L 2" × 1/4" em U (140,5 mm)'}
     f = fb.fabricacao(e, p.criterios)
@@ -228,6 +230,10 @@ def test_o_otimizador_nao_solta_o_par_do_banzo():
     assert "U 150 × 60 × 3,00" in nomes and all(pf.largura_interna(pf.perfil(n)) == pytest.approx(144.0) for n in nomes)
     _p, e, *_ = _completo(alma=cj.AUTOMATICA)
     assert {b.id for _x, bs in ba.pares_e_banzos(e) for b in bs} == {b.id for b in _da_tesoura(e, "Banzo", "Banzo inferior")}
+    from estructo.aco import lista_de_perfis as lp
+    [g] = lp.grupos_da_peca(e, _da_tesoura(e, "Banzo inferior")[0].id)
+    lista = lp.listar(lp.verificador(_p, e), g)
+    assert lista and all(pf.largura_interna(pf.perfil(x.perfil)) == pytest.approx(144.0) for x in lista)
 
 
 def test_conferir_modelo_sem_choque_falso(obra):
@@ -235,6 +241,14 @@ def test_conferir_modelo_sem_choque_falso(obra):
     from estructo.aco import conferencia_modelo as cmo
     ruins = [c.nomes for c in cmo.conferir(obra[1]) if c.tipo == cmo.CHOQUE and all(n.startswith("TS") for n in c.nomes)]
     assert ruins == []
+
+
+def test_barra_solta_em_par_na_lista_de_pecas():
+    from estructo.aplicacoes import listas_aco as la
+    p, e = _galpao()
+    e.barras_metalicas.append(bm.BarraMetalica("X1", inicio=(0.0, 0.0, 9.0), fim=(3.0, 0.0, 9.0), perfil=PAR))
+    [x] = [x for x in la.pecas(e, p.criterios) if x.nome == "X1"]
+    assert [q.nome for q in x.perfis] == ['L 2" × 1/4"'] * 2 and x.perfil == '2 L 2" × 1/4"' and sum(q.peso for q in x.perfis) == pytest.approx(x.peso)
 
 
 def test_lista_de_pecas_com_as_cantoneiras_soltas(obra):

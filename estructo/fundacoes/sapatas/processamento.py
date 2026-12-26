@@ -155,8 +155,8 @@ def flexao_tqs(projeto, edificio, sapata=None) -> tuple[bool, bool]:
 
 def escolhas_tqs(projeto, edificio, sapata=None) -> tuple[bool | float, ...]:
     """`flexao_tqs` (D-2366), os critérios `fundacoes_materiais_kgf_tqs` (D-2430), `sapatas_ceb70_so_calculo` (D-2439),
-    `sapatas_momento_10kn_tf_tqs` (D-2499), `sapatas_minima_md_min` (D-3688), `sapatas_plataforma_y_nas_duas_tqs` (D-3689) e o γn
-    `sapatas_gama_n` (D-2366): o `flexao_tqs` do cálculo."""
+    `sapatas_momento_10kn_tf_tqs` (D-2499), `sapatas_minima_md_min` (D-3688), `sapatas_plataforma_y_nas_duas_tqs` (D-3689), o γn
+    `sapatas_gama_n` (D-2366) e `sapatas_associada_envolvente_tqs` (D-3863): o `flexao_tqs` do cálculo."""
     from estructo.criterios import valor_efetivo
     crit = getattr(projeto, "criterios", ()) or ()
 
@@ -166,7 +166,7 @@ def escolhas_tqs(projeto, edificio, sapata=None) -> tuple[bool | float, ...]:
     return (*flexao_tqs(projeto, edificio, sapata), v("fundacoes_materiais_kgf_tqs"), v("sapatas_ceb70_so_calculo"),
             v("sapatas_momento_10kn_tf_tqs"), v("sapatas_minima_md_min"), v("sapatas_plataforma_y_nas_duas_tqs"),
             float(valor_efetivo("sapatas_gama_n", crit, edificio.norma, edificio=edificio.id,
-                                elemento=getattr(sapata, "id", None)).valor))
+                                elemento=getattr(sapata, "id", None)).valor), v("sapatas_associada_envolvente_tqs"))
 
 
 def combinacoes_das_sapatas(edificio, snap, resultados, combs, segunda_ordem: dict | None = None, vtn=None,
@@ -201,7 +201,8 @@ def _por_sapata(edificio, uteis, acoes, tipos) -> dict[str, list]:
             por_comb = {nome: {p: e for p, e in d.items() if p in ids} for nome, d in acoes.items()}
             if not any(por_comb.values()):
                 continue
-            saida[s.id] = sc.combinacoes_da_analise(uteis, por_comb, tipos)
+            # a combinação de uma etapa de montagem em que o pilar ainda não está de pé (PRE.10) não é da sapata
+            saida[s.id] = sc.combinacoes_da_analise([c for c in uteis if por_comb.get(c.nome) or not c.etapa], por_comb, tipos)
     return saida
 
 

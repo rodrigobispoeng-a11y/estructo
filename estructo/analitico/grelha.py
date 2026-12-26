@@ -4268,9 +4268,28 @@ class _Gerador:
         if macico and no_face in self._g11_pilar and self.p("grelha_ponta_plastificada_pilar_g11") >= 0.5 and \
                 self.p("grelha_plastifica_lajes_pilar") >= 0.5 and (
                     self._bordo_tqs or self._viga_no_pilar(*self._g11_pilar[no_face])) and \
-                (self.p("grelha_ponta_g11_com_nervurada") >= 0.5 or not self._planta_com_nervurada()):
+                (self.p("grelha_ponta_g11_com_nervurada") >= 0.5 or not self._planta_com_nervurada()) and \
+                not self._furo_atras_da_parede(no_face, direcao):
             return max(0.0, self.p("grelha_comprimento_plastificado_pilar"))
         return 0.0
+
+    def _furo_atras_da_parede(self, no_face, direcao) -> bool:
+        """D-3379: a linha chega à parede do pilar e do outro lado dela, na mesma linha, está o furo da laje (o poço do elevador). No
+        .GRE do TQS V26.8 (EST-OP-NUCLEO, P13 em U) essas dezesseis pontas não têm a barra de 0,01 m com I/40 do G13; as que
+        têm laje dos dois lados do pilar, e as do bordo da planta, têm."""
+        if self._laje_atual is None:
+            return False
+        furos = [f for f in (*(self._laje_atual.furos or ()), *self._aberturas.get(self._laje_atual.id, ())) if len(f) >= 3]
+        if not furos:
+            return False
+        _pilar, poli = self._g11_pilar[no_face]
+        q, d = self.nos[no_face]["xyz"][:2], ((1.0, 0.0) if direcao == "x" else (0.0, 1.0))
+        for t0, t1 in _dentro(q, d, poli, borda=True):
+            if abs(t0) <= 1e-3 or abs(t1) <= 1e-3:
+                saida = t1 if abs(t0) <= 1e-3 else t0
+                fora = saida + math.copysign(0.01, saida)
+                return any(pg.ponto_no_poligono((q[0] + fora * d[0], q[1] + fora * d[1]), f) != pg.FORA for f in furos)
+        return False
 
     def _planta_com_nervurada(self) -> bool:
         """D-2322: a planta tem laje nervurada (o TQS V26 não põe a ponta do G13 na maciça no G11 dessa planta)."""

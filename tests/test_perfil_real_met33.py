@@ -138,13 +138,13 @@ def test_o_corte_da_ligacao_tem_a_area_publicada(barra, area):
     assert achado == pytest.approx(area, rel=0.003)
 
 
-@pytest.mark.parametrize("perfil, folga", [('L 2.1/2" × 1/4"', 0.01), ('U 6" × 12,20', 0.01), ("U 150 × 50 × 3,00", 0.001)])
-def test_cantoneira_u_e_dobrado_na_ligacao(perfil, folga):
-    """Duas peças: a área é o dobro da do contorno. No laminado sobra a ponta arredondada da aba, que ali fica reta; na dobra não sobra nada."""
+@pytest.mark.parametrize("perfil", ['L 2.1/2" × 1/4"', 'U 6" × 12,20', "U 150 × 50 × 3,00"])
+def test_cantoneira_u_e_dobrado_na_ligacao(perfil):
+    """Duas peças: a área é o dobro da do contorno, com a mesa inclinada do U laminado e as pontas arredondadas (MET.33b)."""
     from estructo.aplicacoes.ligacao_metalica_desenho import X, Y, Z
     g = _ligacao(perfil)
     x = next(p for p in g.pecas if p.barra == "D1").poligonos[0][:, 0].mean() + 0.03
-    assert _area_do_corte(g, "D1", Y, Z, x * X) == pytest.approx(2e4 * pg.area_assinada(pf.contorno(pf.perfil(perfil))), rel=folga)
+    assert _area_do_corte(g, "D1", Y, Z, x * X) == pytest.approx(2e4 * pg.area_assinada(pf.contorno(pf.perfil(perfil))), rel=0.001)
 
 
 def test_o_3d_da_ligacao_ganha_as_curvas_e_segue_a_deformada():
@@ -163,6 +163,37 @@ def test_o_3d_da_ligacao_ganha_as_curvas_e_segue_a_deformada():
     u[:, 2] = 0.01
     andou = next(c for c in vl.corpos(g, malha.nos, malha.quads, peca, u, 2.0) if c.nome == "P1 alma").p - alma.p
     assert np.allclose(andou, [0, 0, 0.02])
+
+
+@pytest.mark.parametrize("perfil, peca", [('U 6" × 12,20', "mesa de cima"), ('L 2.1/2" × 1/4"', "aba livre")])
+def test_a_mesa_e_a_aba_do_3d_afinam_e_acabam_em_curva(perfil, peca):
+    """MET.33b. O corpo da chapa fecha, e a seção dele tem a área da conta à mão. Mesa do U 6" × 12,20: do plano médio da alma à
+    borda, com 8,71 mm no meio do trecho livre e 1/6 de inclinação; a ponta de raio r tira r²·(1/tg(θ/2) − (π − θ)/2), com θ = 90° + arctg(1/6)."""
+    from collections import Counter
+
+    import numpy as np
+    from shapely.geometry import MultiPoint
+
+    from estructo.aco import ligacao_mef as lm
+    from estructo_ui.janelas import vista_ligacao as vl
+    g = _ligacao(perfil)
+    _m, _, malha, qual = lm.malhar(g)
+    encontros = g.raios["D1"]
+    g.raios = {"D1": encontros._replace(raio=0.0)}                                            # sem o raio da alma, que é de outro corpo na mesa
+    c = next(c for c in vl.corpos(g, malha.nos, malha.quads, qual) if c.nome.startswith(f"D1 {peca}"))
+    p, r, i = pf.perfil(perfil), encontros.ponta * 1000, encontros.inclina
+    teta = math.pi / 2 + math.atan(i)
+    larga = p.b - p.tw / 2
+    # a mesa do U: a espessura média do trecho livre é tf; o pedaço dentro da alma, tw/2, segue a mesma reta
+    area = larga * p.tf + i * (p.b - p.tw) / 2 * p.tw / 2 + i * p.tw ** 2 / 8 - r ** 2 * (1 / math.tan(teta / 2) - (math.pi - teta) / 2)
+    pontos = c.p[np.unique(c.faces)]                                                          # as linhas do contorno têm pontos só delas
+    ponta = pontos[pontos[:, 0] > pontos[:, 0].max() - 1e-9]                                  # a seção é convexa: a casca dos pontos da ponta
+    assert MultiPoint(ponta[:, 1:]).convex_hull.area == pytest.approx(area * 1e-6, rel=0.001)
+    arestas = Counter()
+    for f in c.faces.tolist():
+        f = [v for v, w in zip(f, f[1:] + f[:1]) if v != w]
+        arestas.update(frozenset(x) for x in zip(f, f[1:] + f[:1]))
+    assert set(arestas.values()) == {2}                                                       # cada aresta em duas faces: a casca fecha
 
 
 def test_vista_de_trabalho_nao_risca_os_raios_do_pilar():

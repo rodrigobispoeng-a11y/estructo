@@ -156,12 +156,14 @@ def _encontros(g: lm.Ligacao, p: lm.Peca) -> list[tuple[cc.Encontro, int, tuple[
         for chave in lados[p.nome].keys() & lados[o.nome].keys():
             (a, b), daqui = lados[p.nome][chave]
             outras = any(chave in v for nome, v in lados.items() if nome not in (p.nome, o.nome))
-            e = cc.encontro(0, 1, daqui, lados[o.nome][chave][1], g.raios[p.barra], outras)
+            dela = lados[o.nome][chave][1]
+            larguras = tuple(max((float(((q - a) @ v).max()) for q in x.poligonos for v in vs), default=0.0) for x, vs in ((p, daqui), (o, dela)))
+            e = cc.encontro(0, 1, daqui, dela, g.raios[p.barra], outras, larguras)
             if e is None:
                 continue
             k = e.chapas.index(0)
             if len(e.dirs[0]) == len(e.dirs[1]) and vez[p.nome] > vez[o.nome]:              # cantoneira: a curva vai com a aba da ligação, a primeira
-                e, k = cc.encontro(1, 0, lados[o.nome][chave][1], daqui, g.raios[p.barra], outras), 1
+                e, k = cc.encontro(1, 0, dela, daqui, g.raios[p.barra], outras, larguras[::-1]), 1
             saida.append((e, k, (p.t, o.t) if k == 0 else (o.t, p.t), a, b))
     return saida
 
@@ -188,6 +190,18 @@ def _recuada(p: lm.Peca, encontros) -> lm.Peca:
     return replace(p, poligonos=pol)
 
 
+def _afinada(q: np.ndarray, encontros, n: np.ndarray) -> np.ndarray:
+    """O prisma do polígono `q`; com a mesa do U laminado que engrossa para a alma e a borda livre em curva, quando ele é a chapa inteira (MET.33b)."""
+    for e, k, t, a, b in encontros:
+        s, v = e.secao(k, t), e.dirs[k][0]
+        if s is None or len(q) != 4:
+            continue
+        inteira = np.array([a, b, b + e.larguras[k] * v, a + e.larguras[k] * v])
+        if all(np.linalg.norm(inteira - x, axis=1).min() < 1e-6 for x in q):
+            return _prisma(np.array([a + x * v + y * e.dirs[1 - k][0] for x, y in s]), b - a)
+    return _prisma(q - n / 2, n)
+
+
 def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
     """A peça com a espessura. A aba da cantoneira e a alma param no plano médio da outra chapa do perfil: aqui vão até a face de fora dela."""
     n = p.normal * p.t
@@ -195,7 +209,7 @@ def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
     curvas = [_prisma(np.array([a + x * dx + y * dy for x, y in c]), b - a) for e, k, t, a, b in encontros if k == 0 for dx, dy, c in e.pedacos(t)]
     if any(e.dobra for e, *_ in encontros):                                                    # a chapa recua para a dobra
         return Solido(p.nome, p.grupo, [_prisma(q - n / 2, n) for q in _convexas(_recuada(p, encontros))] + curvas, p.barra)
-    partes, meio = [_prisma(q - n / 2, n) for q in _convexas(p)] + curvas, np.mean([q.mean(axis=0) for q in p.poligonos], axis=0)
+    partes, meio = [_afinada(q, encontros, n) for q in _convexas(p)] + curvas, np.mean([q.mean(axis=0) for q in p.poligonos], axis=0)
     for o in g.pecas:
         if not p.barra or o is p or o.barra != p.barra or abs(o.normal @ p.normal) > 0.01:
             continue

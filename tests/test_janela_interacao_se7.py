@@ -104,10 +104,11 @@ def test_erro_e_bloco_sem_sondagem(app):
     j.grab()
 
 
-def test_botao_da_etapa_analise(app, tmp_path):
+def test_botao_da_etapa_analise(app, qtbot, tmp_path):
     from estructo_ui.janela_principal import JanelaPrincipal
     ed, projeto, _m = quatro(FORCAS)
     j = JanelaPrincipal(QSettings(str(tmp_path / "pref.ini"), QSettings.Format.IniFormat))
+    qtbot.addWidget(j)                    # janela principal viva engoliria o Esc dos testes seguintes do mesmo processo
     assert j.registro.implementado("analise.interacao_solo") and j.abrir_interacao_solo() is None
     j.projeto = projeto
     janela_ = j.abrir_interacao_solo(lambda: mc.calcular(projeto, ed, resolver(FORCAS)))

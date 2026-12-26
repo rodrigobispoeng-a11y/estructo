@@ -183,7 +183,8 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
     alveolares, do_pi = posicoes(edificio), posicoes_do_pi(edificio)
     if not alveolares and not do_pi:
         return []
-    curtos, dentro = _apoios(edificio), _dentro_das_pecas(edificio)
+    por_pavimento = _agrupar(edificio)[1]
+    curtos, dentro = _apoios(edificio, por_pavimento), _dentro_das_pecas(edificio, por_pavimento)
     saida = []
     for lista, nome, sigla in ((alveolares, "painéis alveolares", "LA"), (do_pi, "painéis π", "LP")):
         if lista:
@@ -273,16 +274,17 @@ def kgf(v: float) -> str:
     return f"{v / KN_POR_TF * 1000:.0f}"
 
 
-def _apoios(edificio) -> list[str]:
+def _apoios(edificio, por_pavimento: dict) -> list[str]:
     from shapely.ops import unary_union
 
     from estructo.modelo import pavimento_tipo as pt
     achados: Counter = Counter()
     for pav in edificio.pavimentos:
-        dela = nomes(edificio, pav.id)
+        dela = por_pavimento.get(pav.id, {})
+        lida = al.PlantaLida(edificio, pav.id) if dela else None
         for laje in (x for x in pav.lajes if x.id in dela):
             n = pt.ler(laje, pav.id, 1).nervura
-            vigas = unary_union([Polygon(c).buffer(0) for c in al.obstaculos(edificio, pav.id, laje)[0]])
+            vigas = unary_union([Polygon(c).buffer(0) for c in lida.em_volta(laje)[0]])
             pedido = al.criterios_guardados(n).apoio - TOL_APOIO
             for q, nome in zip(n.paineis, dela[laje.id]):
                 if min(al.medidas(q, n.angulo, vigas, al.nervuras_apoiadas(n, q)).apoios) < pedido:
@@ -290,7 +292,7 @@ def _apoios(edificio) -> list[str]:
     return list(achados)
 
 
-def _dentro_das_pecas(edificio) -> list[str]:
+def _dentro_das_pecas(edificio, por_pavimento: dict) -> list[str]:
     from shapely.strtree import STRtree
 
     from estructo.geometria import solidos as so
@@ -301,7 +303,7 @@ def _dentro_das_pecas(edificio) -> list[str]:
         return []
     arvore, achados = STRtree([f[1] for f in faixas]), {}
     for pav in edificio.pavimentos:
-        dela = nomes(edificio, pav.id)
+        dela = por_pavimento.get(pav.id, {})
         for laje in (x for x in pav.lajes if x.id in dela):
             paineis = [p for p in so.solidos_da_laje_na_vista(edificio, laje, pav.id) if p.tipo == "Painel" and p.ocorrencia == 1]
             for p, nome in zip(paineis, dela[laje.id]):

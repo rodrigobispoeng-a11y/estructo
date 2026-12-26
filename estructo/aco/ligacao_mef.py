@@ -133,6 +133,7 @@ class Ligacao:
     contatos: list[tuple[str, str]] = field(default_factory=list)
     encontro: tuple[str, str] | None = None                 # joelho e cumeeira: a barra que chega e a peça em que ela se solda
     extremos: list[Extremo] = field(default_factory=list)
+    tirantes: list = field(default_factory=list)            # `ligacao_contravento.Tirante`: as barras redondas, com o que as chapas não conferem
     base: bp.Base | None = None                             # a placa de base e o bloco de concreto, que é o apoio
     casos: list[str] = field(default_factory=lambda: ["ELU 1"])
     elemento: float = 0.035                                 # m
@@ -924,6 +925,7 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
         for s in g.soldas:
             f = c.soldas[s.nome]
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))
+        r += [Verificacao(grupo, nome, c.caso, x) for tirante in g.tirantes for grupo, nome, x in tirante.verificar(c.caso)]
         if g.base:
             r += [Verificacao(grupo, nome, c.caso, x) for grupo, nome, x in bp.verificar(g.base, c.base)]
     return r + _disposicao(g)
@@ -934,7 +936,7 @@ def abaixo_do_minimo(g: Ligacao) -> list[tuple[str, float]]:
     N e V ou, se maior, a do binário dos momentos nas mesas (D-3233)."""
     r = []
     for x in g.extremos:
-        if x.preso or not x.esforcos:
+        if x.preso or not x.esforcos or any(q.barra == x.barra for q in g.tirantes):       # o 6.1.5.2 dispensa as barras redondas
             continue
         pontos = np.concatenate([q for p in g.pecas if p.barra == x.barra for q in p.poligonos])
         hy, hz = (float(np.ptp(pontos @ x.eixos[k])) for k in (1, 2))

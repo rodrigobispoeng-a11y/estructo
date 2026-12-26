@@ -9,6 +9,7 @@ from dataclasses import asdict, fields, replace
 
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
+from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_livres as ll
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
@@ -18,7 +19,8 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "livres", "cortes")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "livres", "cortes",
+             "contra")
 
 
 def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0) -> lt.Barra:
@@ -28,7 +30,7 @@ def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float =
 
 def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     """`limite` em % e `vao` em m, os da análise; o vão da viga do outro lado é o dela, em `p.outra`."""
-    if p.diagonais:
+    if p.diagonais and p.contra is None:
         raise LigacaoInvalida("o nó de treliça ainda não se guarda no projeto")
 
     def das(b):
@@ -57,6 +59,10 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     if p.portico is not None:
         q = p.portico
         d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
+    if p.contra is not None:
+        d["contra"] = {**{f.name: getattr(p.contra, f.name) for f in fields(cv.Contravento)}, "furos": dos(p.contra.furos)}
+        d["diagonais"] = [{**das(x.barra), "angulo": x.angulo, "n": x.n, "gabarito": x.gabarito, "pecas": x.pecas, **({"redonda": asdict(x.redonda)} if x.redonda else {})}
+                          for x in p.diagonais]
     if p.mesas is not None:
         d["mesas"] = {**{f.name: getattr(p.mesas, f.name) for f in fields(Mesas)}, "furos_tampa": dos(p.mesas.furos_tampa)}
     d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})
@@ -72,6 +78,10 @@ def ler(d: dict) -> lt.Parametros:
     def da(x):
         return barra(x["nome"], x["perfil"], x["aco"], x.get("ponta", 0), x.get("comprimento", 0.0), x.get("altura", 0.0)) if x else None
 
+    def da_lista(nome):
+        a = buscar_aco(nome)
+        return Aco(a.nome, a.fy, a.fu)
+
     def dos(x):
         campos = {f.name for f in fields(lt.Furacao)}
         return lt.Furacao(**{**{k: q for k, q in x.items() if k in campos}, "posicoes": [tuple(q) for q in x.get("posicoes", ())]}) if x else lt.Furacao()
@@ -79,8 +89,7 @@ def ler(d: dict) -> lt.Parametros:
         v.update(viga=da(d.get("viga")), pilar=da(d.get("pilar")), furos=dos(d.get("furos")), furos_mesa=dos(d.get("furos_mesa")),
                  casos={k: tuple(x) for k, x in d.get("casos", {}).items()})
         if d.get("aco_chapa"):
-            a = buscar_aco(d["aco_chapa"])
-            v["aco_chapa"] = Aco(a.nome, a.fy, a.fu)
+            v["aco_chapa"] = da_lista(d["aco_chapa"])
         if a := d.get("ancoragem"):
             campos = {f.name for f in fields(anc.Ancoragem)}
             aco = next(x for x in (*anc.ACOS[a["tipo"]], bp.A36) if x.nome == a["aco"])
@@ -93,6 +102,11 @@ def ler(d: dict) -> lt.Parametros:
         if m := d.get("mesas"):
             campos = {f.name for f in fields(Mesas)}
             v["mesas"] = Mesas(**{**{k: x for k, x in m.items() if k in campos}, "furos_tampa": dos(m.get("furos_tampa"))})
+        if c := d.get("contra"):
+            campos, da_ponta = {f.name for f in fields(cv.Contravento)}, {f.name for f in fields(cv.PontaDaRedonda)}
+            v["contra"] = cv.Contravento(**{**{k: x for k, x in c.items() if k in campos}, "furos": dos(c.get("furos"))})
+            v["diagonais"] = [lt.Diagonal(cv.barra(x["nome"], x["perfil"], da_lista(x["aco"])), x["angulo"], x["n"], x.get("gabarito"), x.get("pecas", 2),
+                                          cv.PontaDaRedonda(**{k: q for k, q in x["redonda"].items() if k in da_ponta}) if x.get("redonda") else None) for x in d["diagonais"]]
         for nome, tipo in (("livres", ll.Enrijecedor), ("cortes", ll.Corte)):
             campos = {f.name for f in fields(tipo)}
             v[nome] = [tipo(**{k: q for k, q in x.items() if k in campos}) for x in d.get(nome, ())]

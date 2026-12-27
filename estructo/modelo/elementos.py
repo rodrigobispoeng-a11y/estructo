@@ -262,6 +262,8 @@ def _copia_de_pontos(valor, memo):
     for x in valor:
         if type(x) is tuple and _ATOMOS_SET.issuperset(map(type, x)):
             nova.append(x)
+        elif type(x) is PainelLaje:                          # MT.2h: sem a volta pelo `deepcopy`
+            nova.append(memo.get(id(x)) or _copia_dos_paineis(x, memo))
         else:
             nova.append(_copia_de_pontos(x, memo))
     copy._keep_alive(valor, memo)

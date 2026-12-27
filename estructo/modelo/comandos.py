@@ -2827,10 +2827,11 @@ def _erros_dos_elementos(edificio, dif: "Diferenca") -> tuple[Counter, Counter]:
         contagem.mensagens = {((p.chave or p.mensagem) if not isinstance(p, str) else p):
                               (p.mensagem if not isinstance(p, str) else p) for p in erros}
         return contagem
-    antes = contar((e, e.antes) for e in dif.alterados)
     depois = contar([(e, e.objeto) for e in dif.criados]
                     + [(e, localizar(edificio, e.id)[3]) for e in dif.alterados])
-    return antes, depois
+    if not depois:                       # MT.2h: sem erro nenhum agora, os de antes não recusam nada
+        return Counter(), depois
+    return contar((e, e.antes) for e in dif.alterados), depois
 
 
 def _nome_repetido(edificio, e: "Entrada", obj) -> str | None:
@@ -2950,6 +2951,26 @@ def _estado(edificio, ident: str):
         return None
     copia = el.copia_do_campo            # IU.F149: os dados do TQS pelo pickle
     return {f.name: copia(f.name, getattr(obj, f.name)) for f in fields(obj) if f.name != "revisao"}
+
+
+def _estado_de_agora(edificio, entrada: "Entrada"):
+    """MT.2h: o `_estado` do elemento logo depois do comando. No alterado, o valor que é igual ao da diferença sai dela, que ninguém muda; o
+    outro (uma cota recalculada, por exemplo) sai copiado do modelo."""
+    depois = getattr(entrada, "depois", None)
+    if depois is None:
+        return _estado(edificio, entrada.id)
+    try:
+        obj = localizar(edificio, entrada.id)[3]
+    except ComandoRecusado:
+        return None
+    if type(obj) is not type(depois):
+        return _estado(edificio, entrada.id)
+    copia, estado = el.copia_do_campo, {}
+    for f in fields(obj):
+        if f.name != "revisao":
+            valor, guardado = getattr(obj, f.name), getattr(depois, f.name)
+            estado[f.name] = guardado if valor is not guardado and valor == guardado else copia(f.name, valor)
+    return estado
 
 
 def _estado_sem_copia(edificio, ident: str):
@@ -3161,7 +3182,7 @@ class Historico:
             self.chaves_refazer = [self.chaves_refazer[k] for k in manter]
         from estructo.modelo.revisoes import marcar_revisao
         marcar_revisao(edificio, dif, self.projeto.registrar_alteracao())   # H.4
-        self._estados[id(dif)] = (estado_antes, {i: _estado(edificio, i) for i in _ids_da(dif)})
+        self._estados[id(dif)] = (estado_antes, {e.id: _estado_de_agora(edificio, e) for e in (*dif.criados, *dif.alterados, *dif.apagados)})
         self._origens[id(dif)] = origem
         if retrato is not None:
             self._validacao = (docs, depois, retrato, self.projeto.revisao, self._mudancas)

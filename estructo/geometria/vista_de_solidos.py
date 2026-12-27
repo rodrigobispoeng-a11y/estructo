@@ -28,6 +28,7 @@ class Corpo:
     caixa: tuple = field(default=None, repr=False)
     vazios: dict = field(default_factory=dict)           # {índice da face: [contornos vazados nela]}
     lisas: tuple | None = field(default=None, repr=False)       # (arestas entre faces quase no mesmo plano, normais dos dois lados)
+    molde: Corpo | None = field(default=None, repr=False, init=False)            # MT.2h: o corpo guardado de que ele é uma cópia no mesmo lugar (`copia`)
 
     def __post_init__(self) -> None:
         if self.caixa is None:
@@ -38,6 +39,19 @@ class Corpo:
         return Corpo([f @ R.T + T for f in self.faces], self.arestas @ R.T + T, self.tipo, self.dono if dono is None else dono, self.dados,
                      vazios={k: [a @ R.T + T for a in v] for k, v in self.vazios.items()},
                      lisas=self.lisas and (self.lisas[0] @ R.T + T, self.lisas[1] @ R.T))
+
+    def copia(self, dono=None, dados=None) -> Corpo:
+        """MT.2h: no mesmo lugar, com as mesmas faces, para outra montagem. O que se conta só da geometria fica no `molde`, para todas as cópias."""
+        novo = Corpo(self.faces, self.arestas, self.tipo, dono, dados, self.caixa, self.vazios, self.lisas)
+        novo.molde = self.molde or self
+        return novo
+
+    def da_geometria(self, nome: str, fazer):
+        """MT.2h: `fazer(corpo)`, contado uma vez para o corpo e as cópias dele no mesmo lugar. Só do que depende das faces."""
+        guardados = (self.molde or self).__dict__
+        if nome not in guardados:
+            guardados[nome] = fazer(self)
+        return guardados[nome]
 
     def visto_de(self, para) -> Corpo:
         """Com o contorno aparente: as arestas lisas entre uma face que olha para o observador e outra que não, como os lados do tubo redondo."""

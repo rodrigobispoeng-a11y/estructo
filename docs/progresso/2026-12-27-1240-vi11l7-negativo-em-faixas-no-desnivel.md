@@ -16,4 +16,4 @@ região). Corrigido, com o teste em quatro contornos e nos dois conjuntos de cri
 
 Testes: `tests/test_laje_desnivel_faixas_d4175.py`, `tests/test_laje_macica_canto.py` e `tests/test_laje_macica_recortada_d2914.py`.
 
-Pendente: ok visual do Eng. Rodrigo na planta de armadura negativa.
+Ok visual do Eng. Rodrigo na planta de armadura negativa em 27/12/2026.

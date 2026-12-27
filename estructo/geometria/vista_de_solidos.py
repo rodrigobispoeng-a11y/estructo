@@ -6,9 +6,10 @@ fica abaixo de um quadradinho; por isso ele é pequeno perto da espessura da lin
 """
 from __future__ import annotations
 
+import copy
 import math
 from collections import defaultdict
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 
 import numpy as np
 
@@ -44,6 +45,13 @@ class Corpo:
         """MT.2h: no mesmo lugar, com as mesmas faces, para outra montagem. O que se conta só da geometria fica no `molde`, para todas as cópias."""
         novo = Corpo(self.faces, self.arestas, self.tipo, dono, dados, self.caixa, self.vazios, self.lisas)
         novo.molde = self.molde or self
+        return novo
+
+    def __deepcopy__(self, memo) -> Corpo:
+        """MT.2h: quem copia fundo pode mexer nas faces: a cópia sai sem o molde e sem o que se contou da geometria antiga."""
+        novo = memo[id(self)] = object.__new__(type(self))
+        for f in fields(self):
+            setattr(novo, f.name, None if f.name == "molde" else copy.deepcopy(getattr(self, f.name), memo))
         return novo
 
     def da_geometria(self, nome: str, fazer):

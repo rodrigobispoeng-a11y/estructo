@@ -161,6 +161,17 @@ def test_as_copias_do_corpo_dividem_so_a_geometria(predio):
             assert x.movido(np.eye(3), np.zeros(3)).molde is None                  # noutro lugar já não é cópia
 
 
+def test_a_copia_funda_do_corpo_sai_sem_o_que_se_guardou(predio):
+    """Quem copia fundo pode mexer nas faces: o que se conta delas não pode vir do corpo antigo."""
+    e, _h = predio
+    corpo = md.montar(e, ()).cena.pecas[0].corpos[0]
+    lado = corpo.da_geometria("_do_teste", lambda c: float(np.ptp(c.faces[0])))
+    outra = copy.deepcopy(corpo)
+    outra.faces = [2.0 * f for f in outra.faces]
+    assert outra.molde is None and outra.da_geometria("_do_teste", lambda c: float(np.ptp(c.faces[0]))) == pytest.approx(2.0 * lado)
+    assert corpo.da_geometria("_do_teste", lambda c: -1.0) == lado
+
+
 def test_pilar_e_viga_do_ponto_pela_caixa(predio, monkeypatch):
     """O atalho por distância não muda quem é achado: a mesma busca com ele desligado."""
     from estructo.aco import fabricacao as fb

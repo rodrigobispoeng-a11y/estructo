@@ -164,11 +164,18 @@ def parafuso(f: _Folha, b: mc.Parafuso, centro, direita, cima, simples: bool = F
     def caixa(a, c, w):
         f.anel(N_FURO, [tuple(p + e * s * n + g * t) for s, t in ((a, -w), (c, -w), (c, w), (a, w))])
     k = pega(b)
+    if b.cone:                                               # AS.7b: a cabeça embutida, por dentro da chapa
+        (boca, alto), oculta = b.cone, lambda s, t: tuple(p + e * s * n + g * t)
+        for s in (-1.0, 1.0):
+            reta_tracejada(f, N_OCULTA, oculta(0.0, s * boca / 2), oculta(alto, s * ø / 2))
+        f.reta(N_FURO, oculta(0.0, -boca / 2), oculta(0.0, boca / 2))
     if simples:
-        caixa(-0.62 * ø, 0.0, 0.8 * ø)
+        if not b.cone:
+            caixa(-0.62 * ø, 0.0, 0.8 * ø)
         caixa(k, k + ø, 0.8 * ø)
         return
-    caixa(-0.62 * ø, 0.0, 0.83 * ø)
+    if not b.cone:
+        caixa(-0.62 * ø, 0.0, 0.83 * ø)
     caixa(k, k + 0.15 * ø, 1.0 * ø)
     caixa(k + 0.15 * ø, k + 1.12 * ø, 0.83 * ø)
     for t in (-0.42 * ø, 0.42 * ø):                          # a aresta do sextavado

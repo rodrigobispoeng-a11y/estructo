@@ -261,7 +261,8 @@ class Editor(QObject):
             self._rotulo(p, self.na_tela(self.choques[0].ponto), f"Choca com {ch.nomes(self.choques)}")
 
     def _edicao(self, p, ed: px.Edicao) -> None:
-        chapa = ed.feito.chapas.get(ed.peca) or px.chapa_dos_parafusos(ed)
+        chapa = ed.feito.chapas.get(ed.peca)
+        chapa = px.face(chapa) if chapa is not None else px.chapa_dos_parafusos(ed)
         if chapa is None:
             return
         if self.peca is not None:
@@ -289,7 +290,7 @@ class Editor(QObject):
         """Durante o arraste, as chapas e os parafusos como vão ficar."""
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(qd._caneta(CORES.ambar, 1.2))  # noqa: SLF001
-        for c in ed.feito.chapas.values():
+        for c in (q for x in ed.feito.chapas.values() for q in (px.abas(x) or [x])):
             for z in c.faixa:
                 p.drawPolygon(self._na_tela(c.ponto(*q, z) for q in c.contorno))
         p.setPen(qd._caneta(CORES.texto, 1.4))  # noqa: SLF001
@@ -482,14 +483,15 @@ class ModoAlcas:
         self._mostrar_alcas()
         return True
 
-    def _solda_do_clique(self, ident: str):
-        """A solda da peça clicada no 3D em que o clique caiu, com a ligação dela (None na feita à mão). No plano, as soldas de todas as alturas caem
+    def _solda_do_clique(self, idents):
+        """A solda das peças clicadas no 3D em que o clique caiu, com a ligação dela (None na feita à mão). No plano, as soldas de todas as alturas caem
         sobre o pilar, e o clique é dele."""
         q, self.quadro.ultimo_clique = self.quadro.ultimo_clique, None
-        if q is None or not ident or not self.em_3d or not self.quadro._com_corpo:  # noqa: SLF001
+        if q is None or not idents or not self.em_3d or not self.quadro._com_corpo:  # noqa: SLF001
             return None, None
         onde = (lambda c: self.quadro.editor.na_tela(c).toTuple()), q.toTuple(), SOLDA_PX
-        s = sd.perto([s for s in sd.da_peca(self.edificio, ident, onde) if self.quadro.editor.aparece([s])], *onde)
+        soldas = {s.par: s for i in idents for s in sd.da_peca(self.edificio, i, onde)}.values()
+        s = sd.perto([s for s in soldas if self.quadro.editor.aparece([s])], *onde)
         return s, next((x for x in self.edificio.ligacoes_metalicas if s is not None and s.id in x.criadas.values()), None)
 
     def _sobre_a_solda(self, s: sd.SoldaVista) -> str:
@@ -633,7 +635,7 @@ class ModoAlcas:
     def _levar_ao_modelo(self, parametros: dict) -> bool:
         """Pelo painel, que fica com os mesmos valores."""
         self.painel_ligacao.levar(parametros)
-        self._atualizar_ligacao()
+        self._painel_mudou()
         if not self.painel_ligacao.botao_aplicar.isEnabled():
             return False
         feito = self.aplicar_ligacao()

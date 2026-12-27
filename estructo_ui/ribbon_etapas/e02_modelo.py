@@ -54,6 +54,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
                             _p("metalica.escada", "Escada metálica", "macro_escada", palavras=("longarina", "degrau", "patamar", "macro")),
+                            _p("metalica.escada_lu", "Escada em L ou U", "macro_escada_lu",                 # AS.11
+                               palavras=("patamar", "lance", "pilarete", "degrau", "macro")),
                             _p("metalica.escada_marinheiro", "Escada marinheiro", "macro_escada_marinheiro",       # AS.10
                                palavras=("vertical", "gaiola", "degrau", "NR-12", "acesso", "macro")),
                             _p("metalica.escada_helicoidal", "Escada helicoidal", "macro_escada_helicoidal",       # AS.10b
@@ -66,6 +68,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                palavras=("dimensionar", "grupo", "esforços", "calculadora", "conexão", "nó", "elementos finitos", "CYPE Connect")),
                             _p("metalica.importar_ligacoes", "Importar ligações", "importar_ligacoes",
                                palavras=("3D", "atualizar", "dimensionada", "detalhe", "conexão")),
+                            _p("metalica.biblioteca_ligacoes", "Biblioteca de ligações", "biblioteca_ligacoes",   # AS.3
+                               palavras=("escritório", "detalhe", "padrão", "reaproveitar", "tabela", "library", "Advance Steel")),
                             _p("metalica.soldar", "Soldar peças", "soldar_pecas",                              # MET.25
                                palavras=("solda", "conjunto", "composta", "chapa", "fábrica", "multiple part", "weld")),
                             _p("metalica.separar", "Separar peças", "separar_pecas", palavras=("dessoldar", "solda", "conjunto")),

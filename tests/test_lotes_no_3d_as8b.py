@@ -77,7 +77,7 @@ def test_classes_e_cores(galpao):  # noqa: F811
     linhas = ca.classes(e, ca.LOTE, vs)
     assert [c.rotulo for c in linhas] == ["Lote 1", "Lote 2", "Lote 10", "Trechos em lotes diferentes", "Sem lote"]
     assert len({c.cor for c in linhas}) == 5
-    assert ca.contar(vs) == {"=Lote 10": 6, "=Lote 2": 2, ca.VARIOS: 1, ca.SEM: 1}      # a V1 do mezanino em dois; a da cobertura, sem
+    assert ca.Pintura(vs, {}).contar() == {"=Lote 10": 6, "=Lote 2": 2, ca.VARIOS: 1, ca.SEM: 1}      # a V1 do mezanino em dois; a da cobertura, sem
     cores = ca.cores(vs, linhas, frozenset({ca.SEM}))
     assert len(cores) == 9 and cores[v1[0].ids[0]] == ca.COR_VARIOS and {cores[q.id] for q in e.pilares} == {linhas[2].cor}
     so_vigas = {i: v for i, v in vs.items() if i not in {q.id for q in e.pilares}}      # com menos peças à vista, a mesma cor
@@ -488,7 +488,7 @@ def test_legenda_com_muitos_lotes_cabe_na_vista(em_lotes, qtbot):
     o.lotes.update({f"x{k}": f"Lote {k}" for k in range(3, 60)})
     e.barras_metalicas = [type("B", (), {"id": f"x{k}"})() for k in range(3, 60)]
     do_aco = {f"x{k}": frozenset({f"Lote {k}"}) for k in range(3, 60)}
-    baixa.mostrar(ca.LOTE, ca.classes(e, ca.LOTE, do_aco), ca.contar(do_aco), frozenset(), False)
+    baixa.mostrar(ca.LOTE, ca.classes(e, ca.LOTE, do_aco), ca.Pintura(do_aco, {}).contar(), frozenset(), False)
     assert len(baixa.linhas) == 58 and baixa.height() <= vista.area_desenho.height() and baixa.rolagem.height() < baixa.grade.sizeHint().height()
     e.barras_metalicas = []
 

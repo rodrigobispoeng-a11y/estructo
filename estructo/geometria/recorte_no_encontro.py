@@ -2,7 +2,8 @@
 Advance Steel). Sem Qt.
 
 É uma macro de ligação que só corta: reto na face da outra peça, com as mesas recortadas onde elas se cruzam, ou em meia esquadria nas duas. O
-perfil que acaba antes da outra peça cresce até ela. O tubo que chega em tubo redondo sai com a boca de lobo (MET.34b). A linha lançada não muda, e o pórtico continua o mesmo.
+perfil que acaba antes da outra peça cresce até ela. O tubo que chega em tubo redondo sai com a boca de lobo (MET.34b). O perfil curvo entra pela
+tangente do arco no lugar do encontro, cortado ou recebendo a outra peça (MET.34d). A linha lançada não muda, e o pórtico continua o mesmo.
 """
 from __future__ import annotations
 
@@ -22,6 +23,8 @@ PARA_DENTRO = 1.0                # m: a peça que passa da outra se corta até a
 ENTRE_EIXOS = 0.10               # m: até aqui os eixos das duas peças da meia esquadria se encontram
 NO_MESMO_NO = 0.25               # m entre as pontas que chegam juntas a uma terceira peça
 COSSENO = lm.COSSENO_DO_CORTE + 0.01
+FLECHA_NA_FACE = 3.0             # mm: quanto o perfil curvo pode se afastar do pedaço reto na largura da peça que chega (D-3466), como na chapa simples
+TORTA = "quase paralela"
 
 
 def recortar(obra, v: dict, f) -> None:
@@ -49,32 +52,83 @@ def encontros(obra, peca: str, outra: str) -> list:
     """Cada ponta da peça que chega à face da outra, também fora do esquadro. Como `ligacoes_metalicas._encontros`, sem pedir que a face fique
     perpendicular à largura da peça."""
     saida, rasa = [], False
-    for q in obra.de[peca]:
+    for q, ponta, fora in obra.pontas(peca):
         if q.s1 - q.s0 < gl.TOCO:
             continue
-        for ponta, fora in gl._pontas(q):  # noqa: SLF001
-            dentro = min(PARA_DENTRO, (q.s1 - q.s0) / 2)
-            p = ponta - dentro * fora
-            batidas = [(ts[0][0], w) for w in obra.de[outra] if (ts := [t for t in w.trechos(p, fora) if t[1] > 1e-6])]
-            batidas = [b for b in batidas if -1e-6 <= b[0] <= dentro + gl.ALEM]
-            if not batidas:
-                continue
-            t, w = min(batidas, key=lambda b: b[0])
-            face = p + t * fora
-            n = gl._normal(w, face, fora)  # noqa: SLF001
-            cos = float(-n @ fora)
-            if cos < COSSENO:
-                rasa = True
-                continue
-            Z = np.cross(n, q.R[:, 1])
-            Z = gl._uni(Z if Z @ q.R[:, 2] > 0 else -Z)  # noqa: SLF001
-            Y = gl._uni(q.R[:, 1] - (q.R[:, 1] @ n) * n)  # noqa: SLF001
-            em_pe = abs(float(w.R[:, 0] @ Z)) >= abs(float(w.R[:, 0] @ Y))
-            saida.append(gl._Encontro(q, w, face, n, Y, Z, float(-fora @ Z) / cos, cos, ponta + 0.005 * fora, em_pe))  # noqa: SLF001
+        e = _na_face(obra, outra, q, ponta, fora)
+        if isinstance(e, gl._Encontro) and peca in obra.arcos:  # noqa: SLF001
+            e = _na_ponta_do_arco(obra, peca, outra, e, ponta + 0.005 * fora, 1.0 if fora @ q.R[:, 0] > 0 else -1.0)
+        if isinstance(e, gl._Encontro):  # noqa: SLF001
+            saida.append(e)
+        rasa = rasa or e == TORTA
     if not saida:
         raise LigacaoInvalida(f"{obra.nome(peca)} chega quase paralela à face de {obra.nome(outra)}" if rasa else
                               f"nenhuma ponta de {obra.nome(peca)} chega a {obra.nome(outra)}")
     return saida
+
+
+def _na_face(obra, outra: str, q, ponta, fora):
+    """O encontro de uma ponta com a face da outra; `TORTA` se chega quase paralela, None se não chega."""
+    dentro = min(PARA_DENTRO, (q.s1 - q.s0) / 2)
+    p = ponta - dentro * fora
+
+    def batida(ws):
+        batidas = [(ts[0][0], w) for w in ws if (ts := [t for t in w.trechos(p, fora) if t[1] > 1e-6])]
+        return min((b for b in batidas if -1e-6 <= b[0] <= dentro + gl.ALEM), key=lambda b: b[0], default=None)
+    achada = batida(obra.trechos.get(outra) or obra.de[outra])
+    if outra in obra.arcos:                                  # o pedaço reto que toca o arco onde a peça chega; a junta de dois trechos pode escapar da reta
+        perto = ponta if achada is None else p + achada[0] * fora
+        for _ in range(5):
+            w = obra.ao_lado(outra, perto)
+            nova = batida([w]) if w is not None else None
+            if nova is None:
+                break
+            achada = nova
+            perto = p + nova[0] * fora
+    if achada is None:
+        return None
+    t, w = achada
+    face = p + t * fora
+    n = gl._normal(w, face, fora)  # noqa: SLF001
+    cos = float(-n @ fora)
+    if cos < COSSENO:
+        return TORTA
+    Z = np.cross(n, q.R[:, 1])
+    Z = gl._uni(Z if Z @ q.R[:, 2] > 0 else -Z)  # noqa: SLF001
+    Y = gl._uni(q.R[:, 1] - (q.R[:, 1] @ n) * n)  # noqa: SLF001
+    em_pe = abs(float(w.R[:, 0] @ Z)) >= abs(float(w.R[:, 0] @ Y))
+    return gl._Encontro(q, w, face, n, Y, Z, float(-fora @ Z) / cos, cos, ponta + 0.005 * fora, em_pe)  # noqa: SLF001
+
+
+def _na_ponta_do_arco(obra, peca: str, outra: str, e, fim, sentido: float):
+    """MET.34d: o encontro do perfil curvo, pela tangente no lugar em que o arco chega à face."""
+    from estructo.geometria.solidos_metalicos import no_plano
+    for _ in range(4):                                       # a face pode ser curva, a do tubo redondo
+        q = obra.na_tangente(peca, no_plano(obra.arcos[peca], e.o, e.X), sentido)
+        e = _na_face(obra, outra, q, q.origem, sentido * q.R[:, 0])
+        if not isinstance(e, gl._Encontro):  # noqa: SLF001
+            return e
+    e.fim = fim
+    return e
+
+
+def _da_curva(obra, outra: str, e, secao, fora) -> float:
+    """mm a mais de recuo na peça que chega ao perfil curvo pelo lado de dentro do arco, para as beiradas dela não entrarem nele. Recusa a curva
+    fechada demais para a largura da peça (D-3466)."""
+    arco = obra.arcos.get(outra)
+    if arco is None:
+        return 0.0
+    ao_longo, meia = e.w.R[:, 0], 0.0
+    for u, b in secao:
+        x = u * e.q.R[:, 1] + b * e.q.R[:, 2]
+        meia = max(meia, abs(float((x - float(x @ e.X) / float(fora @ e.X) * fora) @ ao_longo)))
+    raio = e.w.origem - np.array(arco.centro)
+    flecha = 1000 * (arco.raio - math.sqrt(max(arco.raio ** 2 - meia ** 2, 0.0))) * float(e.X @ gl._uni(raio))  # noqa: SLF001
+    if abs(flecha) > FLECHA_NA_FACE:
+        chega = next(i for i in obra.x.pecas[:2] if i != outra)
+        raise LigacaoInvalida(f"{obra.nome(outra)} se afasta {abs(flecha):.0f} mm da reta na largura de {obra.nome(chega)}: "
+                              f"o recorte vale até {FLECHA_NA_FACE:.0f} mm (D-3466)")
+    return max(0.0, -flecha)
 
 
 def _reto(obra, v: dict, f) -> None:
@@ -82,8 +136,10 @@ def _reto(obra, v: dict, f) -> None:
     _cortavel(obra, peca)
     for e in encontros(obra, peca, outra):
         p, w, fora = pf.perfil(e.q.nome), pf.perfil(e.w.nome), -_eixo(e)
-        folga = v["folga"]
-        if v["boca"] and v["angulo"] != lm.NO_ESQUADRO and w.forma == "TC" and p.forma in ("TC", "TR") and obra.tipo(peca) == ps.BARRA:
+        folga = v["folga"] + _da_curva(obra, outra, e, e.q.secao, fora)
+        if v["boca"] and peca in obra.arcos and w.forma == "TC" and p.forma in ("TC", "TR"):
+            f.avisar("A ponta do tubo curvo sai plana: a boca de lobo é só do tubo reto (D-3466).")
+        elif v["boca"] and v["angulo"] != lm.NO_ESQUADRO and w.forma == "TC" and p.forma in ("TC", "TR"):
             _boca(obra, peca, outra, e, p, w, folga, f)
             continue
         pontos = [(u * e.q.R[:, 1] + b * e.q.R[:, 2]) for u, b in e.q.secao]                       # m, do eixo a cada quina da seção
@@ -94,6 +150,7 @@ def _reto(obra, v: dict, f) -> None:
         onde = v["onde"]
         if aba and onde != lm.ANTES_DAS_MESAS:
             cima, baixo, passa = _mesas(e, p, w)
+            passa = passa and not (peca in obra.arcos and (cima or baixo))
             if onde == lm.AUTOMATICO:
                 onde = lm.NA_FACE if passa else lm.ANTES_DAS_MESAS
         if onde == lm.ANTES_DAS_MESAS:
@@ -101,6 +158,8 @@ def _reto(obra, v: dict, f) -> None:
         f.auto.update(recorte_cima=cima, recorte_baixo=baixo)
         cima = cima if v["recorte_cima"] is None else v["recorte_cima"]
         baixo = baixo if v["recorte_baixo"] is None else v["recorte_baixo"]
+        if peca in obra.arcos and (cima or baixo):
+            raise LigacaoInvalida(f"{obra.nome(peca)} é um perfil curvo e não recebe recorte nas mesas: pare o perfil antes das mesas (D-3466)")
         if cima + baixo > p.h - 20.0:
             raise LigacaoInvalida("os recortes tiram quase toda a alma: pare o perfil antes das mesas")
         x = folga + (aba if onde == lm.ANTES_DAS_MESAS else 0.0)
@@ -135,6 +194,7 @@ def _boca(obra, peca: str, outra: str, e, p, w, folga: float, f) -> None:
     except bl.ForaDoTubo as erro:
         raise LigacaoInvalida(f"{obra.nome(peca)} não cabe inteiro em {obra.nome(outra)}: {erro}. Desligue «Boca de lobo no tubo» para a ponta plana") from None
     ponto = e.o + float(andam.max()) * fora
+    _alcanca(obra, peca, e.o)                                # daí à curva, a viga cresce com a ligação
     f.auto.update(recorte_cima=0.0, recorte_baixo=0.0, recorte_comprimento=0.0)
     f.cortar(peca, ponto, e.fim if (e.fim - ponto) @ fora > 0.005 else ponto + 0.01 * fora, fora)
     eixo = boca[1]

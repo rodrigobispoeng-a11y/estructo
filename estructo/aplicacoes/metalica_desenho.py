@@ -227,14 +227,15 @@ def inventario(obra: Obra) -> list[Item]:
     if obra.ligacoes or obra.bases and obra.verificadas:
         saida.append(Item(GRUPO_LIGACOES, QUADRO, f"{len(obra.ligacoes)} detalhes"))
     das_chapas = {c.id for c in obra.o.edificio.chapas_metalicas if not c.perfil}
+    dos_tubos = []
     for k, m in enumerate((*f.pilares, *f.vigas, *f.barras)):
         soldadas = {i for ids in f.conjuntos.get(m.marca, ()) for i in ids} - das_chapas       # a chapa escolhida pede só o desenho dela
-        saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.perfil}", frozenset(soldadas | set(m.elementos)), (k, m)))
+        saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.perfil}", todas := frozenset(soldadas | set(m.elementos)), (k, m)))
+        dos_tubos += [(todas, m, *x) for x in gt.da_marca(m)]
     for k, m in enumerate(f.trelicas):
         saida.append(Item(GRUPO_CONJUNTOS, m.marca, f"{m.quantidade}× {m.peca.tipo}", frozenset(m.elementos), (k, m), True))
-    for k, m in enumerate(f.barras):
-        if feitos := gt.do_conjunto(m.peca):
-            saida.append(Item(GRUPO_GABARITOS, mg.nome(m.marca), f"{m.quantidade}× {m.peca.perfil}", frozenset(m.elementos), (m, feitos, k)))
+    for k, (todas, m, nome, p, feitos) in enumerate(dos_tubos):
+        saida.append(Item(GRUPO_GABARITOS, mg.nome(nome), mg.texto(m, p), todas, (m, nome, p, feitos, k)))
     com = _elementos_das_chapas(obra)
     for k, (c, marca) in enumerate(f.chapas.items()):
         saida.append(Item(GRUPO_CHAPAS, mj.nome_da_chapa(marca), f"{f.quantas[c]}× {c.texto('Ch ')}", com.get(marca, frozenset()), (k, c, marca)))

@@ -1273,8 +1273,9 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     for a, b, tira, texto, na_frente in _biseis(c):
         f.reta(N_CHAPA, a, b, cheia=na_frente)
         meio = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-        para_dentro = (math.copysign(4.0, L / 2 - meio[0]), math.copysign(4.0, H / 2 - meio[1]))          # longe das cotas de fora
-        mv.chamada_livre(f, oc, [texto], f.p(meio), raio=0.0, nivel=N_CHAPA, preferir=para_dentro)
+        cabe = 2 * _largura(texto, sd.TEXTO_MM) * mm < larg    # na chapa grande, para dentro, longe das cotas; na pequena, onde houver lugar
+        lado = (math.copysign(4.0, L / 2 - meio[0]), math.copysign(4.0, H / 2 - meio[1])) if cabe else (1.0, -1.0)
+        mv.chamada_livre(f, oc, [texto], f.p(meio), raio=0.0, nivel=N_CHAPA, preferir=lado)
     if isinstance(c, px.ChapaExata) and (c.dobras or c.bordas or c.oblongos or c.escareados):
         _trabalho_da_chapa(f, oc, c)
     x0, y0, _x1, y1 = f.caixa()
@@ -1343,6 +1344,8 @@ def _janela(v) -> tuple[list[str], list[float], list[float]]:
     if roda:
         return [f"ABERTURA ø{_mm(2 * roda[1])}"], [roda[0][0]], [roda[0][1]]
     cantos, arcos = _sem_arcos(v)
+    if rasgo := _rasgo(v):                                   # as pontas são meias-voltas: não há vértice a que voltar
+        cantos, arcos = rasgo
     raios = sorted({r for r, _p in arcos})
     embaixo = [" e ".join(f"R{_mm(r)}" for r in raios)] if raios else []
     xs, ys = ([f(p[k] for p in v) for f in (min, max)] for k in (0, 1))
@@ -1355,6 +1358,17 @@ def _janela(v) -> tuple[list[str], list[float], list[float]]:
             meio = [sum(p[k] for p in cantos) / 4 for k in (0, 1)]
             return [f"ABERTURA {_mm(round(a))} × {_mm(round(b))}, a {_mm(round(giro, 1))}°", *embaixo], [meio[0]], [meio[1]]
     return [f"ABERTURA {' × '.join(_mm(round(q[1] - q[0], 1)) for q in (xs, ys))}", *embaixo], xs, ys
+
+
+def _rasgo(v):
+    """Como `_sem_arcos`, para o rasgo de pontas redondas: os cantos do retângulo em volta e o raio, a meia largura. Nada, se não for um."""
+    from shapely.geometry import Polygon
+    g = Polygon(v)
+    cantos = list(g.minimum_rotated_rectangle.exterior.coords)[:4]
+    a, b = sorted(math.dist(cantos[k], cantos[k + 1]) for k in (0, 1))
+    if len(v) < 16 or abs(g.area - (a * b - (1 - math.pi / 4) * a * a)) > 0.01 * a * a or b - a < 0.5:
+        return None
+    return cantos, [(round(a) / 2 if abs(a - round(a)) < 0.3 else round(a / 2, 1), cantos[0])]
 
 
 def _sem_arcos(contorno) -> tuple[list, list]:

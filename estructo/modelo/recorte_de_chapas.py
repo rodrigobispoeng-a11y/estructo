@@ -24,6 +24,7 @@ FORMAS_EM_VOLTA = (CONTORNO_REAL, RETANGULAR)
 RENTE, NO_ESQUADRO, MEIA_ESQUADRIA = "Em bisel, rente à peça", "No esquadro", "Meia-esquadria com a outra chapa"
 ENCONTROS = (RENTE, NO_ESQUADRO, MEIA_ESQUADRIA)
 SEM_BISEL = 0.05                 # °
+PONTA_DE_BRACO = math.radians(135)                        # o canto, mesmo chanfrado ou em cordas, vira menos que isso; a ponta de um braço vira 180°
 NADA = 1e-7                      # m²: o recorte que não tira nada, e a lasca que não é peça
 
 
@@ -56,15 +57,16 @@ def _com_raio(forma, raio: float, chapa):
         lados = [(p[k] - p[k - 1], p[(k + 1) % len(p)] - p[k]) for k in range(len(p))]
         giros = [math.atan2(u[0] * v[1] - u[1] * v[0], float(u @ v)) for u, v in lados]
         saida.append(redonda)
-        tirado = g.difference(redonda.buffer(1e-9))
+        tirado = g.difference(redonda.buffer(2e-6))
         for x in getattr(tirado, "geoms", [tirado]):
             if x.is_empty or x.area < 1e-10:
                 continue
             perto = [(q, giro) for q, giro in zip(p, giros) if giro > 0.01 and x.distance(Point(q)) < 1e-7]
-            if not any(x.hausdorff_distance(Point(q)) <= 1.05 * raio * max(1.0, math.tan(giro / 2)) for q, giro in perto):
+            ponta = len(perto) > 1 and sum(giro for _q, giro in perto) > PONTA_DE_BRACO
+            if ponta or not any(x.hausdorff_distance(Point(q)) <= 1.05 * raio * max(1.0, math.tan(giro / 2)) for q, giro in perto):
                 raise cm.ComandoRecusado("o raio não cabe na parte mais estreita do recorte")
             if not any(chapa.contains(Point(q)) and chapa.exterior.distance(Point(q)) > 1e-6 for q, _giro in perto):
-                saida.append(x.buffer(2e-9))
+                saida.append(x.buffer(5e-6).intersection(g))
     return unary_union(saida)
 
 
@@ -99,6 +101,8 @@ def recortar_em_volta(edificio, ident: str, outras, folga: float = 0.0, forma: s
             raise cm.ComandoRecusado(f"{_peca(edificio, i)[1].nome} não passa por {antes.nome}")
         g = g.minimum_rotated_rectangle if forma == RETANGULAR else g
         partes.append(_com_raio(g.buffer(folga, join_style="mitre", mitre_limit=3.0) if folga else g, raio, chapa))
+        if raio and g.intersection(chapa).difference(partes[-1]).area > NADA:
+            raise cm.ComandoRecusado(f"com esse raio, {_peca(edificio, i)[1].nome} não passa nos cantos: aumente a folga ou diminua o raio")
     return _mudar(edificio, antes, _tirar(edificio, antes, unary_union(partes)), "Recortar")
 
 

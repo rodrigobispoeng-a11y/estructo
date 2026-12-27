@@ -909,8 +909,11 @@ class _Conferencia:
         minima = lg.borda_minima(q.d)
         for i, a, b in q.trechos:
             p = q.cabeca + q.dir * (a + b) / 2
-            chapa = next((c for c in self.e.chapas_metalicas if c.id == i and c.aberturas and not c.dobras), None)
-            vazio = min((Polygon(x).distance(Point(*chapa.no_plano(p)[:2])) for x in chapa.aberturas), default=9.0) if chapa else 9.0          # MET.42b
+            vazio = math.inf                                 # MET.42b: até a abertura da chapa, no trecho plano em que o furo está
+            for w in (w for c in self.e.chapas_metalicas if c.id == i and c.aberturas for w in pa.trechos_da_chapa(c) if w.aberturas):
+                z, *s = w.local(p)
+                if w.s0 - 1e-3 < z < w.s1 + 1e-3 and Polygon(w.secao).contains(Point(s)):
+                    vazio = min(vazio, *(Polygon(x).distance(Point(s)) for x in w.aberturas))
             for corpo in self.por_id[i]:
                 if not (np.all(p > corpo.lo - 1e-3) and np.all(p < corpo.hi + 1e-3)):
                     continue

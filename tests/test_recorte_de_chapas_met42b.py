@@ -386,3 +386,53 @@ def test_a_chamada_da_abertura_diz_o_raio_e_o_giro(e):
     girada = [(1000 * x, 1000 * y) for x, y in rc.retangulo(0.3, 0.2, 0.2, 0.1, 30.0)]
     texto, xs, ys = _janela(girada)
     assert texto == ["ABERTURA 200 × 100, a 30°"] and (xs, ys) == ([pytest.approx(300.0)], [pytest.approx(200.0)])
+
+
+T_CURTO = [(0.2, 0.2), (0.3, 0.2), (0.3, 0.3), (0.256, 0.3), (0.256, 0.32), (0.244, 0.32), (0.244, 0.3), (0.2, 0.3)]          # mesa de 100 × 100, braço de 12 × 20
+
+
+@pytest.mark.parametrize("forma,raio,cabe", [
+    (T_CURTO, 0.005, True), (T_CURTO, 0.008, False), (T_CURTO, 0.025, False), (T_CURTO, 0.04, False),
+    (rc.retangulo(0.3, 0.2, 0.1, 0.05), 0.025, True), (rc.retangulo(0.3, 0.2, 0.1, 0.05), 0.026, False),          # o rasgo de pontas redondas
+    (rc.retangulo(0.3, 0.2, 0.3, 0.2, 17.0), 0.1, True), (rc.retangulo(0.3, 0.2, 0.01, 0.01), 0.02, False), (rc.retangulo(0.3, 0.2, 0.1, 0.01), 0.12, False)])
+def test_o_raio_vai_ate_a_meia_largura(e, forma, raio, cabe):
+    c = _chapa(e, "C1", 0.6, 0.4)
+    if not cabe:
+        with pytest.raises(cm.ComandoRecusado, match="raio não cabe"):
+            rc.recortar(e, c.id, forma, raio)
+        return
+    d, cantos = _depois(e, rc.recortar(e, c.id, forma, raio), c.id), 6 if forma is T_CURTO else 4
+    assert 0.24 - d.area == pytest.approx(Polygon(forma).area - cantos * (1 - 4.5 * math.sin(math.radians(10))) * raio ** 2, abs=1.5e-6)          # o quarto de volta sai em 9 cordas
+
+
+def test_o_canto_chanfrado_ainda_se_arredonda(e):
+    """Raio de 40 num retângulo de 200 × 160 com os cantos chanfrados de 5: o chanfro some no arco."""
+    q = Polygon(rc.retangulo(0.3, 0.2, 0.19, 0.15)).buffer(0.005, join_style="bevel")
+    c = _chapa(e, "C1", 0.6, 0.4)
+    d = _depois(e, rc.recortar(e, c.id, list(q.exterior.coords)[:-1], 0.04), c.id)
+    assert 0.24 - d.area == pytest.approx(0.2 * 0.16 - (4 - math.pi) * 0.04 ** 2, rel=2e-3)
+
+
+def test_em_volta_com_raio_maior_que_a_folga_e_recusado(e):
+    c = _chapa(e, "C1", 0.6, 0.4)
+    p = _barra(e, "B9", "W 200 × 26,6", (30.3, 5.2, 9.0), (30.3, 5.2, 11.0))
+    with pytest.raises(cm.ComandoRecusado, match="não passa nos cantos"):
+        rc.recortar_em_volta(e, c.id, [p.id], 0.0, rc.RETANGULAR, raio=0.02)
+    rc.recortar_em_volta(e, c.id, [p.id], 0.01, rc.RETANGULAR, raio=0.02)          # falta (√2 − 1) · 20 = 8,3 na diagonal; a folga dá 14,1
+
+
+@pytest.mark.parametrize("dobras", [[], [(0.52, 0.4, 0.52, 0.0, 90.0, 10.0)]])
+def test_o_parafuso_perto_da_abertura_na_chapa_dobrada(e, dobras):
+    from estructo.aco import conferencia_modelo as cf
+    a = _chapa(e, "C1", 0.6, 0.4, aberturas=[rc.retangulo(0.4, 0.2, 0.1, 0.1)], dobras=dobras)
+    e.parafusos_metalicos.append(ps.ParafusosMetalicos("PF1", lugares=[a.ponto(0.335, 0.2, 0.015)], direcao=(0.0, 0.0, -1.0), diametro='3/4"'))
+    _chapa(e, "C2", 0.3, 0.4, origem=(30.0, 5.0, 10.01) if not dobras else (30.05, 5.0, 10.01))
+    assert ["15 mm da borda" in x.texto for x in cf.conferir(e) if x.tipo == cf.BORDA and "C1" in x.nomes] == [True]
+
+
+def test_o_rasgo_girado_na_ficha(e):
+    from estructo.aplicacoes.metalica_conjuntos import _janela
+    for raio in (0.05, 0.0499):
+        g = rc._com_raio(Polygon(rc.retangulo(0.3, 0.2, 0.3, 0.1, 30.0)), raio, Polygon(rc.retangulo(0.3, 0.2, 0.6, 0.4)))  # noqa: SLF001
+        texto, xs, ys = _janela([(round(1000 * x, 1), round(1000 * y, 1)) for x, y in g.exterior.coords[:-1]])
+        assert texto == ["ABERTURA 300 × 100, a 30°", "R50"] and xs[0] == pytest.approx(300.0, abs=0.1) and ys[0] == pytest.approx(200.0, abs=0.1)

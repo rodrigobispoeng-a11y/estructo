@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
                                QWidget)
 
+from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo_ui.barra_opcoes import ligar_familia
@@ -15,8 +16,12 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
-            cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa"}
-CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes"}
+            cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
+            cj.ABERTURA: "macro_abertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
+            cj.ESCADA: "macro_escada", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
+            cj.HELICOIDAL: "macro_escada_helicoidal"}
+CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
+          cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
         cj.VERTICAL: "Marque dois cantos opostos do painel, entre os pilares.",
@@ -24,8 +29,20 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.COBERTURA: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos.",
         cj.CORRENTES: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.FECHAMENTO: "Marque dois cantos opostos da parede, do pé de um pilar ao alto do outro.",
+        cj.ABERTURA: "Marque dois cantos opostos do vão, na vista da parede já fechada.",
+        cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
+        cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
+        cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
+        cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
+        cj.GUARDA_CORPO: "Clique nas vigas ou nas longarinas. A longarina traz as outras do mesmo lado da escada.",
+        cj.MARINHEIRO: "Numa vista de lado, marque o pé e o topo na face da parede ou do perfil. Na planta, a face e depois o lado de quem sobe.",
+        cj.HELICOIDAL: "Na planta, marque o centro do poste e depois onde ela começa. Numa vista de lado, o pé e o topo do poste.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
-ESCOLHA = {cj.CORRENTES: "Escolha terças."}
+ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento.",
+          cj.GUARDA_CORPO: "Escolha vigas ou longarinas de escada."}
+SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL)          # os cortes, as chapas e as cargas delas vivem na macro
+
+_COM_MODELO = {m.tipo for m in ct.MODELOS if m.tipo}
 
 
 class _CampoPerfil(QWidget):
@@ -36,7 +53,7 @@ class _CampoPerfil(QWidget):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         familia = ba.familia_de(valor)
-        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS if f not in ba.COM_MEDIDAS], familia),
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.familias(familia, de_barra=True) if f not in ba.COM_MEDIDAS], familia),
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia, valor)], valor)}
         ligar_familia(self.campos)
         self.campos["familia"].setMinimumWidth(84)
@@ -61,8 +78,10 @@ class PainelMacro(QFrame):
     soltar = Signal()
     apagar = Signal()
     fechar = Signal()
+    listar = Signal()
+    guardarPadrao = Signal()         # MET.38c e, nas escadas, AS.11b
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
-    AO_MUDAR = "Mude os valores e aplique. Barra mudada à mão volta a seguir a macro."
+    AO_MUDAR = "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro."
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -75,7 +94,7 @@ class PainelMacro(QFrame):
         coluna = QVBoxLayout(self)
         coluna.setContentsMargins(10, 8, 10, 8)
         topo = QHBoxLayout()
-        self.titulo = QLabel()
+        self.titulo = QLabel(wordWrap=True)
         self.titulo.setStyleSheet("font-weight: 600; font-size: 14px")
         fechar = QPushButton("Fechar", flat=True, toolTip="Volta a selecionar (Esc)")
         fechar.clicked.connect(self.fechar)
@@ -98,7 +117,13 @@ class PainelMacro(QFrame):
         self.coluna = coluna
         coluna.addWidget(self.rolagem, 1)
         coluna.addWidget(self.resumo)
+        self.botao_lista = QPushButton("Lista de chapas…", toolTip="Quantidade, medidas e massa das chapas de todo o edifício")
+        self.botao_lista.clicked.connect(self.listar)
+        self.botao_padrao = QPushButton("Salvar como padrão…", toolTip="Guarda estes valores com nome e código seus, na categoria deles na biblioteca.")
+        self.botao_padrao.clicked.connect(self.guardarPadrao)
+        botoes.addWidget(self.botao_padrao)
         coluna.addLayout(botoes)
+        coluna.addWidget(self.botao_lista)
 
     # --- montagem -------------------------------------------------------------------------------------------------
     def abrir(self, tipo: str, conjunto=None) -> None:
@@ -109,10 +134,27 @@ class PainelMacro(QFrame):
         self._escrever({**self.fonte.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
         self._calado = False
         self.titulo.setText(f"{conjunto.nome}: {tipo.lower()}" if conjunto is not None else tipo)
-        self.como.setText(self.AO_MUDAR if conjunto is not None else self.COMO[tipo])
+        chapas = tipo in cj.SEM_BARRAS
+        self.como.setText(self.COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
+                          else self.AO_MUDAR)
+        self.botao_lista.setVisible(chapas)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
-        self.botao_soltar.setVisible(conjunto is not None)
+        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, *SEM_SOLTAR) and not chapas)        # sem a macro a parede se fecharia
         self.botao_apagar.setVisible(conjunto is not None)
+        self.botao_padrao.setVisible(tipo in _COM_MODELO)
+        self._mostrar_os_que_valem()
+
+    def mostrar_modelo(self, modelo) -> None:
+        """MET.38: o nome, os cliques na ordem e os valores da figura."""
+        self.titulo.setText(modelo.titulo)
+        self.como.setText(ct.ordem(modelo))
+        self.levar({**self.valores(), **ct.da_figura(modelo)})
+
+    def levar(self, valores: dict) -> None:
+        """MET.36: os valores mudados fora do painel, sem avisar como digitados aqui."""
+        self._calado = True
+        self._escrever(valores)
+        self._calado = False
         self._mostrar_os_que_valem()
 
     def _montar(self, tipo: str) -> None:
@@ -219,6 +261,7 @@ class PainelMacro(QFrame):
                 self._calado, antes = True, self._calado
                 campo.trocar_opcoes([(o, o) for o in lista], v[p.chave] if v[p.chave] in lista else lista[0])
                 self._calado = antes
+                v[p.chave] = campo.valor()                   # a lista seguinte pode depender desta
         valem = self.fonte.valendo(self.tipo, self.valores())
         for chave, campo in self.campos.items():
             campo.setVisible(chave in valem)

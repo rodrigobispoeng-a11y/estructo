@@ -14,6 +14,7 @@ ACOES = (
     ("metalica.contraventamento", lambda j: j.abrir_macro_metalica("Contraventamento vertical")),
     ("metalica.pilar_trelicado", lambda j: j.abrir_macro_metalica("Pilar treliçado")),
     ("metalica.ligacoes", lambda j: j.abrir_macro_metalica("ligar_pecas")),  # MET.28
+    ("metalica.ligacoes_categoria", lambda j: j.abrir_ligacoes_por_categoria()),  # MET.38
     ("metalica.ligacoes_projeto", lambda j: j.ligacoes.abrir_lista()),  # MET.29
     ("metalica.importar_ligacoes", lambda j: j.ligacoes.importar()),
     ("metalica.soldar", "soldar_pecas"),  # MET.25
@@ -32,7 +33,16 @@ ACOES = (
     ("modelo.grupos", lambda j: j.grupos.abrir_caixa()),  # MET.22g
     ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
     ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
+    ("metalica.abertura", lambda j: j.abrir_macro_metalica("Porta ou janela")),
+    ("metalica.telhas", lambda j: j.abrir_macro_metalica("Telhas da cobertura")),  # AS.9a
+    ("metalica.telhas_parede", lambda j: j.abrir_macro_metalica("Telhas e painéis da parede")),
+    ("metalica.steel_deck", lambda j: j.abrir_macro_metalica("Steel deck e painéis")),
+    ("metalica.lista_chapas", lambda j: j.abrir_lista_de_chapas()),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
+    ("metalica.escada", lambda j: j.abrir_macro_metalica("Escada")),
+    ("metalica.escada_marinheiro", lambda j: j.abrir_macro_metalica("Escada marinheiro")),
+    ("metalica.escada_helicoidal", lambda j: j.abrir_macro_metalica("Escada helicoidal")),
+    ("metalica.guarda_corpo", lambda j: j.abrir_macro_metalica("Guarda-corpo")),
     ("metalica.posicao", "posicionar_perfis"),  # MET.32
     ("metalica.curvar", "curvar_perfis"),  # AS.4c
     ("metalica.agrupar", "agrupar_perfis"),  # MET.21h

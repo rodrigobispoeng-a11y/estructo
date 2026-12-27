@@ -35,7 +35,7 @@ class Folha:
 
 
 def _descricao_da_chapa(c) -> str:
-    return "Dobrada" if getattr(c, "dobra", ()) else "Recortada" if len(c.contorno) != 4 else ""
+    return "Dobrada" if getattr(c, "dobra", ()) or getattr(c, "dobras", ()) else "Recortada" if len(c.contorno) != 4 else ""
 
 
 def folhas(f: fb.Fabricacao, pecas: Iterable[li.Peca], inteira: bool) -> list[Folha]:

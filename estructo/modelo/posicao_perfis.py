@@ -42,6 +42,9 @@ def campos_de(edificio, tipo: str, x) -> tuple[str, ...]:
     macro = cj.da_barra(edificio, x.id)
     if macro is None:
         return CAMPOS
+    from estructo.modelo import encosto_longarinas as el
+    if macro.tipo in (cj.FECHAMENTO, cj.ABERTURA) and el.manda(macro, edificio.conjuntos_metalicos):
+        return ()                                           # AS.9e
     return () if macro.tipo in (cj.TESOURA, cj.PILAR) else tuple(bm.POSICAO)        # o giro é o que a macro calcula
 
 

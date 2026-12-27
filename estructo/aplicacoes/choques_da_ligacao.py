@@ -78,7 +78,7 @@ def _em_volta(edificio, x, feito: Feito, ids: dict[str, str]):
     novo.parafusos_metalicos += [replace(g, id=ids[k], nome=f"{x.nome}.{k}") for k, g in feito.parafusos.items()]
     novo.soldas_metalicas = []
     # as que ficam continuam a cortar os perfis; esta corta como `feito` diz
-    esta = replace(copy.copy(x), cortes=list(feito.cortes), recortes=list(feito.recortes), desvios=list(feito.desvios))
+    esta = replace(copy.copy(x), cortes=list(feito.cortes), recortes=list(feito.recortes), desvios=list(feito.desvios), bocas=list(feito.bocas))
     novo.ligacoes_metalicas = [q for q in edificio.ligacoes_metalicas if q.id != x.id] + [esta]
     return novo
 

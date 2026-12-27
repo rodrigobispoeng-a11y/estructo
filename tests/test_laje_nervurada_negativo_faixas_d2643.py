@@ -230,3 +230,13 @@ def test_faixa_das_nervuras_fora_da_viga_de_borda():
         k = 0 if abs(p[1] - q[1]) < 1e-9 else 1
         fr = (f.faixa[0][k] - p[k]) / math.dist(p, q)
         assert not f.trecho_na_viga[0] <= fr <= f.trecho_na_viga[1]
+
+
+def test_faixas_juntas_na_minima_mostram_o_maior_momento():
+    """Revisão de 26/12/2026 (EST-OP-VAOS, L4 do Tipo): as faixas das duas pontas do lado, 10,72 e 21,13 kN·m/m, têm as duas a armadura
+    mínima. A camada junta ficava com o momento da primeira, e a laje espelhada, com o outro."""
+    a, b = (dm.Camada(dm.NEGATIVA_BORDA, "y", dm.SUPERIOR, "y1", md, 0.26, as_calc=0.5, as_min=4.5, regra_min="r", bitola=10.0, espacamento=0.135,
+                      regioes=((t, t + 0.6, 5),)) for md, t in ((10.72, 10.0), (21.13, 19.4)))
+    for cams in ([a, b], [b, a]):
+        (c,) = nb._iguais(cams)
+        assert c.md == 21.13 and c.regioes == ((10.0, 10.6, 5), (19.4, 20.0, 5))

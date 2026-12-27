@@ -21,12 +21,19 @@ _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.ENRIJECEDORES: ("Clique na peça 
              lm.NO: ("Clique no pilar, na viga ou no banzo que recebe", "Clique numa das barras que chegam"),
              **{t: ("Clique na peça que recebe: o pilar ou a viga de apoio", "Clique na viga que chega") for t in lm.DE_PONTA},
              lm.SOBRE: ("Clique no apoio: o pilar ou a viga de baixo", "Clique na viga que passa por cima"),
-             **{t: ("Clique na peça a emendar",) for t in lm.DE_EMENDA}, "": ("Clique na primeira peça", "Clique na segunda peça")}
+             **{t: ("Clique na peça a emendar",) for t in lm.DE_EMENDA},
+             lm.SUPORTE: ("Clique na terça",), lm.SUPORTE_DA_LONGARINA: ("Clique na longarina",),
+             lm.ENCONTRO: ("Clique no perfil a cortar", "Clique no perfil que ele encontra"), "": ("Clique na primeira peça", "Clique na segunda peça")}
+
+
+def passos(tipo: str) -> tuple[str, ...]:
+    """Os cliques da macro, na ordem."""
+    return _NA_ORDEM[tipo]
 
 
 def passo(tipo: str, quantas: int) -> str:
     """O que falta clicar; vazio quando já dá para criar. `tipo` vazio: o programa escolhe a ligação."""
-    pedidos = _NA_ORDEM[tipo]
+    pedidos = passos(tipo)
     return pedidos[quantas] if quantas < len(pedidos) else ""
 
 

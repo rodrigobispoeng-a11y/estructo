@@ -32,7 +32,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
                       "=editar.ajustar_ponta", "=editar.cortar"),
     },
     "Ligações e fabricação": {
-        "Ligações": ("*metalica.ligacoes_projeto", "*metalica.ligacoes", "metalica.importar_ligacoes",
+        "Ligações": ("*metalica.ligacoes_projeto", "*metalica.ligacoes_categoria", "*metalica.ligacoes", "metalica.importar_ligacoes",
                      "metalica.biblioteca_ligacoes"),
         "Soldas": ("metalica.soldar", "metalica.separar"),
         "Conjuntos": ("metalica.selecionar_conjunto", "metalica.isolar_conjunto", "metalica.ocultar_conjunto",

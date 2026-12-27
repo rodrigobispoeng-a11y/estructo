@@ -124,6 +124,8 @@ class _Falso:
     def _nomes_da(self, _n):
         return ["C1", "C2"]
 
+    _da_escada, alinhados = {}, ve.Verificador.alinhados
+
 
 def test_o_pilar_leva_o_momento_inteiro_no_no_e_a_metade_na_outra_ponta(monkeypatch):
     """A horizontal da diagonal é 3/5 da força: 30 kN e 12 kN, que a 0,10 m fazem 3,0 e 1,2 kN·m. Somam-se em módulo a 1,0 e a 2,0: no nó, 4,0 e −3,2; na outra ponta, com

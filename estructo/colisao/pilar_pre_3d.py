@@ -5,7 +5,9 @@ Eixos (m) da peça: origem no centro da seção, x ao longo de b, y ao longo de 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
+from estructo.colisao import alca_3d as a3
 from estructo.colisao import barra3d as b3
 from estructo.colisao import cena as cn
 from estructo.colisao import hospedeiro as hp
@@ -28,6 +30,9 @@ def dados(p) -> dict:
          "grampos": [[g.numero, g.medidas_cm[0], g.quantidade] for g, _n in p.grampos],
          "em_toda_barra": any(g.em_toda_barra for g, _n in p.grampos),
          "bainhas": [list(x) for x in p.peca.bainhas]}
+    if a.alca is not None:                                              # PRE.23g
+        x = a.alca
+        d["alca"] = {"lugar": a.dados.fases[0].apoio, "phi": x.phi, "desce": x.desce, "perna": x.perna, "fora": a.alcas_fora}
     if p.cinta is not None:
         from estructo.aplicacoes.peca_pre_moldada_armadura import _aco_da_cinta
         d |= {"marca_cinta": p.cinta.numero, "aco_cinta": ACO_FERRO[_aco_da_cinta(p.cinta)]}
@@ -53,6 +58,16 @@ def bainhas(d: dict) -> list[b3.Barra3D]:
         saida.append(b3.Barra3D(f"Bainha ø{diametro * 1000:.0f}#{k}", tuple(pontas), bitola=diametro * 1000.0, uso=BAINHA, papel=BAINHA, marca=None,
                                 elemento=d["nome"]))
     return saida
+
+
+def _alcas(d: dict, barras) -> list[b3.Barra3D]:
+    """As duas na face −y, a da fôrma que mostra as alças, com o laço ao longo do pilar, no meio dela ou ao lado do furo de levantamento."""
+    if not d.get("alca"):
+        return []
+    meia, fora = d["h"] / 2, d["alca"]["fora"]
+    deitadas = [replace(b, pontos=tuple((z, x, meia - y) for x, y, z in b.pontos)) for b in barras]
+    alcas = a3.colocar(d["alca"], [(fora, False, 1.0), (-fora, True, -1.0)], d["comprimento"], d["h"], deitadas, d["nome"])
+    return [replace(b, pontos=tuple((y, meia - z, x) for x, y, z in b.pontos), sai_por=(0.0, -1.0, 0.0, meia)) for b in alcas]
 
 
 def colocar(d: dict, pilar: str | None = None) -> tuple[list, list, set, list, list]:
@@ -132,6 +147,7 @@ def colocar(d: dict, pilar: str | None = None) -> tuple[list, list, set, list, l
             raise ValueError(f"N{marca}: {contador.get(marca, 0)} grampos no 3D e {quantidade} na prancha")
     concreto = [hp.Prisma(d["nome"], ((-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)), d["comprimento"], cobrimento=c, papel="pilar")]
     barras += dos_consolos
+    barras += _alcas(d, [*barras, *bainhas(d)])
     concreto += misulas
     tubos = bainhas(d)
     vista = [cn._solido(f"{d['nome']}:{x.id}", d["nome"], BAINHA, cn.tubo(x, lados=LADOS_BAINHA), COR_BAINHA, OPACIDADE_BAINHA) for x in tubos]

@@ -440,3 +440,49 @@ def test_a_chapa_longe_nao_divide(g, viga):
         aj.dividir_em(g.e, [viga[0].id], c.id)
     c.origem = (43.0, 0.0, 4.1)
     assert aj.dividir_em(g.e, [viga[0].id], c.id).criados[0].objeto.inicio[0] == pytest.approx(43.0, abs=0.006)
+
+
+@pytest.mark.parametrize("a, b, corte, no", [
+    ((2.0, 0.0, 3.0), (2.0, 0.0, 9.0), 3.0, "V50"),                          # em pé, com o pé na viga (z = 4): a 1 m do começo
+    ((2.0, -1.0, 0.0), (2.0, 3.0, 12.0), 2.0, "V51"),                        # cruza a viga a 4/12 dos 12,65 m, depois do corte
+    ((0.0, 0.0, 0.0), (4.0, 0.0, 4.0), 2.0, "V51"),                          # diagonal no plano da viga, que chega nela pelo fim
+    ((5.0, 0.0, 3.85), (6.0, 0.0, 3.0), 0.5, "V50")])                        # mão-francesa, que começa nela
+def test_a_barra_soldada_na_viga_do_pavimento(g, a, b, corte, no):
+    x = _barra(g, "V50", a, b)
+    _solda(g, g.v1, x)
+    _executar(g, ee.dividir(g.e, [x.id], distancia=corte))
+    assert _pares(g) == [(g.v1.nome, no)]
+
+
+@pytest.mark.parametrize("a, b, corte, no", [((0.0, 0.0, 0.0), (4.0, 0.0, 4.0), 2.0, 1), ((6.0, 0.0, 3.0), (5.0, 0.0, 3.85), 5.5, 0), ((6.0, 0.0, 3.0), (5.0, 0.0, 3.85), 4.5, 1)])
+def test_a_viga_do_pavimento_com_a_diagonal_soldada(g, a, b, corte, no):
+    x = _barra(g, "V50", a, b)
+    _solda(g, g.v1, x)
+    havia = {v.id for v in g.mez.vigas}
+    _executar(g, ee.dividir(g.e, [g.v1.id], distancia=corte))
+    nova, = (v for v in g.mez.vigas if v.id not in havia)
+    assert _pares(g) == [((g.v1.nome, nova.nome)[no], "V50")]
+
+
+def test_a_barra_soldada_no_pilar_do_pavimento(g):
+    """A diagonal de 5 m chega no P2 pelo fim; a barra em pé, ao lado do P2, toca nele em todo o comprimento."""
+    d, q = _barra(g, "V50", (3.0, 0.0, 0.0), (6.0, 0.0, 4.0)), _barra(g, "V60", (6.0, 0.3, 0.0), (6.0, 0.3, 3.0))
+    _solda(g, g.p2, d, q)
+    _executar(g, ee.dividir(g.e, [d.id, q.id], partes=2))
+    assert _pares(g) == [("P2", "V51", "V60", "V61")]
+
+
+def test_unir_nao_deixa_a_mesma_peca_soldada_duas_vezes(g):
+    v = _barra(g, "V50", (40.0, 0.0, 4.0), (46.0, 0.0, 4.0))
+    _solda(g, v, *(_barra(g, f"T{80 + k}", (41.0 + 2 * k, 0.0, 4.0), (41.0 + 2 * k, 5.0, 4.0)) for k in range(3)))
+    _executar(g, ee.dividir(g.e, [v.id], partes=2))
+    assert _pares(g) == [("V50", "T80", "T81"), ("V51", "T81", "T82")]
+    _executar(g, ee.unir(g.e, [v.id, _b(g, "V51").id]))
+    assert _pares(g) == [("V50", "T80", "T81"), ("V50", "T82")]
+
+
+def test_as_pecas_quase_paralelas_ficam_soldadas_em_cada_metade(g):
+    a, b = _barra(g, "V50", (40.0, 0.0, 4.0), (46.0, 0.0, 4.0)), _barra(g, "V60", (40.0, 0.2, 4.0), (46.0, 0.207, 4.0))
+    _solda(g, a, b)
+    _executar(g, ee.dividir(g.e, [a.id, b.id], partes=2))
+    assert _pares(g) == [("V50", "V60"), ("V51", "V61")]

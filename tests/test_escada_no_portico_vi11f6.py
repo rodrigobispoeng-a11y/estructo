@@ -88,8 +88,10 @@ def test_malha_na_coordenada_da_laje_e_no_plano_do_lance(com):
 
 
 def test_rigidez_das_barras(com):
-    """h 10: longitudinal e transversal de 0,35 × 0,10, borda de 0,0175 × 0,10; área ÷ 10; na ELU inércias × 0,3 e torção ÷ 6; na
-    transversal a torção é a da largura medida na inclinação, 0,35 / cos(atan(1,4 / 4))."""
+    """h 10: longitudinal e transversal de 0,35 × 0,10, borda de 0,0175 × 0,10; área ÷ 10; na ELU inércia × 0,3 e torção ÷ 6; na
+    transversal a torção é a da largura medida na inclinação, 0,35 / cos(atan(1,4 / 4)). No plano do lance a inércia é a inteira, na transversal
+    a da largura na inclinação, e os eixos dela seguem o lance: normal (−1,4; 0; 4) (D-3879; antes levava os 0,3 da flexão, uma leitura
+    da OBRA-7 que o RSX do superelemento da EST-SONDA-ESCADA-R2 desmente)."""
     secoes = {x.id: x for x in com.secoes}
     p = _xyz(com)
     cosseno = 4.0 / math.hypot(4.0, 1.4)
@@ -101,8 +103,10 @@ def test_rigidez_das_barras(com):
             m = dict(b.modificadores)["ELU_vertical"]
             transversal = abs(p[b.no_i][0] - p[b.no_j][0]) < 1e-6
             assert secoes[b.secao_id].area == pytest.approx(largura * 0.10)
-            assert m == pytest.approx((0.1, 0.3, 0.3, (na_inclinacao if transversal else 1.0) / 6.0))
-            assert dict(b.modificadores)["ELS"][:3] == pytest.approx((0.1, 1.0, 1.0))
+            no_plano = 1.0 / cosseno ** 3 if transversal else 1.0
+            assert m == pytest.approx((0.1, 0.3, no_plano, (na_inclinacao if transversal else 1.0) / 6.0))
+            assert b.v_ref == pytest.approx((-1.4 / math.hypot(4.0, 1.4), 0.0, cosseno) if transversal else (0.0, 0.0, 1.0))
+            assert dict(b.modificadores)["ELS"][:3] == pytest.approx((0.1, 1.0, no_plano))
 
 
 def test_pesos_e_reacoes_iguais_aos_de_antes(com, sem):
@@ -269,7 +273,7 @@ def test_linha_que_entra_no_pilar_apoia_nele():
     assert [b.tipo for b in com.barras if {b.no_i, b.no_j} == {face[0], meio}] == ["elo_rigido"]
     # a barra de 0,01 m junto da face, com a inércia ÷ 40 (D-1083)
     ponta = [b for b in _barras(com, "E1") if face[0] in (b.no_i, b.no_j) and abs(np.linalg.norm(p[b.no_i] - p[b.no_j]) - 0.01) < 1e-6]
-    assert len(ponta) == 1 and dict(ponta[0].modificadores)["ELU_vertical"][:3] == pytest.approx((0.1, 0.3 / 40.0, 0.3))
+    assert len(ponta) == 1 and dict(ponta[0].modificadores)["ELU_vertical"][:3] == pytest.approx((0.1, 0.3 / 40.0, (math.hypot(4.0, 1.4) / 4.0) ** 3))
     k_n = 4.0 * (0.35 * 0.15 ** 3 / 12.0) * (1.0 / 3.0) / 4.0
     secao = next(x for x in com.secoes if x.id == ligadas[0].secao_id)
     assert secao.j / (0.10 * 2.4 * k_n) == pytest.approx(1.04, abs=0.01)                       # × Eci do pilar / E da laje no pórtico (D-2628)

@@ -588,6 +588,29 @@ def regras(edificio, criterios=()) -> Regras:
                   v("emenda"), v("no_trelica"), int(v("parafusos_contraventamento")), v("ponto_de_trabalho"))
 
 
+def emendas_do_pilar(lances, z: float, r: Regras, macro=None) -> tuple[list, list, float | None, float]:
+    """([(altura, perfil de baixo, perfil de cima)], as faixas das emendas lançadas, o fim da faixa da base, o topo), em mm a partir de `z`, a origem do
+    pilar. `lances`: [(z0, z1, perfil)] em mm. MET.28: a placa de base e as emendas lançadas no modelo (`macro`) valem no lugar das típicas."""
+    topo = lances[-1][1] - z
+    # emendas: acima do nível em que o perfil muda ou em que a barra passaria do comprimento de fornecimento
+    cortes, inicio, faixas = [], 0.0, []
+    if macro:                                                # e a do topo o corta ou estica (AS.4h)
+        from estructo.geometria.solidos_metalicos import faixas_do_pilar
+        em_z, (_lancado, novo) = faixas_do_pilar(macro.cortes, lances[-1][1] / 1000)
+        faixas, topo = sorted((1000 * a - z, 1000 * b - z) for a, b in em_z), 1000 * novo - z
+    pe = max((b for a, b in faixas if a < 0.0), default=None)
+    dela = [(a, b) for a, b in faixas if a > 0.0]
+    for (_a, b, nome), (_c, d, seguinte) in pairwise(lances) if not dela else ():
+        s = b - z + r.emenda
+        if nome != seguinte or d - z + (r.emenda if d < lances[-1][1] else 0.0) - inicio > r.barra_maxima:
+            cortes.append((s, nome, seguinte))
+            inicio = s
+    for a, b in dela:
+        altura = (a + b) / 2 + z
+        cortes.append((a, next(n for z0, z1, n in lances if altura - 1 <= z1), next((n for z0, z1, n in lances if altura + 1 < z1), lances[-1][2])))
+    return cortes, dela, pe, topo
+
+
 def linhas_de_parafusos(altura: float, passo: float, borda: float, d: float) -> tuple[int, float, float]:
     """(linhas, passo, borda) que cabem na altura livre da alma: o passo do critério; se não couberem duas, a borda mínima e o maior passo, de
     5 em 5 mm, até 2,7·d. Uma linha quando nem assim cabem duas; zero sem lugar."""
@@ -1131,25 +1154,7 @@ class _Montador:
 
     def _montar_pilar(self, pilar, q: _Quadro, lances) -> None:
         r = self.r
-        topo = lances[-1][1] - q.origem[2]
-        # emendas: acima do nível em que o perfil muda ou em que a barra passaria do comprimento de fornecimento
-        cortes, inicio = [], 0.0
-        macro = self.ligadas.get(pilar.id)                   # MET.28: a placa de base e as emendas lançadas no modelo valem no lugar das típicas
-        faixas = []
-        if macro:                                            # e a do topo o corta ou estica (AS.4h)
-            from estructo.geometria.solidos_metalicos import faixas_do_pilar
-            em_z, (_lancado, novo) = faixas_do_pilar(macro.cortes, lances[-1][1] / 1000)
-            faixas, topo = sorted((1000 * a - q.origem[2], 1000 * b - q.origem[2]) for a, b in em_z), 1000 * novo - q.origem[2]
-        pe = max((b for a, b in faixas if a < 0.0), default=None)
-        dela = [(a, b) for a, b in faixas if a > 0.0]
-        for (_a, b, nome), (_c, d, seguinte) in pairwise(lances) if not dela else ():
-            s = b - q.origem[2] + r.emenda
-            if nome != seguinte or d - q.origem[2] + (r.emenda if d < lances[-1][1] else 0.0) - inicio > r.barra_maxima:
-                cortes.append((s, nome, seguinte))
-                inicio = s
-        for a, b in dela:
-            altura = (a + b) / 2 + q.origem[2]
-            cortes.append((a, next(n for z0, z1, n in lances if altura - 1 <= z1), next((n for z0, z1, n in lances if altura + 1 < z1), lances[-1][2])))
+        cortes, dela, pe, topo = emendas_do_pilar(lances, q.origem[2], r, self.ligadas.get(pilar.id))
         limites = [r.t_base, *(c[0] for c in cortes), topo]
         if any(b - a > r.barra_maxima + 1 for a, b in pairwise(limites)):
             self.f.avisos.append(f"{pilar.nome}: barra maior que o comprimento de fornecimento; falta emenda no meio do lance.")

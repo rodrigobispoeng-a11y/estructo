@@ -743,6 +743,15 @@ def plataforma(edificio, pavimento_id: str, sapata):
     return max(a0 - g, b0), min(a1 + g, b1), max(d0 - g, c0), min(d1 + g, c1)
 
 
+def topo_na_planta(edificio, pavimento_id: str, sapata) -> list[tuple[float, float]]:
+    """D-4237: contorno em planta do topo plano da sapata: a base inteira na sapata reta, a plataforma na chanfrada."""
+    topo = plataforma(edificio, pavimento_id, sapata)
+    if topo is None:
+        return contorno_na_planta(sapata)
+    u0, u1, v0, v1 = topo
+    return [para_planta(sapata, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+
+
 def nao_cobre_os_pilares(edificio, pavimento_id: str, sapata, pilares=None) -> list[str]:
     """16/12/2026: ids dos pilares da sapata cuja seção sai da base (caixa local, tolerância de 1 mm). `pilares`:
     {id: pilar} que substituem os do edifício (o pilar movido junto, antes de aplicar). Corrida, sem pilar ou sem

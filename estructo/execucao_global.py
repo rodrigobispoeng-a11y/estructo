@@ -433,20 +433,20 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 # PG.8 (28/11/2026): com 3 processos ou mais, a grelha e as vigas de cada planta vão aos processos de
                 # trabalho (a mesma chamada do serial, sem a flecha); os resultados entram na ordem das plantas
                 em_paralelo = processos > 2 and n_pavs > 1
-                # RR.18 (15/12/2026): com o pórtico a caminho, a planta com pilar nascendo em viga não faz a 1ª conta
+                # RR.18 (15/12/2026): com o pórtico a caminho, a planta com pilar nascendo ou aço solto em viga não faz a 1ª conta
                 # (a grelha com a carga do pilar pela descida das grelhas de cima, D-995), que se jogava fora quando
                 # ela se refaz com a normal do pórtico (S.13c, abaixo): OBRA-7, ~900 s de processador. Sem pórtico no
                 # fim, ela faz essa conta lá (`sem_primeira`)
-                sem_primeira = [p.id for p in pavs if pv.tem_pilar_nascendo(edificio, p.id)] if (
+                sem_primeira = [p.id for p in pavs if pv.muda_com_o_portico(edificio, p.id)] if (
                     em_paralelo and (portico_futuro is not None or portico is not None)) else []
                 prontos = _grelhas_em_paralelo(executor(), edificio, [p for p in pavs if p.id not in sem_primeira],
                                                checar, avisar, grelhas_prontas) if em_paralelo else {}
-                # RR.8 (15/12/2026, OBRA-3): com processos, a planta com pilar nascendo em viga refaz a grelha com o
+                # RR.8 (15/12/2026, OBRA-3): com processos, a planta com pilar nascendo ou aço solto em viga refaz a grelha com o
                 # pórtico (S.13c) e as protendidas dela se refazem depois; a 1ª conta delas (3,7–4,9 s por planta no
                 # processo principal) era jogada fora. Ficam para depois; a planta que não refizer faz a conta lá.
                 # D-2530: com as vigas pelo pórtico, as protendidas de todas as plantas também esperam por ele
                 adiadas = {p.id for p in pavs if processos > 1 and (
-                    pv.tem_pilar_nascendo(edificio, p.id) or (pv.esforcos_do_portico(projeto, edificio) and (
+                    pv.muda_com_o_portico(edificio, p.id) or (pv.esforcos_do_portico(projeto, edificio) and (
                         portico is not None or portico_futuro is not None)))}
                 for k, pav in enumerate(pavs):
                     checar()
@@ -502,12 +502,12 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     # S.13c (D-1055): a planta com pilar que nasce em viga refaz a grelha com a carga dele pela normal
                     # do pórtico enrijecido (as grelhas rodaram sem o pórtico); sem pórtico fica a descida, avisada
                     refazer = [p.id for p in pavs if (p.id in r.vigas or p.id in sem_primeira)
-                               and pv.tem_pilar_nascendo(edificio, p.id)]
+                               and pv.muda_com_o_portico(edificio, p.id)]
                     if refazer:
                         resultado_portico()
                     def primeira_conta(ids):
                         # RR.18: a 1ª conta (pela descida) das plantas que a pularam, como a das outras plantas
-                        avisar(passo, 0, n_pavs, "Grelhas e vigas das plantas com pilar nascendo")
+                        avisar(passo, 0, n_pavs, "Grelhas e vigas das plantas com pilar nascendo ou barra metálica")
                         for pid, f in _grelhas_em_paralelo(executor(), edificio, [p for p in pavs if p.id in ids],
                                                            checar, avisar, grelhas_prontas).items():
                             try:
@@ -617,7 +617,7 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 esforcos_da_puncao()
                 if PORTICO in r.passos and PORTICO not in r.erros:
                     checar()
-                    _diafragmas(projeto, edificio, r)     # PRE.23j: as pranchas levam o aço dele
+                    _diafragmas(projeto, edificio, r, portico)     # PRE.23j: as pranchas levam o aço dele
                 _detalhar(projeto, edificio, grupos, r, avisar, checar, processos)
             elif passo == INCENDIO:
                 avisar(passo, 0, 0, "Vigas, lajes e pilares em situação de incêndio")
@@ -742,13 +742,19 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
         if (not r.cancelado and portico is not None and PORTICO not in r.erros and portico_da_memoria is None
                 and arquivo_portico is not None and os.path.exists(arquivo_portico)):
             mg.gravar_portico_do_arquivo(k_portico, arquivo_portico)      # PG.56: o mesmo arquivo que o global leu
+        if (portico is None and not r.cancelado and r.diafragmas is None and PORTICO not in r.erros and arquivo_portico is not None
+                and os.path.exists(arquivo_portico) and _diafragma_com_desaprumo(projeto, edificio)):
+            try:                               # PRE.23m: com as cargas verticais; sem ele, o diafragma monta as dele
+                portico = _portico_do_arquivo(arquivo_portico, apagar=False)
+            except Exception:                  # noqa: BLE001
+                portico = None
         if arquivo_portico is not None and os.path.exists(arquivo_portico):    # PG.55: o pórtico não lido
             try:
                 os.remove(arquivo_portico)
             except OSError:
                 pass
     if PORTICO in r.passos and PORTICO not in r.erros and not r.cancelado and r.diafragmas is None:
-        _diafragmas(projeto, edificio, r)
+        _diafragmas(projeto, edificio, r, portico)
     if portico is not None and PORTICO not in r.erros and not r.cancelado:
         guardar_portico(chave_portico, portico)      # IU.F10: o visualizador de esforços abre com ele
         if portico_da_memoria is None and arquivo_portico is None:
@@ -756,11 +762,16 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
     return r
 
 
-def _diafragmas(projeto, edificio, r: ResultadoGlobal) -> None:
+def _diafragma_com_desaprumo(projeto, edificio) -> bool:
+    from estructo.lajes import diafragma_pre as dgp
+    return dgp.tem_paineis(edificio) and dgp.desaprumo_ligado(projeto, edificio)
+
+
+def _diafragmas(projeto, edificio, r: ResultadoGlobal, portico=None) -> None:
     """PRE.23i: o vento no diafragma das lajes de painéis pré-moldados. O que falhar vira aviso, não erro do global."""
     from estructo.lajes import diafragma_pre as dgp
     try:
-        r.diafragmas = dgp.do_modelo(projeto, edificio, dgp.verificar(projeto, edificio))
+        r.diafragmas = dgp.do_modelo(projeto, edificio, dgp.verificar(projeto, edificio, portico))
     except Exception as erro:                        # noqa: BLE001 (conferência à parte: não derruba o processamento)
         r.avisos_portico.append(f"diafragma da laje de painéis não verificado ({erro})")
     else:

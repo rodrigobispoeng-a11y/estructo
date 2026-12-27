@@ -494,7 +494,7 @@ def _sob_telha(d: DadosBarra, s: SecaoAco, aco: Aco) -> tuple[ba.Resistencia | N
 def _so_dos_dobrados(pior: _Pior, d: DadosBarra, s: SecaoAco, aco: Aco, e: Esforcos, combo: str, r_vy: ba.Resistencia,
                      b1x: float, p: float) -> None:
     """Momento com cortante na mesma seção (9.8.4) e esmagamento da alma (Anexo D)."""
-    m0 = {k: dict(do.flexao_x(s, aco, 0.0, sinal=k).modos)["Início de escoamento da seção efetiva"] for k in (1.0, -1.0)}
+    m0 = {k: dict(do.flexao_x(s, aco, 0.0, sinal=k).modos)[do.ESCOAMENTO] for k in (1.0, -1.0)}
     a, b = b1x * np.abs(e.mx) / np.where(e.mx >= 0, m0[1.0], m0[-1.0]), np.abs(e.vy) / r_vy.rd
     i = int((a ** 2 + b ** 2).argmax())
     total = do.momento_e_cortante(a[i], 1.0, b[i], 1.0)

@@ -4,6 +4,8 @@
   128 entrou com penetração total.
 - A segunda coluna de furos da chapa inclinada fica na altura da primeira, como no Tekla.
 - O tipo da solda mudado no Estructo vai ao componente.
+- Na chapa inclinada, as alças e as cotas do 3D contam a largura na horizontal, a altura a prumo e a borda perpendicular à viga; digitar um vão muda o vão clicado.
+- Tipo da solda passado a filete com a solda apagada no Estructo: fica na lista do que mudar no Tekla, e o envio segue.
 - D-3822. Captura: `tools/bench/capturar_tk5g.py`.
 
 Pendente: a rodada `--quarta`, com a segunda coluna e o tipo da solda mandados pelo Estructo.

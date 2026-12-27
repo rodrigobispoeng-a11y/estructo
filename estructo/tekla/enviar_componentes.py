@@ -326,6 +326,8 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     muda_a_solda = any(p.chave == "solda" for p in ps)
     if la.get("solda", FILETE) != FILETE and not (muda_a_solda and "solda" in faz):      # sem o tipo, a perna não faz nada lá
         faz.discard("perna")
+    if muda_a_solda and valores["solda"] == FILETE and not valores["perna"]:             # apagada aqui, a solda não tem medida para dar ao filete de lá
+        faz -= {"solda", "perna"}
     vao = [p for p in ps if p.chave in faz]
     if "perna" in faz and muda_a_solda and valores["solda"] == FILETE and not any(p.chave == "perna" for p in vao):
         vao.append(next(p for p in lm.PARAMETROS[meu.tipo] if p.chave == "perna"))       # a automática também: lá não havia nenhuma

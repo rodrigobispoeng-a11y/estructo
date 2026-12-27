@@ -44,7 +44,7 @@ def refazer(tipo, v, a, h_viga, desce=False):
         n["perna"] = min(a.get(f"w5_size{lado}", v["perna"] or 0.0) for lado in ("", "2"))
     if v.get("solda") == ps.TOTAL:                                          # a medida escrita não faz filete
         n["perna"] = None
-    tipos = {a.get(f"w{k}_type{lado}", 0) for k in ((5,) if tipo == lgm.SIMPLES else (1, 2, 3)) for lado in ("", "2")}
+    tipos = {a.get(f"w{k}_type{lado}", 0) for k in {lgm.SIMPLES: (5,), lgm.BASE: (1, 2)}.get(tipo, (1, 2, 3)) for lado in ("", "2")}
     if tipos in ({4}, {10}):                                                # só com todas as soldas do mesmo tipo
         n["solda"] = ps.TOTAL if tipos == {4} else ps.FILETE
         n["perna"] = None if tipos == {4} else a.get("w5_size" if tipo == lgm.SIMPLES else "w1_size", 5.0)
@@ -467,7 +467,7 @@ def test_soldas_de_cada_componente(numero, tipo, nomes):
     assert feitos == {f"w{n}_size{lado}": 7.0 for n in nomes for lado in ("", "2")}
 
 
-@pytest.mark.parametrize("tipo, pecas, numeros", ((lgm.TOPO, ("v1", "p1"), (1, 2, 3)), (lgm.SIMPLES, ("v3", "v1"), (5,))))
+@pytest.mark.parametrize("tipo, pecas, numeros", ((lgm.TOPO, ("v1", "p1"), (1, 2, 3)), (lgm.SIMPLES, ("v3", "v1"), (5,)), (lgm.BASE, ("p1",), (1, 2))))
 @pytest.mark.parametrize("de, para, perna", ((ps.FILETE, ps.TOTAL, None), (ps.TOTAL, ps.FILETE, 8.0), (ps.TOTAL, ps.FILETE, None)))
 def test_tipo_da_solda_vai_ao_componente(g, tipo, pecas, numeros, de, para, perna):
     """TK.5i: visto no Tekla em 27/12, `w1_type` (144) e `w5_type` (146) valem 10 no filete e 4 no bisel. A perna automática vai com a medida."""
@@ -575,3 +575,18 @@ def test_perna_automatica_sem_a_solda_fica_como_esta_la(g):
     t = Tekla(g.e, x)
     enviar(novo, t)
     assert not t.chamadas
+
+
+@pytest.mark.parametrize("tipo, pecas", ((lgm.TOPO, ("v1", "p1")), (lgm.SIMPLES, ("v3", "v1"))))
+def test_filete_sem_a_solda_aqui_fica_na_lista(g, tipo, pecas):
+    """Apagada aqui, a solda não tem medida para dar ao filete que nasceria lá; o envio segue com o resto."""
+    [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas), solda=ps.TOTAL)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, solda=ps.FILETE, perna=None, espessura=25.0)
+    cmd.aplicar(novo, cmd.apagar(novo, [q.id for q in novo.soldas_metalicas if q.id in y.criadas.values()]))
+    t = Tekla(g.e, x)
+    dados, feito = enviar(novo, t)
+    [aviso] = [a for a in dados["avisos"] if y.nome in a]
+    assert "tipo de solda Penetração total → Filete" in aviso and "mude no Tekla" in aviso
+    foi = {a["nome"] for a in t.chamadas[0]["componentes"][0]["atributos"]}
+    assert feito.get("componentes") == 1 and "tpl1" in foi and not any(n.startswith("w") and n[1].isdigit() for n in foi)

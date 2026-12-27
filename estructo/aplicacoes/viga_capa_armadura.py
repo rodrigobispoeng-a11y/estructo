@@ -57,7 +57,7 @@ class CapaArmada:
 
     def na_peca(self, peca) -> tuple:
         """As duas seções de `DadosViga.negativas`, na ordem das pontas da peça."""
-        entrada, (x0, sa, sb) = self.dimensionamento.entrada, peca.no_eixo
+        entrada, (_x0, sa, sb) = self.dimensionamento.entrada, peca.no_eixo
         saida = []
         for s in (sa, sb):
             apoio = min(entrada.apoios, key=lambda a: abs(a.centro - s))

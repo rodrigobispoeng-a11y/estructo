@@ -108,6 +108,7 @@ class _Envio:
         self.e, self.catalogo, self.criterios = edificio, catalogo, criterios
         self.pecas: list[dict] = []
         self.fora: dict[str, int] = {}
+        self.curvas: dict[str, str] = {}                                 # id → nome das barras curvas (D-3506)
         self.compostos: dict[str, str] = {}                              # id → nome das peças de perfil composto, que o Tekla não tem
         self.inteiras: dict[str, int] = {}                               # foram sem o recorte do encontro
         self.avisos: list[str] = []
@@ -385,9 +386,12 @@ class _Envio:
                 n = (n0 + n1) / 2
                 ini, fim = (*_de_volta(u, s0, n), cota(s0)), (*_de_volta(u, s1, n), cota(s1))
                 from estructo.modelo.barras_metalicas import eixos_locais
+                from estructo.modelo import perfis_metalicos as pm
                 _x, largura, altura = eixos_locais(ini, fim)
+                # a cantoneira vai pela linha do meio: o Y dela no Tekla corre na largura, e lá o lançamento pela de cima a tira do lugar
+                pelo_topo = abs(ini[2] - fim[2]) < 1e-6 and pm.perfil(viga.perfil).forma != "L"
                 self.por(p, p.id, "Viga", {"classe": "Viga", **_aco(viga.perfil, ini, fim, altura, largura, self.catalogo, self.criterios),
-                                           **({"meia_altura": _pelo_topo(viga.h)} if abs(ini[2] - fim[2]) < 1e-6 else {})})
+                                           **({"meia_altura": _pelo_topo(viga.h)} if pelo_topo else {})})
 
     def _nivel(self, p, viga) -> float:
         from estructo.geometria.solidos import _desnivel_auxiliar
@@ -402,6 +406,9 @@ class _Envio:
         ligadas, cat = dos_perfis(self.e), catalogo()
         for b in self.e.barras_metalicas:
             if self.composto(b, b.perfil):
+                continue
+            if b.flecha:                                 # AS.4c
+                self.curvas[b.id] = b.nome
                 continue
             pav, diagonal = bm.pavimento_da_barra(self.e, b), math.hypot(cat[b.perfil].b, cat[b.perfil].h) / 1000.0
             for k, t in enumerate(trechos_da_barra(b, ligadas.get(b.id)), start=1):      # TK.5: sem o que as ligações cortam
@@ -477,6 +484,10 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
     if envio.compostos:
         nomes = sorted(set(envio.compostos.values()))
         envio.avisos.append("Não foram ao Tekla (perfil composto ou de altura variável, sem equivalente no envio): " + ", ".join(nomes[:12])
+                            + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
+    if envio.curvas:
+        nomes = sorted(envio.curvas.values())
+        envio.avisos.append("Não foram ao Tekla (perfil curvo, ainda sem equivalente no envio): " + ", ".join(nomes[:12])
                             + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
     if envio.inteiras:
         envio.avisos.append("Foram inteiras, sem o recorte do encontro com outras peças: "

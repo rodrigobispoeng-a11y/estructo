@@ -317,9 +317,9 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("cobre", "Barra sobre a chapa", None, 20.0, grupo="Barras", se=_BARRA_SOLDADA, ajuda="O comprimento em que a barra cobre a chapa."),
         Parametro("onde", "Solda das barras", ps.FABRICA, opcoes=(ps.FABRICA, ps.OBRA), grupo="Barras", se=_BARRA_SOLDADA),
         _conta("quantidade", "Parafusos por fila", 2, 12, se=(("prender", (PARAFUSADA,)),)),
-        _por_barra("quantidades", "Por fila, em cada barra", FURACAO, "Vazio: a mesma quantidade em todas.", se=(("prender", (PARAFUSADA,)),)),
+        _por_barra("quantidades", "Por fila, em cada barra", FURACAO, "Vazio: a mesma quantidade em todas. Com tubos, só vale para o banzo que acaba no nó.", se=_COM_PARAFUSOS),
         _por_barra("gabaritos", "Linha dos furos", FURACAO, "Na cantoneira, da quina aos furos; no perfil U, entre as duas filas, e zero deixa uma só no meio. "
-                   "Vazio: no meio da face que encosta na chapa.", se=(("prender", (PARAFUSADA,)),)),
+                   "Vazio: no meio da face que encosta na chapa.", se=_COM_PARAFUSOS),
         _conta("n_banzo", "Por fila no banzo duplo", 0, 30, se=_COM_PARAFUSOS, ajuda="A chapa fica entre os dois perfis. Vazio: 1,5 vez os da barra que tem mais, ou 4 com as barras soldadas."),
         _mm("gabarito_banzo", "Linha dos furos do banzo", None, 0.0, 500.0, grupo=FURACAO, se=_COM_PARAFUSOS,
             ajuda="No banzo de duas cantoneiras, da quina aos furos; no de dois U, entre as duas filas, e zero deixa uma só no meio. Vazio: no meio das costas."),

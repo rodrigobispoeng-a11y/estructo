@@ -107,22 +107,20 @@ def conferir(g, ligacao, k: int = 0):
 
 # --- os lugares ---------------------------------------------------------------------------------------------------------
 def test_nos_da_tesoura():
-    """Os 13 nós em que o banzo passa inteiro; nas metades simétricas os detalhes são os mesmos."""
+    """Os 13 nós em que o banzo passa inteiro e a cumeeira, onde ele acaba (MET.29w); nas metades simétricas os detalhes são os mesmos."""
     g = tesoura()
     meus = em_banzo(g)
-    assert len(meus) == 13 and all(x.apoio == lt.MESA and x.entre_as_duas == 8.0 and x.perfis[1] == BANZO for x in meus)
+    assert len(meus) == 14 and [x.ponto[0] for x in meus if x.banzo_acaba] == [26.0] and all(x.apoio == lt.MESA and x.entre_as_duas == 8.0 and x.perfis[1] == BANZO for x in meus)
     por_no = {round(x.ponto[0], 3): x for x in meus if x.ponto[2] < 6.01}
     for x0, x in por_no.items():
         espelho = por_no[round(52.0 - x0, 3)]
         assert x.iguais == espelho.iguais or x is espelho
-    assert all(not b.atras and b.pecas == 2 and b.peca == L2 for x in meus for b in x.barras)
+    assert all(not b.atras and b.pecas == 2 and b.peca == (L3 if x.banzo_acaba and b.angulo > 45 else L2) for x in meus for b in x.barras)
 
 
-def test_banzo_que_termina_no_no_nao_recebe_a_chapa():
-    """No apoio e na cumeeira o banzo acaba: o nó não é o da calculadora, que tem o banzo contínuo."""
-    g = tesoura()
-    x = {round(q.ponto[0], 2) for q in em_banzo(g)}
-    assert not x & {20.0, 32.0} and all(q.ponto[2] < 6.01 for q in em_banzo(g) if round(q.ponto[0], 2) == 26.0)
+def test_banzo_que_termina_no_apoio_nao_recebe_a_chapa():
+    """No apoio o banzo acaba no montante da ponta: a chapa não é a do banzo contínuo."""
+    assert not {round(q.ponto[0], 2) for q in em_banzo(tesoura())} & {20.0, 32.0}
 
 
 def test_afastamentos_diferentes_no_mesmo_no():
@@ -152,7 +150,7 @@ def test_todos_os_nos_da_tesoura_no_3d():
         assert y.entrada["t_chapa"] == 8.0 and y.entrada["pilar"]["perfil"] == L3 and {d["pecas"] for d in y.entrada["diagonais"]} == {2}
         aprovada(g, y)
     r = importar(g)
-    assert not r.fora and r.lugares == 13 and not g.e.soldas_metalicas
+    assert not r.fora and r.lugares == 14 and not g.e.soldas_metalicas
     for y in g.e.ligacoes_projeto:
         assert il.situacao(g.e, y).nome == il.NO_3D
         conferir(g, y)

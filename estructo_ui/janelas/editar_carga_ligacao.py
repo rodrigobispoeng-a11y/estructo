@@ -85,6 +85,9 @@ class CampoDaCarga(QFrame):
         self.linha.selectAll()
 
 
+NO_PLANO = ("Vz", "My")                                      # os esforços da metade do banzo no plano da chapa
+
+
 class EditorDeCargas(QObject):
     """Liga o campo ao clique na vista e à tabela de esforços de `calc`, a calculadora «Ligação metálica»."""
 
@@ -104,6 +107,8 @@ class EditorDeCargas(QObject):
         """Na tabela: a do esforço ou, na treliça, a da barra."""
         c = self.calc
         if c.tipo.currentData() == lt.TRELICA:
+            if esforco != "N":                              # da outra metade do banzo que acaba no nó, depois das normais
+                return 1 + c.barras.rowCount() + NO_PLANO.index(esforco)
             return 1 + [c._texto(c.barras, i, 0) or f"D{i + 1}" for i in range(c.barras.rowCount())].index(barra)  # noqa: SLF001
         return 1 + cg.ESFORCOS.index(esforco)
 
@@ -124,7 +129,8 @@ class EditorDeCargas(QObject):
         c = self.calc
         if c.tipo.currentData() == lt.TRELICA:
             barras = [c._texto(c.barras, i, 0) or f"D{i + 1}" for i in range(c.barras.rowCount())]  # noqa: SLF001
-            return barras[(barras.index(self.barra) + passo) % len(barras)], self.esforco
+            todas = [(b, "N") for b in barras] + [(b, e) for b in (c.metade_do_banzo(),) if b for e in NO_PLANO]
+            return todas[(todas.index((self.barra, self.esforco)) + passo) % len(todas)]
         return self.barra, cg.ESFORCOS[(cg.ESFORCOS.index(self.esforco) + passo) % len(cg.ESFORCOS)]
 
     # --- gestos -------------------------------------------------------------------------------------------------------
@@ -146,7 +152,8 @@ class EditorDeCargas(QObject):
         self._antes = self._valor()
         self.calc.vista.destacar(barra, esforco)
         varias = self.calc.tipo.currentData() == lt.TRELICA or self.calc._dois()  # noqa: SLF001
-        self.campo.abrir(f"{esforco} {barra}" if varias else esforco, self._antes, self._unidade()[1], *self._onde)
+        nome = {"Vz": "V", "My": "M"}.get(esforco, esforco) if self.calc.tipo.currentData() == lt.TRELICA else esforco          # como na tabela
+        self.campo.abrir(f"{nome} {barra}" if varias else nome, self._antes, self._unidade()[1], *self._onde)
 
     def largar(self) -> None:
         if self.campo.isHidden():

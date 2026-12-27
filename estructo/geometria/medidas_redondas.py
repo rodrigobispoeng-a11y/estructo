@@ -49,6 +49,16 @@ def _sem_lados_curtos(q: list[np.ndarray], passo: float) -> list[np.ndarray]:
     return q
 
 
+def borda_simetrica(contorno, passo: float) -> list[tuple[float, float]]:
+    """O contorno com a borda de menor x levada, para os dois lados do eixo y = 0, à mesma medida em múltiplos de `passo`: a chapa em que o banzo acaba (MET.29w)."""
+    from shapely.geometry import MultiPoint
+    pontos = [tuple(map(float, q)) for q in contorno]
+    x0 = min(x for x, _y in pontos)
+    meia = max(abs(y) for x, y in pontos if x < x0 + 1e-3)
+    meia = passo * math.ceil(meia / passo - FOLGA) if passo else meia
+    return list(MultiPoint([*pontos, (x0, -meia), (x0, meia)]).convex_hull.exterior.coords[:-1])
+
+
 def em_multiplos(contorno, passo: float) -> list[tuple[float, float]]:
     """O contorno convexo (x, y), mm, com os cantos em múltiplos de `passo` a partir das pontas da borda presa, que é a de menor x e não muda. Entre as chapas
     que contêm a exata, a de menor área; a chapa vista pelas costas dá a mesma. Anti-horário, começando na borda presa, de cima para baixo."""

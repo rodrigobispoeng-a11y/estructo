@@ -62,6 +62,8 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
         d.pop("mesa_de_baixo")
     if not p.outra_espelhada:
         d.pop("outra_espelhada")
+    if not p.banzo_acaba or p.tipo != lt.TRELICA:
+        d.pop("banzo_acaba")
     if p.fim_do_pilar is None:
         d.pop("fim_do_pilar")
     if p.cone_outro is not None:

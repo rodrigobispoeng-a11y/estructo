@@ -268,6 +268,7 @@ def _trelica(p: lt.Parametros) -> dict:
     banzo = lt.banzo_parafusado(p)
     if abs(p.no_x - (500 * p.pilar.secao.h if banzo else 1000 * lt._face(p))) > 1000 * NO_MESMO_PONTO:
         raise NaoVaiAo3D("no 3D as linhas das barras se encontram no eixo do apoio, e o cálculo pôs o nó fora dele")
+    outra = lt.a_outra_metade(p)
     if any(d.n > 30 for d in p.diagonais) or banzo and p.n_banzo > 30:
         raise NaoVaiAo3D("o 3D vai até 30 parafusos por fila")
 
@@ -283,8 +284,9 @@ def _trelica(p: lt.Parametros) -> dict:
         comum.update(prender=lgm.NO_BANZO_DUPLO if banzo else lgm.SOLDADA, cobre=p.cobre)
         if not banzo:
             return comum
-    else:
-        comum.update(prender=lgm.PARAFUSADA, quantidade=min(12, *(d.n for d in p.diagonais)), quantidades=uma(d.n for d in p.diagonais),
+    if not lt.com_tubos(p) or outra is not None:             # com a alma em tubo, os números só valem para a outra metade do banzo
+        comum.setdefault("prender", lgm.PARAFUSADA)
+        comum.update(quantidade=min(12, *(d.n for d in p.diagonais)), quantidades=uma(d.n for d in p.diagonais),
                      gabaritos=uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais))
     return {**comum, "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
             **({"n_banzo": p.n_banzo, "gabarito_banzo": furos(p.pilar.secao, p.gabarito_banzo)} if banzo else {})}
@@ -371,6 +373,8 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
 def _mudou_a_trelica(e: dict, agora: Lugar) -> str:
     if e["pilar"]["perfil"] != na_calculadora(agora.perfis[1])[0]:
         return f"o perfil que recebe a chapa é {agora.perfis[1]}, e o cálculo usou {e['pilar']['perfil']}"
+    if e.get("banzo_acaba", False) != agora.banzo_acaba:
+        return "o banzo passou a acabar no nó" if agora.banzo_acaba else "o banzo passou a seguir além do nó"
     if e["apoio"] != agora.apoio or len(e["diagonais"]) != len(agora.barras):
         return "o nó tem outras barras ou passou a outra face do apoio"
     for d, b in zip(e["diagonais"], agora.barras):

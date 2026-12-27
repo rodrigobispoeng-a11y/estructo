@@ -1607,6 +1607,10 @@ def _no(obra: _Obra, v: dict, f: Feito) -> None:
     outros = [i for i in ids[1:] if i not in barras]
     if not barras:
         raise LigacaoInvalida("a chapa de nó pede pelo menos uma barra além do perfil que a recebe")
+    from estructo.geometria import no_que_quebra
+    if (outra := no_que_quebra.a_outra_metade(obra, principal, barras)) is not None:
+        no_que_quebra.gerar(obra, v, f, principal, outra, barras, outros)
+        return
     pontas = []
     for i in barras:
         q = obra.de[i][0]
@@ -1815,6 +1819,49 @@ def _multiplo(v: float, passo: float) -> float:
     return passo * math.ceil(v / passo - 1e-3)
 
 
+def _lida_na_chapa(obra, v: dict, i: str, q, k: int, p, dentro, O, X, Y, N, desvio: float) -> _Barra:
+    """A barra `i`, de ponta `k` em `p`, no plano da chapa de nó: X e Y a partir de O, em mm."""
+    t, soldada = v["espessura"], v["prender"] != lm.PARAFUSADA
+    plano, dirs = (lambda x: 1000 * np.array([(x - O) @ X, (x - O) @ Y])), (lambda g: np.array([g @ X, g @ Y]))
+    forma = pf.perfil(q.nome).forma
+    D = _uni(dirs(dentro))
+    W3 = _uni(np.cross(N, dentro))
+    ns = [1000 * float(u * (q.R[:, 1] @ N) + z * (q.R[:, 2] @ N)) for u, z in q.secao]
+    ws = [1000 * float(u * (q.R[:, 1] @ W3) + z * (q.R[:, 2] @ W3)) for u, z in q.secao]
+    centro = 1000 * float((p - O) @ N)
+    if forma in pf.FECHADAS:
+        if not soldada:
+            raise LigacaoInvalida(f"{obra.nome(i)} é tubo: solde na chapa, com o tubo rasgado")
+        return _Barra(i, q, k, plano(p), D, dirs(W3), (min(ws), max(ws)), (min(ws), max(ws)), 0, desvio - centro, max(ws) - min(ws))
+    if forma in pf.DE_COSTAS:                            # a chapa entre os dois, com a mesma linha de furos nas costas deles
+        altura, costas = _na_dupla(obra, i, N, v)
+        desce, contato = -_do_cg(q, W3) if v["eixo"] == lm.PELO_CG else 0.0, sorted(c * float(altura @ W3) for c in costas)
+        return _Barra(i, q, k, plano(p), D, dirs(W3), (min(ws) + desce, max(ws) + desce), (contato[0] + desce, contato[1] + desce), 0, desvio - centro,
+                      contato[1] - contato[0], desce, _quina(q, W3) if forma == "2L" else 0)
+    # a face plana de cada lado: o maior trecho reto do contorno no extremo da seção
+    faces = {}
+    for lado, extremo in ((1, min(ns)), (-1, max(ns))):
+        trechos = [sorted((ws[j], ws[(j + 1) % len(ws)])) for j in range(len(ws))
+                   if abs(ns[j] - extremo) < 0.05 and abs(ns[(j + 1) % len(ns)] - extremo) < 0.05]
+        faces[lado] = max(trechos, key=lambda c: c[1] - c[0]) if trechos else (0.0, 0.0)
+    larg = {x: faces[x][1] - faces[x][0] for x in (1, -1)}
+    # faces iguais: o lado sai da direção no edifício, que é a mesma nas duas pontas da barra; o de `N` troca de um nó para o outro e a barra cruzaria a chapa
+    # nas típicas (`nos_tipicos`) quem cuida das duas pontas é quem chama
+    igual = 1 if obra.tipica or tuple(np.round(N, 6)) > (0.0, 0.0, 0.0) else -1
+    if i in obra.lados:
+        lado = int(math.copysign(1.0, float(obra.lados[i] @ N)))
+    else:
+        lado = {lm.FRENTE: 1, lm.ATRAS: -1}.get(v["lado"]) or (igual if abs(larg[1] - larg[-1]) < 0.05 else max(larg, key=larg.get))
+    contato = faces[lado]
+    if contato[1] - contato[0] < CONTATO_MINIMO:
+        raise LigacaoInvalida(f"{obra.nome(i)} não tem face plana para encostar na chapa " +
+                              ("deste lado: mude a posição das barras" if v["lado"] != lm.AUTOMATICO else "nesta posição: gire o perfil"))
+    no_extremo = min(ns) if lado > 0 else max(ns)
+    desce = -_do_cg(q, W3) if v["eixo"] == lm.PELO_CG else 0.0
+    return _Barra(i, q, k, plano(p), D, dirs(W3), (min(ws) + desce, max(ws) + desce), (contato[0] + desce, contato[1] + desce), lado,
+                  desvio + lado * t / 2 - centro - no_extremo, contato[1] - contato[0], desce, _quina(q, W3) if forma == "L" else 0)
+
+
 def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> None:
     from shapely.geometry import MultiPoint, Polygon, box
     from shapely.affinity import affine_transform
@@ -1825,52 +1872,9 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
     d = d_furo[0]
     soldada, parafusa_o_banzo = v["prender"] != lm.PARAFUSADA, v["prender"] != lm.SOLDADA
 
-    def plano(p) -> np.ndarray:
-        return 1000 * np.array([(p - O) @ X, (p - O) @ Y])
-
     def dirs(g) -> np.ndarray:
         return np.array([g @ X, g @ Y])
-    barras = []
-    for i, q, k, p, dentro, _w in pontas:
-        forma = pf.perfil(q.nome).forma
-        D = _uni(dirs(dentro))
-        W3 = _uni(np.cross(N, dentro))
-        ns = [1000 * float(u * (q.R[:, 1] @ N) + z * (q.R[:, 2] @ N)) for u, z in q.secao]
-        ws = [1000 * float(u * (q.R[:, 1] @ W3) + z * (q.R[:, 2] @ W3)) for u, z in q.secao]
-        centro = 1000 * float((p - O) @ N)
-        if forma in pf.FECHADAS:
-            if not soldada:
-                raise LigacaoInvalida(f"{obra.nome(i)} é tubo: solde na chapa, com o tubo rasgado")
-            barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (min(ws), max(ws)), (min(ws), max(ws)), 0, desvio - centro, max(ws) - min(ws)))
-            continue
-        if forma in pf.DE_COSTAS:                            # a chapa entre os dois, com a mesma linha de furos nas costas deles
-            altura, costas = _na_dupla(obra, i, N, v)
-            desce, contato = -_do_cg(q, W3) if v["eixo"] == lm.PELO_CG else 0.0, sorted(c * float(altura @ W3) for c in costas)
-            barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (min(ws) + desce, max(ws) + desce), (contato[0] + desce, contato[1] + desce), 0, desvio - centro,
-                                 contato[1] - contato[0], desce, _quina(q, W3) if forma == "2L" else 0))
-            continue
-        # a face plana de cada lado: o maior trecho reto do contorno no extremo da seção
-        faces = {}
-        for lado, extremo in ((1, min(ns)), (-1, max(ns))):
-            trechos = [sorted((ws[j], ws[(j + 1) % len(ws)])) for j in range(len(ws))
-                       if abs(ns[j] - extremo) < 0.05 and abs(ns[(j + 1) % len(ns)] - extremo) < 0.05]
-            faces[lado] = max(trechos, key=lambda c: c[1] - c[0]) if trechos else (0.0, 0.0)
-        larg = {x: faces[x][1] - faces[x][0] for x in (1, -1)}
-        # faces iguais: o lado sai da direção no edifício, que é a mesma nas duas pontas da barra; o de `N` troca de um nó para o outro e a barra cruzaria a chapa
-        # nas típicas (`nos_tipicos`) quem cuida das duas pontas é quem chama
-        igual = 1 if obra.tipica or tuple(np.round(N, 6)) > (0.0, 0.0, 0.0) else -1
-        if i in obra.lados:
-            lado = int(math.copysign(1.0, float(obra.lados[i] @ N)))
-        else:
-            lado = {lm.FRENTE: 1, lm.ATRAS: -1}.get(v["lado"]) or (igual if abs(larg[1] - larg[-1]) < 0.05 else max(larg, key=larg.get))
-        contato = faces[lado]
-        if contato[1] - contato[0] < CONTATO_MINIMO:
-            raise LigacaoInvalida(f"{obra.nome(i)} não tem face plana para encostar na chapa " +
-                                  ("deste lado: mude a posição das barras" if v["lado"] != lm.AUTOMATICO else "nesta posição: gire o perfil"))
-        no_extremo = min(ns) if lado > 0 else max(ns)
-        desce = -_do_cg(q, W3) if v["eixo"] == lm.PELO_CG else 0.0
-        barras.append(_Barra(i, q, k, plano(p), D, dirs(W3), (min(ws) + desce, max(ws) + desce), (contato[0] + desce, contato[1] + desce), lado,
-                             desvio + lado * t / 2 - centro - no_extremo, contato[1] - contato[0], desce, _quina(q, W3) if forma == "L" else 0))
+    barras = [_lida_na_chapa(obra, v, i, q, k, p, dentro, O, X, Y, N, desvio) for i, q, k, p, dentro, _w in pontas]
     # até onde cada barra recua: a folga até os perfis e até as outras barras
     meios = [(ap, dirs(ap.G)) for ap in apoios]
     for b in barras:

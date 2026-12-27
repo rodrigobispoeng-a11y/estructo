@@ -28,6 +28,7 @@ from estructo.modelo import perfis_metalicos as pf
 IGUAL = 0.05                     # kN e kN·m: diferença de esforço que não pede cálculo novo
 DO_NO = 1.5                      # m, do nó à ligação dele
 SEM_CARGA = (0.0,) * 6
+OUTRA_METADE = "Banzo 2"         # o nome dela no nó em que o banzo acaba
 SEM_ESFORCO = 0.5                # kN e kN·m: abaixo disto não há o que dimensionar
 
 
@@ -119,7 +120,7 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
     if max(float(np.abs(d.valores).max()) for d in demandas) < SEM_ESFORCO:
         return {}, {}
     if lugares[0].no == lgp.TRELICA:
-        rd = lp.normais([(b.perfil, lp.aco_do_perfil(leitura.projeto, leitura.edificio, b.perfil)) for b in lugares[0].barras])
+        rd = lp.normais([(b.perfil, lp.aco_do_perfil(leitura.projeto, leitura.edificio, b.perfil)) for b in lugares[0].barras], lugares[0].banzo_acaba)
         return lp.casos_da_trelica(dict(zip(nomes, demandas)), rd, [b.angulo for b in lugares[0].barras], na_parede=secao(lugares[0].perfis[1]).forma in lt.TUBOS), {}
     rd = lp.resistencias(barra["perfil"], buscar_aco(barra["aco"]).fy, lugares[0].medida(1) if lugares[0].no == lgp.BASE else None)
     por_nome, nome = dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
@@ -210,7 +211,7 @@ def _por_a_compressao(entrada: dict, uso: float) -> None:
 
 def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Barra, aco) -> tuple[dict, str]:
     x = lugares[0]
-    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, [f"D{k}" for k in range(1, len(x.barras) + 1)], aco)
+    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, [*([OUTRA_METADE] if x.banzo_acaba else []), *(f"D{k}" for k in range(1, len(x.barras) + 1 - x.banzo_acaba))], aco, x.banzo_acaba)
     p.solda_mesa = p.solda_alma                               # o nó só tem uma solda; assim a tela devolve a mesma entrada
     p.casos, _outro = _casos(leitura, lugares, {})
     try:
@@ -218,7 +219,7 @@ def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Bar
     except lm.LigacaoInvalida:                                # sem a compressão do tubo, os esforços do nó não bastam: fica com os de exemplo, que a lista acusa
         p.casos = {}
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
-    p.casos = p.casos or {"ELU 1": tuple(60.0 * (-1) ** k for k in range(len(x.barras)))}
+    p.casos = p.casos or {"ELU 1": tuple(60.0 * (-1) ** k for k in range(len(x.barras))) + (0.0, 0.0) * x.banzo_acaba}
     return gd.guardar(p), origem
 
 
@@ -458,7 +459,7 @@ def separar(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> list[lgp.Ligac
 
 def _perfis(x: lgp.LigacaoDeProjeto) -> tuple:
     if x.no == lgp.TRELICA:
-        return (x.entrada["pilar"]["perfil"], x.entrada["apoio"], *((b["perfil"], b["pecas"], round(b["angulo"]), b["vira"], b["atras"]) for b in x.entrada["diagonais"]))
+        return (x.entrada["pilar"]["perfil"], x.entrada["apoio"], x.entrada.get("banzo_acaba", False), *((b["perfil"], b["pecas"], round(b["angulo"]), b["vira"], b["atras"]) for b in x.entrada["diagonais"]))
     return x.entrada.get("mesa_de_baixo", False), *((x.entrada.get(c) or {}).get("perfil") for c in (("pilar",) if x.no == lgp.BASE else ("viga",) if x.no in (lgp.EMENDA, lgp.CUMEEIRA) else ("viga", "pilar")))
 
 
@@ -534,7 +535,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
 def _por_as_barras(entrada: dict, agora: lp.Lugar, com_o_aco) -> None:
     """As barras do nó de treliça como estão no modelo, com os parafusos que já tinham."""
     antes = entrada["diagonais"]
-    if len(antes) != len(agora.barras) or entrada.get("apoio") != agora.apoio:
+    if len(antes) != len(agora.barras) or entrada.get("apoio") != agora.apoio or entrada.get("banzo_acaba", False) != agora.banzo_acaba:
         raise lm.LigacaoInvalida("o nó de treliça ganhou ou perdeu barras, ou passou a outra face do apoio: apague a ligação e crie de novo")
     novas = []
     for d, b in zip(antes, agora.barras):

@@ -17,6 +17,7 @@ from estructo.aco.materiais import E, GAMA_A1, GAMA_A2, Aco
 from estructo.geometria.ligacoes_metalicas import RASGO
 
 ESPALHA = math.tan(math.radians(30.0))
+QUASE_NA_RETA = 0.5          # seno do ângulo entre duas bordas presas, 30°: abaixo dele não fazem canto
 K_CANTO, K_UMA_BORDA = 1.0, 1.2          # a favor da segurança: a chapa presa em duas bordas e a presa numa só, que pode sair do plano
 ALEM_DO_FURO = 2.0                       # mm, 5.2.4.1
 SO_TRACAO = ("Tração na chapa de nó", "Rasgamento da chapa junto do tubo", "Seção rasgada do tubo", "Rasgamento da aba",
@@ -107,7 +108,7 @@ def flambagem(c: Chapa, p: Ponta, n: float) -> lg.Conferencia:
     a, b = _corte(c, p)
     meio, *lados = (_ate_a_solda(c, p, y) for y in (0.0, -a, b))
     comprimento = max(meio, (meio + sum(lados)) / 3)
-    k = K_CANTO if len(_direcoes(c)) > 1 else K_UMA_BORDA
+    k = K_CANTO if _em_canto(c) else K_UMA_BORDA
     r = c.t / math.sqrt(12)
     esbeltez = k * comprimento / r
     lambda0 = esbeltez / math.pi * math.sqrt(c.aco.fy / E)
@@ -116,6 +117,12 @@ def flambagem(c: Chapa, p: Ponta, n: float) -> lg.Conferencia:
     return lg.Conferencia("Flambagem da chapa de nó", "6.5.4", n, rd, passos=(
         Passo("Largura de Whitmore", a + b, "mm"), Passo("L", comprimento, "mm"), Passo("K", k), Passo("KL/r", esbeltez, "", "6.5.4"),
         Passo("λ0", lambda0, "", "5.3.3.2"), Passo("χ", chi, "", "5.3.3.1"), Passo("t", c.t, "mm"), Passo("fy", c.aco.fy, "MPa")))
+
+
+def _em_canto(c: Chapa) -> bool:
+    """Se duas das bordas presas fazem canto. As das metades de um banzo que quebra pouco no nó valem por uma só (D-4460)."""
+    ds = list(_direcoes(c))
+    return any(abs(a[0] * b[1] - a[1] * b[0]) > QUASE_NA_RETA for a, b in itertools.combinations(ds, 2))
 
 
 def _direcoes(c: Chapa) -> set:

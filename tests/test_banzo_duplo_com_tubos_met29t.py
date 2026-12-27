@@ -87,22 +87,23 @@ def test_ajuste_mexe_nos_parafusos_do_banzo_e_no_comprimento_soldado():
 # --- a lista e o 3D ---------------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("perfil", (TC, TQ))
 def test_a_tesoura_de_banzo_duplo_e_alma_em_tubo(perfil):
-    """Os 13 nós em que o banzo passa inteiro, os mesmos da tesoura toda de cantoneiras."""
+    """Os 13 nós em que o banzo passa inteiro e a cumeeira, os mesmos da tesoura toda de cantoneiras."""
     g = tesoura(diagonal=perfil, montante=perfil)
     todos = em_banzo(g)
-    assert len(todos) == 13 and all(x.entre_as_duas == 8.0 and x.perfis == (perfil, BANZO) for x in todos)
+    assert len(todos) == 14 and all(x.entre_as_duas == 8.0 and x.perfis == (f"{BANZO} e {perfil}" if x.banzo_acaba else perfil, BANZO) for x in todos)
     feitas = []
     for x in todos:
         if not any(x.pecas == tuple(q.pecas) for y in feitas for q in y.lugares):
             feitas.append(aprovada(g, lj.nova(leitura(g), [y for y in todos if y.iguais == x.iguais])))
     r = importar(g)
-    assert not r.fora and r.lugares == 13
+    assert not r.fora and r.lugares == 14
     for x in feitas:
         x = next(y for y in g.e.ligacoes_projeto if y.id == x.id)
+        y0 = gd.ler(x.entrada)
         for k in range(len(x.lugares)):
             m = conferir(g, x, k)
             assert m.parametros["prender"] == lgm.NO_BANZO_DUPLO and set(m.criadas) >= {"CH", "PB", "SB"} and "S" not in m.criadas
-            assert len(m.rasgos) == 2 * len(x.lugares[k].pecas[1:])                          # as duas paredes de cada tubo
+            assert len(m.rasgos) == 2 * len(x.lugares[k].pecas[1 + y0.banzo_acaba:])                   # as duas paredes de cada tubo
             na_conta = [q.rasgo for q in lt.montar(gd.ler(x.entrada)).tubos]
             no_3d = [1000 * math.dist(a, z) for _i, a, z, *_ in m.rasgos[::2]]
             assert no_3d == pytest.approx(na_conta, abs=0.1) and min(no_3d) >= 85.0          # 75 soldados e 10 de folga; mais, onde outra barra alonga a chapa

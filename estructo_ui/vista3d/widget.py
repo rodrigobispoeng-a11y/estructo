@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 import os
 import time
+import weakref
 
 import numpy as np
 import shiboken6
@@ -33,6 +34,7 @@ from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.comandos import ATALHOS_PADRAO
 from estructo_ui.tema import CORES
+from estructo_ui.vista3d.nomes_em_bloco import NomesEmBloco
 from estructo_ui.vista3d.planos_de_corte import (COR_BORDA_PLANO, COR_PLANO, OPACIDADE_PLANO, TITULO_PLANOS,
                                                  PlanosDeCorte)
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
@@ -131,43 +133,6 @@ OPCOES_EXATAS = (
 
 
 LONGE = 3.0
-
-
-def nomes_no_3d(rotulos, escuro: bool):
-    """Um ator com os nomes nos pontos, do mesmo tamanho na tela; os que se sobrepõem saem e voltam quando a câmera chega perto."""
-    from vtkmodules.vtkCommonCore import vtkPoints, vtkStringArray
-    from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
-    from vtkmodules.vtkRenderingCore import vtkActor2D
-    from vtkmodules.vtkRenderingLabel import vtkLabelPlacementMapper, vtkPointSetToLabelHierarchy
-    pontos, celulas, textos = vtkPoints(), vtkCellArray(), vtkStringArray()
-    textos.SetName("nome")
-    for r in rotulos:
-        celulas.InsertNextCell(1)
-        celulas.InsertCellPoint(pontos.InsertNextPoint(*r.ponto))
-        textos.InsertNextValue(r.texto)
-    poly = vtkPolyData()
-    poly.SetPoints(pontos)
-    poly.SetVerts(celulas)
-    poly.GetPointData().AddArray(textos)
-    hier = vtkPointSetToLabelHierarchy()
-    hier.SetInputData(poly)
-    hier.SetLabelArrayName("nome")
-    tp = hier.GetTextProperty()
-    tp.SetFontSize(15)
-    tp.SetColor(*((1.0, 1.0, 1.0) if escuro else (0.05, 0.12, 0.22)))
-    tp.BoldOn()
-    mapper = vtkLabelPlacementMapper()
-    mapper.SetInputConnection(hier.GetOutputPort())
-    mapper.SetShapeToRoundedRect()
-    mapper.SetStyleToFilled()
-    mapper.SetBackgroundColor(*((0.13, 0.18, 0.16) if escuro else (1.0, 1.0, 1.0)))
-    mapper.SetBackgroundOpacity(0.85)
-    mapper.SetMargin(4)
-    ator = vtkActor2D()
-    ator.SetMapper(mapper)
-    ator.PickableOff()
-    ator.n_rotulos = len(rotulos)
-    return ator
 
 
 class Vista3D(PlanosDeCorte, QWidget):
@@ -785,6 +750,12 @@ class Vista3D(PlanosDeCorte, QWidget):
         limite = LONGE * max(1.0, float(d[a_frente].min()))
         return [r for r, longe, sim in zip(rotulos, d, a_frente) if sim and longe <= limite]
 
+    _nomes_no_quadro = False                             # a escolha dos nomes já está ligada ao começo do quadro
+
+    def _colocar_nomes_dos_nos(self) -> None:
+        if self._nomes_dos_nos is not None and self._nomes_dos_nos[1] is not None:
+            self._nomes_dos_nos[1].nomes.atualizar(self.renderer.ren)
+
     def _desenhar_nomes_dos_nos(self) -> None:
         guardado = self._nomes_dos_nos
         if not self.nomes_dos_nos_ligados and guardado is None:
@@ -793,11 +764,20 @@ class Vista3D(PlanosDeCorte, QWidget):
         chave = (self.nomes_dos_nos_ligados, tuple(map(id, rotulos)), self.renderer.escuro)
         if guardado is not None and guardado[0] == chave:
             return
-        if guardado is not None and guardado[1] is not None:
-            self.renderer.ren.RemoveActor(guardado[1])
-        ator = nomes_no_3d(rotulos, self.renderer.escuro) if rotulos else None
+        ator = guardado[1] if guardado is not None else None
+        if ator is not None and (not rotulos or ator.nomes.de[0] is not self._rotulos_dos_nos or ator.nomes.de[1] != self.renderer.escuro):
+            self.renderer.ren.RemoveActor(ator)
+            ator = None
         if ator is not None:
+            ator.nomes.mostrar(rotulos)
+        elif rotulos:
+            ator = NomesEmBloco(self._rotulos_dos_nos, self.renderer.escuro).ator
+            ator.nomes.mostrar(rotulos)
             self.renderer.ren.AddActor(ator)
+            if not self._nomes_no_quadro:
+                self._nomes_no_quadro = True
+                eu = weakref.ref(self)                       # sem ciclo renderer VTK ↔ objeto Python
+                self.renderer.ren.AddObserver("StartEvent", lambda *_: (v := eu()) is not None and v._colocar_nomes_dos_nos())
         self._nomes_dos_nos = (chave, ator) if self.nomes_dos_nos_ligados else None
 
     def definir_mapa(self, cores: dict | None, soldas: dict | None = None) -> None:

@@ -40,7 +40,7 @@ def _cam():
 
 
 def test_duas_barras_ancoradas_na_viga():
-    a, b = am.armar_continuidade_desnivel(_Painel(0, 4), "x1", _Painel(4, 8), _cam(), 0.02, 0.30, 15)
+    a, b = am.armar_continuidade_desnivel(_Painel(0, 4), "x1", _Painel(4, 8), (_cam(), _cam()), 0.02, (0.30, 0.30), 15)
     assert a.trechos == [6, 99, 15] and b.trechos == [15, 99, 6]       # ordem da coordenada
     (fa,), (fb,) = a.faixas, b.faixas
     assert [p[0] for p in fa.eixo] == pytest.approx([3.085, 4.075])
@@ -50,7 +50,7 @@ def test_duas_barras_ancoradas_na_viga():
 
 
 def test_ancoragem_longa_desce_na_viga():
-    a, b = am.armar_continuidade_desnivel(_Painel(0, 4), "x1", _Painel(4, 8), _cam(), 0.02, 0.50, 15)
+    a, b = am.armar_continuidade_desnivel(_Painel(0, 4), "x1", _Painel(4, 8), (_cam(), _cam()), 0.02, (0.50, 0.50), 15)
     assert a.trechos == [6, 81, 33] and b.trechos == [33, 81, 6]
 
 
@@ -147,7 +147,7 @@ def test_lb_na_viga_em_ma_aderencia(_exemplo, monkeypatch):
     assert False not in chamadas                         # sem desnível nada é pedido em má aderência
     n_sem = len(chamadas)
     _continuidades_da_l1(_exemplo, 0.10)
-    assert chamadas[n_sem:].count(False) == 2            # a dobra nas vigas de desnível V2 e V5
+    assert chamadas[n_sem:].count(False) == 4            # a dobra das duas barras nas vigas de desnível V2 e V5 (D-4170)
 
 
 def test_dobra_que_passa_do_fundo_da_viga_avisa(_exemplo):

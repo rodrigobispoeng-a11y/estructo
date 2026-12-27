@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, field
 
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import trelicas_cobertura as tr
 from estructo.modelo.elementos import _novo_id
 
@@ -307,6 +308,10 @@ def _retos(pontos: list) -> list[tuple]:
     return list(zip(quebras, quebras[1:]))
 
 
+def _mesa_em_cima(perfil: str) -> bool:
+    return perfil.startswith("2L") or (p := pf.catalogo().get(perfil)) is not None and p.forma == "T"
+
+
 def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
     a, b = c.pontos
     vao = math.hypot(b[0] - a[0], b[1] - a[1])
@@ -332,7 +337,7 @@ def _tesoura(c: ConjuntoMetalico, v: dict) -> _Barras:
             trechos, solta = _retos(pts), preso and fora < MINIMA
             for k, (p, q) in enumerate(trechos, 1):
                 saida.por(f"{r}{nome}{k}", ponto(p), ponto(q), perfil, funcao, (solta and k == 1, solta and k == len(trechos)), n if deitada else None)
-                if nome == "BI" and not deitada and perfil.startswith("2L"):          # AS.4a: as costas para dentro da tesoura, como no de cima
+                if nome == "BI" and not deitada and _mesa_em_cima(perfil):          # as costas da dupla, ou a alma do T, para dentro da tesoura, como no de cima
                     saida[f"{r}{nome}{k}"].angulo = math.pi
         montantes: dict = {}                                 # na K o montante é um só, com as diagonais no meio
         for papel, i, j in t.barras:

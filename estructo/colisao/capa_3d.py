@@ -60,13 +60,18 @@ def _pecas(capa, centro: float, zero: float, junta: float) -> list[dict]:
         entra = max(0.0, pino / 2000.0 - r) * CANTO                     # a de canto assenta na dobra do estribo (D-383)
         if apoio is None:
             so_no_vao |= {f"N{marca}:superior:{len(saida) + k}" for k in range(b.qtd)}
+        canto = largura / 2 - borda - r                                 # o eixo dela encostada na perna do estribo
+        # o corte espaça as barras pela mais grossa do apoio: a mais fina do canto fica até a meia diferença dos ø para dentro dele
+        sobra = (max((phi for *_q, phi, _n in apoio.posicoes), default=b.phi) - b.phi) / 2000.0 if apoio is not None and dentro else 0.0
         for u, z, da_camada_de_cima in lugares:
-            lado = 0.0 if abs(u) < largura / 2 - borda - r - 0.001 else -math.copysign(1.0, u)
+            lado = 0.0 if abs(u) < canto - sobra - 0.001 else -math.copysign(1.0, u)
+            if lado and dentro:
+                u = -lado * (canto - entra)
             if da_camada_de_cima:
-                z -= entra
+                z = (ent.h - borda - r if lado and dentro else z) - entra
             saida.append({"id": f"N{marca}:superior:{len(saida)}", "marca": marca, "phi": b.phi, "aco": arm.aco, "uso": "longitudinal",
                           "papel": "longitudinal", "lado": [0.0, lado, -1.0],
-                          "pontos": [[round(v * 100.0, 4) for v in q] for q in _pontos(b, b.s0 - zero, b.s1 - zero, centro + u + lado * entra, z)]})
+                          "pontos": [[round(v * 100.0, 4) for v in q] for q in _pontos(b, b.s0 - zero, b.s1 - zero, centro + u, z)]})
     _afastar_do_canto([p for p in saida if p["id"] in so_no_vao], saida, centro * 100.0, junta * 100.0)
     v3._recuar_das_pernas(saida)
     for p in saida:

@@ -58,12 +58,18 @@ def placa_do_pe(f, furos, lados: tuple[float, float], t: float, corte: tuple[flo
     return saida
 
 
+def perna_do_vies(perna: float, t: float, vies: float) -> float:
+    """mm: a perna, num canto reto, com a garganta do filete do lado aberto da chapa: a fresta sai dela e o canto abre de 90° para 90° + viés."""
+    return max(perna - t * abs(math.tan(vies)), 0.0) * math.cos(math.pi / 4 + abs(vies) / 2) * math.sqrt(2.0) if vies else perna
+
+
 def topo_no_aco(f, zs: list[float], alto: float, borda: float, da_alma: float, do_eixo: float, t: float, diametro: str, perna: float, fw: float,
-                alma: tuple[float, float], viga: tuple[float, float], aco: Aco) -> list[Conferencia]:
+                alma: tuple[float, float], viga: tuple[float, float], aco: Aco, vies: float = 0.0) -> list[Conferencia]:
     """A chapa soldada na alma da viga e parafusada na da longarina. `zs`: altura dos furos na chapa de altura `alto`; `borda`: do furo à ponta da
     chapa; `da_alma` e `do_eixo`: do furo à solda e ao eixo da viga, onde o pórtico tem a articulação; `alma`: (espessura, fu) da longarina;
     `viga`: (espessura, fy) da alma da viga. Os parafusos levam o momento até o eixo da viga e a chapa, o deles até a solda: a favor da segurança,
-    cada peça trabalha com a articulação do lado oposto a ela. A força de través flete a chapa no lado fraco."""
+    cada peça trabalha com a articulação do lado oposto a ela. A força de través flete a chapa no lado fraco. `vies`, rad: da alma da viga com o esquadro da chapa,
+    que encosta por uma quina: o filete do lado aberto perde a fresta e trabalha num canto obtuso (D-3727)."""
     from estructo.aco.fabricacao import PARAFUSOS
     d, furo, _porca = PARAFUSOS[diametro]
     h, lado, v = (abs(float(x)) for x in f)
@@ -90,31 +96,37 @@ def topo_no_aco(f, zs: list[float], alto: float, borda: float, da_alma: float, d
     saida.append(Conferencia("Rasgamento da chapa do topo", c.item, c.sd, c.rd, passos=c.passos))
     # no lado fraco, um filete puxa e o outro aperta, com a espessura da chapa de braço
     q = math.hypot(1000 * v / (2 * alto), 1000 * h / (2 * alto) + 3e6 * mc / alto ** 2 + 1e6 * fraco / (alto * t), 1000 * lado / (2 * alto))
-    saida.append(cordao("Solda da chapa do topo", q, perna, fw, Passo("V", v, "kN"), Passo("H", h, "kN"), Passo("M", mc, "kN·m"), Passo("comprimento", 2 * alto, "mm")))
+    do_vies = (Passo("fresta", t * abs(math.tan(vies)), "mm"), Passo("perna que vale", perna_do_vies(perna, t, vies), "mm")) if vies else ()
+    saida.append(cordao("Solda da chapa do topo", q, perna_do_vies(perna, t, vies), fw, Passo("V", v, "kN"), Passo("H", h, "kN"), Passo("M", mc, "kN·m"),
+                        Passo("comprimento", 2 * alto, "mm"), *do_vies))
+    normal = h * math.cos(vies) + lado * abs(math.sin(vies))
     # a força que puxa a alma da viga: uma faixa de mesa a mesa, espalhada a 45°, tão larga quanto o vão dela: H·d/4 ≤ d·tw²/4·fy/γa1
-    saida.append(Conferencia("Flexão da alma da viga do topo", "5.4.2", h, viga[0] ** 2 * viga[1] / GAMA_A1 / 1e3, passos=(Passo("tw", viga[0], "mm"), Passo("fy", viga[1], "MPa"))))
+    saida.append(Conferencia("Flexão da alma da viga do topo", "5.4.2", normal, viga[0] ** 2 * viga[1] / GAMA_A1 / 1e3, passos=(Passo("tw", viga[0], "mm"), Passo("fy", viga[1], "MPa"))))
     return saida
 
 
 def topo_no_concreto(f, furos, lados: tuple[float, float], t: float, larg: float, comprimento: float, do_eixo: float, perna: float, fw: float, d: float,
-                     embutimento: float, bloco: tuple[float, float, float], fck: float, aco: Aco) -> list[Conferencia]:
+                     embutimento: float, bloco: tuple[float, float, float], fck: float, aco: Aco, vies: float = 0.0) -> list[Conferencia]:
     """A chapa chumbada na face da viga. `furos`: (altura, de través) do centro da chapa; `larg`: a da longarina; `comprimento` da solda; `do_eixo`:
-    da face da viga ao eixo dela, onde o pórtico tem a articulação: o momento até lá puxa a fila de cima ou a de baixo."""
+    da face da viga ao eixo dela, onde o pórtico tem a articulação: o momento até lá puxa a fila de cima ou a de baixo. `f`: (normal à face, ao longo dela, para cima).
+    `vies`, rad: da longarina com a normal da face: a articulação fica de lado e a força vertical torce a chapa no plano dela (D-3727)."""
     fx, fy, fz = (float(x) for x in f)
     base, nomes = _base(furos, lados, t, bloco, fck, 0.0, d, embutimento)
     n, z, saida = len(furos), max(q[0] for q in furos) - min(q[0] for q in furos), []
     m = abs(fz) * do_eixo / 1e3
-    v = math.hypot(fy, fz)
-    for lado in (1.0, -1.0):
+    v, torce = math.hypot(fy, fz), abs(fz) * do_eixo * abs(math.tan(vies)) / 1e3
+    polar = sum(a * a + b * b for a, b in nomes.values())
+    for lado, sinal in ((1.0, 1.0), (-1.0, 1.0), *(((1.0, -1.0), (-1.0, -1.0)) if torce else ())):
+        vs = {k: (fz / n + sinal * 1000 * torce * b / polar, fy / n - sinal * 1000 * torce * a / polar) for k, (a, b) in nomes.items()}
         fila = {k for k, q in nomes.items() if q[0] * lado > 0}
         ns = {k: max(0.0, max(-fx, 0.0) / n + (1000 * m / z / len(fila) if k in fila else 0.0)) for k in nomes}
-        e = bp.EsforcoBase(1000 * m / z, (0.0, 0.0), 0.0, 0.0, np.zeros(0), {k: (ns[k], v / n) for k in nomes}, v, {k: (fz / n, fy / n) for k in nomes})
+        e = bp.EsforcoBase(1000 * m / z, (0.0, 0.0), 0.0, 0.0, np.zeros(0), {k: (ns[k], math.hypot(*vs[k])) for k in nomes}, v, vs)
         saida += _do_grupo("Chumbadores do topo", base, e)
     ft = max(ns.values())
     b = min(abs(q[1]) for q in furos) - larg / 2
     saida.append(placa_rigida("Flexão da chapa do topo", t, b, min(1.75 * b, lados[0] / 2 - z / 2) + min(1.75 * b, z / 2), d, ft, aco.fu))
-    q = 1000 * math.hypot(v, fx) / comprimento + 6e6 * m / comprimento ** 2
-    return [*saida, cordao("Solda da chapa do topo", q, perna, fw, Passo("F", math.hypot(v, fx), "kN"), Passo("M", m, "kN·m"), Passo("comprimento", comprimento, "mm"))]
+    q = 1000 * math.hypot(v, fx) / comprimento + 6e6 * math.hypot(m, torce) / comprimento ** 2
+    return [*saida, cordao("Solda da chapa do topo", q, perna, fw, Passo("F", math.hypot(v, fx), "kN"), Passo("M", m, "kN·m"), *((Passo("torção", torce, "kN·m"),) if vies else ()), Passo("comprimento", comprimento, "mm"))]
 
 
 # ------------------------------------------------------------------------------------------------ alma do apoio do montante

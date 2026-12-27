@@ -145,20 +145,20 @@ def test_raio_zero_vai_vivo(g):
     assert not any("raios" in c for c in viga["cortes"])
 
 
-@pytest.mark.parametrize(("nome", "cima", "raio", "vai"), [
-    ("W 200 × 15,0", 20.0, 10.0, True),                # 20 − 5,2 − 10 = 4,8 mm até a mesa
-    ("W 200 × 15,0", 25.5, 20.0, False),               # 25,5 − 5,2 − 20 = 0,3 mm
-    ("U 200 × 75 × 4,75", 20.0, 15.0, False),          # 0,25 mm: a rodada de 27/12/2026, em que a mesa ficou inteira
-    ("U 200 × 75 × 4,75", 40.0, 10.0, False)])         # no U o raio ainda não foi visto certo no Tekla
-def test_raio_so_vai_onde_o_tekla_corta_certo(g, nome, cima, raio, vai):
-    """O recorte vai sempre; o que muda é o canto, redondo ou vivo."""
+@pytest.mark.parametrize(("nome", "cima", "raio", "no_tekla"), [
+    ("W 200 × 15,0", 20.0, 10.0, 10.0),                # 20 − 5,2 − 10 = 4,8 mm até a mesa
+    ("W 200 × 15,0", 25.5, 20.0, 19.05),               # 25,5 − 5,2 − 1,25
+    ("U 200 × 75 × 4,75", 20.0, 15.0, 14.0),           # 20 − 4,75 − 1,25; com 15, a 0,25 mm da mesa, a rodada de 27/12/2026 deixou mesa
+    ("U 200 × 75 × 4,75", 40.0, 10.0, 10.0)])
+def test_arco_nao_acaba_rente_a_mesa(g, nome, cima, raio, no_tekla):
+    """Entre o fim do arco e a mesa ficam pelo menos 1,25 mm: o raio que não cabe com essa folga vai menor, e o recorte não muda."""
     z = 4.0 - pf.perfil(nome).h / 2000
     b = bm.BarraMetalica("B9", inicio=(4.5, 0.0, z), fim=(4.5, 5.0, z), perfil=nome)
     g.e.barras_metalicas.append(b)
     fazer(g, lgm.SIMPLES, b, g.v1, recorte_cima=cima, recorte_baixo=0.0, recorte_raio=raio)
     [d] = _de(edificio_para_tekla(g.e), b)
     [corte] = [c for c in d["cortes"] if c["classe"] == "ContourPlate"]
-    assert [r for _q, r in _cantos_com_raio(d)] == ([raio] if vai else [])
+    assert [r for _q, r in _cantos_com_raio(d)] == [no_tekla]
     assert min(q[2] for q in corte["contorno"]) == pytest.approx(4000.0 - cima, abs=0.01)
 
 

@@ -53,9 +53,11 @@ def _perto(pontos, esperados):
 
 @pytest.mark.parametrize("comando,ponto", CASOS)
 def test_capitel_e_borda_articulada_da_macica(comando, ponto):
-    laje = comando(_laje(capiteis_macica=[list(CAPITEL)], espessura_capitel=0.3, bordas_articuladas=[[(1.0, 2.0), (3.0, 2.0)]]))
+    laje = comando(_laje(capiteis_macica=[list(CAPITEL)], espessura_capitel=0.3, bordas_articuladas=[[(1.0, 2.0), (3.0, 2.0)]],
+                         bordas_livres=[[(1.0, 2.0), (3.0, 2.0)]]))
     _perto(laje.capiteis_macica[0], [ponto(*p) for p in CAPITEL])
     _perto(laje.bordas_articuladas[0], [ponto(1.0, 2.0), ponto(3.0, 2.0)])
+    _perto(laje.bordas_livres[0], [ponto(1.0, 2.0), ponto(3.0, 2.0)])
 
 
 @pytest.mark.parametrize("comando,ponto,angulo", [(*c, a) for c, a in zip(CASOS, (30.0, 120.0, 150.0))])

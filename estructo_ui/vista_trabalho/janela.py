@@ -18,6 +18,7 @@ from estructo.aco import conferencia_modelo as cma
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import vista_de_trabalho as av
+from estructo.geometria import simbolo_de_solda as sb
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
@@ -45,6 +46,7 @@ from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import pecas as pn
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho import soldar as sld
 from estructo_ui.vista_trabalho.pontas import Direta
 
 SO_TRACAO = 2                       # valor do campo Extremos
@@ -63,7 +65,7 @@ ALCA_3D = "Clique o destino da ponta, ou digite x;y;z, @dx;dy;dz ou a distância
 PERTO_DA_VISTA = 0.6         # m: chapa paralela à vista e mais longe que isto só aparece no quadro da posição
 
 
-class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
+class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
@@ -91,6 +93,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self.janela_posicao = None                                         # MET.32
         self.janela_curva = None                                           # AS.4c
         self._montar()
+        self._montar_soldar()
         self._refazer = QTimer(self)
         self._refazer.setSingleShot(True)
         self._refazer.timeout.connect(self.recarregar)
@@ -227,8 +230,11 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
             self.acoes[nome] = acao
         barra.addSeparator()
         for nome, texto, desenho, dica, funcao in (
-                ("soldar", "Soldar", "soldar_pecas", "Une as peças escolhidas num conjunto de fábrica, numa peça composta ou com solda de obra.", self.soldar_escolhidas),
+                ("soldar", "Soldar", "soldar_pecas", "Une as peças num conjunto de fábrica, numa peça composta ou com solda de obra. O conjunto fica marcado com um + no centro de gravidade.", self.soldar_escolhidas),
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
+                ("guardar_montada", "Guardar ligação", "guardar_ligacao",             # AS.3b
+                 "Guarda na biblioteca do escritório a ligação montada à mão: a chapa escolhida, com os parafusos, as soldas e as chapas presas nela.",
+                 self.guardar_montada),
                 ("posicao", "Posição", "posicao_perfil",               # MET.32
                  "Põe o perfil ao lado, acima ou abaixo da linha, gira, desloca, avança as pontas e encosta noutra peça.", self.abrir_posicao),
                 ("curvar", "Curvar", "curvar_perfil",                  # AS.4c
@@ -445,7 +451,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
 
     def _mostrar(self, enquadrar: bool = False) -> None:
         das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA,
-                                                                                       cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL)
+                                                                                       cj.ESCADA, cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO,
+                                                                                       cj.HELICOIDAL)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA,
@@ -453,6 +460,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         if not self.em_3d:
             self._pintar()
         self._retas = {}
+        self._reler_simbolos()
         self._reler_ligacao()
         if self.em_3d:
             self._mostrar_3d(enquadrar)
@@ -522,6 +530,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
     # --- ferramentas ----------------------------------------------------------------------------------------------
     def usar(self, ferramenta: str) -> None:
         """`ferramenta`: uma do quadro ou o tipo de uma macro. As que só valem no plano ou no 3D trocam de vista."""
+        self._largar_soldar()
         self._largar_ligacao()
         self._largar_ajuste()
         if ferramenta in (*aju.FERRAMENTAS, *ch.FERRAMENTAS):
@@ -582,8 +591,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         elif tipo == cj.TESOURA and len(pontos) == 2 and v.no_plano(pontos[0])[0] > v.no_plano(pontos[1])[0]:
             pontos = pontos[::-1] if self.painel.valores()["contorno"] != cj.UMA_AGUA else pontos          # a uma água sobe para o segundo
         valores = self.painel.valores()
-        if tipo in (cj.MARINHEIRO, cj.HELICOIDAL) and len(pontos) == 2 and abs(pontos[1][2] - pontos[0][2]) < 0.01:
-            valores["subida"] = cj.PELA_ALTURA                                     # e os pontos ficam na ordem: a face, ou o centro, e o lado de quem sobe
+        if tipo in (cj.MARINHEIRO, cj.HELICOIDAL, cj.ESCADA_LU) and len(pontos) == 2 and abs(pontos[1][2] - pontos[0][2]) < 0.01:
+            valores["subida"] = cj.PELA_ALTURA                                     # e os pontos ficam na ordem: a face, ou o centro, e o lado de quem sobe; ou o pé e o rumo
         if tipo == cj.ESCADA and len(pontos) == 2:
             pontos = sorted(pontos, key=lambda p: round(p[2], 3))
             if pontos[1][2] - pontos[0][2] < 0.01:                                 # na planta a altura vem do painel
@@ -744,7 +753,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
             vigas = {v.id for p in self.edificio.pavimentos for v in p.vigas}
             barras = {b.id for b in self.edificio.barras_metalicas if b.funcao not in bm.FORA_DO_PORTICO and
                       math.dist(b.inicio[:2], b.fim[:2]) >= 0.7 * b.comprimento}
-            return ids_dos_apoios(replace(self._nova_macro(), base=sorted(ids)), self.edificio.conjuntos_metalicos) & (vigas | barras)
+            return ids_dos_apoios(replace(self._nova_macro(), base=sorted(ids)), self.edificio.conjuntos_metalicos, self.edificio) & (vigas | barras)
         for b in self.edificio.barras_metalicas:
             if b.id not in ids or b.funcao not in cj.APOIAM:
                 continue
@@ -856,6 +865,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
     # --- chapas, parafusos e soldas (MET.25) ----------------------------------------------------------------------
     def _grade_de_parafusos(self, centro):
         from estructo.aco.fabricacao import PARAFUSOS
+        if not self.painel_pecas.valido():
+            return [], 0.0
         v = self.painel_pecas.dos_parafusos()
         return lp.grade(centro, v), PARAFUSOS[v.diametro][0] / 2000.0
 
@@ -880,18 +891,6 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
     def _soldaveis(self) -> list[str]:
         todas = ps.pecas(self.edificio)
         return [i for i in sorted(self.selecao) if i in todas]
-
-    def soldar_escolhidas(self):
-        from estructo_ui.janelas.pecas_soldadas import JanelaSoldar
-        ids = self._soldaveis()
-        if len(ids) < 2:
-            self.usar(qd.SELECIONAR)
-            self.avisar("Escolha duas ou mais peças de aço (Ctrl soma) e clique em Soldar.")
-            return None
-        janela = JanelaSoldar(self.edificio, ids, self._executar_e_avisar, self)
-        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        janela.open()
-        return janela
 
     def _executar_e_avisar(self, dif) -> bool:
         ok = self.executor(dif)
@@ -1096,7 +1095,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         if not self.selecao:
             return False
         try:
-            return self.executor(cm.apagar(self.edificio, sorted(self.selecao), propagar=True))
+            return self._apagar_simbolos() if self.selecao <= self._ids_dos_simbolos else self.executor(
+                cm.apagar(self.edificio, sorted(self.selecao | set(sb.soldas_do_simbolo(self.edificio, self.selecao))), propagar=True))
         except cm.ComandoRecusado as recusa:
             self.avisar(f"Não apagado: {recusa}.")
             return False
@@ -1104,6 +1104,9 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
     def _peca_clicada(self, ident: str, somando: bool) -> None:
         if self.vai_ao_grupo:
             self._por_no_grupo(ident)
+            return
+        if self.soldando:                                                    # MET.41
+            self._pecas_da_solda({ident} if ident else set())
             return
         if self.tipo_da_ligacao:
             if somando or not ident or not self._por_no_ponto(ident):        # MET.36b: o enrijecedor vai onde se clicou
@@ -1125,17 +1128,19 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
             return
         novo = (self.selecao ^ {ident} if ident else self.selecao) if somando else frozenset({ident} if ident else ())
         self.definir_selecao(novo)
-        if len(novo) == 1:
+        if ident in self._ids_dos_simbolos:                                  # MET.41
+            self._simbolo_clicado(ident)
+        elif len(novo) == 1:
             self._ler_do_escolhido(ident)
         if self.quadro.ferramenta == qd.SELECIONAR and not self.em_3d:
             self._mostrar_macro(cj.da_barra(self.edificio, ident) if len(novo) == 1 and ident else None)
         if self.quadro.ferramenta == qd.SELECIONAR:
-            ligacao = lgm.da_peca(self.edificio, ident) if len(novo) == 1 and ident else None
+            ligacao = lgm.da_peca(self.edificio, ident) if len(novo) == 1 and ident and ident not in self._ids_dos_simbolos else None
             self.solda_escolhida = None
             if ligacao is None:                                              # MET.36b: o clique na solda, em cima do perfil ou da chapa solta
-                solda, ligacao = self._solda_do_clique(ident if len(novo) == 1 else "")
+                solda, ligacao = self._solda_do_clique(self._pecas_do_clique(ident) if len(novo) == 1 else ())
                 if solda is not None:
-                    self.solda_escolhida = solda.par if ligacao is not None else (ident, solda.id)
+                    self.solda_escolhida = solda.par if ligacao is not None else (solda.par[0], solda.id)
             self.chave_editada = al.chave_da_peca(ligacao, ident)        # MET.36: a que mostra as alças
             if ligacao is None and self.ligacao is None:
                 self._mostrar_alcas()
@@ -1160,7 +1165,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         em_conjunto = self.conjunto.e_a_selecao(ids := frozenset(ids))
         for quadro in (self.quadro_plano, self.quadro_3d):
             quadro.em_conjunto = em_conjunto
-        existentes = {p.peca.id for p in (*self.quadro.conteudo.pecas, *getattr(self.quadro.conteudo, "detalhes", ()))}
+        existentes = {p.peca.id for p in (*self.quadro.conteudo.pecas, *getattr(self.quadro.conteudo, "detalhes", ()))} | self._ids_dos_simbolos
         antes = self.selecao
         self.selecao = self.quadro_plano.selecao = self.quadro_3d.selecao = frozenset(
             i for i in ids if i in existentes and (self.layers is None or not self.layers.bloqueado(i)))

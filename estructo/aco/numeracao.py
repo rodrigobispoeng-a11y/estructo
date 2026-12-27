@@ -38,7 +38,8 @@ def da_chapa(c) -> tuple:
     """A forma da `fabricacao.Chapa` ou da `pecas_exatas.ChapaExata` em campos escolhidos: campo novo na classe não muda as assinaturas."""
     trabalho = tuple(getattr(c, x, ()) for x in ("dobras", "bordas", "oblongos"))          # AS.7: só na chapa trabalhada; a simples guarda a marca que tem
     return (c.prefixo, c.largura, c.altura, c.t, c.aco, c.furos, c.chanfros, *((c.contorno, c.dobra, c.vazios) if hasattr(c, "dobra") else ()),
-            *((c.grade,) if getattr(c, "grade", "") else ()), *((c.barra,) if getattr(c, "barra", "") else ()), *(trabalho if any(trabalho) else ()))
+            *((c.grade,) if getattr(c, "grade", "") else ()), *((c.barra,) if getattr(c, "barra", "") else ()), *(trabalho if any(trabalho) else ()),
+            *((("biseis", b),) if (b := getattr(c, "biseis", ())) else ()))               # a chapa sem bisel fica com a assinatura de antes
 
 
 @dataclass

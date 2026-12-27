@@ -46,6 +46,9 @@ def chapas(envio) -> None:
     sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and (c.bordas or c.oblongos)]
     if sem_trabalho:
         envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda e os furos oblongos: {', '.join(sorted(sem_trabalho))}.")
+    em_bisel = sorted(c.nome for c in por_id.values() if c.biseis)
+    if em_bisel:
+        envio.avisos.append(f"Chapas que foram ao Tekla com a borda no esquadro, sem o bisel: {', '.join(em_bisel)}.")
     for c in por_id.values():
         if c.dobras:
             continue

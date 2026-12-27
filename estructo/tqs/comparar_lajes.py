@@ -77,7 +77,7 @@ def lajes_do_estructo(proc) -> dict[str, dict]:
             # D-2462: o negativo de continuidade é guardado numa das duas lajes do apoio; a faixa negativa do TQS
             # entra no máximo das duas (as lajes que o eixo dela atravessa), então ele conta também para a vizinha
             apoio = getattr(getattr(lp, "painel", None), "apoios", {}).get(getattr(c, "lado", "")) \
-                if getattr(c, "papel", "") == NEGATIVA_CONTINUIDADE else None
+                if getattr(c, "papel", "") == NEGATIVA_CONTINUIDADE and not getattr(c, "na_viga_de_desnivel", False) else None
             if apoio is not None and apoio.vizinha_id:
                 vizinhas.append((apoio.vizinha_id, k, c.as_necessaria))
     nomes = {getattr(lp, "laje_id", k): lp.nome for k, lp in proc.lajes.items()}

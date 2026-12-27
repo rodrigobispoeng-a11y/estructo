@@ -13,4 +13,4 @@ o lugar das barras, o edifício e a prancha.
 
 **Capturas:** `docs/capturas/AS.9l5-planta.png` e `AS.9l5-canto.png` (`tools/bench/capturar_as9l5.py`).
 
-**Pendências:** ok visual da prancha. Entra na pilha, depois do AS.9i8. A ligação da viga ao pilar não conta com as barras.
+**Pendências:** entra na pilha, depois do AS.9i8. A ligação da viga ao pilar não conta com as barras.

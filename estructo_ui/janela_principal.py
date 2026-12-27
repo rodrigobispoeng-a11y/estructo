@@ -2985,7 +2985,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             e = next(e for e in self.projeto.edificios if any(x is o for x in e.conjuntos_metalicos))
             self.inspector.limpar(o.nome, f"{o.tipo}, {fc.descrever(e, o)} Aço › {o.tipo} abre os valores desta macro para mudar. Delete apaga.")
             return
-        if type(objetos[0]).__name__ == "SoldaMetalica" and len(objetos) == 1:            # MET.25r
+        if type(objetos[0]).__name__ == "SoldaMetalica" and len(objetos) == 1:            # MET.41
             from estructo.aplicacoes import simbolos_de_solda as ss
             e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.soldas_metalicas))
             m = next((m for m in ss.marcas(e) if objetos[0].id in m.soldas), None)
@@ -6538,7 +6538,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         linhas = ss.linhas_de_contato(e, ids) if vista is not None else []
         if not linhas:                               # sem o 3D à vista, ou com as peças afastadas: o símbolo vai no lugar automático
             return abrir()
-        vista.simbolos.pedir_ponto(linhas, abrir, lambda: self.mostrar_dica("comando.modificar"))       # MET.25r
+        vista.simbolos.pedir_ponto(linhas, abrir, lambda: self.mostrar_dica("comando.modificar"))       # MET.41
         self.mostrar_dica("metalica.soldar", "Clique no 3D no lugar da solda. O símbolo + fica nesse ponto. Esc sai.")
         return None
 

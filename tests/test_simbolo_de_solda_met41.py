@@ -1,4 +1,4 @@
-"""MET.25r: o + da solda, um por conjunto, no ponto clicado; apagar o símbolo separa as peças.
+"""MET.41: o + da solda, um por conjunto, no ponto clicado; apagar o símbolo separa as peças.
 
 O galpão é o da MET.20c: P1 em (0, 0), HP 250 × 62,0 (h = 246 mm), de 0 a 5 m; quem olha a vista do alinhamento está em y < 0.
 """

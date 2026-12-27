@@ -1096,7 +1096,7 @@ class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.Mod
         if self.vai_ao_grupo:
             self._por_no_grupo(ident)
             return
-        if self.soldando:                                                    # MET.25r
+        if self.soldando:                                                    # MET.41
             self._pecas_da_solda({ident} if ident else set())
             return
         if self.tipo_da_ligacao:
@@ -1119,7 +1119,7 @@ class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.Mod
             return
         novo = (self.selecao ^ {ident} if ident else self.selecao) if somando else frozenset({ident} if ident else ())
         self.definir_selecao(novo)
-        if ident in self._ids_dos_simbolos:                                  # MET.25r
+        if ident in self._ids_dos_simbolos:                                  # MET.41
             self._simbolo_clicado(ident)
         elif len(novo) == 1:
             self._ler_do_escolhido(ident)

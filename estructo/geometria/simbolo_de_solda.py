@@ -1,4 +1,4 @@
-"""O símbolo de solda (o +) de cada conjunto soldado: onde fica no espaço (MET.25r, pedido do Eng. Rodrigo de 27/12/2026). Sem Qt.
+"""O símbolo de solda (o +) de cada conjunto soldado: onde fica no espaço (MET.41, pedido do Eng. Rodrigo de 27/12/2026). Sem Qt.
 
 O lugar clicado fica guardado na solda, nos eixos de uma das peças dela: quando a peça anda, gira ou é copiada, o símbolo vai junto. O conjunto
 tem um símbolo só, por mais soldas que tenha; a solda de obra entre dois conjuntos tem o dela. Sem lugar guardado (solda de macro, chapa que

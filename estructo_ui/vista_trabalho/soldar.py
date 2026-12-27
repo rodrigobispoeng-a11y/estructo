@@ -1,4 +1,4 @@
-"""Soldar com o clique no lugar da solda, e o + que fica nele (MET.25r, pedido do Eng. Rodrigo de 27/12/2026), como no Advance Steel.
+"""Soldar com o clique no lugar da solda, e o + que fica nele (MET.41, pedido do Eng. Rodrigo de 27/12/2026), como no Advance Steel.
 
 `Simbolos` é a parte de cada quadro: desenha os símbolos, diz qual está sob o cursor e, durante o comando, acompanha o mouse com o + por vir.
 `ModoSoldar` é a parte da janela: as peças, o ponto e a janela «Soldar peças»; e o Delete no símbolo, que separa as peças.

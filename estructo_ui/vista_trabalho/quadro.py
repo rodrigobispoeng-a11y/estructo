@@ -25,7 +25,7 @@ MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro
 CHAPA, CONTORNO, PARAFUSOS = "chapa", "chapa_contorno", "parafusos"      # MET.25
 DE_PECAS = (CHAPA, CONTORNO, PARAFUSOS)                       # as que capturam cantos e faces das peças
 AJUSTE, AJUSTE_1, AJUSTE_2, AJUSTE_3 = "ajuste", "ajuste_1_ponto", "ajuste_2_pontos", "ajuste_3_pontos"      # MET.34: escolhe peças ou marca pontos para as ferramentas de ajuste
-SOLDAR = "soldar_no_ponto"                                    # MET.25r: o clique dá o lugar do símbolo
+SOLDAR = "soldar_no_ponto"                                    # MET.41: o clique dá o lugar do símbolo
 COM_CORPO = (*DE_PECAS, AJUSTE_1, AJUSTE_2, AJUSTE_3)
 PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1, SOLDAR: 1, AJUSTE_1: 1, AJUSTE_2: 2, AJUSTE_3: 3}      # a do contorno acaba quando ele fecha
 ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO, AJUSTE)
@@ -125,7 +125,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self.ultimo_clique = None
         self.editor = Editor(self, lambda q: self.na_tela(self.conteudo.vista.no_plano(q)[:2]))
         from estructo_ui.vista_trabalho.soldar import Simbolos
-        self.simbolos = Simbolos(self)                        # MET.25r
+        self.simbolos = Simbolos(self)                        # MET.41
 
     # --- conteúdo -------------------------------------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:

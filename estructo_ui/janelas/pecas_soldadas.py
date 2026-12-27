@@ -49,7 +49,7 @@ EXPLICA = {ps.FABRICA: "As peças saem da fábrica soldadas, com uma marca só (
 
 class JanelaSoldar(QDialog):
     def __init__(self, edificio, ids, executor: Callable, pai: QWidget | None = None, ponto=None) -> None:
-        """`ids`: as peças escolhidas. `executor(diferença)`: True se o modelo mudou. `ponto`: onde fica o símbolo (MET.25r)."""
+        """`ids`: as peças escolhidas. `executor(diferença)`: True se o modelo mudou. `ponto`: onde fica o símbolo (MET.41)."""
         super().__init__(pai)
         self.setObjectName("janelaSoldar")
         self.setWindowTitle("Soldar peças")

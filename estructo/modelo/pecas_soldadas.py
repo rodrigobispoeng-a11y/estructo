@@ -179,7 +179,7 @@ class SoldaMetalica:
     lados: str = CONTORNO
     eletrodo: str = ELETRODOS[0]
     manda: str = ""                                  # AS.2: a peça desta solda escolhida como principal do conjunto; vazia: a do programa (D-3492)
-    simbolo: Ponto3 | None = None                    # MET.25r: m, onde fica o + da solda, nos eixos da peça `simbolo_em`; None: outra solda o tem, ou o programa escolhe
+    simbolo: Ponto3 | None = None                    # MET.41: m, onde fica o + da solda, nos eixos da peça `simbolo_em`; None: outra solda o tem, ou o programa escolhe
     simbolo_em: str = ""
     simbolo_do_fim: bool = False                     # no perfil, medido da ponta final: mudar o comprimento não leva o símbolo da outra ponta
     revisao: int = 0

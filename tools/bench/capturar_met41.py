@@ -1,4 +1,4 @@
-"""Capturas da MET.25r (o + da solda): xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met25r.py <pasta> [trabalho|principal].
+"""Capturas da MET.41 (o + da solda): xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met41.py <pasta> [trabalho|principal].
 
 `trabalho`: a sequência Soldar, clique, símbolo e Delete no 3D da vista de trabalho, com os quadros para o GIF. `principal`: o 3D da janela principal."""
 from __future__ import annotations
@@ -99,7 +99,7 @@ def trabalho(saida: Path) -> None:
     q._ajuste()
     q._centro, q._escala = (0.0, 1.3), 400.0
     QTest.qWait(80)
-    j.grab().save(str(saida / "met25r-vista-plana.png"))
+    j.grab().save(str(saida / "met41-vista-plana.png"))
 
 
 def principal(saida: Path) -> None:
@@ -137,7 +137,7 @@ def principal(saida: Path) -> None:
         girar()
         v3.desenhar_agora()
         girar(5)
-        j.screen().grabWindow(0).save(str(saida / f"met25r-{nome}.png"))
+        j.screen().grabWindow(0).save(str(saida / f"met41-{nome}.png"))
     gravar("3d-inteiro")
     pilar = e.pilares[0].id
     v3.enquadrar(set(soltas) | {e.chapas_metalicas[0].id})

@@ -1,4 +1,4 @@
-"""Os símbolos de solda no desenho (MET.25r): um + por conjunto soldado, no ponto clicado. Sem Qt.
+"""Os símbolos de solda no desenho (MET.41): um + por conjunto soldado, no ponto clicado. Sem Qt.
 
 As telas pedem as `marcas`, desenham e acham a que está sob o cursor. O símbolo se escolhe pelo id de uma solda, como qualquer peça, e apagá-lo
 desfaz todas as soldas dele (`separar`). O `ponto_clicado` leva o clique da tela ao cordão que está debaixo dele.

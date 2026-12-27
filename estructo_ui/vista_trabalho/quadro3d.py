@@ -71,7 +71,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
         self.ultimo_clique = self.ultimo_menu = None
         self.editor = al.Editor(self, self._t)                # as alças e as cotas da ligação
-        self.simbolos = Simbolos(self)                        # MET.25r
+        self.simbolos = Simbolos(self)                        # MET.41
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
         self.scu, self.scu_em_uso, self.onde_clicou = None, False, QPointF()             # MET.34

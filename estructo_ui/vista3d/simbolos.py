@@ -1,4 +1,4 @@
-"""Os símbolos de solda no 3D principal (MET.25r): o + de tamanho fixo na tela, no ponto clicado, e o clique que dá esse ponto.
+"""Os símbolos de solda no 3D principal (MET.41): o + de tamanho fixo na tela, no ponto clicado, e o clique que dá esse ponto.
 
 Desenhados por cima do modelo, em coordenadas da tela, refeitas a cada quadro: um ator só, por mais conjuntos que o edifício tenha.
 """

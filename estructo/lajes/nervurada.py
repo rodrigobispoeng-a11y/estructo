@@ -978,25 +978,27 @@ def perfil_momento_faixa(proc, painel, t0: float, t1: float, direcao: str) -> li
     barras = [b for b in snap.barras if b.tipo == "grelha_laje" and b.origem[0].elemento_id == painel.laje_id
               and es._direcao(b) == direcao and (b.largura_tributaria or 0) > 0]
     elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
-    casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     k = 0 if direcao == "x" else 1
-    alinh: dict = {}
+    lidas = []
     for b in barras:
         t = es._alinhamento(snap, b, direcao, painel)
-        if not t0 - 1e-6 <= t <= t1 + 1e-6:
-            continue
-        pts = []
-        for e in cm.estacoes(snap, b.id):
-            u = float(cm.ponto_da_estacao(snap, e)[k])
-            ef = {caso: cm.esforcos_na_estacao(snap, proc.resultados[caso], e) for caso in casos}
-            # M da barra (kN·m), positivo tracionando embaixo: −My (como `esforcos.momentos`)
-            pts.append((u, [-sum(f * float(ef[caso][4]) for caso, f in c.parcelas) for c in elu]))
+        if t0 - 1e-6 <= t <= t1 + 1e-6:
+            lidas.append((t, b, cm.estacoes(snap, b.id)))
+    if not lidas or not elu:
+        return []
+    # M da barra (kN·m), positivo tracionando embaixo: −My (como `esforcos.momentos`), por combinação, em bloco
+    mys = -np.array(cm.esforco_nas_combinacoes(snap, proc.resultados, elu, [(b.id, ests) for _t, b, ests in lidas], 4))
+    alinh: dict = {}
+    inicio = 0
+    for t, b, ests in lidas:
+        pts = [(float(cm.ponto_da_estacao(snap, e)[k]), mys[:, inicio + i]) for i, e in enumerate(ests)]
+        inicio += len(ests)
         pts.sort(key=lambda q: q[0])
         alinh.setdefault(t, []).append((float(b.largura_tributaria), pts))
     us = sorted({round(u, 4) for lst in alinh.values() for _l, pts in lst for u, _m in pts})
     saida = []
     for u in us:
-        soma, larg = [0.0] * len(elu), 0.0
+        soma, larg = np.zeros(len(elu)), 0.0
         for lst in alinh.values():
             for lb_, pts in lst:
                 if not pts or not pts[0][0] - 1e-6 <= u <= pts[-1][0] + 1e-6:
@@ -1004,13 +1006,12 @@ def perfil_momento_faixa(proc, painel, t0: float, t1: float, direcao: str) -> li
                 for (ua, ma), (ub, mb) in zip(pts, pts[1:] or pts):
                     if ua - 1e-6 <= u <= ub + 1e-6:
                         w = 0.0 if ub - ua <= 1e-9 else (u - ua) / (ub - ua)
-                        for i in range(len(elu)):
-                            soma[i] += ma[i] + w * (mb[i] - ma[i])
+                        soma += ma + w * (mb - ma)
                         larg += lb_
                         break
         if larg <= 1e-9:
             continue
-        saida.append((u, max((-m / larg for m in soma), default=0.0), max((m / larg for m in soma), default=0.0)))
+        saida.append((u, float((-soma / larg).max()), float((soma / larg).max())))
     return saida
 
 

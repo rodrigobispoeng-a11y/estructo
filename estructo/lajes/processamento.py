@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from estructo import criterios as cr
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import do_portico as ldp
 from estructo.lajes import esforcos as es
 from estructo.lajes import estribos_do_shaft as eds
 from estructo.lajes import faixas as fx
@@ -169,6 +170,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         proc = vp.resolver_grelha(projeto, edificio, pavimento_id, ocorrencia)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     res = ProcessamentoLajes(pavimento_id, proc)
+    proc, avisos = ldp.com_o_portico(projeto, edificio, pavimento_id, proc)      # D-3944: no Modelo VI, os esforços do pórtico
+    res.avisos += avisos
     par = parametros(projeto, edificio, pav)
     lam = float(_crit(projeto, edificio, "lajes_lambda_uma_direcao", pav.id))
     malha = float(_crit(projeto, edificio, "grelha_espacamento_macica", pav.id))
@@ -374,7 +377,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.armacao.avisos += novos
             lp.avisos += novos
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
-        _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
+        _colapso(res, projeto, edificio, pav, res.grelha, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
     forma = str(_crit(projeto, edificio, "lajes_nervurada_estribo_forma", pav.id))      # D-2547: só muda o desenho e o comprimento
     for lp in res.lajes.values():

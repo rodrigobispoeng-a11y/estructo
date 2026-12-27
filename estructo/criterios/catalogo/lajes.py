@@ -619,6 +619,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: punção", True, 0.0, 0.0, "adimensional",
                       "19.5.2.1; D-3020 (padrão como o TQS)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11l2 (D-3945): nos 36 pilares do EST-OP-LAJES-PUN o ρ do TQS segue o aço necessário, não o das barras
+    DefinicaoCriterio("puncao_rho_aco_necessario",
+                      "Punção: ρ pelo aço necessário do negativo sobre o pilar da laje lisa maciça (Sim, como o TQS; Não = pelas "
+                      "barras adotadas)",
+                      "Lajes: punção", True, 0.0, 0.0, "adimensional",
+                      "19.5.3.2; D-3945 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # D-2240 (Eng. Rodrigo, 13/12/2026, padrões de dimensionamento = TQS): a punção automática do TQS não usa a
     # protensão (D-1236); «Sim» volta à NBR 6118 (σcp, 19.5.3.2, e Σ Pk,inf·sen α, 19.5.5)
     DefinicaoCriterio("puncao_protensao",
@@ -647,6 +654,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Não = reações da grelha do pavimento)",
                       "Lajes: punção", True, 0.0, 0.0, "adimensional",
                       "19.5.2; D-2739 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11l2 (D-3944): as faixas FAP/FAN do TQS no Modelo VI repetem os momentos do .WOD dos superelementos do pórtico
+    DefinicaoCriterio("lajes_esforcos_do_portico",
+                      "Lajes no Modelo VI: momentos e cortantes do dimensionamento pelo pórtico espacial, com o vento e todas as "
+                      "repetições do pavimento (Sim, como o TQS; Não = grelha isolada do pavimento)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "14.7.8; D-3944 (padrão como o TQS)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # VI.11e6d (D-2737): o TQS nunca põe momento no contorno C (36 pilares da laje lisa e doze do radier)
     DefinicaoCriterio("puncao_momento_no_contorno_c",
@@ -993,6 +1007,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_faixa_unica_media_tqs": ("Lajes",),                                      # D-2463
     "lajes_faixas_media_md_min_tqs": ("Lajes",),                                    # D-2464
     "lajes_wood_armer_tqs": ("Lajes",),                                             # D-2466
+    "lajes_esforcos_do_portico": ("Lajes",),                                       # D-3944
     "lajes_momento_largura_secao_tqs": ("Lajes",),                                  # D-2467
     **{f"lajes_faixas_negativas_{k}": ("Lajes",) for k in ("tqs", "pm1", "pm2", "pc1", "pc2")},     # D-2468
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
@@ -1056,7 +1071,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_trelicada_estribo_arranjo",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_rho_pelas_barras", "puncao_altura_util_tqs", "puncao_protensao", "puncao_radier_contorno_aberto", "puncao_laje_contorno_aberto",
+                               "puncao_rho_pelas_barras", "puncao_rho_aco_necessario", "puncao_altura_util_tqs", "puncao_protensao", "puncao_radier_contorno_aberto", "puncao_laje_contorno_aberto",
                                "puncao_momento_no_contorno_c", "puncao_esforcos_do_portico", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_armadura_minima", "puncao_conferencia_aci", "puncao_escala")},
 }

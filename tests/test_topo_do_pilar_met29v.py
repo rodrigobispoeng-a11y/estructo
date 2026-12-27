@@ -1,0 +1,180 @@
+"""MET.29v (D-4423): a viga que chega ao topo do pilar, na cobertura. A chapa de topo não passa dele, e a conta sabe que o pilar acaba ali (D-3265).
+
+Oráculo: geometria e equilíbrio à mão. W 310 × 38,7: d 310, tf 9,7. HP 250 × 62,0: d 246. Parafuso de 3/4" (19,05 mm).
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from test_ligacoes_do_projeto_met29 import dimensionada, entrada, galpao, importar, na_mesa
+from test_ligacoes_do_projeto_met29d import aprovada, leitura
+from test_ligacoes_verificadas_met22c import verificadas
+from test_viga_u_met29i import calc  # noqa: F401
+
+from estructo.aco import ligacao_guardada as gd
+from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_tipos as lt
+from estructo.aplicacoes import importar_ligacoes as il
+from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes.ajustar_ligacao import _Ajustador
+from estructo.modelo import ligacoes_projeto as lgp
+
+MEIA = 0.155                                                 # m, meia altura da viga
+CASO = (0.0, 0.0, -60.0, 0.0, 40.0, 0.0)
+
+
+def rente(tipo: str = lt.TOPO, fim: float = 0.0, **mudar) -> lt.Parametros:
+    return replace(lt.ate_o_topo(entrada(tipo), fim), **mudar)
+
+
+def cobertura(g) -> list[tuple]:
+    return [x.pecas for x in lp.lugares(g.e) if x.fim_do_pilar is not None]
+
+
+# --- a conta ------------------------------------------------------------------------------------------------------------
+def test_as_filas_ficam_entre_as_mesas():
+    """A estendida tem filas em ±100 e 200 mm. Sem a de fora, a segunda fila da mesa de cima desce 60 mm (3 d, de 5 em 5): 40. A sobra só leva a perna da solda da mesa e 5 mm."""
+    antes, p = entrada(lt.TOPO), rente()
+    assert sorted({z for _y, z in antes.furos.posicoes}) == [-100, 100, 200]
+    assert sorted({z for _y, z in p.furos.posicoes}) == [-100, 40, 100] and len(p.furos.posicoes) == 6
+    assert p.solda_mesa * 2 ** 0.5 + 5 <= p.sobra_sup < p.solda_mesa * 2 ** 0.5 + 10
+    assert (p.t_chapa, p.sobra_inf, p.enrijecedores) == (antes.t_chapa, antes.sobra_inf, antes.enrijecedores)
+
+
+def test_com_pilar_bastante_a_chapa_continua_estendida():
+    """A fila de cima está 200 − 155 = 45 mm acima da viga, e a borda mínima do parafuso de 3/4" é 25 mm (NBR 8800, Tabela 16): 70 mm de pilar bastam."""
+    antes = entrada(lt.TOPO)
+    assert rente(fim=70.0).furos == antes.furos and rente(fim=69.0).furos != antes.furos
+    with pytest.raises(lm.LigacaoInvalida, match="suba o pilar mais 70 mm"):
+        lt.montar(replace(antes, fim_do_pilar=0.0))
+    lt.montar(replace(antes, fim_do_pilar=70.0))
+
+
+@pytest.mark.parametrize("tipo", (lt.TOPO, lt.CHAPA_SIMPLES))
+def test_o_pilar_acaba_no_topo_da_viga_e_a_carga_desce_toda(tipo):
+    """A malha do pilar vai até 155 mm, o topo da viga. Preso só embaixo, a 2 d + 1,25 · d_pilar, ele leva os 60 kN inteiros e o momento 40 + 60 · 0,123 = 47,4 kN·m."""
+    caso = CASO if tipo == lt.TOPO else (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)
+    g = lt.montar(rente(tipo, casos={"A": caso}))
+    alto = max(float(np.concatenate(q.poligonos)[:, 2].max()) for q in g.pecas if q.barra == "Pilar")
+    assert alto == pytest.approx(MEIA)
+    assert [x.origem[2] < 0 for x in g.extremos if x.barra == "Pilar"] == [True]
+    r = lm.calcular(g, rigidez=False)
+    v = r.casos[0].reacoes.reshape(-1, 6)
+    preso = np.abs(v).max(axis=1) > 1e-9
+    assert (r.nos[preso][:, 2] < -MEIA).all()
+    m = (np.cross(r.nos, v[:, :3]) + v[:, 3:]).sum(axis=0)
+    assert v[:, :3].sum(axis=0) == pytest.approx([0, 0, 60.0], abs=0.01) and abs(m[1]) == pytest.approx(caso[4] + 60 * 0.123, abs=0.05)
+
+
+def test_sem_pilar_acima_os_parafusos_e_a_mesa_dele_trabalham_mais():
+    """O mesmo detalhe com o pilar que segue: a mesa presa também por cima se deforma menos, e o parafuso mais tracionado leva menos."""
+    corre = replace(rente(), fim_do_pilar=None)
+    usos = []
+    for p in (corre, rente()):
+        r = lm.calcular(lt.montar(replace(p, casos={"A": CASO})), rigidez=False)
+        usos.append(max(q.tracao for q in r.casos[0].parafusos.values()))
+    assert usos[1] > usos[0]
+
+
+def test_a_solda_de_cima_precisa_de_pilar():
+    """Na viga soldada o filete fica por fora da mesa: a perna dele tem de caber no pilar. O enrijecedor rente ao topo só se solda por baixo."""
+    p = entrada(lt.SOLDADA)
+    perna = p.solda_mesa * 2 ** 0.5
+    with pytest.raises(lm.LigacaoInvalida, match="a solda de cima não tem o pilar"):
+        lt.montar(rente(lt.SOLDADA, 0.0))
+    g = lt.montar(rente(lt.SOLDADA, np.ceil(perna)))
+    assert any("por fora" in q.nome for q in g.soldas)
+    do_topo = [q for q in lt.montar(rente()).soldas if q.de.startswith("Enrijecedor superior")]
+    assert do_topo and all(q.lado[2] < 0 for q in do_topo)
+    with pytest.raises(lm.LigacaoInvalida, match="passa do topo do pilar"):
+        lt.montar(rente(lt.CHAPA_SIMPLES, -20.0))
+
+
+def test_a_viga_do_outro_lado_conta_do_mesmo_topo():
+    """A segunda viga, 80 mm mais baixa, tem 80 mm de pilar acima dela: a chapa estendida cabe. No mesmo nível, não."""
+    p = rente(casos={"A": CASO})
+    baixa, igual = (lt.sugerir_outra(p, replace(p.viga, secao=gd.barra("Viga", "W 250 × 32,7", p.viga.aco.nome).secao), d) for d in (80.0, 0.0))
+    topo = 1000 * baixa.outra.viga.secao.h / 2
+    assert max(z for _y, z in baixa.outra.furos.posicoes) > topo > max(z for _y, z in igual.outra.furos.posicoes)
+    for q in (baixa, igual):
+        lt.montar(q)
+        assert q.outra.fim_do_pilar is None
+    with pytest.raises(lm.LigacaoInvalida, match="do outro lado"):
+        lt.montar(replace(baixa, outra=replace(baixa.outra, desnivel=-30.0)))
+    duas = lt.sugerir_outra(p)
+    assert _Ajustador(replace(duas, outra=replace(duas.outra, fim_do_pilar=None))).iguais
+
+
+def test_guardar_ler_e_a_entrada_antiga():
+    d = gd.guardar(rente())
+    assert d["fim_do_pilar"] == 0.0 and gd.ler(d).fim_do_pilar == 0.0 and gd.guardar(gd.ler(d)) == d
+    assert "fim_do_pilar" not in gd.guardar(entrada(lt.TOPO))                               # a assinatura das já guardadas não muda
+
+
+# --- o modelo -----------------------------------------------------------------------------------------------------------
+def test_o_modelo_diz_onde_o_pilar_acaba():
+    """No galpão os pilares acabam no nível da Cobertura, o do topo das vigas dela; nas do mezanino eles seguem. Com as vigas 100 mm rebaixadas sobram 100 mm de pilar, e com
+    400, mais que 1,25 · 246 = 308 mm, tanto faz."""
+    g = galpao()
+    da_cobertura = {v.id for v in g.e.pavimentos[2].vigas}
+    for rebaixo, fim in ((0.0, 0.0), (0.1, 100.0), (0.4, None)):
+        for v in g.e.pavimentos[2].vigas:
+            v.dfs = rebaixo
+        por = {x.pecas: x.fim_do_pilar for x in lp.lugares(g.e) if x.no == lgp.MESA}
+        assert len(por) == 12 and all(f == (fim if q[0] in da_cobertura else None) for q, f in por.items())
+
+
+def test_a_cobertura_tem_detalhe_proprio_que_vai_ao_3d_e_a_prancha_verifica():
+    g = galpao()
+    grupos = [q for q in lp.agrupar(g.e, g.projeto, lp.lugares(g.e), None) if q.no == lgp.MESA]
+    assert sorted((len(q.lugares), q.lugares[0].fim_do_pilar is None) for q in grupos) == [(6, False), (6, True)]
+    for q in grupos:
+        x = lj.nova(leitura(g), q.lugares, lt.TOPO)
+        assert ("fim_do_pilar" in x.entrada) is (q.lugares[0].fim_do_pilar is not None)
+        assert (max(z for _y, z in x.entrada["furos"]["posicoes"]) > 155) is ("fim_do_pilar" not in x.entrada)
+        aprovada(g, x)
+    importar(g)
+    assert [il.situacao(g.e, x).nome for x in g.e.ligacoes_projeto] == [il.NO_3D] * 2
+    assert not any("solto" in v.no_quadro for v in verificadas(g).values())
+
+
+def test_a_ligacao_antiga_na_cobertura_fica_desatualizada_e_reler_traz_o_topo():
+    g = galpao()
+    x = dimensionada(g, entrada(lt.TOPO), na_mesa(g))
+    s = il.situacao(g.e, x)
+    assert s.nome == il.DESATUALIZADA and "o pilar acaba 0 mm acima do topo da viga" in s.motivo
+    y = lj.reler(leitura(g), x)
+    assert y.entrada["fim_do_pilar"] == 0.0                                                  # vale o do nó mais baixo
+    with pytest.raises(lm.LigacaoInvalida, match="tire a fila ou suba o pilar"):
+        gd.montar(y.entrada)
+    do_mezanino = [q for q in na_mesa(g) if q not in cobertura(g)]
+    z = replace(x, lugares=[q for q in x.lugares if tuple(q.pecas) in do_mezanino])
+    assert "fim_do_pilar" not in lj.reler(leitura(g), z).entrada
+
+
+def test_os_nos_da_cobertura_ficam_num_grupo_so_deles():
+    g = galpao()
+    [alto] = [q for q in lp.agrupar(g.e, g.projeto, lp.lugares(g.e), None) if q.no == lgp.MESA and q.lugares[0].fim_do_pilar is not None]
+    assert {q.pecas for q in alto.lugares} == set(cobertura(g))
+
+
+# --- a calculadora ------------------------------------------------------------------------------------------------------
+def test_na_calculadora(calc):  # noqa: F811
+    p = replace(entrada(lt.TOPO), casos={"A": CASO})
+    calc.abrir_dados(p, 5.0, 5.0)
+    assert calc.fim_do_pilar.text() == "segue" and calc.dados().fim_do_pilar is None
+    calc.fim_do_pilar.setValue(0.0)                                                          # as medidas sugeridas mudam com ele
+    lida = calc.dados()
+    assert lida.fim_do_pilar == 0.0 and sorted({z for _y, z in lida.furos.posicoes}) == [-100, 40, 100]
+    calc.dois_lados.setChecked(True)
+    duas = calc.dados()
+    assert duas.fim_do_pilar == 0.0 and duas.outra.fim_do_pilar is None
+    calc.trocar_lado(True)
+    assert calc.dados() == duas
+    calc.abrir_dados(rente(casos={"A": CASO}), 5.0, 5.0)
+    assert calc.fim_do_pilar.value() == 0.0
+    calc.apoio.setCurrentIndex(calc.apoio.findData(lt.VIGA))
+    assert calc.fim_do_pilar.isHidden() and calc.dados().fim_do_pilar is None

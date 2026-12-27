@@ -270,7 +270,8 @@ def test_sentido_do_momento_separa():
 def test_perfis_diferentes_nao_se_juntam(g):
     g.e.pavimentos[2].vigas[0].perfil = "W 200 × 15,0"
     grupos = lp.agrupar(g.e, g.projeto, lp.lugares(g.e), None)
-    assert [(x.no, len(x.lugares)) for x in grupos] == [(lgp.BASE, 6), (lgp.MESA, 3), (lgp.MESA, 9)]
+    # as outras 9 pontas: 6 na Cobertura, onde o pilar acaba no topo da viga (D-3265), ou 3 no pavimento da viga trocada
+    assert [(x.no, len(x.lugares)) for x in grupos] == [(lgp.BASE, 6), (lgp.MESA, 3), (lgp.MESA, 6), (lgp.MESA, 3)]
 
 
 # --- do cálculo ao 3D ---------------------------------------------------------------------------------------------------

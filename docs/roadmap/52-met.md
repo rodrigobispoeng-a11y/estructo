@@ -323,7 +323,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.5g Escada metálica: degraus conferidos como contenção lateral das longarinas, em força e rigidez, e as duas longarinas juntas (D-3721 e D-3722)
 - [x] AS.5i Escada metálica: a força do corrimão pelas longarinas, degraus e travessas, conferida por modelo de cascas, e valores de partida que atendem a 1,0 kN/m (D-3723)
 - [x] AS.5e Escada metálica: torção do guarda-corpo na viga de apoio de aço (I, U, Ue e tubo) e de concreto, com força axial e flexão lateral, também em balanço (D-3724 e D-3725)
-- [ ] AS.5k Escada metálica: chegada numa viga de viés; montante na alma do U; força ao longo da escada na placa do pé; vão menor que 0,75 m com dobra no meio; traseira do 1.º degrau
+- [x] AS.5k Escada metálica: chegada numa viga de viés; montante na alma do U; força ao longo da escada na placa do pé; vão menor que 0,75 m com dobra no meio; traseira do 1.º degrau
+  (D-3726 a D-3729)
 - [x] AS.5h Degrau de grade: a escada metálica passa a soldar as frentes à longarina ou às chapas laterais, como a conta supõe (D-3636)
 - [x] AS.10 Escada marinheiro com gaiola, presa na parede, nas vigas e longarinas ou num pilar: modelo, listas, peso nos apoios e verificação (D-3710 a D-3713)
 - [x] AS.10b Escada helicoidal metálica com poste central: modelo, listas e verificação (D-3714 a D-3717)
@@ -332,6 +333,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.10e Escada marinheiro: travessa que alcança as mesas do pilar alto e escada fora do eixo do pilar
 - [x] AS.10f Escada marinheiro: parede do pilar em tubo ou U sob a travessa e torção dos perfis que a seguram (D-3813, D-3814)
 - [x] AS.10g Escada marinheiro: flecha dos perfis e pilar treliçado inteiro com quem sobe, e solda do braço direto no perfil (D-3815 a D-3817)
+- [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
+- [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
+- [ ] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira
+- [ ] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada
+- [ ] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 - [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão

@@ -17,10 +17,10 @@ DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
             cj.ABERTURA: "macro_abertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
-            cj.ESCADA: "macro_escada", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
+            cj.ESCADA: "macro_escada", cj.ESCADA_LU: "macro_escada_lu", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
             cj.HELICOIDAL: "macro_escada_helicoidal", cj.PISO: "macro_piso"}
 CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
-          cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
+          cj.ESCADA_LU: "Escada L ou U", cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.PILAR: "Marque a base e o topo do pilar.",
         cj.VERTICAL: "Marque dois cantos opostos do painel, entre os pilares.",
@@ -33,6 +33,8 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
         cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
+        cj.ESCADA_LU: "Marque o pé e depois o rumo do primeiro lance: na planta, com a altura no painel; numa vista de lado, o segundo ponto na cota de "
+                      "cima. A escada desliza até 1,5 m para encostar na viga em que chega.",
         cj.GUARDA_CORPO: "Clique num piso metálico, para cercar as bordas livres e as aberturas dele, ou nas vigas e longarinas. A longarina traz as outras "
                          "do mesmo lado da escada.",
         cj.PISO: "Na planta, marque dois cantos opostos, nos eixos das vigas em que o piso se apoia.",
@@ -41,7 +43,7 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
 ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento.",
           cj.GUARDA_CORPO: "Escolha um piso metálico, vigas ou longarinas de escada."}
-SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.PISO)          # os cortes, as chapas e as cargas delas vivem na macro
+SEM_SOLTAR = (cj.ESCADA, cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.PISO)          # os cortes, as chapas e as cargas delas vivem na macro
 
 
 class _CampoPerfil(QWidget):
@@ -140,7 +142,7 @@ class PainelMacro(QFrame):
             self._montar(tipo)
         self._escrever({**self.fonte.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
         self._calado = False
-        self.titulo.setText(f"{conjunto.nome}: {tipo.lower()}" if conjunto is not None else tipo)
+        self.titulo.setText(f"{conjunto.nome}: {tipo[0].lower()}{tipo[1:]}" if conjunto is not None else tipo)
         chapas = tipo in cj.SEM_BARRAS
         self.como.setText(self.COMO[tipo] if conjunto is None else "Mude os valores e aplique. As chapas seguem as barras em que se apoiam." if chapas
                           else self.AO_MUDAR)
@@ -209,6 +211,8 @@ class PainelMacro(QFrame):
         elif p.grandeza:
             campo = CampoNumerico(p.grandeza, p.padrao, minimo=p.minimo, maximo=p.maximo, casas=p.casas, obrigatorio=not p.automatico,
                                   **({"unidade": p.unidade} if p.unidade else {}))
+            if p.automatico:
+                campo.editor.setPlaceholderText("automático")
             campo.valorAlterado.connect(lambda _v: self._ao_mudar())
         else:
             campo = QLineEdit(p.padrao)

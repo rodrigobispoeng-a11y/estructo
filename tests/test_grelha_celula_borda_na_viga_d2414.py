@@ -50,7 +50,8 @@ def test_celula_de_borda_dentro_da_viga_sem_linha():
 
 
 def test_celula_de_borda_fora_da_viga_guarda_a_linha():
-    s = _com_v1_larga(b=0.20)
+    # com a D-3896 desligada: a cubeta de 0,475 não cabe entre a face (0,10) e a nervura, e no TQS só a que cabe dá linha
+    s = _com_v1_larga(("grelha_nervurada_celula_inteira_na_borda", 0.0), b=0.20)
     assert _extensao([b for b in _barras(s, "y", 1.625) if b[0] < 1.0]) == (0.0, 0.65)
 
 

@@ -18,13 +18,13 @@ from estructo.aco import perfis_dobrados as pd
 from estructo.aco.barras import NaoPrevisto
 from estructo.aco.parede_fina import propriedades_linha_media
 from estructo.aco.secoes import SecaoAco
+from estructo.modelo import perfis_metalicos as pf
 
 NO_CENTRO, SOBRE_A_ALMA, NO_MEIO_DA_MESA, NA_MESA_DE_BAIXO = PONTOS_DA_CARGA = (
     "Centro de cisalhamento", "Mesa de cima, sobre a alma", "Mesa de cima, no meio da largura", "Mesa de baixo, sob a alma")
 AS_DUAS_MESAS, SO_EM_CIMA, SO_EM_BAIXO = TRAVADAS = ("As duas mesas", "Só a mesa de cima", "Só a mesa de baixo")
 MAXIMO_ELEMENTOS = 4000
 LADOS_DO_TUBO = 24
-INCLINACAO_U = 1 / 6                                        # face interna da mesa do U laminado (perfil americano padrão)
 
 
 @dataclass(frozen=True)
@@ -74,10 +74,16 @@ def contorno(s: SecaoAco) -> Contorno:
         return Contorno(xy, (Chapa(0, 1, tw, "Alma"), Chapa(2, 0, ti, "Mesa de baixo"), Chapa(0, 3, ti, "Mesa de baixo"),
                              Chapa(4, 1, ts, "Mesa de cima"), Chapa(1, 5, ts, "Mesa de cima")), ((0, 1),), (0.0, y1))
     if s.forma == "U":
-        y0, y1, x = tf / 2, h - tf / 2, b - tw / 2
+        x = b - tw / 2
+        p = pf.catalogo().get(s.nome)
+        if p is not None and p.mesa:                         # BP.2a: a espessura no meio da chapa e a inclinação da UPN ou da UPE
+            tf, inclinacao = pf.espessura_da_mesa(p, (b + tw / 2) / 2), pf.inclinacao_da_mesa(p)
+        else:
+            inclinacao = pf.INCLINACAO_DA_MESA_U
+        y0, y1 = tf / 2, h - tf / 2
         return Contorno(((0.0, y0), (0.0, y1), (x, y0), (x, y1)),
-                        (Chapa(0, 1, tw, "Alma"), Chapa(0, 2, tf, "Mesa de baixo", x * INCLINACAO_U),
-                         Chapa(1, 3, tf, "Mesa de cima", x * INCLINACAO_U)), ((0, 1),), (x / 2, y1))
+                        (Chapa(0, 1, tw, "Alma"), Chapa(0, 2, tf, "Mesa de baixo", x * inclinacao),
+                         Chapa(1, 3, tf, "Mesa de cima", x * inclinacao)), ((0, 1),), (x / 2, y1))
     if s.forma == "T":
         y1 = h - tf / 2
         return Contorno(((0.0, 0.0), (0.0, y1), (-b / 2, y1), (b / 2, y1)),

@@ -63,7 +63,7 @@ def test_ribbon_busca_e_atalho_no_edificio_metalico(janela):
     janela.definir_projeto(_projeto(_edificio()))
     r = janela.ribbon
     janela.trocar_etapa(2)
-    assert r.nomes_das_abas()[:4] == ["Modelo", "Pilares", "Vigas", "Lajes"]
+    assert r.nomes_das_abas()[:6] == ["Modelo", "Estrutura metálica", "Ligações e fabricação", "Pilares", "Vigas", "Lajes"]
     assert not r.botoes["modelagem.viga"].isHidden() and r.botoes["vigas.consolo"].isHidden()
     assert r.botoes["lajes.escada"].isHidden() and not r.botoes["modelagem.laje"].isHidden()
     janela.trocar_etapa(5)

@@ -1053,6 +1053,31 @@ def test_lote_verde_com_pilha_inteira_mescla_pelo_topo(lote):
         ("mudar_base", 3), ("mesclar", 3), ("fechar", 2), ("fechar", 1), ("mesclar", 4)]
 
 
+def test_lote_verde_topo_em_conflito_com_a_main_deixa_entrar_o_de_baixo(lote):
+    """Oráculo: o lote das 11h07 de 26/12/2026 (#2440 com o #2421 empilhado, que o contém). A main andou durante o lote,
+    o topo #2421 deu 405 (conflito) e o #2440, limpo com a main, não entrava. Agora o de baixo entra sozinho com o
+    commit do lote, e o topo fica aberto para juntar a main."""
+    class Api(ApiFalsa):
+        def mesclar(self, n, sha, titulo):
+            if n == 2:
+                raise fila.ErroApi(405, "Pull Request has merge conflicts")
+            super().mesclar(n, sha, titulo)
+    api = Api([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1})
+    api.contidos = {("b", "a")}
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "mudar_base", "fechar")] == [
+        ("mudar_base", 2), ("mesclar", 1)]
+    assert 2 in api.prs and 1 not in api.prs
+
+
+def test_lote_verde_topo_que_mescla_nao_tenta_o_de_baixo_de_novo(lote):
+    """Sem falha no topo nada muda: entra o topo, o de baixo fecha (o mesmo do teste da pilha pelo topo)."""
+    api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1")], atras={"a": 1, "b": 1})
+    api.contidos = {("b", "a")}
+    _avancar(api, lote_verde=[(1, "a"), (2, "b")])
+    assert [a[:2] for a in api.acoes if a[0] in ("mesclar", "fechar")] == [("mesclar", 2), ("fechar", 1)]
+
+
 def test_empilhado_fora_do_lote_sobre_pr_fechado_pelo_topo_vai_para_a_main(lote):
     """13/12/2026: o #1510 (sobre o ramo do #1503) ficou órfão quando o #1503 foi fechado ao entrar pelo #1507."""
     api = ApiFalsa([_pr(1, "a"), _pr(2, "b", base="ramo-1"), _pr(5, "e", base="ramo-1")],

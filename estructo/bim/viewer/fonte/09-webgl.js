@@ -86,9 +86,9 @@ function tubos(B,idBase,raioDe,corDe,guardar){const P=b64(B.p,Float32Array),L=B.
 const chip=(c,t)=>`<span style="display:inline-flex;align-items:center;gap:6px;margin:4px 12px 0 0;font-size:13.5px"><i style="width:14px;height:14px;border-radius:50%;background:rgb(${c.map(x=>x*255|0)})"></i>${t}</span>`;
 const nBar=D.barras?D.barras.n.length:0,nCab=D.cabos?D.cabos.n.length:0;
 // nervuras (P.4e3d3d): o eixo de cada barra, a cor e o id da escolha ficam guardados para a camada de perto
-const barrasNerv=[];
+const barrasNerv=[],lisas=new Set((D.barras&&D.barras.lisas)||[]);   // a alça de içamento é barra lisa (PRE.23d)
 const lotesArm=D.barras&&uint?tubos(D.barras,pecas.length+1,i=>D.barras.d[i]/2000,i=>D.barras.cores[String(D.barras.d[i])]||[.7,.2,.2],
- (i,ps,fecha,cor,idc)=>barrasNerv.push({i,ps,fecha,phi:D.barras.d[i],chave:D.barras.chaves[D.barras.k[i]],cor,idc})):[];
+ (i,ps,fecha,cor,idc)=>lisas.has(i)||barrasNerv.push({i,ps,fecha,phi:D.barras.d[i],chave:D.barras.chaves[D.barras.k[i]],cor,idc})):[];
 // cabos das lajes protendidas (LP.8): cordoalha com a capa de PEAD, ponta da ativa em aço nu; placas por instância do bloco
 const C=D.cabos,lotesCab=C&&uint?tubos(C,pecas.length+1+nBar,i=>(C.t[i]===1?C.capa:C.d[i])/2000,i=>C.cores[C.t[i]===1?"cordoalha":"ponta"]):[];
 const inst=gl.getExtension("ANGLE_instanced_arrays"),lotesAnc=[];

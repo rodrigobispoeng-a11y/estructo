@@ -10,7 +10,6 @@ from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo import perfis_metalicos as pf
 
 CONJUNTOS, INDIVIDUAIS, PARAFUSOS = "Conjuntos de fábrica", "Peças individuais", "Parafusos e chumbadores"
 GRUPOS = (CONJUNTOS, INDIVIDUAIS, PARAFUSOS)
@@ -54,7 +53,7 @@ def _das_chapas(f: fb.Fabricacao, chapas) -> list[Item]:
     contagem: dict[str, list] = {}
     for c in chapas:
         contagem.setdefault(f.chapas[c], [c, 0])[1] += 1
-    return [Item(marca, ps.CHAPA, f"{c.rotulo}{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", ps.SIMPLES, n, c.peso) for marca, (c, n) in contagem.items()]
+    return [Item(marca, ps.CHAPA, c.texto(), ps.SIMPLES, n, c.peso) for marca, (c, n) in contagem.items()]
 
 
 def _partes(f: fb.Fabricacao, x) -> list[Item]:
@@ -63,7 +62,7 @@ def _partes(f: fb.Fabricacao, x) -> list[Item]:
         por: dict[str, list] = {}
         for _k, b in x.barras:
             por.setdefault(b.perfil, []).append(b)
-        return [*(Item("", ps.BARRA, n, _classe(n), len(bs), sum(b.comprimento for b in bs) / len(bs) * pf.perfil(n).massa) for n, bs in por.items()),
+        return [*(Item("", ps.BARRA, n, _classe(n), len(bs), sum(map(x.peso_da, bs)) / len(bs)) for n, bs in por.items()),
                 *_das_chapas(f, (c.chapa for c in x.chapas))]
     if isinstance(x, px.Exata):
         return [*(Item("", "Perfil", f"{p.nome}, {_mm(p.comprimento)} mm", _classe(p.nome), 1, p.peso) for _q, p in x.geometria.perfis),
@@ -75,6 +74,7 @@ def _partes(f: fb.Fabricacao, x) -> list[Item]:
 def quadro(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Quadro:
     """Tudo o que sai da fábrica. `f`: a fabricação, se quem chama já a tem."""
     f = f or fb.fabricacao(edificio, criterios)
+    edificio = f.edificio or edificio                        # MET.28d: com as ligações típicas das macros
     todas = ps.pecas(edificio)
     compostas = {i for c in ps.conjuntos(edificio) if c.composta for i in c.ids}
     grupos: dict[str, list[Item]] = {g: [] for g in GRUPOS}
@@ -94,10 +94,11 @@ def quadro(edificio, criterios=(), f: fb.Fabricacao | None = None) -> Quadro:
         grupos[CONJUNTOS if varias and not uma_so else INDIVIDUAIS].append(item)
     por_forma: dict[object, list[str]] = {}
     for c in edificio.chapas_metalicas if f.avulsas else ():
-        por_forma.setdefault(cs.chapa_exata(edificio, c), []).append(c.id)
+        if not c.perfil:
+            por_forma.setdefault(cs.chapa_exata(edificio, c), []).append(c.id)
     for c, n in f.avulsas.items():
         donos = [i for i in por_forma.get(c, []) if not _tem_conjunto(edificio, i)]
-        grupos[INDIVIDUAIS].append(Item(f.chapas[c], ps.CHAPA, f"{c.rotulo}{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", ps.SIMPLES, n, c.peso, tuple(donos),
+        grupos[INDIVIDUAIS].append(Item(f.chapas[c], ps.CHAPA, c.texto(), ps.SIMPLES, n, c.peso, tuple(donos),
                                         ", ".join(todas[i][1].nome for i in donos)))
     for (d, comprimento, aco), n in sorted(f.parafusos.items(), key=lambda i: ("mm" in i[0][1], i[0])):
         if n > 0:

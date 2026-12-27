@@ -269,6 +269,7 @@ def escada(c, v: dict, edificio=None) -> _Barras:
     from estructo.modelo.ligacoes_modelo import LigacaoInvalida
     s, saida = resolver(c, v, edificio), _Barras()
     saida.feito, saida.resumo = Feito(), s.resumo
+    saida.feito.de_fora = {s.apoio.id} if s.apoio is not None and s.apoio.aco else set()                   # a chapa do topo se solda na viga
     try:
         _montar(s, v, saida)
     except LigacaoInvalida as erro:
@@ -367,11 +368,26 @@ def _degraus(s: Escada, v: dict, f) -> None:
             fora = canto if sufixo == "T" else 0.0
             f.chapa(nome + sufixo, s.ponto(x, y0 + fora, g.z - s.alt), s.w, Z, _ret(y1 - y0 - 2 * fora, alto), tf, v["aco"])
             juntas.append(nome + sufixo)
+        if parafusado and canto:                                         # a traseira não chega às laterais: outra fecha o degrau na ponta delas
+            f.chapa(nome + "R", s.ponto(fundo - tf / 2000, y0, g.z - s.alt), s.w, Z, _ret(y1 - y0, g.z - t / 1000 - (g.z - s.alt)), tf, v["aco"])
+            juntas.append(nome + "R")
         if parafusado and not g.patamar:
             for sufixo, lado in (("E", 1), ("D", -1)):
                 f.chapa(nome + sufixo, s.ponto(x0, lado * (s.largura / 2 - FOLGA - tl / 2000), g.z - s.alt), s.d, Z, _ret(fundo - x0, s.alt), tl, v["aco"])
                 juntas.append(nome + sufixo)
-        f.soldar("S" + nome, nome, juntas, {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
+        f.soldar("S" + nome, nome, juntas, {"perna": _perna(v), "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
+        if parafusado and not g.patamar:                                 # sem isto a lateral trabalha em balanço, só presa ao piso (D-3723)
+            for lado in "ED":
+                f.soldar(f"SL{g.k}{lado}", nome + lado, [nome + x for x in ("FR" if canto else "FT")], {"perna": _perna(v), "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
+
+
+def _perna(v: dict, na_longarina: bool = False) -> float:
+    """mm: os filetes do degrau levam o que a chapa escoando manda (D-3723), e não só a perna mínima; soldado direto na longarina, a espessura dela."""
+    from estructo.aco.ligacoes import perna_minima
+    minima, pedida = perna_minima(v["espessura"]), math.ceil((1.0 if na_longarina else 0.75) * v["espessura"] - 1e-9)
+    if v["degrau"] == cj.DE_GRADE:                                       # as portantes, mais finas, não acompanham
+        pedida = min(pedida, math.floor(ps.medidas_da_grade(v["grade"])[1]))
+    return max(minima, pedida)
 
 
 def _cargas(s: Escada, v: dict, f) -> dict:
@@ -383,7 +399,7 @@ def _cargas(s: Escada, v: dict, f) -> dict:
             continue
         nome = f"DG{g.k}"
         area = g.comprimento * s.largura
-        fixa = peso([c for n, c in f.chapas.items() if n == nome or n[:-1] == nome and n[-1] in "FTED"]) + area * v["permanente"]
+        fixa = peso([c for n, c in f.chapas.items() if n == nome or n[:-1] == nome and n[-1] in "FTEDR"]) + area * v["permanente"]
         antes = saida.get(("lance", k), (0.0, 0.0))
         saida[("lance", k)] = (antes[0] + fixa / 2, antes[1] + area * v["variavel"] / 2)
     return saida
@@ -433,21 +449,26 @@ def _patamares(s: Escada, v: dict, saida: _Barras, y: float) -> dict[int, list[s
 
 
 def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, chaves) -> None:
-    f, do_trecho = saida.feito, {}
+    f, soldadas = saida.feito, {}
     for g in s.degraus:
         if g.patamar:
             continue
-        x = g.x + (g.comprimento - s.bocel) / 2
-        do_trecho.setdefault(chaves[s.trecho(x)], []).append(g)
-    for chave, gs in do_trecho.items():
         if v["prender"] != cj.PARAFUSADO:
-            f.soldar(f"SD{chave[1:]}", chave, [f"DG{g.k}" for g in gs], {"perna": 0.0, "lados": ps.DOIS_LADOS})
+            aqui, fim = chaves[s.trecho(g.x + (g.comprimento - s.bocel) / 2)], g.x + g.comprimento
+            pecas = soldadas.setdefault(aqui, [])
+            pecas += [f"DG{g.k}", f"DG{g.k}F"]
+            if g is not s.degraus[-1]:
+                pecas.append(f"DG{g.k}T")
+            # no último, a traseira cai na chegada ou passa da ponta da longarina
+            elif s.fundo(g) > fim - 1e-6 and (s.apoio is None or fim < s.apoio.face - v["t_topo"] / 1000 + 1e-6):
+                soldadas.setdefault(chaves[s.trecho(fim)], []).append(f"DG{g.k}T")
             continue
-        for g in gs:
-            x0, x1 = g.x - s.bocel, s.fundo(g)
-            z = g.z - (_piso_do_degrau(v) / 1000 + s.alt) / 2
-            lugares = [s.ponto(x, lado * s.largura / 2, z) for x in (x0 + 0.045, x1 - 0.045)]
-            f.parafusar(f"P{letra}{g.k}", lugares, lado * s.w, {"diametro": v["diametro"], "classe": "ASTM A325"})
+        x0, x1 = g.x - s.bocel, s.fundo(g)
+        z = g.z - (_piso_do_degrau(v) / 1000 + s.alt) / 2
+        lugares = [s.ponto(x, lado * s.largura / 2, z) for x in (x0 + 0.045, x1 - 0.045)]
+        f.parafusar(f"P{letra}{g.k}", lugares, lado * s.w, {"diametro": v["diametro"], "classe": "ASTM A325"})
+    for chave, pecas in soldadas.items():
+        f.soldar(f"SD{chave[1:]}", chave, pecas, {"perna": _perna(v, True), "lados": ps.DOIS_LADOS})
 
 
 def _pe(s: Escada, v: dict, f, p, chave: str, letra: str, y: float, rumo, giro: float) -> None:
@@ -534,8 +555,14 @@ def falta_no_topo(c, edificio) -> dict[str, float]:
     return {i: falta for k, i in c.barras.items() if k in (f"LE{len(s.trechos)}", f"LD{len(s.trechos)}")}
 
 
+def cota_de_chegada(c, edificio) -> dict[str, float]:
+    """id da longarina de cima de cada lado → cota do piso em que a escada chega."""
+    s = resolver(c, cj.conferir(cj.ESCADA, c.parametros), edificio)
+    return {i: float(s.O[2]) + s.H for k, i in c.barras.items() if k in (f"LE{len(s.trechos)}", f"LD{len(s.trechos)}")}
+
+
 def passo_dos_degraus(edificio) -> dict[str, float]:
-    """id da longarina de lance → m, na inclinação, entre os degraus que a travam, nas escadas em que isso foi pedido (D-3631)."""
+    """id da longarina de lance → m, na inclinação, entre os degraus que a travam, nas escadas com a opção «Travam a longarina» (D-3631)."""
     saida = {}
     for c in edificio.conjuntos_metalicos:
         if c.tipo == cj.ESCADA and cj.conferir(cj.ESCADA, c.parametros)["travam"]:

@@ -427,3 +427,11 @@ def test_terca_emendada_no_meio_do_vao():
         kl[com_corrente] = (r[alvo.id], r["emenda"])
     assert kl[False] == (pytest.approx((PASSO, PASSO)),) * 2
     assert kl[True] == (pytest.approx((PASSO, PASSO / 2)),) * 2
+
+
+def test_terca_inteira_partida_num_no_dela_nao_e_emenda():
+    """D-3730: com as mãos-francesas, a terça do beiral sobre a viga tem nós no meio, mas é uma barra só."""
+    p, e, base, _ = _de_aco_cheio()
+    _por(e, cj.COBERTURA, base=base)
+    _por(e, cj.MAOS, base=base, cada=2)
+    assert not [q.nome for q in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis if q.motivo == ve.EMENDADA]

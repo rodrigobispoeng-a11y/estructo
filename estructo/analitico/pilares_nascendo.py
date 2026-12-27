@@ -41,7 +41,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.geometria.solidos import caixa_do_pilar
 from estructo.modelo import pavimento_tipo as pt
-from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, trechos_do_pilar
+from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, pendura_a_viga, trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
 
 MOTIVO = "pilar_nascendo"
@@ -55,14 +55,42 @@ ALCANCE_LAJE = 0.50        # m: a malha da grelha das lajes é de 0,50 m ou meno
 
 def nascendo_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1, tipos=NASCE_EM) -> list:
     """Pilares que nascem em viga ou, IP.2 (D-1371), em laje nesta ocorrência da planta (a base do primeiro lance é
-    ela, D-590). Com «Viga» nos tipos, também os que nascem ao lado do pilar de baixo (`ao_lado_do_de_baixo`, D-3150)."""
+    ela, D-590), menos os que penduram a viga, que a apoiam (D-3853). Com «Viga» nos tipos, também os que nascem ao lado do pilar de baixo (`ao_lado_do_de_baixo`, D-3150)."""
     saida = []
     for pilar in sorted(edificio.pilares, key=ordem_estavel):
         if getattr(pilar, "nasce_em", "") not in tipos and not ("Viga" in tipos and ao_lado_do_de_baixo(edificio, pilar)):
             continue
+        if pendura_a_viga(pilar):
+            continue
         trechos = trechos_do_pilar(edificio, pilar)
         if trechos and (trechos[0].base.pavimento_id, trechos[0].base.indice) == (pavimento_id, ocorrencia):
             saida.append(pilar)
+    return saida
+
+
+def pendurado_na_viga(edificio, pavimento, pilar) -> bool:
+    """D-3853: `pilar` trabalha à tração, nasce em viga e morre nesta planta sobre uma viga dela: carrega a viga, não a
+    apoia, a não ser que uma viga da planta o declare como apoio (`Viga.apoios`). No TQS, o LDF e a grelha:
+    - OBRA-9, tirante P201: «P201» na V201 do Superior, em que nasce, com apoio na grelha; «3RP201» na V301 da Cobertura,
+      sem apoio e com a força do tirante no nó;
+    - OBRA-13, P902 «TRACAO»: «P902» na V10, com apoio; «RP902» na V206, sem apoio e sem força."""
+    if not pendura_a_viga(pilar) or pilar.morre_pavimento_id != pavimento.id or \
+            any(pilar.id in (v.apoios or ()) for v in pavimento.vigas):
+        return False
+    c = centro_da_base(edificio, pilar)
+    return c is not None and any(len(v.pontos) >= 2 and _distancia_ao_eixo([tuple(map(float, q)) for q in v.pontos], c)
+                                 <= float(v.b) / 2 + 1e-3 for v in pavimento.vigas)
+
+
+def tirantes_na_planta(edificio, pavimento_id: str, ocorrencia: int = 1) -> list:
+    """D-3853: os tirantes que morrem nesta ocorrência da planta pendurados numa viga dela; a viga recebe a força deles."""
+    pav = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    saida = []
+    for pilar in sorted(edificio.pilares, key=ordem_estavel):
+        if pilar.trabalho == TRABALHO_PILAR[3] and pav is not None and pendurado_na_viga(edificio, pav, pilar):
+            topo = trechos_do_pilar(edificio, pilar)[-1].topo
+            if (topo.pavimento_id, topo.indice) == (pavimento_id, ocorrencia):
+                saida.append(pilar)
     return saida
 
 
@@ -129,6 +157,11 @@ def _secao_da_base(edificio, pilar) -> list | None:
     return list(caixa_do_pilar(p, lance))
 
 
+def chave_do_topo(pilar_id: str) -> str:
+    """D-3853: a chave, em `normais_do_portico`, da normal no topo do último lance do tirante."""
+    return f"{pilar_id}|topo"
+
+
 def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:
     """S.13c (D-1055): {pilar: {caso: kN, compressão positiva}} a normal na base do primeiro lance de cada pilar que
     nasce em viga, por caso de carga vertical (conjunto ELU_vertical), no pórtico com a viga de transição enrijecida
@@ -136,7 +169,8 @@ def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:
     transição» que o TQS leva à grelha: a do pórtico enrijecido (docs.tqs.com.br, «Pórtico Espacial», id 3150; rodada
     FRONTEIRA, 29/11/2026: a carga do P7 na V2 do Piso 1 da grelha do TQS é a N do pórtico, 7,97 tf). Cada caso entra
     com fator 1 (superposição, Soriano, *Análise de Estruturas*, cap. 1); a base do lance é a estação logo acima do nó
-    da viga, com o peso do lance. `portico`: a saída de `pilares_do_modelo.portico_resolvido`; vazio sem pórtico."""
+    da viga, com o peso do lance. `portico`: a saída de `pilares_do_modelo.portico_resolvido`; vazio sem pórtico. O tirante
+    traz também a do topo do último lance, na chave `chave_do_topo(id)` (D-3853)."""
     from estructo.analitico import combinacoes as cm
     from estructo.fundacoes.blocos.cargas import ELU
     if portico is None:
@@ -149,13 +183,19 @@ def normais_do_portico(edificio, portico) -> dict[str, dict[str, float]]:
     casos = [c.id for c in snap.casos if c.conjunto_id == "ELU_vertical" and c.id in resultados]
     combs = [cm.CombinacaoAnalise(c, ELU, ((c, 1.0),), "S.13c: caso isolado") for c in casos]
     base: dict[str, dict[str, tuple[float, float]]] = {}
+    topo: dict[str, dict[str, tuple[float, float]]] = {}
+    tirantes = {p.id for p in edificio.pilares if p.id in alvo and pendura_a_viga(p) and p.trabalho == TRABALHO_PILAR[3]}
     for e in cm.esforcos_de_pilares(snap, resultados, combs):
+        if e.pilar in tirantes and e.estacao == "topo":
+            atual = topo.setdefault(chave_do_topo(e.pilar), {}).get(e.combinacao)
+            if atual is None or e.cota > atual[0] + 1e-9:      # D-3853: o lance mais alto (o que a viga de cima segura)
+                topo[chave_do_topo(e.pilar)][e.combinacao] = (e.cota, e.N)
         if e.pilar not in alvo or e.estacao != "base":
             continue
         atual = base.setdefault(e.pilar, {}).get(e.combinacao)
         if atual is None or e.cota < atual[0] - 1e-9:          # o lance mais baixo (o que nasce na viga)
             base[e.pilar][e.combinacao] = (e.cota, e.N)
-    return {p: {c: n for c, (_cota, n) in d.items()} for p, d in base.items()}
+    return {p: {c: n for c, (_cota, n) in d.items()} for p, d in (*base.items(), *topo.items())}
 
 
 def pela_normal_do_portico(projeto, edificio) -> bool:
@@ -173,7 +213,8 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
     if next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0):
         return snap                                   # K.9a2: o pilar nasce no nível da planta
     pilares = nascendo_na_planta(edificio, pavimento_id, ocorrencia, tipos)
-    if not pilares:
+    tirantes = tirantes_na_planta(edificio, pavimento_id, ocorrencia) if "Viga" in tipos else []            # D-3853
+    if not pilares and not tirantes:
         return snap
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) / 2 for v in pav.vigas}
@@ -183,7 +224,12 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
     casos = {c.id for c in snap.casos}
     novas, diag = [], []
     pelo_portico = pela_normal_do_portico(projeto, edificio) and not pela_descida
-    for pilar in pilares:
+    com_tirante = any(p.trabalho == TRABALHO_PILAR[3] and pendura_a_viga(p) for p in edificio.pilares)
+    for pilar in (*pilares, *tirantes):
+        if pilar in tirantes and not (pelo_portico and normais and chave_do_topo(pilar.id) in normais):
+            diag.append(ct.Diagnostico("aviso", "K4-TIRANTE-SEM-PORTICO", f"{pilar.nome}: sem o pórtico resolvido, a força do "
+                                       "tirante não entra na viga que o segura; só o pórtico tem os esforços dela (D-3853)", pilar.id))
+            continue
         c = centro_da_base(edificio, pilar)
         if c is None:
             continue
@@ -207,7 +253,10 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
         _d, bid, pos, p3 = min(perto)
         origem = (ct.OrigemAnalitica(pilar.id, pilar.revisao, "carga", None, ocorrencia, 1, MOTIVO),)
         partes = []
-        if pelo_portico and normais and pilar.id in normais:
+        if pilar in tirantes:                      # a tração no topo do último lance, com o que as plantas do meio penduram
+            cargas = {caso: -n for caso, n in normais[chave_do_topo(pilar.id)].items()}
+            regra = "tração do tirante no pórtico (D-3853)"
+        elif pelo_portico and normais and pilar.id in normais:
             cargas, regra = normais[pilar.id], ("normal do pórtico (D-1371)" if em_laje else
                                                 "normal do pórtico com a transição enrijecida (S.13c, D-1055)")
             for caso in sorted(casos - set(cargas)):
@@ -218,7 +267,8 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
             regra = "descida das grelhas de cima (D-1371)" if em_laje else "descida com a viga indeformável (D-995)"
             if pelo_portico:
                 diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-DESCIDA", f"{pilar.nome}: sem a normal do pórtico "
-                                           "resolvido, a carga na viga sai da descida das grelhas de cima, a favor da segurança "
+                                           "resolvido, a carga na viga sai da descida das grelhas de cima, "
+                                           + ("sem a força dos tirantes " if com_tirante else "a favor da segurança ") +
                                            "(o processamento global usa a normal do pórtico, D-1055)", pilar.id))
         for caso, f in sorted(cargas.items()):
             if abs(f) <= 1e-9:

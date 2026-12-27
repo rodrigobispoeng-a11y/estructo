@@ -52,7 +52,7 @@ def do_degrau(v: dict, forca: float, resto: float, largura: float, piso: float, 
     perna = lg.perna_minima(min(piso if v["degrau"] == cj.DE_CHAPA else v["espessura"], outra))
     if v["degrau"] == cj.DE_CHAPA:                               # um filete ao longo do piso, com a força na ponta dele: V/L + 6·(V·L/2)/L²
         q, comp = 1000 * (4 * forca + resto) / largura, largura
-    else:                                                    # na grade a chapa da frente leva a força pela altura dela
+    else:                                                    # na grade a chapa da frente leva a força pela altura dela, com um filete só
         from estructo.modelo.macros_escada import _frente
         comp = _frente(v)
         q = 1000 * (forca + resto / 2) / comp
@@ -214,15 +214,6 @@ def _lugares_na_placa(grupo, chapa) -> tuple[list[tuple[float, float]], tuple[fl
     return [(round(x, 3), round(y, 3)) for x, y in furos], (500 * (max(xs) - min(xs)), 500 * (max(ys) - min(ys)))
 
 
-def apoio_do_montante(apoios, pe) -> object:
-    """O `Apoio` da macro mais perto do pé do montante."""
-    def longe(x):
-        d = x.b - x.a
-        s = min(max(float((pe - x.a) @ d) / float(d @ d), 0.0), 1.0)
-        return float(np.linalg.norm(x.a + s * d - pe))
-    return min(apoios, key=longe)
-
-
 def para_fora(apoio, furos) -> np.ndarray | None:
     """O rumo, em planta, do lado oposto ao de quem usa. Nas longarinas de escada a macro sabe; na mesa do I, é o oposto aos parafusos."""
     w = np.array([-apoio.rumo[1], apoio.rumo[0], 0.0])
@@ -234,8 +225,9 @@ def para_fora(apoio, furos) -> np.ndarray | None:
 
 
 def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq: float, leva: float, pecas: dict, aco_do_perfil,
-                gama: float) -> tuple[list[Conferencia], list[str]]:
-    """As conferências da base de um montante e o que ficou sem conferir. `pecas`: as chapas, parafusos e soldas por id."""
+                gama: float, no_suporte: float = 0.0) -> tuple[list[Conferencia], list[str]]:
+    """As conferências da base de um montante e o que ficou sem conferir. `pecas`: as chapas, parafusos e soldas por id. `no_suporte`: m de corrimão no
+    suporte da ponta, onde o mais baixo passa em balanço."""
     from estructo.aco.materiais import aco as buscar_aco
     antes, _m, k = chave.rpartition("M")
     poste, aco = secao(montante.perfil), buscar_aco(v["aco"])
@@ -259,7 +251,9 @@ def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq:
     lados = [fora] if fora is not None else [s * np.array([-apoio.rumo[1], apoio.rumo[0], 0.0]) for s in (1.0, -1.0)]
     centros = [1000 * float((pe - apoio.a) @ w) for w in lados]
     ponta = True if apoio.lado else None                     # a longarina U da escada tem as costas para os degraus
-    if placa is not None and grupo is not None:
+    if do_aco is not None and (do_aco.mesas or do_aco.forma == "T"):
+        falta.append(f"mesa do {apoio.perfil} em que o montante se prende")
+    elif placa is not None and grupo is not None:
         t = placa.espessura
         furos, meia = _lugares_na_placa(grupo, placa)
         if do_aco is not None:
@@ -281,7 +275,7 @@ def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq:
         from estructo.modelo.macros_guarda_corpo import ALTURA_DO_SUPORTE, HASTE_DO_SUPORTE
         d = apoio.b - apoio.a
         inclina = float(np.linalg.norm(d) / np.linalg.norm(d[:2]))               # o L fica abaixo do tubo, na vertical
-        saida += suporte_do_corrimao(gama * v["horizontal"] * leva, 500 * secao(v["corrimao"]).h * inclina + ALTURA_DO_SUPORTE - HASTE_DO_SUPORTE / 2, HASTE_DO_SUPORTE,
+        saida += suporte_do_corrimao(gama * v["horizontal"] * max(leva, no_suporte), 500 * secao(v["corrimao"]).h * inclina + ALTURA_DO_SUPORTE - HASTE_DO_SUPORTE / 2, HASTE_DO_SUPORTE,
                                      suporte.espessura, aco, lg.perna_minima(min(suporte.espessura, 1000 * poste.tw)), eletrodo("E70XX"))
     elif v["corrimao_baixo"] == cj.NA_ESCADA and apoio.lado:
         falta.append("o suporte do corrimão mais baixo não está no modelo")

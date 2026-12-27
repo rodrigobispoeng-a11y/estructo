@@ -278,6 +278,7 @@ isolar/ocultar, visibilidade e filtros, Parâmetros de visualização com os mod
 |---|---|---|
 | 1 Projeto | **Projeto** | [R.13] Dados · Materiais e durabilidade · Funcionalidades · Critérios (Central, alterados do padrão) ⚙ · Biblioteca do escritório · Tabela de cargas · Camadas CAD |
 | 2 Modelo | **Modelo** · **Pilares** · **Vigas** · **Lajes** · **Fundações** · **Instalações** | [D.2L, 07/11/2026, abas de lançamento por elemento, como pedido em MOD-11 a MOD-13] Modelo: Pavimentos · Planta · Elementos · Configurações · Consistência (consistência da planta, processar o pavimento, verificar, conectividade) · Visualização · Eixos (eixos, inserir, editar) · Modificar (mover, copiar, rodar, espelhar, selecionar semelhantes). Pilares: Criar (pilar, pilares nos cruzamentos de eixos) · Dados (dados do pilar, seções por planta, vínculos e molas) · Modificar (ângulo e ponto de inserção, renumerar) · Verificar (interferências). Vigas: Criar (viga, alinhada pela face inferior ou superior) · Dados (dados, furos) · Geometria (dividir, unir, retificar pelos eixos, inverter, mover e ajustar face) · Ligações (viga × viga, articular extremos, ligação forçada com pilar, cruzamentos). Lajes: Criar (laje, abertura, furo em capa) · Dados (dados, carregamentos, vinculações) · Capitéis e nervuras · Radier. Fundações: Criar (fundação, estacas) · Dados (dados, cota de topo ou base, alterar) · Pré-dimensionar · Importar. Instalações: furos e shafts, interferências ⚙. Os comandos ainda não implementados avisam "em construção" |
+| 2 Modelo, no edifício metálico | as mesmas e, depois de Modelo, **Estrutura metálica** · **Ligações e fabricação** | [IU.RM1, 26/12/2026] Estrutura metálica: Lançar · Cobertura · Pilares e paredes · Perfis · Modificar · Verificar. Ligações e fabricação: Ligações · Soldas · Conjuntos · Peças · Pranchas e fábrica |
 | 3 Cargas | **Cargas** | [R.13] Criar · Elementos · Cobertura e reservatórios · Combinações (casos, combinações) ⚙ · Ações horizontais (vento, desaprumo) |
 | 4 Análise | **Análise** | [R.13] Processar ⚙ · Fundação e solo ⚙ · Estabilidade ⚙ · Resultados · Relatório |
 | 5 Dimensionamento | **Vigas** · **Pilares** · **Lajes** · **Fundações** · **Outros** (escadas, reservatórios, blocos de transição) · **Protensão** (só com a funcionalidade ligada) | Em todas, os mesmos grupos: Critérios ⚙ · Dados (equivalência, subprojeto, grupos) · Processar (todos, selecionados) · Resultados (solicitações, verificações, "Por quê?") · Relatório e memorial |
@@ -440,7 +441,7 @@ geradas pela etapa Documentação, não o meio de navegar. A lista de obras fica
 
 ## 5. Regras de crescimento
 Para o ribbon não virar o do TQS daqui a três anos:
-- No máximo **10 etapas** (eram 8 até a rev. 3 do ADR-0003, 07/11/2026), **7 abas por etapa** (contando Ver), **8 grupos por aba** e **3 botões
+- No máximo **10 etapas** (eram 8 até a rev. 3 do ADR-0003, 07/11/2026), **8 abas por etapa** (contando Ver; 10 no edifício metálico, D-3560), **8 grupos por aba** e **3 botões
   grandes por grupo**; o resto vai em botões pequenos ou listas.
 - Todo comando novo declara no registro (B.4): etapa, aba, grupo, tipos de seleção em que vale
   (para a aba contextual), critérios associados (para o ⚙) e palavras-chave (para a busca).

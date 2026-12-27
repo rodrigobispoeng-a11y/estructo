@@ -32,6 +32,9 @@ def diametro_envolvente(bitola: float, tabela: dict | None = None) -> float:
     return FATOR_ENVOLVENTE * bitola
 
 
+ACO_LISO = "A36"                                 # PRE.23d: a alça de içamento, com o pino informado e sem saliências
+
+
 @dataclass(frozen=True)
 class Barra3D:
     """Uma ocorrência de barra: eixo poligonal 3D (m), bitola nominal (mm), papel na colisão e envolvente (mm)."""
@@ -48,6 +51,7 @@ class Barra3D:
     elemento: str | None = None          # viga, pilar ou laje a que a barra pertence (id do hospedeiro, se houver)
     cobrimento_aceito: float | None = None   # m; P.4e3d2d: menor cobrimento aceito para a barra no C3 (lajes, tela)
     sem_c2: bool = False                 # P.4e3d2d: armadura de laje; o C2 não vale entre duas barras assim (Eng. Rodrigo)
+    sai_por_cima: bool = False           # PRE.23d: alça de içamento, que sai do concreto pela face de cima
     so_choque: bool = False              # P.6h8e: cópia de uma peça já verificada (estacas iguais da cortina): só C1/C2
 
     def diametro(self, envolvente: bool = True) -> float:
@@ -122,7 +126,8 @@ def _ponto3(p) -> tuple:
 
 def raio_dobra(b: Barra3D) -> float:
     """Raio de dobra no eixo (m), r = D/2 + ø/2 (barra.raio_eixo)."""
-    if b.uso == "cordoalha":       # W.8: cordoalha de protensão não é dobrada (o traçado já é a curva): r = pino/2 + ø/2
+    # a barra lisa não está na tabela da NBR 7480 e traz o pino
+    if b.uso == "cordoalha" or b.aco == ACO_LISO:       # W.8: cordoalha de protensão não é dobrada (o traçado já é a curva): r = pino/2 + ø/2
         return ((b.pino or 0.0) + b.bitola) / 2000.0
     return br.raio_eixo(br.Barra(pontos=((0.0, 0.0), (1.0, 0.0)), bitola=b.bitola, aco=b.aco, uso=b.uso, pino=b.pino))
 

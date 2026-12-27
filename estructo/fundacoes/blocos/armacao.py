@@ -439,6 +439,15 @@ def lados_tirantes(trelica) -> dict[tuple, Lado]:
     return saida
 
 
+def lado_entre(p, q, as_cm2: float) -> tuple[tuple[float, float], Lado]:
+    """(chave, `Lado`) do tirante entre dois pontos, com a chave de `lados_tirantes` (ângulo e distância da reta à origem)."""
+    ang = math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])) % 180.0
+    ang = 0.0 if ang > 180.0 - 1e-6 else ang
+    ux, uy = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    a, b = sorted((p, q), key=lambda t: t[0] * ux + t[1] * uy)
+    return (round(ang, 3), round(-uy * p[0] + ux * p[1], 4)), Lado(a[0], a[1], b[0], b[1], as_cm2)
+
+
 def secoes_uniformes(trelica) -> tuple[float, float]:
     """(As,x; As,y) em cm² da malha uniforme do fundo (D-437, hipótese): em cada direção, a maior soma das componentes
     das áreas dos tirantes inferiores tracionados (As = T/fyd, B3) que atravessam um corte perpendicular a ela, os

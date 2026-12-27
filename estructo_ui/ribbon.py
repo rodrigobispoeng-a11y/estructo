@@ -501,7 +501,8 @@ class Ribbon(QTabWidget):
             self._grupos.append(widget)
             for id_, botao in widget.botoes.items():
                 # o botão da aba fixa vale como "o" botão do comando; as cópias das abas contextuais são caminhos
-                self.botoes.setdefault(id_, botao)
+                if id_ not in aba.copias:
+                    self.botoes.setdefault(id_, botao)
             if widget.lancador is not None:
                 self.lancadores[(aba.nome, grupo.nome)] = widget.lancador
             linha.addWidget(widget)
@@ -570,7 +571,7 @@ class Ribbon(QTabWidget):
 
     def aba_a_vista(self, aba: AbaRibbon) -> bool:
         return self.disponivel(aba.funcionalidade) and any(
-            i.id not in self.fora_do_tipo and i.id not in COMANDOS_EM_VARIAS_ABAS for g in aba.grupos for i in g.itens)
+            i.id not in self.fora_do_tipo and i.id not in COMANDOS_EM_VARIAS_ABAS and i.id not in aba.copias for g in aba.grupos for i in g.itens)
 
     def etapa_a_vista(self, numero: int) -> bool:
         return not self.fora_do_tipo or any(self.aba_a_vista(a) for a in self._etapas[numero].abas)

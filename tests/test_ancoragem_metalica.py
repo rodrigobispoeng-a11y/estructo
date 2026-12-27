@@ -148,8 +148,8 @@ def gancho():
 
 
 def test_base_do_cype_connect_pela_analise(gancho):
-    """Trações do CYPE Connect: 71,7 e 69,8 kN nos dois da frente, 13,2 e 14,3 atrás. Com a haste do gancho alongada em meio
-    embutimento e o concreto rígido como o T da EN 1993-1-8, a análise fica a 4 % na frente e a 3 % na soma (D-3058)."""
+    """Trações do CYPE Connect: 71,7 e 69,8 kN nos dois da frente, 13,2 e 14,3 atrás. Com 8 diâmetros de haste
+    alongados e o concreto rígido como o T da EN 1993-1-8, a análise fica a 4 % na frente e a 3 % na soma (D-3058)."""
     b = gancho.casos[0].base
     t = np.array([v[0] for v in b.chumbadores.values()])
     assert gancho.casos[0].fator == 1 and t.sum() - b.compressao == pytest.approx(40, abs=0.1)
@@ -157,6 +157,22 @@ def test_base_do_cype_connect_pela_analise(gancho):
     assert t.sum() == pytest.approx(169.02, rel=0.03)
     v = np.array(list(b.cortes.values()))
     assert v.sum(axis=0)[0] == pytest.approx(-20, abs=0.05) and v.sum(axis=0)[1] == pytest.approx(0, abs=0.05)
+
+
+@pytest.mark.parametrize("d, traciona", ((25.4, 98.0), (31.8, 104.0)))
+def test_segunda_base_do_cype_connect(d, traciona):
+    """HE 200 B em placa de 400 × 400 × 25, quatro ganchos a ±150 mm, N = -100 kN e M = 60 kN·m. No CYPE Connect, 97,94 e 98,09 kN com Ø25 e
+    104,0 com Ø32, os mesmos com 300 e com 500 mm de embutimento; as de trás ficam em zero. A análise dá 4 a 5 % menos (D-3058)."""
+    def tracoes(hef):
+        p = lt.Parametros(tipo=lt.BASE, pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), aco_chapa=S275, t_chapa=25,
+                          placa_x=400, placa_y=400, embutimento=hef, bloco_x=800, bloco_y=800, bloco_h=600, fck=25, argamassa=0.001,
+                          solda_mesa=5 / 2 ** 0.5, solda_alma=5 / 2 ** 0.5, fw=427.62, casos={"ELU": (-100, 0, 0, 0, 60, 0)},
+                          ancoragem=an.Ancoragem(an.GANCHO, d, an.ACOS[an.GANCHO][2], hef, fissurado=False),
+                          furos=lt.Furacao(d, "8.8", 2, [(x, y) for x in (-150, 150) for y in (-150, 150)]))
+        return [v[0] for v in lm.calcular(lt.montar(p)).casos[0].base.chumbadores.values()]
+    longo = tracoes(500.0)
+    assert longo[:2] == pytest.approx([0, 0], abs=0.1) and longo[2:] == pytest.approx([traciona] * 2, rel=0.05)
+    assert tracoes(300.0) == pytest.approx(longo)
 
 
 def test_base_confere_aco_concreto_e_interacoes(gancho):

@@ -290,6 +290,7 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
     coordenadas do mundo, bitola e posição; a ficha do elemento ganha a lista das posições."""
     from estructo.bim.exportar_ifc import barras_do_edificio
     from estructo.bim.viewer import informacoes as inf
+    from estructo.colisao.barra3d import ACO_LISO
     from estructo.colisao.cena import LADOS, PASSO_ARCO, cor_da_bitola
     barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes)
     if avisos is not None:
@@ -313,7 +314,7 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
     return {"chaves": chaves, "k": [indice[_chave(b.elemento_id, b.pavimento_id)] for b in barras],
             "d": [float(b.bitola) for b in barras], "pos": [b.posicao for b in barras],
             "n": [len(e) for e, _f, _r in eixos],
-            "f": [k for k, (_e, f, _r) in enumerate(eixos) if f],
+            "f": [k for k, (_e, f, _r) in enumerate(eixos) if f], "lisas": [k for k, b in enumerate(barras) if b.aco == ACO_LISO],
             "r": [r for _e, _f, r in eixos], "passo": PASSO_ARCO, "lados": LADOS,
             "p": _b64("f", [float(c) for e, _f, _r in eixos for pt in e for c in pt]),
             "cores": {f"{d:g}": [round(c, 3) for c in cor_da_bitola(d)] for d in bitolas}}, todas

@@ -5,7 +5,7 @@ import os
 import sys
 
 
-def mezanino():
+def mezanino(**v):
     """Um piso de aço a 3,40 m, com a escada de chapa por fora e o guarda-corpo dela e das vigas."""
     from estructo.modelo import Edificio, Material, Pavimento, Projeto
     from estructo.modelo import conjuntos_metalicos as cj
@@ -20,12 +20,12 @@ def mezanino():
                                   lances=[el.LancePilar(pavs[1].id, perfil="HP 250 × 62,0")]))
     for k, (a, b) in enumerate(((0, 1), (2, 3), (0, 2), (1, 3)), 1):
         pts = [(e.pilares[i].x, e.pilares[i].y) for i in (a, b)]
-        pavs[1].vigas.append(el.Viga(nome=f"V{k}", pontos=pts, perfil="W 250 × 32,7", apoios=[e.pilares[a].id, e.pilares[b].id]))
-    escada = _por(e, cj.ESCADA, [(3.0, -6.1, 0.0), (3.0, 0.0, 3.4)])
-    grade = _por(e, cj.ESCADA, [(1.5, 11.0, 0.0), (1.5, 5.0, 3.4)], degrau=cj.DE_GRADE, patamares="1", longarina='U 10" × 22,77')
+        pavs[1].vigas.append(el.Viga(nome=f"V{k}", pontos=pts, perfil="W 250 × 32,7" if k < 3 else "W 310 × 38,7", apoios=[e.pilares[a].id, e.pilares[b].id]))
+    escada = _por(e, cj.ESCADA, [(3.0, -6.1, 0.0), (3.0, 0.0, 3.4)], **v)
+    grade = _por(e, cj.ESCADA, [(1.5, 11.0, 0.0), (1.5, 5.0, 3.4)], degrau=cj.DE_GRADE, patamares="1", **v)
     _por(e, cj.GUARDA_CORPO, base=[escada.barras["LE1"], escada.barras["LD1"]])
     _por(e, cj.GUARDA_CORPO, base=[grade.barras["LE1"], grade.barras["LD1"]], fechar=cj.BALAUSTRES, fixacao=cj.COM_PLACA)
-    _por(e, cj.GUARDA_CORPO, base=[pavs[1].vigas[2].id, pavs[1].vigas[3].id], fixacao=cj.COM_PLACA)
+    _por(e, cj.GUARDA_CORPO, base=[pavs[1].vigas[2].id, pavs[1].vigas[3].id], fixacao=cj.COM_PLACA, piso_segura=True)          # o piso do mezanino, que não está lançado
     return p, e
 
 
@@ -77,7 +77,9 @@ if __name__ == "__main__":
     patamar = next(n for n in ids if n.startswith("ES2.PT") and n[6:].isdigit())
     for nome, pecas, de in (("pe", ("ES1.PBE", "ES1.PBD", "ES1.DG1", "ES1.DG2"), (1, -1, 1)), ("topo", ("ES1.CTE", "ES1.CTD"), (1, -1, -1)),
                             ("patamar", (patamar,), (1, 1, 1)), ("patamar-por-baixo", (patamar,), (1, 1, -1)),
-                            ("corrimao", ("GC1.ACS3", "GC1.APL3", "GC1.ACS4"), (-1, -1, 0.6))):
+                            ("corrimao", ("GC1.ACS3", "GC1.APL3", "GC1.ACS4"), (-1, -1, 0.6)),
+                            ("corrimao-pe", ("GC1-ACI.1", "GC1-ACJ.1", "GC1-AM1"), (1, 0.15, 0.1)),
+                            ("corrimao-topo", ("GC1-ACI.5", "GC1-ACJ.5", "GC1-AM10"), (1, 0.15, 0.1))):
         v3.orientar(de)
         v3.enquadrar([ids[x] for x in pecas])
         QTest.qWait(500)
@@ -107,5 +109,7 @@ if __name__ == "__main__":
     foto(janela, "degrau")
     t.setHtml(relatorio.pagina_do_elemento(ctx, next(p for p in r.perfis if p.tipo == "Guarda-corpo").elemento_id))
     foto(janela, "montante")
+    t.setHtml(relatorio.pagina_do_elemento(ctx, next(p for p in r.perfis if p.nome.endswith("-topo")).elemento_id))
+    foto(janela, "contas-topo")
     sys.stdout.flush()
     os._exit(0)

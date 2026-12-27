@@ -113,6 +113,11 @@ class OpcoesPilar:
         from estructo.normas import materiais_6118 as pm6118
         return pm6118.fck_kgf_tqs(fck) if self.materiais_kgf_tqs else fck
 
+    def fck_classe(self, fck_calculo: float) -> float:
+        """MPa: a classe de que saiu o fck do cálculo, para εc2, εcu, n e ηc do diagrama (D-2431); 0 = o próprio fck."""
+        from estructo.normas import materiais_6118 as pm6118
+        return pm6118.classe_do_fck_kgf_tqs(fck_calculo) if self.materiais_kgf_tqs else 0.0
+
     def aco_calculo(self):
         """O `Aco` das barras longitudinais do cálculo (D-2431, D-2626); None = o padrão (CA-50 da classe)."""
         if not (self.materiais_kgf_tqs or self.secao_malha_tqs):

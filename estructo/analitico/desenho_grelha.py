@@ -965,7 +965,8 @@ def com_pilares_nascendo(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento
     grelhas de cima (`vigas.processamento.grelha_carregada`, D-995). Só essas cargas entram (as outras são as da
     grelha carregada, como antes)."""
     from estructo.analitico import pilares_nascendo as pn
-    if not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia, ("Viga",)):
+    if not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia, ("Viga",)) and \
+            not pn.tirantes_na_planta(edificio, pavimento_id, ocorrencia):
         return snap
     fonte = grelha_do_global
     if fonte is None:

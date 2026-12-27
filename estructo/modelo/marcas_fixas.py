@@ -7,13 +7,16 @@ para outra peça (D-3490). Quem resolve as marcas guardadas contra o modelo de a
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from estructo.modelo.elementos import _novo_id
 
 PECA, CHAPA = "Peça", "Chapa"
-CLASSES = (PECA, CHAPA)
+NO, BASE, TORRE = "Nó", "Base", "Torre"           # AS.2b: os nomes dos detalhes típicos: «DET. 03», «BASE 01», «DETALHE 01»
+CLASSES = (PECA, CHAPA, NO, BASE, TORRE)
+_IDENT = re.compile(r"[^#/+]+")
 SEPARADOR = "#"                  # «id#2»: o segundo trecho do pilar ou da viga; «id#2/TP1»: a primeira chapa de topo dele
 
 
@@ -22,7 +25,7 @@ class MarcaFixa:
     marca: str = ""
     classe: str = PECA                                # peça que sai da fábrica, ou chapa
     forma: str = ""                                   # o resumo da geometria ao numerar
-    pecas: list[str] = field(default_factory=list)    # onde a marca estava; vazia: a marca saiu do modelo e o número não se usa de novo
+    pecas: list[str] = field(default_factory=list)    # onde a marca estava (do nó, «id+id», em ordem); vazia: a marca saiu do modelo e o número não se usa de novo
     ficha: dict = field(default_factory=dict)         # `aco.comparar_pecas.ficha` ao numerar, para dizer o que mudou
 
 
@@ -61,8 +64,11 @@ def guardar(edificio, descricao: str, **campos):
 # --- arquivo, cópia e validação -----------------------------------------------------------------------------------------
 def trocar_ids(n: NumeracaoMetalica, mapa: dict[str, str]) -> None:
     def nova(chave: str) -> str:
-        fim = min((k for k in (chave.find(SEPARADOR), chave.find("/")) if k >= 0), default=len(chave))
-        return mapa.get(chave[:fim], chave[:fim]) + chave[fim:]
+        trocada = _IDENT.sub(lambda m: mapa.get(m[0], m[0]), chave)
+        if "+" not in trocada:
+            return trocada
+        pecas, separador, vez = trocada.partition(SEPARADOR)          # o encontro de várias peças: os ids em ordem
+        return "+".join(sorted(pecas.split("+"))) + separador + vez
     for m in n.marcas:
         m.pecas = [nova(c) for c in m.pecas]
 

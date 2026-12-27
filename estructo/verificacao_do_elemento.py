@@ -160,7 +160,10 @@ def dados_do_lance(edificio, pilar, la, opcoes=None):
     topo, base = por.get("topo"), por.get("base")
     topo, base = topo or base, base or topo
     maior = lambda c: max((getattr(topo, c), getattr(base, c)), key=abs)      # noqa: E731
-    return replace(ent.dados, n=max(topo.N, base.N), mx_topo=topo.Mx, my_topo=topo.My, mx_base=base.Mx, my_base=base.My,
+    dados = ent.dados
+    if topo.do_lance:                                                 # PRE.10: a combinação de uma etapa age no lance dela
+        dados = replace(dados, **dict(zip(("comprimento", "le_x", "le_y"), topo.do_lance)))
+    return replace(dados, n=max(topo.N, base.N), mx_topo=topo.Mx, my_topo=topo.My, mx_base=base.Mx, my_base=base.My,
                    vx=maior("Vx"), vy=maior("Vy"), t=maior("T")), combinacao
 
 

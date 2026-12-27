@@ -3,13 +3,16 @@ peças e conjuntos, chapas e listas) e o formato da folha de cada conjunto de pe
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QLineEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout
 
+from estructo.aco.numeracao import _lista
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes.metalica_folha import GABARITO
 from estructo.desenho import folhas_metalicas as fm
 from estructo_ui.comandos import normalizar
 from estructo_ui.entrada import CampoEscolha
-from estructo_ui.tema.qt import icone
+from estructo_ui.tema import CORES
+from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vistas_desenho_tela import DESENHOS
 
 PAPEL = Qt.ItemDataRole.UserRole
@@ -64,14 +67,45 @@ class EscolhaMetalica(QGroupBox):
         self.refazer.setToolTip("Tira os desenhos marcados das folhas ainda não emitidas e monta de novo no formato escolhido. A arrumação feita à "
                                 "mão nessas folhas se perde; a folha emitida não muda")
         coluna.addWidget(self.refazer)
+        # AS.2b: a prancha que sai sem as marcas guardadas pode ficar diferente do modelo
+        self.numerar = QCheckBox("Guardar as marcas das peças e os nomes dos detalhes ao gerar")
+        self.numerar.setObjectName("metalica_numerar")
+        self.numerar.setToolTip("O mesmo que «Numerar peças»: daqui em diante, mudar uma peça não renumera as outras")
+        self.aviso_das_marcas = QLabel(wordWrap=True)
+        self.aviso_das_marcas.setObjectName("metalica_aviso_das_marcas")
+        pintar(self.aviso_das_marcas, lambda: f"color:{CORES.ambar};font-weight:600;")
+        texto = self._das_marcas(obra)
+        self.aviso_das_marcas.setText(texto)
+        for w in (self.aviso_das_marcas, self.numerar):
+            w.setVisible(bool(texto))
+            coluna.addWidget(w)
         self._contar()
+
+    @staticmethod
+    def _das_marcas(obra) -> str:
+        """O que falta guardar; vazio com tudo em dia."""
+        if obra is None:
+            return ""
+        n = obra.o.f.numeracao
+        if not n.numerada:
+            return "As marcas ainda são provisórias: mudar uma peça pode renumerar as outras depois da prancha emitida."
+        if obra.nomes.faltam:
+            return "Os nomes dos detalhes típicos (DET., BASE) ainda são provisórios."
+        a_rever = len(n.mudadas) + len(n.sem_marca) + sum(g.novo or g.mudou for g in obra.nomes.grupos) + len(obra.nomes.passaram)
+        if not a_rever:
+            return ""
+        # «Numerar peças» mostra as peças e as chapas; dos detalhes típicos, só este aviso fala (AS.2c)
+        tipicos = f" Reveja os detalhes típicos {_lista(obra.nomes.mudados, 6)}." if obra.nomes.mudados else ""
+        if obra.nomes.passaram:
+            tipicos += f" Nós ou bases que ficaram iguais aos de outro detalhe: {_lista(obra.nomes.trocas, 6)}."
+        return f"{a_rever} marcas ou detalhes mudaram ou são novos desde a última numeração. Veja as peças em «Numerar peças».{tipicos}"
 
     def _montar(self) -> None:
         self.arvore.blockSignals(True)
         self.folhas_da_arvore: list[QTreeWidgetItem] = []
         por: dict[str, list] = {VISTAS: [(v.id, v.nome, v.tipo, v.emitir) for v in self.edificio.vistas_desenho]}
         for x in self.itens:
-            por.setdefault(x.grupo, []).append((x.nome, x.nome, x.texto, True))
+            por.setdefault(x.grupo, []).append((x.nome, x.nome, x.texto, x.grupo != md.GRUPO_GABARITOS or x.nome in self._ja_desenhados()))
         for grupo in (VISTAS, *md.GRUPOS):
             if not por.get(grupo):
                 continue
@@ -102,9 +136,14 @@ class EscolhaMetalica(QGroupBox):
     def _das_vistas(self) -> set[str]:
         return {v.id for v in self.edificio.vistas_desenho if v.emitir}
 
+    def _ja_desenhados(self) -> set[str]:
+        """MET.34c: o gabarito em tamanho real só entra na estrutura inteira depois de pedido uma vez."""
+        return {d.nome for d in self.edificio.documentos if (d.aplicacao or {}).get(GABARITO)}
+
     def marcar_tudo(self) -> None:
         emitem = self._das_vistas()
-        self._marcar(lambda g, c: g != VISTAS or c in emitem)
+        ja = self._ja_desenhados()
+        self._marcar(lambda g, c: c in {VISTAS: emitem, md.GRUPO_GABARITOS: ja}.get(g, (c,)))
 
     def desmarcar_tudo(self) -> None:
         self._marcar(lambda _g, _c: False)
@@ -165,8 +204,10 @@ class EscolhaMetalica(QGroupBox):
         marcados = self.marcados()
         vistas = frozenset(c for g, c in marcados if g == VISTAS)
         desenhos = frozenset(c for g, c in marcados if g != VISTAS)
-        if desenhos == {x.nome for x in self.itens} and vistas == self._das_vistas():
-            return None
+        gabaritos = {x.nome for x in self.itens if x.grupo == md.GRUPO_GABARITOS}
+        if desenhos - gabaritos == {x.nome for x in self.itens} - gabaritos and vistas == self._das_vistas():
+            pedidos = desenhos & gabaritos
+            return None if pedidos == gabaritos & self._ja_desenhados() else md.Escolha(vistas, pedidos, inteira=True)
         return md.Escolha(vistas, desenhos)
 
     def arranjos(self) -> dict[str, list]:

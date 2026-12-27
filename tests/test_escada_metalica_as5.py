@@ -5,6 +5,8 @@ import copy
 import math
 
 import numpy as np
+from types import SimpleNamespace
+
 import pytest
 
 from estructo.aco import fabricacao as fb
@@ -265,7 +267,7 @@ def test_degrau_montante_e_corrimao_no_resultado():
     v = degrau.verificacoes[0]
     s = _resolvida(e, c)
     larg = s.p + s.bocel
-    _i, w, _ = ed.degrau_de_chapa(larg, 0.00475, 0.050, aco("ASTM A36"))
+    _i, w, _ = ed.degrau_de_chapa(larg, 0.00475, 0.075, aco("ASTM A36"))
     # 1,5 · 2,5 · 1,0/4 = 0,9375 kN·m, mais o peso do degrau, perto de 0,2 kN/m: 1,25 · 0,22/8 = 0,035
     assert v.combinacao == "Concentrada de 2,5 kN"
     assert v.solicitante == pytest.approx(0.9375 + 0.035, rel=0.02)
@@ -285,7 +287,7 @@ def test_processamento_traz_as_longarinas_e_as_pecas_locais():
     from estructo.aco import verificacao_edificio as ve
     from estructo.aplicacoes import pilares_do_modelo as pdm
     p, e = _com_viga()
-    c = _escada(e, longarina=VIGA)
+    c = _escada(e, longarina=VIGA, travam=False)
     _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     tipos = {x.tipo for x in r.perfis}
@@ -293,9 +295,12 @@ def test_processamento_traz_as_longarinas_e_as_pecas_locais():
     for x in r.perfis:
         if x.tipo == "Longarina de escada":
             assert x.destravado == pytest.approx(x.comprimento)
-    # travada pelos degraus: Lb é o passo deles na inclinação, com o vão inteiro repartido por igual
+    # travada pelos degraus, que é a partida: Lb é o passo deles na inclinação, com o vão inteiro repartido por igual
     m = copy.deepcopy(c)
-    m.parametros["travam"] = True
+    cm.aplicar(e, cj.lancar(e, m))
+    assert next(x for x in e.conjuntos_metalicos if x.id == c.id).parametros["travam"] is False      # a lançada guarda a escolha
+    m = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == c.id))
+    del m.parametros["travam"]
     cm.aplicar(e, cj.lancar(e, m))
     s, lance = _resolvida(e, m), next(x for x in ve.verificar(p, e, pdm.portico_resolvido(p, e)).perfis if x.elemento_id == m.barras["LE1"])
     passo = math.hypot(s.p, s.e)
@@ -327,7 +332,7 @@ def test_painel_monta_todas_as_macros(qtbot):
         painel.abrir(tipo)
         assert painel.valido() and painel.titulo.text() == tipo
         assert cj.conferir(tipo, painel.valores()) == cj.conferir(tipo, cj.padroes(tipo))
-    assert SEM_SOLTAR == (cj.ESCADA, cj.GUARDA_CORPO, cj.PISO)
+    assert SEM_SOLTAR == (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.PISO)
 
 
 def _todas(e) -> dict:
@@ -390,7 +395,7 @@ def test_as_tres_linhas_do_guarda_corpo_sao_verificadas():
     comps = (2.7, 2.7, 5.1)                                   # menos 0,15 em cada ponta: 1 vão de 2,40 m; na terceira, 2 de 2,40 m
     barras = [bm.BarraMetalica(f"B{k}", inicio=(0.0, -5.0 - 3 * k, 6.0), fim=(c, -5.0 - 3 * k, 6.0), perfil=VIGA, funcao="Viga de cobertura") for k, c in enumerate(comps)]
     e.barras_metalicas.extend(barras)
-    g = _por(e, cj.GUARDA_CORPO, base=[b.id for b in barras], vao_poste=2.4)
+    g = _por(e, cj.GUARDA_CORPO, base=[b.id for b in barras], vao_poste=2.4, ponta=0.15)
     assert sum(map(mg.e_montante, g.barras)) == 2 + 2 + 3
     assert _do_montante(e, g) == (pytest.approx(2.4), pytest.approx(2.4))
     # só a terceira com vão grande: é ela que governa
@@ -404,7 +409,7 @@ def test_montante_da_escada_leva_o_vao_inclinado():
     _p, e = _com_viga()
     c = _escada(e, patamares=cj.SEM_PATAMAR)
     s = _resolvida(e, c)
-    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], alem=0.0)
     y = sorted(x.inicio[1] for k, x in _das(e, g).items() if mg.e_montante(k))
     # o maior vão em planta, levado à inclinação da escada: e/p
     inclinado = max(b - a for a, b in zip(y, y[1:])) * math.hypot(s.p, s.e) / s.p
@@ -444,7 +449,7 @@ def test_mudar_a_macro_desatualiza_o_calculo():
     rodape = next(x for x in e.chapas_metalicas if x.id == g.criadas["RD1"])
     antes = marcas()
     assert None not in antes and marcas() == antes
-    for alvo, chave, valor in ((c.parametros, "travam", True), (g.parametros, "horizontal", 3.0), (rodape.__dict__, "espessura", 12.5)):
+    for alvo, chave, valor in ((c.parametros, "travam", False), (g.parametros, "horizontal", 3.0), (rodape.__dict__, "espessura", 12.5)):
         velho = dict(alvo)
         alvo[chave] = valor
         assert all(a != b for a, b in zip(antes, marcas())), chave
@@ -473,10 +478,69 @@ def test_ligacao_do_degrau_a_mao():
     solda, corte, lateral, alma = le.do_degrau(v, 3.75, 0.40, 300.0, 4.75, [45.0, 255.0], 25.0, (5.59, 400.0), aco("ASTM A36"))
     assert corte.sd == pytest.approx(3.75 * (0.5 + 150 / 210) + 0.20)
     assert corte.rd == pytest.approx(0.4 * math.pi * 12.7 ** 2 / 4 * 825 / 1.35 / 1000)
-    # chapa lateral de 6,35: lf = 25 − 14/2 = 18; 1,2 · 18 · 6,35 · 400/1,35 = 40,64 kN, menor que 2,4 · 12,7 · 6,35 · 400/1,35 = 57,35
-    assert lateral.rd == pytest.approx(40.64, abs=0.01) and alma.rd == pytest.approx(min(1.2 * 25.4, 2.4 * 12.7) * 5.59 * 400 / 1350)
+    # chapa lateral de 8: lf = 25 − 14/2 = 18; 1,2 · 18 · 8 · 400/1,35 = 51,20 kN, menor que 2,4 · 12,7 · 8 · 400/1,35 = 72,25
+    assert lateral.rd == pytest.approx(51.20, abs=0.01) and alma.rd == pytest.approx(min(1.2 * 25.4, 2.4 * 12.7) * 5.59 * 400 / 1350)
     # filete de 3 mm, 300 de comprimento e a força na ponta: V/L + 6 · V · 150/L² = 4 V/L
     assert solda.sd == pytest.approx(4 * 3750 / 300 + 400 / 300) and solda.rd == pytest.approx(0.6 * 485 * 3 * 0.70711 / 1.35, rel=1e-4)
+
+
+@pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
+@pytest.mark.parametrize("tras", [False, True])
+def test_frentes_da_grade_soldadas_nas_pontas(prender, tras):
+    """AS.5h: cada frente chega à lateral ou à longarina com solda dos dois lados; a escada sem essa solda não se verifica e avisa."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e = _com_viga()
+    c = _escada(e, prender=prender, degrau=cj.DE_GRADE)
+    chapas, soldas = {x.id: x for x in e.chapas_metalicas}, {x.id: x for x in e.soldas_metalicas}
+    nome = {i: k for k, i in c.criadas.items()}
+    s = _resolvida(e, c)
+    lisos = [g for g in s.degraus if not g.patamar]
+    for g in lisos:
+        inteiro = len(chapas[c.criadas[f"DG{g.k}"]].contorno) == 4
+        for lado in "ED":
+            presas = {nome[i] for k, i in c.criadas.items() if i in soldas and k.startswith((f"SL{g.k}{lado}", f"SD{lado}")) for i in soldas[i].secundarias}
+            assert (f"DG{g.k}F" in presas) and (f"DG{g.k}T" in presas) == inteiro, (g.k, lado)
+
+    def solda():
+        r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+        return ["Solda do degrau" in {v.nome for v in x.verificacoes} for x in r.perfis if x.tipo == "Degrau de escada"], [a for a in r.avisos if "frentes da grade" in a]
+    assert sem_contato(e) == []
+    assert solda() == ([True], [])
+    alvo = c.criadas["DG2T" if tras else "DG2F"]
+    for x in soldas.values():
+        if x.principal != c.criadas["DG2"] and alvo in x.secundarias:
+            x.secundarias.remove(alvo)
+    tem, avisos = solda()
+    assert tem == [False] and avisos
+
+
+@pytest.mark.parametrize("topo", ["aço", "concreto", "livre"])
+@pytest.mark.parametrize("ultimo", [False, True])
+@pytest.mark.parametrize("prender", [cj.PARAFUSADO, cj.SOLDADO])
+@pytest.mark.parametrize("pe", [(6.0, -8.0, 0.0), (6.0, -1.0, 5.4)])
+def test_solda_das_frentes_so_onde_encostam(topo, ultimo, prender, pe):
+    """No último degrau, a traseira passa da ponta da longarina (viga no topo) ou cai na chegada (sem apoio). A outra escada tem três espelhos."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e = _com_viga() if topo == "aço" else _galpao(2)
+    if topo == "concreto":
+        e.pavimentos[-1].vigas.append(el.Viga(nome="V9", pontos=[(0.0, 0.0), (12.0, 0.0)], b=0.20, h=0.50, apoios=[e.pilares[0].id, e.pilares[1].id]))
+    c = _escada(e, pe=pe, prender=prender, degrau=cj.DE_GRADE, ultimo=ultimo, longarina='U 12" × 30,80', patamares=cj.SEM_PATAMAR if pe[2] else cj.padroes(cj.ESCADA)["patamares"])
+    assert sem_contato(e) == []
+    nome = {i: k for k, i in c.criadas.items()}
+    presas = [nome[i] for x in e.soldas_metalicas if nome[x.id].startswith(("SDE", "SL")) for i in x.secundarias if nome[i][-1] in "FT"]
+    vezes = 1 if prender == cj.SOLDADO else 2                 # nas laterais, a da esquerda e a da direita
+    lisos = [g.k for g in _resolvida(e, c).degraus if not g.patamar]
+    todas = {f"DG{k}{x}" for k in lisos for x in "FT"}
+    ultima = f"DG{lisos[-1]}T"
+    assert all(presas.count(x) == vezes for x in todas - {ultima})
+    # no aço, a traseira recua com o canto recortado do piso; no concreto, a longarina para na chapa do topo, antes dela, e a lateral não
+    piso = next(x for x in e.chapas_metalicas if x.id == c.criadas[ultima[:-1]])
+    solta = len(piso.contorno) > 4 if topo == "aço" else topo == "concreto" and prender == cj.SOLDADO
+    assert presas.count(ultima) == (0 if solta else vezes)
+    if topo != "livre" and not pe[2]:                         # a curta não tem piso no pé: só a geometria
+        assert not [a for a in ve.verificar(p, e, pdm.portico_resolvido(p, e)).avisos if "frentes da grade" in a]
 
 
 def test_base_do_montante_em_mesa_de_i_a_mao():
@@ -565,29 +629,72 @@ def test_ligacoes_na_verificacao_e_na_central():
     from estructo.aco import verificacao_edificio as ve
     from estructo.aplicacoes import pilares_do_modelo as pdm
     p, e = _com_viga()
-    c = _escada(e)
-    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], fixacao=cj.EM_CIMA, vao_escada=1.2)
+    c = _escada(e, longarina='U 8" × 17,10')
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], fixacao=cj.EM_CIMA, vao_escada=1.3)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     degrau = next(x for x in r.perfis if x.tipo == "Degrau de escada")
     assert {"Parafuso do degrau", "Solda do degrau", "Pressão no furo do degrau"} <= {v.nome for v in degrau.verificacoes}
     montante = next(x for x in r.perfis if x.tipo == "Guarda-corpo")
-    # soldado direto no U 8", a mesa não atende: vai à Central como erro
-    assert montante.verificacoes[0].nome == "Flexão da mesa do apoio" and not montante.ok
+    # soldado direto no U 8", a mesa e a alma não atendem: vai à Central como erro
+    piores = {v.nome for v in montante.verificacoes if v.aproveitamento > 1.0}
+    assert {"Flexão da mesa do apoio", "Flexão da alma do apoio"} <= piores and not montante.ok
     textos = [a.mensagem for a in relatorio.avisos_dos_perfis(p, e, r)]
-    assert any("flexão da mesa do apoio" in x for x in textos)
-    assert any("placa do pé" in x and c.nome in x for x in textos) and any("torção" in x and g.nome in x for x in textos)
-    # com placa e a 1,20 m ainda não; com o vão de partida, de 0,80 m na inclinação, atende
+    assert any(f"{g.nome}-M" in x and " %" in x for x in textos)
+    # o pé e o topo saem do pórtico, e a força do corrimão dentro da escada, do quadro dela: nada fica sem verificação
+    assert not [x for x in textos if "sem verificação" in x]
+    pontas = {x.nome: x for x in r.perfis if x.tipo == "Pé e topo de escada"}
+    assert set(pontas) == {f"{c.nome}-pé", f"{c.nome}-topo"}
+    # a chapa não tem comprimento de barra: um traço no quadro e nada na página dela
+    ctx = SimpleNamespace(projeto=p, edificio=e, resultado=SimpleNamespace(metalicas=r))
+    assert f"{c.nome}-topo" in relatorio.pagina(ctx) and "0,00 m" not in relatorio.pagina_do_elemento(ctx, pontas[f"{c.nome}-topo"].elemento_id)
+    # nesta escada de 10 m a força do corrimão de lado passa da chapa do topo; o resto do pé e do topo atende
+    assert [(n, v.nome) for n, x in pontas.items() for v in x.verificacoes if v.aproveitamento > 1.0] == [(f"{c.nome}-topo", "Flexão da chapa do topo")]
+    # com placa e a 1,30 m ainda não; com o vão de partida, de 0,80 m na inclinação, atende; com o montante da ponta a 15 cm
+    # dela, em vez dos 10 de partida, passa 3 %, pelo corrimão além do pé da escada
     m = copy.deepcopy(g)
     m.parametros["fixacao"] = cj.COM_PLACA
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
-    pior = next(x for x in r.perfis if x.tipo == "Guarda-corpo").verificacoes[0]
-    assert pior.nome == "Flexão da mesa do apoio" and pior.aproveitamento > 1.2
+    mesa = next(v for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes if v.nome == "Flexão da mesa do apoio")
+    assert mesa.aproveitamento > 1.2
     m = copy.deepcopy(m)
     m.parametros["vao_escada"] = cj.padroes(cj.GUARDA_CORPO)["vao_escada"]
+    m.parametros["ponta"] = 0.15
+    cm.aplicar(e, cj.lancar(e, m))
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    mesa = next(v for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes if v.nome == "Flexão da mesa do apoio")
+    assert 1.0 < mesa.aproveitamento < 1.05
+    m = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.id == g.id))
+    m.parametros["ponta"] = cj.padroes(cj.GUARDA_CORPO)["ponta"]
     cm.aplicar(e, cj.lancar(e, m))
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     assert next(x for x in r.perfis if x.tipo == "Guarda-corpo").ok
+
+
+def test_corrimao_alem_da_escada_com_a_linha_nos_dois_sentidos_e_lance_curto():
+    from estructo.modelo import barras_metalicas as bm
+    # viga antes da escada, do lado do pé: a linha sobe ou desce conforme a ordem, e o corrimão é o mesmo
+    def pontas(antes):
+        _p, e = _com_viga()
+        c = _escada(e)
+        dela = _das(e, c)["LE1"]
+        x, y, z = dela.inicio
+        viga = bm.BarraMetalica(nome="VX", inicio=(x, y - 2.0, z), fim=(x, y, z), perfil='U 8" × 17,10')
+        e.barras_metalicas.insert(0 if antes else len(e.barras_metalicas), viga)
+        base = [viga.id, dela.id] if antes else [dela.id, viga.id]
+        b = _das(e, _por(e, cj.GUARDA_CORPO, base=base))
+        assert sem_contato(e) == []
+        return sorted(tuple(round(v, 4) for v in p) for k, q in b.items() if k.startswith("CI") for p in (q.inicio, q.fim))
+    assert pontas(True) == pontas(False)
+    # montante a 1 m da ponta e lance curto: cada tubo segue no sentido da linha, sem voltar sobre si
+    for ponta in (0.15, 1.0):
+        _p, e = _com_viga()
+        c = _escada(e)
+        b = _das(e, _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], ponta=ponta))
+        tubos = [q for k, q in b.items() if k.startswith("CI")]
+        assert all(q.fim[1] > q.inicio[1] for q in tubos)
+        assert all(math.dist(a.fim, d.inicio) < 1e-6 for a, d in zip(tubos, tubos[1:]))
+        assert tubos[0].inicio[1] == pytest.approx(_das(e, c)["LE1"].inicio[1] - 0.30)
 
 
 def test_corrimao_a_92_cm_na_escada():
@@ -597,7 +704,7 @@ def test_corrimao_a_92_cm_na_escada():
     g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
     b = _das(e, g)
     baixos = {k: x for k, x in b.items() if k.startswith("CI")}
-    patamar = next(x for x in baixos.values() if abs(x.fim[2] - x.inicio[2]) < 1e-6)
+    pe, lance, patamar, _lance, topo = baixos.values()
     assert patamar.inicio[2] + 0.0211 == pytest.approx(s.lances[0] * s.e + 0.92, abs=1e-6)
     # 40 mm livres entre o montante e o tubo, do lado de dentro
     assert abs(patamar.inicio[0] - b["M1"].inicio[0]) == pytest.approx(0.025 + 0.040 + 0.0211)
@@ -605,9 +712,74 @@ def test_corrimao_a_92_cm_na_escada():
     postes = [k for k in b if mg.e_montante(k)]
     assert {f"CS{k[1:]}" for k in postes} <= set(g.criadas)
     assert sem_contato(e) == []
+    # 30 cm em nível além do pé da longarina e do piso de cima, este à altura dele
+    dela = next(x for x in e.barras_metalicas if x.id == c.barras["LE1"])
+    assert pe.inicio[1] == pytest.approx(dela.inicio[1] - 0.30) and pe.inicio[2] == pe.fim[2] == pytest.approx(lance.inicio[2])
+    assert topo.inicio[2] == topo.fim[2] == pytest.approx(6.0 + 0.92 - 0.0211, abs=1e-4) and topo.fim[1] - topo.inicio[1] == pytest.approx(0.30)
+    # a 70 cm, outro igual, com os suportes dele
+    for k, x in baixos.items():
+        outro = b[k.replace("CI", "CJ")]
+        assert [round(z, 6) for z in outro.inicio] == [round(z, 6) for z in (*x.inicio[:2], x.inicio[2] - 0.22)]
+    assert {f"CU{k[1:]}" for k in postes} <= set(g.criadas)
     # sobre viga de piso não há
     outro = _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id])
     assert not any(k.startswith("CI") for k in outro.barras)
+
+
+def test_corrimao_em_balanco_na_ponta_da_escada():
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.cargas import forca_no_corrimao as fc
+    p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], alem=0.60)
+    b = _das(e, g)
+    # no pé: do montante ao pé da longarina, na inclinação, e 60 cm em nível
+    dela = next(x for x in e.barras_metalicas if x.id == c.barras["LE1"])
+    recuo = b["M1"].inicio[1] - dela.inicio[1]
+    sobe = (dela.fim[2] - dela.inicio[2]) / (dela.fim[1] - dela.inicio[1])
+    balanco = recuo * math.hypot(1.0, sobe) + 0.60
+    assert fc._balanco(fc.corrimaos_baixos(b)[""], b["M1"], b["M2"]) == pytest.approx(balanco, abs=1e-4)
+    n = max(int(k[1:]) for k in b if mg.e_montante(k))
+    no_topo = fc._balanco(fc.corrimaos_baixos(b)[""], b[f"M{n}"], b[f"M{n - 1}"])
+    s = math.dist(b["M1"].fim, b["M2"].fim)
+    r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
+    casos = {v.nome: v for x in r.perfis if x.tipo == "Guarda-corpo" for v in x.verificacoes}
+    maior = max(balanco, no_topo)
+    # viga com balanço: M = q·c²/2 no último apoio, e a reação dele, q·(s/2 + c + c²/2s)
+    assert casos["Flexão do corrimão"].solicitante == pytest.approx(1.5 * maior ** 2 / 2, rel=1e-3)
+    assert next(q.valor for q in casos["Suporte do corrimão"].passos if q.simbolo == "F") == pytest.approx(1.5 * (s / 2 + maior + maior ** 2 / 2 / s), rel=0.01)
+
+
+def test_montante_longe_da_dobra_dos_tubos_ate_com_o_menor_vao_do_painel():
+    for vao in (0.30, 0.38, 0.80):
+        _p, e = _com_viga()
+        c = _escada(e)
+        g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], vao_escada=vao)
+        b = _das(e, g)
+        dobras = [x.fim[1] for k, x in b.items() if k.startswith("CM.")][:-1]
+        onde = sorted(x.inicio[1] for k, x in b.items() if mg.e_montante(k))
+        assert len(dobras) == 2 and min(abs(y - d) for y in onde for d in dobras) >= 0.06 - 1e-6
+        # 7,77 m em planta a cada 30 cm na inclinação: perto de 34, e nunca um em cima do outro
+        assert min(q - a for a, q in zip(onde, onde[1:])) > 0.12 and len(onde) < 45
+
+
+def test_corrimao_preso_num_montante_so():
+    from estructo.aco import escadas as ed
+    from estructo.aco.materiais import aco
+    _p, e = _com_viga()
+    c = _escada(e, patamares=cj.SEM_PATAMAR)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    for k in [k for k in g.barras if mg.e_montante(k) and k != "M1"]:
+        i = g.barras.pop(k)
+        e.barras_metalicas[:] = [b for b in e.barras_metalicas if b.id != i]
+    avisos = []
+    r = ed.verificar(e, lambda _n: aco("ASTM A572 Gr. 50"), avisos=avisos)
+    assert any("preso num montante só" in x and g.nome in x for x in avisos)
+    # ele leva o tubo mais baixo inteiro, a 1 kN/m com 1,5
+    inteiro = sum(x.comprimento for k, x in _das(e, g).items() if k.startswith("CI"))
+    leva = next(q.valor for x in r for v in x.verificacoes if v.nome == "Flexão no pé do montante" for q in v.passos if q.simbolo == "comprimento que o montante leva")
+    assert leva == pytest.approx(inteiro)
 
 
 def test_montantes_da_escada_a_ate_tantos_metros_na_inclinacao():
@@ -651,7 +823,7 @@ def test_montante_afastado_do_eixo_da_viga():
 
     def mesa_com(desvio, **v):
         _p, e = _com_viga()
-        _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id], desvio=desvio, **v)
+        _por(e, cj.GUARDA_CORPO, base=[e.pavimentos[-1].vigas[-1].id], desvio=desvio, ponta=0.15, **v)
         r = ed.verificar(e, lambda _n: aco("ASTM A572 Gr. 50"))[0]
         return next(x for x in r.verificacoes if x.nome == "Flexão da mesa do apoio")
     # soldado: a 40 mm do eixo as duas paredes ficam na mesma aba (15 e 65 mm; alma de 5,8), que leva o momento inteiro
@@ -739,10 +911,25 @@ def test_braco_do_suporte_acompanha_a_inclinacao():
     from estructo.aco.materiais import aco
     _p, e = _com_viga()
     c = _escada(e, patamares=cj.SEM_PATAMAR)
-    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]])
+    _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], alem=0.0)
     s = _resolvida(e, c)
     r = next(x for x in ed.verificar(e, lambda _n: aco("ASTM A500 Gr. B")) if x.tipo == "Guarda-corpo")
     v = next(v for v in r.verificacoes if v.nome == "Suporte do corrimão")
     # o L fica a d/2 · √(1 + (e/p)²) do eixo do tubo, na vertical; 45 mm de altura até o eixo da haste de 25
     braco = 21.1 * math.hypot(s.p, s.e) / s.p + 45 - 12.5
     assert v.solicitante == pytest.approx(1.5 * _leva(r) * braco / 1000, rel=2e-3)
+
+
+def test_fabricacao_da_escada_com_chumbador_no_pe():
+    """O chumbador do pé traz o comprimento em mm, e não em polegadas: a cena da fabricação lê os dois."""
+    from estructo.aplicacoes import metalica_cena as mc
+    from estructo.aplicacoes import metalica_desenho as md
+    assert fb.polegadas("180 mm") == 180.0 and fb.polegadas('3 1/2"') == pytest.approx(88.9)
+    assert mc.em_polegadas("180 mm") == "180 mm" and mc.em_polegadas('3 1/2"') == '3.1/2"'
+    _p, e = _com_viga()
+    _escada(e, degrau=cj.DE_GRADE)
+    cena = md.montar(e).cena
+    # os quatro de cada placa entram como chumbadores, e não como parafusos em polegadas
+    lugares = [p for g in e.parafusos_metalicos if g.chumbador for p in g.lugares]
+    achados = [c for c in cena.chumbadores if any(math.dist(c.eixo[0][:2] / 1000, p[:2]) < 0.001 for p in lugares)]
+    assert len(achados) == len(lugares) == 8 and not any("mm" in b.comprimento for b in cena.parafusos)

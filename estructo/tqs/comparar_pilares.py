@@ -29,6 +29,7 @@ Unidades internas (ADR-0001): kN, kN·m, m; As em cm². tf → kN pelo fator do 
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field, replace
 
 from estructo.tqs import normalizar_nome
@@ -329,6 +330,14 @@ def faces_do_arranjo_tqs(b_tqs: float, h_tqs: float, arranjo: tuple[int, int, in
     return list(dict.fromkeys(out))
 
 
+def _acrescimo_do_estribo(e: LanceEstructo, li) -> float:
+    """mm: o estribo do arranjo do TQS (BITE da LISPIL) menos o do arranjo do Estructo («ø6,3 c/20»); 0 se falta um dos
+    dois. O recuo das barras muda com ele: no pilar de 20 cm da EST-OP-CAR, ø8 no lugar de ø6,3 pede 8 % mais aço."""
+    m = re.match(r"\s*(?:\d+\s*)?ø\s*(\d+(?:,\d+)?)", e.estribo or "")
+    bite = getattr(li, "estribo_mm", None)
+    return 0.0 if m is None or not bite else bite - float(m.group(1).replace(",", "."))
+
+
 def as_nec_no_arranjo_tqs(e: LanceEstructo | None, li) -> float | None:
     """D-2453: o As necessário do Estructo (cm², máx(As,mín; As,calc)) com as seções do lance dele e as barras na
     distribuição do arranjo escolhido pelo TQS (a linha do «L.» da LISPIL), ou None se falta dado ou a seção não é
@@ -340,7 +349,8 @@ def as_nec_no_arranjo_tqs(e: LanceEstructo | None, li) -> float | None:
     vals = []
     for nx, ny in faces_do_arranjo_tqs(li.b_cm, li.h_cm, li.arranjo, e.b_cm, e.h_cm):
         try:
-            r = as_necessario_no_arranjo(e.escolha, nx, ny, li.bitolas[0][0])
+            r = as_necessario_no_arranjo(e.escolha, nx, ny, li.bitolas[0][0],
+                                         acrescimo_estribo_mm=_acrescimo_do_estribo(e, li))
         except (ValueError, AttributeError, TypeError):
             r = None
         if r is not None:

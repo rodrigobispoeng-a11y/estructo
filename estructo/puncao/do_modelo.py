@@ -595,8 +595,29 @@ def esforcos_do_pilar(proc, pilar_id: str, centro, vigas: frozenset[str] | set[s
     return saida
 
 
+def do_portico_ao_pilar(lidos) -> list[EsforcoPilar]:
+    """Os (combinação, F, Mx, My) de `do_portico.calcular` como `EsforcoPilar`."""
+    return [EsforcoPilar(nome, f, -my, mx) for nome, f, mx, my in lidos]
+
+
+SEM_ETAPAS = "punção sem as etapas de montagem, porque o pórtico delas não resolveu"
+
+
 def esforcos_da_puncao(projeto, edificio, pavimento_id: str, proc, pilar, centro, vigas=frozenset(), avisos=None,
-                       do_portico=None) -> tuple[list[EsforcoPilar], str]:
+                       do_portico=None, das_etapas=None) -> tuple[list[EsforcoPilar], str]:
+    """`_da_acabada` com os das etapas de montagem do pré-moldado (PRE.10b, D-3616). `das_etapas`: os da planta
+    já lidos (`do_portico.das_etapas_na_planta`)."""
+    from estructo.puncao import do_portico as dp
+    es, origem = _da_acabada(projeto, edificio, pavimento_id, proc, pilar, centro, vigas, avisos, do_portico)
+    if das_etapas is None:
+        das_etapas = dp.das_etapas_na_planta(projeto, edificio, pavimento_id)
+        if das_etapas is None and avisos is not None:
+            avisos.append(f"{pilar.nome}: {SEM_ETAPAS}")
+    return es + list((das_etapas or {}).get(pilar.id, ())), origem
+
+
+def _da_acabada(projeto, edificio, pavimento_id: str, proc, pilar, centro, vigas=frozenset(), avisos=None,
+                do_portico=None) -> tuple[list[EsforcoPilar], str]:
     """(esforços, de onde vêm). VI.11e6c (D-2739): no Modelo VI, o pilar sem viga toma os esforços do pórtico espacial, como o TQS
     (`puncao.do_portico`); nos outros casos, os da grelha do pavimento (`esforcos_do_pilar`). `do_portico`: os da planta
     já lidos por quem calcula a planta inteira."""
@@ -606,7 +627,7 @@ def esforcos_da_puncao(projeto, edificio, pavimento_id: str, proc, pilar, centro
             do_portico = dp.da_planta(projeto, edificio, pavimento_id)
         lidos = (do_portico or {}).get(pilar.id)
         if lidos:
-            return [EsforcoPilar(nome, f, -my, mx) for nome, f, mx, my in lidos], "pórtico espacial"
+            return do_portico_ao_pilar(lidos), "pórtico espacial"
         if avisos is not None:
             avisos.append(f"{pilar.nome}: {dp.SEM_PORTICO}")
     return esforcos_do_pilar(proc, pilar.id, centro, vigas), "grelha do pavimento"
@@ -904,9 +925,9 @@ def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, p
                              _bordos_livres(pav, limites, (cx, cy))), origem, lp)
 
 
-def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None, do_portico=None) -> PuncaoPilar:
-    """Monta a entrada, calcula e detalha. ErroPuncao quando o pilar não entra nesta fatia. `do_portico`: os esforços da
-    planta pelo pórtico já lidos (`esforcos_da_puncao`)."""
+def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None, do_portico=None, das_etapas=None) -> PuncaoPilar:
+    """Monta a entrada, calcula e detalha. ErroPuncao quando o pilar não entra nesta fatia. `do_portico` e `das_etapas`: os
+    esforços da planta já lidos (`esforcos_da_puncao`)."""
     from estructo.lajes.processamento import cobrimento_da_laje
     from estructo.vigas.parametros import rho_min_tabela
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
@@ -987,7 +1008,7 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     aberto = trat.regra == "sem viga" and _sim(_crit(projeto, edificio, "puncao_laje_contorno_aberto", pav.id))
     cp_pilar.posicao = pos
     ids_vigas = frozenset(v.id for v in vigas_no_pilar(pav, poli))
-    esf, esforcos_de = esforcos_da_puncao(projeto, edificio, pav.id, proc, pilar, centro, ids_vigas, avisos, do_portico)
+    esf, esforcos_de = esforcos_da_puncao(projeto, edificio, pav.id, proc, pilar, centro, ids_vigas, avisos, do_portico, das_etapas)
     esf = girar_esforcos(esf, ang)
     if not esf:
         raise ErroPuncao("o processamento não tem combinação de ELU")
@@ -1135,9 +1156,11 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, proc=None) -> tupl
             from estructo.lajes import processamento as lpr
             lajes = lpr.processar_pavimento(projeto, edificio, pavimento_id, proc=proc, lajes=ids)
     do_portico = esforcos_do_portico(projeto, edificio, pav, candidatos)
+    from estructo.puncao import do_portico as dp
+    das_etapas = dp.das_etapas_na_planta(projeto, edificio, pavimento_id)
     for p in candidatos:
         try:
-            saida.append(puncao_do_pilar(projeto, edificio, pavimento_id, p, proc, lajes, do_portico))
+            saida.append(puncao_do_pilar(projeto, edificio, pavimento_id, p, proc, lajes, do_portico, das_etapas))
         except ErroPuncao as erro:
             avisos.append(f"{pav.nome}: {erro}")
     return saida, avisos

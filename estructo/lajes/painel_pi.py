@@ -13,6 +13,8 @@ alivia uma nervura é desprezada. A mesa trabalha sozinha com a capa fresca e, d
 nervuras, com q·l²/8 embaixo e o maior entre o balanço e q·l²/12 em cima. A concentrada se espalha na faixa de `_largura_da_faixa`. A tela da mesa fica no meio
 dela, de fábrica; a da capa, em cima, no local. Costura entre mesa e alma: NBR 6118:2023, 18.3.7.
 
+Alças (`concreto.alca_icamento`, D-3880) e junta entre painéis vizinhos com o conector (`junta_pi`, D-3881).
+
 Unidades: m, kN e MPa.
 """
 from __future__ import annotations
@@ -20,10 +22,12 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
+from estructo.concreto import alca_icamento as ai
 from estructo.concreto import ancoragem as anc
 from estructo.geometria import secoes_pecas as sp
 from estructo.geometria.secao_pi import SecaoPi
 from estructo.geometria.secoes import _poligono
+from estructo.lajes import junta_pi as jp
 from estructo.lajes import nervurada as nvm
 from estructo.lajes.trelicada import vrd1
 from estructo.pilares import peca_unica as pu
@@ -49,6 +53,8 @@ SEM_ALMOFADA = "o apoio não comporta a almofada"
 SIGMA_ALMOFADA = 7.0                 # MPa, almofada simples (NBR 9062, 7.2.1.6)
 BORDA_ALMOFADA, LADO_ALMOFADA = 0.03, 0.01      # m, da ponta e da face da nervura até a almofada
 PARTES = 20
+ALCA_ACIMA_DAS_BARRAS = 0.03         # m, entre as barras de baixo e a perna da alça: o espaçamento da ø25 com folga para as saliências (NBR 6118, 18.3.2.2)
+ALCA_ATE_A_PONTA = 0.05              # m, da face do gancho da alça à ponta do painel
 
 
 class PainelNaoAtende(ValueError):
@@ -103,6 +109,9 @@ class DadosPainel:
     cobrimento_capa: float = 0.02
     alfas: tuple[float, float, float] = (1.5, 1.3, 0.0)
     fator_modulo: float = 1.0
+    angulo_do_cabo: float = 60.0     # graus, o menor do cabo com o painel
+    passo_do_conector: float = 1.50  # m, o maior; 0 = sem conector
+    vizinho: bool = False            # há outro painel encostado em algum dos iguais
     outros: tuple[Caso, ...] = ()    # além de `g`, `q` e `forcas`: os dos outros painéis iguais
 
     @property
@@ -252,6 +261,9 @@ class PainelArmado:
     conferencias: list[Conferencia]
     alca_kn: float                   # kN em cada alça, com o coeficiente dinâmico
     avisos: list[str] = field(default_factory=list)
+    alca: ai.Alca | None = None
+    sem_alca: str = ""               # por que nenhuma barra lisa serve
+    conector: jp.Conector | None = None
 
     @property
     def ok(self) -> bool:
@@ -274,19 +286,20 @@ def dimensionar(d: DadosPainel) -> PainelArmado:
     if 0.0 < d.capa < minima - 1e-9:
         raise PainelNaoAtende(f"a capa precisa de {minima * 100:.1f} cm ou mais, para a tela caber dentro dela".replace(".", ",", 1))
     try:
-        phi_t = pv.BITOLAS_ESTRIBO[0]
-        while True:
-            r = _com_estribo(d, _viga(d), phi_t)
-            if r.estribo_mm <= phi_t + 1e-9:
+        phi_t = phi_min = pv.BITOLAS_ESTRIBO[0]
+        while True:                                          # o estribo mais grosso, também o das pontas, recua as barras (D-3623)
+            r = _com_estribo(d, _viga(d), phi_t, phi_min)
+            grosso = max(r.estribo_mm, pv.mais_grosso_das_pontas(r.pontas))
+            if grosso <= phi_t + 1e-9:
                 return r
-            phi_t = r.estribo_mm
+            phi_t, phi_min = grosso, r.estribo_mm
     except PainelNaoAtende:
         raise
     except ValueError as erro:                                    # da viga, da ponta e do concreto fora da faixa da norma
         raise PainelNaoAtende(str(erro)) from erro
 
 
-def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float) -> PainelArmado:
+def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float, phi_min: float) -> PainelArmado:
     s = v.secao
     area, _uc, vc, inercia, *_ = _poligono(list(s.contorno))
     em_cima, em_baixo = pv._comprimido(s.contorno, s.h, True), pv._comprimido(s.contorno, s.h, False)
@@ -351,7 +364,7 @@ def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float) -> PainelArmado:
     if sem_vc:
         da_capa = _asw_inteiro(vsd, H - baixo.prof_cg / 100.0)
     pontas = tuple(_acima_das_barras(p, baixo) for p in pv._pontas(com_construcao, baixo, util, phi_t, None, da_capa))
-    adotado, faixas = pv._estribos(com_construcao, util, pontas, phi_t, None, ligacao)
+    adotado, faixas = pv._estribos(com_construcao, util, pontas, phi_min, None, ligacao)
     if sem_vc:
         adotado, faixas = _sem_vc(faixas, adotado, H - baixo.prof_cg / 100.0)
     saque = tuple(pu.flexao_simples(c, s.h, n, d.fck_saque)[0] for c, n in
@@ -369,8 +382,44 @@ def _com_estribo(d: DadosPainel, v: pv.DadosViga, phi_t: float) -> PainelArmado:
                                 "com os estribos na capa" if ligacao.taxa > 0.0 else "sem armadura na junta"))
     conf += [Conferencia("Abertura de fissuras", wk, v.wk_lim, "mm"), contato, *mesa.conferencias]
     conf.append(_flecha(flecha))
+    if d.vizinho and d.capa > 0.0:
+        conf.append(_junta(d, mesa))
+    alca, sem_alca = _alca(d, baixo)
     return PainelArmado(d, v, baixo, cima, adotado, faixas, pontas, util, alvo, mrd, wk, etapas, ligacao, flecha, mesa, conf,
-                        v.dinamico * d.peso_linear * d.comprimento / (ALCAS / 2.0), pf.avisos(flecha))
+                        v.dinamico * d.peso_linear * d.comprimento / (ALCAS / 2.0), pf.avisos(flecha),
+                        alca, sem_alca, _conector(d, mesa))
+
+
+def _alca(d: DadosPainel, baixo) -> tuple[ai.Alca | None, str]:
+    """No eixo da nervura, com as pernas deitadas logo acima das barras de baixo. O painel pendurado por duas alças em diagonal: metade do peso
+    em cada uma (D-3341)."""
+    s = d.secao
+    topo = max(b.prof for b in baixo.barras) / 100.0 + baixo.phi / 2000.0
+    desce = s.altura - topo - ALCA_ACIMA_DAS_BARRAS - ai.BITOLAS[-1] / 2000.0
+    espaco = d.distancia_da_alca - ALCA_ATE_A_PONTA
+    try:
+        return ai.dimensionar(d.peso_linear * d.comprimento / (ALCAS / 2.0), d.fck_saque, d.angulo_do_cabo, desce, espaco), ""
+    except ai.SemAlca as erro:
+        return None, str(erro)
+
+
+def _na_junta(d: DadosPainel) -> float:
+    """kN/m de cálculo, no uso final."""
+    return GAMA_ELU * max(jp.na_junta(c.g + c.q, sum(f.g + f.q for f in c.forcas), d.secao.largura, d.vao) for c in d.casos)
+
+
+def _junta(d: DadosPainel, mesa: Mesa) -> Conferencia:
+    resiste, dispensa = jp.resistencia_da_capa(d.capa, d.capa - d.cobrimento_capa - FOLGA_DA_TELA, nvm.area_tela(mesa.tela_capa), d.fck_capa)
+    return Conferencia("Junta entre painéis, na capa", _na_junta(d), resiste, "kN/m", "até 0,15·fctd" if dispensa else "com a tela da capa")
+
+
+def _conector(d: DadosPainel, mesa: Mesa) -> jp.Conector | None:
+    if not d.vizinho or d.passo_do_conector <= 0.0:
+        return None
+    v = d.gama_montagem * jp.na_junta(GAMA * d.capa + d.carga_construcao, 0.0, d.secao.largura, d.vao)
+    if d.capa <= 0.0:
+        v = max(v, _na_junta(d))
+    return jp.conector(v, d.secao.mesa, nvm.area_tela(mesa.tela), d.fck_levantamento, d.passo_do_conector)
 
 
 def _flecha(r: pf.FlechaDaPeca) -> Conferencia:

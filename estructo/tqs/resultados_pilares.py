@@ -148,6 +148,7 @@ class LanceLispil:
     # D-2453: (Nb, NbH, NbB) do arranjo escolhido (a linha do «L.»): Nb barras, NbH em cada face de lado H (cantos
     # incluídos) e NbB intermediárias em cada face de lado B; o «As nec.» do TQS é o desse arranjo
     arranjo: tuple[int, int, int] | None = None
+    estribo_mm: float | None = None  # BITE da linha do «L.» (D-2453, rev. 26/12/2026)
 
     @property
     def dimensionado(self) -> bool:
@@ -204,6 +205,7 @@ def ler_lispil(texto: str) -> dict[str, list[LanceLispil]]:
                 bt = _bitola_da_linha(tk[4:])
                 if bt:
                     atual.bitolas.append(bt)
+                    atual.estribo_mm = _f(tk[5])
                     nbs = [_f(x) for x in tk[6:9]]
                     if None not in nbs and all(float(x).is_integer() for x in nbs):
                         atual.arranjo = tuple(int(x) for x in nbs)

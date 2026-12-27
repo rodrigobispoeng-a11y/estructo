@@ -1,9 +1,9 @@
 """TK.4d no Tekla de verdade (modelo de teste EST-..., Windows): a forma, as faixas e as armaduras feitas lá, trazidas ao detalhe e reenviadas.
 
-    python tools/bench/tekla_armaduras_forma.py
+    python tools/bench/tekla_armaduras_forma.py [--faixas]
 
 Envia o edifício-exemplo com as armaduras de dois detalhes e a viga V1 de uma obra de teste (apaga do modelo as peças de rodadas anteriores do
-Estructo), muda-as com `tekla_mudar_armadura.cs` e confere. Não salva o modelo.
+Estructo), muda-as com `tekla_mudar_armadura.cs` e confere. Não salva o modelo. `--faixas`: só os estribos.
 """
 import sys
 from pathlib import Path
@@ -31,8 +31,9 @@ def main():
     e.documentos = [d for d in e.documentos if d.nome.split(" Lance")[0] in ("S3", "P2")]
     enviar(e, catalogo, substituir=True, apagar=True)
     trazer(e, catalogo)                                            # esperado: nada mudou
-    mudar("S3", "N1", "aba=100")
-    mudar("S3", "N2", "nova=REFORCO")
+    if "--faixas" not in sys.argv:
+        mudar("S3", "N1", "aba=100")
+        mudar("S3", "N2", "nova=REFORCO")
     mudar("P2", "N2", "passo=100")                                 # N2 e N3 têm uma chamada só: mudam juntas
     mudar("P2", "N3", "passo=100")
     trazer(e, catalogo)                                            # S3 N1 com C=722, S3 N3 nova e P2 N2 e N3 em todos os lances

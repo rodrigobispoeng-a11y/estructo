@@ -215,6 +215,25 @@ def test_estribos_do_pilar_em_todos_os_lances(_base):
     assert planejar(e, lido).linhas == NADA
 
 
+def test_cada_grupo_do_pilar_refeito_na_propria_extensao(_base):
+    """Como no Tekla: a cada 100 mm, o estribo da fundação fecha em 102,3 e o grampo, com outra extensão, em 103,9."""
+    e, _a, lido = _base("P2")
+    conta = Counter()
+    for r in _rebars(lido, _id(e, "P2"), "N2", "N3"):
+        z = [b[0][2] for b in r["barras"]]
+        conta[r["nome"]] += _refazer(r, 2, min(z), max(z), 100.0)
+    assert conta == {"N2": 220, "N3": 214}
+    assert _resultado(_aplicar(e, lido))["Muda"] == 2
+    for m in (2, 3):
+        assert sum(_tabela(d)[m][1] for d in e.documentos) == conta[f"N{m}"]
+    # na elevação: 10 estribos e 10 grampos no trecho comum e, abaixo dele, os outros 6 dos 16 estribos; o espaçamento comum é o menor
+    linhas = [sorted((round(o.anotacao.pontos[0][1], 2), o.anotacao.texto) for o in e.documentos[0].objetos if o.anotacao is not None and o.anotacao.pontos
+                     and cd.chaves_do_conjunto(o) == donas and 2.8 < o.anotacao.pontos[0][0] < 3.2 and o.anotacao.pontos[0][1] < 0)
+              for donas in (frozenset({"N2"}), frozenset({"N2", "N3"}))]
+    assert [{t for _y, t in q} for q in linhas] == [{"N2", "6", "ø 5", "C/10.2"}, {"N2", "N3", "10", "ø 5", "C/10.2"}]
+    assert planejar(e, lido).linhas == NADA
+
+
 def test_estribo_com_a_chamada_de_outro_so_vem_com_ele(_base):
     e, _a, lido = _base("P2")
     for r in _rebars(lido, _id(e, "P2"), "N2"):

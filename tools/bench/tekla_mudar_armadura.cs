@@ -79,9 +79,10 @@ static class Mudanca
             int de = 0, ate = todos.Count;
             if (o.ContainsKey("meio"))
             {
+                // as faixas se separam na barra repetida (espaço 0); o espaço que fecha a conta no meio da faixa é um pouco diferente dos outros
                 de = ate = todos.Count / 2;
-                while (de > 0 && Math.Abs(todos[de - 1] - todos[todos.Count / 2]) < 1.0) de--;
-                while (ate < todos.Count && Math.Abs(todos[ate] - todos[todos.Count / 2]) < 1.0) ate++;
+                while (de > 0 && todos[de - 1] > 1.0) de--;
+                while (ate < todos.Count && todos[ate] > 1.0) ate++;
             }
             double total = todos.Skip(de).Take(ate - de).Sum();
             int vaos = Math.Max(1, (int)Math.Round(total / Numero(o["passo"])));

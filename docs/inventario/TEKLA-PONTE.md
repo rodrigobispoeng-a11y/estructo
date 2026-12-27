@@ -138,6 +138,11 @@ A ponte se compila sem o Tekla, para conferir o código, com o `mcs` do Mono e o
 
 ## Conferência
 
+TK.4d (27/12/2026): `tools/bench/tekla_armaduras_forma.py`, uma rodada sem salvar. As 470 barras de dois detalhes e as 40 da viga, com três faixas e duas barras
+repetidas nas junções (espaço 0), foram lidas como enviadas. As abas da S3 N1 vieram (C 702 → 722), a armadura feita lá virou a S3 N3, e o reenvio não a repetiu. Os
+estribos do P2 não vieram, porque o estribo e o grampo fecharam em espaçamentos um pouco diferentes: corrigido depois, com as quantidades lidas (220 e 214) no teste.
+A faixa do meio da viga não chegou a ser mudada, por erro do roteiro, corrigido. Falta repetir as duas no Tekla (`--faixas`).
+
 TK.4c: `tools/bench/tekla_armaduras_mudadas.py` envia 659 barras, muda quatro posições no Tekla, traz as três que cabem no detalhe e lista a apagada; o último
 envio e a última leitura não têm diferença.
 

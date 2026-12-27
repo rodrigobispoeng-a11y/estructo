@@ -320,6 +320,7 @@ _GAP_BLOCOS_MM = 4.0           # entre palavras da chamada da faixa há ~1 altur
 def _so_o_bloco_do_meio(linhas: dict, u, la: float, mm: float, largura) -> tuple:
     """(linhas só com o bloco de texto mais perto do meio da faixa, ids dos outros blocos, soma das quantidades dos
     outros blocos, distância do centro do bloco ao meio da faixa ao longo dela; 0 com um bloco só). Bloco: textos cujos trechos ao longo da faixa se tocam (a menos de `_GAP_BLOCOS_MM`)."""
+    from estructo.desenho.comandos_documento import chaves_do_conjunto
     itens = []
     for n, pal in linhas.items():
         for t, o in pal:
@@ -329,15 +330,20 @@ def _so_o_bloco_do_meio(linhas: dict, u, la: float, mm: float, largura) -> tuple
             itens.append((min(t, t + w), max(t, t + w), n, t, o))
     if not itens:
         return linhas, set(), 0, 0.0
-    itens.sort(key=lambda x: x[0])
-    blocos = [[itens[0]]]
-    fim = itens[0][1]
-    for it in itens[1:]:
-        if it[0] - fim > _GAP_BLOCOS_MM * mm:
-            blocos.append([it])
-        else:
-            blocos[-1].append(it)
-        fim = max(fim, it[1])
+    # a chamada «N2 N3» do lance e a «N2» do trecho na fundação são de conjuntos diferentes, mesmo encostadas (TK.4d)
+    por_dono: dict = {}
+    for it in sorted(itens, key=lambda x: x[0]):
+        por_dono.setdefault(chaves_do_conjunto(it[4]), []).append(it)
+    blocos = []
+    for dele in por_dono.values():
+        blocos.append([dele[0]])
+        fim = dele[0][1]
+        for it in dele[1:]:
+            if it[0] - fim > _GAP_BLOCOS_MM * mm:
+                blocos.append([it])
+            else:
+                blocos[-1].append(it)
+            fim = max(fim, it[1])
     if len(blocos) == 1:
         return linhas, set(), 0, 0.0
     meio = max(blocos, key=lambda b: -abs((min(x[0] for x in b) + max(x[1] for x in b)) / 2 - la / 2))

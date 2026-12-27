@@ -232,6 +232,77 @@ def trocar_faixas(doc, marca: int, novas: dict[str, tuple[int, float]], juntas: 
     return comuns
 
 
+def chamadas_do_trecho_comum(doc, marcas: set[int]) -> dict[str, str]:
+    """{id: texto} das chamadas de duas posições das `marcas` em que uma continua além da outra (o estribo do pilar desce na fundação, e o grampo não):
+    a do trecho comum tem a quantidade da mais curta, e a do resto, as outras barras da mais longa."""
+    faixas = [o for o in doc.objetos if o.ferro is not None and o.ferro.faixa and o.ferro.marca in marcas and not o.ferro.vinculo]
+    mm, saida = float(doc.escala) / 1000.0, {}
+    for longa in faixas:
+        a, b = (tuple(map(float, p)) for p in longa.ferro.faixa[:2])
+        d = math.dist(a, b)
+        if d < 1e-9:
+            continue
+        tn = pf._tn(a, ((b[0] - a[0]) / d, (b[1] - a[1]) / d))
+        for curta in faixas:
+            pontas = [tn(tuple(map(float, p))) for p in curta.ferro.faixa[:2]]
+            if curta.ferro.marca == longa.ferro.marca or any(abs(n) > 1e-3 or not -1e-3 <= t <= d + 1e-3 for t, n in pontas) or math.dist(*curta.ferro.faixa[:2]) > d - 1e-3:
+                continue
+            duas, uma = {f"N{longa.ferro.marca}", f"N{curta.ferro.marca}"}, {f"N{longa.ferro.marca}"}
+            q, r = fdz.quantidade_total(longa.ferro), fdz.quantidade_total(curta.ferro)
+            for o in doc.objetos:
+                donas = set(cd.chaves_do_conjunto(o))
+                if o.anotacao is None or o.anotacao.tipo != "Texto" or not o.anotacao.pontos or donas not in (duas, uma):
+                    continue
+                t, n = tn(tuple(map(float, o.anotacao.pontos[0])))
+                if abs(n) > pf.FAIXA_TEXTO_PERTO_MM * mm or not -5 * mm <= t <= d + 5 * mm:
+                    continue
+                texto = (o.anotacao.texto or "").strip()
+                if _INTEIRO.match(texto):
+                    saida[o.id] = str(r if donas == duas else q - r)
+                elif donas == uma and pi._ESPACO.fullmatch(texto):
+                    saida[o.id] = f"C/{fe.texto_bitola(100.0 * float(longa.ferro.faixa[2]))}"
+    return saida
+
+
+def textos_de(doc) -> dict[str, tuple]:
+    """{id: (texto, ponto)}, para `abrir_linhas`."""
+    return {o.id: (o.anotacao.texto, tuple(map(float, o.anotacao.pontos[0]))) for o in doc.objetos
+            if o.anotacao is not None and o.anotacao.tipo == "Texto" and o.anotacao.pontos and o.anotacao.texto}
+
+
+def abrir_linhas(doc, antes: dict[str, tuple], pelo_fim=()) -> None:
+    """As palavras da linha em que uma mudou de largura guardam os espaços entre elas. A linha cresce para a frente; a de `pelo_fim`, para trás."""
+    from estructo.desenho.fonte_romans import largura_do_texto
+    mm, linhas = float(doc.escala) / 1000.0, {}
+    for o in doc.objetos:
+        if o.id not in antes or o.anotacao is None:
+            continue
+        a, ang = o.anotacao, float(o.anotacao.angulo)
+        x, y = antes[o.id][1]
+        if tuple(map(float, a.pontos[0])) != (x, y):        # já refeita e centrada na faixa
+            continue
+        t, n = x * math.cos(ang) + y * math.sin(ang), y * math.cos(ang) - x * math.sin(ang)
+        largura = [largura_do_texto(q, float(a.altura_texto)) * mm for q in (antes[o.id][0], a.texto)]
+        linhas.setdefault((cd.chaves_do_conjunto(o), round(ang, 4), round(n, 3)), []).append((t, *largura, o))
+    for (donas, ang, _n), palavras in linhas.items():
+        if not donas:
+            continue
+        palavras.sort(key=lambda p: p[0])
+        grupos = [[palavras[0]]]
+        for p, q in zip(palavras, palavras[1:]):
+            if q[0] - p[0] - p[1] > cd.ESPACO_PALAVRAS_MM * mm:
+                grupos.append([])
+            grupos[-1].append(q)
+        for g in grupos:
+            cresce = [depois - era for _t, era, depois, _o in g]
+            anda = -sum(cresce) if any(o.id in pelo_fim for *_r, o in g) else 0.0
+            for (_t, _era, _depois, o), c in zip(g, cresce):
+                if abs(anda) > 1e-9:
+                    x, y = map(float, o.anotacao.pontos[0])
+                    o.anotacao.pontos = [(x + anda * math.cos(ang), y + anda * math.sin(ang))]
+                anda += c
+
+
 def _espacamento_do_croqui(doc, marca: int, f, antes: float, depois: float) -> None:
     """O «C/12» do croqui do lance, que o editor não refaz: o do bloco de texto da posição na altura da faixa em pé."""
     (x0, y0), (x1, y1) = (tuple(map(float, p)) for p in f.faixa[:2])

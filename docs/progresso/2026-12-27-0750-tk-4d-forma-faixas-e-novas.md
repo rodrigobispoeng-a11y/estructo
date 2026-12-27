@@ -10,6 +10,10 @@
 **Oráculo** (`tests/test_tekla_armaduras_forma.py`): as barras lidas são mudadas à mão; as medidas, o C, as quantidades por faixa e o lugar das barras no 3D são
 conferidos contra os contados no teste.
 
+**No Tekla 2025** (27/12, modelo de teste, sem salvar): a forma e a armadura feita lá vieram, e o reenvio não a repetiu. Os estribos do P2 não vieram, porque o
+estribo e o grampo de cada lance fecham em espaçamentos um pouco diferentes; corrigido, com as quantidades lidas no teste. No trecho da fundação, os textos «N2» e
+«N2 N3» encostados se confundiam ao refazer a faixa, também no editor.
+
 **Pendências**
-- Conferir no Tekla (`tools/bench/tekla_armaduras_forma.py`), inclusive as duas barras no mesmo lugar na junção das faixas da viga.
+- Repetir no Tekla os estribos do P2 e a faixa do meio da viga (`tools/bench/tekla_armaduras_forma.py --faixas`).
 - TK.4e: só parte das barras, limites das faixas e armaduras novas nas lajes.

@@ -30,6 +30,7 @@ from estructo.tekla.vinculo import chave_da_peca, identificar
 
 TOL = 3.0                 # mm: o que o Tekla e o arredondamento mudam sozinhos
 CANTO = 25.0              # mm: do vértice de uma barra ao eixo da outra
+PARECIDOS = 0.5           # cm: os espaçamentos do estribo e do grampo da mesma faixa
 IRREGULAR = 0.10          # até onde os vãos de uma faixa são um espaçamento só
 
 
@@ -475,12 +476,19 @@ def _no_documento(familia: list, barras, lugares: dict[int, list[_Lugar]], mudan
             raise cd.ComandoRecusado("a posição tem mais de uma bitola no detalhe")
         if not any([pi.trocar_bitola(d, marcas, next(iter(velha))[0], bitola, aco) for d in familia]):
             raise cd.ComandoRecusado("a posição não está no desenho; refaça o detalhe")
-    comuns: dict = {}
+    comuns, trechos, textos = {}, {}, [fx.textos_de(d) for d in familia]
     for marca, (minhas, la, _saida) in eixos.items():
         outra_forma = _trocar_forma(familia, marca, minhas, la)
         for ident, texto in _trocar_faixas(familia, marca, minhas, la, marcas, outra_forma).items():
-            if comuns.setdefault(ident, texto) != texto:
-                raise cd.ComandoRecusado("a chamada no desenho é comum a mais de uma posição, e elas não mudaram igual")
+            comuns.setdefault(ident, []).append(texto)
+    if len(marcas) > 1:
+        for d in familia:
+            trechos.update(fx.chamadas_do_trecho_comum(d, marcas))
+    comuns = {**{k: _chamada_comum(t[0], t[-1]) for k, t in comuns.items() if k not in trechos}, **trechos}
+    for o in (o for d in familia for o in d.objetos if o.id in comuns):
+        o.anotacao.texto = comuns[o.id]
+    for d, antes in zip(familia, textos):
+        fx.abrir_linhas(d, antes, trechos)
     feitas = feitas_no_tekla(doc)
     guardadas = dict(doc.armadura_tekla or {})
     for marca in marcas:
@@ -492,6 +500,18 @@ def _no_documento(familia: list, barras, lugares: dict[int, list[_Lugar]], mudan
         guardadas[chave] = {**{k: antes[k] for k in ("ferro", "guids") if k in antes}, "assinatura": assinatura(doc, marca), "bitola": bitola, "aco": aco,
                             **({"barras": eixo} if eixo else {})}
     doc.armadura_tekla = guardadas
+
+
+def _chamada_comum(a: str, b: str) -> str:
+    """A chamada de duas posições: a mesma, ou com o menor espaçamento, se eles diferem no arredondamento (no Tekla cada grupo tem a extensão dele)."""
+    if a == b:
+        return a
+    s = [pi._ESPACO.search(t) for t in (a, b)]
+    if all(s) and pi._ESPACO.sub("", a) == pi._ESPACO.sub("", b):
+        va, vb = (float(m.group(2).replace(",", ".")) for m in s)
+        if abs(va - vb) <= PARECIDOS:
+            return a if va < vb else b
+    raise cd.ComandoRecusado("a chamada no desenho é comum a mais de uma posição, e elas não mudaram igual")
 
 
 def _ferros(familia: list, marca: int) -> list:

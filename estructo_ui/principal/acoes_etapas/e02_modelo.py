@@ -41,6 +41,7 @@ ACOES = (
     ("metalica.laje_mista", lambda j: j.abrir_laje_mista()),                 # AS.9f
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
     ("metalica.escada", lambda j: j.abrir_macro_metalica("Escada")),
+    ("metalica.escada_lu", lambda j: j.abrir_macro_metalica("Escada em L ou U")),  # AS.11
     ("metalica.escada_marinheiro", lambda j: j.abrir_macro_metalica("Escada marinheiro")),
     ("metalica.escada_helicoidal", lambda j: j.abrir_macro_metalica("Escada helicoidal")),
     ("metalica.guarda_corpo", lambda j: j.abrir_macro_metalica("Guarda-corpo")),

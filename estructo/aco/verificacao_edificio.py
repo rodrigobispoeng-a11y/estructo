@@ -1333,9 +1333,12 @@ def _exigir(r):
 
 def _cb(s: SecaoAco, x, m, a, b) -> float:
     dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
-    ma, mb, mc = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3))
+    na_ponta, ma, mb, mc, na_outra = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in range(5))
+    # o trecho menor que o passo das estações pode não ter nenhuma dentro (AS.5k): entram as pontas e os quartos
+    maior = max(float(np.abs(m[dentro]).max(initial=0.0)), *map(abs, (na_ponta, ma, mb, mc, na_outra)))
     # arredonda para baixo, a favor da segurança, para reaproveitar a conta
-    return math.floor(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc, ba.parametro_rm(s, ba.troca_de_lado(m[dentro]))) * 20 + 1e-9) / 20
+    vira = ba.troca_de_lado(np.array([na_ponta, *m[dentro], na_outra]))
+    return math.floor(ba.fator_cb(maior, ma, mb, mc, ba.parametro_rm(s, vira)) * 20 + 1e-9) / 20
 
 
 def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
@@ -1451,8 +1454,10 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
             for c, em_cima in itertools.product(range(len(nomes)), (True, False) if um_eixo else (True,)):
                 aqui = dentro & ((mx[c] < 0) == em_cima) if um_eixo else dentro          # My positivo traciona em cima
-                pico = float(mxa[c, aqui].max(initial=0.0))           # vazio no trecho menor que o passo das estações (AS.5)
-                if pico <= tol:
+                # as pontas do trecho podem cair entre estações, e o trecho curto não ter nenhuma (AS.5)
+                pontas = [v for v in (a, b) if not um_eixo or (np.interp(v, x, mx[c]) < 0) == em_cima]
+                onde = np.array([*x[aqui], *pontas])
+                if max(np.interp(onde, x, mxa[c]), default=0.0) <= tol:
                     continue
                 sem_cb = linha or q in p.lb or nomes[c].endswith(SOMAS)                    # a envoltória da escada não é um diagrama: Cb = 1 (D-3810)
                 lb_do_trecho = max(linha, p.lb.get(q, 0.0), b - a if p.segue else 0.0) or b - a
@@ -1466,11 +1471,12 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                     lados = ((np.where(mx[c] < 0, mxa[c], 0.0), presa),
                              (np.where(mx[c] > 0, mxa[c], 0.0), max(solta, sob_telha, key=lambda r: r.rd) if anexo else solta))
                 for momento, rd in lados:
-                    pico = float(momento[aqui].max(initial=0.0))
+                    valores = np.interp(onde, x, momento)
+                    k = int(valores.argmax())
+                    pico = float(valores[k])
                     razao_x[c, aqui] = np.maximum(razao_x[c, aqui], momento[aqui] / rd.rd)
                     if pico > tol and (MX not in pior or pico / rd.rd > pior[MX].aproveitamento):
-                        k = int(np.where(aqui, momento, -1.0).argmax())
-                        pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
+                        pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(onde[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
         m0 = _m0_dobrado(s, aco)
@@ -2524,6 +2530,17 @@ class Verificador:
         k = ks[-1 if fim else 0]
         barra = self.pecas[k].barras[-1 if fim else 0]
         f = self._esforcos(k)[:, -1 if fim else 0, :3] @ np.array(self._juncoes.eixos[barra.id], float)
+        return self._nomes_da(k), -f if fim else f
+
+    def na_ponta(self, elemento_id: str, fim: bool) -> tuple[list[str], np.ndarray] | None:
+        """Como `no_apoio`, com o momento: combinação × (força x, y, z e momento x, y, z globais, kN e kN·m) que a barra faz no que a segura (AS.11)."""
+        ks = self.da_peca(elemento_id)
+        if not ks:
+            return None
+        k = ks[-1 if fim else 0]
+        eixos = np.array(self._juncoes.eixos[self.pecas[k].barras[-1 if fim else 0].id], float)
+        esf = self._esforcos(k)[:, -1 if fim else 0]
+        f = np.hstack([esf[:, :3] @ eixos, esf[:, 3:] @ eixos])
         return self._nomes_da(k), -f if fim else f
 
     def sem_flambar(self, k: int) -> tuple[Aco, float]:

@@ -15,6 +15,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido
 
 PERTO = 0.05                     # m do piso, em planta, para o montante contar como dele
+POR_FORA_DO_U = 0.25             # m, idem, do montante parafusado nas costas do U
 CURTA = 0.30                     # m: a borda livre mais curta que isto não ganha guarda-corpo
 JUNTO_DO_CANTO = 0.13            # m, do canto ao primeiro montante: a placa dele não encosta na do outro lado
 JUNTO_DA_PONTA = 0.09            # m, da ponta do aço ao montante, para a placa caber
@@ -155,6 +156,7 @@ def _onde_se_passa(s, macro, edificio, conjuntos):
 
     from estructo.geometria.solidos import solidos_do_pilar
     from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.macros_escada import escadas_retas
     z = float(s.O[2]) + s.t
     formas = [Polygon([s.local(p) for p in x.pontos[:4]]).buffer(0.03, join_style=2) for x, _z0, z1 in _cotas(edificio, conjuntos)
               if x.id != macro.id and abs(z1 - z) <= NIVEL_VIZINHO]
@@ -169,9 +171,7 @@ def _onde_se_passa(s, macro, edificio, conjuntos):
         formas += [Polygon([s.local(x) for x in q.contorno]).buffer(0.02, join_style=2) for q in solidos_do_pilar(edificio, p)
                    if len(q.contorno) > 2 and q.z0 < z + 0.10 and q.z1 > z + 0.10]
     barras = {b.id: b for b in edificio.barras_metalicas}
-    for x in conjuntos:
-        if x.tipo != cj.ESCADA:
-            continue
+    for x in escadas_retas(edificio, conjuntos):             # a em L ou em U entra lance a lance
         lados = [[p for k, i in x.barras.items() if k[:2] == lado and i in barras for p in (barras[i].inicio, barras[i].fim)] for lado in ("LE", "LD")]
         for qual in (max, min):                              # a escada que chega neste piso e a que sai dele
             pontas = [qual(ps, key=lambda p: p[2]) for ps in lados if ps]
@@ -396,7 +396,7 @@ def encosta(gc, barras: dict, piso, z0: float) -> bool:
     from shapely.geometry import Point
 
     from estructo.modelo.macros_guarda_corpo import e_montante
-    onde = _retangulo(piso).buffer(PERTO)
+    onde = _retangulo(piso).buffer(POR_FORA_DO_U if gc.parametros.get("fixacao") == cj.NA_ALMA else PERTO)
     return any(b.inicio[2] - 0.01 <= z0 <= b.fim[2] and onde.contains(Point(b.inicio[:2])) for k, i in gc.barras.items() if e_montante(k) and (b := barras.get(i)))
 
 
@@ -436,6 +436,11 @@ def abrir_ate_a_abertura(q, aberturas, menor: float):
             k = (d + 0.001) / d
             q = unary_union([q, translate(q, k * (b.x - a.x), k * (b.y - a.y))]).convex_hull
     return q
+
+
+def _pontas_das_longarinas(c, antes: dict, agora: dict) -> list:
+    """Dos dois lances da escada em L ou em U, nas barras de antes e de depois da mudança."""
+    return [p for k, i in c.barras.items() if k[2:3] == "L" for barras in (antes, agora) if i in barras for p in (barras[i].inicio, barras[i].fim)]
 
 
 def acompanhar(edificio, dif, tolera: bool = False):
@@ -479,7 +484,8 @@ def acompanhar(edificio, dif, tolera: bool = False):
     barras = {b.id: b for b in agora.barras_metalicas}
     # a escada que chegou, mudou ou saiu abre ou fecha o guarda-corpo do piso em que ela encosta
     escadas = [Point(p[:2]) for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo == "ConjuntoMetalico"
-               for x in (e.antes, e.depois, e.objeto) if x is not None and x.tipo == cj.ESCADA for p in x.pontos]
+               for x in (e.antes, e.depois, e.objeto) if x is not None and x.tipo in (cj.ESCADA, cj.ESCADA_LU)
+               for p in (x.pontos if x.tipo == cj.ESCADA else _pontas_das_longarinas(x, antes, barras))]
     com_escada = {x.id for x in agora.conjuntos_metalicos if escadas and x.tipo == cj.PISO and any(_retangulo(x).distance(p) < DA_ESCADA for p in escadas)}
     # o guarda-corpo que entrou, mudou ou saiu toma ou devolve o lugar dele ao do mesmo piso
     quais = [(x, antes) for x in mudados(dif, cj.GUARDA_CORPO).values() if x is not None] + [(x, barras) for x in agora.conjuntos_metalicos if x.id in feitos]

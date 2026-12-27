@@ -27,6 +27,9 @@ exporta usa `contornos`, um por corpo; `contorno` dá a envolvente dela, com a f
 BP.1: `catalogo` soma aos de fábrica os perfis próprios do escritório e do projeto (`aco.biblioteca`), que são de uma das famílias de
 fábrica e levam a `categoria` do usuário. `oferecidos` são os que as listas e as buscas do mais leve mostram.
 
+BP.2c: o I soldado de mesas diferentes e o T, laminado ou soldado, só existem como perfil próprio (`SO_PROPRIAS`): sem nenhum cadastrado, a
+série não aparece (`com_perfis`). A mesa do T fica em cima.
+
 AS.4b: o I soldado de altura variável não tem tabela: o nome traz as medidas (`nome_variavel`) e o catálogo o reconhece sem listá-lo. `h` é a
 maior altura e `alturas`, a do início e a do fim da barra; `na_altura` dá a seção num ponto dela.
 """
@@ -54,8 +57,12 @@ DUPLA_CANTONEIRA = {t: f"Dupla cantoneira, chapa de {_mm(t)} mm" for t in CHAPAS
 DUPLO_U = {t: f"Dois U laminados, chapa de {_mm(t)} mm" for t in CHAPAS_DA_DUPLA}
 CAIXAO_U, CAIXAO_UE = "Caixão de dois U dobrados", "Caixão de dois Ue dobrados"
 VARIAVEL = "I soldado de altura variável"
+I_MONO, T_LAMINADO, T_SOLDADO = "I soldado de mesas diferentes", "T laminado", "T soldado"
+SO_PROPRIAS = (I_MONO, T_LAMINADO, T_SOLDADO)
+SOLDADOS = (*SOLDADO.values(), I_MONO, T_SOLDADO, VARIAVEL)                          # de chapas
 DOBRADOS = (U_DOBRADO, UE_DOBRADO, CAIXAO_U, CAIXAO_UE)                     # a verificação é da NBR 14762
-FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), *DUPLO_U.values(), CAIXAO_U, CAIXAO_UE, VARIAVEL, REDONDA)
+FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), *DUPLO_U.values(), CAIXAO_U, CAIXAO_UE,
+                   VARIAVEL, *SO_PROPRIAS, REDONDA)
 FECHADAS = ("TR", "TC", "2U", "2Ue")            # as formas com vazio
 DE_COSTAS = ("2L", "2UC")                       # dois perfis soltos, com a chapa entre as costas
 DO_PAR = {"2L": ("dupla cantoneira", "das duas cantoneiras"), "2UC": ("um par de U pelas costas", "dos dois U")}        # como as mensagens os chamam
@@ -241,10 +248,11 @@ DIAMETROS_REDONDOS = {9.5: '3/8"', 12.7: '1/2"', 15.9: '5/8"', 19.05: '3/4"', 22
 
 @dataclass(frozen=True)
 class Perfil:
-    """Medidas em mm e massa em kg/m. `forma`: "I", "U", "Ue", "L" (na cantoneira h = b = aba),
+    """Medidas em mm e massa em kg/m. `forma`: "I", "U", "Ue", "T", "L" (na cantoneira h = b = aba),
     "TR" (tubo quadrado ou retangular), "TC" (circular, h = b = diâmetro) ou "R" (barra redonda maciça, todas as medidas = diâmetro); nos compostos, "2L", "2UC" (dois U pelas costas), "2U" e "2Ue", com `b` do conjunto.
     `area` em cm², a publicada (0 = a fonte só traz a massa). `folga`: nos de `DE_COSTAS`, entre as costas dos dois. `categoria`: a que o
-    usuário deu ao perfil próprio; vazia nos de fábrica. `raio`: do U laminado e da cantoneira próprios, entre as abas (0 = pela regra). `mesa`: a do U laminado próprio (`MESA_…`)."""
+    usuário deu ao perfil próprio; vazia nos de fábrica. `raio`: do U laminado e da cantoneira próprios, entre as abas (0 = pela regra). `mesa`: a do U laminado próprio (`MESA_…`).
+    `mesas`: no I de mesas diferentes, (largura, espessura) da de cima e da de baixo; `b` e `tf` são os maiores das duas."""
     nome: str
     familia: str
     forma: str
@@ -259,6 +267,7 @@ class Perfil:
     categoria: str = ""
     raio: float = 0.0
     mesa: str = ""
+    mesas: tuple[tuple[float, float], ...] = ()
     alturas: tuple[float, float] | tuple[()] = ()       # mm, no início e no fim da barra; só na altura variável
 
 
@@ -490,6 +499,24 @@ def oferecidos(familias, *atuais: str) -> list[Perfil]:
     return [p for p in todos if p.nome in atuais or not fora_de_uso(p)] or todos
 
 
+def com_perfis(familias, *atuais: str) -> tuple[str, ...]:
+    """As famílias que têm perfil no catálogo, e as dos `atuais`: as séries só do escritório somem enquanto ele não cadastra nenhum."""
+    tem = {p.familia for p in catalogo().values() if p.familia in SO_PROPRIAS}
+    return tuple(f for f in familias if f not in SO_PROPRIAS or f in tem or f in atuais)
+
+
+def mesas_do_i(p: Perfil) -> tuple[tuple[float, float], tuple[float, float]]:
+    """(mm) (largura, espessura) da mesa de cima e da de baixo do I; no T, a de baixo é a própria alma, sem espessura."""
+    if p.forma == "T":
+        return (p.b, p.tf), (p.tw, 0.0)
+    return p.mesas or ((p.b, p.tf),) * 2
+
+
+def mesa_do_lado(p: Perfil, v: float) -> tuple[float, float]:
+    """(mm) (largura, espessura) da mesa de cima, com `v` positivo, ou da de baixo."""
+    return mesas_do_i(p)[0 if v > 0 else 1]
+
+
 def nome_do_componente(p: Perfil) -> str:
     if not p.forma.startswith("2"):
         return p.nome
@@ -510,7 +537,7 @@ def perfil(nome: str) -> Perfil:
 
 # listas que um parâmetro pode oferecer (`Parametro.lista`)
 QUADRADO, REAIS = "Perfil quadrado", "Perfis reais"
-_FAMILIAS_DA_LISTA = {"perfis": FAMILIAS, "perfis dos banzos": (U_DOBRADO, U_LAMINADO, UE_DOBRADO, W_HP),
+_FAMILIAS_DA_LISTA = {"perfis": FAMILIAS, "perfis dos banzos": (U_DOBRADO, U_LAMINADO, UE_DOBRADO, W_HP, T_LAMINADO, T_SOLDADO),
                       "perfis da alma": (CANTONEIRA, U_DOBRADO, U_LAMINADO, UE_DOBRADO)}
 LISTAS = ("geometria da treliça", *_FAMILIAS_DA_LISTA)
 
@@ -538,7 +565,11 @@ def retangulos(p: Perfil) -> list[tuple[float, float, float, float]]:
         return [*((-x1, -x0, y0, y1) for x0, x1, y0, y1 in lados), *lados]
     if p.forma == "L":
         return [(-x, -x + tw, -y, y), (-x, x, -y, -y + tf)]
-    alma = (-tw / 2, tw / 2, -y, y) if p.forma == "I" else (-x, -x + tw, -y, y)
+    if p.forma in ("I", "T"):
+        (bs, ts), (bi, ti) = mesas_do_i(p)
+        r = [(-tw / 2, tw / 2, -y, y), (-bi / 2000, bi / 2000, -y, -y + ti / 1000), (-bs / 2000, bs / 2000, y - ts / 1000, y)]
+        return r if ti else [r[0], r[2]]
+    alma = (-x, -x + tw, -y, y)
     r = [alma, (-x, x, -y, -y + tf), (-x, x, y - tf, y)]
     if p.forma == "TR":
         return r + [(x - tw, x, -y, y)]
@@ -557,10 +588,18 @@ def contorno_vivo(p: Perfil) -> list[tuple[float, float]]:
         return [(-a, -y), (a, -y), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf)]
     if p.forma in ("TR", "2U", "2Ue"):
         return [(-x, -y), (x, -y), (x, y), (-x, y)]
-    if p.forma in ("I", "2UC"):
-        a = tw / 2 if p.forma == "I" else p.folga / 2000 + tw
+    if p.forma == "2UC":
+        a = p.folga / 2000 + tw
         return [(-x, -y), (x, -y), (x, -y + tf), (a, -y + tf), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf),
                 (-a, y - tf), (-a, -y + tf), (-x, -y + tf)]
+    if p.forma == "I":
+        a, ((bs, ts), (bi, ti)) = tw / 2, mesas_do_i(p)
+        s, i, ts, ti = bs / 2000, bi / 2000, ts / 1000, ti / 1000
+        return [(-i, -y), (i, -y), (i, -y + ti), (a, -y + ti), (a, y - ts), (s, y - ts), (s, y), (-s, y), (-s, y - ts),
+                (-a, y - ts), (-a, -y + ti), (-i, -y + ti)]
+    if p.forma == "T":
+        a = tw / 2
+        return [(-a, -y), (a, -y), (a, y - tf), (x, y - tf), (x, y), (-x, y), (-x, y - tf), (-a, y - tf)]
     i = -x + tw
     if p.forma == "U":
         return [(-x, -y), (x, -y), (x, -y + tf), (i, -y + tf), (i, y - tf), (x, y - tf), (x, y), (-x, y)]
@@ -611,6 +650,8 @@ def raios(p: Perfil) -> tuple[float, float]:
     No U laminado, a regra do padrão americano: a menor alma da altura mais 0,10 pol. entre a alma e a mesa e 0,6 dessa alma na ponta."""
     if p.familia == W_HP:
         return raio_de_concordancia(p), 0.0
+    if p.familia == T_LAMINADO:
+        return p.raio / 1000, 0.0
     if p.forma.startswith("2"):
         return raios(componente(p))
     if p.familia == CANTONEIRA:
@@ -693,6 +734,8 @@ def distancia_k(p: Perfil) -> float:
     """(m) Da face de fora da mesa até onde a alma do I ou do U laminado volta a ser reta; nas outras formas, a espessura da mesa."""
     if p.forma == "2UC":
         p = componente(p)
+    if p.forma == "T":
+        return (p.tf + p.raio) / 1000
     if p.forma != "I" and p.familia != U_LAMINADO:
         return p.tf / 1000
     face = p.tw / 2000 if p.forma == "I" else (p.tw - p.b / 2) / 1000
@@ -717,6 +760,8 @@ def _real(p: Perfil) -> tuple[tuple, tuple, frozenset]:
         dentro, fora, dobras = (3,), (2, 4), ()
     elif p.forma == "I":
         dentro, fora, dobras = (3, 4, 9, 10), (), ()
+    elif p.forma == "T":
+        dentro, fora, dobras = (2, 7), (), ()
     else:
         dentro, dobras = {"U": ((3, 4), (0, 7)), "Ue": ((4, 5, 6, 7), (0, 1, 10, 11)), "TR": ((), (0, 1, 2, 3))}[p.forma]
         fora = dobras

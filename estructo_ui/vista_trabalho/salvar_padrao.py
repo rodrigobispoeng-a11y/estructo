@@ -1,4 +1,4 @@
-"""Nome e código de um padrão de ligação do usuário (MET.38c)."""
+"""Nome e código de um padrão de ligação ou de escada do usuário (MET.38c)."""
 from __future__ import annotations
 
 from copy import copy
@@ -19,7 +19,7 @@ class JanelaPadrao(QDialog):
         self.setWindowTitle("Salvar como padrão" if novo else "Mudar o padrão")
         self.setMinimumWidth(420)
         self.nome = QLineEdit(padrao.nome, placeholderText=f"Por exemplo: {modelo.nome}, padrão do escritório")
-        self.codigo = QLineEdit(padrao.codigo, maxLength=12, toolTip="Único na biblioteca. É por ele que se acha a ligação na procura.")
+        self.codigo = QLineEdit(padrao.codigo, maxLength=12, toolTip="Único na biblioteca. É por ele que se acha o padrão na procura.")
         self.trocar = QCheckBox(f"Trocar os valores do padrão {atual.codigo} em vez de criar outro" if atual is not None else "")
         self.trocar.setVisible(atual is not None)
         self.trocar.toggled.connect(self._ao_trocar)
@@ -36,7 +36,7 @@ class JanelaPadrao(QDialog):
         campos.addRow("Categoria", QLabel(modelo.categoria))
         coluna = QVBoxLayout(self)
         if novo:
-            coluna.addWidget(QLabel("Guarda os valores do painel. Os perfis se escolhem a cada uso, com os mesmos cliques.", wordWrap=True))
+            coluna.addWidget(QLabel(f"Guarda os valores do painel. {'Os pontos se marcam' if modelo.por_pontos else 'Os perfis se escolhem'} a cada uso, com os mesmos cliques.", wordWrap=True))
         coluna.addWidget(self.trocar)
         coluna.addLayout(campos)
         coluna.addWidget(self.aviso)

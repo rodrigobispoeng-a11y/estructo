@@ -15,12 +15,17 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from estructo.aplicacoes import catalogo_ligacoes as ct
-from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo.conjuntos_metalicos import MARINHEIRO
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.ligacoes_iguais import DO_LUGAR
 
 FORMATO, VERSAO_FORMATO = "estructo-padroes-de-ligacao", 1
 NOME_ARQUIVO = "padroes-de-ligacao.estructo-padroes.json"
+
+
+def _do_lugar(tipo: str) -> set[str]:
+    """O que é de cada lugar, e não do padrão: a posição na peça; nas escadas, por onde se dá a altura, onde a helicoidal começa e o lado de quem sobe a marinheiro."""
+    return {*DO_LUGAR, "subida", "inicio", *(("lado",) if tipo == MARINHEIRO else ())}
 
 
 class PadraoInvalido(ValueError):
@@ -44,28 +49,28 @@ class Padrao:
 
 def do_painel(modelo: ct.Modelo, valores: dict, nome: str, codigo: str) -> Padrao:
     """`modelo`: o de fábrica. A posição na peça é de cada lugar e não vai junto."""
-    return Padrao(nome.strip(), codigo.strip(), modelo.id, modelo.tipo, {c: v for c, v in lgm.conferir(modelo.tipo, valores).items() if c not in DO_LUGAR})
+    return Padrao(nome.strip(), codigo.strip(), modelo.id, modelo.tipo, {c: v for c, v in ct.fonte(modelo.tipo).conferir(modelo.tipo, valores).items() if c not in _do_lugar(modelo.tipo)})
 
 
 def como_modelo(p: Padrao) -> ct.Modelo | None:
     """O padrão como cartão da biblioteca; None quando esta versão do programa não tem mais a macro ou não aceita os valores."""
     base = ct.POR_ID.get(p.modelo)
-    if p.tipo not in lgm.TIPOS:
+    if not any(m.tipo == p.tipo for m in ct.MODELOS if m.tipo):
         return None
     if base is None or base.tipo != p.tipo:
         base = ct.mais_parecido(p.tipo, p.valores)
     try:
-        valores = lgm.conferir(p.tipo, p.valores)
-    except (lgm.LigacaoInvalida, TypeError):
+        valores = ct.fonte(p.tipo).conferir(p.tipo, p.valores)
+    except (ValueError, TypeError):
         return None
-    return ct.Modelo(p.na_biblioteca, p.codigo, base.categoria, p.nome, p.tipo, base.passos, {c: v for c, v in valores.items() if c not in DO_LUGAR}, base.mais,
+    return ct.Modelo(p.na_biblioteca, p.codigo, base.categoria, p.nome, p.tipo, base.passos, {c: v for c, v in valores.items() if c not in _do_lugar(p.tipo)}, base.mais,
                      palavras=f"meu padrão {base.palavras}")
 
 
 def proximo_codigo(padroes, categoria: str) -> str:
-    """«U» de usuário, o algarismo da categoria e a vez: U201, U202."""
+    """«U» de usuário, o número da categoria e a vez: U201, U202, U1001."""
     inicio = f"U{list(ct.CATEGORIAS).index(categoria) + 1}"
-    usados = [int(m[1]) for p in padroes if (m := re.fullmatch(inicio + r"(\d{2,})", p.codigo.upper()))]
+    usados = [int(m[1]) for p in padroes if (m := re.fullmatch(inicio + r"(\d{2}|[1-9]\d{2,})", p.codigo.upper()))]
     return f"{inicio}{max(usados, default=0) + 1:02d}"
 
 

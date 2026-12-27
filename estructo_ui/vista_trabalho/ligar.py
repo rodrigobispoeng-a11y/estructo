@@ -163,7 +163,11 @@ class ModoLigar:
                 texto = f"{quem}. Enter cria, ou clique na peça que chega."
             elif self.modelo is not None and self.modelo.mais:
                 texto = f"{quem}. {self.modelo.mais}. Enter cria."
-        self.rotulo_instrucao.setText(f"{titulo}: {texto}" if texto[:len(titulo)] != titulo else texto)
+        self.instruir(f"{titulo}: {texto}" if texto[:len(titulo)] != titulo else texto)
+
+    def instruir(self, texto: str) -> None:
+        """A linha de instrução em destaque; em âmbar, quando o último clique não serviu."""
+        self.rotulo_instrucao.setText(texto)
         em_ambar = bool(self.recusado)
         pintar(self.rotulo_instrucao, lambda: EM_DESTAQUE.format(texto=CORES.texto, fundo=CORES.ambar_fundo if em_ambar else CORES.hover_botao,
                                                                  borda=CORES.ambar if em_ambar else CORES.petroleo))

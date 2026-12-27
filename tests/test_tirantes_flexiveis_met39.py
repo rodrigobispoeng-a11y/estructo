@@ -70,9 +70,9 @@ def test_resistencia_da_barra_redonda_a_mao():
     v = _verificador(p, e)
     for x in (a, b):
         q = next(y for y in r.perfis if y.elemento_id == x.id)
-        t, = q.verificacoes                                       # nem compressão, nem flexão, nem esbeltez
+        t, = (y for y in q.verificacoes if y.item != "4.12")     # nem compressão, nem flexão, nem esbeltez; o resto é do travamento do pilar
         assert t.nome == "Tração" and t.resistente == pytest.approx(RD, abs=0.01) and t.resistente == pytest.approx(63.34, abs=0.01)
-        assert t.solicitante == pytest.approx(max(_normais(v, x).values()), abs=0.1) and q.ok
+        assert t.solicitante == pytest.approx(max(_normais(v, x).values()), abs=0.1) and t.ok
 
 
 def test_sem_o_tirante_a_estrutura_cai():
@@ -150,6 +150,48 @@ def test_corrente_flexivel_trava_com_apoio_dos_dois_lados(lados, trava):
     j = v._juncoes                                                                                                              # noqa: SLF001
     no = next(n for n, x in j.xyz.items() if math.dist(x, (3.0, 2.5, 7.0)) < 1e-6)
     assert j.corrente_segura(no, j.direcao(next(b for q in v.pecas if q.elemento is t for b in q.barras))) is trava
+
+
+@pytest.mark.parametrize("flexivel", [True, False])
+def test_forca_de_travamento_na_linha_de_correntes_flexiveis(flexivel):
+    """Duas terças entre duas vigas, ligadas por três correntes. As de barra redonda só puxam: num sentido, a da ponta leva as duas terças, a do meio
+    leva uma, e a da frente nada. As que também empurram dividem, e a da ponta leva menos."""
+    p, e = _galpao()
+    for x in (0.0, 6.0):
+        _barra(e, (x, 0.0, 7.0), (x, 6.0, 7.0), perfil="W 310 × 38,7")
+    for y in (0.0, 6.0):
+        _barra(e, (0.0, y, 7.0), (6.0, y, 7.0), perfil="W 310 × 38,7")
+    for y in (2.0, 4.0):
+        _barra(e, (0.0, y, 7.0), (6.0, y, 7.0), perfil="Ue 200 × 75 × 25 × 2,65", funcao="Terça", articulada_inicio=True, articulada_fim=True,
+               carga_permanente=1.0)
+    rotulada = {"articulada_inicio": True, "articulada_fim": True, "funcao": "Corrente"}
+    correntes = [_barra(e, (3.0, y, 7.0), (3.0, y + 2.0, 7.0), **({"perfil": REDONDA, **TIRANTE, "funcao": "Corrente"} if flexivel else
+                                                                 {"perfil": 'L 2.1/2" × 1/4"', **rotulada})) for y in (0.0, 2.0, 4.0)]
+    v = _verificador(p, e)
+    x = v._travamento                                                                                                          # noqa: SLF001
+    linha, = {id(q): q for qs in x._linhas.values() for q in qs if q.correntes}.values()                                        # noqa: SLF001
+    f1, f2 = (n.forca for n in linha.nos.values())
+    ks = [next(k for k, q in enumerate(v.pecas) if q.elemento is c) for c in correntes]
+    puxa = [x.exigido[k].forca.get(1, (0.0,))[0] for k in ks]
+    assert min(f1.max(), f2.max()) > 0.1
+    if flexivel:
+        assert puxa == pytest.approx([(f1 + f2).max(), max(f1.max(), f2.max()), (f1 + f2).max()], rel=1e-6)
+        assert all(-1 not in x.exigido[k].forca for k in ks)
+        redonda = next(q for q in v.resultado().perfis if q.elemento_id == correntes[0].id)
+        assert next(y for y in redonda.verificacoes if y.nome == "Força de travamento").resistente == pytest.approx(RD, abs=0.01)          # com a rosca
+    else:
+        assert puxa[0] == pytest.approx((f1 + f2).max() / 2, rel=1e-2) and -1 in x.exigido[ks[0]].forca
+
+
+def test_tirante_sozinho_nao_trava_empurrando():
+    """Dois tirantes contrários no pilar: em cada sentido trabalha um só, com toda a força, e nenhum recebe compressão do travamento."""
+    p, e = _galpao()
+    ts = [_barra(e, (6.0, 0.0, 2.0), (6.0 + x, 0.0, 0.0), perfil=REDONDA, **TIRANTE) for x in (6.0, -6.0)]
+    v = _verificador(p, e)
+    x = v._travamento                                                                                                          # noqa: SLF001
+    exigidos = [x.exigido[k].forca for k, q in enumerate(v.pecas) if q.elemento in ts and k in x.exigido]
+    assert len(exigidos) == 2 and all(set(f) == {1} for f in exigidos)
+    assert exigidos[0][1][0] == pytest.approx(exigidos[1][1][0], rel=1e-6)
 
 
 # --- modelo ---------------------------------------------------------------------------------------------------------

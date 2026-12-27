@@ -32,7 +32,7 @@ def test_os_codigos_sao_unicos_e_nao_mudam():
     assert {m.codigo: m.id for m in ct.MODELOS if m.codigo in CODIGOS} == CODIGOS
     assert len({m.codigo for m in ct.MODELOS}) == len(ct.MODELOS)
     for m in ct.MODELOS:
-        assert len(m.codigo) == 3 and int(m.codigo[0]) == list(ct.CATEGORIAS).index(m.categoria) + 1
+        assert m.codigo[-2:].isdigit() and int(m.codigo[:-2]) == list(ct.CATEGORIAS).index(m.categoria) + 1
 
 
 def test_procura_pelo_codigo():

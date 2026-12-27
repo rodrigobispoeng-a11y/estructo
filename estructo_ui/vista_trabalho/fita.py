@@ -24,22 +24,23 @@ _SELECIONAR = {"Escolher": ("*selecionar",)}                    # em todas as ab
 ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     ESTRUTURA: {
         **_SELECIONAR,
-        "Lançar": ("*barra", "tirante", "no", "mover_no", "plano2", "plano3"),
-        "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA),
-        "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO),
+        "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos", "plano2", "plano3"),
+        "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA, cj.COBRIR),
+        "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO, cj.ABERTURA, cj.REVESTIR),
+        "Pisos e escadas": (cj.AREA, cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
     },
     PECAS: {
         **_SELECIONAR,
         "Chapas e parafusos": ("*chapa", "chapa_contorno", "parafusos"),
         "Soldas": ("soldar", "separar"),
         "Perfil": ("posicao", "curvar"),
-        "Ajuste": ("*aj_estender", "Encontro de tubos", "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
+        "Ajuste": ("*aj_estender", lgm.ENCONTRO, "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
         "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_oblongo", "ch_contorno"),                       # AS.7
     },
     LIGACOES: {
         **_SELECIONAR,
         "Ligar": ("*ligar_pecas", "*categorias"),
-        "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE),
+        "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE, lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA),
         "Ponta da viga": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.SIMPLES, lgm.CANTONEIRAS),
         "Pórtico e emendas": (lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
         "Nós e reforços": (lgm.NO, lgm.ENRIJECEDORES),

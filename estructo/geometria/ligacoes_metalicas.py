@@ -209,6 +209,7 @@ class _Obra:
         if not x.pecas or any(i not in self.todas for i in x.pecas):
             raise LigacaoInvalida("uma das peças desta ligação não existe mais")
         self.arcos: dict[str, object] = {}                       # AS.4f: os dos perfis curvos
+        self.trechos: dict[str, list] = {}                       # MET.34d: os trechos retos do arco inteiro
         self.de: dict[str, list] = _inteiras(edificio, x.pecas)
         for k, i in enumerate(x.pecas):
             if not self.de[i]:
@@ -230,13 +231,15 @@ class _Obra:
         """AS.4f: o perfil curvo entra na ligação pelas pontas, cada uma um pedaço reto na tangente do arco (D-3506)."""
         from estructo.modelo.barras_metalicas import arco_montado
         tipo = self.x.tipo
-        if not (tipo in lm.DE_PONTA and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo == lm.BASE):
+        no_encontro = tipo == lm.ENCONTRO and self.x.parametros.get("forma") != lm.MEIA_ESQUADRIA                   # MET.34d
+        if not (tipo in lm.DE_PONTA and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo == lm.BASE or no_encontro):
             raise LigacaoInvalida(f"{self.nome(i)} é um perfil curvo: " + (
                 "a emenda dele é a de chapa de topo, com a barra dividida antes" if tipo in lm.DE_EMENDA else
                 "ele ainda não recebe a ponta de outra peça" if tipo in lm.DE_PONTA else
-                "o recorte no encontro com outro perfil ainda não existe nele" if tipo == lm.ENCONTRO else
+                "a meia esquadria é só de peças retas; corte uma na face da outra" if tipo == lm.ENCONTRO else
                 "a chapa de nó e os enrijecedores nele ainda não existem") + " (D-3506)")
         self.arcos[i] = arco = arco_montado(self.todas[i][1])
+        self.trechos[i] = self.de[i]
         self.de[i] = [self.na_tangente(i, a, fora) for a, fora in ((arco.a0, -1.0), (arco.a1, 1.0))]
 
     def na_tangente(self, i: str, a: float, fora: float):
@@ -246,6 +249,16 @@ class _Obra:
         L = min(2.0, arco.comprimento, arco.raio / 2)
         return replace(q, origem=np.array(arco.ponto(a)), R=np.column_stack(eixos_no_arco(b, arco, a)), s0=0.0 if fora < 0 else -L,
                        s1=0.0 if fora > 0 else L, n0=None, n1=None)
+
+    def ao_lado(self, i: str, ponto):
+        """MET.34d: o pedaço reto que toca o arco no lugar dele mais perto de `ponto`, para os dois lados; None além das pontas dele."""
+        arco = self.arcos[i]
+        d = np.asarray(ponto, float) - np.array(arco.centro)
+        a = math.atan2(float(d @ np.array(arco.x)), float(d @ np.array(arco.n)))
+        if not arco.a0 - 0.05 / arco.raio <= a <= arco.a1 + 0.05 / arco.raio:
+            return None
+        q = self.na_tangente(i, a, -1.0)
+        return replace(q, s0=-q.s1)
 
     def pontas(self, i: str) -> list[tuple]:
         """[(prisma, ponta, direção para fora)] da peça; do pedaço de um arco, só a ponta de verdade."""
@@ -2338,7 +2351,8 @@ def _perto(a, b) -> bool:
     def caixa(t, o):
         ps_ = [(o.x, o.y)] if t == ps.PILAR else o.pontos if t == ps.VIGA else [o.inicio[:2], o.fim[:2]]
         xs, ys = zip(*(p[:2] for p in ps_))
-        return min(xs), min(ys), max(xs), max(ys)
+        sai = getattr(o, "flecha", 0.0) or 0.0                   # MET.34d: o perfil curvo sai da reta entre as pontas
+        return min(xs) - sai, min(ys) - sai, max(xs) + sai, max(ys) + sai
     p, q = caixa(*a), caixa(*b)
     return all(p[k] - 1.0 <= q[k + 2] and q[k] - 1.0 <= p[k + 2] for k in (0, 1))
 

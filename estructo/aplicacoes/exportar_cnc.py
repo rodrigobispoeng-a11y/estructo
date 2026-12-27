@@ -105,7 +105,7 @@ def _perfis_da(m: fb.Marca) -> list[tuple]:
         return [(m.marca, x.perfil, x.aco, x.comprimento, (faces, furos, vazios, 0.0, x.rasgos), 0.0)]
     saida = []
     for k, (parte, p) in enumerate(x.geometria.perfis, 1):
-        nome = parte.marca or (m.marca if k == 1 else f"{m.marca}-P{k}")
+        nome = gt.marca_do_perfil(m.marca, k, parte)
         corpo, raio = (parte.faces, [(f[:3], f[3:6], *f[6:]) for f in parte.furos], parte.vazios), 0.0
         if id(parte) in x.geometria.curvas:
             curva, *eixos = x.geometria.curvas[id(parte)]
@@ -142,13 +142,14 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
             chapas.append(c)
             partes.setdefault(id(c), []).append(parte)
         conjunto, barras = _do_conjunto(m, numero), _perfis_da(m)
+        gabaritos = {nome: feitos for nome, _p, feitos in gt.da_marca(m)}
         # sem perfil, a peça principal é a chapa mais pesada
         maior = None if barras else max(chapas, key=lambda c: c.peso, default=None)
         for c, n in Counter(chapas).items():
             donos.setdefault(c, []).append(replace(conjunto, n=n, principal=c is maior or c == maior))
         for k, (marca, nome, aco, comprimento, corpo, raio) in enumerate(barras):
             nova = Linha(marca, False, f"{nome}, {_mm(comprimento)} mm", aco, m.quantidade, conjuntos=[m.marca], lugares=[replace(conjunto, principal=not k)],
-                         gabaritos=gt.do_conjunto(m.peca) if isinstance(m.peca, fb.Conjunto) else [])
+                         gabaritos=gabaritos.get(marca, []))
             if m.peca.eixo_a_eixo:
                 nova.avisos.append(EIXO_A_EIXO)
             elif not faltam.isdisjoint(m.elementos):

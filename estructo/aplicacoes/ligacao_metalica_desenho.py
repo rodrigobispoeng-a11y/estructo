@@ -2148,7 +2148,7 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
             w = _encontro(g, outro)[2]
             vs = [x for _, a, b in _mesas_no_encontro(g, w, outro) for x in (a, b)]
             return 0.5 + 100 / ESCALA * (max(vs) - min(vs)) / 2
-        meia, meia_b = inclinado(False), inclinado(True) if any(e.barra.endswith(lt.OUTRO) for e in g.extremos) else 0.9
+        meia, meia_b = inclinado(False), inclinado(True) if _do_outro_lado(g) else 0.9
     if torta := _torta(g):
         dela = next(e for e in g.extremos if not e.preso)
         meia = meia_b = 0.35 + 100 / ESCALA * float(np.ptp([c @ dela.eixos[2] for p in g.pecas if p.barra == dela.barra for pol in p.poligonos for c in pol])) / 2

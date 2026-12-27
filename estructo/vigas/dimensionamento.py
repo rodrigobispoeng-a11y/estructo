@@ -1022,7 +1022,9 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
 
     `ponto_l12` (VI.11c2o, D-2423): o lado fica com o maior negativo entre o eixo efetivo e o ponto a L/12 dele (o 2º
     dos 13 pontos da VGESFS, L entre os eixos efetivos do vão), como o RELGER do TQS no «Diagrama M[-] não usual»
-    (geometria especial, Piso 1, V1 vão 2 no P2: ponto 0 −13,2 kN·m, ponto 1 −30,8; M[-] = 3,1 tf·m, As 2,34 cm²)."""
+    (geometria especial, Piso 1, V1 vão 2 no P2: ponto 0 −13,2 kN·m, ponto 1 −30,8; M[-] = 3,1 tf·m, As 2,34 cm²).
+    O balanço segue a mesma leitura (D-4288): o pilar largo que pega a viga antes da face deixa o maior negativo fora do
+    eixo efetivo (OBRA-6, Cobertura, V208 no P3: ponto 0 −7,4 tf·m, ponto 1 −24,1; o RELGER arma com M[-] = 24,10)."""
     lados: dict[str, list[tuple[str, float, float]]] = {}
     xs, ms = list(env.x), list(env.m_min)
     if len(xs) < 2:
@@ -1046,7 +1048,7 @@ def negativos_por_lado(entrada: VigaEntrada, env: Envoltoria,
             # VI.11v (D-2316): eixo efetivo no centro do apoio (t/2 ≤ 0,3·h), onde o pórtico tem o salto do momento do
             # pilar: cada lado lê o seu limite (TQS, obra-padrão Piso 2, V5 no P7: −3,655 × −5,384 tf·m)
             md = _interp_x(xs, ms, sp, "dir" if nome_lado == "dir." else "esq")
-            if ponto_l12 and fim - ini > TOL and not v.balanco:
+            if ponto_l12 and fim - ini > TOL:                             # D-4288: no balanço também
                 s12 = ini + (fim - ini) / 12.0 if nome_lado == "dir." else fim - (fim - ini) / 12.0
                 md12 = _interp_x(xs, ms, s12)
                 if md12 < md:

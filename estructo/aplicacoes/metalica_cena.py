@@ -155,6 +155,8 @@ class Cena:
     grouts: list = field(default_factory=list)
     prefixo: str = ""
     chapas_de_no: set = field(default_factory=set)       # as marcas das chapas típicas dos contraventamentos (MET.22b)
+    do_piso: set = field(default_factory=set)            # AS.6: os ids das peças dos pisos metálicos, que não são nó de contraventamento
+    requadros: set = field(default_factory=set)          # AS.6c: os das barras do requadro das aberturas do piso
     nomes: dict = field(default_factory=dict)            # {id do primeiro parafuso do nó: "DET. 01"}, de `metalica_nos`
 
     @property
@@ -547,7 +549,10 @@ def _cantoneiras_soltas(cena: Cena, edificio, f: fb.Fabricacao) -> None:
 
 # --- a cena e os nós ----------------------------------------------------------------------------------------------------
 def montar(edificio, f: fb.Fabricacao | None = None, r: fb.Regras | None = None) -> Cena:
-    cena, cobre = Cena(), set()
+    from estructo.modelo.barras_metalicas import REQUADRO
+    from estructo.modelo.conjuntos_metalicos import PISO
+    cena, cobre = Cena(do_piso={i for c in edificio.conjuntos_metalicos if c.tipo == PISO for i in c.criadas.values()},
+                       requadros={b.id for b in edificio.barras_metalicas if b.funcao == REQUADRO}), set()
     for d in edificio.detalhamentos_metalicos:
         _fora, sai, dos_nos = px.validas(edificio, d)
         cobre |= _das_detalhadas(cena, d, sai | set(f.trocados) if f is not None else sai, dos_nos)
@@ -683,6 +688,7 @@ class No:
     ponto: np.ndarray                         # no eixo do apoio, no nível dos parafusos
     na_alma: list = field(default_factory=list)              # MET.28d: os que prendem na viga a cantoneira solta deste nó
     de_outros: frozenset = frozenset()        # as marcas das chapas de nó dos contraventamentos, que têm o detalhe delas
+    requadro: bool = False                    # AS.6c: as barras que chegam são do requadro de um piso, e não contraventamentos
 
     @property
     def do_apoio(self) -> list[vs.Corpo]:
@@ -753,9 +759,9 @@ def _nos_de_barra(cena: Cena) -> list[No]:
         # quem recebe é a peça que tem a chapa
         apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if any(c.tipo == pd.CHAPA and float(np.linalg.norm(np.cross(q - b.p, b.d))) < NO_FURO for c, q, *_r in p.furados)), None)
         for v in barras:
-            if apoio is not None and apoio.elemento == fb.BARRA and abs(float(b.d @ apoio.R[:, 0])) > 0.3:
+            if apoio is not None and apoio.elemento == fb.BARRA and abs(float(b.d @ apoio.R[:, 0])) > 0.3 and apoio.elemento_id not in cena.requadros:
                 continue                                     # a chapa de topo da viga lançada como barra, não uma chapa de nó (MET.25s)
-            if apoio is not None and v is not apoio:
+            if apoio is not None and v is not apoio and apoio.elemento_id not in cena.do_piso:
                 soltos[id(apoio)].append((b, apoio, v))
     saida = []
     for itens in soltos.values():
@@ -771,8 +777,9 @@ def _nos_de_barra(cena: Cena) -> list[No]:
             perto = next((j for j in juntos if np.linalg.norm(j[0][0] - x[0]) < ate and abs(float(j[0][2][0].d @ x[2][0].d)) > 0.99), None)
             juntos.append([x]) if perto is None else perto.append(x)
         for j in juntos:
-            tipo = CRUZAMENTO if apoio.elemento == fb.BARRA or len(j) > 1 and apoio.corpos and all(c.tipo == pd.CHAPA for c in apoio.corpos) else DE_BARRA
-            saida.append(No(tipo, apoio, [x[1] for x in j], list({id(b): b for x in j for b in x[2]}.values()), np.mean([x[0] for x in j], 0)))
+            requadro = all(x[1].elemento_id in cena.requadros for x in j)
+            tipo = DE_BARRA if requadro else CRUZAMENTO if apoio.elemento == fb.BARRA or len(j) > 1 and apoio.corpos and all(c.tipo == pd.CHAPA for c in apoio.corpos) else DE_BARRA
+            saida.append(No(tipo, apoio, [x[1] for x in j], list({id(b): b for x in j for b in x[2]}.values()), np.mean([x[0] for x in j], 0), requadro=requadro))
     return saida
 
 

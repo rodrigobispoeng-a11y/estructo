@@ -33,6 +33,7 @@ from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.comandos import ATALHOS_PADRAO
+from estructo_ui.observadores_vtk import soltar_na_destruicao
 from estructo_ui.tema import CORES
 from estructo_ui.vista3d.nomes_em_bloco import NomesEmBloco
 from estructo_ui.vista3d.planos_de_corte import (COR_BORDA_PLANO, COR_PLANO, OPACIDADE_PLANO, TITULO_PLANOS,
@@ -1082,6 +1083,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         estilo.AddObserver("LeftButtonReleaseEvent", esquerdo_solta)
         interator.SetInteractorStyle(estilo)
         self.estilo = estilo
+        soltar_na_destruicao(interator, estilo)
 
     def _zoom_no_cursor(self, x: int, y: int, fator: float) -> None:
         ren = self.renderer.ren
@@ -2921,5 +2923,6 @@ class Vista3D(PlanosDeCorte, QWidget):
             self.interator.setUpdatesEnabled(False)
             self.interator.hide()
             self.interator.Finalize()
+            self.estilo.RemoveAllObservers()       # as funções dos gestos guardam a vista (`observadores_vtk`)
         else:
             self.janela.Finalize()

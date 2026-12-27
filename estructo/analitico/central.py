@@ -47,6 +47,7 @@ MECANISMO = "MECANISMO"
 CARGA_FORA = frozenset({          # parte da carga lançada não entra na análise
     "K4-SEM-BARRA", "K4-PONTUAL-SEM-APOIO", "K4-PONTUAL-PILAR-SEM-BARRA", "K4-COBERTURA-SEM-APOIO",
     "K4-RESERVATORIO-SEM-APOIO", "K4-NASCENDO-SEM-VIGA", "K4-NASCENDO-SEM-LAJE", "K4-NASCENDO-CASO",
+    "K4-BARRA-SEM-PORTICO", "K4-BARRA-SEM-VIGA", "K4-BARRA-CASO",
     "K9-ESCADA-SEM-APOIO", "EMP-SEM-PILAR", "K2-CARGA-SEM-PECA", "K2-PLANO-SEM-PECA", "K2-CARGA-FORA",
 })
 LANCAMENTO_FORA = frozenset({     # apoio, articulação, mola ou junta do lançamento que o modelo não tem

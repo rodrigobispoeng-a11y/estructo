@@ -6,6 +6,7 @@ distância. A carga que varia ao longo da barra entra em `DEGRAUS` trechos unifo
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 
 from estructo.analitico import barras_soltas
 from estructo.analitico import contrato as ct
@@ -28,7 +29,8 @@ def no_portico(edificio, snap, geo, diag: list) -> tuple[list[ct.CargaBarra], li
     """`geo`: `cargas._Geometria` do snapshot."""
     if not tem(edificio):
         return [], []
-    pecas, caminhos = c3.objetos(edificio), c3.caminhos(edificio)
+    pecas = c3.objetos(edificio)
+    caminhos = [_no_arco(c, snap, geo) if getattr(pecas[c.id], "flecha", 0.0) else c for c in c3.caminhos(edificio)]
     a = _Aplicar(snap, geo, caminhos)
 
     def erro(codigo: str, texto: str, ident: str, gravidade: str = "erro") -> None:
@@ -78,6 +80,14 @@ def no_portico(edificio, snap, geo, diag: list) -> tuple[list[ct.CargaBarra], li
     for ident in sorted(a.sem_barra):
         erro("K2-CARGA-SEM-PECA", f"{pecas[ident].nome}: a peça não está no pórtico e a carga lançada nela não entrou no cálculo", ident)
     return a.cargas, a.concentradas
+
+
+def _no_arco(caminho, snap, geo):
+    """O caminho do perfil curvo (AS.4c) pelos trechos retos em que o pórtico partiu o arco, para cada carga cair na barra certa."""
+    dele = sorted((b for b in snap.barras if b.tipo == "portico" and b.origem and (b.origem[0].elemento_id, b.origem[0].motivo) == (caminho.id, barras_soltas.MOTIVO)),
+                  key=lambda b: b.origem[0].intervalo)
+    trechos = [c3.Trecho(*geo.trecho(b.id)[:2], *b.origem[0].intervalo, caminho.trechos[0].perfil) for b in dele]
+    return replace(caminho, trechos=tuple(trechos)) if trechos else caminho
 
 
 def fora_do_eixo(snap) -> set[str]:

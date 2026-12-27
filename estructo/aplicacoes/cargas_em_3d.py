@@ -6,7 +6,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass
 
-from estructo.analitico import aco
+from estructo.analitico import aco, barras_soltas
 from estructo.analitico import cargas_em_planos as cp
 from estructo.modelo import cargas_3d as c3
 from estructo.modelo import casos_carga as cc
@@ -71,6 +71,8 @@ def peso_dos_perfis(peca, caminho) -> list[tuple[int, c3.CargaNaBarra]]:
     A viga marcada «sem peso próprio» e a peça de concreto não têm. O pilar muda de perfil de um lance para o outro."""
     if getattr(peca, "sem_peso_proprio", False):
         return []
+    if getattr(peca, "transpasses", ()):                                 # MET.9g: a média, com os dois perfis em cada transpasse
+        return [(0, c3.CargaNaBarra(valor=barras_soltas.cargas(peca)["PP"] / caminho.comprimento, natureza=cc.NATUREZAS_CARGA[0], caso=PP))]
     return [(i, c3.CargaNaBarra(valor=aco.peso_por_metro(t.perfil), natureza=cc.NATUREZAS_CARGA[0], caso=PP))
             for i, t in enumerate(caminho.trechos) if t.perfil]
 

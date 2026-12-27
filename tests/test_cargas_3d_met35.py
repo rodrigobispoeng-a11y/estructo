@@ -366,13 +366,14 @@ def test_arquivo_e_assinaturas(tmp_path):
 
 def test_cantoneira_com_carga_no_vao_fica_sem_verificacao():
     """D-3591: a carga transversal lançada na cantoneira recusa a verificação; a que segue o eixo dela, não."""
+    from estructo.aco import verificacao_edificio as ve
     from tests.test_verificacao_metalica_met21 import _de, _verificar
     recusas = []
     for direcao in (c3.NO_EIXO, c3.VERTICAL):
         p, e, b = _viga([dict(valor=0.1, direcao=direcao)], fim=(2.0, 0.0, 3.0))
         b.perfil = 'L 2.1/2" × 3/8"'
         q, = _de(_verificar(p, e), b)
-        recusas.append("carga no vão" in repr(q))
+        recusas.append(q.motivo == ve.SEM_FLEXAO_DE_L)
     assert recusas == [False, True]
 
 

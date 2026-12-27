@@ -174,7 +174,7 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_comprimento_maximo", "pre_moldados_peso_maximo",
                                                "pre_moldados_escala_forma",
                                                "pre_moldados_escala_secao", "pre_moldados_alca_viga", "pre_moldados_alca_viga_iguala",
-                                               "pre_moldados_alca_pilar", "pre_moldados_furo_pilar",
+                                               "pre_moldados_alca_pilar", "pre_moldados_angulo_do_cabo", "pre_moldados_furo_pilar",
                                                "pre_moldados_furo_pilar_min", "pre_moldados_furo_pilar_max",
                                                "pre_moldados_dinamico", "pre_moldados_gama_f",
                                                "pre_moldados_gama_f_montagem", "pre_moldados_escala_armadura", "pre_moldados_escala_armadura_secao",

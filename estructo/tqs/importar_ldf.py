@@ -29,6 +29,7 @@ from estructo.analitico import rampas
 from estructo.modelo import CasoCarga, Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, TRANSICAO_VIGA, CargaAplicada, CargaLinearLaje,
                                        CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga)
 from estructo.modelo.formas_nervura import FormaNervura
@@ -134,6 +135,16 @@ def _secao_em_poligono(planta: PlantaLDF, p: PilarLDF, ponto) -> LancePilar:
                       faixas_torcao=_faixas(p))
 
 
+def _em_u(p: PilarLDF) -> bool:
+    return bool(p.perfil) and pf.perfil(p.perfil).forma == "U"
+
+
+def _giro(a: float, b: float, volta: float) -> float:
+    """Menor giro (graus) entre dois ângulos de uma seção que se repete a cada `volta`."""
+    g = (a - b) % volta
+    return min(g, volta - g)
+
+
 def _diferem(a: LancePilar, b: LancePilar) -> bool:
     return abs(a.b - b.b) > TOL or abs(a.h - b.h) > TOL
 
@@ -195,7 +206,10 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             misto, retangular, forma = True, False, "Poligonal"
             avisos.append(f"{nome}: seção girada em {', '.join(girados)} em relação ao primeiro lance; importado como "
                           "pilar poligonal, cada lance com o contorno do TQS (D-2401)")
-        pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p1.angulo) if retangular else 0.0,
+        # D-3361: o U não se repete a 180° como o retângulo e o I; o lado da alma dele manda no ângulo do pilar
+        em_u = [p.angulo for _, p in map(fonte, faixa) if _em_u(p)]
+        angulo = next((a for a in em_u if _giro(a, p1.angulo, 180.0) <= 1e-3), p1.angulo)
+        pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(angulo) if retangular else 0.0,
                     forma=forma, insercao="Centro",
                     # D-276: o bloco do TQS não vem na importação; o pilar fica "Vinculado no solo" (sem C-05) e a
                     # HFUN fica na altura_fundacao, para quando a fundação for lançada
@@ -280,7 +294,8 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             # dois); antes ficava o ângulo do primeiro com b e h do lance, e a parede de cima girava 90° no Estructo
             giro = (p_lance.angulo - p1.angulo) % 180.0 if retangular and p_lance.forma == "R" else 0.0
             troca = abs(giro - 90.0) <= 1e-6 and not p_lance.perfil      # MET.21d: o perfil não troca b por h
-            if not misto and not troca and (p_lance.forma != p1.forma or (retangular and min(giro, 180.0 - giro) > 1e-6)):
+            if not misto and not troca and (p_lance.forma != p1.forma or (retangular and min(giro, 180.0 - giro) > 1e-6) or
+                                                 retangular and _em_u(p_lance) and _giro(p_lance.angulo, angulo, 360.0) > 1e-3):
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
             if p1.forma in ("R", "C") and not inclinado and not misto:
@@ -635,7 +650,7 @@ def _vigas(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
 def _escada(laje, planta: PlantaLDF):
     """K.9b2 (D-115): o lance pelo contorno de quatro vértices com DFS (desnível de cada canto, cm no LDF): o pé é o lado
     dos dois cantos mais baixos (maior DFS) e o topo o dos dois mais altos; a linha de subida vai do meio de um ao meio
-    do outro, a largura é o lado do pé. Espelho e piso pelos números do `LANCE` (`LajeLDF.degraus`); espessura da laje.
+    do outro (`_retificado`), a largura é a média dos dois lados: a área que o TQS pesa é a do contorno (D-3872). Espelho e piso pelos números do `LANCE` (`LajeLDF.degraus`); espessura da laje.
     O `INC` não é lido. Devolve a `Escada` ou o motivo de não importar."""
     from estructo.modelo.elementos import Escada
     vs = laje.vertices
@@ -665,16 +680,38 @@ def _escada(laje, planta: PlantaLDF):
         return "o pé não é um lado do contorno"
     pe = [planta.nos[vs[k].no] for k in baixo]
     topo = [planta.nos[v.no] for k, v in enumerate(vs) if k not in baixo]
-    meio = (lambda a, b: ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
     piso, espelho, n = laje.degraus
     desnivel = abs(dfs[1] - dfs[0])
     if n and desnivel > 0:
         # T.1b (D-523): o espelho do LANCE é o nominal; o TQS recalcula o real pelo desnível entre o pé e o topo
         # (docs.tqs.com.br id 3801: a calculadora deduz o outro valor a partir do fixo); 19 espelhos em 3,40 m = 17,9 cm
         espelho = desnivel / n
+    a, b = _retificado(pe, topo)
     # T.1: o nome da escada na fôrma do TQS é o título da laje do lance (`L8001 'E1' GRE LANCE ...`)
-    return Escada(laje.titulo or laje.nome, pontos=[meio(*pe), meio(*topo)], largura=math.dist(*pe), espessura=laje.espessura,
+    return Escada(laje.titulo or laje.nome, pontos=[a, b], largura=(math.dist(*pe) + math.dist(*topo)) / 2, espessura=laje.espessura,
                   espelho=espelho, piso=piso, desnivel_inicio=dfs[1], desnivel_fim=dfs[0])
+
+
+def _retificado(pe, topo):
+    """Os dois pontos da linha de subida. D-3872: o TQS leva o canto do lance ao nó do pilar, e o contorno fecha em trapézio; com o pé e o topo
+    paralelos e o eixo a menos de 5 % da largura fora da perpendicular a eles, a linha vai na perpendicular, pelo meio do trapézio."""
+    a, b = (((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in (pe, topo))
+    n = [((q[0] - p[0]) / math.dist(p, q), (q[1] - p[1]) / math.dist(p, q)) for p, q in (pe, topo)]
+    fora = (b[0] - a[0]) * n[0][0] + (b[1] - a[1]) * n[0][1]
+    if abs(n[0][0] * n[1][1] - n[0][1] * n[1][0]) > 1e-3 or not 1e-6 < abs(fora) <= 0.05 * math.dist(*pe):
+        return a, b
+    return tuple((q[0] + sinal * fora / 2 * n[0][0], q[1] + sinal * fora / 2 * n[0][1]) for q, sinal in ((a, 1.0), (b, -1.0)))
+
+
+def _parcela_dos_degraus(escada, parcelas):
+    """D-3872: o TQS só pesa a laje do lance, e o usuário lança os degraus numa parcela à parte (γ · e / 2 na projeção, ou com o cos α, na
+    inclinação, com γ de 24 a 25 kN/m³ e arredondada a 0,01 tf/m²). Com uma parcela só não se sabe se é revestimento: ela fica."""
+    if len(parcelas) < 2:
+        return None
+    from estructo.modelo import escadas as esc
+    inclinada, projecao = esc.degraus_na_area_inclinada(escada), escada.espelho / 2
+    folga = 0.05                                       # kN/m²: metade de 0,01 tf/m²
+    return next((c for c in reversed(parcelas) if 24.0 * inclinada - folga <= c.valor <= 25.0 * projecao + folga), None)
 
 
 def _pontas_das_sequencias(vs):
@@ -788,7 +825,14 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
                 avisos.append(f"{pt.nome} {escada.nome}: espelho {escada.espelho * 100:.2f} cm pelo desnível "
                               f"(nominal do lance {laje.degraus[1] * 100:.2f} cm), como o TQS")
             for caso, natureza, ident in _naturezas(pt):
-                for c in _cargas(planta, laje.nome, caso, "ADI"):
+                parcelas = _cargas(planta, laje.nome, caso, "ADI")
+                degraus = _parcela_dos_degraus(escada, parcelas) if natureza == "Permanente" else None
+                if degraus is not None:
+                    avisos.append(f"{pt.nome} {escada.nome}: a carga permanente de {format(degraus.valor, '.2f').replace('.', ',')} kN/m² é o peso dos degraus, que o TQS não "
+                                  "soma; não importada, porque o Estructo já o conta pela geometria (D-3872)")
+                for c in parcelas:
+                    if c is degraus:
+                        continue
                     escada.cargas.append(CargaAplicada(natureza, c.valor, f"LDF caso {caso}", caso=ident))
             pav.escadas.append(escada)
             continue
@@ -804,7 +848,7 @@ def _lajes(pav: Pavimento, pt: PlantaTQS, avisos: list[str]) -> None:
         trelicada = laje.nervura is not None and laje.nervura.trelicada is not None
         nova = Laje(laje.nome, tipo="Treliçada" if trelicada else ("Nervurada" if laje.nervura else "Maciça"),
                     contorno=planta.contorno_laje(laje), espessura=laje.espessura, rebaixo=laje.dfs,
-                    nivel_auxiliar=nivel)
+                    nivel_auxiliar=nivel, patamar=laje.patamar)
         nova.bordas_articuladas = [[a, b] for v, a, b in zip(laje.vertices, nova.contorno, nova.contorno[1:] + nova.contorno[:1])
                                    if v.articulado and a != b]                     # D-3170
         if rampa and inclinada is not None:

@@ -29,6 +29,12 @@ class Limite:
         return tuple(x.item for x in self.todos or (self,) if forca > x.rd)
 
 
+def _pela_mesa_mais_fraca(limite, s: SecaoAco, *dados) -> Limite | None:
+    """No I de mesas diferentes a força pode chegar a qualquer das duas: vale a de menor resistência."""
+    todos = [limite(q, *dados) for q in ([replace(s, b=b, tf=t) for b, t in s.mesas] or [s])]
+    return min((x for x in todos if x is not None), key=lambda x: x.rd, default=None)
+
+
 def _menor(todos: list[Limite]) -> Limite:
     return replace(min(todos, key=lambda x: x.rd), todos=tuple(todos))
 
@@ -72,12 +78,13 @@ def instabilidade_da_alma(s: SecaoAco, aco: Aco, ponta: float) -> Limite:
 
 def na_tracao(s: SecaoAco, aco: Aco, ln: float, ponta: float) -> Limite:
     """O menor dos estados-limite da força que puxa a mesa."""
-    return _menor([flexao_da_mesa(s, aco, ponta), escoamento_da_alma(s, aco, ln, ponta)])
+    return _menor([_pela_mesa_mais_fraca(flexao_da_mesa, s, aco, ponta), _pela_mesa_mais_fraca(escoamento_da_alma, s, aco, ln, ponta)])
 
 
 def na_compressao(s: SecaoAco, aco: Aco, ln: float, ponta: float, destravado: float, par: bool = False) -> Limite:
     """O menor dos estados-limite da força que empurra a mesa. `par`: a outra mesa também é empurrada na mesma seção."""
-    todos = [escoamento_da_alma(s, aco, ln, ponta), enrugamento_da_alma(s, aco, ln, ponta), flambagem_lateral_da_alma(s, destravado)]
+    todos = [_pela_mesa_mais_fraca(escoamento_da_alma, s, aco, ln, ponta), _pela_mesa_mais_fraca(enrugamento_da_alma, s, aco, ln, ponta),
+             _pela_mesa_mais_fraca(flambagem_lateral_da_alma, s, destravado)]
     if par:
         todos.append(instabilidade_da_alma(s, aco, ponta))
     return _menor([x for x in todos if x is not None])

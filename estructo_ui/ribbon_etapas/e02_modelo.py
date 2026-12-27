@@ -43,7 +43,22 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                palavras=("terça", "tirante", "agulha", "escora", "macro")),
                             _p("metalica.fechamento", "Fechamento", "macro_fechamento",
                                palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
+                            _p("metalica.abertura", "Porta ou janela", "macro_abertura",                    # MET.20h
+                               palavras=("portão", "abertura", "vão", "verga", "peitoril", "ombreira", "esquadria", "fechamento", "macro")),
+                            _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
+                               palavras=("telha", "termoacústica", "trapezoidal", "fechamento", "macro")),
+                            _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",
+                               palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
+                            _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",
+                               palavras=("piso", "laje", "forma", "Metform", "painel Wall", "fechamento", "macro")),
+                            _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
                             _p("metalica.maos_francesas", "Mãos-francesas", "macro_mao_francesa", palavras=("banzo inferior", "travamento", "macro")),
+                            _p("metalica.escada", "Escada metálica", "macro_escada", palavras=("longarina", "degrau", "patamar", "macro")),
+                            _p("metalica.escada_marinheiro", "Escada marinheiro", "macro_escada_marinheiro",       # AS.10
+                               palavras=("vertical", "gaiola", "degrau", "NR-12", "acesso", "macro")),
+                            _p("metalica.escada_helicoidal", "Escada helicoidal", "macro_escada_helicoidal",       # AS.10b
+                               palavras=("caracol", "espiral", "poste central", "degrau", "macro")),
+                            _p("metalica.guarda_corpo", "Guarda-corpo", "macro_guarda_corpo", palavras=("corrimão", "montante", "rodapé", "macro")),
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
                                          "parafuso", "graute", "macro", "Advance Steel")),
@@ -61,6 +76,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                          "Advance Steel")),
                             _p("metalica.numerar", "Numerar peças", "numerar_pecas",                             # AS.2
                                palavras=("marca", "número", "prefixo", "renumerar", "comparar", "peça principal", "revisão", "Advance Steel")),
+                            _p("metalica.listas", "Listas e lotes", "listas_aco",                                # AS.8
+                               palavras=("lista de material", "planilha", "Excel", "lote", "fase", "busca", "filtro", "peso", "centro de gravidade", "Advance Steel")),
                             _p("metalica.exportar_cnc", "Exportar para CNC", "exportar_cnc",                     # MET.31
                                palavras=("NC", "DSTV", "nc1", "DXF", "corte", "furação", "chapa", "fábrica", "Tekla", "Advance Steel")),
                             _p("metalica.selecionar_conjunto", "Selecionar conjunto", "selecionar_conjunto",     # MET.26
@@ -75,6 +92,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.posicao", "Posição do perfil", "posicao_perfil",                      # MET.32
                                palavras=("deslocar", "girar", "rotação", "excentricidade", "alinhar", "encostar", "lado", "profundidade", "plano", "ponta",
                                          "Tekla", "position")),
+                            _p("metalica.curvar", "Curvar perfil", "curvar_perfil",                    # AS.4c
+                               palavras=("calandrar", "calandrado", "arco", "raio", "flecha", "curvo", "endireitar")),
                             _p("metalica.agrupar", "Agrupar perfis", "agrupar_perfis",                 # MET.21h
                                palavras=("grupo", "mesmas propriedades", "CYPE")),
                             _p("metalica.desagrupar", "Desagrupar perfis", "desagrupar_perfis", palavras=("grupo",)))),
@@ -98,7 +117,15 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                      palavras=("stretch", "esticar", "alongar")),
                                   _p("editar.converter", "Converter elementos", "converter",
                                      palavras=("matriz", "array", "matriz polar", "girar", "cópias")),
-                                  _p("editar.semelhantes", "Selecionar semelhantes", "semelhantes"))),
+                                  _p("editar.semelhantes", "Selecionar semelhantes", "semelhantes"),
+                                  # IU.TM2 (25/12/2026): como no Tekla, em vigas e barras metálicas
+                                  _p("editar.dividir", "Dividir peças", "dividir", palavras=("split", "partes iguais", "barra")),
+                                  _p("editar.unir", "Unir peças", "unir", palavras=("combine", "juntar", "barra")),
+                                  _p("editar.ajustar_ponta", "Ajustar ponta", "ajustar_pecas",
+                                     palavras=("fit part end", "extend", "trim", "aparar", "prolongar")),
+                                  _p("editar.cortar", "Cortar", "cortar_peca", palavras=("cut", "part cut", "polígono", "linha", "aparar")),
+                                  _p("editar.copiar_pavimentos", "Copiar para pavimentos", "copiar_pavimentos",
+                                     palavras=("copy special", "repetir", "planta", "andar")))),
         GrupoRibbon("Elementos", (_p("modelagem.numeracao", "Renumerar", "renumerar", palavras=("numeração",)),
                                   _p("modelagem.padrao_titulos", "Padrão de títulos", "padrao_titulo",
                                      palavras=("prefixo", "sufixo", "nomenclatura", "nome")),

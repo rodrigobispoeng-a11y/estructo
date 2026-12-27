@@ -293,6 +293,19 @@ def transformar(cargas: list, antes, depois, levar, espelho: bool, inverter: flo
             _inverter(c, inverter)
 
 
+def transformar_no_espaco(cargas: list, antes, depois, vetor_em, espelho: bool) -> None:
+    """Como `transformar`, na barra levada por uma isometria qualquer (`vetor_em`: vetor → vetor). Fora da planta, a carga nos eixos do edifício fica
+    como está, como a do nó, e a dos eixos da barra vai com ela."""
+    if vetor_em((0.0, 0.0, 1.0))[2] > 1.0 - 1e-9:
+        transformar(cargas, antes, depois, lambda v: vetor_em((*v, 0.0))[:2], espelho)
+        return
+    for c in cargas:
+        if c.direcao in LOCAIS:
+            axial = -1.0 if espelho and c.tipo == MOMENTO else 1.0
+            sinal = math.copysign(1.0, axial * _escalar(vetor_em(vetor(c, antes)), vetor(c, depois)))
+            c.valor, c.valor_fim = sinal * c.valor, sinal * c.valor_fim
+
+
 def _inverter(c: CargaNaBarra, comprimento: float) -> None:
     if c.tipo == UNIFORME:
         return
@@ -339,6 +352,37 @@ def dividir(cargas: list, posicao: float, comprimento: float) -> tuple[list, lis
                     if r is not None:
                         lista.append(replace(c, tipo=TRAPEZOIDAL, inicio=r[0] - a, valor=r[1], fim=r[2] - a, valor_fim=r[3], pico=None))
     return antes, depois
+
+
+def recortar(cargas: list, a: float, b: float, comprimento: float) -> list:
+    """As cargas do pedaço entre `a` e `b` da peça, medidas do começo dele; `a` negativo ou `b` além do fim: a peça que se estendeu, com cada carga no
+    lugar em que estava."""
+    saida = []
+    for c in cargas:
+        if c.tipo == UNIFORME:
+            saida.append(replace(c))
+        elif c.tipo in PONTUAIS:
+            if (a <= 0.0 or c.inicio > a) and (b >= comprimento or c.inicio <= b):
+                saida.append(replace(c, inicio=c.inicio - a))
+        elif c.inicio >= a - 1e-9 and (b >= comprimento or c.fim is not None and c.fim <= b + 1e-9):
+            saida.append(replace(c, inicio=max(0.0, c.inicio - a), fim=None if c.fim is None else c.fim - a, pico=None if c.pico is None else c.pico - a))
+        else:
+            for t in trechos(c, comprimento):
+                if (r := _recortado(t, a, b)) is not None:
+                    saida.append(replace(c, tipo=TRAPEZOIDAL, inicio=r[0] - a, valor=r[1], fim=r[2] - a, valor_fim=r[3], pico=None))
+    return saida
+
+
+def da_barra_no_lugar(velha, nova) -> list:
+    """As cargas da barra `velha` na `nova`, que a macro refez no lugar dela: com a barra partida, cada pedaço fica com as que estão nele."""
+    n = velha.comprimento
+    if velha.cargas_3d and n > PLANO and not getattr(velha, "flecha", 0.0):
+        u = [(q - p) / n for p, q in zip(velha.inicio, velha.fim)]
+        a, b = (_escalar([x - o for x, o in zip(p, velha.inicio)], u) for p in (nova.inicio, nova.fim))
+        na_reta = all(math.dist(p, [o + s * e for o, e in zip(velha.inicio, u)]) <= PLANO for p, s in ((nova.inicio, a), (nova.fim, b)))
+        if na_reta and -PLANO <= a < b <= n + PLANO and b - a < n - PLANO:
+            return recortar(velha.cargas_3d, a, b, n)
+    return copy.deepcopy(velha.cargas_3d)
 
 
 def unir(primeira: list, comprimento: float, segunda: list, da_segunda: float) -> list:
@@ -448,10 +492,12 @@ def caminhos(edificio, pecas=None) -> list[Caminho]:
         if um.tipo == "Pilar":
             partes = sorted(partes, key=lambda x: x.a[2])
         for x in partes:
-            n = math.dist(x.a, x.b)
-            if n > 1e-6:
-                ts.append(Trecho(x.a, x.b, s, s + n, x.perfil))
-                s += n
+            corda = sum(math.dist(p, q) for p, q in zip(x.linha, x.linha[1:]))
+            for p, q in zip(x.linha, x.linha[1:]):
+                n = math.dist(p, q) * x.comprimento / corda if corda > 1e-6 else 0.0         # no arco (AS.4c), a distância é a dele
+                if n > 1e-6:
+                    ts.append(Trecho(p, q, s, s + n, barras[ident].perfil if ident in barras else x.perfil))
+                    s += n
         if ts:
             b = barras.get(ident)
             saida.append(Caminho(ident, um.tipo, um.nome, tuple(ts), ocorrencia, b.angulo if b is not None else angulos.get(ident, 0.0),

@@ -5,6 +5,7 @@ oráculos: o arquivo igual byte a byte ao do salvar na linha da interface, o con
 que o texto e a gravação rodam, e o modelo editado no meio que não entra no arquivo."""
 from __future__ import annotations
 
+import copy
 import threading
 from pathlib import Path
 
@@ -159,4 +160,19 @@ def test_falha_no_disco_vai_a_barra_sem_caixa(janela, qtbot, monkeypatch):
     janela.salvar_automatico(segundo_plano=True)
     _esperar(qtbot, janela)
     assert caixas == [] and "disco cheio" in janela.statusBar().currentMessage()
+    assert janela.ha_alteracoes()
+
+
+def test_configuracao_durante_a_gravacao_tambem_fica_para_o_proximo(janela, qtbot, monkeypatch):
+    """26/12/2026: o estilo do 3D (configuração que não muda a revisão) trocado durante a gravação saía marcado como salvo sem estar no arquivo."""
+    from estructo_ui.janelas.estilos_3d import SubstituirEstilo3D
+    from estructo_ui import versoes as ver
+    pode_seguir, original = threading.Event(), ver.guardar_versao
+    monkeypatch.setattr(ver, "guardar_versao", lambda *a, **k: (pode_seguir.wait(10), original(*a, **k))[1])
+    janela.inserir_pilar()
+    janela.salvar_automatico(segundo_plano=True)
+    qtbot.waitUntil(lambda: janela._salvamento_automatico.fase == "disco", timeout=20000)
+    janela._configurar(SubstituirEstilo3D(janela.projeto, copy.deepcopy(janela.projeto.estilo_3d)))
+    pode_seguir.set()
+    _esperar(qtbot, janela)
     assert janela.ha_alteracoes()

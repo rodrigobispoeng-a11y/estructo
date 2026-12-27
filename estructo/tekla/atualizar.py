@@ -25,6 +25,7 @@ from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
+from estructo.modelo.barras_metalicas import transpasses_na_nova_posicao
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
 from estructo.modelo.elementos import sincronizar_perfil
 from estructo.tekla import atualizar_componentes, atualizar_ligacoes, receber_armaduras
@@ -37,6 +38,7 @@ from estructo.tekla.simular import leitura
 from estructo.tekla.vinculo import _marca_do_modelo, chave_da_peca, guardar, ligada, pecas_do_modelo
 
 TOL = 0.0015              # m
+NA_CORDA = 0.30                  # m: das pontas da barra do Tekla às da curva
 PREFIXOS = {"Pilar": "P", "Viga": "V", "Laje": "L", "BarraMetalica": "B", "Sapata": "S", "BlocoEstacas": "B", "Tubulao": "T", "VigaAlavanca": "VA",
             "Escada": "E"}
 FUNDACOES = {"Sapata": "sapatas", "BlocoEstacas": "blocos", "Tubulao": "tubuloes", "VigaAlavanca": "vigas_alavanca"}     # nesta ordem ao criar
@@ -213,6 +215,12 @@ class _Plano:
             self.pendentes.add(m.chave[0])
             self.linhas.append(("Não veio", f"{ROTULO[m.tipo]} {m.obj.nome}: no Tekla virou {ROTULO[t.tipo]}; mude aqui se for o caso"))
         novos = [t for t in novos if t not in outro]
+        curvas = [b for b in self.e.barras_metalicas if b.flecha]             # AS.4c, D-3506: não vão ao Tekla; a reta que ficou lá não volta
+        retas = {id(t): b for t in novos if t.tipo == "BarraMetalica" for b in curvas if self._era_a_reta(t, b)}
+        if retas:
+            self.linhas.append(("Só no Tekla", f"{', '.join(sorted({b.nome for b in retas.values()}))}: aqui o perfil é curvo; a barra reta continua "
+                                               "lá e não volta"))
+            novos = [t for t in novos if id(t) not in retas]
         saiu = [t for t in novos if self._ja_foi_daqui(t, daqui)]
         if saiu:
             self.linhas.append(("Só no Tekla", f"{', '.join(sorted({self._onde(t) for t in saiu}))}: apagado aqui depois de ligado ao Tekla, e continua "
@@ -223,6 +231,13 @@ class _Plano:
                 self.pilares_daqui[t.obj.id] = m.chave[0]
             if t.tipo == "Viga":
                 self.vigas_novas[t.obj.id] = m.chave[0]
+
+    @staticmethod
+    def _era_a_reta(t: _Item, b) -> bool:
+        """A barra do Tekla é a curva `b` de antes de se curvar: pela marca, pelo vínculo ou por estar na corda dela."""
+        if t.chave or t.ligado:
+            return (t.chave or ("",))[0] == b.id or any(c == b.id for c, _o in t.ligado)
+        return any(math.dist(t.obj.inicio, p) < NA_CORDA and math.dist(t.obj.fim, q) < NA_CORDA for p, q in ((b.inicio, b.fim), (b.fim, b.inicio)))
 
     def _ja_foi_daqui(self, t: _Item, daqui: set[str]) -> bool:
         """O elemento que este edifício já teve e apagou. O de um nível que não existe mais aqui também."""
@@ -502,7 +517,9 @@ class _Plano:
         elif campo == "dfs":
             x.dfs, x.dfs_fim = valor
         elif campo == "pontas":
-            x.inicio, x.fim = bm.linha_de(x, *valor)
+            inicio, fim = bm.linha_de(x, *valor)
+            x.transpasses = transpasses_na_nova_posicao(x, inicio, fim)    # MET.9i
+            x.inicio, x.fim = inicio, fim
         elif campo == "contorno":
             x.contorno = valor[0]
             x.vigas_contorno = [v for v in valor[1] if v]

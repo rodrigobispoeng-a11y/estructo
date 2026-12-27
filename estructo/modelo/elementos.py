@@ -1135,6 +1135,7 @@ class Laje:
     # D-3170: lados com apoio articulado imposto («APO» no vértice da laje do LDF, «L1/L2 Vincular» no Modelador do TQS), cada
     # um pelos dois pontos dele em planta, m. As barras desta laje na grelha chegam a eles sem momento
     bordas_articuladas: list[list[tuple[float, float]]] = field(default_factory=list)
+    patamar: bool = False              # D-4172: patamar de escada («PATAMAR» no LDF do TQS): não é laje em balanço, sem o γn
     revisao: int = 0
     regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
     excecoes: dict[str, dict[str, Any]] = field(default_factory=dict)   # H.3
@@ -2134,7 +2135,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     barras = {}
     for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
         antigo, b.id = b.id, _novo_id()
-        barras[antigo] = b.id
+        mapa[antigo] = barras[antigo] = b.id             # a fundação sob a barra «Pilar» aponta para ela (D-3430)
     for x in (*getattr(edificio, "nos_metalicos", ()), *getattr(edificio, "cargas_de_plano", ())):     # MET.20g e MET.35
         x.id = _novo_id()
     for x in getattr(edificio, "vistas_trabalho", ()):
@@ -2147,8 +2148,6 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for c in getattr(edificio, "conjuntos_metalicos", ()):              # MET.20d
         antigo, c.id = c.id, _novo_id()
         mapa[antigo] = c.id
-        c.base = [barras[i] for i in c.base if i in barras]
-        c.barras = {k: barras[i] for k, i in c.barras.items() if i in barras}
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()
@@ -2186,6 +2185,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         s.principal = pecas.get(s.principal, s.principal)
         s.secundarias = [pecas.get(i, i) for i in s.secundarias]
         s.manda = pecas.get(s.manda, s.manda)
+    from estructo.modelo.conjuntos_metalicos import trocar_ids as trocar_na_macro
+    for c in getattr(edificio, "conjuntos_metalicos", ()):
+        c.base = [i for i in c.base if i in pecas]
+        trocar_na_macro(c, pecas)
     from estructo.modelo.ligacoes_modelo import trocar_ids               # MET.28
     for x in getattr(edificio, "ligacoes_metalicas", ()):
         antigo, x.id = x.id, _novo_id()
@@ -2202,6 +2205,10 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "numeracao_metalica", ()):
         x.id = _novo_id()
         trocar_pecas(x, pecas)
+    from estructo.modelo.lotes_aco import trocar_ids as trocar_nos_lotes                 # AS.8
+    for x in getattr(edificio, "organizacao_metalica", ()):
+        x.id = _novo_id()
+        trocar_nos_lotes(x, pecas)
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
         d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}

@@ -160,6 +160,13 @@ def circulo_pilar(cx: float, cy: float, diametro: float, angulo: float = 0.0) ->
                  for k in range(n))
 
 
+def circulo_de_16_lados(poli) -> list[Ponto]:
+    """D-3912: o pilar circular como o TQS o desenha, um polígono de 16 lados inscrito no círculo, com um vértice em cada eixo da
+    planta. `poli`: o contorno do pilar no Estructo, que tem a área e o centro do círculo."""
+    (cx, cy), raio = pg.centroide(poli), math.sqrt(abs(pg.area(poli)) / math.pi)
+    return [(cx + raio * math.cos(k * math.pi / 8), cy + raio * math.sin(k * math.pi / 8)) for k in range(16)]
+
+
 def poligono_abas(forma: str, abas, canto: str = "Canto 1") -> tuple[tuple[Ponto, ...], float, float]:
     """K.2e3 (D-83): contorno do pilar Em L ou Em U nos eixos locais, com a origem no canto 1 da caixa envolvente
     (x e y locais mínimos), e a caixa B × H. L: as abas se encontram no canto dado (os outros cantos espelham o do

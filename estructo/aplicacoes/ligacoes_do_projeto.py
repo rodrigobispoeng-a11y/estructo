@@ -222,7 +222,7 @@ def _nomes_das_barras(edificio, x: lp.Lugar) -> list[str]:
 
 def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Barra, aco) -> tuple[dict, str]:
     x = lugares[0]
-    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, _nomes_das_barras(leitura.edificio, x), aco, x.banzo_acaba, x.fim_do_pilar)
+    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, _nomes_das_barras(leitura.edificio, x), aco, x.banzo_acaba, lp.fim_do_pilar(lugares))
     p.solda_mesa = p.solda_alma                               # o nó só tem uma solda; assim a tela devolve a mesma entrada
     p.casos, _outro = _casos(leitura, lugares, {})
     try:
@@ -286,7 +286,7 @@ def parecidos(leitura: Leitura, x: lgp.LigacaoDeProjeto, tolerancia: float = lp.
     ocupados = {tuple(q.pecas) for y in leitura.edificio.ligacoes_projeto if not intocada(y) or y.id == x.id for q in y.lugares}
     ocupados |= {q.pecas for q in dentro}
     iguais, fim = {q.iguais for q in dentro}, lp.fim_do_pilar(dentro)
-    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and q.iguais in iguais and q.fim_do_pilar == fim]
+    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and q.iguais in iguais and (q.fim_do_pilar == fim or fim is not None and bool(q.barras) and (q.fim_do_pilar is None or q.fim_do_pilar >= fim))]
     podem = {q.pecas for q in (*dentro, *candidatos)}          # a que tem oposta diferente só entra com ela
     sos = {q[0].pecas for a, b in lp.opostas(leitura.lugares, lp.MESMO_PAINEL) if not lp.iguais(a, b) and not {a[0].pecas, b[0].pecas} <= podem for q in (a, b)}
     candidatos = [q for q in candidatos if q.pecas not in sos]

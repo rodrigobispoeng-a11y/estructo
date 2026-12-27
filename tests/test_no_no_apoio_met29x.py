@@ -12,19 +12,21 @@ import numpy as np
 import pytest
 from test_ligacoes_do_projeto_met29 import importar, macro
 from test_macros_metalicas_met20d import _galpao, _tesoura
-from test_no_de_trelica_duas_pecas_met29j import BANZO, DUPLA, conferir, leitura, tesoura
+from test_no_de_trelica_duas_pecas_met29j import BANZO, DUPLA, conferir, galpao, leitura, tesoura
 from test_no_de_trelica_no_3d_met29h import aprovada
-from test_no_do_apoio_do_banzo_curvo_as4r import NO_PILAR, sem_choque, topo
+from test_no_do_apoio_do_banzo_curvo_as4r import NO_PILAR, sem_choque, solidos_do_elemento, topo
 
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import secoes
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacao_metalica_desenho as de
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_modelo as lgm
 
 L3, L2, TC, W150 = 'L 3" × 1/4"', 'L 2" × 3/16"', "TC 48,30 × 3,00", "W 150 × 22,5"
@@ -79,14 +81,31 @@ def test_o_montante_que_acaba_leva_tudo_para_baixo():
     assert len([e for e in lt.montar(no(fim=None)).extremos if e.preso]) == 2
 
 
+@pytest.mark.parametrize("apoio, minimo", (("TQ 100 × 4,75", 100), ("T", 200)))
+def test_tubo_e_t_que_acabam_pedem_uma_altura_acima_da_chapa(apoio, minimo):
+    """O pé leva tudo, como no perfil I; a 1,25 altura (tubo) da chapa ou metade de 4 alturas, M = H · distância. No T, o nó fica no centro de gravidade, a 50,5 mm
+    da mesa ((14,25 · 4,75 + 12,0 · 104,75)/26,25), e a reação conta do meio da altura: M = H · distância − V · 0,0495. Com menos de uma altura acima da chapa, é recusado."""
+    p = no(apoio="TQ 100 × 4,75", casos=(-30.0, 20.0), fim=float(minimo))
+    if apoio == "T":
+        p.pilar = lt.Barra("M1", secoes.secao_t(0.2, 0.15, 0.0095, 0.0063), p.pilar.aco)
+    p.apoio = lt.MESA
+    g = lt.montar(p)
+    pe, = [e for e in g.extremos if e.preso]
+    chapa = 1000 * g.peca(lt.CHAPA_DE_NO).poligonos[0][:, 2].max()
+    assert 1000 * max(c[2] for q in g.pecas if q.barra == "M1" for pol in q.poligonos for c in pol) == pytest.approx(chapa + minimo)
+    r = lm.calcular(g, rigidez=False)
+    N, V1, V2, _T, M1, M2 = lm.reacao(r.ligacao, r.nos, r.quads, r.peca_do_elemento, pe, r.casos[0].reacoes)
+    assert (abs(N), math.hypot(V1, V2), math.hypot(M1, M2)) == pytest.approx((9.31, 10.88, 10.88 * -pe.origem[2] - (9.31 * 0.0495 if apoio == "T" else 0.0)), rel=0.01)
+    with pytest.raises(lm.LigacaoInvalida, match=f"pelo menos a altura da seção, {minimo} mm"):
+        lt.montar(replace(p, fim_do_pilar=minimo - 5.0))
+
+
 def test_ate_onde_vai_o_montante():
     g = lt.montar(no(fim=25.0))
     alto = max(c[2] for q in g.pecas if q.barra == "M1" for pol in q.poligonos for c in pol)
     assert 1000 * (alto - g.peca(lt.CHAPA_DE_NO).poligonos[0][:, 2].max()) == pytest.approx(25.0)
     with pytest.raises(lm.LigacaoInvalida, match="passa do topo do pilar"):
         lt.montar(no(fim=-5.0))
-    with pytest.raises(lm.LigacaoInvalida, match="só o apoio em perfil I"):
-        lt.montar(no(apoio="TQ 100 × 4,75"))
 
 
 def test_tubo_soldado_com_o_banzo_parafusado():
@@ -133,6 +152,71 @@ def test_do_modelo_ao_3d(valores):
     assert not il.mudou_no_lugar(y, next(q for q in lp.lugares(g.e) if q.pecas == xs[0].pecas))
 
 
+def _poste(perfil: str = W150, sobra: float = 0.0, funcao: str = "Banzo superior", z: float = 6.5):
+    """Um montante solto, com o topo `sobra` m acima do nó (20; 0; z), e o banzo e a diagonal chegando nele."""
+    g = galpao()
+    por = lambda n, a, b, p, f: g.e.barras_metalicas.append(bm.BarraMetalica(n, inicio=a, fim=b, perfil=p, funcao=f))  # noqa: E731
+    por("M", (20.0, 0.0, z - 3), (20.0, 0.0, z + sobra), perfil, "Montante")
+    por("B1", (20.0, 0.0, z), (26.0, 0.0, z + 0.6), BANZO, funcao)
+    por("D1", (20.0, 0.0, z), (26.0, 0.0, z - 2), DUPLA, "Diagonal")
+    return g
+
+
+def _no_do_poste(g) -> lp.Lugar:
+    x, = [x for x in lp.lugares(g.e) if x.barras and x.ponto[2] == 6.5]
+    return x
+
+
+@pytest.mark.parametrize("funcao", ("Banzo superior", "Barra"))
+def test_a_sobra_e_medida_no_modelo(funcao):
+    """O alto da chapa fica 40 mm acima do nó: com o topo a 100 mm dele sobram 60, seja qual for a função do banzo. O que passa mais de 2 m segue."""
+    for sobra, fim in ((0.1, 60.0), (0.4, 360.0), (2.5, None)):
+        x = _no_do_poste(_poste(sobra=sobra, funcao=funcao))
+        assert x.calculavel and x.fim_do_pilar == fim
+    # rente ao nó, só o que recebe o banzo cresce
+    x = _no_do_poste(_poste(funcao=funcao))
+    assert (x.motivo, x.fim_do_pilar) == (("", 10.0) if funcao != "Barra" else ("a chapa de nó passaria da ponta de M", None))
+
+
+def test_a_sobra_conta_da_chapa_do_calculo():
+    """A chapa mais alta que a sugerida deixa menos montante acima dela, e a ligação guardada fica desatualizada."""
+    g = _poste(sobra=0.1)
+    y = lj.nova(leitura(g), [_no_do_poste(g)])
+    assert y.entrada["fim_do_pilar"] == 60.0 and not il.mudou_no_lugar(y, _no_do_poste(g))
+    p = gd.ler(y.entrada)
+    y.entrada = {**y.entrada, "altura_chapa": p.altura_chapa + 60.0}
+    assert max(z for _x, z in lt.cantos_da_chapa(gd.ler(y.entrada))) > 45.0
+    assert il.mudou_no_lugar(y, _no_do_poste(g)).endswith("e o cálculo usou 60 mm")
+
+
+def test_tubo_que_acaba_perto_da_chapa():
+    curto, longo = _no_do_poste(_poste("TQ 100 × 4,75", 0.05)), _no_do_poste(_poste("TQ 100 × 4,75", 0.3))
+    assert "o tubo tem de passar dela pelo menos a altura da seção, 100 mm" in curto.motivo and longo.fim_do_pilar == 260.0
+
+
+@pytest.mark.parametrize("dois_pilares", (False, True))
+def test_pilar_que_segue_no_lance_de_cima(dois_pilares):
+    """O nó fica na emenda dos lances (z = 4 m). No mesmo pilar, ele segue inteiro depois de importar; no que nasce em cima de outro, o nó é recusado."""
+    g = galpao()
+    q = g.e.pilares[0]
+    if dois_pilares:
+        meio, alto = (la.pavimento_id for la in q.lances)
+        outro = el.Pilar(nome="P99", x=q.x, y=q.y, nasce_pavimento_id=meio, morre_pavimento_id=alto)
+        outro.lances, q.lances, q.morre_pavimento_id = [q.lances[1]], q.lances[:1], meio
+        g.e.pilares.append(outro)
+    for n, fim, perfil, funcao in (("B1", (q.x - 6, q.y, 4.6), BANZO, "Banzo"), ("D1", (q.x - 6, q.y, 2.0), DUPLA, "Diagonal")):
+        g.e.barras_metalicas.append(bm.BarraMetalica(n, inicio=(q.x, q.y, 4.0), fim=fim, perfil=perfil, funcao=funcao))
+    antes = [(s.z0, s.z1) for s in solidos_do_elemento(g.e, q.id)]
+    xs = [x for x in lp.lugares(g.e) if x.barras]
+    if dois_pilares:
+        assert xs and all(x.motivo.startswith("a chapa de nó passaria da ponta de P") for x in xs)
+        return
+    x, = xs
+    assert x.calculavel and x.fim_do_pilar is None
+    aprovada(g, lj.nova(leitura(g), [x]))
+    assert not importar(g).fora and [(s.z0, s.z1) for s in solidos_do_elemento(g.e, q.id)] == antes
+
+
 def test_o_que_muda_no_apoio_desatualiza():
     g = tesoura()
     x = do_apoio(g)[0]
@@ -140,9 +224,10 @@ def test_o_que_muda_no_apoio_desatualiza():
     y.entrada.pop("fim_do_pilar")
     assert il.mudou_no_lugar(y, x) == "o apoio acaba 10 mm acima da chapa de nó, e o cálculo usou o que segue"
     assert lj.reler(leitura(g), y).entrada["fim_do_pilar"] == 10.0
-    # outra barra que segue para cima do montante: ele não acaba mais ali, e quem recebe a chapa é ela com ele
+    # outra barra que segue 1,5 m para cima do montante: ele não acaba mais ali, e também não cresce
     g.e.barras_metalicas.append(bm.BarraMetalica("P9", inicio=(20.0, 0.0, 6.5), fim=(20.0, 0.0, 8.0), perfil=W150, funcao="Barra"))
-    assert x.pecas not in {q.pecas for q in do_apoio(g)}
+    agora = next(q for q in lp.lugares(g.e) if q.pecas == x.pecas)
+    assert agora.fim_do_pilar == 1460.0 and not agora.cresce
 
 
 def test_o_banzo_de_baixo_no_pe_do_montante():
@@ -158,9 +243,11 @@ def test_no_pilar_que_vai_ate_o_banzo_de_cima():
     g = SimpleNamespace(projeto=p, e=e, h=cm.Historico(p), c=c)
     dele = [x for x in lp.lugares(e) if x.barras and x.pecas[0] == e.pilares[0].id]
     alto = topo(g, e.pilares[0].id)
-    assert [(x.motivo, x.fim_do_pilar) for x in sorted(dele, key=lambda x: x.ponto[2])] == [("", None), ("", 10.0)]
-    y = aprovada(g, lj.nova(leitura(g), [x for x in dele if x.fim_do_pilar]))
-    z = aprovada(g, lj.nova(leitura(g), [x for x in dele if not x.fim_do_pilar]))
+    baixo, cima = sorted(dele, key=lambda x: x.ponto[2])
+    assert (cima.motivo, cima.fim_do_pilar, cima.cresce) == ("", 10.0, True) and not baixo.motivo and not baixo.cresce and 300 < baixo.fim_do_pilar < 1000 * (alto - baixo.ponto[2])
+    y, z = (aprovada(g, lj.nova(leitura(g), [x])) for x in (cima, baixo))
+    # o de baixo é cortado antes do topo do pilar: o desenho leva a ruptura, e não a sobra
+    assert lt.montar(gd.ler(z.entrada)).cortado and not lt.montar(gd.ler(y.entrada)).cortado
     assert not importar(g).fora
     for lig in (y, z):
         conferir(g, lig)
@@ -195,6 +282,8 @@ def test_calculadora_abre_e_devolve_o_mesmo(qtbot, da_alma):
     calc.fim_do_pilar.setValue(cj.SEM_FIM)
     assert calc.dados().fim_do_pilar is None
     calc.fim_do_pilar.setValue(10)
+    calc.banzo.setCurrentIndex(calc.banzo.findData("TR"))
+    assert form.isRowVisible(calc.fim_do_pilar)
     calc.banzo.setCurrentIndex(calc.banzo.findData("L"))    # o banzo que passa inteiro não tem topo
     assert not form.isRowVisible(calc.fim_do_pilar) and calc.dados().fim_do_pilar is None
 

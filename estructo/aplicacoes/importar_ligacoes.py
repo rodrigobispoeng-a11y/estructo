@@ -380,8 +380,8 @@ def _mudou_a_trelica(e: dict, agora: Lugar) -> str:
     if e["apoio"] != agora.apoio or len(e["diagonais"]) != len(agora.barras):
         return "o nó tem outras barras ou passou a outra face do apoio"
     usou = e.get("fim_do_pilar")
-    if agora.fim_do_pilar is not None and (usou is None or agora.fim_do_pilar < usou - 2.5):
-        return f"o apoio acaba {agora.fim_do_pilar:.0f} mm acima da chapa de nó, e o cálculo usou {'o que segue' if usou is None else f'{usou:.0f} mm'}"
+    if agora.fim_do_pilar is not None and (usou is None or (sobra := agora.sobra(lt.cantos_da_chapa(gd.ler(e)))) < usou - 2.5):
+        return f"o apoio acaba {agora.fim_do_pilar if usou is None else sobra:.0f} mm acima da chapa de nó, e o cálculo usou {'o que segue' if usou is None else f'{usou:.0f} mm'}"
     for d, b in zip(e["diagonais"], agora.barras):
         if (d["perfil"], d["pecas"]) != (b.peca, b.pecas):
             return f"o perfil no nó é {b.perfil}, e o cálculo usou {d['pecas'] if d['pecas'] > 1 else ''}{d['perfil']}"

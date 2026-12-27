@@ -202,8 +202,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29u Vigas U dos dois lados do apoio na mesma conta, com as costas do mesmo lado ou giradas 180°, na lista, na calculadora e no 3D (D-4422)
 - [x] MET.29v Viga que chega ao topo do pilar, na cobertura: chapa de topo que não passa dele, com o pilar cortado na conta, lido do modelo e no campo da calculadora (D-4423, resolve a D-3265)
 - [x] MET.29w Nó de treliça na cumeeira e onde o banzo de duas peças muda de inclinação: as duas metades param no nó e a chapa passa a força inteira, na conta, na calculadora, no detalhe em DXF e no 3D (D-4460)
-- [x] MET.29x Nó de treliça no apoio: o montante ou o pilar em perfil I sobe até passar a chapa e a conta o trata com o topo solto, o banzo mais largo que o vão entre as mesas para na ponta delas, e tubos soldados convivem com o banzo parafusado (D-4461)
-- [ ] MET.29y Nó de treliça no apoio em tubo: a parede do montante ou pilar que acaba logo acima da chapa, com tampa
+- [x] MET.29x Nó de treliça no apoio: a conta mede onde o montante ou o pilar acaba e o trata com o topo solto, o perfil I que acaba no nó sobe até passar a chapa, o banzo mais largo que o vão entre as mesas para na ponta delas, e tubos soldados convivem com o banzo parafusado (D-4461)
+- [ ] MET.29y Nó de treliça no topo do apoio em tubo, com tampa e a parede perto da ponta, e no topo do apoio de duas peças, com a ponta solta
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)

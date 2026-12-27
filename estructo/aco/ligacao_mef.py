@@ -176,6 +176,7 @@ class Ligacao:
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
     tubos: list[TuboRasgado] = field(default_factory=list)
     apoio: ApoioEmTubo | None = None                        # o banzo ou pilar em tubo
+    cortado: str = ""                                       # o apoio que acaba acima do trecho da análise: a ponta dele é solta, e no desenho é uma ruptura
 
     @property
     def redondos(self) -> set[str]:

@@ -371,7 +371,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.costas.setToolTip("As duas vigas U na mesma linha, viradas para o mesmo lado, como uma viga contínua cortada no apoio. Desmarcado, uma é a outra girada 180° em planta")
         self.fim_do_pilar = campo_numero(SEM_FIM, 5000, SEM_FIM, 0, "mm")
         self.fim_do_pilar.setSpecialValueText("segue")
-        self.fim_do_pilar.setToolTip("Do topo da viga, ou da chapa de nó no apoio da treliça, ao topo do pilar. «segue»: o pilar continua além da ligação. Os parafusos e as soldas só vão até onde há pilar")
+        self.fim_do_pilar.setToolTip("Do topo da viga, ou da chapa de nó no apoio da treliça, ao topo do pilar. «segue»: o pilar continua além da ligação. Os parafusos e as soldas só vão até onde há pilar, e o tubo e o T têm de passar da chapa de nó pelo menos a altura da seção")
         self.travada = QCheckBox("Travada contra a torção")
         self.travada.setToolTip("Laje, telha ou terças presas na viga U impedem que ela torça. Desmarcado, a ligação resiste sozinha à excentricidade do perfil")
         self.rebaixo = campo_numero(-1000, 1000, 0, 0, "mm")
@@ -520,7 +520,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         lb.addWidget(self.menos_barra)
         lb.addStretch(1)
         self.aco_barras = self._acos("ASTM A36")
-        nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, encostada num lado dela. O tubo é rasgado e soldado, e vai em todas as barras do nó; só o banzo de duas peças pode se parafusar com ele no apoio.")
+        nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, encostada num lado dela. O tubo é rasgado e soldado, e vai em todas as barras do nó; com ele, só se parafusa barra de duas peças.")
         nota_barras.setWordWrap(True)
         nota_barras.setObjectName("textoSecundario")
         self.entre_furos, self.ponta, self.no_x = mm(20, 500, 50, 0), mm(15, 300, 40, 0), mm(-1000, 1000, 125)
@@ -1612,8 +1612,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         return self.tipo.currentData() in lt.COM_OUTRA and not self._e_portico() and self._apoio() != lt.VIGA
 
     def _pode_acabar(self) -> bool:
-        """O pilar da viga, ou o montante em perfil I que recebe a chapa de nó no apoio da treliça."""
-        return self._pilar_com_viga() or self.tipo.currentData() == lt.TRELICA and self.banzo.currentData() == "I"
+        """O pilar da viga, ou o montante que recebe a chapa de nó no apoio da treliça. O banzo de duas peças segue."""
+        return self._pilar_com_viga() or self.tipo.currentData() == lt.TRELICA and self.banzo.currentData() not in ("L", "U")
 
     def _fim_do_pilar(self) -> float | None:
         """Do topo da viga deste lado, também com a do outro nos campos."""

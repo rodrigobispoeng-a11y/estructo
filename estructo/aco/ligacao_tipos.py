@@ -403,7 +403,7 @@ def _apoiar(p: Parametros, g: Ligacao, fim: float | None = None) -> float:
         raise LigacaoInvalida("o topo da viga passa do topo do pilar: suba o pilar até ele")
     if fim is not None:
         cabo = min(fim, H)
-    g.pecas += _tubo_de_apoio(p, H) if apoio_em_tubo(p) else perfil_i(p.pilar, meio - H * eixo, meio + cabo * eixo, largura, alma, mesas, nome)
+    g.pecas += _tubo_de_apoio(p, H, cabo) if apoio_em_tubo(p) else perfil_i(p.pilar, meio - H * eixo, meio + cabo * eixo, largura, alma, mesas, nome)
     y = largura if p.apoio == MESA else np.cross(alma, eixo)
     z = np.cross(eixo, y)
     g.extremos += [lm.Extremo(nome, meio + H * eixo, np.array([eixo, y, z]), True)] if fim is None else []          # a ponta do pilar fica solta
@@ -485,8 +485,8 @@ def _lados_do_apoio(p: Parametros) -> tuple[float, float]:
     return (s.b, s.h) if p.apoio == MESA else (s.h, s.b)
 
 
-def _tubo_de_apoio(p: Parametros, H: float) -> list[Peca]:
-    """O tubo de −H a H no eixo Z, em paredes planas no plano médio, com a chapa no meio da «face ligada»: quatro no retangular, de cantos vivos, e de 16 a 8 faces de mesma
+def _tubo_de_apoio(p: Parametros, H: float, cabo: float) -> list[Peca]:
+    """O tubo de −H a `cabo` no eixo Z, em paredes planas no plano médio, com a chapa no meio da «face ligada»: quatro no retangular, de cantos vivos, e de 16 a 8 faces de mesma
     área no redondo, quantas deixarem lugar para a chapa e os dois filetes. A face ligada vai em tiras, para a malha pegar a flexão dela."""
     b = p.pilar
     s, ocupa = b.secao, (p.t_chapa + 2 * p.solda_alma * 2 ** 0.5) / 1000
@@ -508,7 +508,7 @@ def _tubo_de_apoio(p: Parametros, H: float) -> list[Peca]:
     for k, (nome, (x0, y0), (x1, y1)) in enumerate(zip(nomes, cantos, cantos[1:] + cantos[:1])):
         q0, q1 = x0 * X + y0 * Y, x1 * X + y1 * Y
         n = max(4, 2 * math.ceil(float(np.linalg.norm(q1 - q0)) / TIRA / 2)) if k == 0 else 1
-        r.append(Peca(f"{b.nome} {nome}", [_faixa(q0 + (q1 - q0) * j / n - H * Z, q0 + (q1 - q0) * (j + 1) / n - H * Z, 2 * H * Z) for j in range(n)], s.tw, b.aco, lm.PERFIL, b.nome))
+        r.append(Peca(f"{b.nome} {nome}", [_faixa(q0 + (q1 - q0) * j / n - H * Z, q0 + (q1 - q0) * (j + 1) / n - H * Z, (H + cabo) * Z) for j in range(n)], s.tw, b.aco, lm.PERFIL, b.nome))
     return r
 
 
@@ -1611,7 +1611,8 @@ def _barras_na_chapa(p: Parametros, face: float) -> list[_NaChapa]:
     com_tubo = com_tubos(p)
     parafusadas = [k for k, d in enumerate(p.diagonais) if d.barra.secao.forma not in TUBOS and k != outra]
     if com_tubo and parafusadas and (banzo_parafusado(p) or any(p.diagonais[k].pecas != 2 for k in parafusadas)):          # no apoio, o banzo de duas peças chega parafusado (D-4461)
-        raise LigacaoInvalida("o nó mistura tubos, que são soldados na chapa, com barras parafusadas: use tubos em todas as barras ou em nenhuma")
+        raise LigacaoInvalida("o nó mistura tubos, que são soldados na chapa, com " +
+                              ("barras parafusadas: use tubos em todas as barras ou em nenhuma" if banzo_parafusado(p) else "barra de uma peça parafusada: use duas peças ou tubo nela"))
     if com_tubo and p.cobre < (menor := max(40.0, 4 * p.solda_alma * 2 ** 0.5)) - 1e-6:       # NBR 8800, 6.2.6.2.3
         raise LigacaoInvalida(f"o comprimento soldado dos tubos tem de ser de pelo menos {math.ceil(menor - 1e-6)} mm: 40 mm e quatro pernas do filete")
     for k, d in enumerate(p.diagonais):
@@ -1670,6 +1671,11 @@ def cantos_da_chapa(p: Parametros) -> list[tuple[float, float]]:
     return [(math.cos(g) * x + math.sin(g) * z, math.cos(g) * z - math.sin(g) * x) for x, z in do_no]
 
 
+def sobra_minima(s: SecaoAco) -> float:
+    """mm acima da chapa de nó que o apoio que acaba ali tem de ter: no perfil I, nenhum; no tubo e no T, a maior medida da seção (D-4461)."""
+    return 0.0 if s.forma == "I" else 1000 * max(s.h, s.b)
+
+
 def _trelica(p: Parametros, g: Ligacao) -> None:
     """A chapa de nó no plano da alma, soldada na mesa do pilar ou banzo I, na parede do que é tubo ou na ponta da alma do banzo T, ou parafusada no banzo de peças duplas, e as
     barras de cantoneira ou U parafusadas nela, em corte duplo quando são de duas peças, ou os tubos rasgados e soldados. A linha dos furos fica fora do eixo da barra, e essa
@@ -1696,14 +1702,14 @@ def _trelica(p: Parametros, g: Ligacao) -> None:
     contorno = unary_union([*_contorno_da_chapa(p, barras), LineString([(face, meio - h / 2), (face, meio + h / 2)])]).convex_hull
     pe = [face * X + (meio + k * h / 2) * Z for k in (-1, 1)]
     cantos = _em_medidas(p, contorno)
-    if p.fim_do_pilar is not None and (no_t or apoio_em_tubo(p)):
-        raise LigacaoInvalida("só o apoio em perfil I pode acabar logo acima da chapa de nó: a parede do tubo e a alma do T sem continuação ainda não são calculadas (D-4461)")
+    if p.fim_do_pilar is not None and 0 <= p.fim_do_pilar < sobra_minima(p.pilar.secao):
+        raise LigacaoInvalida(f"o apoio acaba {_inteiro(p.fim_do_pilar)} mm acima da chapa de nó: o {'T' if no_t else 'tubo'} tem de passar dela pelo menos a altura da seção, "
+                              f"{math.ceil(sobra_minima(p.pilar.secao) - 1e-6)} mm, para a parede que recebe a chapa ter continuação (D-4461)")
     if p.fim_do_pilar is not None and p.fim_do_pilar < 0:
         raise LigacaoInvalida("a chapa de nó passa do topo do pilar: suba o pilar até ela")
-    if no_t:
-        _banzo_t(p, g)
-    else:
-        _apoiar(p, g, None if p.fim_do_pilar is None else max(z for _x, z in cantos) + p.fim_do_pilar / 1000)
+    (_banzo_t if no_t else _apoiar)(p, g, None if p.fim_do_pilar is None else max(z for _x, z in cantos) + p.fim_do_pilar / 1000)
+    if len(g.extremos) == 1 and max(z for _x, z in cantos) + p.fim_do_pilar / 1000 > -g.extremos[-1].origem[2] + 1e-6:
+        g.cortado = p.pilar.nome
     if abs(meio) + h / 2 > -g.extremos[-1].origem[2]:
         raise LigacaoInvalida("a chapa de nó sai do trecho de pilar da análise: diminua o ângulo das barras")
     g.pecas.append(Peca(CHAPA_DE_NO, [np.array([x * X + z * Z for x, z in cantos])], t, p.aco_chapa))
@@ -1787,12 +1793,12 @@ def banzo_t(p: Parametros) -> bool:
     return p.tipo == TRELICA and p.pilar.secao.forma == "T"
 
 
-def _banzo_t(p: Parametros, g: Ligacao) -> float:
-    """O T do banzo com a mesa para trás, preso nas duas pontas; devolve o x da ponta da alma."""
+def _banzo_t(p: Parametros, g: Ligacao, fim: float | None = None) -> float:
+    """O T do banzo com a mesa para trás, preso nas duas pontas; devolve o x da ponta da alma. `fim`: o z em que ele acaba, com a ponta solta."""
     b, H = p.pilar, max(p.altura_chapa / 1000 + 2 * 1.25 * p.pilar.secao.h, 4 * p.pilar.secao.h) / 2
-    g.pecas += perfil_i(b, -H * Z, H * Z, Y, -X)
+    g.pecas += perfil_i(b, -H * Z, (H if fim is None else min(fim, H)) * Z, Y, -X)
     eixos = np.array([Z, Y, -X])
-    g.extremos += [lm.Extremo(b.nome, H * Z, eixos, True), lm.Extremo(b.nome, -H * Z, -eixos, True)]
+    g.extremos += [*([lm.Extremo(b.nome, H * Z, eixos, True)] if fim is None else []), lm.Extremo(b.nome, -H * Z, -eixos, True)]
     return b.secao.h / 2
 
 

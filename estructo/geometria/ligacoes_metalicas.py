@@ -1799,7 +1799,7 @@ def _montar_o_no(obra: _Obra, v: dict, f: Feito, tangentes: dict[str, float]) ->
     if arco is None and abs(float(a[2])) > EM_PE and any(i in obra.arcos for i in ids[1:]):
         sobe = _para_cima(w)
         chao = sobe, 1000 * min(float((p - centro) @ sobe) for p, _n in _pontas(w)) + v["folga"]
-    elif arco is None and acaba_no_banzo(obra.todas, principal, w, ids[1:], centro):
+    elif arco is None and acaba_no_banzo(obra.e, obra.todas, principal, w, ids[1:], centro):
         chao = _para_cima(w), SEM_CHAO                       # o banzo reto (D-4461): a chapa não chega ao pé do montante, e quem passa da ponta de baixo é recusado como antes
     # as barras do mesmo lado de todos os perfis dividem uma chapa
     grupos: dict[tuple, list] = {}
@@ -1879,19 +1879,25 @@ def _alto(q, O, sobe) -> float:
     return 1000 * (float((eixo - O) @ sobe) + meia / math.sqrt(1 - float(x @ sobe) ** 2))
 
 
-def segue_no_topo(todas, principal: str, w) -> str:
-    """O nome da barra que continua o perfil `w` do topo dele para cima, vazio sem ela."""
+def segue_no_topo(edificio, todas, principal: str, w) -> str:
+    """O id da barra, do pilar ou do outro lance do mesmo pilar que continua o perfil `w` do topo dele para cima, vazio sem nenhum."""
     sobe = _para_cima(w)
     ponta = max((p for p, _n in _pontas(w)), key=lambda p: float(p @ sobe))
-    return next((o.nome for i, (t, o) in todas.items() if i != principal and t == ps.BARRA for p, n in ((o.inicio, o.fim), (o.fim, o.inicio))
+    perto = [i for i, (t, o) in todas.items() if t == ps.PILAR and math.hypot(o.x - ponta[0], o.y - ponta[1]) < ALEM]
+    for i, qs in (_inteiras(edificio, perto) if perto else {}).items():
+        for q in qs:
+            pe = min((p for p, _n in _pontas(q)), key=lambda p: float(p @ sobe))
+            if abs(float((pe - ponta) @ sobe)) < 0.05 and abs(float(q.R[:, 0] @ sobe)) > 0.95:
+                return i
+    return next((i for i, (t, o) in todas.items() if i != principal and t == ps.BARRA for p, n in ((o.inicio, o.fim), (o.fim, o.inicio))
                  if math.dist(p, ponta) < 0.05 and float((np.array(n) - p) @ sobe) > 0.95 * math.dist(p, n)), "")
 
 
-def acaba_no_banzo(todas, principal: str, w, ids, no) -> bool:
+def acaba_no_banzo(edificio, todas, principal: str, w, ids, no) -> bool:
     """D-4461: o montante ou o pilar em perfil I tem o topo no nó em que chega a ponta de um banzo reto, e nada segue para cima: ele sobe até cobrir a chapa."""
     topo = max((p for p, _n in _pontas(w)), key=lambda p: p[2])
     return (abs(float(w.R[2, 0])) > EM_PE and pf.perfil(w.nome).forma == "I" and math.dist(topo, no) < ALEM and
-            any(todas[i][0] == ps.BARRA and todas[i][1].funcao.startswith("Banzo") for i in ids) and not segue_no_topo(todas, principal, w))
+            any(todas[i][0] == ps.BARRA and todas[i][1].funcao.startswith("Banzo") for i in ids) and not segue_no_topo(edificio, todas, principal, w))
 
 
 def _esticar(obra: _Obra, viga: str, apoio: str) -> list[tuple]:
@@ -1901,7 +1907,7 @@ def _esticar(obra: _Obra, viga: str, apoio: str) -> list[tuple]:
     obra.de[apoio] = list(obra.de[apoio])                    # a lista lida é de todas as ligações (`muitas`)
     for k, w in enumerate(obra.de[apoio]):
         topo = max((p for p, _n in _pontas(w)), key=lambda p: p[2])
-        if abs(float(w.R[2, 0])) > EM_PE and any(math.dist(topo, p) < ALEM for _q, p, _n in obra.pontas(viga)) and not segue_no_topo(obra.todas, apoio, w):
+        if abs(float(w.R[2, 0])) > EM_PE and any(math.dist(topo, p) < ALEM for _q, p, _n in obra.pontas(viga)) and not segue_no_topo(obra.e, obra.todas, apoio, w):
             obra.de[apoio][k] = replace(w, s1=w.s1 + ALEM) if w.R[2, 0] > 0 else replace(w, s0=w.s0 - ALEM)
             saida.append((obra.de[apoio][k], w))
     return saida
@@ -1916,8 +1922,10 @@ def _crescer(obra: _Obra, f: Feito, principal: str, w, O, perfis=()) -> None:
     precisa = fim + _acima(precisa + SOBRA_NO_TOPO - fim)
     if precisa <= fim:
         return
-    if segue := segue_no_topo(obra.todas, principal, w):
-        raise LigacaoInvalida(f"{obra.nome(principal)} acaba neste nó e {segue} segue para cima: escolha {segue} no lugar dele")
+    if segue := segue_no_topo(obra.e, obra.todas, principal, w):
+        if segue == principal:                               # o lance de cima do mesmo pilar já está atrás da chapa
+            return
+        raise LigacaoInvalida(f"{obra.nome(principal)} acaba neste nó e {obra.nome(segue)} segue para cima: escolha {obra.nome(segue)} no lugar dele")
     if precisa - fim > 1000 * ESTICA:
         raise LigacaoInvalida(f"a chapa passa demais do topo de {obra.nome(principal)}")
     f.cortar(principal, O + precisa / 1000 * sobe, O + (precisa / 1000 + PARA_FORA) * sobe, sobe)

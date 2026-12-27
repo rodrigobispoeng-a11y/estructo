@@ -1116,10 +1116,11 @@ def _cotas_da_chapa_dos_tubos(f: _Prancha, x: Folha, em, k: float) -> tuple[floa
     f.texto(vd.N_TEXTOS, "PT", onde, pd.T)
     esq, baixo, alto = x0 - x.sobras[0], y0 - x.sobras[1], y1 + x.sobras[2]
     xs, ys = [em(q)[0] for q in x.contorno], [em(q)[1] for q in x.contorno]
-    f.cadeia([*xs, pt[0]], baixo, (0, -1), 0.45, k, sai=False)
+    sai = bool(x.filas)                                     # o número estreito, na ponta da cadeia, fora da chamada da cota de fora
+    f.cadeia([*xs, pt[0]], baixo, (0, -1), 0.45, k, sai=sai)
     f.cadeia([x0, x1], baixo, (0, -1), 1.5, k)
     f.cadeia([y0, y1, pt[1]], esq, (-1, 0), 0.45, k, sai=False)
-    f.cadeia(ys, x1, (1, 0), 0.45, k, sai=False)
+    f.cadeia(ys, x1, (1, 0), 0.45, k, sai=sai)
     f.cadeia([y0, y1], x1, (1, 0), 1.7, k)
     if x.banzo:                                             # os furos do banzo, por fora das outras cotas
         furos = [em(q) for q in x.banzo]
@@ -1189,6 +1190,8 @@ def _cortes_das_barras(g: lm.Ligacao, v: Vista) -> list:
         d = np.array(v.no_papel(e.eixos[0]))
         if np.linalg.norm(d) > 0.99:
             r.append((np.array(v.no_papel(e.origem)), np.array([-d[1], d[0]]), e.barra))
+    if g.cortado and abs(v.no_papel(Z)[1]) > 0.99:           # o topo dele, que não tem extremo
+        r.append((np.array(v.no_papel(max((c for p in g.pecas if p.barra == g.cortado for q in p.poligonos for c in q), key=lambda c: c[2]))), np.array([-1.0, 0.0]), g.cortado))
     return r
 
 
@@ -1582,7 +1585,7 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
         if not parafusado:
             zs, topo = (chapa[:, 2].min(), 0.0, chapa[:, 2].max()), max(c[2] for p in g.pecas if p.barra in presas for pol in p.poligonos for c in pol)
             f.cadeia([q.em((0, z))[1] for z in zs], q.limites()[0], (-1, 0), 0.45, k)
-            if len([e for e in g.extremos if e.preso]) == 1:                                        # o montante que acaba no nó
+            if len([e for e in g.extremos if e.preso]) == 1 and not g.cortado:                                        # o montante que acaba no nó
                 f.cadeia([q.em((0, z))[1] for z in (zs[-1], topo)], q.limites()[0], (-1, 0), 0.95, k)
         pt = np.asarray(soltas[0].aplicacao, float)         # o encontro dos eixos
         face, pe = float(chapa[:, 0].min()), q.em((0, float(chapa[:, 2].min())))[1]

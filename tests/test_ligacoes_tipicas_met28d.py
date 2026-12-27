@@ -14,6 +14,7 @@ from test_macros_de_ligacao_met28c import ALMA, inclinar, pilar_u
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import ligacoes_tipicas as lt
+from estructo.aco import nos_tipicos as nt
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import pecas_e_conjuntos as pc
 from estructo.geometria import pecas_de_aco as pa
@@ -28,7 +29,7 @@ def g():
 
 
 def tipicas(f) -> dict[str, lgm.LigacaoMetalica]:
-    return {x.nome: x for x in f.edificio.ligacoes_metalicas if x.id.startswith("tipica:")}
+    return {x.nome: x for x in f.edificio.ligacoes_metalicas if x.id.startswith("tipica:") and not x.id.startswith(nt.DO_NO)}
 
 
 def comprimentos(f, ident: str) -> list[float]:
@@ -52,7 +53,7 @@ def test_viga_inclinada_ganha_a_chapa_de_topo_em_cada_pilar(g):
     assert g.e == antes                                                              # o modelo não ganha ligação
     assert {n: x.tipo for n, x in tipicas(f).items()} == {f"V2 com P{k}": lgm.TOPO for k in (4, 5, 6)}
     assert comprimentos(f, g.v2.id) == pytest.approx([5957.5 * math.sqrt(1.01) + 31.0] * 2, abs=0.3)
-    chapas = [c for c in f.edificio.chapas_metalicas if c.id.startswith("tipica:")]
+    chapas = [c for c in f.edificio.chapas_metalicas if c.id.startswith("tipica:") and not c.id.startswith(nt.DO_NO)]
     assert len(chapas) == 4 and {c.espessura for c in chapas} == {16.0}
     assert not any("sem lugar para a ligação típica" in a for a in f.avisos)
     assert fb.SEM_RESISTENCIA in f.avisos
@@ -126,7 +127,7 @@ def test_a_viga_da_ponta_do_pilar_nao_se_apoia_na_que_segue(g):
 
 def test_sem_viga_inclinada_nem_pilar_u_nada_muda(g):
     f = fb.fabricacao(g.e)
-    assert f.edificio is g.e
+    assert not tipicas(f)
     assert lt.montar(g.e, fb.regras(g.e)).edificio is g.e
 
 

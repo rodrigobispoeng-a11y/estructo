@@ -196,7 +196,7 @@ def test_com_viga_do_outro_lado_cada_uma_fica_na_sua_com_o_aviso():
 def test_o_ue_continua_fora_com_o_motivo():
     from estructo.modelo import perfis_metalicos as pf
     ue = next(n for n, p in pf.catalogo().items() if p.forma == "Ue" and p.h >= 150)
-    assert all("I, H ou U" in x.motivo for x in _da_u(com_u(ue)))
+    assert all("I, H, U ou T" in x.motivo for x in _da_u(com_u(ue)))
 
 
 def test_trocar_o_perfil_desatualiza():
@@ -268,4 +268,4 @@ def test_detalhe_em_dxf(livre):
 
 
 def test_o_motivo_da_viga_u_que_nao_cabe_e_o_da_chapa_simples():
-    assert "parte reta da alma" in lp.cabem(lgp.ALMA, "U 50 × 20 × 2,00", "W 150 × 13,0", 0.0)[1]
+    assert "parte reta da alma" in lp.cabem(lgp.ALMA, lp.Medida("U 50 × 20 × 2,00"), lp.Medida("W 150 × 13,0"), 0.0)[1]

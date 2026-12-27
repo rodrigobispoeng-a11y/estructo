@@ -174,9 +174,10 @@ def test_recusas():
         lt.barra_do_perfil("Viga", VIGA, ACO, 1, 0.0)
     with pytest.raises(lm.LigacaoInvalida, match="varia mais de"):
         lt.montar(_p(lt.JOELHO, vao=1.0))
-    p = lt.sugerir(lt.TOPO, lt.barra_do_perfil("Viga", VIGA, ACO, 1, 6.0), lt.Barra("Pilar", se.secao("W 460 × 74,0"), ACO))
+    # a viga variável entrou na chapa de topo pela AS.4j; a mesa inclinada do pilar é do joelho
+    p = lt.sugerir(lt.TOPO, lt.Barra("Viga", se.secao("W 460 × 74,0"), ACO), lt.barra_do_perfil("Pilar", VIGA, ACO, 1, 6.0))
     p.casos = {"A": (0.0,) * 6}
-    with pytest.raises(lm.LigacaoInvalida, match="ainda não aceita"):
+    with pytest.raises(lm.LigacaoInvalida, match="joelho de pórtico"):
         lt.montar(p)
     p = _p(lt.JOELHO)
     p.portico.misula = po.CORTADA

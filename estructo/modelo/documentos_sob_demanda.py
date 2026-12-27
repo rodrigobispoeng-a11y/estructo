@@ -245,6 +245,11 @@ def id_do_item(item: Any):
     return getattr(item, "id", None)
 
 
+def campos(documentos: Iterable, *nomes: str) -> list[tuple]:
+    """Os campos simples de cada documento, sem montar os pendentes (MET.22f: a conta da metálica montava os 227 da obra para ler a escala)."""
+    return [tuple(campo_do_item(x, n) for n in nomes) for x in itens_crus(documentos)]
+
+
 class _PorId:
     """EM.15 (14/12/2026): `{d.id: d for d in documentos}` sem montar os pendentes: só o documento pedido se monta.
     A 1ª folha montada (tela ou processo da emissão) montava os 509 documentos da OBRA-7 para achar os dela."""

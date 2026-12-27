@@ -34,6 +34,7 @@ __all__ = ["compressao", "contorno", "contornos", "cortante_x", "cortante_y", "d
 
 GAMA, GAMA_COMPRESSAO, GAMA_CONCENTRADA = 1.10, 1.20, 1.35
 GAMA_LIQUIDA, GAMA_LIGACAO = 1.35, 1.65                                    # 9.6.2-b e 9.6.2-c
+ESCOAMENTO = "Início de escoamento da seção efetiva"                       # 9.8.2.1, sem a flambagem lateral
 MSE, MRD = "seção efetiva", "resistência direta"
 CAIXAS = (pd.CAIXA_U, pd.CAIXA_UE)
 _FORMAS = (pd.U, pd.UE, pd.Z, pd.ZE, pd.CARTOLA, pd.L, *CAIXAS)
@@ -487,7 +488,7 @@ def _flexao(s: SecaoDobrada, aco: Aco, eixo: str, sinal: float, lb: float, cb: f
         passos += _passos_critico("Ml", c.local, wc, "kN·m")
     # seção efetiva: 9.8.2.1-b e 9.8.2.2-b
     lamp, lamp_flt = math.sqrt(w * fy / ml), math.sqrt(chi * wc * fy / ml)
-    efetiva = [("Início de escoamento da seção efetiva", _fator_flexao(lamp) * w * fy)]
+    efetiva = [(ESCOAMENTO, _fator_flexao(lamp) * w * fy)]
     if lb > 0:
         efetiva.append(("Flambagem lateral com torção (FLT)", chi * _fator_flexao(lamp_flt) * wc * fy))
     passos += [Passo("λp", lamp, "", "9.8.2.1-b"), Passo("Wef", _fator_flexao(lamp) * w * 1e6, "cm³", "9.8.2.1-b")]

@@ -240,7 +240,7 @@ def test_reimportar_refaz_as_duas_e_desfaz_de_uma_vez(g):
     antes = [(q.macro, q.macro_no) for q in g.e.ligacoes_projeto[0].lugares]
     assert len({i for q in antes for i in q}) == 4 and il.importar(g.e).em_dia == [x.nome]
     y = aprovada(g, trocar(g.e.ligacoes_projeto[0], t_tala=12.5))      # só a chapa de nó muda
-    assert il.situacao(g.e, y) == il.Situacao(il.PRONTA)
+    assert il.situacao(g.e, y) == il.Situacao(il.PRONTA, diferentes=2)
     importar(g)
     y, = g.e.ligacoes_projeto
     assert [(q.macro, q.macro_no) for q in y.lugares] == antes and len(g.e.ligacoes_metalicas) == 4
@@ -303,10 +303,11 @@ def _recusa():
 def avisos(g, modelo: str = ""):
     """(a folha tem a linha, o aviso da emissão, o relatório, a Central)."""
     from estructo.aco import relatorio as ra
+    from estructo.aco.verificacao_edificio import ResultadoMetalicas
     crits = getattr(g.projeto, "criterios", ())
     docs, da_emissao = md.documentos(g.e, crits, modelo=modelo)
     folha = " ".join(o.anotacao.texto for d in docs for o in d.objetos if o.anotacao is not None)
-    perfis = SimpleNamespace(perfis=[], avisos=[], sem_verificacao=[], reprovados=[])
+    perfis = ResultadoMetalicas()
     relatorio = ra.pagina(SimpleNamespace(resultado=SimpleNamespace(metalicas=perfis), edificio=g.e, projeto=g.projeto))
     return ("LIGAÇÃO SEM VERIFICAÇÃO" in folha, any("Dimensione em «Ligações do projeto»" in a for a in da_emissao), "TS1-BS1 com TS1-M1" in relatorio,
             any(a.codigo == "ACO-08" for a in il.avisos_da_central(g.projeto, g.e)))

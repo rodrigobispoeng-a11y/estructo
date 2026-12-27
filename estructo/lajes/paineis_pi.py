@@ -63,6 +63,14 @@ class PecaPi:
         return self.posicao.nome
 
     @property
+    def conectores(self) -> jp.Postos | None:
+        """Os das mesas, já fora dos recortes; None sem conector que sirva."""
+        c = self.armado.conector if self.armado is not None else None
+        if c is None or c.espacamento <= 0.0:
+            return None
+        return jp.nas_bordas(self.posicao.planta, c, self.posicao.comprimento, ((0.0, 1.0), (self.posicao.largura, -1.0)))
+
+    @property
     def motivo(self) -> str:
         """De quando nenhum painel dela se verifica."""
         return next((p.motivo for _laje, p in self.paineis if p.motivo), "") if self.armado is None and not self.falha else ""
@@ -295,6 +303,8 @@ def avisos(edificio, criterios=()) -> list[tuple[str, str]]:
             sem_alca[f"{peca.nome} ({peca.armado.sem_alca})"] = None
         if peca.armado and peca.armado.conector and peca.armado.conector.espacamento <= 0.0:
             sem_conector[peca.nome] = None
+        elif (postos := peca.conectores) is not None and not postos.ok:
+            sem_conector[f"{peca.nome} (junto do recorte ou do furo)"] = None
     saida = []
     if fora:
         saida.append(("PRE-40", f"painéis π NÃO VERIFICADOS: {_nomes(list(fora))}."))
@@ -350,7 +360,7 @@ def linhas_da_memoria(peca: PecaPi) -> list[str]:
                if c.ok else f"{c.nome}: {_n(c.solicitante)} > {_n(c.resistente)} {c.unidade} NÃO ATENDE" for c in a.conferencias]
     return [*linhas, f"reação em serviço de {_n(reacao, 1)} kN em cada nervura; {_n(a.alca_kn, 1)} kN em cada uma das quatro alças, a "
                      f"{_n(d.distancia_da_alca)} m das pontas",
-            *_da_alca(a), *_do_conector(a),
+            *_da_alca(a), *_do_conector(a), *_dos_postos(peca),
             f"contraflecha na fôrma: {_n(peca.contraflecha * 100, 1)} cm" if peca.contraflecha > 0.0 else "sem contraflecha na fôrma"]
 
 
@@ -371,6 +381,15 @@ def _do_conector(a: pp.PainelArmado) -> list[str]:
         return [f"conector entre as mesas: {_n(x.v)} kN/m {antes}, e cada um leva {_n(x.rd_vertical)} kN: não serve"]
     return [f"conector entre as mesas: {texto_do_conector(a)}, a {_n(x.espacamento)} m no máximo; {_n(x.v)} kN/m {antes}, {_n(x.vd)} ≤ "
             f"{_n(x.rd_vertical)} kN no mais carregado; ao longo da junta, {_n(x.rd_horizontal, 1)} kN em cada um"]
+
+
+def _dos_postos(peca: PecaPi) -> list[str]:
+    postos = peca.conectores
+    if postos is None or not postos.mudou:
+        return []
+    rd = peca.armado.conector.rd_vertical
+    return [f"conectores fora do recorte ou do furo: {len(postos.lugares)} no painel; o mais carregado leva {_n(postos.leva)} {'≤' if postos.ok else '>'} {_n(rd)} kN"
+            + ("" if postos.ok else " NÃO ATENDE")]
 
 
 def _n(v: float, casas: int = 2) -> str:

@@ -205,6 +205,7 @@ def acoes(projeto, edificio) -> me.Secao:
 def modelo_estrutural(projeto, edificio) -> me.Secao:
     """Modelo de análise e critérios globais: não linearidade física aproximada (NBR 6118 15.7.3, redução de rigidez
     dos critérios), estabilidade global pelo γz (15.5.3), ELS pela flecha limite (13.3)."""
+    from estructo.analitico import estabilidade_pre_moldada as e7
     from estructo.fundacoes.radier_estacas import pela_sondagem
     from estructo.modelo import EXPLICACAO_MODELO
 
@@ -213,12 +214,24 @@ def modelo_estrutural(projeto, edificio) -> me.Secao:
     horizontais = c("analise_acoes_horizontais") >= 0.5
     radier = (f"; {_br(c('portico_radier_estacas_inercia'), 1)}·Eci·Ic no radier com estacas pela sondagem"           # D-2851
               if any(pela_sondagem(laje) for pav in edificio.pavimentos for laje in pav.lajes) else "")
+    pre = []                                                                                                     # PRE.7
+    if e7.e_pre_moldado(edificio):
+        cr = projeto.criterios
+        lim = e7.limites_de_deslocamento(edificio, cr)
+        pre = [("ELU, peças pré-moldadas (NBR 9062, Anexo A)",
+                f"(EI)sec = {_br(e7.redutor_dos_pilares(edificio, cr))}·Eci·Ic nos pilares, {_br(e7.redutor_das_vigas(edificio, cr))}"
+                f"·Eci·Ic nas vigas e {_br(c('pre_moldados_inercia_lajes'))}·Eci·Ic nas lajes de painel e de vigota; a linha acima "
+                "vale para o que é moldado no local"),
+               ("Tipo da edificação (NBR 9062, tabela 7)", e7.tipo_da_edificacao(edificio, cr)),
+               (f"ELS, deslocamento horizontal ({'NBR 6118, ' if lim is e7.NBR_6118 else ''}{lim.norma})",
+                f"H/{_br(lim.topo, 0)} no topo e Hi/{_br(lim.piso, 0)} entre pisos")]
     return me.Secao("Modelo estrutural e análise", [
         me.Paragrafo(EXPLICACAO_MODELO.get(edificio.modelo_estrutural, edificio.modelo_estrutural)),
         me.ChaveValor([
             ("ELU, não linearidade física (NBR 6118 15.7.3)",
              (f"(EI)sec = {_br(c('inercia_pilares'), 1)}·Eci·Ic nos pilares, {_br(c('inercia_vigas'), 1)}·Eci·Ic "
               f"nas vigas e {_br(c('inercia_lajes'), 1)}·Eci·Ic nas lajes{radier}")),
+            *pre,
             ("ELU, não linearidade geométrica (NBR 6118 15.5.3)",
              f"γz; estrutura de nós fixos quando γz ≤ {_br(c('gama_z_nos_fixos'))}"),
             ("Ações horizontais no processamento", "vento e desaprumo" if horizontais else "desligadas"),

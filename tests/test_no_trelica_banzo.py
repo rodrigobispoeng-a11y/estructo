@@ -90,7 +90,7 @@ def test_forca_minima_em_todos_os_tipos():
     assert barras(p) == {"D1": pytest.approx(30.0)}
     p.casos["B"] = (-50.0, 10.0)
     assert barras(p) == {}
-    for tipo in (t for t in lt.TIPOS if t != lt.TRELICA):
+    for tipo in (t for t in lt.TIPOS if t not in lt.COM_DIAGONAIS):          # o canto da treliça também se confere barra a barra
         p = lt.sugerir(tipo, VIGA, PILAR)
         barra = (p.viga or p.pilar).nome
         for caso, f in (((20.0, 0.0, -30.0, 0.0, 0.0, 0.0), math.hypot(20, 30)), ((0.0, 0.0, -45.0, 0.0, 0.0, 0.0), None), ((0.0, 0.0, 0.0, 0.0, 20.0, 0.0), None)):

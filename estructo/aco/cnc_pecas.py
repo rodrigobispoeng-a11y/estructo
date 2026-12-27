@@ -593,7 +593,7 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
     from shapely.geometry import Polygon
     marca_do_aco, dobrada = c.aco, bool(getattr(c, "dobra", ()) or getattr(c, "dobras", ()))
     do_modelo = bool(getattr(c, "dobras", ()) or getattr(c, "bordas", ()))      # AS.7: já diz as dobras e os chanfros
-    chanfrada = parte is not None and not dobrada and not do_modelo and _tem_chanfro(parte)
+    chanfrada = parte is not None and not dobrada and not do_modelo and (_tem_chanfro(parte) or bool(getattr(c, "biseis", ())))      # o bisel pequeno, só a chapa do modelo o diz
     if chanfrada:                                            # contorno, furos e chanfros do mesmo corpo: a chapa igual pode estar virada
         c = px.chapa(parte)
     g = Polygon(c.contorno, getattr(c, "vazios", ()))

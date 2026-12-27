@@ -276,6 +276,8 @@ def montar(obra, prismas) -> Detalhe3D:
             perfil = c.tipo == pd.PERFIL and not (k and lancado.tipica(c))          # a cantoneira de ligação vai com as chapas
             if perfil:
                 cobertos[dono].update(p.id for p in prismas[dono] if _passa(p, c.caixa))
+                for i in (i for i in q.outros if i in prismas):          # a peça curva é o corpo de todas as barras dela
+                    cobertos[i].update(p.id for p in prismas[i])
                 lo, hi = de_ponta_a_ponta.get(dono, c.caixa)
                 de_ponta_a_ponta[dono] = np.minimum(lo, c.caixa[0]), np.maximum(hi, c.caixa[1])
                 if dono in inteiros:

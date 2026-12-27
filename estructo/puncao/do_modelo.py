@@ -925,9 +925,11 @@ def _taxas_pelas_barras(projeto, edificio, pav, laje, poli, lajes, proc, h, c, p
                              _bordos_livres(pav, limites, (cx, cy))), origem, lp)
 
 
-def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None, do_portico=None, das_etapas=None) -> PuncaoPilar:
+def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=None, do_portico=None, das_etapas=None,
+                    gamas_n=None) -> PuncaoPilar:
     """Monta a entrada, calcula e detalha. ErroPuncao quando o pilar não entra nesta fatia. `do_portico` e `das_etapas`: os
-    esforços da planta já lidos (`esforcos_da_puncao`)."""
+    esforços da planta já lidos (`esforcos_da_puncao`); `gamas_n`: o γn das lajes em balanço dela (`balanco.gamas_do_pavimento`)."""
+    from estructo.lajes import balanco as bl
     from estructo.lajes.processamento import cobrimento_da_laje
     from estructo.vigas.parametros import rho_min_tabela
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
@@ -1012,6 +1014,12 @@ def puncao_do_pilar(projeto, edificio, pavimento_id: str, pilar, proc, lajes=Non
     esf = girar_esforcos(esf, ang)
     if not esf:
         raise ErroPuncao("o processamento não tem combinação de ELU")
+    if gamas_n is None:
+        gamas_n = bl.gamas_do_pavimento(edificio, pav, bl.fracao_do_criterio(projeto, edificio, pav))
+    gama_n = bl.gama_n_no_pilar(laje, pav, poli, gamas_n)
+    if gama_n > 1.0:                     # D-4173
+        esf = [replace(e, f=e.f * gama_n, m_dir_x=e.m_dir_x * gama_n, m_dir_y=e.m_dir_y * gama_n) for e in esf]
+        avisos.append(f"{pilar.nome}: laje em balanço com h = {h:g} cm: FSd e os momentos × γn = {_br(gama_n)} (NBR 6118, 13.2.4.1)")
     minima = str(_crit(projeto, edificio, "puncao_armadura_minima", pav.id))
     crit = pm.Criterios(kn_por_tf=KN_POR_TF, gama_f=1.0, fyk=500.0, rho_das_barras=False, detalhe_estribo=estilo,
                         momento_em_C=_sim(_crit(projeto, edificio, "puncao_momento_no_contorno_c", pav.id)),
@@ -1158,9 +1166,11 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, proc=None) -> tupl
     do_portico = esforcos_do_portico(projeto, edificio, pav, candidatos)
     from estructo.puncao import do_portico as dp
     das_etapas = dp.das_etapas_na_planta(projeto, edificio, pavimento_id)
+    from estructo.lajes import balanco as bl
+    gamas_n = bl.gamas_do_pavimento(edificio, pav, bl.fracao_do_criterio(projeto, edificio, pav))
     for p in candidatos:
         try:
-            saida.append(puncao_do_pilar(projeto, edificio, pavimento_id, p, proc, lajes, do_portico, das_etapas))
+            saida.append(puncao_do_pilar(projeto, edificio, pavimento_id, p, proc, lajes, do_portico, das_etapas, gamas_n))
         except ErroPuncao as erro:
             avisos.append(f"{pav.nome}: {erro}")
     return saida, avisos

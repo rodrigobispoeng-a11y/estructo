@@ -11,6 +11,7 @@ pilar na planta do bloco; o polígono da seção vai em coordenadas locais em re
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Any
 
 from estructo.geometria import poligonos as pg
@@ -397,6 +398,24 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
     if bloco.altura <= embutimento:
         raise ValueError("altura do bloco deve passar do embutimento das estacas")
     return bloco
+
+
+def manter_dados_das_estacas(novas, antigas) -> list:
+    """Edição de um bloco lançado: as estacas `novas` (só posição e diâmetro, de `bloco_sob_pilares`) com os dados que as
+    `antigas` traziam (comprimento, inclinação, rigidezes, cargas admissíveis e seção), que a janela não mostra. Com o
+    mesmo número de estacas, cada uma herda da de mesma ordem; com outro número, vale o que era igual em todas. Outro
+    diâmetro é outra estaca: ficam só o comprimento, o módulo do fuste e a inclinação."""
+    if not antigas:
+        return list(novas)
+    campos = ["inclinacao", "azimute", "comprimento", "modulo"]
+    if all(abs(n.diametro - a.diametro) < 1e-9 for n in novas for a in antigas):
+        campos += ["rigidez_axial", "rigidez_transversal", "rigidez_rotacao", "rigidez_acoplada", "adm_compressao",
+                   "adm_tracao", "secao"]
+    if len(novas) == len(antigas):
+        return [replace(n, **{c: getattr(a, c) for c in campos}) for n, a in zip(novas, antigas)]
+    comuns = {c: getattr(antigas[0], c) for c in campos
+              if all(getattr(a, c) == getattr(antigas[0], c) for a in antigas)}
+    return [replace(n, **comuns) for n in novas]
 
 
 def _distancia_ao_segmento(p, a, b) -> float:

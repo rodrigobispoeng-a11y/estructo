@@ -35,6 +35,17 @@ def _nome_do_objeto(o) -> str:
     return o.primitiva.tipo if o.primitiva is not None else "Objeto"
 
 
+def _ao_mudar(campo, aplicar) -> None:
+    """`aplicar()` ao terminar de editar, só com valor novo: sair do campo sem mexer gravava o valor arredondado dele."""
+    antes = [campo.value()]
+
+    def terminou():
+        if campo.value() != antes[0]:
+            antes[0] = campo.value()
+            aplicar()
+    campo.editingFinished.connect(terminou)
+
+
 class PainelPropriedades(QGroupBox):
     def __init__(self, vista, parent: QWidget | None = None) -> None:
         super().__init__("Propriedades", parent)
@@ -103,8 +114,7 @@ class PainelPropriedades(QGroupBox):
         for n in doc.niveis:
             combo.addItem(f"{n.numero} — {n.nome}", n.numero)
         niveis = {o.nivel for o in sel}
-        if len(niveis) == 1:
-            combo.setCurrentIndex(max(combo.findData(niveis.pop()), 0))
+        combo.setCurrentIndex(combo.findData(niveis.pop()) if len(niveis) == 1 else -1)    # níveis diferentes: em branco
         gerados = set((doc.aplicacao or {}).get("objetos") or ()) if isinstance(doc.aplicacao, dict) else set()
         if any(o.id in gerados for o in sel):              # nível padrão do detalhe gerado: fixo
             combo.setEnabled(False)
@@ -150,8 +160,7 @@ class PainelPropriedades(QGroupBox):
             esp.setSuffix(" cm")
             esp.setSpecialValueText("sem C/")
             esp.setValue(float(f.espacamento_chamada or 0.0) * 100.0)
-            esp.editingFinished.connect(lambda: self._ferro_campo(
-                o.id, espacamento_chamada=(esp.value() / 100.0) or None))
+            _ao_mudar(esp, lambda: self._ferro_campo(o.id, espacamento_chamada=(esp.value() / 100.0) or None))
             self.form.addRow("Espaçamento C/", esp)
             self.campos["espacamento_chamada"] = esp
         else:
@@ -208,7 +217,7 @@ class PainelPropriedades(QGroupBox):
             ts = {t.indice: t for t in ff.trechos(o.ferro)}
             medidas |= {round(ts[i].medida_cm) for i in cd.dobras_do_ferro(o.ferro)}
         dobra.setValue(float(medidas.pop()) if len(medidas) == 1 else 0.0)
-        dobra.editingFinished.connect(lambda: dobra.value() > 0 and self._varios(ids, dobra_cm=dobra.value()))
+        _ao_mudar(dobra, lambda: dobra.value() > 0 and self._varios(ids, dobra_cm=dobra.value()))
         self.form.addRow("Dobras", dobra)
         self.campos.update(bitola_varios=bitola, dobras_varios=dobra)
 
@@ -228,7 +237,7 @@ class PainelPropriedades(QGroupBox):
         altura.setDecimals(2)
         altura.setSuffix(" mm")
         altura.setValue(float(a.altura_texto))
-        altura.editingFinished.connect(lambda: self._anotacao(o.id, altura_texto=altura.value()))
+        _ao_mudar(altura, lambda: self._anotacao(o.id, altura_texto=altura.value()))
         self.form.addRow("Altura", altura)
         self.campos.update(texto=texto, altura=altura)
 
@@ -246,14 +255,14 @@ class PainelPropriedades(QGroupBox):
         escala.setRange(0.05, 100.0)
         escala.setDecimals(2)
         escala.setValue(float(a.escala_hachura))
-        escala.editingFinished.connect(lambda: self._anotacao(o.id, escala_hachura=escala.value()))
+        _ao_mudar(escala, lambda: self._anotacao(o.id, escala_hachura=escala.value()))
         self.form.addRow("Escala", escala)
         angulo = QDoubleSpinBox()
         angulo.setObjectName("propAnguloHachura")
         angulo.setRange(-360.0, 360.0)
         angulo.setSuffix("°")
         angulo.setValue(float(a.angulo_hachura))
-        angulo.editingFinished.connect(lambda: self._anotacao(o.id, angulo_hachura=angulo.value()))
+        _ao_mudar(angulo, lambda: self._anotacao(o.id, angulo_hachura=angulo.value()))
         self.form.addRow("Ângulo", angulo)
         cor = QLineEdit(a.cor)
         cor.setObjectName("propCor")
@@ -265,7 +274,7 @@ class PainelPropriedades(QGroupBox):
         transp.setRange(0, 100)
         transp.setSuffix(" %")
         transp.setValue(round((1.0 - float(a.opacidade)) * 100))
-        transp.editingFinished.connect(lambda: self._anotacao(o.id, opacidade=1.0 - transp.value() / 100.0))
+        _ao_mudar(transp, lambda: self._anotacao(o.id, opacidade=1.0 - transp.value() / 100.0))
         self.form.addRow("Transparência", transp)
         fundo = QLineEdit(a.fundo_hachura)
         fundo.setObjectName("propFundo")

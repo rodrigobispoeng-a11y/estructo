@@ -198,11 +198,16 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29n Detalhe do nó de treliça com ponto de trabalho, triângulo de inclinação e a ponta rasgada do tubo, pelas convenções do manual do SENAI
 - [x] MET.29o Chapa de nó, rasgos e começo das barras em múltiplos de 5 mm, para fora, na conta, no DXF e no 3D, como critério da ligação
 - [x] MET.29p Parede do banzo ou pilar em tubo pela NBR 16239, no lugar da EN 1993-1-8: resistências, limites do tubo e solda da chapa (D-3522)
+- [x] MET.29q NBR 16239 nos demais tubos: parede do montante da escada marinheiro e do poste da helicoidal, no lugar da EN 1993-1-8, e curva de flambagem do tubo
+  laminado a quente ou aliviado, por critério (D-3712, D-3716, D-3814 e D-4420)
+- [ ] MET.29r Solda do degrau e do braço no montante da escada marinheiro pela NBR 16239, 6.1.5: comprimento efetivo e perna maior na macro (D-3712)
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
 - [x] MET.28d Cantoneiras na alma pelas macros e no «Importar ligações»; ligação típica dos critérios na viga inclinada e no pilar U (D-3421)
 - [x] MET.28k Chapas dos dois lados da alma na ponta recortada, para a viga em viga resistir à torção (D-4048)
+- [x] MET.28m [validação] Viga em U ou em tubo com chapa de topo ou soldada direto no apoio, na calculadora, no detalhe em DXF, nas ligações do projeto e no 3D (D-4370). Ok visual em 27/12/2026
+- [x] MET.28n [validação] Chapas da alma recortada com a viga inclinada, na calculadora, no detalhe em DXF e no 3D; o recorte da viga inclinada passa a livrar a mesa do apoio (D-4371). Ok visual em 27/12/2026
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)
@@ -240,7 +245,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.22b9 Tubo com a parede no corte e as medidas dos rasgos na folha dos conjuntos
 - [x] MET.22b10 Rasgos dos tubos no 3D, no IFC e no CNC (D-3750)
 - [x] MET.22b11 Chapas de nó do contraventamento menores: ponto de trabalho junto da viga, solda e folgas menores, medidas de 5 em 5 mm e o pilar com a excentricidade (D-3751 e D-3752)
-- [ ] MET.22b3 Suporte de terça nas pranchas (D-3162)
+- [x] MET.22b3 Suporte de terça nas pranchas (D-3162): feito na MET.9m e na MET.22h
+- [x] MET.22h [validação] No 3D com as peças exatas, a ponta típica sai cortada também na viga inclinada e no perfil com a outra ponta lançada; suportes de terça e de longarina com nome «DET. XX», quadro e detalhe próprios (D-3241). Pronto com ok visual
 - [x] MET.22c Ligação típica do detalhe verificada pelo motor da calculadora «Ligação metálica» (D-3160)
 - [x] MET.22e «Gerar detalhamento» com o que detalhar: uma ligação e as vistas dela (padrão por tipo), peças, conjuntos ou chapas escolhidas, ou todas as chapas da obra (pedido de 25/12/2026). Com a folha por conjunto de peças: uma por folha em A4, A3 ou A2, ou várias em A2 ou A1
 - [x] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)
@@ -343,7 +349,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.10g Escada marinheiro: flecha dos perfis e pilar treliçado inteiro com quem sobe, e solda do braço direto no perfil (D-3815 a D-3817)
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
 - [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
-- [ ] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira
+- [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [ ] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada
 - [ ] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
@@ -376,6 +382,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   efeitos da curvatura, 3D, vistas, IFC e pranchas com corda, flecha, raio e desenvolvimento (D-3505 a D-3507). Pronto com ok visual
 - [x] AS.4f [validação] Perfil curvo completo: marquise em balanço, ligações nas pontas, terças, contraventamento, correntes e mãos-francesas
       automáticos sobre o arco, e CNC da barra reta antes da calandra (D-3505 a D-3507)
+- [x] AS.4m Perfil curvo no Tekla: vai como peça curva nativa, volta e se atualiza (D-3732). Conferido no Tekla com `tools/bench/tekla_curvos.py`
 - [x] AS.4g Barras retas emendadas em linha: feito no MET.20q e no MET.20t (D-3508, D-3731)
 - [ ] AS.4d Dupla cantoneira: espaçadoras como peças (a chapa de nó é a MET.29j); compostos no Tekla (dois U laminados: MET.29k)
 - [x] AS.4e [validação] I de altura variável no joelho e na cumeeira da calculadora «Ligação metálica», na placa de base (calculadora e 3D), no detalhe e

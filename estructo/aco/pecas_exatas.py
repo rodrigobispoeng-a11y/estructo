@@ -93,12 +93,20 @@ class ChapaExata:
     @property
     def rotulo(self) -> str:
         """Antes das medidas nas listas; vazio na chapa."""
+        if self.madeira:
+            return "Prancha "
         return "Xadrez " if self.xadrez else "Calandrada " if self.calandrada else f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
 
     @property
     def comprada(self) -> bool:
         """Não sai do corte de chapa."""
-        return bool(self.grade or self.barra)
+        return bool(self.grade or self.barra or self.madeira)
+
+    @property
+    def madeira(self) -> str:
+        """AS.11c: a classe da prancha de madeira; vazio no aço."""
+        from estructo.modelo.pecas_soldadas import classe_da_madeira
+        return classe_da_madeira(self.aco)
 
     def texto(self, da_chapa: str = "") -> str:
         """O que a peça é, nas listas; `da_chapa` vai antes das medidas da chapa comum."""
@@ -132,7 +140,7 @@ class ChapaExata:
 
     @property
     def pintura(self) -> float:
-        return 2 * self.area * 1e-6
+        return 0.0 if self.madeira else 2 * self.area * 1e-6
 
 
 def chapa(parte: pd.ParteDetalhada) -> ChapaExata:

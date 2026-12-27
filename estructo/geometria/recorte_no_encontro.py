@@ -13,6 +13,7 @@ from dataclasses import replace
 import numpy as np
 
 from estructo.geometria import boca_de_lobo as bl
+from estructo.geometria import canto_do_recorte as cr
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
@@ -177,10 +178,12 @@ def _reto(obra, v: dict, f) -> None:
         ate = f.auto["recorte_comprimento"] if v["recorte_comprimento"] is None else v["recorte_comprimento"]
         for tira, v0, v1 in ((cima, p.h / 2 - cima, p.h / 2), (baixo, -p.h / 2, -p.h / 2 + baixo)):
             if tira and ate > x + 0.5:
-                f.recortes.append((peca, gl._t(ponto), gl._t(no_eixo(ate)), v0 / 1000, v1 / 1000, 0.0))  # noqa: SLF001
+                sen = -float(e.q.R[:, 2] @ e.X)              # a seção pende para o apoio: a quina de cima chega antes do eixo (D-4371)
+                fim = no_eixo(cr.fim_do_recorte(ate, sen / math.sqrt(1.0 - sen * sen), v0, v1))
+                f.recortes.append((peca, gl._t(ponto), gl._t(fim), v0 / 1000, v1 / 1000, 0.0))  # noqa: SLF001
                 fundo = (v0 if v0 > 0 else v1) / 1000 * e.q.R[:, 2]      # na prévia, o canto do recorte na alma e a borda dele
                 borda = (v1 if v0 > 0 else v0) / 1000 * e.q.R[:, 2]
-                f.linhas += [(gl._t(ponto + fundo), gl._t(no_eixo(ate) + fundo)), (gl._t(no_eixo(ate) + fundo), gl._t(no_eixo(ate) + borda))]  # noqa: SLF001
+                f.linhas += [(gl._t(ponto + fundo), gl._t(fim + fundo)), (gl._t(fim + fundo), gl._t(fim + borda))]  # noqa: SLF001
         f.linhas += _contorno(e.q, ponto, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
 
 

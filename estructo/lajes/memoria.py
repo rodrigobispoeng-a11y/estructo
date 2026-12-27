@@ -16,6 +16,11 @@ from estructo.lajes import macica_recortada as mr
 from estructo.lajes.painel import oposto
 
 
+# os papéis das camadas da protendida (`lajes.passiva_rpus`), como saem na memória
+NOME_PASSIVA = {dm.INFERIOR: "Positiva", dm.NEGATIVA_PILAR: "Negativa sobre o pilar", "complementar da faixa maciça": "Complementar da faixa maciça",
+                "negativo distribuído da protendida": "Negativa distribuída", "negativo de borda da protendida": "Negativa de borda"}
+
+
 @dataclass
 class ItemMemoria:
     titulo: str
@@ -130,6 +135,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         return memoria_trelicada(lp)
     if getattr(lp, "nervurada", None) is not None:
         return memoria_nervurada(lp)
+    if getattr(lp, "passiva_rpus", None) is not None:
+        return memoria_protendida(lp)
     fmt = _Fmt()
     pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
     cob = dim.parametros.cobrimento
@@ -275,6 +282,29 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         if recortada and cam.papel != dm.NEGATIVA_INTERNA:
             it.titulo += _onde_txt(parte, cam)
         saida.append(it)
+    return saida
+
+
+def nome_da_passiva(cam: dm.Camada) -> str:
+    return NOME_PASSIVA.get(cam.papel, cam.papel.capitalize()) + (f" em {cam.lado}" if cam.lado else "")
+
+
+def memoria_protendida(lp) -> list[ItemMemoria]:
+    """VI.10e9 (D-3100): a passiva da laje protendida, uma linha por barra (a faixa mais solicitada das que a usam)."""
+    pa, dim = lp.painel, lp.dimensionamento
+    saida = [ItemMemoria(f"{lp.nome}: dados", [
+        f"laje protendida, contorno dentro de {_n(pa.vao_x)} × {_n(pa.vao_y)} m, h = {_n(pa.h * 100, 0)} cm, fck = "
+        f"{_n(dim.parametros.fck, 0)} MPa, c = {_n(dim.parametros.cobrimento * 100, 1)} cm",
+        "passiva de cada RPU em cada estação: ELU com a protensão e o hiperestático dela, total na faixa ÷ largura da faixa; a direção "
+        "sem RPU é calculada como faixa sem protensão. O momento e o Np de cada estação estão na elevação da RPU"])]
+    for cam in dim.camadas:
+        saida.append(ItemMemoria(
+            f"{nome_da_passiva(cam)}: barras em {cam.direcao}",
+            [f"As,calc = {_n(cam.as_calc)} cm²/m, As,mín = {_n(cam.as_min)} cm²/m ({cam.regra_min}); adotado ø{cam.bitola:g} "
+             f"c/{round(cam.espacamento * 100)}: As,ef = {_n(cam.as_efetiva)} cm²/m "
+             f"{'OK' if cam.ok else 'o momento não cabe na seção: NÃO ATENDE' if cam.nao_coube else 'INSUFICIENTE'}",
+             *(f"aviso: {a}" for a in cam.avisos)],
+            ok=cam.ok, papel=cam.papel, direcao=cam.direcao, lado=cam.lado))
     return saida
 
 
@@ -508,7 +538,7 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
     for d, r in sorted(reg.direcoes.items()):
         it.linhas += [
             f"barras em {d}: m+ = {fmt.m(r.m_pos)} ({r.combinacao or '—'}), d = {_n(r.d * 100, 1)} cm; "
-            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m (Tabela 19.1: ρs ≥ {_n(r.fator_minimo)}·ρmín)",
+            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m ({r.regra_min})",
             f"barras das nervuras que atravessam: {_n(r.as_nervuras)} cm²/m"
             + (f"; complementar ø{r.complementar.bitola:g} c/{round(r.complementar.espacamento * 100)} = "
                f"{_n(r.complementar.as_efetiva)} cm²/m (falta {_n(r.complementar.as_calc)} cm²/m), "

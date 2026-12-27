@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from estructo.aco import fabricacao as fb
+from estructo.aco import nos_tipicos as nt
 from estructo.aplicacoes import metalica_3d as m3
 from estructo.aplicacoes import metalica_desenho as md
 from estructo.aplicacoes import metalica_nos as mn
@@ -95,11 +96,28 @@ def test_chumbadores_e_chapa_de_base_ficam_com_o_pilar(tudo):
         assert p.id not in d.trocados                                              # dois lances, em dois pavimentos: fica o do modelo
 
 
+def test_a_chapa_de_no_tipica_e_os_parafusos_dela_aparecem_com_o_apoio(tudo):
+    """A chapa de nó dos critérios não está no modelo: sai uma vez, inteira, junto do pilar ou da viga que a recebe. À mão: a caixa dela, pelos cantos."""
+    e, obra, _p, d = tudo
+    com = obra.o.edificio
+    apoio = {i: x.pecas[0] for x in com.ligacoes_metalicas for i in x.criadas.values()}
+    tipicas = [c for c in com.chapas_metalicas if c.id.startswith(nt.DO_NO)]
+    assert tipicas and not e.chapas_metalicas
+    for c in tipicas:
+        cantos = np.array([c.ponto(x, y, w) for x, y in c.contorno for w in c.faixa])
+        achados = [sum(int((np.linalg.norm(np.array(s.vertices) - q, axis=1) < 0.0005).any()) for s in d.solidos if s.id.endswith(":chapas")) for q in cantos]
+        assert set(achados) == {1}, c.nome
+        donos = {s.elemento_id for s in d.solidos if s.id.endswith(":chapas") and any((np.linalg.norm(np.array(s.vertices) - q, axis=1) < 0.0005).any() for q in cantos)}
+        assert donos == {apoio[c.id]}
+    barras = {b.id for b in e.barras_metalicas if b.perfil}
+    assert barras <= d.trocados and barras == {s.elemento_id for s in d.solidos if s.id.endswith(":perfil")} & barras          # também a partida na chapa do X
+
+
 def test_nomes_dos_nos_sao_os_das_pranchas(tudo):
     e, obra, _p, d = tudo
     nomes = [r.texto for r in d.rotulos]
     dets = [t.nome for t in obra.ligacoes for _n in t.nos]
-    assert sorted(n for n in nomes if n.startswith("DET.")) == sorted(dets) and len(dets) == 12        # 6 pilares × 2 níveis
+    assert sorted(n for n in nomes if n.startswith("DET.")) == sorted(dets) and len(dets) == 28        # 6 pilares × 2 níveis e 16 dos contraventamentos (MET.22b)
     assert sum(n.startswith("Base") for n in nomes) == 6
     assert mn.juntos(sorted(set(dets)))
     canto = next(r for r in d.rotulos if r.texto.startswith("DET.") and np.allclose(r.ponto[:2], (0.0, 0.0), atol=1e-3) and r.ponto[2] < 5)
@@ -234,8 +252,30 @@ def test_a_barra_cortada_da_tesoura_e_as_vizinhas_ficam_cada_uma_no_seu_lugar():
         fora = meio - b.inicio - ((meio - b.inicio) @ eixo) * eixo
         assert np.linalg.norm(fora) < 0.15 and 0.2 < ((meio - b.inicio) @ eixo) / b.comprimento < 0.8
         inteira = float(np.ptp(np.array(perfis[i].vertices) @ eixo)) > b.comprimento - 0.001
-        assert inteira == (i != cortada.id)
+        assert inteira == ("-B" in b.nome)                                         # as da alma param na face do banzo (MET.22b)
     assert vistas >= len(barras) - 1 and cortada.id in perfis
+
+
+def test_a_cantoneira_lancada_nao_sai_em_dobro():
+    """As duas cantoneiras da macro já estão no 3D pelo modelo: nenhuma peça daqui tem os cantos delas. E um perfil fora do catálogo não derruba o 3D."""
+    import test_macros_de_ligacao_met28 as t28
+
+    from estructo.geometria.pecas_de_aco import da_chapa
+    from estructo.modelo import ligacoes_modelo as lgm
+    g = t28.galpao()
+    t28.fazer(g, lgm.CANTONEIRAS, g.v1, g.p1)
+    d = m3.montar(md.montar(g.e, g.projeto.criterios), solidos_do_edificio(g.e))
+    cantoneiras = [c for c in g.e.chapas_metalicas if c.perfil]
+    assert len(cantoneiras) == 2
+    for c in cantoneiras:
+        cantos = np.unique(np.round(np.vstack(da_chapa(c).faces), 6), axis=0)
+        for s in d.solidos:
+            v = np.array(s.vertices)
+            assert sum(int((np.linalg.norm(v - q, axis=1) < 0.0005).any()) for q in cantos) < len(cantos) / 2, (c.nome, s.id)
+    _p, e = galpao()
+    b = e.barras_metalicas[-1]
+    b.perfil = "PERFIL QUE SAIU"
+    assert b.id not in m3.montar(md.montar(e, _p.criterios), solidos_do_edificio(e)).trocados
 
 
 def test_o_no_numerado_tem_no_3d_o_mesmo_nome_da_prancha():
@@ -250,7 +290,7 @@ def test_o_no_numerado_tem_no_3d_o_mesmo_nome_da_prancha():
     obra = md.montar(e, p.criterios)
     nos = [r.texto for r in m3.montar(obra, solidos_do_edificio(e)).rotulos if r.texto.startswith("DET.")]
     assert {n: nos.count(n) for n in nos} == {t.nome: t.quantidade for t in obra.ligacoes}
-    assert sorted(set(nos)) == [f"DET. {k:02d}" for k in range(1, 7)] and nos.count("DET. 01") == 3
+    assert sorted(set(nos)) == [f"DET. {k:02d}" for k in range(1, 16)]
 
 
 # --- na janela ----------------------------------------------------------------------------------------------------------
@@ -274,10 +314,10 @@ def test_botao_liga_as_pecas_e_os_nomes(janela):
     assert v.cena.detalhe is not None and not v.nomes_dos_nos_ligados and v.acoes_exatas["pecas"].isChecked()
     assert j.vistas_desenho._obra is not None                                       # noqa: SLF001 (a mesma montagem serve às pranchas)
     v.acoes_exatas["nomes"].trigger()
-    assert len(v.rotulos_dos_nos_a_vista()) == 18 and v._nomes_dos_nos[1].n_rotulos == 18  # noqa: SLF001
+    assert len(v.rotulos_dos_nos_a_vista()) == 34 and v._nomes_dos_nos[1].n_rotulos == 34  # noqa: SLF001
     e = v.cena.edificio
     v.cena.cortar(CaixaCorte((-1, -1, 2), (1, 1, 5)))                                # só o nó do canto no nível 4,00
-    assert [r.ponto[:2] for r in v.rotulos_dos_nos_a_vista()] == [(0.0, 0.0)]
+    assert [r.ponto[:2] for r in v.rotulos_dos_nos_a_vista()] == [(0.0, 0.0)] * 2                      # o das vigas e o do contraventamento
     v.cena.cortar(None)
     v3 = _viga(e, "V3")
     antes = v.cena.detalhe

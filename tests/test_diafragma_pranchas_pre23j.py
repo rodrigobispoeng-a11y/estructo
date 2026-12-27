@@ -91,7 +91,7 @@ def test_barra_da_borda_nao_fura_pilar_nem_sai_da_laje(dois_pisos):
     _p, e, _l, armaduras = dois_pisos
     for arm in armaduras:
         pav = next(p for p in e.pavimentos if p.id == arm.pavimento_id)
-        piso, pilares = dg.Piso(e, pav, 1), da._pilares_no_piso(e, pav)
+        piso, pilares = dg.Piso(e, pav, 1), da.dg.secoes_dos_pilares(e, [i.cota for i in e.instancias_de(pav.id)])
         assert len(arm.bordas) == 4
         for b in arm.bordas:
             for i in range(b.n):

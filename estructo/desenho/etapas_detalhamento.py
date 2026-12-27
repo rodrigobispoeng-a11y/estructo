@@ -156,6 +156,8 @@ def _em_dia(projeto, edificio, detalhador: str, tipo: str, descricao: str, escol
     from estructo.aplicacoes import vigota_montagem_desenho as vmd
     from estructo.desenho import verificacao as vf
     docs, avisos = dt.gerar(projeto, edificio, (detalhador,), escolha=escolha)
+    if getattr(escolha, "inteira", False):           # MET.34c: a obra inteira e os gabaritos pedidos
+        escolha = None
     if so is not None:
         docs = [d for d in docs if dt.chave(d) in so]
     if detalhador == "metalicas":                    # quem saiu com a obra inteira continua marcado

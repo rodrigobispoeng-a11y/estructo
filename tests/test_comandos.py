@@ -25,6 +25,9 @@ def test_todo_botao_do_ribbon_esta_no_registro(registro):
         for grupo in aba.grupos:
             for item in grupo.itens:
                 c = registro.obter(item.id)
+                if item.id in aba.copias:                 # IU.RM1: repetido na aba da estrutura metálica
+                    assert c.aba != aba.nome and c.rotulo == item.rotulo
+                    continue
                 if item.id in COMANDOS_EM_VARIAS_ABAS and aba.nome != "Modelo":
                     assert (c.aba, c.grupo, c.rotulo) == ("Modelo", "Modificar", item.rotulo)   # 07/12/2026: repetido
                     continue

@@ -69,9 +69,9 @@ def _titulo(f, posicao, escala: int, da_secao: int) -> None:
                 alinhar="esquerda")
 
 
-def _planta(f, posicao) -> float:
+def _planta(f, posicao, xs=(), ys=()) -> float:
     """O painel visto de cima; em cima a cadeia do comprimento e à direita a da largura, cada uma com o total por fora.
-    Devolve o fundo dela."""
+    `xs` e `ys`: outros pontos das cadeias. Devolve o fundo dela."""
     t, planta = f.t, posicao.planta
     c, b = posicao.comprimento, posicao.largura
     aneis = [planta.exterior, *planta.interiors]
@@ -82,8 +82,8 @@ def _planta(f, posicao) -> float:
         for p, q in (((x0, y0), (x1, y1)), ((x0, y1), (x1, y0))):
             f.prim(pd.N_AUXILIAR, "Linha", [p, q])
     pontos = [p for anel in aneis for p in anel.coords]
-    for total, valores, ponto, lado in ((c, pd._unicos(x for x, _y in pontos), lambda v: (v, b), (0.0, 1.0)),
-                                        (b, pd._unicos(y for _x, y in pontos), lambda v: (c, v), (1.0, 0.0))):
+    for total, valores, ponto, lado in ((c, pd._unicos([*(x for x, _y in pontos), *xs]), lambda v: (v, b), (0.0, 1.0)),
+                                        (b, pd._unicos([*(y for _x, y in pontos), *ys]), lambda v: (c, v), (1.0, 0.0))):
         cadeia = len(valores) > 2
         if cadeia:
             for v0, v1 in itertools.pairwise(valores):

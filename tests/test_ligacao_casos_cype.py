@@ -1,11 +1,14 @@
 """Ligações rodadas no CYPE Connect v2026.a em 25/12/2026 (D-3234, D-3235, D-3237): força nos parafusos e pressão de contato no furo.
 
 Os números da coluna do CYPE foram lidos na tela do programa, com aço S275, parafusos M16 8.8 e chapa de 10 mm."""
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
 pytest.importorskip("scipy")
 from estructo.aco import ligacao_mef as lm  # noqa: E402
+from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo.aco import secoes as se  # noqa: E402
 from estructo.aco.materiais import Aco  # noqa: E402
@@ -30,6 +33,73 @@ def test_viga_em_viga_com_recorte():
     assert sorted(_aproveitamentos(r, "Pressão de contato")) == pytest.approx([23.79, 37.49, 37.61], rel=0.02)
 
 
+def test_vigas_dos_dois_lados():
+    """IPE 300 com chapa de topo nos dois lados de um HE 200 B, 25 e 15 kN·m; o parafuso mais tracionado, 77,08 %."""
+    p = lt.Parametros(tipo=lt.TOPO, viga=lt.Barra("V1", IPE300, S275), pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), aco_chapa=S275,
+                      t_chapa=12, sobra_sup=12, solda_mesa=4.5, solda_alma=4, fw=427.62, casos={"LC1": (0, 0, -10, 0, 25, 0)},
+                      furos=lt.Furacao(16, "6.8", 2, [(y, z) for z in (-100, 0, 100) for y in (-50, 50)]))
+    p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, 15, 0)})
+    assert max(_aproveitamentos(lm.calcular(lt.montar(p)), "Tração no parafuso")) == pytest.approx(77.08, rel=0.02)
+
+
+def _joelho_dos_dois_lados(m1, m2, classe="6.8", chanfro=0.0):
+    """IPE 300 subindo 10° de um lado do HE 200 B e descendo 10° do outro, com um par de enrijecedores inclinados (D-3697).
+
+    O CYPE centra os parafusos na ponta da viga, a 12 mm da mesa do pilar: 12·tan 10° = 2,1 mm acima do eixo na face na que sobe, e abaixo na que desce."""
+    def furos(sobe):
+        return lt.Furacao(16, classe, 2, [(y, z + sobe * 12 * np.tan(np.radians(10))) for z in (-100, 0, 100) for y in (-50, 50)])
+
+    def portico(angulo):
+        return po.Portico(angulo=angulo, misula=po.NENHUMA, fim=po.CONTINUA, tampa=0.0)
+
+    p = lt.Parametros(tipo=lt.JOELHO, viga=lt.Barra("V1", IPE300, S275), pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), aco_chapa=S275,
+                      t_chapa=12, sobra_sup=12, sobra_inf=10, solda_mesa=4.5, solda_alma=4, fw=427.62, enrijecedores=10, chanfro=chanfro,
+                      casos={"LC1": (0, 0, -10, 0, m1, 0)}, furos=furos(1), portico=portico(10.0))
+    p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, m2, 0)}, furos=furos(-1), portico=portico(-10.0),
+                      desnivel=200 * np.tan(np.radians(10)))
+    return lt.montar(p)
+
+
+def _filetes(r):
+    return {v.elemento: 100 * v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete"}
+
+
+@pytest.mark.lento
+@pytest.mark.parametrize("m2,v1,b1,mesa_v1,mesa_b1", [(15.0, 73.79, 43.59, 54.60, 29.65), (-15.0, 74.11, 43.27, 66.66, 43.27)])
+def test_joelho_dos_dois_lados(m2, v1, b1, mesa_v1, mesa_b1):
+    r = lm.calcular(_joelho_dos_dois_lados(25, m2), rigidez=False)
+    tracao = _aproveitamentos(r, "Tração no parafuso")
+    assert (max(tracao[:6]), max(tracao[6:])) == pytest.approx((v1, b1), rel=0.03)
+    solda = _filetes(r)
+    comprimida = "Outro lado: mesa inferior, por fora" if m2 > 0 else "Outro lado: mesa superior, por fora"
+    assert (solda["mesa inferior, por fora"], solda[comprimida]) == pytest.approx((mesa_v1, mesa_b1), rel=0.10)
+
+
+@pytest.mark.lento
+@pytest.mark.parametrize("m1,m2,classe,perna,parafuso,na_alma", [(25, -15, "6.8", 4 * 2 ** 0.5, 74.00, 14.48), (35, -35, "8.8", 3.0, 76.44, 48.71)])
+def test_solda_do_enrijecedor_na_alma_do_pilar(m1, m2, classe, perna, parafuso, na_alma):
+    """Com os cantos chanfrados em 25 mm, a solda que leva a diferença dos momentos ao painel fica 9 % e 16 % acima da maior do CYPE: do lado seguro, e a menos de 20 %."""
+    g = _joelho_dos_dois_lados(m1, m2, classe, chanfro=25.0)
+    g.e = 210000.0                                          # o módulo do aço do CYPE
+    for s in g.soldas:
+        if "na alma" in s.nome:
+            s.garganta = perna / 2 ** 0.5
+    r = lm.calcular(g, rigidez=False)
+    assert max(_aproveitamentos(r, "Tração no parafuso")) == pytest.approx(parafuso, rel=0.03)
+    assert 1.0 <= max(v for n, v in _filetes(r).items() if "na alma" in n) / na_alma <= 1.20
+
+
+def test_enrijecedor_comum_leva_o_maior_chanfro():
+    p = lt.sugerir(lt.SOLDADA, lt.Barra("V1", IPE300, S275), lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275))
+    p.casos = {"LC1": (0, 0, -10, 0, 20, 0)}
+    p = lt.sugerir_outra(p)
+    for deste, dela in ((25.0, 40.0), (0.0, 40.0), (40.0, 25.0)):
+        p.chanfro, p.outra.chanfro = deste, dela
+        g = lt.montar(p)
+        areas = [lm._regiao(q)[0].area for q in g.pecas if q.nome.startswith("Enrijecedor")]
+        assert areas == pytest.approx([0.170 * 0.0955 - 0.040 ** 2] * 4, rel=1e-4)
+
+
 def test_viga_na_alma_do_pilar():
     r = lm.calcular(lt.montar(lt.Parametros(apoio=lt.ALMA, dentro=True, pilar=lt.Barra("P1", se.secao_i(0.240, 0.240, 0.010, 0.017, 0.021), S275),
                                             furos=_furos(), **VIGA)))
@@ -40,10 +110,13 @@ def test_viga_na_alma_do_pilar():
 def test_uma_cantoneira_so():
     """A borda da aba, a 28,5 mm do furo, governa a pressão de contato: 19,5 mm livres, medidos da quina."""
     L = se.secao_l(0.063, 0.063, 0.006)
-    r = lm.calcular(lt.montar(lt.Parametros(
+    g = lt.montar(lt.Parametros(
         tipo=lt.TRELICA, pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), diagonais=[lt.Diagonal(lt.Barra("V1", L, S275), 0.0, 2, 28.5, 1)],
         aco_chapa=S275, t_chapa=10, altura_chapa=160, folga=15, solda_alma=5 / 2 ** 0.5, fw=427.62, entre_furos=60, ponta=30, no_x=100,
-        furos=lt.Furacao(16, "8.8", 2, []), casos={"LC1": (60,)})))
+        furos=lt.Furacao(16, "8.8", 2, []), casos={"LC1": (60,)}))
+    g.peca(lt.CHAPA_DE_NO).poligonos = [np.array([[0.1, 0, -0.08], [0.1, 0, 0.08], [0.235, 0, 0.08], [0.235, 0, -0.08]])]          # retangular, como no caso
+    r = lm.calcular(g)
+    assert max(_aproveitamentos(r, "Solda de filete")) == pytest.approx(32.10, rel=0.03)
     corte = sorted(float(np.linalg.norm(b.corte)) if np.ndim(b.corte) else float(b.corte) for b in r.casos[0].parafusos.values())
     assert corte == pytest.approx([31.26, 31.79], rel=0.02)
     assert _aproveitamentos(r, "Pressão de contato") == pytest.approx([71.10, 69.89], rel=0.02)
@@ -59,6 +132,9 @@ def test_cantos_do_enrijecedor_e_do_recorte():
     nome = next(q.nome for q in g.pecas if q.nome.startswith("Enrijecedor"))
     assert lm._regiao(g.peca(nome))[0].area == pytest.approx(0.170 * 0.0955 - 0.025 ** 2, rel=1e-4)
     assert sorted({round(1000 * float(np.linalg.norm(s.b - s.a)), 1) for s in g.soldas if s.de == nome}) == [70.5, 120.0]
+    p.chanfro = 10.0                                        # menor que o raio de concordância, 18
+    with pytest.raises(lm.LigacaoInvalida, match="concordância"):
+        lt.montar(p)
     p.chanfro = 80.0
     with pytest.raises(lm.LigacaoInvalida, match="chanfro"):
         lt.montar(p)

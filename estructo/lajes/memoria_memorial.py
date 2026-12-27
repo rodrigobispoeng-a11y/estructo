@@ -27,6 +27,7 @@ from estructo.memoria import numero_br as _br
 NORMA = "NBR 6118:2023"
 KN_POR_TF = 9.80665
 CATEGORIA = "Lajes"
+ORIGEM_DO_PI = "NBR 9062:2017 e NBR 6118:2023; D-3340 a D-3343"
 
 
 def _tf(kn: float, casas: int = 2) -> str:
@@ -244,12 +245,39 @@ def _alveolar(lp) -> me.Secao:
     return me.Secao("Painéis alveolares", blocos + [me.Aviso(t[:1].upper() + t[1:] + ".") for t in dict.fromkeys(avisos)])
 
 
+def _do_pi(lp) -> list[me.Secao]:
+    """PRE.23: as verificações de cada peça da laje."""
+    from estructo.lajes import paineis_pi as lpi
+    secoes = []
+    for peca in lp.pi.pecas:
+        meus = [p for p in lp.pi.paineis if p.peca is peca]
+        motivos = list(dict.fromkeys(p.motivo for p in meus if p.motivo))
+        titulo = f"Painel π {peca.nome} ({len(meus)} na laje)"
+        blocos = [me.Verificacao("Painel", None, None, "", "D-3345", me.NAO_VERIFICADO, observacao=m) for m in motivos]
+        if peca.falha:
+            blocos.append(me.Aviso(f"Não atende: {peca.falha}."))
+        elif peca.armado is not None and any(not p.motivo for p in meus):
+            d = peca.armado.dados
+            blocos.append(me.Paragrafo(f"Vão de {_br(d.vao)} m, apoio de {_br(d.apoio * 100, 1)} cm, laje de {_br(lp.altura_alveolar * 100, 1)} cm "
+                                       "com a capa. " + ". ".join(f"{onde}: {o_que}" for onde, o_que in lpi.armadura(peca.armado)) + "."))
+            blocos += [me.Verificacao(c.nome, c.solicitante, c.resistente, c.unidade, ORIGEM_DO_PI, _situacao(c.ok), observacao=c.obs)
+                       for c in peca.armado.conferencias]
+            if peca.contraflecha > 0.0:
+                blocos.append(me.Aviso(f"Contraflecha de {_br(peca.contraflecha * 100, 1)} cm na fôrma."))
+        secoes.append(me.Secao(titulo, blocos))
+    return secoes
+
+
 def memoria_da_laje(lp, pavimento_id: str = "", pavimento: str = "", vizinhas: dict | None = None) -> me.Memoria:
     nome = f"Laje {lp.nome}" + (f" ({pavimento})" if pavimento else "")
     m = me.Memoria(lp.laje_id, nome, CATEGORIA, pavimento_id)
     if getattr(lp, "alveolar", None) is not None and lp.alveolar.paineis:
         m.secoes.append(_alveolar(lp))
         m.pendencias += sorted({f"painel não verificado: {p.motivo}" for p in lp.alveolar.paineis if p.motivo})
+        return m
+    if getattr(lp, "pi", None) is not None and lp.pi.paineis:
+        m.secoes += _do_pi(lp)
+        m.pendencias += sorted({f"painel não verificado: {p.motivo}" for p in lp.pi.paineis if p.motivo})
         return m
     if lp.dimensionamento is None:
         motivo = texto_do_motor(str(lp.erro or "sem dimensionamento"))

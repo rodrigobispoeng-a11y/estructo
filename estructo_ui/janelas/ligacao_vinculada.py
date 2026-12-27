@@ -6,6 +6,7 @@ todos os nós da ligação. A faixa de cima diz de quem é o detalhe e se o 3D c
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 
 import shiboken6
 from PySide6.QtCore import QObject, Qt
@@ -18,12 +19,13 @@ from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import nos_na_base as nb
+from estructo.geometria import ligacoes_portico as gp
 from estructo.modelo import ligacoes_projeto as lgp
 from estructo_ui.ferramenta_isolada import DESATUALIZADO
 
 DO_PROJETO = "Vem dos nós desta ligação: mude no modelador"
 DAS_DUAS = "As vigas opostas têm o mesmo detalhe: o que muda de um lado para o outro são os esforços, sempre os da mesma combinação"
-DIFERENTES = "As vigas opostas têm perfis ou níveis diferentes: cada uma tem o seu detalhe. Troque a viga à vista em «Lado nos campos»"
+DIFERENTES = "As vigas opostas têm perfis, níveis ou inclinações diferentes: cada uma tem o seu detalhe. Troque a viga à vista em «Lado nos campos»"
 DA_FUNDACAO = "Vem de {}, a fundação lançada sob o pilar: mude-a no modelo e use «Atualizar esforços» na lista de ligações"
 SO_UMA = "Nenhum nó desta ligação tem viga igual, no mesmo nível, do outro lado do apoio"
 ESFORCOS = {lgp.DO_PORTICO: "esforços do pórtico", lgp.DIGITADOS: "esforços digitados", lgp.DE_EXEMPLO: "esforços de exemplo: digite os do projeto"}
@@ -39,9 +41,9 @@ def _casos_de(entrada: dict) -> tuple[dict, dict]:
 
 
 def _esforcos_de(entrada: dict) -> tuple:
-    """Os casos com a força de cada contraventamento preso na base."""
+    """Os casos, a compressão do tubo que recebe a chapa de nó (D-3522), que vem do pórtico com eles, e a força de cada contraventamento preso na base."""
     barras = [b.get("forcas") or {} for n in entrada.get("nos", ()) for b in n["barras"]]
-    return *_casos_de(entrada), {k: [f.get(k, 0.0) for f in barras] for k in entrada.get("casos", {})}
+    return *_casos_de(entrada), entrada.get("uso_do_apoio", 0.0), {k: [f.get(k, 0.0) for f in barras] for k in entrada.get("casos", {})}
 
 
 class LigacaoVinculada(QObject):
@@ -55,15 +57,20 @@ class LigacaoVinculada(QObject):
         self.mensagem, self._dois_lados, self.ilegivel = "", False, ""
         self._em_calculo: dict | None = None
         self._partida: dict | None = None
+        vigas = [(q or {}).get("viga") for q in (x.entrada, x.entrada.get("outra"))]
+        tipos = set.intersection(*(set(lp.tipos_para(x.no, (v or {}).get("perfil", ""))) for v in vigas))
         for i in reversed(range(c.tipo.count())):
-            if c.tipo.itemData(i) not in lp.TIPOS_DO_NO[x.no]:
+            if c.tipo.itemData(i) not in tipos:
                 c.tipo.blockSignals(True)
                 c.tipo.removeItem(i)
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
         c.faixa.texto.setMinimumWidth(700)                   # sem isto a altura mínima da janela conta o texto quebrado em sete linhas
         c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
-        for w in (c.viga, c.pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo):
+        if x.no in lgp.DE_PORTICO:
+            c.do_no = self._medidas_do_no
+        for w in (c.viga, c.pilar, c.banzo, c.mesa_de_baixo, c.variavel_viga, c.variavel_pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo,
+                  c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.reta_pilar, c.outro_lado, c.abre_outro):
             w.setEnabled(False)
             w.setToolTip(DO_PROJETO)
         self.guardar_bt, self.importar_bt, self.parecidos_bt = QPushButton("Guardar"), QPushButton("Importar para o 3D"), QPushButton()
@@ -84,6 +91,21 @@ class LigacaoVinculada(QObject):
         self._carregar()
         self._ver_parecidos()
 
+    def _medidas_do_no(self, chapa: str) -> gp.Medidas:
+        """Com a chapa onde a entrada a tem, as da entrada: quem as relê do modelo é a lista. Noutra posição, as do nó de agora."""
+        p = gd.ler(self.x.entrada)
+        if self.x.dois_detalhes and self.calc.no_outro:     # a segunda viga, com o ângulo contado com o pilar como na primeira
+            return replace(gp.Medidas.de(p), viga=p.outra.viga, angulo=p.outra.portico.angulo)
+        if p.portico.chapa == chapa:
+            return gp.Medidas.de(p)
+        lugar = self.controle.leitura(com_esforcos=False).por_pecas().get(tuple(self.x.lugares[0].pecas))
+        if lugar is None or lugar.quadro is None:
+            return gp.Medidas.de(p)
+        try:
+            return lugar.quadro.medidas(chapa)
+        except ValueError as erro:                           # a da macro, que a calculadora não conhece
+            raise LigacaoInvalida(str(erro)) from None
+
     # --- entre o projeto e os campos --------------------------------------------------------------------------------------
     def _carregar(self) -> None:
         e = self.x.entrada
@@ -92,6 +114,8 @@ class LigacaoVinculada(QObject):
         self.calc.nome.setText(self.x.nome)
         try:
             self.calc.abrir_dados(gd.ler(e), e.get("limite", gd.LIMITE), e.get("vao", gd.VAO), self.x.origem == lgp.DE_EXEMPLO)
+            if self.x.no == lgp.TRELICA:
+                self.calc.travar_barras(DO_PROJETO)
             self.ilegivel = ""
         except LigacaoInvalida as erro:
             self.ilegivel = str(erro)
@@ -137,6 +161,9 @@ class LigacaoVinculada(QObject):
         self.calc.casos_de_exemplo = self.x.origem == lgp.DE_EXEMPLO
         casos, dela = self._casos_da_tela()
         self._partida["casos"] = casos
+        if self.calc._apoio_em_tubo():  # noqa: SLF001
+            self.calc.uso_do_apoio.setValue(self.x.entrada.get("uso_do_apoio", 0.0))
+            self._partida["uso_do_apoio"] = self.calc.uso_do_apoio.value()
         nb.guardar(self._partida, self.calc.nos)
         gd.por_a_outra(self._partida, dela, self.x.dois_detalhes)
         self.calc._entrada_mudou()  # noqa: SLF001
@@ -154,7 +181,7 @@ class LigacaoVinculada(QObject):
         except LigacaoInvalida:
             return None
         n = len(self.calc._barras_do_no())  # noqa: SLF001
-        return *self._casos_da_tela(), {k: list(v[len(v) - n:]) for k, v in linhas.items()}
+        return *self._casos_da_tela(), self.calc.uso_do_apoio.value(), {k: list(v[len(v) - n:]) for k, v in linhas.items()}
 
     def entrada(self) -> dict | None:
         """A dos campos; None quando algum não se lê."""
@@ -176,7 +203,7 @@ class LigacaoVinculada(QObject):
         y = copy.deepcopy(self.x)
         if e != self._partida or resultado is not None:
             if _esforcos_de(e) != _esforcos_de(self.x.entrada):
-                if self.x.origem != lgp.DE_EXEMPLO or e["casos"] != self.x.entrada["casos"] or _esforcos_de(e)[2] != _esforcos_de(self.x.entrada)[2]:      # só os da oposta: os desta ainda são de exemplo
+                if self.x.origem != lgp.DE_EXEMPLO or e["casos"] != self.x.entrada["casos"] or _esforcos_de(e)[3] != _esforcos_de(self.x.entrada)[3]:      # só os da oposta: os desta ainda são de exemplo
                     y.origem = lgp.DIGITADOS
                 y.modelo = ""
             y.entrada = e
@@ -340,7 +367,8 @@ class LigacaoVinculada(QObject):
             antes, editando = self.x.entrada, self.mudada
             nova = atual.entrada != antes or atual.resultado != self.x.resultado
             self.x = copy.deepcopy(atual)
-            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), _nos_de(e), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] if dois else [])]  # noqa: E731
+            barras = lambda e, dois=atual.dois_detalhes: [e.get("viga"), e.get("pilar"), e.get("desnivel"), e.get("distancia"), e.get("cone_outro"), *(e.get(k) for k in (*cb.CAMPOS, "vizinhas")), _nos_de(e), *((e.get("portico") or {}).get(c) for c in ("angulo", "angulo_outro")), *([(e.get("outra") or {}).get(c) for c in ("viga", "desnivel")] + [((e.get("outra") or {}).get("portico") or {}).get("angulo")] if dois else []),
+                                                               *([d[c] for c in ("perfil", "aco", "angulo", "vira", "atras")] for d in e.get("diagonais", ()))]  # noqa: E731
             if atual.dois_detalhes == self.calc.mesmo_detalhe or barras(atual.entrada) != barras(antes):
                 self.calc.mesmo_detalhe = not atual.dois_detalhes
                 self._carregar()                            # outro perfil, aço ou desnível, ou a oposta com detalhe próprio: a edição não vale mais

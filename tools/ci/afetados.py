@@ -219,6 +219,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--saida", default="")
     ap.add_argument("--profundidade", type=int, default=None, help="no máximo N importações do que mudou")
     args = ap.parse_args(argv)
+    # 26/12/2026: antes de escolher os testes, o pré-teste recusa o PR que desfaz a main em silêncio (merge -s ours)
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import sem_reversao
+    if sem_reversao.main(["--base", args.base]):
+        return 1
     try:
         mudados = mudados_desde(args.base)
     except subprocess.CalledProcessError as e:

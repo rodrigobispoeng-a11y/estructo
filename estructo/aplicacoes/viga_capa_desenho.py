@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from estructo.aplicacoes import pilar_detalhe as pdt
 from estructo.aplicacoes import viga_desenho as vd
+from estructo.colisao import capa_3d
 from estructo.desenho import documento as dd
 from estructo.desenho.ferro_desenho import FORMATO_TQS
 from estructo.desenho.ferros import texto_bitola
@@ -21,7 +22,6 @@ from estructo.vigas import capa_negativa as cn
 APLICACAO = "viga_capa"
 DO_APOIO_AO_CORTE = 0.60            # m, da face do pilar ao símbolo do corte, livre do nome do pilar
 ENTRE_NOTAS = 0.36                  # cm de papel
-COTA_DA_SECAO = 0.45                # cm de papel, da face da seção à linha de cota
 
 
 def documentos(edificio, armadas) -> list[dd.DocumentoDesenho]:
@@ -46,7 +46,7 @@ def documento(viga, capa, nome: str) -> dd.DocumentoDesenho:
     doc.aplicacao = {"tipo": APLICACAO, "formato": FORMATO_TQS, "escala": vd.E, "escala_corte": vd.S, "viga_id": capa.viga_id,
                      "apoios": [{"nome": a.nome, "msd": round(a.msd, 3), "d": round(a.d, 4), "fck": a.fck, "necessaria": round(a.necessaria, 3),
                                  "adotada": round(a.adotada, 3)} for a in capa.apoios],
-                     "objetos": [o.id for o in d.objetos]}
+                     "modelo_3d": capa_3d.dados(capa, v.faixas), "objetos": [o.id for o in d.objetos]}
     return doc
 
 
@@ -140,7 +140,7 @@ class _Desenho(vd._Viga):
                 d.circulo(vd.N_PONTOS, (px, py), vd.R_PONTO)
                 self._ponto(px, py)
             camadas.setdefault(round(y, 3), []).append((px, py, phi, n))
-        xr, anterior = q(direita, 0.0)[0], None
+        xr, anterior, chamada = q(direita, 0.0)[0], None, 1.0
         for _y, pontos in sorted(camadas.items(), reverse=True):
             px, py = max(p[:2] for p in pontos)
             yt = py if anterior is None else min(py, anterior - vd.T_ROT_CORTE - 0.06)
@@ -150,6 +150,7 @@ class _Desenho(vd._Viga):
                 iguais = [p for p in pontos if p[3] == n]
                 palavras += (["+"] if palavras else []) + [str(len(iguais)), f"N{n}", f"ø {texto_bitola(iguais[0][2])}"]
             d.linha(vd.N_COTA_PONTA, (px, py), (xr + vd.ROT_CORTE_DX - 0.09, yt))
+            chamada = max(chamada, pdt.largura(" ".join(palavras), vd.T_ROT_CORTE))
             d.palavras(vd.N_TEXTOS_ARMACAO, palavras, (xr + vd.ROT_CORTE_DX, yt - vd.ROT_CORTE_BASE), vd.T_ROT_CORTE)
         meio, texto = q((u0 + u1) / 2.0, base + self.capa.h_peca / 2.0), pdt.largura("Peça")
         cabe = texto + 0.2 <= (alma - 2.0 * c) * k                 # na alma estreita, o nome vai ao lado dela
@@ -157,7 +158,7 @@ class _Desenho(vd._Viga):
         cantos = [q(esquerda, base + v)[1] for v in (0.0, self.capa.h_peca, topo)]
         for ya, yb, valor in ((cantos[0], cantos[1], self.capa.h_peca), (cantos[1], cantos[2], topo - self.capa.h_peca)):
             d.cota((x0, ya), (x0, yb), (-1.0, 0.0), vd._cm(valor * 100.0), nivel=vd.N_COTAS, fora="a" if ya == cantos[0] else "b")
-        return xr + vd.ROT_CORTE_DX + 1.0, cantos[0]
+        return xr + vd.ROT_CORTE_DX + chamada, cantos[0]
 
     def _ponto(self, x: float, y: float) -> None:
         r, cantos = vd.R_PONTO, [math.radians(45.0 * i) for i in range(8)]

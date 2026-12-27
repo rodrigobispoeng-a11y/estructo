@@ -108,9 +108,11 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
     """O pickle do conteúdo exato que o global lê: o edifício sem a documentação (`FORA_DA_ASSINATURA`, menos os perfis
     de cabo) e sem os campos de desenho e as revisões dos elementos e pavimentos, mais os demais dados do projeto (sem os
     outros edifícios). None quando não se converte (então nada é lido nem guardado)."""
+    from estructo.aco import biblioteca
     from estructo.processamento import FORA_DA_ASSINATURA, sem_opcoes_de_desenho
     edificio = sem_opcoes_de_desenho(edificio)
     try:
+        biblioteca.sincronizar(projeto)                                          # BP.1
         fora = (set(FORA_DA_ASSINATURA) - {"perfis_cabos"}) | {"familias_consolo"}   # P.12e1c: o global não lê o consolo
         # R.14: o que fica fora da chave (os documentos são quase todo o edifício detalhado) nem se converte
         classe, nomes = _da_classe(type(edificio))
@@ -120,6 +122,9 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
             campos["barras_metalicas"] = [_sem_desenho(b) for b in barras]
         if nos := campos.pop("nos_metalicos", None):                     # MET.20g
             campos["nos_metalicos"] = [_sem_desenho(n) for n in nos]
+        from estructo.cargas.guarda_corpos import lidas_pelo_calculo
+        if macros := lidas_pelo_calculo(edificio):                       # AS.5
+            campos["macros_no_calculo"] = _puro(macros)
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

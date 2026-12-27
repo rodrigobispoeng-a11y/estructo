@@ -22,7 +22,7 @@ NIVEIS = (*(x for x in ld.NIVEIS if x[0] not in (ld.N_FERRO, ld.N_NUMERO, ld.N_N
           (td.N_VIGOTA, "Vigotas treliçadas"), (td.N_TIPO_VIGOTA, "Tipos das vigotas"), (N_ESCORA, "Linhas de escoras"),
           (td.N_TABELA, "Linhas da tabela"), (td.N_TABELA_TEXTO, "Textos da tabela"))
 TRACO_MM, VAZIO_MM, GUIA_MM = 4.0, 1.5, 0.8        # a guia sobre as escoras: duas tracejadas a 0,8 mm
-TITULO_QUADRO_MM, LINHA_MM, CABECALHO_MM, TEXTO_MM, NOTA_MM = 5.0, 4.0, 7.0, 2.0, 3.6
+TEXTO_MM, NOTA_MM = 2.0, 3.6
 # (cabeçalho, segunda linha, largura mm)
 COLUNAS = (("Laje", "", 12.0), ("Vigota", "", 14.0), ("Peças", "", 12.0), ("Compr.", "cm", 14.0), ("Treliça", "", 20.0), ("Peso", "kgf", 13.0),
            ("Pontos de", "içamento", 18.0), ("Ponta", "cm", 13.0), ("Entre", "cm", 13.0), ("Linhas de", "escoras", 18.0), ("Distância", "cm", 18.0),
@@ -152,35 +152,7 @@ def _linhas_do_quadro(processadas: list) -> list[tuple]:
 
 def _quadro(objetos, processadas, x0: float, topo: float, mm: float) -> float:
     """O quadro com o canto de cima à esquerda em (`x0`, `topo`); devolve o fundo dele."""
-    linhas = _linhas_do_quadro(processadas)
-    xs = [0.0]
-    for k, (_a, _b, w) in enumerate(COLUNAS):
-        xs.append(xs[-1] + max(w, 3.0 + max(largura_do_texto(linha[k], TEXTO_MM) for linha in linhas)))
-    y1 = TITULO_QUADRO_MM + CABECALHO_MM
-    fundo = y1 + LINHA_MM * len(linhas)
-
-    def reta(a, b):
-        objetos.append(td._linha(td.N_TABELA, (x0 + a[0] * mm, topo - a[1] * mm), (x0 + b[0] * mm, topo - b[1] * mm)))
-    for y in (0.0, TITULO_QUADRO_MM, y1, *(y1 + LINHA_MM * (k + 1) for k in range(len(linhas)) if k == len(linhas) - 1 or linhas[k + 1][0])):
-        reta((0.0, y), (xs[-1], y))
-    for x in (xs[0], xs[-1]):
-        reta((x, 0.0), (x, fundo))
-    for x in xs[1:-1]:
-        reta((x, TITULO_QUADRO_MM), (x, fundo))
-
-    def texto(t, x, y, h=TEXTO_MM):
-        td._txt(objetos, td.N_TABELA_TEXTO, t, x0 + x * mm, topo - y * mm, h, "c", mm=mm)
-    texto("Montagem e escoramento das vigotas", xs[-1] / 2, TITULO_QUADRO_MM - 1.2, td.TITULO_TABELA_MM)
-    for k, (cima, baixo, _w) in enumerate(COLUNAS):
-        meio = (xs[k] + xs[k + 1]) / 2
-        if baixo:
-            texto(cima, meio, TITULO_QUADRO_MM + 3.0)
-            texto(baixo, meio, TITULO_QUADRO_MM + 6.2)
-        else:
-            texto(cima, meio, TITULO_QUADRO_MM + CABECALHO_MM / 2 + TEXTO_MM / 2)
-        for n, linha in enumerate(linhas):
-            texto(linha[k], meio, y1 + LINHA_MM * (n + 1) - (LINHA_MM - TEXTO_MM) / 2)
-    return topo - fundo * mm
+    return td.quadro_simples(objetos, "Montagem e escoramento das vigotas", COLUNAS, _linhas_do_quadro(processadas), x0, topo, mm)
 
 
 def _notas(objetos, processadas, x0: float, topo: float, mm: float) -> None:

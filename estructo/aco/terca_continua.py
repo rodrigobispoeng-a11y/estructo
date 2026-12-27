@@ -35,7 +35,7 @@ from estructo.aco.secoes import SecaoAco
 DIVISOES_POR_VAO = 24
 TRANSPASSE_MINIMO = 1.5                     # vezes a altura, de cada lado do apoio (F.1-f)
 RELACAO_DE_VAOS = 1.2                       # Tabela F.1, nota a
-ESCOAMENTO = "Início de escoamento da seção efetiva"
+ESCOAMENTO = do.ESCOAMENTO
 ALMA_INTERNA = "Alma no apoio interno"
 
 
@@ -333,13 +333,21 @@ def _casos_mx(t: _Terca, e: Esforcos) -> list[_Caso]:
         # a mesa de baixo comprimida: a inflexão só trava se foi pedido
         if d.inflexao_trava:
             cortes = sorted({*cortes, *(z for z in zeros if a + TOL < z < b - TOL)})
-        telha = _anexo_f(t, i)
+        # mais inflexões que as da continuidade: uma peça apoia a terça no meio do vão, e em volta dela o momento não é o da sucção (F.4)
+        no_meio = trocas_de_sinal(e.mx[_dentro(e, linha.apoios[i], linha.apoios[i + 1])]) > (i > 0) + (i < len(t.perfis) - 1)
+        telha = None if no_meio else _anexo_f(t, i)
         for p, q in itertools.pairwise(cortes):
             apoio, vao = entre(p, q, -1)
             if telha is not None and telha.rd > vao.r.rd:                         # F.4: não vale da inflexão até o apoio
                 vao = replace(vao, r=telha)
             saida += [apoio, vao]
     return saida
+
+
+def trocas_de_sinal(m: np.ndarray) -> int:
+    """Quantas vezes o momento muda de sinal, sem os trechos abaixo de 1 % do maior, como o resíduo das pontas rotuladas."""
+    s = np.sign(m[np.abs(m) > 0.01 * np.abs(m).max(initial=0.0)])
+    return int(np.count_nonzero(s[1:] != s[:-1]))
 
 
 def _entre_inflexoes(e: Esforcos, zeros: list[float], linha: Linha, i: int) -> np.ndarray:
@@ -360,10 +368,12 @@ def _anexo_f(t: _Terca, i: int) -> ba.Resistencia | None:
 
 def _sob_telha(t: _Terca, i: int) -> ba.Resistencia:
     """Anexo F no vão `i`, com o R das contínuas quando os vãos vizinhos não passam da relação 1,2."""
+    if i in t.linha.balancos:
+        raise ba.NaoPrevisto("o Anexo F não vale no balanço (F.4)")
     if t.corrida:
         raise ba.NaoPrevisto("o Anexo F trata da continuidade por transpasse, não do perfil corrido")
     v = t.linha.vaos
-    vizinhos = [max(v[i], v[j]) / min(v[i], v[j]) for j in (i - 1, i + 1) if 0 <= j < len(v)]
+    vizinhos = [max(v[i], v[j]) / min(v[i], v[j]) for j in (i - 1, i + 1) if 0 <= j < len(v) and j not in t.linha.balancos]
     continua, um_vao = (do.flexao_sob_telha(t.perfis[i], t.aco, v[i], c) for c in (True, False))
     return continua if max(vizinhos) <= RELACAO_DE_VAOS + 1e-9 else um_vao
 

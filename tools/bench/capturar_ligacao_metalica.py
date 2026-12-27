@@ -1,7 +1,7 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f) e a animação (MET.13c).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|chumbadores|rigidez|animacao. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -17,8 +17,10 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
+from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
+from estructo_ui.janelas import cargas_ligacao as cg  # noqa: E402
 from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
 from estructo_ui.tema import qt as tema  # noqa: E402
 
@@ -63,6 +65,179 @@ def main(saida: Path, qual: str) -> None:
         c.abas.setCurrentWidget(c.parafusos)
         foto("met-14c-tensao")
         c.exportador.exportar_pdf(str(saida / "met-14c-memorial.pdf"))
+        os._exit(0)
+    if qual == "cargas":                                    # MET.13e
+        def caso(tipo: str, *valores: str) -> None:
+            c.modos.setCurrentIndex(0)
+            c.tipo.setCurrentIndex(c.tipo.findData(tipo))
+            for j, v in enumerate(valores, 1):
+                c.casos.item(0, j).setText(v)
+            c.atualizar_previa()
+            c.escolher_item(cj.ESFORCOS_ITEM)
+            c.vista.enquadrar()
+
+        caso(lt.TOPO, "4", "1", "-6", "0,2", "6", "0,8")
+        foto("met-13e-seis-esforcos")
+        caso(lt.TOPO, "-4", "0", "-6", "0", "6", "0")
+        foto("met-13e-viga")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        foto("met-13e-verificacao")
+        c.ver_cargas.setChecked(False)
+        foto("met-13e-ocultas")
+        c.ver_cargas.setChecked(True)
+        c.exportador.exportar_pdf(str(saida / "met-13e-memorial.pdf"))
+        c.ver(cj.VON_MISES)
+        c.deformada.setCurrentIndex(c.deformada.findData(cj.AMPLIADA))
+        c.carga.setValue(600)
+        foto("met-13e-carga-parcial")
+        c.carga.setValue(1000)
+        c.deformada.setCurrentIndex(0)
+        caso(lt.BASE, "-30", "0", "-3", "0", "6", "0")
+        foto("met-13e-base")
+        caso(lt.TRELICA, "6", "-6")
+        foto("met-13e-trelica")
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))
+        c.dois_lados.setChecked(True)
+        c.atualizar_previa()
+        c.vista.enquadrar()
+        foto("met-13e-dois-lados")
+    if qual == "editar_carga":                              # MET.13f: a tela de verdade, com o campo por cima do 3D, e o cursor desenhado
+        from PIL import Image
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtGui import QColor, QImage, QPolygonF
+        from PySide6.QtTest import QTest
+        c.casos.item(0, 1).setText("4")
+        c.atualizar_previa()
+        c.escolher_item(cj.ESFORCOS_ITEM)
+        c.vista.enquadrar()
+        quadros, tempos, campo = [], [], c.editor_de_cargas.campo
+        onde = [500.0, 760.0]                               # do cursor, na janela da calculadora
+
+        def quadro(ms: int, nome: str = "") -> None:
+            for _ in range(6):
+                app.processEvents()
+            QTest.qWait(150)
+            q = app.primaryScreen().grabWindow(0).copy(c.frameGeometry())
+            if nome:
+                q.save(str(saida / f"{nome}.png"))
+            p = QPainter(q)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setBrush(QColor("white"))
+            p.setPen(QColor("black"))
+            p.drawPolygon(QPolygonF([QPointF(onde[0] + 1.3 * a, onde[1] + 1.3 * b) for a, b in ((0, 0), (0, 17), (4, 13), (7, 20), (10, 19), (7, 12), (12, 12))]))
+            p.end()
+            i = q.toImage().convertToFormat(QImage.Format.Format_RGB888)
+            f = Image.frombuffer("RGB", (i.width(), i.height()), bytes(i.constBits()), "raw", "RGB", i.bytesPerLine(), 1)
+            quadros.append(f.resize((1120, round(1120 * i.height() / i.width())), Image.Resampling.LANCZOS))
+            tempos.append(ms)
+
+        def ir(x: float, y: float) -> None:
+            """Leva o cursor ao ponto (x, y) do VTK."""
+            alvo = c.vista.interator.mapTo(c, QPoint(round(x), round(c.vista.janela.GetSize()[1] - y)))
+            de = tuple(onde)
+            for k in range(1, 6):
+                onde[:] = de[0] + (alvo.x() - de[0]) * k / 5, de[1] + (alvo.y() - de[1]) * k / 5
+                v = c.vista.interator.mapFrom(c, QPoint(round(onde[0]), round(onde[1])))
+                c.vista.mover(v.x(), c.vista.janela.GetSize()[1] - v.y())
+                quadro(90)
+
+        def clicar(esforco: str) -> None:
+            x = next(k for k in c.vista.cargas if k.esforco == esforco and k.tipo != cg.REACAO)
+            eixo = x.p.reshape(-1, cg.LADOS, 3).mean(axis=1)
+            q = c.vista.na_janela(eixo[len(eixo) // 4] if esforco[0] == "M" else eixo[1:3].mean(axis=0))[0]
+            ir(*q)
+            c.vista.apertar("e", *q)
+            c.vista.soltar(*q)
+
+        def digitar(texto: str, nome: str = "") -> None:
+            campo.linha.clear()
+            for t in texto:
+                QTest.keyClicks(campo.linha, t)
+                quadro(160)
+            quadro(500, nome)
+            QTest.keyClick(campo.linha, Qt.Key.Key_Return)
+
+        quadro(900, "met-13f-antes")
+        clicar("Vz")
+        quadro(700, "met-13f-campo")
+        digitar("-8")
+        quadro(1200, "met-13f-depois")
+        clicar("My")
+        quadro(600)
+        QTest.keyClick(campo.linha, Qt.Key.Key_Tab)
+        quadro(600)
+        digitar("1", "met-13f-tab")
+        quadro(1300, "met-13f-mz")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        quadro(3000, "met-13f-reacoes")
+        w, h = quadros[-1].size                             # a paleta, com as cores das setas em área igual à do quadro: senão elas somem no cinza
+        cores = [*cg.CORES.values(), vl.COR_SOB, vl.COR_REALCE, *vl.CORES_GRUPO.values(), *(q[1] for q in vl.FAIXAS_USO)]
+        soma = Image.new("RGB", (2 * w, h))
+        soma.paste(quadros[-1], (0, 0))
+        for i, cor in enumerate(cores):
+            for k in range(5):
+                soma.paste(tuple(round(255 * v * (0.6 + 0.1 * k)) for v in cor), (w + k * w // 5, i * h // len(cores), w + (k + 1) * w // 5, (i + 1) * h // len(cores)))
+        paleta = soma.quantize(256)
+        quadros = [q.quantize(palette=paleta, dither=Image.Dither.NONE) for q in quadros]
+        quadros[0].save(saida / "met-13f-editar-carga.gif", save_all=True, append_images=quadros[1:], duration=tempos, loop=0, optimize=False)
+        c.ver_cargas.setChecked(False)
+        quadro(1, "met-13f-so-reacoes")
+        c.ver_cargas.setChecked(True)
+        c.exportador.exportar_pdf(str(saida / "met-13f-memorial.pdf"))
+        os._exit(0)
+    if qual == "variavel":                                  # AS.4e: joelho, cumeeira e base com o I de altura variável
+        from estructo_ui.janelas import perfil_variavel as pv
+        viga, pilar = "IV 400/800 × 200 × 8 × 12,5", "IV 300/800 × 200 × 8 × 12,5"
+        casos = {"joelho": (-40.0, 0.0, -90.0, 0.0, 250.0, 0.0), "cumeeira": (-40.0, 0.0, -10.0, 0.0, -120.0, 0.0), "base": (-300.0, 0.0, 40.0, 0.0, 0.0, 0.0)}
+        for nome, tipo, item in (("joelho", lt.JOELHO, cj.VIGA), ("cumeeira", lt.CUMEEIRA, cj.PORTICO), ("base", lt.BASE, cj.PILAR)):
+            c.tipo.setCurrentIndex(c.tipo.findData(tipo))
+            c._por_perfil(c.viga, viga)
+            c._por_perfil(c.pilar, pilar)
+            c.escrever_casos({"ELU 1": casos[nome]})
+            c.atualizar_previa()
+            c.modos.setCurrentIndex(0)
+            c.escolher_item(item)
+            foto(f"as-4e-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(cj.VON_MISES)
+            foto(f"as-4e-{nome}-verificacao")
+        j = pv.JanelaPerfilVariavel(viga, c, cj.NOTA_DA_JANELA)
+        j.show()
+        app.processEvents()
+        j.grab().save(str(saida / "as-4e-janela.png"))
+        os._exit(0)
+    if qual == "portico":                                   # MET.14h
+        def escolher(w, dado) -> None:
+            w.setCurrentIndex(w.findData(dado))
+
+        def medir(nome: str, item: str, vista: str = cj.VON_MISES) -> None:
+            c.atualizar_previa()
+            c.escolher_item(item)
+            foto(f"met-14h-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(vista)
+            foto(f"met-14h-{nome}-verificacao")
+            c.modos.setCurrentIndex(0)
+
+        escolher(c.tipo, lt.JOELHO)
+        c.viga.setCurrentText("W 360 × 44,6")
+        c.pilar.setCurrentText("W 360 × 64,0")
+        medir("joelho", cj.MISULA)
+        c.exportador.exportar_pdf(str(saida / "met-14h-memorial.pdf"))
+        escolher(c.posicao_chapa, po.DIAGONAL)
+        c.atualizar_previa()
+        c.escolher_item(cj.PORTICO)
+        foto("met-14h-diagonal-modelagem")
+        escolher(c.posicao_chapa, po.HORIZONTAL)
+        c.atualizar_previa()
+        c.escolher_item(cj.PORTICO)
+        foto("met-14h-deitada-modelagem")
+        escolher(c.tipo, lt.CUMEEIRA)
+        medir("cumeeira", cj.PORTICO)
         os._exit(0)
     if qual == "dois_lados":                                # MET.14g
         c.tipo.setCurrentIndex(c.tipo.findData(lt.TOPO))

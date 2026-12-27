@@ -435,3 +435,12 @@ def test_emenda_de_12_m_nao_passa_da_ponta_da_barra():
     b = replace(_barra(2, -0.075, 11.575, phi=16.0), gancho_e=19.0, gancho_d=19.0)
     p1, p2 = am.emendar(b, 1.25, [])
     assert p1.s1 <= 11.575 + 1e-6 and p2.s1 == 11.575 and p1.s1 - p2.s0 == pytest.approx(1.25)
+
+
+def test_barra_levantada_em_concreto_do_grupo_ii():
+    """VI.11g7: a mesma 20/40 em C70. αc = 0,85·(1 − 20/200) = 0,765 (17.2.2), ηc = (40/70)^(1/3) = 0,8298 (8.2.10.1), fcd = 50 MPa:
+    σ = 31,74 MPa. λ·x = 4,909·434,78/(31,74·20) = 3,362 cm; r = 1 − 10/(36,375 − 3,362) = 0,6971 (com 0,85·fcd sairia 0,7047)."""
+    viga = replace(_viga([0.0, 5.0, 10.0], h=0.40), desniveis=((0.0, 0.0), (5.1, 0.10)))
+    b = replace(_barra(4, -0.075, 9.0), s1=5.6)
+    res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_dois_vaos(10.0, 5.0),)), replace(_par(), fck=70.0))
+    assert am._fator_da_altura(res)([b], b, 5.3) == pytest.approx(0.6971, abs=2e-4)

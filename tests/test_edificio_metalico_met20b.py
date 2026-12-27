@@ -60,8 +60,7 @@ def test_a_viga_para_na_alma_ou_na_mesa_do_pilar(giro, face):
     x0, y0, z0, x1, y1, z1 = barra.caixa
     assert (x0, x1) == pytest.approx((face, 6 - face), abs=1e-6)
     assert (y0, y1, z0, z1) == pytest.approx((-0.0825, 0.0825, 3.69, 4.0), abs=1e-6)
-    area = 2 * 0.165 * 0.0097 + (0.310 - 2 * 0.0097) * 0.0058              # três chapas, sem os raios
-    assert barra.volume == pytest.approx(area * (6 - 2 * face), rel=1e-6)
+    assert barra.volume == pytest.approx(49.7e-4 * (6 - 2 * face), rel=0.002)          # a área publicada, com os raios
 
 
 def test_a_viga_apoiada_em_viga_para_na_alma_com_a_mesa_recortada():
@@ -71,20 +70,21 @@ def test_a_viga_apoiada_em_viga_para_na_alma_com_a_mesa_recortada():
     assert (y0, y1) == pytest.approx((0.0029, 5 - 0.0029), abs=1e-6)       # tw/2 da W 310 × 38,7
     assert (z0, z1) == pytest.approx((4 - 0.254, 4.0), abs=1e-6)
     na_ponta = [z for _x, y, z in barra.vertices if y < 0.0825 - 1e-6]      # sob a mesa da V1
-    assert max(na_ponta) == pytest.approx(4 - 0.0097, abs=1e-6)
-    area = 2 * 0.102 * 0.0069 + (0.254 - 2 * 0.0069) * 0.0058
-    # o recorte tira a mesa de cima inteira (6,9 mm) e o resto dos 9,7 mm na alma, nos 79,6 mm de cada ponta
-    recorte = (0.102 * 0.0069 + (0.0097 - 0.0069) * 0.0058) * (0.0825 - 0.0029) * 2
-    assert barra.volume == pytest.approx(area * (5 - 0.0058) - recorte, rel=1e-6)
+    raio = math.sqrt((49.7e-4 - 2 * 0.165 * 0.0097 - (0.310 - 2 * 0.0097) * 0.0058) / (4 - math.pi))     # o que falta na área publicada da V1
+    assert raio == pytest.approx(0.010, abs=2e-4)
+    assert max(na_ponta) == pytest.approx(4 - 0.0097 - raio, abs=1e-6)     # livra a mesa da V1 e o raio dela
+    # o recorte tira a mesa de cima inteira (6,9 mm), os dois raios dela e o resto na alma, nos 79,6 mm de cada ponta
+    da_v2 = 28.9e-4 - 2 * 0.102 * 0.0069 - (0.254 - 2 * 0.0069) * 0.0058
+    recorte = (0.102 * 0.0069 + da_v2 / 2 + (0.0097 + raio - 0.0069) * 0.0058) * (0.0825 - 0.0029) * 2
+    assert barra.volume == pytest.approx(28.9e-4 * (5 - 0.0058) - recorte, rel=0.002)
 
 
 def test_pilar_na_planta_e_no_3d():
     from estructo.planta import _dimensao_pilar
     _p, e = _obra()
     (lance,) = solidos_do_pilar(e, e.pilares[0])
-    area = 2 * 0.256 * 0.0107 + (0.246 - 2 * 0.0107) * 0.0105
-    assert pg.area(lance.contorno) == pytest.approx(area, rel=1e-9) and len(lance.contorno) == 12
-    assert lance.volume == pytest.approx(area * 4.0, rel=1e-9)
+    assert pg.area(lance.contorno) == pytest.approx(79.6e-4, rel=0.002)     # a área publicada, com os raios
+    assert lance.volume == pytest.approx(79.6e-4 * 4.0, rel=0.002)
     assert _dimensao_pilar(e.pilares[0], e.pilares[0].lances[0]) == "HP 250 × 62,0"
 
 

@@ -113,9 +113,9 @@ def _pecas_do_grupo(v: ve.Verificador, g: Grupo) -> list[int]:
 
 
 def _candidatos(perfil: str, altura_maxima: float | None) -> list[pf.Perfil]:
-    familia = pf.perfil(perfil).familia
-    return sorted((p for p in pf.catalogo().values()
-                   if p.familia == familia and (altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9)), key=lambda p: (p.massa, p.h))
+    atual = pf.perfil(perfil)
+    return sorted((p for p in (pf.mesmas_alturas(atual) if atual.alturas else pf.oferecidos((atual.familia,), perfil))
+                   if altura_maxima is None or p.h / 1000 <= altura_maxima + 1e-9), key=lambda p: (p.massa, p.h))
 
 
 def _pior(verificados) -> float | None:
@@ -186,7 +186,7 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
             primeiro = final
             for g, ks in zip(grupos, pecas):
                 g.antes = _pior(final.perfis[k] for k in ks)
-                g.massa_antes = sum(v.pecas[k].comprimento_de_perfil for k in ks) * pf.perfil(g.atual).massa
+                g.massa_antes = sum(v.pecas[k].massa(g.atual) for k in ks)
         if volta == VOLTAS:
             proposta.impedimento = "Os perfis não se estabilizaram: a cada troca os esforços mudam. Restrinja a escolha ou agrupe as peças."
             break
@@ -242,8 +242,7 @@ def otimizar(projeto, edificio, agrupar: str = POR_PERFIL, ids=None, aproveitame
                 trocar([(g, antigo)])
     for g, ks in zip(grupos, pecas):
         g.depois = _pior(final.perfis[k] for k in ks)
-    for g in grupos:
-        g.massa_depois = g.massa_antes * pf.perfil(g.novo).massa / pf.perfil(g.atual).massa
+        g.massa_depois = sum(v.pecas[k].massa(g.novo) for k in ks)
     grande = next((a for a in final.avisos if a.startswith(GRANDE)), "")
     if grande and not proposta.impedimento:
         proposta.impedimento = grande
@@ -260,5 +259,7 @@ def _deixam_de_atender(antes, depois, trocados) -> list[str]:
     novos = [p.nome for p in reprovam if p.elemento_id not in trocados and not p.banzos]
     saida = [f"Pilares treliçados que deixam de atender à flambagem do conjunto: {', '.join(inteiros)}. Mantenha o banzo ou a diagonal de "
              "agora."] if inteiros else []
-    return saida + [f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
-            + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + "."] if novos else []
+    if novos:
+        saida.append(f"Ficam com o perfil de agora e deixam de atender com os esforços novos: {', '.join(novos[:12])}"
+                     + (f" e mais {len(novos) - 12}" if len(novos) > 12 else "") + ".")
+    return saida

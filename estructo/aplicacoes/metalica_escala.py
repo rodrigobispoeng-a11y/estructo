@@ -15,12 +15,14 @@ from dataclasses import replace
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import ligacoes_verificadas as lv
-from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, ITEM, QUADRO, TIPO
+from estructo.aplicacoes.metalica_folha import APLICACAO, CHAPAS, GABARITO, ITEM, QUADRO, TIPO
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import documento as dd
 from estructo.desenho import folha as fl
+from estructo.desenho import projecao_metalica as pj
 from estructo.desenho import verificacao as vf
 from estructo.modelo import comandos as cm
+from estructo.modelo import documentos_sob_demanda as sob_demanda
 
 ESCOLHIDA, LUGAR = "escala_escolhida", "lugar"
 MESMO_LUGAR = 300.0              # mm
@@ -37,16 +39,14 @@ def _tipicos(ligacoes, bases) -> dict[str, list]:
     return saida
 
 
-def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
-    """{nome do desenho de agora: escala escolhida}."""
+def escolhidas(edificio, ligacoes, bases, fixos: bool = False) -> dict[str, int]:
+    """{nome do desenho de agora: escala escolhida}. `fixos` (AS.2b): os nomes estão guardados, e a escala segue o nome e não o lugar."""
     tipicos, saida = _tipicos(ligacoes, bases), {}
-    for d in edificio.documentos:
-        dados = d.aplicacao or {}
-        if d.tipo != TIPO or not (n := dados.get(ESCOLHIDA)):
+    for tipo, nome, dados in sob_demanda.campos(edificio.documentos, "tipo", "nome", "aplicacao"):
+        if tipo != TIPO or not (n := (dados or {}).get(ESCOLHIDA)):
             continue
-        nome = d.nome
-        if lugar := dados.get(LUGAR):
-            if not _TIPICO.fullmatch(nome):                    # a cópia de «Salvar como», com outro nome
+        if (lugar := dados.get(LUGAR)) and not (fixos and nome in tipicos):
+            if not _TIPICO.fullmatch(nome or ""):              # a cópia de «Salvar como», com outro nome
                 continue
             perto = min(((math.dist(lugar, p), x) for x, pontos in tipicos.items() for p in pontos), default=(math.inf, ""))
             if perto[0] > MESMO_LUGAR:                         # o nó saiu do modelo
@@ -54,6 +54,12 @@ def escolhidas(edificio, ligacoes, bases) -> dict[str, int]:
             nome = perto[1]
         saida[nome] = int(n)
     return saida
+
+
+def escolher(o, doc, nome: str) -> None:
+    """A escala escolhida de `doc`, para o desenho que sai agora com o nome `nome` (a marca pode ter mudado)."""
+    n = (doc.aplicacao or {}).get(ESCOLHIDA)
+    o.escalas = {nome: int(n)} if n else {}
 
 
 def marcar(docs, o, ligacoes, bases) -> None:
@@ -75,7 +81,7 @@ def tem_escala(doc) -> bool:
     """O desenho da estrutura metálica que é refeito na escala pedida; o quadro de nós, as listas e a simbologia não têm escala."""
     from estructo.aplicacoes import trelicada_desenho as td
     dados = doc.aplicacao or {}
-    if doc.tipo != TIPO or dados.get("tipo") != APLICACAO:
+    if doc.tipo != TIPO or dados.get("tipo") != APLICACAO or dados.get(GABARITO):         # o gabarito é em tamanho real
         return False
     if dados.get(td.FOLHA_LAJES) == CHAPAS:                    # nela também vão as listas e a simbologia
         return "marca" in dados
@@ -193,12 +199,12 @@ def trocar(edificio, criterios, documento_id: str, n: int, pranchas=None, modelo
         cd.aplicar(novo, com_a_edicao(novo, n))
     except cd.ComandoRecusado as recusa:
         raise cm.ComandoRecusado(str(recusa)) from recusa
-    return editada(edificio, criterios, doc, {"escala": novo.escala, "objetos": novo.objetos}, pranchas, modelo)
+    return editada(edificio, criterios, doc, {"escala": novo.escala, "objetos": novo.objetos, "aplicacao": novo.aplicacao}, pranchas, modelo)
 
 
 def com_a_edicao(doc, n: int) -> cd.DiferencaDocumento:
-    """O desenho editado em 1:n: `definir_escala`, com o número certo onde o desenho diz a escala dele."""
-    dif = cd.definir_escala(doc, n)
+    """O desenho editado em 1:n: `projecao_metalica.definir_escala`, com o número certo onde o desenho diz a escala dele."""
+    dif = pj.definir_escala(doc, n)
     velha, nova = int(doc.escala), round(float(n))
     movidos = {a.id: a for a in dif.alterados}
     for o in doc.objetos:

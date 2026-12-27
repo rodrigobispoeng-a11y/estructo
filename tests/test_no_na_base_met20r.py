@@ -210,8 +210,9 @@ def _bases(lida, *nomes):
 
 
 def test_a_chapa_da_prancha_nos_eixos_da_base():
-    """P1: a diagonal vai de (0; 0; 0) a (6,00; 0; 4,00), com o ponto de cima no eixo da viga, 3,845: 32,65°. A placa sugerida tem 25 sobre 60 de argamassa. O tubo fica 15 mm
-    acima dela: (85 + 15 + 44,45·cos)/sen = 137,43/0,5395 = 254,7, em múltiplo de 5: 255 mm do nó. O pé vai da alma, 3,8, até 10 mm da borda da placa de 200."""
+    """P1: a diagonal vai de (0; 0; 0) a (6,00; 0; 4,00), com o ponto de cima no eixo da viga, 3,845, e daí os 155 mm até a face dela (D-3751): 3,69. A placa sugerida
+    tem 25 sobre 60 de argamassa, e a diagonal aponta para o topo dela, 0,085 (D-3752): atan(3,605/6,00) = 31,00°. O tubo fica 15 mm acima da placa:
+    (15 + 44,45·cos)/sen = 53,10/0,5150 = 103,1, em múltiplo de 5: 105 mm do ponto de trabalho. O pé vai da alma, 3,8, até 10 mm da borda da placa de 200."""
     p, e = galpao()
     lida = _leitura(p, e)
     x, = _bases(lida, "P1")
@@ -221,11 +222,11 @@ def test_a_chapa_da_prancha_nos_eixos_da_base():
     assert q.nos == (no,)
     b, = no.barras
     assert next(y for y in e.barras_metalicas if y.id == ids[0]).nome == b.nome == "B12"
-    assert math.dist(b.eixo, b.inicio) == pytest.approx(255.0, abs=0.1) and b.eixo == pytest.approx((0, 0, -85.0), abs=0.1)
-    ang = math.atan2(3.845, 6.0)
+    assert math.dist(b.eixo, b.inicio) == pytest.approx(105.0, abs=0.1) and b.eixo == pytest.approx((0, 0, 0), abs=0.1)
+    ang = math.atan2(3.605, 6.0)
     assert (abs(b.direcao[1]), b.direcao[2]) == pytest.approx((math.cos(ang), math.sin(ang)), abs=2e-3) and b.direcao[0] == 0
     assert sorted(abs(y) for _x, y, z in no.contorno if z == 0) == pytest.approx([3.8, 90.0], abs=0.1)
-    meia = RAIO + 15.0                                                 # Whitmore a 30° em 135 mm de solda passa da borda de baixo da chapa, que é paralela ao tubo a 15 mm
+    meia = RAIO + 15.0                                                 # Whitmore a 30° em 90 mm de solda passa da borda de baixo da chapa, que é paralela ao tubo a 15 mm
     assert min(b.lados) == pytest.approx(meia, abs=0.6)
 
 
@@ -401,7 +402,7 @@ def _duas_diagonais(muda: str, qual: str, para: tuple[float, float]):
     diagonais = {}
     for n in ("P2", "P5"):
         q = pilares[n]
-        for k, z in (("baixa", 2.5), ("alta", 7.0)):
+        for k, z in (("baixa", 1.2), ("alta", 7.0)):
             b = copy.deepcopy(uma)
             b.id, b.nome, b.inicio, b.fim = f"{n}-{k}", f"{k}-{n}", (q.x, q.y, 0.0), (q.x + 6.0, q.y, z)
             e.barras_metalicas.append(b)
@@ -421,7 +422,7 @@ def _duas_diagonais(muda: str, qual: str, para: tuple[float, float]):
 
 
 @pytest.mark.parametrize("muda", ["P2", "P5"])
-@pytest.mark.parametrize("qual, z", [("baixa", 2.5), ("alta", 7.0)])
+@pytest.mark.parametrize("qual, z", [("baixa", 1.2), ("alta", 7.0)])
 def test_a_forca_fica_na_sua_diagonal_quando_uma_muda_de_lado(muda, qual, z):
     """A baixa que passa para o outro lado do pilar troca de lugar com a alta na lista das barras; os 66 kN continuam na baixa, e a lista pede a conferência."""
     x, feitas, forcas = _duas_diagonais(muda, qual, (-6.0, z))
@@ -432,7 +433,7 @@ def test_a_forca_fica_na_sua_diagonal_quando_uma_muda_de_lado(muda, qual, z):
 
 def test_a_diagonal_que_fica_sem_chapa_leva_so_a_forca_dela():
     """A alta do P5 desce até bater na baixa, e a fabricação não detalha a chapa dela: saem os −11 kN dela, os 66 kN ficam, e a perda parcial aparece."""
-    x, (fica, saiu), forcas = _duas_diagonais("P5", "alta", (6.0, 1.5))
+    x, (fica, saiu), forcas = _duas_diagonais("P5", "alta", (6.0, 2.0))
     assert forcas == [{"baixa": 66.0, "alta": -11.0}, {"baixa": 66.0}]
     assert lj.perdeu_a_forca(x, saiu) and not lj.perdeu_a_forca(x, fica)
 
@@ -471,7 +472,7 @@ def redesenhada():
     pe = next(q for q in e.pilares if q.nome == "P2")
     uma = next(b for b in e.barras_metalicas if b.funcao == "Contraventamento")
     e.barras_metalicas[:] = [b for b in e.barras_metalicas if b.funcao != "Contraventamento"]
-    for k, z in (("B12", 2.5), ("B13", 7.0)):
+    for k, z in (("B12", 1.2), ("B13", 7.0)):
         b = copy.deepcopy(uma)
         b.id, b.nome, b.inicio, b.fim = k, k, (pe.x, pe.y, 0.0), (pe.x + 6.0, pe.y, z)
         e.barras_metalicas.append(b)
@@ -487,7 +488,7 @@ def test_redesenhar_com_os_nomes_trocados_nao_troca_as_forcas(redesenhada):
     """O nome livre volta a ser usado: a baixa era B12 e passa a B13. No mesmo lugar, a força fica com ela, e o pilar continua com a mesma parcela da reação."""
     p, e, x = redesenhada
     antes = lt.montar(gd.ler(x.entrada)).extremos
-    nomes = _redesenhar(e, x, 2.5)
+    nomes = _redesenhar(e, x, 1.2)
     assert nomes == {"baixa": "B13", "alta": "B12"}
     y = lj.reler(_leitura(p, e), x)
     assert {b.nome: b.forcas["ELU 1"] for n in gd.ler(y.entrada).nos for b in n.barras} == {"B13": 66.0, "B12": -11.0}
@@ -496,7 +497,7 @@ def test_redesenhar_com_os_nomes_trocados_nao_troca_as_forcas(redesenhada):
         assert b.esforcos["ELU 1"] == pytest.approx(a.esforcos["ELU 1"], abs=0.5)
 
 
-@pytest.mark.parametrize("z", [2.2, 2.9])
+@pytest.mark.parametrize("z", [0.8, 1.6])
 def test_redesenhar_com_os_nomes_trocados_e_outra_inclinacao_recusa(redesenhada, z):
     """Nome e direção se contradizem: atualizar recusa, em vez de adivinhar de quem é a força."""
     p, e, x = redesenhada
@@ -507,7 +508,7 @@ def test_redesenhar_com_os_nomes_trocados_e_outra_inclinacao_recusa(redesenhada,
 
 def test_a_diagonal_que_so_muda_de_inclinacao_leva_a_forca(redesenhada):
     p, e, x = redesenhada
-    e.barras_metalicas[-2].fim = (*e.barras_metalicas[-2].fim[:2], 2.9)
+    e.barras_metalicas[-2].fim = (*e.barras_metalicas[-2].fim[:2], 1.6)
     y = lj.reler(_leitura(p, e), x)
     assert {b.nome: b.forcas["ELU 1"] for n in gd.ler(y.entrada).nos for b in n.barras} == {"B12": 66.0, "B13": -11.0}
     assert nb.mudaram_de_direcao(x.entrada, y.entrada)
@@ -523,12 +524,12 @@ def test_ajustar_recusa_quando_a_forca_da_diagonal_se_perderia(redesenhada, monk
         return aj.Ajuste(q, None, True)
     monkeypatch.setattr(lj.aj, "ajustar", motor)
     monkeypatch.setattr(lj, "resumo", lambda *_a: {})
-    _redesenhar(e, x, 2.9)
+    _redesenhar(e, x, 1.6)
     with pytest.raises(lm.LigacaoInvalida, match="Atualize os esforços antes"):
         lj.ajustar(x, leitura=_leitura(p, e))
     assert not vistos
     baixa = next(b for b in e.barras_metalicas if b.funcao == "Contraventamento" and b.fim[2] < 5.0)
-    baixa.fim = (*baixa.fim[:2], 2.5)
+    baixa.fim = (*baixa.fim[:2], 1.2)
     y, a = lj.ajustar(x, leitura=_leitura(p, e))
     assert a.ok and vistos[-1] == {"B13": 66.0, "B12": -11.0}
     assert {b.nome: b.forcas["ELU 1"] for n in gd.ler(y.entrada).nos for b in n.barras} == vistos[-1]
@@ -542,7 +543,7 @@ def test_a_diagonal_nova_com_o_nome_da_antiga_nao_leva_a_forca_dela(redesenhada)
     x = lj.nova(_leitura(p, e), _bases(_leitura(p, e), "P2"))
     x.origem, x.nome, x.entrada["casos"] = lgp.DIGITADOS, "LG1", {"ELU 1": [40.0, -50.0, 0.0, 0.0, 0.0, 2.0]}
     nb.guardar(x.entrada, nb.com_forcas(gd.ler(x.entrada).nos, {"ELU 1": (66.0,)}))
-    alta.nome, baixa.nome, baixa.fim = "B12", "B13", (*baixa.fim[:2], 2.9)
+    alta.nome, baixa.nome, baixa.fim = "B12", "B13", (*baixa.fim[:2], 1.6)
     e.barras_metalicas.append(alta)
     with pytest.raises(lm.LigacaoInvalida, match="do pé mudou ou saiu"):
         lj.reler(_leitura(p, e), x)
@@ -563,13 +564,14 @@ def test_renomear_a_diagonal_troca_o_nome_e_o_resultado_continua_valendo(redesen
 
 
 def test_a_chapa_que_cresce_sobre_a_placa_muda_a_conta():
-    """A placa que passa de 200 para 260 leva a ponta fina da chapa 30 mm mais longe: a solda na placa muda, embora o contorno mal se afaste."""
+    """A placa que passa de 200 para 260 leva a ponta fina da chapa mais longe: a solda na placa muda, embora o contorno mal se afaste.
+    O limite passa a 130 − 10 = 120 mm do eixo, e a chapa vai de 5 em 5 mm a partir da alma (MET.22b11): 3,8 + 115 = 118,8."""
     p, e = galpao()
     lida = _leitura(p, e)
     x, = _bases(lida, "P1")
     q = gd.ler(lj.nova(lida, [x]).entrada)
     maior, _ids = nb.do_lugar(p, e, x, replace(q, placa_y=q.placa_y + 60.0))
-    assert max(abs(v[1]) for v in maior[0].contorno if v[2] == 0) == pytest.approx(120.0, abs=0.1)
+    assert max(abs(v[1]) for v in maior[0].contorno if v[2] == 0) == pytest.approx(118.8, abs=0.1)
     assert not nb.iguais(q.nos, maior)
 
 
@@ -805,7 +807,7 @@ def test_a_calculadora_abre_depois_de_renomear_ou_inclinar_a_diagonal(redesenhad
     try:
         titulos = {v.calc.casos.horizontalHeaderItem(k).text().split("\n")[0] for k in (7, 8)}
         assert titulos == {"N DX1", "N B13"} and not v.mudada and v.pode_fechar()
-        baixa.nome, baixa.fim = "B12", (*baixa.fim[:2], 2.9)
+        baixa.nome, baixa.fim = "B12", (*baixa.fim[:2], 1.6)
         monkeypatch.setattr(lj.aj, "ajustar", lambda q, *_a, **_k: aj.Ajuste(q, None, True))
         monkeypatch.setattr(lj, "resumo", lambda entrada, _r: {"ok": True, "aproveitamento": 0.5, "governa": "", "caso": "", "assinatura": lgp.assinatura(entrada)})
         from estructo_ui.janelas import em_segundo_plano

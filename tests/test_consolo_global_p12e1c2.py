@@ -176,12 +176,12 @@ def test_consolo_com_a_reacao_da_viga():
 
 
 def test_carga_maior_pede_a_armadura_da_calculadora(monkeypatch):
-    """Reação de 280 kN de cálculo: Fk = 200 kN, a mesma resposta da calculadora com os mesmos dados."""
+    """Reação de 280 kN de cálculo: Fk = 200 kN, a mesma resposta da calculadora com os mesmos dados e o cobrimento medido até o estribo (D-3700)."""
     monkeypatch.setattr(cm, "reacao_na_barra_rigida", lambda *_: 280.0)
     p, e, _v = com_consolos()
     a, _b = cm.calcular(p, e, {})
     direto = cc.calcular(cc.DadosConsolo("C1", 0.4, 0.4, 0.2, 0.2, 0.21, 0.4, a.dados.cobrimento, a.dados.fck, fg=200.0, fq=0.0, hq=0.0,
-                                         almofada=None))
+                                         almofada=None, cobrimento_no_estribo=True))
     assert a.resultado.descricao == direto.descricao and a.resultado.as_tir == pytest.approx(direto.as_tir)
     assert a.resultado.as_tir > a.resultado.as_min
 

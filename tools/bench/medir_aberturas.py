@@ -278,7 +278,7 @@ if __name__ == "__main__":
     if "calculadoras" in GRUPOS:
         for ident in ("calculadora.molas", "calculadora.viga", "calculadora.pilar", "calculadora.secao_obliqua", "calculadora.viga_protendida",
                       "calculadora.laje", "calculadora.laje_protendida", "calculadora.muro", "calculadora.estaca",
-                      "calculadora.escada", "calculadora.puncao", "calculadora.chumbamento", "calculadora.consolo", "calculadora.calice", "calculadora.ligacao",
+                      "calculadora.escada", "calculadora.puncao", "calculadora.chumbamento", "calculadora.consolo", "calculadora.calice", "calculadora.dente", "calculadora.ligacao",
                       "calculadora.sapata",
                       "calculadora.alavanca", "calculadora.bloco", "calculadora.mef",
                       "calculadora.furo_viga", "calculadora.unidades"):

@@ -31,8 +31,14 @@ def test_sugestoes_comecam_pelo_acelerador(qtbot):
 
 
 def test_lista_suspensa_na_linha_de_comando(qtbot):
+    from estructo.modelo import Edificio, Obra, Pavimento, Projeto, adicionar_edificio
+    from estructo.modelo.pre_moldado import METALICA
     from estructo_ui.comandos import normalizar
     janela = _janela(qtbot)
+    projeto = Projeto(obra=Obra("X", autores=["A"]))           # IU.RM1: os comandos de aço só existem no edifício metálico
+    adicionar_edificio(projeto, Edificio(nome="A", uso="Residencial", tipo_estrutura=METALICA,
+                                         pavimentos=[Pavimento("Fundação", 0.0, 1.0, "Fundação")]))
+    janela.definir_projeto(projeto)
     linha = janela.linha_comando
     linha.setFocus()
     qtbot.keyClicks(linha, "M")

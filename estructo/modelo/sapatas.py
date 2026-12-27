@@ -816,6 +816,15 @@ def plataforma(edificio, pavimento_id: str, sapata):
     return max(a0 - g, b0), min(a1 + g, b1), max(d0 - g, c0), min(d1 + g, c1)
 
 
+def topo_na_planta(edificio, pavimento_id: str, sapata) -> list[tuple[float, float]]:
+    """D-4237: contorno em planta do topo plano da sapata: a base inteira na sapata reta, a plataforma na chanfrada."""
+    topo = plataforma(edificio, pavimento_id, sapata)
+    if topo is None:
+        return contorno_na_planta(sapata)
+    u0, u1, v0, v1 = topo
+    return [para_planta(sapata, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+
+
 def nao_cobre_os_pilares(edificio, pavimento_id: str, sapata, pilares=None) -> list[str]:
     """16/12/2026: ids dos pilares da sapata cuja seção sai da base (caixa local, tolerância de 1 mm). `pilares`:
     {id: pilar} que substituem os do edifício (o pilar movido junto, antes de aplicar). Corrida, sem pilar ou sem
@@ -839,10 +848,11 @@ def nao_cobre_os_pilares(edificio, pavimento_id: str, sapata, pilares=None) -> l
     return fora
 
 
-def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):
+def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float, calices=()):
     """P.6i3a: malha fechada em planta (vértices (x, y, z), triângulos, arestas) da sapata com topo na cota `topo`:
     fundo em topo − h1; na chanfrada, as faces verticais da borda sobem até o fundo + h0 e os quatro planos inclinados
-    vão da borda à plataforma (h1); na reta, o prisma da base. None se a geometria não fechar."""
+    vão da borda à plataforma (h1); na reta, o prisma da base. None se a geometria não fechar. `calices`: os do
+    `modelo.calices`, que levam a plataforma até o colarinho."""
     h1, h0 = float(sapata.altura), float(sapata.altura_borda)
     fundo = topo - h1
     contorno = list(sapata.contorno)
@@ -850,7 +860,11 @@ def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):
         contorno = contorno[::-1]
     base = [para_planta(sapata, q) for q in contorno]
     n = len(base)
-    plat = plataforma(edificio, pavimento_id, sapata)
+    if calices:
+        from estructo.modelo.calices import plataforma as ate_o_colarinho
+        plat = ate_o_colarinho(edificio, pavimento_id, sapata, calices)
+    else:
+        plat = plataforma(edificio, pavimento_id, sapata)
     vert = [(x, y, fundo) for x, y in base]
     tris = [(0, k + 1, k) for k in range(1, n - 1)]                             # fundo, normal para baixo
     ares = [(k, (k + 1) % n) for k in range(n)]

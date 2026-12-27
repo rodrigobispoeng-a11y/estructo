@@ -17,8 +17,8 @@ Para cada lance do modelo (pilar, planta; com o pavimento tipo, cada ocorrência
   D-2449, nunca menor que o lance). HIPÓTESE CONSERVADORA (D-304): a 15.6 dá ℓe = mín(ℓ0 + h; ℓ), e ℓ (eixo a eixo)
   é o maior dos dois; o maior β dispensa decidir qual coeficiente vale em cada direção da seção girada;
 - pavimento tipo: o pilar da ocorrência n com a exceção dela (`modelo.pavimento_tipo.ler`, como o pórtico);
-- fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; o pórtico usa o da primeira
-  planta do pilar para a rigidez); cobrimento do pilar, do usuário ou da Tabela 7.2; opções da Central de critérios.
+- fck do pilar ou o da planta do lance (`Edificio.fck_do_pavimento(..., pilares=True)`; D-3687: o mesmo do pórtico);
+  cobrimento do pilar, do usuário ou da Tabela 7.2; opções da Central de critérios.
 - lance com duas estações intermediárias na mesma combinação (rebaixo mais nível auxiliar, nó de escada) sai recusado
   pelos motores do lance (do lado seguro; pendência do U.10b2).
 
@@ -177,7 +177,7 @@ def entrada_do_lance(edificio, pilar, lance_id: str, esforcos: list[EsforcoPilar
     fck = opcoes.fck_calculo(fck_do_pilar(edificio, pilar, pav))   # D-2431
     esp_x2, h2 = aba_da_direita(geo_pilar, geo_lance)
     if fck_final_da_peca(edificio, pilar, "Pilar") is not None:
-        opcoes = com_o_desaprumo_da_peca(opcoes, comprimento, min(b, h))
+        opcoes = com_o_desaprumo_da_peca(opcoes, max([comprimento, *(e.do_lance[0] for e in es if e.do_lance)]), min(b, h))
     # D-1841: ℓ por direção da seção (travamento por direção, como o TQS); sem ele, o lance de piso a piso nas duas
     l_x = l_y = comprimento
     if opcoes.le_por_direcao and not getattr(pilar, "inclinado", False):
@@ -211,11 +211,17 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
                            restricao=restricao)
     d, la, geo_pilar, geo_lance, giro, es = ent.dados, ent.lance, ent.geo_pilar, ent.geo_lance, ent.giro, ent.es
     comprimento, secao = d.comprimento, la.secao
-    localizados = efeitos_localizados(geo_pilar, geo_lance, comprimento)
-    demandas = ()
-    if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
-        demandas = demandas_das_faixas(geo_pilar, geo_lance, es, localizados, secao.concreto.fcd, comprimento,
-                                       d.opcoes)
+    # PRE.10: a dispensa da 15.9.2 depende do comprimento, e as combinações de uma etapa de montagem podem ter outro
+    por_medida: dict = {}
+    for e in es:
+        por_medida.setdefault(e.do_lance[0] if e.do_lance else comprimento, []).append(e)
+    localizados, demandas = None, ()
+    for ell, do_grupo in sorted(por_medida.items()):                  # fica no resultado a dispensa do mais longo
+        localizados = efeitos_localizados(geo_pilar, geo_lance, ell)
+        if localizados is not None and localizados.pilar_parede and not localizados.dispensa:
+            demandas += demandas_das_faixas(geo_pilar, geo_lance, do_grupo, localizados, secao.concreto.fcd, ell, d.opcoes,
+                                            secao.concreto.fck)
+    if demandas:
         d = replace(d, restricao_secao=filtro_das_faixas(geo_pilar, geo_lance, demandas, secao.concreto, giro))
     # G3 (12/12/2026): o resultado do lance guardado entre processamentos, pela impressão exata das entradas e do código
     # (`memoria_lances`; entrada sem pickle, como a restrição da uniformização, recalcula)
@@ -224,12 +230,14 @@ def dimensionar_lance_do_modelo(edificio, pilar, lance_id: str, esforcos: list[E
     return replace(r, localizados=localizados, faixas=demandas)
 
 
-def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprimento: float, opcoes) -> tuple:
+def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprimento: float, opcoes,
+                         fck: float = 0.0) -> tuple:
     """U.11b2b2: Ni e Md,tot de cada faixa do pilar-parede em cada combinação de ELU (15.9.3,
     `pilar_parede.segunda_ordem_das_faixas`), com os esforços de topo e base nos eixos locais do pilar (núcleo, o das
     lâminas), × γn da menor espessura das lâminas (13.2.3: CONSERVADOR, o γn majora os esforços). Combinação com
     estação intermediária: αb = 1 (cargas no vão, 15.8.2; CONSERVADOR, sem decidir se há carga). O ℓe da faixa é o
-    padrão conservador da D-308."""
+    padrão conservador da D-308. D-3512: o N quase permanente do pilar (o maior das duas estações, × γn) vai às faixas
+    pela área, nunca pela razão com o N de ELU, que o vento alivia; `fck` em MPa, para a fluência com λ > 90."""
     from estructo.pilares.dimensoes import gama_n
     from estructo.pilares.laminas import laminas_do_pilar
     from estructo.pilares.pilar_parede import (
@@ -251,10 +259,13 @@ def demandas_das_faixas(pilar, lance, esforcos, localizados, fcd: float, comprim
         for nome in ("topo", "base"):
             n, mx, my = est[nome].no_nucleo(rot)
             faixas.append(esforcos_das_faixas(lams, g * n, g * mx, g * my))
+        qps = [g * est[nome].n_qp for nome in ("topo", "base") if est[nome].n_qp is not None]
         for f in segunda_ordem_das_faixas(faixas[0], faixas[1], localizados, fcd, comprimento,
                                           m1d_min_coef=opcoes.m1d_min_coef, caso_d=opcoes.caso_d,
                                           altera_mb_tqs=opcoes.altera_mb_tqs,
-                                          cargas_transversais="intermediaria" in est):
+                                          cargas_transversais="intermediaria" in est,
+                                          nm1r=opcoes.esbelto_nm1r, fluencia_phi=opcoes.fluencia_phi, fck=fck,
+                                          n_qp=max(qps) if qps else None):
             out.append(DemandaFaixa(comb, f))
     return tuple(out)
 
@@ -582,6 +593,22 @@ def _uniformiza(lances, ops) -> bool:
     return all(k in ops for k, _r in lances) and ops[lances[-1][0]].uniformizar_lances
 
 
+def com_o_quase_permanente(snap, resultados, combs, esforcos: list) -> list:
+    """D-3511 (VI.11g4): cada esforço de ELU com o N da combinação quase permanente na mesma estação (`EsforcoPilar.n_qp`,
+    o Nsg da fluência da 15.8.4), o maior entre as quase permanentes do pórtico principal. Sem combinação quase
+    permanente os esforços ficam como estavam (vale a hipótese da D-229: Nd/1,4)."""
+    from estructo.analitico import combinacoes as cm
+    from estructo.fundacoes.blocos.cargas import QUASE_PERMANENTE
+    qp = [c for c in combs if c.finalidade == QUASE_PERMANENTE]
+    if not qp:
+        return esforcos
+    maior: dict = {}
+    for e in cm.esforcos_de_pilares(snap, resultados, qp):
+        k = (e.pilar, e.lance, e.estacao, round(e.cota, 6))
+        maior[k] = max(maior.get(k, 0.0), e.N)
+    return [replace(e, n_qp=maior.get((e.pilar, e.lance, e.estacao, round(e.cota, 6)))) for e in esforcos]
+
+
 def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_ordem: dict | None = None, *,
                       metodo: str | None = None, processos: int = 1, andamento=None, extras=()) -> dict:
     """Passo dos pilares no processamento (U.10b2j): os `EsforcoPilar` das combinações de ELU do pórtico
@@ -595,6 +622,7 @@ def processar_pilares(projeto, edificio, snap, resultados, combinacoes, segunda_
     # D-996: `extras` são esforços de outro modelo (o pórtico com a viga de transição enrijecida) que entram na
     # envoltória do dimensionamento junto com os deste
     esforcos = esforcos_de_pilares(snap, resultados, elu, segunda_ordem) + list(extras)
+    esforcos = com_o_quase_permanente(snap, resultados, combinacoes, esforcos)             # D-3511
     esforcos = unir_lances_sem_travamento(projeto, edificio, esforcos)      # EO.5, D-1360
     return processar_esforcos(projeto, edificio, esforcos, metodo=metodo, processos=processos, andamento=andamento)
 

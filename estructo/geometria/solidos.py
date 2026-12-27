@@ -111,6 +111,7 @@ class SolidoMalha(Prisma):
     cor: tuple = (0.72, 0.72, 0.72)       # r, g, b de 0 a 1 (material de aparência)
     opacidade: float = 1.0
     volume_exato: float = 0.0
+    perfil: str = ""                      # da barra metálica: o do trecho (MET.9k)
 
     @cached_property
     def caixa(self) -> tuple[float, float, float, float, float, float]:
@@ -128,6 +129,13 @@ class SolidoMalha(Prisma):
     def centroide(self) -> tuple[float, float, float]:
         x0, y0, z0, x1, y1, z1 = self.caixa
         return (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2
+
+
+def e_de_aco(solido) -> bool:
+    """Sólido da estrutura metálica: perfil (pilar, viga, barra ou peça do IFC, todos com a `COR_ACO`), chapa, parafusos ou
+    solda. O graute da base está entre as chapas do detalhe exato, mas não é aço."""
+    return getattr(solido, "cor", None) == COR_ACO or (
+        solido.tipo in ("Chapa metálica", "Parafusos", "Solda") and not solido.id.endswith(":grout"))
 
 
 def _anti_horario(poligono: Sequence[Ponto]) -> tuple[Ponto, ...]:
@@ -158,6 +166,13 @@ def circulo_pilar(cx: float, cy: float, diametro: float, angulo: float = 0.0) ->
     raio = diametro / 2 * math.sqrt(math.pi / (n / 2 * math.sin(2 * math.pi / n)))
     return tuple((cx + raio * math.cos(angulo + 2 * math.pi * k / n), cy + raio * math.sin(angulo + 2 * math.pi * k / n))
                  for k in range(n))
+
+
+def circulo_de_16_lados(poli) -> list[Ponto]:
+    """D-3912: o pilar circular como o TQS o desenha, um polígono de 16 lados inscrito no círculo, com um vértice em cada eixo da
+    planta. `poli`: o contorno do pilar no Estructo, que tem a área e o centro do círculo."""
+    (cx, cy), raio = pg.centroide(poli), math.sqrt(abs(pg.area(poli)) / math.pi)
+    return [(cx + raio * math.cos(k * math.pi / 8), cy + raio * math.sin(k * math.pi / 8)) for k in range(16)]
 
 
 def poligono_abas(forma: str, abas, canto: str = "Canto 1") -> tuple[tuple[Ponto, ...], float, float]:
@@ -449,7 +464,7 @@ def _prisma_inclinado(edificio, pilar, lance, pav_id: str, indice: int, z0: floa
     silhueta = _anti_horario(_casco_convexo(baixo + cima))
     return SolidoMalha(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice, silhueta, (), z0, z1,
                        vertices=vertices, triangulos=tuple(tris), arestas=arestas,
-                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0))
+                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0), **({"cor": COR_ACO} if lance.perfil else {}))
 
 
 @dataclass(frozen=True)
@@ -741,21 +756,37 @@ def solidos_da_sapata(edificio, sapata, pavimento_id: str) -> list[Prisma]:
     topo na cota da planta − desnível até o fundo (h1 abaixo), em cada ocorrência da planta."""
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import sapatas as sp
+    from estructo.modelo.muros import volume_da_malha
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
         r = pt.ler(sapata, pavimento_id, inst.indice)
+        calices = _calices(edificio, pavimento_id, r)
         try:
             topo = sp.cota_do_topo(r, inst.cota)
-            vert, tris, ares = sp.malha_da_sapata(edificio, pavimento_id, r, topo)
+            vert, tris, ares = sp.malha_da_sapata(edificio, pavimento_id, r, topo, calices)
             contorno = _anti_horario(sp.contorno_na_planta(r))
-            volume = sp.volume_da_sapata(edificio, pavimento_id, r)
+            volume = volume_da_malha(vert, tris) if calices else sp.volume_da_sapata(edificio, pavimento_id, r)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
         zs = [v[2] for v in vert]
-        saida.append(SolidoMalha(f"{sapata.id}:{pavimento_id}:{inst.indice}", sapata.id, "Sapata", pavimento_id,
-                                 inst.indice, contorno, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
-                                 tuple(ares), (0.72, 0.72, 0.72), 1.0, volume))
+        saida += _com_calices(SolidoMalha(f"{sapata.id}:{pavimento_id}:{inst.indice}", sapata.id, "Sapata", pavimento_id,
+                                          inst.indice, contorno, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
+                                          tuple(ares), (0.72, 0.72, 0.72), 1.0, volume), calices)
     return saida
+
+
+def _calices(edificio, pavimento_id: str, fundacao) -> tuple:
+    """PRE.14b: os cálices do bloco ou da sapata, com os critérios do projeto aberto."""
+    from estructo.geometria import solidos_pecas
+    from estructo.modelo import calices
+    return calices.da_fundacao(edificio, pavimento_id, fundacao, solidos_pecas.criterios_do_projeto)
+
+
+def _com_calices(base: Prisma, calices) -> list[Prisma]:
+    if not calices:
+        return [base]
+    from estructo.geometria.solidos_calice import com_calices
+    return com_calices(base, calices)
 
 
 def solidos_do_tubulao(edificio, tubulao, pavimento_id: str) -> list[Prisma]:
@@ -856,12 +887,14 @@ def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
         base = f"{bloco.id}:{pavimento_id}:{inst.indice}"
-        saida.append(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo))
+        calices = _calices(edificio, pavimento_id, r)
+        saida += _com_calices(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo), calices)
         for estaca, (x, y) in bl.estacas_na_planta(r):
             try:
                 if float(estaca.inclinacao) != 0.0 or not float(estaca.diametro) > 0:
                     continue
-                cabeca = fundo + float(r.embutimento)
+                # `encontros` apara a estaca na face do bloco, mas não a da fundação em malha
+                cabeca = fundo + (0.0 if calices else float(r.embutimento))
                 comp = float(estaca.comprimento) if estaca.comprimento else COMPRIMENTO_ESTACA_VISTA
             except (TypeError, ValueError):
                 continue

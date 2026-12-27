@@ -14,11 +14,11 @@ import numpy as np
 from estructo.aco import ligacoes as lg
 from estructo.aco.barras import Passo, fator_chi
 from estructo.aco.materiais import E, GAMA_A1, GAMA_A2, Aco
+from estructo.geometria.ligacoes_metalicas import RASGO
 
 ESPALHA = math.tan(math.radians(30.0))
 K_CANTO, K_UMA_BORDA = 1.0, 1.2          # a favor da segurança: a chapa presa em duas bordas e a presa numa só, que pode sair do plano
 ALEM_DO_FURO = 2.0                       # mm, 5.2.4.1
-RASGO = 3.0                              # mm: quanto o rasgo do tubo passa da espessura da chapa
 SO_TRACAO = ("Tração na chapa de nó", "Rasgamento da chapa junto do tubo", "Seção rasgada do tubo", "Rasgamento da aba",
               "Seção líquida da barra")
 ELETRODO = lg.ELETRODOS["E70"]

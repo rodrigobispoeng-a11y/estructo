@@ -699,6 +699,7 @@ def figuras_ativas(edificio, pavimento_id: str) -> list:
     return [f for f in pl.figuras_da_planta(edificio, pavimento_id, "Nenhum") if f.camada == "ativo"]
 
 
+LARGURA_FORA_DO_EIXO = 0.10          # m: largura do apoio no pilar escolhido fora do eixo (D-3854, RELGER do TQS)
 SOBREPOSICAO_MINIMA_PILAR = 0.01   # m, D-1694 = D-1525 da grelha: a largura da viga cobre o pilar ao menos isto
 
 
@@ -876,11 +877,13 @@ def _faixa_no_eixo(eixo: Sequence[Ponto], s0: float, s1: float, meia: float = 1e
 
 
 def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | None = None,
-                    continuam: list | None = None) -> VigaEntrada:
+                    continuam: list | None = None, soltas: tuple[float, bool] | None = None) -> VigaEntrada:
     """Entrada da viga `viga_id` do pavimento: pilares que passam ou morrem no nível e que o EIXO da viga atravessa
     ou toca na ponta (hipótese da D-286: pilar que só toca o corpo da viga deslocada não é apoio) e os encontros com
     vigas da planta (`planta.apoios_da_viga`, escolhidos ou propostos, D-30). `figuras`: as de `figuras_ativas` do
-    mesmo pavimento, já calculadas (PG.23), e `continuam` os `_pilares_que_continuam` delas; sem elas, calculadas aqui."""
+    mesmo pavimento, já calculadas (PG.23), e `continuam` os `_pilares_que_continuam` delas; sem elas, calculadas aqui.
+    `soltas` (D-3917, `vigas.processamento.regra_das_vigas_soltas`): (folga, desenhado) com que a análise solta as vigas que se cruzam; a que
+    ela soltou não entra como apoio, declarada ou proposta. None: entram todas."""
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
     if pavimento is None:
         raise ErroEntradaViga("Pavimento não encontrado.")
@@ -890,34 +893,55 @@ def entrada_da_viga(edificio, pavimento_id: str, viga_id: str, figuras: list | N
     if figuras is None:
         figuras = figuras_ativas(edificio, pavimento_id)
     # D-3133: o pilar de compatibilização que morre na planta não é apoio da viga (nem da grelha), como no TQS
-    so_compatibilizam = {p.id for p in edificio.pilares if getattr(p, "trabalho", "") == el.TRABALHO_PILAR[2]}
+    # (D-3852: a não ser que uma viga da planta o declare como apoio)
+    so_compatibilizam = {p.id for p in edificio.pilares if el.so_compatibiliza(pavimento, p)}
+    # D-3853: o tirante e o pilar de tração apoiam a viga em que nascem e não a em que morrem
+    from estructo.analitico.pilares_nascendo import pendurado_na_viga
+    penduram = {p.id for p in edificio.pilares if el.pendura_a_viga(p)}
+    so_compatibilizam |= {p.id for p in edificio.pilares if p.id in penduram and pendurado_na_viga(edificio, pavimento, p)}
     # VI.11c3j (22/12/2026, D-2497): com variação de seção, a viga apoia no lance que CHEGA (`contorno_abaixo`), como na
     # grelha e no pórtico; `contornos[0]` é a seção que sobe, desenhada por cima na planta
     pilares = [(f.nome, f.contorno_abaixo or f.contornos[0]) for f in figuras
-               if f.tipo == "Pilar" and f.contornos and f.situacao in ("passa", "morre")
-               and not (f.situacao == "morre" and f.elemento_id in so_compatibilizam)]
+               if f.tipo == "Pilar" and f.contornos
+               and (f.situacao == "passa" or f.situacao == "morre" and f.elemento_id not in so_compatibilizam
+                    or f.situacao == "nasce" and f.elemento_id in penduram)]
     pilares += _apoios_na_planta(edificio, pavimento_id)
     fig = next((f for f in figuras if f.tipo == "Viga" and f.elemento_id == viga_id), None)
     por_id = {v.id: v for v in pavimento.vigas}
     vigas = []
+    fora = set()
+    if soltas is not None:
+        from estructo.analitico.pilares_nascendo import apoia_a_planta
+        from estructo.analitico.portico import passa_solta
+        pilar_de = {p.id: p for p in edificio.pilares}
+        da_planta = [(f, f.contorno_abaixo or f.contornos[0]) for f in figuras if f.tipo == "Pilar" and f.contornos and f.elemento_id in pilar_de]
+        apoiam = [c for f, c in da_planta
+                  if apoia_a_planta(edificio, pavimento, pilar_de[f.elemento_id], f.situacao == "nasce", f.situacao == "morre")]
+        nos_encontros = [q for tipo, q, _a in fig.apoios if tipo == "viga"] if fig is not None else []
+        fora = {v.nome for v in pavimento.vigas if v.id != viga.id and len(v.pontos) > 1
+                and (v.id in (viga.apoios or ()) or any(_encosta(v.pontos, q) for q in nos_encontros))
+                and passa_solta(viga, v, soltas[1], soltas[0], [c for _f, c in da_planta], apoiam)}
     if fig is not None:
         for tipo, ponto, angulo in fig.apoios:
             if tipo != "viga":
                 continue
             outra = next((v for v in pavimento.vigas if v.id != viga_id and len(v.pontos) > 1
                           and _encosta(v.pontos, ponto)), None)
-            if outra is not None:
+            if outra is not None and outra.nome not in fora:
                 vigas.append((por_id[outra.id].nome, ponto, outra.b, angulo))
     # D-1694 nas protendidas; CAL.3 (D-1738, 11/12/2026) em todas: a viga escolhida como apoio no LDF sob um pilar que
     # só nasce ali (V107/V116 da OBRA-2 na V802, sob o P102) ficava fora e a viga virava balanço de 6,4 m com o
     # positivo de 270 kN·m em reforço; o pórtico já apoiava a viga ali
-    vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, {n for n, *_ in vigas})
+    vigas += _vigas_escolhidas_sob_pilar_que_nasce(viga, pavimento, pilares, fora | {n for n, *_ in vigas})
     vigas += _vigas_sob_ponta_no_pilar_que_nasce(edificio, viga, pavimento, pilares, {n for n, *_ in vigas})  # D-2562
     declarados = _pilares_alem_da_ponta(edificio, viga, pilares)
+    no_corpo = []
+    fora_do_eixo = _pilares_declarados_fora_do_eixo(edificio, viga, pilares, declarados)                     # D-3854
     if el.viga_protendida(viga):
-        pilares = [*pilares, *_pilares_no_corpo(viga, pilares)]
+        pilares = [*pilares, *(no_corpo := _pilares_no_corpo(viga, pilares))]
         if len(apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas, declarados)) < 2:
             vigas += _vigas_apoiadas_junto_de_pilar(viga, pavimento, pilares, {n for n, *_ in vigas})
+    pilares = [*pilares, *(x for x in fora_do_eixo if x[0] not in {n for n, _ in no_corpo})]
     so_na_laje = len(viga.pontos) > 1 and not apoios_no_eixo([tuple(p) for p in viga.pontos], pilares, vigas, declarados)
     if so_na_laje:                                                               # D-2708
         vigas = _vigas_nos_cantos(edificio, viga, pavimento, pilares)
@@ -967,6 +991,29 @@ def _pilares_alem_da_ponta(edificio, viga, pilares) -> dict[str, float]:
         for s in (0.0, sum(_comprimentos(eixo))):
             if nome in ids and (entra := entrada_no_pilar_declarado(viga, eixo, s, ids[nome], [tuple(q) for q in contorno])):
                 saida[nome] = entra[0]
+    return saida
+
+
+def _pilares_declarados_fora_do_eixo(edificio, viga, pilares, alem_da_ponta) -> list:
+    """D-3854: o pilar escolhido como apoio (`Viga.apoios`, «P<n>» do LDF) com a seção fora do eixo da viga, que o pórtico
+    e a grelha já ligam a ela (D-1857), é apoio também no modelo da viga, com `LARGURA_FORA_DO_EIXO`. O centro do apoio é
+    o vértice do eixo ao lado do pilar (o nó do LDF) ou, sem vértice ali, a projeção do centro do pilar. RELGER do TQS
+    V25, OBRA-9: V211 (30 × 40, faces do P26 e do P12 a 3 cm e a 1 cm do eixo) com os vãos 0,32 (balanço), 6,75 e 2,10 m,
+    e a V207 no P26, todos com largura de apoio 0,10. Sem a escolha, vale a D-286: não é apoio."""
+    eixo = [tuple(p) for p in viga.pontos]
+    ids = {p.nome for p in edificio.pilares if p.id in (viga.apoios or ())}
+    if not ids or len(eixo) < 2:
+        return []
+    longo, saida = _prolongado(eixo, EXTENSAO), []
+    for nome, contorno in pilares:
+        if nome not in ids or nome in alem_da_ponta or trechos_dentro(eixo, contorno):
+            continue
+        poli = [tuple(q) for q in contorno]
+        ss = [posicao_no_eixo(eixo, q)[0] for q in poli]
+        centro = posicao_no_eixo(eixo, (sum(x for x, _ in poli) / len(poli), sum(y for _, y in poli) / len(poli)))[0]
+        vertices = [s for q in eixo[1:-1] if min(ss) - TOL_FACE <= (s := posicao_no_eixo(eixo, q)[0]) <= max(ss) + TOL_FACE]
+        s = EXTENSAO + min(vertices, key=lambda v: abs(v - centro), default=centro)
+        saida.append((nome, _faixa_no_eixo(longo, s - LARGURA_FORA_DO_EIXO / 2, s + LARGURA_FORA_DO_EIXO / 2)))
     return saida
 
 

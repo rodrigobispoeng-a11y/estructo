@@ -42,7 +42,8 @@ def _montagem(viga_termina=False, presas=("e", "d")):
     m.nos_centrais, m.p1_do_super = {"C"}, {"C": "L"}
     m.novas = [_barra("L", "portico", "P", "C", None, m._offset_p1_central("C", (1.0, 0.0), 0.10), "vi_viga_p1_central")]
     m.novas += [_barra("elo" + f, "elo_rigido", "P", f) for f in presas]
-    m.faces_no_pilar = [(f, "P", (0.0, Y_VIGA, 0.0), _origem("L1", "malha_x_pilar")) for f in ("e", "d")]
+    m.faces_no_pilar = [(f, "P", (0.0, Y_VIGA, 0.0), _origem("L1", "malha_x_pilar"), frozenset({"V"})) for f in ("e", "d")]
+    m.apoio_fora_do_centro, m.no_do_apoio = False, {}
     novos = []
     m.elo = lambda a, b, origem, motivo: novos.append((a, b))
     return m, novos

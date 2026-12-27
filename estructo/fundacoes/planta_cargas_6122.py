@@ -22,6 +22,7 @@ Conferência com os números do TQS (`tools/bench/placar_porlid2.py`; as reaçõ
 from __future__ import annotations
 
 from estructo.analitico import combinacoes as cm
+from estructo.aplicacoes import etapas_no_calculo as ec
 from estructo.fundacoes import planta_cargas as pc
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
@@ -110,7 +111,11 @@ def processar(edificio, portico, opcoes: pc.OpcoesPlantaCargas, casos, combs, ga
     agrupar, primeiros = pc.agrupador(edificio, [p.id for p in pontos], cm.posicoes_das_bases(snap), pontos)
     reacoes, membros = pc.reacoes_e_grupos(snap, resultados, combinacoes, vtn, getattr(portico, "enrijecido", None),
                                            agrupar)
-    achados = extremos(reacoes, membros, combinacoes, pc.tipos_dos_casos(snap), ("ELU", *finalidades))
+    tipos, etapas = pc.tipos_dos_casos(snap), ec.na_planta_de_cargas(portico)
+    reacoes, membros = pc.com_as_etapas(reacoes, membros, etapas)
+    for x in etapas:                                  # PRE.10b: o valor de cálculo leva o γf da planta, maior que o da etapa (D-3616)
+        combinacoes, tipos = [*combinacoes, *x.casos], x.tipos | tipos
+    achados = extremos(reacoes, membros, combinacoes, tipos, ("ELU", *finalidades))
     return montar(edificio, achados, primeiros, opcoes, gama_f, pontos)
 
 

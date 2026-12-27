@@ -102,11 +102,16 @@ def obra():
 
 
 def test_chapa_mais_curta_com_o_no_no_eixo_da_viga(obra):
-    """A diagonal que chega por baixo aponta para o eixo da W 310 e não para o topo: a maior chapa passa de 88 para 59 cm."""
+    """A diagonal que chega por baixo aponta para o eixo da W 310 e não para o topo: a maior chapa passou de 88 para 59 cm. Com a solda e as folgas da
+    MET.22b11, 53 cm; e, com o ponto de trabalho junto da viga (D-3751), 25."""
+    from estructo.modelo import Criterio
     p, e, _r = obra
-    t = fb.nos_da_fabricacao(e, p.criterios)
-    medidas = [f.chapas[n.chave].medidas for f in t.contraventamentos for n in f.nos]
-    assert 0.55 < max(a for a, _b in medidas) < 0.60
+
+    def maior(criterios):
+        t = fb.nos_da_fabricacao(e, criterios)
+        return max(max(f.chapas[n.chave].medidas) for f in t.contraventamentos for n in f.nos)
+    assert maior([*p.criterios, Criterio("metalicas_detalhe_ponto_de_trabalho", "No eixo da viga", "edifício", e.id)]) == pytest.approx(0.53, abs=0.02)
+    assert maior(p.criterios) == pytest.approx(0.25)
 
 
 def test_solda_nos_dois_perfis(obra):
@@ -120,7 +125,7 @@ def test_solda_nos_dois_perfis(obra):
 
 
 def test_as_duas_diagonais_do_mesmo_no_num_detalhe_so(obra):
-    """A de cima, no nível +4,00, e a de baixo, no eixo da W 310 × 38,7, a 155 mm: um «DET.», com o eixo de cada uma no ponto dela."""
+    """A de cima, no nível +4,00, e a de baixo, na face de baixo da W 310 × 38,7, a 310 mm: um «DET.», com o eixo de cada uma no ponto dela."""
     from estructo.aplicacoes import metalica_cena as mc
     from estructo.aplicacoes import metalica_desenho as md
     p, e, _r = obra
@@ -128,7 +133,7 @@ def test_as_duas_diagonais_do_mesmo_no_num_detalhe_so(obra):
     assert len(ns) == 4
     for n in ns:
         zs = sorted(mc.no_eixo_do_apoio(n.apoio, v, sum(b.meio for b in n.dos(v)) / len(n.dos(v)), n.dos(v)[0].d)[2] for v in n.vigas)
-        assert zs == pytest.approx([3845, 4000], abs=1)
+        assert zs == pytest.approx([3690, 4000], abs=1)
 
 
 def test_cada_chapa_com_a_forca_da_barra(obra):
@@ -136,8 +141,8 @@ def test_cada_chapa_com_a_forca_da_barra(obra):
     p, e, port = obra
     v = ve.Verificador(p, e, port)
     r = v.resultado()
-    assert {c.perfil for c in r.chapas} == {"Ch 594,1 × 160,1 × 9,5", "Ch 472,1 × 164 × 9,5", "Ch 267,6 × 142,4 × 9,5", "Ch 352,4 × 154,9 × 9,5",
-                                           "Ch 450 × 118,9 × 9,5", "Ch 500 × 118,9 × 9,5"}          # as da prancha
+    assert {c.perfil for c in r.chapas} == {"Ch 220 × 145 × 9,5", "Ch 190 × 150 × 9,5", "Ch 250 × 185 × 9,5", "Ch 360 × 120 × 9,5",
+                                           "Ch 410 × 120 × 9,5"}          # as da prancha
     assert r.chapas and all(c.ok and c.tipo == vc.TIPO for c in r.chapas)
     for c in r.chapas:
         k = next(k for k, q in enumerate(v.pecas) if q.elemento.id == c.elemento_id)

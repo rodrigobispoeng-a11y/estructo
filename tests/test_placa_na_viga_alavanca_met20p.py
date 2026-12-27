@@ -7,14 +7,12 @@ import math
 
 import pytest
 
-from estructo.aplicacao import catalogo as cat
 from estructo.aplicacoes import alavanca as av
 from estructo.aplicacoes import alavanca_desenho as avd
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import do_modelo as dm
 from estructo.colisao import barra3d as b3
 from estructo.colisao import chumbadores as ch
-from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import sapatas as sm

@@ -166,7 +166,7 @@ def soltos(edificio) -> list[NoMetalico]:
     """Os guardados sem peça que passe por eles."""
     from estructo.aplicacoes.vista_de_trabalho import pecas
     ps = pecas(edificio) if edificio.nos_metalicos else []
-    return [n for n in edificio.nos_metalicos if not any(distancia(n.ponto, x.a, x.b) <= MESMO_NO for x in ps)]
+    return [n for n in edificio.nos_metalicos if not any(distancia(n.ponto, a, b) <= MESMO_NO for x in ps for a, b in zip(x.linha, x.linha[1:]))]
 
 
 def distancia(p, a, b) -> float:
@@ -183,7 +183,7 @@ def das_barras(edificio, ids) -> list[str]:
     if not any(b.id in ids for b in edificio.barras_metalicas):
         return saida
     for n in edificio.nos_metalicos:
-        chegam = {b.id for b in edificio.barras_metalicas if distancia(n.ponto, b.inicio, b.fim) <= MESMO_NO}
+        chegam = {b.id for b in edificio.barras_metalicas if math.dist(n.ponto, bm.ponto_em(b, bm.abscissa_de(b, n.ponto))) <= MESMO_NO}
         if n.id not in ids and chegam and chegam <= ids:
             saida.append(n.id)
     return saida
@@ -307,9 +307,13 @@ def mover_nos(edificio, pares):
             raise cm.ComandoRecusado(f"a fundação {f.nome} está no nível mais baixo: solte-a antes de mudar a cota do pé")
         cm._transladar(f, d[0], d[1])  # noqa: SLF001
     for b in depois.barras_metalicas:
-        b.inicio, b.fim = novo(b.inicio), novo(b.fim)
+        pontas = [novo(b.inicio), novo(b.fim)]
+        b.transpasses = bm.transpasses_na_nova_posicao(b, *pontas)
+        b.inicio, b.fim = pontas
         if b.comprimento < bm.COMPRIMENTO_MINIMO:
             raise cm.ComandoRecusado(f"a barra {b.nome} ficaria sem comprimento")
+        if b.flecha and (erro := bm.erro_da_curva(b)):
+            raise cm.ComandoRecusado(f"{b.nome}: {erro}")
     for n in depois.nos_metalicos:
         n.ponto = novo(n.ponto)
     for p in depois.pilares:
@@ -416,20 +420,24 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
     """`vezes` cópias das peças a cada `vetor`; com `perfil`, uma barra liga cada nó à cópia dele, como as longarinas entre os pórticos (`modo` é o de `lancar`).
     Pilar e viga são do pavimento e só se copiam em planta."""
     from estructo.aplicacoes import vista_de_trabalho as av
+    from estructo.modelo import ajuste_de_pecas as aj
     from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    from estructo.modelo import pecas_soldadas as ps
     vezes, vetor = int(vezes), tuple(float(c) for c in vetor)
     if vezes < 1 or math.hypot(*vetor) < bm.COMPRIMENTO_MINIMO:
         raise cm.ComandoRecusado("informe a distância e o número de cópias")
-    ids = [i for i in dict.fromkeys(ids)]
+    pedidas = len(set(ids))
+    ids = aj.com_o_que_vai_junto(edificio, ids)                               # MET.34: as chapas, os parafusos, as soldas e as ligações
     tipos = {i: cm.localizar(edificio, i)[0] for i in ids}
     if not ids:
         raise cm.ComandoRecusado("escolha as peças a copiar")
-    do_piso = [i for i, t in tipos.items() if t not in ("BarraMetalica", "NoMetalico", "ConjuntoMetalico")]
+    do_piso = [i for i, t in tipos.items() if t not in ("BarraMetalica", "NoMetalico", "ConjuntoMetalico", "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica")]
     if do_piso and abs(vetor[2]) > 1e-6:
         raise cm.ComandoRecusado("pilares e vigas são do pavimento e só se copiam em planta")
     ids += [i for i in (*das_barras(edificio, ids), *cjm_inteiros(edificio, ids)) if i not in tipos]
     escolhidas = [x for x in av.pecas(edificio) if x.id in tipos]
-    if not escolhidas:
+    if not escolhidas and not any(t in ("ChapaMetalica", "ParafusosMetalicos") for t in tipos.values()):
         raise cm.ComandoRecusado("escolha as peças a copiar")
     pontos = _Grade()
     for x in escolhidas:
@@ -442,7 +450,8 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
         repetida = next((x for x in escolhidas if _chave(_mais(x.a, passo), _mais(x.b, passo)) in ja), None)
         if repetida is not None:
             raise cm.ComandoRecusado(f"já existe uma peça onde cairia a cópia de {repetida.nome}")
-        dif = cm.copiar.__wrapped__(edificio, ids, passo[0], passo[1], nomear=_nomeador(depois, edificio, padroes))
+        dif = cm.copiar.__wrapped__(edificio, ids, passo[0], passo[1], nomear=aj.nomeador(depois, padroes, edificio))
+        aj.nomes_das_macros(dif)
         for e in dif.criados:
             if e.tipo == "BarraMetalica":
                 bm.transladar(e.objeto, 0.0, 0.0, passo[2])
@@ -450,6 +459,10 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
                 e.objeto.ponto = _mais(e.objeto.ponto, (0.0, 0.0, passo[2]))
             elif e.tipo == "ConjuntoMetalico":
                 e.objeto.pontos = [_mais(p, (0.0, 0.0, passo[2])) for p in e.objeto.pontos]
+            elif e.tipo in ("ChapaMetalica", "ParafusosMetalicos"):
+                ps.transladar(e.objeto, 0.0, 0.0, passo[2])
+            elif e.tipo == "LigacaoMetalica":
+                lgm.transladar(e.objeto, 0.0, 0.0, passo[2])
             _acrescentar(depois, e, cm)
     if perfil:
         for k in range(1, vezes + 1):
@@ -463,7 +476,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
                     continue                                                  # já há peça entre os dois
                 for e in dif.criados:
                     _acrescentar(depois, e, cm)
-    return cjm_ajustar(edificio, cm.diferenca_entre(edificio, depois, f"Copiar {len(tipos)} peça(s) {vezes} vez(es)"))
+    return cjm_ajustar(edificio, cm.diferenca_entre(edificio, depois, f"Copiar {pedidas} peça(s) {vezes} vez(es)"))
 
 
 def cjm_ajustar(edificio, dif):

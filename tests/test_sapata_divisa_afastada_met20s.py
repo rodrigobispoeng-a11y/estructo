@@ -8,9 +8,8 @@ from estructo.aplicacao import catalogo as cat
 from estructo.aplicacoes import alavanca_desenho as avd
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.modelo import comandos as cm
-from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import sapatas as sm
-from tests.test_placa_na_prancha_met20l import _linhas, _textos
+from tests.test_placa_na_prancha_met20l import _textos
 from tests.test_placa_na_viga_alavanca_met20p import dados, obra
 
 MEDIDAS = dict(dimensoes=(1.6, 2.6), altura=0.6, altura_borda=0.6, nome="S1")

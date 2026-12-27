@@ -28,11 +28,12 @@ def id_curto(prefixo: str, *partes: Any) -> str:
     return prefixo + hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]
 
 
-def id_da_nervura(largura, bw_inferior, bw_superior, h, capa, intereixo, retangulo: bool = False) -> str:
+def id_da_nervura(largura, bw_inferior, bw_superior, h, capa, intereixo, retangulo: bool = False,
+                  inercia: float = 0.0) -> str:
     """O id da seção `T_nervura`; `retangulo`: a da nervurada unidirecional do TQS (bw × h, D-2550), que o id distingue
-    da T de mesmas medidas."""
+    da T de mesmas medidas; `inercia` (m⁴): a da tabela do fabricante, quando não é a das medidas (D-3894)."""
     return id_curto("S", "T_nervura", *(arred(x) for x in (largura, bw_inferior, bw_superior, h, capa, intereixo)),
-                    *(("bw x h",) if retangulo else ()))
+                    *(("bw x h",) if retangulo else ()), *((f"I {inercia:.6e}",) if inercia else ()))
 
 
 def arred(v: float) -> float:
@@ -129,10 +130,10 @@ class MolaLigacao:
     # D-188 (29/11/2026): J/I da ligação do TQS; > 0: a flexão vertical da ligação usa I·fator·G/E (a torção da
     # ligação perpendicular do TQS); 0: I (hipótese 2 antiga). Fora do hash quando zero.
     fator_torcao: float = 0.0
-    # GR.11 (19/12/2026): as medidas do pilar fictício de cada mola G11 do apoio elástico da laje, só para o desenho da
+    # GR.11 (19/12/2026): as medidas do pilar fictício de cada mola G11 do apoio elástico da laje, para o desenho da
     # grelha (o «ELA» e o trecho rígido «S1M2» do GRE####.DWG do TQS): (tx, ty, b, d, H, divisor da rotação no texto,
     # divisor em Z), t = direção da face para dentro do pilar. Derivadas dos mesmos dados dos coeficientes: fora do
-    # texto canônico e do hash (`_FORA_DO_HASH`).
+    # texto canônico e do hash (`_FORA_DO_HASH`). D-3875: no canto de duas faces, também separam a mola somada nas ligações do Modelo VI.
     medidas_g11: tuple[tuple[float, ...], ...] = ()
 
 
@@ -475,7 +476,7 @@ def _canonico(valor: Any) -> Any:
 _CAMPOS: dict = {}
 
 
-# chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 só para o desenho
+# chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 (os coeficientes, derivados delas, entram)
 _FORA_DO_HASH = frozenset({"elemento_revisao", "medidas_g11"})
 _SO_COM_VALOR = frozenset({"acopladas", "entre_nos", "e_proprio", "g_proprio"})         # SE.3b e SE.3f: vazio não entra, e o hash dos modelos sem eles não muda
 

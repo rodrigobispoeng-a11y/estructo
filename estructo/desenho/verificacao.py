@@ -10,6 +10,7 @@ Toda mudança passa por comandos de domínio (PLANEJAMENTO 10.1): `verificar` e 
 """
 from __future__ import annotations
 
+import copy
 from dataclasses import fields
 
 from estructo.desenho.documento import ESTADOS_VERIFICACAO
@@ -51,7 +52,21 @@ def alterar_detalhe(edificio, documento_id: str, **campos) -> cm.Diferenca:
         novo = estado_apos_edicao(doc.verificacao)
         if novo != doc.verificacao:
             campos["verificacao"] = novo
+    if "objetos" in campos and (doc.aplicacao or {}).get("ancoras") and "originais" not in campos.get("aplicacao", {}):
+        campos["aplicacao"] = _com_originais(doc, campos)
     return cm.alterar(edificio, documento_id, **campos)
+
+
+def _com_originais(doc, campos: dict) -> dict:
+    """MET.30b: o desenho da peça metálica guarda, do que a folha gerou, o que esta edição mudou: o refazer do modelo repõe a edição."""
+    from estructo.aplicacoes import metalica_refazer as mr
+    from estructo.desenho import projecao_metalica as pj
+    depois = copy.copy(doc)
+    for c, v in campos.items():
+        setattr(depois, c, v)
+    a = pj.sem_as_apagadas(depois.aplicacao, depois.objetos) or depois.aplicacao
+    depois.aplicacao = a
+    return {**a, "originais": mr.originais(doc, depois)}
 
 
 def so_verificacao(antes, depois) -> bool:

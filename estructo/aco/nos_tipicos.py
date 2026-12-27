@@ -36,13 +36,19 @@ NA_CHAPA = ("Banzo", "Banzo inferior", "Viga de cobertura", "Barra")         # a
 NO_SUPORTE = ("Terça", *bm.SECUNDARIAS)      # correm por cima ou por fora do perfil que as recebe
 TUBOS = ("TR", "TC")
 DE_ABA = ("L", "U", "Ue")        # têm uma face para encostar no calço, com as duas abas ou a alma ao alcance do parafuso
+DE_DOIS = "a chapa de nó do perfil duplo ainda não existe"          # vai entre os dois, ou no caixão, que não é tubo (D-3500)
 DESCE = "a ponta desce até a chapa de base: suba o nó no pilar"
 NO_CHUMBADOR = "a chapa de nó ou a barra bate no chumbador: suba o nó no pilar"
 ALEM = 0.005                     # m além da ponta, para o corte levar a barra até o fim
+JUNTO_DA_VIGA, NO_EIXO = "Junto da viga, com a chapa menor", "No eixo da viga"             # onde a diagonal sob a viga aponta (D-3751)
+FOLGA_NO_NO = 10.0               # mm, entre a barra e os perfis do nó
+MEDIDAS = 5.0                    # mm, de que as medidas da chapa são múltiplos
 FOLGA = 0.005                    # m, de cada chapa ao plano que separa duas vizinhas, e do pé dela à ponta do perfil
 ENCOSTA = 0.0005                 # m: menos do que isso é contato, não interferência
+PE_DO_PILAR = 0.20               # m, do nó no pé ao topo da chapa de base
 SOBRA_DO_TUBO = 100.0            # mm de tubo sem solda entre as duas chapas da mesma barra
 PE_MAXIMO = 300.0                # mm, que o pé da chapa cresce para cada lado
+DO_NO = "tipica:no:"              # começo do id das ligações daqui, que não estão no modelo
 MESMO_NO = 2                     # casas do metro que separam dois nós
 
 
@@ -51,12 +57,14 @@ class Tipicos:
     """O que se acrescentou ao edifício."""
     edificio: object
     ids: set = field(default_factory=set)                    # das chapas, parafusos e soldas que não estão no modelo
+    onde: dict[str, str] = field(default_factory=dict)       # id da chapa → o lugar dela, o mesmo em toda montagem, para a marca fixa (AS.2)
     chapas: int = 0
     sem_no: dict[str, str] = field(default_factory=dict)     # barra do modelo → por que a ponta ficou no eixo
     cruzadas: set = field(default_factory=set)               # as diagonais das treliças em X, uma de cada lado do plano
     contraventamentos: list = field(default_factory=list)    # [`ligacoes_metalicas.Feito`] das chapas deles
     cruzamentos: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] das chapas em que um tubo atravessa o outro (MET.22b7)
     sem_viga: list = field(default_factory=list)             # barras com a chapa só no pilar, por não caber na viga do nó
+    excentricos: dict = field(default_factory=dict)          # (barra, ponta) → (pilar, vetor em m do cruzamento dos eixos ao ponto de trabalho) (D-3751)
     sem_cruzamento: list = field(default_factory=list)       # as barras que se cruzam sem a solução do cruzamento
 
 
@@ -85,6 +93,16 @@ def completar(edificio, r, cobertos, trelicas, aco_do_perfil, bases=None) -> Tip
     return saida
 
 
+def cobre_do_tubo(largura: float) -> float:
+    """mm, dos cordões do tubo na chapa: pelo menos a distância entre eles, o usual no tubo rasgado; a conta cobra a força que passa (D-3751)."""
+    return gl._multiplo(max(60.0, largura), MEDIDAS)
+
+
+def _meia_largura(perfil: str) -> float:
+    p = pf.perfil(perfil)
+    return max(p.b, p.h) / 2000
+
+
 class _Montagem:
     def __init__(self, novo, original, r, cobertos, saida: Tipicos, bases: dict) -> None:
         self.bases = bases
@@ -97,7 +115,9 @@ class _Montagem:
             self.de[q.id].append(q)
         self.pares: list[tuple] = []
         self.prontas = _prontas(original)
-        self.lado: dict[str, np.ndarray] = {}                # barra → para que lado da chapa ela vai
+        self.do_modelo = {(i, k): d for x in original.ligacoes_metalicas for i, k, d in x.desvios if float(np.linalg.norm(d)) > ENCOSTA}
+        # barra → para que lado da chapa ela vai; a que uma ligação do modelo já encosta numa chapa fica do mesmo lado na outra ponta
+        self.lado: dict[str, np.ndarray] = {i: np.array(d) for (i, _k), d in self.do_modelo.items()}
         self.soltas: list[tuple] = []                        # [(barra, ponta)] da treliça, sem ligação
         self.pares_em_x: list[tuple] = []                    # [(barra, barra)] dos contraventamentos
         self.dos_nos: list[tuple] = []                       # [(apoio, ponto, dividido, Feito)] das chapas dos contraventamentos
@@ -128,12 +148,15 @@ class _Montagem:
             livres = [k for k in (0, 1) if k not in self.prontas.get(b.id, ())]
             if not livres:
                 continue
+            if pf.perfil(b.perfil).forma.startswith("2"):
+                self.saida.sem_no[b.nome] = DE_DOIS
+                continue
             achados = [self._apoios(b, (b.inicio, b.fim)[k]) for k in livres]
             if not all(achados):
                 self.saida.sem_no[b.nome] = "a ponta não chega ao eixo de um pilar, viga ou banzo de aço"
                 continue
             if len(livres) == 2:                             # a já presa numa ponta pelo projetista não gira
-                b = self._no_eixo_da_viga(b, livres, achados)
+                b = self._ponto_de_trabalho(b, livres, achados)
             escolhas = [(sum(x[0] for x in c), sum(x[1] for x in c), k, c) for k, c in enumerate(itertools.product(*achados))
                         if all(abs(float(c[0][3] @ x[3])) > NO_MESMO_PLANO for x in c)]
             if not escolhas:
@@ -171,10 +194,12 @@ class _Montagem:
                 for g, motivo in faltam:
                     self.saida.sem_no.update({b.nome: motivo for b in g})
 
-    def _no_eixo_da_viga(self, b, livres, achados):
+    def _ponto_de_trabalho(self, b, livres, achados):
         """A viga fica pendurada no nível do pavimento, e a barra que chega por baixo dela teria de desviar da altura toda. O ponto de trabalho vai
-        para o cruzamento do eixo do pilar com o eixo da viga, que é onde as forças se encontram, e a chapa encurta (D-3403)."""
+        para o cruzamento do eixo do pilar com o eixo da viga (D-3403) e daí desce só o que falta para a viga não afastar a barra mais do que o
+        pilar já afasta, no máximo até a face dela; o pilar recebe o momento dessa excentricidade (D-3751). No pé, para o topo da chapa de base."""
         pontas = [np.array(b.inicio, float), np.array(b.fim, float)]
+        lancadas = [q.copy() for q in pontas]                # uma ponta não depende do que já se fez na outra
         for k, apoios in zip(livres, achados):
             p, para = pontas[k], _uni(np.array((b.fim, b.inicio)[k], float) - np.array((b.inicio, b.fim)[k], float))
             for _d, _j, q, n in apoios:
@@ -187,12 +212,40 @@ class _Montagem:
                     ws = [float(y * (v.R[:, 1] @ g) + z * (v.R[:, 2] @ g)) for y, z in v.secao]
                     desce = float((v.origem - p) @ g) + (min(ws) + max(ws)) / 2
                     if desce > ALEM:
-                        pontas[k] = p + desce * g
+                        mais = self._alem_do_eixo(b, q, n, p + desce * g, g, (max(ws) - min(ws)) / 2, _uni(lancadas[1 - k] - p - desce * g))
+                        pontas[k] = p + (desce + mais) * g
+                        if mais:
+                            self.saida.excentricos[b.id, k] = (q.id, mais * g)
                     break
                 else:
                     continue
                 break
+            else:
+                pontas[k] = self._no_topo_da_base(p, apoios, para)
         return replace(b, inicio=tuple(map(float, pontas[0])), fim=tuple(map(float, pontas[1])))
+
+    def _alem_do_eixo(self, b, q, n, p, g, meia_viga: float, para) -> float:
+        """m, de 5 em 5 mm: do eixo da viga ao ponto de trabalho em que a barra se afasta o mesmo tanto por causa da viga e do pilar `q`."""
+        if self.r.ponto_de_trabalho != JUNTO_DA_VIGA:
+            return 0.0
+        fora = _uni(para - float(para @ g) * g)
+        sobe, corre = float(para @ g), float(para @ fora)
+        meia = _meia_largura(b.perfil)
+        try:
+            face = gl._face_do_apoio(q, gl._pe(q, p), fora, n, 0.0) / 1000
+        except lm.LigacaoInvalida:
+            return 0.0
+        do_pilar = (max(0.0, face) + FOLGA_NO_NO / 1000 + meia * sobe) / corre
+        falta = meia_viga + FOLGA_NO_NO / 1000 + meia * corre - do_pilar * sobe
+        return min(meia_viga, max(0.0, 0.005 * math.ceil(falta / 0.005 - 1e-6)))
+
+    def _no_topo_da_base(self, p, apoios, para):
+        """A barra que sai do pé do pilar para cima aponta para o topo da chapa de base, que é onde o pilar acaba (D-3752)."""
+        q = next((x[2] for x in apoios if self.tipo[x[2].id] == ps.PILAR), None)
+        if q is None or para[2] <= 0:
+            return p
+        topo = self._base(self.de[q.id]).topo
+        return np.array([p[0], p[1], topo]) if 0 < topo - p[2] < PE_DO_PILAR else p
 
     def calcar(self, barras) -> None:
         """No cruzamento do X, um calço da espessura das chapas de nó entre as duas barras e um parafuso que atravessa os três; nos tubos, que
@@ -235,17 +288,27 @@ class _Montagem:
         g = np.cross(n, da)
         g = g if g @ db > 0 else -g                          # da face do contínuo para fora
         ha, hb = 1000 * self._meia(a.id, g), 1000 * self._meia(b.id, np.cross(n, db))
-        v = lm.conferir(lm.NO, {"prender": lm.SOLDADA, "onde": ps.OBRA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas})
+        v = lm.conferir(lm.NO, {"prender": lm.SOLDADA, "onde": ps.OBRA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas, "folga": FOLGA_NO_NO})
         para = gl._acima((ha + v["folga"] + hb * cos) / sen)                         # do cruzamento à ponta do tubo que para
-        cobre = gl._acima(max(60.0, 1.5 * 2 * hb))
+        cobre = cobre_do_tubo(2 * hb)
         livre = [float((np.array(c) - centro) @ (z * db)) * 1000 for z in (-1, 1) for _x, f in self.pares for i, c, _z, d in f.cortes
                  if i == b.id and float(np.array(d) @ db) * z > 0]
         if min(livre, default=0.0) < para + cobre + SOBRA_DO_TUBO:
             return False
-        largo, longo = hb + v["margem"], para + cobre
+        largo, longo = gl._multiplo(2 * (hb + v["margem"]), MEDIDAS) / 2, para + cobre
         f, lado = gl.Feito(), np.cross(n, db)
         f.chapa("CH1", centro, db, lado, [(-longo, -largo), (longo, -largo), (longo, largo), (-longo, largo)], v["espessura"], v["aco"])
         f.cortar(b.id, centro - para / 1000 * db, centro + para / 1000 * db, db)
+        # no tubo que passa inteiro a chapa entra inclinada: em cada parede o rasgo cobre o caminho dela da face de fora à de dentro
+        cot, parede = float(g @ lado) / float(da @ lado), min(pf.perfil(a.perfil).tw, pf.perfil(a.perfil).tf)
+        for k in (1, -1):
+            meia = largo / abs(float(da @ lado)) + (parede * abs(cot) + gl.RASGO) / 2
+            meio = centro + (k * ha * g - k * cot * (ha - parede / 2) * da) / 1000
+            f.rasgar(a.id, meio - meia / 1000 * da, meio + meia / 1000 * da, n, v["espessura"])
+        for z in (1, -1):
+            for w in (hb, -hb):
+                ponta = centro + (z * para * db + w * lado) / 1000
+                f.rasgar(b.id, ponta, ponta + z * cobre / 1000 * db, n, v["espessura"])
         f.soldar("S1", a.id, ["CH1"], v, lados=ps.DOIS_LADOS)
         f.soldar("SB1", "CH1", [b.id], v, v["onde"], ps.DOIS_LADOS)
         fora = (float(g @ db), float(g @ lado))
@@ -314,8 +377,11 @@ class _Montagem:
         if not tubo:
             v["passo"] = 5.0 * math.ceil(3 * _diametro(v["diametro"]) / 5.0 - 1e-9)
         x = lm.LigacaoMetalica(tipo=lm.NO, pecas=[apoio, *(b.id for b in barras), *vigas],
-                               parametros={**v, "espessura": self.r.t_simples, "aco": self.r.aco_chapas})
-        eixo, folgas = self.de[apoio][0].R[:, 0], range(15, 215, 10) if dividido else (15,)
+                               parametros={**v, "espessura": self.r.t_simples, "aco": self.r.aco_chapas, "medidas": MEDIDAS})
+        if tubo:
+            v["cobre"] = cobre_do_tubo(2000 * max(_meia_largura(b.perfil) for b in barras))
+            x.parametros["cobre"] = v["cobre"]
+        eixo, folgas = self.de[apoio][0].R[:, 0], range(10, 215, 5) if dividido else (FOLGA_NO_NO,)
         # o mesmo lado nas duas pontas, também no perfil de duas faces iguais
         for lado, folga in itertools.product((lm.AUTOMATICO, lm.FRENTE, lm.ATRAS), folgas):
             try:
@@ -497,8 +563,8 @@ class _Montagem:
             if na_chapa:
                 meia = [_contato(q, lado * n)[0] / 2000.0 for q, lado in ((a, 1), (b, -1))]
                 f = self._calco(a, b, n, max(0.02, meia[1]), max(0.02, meia[0]))
-                f.soldar("S1", a.id, ["CH1"], {"perna": None, "lados": ps.CONTORNO})
-                f.soldar("S2", "CH1", [b.id], {"perna": None, "lados": ps.CONTORNO})
+                f.soldar("S1", a.id, ["CH1"], {"solda": ps.FILETE, "perna": None, "lados": ps.CONTORNO})
+                f.soldar("S2", "CH1", [b.id], {"solda": ps.FILETE, "perna": None, "lados": ps.CONTORNO})
                 self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[a.id, b.id]), f))
 
     def da_trelica(self, barras) -> None:
@@ -553,7 +619,7 @@ class _Montagem:
         for i, k in self.soltas:
             for f, d in [(f, d) for _x, f in self.pares for j, z, d in f.desvios if (j, z) == (i, 1 - k)][:1]:
                 f.desvios.append((i, k, d))
-        de_lado = {(i, k): d for _x, f in self.pares for i, k, d in f.desvios}
+        de_lado = {**self.do_modelo, **{(i, k): d for _x, f in self.pares for i, k, d in f.desvios}}
         for pontas, f in soldadas:
             f.desvios += [(x.barra.id, x.k, d) for x in pontas if x.barra.id not in self.saida.cruzadas and (d := de_lado.get((x.barra.id, 1 - x.k))) is not None]
         self._separar_as_cruzadas(soldadas, de_lado)
@@ -605,16 +671,23 @@ class _Montagem:
         return menores[-1] if menores else self.r.parafuso
 
     def juntar(self) -> None:
-        for x, _f in self.pares:
-            x.nome = f"NT{len(self.e.ligacoes_metalicas) + 1}"
+        from estructo.aco.ligacoes_tipicas import ids_fixos
+        quantas: Counter = Counter()
+        for k, (x, _f) in enumerate(self.pares, len(self.e.ligacoes_metalicas) + 1):
+            x.nome = f"NT{k}"
+            quantas[lugar := f"{x.pecas[0]}/{'/'.join(sorted(x.pecas[1:]))}"] += 1
+            x.id = f"{DO_NO}{lugar}" + (f"/{quantas[lugar]}" if quantas[lugar] > 1 else "")
         self.saida.chapas = sum(len(f.chapas) for _x, f in self.pares)
         criados, _alterados, _apagados = lm._diferenca(self.e, self.pares)
+        ids_fixos([e.objeto for e in criados])
         for e in criados:
             if e.tipo == "LigacaoMetalica":
                 self.e.ligacoes_metalicas.append(e.objeto)
             else:
                 getattr(self.e, lm._LISTA_DO_TIPO[e.tipo]).append(e.objeto)
-                self.saida.ids.add(e.id)
+                self.saida.ids.add(e.objeto.id)
+        for x, _f in self.pares:
+            self.saida.onde.update({i: f"{x.pecas[0]}/{chave}/{'/'.join(sorted(x.pecas[1:]))}" for chave, i in x.criadas.items()})
 
 
 @dataclass

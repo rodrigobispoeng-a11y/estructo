@@ -156,13 +156,13 @@ def test_medidas_sugeridas_dos_dois_lados_montam(tipo, apoio):
         try:
             p = _dois(tipo, apoio, "W 530 × 66,0" if apoio == lt.VIGA else "W 360 × 91,0", (0.0,) * 6, (0.0,) * 6, viga, outra, desnivel)
         except lm.LigacaoInvalida as erro:
-            assert (tipo, apoio) == (lt.TOPO, lt.ALMA) and "menos de duas filas" in str(erro)
+            assert tipo == lt.TOPO and apoio != lt.MESA and "menos de duas filas" in str(erro)
             continue
         g = lt.montar(p)
         for b in g.parafusos:
             lm.pontas_do_parafuso(g, b)
         montou += 1
-    assert montou >= (20 if (tipo, apoio) == (lt.TOPO, lt.ALMA) else 27)
+    assert montou >= (20 if tipo == lt.TOPO and apoio != lt.MESA else 27)
 
 
 def test_vao_e_media_da_solda_sao_de_cada_viga():
@@ -176,3 +176,14 @@ def test_vao_e_media_da_solda_sao_de_cada_viga():
     for barra, perfil, vao in (("Viga", "W 310 × 38,7", 6.0), (f"Viga{lt.OUTRO}", "W 200 × 26,6", 3.0)):
         assert r[barra].vao == vao
         assert r[barra].rigida == pytest.approx(25 * 2e8 * se.secao(perfil).ix / vao, rel=0.06)       # a do cálculo não tem os raios
+
+
+def test_a_viga_do_outro_lado_tem_os_raios_do_perfil_dela():
+    """MET.33 com a MET.29b: a curva entre a alma e a mesa sai nas duas vigas, cada uma com o raio do perfil dela, e no pilar uma vez só."""
+    from estructo.aco import concordancia as cc
+    v = (0.0, 0.0, -40.0, 0.0, 0.0, 0.0)
+    g = lt.montar(_dois(lt.CHAPA_SIMPLES, lt.MESA, "W 250 × 73,0", v, v, outra="W 250 × 32,7"))
+    barras = {x.barra for x in g.pecas if x.grupo == lm.PERFIL}
+    assert {"Viga", "Viga" + lt.OUTRO, "Pilar"} == barras and barras <= set(g.raios)
+    assert g.raios["Viga"] == cc.da_secao(se.secao("W 310 × 38,7")) and g.raios["Viga" + lt.OUTRO] == cc.da_secao(se.secao("W 250 × 32,7"))
+    assert g.raios["Viga" + lt.OUTRO][0] > 0 and "Pilar" + lt.OUTRO not in g.raios

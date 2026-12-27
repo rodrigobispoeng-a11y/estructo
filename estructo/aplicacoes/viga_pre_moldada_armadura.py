@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from estructo.aplicacoes import alca_da_peca as al
 from estructo.aplicacoes import viga_capa_armadura as vc
 from estructo.geometria import secoes_pecas as sp
 from estructo.geometria import vista_3d_peca as v3
@@ -107,7 +108,7 @@ def _da_viga(projeto, edificio, viga, pecas, proc, vp, criterios) -> list[PecaAr
     while True:
         capa = vc.armar(projeto, edificio, viga, pecas, vp, phi_t)
         armadas = [_armar(projeto, edificio, viga, p, proc, vp, criterios, capa) for p in pecas]
-        maior = max(x.armada.estribo_mm for x in armadas)
+        maior = max(x.armada.recuo_mm for x in armadas)
         if maior <= phi_t + 1e-9:
             return armadas
         phi_t = maior
@@ -144,6 +145,9 @@ def _armar(projeto, edificio, viga, peca, proc, vp, criterios, capa=None) -> Pec
     livre = min(d[1] if d else armada.dados.secao.h for d in peca.dentes) - 2 * armada.dados.cobrimento
     if perna_minima(armada.cima.phi) > livre * 100.0:
         raise pv.PecaNaoAtende("a dobra das barras de cima não cabe na altura da ponta")
+    alca, sem_alca = al.da_viga(peca, armada, pc._criterio("pre_moldados_angulo_do_cabo", edificio, criterios))      # PRE.23g
+    armada.icamento = replace(armada.icamento, dispositivo=alca, sem_dispositivo=sem_alca)
+    armada.avisos += al.aviso(sem_alca)
     return PecaArmada(peca, armada, capa)
 
 
@@ -189,7 +193,17 @@ def _da_flecha(projeto, edificio, viga, peca, proc, vp, dados, criterios) -> pf.
         alfas = dif.alfa_peso_proprio, dif.alfa_permanentes, 0.0
     else:                                                   # sem a taxa comprimida, a favor da segurança
         alfas = (fd.alfa_f(0.0, dif.t0_meses),) * 3
-    return pf.DadosFlecha((xs, [k * m for m in ms], [k * v for v in vs]), tuple((diagrama(p), diagrama(t)) for p, t in depois), n, *alfas, fator=k)
+    return pf.DadosFlecha((xs, [k * m for m in ms], [k * v for v in vs]), tuple((diagrama(p), diagrama(t)) for p, t in depois), n, *alfas, fator=k,
+                          etapas=_flechas_das_etapas(edificio, peca, vp, criterios, k))
+
+
+def _flechas_das_etapas(edificio, peca, vp, criterios, k: float) -> tuple:
+    """PRE.10b (D-3616): os diagramas de ELU de cada etapa de montagem ÷ o γf dela, que é o mesmo em todas as ações, biapoiados e vezes `k`."""
+    from estructo.aplicacoes.etapas_no_calculo import CRITERIO_GAMA
+    das_etapas = [d for d in vp.esforco.do_tipo(ELU) if d.etapa]
+    f = k / pc._criterio(CRITERIO_GAMA, edificio, criterios)
+    return tuple((d.etapa, d.sem_a_capa, (xs, [f * m for m in ms], [f * v for v in vs]))
+                 for d, (xs, ms, vs) in zip(das_etapas, pv.biapoiados(das_etapas, *peca.no_eixo)))
 
 
 def _momento_na_ligacao(peca, esforco) -> float:
@@ -236,6 +250,11 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=(),
     torcao = max((abs(d.valor("t", x, lado)) for d in esforco.do_tipo(ELU) for x in d.x if sa <= x <= sb
                   for lado in ("esq", "dir")), default=0.0)
     caa = edificio.caa_projeto if edificio.caa_projeto in els.CAA else "II"
+    na_montagem = pv.biapoiados(montagem.do_tipo(ELU), x0, sa, sb) if montagem is not None else []
+    if na_montagem:                      # PRE.10: a peça sem a capa solidarizada, com as cargas de cada etapa, que já vêm com o γf delas
+        gama = c("gama_f_montagem")
+        na_montagem = [*na_montagem, *((xs, [m / gama for m in ms], [v / gama for v in vs])
+                                       for xs, ms, vs in pv.biapoiados([d for d in esforco.do_tipo(ELU) if d.sem_a_capa], x0, sa, sb))]
     return pv.DadosViga(
         secao, peca.comprimento, peca.dentes, tuple(larguras), tuple(engrossadas), diagramas(esforco.do_tipo(ELU), x0, sa, sb),
         diagramas(servico.do_tipo(ELS_FREQ), x0, sa, sb), sb - sa, peca.peso / peca.comprimento,
@@ -244,7 +263,7 @@ def dados_da_peca(projeto, edificio, viga, peca, esforco, servico, criterios=(),
         c("hd_apoio"), c("estribo_dente"), els.CAA[caa], brita=pr.parametros_armacao(projeto, edificio, viga).brita,
         torcao=torcao, pontas_pela_norma=bool(c("ponta_pela_norma")),
         fck_levantamento=pm.fck_da_fase(edificio, "viga", pm.LEVANTAMENTO, criterios),
-        montagem=pv.biapoiados(montagem.do_tipo(ELU), x0, sa, sb) if montagem is not None else [],
+        montagem=na_montagem,
         gama_montagem=c("gama_f_montagem"), capa=_capa(edificio, viga, meio),
         negativas=negativa.na_peca(peca) if negativa is not None else None,
         fora_do_centro=v3.fora_do_centro(peca, alca), origem_da_alca=origem)
@@ -264,12 +283,15 @@ def assinatura(p: PecaArmada) -> tuple:
     """O que precisa coincidir para duas peças saírem no mesmo desenho."""
     a, c = p.armada, p.armada.dados
 
+    i = a.icamento
+    da_alca = i and (i.dispositivo and i.dispositivo.medidas, i.sem_dispositivo, i.dispensa)
+
     def laco(x):
         return None if x is None else (x.camadas, x.phi, x.perna_cm, x.largura_cm)
 
     def verticais(x):
         return None if x is None else (x.quantidade, x.phi, round(x.s0, 3), round(x.s1, 3))
-    return (p.peca.forma, c.capa, c.fck, c.fck_saque, c.fck_levantamento, c.cobrimento, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
+    return (p.peca.forma, c.capa, c.fck, c.fck_saque, c.fck_levantamento, c.cobrimento, da_alca, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
             tuple((f.quantidade, f.espacamento_cm, round(f.largura, 3)) for f in a.faixas),
             tuple((m.onde, m.phi, m.espacamento_cm) for m in a.mesas),
             tuple((laco(x.tirante), laco(x.costura), laco(x.adicionais), verticais(x.suspensao), verticais(x.estribos))

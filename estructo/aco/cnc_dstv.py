@@ -57,13 +57,24 @@ class Gravacao:
     texto: str
 
 
+@dataclass(frozen=True)
+class Dobra:
+    """Uma linha de dobra da chapa, com as coordenadas dela aberta. O ângulo positivo dobra para o lado de quem olha a face `v`."""
+    x1: float
+    y1: float
+    x2: float
+    y2: float
+    angulo: float                                    # graus
+    raio: float = 0.0                                # o de dentro
+
+
 @dataclass
 class PecaCNC:
     """Uma peça simples, como a máquina a recebe."""
     marca: str
     aco: str
     perfil: str
-    codigo: str                                      # I, U, C, L, M (tubo retangular), RO (tubo redondo) ou B (chapa)
+    codigo: str                                      # I, T, U, C, L, M (tubo retangular), SO (especial), RO (tubo redondo) ou B (chapa)
     comprimento: float
     medidas: tuple[float, float, float, float, float]         # altura, largura da mesa, t da mesa, t da alma e raio
     massa: float                                     # kg/m; da chapa, kg/m²
@@ -72,6 +83,7 @@ class PecaCNC:
     contornos: list[Contorno] = field(default_factory=list)
     furos: list[FuroNC] = field(default_factory=list)
     gravacoes: list[Gravacao] = field(default_factory=list)
+    dobras: list[Dobra] = field(default_factory=list)
     quantidade: int = 1
     ordem: str = ""
 
@@ -82,11 +94,11 @@ class PecaCNC:
     @property
     def geometria(self) -> tuple:
         """Igual em duas peças que a máquina corta igual."""
-        return (self.aco, self.perfil, tuple(self.contornos), tuple(self.furos))
+        return (self.aco, self.perfil, tuple(self.contornos), tuple(self.furos), tuple(self.dobras))
 
 
 # a borda de que o desenhista cota o y; as coordenadas são as mesmas
-_REFERENCIA = {"U": "u", "L": "u", "B": "u", "RO": "u", "C": "o", "M": "o"}
+_REFERENCIA = {("U", "v"): "u", ("L", "v"): "u", ("B", "v"): "u", ("RO", "v"): "u", ("C", "v"): "o", ("M", "v"): "o", ("T", "v"): "u", ("T", "o"): "o"}
 
 
 def simples(texto: str) -> str:
@@ -114,7 +126,7 @@ def escrever(p: PecaCNC) -> str:
     linhas += [""] * 4
     for c in p.contornos:
         linhas.append(c.bloco)
-        ref = _REFERENCIA.get(p.codigo, "s") if c.face == "v" else "s"
+        ref = _REFERENCIA.get((p.codigo, c.face), "s")
         for k, q in enumerate(c.pontos):
             y = f"{_n(q.y):11.2f}{q.marca}{_n(q.raio):{10 if q.marca else 11}.2f}" if k else f"{ref}{_n(q.y):10.2f}{_n(q.raio):11.2f}"
             linhas.append((f"  {c.face}" if not k else "   ") + f"{_n(q.x):11.2f}{y}" + "".join(f"{_n(v):11.2f}" for v in (*q.chanfro, 0.0, 0.0)[:4]))
@@ -123,6 +135,9 @@ def escrever(p: PecaCNC) -> str:
         for f in sorted((f for f in p.furos if f.face == face), key=lambda f: (f.x, f.y)):
             oblongo = f"{0:10.2f}l{_n(f.alongado):10.2f}{0:10.2f}{_n(f.angulo):10.2f}" if f.alongado else ""
             linhas.append(f"  {f.face}{_n(f.x):11.2f}s{_n(f.y):10.2f}{_n(f.d):11.2f}{oblongo}")
+    if p.dobras:
+        linhas.append("KA")
+        linhas += [f"{_n(d.x1):11.2f}{_n(d.y1):10.2f}{_n(d.x2):10.2f}{_n(d.y2):10.2f}{_n(d.angulo):10.2f}{_n(d.raio):10.2f}" for d in p.dobras]
     if p.gravacoes:
         linhas.append("SI")
         linhas += [f"  {g.face}{_n(g.x):11.2f}u{_n(g.y):10.2f}{0:11.2f}{g.altura:7.0f}r {simples(g.texto)}" for g in p.gravacoes]
@@ -162,7 +177,9 @@ def ler(texto: str) -> PecaCNC:
             continue
         n = _NUMERO.findall(linha[3:])
         v = [float(a) for a, _letra in n]
-        if bloco == "BO":
+        if bloco == "KA":
+            p.dobras.append(Dobra(*v[:6]))
+        elif bloco == "BO":
             p.furos.append(FuroNC(face, v[0], v[1], v[2], *((v[4], v[6]) if len(v) > 4 else ())))
         elif bloco in (EXTERNO, INTERNO):
             pontos.append(Ponto(v[0], v[1], v[2], n[1][1], tuple(v[3:7]) if any(v[5:7]) else (v[3], v[4])))

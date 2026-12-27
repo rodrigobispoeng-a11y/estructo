@@ -90,12 +90,12 @@ def obra():
 
 
 def test_pe_no_banzo_dobra_e_nao_sai_dele(obra):
-    """O pé tinha 52 mm. O banzo vai de x = 0 a 6 m e de 6 a 12 m: na cumeeira, cada chapa fica a 5 mm do plano do nó."""
+    """O pé tinha 52 mm; com a folga de 10 mm e os cantos de 5 em 5 mm, tem 95 (a resistência está em `test_cada_chapa`). O banzo vai de x = 0 a 6 m e de 6 a 12 m: na cumeeira, cada chapa fica a 5 mm do plano do nó."""
     _p, e, t = obra
     chapas = _das_tesouras(e, t)
     assert len(chapas) == 16
     for _f, _n, c, (a, b) in chapas:
-        assert math.dist(a, b) > 100
+        assert math.dist(a, b) > 94.9
         for q in (a, b):
             x = c.ponto(q[0] / 1000, q[1] / 1000)[0]
             assert -1e-3 < x < 12.001

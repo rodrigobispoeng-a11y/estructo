@@ -1,4 +1,4 @@
-"""MET.20o: placa de base do pilar treliçado, do perfil U e da cantoneira (D-3555). Oráculos: a seção do 3D (`pf.contorno`), a estática e as contas nos testes."""
+"""MET.20o: placa de base do pilar treliçado, do perfil U e da cantoneira (D-3555). Oráculos: a seção do 3D (`pf.contorno_vivo`, sem os raios), a estática e as contas nos testes."""
 import math
 from dataclasses import replace
 
@@ -35,7 +35,7 @@ def test_as_chapas_do_pe_sao_as_do_perfil_do_3d(nome):
     """O contorno do 3D tem x na largura e y na altura; com Z para cima, a calculadora tem X na altura e Y contra a largura. Cada chapa engrossada tem de ficar dentro dele, e juntas dão a mesma caixa."""
     from shapely.geometry import LineString, Polygon
     from shapely.ops import unary_union
-    fora = Polygon([(y, -x) for x, y in pf.contorno(pf.perfil(nome))])
+    fora = Polygon([(y, -x) for x, y in pf.contorno_vivo(pf.perfil(nome))])
     chapas = []
     for q in (q for q in lt.montar(_p(nome)).pecas if q.barra):
         for pol in q.poligonos:
@@ -145,13 +145,13 @@ def test_a_barra_que_chega_ao_pe_entra_na_reacao():
     assert n == pytest.approx(-(1.5 * 60.0 + 1.25 * sum(peso.values())), rel=1e-3)
     assert abs(vy) < 1e-6 and abs(vz) < 1e-6
     assert abs(mz) == pytest.approx(1.5 * 60.0 + 1.25 * (peso["V1"] + peso["E1"]), rel=1e-3)
-    so = esf.no_lugar(replace(x, pontas=(replace(x.pontas[0], outras=()),))).valores[0]
+    so = esf._na_ponta(x.pontas[0])[1][0]
     assert abs(so[0]) < 0.8 * abs(n) and abs(so[1]) > 0.05 * abs(n)
 
 
 def test_combinacoes_repetidas_casam_pela_ordem():
-    assert lp._mesmas_combinacoes(["A", "B", "A", "B"], ["B", "A"]) == [1, 0, 1, 0]
-    assert lp._mesmas_combinacoes(["A", "B", "A"], ["A", "A", "B"]) == [0, 2, 1]
+    assert lp._mesmas_combinacoes(["A", "B", "A", "B"], ["B", "A"]) == (["A", "B", "A", "B"], [0, 1, 2, 3], [1, 0, 1, 0])
+    assert lp._mesmas_combinacoes(["A", "B", "A"], ["A", "A", "B"]) == (["A", "B", "A"], [0, 1, 2], [0, 2, 1])
     assert lp._mesmas_combinacoes(["A", "C"], ["A"]) is None
 
 

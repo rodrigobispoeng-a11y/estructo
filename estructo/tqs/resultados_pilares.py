@@ -148,6 +148,7 @@ class LanceLispil:
     # D-2453: (Nb, NbH, NbB) do arranjo escolhido (a linha do «L.»): Nb barras, NbH em cada face de lado H (cantos
     # incluídos) e NbB intermediárias em cada face de lado B; o «As nec.» do TQS é o desse arranjo
     arranjo: tuple[int, int, int] | None = None
+    estribo_mm: float | None = None  # BITE da linha do «L.» (D-2453, rev. 26/12/2026)
 
     @property
     def dimensionado(self) -> bool:
@@ -204,6 +205,7 @@ def ler_lispil(texto: str) -> dict[str, list[LanceLispil]]:
                 bt = _bitola_da_linha(tk[4:])
                 if bt:
                     atual.bitolas.append(bt)
+                    atual.estribo_mm = _f(tk[5])
                     nbs = [_f(x) for x in tk[6:9]]
                     if None not in nbs and all(float(x).is_integer() for x in nbs):
                         atual.arranjo = tuple(int(x) for x in nbs)
@@ -246,7 +248,7 @@ def ler_lispil(texto: str) -> dict[str, list[LanceLispil]]:
 # tentada com o As efetivo do arranjo e o «As nec.», o aço NECESSÁRIO calculado (contínuo); a bitola pode vir em mais
 # de uma linha (alternativas de arranjo) e uma linha pode trazer observação à direita («* Bit 25.0 > 1/8 ...»).
 _ASF_PILAR = re.compile(r"^\s*Pilar:\s*(\S+)")
-_ASF_LANCE = re.compile(r"^\s+(?:\d+\s+)?(\d+)\s+(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*$")
+_ASF_LANCE = re.compile(r"^\s+(?:\d+\s+)?(\d+)\s+(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)(?:\s+Se\S+:.*)?\s*$")   # VI.11g5: seção qualquer (L, U, T) traz «Seção: nome»
 _ASF_BITOLA = re.compile(r"^\s{20,}(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)(?:\s|$)")
 
 

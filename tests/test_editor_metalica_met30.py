@@ -167,7 +167,7 @@ def test_marcas_notas_e_marcar_todas(folhas):
     assert not dd.validar(doc) and faltam and all(x["marcada"] for x in me.pecas(doc))
     marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.tipo == "Marca"]
     assert sorted(o.anotacao.texto for o in marcas) == sorted(faltam)
-    caixas = [me._caixa_da_marca(o.anotacao, doc.escala / 1000) for o in marcas]
+    caixas = [me.caixa_da_marca(o.anotacao, doc.escala / 1000) for o in marcas]
     assert not any(a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3] for i, a in enumerate(caixas) for b in caixas[:i])
     with pytest.raises(cd.ComandoRecusado):
         me.marcar_todas(doc)
@@ -269,5 +269,5 @@ def test_peca_simples_do_conjunto(galpao, folhas):
     assert "Perfil PL3" in {d.nome for d in md.documentos(e2, p.criterios)[0]}
 
 
-def test_as_32_ferramentas_da_metalica():
-    assert sum(n.startswith(M) for n in fd.FERRAMENTAS) == 32
+def test_as_46_ferramentas_da_metalica():
+    assert sum(n.startswith(M) for n in fd.FERRAMENTAS) == 46

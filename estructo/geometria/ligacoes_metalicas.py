@@ -455,18 +455,23 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
     return contorno, furos
 
 
+def _raio_de_fora(w) -> float:
+    """mm, o do canto do tubo ou do caixão."""
+    return 1000 * pf.raios(w)[1]
+
+
 def _placa_soldada(f: Feito, v: dict, q, cos: float, face: float, altura: float) -> tuple[list, list]:
     """(contorno, nenhum furo) da chapa soldada no apoio, em mm, como em `_placa_de_topo`: passa do perfil o que os filetes pedem. `face`: a largura plana do apoio (MET.25q)."""
     p = _com_altura(q.nome, altura)
     centro = sum(_alma(q)) / 2 if p.forma == "U" else 0.0
     sobra = max(15.0, _acima((v["perna"] or 0.0) + 5.0))
     no_apoio = max(v["perna_apoio"] or 0.0, 8.0)             # o filete dos lados da chapa cabe na face
-    largura = v["largura"] or max(min(_acima(p.b + 2 * sobra), _abaixo(face - 2 * no_apoio)), 30.0)
+    largura = v["largura"] or max(min(_acima(p.b + 2 * abs(centro) + 2 * sobra), _abaixo(face - 2 * abs(centro) - 2 * no_apoio) if math.isfinite(face) else face), 30.0)
     f.auto.update(largura=largura, sobra_cima=sobra, sobra_baixo=sobra)
     if largura + 2 * abs(centro) > face + 0.5:
         raise LigacaoInvalida(f"a chapa de {largura:.0f} mm não cabe na face do apoio, que tem {face:.0f} mm")
-    if largura < p.b - 0.5:
-        f.avisar(f"A chapa, de {largura:.0f} mm, é mais estreita que o perfil, de {p.b:.0f} mm: as pontas das mesas ficam sem solda.")
+    if largura / 2 < p.b / 2 + abs(centro) - 0.5:
+        f.avisar(f"A chapa, de {largura:.0f} mm, não cobre o perfil, de {p.b:.0f} mm: as pontas das mesas ficam sem solda.")
     cima, baixo = (v[c] if v[c] is not None else sobra for c in ("sobra_cima", "sobra_baixo"))
     return _retangulo(centro - largura / 2, centro + largura / 2, -p.h / cos / 2 - baixo, p.h / cos / 2 + cima, v["chanfro"]), []
 
@@ -519,7 +524,9 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         soldada = v["uniao"] == lm.SOLDADA
         if soldada and w.forma == "TC":
             raise LigacaoInvalida("a chapa plana só encosta no tubo circular numa linha: use uma chapa de nó")
-        contorno, furos = _placa_soldada(f, v, e.q, e.cos, min(cabe, y1 - y0 - (2000 * pf.raios(w)[1] if w.forma in pf.FECHADAS else 0.0)), e.perfil(v["espessura"]).h) if soldada else \
+        canto = 2 * _raio_de_fora(w) if soldada and w.forma in pf.FECHADAS else 0.0            # a parte plana da face do tubo
+        face = min(cabe, y1 - y0 - canto) if e.em_pe else math.inf                            # na viga de apoio, a face segue ao longo dela
+        contorno, furos = _placa_soldada(f, v, e.q, e.cos, face, e.perfil(v["espessura"]).h) if soldada else \
             _placa_de_topo(f, v, e.q, e.cos, cabe, estreita,
                                          _raio(e.w.nome) if w.forma == "I" and e.em_pe and not na_alma else 0.0,
                                          w.tw if w.forma == "I" and e.em_pe and not na_alma else 0.0, e.perfil(v["espessura"]).h)
@@ -529,7 +536,7 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         if not e.em_pe:
             z0, z1 = _extensao(e.w, e, e.Z)
             tan, cos = _queda(e)
-            mesa = (w.tf + _raio(e.w.nome)) / cos if na_alma else 0.0
+            mesa = (w.tf + _raio(e.w.nome) if na_alma else canto / 2) / cos
             meia = tan * max(abs(c[0]) for c in contorno)
             livre = z0 + mesa + meia, z1 - mesa - meia
             zs = [c[1] for c in contorno]

@@ -303,3 +303,85 @@ def test_com_misula_na_chapa():
         assert 60 / 0.52 < _conta(x, ALMA).sd < 60 / 0.48 and _conta(x, NA_CHAPA).sd == pytest.approx(_conta(x, ALMA).sd, rel=1e-3)
         assert _solda(v, g, "CH", "V0").situacao != sm.SEM_CONTA and np.isfinite(_conta(x, ALMA).rd)
     assert NOS_PARAFUSOS not in {c.titulo for c in x.conferencias} and p.id in x.pecas
+
+
+# --- os casos da revisão ------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("v", [SOLDADA, {}])
+def test_chapa_mais_estreita_que_a_mesa(v):
+    """Chapa de 100 mm sob a mesa de 165, só empurrando: a = 62,3 mm. Antes contavam os 165, e 190 kN «atendiam» com 118 de resistência."""
+    if v:
+        g, _p, (b,) = _topo(**v, largura=100.0)
+        x = _no_pilar(g, {b.id: _momento(0.0, N=-380.0)})
+    else:
+        g, _p, (b,) = _topo(largura=130.0, gabarito=70.0, diametro='5/8"')
+        x = _solda(_verificador_falso(g, {b.id: _momento(0.0, N=-380.0)}), g, "CH", "V0")
+    largura = 100.0 if v else 130.0
+    a = (VAO - largura) / 2
+    xx = math.sqrt(VAO * a)
+    rd = (2 * 39.7 / a + 2 * xx / a + 2 * VAO / xx + min(2 * xx / a + 2 * VAO / xx, BRACO / a)) * MP / 1.1
+    assert x.situacao == sm.NAO_ATENDE and _conta(x, ALMA).rd == pytest.approx(rd, rel=2e-3) and _conta(x, ALMA).sd == pytest.approx(190.0, rel=1e-3)
+
+
+def _com_diagonal(perfil: str, ident: str, N: float):
+    g, _p, (b,) = _junta(sobra_baixo=250.0)
+    d = bm.BarraMetalica("D", inicio=(TW / 2000 + 0.016, 50.0, 3.25), fim=(2.0, 50.0, 3.25), perfil=perfil, funcao="Viga")
+    d.id = ident
+    g.e.barras_metalicas.append(d)
+    g.e.soldas_metalicas.append(ps.SoldaMetalica(principal=_chapas(g)["CH"].id, secundarias=[d.id], tipo=ps.FILETE, perna=5.0, lados=ps.CONTORNO))
+    return _no_pilar(g, {b.id: _momento(80.0), ident: _momento(0.0, N=N)})
+
+
+def test_a_diagonal_na_mesma_chapa_nao_esconde_a_viga():
+    x, y = (_com_diagonal("TR 100 × 50 × 4,75", i, 20.0) for i in ("0000", "zzzz"))
+    assert x.situacao == y.situacao == sm.NAO_ATENDE and _conta(x, ALMA) == _conta(y, ALMA) and _conta(x, ALMA).sd > 80 / 0.3003 - 20
+    z = _com_diagonal("W 150 × 13,0", "0000", 20.0)
+    assert (z.situacao, z.motivo) == (sm.SEM_CONTA, na.DUAS_NA_CHAPA)
+
+
+@pytest.mark.parametrize("v", [SOLDADA, {}])
+def test_a_emenda_na_chapa_nao_derruba_as_outras_soldas(v):
+    g, p, (b,) = _topo(**v)
+    q = copy.deepcopy(p)
+    q.id, q.nome = "outro", "P_"
+    p.fim, q.inicio = (0.0, 50.0, 3.55), (0.0, 50.0, 3.55)
+    g.e.barras_metalicas.append(q)
+    c = ps.ChapaMetalica(nome="GU", contorno=[(-0.1, -0.1), (0.1, -0.1), (0.1, 0.1), (-0.1, 0.1)], espessura=9.5, origem=(TW / 2000 + 0.1, 50.0, 3.755), u=(1.0, 0.0, 0.0), v=(0.0, 0.0, 1.0))
+    g.e.chapas_metalicas.append(c)
+    if v:
+        g.e.soldas_metalicas.append(ps.SoldaMetalica(principal=q.id, secundarias=[_chapas(g)["CH"].id], tipo=ps.FILETE, perna=8.0, lados=ps.CONTORNO))
+    for i in (q.id, b.id):
+        g.e.soldas_metalicas.append(ps.SoldaMetalica(principal=i, secundarias=[c.id], tipo=ps.FILETE, perna=6.0, lados=ps.DOIS_LADOS))
+    todas = _verificador_falso(g, {b.id: _momento(30.0)}).todas_as_soldas()
+    assert len(todas) == len(g.e.soldas_metalicas)
+
+
+@pytest.mark.parametrize("apoio", ["W 610 × 174,0", "TR 300 × 200 × 9,50"])
+@pytest.mark.parametrize("sobe", [0.0, 0.4])
+def test_a_macro_na_viga_de_apoio(apoio, sobe):
+    g, p, (b,) = _topo()
+    for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    p.inicio, p.fim, p.perfil, p.funcao, p.angulo = (0.0, 47.0, 3.5), (0.0, 53.0, 3.5), apoio, "Viga", 0.0
+    b.perfil, b.fim = "W 150 × 13,0", (4.0, 50.0, 3.5 + sobe)
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.TOPO, [p.id, b.id], {**SOLDADA, "espessura": 12.5})))
+    assert cs.sem_contato(g.e) == [] and not g.e.parafusos_metalicos and len(g.e.soldas_metalicas) == 2
+
+
+def test_a_chapa_do_u_cobre_as_mesas_dele():
+    g, p, (b,) = _topo()
+    for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    p.perfil, b.perfil = "W 610 × 174,0", "U 200 × 75 × 4,75"
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.TOPO, [p.id, b.id], {**SOLDADA, "espessura": 12.5})))
+    ys = [1000 * (_chapas(g)["CH"].ponto(x, y)[1] - 50.0) for x, y in _chapas(g)["CH"].contorno]
+    assert min(ys) <= -37.5 - 10 and max(ys) >= 37.5 + 10
+
+
+@pytest.mark.parametrize("perfil", ["TR 300 × 200 × 9,50", "Ue 300 × 85 × 25 × 2,00"])
+def test_a_parede_que_nao_se_confere_avisa(perfil):
+    g, p, (b,) = _topo()
+    for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    p.perfil = perfil
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.TOPO, [p.id, b.id], {**SOLDADA, "largura": 170.0})))
+    assert na.SO_NO_I in "; ".join(_no_pilar(g, {b.id: _momento(5.0)}).avisos)

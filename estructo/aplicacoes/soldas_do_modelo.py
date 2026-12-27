@@ -866,8 +866,11 @@ class Verificador:
         pilar, chapa = (a, b) if a.nome else (b, a)                            # a peça principal da solda pode ser qualquer das duas
         if not pontas and texto == OUTRO_CAMINHO:                              # a chapa de topo soldada na alma leva a viga, com ou sem outra peça a uni-las (D-4005)
             from estructo.aplicacoes import misula_na_alma as na
-            if (achada := na.viga_da_chapa_soldada(self, pilar, chapa)) is not None:
-                pontas, texto = [achada[0]], FORCA_INTEIRA
+            try:
+                if (achada := na.viga_da_chapa_soldada(self, pilar, chapa)) is not None:
+                    pontas, texto = [achada[0]], FORCA_INTEIRA
+            except cd.SemConta as erro:
+                return sem(SEM_CONTA, str(erro))
         # as chapas do nó presas só umas nas outras e no pilar não são outro caminho da força da viga (D-3926)
         if not pontas and self._de_reforco(pilar, chapa):
             texto = NA_ALMA if self._so_no_pilar(pilar, chapa) else texto

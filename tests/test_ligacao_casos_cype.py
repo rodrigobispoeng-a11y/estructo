@@ -1,4 +1,4 @@
-"""Ligações rodadas no CYPE Connect v2026.a em 25/12/2026 (D-3234, D-3235, D-3237): força nos parafusos e pressão de contato no furo.
+"""Ligações rodadas no CYPE Connect v2026.a em 25 e 26/12/2026 (D-3234, D-3235, D-3237, D-3350, D-3352, D-4033): força nos parafusos e pressão de contato no furo.
 
 Os números da coluna do CYPE foram lidos na tela do programa, com aço S275, parafusos M16 8.8 e chapa de 10 mm."""
 from dataclasses import replace
@@ -7,7 +7,10 @@ import numpy as np
 import pytest
 
 pytest.importorskip("scipy")
+from estructo.aco import ligacao_assento as ass  # noqa: E402
 from estructo.aco import ligacao_mef as lm  # noqa: E402
+from estructo.aco import ligacao_mesas as ms  # noqa: E402
+from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo.aco import secoes as se  # noqa: E402
 from estructo.aco.materiais import Aco  # noqa: E402
@@ -39,6 +42,17 @@ def test_vigas_dos_dois_lados():
                       furos=lt.Furacao(16, "6.8", 2, [(y, z) for z in (-100, 0, 100) for y in (-50, 50)]))
     p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, 15, 0)})
     assert max(_aproveitamentos(lm.calcular(lt.montar(p)), "Tração no parafuso")) == pytest.approx(77.08, rel=0.02)
+
+
+@pytest.mark.lento
+def test_viga_inclinada():
+    """IPE 300 subindo 10 graus num HE 200 B contínuo, com a chapa em pé (D-3350): tração e corte nos parafusos."""
+    p = lt.Parametros(tipo=lt.JOELHO, portico=po.Portico(angulo=10.0, fim=po.CONTINUA, misula=po.NENHUMA, tampa=0), viga=lt.Barra("V1", IPE300, S275),
+                      pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), aco_chapa=S275, t_chapa=12, sobra_sup=12, sobra_inf=10, solda_mesa=4.5, solda_alma=4,
+                      fw=427.62, casos={"LC1": (0, 0, -10, 0, 25, 0)}, furos=lt.Furacao(16, "6.8", 2, [(y, z + 2) for z in (-100, 0, 100) for y in (-50, 50)]))
+    r = lm.calcular(lt.montar(p))
+    assert max(_aproveitamentos(r, "Tração no parafuso")) == pytest.approx(77.24, rel=0.02)
+    assert max(_aproveitamentos(r, "Cisalhamento no parafuso")) == pytest.approx(5.50, rel=0.02)
 
 
 def test_enrijecedor_comum_leva_o_maior_chanfro():
@@ -97,3 +111,97 @@ def test_cantos_do_enrijecedor_e_do_recorte():
     v.recorte_raio = 30                                     # 35 menos a mesa de 10,7
     with pytest.raises(lm.LigacaoInvalida, match="raio"):
         lt.montar(v)
+
+
+def _chapas_de_mesa(mesas, casos=None):
+    """IPE 300 num HE 200 B com enrijecedores, 40 kN e 40 kN·m na face do pilar se nada for dito, chapas de mesa de 12 mm (D-3352)."""
+    p = lt.Parametros(**{**VIGA, "tipo": lt.CHAPAS_DE_MESA, "solda_alma": 4, "casos": casos or {"LC1": (0, 0, -40, 0, 40, 0)}}, solda_mesa=5, enrijecedores=10, t_tala=12,
+                      pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), furos=_furos(),
+                      furos_mesa=lt.Furacao(16, "8.8", 2, [(x, y) for x in (45, 95, 145) for y in (-40, 40)]))
+    p.mesas = mesas
+    return lm.calcular(lt.montar(p))
+
+
+@pytest.mark.lento
+def test_chapas_de_mesa_parafusadas():
+    """O cortante se reparte como no CYPE: cada parafuso da alma com cerca de 3,4 kN na vertical, 10 dos 40 kN nos três; o resto vai pelas chapas de mesa."""
+    r = _chapas_de_mesa(ms.Mesas("parafusadas", 150, 150))
+    corte = sorted(_aproveitamentos(r, "Cisalhamento no parafuso"))
+    assert corte[:3] == pytest.approx([7.20, 14.80, 15.69], rel=0.03)
+    assert corte[3:] == pytest.approx([41.30, 41.37, 41.40, 41.44, 41.53, 41.54, 41.62, 41.66, 41.66, 41.68, 41.85, 41.88], rel=0.03)
+
+
+def _cordoes(r):
+    solda = {v.elemento: 100 * v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete"}
+    lados = lambda k: np.mean([solda[f"Chapa de mesa {k}, na viga, {x}"] for x in ("esquerda", "direita")])  # noqa: E731
+    return solda["Chapa de mesa superior, no pilar, por fora"], lados("superior"), solda["Chapa de mesa superior, na viga, na ponta"], lados("inferior")
+
+
+@pytest.mark.parametrize("sup, comprimento, v, m, cype", [(120, 200, 40, 40, (37.23, 52.86, 28.77, 46.08)), (100, 250, 60, 30, (33.44, 58.25, 13.88, 34.74))])
+def test_chapas_de_mesa_soldadas(sup, comprimento, v, m, cype):
+    """Cordão da chapa de cima no pilar; na viga, a média dos dois lados e a ponta; e os lados da de baixo. O CYPE não conta o apoio da chapa na mesa: com ele, os
+    lados de cima do segundo caso dariam 44 % (D-3352)."""
+    r = _chapas_de_mesa(ms.Mesas("soldadas", sup, 180, comprimento, 4.0), {"LC1": (0, 0, -v, 0, m, 0)})
+    pilar, lados, ponta, baixo = _cordoes(r)
+    assert (pilar, lados, baixo) == (pytest.approx(cype[0], rel=0.03), pytest.approx(cype[1], rel=0.08), pytest.approx(cype[3], rel=0.05))
+    assert ponta == pytest.approx(cype[2], abs=1.5)
+
+
+# --- viga em assento e por cima do pilar (D-4033): IPE 300 em HE 200 B, S275, M16 8.8, filetes de 8 mm --------------------------------------------------
+HE200B = lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275)
+
+
+def _apoiada(tipo, assento, posicoes, casos, **k):
+    p = lt.Parametros(tipo=tipo, viga=lt.Barra("V1", IPE300, S275), pilar=HE200B, aco_chapa=S275, furos=lt.Furacao(16, "8.8", 2, posicoes), assento=assento,
+                      solda_mesa=8 / 2 ** 0.5, solda_alma=8 / 2 ** 0.5, fw=427.62, casos={"LC1": casos}, **k)
+    g = lt.montar(p)
+    g.e = 210000.0
+    return g
+
+
+def _calcular(g):
+    r = lm.calcular(g, rigidez=False)
+    flambagem = next(v.conferencia.sd for v in r.verificacoes if v.conferencia.titulo.startswith("Flambagem"))
+    return r, {v.elemento: 100 * v.conferencia.sd / v.conferencia.rd for v in r.verificacoes if v.conferencia.titulo == "Solda de filete"}, flambagem
+
+
+def test_console_com_nervura():
+    """60 kN a 188 mm do eixo do pilar, chapa de 150 × 110 × 12 e nervura de 10. O CYPE dá 16,32 kN na solda da chapa no pilar; aqui o cordão passa sobre a nervura e
+    tem ali o pico. Interrompido na nervura e nos filetes dela (5 + 8 mm de cada lado do meio), chega ao valor do CYPE."""
+    q = ass.Assento(ass.CONSOLE, largura=150, projecao=110, altura=150, nervuras=1, nervura=10, ponta=40, trava=ass.SEM)
+    g = _apoiada(lt.ASSENTO, q, [(60, -40), (60, 40)], (0, 0, -60, 0, 0, 0), t_chapa=12, folga=10)
+    _, soldas, flambagem = _calcular(g)
+    assert flambagem == pytest.approx(16.89, rel=0.05)
+    assert [soldas[f"Nervura do assento, no pilar, {k}"] for k in ("esquerda", "direita")] == pytest.approx([24.17] * 2, rel=0.03)
+    assert [soldas[f"Nervura do assento, no assento, {k}"] for k in ("esquerda", "direita")] == pytest.approx([33.95] * 2, rel=0.05)
+    assert soldas["Chapa de assento, no pilar, por baixo"] > 16.87                      # a favor da segurança
+    s = next(x for x in g.soldas if x.nome == "Chapa de assento, no pilar, por baixo")
+    meio, vao = (np.asarray(s.a) + s.b) / 2, np.array([0, 0.013, 0])
+    g.soldas = [x for x in g.soldas if x is not s] + [replace(s, nome="1", b=meio - vao), replace(s, nome="2", a=meio + vao)]
+    partida = _calcular(g)[1]
+    assert [partida[k] for k in "12"] == pytest.approx([16.87] * 2, rel=0.12)
+
+
+def test_viga_que_segue_por_cima_do_pilar():
+    """Tampa de 240 × 220 × 15. À direita 50 kN e 15 kN·m, à esquerda 20 kN e 2,5 kN·m, os dois momentos com tração em cima."""
+    g = _apoiada(lt.SOBRE, ass.Assento(segue=True), [(x, y) for x in (-60, 60) for y in (-40, 40)], (0, 0, -50, 0, 15, 0, 0, -20, 2.5), apoio=lt.NO_TOPO, t_chapa=15,
+                 placa_x=240, placa_y=220)
+    r, soldas, flambagem = _calcular(g)
+    tracao = sorted(_aproveitamentos(r, "Tração no parafuso"))
+    assert tracao[2:] == pytest.approx([23.66, 23.69], rel=0.04)
+    assert sum(tracao[:2]) == pytest.approx(2.52 + 3.60, rel=0.12)                     # o par comprimido, quase sem força
+    assert flambagem == pytest.approx(18.78, rel=0.10)
+    assert soldas["Tampa, mesa ligada, por fora"] > 64.74                             # a favor da segurança: o CYPE passa mais força aos de dentro (D-3053)
+
+
+def test_duas_vigas_na_mesma_tampa():
+    """100 kN de um lado e 40 do outro, a 62,5 mm do eixo do pilar, com 10 mm entre as pontas. A soma dos cordões de cada mesa é a do CYPE; a divisão entre eles, não."""
+    g = _apoiada(lt.SOBRE, ass.Assento(segue=True, duas=True, entre_vigas=10), [(x, y) for x in (-60, 60) for y in (-40, 40)], (0, 0, -100, 0, 0, 0, 0, -40, 0),
+                 apoio=lt.NO_TOPO, t_chapa=15, placa_x=240, placa_y=220)
+    _, soldas, flambagem = _calcular(g)
+    assert flambagem == pytest.approx(8.375, rel=0.03)
+    assert [soldas[f"Tampa, alma, {k}"] for k in ("esquerda", "direita")] == pytest.approx([19.84] * 2, rel=0.08)
+    for mesa, cype in (("mesa ligada", (30.87, 12.34, 12.45)), ("mesa de trás", (11.60, 5.19, 5.26))):
+        dela = [soldas[f"Tampa, {mesa}, {k}"] for k in ("por fora", "por dentro, esquerda", "por dentro, direita")]
+        assert sum(dela) == pytest.approx(sum(cype), rel=0.06)
+        assert dela[0] > cype[0]                                                      # o que governa, a favor da segurança

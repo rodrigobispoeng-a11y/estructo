@@ -33,7 +33,7 @@ def main(pasta: str) -> None:
     x, y, z = (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)
     # uma viga com chapa na alma e uma chapa redonda, longe do galpão
     barra(g, "L1", (20.0, 0.0, 10.0), (21.4, 0.0, 10.0), W310)
-    chapa(g, "C1", (20.3, -0.0029, 9.875), x, z, [(0, 0), (0.45, 0), (0.45, 0.25), (0, 0.25)], 9.5, ps.ATRAS)
+    chapa(g, "C1", (20.3, -0.0029, 9.875), x, z, [(0, 0), (0.45, 0), (0.45, 0.25), (0, 0.25)], 9.5, ps.FRENTE)
     disco = [(0.2 + 0.2 * math.cos(k * math.pi / 24), 0.2 + 0.2 * math.sin(k * math.pi / 24)) for k in range(48)]
     chapa(g, "C2", (20.5, -0.75, 9.85), x, y, disco, 16.0, ps.FRENTE)
     w = JanelaPrincipal()
@@ -140,7 +140,6 @@ def main(pasta: str) -> None:
     telas = [q.quantize(128, dither=Image.Dither.NONE) for q, _ms in quadros]
     telas[0].save(saida / "AS.7e-distribuicao.gif", save_all=True, append_images=telas[1:], duration=[ms for _q, ms in quadros], loop=0)
     v.close()
-    w.close()
 
 
 if __name__ == "__main__":

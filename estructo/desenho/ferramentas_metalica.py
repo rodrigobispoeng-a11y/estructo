@@ -959,7 +959,7 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
     desenha de novo sem a marca, que continua no desenho."""
     from shapely.geometry import LineString, Point, Polygon
     mm, letra = doc.escala / 1000.0, refeita["letra"] if refeita else letra_livre(doc)
-    if r < 1e-6 or not 1.0 < k <= 20.0:
+    if r < 1e-6 or not (0.05 if refeita else 1.0) < k <= 20.0:
         raise cd.ComandoRecusado("o detalhe precisa de um círculo com raio e de uma ampliação entre 1 e 20")
     disco = Point(*c).buffer(r, 64)
 
@@ -997,11 +997,14 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
     if not novos:
         raise cd.ComandoRecusado("não há peça dentro do círculo")
     alto = lugar[1] - r * k
-    escala = doc.escala / k
+    mae = pj.projecao_no_ponto(doc, c)
+    escala = doc.escala / k / (float(mae["k"]) if mae else 1.0)
     marca = [] if refeita else MarcaDeDetalhe._feito(ferramenta, doc, c, (c[0] + r, c[1]), (c[0] + r * 0.75 + 5 * mm, c[1] + r * 0.75 + 5 * mm), letra)
     titulo = [ferramenta._marca(doc, f"DETALHE {letra}", [(lugar[0], alto - 5.0 * mm)], "Linha"),
               ferramenta._marca(doc, "ESCALA 1:" + cm.escrever(escala), [(lugar[0], alto - 9.0 * mm)])]
     titulo[0].anotacao.altura_texto = SUBTITULO_MM
+    if refeita and refeita.get("escala_escrita") is False:   # MET.30d: nas propriedades da vista
+        titulo.pop()
     contorno = dd.ObjetoDesenho(ferramenta._nivel(doc), Primitiva("Círculo", [lugar], raio=r * k))
     dif = cd.criar(doc, [*novos, contorno, *titulo, *marca])
     antes = copy.deepcopy(doc.aplicacao or {})
@@ -1009,7 +1012,6 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
     pecas = [{**x, "caixa": [*leva(x["caixa"][:2]), *leva(x["caixa"][2:])]} for x in antes.get("pecas_no_desenho") or ()
              if disco.intersects(LineString([x["caixa"][:2], x["caixa"][2:]]).envelope)]
     if antes.get("projecoes"):                               # desenho de peça: a vista fica registrada para o refazer do modelo
-        mae = pj.projecao_no_ponto(doc, c)
         ident = refeita["id"] if refeita else uuid.uuid4().hex
         depois["projecoes"] = [*antes["projecoes"], projecao_do_detalhe(mae, ident, c, r, lugar, k)]
         depois["vistas"] = pj.todas_as_vistas(depois)
@@ -1027,16 +1029,19 @@ def vista_de_detalhe(doc, c: Ponto, r: float, lugar: Ponto, k: float, ferramenta
     return cd.DiferencaDocumento("Vista de detalhe", doc.id, criados=dif.criados, propriedades=(("aplicacao", antes, depois),))
 
 
+SOBRA_DO_CORTE_MM = 4.0                                     # da linha do corte de seção para fora do contorno
+
+
 # --- vistas tiradas do modelo (MET.30b) -------------------------------------------------------------------------------------
 class _DoModelo(_Metalica):
     """`peca`: a do modelo (`metalica_vistas_da_peca.Peca`), que a janela procura ao ligar a ferramenta. O último clique põe a vista."""
     recusa_repetido = True
 
-    def __init__(self, nivel: int = dd.NIVEL_PADRAO, peca=None, escala: int = 10, cotas: bool = True, ocultas: bool = True, **opcoes) -> None:
+    def __init__(self, nivel: int = dd.NIVEL_PADRAO, peca=None, escala: int | None = None, cotas: bool = True, ocultas: bool = True, **opcoes) -> None:
         super().__init__(nivel, **opcoes)
         if peca is None:
             raise cd.ComandoRecusado("abra o desenho da peça pelo projeto para criar vistas dela")
-        self.peca, self.escala, self.cotas, self.ocultas = peca, int(escala), bool(cotas), bool(ocultas)
+        self.peca, self.escala, self.cotas, self.ocultas = peca, escala, bool(cotas), bool(ocultas)
         self.definicao: dict | None = None
         self._feita = None                                  # a vista desenhada, com o meio dela na origem
 
@@ -1058,7 +1063,7 @@ class _DoModelo(_Metalica):
 
 class CriarCorte(_DoModelo):
     """A linha de corte numa vista, o lado para onde se olha e o lugar: o corte sai do modelo, com a marca na vista de onde ele foi tirado.
-    `profundidade` (mm): até onde o corte vê; 0, a peça toda; negativa, até o terceiro clique."""
+    Sai na escala do desenho, do tamanho dos outros cortes. `profundidade` (mm): até onde o corte vê; 0, a peça toda; negativa, até o terceiro clique."""
     nome = PREFIXO + "Criar corte"
     pedidos = ("Começo da linha de corte", "Fim da linha de corte", "Lado para onde se olha", "Onde fica o corte")
 
@@ -1080,14 +1085,35 @@ class CriarCorte(_DoModelo):
 
     def objetos_da_previa(self, doc, cursor):
         if len(self.pontos) == 2:
-            return self._marca_na_mae(doc, _ponto(cursor), letra_livre(doc))
-        return [*self._marca_na_mae(doc, self.pontos[2], self.definicao["letra"]), *self._da_vista(cursor)] if self._feita is not None else []
+            return [*self._marca_na_mae(doc, _ponto(cursor), letra_livre(doc)), *self._escopo(doc, _ponto(cursor), True)]
+        if self._feita is None:
+            return []
+        return [*self._marca_na_mae(doc, self.pontos[2], self.definicao["letra"]), *self._escopo(doc, self.pontos[2]), *self._da_vista(cursor)]
+
+    def _escopo(self, doc, lado, com_medida: bool = False) -> list:
+        """MET.30g: a caixa de escopo, da linha de corte até o ponto que diz a profundidade da vista, com a medida dela."""
+        mae = pj.projecao_no_ponto(doc, tuple((p + q) / 2 for p, q in zip(*self.pontos[:2])))
+        if self.profundidade >= 0 or mae is None:
+            return []
+        (a, b), (c, d) = self.pontos[:2]
+        n = math.hypot(c - a, d - b)
+        if n < 1e-9:
+            return []
+        nx, ny = (b - d) / n, (c - a) / n
+        fundo = (lado[0] - a) * nx + (lado[1] - b) * ny
+        cantos = [(a, b), (c, d), (c + nx * fundo, d + ny * fundo), (a + nx * fundo, b + ny * fundo)]
+        saida = [dd.ObjetoDesenho(self._nivel(doc), Primitiva("Polilinha", cantos, fechada=True))]
+        if com_medida:
+            (s0, t0), (s1, t1) = pj.na_vista(mae, cantos[1]), pj.na_vista(mae, cantos[2])
+            saida.append(self._anotacao(doc, "Texto", [(max(x for x, _y in cantos) + 2 * doc.escala / 1000, max(y for _x, y in cantos))],
+                                        texto=f"PROFUNDIDADE {math.hypot(s1 - s0, t1 - t0):.0f} mm"))
+        return saida
 
     def _depois_do_clique(self, doc, selecionados):
         from estructo.aplicacoes import metalica_vistas_da_peca as vp
         if len(self.pontos) == 3:
             try:
-                self.definicao = vp.corte_pela_linha(doc, self.peca, *self.pontos, letra_livre(doc), self.escala, self.profundidade, self.cotas, self.ocultas)
+                self.definicao = vp.corte_pela_linha(doc, self.peca, *self.pontos, letra_livre(doc), self.escala or doc.escala, self.profundidade, self.cotas, self.ocultas)
                 self._desenhar(doc)
             except cd.ComandoRecusado:
                 self.pontos.pop()
@@ -1101,6 +1127,49 @@ class CriarCorte(_DoModelo):
         return dif
 
 
+class CorteDeSecao(CriarCorte):
+    """MET.30g: o corte atravessado à peça no ponto clicado, sem marcar a linha: ela sai sozinha, de um lado ao outro da vista. O segundo clique
+    abre a caixa de escopo, que dá o lado e a profundidade da vista; o terceiro põe o corte."""
+    nome = PREFIXO + "Corte de seção"
+    pedidos = ("Ponto da peça por onde passa o corte", "", "Caixa de escopo: o lado e até onde a vista mostra", "Onde fica o corte")
+
+    def __init__(self, *args, **opcoes) -> None:
+        super().__init__(*args, **{"profundidade": -1.0, **opcoes})
+
+    def _linha(self, doc, p) -> tuple | None:
+        from estructo.aplicacoes import metalica_vistas_da_peca as vp
+        v = pj.projecao_no_ponto(doc, p, 0.0)
+        if v is None or any(c["tipo"] == vp.PERSPECTIVA for c in pj.criadas(doc) if pj.CRIADA + c["id"] == v["nome"]):
+            return None
+        x0, y0, x1, y1 = v["caixa"]
+        f = SOBRA_DO_CORTE_MM * doc.escala / 1000.0
+        deitada = v["eixo"] == "x" or not v["eixo"] and x1 - x0 >= y1 - y0
+        return ((p[0], y0 - f), (p[0], y1 + f)) if deitada else ((x0 - f, p[1]), (x1 + f, p[1]))
+
+    def desfazer_ponto(self) -> None:
+        super().desfazer_ponto()
+        if len(self.pontos) == 1:
+            self.pontos.clear()
+
+    def previa(self, cursor):
+        return []
+
+    def objetos_da_previa(self, doc, cursor):
+        if self.pontos:
+            return super().objetos_da_previa(doc, cursor)
+        linha = self._linha(doc, _ponto(cursor))
+        return [dd.ObjetoDesenho(self._nivel(doc), Primitiva("Linha", list(linha)))] if linha else []
+
+    def _depois_do_clique(self, doc, selecionados):
+        if len(self.pontos) == 1:
+            linha = self._linha(doc, self.pontos.pop())
+            if linha is None:
+                raise cd.ComandoRecusado("clique num ponto da peça, dentro de uma das vistas (menos a 3D)")
+            self.pontos += linha
+            return None
+        return super()._depois_do_clique(doc, selecionados)
+
+
 class CriarVista(_DoModelo):
     """A peça vista de outro lado (`olhar`: um de `metalica_vistas_da_peca.olhares` ou de `isometricas`), posta com um clique."""
     nome = PREFIXO + "Criar vista"
@@ -1109,7 +1178,7 @@ class CriarVista(_DoModelo):
     def __init__(self, *args, olhar: str = "", **opcoes) -> None:
         super().__init__(*args, **opcoes)
         from estructo.aplicacoes import metalica_vistas_da_peca as vp
-        self.definicao = vp.vista_inteira(self.peca, olhar, self.escala, self.cotas, self.ocultas)
+        self.definicao = vp.vista_inteira(self.peca, olhar, self.escala or 10, self.cotas, self.ocultas)
 
     def preparar(self, doc) -> None:
         """A tela chama ao ligar a ferramenta: a vista já vem no cursor."""
@@ -1146,8 +1215,13 @@ class MoverVista(_Metalica):
         if v is None:
             return []
         dx, dy = (b - a for a, b in zip(self.pontos[0], _ponto(cursor)))
-        x0, y0, x1, y1 = v["caixa"]
-        return [dd.ObjetoDesenho(self._nivel(doc), Primitiva("Polilinha", [(x + dx, y + dy) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], fechada=True))]
+        juntas, saida = set(pj.vinculadas(doc, v["nome"])), []
+        for w in pj.projecoes(doc):
+            if w["nome"] in juntas:                          # MET.30f: ao longo da peça, a vista de cima e a de frente andam juntas
+                x, y = (dx, dy) if w["nome"] == v["nome"] else (0.0, dy) if v["eixo"] == "y" else (dx, 0.0)
+                x0, y0, x1, y1 = w["caixa"]
+                saida.append(dd.ObjetoDesenho(self._nivel(doc), Primitiva("Polilinha", [(a + x, b + y) for a, b in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))], fechada=True)))
+        return saida
 
     def _depois_do_clique(self, doc, selecionados):
         v = self._alvo(doc)
@@ -1157,7 +1231,7 @@ class MoverVista(_Metalica):
         if len(self.pontos) < 2:
             return None
         (a, b), (c, d) = self.pontos
-        dif = pj.mover_vista(doc, v["nome"], c - a, d - b)
+        dif = pj.mover_com_as_vinculadas(doc, v["nome"], c - a, d - b)
         self.terminou = True
         return dif
 
@@ -1558,4 +1632,4 @@ FERRAMENTAS.update({c.nome: c for c in (
     CotaHorizontal, CotaVertical, CotaOrtogonal, CotaLivre, CotaParalela, CotaPerpendicular, CotaAcumulada, CotaAngular, CotaCurva, CotaRaio, CotaDiametro,
     AdicionarPonto, RemoverPonto, MoverLinhaDeCota, CombinarCotas, Solda, SoldaRapida, FileteDosDoisLados, FileteNoContorno, SoldaDeMeioV,
     SoldaEmV, CordaoDeSolda, FileteEmCorte, AdicionarSeta, MarcaDaPeca, EspessuraDaPeca, DimensaoDaPeca, MarcaEDimensao, NotaAssociativa, MarcaDeFuros, Texto, TextoComLinha, Nivel, Revisao,
-    CriarCorte, CriarVista, MoverVista, MarcaDeCorte, MarcaDeDetalhe, VistaDeDetalhe, Aparar, Prolongar, QuebrarLinha, DividirLinha, CopiaParalela, ArredondarCanto)})
+    CriarCorte, CorteDeSecao, CriarVista, MoverVista, MarcaDeCorte, MarcaDeDetalhe, VistaDeDetalhe, Aparar, Prolongar, QuebrarLinha, DividirLinha, CopiaParalela, ArredondarCanto)})

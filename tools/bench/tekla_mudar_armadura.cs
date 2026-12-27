@@ -1,9 +1,10 @@
-// TK.4c e TK.4d: no modelo de teste aberto no Tekla (EST-...), muda as armaduras que o Estructo pôs numa peça. Chamado pelos `tekla_armaduras_*.py`.
+// TK.4c a TK.4e: no modelo de teste aberto no Tekla (EST-...), muda as armaduras que o Estructo pôs numa peça. Chamado pelos `tekla_armaduras_*.py`.
 //
-//   tekla_mudar_armadura PECA POSICAO [bitola=16] [aco=CA-50] [passo=200 [meio]] [aba=100] [nova=REFORCO] [apagar]
+//   tekla_mudar_armadura PECA POSICAO [bitola=16] [aco=CA-50] [passo=200 [meio]] [aba=100] [nova=REFORCO [sobe=250]] [parte=3] [limite=300] [apagar]
 //
 // `meio`: só a faixa do meio do grupo; `aba`: as pontas da barra sobem tanto; `nova`: põe na peça uma armadura feita no Tekla, 5 barras com a forma da
-// posição sem o primeiro trecho, 250 mm acima dela.
+// posição sem o primeiro trecho, `sobe` mm acima dela; `parte`: só as últimas barras do grupo mudam, e passam a outro grupo; `limite`: a primeira
+// faixa do grupo cresce tanto, com o mesmo espaçamento, e a segunda começa dali.
 //
 // Em C#, e não em PowerShell: lá, o bloco de script que acha as bibliotecas falha nas threads do Tekla e o canal com ele trava (26/12/2026).
 using System;
@@ -61,7 +62,9 @@ static class Mudanca
         if (o.ContainsKey("apagar")) return r.Delete();
         RebarGroup g = r as RebarGroup;
         SingleRebar s = r as SingleRebar;
-        if (o.ContainsKey("nova")) return g != null && Nova(g, o["nova"]);
+        if (o.ContainsKey("nova")) return g != null && Nova(g, o["nova"], o.ContainsKey("sobe") ? Numero(o["sobe"]) : 250.0);
+        if (o.ContainsKey("parte")) return g != null && Parte(g, int.Parse(o["parte"]), o);
+        if (o.ContainsKey("limite")) return g != null && Limite(g, Numero(o["limite"]));
         if (o.ContainsKey("aba"))
         {
             double sobe = Numero(o["aba"]);
@@ -93,10 +96,81 @@ static class Mudanca
 
     static double Numero(string t) { return double.Parse(t, CultureInfo.InvariantCulture); }
 
-    static bool Nova(RebarGroup g, string nome)
+    static Vector Direcao(RebarGroup g) { return new Vector(new Vector(g.EndPoint - g.StartPoint).GetNormal()); }
+
+    static bool Parte(RebarGroup g, int quantas, Dictionary<string, string> o)
+    {
+        List<double> todos = g.Spacings.Cast<double>().ToList();
+        if (quantas < 1 || quantas > todos.Count) return false;
+        string id = "", enviada = "";
+        g.GetUserProperty("ESTRUCTO_ID", ref id);
+        g.GetUserProperty("ESTRUCTO_GEO", ref enviada);
+        Vector u = Direcao(g);
+        int ficam = todos.Count - quantas;                      // espaços que ficam no grupo de antes
+        double ate = todos.Take(ficam).Sum(), anda = todos.Take(ficam + 1).Sum();
+        Point fim = new Point(g.EndPoint);
+        var formas = g.Polygons.Cast<Polygon>().Select(p => p.Points.Cast<Point>().Select(q => new Point(q)).ToList()).ToList();
+
+        var n = new RebarGroup();
+        n.Father = g.Father;
+        n.Name = g.Name;
+        n.Grade = o.ContainsKey("aco") ? o["aco"] : g.Grade;
+        n.Size = o.ContainsKey("bitola") ? o["bitola"] : g.Size;
+        n.Class = g.Class;
+        n.NumberingSeries = g.NumberingSeries;
+        n.RadiusValues = g.RadiusValues;
+        n.OnPlaneOffsets = g.OnPlaneOffsets;
+        n.FromPlaneOffset = g.FromPlaneOffset;
+        n.StartFromPlaneOffset = g.StartFromPlaneOffset;
+        n.EndFromPlaneOffset = g.EndFromPlaneOffset;
+        n.StirrupType = g.StirrupType;
+        n.StartHook = g.StartHook;
+        n.EndHook = g.EndHook;
+        n.StartPointOffsetType = g.StartPointOffsetType;
+        n.EndPointOffsetType = g.EndPointOffsetType;
+        n.StartPointOffsetValue = g.StartPointOffsetValue;
+        n.EndPointOffsetValue = g.EndPointOffsetValue;
+        foreach (List<Point> f in formas)
+        {
+            var p = new Polygon();
+            foreach (Point q in f) p.Points.Add(new Point(q + u * anda));
+            n.Polygons.Add(p);
+        }
+        n.StartPoint = new Point(g.StartPoint + u * anda);
+        n.EndPoint = fim;
+        n.SpacingType = g.SpacingType;
+        n.ExcludeType = BaseRebarGroup.ExcludeTypeEnum.EXCLUDE_TYPE_NONE;
+        n.Spacings = new ArrayList(todos.Skip(ficam + 1).ToArray());
+        if (quantas == 1 || ficam < 1) return false;            // sobra uma barra só, que no Tekla é outro tipo de objeto
+        g.Spacings = new ArrayList(todos.Take(ficam).ToArray());
+        g.EndPoint = new Point(g.StartPoint + u * ate);
+        if (!g.Modify() || !n.Insert()) return false;
+        n.SetUserProperty("ESTRUCTO_ID", id);
+        n.SetUserProperty("ESTRUCTO_GEO", enviada);
+        return true;
+    }
+
+    static bool Limite(RebarGroup g, double cresce)
+    {
+        List<double> todos = g.Spacings.Cast<double>().ToList();
+        int um = todos.FindIndex(v => v <= 1.0);                // a barra repetida entre as faixas
+        if (um < 1) return false;
+        int dois = um + 1;
+        while (dois < todos.Count && todos[dois] > 1.0) dois++;
+        double passo = todos[0], segundo = todos[um + 1];
+        int mais = Math.Max(1, (int)Math.Round(cresce / passo));
+        double resto = todos.Skip(um + 1).Take(dois - um - 1).Sum() - mais * passo;
+        if (resto < segundo) return false;
+        int vaos = Math.Max(1, (int)Math.Round(resto / segundo));
+        g.Spacings = new ArrayList(todos.Take(um).Concat(Enumerable.Repeat(passo, mais)).Concat(new[] { todos[um] })
+            .Concat(Enumerable.Repeat(resto / vaos, vaos)).Concat(todos.Skip(dois)).ToArray());
+        return g.Modify();
+    }
+
+    static bool Nova(RebarGroup g, string nome, double sobe)
     {
         var forma = new Polygon();
-        foreach (Point q in ((Polygon)g.Polygons[0]).Points.Cast<Point>().Skip(1)) forma.Points.Add(new Point(q.X, q.Y, q.Z + 250.0));
+        foreach (Point q in ((Polygon)g.Polygons[0]).Points.Cast<Point>().Skip(1)) forma.Points.Add(new Point(q.X, q.Y, q.Z + sobe));
         var n = new RebarGroup();
         n.Father = g.Father;
         n.Name = nome;

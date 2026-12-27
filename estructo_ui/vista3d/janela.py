@@ -1365,7 +1365,7 @@ class JanelaVista3D(QWidget):
         add(_botao(barra, "vistas", "vista_iso", "Vistas padrão (clique: axonométrica)", menu_vistas)).clicked.connect(
             lambda: self.vista_padrao(None))
         v.botao_mapa = add(_botao(barra, "mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou "
-                                  "pela situação do último processamento", marcavel=True))       # R.12
+                                  "pela situação do último processamento, ou as peças de aço pelo lote ou pela fase", marcavel=True))       # R.12
         self.acoes_barra["mapa"].setVisible(False)
         v.botao_exatas = add(_botao(barra, "pecas_exatas", "parafusos", DICA_PECAS_EXATAS, v.menu_pecas_exatas()))
         v.botao_exatas.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)

@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 
 from estructo.aco import fabricacao as fb
 from estructo.aco import numeracao as nu
+from estructo.aplicacoes import cores_aco as ca
 from estructo.aplicacoes import listas_aco as li
 from estructo.aplicacoes import planilha_aco as pl
 from estructo.modelo import comandos as cm
@@ -126,6 +127,7 @@ class LinhaDaCondicao(QWidget):
 class JanelaListasDoAco(QDialog):
     pecasEscolhidas = Signal(object)                 # ids do modelo das linhas escolhidas
     centroPedido = Signal(object, object)            # (ponto em m, ids): mostrar no 3D
+    coresPedidas = Signal(str)                       # AS.8b: o 3D na cor do lote ou da fase; vazio volta ao normal
 
     def __init__(self, projeto, edificio, executor: Callable, pai: QWidget | None = None, selecao=()) -> None:
         """`selecao`: os elementos escolhidos no modelo; a lista já abre com as peças deles marcadas."""
@@ -172,6 +174,11 @@ class JanelaListasDoAco(QDialog):
         rodape = QHBoxLayout()
         self.botao_3d = QPushButton("Mostrar no 3D", toolTip="Abre as peças escolhidas na vista de trabalho em 3D, com o centro de gravidade delas")
         self.botao_3d.clicked.connect(lambda *_: self.mostrar_no_3d())
+        self.botao_cores = QPushButton("Colorir no 3D", toolTip="Pinta cada peça de aço com a cor do lote ou da fase dela")
+        cores = QMenu(self.botao_cores)
+        self.das_cores = {c: cores.addAction(texto, lambda c=c: self.coresPedidas.emit(c))
+                          for c, texto in ((ca.LOTE, "Por lote"), (ca.FASE, "Por fase"), ("", "Cores normais"))}
+        self.botao_cores.setMenu(cores)
         self.botao_planilha = QPushButton("Gravar planilha…", toolTip="Lista de material para o Excel: peças, corte dos perfis, chapas e parafusos")
         menu = QMenu(self.botao_planilha)
         self.do_escopo = {}
@@ -181,6 +188,7 @@ class JanelaListasDoAco(QDialog):
         fechar = QPushButton("Fechar")
         fechar.clicked.connect(self.close)
         rodape.addWidget(self.botao_3d)
+        rodape.addWidget(self.botao_cores)
         rodape.addWidget(self.botao_planilha)
         rodape.addStretch(1)
         rodape.addWidget(fechar)
@@ -225,6 +233,7 @@ class JanelaListasDoAco(QDialog):
                                    ("fase", "Fase:", "A etapa da montagem. Vazio tira as peças da fase.")):
             caixa = QComboBox(editable=True, objectName=f"campo_{campo}", toolTip=dica)
             caixa.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+            caixa.setCompleter(None)                         # senão «Lote 1» vira o «Lote 10» que já existe
             caixa.setMinimumWidth(150)
             caixa.lineEdit().setMaxLength(la.TAMANHO)
             botao = QPushButton(f"Definir {campo}", objectName=f"definir_{campo}", toolTip=dica)
@@ -273,6 +282,7 @@ class JanelaListasDoAco(QDialog):
             caixa.addItems(li.valores(self.todas, campo.capitalize()))
             caixa.setCurrentIndex(-1)
             caixa.setEditText(texto)
+            self.das_cores[campo].setEnabled(ca.ha(self.edificio, campo))
 
     def _executar(self, fazer) -> bool:
         try:
@@ -485,7 +495,7 @@ class JanelaListasDoAco(QDialog):
         if not caminho:
             return None
         try:
-            destino = pl.gravar(self.edificio, self.f, pecas, caminho, self.projeto.obra.nome, rotulo)
+            destino = pl.gravar(self.edificio, self.f, pecas, caminho, self.projeto.obra.nome, rotulo, self.todas)
         except OSError as erro:
             self.aviso.setText(f"Não foi possível gravar «{Path(caminho).name}»: {erro.strerror or erro}. Se ela está aberta no Excel, feche e tente de novo.")
             return None

@@ -151,6 +151,7 @@ PONTAS_NO_TRECHO = 3.0                                      # D-3891: trecho da 
 MOTIVO_ATE_PILAR = "laje_alem_do_eixo_ate_pilar"          # D-2405: elo da face do pilar girado ao apoio da viga
 DIVISOR_BARRA_DE_BORDA = 20.0   # D-3128: malha da maciça ÷ largura da barra da borda com a nervurada
 TOL_BORDA_ARTICULADA = 0.03   # m, D-3170: do nó da ponta da barra ao lado articulado da laje
+TOL_LADO_LIVRE = 0.001    # m, D-4284: do ponto ao lado livre da laje, e do lado livre à face da viga
 TOL_BORDA_COMUM = 0.005   # m, entre a ponta da linha e a borda comum das duas lajes
 LASCA_SOLTA = 0.05     # m: grupo de barras de laje solto e menor que isso é cunha da geometria (D-1425)
 CELULA_RENTE = 0.06      # m: centro da célula sem fôrma junto do contorno, entre os 5,4 cm (sem linha) e os 6,4 cm (com linha) lidos no TQS (D-3015)
@@ -2320,13 +2321,16 @@ class _Gerador:
             cache[viga_id] = float(v.valor) >= 0.5
         return cache[viga_id]
 
-    def apoiado_em(self, q) -> bool:
+    def apoiado_em(self, q, laje=None) -> bool:
         """FR.4a: o ponto q (ponta de uma linha de laje) cai sobre uma viga (meia largura mais a folga) ou num pilar
         que apoia a planta. Sem efeito colateral (não cria nó nem estação, ao contrário de `ponta`). Muro não conta:
-        na dúvida a ponta é tida como livre e a regra do desnível não se aplica (fica contínuo, o padrão do TQS)."""
+        na dúvida a ponta é tida como livre e a regra do desnível não se aplica (fica contínuo, o padrão do TQS). A viga
+        que só encosta num lado livre da `laje` não conta (D-4284)."""
         folga = self.p("grelha_folga_laje_viga") + 1e-6
+        no_lado_livre = laje is not None and self._no_lado_livre(laje, q)
         for _v, rv, eixo in self.vigas:
-            if any(pg.distancia_ponto_segmento(q, a, b) <= float(rv.b) / 2.0 + folga for a, b in zip(eixo, eixo[1:])):
+            limite = float(rv.b) / 2.0 + (-TOL_LADO_LIVRE if no_lado_livre else folga)
+            if any(pg.distancia_ponto_segmento(q, a, b) <= limite for a, b in zip(eixo, eixo[1:])):
                 return True
         return any(pg.ponto_no_poligono(q, poli) != pg.FORA for _p, poli, _c in self.pilares)
 
@@ -2367,7 +2371,7 @@ class _Gerador:
         if trecho is None:
             return None
         t_far = trecho[1] if sentido > 0 else trecho[0]
-        if not self.apoiado_em((p0[0] + t_far * d[0], p0[1] + t_far * d[1])):
+        if not self.apoiado_em((p0[0] + t_far * d[0], p0[1] + t_far * d[1]), next((x for x in self.pav.lajes if x.id == outra[0]), None)):
             return None
         outra = (outra[0], outra[1])
         desnivel = abs(outra[1] - reb)
@@ -4769,12 +4773,15 @@ class _Gerador:
         estende = None
         achadas = []
         self._viga_da_ponta = None
+        no_lado_livre = self._no_lado_livre(laje, q)
         for v, r, eixo in self.vigas:
             alcance = r.b / 2 + self.p("grelha_folga_laje_viga")
             for a, b in zip(eixo, eixo[1:]):
                 L = math.dist(a, b)
                 if L <= pg.TOL or pg.distancia_ponto_segmento(q, a, b) > alcance + pg.TOL:
                     continue
+                if no_lado_livre and pg.distancia_ponto_segmento(q, a, b) >= r.b / 2 - TOL_LADO_LIVRE:
+                    continue                             # D-4284
                 seno = abs(d[0] * (b[1] - a[1]) - d[1] * (b[0] - a[0])) / L
                 if seno < SENO_MINIMO:                   # linha quase paralela à viga: não prolonga
                     continue
@@ -4840,6 +4847,12 @@ class _Gerador:
         if no is not None:
             return t, no, "pilar"
         return t, self.no(q[0], q[1], origem_no), "livre"
+
+    def _no_lado_livre(self, laje, q) -> bool:
+        """D-4284 (FOR0006M.GRE da OBRA-15 remontada, L201 do Superior): o ponto está num lado livre imposto («LIV») da laje. A viga
+        que só encosta nesse lado (V210, com a face nele) não recebe a laje: as barras acabam soltas na face."""
+        return any(pg.distancia_ponto_segmento(q, a, b) <= TOL_LADO_LIVRE
+                   for a, b in pt.ler(laje, self.pav.id, self.k).bordas_livres)
 
     def _viga_do_contorno(self, laje, p0, d, achadas):
         """D-2980: das vigas que a ponta da linha alcança, a primeira; com duas quase no mesmo eixo, a do contorno da laje."""

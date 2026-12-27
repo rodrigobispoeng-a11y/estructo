@@ -208,6 +208,7 @@ class VistaDocumento(VistaDesenho2D):
     documentoMudou = Signal()            # um comando, desfazer ou refazer mudou o documento
     selecaoMudou = Signal(list)
     comandoRecusado = Signal(str)
+    capturaLargada = Signal()            # outro comando, Esc ou Selecionar: o clique guardado (faixas, punção) não vale mais
     pedidoMudou = Signal(str)            # P.2a: a dica da barra de comando ("" = Selecionar)
     ferroDuploClique = Signal(str)       # id do ferro: abre a janela «Editar ferro» com a forma real (22/11/2026)
     textoDuploClique = Signal(str)       # id do texto: editar o texto, como um texto comum (23/11/2026)
@@ -326,6 +327,7 @@ class VistaDocumento(VistaDesenho2D):
         self.doc = doc
         self.historico = cd.HistoricoDocumento(doc)
         self.desfazer_externo = None
+        self.ativar_selecionar()                 # a ferramenta e o grip eram do documento anterior
         self.selecionados = []
         self.escala_vista = float(doc.escala)
         self.limpar_linhas_temporarias()
@@ -1152,13 +1154,13 @@ class VistaDocumento(VistaDesenho2D):
             return False
         if dif is None:
             return False
+        self._soltar_grip()                      # o vértice preso ao cursor pode não existir mais
         self._refazer_desenho(dif, _ids_da_diferenca(dif))
         self.documentoMudou.emit()
         return True
 
     # --- mouse ----------------------------------------------------------------------------------------------------
     def _antes_de_plotar(self) -> None:
-        self._arrasto_vertice = None
         self.ativar_selecionar()                # nas fôrmas não se desenha
         if self.selecionados:                   # as fôrmas são a folha impressa: sem seleção nem edição
             self.selecionados = []
@@ -1210,6 +1212,7 @@ class VistaDocumento(VistaDesenho2D):
     def escolher_antes(self, pedido: str, ao_escolher=None, so_ferro: bool = False, unica: bool = True) -> None:
         """O comando espera o objeto: o clique escolhe (com a pré-seleção sob o cursor); um clique só conclui a escolha,
         ou Enter/botão direito, com vários. Depois `ao_escolher()` (botões do editor) ou a ferramenta segue."""
+        self._largar_pendencias()
         self._escolha = (pedido, ao_escolher, so_ferro, unica)
         self.pedidoMudou.emit(pedido)
 
@@ -1267,12 +1270,29 @@ class VistaDocumento(VistaDesenho2D):
 
     def ativar_selecionar(self) -> None:
         """Esc e todo comando concluído: volta ao Selecionar (regra de 11/11/2026)."""
+        self._largar_pendencias()
         self._limpar_previa()
         if self._escolha is not None:
             self._escolha = None
             self.pedidoMudou.emit("")
         if self.ferramenta is not None:
             self.ferramenta = None
+            self.pedidoMudou.emit("")
+
+    def _largar_pendencias(self) -> None:
+        """O que esperava o próximo clique ou o próximo número não passa para o comando seguinte."""
+        self._soltar_grip()
+        self._valor_na_ferramenta = ""
+        self.capturaLargada.emit()
+
+    def _soltar_grip(self) -> None:
+        """Larga o grip preso ao cursor (ou em arrasto) sem mudar nada."""
+        if self._arrasto_vertice is None:
+            return
+        self._arrasto_vertice, self._grip_preso = None, False
+        self._limpar_previa()
+        if self._valor_no_grip:
+            self._valor_no_grip = ""
             self.pedidoMudou.emit("")
 
     def _limpar_previa(self) -> None:
@@ -1501,6 +1521,7 @@ class VistaDocumento(VistaDesenho2D):
     def clicar_ponto(self, ponto) -> None:
         """Um ponto (m, já com snap) para a ferramenta ativa."""
         if self.ferramenta is not None:
+            self._valor_na_ferramenta = ""       # o clique respondeu no lugar do número começado
             self._raio_da_face()
             self._passo(lambda f: f.clicar(self.doc, self.selecionados, ponto))
             self._mostrar_previa(ponto)
@@ -1535,9 +1556,7 @@ class VistaDocumento(VistaDesenho2D):
         if self._grip_preso and self._arrasto_vertice is not None:
             # 2º clique do grip preso ao cursor (pedido do Eng. Rodrigo, 24/11/2026): o ponto final, com o snap
             ident, k, _inicio = self._arrasto_vertice
-            self._arrasto_vertice, self._grip_preso = None, False
-            self._valor_no_grip = ""             # revisão de 27/11/2026: o valor não fica para o próximo grip
-            self._limpar_previa()
+            self._soltar_grip()                  # com o valor digitado: não fica para o próximo grip (27/11/2026)
             ponto, _snap = self.ponto_do_cursor(pos)
             try:
                 dif = self._dif_do_grip(ident, k, ponto)
@@ -2049,12 +2068,11 @@ class VistaDocumento(VistaDesenho2D):
             self.alternar_ortogonal()
         elif evento.key() == Qt.Key.Key_Escape:
             if self._grip_preso:
-                self._arrasto_vertice, self._grip_preso = None, False
-                self._valor_no_grip = ""
-                self._limpar_previa()
+                self._soltar_grip()
             elif self.ferramenta is not None or self._escolha is not None:
                 self.ativar_selecionar()
             else:
+                self._largar_pendencias()
                 self.selecionar([])
         else:
             super().keyPressEvent(evento)

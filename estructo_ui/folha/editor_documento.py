@@ -234,6 +234,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                 and not self.descartar_pedido and self.alterado()):
             destino = self.perguntar_destino("Salvar desenho")
             if destino is None:
+                self._esquecer_pedidos()
                 return
             self.salvar_pedido = destino
         if not self.descartar_pedido and self.alterado():        # P.15d2: como na janela da sapata
@@ -243,9 +244,21 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                                              + "\n\nGravar no projeto assim mesmo? O erro ARM-01 fica na Central de "
                                              "avisos."):
                 self.mensagem.setText("Não foi gravado: armadura abaixo da calculada")
-                self.verificar_pedido = False
+                self._esquecer_pedidos()
                 return
         super().accept()
+
+    def _esquecer_pedidos(self) -> None:
+        """A janela continua aberta: o que se pediu ao fechar (outra planta, novo, salvar como, igualar...) não fica para o
+        OK seguinte."""
+        for nome in ("verificar_pedido", "igualar_pedido", "reabrir_pedido", "descartar_pedido", "diagramas_pedido"):
+            setattr(self, nome, False)
+        for nome in ("novo_pedido", "abrir_pedido", "salvar_pedido", "salvar_como_pedido", "trocar_planta_pedido"):
+            setattr(self, nome, None)
+        if self.seletor_planta is not None:
+            self.seletor_planta.setCurrentIndex(max(0, self.seletor_planta.findData(self.original.id)))
+        if hasattr(self, "limpar_pedidos_do_modelo"):
+            self.limpar_pedidos_do_modelo()
 
     def trocar_planta(self) -> None:
         """Pede à janela principal a outra planta (grava a edição desta e reabre o editor com a escolhida)."""

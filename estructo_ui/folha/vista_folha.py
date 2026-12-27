@@ -1671,8 +1671,9 @@ class AbaFolha(QWidget):
             self.avisos.setVisible(True)
             return False
         ok = self.vista.executar(dif)
-        self.vista.selecionada = dif.criados[0].id if ok and getattr(dif, "criados", None) else self.vista.selecionada
         self.vista.redesenhar()
+        if ok and getattr(dif, "criados", None):
+            self.vista.selecionar_vista(dif.criados[0].id)       # só a nova: com a de antes junto, o arrasto levava as duas
         self._ao_selecionar(self.vista.selecionada)
         return bool(ok)
 
@@ -1816,8 +1817,9 @@ class AbaFolha(QWidget):
         return self.alteracoes_feitas() > 0 or pendente
 
     def alteracoes_feitas(self) -> int:
-        """Quantas ações desta aba ainda estão no desfazer (`registro`: pilha e índice depois de cada uma)."""
-        return sum(1 for pilha, depois in getattr(self, "registro", []) if pilha.index() >= depois)
+        """Quantas ações desta aba ainda estão no desfazer (`registro`: a pilha e a ação de cada uma)."""
+        return sum(1 for pilha, acao in getattr(self, "registro", [])
+                   if any(pilha.command(k) is acao for k in range(pilha.index())))
 
     def perguntar_sair(self) -> str:
         """«salvar», «descartar» ou «cancelar». Os testes trocam esta função."""
@@ -1836,10 +1838,11 @@ class AbaFolha(QWidget):
         return "salvar" if clicado is salvar else "descartar" if clicado is descartar else "cancelar"
 
     def descartar_alteracoes(self) -> int:
-        """Desfaz as ações desta aba que ainda estão no desfazer, da última para a primeira. Devolve quantas."""
+        """Desfaz as ações desta aba que ainda estão no desfazer, da última para a primeira. Devolve quantas. A que tem
+        uma ação de fora da folha por cima fica: desfazê-la levaria a outra junto."""
         feitas = 0
-        for pilha, depois in reversed(getattr(self, "registro", [])):
-            if pilha.index() == depois:
+        for pilha, acao in reversed(getattr(self, "registro", [])):
+            if pilha.index() and pilha.command(pilha.index() - 1) is acao:
                 pilha.undo()
                 feitas += 1
         self.registro = []

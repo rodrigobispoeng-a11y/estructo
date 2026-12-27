@@ -701,13 +701,17 @@ class TelaInicialMixin:
 
     def _abrir_folha(self, edificio, folha, folha_id):
         from estructo_ui.folha.vista_folha import AbaFolha
-        registro: list = []          # 26/11/2026: o que esta aba fez (pilha, índice depois), para «Descartar»
+        registro: list = []          # 26/11/2026: o que esta aba fez (pilha, ação), para «Descartar»
+
+        def no_topo():
+            pilha = self.pilha_desfazer
+            return pilha.command(pilha.index() - 1) if pilha.index() else None
 
         def executar(diferenca, registro=registro):
+            antes = no_topo()
             ok = self._executar_dominio(diferenca)
-            if ok:
-                pilha = self.pilha_desfazer
-                registro.append((pilha, pilha.index()))
+            if ok and (acao := no_topo()) is not antes:      # sem mudança, a do topo é outra, de antes
+                registro.append((self.pilha_desfazer, acao))
             return ok
         aba = AbaFolha(self.projeto, edificio, folha_id, executar,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
@@ -809,7 +813,10 @@ class TelaInicialMixin:
             return True
         resposta = aba.perguntar_sair()
         if resposta == "descartar":
-            aba.descartar_alteracoes()
+            ficam = aba.alteracoes_feitas() - aba.descartar_alteracoes()
+            if ficam:
+                self.statusBar().showMessage(f"{ficam} alteração(ões) da folha não foram desfeitas: há ações de fora dela depois. "
+                                             "Use Ctrl+Z para voltar.", 10000)
             return True
         if resposta != "salvar" or not aba._sem_conflitos("salvar"):
             return False

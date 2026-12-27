@@ -18,6 +18,7 @@ from __future__ import annotations
 import math
 import os
 import time
+import weakref
 
 import numpy as np
 import shiboken6
@@ -26,12 +27,14 @@ from PySide6.QtCore import QEvent, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QColor, QGuiApplication
 from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, QVBoxLayout, QWidget
 
-from estructo.cena3d import MODOS, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave, regiao_do_corte_da_planta
+from estructo.cena3d import (MODOS, NORMAL, OCULTO, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave,
+                             planos_do_corte, regiao_do_corte_da_planta)
 from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
 from estructo_ui.comandos import ATALHOS_PADRAO
 from estructo_ui.tema import CORES
+from estructo_ui.vista3d.nomes_em_bloco import NomesEmBloco
 from estructo_ui.vista3d.planos_de_corte import (COR_BORDA_PLANO, COR_PLANO, OPACIDADE_PLANO, TITULO_PLANOS,
                                                  PlanosDeCorte)
 from estructo_ui.vista3d.renderer_vtk import RendererVTK
@@ -83,7 +86,6 @@ def zoom_no_ponto(camera, ponto, fator: float) -> None:
 GRAUS_POR_LARGURA = 200.0            # órbita: arrastar a largura toda gira 200° (mesma taxa do trackball do VTK)
 # modos de câmera para andar no edifício (28/11/2026, como os do Trimble Connect)
 MODOS_NAVEGACAO = ("olhar", "caminhar", "percurso")
-TECLAS_ANDAR = {"w", "a", "s", "d", "q", "e"}
 GRAUS_OLHAR = 120.0                  # olhar em volta / virar: arrastar a largura toda gira 120°
 METROS_POR_ALTURA = 12.0             # caminhada: arrastar a altura toda anda 12 m
 PASSO_TECLA = 0.5                    # m por toque de W A S D / setas (Q e E sobem e descem no percurso)
@@ -123,6 +125,15 @@ def _dist(a, b) -> float:
     return sum((float(i) - float(j)) ** 2 for i, j in zip(a, b)) ** 0.5
 
 
+DICA_PECAS_EXATAS = "Metálica: chapas, parafusos, chumbadores e nomes dos nós"
+OPCOES_EXATAS = (
+    ("pecas", "Chapas, parafusos e chumbadores", "Mostra os perfis cortados, as chapas, os parafusos e os chumbadores das pranchas"),
+    ("nomes", "Nomes dos nós", "Mostra em cada nó e em cada base o nome do detalhe nas pranchas, como DET. 01"))
+
+
+LONGE = 3.0
+
+
 class Vista3D(PlanosDeCorte, QWidget):
     """Mostra um edifício na `Cena3D` com o `RendererVTK`."""
     cameraMudou = Signal()
@@ -137,6 +148,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     pedirEstilos = Signal(object)            # I.6d: abrir Estilos de visualização para esta vista (VIS-07)
     selecaoMudou = Signal(object)            # G.2: seleção mostrada nesta vista (frozenset de IDs) mudou
     visibilidadeMudou = Signal()             # G.2: ocultar, isolar, mostrar tudo, cor ou transparência mudou
+    escopoMudou = Signal()                   # o modo ou o pavimento ativo mudou: outros sólidos à mostra
     modeloRecarregado = Signal()             # organizador (28/11/2026): os grupos por regra se refazem
     # barra flutuante (pedido de 10/11/2026 04h54): comandos de edição do modelo pedidos à janela pelo ID do ribbon
     comandoModelo = Signal(str)
@@ -605,6 +617,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.botao_mapa.setCheckable(True)
         self.botao_mapa.setVisible(False)
         self.botoes_flutuantes.pop("mapa")           # não é um dos grupos de sempre da barra
+        # MET.22f: aparece quando a janela principal mostra um edifício com peças de aço
+        self.botao_exatas = botao("pecas_exatas", "parafusos", DICA_PECAS_EXATAS, self.menu_pecas_exatas())
+        self.botao_exatas.setVisible(False)
+        self.botoes_flutuantes.pop("pecas_exatas")
         separador()
         botao("enquadrar", "enquadrar", "Enquadrar a seleção (ou tudo, sem seleção)").clicked.connect(
             lambda: self.enquadrar(self.cena.selecao or None))
@@ -673,14 +689,101 @@ class Vista3D(PlanosDeCorte, QWidget):
         self._posicionar_barra_flutuante()
         barra.raise_()
 
+    _rotulos_dos_nos: tuple = ()
+
     def mostrar_botao_do_mapa(self) -> None:
         self.botao_mapa.setVisible(True)
         self._posicionar_barra_flutuante()
 
-    def definir_mapa(self, cores: dict | None) -> None:
-        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga."""
+    # --- as peças exatas do aço (MET.22f) -----------------------------------------------------------------------------
+    pecasExatasPedidas = Signal(str, bool)               # "pecas" ou "nomes", ligar
+    _menu_exatas: QMenu | None = None
+    _nomes_dos_nos = None                                # (chave, ator)
+    nomes_dos_nos_ligados = False
+
+    def menu_pecas_exatas(self) -> QMenu:
+        if self._menu_exatas is None:
+            menu = self._menu_exatas = QMenu(self)
+            menu.setObjectName("menuPecasExatas3d")
+            menu.setToolTipsVisible(True)
+            self.acoes_exatas: dict[str, QAction] = {}
+            for chave, rotulo, dica in OPCOES_EXATAS:
+                a = menu.addAction(rotulo)
+                a.setObjectName(f"vista3d_exatas_{chave}")
+                a.setToolTip(dica)
+                a.setCheckable(True)
+                a.triggered.connect(lambda ligar, k=chave: self.pecasExatasPedidas.emit(k, ligar))
+                self.acoes_exatas[chave] = a
+        return self._menu_exatas
+
+    def mostrar_botao_das_exatas(self, mostrar: bool) -> None:
+        self.botao_exatas.setVisible(mostrar)
+        self._posicionar_barra_flutuante()
+
+    def definir_pecas_exatas(self, detalhe, rotulos=(), nomes: bool = False) -> None:
+        """`detalhe`: `aplicacoes.metalica_3d.Detalhe3D` ou None (o modelo como é); `rotulos`: os nomes dos nós."""
+        self.nomes_dos_nos_ligados, self._rotulos_dos_nos = nomes, tuple(rotulos)
+        self.cena.definir_detalhe(detalhe)
+        self.desenhar()
+
+    def rotulos_dos_nos_a_vista(self) -> list:
+        """Os dos nós com algum elemento à mostra, dentro do corte."""
+        if not self.nomes_dos_nos_ligados:
+            return []
+        fora, planos, rotulos = self.renderer.escondidos, planos_do_corte(self.cena.corte), self._rotulos_dos_nos
+        estados = self.renderer.estados
+        ocultos = {e for e, ps in self.cena.por_elemento.items() if all(estados.get(p.pavimento_id, NORMAL) == OCULTO for p in ps)} \
+            if OCULTO in estados.values() else ()
+        rotulos = [r for r in rotulos if not all(i in fora or i in ocultos for i in r.elementos)
+                and all(p.distancia(r.ponto) >= 0 for p in planos)]
+        if not rotulos:
+            return []
+        # de perto, os nós do fundo apareceriam através da estrutura: ficam os que estão a até LONGE vezes a distância do mais próximo
+        cam = self.renderer.camera()
+        olho = np.array(cam.posicao)
+        frente = np.array(cam.alvo) - olho
+        v = np.array([r.ponto for r in rotulos]) - olho
+        d = np.linalg.norm(v, axis=1)
+        a_frente = v @ frente > 0
+        if cam.ortogonal or not a_frente.any():
+            return rotulos
+        limite = LONGE * max(1.0, float(d[a_frente].min()))
+        return [r for r, longe, sim in zip(rotulos, d, a_frente) if sim and longe <= limite]
+
+    _nomes_no_quadro = False                             # a escolha dos nomes já está ligada ao começo do quadro
+
+    def _colocar_nomes_dos_nos(self) -> None:
+        if self._nomes_dos_nos is not None and self._nomes_dos_nos[1] is not None:
+            self._nomes_dos_nos[1].nomes.atualizar(self.renderer.ren)
+
+    def _desenhar_nomes_dos_nos(self) -> None:
+        guardado = self._nomes_dos_nos
+        if not self.nomes_dos_nos_ligados and guardado is None:
+            return
+        rotulos = self.rotulos_dos_nos_a_vista()
+        chave = (self.nomes_dos_nos_ligados, tuple(map(id, rotulos)), self.renderer.escuro)
+        if guardado is not None and guardado[0] == chave:
+            return
+        ator = guardado[1] if guardado is not None else None
+        if ator is not None and (not rotulos or ator.nomes.de[0] is not self._rotulos_dos_nos or ator.nomes.de[1] != self.renderer.escuro):
+            self.renderer.ren.RemoveActor(ator)
+            ator = None
+        if ator is not None:
+            ator.nomes.mostrar(rotulos)
+        elif rotulos:
+            ator = NomesEmBloco(self._rotulos_dos_nos, self.renderer.escuro).ator
+            ator.nomes.mostrar(rotulos)
+            self.renderer.ren.AddActor(ator)
+            if not self._nomes_no_quadro:
+                self._nomes_no_quadro = True
+                eu = weakref.ref(self)                       # sem ciclo renderer VTK ↔ objeto Python
+                self.renderer.ren.AddObserver("StartEvent", lambda *_: (v := eu()) is not None and v._colocar_nomes_dos_nos())
+        self._nomes_dos_nos = (chave, ator) if self.nomes_dos_nos_ligados else None
+
+    def definir_mapa(self, cores: dict | None, soldas: dict | None = None) -> None:
+        """R.12: {elemento ou peça: (r, g, b)} do mapa do aproveitamento; None desliga. `soldas`: MET.25e, as da cena."""
         if cores is not self.cena.mapa_cores:
-            self.cena.definir_mapa(cores)
+            self.cena.definir_mapa(cores, soldas)
             self.desenhar()
 
     def barra_expandida(self) -> bool:
@@ -966,10 +1069,8 @@ class Vista3D(PlanosDeCorte, QWidget):
             estilo.OnKeyPress()
 
         def caractere(_obj, _evento):
-            # nos modos de andar, W A S D Q E não chegam aos atalhos de letra do VTK (w = arame, s = sólido, e = sair)
-            if self.modo_esquerdo in ("caminhar", "percurso") and (interator.GetKeySym() or "").lower() in TECLAS_ANDAR:
-                return
-            estilo.OnChar()
+            """Os atalhos de letra do VTK não valem aqui (w = arame, s = sólido, 3 = estéreo, f = voar, e = sair): mudavam
+            o desenho sem nenhum botão da tela para voltar."""
 
         estilo.AddObserver("KeyPressEvent", tecla)
         estilo.AddObserver("CharEvent", caractere)
@@ -999,6 +1100,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         if self._texto_em_edicao is not None:            # 05/12/2026: a caixa do texto não acompanha a câmera
             self.confirmar_texto_marcacao()
         self.cena.camera = self.renderer.camera()
+        self._desenhar_nomes_dos_nos()
         self.cameraMudou.emit()
         if getattr(self.renderer, "nervuras", None) is not None:
             self._pedir_nervuras()
@@ -1053,7 +1155,9 @@ class Vista3D(PlanosDeCorte, QWidget):
     def entrar_navegacao(self, modo: str) -> None:
         """Os modos de andar usam perspectiva; a caminhada põe o olho à altura dos olhos sobre o piso de baixo."""
         from estructo.geometria.navegacao import na_altura_dos_olhos
-        if self.renderer.ren.GetActiveCamera().GetParallelProjection():
+        if self.ortogonal.isChecked():
+            self.ortogonal.setChecked(False)          # o botão e o menu acompanham
+        elif self.renderer.ren.GetActiveCamera().GetParallelProjection():
             self.definir_ortogonal(False)
         if modo == "caminhar":
             self._por_olho_alvo(*na_altura_dos_olhos(*self._olho_alvo(), self.topos_dos_pisos()))
@@ -1132,8 +1236,11 @@ class Vista3D(PlanosDeCorte, QWidget):
             self._camera_mudou()
 
     def passo_giro(self, dt: float) -> None:
+        from PySide6.QtWidgets import QApplication
+
         from estructo.geometria.navegacao import GIRO_CONTINUO, girar_em_torno
-        if self._apertou_em is not None or self._nav_inicio is not None:
+        if self.fechada or self._apertou_em is not None or self._nav_inicio is not None or \
+                QApplication.mouseButtons() != Qt.MouseButton.NoButton:
             return
         caixa = self.cena.caixa(self.cena.mostrados() or None)
         if caixa is None:
@@ -1450,12 +1557,26 @@ class Vista3D(PlanosDeCorte, QWidget):
             self._manipular_caixa(minimo, maximo)
         self.desenhar()
 
+    def _sair_dos_outros_modos(self, novo: str) -> None:
+        """Um modo de cliques de cada vez: o que começa (`novo`) desliga os outros, e só um atalho de Esc fica ligado (dois
+        ligados são ambíguos para o Qt, que não dispara nenhum)."""
+        if novo != "medicao" and self.modo_medicao is not None:
+            self.definir_modo_medicao(None)
+        if novo != "volumetria":
+            self.encerrar_volumetria()
+        if novo != "face" and self.corte_pela_face:
+            self.definir_corte_pela_face(False)
+        if novo != "caixa" and self._pontos_caixa is not None:
+            self.cancelar_caixa_livre()
+        if novo != "marcacao":
+            if self.modo_marcacao is not None:
+                self.definir_modo_marcacao(None)
+            self.selecionar_marcacao(None)            # 04/12/2026: o Esc passa a ser do modo novo
+
     # --- caixa de corte livre (28/11/2026) ----------------------------------------------------------------------
     def iniciar_caixa_livre(self) -> None:
         """Os dois próximos cliques no modelo são os cantos opostos da caixa (em planta)."""
-        if self.modo_medicao is not None:
-            self.definir_modo_medicao(None)
-        self.encerrar_volumetria()
+        self._sair_dos_outros_modos("caixa")
         self._pontos_caixa = []
         self.atalho_esc_caixa.setEnabled(True)
         self.setCursor(Qt.CursorShape.CrossCursor)
@@ -1651,8 +1772,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     def definir_modo_marcacao(self, tipo: str | None) -> None:
         """Liga a ferramenta de marcação `tipo` (Nuvem, Seta, Linha, Texto, Desenho) ou desliga (None)."""
         if tipo is not None:
-            self.definir_modo_medicao(None)
-            self.encerrar_volumetria()
+            self._sair_dos_outros_modos("marcacao")
         self.modo_marcacao = tipo
         self._traco = []
         if self.camada_marcacoes is not None:
@@ -1935,12 +2055,7 @@ class Vista3D(PlanosDeCorte, QWidget):
     # --- medição 3D (pedidos de 10/11/2026) -----------------------------------------------------
     def definir_modo_medicao(self, modo: str | None) -> None:
         if modo is not None:
-            self.encerrar_volumetria()            # N.2b: um modo de cada vez (e um só atalho de Esc ligado)
-            if self.corte_pela_face:
-                self.definir_corte_pela_face(False)
-            if self.modo_marcacao is not None:
-                self.definir_modo_marcacao(None)
-            self.selecionar_marcacao(None)        # 04/12/2026: o Esc passa a ser da medição
+            self._sair_dos_outros_modos("medicao")
         for m, acao in self.modos_medicao.items():
             acao.blockSignals(True)
             acao.setChecked(m == modo)
@@ -2048,8 +2163,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         from estructo.modelo.volumetria import CLIQUES
         if tipo not in CLIQUES:                          # os sólidos e o objeto paramétrico (N.4c2)
             raise ValueError(tipo)
-        if self.modo_medicao is not None:
-            self.definir_modo_medicao(None)
+        self._sair_dos_outros_modos("volumetria")
         self.modo_volumetria, self._volumetria_ativa, self._pontos_volumetria = tipo, ativa, []
         self.atalho_esc_volumetria.setEnabled(True)
         self.definir_previa([])
@@ -2274,9 +2388,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         rotulos = []
         if edificio is not None:
             from estructo.modelo import pilar_inclinado as pinc
-            mostrados = {p.elemento_id for lote in self.renderer.lotes.values() for p in lote.prismas.values()}
-            rotulos = [r for r in pinc.rotulos_3d(edificio)
-                       if r[0] in mostrados and r[0] not in self.renderer.escondidos]
+            rotulos = pinc.rotulos_3d(edificio)
+            if rotulos:                                 # quase nenhum edifício tem: a lista das peças só se faz aqui
+                mostrados = {p.elemento_id for lote in self.renderer.lotes.values() for p in lote.prismas.values()}
+                rotulos = [r for r in rotulos if r[0] in mostrados and r[0] not in self.renderer.escondidos]
         chave = tuple((t, tuple(round(c, 6) for c in pt)) for _i, t, pt in rotulos)
         if chave == self._chave_rotulos:
             return
@@ -2309,11 +2424,24 @@ class Vista3D(PlanosDeCorte, QWidget):
         return dx, dy
 
     def marcador_no_pixel(self, x: int, y: int):
-        """Marcador mais perto do pixel, até RAIO_MARCADOR_PX (ou None)."""
+        """Marcador à vista mais perto do pixel, até RAIO_MARCADOR_PX (ou None)."""
         perto = [(math.hypot(px - x, py - y), k) for k, (_m, p) in enumerate(self.marcadores)
                  for px, py in (self.pixel_do_ponto(p),)]
-        perto = [x for x in perto if x[0] <= RAIO_MARCADOR_PX]
-        return self.marcadores[min(perto)[1]][0] if perto else None
+        return next((self.marcadores[k][0] for d, k in sorted(perto) if d <= RAIO_MARCADOR_PX and self._marcador_a_vista(k)), None)
+
+    def _marcador_a_vista(self, k: int) -> bool:
+        """Se o marcador está na frente da câmera e nenhuma peça que não é dele o esconde: o clique era na peça da frente."""
+        m, ponto = self.marcadores[k]
+        cam = self.renderer.ren.GetActiveCamera()
+        olho, d = cam.GetPosition(), cam.GetDirectionOfProjection()
+        fundo = sum((ponto[i] - olho[i]) * d[i] for i in range(3))
+        if fundo <= 0 and not cam.GetParallelProjection():
+            return False
+        px, py = (round(c) for c in self.pixel_do_ponto(ponto))
+        achado = self.renderer.ponto_na_superficie(px, py)
+        if achado is None or sum((achado[0][i] - olho[i]) * d[i] for i in range(3)) >= fundo - 0.01:
+            return True
+        return elemento_da_chave(self.escolher_no_pixel(px, py) or "") in m.ids
 
     def _manipular_plano(self, caixa) -> None:
         """O «Plano de corte livre» anda e gira pelo manipulador do VTK."""
@@ -2401,7 +2529,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         """Mostra o edifício (abrir projeto, trocar de edifício, mudar plantas ou cotas)."""
         self._difs_escondida = []                       # a cena nova já tem o que elas traziam
         if edificio is not self.cena.edificio:          # o corte era do outro edifício
+            self._tirar_manipulador()
             self._desmarcar_planos()
+            if self.cena.corte is not None:
+                self.definir_planos([])
             for botao in (self.caixa_corte, self.corte_planta):
                 botao.setChecked(False)
         if self.cena.estilo != Vista3D.estilo_projeto:
@@ -2513,11 +2644,13 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.cena.definir_modo(self.cena.modo, pavimento_id)
         if self.plano_corte.isChecked():
             self.definir_plano_corte(True, "Z")     # o plano horizontal acompanha o pavimento ativo
+        self.escopoMudou.emit()
         self.desenhar()
 
     def definir_modo(self, modo: str) -> None:
         self.cena.camera = self.renderer.camera()
         self.cena.definir_modo(modo, self.cena.pavimento_ativo)     # a câmera fica onde está
+        self.escopoMudou.emit()
         self._desenhar_planos()
         self.desenhar()
 
@@ -2601,6 +2734,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             self._suja_escondida = True
             return
         self._desenhar_rotulos_inclinados()
+        self._desenhar_nomes_dos_nos()
         self.renderer.atualizar()
         no_fundo = bool(self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
         if no_fundo and not self._relogio_malhas.isActive():
@@ -2765,6 +2899,9 @@ class Vista3D(PlanosDeCorte, QWidget):
         if self.fechada:
             return
         self.fechada = True
+        for relogio in (getattr(self, "_relogio_giro", None), getattr(self, "_relogio_percurso", None)):
+            if relogio is not None:
+                relogio.stop()
         self._tirar_manipulador()
         if self.cubo is not None:
             self.cubo.Off()

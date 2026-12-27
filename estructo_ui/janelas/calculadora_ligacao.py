@@ -177,12 +177,11 @@ class CalculadoraLigacao(QWidget):
         self.calcular_bt = cabecalho.adicionar_acao(botao_calcular(self.calcular))
         self.exportador = Exportador(self, TITULO, nome=lambda: self.nome.text().strip()).no_cabecalho(cabecalho)
         self.exportador.botao_dxf.hide()                        # a ligação não tem detalhe próprio: as barras são as da viga
-        origem = "Cálculo isolado · não vinculado ao modelo" if ponta is None else \
-            f"{ponta.viga}, {'início' if ponta.lado == 'inicio' else 'fim'} da peça no {ponta.pilar} · fator em uso: {self._n(ponta.fator)}"
         corpo = QWidget()
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
-        cc.addWidget(FaixaInfo(f"{origem} · rigidez da ligação ao momento negativo (NBR 9062:2017)", f"cm · mm · {self.u_momento}"))
+        self.faixa_origem = FaixaInfo(self._origem(None if ponta is None else ponta.fator), f"cm · mm · {self.u_momento}")
+        cc.addWidget(self.faixa_origem)
         cc.addWidget(divisor, 1)
         raiz = QVBoxLayout(self)
         raiz.setContentsMargins(0, 0, 0, 0)
@@ -301,6 +300,12 @@ class CalculadoraLigacao(QWidget):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
                 t.setItem(i, j, item)
 
+    def _origem(self, fator: float | None) -> str:
+        p = self.ponta
+        origem = "Cálculo isolado · não vinculado ao modelo" if p is None else \
+            f"{p.viga}, {'início' if p.lado == 'inicio' else 'fim'} da peça no {p.pilar} · fator em uso: {self._n(fator)}"
+        return f"{origem} · rigidez da ligação ao momento negativo (NBR 9062:2017)"
+
     def aplicar(self) -> bool:
         if self.ponta is None or self.ao_aplicar is None or self.resultado is None or self.estado.estado != ATUALIZADO:
             return False
@@ -308,6 +313,7 @@ class CalculadoraLigacao(QWidget):
             self.erro.setText("⚠ O fator não foi gravado: a viga mudou no modelo. Feche esta janela e abra a ligação de novo.")
             return False
         self.aplicar_bt.setEnabled(False)
+        self.faixa_origem.texto.setText(self._origem(self.resultado.fator))
         self.estado.definir(ATUALIZADO, f"f = {self._n(self.resultado.fator)} gravado na {self.ponta.viga}; processe de novo para a "
                                         "análise usar", nao_atende=not self.resultado.ok)
         return True

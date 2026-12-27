@@ -284,3 +284,11 @@ def test_no_ifc_a_cantoneira_e_uma_barra_com_o_perfil(g, tmp_path):
     exportar_edificio(g.e, tmp_path / "a.ifc", g.projeto)
     m = ifcopenshell.open(str(tmp_path / "a.ifc"))
     assert [q.ObjectType for q in m.by_type("IfcMember") if q.Name.startswith("CL1")] == [L, L] and not m.by_type("IfcPlate")
+
+
+def test_a_cantoneira_da_macro_nao_se_estende(g):
+    from estructo.modelo import ajuste_de_pecas as aj
+    from estructo.modelo.comandos import ComandoRecusado
+    [x] = fazer(g, CL, g.v1, g.p1)
+    with pytest.raises(ComandoRecusado, match="cantoneira de ligação"):
+        aj.estender(g.e, pecas(g, x)[0].id, 0, g.p1.id)

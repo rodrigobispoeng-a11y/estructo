@@ -152,7 +152,11 @@ def test_comando_cria_o_edificio_no_projeto(caminho, qtbot, monkeypatch):
     n = len(j.projeto.edificios)
     monkeypatch.setattr(edificio_do_ifc, "escolher_arquivo", lambda _j: str(caminho))
     assert j.registro.implementado("bim.edificio_do_ifc")
-    assert edificio_do_ifc.importar(j) and edificio_do_ifc.importar(j)
+    assert edificio_do_ifc.importar(j)
+    monkeypatch.setattr(edificio_do_ifc, "perguntar", lambda *_: "")             # AS.2d: o mesmo arquivo de novo pergunta; cancelar não muda nada
+    assert not edificio_do_ifc.importar(j) and len(j.projeto.edificios) == n + 1
+    monkeypatch.setattr(edificio_do_ifc, "perguntar", lambda *_: "criar")
+    assert edificio_do_ifc.importar(j)
     novos = j.projeto.edificios[n:]
     assert [e.nome for e in novos] == ["portico", "portico 2"]
     assert len(novos[0].pilares) == 2 and novos[0].detalhamentos_metalicos

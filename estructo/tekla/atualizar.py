@@ -25,6 +25,7 @@ from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pilar_inclinado
 from estructo.modelo import sapatas as sp
+from estructo.modelo.barras_metalicas import transpasses_na_nova_posicao
 from estructo.modelo.blocos import contorno_na_planta, estacas_na_planta, para_local
 from estructo.modelo.elementos import sincronizar_perfil
 from estructo.tekla import atualizar_componentes, atualizar_ligacoes, receber_armaduras
@@ -516,7 +517,9 @@ class _Plano:
         elif campo == "dfs":
             x.dfs, x.dfs_fim = valor
         elif campo == "pontas":
-            x.inicio, x.fim = bm.linha_de(x, *valor)
+            inicio, fim = bm.linha_de(x, *valor)
+            x.transpasses = transpasses_na_nova_posicao(x, inicio, fim)    # MET.9i
+            x.inicio, x.fim = inicio, fim
         elif campo == "contorno":
             x.contorno = valor[0]
             x.vigas_contorno = [v for v in valor[1] if v]

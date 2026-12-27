@@ -41,6 +41,7 @@ from estructo.analitico import combinacoes as cm
 from estructo.analitico import contrato as ct
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import sobrecarga_reduzida as sr
+from estructo.analitico.estabilidade_limites import NBR_6118, LimitesDeslocamento
 from estructo.analitico.solver import snapshot as ss
 from estructo.fundacoes.blocos import cargas as cb
 
@@ -260,8 +261,6 @@ def gama_z_por_pisos(cotas, forcas_horizontais, cargas_verticais, deslocamentos,
 
 
 # --- S.11d: deslocamentos horizontais no ELS (NBR 6118:2023, 13.3, Tabela 13.3) ---
-DIVISOR_TOPO = 1700.0        # Tabela 13.3: deslocamento no topo ≤ H/1700
-DIVISOR_PISO = 850.0         # Tabela 13.3: deslocamento entre pavimentos ≤ hi/850
 PSI1_VENTO = cb.PSI_PADRAO[cb.VENTO][1]        # 0,3: combinação frequente do vento (Tabela 11.2, citada na 13.3)
 TOL_COLUNA = 0.01            # m: nós de pisos vizinhos na mesma prumada (mesmo x, y)
 
@@ -283,16 +282,18 @@ class VerificacaoDeslocamentos:
     topo: float
     limite_topo: float       # H/1700
     ok_topo: bool
+    limites: LimitesDeslocamento = NBR_6118
 
     @property
     def ok(self) -> bool:
         return self.ok_topo and all(p.ok for p in self.pisos)
 
 
-def verificar_deslocamentos(cotas, deslocamentos, z0: float = 0.0, relativos=None) -> VerificacaoDeslocamentos:
+def verificar_deslocamentos(cotas, deslocamentos, z0: float = 0.0, relativos=None,
+                            limites: LimitesDeslocamento = NBR_6118) -> VerificacaoDeslocamentos:
     """Limites de 13.3 (Tabela 13.3) por piso: |relativo| ≤ hi/850 e, no topo, |d| ≤ H/1700 com H = cota do último piso
     − z0 (IBRACON vol. 2, 12.7.7); d do topo = o maior em módulo entre os pisos (D-371). `relativos`: os deslocamentos entre pisos já tirados do pórtico por prumada; sem
-    eles, a diferença entre os deslocamentos dos pisos (o da base, z0, é nulo)."""
+    eles, a diferença entre os deslocamentos dos pisos (o da base, z0, é nulo). `limites`: os do pré-moldado (PRE.7) no lugar deles."""
     cotas, ds = [float(z) for z in cotas], [float(d) for d in deslocamentos]
     if len(cotas) != len(ds) or not cotas or (relativos is not None and len(relativos) != len(cotas)):
         raise ValueError("deslocamentos por pisos: as listas precisam ter o mesmo tamanho, não vazias")
@@ -302,15 +303,15 @@ def verificar_deslocamentos(cotas, deslocamentos, z0: float = 0.0, relativos=Non
         if h <= 1e-9:
             raise ValueError(f"deslocamentos por pisos: cotas fora de ordem ({z:g} m)")
         rel = float(relativos[i]) if relativos is not None else d - d_abaixo
-        lim = h / DIVISOR_PISO
+        lim = h / limites.piso
         pisos.append(PisoDeslocamento(z, h, d, rel, lim, abs(rel) <= lim * (1 + 1e-9)))
         abaixo, d_abaixo = z, d
     htot = cotas[-1] - z0
-    lim_topo = htot / DIVISOR_TOPO
+    lim_topo = htot / limites.topo
     # D-371 (hipótese 6, conservadora): o «topo» é o maior deslocamento entre os pisos; num último nível pequeno
     # (caixa d'água, casa de máquinas) o piso de baixo pode deslocar mais que ele
     topo = max(ds, key=abs)
-    return VerificacaoDeslocamentos(tuple(pisos), htot, topo, lim_topo, abs(topo) <= lim_topo * (1 + 1e-9))
+    return VerificacaoDeslocamentos(tuple(pisos), htot, topo, lim_topo, abs(topo) <= lim_topo * (1 + 1e-9), limites)
 
 
 @dataclass(frozen=True)
@@ -328,7 +329,7 @@ class DeslocamentosEls:
 
 def deslocamentos_els(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float, float], z0: float,
                       psi1: float = PSI1_VENTO, fator_modulo: float = 1.0,
-                      fator_u: float = 1.0) -> DeslocamentosEls:
+                      fator_u: float = 1.0, limites: LimitesDeslocamento = NBR_6118) -> DeslocamentosEls:
     """Deslocamentos horizontais do caso de vento `caso` (nodal, S.11a) no ELS, 13.3: o caso resolvido no conjunto ELS
     (inércia bruta, sem os redutores de 15.7.3) com o módulo E = fator_modulo·Ecs em todos os materiais (critério
     `els_fator_modulo`, padrão 1 = Ecs, 14.5.2 e IBRACON 12.7.7; 1,1 nos importados do TQS, D-2603) e multiplicado por ψ1
@@ -367,7 +368,7 @@ def deslocamentos_els(snap: ct.AnalysisSnapshot, caso: str, direcao: tuple[float
         ds.append(d)
         baixo = aqui
     return DeslocamentosEls(caso, direcao, float(psi1), float(fator_modulo),
-                            verificar_deslocamentos(cotas, ds, z0, rels), tuple(avisos), float(fator_u))
+                            verificar_deslocamentos(cotas, ds, z0, rels, limites), tuple(avisos), float(fator_u))
 
 
 # D-370 (critérios favt_deslocamento_*); D-2458: o empuxo de terra inteiro, como no M2 das combinações do PORALF
@@ -400,6 +401,7 @@ class LinhaCombinacao:
     avisos: tuple[str, ...]
     rm2m1: float | None = None          # S.11e: P-Δ em dois passos (ADR-0015), quando o critério manda calcular
     fator_u: float = 1.0                # D-2600: o que multiplica os deslocamentos no M2 e no ΔM
+    multiplicador: str = "0,95·γz"      # ou «γz», no pré-moldado com o critério da NBR 9062 (PRE.7)
 
 
 def _fracao(snap, caso, fracoes, empuxos=frozenset()) -> float:
@@ -443,8 +445,9 @@ def relatorio_combinacoes(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Re
         ln = LinhaCombinacao(
             c.nome, cm.explicar(c), caso, angulo, psi, fv, gama_q, carga_vertical(resultados, vert),
             psi * math.hypot(hx, hy), gk.m1, gk.delta_m, fr, gz_caso, favt, gd.valor, gd.m1, gd.delta_m,
-            dp.fator_global(gd, limite_nos_fixos), limite_nos_fixos, (alfas or {}).get(caso), tuple(avisos),
-            fator_u=dp.fator_modulo_tf_tqs(snap))
+            dp.fator_global(gd, limite_nos_fixos, dp.gama_z_inteiro_acima(snap)), limite_nos_fixos, (alfas or {}).get(caso), tuple(avisos),
+            fator_u=dp.fator_modulo_tf_tqs(snap),
+            multiplicador=dp.nome_do_multiplicador(gd.valor or 0.0, dp.gama_z_inteiro_acima(snap)))
         if not agrupar:
             linhas.append(ln)
             continue
@@ -645,7 +648,7 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
     else:
         snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
         if snap.erros:
-            raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+            raise ValueError(f"o pórtico não monta ({snap.erros[0].mensagem}, {snap.erros[0].codigo})")
         try:
             snap = transferencia.transferir_edificio(projeto, edificio, snap).portico
             avisos += transferencia.avisos_de_fora(edificio, snap, "estabilidade")       # VI.10d3a
@@ -691,13 +694,16 @@ def do_edificio(projeto, edificio, transferido=None) -> RelatorioEstabilidade:
     from estructo.lajes.hiperestatico import fator_modulo_servico
     fator_u = fator_modulo_servico(projeto, edificio)
     z0, _ztopo = base_e_topo(snap, edificio)
+    from estructo.analitico import estabilidade_pre_moldada as e7                                # PRE.7
+    limites = e7.limites_de_deslocamento(edificio, projeto.criterios)
+    avisos += e7.avisos_do_gama_z(projeto, edificio, gamas)
     for ln in linhas:
         if ln.chor <= 0.0:
             continue
         a = math.radians(ln.angulo)
         try:
             desl.append(deslocamentos_els(snap, ln.caso, (math.cos(a), math.sin(a)), z0, fator_modulo=fator,
-                                          fator_u=fator_u))
+                                          fator_u=fator_u, limites=limites))
         except ValueError as erro:
             avisos.append(f"S11-ELS: {ln.caso}: {erro}")
     return RelatorioEstabilidade(tuple(linhas), tuple(comb), vt.ligado(projeto, edificio), limite,
@@ -828,18 +834,18 @@ def explicar_deslocamentos(d: DeslocamentosEls) -> NoExplicacao:
     v = d.verificacao
     razao = f"H/{v.htot / abs(v.topo):.0f}".replace(".", ",") if abs(v.topo) > 1e-12 else "sem deslocamento"
     pisos = [_no(f"{_g(p.cota)} m: hi = {_g(p.altura)} m; d = {_cm(p.deslocamento)} cm; entre pisos = "
-                 f"{_cm(p.relativo)} cm; limite hi/850 = {_cm(p.limite)} cm → {'ok' if p.ok else 'EXCEDE'}")
+                 f"{_cm(p.relativo)} cm; limite hi/{_g(v.limites.piso)} = {_cm(p.limite)} cm → {'ok' if p.ok else 'EXCEDE'}")
              for p in reversed(v.pisos)]
-    return _no(f"Deslocamentos de serviço do {d.caso} (13.3, Tabela 13.3): {'atende' if v.ok else 'NÃO atende'}",
+    return _no(f"Deslocamentos de serviço do {d.caso} ({v.limites.norma}): {'atende' if v.ok else 'NÃO atende'}",
                _no(f"Ação: vento × ψ1 = {_g(d.psi1)} (combinação frequente, Tabela 11.2), sem as cargas verticais"),
                _no(f"Modelo: pórtico com a inércia bruta (conjunto ELS, sem os redutores de 15.7.3) e E = "
                    f"{_g(d.fator_modulo)}·Ecs (critério «els_fator_modulo», D-371)"),
                *_modulo_no_servico(d.fator_u),
-               _no(f"Topo: d = {_cm(v.topo)} cm ({razao}); limite H/1700 = {_g(v.htot)}/1700 = {_cm(v.limite_topo)} cm "
+               _no(f"Topo: d = {_cm(v.topo)} cm ({razao}); limite H/{_g(v.limites.topo)} = {_g(v.htot)}/{_g(v.limites.topo)} = {_cm(v.limite_topo)} cm "
                    f"→ {'ok' if v.ok_topo else 'EXCEDE'}",
                    "d: o maior deslocamento entre os pisos (na direção do vento, entre os nós de cada nível), com a "
                    "translação da base (D-371)"),
-               _no("Entre pavimentos (hi/850; relativo na mesma prumada):", *pisos),
+               _no(f"Entre pavimentos (hi/{_g(v.limites.piso)}; relativo na mesma prumada):", *pisos),
                *d.avisos)
 
 
@@ -847,7 +853,8 @@ def explicar_combinacao(ln: LinhaCombinacao, forca: tuple[float, str] = (1.0, "k
     k, u = forca
     fr = ", ".join(f"{n} {_g(f)}" for n, f in ln.fracoes) or "nenhuma vertical"
     situacao = ("acima de 1,3: a majoração por 0,95·γz não vale (P-Δ, S.11e)" if ln.fator is None else
-                "nós fixos: horizontais × 1" if ln.fator == 1.0 else f"horizontais × 0,95·γz = {_n(ln.fator, 4)}")
+                "nós fixos: horizontais × 1" if ln.fator == 1.0 else
+                f"horizontais × {ln.multiplicador} = {_n(ln.fator, 4)}")
     filhos = [_no(f"Combinação governante: {ln.regra}",
                   f"ψ = {_g(ln.fator_vento)}/{_g(ln.gama_q)} = {_g(ln.psi_vento)} (vento na combinação sobre o γf)"),
               _no("Ações características da combinação",

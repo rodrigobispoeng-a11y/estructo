@@ -381,6 +381,7 @@ def test_o_banzo_que_nao_cabe_entre_as_mesas_do_apoio_e_choque(curvo):
 
 def test_o_canto_em_perfil_i_sai_como_ligacao_sem_verificacao():
     from estructo.aco import relatorio as ra
+    from estructo.aco.verificacao_edificio import ResultadoMetalicas
     from estructo.aplicacoes import importar_ligacoes as il
     from estructo.aplicacoes import metalica_desenho as md
     from estructo.modelo import ligacoes_iguais as lgi
@@ -391,8 +392,7 @@ def test_o_canto_em_perfil_i_sai_como_ligacao_sem_verificacao():
         return " ".join(o.anotacao.texto for d in docs for o in d.objetos if o.anotacao is not None), " ".join(avisos)
 
     def do_relatorio():
-        perfis = SimpleNamespace(perfis=[], avisos=[], sem_verificacao=[], reprovados=[])
-        return ra.pagina(SimpleNamespace(resultado=SimpleNamespace(metalicas=perfis), edificio=g.e, projeto=None))
+        return ra.pagina(SimpleNamespace(resultado=SimpleNamespace(metalicas=ResultadoMetalicas()), edificio=g.e, projeto=None))
     assert not lgi.cantos_sem_calculo(g.e) and "SEM VERIFICAÇÃO:" not in da_folha()[0]
     fazer(g, lgm.TOPO, g.b["BS1"], g.b["M1"])
     fazer(g, lgm.NO, g.b["M1"], g.b["BS1"], g.b["D1"])

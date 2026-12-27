@@ -1,4 +1,4 @@
-# MET.28h: raio do canto do recorte nas cantoneiras e na chapa de topo
+## 26/12/2026 — MET.28h: raio do canto do recorte nas cantoneiras e na chapa de topo
 
 - Data: 26/12/2026. Item: MET.28h.
 - Junta a MET.28f (#2516) e o nó de treliça (#2580), que conflitavam em nove arquivos.

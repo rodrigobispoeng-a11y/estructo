@@ -37,6 +37,7 @@ PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
 ESPESSURA_MAXIMA = 300.0         # mm
 PEDACO_MAXIMO = 2000.0           # mm, do pedaço de perfil
 PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
+FURO = "Furo"                                    # AS.7d: o grupo só abre os furos, sem parafuso
 CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
 BISEL_MAXIMO = 60.0              # graus, do esquadro
@@ -260,6 +261,8 @@ class ParafusosMetalicos:
     graute: float = 0.0                              # mm, entre a chapa e o concreto
     # AS.7c: [(id da peça, comprimento mm, atravessado)]: nela os furos do grupo são oblongos, ao longo do eixo do perfil ou do x da chapa
     oblongos: list = field(default_factory=list)
+    furo: float = 0.0                                # AS.7d: mm, o diâmetro do furo; 0 = o padrão do parafuso
+    pecas: list[str] = field(default_factory=list)   # AS.7d: só estas; vazia = todas as que estão encostadas umas nas outras ali
     revisao: int = 0
 
     def oblongo_em(self, ident: str) -> tuple[float, bool] | None:
@@ -268,7 +271,22 @@ class ParafusosMetalicos:
 
     @property
     def chumbador(self) -> bool:
-        return self.tipo != PARAFUSO
+        return self.tipo not in (PARAFUSO, FURO)          # o lido de um arquivo traz outro nome
+
+    @property
+    def so_furo(self) -> bool:
+        return self.tipo == FURO
+
+    @property
+    def largura_do_furo(self) -> float:
+        """mm"""
+        from estructo.aco.fabricacao import PARAFUSOS
+        return self.furo or PARAFUSOS[self.diametro][1]
+
+    def trocar_ids(self, mapa: dict[str, str]) -> None:
+        """Nas cópias: as peças de que o grupo fala passam a ser as copiadas."""
+        self.oblongos = [(mapa.get(i, i), *resto) for i, *resto in self.oblongos]
+        self.pecas = [mapa.get(i, i) for i in self.pecas]
 
 
 @dataclass
@@ -518,11 +536,16 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "direcao", "direção inválida."
     if p.diametro not in PARAFUSOS:
         yield "diametro", f"diâmetro fora da série ({p.diametro})."
-    if p.tipo not in (PARAFUSO, *CHUMBADORES):
+    if p.tipo not in (PARAFUSO, FURO, *CHUMBADORES):
         yield "tipo", f"tipo de parafuso desconhecido ({p.tipo})."
     elif p.chumbador and not (0.0 < p.embutimento <= 5000.0 and 0.0 <= p.graute <= 1000.0):
         yield "embutimento", "embutimento ou graute do chumbador fora do intervalo."
-    largura = PARAFUSOS[p.diametro][1] if p.diametro in PARAFUSOS else 0.0
+    haste = PARAFUSOS[p.diametro][0] if p.diametro in PARAFUSOS and not p.so_furo else 0.0
+    if not _numeros((p.furo,), 1) or p.furo and not haste < p.furo <= 500.0 or p.so_furo and not p.furo:
+        yield "furo", "diâmetro do furo inválido."
+    if not all(isinstance(i, str) for i in p.pecas):
+        yield "pecas", "peça inválida."
+    largura = p.largura_do_furo if p.diametro in PARAFUSOS else 0.0
     if not all(isinstance(o, tuple) and len(o) == 3 and isinstance(o[0], str) and _numeros(o[1:2], 1) and largura < o[1] <= 1000.0 and isinstance(o[2], bool)
                for o in p.oblongos):
         yield "oblongos", "furo oblongo com medida inválida."
@@ -567,8 +590,8 @@ CAMPOS = ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas")
 PREFIXOS = {"chapas_metalicas": "C", "parafusos_metalicos": "PF", "soldas_metalicas": "S"}
 
 
-def proximo_nome(edificio, campo: str) -> str:
-    usados, prefixo, k = {x.nome for x in getattr(edificio, campo)}, PREFIXOS[campo], 1
+def proximo_nome(edificio, campo: str, prefixo: str = "") -> str:
+    usados, prefixo, k = {x.nome for x in getattr(edificio, campo)}, prefixo or PREFIXOS[campo], 1
     while f"{prefixo}{k}" in usados:
         k += 1
     return f"{prefixo}{k}"

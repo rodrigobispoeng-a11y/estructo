@@ -253,7 +253,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     for p in sorted(prismas, key=_ordem_prisma):
         contorno = _anel(p.contorno)
         altura = float(p.z1) - float(p.z0)
-        if len(contorno) < 3 or altura <= 0:
+        if len(contorno) < 3 or altura <= 0 or p.tipo == "Furos":        # AS.7d: o anel que marca o furo na tela não é peça
             continue
         st, cota, nome_pav = andares.get(p.pavimento_id, (None, 0.0, ""))
         obj = (volumetria or {}).get(p.elemento_id)

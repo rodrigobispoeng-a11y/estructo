@@ -105,11 +105,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "faixas FAP/FAN do TQS, 165 faixas maciças da EST-OP-LAJES (D-2463)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_minima_md_min_tqs",
-                      "Lajes: armadura mínima das maciças como o TQS (sim: maior entre ρmín·b·h e o As do Md,mín = "
+                      "Lajes: armadura mínima das maciças como o TQS (sim: maior entre 0,15 %·b·h e o As do Md,mín = "
                       "0,8·W0·fctk,sup com o d da camada, positivos e negativos; não: Tabela 19.1, positivo em duas "
                       "direções com 0,67·ρmín)",
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
-                      "NBR 6118:2023 17.3.5.2.1; faixas FAP/FAN do TQS na EST-OP-LAJES (D-2463)", _TODOS,
+                      "NBR 6118:2023 17.3.5.2.1; faixas FAP/FAN do TQS na EST-OP-LAJES (D-2463, D-4410)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
     DefinicaoCriterio("lajes_balanco_fracao_livre",
                       "Lajes: fração do contorno em bordo livre a partir da qual a maciça é laje em balanço (com menos de 19 cm, os "

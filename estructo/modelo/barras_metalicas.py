@@ -11,6 +11,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
+from estructo.modelo import flambagem
 from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
@@ -52,6 +53,7 @@ class BarraMetalica:
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
     cargas_3d: list = field(default_factory=list)            # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o início
     sem_peso_proprio: bool = False   # D-3592: o peso do perfil não entra nas cargas
+    flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros (`modelo.flambagem`)
 
     pos_plano: str = MEIO            # MET.32: de que lado da linha fica o perfil
     pos_altura: str = MEIO
@@ -110,6 +112,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("posicao", "as pontas recuadas deixam o perfil com menos de 5 cm.")
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
         erro("cargas", "carga inválida.")
+    if b.flambagem and (defeito := flambagem.defeito(b.flambagem)):
+        erro("flambagem", defeito)
     if b.cargas_3d:
         from estructo.modelo.cargas_3d import problemas_da_peca
         saida += problemas_da_peca(b, base, "barra", b.comprimento if validos else None)

@@ -90,10 +90,10 @@ def sem_desenho(dados: dict) -> dict:
              and not (k in VIGA_PECA and v == VIGA_PECA[k])
              and not (k in ("calice_interface", "calice_parede") and not v)       # PRE.14
              and not (k in ("perfil", "regiao") and v == "")      # MET.20b e PRE.9
-             and not (k == "cargas_3d" and not v)                 # MET.35
+             and not (k in ("cargas_3d", "flambagem") and not v)     # MET.35 e MET.35d
              and not (k == "consolos" and not v)}                 # P.12e1c: a planta sem consolo, como antes dele
     if isinstance(dados.get("lances"), list):                      # MET.20b: o lance de concreto, como antes do perfil
-        dados["lances"] = [{k: v for k, v in x.items() if k != "perfil" or v} if isinstance(x, dict) else x
+        dados["lances"] = [{k: v for k, v in x.items() if k not in ("perfil", "flambagem") or v} if isinstance(x, dict) else x
                            for x in dados["lances"]]
     if isinstance(dados.get("excecoes"), dict):
         dados["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)

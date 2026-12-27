@@ -853,6 +853,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
                 setattr(b, campo, valor)
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             b.cargas_3d = copy.deepcopy(velha.cargas_3d) if velha is not None else []           # MET.35: nem tira as cargas lançadas na barra
+            b.flambagem = dict(velha.flambagem) if velha is not None else {}        # MET.35d: nem os comprimentos digitados
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:
                 b.nome += "'"

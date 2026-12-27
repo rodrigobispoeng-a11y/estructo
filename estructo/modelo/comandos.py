@@ -40,6 +40,7 @@ from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico
 from estructo.modelo import cargas_3d as c3
+from estructo.modelo import flambagem
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo.vistas_desenho import VistaDesenho
 from estructo.modelo.vistas_desenho import transformar as transformar_vista
@@ -431,12 +432,13 @@ def aplicar_propriedades(edificio, origem_id: str, destinos: Iterable[str]) -> D
             depois.cargas = [c for c in depois.cargas if not getattr(c, "regiao", None)] + \
                 [copy.deepcopy(c) for c in obj.cargas if getattr(c, "regiao", None)]
         if tipo == "Pilar":                    # seção das plantas que os dois têm
-            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas, lc.perfil) for lc in origem.lances}
+            secoes = {lc.pavimento_id: (lc.b, lc.h, lc.poligono, lc.abas, lc.perfil, lc.flambagem) for lc in origem.lances}
             for lc in depois.lances:
                 if lc.pavimento_id in secoes:          # o polígono (relativo a x;y) vai junto (D-42); as abas do L/U também
-                    lc.b, lc.h, pol, abas, lc.perfil = secoes[lc.pavimento_id]
+                    lc.b, lc.h, pol, abas, lc.perfil, digitado = secoes[lc.pavimento_id]
                     lc.poligono = list(pol) if pol else None
                     lc.abas = list(abas) if abas else None
+                    lc.flambagem = dict(digitado)
         if depois != obj:
             entradas.append(Entrada(ident, t, pav_id, antes=copy.deepcopy(obj), depois=depois))
     return Diferenca(f"Aplicar propriedades de {origem.nome}", edificio.id, alterados=tuple(entradas))
@@ -1637,6 +1639,7 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
                                no_meio=_dentes_no_meio(edificio, fica) or _dentes_no_meio(edificio, sai))
     cargas = (fica.cargas_3d, lf), (c3.invertidas(sai.cargas_3d, ls) if invertida else sai.cargas_3d, ls)              # MET.35
     campos["cargas_3d"] = c3.unir(*cargas[0], *cargas[1]) if depois else c3.unir(*cargas[1], *cargas[0])
+    campos["flambagem"] = flambagem.juntos((fica.flambagem, sai.flambagem))              # MET.35d
     alterados = list(alterar(edificio, fica.id, **campos).alterados)
     pav = next(p for p in edificio.pavimentos if p.id == pav_a)
     for furo in pav.furos_viga:

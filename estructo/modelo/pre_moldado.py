@@ -82,7 +82,7 @@ def sem_dados_inativos(dados: dict) -> dict:
         dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
     else:                                            # MET.21h: o nome do grupo só organiza a edição; MET.32: idem à posição de fábrica
         from estructo.modelo.barras_metalicas import POSICAO
-        dados = {**dados, "barras_metalicas": [{k: v for k, v in b.items() if k != "grupo_perfil" and (v or k != "cargas_3d")
+        dados = {**dados, "barras_metalicas": [{k: v for k, v in b.items() if k != "grupo_perfil" and (v or k not in ("cargas_3d", "flambagem"))
                                                 and (k not in POSICAO or v != POSICAO[k])}
                                                for b in dados["barras_metalicas"]]}
     if not dados.get("nos_metalicos"):               # MET.20g

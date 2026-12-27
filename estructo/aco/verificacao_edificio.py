@@ -34,6 +34,7 @@ from estructo.analitico.solver.snapshot import modulos_do_material
 from estructo.criterios.catalogo.metalicas import NAS_PECAS
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import flambagem as fl
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.conjuntos_metalicos import banzos_de_pilar, fazem_de_pilar, pilares_trelicados
 from estructo.modelo.elementos import trechos_do_pilar
@@ -82,6 +83,11 @@ class PerfilVerificado:
     motivo: str = ""                        # por que não foi verificada
     avisos: tuple[str, ...] = ()
     lances: tuple[tuple[str, int], ...] = ()        # do pilar: (planta, ocorrência) de cada lance por onde a peça passa
+
+    torcao: float = 0.0                     # KL em z (m)
+    mesas: tuple[float, float] = (0.0, 0.0)         # Lb da mesa de cima e da de baixo (m)
+    automatico: dict = field(default_factory=dict)          # MET.35d: `modelo.flambagem.CAMPOS` → o que valeria sem os digitados (m)
+    digitados: tuple[str, ...] = ()
 
     banzos: tuple[str, ...] = ()            # do pilar treliçado inteiro: os ids dos banzos, que respondem por ele na tela
 
@@ -181,14 +187,46 @@ class _Peca:
     duvida: bool = False                    # D-3508: chega à emenda uma peça que pode apoiá-la: a flecha também se mede na peça só
     linha: tuple = ()                       # D-3181: na emendada, a `_PontaDaLinha` de cada lado
 
+    lz: float = 0.0                         # KLz digitado; zero: o maior dos outros dois
+    mesas: tuple[float | None, float | None] = (None, None)      # D-4311: Lb digitado da mesa de cima e da de baixo; None, o automático
+    automatico: dict[str, float] = field(default_factory=dict)   # D-4311: o que valeria sem os digitados
+    digitados: tuple[str, ...] = ()
+
     @property
     def L(self) -> float:
         return self.x[-1]
 
     @property
+    def travado_nos_trechos(self) -> float:
+        """O maior Lb automático."""
+        return max((self.lb.get(k, b - a) for k, (a, b) in enumerate(self.trechos)), default=0.0)
+
+    @property
+    def lb_das_mesas(self) -> tuple[float, float]:
+        """Da de cima e da de baixo."""
+        return tuple(self.travado_nos_trechos if v is None else v for v in self.mesas)
+
+    @property
     def destravado(self) -> float:
         """O maior Lb."""
-        return max(self.lb.get(k, b - a) for k, (a, b) in enumerate(self.trechos))
+        return max(self.lb_das_mesas)
+
+    def usar_digitados(self) -> None:
+        """D-4311: os comprimentos digitados na barra, na viga ou nos lances do pilar por onde a peça passa tomam o lugar dos automáticos. O KLz que não foi digitado não diminui com os outros: travar a
+        flexão não trava o giro."""
+        lb = self.travado_nos_trechos
+        self.automatico = {fl.KLX: self.lx, fl.KLY: self.ly, fl.KLZ: max(self.lx, self.ly), fl.CIMA: lb, fl.BAIXO: lb}
+        e = self.elemento
+        if hasattr(e, "lances"):
+            plantas = {planta for planta, _oc in self.lances}
+            valores = fl.juntos([x.flambagem for x in e.lances if x.pavimento_id in plantas], self.automatico)
+        else:
+            valores = e.flambagem
+        self.digitados = tuple(c for c in fl.CAMPOS if c in valores)
+        if valores:
+            self.lx, self.ly = valores.get(fl.KLX, self.lx), valores.get(fl.KLY, self.ly)
+            self.lz = valores.get(fl.KLZ, max(self.lx, self.ly, self.automatico[fl.KLZ]))
+            self.mesas = valores.get(fl.CIMA), valores.get(fl.BAIXO)
 
 
 class _Pecas:
@@ -982,9 +1020,9 @@ def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float, em_cima:
 
 
 @lru_cache(maxsize=4096)
-def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float, L: float = 0.0) -> dict:
+def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float, L: float = 0.0, lz: float = 0.0) -> dict:
     """As resistências que não dependem da combinação, cada uma ou o motivo de não haver. `L`: o comprimento, que na dupla cantoneira se
-    divide pelas ligações intermediárias."""
+    divide pelas ligações intermediárias. `lz`: zero, o maior dos outros dois."""
     m = do if dobrado else ba
 
     def tentar(f):
@@ -997,8 +1035,8 @@ def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: fl
             return ba.compressao_por_uma_aba(s, aco, max(lx, ly))
         if s.forma == "2L":
             quantas = mono.ligacoes_minimas(s, L, lx, ly, True)
-            return mono.compressao_composta(s, aco, lx, ly, L / (quantas + 1), quantidade=quantas)
-        return m.compressao(s, aco, lx, ly)
+            return mono.compressao_composta(s, aco, lx, ly, L / (quantas + 1), lz or None, quantidade=quantas)
+        return m.compressao(s, aco, lx, ly, lz or None)
 
     def fraca():
         if s.forma == "2L":
@@ -1039,13 +1077,13 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
     if pf.perfil(p.perfil).alturas:                                               # AS.4b: Anexo G
         pior, de, ate = _Pior(), *(bm.fracao(p.elemento, b.origem[0].intervalo[k]) for k, b in ((0, p.barras[0]), (1, p.barras[-1])))
         av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),
-                     ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA, destravados=p.lb)
+                     ly=round(p.ly, 4), trechos=p.trechos, viga=p.tipo == "Viga", axial_de_viga=AXIAL_DE_VIGA, destravados=p.lb, lz=round(p.lz, 4), mesas=p.mesas)
         return pior, []
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
     lb = p.destravado
-    r = _rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(lb, 4), round(p.L, 4))
+    r = _rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(lb, 4), round(p.L, 4), round(p.lz, 4))
     tol = 1e-3                                                                    # kN e kN·m
     if s.forma == "L":
         b = p.elemento
@@ -1097,14 +1135,17 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         pior.por(MY, mya[c, k], r_my.rd, "kN·m", nomes[c], r_my.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", r_my.passos)
     razao_x = np.zeros_like(n)
     if tem_mx:
+        por_mesa = s.forma == "2L" or p.mesas != (None, None)    # cada mesa só responde onde é a comprimida
         for q, (a, b) in enumerate(p.trechos):
             dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
-            for c, em_cima in itertools.product(range(len(nomes)), (True, False) if s.forma == "2L" else (True,)):
-                aqui = dentro & ((mx[c] < 0) == em_cima) if s.forma == "2L" else dentro          # My positivo traciona em cima
+            for c, em_cima in itertools.product(range(len(nomes)), (True, False) if por_mesa else (True,)):
+                aqui = dentro & ((mx[c] < 0) == em_cima) if por_mesa else dentro                 # My positivo traciona em cima
                 pico = float(mxa[c, aqui].max(initial=0.0))
                 if pico <= tol:
                     continue
-                rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a), 4), 1.0 if q in p.lb else _cb(x, mx[c], a, b), em_cima)
+                digitado = p.mesas[0 if em_cima else 1]
+                rd = _rd_mx(s, aco, dobrado, round(p.lb.get(q, b - a) if digitado is None else digitado, 4),
+                            1.0 if q in p.lb or digitado is not None else _cb(x, mx[c], a, b), em_cima)
                 razao_x[c, aqui] = np.maximum(razao_x[c, aqui], mxa[c, aqui] / rd.rd)
                 if MX not in pior or pico / rd.rd > pior[MX].aproveitamento:
                     k = int(np.where(aqui, mxa[c], -1.0).argmax())
@@ -1216,6 +1257,7 @@ class Verificador:
         self.pecas = self._juncoes.todas()
         com = cargas_nas_barras.fora_do_eixo(snap)
         for p in self.pecas:
+            p.usar_digitados()
             p.carga_no_vao = any(b.id in com for b in p.barras)
         self.avisos: list[str] = []
         self._w: dict[int, list] = {}
@@ -1440,7 +1482,7 @@ class Verificador:
                 s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
                 curto = mono.compressao_sem_flambagem(s, aco) if s.forma == "2L" else _exigir(_rd_fixas(s, aco, dobrado, CURTO, CURTO, CURTO)["C"])
                 area, rd0 = area + s.area * aco.fy * 1e3, rd0 + curto.rd
-                r1 = _exigir(_rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(p.destravado, 4), round(p.L, 4))["C"])
+                r1 = _exigir(_rd_fixas(s, aco, dobrado, round(p.lx, 4), round(p.ly, 4), round(p.destravado, 4), round(p.L, 4), round(p.lz, 4))["C"])
                 rd1 = min(rd1, r1.rd)
         except ba.NaoPrevisto as erro:
             return PerfilVerificado(**dados, motivo=str(erro))
@@ -1556,7 +1598,8 @@ class Verificador:
         p, aco, fator = self._com(k, perfil)
         dados = dict(elemento_id=p.elemento.id, nome=p.rotulo, local=self._locais.get(p.elemento.id, ""), tipo=p.tipo, perfil=p.perfil,
                      aco=aco.nome, comprimento=p.L, flambagem=(p.lx, p.ly), destravado=p.destravado,
-                     barras=tuple(b.id for b in p.barras), lances=p.lances)
+                     barras=tuple(b.id for b in p.barras), lances=p.lances, torcao=p.lz or max(p.lx, p.ly), mesas=p.lb_das_mesas,
+                     automatico=p.automatico, digitados=p.digitados)
         if p.motivo:
             return PerfilVerificado(**dados, motivo=p.motivo)
         try:

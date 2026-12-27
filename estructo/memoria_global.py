@@ -97,7 +97,7 @@ def _sem_desenho(classe_e_campos, fora=()):
     `fora`; nas exceções do pavimento-tipo, também sem os campos de desenho (como `processamento.sem_desenho`)."""
     from estructo.processamento import CAMPOS_DE_DESENHO
     classe, campos = classe_e_campos
-    limpo = {k: v for k, v in campos.items() if k not in CAMPOS_DE_DESENHO and k != "revisao" and k not in fora and (v or k != "cargas_3d")}
+    limpo = {k: v for k, v in campos.items() if k not in CAMPOS_DE_DESENHO and k != "revisao" and k not in fora and (v or k not in ("cargas_3d", "flambagem"))}
     if isinstance(limpo.get("excecoes"), dict):
         limpo["excecoes"] = {k: ({c: x for c, x in v.items() if c not in CAMPOS_DE_DESENHO} if isinstance(v, dict) else v)
                              for k, v in limpo["excecoes"].items()}

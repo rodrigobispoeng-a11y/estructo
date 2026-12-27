@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any
 
 from estructo.geometria import poligonos as pg
+from estructo.modelo import flambagem
 from estructo.modelo.formas_nervura import FormaNervura, validar_forma
 from estructo.modelo.niveis import NivelVinculado
 
@@ -578,6 +579,7 @@ class LancePilar:
     # MET.20b: nome do perfil de aço do lance (`modelo.perfis_metalicos`); "" = concreto. Com ele, b e h são a caixa do perfil
     # (mesa no x local e altura no y) e saem do catálogo; o polígono e as abas não valem
     perfil: str = ""
+    flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros (`modelo.flambagem`)
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
@@ -732,6 +734,7 @@ class Viga:
     perfil: str = ""
     grupo_perfil: str = ""             # MET.21h: vigas de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
     cargas_3d: list = field(default_factory=list)              # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o 1º ponto
+    flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros, para cada vão (`modelo.flambagem`)
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0
@@ -1986,7 +1989,8 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
     for p in plantas:
         lc = existentes.get(p.id) or LancePilar(p.id, anterior.b, anterior.h,
                                                  list(anterior.poligono) if anterior.poligono else None,
-                                                 list(anterior.abas) if anterior.abas else None, perfil=anterior.perfil)
+                                                 list(anterior.abas) if anterior.abas else None, perfil=anterior.perfil,
+                                                 flambagem=dict(anterior.flambagem))
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
@@ -2798,6 +2802,9 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     if pilar.cargas_3d:                                   # MET.35
         from estructo.modelo import cargas_3d
         p.extend(cargas_3d.problemas_da_peca(pilar, base, "pilar"))
+    for k, lance in enumerate(pilar.lances):              # MET.35d
+        if lance.flambagem and (defeito := flambagem.defeito(lance.flambagem)):
+            p.append(Problema(ERRO, f"{base}.lances[{k}].flambagem", f"{nome}: {defeito}"))
     if not pilar.detalhar:
         p.append(Problema(AVISO, f"{base}.detalhar", f"{nome}: marcado para não detalhar."))
     return p
@@ -2868,6 +2875,8 @@ def validar_viga(viga: Viga, base: str) -> list:
     if viga.cargas_3d:                                    # MET.35
         from estructo.modelo import cargas_3d
         p.extend(cargas_3d.problemas_da_peca(viga, base, "viga"))
+    if viga.flambagem and (defeito := flambagem.defeito(viga.flambagem)):               # MET.35d
+        p.append(Problema(ERRO, f"{base}.flambagem", f"{nome}: {defeito}"))
     if viga.trabalho != "Viga" and viga_protendida(viga):
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
     return p

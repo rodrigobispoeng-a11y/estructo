@@ -7,6 +7,7 @@ from collections import defaultdict
 from html import escape
 
 from estructo.aco.verificacao_edificio import PerfilVerificado, ResultadoMetalicas
+from estructo.modelo import flambagem as fl
 
 NAO_ATENDE, NAO_VERIFICADO, GERAL = "MET-01", "MET-02", "MET-03"
 SOLDA_NAO_ATENDE, SOLDA_SEM_CONTA = "MET-04", "MET-05"
@@ -237,6 +238,8 @@ def pagina(ctx) -> str:
                   rr._tabela(["Vento", "Coeficientes externos Ce (NBR 6123:2023, 6.1)"], [[escape(a), escape(t)] for a, t in ventos], ["center", "left"])]
     corpo.append(rr._notas(
         "Pilares por lance, vigas por vão. Comprimento de flambagem igual à distância entre travamentos (K = 1) e 2,1 vezes na ponta livre.",
+        *([f"Comprimentos de flambagem ou de travamento digitados em {', '.join(digitados[:12])}{f' e mais {len(digitados) - 12}' if len(digitados) > 12 else ''}. "
+           "O travamento é responsabilidade de quem digitou."] if (digitados := [p.nome for p in r.perfis if getattr(p, "digitados", ())]) else []),
         "Sem travamento lateral no vão, salvo se o critério «Metálicas: travamento lateral das barras» disser o contrário.",
         *(["Soldas do modelo pelo método elástico, sem o ganho da força transversal ao filete."] if r.soldas else []),
         *([NOTA_DA_ALMA] if r.paineis or any(p.tipo == "Pilar" for p in r.perfis) else []),
@@ -254,7 +257,13 @@ def _comprimentos(p: PerfilVerificado) -> str:
     kl = [f"{_n(v)} m" for v in p.flambagem]
     if p.banzos:
         return f"KL na largura = {kl[0]}; na outra direção = {kl[1]}"
-    return f"KLx = {kl[0]}; KLy = {kl[1]}; distância entre travamentos laterais Lb = {_n(p.destravado)} m"
+    digitados = getattr(p, "digitados", ())
+    if not digitados:
+        return f"KLx = {kl[0]}; KLy = {kl[1]}; distância entre travamentos laterais Lb = {_n(p.destravado)} m"
+    # MET.35d: com algum valor digitado, todos à vista, e o automático ao lado do que ele trocou
+    nomes = fl.rotulos(p.tipo in fl.EM_PE)
+    return "; ".join(f"{nomes[c]} = {_n(v)} m" + (f" (digitado; automático, {_n(p.automatico[c])} m)" if c in digitados else "")
+                     for c, v in zip(fl.CAMPOS, (*p.flambagem, p.torcao, *p.mesas)))
 
 
 def pagina_do_elemento(ctx, elemento_id: str) -> str:

@@ -6,5 +6,6 @@ levados pelos giros e espelhos, e conta por eles.
 
 Conferir o lançamento: essas macros, giradas ou espelhadas antes desta correção e refeitas depois.
 
-Testes: contorno 3D de cada barra contra o reflexo ou o giro da macro lançada já com a mudança, em três espelhos (um a 45°) e quatro giros (um de 30°);
+Testes: contorno 3D de cada barra contra o reflexo ou o giro da macro lançada já com a mudança, em três espelhos (um a 45°) e quatro giros (um de 30°); pórticos ao longo de Y em
+ângulos quaisquer, depois de refazer a tesoura;
 os eixos guardados no arquivo; dois espelhos iguais voltam ao começo.

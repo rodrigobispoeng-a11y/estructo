@@ -156,3 +156,31 @@ def test_os_eixos_da_macro_se_guardam_e_voltam():
     assert next(x for x in de_dicionario(json.loads(json.dumps(para_dicionario(p)))).edificios[0].conjuntos_metalicos if x.id == c.id) == c
     cm.aplicar(e, ESPELHO_X[1](e, _tudo(e)))
     assert next(x for x in e.conjuntos_metalicos if x.id == c.id).eixos == ()
+
+
+@pytest.mark.parametrize("angulo", [0.7, -1.2, 2.4, math.radians(37)])
+@pytest.mark.parametrize("espelho", [False, True])
+@pytest.mark.parametrize("tipo, valores", [(cj.TERCAS, {"perfil": U}), (cj.COBERTURA, {"arranjo": cj.DIAGONAL, "perfil": L}), (cj.MAOS, {"lados": cj.UM_LADO, "perfil": L})])
+def test_porticos_ao_longo_de_y_em_angulo_qualquer(tipo, valores, espelho, angulo):
+    """O pórtico em Y é o caso em que um resto de conta trocaria o sentido: a tesoura refeita vem arredondada a 1e-6 m."""
+    _p, e = _galpao()
+    t = _tesoura(e)
+    cm.aplicar(e, ANTI_HORARIO[1](e, _tudo(e)))
+    base = _superiores(next(x for x in e.conjuntos_metalicos if x.id == t.id))
+    c = _por(e, cj.TERCAS, base=base, perfil=U)
+    c = c if tipo == cj.TERCAS else _por(e, tipo, base=base, **valores)
+    s, k = math.sin(angulo), math.cos(angulo)
+
+    def como(q):
+        x = -q[0] if espelho else q[0]
+        return (x * k - q[1] * s, x * s + q[1] * k, *q[2:])
+    alvo = _contornos(e, c, como)
+    if espelho:
+        cm.aplicar(e, cm.espelhar(e, _tudo(e), (0.0, 0.0), (0.0, 1.0), apagar_originais=True))
+    cm.aplicar(e, cm.girar(e, _tudo(e), (0.0, 0.0), angulo))
+    _refazer(e, t, inclinacao=t.parametros.get("inclinacao", cj.padroes(cj.TESOURA)["inclinacao"]))
+    feito = _contornos(e, _refazer(e, c))
+    assert len(alvo) == len(feito)
+    for lugar, cantos in alvo.items():                       # o lugar pode mudar no último centímetro do arredondamento
+        outro = min(feito, key=lambda x: np.linalg.norm(np.sum(sorted(x), axis=0) - np.sum(sorted(lugar), axis=0)))
+        assert all(np.min(np.linalg.norm(feito[outro] - q, axis=1)) < 1e-4 for q in cantos), sorted(lugar)

@@ -599,7 +599,7 @@ def porticos(barras, base, pilares=(), eixos=()) -> Porticos:
     d = _unitario((p0.fim[0] - p0.inicio[0], p0.fim[1] - p0.inicio[1], 0.0))
     x, y = eixos or EIXOS
     como_era = d[0] * x[0] + d[1] * x[1], d[0] * y[0] + d[1] * y[1]                 # `d` antes dos giros e espelhos da macro
-    if tuple(round(c, 9) for c in como_era) < (0.0, 0.0):                           # depois de um giro o zero vem com resto
+    if tuple(round(c, 4) for c in como_era) < (0.0, 0.0):       # o zero vem com o resto do giro e do arredondamento das barras refeitas
         d, como_era = tuple(-c for c in d), tuple(-c for c in como_era)
     n, o = (*(como_era[0] * q - como_era[1] * p for p, q in zip(x, y)), 0.0), p0.inicio
 

@@ -283,6 +283,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   do retângulo dela e o raio cotado na prancha (D-3746)
 - [x] AS.6f Piso metálico: encontros das peças. Os grampos de peças vizinhas não se sobrepõem, a peça da ponta não se emenda na última viga (D-3747), a cantoneira
   da nervura não entra no requadro em tira estreita (D-3748) e o guarda-corpo aceita a abertura oblíqua ou circular encostada na borda.
+- [ ] AS.6g Piso metálico: grampo da grade longe da ponta do requadro, onde o parafuso hoje passa pela chapa da ligação; e o canto do rodapé do guarda-corpo, com 2,4 mm
+  de uma chapa dentro da outra. Os dois saem no «Conferir modelo» como choque
 - [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
 - [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)

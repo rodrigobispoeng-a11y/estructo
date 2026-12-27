@@ -6,4 +6,7 @@
 - O guarda-corpo do piso com abertura poligonal ou circular encostada na borda era recusado por um fio de largura zero ao lado do recorte do montante.
 - Os projetos abrem como estavam; a mudança aparece ao reaplicar o piso.
 
-Pendência: nenhuma. Roteiro das capturas: `tools/bench/capturar_as6f.py`.
+Na junção com a main (27/12): a ligação do requadro sai nas pranchas como detalhe próprio, e não como contraventamento; o grampo do piso não vira nó; a solda
+intermitente da nervura vai no símbolo, e não na nota.
+
+Pendência: AS.6g, dois choques pequenos que o «Conferir modelo» aponta. Roteiro das capturas: `tools/bench/capturar_as6f.py`.

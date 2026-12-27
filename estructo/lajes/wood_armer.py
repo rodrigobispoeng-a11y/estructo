@@ -44,7 +44,8 @@ class TorcaoDaGrelha:
                 inteiras[b.secao_id] = max(inteiras.get(b.secao_id, 0.0), _fator(b))
         self._barras: dict = {}                 # id → (direção, nó i, nó j) das barras de laje que entram na média
         self._no: dict = {}                     # (nó, direção) → [ids]
-        self._mx: dict = {}                     # (barra, caso) → torção
+        self._mx: dict = {}                     # (barra, caso) → torção nas pontas i e j
+        self._com_carga = {c.barra_id for c in proc.snapshot.cargas_concentradas}      # só nelas a torção muda ao longo da barra
         for b in proc.snapshot.barras:
             d = _direcao(b) if b.tipo == "grelha_laje" else None
             if d is None or (b.origem[0].motivo.endswith(PLASTIFICADA)
@@ -54,13 +55,18 @@ class TorcaoDaGrelha:
             for no in (b.no_i, b.no_j):
                 self._no.setdefault((no, d), []).append(b.id)
 
-    def _torcao(self, barra_id: str, caso: str) -> float:
+    def _torcao(self, barra_id: str, caso: str, no: str) -> float:
+        """A torção da barra junto do nó dela. O pilar que nasce na laje ao lado da linha da malha dá à barra um momento concentrado, e as
+        duas pontas têm torções diferentes."""
         chave = (barra_id, caso)
         if chave not in self._mx:
             snap = self.proc.snapshot
-            est = cm.Estacao(barra_id, 0.0, "esq")
-            self._mx[chave] = float(cm.esforcos_nas_estacoes(snap, self.proc.resultados[caso], barra_id, [est])[0][3])
-        return self._mx[chave]
+            ests = [cm.Estacao(barra_id, 0.0, "esq")]
+            if barra_id in self._com_carga:
+                ests = [cm.Estacao(barra_id, 0.0, "dir"), cm.Estacao(barra_id, cm.comprimento(snap, barra_id), "esq")]
+            mx = [float(e[3]) for e in cm.esforcos_nas_estacoes(snap, self.proc.resultados[caso], barra_id, ests)]
+            self._mx[chave] = (mx[0], mx[-1])
+        return self._mx[chave][0 if no == self._barras[barra_id][1] else 1]
 
     def nas_pontas(self, barra_id: str, combinacao) -> tuple[float, float]:
         """(|Mxy| na ponta i, na ponta j) da barra na `combinacao` (kN·m da barra)."""
@@ -69,22 +75,22 @@ class TorcaoDaGrelha:
             return 0.0, 0.0
         d, no_i, no_j = dados
         outra = "y" if d == "x" else "x"
-        ti, tj = ([sum(f * self._torcao(p, caso) for caso, f in combinacao.parcelas)
-                   for p in self._perpendiculares(barra_id, no, d, outra)] for no in (no_i, no_j))
+        ti, tj = ([sum(f * self._torcao(p, caso, onde) for caso, f in combinacao.parcelas) for p in ps]
+                  for ps, onde in (self._perpendiculares(barra_id, no, d, outra) for no in (no_i, no_j)))
         return abs(media_no_no(ti, tj)), abs(media_no_no(tj, ti))
 
-    def _perpendiculares(self, barra_id: str, no: str, d: str, outra: str) -> list[str]:
-        """As barras da direção `outra` no nó `no` da barra. Sem elas, seguindo pela mesma linha, as do primeiro nó que as
+    def _perpendiculares(self, barra_id: str, no: str, d: str, outra: str) -> tuple[list[str], str]:
+        """As barras da direção `outra` no nó `no` da barra, e o nó. Sem elas, seguindo pela mesma linha, as do primeiro nó que as
         tem: o nó da face da viga só existe na nossa grelha, no TQS a barra vai direto ao nó seguinte (D-2468)."""
         vistas = {barra_id}
         while not self._no.get((no, outra)):
             seguinte = next((p for p in self._no.get((no, d), ()) if p not in vistas), None)
             if seguinte is None:
-                return []
+                return [], no
             vistas.add(seguinte)
             _d, i, j = self._barras[seguinte]
             no = j if i == no else i
-        return self._no[(no, outra)]
+        return self._no[(no, outra)], no
 
     def nas_estacoes(self, barra_id: str, combinacao, ests) -> list[float]:
         """|Mxy| em cada estação de `ests` (as da barra inteira, em ordem), em linha reta entre as pontas."""

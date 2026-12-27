@@ -610,3 +610,191 @@ def test_momento_de_arredondamento_na_ponta_nao_recusa(monkeypatch):
     ev = NS(n_adotado=3, largura=0.60, pinf=400.0, referencia=0.0, estacoes=[0.0], secoes=[sc], cabo=NS(z=lambda _x: -11.0))
     assert el.armaduras_da_rpu(ev, NS(bitola=12.7, cordoalhas_por_cabo=4), [0.0], [-0.04], 40.0).as_sup == [0.0]
     assert el.armaduras_da_rpu(ev, NS(bitola=12.7, cordoalhas_por_cabo=4), [0.0], [-5.0], 40.0).as_sup == [math.inf]
+
+
+# --- D-3103: a mínima de cima onde a laje passa sobre vigas e nos pilares com viga num sentido só
+
+def _viga(pontos, b=0.20, nome="V9"):
+    from types import SimpleNamespace as NS
+    return NS(nome=nome, b=b, h=0.60, pontos=pontos)
+
+
+def _com_borda_livre(la, nome, d="x"):
+    """O contorno com o lado `nome` («x1») sem viga."""
+    from dataclasses import replace
+
+    from estructo.lajes import macica_recortada as mr
+    lados = [replace(q, apoio=replace(q.apoio, viga_id="", viga="", b=0.0)) if q.sen(d) > 0.9 and q.nome(d) == nome else q for q in la.c.lados]
+    assert any(q.apoio.livre for q in lados)
+    return mr.Contorno(la.c.pts, lados, la.c.tiras)
+
+
+def test_em_quantos_sentidos_chegam_vigas():
+    """Pilar de 40 × 40. A viga que acaba nele: 1 sentido. A que o atravessa: 2. Duas em L: 2. A que passa a 1 m: 0."""
+    poli = [(0, 0), (0.4, 0), (0.4, 0.4), (0, 0.4)]
+    uma, passa = _viga([(0.2, 0.2), (3, 0.2)]), _viga([(-3, 0.2), (3, 0.2)])
+    em_y, longe = _viga([(0.2, 0.2), (0.2, 3)]), _viga([(-3, 1.4), (3, 1.4)])
+    assert [pr.sentidos_das_vigas(v, poli) for v in ([uma], [passa], [uma, em_y], [longe])] == [1, 2, 2, 0]
+
+
+@pytest.mark.parametrize("sentidos, leva", [(1, True), (2, False)])
+def test_minima_no_pilar_com_viga_num_sentido(retangular, sentidos, leva):
+    """0,00075·h·ℓ com ℓ = 2,8 m, como no pilar sem viga; com vigas em dois sentidos a laje se apoia nelas, e sem cálculo não há barra."""
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, {})], [pr.Pilar("P1", (3.0, 2.5), (2.8, 2.3, 3.2, 2.7), True, (), sentidos)])
+    camadas = [c for c in la.camadas if c.papel == dm.NEGATIVA_PILAR and c.direcao == "x"]
+    assert bool(camadas) == leva
+    if leva:
+        assert camadas[0].as_min * _faixa_do_pilar(la) == pytest.approx(0.00075 * la.h * 2.8 * 1e4)
+
+
+def test_vao_da_minima_sem_o_balanco(retangular):
+    """Borda livre em x = 6; pilar com o centro em x = 4,5: ℓ = 4,3 m até a viga em x = 0; o balanço de 1,3 m não entra na média, que daria
+    2,8 m. A barra vai até a borda livre."""
+    base = retangular[2].passiva_rpus
+    c = _com_borda_livre(base, "x1")
+    p = pr.Pilar("P1", (4.5, 2.5), (4.3, 2.3, 4.7, 2.7), False)
+    la = pr.armar(base.lida, c, [_faixa("R1", 0.0, 5.0, {}), _faixa("RY", 0, 6, {}, 5.0, "y")], [p], base.par, base.op, retangular[2].painel)
+    camada = _camada(la, dm.NEGATIVA_PILAR)
+    assert camada.as_min * _faixa_do_pilar(la) == pytest.approx(0.00075 * la.h * 4.3 * 1e4)
+    barra = next(q for q in la.posicoes if q.papel == dm.NEGATIVA_PILAR and q.direcao == "x")
+    assert barra.faixas[0].eixo[1][0] >= 6.0 - 0.05 and barra.retornos[1] > 0
+
+
+def test_minima_sobre_a_viga_por_baixo_da_laje(retangular):
+    """Viga de 20 cm em x = 3, de borda a borda: a mínima da estação, 2,0 cm²/m, sem cálculo. ø 8 c/17,5 dá 2,87 cm²/m. A barra passa
+    max(2,9/6; ℓb) de cada face. Sem a viga, nada."""
+    base = retangular[2].passiva_rpus
+    r = _faixa("R1", 0.0, 5.0, {})
+    r.minima_sup, r.rho_sup = np.full(len(r.u), 2.0), np.full(len(r.u), 0.01)
+    regs = [r, _faixa("RY", 0, 6, {}, 5.0, "y")]
+
+    def feita(vigas):
+        return pr.armar(base.lida, base.c, regs, [], base.par, base.op, retangular[2].painel, vigas=vigas)
+    assert not [c for c in feita(()).camadas if c.papel == pr.PAPEL_APOIO]
+    la = feita([_viga([(3.0, 0.0), (3.0, 5.0)])])
+    c = _camada(la, pr.PAPEL_APOIO)
+    assert (c.as_calc, c.as_min) == (0.0, pytest.approx(2.0))
+    p = next(q for q in la.posicoes if q.papel == pr.PAPEL_APOIO and q.direcao == "x")
+    assert _area(p.bitola) / p.espacamento >= 2.0
+    alem = max(2.9 / 6, pr.lb_reta(la.par.fck, p.bitola))
+    (x0, _y0), (x1, _y1) = p.faixas[0].eixo
+    assert x0 <= 2.9 - alem + 1e-6 and x1 >= 3.1 + alem - 1e-6
+
+
+def test_u_da_borda_livre_nao_repete_a_barra_que_ja_o_faz(retangular):
+    """Balanço de 1 m entre a viga em x = 5 e a borda livre em x = 6: a barra de cima, c/ ≤ 17,5, dobra na borda, e o U ø 8 c/20 não entra.
+    Sem a viga ele entra na borda toda."""
+    from estructo.lajes import armacao as am
+    base = retangular[2].passiva_rpus
+    c = _com_borda_livre(base, "x1")
+    r = _faixa("R1", 0.0, 5.0, {})
+    r.minima_sup, r.rho_sup = np.full(len(r.u), 2.0), np.full(len(r.u), 0.01)
+    regs = [r, _faixa("RY", 0, 6, {}, 5.0, "y")]
+
+    def us(vigas):
+        la = pr.armar(base.lida, c, regs, [], base.par, base.op, retangular[2].painel, vigas=vigas)
+        return la, sum(f.quantidade for p in la.posicoes if p.papel == am.PAPEL_U_BORDA_LIVRE for f in p.faixas)
+    _la, sem = us(())
+    la, com = us([_viga([(5.0, 0.0), (5.0, 5.0)])])
+    assert sem >= 20 and com <= 2
+    barra = next(p for p in la.posicoes if p.papel == pr.PAPEL_APOIO and p.direcao == "x")
+    assert barra.retornos[1] > 0 and barra.faixas[0].eixo[1][0] >= 6.0 - 0.05
+
+
+def test_barra_sozinha_entra_na_faixa_vizinha(retangular):
+    """Doze barras de 1,0 a 3,0 m, c/15, e uma a mais, 20 cm mais curta: a 13.ª sai igual às outras. Se a faixa tem 3 barras e a que sobra
+    passa 1 m além delas, ou faz o U que elas não fazem, cada uma fica como está."""
+    la, pernas = retangular[2].passiva_rpus, ((0, 0), (0, 0))
+    faixa = [(1.0 + 0.15 * i, 1.0, 3.0, *pernas) for i in range(12)]
+    (g,) = la._sem_isoladas("x", [list(faixa), [(2.80, 1.0, 2.8, *pernas)]], lambda _t: (1.0, 3.0), 0.15)
+    assert len(g) == 13 and all(q[1:3] == (1.0, 3.0) for q in g) and g[-1][0] == pytest.approx(2.80)
+    for outra, fim in (((1.45, 1.0, 4.0, *pernas), 4.0), ((1.45, 1.0, 3.0, (0, 17), (0, 52)), 3.0)):
+        soltas = la._sem_isoladas("x", [faixa[:3], [outra]], lambda _t, fim=fim: (1.0, fim), 0.15)
+        assert [len(q) for q in soltas] == [3, 1]
+
+
+def test_faixa_coberta_por_outra_sai(retangular):
+    """ø 8 c/17,5 (2,87 cm²/m) inteiro dentro de ø 10 c/12 (6,54 cm²/m), nas mesmas pontas ou além: sai. Com a ponta 50 cm além da outra, fica."""
+    import copy
+
+    from estructo.lajes import armacao as am
+
+    def pos(papel, phi, s, n, a, b):
+        t1 = 1.0 + (n - 1) * s
+        f = am.Faixa([(a, 1.0), (b, 1.0)], (a + 0.2, 1.0), (a + 0.2, t1), n, "", "x", "", parcial=True)
+        return am.PosicaoLaje(0, papel, dm.SUPERIOR, "x", phi, s, [0, am._cm(b - a), 0], [f])
+    for fim, ficam in ((3.0, 1), (3.5, 2)):
+        la = copy.copy(retangular[2].passiva_rpus)
+        la.posicoes = [pos(dm.NEGATIVA_PILAR, 10.0, 0.12, 12, 1.0, 3.0), pos(pr.PAPEL_BORDA, 8.0, 0.175, 7, 1.0, fim)]
+        la.minimas = {id(la.posicoes[1].faixas[0])}
+        la.dispensar_repetidas()
+        assert len(la.posicoes) == ficam
+    la.posicoes[1:], la.minimas = [pos(pr.PAPEL_BORDA, 8.0, 0.175, 7, 1.0, 3.0)], set()          # com aço de cálculo, fica
+    la.dispensar_repetidas()
+    assert len(la.posicoes) == 2
+    # uma faixa só de mínima cobre duas com cálculo: leva o de uma, e a outra fica
+    la.posicoes = [pos(dm.NEGATIVA_PILAR, 10.0, 0.12, 12, 1.0, 3.0), *(pos(pr.PAPEL_BORDA, 8.0, 0.175, 7, 1.0, v) for v in (3.0, 2.9))]
+    la.minimas = {id(la.posicoes[0].faixas[0])}
+    la.dispensar_repetidas()
+    assert len(la.posicoes) == 2 and not la.minimas
+
+
+def _de_cima_em(la, u, t0=-9.0, t1=9.0, d="x"):
+    """cm² das barras de cima na direção `d` que passam em `u`, com a linha entre `t0` e `t1`."""
+    k, soma = 0 if d == "x" else 1, 0.0
+    for p in la.posicoes:
+        for f in p.faixas if p.face == dm.SUPERIOR and p.direcao == d and p.espacamento else ():
+            a, b = sorted(q[k] for q in f.eixo)
+            linhas = f.barras or [(t, a, b) for t in np.linspace(f.inicio[1 - k], f.fim[1 - k], f.quantidade)]
+            soma += _area(p.bitola, sum(1 for t, i, j in linhas if t0 <= t <= t1 and i <= u <= j))
+    return soma
+
+
+def test_dois_pilares_juntos_na_linha_da_barra_somam_o_total(retangular):
+    """16 cm² de x = 2,5 a 3,5, com dois pilares a 0,8 m um do outro na direção da barra: 8 cm² de cada um, e os dois juntos dão os 16."""
+    par = [pr.Pilar(n, (x, 2.5), (x - 0.15, 2.35, x + 0.15, 2.65), False) for n, x in (("P1", 2.6), ("P2", 3.4))]
+    la = _armada(retangular[2], [_faixa("R1", 0.0, 5.0, {2.5: 16.0, 2.75: 16.0, 3.0: 16.0, 3.25: 16.0, 3.5: 16.0})], par)
+    assert _de_cima_em(la, 3.0) >= 16.0
+
+
+def test_barra_do_pilar_nao_dispensa_o_calculo_da_faixa_vizinha(retangular):
+    """Pilar de ponta de viga em (0; 2,5), na RPU A, sem cálculo. A RPU B, de y = 2,7 a 5, tem 3 cm²/m (6,9 cm²) de x = 0 a 1,75. Em
+    x = 1,5, no meio metro de B junto do pilar, continuam 3 × 0,5 = 1,5 cm² (menos uma barra na conta do espaçamento)."""
+    p = pr.Pilar("P1", (0.0, 2.5), (-0.2, 2.3, 0.2, 2.7), True, (), 1)
+    sup = {round(0.25 * i, 2): 6.9 for i in range(8)}
+    la = _armada(retangular[2], [_faixa("A", 0.0, 2.7, {}), _faixa("B", 2.7, 5.0, sup)], [p])
+    assert _de_cima_em(la, 1.5, 2.7, 3.2) >= 1.5 - 0.51
+
+
+def test_balanco_com_calculo_sobre_a_viga_chega_a_borda(retangular):
+    """Viga em x = 4 e borda livre em x = 6: com 12 cm² sobre a viga o balanço não pode ter menos barra de cima que sem cálculo."""
+    base = retangular[2].passiva_rpus
+    c = _com_borda_livre(base, "x1")
+    for sup in ({}, {4.0: 12.0}):
+        r = _faixa("R1", 0.0, 5.0, sup)
+        r.minima_sup, r.rho_sup = np.full(len(r.u), 2.0), np.full(len(r.u), 0.01)
+        la = pr.armar(base.lida, c, [r, _faixa("RY", 0, 6, {}, 5.0, "y")], [], base.par, base.op, retangular[2].painel,
+                      vigas=[_viga([(4.0, 0.0), (4.0, 5.0)])])
+        assert _de_cima_em(la, 5.0) >= 2.0 * 5.0 - 1.0
+
+
+def test_o_proximo_pilar_esta_na_mesma_linha_de_laje(em_l):
+    """Laje em L sem x de 4 a 6 e y de 3 a 5. De P1 (1,5; 4), o P2 em (5,5; 4), fora da laje, não é o apoio seguinte: o vão acaba no contorno."""
+    la = em_l[2].passiva_rpus
+    p1, p2 = (pr.Pilar(n, (x, 4.0), (x - 0.2, 3.8, x + 0.2, 4.2), False) for n, x in (("P1", 1.5), ("P2", 5.5)))
+    feita = pr.armar(la.lida, la.c, [_faixa("R1", 0.0, 5.0, {}), _faixa("RY", 0, 6, {}, 5.0, "y")], [p1, p2], la.par, la.op, em_l[2].painel)
+    linha = max(feita.linhas("x", 4.0), key=lambda q: q.b.u - q.a.u)
+    assert feita._vaos("x", p1, linha)[1][0] == pytest.approx(linha.b.u - 1.7) and linha.b.u < 4.3
+
+
+def test_minima_sobre_a_viga_entre_rpus_que_nao_se_tocam(retangular):
+    """Duas RPUs que acabam a 1 cm do eixo da viga em x = 3: a mínima de 4,5 cm²/m vale do mesmo jeito."""
+    from shapely.geometry import box
+    base, regs = retangular[2].passiva_rpus, []
+    for nome, a, b in (("R1", 0.0, 2.99), ("R2", 3.01, 6.0)):
+        r = _faixa(nome, 0.0, 5.0, {})
+        r.poligonos, r.minima_sup, r.rho_sup = [box(a, 0.0, b, 5.0)], np.full(len(r.u), 4.5), np.full(len(r.u), 0.03)
+        regs.append(r)
+    la = pr.armar(base.lida, base.c, [*regs, _faixa("RY", 0, 6, {}, 5.0, "y")], [], base.par, base.op, retangular[2].painel,
+                  vigas=[_viga([(3.0, 0.0), (3.0, 5.0)])])
+    assert _camada(la, pr.PAPEL_APOIO).as_min == pytest.approx(4.5)

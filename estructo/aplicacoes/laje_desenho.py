@@ -4148,6 +4148,27 @@ def _tirar_chamadas_sobre_textos(objetos, mm) -> None:
         _chamadas_com_linha_de_chamada([f], {}, segs_fixos + [s_ for g in outros for s_ in g[0]],
                                        caixas_fixas + [q for g in outros for q in g[1]], partes, inflar, mm)
         geo[id(f)] = geometria(f)
+    _reassentar_chamadas_externas(objetos, geo, geometria, sobre_texto, partes, inflar, segs_fixos, caixas_fixas, mm)
+
+
+def _reassentar_chamadas_externas(objetos, geo, geometria, sobre_texto, partes, inflar, segs_fixos, caixas_fixas, mm) -> None:
+    """D-3103: a chamada que já tem linha de chamada e ficou em cima de outro texto (duas faixas vizinhas do contorno) procura outro lugar
+    com os textos dos outros como estão agora; sem lugar livre, fica onde estava."""
+    from estructo.desenho import ferro_desenho as fd
+    campos = ("chamada_externa", "angulo_chamada_externa", "alinhamento_chamada_externa")
+    for f in [o.ferro for o in objetos if o.ferro is not None and id(o.ferro) in geo]:
+        if f.chamada_externa is None or fd.e_estribo(f) or getattr(f, "faixa_obliqua", False) or not sobre_texto(f):
+            continue
+        antes = [getattr(f, c) for c in campos]
+        outros = [g for i, g in geo.items() if i != id(f)]
+        f.chamada_externa = None
+        _chamadas_com_linha_de_chamada([f], {}, segs_fixos + [s_ for g in outros for s_ in g[0]],
+                                       caixas_fixas + [q for g in outros for q in g[1]], partes, inflar, mm)
+        geo[id(f)] = geometria(f)
+        if f.chamada_externa is None or sobre_texto(f):
+            for c, v in zip(campos, antes):
+                setattr(f, c, v)
+            geo[id(f)] = geometria(f)
 
 
 def _laje_3d(lp, edificio=None) -> dict:
@@ -4647,7 +4668,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         # L.7c4b (D-1141): as faces do furo fora da dispensa também são bordas livres (o U só na relação e aqui)
         do_furo = any(getattr(fx, "face_do_furo", False) for lp in processadas if lp.armacao is not None
                       for p_ in lp.armacao.posicoes for fx in p_.faixas)
-        detalhes_da_borda_livre(objetos, croquis_borda, escala, abaixo, min(xs),
+        # na protendida, as chamadas das barras do balanço passam da borda de baixo
+        desce = AFASTA_DETALHE_MM * mm if any(getattr(lp, "passiva_rpus", None) is not None for lp in processadas) else 0.0
+        detalhes_da_borda_livre(objetos, croquis_borda, escala, abaixo - desce, min(xs),
                                 TITULO_BORDA_LIVRE_FURO if do_furo else TITULO_BORDA_LIVRE)
     _centrar_chamadas_longas([o.ferro for o in objetos if o.ferro is not None
                               and not getattr(o.ferro, "faixa_obliqua", False)], mm)

@@ -202,7 +202,7 @@ def _partes(c: ps.ChapaMetalica, linha, folga: float) -> list[ps.ChapaMetalica]:
         p.contorno = _anel(g)
         p.furos = [f for f in c.furos if g.contains(ps._disco(f))]  # noqa: SLF001
         p.oblongos = [f for f in c.oblongos if g.contains(Polygon(cd.oblongo(*f)))]
-        p.bordas = _bordas_no(c.contorno, p.contorno, c.bordas)
+        p.bordas, p.biseis = (_bordas_no(c.contorno, p.contorno, x) for x in (c.bordas, c.biseis))
         p.dobras = []
         for faixa, dobra in zip(aberta.faixas, c.dobras):
             pedaco = g.intersection(LineString(faixa.corda))
@@ -356,8 +356,10 @@ def _colado(contorno, vertices) -> list[tuple[float, float]]:
 
 
 def _somar(a, dela, contorno) -> ps.ChapaMetalica:
+    if dela.biseis:
+        raise cm.ComandoRecusado("a chapa com a borda em bisel não se junta a outra")
     c = copy.deepcopy(a)
-    c.contorno = contorno
+    c.contorno, c.biseis = contorno, _bordas_no(a.contorno, contorno, a.biseis)
     c.furos, c.oblongos = [*a.furos, *dela.furos], [*a.oblongos, *dela.oblongos]
     c.dobras = [*a.dobras, *dela.dobras]
     c.bordas = list({k: (k, *r) for k, *r in (*_bordas_no(dela.contorno, contorno, dela.bordas), *_bordas_no(a.contorno, contorno, a.bordas))}.values())
@@ -595,7 +597,7 @@ def ampliar(edificio, ids, distancia: float, puladas: list | None = None) -> cm.
         if g.geom_type != "Polygon" or g.area < 1e-6:
             raise cm.ComandoRecusado(f"{c.nome} não tem largura para encolher tanto")
         antigo, c.contorno = c.contorno, _anel(g)
-        c.bordas = _bordas_no(antigo, c.contorno, c.bordas, distancia)
+        c.bordas, c.biseis = (_bordas_no(antigo, c.contorno, x, distancia) for x in (c.bordas, c.biseis))
     if not distancia:
         raise cm.ComandoRecusado("diga quanto o contorno anda")
     return _em_cada(edificio, ids, fazer, "Ampliar" if distancia > 0 else "Encolher", puladas)
@@ -666,7 +668,7 @@ def chanfrar_cantos(edificio, ids, tipo: str, medida: float, outra: float | None
             raise cm.ComandoRecusado(f"{c.nome} não tem canto saliente")
         novo = [q for k, q in enumerate(novo) if math.dist(q, novo[k - 1]) > 1e-7]
         c.contorno = [tuple(map(float, q)) for q in novo]
-        c.bordas = _bordas_no(antigo, c.contorno, c.bordas)
+        c.bordas, c.biseis = (_bordas_no(antigo, c.contorno, x) for x in (c.bordas, c.biseis))
     return _em_cada(edificio, ids, fazer, "Chanfrar canto de", puladas)
 
 

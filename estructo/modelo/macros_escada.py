@@ -491,7 +491,7 @@ def _degraus(s: Escada, v: dict, f) -> None:
             juntas.append(nome + sufixo)
         em_pe("F", x0 + tf / 1000, x0 + tf / 1000, na_frente, cima - baixo)
         em_pe("T", *tras, canto, cima - baixo)
-        if parafusado and (canto or na_frente):                          # a traseira, ou a da frente, não chega às laterais: outra fecha o degrau ali
+        if parafusado and canto or na_frente and (parafusado or grade):                          # a traseira, ou a da frente, não chega às laterais: outra fecha o degrau ali
             em_pe("R", *(fundos if canto else (inicio + tf / 1000,) * 2), 0.0, g.z - t / 1000 - baixo)
         if parafusado and not g.patamar:
             for sufixo, lado, fundo in (("E", 1, fundos[1]), ("D", -1, fundos[0])):
@@ -582,7 +582,8 @@ def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, 
         if v["prender"] != cj.PARAFUSADO:
             aqui, fim = chaves[s.trecho(g.x + (g.comprimento - s.bocel) / 2)], g.x + g.comprimento
             pecas = soldadas.setdefault(aqui, [])
-            pecas += [f"DG{g.k}", *([] if s.inicio(g) > g.x - s.bocel + 1e-6 else [f"DG{g.k}F"])]
+            recuada = s.inicio(g) > g.x - s.bocel + 1e-6                 # a frente do que sai de uma viga não chega à longarina
+            pecas += [f"DG{g.k}", *([f"DG{g.k}R"] if recuada and v["degrau"] == cj.DE_GRADE else [] if recuada else [f"DG{g.k}F"])]
             if g is not s.degraus[-1]:
                 pecas.append(f"DG{g.k}T")
             # no último, a traseira cai na chegada ou passa da ponta da longarina

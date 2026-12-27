@@ -189,6 +189,11 @@ def pe_do_pilarete(v: dict) -> tuple[float, float]:
     return lado, lado / 2 - DA_BORDA
 
 
+def recuo_do_pilarete(viga, poste) -> float:
+    """Da borda do patamar ao eixo do pilarete, na unidade dos perfis: as duas paredes de fora do tubo ficam embaixo das almas das duas vigas do canto."""
+    return viga.b - viga.tw / 2 + (poste.h - poste.tw) / 2
+
+
 def _patamar(g: ComGiro, v: dict, saida: _Barras) -> None:
     s, f, viga, trav, poste = g.primeiro, saida.feito, perfil(v["viga"]), perfil(v["travessa"]), perfil(v["pilarete"])
     if trav.forma == "L":
@@ -237,13 +242,14 @@ def _patamar(g: ComGiro, v: dict, saida: _Barras) -> None:
     t, graute, tampa = v["t_pe"] / 1000, v["graute"] / 1000, v["t_topo"] / 1000
     recuo, meio = FILETE / 1000, poste.h / 2000
     lado_da_tampa = 2 * (meio + recuo)
-    if g.comprimento < 2 * (lado_da_tampa + recuo) + 0.05 or z - h / 2 - tampa - t - graute < 0.10:
+    ate = recuo_do_pilarete(viga, poste) / 1000
+    if min(g.comprimento, g.yb - g.ya) < 2 * ate + lado_da_tampa + 0.05 or ate < meio + recuo or z - h / 2 - tampa - t - graute < 0.10:
         raise ConjuntoInvalido("não cabe pilarete embaixo do patamar: suba o patamar ou troque o pilarete")
     chumbado, (placa, a) = v["pe"] == cj.CHUMBADO, pe_do_pilarete(v)
     quatro = [(i, j) for i in (-1, 1) for j in (-1, 1)]
     for k, (na_frente, y, para) in enumerate(((True, g.ya, 1), (True, g.yb, -1), (False, g.ya, 1), (False, g.yb, -1)), 1):
-        x = g.frente + (2 * recuo + meio if na_frente else g.comprimento - 2 * recuo - meio)
-        y, chave, embaixo = y + para * (2 * recuo + meio), f"P{k}", z - h / 2 - tampa
+        x = g.frente + (ate if na_frente else g.comprimento - ate)
+        y, chave, embaixo = y + para * ate, f"P{k}", z - h / 2 - tampa
         saida.por(chave, s.ponto(x, y, 0.0), s.ponto(x, y, z), v["pilarete"], bm.PILAR, (False, False), s.d)
         f.cortar(chave, s.ponto(x, y, embaixo), s.ponto(x, y, z + 0.05), Z)
         lt = 1000 * lado_da_tampa

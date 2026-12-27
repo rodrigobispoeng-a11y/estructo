@@ -228,6 +228,12 @@ def _pecas_das_longarinas(c, s, portico) -> list[list[int]] | None:
     return lados if all(len(ks) >= len(s.trechos) for ks in lados) else None
 
 
+def _nas_mesmas(valores: list[np.ndarray]) -> list[np.ndarray]:
+    """Um valor por combinação de cada peça, com o mesmo número em todas: a que não leva a força no corrimão repete as dela, na ordem de `_nomes_da`."""
+    n = max(len(x) for x in valores)
+    return [np.tile(x, n // len(x)) if n % len(x) == 0 else np.full(n, x.max()) for x in valores]
+
+
 def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tuple | None:
     """(piso, vão, aço, verificações) do degrau comum como contenção lateral das duas longarinas (4.12; D-3721)."""
     v = cj.conferir(cj.ESCADA, c.parametros)
@@ -248,7 +254,7 @@ def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tup
         return falta("as longarinas têm perfis diferentes")
     # --- as longarinas
     comprimento, passo = sum(math.dist(p, q) for p, q in zip(s.nos, s.nos[1:])), math.hypot(s.p, s.e)
-    momentos = [np.max([np.abs(portico._esforcos(k)[..., 4]).max(axis=1) for k in ks], axis=0) for ks in lados]           # noqa: SLF001
+    momentos = _nas_mesmas([np.max(_nas_mesmas([np.abs(portico._esforcos(k)[..., 4]).max(axis=1) for k in ks]), axis=0) for ks in lados])           # noqa: SLF001
     n = max(0.0, *(float(-portico._esforcos(k)[..., 0].min()) for ks in lados for k in ks))  # noqa: SLF001
     todas = [k for ks in lados for k in ks]
     try:

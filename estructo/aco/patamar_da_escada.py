@@ -77,12 +77,23 @@ def em_volta(titulo: str, n: float, mx: float, my: float, v: float, h: float, pe
                      Passo("comprimento", 4 * h, "mm"))
 
 
-def da_tampa(titulo: str, n: float, m: float, v: float, comprimento: float, perna: float, fw: float) -> Conferencia:
-    """Os dois filetes que prendem a tampa numa das vigas do canto, ao longo dela; os de través ficam de fora, a favor da segurança. `m`: o momento que flete a viga;
-    o outro vai para a viga perpendicular."""
-    q = 1000 * abs(n) / (2 * comprimento) + 1e6 * abs(m) / (comprimento ** 2 / 3)
-    return le.cordao(titulo, math.hypot(q, 1000 * v / (2 * comprimento)), perna, fw, Passo("N", n, "kN"), Passo("M", abs(m), "kN·m"), Passo("V", v, "kN"),
-                     Passo("comprimento", 2 * comprimento, "mm"))
+def da_tampa(n: float, md: float, mw: float, v: float, de: float, ate: float, b: float, perna: float, fw: float) -> Conferencia:
+    """O filete em volta da tampa quadrada embaixo do canto do quadro, como um grupo elástico: a tampa vai de `de` a `ate` das duas bordas de fora e pega nas mesas de
+    largura `b` das duas vigas (mm). `n` entra no eixo do pilarete, no meio dela; `md` e `mw`: os momentos em torno das duas vigas, no pior sentido."""
+    linhas = [((de, de), (de, ate)), ((de, de), (ate, de)), ((ate, de), (ate, b)), ((de, ate), (b, ate)), ((b, b), (b, ate)), ((b, b), (ate, b))]
+    p, q = (np.array([x[k] for x in linhas], float) for k in (0, 1))
+    comp, meio = np.linalg.norm(q - p, axis=1), (p + q) / 2
+    g = comp @ meio / comp.sum()
+    r, s = meio - g, q - p
+    ixx, iyy = (float(comp @ (r[:, k] ** 2 + s[:, k] ** 2 / 12)) for k in (0, 1))                  # Σ∫x² e Σ∫y²
+    ixy = float(comp @ (r[:, 0] * r[:, 1] + s[:, 0] * s[:, 1] / 12))
+    pontos, e, pior = np.vstack([p, q]) - g, (de + ate) / 2 - g, 0.0
+    for i in (-1, 1):
+        for j in (-1, 1):
+            m = np.array([1000 * n * e[0] + i * 1e6 * mw, 1000 * n * e[1] + j * 1e6 * md])
+            pior = max(pior, float(np.abs(1000 * n / comp.sum() + pontos @ np.linalg.solve([[ixx, ixy], [ixy, iyy]], m)).max()))
+    return le.cordao("Solda da tampa nas vigas", math.hypot(pior, 1000 * v / comp.sum()), perna, fw, Passo("N", n, "kN"), Passo("M", abs(md), "kN·m"),
+                     Passo("M da outra viga", abs(mw), "kN·m"), Passo("V", v, "kN"), Passo("comprimento", float(comp.sum()), "mm"))
 
 
 def da_travessa(f, m, s, perna: float, fw: float) -> Conferencia:
@@ -105,12 +116,13 @@ def alma_da_viga(n: float, m: float, s, viga, aco: Aco) -> Conferencia:
         Passo("M", abs(m), "kN·m"), Passo("tw", t, "mm"), Passo("fy", aco.fy, "MPa")))
 
 
-def no_canto(n: float, m: float, tubo, viga, da_viga: Aco, do_tubo: Aco, tampa: float, perna: float, fw: float) -> list[Conferencia]:
-    """O pilarete embaixo da alma de uma das vigas do canto: `n` (kN, para cima na viga) e o binário de `m` (kN·m, o que flete a viga) chegam pelas duas paredes do tubo
-    que cruzam a alma. `tampa`: mm."""
+def no_canto(n: float, m: float, tubo, viga, ponta: float, da_viga: Aco, do_tubo: Aco, tampa: float, perna: float, fw: float) -> list[Conferencia]:
+    """O pilarete embaixo da alma de uma das vigas do canto: `n` (kN, para cima na viga) e o binário de `m` (kN·m, o que flete a viga) chegam por duas paredes
+    do tubo. A de fora fica embaixo da alma da outra viga, no comprimento todo; a de dentro cruza a alma desta, a `ponta` m da extremidade dela, e é a que se confere.
+    `tampa`: mm."""
     h, tw = 1000 * tubo.h, 1000 * tubo.tw
     par = 1000 * abs(m) / (h - tw)
-    aperta, puxa, ponta = max(0.0, n / 2 + par), max(0.0, par - n / 2), (2 * eg.FILETE + tw / 2) / 1000
+    aperta, puxa = max(0.0, n / 2 + par), max(0.0, par - n / 2)
     saida, ln = [], (tw + 2 * tampa) / 1000
     if aperta > 0.0:
         pior = min((x(viga, da_viga, ln, ponta) for x in (fl.escoamento_da_alma, fl.enrugamento_da_alma)), key=lambda x: x.rd)
@@ -192,31 +204,31 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
     # --- os pilaretes
     lado, a = eg.pe_do_pilarete(v)
     pav = min(edificio.pavimentos, key=lambda q: abs(q.cota - float(g.primeiro.O[2])))
-    for (do_lado, ponta), chave in eg.CANTOS.items():
+    for (do_lado, _ponta), chave in eg.CANTOS.items():
         k = int(chave[1])
         barra, viga, lateral = (barras.get(c.barras.get(x)) for x in (chave, "V1" if k < 3 else "V2", do_lado))
-        do_canto = portico.na_ponta(lateral.id, bool(ponta)) if lateral is not None else None
         no_pe, no_topo = (portico.na_ponta(barra.id, fim) if barra is not None else None for fim in (False, True))
-        if no_pe is None or no_topo is None or viga is None or do_canto is None:
+        if no_pe is None or no_topo is None or viga is None or lateral is None:
             falta("ligação dos pilaretes do patamar; um deles não está no modelo ou no pórtico")
             continue
         s, casos = secao(barra.perfil), []
         # --- o alto: a tampa e a viga sobre ela
         na_tampa, na_viga, na_lateral = (_solda(edificio, pecas, c.criadas.get(f"{x}{k}")) for x in ("ST", "SA", "SL"))
-        tampa, chapa = 1000 * s.h + 2 * eg.FILETE, pecas.get(c.criadas.get(f"TP{k}"))
+        chapa = pecas.get(c.criadas.get(f"TP{k}"))
         if na_tampa is None or na_viga is None or na_lateral is None or chapa is None:
             falta("tampa dos pilaretes; a chapa ou uma solda não está no modelo: aplique a macro de novo")
         else:
-            do_tubo = aco_do_perfil(barra.perfil)
+            do_tubo, sv = aco_do_perfil(barra.perfil), secao(viga.perfil)
+            ate, daqui = eg.recuo_do_pilarete(sv, s), (s.h - s.tw) / 2            # m, da borda ao eixo e dele à parede de dentro
             for nome, f in _piores_combinacoes(*no_topo):
                 n, corte = float(f[2]), math.hypot(f[0], f[1])                    # para cima, da barra sobre as vigas
                 casos += _conferidas([em_volta("Solda do pilarete na tampa", n, float(f[3:] @ d), float(f[3:] @ w), corte, 1000 * s.h, *na_tampa)], nome)
-                # cada viga do canto leva o momento que a flete (D-4341), e a conta dela, a compressão inteira
-                for dela, m, solda in ((viga, float(f[3:] @ d), na_viga), (lateral, float(f[3:] @ w), na_lateral)):
-                    casos += _conferidas([da_tampa("Solda da tampa na viga", n, m, corte, tampa, *solda),
-                                          *no_canto(n, m, s, secao(dela.perfil), aco_do_perfil(dela.perfil), do_tubo, chapa.espessura, *na_tampa)], nome)
-            for nome, f in _piores_combinacoes(*do_canto):                        # e a viga do lado passa à tampa o que ela traz
-                casos += _conferidas([da_tampa("Solda da tampa na viga", float(f[2]), float(f[3:] @ w), math.hypot(f[0], f[1]), tampa, *na_lateral)], nome)
+                md, mw = float(f[3:] @ d), float(f[3:] @ w)
+                # a de trás e a da frente passam inteiras pelo canto; as dos lados começam nas costas delas
+                for dela, m, ponta in ((viga, md, ate + daqui), (lateral, mw, ate + daqui - sv.b)):
+                    casos += _conferidas(no_canto(n, m, s, secao(dela.perfil), ponta, aco_do_perfil(dela.perfil), do_tubo, chapa.espessura, *na_tampa), nome)
+                casos += _conferidas([da_tampa(n, md, mw, corte, 1000 * (ate - s.h / 2) - eg.FILETE, 1000 * (ate + s.h / 2) + eg.FILETE, 1000 * sv.b,
+                                               min(na_viga[0], na_lateral[0]), na_viga[1])], nome)
         # --- o pé
         chapa, grupo, solda = pecas.get(c.criadas.get(f"PB{k}")), pecas.get(c.criadas.get(f"CB{k}")), _solda(edificio, pecas, c.criadas.get(f"SB{k}"))
         if v["pe"] == cj.SEM_CHAPA:

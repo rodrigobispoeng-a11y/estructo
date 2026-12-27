@@ -45,7 +45,7 @@ def do_degrau(v: dict, forca: float, resto: float, largura: float, piso: float, 
               aco: Aco, antes: float = 0.0) -> list[Conferencia]:
     """Uma ponta do degrau. `forca`: a concentrada de cálculo, junto da longarina e na borda da frente; `resto`: a reação das outras cargas, no meio.
     `furos`: distâncias da borda da frente aos dois parafusos, ou nada no degrau soldado; `borda`: do centro do furo à borda mais próxima da chapa
-    lateral; `web`: (espessura, fu) da alma da longarina; `antes`: da borda da frente ao começo do filete."""
+    lateral; `web`: (espessura, fu) da alma da longarina; `antes`: da borda da frente ao começo da ligação."""
     from estructo.aco.fabricacao import PARAFUSOS
     fw, saida = eletrodo("E70XX"), []
     outra = v["t_lateral"] if furos else web[0]
@@ -55,7 +55,7 @@ def do_degrau(v: dict, forca: float, resto: float, largura: float, piso: float, 
     else:                                                    # na grade a chapa da frente leva a força pela altura dela, com um filete só
         from estructo.modelo.macros_escada import _frente
         comp = _frente(v)
-        q = 1000 * (forca + resto / 2) / comp
+        q = 1000 * (forca * (1 + antes / largura) + resto / 2) / comp
     saida.append(cordao("Solda do degrau", q, perna, fw, Passo("V", forca + resto, "kN"), Passo("lw", comp, "mm")))
     if furos:
         d, furo, _porca = PARAFUSOS[v["diametro"]]

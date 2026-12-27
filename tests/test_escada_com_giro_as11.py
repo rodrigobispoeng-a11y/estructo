@@ -220,6 +220,39 @@ def test_a_forca_no_corrimao_do_patamar_desce_pelos_pilaretes():
     assert vistos[1].keys() == vistos[2].keys() and ("EL1-V2", "Torção com flexão") in vistos[1] and ("EL1-VE", "Torção com flexão") in vistos[1]
 
 
+def test_pilarete_embaixo_das_almas():
+    """As paredes de fora do tubo, a 47,6 mm do eixo dele, ficam no meio da alma das duas vigas do canto: U 10\" de 66 mm com alma de 6,1, a 66 − 3,05 = 62,95 mm da borda."""
+    _p, e = _mezanino()
+    c = _escada(e)
+    g, b = _resolvida(e, c), _pecas(e, c)
+    viga = secao('U 10" × 22,77')
+    for k, x, y in ((1, 0.0, g.ya), (2, 0.0, g.yb), (3, g.comprimento, g.ya), (4, g.comprimento, g.yb)):
+        onde = np.array(b[f"P{k}"].inicio) - g.primeiro.O
+        for daqui in (abs(onde @ g.primeiro.d - g.frente - x), abs(onde @ g.primeiro.w - y)):
+            assert daqui - (0.1 - 0.00475) / 2 == pytest.approx(viga.b - viga.tw / 2, abs=1e-4)
+
+
+def test_guarda_corpo_de_um_lado_com_chegada_de_vies():
+    """Só uma longarina do segundo lance leva a força no corrimão: as combinações das duas têm de casar na conta do travamento."""
+    p, e = _mezanino(graus=8.0)
+    c = _escada(e, forma=cj.EM_L)
+    _por(e, cj.GUARDA_CORPO, base=[c.barras[k] for k in ("1.LD1", "VD", "V2", "2.LD1")])
+    assert {"EL1 lance 1-travamento", "EL1 lance 2-travamento"} <= {x.nome for x in _verificar(p, e).perfis}
+
+
+def test_degrau_de_grade_soldado_que_sai_da_viga():
+    """A frente dele não chega às longarinas: uma chapa recuada leva a carga a elas, com 3,75·(1 + 50/200) = 4,69 kN num filete da altura dela."""
+    p, e = _mezanino()
+    c = _escada(e, degrau=cj.DE_GRADE, prender=cj.SOLDADO)
+    pecas = _pecas(e, c)
+    assert all(c.criadas["2.DG0R"] in pecas[f"2.SD{lado}1"].secundarias for lado in "ED") and not sem_contato(e)
+    avisos = _verificar(p, e).avisos
+    assert not any("frentes da grade" in a for a in avisos), avisos
+    v = {**cj.conferir(cj.ESCADA_LU, c.parametros), "t_lateral": 6.35}
+    from estructo.modelo.macros_escada import _frente
+    assert le.do_degrau(v, 3.75, 0.0, 200.0, 4.75, None, 0.0, (6.1, 400.0), aco("ASTM A36"), 50.0)[0].sd == pytest.approx(4687.5 / _frente(v), rel=1e-3)
+
+
 @pytest.mark.parametrize("chumbador", CHUMBADORES)
 def test_todos_os_chumbadores_do_painel(chumbador):
     """O de 3/8", sem dado de catálogo, sai como «não verificado», como no pé da escada."""
@@ -275,11 +308,20 @@ def test_tracao_no_chumbador_a_mao():
 
 def test_soldas_do_pilarete_a_mao():
     """Em volta do tubo de 100 mm: 10 kN em 400 mm = 25 N/mm; 0,6 + 0,4 kN·m sobre 4·100²/3 = 13333 mm² = 75; 6 kN em dois lados = 30. √(100² + 30²) = 104,4 N/mm.
-    Resiste, com E70XX e perna de 5 mm: 0,6·485·3,536/1,35 = 762 N/mm. Tampa de 124 mm com dois filetes: 10000/248 = 40,3; 0,2 kN·m/(124²/3) = 39,0;
-    6000/248 = 24,2. √(79,3² + 24,2²) = 82,9 N/mm."""
+    Resiste, com E70XX e perna de 5 mm: 0,6·485·3,536/1,35 = 762 N/mm."""
     volta = pt.em_volta("Solda", -10.0, 0.6, -0.4, 6.0, 100.0, 5.0, 485.0)
     assert volta.sd == pytest.approx(104.4, abs=0.1) and volta.rd == pytest.approx(762.1, abs=0.2)
-    assert pt.da_tampa("Solda", 10.0, 0.2, 6.0, 124.0, 5.0, 485.0).sd == pytest.approx(82.9, abs=0.1)
+
+
+def test_solda_da_tampa_no_canto_a_mao():
+    """Tampa de 40 a 160 mm embaixo de duas mesas de 60. Filetes de 120 em x = 40 e em y = 40, de 20 em x = 160 e em y = 160, e de 100 em x = 60 e em y = 60: 480 mm.
+    Centro em (120·40 + 120·100 + 20·160 + 20·50 + 100·60 + 100·110)/480 = 79,17 mm. Σ∫x² = 120·39,17² + 120·20,83² + 120³/12 + 20·80,83² + 20·29,17² + 20³/12 +
+    100·19,17² + 100·30,83² + 100³/12 = 744000 mm³; Σ∫xy = 2·120·(−39,17)·20,83 + 2·20·80,83·(−29,17) + 2·100·(−19,17)·30,83 = −408333 mm³.
+    M = 1,0 kN·m em torno das duas, em sentidos opostos: o plano inclinado é 10⁶/(744000 + 408333) = 0,8678 N/mm por mm de x − y, e o canto (160, 40) tem 120: 104,1 N/mm.
+    No mesmo sentido, 10⁶/(744000 − 408333) = 2,979 por mm de x + y, e o canto (40, 40) tem −78,33: 233,4 N/mm, o pior."""
+    assert pt.da_tampa(0.0, 1.0, 1.0, 0.0, 40.0, 160.0, 60.0, 5.0, 485.0).sd == pytest.approx(233.4, rel=2e-3)
+    # 48 kN a 20,83 mm do centro, nas duas direções: 100 + 2,979·(−78,33)·1,0 = −133,4 no canto; do outro lado, (160, 60): 100 + 2,979·61,67 = 283,7 N/mm
+    assert pt.da_tampa(48.0, 0.0, 0.0, 0.0, 40.0, 160.0, 60.0, 5.0, 485.0).sd == pytest.approx(283.7, rel=2e-3)
 
 
 def test_travessa_na_alma_da_viga_a_mao():
@@ -296,11 +338,11 @@ def test_pilarete_embaixo_da_alma_a_mao():
     """Tubo de 100 × 4,75: 0,5 kN·m entre as paredes, a 95,25 mm, são 5,25 kN; com 20 kN de compressão, 15,25 numa e 4,75 na outra, sem puxar. Alma de 6,1 e mesa de
     11,1 mm com a tampa de 9,5: 6,1 + 2·20,6 = 47,3 mm de parede, 47,3·4,75·250/1,1 = 51,06 kN, e 15250/47,3 = 322 N/mm no filete. Puxando 4 kN: 5,25 + 2 = 7,25 kN."""
     tubo, viga, a36 = SimpleNamespace(h=0.100, tw=0.00475), replace(secao('U 10" × 22,77'), tw=0.0061, tf=0.0111), aco("ASTM A36")
-    r = {x.titulo: x for x in pt.no_canto(20.0, 0.5, tubo, viga, a36, a36, 9.5, 5.0, 485.0)}
+    r = {x.titulo: x for x in pt.no_canto(20.0, 0.5, tubo, viga, 0.156, a36, a36, 9.5, 5.0, 485.0)}
     assert set(r) == {"Alma da viga sobre o pilarete", "Parede do pilarete embaixo da alma", "Solda do pilarete embaixo da alma"}
     assert r["Alma da viga sobre o pilarete"].sd == pytest.approx(15.25, abs=0.01) and r["Parede do pilarete embaixo da alma"].rd == pytest.approx(51.06, abs=0.05)
     assert r["Solda do pilarete embaixo da alma"].sd == pytest.approx(322.4, abs=0.5)
-    assert {x.titulo: x.sd for x in pt.no_canto(-4.0, 0.5, tubo, viga, a36, a36, 9.5, 5.0, 485.0)}["Viga puxada pelo pilarete"] == pytest.approx(7.25, abs=0.01)
+    assert {x.titulo: x.sd for x in pt.no_canto(-4.0, 0.5, tubo, viga, 0.156, a36, a36, 9.5, 5.0, 485.0)}["Viga puxada pelo pilarete"] == pytest.approx(7.25, abs=0.01)
 
 
 def test_degrau_que_sai_da_viga_a_mao():

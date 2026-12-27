@@ -66,6 +66,21 @@ def cheio_da_grade(grade: str) -> float:
     return t / passo + (1.0 - t / passo) * LIGACAO_DA_GRADE ** 2 / ligacao / h
 
 
+# AS.11c: a madeira folhosa pela classe, NBR 7190-1:2022: a densidade aparente a 12 % de umidade, kg/m³
+MADEIRAS = {"D20": 500.0, "D30": 625.0, "D40": 750.0, "D50": 850.0, "D60": 1000.0}
+_MADEIRA = "Madeira "
+
+
+def nome_da_madeira(classe: str) -> str:
+    """O que a prancha tem no lugar do aço."""
+    return _MADEIRA + classe
+
+
+def classe_da_madeira(material: str) -> str:
+    classe = material.removeprefix(_MADEIRA)
+    return classe if classe != material and classe in MADEIRAS else ""
+
+
 def nome_da_barra_chata(altura: float, t: float) -> str:
     from estructo.unidades import formatar_numero as fn
     return " × ".join(fn(x, 0 if abs(x - round(x)) < 0.005 else 2) for x in (altura, t))
@@ -174,10 +189,15 @@ class ChapaMetalica:
 
     @property
     def cheio(self) -> float:
-        """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso."""
+        """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso. Na madeira, o peso dela sobre o do aço."""
         if self.xadrez:
             return XADREZ[self.espessura] / (self.espessura / 1000.0 * DENSIDADE)
-        return cheio_da_grade(self.grade) if self.grade else 1.0
+        return cheio_da_grade(self.grade) if self.grade else MADEIRAS[self.madeira] / DENSIDADE if self.madeira else 1.0
+
+    @property
+    def madeira(self) -> str:
+        """AS.11c: a classe da prancha de madeira, que o material diz; vazio no aço."""
+        return classe_da_madeira(self.aco)
 
     @property
     def medidas(self) -> tuple[float, float]:
@@ -197,6 +217,8 @@ class ChapaMetalica:
             return f"Grade {self.grade}, {formatar_numero(1000 * a, 0)} × {formatar_numero(1000 * b, 0)}"
         if self.barra:
             return texto_da_barra_chata(self.barra, 1e6 * self.area, self.espessura)
+        if self.madeira:
+            return f"{self.aco}, " + " × ".join(formatar_numero(x, 0) for x in (1000 * a, 1000 * b, self.espessura))
         return ("Xadrez " if self.xadrez else "") + " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
 

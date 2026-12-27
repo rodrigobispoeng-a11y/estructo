@@ -109,7 +109,8 @@ class _Envio:
         self.e, self.catalogo, self.criterios = edificio, catalogo, criterios
         self.pecas: list[dict] = []
         self.fora: dict[str, int] = {}
-        self.curvas: dict[str, str] = {}                                 # id → nome das barras curvas (D-3506)
+        self.quase_retas: list[str] = []                                 # curvas que o Tekla desenha retas (D-3732)
+        self.curvas_inteiras: list[str] = []                             # curvas que foram sem os cortes das ligações (D-3732)
         self.compostos: dict[str, str] = {}                              # id → nome das peças de perfil composto, que o Tekla não tem
         self.inteiras: dict[str, int] = {}                               # foram sem o recorte do encontro
         self.avisos: list[str] = []
@@ -404,14 +405,23 @@ class _Envio:
         from estructo.modelo import barras_metalicas as bm
         from estructo.modelo.ligacoes_modelo import dos_perfis
         from estructo.modelo.perfis_metalicos import catalogo
+        from estructo.tekla import curvas
         ligadas, cat = dos_perfis(self.e), catalogo()
         for b in self.e.barras_metalicas:
             if self.composto(b, b.perfil):
                 continue
-            if b.flecha:                                 # AS.4c
-                self.curvas[b.id] = b.nome
-                continue
             pav, diagonal = bm.pavimento_da_barra(self.e, b), math.hypot(cat[b.perfil].b, cat[b.perfil].h) / 1000.0
+            if b.flecha:                                 # AS.4m: inteira, sem os cortes das ligações
+                a, z = bm.eixo_montado(b)
+                _x, largura, altura = bm.eixos_locais(a, z, b.angulo)
+                self.pecas.append({"id": f"{b.id}:{pav}:1", "tipo": f"Barra:{b.funcao}", "nome": b.nome, "classe": "Viga",
+                                   "pavimento": self.niveis.get((pav, 1), ""), **_aco(b.perfil, a, z, altura, largura, self.catalogo, self.criterios),
+                                   **({} if curvas.vai_reta(b) else curvas.para_o_tekla(b))})
+                if curvas.reta_no_tekla(b):
+                    self.quase_retas.append(b.nome)
+                if (x := ligadas.get(b.id)) is not None and (x.cortes or x.recortes):
+                    self.curvas_inteiras.append(b.nome)
+                continue
             for k, t in enumerate(trechos_da_barra(b, ligadas.get(b.id)), start=1):      # TK.5: sem o que as ligações cortam
                 x, largura, altura = bm.eixos_locais(t.a, t.b, b.angulo)
                 pontas, planos = [t.a, t.b], []
@@ -497,9 +507,13 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
         nomes = sorted(set(envio.compostos.values()))
         envio.avisos.append("Não foram ao Tekla (perfil composto ou de altura variável, sem equivalente no envio): " + ", ".join(nomes[:12])
                             + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
-    if envio.curvas:
-        nomes = sorted(envio.curvas.values())
-        envio.avisos.append("Não foram ao Tekla (perfil curvo, ainda sem equivalente no envio): " + ", ".join(nomes[:12])
+    if envio.quase_retas:
+        nomes = sorted(envio.quase_retas)
+        envio.avisos.append("A curva é tão aberta que o Tekla pode desenhar o perfil reto: " + ", ".join(nomes[:12])
+                            + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
+    if envio.curvas_inteiras:
+        nomes = sorted(envio.curvas_inteiras)
+        envio.avisos.append("Os perfis curvos foram inteiros, sem os cortes das ligações nas pontas: " + ", ".join(nomes[:12])
                             + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
     if envio.inteiras:
         envio.avisos.append("Foram inteiras, sem o recorte do encontro com outras peças: "

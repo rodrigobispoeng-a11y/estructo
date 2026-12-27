@@ -12,3 +12,5 @@
   e o contorno das peças nas vistas também; as arestas diferem no máximo no arredondamento de 0,01 mm.
 - Os furos sem parafuso, o diâmetro de furo escolhido e o grupo que fura só algumas peças também entram na leitura do que o comando tocou: 64 comandos no
   mesmo mezanino, com os sólidos da main.
+- Quarta junção, com o degrau de madeira, a viga inclinada recortada no esquadro e o perfil curvo no Tekla: 60 comandos no mezanino e 23 no galpão, com os
+  sólidos da main.

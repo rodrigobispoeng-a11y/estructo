@@ -764,6 +764,8 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
 
         def pedaco(ss=secoes, a=s0, b=s1):
             vs, ts, ars = _malha(eixo, ss, linhas)
+            if inclinacao and das_ligacoes and math.dist(pontos[0], pontos[-1]) > plano - 1e-4:
+                vs = _recorte_no_esquadro(vs, eixo, [x for _a, x, *_c in ss[:-1]], u0, -v.h / 2)
             nas_pontas = _bocas_das_pontas(vs, eixo, (a, b), u0, topo - v.h / 2, bocas) if bocas else []
             if inclinacao and das_ligacoes and math.dist(pontos[0], pontos[-1]) > plano - 1e-4:
                 vs = _no_esquadro_da_ligacao(vs, eixo, (a, b), u0, -v.h / 2, das_ligacoes[0])
@@ -807,6 +809,17 @@ def _sem_o_toco(centro, dentro, contorno) -> tuple[float, float]:
     envolve, L = MultiPoint(contorno).convex_hull, _comprimento(centro)
     a, b = dentro
     return (0.0 if a > 0.0 and envolve.contains(Point(centro[0])) else a, L if b < L and envolve.contains(Point(centro[-1])) else b)
+
+
+def _recorte_no_esquadro(vertices, eixo, quebras, u: float, v: float) -> tuple:
+    """O recorte da viga inclinada acaba no esquadro dela, como o detalhe e a fabricação (MET.28n): a seção de cada quebra gira em torno do eixo."""
+    d = np.array(eixo.ponto(1.0, 0.0, 0.0)) - np.array(eixo.ponto(0.0, 0.0, 0.0))
+    q = np.array(vertices, float)
+    s = (q - eixo.ponto(0.0, 0.0, 0.0))[:, :2] @ d[:2] / float(d[:2] @ d[:2])
+    for quebra in quebras:
+        aqui = np.abs(s - quebra) < 1e-6
+        q[aqui] += ((np.array(eixo.ponto(quebra, u, v)) - q[aqui]) @ d / float(d @ d))[:, None] * d
+    return tuple(map(tuple, q.tolist()))
 
 
 def _no_esquadro_da_ligacao(vertices, eixo, pontas, u: float, v: float, cortes) -> tuple:

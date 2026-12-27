@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
                                QWidget)
 
+from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo_ui.barra_opcoes import ligar_familia
@@ -40,6 +41,8 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
 ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento.",
           cj.GUARDA_CORPO: "Escolha vigas ou longarinas de escada."}
 SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL)          # os cortes, as chapas e as cargas delas vivem na macro
+
+_COM_MODELO = {m.tipo for m in ct.MODELOS if m.tipo}
 
 
 class _CampoPerfil(QWidget):
@@ -76,6 +79,7 @@ class PainelMacro(QFrame):
     apagar = Signal()
     fechar = Signal()
     listar = Signal()
+    guardarPadrao = Signal()         # MET.38c e, nas escadas, AS.11b
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
     AO_MUDAR = "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro."
 
@@ -115,6 +119,9 @@ class PainelMacro(QFrame):
         coluna.addWidget(self.resumo)
         self.botao_lista = QPushButton("Lista de chapas…", toolTip="Quantidade, medidas e massa das chapas de todo o edifício")
         self.botao_lista.clicked.connect(self.listar)
+        self.botao_padrao = QPushButton("Salvar como padrão…", toolTip="Guarda estes valores com nome e código seus, na categoria deles na biblioteca.")
+        self.botao_padrao.clicked.connect(self.guardarPadrao)
+        botoes.addWidget(self.botao_padrao)
         coluna.addLayout(botoes)
         coluna.addWidget(self.botao_lista)
 
@@ -134,6 +141,20 @@ class PainelMacro(QFrame):
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
         self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, *SEM_SOLTAR) and not chapas)        # sem a macro a parede se fecharia
         self.botao_apagar.setVisible(conjunto is not None)
+        self.botao_padrao.setVisible(tipo in _COM_MODELO)
+        self._mostrar_os_que_valem()
+
+    def mostrar_modelo(self, modelo) -> None:
+        """MET.38: o nome, os cliques na ordem e os valores da figura."""
+        self.titulo.setText(modelo.titulo)
+        self.como.setText(ct.ordem(modelo))
+        self.levar({**self.valores(), **ct.da_figura(modelo)})
+
+    def levar(self, valores: dict) -> None:
+        """MET.36: os valores mudados fora do painel, sem avisar como digitados aqui."""
+        self._calado = True
+        self._escrever(valores)
+        self._calado = False
         self._mostrar_os_que_valem()
 
     def _montar(self, tipo: str) -> None:

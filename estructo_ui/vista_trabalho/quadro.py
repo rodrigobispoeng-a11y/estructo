@@ -90,6 +90,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
     pecaClicada = Signal(str, bool)              # id ("" no vazio), somando à seleção
     pontosMarcados = Signal(str, object)         # ferramenta e os pontos do edifício (x, y, cota)
     cursorMudou = Signal(str)
+    marcadosMudaram = Signal()                   # AS.11b: mais um ponto na ferramenta, ou nenhum
     pontaMovida = Signal(str, int, object, object)         # IU.TM3: id, ponta, de onde e para onde
     alcaPega, alcaSolta = Signal(), Signal()
 
@@ -142,6 +143,8 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             self.captura = self._pegou_em = None
             return True
         havia, self.marcados = bool(self.marcados), []
+        if havia:
+            self.marcadosMudaram.emit()
         self.update()
         return havia
 
@@ -277,6 +280,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self.marcados.append(tuple(ponto))
         if len(self.marcados) >= PONTOS.get(self.ferramenta, math.inf):
             self._entregar()
+        self.marcadosMudaram.emit()
         self.update()
 
     def _ponto_na_tela(self, ponto) -> QPointF:

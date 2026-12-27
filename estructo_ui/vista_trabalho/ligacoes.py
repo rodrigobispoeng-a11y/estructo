@@ -13,7 +13,6 @@ from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QPainter, QPolygonF
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QLabel, QLineEdit, QPushButton, QSizePolicy, QSpinBox, QToolBar, QWidget
 
-from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
@@ -146,7 +145,6 @@ class PainelLigacao(mc.PainelMacro):
     AO_MUDAR = "Mude os valores e aplique. A ligação se refaz sozinha quando uma das peças muda."
     tipoEscolhido = Signal(str)                         # MET.36: na lista de «Ligar peças»
     vinculo = Signal(str)                               # MET.29e: uma chave de DO_GRUPO
-    guardarPadrao = Signal()                            # MET.38c
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -169,9 +167,6 @@ class PainelLigacao(mc.PainelMacro):
         self.botao_chanfros = QPushButton("Levar os chanfros aos outros suportes", toolTip="Aplica este suporte e põe os mesmos chanfros nas nervuras dos outros")
         self.botao_chanfros.hide()
         self.coluna.insertWidget(self.coluna.count() - 1, self.botao_chanfros)
-        self.botao_padrao = QPushButton("Salvar como padrão…", toolTip="Guarda estes valores com nome e código seus, na categoria desta ligação.")
-        self.botao_padrao.clicked.connect(self.guardarPadrao)
-        self.coluna.itemAt(self.coluna.count() - 1).layout().addWidget(self.botao_padrao)
         self.botao_apagar.setToolTip("Apaga as chapas, os parafusos e as soldas da ligação. O perfil volta a ficar inteiro.")
 
     def _faixa_do_grupo(self) -> QWidget:
@@ -209,19 +204,6 @@ class PainelLigacao(mc.PainelMacro):
         self.como.setVisible(not tipos)
         self.botao_padrao.setVisible(bool(tipos))
         self.rolagem.setVisible(bool(tipos))
-
-    def mostrar_modelo(self, modelo) -> None:
-        """MET.38: o nome, os cliques na ordem e os valores da figura."""
-        self.titulo.setText(modelo.titulo)
-        self.como.setText(ct.ordem(modelo))
-        self.levar({**self.valores(), **ct.da_figura(modelo)})
-
-    def levar(self, valores: dict) -> None:
-        """MET.36: os valores mudados no desenho, sem avisar como digitados aqui."""
-        self._calado = True
-        self._escrever(valores)
-        self._calado = False
-        self._mostrar_os_que_valem()
 
     def _travar(self, so_do_lugar: bool) -> None:
         self.so_do_lugar = so_do_lugar

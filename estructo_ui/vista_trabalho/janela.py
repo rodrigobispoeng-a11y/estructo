@@ -154,6 +154,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.
         self.quadro_plano = qd.QuadroVista()
         self.quadro_plano.pontosMarcados.connect(self._pontos_marcados)
         self.quadro_plano.pecaClicada.connect(self._peca_clicada)
+        self.quadro_plano.marcadosMudaram.connect(self._dizer_o_ponto)
         self._ligar_alcas()
         self.quadro_plano.menuPedido.connect(self.menuPedido)
         self.quadro_plano.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
@@ -165,6 +166,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.
         self.painel.soltar.connect(self.soltar_macro)
         self.painel.apagar.connect(self.apagar_macro)
         self.painel.listar.connect(self.listar_chapas)
+        self.painel.guardarPadrao.connect(self.salvar_padrao)              # AS.11b
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
         self._montar_categorias()                          # MET.38
@@ -191,8 +193,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.
         coluna.addWidget(self.posicao, 2)
         self.abas = QTabWidget(documentMode=True)
         self.abas.addTab(lado, "Vistas")
-        self.abas.addTab(self.categorias, "Ligações")
-        self.abas.setTabToolTip(1, "As ligações por categoria: escolha a figura e clique nos perfis na ordem dos números.")
+        self.abas.addTab(self.categorias, "Biblioteca")
+        self.abas.setTabToolTip(1, "Ligações e escadas por categoria: escolha a figura e clique na ordem dos números.")
         centro = QWidget()
         linhas = QVBoxLayout(centro)
         linhas.setContentsMargins(0, 0, 0, 0)
@@ -446,11 +448,12 @@ class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.
         self.vista = vista
         if self.em_3d:
             self._trocar_quadro(False)
-        if self.macro is None and self.tipo_da_macro and not self.quadro.marcados:
+        if self.macro is None and self.tipo_da_macro and not self.quadro.marcados and self.modelo is None:
             self.painel.guardados[self.tipo_da_macro] = self.painel.valores()
             self._sugerir_repeticao()
             self.painel.abrir(self.tipo_da_macro)
         self._mostrar(enquadrar=True)
+        self._dizer_o_ponto()
 
     def _mostrar(self, enquadrar: bool = False) -> None:
         das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA,
@@ -675,11 +678,14 @@ class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.
             dif = cj.lancar(self.edificio, conjunto)
         except cm.ComandoRecusado as recusa:
             self.avisar(f"Não feito: {recusa}.")
+            self.recusado = f"{str(recusa)[:1].upper()}{str(recusa)[1:]}." if self.modelo is not None else ""
             return False
         if not self.executor(dif):
             self.avisar(self.recusa() or "Não feito: o modelo recusou.")
             return False
-        self.painel.guardados[conjunto.tipo] = self.painel.valores()
+        modelo = self._largar_escada()
+        if modelo is None or not modelo.do_usuario:        # os valores de um padrão do usuário são só dele
+            self.painel.guardados[conjunto.tipo] = self.painel.valores()
         self.tipo_da_macro = ""
         self.quadro.definir_ferramenta(qd.SELECIONAR)      # criada, a macro fica escolhida para ajustar
         self.acoes[qd.SELECIONAR].setChecked(True)
@@ -687,7 +693,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.
         self.recarregar()
         self._mostrar_macro(next(c for c in self.edificio.conjuntos_metalicos if c.id == conjunto.id), escolher=True)
         self.avisar(f"{conjunto.nome}: " + (f"{len(self.macro.barras)} barras." if conjunto.tipo not in cj.SEM_BARRAS
-                                            else f"{len(fc.paginar(self.edificio, self.macro).chapas)} chapas."))
+                                            else f"{len(fc.paginar(self.edificio, self.macro).chapas)} chapas.")
+                    + (f" Enter repete «{modelo.titulo}»." if modelo is not None else ""))
+        if modelo is not None:
+            self.quadro.setFocus()
         return True
 
     def aplicar_macro(self) -> bool:

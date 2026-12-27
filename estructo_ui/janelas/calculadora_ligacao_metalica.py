@@ -520,7 +520,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         lb.addWidget(self.menos_barra)
         lb.addStretch(1)
         self.aco_barras = self._acos("ASTM A36")
-        nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, encostada num lado dela. O tubo é rasgado e soldado, e vai em todas as barras do nó.")
+        nota_barras = QLabel("Ângulo com a perpendicular à face do pilar ou banzo, positivo para cima. Duas peças ficam uma de cada lado da chapa; uma só, encostada num lado dela. O tubo é rasgado e soldado, e vai em todas as barras do nó; só o banzo de duas peças pode se parafusar com ele no apoio.")
         nota_barras.setWordWrap(True)
         nota_barras.setObjectName("textoSecundario")
         self.entre_furos, self.ponta, self.no_x = mm(20, 500, 50, 0), mm(15, 300, 40, 0), mm(-1000, 1000, 125)
@@ -1323,7 +1323,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.secoes[ANALISE].layout_conteudo.itemAt(0).layout().setRowVisible(self.vao, not trelica)
         self.abas.setTabVisible(self.abas.indexOf(self.pagina_rigidez), not trelica)
         self.ver_forcas.setText("Forças nos chumbadores" if base else "Forças nos parafusos")
-        self.ver_forcas.setVisible(not tubos or duplo)
+        self.ver_forcas.setVisible(not tubos or duplo or self._com_barra_parafusada())
         for g, sim in ((vl.PARAFUSOS, self._tem_parafusos()), (vl.SOLDAS, self._tem_soldas()), (vl.CHUMBADORES, base), (vl.CONCRETO, base)):
             self.abas.setTabVisible(self.abas.indexOf(self._tabelas[g]), sim)
         if self.qual == PRESSAO and not base:

@@ -4,7 +4,7 @@ Com «2u», a tesoura é de dois U laminados pelas costas (MET.29k); com «tc»,
 com «cumeeira» e «cumeeira_tc», o nó calculado é o da cumeeira, onde o banzo acaba (MET.29w), também com a alma em tubos;
 com «apoio» e «apoio_tc», o do apoio, onde o montante em perfil I sobe até cobrir a chapa (MET.29x).
 
-A tesoura dos testes, sem dados de obra, engastada nas pontas e com 6 kN em cada nó de cima. Calcula o nó do meio do banzo inferior; os outros entram no 3D com o
+A tesoura dos testes, sem dados de obra, engastada nas pontas e com 6 kN em cada nó de cima (4,5 no «apoio»). Calcula o nó do meio do banzo inferior; os outros entram no 3D com o
 detalhe sugerido.
 """
 from __future__ import annotations
@@ -47,7 +47,7 @@ def main(pasta: str, qual: str = "") -> None:
     j, g = JanelaPrincipal(), tesoura(**ITEM[qual][1])
     e = g.e
     de_cima = {tuple(round(c, 3) for c in x.ponto) for x in em_banzo(g) if x.ponto[2] > 6.01}
-    e.nos_metalicos += [nm.NoMetalico(ponto=p, cargas=[nm.CargaNoNo(fz=6.0)]) for p in de_cima]
+    e.nos_metalicos += [nm.NoMetalico(ponto=p, cargas=[nm.CargaNoNo(fz=4.5 if qual == "apoio" else 6.0)]) for p in de_cima]
     e.nos_metalicos += [nm.NoMetalico(ponto=(x, 0.0, z), vinculo=nm.ENGASTADO) for x in (20.0, 32.0) for z in ((6.0,) if qual.startswith("apoio") else (6.0, 6.5))]
     j.definir_projeto(g.projeto)
     na_cumeeira = qual.startswith("cumeeira")

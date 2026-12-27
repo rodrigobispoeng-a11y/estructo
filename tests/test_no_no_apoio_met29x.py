@@ -201,7 +201,7 @@ def test_calculadora_abre_e_devolve_o_mesmo(qtbot, da_alma):
 
 def test_ajustar_ate_passar_com_tubo():
     from estructo.aplicacoes import ajustar_ligacao as aj
-    fraco = no((-90.0, 85.0), da_alma=TC, furos=lt.Furacao(12.7))
+    fraco = no((-110.0, 104.0), da_alma="TC 73,00 × 3,75", furos=lt.Furacao(12.7))
     assert not lm.calcular(lt.montar(fraco), rigidez=False).ok
     r = aj.ajustar(fraco, 1.0, 6.0)
     assert r.ok and r.mudancas and r.parametros.fim_do_pilar == 10.0, r.motivo

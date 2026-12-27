@@ -847,7 +847,7 @@ def _virado(x: Lugar) -> Lugar:
 
 def mesmas_barras(a: Lugar, b: Lugar) -> bool:
     """Se o nó de treliça é o mesmo, com os ângulos a até `MESMO_ANGULO`; nos outros, se os perfis são os mesmos."""
-    sem_angulo = lambda x: (x.perfis, x.apoio, x.banzo_acaba, x.fim_do_pilar, [(q.perfil, q.vira, q.atras) for q in x.barras])  # noqa: E731
+    sem_angulo = lambda x: (x.perfis, x.apoio, x.banzo_acaba, x.fim_do_pilar if x.barras else None, [(q.perfil, q.vira, q.atras) for q in x.barras])  # noqa: E731
     return sem_angulo(a) == sem_angulo(b) and all(abs(p.angulo - q.angulo) <= MESMO_ANGULO for p, q in zip(a.barras, b.barras))
 
 

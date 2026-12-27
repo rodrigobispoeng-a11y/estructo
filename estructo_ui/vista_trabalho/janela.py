@@ -450,7 +450,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA,
                                                                              bm.TRAVESSA_DE_ESCADA, *bm.FORA_DO_PORTICO)}
-        self._pintar()
+        if not self.em_3d:
+            self._pintar()
         self._retas = {}
         self._reler_ligacao()
         if self.em_3d:

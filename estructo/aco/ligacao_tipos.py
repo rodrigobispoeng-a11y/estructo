@@ -1045,7 +1045,8 @@ def _sugerir_base(pilar: Barra) -> Parametros:
 def _sugerir_trelica(pilar: Barra, diagonais: list[Diagonal], apoio: str = MESA) -> Parametros:
     s = pilar.secao
     chapas = [d.barra.secao for d in diagonais] + [s] * (s.forma == "L")                 # as abas ou almas que levam os furos
-    aba, t = min(1000 * (c.h - 2 * c.tf if c.forma == "U" else c.h) for c in chapas), max(1000 * c.tw for c in chapas)
+    com_furos = [s] if s.forma in ("L", "U") and any(d.barra.secao.forma in TUBOS for d in diagonais) else chapas              # com as barras em tubo, só o banzo tem parafusos
+    aba, t = min(1000 * (c.h - 2 * c.tf if c.forma == "U" else c.h) for c in com_furos), max(1000 * c.tw for c in [*chapas, *com_furos])
     d = 12.7 if aba < 60 else 15.9 if aba < 75 else 19.05
     p = Parametros(tipo=TRELICA, pilar=pilar, diagonais=diagonais, t_chapa=_chapa(max(8.0, 1.25 * t)), folga=15.0, solda_alma=6.0 / 2 ** 0.5,
                    furos=Furacao(d), entre_furos=5.0 * math.ceil(3 * d / 5), ponta=5.0 * math.ceil(1.75 * d / 5), no_x=500 * s.h, apoio=apoio, passo_chapa=PASSO_DA_CHAPA)
@@ -1058,7 +1059,7 @@ def _sugerir_trelica(pilar: Barra, diagonais: list[Diagonal], apoio: str = MESA)
         p.apoio = MESA
         p.no_x, p.gabarito_banzo = 1000 * _costas_do_banzo(s)[1], None
         x = filas_do_banzo(p)
-        p.gabarito_banzo, p.n_banzo = 1000 * (x[0] + s.yg if s.forma == "L" else x[-1] - x[0]), max(2, math.ceil(max(d.n for d in diagonais) * 1.5 / len(x)))
+        p.gabarito_banzo, p.n_banzo = 1000 * (x[0] + s.yg if s.forma == "L" else x[-1] - x[0]), max(2, math.ceil(4 / len(x)) if com_tubos(p) else math.ceil(max(d.n for d in diagonais) * 1.5 / len(x)))
         return p
     if banzo_t(p):
         p.apoio = MESA
@@ -1497,7 +1498,7 @@ def _barras_na_chapa(p: Parametros, face: float) -> list[_NaChapa]:
             raise LigacaoInvalida(f"a barra «{nome}» precisa de pelo menos dois parafusos: com um só ela gira na chapa")
         q = _NaChapa(d, (face - p.no_x / 1000) * X, np.array([math.cos(a), 0, math.sin(a)]), (-1 if d.vira and not tubos else 1) * np.array([-math.sin(a), 0, math.cos(a)]),
                      (p.cobre if tubos else 2 * p.ponta + (d.n - 1) * p.entre_furos) / 1000, max(2.0 * s.b, s.h, 0.10))
-        while q.contorno().bounds[0] < face + folga - 1e-9 or (tubos and q.contorno(borda=_borda(p)).bounds[0] < face + BORDA_ATE_A_FACE) or any(q.contorno(VAO).distance(o.contorno(VAO)) < folga - 1e-9 for o in r):
+        while q.contorno().bounds[0] < face + folga - 1e-9 or (tubos and not banzo_parafusado(p) and q.contorno(borda=_borda(p)).bounds[0] < face + BORDA_ATE_A_FACE) or any(q.contorno(VAO).distance(o.contorno(VAO)) < folga - 1e-9 for o in r):
             q.r += p.passo_chapa / 1000 or 0.0025
             if q.r > VAO / 2:
                 raise LigacaoInvalida(f"a barra «{nome}» não cabe entre a mesa e as outras barras: mude o ângulo dela")
@@ -1537,15 +1538,13 @@ def _trelica(p: Parametros, g: Ligacao) -> None:
     from shapely.ops import unary_union
     t = p.t_chapa / 1000
     if banzo_parafusado(p):
-        if com_tubos(p):
-            raise LigacaoInvalida("com barras em tubo, o banzo ou pilar tem de ser perfil I: no banzo de duas peças a chapa é parafusada")
         tras, face = _costas_do_banzo(p.pilar.secao)
         barras, meio = _barras_na_chapa(p, face), (2 * p.ponta + (p.n_banzo - 1) * p.entre_furos) / 2000
-        contorno = unary_union([*(q.contorno() for q in barras), box(max(tras, filas_do_banzo(p)[0] - p.ponta / 1000), -meio, face, meio)]).convex_hull
+        contorno = unary_union([*_contorno_da_chapa(p, barras), box(max(tras, filas_do_banzo(p)[0] - p.ponta / 1000), -meio, face, meio)]).convex_hull
         cantos = _em_medidas(p, contorno)
         g.pecas.append(Peca(CHAPA_DE_NO, [np.array([x * X + z * Z for x, z in cantos])], t, p.aco_chapa))
         _banzo(p, g, max(abs(z) for _x, z in cantos))
-        _barras_da_trelica(p, g, barras)
+        (_tubos_da_trelica if com_tubos(p) else _barras_da_trelica)(p, g, barras)
         return
     no_t = banzo_t(p)
     face, h = _banzo_t(p, g) if no_t else _apoiar(p, g), p.altura_chapa / 1000
@@ -1676,7 +1675,8 @@ def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> None
     """Os tubos rasgados na ponta, com a chapa no plano do eixo e quatro cordões, nos dois lados de cada parede cortada."""
     from shapely.geometry import LineString, Polygon
     t, contorno = p.t_chapa / 1000, g.peca(CHAPA_DE_NO).poligonos[0][:, [0, 2]]
-    pes = [tuple(1000 * np.array(x)[[0, 2]]) for x in (g.soldas[0].a, g.soldas[0].b)]
+    x = [b.centro[0] for b in g.parafusos]                   # sem solda no apoio, a chapa acaba na última fila de parafusos do banzo
+    pes = [tuple(1000 * np.array(q)[[0, 2]]) for q in ((g.soldas[0].a, g.soldas[0].b) if g.soldas else [(max(x), 0.0, f([b.centro[2] for b in g.parafusos])) for f in (min, max)])]
     na_conta = cn.Chapa(tuple(map(tuple, 1000 * contorno)), p.t_chapa, p.aco_chapa, (tuple(pes),), p.solda_alma * 2 ** 0.5)
     for k, q in enumerate(barras):
         barra, u, n = q.diagonal.barra, q.u, q.n

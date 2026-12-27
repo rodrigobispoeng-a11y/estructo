@@ -1140,11 +1140,11 @@ class CalculadoraLigacaoMetalica(QWidget):
         return {"solda_na_viga": cant and self.solda_na_viga.isChecked(), "solda_no_apoio": cant and self.solda_no_apoio.isChecked()}
 
     def _tem_parafusos(self) -> bool:
-        return self.tipo.currentData() not in (lt.SOLDADA, lt.BASE) and not self._solda_direta() and not self._com_tubos() and not all(self._soldadas().values())
+        return self.tipo.currentData() not in (lt.SOLDADA, lt.BASE) and not self._solda_direta() and (not self._com_tubos() or self._banzo_parafusado()) and not all(self._soldadas().values())
 
     def _tem_soldas(self) -> bool:
         t = self.tipo.currentData()
-        return any(self._soldadas().values()) if t == lt.CANTONEIRAS else t != lt.EMENDA_TALAS and not (self._banzo_parafusado() or self._banzo_t())
+        return any(self._soldadas().values()) if t == lt.CANTONEIRAS else t != lt.EMENDA_TALAS and (self._com_tubos() or not (self._banzo_parafusado() or self._banzo_t()))
 
     @staticmethod
     def _por_perfil(c: QComboBox, nome: str) -> None:
@@ -1244,7 +1244,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.secoes[ANALISE].layout_conteudo.itemAt(0).layout().setRowVisible(self.vao, not trelica)
         self.abas.setTabVisible(self.abas.indexOf(self.pagina_rigidez), not trelica)
         self.ver_forcas.setText("Forças nos chumbadores" if base else "Forças nos parafusos")
-        self.ver_forcas.setVisible(not tubos)
+        self.ver_forcas.setVisible(not tubos or duplo)
         for g, sim in ((vl.PARAFUSOS, self._tem_parafusos()), (vl.SOLDAS, self._tem_soldas()), (vl.CHUMBADORES, base), (vl.CONCRETO, base)):
             self.abas.setTabVisible(self.abas.indexOf(self._tabelas[g]), sim)
         if self.qual == PRESSAO and not base:

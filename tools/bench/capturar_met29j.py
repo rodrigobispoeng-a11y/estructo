@@ -1,6 +1,6 @@
-"""Capturas da MET.29j (perfis duplos no nó de treliça): xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met29j.py <pasta> [2u].
+"""Capturas da MET.29j (perfis duplos no nó de treliça): xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met29j.py <pasta> [2u ou tc].
 
-Com «2u», a tesoura é de dois U laminados pelas costas (MET.29k).
+Com «2u», a tesoura é de dois U laminados pelas costas (MET.29k); com «tc», o banzo segue de duas cantoneiras e as diagonais e montantes são tubos (MET.29t).
 
 A tesoura dos testes, sem dados de obra, engastada nas pontas e com 6 kN em cada nó de cima. Calcula o nó do meio do banzo inferior; os outros entram no 3D com o
 detalhe sugerido.
@@ -16,6 +16,10 @@ sys.path[:0] = [str(RAIZ), str(RAIZ / "tests")]
 
 
 DOIS_U = {"banzo_superior": '2U 6" × 12,20 (8 mm)', "banzo_inferior": '2U 6" × 12,20 (8 mm)', "montante": '2U 3" × 6,10 (8 mm)', "diagonal": '2U 3" × 6,10 (8 mm)'}
+
+
+TUBOS = {"montante": "TC 48,30 × 3,00", "diagonal": "TC 48,30 × 3,00"}
+ITEM = {"": ("met29j", {}), "2u": ("met29k", DOIS_U), "tc": ("met29t", TUBOS)}
 
 
 def main(pasta: str, qual: str = "") -> None:
@@ -34,9 +38,9 @@ def main(pasta: str, qual: str = "") -> None:
     def foto(janela, nome: str) -> None:
         janela.raise_()
         QTest.qWait(900)
-        app.primaryScreen().grabWindow(janela.winId()).save(str(saida / f"{'met29k' if qual else 'met29j'}-{nome}.png"))
+        app.primaryScreen().grabWindow(janela.winId()).save(str(saida / f"{ITEM[qual][0]}-{nome}.png"))
 
-    j, g = JanelaPrincipal(), tesoura(**(DOIS_U if qual else {}))
+    j, g = JanelaPrincipal(), tesoura(**ITEM[qual][1])
     e = g.e
     de_cima = {tuple(round(c, 3) for c in x.ponto) for x in em_banzo(g) if x.ponto[2] > 6.01}
     e.nos_metalicos += [nm.NoMetalico(ponto=p, cargas=[nm.CargaNoNo(fz=6.0)]) for p in de_cima]

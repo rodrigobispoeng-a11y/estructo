@@ -280,9 +280,13 @@ def _trelica(p: lt.Parametros) -> dict:
     comum = {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "eixo": lgm.PELO_CG,
              "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma), "medidas": p.passo_chapa or None}
     if lt.com_tubos(p):
-        return {**comum, "prender": lgm.SOLDADA, "cobre": p.cobre}
-    return {**comum, "prender": lgm.PARAFUSADA, "quantidade": min(12, *(d.n for d in p.diagonais)), "quantidades": uma(d.n for d in p.diagonais),
-            "gabaritos": uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais), "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
+        comum.update(prender=lgm.NO_BANZO_DUPLO if banzo else lgm.SOLDADA, cobre=p.cobre)
+        if not banzo:
+            return comum
+    else:
+        comum.update(prender=lgm.PARAFUSADA, quantidade=min(12, *(d.n for d in p.diagonais)), quantidades=uma(d.n for d in p.diagonais),
+                     gabaritos=uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais))
+    return {**comum, "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
             **({"n_banzo": p.n_banzo, "gabarito_banzo": furos(p.pilar.secao, p.gabarito_banzo)} if banzo else {})}
 
 

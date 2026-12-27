@@ -95,6 +95,9 @@ def conferir(g, ligacao, k: int = 0):
         # uma de cada lado da chapa, encostadas nela
         if diagonal.pecas == 1:
             ys = [1000 * float((w - no) @ Y) for f in duas[0].faces for w in f]
+            if diagonal.barra.secao.forma in lt.TUBOS:       # com o eixo no meio da chapa
+                assert max(ys) == pytest.approx(-min(ys), abs=0.01) and max(ys) > 4.0
+                continue
             assert min(ys) == pytest.approx(4.0, abs=0.01) or max(ys) == pytest.approx(-4.0, abs=0.01)
             continue
         dela = sorted((min(ys), max(ys)) for q in duas for ys in [[1000 * float((w - no) @ Y) for f in q.faces for w in f]])

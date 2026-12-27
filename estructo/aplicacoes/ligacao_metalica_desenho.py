@@ -464,6 +464,11 @@ class Folha:
         return max(0.0, -min(v[0] for v in q)), max(0.0, -min(v[1] for v in q)), max(0.0, max(v[1] for v in q) - 1000 * self.altura / k)
 
     @property
+    def dos_furos_do_banzo(self) -> tuple[float, float]:
+        """cm de papel, o que as cotas deles ocupam à esquerda e em cima, na chapa em que as barras são tubos."""
+        return (0.75, 0.9) if self.tubos and self.banzo else (0.0, 0.0)
+
+    @property
     def largura(self) -> float:
         return max(x for x, _ in self.contorno)
 
@@ -1068,6 +1073,11 @@ def _cotas_da_chapa_dos_tubos(f: _Prancha, x: Folha, em, k: float) -> tuple[floa
     f.cadeia([y0, y1, pt[1]], esq, (-1, 0), 0.45, k, sai=False)
     f.cadeia(ys, x1, (1, 0), 0.45, k, sai=False)
     f.cadeia([y0, y1], x1, (1, 0), 1.7, k)
+    if x.banzo:                                             # os furos do banzo, por fora das outras cotas
+        furos = [em(q) for q in x.banzo]
+        f.cadeia([y0, *(q[1] for q in furos), y1], esq, (-1, 0), 1.2, k)
+        f.cadeia([x0, *(q[0] for q in furos)], y1, (0, 1), 0.45, k)
+        return esq - 1.6, baixo - 1.9, x1 + 2.1, max(alto, y1 + 0.9)
     return esq - 0.85, baixo - 1.9, x1 + 2.1, alto
 
 
@@ -1489,7 +1499,8 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
     soltas = [e for e in g.extremos if not e.preso]
     if _tem_chapa_de_no(g):
         chapa = g.peca(lt.CHAPA_DE_NO).poligonos[0]
-        parafusado = not g.soldas
+        presas = {e.barra for e in g.extremos if e.preso}
+        parafusado = any(g.peca(k).barra in presas for b in g.parafusos for k in b.pecas)          # a chapa no banzo de duas peças
         if not parafusado:
             f.cadeia([q.em((0, z))[1] for z in (chapa[:, 2].min(), 0.0, chapa[:, 2].max())], q.limites()[0], (-1, 0), 0.45, k)
         pt = np.asarray(soltas[0].aplicacao, float)         # o encontro dos eixos
@@ -1802,13 +1813,13 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
         if isinstance(it[1][0], lm.TuboRasgado):
             return max(it[1][0].rasgo / k + 3.4, largura(it[0], 0.3) + 1.0) + 0.8
         if it[1][0].tubos:
-            return 1000 * it[1][0].largura / k + it[1][0].sobras[0] + 4.4
+            return 1000 * it[1][0].largura / k + it[1][0].sobras[0] + 4.4 + it[1][0].dos_furos_do_banzo[0]
         soma = sum(1000 * x_.largura / k + (2.8 if x_.filas else 1.6) for x_ in it[1]) + 1.4 * (len(it[1]) - 1)
         return max(soma, 2.4 if it[0] in marcas else max(largura(it[0], 0.3) + 1.0, largura(_furos_iguais(it[1])) + 0.4)) + 0.8
 
     def fechar(fila, y):
         altura = lambda x_: _largura_do_tubo(g, x_) / k if isinstance(x_, lm.TuboRasgado) else 1000 * x_.altura / k  # noqa: E731
-        alto = max(altura(x_) + (0.0 if isinstance(x_, lm.TuboRasgado) else x_.sobras[2]) for it in fila for x_ in it[1])
+        alto = max(altura(x_) + (0.0 if isinstance(x_, lm.TuboRasgado) else x_.sobras[2] + x_.dos_furos_do_banzo[1]) for it in fila for x_ in it[1])
         baixo, x = y, ini
         for titulo, folhas in fila:
             if isinstance(folhas[0], lm.TuboRasgado):
@@ -1820,7 +1831,7 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
                 baixo = min(baixo, t - 1.04)
                 x += larg((titulo, folhas))
                 continue
-            px = x + 1.5 + folhas[0].sobras[0]
+            px = x + 1.5 + folhas[0].sobras[0] + folhas[0].dos_furos_do_banzo[0]
             for x_ in folhas:
                 *_, d, _c = _solta(f, x_, px, y - alto - 0.3)
                 if len(folhas) > 1:

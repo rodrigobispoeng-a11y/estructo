@@ -17,6 +17,8 @@ from estructo import relatorios_resultados as rr
 from estructo import resultados_grupos as rgp
 
 APROVEITAMENTO, SITUACAO, SOLDAS = "aproveitamento", "situacao", "soldas"
+LOTE, FASE = "lote", "fase"                         # AS.8b: as peças de aço, por `aplicacoes.cores_aco`, sem processamento
+LOTES = (LOTE, FASE)
 CRITERIOS = ((APROVEITAMENTO, "Aproveitamento"), (SITUACAO, "Situação"))
 SEM_INDICE = "sem_indice"
 ACIMA = "acima"
@@ -47,7 +49,7 @@ SEM_ESFORCO = "sem_esforco"
 CLASSES[SOLDAS] = (Classe(ACIMA, "Não passa", "#D32F2F"), Classe(rgp.SEM_DIMENSIONAMENTO, "Não verificada", SEM_DIMENSIONAMENTO.cor),
                    Classe(PASSA, "Passa", ACO_PASSA.cor), Classe(SEM_ESFORCO, "Sem esforço", "#7B8794"))
 SO_DE_ACO = (Classe(PASSA, "Passa", ACO_PASSA.cor), Classe(ACIMA, "Não passa", "#D32F2F"), SEM_DIMENSIONAMENTO)
-DESLIGADAS = {APROVEITAMENTO: frozenset({SEM_INDICE}), SITUACAO: frozenset(), SOLDAS: frozenset()}       # ao abrir o mapa
+DESLIGADAS = {APROVEITAMENTO: frozenset({SEM_INDICE}), SITUACAO: frozenset(), SOLDAS: frozenset(), LOTE: frozenset(), FASE: frozenset()}       # ao abrir o mapa
 
 
 @dataclass(frozen=True)

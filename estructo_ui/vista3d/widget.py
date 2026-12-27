@@ -615,7 +615,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             botao(chave, nome_icone, dica, menus[chave])
         # R.12: cores pelo aproveitamento; aparece quando a janela principal liga a vista aos resultados
         self.botao_mapa = botao("mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou pela "
-                                "situação do último processamento")
+                                "situação do último processamento, ou as peças de aço pelo lote ou pela fase")
         self.botao_mapa.setCheckable(True)
         self.botao_mapa.setVisible(False)
         self.botoes_flutuantes.pop("mapa")           # não é um dos grupos de sempre da barra

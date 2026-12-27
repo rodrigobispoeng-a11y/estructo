@@ -485,7 +485,7 @@ class _EixoDaBarra:
     def __init__(self, t: Trecho, x, ponto) -> None:
         self.t, self.x, self._ponto, self.L = t, x, ponto, math.dist(t.a, t.b)
 
-    def pontas(self, u: float, v: float) -> tuple[float, float]:
+    def pontas(self, u: float, v: float, _lado: float = 0.0) -> tuple[float, float]:
         """m, de onde a onde vai a aresta (u, v), a contar do corte de `t.a` no eixo."""
         return tuple(sum((q - r) * c for q, r, c in zip(self._ponto(ponta, normal, u, v), self.t.a, self.x)) for ponta, normal in ((self.t.a, self.t.na), (self.t.b, self.t.nb)))
 
@@ -517,22 +517,30 @@ class _EixoVariavel(_EixoDaBarra):
         self.a, self.vai = np.array(t.a, float), np.subtract(t.b, t.a)
         self.h0, self.h1 = (na_altura(p, f).h for f in (t.t0, t.t1))
         self.L = float(self.vai @ self.eixos[0])
+        self.faixas: list[tuple] = []                       # os recortes de `_barra_recortada`
 
-    def _na_reta(self, r: float, u: float, v: float) -> np.ndarray:
+    def _lado(self, s: float, v: float) -> float:
+        """A mesa que o nível `v` acompanha, 1 a de cima: a do lado dele, e na borda de um recorte a que ele tira, também quando passa do meio da altura."""
+        for s0, s1, v0, v1, _raio in self.faixas:
+            if s0 - pg.TOL <= s <= s1 + pg.TOL and (v0 <= -self.maior / 2000.0 and v1 - pg.TOL <= v or v1 >= self.maior / 2000.0 and v <= v0 + pg.TOL):
+                return 1.0 if v0 <= -self.maior / 2000.0 else -1.0
+        return math.copysign(1.0, v)
+
+    def _na_reta(self, r: float, u: float, v: float, lado: float = 0.0) -> np.ndarray:
         _x, largura, altura = self.eixos
-        return self.a + r * self.vai + u * largura + (v - math.copysign(1.0, v) * (self.maior - self.h0 - (self.h1 - self.h0) * r) / 2000.0) * altura
+        return self.a + r * self.vai + u * largura + (v - (lado or math.copysign(1.0, v)) * (self.maior - self.h0 - (self.h1 - self.h0) * r) / 2000.0) * altura
 
-    def pontas(self, u: float, v: float) -> tuple[float, float]:
-        q, saida = self._na_reta(0.0, u, v), []
-        aresta = self._na_reta(1.0, u, v) - q
+    def pontas(self, u: float, v: float, lado: float = 0.0) -> tuple[float, float]:
+        q, saida = self._na_reta(0.0, u, v, lado), []
+        aresta = self._na_reta(1.0, u, v, lado) - q
         for ponta, normal in ((self.t.a, self.t.na), (self.t.b, self.t.nb)):         # até o plano do corte, pela aresta
             n = np.array(normal, float)
             saida.append(float((np.array(ponta, float) - q) @ n) / float(aresta @ n) * self.L)
         return tuple(saida)
 
     def ponto(self, s: float, u: float, v: float) -> tuple:
-        a, b = self.pontas(u, v)
-        return tuple(self._na_reta(min(max(s, a), b) / self.L, u, v))
+        a, b = self.pontas(u, v, lado := self._lado(s, v))
+        return tuple(self._na_reta(min(max(s, a), b) / self.L, u, v, lado))
 
 
 def _no_corte(ponta, normal, x, largura, altura, u: float, w: float) -> tuple:
@@ -564,6 +572,8 @@ def _barra_recortada(p, t: Trecho, recortes, x, largura, altura):
             faixas.append((s0, s1, -meia, v0, raio) if v0 + v1 > 0.0 else (s0, s1, v1, meia, raio))
     if not faixas:
         return None
+    if variavel:
+        variavel.faixas = faixas
     secao = _na_grade(contorno(p))
     cantos = [q for f in faixas if f[4] for q in _cantos_do_recorte(f, 1.0, meia, 2 * meia, f[0] < comeca + pg.TOL)]
     quebras = sorted({comeca, acaba, *(s for f in faixas for s in f[:2]), *(s for q in cantos for s, _w in q if comeca + pg.TOL < s < acaba - pg.TOL)})

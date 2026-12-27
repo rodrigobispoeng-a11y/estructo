@@ -1324,6 +1324,8 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         tipo = tipo_do_par(bloco[0].no, tipos, bloco[0].medida(1), dif) if dif else mais_rigido(bloco[0].no, tipos)
         env = [np.max([e for x, _d, e in deles if lado[x.pecas] == k], axis=0) for k in ((0, 1) if dif else (0,))]
         um = next(x for x in bloco if not lado[x.pecas])
+        if dif:                                             # a diferença que não muda o detalhe não separa os pares (D-4373)
+            dif = next((q[4] for q in familias if q[4] and q[0] == um.no and q[4].combina(dif)), dif)
         familias[(um.no, tipo, um.iguais, um.desnivel, dif, any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
     for (no, tipo, (_no, perfis, *_), _nivel, dif, _sem), blocos in familias.items():

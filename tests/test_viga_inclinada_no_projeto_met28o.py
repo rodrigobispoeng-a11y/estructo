@@ -162,6 +162,31 @@ def test_na_viga_de_pavimento_ingreme(sobe, tipo, ao_contrario):
     assert min(p[1] for q in solidos for p in q.vertices) == pytest.approx(x.cortes[0][1][1], abs=1e-4)
 
 
+@pytest.mark.parametrize("ao_contrario", (False, True))
+@pytest.mark.parametrize("cima, baixo", ((300.0, None), (400.0, None), (None, 400.0), (450.0, 100.0)))
+def test_o_recorte_mais_fundo_que_meia_altura_conta_da_mesa_que_tira(cima, baixo, ao_contrario):
+    """A alma tem 700 no eixo do apoio e 300 a 4 m: a mesa está a 350 − 200·x/4 (mm, x em m) da linha lançada, e a borda do recorte fica a essa distância menos o que se tirou, dos dois lados do meio."""
+    a, b, nome = (50.0, 0.0, Z), (54.0, 0.0, Z), "IV 700/300 × 200 × 8 × 12,5"
+    if ao_contrario:
+        a, b, nome = b, a, "IV 300/700 × 200 × 8 × 12,5"
+    g = obra(("VX", a, b, nome, "Meio"), ("VA", (50.0, -3.0, Z), (50.0, 3.0, Z), "W 610 × 174,0", "Meio"))
+    [x] = fazer(g, lgm.ENCONTRO, g.VX, g.VA, recorte_cima=cima, recorte_baixo=baixo)
+    assert not x.problema
+    [solido] = solidos_do_elemento(g.e, g.VX.id)
+    c = next(q for m in fb.fabricacao(g.e).marcas if g.VX.id in m.elementos for q in m.pecas if hasattr(q, "bocas"))
+    feita = np.vstack(cs.faces_do_perfil(c)) @ np.array(c.origem[1:]) + np.array(c.origem[0])
+    assert _malha_fechada(solido)
+    for tira, lado in ((cima, 1), (baixo, -1)):
+        if tira is None:
+            continue
+        fim = next(1000 * (r[2][0] - 50.0) for r in x.recortes if (r[3] + r[4]) * lado > 0)
+        for pontos in (1000 * np.array(solido.vertices), feita):
+            alma = pontos[abs(abs(pontos[:, 1]) - 4.0) < 0.1] - (50000.0, 0.0, 1000 * Z)
+            na_borda = alma[abs(alma[:, 0] - fim) < 0.05]
+            deve = lado * (350.0 - 200.0 * fim / 4000.0 - tira)
+            assert min(abs(na_borda[:, 2] - deve)) < 0.15, (na_borda, deve)
+
+
 def test_recorte_no_encontro_no_meio_do_apoio_de_altura_variavel():
     """O apoio vai de 700 a 400 mm em 6 m, com o topo reto: no meio ele tem 550, e a W 530 (529 mm), com o topo no mesmo nível, bate nas duas mesas de 16. Em cima saem
     16 + 10 = 26 → 30. Contada na ponta de 700, a mesa de baixo passaria longe da viga; aqui ela também se recorta."""
@@ -314,6 +339,8 @@ def test_pares_na_mesma_reta_quase_iguais_ficam_juntos(a_mais):
     lida = leitura(g)
     y = lj.nova(lida, das_barras(g, lida))
     assert y.dois_detalhes and len(y.lugares) == 4 and y.entrada["viga"]["sobe"] == 0.2
+    [grupo] = [q for q in lp.agrupar(g.e, g.projeto, lida.lugares, None) if {x.pecas for x in q.lugares} & {x.pecas for x in das_barras(g, lida)}]
+    assert len(grupo.lugares) == 4
 
 
 def test_inclinacoes_diferentes_nao_recebem_o_mesmo_detalhe():

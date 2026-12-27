@@ -230,15 +230,25 @@ class Conjunto:
             return self.normais_das_mesas()[f.v > self.em(f.s)[1]]
         return {"s": (1.0, 0.0, 0.0), "u": (0.0, 1.0, 0.0), "v": (0.0, 0.0, 1.0)}[f.eixo]
 
-    def afunilado(self, pontos):
+    def _mesas(self, s, v):
+        """A mesa que cada nível `v` acompanha, 1 a de cima: a do lado dele, e na borda de um recorte a que ele tira, também quando passa do meio da altura (D-4372)."""
+        import numpy as np
+        lado, meia = np.sign(v), pf.perfil(self.perfil).h / 2
+        for s0, s1, v0, v1, _raio in self.recortes:
+            aqui = (s > s0 - 0.1) & (s < s1 + 0.1)
+            lado = np.where(aqui & (v > v0 - 0.01), 1.0, lado) if v1 >= meia - 0.1 else np.where(aqui & (v < v1 + 0.01), -1.0, lado)
+        return lado
+
+    def afunilado(self, pontos, retos=None):
         """Os pontos (s, u, v) da peça com a maior altura constante levados à altura de cada seção: a mesa acompanha a inclinação e a alma
-        encolhe. Sem mudança no perfil de altura constante."""
+        encolhe. Sem mudança no perfil de altura constante. `retos`: os mesmos pontos antes de as pontas irem ao corte."""
         if not self.variacao:
             return pontos
         import numpy as np
         p = np.array(pontos, float)
         h, c = self.em(p[..., 0])
-        p[..., 2] = c + np.sign(p[..., 2]) * (h / 2 - (pf.perfil(self.perfil).h / 2 - np.abs(p[..., 2])))
+        lado = self._mesas((p if retos is None else retos)[..., 0], p[..., 2])
+        p[..., 2] += c - lado * (pf.perfil(self.perfil).h - h) / 2
         return p
 
     @property

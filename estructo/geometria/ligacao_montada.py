@@ -676,7 +676,8 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
     for nome, grupo in grupos.items():
         x = m["parafusos"][nome]
         grupo.oblongos, grupo.pecas = [(peca(q), *resto) for q, *resto in x.get("oblongos", ())], [peca(q) for q in x.get("pecas", ())]
-        _sem_erros(grupo, ps._erros_dos_parafusos)  # noqa: SLF001
+        if grupo.lugares:                                    # vazio: os furos já estão todos aqui
+            _sem_erros(grupo, ps._erros_dos_parafusos)  # noqa: SLF001
     soldas = {}
     for nome, x in m["soldas"].items():
         # a chapa comum pode já estar soldada nesta peça: o pilar, sim; a outra viga, ainda não

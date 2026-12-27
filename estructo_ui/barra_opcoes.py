@@ -81,7 +81,7 @@ OPCOES_DO_COMANDO: dict[str, tuple[OpcaoNumerica | OpcaoEscolha, ...]] = {
 
 
 # MET.20b: no edifício metálico, a família e o perfil do catálogo no lugar da seção b × h e da forma
-_PERFIL = (OpcaoEscolha("familia", "Série", tuple((f, f) for f in barras_de_aco.DE_VIGA_E_PILAR)), OpcaoEscolha("perfil", "Perfil"))
+_PERFIL = (OpcaoEscolha("familia", "Série", ()), OpcaoEscolha("perfil", "Perfil"))
 OPCOES_DE_ACO = {c: (*_PERFIL, *(o for o in OPCOES_DO_COMANDO[c] if o.chave not in ("secao", "b", "h", "forma", "trabalho")))
                  for c in ("modelagem.viga", "modelagem.pilar")}
 
@@ -163,6 +163,8 @@ class BarraOpcoes(QFrame):
             else:
                 opcoes = (((("Pelas dimensões (b × h)", PELAS_DIMENSOES),) + tuple(secoes))
                           if opcao.fonte == FONTE_SECOES else opcao.opcoes)
+                if opcao.chave == "familia":
+                    opcoes = [(f, f) for f in barras_de_aco.familias(guardados["familia"])]
                 if opcao.chave == "perfil":
                     opcoes = [(n, n) for n in barras_de_aco.da_familia(guardados["familia"], guardados.get("perfil", ""))]
                 valor = guardados.get(opcao.chave, opcoes[0][1])

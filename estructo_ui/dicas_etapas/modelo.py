@@ -18,7 +18,7 @@ DICAS = {
     "metalica.pilar_trelicado": "Cria o pilar treliçado pela base e pelo topo, com 2 ou 4 banzos. " + CTRL_Z,
     "metalica.ligacoes": "Liga peças de aço com chapas, parafusos e soldas: clique na primeira peça, na segunda e aperte Enter. Depois a chapa se puxa e "
                          "as cotas se digitam no próprio desenho. " + CTRL_Z,
-    "metalica.ligacoes_categoria": "Abre a biblioteca de ligações: escolha a figura e clique nos perfis na ordem que a linha de comando pede. O último "
+    "metalica.ligacoes_categoria": "Abre a biblioteca de ligações e escadas: escolha a figura e clique nos perfis, ou nos pontos da escada, na ordem que a linha de comando pede. O último "
                                    "clique cria a ligação. " + CTRL_Z,
     "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
                                  "para um detalhe só.",
@@ -42,8 +42,19 @@ DICAS = {
     "metalica.exportar_cnc": "Grava os arquivos das máquinas da fábrica, uma peça por arquivo: NC no padrão DSTV dos perfis e das chapas e DXF das "
                              "chapas para o corte. Grava também a lista de peças para o programa de produção (.xsr).",
     "metalica.correntes": "Lança as linhas de corrente entre as terças, com as inclinadas e a escora junto à cumeeira. " + CTRL_Z,
+    "metalica.abertura": "Abre a parede fechada para uma porta, portão ou janela: corta as longarinas, põe verga, peitoril e ombreiras e leva a elas o "
+                         "vento da folha. " + CTRL_Z,
     "metalica.fechamento": "Fecha a parede entre pilares: longarinas, montantes, correntes e o oitão até a cobertura. O vento da parede passa a "
                            "agir nas longarinas. " + CTRL_Z,
+    "metalica.telhas": "Cobre as terças com telha de aço ou termoacústica: chapas cortadas, emendas sobre as terças, peso e quantidade. " + CTRL_Z,
+    "metalica.telhas_parede": "Reveste a parede do fechamento com telha, painel Wall, placa cimentícia, Glasroc ou painel isotérmico, com os recortes das "
+                              "portas e janelas. " + CTRL_Z,
+    "metalica.steel_deck": "Lança steel deck, painel Wall ou outra chapa numa área marcada por dois cantos, de apoio a apoio. " + CTRL_Z,
+    "metalica.lista_chapas": "Quantidade, medidas e massa das telhas e dos painéis do edifício, com exportação em CSV.",
+    "metalica.escada": "Escada reta com longarinas, degraus, patamares e as ligações do pé e do topo. " + CTRL_Z,
+    "metalica.escada_marinheiro": "Escada vertical com gaiola, presa na parede, nas vigas e longarinas ou num pilar. " + CTRL_Z,
+    "metalica.escada_helicoidal": "Escada em caracol com poste central, degraus em leque, chegada e guarda-corpo. " + CTRL_Z,
+    "metalica.guarda_corpo": "Corrimão, montantes, travessas e rodapé sobre vigas ou longarinas de escada. " + CTRL_Z,
     "metalica.maos_francesas": "Trava o banzo inferior, ou a mesa de baixo da viga de cobertura, nas terças. " + CTRL_Z,
     "metalica.posicao": "Põe o perfil ao lado, acima ou abaixo da linha lançada, gira, desloca, avança as pontas e encosta noutra peça. " + CTRL_Z,
     "metalica.curvar": "Curva a barra pela flecha ou pelo raio, com as pontas no lugar, e endireita de volta. " + CTRL_Z,

@@ -214,7 +214,7 @@ def _atualizar_por_id(alvo: list, origem: list) -> None:
     alvo[:] = novos
 
 
-CONFIG_DE_DESENHO = ("esquema_plotagem", "config_dwg", "estilos_anotacao")
+CONFIG_DE_DESENHO = ("esquema_plotagem", "config_dwg", "estilos_anotacao", "estilos_plotagem", "hachuras", "planta_cargas")
 # JA.0 (15/12/2026): os campos que a janela edita; todo o resto do edifício e de cada planta segue do original
 EDITADOS_EDIFICIO = frozenset({
     "id", "nome", "uso", "pavimentos", "corpos", "juntas", "fundacao", "norma", "modelo_estrutural", "fck", "fck_pilares",
@@ -1095,6 +1095,7 @@ class JanelaEdificio(QDialog):
         for elemento, campo in self.campos_cobrimento.items():
             campo.definir_valor(e.cobrimentos_usuario.get(elemento))
         self.justificativa.setText(e.justificativa_cobrimento)
+        self._carregar_vento(e.vento)
         for tabela, linhas in ((self.tabela, [self._linha(p) for p in sorted(e.pavimentos, key=lambda p: -p.cota)]),
                                (self.tabela_corpos, [{"nome": c.nome, "id": c.id} for c in e.corpos])):
             while tabela.modelo.rowCount():
@@ -1115,6 +1116,23 @@ class JanelaEdificio(QDialog):
         self._atualizar()
         self.pendencias.setText(self.pendencias.text() + f"  Template carregado: {Path(caminho).name}")
         return True
+
+    def _carregar_vento(self, vento: Vento) -> None:
+        """O vento do template: tudo menos o V0, que é do local da obra (D.2Q) e fica o da janela."""
+        self.s1.setValue(vento.s1)
+        self.s3.setValue(vento.s3)
+        for caixa, valor in ((self.categoria, vento.categoria), (self.classe, vento.classe),
+                             (self.turbulencia, vento.turbulencia)):
+            caixa.setCurrentIndex(max(caixa.findData(valor), 0))
+        self.observacao_vento.setText(vento.observacao)
+        self.excentricidade_vento.setValue(vento.excentricidade)
+        self.casos_nas_plantas.setChecked(vento.casos_nas_plantas)
+        self.vento_cobertura.carregar(vento)
+        modelo = self.tabela_vento.modelo
+        while modelo.rowCount():
+            modelo.remover_linha(modelo.rowCount() - 1)
+        for c in vento.casos:
+            modelo.adicionar_linha({"angulo": c.angulo, "ca": c.ca, "cota_inicial": c.cota_inicial})
 
     @staticmethod
     def _resumo(e: Edificio) -> tuple:

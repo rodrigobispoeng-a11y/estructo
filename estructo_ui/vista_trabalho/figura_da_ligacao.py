@@ -154,7 +154,7 @@ def desenhar(m: ct.Modelo):
         soldas = {s.id: s for i in longarinas for s in sd.da_peca(e, i)}.values()
     else:
         soldas = sd.da_ligacao(e, e.ligacoes_metalicas[0])
-    grupos += [([q], SOLDA) for s in soldas if (q := solido_da_solda(e, s.id, s.linhas, max(s.perna, 6.2 if m.por_pontos else 6.0))) is not None]
+    grupos += [([q], SOLDA) for s in soldas if (q := solido_da_solda(e, s.id, s.linhas, max(s.perna, 5.0 if m.por_pontos else 6.0))) is not None]
     ren = vtkRenderer()
     ren.SetBackgroundAlpha(0.0)
     janela = vtkRenderWindow()

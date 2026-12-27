@@ -235,8 +235,6 @@ def _montar(s, bordas, nome: str, todas, obstaculos, v: dict) -> tuple[list[Barr
             raise _NaoCabe(f"ele esbarra em {choque}")
     for k, lado, borda, y0, y1 in bordas:
         eixo = borda + (larg / 2 if lado else -larg / 2)
-        # AS.6i (D-4430): a travessa corre na frente dos chumbadores das barras que chegam à viga de concreto
-        ate_a_mesa = lambda x: NA_FACE if x.viga.perfil else livre_do_chumbador(v)  # noqa: B023
         novas, lados = [], []
         try:
             for sinal, lateral in ((-1, y0), (1, y1)):
@@ -246,10 +244,8 @@ def _montar(s, bordas, nome: str, todas, obstaculos, v: dict) -> tuple[list[Barr
                 if not antes or not depois:
                     raise _NaoCabe("falta uma viga de um dos lados dela")
                 m, n = max(antes, key=lambda x: x.s), min(depois, key=lambda x: x.s)
-                if eixo - larg / 2 < m.s + m.viga.meia + ate_a_mesa(m) or eixo + larg / 2 > n.s - n.viga.meia - ate_a_mesa(n):
-                    longe = 1000 * (larg + max(ate_a_mesa(x) for x in (m, n)))
-                    raise _NaoCabe("a borda está perto demais de uma viga; leve-a até o eixo da viga ou afaste-a" + (
-                        "" if m.viga.perfil and n.viga.perfil else f" {longe:.0f} mm da face da de concreto, para os chumbadores"))
+                if eixo - larg / 2 < m.s + m.viga.meia + NA_FACE or eixo + larg / 2 > n.s - n.viga.meia - NA_FACE:
+                    raise _NaoCabe("a borda está perto demais de uma viga; leve-a até o eixo da viga ou afaste-a")
                 perto = []
                 for tb, s0, s1, meia, quem in ao_longo:              # a viga que já corre rente à abertura serve
                     fora = sinal * (tb - lateral)
@@ -269,6 +265,12 @@ def _montar(s, bordas, nome: str, todas, obstaculos, v: dict) -> tuple[list[Barr
                 nova = BarraDoRequadro("", nome, (m.s, t), (n.s, t), (m.viga, n.viga))
                 novas.append((t, m.s, n.s, larg / 2, nova))
                 lados.append((t, nova))
+            # AS.6i (D-4430): a travessa corre na frente dos chumbadores das barras do requadro que chegam à viga de concreto
+            chumbadas = [(ponta[0], apoio) for _t, quem in lados if isinstance(quem, BarraDoRequadro)
+                         for ponta, apoio in zip((quem.a, quem.b), quem.apoios) if isinstance(apoio, mp.Viga) and not apoio.perfil]
+            if any(abs(s0 - eixo) - larg / 2 - apoio.meia < livre_do_chumbador(v) for s0, apoio in chumbadas):
+                raise _NaoCabe("a borda está perto demais da viga de concreto; leve-a até o eixo da viga ou afaste-a "
+                               f"{1000 * (larg + livre_do_chumbador(v)):.0f} mm da face dela, para os chumbadores")
             meias = [larg / 2 if isinstance(quem, BarraDoRequadro) else quem.meia for _t, quem in lados]
             vaga(k, eixo - larg / 2, eixo + larg / 2, lados[0][0] + meias[0], lados[1][0] - meias[1], (eixo, lados[0][0]), (eixo, lados[1][0]))
         except _NaoCabe as erro:

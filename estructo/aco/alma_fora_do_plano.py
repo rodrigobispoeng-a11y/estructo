@@ -73,13 +73,13 @@ def esbelto(largura: float, t: float, aco: Aco) -> bool:
     return largura / t > 0.56 * math.sqrt(E / aco.fy)
 
 
-def conferir_o_enrijecedor(forca: float, vao: float, b: float, largura: float, junto_da_mesa: float, t: float, aco: Aco) -> list[Conferencia]:
+def conferir_o_enrijecedor(forca: float, vao: float, b: float, largura: float, junto_da_mesa: float, t: float, aco: Aco, fora: float = 0.0) -> list[Conferencia]:
     """A chapa por trás da alma como uma viga entre as mesas do pilar, sozinha, com a força espalhada na largura `b` da mesa que chega. `largura`: da alma à borda dela, na
-    menor seção; `junto_da_mesa`: o que encosta em cada mesa do pilar."""
+    menor seção; `junto_da_mesa`: o que encosta em cada mesa do pilar; `fora`: do meio da mesa que chega ao da alma, que muda a reação e pouco o momento, a favor da segurança."""
     P = abs(forca)
     momento, w = P * (2 * vao - min(b, vao)) / 8, t * largura ** 2 / 6
     dela = Passo("Força da mesa na alma", P, "kN"), Passo("Vão entre as mesas do pilar", 1000 * vao, "mm"), Passo("t", 1000 * t, "mm")
     return [Conferencia("Enrijecedor atrás da alma, à flexão", "5.4.2", momento, w * aco.fy / GAMA_A1 * KN, "kN·m",
                         passos=(*dela, Passo("Largura da chapa", 1000 * largura, "mm"), Passo("W", w * 1e6, "cm³"), Passo("fy", aco.fy, "MPa"))),
-            Conferencia("Enrijecedor atrás da alma, ao corte", "6.5.5", P / 2, 0.6 * aco.fy / GAMA_A1 * t * junto_da_mesa * KN, "kN",
+            Conferencia("Enrijecedor atrás da alma, ao corte", "6.5.5", P * min(0.5 + fora / vao, 1.0), 0.6 * aco.fy / GAMA_A1 * t * junto_da_mesa * KN, "kN",
                         passos=(*dela, Passo("Encosto na mesa do pilar", 1000 * junto_da_mesa, "mm"), Passo("fy", aco.fy, "MPa")))]

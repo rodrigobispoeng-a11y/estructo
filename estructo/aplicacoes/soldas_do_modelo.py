@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000, D-4002 e D-4003).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -883,24 +883,40 @@ class Verificador:
                 return sem(SEM_CONTA, texto)
             if da_mesa is None or isinstance(da_mesa, str):
                 from estructo.aplicacoes import misula_na_alma as na
-                if da_mesa is None and texto == NADA_PRESO and na.serve_a_misula(self, pilar, chapa):
-                    texto = na.NA_MISULA
+                if da_mesa is None and texto == NADA_PRESO:
+                    texto = na.serve_a_alma(self, pilar, chapa) or texto
                 return sem(SEM_ESFORCO, da_mesa or (SO_FECHA if fecha else texto))
             return pronta(*da_mesa)
-        melhor = None
+        from estructo.aplicacoes import misula_na_alma as na
+        acos, melhor, da_alma = (self.aco(a), self.aco(b)), None, []
+        try:                                         # na alma do pilar, ela se dobra e só parte da mesa conta (D-4003)
+            if (na_alma := na.da_viga(self, u, a, b, rs)) is not None:
+                da_alma = [*na_alma.da_alma, *na.das_mesas(self, na_alma, feito, s.tipo, perna, s.eletrodo, acos)]
+                feito, texto = [na.grupo_que_conta(na_alma, g) for g in feito], "; ".join(x for x in (texto, na_alma.aviso) if x)
+        except cd.SemConta as erro:
+            return sem(SEM_CONTA, str(erro))
         for g in feito:
             soma = self._somar(pontas, g.centro)
             if soma is None:
                 return sem(SEM_CONTA, FORA_DO_PORTICO)
             nomes, F, M = soma
             try:
-                lista, k = cd.verificar(g, s.tipo, perna, s.eletrodo, (self.aco(a), self.aco(b)), F, M)
+                lista, k = cd.verificar(g, s.tipo, perna, s.eletrodo, acos, F, M)
             except cd.SemConta as erro:
                 return sem(SEM_CONTA, str(erro))
             if lista and (melhor is None or lista[0].aproveitamento > melhor[0][0].aproveitamento):
                 melhor = lista, nomes[k]
+        da_alma = [x for x in da_alma if x[0].sd >= MIUDO]
+        if da_alma:
+            piores = {c.titulo: (c, melhor[1]) for c in melhor[0]} if melhor else {}
+            for c, caso in da_alma:
+                if c.titulo not in piores or c.aproveitamento > piores[c.titulo][0].aproveitamento:
+                    piores[c.titulo] = c, caso
+            prontas = sorted(piores.values(), key=lambda x: -x[0].aproveitamento)
+            return pronta([c for c, _caso in prontas], prontas[0][1], texto)
         if melhor is None:                           # penetração total de ponta a ponta: nada além da própria barra
-            return sem(ATENDE, "penetração total: vale o metal-base, verificado com a barra")
+            total = "penetração total: vale o metal-base, verificado com a barra"
+            return sem(ATENDE, f"{total}; {na_alma.aviso}" if na_alma is not None and na_alma.aviso else total)
         lista, caso = melhor
         if lista[0].sd < MIUDO:
             return sem(SEM_ESFORCO, SEM_FORCA)

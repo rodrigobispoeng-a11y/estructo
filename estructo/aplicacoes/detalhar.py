@@ -1183,7 +1183,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
                         depois.desatualizado = True
                         alterados.append(cm.Entrada(d.id, "DocumentoDesenho", "", antes=copy.deepcopy(d), depois=depois))
             elif _cisalhamento_sem_estribos(d, docs):
-                res.avisos.append(f"{d.nome}: nenhum estribo é mais necessário; a planta saiu do projeto")
+                res.avisos.append(f"{d.nome}: {'nenhuma barra complementar é mais necessária' if d.aplicacao['face'] == 'complementar' else 'nenhum estribo é mais necessário'}; "
+                                  "a planta saiu do projeto")
                 apagados += _entradas_apagar(edificio, d)
             else:
                 res.sem_elemento.append(d.nome)
@@ -1240,10 +1241,10 @@ def _lances_em_outro(doc, docs) -> bool:
 
 
 def _cisalhamento_sem_estribos(doc, docs) -> bool:
-    """D-2615: a planta de cisalhamento gerada (não editada nem verificada) de um pavimento cujas plantas de lajes saíram
-    agora sem ela: o cálculo não pede mais estribos."""
+    """D-2615 e D-3102: a planta de cisalhamento ou a positiva complementar gerada (não editada nem verificada) de um pavimento cujas
+    plantas de lajes saíram agora sem ela: o cálculo não pede mais essas barras."""
     from estructo.aplicacoes import laje_desenho as ld
-    if (doc.aplicacao or {}).get("face") != ld.CISALHAMENTO or doc.verificacao != vf.GERADA:
+    if (doc.aplicacao or {}).get("face") not in (ld.CISALHAMENTO, ld.COMPLEMENTAR) or doc.verificacao != vf.GERADA:
         return False
     return any(d.pavimento_id == doc.pavimento_id and (d.aplicacao or {}).get("tipo") == ld.TIPO for d in docs)
 

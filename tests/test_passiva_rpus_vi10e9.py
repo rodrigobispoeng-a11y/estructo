@@ -146,14 +146,26 @@ def test_furo_pequeno_nao_corta_a_barra():
 
 
 def test_plantas_da_protendida(retangular):
-    """As duas plantas saem com as cubetas e as barras, sem a tarja."""
+    """As três plantas (D-3102: a complementar na folha dela) saem com as cubetas e as barras, sem a tarja; a conferência lê as barras de
+    baixo das duas."""
+    from estructo.conferencia import lajes as cl
     cob, _laje, lp = retangular
     ed = _edificio_de(cob)
-    for face in (dm.INFERIOR, dm.SUPERIOR):
+    da_folha = {}
+    for face in (dm.INFERIOR, ld.COMPLEMENTAR, dm.SUPERIOR):
         doc = ld.documento(ed, cob, [lp], face)
+        doc.pavimento_id = cob.id
+        ed.documentos.append(doc)
         ferros = [o.ferro for o in doc.objetos if o.ferro is not None]
-        assert len(ferros) == sum(len(p.faixas) for p in lp.armacao.da_face(face))
+        papeis = {p.papel for p in ld.da_planta(lp, face)}
+        assert (pr.PAPEL_COMPLEMENTAR in papeis) == (face == ld.COMPLEMENTAR) and papeis
+        da_folha[face] = len(ferros)
+        assert len(ferros) == sum(len(p.faixas) for p in ld.da_planta(lp, face))
         assert sum(1 for o in doc.objetos if o.nivel == ld.N_ENCHIMENTO) == len(lp.cubetas) > 0
+    assert da_folha[dm.INFERIOR] + da_folha[ld.COMPLEMENTAR] == sum(len(p.faixas) for p in lp.armacao.da_face(dm.INFERIOR))
+    plantas = cl.plantas_de_lajes(ed)[cob.id]
+    assert set(plantas) == {dm.INFERIOR, dm.SUPERIOR}
+    assert sum(1 for o in plantas[dm.INFERIOR].objetos if o.ferro is not None) == da_folha[dm.INFERIOR] + da_folha[ld.COMPLEMENTAR]
 
 
 def _edificio_de(cob):
@@ -424,3 +436,116 @@ def test_faces_do_furo_como_borda_livre(retangular):
     us = sorted((f.lado, f.quantidade) for p in la.posicoes if p.papel == am.PAPEL_U_BORDA_LIVRE for f in p.faixas)
     assert us == [("x0", 3), ("x1", 3), ("y0", 4), ("y1", 4)]
     assert sum(f.quantidade for p in la.posicoes if p.papel == am.PAPEL_BORDA_LIVRE for f in p.faixas) == 8
+
+
+# --- D-3102: as regras da laje PavPlus
+
+def test_minima_da_secao_t_e_da_retangular():
+    """C40 (fctm = 0,3·40^(2/3) = 3,509; fctk,sup = 4,561 MPa), d = 19 cm, σcd = 0,85·40/1,4 = 24,29 MPa.
+    Retangular de 1,00 × 0,22: W0 = 0,22²/6 = 8,0667e-3 m³; Md,mín = 0,8·W0·fctk,sup = 29,44 kN·m; y = 0,19 − √(0,19² − 2·29,44/24286) =
+    6,49 mm; z = 18,675 cm; As = 29,44/(0,18675·434,8e3) = 3,625 cm²; ρ = 3,625/2200 = 0,1648 %.
+    T de 60 × 7 com alma de 10 × 15: A = 570 cm², cg a 15,605 cm da base, I = 1,7901e-4 m⁴, W0 = 1,1471e-3 m³; Md,mín = 4,186 kN·m;
+    As = 0,509 cm², 0,089 %: vale o piso de 0,15 %."""
+    from estructo.lajes import elevacao_rpu as el
+    assert pr.rho_min_da_nervura(el.secao_retangular(0.22), 40.0, 0.19) == pytest.approx(0.001648, rel=2e-3)
+    assert pr.rho_min_da_nervura(el.Secao([(0.60, 0.0, 0.07), (0.10, -0.07, 0.15)]), 40.0, 0.19) == pytest.approx(0.0015)
+
+
+@pytest.mark.parametrize("as_, esperado", [
+    (0.0, (10.0, 3, True)), (2.0, (10.0, 3, True)),          # 3 ø10 = 2,36
+    (3.0, (12.5, 3, True)),                                  # 3 ø12,5 = 3,68
+    (9.0, (20.0, 3, True)),                                  # 3 ø20 = 9,42
+    (10.0, (20.0, 4, True)),                                 # 4 ø16 = 8,04 não chega; 4 ø20 = 12,57
+    (20.0, (20.0, 6, False)),                                # 6 ø20 = 18,85
+])
+def test_barras_por_vao(as_, esperado):
+    assert pr.barras_por_vao(as_) == esperado
+
+
+def test_delta_sigma_p_com_a_largura_da_face_comprimida(monkeypatch):
+    """Nervura T de 60 × 7 com alma de 10 × 15 e um cabo de Ap: no positivo comprime a mesa (bc = 0,60) com dp = 0,22 − 0,04 = 0,18; no negativo,
+    a alma (bc = 0,10) com o cabo a 4 cm do topo, dp = 0,18. ρp = Ap/(bc·dp), seis vezes maior no negativo. Vão de 7,2 m: L/dp = 40 > 35,
+    Δσp = 70 + fck/(300·ρp). C40, Ap = 1,0 cm²: ρp = 1e-4/0,108 = 9,26e-4 → 70 + 144 = 214 → 210; negativo ρp = 5,56e-3 → 70 + 24 = 94 MPa."""
+    from types import SimpleNamespace as NS
+
+    from estructo.lajes import elevacao_rpu as el
+    monkeypatch.setattr(el, "cordoalha_da_bitola", lambda _b: (1.0, 1900.0))
+    monkeypatch.setattr(el, "vao_maximo", lambda _ev: 7.2)
+    usados = []
+    monkeypatch.setattr(el, "armadura_elu", lambda _sc, _b, md, _z, np_, *_a: usados.append((md, np_)) or el.ArmaduraElu(0.0, 0.0, True))
+    sc = el.Secao([(0.60, 0.0, 0.07), (0.10, -0.07, 0.15)])
+    ev = NS(n_adotado=1, largura=0.60, pinf=100.0, referencia=0.0, estacoes=[0.0, 3.6], secoes=[sc, sc],
+            cabo=NS(z=lambda x: -4.0 if x == 0.0 else -18.0))
+    ar = el.armaduras_da_rpu(ev, NS(bitola=12.7, cordoalhas_por_cabo=1), [0.0, 30.0], [-20.0, 0.0], 40.0)
+    # σp∞ = 100 kN/1 cm² = 1000 MPa; Np por metro = (1/0,60)·σpd/10
+    assert dict(usados) == {-20.0: pytest.approx(1094.0 / 6.0), 30.0: pytest.approx(1210.0 / 6.0)}
+    assert (ar.delta_sigma_p, ar.sigma_pd) == (pytest.approx(94.0), pytest.approx(1094.0))
+
+
+def _outra(lp, regioes, pilares, caixas):
+    la = lp.passiva_rpus
+    outra = pr.Laje(la.lida, la.c, regioes, pilares, la.par, la.op)
+    outra.caixas = caixas
+    return outra
+
+
+def _com_inf(nome, b0, b1, total, vao, d):
+    r = _faixa(nome, b0, b1, {}, vao, d)
+    r.inf = np.full(len(r.u), total)
+    return r
+
+
+def _sem_fileira(la):
+    """As cubetas sem a fileira de y = 1,93 a 2,46 m: maciço de y = 1,845 a 2,545 m."""
+    return [c for c in la.caixas if not 1.9 < c[1] < 2.0]
+
+
+def test_emendas_na_linha_de_pilares(retangular):
+    """C30, ø10: ℓb = 10/4·434,8/3,258 = 334 mm; todas na mesma seção 2,0·ℓb = 667 → 70 cm. Barras de 0 a 24 m com pilares em 5, 13 e 20 m: o
+    primeiro pedaço acaba 35 cm depois do pilar de 5 m (o de 13 m está a mais de 12 m), o segundo em 13,35 m, e o resto tem 11,35 m.
+    O pilar de 9 m, fora da faixa das barras, não conta enquanto houver pilar nela."""
+    def pilar(x, y=2.2):
+        return pr.Pilar(f"P{x}", (x, y), (x - 0.2, y - 0.2, x + 0.2, y + 0.2), False)
+    lp = retangular[2]
+    nela, fora = [pilar(5.0), pilar(13.0), pilar(20.0)], pilar(9.0, 4.0)
+    partes = _outra(lp, [], [*nela, fora], [])._pedacos_nos_apoios("x", 0.0, 24.0, 10.0, (0, 0), 1.9, 2.5)
+    assert partes == [pytest.approx(q) for q in [(0, 5.35), (4.65, 13.35), (12.65, 24)]]
+
+
+def test_o_excedente_vai_para_a_linha_de_pilares(retangular):
+    """RPU em x com 14 cm² na laje de 5 m e uma fileira de cubetas cheia na linha do pilar: as nervuras ficam com 2 barras da mínima e a faixa
+    maciça leva o resto; o total em cada seção cobre os 14 cm²."""
+    lp = retangular[2]
+    la = _outra(lp, [_com_inf("R", 0.0, 5.0, 14.0, 6.0, "x"), _com_inf("RY", 0.0, 6.0, 0.0, 5.0, "y")],
+                [pr.Pilar("P1", (3.0, 2.2), (2.8, 2.0, 3.2, 2.4), False)], _sem_fileira(lp.passiva_rpus))
+    la.positivas()
+    assert la.faixas_dos_pilares("x") == [pytest.approx((1.845, 2.545))]
+    nervuras = [p for p in la.posicoes if p.por_nervura and p.direcao == "x"]
+    minimo = min(b for b in la.op.bitolas_nervura if 2 * _area(b) >= la._minima_da_nervura("x", 0.67))
+    assert {(p.bitola, p.por_nervura) for p in nervuras} == {(minimo, 2)}
+    nas = sum(f.quantidade * _area(p.bitola, 2) for p in nervuras for f in p.faixas)
+    na_faixa = sum(f.quantidade * _area(p.bitola) for p in la.posicoes if p.papel == pr.PAPEL_COMPLEMENTAR and p.direcao == "x"
+                   for f in p.faixas if 1.8 < f.inicio[1] < 2.6)
+    assert nas < 14.0 <= nas + na_faixa
+
+
+def test_complementares_3_por_vao_no_macico(retangular):
+    """Na fileira cheia (0,70 m entre cubetas), as barras em y vão 3 em cada um dos 8 vãos de cubetas, com 0,70 − 2·c de reta; uma cubeta cheia
+    sozinha (passagem de tubo) não leva nenhuma."""
+    lp = retangular[2]
+    regioes = [_com_inf("R", 0.0, 5.0, 0.0, 6.0, "x"), _com_inf("RY", 0.0, 6.0, 0.0, 5.0, "y")]
+    todas = lp.passiva_rpus.caixas
+
+    def curtas(caixas):
+        la = _outra(lp, regioes, [], caixas)
+        la.positivas()
+        return la, [(p, f) for p in la.posicoes if p.papel == pr.PAPEL_COMPLEMENTAR for f in p.faixas
+                    if math.dist(*f.eixo) < 1.5]
+    la, faixas = curtas(_sem_fileira(lp.passiva_rpus))
+    colunas = len({round(c[0], 3) for c in todas})
+    ((p, f),) = faixas
+    assert (p.direcao, p.bitola, f.quantidade) == ("y", 10.0, 3 * colunas)
+    assert math.dist(*f.eixo) == pytest.approx(0.70 - 2 * la.par.cobrimento)
+    uma = next(c for c in todas if 1.9 < c[1] < 2.0 and 2.5 < c[0] < 3.5)
+    assert curtas([c for c in todas if c is not uma])[1] == []
+    assert curtas(todas)[1] == []

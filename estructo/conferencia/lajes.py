@@ -24,6 +24,7 @@ from itertools import pairwise
 from estructo.conferencia import NAO_VERIFICAVEL, ItemConferencia, Ocorrencia, item
 
 INFERIOR, SUPERIOR = "inferior", "superior"        # `lajes.dimensionamento.INFERIOR/SUPERIOR`
+COMPLEMENTAR = "complementar"                      # `laje_desenho.COMPLEMENTAR` (D-3102): barras de baixo, conferidas com as da positiva
 COMPRIMENTO_COMERCIAL_CM = 1200                    # barra de 12 m (D-441, submúltiplo de 12 m)
 TOL = 1e-3                                         # m
 SEM_PLANTA = "nenhuma planta de armadura de laje gerada; detalhe as lajes e confira de novo"
@@ -35,17 +36,18 @@ def plantas_de_lajes(edificio) -> dict[str, dict[str, object]]:
     saida: dict[str, dict[str, object]] = {}
     for doc in edificio.documentos:
         app = doc.aplicacao or {}
-        if app.get("tipo") != "laje" or app.get("face") not in (INFERIOR, SUPERIOR):
+        face = INFERIOR if app.get("face") == COMPLEMENTAR else app.get("face")
+        if app.get("tipo") != "laje" or face not in (INFERIOR, SUPERIOR):
             continue
         faces = saida.setdefault(doc.pavimento_id or "", {})
-        a = faces.setdefault(app["face"], doc)
-        if a is not doc and ("ampliada" in app or "ampliada" in a.aplicacao):
-            faces[app["face"]] = _juntas(a, doc)
+        a = faces.setdefault(face, doc)
+        if a is not doc and any("ampliada" in q or q.get("face") == COMPLEMENTAR for q in (app, a.aplicacao)):
+            faces[face] = _juntas(*((doc, a) if a.aplicacao.get("face") == COMPLEMENTAR else (a, doc)))
     return saida
 
 
 def _juntas(a, b):
-    """D-3101: a planta do pavimento com as lajes, as barras e os dados da planta à parte (`laje_desenho.AMPLIADA`)."""
+    """D-3101: a planta do pavimento com as lajes, as barras e os dados da planta à parte (`laje_desenho.AMPLIADA`) ou da positiva complementar."""
     import copy
     junto = copy.copy(a)
     junto.objetos = [*a.objetos, *b.objetos]

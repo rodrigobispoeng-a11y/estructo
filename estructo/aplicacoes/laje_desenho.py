@@ -65,8 +65,10 @@ DIMENSAO_MM = DIM_MM              # dimensão de viga e pilar, igual à da laje 
 AFASTA_TITULO_VIGA_MM = 1.0      # do título da viga até a linha da face
 ROTULO_MM = NOME_MM                # título de vigas e pilares, igual ao da laje (3 mm; pedido de 22/11/2026)
 ESPACO_TITULO_MM = 6.0           # livre entre o topo do desenho e a base da escala do título (22/11/2026)
+COMPLEMENTAR = "complementar"      # D-3102: a planta com as barras de baixo das faixas maciças da nervurada protendida
 CISALHAMENTO = "cisalhamento"      # D-2615: a «face» da planta só com os estribos (não é inferior nem superior)
-ROTULOS = {dm.INFERIOR: "Armadura positiva", dm.SUPERIOR: "Armadura negativa", CISALHAMENTO: "Armadura de cisalhamento"}
+ROTULOS = {dm.INFERIOR: "Armadura positiva", COMPLEMENTAR: "Armadura positiva complementar", dm.SUPERIOR: "Armadura negativa",
+           CISALHAMENTO: "Armadura de cisalhamento"}
 AMPLIADA = "ampliada"            # D-3101: na aplicação da planta à parte, os nomes das lajes dela
 
 
@@ -81,7 +83,7 @@ def titulo_da_planta(pavimento, nome: str) -> str:
     curto = nome_curto(pavimento)
     pav = f"PAV. {curto}"                  # «PAV.» em todos, cobertura e ático também (Rodrigo, 09/12/2026)
     resto = nome[len(pavimento.nome):] if nome.startswith(pavimento.nome) else f" - {nome}"
-    for r in ROTULOS.values():
+    for r in sorted(ROTULOS.values(), key=len, reverse=True):
         resto = resto.replace(r, r.title().replace(" De ", " de "))
     return f"{pav}{resto}"
 TIPO = "laje"
@@ -3498,6 +3500,15 @@ PESO_ALINHADAS = 100
 BARRAS_FORA_DA_CHAMADA = 24          # posições tentadas para a barra que cruza a chamada de outra (e para as faixas)
 
 
+def _mesma_faixa_estreita(f, g, mm) -> bool:
+    """Se as barras `f` e `g` representam a mesma faixa, estreita demais para as duas ficarem a `SEPARA_ALINHADAS_MM` uma da outra."""
+    if not f.faixa or not g.faixa:
+        return False
+    k = 0 if abs(_reta(f)[0][1] - _reta(f)[1][1]) < 1e-9 else 1
+    da_f, da_g = (sorted((q.faixa[0][1 - k], q.faixa[1][1 - k])) for q in (f, g))
+    return max(abs(u - v) for u, v in zip(da_f, da_g)) < 0.02 and 0.7 * (da_f[1] - da_f[0]) < SEPARA_ALINHADAS_MM * mm
+
+
 def _alinhadas(f, g, mm, t=None) -> bool:
     """As barras `f` (na posição transversal `t`, ou onde está) e `g`, na mesma linha e com as pontas encostadas ou
     sobrepostas: no papel, um ferro só. O reforço do furo, a armadura de canto e as faixas estreitas têm arranjo
@@ -3509,7 +3520,10 @@ def _alinhadas(f, g, mm, t=None) -> bool:
     k = 0 if abs(a[1] - b[1]) < 1e-9 else 1
     if (0 if abs(c[1] - d[1]) < 1e-9 else 1) != k:
         return False
-    return abs((a[1 - k] if t is None else t) - c[1 - k]) < SEPARA_ALINHADAS_MM * mm - 1e-9 and \
+    separa = SEPARA_ALINHADAS_MM * mm
+    if _mesma_faixa_estreita(f, g, mm):                        # uma em cada lado da faixa basta
+        separa = 0.7 * abs(f.faixa[1][1 - k] - f.faixa[0][1 - k])
+    return abs((a[1 - k] if t is None else t) - c[1 - k]) < separa - 1e-9 and \
         max(min(a[k], b[k]), min(c[k], d[k])) - min(max(a[k], b[k]), max(c[k], d[k])) < FOLGA_PONTAS_ALINHADAS_MM * mm
 
 
@@ -3596,6 +3610,23 @@ def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
                     break
         por(atual if melhor is None else melhor)
 
+    # as da mesma faixa estreita (linha de pilares da nervurada protendida): uma num lado dela, a seguinte no outro
+    soltas = [f for f in centradas if f.faixa and not getattr(f, "faixa_estreita", False) and not getattr(f, "toco_do_furo", None)]
+    for k in (0, 1):
+        fila = sorted((f for f in soltas if eixo(f) == k), key=lambda f: min(q[k] for q in _reta(f)))
+        fixas: dict = {}                       # id do ferro → o lado da faixa em que ficou
+        for i, f in enumerate(fila):
+            for g in fila[i + 1:]:
+                if id(g) not in fixas and _mesma_faixa_estreita(f, g, mm) and _alinhadas(f, g, mm, _reta(g)[0][1 - k]):
+                    lado = fixas.setdefault(id(f), 1)
+                    fixas[id(g)] = 1 - lado
+        for f in fila:
+            if id(f) in fixas:
+                dv = sorted(q[1 - k] for q in f.faixa[:2])[fixas[id(f)]] - _reta(f)[0][1 - k]
+                f.pontos = [[q[0], q[1] + dv] if k == 0 else [q[0] + dv, q[1]] for q in f.pontos]
+                f.barra_fixa = True
+                guardados.pop(id(f), None)
+
     for f in ferros:
         fx = f.faixa
         if not fx or len(fx) < 4 or getattr(f, "faixa_estreita", False) or getattr(f, "toco_do_furo", None) \
@@ -3617,7 +3648,7 @@ def _barras_fora_das_chamadas(ferros, mm, titulos=()) -> None:
                          if not na_viga[0] <= i / BARRAS_FORA_DA_CHAMADA <= na_viga[1]], fx[0][k])
         t0, t1 = sorted((fx[0][1 - k], fx[1][1 - k]))
         n = int(fx[3] or 0)
-        if n >= 5 and f.chamada is None and not getattr(f, "por_nervura", False):
+        if n >= 5 and f.chamada is None and not getattr(f, "por_nervura", False) and not getattr(f, "barra_fixa", False):
             passo = max(1, (n - 2) // BARRAS_FORA_DA_CHAMADA)     # as pontas da faixa, junto da viga, ficam de fora
             fila = [g for g in ferros if _alinhadas(f, g, mm)]
             menor(f, barra, [t0 + (t1 - t0) * j / (n - 1) for j in range(1, n - 1, passo)], a[1 - k])
@@ -4466,10 +4497,17 @@ def _recortar(objetos, rotulos_viga, janela) -> None:
     rotulos_viga[:] = [g for g in rotulos_viga if dentro(g["origem"])]
 
 
+def da_planta(lp, face: str) -> list:
+    """As posições da laje na planta `face`: as complementares das faixas maciças (D-3102) saem na planta delas."""
+    from estructo.lajes.passiva_rpus import PAPEL_COMPLEMENTAR
+    return [p for p in lp.armacao.da_face(dm.INFERIOR if face == COMPLEMENTAR else face)
+            if face == dm.SUPERIOR or (p.papel == PAPEL_COMPLEMENTAR) == (face == COMPLEMENTAR)]
+
+
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
               titulos_forma: bool = True, janela=None, sufixo: str = "", proxima: int = 0) -> dd.DocumentoDesenho:
     """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa, `CISALHAMENTO` = só os
-    estribos, D-2615) do `pavimento`, com as
+    estribos, D-2615; `COMPLEMENTAR`, D-3102) do `pavimento`, com as
     lajes processadas (`lajes.processamento.LajeProcessada` com armação). `janela`: só essa região da fôrma
     (`janela_das_lajes`). `sufixo` do nome e `proxima` (a última marca já usada na outra planta): a planta ampliada (D-3101)."""
     mm = escala / 1000.0
@@ -4541,7 +4579,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             continue                          # T.5N3c: os ferros da face vêm do desenho do TQS, logo abaixo
         # CT.4: na negativa, as barras de cima das nervuras transversais dos blocos com calha (as de baixo vão na montagem)
         transversais = [q for q in getattr(lp, "transversais", ()) or () if q.face == face == dm.SUPERIOR]
-        for pos in [*lp.armacao.da_face(face), *transversais]:
+        for pos in [*da_planta(lp, face), *transversais]:
             # numeração por planta (como o TQS: N1, N2... na positiva e de novo na negativa), na ordem das lajes
             chave = _chave_marca(pos)
             if chave not in marcas:
@@ -4932,11 +4970,11 @@ def separar_positiva_e_negativa(docs: list) -> None:
     negativa, depois dos que já estão nela. Com uma planta só, nada muda (uma folha só)."""
     from estructo.aplicacoes import trelicada_desenho as td
     folha = {id(d): (d.aplicacao or {}).get(td.FOLHA_LAJES) or
-             {dm.INFERIOR: td.POSITIVA, CISALHAMENTO: td.CISALHAMENTO}.get((d.aplicacao or {}).get("face"), td.NEGATIVA)
+             {dm.INFERIOR: td.POSITIVA, COMPLEMENTAR: td.COMPLEMENTAR, CISALHAMENTO: td.CISALHAMENTO}.get((d.aplicacao or {}).get("face"), td.NEGATIVA)
              for d in docs}
     if len(set(folha.values())) < 2:
         return
-    for chave in (td.POSITIVA, td.NEGATIVA, td.CISALHAMENTO):
+    for chave in (td.POSITIVA, td.COMPLEMENTAR, td.NEGATIVA, td.CISALHAMENTO):
         da_folha = [d for d in docs if folha[id(d)] == chave]
         ja = [d for d in da_folha if (d.aplicacao or {}).get(td.FOLHA_LAJES)]
         marcados = {id(d) for d in ja}
@@ -4986,8 +5024,8 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     def plantas(n, lps=boas, jan=janela, sufixo="", primeiras=None):
         depois = primeiras or {}
         feitas = [documento(edificio, pav, lps, face, n, titulos, jan, sufixo, depois.get(face, 0))   # positiva primeiro, como no TQS
-                  for face in (dm.INFERIOR, dm.SUPERIOR)
-                  if any(p.face == face for lp in lps for p in lp.armacao.posicoes)
+                  for face in (dm.INFERIOR, COMPLEMENTAR, dm.SUPERIOR)
+                  if any(da_planta(lp, face) for lp in lps) and not (face == COMPLEMENTAR and (getattr(pav, "armadura_lajes_tqs", None) or {}).get(dm.INFERIOR))
                   # CT.4: laje só com as barras de cima das nervuras transversais (as de baixo saem na montagem)
                   or face == dm.SUPERIOR and any(p.face == face for lp in lps for p in lp.transversais)
                   # D-2919: com laje não armada aqui, a armação importada dela sai nas duas faces
@@ -5016,12 +5054,13 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     # D-3101: a planta que não cabe na escala pedida é recortada na região das lajes, se isso der uma escala maior
     recorte = janela if janela is not None else janela_das_lajes(pav, FRACAO_RECORTE_FOLHA)
     escala, janela = escolher(boas, (janela, recorte), escalas) or (pedida, janela)
-    ampliadas = [] if ruins or trel or getattr(pav, "armadura_lajes_tqs", None) else lajes_da_planta_ampliada(pav, boas, escala, pedida)
+    ampliadas = [] if trel or getattr(pav, "armadura_lajes_tqs", None) else lajes_da_planta_ampliada(pav, boas, escala, pedida)
     ids = {lp.laje_id for lp in ampliadas}
     resto = [lp for lp in boas if lp.laje_id not in ids]
     da_ampliada = escolher(ampliadas, (_janela_de(pav, ampliadas),), [x for x in escalas if x < escala]) if ampliadas else None
     if da_ampliada is not None:
-        escala, janela = escolher(resto, (_janela_de(pav, resto),), escalas) or (escala, janela)
+        # as recusadas ficam na planta do resto, com a tarja
+        escala, janela = escolher(resto, (_janela_de(pav, [*resto, *ruins]),), escalas) or (escala, janela)
         do_pav = plantas(escala, resto, janela)
         ultimas = {d.aplicacao["face"]: max((o.ferro.marca for o in d.objetos if o.ferro is not None), default=0) for d in do_pav}
         nomes = ", ".join(lp.nome for lp in ampliadas)
@@ -5043,7 +5082,7 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     if all((_faces_tqs.get(f) or {}).get("ferros") for f in (dm.INFERIOR, dm.SUPERIOR)):
         _nomear_recusadas(do_pav, pav, ruins)
         ruins = []
-    _tarjar_recusadas(do_pav, pav, [lp for lp in ruins if lp.nome not in _do_tqs])
+    _tarjar_recusadas([d for d in do_pav if not d.aplicacao.get(AMPLIADA)], pav, [lp for lp in ruins if lp.nome not in _do_tqs])
     # fatia 5 (22/11/2026): treliçadas no padrão das pranchas 015 e 016 do escritório. EO.4 (Eng. Rodrigo,
     # 07/12/2026, «Sim, como a entrega real»): duas folhas, como as 027 e 028 da entrega real da OBRA-3. Na
     # positiva, UMA planta (a de montagem, com os ferros positivos das maciças juntados), a fabricação e a tabela

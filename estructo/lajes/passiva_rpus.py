@@ -2,9 +2,10 @@
 
 A elevação da RPU (`elevacao_rpu.armaduras_da_rpu`) dá a passiva em cm²/m ao longo dela. Aqui ela vira barras na planta da laje, com
 as faixas que o TQS e o escritório usam nas protendidas (Manual PavPlus, 5.6, e as folhas da OBRA-4):
-- positiva corrida em cada nervura, nas duas direções, com barras de até 12 m emendadas por traspasse e as emendas desencontradas
-  nas nervuras vizinhas; na laje ou na faixa maciça, por espaçamento;
-- complementar entre as nervuras nas faixas maciças que elas atravessam (capitéis e linhas de pilares), onde a mínima é maior;
+- positiva de 2 barras em cada nervura, nas duas direções, uma por vão, emendadas nas linhas de pilares (D-3102); na laje maciça, por
+  espaçamento, em barras de até 12 m com as emendas desencontradas;
+- complementar, em planta própria: 3 barras em cada vão entre nervuras em todo maciço que as interrompe (capitéis, faixa junto da viga) e
+  ao longo das linhas de pilares, que levam o aço de cálculo além das 2 barras de cada nervura;
 - negativa concentrada sobre cada pilar sem viga: a largura do pilar mais 1,5h de cada lado, pelo menos 4 barras a até 30 cm, até
   1/6 do vão livre além da face (NBR 6118:2023, 20.3.2.6);
 - negativa distribuída onde a RPU tem momento negativo sem pilar na faixa dela e sobre a viga entre duas protendidas;
@@ -40,7 +41,13 @@ S_MAX_CORRIDA = 0.30             # m, positiva das faixas e lajes maciças (hip�
 S_FOLGADO = 0.15                 # m, espaçamento preferido sobre o pilar: menos barras e mais espaço para o concreto
 S_MIN = 0.10                     # m
 BARRAS_NO_PILAR = 4              # (20.3.2.6)
-MACICO_MINIMO = 1.0              # m: a faixa maciça mais curta que isto, entre a viga e a 1.ª cubeta, fica sem complementar
+MACICO_MINIMO = 0.30             # m: o maciço mais curto que isto, entre a viga e a 1.ª cubeta, fica sem complementar (D-3102)
+PONTA_IGUAL = 0.30               # m: as barras vizinhas da nervurada com pontas a menos que isto ficam no mesmo grupo, cada uma com a dela
+RHO_MIN_ABSOLUTA = 0.0015        # 17.3.5.2.1
+BARRAS_POR_VAO = 3               # complementares no vão entre duas nervuras (D-3102)
+BITOLAS_COMPLEMENTAR = (10.0, 12.5, 16.0, 20.0)
+BITOLA_NEGATIVA = 8.0            # mm, a menor dos negativos distribuídos e de borda (D-3102)
+S_MAX_NEGATIVA = 0.175           # m, idem
 SEM_MOMENTO = 0.05               # cm²/m: abaixo disto a passiva de cálculo não pede barra
 FURO_DESVIO = 0.50               # m, de través às barras: até aqui elas só se afastam (hipótese D-3100)
 ALCANCE_REFORCO = 1.00            # m, da face do furo até a barra de reforço mais longe
@@ -70,6 +77,7 @@ class Regiao:
     largura: np.ndarray
     sem_solucao: list = field(default_factory=list)          # [(u0, u1, "sup" ou "inf")]
     frageis: list = field(default_factory=list)              # idem: x/d acima do limite (14.6.4.3)
+    ap: float = 0.0                                          # cm² da armadura ativa na largura toda
 
     def em(self, v: np.ndarray, u) -> float:
         return float(np.interp(u, self.u, v))
@@ -203,6 +211,7 @@ def _calcular(grelha, edificio, pavimento, rpu, central: dict, nome: str, fck: f
     poligonos = [_poligono(q[0]) for q in er.regioes_da_rpu(pavimento, rpu)]
     r = _regiao(nome, d, poligonos, us, sup, inf, ms, mi, secoes, b)
     ordem = np.argsort(us)
+    r.ap = arm.ap_por_metro * b if protendida else 0.0
     r.frageis = [q for q in _trechos(r.u, np.asarray(frageis, bool)[ordem], "") if not any(r.nao_coube(f, q[0], q[1]) for f in ("sup", "inf"))]
     return r
 
@@ -276,6 +285,27 @@ def traspasse(fck: float, phi: float, todas: bool = False) -> float:
     vizinhas têm as emendas desencontradas) ou 2,0 (`todas` na mesma seção), para cima em múltiplo de 5 cm."""
     v = max((2.0 if todas else 1.8) * lb_reta(fck, phi), 15 * phi / 1000, 0.20)
     return math.ceil(v * 20 - 1e-9) / 20
+
+
+def rho_min_da_nervura(secao, fck: float, d: float, fyk: float = 500.0) -> float:
+    """ρmín da seção T de uma nervura no positivo (17.3.5.2.1): As de Md,mín = 0,8·W0·fctk,sup sobre a área bruta, com pelo menos 0,15 %.
+    `secao`: `elevacao_rpu.Secao` de uma nervura; `d` em m. A Tabela 17.3 vale para a seção retangular (D-3102)."""
+    from estructo.lajes import elevacao_rpu as el
+    w0 = secao.inercia / (secao.cg - secao.fundo)                                             # m³
+    md = 0.8 * w0 * 1.3 * el.fctm(fck) * 1e3                                                  # kN·m
+    largura = secao.largura_na_face(True)
+    as_ = el.armadura_elu(secao, largura, md / largura, 0.0, 0.0, fck, secao.altura - d, fyk).as_ * largura        # cm²
+    return max(as_ / (secao.area * 1e4), RHO_MIN_ABSOLUTA)
+
+
+def barras_por_vao(as_: float) -> tuple[float, int, bool]:
+    """(φ, barras, coube) das complementares no vão entre duas nervuras: 3, na menor bitola de `BITOLAS_COMPLEMENTAR` que dá `as_`
+    (cm²); se nem ø20 basta, mais barras."""
+    for n in range(BARRAS_POR_VAO, 2 * BARRAS_POR_VAO + 1):
+        for b in BITOLAS_COMPLEMENTAR:
+            if n * dm.area_barra(b) >= as_ - 1e-9:
+                return b, n, True
+    return BITOLAS_COMPLEMENTAR[-1], 2 * BARRAS_POR_VAO, False
 
 
 def barras_no_pilar(as_: float, largura: float, bitolas, phi_max: float) -> tuple[float, int, bool]:
@@ -396,6 +426,7 @@ class Laje:
         self.posicoes: list = []
         self.camadas: list = []
         self.avisos: list = []
+        self.concentrado: dict = {}        # id da região → cm²/m que a faixa maciça da linha de pilares leva a mais, nas estações dela
 
     # --- geometria
     def intereixo(self, d: str) -> float:
@@ -426,7 +457,12 @@ class Laje:
         dentro = [r for r in self.regioes[d] if any(a - 1e-3 <= u <= b + 1e-3 for a, b in r.intervalos(t))]
         if not dentro:
             dentro = sorted(self.regioes[d], key=lambda r: min(p.distance(_ponto(_pt(d, u, t))) for p in r.poligonos))[:1]
-        calc = sum(r.por_metro(getattr(r, face), u) for r in dentro)
+        if face == "inf" and self.concentrado:
+            na_macica = any(a - 1e-3 <= t <= b + 1e-3 for a, b in self.faixas_dos_pilares(d))
+            calc = sum((r.em(self.concentrado[id(r)], u) if na_macica else 0.0) if id(r) in self.concentrado else r.por_metro(r.inf, u)
+                       for r in dentro)
+        else:
+            calc = sum(r.por_metro(getattr(r, face), u) for r in dentro)
         rho = max((r.em(getattr(r, f"rho_{face}"), u) for r in dentro), default=0.0)
         return calc, rho * area_m
 
@@ -453,13 +489,7 @@ class Laje:
         f0, f1 = (y0, y1) if d == "x" else (x0, x1)
         if not self.caixas:
             return [], [(f0, f1)]
-        # as fileiras de cubetas (as cortadas pelo capitel ou pela viga não mudam a fileira)
-        fileiras: list = []
-        for a, b in sorted((c[k], c[k + 2]) for c in self.caixas):
-            if fileiras and a < fileiras[-1][1] - 1e-3:
-                fileiras[-1] = (fileiras[-1][0], max(fileiras[-1][1], b))
-            else:
-                fileiras.append((a, b))
+        fileiras = self._fileiras(d)
         passo = self.intereixo(d)
         nervuras, macicas = [], []
         for (_a0, b0), (a1, _b1) in zip([(f0, f0), *fileiras], [*fileiras, (f1, f1)]):
@@ -469,20 +499,97 @@ class Laje:
                 macicas.append((b0, a1))
         return nervuras, macicas
 
+    def _fileiras(self, d: str) -> list:
+        """[(t0, t1)] das fileiras de cubetas ao longo de `d` (as cortadas pelo capitel ou pela viga não mudam a fileira)."""
+        k = 1 if d == "x" else 0
+        fileiras: list = []
+        for a, b in sorted((c[k], c[k + 2]) for c in self.caixas):
+            if fileiras and a < fileiras[-1][1] - 1e-3:
+                fileiras[-1] = (fileiras[-1][0], max(fileiras[-1][1], b))
+            else:
+                fileiras.append((a, b))
+        return fileiras
+
     def _amostras(self, u0: float, u1: float) -> list:
         n = max(2, math.ceil((u1 - u0) / PASSO) + 1)
         return list(np.linspace(u0, u1, n))
+
+    def faixas_dos_pilares(self, d: str) -> list:
+        """As faixas maciças de ponta a ponta em `d` que passam por um pilar sem viga: é nelas que correm os cabos concentrados."""
+        k = 1 if d == "x" else 0
+        _nervuras, macicas = self.faixas_transversais(d)
+        return [(a, b) for a, b in macicas if any(not p.com_viga and a - 1e-3 <= p.centro[k] <= b + 1e-3 for p in self.pilares)]
+
+    def _concentrar(self, d: str, nervuras: list) -> None:
+        """D-3102: na nervurada, o aço de cálculo da região que as 2 barras mínimas de cada nervura não cobrem vai para a faixa maciça
+        da linha de pilares dela, com os cabos concentrados; sem essa faixa, fica por igual na largura."""
+        faixas = self.faixas_dos_pilares(d)
+        tem = {t: self.op.barras_por_nervura * dm.area_barra(self._bitola_da_nervura(d, t)) for t in nervuras}
+        o = "y" if d == "x" else "x"
+        for r in self.regioes[d]:
+            novo = np.zeros(len(r.u))
+            for i, u in enumerate(r.u):
+                trechos = [q for p in r.poligonos for q in cortar(p, o, float(u))]
+                largura = sum(max(0.0, min(b, f1) - max(a, f0)) for a, b in trechos for f0, f1 in faixas)
+                falta = r.inf[i] - sum(v for t, v in tem.items() if any(a <= t <= b for a, b in trechos))
+                if falta > 0.0 and largura < LARGURA_MINIMA:
+                    break
+                novo[i] = max(falta, 0.0) / max(largura, LARGURA_MINIMA)
+            else:
+                self.concentrado[id(r)] = novo
+
+    def _minima_da_nervura(self, d: str, t: float) -> float:
+        """cm² de uma nervura em `t`: ρs ≥ ρmín − 0,5·ρp ≥ 0,5·ρmín (Tabela 19.1), com o ρmín da seção T dela."""
+        from estructo.lajes import elevacao_rpu as el
+        area, mesa, capa = self.area_t(d), self.intereixo(d), self.nervura.capa
+        alma = (area / 1e4 - mesa * capa) / (self.h - capa)
+        secao = el.Secao([(mesa, 0.0, capa), (alma, -capa, self.h - capa)])
+        rho = rho_min_da_nervura(secao, self.par.fck, self.h - self.par.cobrimento - self.op.bitolas_nervura[0] / 2000, self.par.fyk)
+        ativas = [r.ap / max(float(np.max(r.largura)), 1e-6) * mesa / area for r in self.regioes[d] if r.intervalos(t)]
+        return max(rho - 0.5 * min(ativas, default=0.0), 0.5 * rho) * area
+
+    def _bitola_da_nervura(self, d: str, t: float) -> float:
+        """mm: a menor bitola com que as barras da nervura em `t` cobrem a mínima dela."""
+        n, pede = self.op.barras_por_nervura, self._minima_da_nervura(d, t)
+        return min((b for b in self.op.bitolas_nervura if n * dm.area_barra(b) >= pede - 1e-9), default=max(self.op.bitolas_nervura))
 
     def positivas(self) -> None:
         for d in ("x", "y"):
             nervuras, macicas = self.faixas_transversais(d)
             linhas = [q for t in nervuras for q in self.linhas(d, t)]
             if linhas:
+                self._concentrar(d, nervuras)
                 self._nas_nervuras(d, linhas)
             for t0, t1 in macicas:
                 self._nas_macicas(d, t0, t1)
             if self.caixas:
-                self._complementares(d, nervuras)
+                self._complementares(d)
+
+    def _linhas_de_apoio(self, d: str, t0: float, t1: float) -> list:
+        """As coordenadas em `d` das linhas de pilares, em ordem, onde as barras de baixo entre `t0` e `t1` se emendam: as dos pilares da
+        própria faixa ou, se nenhum está nela, as de todos os da laje."""
+        k = 0 if d == "x" else 1
+        us: list = []
+        nela = [p for p in self.pilares if p.caixa[1 - k] <= t1 and p.caixa[3 - k] >= t0]
+        for u in sorted(p.centro[k] for p in nela or self.pilares):
+            if us and u - us[-1][0] < 1.0:
+                us[-1].append(u)
+            else:
+                us.append([u])
+        return [float(np.mean(v)) for v in us]
+
+    def _pedacos_nos_apoios(self, d: str, a: float, b: float, phi: float, dobras: tuple, t0: float, t1: float) -> list:
+        """[(início, fim)] em `d` das barras de `a` a `b`: até 12 m, todas emendadas na linha de pilares mais longe que a barra alcança
+        (traspasse com α0t = 2,0); sem linha ao alcance, onde a barra acaba."""
+        lap, (p0, p1) = traspasse(self.par.fck, phi, todas=True), (v / 100 for v in dobras)
+        apoios, saida, i, perna = self._linhas_de_apoio(d, t0, t1), [], a, p0
+        while b - i + perna + p1 > BARRA_MAX + 1e-9:
+            limite = i + BARRA_MAX - perna
+            alvo = max((u + lap / 2 for u in apoios if i + 2.0 <= u + lap / 2 <= limite and b - u + lap / 2 >= 2.0), default=limite)
+            fim = min(alvo, b - 2.0 + lap)
+            saida.append((i, fim))
+            i, perna = fim - lap, 0.0
+        return [*saida, (i, b)]
 
     def _dobras(self, d: str, linha: Linha) -> tuple[int, int]:
         """cm: a positiva sobe na viga extrema; na continuidade e na borda livre segue reta (nela há o U)."""
@@ -490,18 +597,19 @@ class Laje:
         return tuple(alto if self.op.dobra_extremo and not p.livre and not p.continua else 0 for p in (linha.a, linha.b))
 
     def _nas_nervuras(self, d: str, linhas: list) -> None:
-        passo, area = self.intereixo(d), self.area_t(d)
+        passo, area, n = self.intereixo(d), self.area_t(d), self.op.barras_por_nervura
         feitas = []
         for q in linhas:
             a, b = q.a.u - q.a.alem, q.b.u + q.b.alem
-            calc, minimo = self._maximos(d, [q.t], self._amostras(q.a.u, q.b.u), area / passo)
+            calc, _tabela = self._maximos(d, [q.t], self._amostras(q.a.u, q.b.u), area / passo)
+            minimo = self._minima_da_nervura(d, q.t) / passo
             as_calc = max(calc, minimo) * passo
-            phi, n, ok = quantidade_por_nervura(as_calc, self.op.bitolas_nervura, self.op.barras_por_nervura)
+            phi, _um, ok = quantidade_por_nervura(as_calc / n, self.op.bitolas_nervura, 1)
             if not ok:
                 self._avisar(f"nervura em {d} a {q.t:.2f} m: {as_calc:.2f} cm² não cabem em {n} barras: aumente a altura ou a protensão")
             feitas.append((q, a, b, phi, n, calc, minimo, self._falha(d, [q.t], q.a.u, q.b.u)))
-        for grupo in _grupos(feitas, passo, LINHAS_IGUAIS):
-            self._corridas(d, grupo, dm.INFERIOR, passo, por_nervura=True)
+        for grupo in _grupos(feitas, passo, LINHAS_IGUAIS, PONTA_IGUAL):
+            self._por_vaos(d, [grupo], dm.INFERIOR, passo, por_nervura=True)
 
     def _corridas(self, d: str, grupo: list, papel: str, passo: float, por_nervura: bool) -> None:
         """Um grupo de linhas vizinhas com a mesma barra: os pedaços de até 12 m, com as emendas das linhas pares de um lado e as das
@@ -545,11 +653,51 @@ class Laje:
         self._camada(papel, d, dm.INFERIOR, phi, passo / max(n, 1), max(r[5] for r in grupo), max(r[6] for r in grupo),
                      falha=any(r[7] for r in grupo))
 
+    def _por_vaos(self, d: str, grupos: list, papel: str, passo: float, por_nervura: bool = False, bitola=None) -> None:
+        """Grupos de linhas vizinhas da nervurada: uma barra por vão, com as emendas de todas nas linhas de pilares (D-3102). O pedaço
+        igual em grupos vizinhos sai numa faixa só. `bitola(u0, u1)`: a bitola do pedaço, quando ela muda de um vão para o outro."""
+        t0, t1 = min(r[0].t for g in grupos for r in g), max(r[0].t for g in grupos for r in g)
+        feitos: list = []                                      # [linhas (t, início, fim), dobras, número do pedaço, quantos, bitola, por nervura]
+        for grupo in grupos:
+            phi, n = grupo[0][3], grupo[0][4]
+            dobras = self._dobras(d, grupo[0][0])
+            partes = self._pedacos_nos_apoios(d, min(r[1] for r in grupo), max(r[2] for r in grupo), phi, dobras, t0, t1)
+            novos = []
+            for k, (i, f) in enumerate(partes):
+                primeiro, ultimo = k == 0, k == len(partes) - 1
+                cada = [(r[0].t, r[1] if primeiro else i, r[2] if ultimo else f) for r in grupo]
+                novos.append([[q for q in cada if q[2] - q[1] > 0.05], (dobras[0] if primeiro else 0, dobras[1] if ultimo else 0), k,
+                              len(partes), bitola(i, f) if bitola else phi, n])
+            for novo in novos:
+                igual = next((q for q in feitos if novo[0] and q[0] and q[1] == novo[1] and q[4:] == novo[4:]
+                              and abs(novo[0][0][0] - q[0][-1][0]) < 1.5 * passo
+                              and all(abs(novo[0][0][v] - q[0][-1][v]) < 0.02 for v in (1, 2))), None)
+                if igual is not None:
+                    igual[0].extend(novo[0])
+                elif novo[0]:
+                    feitos.append(novo)
+            self._camada(papel, d, dm.INFERIOR, phi, passo / (n if por_nervura else 1), max(r[5] for r in grupo), max(r[6] for r in grupo),
+                         falha=any(r[7] for r in grupo))
+        for cada, dobras, k, quantos, phi, n in feitos:
+            # a linha desenhada alterna de um pedaço para o outro: em sequência pareceriam uma barra só
+            ponta = 0.3 if len(cada) * passo > 1.5 else 0.0                    # na faixa estreita, as barras de fora
+            frac = 0.5 if quantos == 1 else (ponta if k % 2 else 0.999 - ponta)
+            t, i, f = cada[min(len(cada) - 1, int(frac * len(cada)))]
+            varia = max(abs(q[1] - i) + abs(q[2] - f) for q in cada) > 0.02
+            reta = float(np.mean([v - u for _t, u, v in cada])) if varia else f - i
+            m = i + (0.4 if k % 2 else 0.6) * (f - i)
+            faixa = am.Faixa([_pt(d, i, t), _pt(d, f, t)], _pt(d, m, cada[0][0]), _pt(d, m, cada[-1][0]), len(cada), "", d, d, parcial=True,
+                             variavel=varia and any(abs(v - u - reta) > 0.02 for _t, u, v in cada), barras=tuple(cada) if varia else ())
+            self._por(am.PosicaoLaje(0, papel, dm.INFERIOR, d, phi, passo, [dobras[0], am._cm(reta), dobras[1]], [faixa],
+                                     por_nervura=n if por_nervura else 0))
+
     def _nas_macicas(self, d: str, t0: float, t1: float) -> None:
         """A faixa sem cubeta de ponta a ponta (linha de pilares, faixa junto da viga, laje maciça): barras por espaçamento."""
         def muda(t):
             """As barras de um lado e do outro de `t` têm pontas diferentes (uma quina do contorno)."""
             de, para = ([(q.a.u, q.b.u, q.a.livre, q.b.livre) for q in self.linhas(d, t + v)] for v in (-0.02, 0.02))
+            if self.caixas:                                    # as barras de cada trecho param nas pontas delas; só a quina que muda o vão corta
+                return len(de) != len(para) or any(min(q[1], w[1]) - max(q[0], w[0]) < 0.6 * max(q[1] - q[0], w[1] - w[0]) for q, w in zip(de, para))
             return len(de) != len(para) or any(abs(q[0] - w[0]) + abs(q[1] - w[1]) > 0.10 or q[2:] != w[2:] for q, w in zip(de, para))
 
         k = 1 if d == "x" else 0
@@ -562,18 +710,40 @@ class Laje:
                     continue
                 area = self.h * 1e4
                 varios = np.linspace(f0, f1, 2 * max(1, math.ceil((f1 - f0) / 1.0)) + 1)[1::2]          # o meio de cada metro da faixa
-                calc, minimo = self._maximos(d, varios, self._amostras(q.a.u, q.b.u), area)
-                phi, s, avisos = dm.escolher(max(calc, minimo, 0.01), S_MAX_CORRIDA, self.h * 1000 / 8, self.par, dm.INFERIOR)
+                # as linhas da faixa que passam desta (uma quina que não a corta) também contam no cálculo
+                juntas = [q, *(g for t in varios for g in self.linhas(d, t) if min(g.b.u, q.b.u) - max(g.a.u, q.a.u) > 0.5 * (q.b.u - q.a.u))]
+                u0, u1 = min(g.a.u for g in juntas), max(g.b.u for g in juntas)
+                calc, minimo = self._maximos(d, varios, self._amostras(u0, u1), area)
+                bitola = None
+                if self.caixas:                                # a complementar da nervurada (D-3102)
+                    (phi, por_vao, ok), modulo = barras_por_vao(max(calc, minimo) * self.intereixo(d)), self.intereixo(d)
+                    s, avisos = modulo / por_vao, [] if ok else [f"As = {max(calc, minimo):.2f} cm²/m não cabe"]
+
+                    def bitola(i, f, varios=varios, por_vao=por_vao, modulo=modulo, maior=phi):
+                        pede = max(self._maximos(d, varios, self._amostras(i, f), area)) * modulo
+                        return min((b for b in BITOLAS_COMPLEMENTAR if por_vao * dm.area_barra(b) >= pede - 1e-9), default=maior)
+                else:
+                    phi, s, avisos = dm.escolher(max(calc, minimo, 0.01), S_MAX_CORRIDA, self.h * 1000 / 8, self.par, dm.INFERIOR)
                 for av in avisos:
                     self._avisar(f"faixa maciça em {d}: {av}")
-                falha = self._falha(d, varios, q.a.u, q.b.u)
+                falha = self._falha(d, varios, u0, u1)
                 feitas = []
-                for t in mr._linhas(f0, f1, s):
+                ts = mr._linhas(f0, f1, s)
+                if self.caixas:                                # o vão do módulo cheio de barras, também na faixa mais estreita que ele
+                    n = math.ceil((f1 - f0) / s - 1e-6)
+                    s = (f1 - f0) / n
+                    ts = [f0 + (i + 0.5) * s for i in range(n)]
+                    s = math.floor(s * 200 + 1e-6) / 200
+                for t in ts:
                     for g in self.linhas(d, t):
                         if min(g.b.u, q.b.u) - max(g.a.u, q.a.u) > 0.5 * (q.b.u - q.a.u):
                             feitas.append((g, g.a.u - g.a.alem, g.b.u + g.b.alem, phi, 1, calc, minimo, falha))
-                for grupo in _grupos(feitas, s):
-                    self._corridas(d, grupo, dm.INFERIOR, s, por_nervura=False)
+                grupos = _grupos(feitas, s + 0.005, tolerancia=PONTA_IGUAL if self.caixas else 0.10)
+                if self.caixas and grupos:
+                    self._por_vaos(d, grupos, PAPEL_COMPLEMENTAR, s, bitola=bitola)
+                for grupo in grupos:
+                    if not self.caixas:
+                        self._corridas(d, grupo, dm.INFERIOR, s, por_nervura=False)
 
     def _faces(self, d: str, t0: float, t1: float, u: float) -> tuple[float, float]:
         """A faixa [t0, t1] sem o que está dentro da viga paralela às barras."""
@@ -586,50 +756,48 @@ class Laje:
             return max(t0, a + meia[0]), min(t1, b - meia[1])
         return t0, t1
 
-    def _complementares(self, d: str, nervuras: list) -> None:
-        """Entre duas nervuras vizinhas, na faixa maciça que elas atravessam: o que falta para a taxa mínima da seção maciça e para o
-        cálculo, em barras retas de face a face das cubetas (ou até a viga)."""
+    def _complementares(self, d: str) -> None:
+        """Em cada fileira de cubetas, no maciço que a interrompe (faixa de pilares, capitel, contorno junto da viga): 3 barras retas por
+        vão, de face a face das cubetas ou até a viga, com o que falta para a mínima da seção maciça e para o cálculo (D-3102)."""
         passo, area = self.intereixo(d), self.h * 1e4
         k = 1 if d == "x" else 0
         feitas = []
-        for t0, t1 in zip(nervuras, nervuras[1:]):
-            if t1 - t0 > 1.05 * passo:
-                continue
+        for t0, t1 in self._fileiras(d):
             t = (t0 + t1) / 2
             cubetas = sorted((c[1 - k], c[3 - k]) for c in self.caixas if c[k] - 1e-3 < t < c[k + 2] + 1e-3)
             for q in self.linhas(d, t):
                 us = [(q.a.u, q.a.u), *[c for c in cubetas if c[1] > q.a.u and c[0] < q.b.u], (q.b.u, q.b.u)]
                 for (_x, e0), (e1, _y) in zip(us, us[1:]):
-                    if e1 - e0 < MACICO_MINIMO:
-                        continue
                     na_a, na_b = e0 == q.a.u, e1 == q.b.u
+                    na_viga = sum(p.apoio.b / 2 for p, v in ((q.a, na_a), (q.b, na_b)) if v and not p.livre)
+                    if na_viga and e1 - e0 - na_viga < MACICO_MINIMO / 2:                      # o maciço é a própria viga, que tem a armadura dela
+                        continue
+                    if e1 - e0 < max(MACICO_MINIMO, self.intereixo("y" if d == "x" else "x") / 2):              # é a nervura transversal
+                        continue
                     a = e0 - q.a.alem if na_a else e0 + self.par.cobrimento
                     b = e1 + q.b.alem if na_b else e1 - self.par.cobrimento
-                    sobra = (b - a) - math.floor((b - a) * 10 + 1e-6) / 10             # retas, de 10 em 10 cm
-                    if not na_a or not na_b:
-                        a, b = (a, b - sobra) if na_a else (a + sobra, b) if na_b else (a + sobra / 2, b - sobra / 2)
-                    pede = max(self._maximos(d, [t], self._amostras(e0, e1), area)) * passo
+                    calc, minimo = self._maximos(d, [t], self._amostras(e0, e1), area)
                     tem = max((dm.area_barra(p.bitola) * p.por_nervura for p in self.posicoes if p.por_nervura and p.direcao == d and p.face == dm.INFERIOR
                                and any(f.inicio[k] - 1e-3 <= t <= f.fim[k] + 1e-3 and f.eixo[0][1 - k] <= (e0 + e1) / 2 <= f.eixo[1][1 - k]
                                        for f in p.faixas)), default=0.0)
-                    if pede - tem <= 0.02:
-                        continue
-                    phi, n, ok = quantidade_por_nervura(pede - tem, [v for v in self.par.bitolas if v >= 8.0 - 1e-9] or self.par.bitolas, 2)
+                    pede = max(max(calc, minimo) * passo - tem, 0.0)
+                    phi, n, ok = barras_por_vao(pede)
                     if not ok:
-                        self._avisar(f"faixa maciça em {d} a {t:.2f} m: faltam {pede - tem:.2f} cm² entre as nervuras")
+                        self._avisar(f"faixa maciça em {d} a {t:.2f} m: faltam {pede:.2f} cm² entre as nervuras")
                     lin = Linha(t, q.a if na_a else Ponta(e0, 0.0, None), q.b if na_b else Ponta(e1, 0.0, None))
-                    feitas.append((lin, a, b, phi, n, 0.0, (pede - tem) / passo, self._falha(d, [t], e0, e1)))
-        for grupo in _grupos(feitas, passo, LINHAS_IGUAIS):
-            for pos0 in (len(self.posicoes),):
-                self._corridas(d, grupo, PAPEL_COMPLEMENTAR, passo, por_nervura=False)
-                n = grupo[0][4]
-                if n > 1:                                      # duas barras por cubeta: a quantidade e o espaçamento contam as duas
-                    for p in self.posicoes[pos0:]:
-                        for f in p.faixas:
-                            f.quantidade *= n
-                            f.inicio, f.fim = ((*q[:k], q[k] + v * p.espacamento * (n - 1) / (2 * n), *q[k + 1:])
-                                               for q, v in ((f.inicio, -1), (f.fim, 1)))
-                        p.espacamento /= n
+                    feitas.append((lin, a, b, phi, n, 0.0, pede / passo, self._falha(d, [t], e0, e1),
+                                   not na_a and not na_b and e1 - e0 < 1.5 * self.intereixo("y" if d == "x" else "x") and calc * passo <= tem))
+        for grupo in _grupos(feitas, passo, LINHAS_IGUAIS, PONTA_IGUAL):
+            if len(grupo) == 1 and grupo[0][8]:                # uma cubeta cheia isolada (passagem de tubo): as nervuras a contornam
+                continue
+            n = grupo[0][4]
+            antes = {id(f) for p in self.posicoes for f in p.faixas}
+            self._por_vaos(d, [grupo], PAPEL_COMPLEMENTAR, passo / n)
+            for p in [q for q in self.posicoes if q.papel == PAPEL_COMPLEMENTAR]:
+                for f in p.faixas:
+                    if id(f) not in antes:                     # a faixa conta as n barras de cada vão, da primeira à última
+                        f.quantidade *= n
+                        f.inicio, f.fim = ((*q[:k], q[k] + v * passo * (n - 1) / (2 * n), *q[k + 1:]) for q, v in ((f.inicio, -1), (f.fim, 1)))
 
     # --- negativas
     def negativas_nos_pilares(self) -> None:
@@ -834,7 +1002,9 @@ class Laje:
         self._lancar_distribuida(d, regs[0][1].nome, t0, t1, a - sobra / 2, b + sobra / 2, (u, u), phi, s, calc, minimo, avisos, livre=True, falha=falha)
 
     def _escolher_negativo(self, as_: float) -> tuple:
-        return dm.escolher(max(as_, 0.01), min(2 * self.h, 0.20), self.h * 1000 / 8, self.par, dm.SUPERIOR)
+        par = replace(self.par, bitolas=tuple(b for b in self.par.bitolas if b >= BITOLA_NEGATIVA - 1e-9) or self.par.bitolas)
+        phi, s, avisos = dm.escolher(max(as_, 0.01), 0.20, self.h * 1000 / 8, par, dm.SUPERIOR)
+        return phi, min(s, S_MAX_NEGATIVA, 2 * self.h), avisos
 
     def _lancar_distribuida(self, d, nome, t0, t1, a, b, toca, phi, s, calc, minimo, avisos, livre: bool = False, falha: bool = False) -> None:
         self._barras_de_cima(PAPEL_APOIO, d, _ao_longo(t0, t1, s), lambda _t: (a, b), lambda _t: toca, phi, s, nome, livre=livre)
@@ -1164,7 +1334,7 @@ def _ponto(p):
     return Point(*p)
 
 
-def _grupos(feitas: list, passo: float, minimo: int = 1) -> list:
+def _grupos(feitas: list, passo: float, minimo: int = 1, tolerancia: float = 0.10) -> list:
     """Linhas vizinhas (a até um passo e pouco) com a mesma barra e as mesmas pontas; a ponta que muda com a viga inclinada continua no
     grupo, com comprimento variável. Menos de `minimo` linhas seguidas com uma barra adotam a barra maior da vizinha."""
     juntas: list = []
@@ -1172,7 +1342,7 @@ def _grupos(feitas: list, passo: float, minimo: int = 1) -> list:
         q0, alvo = q[0], None
         for g in juntas:
             u, p = g[-1], g[0]
-            if (0 < q0.t - u[0].t <= 1.1 * passo and abs(q[1] - u[1]) + abs(q[2] - u[2]) < 0.10
+            if (0 < q0.t - u[0].t <= 1.1 * passo and abs(q[1] - u[1]) + abs(q[2] - u[2]) < tolerancia
                     and (q[2] - q[1] < BARRA_MAX or abs(q[1] - p[1]) + abs(q[2] - p[2]) < 0.50)
                     and all((x.livre, x.continua) == (y.livre, y.continua) for x, y in ((q0.a, u[0].a), (q0.b, u[0].b)))):
                 alvo = g

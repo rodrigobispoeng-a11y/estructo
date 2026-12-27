@@ -26,6 +26,7 @@ TOL = 0.0015              # m: duas chapas ou dois furos no mesmo lugar
 NA_ESPESSURA = 0.0025     # m: o componente do Tekla deixa até uns 2 mm entre a chapa e o apoio
 NO_EIXO = 60.0            # mm: do ponto do recorte ao eixo da peça a que ele pertence
 TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")       # os tipos de solda do Tekla
+FOLGA_DO_RAIO = 0.05      # mm: no gancho os dois arcos tomam o trecho todo; sem folga, o arredondamento do contorno deixa a peça sem sólido no Tekla
 NORMAS = {"ASTM A325": "A325", "ASTM A490": "A490", "ASTM A307": "A307"}
 
 
@@ -39,7 +40,15 @@ def chapas(envio) -> None:
     por_id = {c.id: c for c in e.chapas_metalicas}
     dos_chumbadores = so_com_parafusos(e, [g for g in e.parafusos_metalicos if g.chumbador])
     dos_parafusos = so_com_parafusos(e, [g for g in e.parafusos_metalicos if not g.chumbador])
+    dobradas = [c.nome for c in por_id.values() if c.dobras]             # AS.7: o contorno aberto não é o da peça no espaço
+    if dobradas:
+        envio.avisos.append(f"Chapas dobradas não vão ao Tekla: {', '.join(sorted(dobradas))}.")
+    sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and (c.bordas or c.oblongos)]
+    if sem_trabalho:
+        envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda e os furos oblongos: {', '.join(sorted(sem_trabalho))}.")
     for c in por_id.values():
+        if c.dobras:
+            continue
         meio = sum(c.faixa) / 2
         # o parafuso do Tekla já fura a chapa; aqui vão os outros furos
         parafusos = furos_dos_parafusos(dos_parafusos, c)
@@ -81,7 +90,7 @@ def recortes(envio) -> None:
         c = float(np.linalg.norm(b - a))
         u = (b - a) / c
         v = _altura(d, u, tp.pm.perfil((barras.get(ident) or envio.elementos[ident]).perfil).forma)
-        for p, q, v0, v1 in x.recortes:
+        for p, q, v0, v1, _raio in x.recortes:             # no Tekla o canto ainda vai vivo
             p, q = (1000.0 * np.array(k, float) for k in (p, q))
             s = sorted(float((k - a) @ u) for k in (p, q))
             meio = a + (s[0] + s[1]) / 2 * u
@@ -124,7 +133,7 @@ def chumbadores(envio) -> None:
                 r = r / np.linalg.norm(r) if np.linalg.norm(r) > 1.0 else _perpendicular(w)
                 raio = raio_do_gancho(g)
                 pontos += [pontos[1] + 2 * raio * r, pontos[1] + 2 * raio * r + (raio + 2 * d) * w]
-                dados = {"classe": "PolyBeam", "contorno": [_p(q) for q in pontos], "raio": round(raio, 2)}
+                dados = {"classe": "PolyBeam", "contorno": [_p(q) for q in pontos], "raio": round(raio - FOLGA_DO_RAIO, 2)}
             envio.pecas.append({"id": f"{g.id}:{pav}:1:{k}", "tipo": CHUMBADOR, "nome": g.nome, "pavimento": envio.niveis.get((pav, 1), ""),
                                 "cor": COR_CHUMBADOR, "perfil": f"D{d:g}", "material": tp.aco_no_tekla(g.classe, envio.catalogo), **dados})
 

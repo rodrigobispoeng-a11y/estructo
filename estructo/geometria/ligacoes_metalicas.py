@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 import threading
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -95,6 +95,7 @@ class Feito:
     soldas: dict = field(default_factory=dict)
     cortes: list = field(default_factory=list)
     recortes: list = field(default_factory=list)
+    comuns: list = field(default_factory=list)               # ids das chapas de outra ligação que esta usa (AS.3b)
     desvios: list = field(default_factory=list)
     bocas: list = field(default_factory=list)
     rasgos: list = field(default_factory=list)
@@ -172,13 +173,24 @@ MUITAS = 4                       # ligações: daí em diante compensa ler o edi
 @contextmanager
 def muitas(edificio, quantas: int, de_novo: bool = False):
     """Quem gera várias ligações, sem mexer nos perfis, lê os prismas deles uma vez só. `de_novo`: os perfis não estão onde quem chamou os leu."""
-    from estructo.geometria.pecas_de_aco import prismas
     antes = getattr(_LIDAS, "por_id", None)
     if de_novo:
         _LIDAS.por_id = None
-    if (antes is None or de_novo) and quantas > MUITAS:
+    try:
+        with lidas(edificio) if quantas > MUITAS else nullcontext():
+            yield
+    finally:
+        _LIDAS.por_id = antes
+
+
+@contextmanager
+def lidas(edificio, **quais):
+    """Os perfis lidos uma vez só: todos, ou os que `quais` diz a `prismas`. Quem já está dentro de outra leitura fica com ela."""
+    from estructo.geometria.pecas_de_aco import prismas
+    antes = getattr(_LIDAS, "por_id", None)
+    if antes is None:
         chapas, _LIDAS.por_id = {c.id for c in edificio.chapas_metalicas}, {}
-        for q in prismas(edificio, inteiras=True):
+        for q in prismas(edificio, inteiras=True, **quais):
             if q.id not in chapas:
                 _LIDAS.por_id.setdefault(q.id, []).append(q)
     try:
@@ -2327,6 +2339,11 @@ def _de_portico(obra: _Obra, v: dict, f: Feito) -> None:
     fazer(obra, v, f)
 
 
+def _montada(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.ligacao_montada import fazer
+    fazer(obra, v, f)
+
+
 def _reforco(obra: _Obra, v: dict, f: Feito) -> None:
     from estructo.geometria.reforco_da_alma import fazer
     fazer(obra, v, f)
@@ -2339,7 +2356,8 @@ def _no_encontro(obra: _Obra, v: dict, f: Feito) -> None:
 
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
             lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico,
-            lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro, lm.REFORCO: _reforco}
+            lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro, lm.REFORCO: _reforco,
+            lm.MONTADA: _montada}
 
 
 def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base | None = None) -> Feito:
@@ -2347,7 +2365,7 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
     da chapa em que ela fica, no lugar do parâmetro; dado, mesmo vazio, a barra de faces iguais que ele não traz fica na frente.
     `base`: na chapa de nó no pé do pilar, a chapa de base em que ela também se solda."""
     v = lm.conferir(x.tipo, x.parametros)
-    minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA) else 2
+    minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA, lm.MONTADA) else 2
     if len(x.pecas) < minimas:
         raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else
                               "escolha a terça e a viga ou o banzo que a recebe" if x.tipo == lm.SUPORTE else
@@ -2410,6 +2428,16 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         return [x]
     if tipo in lm.SUPORTES:
         return [nova(pecas) for pecas in _suportes_a_criar(edificio, todas, ids, tipo == lm.SUPORTE_DA_LONGARINA)]
+    if tipo == lm.MONTADA:                                    # AS.3b
+        from estructo.geometria.ligacao_montada import que_formam
+        ja = [(set(x.pecas), x) for x in edificio.ligacoes_metalicas if len(x.pecas) > 1 or x.tipo == tipo]
+        saida = []
+        for pecas, extra in que_formam(edificio, ids, v):
+            nova_ = {**v, **extra}
+            if not any(p == set(pecas) and (len(pecas) > 1 or all(x.parametros.get(k) == nova_[k] for k in ("ponta", "posicao"))) for p, x in ja):
+                saida.append(nova(pecas))
+                saida[-1].parametros = nova_
+        return saida
     if tipo in lm.DE_PORTICO:
         from estructo.geometria.ligacoes_portico import pares
         return [nova(p) for p in pares(edificio, tipo, ids)]

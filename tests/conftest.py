@@ -15,6 +15,7 @@ os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
 os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
 os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do bloco do Viewer, particular
+os.environ["ESTRUCTO_BIBLIOTECA_LIGACOES"] = ""       # a biblioteca de ligações do escritório (AS.3)
 os.environ["ESTRUCTO_CATALOGOS_TQS"] = ""             # a cópia dos catálogos do TQS (CT.1), também particular
 # MS.5d (12/12/2026): a janela confere o projeto inteiro depois do comando («como o TQS»); os testes da janela escritos
 # antes contam com a recusa e a lista de ocorrências no próprio comando (test_conferencia_adiada_ms5d liga o modo novo)

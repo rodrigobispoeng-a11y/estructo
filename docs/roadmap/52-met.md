@@ -189,6 +189,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29m Banzo ou pilar em tubo no nó de treliça: chapa soldada na parede do tubo redondo, quadrado ou retangular, na conta, nas ligações do projeto, no detalhe em DXF e no 3D (D-3522)
 - [x] MET.29e Copiar ligação com base em outra e várias vezes, com mestre e escravas: a mudança da mestre refaz as escravas (pedido do Eng. Rodrigo, 25/12/2026;
   D-3470 e D-3471)
+- [x] AS.3 Biblioteca de ligações do escritório: o detalhe guardado com o tipo e os perfis entra sozinho em outras obras, no 3D e nas ligações do projeto
+  (lista do Advance Steel, pedido do Eng. Rodrigo de 25/12/2026; D-3540 e D-3541)
+- [x] AS.3b Guardar como modelo a ligação montada à mão, com chapas, parafusos e soldas soltos, e repeti-la onde os mesmos perfis se encontram do mesmo jeito,
+  também girada ou espelhada (D-3542 a D-3546)
+- [x] AS.3c Guardar na biblioteca o detalhe diferente de cada lado do pilar (MET.29d)
 - [x] MET.29f Pôr no grupo uma ligação que já existe, comandos da ligação no botão direito e a escrava dentro da ligação do projeto pela lista (D-3470 e D-3471)
 - [x] MET.29n Detalhe do nó de treliça com ponto de trabalho, triângulo de inclinação e a ponta rasgada do tubo, pelas convenções do manual do SENAI
 - [x] MET.29o Chapa de nó, rasgos e começo das barras em múltiplos de 5 mm, para fora, na conta, no DXF e no 3D, como critério da ligação

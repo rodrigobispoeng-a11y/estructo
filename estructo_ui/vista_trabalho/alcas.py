@@ -634,7 +634,7 @@ class ModoAlcas:
     def _levar_ao_modelo(self, parametros: dict) -> bool:
         """Pelo painel, que fica com os mesmos valores."""
         self.painel_ligacao.levar(parametros)
-        self._atualizar_ligacao()
+        self._painel_mudou()
         if not self.painel_ligacao.botao_aplicar.isEnabled():
             return False
         feito = self.aplicar_ligacao()

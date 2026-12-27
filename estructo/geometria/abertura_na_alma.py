@@ -127,12 +127,15 @@ def _livre(obra, ident: str, q, centro, largura: float, v0: float, v1: float) ->
     def pega(i, a, b) -> bool:
         (sa, ua, wa), (sb, _ub, _wb) = aqui(a), aqui(b)      # a da outra repetição do pavimento está noutra altura
         return i == ident and abs(ua) < NO_EIXO and abs(wa) < NO_EIXO and max(sa, sb) > -meia + 1e-6 and min(sa, sb) < meia - 1e-6
+
+    def na_altura(r0, r1) -> bool:
+        return 1000 * max(r0, r1) > v0 - ENTRE + 1e-6 and 1000 * min(r0, r1) < v1 + ENTRE - 1e-6
     for y in obra.e.ligacoes_metalicas:
         if y.id == obra.x.id:                                # entre as dela mesma vale o espaçamento
             continue
-        if any(pega(i, a, b) for i, a, b, *_n in (*y.cortes, *y.recortes)):
+        if any(pega(i, a, b) for i, a, b, _n in y.cortes) or any(pega(i, a, b) and na_altura(r0, r1) for i, a, b, r0, r1, _raio in y.recortes):
             raise LigacaoInvalida(f"a abertura pega o corte de {y.nome} em {nome}")
-        if any(pega(i, a, b) and 1000 * r1 > v0 - ENTRE + 1e-6 and 1000 * r0 < v1 + ENTRE - 1e-6 for i, a, b, r0, r1, _raio in y.aberturas):
+        if any(pega(i, a, b) and na_altura(r0, r1) for i, a, b, r0, r1, _raio in y.aberturas):
             raise LigacaoInvalida(f"a abertura pega a de {y.nome} em {nome}")
     _sem_chapa_nem_furo(obra.e, q, aqui, nome, meia, v0 - ENTRE, v1 + ENTRE)
 

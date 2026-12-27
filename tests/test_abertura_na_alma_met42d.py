@@ -317,6 +317,17 @@ def test_o_corte_que_entra_depois_tira_a_abertura_com_o_motivo(g, corte):  # noq
     assert not volta.problema and volta.aberturas == x.aberturas
 
 
+@pytest.mark.parametrize("cima, cabe", [(39.0, True), (41.0, False)])
+def test_embaixo_do_recorte_raso_com_10_mm_de_alma(g, cima, cabe):  # noqa: F811
+    b = solta(g)                                             # a abertura sobe até +50 e o W 200 até +100: o recorte de 39 deixa 11 mm, o de 41 deixa 9
+    fazer(g, lgm.ABERTURA, b, posicao=150.0)
+    novas = gl.candidatas(g.e, lgm.NA_PONTA, [b.id], {**lgm.padroes(lgm.NA_PONTA), "ponta": lgm.NO_INICIO, "recorte_cima": cima, "recorte_comprimento": 300.0})
+    _fazer_e_ajustar(g, lgm.lancar(g.e, novas))
+    assert bool(g.e.ligacoes_metalicas[0].aberturas) is cabe
+    [s] = solidos_do_elemento(g.e, b.id)
+    assert fechada(s)
+
+
 def test_o_enrijecedor_que_entra_depois_tambem(g):  # noqa: F811
     b = solta(g)
     [x] = fazer(g, lgm.ABERTURA, b, posicao=1000.0)

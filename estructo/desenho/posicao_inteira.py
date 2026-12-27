@@ -56,8 +56,9 @@ def trocar_bitola(doc, marcas: set[int], antes: float, bitola: float, aco: str) 
     return achou
 
 
-def trocar_distribuicao(doc, marca: int, quantidade: int, espacamento: float, limites: tuple[float, float] = (0.0, 0.0)) -> None:
-    """A faixa da posição com outra quantidade e outro espaçamento (m). `limites`: quanto as pontas dela andaram (m)."""
+def trocar_distribuicao(doc, marca: int, quantidade: int, espacamento: float, limites: tuple[float, float] = (0.0, 0.0), levadas: dict | None = None) -> None:
+    """A faixa da posição com outra quantidade e outro espaçamento (m). `limites`: quanto as pontas dela andaram (m);
+    `levadas`: de `posicao_forma.mover_limites`."""
     contam = [o for o in ferros_da_posicao(doc, marca) if not o.ferro.vinculo]
     if len(contam) != 1:
         raise cd.ComandoRecusado("a posição não está no desenho" if not contam else "a posição aparece em mais de um lugar do desenho")
@@ -69,7 +70,7 @@ def trocar_distribuicao(doc, marca: int, quantidade: int, espacamento: float, li
     antes = int(fx.quantidade), float(fx.espacamento)
     if any(limites):
         from estructo.desenho.posicao_forma import mover_limites
-        mover_limites(doc, o.id, *limites)
+        mover_limites(doc, o.id, *limites, levadas)
         f = next(q for q in doc.objetos if q.id == o.id).ferro
         movida = fdz.faixa_de(f)
         contada = int(movida.quantidade), float(movida.espacamento)     # o estribo é contado de novo quando a faixa anda

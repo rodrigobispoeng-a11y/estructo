@@ -391,3 +391,107 @@ def test_sem_a_planta_da_face_e_mudanca_nas_barras_do_calculo_sao_listadas(_laje
     plano = planejar(e, lido)
     assert plano.diferenca.vazia and any("falta a planta da armadura negativa" in t for _r, t in plano.linhas)
     assert any(r == "Não veio" and "Na planta de armação da laje, mude no detalhe" in t for r, t in plano.linhas)
+
+
+# --- da revisão independente: a tabela é igual ao 3D em cada posição --------------------------------------------------
+def _tabela_igual_ao_3d(e):
+    do_3d, da_tabela = Counter(), Counter()
+    for (nome, bitola), n in Counter((b.posicao, round(float(b.bitola), 1)) for b in armaduras_do_edificio(e)[0]).items():
+        do_3d[nome, bitola] += n
+    for d in e.documentos:
+        for m, (bitola, n) in _tabela(d).items():
+            da_tabela[f"N{m}", bitola] += n
+    return do_3d == da_tabela
+
+
+@pytest.mark.parametrize("lance", [0, 1, 2])
+def test_ponta_de_um_lance_com_estribo_e_grampo_na_mesma_linha(_base, lance):
+    e, _a, lido = _base("P2")
+    for nome in ("N2", "N3"):                                                   # os 5 de baixo de cada um
+        r = _lance(e, lido, "P2", lance, nome)
+        barras = sorted((b for q in r for b in q["barras"]), key=lambda b: min(p[2] for p in b))[:5]
+        lido["armaduras"].append({**copy.deepcopy(r[0]), "guid": f"p{nome}", "bitola": "6.3", "aco": "CA-50", "barras": barras})
+        for q in r:
+            q["barras"] = [b for b in q["barras"] if b not in barras]
+    _aplicar(e, lido)
+    t = _tabela(e.documentos[0])
+    assert (t[2], t[3], t[7], t[8]) == ((5.0, 130), (5.0, 125), (6.3, 5), (6.3, 5)) and _tabela_igual_ao_3d(e)
+    assert planejar(e, lido).linhas == NADA
+
+
+def test_estribos_de_baixo_de_um_lance_apagados(_base):
+    e, _a, lido = _base("P2")
+    original = copy.deepcopy(e.documentos)
+    antes = [o.ferro.faixa for o in e.documentos[0].objetos if o.ferro is not None and o.ferro.marca == 2]
+    (r2,), (r3,) = (_lance(e, lido, "P2", 1, n) for n in ("N2", "N3"))
+    r2["barras"] = sorted(r2["barras"], key=lambda b: min(p[2] for p in b))[5:]
+    plano = planejar(e, lido)                                                   # a linha é também a dos grampos
+    assert plano.diferenca.vazia and any("também é de N3" in t for _r, t in plano.linhas)
+    r3["barras"] = sorted(r3["barras"], key=lambda b: min(p[2] for p in b))[5:]
+    plano = _aplicar(e, lido)
+    t = _tabela(e.documentos[0])
+    assert (t[2], t[3]) == ((5.0, 130), (5.0, 125)) and _tabela_igual_ao_3d(e) and planejar(e, lido).linhas == NADA
+    for marca in (2, 3):
+        depois = [o.ferro.faixa for o in e.documentos[0].objetos if o.ferro is not None and o.ferro.marca == marca]
+        f = min(depois, key=lambda f: abs(min(p[1] for p in f[:2]) - 0.6))
+        assert min(p[1] for p in f[:2]) == pytest.approx(0.60, abs=0.02) and f[3] == 20                # 5 × 12 cm acima do começo, em 0,00
+    assert any(min(p[1] for p in f[:2]) == pytest.approx(0.0, abs=0.001) for f in antes) and any("sem barras entre duas faixas" in t for _r, t in plano.linhas)
+    comandos.aplicar(e, plano.diferenca.inversa())
+    assert e.documentos == original
+
+
+@pytest.mark.parametrize("fora, vem", [((14, 15), False), ((3, 4), False), ((8, 9), True), ((9, 19), False), ((12, 15), False)])
+def test_estribos_apagados_na_viga(_viga, fora, vem):
+    """Nos limites há dois estribos no mesmo lugar (1307 e 3693 mm). Só a falta de um deles não abre um vão."""
+    e, _a, lido = _viga(45.0)
+    (r,) = _barras(lido, "N4")
+    r["barras"].sort(key=lambda b: min(b)[0])
+    del r["barras"][slice(*fora)]
+    plano = _aplicar(e, lido)
+    assert _resultado(plano).get("Não veio", 0) == (0 if vem else 1), plano.linhas
+    assert _tabela(e.documentos[0])[4] == (6.3, 27 if vem else 28) and _tabela_igual_ao_3d(e)
+
+
+@pytest.mark.parametrize("nome, quais, bitola, campo", [("N4", range(9, 19), "8", "faixa"), ("N1", range(2), "20", "quantidade")])
+def test_a_parte_editada_aqui_continua_no_3d(_viga, nome, quais, bitola, campo):
+    from estructo.desenho import comandos_documento as cd
+    e, _a, lido = _viga(45.0)
+    nova = _partir(lido, _barras(lido, nome), quais, bitola=bitola)
+    _aplicar(e, lido)
+    d = e.documentos[0]
+    o = next(o for o in d.objetos if o.ferro is not None and o.ferro.marca == 5 and not o.ferro.vinculo)
+    valor = [*o.ferro.faixa[:3], o.ferro.faixa[3] + 1] if campo == "faixa" else o.ferro.quantidade + 1
+    cd.HistoricoDocumento(d).executar(cd.editar_ferro(d, o.id, **{campo: valor}))
+    _confere_3d(e, "N5", nova)
+    assert len(armaduras_do_edificio(e)[0]) == 40                               # as da viga: 28 + 4 + 2 + 6
+    linhas = planejar(e, lido).linhas
+    assert any(r == "Confira" and "editada aqui depois" in t for r, t in linhas) and len(linhas) == 2
+
+
+def test_uma_partida_e_outra_apagada(_viga):
+    e, _a, lido = _viga(45.0)
+    _partir(lido, _barras(lido, "N4"), (1, 2, 3), bitola="8")
+    lido["armaduras"].remove(_barras(lido, "N2")[0])                            # o número de armaduras da peça é o de antes
+    plano = _aplicar(e, lido)
+    assert _resultado(plano) == {"Resultado": 1, "Muda": 1, "Não veio": 1} and any("V1 N2" in t for _r, t in plano.linhas)
+
+
+def test_a_parte_e_o_resto_mudaram(_viga):
+    e, _a, lido = _viga(45.0)
+    r = _barras(lido, "N4")
+    _partir(lido, r, range(9), bitola="8")
+    r[0]["bitola"] = "10"
+    plano = _aplicar(e, lido)
+    assert ("Muda", "Armadura de V1 N4: as outras 19 barras mudaram (ø6,3 → ø10)") in plano.linhas
+    assert _tabela(e.documentos[0])[4] == (10.0, 19) and _tabela(e.documentos[0])[5] == (8.0, 9) and _tabela_igual_ao_3d(e)
+
+
+def test_laje_dois_grupos_na_mesma_linha_e_barra_que_muda_de_face(_laje):
+    e, lido = _laje()
+    r = _na_laje(lido, [[[x, 600, 2935], [x, 2400, 2935]] for x in (1000, 1200, 1400)])
+    _na_laje(lido, [[[x, 600, 2935], [x, 2400, 2935]] for x in (4000, 4200, 4400)])
+    _aplicar(e, lido)
+    assert {m: q for m, q in _tabela(_planta(e, "positiva")).items() if m > 2} == {3: (10.0, 3), 4: (10.0, 3)} and planejar(e, lido).linhas == NADA
+    r["barras"] = [[[x, 600, 2965], [x, 2400, 2965]] for x in (1000, 1200, 1400)]
+    plano = planejar(e, lido)
+    assert plano.diferenca.vazia and any("outra face" in t for _r, t in plano.linhas)

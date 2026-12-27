@@ -249,15 +249,36 @@ def _nas_lajes(docs: dict, barras, lugares: dict, rebars: list, novos: dict, vol
             if set(por_lugar) != onde_esta or any(not _pares(la, [b for b, _g in q]) for q in por_lugar.values()):
                 raise ComandoRecusado("a planta vale para mais de um pavimento, e a armadura não está igual em todos")
             novo = copy.deepcopy(novos.get(doc.id) or doc)
-            guids = list(dict.fromkeys(g for q in por_lugar.values() for _b, g in q))
-            f = _na_planta(novo, la, bitola, f"{aco}A", guids, laje)
+            feitos = []
+            for grupo in _em_grupos(next(iter(por_lugar.values()))):
+                guids = list(dict.fromkeys(g for q in por_lugar.values() for b, g in q if any(b.igual(c) for c in grupo)))
+                feitos.append((_na_planta(novo, grupo, bitola, f"{aco}A", guids, laje), grupo))
         except (ComandoRecusado, ValueError) as motivo:
             fora(nome, str(motivo))
             continue
         novos[doc.id] = novo
-        espaco = f" c/{round(100 * f.faixa[2], 1):g}" if len(la) > 1 else ""
-        volta.linhas.append(("Nova", f"Armadura de {doc.nome} N{f.marca}: na {laje}, {len(la)} barra{'s' if len(la) > 1 else ''} ø{bitola:g}{espaco}".replace(".", ",")
-                             + f", C={fdz.comprimento_cm(f)}, feita no Tekla («{nome}»)"))
+        for f, la in feitos:
+            volta.linhas.append(("Nova", _descrita(doc, f, len(la), bitola, laje, nome)))
+
+
+def _descrita(doc, f, n: int, bitola: float, laje: str, nome: str) -> str:
+    espaco = f" c/{round(100 * f.faixa[2], 1):g}" if n > 1 else ""
+    return (f"Armadura de {doc.nome} N{f.marca}: na {laje}, {n} barra{'s' if n > 1 else ''} ø{bitola:g}{espaco}".replace(".", ",")
+            + f", C={fdz.comprimento_cm(f)}, feita no Tekla («{nome}»)")
+
+
+def _em_grupos(barras: list) -> list[list]:
+    """As barras [(barra, guid)] de uma linha, separadas onde há um vão maior que os outros entre armaduras diferentes do Tekla."""
+    d = max((0, 1), key=lambda k: max(b.centro[k] for b, _g in barras) - min(b.centro[k] for b, _g in barras))
+    fila = sorted(barras, key=lambda q: q[0].centro[d])
+    vaos = [q[0].centro[d] - p[0].centro[d] for p, q in zip(fila, fila[1:])]
+    comum = sorted(vaos)[len(vaos) // 2] if vaos else 0.0
+    grupos = [[fila[0][0]]]
+    for v, (_p, g), (b, h) in zip(vaos, fila, fila[1:]):
+        if g != h and v > 1.5 * comum:
+            grupos.append([])
+        grupos[-1].append(b)
+    return grupos
 
 
 @dataclass(frozen=True, eq=False)
@@ -289,6 +310,15 @@ def _na_planta(doc, la: list, bitola: float, aco: str, guids: list[str], laje: s
 
 def _eixos(la: list) -> list:
     return [[[c / 1000.0 for c in p] for p in b.pontos] for b in la]
+
+
+def mesma_face(doc, marca: int, antes, agora) -> None:
+    """Recusa a barra que passou do lado de baixo da laje para o de cima, ou o contrário: o lugar dela é a outra planta."""
+    from estructo.aplicacoes import ferro_na_laje as fl
+    nome = feitas_no_tekla(doc)[marca].get("elemento", "")
+    h = next((1000.0 * float(v["h"]) for v in doc.aplicacao["lajes_3d"] if v["nome"] == nome), None)
+    if h and (fl.altura(antes.pontos) > -h / 2) != (fl.altura(agora.pontos) > -h / 2):
+        raise ComandoRecusado("a barra passou para a outra face da laje; apague-a nesta planta e atualize de novo, que ela entra na outra")
 
 
 def refazer_na_planta(doc, marca: int, la: list, bitola: float, aco: str) -> None:

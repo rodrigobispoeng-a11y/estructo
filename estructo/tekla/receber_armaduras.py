@@ -16,7 +16,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
-from estructo.colisao.armadura_tekla import assinatura, como_veio, feitas_no_tekla, so_estendida, vindas_do_tekla
+from estructo.colisao.armadura_tekla import assinatura, como_veio, feitas_no_tekla, partes, so_estendida, vindas_do_tekla
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import posicao_forma as fx
@@ -131,6 +131,8 @@ def _intactas(rebars: list[dict]) -> set[str]:
     """As posições que estão no Tekla como foram enviadas. Com alguma barra apagada ou copiada lá, não dá para dizer quais são."""
     if not all(r.get("base") for r in rebars) or len(rebars) != int(rebars[0]["base"].split("|")[0]):
         return set()
+    if len({r["base"] for r in rebars}) < len(rebars):      # uma foi repartida e outra pode ter sido apagada: a conta fecha por acaso
+        return set()
     return {r["nome"] for r in rebars} - {q for r in rebars if not _como_foi(r) for q in (r["nome"], r["base"].split("|")[1])}
 
 
@@ -217,11 +219,11 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
     armaduras, _ = armaduras_para_tekla(barras, sem_catalogo, catalogo, origem)
     lidas = por_peca(armaduras, lido, conhecidas)
     vieram = {d.id: {armaduras_novas.posicao(d, m) for m in (*vindas_do_tekla(d), *(m for m, v in feitas_no_tekla(d).items() if como_veio(d, m, v)))} for d in edificio.documentos}
-    partes = {d.id: _partes_de(d) for d in edificio.documentos}
+    das_partes = {d.id: _partes_de(d) for d in edificio.documentos}
     for a in armaduras:
         rebars, peca = lidas.get(a["id"], ([], {}))
         minhas = _minhas(a, origem[a["id"]])
-        la = _com_o_nome_da_parte(_lidas(rebars), minhas, {q for m in minhas for q in partes[do_doc[m.indice]].items()})
+        la = _com_o_nome_da_parte(_lidas(rebars), minhas, {q for m in minhas for q in das_partes[do_doc[m.indice]].items()})
         mudou = bool(rebars) and not _mesma_armadura(minhas, la)
         lado = mudou_no_tekla(a, rebars) if mudou else False
         aqui, intactas = (_mudadas_aqui(a, rebars), _intactas(rebars)) if mudou else (set(), set())
@@ -247,7 +249,7 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
                 continue
             lugar.la += q
             mudadas.add(chave)
-            lugar.conflito |= (chave[1] in aqui or chave[1] in partes[chave[0]]) and chave[1] not in vieram[chave[0]]
+            lugar.conflito |= (chave[1] in aqui or chave[1] in das_partes[chave[0]]) and chave[1] not in vieram[chave[0]]
             lugar.peca_mudou |= _peca_mudou(peca)
         if novas:
             volta.linhas.append(("Só no Tekla", f"{a['nome']}: armaduras {', '.join(sorted(novas))}, com o nome de nenhuma posição do detalhe daqui"))
@@ -270,6 +272,15 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
             if not _mesma_armadura(lugar.minhas, lugar.la):
                 mudadas.add(chave)
                 lugar.conflito |= editada and bool(lugar.la)
+    for d in edificio.documentos:                           # a parte que virou posição e depois foi editada aqui
+        for m, v in partes(d).items():
+            chave = d.id, armaduras_novas.posicao(d, m)
+            if como_veio(d, m, v) or chave not in por:
+                continue
+            if all(q.faltam or _mesma_armadura([replace(b, bitola=round(v["bitola"], 1), aco=_classe(v["aco"])) for b in q.minhas], q.la) for q in por[chave].values()):
+                mudadas.discard(chave)
+                volta.linhas.append(("Confira", f"Armadura de {_nome_curto(d, chave[1])}: era parte da N{v['de']} no Tekla e foi editada aqui depois; o 3D segue a "
+                                                "quantidade e o lugar de lá até o envio seguinte"))
     novos = _aplicar(edificio, [*barras, *todas], por, mudadas, volta)
     armaduras_novas.acrescentar(edificio, todas, de_quem, lido, conhecidas, sem_catalogo, novos, volta)
     for ident, novo in novos.items():
@@ -281,8 +292,7 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
 
 def _partes_de(doc) -> dict[str, str]:
     """{posição que veio de só parte das barras de outra: aquela}."""
-    feitas = {id(v): m for m, v in feitas_no_tekla(doc).items()}
-    return {f"N{feitas.get(id(v), m)}": f"N{v['de']}" for m, v in (doc.armadura_tekla or {}).items() if v.get("de")}
+    return {f"N{m}": f"N{v['de']}" for m, v in partes(doc).items()}
 
 
 def _com_o_nome_da_parte(la: list[_Barra], minhas: list[_Barra], partes: set[tuple[str, str]]) -> list[_Barra]:
@@ -327,7 +337,7 @@ def _donos(donos, n: int) -> list[str]:
 
 def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> dict:
     """{id: detalhe com o que veio}."""
-    from estructo.tekla import partes
+    from estructo.tekla.partes import separar
     docs, novos = {d.id: d for d in edificio.documentos}, {}
     comuns: dict = {}                                       # posições de uma chamada só, que precisam mudar juntas
 
@@ -348,7 +358,7 @@ def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> dict:
             inteira = None
         familia, notas = copias(ident), []
         try:
-            return familia, notas, partes.separar(familia, barras, lugares, notas)
+            return familia, notas, separar(familia, barras, lugares, notas)
         except SoParte as motivo:
             raise cd.ComandoRecusado(str(inteira or motivo)) from None
 
@@ -417,7 +427,9 @@ def _na_laje(doc, barras, marca: int, lugares: list[_Lugar]) -> None:
     if any(q.faltam or not q.la for q in lugares):
         raise cd.ComandoRecusado("apague a posição no detalhe se for o caso")
     locais = _locais(doc)
-    aqui = [_no_detalhe(locais, barras, q)[1] for q in lugares]
+    antes, agora, _s = _no_detalhe(locais, barras, lugares[0])
+    armaduras_novas.mesma_face(doc, marca, antes[0], agora[0])
+    aqui = [agora, *(_no_detalhe(locais, barras, q)[1] for q in lugares[1:])]
     if any(not _pares(aqui[0], q) for q in aqui[1:]):
         raise _diferentes(lugares)
     if len({(b.bitola, b.aco) for b in aqui[0]}) > 1 or any(not armaduras_novas.mesma_forma(aqui[0][0], b) for b in aqui[0]):
@@ -429,10 +441,15 @@ def _nao_veio(onde: str, lugares, motivo: str) -> tuple[str, str]:
     return "Não veio", f"Armadura de {onde}: {_descricao(lugares)}. {motivo[:1].upper()}{motivo[1:]}"
 
 
-def _veio(volta: Volta, onde: str, lugares, partes=()) -> None:
-    for p in partes:
+def _veio(volta: Volta, onde: str, lugares, feitas=()) -> None:
+    for p in feitas:
+        if p.nova == p.marca:
+            volta.linhas.append(("Muda", f"Armadura de {onde}: as outras {p.barras} barras mudaram ({p.texto})"))
+            continue
         volta.linhas.append(("Muda", f"Armadura de {onde}: {p.barras} de {len(lugares[0].la)} barras mudaram ({p.texto}) e são agora a N{p.nova}"))
-    if not partes:
+    if feitas and len(lugares[0].la) != len(lugares[0].minhas):
+        volta.linhas.append(("Muda", f"Armadura de {onde}: {len(lugares[0].minhas)} → {len(lugares[0].la)} barras no total, com as que mudaram de número"))
+    if not feitas:
         volta.linhas.append(("Muda", f"Armadura de {onde}: {_descricao(lugares)}"))
     a, b = (sum(q.bitola ** 2 for q in lista) for lista in (lugares[0].minhas, lugares[0].la))
     if b < 0.999 * a:
@@ -573,10 +590,13 @@ def _no_documento(familia: list, barras, lugares: dict[int, list[_Lugar]], mudan
         if not any([pi.trocar_bitola(d, marcas, next(iter(velha))[0], bitola, aco) for d in familia]):
             raise cd.ComandoRecusado("a posição não está no desenho; refaça o detalhe")
     comuns, trechos = {}, {}
+    levadas: dict = {}
     for marca, (minhas, la, _saida) in eixos.items():
         outra_forma = _trocar_forma(familia, marca, minhas, la)
-        for ident, texto in _trocar_faixas(familia, marca, minhas, la, marcas, outra_forma, notas).items():
+        for ident, texto in _trocar_faixas(familia, marca, minhas, la, marcas, outra_forma, notas, levadas).items():
             comuns.setdefault(ident, []).append(texto)
+    if levadas:
+        raise _levadas_juntas(familia, marcas, levadas)
     if len(marcas) > 1:
         for d in familia:
             trechos.update(fx.chamadas_do_trecho_comum(d, marcas))
@@ -585,15 +605,14 @@ def _no_documento(familia: list, barras, lugares: dict[int, list[_Lugar]], mudan
         o.anotacao.texto = comuns[o.id]
     for d, antes in zip(familia, textos):
         fx.abrir_linhas(d, antes, trechos)
-    feitas = feitas_no_tekla(doc)
-    guardadas = dict(doc.armadura_tekla or {})
+    guardadas, atuais = dict(doc.armadura_tekla or {}), {**partes(doc), **feitas_no_tekla(doc)}
     for marca in marcas:
-        chave = next((k for k, v in guardadas.items() if v is feitas.get(marca)), str(marca))
+        chave = next((k for k, v in guardadas.items() if v is atuais.get(marca)), str(marca))
         antes = guardadas.get(chave, {})
         eixo = eixos[marca][2] if marca in eixos else antes.get("barras")
         if marca in eixos and "ferro" in antes:             # não há barra modelo no detalhe: cada uma com o seu nome
             eixo = [[f"tk-{antes['ferro']}-{k}", p] for k, (_m, p) in enumerate(eixo)]
-        guardadas[chave] = {**{k: antes[k] for k in ("ferro", "guids", "croqui", "de") if k in antes}, "assinatura": assinatura(doc, marca), "bitola": bitola, "aco": aco,
+        guardadas[chave] = {**{k: antes[k] for k in ("ferro", "guids", "elemento", "de", "ids") if k in antes}, "assinatura": assinatura(doc, marca), "bitola": bitola, "aco": aco,
                             **({"barras": eixo} if eixo else {})}
     doc.armadura_tekla = guardadas
 
@@ -645,7 +664,14 @@ def _trocar_forma(familia: list, marca: int, minhas: list[_Barra], la: list[_Bar
     return True
 
 
-def _trocar_faixas(familia: list, marca: int, minhas: list[_Barra], la: list[_Barra], juntas: set[int], outra_forma: bool, notas: list[str]) -> dict[str, str]:
+def _levadas_juntas(familia: list, marcas: set[int], levadas: dict) -> cd.ComandoRecusado:
+    """A faixa de outra posição, na mesma linha, andaria com a que mudou: as duas têm de vir juntas."""
+    outras = {f"N{o.ferro.marca}" for d in familia for o in d.objetos if o.id in levadas} - {f"N{m}" for m in marcas}
+    return pi.ChamadaComum(f"N{min(marcas)}", outras) if outras else cd.ComandoRecusado(fx.DIFERENTES)
+
+
+def _trocar_faixas(familia: list, marca: int, minhas: list[_Barra], la: list[_Barra], juntas: set[int], outra_forma: bool, notas: list[str],
+                   levadas: dict) -> dict[str, str]:
     """A quantidade, o espaçamento e os limites de cada faixa da posição. As barras são repartidas pelas faixas na ordem em que elas se seguem."""
     ferros = _ferros(familia, marca)
     if len(ferros) == 1 and so_estendida(familia[0], marca):            # sem faixa no desenho: a quantidade e o espaçamento estão na chamada
@@ -664,12 +690,15 @@ def _trocar_faixas(familia: list, marca: int, minhas: list[_Barra], la: list[_Ba
         limites.append((aqui[k], aqui[k + n - 1], n))
         k += n
     trechos = _repartidas(agora, limites)
+    aberto = 2 * max((q - p for p, q in zip(aqui, aqui[1:])), default=math.inf)     # mais que isto não é espaçamento: faltam barras
     if len(fila) > 1 and not all(map(_regular, trechos)):
-        trechos = _outros_limites(agora, limites) or trechos
+        trechos = _outros_limites(agora, limites, aberto) or trechos
+    if len(fila) > 1 and any(q - p > aberto for t in trechos for p, q in zip(t, t[1:])):
+        raise cd.ComandoRecusado("uma das faixas ficou quase sem barras; mude as faixas no detalhe")
     if not all(map(_regular, trechos)):
         raise SoParte("as barras não estão numa fila de espaçamento igual" if len(fila) == 1 else
                       "numa das faixas as barras não ficaram com um espaçamento só; mude as faixas no detalhe")
-    andam = _limites_que_andam(fila, limites, trechos)
+    andam = _limites_que_andam(fila, limites, trechos, aberto)
     novas = {}
     for o, (a, b, n), t in zip(fila, limites, trechos):
         s0, s1 = (b - a) / (n - 1) if n > 1 else 0.0, (t[-1] - t[0]) / (len(t) - 1)
@@ -678,31 +707,33 @@ def _trocar_faixas(familia: list, marca: int, minhas: list[_Barra], la: list[_Ba
             continue
         # com o mesmo espaçamento, fica o nominal do desenho
         novas[o.id] = len(t), float(fdz.faixa_de(o.ferro).espacamento) if igual else round(s1 / 1000.0, 3)
-    for o, p in zip(fila, fila[1:]):
-        if o.id in andam and andam[o.id][1] and p.id in andam:
+    for o, p, t, r in zip(fila, fila[1:], trechos, trechos[1:]):
+        if r[0] - t[-1] > aberto:
+            notas.append(f"há um trecho de {round((r[0] - t[-1]) / 10)} cm sem barras entre duas faixas; confira")
+        elif o.id in andam and andam[o.id][1] and p.id in andam:
             d = math.dist(*o.ferro.faixa[:2])
             notas.append(f"o limite entre as faixas mudou de lugar ({round(100 * d)} → {round(100 * (d + andam[o.id][1] - andam[o.id][0]))} cm na faixa que acaba nele); "
                          "confira o trecho que ficou com menos aço")
     if len(fila) == 1 and len(juntas) == 1:
         d = next(d for d in familia if any(q is fila[0] for q in d.objetos))
         (n, s), = novas.values()
-        pi.trocar_distribuicao(d, marca, n, s, andam.get(fila[0].id, (0.0, 0.0)))
+        pi.trocar_distribuicao(d, marca, n, s, andam.get(fila[0].id, (0.0, 0.0)), levadas)
         return {}
     comuns = {}
     for d in familia:
         daqui = {o.id: novas[o.id] for o in d.objetos if o.id in novas}
         if daqui:
-            comuns.update(fx.trocar_faixas(d, marca, daqui, juntas, {i: p for i, p in andam.items() if i in daqui}))
+            comuns.update(fx.trocar_faixas(d, marca, daqui, juntas, {i: p for i, p in andam.items() if i in daqui}, levadas))
     return comuns
 
 
 def _regular(t: list[float]) -> bool:
     """As barras, em mm e em ordem, com um espaçamento só."""
     vaos = [q - p for p, q in zip(t, t[1:])]
-    return bool(vaos) and max(vaos) - min(vaos) <= 2 * IRREGULAR * max(vaos)
+    return bool(vaos) and max(vaos) > TOL and max(vaos) - min(vaos) <= 2 * IRREGULAR * max(vaos)
 
 
-def _outros_limites(agora: list[float], limites: list[tuple]) -> list[list[float]] | None:
+def _outros_limites(agora: list[float], limites: list[tuple], aberto: float) -> list[list[float]] | None:
     """As barras repartidas em faixas regulares, com os limites noutro lugar: os mais regulares e, entre eles, os mais perto dos de antes."""
     n, m = len(agora), len(limites)
     meios = [(b + a) / 2 for (_a, b, _n), (a, _b, _m) in zip(limites, limites[1:])]
@@ -714,9 +745,11 @@ def _outros_limites(agora: list[float], limites: list[tuple]) -> list[list[float
             for j in range(i + 2, n + 1):
                 v = agora[j - 1] - agora[j - 2]
                 menor, maior = min(menor, v), max(maior, v)
-                if maior - menor > 2 * IRREGULAR * maior:
+                if maior - menor > 2 * IRREGULAR * maior or maior > aberto:
                     break
-                if f == m - 1 and j < n:
+                if maior <= TOL:                            # onde uma faixa acaba no estribo em que a outra começa
+                    continue
+                if f == m - 1 and j < n or j < n and agora[j] - agora[j - 1] > aberto:
                     continue
                 fora = abs((agora[j - 1] + agora[j]) / 2 - meios[f]) if j < n else 0.0
                 total = c + 1000.0 * (maior - menor) / maior + 0.01 * fora
@@ -729,11 +762,12 @@ def _outros_limites(agora: list[float], limites: list[tuple]) -> list[list[float
     return [agora[i:j] for i, j in zip(cortes, cortes[1:])]
 
 
-def _limites_que_andam(fila: list, limites: list[tuple], trechos: list[list[float]]) -> dict[str, tuple[float, float]]:
-    """{ferro: quanto cada ponta da faixa dele anda, em m}. As faixas que se tocam no desenho continuam se tocando."""
+def _limites_que_andam(fila: list, limites: list[tuple], trechos: list[list[float]], aberto: float) -> dict[str, tuple[float, float]]:
+    """{ferro: quanto cada ponta da faixa dele anda, em m}. As faixas que se tocam no desenho continuam se tocando,
+    se não ficou entre elas um trecho sem barras."""
     pontas = [[t[0] - a, t[-1] - b] for (a, b, _n), t in zip(limites, trechos)]
     for k, (o, p) in enumerate(zip(fila, fila[1:])):
-        if min(math.dist(x, y) for x in o.ferro.faixa[:2] for y in p.ferro.faixa[:2]) < 1e-6:
+        if min(math.dist(x, y) for x in o.ferro.faixa[:2] for y in p.ferro.faixa[:2]) < 1e-6 and trechos[k + 1][0] - trechos[k][-1] <= aberto:
             pontas[k][1] = pontas[k + 1][0] = (pontas[k][1] + pontas[k + 1][0]) / 2
     andam = [tuple(round(v / 1000.0, 4) if abs(v) > LIMITE else 0.0 for v in p) for p in pontas]
     return {o.id: p for o, p in zip(fila, andam) if any(p)}

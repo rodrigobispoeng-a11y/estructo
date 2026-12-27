@@ -22,7 +22,9 @@ _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.REFORCO: ("Clique no pilar",),
              lm.JOELHO: ("Clique no pilar", "Clique na viga inclinada"), lm.CUMEEIRA: ("Clique numa das vigas da cumeeira", "Clique na outra viga"),
              lm.NO: ("Clique no pilar, na viga ou no banzo que recebe", "Clique numa das barras que chegam"),
              **{t: ("Clique na peça que recebe: o pilar ou a viga de apoio", "Clique na viga que chega") for t in lm.DE_PONTA},
-             **{t: ("Clique na peça a emendar",) for t in lm.DE_EMENDA}, "": ("Clique na primeira peça", "Clique na segunda peça")}
+             **{t: ("Clique na peça a emendar",) for t in lm.DE_EMENDA},
+             lm.SUPORTE: ("Clique na terça",), lm.SUPORTE_DA_LONGARINA: ("Clique na longarina",),
+             lm.ENCONTRO: ("Clique no perfil a cortar", "Clique no perfil que ele encontra"), "": ("Clique na primeira peça", "Clique na segunda peça")}
 
 
 def passo(tipo: str, quantas: int) -> str:
@@ -73,17 +75,17 @@ def _preferidos(pecas) -> tuple[str, ...]:
         t, o = pecas[0]
         return (lm.BASE, lm.REFORCO) if t == ps.PILAR or t == ps.BARRA and o.funcao == PILAR else ()
     if len(pecas) > 2:
-        return (lm.NO, lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA) if barras else (lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA)
+        return (lm.NO, lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA) if barras else (lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA)
     if any(t == ps.BARRA and (o.funcao in DE_TRELICA or perfil(o.perfil).forma.endswith("L")) for t, o in pecas):
-        return lm.NO, lm.TALAS, lm.SIMPLES, lm.TOPO, lm.VIGA_SOLDADA
+        return lm.NO, lm.TALAS, lm.SIMPLES, lm.CANTONEIRAS, lm.TOPO, lm.VIGA_SOLDADA
     em_pe = "P" in postura
     if postura == ["P", "P"]:
         return lm.EMENDA_TOPO, lm.TALAS
     if "I" in postura:
-        return (lm.JOELHO, lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA, lm.NO) if em_pe else \
-            (lm.CUMEEIRA, lm.TALAS, lm.EMENDA_TOPO, lm.SIMPLES, lm.TOPO, lm.VIGA_SOLDADA, lm.NO)
-    return (lm.TOPO, lm.SIMPLES, lm.VIGA_SOLDADA, lm.JOELHO, lm.NO) if em_pe else \
-        (lm.TALAS, lm.EMENDA_TOPO, lm.SIMPLES, lm.TOPO, lm.VIGA_SOLDADA, lm.NO)
+        return (lm.JOELHO, lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.NO) if em_pe else \
+            (lm.CUMEEIRA, lm.TALAS, lm.EMENDA_TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.TOPO, lm.VIGA_SOLDADA, lm.NO)
+    return (lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.JOELHO, lm.NO) if em_pe else \
+        (lm.TALAS, lm.EMENDA_TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.TOPO, lm.VIGA_SOLDADA, lm.NO)
 
 
 def _postura(tipo: str, o) -> str:

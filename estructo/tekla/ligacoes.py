@@ -27,7 +27,7 @@ NA_ESPESSURA = 0.0025     # m: o componente do Tekla deixa até uns 2 mm entre a
 NO_EIXO = 60.0            # mm: do ponto do recorte ao eixo da peça a que ele pertence
 TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")       # os tipos de solda do Tekla
 FOLGA_DO_RAIO = 0.05      # mm: no gancho os dois arcos tomam o trecho todo; sem folga, o arredondamento do contorno deixa a peça sem sólido no Tekla
-FOLGA_DO_ARCO = 4.5       # mm: do fim do arco do recorte à mesa; com 4,8 mm o Tekla corta certo, com 0,25 mm a mesa fica inteira (27/12/2026)
+FOLGA_DO_ARCO = 1.25      # mm: do fim do arco do recorte à mesa; no U, com 1,25 mm o Tekla corta certo, e com 0,25 mm sobra mesa (27/12/2026)
 NORMAS = {"ASTM A325": "A325", "ASTM A490": "A490", "ASTM A307": "A307"}
 
 
@@ -112,9 +112,10 @@ def recortes(envio) -> None:
             cantos = [a + i * u + j * v for i, j in ((sq, alma), (sp, alma), (sp, fora), (sq, fora))]
             corte = {"classe": "ContourPlate", "nome": envio.FURO, "material": d["material"], "perfil": "PL1000",
                      "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]}
-            # MET.28i: o canto de dentro, entre o fim do recorte e a borda da alma. Só onde o Tekla o cortou certo; no U e com o arco junto da mesa vai vivo
-            if raio and perfil.forma == "I" and 1000.0 * (v1 - v0 - raio) - perfil.tf >= FOLGA_DO_ARCO - 1e-6:
-                corte["raios"] = [round(1000.0 * raio, 2), 0.0, 0.0, 0.0]
+            # MET.28i: o canto de dentro, entre o fim do recorte e a borda da alma. O arco que acaba rente à mesa vai um pouco menor
+            raio = min(1000.0 * raio, 1000.0 * (v1 - v0) - perfil.tf - FOLGA_DO_ARCO)
+            if raio > 0.0:
+                corte["raios"] = [round(raio, 2), 0.0, 0.0, 0.0]
             d.setdefault("cortes", []).append(corte)
 
 

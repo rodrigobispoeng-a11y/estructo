@@ -15,11 +15,13 @@ import numpy as np
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lm
+from estructo.modelo import ligacoes_projeto as lgp
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.elementos import _novo_id
 
 TOL = 0.001                      # m
 NA_EMENDA = 0.02                 # m: o corte a até isto do meio da emenda é o dela
+RASANTE = 1e-6                    # seno ao quadrado: dois eixos paralelos
 FORA_DO_LUGAR = 0.002            # m que uma chapa pode andar quando a ligação se refaz no pedaço
 COM_POSICAO = (lm.ENRIJECEDORES, *lm.DE_EMENDA, lm.MONTADA)          # as que se medem do começo da peça
 
@@ -27,6 +29,8 @@ COM_POSICAO = (lm.ENRIJECEDORES, *lm.DE_EMENDA, lm.MONTADA)          # as que se
 # --- a peça e os pedaços ------------------------------------------------------------------------------------------------
 def _linha(objeto) -> list[np.ndarray]:
     """O eixo lançado; o da viga, em planta: a mesma viga pode estar em vários pisos."""
+    if hasattr(objeto, "lances"):
+        return [np.array((objeto.x, objeto.y), float)]
     pontos = (objeto.inicio, objeto.fim) if isinstance(objeto, bm.BarraMetalica) else [p[:2] for p in objeto.pontos]
     return [np.array(p, float) for p in pontos]
 
@@ -61,6 +65,12 @@ class _Peca:
         """[(abscissa, id de antes, id de depois)] dos cortes em que os dois lados ficaram."""
         return [(a[2], a[0], b[0]) for a, b in zip(self.pedacos, self.pedacos[1:]) if b[1] - a[2] < TOL]
 
+    def no_contato(self, de: float, ate: float) -> list[str]:
+        """Os pedaços que ficam com o trecho de contato; no ponto do corte, os dois."""
+        if ate - de > TOL:
+            return [i for i, a, b in self.pedacos if min(ate, b) - max(de, a) > TOL]
+        return [i for i, a, b in self.pedacos if a - TOL <= de <= b + TOL]
+
     def onde(self, pontos, nome: str) -> str | None:
         """O pedaço em que está tudo isto; None quando está no trecho que saiu."""
         s = [_abscissa(self.linha, p) for p in pontos]
@@ -89,30 +99,59 @@ def _da_ligacao(x, ident: str, todos: dict) -> list:
     pontos += [a for i, a, *_resto in (*x.cortes, *x.recortes, *x.rasgos, *x.bocas) if i == ident]
     if not pontos:
         # a viga soldada no apoio não tem chapa: vale a ponta da outra peça que chega nesta
-        outras = [todos[i] for i in x.pecas if i != ident and i in todos and hasattr(todos[i], "perfil") and not isinstance(todos[i], ps.ChapaMetalica)]
-        pontos = [_mais_perto(todos[ident], q) for q in outras if hasattr(q, "inicio") or hasattr(q, "pontos")]
+        eixo = _linha(todos[ident])
+        pontos = [_ponto(eixo, s) for i in x.pecas if i != ident and i in todos and not isinstance(todos[i], ps.ChapaMetalica)
+                  for s in _contato(eixo, _linha(todos[i]))]
     if not pontos:
         raise cm.ComandoRecusado(f"{x.nome} está sem peças: refaça-a ou apague-a antes")
     return pontos
 
 
-def _mais_perto(objeto, outro) -> np.ndarray:
-    """A ponta de `outro` mais perto do eixo de `objeto`, ou a de `objeto`, quando é ela que chega no outro."""
-    linha, da_outra = _linha(objeto), _linha(outro)
-    n = min(len(linha[0]), len(da_outra[0]))
-    linha, da_outra = [p[:n] for p in linha], [p[:n] for p in da_outra]
+def _contato(linha, outra) -> tuple[float, float]:
+    """Onde `outra` toca o eixo `linha`, em abscissas dele: o cruzamento, ou a ponta que chega, dá um ponto; duas peças lado a lado, o trecho comum."""
+    n = min(len(linha[0]), len(outra[0]))
+    linha, outra = [p[:n] for p in linha], [p[:n] for p in outra]
+    if len(outra) == 1:                                      # o pilar, em planta
+        outra = [outra[0], outra[0]]
+    achados, andado = [], 0.0
+    for a, b in zip(linha, linha[1:]):
+        c = float(np.linalg.norm(b - a))
+        if c < 1e-9:
+            continue
+        u = (b - a) / c
+        for p, q in zip(outra, outra[1:]):
+            d = float(np.linalg.norm(q - p))
+            v = (q - p) / d if d > 1e-9 else np.zeros(n)
+            de, ate = sorted((float((p - a) @ u), float((q - a) @ u)))
+            uv = float(u @ v)
+            if 1.0 - uv * uv < RASANTE and d > 1e-9 and min(ate, c) - max(de, 0.0) > TOL:
+                s0, s1 = max(de, 0.0), min(ate, c)
+                t = min(max(float((a + s0 * u - p) @ v), 0.0), d)
+                achados.append((float(np.linalg.norm(p + t * v - a - s0 * u)), andado + s0, andado + s1))
+                continue
+            pontos = [min(max(x, 0.0), c) for x in (de, ate)]          # as pontas da outra e as deste trecho
+            pontos += [0.0, c]
+            if d > 1e-9 and 1.0 - uv * uv >= RASANTE:                    # o cruzamento dos dois eixos
+                w = p - a
+                pontos.append(min(max((float(w @ u) - uv * float(w @ v)) / (1.0 - uv * uv), 0.0), c))
+            for x in pontos:
+                t = min(max(float((a + x * u - p) @ v), 0.0), d)
+                achados.append((float(np.linalg.norm(p + t * v - a - x * u)), andado + x, andado + x))
+        andado += c
+    perto = min(t[0] for t in achados)
+    juntos = [t for t in achados if t[0] <= perto + TOL]
+    if lados := [t for t in juntos if t[2] - t[1] > TOL]:
+        return min(t[1] for t in lados), max(t[2] for t in lados)
+    return min(juntos)[1:]
 
-    def longe(eixo, p) -> float:
-        s, andado = _abscissa(eixo, p), 0.0
-        for a, b in zip(eixo, eixo[1:]):
-            c = float(np.linalg.norm(b - a))
-            if s <= andado + c + 1e-9 and c > 1e-9:
-                return float(np.linalg.norm(a + (b - a) * (s - andado) / c - p))
-            andado += c
-        return math.inf
-    casos = [(longe(linha, p), k, p) for k, p in enumerate((da_outra[0], da_outra[-1]))]
-    casos += [(longe(da_outra, p), k + 2, p) for k, p in enumerate((linha[0], linha[-1]))]
-    return min(casos, key=lambda t: t[:2])[2]
+
+def _ponto(linha, s: float) -> np.ndarray:
+    for a, b in zip(linha, linha[1:]):
+        c = float(np.linalg.norm(b - a))
+        if s <= c + 1e-9 and c > 1e-9:
+            return a + (b - a) * s / c
+        s -= c
+    return linha[-1]
 
 
 def _comeco(edificio, x, ident: str):
@@ -159,7 +198,10 @@ class _Conta:
         self.das_macros = {i for x in edificio.ligacoes_metalicas for i in x.criadas.values()}
         self.saem: list[str] = []                    # ids das ligações
         self.sem_solda: set[str] = set()
+        self.repetidas: set[str] = set()             # das que saem, as que ficaram iguais a outra
         self.a_refazer: set[str] = set()
+        self.projeto = copy.deepcopy(edificio.ligacoes_projeto)          # as dimensionadas: cada lugar segue as peças dele
+        self.podem_andar: set[str] = set()           # as emendas levadas até o corte
         self.lugares: dict[str, tuple[str, list]] = {}         # ligação → (a peça de que se mede, os pontos dela no eixo)
 
     def nome_novo(self, tipo: str) -> str:
@@ -188,6 +230,8 @@ class _Conta:
             inicio, eixo = _comeco(self.depois, x, peca)
             s = sorted(1000 * float((p - inicio) @ eixo) for p in pontos)
             x.parametros = {**x.parametros, "posicao": round(s[0], 3), **({"quantidade": len(s)} if x.tipo == lm.ENRIJECEDORES else {})}
+            if x.tipo == lm.ENRIJECEDORES and len(s) != lm.completos(velhas.get(i, x))["quantidade"]:
+                self._soltar(x)
         criados, alterados = [], []
 
         def entradas(tipo: str, campo: str, novos: dict) -> None:
@@ -215,7 +259,22 @@ class _Conta:
                 feitas = lm._refeitas(aqui, [x for x in aqui.ligacoes_metalicas if x.id in refazer])  # noqa: SLF001
             self._conferir(feitas, velhas)
             dif = self._mais(dif, *feitas)
+        mudaram, vazias = [], []
+        for k, (era, x) in enumerate(zip(edificio.ligacoes_projeto, self.projeto)):
+            if not x.lugares and era.lugares:
+                vazias.append(cm.Entrada(x.id, "LigacaoDeProjeto", "", k, era))
+            elif x != era:
+                mudaram.append(cm.Entrada(x.id, "LigacaoDeProjeto", "", antes=copy.deepcopy(era), depois=x))
+        if mudaram or vazias:
+            dif = self._mais(dif, [], mudaram, vazias)
         return replace(dif, descricao=dif.descricao + self._o_que_saiu(velhas))
+
+    def _soltar(self, x) -> None:
+        """A que ficou com menos enrijecedores sai do grupo de ligações iguais: a quantidade dela já não é a das outras."""
+        seguem = [y for y in self.ligacoes.values() if y.mestre == x.id]
+        for y in seguem:
+            y.mestre = "" if y is seguem[0] else seguem[0].id
+        x.mestre = ""
 
     def _mais(self, dif, criados, alterados, apagados):
         return cm.Diferenca(dif.descricao, dif.edificio_id, *lm._somar(self.antes, dif, criados, alterados, apagados))  # noqa: SLF001
@@ -226,18 +285,20 @@ class _Conta:
             x = e.depois
             if e.tipo == "LigacaoMetalica" and x.problema and not (x.id in velhas and velhas[x.id].problema):
                 raise cm.ComandoRecusado(f"{x.nome} não se refaz: {x.problema}")
-        donas = {i: x for x in velhas.values() if x.tipo not in lm.SUPORTES for i in x.criadas.values()}
+        donas = {i: x for x in velhas.values() if x.tipo not in lm.SUPORTES and x.id not in self.podem_andar for i in x.criadas.values()}
         for e in feitas[1]:
-            if e.tipo == "ChapaMetalica" and e.id in donas and e.id in self.todos:
+            if e.tipo in ("ChapaMetalica", "ParafusosMetalicos") and e.id in donas and e.id in self.todos:
                 a, b = (np.mean(_pontos_de(o), axis=0) for o in (self.todos[e.id], e.depois))
                 if float(np.linalg.norm(a - b)) > FORA_DO_LUGAR:
                     raise cm.ComandoRecusado(f"{donas[e.id].nome} mudaria de lugar: apague-a antes e lance de novo depois")
 
     def _o_que_saiu(self, velhas: dict) -> str:
-        nomes = [velhas[i].nome for i in self.saem]
-        if not nomes:
-            return ""
-        return f"; {'saiu a ligação' if len(nomes) == 1 else 'saíram as ligações'} {lm._nomes(nomes)}"  # noqa: SLF001
+        texto = ""
+        for nomes, um, varios in (([velhas[i].nome for i in self.saem] + [a.nome for a, x in zip(self.antes.ligacoes_projeto, self.projeto) if a.lugares and not x.lugares], "saiu a ligação", "saíram as ligações"),
+                                  (sorted(self.soldas[i].nome for i in self.sem_solda - self.repetidas), "saiu a solda", "saíram as soldas")):
+            if nomes:
+                texto += f"; {um if len(nomes) == 1 else varios} {lm._nomes(nomes)}"  # noqa: SLF001
+        return texto
 
 
 # --- dividir e cortar ---------------------------------------------------------------------------------------------------
@@ -255,6 +316,7 @@ def ao_partir(edificio, dif, filhos: dict[str, list[str]]):
             _partir_solda(conta, s, peca)
         for p in conta.parafusos.values():
             _partir_oblongos(p, peca)
+        _partir_os_lugares(conta, peca)
         conta.todos |= {i: novos[i] for i in (ident, *ids)}
     return conta.fechar()
 
@@ -262,7 +324,7 @@ def ao_partir(edificio, dif, filhos: dict[str, list[str]]):
 def _presas(edificio, ids) -> bool:
     ids = set(ids)
     return any(ids.intersection(x.pecas) for x in edificio.ligacoes_metalicas) or any(ids.intersection(s.ids) for s in edificio.soldas_metalicas) \
-        or any(ids.intersection(o[0] for o in p.oblongos) for p in edificio.parafusos_metalicos)
+        or any(ids.intersection(o[0] for o in p.oblongos) for p in edificio.parafusos_metalicos) or any(ids & x.pecas for x in edificio.ligacoes_projeto)
 
 
 def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
@@ -274,6 +336,7 @@ def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
         if corte := next((c for c in peca.cortes() if abs(c[0] - s) < NA_EMENDA), None):
             x.pecas, x.parametros = [corte[1], corte[2]], {**x.parametros, "posicao": None}
             conta.a_refazer.add(x.id)
+            conta.podem_andar.add(x.id)
             return None
     if x.tipo == lm.ENRIJECEDORES:
         return _partir_enrijecedores(conta, x, peca, lugares)
@@ -335,32 +398,59 @@ def _partir_na_ponta(conta: _Conta, x, peca: _Peca) -> None:
 
 
 def _partir_solda(conta: _Conta, s, peca: _Peca) -> None:
-    def onde(outra: str) -> str | None:
+    """A solda da chapa fica no pedaço em que a chapa está; a de outro perfil, em cada pedaço que o toca."""
+    def onde(outra: str) -> list[str]:
         o = conta.todos[outra]
-        return peca.onde(_pontos_de(o) if isinstance(o, ps.ChapaMetalica) else [_mais_perto(conta.todos[peca.id], o)], s.nome)
+        if isinstance(o, ps.ChapaMetalica):
+            return [i for i in (peca.onde(_pontos_de(o), s.nome),) if i is not None]
+        return peca.no_contato(*_contato(peca.linha, _linha(o)))
     if s.principal != peca.id:
-        novo = onde(s.principal)
-        s.secundarias = [novo if i == peca.id else i for i in s.secundarias if i != peca.id or novo is not None]
-        s.manda = novo or "" if s.manda == peca.id else s.manda
+        novos = onde(s.principal)
+        s.secundarias = [k for i in s.secundarias for k in (novos if i == peca.id else [i])]
+        s.manda = next(iter(novos), "") if s.manda == peca.id else s.manda
         if not s.secundarias:
             conta.sem_solda.add(s.id)
         return
     grupos: dict[str, list[str]] = {}
     for i in s.secundarias:
-        if (novo := onde(i)) is not None:
+        for novo in onde(i):
             grupos.setdefault(novo, []).append(i)
     if not grupos:
         conta.sem_solda.add(s.id)
         return
-    manda, nomes = s.manda, {q.nome for q in conta.soldas.values()}
+    manda, nomes, de_onde = s.manda, {q.nome for q in conta.soldas.values()}, copy.deepcopy(s)
     for k, (novo, ids) in enumerate(grupos.items()):
         q = s
         if k:
-            q = copy.deepcopy(s)
+            q = copy.deepcopy(de_onde)
             q.id, q.revisao, q.nome = _novo_id(), 0, next(f"S{n}" for n in range(1, len(nomes) + 2) if f"S{n}" not in nomes)
             nomes.add(q.nome)
             conta.soldas[q.id] = q
         q.principal, q.secundarias, q.manda = novo, ids, novo if manda == peca.id else manda if manda in ids else ""
+
+
+def _partir_os_lugares(conta: _Conta, peca: _Peca) -> None:
+    """Os lugares das ligações dimensionadas: com a macro no 3D, as peças dela; sem ela, o pedaço que chega na outra peça. O que saiu com o corte sai."""
+    pedacos = {i for i, _a, _b in peca.pedacos}
+    for x in conta.projeto:
+        ficam = []
+        for q in x.lugares:
+            if peca.id in q.pecas:
+                macro = conta.ligacoes.get(q.macro)
+                if macro is not None:
+                    novo = None if macro.id in conta.saem else next((i for i in macro.pecas if i in pedacos), None)
+                else:
+                    outra = next((conta.todos[i] for i in q.pecas if i != peca.id and i in conta.todos), None)
+                    if outra is None:                        # a base: a ponta de baixo
+                        s = _abscissa(peca.linha, min((peca.linha[0], peca.linha[-1]), key=lambda p: p[-1]))
+                    else:
+                        s = sum(_contato(peca.linha, _linha(outra))) / 2
+                    novo = next(iter(peca.no_contato(s, s)), None)
+                if novo is None:
+                    continue
+                q.pecas = [novo if i == peca.id else i for i in q.pecas]
+            ficam.append(q)
+        x.lugares = ficam
 
 
 def _partir_oblongos(p, peca: _Peca) -> None:
@@ -401,14 +491,22 @@ def ao_unir(edificio, dif, ids, fica_id: str):
             conta.lugares[x.id] = (fica_id, lugares)
         for i in dentro:
             conta.trocar(x, i, fica_id)
+    iguais: dict[tuple, str] = {}                            # a solda que a divisão tinha repartido volta a ser uma
     for s in conta.soldas.values():
         if s.id in conta.das_macros or not set(ids).intersection(s.ids):
             continue
         s.principal = fica_id if s.principal in ids else s.principal
         s.secundarias = list(dict.fromkeys(q for i in s.secundarias if (q := fica_id if i in ids else i) != s.principal))
         s.manda = fica_id if s.manda in ids else s.manda
-        if not s.secundarias:
+        como = (frozenset(s.ids), s.uniao, s.tipo, s.perna, s.lados, s.eletrodo)
+        if not s.secundarias or iguais.setdefault(como, s.id) != s.id:
             conta.sem_solda.add(s.id)
+            if s.secundarias:
+                conta.repetidas.add(s.id)
+    for x in conta.projeto:
+        for q in x.lugares:
+            q.pecas = list(dict.fromkeys(fica_id if i in ids else i for i in q.pecas))
+        x.lugares = [q for q in x.lugares if q.macro not in conta.saem and (len(q.pecas) > 1 or x.no == lgp.BASE)]
     for p in conta.parafusos.values():
         p.oblongos = list(dict.fromkeys((fica_id if i in ids else i, *resto) for i, *resto in p.oblongos))
     return conta.fechar()

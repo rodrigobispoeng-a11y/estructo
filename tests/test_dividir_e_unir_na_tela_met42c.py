@@ -96,3 +96,20 @@ def test_o_pilar_nao_se_divide(j):  # noqa: F811
     with pytest.raises(cm.ComandoRecusado, match="vai de pavimento a pavimento"):
         from estructo.modelo import ajuste_de_pecas as aj
         aj.dividir_em(j.edificio, [j.g.p1.id], j.g.apoio.id)
+
+
+def test_o_clique_vale_em_todos_os_tramos_e_pavimentos_iguais(j):  # noqa: F811
+    from estructo.aplicacoes.vista_de_trabalho import pecas
+    v1, v3 = j.g.v1, j.g.v3
+    j.g.mez.repeticoes = 3
+    j.recarregar()
+    j.usar(aju.DIVIDIR)
+    p = j.painel_ajuste
+    dela = [x for x in pecas(j.edificio) if x.id == v1.id]
+    assert len(dela) == 6 and dela[1].a[0] == 6.0                                        # dois tramos de 6 m, em três pisos
+    for x in dela:
+        clicar(j, (x.a[0] + 2.0, x.a[1], x.a[2]))
+        assert p.do_inicio.valor() == pytest.approx(x.a[0] + 2.0, abs=0.03)                  # o clique é num ponto da tela
+    for x in (x for x in pecas(j.edificio) if x.id == v3.id):
+        clicar(j, (x.a[0], x.a[1] + 1.5, x.a[2]))
+        assert p.do_inicio.valor() == pytest.approx(1.5, abs=0.03)                  # o clique é num ponto da tela

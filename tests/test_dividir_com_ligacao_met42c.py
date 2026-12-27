@@ -328,3 +328,115 @@ def test_o_pedaco_novo_leva_o_prefixo_da_peca_e_unir_devolve_o_nome(g, viga):
     assert {"V10", "V11", "V12"} <= {b.nome for b in g.e.barras_metalicas}
     _executar(g, ee.unir(g.e, [b.id for b in g.e.barras_metalicas if b.nome in ("V10", "V11", "V12")]))
     assert _b(g, "V10").comprimento == pytest.approx(6.0) and not {"V11", "V12"} & {b.nome for b in g.e.barras_metalicas}
+
+
+# --- da revisão: soldas entre perfis, grupos e ligações dimensionadas -------------------------------------------------------
+def _solda(g, principal, *secundarias):
+    s = ps.SoldaMetalica("S91", principal=principal.id, secundarias=[x.id for x in secundarias])
+    g.e.soldas_metalicas.append(s)
+    return s
+
+
+def _pares(g):
+    nomes = {i: o.nome for i, (_t, o) in ps.pecas(g.e).items()}
+    return sorted(tuple(nomes[i] for i in s.ids) for s in g.e.soldas_metalicas)
+
+
+def test_a_solda_da_peca_que_atravessa_segue_o_cruzamento(g):
+    """A T80 cruza a V50 a 2 m do começo e tem as pontas a 5 m dela."""
+    v, t = _barra(g, "V50", (40.0, 0.0, 4.0), (46.0, 0.0, 4.0)), _barra(g, "T80", (42.0, -5.0, 4.3), (42.0, 5.0, 4.3))
+    _solda(g, v, t)
+    _executar(g, ee.dividir(g.e, [v.id], distancia=1.0))
+    assert _pares(g) == [("V51", "T80")]
+    g.h.desfazer()
+    dif = ee.cortar_por_linha(g.e, [v.id], (41.0, -1.0), (41.0, 1.0), (40.5, 0.0))
+    assert "solda" not in dif.descricao
+    _executar(g, dif)
+    assert _pares(g) == [("V50", "T80")]
+    g.h.desfazer()
+    _executar(g, ee.dividir(g.e, [v.id], distancia=2.0))                      # no próprio cruzamento, os dois tocam a T80
+    assert _pares(g) == [("V50", "T80"), ("V51", "T80")]
+    g.h.desfazer()
+    _executar(g, ee.dividir(g.e, [t.id], partes=2))
+    assert _pares(g) == [("V50", "T80", "T81")]
+    g.h.desfazer()
+    dif = ee.cortar_por_linha(g.e, [v.id], (43.0, -1.0), (43.0, 1.0), (41.0, 0.0))
+    assert dif.descricao.endswith("; saiu a solda S91")
+
+
+def test_a_solda_ao_longo_de_duas_pecas_se_reparte_e_volta(g):
+    a, b = _barra(g, "V50", (40.0, 0.0, 4.0), (46.0, 0.0, 4.0)), _barra(g, "V60", (40.0, 0.2, 4.0), (46.0, 0.2, 4.0))
+    _solda(g, a, b)
+    _executar(g, ee.dividir(g.e, [a.id], partes=2))
+    assert _pares(g) == [("V50", "V60"), ("V51", "V60")]
+    _executar(g, ee.unir(g.e, [a.id, _b(g, "V51").id]))
+    assert _pares(g) == [("V50", "V60")]
+    _executar(g, ee.dividir(g.e, [a.id, b.id], partes=3))
+    assert _pares(g) == [("V50", "V60"), ("V51", "V61"), ("V52", "V62")]
+
+
+def test_a_altura_variavel_dividida_nao_muda_as_outras_do_grupo(g):
+    from estructo.modelo.grupos_de_perfis import espalhar
+    p = nome_variavel(400, 1000, 200, 8, 12.5)
+    a, b = (_barra(g, n, (40.0, y, 4.0), (46.0, y, 4.0), p, grupo_perfil="G1") for n, y in (("V50", 0.0), ("V60", 9.0)))
+    _executar(g, espalhar(g.e, ee.dividir(g.e, [a.id], partes=2)))
+    assert _b(g, "V60").perfil == p and [_b(g, n).perfil for n in ("V50", "V51")] == [nome_variavel(400, 700, 200, 8, 12.5), nome_variavel(700, 1000, 200, 8, 12.5)]
+    assert [_b(g, n).grupo_perfil for n in ("V50", "V51", "V60")] == ["", "", "G1"]
+    w = [_barra(g, n, (40.0, y, 4.0), (46.0, y, 4.0), W, grupo_perfil="G2") for n, y in (("V70", 20.0), ("V80", 29.0))]
+    _executar(g, espalhar(g.e, ee.dividir(g.e, [w[0].id], partes=2)))
+    assert [_b(g, n).grupo_perfil for n in ("V70", "V71", "V80")] == ["G2"] * 3                  # com o mesmo perfil, o grupo continua
+
+
+def test_os_enrijecedores_repartidos_saem_do_grupo_de_ligacoes_iguais(g):
+    a, b = (_barra(g, n, (40.0, y, 4.0), (46.0, y, 4.0)) for n, y in (("V50", 0.0), ("V60", 9.0)))
+    x, = fazer(g, lgm.ENRIJECEDORES, a, posicao=500.0, quantidade=5, passo=1000.0)
+    y, = fazer(g, lgm.ENRIJECEDORES, b, posicao=500.0, quantidade=5, passo=1000.0)
+
+    def de(ident):
+        return next(q for q in g.e.ligacoes_metalicas if q.id == ident)
+    de(y.id).mestre = x.id
+    _executar(g, ee.dividir(g.e, [a.id], partes=2))
+    m = copy.deepcopy(de(x.id))
+    m.parametros["espessura"] = 12.5
+    g.h.executar(lgm.lancar(g.e, [m]))
+    assert lgm.completos(de(x.id))["quantidade"] == 3 and lgm.completos(de(y.id))["quantidade"] == 5 and de(y.id).mestre == ""
+
+
+@pytest.mark.parametrize("com_macro", [True, False])
+def test_o_lugar_da_ligacao_dimensionada_segue_o_pedaco(g, viga, com_macro):
+    from estructo.modelo import ligacoes_projeto as lgp
+    v, _p1, p2 = viga
+    macro = fazer(g, lgm.TOPO, v, p2)[0].id if com_macro else ""
+    g.e.ligacoes_projeto.append(lgp.LigacaoDeProjeto("LG1", lugares=[lgp.LugarDaLigacao([v.id, p2.id], macro)]))
+    havia = {b.id for b in g.e.barras_metalicas}
+    _executar(g, ee.dividir(g.e, [v.id], partes=2))
+    nova, = _novas(g, havia)
+    assert g.e.ligacoes_projeto[0].lugares[0].pecas == [nova.id, p2.id]
+    _executar(g, ee.unir(g.e, [v.id, nova.id]))
+    assert g.e.ligacoes_projeto[0].lugares[0].pecas == [v.id, p2.id]
+    dif = ee.cortar_por_linha(g.e, [v.id], (44.0, -1.0), (44.0, 1.0), (45.0, 0.0))
+    assert "LG1" in dif.descricao
+    _executar(g, dif)
+    assert not g.e.ligacoes_projeto
+    g.h.desfazer()
+    assert g.e.ligacoes_projeto[0].lugares[0].macro == macro
+
+
+def test_a_emenda_a_ate_20_mm_vai_ao_corte(g, viga):
+    v = viga[0]
+    x, = fazer(g, lgm.TALAS, v, posicao=3000.0)
+    havia = {b.id for b in g.e.barras_metalicas}
+    _executar(g, ee.dividir(g.e, [v.id], distancia=3.015))
+    y = next(q for q in g.e.ligacoes_metalicas if q.id == x.id)
+    assert y.pecas == [v.id, _novas(g, havia)[0].id] and not y.problema
+    assert np.mean([p[0] for q in g.e.parafusos_metalicos for p in q.lugares]) == pytest.approx(43.015, abs=1e-3)
+
+
+def test_a_chapa_longe_nao_divide(g, viga):
+    from estructo.modelo import ajuste_de_pecas as aj
+    c = ps.ChapaMetalica("CH90", espessura=10.0, origem=(43.0, 20.0, 4.0), u=(0.0, 1.0, 0.0), v=(0.0, 0.0, 1.0), contorno=[(0, 0), (0.1, 0), (0.1, 0.1), (0, 0.1)])
+    g.e.chapas_metalicas.append(c)
+    with pytest.raises(cm.ComandoRecusado, match="V0 não atravessa CH90"):
+        aj.dividir_em(g.e, [viga[0].id], c.id)
+    c.origem = (43.0, 0.0, 4.1)
+    assert aj.dividir_em(g.e, [viga[0].id], c.id).criados[0].objeto.inicio[0] == pytest.approx(43.0, abs=0.006)

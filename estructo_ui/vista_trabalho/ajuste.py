@@ -605,14 +605,25 @@ class ModoAjuste:
 
     def _lugar_do_corte(self, ident: str) -> None:
         """No painel, a distância do início da peça ao ponto dela que na tela fica mais perto do clique, de 10 em 10 mm."""
-        a, b = (aj.pontas(self.edificio, ident) + [None])[:2]
-        pa, pb, onde = self.quadro._ponto_na_tela(a), self.quadro._ponto_na_tela(b), self.quadro.onde_clicou  # noqa: SLF001
-        dx, dy = pb.x() - pa.x(), pb.y() - pa.y()
-        k = ((onde.x() - pa.x()) * dx + (onde.y() - pa.y()) * dy) / (dx * dx + dy * dy) if math.hypot(dx, dy) > 1.0 else 0.5
-        obj = ps.pecas(self.edificio)[ident][1]
-        if not hasattr(obj, "lances"):                       # as pontas são as do perfil, que pode passar da linha
-            s = min(1.0, max(0.0, k)) * math.dist(a, b) - getattr(obj, "ponta_inicio", 0.0)
-            self.painel_ajuste.do_inicio.definir_valor(round(min(max(s, 0.0), ee.comprimento(obj)), 2))
+        from estructo.aplicacoes.vista_de_trabalho import pecas
+        obj, onde = ps.pecas(self.edificio)[ident][1], self.quadro.onde_clicou
+        if hasattr(obj, "lances"):
+            return
+        # as pontas da barra são as do perfil, que pode passar da linha; a viga tem um trecho por tramo e se repete nos pavimentos iguais
+        trechos = [tuple(bm.eixo_montado(obj))] if isinstance(obj, bm.BarraMetalica) else [(x.a, x.b) for x in pecas(self.edificio) if x.id == ident]
+        volta, total = ee.comprimento(obj), sum(math.dist(a, b) for a, b in trechos)
+        inteiras, andado, achados = max(1, round(total / volta)), 0.0, []
+        for a, b in trechos:
+            pa, pb = self.quadro._ponto_na_tela(a), self.quadro._ponto_na_tela(b)  # noqa: SLF001
+            dx, dy = pb.x() - pa.x(), pb.y() - pa.y()
+            k = ((onde.x() - pa.x()) * dx + (onde.y() - pa.y()) * dy) / (dx * dx + dy * dy) if math.hypot(dx, dy) > 1.0 else 0.5
+            k = min(1.0, max(0.0, k))
+            achados.append((math.hypot(pa.x() + k * dx - onde.x(), pa.y() + k * dy - onde.y()), andado + k * math.dist(a, b)))
+            andado += math.dist(a, b)
+            if andado > total / inteiras - 1e-6:
+                andado = 0.0                                 # começa o pavimento seguinte
+        s = min(achados)[1] - getattr(obj, "ponta_inicio", 0.0)
+        self.painel_ajuste.do_inicio.definir_valor(round(min(max(s, 0.0), volta), 2))
 
     def _dividir(self, ids, fora):
         p, em, nomear = self.painel_ajuste, self.painel_ajuste.em.valor(), self._nomear_viga

@@ -202,10 +202,12 @@ def _barra_em_pedacos(edificio, barra, pedacos: list[Intervalo], nomes, ja_criad
         return tuple(round(a + (b - a) * s / total, 9) + 0.0 for a, b in zip(barra.inicio, barra.fim))
 
     def campos(s0: float, s1: float) -> dict:
+        nome = _perfil_do_trecho(barra, s0, s1)
         return {"inicio": ponto(s0), "fim": ponto(s1), "articulada_inicio": barra.articulada_inicio and s0 <= TOL,
                 "articulada_fim": barra.articulada_fim and s1 >= total - TOL,
                 "ponta_inicio": barra.ponta_inicio if s0 <= TOL else 0.0,
-                "ponta_fim": barra.ponta_fim if s1 >= total - TOL else 0.0, "perfil": _perfil_do_trecho(barra, s0, s1)}
+                "ponta_fim": barra.ponta_fim if s1 >= total - TOL else 0.0, "perfil": nome,
+                "grupo_perfil": barra.grupo_perfil if nome == barra.perfil else ""}          # com outro perfil, sai do grupo (MET.21h)
     dif = _mudar_barra(edificio, barra, **campos(*pedacos[0]))
     criados = []
     for s0, s1 in pedacos[1:]:
@@ -304,6 +306,8 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
             raise cm.ComandoRecusado(f"{b.nome} e {c.nome} precisam se encontrar pela ponta")
     primeira, ultima = trechos[0][0], trechos[-1][1]
     do_perfil = {"perfil": _perfil_da_uniao([(b, inicio, fim) for inicio, fim, b in trechos], eixo)} if variavel else {}
+    if do_perfil and do_perfil["perfil"] != fica.perfil:
+        do_perfil["grupo_perfil"] = ""
     campos, como = _transpasses_da_uniao(edificio, [(inicio[0] - primeira[0], b) for inicio, _fim, b in trechos], primeira[1], eixo)
     dif = cm.alterar(edificio, fica.id, inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2],
                      ponta_inicio=primeira[3], ponta_fim=ultima[3], **do_perfil, **campos)

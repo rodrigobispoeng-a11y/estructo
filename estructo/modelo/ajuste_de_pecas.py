@@ -131,7 +131,8 @@ def dividir_em(edificio, ids, alvo: str = "", plano: vt.VistaTrabalho | None = N
     ids = [i for i in dict.fromkeys(ids) if i in todas and i != alvo and todas[i][0] in (ps.VIGA, ps.BARRA)]
     if not ids:
         raise cm.ComandoRecusado("escolha as vigas ou as barras a dividir; o pilar vai de pavimento a pavimento")
-    if alvo and todas[alvo][0] == ps.CHAPA:
+    chapa = todas[alvo][1] if alvo and todas[alvo][0] == ps.CHAPA else None
+    if chapa is not None:
         c = todas[alvo][1]
         plano, alvo = vt.VistaTrabalho("Chapa", c.ponto(0.0, 0.0, sum(c.faixa) / 2), c.u, c.v), ""
     do_alvo = [x for x in eixos(edificio) if x.id == alvo] if alvo else []
@@ -146,7 +147,9 @@ def dividir_em(edificio, ids, alvo: str = "", plano: vt.VistaTrabalho | None = N
             if plano is not None:
                 n, d = np.array(plano.normal), (np.array(b) - np.array(a)) / L
                 if abs(float(n @ d)) > RASANTE:
-                    achados.append((0.0, float(n @ (np.array(plano.origem) - np.array(a))) / float(n @ d) * total / L))
+                    s = float(n @ (np.array(plano.origem) - np.array(a))) / float(n @ d)
+                    if chapa is None or _longe_da_chapa(chapa, np.array(a) + s * d) <= _meia_altura(tipo, obj) + 0.05:
+                        achados.append((0.0, s * total / L))
                 continue
             passa = _meia_altura(tipo, obj) + (_meia_altura(*todas[alvo]) if alvo else 0.0) + 0.05
             for x in do_alvo:
@@ -157,12 +160,19 @@ def dividir_em(edificio, ids, alvo: str = "", plano: vt.VistaTrabalho | None = N
         if achados:
             em[i] = [round(min(achados)[1], 6)]
         else:
-            motivos.append(f"{obj.nome} não atravessa {todas[alvo][1].nome if alvo else 'esse plano'}")
+            motivos.append(f"{obj.nome} não atravessa {todas[alvo][1].nome if alvo else chapa.nome if chapa is not None else 'esse plano'}")
     if not em or motivos and puladas is None:
         raise cm.ComandoRecusado(motivos[0])
     if puladas is not None:
         puladas += motivos
     return ee.dividir(edificio, list(em), em=em, nomear=nomear)
+
+
+def _longe_da_chapa(chapa, ponto) -> float:
+    """m, no plano da chapa, do ponto ao contorno dela; zero dentro."""
+    from shapely.geometry import Point, Polygon
+    r = np.array(ponto) - np.array(chapa.origem)
+    return Polygon(chapa.contorno).distance(Point(float(r @ np.array(chapa.u)), float(r @ np.array(chapa.v))))
 
 
 def _meia_altura(tipo: str, obj) -> float:

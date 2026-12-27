@@ -138,6 +138,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         self.igualar_pedido = False
         self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
         self.juntar_pedido = None              # «Juntar ferros»/«Agrupar» na viga: a edição (quem abriu refaz)
+        self.edicao_do_pedido = None           # o que se desenhou para o `juntar_pedido`: volta se o modelo recusar
         self.grampo_pedido = None              # «Adicionar grampo» no pilar: (pilar, lance, pedido)
         self.furo_pedido = None
         self.corte_pedido = None
@@ -234,6 +235,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                 and not self.descartar_pedido and self.alterado()):
             destino = self.perguntar_destino("Salvar desenho")
             if destino is None:
+                self._esquecer_pedidos()
                 return
             self.salvar_pedido = destino
         if not self.descartar_pedido and self.alterado():        # P.15d2: como na janela da sapata
@@ -243,9 +245,21 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                                              + "\n\nGravar no projeto assim mesmo? O erro ARM-01 fica na Central de "
                                              "avisos."):
                 self.mensagem.setText("Não foi gravado: armadura abaixo da calculada")
-                self.verificar_pedido = False
+                self._esquecer_pedidos()
                 return
         super().accept()
+
+    def _esquecer_pedidos(self) -> None:
+        """A janela continua aberta: o que se pediu ao fechar (outra planta, novo, salvar como, igualar...) não fica para o
+        OK seguinte."""
+        for nome in ("verificar_pedido", "igualar_pedido", "reabrir_pedido", "descartar_pedido", "diagramas_pedido"):
+            setattr(self, nome, False)
+        for nome in ("novo_pedido", "abrir_pedido", "salvar_pedido", "salvar_como_pedido", "trocar_planta_pedido"):
+            setattr(self, nome, None)
+        if self.seletor_planta is not None:
+            self.seletor_planta.setCurrentIndex(max(0, self.seletor_planta.findData(self.original.id)))
+        if hasattr(self, "limpar_pedidos_do_modelo"):
+            self.limpar_pedidos_do_modelo()
 
     def trocar_planta(self) -> None:
         """Pede à janela principal a outra planta (grava a edição desta e reabre o editor com a escolhida)."""
@@ -362,6 +376,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     def trocar_documento(self, doc) -> None:
         """Põe o documento `doc` nesta janela no lugar do atual (já gravado), mantendo o zoom e o centro."""
         vista = self.vista.estado_da_vista()
+        outro = doc.id != self.original.id
         self.original, self.refeitos = doc, ()
         self.vista.abrir(copy.deepcopy(doc))
         if hasattr(self, "preparar_documento_no_editor"):
@@ -378,6 +393,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             if hasattr(self, refazer):
                 getattr(self, refazer)()
         self.vista.documentoMudou.emit()
+        if outro and hasattr(self, "_laje_estado"):
+            self.planta_trocada()
 
     def estado_da_janela(self) -> tuple:
         """Geometria, maximizada e zoom/centro do desenho: a outra planta abre onde esta estava, como a troca de nível

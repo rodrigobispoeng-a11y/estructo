@@ -30,6 +30,8 @@ def dados(p) -> dict:
          "grampos": [[g.numero, g.medidas_cm[0], g.quantidade] for g, _n in p.grampos],
          "em_toda_barra": any(g.em_toda_barra for g, _n in p.grampos),
          "bainhas": [list(x) for x in p.peca.bainhas]}
+    if p.esperas:
+        d |= {"esperas": [[e.u, e.v, e.eixo, e.sentido, e.phi, e.embutida, e.altura, e.aba] for e in p.esperas], "marca_esperas": p.marca_das_esperas}
     if a.alca is not None:                                              # PRE.23g
         x = a.alca
         d["alca"] = {"lugar": a.dados.fases[0].apoio, "phi": x.phi, "desce": x.desce, "perna": x.perna, "fora": a.alcas_fora}
@@ -145,6 +147,10 @@ def colocar(d: dict, pilar: str | None = None) -> tuple[list, list, set, list, l
     for marca, _m, quantidade in d["grampos"]:
         if contador.get(marca, 0) != quantidade:
             raise ValueError(f"N{marca}: {contador.get(marca, 0)} grampos no 3D e {quantidade} na prancha")
+    for u, v, eixo, sentido, phi_e, embutida, altura, aba in d.get("esperas") or ():      # como fica na obra, já dobrada
+        x, y, topo = u - b / 2, v - h / 2, d["comprimento"]
+        ponta = (x + sentido * aba, y, topo + altura) if eixo == "u" else (x, y + sentido * aba, topo + altura)
+        nova(d["marca_esperas"], ((x, y, topo - embutida), (x, y, topo + altura), ponta), phi_e, "50A", sai_por=(0.0, 0.0, 1.0, topo))
     concreto = [hp.Prisma(d["nome"], ((-b / 2, -h / 2), (b / 2, -h / 2), (b / 2, h / 2), (-b / 2, h / 2)), d["comprimento"], cobrimento=c, papel="pilar")]
     barras += dos_consolos
     barras += _alcas(d, [*barras, *bainhas(d)])

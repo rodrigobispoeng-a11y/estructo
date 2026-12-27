@@ -26,7 +26,8 @@ def solidos(laje, base: list[Prisma]) -> list[Prisma]:
     saida: list[Prisma] = []
     for p in base:
         z = p.z1 - n.capa
-        saida.append(replace(p, z0=z))
+        if n.capa > 0.0:
+            saida.append(replace(p, z0=z))
         saida += [replace(p, id=f"{p.id}:faixa:{k}", contorno=_anti_horario(c), furos=(), z1=z, topo_coberto=True)
                   for k, c in enumerate(n.faixas_moldadas, 1)]
         saida += [_painel(q, n, f"{p.id}:painel:{k}", p, z - n.painel.altura) for k, q in enumerate(n.paineis, 1)]

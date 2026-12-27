@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4005).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4006).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas

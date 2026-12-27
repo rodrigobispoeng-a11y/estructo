@@ -788,7 +788,7 @@ def _corte(o, f: _Folha, d: Desenho, c: Corte, x: float, y: float, pernas: dict 
 
     def gabarito(centro: float, borda0: float, borda1: float, k: int):
         """Na aba estreita, sem frente para cotar, só a distância do canto da cantoneira ao furo, com o número por fora: (canto, furo) ou nada."""
-        if frente or min(centro - borda0, borda1 - centro) / 1000 > 7.5 * mm:
+        if frente or d.na_chapa or min(centro - borda0, borda1 - centro) / 1000 > 7.5 * mm:
             return None
         return (borda0 if perfil[:, k].mean() < (borda0 + borda1) / 2 else borda1), centro
     n = 0

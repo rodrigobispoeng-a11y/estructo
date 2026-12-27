@@ -31,6 +31,7 @@ from estructo.modelo.marcas_fixas import construir_numeracao
 from estructo.modelo.pecas_soldadas import construir_chapa, construir_parafusos, construir_solda
 from estructo.modelo.pecas_detalhadas import construir_detalhamento
 from estructo.modelo.nos_metalicos import construir_no
+from estructo.modelo.cargas_3d import construir_carga_de_plano
 from estructo.modelo.vistas_salvas import construir_vista_salva
 from estructo.modelo.vistas_desenho import construir_vista_de_desenho
 from estructo.modelo.vistas_trabalho import construir_vista
@@ -312,6 +313,8 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 "nos_metalicos": [construir_no(x, lambda c, d, cam, i=i, k=k: _construir(
                                       c, d, f"edificios[{i}].nos_metalicos[{k}]"))
                                   for k, x in enumerate(e.get("nos_metalicos", []))],
+                "cargas_de_plano": [construir_carga_de_plano(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].cargas_de_plano[{k}]"))
+                                    for k, x in enumerate(e.get("cargas_de_plano", []))],
                 "conjuntos_metalicos": [construir_conjunto(x, lambda c, d, cam, i=i, k=k: _construir(
                                             c, d, f"edificios[{i}].conjuntos_metalicos[{k}]"))
                                         for k, x in enumerate(e.get("conjuntos_metalicos", []))],

@@ -53,7 +53,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.ligacoes_metalicas, copia.ligacoes_projeto = [], []      # MET.28 e MET.29
     copia.numeracao_metalica, copia.casos_ignorados = [], []      # AS.2 e AS.1
     copia.barras_metalicas, copia.conjuntos_metalicos, copia.vistas_trabalho = [], [], []            # MET.20c e MET.20d
-    copia.nos_metalicos = []           # MET.20g
+    copia.nos_metalicos, copia.cargas_de_plano = [], []            # MET.20g e MET.35
     copia.vistas_desenho = []          # MET.22g
     copia.ponte_tekla = {}             # nem as peças no modelo do Tekla (TK.2b)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
@@ -127,6 +127,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "casos_ignorados"):
         bruto.pop(campo, None)
     bruto.pop("nos_metalicos", None)
+    bruto.pop("cargas_de_plano", None)
     bruto.pop("vistas_trabalho", None)
     bruto.pop("vistas_desenho", None)
     bruto.pop("ponte_tekla", None)

@@ -33,7 +33,8 @@ def test_todo_elemento_que_as_vistas_mostram_tem_layer():
     sem_figura = {"DocumentoDesenho", "VistaFolha", "GrupoTitulosPlanta", "CotagemPlanta", "PerfilCatalogado", "RegiaoProtensaoUniforme",
                   "RegiaoTransferenciaEsforcos", "CaboLaje", "LinhaCotagemCabos", "FamiliaConsolo", "ConjuntoMetalico", "VistaTrabalho",
                   "PavimentoEnvoltoria", "SoldaMetalica", "CasoIgnorado", "DetalhamentoMetalico", "LigacaoMetalica", "LigacaoDeProjeto", "NumeracaoMetalica", "GrupoOrganizador", "VistaDesenho"}
-    proprios = {"pilares", "vigas", "lajes", "desenhos", "eixos", "barras_metalicas", "nos_metalicos", "chapas_metalicas", "parafusos_metalicos"}
+    proprios = {"pilares", "vigas", "lajes", "desenhos", "eixos", "barras_metalicas", "nos_metalicos", "chapas_metalicas", "parafusos_metalicos",
+                "cargas_de_plano"}
     faltam = {t for t, lista in cm.LISTAS.items() if lista not in proprios and lista not in lm._DO_PAVIMENTO} - sem_figura  # noqa: SLF001
     assert not faltam
     assert set(lm._DO_PAVIMENTO.values()) | set(lm.DO_TIPO.values()) <= set(lm.POR_CHAVE)  # noqa: SLF001

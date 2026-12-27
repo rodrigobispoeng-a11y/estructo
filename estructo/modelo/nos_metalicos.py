@@ -287,6 +287,11 @@ def mover_no(edificio, ponto, destino):
             raise cm.ComandoRecusado(f"a barra {b.nome} ficaria sem comprimento")
     for n in depois.nos_metalicos:
         n.ponto = novo(n.ponto) if vai(n.ponto) else n.ponto
+    from estructo.modelo.cargas_3d import defeito_do_plano
+    for c in depois.cargas_de_plano:                       # MET.35: os vértices no nó vão com ele
+        c.pontos = [novo(p) if vai(p) else p for p in c.pontos]
+        if defeito_do_plano(c):
+            raise cm.ComandoRecusado(f"a carga {c.nome} tem um vértice neste nó e deixaria de ser plana: apague-a ou mova o painel inteiro")
     for p in depois.pilares:
         if p.id in colunas:
             p.x, p.y = p.x + d[0], p.y + d[1]
@@ -305,6 +310,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
     Pilar e viga são do pavimento e só se copiam em planta."""
     from estructo.aplicacoes import vista_de_trabalho as av
     from estructo.modelo import comandos as cm
+    from estructo.modelo.cargas_3d import planos_das_pecas
     vezes, vetor = int(vezes), tuple(float(c) for c in vetor)
     if vezes < 1 or math.hypot(*vetor) < bm.COMPRIMENTO_MINIMO:
         raise cm.ComandoRecusado("informe a distância e o número de cópias")
@@ -312,10 +318,10 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
     tipos = {i: cm.localizar(edificio, i)[0] for i in ids}
     if not ids:
         raise cm.ComandoRecusado("escolha as peças a copiar")
-    do_piso = [i for i, t in tipos.items() if t not in ("BarraMetalica", "NoMetalico", "ConjuntoMetalico")]
+    do_piso = [i for i, t in tipos.items() if t not in ("BarraMetalica", "NoMetalico", "CargaDePlano", "ConjuntoMetalico")]
     if do_piso and abs(vetor[2]) > 1e-6:
         raise cm.ComandoRecusado("pilares e vigas são do pavimento e só se copiam em planta")
-    ids += [i for i in (*das_barras(edificio, ids), *cjm_inteiros(edificio, ids)) if i not in tipos]
+    ids += [i for i in (*das_barras(edificio, ids), *cjm_inteiros(edificio, ids), *planos_das_pecas(edificio, ids)) if i not in tipos]
     escolhidas = [x for x in av.pecas(edificio) if x.id in tipos]
     if not escolhidas:
         raise cm.ComandoRecusado("escolha as peças a copiar")
@@ -336,7 +342,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
                 bm.transladar(e.objeto, 0.0, 0.0, passo[2])
             elif e.tipo == "NoMetalico":
                 e.objeto.ponto = _mais(e.objeto.ponto, (0.0, 0.0, passo[2]))
-            elif e.tipo == "ConjuntoMetalico":
+            elif e.tipo in ("ConjuntoMetalico", "CargaDePlano"):
                 e.objeto.pontos = [_mais(p, (0.0, 0.0, passo[2])) for p in e.objeto.pontos]
             _acrescentar(depois, e, cm)
     if perfil:
@@ -389,6 +395,12 @@ def _nomeador(depois, edificio, padroes):
                 k += 1
             novos[tipo].add(f"{letra}{k}")
             return f"{letra}{k}"
+        if tipo == "CargaDePlano":                          # MET.35
+            ja, k = {c.nome for c in depois.cargas_de_plano} | novos.setdefault(tipo, set()), 1
+            while f"CP{k}" in ja:
+                k += 1
+            novos[tipo].add(f"CP{k}")
+            return f"CP{k}"
         if tipo == "ConjuntoMetalico":
             ja = [c.nome for c in depois.conjuntos_metalicos] + sorted(novos.setdefault(tipo, set()))
             nome = da_macro(depois, obj.tipo)

@@ -857,6 +857,7 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
             for campo, valor in ({k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():
                 setattr(b, campo, valor)
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
+            b.cargas_3d = copy.deepcopy(velha.cargas_3d) if velha is not None else []           # MET.35: nem tira as cargas lançadas na barra
             b.nome = _nome_da_barra(c.nome, chave)
             while b.nome in nomes:
                 b.nome += "'"

@@ -2334,6 +2334,10 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("massa", "Massa", "Pontas", CALCULADO, calcular=lambda o: o.get("massa")),
         *(Propriedade(f"carga_{c}", rotulo, "Carga por metro da barra", NUMERO, grandeza="forca_por_comprimento", casas=3)
           for c, rotulo in (("permanente", "Permanente"), ("variavel", "Variável"))),
+        Propriedade("sem_peso_proprio", "Desabilitar peso próprio", "Carga por metro da barra", ESCOLHA, opcoes=SIM_NAO,       # D-3592
+                    ajuda="O peso do perfil entra sozinho no caso Peso próprio. «Sim» tira o desta barra"),
+        Propriedade("cargas_3d", "Outras cargas", "Carga por metro da barra", CALCULADO, calcular=lambda o: o.get("cargas_3d"),       # MET.35
+                    ajuda="As lançadas com Carga em barra, em Modelo › Cargas na estrutura. Editar carga abre a lista delas"),
         Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (em X)", True)),
@@ -2364,6 +2368,9 @@ class AtributosBarraMetalica:
             return (medidas_do_variavel(self.obj.perfil) or (padrao,) * 5)[int(k)]
         if chave == "comprimento":
             return f"{formatar_numero(comprimento_montado(self.obj), 3)} m"
+        if chave == "cargas_3d":
+            from estructo.aplicacoes.cargas_em_3d import rotulo
+            return "; ".join(map(rotulo, self.obj.cargas_3d)) or "—"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
         if chave == "conjunto":
@@ -2384,7 +2391,7 @@ class AtributosBarraMetalica:
         alterados = []
         for o in objetos:
             campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
-                                                                   "perfil", "carga_permanente", "carga_variavel")}
+                                                                   "perfil", "carga_permanente", "carga_variavel", "sem_peso_proprio")}
             if "perfil" not in campos and "perfil_familia" in alteracoes:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
             if any(c.startswith("medida_") for c in alteracoes):

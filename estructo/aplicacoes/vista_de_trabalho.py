@@ -40,6 +40,7 @@ class Peca:
     a: Ponto3
     b: Ponto3
     pavimento_id: str = ""
+    ocorrencia: int = 0          # do pavimento-tipo, na viga
 
 
 @dataclass(frozen=True)
@@ -117,7 +118,7 @@ def pecas(edificio) -> list[Peca]:
                 for k, p in enumerate(pts):
                     s += math.dist(p, pts[k - 1]) if k else 0.0
                     zs.append(nivel - v.dfs - (fim - v.dfs) * s / total)
-                saida += [Peca(v.id, "Viga", v.nome, v.perfil, (*p, z), (*q, w), pav.id)
+                saida += [Peca(v.id, "Viga", v.nome, v.perfil, (*p, z), (*q, w), pav.id, inst.indice)
                           for p, q, z, w in zip(pts, pts[1:], zs, zs[1:]) if math.dist(p, q) > pg.TOL]
     saida += [Peca(b.id, "Barra", b.nome, b.perfil, b.inicio, b.fim) for b in edificio.barras_metalicas]
     return saida

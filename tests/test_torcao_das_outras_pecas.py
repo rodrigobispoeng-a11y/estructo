@@ -8,7 +8,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from estructo.aco import torcao_do_portico as tp
+from estructo.aco import torcao_das_outras_pecas as tp
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.materiais import E, G, aco
 from estructo.aco.secoes import na_altura, secao
@@ -149,7 +149,7 @@ def _a_do_w():
 
 def test_viga_com_balanco_de_lado_no_meio():
     """T = metade de 1,5·10·2²/2 mais o peso do balanço. No meio governa a ponta livre para empenar; a tensão é B·ω/Cw, com ω = (h − tf)·b/4."""
-    q, r = _marquise(10.0)
+    q, r = _marquise(10.0, funcao="Escora")
     v, s, a = _torcao(q), secao(W), _a_do_w()
     t = (1.5 * 10.0 + 1.25 * 77.0 * s.area) * 2.0 ** 2 / 2 / 2
     bim = 2 * t * a / 2 * math.tanh(3.0 / a)
@@ -163,8 +163,8 @@ def test_viga_com_balanco_de_lado_no_meio():
 
 
 def test_ponta_rotulada_nao_prende_o_empenamento_e_a_ligacao_e_avisada():
-    preso, _r = _marquise(1.0)
-    solto, _r = _marquise(1.0, articulada_inicio=True, articulada_fim=True)
+    preso, _r = _marquise(1.0, funcao="Escora")
+    solto, _r = _marquise(1.0, funcao="Escora", articulada_inicio=True, articulada_fim=True)
     assert any("precisa segurar o giro" in texto for texto in solto.avisos) and not any("precisa segurar o giro" in texto for texto in preso.avisos)
     # o bimomento do meio é o mesmo, o da ponta livre
     a, s = _a_do_w(), secao(W)
@@ -172,6 +172,21 @@ def test_ponta_rotulada_nao_prende_o_empenamento_e_a_ligacao_e_avisada():
     for q in (preso, solto):
         v = _torcao(q)
         assert _passos(v)["bimomento"] == pytest.approx(t * a / 2 * math.tanh(3.0 / a), rel=0.01)
+
+
+@pytest.mark.parametrize("funcao", ["Barra", "Viga", "Escora", "Montante", "Banzo superior"])
+def test_a_viga_fica_com_a_conta_dela_e_as_duas_dao_o_mesmo(funcao):
+    """A D-4166 resolve a mesma equação por outro método: os esforços coincidem, e cada peça usa uma conta só."""
+    p, e = _galpao()
+    barra = _barra(e, (0.0, 0.0, 2.0), (6.0, 0.0, 2.0), funcao=funcao)
+    _barra(e, (3.0, 0.0, 2.0), (3.0, 2.0, 2.0), carga_variavel=1.0)
+    v = ve.Verificador(p, e, pdm.portico_resolvido(p, e))
+    k, = v.da_peca(barra.id)
+    minha, da_viga = v._das_outras.esforcos(k, v.pecas[k]), v.torcao(k)
+    assert (da_viga is not None) == (funcao in ("Barra", "Viga")) == (v._torcao(k, v.pecas[k]) is None)
+    if da_viga is not None:
+        for a, b in zip(minha, da_viga):
+            assert a.max() == pytest.approx(b.max(), rel=0.01)
 
 
 def test_carga_no_eixo_nao_ganha_linha():
@@ -235,8 +250,8 @@ def test_pavimento_repetido_cada_andar_e_uma_viga():
     portico = pdm.portico_resolvido(p, e)
     v = ve.Verificador(p, e, portico)
     ks = v.da_peca(v1.id)
-    assert len(ks) == 4 and all(v.torcao._linha(k).comprimento == pytest.approx(12.0, abs=0.01) for k in ks)
-    assert all(len(v.torcao._linha(k).pecas) == 2 for k in ks)
+    assert len(ks) == 4 and all(v._das_outras._linha(k).comprimento == pytest.approx(12.0, abs=0.01) for k in ks)
+    assert all(len(v._das_outras._linha(k).pecas) == 2 for k in ks)
 
 
 def test_viga_em_dois_perfis_vale_o_limite():
@@ -250,7 +265,7 @@ def test_viga_em_dois_perfis_vale_o_limite():
     from types import SimpleNamespace as N
     peca = N(elemento=N(id="v", nome="V"), tipo="Viga", perfil=W, barras=[N(no_i="a", no_j="b", origem=[N(ocorrencia=1)])], x=[0.0, 6.0], L=6.0)
     x, t = _com_torque(3.0, 1.0)
-    d = tp.DoPortico(J(), [peca], lambda _k: x, lambda _k: t[None], None)
+    d = tp.DasOutras(J(), [peca], lambda _k: x, lambda _k: t[None], None)
     bim, livre, empena = d.esforcos(0, peca)
     assert d.limite(0) and bim.max() == pytest.approx(_a_do_w()) and livre.max() == pytest.approx(1.0) and empena.max() == pytest.approx(2.0)
 

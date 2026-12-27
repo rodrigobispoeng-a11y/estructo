@@ -14,7 +14,7 @@ from functools import lru_cache
 import numpy as np
 
 from estructo.aco import barras as ba
-from estructo.aco import torcao_do_portico as tp
+from estructo.aco import torcao_das_outras_pecas as tp
 from estructo.aco.materiais import GAMA_A1, Aco, E, G
 from estructo.aco.secoes import SecaoAco, na_altura
 

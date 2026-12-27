@@ -6,7 +6,7 @@ import numpy as np
 
 from estructo.aco import dobrados as do
 from estructo.aco import torcao_barras as tb
-from estructo.aco import torcao_do_portico as tp
+from estructo.aco import torcao_das_outras_pecas as tp
 from estructo.aco.apoio_marinheiro import SOMAS
 from estructo.aco.materiais import GAMA_A1, Aco
 from estructo.aco.secoes import SecaoAco, secao

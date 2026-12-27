@@ -202,12 +202,53 @@ def faixas_em_fila(ferros: list) -> list:
     return [ferros[k] for k in ordem]
 
 
-def trocar_faixas(doc, marca: int, novas: dict[str, tuple[int, float]], juntas: set[int]) -> dict[str, str]:
-    """As faixas `novas` {id do ferro: (quantidade, espaçamento em m)} da posição, com os textos de cada uma. `juntas`: as posições que mudam agora; a
+LEVADA = 0.015             # m: o estribo e o grampo da mesma faixa andaram juntos
+DIFERENTES = "a linha da faixa no desenho é de mais de uma posição, e elas não mudaram igual"
+
+
+def mover_limites(doc, ident: str, inicio: float, fim: float, levadas: dict | None = None) -> None:
+    """As pontas da faixa andam `inicio` e `fim` (m, para a direita ou para cima), com os traços e os textos dela.
+
+    A faixa de outra posição na mesma linha (o estribo e o grampo do pilar) vai junto no editor, que recontaria as barras dela. Com `levadas`, ela volta
+    ao que era e fica guardada ali {id: pontas}, até a vez dela, que tem de ser igual."""
+    if levadas is not None and ident in levadas:
+        f, (a, b) = next(o for o in doc.objetos if o.id == ident).ferro, levadas.pop(ident)
+        p, q = sorted(tuple(map(float, v)) for v in f.faixa[:2])
+        if any(abs(math.dist(u, v) - abs(w)) > LEVADA for u, v, w in zip((p, q), sorted((a, b)), (inicio, fim))):
+            raise cd.ComandoRecusado(DIFERENTES)
+        f.faixa = [a, b, *f.faixa[2:]]
+        return
+    antes = {o.id: (list(o.ferro.faixa), o.ferro.quantidade) for o in doc.objetos if o.ferro is not None and o.ferro.faixa and o.id != ident and not o.ferro.vinculo}
+    f = next(o for o in doc.objetos if o.id == ident).ferro
+    a, b = (tuple(map(float, p)) for p in f.faixa[:2])
+    k = 0 if a <= b else 1                                  # a ponta de onde a faixa começa, na ordem de `faixas_em_fila`
+    d = math.dist(a, b)
+    if d < 1e-9 or d + fim - inicio <= 1e-6:
+        raise cd.ComandoRecusado("a faixa ficaria sem comprimento")
+    u = [(q - p) / d * (1 if k == 0 else -1) for p, q in zip(a, b)]
+    anda = {k: inicio, 1 - k: fim}
+    for ponta in sorted(anda, key=lambda j: (anda[j] > 0) == (j == k)):         # primeiro a que aumenta a faixa
+        if abs(anda[ponta]) > 1e-9:
+            f = next(o for o in doc.objetos if o.id == ident).ferro
+            p = tuple(map(float, f.faixa[ponta]))
+            alvo = (p[0] + u[0] * anda[ponta], p[1] + u[1] * anda[ponta])
+            cd.HistoricoDocumento(doc).executar(cd.mover_vertice(doc, ident, len(f.pontos) + ponta, alvo))
+    for o in doc.objetos if levadas is not None else ():
+        if o.id in antes and any(math.dist(tuple(map(float, p)), tuple(map(float, q))) > 1e-6 for p, q in zip(o.ferro.faixa, antes[o.id][0][:2])):
+            levadas[o.id] = tuple(tuple(map(float, p)) for p in o.ferro.faixa[:2])
+            o.ferro.faixa, o.ferro.quantidade = antes[o.id]
+
+
+def trocar_faixas(doc, marca: int, novas: dict[str, tuple[int, float]], juntas: set[int], limites: dict[str, tuple[float, float]] | None = None,
+                  levadas: dict | None = None) -> dict[str, str]:
+    """As faixas `novas` {id do ferro: (quantidade, espaçamento em m)} da posição, com os textos de cada uma. `limites`: {id: quanto as pontas da
+    faixa andaram, em m}. `levadas`: de `mover_limites`. `juntas`: as posições que mudam agora; a
     chamada que também é de outra é recusada. Devolve as chamadas comuns que mudaram."""
     textos = {o.id: o.anotacao.texto for o in doc.objetos if o.anotacao is not None}
     todas = [o for o in pi.ferros_da_posicao(doc, marca) if not o.ferro.vinculo]
     total = sum(fdz.quantidade_total(o.ferro) for o in todas)
+    for ident, pontas in (limites or {}).items():
+        mover_limites(doc, ident, *pontas, levadas)
     for ident, (n, s) in novas.items():
         f = next(o for o in doc.objetos if o.id == ident).ferro
         antes = float(fdz.faixa_de(f).espacamento)
@@ -333,14 +374,18 @@ def acrescentar(doc, marca: int, eixo: list, bitola: float, aco: str, quantidade
     """A barra estendida com as medidas e a chamada, abaixo do detalhe; `eixo`: os vértices no plano dela, em m."""
     if not any(abs(b - bitola) < 1e-6 for b in fe.BITOLAS.get(aco, ())):
         raise cd.ComandoRecusado(f"ø {bitola:g} não é bitola do CA-{aco[:2]}")
-    mm = float(doc.escala) / 1000.0
     ferro = fdz.Ferro(pontos=[tuple(p) for p in eixo], bitola=float(bitola), aco=aco, uso="estribo" if estribo else "longitudinal", marca=marca,
                       tipo="estribo" if estribo else "generico", quantidade=int(quantidade), espacamento_chamada=espacamento, cotas_trechos=True)
     erros = fdz.validar_ferro(ferro)
     if erros:
         raise cd.ComandoRecusado("; ".join(erros))
     modelo = next((o for o in doc.objetos if o.ferro is not None), None)
-    novo = dd.ObjetoDesenho(modelo.nivel if modelo is not None else doc.niveis[0].numero, ferro=ferro, conjunto=f"N{marca}")
+    por_abaixo(doc, dd.ObjetoDesenho(modelo.nivel if modelo is not None else doc.niveis[0].numero, ferro=ferro, conjunto=f"N{marca}"))
+
+
+def por_abaixo(doc, novo) -> None:
+    """O ferro `novo` no desenho, abaixo do que já está nele."""
+    mm, ferro = float(doc.escala) / 1000.0, novo.ferro
     caixa = dd.caixa(na_folha(doc))                         # sem as notas e a tabela, que não vão à prancha
     if caixa is not None:
         xs, ys = [p[0] for p in ferro.pontos], [p[1] for p in ferro.pontos]

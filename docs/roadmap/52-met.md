@@ -406,3 +406,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9i9 Barra metálica solta apoiada em viga de concreto na flecha e na fissuração da viga (D-4360)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados
 - [x] AS.9l4 Cantoneira que trabalha como viga: com carga no vão fica «não verificada», em vez de sair com aproveitamento zero (D-4125)
+
+**L. Cargas sobre a estrutura (pedido do Eng. Rodrigo, 26/12/2026: «carga em nó, barras e planos, igual ao CYPE 3D»)**
+
+- [x] MET.35 Grupo «Cargas na estrutura»: carga em nó, em barra (uniforme, em faixa, triangular, trapezoidal, concentrada e momento, em qualquer
+  direção) e em plano, repartida pelas peças; desenho e edição no 3D, filtro por caso com caixas de marcar, peso próprio dos perfis à vista e tabela com a soma (D-3590 a D-3592). Pronto com ok visual
+- [x] MET.35c [validação] Barras do plano que não recebem a carga: escolha por clique ou janela na carga em plano, tracejadas no 3D (D-4310)
+- [x] MET.35d [validação] Flambagem por barra: KLx, KLy, KLz e Lb da mesa de cima e da de baixo, no automático ou digitados (D-4311)
+- [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS

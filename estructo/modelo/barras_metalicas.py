@@ -13,7 +13,7 @@ import math
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-from estructo.modelo import arcos
+from estructo.modelo import arcos, flambagem
 from estructo.modelo.elementos import _novo_id
 
 Ponto3 = tuple[float, float, float]
@@ -66,6 +66,9 @@ class BarraMetalica:
     # MET.9g, terça contínua: (abscissa do apoio, quanto o perfil passa dele para trás, para a frente), em m. Ali há dois perfis encaixados
     transpasses: tuple[tuple[float, float, float], ...] = ()
     chapa_extremo: float = 0.0       # MET.9k, mm: a do primeiro e do último perfil da linha com transpasse, se for mais grossa; zero: a do perfil
+    cargas_3d: list = field(default_factory=list)            # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o início
+    sem_peso_proprio: bool = False   # D-3592: o peso do perfil não entra nas cargas
+    flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros (`modelo.flambagem`)
 
     pos_plano: str = MEIO            # MET.32: de que lado da linha fica o perfil
     pos_altura: str = MEIO
@@ -98,7 +101,7 @@ def erro_do_tirante(b: BarraMetalica) -> str:
         return f"a barra redonda só trabalha esticada: a função dela é {', '.join(FLEXIVEIS[:-1])} ou {FLEXIVEIS[-1]}, e não {b.funcao}."
     if any(getattr(b, c) != v for c, v in exige.items()):
         return "a barra redonda só trabalha à tração, rotulada nas duas pontas."
-    if b.carga_permanente or b.carga_variavel:
+    if b.carga_permanente or b.carga_variavel or b.cargas_3d:
         return "a barra redonda não recebe carga no vão: ela não resiste à flexão."
     return ""
 
@@ -107,7 +110,8 @@ def construir_barra(dados: dict, construir) -> BarraMetalica:
     dados = {**dados, **{c: tuple(dados[c]) for c in ("inicio", "fim") if isinstance(dados.get(c), list)}}
     if isinstance(dados.get("transpasses"), list):
         dados["transpasses"] = tuple(tuple(t) if isinstance(t, list) else t for t in dados["transpasses"])
-    return construir(BarraMetalica, dados, "barra")
+    from estructo.modelo.cargas_3d import com_cargas
+    return construir(BarraMetalica, com_cargas(dados, construir), "barra")
 
 
 def validar_barra(b: BarraMetalica, base: str) -> list:
@@ -137,6 +141,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("funcao", f"função desconhecida ({b.funcao}).")
     if not isinstance(b.so_tracao, bool):
         erro("so_tracao", "«só à tração» deve ser verdadeiro ou falso.")
+    if not isinstance(b.sem_peso_proprio, bool):
+        erro("sem_peso_proprio", "«sem peso próprio» deve ser verdadeiro ou falso.")
     if not isinstance(b.angulo, (int, float)) or not math.isfinite(b.angulo):
         erro("angulo", "giro da seção inválido.")
     if b.pos_plano not in NO_PLANO or b.pos_altura not in NA_ALTURA:
@@ -150,6 +156,11 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("curva", texto)
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
         erro("cargas", "carga inválida.")
+    if b.flambagem and (defeito := flambagem.defeito(b.flambagem)):
+        erro("flambagem", defeito)
+    if b.cargas_3d:
+        from estructo.modelo.cargas_3d import problemas_da_peca
+        saida += problemas_da_peca(b, base, "barra", desenvolvimento(b) if validos and b.comprimento >= COMPRIMENTO_MINIMO and not erro_da_curva(b) else None)
     if not isinstance(b.transpasses, tuple) or not all(
             isinstance(t, tuple) and len(t) == 3 and all(isinstance(v, (int, float)) and math.isfinite(v) for v in t) and min(t[1:]) >= 0.0
             for t in b.transpasses):
@@ -550,7 +561,7 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
     """`ponto`: (x, y) → (x, y). A cota fica; no espelho o giro da seção troca de sentido."""
     vertical = math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) < 1e-9
     antes, d, a = eixos_locais(b.inicio, b.fim, b.angulo)[1], _deslocamento_no_meio(b), arco(b)
-    p0 = ponto((0.0, 0.0))
+    p0, locais = ponto((0.0, 0.0)), eixos_locais(b.inicio, b.fim, b.angulo)
     b.inicio, b.fim = ((*ponto(p[:2]), p[2]) for p in (b.inicio, b.fim))
     if espelho:
         b.angulo = math.remainder(-b.angulo + giro_do_espelho(b.perfil), 2 * math.pi) + 0.0
@@ -572,3 +583,10 @@ def transformar_em_planta(b: BarraMetalica, ponto, espelho: bool = False) -> Non
             direita, cima, _q = quadro_da_posicao(b.inicio, b.fim, b.angulo)
             u, v = (sum(p * w for p, w in zip((q[0] - p0[0], q[1] - p0[1], 0.0), e)) for e in (direita, cima))
             b.curva_para = (DIREITA if u > 0.0 else ESQUERDA) if abs(u) > abs(v) else ACIMA if v > 0.0 else ABAIXO
+    if b.cargas_3d:                                     # MET.35
+        from estructo.modelo.cargas_3d import transformar
+
+        def levar(v):
+            q = ponto(v)
+            return q[0] - p0[0], q[1] - p0[1]
+        transformar(b.cargas_3d, locais, eixos_locais(b.inicio, b.fim, b.angulo), levar, espelho)

@@ -9,6 +9,11 @@ ACOES = (
     ("metalica.vista_trabalho", "abrir_vista_de_trabalho"),  # MET.20c
     ("metalica.nos_e_barras", "abrir_nos_e_barras"),  # MET.20g
     ("metalica.tirante", lambda j: j.abrir_macro_metalica("tirante")),  # MET.39
+    ("metalica.carga_no", lambda j: j.abrir_cargas_na_estrutura("carga_no")),  # MET.35
+    ("metalica.carga_barra", lambda j: j.abrir_cargas_na_estrutura("carga_barra")),
+    ("metalica.carga_plano", lambda j: j.abrir_cargas_na_estrutura("carga_plano")),
+    ("metalica.editar_carga", lambda j: j.abrir_cargas_na_estrutura("editar_carga")),
+    ("metalica.tabela_cargas", lambda j: j.abrir_cargas_na_estrutura("")),
     ("metalica.tesoura", lambda j: j.abrir_macro_metalica("Tesoura")),  # MET.20d
     ("metalica.tercas", lambda j: j.abrir_macro_metalica("Terças")),
     ("metalica.contraventamento_cobertura", lambda j: j.abrir_macro_metalica("Contraventamento da cobertura")),

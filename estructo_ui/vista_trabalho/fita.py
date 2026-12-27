@@ -16,7 +16,7 @@ from estructo_ui.ribbon import Ribbon
 from estructo_ui.ribbon_dados import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon
 from estructo_ui.tema.qt import icone
 
-ESTRUTURA, FECHAMENTOS, PECAS, LIGACOES, CONJUNTOS = "Estrutura", "Fechamentos e escadas", "Peças e ajuste", "Ligações", "Conjuntos e listas"
+ESTRUTURA, CARGAS, FECHAMENTOS, PECAS, LIGACOES, CONJUNTOS = "Estrutura", "Cargas", "Fechamentos e escadas", "Peças e ajuste", "Ligações", "Conjuntos e listas"
 OUTRAS = "Outras ferramentas"
 _SELECIONAR = {"Escolher": ("*selecionar",)}                    # em todas as abas: volta dela não custa trocar de aba
 
@@ -27,6 +27,11 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos", "plano2", "plano3"),
         "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA),
         "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO),
+    },
+    CARGAS: {                                                   # MET.35
+        **_SELECIONAR,
+        "Lançar": ("*carga_no", "*carga_barra", "*carga_plano"),
+        "Conferir e mudar": ("*editar_carga", "*tabela_de_cargas"),
     },
     FECHAMENTOS: {
         **_SELECIONAR,

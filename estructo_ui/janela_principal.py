@@ -3027,6 +3027,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if objetos and all(isinstance(o, BarraMetalica) for o in objetos):      # MET.20c
             e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.barras_metalicas))
             adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
+            self._com_os_verificados(adaptadores, objetos)
             return (jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
         from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
         for tipo, campo, descricao, adaptador in ((ChapaMetalica, "chapas_metalicas", jel.descricao_chapa_metalica, jel.AtributosChapaMetalica),
@@ -3165,6 +3166,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 self.inspector.limpar(f"{len(pares)} pilares", "Pilares de edifícios diferentes: selecione um edifício.")
                 return
             objetos = [jel.AtributosPilar(edificio, p, self.pavimento_atual) for _, p in pares]
+            self._com_os_verificados(objetos, [p for _, p in pares])
             pav = next((x for x in edificio.pavimentos if x.id == self.pavimento_atual), None)
             if pav is not None and not all(p.lance(pav.id) is not None for _, p in pares):
                 pav = None                               # J.9: só se todos passam pela planta de trabalho
@@ -3179,10 +3181,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 return
             objetos = [jel.AtributosViga(v, self._pavimento_da_viga(d))
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
+            self._com_os_verificados(objetos, [o.viga for o in objetos])
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
             self.inspector.mostrar(self._na_ocorrencia(jel.descricao_viga(pares[0][0], objetos), objetos, pav), objetos,
                                    pares[0][1].nome)
+
+    def _com_os_verificados(self, adaptadores, elementos) -> None:
+        """MET.35d: o painel mostra os comprimentos de flambagem que o último processamento global achou."""
+        guardado = getattr(self, "resultado_global", None)
+        perfis = getattr(getattr(guardado[1], "metalicas", None), "perfis", ()) if guardado else ()
+        for a, x in zip(adaptadores, elementos, strict=True):
+            a.verificados = tuple(p for p in perfis if p.elemento_id == x.id)
 
     def _trecho_escolhido_na_planta(self, pares) -> int | None:
         """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
@@ -6605,6 +6615,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.abrir_3d()
             janela.raise_()
             janela.activateWindow()
+        return janela
+
+    def abrir_cargas_na_estrutura(self, ferramenta: str):
+        """MET.35: a estrutura 3D com a ferramenta de carga na mão; vazia, a tabela das cargas."""
+        janela = self.abrir_nos_e_barras()
+        if janela is not None:
+            janela.usar(ferramenta) if ferramenta else janela.abrir_tabela_de_cargas()
         return janela
 
     def conferir_modelo_de_aco(self):

@@ -19,6 +19,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import trelicas_cobertura as tr
+from estructo.modelo.cargas_3d import da_barra_no_lugar
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.pecas_soldadas import GRADES, XADREZ
 
@@ -1600,6 +1601,9 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
             velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
             b.perfil = trocado or b.perfil
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
+            b.cargas_3d = da_barra_no_lugar(velha, b) if velha is not None else []           # MET.35: nem tira as cargas lançadas na barra
+            b.sem_peso_proprio = velha is not None and velha.sem_peso_proprio       # D-3592
+            b.flambagem = dict(velha.flambagem) if velha is not None else {}        # MET.35d: nem os comprimentos digitados
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)
             for campo, valor in ({} if da_macro else {k: getattr(velha, k) for k in bm.POSICAO} if velha is not None else comum).items():

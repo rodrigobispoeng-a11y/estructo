@@ -41,6 +41,7 @@ class Peca:
     a: Ponto3
     b: Ponto3
     pavimento_id: str = ""
+    ocorrencia: int = 0          # do pavimento-tipo, na viga
     arco: tuple[Ponto3, ...] = ()        # AS.4c: os vértices da linha da barra curva, de `a` a `b`
     curva: object = None                 # o `modelo.arcos.Arco` dela
 
@@ -142,7 +143,7 @@ def pecas(edificio) -> list[Peca]:
                 for k, p in enumerate(pts):
                     s += math.dist(p, pts[k - 1]) if k else 0.0
                     zs.append(nivel - v.dfs - (fim - v.dfs) * s / total)
-                saida += [Peca(v.id, "Viga", v.nome, v.perfil, (*p, z), (*q, w), pav.id)
+                saida += [Peca(v.id, "Viga", v.nome, v.perfil, (*p, z), (*q, w), pav.id, inst.indice)
                           for p, q, z, w in zip(pts, pts[1:], zs, zs[1:]) if math.dist(p, q) > pg.TOL]
     saida += [Peca(b.id, "Barra", b.nome, bm.rotulo_do_perfil(b), b.inicio, b.fim, arco=bm.linha(b) if b.flecha else (), curva=bm.arco(b)) for b in edificio.barras_metalicas]
     return saida

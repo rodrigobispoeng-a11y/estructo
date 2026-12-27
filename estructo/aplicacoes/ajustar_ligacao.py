@@ -125,7 +125,7 @@ class _Ajustador:
         self.casos, self.casos_da_outra = p.casos, {c: o.casos.get(c, (0.0,) * 6) for c in p.casos} if o is not None else {}
         self.vao_da_outra = o.vao if o is not None else None
         p = replace(p, outra=None)
-        o = o and replace(o, casos=p.casos, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, elemento=p.elemento, outra=None)
+        o = o and replace(o, casos=p.casos, tipo=p.tipo, apoio=p.apoio, pilar=p.pilar, elemento=p.elemento, outra=None, outra_espelhada=p.outra_espelhada)
         self.iguais = o is not None and replace(o, vao=p.vao) == p
         self.lados = [p] if o is None or self.iguais else [p, o]
         self.antes = copy.deepcopy(self.lados)

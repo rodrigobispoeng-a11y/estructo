@@ -18,6 +18,7 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.aplicacoes.ajustar_ligacao import _Ajustador
 from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_projeto as lgp
 
@@ -63,6 +64,11 @@ def test_os_seis_esforcos_da_outra_chegam_ao_apoio_no_sentido_certo(espelhada):
     m = (-1 if espelhada else 1) * np.array([mx, my, mz]) @ eixos
     onde = np.array([-0.0029, -k * E, 0.0])
     assert -r == pytest.approx(np.concatenate([f, m + np.cross(onde, f)]), abs=0.01)
+
+
+def test_ajustar_trata_as_duas_de_um_detalhe_so_juntas():
+    """O espelho é da ligação, e não da segunda viga: não faz do detalhe dela outro."""
+    assert [_Ajustador(_duas(espelhada)).iguais for espelhada in (False, True)] == [True, True]
 
 
 def test_guardar_ler_e_a_entrada_antiga():

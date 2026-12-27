@@ -304,7 +304,7 @@ class ModoLigacoes:
         for tipo in lgm.TIPOS:
             self.acoes[tipo] = acao_da_fita(self, CURTOS.get(tipo, tipo), DESENHOS[tipo], f"{tipo}. {COMO[tipo]}", lambda t=tipo: self.usar(t), grupo)
         for nome, texto, desenho, dica, funcao in (
-                ("biblioteca", "Ligações por categoria", "ligacoes_categoria", "As figuras de todas as ligações, no painel à esquerda.", self.abrir_biblioteca),      # MET.38
+                ("categorias", "Ligações por categoria", "ligacoes_categoria", "As figuras de todas as ligações, no painel à esquerda.", self.abrir_categorias),      # MET.38
                 # MET.29
                 ("ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto", "Os nós, os grupos sugeridos pelos esforços e o dimensionamento.",
                  lambda: self.ligacoes_do_projeto.abrir_lista()),

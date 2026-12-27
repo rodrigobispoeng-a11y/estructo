@@ -62,8 +62,8 @@ def test_plano_e_3d_trocam_as_ferramentas(v):
 
 
 def test_a_biblioteca_abre_pela_ribbon(v):
-    v.fita.botoes["biblioteca"].click()
-    assert v.abas.currentWidget() is v.biblioteca
+    v.fita.botoes["categorias"].click()
+    assert v.abas.currentWidget() is v.categorias
 
 
 @pytest.mark.parametrize("familia", [None, "variável"])

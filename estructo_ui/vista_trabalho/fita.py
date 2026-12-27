@@ -38,7 +38,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     },
     LIGACOES: {
         **_SELECIONAR,
-        "Ligar": ("*ligar_pecas", "*biblioteca"),
+        "Ligar": ("*ligar_pecas", "*categorias"),
         "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE),
         "Ponta da viga": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.SIMPLES, lgm.CANTONEIRAS),
         "Pórtico e emendas": (lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),

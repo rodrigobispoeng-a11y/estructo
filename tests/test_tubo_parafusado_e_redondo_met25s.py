@@ -164,7 +164,7 @@ def test_a_viga_no_tubo_redondo():
     assert _conta(x, PUNCAO).rd == pytest.approx(2.2 * T0 * 0.60 * fy / 1.1 * 165 / 1000, rel=1e-3)                   # Tabela 3, modo D, σ·t1 = P/b
     assert _conta(x, MESA).rd == pytest.approx(10 * T0 / D0 * fy * T0 / (345 * 9.7) * 165 * 9.7 * 345 / 1.1 / 1000, rel=1e-3)
     avisos = "; ".join(x.avisos)
-    assert na.SEM_O_RECORTE in avisos and "não foi conferida" not in avisos
+    assert na.SEM_O_RECORTE not in avisos and "não foi conferida" not in avisos
     # os cordões dão a volta na viga: antes, só uma faceta de 21 mm da curva contava
     assert np.ptp([q[1] for reta in x.linhas for q in reta]) == pytest.approx(0.165, abs=0.001)
 

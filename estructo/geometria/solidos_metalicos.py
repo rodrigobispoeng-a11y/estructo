@@ -411,7 +411,7 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
         lados, das_arestas = faces if direto else ao_contrario, arestas
         volume = _area_media(p, t, area) * float(np.dot(np.subtract(t.b, t.a), x))
         inteirica = da_ligacao is not None and not q.alturas and len(contornos(q)) == 1     # MET.34: a de um corpo só recebe os recortes das mesas e a boca de lobo
-        if inteirica and (feita := _barra_recortada(q, t, da_ligacao.recortes, x, largura, altura) or _em_boca_de_lobo(q, t, da_ligacao, x, largura, altura)):
+        if inteirica and (feita := _barra_recortada(q, t, da_ligacao, x, largura, altura) or _em_boca_de_lobo(q, t, da_ligacao, x, largura, altura)):
             vertices, lados, das_arestas, muda = feita
             lados = lados if direto else tuple(f[::-1] for f in lados)
             volume += muda
@@ -504,20 +504,24 @@ def _no_corte(ponta, normal, x, largura, altura, u: float, w: float) -> tuple:
     return tuple(o + f + s * c for o, f, c in zip(ponta, fora, x))
 
 
-def _barra_recortada(p, t: Trecho, recortes, x, largura, altura):
-    """MET.34: (vértices, faces, arestas, o que muda no volume) da barra com as mesas que as ligações recortam; None quando nenhum recorte cai
-    neste trecho."""
+def _barra_recortada(p, t: Trecho, das_ligacoes, x, largura, altura):
+    """MET.34: (vértices, faces, arestas, o que muda no volume) da barra com as mesas que as ligações recortam e, no perfil aberto, a ponta na curva
+    do tubo redondo (MET.25s); None quando nenhum recorte cai neste trecho."""
     from estructo.geometria.solidos_pecas import _malha, _na_grade, _volume
+    from estructo.geometria.triangulacao import triangular_tela
     from estructo.modelo.perfis_metalicos import contorno, geratrizes
     L, meia, faixas = math.dist(t.a, t.b), p.h / 2000.0, []
-    for a, b, v0, v1, raio in recortes:
+    for a, b, v0, v1, raio in das_ligacoes.recortes:
         s0, s1 = sorted(sum((q - r) * c for r, q, c in zip(t.a, z, x)) for z in (a, b))
         s0, s1 = max(s0, 0.0), min(s1, L)
         if s1 - s0 > pg.TOL:
             faixas.append((s0, s1, -meia, v0, raio) if v0 + v1 > 0.0 else (s0, s1, v1, meia, raio))
-    if not faixas:
+    bocas = {} if p.forma in bl.DE_TUBO else {q: (boca, fora) for q, fora in ((t.a, [-c for c in x]), (t.b, x)) if (boca := das_ligacoes.boca_em(q))}
+    if not faixas and not bocas:
         return None
     secao = _na_grade(contorno(p))
+    quinas = {secao[k] for k in geratrizes(p)}
+    secao = _na_grade(bl.adensada(secao, p.forma)) if bocas else secao
     cantos = [q for f in faixas if f[4] for q in _cantos_do_recorte(f, 1.0, meia, 2 * meia, f[0] < pg.TOL)]
     quebras = sorted({0.0, L, *(s for f in faixas for s in f[:2]), *(s for q in cantos for s, _w in q if pg.TOL < s < L - pg.TOL)})
     secoes = []
@@ -531,8 +535,14 @@ def _barra_recortada(p, t: Trecho, recortes, x, largura, altura):
         nos_cantos = [q for q in cantos if min(q)[0] < (a + b) / 2 < max(q)[0]]
         resto = _na_grade(_entre(secao, baixo, cima) or secao)
         secoes.append((a, b, *(_na_altura_do_canto(resto, nos_cantos, s) for s in ((a, b) if nos_cantos else (a,)))))
-    ponto = lambda ponta, normal, u, w: _no_corte(ponta, normal, x, largura, altura, u, w)  # noqa: E731
-    vertices, faces, arestas = _malha(_EixoDaBarra(t, x, ponto), secoes, {secao[k] for k in geratrizes(p)})
+
+    def ponto(ponta, normal, u, w):
+        if ponta not in bocas:
+            return _no_corte(ponta, normal, x, largura, altura, u, w)
+        boca, fora = bocas[ponta]
+        anda = float(bl.recuos(p, [(u, w)], ponta, largura, altura, fora, boca)[0])
+        return tuple(o + u * lg + w * al + anda * f for o, lg, al, f in zip(ponta, largura, altura, fora))
+    vertices, faces, arestas = _malha(_EixoDaBarra(t, x, ponto), secoes, quinas, triangular_tela if bocas else None)
     return vertices, faces, arestas, _volume((vertices, faces)) - pg.area(secao) * L
 
 
@@ -545,7 +555,7 @@ def _em_boca_de_lobo(p, t: Trecho, das_ligacoes, x, largura, altura):
     if not any(bocas):
         return None
     secao = _na_grade(contorno(p))
-    volta, vertices, muda = bl.adensada(secao), [], 0.0      # `muda`: o que a boca põe no comprimento médio da parede
+    volta, vertices, muda = bl.adensada(secao, p.forma), [], 0.0      # `muda`: o que a boca põe no comprimento médio da parede
     for boca, ponta, normal, fora in zip(bocas, (t.a, t.b), (t.na, t.nb), ([-c for c in x], x)):
         if boca is None:
             vertices += [_no_corte(ponta, normal, x, largura, altura, u, w) for u, w in volta]
@@ -581,7 +591,7 @@ def _com_rasgos(p, t: Trecho, eixos, rasgos, direto: bool, da_ligacao) -> tuple[
     if not meus:
         return None
     bocas = {0.0: da_ligacao.boca_em(t.a), L: da_ligacao.boca_em(t.b)}
-    fora, dentro = (bl.adensada(q) if any(bocas.values()) else q for q in (contorno(p), vazio(p)))
+    fora, dentro = (bl.adensada(q, p.forma) if any(bocas.values()) else q for q in (contorno(p), vazio(p)))
     locais, faces, arestas = malha(fora, dentro, L, meus)
 
     def no_espaco(q) -> tuple:
@@ -682,6 +692,7 @@ def _na_altura(a, b, v: float) -> list[float]:
 def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
     """No nível zero da planta, repetição 0."""
     from estructo.geometria.solidos_pecas import PecaNaVista, _Eixo, _malha, _na_grade, _volume
+    from estructo.geometria.triangulacao import triangular_tela
     from estructo.modelo.perfis_metalicos import contorno, geratrizes, perfil, vazio
     oco = pg.area(vazio(perfil(v.perfil))) if vazio(perfil(v.perfil)) else 0.0      # o tubo aparece fechado na ponta
     pontos = [tuple(map(float, p)) for p in v.pontos]
@@ -695,7 +706,7 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
     u0 = deslocamento_do_centroide(v.b, v.alinhamento, v.excentricidade)
     topo = 0.0 if inclinacao else -float(v.dfs)
     bocas = das_ligacoes[2] if das_ligacoes else []          # MET.34d
-    secao, volta = ([(u + u0, w - v.h / 2 + topo) for u, w in q] for q in (contorno(perfil(v.perfil)), bl.adensada(contorno(perfil(v.perfil))) if bocas else ()))
+    secao, volta = ([(u + u0, w - v.h / 2 + topo) for u, w in q] for q in (contorno(perfil(v.perfil)), bl.adensada(contorno(perfil(v.perfil)), perfil(v.perfil).forma) if bocas else ()))
     linhas = {_na_grade(secao)[k] for k in geratrizes(perfil(v.perfil))}
     secao = volta or secao
     centro = eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade)
@@ -747,7 +758,7 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
                     c = _entre(c, baixo, cima) or c
             nos_cantos = [q for q in cantos if min(q)[0] < meio < max(q)[0]]
             secoes.append((a, b, *(_na_altura_do_canto(_na_grade(c), nos_cantos, s) for s in ((a, b) if nos_cantos else (a,)))))
-        vertices, triangulos, arestas = _malha(eixo, secoes, linhas)
+        vertices, triangulos, arestas = _malha(eixo, secoes, linhas, triangular_tela if bocas else None)              # na boca, triângulos curtos: os compridos cortariam a curva
         nas_pontas = _bocas_das_pontas(vertices, eixo, (s0, s1), u0, topo - v.h / 2, bocas) if bocas else []
         if inclinacao and das_ligacoes and math.dist(pontos[0], pontos[-1]) > plano - 1e-4:
             vertices = _no_esquadro_da_ligacao(vertices, eixo, (s0, s1), u0, -v.h / 2, das_ligacoes[0])
@@ -755,7 +766,7 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
             vertices = _pontas_no_angulo(vertices, das_ligacoes[0], das_mesmas, linha, s0 / k, s1 / k)
         volume = _volume((vertices, triangulos)) - oco * (s1 - s0)
         if nas_pontas:
-            vertices, muda = _em_boca(perfil(v.perfil), vertices, nas_pontas)
+            vertices, muda = _em_boca(perfil(v.perfil), vertices, triangulos, nas_pontas)
             volume += muda
         zs = [p[2] for p in vertices]
         us = [u for _a, _b, c, *_c in secoes for u, _v in c]
@@ -848,17 +859,20 @@ def _bocas_das_pontas(vertices, eixo, pontas, u: float, v: float, bocas) -> list
     return saida
 
 
-def _em_boca(p, vertices, pontas) -> tuple[tuple, float]:
-    """(os vértices com as pontas da viga em tubo na curva do outro tubo, o que muda no volume). Cada um corre na geratriz dele."""
+def _em_boca(p, vertices, triangulos, pontas) -> tuple[tuple, float]:
+    """(os vértices com as pontas da viga na curva do tubo a que ela chega, o que muda no volume). Cada um corre na geratriz dele."""
+    from estructo.geometria.solidos_pecas import _volume
     from estructo.modelo.barras_metalicas import eixos_locais
     from estructo.modelo.perfis_metalicos import contorno
-    q, muda, volta = np.array(vertices, float), 0.0, bl.adensada(contorno(p))
+    q, muda, volta = np.array(vertices, float), 0.0, bl.adensada(contorno(p), p.forma)
     for aqui, o, fora, boca in pontas:
         _x, largura, altura = (np.array(e, float) for e in eixos_locais((0.0, 0.0, 0.0), tuple(fora.tolist())))
         uv = np.column_stack([(q[aqui] - o) @ largura, (q[aqui] - o) @ altura])
         q[aqui] = o + uv @ np.array([largura, altura]) + bl.recuos(p, uv, o, largura, altura, fora, boca)[:, None] * fora
-        muda += _reta(p)[4] * bl.recuo_medio(volta, bl.recuos(p, volta, o, largura, altura, fora, boca).tolist())
-    return tuple(map(tuple, q.tolist())), muda
+        if p.forma in bl.DE_TUBO:
+            muda += _reta(p)[4] * bl.recuo_medio(volta, bl.recuos(p, volta, o, largura, altura, fora, boca).tolist())
+    novos = tuple(map(tuple, q.tolist()))
+    return novos, muda if p.forma in bl.DE_TUBO else _volume((novos, triangulos)) - _volume((vertices, triangulos))
 
 
 def _comprimento(pontos) -> float:

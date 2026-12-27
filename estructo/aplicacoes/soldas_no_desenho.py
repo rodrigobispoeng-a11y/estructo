@@ -14,7 +14,7 @@ import numpy as np
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import cordoes as cd
 from estructo.aplicacoes.puxar_ligacao import feito_com
-from estructo.aplicacoes.soldas_do_modelo import Verificador
+from estructo.aplicacoes.soldas_do_modelo import Verificador, na_curva
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lm
@@ -70,11 +70,11 @@ def _vistas(edificio, soldas) -> list[SoldaVista]:
     prismas: dict[str, list] = {}
     for q in cd.inteiros(pa.prismas(edificio, {i for s in soldas for i in s.ids})):
         prismas.setdefault(q.id, []).append(q)
-    saida = []
+    saida, ligados = [], lm.dos_perfis(edificio)
     for s in soldas:
         linhas = []
         for i in s.secundarias:
-            linhas += ([r for a in prismas.get(s.principal, ()) for b in prismas.get(i, ()) for r in _linhas(a, b, s)]
+            linhas += ([r for a in prismas.get(s.principal, ()) for b in prismas.get(i, ()) for r in na_curva(ligados, _linhas(a, b, s), a, b)]
                        or _na_borda(edificio, prismas, s.principal, i))
         if linhas:
             minima = cs.perna_minima(edificio, s.principal, s.secundarias)

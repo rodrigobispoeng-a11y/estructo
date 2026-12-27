@@ -751,6 +751,8 @@ def _nos_de_barra(cena: Cena) -> list[No]:
         # quem recebe é a peça que tem a chapa
         apoio = b.pecas[0] if isinstance(b, SoldaDaBarra) else next((p for p in b.pecas if any(c.tipo == pd.CHAPA and float(np.linalg.norm(np.cross(q - b.p, b.d))) < NO_FURO for c, q, *_r in p.furados)), None)
         for v in barras:
+            if apoio is not None and apoio.elemento == fb.BARRA and abs(float(b.d @ apoio.R[:, 0])) > 0.3:
+                continue                                     # a chapa de topo da viga lançada como barra, não uma chapa de nó (MET.25s)
             if apoio is not None and v is not apoio:
                 soltos[id(apoio)].append((b, apoio, v))
     saida = []

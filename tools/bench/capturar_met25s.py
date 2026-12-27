@@ -1,6 +1,6 @@
-"""Capturas da MET.25s: o pórtico da MET.25n com a viga por chapa parafusada num pilar TR (P1) e soldada num pilar TC (P2), na aba «Soldas» e nos cordões do tubo redondo em 3D.
+"""Capturas da MET.25s: o pórtico da MET.25n com a viga por chapa parafusada num pilar TR (P1) e soldada num pilar TC (P2), na aba «Soldas», no 3D e na prancha.
 
-QT_QPA_PLATFORM=offscreen python tools/bench/capturar_met25s.py <pasta>"""
+xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met25s.py <pasta> [soldas|recorte|prancha]"""
 from __future__ import annotations
 
 import sys
@@ -50,38 +50,85 @@ def soldas(pasta: Path) -> None:
         j.grab().save(str(pasta / f"met25s-soldas-{r + 1}.png"))
 
 
-def cordoes(pasta: Path) -> None:
-    """A ponta da viga no tubo redondo, vista de frente e de cima, com os cordões que a conta e o desenho usam."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+def de_perto():
+    """O nó do tubo redondo num pedaço curto e, ao lado, o mesmo com o pilar afastado, para se ver a ponta da viga."""
+    from estructo.geometria import ligacoes_metalicas as gl
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    g = base.montar(False)
+    for nome in ("barras_metalicas", "chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    h, novas = cm.Historico(g.projeto), []
+    for k, y in enumerate((50.0, 50.9)):
+        p = bm.BarraMetalica(f"P{k + 1}", inicio=(0.0, y, 3.15), fim=(0.0, y, 3.85), perfil="TC 273,00 × 12,50", funcao=bm.PILAR)
+        v = bm.BarraMetalica(f"V{k + 1}", inicio=(0.0, y, 3.5), fim=(-0.7, y, 3.5), perfil="W 310 × 38,7", funcao="Viga")
+        g.e.barras_metalicas += [p, v]
+        h.executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.VIGA_SOLDADA, [p.id, v.id], {"misula": lgm.SEM_MISULA, "perna": 8.0})))
+        novas += [p, v]
+    novas[2].inicio, novas[2].fim = ((0.45, 50.9, z) for z in (3.15, 3.85))
+    return g, {b.id for b in novas}
 
-    from estructo.aplicacoes import soldas_no_desenho as sd
-    from estructo.geometria import pecas_de_aco as pa
+
+def recorte(pasta: Path) -> None:
+    """A ponta da viga na curva do tubo, no 3D da janela principal. Pede uma tela: xvfb-run, sem o offscreen."""
+    from PySide6.QtWidgets import QApplication, QSplitter
+
+    from estructo_ui.janela_principal import JanelaPrincipal
+    from estructo_ui.tema.qt import aplicar_tema
+    from estructo_ui.vista3d.widget import Vista3D
+    app = QApplication.instance() or QApplication([])
+    aplicar_tema(app)
+    g, perto = de_perto()
+    j = JanelaPrincipal()
+    j.resize(1760, 1000)
+    j.show()
+    j.definir_projeto(g.projeto)
+
+    def girar(n=60):
+        for _ in range(n):
+            app.processEvents()
+    j.trocar_etapa(2)
+    j.selecionar_na_arvore(j.nos["Edifícios"].child(0).data())
+    j.abrir_editor(j.vista_principal.alvo)
+    j.definir_arranjo("Planta e 3D")
+    girar()
+    (v3,) = [w for w in j.findChildren(Vista3D) if w.isVisible()]
+    divisor = v3.parentWidget()
+    while not isinstance(divisor, QSplitter):
+        divisor = divisor.parentWidget()
+    divisor.setSizes([300, 1100])
+    v3.definir_modo("edificio")
+    girar()
+    v3.enquadrar(perto)
+    girar()
+    j.screen().grabWindow(j.winId()).save(str(pasta / "met25s-recorte-3d.png"))
+
+
+def prancha(pasta: Path) -> None:
+    """A viga na folha dos conjuntos, com o raio e o fundo do recorte."""
+    import tempfile
+
+    from capturar_pre11d import png
+
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.desenho import etapas_detalhamento as ed
+    from estructo.desenho import gerar_folhas as gf
+    from estructo.desenho import saida_folha
+    from estructo.modelo import comandos as cm
     g = montar()
-    p2, viga = g.e.barras_metalicas[1:]
-    s = next(s for s in g.e.soldas_metalicas if p2.id in s.ids)
-    linhas = sd._vistas(g.e, [s])[0].linhas
-    fig, eixos = plt.subplots(1, 2, figsize=(11, 6))
-    for q in pa.prismas(g.e, {p2.id, viga.id}):
-        for f in q.faces:
-            if q.id == viga.id:
-                eixos[0].fill(1000 * f[:, 1], 1000 * f[:, 2], fc="none", ec="#8899aa", lw=0.6)
-            eixos[1].fill(1000 * f[:, 0], 1000 * f[:, 1], fc="none", ec="#8899aa", lw=0.6)
-    for a, b in linhas:
-        eixos[0].plot([1000 * a[1], 1000 * b[1]], [1000 * a[2], 1000 * b[2]], c="#d03030", lw=2.5)
-        eixos[1].plot([1000 * a[0], 1000 * b[0]], [1000 * a[1], 1000 * b[1]], c="#d03030", lw=2.5)
-    a = [1000 * c for c in linhas[0][0]]
-    eixos[0].set(title="De frente para o tubo (mm)", xlim=(a[1] - 250, a[1] + 250), ylim=(a[2] - 420, a[2] + 420))
-    eixos[1].set(title="De cima (mm)", xlim=(a[0] - 250, a[0] + 250), ylim=(a[1] - 250, a[1] + 250))
-    for e in eixos:
-        e.set_aspect("equal")
-    fig.tight_layout()
-    fig.savefig(pasta / "met25s-cordoes.png", dpi=150)
-    print(len(linhas), "cordões", round(sum(((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2 + (p[2] - q[2]) ** 2) ** 0.5 for p, q in linhas) * 1000), "mm")
+    p, e, viga = g.projeto, g.e, g.e.barras_metalicas[2]
+    itens = [i.nome for i in md.inventario(md.montar(e)) if i.grupo == md.GRUPO_CONJUNTOS and viga.id in i.elementos]
+    cm.aplicar(e, ed.estrutura_metalica(p, e, md.Escolha(desenhos=frozenset(itens))).diferenca)
+    x = gf.gerar(e, (gf.METALICAS,), None, p.criterios_pranchas)
+    e.folhas += x.novas
+    cm.aplicar(e, x.diferenca)
+    pdf = Path(tempfile.mkdtemp()) / "f.pdf"
+    saida_folha.exportar_pdf(p, e, e.folhas[0], pdf, p.criterios_pranchas)
+    png(pdf, pasta / "met25s-recorte-prancha.png", 200)
 
 
 if __name__ == "__main__":
-    Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)
-    soldas(Path(sys.argv[1]))
-    cordoes(Path(sys.argv[1]))
+    saida = Path(sys.argv[1])
+    saida.mkdir(parents=True, exist_ok=True)
+    {"soldas": soldas, "recorte": recorte, "prancha": prancha}[sys.argv[2] if len(sys.argv) > 2 else "soldas"](saida)

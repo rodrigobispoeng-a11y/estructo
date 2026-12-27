@@ -23,10 +23,12 @@ from estructo.aco import ponta_inclinada as pi
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import de_perfil
 from estructo.aplicacoes import ligacoes_do_portico as lp
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.ligacoes_modelo import dos_perfis
 
 ATENDE, NAO_ATENDE, SEM_CONTA, SEM_ESFORCO = "Atende", "Não atende", "Não verificada", "Sem esforço"
 SITUACOES = (NAO_ATENDE, SEM_CONTA, SEM_ESFORCO, ATENDE)          # da que pede atenção para a que não pede
@@ -99,6 +101,29 @@ def _no_plano(p, chega):
     # a que passa por cima da ponta do tubo, ou por baixo, se solda no topo dele, que é redondo mesmo; a que o entalha, `_contato` separa
     s = float(np.mean([p.local(ponta + chega.R @ np.array([0.0, *c]))[0] for c in (np.min(chega.secao, axis=0), np.max(chega.secao, axis=0))]))
     return (pa.tangente(p, chega.R[:, 0]) if p.s0 < s < p.s1 else None) or p
+
+
+def na_curva(ligados, linhas, a, b) -> list[tuple]:
+    """Os cordões da viga recortada na curva do tubo redondo, medidos no plano que o tangencia (`_no_plano`), levados à curva para o desenho; os outros, como são.
+    `ligados`: `ligacoes_modelo.dos_perfis`."""
+    for tubo, viga in ((a, b), (b, a)):
+        if not (tubo.nome and viga.nome and pf.perfil(tubo.nome).forma == "TC") or (ligada := ligados.get(viga.id)) is None:
+            continue
+        boca = next((x for _a, *x in ligada.bocas if float(np.linalg.norm(tubo.local(x[0])[1:])) < 1e-3), None)
+        if boca is None:
+            continue
+        fora = viga.R[:, 0] * (1.0 if float((np.array(boca[0]) - viga.origem - (viga.s0 + viga.s1) / 2 * viga.R[:, 0]) @ viga.R[:, 0]) > 0 else -1.0)
+        saida = []
+        for p, q in linhas:
+            n = bl.PASSO if abs(float((np.subtract(q, p)) @ viga.R[:, 1])) > 0.01 else 1
+            pontos = np.linspace(p, q, n + 1)
+            try:
+                pontos = pontos + np.outer(bl.ate_o_cilindro(pontos, fora, boca), fora)
+            except bl.ForaDoTubo:
+                pass
+            saida += [(tuple(x), tuple(y)) for x, y in pairwise(pontos.tolist())]
+        return saida
+    return list(linhas)
 
 
 @dataclass(frozen=True)
@@ -181,6 +206,11 @@ class Verificador:
             for p in cd.inteiros(pa.prismas(edificio)):
                 self.prismas[p.id].append(p)
             self._ligar()
+
+    @cached_property
+    def ligados(self) -> dict:
+        """O que as ligações cortam de cada perfil."""
+        return dos_perfis(self.e)
 
     @cached_property
     def linhas(self) -> tuple[dict, dict]:
@@ -850,7 +880,7 @@ class Verificador:
             return SoldaVerificada(s.id, quem, SEM_CONTA, SO_UMA_QUINA if self._so_a_quina(s.principal, i) else "as duas peças não se encostam")
         feitas = [self._no_contato(s, quem, *x) for x in achados]
         pior_ = min(feitas, key=lambda v: (SITUACOES.index(v.situacao), -(v.aproveitamento or 0.0)))
-        return replace(pior_, linhas=tuple(x for _u, _a, _b, rs, feito in achados for x in self._linhas(rs, feito)))
+        return replace(pior_, linhas=tuple(x for _u, a, b, rs, feito in achados for x in na_curva(self.ligados, self._linhas(rs, feito), a, b)))
 
     @staticmethod
     def _linhas(rs, feito) -> list[tuple]:

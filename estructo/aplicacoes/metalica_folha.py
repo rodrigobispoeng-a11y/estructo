@@ -260,7 +260,7 @@ def _espalhar(xs, passo) -> list[float]:
 def _arestas(c: fb.Conjunto):
     """[(ponto, ponto, encoberta de lado, encoberta de cima)] do perfil, em (s, u, v), já com os recortes das mesas."""
     p = pf.perfil(c.perfil)
-    secoes = [[(u * 1000, v * 1000) for u, v in (bl.adensada(anel) if c.bocas else anel)] for q in pf.contornos(p) for anel in (q.contorno, q.vazio) if anel]
+    secoes = [[(u * 1000, v * 1000) for u, v in (bl.adensada(anel, p.forma) if c.bocas else anel)] for q in pf.contornos(p) for anel in (q.contorno, q.vazio) if anel]
     if p.forma == "TC":                           # do tubo circular só os quatro lados
         r = p.b / 2
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]

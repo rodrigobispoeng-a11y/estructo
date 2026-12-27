@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from estructo.aco import ligacoes as lg
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import canto_do_recorte as cr
 from estructo.geometria import medidas_redondas
 from estructo.modelo import ligacoes_modelo as lm
@@ -888,6 +889,32 @@ def _enrijecer_o_apoio(obra, f: Feito, v: dict, e: _Encontro, p, w, apoio: str, 
 
 
 # --- a viga soldada ---------------------------------------------------------------------------------------------------------
+def na_curva(e: _Encontro, p, w, folga: float, peca: str, f: Feito) -> None:
+    """O perfil `p` até o tubo redondo `w`, com a ponta na curva dele. O corte reto da ligação fica na geratriz mais comprida (MET.34b)."""
+    x, Y, Z = e.q.R.T
+    fora = -x if x @ e.X > 0 else x
+    secao = bl.adensada(pf.contorno(p), p.forma)
+    o, eixo, raio = e.w.origem, e.w.R[:, 0], (w.b / 2 + folga) / 1000
+    andam = bl.recuos(p, secao, e.o, Y, Z, fora, (o, eixo, raio))
+    ponto = e.o + float(andam.max()) * fora
+    f.cortar(peca, ponto, e.fim if (e.fim - ponto) @ fora > 0.005 else ponto + 0.01 * fora, fora)
+    f.bocas.append((peca, _t(ponto), _t(o + float((ponto - o) @ eixo) * eixo), _t(eixo), round(raio, 9)))
+    curva = [_t(e.o + a * Y + b * Z + s * fora) for (a, b), s in zip(secao, andam)]
+    f.linhas += list(zip(curva, [*curva[1:], curva[0]]))
+
+
+def _corte_da_viga_soldada(obra: _Obra, e: _Encontro, p, w, viga: str, f: Feito) -> None:
+    """Rente à face do pilar ou, no tubo redondo, na curva dele (MET.25s)."""
+    if w.forma == "TC":
+        try:
+            if p.forma not in bl.QUE_CHEGAM or e.mesas or viga in obra.arcos:
+                raise bl.ForaDoTubo("o recorte na curva é da viga reta de altura constante")
+            return na_curva(e, p, w, 0.0, viga, f)
+        except bl.ForaDoTubo as erro:
+            f.avisar(f"A ponta de {obra.nome(viga)} sai plana, sem o recorte na curva do tubo: {erro}.")
+    f.cortar(viga, *e.corte(0.0), -e.X)
+
+
 def _viga_soldada(obra: _Obra, v: dict, f: Feito) -> None:
     """A viga cortada na face do pilar e soldada nele em todo o contorno (MET.29)."""
     viga, apoio = obra.x.pecas[:2]
@@ -899,7 +926,7 @@ def _viga_soldada(obra: _Obra, v: dict, f: Feito) -> None:
         y0, y1 = _extensao(e.w, e, e.Y)
         if na_alma and p.b > y1 - y0 - 2 * (w.tf + _raio(e.w.nome)) + 0.5:
             raise LigacaoInvalida("a viga não cabe entre as mesas do pilar")
-        f.cortar(viga, *e.corte(0.0), -e.X)
+        _corte_da_viga_soldada(obra, e, p, w, viga, f)
         cabe = y1 - y0 - 2 * (w.tf + _raio(e.w.nome)) if na_alma else math.inf
         niveis, frente = _misulas_na_viga(obra, v, f, e, viga, apoio, _numero(k), cabe)
         if v["enrijecer"] and w.forma == "I" and (not na_alma or v["atras"]):

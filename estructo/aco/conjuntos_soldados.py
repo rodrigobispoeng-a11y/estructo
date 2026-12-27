@@ -55,7 +55,7 @@ def faces_dos_componentes(c) -> list[tuple[str, list[np.ndarray], float]]:
 
 def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], list[tuple[int, np.ndarray]]]:
     p = pf.perfil(c.perfil)
-    secao, vazio = ([(u * 1000, v * 1000) for u, v in (bl.adensada(q) if c.bocas and q else q)] for q in (contorno_m, vazio_m))
+    secao, vazio = ([(u * 1000, v * 1000) for u, v in (bl.adensada(q, p.forma) if c.bocas and q else q)] for q in (contorno_m, vazio_m))
     if c.curva is not None:                                  # AS.4c
         return c.curva.faces(secao, vazio)
     inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]          # a ponta inclinada passa por ela, também no perfil solto do composto
@@ -69,7 +69,12 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
         novas, aneis = [], []
         for contorno, furos in _entre(secao, vazio, baixo, alto):
             k = len(novas)
-            novas += [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+            fundo, topo, *lados = vs.prisma(contorno, a, b).faces
+            if p.forma not in bl.DE_TUBO:                    # MET.25s: a ponta na curva não é plana
+                fundo, topo = (_em_faixas(f) if any(c.bocas) and c.bocas[q] and x == s else [f] for q, (f, x, s) in enumerate(((fundo, a, c.s0), (topo, b, c.s1))))
+            else:
+                fundo, topo = [fundo], [topo]
+            novas += [np.array([(z, x, y) for x, y, z in f]) for f in (*fundo, *topo, *lados)]
             for furo in furos:
                 fundo, topo, *lados = (np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(furo, a, b).faces)
                 aneis += [(k, fundo), (k + 1, topo)]
@@ -80,6 +85,22 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
         contorno = [(canto[-1][0], canto[0][1]), *canto]
         faces += [no_lugar(c, inteira, np.array([(s, u, v) for s, v, u in f])) for f in vs.prisma(contorno, *us).faces]
     return faces, vazios
+
+
+def _em_faixas(face) -> list[np.ndarray]:
+    """A ponta do perfil aberto, ainda plana, dividida nas larguras em que o contorno tem pontos: na curva do tubo, cada faixa fica plana."""
+    from shapely.geometry import Polygon, box
+    face = np.asarray(face, float)
+    x, y, z = face[:, 0], face[:, 1], face[0][2]
+    inteira, us = Polygon(face[:, :2]), bl.larguras(face[:, :2].tolist())
+    direto, saida = float(x @ np.roll(y, -1) - y @ np.roll(x, -1)) > 0, []
+    for a, b in zip(us, us[1:]):
+        g = inteira.intersection(box(a, y.min() - 1.0, b, y.max() + 1.0))
+        for q in getattr(g, "geoms", [g]):
+            if q.geom_type == "Polygon" and q.area > 1e-6:
+                p = np.array(q.exterior.coords)[:-1]
+                saida.append(np.column_stack([p if q.exterior.is_ccw == direto else p[::-1], np.full(len(p), z)]))
+    return saida
 
 
 def cantos_do_recorte(c, secao) -> list[tuple[list, tuple[float, float]]]:
@@ -275,6 +296,7 @@ class _Parte:
     rasgos: list = field(default_factory=list)       # [(A, B, normal da chapa, largura)] do tubo
     marca: str = ""                                  # da cantoneira de ligação soldada no conjunto (MET.28d)
     solta: object = None                             # o `fabricacao.Conjunto` dela: a forma é a mesma na solta e na soldada
+    na_curva: list = field(default_factory=list)     # MET.25s: os `Conjunto.recortes_na_curva`
     tubo: object = None                              # MET.34d: o `fabricacao.Conjunto` do tubo com ponta fora do esquadro
     curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
 
@@ -310,6 +332,7 @@ def _do_conjunto(c) -> list[_Parte]:
                     vazios=[(k, a @ R.T + T) for k, a in vazios],
                     rasgos=[(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in c.rasgos],
                     solta=c if c.funcao == CANTONEIRA else None, tubo=c if gt.do_conjunto(c) else None,
+                    na_curva=[(R @ np.array(q) + T, R @ np.array(d), *n) for q, d, *n in c.recortes_na_curva()],
                     curva=None if c.curva is None else (c.curva, T, R))]
     for q in c.partes:
         chapa = q.chapa
@@ -416,6 +439,7 @@ class Soldado:
             curva, T, R = self.partes[0].curva
             g.curva = curva.noutros_eixos(T, R, self.origem, self.R)
         for q, x in zip(partes, self.partes):
+            g.na_curva += [(tuple(((p - self.origem) @ self.R).tolist()), tuple((d @ self.R).tolist()), *n) for p, d, *n in x.na_curva]
             if x.curva is not None:
                 curva, T, R = x.curva
                 g.curvas[id(q)] = (curva, R.T @ self.R, R.T @ (self.origem - T))

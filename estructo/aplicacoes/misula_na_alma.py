@@ -45,7 +45,7 @@ NO_TUBO = "a parede do pilar de tubo não foi conferida: a conta vale para a vig
 PORCA_POR_DENTRO = "a parede do pilar se conferiu com a cabeça ou a porca do parafuso encostada por dentro dela: o parafuso cego se confere pelo catálogo do fabricante"
 NO_REDONDO = "a parede do pilar de tubo não foi conferida: a chapa plana parafusada no tubo redondo só encosta nele numa linha"
 FORA_DO_EIXO = "a viga chega fora do eixo do pilar de tubo redondo, e a conta da parede vale para a centrada nele"
-SEM_O_RECORTE = "a ponta da viga pede o recorte na curva do tubo, que não está no modelo: a solda se mediu em volta dela inteira"
+SEM_O_RECORTE = "a ponta da viga está plana e pede o recorte na curva do tubo: a solda se mediu em volta dela inteira"
 SEM_O_PILAR = "a compressão do pilar, que enfraquece a parede dele, não entrou: o pórtico não tem o pilar"
 OUTRA_BARRA = "outras barras se prendem na ponta da viga, e a força delas pode não estar inteira na das mesas dela"
 SO_A_NORMAL = "a força normal da barra que chega por chapa {} do pilar não entrou na alma dele"
@@ -959,10 +959,16 @@ def _da_viga_na_alma(v, u, a, b, rs) -> NaAlma | None:
         mesas = tuple(_DaViga(q, n, f.forca / no_y, e, gn=_gama_n(v, pilar, viga)) for q, n, f, e in zip(quais, nomes_, faixas, efetivas) if q)
         if m is not None:
             avisos, feitas = [x for x in avisos if x == OUTRA_BARRA], []
-        if isinstance(pilar, ParedeDoTubo) and pilar.redondo:
+        if isinstance(pilar, ParedeDoTubo) and pilar.redondo and not _recortada(v, viga, no):
             avisos = [*avisos, SEM_O_RECORTE]
         return NaAlma(viga, nomes, mesas, m is not None, tuple(feitas), _dito(pilar, "; ".join([*avisos, *_da_largura(mesas)])))
     return None
+
+
+def _recortada(v, viga, no) -> bool:
+    """Se a ponta da viga segue a curva do tubo redondo."""
+    ligada = v.ligados.get(viga.id)
+    return ligada is not None and ligada.boca_em(viga.origem + (viga.s0 if no[2] == 0 else viga.s1) * viga.R[:, 0]) is not None
 
 
 def _da_largura(mesas: tuple[_DaViga, ...]) -> list[str]:

@@ -13,6 +13,7 @@ from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacao_portico as po
+from estructo.aco import ligacao_reforcos as rf
 from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
@@ -33,6 +34,7 @@ CHUMBADOR = {anc.NBR8800: ps.COM_PLACA, anc.GANCHO: ps.GANCHO, anc.PARABOLT: ps.
 ACO_DO_CHUMBADOR = {"CA-50 nervurado": "CA-50"}
 NOME_DO_NO = {lgp.MESA: "viga na mesa do pilar", lgp.ALMA: "viga na alma do pilar", lgp.VIGA: "viga em viga", lgp.BASE: "base de pilar", lgp.EMENDA: "emenda",
               lgp.TRELICA: "nó de treliça", lgp.JOELHO: "joelho de pórtico", lgp.CUMEEIRA: "cumeeira"}
+DAS_NERVURAS = {rf.NAS_MESAS: lgm.NAS_MESAS, rf.NA_ALMA: lgm.NA_ALMA, rf.NAS_DUAS: lgm.NAS_DUAS, rf.TRAVESSAS: lgm.TRAVESSAS}
 RAIZ2 = 2 ** 0.5
 FW_DO_3D = lig.ELETRODOS["E70"]
 MM = 0.05                        # mm: diferença que não é diferença
@@ -178,8 +180,11 @@ def _simples(p: lt.Parametros) -> dict:
     xs, zs = _em_grade(p.furos.posicoes, "os parafusos")
     passo = _passo(xs, "as colunas de parafusos")
     na_alma = p.apoio == lt.ALMA
-    ate_a_viga = p.folga + (500 * (_mesas_do_apoio(p) - p.pilar.secao.tw) if na_alma and not p.dentro else 0.0)          # a viga para antes das mesas do pilar
-    return {**_recortes(p), "dentro": na_alma and p.dentro, "espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
+    ate_a_viga = p.folga + (500 * (_mesas_do_apoio(p) - p.pilar.secao.tw) if rf.passa_das_mesas(p) else 0.0)          # a viga para antes das mesas do apoio
+    q = rf.de(p)
+    no_apoio = {"de_mesa_a_mesa": q.mesa_a_mesa, "atras": q.atras > 0, "travas": q.travas > 0, "t_reforco": q.atras or q.travas or None,
+                "perna_reforco": _perna(q.solda) if q.atras > 0 or q.travas > 0 else None}
+    return {**_recortes(p), **no_apoio, "dentro": na_alma and p.dentro, "espessura": p.t_chapa, "largura": p.largura_chapa, "altura": p.altura_chapa, "lado": lgm.UM_LADO, "folga": p.folga, "aco": p.aco_chapa.nome,
             "do_topo": round(500 * p.viga.secao.h - p.altura_chapa / 2 - p.chapa_z, 3), "linhas": len(zs), "colunas": len(xs), "passos": _vaos(zs),
             "passo_colunas": passo, "borda": round(p.chapa_z + p.altura_chapa / 2 - zs[-1], 3), "borda_h": round(xs[0] - ate_a_viga, 3),
             "diametro": _diametro(p.furos.d), "classe": _classe(p.furos), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma)}
@@ -257,8 +262,6 @@ def _base(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("os chumbadores não estão centrados no pilar")
     if len(xs) > 2 and len(ys) > 2:
         raise NaoVaiAo3D("o 3D só põe chumbadores no contorno da placa, e esta base tem um no meio")
-    if p.cortante == bp.CHAVE:
-        raise NaoVaiAo3D("a placa de cisalhamento ainda não existe no 3D")
     passo_x, passo_y = _passo(ys, "as filas de chumbadores na direção das mesas"), _passo(xs, "as filas de chumbadores na direção da alma")
     aco = a.aco.nome if a is not None else p.furos.classe
     classe = lgm.DO_CATALOGO if tipo == anc.PARABOLT else ACO_DO_CHUMBADOR.get(aco, aco)
@@ -267,7 +270,17 @@ def _base(p: lt.Parametros) -> dict:
     return {"espessura": p.t_chapa, "largura": p.placa_y, "comprimento": p.placa_x, "aco": p.aco_chapa.nome, "chumbador": CHUMBADOR[tipo],
             "diametro": _diametro(p.furos.d), "classe": classe, "embutimento": p.embutimento, "na_largura": len(ys), "no_comprimento": len(xs),
             "borda": round(min(p.placa_x / 2 - xs[-1], p.placa_y / 2 - ys[-1]), 3), "passo_x": passo_x, "passo_y": passo_y, "graute": p.argamassa,
-            "perna": _perna(p.solda_mesa, p.solda_alma), "lados": ps.CONTORNO}
+            "perna": _perna(p.solda_mesa, p.solda_alma), "lados": ps.CONTORNO, **_na_placa(p)}
+
+
+def _na_placa(p: lt.Parametros) -> dict:
+    """MET.38e: as nervuras ou travessas e a barra de cisalhamento, com as medidas da conta."""
+    q, v = rf.de(p), {}
+    if q.nervuras:
+        v.update(nervuras=DAS_NERVURAS[q.nervuras], h_nervura=q.h_nervura, t_nervura=q.t_nervura, perna_reforco=_perna(q.solda))
+    if p.cortante == bp.CHAVE:
+        v.update(barra=lgm.EM_CRUZ if p.chave_cruz else lgm.EM_CHAPA, b_barra=p.chave_largura, h_barra=p.chave_altura, t_barra=p.chave_t)
+    return v
 
 
 def _trelica(p: lt.Parametros) -> dict:

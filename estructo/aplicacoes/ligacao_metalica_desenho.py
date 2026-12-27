@@ -43,6 +43,7 @@ ARRUELA = 4.0                                               # mm, 5/32" (a mesma
 POLEGADAS = {12.7: '1/2"', 15.9: '5/8"', 19.0: '3/4"', 19.1: '3/4"', 22.2: '7/8"', 25.4: '1"',
              28.6: '1 1/8"', 31.8: '1 1/4"', 38.1: '1 1/2"', 44.5: '1 3/4"', 50.8: '2"'}
 PARAFUSO, CONCRETO, PLACA_DE_CISALHAMENTO = "Parafuso", "Concreto", "Placa de cisalhamento"
+METADE_DA_CRUZ = "Placa de cisalhamento, metade da cruz"
 CINZA = "#909090"
 
 
@@ -304,7 +305,10 @@ def _da_base(b) -> list[Solido]:
          Solido("Argamassa", CONCRETO, [_caixa((-gx, -gy, -en), (gx, gy, 0.0))])]
     if b.chave is not None:
         c = b.chave
-        s.append(Solido(PLACA_DE_CISALHAMENTO, lm.CHAPA, [_caixa((-c.t / 2000, -c.largura / 2000, -c.altura / 1000), (c.t / 2000, c.largura / 2000, 0.0))]))
+        t, w, h = c.t / 2000, c.largura / 2000, c.altura / 1000
+        s.append(Solido(PLACA_DE_CISALHAMENTO, lm.CHAPA, [_caixa((-t, -w, -h), (t, w, 0.0))]))
+        if c.cruz:                                          # a outra são duas metades, soldadas nas faces da primeira
+            s += [Solido(METADE_DA_CRUZ, lm.CHAPA, [_caixa((min(k * t, k * w), -t, -h), (max(k * t, k * w), t, 0.0))]) for k in (1, -1)]
     for c in b.chumbadores:
         (lado, ta), d, topo, pe = c.arruela, c.d / 1000, b.t / 1000, -en - c.embutimento / 1000
         tipo = c.ancoragem.tipo if c.ancoragem else anc.NBR8800
@@ -764,6 +768,9 @@ def posicoes(g: lm.Ligacao) -> list[Posicao]:
         L, H = c.largura / 1000, c.altura / 1000
         r["chave"] = Posicao("", PLACA_DE_CISALHAMENTO, [Folha([(0, 0), (L, 0), (L, H), (0, H)], [], c.t, g.peca(g.base.placa).aco.nome)],
                              pecas=[PLACA_DE_CISALHAMENTO])
+        if c.cruz:
+            L = (c.largura - c.t) / 2000
+            r["cruz"] = Posicao("", METADE_DA_CRUZ, [Folha([(0, 0), (L, 0), (L, H), (0, H)], [], c.t, g.peca(g.base.placa).aco.nome)], n=2, pecas=[METADE_DA_CRUZ])
     lista = list(r.values())
     for k, q in enumerate(lista, 1):
         q.marca = f"P{k}"
@@ -2093,7 +2100,7 @@ def _notas(r: lm.Resultado) -> list[str]:
     if g.base is not None:
         n.append(f"Concreto do bloco C{_num(g.base.fck)}; argamassa de {_num(g.base.argamassa)} mm sob a placa.")
         if g.base.chave is not None:
-            n.append("Placa de cisalhamento no centro da placa de base, perpendicular à alma do pilar, soldada nela com penetração total.")
+            n.append(f"Placa de cisalhamento no centro da placa de base, {'em cruz' if g.base.chave.cruz else 'perpendicular à alma do pilar'}, soldada nela com penetração total.")
         if g.base.cortante == bp.ARRUELAS:
             n.append("Arruelas de furo-padrão, soldadas na placa de base: levam o cortante. A solda delas tem de resistir ao corte do chumbador e não está")
             n.append("dimensionada neste cálculo.")
@@ -2159,7 +2166,7 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     cx0, cy0, _, cy1 = corte.limites()
     alto = y0 - cy0 if g.base is not None else y0 - cy0 + 0.6 if abs(vista.cima[1]) > 0.5 else y1 - cy1 if no else 0.0
     corte.origem = (fim + 2.2 - cx0, alto)
-    corte.desenhar(esconder=(lm.PERFIL, lm.CHAPA, PARAFUSO, CONCRETO), mostrar=(PLACA_DE_CISALHAMENTO,))
+    corte.desenhar(esconder=(lm.PERFIL, lm.CHAPA, PARAFUSO, CONCRETO), mostrar=(PLACA_DE_CISALHAMENTO, METADE_DA_CRUZ))
     _cotas_do_corte(f, g, corte)
     cx0, cy0, *_ = corte.limites()
     pe = min(base, cy0 - 1.6 if g.base is None else cy0 - 2.2)

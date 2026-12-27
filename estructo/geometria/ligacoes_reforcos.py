@@ -1,7 +1,7 @@
 """As chapas a mais que o Advance Steel e o Tekla põem na placa de base e na chapa simples (MET.38d, pedido do Eng. Rodrigo de 27/12/2026): nervuras,
 travessas e barra de cisalhamento na base; chapa de mesa a mesa, travas e enrijecedor atrás da alma na chapa simples.
 
-As medidas automáticas são só de partida, e nenhuma dessas chapas entra ainda na conta da ligação (D-4320): a macro avisa.
+Os contornos e as alturas de partida são os da calculadora «Ligação metálica» (`aco/ligacao_reforcos.py`, MET.38e), que dimensiona todas elas (D-4320).
 """
 from __future__ import annotations
 
@@ -9,15 +9,12 @@ import math
 
 import numpy as np
 
+from estructo.aco import ligacao_reforcos as rf
+from estructo.aco.ligacao_reforcos import BORDA_LIVRE, CHANFRO, RECUO
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
-
-BORDA_LIVRE = 0.56               # NBR 8800, Tabela F.1: b/t da chapa com uma borda livre até b/t = 0,56 √(E/fy)
-RECUO = 10.0                     # mm, da nervura à borda da placa de base, para o cordão
-CHANFRO = 20.0                   # mm, no canto da nervura, para a solda do perfil passar
-SEM_CONTA = "{} ainda não {} no cálculo da ligação: as medidas são de partida."
 
 
 def _comercial(t: float) -> float:
@@ -71,32 +68,31 @@ def na_base(ident: str, v: dict, f, q, pe, s: str, p, do_pe, largura: float, com
         raizes += [("C", (eixo, p.h / 2), Y, (0.0, 1.0), comprimento / 2 + dy - p.h / 2), ("D", (eixo, -p.h / 2), -Y, (0.0, -1.0), comprimento / 2 - dy - p.h / 2)]
     if raizes:
         maior = max(r[-1] for r in raizes) - RECUO
-        alta = v["h_nervura"] or gl._acima(max(150.0, 1.5 * maior), 10.0)  # noqa: SLF001
+        alta = v["h_nervura"] or rf.altura_da_nervura(maior)
         t = v["t_nervura"] or _esbelta(maior, 9.5)
-        f.auto.update(h_nervura=gl._acima(max(150.0, 1.5 * maior), 10.0), t_nervura=_esbelta(maior, 9.5))  # noqa: SLF001
+        f.auto.update(h_nervura=rf.altura_da_nervura(maior), t_nervura=_esbelta(maior, 9.5))
         feitas = []
         for letra, (x, y), fora, (i, j), sobra in raizes:
             longa = math.floor(sobra - RECUO)
-            if longa < 2 * CHANFRO + 5.0:
+            if longa < rf.LARGURA_MINIMA:
                 raise lm.LigacaoInvalida("a placa quase não passa do perfil, e as nervuras não cabem: aumente a placa")
             marcar((x, y), (x + i * longa, y + j * longa), t, "a nervura")
-            f.chapa(f"NV{letra}{s}", no_lugar(x, y, topo), fora, Z, _nervura(longa, alta), t, v["aco"])
+            f.chapa(f"NV{letra}{s}", no_lugar(x, y, topo), fora, Z, rf.nervura(longa, alta), t, v["aco"])
             feitas.append(f"NV{letra}{s}")
         _soldar(f, v, f"SN{s}", ident, feitas)
         _soldar(f, v, f"SP{s}", nome_da_chapa, feitas)
     if v["nervuras"] == lm.TRAVESSAS:
         if p.forma not in ("I", "RQ", "RR") and not fechado or p.forma == "TC":
             raise lm.LigacaoInvalida("as travessas pedem perfil I ou tubo de faces planas")
-        longa = math.floor((comprimento / 2 - abs(dy) - RECUO) * 2)
+        longa = rf.comprimento_da_travessa(comprimento, dy)
         if longa < p.h + 2 * CHANFRO:
             raise lm.LigacaoInvalida("a placa quase não passa do perfil, e as travessas não cabem: aumente a placa")
         t = v["t_nervura"] or _comercial(12.5)
-        alta = v["h_nervura"] or gl._acima(max(200.0, 1.5 * (longa - p.h) / 2), 10.0)  # noqa: SLF001
-        f.auto.update(t_nervura=_comercial(12.5), h_nervura=gl._acima(max(200.0, 1.5 * (longa - p.h) / 2), 10.0))  # noqa: SLF001
+        alta = v["h_nervura"] or rf.altura_da_travessa(longa, p.h)
+        f.auto.update(t_nervura=_comercial(12.5), h_nervura=rf.altura_da_travessa(longa, p.h))
         if p.b / 2 + t + RECUO > largura / 2 - abs(dx) + 0.5:
             raise lm.LigacaoInvalida("a placa é estreita para as travessas: aumente a largura")
-        m, h, ponta = longa / 2, p.h / 2, _ponta(alta)
-        contorno = [(-m, 0.0), (m, 0.0), (m, ponta), (h, alta), (-h, alta), (-m, ponta)]
+        m, contorno = longa / 2, rf.travessa(longa, alta, p.h)
         feitas = []
         for letra, lado in (("A", 1), ("B", -1)):
             x = lado * (p.b + t) / 2
@@ -105,8 +101,6 @@ def na_base(ident: str, v: dict, f, q, pe, s: str, p, do_pe, largura: float, com
             feitas.append(f"TV{letra}{s}")
         _soldar(f, v, f"SN{s}", ident, feitas)
         _soldar(f, v, f"SP{s}", nome_da_chapa, feitas)
-    if v["nervuras"] != lm.SEM_NERVURAS:
-        f.avisar(SEM_CONTA.format("As travessas" if v["nervuras"] == lm.TRAVESSAS else "As nervuras", "entram"))
     if v["barra"] != lm.SEM_BARRA:
         larga = v["b_barra"] or gl._abaixo(max(80.0, 0.6 * p.b), 10.0)  # noqa: SLF001
         funda, t = v["h_barra"] or v["graute"] + 75.0, v["t_barra"] or 25.0
@@ -122,24 +116,14 @@ def na_base(ident: str, v: dict, f, q, pe, s: str, p, do_pe, largura: float, com
                 f.chapa(f"BC{letra}{s}", no_lugar(0.0, lado * t / 2, v["graute"]), lado * Y, -Z, gl._retangulo(0.0, (larga - t) / 2, 0.0, funda), t, v["aco"])  # noqa: SLF001
                 feitas.append(f"BC{letra}{s}")
             _soldar(f, v, f"SC{s}", feitas[0], feitas[1:])
-        _soldar(f, v, f"SB{s}", nome_da_chapa, feitas)
-        f.avisar(SEM_CONTA.format("A barra de cisalhamento", "entra"))
+        # penetração total, como na Figura 24 da NBR 8800 e no cálculo
+        f.soldar(f"SB{s}", nome_da_chapa, feitas, {**v, "solda": ps.TOTAL, "perna": None}, lados=ps.DOIS_LADOS)
     return unary_union(ocupa) if ocupa else None
 
 
-def _ponta(alta: float) -> float:
-    return min(50.0, alta / 3)
-
-
-def _nervura(longa: float, alta: float) -> list:
-    """Trapézio: a placa embaixo, o perfil à esquerda, o canto dos dois chanfrado."""
-    cima = min(25.0, longa / 2)
-    return [(CHANFRO, 0.0), (longa, 0.0), (longa, _ponta(alta)), (cima, alta), (0.0, alta), (0.0, CHANFRO)]
-
-
 def _soldar(f, v: dict, chave: str, principal: str, secundarias) -> None:
-    """Filete na perna mínima, dos dois lados de cada chapa."""
-    f.soldar(chave, principal, secundarias, {**v, "solda": ps.FILETE, "perna": None}, lados=ps.DOIS_LADOS)
+    """Filete dos dois lados de cada chapa, com a perna pedida ou, sem ela, a mínima."""
+    f.soldar(chave, principal, secundarias, {**v, "solda": ps.FILETE, "perna": v["perna_reforco"]}, lados=ps.DOIS_LADOS)
 
 
 # --- a chapa simples ------------------------------------------------------------------------------------------------------
@@ -158,10 +142,7 @@ def de_mesa_a_mesa(v: dict, e, w, aba: float, contorno: list, largura: float, me
     baixo, cima = (z - desce for z in altura_livre(e, w))
     if meio + altura / 2 > cima + 0.5 or meio - altura / 2 < baixo - 0.5:
         raise lm.LigacaoInvalida("a viga que chega passa das mesas do apoio: use a chapa simples comum")
-    c = min(gl._acima(w.tf + gl._raio(e.w.nome)), aba / 2)  # noqa: SLF001
-    b0, b1, d0, d1 = baixo, cima, meio - altura / 2, meio + altura / 2
-    pontos = [(0.0, b0 + c), (c, b0), (aba, b0), (aba, d0), (largura, d0), (largura, d1), (aba, d1), (aba, b1), (c, b1), (0.0, b1 - c)]
-    return [q for k, q in enumerate(pontos) if math.dist(q, pontos[k - 1]) > 0.5]
+    return rf.mesa_a_mesa(baixo, cima, meio - altura / 2, meio + altura / 2, aba, largura, min(rf.canto_da_alma(w.tf, gl._raio(e.w.nome)), aba / 2))  # noqa: SLF001
 
 
 def na_simples(obra, v: dict, f, e, w, apoio: str, s: str, aba: float, chapas: list, meio: float, altura: float, desce: float) -> None:
@@ -173,7 +154,7 @@ def na_simples(obra, v: dict, f, e, w, apoio: str, s: str, aba: float, chapas: l
             raise lm.LigacaoInvalida("as travas pedem pilar de perfil I")
         t = v["t_reforco"] or v["espessura"]
         y0, y1 = (y + lado * w.tf for y, lado in zip(gl._extensao(e.w, e, e.Y), (1, -1)))  # noqa: SLF001
-        c, fundo = CHANFRO, math.floor(aba)
+        c, fundo = rf.canto_da_trava(gl._raio(e.w.nome)), math.floor(aba)  # noqa: SLF001
         feitas = []
         for letra, z in (("C", meio + altura / 2 + t / 2), ("B", meio - altura / 2 - t / 2)):
             f.chapa(f"TR{letra}{s}", e.p(0.0, 0.0, z + desce), e.X, e.Y, [(0.0, y0 + c), (c, y0), (fundo, y0), (fundo, y1), (c, y1), (0.0, y1 - c)], t, v["aco"])
@@ -187,13 +168,10 @@ def na_simples(obra, v: dict, f, e, w, apoio: str, s: str, aba: float, chapas: l
         if e.em_pe:
             raise lm.LigacaoInvalida("o enrijecedor atrás é para a viga de apoio; no pilar, use as travas")
         baixo, cima = altura_livre(e, w)
-        c = gl._acima(w.tf + gl._raio(e.w.nome))  # noqa: SLF001
+        c = rf.canto_da_alma(w.tf, gl._raio(e.w.nome))  # noqa: SLF001
         # no plano do meio das chapas da frente
         longe = [float((np.array(f.chapas[i].origem) - e.o) @ e.Y) * 1000 for i in chapas]
         f.chapa(f"EA{s}", e.p(-w.tw, sum(longe) / len(longe), 0.0), -e.X, e.Z, gl._retangulo(0.0, math.floor((w.b - w.tw) / 2), baixo, cima, c, (0, 3)), t, v["aco"])  # noqa: SLF001
         _soldar(f, v, f"SE{s}", apoio, [f"EA{s}"])
-    if v["de_mesa_a_mesa"]:
-        f.avisar(SEM_CONTA.format("O trecho da chapa entre as mesas", "entra"))
     if v["travas"] or v["atras"]:
         f.auto["t_reforco"] = v["espessura"]
-        f.avisar(SEM_CONTA.format("As travas" if v["travas"] else "O enrijecedor atrás da alma", "entram" if v["travas"] else "entra"))

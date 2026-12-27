@@ -59,7 +59,7 @@ def test_nervuras_da_base():
     assert caixa(chapa(e, x, "NVD"))[1][0] == pytest.approx(-101.5) and caixa(chapa(e, x, "NVA"))[1][1] == pytest.approx(-3.6)
     assert next(iter(x.criadas)) == "CH"                                              # as alças de puxar ficam na placa
     assert {"SN", "SP"} <= set(x.criadas)                                             # soldadas no pilar e na placa
-    assert any("nervuras ainda não entram no cálculo" in a for a in gl.gerar(e, x).avisos)
+    assert not any("cálculo" in a for a in gl.gerar(e, x).avisos)                      # a calculadora as dimensiona (MET.38e)
 
 
 def test_espessura_da_nervura_segue_a_esbeltez():

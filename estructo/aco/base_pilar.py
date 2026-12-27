@@ -21,6 +21,7 @@ FORCA_NULA = 0.01                                           # kN
 MU = 0.45                                                   # placa sobre a argamassa, 6.7.2.2
 A36 = ClasseParafuso("ASTM A36", 250, 400, 50.8)
 ATRITO, ARRUELAS, CHAVE = "atrito", "arruelas", "chave"
+CHAVES = "Placa de cisalhamento", "Placa de cisalhamento, em cruz"
 CORTANTE = {ATRITO: "Atrito da placa na argamassa", ARRUELAS: "Chumbadores, com arruelas soldadas na placa", CHAVE: "Placa de cisalhamento"}
 
 
@@ -88,6 +89,7 @@ class Chave:
     largura: float                                          # bh
     t: float
     fy: float
+    cruz: bool = False                                      # com outra igual no plano da alma, para o cortante na direção das mesas (D-4321)
 
 
 @dataclass
@@ -137,6 +139,7 @@ class EsforcoBase:
     chumbadores: dict[str, tuple[float, float]]             # nome → (tração, corte)
     cortante: float                                         # kN, o que o atrito ou a placa de cisalhamento passa; no atrito, com a torção
     cortes: dict[str, tuple[float, float]] = field(default_factory=dict)                # nome → cortante (x, y)
+    na_chave: tuple[float, float] = (0.0, 0.0)              # kN, na direção da alma e na das mesas, só com a placa de cisalhamento em cruz
 
 
 # ------------------------------------------------------------------------------------------------ resistências
@@ -248,5 +251,7 @@ def verificar(b: Base, e: EsforcoBase) -> list[tuple[str, str, Conferencia]]:
     if b.cortante == ATRITO and e.cortante > FORCA_NULA:
         r.append(("Concreto", "Argamassa", atrito(b, e)))
     elif b.cortante == CHAVE:
-        r += [("Placa de cisalhamento", "Placa de cisalhamento", c) for c in conferir_chave(b, e.cortante)]
+        # em cruz, cada placa leva o cortante perpendicular a ela, sem contar com a outra (D-4321)
+        for nome, v in zip(CHAVES, e.na_chave) if b.chave.cruz else ((CHAVES[0], e.cortante),):
+            r += [("Placa de cisalhamento", nome, c) for c in conferir_chave(b, v)]
     return r

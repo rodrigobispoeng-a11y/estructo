@@ -16,12 +16,13 @@ from estructo.aco.ligacao_assento import Assento
 from estructo.aco.ligacao_mef import Aco, LigacaoInvalida
 from estructo.aco.ligacao_mesas import Mesas
 from estructo.aco.ligacao_portico import Portico
+from estructo.aco.ligacao_reforcos import Reforcos
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
 ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "cone_outro", "livres", "cortes",
-             "contra", "assento")
+             "contra", "assento", "reforcos", "chave_cruz")
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name not in ("barra", "redonda"))
 
 
@@ -74,6 +75,10 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
                           for x in p.diagonais]
     if p.assento is not None:
         d["assento"] = asdict(p.assento)
+    if p.reforcos:
+        d["reforcos"] = asdict(p.reforcos)
+    if p.tipo == lt.BASE and p.chave_cruz:
+        d["chave_cruz"] = True
     if p.mesas is not None:
         d["mesas"] = {**{f.name: getattr(p.mesas, f.name) for f in fields(Mesas)}, "furos_tampa": dos(p.mesas.furos_tampa)}
     d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})
@@ -117,6 +122,10 @@ def ler(d: dict) -> lt.Parametros:
         if q := d.get("assento"):
             campos = {f.name for f in fields(Assento)}
             v["assento"] = Assento(**{k: x for k, x in q.items() if k in campos})
+        if q := d.get("reforcos"):
+            campos = {f.name for f in fields(Reforcos)}
+            v["reforcos"] = Reforcos(**{k: x for k, x in q.items() if k in campos})
+        v["chave_cruz"] = bool(d.get("chave_cruz"))
         if c := d.get("contra"):
             campos, da_ponta = {f.name for f in fields(cv.Contravento)}, {f.name for f in fields(cv.PontaDaRedonda)}
             v["contra"] = cv.Contravento(**{**{k: x for k, x in c.items() if k in campos}, "furos": dos(c.get("furos")), "segunda": da(c.get("segunda"))})
@@ -144,6 +153,8 @@ def por_a_outra(d: dict, casos: dict, detalhe_proprio: bool = False) -> None:
     if casos:
         if d.get("apoio") == lt.ALMA:                # atrás da alma do pilar está a outra viga
             d["enrijecedores"] = 0.0
+        if d.get("reforcos"):                        # o mesmo, atrás da alma da viga
+            d["reforcos"]["atras"] = 0.0
         d["outra"] = {**copy.deepcopy({k: v for k, v in d.items() if k not in ("livres", "cortes")}), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
 
 

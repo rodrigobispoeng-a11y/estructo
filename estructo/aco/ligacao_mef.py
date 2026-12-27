@@ -539,9 +539,9 @@ def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: l
         mapa.chumbadores[c.nome] = puxa, corta
     if b.cortante == bp.CHAVE:
         fundo = -(t / 2 + (b.chave.altura + b.argamassa) / 2000)                          # no meio do concreto que a placa comprime
-        for y0 in (-1, 1):
-            y = y0 * b.chave.largura / 2000 * (np.arange(4) + 0.5) / 4
-            p = lg.ponto(chapa, np.column_stack([0 * y, y, 0 * y]), fundo * Z)
+        for y0 in (-1, 1, *((-1j, 1j) if b.chave.cruz else ())):                          # a outra placa da cruz corre em X
+            y = b.chave.largura / 2000 * (np.arange(4) + 0.5) / 4
+            p = lg.ponto(chapa, np.column_stack([np.imag(y0) * y, np.real(y0) * y, 0 * y]), fundo * Z)
             mapa.chave.append(L.novo(solo(p.nos), p, eixo, lg.Lei(0.0, 0.0, 10 * kc * b.lx * b.ly / 1e6)))
     L.solo = [int(k) for k in nos]
 
@@ -909,8 +909,10 @@ def _forcas_da_base(g: Ligacao, malha: mm.MalhaGerada, f: np.ndarray, mapa: _Map
     total = float(n.sum())
     xy = malha.nos[nos, :2]
     centro = n @ xy / total if total > 1e-9 else np.zeros(2)
+    na_chave = np.zeros(2)
     if g.base.cortante == bp.CHAVE:
-        v = float(np.linalg.norm(f[mapa.chave, 1:].sum(axis=0)))
+        na_chave = f[mapa.chave, 1:].sum(axis=0) @ _base(Z)[1:, :2]
+        v = float(np.linalg.norm(na_chave))
     else:                                                                                 # a torção gasta atrito no raio médio da pressão
         polo, raio = centro, float(n @ np.linalg.norm(xy - centro, axis=1)) / max(total, 1e-9)
         if total < bp.FORCA_NULA or raio < 0.03:                                          # sem contato, ou num ponto só: vale a placa toda
@@ -921,7 +923,8 @@ def _forcas_da_base(g: Ligacao, malha: mm.MalhaGerada, f: np.ndarray, mapa: _Map
         v = float(np.linalg.norm(q.sum(axis=0))) + torcao / raio
     return bp.EsforcoBase(total, (float(centro[0]), float(centro[1])), float(n @ p) / total / 1000 if total > 1e-9 else 0.0, float(p.max()) / 1000, campo,
                           {k: (max(0.0, float(f[i, 0])), 0.0 if j is None else float(np.linalg.norm(f[j, 1:]))) for k, (i, j) in mapa.chumbadores.items()},
-                          v, {k: tuple(f[j, 1:] @ _base(Z)[1:, :2]) for k, (_, j) in mapa.chumbadores.items() if j is not None})
+                          v, {k: tuple(f[j, 1:] @ _base(Z)[1:, :2]) for k, (_, j) in mapa.chumbadores.items() if j is not None},
+                          tuple(abs(float(x)) for x in na_chave))
 
 
 def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:

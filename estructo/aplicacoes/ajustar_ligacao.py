@@ -17,6 +17,7 @@ from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_assento as ass
 from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_mef as lm
+from estructo.aco import ligacao_reforcos as rf
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco import parede_do_tubo as pt
@@ -34,8 +35,9 @@ SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa reso
 JUNTO = "acompanha o chumbador maior"
 ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "mesas.tampa", "mesas.nervura", "enrijecedores", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
 ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "chave_t", "reforco", "mesas.tampa", "mesas.nervura",
-              "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor")          # com ponto, o campo de `mesas`, `contra` ou `assento`
-SOLDAS = ("solda_mesa", "solda_alma", "mesas.solda", "contra.solda")
+              "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor",
+              "reforcos.t_nervura", "reforcos.atras", "reforcos.travas")          # com ponto, o campo de `mesas`, `contra`, `assento` ou `reforcos`
+SOLDAS = ("solda_mesa", "solda_alma", "mesas.solda", "contra.solda", "reforcos.solda")
 COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA, lt.ASSENTO)
 
 NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
@@ -46,7 +48,8 @@ NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar",
          "mesas.comprimento": "Comprimento da chapa de mesa", "mesas.tampa": "Tampa do pilar", "mesas.nervura": "Nervura da tampa", "reforco": "Reforço da alma do pilar",
          "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó",
          "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava", "assento.trava_aba": "Aba da cantoneira de trava", "assento.projecao": "Projeção do assento",
-         "assento.enrijecedor": "Enrijecedores da viga"}
+         "assento.enrijecedor": "Enrijecedores da viga", "reforcos.t_nervura": "Nervuras da base", "reforcos.atras": "Enrijecedor atrás da alma", "reforcos.travas": "Travas do pilar",
+         "reforcos.solda": "Perna da solda dos reforços"}
 CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.CRUZAMENTO: "Chapa de nó", lt.CONTORNO: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples",
          lt.CHAPAS_DE_MESA: "Chapa simples"}
 
@@ -412,6 +415,8 @@ class _Ajustador:
             mais_x = max([0.0, *(meia + fora - x for x in xs if x > meia)])
             escala = max([1.0, *(entre / (b - c) for c, b in zip(ys, ys[1:]))]) if xs and xs[-1] > meia else 1.0
             c5 = lambda v: 5.0 * math.ceil(v / 5 - 1e-6)  # noqa: E731
+            if livre := rf.fora_da_travessa(p, bp.Chumbador("", np.zeros(3), (), d, hef, novo).arruela[0]):       # os de fora das travessas continuam fora
+                escala = max([escala, *(livre / abs(y) for y in ys if abs(y) > p.pilar.secao.b * 500)])
             pos = [(math.copysign(c5(abs(x) + mais_x), x) if abs(x) > meia else x, math.copysign(c5(abs(y) * escala), y) if y else 0.0)
                    for x, y in p.furos.posicoes]
             novos = replace(p, furos=replace(p.furos, d=d, posicoes=pos), ancoragem=novo, embutimento=hef, bloco_h=_bloco(p.bloco_h, hef),

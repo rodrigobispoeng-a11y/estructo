@@ -630,6 +630,7 @@ class RendererVTK:
                 lote.sujo = True
             self._aplicar_estado(lote)
         self._transparente_sujo = True
+        self._selecao_suja = self._selecao_suja or bool(tipos)       # a seleção tinge a cor do tipo
         self._corte_sujo = True
         self._textura = None
         self._aplicar_fundo()
@@ -641,8 +642,14 @@ class RendererVTK:
         for lote in self.lotes.values():
             if any(na_chave(p, mudaram) for p in lote.prismas.values()):
                 lote.sujo = True
-        if {elemento_da_chave(i) for i in self.transparentes} & {elemento_da_chave(i) for i in mudaram}:
+        if not mudaram:
+            return
+        # os lotes com cópia das peças: o transparente (também pelo material e pela transparência dos modelos), o do vulto e o da
+        # seleção, que tinge a cor da peça; sem isto, ficavam com a cor antiga
+        if any(na_chave(p, mudaram) for lote in (self.lote_transparente, self.lote_contexto) for p in lote.prismas.values()):
             self._transparente_sujo = True
+        if any(na_chave(p, mudaram) for p in self.lote_selecao.prismas.values()):
+            self._selecao_suja = True
 
     def definir_visibilidade(self, escondidos: frozenset[str], transparentes: frozenset[str],
                              opacidades: dict[str, float] | None = None) -> None:

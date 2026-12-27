@@ -174,7 +174,15 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
     entrada = gd.guardar(p, vao=vao_do_grupo(leitura, [q for q in lugares if not lado[q.pecas]]))
     if dif is None and lp.opostas(lugares):
         gd.por_a_outra(entrada, outro)
+    _por_o_espelho(entrada, lugares)
     return entrada, origem
+
+
+def _por_o_espelho(entrada: dict, lugares: list[lp.Lugar]) -> None:
+    """Se as duas vigas U opostas têm as costas do mesmo lado (D-4422). O campo só entra na conta quando a outra está nela."""
+    entrada.pop("outra_espelhada", None)
+    if lp.espelho_do_grupo(lugares):
+        entrada["outra_espelhada"] = True
 
 
 def _uso_do_apoio(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
@@ -411,7 +419,7 @@ def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.Ligaca
 def _com_o_detalhe(y: lgp.LigacaoDeProjeto, x: lgp.LigacaoDeProjeto) -> bool:
     """Põe em `y` o detalhe de `x` na viga do outro lado, se ele se monta com o desta."""
     outra = {**copy.deepcopy(x.entrada), **{k: y.entrada["outra"][k] for k in ("casos", "desnivel", "vao", "viga")}}
-    for k in ("outra", "mesa_de_baixo"):
+    for k in ("outra", "mesa_de_baixo", "outra_espelhada"):
         outra.pop(k, None)
     if y.entrada.get("apoio") == lt.ALMA:
         outra["enrijecedores"] = 0.0
@@ -506,6 +514,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     elif y.no == lgp.TRELICA and leitura.esforcos is not None and entrada["pilar"] != y.entrada["pilar"]:
         # a compressão digitada era a do tubo antigo: no que entrou vale a maior das duas, a favor da segurança
         _por_a_compressao(entrada, max(entrada.get("uso_do_apoio", 0.0), _uso_do_apoio(leitura, lugares)))
+    _por_o_espelho(entrada, lugares)
     y.entrada = entrada
     return y
 

@@ -362,6 +362,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.lado.addItem("Viga deste lado", False)
         self.lado.addItem("Viga do outro lado", True)
         self.lado.setToolTip("De qual das vigas são os campos abaixo; a árvore e o clique no 3D também trocam")
+        self.costas = QCheckBox("Costas das duas U do mesmo lado")
+        self.costas.setToolTip("As duas vigas U na mesma linha, viradas para o mesmo lado, como uma viga contínua cortada no apoio. Desmarcado, uma é a outra girada 180° em planta")
         self.travada = QCheckBox("Travada contra a torção")
         self.travada.setToolTip("Laje, telha ou terças presas na viga U impedem que ela torça. Desmarcado, a ligação resiste sozinha à excentricidade do perfil")
         self.rebaixo = campo_numero(-1000, 1000, 0, 0, "mm")
@@ -878,7 +880,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.arvore.setHeaderHidden(True)
         self.arvore.setFixedHeight(292)
         self.arvore.currentItemChanged.connect(lambda i, _a: self._item_escolhido(i))
-        modelo = secao_formulario("Ligação", "⌗", (("Nome", self.nome), ("Modelo", self.tipo), ("", self.dois_lados), ("Lado nos campos", self.lado)))
+        modelo = secao_formulario("Ligação", "⌗", (("Nome", self.nome), ("Modelo", self.tipo), ("", self.dois_lados), ("Lado nos campos", self.lado), ("", self.costas)))
         self.secao_ligacao = modelo
         pagina = QWidget()
         cp = QVBoxLayout(pagina)
@@ -1058,6 +1060,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             w.toggled.connect(self._mostrar_campos_do_tipo)
             w.toggled.connect(self._entrada_mudou)
         self.travada.toggled.connect(self._entrada_mudou)
+        self.costas.toggled.connect(self._entrada_mudou)
         self.cortante.currentIndexChanged.connect(lambda *_: self._mostrar_chave())
         self.tipo_chumbador.currentIndexChanged.connect(lambda *_: self._trocar_chumbador())
         self.d_chumbador.currentIndexChanged.connect(lambda *_: self._parabolt_do_catalogo(True))
@@ -1193,6 +1196,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         form = self.secao_ligacao.layout_conteudo.itemAt(0).layout()
         form.setRowVisible(self.dois_lados, t in lt.COM_OUTRA)
         form.setRowVisible(self.lado, self._dois())
+        duas_u = self._dois() and self._viga_em_u() and (self.mesmo_detalhe or self._la.viga.secao.forma == "U")
+        form.setRowVisible(self.costas, duas_u)
+        if not duas_u and self.costas.isEnabled():              # na do projeto quem diz é o modelo
+            self._marcar_costas(False)
         self.secoes[VIGA].rotulo.setText("Viga do outro lado" if self._no_outro else "Viga")
         visiveis = {
             PORTICO: {self.inclinacao_outra: t == lt.CUMEEIRA, self.fim_pilar: t == lt.JOELHO and not canto and chapa != po.HORIZONTAL, self.sobra_pilar: t == lt.JOELHO and not canto and reta,
@@ -1488,6 +1495,11 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.dois_lados.setChecked(sim)
         self.dois_lados.blockSignals(False)
 
+    def _marcar_costas(self, sim: bool) -> None:
+        self.costas.blockSignals(True)
+        self.costas.setChecked(sim)
+        self.costas.blockSignals(False)
+
     def _marcar_lado(self, outro: bool) -> None:
         self.lado.blockSignals(True)
         self.lado.setCurrentIndex(self.lado.findData(outro))
@@ -1742,6 +1754,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._casos_por_barra, self.casos_de_exemplo = p.tipo == lt.TRELICA, exemplo
         self._colunas_dos_casos()
         self.escrever_casos(p.casos)
+        self._marcar_costas(p.outra_espelhada)
         self._preenchendo = False
         self._entrada_mudou()
 
@@ -2003,7 +2016,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         p, outra = (la, p) if self._no_outro else (p, la)
         if p.apoio == lt.ALMA:                                # atrás da alma está a outra viga
             p, outra = replace(p, enrijecedores=0.0), replace(outra, enrijecedores=0.0)
-        return replace(p, outra=replace(outra, mesa_de_baixo=False))            # a mesa dela sai da de `p`
+        return replace(p, outra=replace(outra, mesa_de_baixo=False), outra_espelhada=self.costas.isChecked())            # a mesa dela sai da de `p`
 
     def _deste_lado(self) -> lt.Parametros:
         """A viga dos campos, com a ligação dela."""

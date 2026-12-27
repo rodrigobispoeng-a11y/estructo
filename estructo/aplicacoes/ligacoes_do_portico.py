@@ -753,11 +753,10 @@ def cabe_a_trelica(perfil: str, apoio: str, barras: tuple[BarraDoNo, ...]) -> tu
 
 def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL, todas: bool = False) -> list[tuple[tuple[Lugar, int], tuple[Lugar, int]]]:
     """Os pares de ocorrências (lugar, qual ponta) que chegam ao mesmo apoio de lados opostos, com os eixos a menos de `desnivel` um do outro (D-3262). Cada ponta
-    faz par uma vez só, a começar pelas mais próximas; com `todas`, com cada uma das que estão perto. No pilar de mesas diferentes, a da mesa de cima vem antes.
-    A viga U só faz par com `todas`: a conta dela é a de um lado."""
+    faz par uma vez só, a começar pelas mais próximas; com `todas`, com cada uma das que estão perto. No pilar de mesas diferentes, a da mesa de cima vem antes."""
     no_apoio: dict[str, list] = defaultdict(list)
     for x in dos:
-        if x.no in lgp.COM_OPOSTA and (todas or not _de_u(x.perfis[0])):
+        if x.no in lgp.COM_OPOSTA:
             no_apoio[x.pecas[1]] += [(x, k) for k in range(len(x.pontas))]
     pares = []
     for pontas in no_apoio.values():
@@ -803,6 +802,19 @@ def iguais(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> bool:
     return not _abre(a[0]) and (a[0].perfis, a[0].forma) == (b[0].perfis, b[0].forma) and abs(a[0].pontas[a[1]].o[2] - b[0].pontas[b[1]].o[2]) < MESMO_NIVEL
 
 
+def espelhadas(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> bool:
+    """`Parametros.outra_espelhada`: a segunda não é a primeira girada 180°, como nas duas vigas U com as costas do mesmo lado (D-4422)."""
+    return a[0].no != lgp.JOELHO and float(np.dot(a[0].pontas[a[1]].Y, b[0].pontas[b[1]].Y)) > 0
+
+
+def espelho_do_grupo(dos: list[Lugar]) -> bool:
+    """Se as vigas opostas dos lugares são espelhadas; `LigacaoInvalida` quando só parte delas é."""
+    achados = {espelhadas(a, b) for a, b in opostas(dos, MESMO_PAINEL)}
+    if len(achados) > 1:
+        raise lmef.LigacaoInvalida("em parte dos nós as duas vigas U têm as costas do mesmo lado, e nos outros, não: crie uma ligação para cada caso")
+    return achados == {True}
+
+
 def _abre(x: Lugar) -> bool:
     return x.no == lgp.JOELHO and bool(pf.medidas_do_variavel(x.perfis[1]))
 
@@ -820,12 +832,13 @@ class DoisLados:
     formas: tuple[int, int] = (0, 0)                 # `Lugar.forma` dos dois joelhos
     joelhos: tuple[gp.No, gp.No] | tuple[()] = field(default=(), compare=False)
     mesa_de_baixo: bool = False                      # a primeira viga chega à mesa de baixo do pilar de mesas diferentes
+    espelhada: bool = False                          # `espelhadas`
 
     def medida(self, k: int) -> Medida:
         return self.medidas[k] if self.medidas else Medida(self.perfis[k])
 
     def combina(self, outro: DoisLados) -> bool:
-        return (self.perfis, self.formas, self.mesa_de_baixo) == (outro.perfis, outro.formas, outro.mesa_de_baixo) and not any(self.medida(k).difere(outro.medida(k), "") for k in (0, 1)) and all(abs(a - b) <= 1000 * MESMO_NIVEL for a, b in zip(self.desniveis, outro.desniveis))
+        return (self.perfis, self.formas, self.mesa_de_baixo, self.espelhada) == (outro.perfis, outro.formas, outro.mesa_de_baixo, outro.espelhada) and not any(self.medida(k).difere(outro.medida(k), "") for k in (0, 1)) and all(abs(a - b) <= 1000 * MESMO_NIVEL for a, b in zip(self.desniveis, outro.desniveis))
 
 
 def _dois_lados(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> DoisLados:
@@ -834,7 +847,7 @@ def _dois_lados(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> DoisLados:
         return DoisLados((a[0].perfis[0], b[0].perfis[0]), (0.0, round(joelhos[0].desnivel(joelhos[1]), 1) + 0.0), formas=(a[0].forma, b[0].forma), joelhos=joelhos, mesa_de_baixo=a[0].mesa_de_baixo)
     na_viga = a[0].no == lgp.VIGA
     return DoisLados((a[0].perfis[0], b[0].perfis[0]), (a[0].desnivel, b[0].desnivel) if na_viga else (0.0, float(round(_topo(a) - _topo(b)))),
-                     (a[0].medida(0), b[0].medida(0)) if a[0].medida(0).altura or b[0].medida(0).altura else (), mesa_de_baixo=a[0].embaixo(a[1]))
+                     (a[0].medida(0), b[0].medida(0)) if a[0].medida(0).altura or b[0].medida(0).altura else (), mesa_de_baixo=a[0].embaixo(a[1]), espelhada=espelhadas(a, b))
 
 
 def lados(dos: list[Lugar], ja: dict[tuple, int] | None = None) -> tuple[dict[tuple, int], DoisLados | None]:
@@ -842,6 +855,7 @@ def lados(dos: list[Lugar], ja: dict[tuple, int] | None = None) -> tuple[dict[tu
     pares têm de ser iguais entre si. O lado 0 é o da viga mais alta (no pilar de mesas diferentes, o da mesa de cima), ou o que `ja` disser."""
     um_so = len({x.iguais for x in dos}) == 1 and max(x.desnivel for x in dos) - min(x.desnivel for x in dos) <= 1000 * MESMO_NIVEL
     pares = opostas(dos, MESMO_PAINEL)
+    espelho_do_grupo(dos)
     try:
         if um_so and all(iguais(a, b) for a, b in pares):
             return {x.pecas: 0 for x in dos}, None
@@ -890,7 +904,7 @@ def juntas_montam(no: str, tipo: str, apoio: Medida, d: DoisLados) -> bool:
     a, b, q = (x.barra(n, SO_FORMA) for n, x in (("Viga", d.medida(0)), ("Viga", d.medida(1)), ("Pilar", apoio)))
     try:
         p = replace(lt.sugerir(tipo, a, q, apoio=no, desnivel=d.desniveis[0], mesa_de_baixo=d.mesa_de_baixo), casos={"": (0.0,) * 6})
-        g = lt.montar(lt.sugerir_outra(p, b, d.desniveis[1]))
+        g = lt.montar(replace(lt.sugerir_outra(p, b, d.desniveis[1]), outra_espelhada=d.espelhada))
         for x in g.parafusos:
             lmef.pontas_do_parafuso(g, x)            # a porca não pode bater na outra ligação
     except lmef.LigacaoInvalida:
@@ -1121,6 +1135,11 @@ def desvio(perfil: str) -> float:
     return secao(perfil).xg + 0.0125 / 2 if _de_u(perfil) else 0.0
 
 
+def _no_plano_da_chapa(v: np.ndarray, fora: float) -> np.ndarray:
+    """M + r × F, com r = (0, fora, 0)."""
+    return v + fora * np.column_stack([0 * v[:, :3], v[:, 2], 0 * v[:, 0], -v[:, 0]])
+
+
 def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float = 0.005, fora: float = 0.0) -> dict[str, tuple[float, ...]]:
     """Os casos que governam, entre todas as combinações e lugares: os extremos de cada esforço e das somas que carregam as mesas e os parafusos.
     Sai o caso que outro cobre em todos os esforços, com o mesmo sinal; na compressão, só o de mesma compressão, porque ela alivia parafusos e
@@ -1130,7 +1149,7 @@ def casos_de_calculo(demandas: dict[str, Demanda], rd: np.ndarray, minimo: float
     if not quem:
         return {}
     v = np.concatenate([d.valores for d in demandas.values()])
-    planos = [v] + ([v + fora * np.column_stack([0 * v[:, :3], v[:, 2], 0 * v[:, 0], -v[:, 0]])] if fora else [])       # M + r × F, com r = (0, fora, 0)
+    planos = [v] + ([_no_plano_da_chapa(v, fora)] if fora else [])
     us = [_relativos(x, rd) for x in planos]
     achados = _governam([a for x, u in zip(planos, us) for a in _alvos(x, u, rd, minimo)], us[-1], minimo)
     ficam: list[int] = []
@@ -1167,12 +1186,13 @@ def casos_da_trelica(demandas: dict[str, Demanda], rd: np.ndarray, angulos, mini
 
 
 def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, minimo: float = 0.005, rd_da_outra: np.ndarray | None = None,
-                         do_outro_lado=(), na_alma: bool = False, trocam: bool = True) -> tuple[dict[str, tuple], dict[str, tuple]]:
+                         do_outro_lado=(), na_alma: bool = False, trocam: bool = True, fora: tuple[float, float] = (0.0, 0.0)) -> tuple[dict[str, tuple], dict[str, tuple]]:
     """Os casos que governam quando há viga dos dois lados do pilar: (os da viga, os da oposta na mesma combinação). `pares`: ((lugar, ponta), (lugar,
     ponta)) opostas. Além do que carrega cada lado, entra o que carrega o painel da alma do pilar: a diferença entre os momentos, porque X de cada
     viga sai do nó e momentos iguais se equilibram (D-3262). A ponta sem par vai com a oposta descarregada.
     Com detalhes diferentes, `rd_da_outra` é a do perfil do lado 1 e `do_outro_lado`, os lugares dele, que vêm em segundo nos pares. `na_alma`: os parafusos podem
-    atravessar a alma do apoio e levar os cortantes das duas. `trocam`: com o mesmo detalhe, os esforços de um lado também servem ao outro; não no pilar de mesas diferentes."""
+    atravessar a alma do apoio e levar os cortantes das duas. `trocam`: com o mesmo detalhe, os esforços de um lado também servem ao outro; não no pilar de mesas diferentes.
+    `fora`: o `desvio` das vigas U de cada lado, como em `casos_de_calculo`."""
     trocam, rd_b = trocam and rd_da_outra is None, rd if rd_da_outra is None else rd_da_outra
     linhas: list[tuple[str, str, np.ndarray, np.ndarray]] = []
     por_ponta: dict[tuple, dict[tuple[str, int], np.ndarray]] = {}
@@ -1192,16 +1212,19 @@ def casos_dos_dois_lados(demandas: dict[str, Demanda], pares, rd: np.ndarray, mi
         return {}, {}
     va, vb = (np.array([x[k] for x in linhas]) for k in (2, 3))
     ua, ub = _relativos(va, rd), _relativos(vb, rd_b)
+    na_chapa = [(_no_plano_da_chapa(va, fora[0]), _no_plano_da_chapa(vb, fora[1]))] if any(fora) else []
+    planos = [(ua, ub), *((_relativos(a, rd), _relativos(b, rd_b)) for a, b in na_chapa)]
     # o painel corta com M/z de cada viga: com alturas diferentes, valem a diferença dos momentos e a das forças nas mesas
     paineis, total = ((va[:, 4] - vb[:, 4]) / max(rd[4], rd_b[4]), ua[:, 4] - ub[:, 4]), np.hstack([ua, ub])
     juntos = [s * (va[:, 2] + vb[:, 2]) / max(rd[2], rd_b[2]) for s in (1, -1)] if na_alma else []
-    achados = _governam([*_alvos(va, ua, rd, minimo), *_alvos(vb, ub, rd_b, minimo), *(s * q for q in paineis for s in (1, -1)), *juntos], total, minimo)
+    achados = _governam([*_alvos(va, ua, rd, minimo), *_alvos(vb, ub, rd_b, minimo), *(s * q for q in paineis for s in (1, -1)), *juntos,
+                         *(q for (a, b), (x, y) in zip(na_chapa, planos[1:]) for q in (*_alvos(a, x, rd, minimo), *_alvos(b, y, rd_b, minimo)))], total, minimo)
 
     def cobre(q: int, k: int) -> bool:
         """Também com os lados trocados, quando o detalhe é o mesmo nos dois."""
-        return any(_cobre(x[q], ua[k], minimo) and _cobre(y[q], ub[k], minimo) and all(abs(e[k]) <= minimo or s * e[q] * e[k] > 0 and abs(e[k]) <= abs(e[q]) + minimo
+        return any(all(_cobre(p[i][q], p[0][k], minimo) and _cobre(p[1 - i][q], p[1][k], minimo) for p in planos) and all(abs(e[k]) <= minimo or s * e[q] * e[k] > 0 and abs(e[k]) <= abs(e[q]) + minimo
                                                                                       for e in paineis)
-                   for x, y, s in (((ua, ub, 1), (ub, ua, -1)) if trocam else ((ua, ub, 1),)))
+                   for i, s in (((0, 1), (1, -1)) if trocam else ((0, 1),)))
     ficam: list[int] = []
     for k in achados:
         if not any(cobre(q, k) for q in ficam):
@@ -1304,9 +1327,9 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         tipo = tipo_do_par(bloco[0].no, tipos, bloco[0].medida(1), dif) if dif else mais_rigido(bloco[0].no, tipos)
         env = [np.max([e for x, _d, e in deles if lado[x.pecas] == k], axis=0) for k in ((0, 1) if dif else (0,))]
         um = next(x for x in bloco if not lado[x.pecas])
-        familias[(um.no, tipo, um.iguais, um.desnivel, dif, any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
+        familias[(um.no, tipo, um.iguais, um.desnivel, dif, espelho_do_grupo(bloco), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
-    for (no, tipo, (_no, perfis, *_), _nivel, dif, _sem), blocos in familias.items():
+    for (no, tipo, (_no, perfis, *_), _nivel, dif, _espelho, _sem), blocos in familias.items():
         for juntos in _juntar([e for _b, _l, e in blocos], tolerancia):
             meus = {x.pecas: lado[x.pecas] for k in juntos for bloco, lado, _e in (blocos[k],) for x in bloco}
             deles = [q for pecas, q in itens.items() if pecas in meus]
@@ -1321,9 +1344,11 @@ def mais_rigido(no: str, tipos) -> str:
 
 def tipo_do_par(no: str, tipos, apoio: Medida, dif: DoisLados) -> str:
     """O primeiro tipo, a partir do mais rígido deles, em que as duas vigas diferentes cabem juntas; vazio quando em nenhum."""
-    todos = TIPOS_DO_NO[no]
+    todos, tipos = TIPOS_DO_NO[no], list(tipos)
     if no == lgp.JOELHO:
         return lt.JOELHO if _joelhos_montam(dif) else ""
+    if any(map(_de_u, dif.perfis)):                  # a de perfil U só tem a chapa simples: a I que leva momento à ligação fica na conta dela
+        return lt.CHAPA_SIMPLES if set(tipos) == {lt.CHAPA_SIMPLES} and juntas_montam(no, lt.CHAPA_SIMPLES, apoio, dif) else ""
     return next((t for t in todos[todos.index(mais_rigido(no, tipos)):] if juntas_montam(no, t, apoio, dif)), "")
 
 
@@ -1346,7 +1371,12 @@ def _blocos(dos: list[Lugar], tipo) -> list[tuple[list[Lugar], dict[tuple, int],
             feitos |= set(ks)
     for ks in ligados(mesmos):
         if not feitos & set(ks):
-            saida.append(([dos[k] for k in ks], {dos[k].pecas: 0 for k in ks}, None))
+            bloco = [dos[k] for k in ks]
+            try:
+                espelho_do_grupo(bloco)
+                saida.append((bloco, {x.pecas: 0 for x in bloco}, None))
+            except lmef.LigacaoInvalida:
+                saida += [([x], {x.pecas: 0}, None) for x in bloco]
     return sorted(saida, key=lambda b: onde[b[0][0].pecas])
 
 

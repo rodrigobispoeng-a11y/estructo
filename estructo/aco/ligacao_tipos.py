@@ -212,6 +212,7 @@ class Parametros:
     recorte_cima: float = 0.0                               # altura tirada da viga, do topo e do fundo dela; 0 = sem recorte
     recorte_baixo: float = 0.0
     recorte_comprimento: float = 0.0                        # da face da alma de apoio ao fim do recorte
+    outra_espelhada: bool = False                           # a viga do outro lado é o espelho da que gira 180°: as duas U com as costas do mesmo lado (D-4422)
     travada: bool = False                                   # a viga U com a laje, a telha ou as terças impedindo a torção dela; I não usa (D-3521)
     recorte_raio: float = 0.0                               # do canto de dentro do recorte; 0 = vivo
     reforco: float = 0.0                                    # espessura das chapas coladas na alma recortada, uma de cada lado, na chapa de topo; 0 = sem (D-4048)
@@ -1179,7 +1180,8 @@ def _conferir_a_outra(p: Parametros) -> None:
 
 def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     """A segunda viga e a ligação dela: montadas como as da primeira e giradas 180° em volta do eixo vertical, com o apoio em comum. Na alma do apoio, os
-    parafusos que coincidem viram um só, que atravessa as chapas dos dois lados."""
+    parafusos que coincidem viram um só, que atravessa as chapas dos dois lados. Com `outra_espelhada`, a segunda ainda se espelha no plano da alma das vigas: a força
+    ao longo de Y troca de lado com o eixo, e os momentos em X e Z, de sinal."""
     o = da_outra(p)                                         # no pilar de mesas diferentes, a que sobra é a dela
     o = replace(o, pilar=pilar_de_frente(o), mesa_de_baixo=False, viga=replace(o.viga, nome=p.viga.nome))
     b = Ligacao(casos=g.casos)
@@ -1187,7 +1189,8 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
         montador(o, b)
     except LigacaoInvalida as erro:
         raise LigacaoInvalida(f"do outro lado: {erro}") from erro
-    dz, gira = altura_da_outra(p) * Z, np.diag([-1.0, -1.0, 1.0])
+    k = -1.0 if p.outra_espelhada else 1.0
+    dz, gira, sinais = altura_da_outra(p) * Z, np.diag([-1.0, -k, 1.0]), (1.0, k, 1.0, k, 1.0, k)
     do_apoio = {q.nome for q in b.pecas if q.barra == p.pilar.nome}
     da_viga = lambda barra: p.viga.nome + OUTRO if barra == p.viga.nome else barra and barra + OUTRO  # noqa: E731
     novo = {q.nome: q.nome if q.nome in do_apoio else da_viga(q.barra) + q.nome[len(q.barra):] if q.barra == p.viga.nome else q.nome + OUTRO for q in b.pecas}
@@ -1200,7 +1203,8 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     g.soldas += [replace(q, nome=f"Outro lado: {q.nome}", de=novo[q.de], na=novo[q.na], a=leva(q.a), b=leva(q.b), lado=q.lado @ gira, media=_media_da_solda(o.viga))
                  for q in b.soldas if q.de not in comuns]
     g.contatos += [(novo[x], novo[y]) for x, y in b.contatos]
-    g.extremos += [replace(x, barra=da_viga(x.barra), origem=leva(x.origem), eixos=x.eixos @ gira, aplicacao=leva(x.aplicacao), vao=o.vao) for x in b.extremos
+    g.extremos += [replace(x, barra=da_viga(x.barra), origem=leva(x.origem), eixos=np.diag([1.0, k, 1.0]) @ x.eixos @ gira, aplicacao=leva(x.aplicacao), vao=o.vao,
+                           esforcos={c: tuple(a * s for a, s in zip(v, sinais)) for c, v in x.esforcos.items()}) for x in b.extremos
                    if x.barra != p.pilar.nome]
     _parafusos_do_outro_lado(p, g, [replace(q, centro=leva(q.centro), eixo=q.eixo @ gira, pecas=tuple(novo[x] for x in q.pecas)) for q in b.parafusos])
 

@@ -17,7 +17,7 @@ from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
 from estructo.aco.ligacao_mef import LigacaoInvalida as EntradaInvalida
 from estructo.aplicacoes import ligacoes_do_projeto as lj
-from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, na_calculadora
+from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, espelho_do_grupo, na_calculadora
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.geometria import ligacoes_portico as gp
 from estructo.geometria import medidas_redondas
@@ -384,7 +384,14 @@ def _como_no_calculo(e: dict, agora: Lugar) -> Lugar:
 
 
 def _mudou_o_par(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
-    """Das vigas opostas com detalhes diferentes: se o par ainda é o da conta."""
+    """Das vigas opostas: se o par ainda é o da conta."""
+    if "outra" in x.entrada:
+        try:
+            espelho = espelho_do_grupo([lugares[tuple(q.pecas)] for q in x.lugares])
+        except EntradaInvalida as erro:
+            return str(erro)
+        if espelho != x.entrada.get("outra_espelhada", False):
+            return "uma das vigas U foi virada: as costas das duas mudaram de lado uma em relação à outra"
     if not x.dois_detalhes:
         return ""
     dif, outra = lj.lados_do_modelo(x, [lugares[tuple(q.pecas)] for q in x.lugares]), x.entrada["outra"]

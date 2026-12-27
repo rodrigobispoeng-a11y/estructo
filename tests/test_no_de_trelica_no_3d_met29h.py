@@ -69,6 +69,18 @@ def trocar(x, **mudar):
     return y
 
 
+def test_chapas_de_nos_vizinhos_que_se_sobrepoem_sao_choque():
+    """Nós a 1,20 m no mesmo banzo, com chapas de 1,29 m: 90 mm em comum, na folga de 9 a 10 mm entre a mesa e o canto delas."""
+    from estructo.aco import conferencia_modelo as cf
+    g = com_pilar()
+    banzo = nos(g)[0].pecas[0]
+    for x in [x for x in nos(g) if x.pecas[0] == banzo]:
+        aprovada(g, trocar(lj.nova(leitura(g), [x]), altura_chapa=1290.0))
+    importar(g)
+    batem = [c for c in cf.conferir(g.e) if c.tipo == cf.CHOQUE]
+    assert batem and all(n.endswith(".CH") for c in batem for n in c.nomes) and all("× 90 mm" in c.texto for c in batem)
+
+
 def eixos_do_no(g, x):
     """X e Z do nó: o apoio é o eixo Z; o sentido é o que faz os ângulos da ligação baterem com as barras."""
     por_id = {b.id: b for b in g.e.barras_metalicas}

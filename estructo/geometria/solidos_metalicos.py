@@ -108,6 +108,13 @@ def _ate_a_ligacao(v, cortes):
     return nova
 
 
+def inclinada(viga, prisma) -> bool:
+    """A viga tem as duas pontas em níveis diferentes na repetição de `prisma`."""
+    from estructo.modelo import pavimento_tipo as pt
+    v = pt.ler(viga, prisma.pavimento_id, prisma.ocorrencia)
+    return v.dfs_fim is not None and abs(v.dfs_fim - v.dfs) > 1e-6
+
+
 def reta_inclinada(viga, prisma, x=None) -> Trecho | None:
     """O eixo da barra de uma viga inclinada e reta, pelo centro da seção, com a normal do corte de cada ponta: a prumo na face do apoio
     ou como a ligação do modelo a corta (`x`: `ligacoes_modelo.NoPerfil`). None: horizontal ou com o eixo quebrado."""

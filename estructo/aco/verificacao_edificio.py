@@ -1989,8 +1989,8 @@ class Verificador:
         """D-4125: se a peça leva à flexão mais do que o peso próprio. Vale a carga de qualquer origem posta de través entre as pontas da barra e, nos
         nós por onde ela segue, o momento acima do que o peso próprio dá. No banzo, o nó com barra da alma é nó de treliça e fica fora."""
         p, snap, ident = self.pecas[k], self.snap, self.pecas[k].elemento.id
-        if k in self._acrescimo:
-            return True
+        if k in self._acrescimo or k in self._da_escada and max(np.abs(x[:, 4:]).max() for x in self._da_escada[k]) > 1e-3:
+            return True                                          # a escada marinheiro e o guarda-corpo somam a força deles por fora do pórtico
         minhas, eixo = {b.id: b for b in p.barras}, np.asarray(self._juncoes.direcao(p.barras[0]))
 
         def segue(no: str) -> bool:

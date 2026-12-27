@@ -1,4 +1,4 @@
-"""MET.29r: a solda do degrau e do braço no montante da escada marinheiro pela NBR 16239:2013, 6.1.5 e A.3 (D-3712). Contas à mão."""
+"""MET.29r e MET.29s: a solda do degrau e do braço no montante da escada marinheiro pela NBR 16239:2013, 6.1.5 e A.3 (D-3712). Contas à mão."""
 import math
 from types import SimpleNamespace
 
@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from estructo.aco import marinheiro as am
+from estructo.aco import materiais as mt
 from estructo.aco import no_de_tubos as nt
 from estructo.aco.secoes import secao
 from estructo.modelo import macros_marinheiro as mm
@@ -65,7 +66,7 @@ def test_macro_solda_com_a_perna_que_conta():
     assert set(pernas.values()) == {5.0}                                                 # 1,253 · 3,75 = 4,70
     faltas: dict = {}
     novo = {q.nome: q.aproveitamento for x in am.verificar(e, c, P5000, GAMAS, faltas) for q in x.verificacoes if q.nome in ("Solda do degrau", "Solda do braço no montante")}
-    assert max(novo.values()) < 1.0 and any("sob os arcos da gaiola" in k[1] for k in faltas)
+    assert max(novo.values()) < 1.0 and not any("NBR 16239" in k[1] for k in faltas)
     # o eletrodo também vem do modelo
     for q in e.soldas_metalicas:
         q.eletrodo = "E60XX"
@@ -87,3 +88,45 @@ def test_perna_menor_no_degrau_redondo_que_quase_nao_cabe():
     assert mm.perna_do_degrau(SimpleNamespace(forma="TC", h=33.7, tw=3.0), poste) == 3.0
     assert mm.perna_do_degrau(SimpleNamespace(forma="TC", h=38.1, tw=3.0), poste) is None
     assert mm.perna_do_degrau(SimpleNamespace(forma="TR", h=40.0, tw=3.0), poste) == 6.0
+
+
+# --- MET.29s: o arco da gaiola -----------------------------------------------------------------------------------------
+def test_filete_do_arco_com_o_que_conta():
+    """Chapa de 50 × 4,75 de 250 MPa no TQ 60 × 3,75 de 290: parte plana de 45 mm. Corte da parede: 0,6·3,75·290/1,1 = 593,2 N/mm, mais que os 457 do filete de 3 mm; da chapa,
+    4,75·250/1,1 = 1.079,5. Largura efetiva: 10·3,75/60·(290·3,75)/(250·4,75)·45 = 25,76 mm, sem o limite de 4·t0 = 15 mm, que é de tubo com tubo."""
+    no = nt.NoT(60.0, 60.0, 3.75, 290.0, 45.0, 4.75, 4.75, 250.0)
+    assert nt.largura_da_solda(no, 457.0, True) == pytest.approx(25.757, rel=1e-3) and nt.largura_da_solda(no, 457.0) == pytest.approx(15.0)
+    assert nt.largura_da_solda(no, 594.0, True) == 45.0
+
+
+def test_solda_do_arco_a_mao():
+    """Com 25 mm dos 45, 12,5 em cada ponta: N = 1 kN em 50 mm, 20 N/mm; My = 0,05 kN·m entre os filetes a 50 mm, 0,05e6/(50·25) = 40; Mz = 0,05 em 2·2·(22,5³ − 10³)/3/22,5 =
+    615,7 mm², 81,2; T = 0,05 na face, 40."""
+    v = {"h_arco": 50.0}
+    for q, certo in (((1, 0, 0, 0, 0, 0), 20.0), ((0, 0, 0, 0, 0.05, 0), 40.0), ((0, 0, 0, 0, 0, 0.05), 81.2), ((0, 0, 0, 0.05, 0, 0), 40.0)):
+        assert am._solda_do_arco(np.array([q], float), v, 45.0, 25.0, 3.0, 485.0).sd == pytest.approx(certo, rel=1e-3)         # noqa: SLF001
+
+
+def test_parede_do_montante_sob_o_arco():
+    """TQ 60 × 3,75: β = 45/60 = 0,75, √(1 − β) = 0,5. N = 1 kN, 0,5 em cada filete, contra 290/1,1·3,75²·(2·4,75/60/0,25 + 4/0,5)/1e3 = 32,01 kN; na ponta do montante, metade."""
+    a500, a36 = mt.aco("ASTM A500 Gr. B"), mt.aco("ASTM A36")
+    v = {"h_arco": 50.0, "t_arco": 4.75}
+    longe, ponta = (am.parede_no_arco(np.array((1.0, 0, 0, 0, 0, 0)), secao("TQ 60 × 3,75"), a500, a36, v, p, 0.0) for p in (2000.0, 25.0))
+    assert tuple(q.titulo for q in longe) == am.PAREDES_NO_ARCO
+    assert longe[0].sd == pytest.approx(0.5) and longe[0].rd == pytest.approx(32.01, rel=1e-3) and ponta[0].rd == pytest.approx(16.005, rel=1e-3)
+    # My de 0,05 kN·m: 1 kN em cada filete; Mz: 3·0,05/0,045 = 3,33. Vz de 1 kN no meio da espessura do arco soma 0,002375 kN·m ao My: 0,0475 kN
+    por_filete = [am.parede_no_arco(np.array(q, float), secao("TQ 60 × 3,75"), a500, a36, v, 2000.0, 0.0)[0].sd for q in ((0, 0, 0, 0, 0.05, 0), (0, 0, 0, 0, 0, 0.05), (0, 0, 1, 0, 0, 0))]
+    assert por_filete == [pytest.approx(1.0), pytest.approx(3.3333, rel=1e-3), pytest.approx(0.0475)]
+    # corte junto do filete: T = 0,22 kN·m na face, 0,22e6/(50·45) = 97,8 N/mm contra 0,6·3,75·290/1,1 = 593,2
+    corte = am.parede_no_arco(np.array((0, 0, 0, 0.22, 0, 0)), secao("TQ 60 × 3,75"), a500, a36, v, 2000.0, 0.0)[-1]
+    assert (corte.sd, corte.rd) == (pytest.approx(97.78, rel=1e-3), pytest.approx(593.2, rel=1e-3))
+
+
+def test_arco_na_escada_e_montante_fora_dos_limites():
+    _p, e = _galpao(2)
+    faltas: dict = {}
+    r = {q.nome: q.aproveitamento for x in am.verificar(e, _escada(e), P5000, GAMAS, faltas) for q in x.verificacoes}
+    assert set(am.PAREDES_NO_ARCO) <= set(r) and max(r[k] for k in am.PAREDES_NO_ARCO) < 1.0 and 0.5 < r["Solda do arco no montante"] < 1.0
+    _p, e = _galpao(2)
+    r = {q.nome for x in am.verificar(e, _escada(e, montante="TR 60 × 40 × 2,00"), P5000, GAMAS, faltas) for q in x.verificacoes}
+    assert not set(am.PAREDES_NO_ARCO) & r and any("montante no arco" in k[1] and "6.5.1.2" in k[1] for k in faltas)

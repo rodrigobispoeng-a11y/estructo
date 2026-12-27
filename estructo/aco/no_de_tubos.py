@@ -103,9 +103,9 @@ def perna_no_tubo(t0: float, t1: float) -> float:
     return max(perna_minima(min(t0, t1)), math.ceil(min(1.253 * t0, 2.088 * t1) - 1e-6))
 
 
-def largura_da_solda(no: NoT, fluxo: float) -> float:
+def largura_da_solda(no: NoT, fluxo: float, chapa: bool = False) -> float:
     """mm: quanto de cada filete de través conta. O filete que resiste (`fluxo`, N/mm) ao menos tanto quanto a parede que recebe, na punção, ou a que chega conta inteiro (6.1.5.6);
-    senão, bi,ef da Tabela A.3, até 4·t0, em esquadro."""
+    senão, bi,ef da Tabela A.3, até 4·t0, em esquadro. `chapa`: a de través, sem esse limite."""
     if fluxo >= min(0.6 * no.t0 * no.fy0 / GAMA_A1, no.fy1 * no.t1 / GAMA_A1):
         return no.b1
-    return min(largura_eficaz(no), 4 * no.t0)
+    return largura_eficaz(no) if chapa else min(largura_eficaz(no), 4 * no.t0)

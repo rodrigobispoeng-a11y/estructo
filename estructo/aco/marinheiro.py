@@ -19,7 +19,7 @@ from estructo.aco import ligacoes_escada as le
 from estructo.aco import no_de_tubos as nt
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.ligacoes import Conferencia
-from estructo.aco.materiais import E, G, GAMA_A1, PESO_ESPECIFICO, Aco
+from estructo.aco.materiais import E, G, GAMA_A1, GAMA_A2, PESO_ESPECIFICO, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
 from estructo.analitico.solver import nucleo as nu
@@ -31,6 +31,9 @@ CORPO, MAOS = 0.30, 1.20                 # m: do degrau ao centro do corpo, e do
 MAOS_NO_MINIMO = 0.60                    # m: mais baixas que isto as mãos não puxam mais do que nesta altura
 PERTO_DO_MONTANTE = 0.10                 # m, do montante ao pé, na posição que mais o carrega
 PAREDE_NO_DEGRAU, PAREDE_NO_BRACO = "Parede do montante no degrau", "Parede do montante no braço"
+PAREDES_NO_ARCO = ("Flexão da parede do montante no arco", "Flexão da parede do montante no arco, os dois filetes juntos", "Largura eficaz do arco na parede do montante no arco",
+                   "Punção na parede do montante no arco", "Escoamento das paredes de lado do montante no arco", "Enrugamento das paredes de lado do montante no arco",
+                   "Esmagamento das paredes de lado do montante no arco", "Corte da parede do montante no arco")
 NO_ARCO, NA_VERTICAL = 1.0, 0.5          # kN: para baixo num ponto do arco; para fora numa barra vertical (ensaios da NF EN 14122-4)
 MONTANTE, DEGRAU, BRACO, TRAVESSA, ARCO, VERTICAL, RIGIDA = "montante", "degrau", "braço", "travessa", "arco", "vertical", "rígida"
 
@@ -442,7 +445,6 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict, portico=Non
     chapa = buscar_aco(v["aco"])
     zs = [f.z for f in s.fixacoes]
     solto = max([b - a for a, b in zip(zs, zs[1:])] + [2.1 * (s.topo - zs[-1]), zs[0]])
-    perna_do_arco = lg.perna_minima(min(v["t_arco"], 1000 * secoes[MONTANTE].tw))
     das_fixacoes = _dados_das_fixacoes(edificio, c, x, aco_do_perfil, falta)
     nos_apoios = _nos_apoios(edificio, c, x, aco_do_perfil, falta, portico)
     por: dict[str, list[Verificacao]] = {}
@@ -457,6 +459,18 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict, portico=Non
                      key=lambda q: q[0] * q[1]) for k, chave in ((DEGRAU, "SD"), (BRACO, "SM"))}
     chegadas = {k: no_no_montante(secoes[k], aco[a], poste, aco["montante"], k == BRACO) for k, a in ((DEGRAU, "degrau"), (BRACO, "braco"))}
     contam = {k: nt.largura_da_solda(chegadas[k], le.cordao("", 0.0, *q).rd) for k, q in soldas.items()}
+    if s.arcos:
+        plana_do_arco = _plana(poste.h, poste.tw)
+        no_arco = nt.NoT(1000 * poste.h, 1000 * poste.b, 1000 * poste.tw, aco["montante"].fy, plana_do_arco, v["t_arco"], v["t_arco"], chapa.fy)
+        solda_do_arco = min(((_solda(edificio, no_modelo, c.criadas.get(f"SG{letra}")) or (lg.perna_minima(min(v["t_arco"], no_arco.t0)), fw)) for letra, _y in mm.LADOS),
+                            key=lambda q: q[0] * q[1])
+        conta_no_arco = nt.largura_da_solda(no_arco, le.cordao("", 0.0, *solda_do_arco).rd, True)
+        ate_a_ponta = [1000 * min(z, s.topo - z) for t, el in zip(m.tipos, m.elementos) if t == RIGIDA for z in [m.nos[el.i][2]]]
+
+        def paredes_no_arco(f, n):
+            """Em cada nó e em cada conta, o pior."""
+            todas = [parede_no_arco(q, poste, aco["montante"], chapa, v, ponta, n) for q, ponta in zip(f[:, 6:], ate_a_ponta)]
+            return [max(iguais, key=lambda q: q.aproveitamento) for iguais in zip(*todas)]
     # as pontas dos degraus e dos braços que chegam nos montantes
     chegam = {k: np.array([[t == k and m.nos[n][0] == round(s.x, 5) and abs(m.nos[n][1]) == round(s.y, 5) for n in (el.i, el.j)] for t, el in zip(m.tipos, m.elementos)])
               for k in (DEGRAU, BRACO)}
@@ -483,7 +497,8 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict, portico=Non
         if s.arcos:
             somar(ARCO, [da_chata("do arco da gaiola", pontas[ARCO], secoes[ARCO], chapa),
                          da_chata("da vertical da gaiola", pontas[VERTICAL], secoes[VERTICAL], chapa),
-                         _solda_do_arco(pontas[RIGIDA], v, _plana(poste.h, poste.tw), perna_do_arco, fw)])
+                         _solda_do_arco(pontas[RIGIDA], v, plana_do_arco, conta_no_arco, *solda_do_arco),
+                         *paredes_no_arco(f[tipos == RIGIDA], tensao / no_arco.fy0)])
         for n, (k, lado) in m.presos.items():
             somar(BRACO, das_fixacoes(k, lado, -reacoes[n][caso]))
         for k, conferir in nos_apoios.items():
@@ -508,9 +523,9 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict, portico=Non
     for (ident, perfil), (k, piores) in pior.items():
         q = x.apoios[k]
         saida.append(PerfilVerificado(ident, f"{c.nome}-apoio {_nome_do_apoio(edificio, ident)}", TIPO, perfil, aco_do_perfil(perfil).nome, q.s1 - q.s0, (0.0, 0.0), 0.0, (), verificacoes=piores))
-    if s.arcos:                                              # MET.29s
-        falta("parede do montante sob os arcos da gaiola, e a solda deles só com a largura efetiva da NBR 16239, Tabela A.3; a conta usa o contorno todo")
     motivos = {nome: motivo for nome, k in ((PAREDE_NO_DEGRAU, DEGRAU), (PAREDE_NO_BRACO, BRACO)) if (motivo := nt.fora_dos_limites(chegadas[k]))}
+    if s.arcos and (motivo := _montante_fora_da_chapa(poste, aco["montante"])):
+        motivos |= dict.fromkeys(PAREDES_NO_ARCO, motivo)
     return so_reprova(saida, "montante", motivos, falta)
 
 
@@ -574,12 +589,36 @@ def _solda_do_degrau(f: np.ndarray, s: SecaoAco, poste: SecaoAco, perna: float, 
                      ba.Passo("comprimento", comp, "mm"))
 
 
-def _solda_do_arco(f: np.ndarray, v: dict, L: float, perna: float, fw: float) -> Conferencia:
-    """Dois filetes deitados, em cima e embaixo do arco, na parte plana do montante (`L`, mm)."""
-    h = v["h_arco"]
+def _montante_fora_da_chapa(poste: SecaoAco, aco: Aco) -> str:
+    """O limite da NBR 16239 para chapa em tubo retangular (6.5.1.2) que o montante não atende sob o arco; vazio, atende."""
+    from estructo.aco import parede_do_tubo as pt
+    fora = [c for c in pt.disposicoes(pt.Parede(False, 1000 * poste.h, 1000 * poste.b, 1000 * poste.tw, aco.fy, aco.fu, 0.0, 1.0)) if c.aproveitamento > 1 + 1e-9]
+    return f"o montante passa do limite de «{fora[0].titulo.lower()}» ({fora[0].item})" if fora else ""
+
+
+def parede_no_arco(f, poste: SecaoAco, aco: Aco, chapa: Aco, v: dict, ponta: float, n: float) -> list[Conferencia]:
+    """A face do montante sob o arco: os dois filetes deitados dele, como os da travessa no pilar (D-3814). `f`: (N, Vy, Vz, T, My, Mz) no meio da espessura do arco; `ponta`:
+    mm do meio do arco à ponta do montante."""
+    from estructo.aco.apoio_marinheiro import parede_do_tubo
+    n1, vy, vz, t, my, mz = (abs(float(q)) for q in f)
+    my, mz = my + vz * v["t_arco"] / 2000, mz + vy * v["t_arco"] / 2000                      # até a face do montante
+    plana, t0 = _plana(poste.h, poste.tw), 1000 * poste.tw
+    feitas = parede_do_tubo((n1, 0.0, 0.0), (0.0, my, mz), poste, aco, chapa, False, plana, v["t_arco"], v["h_arco"], ponta, n)
+    # junto do filete a parede leva também o que corre na face, que as outras contas não têm
+    fluxo = _solda_do_arco(np.array([(n1, vy, vz, t, my, mz)]), v, plana, plana, 1.0, 1.0).sd
+    corte = Conferencia(PAREDES_NO_ARCO[-1], "6.5.5", fluxo, 0.6 * t0 * min(aco.fy / GAMA_A1, aco.fu / GAMA_A2), "N/mm", passos=(
+        ba.Passo("T", t, "kN·m"), ba.Passo("t0", t0, "mm"), ba.Passo("fy", aco.fy, "MPa"), ba.Passo("fu", aco.fu, "MPa")))
+    return [*(replace(q, titulo=q.titulo.replace("do pilar", "do montante no arco").replace("da travessa", "do arco"),
+                    passos=tuple(replace(p, simbolo=p.simbolo.replace("da travessa", "do arco")) for p in q.passos)) for q in feitas), corte]
+
+
+def _solda_do_arco(f: np.ndarray, v: dict, plana: float, conta: float, perna: float, fw: float) -> Conferencia:
+    """Dois filetes deitados, em cima e embaixo do arco, na parte `plana` do montante (mm); de cada um vale `conta`, metade em cada ponta (NBR 16239, Tabela A.3)."""
+    h, L = v["h_arco"], min(plana, conta)
+    de_lado = (plana ** 3 - (plana - L) ** 3) / (3 * plana)
     n, vx, vz, my, mz, t = (np.abs(f[:, k]) for k in (0, 1, 2, 4, 5, 3))
     # em volta do eixo do montante a placa gira no plano da face: o binário dos dois filetes; os outros momentos puxam os filetes para fora
-    q = np.hypot(1000 * (vx + vz) / (2 * L) + 1e6 * t / (h * L), 1000 * n / (2 * L) + 1e6 * my / (h * L) + 3e6 * mz / (L * L))
+    q = np.hypot(1000 * (vx + vz) / (2 * L) + 1e6 * t / (h * L), 1000 * n / (2 * L) + 1e6 * my / (h * L) + 1e6 * mz / de_lado)
     k = int(np.argmax(q))
     return le.cordao("Solda do arco no montante", float(q[k]), perna, fw, ba.Passo("comprimento", 2 * L, "mm"), ba.Passo("T", t[k], "kN·m"))
 

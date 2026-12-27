@@ -433,20 +433,20 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                 # PG.8 (28/11/2026): com 3 processos ou mais, a grelha e as vigas de cada planta vão aos processos de
                 # trabalho (a mesma chamada do serial, sem a flecha); os resultados entram na ordem das plantas
                 em_paralelo = processos > 2 and n_pavs > 1
-                # RR.18 (15/12/2026): com o pórtico a caminho, a planta com pilar nascendo em viga não faz a 1ª conta
+                # RR.18 (15/12/2026): com o pórtico a caminho, a planta com pilar nascendo ou aço solto em viga não faz a 1ª conta
                 # (a grelha com a carga do pilar pela descida das grelhas de cima, D-995), que se jogava fora quando
                 # ela se refaz com a normal do pórtico (S.13c, abaixo): OBRA-7, ~900 s de processador. Sem pórtico no
                 # fim, ela faz essa conta lá (`sem_primeira`)
-                sem_primeira = [p.id for p in pavs if pv.tem_pilar_nascendo(edificio, p.id)] if (
+                sem_primeira = [p.id for p in pavs if pv.muda_com_o_portico(edificio, p.id)] if (
                     em_paralelo and (portico_futuro is not None or portico is not None)) else []
                 prontos = _grelhas_em_paralelo(executor(), edificio, [p for p in pavs if p.id not in sem_primeira],
                                                checar, avisar, grelhas_prontas) if em_paralelo else {}
-                # RR.8 (15/12/2026, OBRA-3): com processos, a planta com pilar nascendo em viga refaz a grelha com o
+                # RR.8 (15/12/2026, OBRA-3): com processos, a planta com pilar nascendo ou aço solto em viga refaz a grelha com o
                 # pórtico (S.13c) e as protendidas dela se refazem depois; a 1ª conta delas (3,7–4,9 s por planta no
                 # processo principal) era jogada fora. Ficam para depois; a planta que não refizer faz a conta lá.
                 # D-2530: com as vigas pelo pórtico, as protendidas de todas as plantas também esperam por ele
                 adiadas = {p.id for p in pavs if processos > 1 and (
-                    pv.tem_pilar_nascendo(edificio, p.id) or (pv.esforcos_do_portico(projeto, edificio) and (
+                    pv.muda_com_o_portico(edificio, p.id) or (pv.esforcos_do_portico(projeto, edificio) and (
                         portico is not None or portico_futuro is not None)))}
                 for k, pav in enumerate(pavs):
                     checar()
@@ -502,12 +502,12 @@ def executar(projeto, edificio, grupos, aviso: Callable[[Andamento], None] | Non
                     # S.13c (D-1055): a planta com pilar que nasce em viga refaz a grelha com a carga dele pela normal
                     # do pórtico enrijecido (as grelhas rodaram sem o pórtico); sem pórtico fica a descida, avisada
                     refazer = [p.id for p in pavs if (p.id in r.vigas or p.id in sem_primeira)
-                               and pv.tem_pilar_nascendo(edificio, p.id)]
+                               and pv.muda_com_o_portico(edificio, p.id)]
                     if refazer:
                         resultado_portico()
                     def primeira_conta(ids):
                         # RR.18: a 1ª conta (pela descida) das plantas que a pularam, como a das outras plantas
-                        avisar(passo, 0, n_pavs, "Grelhas e vigas das plantas com pilar nascendo")
+                        avisar(passo, 0, n_pavs, "Grelhas e vigas das plantas com pilar nascendo ou barra metálica")
                         for pid, f in _grelhas_em_paralelo(executor(), edificio, [p for p in pavs if p.id in ids],
                                                            checar, avisar, grelhas_prontas).items():
                             try:

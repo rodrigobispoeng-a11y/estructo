@@ -10,3 +10,5 @@
 - Segunda junção, com a escada em L e em U e o piso metálico. A chapa vista de frente mostra os recortes dela, também na leitura do que o comando tocou, e a
   grade segue sem furo. Num mezanino com piso xadrez, em grade e com requadro, tira curvada, guarda-corpo e escada em U, 32 comandos: os sólidos são os da main,
   e o contorno das peças nas vistas também; as arestas diferem no máximo no arredondamento de 0,01 mm.
+- Os furos sem parafuso, o diâmetro de furo escolhido e o grupo que fura só algumas peças também entram na leitura do que o comando tocou: 64 comandos no
+  mesmo mezanino, com os sólidos da main.

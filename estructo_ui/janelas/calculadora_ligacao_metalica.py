@@ -1433,6 +1433,8 @@ class CalculadoraLigacaoMetalica(QWidget):
                 self._listar_posicoes()
                 self._escrever(p)
         except lm.LigacaoInvalida as erro:
+            if sim:
+                self._la, self._casos_la = None, []
             self._marcar_dois_lados(not sim)
             self._avisar(f"⚠ {_frase(erro)}")
 

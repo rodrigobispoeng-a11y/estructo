@@ -811,7 +811,7 @@ def espelho_do_grupo(dos: list[Lugar]) -> bool:
     """Se as vigas opostas dos lugares são espelhadas; `LigacaoInvalida` quando só parte delas é."""
     achados = {espelhadas(a, b) for a, b in opostas(dos, MESMO_PAINEL)}
     if len(achados) > 1:
-        raise lmef.LigacaoInvalida("em parte dos nós as duas vigas U têm as costas do mesmo lado, e nos outros, não: crie uma ligação para cada caso")
+        raise lmef.LigacaoInvalida("em parte dos nós a viga U tem as costas do mesmo lado que a oposta, e nos outros, não: crie uma ligação para cada caso")
     return achados == {True}
 
 

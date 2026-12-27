@@ -56,7 +56,7 @@ class LigacaoVinculada(QObject):
                 c.tipo.blockSignals(False)
         c.nome.setReadOnly(True)
         c.faixa.texto.setMinimumWidth(700)                   # sem isto a altura mínima da janela conta o texto quebrado em sete linhas
-        c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, lambda casos: lj.com_a_oposta(controle.leitura(pai=c), self.x, casos)
+        c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, self._com_a_oposta
         if x.no in lgp.DE_PORTICO:
             c.do_no = self._medidas_do_no
         for w in (c.viga, c.pilar, c.banzo, c.mesa_de_baixo, c.variavel_viga, c.variavel_pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo,
@@ -80,6 +80,11 @@ class LigacaoVinculada(QObject):
         self._ligado = True
         self._carregar()
         self._ver_parecidos()
+
+    def _com_a_oposta(self, casos: dict) -> tuple[dict, dict]:
+        lida = self.controle.leitura(pai=self.calc)
+        self.calc._marcar_costas(lj.costas_do_mesmo_lado(lida, self.x))  # noqa: SLF001
+        return lj.com_a_oposta(lida, self.x, casos)
 
     def _medidas_do_no(self, chapa: str) -> gp.Medidas:
         """Com a chapa onde a entrada a tem, as da entrada: quem as relê do modelo é a lista. Noutra posição, as do nó de agora."""

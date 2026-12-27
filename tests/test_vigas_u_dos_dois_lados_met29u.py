@@ -115,6 +115,48 @@ def test_as_duas_entram_na_mesma_conta_e_vao_ao_3d(mesmo_lado, perfil):
     assert len(xs) == 2 and (xs[0] * xs[1] > 0) is mesmo_lado
 
 
+@pytest.mark.parametrize("perfil", (U8, 'U 6" × 12,20'))
+def test_no_projeto_os_casos_contam_a_excentricidade(perfil):
+    """A G de menor cortante e maior torção na chapa fica, como fica com a U sozinha."""
+    g = _com_as_duas(True, perfil)
+    lida, v1 = leitura(g), g.e.pavimentos[1].vigas[0].id
+    v3 = g.e.pavimentos[1].vigas[2].id
+    par = [x for x in lida.lugares if len(x.pecas) == 2 and x.pecas[1] == v1 and x.no == lgp.VIGA]
+    assert len(par) == 2
+    lida.demanda = lambda x: lp.Demanda(["G", "G+Q"], np.array([[0, 0, -18.0, 0, 0, 0], [0, 0, -20.0, 0.35, 0, 0]]) if x.pecas[0] == v3 else np.zeros((2, 6)), ponta=np.zeros(2, int))
+    x = lj.nova(lida, par)
+    assert len(x.entrada["casos"]) == 2 and "outra" in x.entrada
+
+
+def _antiga(g, lida):
+    """A guardada antes da MET.29u: esforços digitados, as duas no mesmo grupo e sem a outra na conta."""
+    x = _o_par(g, lida)
+    for k in ("outra", "outra_espelhada"):
+        x.entrada.pop(k)
+    return aprovada(g, x)
+
+
+def test_a_guardada_antes_continua_valendo():
+    g = _com_as_duas(True)
+    lida = leitura(g)
+    x = _antiga(g, lida)
+    assert lj.falta_o_outro_lado(lida, x) and lgp.assinatura(lj.reler(lida, x).entrada) == lgp.assinatura(x.entrada)
+
+
+def test_ligar_a_outra_na_ligacao_do_projeto_traz_a_posicao_do_modelo(qtbot):
+    from estructo_ui.janela_principal import JanelaPrincipal
+    j, g = JanelaPrincipal(), _com_as_duas(True)
+    qtbot.addWidget(j)
+    j.definir_projeto(g.projeto)
+    x = _antiga(g, leitura(g))
+    x.resultado = {}
+    aberta = j.ligacoes.abrir(x.id)
+    assert not aberta.calc.costas.isChecked()
+    aberta.calc.dois_lados.setChecked(True)
+    assert aberta.calc.costas.isChecked() and aberta.calc.dados().outra_espelhada
+    j.ligacoes.fechar()
+
+
 def test_virar_uma_das_duas_desatualiza_e_reler_acerta():
     g = _com_as_duas(True)
     x = aprovada(g, _o_par(g, leitura(g)))

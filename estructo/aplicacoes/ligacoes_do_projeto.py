@@ -90,6 +90,11 @@ def tem_as_duas(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     return bool(lp.opostas(_lugares_de(leitura, x)))
 
 
+def costas_do_mesmo_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
+    """`Parametros.outra_espelhada` dos nós da ligação, no modelo de agora."""
+    return lp.espelho_do_grupo(_lugares_de(leitura, x))
+
+
 def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     """Se algum nó da ligação tem viga também do outro lado do apoio e ela não está na conta: porque é de outra ligação, porque o detalhe é um só e ela tem outro
     perfil ou outro nível, ou porque os esforços foram digitados só para um lado (D-3262)."""
@@ -121,11 +126,12 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
     na_alma = lugares[0].no in (lgp.ALMA, lgp.VIGA)
     if outra is None:
         pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in lp.opostas(lugares)]
-        return lp.casos_dos_dois_lados(por_nome, pares, rd, na_alma=na_alma, trocam=not any(a.baixos for a in lugares)) if pares else (lp.casos_de_calculo(por_nome, rd, fora=lp.desvio(barra["perfil"])), {})
+        return lp.casos_dos_dois_lados(por_nome, pares, rd, na_alma=na_alma, trocam=not any(a.baixos for a in lugares), fora=(lp.desvio(barra["perfil"]),) * 2) if pares else (lp.casos_de_calculo(por_nome, rd, fora=lp.desvio(barra["perfil"])), {})
     pares = [sorted(par, key=lambda q: lado[q[0].pecas]) for par in lp.opostas(lugares, lp.MESMO_PAINEL) if lado[par[0][0].pecas] != lado[par[1][0].pecas]]
     return lp.casos_dos_dois_lados(por_nome, [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in pares], rd,
                                    rd_da_outra=lp.resistencias(outra["perfil"], buscar_aco(outra["aco"]).fy),
-                                   do_outro_lado={nome[q] for q, k in lado.items() if k and q in nome}, na_alma=na_alma)
+                                   do_outro_lado={nome[q] for q, k in lado.items() if k and q in nome}, na_alma=na_alma,
+                                   fora=(lp.desvio(barra["perfil"]), lp.desvio(outra["perfil"])))
 
 
 def vao_do_grupo(leitura: Leitura, lugares: list[lp.Lugar]) -> float:
@@ -179,9 +185,9 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
 
 
 def _por_o_espelho(entrada: dict, lugares: list[lp.Lugar]) -> None:
-    """Se as duas vigas U opostas têm as costas do mesmo lado (D-4422). O campo só entra na conta quando a outra está nela."""
+    """Se as duas vigas U opostas têm as costas do mesmo lado (D-4422). Sem a outra na conta, o campo não entra, e a assinatura não muda."""
     entrada.pop("outra_espelhada", None)
-    if lp.espelho_do_grupo(lugares):
+    if "outra" in entrada and lp.espelho_do_grupo(lugares):
         entrada["outra_espelhada"] = True
 
 
@@ -301,6 +307,7 @@ def com_lugares(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.Ligaca
         raise lm.LigacaoInvalida(f"{x.nome}: não li no pórtico os esforços dos nós que entram")
     if x.origem == lgp.DIGITADOS:
         _somar_casos(z.entrada, casos, outro, z.dois_detalhes)
+        _por_o_espelho(z.entrada, [todos[tuple(q.pecas)] for q in z.lugares])
         if z.no == lgp.TRELICA:                      # os nós que entram trazem também a compressão do tubo deles
             z.entrada["uso_do_apoio"] = max(z.entrada.get("uso_do_apoio", 0.0), _uso_do_apoio(leitura, [todos[q] for q in quais]))
     return z
@@ -410,6 +417,7 @@ def juntar(leitura: Leitura, ligacoes: list[lgp.LigacaoDeProjeto]) -> lgp.Ligaca
                 if y.dois_detalhes and lado[tuple(x.lugares[0].pecas)] != x.lugares[0].lado:           # a primeira viga de lá é a segunda daqui
                     meus, dela = {k: dela.get(k, y.entrada["casos"].get(k, SEM_CARGA)) for k in meus}, meus
                 _somar_casos(y.entrada, meus, dela, y.dois_detalhes)
+                _por_o_espelho(y.entrada, _lugares_de(leitura, y))
                 if y.no == lgp.TRELICA:
                     y.entrada["uso_do_apoio"] = max(q.entrada.get("uso_do_apoio", 0.0) for q in (y, x))
                 y.origem, y.modelo = lgp.DIGITADOS, ""

@@ -294,7 +294,8 @@ def test_base_sem_nervuras_com_a_malha_do_cype():
 
 
 def test_chapa_de_mesa_a_mesa():
-    """IPE 300 na alma da IPE 400, topos iguais, ponta a 10 mm das mesas, parafusos a 140 mm da alma, 30 kN na face da alma. O CYPE dá 97,9 na flambagem; aqui 54,9."""
+    """IPE 300 na alma da IPE 400, topos iguais, ponta a 10 mm das mesas, parafusos a 140 mm da alma, 30 kN na face da alma. O CYPE dá 97,9 na flambagem; aqui 54,9,
+    porque a chapa e a alma podem se afastar e escorregar entre os parafusos (D-4322)."""
     p = lt.Parametros(**{**VIGA, "largura_chapa": 180, "casos": {"LC1": (0, 0, -30, 0, 0, 0)}}, apoio=lt.VIGA, pilar=lt.Barra("P1", IPE400, S275),
                       furos=lt.Furacao(16, "8.8", 2, [(140, z) for z in (-60, 0, 60)]), reforcos=rf.Reforcos(mesa_a_mesa=True))
     r, soldas, flambagem = _calcular(lt.montar(p))

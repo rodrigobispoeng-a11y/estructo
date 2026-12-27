@@ -143,6 +143,24 @@ class SerieVao:
     v_max_est: tuple[float, ...] = ()
 
 
+def _espelhada_de_um_apoio(vaos_tqs, reacoes, apoios, comprimento: float) -> bool:
+    """D-3916 (VGESFS do TQS V25 e V26, 56 vigas de 11 obras): a viga com um apoio só sai SEMPRE com ele à direita, seguido de um
+    vão curto até a ponta (0,06 a 0,23 m) com o cortante zero e o apoio repetido com reação zero. Quando ela foi lançada com o apoio
+    no começo (o do Estructo na primeira metade), a lista de apoios, que é um nome só, não mostra a troca de sentido."""
+    if len({normalizar_nome(r.nome) for r in reacoes}) != 1 or len(reacoes) != 2 or len(vaos_tqs) != 2 or not apoios:
+        return False
+    ultimo, zerada = vaos_tqs[-1], reacoes[-1]
+    if any((*ultimo.q_min, *ultimo.q_max, zerada.maxima, zerada.minima)) or len(
+            {normalizar_nome(a.nome) for a in apoios} | {normalizar_nome(reacoes[0].nome)}) != 1:
+        return False
+    return sum(a.s0 + a.s1 for a in apoios) / (2 * len(apoios)) < comprimento / 2
+
+
+def _espelhar_vao(v: VaoEsforcosTQS) -> VaoEsforcosTQS:
+    """D-3916: na viga de um apoio só o TQS troca a ordem dos pontos e deixa o cortante com o sinal do lançamento."""
+    return VaoEsforcosTQS(v.numero, v.comprimento, v.b, v.h, *(tuple(reversed(q)) for q in (v.q_min, v.q_max, v.m_min, v.m_max)))
+
+
 @dataclass
 class ComparacaoViga:
     nome: str
@@ -468,6 +486,9 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
         c.invertida = True
         n = len(vaos_tqs)
         vaos_tqs = [_inverter_vao(v, n - k) for k, v in enumerate(reversed(vaos_tqs))]
+    elif _espelhada_de_um_apoio(vaos_tqs, tqs.reacoes, ent.apoios, max((v.s1 for v in vaos_est), default=0.0)):
+        c.invertida = True
+        vaos_tqs = [_espelhar_vao(vaos_tqs[0])]
     elif nomes_tqs and nomes_tqs != nomes_est:
         c.avisos.append(f"{tqs.nome}: apoios diferentes (TQS {', '.join(nomes_tqs)}; Estructo "
                         f"{', '.join(nomes_est) or '—'}); vãos comparados pela ordem")
@@ -602,7 +623,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
         # flexão e cisalhamento (RELGER)
         vr = None
         if rg is not None:
-            n_rg = (len(rg.vaos) + 1 - k) if c.invertida else k
+            n_rg = (len(vaos_tqs) + 1 - k) if c.invertida and len(vaos_tqs) < len(tqs.vaos) else \
+                (len(rg.vaos) + 1 - k) if c.invertida else k
             vr = next((x for x in rg.vaos if x.numero == n_rg), None)
         if res is not None and vr is not None:
             esq_t, dir_t = (vr.direita, vr.esquerda) if c.invertida else (vr.esquerda, vr.direita)

@@ -18,7 +18,7 @@ from estructo.aplicacoes import soldas_no_desenho as sd
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo.ligacoes_modelo import DE_PORTICO, LigacaoInvalida
-from estructo.unidades import formatar_numero
+from estructo.unidades import NumeroAmbiguo, formatar_numero, ler_numero
 from estructo_ui.tema import CORES
 from estructo_ui.vista_trabalho import quadro as qd
 
@@ -169,7 +169,7 @@ class Editor(QObject):
 
     def abrir_campo(self, medida: px.Medida, r: QRectF) -> None:
         self._cota = medida
-        self.campo.setText(_mm(medida.valor))
+        self.campo.setText(_mm(medida.valor).replace(".", ""))     # sem o ponto de milhar, que se leria como vírgula
         self.campo.setPlaceholderText("auto" if medida.chave == PERNA else "")
         c = r.center()
         self.campo.setGeometry(round(c.x() - 34), round(c.y() - 13), 68, 26)
@@ -608,9 +608,12 @@ class ModoAlcas:
             self._mudar_perna(None)
             return
         try:
-            valor = float(texto.replace("mm", "").replace(" ", "").replace(",", "."))
-            if not math.isfinite(valor) or valor <= 0 and medida.chave not in ("sobra_cima", "sobra_baixo", "sobra_lado"):
+            valor = ler_numero(texto.replace("mm", ""))
+            if valor <= 0 and medida.chave not in ("sobra_cima", "sobra_baixo", "sobra_lado"):
                 raise ValueError
+        except NumeroAmbiguo as erro:
+            self.avisar(str(erro))
+            return
         except ValueError:
             self.avisar("Digite a medida em milímetros.")
             return

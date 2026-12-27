@@ -25,6 +25,7 @@ from estructo.fundacoes.blocos import solido as so
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
 from estructo_ui.blocos.vista3d_bloco import COR_REACAO, _tela_tem_opengl
 from estructo_ui.tema import CORES, rgb
+from estructo_ui.textos_tela import nas_unidades_da_tela
 
 FAIXAS = 10
 # escalas: compressão do amarelo ao vermelho, tração do azul claro ao azul escuro (como as referências); componentes
@@ -1635,7 +1636,7 @@ class JanelaBlocoFlexivel(QWidget):
                                         "ok" if d.atende else "acima de 1/500"])
         self._planta()
         self.avisos.clear()
-        self.avisos.addItems(self.resultado.avisos)
+        self.avisos.addItems([nas_unidades_da_tela(a) for a in self.resultado.avisos])
         self._limites_corte()
         self._opcoes()
         if self.tirante is None:
@@ -1714,7 +1715,7 @@ class JanelaBlocoFlexivel(QWidget):
         for x in sorted(self.barras_b5, key=lambda x: x.densidade):
             self._linha(t, [x.nome, vb.ROTULO_TIPO.get(x.tipo, x.tipo), un.formatar_grandeza(x.forca, "forca"),
                               _fmt(x.densidade, 2)])
-        self.avisos.addItems([f"B5: {a}" for a in r.avisos])
+        self.avisos.addItems([nas_unidades_da_tela(f"B5: {a}") for a in r.avisos])
         self._mostrar_topologia()
 
     def _mostrar_topologia(self) -> None:

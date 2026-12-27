@@ -467,7 +467,7 @@ def test_apoio_muda_o_perfil_a_arvore_e_o_recorte(calc):
     assert calc.atualizar_previa(), calc.erro.text()
     calc.desnivel.setValue(60)
     assert calc.dados().desnivel == 60 and calc.dados().recorte_cima == 0
-    _tipo(calc, lt.TOPO)                                                                    # este não se faz na alma de outra viga: volta ao pilar
+    _tipo(calc, lt.SOLDADA)                                                                 # este não se faz na alma de outra viga: volta ao pilar
     assert calc.apoio.findData(lt.VIGA) < 0 and calc.pilar.currentText() == pilar and cj.RECORTE not in calc._itens
     p = calc.dados()
     assert (p.apoio, p.desnivel, p.recorte_cima, p.recorte_comprimento, p.dentro, p.chapa_z) == (lt.MESA, 0.0, 0.0, 0.0, False, 0.0)

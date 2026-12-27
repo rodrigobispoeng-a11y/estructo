@@ -10,7 +10,7 @@ Fora daqui: formados a frio (NBR 14762), flexão de cantoneira simples (a norma 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
 from estructo.aco.secoes import SecaoAco
@@ -60,7 +60,8 @@ def altura_plana(s: SecaoAco) -> float:
 
 
 def kc(s: SecaoAco) -> float:
-    return min(max(4 / math.sqrt(altura_plana(s) / s.tw), 0.35), 0.76)          # Tabela 4, nota a
+    h = s.h if s.forma == "T" else altura_plana(s)                              # 5.1.2.2: no T, a altura toda
+    return min(max(4 / math.sqrt(h / s.tw), 0.35), 0.76)                        # Tabela 4, nota a
 
 
 # --- tração -------------------------------------------------------------------------------------------------------
@@ -109,6 +110,8 @@ def elementos(s: SecaoAco, aco: Aco) -> list[Elemento]:
     if s.forma == "2L":                     # abas com chapa espaçadora: as mesmas da cantoneira isolada
         aba = (s.b - s.folga) / 2
         return [Elemento("aba", s.h, s.tw, 2, 0.45 * raiz, *_AL), Elemento("aba", aba, s.tf, 2, 0.45 * raiz, *_AL)]
+    if s.forma == "2UC":
+        return [replace(q, quantos=2 * q.quantos) for q in elementos(s.componente, aco)]
     if s.forma not in ("I", "U", "T"):
         return []
     mesa = 0.64 * raiz * math.sqrt(kc(s)) if s.soldado else 0.56 * raiz
@@ -234,10 +237,23 @@ def _por_uma_aba(s: SecaoAco, aco: Aco, inercia: float, l1: float, espacial: boo
 
 
 # --- flexão -------------------------------------------------------------------------------------------------------
-def fator_cb(mmax: float, ma: float, mb: float, mc: float) -> float:
-    """5.4.2.3-a para seções de dupla simetria e U: momentos em módulo no trecho destravado, a 1/4, 1/2 e 3/4."""
+def parametro_rm(s: SecaoAco, reversa: bool) -> float:
+    """5.4.2.3-a: o Rm do Cb. Só difere de 1 no I de mesas diferentes em que o momento troca de lado no trecho destravado (`reversa`)."""
+    if not s.mesas or not reversa:
+        return 1.0
+    return 0.5 + 2 * (min(t * b ** 3 / 12 for b, t in s.mesas) / s.iy) ** 2
+
+
+def troca_de_lado(m) -> bool:
+    """O momento, em vários pontos do trecho, comprime ora uma mesa, ora a outra; a sobra numérica não conta."""
+    menor, maior = float(min(m)), float(max(m))
+    return min(-menor, maior) > 1e-6 * max(-menor, maior)
+
+
+def fator_cb(mmax: float, ma: float, mb: float, mc: float, rm: float = 1.0) -> float:
+    """5.4.2.3-a: momentos em módulo no trecho destravado, a 1/4, 1/2 e 3/4; `rm` de `parametro_rm`."""
     mmax, ma, mb, mc = map(abs, (mmax, ma, mb, mc))
-    return 12.5 * mmax / (2.5 * mmax + 3 * ma + 4 * mb + 3 * mc) if mmax else 1.0
+    return 12.5 * mmax / (2.5 * mmax + 3 * ma + 4 * mb + 3 * mc) * rm if mmax else 1.0
 
 
 def _patamares(lam: float, lp: float, lr: float, mpl: float, mr: float, mcr: float) -> float:
@@ -263,9 +279,11 @@ def _mesa(s: SecaoAco, fy: float) -> tuple[float, float, float, float]:
 
 
 def flexao_x(s: SecaoAco, aco: Aco, lb: float, cb: float = 1.0, comprime_em_cima: bool = True) -> Resistencia:
-    """Momento no plano da alma. `lb` é a distância (m) entre travamentos laterais; zero, travamento contínuo.
+    """Momento no plano da alma; nos dois U pelas costas, o dobro de um (D-3269). `lb` é a distância (m) entre travamentos laterais; zero, travamento contínuo.
     `comprime_em_cima` só muda o T, o 2L (mesa em cima) e o I de mesas diferentes."""
     _laminada_ou_soldada(s)
+    if s.forma == "2UC":
+        return _dobro(flexao_x(s.componente, aco, lb, cb))
     fy, raiz = aco.fy, math.sqrt(E / aco.fy)
     if s.forma == "TC":
         return _flexao_tubo_circular(s, aco)
@@ -299,6 +317,10 @@ def flexao_x(s: SecaoAco, aco: Aco, lb: float, cb: float = 1.0, comprime_em_cima
     modos.append(("Flambagem local da alma (FLA)", _patamares(alma, lp, lr, mpl, fy * s.wx, 0.0)))
     passos += [Passo("λ FLA", alma, "", "Tabela D.1"), Passo("λp FLA", lp), Passo("λr FLA", lr)]
     return _momentos([*modos, ("Limite de 1,50·W·fy", teto)], passos)
+
+
+def _dobro(r: Resistencia) -> Resistencia:
+    return Resistencia(2 * r.rd, r.modo, tuple((n, 2 * v) for n, v in r.modos), (Passo("Perfis soltos", 2.0), *r.passos))
 
 
 def _momentos(modos: list[tuple[str, float]], passos: list[Passo]) -> Resistencia:
@@ -384,13 +406,17 @@ def _flexao_tubo_retangular(s: SecaoAco, aco: Aco, h: float, b: float, w: float,
 
 
 def flexao_y(s: SecaoAco, aco: Aco) -> Resistencia:
-    """Momento no plano das mesas. No U vale o menor entre as pontas das mesas e a alma comprimidas."""
+    """Momento no plano das mesas. No U vale o menor entre as pontas das mesas e a alma comprimidas; nos dois U pelas costas, o dobro de um (D-3269)."""
     _laminada_ou_soldada(s)
+    if s.forma == "2UC":
+        return _dobro(flexao_y(s.componente, aco))
     fy, raiz = aco.fy, math.sqrt(E / aco.fy)
     if s.forma == "TC":
         return _flexao_tubo_circular(s, aco)
     if s.forma == "TR":
         return _flexao_tubo_retangular(s, aco, s.b, s.h, s.wy, s.zy, s.iy, None, 0.0, 1.0)
+    if s.forma == "T":
+        return _flexao_y_t(s, aco)
     if s.forma not in ("I", "U"):
         raise NaoPrevisto(f"flexão da seção {s.forma} fora do que está implementado")
     mpl, mr = s.zy * fy, 0.7 * fy * s.wy
@@ -407,6 +433,16 @@ def flexao_y(s: SecaoAco, aco: Aco) -> Resistencia:
         modos.append(("Flambagem local da alma (FLA)", _patamares(lam, lp, lr, mpl, fy * wef, wef ** 2 / s.wy * fy)))
         passos += [Passo("λ FLA", lam, "", "Tabela D.1"), Passo("λp FLA", lp), Passo("λr FLA", lr), Passo("Wef", wef * 1e6, "cm³", "D.2.8-d")]
     return _momentos([*modos, ("Limite de 1,50·W·fy", 1.5 * s.wy * fy)], passos)
+
+
+def _flexao_y_t(s: SecaoAco, aco: Aco) -> Resistencia:
+    """T no plano da mesa, que o Anexo D não traz (D-3573). A favor da segurança: só a mesa, até o início do escoamento, com a flambagem local
+    da ponta dela."""
+    w = s.tf * s.b ** 2 / 6
+    my = w * aco.fy
+    lam, lp, lr, scr = _mesa(s, aco.fy)
+    return _momentos([("Início de escoamento", my), ("Flambagem local da mesa (FLM)", _patamares(lam, lp, lr, my, 0.7 * my, scr * w))],
+                     [Passo("W da mesa", w * 1e6, "cm³"), Passo("λ FLM", lam, "", "Tabela D.1"), Passo("λp FLM", lp), Passo("λr FLM", lr, "", "D.2.8-f")])
 
 
 # --- cortante -----------------------------------------------------------------------------------------------------
@@ -436,6 +472,8 @@ def _cortante_tubo_circular(s: SecaoAco, aco: Aco, lv: float | None) -> Resisten
 def cortante_y(s: SecaoAco, aco: Aco, enrijecedores: float = SEM_ENRIJECEDOR, lv: float | None = None) -> Resistencia:
     """Força no plano da alma. `enrijecedores`: distância entre eles (m); `lv`: da cortante máxima à nula (m), no tubo circular."""
     _laminada_ou_soldada(s)
+    if s.forma == "2UC":
+        return _dobro(cortante_y(s.componente, aco, enrijecedores, lv))
     if s.forma == "TC":
         return _cortante_tubo_circular(s, aco, lv)
     h = altura_plana(s)
@@ -458,6 +496,8 @@ def cortante_y(s: SecaoAco, aco: Aco, enrijecedores: float = SEM_ENRIJECEDOR, lv
 def cortante_x(s: SecaoAco, aco: Aco, lv: float | None = None) -> Resistencia:
     """Força no plano das mesas."""
     _laminada_ou_soldada(s)
+    if s.forma == "2UC":
+        return _dobro(cortante_x(s.componente, aco, lv))
     if s.forma == "TC":
         return _cortante_tubo_circular(s, aco, lv)
     if s.forma == "TR":
@@ -466,6 +506,8 @@ def cortante_x(s: SecaoAco, aco: Aco, lv: float | None = None) -> Resistencia:
     if s.forma == "2L":                     # as duas abas da mesa, como as costas em `cortante_y`
         aba = (s.b - s.folga) / 2
         return _cortante(2 * aba * s.tf, aba / s.tf, 1.2, aco.fy, "5.4.3.4")
+    if s.forma == "T":                      # só a mesa (D-3573)
+        return _cortante(s.b * s.tf, s.b / 2 / s.tf, 1.2, aco.fy, "5.4.3.5")
     if s.forma not in ("I", "U"):
         raise NaoPrevisto(f"cortante da seção {s.forma} no plano das mesas")
     if s.mesas:                             # a esbeltez da pior mesa, a favor da segurança

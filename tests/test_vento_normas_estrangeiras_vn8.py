@@ -40,9 +40,10 @@ def test_asce_nunca_abaixo_do_exemplo_publicado():
 
 
 @pytest.mark.parametrize("inclinacao, obstrucao, cf, b, d", [
-    (5.0, False, (0.3, -0.6), (1.8, -1.4), (0.4, -1.1)), (15.0, True, (0.4, -1.3), (1.9, -2.2), (0.4, -2.1)), (30.0, True, (0.9, -1.3), (1.9, -1.8), (0.7, -2.0)),
+    (5.0, False, (0.3, -0.6), (1.8, -1.4), (0.4, -1.1)), (15.0, True, (0.4, -1.3), (1.9, -2.2), (0.4, -2.1)), (30.0, True, (0.9, -1.3), (1.9, -1.9), (0.7, -2.0)),
     (12.5, False, (0.4, -0.75), (1.85, -1.6), (0.4, -1.6)), (12.5, True, (0.4, -1.3), (1.85, -2.1), (0.4, -1.95))])
 def test_eurocode_igual_a_tabela_7_7(inclinacao, obstrucao, cf, b, d):
+    """Com obstrução, o menor entre as linhas de ϕ = 0 e ϕ = 1: a 30°, a zona B tem −1,9 e −1,8."""
     global_, zonas = vne.eurocode(inclinacao, obstrucao)
     assert global_ == pytest.approx(cf) and zonas["B"] == pytest.approx(b) and zonas["D"] == pytest.approx(d)
 
@@ -64,13 +65,36 @@ def test_marquise_a_mao():
     """Notus, com a marquise a 3,20 m num edifício de 9,00 m: AS/NZS +0,544. ASCE: apoio de 5,00 × 2,50 = 12,5 m², acima de 9,3: +0,65 e −0,50; telhas, +0,90 e −0,60."""
     r = cv.calcular(replace(MARQUISE, norma=vne.ASNZS))
     assert [i.zonas[0].ce for i in r.incidencias if i.zonas] == pytest.approx([0.544, -0.2], abs=1e-3)
-    assert [l.cpe for l in r.locais] == pytest.approx([1.5 * 0.5444, -0.3], abs=1e-3)
+    assert [l.cpe for l in r.locais] == pytest.approx([2.0 * 0.5444, -0.4], abs=1e-3)
     r = cv.calcular(replace(MARQUISE, norma=vne.ASCE, entre_porticos=5.0))
     baixo, cima = (i for i in r.incidencias if i.zonas)
     assert (baixo.zonas[0].ce, cima.zonas[0].ce) == (0.65, -0.50) and [l.cpe for l in r.locais] == [0.90, -0.60]
     assert baixo.velocidade.classe == "A" and baixo.velocidade.z == 9.0
     vertical = next(f for f in baixo.forcas if "ertical" in f.nome)
     assert abs(vertical.valor) == pytest.approx(0.65 * baixo.velocidade.q * 12.0 * 2.5)
+
+
+def test_a_terca_leva_o_coeficiente_da_area_dela():
+    """Pórticos a 3,00 m e terças a 1,00 m: 3 m², +0,90 − 0,25 · 2,1/8,4 = +0,8375 e −0,60 + 0,10 · 2,1/8,4 = −0,575; a estrutura, 7,5 m²: +0,7036."""
+    d = replace(MARQUISE, norma=vne.ASCE, entre_porticos=3.0, entre_tercas=1.0)
+    zonas = [i.zonas[0] for i in cv.calcular(d).incidencias if i.zonas]
+    assert [z.ce_terca for z in zonas] == pytest.approx([0.8375, -0.575]) and zonas[0].ce == pytest.approx(0.7036, abs=1e-4)
+    # um apoio não carrega mais que a marquise inteira
+    curta = cv.calcular(replace(d, comprimento=3.0, entre_porticos=5.0)).incidencias[0].zonas[0]
+    assert curta.ce == pytest.approx(0.7036, abs=1e-4)
+
+
+def test_limites_de_uso():
+    with pytest.raises(ForaDaTabela):
+        cv.calcular(replace(MARQUISE, norma=vne.ASCE, altura_edificio=18.4))
+    for norma in (vne.ASCE, vne.ASNZS):
+        assert not any("quase plana" in a for a in cv.calcular(replace(MARQUISE, norma=norma, inclinacao=10.0)).avisos)
+        assert any("quase plana" in a for a in cv.calcular(replace(MARQUISE, norma=norma, inclinacao=11.0)).avisos)
+
+
+def test_a_classe_escondida_nao_muda_o_atrito():
+    for d in (replace(MARQUISE, norma=vne.ASCE), ISOLADA):
+        assert cv.calcular(replace(d, classe="C")).incidencias == cv.calcular(d).incidencias
 
 
 def test_eurocode_nas_duas_aguas_ou_numa_so():

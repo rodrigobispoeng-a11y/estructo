@@ -5,3 +5,6 @@
 - Coeficientes lidos na tela do Notus e conferidos: Eurocode com a tabela da norma; ASCE com um exemplo publicado, que pede mais que o Notus (vale o maior).
 - Notus × calculadora na cobertura obstruída e na marquise pela NBR: iguais (D-4093).
 - Hipóteses: D-4094 a D-4096. Testes: `tests/test_vento_normas_estrangeiras_vn8.py`. Capturas: `tools/bench/capturar_vn8.py`.
+
+Revisão independente (27/12/2026): reprovou a primeira versão, corrigida com teste. A carga por terça usava o coeficiente do pórtico; a ASCE não recusava edifício acima de 18,3 m; no Eurocode, a obstrução perto
+de 30° dava menos sucção que sem ela; e a classe escondida ainda mudava o atrito. O fator das bordas da AS/NZS passou de 1,5 para 2,0 até haver o texto da norma.

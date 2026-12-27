@@ -263,6 +263,7 @@ class Zona:
     caixa: tuple[float, float, float, float]       # x0, x1, y0, y1 em planta
     ce: float
     ce_fim: float | None = None                    # coeficiente que varia: `ce` em y0, este em y1
+    ce_terca: float | None = None                  # o da terça, quando a norma o separa do da estrutura
 
     @property
     def medio(self) -> float:
@@ -677,26 +678,32 @@ def _marquise_estrangeira(d: DadosVento, alta: DadosVento, vedacao: Velocidade):
     v = velocidade(replace(alta, classe="A"), 0.0)                   # as duas partem da rajada de 3 s
     nome = vne.NORMAS[d.norma]
     if d.norma == vne.ASCE:
-        area = d.entre_porticos * d.largura
-        estrutura, telhas = vne.asce(razao, area), vne.asce(razao, 0.0)
-        nota = (f"{nome}: altura da marquise ÷ do edifício de {_n(razao)}. A estrutura leva os coeficientes da área de um apoio, {_n(area, 1)} m²; as telhas e fixações, os de "
+        if d.altura_edificio > vne.ALTURA_ASCE:
+            raise ForaDaTabela(f"pela {nome}, a marquise vai até edifícios de {_n(vne.ALTURA_ASCE, 1)} m de altura")
+        apoio = min(d.entre_porticos, d.comprimento)
+        area = apoio * d.largura
+        estrutura, tercas, telhas = vne.asce(razao, area), vne.asce(razao, apoio * min(d.entre_tercas, d.largura)), vne.asce(razao, 0.0)
+        nota = (f"{nome}: altura da marquise ÷ do edifício de {_n(razao)}. A estrutura leva os coeficientes da área de um apoio, {_n(area, 1)} m²; a terça, os da área dela; as telhas e fixações, os de "
                 f"até {_n(vne.AREAS_ASCE[0], 1)} m².")
     else:
         estrutura = vne.asnzs(razao, meia / d.largura)
-        telhas = tuple(vne.KL_BORDA * c for c in estrutura)
-        nota = (f"{nome}: altura da marquise ÷ do edifício de {_n(razao)} e ÷ o balanço de {_n(meia / d.largura)}. As telhas e fixações levam {_n(vne.KL_BORDA, 1)} vez o "
-                "coeficiente, o fator das bordas.")
+        telhas = tercas = tuple(vne.KL_BORDA * c for c in estrutura)
+        nota = (f"{nome}: altura da marquise ÷ do edifício de {_n(razao)} e ÷ o balanço de {_n(meia / d.largura)}. As terças, telhas e fixações levam "
+                f"{_n(vne.KL_BORDA, 1)} vezes o coeficiente, o fator das bordas.")
     angulo = 90 if d.queda_para_o_edificio else 270                 # de encontro à borda livre
-    casos = [(f"Para {s}", angulo, (Zona("Cobertura", TELHADO, (0.0, d.comprimento, 0.0, d.largura), c),), v)
-             for s, c in zip(("baixo", "cima"), estrutura)]
+    casos = [(f"Para {s}", angulo, (Zona("Cobertura", TELHADO, (0.0, d.comprimento, 0.0, d.largura), c, ce_terca=t),), v)
+             for s, c, t in zip(("baixo", "cima"), estrutura, tercas)]
     locais = [Local(f"Telhas e fixações, {s}", "toda a cobertura", c, 0.0, c * vedacao.q) for s, c in zip(("para baixo", "para cima"), telhas)]
-    return casos, locais, [nota, f"O vento é o da NBR 6123:2023, no topo do edifício, com rajada de 3 s; só os coeficientes são da {nome}."]
+    notas = [nota] if d.inclinacao <= vne.INCLINACAO_PLANA else [
+        nota, f"Os coeficientes são de marquise quase plana: com mais de {_n(vne.INCLINACAO_PLANA, 0)}° de inclinação, confira na {nome}."]
+    return casos, locais, [*notas, f"O vento é o da NBR 6123:2023, no topo do edifício, com rajada de 3 s; só os coeficientes são da {nome}."]
 
 
 def _eurocode(d: DadosVento, alta: DadosVento, _vedacao: Velocidade):
     """Cobertura isolada de duas águas pelo EN 1991-1-4, 7.3 (D-4096): as duas águas ou uma só, com o maior ou o menor Cf."""
     cf, zonas = vne.eurocode(d.inclinacao, d.obstrucao)
-    z = alta.altura_total
+    alturas = [alta.altura_total] + ([] if d.relevo in (PLANO, VALE) else [alta.altura_total * i / FATIAS for i in range(FATIAS)])      # como em `velocidade`
+    z = max(alturas, key=lambda z: vne.pico_do_eurocode(d.v0, s1(d, z), 1.0, z, d.categoria))
 
     def do_pico(s3: float) -> Velocidade:
         fator = s1(d, z)
@@ -706,15 +713,15 @@ def _eurocode(d: DadosVento, alta: DadosVento, _vedacao: Velocidade):
     v, m = do_pico(d.fator_s3), d.largura / 2
     casos = []
     for quais, esq, dir_ in (("nas duas águas", 1, 1), ("só na água esquerda", 1, 0), ("só na água direita", 0, 1)):
-        for s, c in zip(("baixo", "cima"), cf):
-            casos.append((f"Para {s} {quais}", 90, (Zona("Água esquerda", TELHADO, (0.0, d.comprimento, 0.0, m), esq * c + 0.0),
-                                                         Zona("Água direita", TELHADO, (0.0, d.comprimento, m, d.largura), dir_ * c + 0.0)), v))
+        for s, c, t in zip(("baixo", "cima"), cf, zonas["A"]):
+            casos.append((f"Para {s} {quais}", 90, (Zona("Água esquerda", TELHADO, (0.0, d.comprimento, 0.0, m), esq * c + 0.0, ce_terca=esq * t + 0.0),
+                                                         Zona("Água direita", TELHADO, (0.0, d.comprimento, m, d.largura), dir_ * c + 0.0, ce_terca=dir_ * t + 0.0)), v))
     das_telhas = do_pico(d.fator_s3 * (S3_VEDACAO if d.reduz_vedacao else 1.0))
     locais = [Local(f"Telhas e fixações na zona {nome}, {s}", vne.ZONAS_EN[nome], c, 0.0, c * das_telhas.q)
               for nome, par in zonas.items() for s, c in zip(("para baixo", "para cima"), par)]
     return casos, locais, [
         f"Eurocode, EN 1991-1-4: pressão de pico da velocidade média de 10 min, 0,69 · V0, a {_n(z)} m do terreno.",
-        f"Zonas das telhas: B, {_n(d.comprimento / 10)} m em cada ponta; C, {_n(d.largura / 10)} m em cada beiral; D, {_n(d.largura / 10)} m para cada lado da cumeeira; A, o resto."]
+        f"Zonas das telhas: B, {_n(d.comprimento / 10)} m em cada ponta; C, {_n(d.largura / 10)} m em cada beiral; D, {_n(d.largura / 10)} m para cada lado da cumeeira; A, o resto. A carga por terça é a da zona A; nas faixas, use a pressão da aba «Telhas e fixações»."]
 
 
 def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
@@ -767,7 +774,7 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
         dela, da_telha, notas = outra(d, alta, vedacao)
         for caso in dela:
             juntar(*caso)
-        return casos + [_atrito(d, lateral, abas)], da_telha, avisos + notas
+        return casos + [_atrito(d, velocidade(replace(alta, classe=AUTOMATICA), d.largura), abas)], da_telha, avisos + notas
     if not baixa:
         for angulo in (90, 270):
             volta = angulo == 270

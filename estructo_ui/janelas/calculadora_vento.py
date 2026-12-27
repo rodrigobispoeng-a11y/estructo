@@ -251,7 +251,7 @@ class CalculadoraVento(QWidget):
         self.altura_edificio.setToolTip("Altura do edifício que segura a marquise; a pressão do vento é a do topo dele")
         self.queda = QCheckBox("Água cai para o edifício")
         self.norma = _caixa(cv.vne.NORMAS.items())
-        self.norma.setToolTip("Coeficientes da cobertura; a de outra norma entra no lugar dos da NBR 6123")
+        self.norma.setToolTip("Coeficientes da cobertura; os de outra norma entram no lugar dos da NBR 6123. No Eurocode, a pressão do vento também é a dele")
         self.afastamento = campo_numero(0.0, 100.0, d.afastamento, 2, "m")
         self.placas = QCheckBox("Placas ou paredes nas duas pontas")
 
@@ -830,7 +830,7 @@ class CalculadoraVento(QWidget):
             for ce, onde in ((z.ce, ""),) if z.ce_fim is None else ((z.ce, " (borda alta)"), (z.ce_fim, " (borda baixa)")):
                 p = (ce - cpi) * i.velocidade.q
                 saida.append((z.nome + onde, _sinal(ce), _sinal(cpi), _sinal(ce - cpi), self._pressao(p), linear(p * d.entre_porticos),
-                              linear(p * d.entre_tercas) if z.face == cv.TELHADO else ""))
+                              linear((p if z.ce_terca is None else (z.ce_terca - cpi) * i.velocidade.q) * d.entre_tercas) if z.face == cv.TELHADO else ""))
         return saida
 
     def _incidencia(self) -> cv.Incidencia | None:

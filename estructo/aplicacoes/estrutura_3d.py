@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from itertools import pairwise
+
+import numpy as np
 
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.geometria.pecas_de_aco import lendo
@@ -123,6 +126,7 @@ class Estrutura:
     base: float = 0.0
     apoiam: frozenset[int] = frozenset()        # posição em `nos` dos que o cálculo apoia sozinho
     detalhes: list[Item] = field(default_factory=list)      # MET.26: chapas e parafusos, que se escolhem mas não dão captura
+    solidos: dict[str, list] = field(default_factory=dict)      # os que deram as linhas, por elemento: a pintura por lote os aproveita (AS.8c)
 
     @property
     def pontos(self) -> list[Ponto3]:
@@ -151,7 +155,7 @@ def estrutura(edificio, com_perfis: bool = True, mostra=None) -> Estrutura:
     with lendo(edificio):
         detalhes = [Item(p, _arestas(edificio, p, guardados)) for p in av.detalhes(edificio) if com_perfis and (mostra is None or mostra(p))]
     return Estrutura([Item(p, _arestas(edificio, p, guardados) if com_perfis else ()) for p in pecas], nos,
-                     sorted(niveis.values(), key=lambda n: n.cota), eixos, base, apoiam, detalhes)
+                     sorted(niveis.values(), key=lambda n: n.cota), eixos, base, apoiam, detalhes, guardados)
 
 
 def _arestas(edificio, peca, guardados) -> tuple:
@@ -167,6 +171,34 @@ def _arestas(edificio, peca, guardados) -> tuple:
                 u, v = s.contorno[(i + 1) % n]
                 saida += [((x, y, s.z0), (u, v, s.z0)), ((x, y, s.z1), (u, v, s.z1)), *([((x, y, s.z0), (x, y, s.z1))] if i in de_pe else [])]
     return tuple(saida)
+
+
+def _ate_a_caixa(ponto, lo, hi) -> float:
+    return float(np.linalg.norm(np.maximum(np.maximum(lo - ponto, ponto - hi), 0.0)))
+
+
+def repartir(peca, corpo, partes) -> list[tuple]:
+    """AS.8c: [(marca, linhas do corpo ou None, eixo)] da peça reta dividida nas `partes` ((caixa, marca) dos vãos). O eixo muda de uma para a outra no
+    meio do apoio."""
+    a, b = np.array(peca.a, float), np.array(peca.b, float)
+    d, vaos = b - a, []
+    for caixa, marca in partes:
+        lo, hi = np.array(caixa[:3]), np.array(caixa[3:])
+        t, meia = float(((lo + hi) / 2 - a) @ d / (d @ d)), float((hi - lo) @ np.abs(d) / (d @ d)) / 2
+        s, r = max(0.0, t - meia), min(1.0, t + meia)
+        if r - s > 0.01 and _ate_a_caixa(a + (s + r) / 2 * d, lo, hi) <= hi[2] - lo[2] + 0.30:      # os de outro trecho ou de outra repetição ficam fora
+            vaos.append((t, meia, lo, hi, marca))
+    if not vaos:                                             # o pedaço todo dentro do apoio: o do vão mais perto
+        marca = min(partes, key=lambda x: _ate_a_caixa((a + b) / 2, np.array(x[0][:3]), np.array(x[0][3:])))[1]
+        return [(marca, corpo, np.array([(*a, *b)]))]
+    vaos.sort(key=lambda v: v[0])
+    limites = [0.0, *(min(1.0, max(0.0, (t + m + u - n) / 2)) for (t, m, *_r), (u, n, *_s) in pairwise(vaos)), 1.0]
+    donas = None
+    if corpo is not None:
+        meios = (corpo[:, :3] + corpo[:, 3:]) / 2
+        donas = np.argmin([np.linalg.norm(np.maximum(np.maximum(lo - meios, meios - hi), 0.0), axis=1) for _t, _m, lo, hi, _x in vaos], axis=0)
+    return [(marca, corpo[donas == k] if corpo is not None else None, np.array([(*(a + s * d), *(a + r * d))]))
+            for k, ((*_v, marca), s, r) in enumerate(zip(vaos, limites, limites[1:]))]
 
 
 # --- o cursor -------------------------------------------------------------------------------------------------------

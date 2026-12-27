@@ -44,8 +44,8 @@ def verificacoes(proc, sapata_id: str) -> list[str]:
     s = proc.sapatas.get(sapata_id)
     r = s.resultado if s is not None else None
     if r is None or r.motor is None:
-        return [s.erro] if s is not None and s.erro else []
-    return [f"{c} • {item}: {estado}" for c, item, estado, _a, _d, _f in r.motor["verificacoes"]]
+        return [nas_unidades_da_tela(s.erro)] if s is not None and s.erro else []
+    return [nas_unidades_da_tela(f"{c} • {item}: {estado}") for c, item, estado, _a, _d, _f in r.motor["verificacoes"]]
 
 
 class JanelaResultadosSapatas(QDialog):
@@ -84,7 +84,7 @@ class JanelaResultadosSapatas(QDialog):
             self.avisos.addItem(nas_unidades_da_tela(a))
         for s in proc.ordenadas():
             for a in ((s.armadura or {}).get("avisos") or []):
-                self.avisos.addItem(f"{s.nome}: {a}")
+                self.avisos.addItem(nas_unidades_da_tela(f"{s.nome}: {a}"))
         col.addWidget(self.avisos)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         botoes.rejected.connect(self.reject)

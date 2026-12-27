@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from estructo.aplicacoes import alca_da_peca as al
 from estructo.aplicacoes import viga_capa_armadura as vc
 from estructo.geometria import secoes_pecas as sp
 from estructo.geometria import vista_3d_peca as v3
@@ -144,6 +145,9 @@ def _armar(projeto, edificio, viga, peca, proc, vp, criterios, capa=None) -> Pec
     livre = min(d[1] if d else armada.dados.secao.h for d in peca.dentes) - 2 * armada.dados.cobrimento
     if perna_minima(armada.cima.phi) > livre * 100.0:
         raise pv.PecaNaoAtende("a dobra das barras de cima não cabe na altura da ponta")
+    alca, sem_alca = al.da_viga(peca, armada, pc._criterio("pre_moldados_angulo_do_cabo", edificio, criterios))      # PRE.23g
+    armada.icamento = replace(armada.icamento, dispositivo=alca, sem_dispositivo=sem_alca)
+    armada.avisos += al.aviso(sem_alca)
     return PecaArmada(peca, armada, capa)
 
 
@@ -279,12 +283,15 @@ def assinatura(p: PecaArmada) -> tuple:
     """O que precisa coincidir para duas peças saírem no mesmo desenho."""
     a, c = p.armada, p.armada.dados
 
+    i = a.icamento
+    da_alca = i and (i.dispositivo and i.dispositivo.medidas, i.sem_dispositivo, i.dispensa)
+
     def laco(x):
         return None if x is None else (x.camadas, x.phi, x.perna_cm, x.largura_cm)
 
     def verticais(x):
         return None if x is None else (x.quantidade, x.phi, round(x.s0, 3), round(x.s1, 3))
-    return (p.peca.forma, c.capa, c.fck, c.fck_saque, c.fck_levantamento, c.cobrimento, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
+    return (p.peca.forma, c.capa, c.fck, c.fck_saque, c.fck_levantamento, c.cobrimento, da_alca, a.baixo.n, a.baixo.phi, a.cima.n, a.cima.phi, a.estribo_mm,
             tuple((f.quantidade, f.espacamento_cm, round(f.largura, 3)) for f in a.faixas),
             tuple((m.onde, m.phi, m.espacamento_cm) for m in a.mesas),
             tuple((laco(x.tirante), laco(x.costura), laco(x.adicionais), verticais(x.suspensao), verticais(x.estribos))

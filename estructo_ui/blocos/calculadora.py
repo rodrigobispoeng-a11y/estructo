@@ -12,6 +12,8 @@ identificado como anterior (faixa de estado do visualizador).
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QComboBox, QDoubleSpinBox, QFormLayout, QHeaderView, QLabel, QScrollArea, QSplitter, QTableWidget,
@@ -21,6 +23,7 @@ from estructo.fundacoes.blocos import arranjos as ar
 from estructo.fundacoes.blocos import cargas as cg
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.blocos.criterios import parametros
+from estructo.unidades import ler_numero
 from estructo_ui.janelas import cenas_calculadoras as cenas
 from estructo_ui.janelas.croqui_calculadora import CroquiBloco
 from estructo_ui.janelas.esquema_3d import QuadroEsquema
@@ -58,6 +61,7 @@ class CalculadoraBloco(QWidget):
         crit = parametros()
         self.visualizador: VisualizadorBloco | None = None
         self._calculado = None
+        self._arranjo_calculado = None
 
         self.n = QComboBox()
         for n in ar.CATALOGO:
@@ -219,7 +223,7 @@ class CalculadoraBloco(QWidget):
             for j in range(len(COLUNAS)):
                 item = self.tabela.item(i, j)
                 try:
-                    vals.append(float((item.text() if item else "0").replace(",", ".") or 0))
+                    vals.append(ler_numero((item.text() if item else "") or "0"))
                 except ValueError as erro:
                     raise ValueError(f"{nome}, {COLUNAS[j]}: número inválido") from erro
             if not any(vals):
@@ -230,7 +234,6 @@ class CalculadoraBloco(QWidget):
         return saida
 
     def bloco(self):
-        from dataclasses import replace
         b = self._bloco_sem_solo()
         return replace(b, solo=parametros(elemento=b.id).gama_solo * self.altura_solo.value())
 
@@ -242,8 +245,12 @@ class CalculadoraBloco(QWidget):
                                adm_tracao=self.adm_t.value() or None)
 
     def calcular(self) -> None:
+        arranjo = self.arranjo.currentData()
         try:
             bloco = self.bloco()
+            if self.visualizador is not None and arranjo is self._arranjo_calculado:
+                # a treliça editada na tela continua valendo com o mesmo arranjo de estacas
+                bloco = replace(bloco, edicao_trelica=self.visualizador.bloco.edicao_trelica)
             casos = self.casos()
             if not casos:
                 raise ValueError("informe ao menos um caso de carga")
@@ -259,7 +266,8 @@ class CalculadoraBloco(QWidget):
             contexto = self.visualizador.contexto()
             self._layout_area.removeWidget(self.visualizador)
             self.visualizador.deleteLater()
-        self._calculado = (bloco, combs)            # P.12d6: a entrada do último Calcular, para o detalhe
+        self._calculado = combs                     # P.12d6: as combinações do último Calcular, para o detalhe
+        self._arranjo_calculado = arranjo
         # item 11 do 3º ranking de desempenho (13/12/2026): o 3D desenha uma vez só, depois de repor o contexto
         with desenho_adiado():
             self.visualizador = VisualizadorBloco(bloco, combs, parent=self.area)   # JA.14: já no lugar (sem pendurar a árvore cheia)
@@ -278,7 +286,7 @@ class CalculadoraBloco(QWidget):
         from estructo_ui.exportar_calculadora import ErroExportacao
         if self._calculado is None:
             raise ErroExportacao("Sem resultado: clique em Calcular (F5).")
-        bloco, combs = self._calculado
+        bloco, combs = self.visualizador.bloco, self._calculado      # o da tela: com a treliça editada nela
         crit = parametros(elemento=bloco.id)
         item = pb.BlocoProcessado(bloco.id, bloco.id, "", list(combs))
         item.resultado = ck.calcular_bloco(bloco, item.combinacoes, crit)

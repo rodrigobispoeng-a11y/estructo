@@ -313,6 +313,7 @@ class Modo3D:
     def _montar_3d(self, grupo) -> None:
         """As ferramentas, o quadro e o painel."""
         self.em_3d = False
+        self._lida: e3.Estrutura | None = None              # com todos os layers, enquanto o modelo não muda
         self.quadro_3d = Quadro3D()
         self.quadro_3d.pontosMarcados.connect(self._pontos_marcados_3d)
         self.quadro_3d.pecaClicada.connect(self._peca_clicada_3d)
@@ -435,7 +436,9 @@ class Modo3D:
         self.usar(ferramenta)
 
     def _mostrar_3d(self, enquadrar: bool) -> None:
-        e = e3.estrutura(self.edificio, mostra=self._mostra())
+        if self._lida is None:
+            self._lida = e3.estrutura(self.edificio, solidos=self._solidos.ler(self.edificio))
+        e = e3.so_o_que_aparece(self._lida, self._mostra())
         self.quadro_3d.mostrar_nos, self.quadro_3d.mostrar_cargas = (self.layers is None or self.layers.desenhado(c) or c == "nos" and self.layers.ligado(c) for c in ("nos", "cargas"))
         niveis = [(f"{n.nome} ({formatar_numero(n.cota + 0.0, 2)})", n.cota) for n in e.niveis]
         atual = self.quadro_3d.cota if any(abs(c - self.quadro_3d.cota) < 1e-6 for _n, c in niveis) else e.base

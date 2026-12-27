@@ -21,7 +21,7 @@ from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
 ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "mesas", "cone_outro", "livres", "cortes",
-             "contra", "assento", "cantos_vivos")
+             "contra", "assento", "vizinhas", "nos", "cantos_vivos")
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name not in ("barra", "redonda"))
 
 
@@ -80,6 +80,17 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     if p.mesas is not None:
         d["mesas"] = {**{f.name: getattr(p.mesas, f.name) for f in fields(Mesas)}, "furos_tampa": dos(p.mesas.furos_tampa)}
     d.update({nome: [asdict(x) for x in lista] for nome, lista in (("livres", p.livres), ("cortes", p.cortes)) if lista})
+    for campo in ("bloco_dx", "bloco_dy"):          # os que nasceram depois só vão ao arquivo com valor: o resultado das antigas continua valendo
+        if not d[campo]:
+            del d[campo]
+    if p.vizinhas:
+        d["vizinhas"] = [[{"nome": v.nome, "x": v.x, "y": v.y, "giro": v.giro, "placa": list(v.placa) if v.placa else None,
+                           "chumbadores": [list(q) for q in v.chumbadores]} for v in no] for no in p.vizinhas]
+    if p.nos:
+        d["nos"] = [{"nome": n.nome, "contorno": [list(q) for q in n.contorno], "t": n.t, "aco": n.aco.nome, "perna": n.perna, "barras": [
+            {"nome": b.nome, "eixo": list(b.eixo), "direcao": list(b.direcao), "inicio": list(b.inicio), "lados": list(b.lados), "forcas": dict(b.forcas),
+             **({"vista": {f.name: list(x) if isinstance(x := getattr(b.vista, f.name), tuple) else x for f in fields(b.vista)}} if b.vista else {})}
+            for b in n.barras]} for n in p.nos]
     if p.outra is not None:
         d["outra"] = guardar(replace(p.outra, mesa_de_baixo=False), limite, p.outra.vao or vao)          # a mesa dela sai da desta (`lt.na_outra_mesa`)
     return d
@@ -109,6 +120,12 @@ def ler(d: dict) -> lt.Parametros:
             campos = {f.name for f in fields(anc.Ancoragem)}
             aco = next(x for x in (*anc.ACOS[a["tipo"]], bp.A36) if x.nome == a["aco"])
             v["ancoragem"] = anc.Ancoragem(**{**{k: q for k, q in a.items() if k in campos}, "aco": aco, "tau": tuple(a["tau"])})
+        v["vizinhas"] = tuple(tuple(lt.Vizinha(q["nome"], q["x"], q["y"], q["giro"], q["placa"] and tuple(q["placa"]), tuple(map(tuple, q["chumbadores"])))
+                                    for q in no) for no in d.get("vizinhas", ()))
+        v["nos"] = tuple(lt.NoNaBase(n["nome"], tuple(map(tuple, n["contorno"])), n["t"], Aco(a.nome, a.fy, a.fu), n["perna"], tuple(
+            lt.BarraNaBase(b["nome"], *(tuple(b[k]) for k in ("eixo", "direcao", "inicio", "lados")), {k: float(x) for k, x in b["forcas"].items()},
+                           lt.PontaNaVista(**{k: tuple(x) if isinstance(x, list) else x for k, x in b["vista"].items()}) if b.get("vista") else None) for b in n["barras"]))
+            for n in d.get("nos", ()) for a in (buscar_aco(n["aco"]),))
         if outra := d.get("outra"):
             v["outra"] = replace(ler(outra), vao=outra.get("vao", VAO))
         if q := d.get("portico"):

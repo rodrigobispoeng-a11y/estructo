@@ -18,14 +18,21 @@ import numpy as np
 
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import poligonos as pg
+from estructo.geometria.guardados import Guardados
 from estructo.geometria.solidos import (COR_ACO, Prisma, _desnivel_auxiliar, deslocamento_do_centroide, eixo_no_centroide,
                                         faixas_da_polilinha, solidos_do_pilar)
+from estructo.modelo.perfis_metalicos import ao_mudar
 
 COSSENO_DO_CORTE = 0.3   # o de `modelo.ligacoes_modelo`
 PEDACOS_DO_ARCO = 16     # no mínimo, na peça curva do 3D (AS.4c)
 SOBRA = 0.02             # m: pedaço menor que isto entre dois apoios não é barra
 ESTICA = 1.50            # m que a barra ou o pilar cresce até o corte de uma ligação: o pilar do joelho sobe até a mesa de cima da viga (AS.4h)
 ALCANCE = 0.50           # m em volta do eixo: o que muda ali pode mudar a ponta da barra
+
+
+_BARRAS, _VIGAS, _NA_REPETICAO, _PEDACOS = Guardados(1 << 14), Guardados(1 << 13), Guardados(1 << 14), Guardados(1 << 13)          # MT.1
+for _guardados in (_BARRAS, _VIGAS, _NA_REPETICAO, _PEDACOS):
+    ao_mudar(_guardados.limpar)
 
 
 def das_vigas(edificio, somente=None, inteiras: bool = False) -> dict[str, list[Prisma]]:
@@ -50,7 +57,6 @@ def das_vigas_do_pavimento(edificio, pav, vigas, pilares=None, ligadas=None) -> 
     if pilares is None:
         pilares = _pilares(edificio, ligadas or {})
     por_id = {v.id: v for v in pav.vigas}
-    prontas: dict[tuple, list[Prisma]] = {}                  # as repetições iguais têm as mesmas barras, noutra cota
     saida: dict[str, list[Prisma]] = {}
     for inst in edificio.instancias_de(pav.id):
         for viga in vigas:
@@ -62,12 +68,12 @@ def das_vigas_do_pavimento(edificio, pav, vigas, pilares=None, ligadas=None) -> 
             apoios = _pilares_no_caminho(v, nivel, pilares)
             apoios += [_viga_de_apoio(edificio, pav.id, pt.ler(por_id[i], pav.id, inst.indice), inst.cota - nivel)
                        for i in v.apoios if i in por_id and i != v.id and not (v.id in por_id[i].apoios and v.id > i)]
-            chave = (v.id, repr(v.pontos), v.perfil, v.dfs, v.dfs_fim, v.excentricidade, v.alinhamento, repr(apoios))
-            if das_ligacoes:
-                chave += (repr(das_ligacoes),)
-            if chave not in prontas:
-                prontas[chave] = _barras(v, pav.id, apoios, das_ligacoes)
-            saida.setdefault(viga.id, []).extend(_na_repeticao(p, inst.indice, nivel) for p in prontas[chave])
+            # as repetições iguais têm as mesmas barras, noutra cota
+            chave = repr((v.id, getattr(v, "nome", ""), pav.id, v.pontos, v.perfil, v.b, v.h, v.dfs, v.dfs_fim, v.excentricidade, v.alinhamento, apoios,
+                          das_ligacoes))
+            barras = _VIGAS(chave, lambda v=v, apoios=apoios, das=das_ligacoes: _barras(v, pav.id, apoios, das))
+            saida.setdefault(viga.id, []).extend(_NA_REPETICAO(
+                (id(barras), inst.indice, repr(nivel)), lambda i=inst.indice, z=nivel, bs=barras: [_na_repeticao(p, i, z) for p in bs], (barras,)))
     return saida
 
 
@@ -386,16 +392,22 @@ def _reta(p) -> tuple[np.ndarray, tuple, tuple, tuple, float]:
 def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
     """MET.20c: a barra em qualquer posição, de ponta a ponta do eixo, sem o que as ligações cortam (MET.28). `ligadas`: o
     `dos_perfis` já lido."""
+    from estructo.geometria.pecas_de_aco import cotas_das_plantas, texto_da_barra
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo.ligacoes_modelo import dos_perfis
+    x = (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)
+    chave = texto_da_barra(edificio, barra, x), cotas_das_plantas(edificio)
+    return list(_BARRAS(chave, lambda: _da_barra(barra, bm.pavimento_da_barra(edificio, barra), x)))
+
+
+def _da_barra(barra, pav: str, da_ligacao) -> list[Prisma]:
     from estructo.geometria.solidos import SolidoMalha
     from estructo.geometria.solidos_pecas import _volume
     from estructo.modelo import barras_metalicas as bm
-    from estructo.modelo.ligacoes_modelo import dos_perfis
     from estructo.modelo.perfis_metalicos import catalogo, contornos, na_altura
     p = catalogo().get(barra.perfil)
     if p is None or barra.comprimento <= pg.TOL:
         return []
-    pav = bm.pavimento_da_barra(edificio, barra)
-    da_ligacao = (dos_perfis(edificio) if ligadas is None else ligadas).get(barra.id)
     if barra.flecha:
         return [_no_arco(barra, da_ligacao, pav, _reta(p))]
     saida = []
@@ -711,6 +723,8 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
     bocas = das_ligacoes[2] if das_ligacoes else []          # MET.34d
     secao, volta = ([(u + u0, w - v.h / 2 + topo) for u, w in q] for q in (contorno(perfil(v.perfil)), bl.adensada(contorno(perfil(v.perfil))) if bocas else ()))
     linhas = {_na_grade(secao)[k] for k in geratrizes(perfil(v.perfil))}
+    do_eixo = repr((pontos, v.dfs, v.dfs_fim, sorted(linhas)))
+    das_pontas = repr((v.b, v.h, v.alinhamento, v.excentricidade, v.perfil, das_ligacoes)) if das_ligacoes else ""
     secao = volta or secao
     centro = eixo_no_centroide(pontos, v.b, v.alinhamento, v.excentricidade)
     cortes, recortes = [], []                                # (s0, s1) sem barra; (s0, s1, fundo, topo, raio) com a mesa recortada
@@ -761,18 +775,22 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
                     c = _entre(c, baixo, cima) or c
             nos_cantos = [q for q in cantos if min(q)[0] < meio < max(q)[0]]
             secoes.append((a, b, *(_na_altura_do_canto(_na_grade(c), nos_cantos, s) for s in ((a, b) if nos_cantos else (a,)))))
-        vertices, triangulos, arestas = _malha(eixo, secoes, linhas)
-        if inclinacao and das_ligacoes and math.dist(pontos[0], pontos[-1]) > plano - 1e-4:
-            vertices = _recorte_no_esquadro(vertices, eixo, quebras[1:-1], u0, -v.h / 2)
-        nas_pontas = _bocas_das_pontas(vertices, eixo, (s0, s1), u0, topo - v.h / 2, bocas) if bocas else []
-        if inclinacao and das_ligacoes and math.dist(pontos[0], pontos[-1]) > plano - 1e-4:
-            vertices = _no_esquadro_da_ligacao(vertices, eixo, (s0, s1), u0, -v.h / 2, das_ligacoes[0])
-        elif das_ligacoes and not inclinacao:
-            vertices = _pontas_no_angulo(vertices, das_ligacoes[0], das_mesmas, linha, s0 / k, s1 / k)
-        volume = _volume((vertices, triangulos)) - oco * (s1 - s0)
-        if nas_pontas:
-            vertices, muda = _em_boca(perfil(v.perfil), vertices, nas_pontas)
-            volume += muda
+
+        def pedaco(ss=secoes, a=s0, b=s1):
+            vs, ts, ars = _malha(eixo, ss, linhas)
+            if inclinacao and das_ligacoes and math.dist(pontos[0], pontos[-1]) > plano - 1e-4:
+                vs = _recorte_no_esquadro(vs, eixo, [x for _a, x, *_c in ss[:-1]], u0, -v.h / 2)
+            nas_pontas = _bocas_das_pontas(vs, eixo, (a, b), u0, topo - v.h / 2, bocas) if bocas else []
+            if inclinacao and das_ligacoes and math.dist(pontos[0], pontos[-1]) > plano - 1e-4:
+                vs = _no_esquadro_da_ligacao(vs, eixo, (a, b), u0, -v.h / 2, das_ligacoes[0])
+            elif das_ligacoes and not inclinacao:
+                vs = _pontas_no_angulo(vs, das_ligacoes[0], das_mesmas, linha, a / k, b / k)
+            inteiro = _volume((vs, ts))
+            vs, muda = _em_boca(perfil(v.perfil), vs, nas_pontas) if nas_pontas else (vs, 0.0)
+            return (vs, ts, ars), inteiro, muda
+        # quando um pilar anda, só muda o pedaço da viga que chega nele
+        (vertices, triangulos, arestas), volume, muda = _PEDACOS(do_eixo + das_pontas + repr((secoes, s0, s1, k)), pedaco)
+        volume = volume - oco * (s1 - s0) + muda
         zs = [p[2] for p in vertices]
         us = [u for _a, _b, c, *_c in secoes for u, _v in c]
         saida.append(PecaNaVista(f"{v.id}:{pavimento_id}:0:{len(saida) + 1}", v.id, "Viga", pavimento_id, 0,

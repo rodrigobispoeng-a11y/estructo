@@ -90,7 +90,7 @@ class Parafuso:
 
     @property
     def mm(self) -> float:
-        return polegadas(self.comprimento)
+        return float(self.comprimento[:-3]) if self.comprimento.endswith(" mm") else polegadas(self.comprimento)       # o chumbador vem em mm
 
     @property
     def meio(self) -> np.ndarray:
@@ -334,7 +334,7 @@ def _base_dos_criterios(cena: Cena, c: fb.Conjunto, q: Peca, r: fb.Regras) -> No
         return
     s0, tb, u0, u1, v0, v1 = base.caixa
     d = fb.PARAFUSOS[r.chumbador][0]
-    lado = fb.lado_da_arruela(d)
+    lado = r.lado_da_arruela
     eixos = np.column_stack([q.R[:, 1], q.R[:, 2], q.R[:, 0]])          # (u, v, s)
     cena.arruelas += [vs.prisma([(x.u - lado / 2, x.v - lado / 2), (x.u + lado / 2, x.v - lado / 2), (x.u + lado / 2, x.v + lado / 2),
                                  (x.u - lado / 2, x.v + lado / 2)], tb, tb + 9.5, eixos, q.T, tipo=pd.CHAPA) for x in base.furos]

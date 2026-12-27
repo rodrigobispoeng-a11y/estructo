@@ -62,6 +62,7 @@ DICAS = {
     "metalica.lista_chapas": "Quantidade, medidas e massa das telhas e dos painéis do edifício, com exportação em CSV.",
     "metalica.escada": "Escada reta com longarinas, degraus, patamares e as ligações do pé e do topo. " + CTRL_Z,
     "metalica.escada_lu": "Escada de dois lances, em L ou em U, com o patamar apoiado em pilaretes e todas as ligações. " + CTRL_Z,
+    "metalica.escada_central": "Escada reta num tubo só, no meio, com os degraus em balanço para os dois lados e todas as ligações. " + CTRL_Z,
     "metalica.escada_marinheiro": "Escada vertical com gaiola, presa na parede, nas vigas e longarinas ou num pilar. " + CTRL_Z,
     "metalica.escada_helicoidal": "Escada em caracol com poste central, degraus em leque, chegada e guarda-corpo. " + CTRL_Z,
     "metalica.guarda_corpo": "Corrimão, montantes, travessas e rodapé em volta de um piso metálico, sobre vigas ou longarinas de escada. " + CTRL_Z,

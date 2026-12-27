@@ -95,9 +95,10 @@ def inercia_da_prancha(largura: float, t: float) -> float:
     return largura * t ** 3 / 12
 
 
-def prancha(m: Madeira, largura: float, t: float, vao: float, aba: float, proprio: float, fixa: float, q: float, p: float, gamas: dict) -> list[Conferencia]:
+def prancha(m: Madeira, largura: float, t: float, vao: float, aba: float, proprio: float, fixa: float, q: float, p: float, gamas: dict, balanco: bool = False) -> list[Conferencia]:
     """Um degrau de prancha maciça em mm, com o vão em mm, `proprio`, `fixa` e `q` em kN/m e a força concentrada `p`, em kN, no meio do vão. A força fica na borda da
-    frente: a prancha se torce, presa ao giro nas pontas pelas cantoneiras, e a flexão dela conta com metade da largura (D-4345)."""
+    frente: a prancha se torce, presa ao giro nas pontas pelas cantoneiras, e a flexão dela conta com metade da largura (D-4345). `balanco`: a força vem da ponta e chega
+    inteira ao apoio."""
     b = largura / 2 if p else largura
     vm = vao / 1000
     fixo = gamas["gama_peso_proprio"] * proprio + gamas["gama_permanente"] * fixa
@@ -112,7 +113,7 @@ def prancha(m: Madeira, largura: float, t: float, vao: float, aba: float, propri
                                                                                   Passo("γw", GAMA_WC))) for s, f in ((sigma, fmd), (so_ela, m.fmd("permanente")))), key=lambda c: c.aproveitamento)]
     # a força a 2t do apoio: mais perto, ela desce direto na cantoneira; o apoio leva dela a mesma parte da cortante e da torção; τ = T/(α·b·t²) (Timoshenko)
     v = fixo * vm / 2 + gamas["gama_variavel"] * (q * vm / 2 + p)
-    na_ponta_ = gamas["gama_variavel"] * p * (1 - 2 * t / vao)
+    na_ponta_ = gamas["gama_variavel"] * p * (1.0 if balanco else 1 - 2 * t / vao)
     cortante = 1500 * (v - gamas["gama_variavel"] * p + na_ponta_) / (largura * t)
     torcao = 1000 * na_ponta_ * largura / 2 / (alfa_da_torcao(largura / t) * largura * t ** 2)
     saida.append(Conferencia("Cisalhamento da prancha", "NBR 7190-1, 6.4", cortante + torcao, m.fvd, "MPa", passos=(*comuns, Passo("τ da força cortante", cortante, "MPa"), Passo("τ da torção", torcao, "MPa"),

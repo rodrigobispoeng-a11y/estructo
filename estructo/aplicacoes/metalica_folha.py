@@ -370,6 +370,8 @@ class _Obra:
     norte: float = 0.0            # rad, a partir de Y, horário (Projeto.norte)
     escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
 
+    interrupcoes: dict = field(default_factory=dict)         # {nome do desenho: (vão, quanto da peça aparece)} (`metalica_propriedades`)
+
     def escala(self, nome: str, padrao: int) -> int:
         return self.escalas.get(nome) or padrao
 

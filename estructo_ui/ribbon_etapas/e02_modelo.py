@@ -46,7 +46,7 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.abertura", "Porta ou janela", "macro_abertura",                    # MET.20h
                                palavras=("portão", "abertura", "vão", "verga", "peitoril", "ombreira", "esquadria", "fechamento", "macro")),
                             _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
-                               palavras=("telha", "termoacústica", "trapezoidal", "fechamento", "macro")),
+                               palavras=("telha", "calha", "condutor", "termoacústica", "trapezoidal", "fechamento", "macro")),
                             _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",
                                palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
                             _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",

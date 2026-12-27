@@ -28,7 +28,7 @@ _SEM_CALCULO = ("sem o dimensionamento", "sem a armadura dimensionada", "armaç�
 # sai «atende» com menos carga que a real, então são erro, não mensagem de andamento
 _FORA = "lajes fora do pórtico"
 _CARGA_A_MENOS = (_FORA, "sem a transferência das grelhas", "sem o hiperestático de protensão",
-                  "sem o pórtico enrijecido", "sem a envoltória do VTN")
+                  "sem o pórtico enrijecido", "sem a envoltória do VTN", "sem a etapa de montagem")
 
 
 @dataclass(frozen=True)

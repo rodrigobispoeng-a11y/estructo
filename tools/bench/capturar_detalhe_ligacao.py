@@ -3,7 +3,8 @@
 Uso: python tools/bench/capturar_detalhe_ligacao.py <pasta de saída> [tipo ...] (precisa do pdftoppm). Tipos: os de `ligacao_tipos.TIPOS` e «base_gancho»,
 «base_parabolt», «base_quimico», «trelica_l» e «trelica_u» (banzo de cantoneiras e de U), «<tipo>_alma» e «<tipo>_viga», «trelica_1l», «trelica_1u» e «trelica_2u» (MET.14f);
 os de `PORTICOS` (MET.14h); «variavel_» com os de `VARIAVEIS`, em I de altura variável (AS.4e e AS.4j);
-com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g).
+com «_dois» no fim, a mesma viga dos dois lados do apoio, e com «_duas», uma menor do outro lado (MET.14g);
+com «_soldadas» depois de tudo, as cantoneiras soldadas em vez de parafusadas (MET.28e).
 """
 from __future__ import annotations
 
@@ -67,6 +68,11 @@ def variavel(qual: str) -> lt.Parametros:
 
 
 def parametros(tipo: str) -> lt.Parametros:
+    if tipo.endswith("_soldadas"):                          # MET.28e: cantoneiras soldadas nas duas abas
+        p = parametros(tipo[:-9])
+        for q in filter(None, (p, p.outra)):
+            q.solda_na_viga = q.solda_no_apoio = True
+        return p
     if tipo.startswith("variavel_"):
         return variavel(tipo.removeprefix("variavel_"))
     if tipo.endswith(("_dois", "_duas")):                   # MET.14g: a mesma viga dos dois lados, ou uma menor do outro

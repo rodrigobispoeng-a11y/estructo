@@ -16,6 +16,7 @@ from estructo.aplicacoes import metalica_vistas as mv
 from estructo.geometria import vista_de_solidos as vs
 from estructo.geometria.pecas_de_aco import TIPO_CHAPA, TIPO_PARAFUSOS, da_chapa
 from estructo.geometria.solidos import COR_ACO, SolidoMalha
+from estructo.geometria.solidos_metalicos import das_vigas
 from estructo.geometria.triangulacao import triangular_tela
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo.layers_modelo import POR_CHAVE
@@ -24,7 +25,9 @@ COR_DO_GROUT = (0.74, 0.74, 0.72)
 FOLGA = 0.05                              # m: a peça responde pelo sólido do modelo que tem o meio dentro dela, com esta folga
 MESMO_CHUMBADOR = 20.0                    # mm
 MESMA_PECA, JUNTO_DA_CABECA = 1.0, 300.0  # mm: do meio de uma chapa ou do eixo de um parafuso ao do lançado, e dali à cabeça dele
+PONTA_CORTADA = 0.5                       # m: o mais que as ligações típicas tiram da ponta de um perfil
 TIPICA = "tipica:"                        # o começo do id do que não está no modelo
+DE_PERFIL = ("Pilar", "Viga", "Barra metálica")          # o tipo dos sólidos do modelo
 LINHAS_DO_TUBO, LADOS_DA_HASTE = 4, 8
 
 
@@ -227,6 +230,7 @@ class _DoModelo:
 def montar(obra, prismas) -> Detalhe3D:
     """`obra`: a `metalica_desenho.Obra`; `prismas`: {elemento: [sólidos dele no 3D]}, de onde vêm o pavimento e a ocorrência."""
     cena, f, prismas = obra.cena, obra.o.f, {i: ps for i, ps in prismas.items() if ps}          # sem os de perfil que saiu do catálogo
+    prismas.update((i, ps) for i, ps in das_vigas(obra.o.edificio, prismas.keys()).items() if ps)
     do_modelo = f.do_modelo
     formas = {id(p) for p in do_modelo.pecas} if do_modelo is not None else set()
     lancado = _DoModelo(obra.o.edificio)
@@ -261,15 +265,17 @@ def montar(obra, prismas) -> Detalhe3D:
     # ficam com o perfil do modelo: o pilar de vários pavimentos, para cada lance aparecer com o pavimento dele, e o elemento com algum trecho
     # num conjunto do modelo, que já está cortado
     inteiros = {i for i, ps in prismas.items() if ps[0].tipo == "Pilar" and len({p.pavimento_id for p in ps}) > 1}
-    inteiros |= {i for q in pecas if id(q) in mistas for i in (q.elemento_id, *q.elementos)}
     for q in pecas:
         ts = triangulos(q)
         # na tesoura, cada barra tem o corpo dela, e as chapas de nó típicas são do banzo
         donos = q.donos if q.elementos else [q.elemento_id if q.elemento_id in prismas else lancado.apoio.get(q.elemento_id)] * len(q.corpos)
         furos = aneis(q)
         for k, (c, t, dono) in enumerate(zip(q.corpos, ts, donos)):
-            if dono not in prismas or (k or c.tipo == pd.CHAPA) and lancado.chapa(c) or \
-                    c.tipo == pd.PERFIL and k and id(q) in mistas and not lancado.tipica(c):
+            if (k or c.tipo == pd.CHAPA) and lancado.chapa(c):
+                continue
+            if c.tipo == pd.PERFIL and k and id(q) in mistas and not lancado.tipica(c):
+                dono = _dono_do_perfil(prismas, c)                                   # a viga soldada de fábrica na peça principal do conjunto
+            if dono not in prismas:
                 continue
             lugar = _lugar(prismas[dono], (c.caixa[0] + c.caixa[1]) / 2000.0)
             onde.setdefault(id(q), (dono, *lugar))
@@ -345,13 +351,21 @@ def montar(obra, prismas) -> Detalhe3D:
     solidos = [s for s in solidos if not s.id.endswith(":perfil") or s.elemento_id in trocados]
     # o nome do nó acompanha as vigas que chegam nele; o da base, os pilares dela
     rotulos = tuple(Rotulo(x.detalhe, tuple(np.round(x.ponto / 1000.0, 4).tolist()), ids) for x in obra.lugares
-                    if (ids := tuple(i for i in x.elementos[0 if x.no is None else 1:] if i in prismas)))
+                    if (ids := tuple(dict.fromkeys(i for i in x.elementos[0 if x.no is None else 1:] if i in prismas))))
     return Detalhe3D(tuple(solidos), trocados, rotulos)
 
 
 def _passa(p, caixa) -> bool:
     meio = (np.array(p.caixa[:3]) + p.caixa[3:]) / 2
     return bool((caixa[0] / 1000.0 - FOLGA <= meio).all() and (meio <= caixa[1] / 1000.0 + FOLGA).all())
+
+
+def _dono_do_perfil(prismas, c) -> str | None:
+    """O elemento de que é um perfil do conjunto que não é a peça principal: o do sólido do modelo com a caixa mais parecida."""
+    caixa = np.concatenate(c.caixa) / 1000.0
+    perto = [(float(np.abs(np.array(p.caixa) - caixa).max()), i) for i, ps in prismas.items() for p in ps if p.tipo in DE_PERFIL and _passa(p, c.caixa)]
+    longe, dono = min(perto, default=(1.0, None))
+    return dono if longe < PONTA_CORTADA else None
 
 
 def _lugar(ps, centro) -> tuple[str, int]:

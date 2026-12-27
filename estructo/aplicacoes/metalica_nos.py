@@ -167,7 +167,9 @@ def _forma(n: mc.No) -> _Forma:
     chegam = [n.apoio, *n.vigas] if n.tipo == mc.EMENDA else n.vigas
     dirs = [direcao(v, meio) for v in chegam]
     for v, d in zip(chegam, dirs):
-        pontos["chega", *_da_peca(v)].append(meio + BRACO * d)
+        # a terça que passa pelo suporte sem emenda vai para os dois lados
+        lados = (1, -1) if n.tipo == mc.DE_TERCA and mc.da_ponta(v, meio) > mc.PERTO_DA_PONTA else (1,)
+        pontos["chega", *_da_peca(v)] += [meio + BRACO * k * d for k in lados]
     ao_longo = n.eixo_do_apoio if n.tipo in mc.DAS_BARRAS else _eixo_junto(n.apoio, meio)[0]
     if n.tipo in (mc.NA_VIGA, *mc.DAS_BARRAS):
         pontos["apoio",] += [meio + BRACO * k * ao_longo for k in (1, -1)]
@@ -193,7 +195,7 @@ def _forma(n: mc.No) -> _Forma:
             pontos[k], perto[k] = q[d < alcance], d[d < alcance] < EM_VOLTA
     pontos = {k: v - np.append(meio, 0.0) for k, v in pontos.items()}
     quantos = tuple(sorted((k, len(v)) for k, v in pontos.items() if k[0] in ("parafuso", "chega")))
-    apoio = "" if n.tipo == mc.EMENDA else (perfil_do_apoio(n), _aco(n.perfil_do_apoio)) if n.tipo == mc.DE_BARRA or n.em_tubo else "" if n.tipo == mc.CRUZAMENTO else _da_peca(n.apoio)
+    apoio = "" if n.tipo == mc.EMENDA else (perfil_do_apoio(n), _aco(n.perfil_do_apoio)) if n.tipo in (mc.DE_BARRA, mc.DE_TERCA) or n.em_tubo else "" if n.tipo == mc.CRUZAMENTO else _da_peca(n.apoio)
     return _Forma(n, (n.tipo, apoio, quantos), _quadros(n, dirs, ao_longo), pontos, perto)
 
 
@@ -226,6 +228,14 @@ def _forma_do(v: mc.Peca) -> str:
 def _quadros(n: mc.No, chegam, ao_longo) -> list:
     """Os eixos (x, y), em planta, que o nó pode ter. O tubo redondo não tem um lado próprio: valem os das peças que chegam."""
     z = np.array([0.0, 0.0, 1.0])
+    if n.tipo == mc.DE_TERCA:                                # nos eixos do suporte: a inclinação da água e o lado da parede não mudam o nó
+        fora = np.mean([b.meio for b in n.parafusos], 0) - n.ponto
+        fora = np.cross(ao_longo, np.cross(fora, ao_longo))
+        x, z = ao_longo, fora / np.linalg.norm(fora)
+        t = chegam[0] - (chegam[0] @ z) * z - (chegam[0] @ x) * x                    # a folga entre o eixo da terça e o dos parafusos não o gira
+        z = np.cross(x, t / np.linalg.norm(t))
+        z *= math.copysign(1.0, float(z @ fora))
+        return [(x, np.cross(z, x))]
     if n.tipo == mc.DE_BARRA and n.apoio.elemento == mc.fb.TRELICA:              # no plano da chapa: a inclinação da água não muda o nó
         z = n.parafusos[0].d * math.copysign(1.0, n.parafusos[0].d[2])
         x = ao_longo - float(ao_longo @ z) * z
@@ -279,7 +289,7 @@ def comparar(a: _Forma, b: _Forma) -> int:
     return 0
 
 
-ORDEM = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3, mc.DE_BARRA: 4, mc.CRUZAMENTO: 5}
+ORDEM = {mc.NO_PILAR: 0, mc.NO_POSTE: 1, mc.NA_VIGA: 2, mc.EMENDA: 3, mc.DE_BARRA: 4, mc.CRUZAMENTO: 5, mc.DE_TERCA: 6}
 
 
 def _lugar(n: mc.No) -> tuple:
@@ -338,6 +348,6 @@ def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
         n = t.nos[0]
         bs = Counter((b.nome, b.comprimento) for b in n.todos if not isinstance(b, mc.SoldaDaBarra))
         presos = " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))
-        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO and not n.em_tubo else perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
+        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), f"Suporte de {n.funcao.lower()}" if n.tipo == mc.DE_TERCA else LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO and not n.em_tubo else perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
                       presos or ("Solda de obra" if any(b.de_obra for b in n.parafusos) else "Solda de fábrica")])
     return saida

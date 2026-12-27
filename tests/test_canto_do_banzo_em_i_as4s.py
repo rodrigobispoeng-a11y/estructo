@@ -280,3 +280,10 @@ def test_o_clique_na_peca_abre_o_campo_dela(tela, qtbot):
     for nome, item in (("Banzo alma", c.VIGA), ("Pilar alma", c.PILAR), (lt.CHAPA_DE_NO, c.CHAPA)):
         w.escolher("Chapas", nome)
         assert w.item == item, nome
+
+
+@pytest.mark.parametrize("n, d, abaixo", [(N, D, {"D1": 40.0}), (-30.0, 50.0, {"Viga": math.hypot(30.0, 5.0)}), (N, 45.0, {})])
+def test_a_forca_minima_se_confere_barra_a_barra(n, d, abaixo):
+    """45 kN (NBR 8800, 6.1.5.2) no banzo e na diagonal, cada um com a força dele."""
+    p = canto(casos={"A": (n, 0.0, V, 0.0, 0.0, 0.0, d)})
+    assert dict(lm.abaixo_do_minimo(lt.montar(p))) == {barra: pytest.approx(f) for barra, f in abaixo.items()}

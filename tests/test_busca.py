@@ -41,7 +41,7 @@ def test_criterio_por_nome_ou_item_da_norma(registro):
 
 def test_varias_palavras_sem_acento(registro):
     r = buscar("reducao vigas", registro, None)
-    assert [x.alvo for x in r] == [("inercia_vigas",)]
+    assert [x.alvo for x in r] == [("inercia_vigas",), ("pre_moldados_inercia_vigas",)]                   # a segunda é da PRE.7
     assert buscar("   ", registro, _projeto()) == []
 
 

@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from functools import cached_property
+from itertools import pairwise
 
 import numpy as np
 
@@ -36,7 +37,7 @@ _LINHAS, _CORPOS, _AFASTADO = Guardados(1 << 14), Guardados(1 << 15), Guardados(
 
 @dataclass(frozen=True)
 class Peca:
-    """Um trecho reto: lance de pilar, trecho de viga ou barra."""
+    """Um trecho: lance de pilar, trecho de viga ou barra, reta ou curva."""
     id: str
     tipo: str                    # "Pilar", "Viga", "Barra", "Chapa" ou "Parafusos"
     nome: str
@@ -44,6 +45,24 @@ class Peca:
     a: Ponto3
     b: Ponto3
     pavimento_id: str = ""
+    arco: tuple[Ponto3, ...] = ()        # AS.4c: os vértices da linha da barra curva, de `a` a `b`
+    curva: object = None                 # o `modelo.arcos.Arco` dela
+
+    @property
+    def linha(self) -> tuple[Ponto3, ...]:
+        return self.arco or (self.a, self.b)
+
+    @cached_property
+    def comprimento(self) -> float:
+        return math.dist(self.a, self.b) if self.curva is None else self.curva.comprimento
+
+    def em(self, t: float) -> Ponto3:
+        """O ponto na fração `t` da linha."""
+        return _entre(self.a, self.b, t) if self.curva is None else self.curva.em(t * self.comprimento)
+
+    def nela(self, p: Ponto3) -> Ponto3:
+        """O ponto da linha no lugar de `p`, que está num dos trechos retos do desenho."""
+        return p if self.curva is None else self.curva.em(self.curva.abscissa(p))
 
 
 @dataclass(frozen=True)
@@ -54,6 +73,11 @@ class NaVista:
     b: Ponto2                    # na que cruza, igual a `a`: o ponto em que ela fura o plano
     contorno: tuple[Ponto2, ...] = ()
     arestas: tuple[tuple[Ponto2, Ponto2], ...] = ()
+    arco: tuple[Ponto2, ...] = ()        # AS.4c: a linha da barra curva, no plano ou projetada
+
+    @property
+    def linha(self) -> tuple[Ponto2, ...]:
+        return self.arco or (self.a, self.b)
 
 
 @dataclass(frozen=True)
@@ -68,7 +92,8 @@ class Referencia:
 
 @dataclass(frozen=True)
 class Captura:
-    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção", "Canto", "Face" ou "Sobre"
+    tipo: str                    # "Extremo", "Meio", "Divisão", "Cruzamento", "Fura o plano", "Interseção", "Perpendicular", "Direção da peça",
+                                 # "Canto", "Face" ou "Sobre"
     ponto: Ponto2
     espaco: Ponto3
     nome: str = ""
@@ -90,7 +115,7 @@ class Conteudo:
     @property
     def caixa(self) -> tuple[float, float, float, float]:
         ps = [q for p in self.pecas if p.situacao != "fora" for q in (*p.contorno, p.a, p.b)] \
-            or [q for p in self.pecas for q in (p.a, p.b)] or [(0.0, 0.0), (10.0, 6.0)]
+            or [q for p in self.pecas for q in p.linha] or [(0.0, 0.0), (10.0, 6.0)]
         xs, ys = zip(*ps)
         return min(xs), min(ys), max(xs), max(ys)
 
@@ -123,7 +148,7 @@ def pecas(edificio) -> list[Peca]:
                     zs.append(nivel - v.dfs - (fim - v.dfs) * s / total)
                 saida += [Peca(v.id, "Viga", v.nome, v.perfil, (*p, z), (*q, w), pav.id)
                           for p, q, z, w in zip(pts, pts[1:], zs, zs[1:]) if math.dist(p, q) > pg.TOL]
-    saida += [Peca(b.id, "Barra", b.nome, b.perfil, b.inicio, b.fim) for b in edificio.barras_metalicas]
+    saida += [Peca(b.id, "Barra", b.nome, bm.rotulo_do_perfil(b), b.inicio, b.fim, arco=bm.linha(b) if b.flecha else (), curva=bm.arco(b)) for b in edificio.barras_metalicas]
     return saida
 
 
@@ -154,6 +179,10 @@ def _conteudo(edificio, vista: VistaTrabalho, divisoes: int, profundidade: float
     pontas = np.array([(p.a, p.b) for p in todas], float).reshape(-1, 3)
     pontas = np.column_stack([_na_direcao(pontas, vista, e) for e in (vista.u, vista.v, vista.normal)]).tolist()
     for p, (xa, ya, da), (xb, yb, db) in zip(todas, pontas[::2], pontas[1::2]):
+        if p.arco:
+            vistas.append((p, "curva", _da_curva(edificio, p, vista, solidos, profundidade, plano), None))
+            corpos.append([])
+            continue
         if abs(da) <= profundidade and abs(db) <= profundidade:
             situacao, a, b = "no plano", (xa, ya), (xb, yb)
             if math.dist(a, b) <= TOL_NO_PLANO:                  # curta e perpendicular ao plano
@@ -173,6 +202,9 @@ def _conteudo(edificio, vista: VistaTrabalho, divisoes: int, profundidade: float
         vistas.append((p, "no plano" if dentro else "fora", None, None))
         corpos.append(solidos[p.id] if dentro else [])
     for (p, situacao, a, b), (contorno, arestas) in zip(vistas, _corpos(corpos, vista, plano)):
+        if situacao == "curva":
+            c.pecas += a
+            continue
         if a is None and situacao == "fora":
             a, b = vista.no_plano(p.a)[:2], vista.no_plano(p.b)[:2]
         elif a is None:
@@ -182,6 +214,16 @@ def _conteudo(edificio, vista: VistaTrabalho, divisoes: int, profundidade: float
         c.pecas.append(NaVista(p, situacao, a, b, contorno, arestas))
     c.capturas = _capturas(c, divisoes)
     return c
+
+
+def _da_curva(edificio, p: Peca, vista: VistaTrabalho, solidos: dict, profundidade: float, plano: str) -> list[NaVista]:
+    """AS.4c: a barra curva inteira na vista ou um ponto em cada lugar em que ela fura o plano."""
+    qs = [vista.no_plano(q) for q in p.linha]
+    ds, linha = [q[2] for q in qs], tuple(q[:2] for q in qs)
+    if max(map(abs, ds)) <= profundidade:
+        return [NaVista(p, "no plano", linha[0], linha[-1], *_corpo_da_curva(solidos_da_peca(edificio, p, solidos), vista, plano), arco=linha)]
+    fura = [_entre(a, b, d / (d - e)) for a, b, d, e in zip(linha, linha[1:], ds, ds[1:]) if d * e < 0.0 or e == 0.0]
+    return [NaVista(p, "cruza", x, x) for x in fura] or [NaVista(p, "fora", linha[0], linha[-1], arco=linha)]
 
 
 def referencias(edificio, vista: VistaTrabalho) -> list[Referencia]:
@@ -277,6 +319,30 @@ def _projetar(grupos, vista: VistaTrabalho) -> list[tuple[tuple, tuple]]:
             for casco, i, j in zip(cascos.tolist(), corte, corte[1:])]
 
 
+def _corpo_da_curva(solidos, vista: VistaTrabalho, plano: str) -> tuple[tuple, tuple]:
+    """O contorno da barra curva é a sombra dela, e não o casco: o vão embaixo do arco fica de fora."""
+    if not solidos:
+        return (), ()
+
+    def contorno() -> tuple:
+        sombra = _sombra(vista, solidos)
+        return tuple(sombra.exterior.coords)[:-1] if sombra.geom_type == "Polygon" else ()
+    return _CORPOS(("sombra", plano, *map(id, solidos)), contorno, tuple(solidos)), _corpos([solidos], vista, plano)[0][1]
+
+
+def _sombra(vista: VistaTrabalho, solidos):
+    """A da peça curva no plano da vista, pela união das faces da malha."""
+    import numpy as np
+    import shapely
+    faces = []
+    for s in solidos:
+        q = np.array([vista.no_plano(v)[:2] for v in s.vertices])[np.array(s.triangulos)]
+        u, w = q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]
+        faces.append(q[np.abs(u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]) > 1e-9])
+    aneis = np.concatenate(faces)
+    return shapely.union_all(shapely.polygons(aneis), grid_size=1e-6)
+
+
 def solidos_da_peca(edificio, peca: Peca, guardados: dict) -> list:
     """Do pilar, só os do lance; da viga, os do trecho. `guardados` evita refazer os do mesmo elemento."""
     if peca.id not in guardados:
@@ -336,6 +402,10 @@ def _distancia_ao_segmento(p, a, b) -> tuple[float, float]:
     return math.dist(p, [x + t * (y - x) for x, y in zip(a, b)]), t
 
 
+def _distancia_a_linha(p, linha) -> float:
+    return min(_distancia_ao_segmento(p, a, b)[0] for a, b in pairwise(linha))
+
+
 # --- capturas -------------------------------------------------------------------------------------------------------
 def _capturas(c: Conteudo, divisoes: int) -> list[Captura]:
     saida, vistos = [], set()
@@ -361,28 +431,39 @@ def _capturas(c: Conteudo, divisoes: int) -> list[Captura]:
             if abs(det) > 1e-6:
                 por("Cruzamento", ((r.c * s.b - s.c * r.b) / det, (r.a * s.c - s.a * r.c) / det), None, f"{r.nome} × {s.nome}")
     pontas = np.array([(*p.a, *p.b) for p in no_plano], float).reshape(-1, 4)
+    curvas = np.array([bool(p.arco) for p in no_plano], bool)
     for i, p in enumerate(no_plano):
-        for q in (no_plano[k] for k in _que_cruzam(pontas, i)):
-            if (x := _cruzam(p.a, p.b, q.a, q.b)) is not None:
-                por("Interseção", x, None, f"{p.peca.nome} × {q.peca.nome}")
+        for q in (no_plano[k] for k in _que_cruzam(pontas, i, curvas)):
+            for a, b in pairwise(p.linha):
+                for d, e in pairwise(q.linha):
+                    if (x := _cruzam(a, b, d, e)) is not None:
+                        por("Interseção", x, None, f"{p.peca.nome} × {q.peca.nome}")
         for r in retas:
-            fa, fb = (r.a * x + r.b * y - r.c for x, y in (p.a, p.b))
-            if fa * fb < 0.0:
-                t = fa / (fa - fb)
-                por("Interseção", _entre(p.a, p.b, t), _entre(p.peca.a, p.peca.b, t), f"{p.peca.nome} × {r.nome}")
+            for a, b, ea, eb in _trechos(p):
+                fa, fb = (r.a * x + r.b * y - r.c for x, y in (a, b))
+                if fa * fb < 0.0:
+                    t = fa / (fa - fb)
+                    por("Interseção", _entre(a, b, t), _entre(ea, eb, t), f"{p.peca.nome} × {r.nome}")
     for p in no_plano:
         for k in range(1, max(1, divisoes)):
-            t = k / divisoes
-            por("Meio" if 2 * k == divisoes else "Divisão", _entre(p.a, p.b, t), _entre(p.peca.a, p.peca.b, t), p.peca.nome)
+            espaco = p.peca.em(k / divisoes)
+            por("Meio" if 2 * k == divisoes else "Divisão", c.vista.no_plano(espaco)[:2], espaco, p.peca.nome)
     return saida
+
+
+def _trechos(p: NaVista):
+    """(a, b, a no espaço, b no espaço) de cada trecho reto da linha da peça."""
+    return [(*q, *e) for q, e in zip(pairwise(p.linha), pairwise(p.peca.linha))]
 
 
 def _entre(a, b, t: float) -> tuple:
     return tuple(x + t * (y - x) for x, y in zip(a, b))
 
 
-def _que_cruzam(pontas: np.ndarray, i: int) -> list[int]:
-    """MT.1: as linhas (n × 4) depois de `i` que podem cruzá-la; a conta exata é de `_cruzam`."""
+def _que_cruzam(pontas: np.ndarray, i: int, curvas: np.ndarray) -> list[int]:
+    """MT.1: as linhas (n × 4) depois de `i` que podem cruzá-la; a conta exata é de `_cruzam`. A curva não é a reta entre as pontas dela, e vai sempre."""
+    if curvas[i]:
+        return list(range(i + 1, len(pontas)))
     ax, ay, bx, by = pontas[i]
     outras = pontas[i + 1:]
     ux, uy, vx, vy = bx - ax, by - ay, outras[:, 2] - outras[:, 0], outras[:, 3] - outras[:, 1]
@@ -390,7 +471,7 @@ def _que_cruzam(pontas: np.ndarray, i: int) -> list[int]:
     folga = 1e-6 * np.abs(det) + 1e-15
     t, s = (wx * vy - wy * vx) * np.sign(det), (wx * uy - wy * ux) * np.sign(det)
     fim = np.abs(det) + folga
-    return (np.flatnonzero((det != 0.0) & (t >= -folga) & (t <= fim) & (s >= -folga) & (s <= fim)) + i + 1).tolist()
+    return (np.flatnonzero(curvas[i + 1:] | (det != 0.0) & (t >= -folga) & (t <= fim) & (s >= -folga) & (s <= fim)) + i + 1).tolist()
 
 
 def _cruzam(a, b, c, d):
@@ -403,12 +484,40 @@ def _cruzam(a, b, c, d):
     return _entre(a, b, t) if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= s <= 1 + 1e-9 else None
 
 
-def capturar(c: Conteudo, ponto: Ponto2, raio: float, no_corpo: bool = False) -> Captura | None:
-    """O ponto notável mais perto do cursor; sem nenhum no raio, o ponto mais perto de uma barra ou referência. `no_corpo` (chapa e parafusos):
-    também os cantos e as faces das peças."""
+def pe_da_perpendicular(p, a, b):
+    """O ponto do trecho `a`–`b` em que a reta que sai de `p` chega a 90°; None fora do trecho, nas pontas dele ou com `p` já em cima dele."""
+    d2 = sum((y - x) ** 2 for x, y in zip(a, b))
+    t = sum((q - x) * (y - x) for q, x, y in zip(p, a, b)) / d2 if d2 > 0 else 0.0
+    pe = _entre(a, b, t)
+    return pe if 1e-6 < t < 1 - 1e-6 and math.dist(p, pe) > 1e-3 else None
+
+
+def na_direcao(ponto, fixo, origem):
+    """O ponto mais perto de `ponto` na reta da peça, de `fixo` para `origem`, com o comprimento em centímetros inteiros; None para trás de `fixo`."""
+    comprimento = math.dist(fixo, origem)
+    if comprimento < 1e-9:
+        return None
+    u = [(y - x) / comprimento for x, y in zip(fixo, origem)]
+    t = round(sum((q - x) * v for q, x, v in zip(ponto, fixo, u)), 2)
+    return tuple(round(x + t * v, 6) + 0.0 for x, v in zip(fixo, u)) if t > 0 else None
+
+
+def capturar(c: Conteudo, ponto: Ponto2, raio: float, fixo: Ponto2 | None = None, origem: Ponto2 | None = None,
+             no_corpo: bool = False) -> Captura | None:
+    """O ponto notável mais perto do cursor; sem nenhum no raio, o ponto mais perto de uma barra ou referência. `fixo`: de onde o traço sai, que dá o
+    pé da perpendicular nas barras. `origem`: a ponta que se move, que com `fixo` dá a direção da peça (IU.TM3).
+    `no_corpo` (chapa e parafusos): também os cantos e as faces das peças."""
     perto = min((*c.capturas, *c.cantos) if no_corpo else c.capturas, key=lambda k: math.dist(k.ponto, ponto), default=None)
     if perto is not None and math.dist(perto.ponto, ponto) <= raio:
         return perto
+    if fixo is not None:
+        pes = [(math.dist(q, ponto), k, q) for k, p in enumerate(c.pecas)
+               if p.situacao == "no plano" and p.peca.tipo not in DETALHES and (q := pe_da_perpendicular(fixo, p.a, p.b))]
+        if pes and min(pes)[0] <= raio:
+            _d, k, q = min(pes)
+            return Captura("Perpendicular", q, c.vista.no_espaco(*q), c.pecas[k].peca.nome)
+        if origem is not None and (q := na_direcao(ponto, fixo, origem)) is not None and math.dist(q, ponto) <= raio * 0.6:
+            return Captura("Direção da peça", q, c.vista.no_espaco(*q))
     if no_corpo:
         faces = [(_distancia_ao_segmento(ponto, a, b), a, b, p.peca.nome) for p in c.pecas if p.situacao != "fora" for a, b in p.arestas]
         if faces and (melhor := min(faces, key=lambda f: f[0][0]))[0][0] <= raio * 0.6:
@@ -416,10 +525,11 @@ def capturar(c: Conteudo, ponto: Ponto2, raio: float, no_corpo: bool = False) ->
             return Captura("Face", q, c.vista.no_espaco(*q), melhor[3])
     melhor = None
     for p in c.pecas:
-        if p.situacao == "no plano" and p.peca.tipo not in DETALHES:
-            d, t = _distancia_ao_segmento(ponto, p.a, p.b)
+        for a, b, ea, eb in _trechos(p) if p.situacao == "no plano" and p.peca.tipo not in DETALHES else ():
+            d, t = _distancia_ao_segmento(ponto, a, b)
             if d <= raio * 0.6 and (melhor is None or d < melhor[0]):
-                melhor = (d, _entre(p.a, p.b, t), _entre(p.peca.a, p.peca.b, t), p.peca.nome)
+                espaco = p.peca.nela(_entre(ea, eb, t))
+                melhor = (d, c.vista.no_plano(espaco)[:2] if p.arco else _entre(a, b, t), espaco, p.peca.nome)
     for r in c.referencias if melhor is None else ():
         d = r.a * ponto[0] + r.b * ponto[1] - r.c
         if abs(d) <= raio * 0.6 and (melhor is None or abs(d) < melhor[0]):
@@ -435,8 +545,8 @@ def capturar(c: Conteudo, ponto: Ponto2, raio: float, no_corpo: bool = False) ->
 def peca_no_ponto(c: Conteudo, ponto: Ponto2, raio: float) -> Peca | None:
     # a chapa e o parafuso ficam por cima do perfil: ganham dele no clique
     dentro = [(0.0 if p.contorno and pg.ponto_no_poligono(ponto, p.contorno) != pg.FORA
-               else _distancia_ao_segmento(ponto, p.a, p.b)[0], -DETALHES.index(p.peca.tipo) - 1.0 if p.peca.tipo in DETALHES
-               else _distancia_ao_segmento(ponto, p.a, p.b)[0], k)
+               else _distancia_a_linha(ponto, p.linha), -DETALHES.index(p.peca.tipo) - 1.0 if p.peca.tipo in DETALHES
+               else _distancia_a_linha(ponto, p.linha), k)
               for k, p in enumerate(c.pecas) if p.situacao != "fora"]
     melhor = min(dentro, default=None)
     return c.pecas[melhor[2]].peca if melhor is not None and melhor[0] <= raio else None
@@ -486,7 +596,7 @@ def _numero(t: str) -> float:
 # --- lançamento -----------------------------------------------------------------------------------------------------
 def tipo_do_traco(edificio, a, b, modo: str = AUTOMATICO, perfil: str = "") -> str:
     """O que o traço de `a` a `b` cria: "Pilar" quando é de prumo entre dois pavimentos, "Viga" quando corre na cota de um
-    pavimento e "Barra" no resto e no perfil que só existe em barra (a dupla cantoneira)."""
+    pavimento e "Barra" no resto e no perfil que só existe em barra (a dupla cantoneira e os dois U)."""
     if modo != AUTOMATICO or ba.familia_de(perfil) in ba.SO_DE_BARRA:
         return "Barra"
     if math.dist(a[:2], b[:2]) <= TOL_PRUMO:

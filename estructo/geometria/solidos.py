@@ -111,6 +111,7 @@ class SolidoMalha(Prisma):
     cor: tuple = (0.72, 0.72, 0.72)       # r, g, b de 0 a 1 (material de aparência)
     opacidade: float = 1.0
     volume_exato: float = 0.0
+    perfil: str = ""                      # da barra metálica: o do trecho (MET.9k)
 
     @cached_property
     def caixa(self) -> tuple[float, float, float, float, float, float]:
@@ -128,6 +129,13 @@ class SolidoMalha(Prisma):
     def centroide(self) -> tuple[float, float, float]:
         x0, y0, z0, x1, y1, z1 = self.caixa
         return (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2
+
+
+def e_de_aco(solido) -> bool:
+    """Sólido da estrutura metálica: perfil (pilar, viga, barra ou peça do IFC, todos com a `COR_ACO`), chapa, parafusos ou
+    solda. O graute da base está entre as chapas do detalhe exato, mas não é aço."""
+    return getattr(solido, "cor", None) == COR_ACO or (
+        solido.tipo in ("Chapa metálica", "Parafusos", "Solda") and not solido.id.endswith(":grout"))
 
 
 def _anti_horario(poligono: Sequence[Ponto]) -> tuple[Ponto, ...]:
@@ -158,6 +166,13 @@ def circulo_pilar(cx: float, cy: float, diametro: float, angulo: float = 0.0) ->
     raio = diametro / 2 * math.sqrt(math.pi / (n / 2 * math.sin(2 * math.pi / n)))
     return tuple((cx + raio * math.cos(angulo + 2 * math.pi * k / n), cy + raio * math.sin(angulo + 2 * math.pi * k / n))
                  for k in range(n))
+
+
+def circulo_de_16_lados(poli) -> list[Ponto]:
+    """D-3912: o pilar circular como o TQS o desenha, um polígono de 16 lados inscrito no círculo, com um vértice em cada eixo da
+    planta. `poli`: o contorno do pilar no Estructo, que tem a área e o centro do círculo."""
+    (cx, cy), raio = pg.centroide(poli), math.sqrt(abs(pg.area(poli)) / math.pi)
+    return [(cx + raio * math.cos(k * math.pi / 8), cy + raio * math.sin(k * math.pi / 8)) for k in range(16)]
 
 
 def poligono_abas(forma: str, abas, canto: str = "Canto 1") -> tuple[tuple[Ponto, ...], float, float]:
@@ -461,7 +476,7 @@ def _prisma_inclinado(edificio, pilar, lance, pav_id: str, indice: int, z0: floa
     silhueta = _anti_horario(_casco_convexo(baixo + cima))
     return SolidoMalha(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice, silhueta, (), z0, z1,
                        vertices=vertices, triangulos=tuple(tris), arestas=arestas,
-                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0))
+                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0), **({"cor": COR_ACO} if lance.perfil else {}))
 
 
 @dataclass(frozen=True)

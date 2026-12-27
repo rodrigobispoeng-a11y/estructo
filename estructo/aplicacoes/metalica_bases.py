@@ -511,7 +511,7 @@ def desenhar(f: _Folha, o, numero: int, b: Base, com_vista: bool = True, titulo:
         mv.marca_de_vista(f, (x1 / m + 2.3 * passo, (y0 + 0.35 * (y1 - y0)) / m), (-1.0, 0.0), letra)
     p = b.pilares[0]
     d = b.do_modelo
-    solda = (d.perna or o.r_solda(p, b), d.de_obra, d.contorno) if d else (o.r_solda(p, b), True, True)
+    solda = (d.perna or o.r_solda(p, b), d.de_obra, d.contorno, d.solda) if d else (o.r_solda(p, b), True, True)
     mesa = min(((v[0], v[1]) for v in _secao(b, p)), key=lambda v: (v[1], v[0]))
     mesa = (mesa[0] * 0.6, mesa[1])
     alvo = f.p(mesa)
@@ -548,9 +548,12 @@ def _mais_alto(b: Base, v: float, eixo: int) -> float:
     return (max(ps) if eixo == 0 else min(ps)) if ps else 0.0
 
 
-def _solda(f: _Folha, alvo, onde, perna: float, de_obra: bool, contorno: bool) -> None:
-    """Típica: a linha para a esquerda, com a cauda; a bandeira na de obra e o círculo na que dá a volta."""
+def _solda(f: _Folha, alvo, onde, perna: float, de_obra: bool, contorno: bool, tipo: str = "") -> None:
+    """Típica: a linha para a esquerda, com a cauda; a bandeira na de obra e o círculo na que dá a volta. A de penetração tem o bisel, sem perna, e o tipo
+    na cauda."""
     from estructo.aplicacoes.metalica_folha import N_SOLDA, _mm
+    from estructo.modelo import pecas_soldadas as ps
+    filete = tipo in ("", ps.FILETE)
     t, (x, y) = f.t, onde
     mv.seta_cheia(f, N_SOLDA, onde, alvo)
     fim = x - 5.6 * t
@@ -558,15 +561,20 @@ def _solda(f: _Folha, alvo, onde, perna: float, de_obra: bool, contorno: bool) -
     if contorno:
         f.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.5 * t)
     a = x - 2.4 * t
-    f.prim(N_SOLDA, "Polilinha", [(a, y), (a, y - 1.4 * t), (a + 1.3 * t, y)])
-    f.texto(N_SOLDA, _mm(perna), (a - 1.2 * t, y - 0.95 * t))
+    if filete:
+        f.prim(N_SOLDA, "Polilinha", [(a, y), (a, y - 1.4 * t), (a + 1.3 * t, y)])
+        f.texto(N_SOLDA, _mm(perna), (a - 1.2 * t, y - 0.95 * t))
+    else:
+        f.prim(N_SOLDA, "Linha", [(a, y), (a, y - 1.4 * t)])
+        f.prim(N_SOLDA, "Linha", [(a, y), (a + 1.4 * t, y - 1.4 * t)])
     if de_obra:
         f.prim(N_SOLDA, "Linha", [(x, y), (x, y + 2.8 * t)])
         f.objetos.append(mv.dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=mv.DesenhoPlanta(
             tipo="Hachura", pontos=[(x, y + 2.8 * t), (x, y + 1.6 * t), (x - 1.8 * t, y + 2.2 * t)], padrao_hachura="Sólida")))
     for s in (-1.0, 1.0):
         f.prim(N_SOLDA, "Linha", [(fim, y), (fim - 1.2 * t, y + s * 1.4 * t)])
-    f.texto(N_SOLDA, "TÍP.", (fim - 1.4 * t, y), alinhar="direita")
+    for k, linha in enumerate(["TÍP."] if filete else [*tipo.upper().split(), "TÍP."]):
+        f.texto(N_SOLDA, linha, (fim - 1.4 * t, y - 1.6 * k * t), alinhar="direita")
 
 
 def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo: float) -> None:

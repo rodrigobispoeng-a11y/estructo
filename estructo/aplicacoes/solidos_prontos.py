@@ -2,20 +2,24 @@
 refaz só o que ela toca. Sem Qt.
 
 O que muda com uma barra, uma chapa ou um grupo de parafusos: a própria peça, o que as ligações cortam nas outras, os parafusos com ela no alcance e
-as chapas em volta dos parafusos que mudaram. Qualquer outra diferença (pilar, viga, pavimento, perfil do catálogo) lê o edifício inteiro.
+as chapas em volta desses parafusos, que só têm o furo do que eles apertam. Qualquer outra diferença (pilar, viga, pavimento) e a mudança dos perfis do
+catálogo leem o edifício inteiro.
 """
 from __future__ import annotations
 
 import numpy as np
 
 from estructo.geometria import pecas_de_aco as pa
+from estructo.geometria.chapa_dobrada import regioes
 from estructo.geometria.solidos import solidos_do_pilar
 from estructo.geometria.solidos_metalicos import da_barra, do_pilar
 from estructo.modelo.ligacoes_modelo import dos_perfis
+from estructo.modelo.perfis_metalicos import catalogo
 
 DA_PECA = {"BarraMetalica", "ChapaMetalica", "ParafusosMetalicos"}
 # sem sólido próprio; o que a ligação corta aparece em `dos_perfis`
-SEM_SOLIDO = {"LigacaoMetalica", "NoMetalico", "SoldaMetalica", "ConjuntoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho"}
+SEM_SOLIDO = {"LigacaoMetalica", "NoMetalico", "SoldaMetalica", "ConjuntoMetalico", "VistaTrabalho", "GrupoOrganizador", "VistaDesenho",
+              "LigacaoDeProjeto", "NumeracaoMetalica", "OrganizacaoMetalica", "CasoIgnorado"}
 FOLGA = 1e-6             # m
 
 
@@ -36,11 +40,11 @@ class SolidosProntos:
         """O mesmo que `vista_de_trabalho.prontos`, num dicionário novo."""
         diferencas, self._diferencas = self._diferencas, []
         tocadas = [x for d in diferencas for x in (*d.criados, *d.alterados, *d.apagados)]
-        cotas = tuple((p.id, p.cota) for p in edificio.pavimentos)
-        if self._edificio is not edificio or cotas != self._cotas or not {x.tipo for x in tocadas} <= DA_PECA | SEM_SOLIDO:
+        cotas, perfis = tuple((p.id, p.cota) for p in edificio.pavimentos), catalogo()
+        if self._edificio is not edificio or cotas != self._cotas or perfis is not self._perfis or not {x.tipo for x in tocadas} <= DA_PECA | SEM_SOLIDO:
             self._edificio = None                                # um erro no meio não deixa leitura pela metade
             self._ler_tudo(edificio)
-            self._edificio, self._cotas = edificio, cotas
+            self._edificio, self._cotas, self._perfis = edificio, cotas, perfis
         elif tocadas:
             self._edificio = None
             self._ler_o_que_mudou(edificio, {x.id for x in tocadas if x.tipo in DA_PECA})
@@ -77,11 +81,11 @@ class SolidosProntos:
         self._voltas = voltas = {i: _volta(c) if i in mudaram or i not in self._voltas else self._voltas[i] for i, c in chapas.items()}
 
         novas = {i for i in mudaram if i in grupos} | _tocadas(self._alcances, caixas).keys()
-        furadas = {i for i in mudaram if i in chapas} | _tocadas(voltas, dos_parafusos).keys()
+        furadas = {i for i in mudaram if i in chapas} | _tocadas(voltas, [*dos_parafusos, *(self._alcances[i] for i in novas)]).keys()
         vigas = cortadas - barras.keys() - pilares.keys()
         feitos = vigas_prontas(edificio) if vigas else {i: s for i, s in self._solidos.items() if i in self._das_vigas(edificio)}
         with pa.lendo(edificio):
-            pa.dar_por_lidos(edificio, [x for i in self._em_ordem(edificio) for x in self._prismas.get(i, ())] if novas else [],
+            pa.dar_por_lidos(edificio, [x for i in self._em_ordem(edificio) for x in self._prismas.get(i, ())] if novas or furadas else [],
                              {i: [grupos[k] for k in _tocadas(self._alcances, [voltas[i]])] for i in furadas})
             antes = self._solidos
             feitos.update((i, do_pilar(edificio, p, solidos_do_pilar(edificio, p), ligadas) if i in cortadas else antes[i]) for i, p in pilares.items())
@@ -102,8 +106,8 @@ class SolidosProntos:
 
 
 def _volta(chapa) -> tuple:
-    meio, raio = pa._em_volta(chapa)  # noqa: SLF001
-    return np.array(meio) - raio, np.array(meio) + raio
+    voltas = [pa._em_volta(r) for r in regioes(chapa)]  # noqa: SLF001
+    return np.min([np.array(meio) - raio for meio, raio in voltas], axis=0), np.max([np.array(meio) + raio for meio, raio in voltas], axis=0)
 
 
 def _tocadas(das_pecas: dict, caixas) -> dict[str, None]:

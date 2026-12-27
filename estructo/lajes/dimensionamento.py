@@ -90,6 +90,7 @@ class ParametrosLaje:
     # As,mín = maior(ρmín·b·h; As do Md,mín = 0,8·W0·fctk,sup com o d da camada) (NBR 6118:2023 17.3.5.2.1 e Tabela
     # 17.3), nos positivos de laje em duas direções (sem o 0,67·ρmín da Tabela 19.1), no principal e nos negativos
     minima_md_min_tqs: bool = False
+    gama_n: float = 1.0              # D-4172: γn da laje em balanço (`balanco.gama_n`), aqui só no Md,mín; os momentos já vêm com ele
     # VI.11e3g (D-2555, critério `lajes_nervurada_uni_minima_alma`): negativo da nervurada unidirecional com a mínima da
     # nervura bw × h, sem a capa, como as faixas FAN do TQS
     uni_minima_alma: bool = True
@@ -111,6 +112,11 @@ class ParametrosLaje:
     # VI.11e3s (D-2644, critério `lajes_nervurada_linha_do_pilar_tqs`): o positivo da linha do pilar sem viga, onde faltam cubetas, armado
     # na faixa maciça dela, como as faixas FAP do TQS; desligado: metade para cada nervura vizinha
     linha_do_pilar_separada: bool = False
+    # VI.11l4 (D-4330, critério `lajes_nervurada_capitel_faixas_tqs`): o negativo do capitel da nervurada pelo pico de cada linha da
+    # grelha, em faixas de arranjo constante; falso, o momento médio na largura do capitel. Bitolas e largura mínima do negativo sobre o pilar
+    capitel_em_faixas: bool = False
+    bitolas_pilar: tuple = ()
+    largura_minima_pilar: float = 0.30              # m
     negativo_percentuais: tuple | None = None    # (%M1, %M2, %C1, %C2) das faixas negativas; None: o maior momento
     # PRE.8e (D-3310): a vigota treliçada do edifício pré-moldado: cobrimento da peça (m) nas barras da vigota e o fck das mínimas, o
     # maior entre a peça e a capa (`fck` leva o menor); None = os da laje
@@ -169,6 +175,7 @@ class Camada:
     s_max: float = 0.0           # m
     avisos: list = field(default_factory=list)
     regioes: tuple = ()          # D-2643: ((t0, t1, n), ...), m: só nestas larguras do lado; n = 0: barras pelo espaçamento
+    na_viga_de_desnivel: bool = False    # D-4170: a barra ancora na viga de desnível; a camada é só desta laje, não da vizinha
 
     @property
     def as_necessaria(self) -> float:
@@ -209,8 +216,11 @@ def as_flexao(md: float, h: float, d: float, fck: float, fyk: float) -> float:
     """cm²/m para Md (kN·m/m) numa faixa de 1 m: motor de vigas (17.2). Md nulo: zero."""
     if md <= 1e-9:
         return 0.0
-    r = fx.dimensionar_md(1.0, h, h - d, fck, md, fyk)
-    if r.armadura_dupla or not math.isfinite(r.as_calc):
+    try:
+        r = fx.dimensionar_md(1.0, h, h - d, fck, md, fyk)
+    except fx.ErroEntrada:                   # a comprimida cairia fora da zona comprimida: também não cabe com armadura simples
+        r = None
+    if r is None or r.armadura_dupla or not math.isfinite(r.as_calc):
         raise ValueError(f"Md = {md:.2f} kN·m/m não cabe na laje de h = {h * 100:g} cm com armadura simples")
     return float(r.as_calc)
 
@@ -269,11 +279,11 @@ def _com_malha(as_min: float, regra: str, par: ParametrosLaje) -> tuple[float, s
 def md_minimo(h: float, par: ParametrosLaje) -> float:
     """kN·m/m: Md,mín = 0,8·W0·fctk,sup numa faixa de 1 m × h (NBR 6118:2023 17.3.5.2.1; W0 = b·h²/6; fctk,sup =
     1,3·fct,m, 8.2.5). Com `materiais_kgf_tqs` (D-2430) fctk,sup em kgf/cm² convertido com g como o TQS (C30: 37,654
-    kgf/cm² nos critérios do TQS = 3,6926 MPa; D-2463)."""
+    kgf/cm² nos critérios do TQS = 3,6926 MPa; D-2463). Na laje em balanço, vezes `par.gama_n` (D-4172)."""
     fctk_sup = 1.3 * pm6118.resistencia_tracao_media(par.fck, "NBR 6118:2023")
     if par.materiais_kgf_tqs:
         fctk_sup *= pm6118.FATOR_KGF_TQS
-    return 0.8 * (1.0 * h * h / 6.0) * fctk_sup * 1000.0
+    return 0.8 * (1.0 * h * h / 6.0) * fctk_sup * 1000.0 * par.gama_n
 
 
 # D-2463: papéis com a mínima do TQS (`minima_md_min_tqs`); a secundária de uma direção fica com a Tabela 19.1
@@ -380,6 +390,21 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
     for cam in res.camadas:
         res.avisos += [f"{cam.papel} {cam.lado}".strip() + f": {a}" for a in cam.avisos]
     return res
+
+
+def dimensionar_no_desnivel(p, lado: str, md: float, par: ParametrosLaje) -> Camada:
+    """D-4170: o negativo da laje `p` ancorado na viga de desnível do `lado` (D-1166). A barra não passa para a laje vizinha, então a
+    seção é a da própria laje: Md, h, d e mínima (Tabela 19.1, ρs ≥ ρmín) dela, como as faixas FAN do TQS."""
+    h, direcao, phi = p.h, lado[0], min(par.bitolas)
+    for _ in range(2):
+        d = par.altura_util(h, phi, direcao) if par.camadas_tqs else h - par.cobrimento - phi / 2000         # D-2463
+        cam = _camada(NEGATIVA_CONTINUIDADE, direcao, SUPERIOR, md, h, d, rho_min_tabela(par.fck) * h * 1e4,
+                      "Tabela 19.1: armadura negativa, ρs ≥ ρmín", min(2 * h, 0.20), h * 1000 / 8, par, lado=lado)
+        if cam.bitola == phi:
+            break
+        phi = cam.bitola
+    cam.na_viga_de_desnivel = True
+    return cam
 
 
 def dimensionar_continuidade(pa, lado_a: str, ma: float, pb, lado_b: str, mb: float, par: ParametrosLaje) -> Camada:

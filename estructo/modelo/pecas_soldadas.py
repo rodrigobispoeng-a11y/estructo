@@ -35,9 +35,37 @@ SIMPLES = "Simples"                                  # a classe da peça; a outr
 CLASSE_COMPOSTA = "Composta"
 PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
 ESPESSURA_MAXIMA = 300.0         # mm
+PEDACO_MAXIMO = 2000.0           # mm, do pedaço de perfil
 PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
 CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
+BISEL_MAXIMO = 60.0              # graus, do esquadro
+CHANFRO_NA_FRENTE, CHANFRO_ATRAS, CHANFRO_NOS_DOIS = "Frente", "Atrás", "Dois lados"
+FACES_DO_CHANFRO = (CHANFRO_NA_FRENTE, CHANFRO_ATRAS, CHANFRO_NOS_DOIS)
+# AS.5: a grade de piso eletrofundida: barra portante (altura × espessura) / passo das portantes × passo das de ligação, em mm (D-3632)
+GRADES = tuple(f"{h} × {t} / 30 × 100" for h, t in ((20, 3), (25, 3), (25, 5), (30, 3), (30, 5), (40, 5)))
+LIGACAO_DA_GRADE = 6.0           # mm: o lado da barra de ligação, faceada em cima
+
+
+def medidas_da_grade(grade: str) -> tuple[float, float, float, float]:
+    """mm: altura e espessura da barra portante, passo delas e passo das barras de ligação."""
+    barra, malha = grade.split(" / ")
+    return (*map(float, barra.split(" × ")), *map(float, malha.split(" × ")))
+
+
+def altura_da_grade(grade: str) -> float:
+    return medidas_da_grade(grade)[0]
+
+
+def cheio_da_grade(grade: str) -> float:
+    """O volume de aço sobre o da caixa. O trecho da barra de ligação dentro da portante conta uma vez só."""
+    h, t, passo, ligacao = medidas_da_grade(grade)
+    return t / passo + (1.0 - t / passo) * LIGACAO_DA_GRADE ** 2 / ligacao / h
+
+
+def nome_da_barra_chata(altura: float, t: float) -> str:
+    from estructo.unidades import formatar_numero as fn
+    return " × ".join(fn(x, 0 if abs(x - round(x)) < 0.005 else 2) for x in (altura, t))
 
 
 @dataclass
@@ -53,7 +81,17 @@ class ChapaMetalica:
     aco: str = "ASTM A36"
     furos: list = field(default_factory=list)        # [(x m, y m, ø mm)], além dos que os parafusos abrem
     posicao: str = CENTRADA                          # da espessura, em relação ao plano
+    # AS.7. Com dobras, o contorno, os furos e tudo abaixo ficam na chapa aberta (`geometria.chapa_dobrada`)
+    dobras: list = field(default_factory=list)       # [(x1 m, y1 m, x2 m, y2 m, ângulo °, raio interno mm)]: dobra o lado esquerdo, + para a frente
+    bordas: list = field(default_factory=list)       # chanfros de solda: [(lado do contorno, ângulo °, nariz mm, face)]
+    oblongos: list = field(default_factory=list)     # [(x m, y m, largura mm, comprimento mm, ângulo ° a partir de u)]
+    # AS.7b: a boca cônica de um furo, dele ou de um parafuso: [(x m, y m, ø da boca mm, ângulo do cone °, face)]. Sem furo ali, não faz nada
+    escareados: list = field(default_factory=list)
     revisao: int = 0
+    biseis: list = field(default_factory=list)       # MET.25m: [(lado, graus)]; o lado k vai do ponto k ao seguinte; positivo: a borda avança na frente e recua atrás (D-4001)
+    grade: str = ""                                  # AS.5: uma de `GRADES`: o painel de grade, com as barras portantes ao longo de `u`
+    barra: str = ""                                  # AS.10: a barra chata que faz as vezes da chapa (`nome_da_barra_chata`), curvada ou reta
+    perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
 
     @property
     def normal(self) -> Ponto3:
@@ -66,16 +104,37 @@ class ChapaMetalica:
         return {FRENTE: (0.0, t), ATRAS: (-t, 0.0)}.get(self.posicao, (-t / 2, t / 2))
 
     def ponto(self, x: float, y: float, z: float = 0.0) -> Ponto3:
+        if self.dobras:
+            from estructo.geometria.chapa_dobrada import aberta
+            x, y, z = map(float, aberta(self).ponto(x, y, z))
         return tuple(o + x * a + y * b + z * c for o, a, b, c in zip(self.origem, self.u, self.v, self.normal))
+
+    def normal_em(self, x: float, y: float) -> Ponto3:
+        """O lado da frente neste ponto da chapa aberta."""
+        if not self.dobras:
+            return self.normal
+        from estructo.geometria.chapa_dobrada import aberta
+        n = aberta(self).quadro_em(x, y)[0][:, 2]
+        return tuple(float(n[0] * a + n[1] * b + n[2] * c) for a, b, c in zip(self.u, self.v, self.normal))
 
     def no_plano(self, p) -> tuple[float, float, float]:
         d = [a - b for a, b in zip(p, self.origem)]
         return escalar(d, self.u), escalar(d, self.v), escalar(d, self.normal)
 
     @property
+    def nas_faces(self) -> tuple[list[Ponto2], list[Ponto2]]:
+        """Os contornos nas faces de trás e da frente. O `contorno` é o do meio da espessura; com o lado em bisel, ele anda t/2·tan φ para cada lado."""
+        return tuple(deslocado(self.contorno, {k: s * self.espessura / 2000.0 * math.tan(math.radians(g)) for k, g in self.biseis}) for s in (-1.0, 1.0))
+
+    @property
     def area(self) -> float:
         """m², sem descontar os furos."""
         return abs(_area(self.contorno))
+
+    @property
+    def cheio(self) -> float:
+        """Quanto do volume da caixa é aço: 1 na chapa."""
+        return cheio_da_grade(self.grade) if self.grade else 1.0
 
     @property
     def medidas(self) -> tuple[float, float]:
@@ -86,7 +145,13 @@ class ChapaMetalica:
     @property
     def descricao(self) -> str:
         from estructo.unidades import formatar_numero
+        if self.perfil:
+            return f"{self.perfil}, {formatar_numero(self.espessura, 0)} mm"
         a, b = self.medidas
+        if self.grade:
+            return f"Grade {self.grade}, {formatar_numero(1000 * a, 0)} × {formatar_numero(1000 * b, 0)}"
+        if self.barra:
+            return texto_da_barra_chata(self.barra, 1e6 * self.area, self.espessura)
         return " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
 
@@ -103,7 +168,13 @@ class ParafusosMetalicos:
     tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
     embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
     graute: float = 0.0                              # mm, entre a chapa e o concreto
+    # AS.7c: [(id da peça, comprimento mm, atravessado)]: nela os furos do grupo são oblongos, ao longo do eixo do perfil ou do x da chapa
+    oblongos: list = field(default_factory=list)
     revisao: int = 0
+
+    def oblongo_em(self, ident: str) -> tuple[float, bool] | None:
+        """(comprimento em mm, atravessado) dos furos deste grupo na peça; None quando são redondos."""
+        return next(((comp, atravessado) for i, comp, atravessado in self.oblongos if i == ident), None)
 
     @property
     def chumbador(self) -> bool:
@@ -130,13 +201,67 @@ class SoldaMetalica:
         return [self.principal, *self.secundarias]
 
 
+class FuroAlongado(float):
+    """AS.7c: o ø do furo oblongo de um perfil. Vale como número pela largura, e leva junto o `comprimento` (mm) e se ele é `atravessado` ao eixo da
+    peça. Como a direção se refere à peça, o furo é o mesmo em qualquer posição dela."""
+    comprimento: float
+    atravessado: bool
+
+    def __new__(cls, largura: float, comprimento: float, atravessado: bool = False):
+        x = super().__new__(cls, largura)
+        x.comprimento, x.atravessado = float(comprimento), bool(atravessado)
+        return x
+
+    @property
+    def medidas(self) -> tuple[float, float, bool]:
+        return float(self), self.comprimento, self.atravessado
+
+    def __eq__(self, outro) -> bool:
+        return isinstance(outro, FuroAlongado) and self.medidas == outro.medidas
+
+    def __ne__(self, outro) -> bool:                         # o do float compara só a largura
+        return not self == outro
+
+    def __hash__(self) -> int:
+        return hash(self.medidas)
+
+    def __repr__(self) -> str:
+        return f"{float(self):g} × {self.comprimento:g}{' atravessado' if self.atravessado else ''}"
+
+    def __reduce__(self):
+        return FuroAlongado, self.medidas
+
+
 NOVOS = (ChapaMetalica, ParafusosMetalicos, SoldaMetalica)
 
 
 # --- arquivo e validação ------------------------------------------------------------------------------------------------
+def deslocado(contorno, para_fora: dict[int, float]) -> list[Ponto2]:
+    """O contorno com alguns lados andados para fora: cada ponta deles corre na reta do lado vizinho."""
+    if not any(para_fora.values()):
+        return [tuple(p) for p in contorno]
+    n, giro = len(contorno), 1.0 if _area(contorno) > 0 else -1.0
+    retas = []
+    for k, (p, q) in enumerate(zip(contorno, (*contorno[1:], contorno[0]))):
+        c = math.dist(p, q)
+        d = (q[0] - p[0]) / c, (q[1] - p[1]) / c
+        a = para_fora.get(k, 0.0) * giro
+        retas.append(((p[0] + a * d[1], p[1] - a * d[0]), d))
+    saida = []
+    for k, p in enumerate(contorno):
+        if not para_fora.get(k) and not para_fora.get(k - 1 if k else n - 1):
+            saida.append(tuple(p))
+            continue
+        (a, u), (b, v) = retas[k - 1], retas[k]
+        t = ((b[0] - a[0]) * v[1] - (b[1] - a[1]) * v[0]) / (u[0] * v[1] - u[1] * v[0])
+        saida.append((a[0] + t * u[0], a[1] + t * u[1]))
+    return saida
+
+
 def construir_chapa(dados: dict, construir) -> ChapaMetalica:
     dados = {**dados, **{k: tuple(dados[k]) for k in ("origem", "u", "v") if isinstance(dados.get(k), list)},
-             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos") if isinstance(dados.get(k), list)}}
+             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis")
+                if isinstance(dados.get(k), list)}}
     return construir(ChapaMetalica, dados, "chapa")
 
 
@@ -146,6 +271,8 @@ def construir_parafusos(dados: dict, construir) -> ParafusosMetalicos:
         dados["direcao"] = tuple(dados["direcao"])
     if isinstance(dados.get("lugares"), list):
         dados["lugares"] = [tuple(p) if isinstance(p, list) else p for p in dados["lugares"]]
+    if isinstance(dados.get("oblongos"), list):
+        dados["oblongos"] = [tuple(p) if isinstance(p, list) else p for p in dados["oblongos"]]
     return construir(ParafusosMetalicos, dados, "parafusos")
 
 
@@ -161,12 +288,28 @@ def _unitario(v) -> bool:
     return _numeros(v, 3) and abs(math.hypot(*v) - 1.0) < 1e-6
 
 
+def texto_da_barra_chata(barra: str, area: float, espessura: float) -> str:
+    """O nome nas listas, com o comprimento desenvolvido. `area` em mm², do contorno: na curvada, vista de cima, a `espessura` dele é a altura da
+    barra; na reta, é a espessura dela mesmo."""
+    from estructo.unidades import formatar_numero as fn
+    altura, t = (float(x.replace(",", ".")) for x in barra.split(" × "))
+    curvada = abs(espessura - altura) < abs(espessura - t)
+    return f"Barra chata {barra}{', curvada' if curvada else ''}, L = {fn(area / (t if curvada else altura), 0)}"
+
+
 def _erros_da_chapa(c: ChapaMetalica):
     from shapely.geometry import Polygon
     if not (_numeros(c.origem, 3) and _unitario(c.u) and _unitario(c.v) and abs(escalar(c.u, c.v)) < 1e-6):
         yield "origem", "plano inválido."
-    if not isinstance(c.espessura, (int, float)) or not 0.0 < c.espessura <= ESPESSURA_MAXIMA:
-        yield "espessura", f"espessura fora do intervalo de 0 a {ESPESSURA_MAXIMA:.0f} mm."
+    maxima = PEDACO_MAXIMO if c.perfil else ESPESSURA_MAXIMA
+    if not isinstance(c.espessura, (int, float)) or not 0.0 < c.espessura <= maxima:
+        yield "espessura", f"{'comprimento' if c.perfil else 'espessura'} fora do intervalo de 0 a {maxima:.0f} mm."
+    if c.perfil:
+        from estructo.modelo.perfis_metalicos import catalogo
+        if c.perfil not in catalogo():
+            yield "perfil", f"perfil fora do catálogo ({c.perfil})."
+    if c.grade and (c.grade not in GRADES or abs(c.espessura - altura_da_grade(c.grade)) > 0.01):
+        yield "grade", f"grade desconhecida ou com altura trocada ({c.grade})."
     if c.posicao not in POSICOES:
         yield "posicao", f"posição desconhecida ({c.posicao})."
     if len(c.contorno) < 3 or not all(_numeros(p, 2) for p in c.contorno):
@@ -177,6 +320,93 @@ def _erros_da_chapa(c: ChapaMetalica):
         yield "furos", "furo inválido."
     elif any(not Polygon(c.contorno).contains(_disco(f)) for f in c.furos):
         yield "furos", "furo fora da chapa ou cortando a borda."
+    elif c.biseis:
+        if c.dobras or c.bordas or c.oblongos:
+            yield "biseis", "a chapa com a borda em bisel não aceita dobra, chanfro de solda nem furo oblongo."
+            return
+        yield from _erros_dos_biseis(c)
+    else:
+        yield from _erros_do_trabalho(c)
+
+
+def _erros_dos_biseis(c: ChapaMetalica):
+    from shapely.geometry import Polygon
+    n = len(c.contorno)
+    if not all(_numeros(b, 2) and b[0] == int(b[0]) and 0 <= b[0] < n and 0.0 < abs(b[1]) <= BISEL_MAXIMO for b in c.biseis) or len({b[0] for b in c.biseis}) < len(c.biseis):
+        yield "biseis", f"bisel num lado que não existe, repetido ou com mais de {BISEL_MAXIMO:.0f}°."
+        return
+    lados = [(b[0] - a[0], b[1] - a[1]) for a, b in zip(c.contorno, (*c.contorno[1:], c.contorno[0]))]
+    for k, _g in c.biseis:
+        d = lados[int(k)]
+        for v in (lados[int(k) - 1], lados[(int(k) + 1) % n]):
+            if abs(d[0] * v[1] - d[1] * v[0]) < 0.1 * math.hypot(*d) * math.hypot(*v):
+                yield "biseis", "o lado em bisel tem de fazer canto com os vizinhos."
+                return
+    for face in c.nas_faces:
+        q = Polygon(face)
+        if not q.is_valid or q.area < 0.5 * c.area:
+            yield "biseis", "o bisel não cabe na chapa."
+            return
+        if any(not q.contains(_disco(f)) for f in c.furos):
+            yield "biseis", "o bisel corta um furo da chapa."
+            return
+
+
+def _erros_do_trabalho(c: ChapaMetalica):
+    """AS.7: dobras, chanfros de solda e furos oblongos e escareados."""
+    if not trabalhada(c):
+        return
+    from shapely.geometry import Polygon
+
+    from estructo.geometria import chapa_dobrada as cd
+    if not all(_numeros(d, 6) and 1.0 <= abs(d[4]) <= 150.0 and 0.0 <= d[5] <= 1000.0 for d in c.dobras):
+        yield "dobras", "dobra com ângulo fora de 1° a 150° ou raio inválido."
+        return
+    if not all(_numeros(o, 5) and 0.0 < o[2] < o[3] <= 1000.0 for o in c.oblongos):
+        yield "oblongos", "furo oblongo com medida inválida."
+        return
+    if not all(isinstance(e, tuple) and len(e) == 5 and _numeros(e[:4], 4) and 0.0 < e[2] <= 300.0 and 30.0 <= e[3] <= 150.0
+               and e[4] in (CHANFRO_NA_FRENTE, CHANFRO_ATRAS) for e in c.escareados):
+        yield "escareados", "furo escareado com boca, ângulo ou face inválida."
+        return
+    lados = [b[0] for b in c.bordas if len(b) == 4]
+    if len(lados) != len(c.bordas) or len(set(lados)) != len(lados) or not all(
+            isinstance(k, int) and 0 <= k < len(c.contorno) and 5.0 <= g <= 70.0 and 0.0 <= n < c.espessura and f in FACES_DO_CHANFRO for k, g, n, f in c.bordas):
+        yield "bordas", "chanfro de solda com lado, ângulo ou nariz inválido."
+        return
+    try:
+        aberta = cd.aberta(c)
+        niveis = cd.niveis(c)
+    except cd.DobraInvalida as erro:
+        yield "dobras", f"{erro}."
+        return
+    inteiro = Polygon(c.contorno)
+    for _z, p in niveis:
+        g = Polygon(p)
+        if not g.is_valid or g.area < 1e-6 or not inteiro.buffer(1e-7).contains(g):
+            yield "bordas", "o chanfro de solda come a chapa inteira num dos lados."
+            return
+    if c.dobras and c.bordas:
+        try:
+            cd.corpo(c)
+        except cd.DobraInvalida as erro:
+            yield "bordas", f"{erro}."
+            return
+    planas = [g.buffer(1e-7) for g in aberta.planas]
+    for f in (*map(_disco, c.furos), *map(_disco, c.escareados), *(Polygon(cd.oblongo(*o)) for o in c.oblongos)):
+        if not any(g.contains(f) for g in planas):
+            yield "oblongos", "furo em cima de uma dobra, fora da chapa ou cortando a borda."
+            return
+
+
+def trabalhada(c: ChapaMetalica) -> bool:
+    """Tem dobra, chanfro de solda ou furo que não é só redondo?"""
+    return bool(c.dobras or c.bordas or c.oblongos or c.escareados)
+
+
+def fundo_do_escareado(furo: float, boca: float, angulo: float) -> float:
+    """mm, da face da chapa ao ponto em que o cone chega ao furo."""
+    return (boca - furo) / 2.0 / math.tan(math.radians(angulo / 2.0))
 
 
 def _disco(f):
@@ -196,6 +426,10 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "tipo", f"tipo de parafuso desconhecido ({p.tipo})."
     elif p.chumbador and not (0.0 < p.embutimento <= 5000.0 and 0.0 <= p.graute <= 1000.0):
         yield "embutimento", "embutimento ou graute do chumbador fora do intervalo."
+    largura = PARAFUSOS[p.diametro][1] if p.diametro in PARAFUSOS else 0.0
+    if not all(isinstance(o, tuple) and len(o) == 3 and isinstance(o[0], str) and _numeros(o[1:2], 1) and largura < o[1] <= 1000.0 and isinstance(o[2], bool)
+               for o in p.oblongos):
+        yield "oblongos", "furo oblongo com medida inválida."
 
 
 def _erros_da_solda(s: SoldaMetalica):
@@ -264,9 +498,9 @@ def descricao(tipo: str, obj) -> str:
 
 
 def perfil_composto(nome: str) -> bool:
-    """O perfil é soldado de chapas (CS, CVS ou VS)?"""
-    from estructo.modelo.perfis_metalicos import SOLDADO, catalogo
-    return getattr(catalogo().get(nome), "familia", "") in SOLDADO.values()
+    """O perfil é soldado de chapas (CS, CVS, VS, I de mesas diferentes ou T)?"""
+    from estructo.modelo.perfis_metalicos import SOLDADOS, catalogo
+    return getattr(catalogo().get(nome), "familia", "") in SOLDADOS
 
 
 def classe(edificio, ident: str, todas=None) -> str:
@@ -281,7 +515,8 @@ def massa(edificio, tipo: str, obj) -> float:
     """kg, pelo eixo da peça: escolhe a principal e serve à tela. O peso de fabricação é o de `aco.fabricacao`."""
     from estructo.modelo.perfis_metalicos import catalogo
     if tipo == CHAPA:
-        return obj.area * obj.espessura / 1000.0 * DENSIDADE
+        return (catalogo()[obj.perfil].massa * obj.espessura / 1000.0 if obj.perfil in catalogo()
+                else obj.area * obj.espessura / 1000.0 * obj.cheio * DENSIDADE)
     if tipo == PILAR:
         from estructo.geometria.solidos import solidos_do_pilar
         por_pavimento = {lc.pavimento_id: lc.perfil for lc in obj.lances}
@@ -473,15 +708,24 @@ def transformar_em_planta(x, ponto) -> None:
         frente = vetor(x.normal)
         x.origem, x.u, x.v = (*ponto(x.origem[:2]), x.origem[2]), vetor(x.u), vetor(x.v)
         if escalar(frente, x.normal) < 0:
-            x.posicao = {FRENTE: ATRAS, ATRAS: FRENTE}.get(x.posicao, x.posicao)
+            virar(x)
     elif isinstance(x, ParafusosMetalicos):
         x.lugares, x.direcao = [(*ponto(p[:2]), p[2]) for p in x.lugares], vetor(x.direcao)
+
+
+def virar(c: ChapaMetalica) -> None:
+    """A frente passou a ser o outro lado: a espessura, as dobras, os chanfros e as bocas dos furos ficam onde estavam."""
+    c.posicao = {FRENTE: ATRAS, ATRAS: FRENTE}.get(c.posicao, c.posicao)
+    c.dobras = [(*d[:4], -d[4], d[5]) for d in c.dobras]
+    c.bordas = [(k, g, n, {CHANFRO_NA_FRENTE: CHANFRO_ATRAS, CHANFRO_ATRAS: CHANFRO_NA_FRENTE}.get(f, f)) for k, g, n, f in c.bordas]
+    c.escareados = [(*e[:4], CHANFRO_ATRAS if e[4] == CHANFRO_NA_FRENTE else CHANFRO_NA_FRENTE) for e in c.escareados]
+    c.biseis = [(k, -g) for k, g in c.biseis]
 
 
 def topo(x) -> float:
     """m, a cota mais alta da peça."""
     if isinstance(x, ChapaMetalica):
-        return max(x.ponto(a, b, z)[2] for a, b in x.contorno for z in x.faixa)
+        return max(x.ponto(a, b, z)[2] for z, face in zip(x.faixa, x.nas_faces) for a, b in face)
     return max(p[2] for p in x.lugares)
 
 

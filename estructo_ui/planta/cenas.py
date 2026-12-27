@@ -56,6 +56,7 @@ ESTADO_DA_VISTA = ("selecao", "_referencias_valor", "_encontros_guardados", "gri
 
 
 class CenasGuardadasMixin:
+    _aquecendo = False             # montando fora da tela a cena de outro pavimento
     guardar_cenas = False          # a janela liga na planta de trabalho do modelador
     _geracao_cenas = 0
     _cenas_guardadas: OrderedDict | None = None
@@ -236,6 +237,7 @@ class CenasGuardadasMixin:
         fixos = self._itens_fixos()
         acabou = False
         feita = None
+        self._aquecendo = True              # IU.TM3: a cota da viga escolhida é da planta à vista e não acompanha esta cena
         try:
             self.cena = em_curso["cena"]
             self.pavimento_ativo = em_curso["pavimento"]
@@ -272,6 +274,7 @@ class CenasGuardadasMixin:
             acabou = True
             raise
         finally:
+            self._aquecendo = False
             self._cores_fixas = externas
             if acabou:
                 self._pre_aquecimento = None

@@ -21,6 +21,7 @@ DICAS = {
     "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
                                  "para um detalhe só.",
     "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados. " + CTRL_Z,
+    "metalica.biblioteca_ligacoes": "Os detalhes de ligação do escritório, por tipo e perfis. A ligação criada entre os mesmos perfis já nasce com o guardado.",
     "metalica.soldar": "Une as peças de aço selecionadas num conjunto de fábrica, numa peça composta ou com solda de obra. " + CTRL_Z,
     "metalica.separar": "Desfaz as soldas das peças selecionadas. As peças ficam no lugar. " + CTRL_Z,
     "metalica.selecionar_conjunto": "Marca em vermelho todas as peças soldadas na fábrica à peça escolhida, com os parafusos delas. Na tesoura e no "

@@ -189,6 +189,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29m Banzo ou pilar em tubo no nó de treliça: chapa soldada na parede do tubo redondo, quadrado ou retangular, na conta, nas ligações do projeto, no detalhe em DXF e no 3D (D-3522)
 - [x] MET.29e Copiar ligação com base em outra e várias vezes, com mestre e escravas: a mudança da mestre refaz as escravas (pedido do Eng. Rodrigo, 25/12/2026;
   D-3470 e D-3471)
+- [x] AS.3 Biblioteca de ligações do escritório: o detalhe guardado com o tipo e os perfis entra sozinho em outras obras, no 3D e nas ligações do projeto
+  (lista do Advance Steel, pedido do Eng. Rodrigo de 25/12/2026; D-3540 e D-3541)
+- [x] AS.3b Guardar como modelo a ligação montada à mão, com chapas, parafusos e soldas soltos, e repeti-la onde os mesmos perfis se encontram do mesmo jeito,
+  também girada ou espelhada (D-3542 a D-3546)
+- [x] AS.3c Guardar na biblioteca o detalhe diferente de cada lado do pilar (MET.29d)
 - [x] MET.29f Pôr no grupo uma ligação que já existe, comandos da ligação no botão direito e a escrava dentro da ligação do projeto pela lista (D-3470 e D-3471)
 - [x] MET.29n Detalhe do nó de treliça com ponto de trabalho, triângulo de inclinação e a ponta rasgada do tubo, pelas convenções do manual do SENAI
 - [x] MET.29o Chapa de nó, rasgos e começo das barras em múltiplos de 5 mm, para fora, na conta, no DXF e no 3D, como critério da ligação
@@ -196,13 +201,14 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
 - [x] MET.28d Cantoneiras na alma pelas macros e no «Importar ligações»; ligação típica dos critérios na viga inclinada e no pilar U (D-3421)
+- [x] MET.28k Chapas dos dois lados da alma na ponta recortada, para a viga em viga resistir à torção (D-4048)
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
 - [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)
 - [ ] MET.28g2 Comparar com o CYPE Connect a chapa de topo e a cantoneira soldada em viga com viga (D-3422 e D-3670)
 - [x] MET.28h Raio do canto do recorte também nas cantoneiras e na chapa de topo em viga com viga, no 3D, na prancha e no CNC (D-3263)
 - [x] MET.28i Raio do canto do recorte no envio ao Tekla, sem mudar o que se lê de volta (D-3263)
-- [ ] MET.28l Raio do recorte no Tekla também no perfil U e com o arco junto da mesa, que lá deixa a mesa inteira (D-3263); até lá o canto vai vivo
+- [x] MET.28l Raio do recorte no Tekla também no perfil U e com o arco junto da mesa, a 1,25 mm dela pelo menos (D-3263)
 - [x] MET.28j [validação] Alça do comprimento da cantoneira no desenho («Ligar peças», MET.36), com a cota que se digita, e as cotas dos parafusos das duas abas (D-3423). Pronto com ok visual
 - [x] MET.25b Resistência das soldas lançadas com os esforços do pórtico, símbolo de solda (AWS A2.4) nas vistas dos conjuntos e `IfcElementAssembly` por conjunto no IFC (D-3410 a D-3412). Pronto com ok visual
 - [x] AS.8 «Listas e lotes» das peças de aço: busca por propriedade salva com nome, peso e centro de gravidade da seleção (também no 3D), lote e fase por peça e
@@ -220,6 +226,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25k Resistência da solda da mesa inclinada da mísula no pilar, na chapa de ligação e na mesa da viga (NBR 8800, 6.2.5; D-3928 e D-3929)
 - [x] MET.25l Resistência das soldas da alma da mísula na mesa dela, na viga e no pilar ou na chapa de ligação (NBR 8800, 6.2.5; D-4000)
 - [x] MET.25m Ponta da mesa da mísula em bisel, rente ao pilar ou à chapa: opção do joelho e da cumeeira, no 3D, na solda, na prancha da chapa, no CNC e no IFC (D-4001)
+- [x] MET.41 [validação] Símbolo + da solda no centro de gravidade do conjunto, um por conjunto, no 3D e nas vistas de trabalho; apagar o símbolo separa as peças. Pronto com ok visual
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
 - [x] MET.22b Chapas de nó da treliça e pontas dos contraventamentos, com o comprimento de corte e o nome dos nós (D-3400 e D-3401)
@@ -254,7 +261,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   (pedido do Eng. Rodrigo, 25/12/2026; D-3460 a D-3462)
 - [x] MET.34b Boca de lobo do tubo (D-3460); cópia polar e girar em 3D das peças de aço
 - [x] MET.34c Gabarito 1:1 da ponta do tubo: o desenvolvimento em DXF («Exportar para CNC») e na prancha, quando pedido (D-3464)
-- [ ] MET.34d Boca de lobo da viga do pavimento em tubo; gabarito do tubo que está num conjunto soldado
+- [x] MET.34d Boca de lobo da viga do pavimento em tubo; gabarito do tubo que está num conjunto soldado; recorte no encontro com o perfil curvo (D-3465 e
+  D-3466). Ok visual de 27/12/2026
 - [x] AS.2c Nomes dos nós, das bases e das torres conferidos com IFC de obra, e aviso do detalhe típico quando só a espessura de uma chapa muda (D-3495 e
   D-3496). Pronto; ok visual de 26/12/2026
 - [x] AS.2d IFC revisado atualiza o edifício: as peças que continuam ficam com a marca, os nomes, os desenhos e as cargas; a janela mostra o que mudou (D-3970 a
@@ -268,7 +276,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2k Pilar de aço preso no lado da viga: reconhecido na leitura do IFC, na consistência, no pórtico e na grelha, com a excentricidade (D-4165)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
-- [ ] AS.7b Furo escareado, grupo circular de parafusos, furo livre num ponto, oblongo no perfil e em chapa de ligação, seção com dobras não paralelas
+- [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
+  (D-3533 e D-3534)
+- [x] AS.7c Furo oblongo no perfil e na chapa de ligação (D-3535)
 
 **H. Segunda entrega**
 

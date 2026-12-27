@@ -41,6 +41,7 @@ def da_chapa(c) -> tuple:
     return (c.prefixo, c.largura, c.altura, c.t, c.aco, c.furos, c.chanfros, *((c.contorno, c.dobra, c.vazios) if hasattr(c, "dobra") else ()),
             *((c.grade,) if getattr(c, "grade", "") else ()), *((c.barra,) if getattr(c, "barra", "") else ()),
             *(("xadrez",) if getattr(c, "xadrez", False) else ()), *(trabalho if any(trabalho) else ()),
+            *(("escareados", c.escareados) if getattr(c, "escareados", ()) else ()),
             *((("biseis", b),) if (b := getattr(c, "biseis", ())) else ()))               # a chapa sem bisel fica com a assinatura de antes
 
 

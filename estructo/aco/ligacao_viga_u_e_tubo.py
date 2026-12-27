@@ -200,6 +200,9 @@ def _no_u(p: Parametros, d: float, h: float) -> bool:
         de, ate = (1000 * z for z in lt._alma_do_apoio(p, abs(centro) + largura / 2 + p.sobra_lat / 1000))
         sobra = lambda recorte, livre: 5.0 * math.floor((min(-recorte, livre) if recorte else max(0.0, min(15.0, livre))) / 5 + 1e-9)  # noqa: E731
         p.sobra_sup, p.sobra_inf = sobra(p.recorte_cima, ate - topo), sobra(p.recorte_baixo, fundo - de)
+        perna = lt._perna_da_mesa(s)
+        if any(not recorte and q < perna for recorte, q in ((p.recorte_cima, p.sobra_sup), (p.recorte_baixo, p.sobra_inf))):
+            return False                                    # a solda por fora da mesa não cabe na chapa
         de, ate = lt._filas_na_chapa(p, d)
     else:
         p.sobra_sup = p.sobra_inf = 15.0

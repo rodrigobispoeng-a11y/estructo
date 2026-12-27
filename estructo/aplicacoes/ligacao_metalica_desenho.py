@@ -850,7 +850,7 @@ class _Prancha(pd._Det):
 
     def cadeia(self, valores, fixo: float, lado, afastamento: float, k: float, sai: bool = True) -> None:
         """Cotas seguidas entre `valores` (cm de papel, no eixo da cadeia), com o objeto em `fixo`; `k` leva cm de papel a mm. O número que não cabe entre
-        as chamadas sai pela ponta da cadeia ou, no meio dela e quando não `sai`, sobe uma linha."""
+        as chamadas sai pela ponta da cadeia ou, no meio dela, quando não `sai` e onde já há outro número, sobe uma linha."""
         v = sorted({round(x, 6) for x in valores})
         v = [a for a, b in pairwise(v) if b - a > 0.01] + v[-1:]
         deitada, filas = lado[0] == 0, {}                   # nível de texto → trechos ocupados
@@ -862,10 +862,12 @@ class _Prancha(pd._Det):
             for r, t in c.linhas:
                 self.linha(ec.NIVEL_COTAS, r, t)
             onde, m, meia = c.insercao, (a + b) / 2, largura(texto, c.altura) / 2
-            if cabe[n] or 0 < n < len(partes) - 1 or not sai:
+            (tx, ty), l = onde, 2 * meia
+            tomado = not cabe[n] and sai and not self.livre(*((tx, ty, tx + l, ty + c.altura) if deitada else (tx - c.altura, ty, tx, ty + l)))
+            if cabe[n] or 0 < n < len(partes) - 1 or not sai or tomado:
                 nivel = 0 if cabe[n] else next(i for i in range(1, 9) if all(m + meia + 0.08 < x or m - meia - 0.08 > y for x, y in filas.get(i, ())))
                 filas.setdefault(nivel, []).append((m - meia, m + meia))
-                fora = afastamento + 0.1 + 0.28 * nivel
+                fora = afastamento + 0.1 + (0.18 if tomado and nivel == 1 else 0.28 * nivel)         # na ponta, sem chegar à cadeia de fora
                 onde = (m - meia, fixo + lado[1] * fora - (c.altura if lado[1] < 0 else 0.0)) if deitada else (
                     fixo + lado[0] * fora + (c.altura if lado[0] > 0 else 0.0), m - meia)
             self.texto(ec.NIVEL_COTAS, texto, onde, c.altura, c.angulo)

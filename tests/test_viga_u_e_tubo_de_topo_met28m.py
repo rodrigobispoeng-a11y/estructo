@@ -382,3 +382,27 @@ def test_tubo_mais_largo_que_a_mesa_nao_se_solda_nela_e_u_recortado_nao_leva_ref
         lt.montar(replace(largo, pilar=gd.barra("Pilar", "W 200 × 15,0", A572)))
     u = _p(U8, apoio=lt.VIGA, pilar="W 310 × 38,7")
     assert u.recorte_cima > 0 and not lt.pode_reforcar(u)
+
+
+def test_u_sem_lugar_para_a_solda_da_mesa_pede_outro_desnivel():
+    apoio = gd.barra("Pilar", "IV 400/600 × 200 × 8 × 12,5", A572, comprimento=1.0)
+    with pytest.raises(lm.LigacaoInvalida, match="mude o desnível"):
+        lt.sugerir(lt.TOPO, gd.barra("Viga", 'U 12" × 37,00', A572), apoio, apoio=lt.VIGA, desnivel=60.0)
+
+
+def test_os_numeros_das_cotas_da_chapa_nao_se_sobrepoem():
+    """No canto de baixo da chapa do tubo redondo, a cota da borda de um lado caía em cima da do outro."""
+    from itertools import combinations
+
+    from shapely.geometry import box
+
+    from estructo.aplicacoes import ligacao_metalica_desenho as de
+    f = de._Prancha(de.ESCALA, de.ESCALA_CHAPA, de.pd.ESTILOS[de.pd.MODELO_LANCE])
+    for lado in ((0, -1), (-1, 0)):                         # bordas de 5 mm no papel, em que o número não cabe
+        f.cadeia([0.0, 0.5, 3.0, 3.5], 0.0, lado, 0.45, 50.0)
+    caixas = []
+    for a in (o.anotacao for o in f.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"):
+        (x, y), h = np.array(a.pontos[0]) / f.m, a.altura_texto / 10
+        comp = de.largura(a.texto, h)
+        caixas.append(box(x, y, x + comp, y + h) if abs(math.cos(a.angulo)) > 0.5 else box(x - h, y, x, y + comp))
+    assert len(caixas) == 6 and not any(p.intersects(q) for p, q in combinations(caixas, 2))

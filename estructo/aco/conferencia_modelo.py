@@ -905,16 +905,19 @@ class _Conferencia:
         return linhas
 
     def _bordas(self, q: _Parafuso) -> None:
-        from shapely.geometry import Point
+        from shapely.geometry import Point, Polygon
         minima = lg.borda_minima(q.d)
         for i, a, b in q.trechos:
             p = q.cabeca + q.dir * (a + b) / 2
+            chapa = next((c for c in self.e.chapas_metalicas if c.id == i and c.aberturas and not c.dobras), None)
+            vazio = min((Polygon(x).distance(Point(*chapa.no_plano(p)[:2])) for x in chapa.aberturas), default=9.0) if chapa else 9.0          # MET.42b
             for corpo in self.por_id[i]:
                 if not (np.all(p > corpo.lo - 1e-3) and np.all(p < corpo.hi + 1e-3)):
                     continue
                 w, partes = self._secao(corpo, q.dir, p)
                 aqui = Point(*w)
                 e = max((x.exterior.distance(aqui) for x in partes if x.contains(aqui)), default=None)
+                e = e if e is None else min(e, vazio)
                 if e is not None and 1000 * e < minima - 0.5:
                     self._anotar(BORDA, (q.grupo.id, i), f"furo a {_mm(1000 * e)} da borda; mínimo {_mm(minima)}", p, minima - 1000 * e, self._desenho(q))
 

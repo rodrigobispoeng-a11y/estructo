@@ -42,19 +42,30 @@ def circulo(x: float, y: float, diametro: float, n: int = 48) -> list[tuple[floa
     return [(x + diametro / 2 * math.cos(2 * math.pi * k / n), y + diametro / 2 * math.sin(2 * math.pi * k / n)) for k in range(n)]
 
 
-def _com_raio(g, raio: float, chapa):
-    """A forma com os cantos arredondados. O canto que cai fora da chapa, ou na borda dela, fica vivo: ali não há o que arredondar."""
+def _com_raio(forma, raio: float, chapa):
+    """A forma com os cantos arredondados. O canto que cai fora da chapa, ou na borda dela, fica vivo: ali não há o que arredondar. O raio maior que meia
+    largura de um braço do recorte é recusado: sem isso, o braço sumiria."""
     from shapely.geometry import Point
+    from shapely.geometry.polygon import orient
     from shapely.ops import unary_union
     if raio <= 0:
-        return g
-    menor = g.buffer(-raio, join_style="mitre")
-    if menor.is_empty:
-        raise cm.ComandoRecusado("o raio não cabe no recorte")
-    redonda = menor.buffer(raio, quad_segs=9)
-    dentro = [p for p in map(Point, g.exterior.coords[:-1]) if chapa.contains(p) and chapa.exterior.distance(p) > 1e-6]
-    cantos = g.difference(redonda.buffer(1e-9))
-    return unary_union([redonda, *(x.buffer(2e-9) for x in getattr(cantos, "geoms", [cantos]) if not any(x.distance(p) < 1e-7 for p in dentro))])
+        return forma
+    saida, raio = [], raio - 1e-6                            # o raio de meia largura certa ainda cabe
+    for g in getattr(forma, "geoms", [forma]):
+        redonda, p = g.buffer(-raio, join_style="mitre").buffer(raio, quad_segs=9), [np.array(q) for q in orient(g).exterior.coords[:-1]]
+        lados = [(p[k] - p[k - 1], p[(k + 1) % len(p)] - p[k]) for k in range(len(p))]
+        giros = [math.atan2(u[0] * v[1] - u[1] * v[0], float(u @ v)) for u, v in lados]
+        saida.append(redonda)
+        tirado = g.difference(redonda.buffer(1e-9))
+        for x in getattr(tirado, "geoms", [tirado]):
+            if x.is_empty or x.area < 1e-10:
+                continue
+            perto = [(q, giro) for q, giro in zip(p, giros) if giro > 0.01 and x.distance(Point(q)) < 1e-7]
+            if not any(x.hausdorff_distance(Point(q)) <= 1.05 * raio * max(1.0, math.tan(giro / 2)) for q, giro in perto):
+                raise cm.ComandoRecusado("o raio não cabe na parte mais estreita do recorte")
+            if not any(chapa.contains(Point(q)) and chapa.exterior.distance(Point(q)) > 1e-6 for q, _giro in perto):
+                saida.append(x.buffer(2e-9))
+    return unary_union(saida)
 
 
 # --- recortar -----------------------------------------------------------------------------------------------------------
@@ -133,7 +144,9 @@ def silhueta(edificio, c: ps.ChapaMetalica, ident: str):
     for w in prismas(edificio, {ident}):
         w = replace(w, vazio=())                             # o tubo passa inteiro, com o que está dentro dele
         linhas = []
-        for f in w.faces:
+        aneis = [np.column_stack([np.full(len(a), s), np.array(a, float)]) @ w.R.T + w.origem for a in w.aberturas for s in (w.s0, w.s1)]          # a chapa com vazio
+        dentro = [np.array([a[k - 1], a[k], b[k], b[k - 1]]) for a, b in zip(aneis[::2], aneis[1::2]) for k in range(len(a))]
+        for f in (*w.faces, *dentro):
             q = _entre((f - o) @ R, z0, z1)
             linhas += [LineString([a[:2], b[:2]]) for a, b in zip(q, (*q[1:], *q[:1])) if math.dist(a[:2], b[:2]) > 1e-9]
         for g in polygonize(unary_union([x.segmentize(1.0) for x in linhas])) if linhas else ():
@@ -175,7 +188,15 @@ def encontrar(edificio, ident: str, alvo: str, modo: str = RENTE, lado: int | No
     else:
         k, ponto, normal = _face_do_alvo(edificio, c, alvo, lado)
         mudadas = [(c, _levado(c, k, ponto, normal, folga, modo == RENTE))]
-    alteradas = [x for antes, depois in mudadas for x in _mudar(edificio, antes, _pronta(depois), "Ajustar").alterados]
+    alteradas, motivo = [], None
+    for antes, depois in mudadas:                            # na meia-esquadria, a que já está no lugar fica como está
+        depois = _pronta(depois)
+        try:
+            alteradas += _mudar(edificio, antes, depois, "Ajustar").alterados
+        except cm.ComandoRecusado as recusa:
+            motivo = motivo or recusa
+    if not alteradas:
+        raise motivo
     return cm.Diferenca(f"Ajustar {' e '.join(a.nome for a, _d in mudadas)} no encontro", edificio.id, alterados=tuple(alteradas))
 
 

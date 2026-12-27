@@ -825,11 +825,12 @@ class Verificador:
         return saida
 
     def cheia(self, chapa):
-        """O polígono da chapa no plano dela, sem os furos (os lançados e os dos parafusos)."""
+        """O polígono da chapa no plano dela, sem os furos (os lançados e os dos parafusos) nem as aberturas."""
         from shapely.geometry import Point, Polygon
         from shapely.ops import unary_union
-        dela = next(c for c in self.e.chapas_metalicas if c.id == chapa.id)
-        return Polygon(dela.contorno).buffer(0).difference(unary_union([Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)]))
+        dela = pa.com_os_oblongos(self.e, next(c for c in self.e.chapas_metalicas if c.id == chapa.id))
+        return Polygon(dela.contorno).buffer(0).difference(unary_union([*(Point(x, y).buffer(d / 2000) for x, y, d in pa.furos_da_chapa(self.e, dela)),
+                                                                        *map(Polygon, pa.contornos_dos_oblongos(dela))]))
 
     def largura_livre(self, chapa, ao_longo: np.ndarray, de: float = 0.15, ate: float = 0.85, partes: list | None = None) -> float:
         """m, a menor seção de material da chapa atravessada à direção `ao_longo` (do edifício), entre duas frações do comprimento dela: os recortes dos

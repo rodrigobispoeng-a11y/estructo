@@ -1469,8 +1469,8 @@ def furar_chapa(edificio, id: str, pontos: list[list[float]], diametro: float): 
     return tc.furar(edificio, id, pontos, float(diametro))
 
 
-@registrar("tirar_furos_da_chapa", MODELAGEM, "Fecha os furos lançados nas chapas de aço `ids`, redondos e oblongos. `perto`: [[x, y], ...] em m nos eixos da chapa, "
-           "para fechar só os furos mais próximos; sem ele, todos. O furo de um parafuso sai com o parafuso.", {"perto": "m"})
+@registrar("tirar_furos_da_chapa", MODELAGEM, "Fecha os furos lançados nas chapas de aço `ids`, redondos e oblongos, e as aberturas do meio delas. `perto`: [[x, y], ...] em m nos eixos da "
+           "chapa, para fechar só os mais próximos; sem ele, todos os furos e aberturas. O furo de um parafuso sai com o parafuso.", {"perto": "m"})
 def tirar_furos_da_chapa(edificio, ids: list[str], perto: list[list[float]] | None = None):
     from estructo.modelo import trabalho_em_chapas as tc
     return tc.tirar_furos(edificio, ids, None if perto is None else {i: perto for i in ids})

@@ -79,7 +79,7 @@ class PrismaDeAco:
             return self.poligono
         from shapely.geometry import Polygon
         t = min(1.0, max(0.0, (s - self.s0) / (self.s1 - self.s0)))
-        return Polygon(np.array(self.secao) * (1.0 - t) + np.array(self.secao1) * t)
+        return Polygon(np.array(self.secao) * (1.0 - t) + np.array(self.secao1) * t, self.aberturas)
 
     def trechos(self, p, d) -> list[tuple[float, float]]:
         """Onde a reta p + t·d passa por dentro da peça: [(t0, t1)]."""
@@ -113,7 +113,7 @@ def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
     R = np.column_stack([c.normal, c.u, c.v])
     if c.biseis:                                             # MET.25m
         atras, frente = (tuple(map(tuple, f)) for f in c.nas_faces)
-        return PrismaDeAco(c.id, np.array(c.origem, float), R, atras, *c.faixa, secao1=frente)
+        return PrismaDeAco(c.id, np.array(c.origem, float), R, atras, *c.faixa, secao1=frente, aberturas=tuple(tuple(map(tuple, a)) for a in c.aberturas))
     return PrismaDeAco(c.id, np.array(c.origem, float), R, tuple(map(tuple, c.contorno)), *c.faixa, aberturas=tuple(tuple(map(tuple, a)) for a in c.aberturas))
 
 
@@ -612,10 +612,14 @@ def contornos_no_grupo(edificio, grupo, ident: str) -> list[list[tuple]]:
 def furos_na_borda(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
     """Os furos que cortam a borda da chapa ou outro furo."""
     from shapely.geometry import Polygon
+    from shapely.ops import unary_union
     furos, planas = furos_da_chapa(edificio, chapa), [Polygon(chapa.contorno)]
     if chapa.dobras:
         from estructo.geometria.chapa_dobrada import aberta
         planas = aberta(chapa).planas
+    if chapa.aberturas:                                      # MET.42b
+        vazios = unary_union([Polygon(a) for a in chapa.aberturas])
+        planas = [p.difference(vazios) for p in planas]
     return [f for k, f in enumerate(furos)
             if not any(g.contains(ps._disco(f)) for g in planas) or any(math.dist(f[:2], g[:2]) < (f[2] + g[2]) / 2000 for g in furos[:k])]
 

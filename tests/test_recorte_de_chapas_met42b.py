@@ -6,7 +6,7 @@ import math
 
 import numpy as np
 import pytest
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 from test_macros_de_ligacao_met28 import g  # noqa: F401
 
 from estructo.aco import cnc_pecas as cnc
@@ -300,3 +300,89 @@ def test_a_cota_vai_ao_vertice_do_canto_redondo(e):
     assert any("2 × R20" in x for x in t) and not {"2", "3", "4"} & set(t)
     quadrado = [(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]
     assert _sem_arcos(quadrado) == (quadrado, [])
+
+
+# --- o que a revisão achou ----------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("raio,cabe", [(0.004, True), (0.006, True), (0.0075, False)])
+def test_o_raio_nao_come_o_braco_estreito(e, raio, cabe):
+    """O T de 100 × 30 (a mesa) e 12 × 100 (a alma): a alma tem 6 mm de meia largura."""
+    c = _chapa(e, "C1", 0.6, 0.4)
+    forma = [(0.2, 0.2), (0.3, 0.2), (0.3, 0.23), (0.256, 0.23), (0.256, 0.33), (0.244, 0.33), (0.244, 0.23), (0.2, 0.23)]
+    if not cabe:
+        with pytest.raises(cm.ComandoRecusado, match="raio não cabe"):
+            rc.recortar(e, c.id, forma, raio)
+        return
+    d = _depois(e, rc.recortar(e, c.id, forma, raio), c.id)
+    # seis cantos salientes: os quatro da mesa e os dois do pé da alma
+    assert 0.24 - d.area == pytest.approx(0.003 + 0.0012 - 6 * (1 - math.pi / 4) * raio ** 2, abs=2e-6) and len(d.aberturas) == 1
+
+
+def test_em_volta_da_cantoneira_dupla_com_raio(e):
+    c = _chapa(e, "C1", 0.6, 0.4)
+    p = _barra(e, "B9", next(n for n, x in pf.catalogo().items() if x.forma == "2L" and x.h > 60), (30.3, 5.2, 9.0), (30.3, 5.2, 11.0))
+    d = _depois(e, rc.recortar_em_volta(e, c.id, [p.id], 0.002, raio=0.002), c.id)
+    assert len(d.aberturas) in (1, 2)
+    for w in pa.prismas(e, {p.id}):                       # nada da cantoneira fica dentro da chapa
+        for s in w.secao:
+            q = w.origem + w.R @ np.array([1.0, *s])
+            assert not pa.da_chapa(d).poligono.buffer(-1e-6).contains(Point(q[0] - 30.0, q[1] - 5.0))
+
+
+@pytest.mark.parametrize("biseis", [[], [(1, 30.0)]])
+def test_a_abertura_no_prisma_com_e_sem_bisel(e, biseis):
+    c = _chapa(e, "C1", 0.6, 0.4, t=20.0, biseis=biseis, aberturas=[rc.retangulo(0.3, 0.2, 0.2, 0.1)])
+    w = pa.da_chapa(c)
+    assert w.trechos(c.ponto(0.3, 0.2), c.normal) == [] and w.trechos(c.ponto(0.1, 0.2), c.normal) == [pytest.approx((-0.01, 0.01))]
+
+
+def test_a_solda_a_borda_e_o_simbolo_veem_a_abertura(e):
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    from estructo.geometria import simbolo_de_solda as ss
+    c = _chapa(e, "C1", 0.6, 0.4, aberturas=[rc.retangulo(0.45, 0.2, 0.2, 0.3)])
+    v, w = sm.Verificador(None, e), pa.da_chapa(c)
+    assert v.cheia(w).area == pytest.approx(0.18) and v.largura_livre(w, np.array([1.0, 0.0, 0.0])) == pytest.approx(0.1)
+    # o centro: (0,24 · 0,30 − 0,06 · 0,45) / 0,18 = 0,25
+    assert ss.centro_de_gravidade({c.id}, {c.id: c}, {})[0] == pytest.approx(30.25)
+    c.furos = [(0.345, 0.2, 21.0)]                          # o centro a 5 mm da janela, que começa em 0,35
+    assert pa.furos_na_borda(e, c) == [(0.345, 0.2, 21.0)]
+    c.furos = [(0.33, 0.2, 21.0)]
+    assert not pa.furos_na_borda(e, c)
+
+
+def test_o_parafuso_perto_da_abertura_e_acusado(e):
+    from estructo.aco import conferencia_modelo as cf
+    a = _chapa(e, "C1", 0.6, 0.4, aberturas=[rc.retangulo(0.45, 0.2, 0.2, 0.3)])
+    _chapa(e, "C2", 0.6, 0.4, origem=(30.0, 5.0, 10.01))
+    e.parafusos_metalicos.append(ps.ParafusosMetalicos("PF1", lugares=[a.ponto(0.335, 0.2, 0.015)], direcao=(0.0, 0.0, -1.0), diametro='3/4"'))
+    [x] = [x for x in cf.conferir(e) if x.tipo == cf.BORDA and "PF1" in x.nomes]
+    assert "15 mm da borda" in x.texto and "C1" in x.nomes and "C2" not in x.nomes
+
+
+def test_em_volta_de_uma_chapa_que_tem_janela(e):
+    c = _chapa(e, "C1", 0.6, 0.4)
+    outra = _chapa(e, "C2", 0.3, 0.2, t=12.0, origem=(30.5, 5.1, 9.9), u=(0.0, 0.0, 1.0), aberturas=[rc.retangulo(0.1, 0.1, 0.08, 0.06)])      # a janela, na altura de C1
+    assert rc.silhueta(e, c, outra.id).area * 1e6 == pytest.approx(12 * (200 - 60), abs=0.1)
+
+
+def test_a_meia_esquadria_se_refaz_so_na_que_mudou(e):
+    c = _chapa(e, "C1", 0.5, 0.3, t=20.0)
+    d = _chapa(e, "C2", 0.4, 0.3, t=20.0, origem=(30.5, 5.0, 10.0), u=(0.0, 0.0, 1.0))
+    FAZER[0](rc.encontrar(e, c.id, d.id, rc.MEIA_ESQUADRIA))
+    c, d = e.chapas_metalicas
+    certa = [tuple(p) for p in d.contorno]
+    d.contorno, d.biseis = [(x + 0.03 if x < 0.1 else x, y) for x, y in d.contorno], []
+    dif = rc.encontrar(e, c.id, d.id, rc.MEIA_ESQUADRIA)
+    assert [x.id for x in dif.alterados] == [d.id] and _depois(e, dif, d.id).contorno == [pytest.approx(p) for p in certa]
+    with pytest.raises(cm.ComandoRecusado, match="já está assim"):
+        rc.encontrar(e, c.id, d.id, rc.MEIA_ESQUADRIA)
+
+
+def test_a_chamada_da_abertura_diz_o_raio_e_o_giro(e):
+    from estructo.aplicacoes.metalica_conjuntos import _janela, _sem_arcos
+    mil = [(round(1000 * x, 1), round(1000 * y, 1)) for x, y in _depois(e, rc.recortar(e, _chapa(e, "C1", 0.6, 0.4).id, rc.retangulo(0.3, 0.2, 0.2, 0.1), 0.0125),
+                                                                       e.chapas_metalicas[-1].id).aberturas[0]]
+    assert {r for r, _p in _sem_arcos(mil)[1]} == {12.5}
+    assert _janela(mil) == (["ABERTURA 200 × 100", "R12,5"], [200.0, 400.0], [150.0, 250.0])
+    girada = [(1000 * x, 1000 * y) for x, y in rc.retangulo(0.3, 0.2, 0.2, 0.1, 30.0)]
+    texto, xs, ys = _janela(girada)
+    assert texto == ["ABERTURA 200 × 100, a 30°"] and (xs, ys) == ([pytest.approx(300.0)], [pytest.approx(200.0)])

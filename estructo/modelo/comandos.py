@@ -1306,6 +1306,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         elif isinstance(novo, ConjuntoMetalico):                     # MET.20d
             novo.base = [mapa.get(i, i) for i in novo.base]
             novo.barras = {k: mapa[i] for k, i in novo.barras.items() if i in mapa}
+            cjm.marcar_copia(edificio, obj, novo, mapa)
         elif isinstance(novo, el.Abertura):
             novo.laje_id = mapa.get(novo.laje_id, novo.laje_id)
         elif isinstance(novo, el.FuroViga):

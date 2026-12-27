@@ -60,6 +60,8 @@ class ConjuntoMetalico:
     parametros: dict = field(default_factory=dict)
     barras: dict[str, str] = field(default_factory=dict)     # chave da barra na macro → id
     eixos: tuple = ()                         # os eixos x e y da planta levados pelos giros e espelhos desde o lançamento; vazio: nenhum (D-4242)
+    # só na macro copiada junto com os pórticos dela: as barras dos pórticos de cada original e, por último, as da cópia (D-4244)
+    copias: list[list[str]] = field(default_factory=list)
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
 
@@ -582,14 +584,50 @@ class Porticos:
     nos: list[list[float]]                    # de cada linha, as abscissas em que chegam outras barras, com as pontas
     apoios: list[tuple[float, float]]         # de cada linha, o trecho entre os pilares (sem o beiral)
     ids: list[str]
+    barras: list[str] = field(default_factory=list)           # as que formam os pórticos, em todas as posições
 
     def no(self, linha: int, s: float, posicao: float) -> Ponto3:
         a, b = self.linhas[linha]
         return _soma(_entre(a, b, s / math.dist(a, b)), (posicao, self.n))
 
 
-def porticos(barras, base, pilares=(), eixos=()) -> Porticos:
-    """`barras`: as do edifício; `base`: ids escolhidos; `pilares`: (x, y) em planta; `eixos`: os da macro, que dizem de que lado se conta."""
+def _separados(conjuntos, base) -> tuple[set[str], set[str], set[frozenset]]:
+    """As barras dos pórticos do mesmo trecho de `base`, as dos outros trechos que uma cópia separou dele (D-4244) e o lugar das que as tesouras do
+    trecho dão. A tesoura leva todas as barras dela, também as que ganhou depois da cópia."""
+    tesouras = [set(c.barras.values()) for c in conjuntos if c.tipo == TESOURA]
+
+    def inteiro(ids) -> set[str]:
+        ids = set(ids)
+        return ids.union(*(t for t in tesouras if t & ids))
+    minhas, outras = inteiro(base), set()
+    trechos = [inteiro(g) for c in conjuntos for g in c.copias]
+    for g in trechos:
+        if g & minhas:
+            minhas |= g
+    for g in trechos:
+        outras |= g
+    # no pórtico comum aos dois trechos fica uma barra só em cada lugar, e ela pode ser da tesoura do outro
+    lugares = set()
+    for c in conjuntos:
+        if c.tipo == TESOURA and minhas.intersection(c.barras.values()):
+            try:
+                lugares.update(_lugar(b) for b in gerar(c).values())
+            except ConjuntoInvalido:
+                pass
+    return minhas, outras - minhas, lugares
+
+
+def _do_trecho(posicoes: dict[float, set[str]], minhas: set[str], outras: set[str]) -> list[float]:
+    """As posições do meu trecho. A do pórtico que nenhum dos dois conhece, lançado depois da cópia, é do trecho mais perto."""
+    meus = [p for p, ids in posicoes.items() if ids & minhas]
+    deles = [p for p, ids in posicoes.items() if ids & outras and p not in meus]
+    return [p for p in posicoes if p in meus or p not in deles
+            and min(abs(p - q) for q in meus) <= min((abs(p - q) for q in deles), default=math.inf)]
+
+
+def porticos(barras, base, pilares=(), eixos=(), conjuntos=()) -> Porticos:
+    """`barras`: as do edifício; `base`: ids escolhidos; `pilares`: (x, y) em planta; `eixos`: os da macro, que dizem de que lado se conta;
+    `conjuntos`: as macros do edifício, que separam a cópia do original."""
     barras = list(barras)
     base = set(base)
     escolhidas = [b for b in barras if b.id in base and math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) > 0.3 * b.comprimento]
@@ -616,14 +654,19 @@ def porticos(barras, base, pilares=(), eixos=()) -> Porticos:
         return p[:2], q[:2], (p[2] + q[2]) / 2
     minhas = [(b, m) for b in escolhidas if (m := lida(b)) is not None and abs(m[2]) <= 0.05]
     minhas.sort(key=lambda x: min(x[1][0][0], x[1][1][0]))
-    achadas: list[list[float]] = [[] for _ in minhas]
+    achadas: list[list[tuple[float, str]]] = [[] for _ in minhas]
     for b in barras:
         m = lida(b) if b.funcao in APOIAM or b.id in base else None
         for k, (_b, ref) in enumerate(minhas if m else ()):
             if math.dist(m[0], ref[0]) <= 0.05 and math.dist(m[1], ref[1]) <= 0.05:
-                achadas[k].append(m[2])
-    posicoes = sorted(p for p in achadas[0] if all(any(abs(p - q) <= 0.05 for q in outras) for outras in achadas[1:]))
+                achadas[k].append((m[2], b.id))
+    posicoes = sorted(p for p, _i in achadas[0] if all(any(abs(p - q) <= 0.05 for q, _i in outras) for outras in achadas[1:]))
     posicoes = [0.0 if abs(p) <= 0.05 else p for k, p in enumerate(posicoes) if k == 0 or p - posicoes[k - 1] > 0.05]
+    em_cada = {p: {i for linha in achadas for q, i in linha if abs(p - q) <= 0.05} for p in posicoes}
+    if any(c.copias for c in conjuntos):
+        do_trecho, dos_outros, lugares = _separados(conjuntos, {b.id for b, _m in minhas})
+        dos_porticos = set().union(*em_cada.values())
+        posicoes = _do_trecho(em_cada, do_trecho | {b.id for b in barras if b.id in dos_porticos and _lugar(b) in lugares}, dos_outros)
     linhas = [tuple(_soma((o[0], o[1], z), (s, d)) for s, z in ref[:2]) for _b, ref in minhas]
     nos, apoios = [], []
     pontas = [p for b in barras if b.funcao not in (*bm.NAO_CRUZAM, "Terça") for p in (b.inicio, b.fim) if abs(_escalar([x - y for x, y in zip(p, o)], n)) <= PERTO]
@@ -643,7 +686,7 @@ def porticos(barras, base, pilares=(), eixos=()) -> Porticos:
             if abs(_escalar(w, n)) <= 0.30 and -0.30 <= s <= L * em_planta + 0.30:
                 sob.append(min(L, max(0.0, s / em_planta)))
         apoios.append((min(sob) if sob and min(sob) < L / 3 else 0.0, max(sob) if sob and max(sob) > 2 * L / 3 else L))
-    return Porticos(linhas, n, posicoes, nos, apoios, [b.id for b, _m in minhas])
+    return Porticos(linhas, n, posicoes, nos, apoios, [b.id for b, _m in minhas], sorted({i for p in posicoes for i in em_cada[p]}))
 
 
 def _normal_da_agua(linha, n) -> Ponto3:
@@ -726,12 +769,12 @@ def entorno(edificio) -> dict:
     prumos = dict.fromkeys((round(b.inicio[0], 3), round(b.inicio[1], 3)) for b in edificio.barras_metalicas      # as barras «Pilar» (D-3180)
                            if b.funcao == bm.PILAR and math.dist(b.inicio[:2], b.fim[:2]) <= PERTO)
     return {"pilares": [*((p.x, p.y) for p in edificio.pilares), *prumos], "vigas": vigas, "base": min((i.cota for i in edificio.instancias()), default=0.0),
-            "grupos": [set(c.barras.values()) for c in edificio.conjuntos_metalicos if c.tipo == TERCAS]}
+            "conjuntos": edificio.conjuntos_metalicos}
 
 
-def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: float = 0.0, grupos=()) -> dict[str, bm.BarraMetalica]:
+def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: float = 0.0, conjuntos=()) -> dict[str, bm.BarraMetalica]:
     """Chave → barra, sem nome. Do edifício: `barras`; (x, y) dos pilares; (ponta, ponta, cota do topo, altura) das vigas; cota do nível mais
-    baixo; e os ids das terças de cada macro delas."""
+    baixo; e as macros."""
     v = conferir(conjunto.tipo, conjunto.parametros)
     if conjunto.tipo in ENCOSTAM:
         from estructo.modelo import macros_secundarias as ms
@@ -739,11 +782,12 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         outras = [b for b in barras if b.id not in minhas]
         if conjunto.tipo == FECHAMENTO and len(conjunto.pontos) != 4:
             raise ConjuntoInvalido("faltam pontos")
-        saida = (ms.correntes(conjunto, v, outras, grupos) if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares)
+        saida = (ms.correntes(conjunto, v, outras, [set(c.barras.values()) for c in conjuntos if c.tipo == TERCAS])
+                 if conjunto.tipo == CORRENTES else ms.maos(conjunto, v, outras, pilares, conjuntos)
                  if conjunto.tipo == MAOS else ms.fechamento(conjunto, v, outras, pilares, vigas, base))
     elif conjunto.tipo in POR_BARRAS:
         minhas = set(conjunto.barras.values())
-        g = porticos([b for b in barras if b.id not in minhas], conjunto.base, pilares, conjunto.eixos)
+        g = porticos([b for b in barras if b.id not in minhas], conjunto.base, pilares, conjunto.eixos, conjuntos)
         saida = {TERCAS: _tercas, COBERTURA: _cobertura}[conjunto.tipo](conjunto, v, g)
     else:
         if len(conjunto.pontos) != (4 if conjunto.tipo == VERTICAL else 2):
@@ -842,6 +886,34 @@ def _porticos_de(c: ConjuntoMetalico, barras: dict) -> set:
     return {_lugar(barras[i]) for i in c.barras.values() if i in barras and barras[i].funcao in (*APOIAM, "Terça")}
 
 
+def _lidos_dos_porticos(c: ConjuntoMetalico, barras: dict, conjuntos, sem=()) -> tuple | None:
+    """O que a macro lê dos pórticos em que se apoia: onde eles estão e, quando ela se lança pelos nós, as abscissas em que outras barras chegam a
+    eles. Muda com o painel e o treliçado da tesoura mesmo que os banzos, em que ela se apoia, fiquem como estavam."""
+    if c.tipo not in (TERCAS, COBERTURA, MAOS):
+        return None
+    minhas = {*c.barras.values(), *sem}
+    try:
+        g = porticos([b for i, b in barras.items() if i not in minhas], c.base, (), c.eixos, conjuntos)
+    except ConjuntoInvalido:
+        return None
+    pelos_nos = c.tipo == COBERTURA or c.tipo == TERCAS and c.parametros.get("posicao", NOS) == NOS
+    return [round(p, 3) for p in g.posicoes], [[round(s, 3) for s in nos] for nos in g.nos] if pelos_nos else None
+
+
+def marcar_copia(edificio, original: ConjuntoMetalico, copia: ConjuntoMetalico, mapa: dict[str, str]) -> None:
+    """Separa os pórticos da cópia dos do original, para nenhuma das duas macros contar os da outra quando se refizer (D-4244). A macro copiada
+    sem os pórticos em que se apoia continua nos do original."""
+    if original.tipo not in (TERCAS, COBERTURA, MAOS) or not all(i in mapa for i in original.base):
+        return
+    minhas = set(original.barras.values())
+    try:
+        do_original = porticos([b for b in edificio.barras_metalicas if b.id not in minhas], original.base, (), original.eixos,
+                               edificio.conjuntos_metalicos).barras
+    except ConjuntoInvalido:
+        return
+    copia.copias = [*original.copias[:-1], do_original, [mapa[i] for i in do_original if i in mapa]]
+
+
 def _virar_como(feitas: dict, pares: dict, minhas, antes: dict) -> None:
     """Põe a seção das barras refeitas para o lado em que o giro e o espelho da planta puseram as que já estavam no edifício (`minhas`): a macro as
     gera pelo sentido dos pontos dela (D-4242). O quanto cada uma foi virada se mede contra `antes`, as barras da macro como ela estava: o sentido
@@ -902,12 +974,13 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         except (StopIteration, ConjuntoInvalido):
             return {}
 
-    def refazer(c: ConjuntoMetalico) -> None:
-        do_edificio["grupos"] = [set(trocados.get(x.id, x).barras.values()) for x in edificio.conjuntos_metalicos if x.tipo == TERCAS]
-        feitas = gerar(c, agora.values(), **do_edificio)
+    def refazer(c: ConjuntoMetalico, sem: set[str] = frozenset()) -> None:
+        """`sem`: as barras que ainda vão se refazer neste comando, depois desta macro."""
+        do_edificio["conjuntos"] = [trocados.get(x.id, x) for x in edificio.conjuntos_metalicos]
+        feitas = gerar(c, [b for i, b in agora.items() if i not in sem], **do_edificio)
         meus = set(c.barras.values())
         nomes = {b.nome for i, b in agora.items() if i not in meus}
-        ocupados = {_lugar(b) for i, b in agora.items() if i not in meus}
+        ocupados = {_lugar(b) for i, b in agora.items() if i not in meus and i not in sem}
         novas: dict[str, str] = {}
         # MET.32: a posição dada às barras fica, a de cada lugar no lugar dela, mesmo se o espelho trocou a ordem das barras (D-4241); a barra
         # nova segue a das que já estavam, se for uma só
@@ -937,23 +1010,33 @@ def lancar(edificio, conjunto: ConjuntoMetalico):
         agora.update((feitas[k].id, feitas[k]) for k in novas)
         c.barras = novas
         trocados[c.id] = c
+
+    def mudou_embaixo(c: ConjuntoMetalico, sem: set[str]) -> bool:
+        """Se a macro em que `c` se apoia mudou de pórticos ou de nós, mesmo com as barras da base no lugar."""
+        embaixo = [x for x in edificio.conjuntos_metalicos if c.tipo in POR_BARRAS and x.id in trocados and set(c.base).intersection(x.barras.values())]
+        return any(_porticos_de(x, antigas) != _porticos_de(trocados[x.id], agora) for x in embaixo) or bool(embaixo) and (
+            _lidos_dos_porticos(c, antigas, edificio.conjuntos_metalicos, sem)
+            != _lidos_dos_porticos(c, agora, [trocados.get(x.id, x) for x in edificio.conjuntos_metalicos], sem))
     try:
         conjunto.parametros = conferir(conjunto.tipo, conjunto.parametros)
         refazer(conjunto)
-        for outro in sorted(edificio.conjuntos_metalicos, key=lambda c: c.tipo in ENCOSTAM):
+        em_ordem = sorted(edificio.conjuntos_metalicos, key=lambda c: c.tipo in ENCOSTAM)
+        for k, outro in enumerate(em_ordem):
             if outro.id == conjunto.id:
                 continue
+            # as terças e o contraventamento que ainda vão se refazer: as barras de antes não contam como nó nem ocupam o lugar
+            seguintes = [c for c in em_ordem[k + 1:] if c.tipo in (TERCAS, COBERTURA)] if outro.tipo in (TERCAS, COBERTURA) else []
+            delas = {i for c in seguintes for i in c.barras.values()}
+            depois = {i for c in seguintes if mudou_embaixo(c, delas) for i in c.barras.values()}
             if outro.tipo in ENCOSTAM:
                 minhas = set(outro.barras.values())
                 sairam = [b for i, b in antigas.items() if i not in minhas and (i not in agora or _lugar(agora[i]) != _lugar(b))]
                 mudou = _encosta([antigas[i] for i in minhas if i in antigas], sairam)
             else:
                 mudou = any(antigas.get(i) != agora.get(i) for i in outro.base)
-            if mudou or outro.tipo in (TERCAS, COBERTURA, CORRENTES, MAOS) and any(
-                    _porticos_de(x, antigas) != _porticos_de(trocados[x.id], agora) for x in edificio.conjuntos_metalicos
-                    if x.id in trocados and x.id != outro.id and set(outro.base).intersection(x.barras.values())):
+            if mudou or mudou_embaixo(outro, depois):
                 try:
-                    refazer(copy.deepcopy(outro))
+                    refazer(copy.deepcopy(outro), depois)
                 except ConjuntoInvalido as erro:
                     raise ConjuntoInvalido(f"{outro.nome}: {erro}") from None
     except ConjuntoInvalido as erro:

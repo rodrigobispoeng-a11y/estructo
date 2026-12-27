@@ -2143,6 +2143,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
         mapa[antigo] = c.id
         c.base = [barras[i] for i in c.base if i in barras]
         c.barras = {k: barras[i] for k, i in c.barras.items() if i in barras}
+        c.copias = [[barras[i] for i in g if i in barras] for g in c.copias]
     grupos = {}
     for g in getattr(edificio, "grupos_titulos", ()):   # G.18: o grupo novo e as instâncias apontando para ele
         antigo, g.id = g.id, _novo_id()

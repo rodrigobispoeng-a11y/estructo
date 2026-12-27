@@ -35,7 +35,7 @@ def texto(marca, tubo=None) -> str:
 
 
 def _nota(perfil: str, gabarito, no_conjunto: bool) -> str:
-    da_peca = "da peça" if gabarito.emenda in (gt.CIMA, gt.BAIXO) else "do tubo"
+    da_peca = "do tubo" if no_conjunto else "da peça"
     onde = {gt.CIMA: "em cima", gt.BAIXO: "embaixo", gt.FRENTE: "na frente", gt.TRAS: "atrás"}.get(gabarito.emenda, gabarito.emenda)
     return NOTAS[pf.perfil(perfil).forma].format(onde, da_peca, "do conjunto" if no_conjunto else "dela")
 

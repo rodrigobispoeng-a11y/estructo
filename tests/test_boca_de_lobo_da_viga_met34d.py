@@ -147,7 +147,21 @@ def test_nas_duas_pontas_em_pilar_e_em_tubo_quadrado(g):  # noqa: F811
     assert [x.ponta for x in gt.do_conjunto(c)] == [0, 1]
 
 
-def test_em_cada_repeticao_e_marca_igual_na_outra_ponta(g):  # noqa: F811
+def test_em_cada_repeticao(g):  # noqa: F811
+    grande, pequena = par(g)
+    g.mez.repeticoes = 3
+    fazer(g, lgm.ENCONTRO, pequena, grande)
+    cotas = [i.cota for i in g.e.instancias_de(g.mez.id)]
+    solidos = sorted(das_vigas(g.e, {pequena.id})[pequena.id], key=lambda s: s.caixa[2])
+    assert len(cotas) == len(solidos) == 3
+    for cota, s in zip(sorted(cotas), solidos):
+        assert min(1000 * (y - 20.0) for _x, y, _z in s.vertices) == pytest.approx(SELA, abs=1e-3)
+        assert max(z for *_p, z in s.vertices) == pytest.approx(cota - (R - RO) / 1000, abs=1e-5)
+    pecas = [p for m in fb.fabricacao(g.e).vigas for p in m.pecas if p.elemento_id == pequena.id]
+    assert len(pecas) == 3 and all(p.comprimento == pytest.approx(3000.0 - SELA, abs=1e-3) for p in pecas)
+
+
+def test_marca_igual_na_outra_ponta(g):  # noqa: F811
     """Duas vigas iguais, uma cortada no começo e a outra no fim, são a mesma peça vista da outra ponta: uma marca só."""
     grande, a = par(g)
     b = viga(g, "VU", (24.5, 23.0), (24.5, 20.0), dfs=(R - RO) / 1000)
@@ -248,7 +262,7 @@ def test_no_conjunto_vai_ao_dxf_e_a_prancha(g, tmp_path):  # noqa: F811
     [item] = [x for x in md.inventario(md.montar(g.e)) if x.grupo == md.GRUPO_GABARITOS]
     assert item.nome == f"Gabarito {m.marca}-P2"
     com, _a = md.documentos(g.e, (), md.Escolha(desenhos=frozenset({item.nome}), inteira=True))
-    textos = " ".join(o.primitiva.texto for d in com if d.nome == item.nome for o in d.objetos if getattr(o.primitiva, "texto", None))
+    textos = " ".join(o.anotacao.texto for d in com if d.nome == item.nome for o in d.objetos if o.anotacao is not None)
     assert f"do conjunto {m.marca}" in textos and "na posição do desenho do conjunto" in textos
 
 

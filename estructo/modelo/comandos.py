@@ -458,7 +458,7 @@ FORA_DA_COPIA = {
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas"},
     "LigacaoDeProjeto": {"lugares"},
@@ -1350,7 +1350,11 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
     tamanhos: dict[tuple[str, str], int] = {}
     grupos_novos: dict[str, str] = {}
     criados = []
+    # AS.3b: a solda numa chapa que fica, de outra ligação do nó, se refaz com a cópia
+    das_macros = {i for x in getattr(edificio, "ligacoes_metalicas", ()) if x.id in mapa and x.tipo == lgm.MONTADA for i in x.criadas.values()}
     for tipo, pav_id, _, obj in origem:
+        if isinstance(obj, ps.SoldaMetalica) and obj.id in das_macros and not mapa.keys() >= set(obj.ids):
+            continue
         chave = (tipo, pav_id)
         if chave not in usados:
             lista = _lista(edificio, tipo, pav_id)
@@ -1379,6 +1383,8 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.principal = mapa.get(novo.principal, novo.principal)
             novo.secundarias = [mapa[i] for i in novo.secundarias if i in mapa]
             novo.manda = mapa.get(novo.manda, "")
+        elif isinstance(novo, ps.ParafusosMetalicos):                # AS.7c
+            novo.oblongos = [(mapa.get(i, i), *resto) for i, *resto in novo.oblongos]
         elif isinstance(novo, lgm.LigacaoMetalica):                  # MET.28
             lgm.trocar_ids(novo, mapa)
         elif isinstance(novo, lgp.LigacaoDeProjeto):                 # MET.29

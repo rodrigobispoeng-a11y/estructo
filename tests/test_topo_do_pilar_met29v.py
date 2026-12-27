@@ -159,15 +159,17 @@ def test_o_pilar_que_muda_de_perfil_no_piso_acaba_ali(em_cima, fim):
     assert {f for q, f in por.items() if q[0] in do_mezanino} == {fim} and {f for q, f in por.items() if q[0] not in do_mezanino} == {0.0}
 
 
-def test_um_toco_do_mesmo_perfil_so_acrescenta_a_altura_dele():
+@pytest.mark.parametrize("pes, fim", (((0.0,), 30.0), ((0.0, 0.0), 30.0), ((0.0, 0.03), 60.0)))
+def test_um_toco_do_mesmo_perfil_so_acrescenta_a_altura_dele(pes, fim):
+    """De 30 mm: um, o mesmo lançado duas vezes e dois empilhados."""
     g = galpao()
     x = next(x for x in lp.lugares(g.e) if x.fim_do_pilar is not None)
     topo = np.array(x.pontas[0].o) - 0.123 * np.array(x.pontas[0].X) + [0, 0, MEIA]
     achados = set()
     for angulo in (0.0, math.pi / 2):
-        g.e.barras_metalicas = [bm.BarraMetalica("B1", "toco", tuple(topo), tuple(topo + [0, 0, 0.03]), "HP 250 × 62,0", angulo=angulo)]
+        g.e.barras_metalicas = [bm.BarraMetalica(f"B{k}", f"toco{k}", tuple(topo + [0, 0, z]), tuple(topo + [0, 0, z + 0.03]), "HP 250 × 62,0", angulo=angulo) for k, z in enumerate(pes)]
         achados.add(next(y for y in lp.lugares(g.e) if y.pecas == x.pecas).fim_do_pilar)
-    assert achados == {0.0, 30.0}                                                            # girado, ele não é o pilar
+    assert achados == {0.0, fim}                                                            # girado, ele não é o pilar
 
 
 @pytest.mark.parametrize("rebaixo", (0.33, 0.1))

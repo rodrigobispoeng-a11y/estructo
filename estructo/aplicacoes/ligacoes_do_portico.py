@@ -462,7 +462,9 @@ def _ate_o_fim(e, pilar: str) -> float | None:
         fim = 1000 * float((ponta - e.o) @ e.Z) - alto
         if fim >= PILAR_SEGUE:
             return None
-        segue = next((q for qs in lidas.values() for q in qs if q is not lance and _continua(lance, q, e.Z)), None)
+        # só a que sobe mais que a de agora: a peça curta, com o pé e a ponta perto do encontro, não volta à de baixo
+        acima = [(z, q) for qs in lidas.values() for q in qs if (z := float(subindo(q)[1][0] @ e.Z)) > float(ponta @ e.Z) + 0.001 and _continua(lance, q, e.Z)]
+        segue = max(acima, key=lambda x: x[0])[1] if acima else None
         if segue is None:
             return 5.0 * math.floor((fim + 0.5) / 5) + 0.0
         lance = segue

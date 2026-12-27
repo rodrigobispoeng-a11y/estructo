@@ -193,7 +193,7 @@ class _Leitor:
             if forma is None or not faltam[forma] or c.id in self.em_conjunto:
                 continue
             faltam[forma] -= 1
-            faces = [1000 * p for p in cs.pa.da_chapa(c).faces]
+            faces = cs._da_chapa(self.e, c).faces  # noqa: SLF001
             saida.append(self.nova(c.id, float(max(p[:, 2].max() for p in faces)), marca=self.f.chapas[forma], funcao=ps.CHAPA, nome=c.nome,
                                    perfil=_da_chapa(forma), aco=c.aco, comprimento=forma.largura, peso=forma.peso, centro=_m(centro(faces)[0]), ids=(c.id,),
                                    chapas=(forma,)))

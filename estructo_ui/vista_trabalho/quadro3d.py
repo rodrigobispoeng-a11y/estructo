@@ -11,7 +11,7 @@ from itertools import pairwise
 
 import numpy as np
 from PySide6.QtCore import QLineF, QPoint, QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QPainter, QPolygonF
+from PySide6.QtGui import QColor, QFont, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from estructo.aplicacoes import estrutura_3d as e3
@@ -22,22 +22,25 @@ from estructo_ui.tema import CORES
 from estructo_ui.vista_trabalho import alcas as al
 from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
 
 NO, MOVER = "no", "mover_no"
-PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2}
+PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3}
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
-NO_PX, ANDOU_PX = 8.0, 4.0
+NO_PX = 8.0
 NOMES_PX = 70.0                               # tamanho na tela da barra mediana a partir do qual os rótulos aparecem
 PERFIL_PX = 22.0                              # pixels por metro a partir dos quais o corpo do perfil aparece
 SETA_PX = 38.0
 MUITAS = 300
 
 
-class Quadro3D(QWidget):
+class Quadro3D(AlcasDoQuadro, QWidget):
     pecaClicada = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30
     pontosMarcados = Signal(str, object)
     cursorMudou = Signal(str)
+    pontaMovida = Signal(str, int, object, object)         # IU.TM3: id, ponta, de onde e para onde
+    alcaPega, alcaSolta = Signal(), Signal()
     nosEscolhidos = Signal(object, bool)      # pontos, somando
     passou = Signal(object)                   # MET.36b: (x, y) do cursor com a ferramenta das ligações; None ao sair
     janelaEscolheu = Signal(object, object, bool)          # ids, pontos dos nós, somando
@@ -69,11 +72,14 @@ class Quadro3D(QWidget):
         self.editor = al.Editor(self, self._t)                # as alças e as cotas da ligação
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
+        self.scu, self.scu_em_uso, self.onde_clicou = None, False, QPointF()             # MET.34
+        self._fundo, self._estado_pintado = None, None
+        self._iniciar_alcas()
         self.centro_de_gravidade: tuple | None = None         # AS.8: das peças escolhidas, em m
 
     # --- o que a janela usa igual nos dois quadros --------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
-        self.conteudo, self.apontado = conteudo, None
+        self.conteudo, self.apontado, self._estado_pintado = conteudo, None, None
         self._ajustar = self._ajustar or enquadrar
         self._linhas = {}
         tamanhos = sorted(math.dist(x.peca.a, x.peca.b) for x in conteudo.pecas if x.peca.id not in self.sem_nome)
@@ -90,6 +96,9 @@ class Quadro3D(QWidget):
         self.update()
 
     def largar_traco(self) -> bool:
+        if self.largar_alca():
+            self.apontado = None
+            return True
         havia, self.marcados = bool(self.marcados), []
         self.update()
         return havia
@@ -104,7 +113,7 @@ class Quadro3D(QWidget):
 
     @property
     def ultimo_ponto(self):
-        return self.marcados[-1] if self.marcados else None
+        return self.origem_da_alca or (self.marcados[-1] if self.marcados else None)
 
     @property
     def cursor_no_espaco(self):
@@ -141,7 +150,13 @@ class Quadro3D(QWidget):
             self._botao = None
             return
         self._botao, self._de, self._ate, self._andou = ev.button(), ev.position(), ev.position(), False
-        if ev.button() == Qt.MouseButton.LeftButton and self.ferramenta not in qd.ESCOLHEM:
+        if ev.button() == Qt.MouseButton.LeftButton and self.alca is not None:      # o segundo clique
+            self._botao = None
+            self.apontar(ev.position(), ev.modifiers())
+            self.soltar_alca(self._destino())
+        elif ev.button() == Qt.MouseButton.LeftButton and self.ferramenta == qd.SELECIONAR and (k := self.alca_em(ev.position())) is not None:
+            self.pegar_alca(k)
+        elif ev.button() == Qt.MouseButton.LeftButton and self.ferramenta not in qd.ESCOLHEM:
             self._botao = None
             self.apontar(ev.position(), ev.modifiers())
             if self.apontado is not None and not (self.ferramenta == MOVER and not self.marcados and self.apontado.tipo != "Nó"):
@@ -160,7 +175,9 @@ class Quadro3D(QWidget):
             return
         self._andou, self._ate = True, ev.position()
         gira = self._botao == Qt.MouseButton.RightButton or ev.modifiers() & Qt.KeyboardModifier.ShiftModifier
-        if self._botao == Qt.MouseButton.LeftButton:
+        if self.alca is not None and self._botao == Qt.MouseButton.LeftButton:
+            self.apontar(ev.position(), ev.modifiers())
+        elif self._botao == Qt.MouseButton.LeftButton:
             pass                                                   # a janela de seleção
         elif gira:
             self._camera().girar(d.x(), d.y())
@@ -179,6 +196,9 @@ class Quadro3D(QWidget):
                 if peca is not None:
                     self.ultimo_menu = ev.position().toTuple()
                     self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
+        elif botao == Qt.MouseButton.LeftButton and self.alca is not None:
+            if self._andou:                                        # sem arrasto, a ponta fica presa ao cursor até o segundo clique
+                self.soltar_alca(self._destino())
         elif botao == Qt.MouseButton.LeftButton and self._andou:
             ids, nos = e3.na_janela(self.conteudo, self._camera(), self._de.toTuple(), ev.position().toTuple(), self._com_corpo)
             self.janelaEscolheu.emit(ids, nos, soma)
@@ -188,8 +208,9 @@ class Quadro3D(QWidget):
 
     def _clicar(self, q, soma: bool) -> None:
         camera = self._camera()
+        self.onde_clicou = QPointF(*q)
         self.ultimo_clique = QPointF(*q)
-        no = min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos and self.ferramenta != qd.LIGACAO else ())
+        no = None if self.ferramenta in (qd.LIGACAO, qd.AJUSTE) else min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
                   if math.dist(camera.na_tela(n.ponto), q) <= NO_PX), default=None)
         if no is not None:
             self.nosEscolhidos.emit([self.conteudo.nos[no[2]].ponto], soma)
@@ -210,9 +231,10 @@ class Quadro3D(QWidget):
 
     def apontar(self, pos, modificadores=Qt.KeyboardModifier.NoModifier) -> None:
         camera = self._camera()
-        self.apontado = None if self.ferramenta in qd.ESCOLHEM else e3.apontar(
-            self.conteudo, camera, (pos.x(), pos.y()), self.ultimo_ponto, plano=self.plano, cota=self.cota, divisoes=self.divisoes,
-            preso=bool(modificadores & Qt.KeyboardModifier.ShiftModifier) and bool(self.marcados))
+        self.apontado = None if self.ferramenta in qd.ESCOLHEM and self.alca is None else e3.apontar(
+            self.outras or self.conteudo, camera, (pos.x(), pos.y()), self.ultimo_ponto, plano=self.plano, cota=self.cota, divisoes=self.divisoes,
+            preso=bool(modificadores & Qt.KeyboardModifier.ShiftModifier) and self.ultimo_ponto is not None, fixo=self.fixo_da_alca)
+        self._escrever_na_mao()
         self.cursorMudou.emit(self._texto_do_cursor())
         self.update()
 
@@ -226,12 +248,52 @@ class Quadro3D(QWidget):
     # --- desenho ------------------------------------------------------------------------------------------------------
     def paintEvent(self, _ev) -> None:  # noqa: N802
         self._camera()
-        p = QPainter(self)
+        estado = self._estado_do_fundo()
+        if estado != self._estado_pintado:                         # o cursor andando só repinta o que está na mão
+            self._fundo, self._estado_pintado = self._pintar_fundo(), estado
+        p = self._pintor(self)
+        p.drawPixmap(0, 0, self._fundo)
+        self._destaque(p)
+        self._centro_de_gravidade(p)
+        self._traco(p)
+        self._desenhar_alcas(p)
+        self.editor.pintar(p)
+        lgr.pintar_ordem(self, p, self._t)
+        self._eixos(p)
+        if self.scu is not None:
+            qd.desenhar_scu(p, self.scu, self._t, self.scu_em_uso)
+        if self._botao == Qt.MouseButton.LeftButton and self._andou and self.alca is None:
+            corta = self._ate.x() < self._de.x()
+            cor = QColor(CORES.petroleo)
+            p.setPen(qd._caneta(cor, 1.2, Qt.PenStyle.DashLine if corta else Qt.PenStyle.SolidLine))  # noqa: SLF001
+            cor.setAlpha(30)
+            p.setBrush(cor)
+            p.drawRect(QRectF(self._de, self._ate).normalized())
+        p.end()
+
+    def _pintor(self, onde) -> QPainter:
+        p = QPainter(onde)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.fillRect(self.rect(), QColor(CORES.fundo_vista))
         fonte = QFont(self.font())
         fonte.setPixelSize(12)
         p.setFont(fonte)
+        return p
+
+    def _estado_do_fundo(self) -> tuple:
+        """Tudo o que muda o desenho da estrutura."""
+        c = self.camera
+        return (self.size().toTuple(), self.devicePixelRatioF(), self.font().key(), CORES.fundo_vista, CORES.texto,
+                c.giro, c.altura, c.escala, c.alvo, id(self.conteudo), self.selecao, tuple(self.nos_escolhidos), tuple(self.previa), tuple(self.marcados),
+                frozenset(self.sem_nome), self.plano, self.cota, self.mostrar_nomes, self.mostrar_nos, self.mostrar_cargas, self._girando,
+                self.em_conjunto, self.mostrar_rotulos, tuple(self.cores.items()), self.editor.esconde)
+
+    def _pintar_fundo(self) -> QPixmap:
+        """A estrutura com malha, níveis, nós, cargas e nomes, sem o que acompanha o cursor."""
+        razao = self.devicePixelRatioF()
+        imagem = QPixmap(self.size() * razao)
+        imagem.setDevicePixelRatio(razao)
+        imagem.fill(QColor(CORES.fundo_vista))
+        p = self._pintor(imagem)
         self._ocupados = qd.Ocupados()
         self._malha(p)
         self._niveis(p)
@@ -242,23 +304,16 @@ class Quadro3D(QWidget):
         if self.mostrar_cargas:
             self._cargas(p)
         self._nomes(p)
-        self._destaque(p)
-        self._centro_de_gravidade(p)
-        self._traco(p)
-        self.editor.pintar(p)
-        lgr.pintar_ordem(self, p, self._t)
-        self._eixos(p)
-        if self._botao == Qt.MouseButton.LeftButton and self._andou:
-            corta = self._ate.x() < self._de.x()
-            cor = QColor(CORES.petroleo)
-            p.setPen(qd._caneta(cor, 1.2, Qt.PenStyle.DashLine if corta else Qt.PenStyle.SolidLine))  # noqa: SLF001
-            cor.setAlpha(30)
-            p.setBrush(cor)
-            p.drawRect(QRectF(self._de, self._ate).normalized())
         p.end()
+        return imagem
 
     def _t(self, ponto) -> QPointF:
         return QPointF(*self.camera.na_tela(ponto))
+
+    _ponto_na_tela = _t
+
+    def _destino(self):
+        return self.apontado.ponto if self.apontado is not None else None
 
     def _reta(self, p, a, b) -> None:
         p.drawLine(self._t(a), self._t(b))
@@ -566,7 +621,7 @@ class Quadro3D(QWidget):
 
     def _traco(self, p) -> None:
         a = self.apontado
-        if self.ferramenta in qd.ESCOLHEM:
+        if self.ferramenta in qd.ESCOLHEM and self.alca is None:
             return
         ultimo = self.ultimo_ponto
         if ultimo is not None and a is not None:
@@ -580,8 +635,9 @@ class Quadro3D(QWidget):
                 for k, (u, v) in enumerate(zip(cantos, cantos[1:])):
                     p.setPen(qd._caneta(CORES_DOS_EIXOS[k], 1.0, Qt.PenStyle.DotLine))  # noqa: SLF001
                     self._reta(p, u, v)
-            p.setPen(qd._caneta(CORES.ambar, 2.2))  # noqa: SLF001
-            self._reta(p, ultimo, a.ponto)
+            if self.alca is None:
+                p.setPen(qd._caneta(CORES.ambar, 2.2))  # noqa: SLF001
+                self._reta(p, ultimo, a.ponto)
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QColor(CORES.ambar))
         for q in self.marcados:

@@ -306,6 +306,8 @@ def _casos(modelo, combinacao: str | None, molas: str | None) -> list[tuple[str,
     from estructo.fundacoes.blocos.cargas import CARACTERISTICA
     if not modelo.elementos and not modelo.rasas:
         raise ValueError("Nenhuma fundação ficou com as molas do solo: não há bacia de recalques.")
+    if combinacao is not None and modelo.na_etapa("", combinacao) != (modelo, combinacao):      # D-3616, 5
+        raise ValueError("A bacia de recalques é a da estrutura acabada, sem as etapas de montagem: escolha uma combinação dela ou uma envoltória.")
     nomes = [combinacao] if combinacao is not None else [c.nome for c in modelo.combinacoes if c.finalidade == CARACTERISTICA]
     if not nomes:
         raise ValueError("O edifício não tem combinações características.")

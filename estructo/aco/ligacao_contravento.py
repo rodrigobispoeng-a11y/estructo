@@ -540,6 +540,9 @@ def ponta_usual(d: float) -> PontaDaRedonda:
 
 def sugerir(p: lt.Parametros, diagonais: list[lt.Diagonal], como: str = POR_CHAPA, onde: str = lt.MESA) -> lt.Parametros:
     """`p` com as medidas usuais da chapa de nó destas diagonais. No cruzamento, `p` só dá o aço."""
+    lt._recusar_o_t(p.tipo, p.viga, p.contra or Contravento())
+    if p.mesa_de_baixo and p.pilar is not None and p.tipo != lt.BASE:
+        return replace(sugerir(replace(p, pilar=lt.pilar_de_frente(p), mesa_de_baixo=False), diagonais, como, onde), pilar=p.pilar, mesa_de_baixo=True)
     chapas = [1000 * (s.h - 2 * s.tf if s.forma == "U" else s.b) for s in (d.barra.secao for d in diagonais) if s.forma != REDONDA]
     aba = min([*chapas, *(d.redonda.largura for d in diagonais if d.redonda)])
     d = 12.7 if aba < 60 else 15.9 if aba < 75 else 19.05

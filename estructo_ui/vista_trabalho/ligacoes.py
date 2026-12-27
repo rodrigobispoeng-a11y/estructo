@@ -28,7 +28,9 @@ from estructo_ui.vista_trabalho import quadro as qd
 
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada", lgm.CANTONEIRAS: "ligacao_cantoneiras",
-            lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
+            lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
+            lgm.SUPORTE: "ligacao_suporte_terca", lgm.SUPORTE_DA_LONGARINA: "ligacao_suporte_longarina",
+            lgm.ENCONTRO: "recorte_encontro"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
@@ -36,7 +38,11 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.JOELHO: "Escolha a viga inclinada e o pilar, com as almas no mesmo plano. Uma janela no 3D pega os dois lados do pórtico de uma vez.",
         lgm.CUMEEIRA: "Escolha as duas vigas que se encontram na cumeeira.",
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
-        lgm.ENRIJECEDORES: "Escolha uma ou mais peças."}
+        lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
+        lgm.ENCONTRO: "Escolha o perfil a cortar e o que ele encontra. Uma janela no 3D pega vários encontros de uma vez.",
+        lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher.",
+        lgm.SUPORTE_DA_LONGARINA: "Escolha as longarinas. A macro acha os pilares e montantes, ou usa só os que você também escolher."}
+SEM_CHANFRO = {"chanfro_x": None, "chanfro_y": None, "canto": 0.0}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
 COPIAR, COPIAR_VARIAS = "copiar_ligacao", "copiar_varias"          # MET.29e
@@ -151,6 +157,9 @@ class PainelLigacao(mc.PainelMacro):
         self.coluna.insertWidget(4, self._faixa_do_grupo())
         self.coluna.insertWidget(self.coluna.count() - 1, self.avisos)
         self.coluna.insertWidget(self.coluna.count() - 1, self.trocar)
+        self.botao_chanfros = QPushButton("Levar os chanfros aos outros suportes", toolTip="Aplica este suporte e põe os mesmos chanfros nas nervuras dos outros")
+        self.botao_chanfros.hide()
+        self.coluna.insertWidget(self.coluna.count() - 1, self.botao_chanfros)
         self.botao_apagar.setToolTip("Apaga as chapas, os parafusos e as soldas da ligação. O perfil volta a ficar inteiro.")
 
     def _faixa_do_grupo(self) -> QWidget:
@@ -258,6 +267,8 @@ class PainelLigacao(mc.PainelMacro):
                 campo.setPlaceholderText(f"auto: {valor}" if valor else "auto")
             elif isinstance(campo, CampoNumerico):
                 campo.editor.setPlaceholderText(f"auto: {formatar_numero(valor, 0 if abs(valor - round(valor)) < 0.05 else 1)}" if valor is not None else "auto")
+        self.botao_chanfros.setVisible(feito is not None and self.tipo in lgm.SUPORTES and not self.botao_apagar.isHidden()
+                                       and self.valores()["nervura"] in lgm.NERVURAS)
         self.desenho.definir(feito.vista if feito is not None else None)
         self.avisos.setText("\n".join(feito.avisos) if feito is not None else "")
         self.avisos.setVisible(bool(self.avisos.text()))
@@ -276,6 +287,8 @@ class ModoLigacoes:
         barra.addSeparator()
         self.acoes[lgr.LIGAR] = acao
         for tipo in lgm.TIPOS:
+            if tipo == lgm.ENCONTRO:                        # MET.34: fica na barra Ajuste
+                continue
             acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), tipo, self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
             barra.addAction(acao)
@@ -284,7 +297,7 @@ class ModoLigacoes:
         for nome, texto, desenho, dica, funcao in (            # MET.29
                 ("ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto", "Os nós, os grupos sugeridos pelos esforços e o dimensionamento.",
                  lambda: self.ligacoes_do_projeto.abrir_lista()),
-                ("importar_ligacoes", "Importar ligações", "importar_ligacoes", "Traz para o 3D as ligações dimensionadas que atendem.",
+                ("importar_ligacoes", "Importar ligações", "importar_ligacoes", "Traz para o 3D as ligações e os suportes das terças que atendem.",
                  self.importar_ligacoes)):
             acao = QAction(icone(desenho), texto, self, toolTip=dica)
             acao.triggered.connect(lambda _=False, f=funcao: f())
@@ -314,6 +327,7 @@ class ModoLigacoes:
         self.painel_ligacao.mudou.connect(self._atualizar_ligacao)
         self.painel_ligacao.aplicar.connect(self.aplicar_ligacao)
         self.painel_ligacao.apagar.connect(self.apagar_ligacao)
+        self.painel_ligacao.botao_chanfros.clicked.connect(self.levar_chanfros)
         self.painel_ligacao.vinculo.connect(self._do_grupo)
         self.copia: tuple[str, bool] | None = None          # MET.29e: a ligação que se copia e se as cópias a seguem
         self.vai_ao_grupo = ""                               # MET.29f: a ligação que espera o clique na que vai seguir
@@ -467,6 +481,12 @@ class ModoLigacoes:
             self.lugar = None
         if ids:
             self.definir_selecao(self.selecao - novas if novas <= self.selecao else self.selecao | novas)
+            feita = next((x for x in self.edificio.ligacoes_metalicas if x.tipo == self.tipo_da_ligacao == lgm.ENCONTRO and set(x.pecas) == self.selecao), None)
+            if feita is not None:                           # MET.34: o corte não tem chapa em que clicar; escolher as duas peças o abre
+                self.usar(qd.SELECIONAR)
+                self._mostrar_ligacao(feita)
+                self.avisar(f"{feita.nome}: estas peças já têm o corte. Mude os valores ou apague.")
+                return
         self._por_na_ordem()
         self._escolher_o_tipo()
         self._atualizar_ligacao()
@@ -489,6 +509,8 @@ class ModoLigacoes:
         if self._falta():
             raise cm.ComandoRecusado("")
         if not novas:
+            if self.tipo_da_ligacao == lgm.ENCONTRO and len(self.selecao) > 1:
+                raise cm.ComandoRecusado("nenhuma ponta chega perto da outra peça, ou o corte já existe. Leve a ponta até lá com «Estender»")
             raise cm.ComandoRecusado(self._porque_nao())
         fora: list[str] = []
         return lgm.lancar(self.edificio, novas[:no_maximo], puladas=fora), fora, len(novas)
@@ -520,7 +542,10 @@ class ModoLigacoes:
             pode = bool(dif.criados or dif.alterados or dif.apagados) and not dif.sem_mudanca
             if pode:
                 previa = [(c.ponto(*a), c.ponto(*b)) for c in prontas if isinstance(c, ps.ChapaMetalica) for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]])]
-            texto = _resumo(feito) if todas == 1 else f"{todas} ligações. A primeira tem {_resumo(feito)}"
+                for x in ligacoes if ligacoes[0].tipo == lgm.ENCONTRO else ():        # MET.34: sem chapa, a prévia é o corte
+                    previa += gerar(self.edificio, copy.deepcopy(x)).linhas
+            texto = _resumo(feito) if todas == 1 else f"{todas} encontros a cortar." if ligacoes[0].tipo == lgm.ENCONTRO else \
+                f"{todas} ligações. A primeira tem {_resumo(feito)}"
             if self.ligacao is not None and len(ligacoes) > 1:                      # MET.29e: a mestre leva as escravas
                 texto += f" {'Muda' if len(ligacoes) == 2 else 'Mudam'} junto {_lista(ligacoes[1:])}."
                 if sem := [x for x in ligacoes[1:] if x.problema]:
@@ -600,7 +625,7 @@ class ModoLigacoes:
             self._mostrar_grupo()
             if escolher:
                 chapas = {c.id for c in self.edificio.chapas_metalicas}
-                self.definir_selecao([i for i in ligacao.criadas.values() if i in chapas][:1])
+                self.definir_selecao([i for i in ligacao.criadas.values() if i in chapas][:1] or ligacao.pecas)
                 self.chave_editada = al.chave_da_peca(ligacao, next(iter(self.selecao), ""))
                 self.elementoClicado.emit("", True)
             self._atualizar_ligacao()
@@ -637,6 +662,31 @@ class ModoLigacoes:
                 self._mostrar_grupo()
                 self._atualizar_ligacao()
 
+    def levar_chanfros(self) -> bool:
+        """Os chanfros do painel nas nervuras de todos os suportes de terça, num passo só."""
+        v = self.painel_ligacao.valores()
+        novos = {k: v[k] for k in ("chanfro_x", "chanfro_y", "canto")}
+        fora: list[str] = []
+        try:
+            if not self.painel_ligacao.valido():
+                raise cm.ComandoRecusado("corrija os valores marcados")
+            outros = [replace(x, parametros={**x.parametros, **novos}) for x in self.edificio.ligacoes_metalicas
+                      if x.id != self.ligacao.id and x.tipo == self.ligacao.tipo and x.parametros.get("nervura") in lgm.NERVURAS
+                      and {k: x.parametros.get(k, p) for k, p in SEM_CHANFRO.items()} != novos]
+            dif = lgm.lancar(self.edificio, [replace(self.ligacao, parametros=v), *outros], "Chanfrar as nervuras dos suportes", puladas=fora)
+        except cm.ComandoRecusado as recusa:
+            self.avisar(f"Não feito: {recusa}.")
+            return False
+        if not self.executor(dif):
+            self.avisar(self.recusa() or "Não feito: o modelo recusou.")
+            return False
+        self.recarregar()
+        self._mostrar_ligacao(next(x for x in self.edificio.ligacoes_metalicas if x.id == self.ligacao.id))
+        n = len(outros) - len(fora)
+        self.avisar(("Os outros suportes já tinham estes chanfros." if not outros else "Suporte refeito." if not n else f"Chanfros levados a {n} suporte{'s' if n != 1 else ''}.")
+                    + (f" {len(fora)} não couberam: {fora[0]}." if fora else ""))
+        return True
+
     def apagar_ligacao(self) -> None:
         if self.ligacao is not None and self.executor(cm.apagar(self.edificio, [self.ligacao.id])):
             self.avisar(f"{self.ligacao.nome} apagada.")
@@ -653,6 +703,8 @@ def texto_do_calculo(edificio, ligacao, dona) -> str:
 
 
 def _resumo(feito) -> str:
+    if feito.linhas and not feito.chapas:                   # MET.34
+        return _conta(len({i for i, *_ in (*feito.cortes, *feito.recortes)}), "peça cortada", "peças cortadas") + "."
     n = sum(len(g.lugares) for g in feito.parafusos.values())
     chumbador = any(g.chumbador for g in feito.parafusos.values())
     cantoneiras = sum(1 for c in feito.chapas.values() if c.perfil)

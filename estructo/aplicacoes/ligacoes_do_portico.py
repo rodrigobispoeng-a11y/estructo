@@ -61,14 +61,12 @@ SEGUE = 0.05                     # m: o banzo de dois perfis recebe a chapa onde
 @dataclass(frozen=True)
 class Ponta:
     """Uma ocorrência da ligação: onde fica e os eixos de N, Vy e Vz na calculadora, com X do apoio para dentro da peça. `peca` é a que traz o
-    esforço. `outras`: as barras que chegam ao mesmo pé, como a diagonal do pilar treliçado e o contraventamento, cuja força também passa pela base.
-    Na viga U, −Y é sempre para as costas: numa das pontas dela os eixos são os de um espelho (D-3521)."""
+    esforço. Na viga U, −Y é sempre para as costas: numa das pontas dela os eixos são os de um espelho (D-3521)."""
     peca: str
     o: tuple
     X: tuple
     Y: tuple
     Z: tuple
-    outras: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -377,17 +375,6 @@ def _na_ponta_da_viga(i: str, x) -> Ponta:
     return replace(p, Y=_t(x.Y)) if _de_u(x.q.nome) else p
 
 
-def _chegam_ao_pe(edificio, i: str, pe) -> tuple[str, ...]:
-    """As barras de aço que terminam no pé da peça `i` ou passam por ele."""
-    barras = [b for b in edificio.barras_metalicas if b.id != i]
-    if not barras:
-        return ()
-    p = np.array([(b.inicio, b.fim) for b in barras], float) - np.asarray(pe, float)
-    d = p[:, 1] - p[:, 0]
-    t = np.clip(-(p[:, 0] * d).sum(axis=1) / np.maximum((d * d).sum(axis=1), 1e-12), 0.0, 1.0)
-    return tuple(barras[k].id for k in np.flatnonzero(np.linalg.norm(p[:, 0] + t[:, None] * d, axis=1) < NO_PE))
-
-
 def _pe(edificio, i: str, todas) -> Lugar:
     q, pe, fora = min(_obra(edificio, lgm.BASE, [i]).pontas(i), key=lambda t: t[1][2])
     forma, invertida = pf.perfil(q.nome).forma, q.R[2, 0] < 0                        # lançada de cima para baixo
@@ -405,7 +392,6 @@ def _pe(edificio, i: str, todas) -> Lugar:
     if not motivo:
         concreto, motivo = cb.sob_o_pe(edificio, i, meio, alma)
     ponta = _ponta(i, meio, np.array([0.0, 0.0, 1.0]), alma)                         # N, Vy e Vz da base: para cima, nas mesas e na alma
-    ponta = replace(ponta, outras=_chegam_ao_pe(edificio, i, pe) if not motivo else ())
     return Lugar((i,), "" if motivo else lgp.BASE, _t(meio), ("", medidas[1].perfil if medidas else q.nome), (ponta,), motivo, medidas=medidas, concreto=concreto)
 
 
@@ -945,14 +931,16 @@ class Esforcos:
         return Demanda([n for q in lidos for n in q[0]], valores, rotulada, np.repeat(np.arange(len(lidos)), [len(q[0]) for q in lidos]))
 
     def nas_barras(self, x: Lugar, ids) -> np.ndarray | None:
-        """kN, a normal de cada barra de `ids` no pé `x` (colunas), nas combinações de `no_lugar` (linhas); tração positiva. None quando o pórtico não tem uma delas."""
+        """kN, a normal de cada barra de `ids` no pé `x` (colunas), nas combinações de `no_lugar` (linhas); tração positiva. A barra lançada um
+        pouco acima do pé tem um nó só dela no pilar, e a força se lê ali. None quando o pórtico não tem uma delas."""
         p, colunas = x.pontas[0], []
         total, saem = self._reacao(p), self._no_pe(p)[1]
         for i in ids:
-            trecho = next((q for q in saem if q[0] == i), None)
-            if total is None or trecho is None:
+            trechos = [q[1:3] for q in saem if q[0] == i] or \
+                [(self.xyz[q], self.xyz[r]) for k in self.da_peca.get(i, ()) for b in self.v.pecas[k].barras for q, r in ((b.no_i, b.no_j), (b.no_j, b.no_i))]
+            if total is None or not trechos:
                 return None
-            _i, perto, longe, _braco = trecho
+            perto, longe = min(trechos, key=lambda q: math.dist(q[0], p.o))
             d = (longe - perto) / np.linalg.norm(longe - perto)
             lido = self._na_ponta(replace(p, o=tuple(perto)), i, d)
             if lido is None or (juntas := _mesmas_combinacoes(total[0], lido[0])) is None or len(juntas[0]) != len(total[0]):

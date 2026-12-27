@@ -212,7 +212,8 @@ def _bases(lida, *nomes):
 def test_a_chapa_da_prancha_nos_eixos_da_base():
     """P1: a diagonal vai de (0; 0; 0) a (6,00; 0; 4,00), com o ponto de cima no eixo da viga, 3,845, e daí os 155 mm até a face dela (D-3751): 3,69. A placa sugerida
     tem 25 sobre 60 de argamassa, e a diagonal aponta para o topo dela, 0,085 (D-3752): atan(3,605/6,00) = 31,00°. O tubo fica 15 mm acima da placa:
-    (15 + 44,45·cos)/sen = 53,10/0,5150 = 103,1, em múltiplo de 5: 105 mm do ponto de trabalho. O pé vai da alma, 3,8, até 10 mm da borda da placa de 200."""
+    (15 + 44,45·cos)/sen = 53,10/0,5150 = 103,1, em múltiplo de 5: 105 mm do ponto de trabalho. A arruela do chumbador fica fora do
+    caminho. O pé vai da alma, 3,8, até 10 mm da borda da placa de 200."""
     p, e = galpao()
     lida = _leitura(p, e)
     x, = _bases(lida, "P1")
@@ -290,6 +291,26 @@ def test_a_reacao_e_a_do_pilar_mais_a_das_barras(com_portico):
     d /= np.linalg.norm(d)
     esperado = so_pilar[:, :3] + n * (np.array([x.pontas[0].X, x.pontas[0].Y, x.pontas[0].Z]) @ d)
     assert np.abs(n).max() > 10 and np.abs(esperado - tudo[:, :3]).max() < 0.5
+
+
+def test_a_diagonal_lancada_no_topo_da_placa_tambem_traz_a_forca():
+    """Com o pé da diagonal 85 mm acima do pé do pilar, onde fica o topo da placa, ela tem um nó só dela. No nó, o que o pilar leva abaixo menos o que leva acima é a força da
+    barra, em cada combinação. Faltam os pesos: metade da diagonal (0,22 kN) e 85 mm de pilar (0,04 kN), vezes 1,4: 0,37 kN."""
+    from estructo.execucao_global import portico_para_consulta
+    p, e = galpao()
+    for b in e.barras_metalicas:
+        if b.funcao == "Contraventamento" and b.inicio[2] == 0:
+            b.inicio = (*b.inicio[:2], 0.085)
+    lida = _leitura(p, e, lp.Esforcos(p, e, portico_para_consulta(p, e, "teste")), "m")
+    x, = _bases(lida, "P1")
+    y = lj.nova(lida, [x])
+    _nos, ids = nb.do_lugar(p, e, x, gd.ler(y.entrada))
+    n, tudo, ponta = lida.nas_barras(x, ids), lida.demanda(x), x.pontas[0]
+    nomes, acima, _r = lida.esforcos._na_ponta(replace(ponta, o=(*ponta.o[:2], 0.085)))
+    barra = next(b for b in e.barras_metalicas if b.id == ids[0])
+    d = np.array(barra.fim) - np.array(barra.inicio)
+    assert y.origem == lgp.DO_PORTICO and nomes == tudo.nomes and np.abs(n).max() > 10.0
+    assert tudo.valores[:, :3] - acima[:, :3] == pytest.approx(n * (np.array([ponta.X, ponta.Y, ponta.Z]) @ (d / np.linalg.norm(d))), abs=0.37)
 
 
 def test_os_casos_levam_a_forca_da_mesma_combinacao(com_portico):

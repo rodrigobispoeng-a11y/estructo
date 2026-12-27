@@ -16,9 +16,12 @@ from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
 from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import importar_ligacoes as il
+from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_projeto as lgp
 from tests.test_base_na_fundacao_met20k import _bases, _leitura, _sapata
+from tests.test_joelho_e_cumeeira_as4h import COLUNA, portico
 from tests.test_ligacoes_do_projeto_met29 import galpao
 
 QUATRO = [(i * 150.0, j * 150.0) for i in (-1, 1) for j in (-1, 1)]
@@ -192,6 +195,22 @@ def test_as_vizinhas_vem_da_mesma_fundacao():
     # só a primeira na ligação: a outra entra com as medidas usuais do perfil dela
     so = gd.ler(lj.nova(lida, dos[:1]).entrada)
     assert [(v.placa, v.chumbadores) for v in so.vizinhas[0]] == [((so.placa_x, so.placa_y), tuple(so.furos.posicoes))]
+
+
+@pytest.mark.parametrize("coluna", ["W 310 × 52,0", COLUNA])
+def test_ao_lado_do_pilar_de_altura_variavel(coluna):
+    """O IV 300/800 tem 300 mm no pé: a placa de partida dele sai dessa altura, e não dos 800 do topo."""
+    g = portico(coluna)
+    y = g.C1.inicio[1]
+    outro = bm.BarraMetalica("C3", inicio=(-1.2, y, 0.0), fim=(-1.2, y, g.C1.fim[2]), perfil=COLUNA, funcao=bm.PILAR, angulo=g.C1.angulo)
+    g.e.barras_metalicas.append(outro)
+    _sapata(g.e, g.C1.id, outro.id, origem=(-0.6, y), h=1.0)
+    lida = lj.Leitura(g.projeto, g.e, lp.lugares(g.e))
+    um, dele = (next(q for q in lida.lugares if q.no == lgp.BASE and q.pecas == (b.id,)) for b in (g.C1, outro))
+    sozinha = gd.ler(lj.nova(lida, [dele]).entrada)
+    vizinha, = gd.ler(lj.nova(lida, [um]).entrada).vizinhas[0]
+    assert vizinha.placa == (sozinha.placa_x, sozinha.placa_y) and 300.0 < vizinha.placa[0] < 800.0
+    assert lj.sugerir_grupos(lida)[0]
 
 
 def test_a_vizinha_longe_entra_enquanto_a_ruptura_da_borda_a_alcanca():

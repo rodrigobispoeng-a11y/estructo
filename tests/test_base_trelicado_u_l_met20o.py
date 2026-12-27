@@ -134,10 +134,9 @@ def test_a_barra_que_chega_ao_pe_entra_na_reacao():
         bm.BarraMetalica("P1", inicio=(0.0, 0.0, 0.0), fim=(0.0, 0.0, 4.0), perfil="W 200 × 35,9", funcao=bm.PILAR),
         bm.BarraMetalica("V1", inicio=(0.0, 0.0, 4.0), fim=(2.0, 0.0, 4.0), perfil="W 200 × 15,0", carga_permanente=30.0),
         bm.BarraMetalica("E1", inicio=(0.0, 0.0, 0.0), fim=(2.0, 0.0, 4.0), perfil="W 200 × 15,0")]
-    pilar, viga, escora = e.barras_metalicas
+    pilar = e.barras_metalicas[0]
     e.pavimentos[0].sapatas[-1].pilares = [pilar.id]
     (x,) = [q for q in _bases(e) if q.pecas == (pilar.id,)]
-    assert x.pontas[0].outras == (escora.id,)
     esf = lp.Esforcos(p, e, pdm.portico_resolvido(p, e))
     d = esf.no_lugar(x)
     n, vy, vz, _t, _my, mz = d.valores[d.nomes.index("ELU1")]

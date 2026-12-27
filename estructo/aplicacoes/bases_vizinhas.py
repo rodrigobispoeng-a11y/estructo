@@ -31,7 +31,7 @@ def _detalhe(y, ligacoes) -> tuple[tuple, tuple]:
     if x is not None:
         e = x.entrada
         return (float(e["placa_x"]), float(e["placa_y"])), tuple((float(a), float(b)) for a, b in e["furos"]["posicoes"])
-    p = cb.sugerir(lt.sugerir(lt.BASE, None, gd.barra("Pilar", y.perfis[1], ACO)), y.concreto)
+    p = cb.sugerir(lt.sugerir(lt.BASE, None, y.barra(1, ACO)), y.concreto)
     return (p.placa_x, p.placa_y), tuple(p.furos.posicoes)
 
 

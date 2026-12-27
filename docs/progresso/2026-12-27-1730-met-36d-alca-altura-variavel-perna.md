@@ -8,6 +8,8 @@
   «Pernas próprias» só quando há alguma. Vai com a cópia e com as escravas, e não fica nos últimos valores usados nem nos padrões do usuário.
 - A alça da posição corre no eixo da peça: na altura variável o meio da chapa sai dele, e a alça perdia o rótulo no arraste.
 - A perna própria não vai ao componente nativo do Tekla, que tem uma perna só; o envio avisa pelo caminho de sempre.
+- Corrigido: a viga de altura variável que chega de esquadro tinha a marca da mesa medida no eixo do pilar, e não na face; a 5 %, até 14 mm fora. Vinha da MET.36c.
+- Corrigido: apertar e soltar a alça sem andar, na primeira vez, dava erro.
 - Achar as marcas ao pegar a alça: 3 a 4 ms no pórtico de teste.
 
 Testes: `tests/test_ligar_met36d.py`, com as contas à mão. O teste da AS.4b que pedia a recusa do enrijecedor avulso passou a pedir a da chapa de nó. Capturas e GIF:

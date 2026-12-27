@@ -1,7 +1,8 @@
 """O enrijecedor posto no ponto clicado do perfil (MET.36b, pedido do Eng. Rodrigo de 26/12/2026). Sem Qt.
 
-O cursor prende na altura de cada mesa das peças que chegam pela mesa do perfil, de esquadro ou inclinadas, na alma das que chegam de topo ou por cima e no meio da peça; fora disso anda
-na medida redonda que o zoom permite distinguir. A alça da posição prende nos mesmos lugares (MET.36d), e a peça pode ter altura variável (D-3845). A geometria do enrijecedor é a da macro (`geometria.ligacoes_metalicas`).
+O cursor prende na altura de cada mesa das peças que chegam pela mesa do perfil, de esquadro ou inclinadas, na alma das que chegam de topo ou por cima e no
+meio da peça; fora disso anda na medida redonda que o zoom permite distinguir. A alça da posição prende nos mesmos lugares (MET.36d), e a peça pode ter altura
+variável (D-3845). A geometria do enrijecedor é a da macro (`geometria.ligacoes_metalicas`).
 """
 from __future__ import annotations
 
@@ -85,7 +86,7 @@ def _de_quem_chega(edificio, nome: str, q, trechos, inicio, eixo) -> list[Marca]
     alto = float(np.linalg.norm(np.array([*q.secao, *q.secao1]), axis=1).max())
     if fora > raio + alto + CHEGA:
         return []
-    inclinada = abs(float(w @ eixo)) > DE_ESQUADRO
+    inclinada = abs(float(w @ eixo)) > DE_ESQUADRO or bool(q.secao1)     # na altura variável a mesa se inclina com o eixo de esquadro
     varia = inclinada and any(x.secao1 for x in trechos)
     face = _face(edificio, q, trechos, inicio, eixo, n, s) if inclinada else 0.0
 
@@ -155,15 +156,15 @@ class Prende:
     reta: Reta
     falta: float
 
-    def em(self, valor: float, folga: float) -> tuple[float, str] | None:
-        """(a posição, em que prendeu) quando o enrijecedor na mão está a até `folga` de uma marca; tudo em mm."""
+    def em(self, valor: float, folga: float) -> tuple[float, Marca] | None:
+        """(a posição, a marca em que prendeu) quando o enrijecedor na mão está a até `folga` de uma marca; tudo em mm."""
         d, m = min(((abs(1000 * m.s - valor - self.falta), m) for m in self.reta.marcas), key=lambda t: t[0])
         posicao = round(1000 * m.s - self.falta, 1)
-        return (posicao, m.nome) if d <= folga and posicao >= 0 else None
+        return (posicao, m) if d <= folga and posicao >= 0 else None
 
-    def marcas(self) -> list[tuple[tuple, str]]:
-        """[(ponto no eixo da peça, nome)], para o desenho."""
-        return [(tuple(o + m.s * e for o, e in zip(self.reta.inicio, self.reta.eixo)), m.nome) for m in self.reta.marcas]
+    def marcas(self) -> list[tuple[tuple, Marca]]:
+        """[(ponto no eixo da peça, marca)], para o desenho."""
+        return [(tuple(o + m.s * e for o, e in zip(self.reta.inicio, self.reta.eixo)), m) for m in self.reta.marcas]
 
 
 def prende_a_alca(edificio, x: lm.LigacaoMetalica, ponto, valor: float) -> Prende | None:

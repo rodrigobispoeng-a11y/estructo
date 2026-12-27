@@ -83,15 +83,36 @@ def test_mesa_da_viga_inclinada_na_face_que_tambem_se_inclina():
     assert ms["na mesa de baixo de V1"] == pytest.approx((H - m + 0.015) / (1 - 0.003125), abs=2e-6)
 
 
+@pytest.mark.parametrize("pilar, face", [(W, 0.155), (COLUNA, None)])
+def test_viga_de_altura_variavel_de_esquadro_com_o_pilar(pilar, face):
+    """Viga de 4 m, de 800 a 400, em z = 3: cada mesa se inclina 0,05 e, na face do pilar a x, o meio dela está a 0,400 − 0,00625 − 0,05 x do eixo. No pilar de
+    300 a 800 em 8 m a face também se inclina: x = 0,150 + 0,03125 z. A conta à mão não separa a espessura no esquadro da mesa e a prumo: 0,008 mm."""
+    g = com_pilar_alto(pilar)  # noqa: F811
+    vb = bm.BarraMetalica("VB", inicio=(0.0, Y, 3.0), fim=(4.0, Y, 3.0), perfil=VIGA, funcao="Viga")
+    g.e.barras_metalicas.append(vb)
+    ms = marcas(g, g.C1)
+    for nome, sinal in (("cima", 1), ("baixo", -1)):
+        if face is not None:
+            z = 3 + sinal * (0.39375 - 0.05 * face)
+        else:                                                # z = 3 ± (0,39375 − 0,05 (0,150 + 0,03125 z))
+            z = (3 + sinal * (0.39375 - 0.0075)) / (1 + sinal * 0.05 * 0.03125)
+        assert ms[f"na mesa de {nome} de VB"] == pytest.approx(z, abs=1e-5)
+
+
 # --- a alça que prende ------------------------------------------------------------------------------------------------
+def em(p, valor):
+    posicao, marca = p.em(valor, 10.0)
+    return posicao, marca.nome
+
+
 def test_a_alca_prende_na_marca_a_menos_da_folga():
     g = com_pilar_alto()  # noqa: F811
     alvo = 1000 * marcas(g, g.C1)["na mesa de cima de V1"]
     [x] = fazer(g, lgm.ENRIJECEDORES, g.C1, posicao=5000.0)
     a = next(a for a in px.abrir(g.e, x, x.parametros, "EN1A").alcas if a.chave == "posicao")
     p = en.prende_a_alca(g.e, x, a.ponto, a.valor)
-    assert p.falta == 0.0 and p.em(alvo - 8.0, 10.0) == (round(alvo, 1), "na mesa de cima de V1")
-    assert p.em(alvo - 12.0, 10.0) is None and p.em(4003.0, 10.0) == (4000.0, "no meio")
+    assert p.falta == 0.0 and em(p, alvo - 8.0) == (round(alvo, 1), "na mesa de cima de V1")
+    assert p.em(alvo - 12.0, 10.0) is None and em(p, 4003.0) == (4000.0, "no meio")
     assert len(p.marcas()) == 3
 
 
@@ -101,7 +122,7 @@ def test_nos_repetidos_prende_o_que_esta_na_mao():
     [x] = fazer(g, lgm.ENRIJECEDORES, g.C1, posicao=2500.0, quantidade=3, passo=400.0)
     a = next(a for a in px.abrir(g.e, x, x.parametros, "EN3B").alcas if a.chave == "posicao")
     p = en.prende_a_alca(g.e, x, a.ponto, a.valor)
-    assert p.falta == pytest.approx(800.0) and p.em(3204.0, 10.0) == (pytest.approx(3200.0), "no meio")
+    assert p.falta == pytest.approx(800.0) and em(p, 3204.0) == (pytest.approx(3200.0), "no meio")
 
 
 def test_na_altura_variavel_a_alca_corre_no_eixo():
@@ -136,11 +157,14 @@ def test_puxar_a_alca_na_tela(vista):  # noqa: F811
     q = v.quadro
     q.grab()
     c, a = next((c, a) for c, a in q.editor._alcas if a.chave == "posicao")
+    for sinal in (QTest.mousePress, QTest.mouseRelease):                                    # apertar e soltar sem andar não muda nada
+        sinal(q, Qt.MouseButton.LeftButton, pos=c.toPoint())
+    assert e.ligacoes_metalicas[0].parametros["posicao"] == 1000 * meio - 300.0
     d = q.editor.na_tela(tuple(p + 0.297 * k for p, k in zip(a.ponto, a.direcao))) - c       # 3 mm antes do meio: pouco mais de 2 px
     QTest.mousePress(q, Qt.MouseButton.LeftButton, pos=c.toPoint())
     QTest.mouseMove(q, c.toPoint() + QPoint(round(d.x()), round(d.y())))
     esperar()
-    assert q.editor.presa == "no meio"
+    assert q.editor.presa.nome == "no meio"
     ditos = []
     q.editor._rotulo = lambda _p, _q, texto: ditos.append(texto)                        # o que a alça na mão diz
     q.grab()
@@ -285,6 +309,12 @@ def test_a_caixa_so_esta_na_tela(vista):  # noqa: F811
     x = e.ligacoes_metalicas[0]
     assert set(lgm.pernas_proprias(x.parametros).values()) == {11.0} and "perna própria" in ed.da_solda and ed.so_esta is True
     assert not v.painel_ligacao.campos[lgm.PROPRIAS].isHidden() and not v._valores_a_guardar()[lgm.PROPRIAS]
+    campo = v.painel_ligacao.campos[lgm.PROPRIAS]
+    certo = campo.text()
+    campo.setText("P1/CH = ")                                                               # pela metade: avisa e nada muda
+    ed.contagem.emit(SO_ESTA, False)
+    assert "não entendi" in v.statusBar().currentMessage() and v.so_esta_solda and e.ligacoes_metalicas[0].parametros[lgm.PROPRIAS] == certo
+    campo.setText(certo)
     v._so_esta(False)
     x = e.ligacoes_metalicas[0]
     assert not x.parametros[lgm.PROPRIAS] and ed.so_esta is False and v.painel_ligacao.campos[lgm.PROPRIAS].isHidden()

@@ -12,15 +12,19 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
                                QWidget)
 
+from estructo.aplicacoes import cores_aco as ca
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import layers_modelo as lm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
+from estructo_ui.legenda_mapa import LegendaMapa
+from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import ajuste as aj
 from estructo_ui.vista_trabalho import ligar as lgr
@@ -312,7 +316,16 @@ class Modo3D:
         self.plano.escolhaAlterada.connect(self._mudar_plano)
         self.caixa_nomes = QCheckBox("Nomes dos nós", checked=True)
         self.caixa_nomes.toggled.connect(self._mostrar_nomes)
-        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes):
+        self.cor_por = ""                                  # AS.8b: o campo que dá a cor; vazio, o layer
+        self.cores_desligadas: dict[str, frozenset] = {}
+        self.escolha_das_cores = CampoEscolha([("Layers", ""), *((nome, c) for c, nome in ca.NOMES.items())], "")
+        self.escolha_das_cores.setToolTip("A cor das peças de aço: a do layer, a do lote ou a da fase de montagem")
+        self.escolha_das_cores.escolhaAlterada.connect(self.colorir_por)
+        self.legenda_mapa = LegendaMapa(self.quadro_3d, self.quadro_3d)
+        self.legenda_mapa.criterioEscolhido.connect(self.colorir_por)
+        self.legenda_mapa.classeLigada.connect(self._ligar_classe)
+        self.legenda_mapa.fecharPedido.connect(lambda: self.colorir_por(""))
+        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes, QLabel(" Cores"), self.escolha_das_cores):
             linha.addWidget(w)
         linha.addStretch(1)
         return self.opcoes_3d
@@ -326,6 +339,33 @@ class Modo3D:
         if not self.em_3d:
             self._trocar_quadro(True)
         self._mostrar(enquadrar=True)
+
+    def colorir_por(self, campo: str) -> None:
+        """AS.8b: as peças do 3D na cor do lote ou da fase; "" volta à do layer."""
+        self.cor_por = campo
+        if campo and not self.em_3d:
+            self.abrir_3d()
+        self._pintar()
+
+    def _ligar_classe(self, chave: str, ligada: bool) -> None:
+        atuais = self.cores_desligadas.get(self.cor_por, frozenset())
+        self.cores_desligadas[self.cor_por] = atuais - {chave} if ligada else atuais | {chave}
+        self._pintar()
+
+    def _pintar(self) -> None:
+        """A cor de cada peça de aço, pelo modelo de agora: no plano, a do layer; no 3D, a escolhida, com a legenda."""
+        self.escolha_das_cores.definir_valor(self.cor_por)
+        self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
+        if self.cor_por:
+            do_aco = ca.valores(self.edificio, self.cor_por)
+            classes, desligadas = ca.classes(self.edificio, self.cor_por, do_aco), self.cores_desligadas.get(self.cor_por, frozenset())
+            cores = ca.cores(do_aco, classes, desligadas)
+            self.quadro_3d.cores = self.quadro_plano.cores | {i: cores.get(i, CORES.borda_forte) for i in do_aco}
+            self.legenda_mapa.oferecer(tuple(ca.NOMES.items()))
+            self.legenda_mapa.mostrar(self.cor_por, classes, ca.contar(do_aco), desligadas, False)
+        else:
+            self.legenda_mapa.hide()
+        self.quadro_3d.update()
 
     def _trocar_quadro(self, em_3d: bool) -> None:
         self.em_3d = em_3d

@@ -230,8 +230,31 @@ def _prisma(s):
     return planta.extrude(s.z1 - s.z0).translate((0.0, 0.0, s.z0))
 
 
+MESMO_CANTO, ARREDONDADO = 0.2, 0.03          # mm
+
+
 def _corpo(i: str, s) -> _Corpo:
     return _Corpo(i, s, *_caixa(s), s.volume(), 2000.0 * s.volume() / s.surface_area())
+
+
+def _soldados(pontos: np.ndarray) -> np.ndarray:
+    """Os cantos a menos de `MESMO_CANTO` um do outro passam a ser o mesmo: o arredondamento do arquivo e o plano da face inclinada os separam. Os lados
+    miúdos de um arco, em fila, não são um canto só: neles vale só o arredondamento."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+    unicos, de = np.unique(np.round(pontos, 2), axis=0, return_inverse=True)
+    n, saida, falta = len(unicos), unicos.copy(), np.ones(len(unicos), bool)
+    for limite in (MESMO_CANTO, ARREDONDADO):
+        pares = cKDTree(unicos).query_pairs(limite, output_type="ndarray")
+        grupo = connected_components(coo_matrix((np.ones(len(pares)), pares.T), shape=(n, n)), directed=False)[1]
+        lo, hi = np.full((n, 3), np.inf), np.full((n, 3), -np.inf)
+        np.minimum.at(lo, grupo, unicos)
+        np.maximum.at(hi, grupo, unicos)
+        junta = falta & ((hi - lo).max(1)[grupo] <= MESMO_CANTO)
+        saida[junta] = unicos[np.unique(grupo, return_index=True)[1]][grupo][junta]
+        falta &= ~junta
+    return saida[de.reshape(-1)]
 
 
 def _das_faces(faces, vazios):
@@ -249,7 +272,8 @@ def _das_faces(faces, vazios):
         virados = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) @ n < 0
         t[virados] = t[virados][:, ::-1]
         todos.append(t)
-    t = np.round(np.concatenate(todos) / 1000.0, 5)
+    t = np.concatenate(todos)
+    t = (_soldados(t.reshape(-1, 3)) / 1000.0).reshape(-1, 3, 3)
     try:
         s = solido_da_malha(t.reshape(-1, 3), np.arange(3 * len(t)).reshape(-1, 3))
     except ValueError:
@@ -523,7 +547,7 @@ class _Conferencia:
                     if not partes:
                         continue
                     i = x.elemento_id or f"{d.id}/{k}/{n}"
-                    self.detalhadas.add(i)
+                    self.detalhadas.update((i, *x.outros))
                     self.nomes.setdefault(i, p.marca or p.partes[0].nome or d.nome)
                     R = np.column_stack([x.es, x.eu, x.ev, np.array(x.origem, float) / 1000.0])
                     for s, f in partes:

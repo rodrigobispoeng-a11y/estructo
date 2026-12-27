@@ -1303,6 +1303,17 @@ def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
         esc = maiores[0]
 
 
+def _biseis(c) -> list[tuple]:
+    """[(ponta, ponta, mm que o bisel tira, o texto, se ele está na face que se vê)]: a linha em que o bisel acaba (MET.25m)."""
+    saida, n = [], len(c.contorno)
+    for x1, y1, x2, y2, graus in getattr(c, "biseis", ()):
+        tira = c.t * math.tan(math.radians(abs(graus)))
+        k = min(range(n), key=lambda k: math.dist(sorted((c.contorno[k], c.contorno[(k + 1) % n]))[0], (x1, y1)) + math.dist(sorted((c.contorno[k], c.contorno[(k + 1) % n]))[1], (x2, y2)))
+        dentro = ps.deslocado(c.contorno, {k: -tira})
+        saida.append((dentro[k], dentro[(k + 1) % n], tira, f"Bisel {_mm(round(tira, 1))} × {_mm(c.t)} ({_mm(abs(graus))}°){'' if graus < 0 else ', face oposta'}", graus < 0))
+    return saida
+
+
 def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     """O contorno com as cotas dos furos em cima e à esquerda e as dos cantos à direita e embaixo; a dobrada, com a seção."""
     f = _Folha(escala)
@@ -1349,6 +1360,9 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     for d, quantos in sorted(Counter(d for *_p, d in c.furos).items()):
         x, y, _d = max((q for q in c.furos if q[2] == d), key=lambda q: (q[0] + q[1], q[0]))
         mv.chamada_livre(f, oc, [f"{quantos}ø{_mm(d)}"], f.p((x, y)), raio=d / 2000.0, nivel=N_FURO)
+    for a, b, tira, texto, na_frente in _biseis(c):
+        f.reta(N_CHAPA, a, b, cheia=na_frente)
+        mv.chamada_livre(f, oc, [texto], f.p(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)), raio=0.0, nivel=N_CHAPA)
     if isinstance(c, px.ChapaExata) and (c.dobras or c.bordas or c.oblongos):
         _trabalho_da_chapa(f, oc, c)
     x0, y0, _x1, y1 = f.caixa()

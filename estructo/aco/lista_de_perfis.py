@@ -53,7 +53,7 @@ def _do_perfil(v: ve.Verificador, pecas: list[int], p: pf.Perfil) -> PerfilDaLis
         if not r.verificado:
             return PerfilDaLista(p.nome, p.massa, p.h, motivo=r.motivo)
         for x in r.verificacoes:
-            chave = {ESBELTEZ: "esbeltez", FLECHA: "flecha"}.get(x.nome, "resistencia")
+            chave = {ESBELTEZ: "esbeltez", FLECHA: "flecha", ve.MOVIMENTO: "flecha"}.get(x.nome, "resistencia")
             colunas[chave] = max(colunas.get(chave, 0.0), x.aproveitamento)
             if pior is None or x.aproveitamento > pior.aproveitamento:
                 pior = x

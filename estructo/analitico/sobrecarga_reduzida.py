@@ -103,21 +103,25 @@ def com_variavel_reduzida(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.An
     if not any(r > 0.0 for r in red.values()):
         return snap                                   # nenhum redutor informado: sem o caso (carga inteira)
 
-    def fator(nivel) -> float:
-        return 1.0 - red.get(nivel, 0.0)
-    cargas = [replace(c, id=f"{c.id}~R", caso=CASO, q=_escala(c.q, fator(_nivel_da_barra(snap, c.barra_id))))
+    da_viga = {v.id: pav.id for pav in edificio.pavimentos for v in pav.vigas}
+
+    def fator(nivel, origem=()) -> float:
+        """A carga da viga é da planta dela, também na ponta ligada à base do pilar, cujo nó é da planta de cima (D-4280)."""
+        o = next((o for o in origem if o.elemento_id in da_viga), None)
+        return 1.0 - red.get((da_viga[o.elemento_id], o.ocorrencia) if o is not None else nivel, 0.0)
+    cargas = [replace(c, id=f"{c.id}~R", caso=CASO, q=_escala(c.q, fator(_nivel_da_barra(snap, c.barra_id), _barra(snap, c.barra_id).origem[:1])))
               for c in snap.cargas if c.caso == ORIGINAL]
     conc = []
     for c in snap.cargas_concentradas:
         if c.caso == ORIGINAL:
-            f = fator(_nivel_da_barra(snap, c.barra_id, c.posicao))
+            f = fator(_nivel_da_barra(snap, c.barra_id, c.posicao), _barra(snap, c.barra_id).origem[:1])
             conc.append(replace(c, id=f"{c.id}~R", caso=CASO, forca=_escala(c.forca, f),
                                 momento=_escala(c.momento, f)))
     nodais = []
     for c in snap.cargas_nodais:
         if c.caso == ORIGINAL:
             n = snap.no(c.no)
-            f = fator((n.planta_id, n.ocorrencia))
+            f = fator((n.planta_id, n.ocorrencia), c.origem)
             nodais.append(replace(c, id=f"{c.id}~R", caso=CASO, forca=_escala(c.forca, f),
                                   momento=_escala(c.momento, f)))
     sup = []

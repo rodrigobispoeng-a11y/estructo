@@ -137,13 +137,15 @@ def cortar_no_scu(edificio, ids, scu: vt.VistaTrabalho, puladas: list | None = N
         nome = pecas[i][1].nome
         try:
             obra = gl._Obra(edificio, lgm.LigacaoMetalica(tipo=lgm.NA_PONTA, pecas=[i]))  # noqa: SLF001
-            pontas = rp._as_duas(obra, i)  # noqa: SLF001
+            # das repetições do pavimento, a que passa mais perto da origem do SCU
+            pontas = min(rp.das_linhas(obra, i), key=lambda t: float(np.linalg.norm(np.cross(o - t[0][1], t[0][2]))))
             q, inicio, _fora = pontas[0]
             c = float(n @ q.R[:, 0])
             if abs(c) < RASANTE:
                 raise lgm.LigacaoInvalida(f"o plano do SCU corre ao longo de {nome}: gire o SCU para ele atravessar a peça")
             onde = inicio + float((o - inicio) @ n) / c * q.R[:, 0]
-            k = min((0, 1), key=lambda j: float(np.linalg.norm(pontas[j][1] - onde)))
+            hoje = [corte[1] if (corte := rp.quem_corta(edificio, i, p, d, as_do_tipo=True)) is not None else p for _q, p, d in pontas]
+            k = min((0, 1), key=lambda j: float(np.linalg.norm(hoje[j] - onde)))
             q, ponta, fora = pontas[k]
             por_largura, por_altura = (math.atan(-float(n @ q.R[:, j]) / float(n @ fora)) for j in (1, 2))
             if max(abs(por_largura), abs(por_altura)) > math.radians(60) + 1e-9:
@@ -152,7 +154,7 @@ def cortar_no_scu(edificio, ids, scu: vt.VistaTrabalho, puladas: list | None = N
             ja = next((x for x in edificio.ligacoes_metalicas if x.tipo == lgm.NA_PONTA and x.pecas == [i] and x.parametros["ponta"] in (qual, lgm.NAS_DUAS)), None)
             if ja is not None and ja.parametros["ponta"] == lgm.NAS_DUAS:
                 raise lgm.LigacaoInvalida(f"{ja.nome} corta as duas pontas de {nome} por igual: separe uma da outra antes")
-            outra = rp.outra_que_corta(edificio, i, "", ponta, fora)
+            outra = rp.quem_corta(edificio, i, ponta, fora)
             daqui = ponta if outra is None else outra[1]
             v = {**(ja.parametros if ja is not None else {"recorte_cima": 0.0}), "ponta": qual, "recuo": round(1000 * float((daqui - onde) @ fora), 3) + 0.0,
                  "inclina_largura": round(por_largura, 9) + 0.0, "inclina_altura": round(por_altura, 9) + 0.0}

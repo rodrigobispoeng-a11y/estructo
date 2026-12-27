@@ -542,12 +542,24 @@ def _marcas(v: Vista, lados: bool) -> None:
         mv.chamada_livre(f, v.oc, [texto], alvo)
 
 
+def _da_quina(peca, a: float, b: float, em_cima: bool) -> float:
+    """mm do recorte, da quina mais comprida da mesa que ele tira ao fim dele. Na ponta inclinada a mesa pode acabar antes da ponta da peça (MET.42)."""
+    k = 0 if (a + b) / 2 < (peca.s0 + peca.s1) / 2 else 1
+    if not any(getattr(peca, "pontas", ())) or not peca.pontas[k] or peca.variacao:
+        return b - a
+    p, n = pf.perfil(peca.perfil), peca.pontas[k]
+    secao = [(1000 * u, 1000 * w) for u, w in pf.contorno(p)]
+    eixo = peca.eixos_dos_cortes(secao)[k]
+    ss = [eixo - (n[1] * u + n[2] * w) / n[0] for u, w in secao if (w > 0) == em_cima and abs(w) > p.h / 2 - p.tf - 0.1]
+    return b - max(a, min(ss)) if k == 0 else min(b, max(ss)) - a
+
+
 def _dos_recortes(v: Vista, peca) -> None:
     """MET.29g: as medidas de cada recorte da viga, uma vez as iguais: da ponta do perfil para dentro, a altura e o raio do canto."""
     ditos = set()
     meio = (peca.s0 + peca.s1) / 2
     for a, b, v0, v1, raio in sorted(getattr(peca, "recortes", ()), key=lambda r: (r[0], -r[2])):
-        texto = f"{_mm(b - a)}x{_mm(v1 - v0)}" + (f" R{_mm(raio)}" if raio else "")
+        texto = f"{_mm(_da_quina(peca, a, b, v0 + v1 > 0))}x{_mm(v1 - v0)}" + (f" R{_mm(raio)}" if raio else "")
         if texto not in ditos:
             ditos.add(texto)
             dentro, para = (b, 1.0) if (a + b) / 2 < meio else (a, -1.0)

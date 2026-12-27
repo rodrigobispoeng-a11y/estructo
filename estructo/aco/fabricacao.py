@@ -378,7 +378,9 @@ def _no_angulo(c: Conjunto, normais) -> Conjunto:
         return c
     contorno = [(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(c.perfil))]
     a, b = (_sobra(n, k, contorno) if n else 0.0 for k, n in enumerate(pontas))
-    return replace(c, s0=c.s0 - a, s1=c.s1 + b, pontas=pontas)
+    # o recorte que começa na ponta vai com ela até a quina
+    recortes = tuple((r[0] - a if r[0] < c.s0 + 1.0 else r[0], r[1] + b if r[1] > c.s1 - 1.0 else r[1], *r[2:]) for r in c.recortes)
+    return replace(c, s0=c.s0 - a, s1=c.s1 + b, pontas=pontas, recortes=recortes)
 
 
 def _bocas_nos_eixos(x, pontas, origem) -> tuple:
@@ -918,6 +920,7 @@ class _Montador:
             if s1 - s0 < 50:
                 self.f.avisos.append(f"{viga.nome}: trecho curto demais entre os apoios, sem detalhe de fabricação.")
                 continue
+            q.recortes[:] = [(max(r[0], s0), min(r[1], s1), *r[2:]) for r in q.recortes if r[1] > s0 + 0.5 and r[0] < s1 - 0.5]
             self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
             if viga.id in self.ligadas:                      # MET.34
                 pontos = [[c / 1000 for c in q.mundo(s, 0.0, 0.0)] for s in (s0, s1)]
@@ -992,9 +995,13 @@ class _Montador:
             if tipo == PELA_VINCULACAO:
                 tipo = SIMPLES if _articulada(viga, face, "fim" if ponta else "inicio") else TOPO
             if tipo == TOPO:
-                if p.forma == "I" and self._de_topo(viga, g, pilar, apoio, onde):
+                if any(self._dentes(g)):
+                    self.f.avisos.append(f"{viga.nome}: com a mesa recortada na ponta não há onde soldar a chapa de topo; saiu com chapa simples, que não "
+                                         "transmite momento.")
+                elif p.forma == "I" and self._de_topo(viga, g, pilar, apoio, onde):
                     return self.r.t_topo
-                self.sem_topo.append(viga.nome)
+                else:
+                    self.sem_topo.append(viga.nome)
             fora = (p.b - p.tw) / 2 if onde == "alma" else 0.0
             return self._simples(viga, g, pilar[0], pilar[1], apoio, onde, fora, 0.0, 0.0, p.tw if onde == "alma" else p.tf)
         outra = self._viga_em(face, viga.id, z0, z1)
@@ -1024,6 +1031,15 @@ class _Montador:
         # o recorte que só tira um dente não é ligação: a viga continua com a típica dela (MET.42)
         return any(math.dist([1000 * c for c in p], face) < 5.0 for a, b, _n in x.cortes for p in (a, b))
 
+    def _dentes(self, g: _Quadro) -> tuple[float, float]:
+        """mm que o usuário já tirou em cima e embaixo desta ponta (MET.42)."""
+        s, saida, no_fim = g.dono.local(g.origem)[0], [0.0, 0.0], _esc(g.es, g.dono.es) < 0
+        for a, b, v0, v1, _raio in g.dono.recortes:
+            if abs((b if no_fim else a) - s) < 200.0:        # a face pode ser a da mesa ou a da alma do apoio
+                k = 0 if v0 + v1 > 0 else 1
+                saida[k] = max(saida[k], v1 - v0)
+        return saida[0], saida[1]
+
     def _na_viga(self, viga, g: _Quadro, i: str, apoio: _Quadro, z0: float, z1: float) -> float:
         """A viga apoiada em viga: a alma chega à alma, com as mesas recortadas onde encontram as da outra."""
         p, w = _p(viga.perfil), _p(apoio.perfil)
@@ -1033,22 +1049,21 @@ class _Montador:
         em_cima = 5.0 * math.ceil((z1 - (topo - w.tf) + FOLGA_DO_RECORTE) / 5.0 - 1e-9) if z1 > topo - w.tf - FOLGA_DO_RECORTE and z0 < topo else 0.0
         embaixo = 5.0 * math.ceil(((topo - w.h + w.tf) - z0 + FOLGA_DO_RECORTE) / 5.0 - 1e-9) if z0 < topo - w.h + w.tf + FOLGA_DO_RECORTE else 0.0
         comprimento = fora + FOLGA_DO_RECORTE
+        # a mesa que o usuário já recortou fica com o recorte dele (MET.42)
+        dele = self._dentes(g)
+        if any(0.0 < a < b for a, b in zip(dele, (em_cima, embaixo))):
+            self.f.avisos.append(f"{viga.nome}: o recorte na ponta é menor que o que a mesa da viga de apoio pede; confira a interferência.")
+        em_cima, embaixo = (a or b for a, b in zip(dele, (em_cima, embaixo)))
         if em_cima + embaixo > p.h - 100:
             self._sem(viga, "os recortes tiram quase toda a alma")
             return self.r.folga
         recuo = 0.0 if self.soldadas.juntas(viga.id, i) else self._simples(viga, g, i, apoio.perfil, apoio, "viga", 0.0, em_cima, embaixo, w.tw)
         q = g.dono
         raio = raio_que_cabe(((em_cima, p.tf), (embaixo, p.tf)), comprimento - recuo) if p.forma not in ("TR", "TC") else 0.0
-        for alto, baixo in ((p.h / 2, p.h / 2 - em_cima), (-p.h / 2 + embaixo, -p.h / 2)):
-            if alto - baixo > 0.1:
+        for (alto, baixo), feito in zip(((p.h / 2, p.h / 2 - em_cima), (-p.h / 2 + embaixo, -p.h / 2)), dele):
+            if alto - baixo > 0.1 and not feito:
                 a, b = q.local(g.mundo(recuo, 0, 0))[0], q.local(g.mundo(comprimento, 0, 0))[0]
-                a, b = min(a, b), max(a, b)
-                # o do usuário na mesma mesa (MET.42) se junta a este: vale o maior dos dois
-                junto = next((r for r in q.recortes if r[0] < b and r[1] > a and (r[2] + r[3] > 0) == (alto + baixo > 0)), None)
-                if junto is not None:
-                    q.recortes.remove(junto)
-                    a, b, baixo, alto, raio = min(a, junto[0]), max(b, junto[1]), min(baixo, junto[2]), max(alto, junto[3]), max(raio, junto[4])
-                q.recortes.append((a, b, baixo, alto, raio))
+                q.recortes.append((min(a, b), max(a, b), baixo, alto, raio))
         return recuo
 
     def _simples(self, viga, g: _Quadro, apoio_id, perfil_apoio, apoio: _Quadro, onde: str, fora: float, em_cima: float, embaixo: float,
@@ -1056,6 +1071,7 @@ class _Montador:
         """Chapa simples soldada no apoio e parafusada na alma da viga. `fora`: da face em que a chapa é soldada até a ponta das mesas do pilar."""
         r, p = self.r, _p(viga.perfil)
         k = p.tf + _raio(viga.perfil)
+        em_cima, embaixo = (max(a, b) for a, b in zip(self._dentes(g), (em_cima, embaixo)))
         alto, baixo = p.h / 2 - max(em_cima, k), -p.h / 2 + max(embaixo, k)
         n, passo, borda = linhas_de_parafusos(alto - baixo, r.passo, r.borda, r.d)
         if not n or p.forma not in ("I", "T", "U", "Ue"):

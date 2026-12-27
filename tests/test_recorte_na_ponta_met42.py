@@ -235,3 +235,112 @@ def test_a_ficha_do_u_desenha_o_dente_na_alma_das_costas(g):  # noqa: F811
     fazer(g, lgm.NA_PONTA, b, recorte_raio=0.0)
     us = {round(abs(a[1]), 2) for a, c, *_x in _arestas(fabricada(g, b)) if a[2] == c[2] == pytest.approx(20.0) and abs(a[0] - c[0]) > 50}
     assert us == {25.0, 22.0}                                # 50/2 e 50/2 − 3
+
+
+# --- da revisão ---------------------------------------------------------------------------------------------------------
+def trechos_da_viga(g, viga):  # noqa: F811
+    from estructo.geometria.solidos_metalicos import das_vigas
+    return [(round(min(v[1] for v in s.vertices), 4), round(max(v[1] for v in s.vertices), 4)) for s in das_vigas(g.e, {viga.id})[viga.id]]
+
+
+@pytest.mark.parametrize("ponta, fica", [(lgm.NO_INICIO, (0.2, 5.0)), (lgm.NO_FIM, (0.0, 4.8)), (lgm.NAS_DUAS, (0.2, 4.8))])
+def test_em_todas_as_repeticoes_do_pavimento(g, ponta, fica):  # noqa: F811
+    g.mez.repeticoes = 3
+    [x] = fazer(g, lgm.NA_PONTA, g.v3, ponta=ponta, recuo=200.0)
+    assert trechos_da_viga(g, g.v3) == [fica] * 3 and len(x.cortes) == (6 if ponta == lgm.NAS_DUAS else 3)
+
+
+def test_os_furos_da_tipica_descem_para_a_alma_que_sobra(g):  # noqa: F811
+    fazer(g, lgm.NA_PONTA, g.v3, recorte_cima=80.0, recorte_comprimento=150.0)
+    p = fabricada(g, g.v3)
+    # o dente tira de 20 a 100 mm acima do eixo; nenhum furo do começo da viga fica a menos de 1,25 d da borda nova
+    perto = [f for f in p.furos if f.s < 200.0]
+    assert perto and all(f.v + f.d / 2 < 20.0 for f in perto) and any(f.v > 20.0 for f in p.furos if f.s > 4000.0)
+    [r] = [r for r in p.recortes if r[0] < 200.0 and r[3] > 0]
+    assert (r[0], r[1], r[2]) == (p.s0, pytest.approx(150.0), pytest.approx(20.0))
+
+
+def test_o_dente_do_usuario_manda_na_mesa_dele(g):  # noqa: F811
+    fazer(g, lgm.NA_PONTA, g.v3, recorte_cima=10.0, recorte_comprimento=600.0, recorte_raio=0.0)
+    [r] = [r for r in fabricada(g, g.v3).recortes if r[0] < 200.0 and r[3] > 0]
+    assert (r[1], r[3] - r[2]) == pytest.approx((600.0, 10.0))
+
+
+def test_viga_do_pavimento_com_ponta_inclinada_e_dente(g):  # noqa: F811
+    fazer(g, lgm.NA_PONTA, g.v3, inclina_altura=0.5, recorte_comprimento=200.0)
+    p = fabricada(g, g.v3)
+    # a quina de cima passa 100·tan 0,5 = 54,6 do eixo, e o dente começa nela
+    [r] = [r for r in p.recortes if r[0] < 200.0]
+    assert (p.s0, r[0], r[1]) == pytest.approx((-54.63, -54.63, 145.37), abs=0.01)
+
+
+def test_viga_do_pavimento_espelhada_se_refaz_na_mesma_ponta(g):  # noqa: F811
+    from estructo.modelo import elementos as el
+    g.mez.vigas.append(el.Viga(nome="V9", pontos=[(30.0, 0.0), (30.0, 5.0)], perfil=W200))
+    v9 = g.mez.vigas[-1]
+    fazer(g, lgm.NA_PONTA, v9, recuo=500.0, inclina_altura=0.2, inclina_largura=0.3, recorte_comprimento=150.0)
+    g.h.executar(cm.espelhar(g.e, [v9.id], (40.0, 0.0), (40.0, 1.0)))
+    x = g.e.ligacoes_metalicas[-1]
+    assert x.pecas != [v9.id] and x.parametros["ponta"] == lgm.NO_FIM
+    novo = gl.gerar(g.e, replace(x))
+    for antigos, novos in ((x.cortes, novo.cortes), (x.recortes, novo.recortes)):
+        for p, q in zip(antigos[0][1:], novos[0][1:]):
+            assert p == pytest.approx(q, abs=2e-6)
+
+
+def test_o_enrijecedor_do_pilar_espelhado_fica_no_lado_dele(g):  # noqa: F811
+    fazer(g, lgm.ENRIJECEDORES, g.p1, lado=lgm.UM_LADO, posicao=1000.0)
+    g.h.executar(cm.espelhar(g.e, [g.p1.id], (30.0, 0.0), (30.0, 1.0)))
+    x = g.e.ligacoes_metalicas[-1]
+    c = next(c for c in g.e.chapas_metalicas if c.id in x.criadas.values())
+    [nova] = gl.gerar(g.e, x).chapas.values()
+    assert sum(nova.ponto(*p)[0] for p in nova.contorno) == pytest.approx(sum(c.ponto(*p)[0] for p in c.contorno), abs=1e-3)
+
+
+def test_um_recorte_so_por_ponta(g):  # noqa: F811
+    b = solta(g)
+    [x] = fazer(g, lgm.NA_PONTA, b)
+    for ponta in (lgm.NO_INICIO, lgm.NAS_DUAS):
+        with pytest.raises(cm.ComandoRecusado, match=f"{x.nome} já recorta"):
+            lgm.lancar(g.e, gl.candidatas(g.e, lgm.NA_PONTA, [b.id], {"ponta": ponta}))
+    [y] = fazer(g, lgm.NA_PONTA, b, ponta=lgm.NO_FIM)
+    with pytest.raises(cm.ComandoRecusado, match=f"{x.nome} já recorta"):
+        lgm.lancar(g.e, _com(y, ponta=lgm.NO_INICIO))
+
+
+def test_o_scu_tira_o_lado_mais_curto_da_peca_como_ela_esta(g):  # noqa: F811
+    b = solta(g)
+    em = lambda x: scu((x, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))  # noqa: E731
+    g.h.executar(aj.cortar_no_scu(g.e, [b.id], em(21.5)))
+    g.h.executar(aj.cortar_no_scu(g.e, [b.id], em(22.2)))
+    xs = [v[0] for v in malha(g, b)]
+    assert (min(xs), max(xs)) == pytest.approx((22.2, 24.0))
+
+
+def test_o_dente_conta_da_quina_da_mesa_tambem_com_o_lado_de_baixo_mais_comprido(g):  # noqa: F811
+    b = solta(g)
+    # a −45° a quina de cima recua 100 e a face de dentro da mesa, 94,8: o dente de 180 acaba a 94,8 + 180 do eixo
+    fazer(g, lgm.NA_PONTA, b, inclina_altura=math.radians(-45.0), recorte_comprimento=180.0, recorte_raio=0.0)
+    assert min(v[0] for v in malha(g, b) if v[2] > 10.0701) == pytest.approx(20.2748)
+
+
+def test_o_dente_na_ponta_que_outra_ligacao_cortou_obliqua(g):  # noqa: F811
+    apoio = barra(g, "L1", (20.0, 0.0, 10.0), (26.0, 0.0, 10.0), W310)
+    chega = barra(g, "T1", (23.0, 0.0, 10.0), (26.0, 3.0, 10.0))
+    fazer(g, lgm.ENCONTRO, chega, apoio, onde=lgm.ANTES_DAS_MESAS)
+    [x] = fazer(g, lgm.NA_PONTA, chega, recorte_comprimento=150.0)
+    # a mesa de 100 cortada a 45°: a quina comprida passa 50 do eixo, e o dente entra 150 − 50 = 100
+    [(_i, a, c, *_v)] = x.recortes
+    assert 1000 * math.dist(a, c) == pytest.approx(100.0)
+
+
+def test_o_dente_na_viga_inclinada_do_pavimento_mede_o_mesmo_nas_duas_pontas(g):  # noqa: F811
+    from estructo.aplicacoes.metalica_conjuntos import _da_quina
+    from estructo.modelo import elementos as el
+    g.mez.vigas.append(el.Viga(nome="V9", pontos=[(30.0, 0.0), (30.0, 5.0)], perfil=W200, dfs=0.0, dfs_fim=1.5))
+    # desce 1,5 m em 5, e a ponta natural é a prumo: de um lado a quina de cima passa 0,3 × 100 = 30 do eixo; do outro, recua
+    [x] = fazer(g, lgm.NA_PONTA, g.mez.vigas[-1], ponta=lgm.NAS_DUAS, recorte_comprimento=150.0, recorte_raio=0.0)
+    assert not x.cortes
+    p = fabricada(g, g.mez.vigas[-1])
+    [r, s] = p.recortes
+    assert (r[0], r[1]) == pytest.approx((-30.0, 120.0)) and [_da_quina(p, q[0], q[1], True) for q in (r, s)] == pytest.approx([150.0, 150.0])

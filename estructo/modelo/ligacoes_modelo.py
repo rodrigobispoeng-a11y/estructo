@@ -349,7 +349,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("recorte_comprimento", "Comprimento", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO, ajuda="Da face da outra peça ao fim do recorte.")),
     NA_PONTA: (                                                             # MET.42
         Parametro("ponta", "Ponta", NO_INICIO, opcoes=(NO_INICIO, NO_FIM, NAS_DUAS), grupo=CORTE),
-        _mm("recuo", "Encurtar", 0.0, -2000.0, 5000.0, grupo=CORTE, ajuda="De onde a ponta está hoje. Negativo estica a barra."),
+        _mm("recuo", "Encurtar", 0.0, -2000.0, 200000.0, grupo=CORTE, ajuda="De onde a ponta está hoje. Negativo estica a barra."),
         _inclina("inclina_altura", "Na altura", "Zero: no esquadro. Positiva deixa o lado de cima mais comprido, e negativa, o de baixo."),
         _inclina("inclina_largura", "Na largura", "Zero: no esquadro. Positiva deixa mais comprido o lado esquerdo de quem olha do início para o fim."),
         _mm("recorte_cima", "Altura em cima", 30.0, 0.0, 2000.0, grupo=RECORTE, ajuda="Zero: sem recorte."),
@@ -1166,8 +1166,11 @@ def virar_recortes(objetos) -> None:
     pecas = {o.id: o for o in objetos if not isinstance(o, LigacaoMetalica)}
     for x in objetos:
         if isinstance(x, LigacaoMetalica) and x.tipo in (NA_PONTA, ENRIJECEDORES) and x.pecas[0] in pecas:
-            o = pecas[x.pecas[0]]
-            x.parametros = _no_espelho({**padroes(x.tipo), **x.parametros}, giro_do_espelho(o.perfil) if isinstance(o, BarraMetalica) else 0.0)
+            o, v = pecas[x.pecas[0]], {**padroes(x.tipo), **x.parametros}
+            if isinstance(o, BarraMetalica):
+                x.parametros = _no_espelho(v, giro_do_espelho(o.perfil))
+            elif x.tipo == NA_PONTA:                         # a viga do pavimento se espelha com os pontos na ordem contrária: só a ponta troca de nome
+                x.parametros = {**v, "ponta": {NO_INICIO: NO_FIM, NO_FIM: NO_INICIO}.get(v["ponta"], v["ponta"])}
 
 
 def _no_espelho(v: dict, giro: float) -> dict:

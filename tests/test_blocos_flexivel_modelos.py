@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import pytest
 
+from estructo import unidades as un
 from estructo.fundacoes.blocos import comparacao as cp
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento, Esforcos, Estaca, PilarNoBloco, retangulo
 
@@ -75,10 +76,10 @@ def test_aba_grelha_e_placa_na_janela(dois, qtbot):
     t = j.tab_modelos
     assert t.rowCount() == len(b.estacas)
     for k in range(t.rowCount()):
-        r5 = float(t.item(k, 1).text().replace(",", "."))
-        assert r5 == pytest.approx(j.resultado.solido.reacoes[b.estacas[k].id][2], abs=0.06)   # o sólido da janela
-        r3 = float(t.item(k, 2).text().replace(",", "."))
-        assert r3 == pytest.approx(q.colunas["R3"][k], abs=0.06)
+        r5, r3 = (un.para_interna(un.ler_numero(t.item(k, c).text()), "forca", un.unidade_de_apresentacao("forca"))
+                  for c in (1, 2))                               # a tabela fica na unidade da tela
+        assert r5 == pytest.approx(j.resultado.solido.reacoes[b.estacas[k].id][2], abs=0.6)   # o sólido da janela
+        assert r3 == pytest.approx(q.colunas["R3"][k], abs=0.6)
     assert "R3: máx." in j.nota_modelos.text()
 
 

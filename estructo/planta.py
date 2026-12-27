@@ -318,17 +318,27 @@ def _figuras_pilares(edificio, pavimento) -> list[Figura]:
 
 
 def _figuras_dos_trelicados(edificio, pavimento) -> list[Figura]:
-    """O pilar treliçado metálico (MET.20f2) nas plantas por onde passa: as seções dos banzos e o nome dele. A figura leva o id do primeiro banzo."""
-    from estructo.modelo.conjuntos_metalicos import contornos_dos_banzos, pilares_da_fundacao, pilares_trelicados
-    feitos = {q.id: q for q in pilares_trelicados(edificio)[0]}
+    """Os pilares metálicos feitos de barras nas plantas por onde passam, com a seção real e o nome: o pilar treliçado (MET.20f2), pelo id do
+    primeiro banzo, e o prumo (D-3430), pelo da barra que está na planta."""
+    from estructo.modelo.conjuntos_metalicos import contornos_do_prumo, contornos_dos_banzos, pilares_da_fundacao, pilares_trelicados, prumos_da_fundacao
+    if not getattr(edificio, "barras_metalicas", None):
+        return []
+    feitos = {q.id: q for q in (*pilares_trelicados(edificio)[0], *prumos_da_fundacao(edificio))}
+    cota = next((i.cota for i in edificio.instancias() if i.pavimento_id == pavimento.id), 0.0) if feitos else 0.0
     saida = []
     for pilar in pilares_da_fundacao(edificio) if feitos else ():
         f = _figura_do_pilar(edificio, pavimento, pilar) if pilar.id in feitos else None
-        if f is not None:
-            q = feitos[pilar.id]
-            perfis = list(dict.fromkeys(b.perfil for b in q.banzos))
-            saida.append(replace(f, elemento_id=q.banzos[0].id, contornos=tuple(_anti_horario(c) for c in contornos_dos_banzos(q)),
-                                 dimensao=f"{len(q.banzos)} × {perfis[0]}" if len(perfis) == 1 else " + ".join(perfis)))
+        if f is None:
+            continue
+        q = feitos[pilar.id]
+        banzos = getattr(q, "banzos", None)
+        if banzos is None:
+            b = q.barra_em(cota)
+            saida.append(replace(f, elemento_id=b.id, contornos=tuple(_anti_horario(c) for c in contornos_do_prumo(q, cota)), dimensao=b.perfil))
+            continue
+        perfis = list(dict.fromkeys(b.perfil for b in banzos))
+        saida.append(replace(f, elemento_id=banzos[0].id, contornos=tuple(_anti_horario(c) for c in contornos_dos_banzos(q)),
+                             dimensao=f"{len(banzos)} × {perfis[0]}" if len(perfis) == 1 else " + ".join(perfis)))
     return saida
 
 

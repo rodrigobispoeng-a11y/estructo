@@ -128,11 +128,12 @@ def da_regiao(edificio, a, b, tipo: str = ELEVACAO, u: Ponto3 = (1.0, 0.0, 0.0))
 
 def _extensao(edificio) -> list[Ponto3]:
     """Pontos que cobrem a estrutura: pilares, vigas e barras."""
+    from estructo.modelo.barras_metalicas import linha
     cotas = {p.id: p.cota for p in edificio.pavimentos}
     zs = list(cotas.values()) or [0.0]
     pontos = [(p.x, p.y, z) for p in edificio.pilares for z in (min(zs), max(zs))]
     pontos += [(x, y, pav.cota) for pav in edificio.pavimentos for viga in pav.vigas for x, y in viga.pontos]
-    pontos += [tuple(q) for b in edificio.barras_metalicas for q in (b.inicio, b.fim)]
+    pontos += [tuple(q) for b in edificio.barras_metalicas for q in linha(b)]
     return pontos
 
 

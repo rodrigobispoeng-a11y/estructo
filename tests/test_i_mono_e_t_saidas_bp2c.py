@@ -152,7 +152,7 @@ def test_chapa_simples_no_t():
 
 @pytest.mark.parametrize("vigas,pilares", [(MONO, MONO), (WT, "W 310 × 52,0"), (MONO, "W 310 × 52,0"), ("W 310 × 38,7", MONO)])
 def test_fabricacao_sem_pecas_no_mesmo_lugar(vigas, pilares):
-    p, e = galpao_met21b()
+    p, e = galpao_met21b(contraventado=False)               # com chapa de nó o pilar sai pela geometria exata, sem as peças separadas
     for pav in e.pavimentos:
         for v in pav.vigas:
             if v.perfil:

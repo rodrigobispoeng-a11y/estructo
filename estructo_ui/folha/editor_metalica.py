@@ -12,6 +12,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QDialog, QDoubleSpinBox, QInputDialog, QLabel, QLineEdit, QListWidgetItem, QPushButton
 
 from estructo.aplicacoes import metalica_editor as me
+from estructo.aplicacoes import metalica_propriedades as mp
 from estructo.aplicacoes import metalica_refazer as mr
 from estructo.aplicacoes import metalica_vistas_da_peca as vp
 from estructo.desenho import comandos_documento as cd
@@ -23,7 +24,7 @@ from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
 from estructo_ui.folha.propriedades_editor import PainelPropriedades
 
 M = fm.PREFIXO
-CORTE, VISTA = M + "Criar corte", M + "Criar vista"
+CORTE, SECAO, VISTA = M + "Criar corte", M + "Corte de seção", M + "Criar vista"
 SOLDA = M + "Símbolo de solda"
 # botão → ferramenta
 FERRAMENTAS = {
@@ -37,7 +38,7 @@ FERRAMENTAS = {
         "tag_espessura": "Espessura da peça", "tag_dimensao": "Dimensão da peça", "tag_marca_dimensao": "Marca e dimensão", "seta_mais": "Adicionar seta",
         "marca": "Marca da peça", "nota_associativa": "Nota associativa", "marca_furos": "Marca de furos", "texto": "Texto", "texto_linha": "Texto com linha",
         "nivel": "Nível", "revisao": "Revisão", "marca_corte": "Marca de corte", "marca_detalhe": "Marca de detalhe", "vista_detalhe": "Vista de detalhe",
-        "criar_corte": "Criar corte", "criar_vista": "Criar vista", "mover_vista": "Mover vista",
+        "corte_secao": "Corte de seção", "criar_corte": "Criar corte", "criar_vista": "Criar vista", "mover_vista": "Mover vista",
         "aparar": "Aparar", "prolongar": "Prolongar", "quebrar": "Quebrar linha", "dividir": "Dividir linha", "paralela": "Cópia paralela",
         "arredondar": "Arredondar canto"}.items()},
     "linha": "Linha", "polilinha": "Polilinha", "retangulo": "Retângulo", "poligono": "Polígono", "circulo": "Círculo", "arco": "Arco",
@@ -83,8 +84,8 @@ def ribbon_da_metalica(extra=()):
                                          p("nivel", "Nível", "nivel_vista"), p("revisao", "Revisão", "triangulo_revisao")))
     chamadas = GrupoRibbon("Organizar", (p("seta_mais", "Adicionar seta", "seta_mais"), p("arrumar", "Arrumar tags", "arrumar_marcas"),
                                          p("marcar_todas", "Marcar todas as peças", "marcar_todas")))
-    vistas = GrupoRibbon("Vistas", (g("criar_corte", "Criar corte", "vista_corte"), g("criar_vista", "Criar vista", "vista3d"),
-                                    g("vista_detalhe", "Vista de detalhe", "vista_detalhe"), p("mover_vista", "Mover vista", "mover"),
+    vistas = GrupoRibbon("Vistas", (g("corte_secao", "Corte de seção", "vista_corte"), g("criar_vista", "Criar vista", "vista3d"),
+                                    g("vista_detalhe", "Vista de detalhe", "vista_detalhe"), p("criar_corte", "Corte por linha", "plano_corte"), p("mover_vista", "Mover vista", "mover"),
                                     p("marca_corte", "Marca de corte", "plano_corte"), p("marca_detalhe", "Marca de detalhe", "chamada_detalhe")))
     modelo = GrupoRibbon("Modelo", (g("refazer_modelo", "Refazer do modelo", "vista_atualizar"),))
     anotar = AbaRibbon("Cotas e vistas", (historico, cotas, editar_cota, vistas, modelo))
@@ -212,6 +213,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         self.botao_igualar.hide()                             # peças iguais já saem na mesma marca
         self.vista.propriedadesPedidas.connect(self.abrir_propriedades)
         self.vista.acaoPedida.connect(self.acao_pedida)
+        self.vista.propriedadesDaVista.connect(self.propriedades_da_vista)
         self._avisar_desatualizado()
 
     # --- o que troca na janela ----------------------------------------------------------------------------------------
@@ -236,7 +238,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             campos["aplicacao"] = {**copy.deepcopy(doc.aplicacao), "originais": mr.originais(self.original, doc, feitas)}
         elif doc.aplicacao != self.original.aplicacao:
             campos["aplicacao"] = doc.aplicacao
-        if self.original.desatualizado and any(d.descricao == mr.DESCRICAO for d in feitas):
+        if self.original.desatualizado and any(d.descricao in (mr.DESCRICAO, mp.DO_MODELO) for d in feitas):
             campos["desatualizado"] = False
         return campos
 
@@ -270,7 +272,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
     def peca_do_modelo(self) -> vp.Peca | None:
         doc = self.vista.doc
         if self._peca is not None and self._peca.ancoras == doc.aplicacao.get("ancoras"):
-            return self._peca
+            return vp.com_a_interrupcao(self._peca, doc)
         self._peca = self._do_modelo(lambda: vp.peca_do_documento(self.edificio, self.projeto.criterios, doc), f"Lendo {doc.nome} no modelo…")
         return self._peca
 
@@ -350,6 +352,9 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         if nome == M + "Revisão":
             t = self.perguntar_linha("Revisão", "Número da revisão:", "1")
             return None if not t else {"texto": t}
+        if nome == SECAO:                                    # MET.30g: direto ao desenho; as propriedades da vista mudam o resto depois
+            peca = self.peca_do_modelo()
+            return None if peca is None else {"peca": peca}
         if nome in (CORTE, VISTA):
             return self._opcoes_da_vista(nome)
         if nome in COM_NUMERO:
@@ -375,8 +380,8 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
         r = self.perguntar_corte(fm.letra_livre(self.vista.doc), antes) if nome == CORTE else self.perguntar_vista(peca, antes)
         if r is None:
             return None
-        self._da_vista = antes | r
-        opcoes = {k: r[k] for k in ("escala", "cotas", "ocultas")} | {"peca": peca}
+        self._da_vista = self._da_vista | r
+        opcoes = {k: r[k] for k in ("escala", "cotas", "ocultas") if k in r and not (k == "escala" and nome == CORTE)} | {"peca": peca}
         return opcoes | ({"profundidade": {"tudo": 0.0, "clique": -1.0}.get(r["ate"], r["distancia"])} if nome == CORTE else {"olhar": r["olhar"]})
 
     def arrumar_marcas(self) -> bool:
@@ -397,6 +402,41 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
             if acao == "Adicionar seta":                     # a clicada, mesmo com outras escolhidas
                 self.vista.selecionar([ident])
             self.usar({"mover": "Mover", "copiar": "Copiar"}.get(acao, M + acao))
+
+    # --- a vista (MET.30d) --------------------------------------------------------------------------------------------
+    def propriedades_da_vista(self, nome: str) -> bool:
+        """O título, a escala e o que a vista mostra, num passo de desfazer."""
+        doc, original, feitas = self.vista.doc, self.original, list(self.vista.historico.desfazer_pilha)
+        p = mp.ler(doc, nome)
+        r = self.perguntar_propriedades_da_vista(p, mp.como_se_chama(doc, nome))
+        if r is None:
+            return False
+        avisos: list[str] = []
+
+        def refazer(novo, trocas, interrupcao=None, antes=()):
+            feito = mr.refazer(self.edificio, self.projeto.criterios, novo, mr.base_do_desenho(original, [*feitas, *antes]), trocas, interrupcao)
+            avisos.extend((["a peça mudou no modelo: o desenho inteiro é atualizado, não só esta vista"] if feito.mudou else []) + feito.avisos)
+            return feito.diferenca
+        if mp.pede_modelo(p, r):
+            dif = self._do_modelo(lambda: mp.alterar(doc, nome, refazer=refazer, **r), f"Refazendo {doc.nome} com o modelo de agora…")
+        else:
+            try:
+                dif = mp.alterar(doc, nome, **r)
+            except cd.ComandoRecusado as recusa:
+                self.mensagem.setText(str(recusa)[0].upper() + str(recusa)[1:])
+                return False
+        if dif is None or avisos and not self.confirmar("Mudar a vista? Ela é desenhada de novo do modelo. Confira:\n\n• " + "\n• ".join(dict.fromkeys(avisos))):
+            return False
+        if not self.vista.executar(dif):
+            return False
+        self.vista.selecionar([])
+        self.mensagem.setText("Vista alterada. Ctrl+Z volta")
+        return True
+
+    def perguntar_propriedades_da_vista(self, p: mp.Propriedades, nome: str) -> dict | None:
+        from estructo_ui.janelas.desenho_metalica import JanelaPropriedadesDaVista
+        j = JanelaPropriedadesDaVista(p, nome, int(self.vista.doc.escala), self)
+        return j.valores() if j.exec() == QDialog.DialogCode.Accepted else None
 
     # --- propriedades -------------------------------------------------------------------------------------------------
     def propriedades_da_selecao(self) -> bool:
@@ -494,7 +534,7 @@ class JanelaDesenhoMetalica(JanelaDocumentoProjeto):
 
     def perguntar_corte(self, letra: str, antes: dict) -> dict | None:
         from estructo_ui.janelas.desenho_metalica import JanelaCorte
-        j = JanelaCorte(letra, **{k: v for k, v in antes.items() if k != "olhar"}, parent=self)
+        j = JanelaCorte(letra, **{k: v for k, v in antes.items() if k not in ("olhar", "escala")}, parent=self)
         return j.valores() if j.exec() == QDialog.DialogCode.Accepted else None
 
     def janela_da_vista(self, peca: vp.Peca, antes: dict):

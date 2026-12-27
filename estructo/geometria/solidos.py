@@ -111,6 +111,7 @@ class SolidoMalha(Prisma):
     cor: tuple = (0.72, 0.72, 0.72)       # r, g, b de 0 a 1 (material de aparência)
     opacidade: float = 1.0
     volume_exato: float = 0.0
+    perfil: str = ""                      # da barra metálica: o do trecho (MET.9k)
 
     @cached_property
     def caixa(self) -> tuple[float, float, float, float, float, float]:

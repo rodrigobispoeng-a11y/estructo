@@ -29,6 +29,7 @@ from estructo.analitico import rampas
 from estructo.modelo import CasoCarga, Edificio, Pavimento, pes_direitos_de_alturas
 from estructo.geometria import poligonos as pg
 from estructo.modelo import elementos as el
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.elementos import (DETALHAR_VIGA, PROTENSAO_VIGA, TRABALHO_PILAR, TRANSICAO_VIGA, CargaAplicada, CargaLinearLaje,
                                        CargaPontual, LancePilar, Laje, NervuraLaje, Pilar, VazioLaje, Viga)
 from estructo.modelo.formas_nervura import FormaNervura
@@ -134,6 +135,16 @@ def _secao_em_poligono(planta: PlantaLDF, p: PilarLDF, ponto) -> LancePilar:
                       faixas_torcao=_faixas(p))
 
 
+def _em_u(p: PilarLDF) -> bool:
+    return bool(p.perfil) and pf.perfil(p.perfil).forma == "U"
+
+
+def _giro(a: float, b: float, volta: float) -> float:
+    """Menor giro (graus) entre dois ângulos de uma seção que se repete a cada `volta`."""
+    g = (a - b) % volta
+    return min(g, volta - g)
+
+
 def _diferem(a: LancePilar, b: LancePilar) -> bool:
     return abs(a.b - b.b) > TOL or abs(a.h - b.h) > TOL
 
@@ -195,7 +206,10 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             misto, retangular, forma = True, False, "Poligonal"
             avisos.append(f"{nome}: seção girada em {', '.join(girados)} em relação ao primeiro lance; importado como "
                           "pilar poligonal, cada lance com o contorno do TQS (D-2401)")
-        pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(p1.angulo) if retangular else 0.0,
+        # D-3361: o U não se repete a 180° como o retângulo e o I; o lado da alma dele manda no ângulo do pilar
+        em_u = [p.angulo for _, p in map(fonte, faixa) if _em_u(p)]
+        angulo = next((a for a in em_u if _giro(a, p1.angulo, 180.0) <= 1e-3), p1.angulo)
+        pil = Pilar(nome, x=cx, y=cy, angulo=math.radians(angulo) if retangular else 0.0,
                     forma=forma, insercao="Centro",
                     # D-276: o bloco do TQS não vem na importação; o pilar fica "Vinculado no solo" (sem C-05) e a
                     # HFUN fica na altura_fundacao, para quando a fundação for lançada
@@ -280,7 +294,8 @@ def _pilares(e: Edificio, plantas: list[PlantaTQS], avisos: list[str]) -> None:
             # dois); antes ficava o ângulo do primeiro com b e h do lance, e a parede de cima girava 90° no Estructo
             giro = (p_lance.angulo - p1.angulo) % 180.0 if retangular and p_lance.forma == "R" else 0.0
             troca = abs(giro - 90.0) <= 1e-6 and not p_lance.perfil      # MET.21d: o perfil não troca b por h
-            if not misto and not troca and (p_lance.forma != p1.forma or (retangular and min(giro, 180.0 - giro) > 1e-6)):
+            if not misto and not troca and (p_lance.forma != p1.forma or (retangular and min(giro, 180.0 - giro) > 1e-6) or
+                                                 retangular and _em_u(p_lance) and _giro(p_lance.angulo, angulo, 360.0) > 1e-3):
                 avisos.append(f"{nome}: forma ou ângulo em {pt_lance.nome} diferente do primeiro lance; "
                               "o Estructo tem um ângulo por pilar e fica o do primeiro")
             if p1.forma in ("R", "C") and not inclinado and not misto:

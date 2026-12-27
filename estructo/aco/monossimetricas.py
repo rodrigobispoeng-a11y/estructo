@@ -141,6 +141,8 @@ def _i_monossimetrico(s: SecaoAco, aco: Aco, lb: float, cb: float, comprime_em_c
 
 # --- barra composta de dois perfis -----------------------------------------------------------------------------------
 KI_2L = 0.50                                # duas cantoneiras em T (5.3.6.3-b)
+KI_2U = 0.75                                # dois U em forma de I
+KI = {"2L": KI_2L, "2UC": KI_2U}
 ESBELTEZ_COMPONENTE = 300.0                 # 5.2.8.2: um dos perfis entre duas ligações, na tração
 LIGACOES_MAXIMAS = 60
 
@@ -170,10 +172,10 @@ def flexao_y_2l(s: SecaoAco, aco: Aco, lb: float) -> Resistencia:
 
 def compressao_composta(s: SecaoAco, aco: Aco, lx: float, ly: float, ligacoes: float, lz: float | None = None,
                         aperto_normal: bool = False, quantidade: int | None = None) -> Resistencia:
-    """5.3.6 para a dupla cantoneira: `ligacoes` é a distância (m) entre as ligações intermediárias. Só a flambagem em torno
+    """5.3.6 para a dupla cantoneira e os dois U pelas costas: `ligacoes` é a distância (m) entre as ligações intermediárias. Só a flambagem em torno
     de y corta essas ligações, e é nela que Ne diminui. `quantidade` delas, se conhecida; sem ela, sai do maior KL. As ligações das pontas são soldadas ou protendidas (5.3.6.2)."""
-    if s.forma != "2L":
-        raise NaoPrevisto("barra composta: só a dupla cantoneira em T")
+    if s.forma not in KI:
+        raise NaoPrevisto("barra composta: só a dupla cantoneira em T e os dois U pelas costas")
     rmin = s.rmin_componente
     esbeltez_y, entre = ly / s.ry, ligacoes / rmin
     maxima = max(lx / s.rx, esbeltez_y)
@@ -185,9 +187,10 @@ def compressao_composta(s: SecaoAco, aco: Aco, lx: float, ly: float, ligacoes: f
     if aperto_normal:
         fator = esbeltez_y ** 2 / (esbeltez_y ** 2 + entre ** 2)
     else:
-        fator = 1.0 if entre <= 40 else esbeltez_y ** 2 / (esbeltez_y ** 2 + (KI_2L * entre) ** 2)
+        fator = 1.0 if entre <= 40 else esbeltez_y ** 2 / (esbeltez_y ** 2 + (KI[s.forma] * entre) ** 2)
     nez = (math.pi ** 2 * E * s.cw / (lz or max(lx, ly)) ** 2 + ba.G * s.j) / s.r0 ** 2
-    modos = [("Flexão em x", math.pi ** 2 * E * s.ix / lx ** 2), ("Flexo-torção", ba._flexo_torcao(ney * fator, nez, s.y0, s.r0))]
+    modos = [("Flexão em x", math.pi ** 2 * E * s.ix / lx ** 2)]
+    modos += [("Flexo-torção", ba._flexo_torcao(ney * fator, nez, s.y0, s.r0))] if s.forma == "2L" else [("Flexão em y", ney * fator), ("Torção", nez)]
     return ba._compressao(s, aco, modos, [Passo("L/r", maxima, "", "5.3.7"), Passo("ℓ/rmín", entre, "", "5.3.6.1"),
                                           Passo("Ne,m/Ne,0", fator, "", "5.3.6.3")])
 

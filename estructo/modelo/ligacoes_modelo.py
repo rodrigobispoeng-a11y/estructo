@@ -347,7 +347,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   ajuda="Automático leva o perfil até a alma ou a mesa em que ele bate e para antes das mesas quando elas não deixam passar."),
         Parametro("angulo", "Ponta", NO_ANGULO, opcoes=(NO_ANGULO, NO_ESQUADRO), grupo=CORTE, se=_RETO),
         Parametro("boca", "Boca de lobo no tubo", True, grupo=CORTE, se=_RETO,
-                  ajuda="A ponta do tubo acompanha a curva do tubo redondo em que ele chega. Vale para barras; desligada, a ponta sai plana."),
+                  ajuda="A ponta do tubo acompanha a curva do tubo redondo em que ele chega. Desligada, a ponta sai plana."),
         _mm("folga", "Folga", 0.0, 0.0, 200.0, grupo=CORTE, ajuda="Entre o perfil cortado e a outra peça."),
         _mm("recorte_cima", "Altura em cima", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO, ajuda="Vazio: o que a mesa da outra pede. Zero: sem recorte."),
         _mm("recorte_baixo", "Altura embaixo", None, 0.0, 2000.0, grupo=RECORTE, se=_RETO),

@@ -617,6 +617,8 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         if x.peca.arco:                                     # só o que fica junto do texto, no meio do arco
             meio = np.subtract(x.peca.em(0.5), self.camera.alvo)
             pontos = pontos[np.linalg.norm(pontos - meio, axis=1) <= x.peca.comprimento / 8]
+            if not len(pontos):                             # MET.34d: o tubo curvo só tem linhas nas pontas
+                return 0.0
         return max(0.0, float((pontos @ eixo).max()) + (self.width() / 2 - a.x()) * n[0] + (self.height() / 2 - a.y()) * n[1])
 
     def _traco(self, p) -> None:

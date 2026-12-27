@@ -162,7 +162,7 @@ class Conjunto:
     onde: str = ""               # AS.2: o elemento e o trecho dele, para a numeração reconhecer a peça
     pontas: tuple = ()           # MET.28: a normal do corte, nos eixos da peça, de cada ponta fora do esquadro; () no esquadro
     alturas: tuple = ()          # AS.4b: na altura variável, (altura, v do meio da seção) em `s0` e em `s1`
-    bocas: tuple = ()            # MET.34b, só nas barras: (O, eixo, raio) em mm, nos eixos da peça, da boca de lobo de cada ponta, ou None
+    bocas: tuple = ()            # MET.34b: (O, eixo, raio) em mm, nos eixos da peça, da boca de lobo de cada ponta, ou None
     uma_ponta: bool = False      # MET.34b: com `eixo_a_eixo`, uma das pontas já é a da ligação
     rasgos: tuple = ()           # MET.22b10: do tubo, um por parede: (A, B, normal da chapa, largura), nos eixos da peça
     curva: CurvaDaPeca | None = None         # AS.4c: a da barra calandrada, com `s` ao longo da corda
@@ -300,6 +300,8 @@ class Conjunto:
         neg = lambda e: tuple(-x for x in e)
         origem = (self.ponto(a + b, 0.0, 0.0), neg(es), neg(eu), ev) if k == 1 else (o, es, neg(eu), neg(ev))
         pontas = tuple(n and ((n[0], n[1], -n[2]) if k == 1 else (n[0], -n[1], -n[2])) for n in (self.pontas[::-1] if k == 1 else self.pontas))
+        bocas = tuple(x and ((fs(x[0][0]), -x[0][1], fv * x[0][2]), ((-1.0 if k == 1 else 1.0) * x[1][0], -x[1][1], fv * x[1][2]), x[2])
+                      for x in (self.bocas[::-1] if k == 1 else self.bocas))
         alturas = tuple((h, fv * c) for h, c in self.variacao)
         curva = self.curva
         if curva is not None:
@@ -307,7 +309,7 @@ class Conjunto:
             curva = replace(curva, centro=(fs(s), -u, fv * v), n=(-nu, fv * nv))
         return replace(self, s0=min(fs(self.s0), fs(self.s1)), s1=max(fs(self.s0), fs(self.s1)), origem=origem, curva=curva,
                        perfil=pf.invertido(self.perfil) if k == 1 else self.perfil, alturas=alturas[::-1] if k == 1 else alturas,
-                       pontas=pontas, lado=-self.lado,
+                       pontas=pontas, bocas=bocas, lado=-self.lado,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
                        furos=tuple(map(furo, self.furos)),
                        recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *x[2:]) for x in self.recortes))
@@ -377,6 +379,14 @@ def _no_angulo(c: Conjunto, normais) -> Conjunto:
     contorno = [(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(c.perfil))]
     a, b = (_sobra(n, k, contorno) if n else 0.0 for k, n in enumerate(pontas))
     return replace(c, s0=c.s0 - a, s1=c.s1 + b, pontas=pontas)
+
+
+def _bocas_nos_eixos(x, pontas, origem) -> tuple:
+    """As bocas de lobo que as ligações `x` cortam nas duas pontas (m), nos eixos da peça e em mm; vazio sem nenhuma."""
+    o, *eixos = origem
+    achadas = [x.boca_em(p) if x is not None else None for p in pontas]
+    return tuple(b and (tuple(_esc([1000 * c - d for c, d in zip(b[0], o)], e) for e in eixos), tuple(_esc(b[1], e) for e in eixos), 1000 * b[2])
+                 for b in achadas) if any(achadas) else ()
 
 
 def _rasgos_no_trecho(x, t, R) -> tuple:
@@ -888,7 +898,8 @@ class _Montador:
             self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
             if viga.id in self.ligadas:                      # MET.34
                 pontos = [[c / 1000 for c in q.mundo(s, 0.0, 0.0)] for s in (s0, s1)]
-                self.prontos[-1] = _no_angulo(self.prontos[-1], [self.ligadas[viga.id].normal_em(p, q.es) for p in pontos])
+                x = self.prontos[-1] = _no_angulo(self.prontos[-1], [self.ligadas[viga.id].normal_em(p, q.es) for p in pontos])
+                self.prontos[-1] = replace(x, bocas=_bocas_nos_eixos(self.ligadas[viga.id], pontos, x.origem))
         sem_macro = []
         for viga, t in self.inclinadas:
             # a ponta livre não pede ligação; a que chega a um apoio, sim. As duas já saem com o comprimento de corte
@@ -1262,10 +1273,8 @@ class _Montador:
                 # o que começa no corte pega a sobra oblíqua toda
                 a, b = s0 if a < 1.0 else a, s1 if b > s1 - sobras[1] - 1.0 else b
                 recortes.append((a, b, *(1000 * k for k in r[2:])))
-        bocas = tuple(x.boca_em(q) if x is not None and elemento == BARRA else None for q in (t.a, t.b))
-        bocas = tuple(b and (tuple(1000 * _esc([c - d for c, d in zip(b[0], t.a)], e) for e in R), tuple(_esc(b[1], e) for e in R), 1000 * b[2]) for b in bocas)
         return Conjunto(elemento, peca.id, peca.nome, nome, self.aco(nome), s0, s1, recortes=tuple(recortes), funcao=funcao,
-                        bocas=bocas if any(bocas) else (), uma_ponta=elemento == BARRA and sum(soltas) == 1, eixo_a_eixo=any(soltas), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
+                        bocas=_bocas_nos_eixos(x, (t.a, t.b), ([1000 * c for c in t.a], *R)), uma_ponta=elemento == BARRA and sum(soltas) == 1, eixo_a_eixo=any(soltas), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
                         pontas=tuple(n if s else () for n, s in zip(normais, sobras)), alturas=alturas, rasgos=_rasgos_no_trecho(x, t, R))
 
     # -- marcas

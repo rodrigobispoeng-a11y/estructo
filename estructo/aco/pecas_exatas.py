@@ -374,6 +374,7 @@ class Geometria:
     perfis: list = field(default_factory=list)            # [(ParteDetalhada, PerfilExato)]
     curva: object = None                                  # AS.4c: `peca_curva.CurvaDaPeca` do perfil principal
     curvas: dict = field(default_factory=dict)            # AS.4f: id() da parte → (a curva, M, t) de cada perfil calandrado: M · p + t passa da peça aos eixos dela
+    gabaritos: dict = field(default_factory=dict)         # MET.34d: id() da parte → os `gabarito_tubo.Gabarito` das pontas do tubo
     medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
     def __post_init__(self, medir: bool) -> None:

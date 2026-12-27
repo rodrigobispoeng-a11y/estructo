@@ -11,4 +11,4 @@
 Testes: `tests/test_mudar_distribuicao_as7e.py`, `tests/test_face_no_3d_as7e.py` e `tests/test_mudar_distribuicao_na_tela_as7e.py`, com contas à mão.
 Capturas: `tools/bench/capturar_as7e.py`.
 
-Pendente: ok visual do Eng. Rodrigo.
+Telas aprovadas pelo Eng. Rodrigo em 27/12/2026.

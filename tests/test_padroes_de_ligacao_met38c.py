@@ -38,6 +38,9 @@ CODIGOS = {
     "315": "joelho-reforco-diagonal", "412": "duas-vigas-pilar", "413": "duas-vigas-viga", "414": "duas-vigas-atravessa",
     "906": "tampa", "907": "tampa-respiro", "908": "tampa-duas", "901": "enrijecedores", "902": "enrijecedor-um", "903": "enrijecedores-tres",
     "904": "enrijecedores-curtos", "905": "enrijecedores-penetracao",
+    "1001": "escada-reta", "1002": "escada-reta-grade",
+    "1003": "escada-reta-soldada", "1004": "escada-reta-patamar", "1007": "marinheiro-parede", "1008": "marinheiro-parede-aberta",
+    "1009": "marinheiro-perfil", "1010": "marinheiro-perfil-aberta", "1011": "helicoidal", "1012": "helicoidal-horaria",
 }
 
 
@@ -45,7 +48,7 @@ def test_os_codigos_sao_unicos_e_nao_mudam():
     assert {m.codigo: m.id for m in ct.MODELOS} == CODIGOS
     assert len({m.codigo for m in ct.MODELOS}) == len(ct.MODELOS)
     for m in ct.MODELOS:
-        assert len(m.codigo) == 3 and int(m.codigo[0]) == list(ct.CATEGORIAS).index(m.categoria) + 1
+        assert m.codigo[-2:].isdigit() and int(m.codigo[:-2]) == list(ct.CATEGORIAS).index(m.categoria) + 1
 
 
 def test_procura_pelo_codigo():

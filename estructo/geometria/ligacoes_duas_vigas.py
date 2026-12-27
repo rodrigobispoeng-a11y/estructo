@@ -75,7 +75,7 @@ def fazer(obra, v: dict, f) -> None:
 
 def _do_mesmo_lado(lado: str, e, o) -> str:
     """O lado da alma da outra viga em que a chapa fica no mesmo lado do edifício que a da primeira."""
-    costas = [-1.0 if pf.perfil(x.q.nome).forma != "I" else 1.0 for x in (e, o)]
+    costas = [-1.0 if pf.perfil(x.q.nome).forma not in ("I", "T") else 1.0 for x in (e, o)]
     if lado == lm.DOIS_LADOS or float(e.Y @ o.Y) * costas[0] * costas[1] > 0:
         return lado
     return lm.OUTRO_LADO if lado == lm.UM_LADO else lm.UM_LADO

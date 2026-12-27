@@ -1,6 +1,7 @@
 """MET.38f: tampa de perfil, duas vigas no mesmo apoio, tubos parafusados na chapa de nó e o bisel da diagonal do joelho. As medidas esperadas se calculam aqui,
 pelas dos perfis no catálogo: W 200 × 46,1 (h 203), W 310 × 38,7 (tw 5,8), W 410 × 38,8 (tw 6,4), TQ 150 × 6,30, TQ 80 × 4,75. O modelo de cada figura já passa
 pela conferência de choques em `test_mais_ligacoes_met38d`."""
+import copy
 import math
 from dataclasses import replace
 
@@ -323,6 +324,17 @@ def test_o_bisel_sai_no_desenho_e_no_arquivo_da_maquina(joelho):
     peca, _av = cnc_pecas.da_chapa("CH3", exata, cs._da_chapa(e, c))                  # noqa: SLF001
     angulos = sorted({round(abs(p.chanfro[0])) for k in peca.contornos for p in k.pontos if any(p.chanfro)})
     assert angulos == sorted(round(math.degrees(math.atan(2 * b / c.espessura))) for _k, b in c.biseis)
+
+
+def test_a_chapa_em_bisel_solta_nao_se_trabalha(joelho):
+    from estructo.modelo import trabalho_em_chapas as tc
+    e = copy.deepcopy(joelho[0])
+    e.ligacoes_metalicas = []
+    c = next(c for c in e.chapas_metalicas if c.biseis)
+    with pytest.raises(cm.ComandoRecusado, match="bisel"):
+        tc._chapa(e, c.id)                                                           # noqa: SLF001
+    c.bordas = [(0, 30.0, 0.0, ps.CHANFRO_NA_FRENTE)]
+    assert [campo for campo, _erro in ps._erros_da_chapa(c)] == ["biseis"]            # noqa: SLF001
 
 
 def test_o_joelho_espelhado_continua_encostado(joelho):

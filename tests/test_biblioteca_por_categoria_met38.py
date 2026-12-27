@@ -11,14 +11,16 @@ from estructo_ui.vista_trabalho.figura_da_ligacao import exemplo
 from test_ligar_por_cliques_met36 import enter, vista  # noqa: F401 — fixture
 from test_macros_de_ligacao_met28 import g, tela  # noqa: F401 — fixtures
 
+COM_MACRO = [m for m in ct.MODELOS if not m.por_pontos]                    # as escadas: test_escadas_na_biblioteca_as11b.py
+FORA = {lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA, lgm.ENCONTRO}                          # têm comando próprio e ainda não têm figura
 
 
 # --- sem tela ---------------------------------------------------------------------------------------------------------
 def test_a_biblioteca_cobre_todas_as_ligacoes():
     assert len(ct.POR_ID) == len(ct.MODELOS) and {m.categoria for m in ct.MODELOS} == set(ct.CATEGORIAS)
-    assert {m.tipo for m in ct.MODELOS} == set(lgm.TIPOS)                              # nenhuma macro fica sem modelo
+    assert {m.tipo for m in COM_MACRO} == set(lgm.TIPOS) - FORA                         # nenhuma macro fica sem modelo
     for m in ct.MODELOS:
-        assert m.passos and set(m.valores) <= set(lgm.padroes(m.tipo))
+        assert m.passos and set(m.valores) <= set(ct.fonte(m.tipo).padroes(m.tipo))
 
 
 def test_cada_modelo_tem_a_figura_e_nenhuma_sobra():
@@ -40,7 +42,7 @@ def test_a_peca_errada_diz_por_que(g):  # noqa: F811
 
 
 # --- na tela ----------------------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("m", ct.MODELOS, ids=lambda m: m.id)
+@pytest.mark.parametrize("m", COM_MACRO, ids=lambda m: m.id)
 def test_os_cliques_na_ordem_criam_a_ligacao(qtbot, m):
     from estructo_ui.vista_trabalho.janela import JanelaVistaTrabalho
     projeto, e, ids = exemplo(m)

@@ -630,6 +630,13 @@ class JanelaArmaduras3D(JanelaVista3D):
         super().aviso(texto)
         self.proposta.setText(texto)
 
+    def atualizar_sombra_bim(self) -> None:
+        r = self.vista.renderer
+        if hasattr(r, "definir_sombra"):
+            r.definir_sombra(self.camadas_da_sombra(self.vista.cena.mostrados())
+                             if self.detalhe_bim() and self.sombra_bim else ())
+        self.vista.desenhar()
+
     def camadas_da_sombra(self, solidos) -> list:
         """Sombra no chão do Detalhe BIM (estilo_bim.camadas_da_sombra), sem os marcadores de colisão: na cota mais
         baixa com fundação; sem ela, FOLGA_CHAO_BIM abaixo do elemento."""

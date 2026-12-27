@@ -36,7 +36,7 @@ from estructo.lajes import dimensionamento as dm
 from estructo.lajes import macica_recortada as mr
 from estructo.lajes import painel as pn
 from estructo.lajes import processamento as lpr
-from estructo.modelo import Edificio, NivelAuxiliar, Pavimento, Projeto
+from estructo.modelo import Criterio, Edificio, NivelAuxiliar, Pavimento, Projeto
 from estructo.modelo import elementos as el
 from tests.test_grelha_pavimento import _pilar
 
@@ -168,8 +168,10 @@ def test_retangulo_pela_recortada_igual_ao_painel(monkeypatch):
 
 def test_faixa_biapoiada_com_o_lado_livre_inclinado():
     proj, ed, cob = _caso([(0.0, 0.0), (3.0, -0.10), (3.0, 1.20), (0.0, 1.20)], com_viga=[1, 3])
+    # D-4172: com 70 % do contorno livre a regra do TQS a trata como balanço (12 cm, γn = 1,35); o oráculo é o da biapoiada, sem o γn
+    proj.criterios.append(Criterio("lajes_balanco_fracao_livre", 1.0, "edifício", ed.id))
     lp = _processar(proj, ed, cob)
-    assert lp.erro is None
+    assert lp.erro is None and lp.gama_n == 1.0
     # menos que a barra biapoiada pelo giro que a viga de borda prende; o pico da linha, até 15 % acima da média
     assert 0.80 * 9.45 <= lp.momentos.positivo["x"] <= 1.15 * 9.45
     papeis = {p.papel for p in lp.armacao.posicoes}

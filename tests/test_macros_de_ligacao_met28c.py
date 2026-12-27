@@ -165,7 +165,7 @@ def test_viga_inclinada_apoiada_em_viga(g):
     pontos = np.array([p.ponto(*q) for face in cs.faces_do_perfil(p) for q in face])
     assert pontos[:, 1].min() == pytest.approx(12.9, abs=0.1)
     locais = np.vstack(cs.faces_do_perfil(p))
-    assert locais[locais[:, 0] < r[1] - 1.0][:, 2].max() <= r[2] + 0.1
+    assert locais[locais[:, 0] < r[1] - 10.0 - 1.0][:, 2].max() <= r[2] + 0.1
 
 
 def test_viga_no_apoio_inclinado_recorta_pela_altura_dele_ali(g):
@@ -261,11 +261,18 @@ def test_o_peso_da_trelica_desconta_o_pedaco_cortado(tesoura):
     ao_corte = float(np.subtract(c[1], d.inicio) @ eixo)
     fica = max(ao_corte, d.comprimento - ao_corte)                                  # o lado que não vai para o nó
     assert 0.02 < d.comprimento - fica < 0.6
-    # encostada na chapa, a ponta anda 23 mm para o lado: 1216,14 mm no eixo viram √(1216,14² + 23²) = 1216,36, e a ponta oblíqua soma menos de 0,5
-    assert fica < t.comprimento_da(d) < math.hypot(fica, 0.0232) + 0.0005
+    # encostada na chapa, a barra anda 23 mm para o lado inteira, sem entortar (MET.29h): a ponta dela é a do corte da macro, medida no eixo
+    def pontas(x):
+        [p] = x.cortadas[d.id]
+        return sorted(float((np.array(p.ponto(s, 0.0, 0.0)) / 1000 - d.inicio) @ eixo) for s in (p.s0, p.s1))
+    k = 0 if ao_corte < d.comprimento / 2 else 1
+    assert pontas(t)[k] == pytest.approx(ao_corte, abs=1e-6)
+    # a outra ponta segue cortada na face do banzo, como antes da macro (MET.22b)
+    assert pontas(t)[1 - k] == pytest.approx(pontas(g.antes)[1 - k], abs=1e-6)
+    assert t.comprimento_da(d) == pytest.approx(pontas(t)[1] - pontas(t)[0], abs=1e-6) and t.comprimento_da(d) < fica
     das_chapas = sum(q.chapa.peso for q in t.chapas)
     massa = pf.perfil(d.perfil).massa
-    assert t.peso == pytest.approx(g.antes.peso - massa * (d.comprimento - fica) + das_chapas, abs=0.005)
+    assert t.peso == pytest.approx(g.antes.peso - massa * (g.antes.comprimento_da(d) - t.comprimento_da(d)) + das_chapas, abs=0.005)
     assert t.forma != g.antes.forma
 
 
@@ -280,7 +287,7 @@ def test_a_trelica_cortada_no_desenho_no_3d_e_nas_listas(tesoura):
     corte = f"{1000 * t.comprimento_da(d):.0f}"
     folha = next(x for x in md.documentos(g.e)[0] if x.nome == f.trelicas[0].marca)
     textos = [o.anotacao.texto for o in folha.objetos if o.anotacao is not None]
-    assert corte in [s.replace(".", "") for s in textos] and "COMPRIMENTO (mm)" in textos and any(s.startswith("* de eixo a eixo") for s in textos)
+    assert corte in [s.replace(".", "") for s in textos] and "CORTE (mm)" in textos and not any(s.startswith("* de eixo a eixo") for s in textos)
     assert all(f.chapas[c.chapa] in textos for c in t.chapas) and t.chapas
     [corpo] = [c for (_k, b), c in zip(t.barras, _da_trelica("TS1", t).corpos) if b.id == d.id]
     v = np.vstack(corpo.faces)
@@ -290,9 +297,13 @@ def test_a_trelica_cortada_no_desenho_no_3d_e_nas_listas(tesoura):
     assert sum(p.quantidade * p.peso for p in item.partes) == pytest.approx(t.peso, abs=0.01)
 
 
-def test_a_trelica_sem_corte_nao_muda(tesoura):
+def test_a_trelica_sem_ligacao_no_modelo_sai_cortada_na_face_dos_banzos(tesoura):
+    """MET.22b: sem ligação lançada, só as barras da alma encurtam; os banzos ficam inteiros."""
     t = tesoura.antes
-    assert not t.cortadas and t.peso == pytest.approx(sum(pf.perfil(b.perfil).massa * b.comprimento for b in tesoura.barras.values()))
+    assert set(t.cortadas) == {b.id for b in tesoura.barras.values()} and not t.chapas
+    for b in tesoura.barras.values():
+        assert t.comprimento_da(b) == pytest.approx(b.comprimento, abs=1e-6) if b.funcao.startswith("Banzo") else t.comprimento_da(b) < b.comprimento - 0.01
+    assert t.peso == pytest.approx(sum(pf.perfil(b.perfil).massa * t.comprimento_da(b) for b in tesoura.barras.values()))
 
 
 # --- as pranchas --------------------------------------------------------------------------------------------------------

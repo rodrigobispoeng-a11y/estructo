@@ -355,8 +355,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
 - [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
-- [ ] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada
+- [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
 - [ ] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício
+- [ ] AS.11f Guarda-corpo na escada de longarina central, preso nas pontas dos degraus, com a força no corrimão no degrau e no tubo
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 - [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão

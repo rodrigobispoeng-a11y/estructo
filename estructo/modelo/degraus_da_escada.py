@@ -28,12 +28,35 @@ def tem_cantoneiras(v: dict) -> bool:
     return v["prender"] == cj.COM_CANTONEIRAS
 
 
-def cantoneira(v: dict) -> tuple[object, float]:
-    """(perfil, mm da quina ao furo) da cantoneira do degrau."""
-    q = perfil(v["cantoneira"])
+def _abas_iguais(nome: str, rotulo: str) -> tuple[object, float]:
+    q = perfil(nome)
     g = GABARITOS.get(round(q.b))
     if q.forma != "L" or abs(q.b - q.h) > 0.5 or g is None:
-        raise ConjuntoInvalido('Cantoneiras: use um perfil L de abas iguais, de 2" a 4"')
+        raise ConjuntoInvalido(f'{rotulo}: use um perfil L de abas iguais, de 2" a 4"')
+    return q, g
+
+
+def cantoneira_do_pe(v: dict) -> tuple[object, float]:
+    """(perfil, mm da quina ao furo), com lugar para a chave no parafuso da alma e no chumbador."""
+    from estructo.aco.conferencia_modelo import raio_da_chave
+    from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.aco.ligacoes import borda_minima
+    q, g = _abas_iguais(v["cantoneira_pe"], "Cantoneiras do pé")
+    for nome in (v["parafuso_topo"], v["chumbador"]):
+        d = PARAFUSOS[nome][0]
+        if g - q.tw < raio_da_chave(d) or q.b - g < borda_minima(d) - 0.5:
+            raise ConjuntoInvalido(f"o parafuso de {nome} não cabe na aba da {v['cantoneira_pe']} do pé: use uma maior ou outro diâmetro")
+    return q, g
+
+
+def entre_no_pe(comprimento: float) -> float:
+    """mm entre os dois parafusos da alma nas cantoneiras do pé, entre os chumbadores."""
+    return max(50.0, comprimento - 2 * 35.0 - 90.0)
+
+
+def cantoneira(v: dict) -> tuple[object, float]:
+    """(perfil, mm da quina ao furo) da cantoneira do degrau."""
+    q, g = _abas_iguais(v["cantoneira"], "Cantoneiras")
     from estructo.aco.fabricacao import PARAFUSOS
     from estructo.aco.ligacoes import borda_minima
     d = PARAFUSOS[v["diametro"]][0]

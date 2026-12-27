@@ -549,3 +549,52 @@ def test_complementares_3_por_vao_no_macico(retangular):
     uma = next(c for c in todas if 1.9 < c[1] < 2.0 and 2.5 < c[0] < 3.5)
     assert curtas([c for c in todas if c is not uma])[1] == []
     assert curtas(todas)[1] == []
+
+
+def _baixo_em(la, x):
+    """cm² das barras de baixo em x na seção `x`."""
+    return sum(f.quantidade * _area(p.bitola, max(p.por_nervura, 1)) for p in la.posicoes if p.face == dm.INFERIOR and p.direcao == "x"
+               for f in p.faixas if f.eixo[0][0] <= x <= f.eixo[1][0])
+
+
+@pytest.mark.parametrize("divisa, aco", [(2.2, (1.0, 20.0)), (2.15, (20.0, 1.0)), (2.4, (12.0, 12.0)), (3.5, (15.0, 15.0))])
+def test_divisa_de_rpus_na_linha_de_pilares(retangular, divisa, aco):
+    """Duas RPUs lado a lado com a divisa dentro (ou fora) da faixa maciça do pilar: a seção leva a soma dos dois totais. Com a divisa em 3,50 m a
+    RPU de cima não tem linha de pilares, e o aço dela fica por igual nas nervuras."""
+    lp = retangular[2]
+    la = _outra(lp, [_com_inf("R1", 0.0, divisa, aco[0], 6.0, "x"), _com_inf("R2", divisa, 5.0, aco[1], 6.0, "x"),
+                     _com_inf("RY", 0.0, 6.0, 0.0, 5.0, "y")],
+                [pr.Pilar("P1", (3.0, 2.2), (2.8, 2.0, 3.2, 2.4), False)], _sem_fileira(lp.passiva_rpus))
+    la.positivas()
+    assert _baixo_em(la, 3.0) >= sum(aco)
+
+
+def test_rpu_que_passa_do_contorno():
+    """Laje de 6 × 5 com a RPU desenhada de y = −1 a 5 (6 m de largura) e 12 cm²: só existem 5 m de laje, e o aço por metro é 12/5 = 2,4, não
+    12/6 = 2,0."""
+    from shapely.geometry import box
+    r = _faixa("R", -1.0, 5.0, {3.0: 12.0})
+    assert r.por_metro(r.sup, 3.0) == pytest.approx(2.0)
+    pr._so_nas_lajes(r, box(0, 0, 6, 5))
+    assert r.por_metro(r.sup, 3.0) == pytest.approx(2.4)
+
+
+@pytest.mark.parametrize("y_pilar", [2.2, 4.1])
+def test_concentracao_na_laje_em_l(em_l, y_pilar):
+    """L de 6 × 5 sem o canto x > 4 e y > 3, com a RPU de y = 0 a 5 e 12 cm² só em x ≥ 4,5 m: as nervuras e a faixa maciça que não existem ali não
+    contam. Com a linha de pilares em y = 4,1 m, que acaba em x = 4 m, o aço vai por igual na largura de 3 m:
+    12/3·0,61 = 2,44 cm² em cada nervura (o que cabe às tiras de menos de meio passo junto das vigas fica nelas, como na D-3100)."""
+    lp = em_l[2]
+    caixas = [c for c in lp.passiva_rpus.caixas if not c[1] - 0.1 < y_pilar < c[3] + 0.1]
+    r = _com_inf("R", 0.0, 5.0, 0.0, 6.0, "x")
+    r.inf = np.where(r.u >= 4.5, 12.0, 0.0)
+    pr._so_nas_lajes(r, pr._poligono(EM_L))
+    la = _outra(lp, [r, _com_inf("RY", 0.0, 6.0, 0.0, 5.0, "y")],
+                [pr.Pilar("P1", (3.0, y_pilar), (2.8, y_pilar - 0.2, 3.2, y_pilar + 0.2), False)], caixas)
+    la.positivas()
+    assert la.faixas_dos_pilares("x")
+    if y_pilar == 2.2:
+        assert _baixo_em(la, 5.0) >= 12.0
+    else:
+        nas_nervuras = [p for p in la.posicoes if p.por_nervura and p.direcao == "x" for f in p.faixas if f.eixo[0][0] <= 5.0 <= f.eixo[1][0]]
+        assert nas_nervuras and all(_area(p.bitola, p.por_nervura) >= 2.44 for p in nas_nervuras)

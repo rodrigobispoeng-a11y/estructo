@@ -216,6 +216,16 @@ def _calcular(grelha, edificio, pavimento, rpu, central: dict, nome: str, fck: f
     return r
 
 
+def _so_nas_lajes(r: Regiao, lajes) -> None:
+    """A RPU desenhada além do contorno (laje em L): os esforços dela são só os das barras da laje, e o aço vai todo na largura que existe.
+    `lajes`: a união dos contornos."""
+    o = "y" if r.d == "x" else "x"
+    for i, u in enumerate(r.u):
+        dentro = sum(b - a for p in r.poligonos for a, b in cortar(p.intersection(lajes), o, float(u)))
+        if LARGURA_MINIMA <= dentro < r.largura[i] - 0.05:
+            r.largura[i] = dentro
+
+
 def fatias(poligono, d: str) -> list:
     """O polígono em retângulos (u0, t0, u1, t1) com o lado comprido em `d`, cortado nos vértices dele."""
     from shapely.geometry import box
@@ -271,6 +281,11 @@ def regioes(proc, edificio, pavimento, lajes: list, central: dict) -> tuple[list
                         saida.append(_calcular(grelha, edificio, pavimento, faixa, central, faixa.nome, fck, protendida=False))
                     except Exception as erro:                 # noqa: BLE001
                         avisos.append(f"{la.nome}: trecho sem RPU em {d} não calculado ({str(erro)[:120]})")
+    contornos = [_poligono(la.contorno) for la in pavimento.lajes if len(la.contorno) >= 3]
+    if contornos:
+        todas = unary_union(contornos).buffer(0.02)
+        for r in saida:
+            _so_nas_lajes(r, todas)
     return saida, avisos
 
 
@@ -426,7 +441,7 @@ class Laje:
         self.posicoes: list = []
         self.camadas: list = []
         self.avisos: list = []
-        self.concentrado: dict = {}        # id da região → cm²/m que a faixa maciça da linha de pilares leva a mais, nas estações dela
+        self.concentrado: dict = {}        # id da região → {faixa maciça da linha de pilares: cm² que ela leva a mais, nas estações da região}
 
     # --- geometria
     def intereixo(self, d: str) -> float:
@@ -458,9 +473,10 @@ class Laje:
         if not dentro:
             dentro = sorted(self.regioes[d], key=lambda r: min(p.distance(_ponto(_pt(d, u, t))) for p in r.poligonos))[:1]
         if face == "inf" and self.concentrado:
-            na_macica = any(a - 1e-3 <= t <= b + 1e-3 for a, b in self.faixas_dos_pilares(d))
-            calc = sum((r.em(self.concentrado[id(r)], u) if na_macica else 0.0) if id(r) in self.concentrado else r.por_metro(r.inf, u)
-                       for r in dentro)
+            calc = sum(r.por_metro(r.inf, u) for r in dentro if id(r) not in self.concentrado)
+            faixa = next((f for f in self.faixas_dos_pilares(d) if f[0] - 1e-3 <= t <= f[1] + 1e-3), None)
+            if faixa is not None:
+                calc += self._na_faixa_dos_pilares(d, faixa, u)
         else:
             calc = sum(r.por_metro(getattr(r, face), u) for r in dentro)
         rho = max((r.em(getattr(r, f"rho_{face}"), u) for r in dentro), default=0.0)
@@ -520,21 +536,37 @@ class Laje:
         _nervuras, macicas = self.faixas_transversais(d)
         return [(a, b) for a, b in macicas if any(not p.com_viga and a - 1e-3 <= p.centro[k] <= b + 1e-3 for p in self.pilares)]
 
+    def _largura_da_faixa(self, d: str, faixa: tuple, u: float) -> float:
+        """m da faixa maciça que estão dentro da laje em `u`."""
+        o = "y" if d == "x" else "x"
+        return sum(max(0.0, min(b, faixa[1]) - max(a, faixa[0])) for a, b in cortar(self.por_direcao[d], o, u))
+
+    def _na_faixa_dos_pilares(self, d: str, faixa: tuple, u: float) -> float:
+        """cm²/m em `u`: o que todas as RPUs do lado da faixa maciça põem nela, na largura dela (as barras da faixa são iguais)."""
+        partes = [(r, self.concentrado[id(r)][faixa]) for r in self.regioes[d] if faixa in self.concentrado.get(id(r), {})]
+        # duas RPUs em sequência só se tocam na estação da ponta: ela conta uma vez
+        no_trecho = [q for q in partes if q[0].u[0] <= u < q[0].u[-1]] or [q for q in partes if abs(q[0].u[-1] - u) < 1e-6]
+        return sum(r.em(v, u) for r, v in no_trecho) / max(self._largura_da_faixa(d, faixa, u), LARGURA_MINIMA)
+
     def _concentrar(self, d: str, nervuras: list) -> None:
         """D-3102: na nervurada, o aço de cálculo da região que as 2 barras mínimas de cada nervura não cobrem vai para a faixa maciça
-        da linha de pilares dela, com os cabos concentrados; sem essa faixa, fica por igual na largura."""
+        da linha de pilares dela, com os cabos concentrados. A região com alguma estação sem essa faixa fica por igual na largura."""
         faixas = self.faixas_dos_pilares(d)
         tem = {t: self.op.barras_por_nervura * dm.area_barra(self._bitola_da_nervura(d, t)) for t in nervuras}
         o = "y" if d == "x" else "x"
         for r in self.regioes[d]:
-            novo = np.zeros(len(r.u))
+            novo = {f: np.zeros(len(r.u)) for f in faixas}
             for i, u in enumerate(r.u):
-                trechos = [q for p in r.poligonos for q in cortar(p, o, float(u))]
-                largura = sum(max(0.0, min(b, f1) - max(a, f0)) for a, b in trechos for f0, f1 in faixas)
-                falta = r.inf[i] - sum(v for t, v in tem.items() if any(a <= t <= b for a, b in trechos))
-                if falta > 0.0 and largura < LARGURA_MINIMA:
+                na_laje = cortar(self.por_direcao[d], o, float(u))
+                trechos = [(max(a, p0), min(b, p1)) for p in r.poligonos for a, b in cortar(p, o, float(u)) for p0, p1 in na_laje if min(b, p1) > max(a, p0)]
+                larguras = {f: sum(max(0.0, min(b, f[1]) - max(a, f[0])) for a, b in trechos) for f in faixas}
+                falta = r.por_metro(r.inf, u) * sum(b - a for a, b in trechos) - sum(v for t, v in tem.items() if any(a <= t < b for a, b in trechos))
+                if falta <= 0.0:
+                    continue
+                if sum(larguras.values()) < LARGURA_MINIMA:
                     break
-                novo[i] = max(falta, 0.0) / max(largura, LARGURA_MINIMA)
+                for f, b in larguras.items():
+                    novo[f][i] = falta * b / sum(larguras.values())
             else:
                 self.concentrado[id(r)] = novo
 
@@ -709,18 +741,25 @@ class Laje:
                 if f1 - f0 < 0.10:
                     continue
                 area = self.h * 1e4
-                varios = np.linspace(f0, f1, 2 * max(1, math.ceil((f1 - f0) / 1.0)) + 1)[1::2]          # o meio de cada metro da faixa
+                varios = list(np.linspace(f0, f1, 2 * max(1, math.ceil((f1 - f0) / 1.0)) + 1)[1::2])    # o meio de cada metro da faixa
+                if self.caixas:                                # e o de cada pedaço entre as divisas das RPUs, que podem cair dentro dela
+                    divisas = {v for r in self.regioes[d] for p in r.poligonos for v in (p.bounds[k], p.bounds[k + 2]) if f0 + 0.01 < v < f1 - 0.01}
+                    pontos = sorted({f0, f1, *divisas})
+                    varios += [(v + w) / 2 for v, w in zip(pontos, pontos[1:])]
                 # as linhas da faixa que passam desta (uma quina que não a corta) também contam no cálculo
                 juntas = [q, *(g for t in varios for g in self.linhas(d, t) if min(g.b.u, q.b.u) - max(g.a.u, q.a.u) > 0.5 * (q.b.u - q.a.u))]
                 u0, u1 = min(g.a.u for g in juntas), max(g.b.u for g in juntas)
                 calc, minimo = self._maximos(d, varios, self._amostras(u0, u1), area)
+                cheia = (a1 - a0) / (f1 - f0) if self.caixas else 1.0      # o aço por metro é o da faixa toda, com o pedaço dentro da viga
+                calc *= cheia
                 bitola = None
                 if self.caixas:                                # a complementar da nervurada (D-3102)
                     (phi, por_vao, ok), modulo = barras_por_vao(max(calc, minimo) * self.intereixo(d)), self.intereixo(d)
                     s, avisos = modulo / por_vao, [] if ok else [f"As = {max(calc, minimo):.2f} cm²/m não cabe"]
 
-                    def bitola(i, f, varios=varios, por_vao=por_vao, modulo=modulo, maior=phi):
-                        pede = max(self._maximos(d, varios, self._amostras(i, f), area)) * modulo
+                    def bitola(i, f, varios=varios, por_vao=por_vao, modulo=modulo, maior=phi, cheia=cheia):
+                        do_calculo, da_minima = self._maximos(d, varios, self._amostras(i, f), area)
+                        pede = max(do_calculo * cheia, da_minima) * modulo
                         return min((b for b in BITOLAS_COMPLEMENTAR if por_vao * dm.area_barra(b) >= pede - 1e-9), default=maior)
                 else:
                     phi, s, avisos = dm.escolher(max(calc, minimo, 0.01), S_MAX_CORRIDA, self.h * 1000 / 8, self.par, dm.INFERIOR)

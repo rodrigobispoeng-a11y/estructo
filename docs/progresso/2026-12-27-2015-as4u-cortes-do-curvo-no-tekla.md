@@ -7,4 +7,5 @@
 - Continua inteira, com aviso, a peça em que o plano pegaria outra parte do arco ou que passaria de meia volta.
 - Testes: contas de círculo da AS.4f para o ponto do plano e a sobra; a peça enviada sem o que os planos tiram tem a caixa do sólido do 3D; mover, inverter e
   endireitar no Tekla simulado.
+- Revisão independente: corrigidos a barra a prumo que voltava espelhada, o U que virava ao andar mais de meio vão e as metades de um anel tomadas por uma só.
 - Pendência: conferir no Tekla real com `tools/bench/tekla_curvos_cortados.py`.

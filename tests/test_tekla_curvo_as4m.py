@@ -375,7 +375,7 @@ def test_as_pontas_ligadas_vao_com_o_plano_do_corte():
     g = _soldada()
     envio = edificio_para_tekla(g.e)
     d = _so(envio, g.arco.id)
-    assert not any("curvos foram inteiros" in a for a in envio["avisos"])
+    assert not any("VC2" in a for a in envio["avisos"])
     (p0, n0), (p1, n1) = d["planos"]
     assert p0 == pytest.approx([0, 1000 * FACE, 1000 * EM_CIMA], abs=0.01) and n0 == pytest.approx([0, -1, 0], abs=1e-9)
     assert p1 == pytest.approx([0, 5000 - 1000 * FACE, 1000 * EM_CIMA], abs=0.01) and n1 == pytest.approx([0, 1, 0], abs=1e-9)
@@ -389,21 +389,24 @@ def test_as_pontas_ligadas_vao_com_o_plano_do_corte():
     assert d["caixa"][0][1] == pytest.approx(1000 * (2.5 - (R + MEIA) * seno), abs=0.1)
 
 
-def test_ponta_no_esquadro_acaba_no_corte_sem_plano():
-    """Os dois pés do arco pleno na placa de base: a tangente é a prumo, e o perfil acaba em cima da chapa, a 55 mm."""
+@pytest.mark.parametrize("chapa, graute", [(25.0, 30.0), (16.0, 0.0)])
+def test_os_dois_pes_do_arco_pleno_terminam_na_chapa(chapa, graute):
+    """O corte é na horizontal, a 1,6° ou menos do esquadro do arco. Com a chapa fina, os 20 mm de sobra passariam de meia volta: vai a que couber."""
     from estructo.modelo import ligacoes_modelo as lgm
     from tests.test_macros_de_ligacao_met28 import fazer
     g = _ligada(inicio=(1.0, 2.0, 0.0), fim=(5.0, 2.0, 0.0), flecha=2.0)
-    fazer(g, lgm.BASE, g.arco, espessura=25.0, graute=30.0)
-    d = _so(edificio_para_tekla(g.e), g.arco.id)
-    a, _m, z = d["contorno"]
-    fora = 1000 * math.sqrt(4.0 - 0.055 ** 2)
-    normais = [n for _p, n in d.get("planos", ())]
-    if normais:                                                         # o corte é na horizontal, a 1,6° do esquadro do arco
-        assert normais == [pytest.approx([0, 0, -1], abs=1e-9)] * 2
-        assert [p for p, _n in d["planos"]] == [pytest.approx([3000 - s * fora, 2000, 55], abs=0.01) for s in (1, -1)]
+    fazer(g, lgm.BASE, g.arco, espessura=chapa, graute=graute)
+    envio = edificio_para_tekla(g.e)
+    d = _so(envio, g.arco.id)
+    fora, z = 1000 * math.sqrt(4.0 - ((chapa + graute) / 1000) ** 2), chapa + graute
+    if d.get("planos"):
+        assert [n for _p, n in d["planos"]] == [pytest.approx([0, 0, -1], abs=1e-9)] * 2
+        assert [p for p, _n in d["planos"]] == [pytest.approx([3000 - s * fora, 2000, z], abs=0.01) for s in (1, -1)]
+        assert all(-0.01 <= q[2] < z for q in (d["contorno"][0], d["contorno"][2]))
     else:
-        assert (a, z) == (pytest.approx([3000 - fora, 2000, 55], abs=0.01), pytest.approx([3000 + fora, 2000, 55], abs=0.01))
+        assert d["contorno"][0] == pytest.approx([3000 - fora, 2000, z], abs=0.01)
+    assert not any("VC2" in a for a in envio["avisos"])
+    assert planejar(g.e, _crua(leitura(envio))).linhas == [("Resultado", "nada mudou no Tekla")]
 
 
 def test_emenda_na_tangente_acaba_no_corte_sem_plano():
@@ -435,6 +438,15 @@ def test_plano_que_pegaria_o_resto_do_arco_nao_vai():
     assert curvas.cortada(b, NoPerfil(cortes=[((0.05, 0.0, 0.3), (0.0, 0.0, 0.0), (-0.6, 0.0, 0.8))])) is None
     arco, planos = curvas.cortada(b, NoPerfil(cortes=[((0.05, 0.0, 0.3), (0.0, 0.0, 0.0), (0.6, 0.0, 0.8))]))
     assert len(planos) == 1 and planos[0][1] == pytest.approx((-0.6, 0.0, -0.8))
+
+
+def test_o_envio_avisa_da_curva_que_foi_sem_os_cortes(monkeypatch):
+    monkeypatch.setattr(curvas, "cortada", lambda b, x=None: None)
+    g = _soldada()
+    envio = edificio_para_tekla(g.e)
+    d = _so(envio, g.arco.id)
+    assert any("sem todos os cortes" in a and "VC2" in a for a in envio["avisos"])
+    assert not d.get("planos") and d["contorno"][0] == [0, 0, 5000] and d["contorno"][2] == [0, 5000, 5000]
 
 
 # --- a volta da peça cortada
@@ -472,7 +484,7 @@ def test_uma_ponta_ligada_so_ela_ganha_a_sobra():
     assert b.inicio == pytest.approx((0.0, 0.0, 5.2), abs=1e-4) and b.fim == pytest.approx((0.0, 5.0, 5.2), abs=1e-4)
 
 
-def test_endireitada_no_tekla_a_linha_continua_de_eixo_a_eixo():
+def test_endireitada_no_tekla_cada_ponta_anda_o_que_faltava_do_arco():
     g = _soldada()
     envio = edificio_para_tekla(g.e)
     base, sobra = _so(envio, g.arco.id)["base"], _so(envio, g.arco.id)["contorno"][0][1]
@@ -484,7 +496,7 @@ def test_endireitada_no_tekla_a_linha_continua_de_eixo_a_eixo():
     _so(lido, g.arco.id)["base"] = base
     cmd.aplicar(g.e, planejar(g.e, {**lido, "parafusos": [], "soldas": []}).diferenca)
     b = _curva(g.e, "VC2")
-    # a ponta anda na reta o comprimento do arco que faltava até o eixo do pilar, de uns 15 mm a mais que a projeção dele
+    # a ponta anda na reta o comprimento do arco que faltava até o eixo do pilar, que é maior que a projeção dele
     falta = R * (math.asin(2.5 / R) - math.asin((2.5 - sobra / 1000) / R))
     assert not b.flecha and b.inicio == pytest.approx((0.0, sobra / 1000 - falta, 5.0), abs=1e-4)
 
@@ -505,7 +517,7 @@ def test_mesmo_lugar_no_mesmo_circulo(de, ate, mesmo):
     assert not curvas.no_mesmo_lugar(tres(-0.4, 0.4), tres(-0.4, 0.4, 6.7))
 
 
-@pytest.mark.parametrize("perfil", [W, 'U 6" × 12,20', TR])
+@pytest.mark.parametrize("perfil", [W, 'U 6" × 12,20', TR, 'L 2" × 1/4"'])
 @pytest.mark.parametrize("lado", [bm.ACIMA, bm.ABAIXO])
 @pytest.mark.parametrize("sobe", [0.0, 0.8])
 def test_a_peca_enviada_sem_o_que_os_planos_tiram_e_a_do_3d(perfil, lado, sobe):
@@ -530,3 +542,50 @@ def test_a_peca_enviada_sem_o_que_os_planos_tiram_e_a_do_3d(perfil, lado, sobe):
     s, = solidos_do_elemento(g.e, g.arco.id)
     v = 1000 * np.array(s.vertices)
     assert pontos[dentro].min(0) == pytest.approx(v.min(0), abs=1.5) and pontos[dentro].max(0) == pytest.approx(v.max(0), abs=1.5)
+
+
+def _na_viga(inicio, fim, perfil=W, movida=(0.2, 0.0, 0.0), **campos):
+    """Um corte só, no começo (plano a 15 cm da ponta, a 20° do esquadro); a peça anda `movida` no Tekla e a mudança vem. (como era, como ficou)"""
+    from estructo.modelo.ligacoes_modelo import LigacaoMetalica
+    e = _obra(perfil, inicio=inicio, fim=fim, **{"funcao": "Barra", **campos})
+    b = _curva(e)
+    arco = bm.arco_montado(b)
+    a = arco.a0 + 0.15 / arco.raio
+    t, lado = np.array(arco.girar(arco.x, a)), np.array(arco.girar(arco.n, a))
+    n = math.cos(math.radians(20)) * t + math.sin(math.radians(20)) * lado
+    e.ligacoes_metalicas.append(LigacaoMetalica(tipo="", pecas=[], cortes=[(b.id, arco.ponto(a), arco.ponto(arco.a0), tuple(n.tolist()))]))
+    antes = copy.deepcopy(b)
+    envio = edificio_para_tekla(e)
+    assert len(_so(envio)["planos"]) == 1
+    lido = _crua(leitura(envio))
+    _andou(_so(lido), *(1000 * np.array(movida)))
+    plano = planejar(e, lido)
+    antes.inicio, antes.fim = (tuple(p + q for p, q in zip(r, movida)) for r in (antes.inicio, antes.fim))
+    cmd.aplicar(e, plano.diferenca)
+    return antes, _curva(e)
+
+
+@pytest.mark.parametrize("forma", ["I", "U", "L"])
+@pytest.mark.parametrize("lado", bm.LADOS_DA_CURVA)
+@pytest.mark.parametrize("flecha", [0.05, 0.5])
+@pytest.mark.parametrize("plano", [((1.0, 2.0, 1.0), (1.0, 2.0, 6.0)), ((1.0, 2.0, 6.0), (1.0, 2.0, 1.0)), ((0.0, 0.0, 4.0), (4.0, 3.0, 4.0))])
+def test_cortada_numa_ponta_e_movida_nao_vira(forma, lado, flecha, plano):
+    """A prumo a corda não tem direção em planta: um ruído nas pontas não pode mudar o quadro da seção nem o lado da curva."""
+    _mesmo_perfil(*_na_viga(*plano, _laminado(forma), flecha=flecha, curva_para=lado))
+
+
+@pytest.mark.parametrize("vao", [2.0, 3.0, 5.0, -3.0])
+@pytest.mark.parametrize("forma", ["I", "U", "L"])
+def test_cortada_e_movida_ao_longo_do_eixo_nao_vira(forma, vao):
+    _mesmo_perfil(*_na_viga((0.0, 0.0, 5.0), (0.0, 5.0, 5.0), _laminado(forma), movida=(0.0, vao, 0.0), flecha=0.5))
+
+
+@pytest.mark.parametrize("partes", [2, 3, 4])
+def test_as_partes_de_um_anel_sao_pecas_diferentes(partes):
+    def parte(k, sobra=0.0):
+        a, b = 2 * math.pi * k / partes + sobra, 2 * math.pi * (k + 1) / partes - sobra
+        return [(3 * math.sin(q), 0.0, 3 * math.cos(q)) for q in (a, (a + b) / 2, b)]
+    for i in range(partes):
+        for j in range(partes):
+            assert curvas.no_mesmo_lugar(parte(i), parte(j)) is (i == j), (i, j)
+            assert curvas.no_mesmo_lugar(parte(i), parte(j, 0.1)[::-1]) is (i == j), (i, j)

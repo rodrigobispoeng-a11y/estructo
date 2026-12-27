@@ -650,6 +650,10 @@ static class Executor
                     if (p != null) avisos.Add(S(d, "nome") + ": mudou de forma; a peça antiga ficou no Tekla, apague-a lá.");
                     p = Nova(classe);
                 }
+                // no perfil curvo, os cortes do envio anterior saem antes de a peça mudar: a que andou para além deles ficaria sem sólido, e a
+                // caixa e o centro que se conferem são os da peça sem eles
+                bool curva = L(d, "arco").Length == 3;
+                if (!nova && curva) TirarCortes(p, Uda(p, PLANOS) == "1");
                 Preencher(p, d);
                 if (!(nova ? p.Insert() : p.Modify()))
                 {
@@ -658,8 +662,6 @@ static class Executor
                 }
                 if (nova) criadas++; else atualizadas++;
                 if (!ConferirGiro(p, d)) avisos.Add(S(d, "nome") + ": a seção ficou girada no Tekla; confira a peça.");
-                // no perfil curvo, os cortes do envio anterior saem antes: a caixa e o centro que se conferem são os da peça sem eles
-                if (!nova && L(d, "arco").Length == 3) TirarCortes(p, L(d, "planos").Length > 0 || Uda(p, PLANOS) == "1");
                 if (!ConferirArco(p, d, nova ? "" : Uda(p, BASE_G))) avisos.Add(S(d, "nome") + ": a seção do perfil curvo não ficou no lugar no Tekla; confira a peça.");
                 if (!ConferirTopo(p, d)) avisos.Add(S(d, "nome") + ": o topo ficou fora do nível no Tekla; confira a peça.");
                 p.SetUserProperty(ID, id);
@@ -668,7 +670,7 @@ static class Executor
                 object[] b2 = L(d, "base");
                 if (b2.Length == 2) { p.SetUserProperty(BASE_G, b2[0].ToString()); p.SetUserProperty(BASE_S, b2[1].ToString()); }
                 // os planos de corte não têm nome: a peça diz se o envio anterior a cortou por eles
-                if (!nova) TirarCortes(p, L(d, "planos").Length > 0 || Uda(p, PLANOS) == "1");
+                if (!nova && !curva) TirarCortes(p, L(d, "planos").Length > 0 || Uda(p, PLANOS) == "1");
                 p.SetUserProperty(PLANOS, L(d, "planos").Length > 0 ? "1" : "0");
                 foreach (object q in L(d, "planos"))
                     if (!Cortar(p, ((IEnumerable)q).Cast<object>().ToArray())) avisos.Add(S(d, "nome") + ": o Tekla recusou um corte; confira a forma da peça.");

@@ -1,5 +1,5 @@
 """AS.4u no Tekla de verdade: envia ao modelo de teste aberto (EST-...) barras curvas ligadas aos pilares, lê de volta e compara a caixa do sólido cortado
-com a do 3D do Estructo; reenvia, tira as ligações, reenvia (as pontas voltam inteiras) e, no fim, tira do modelo só o que pôs. Não salva o modelo.
+com a do 3D do Estructo; reenvia, move, tira as ligações (as pontas voltam inteiras) e, no fim, tira do modelo só o que pôs. Não salva o modelo.
 
     python tools/bench/tekla_curvos_cortados.py [--deixar] [--simular]
 """
@@ -81,7 +81,7 @@ def main():
     catalogo = ponte.catalogo()
     antes = {k: {p["guid"] for p in lido[k]} for k in ("pecas", "parafusos", "soldas")}
     try:
-        for nome, e in (("com as ligações", com), ("reenvio", com), ("sem as ligações", sem), ("com as ligações de novo", com)):
+        for nome, e in (("com as ligações", com), ("reenvio", com), ("movidas 10 m, para além dos cortes de antes", edificio(y0=10.0)), ("sem as ligações", sem), ("com as ligações de novo", com)):
             envio, simples = edificio_para_tekla(e, catalogo), edificio_para_tekla(e)
             envio.pop("malha")                                           # a do edifício que está no modelo fica
             t = time.perf_counter()

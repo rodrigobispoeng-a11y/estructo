@@ -24,7 +24,7 @@ EMPATE = 0.003            # m: diferença que não distingue dois giros
 NO_LUGAR = 0.10           # m: do ponto de um arco ao círculo do outro, na mesma posição
 JUNTOS = 0.50             # parte do menor que fica dentro do outro
 ESQUADRO = 0.99999        # cosseno entre o corte e o esquadro do arco: daí para cima a ponta acaba no corte, sem plano
-SOBRA = 0.02              # m: a peça passa do plano que a corta
+SOBRAS = (0.02, 0.01, 0.003)       # m: a peça passa do plano que a corta; as menores, quando com a primeira ela passaria de meia volta
 PASSO = 0.001             # m, ao procurar onde a seção inteira passou do plano
 RETA_NO_TEKLA = 2.0e-3    # rad entre as duas metades: abaixo disto o Tekla desenha a peça reta (XS_POLYBEAM_CURVATURE_TOLERANCE, 2e-6 = 1 − cos)
 PASSOS = 720              # do arco ao medir a caixa
@@ -61,8 +61,15 @@ def no_mesmo_lugar(p, q) -> bool:
     a, b = por_tres_pontos(*p), por_tres_pontos(*q)
     if a is None or b is None or any(_do_circulo(x, c) > NO_LUGAR for x, tres in ((a, q), (b, p)) for c in tres):
         return False
-    s = [_no_circulo(a, c) for c in q]
-    return a.raio * (min(a.a1, max(s)) - max(a.a0, min(s))) >= JUNTOS * min(a.comprimento, b.comprimento)
+    meio = _no_circulo(a, q[1])                                          # os ângulos de `q` a partir do meio dele, sem a quebra em ±π
+    s = [meio + math.remainder(_no_circulo(a, q[k]) - meio, 2 * math.pi) for k in (0, 2)]
+    juntos = max(min(a.a1, max(s) + v) - max(a.a0, min(s) + v) for v in (-2 * math.pi, 0.0, 2 * math.pi))
+    return a.raio * juntos >= JUNTOS * min(a.comprimento, b.comprimento)
+
+
+def no_outro_rumo(p, q) -> bool:
+    """`p` e `q`: as pontas de duas linhas. Pela direção, que não muda quando a peça anda ao longo dela."""
+    return sum((b - a) * (d - c) for a, b, c, d in zip(p[0], p[-1], q[0], q[-1])) < 0.0
 
 
 def _no_circulo(arco: arcos.Arco, p) -> float:
@@ -86,7 +93,7 @@ def com_as_pontas(real, meus, tres) -> tuple:
     faltam_0, faltam_1 = faltam(por_tres_pontos(*real))
     if max(abs(faltam_0), abs(faltam_1)) < 1e-5:
         return tuple(tres)
-    if math.dist(meus[0], tres[0]) > math.dist(meus[0], tres[2]):        # a cantoneira de abas desiguais lançada no outro sentido
+    if no_outro_rumo(meus, tres):                                        # a cantoneira de abas desiguais lançada no outro sentido
         faltam_0, faltam_1 = faltam_1, faltam_0
     arco = por_tres_pontos(*tres)
     if arco is not None:
@@ -165,7 +172,7 @@ def _reconhecer(p, arco: arcos.Arco, d: dict) -> tuple[arcos.Arco, int, float]:
     enviado = None
     if cortada and base[:1] == ["C"]:
         enviado, de, ate = int(base[-1]) // 10, [float(v) / 1000.0 for v in base[1:4]], [float(v) / 1000.0 for v in base[7:10]]
-        if math.dist(pontos(arco)[0], de) > math.dist(pontos(arco)[0], ate):       # lançada de novo no outro sentido
+        if no_outro_rumo((de, ate), pontos(arco)):                       # lançada de novo no outro sentido
             enviado = no_outro_sentido(p, enviado)
     lidos = []
     for ordem, sentido in enumerate((arco, ao_contrario(arco))):         # no outro sentido só a cantoneira de abas desiguais é outra
@@ -224,7 +231,8 @@ def por_no_arco(b: bm.BarraMetalica, arco: arcos.Arco, k: int) -> None:
     def por(a0: float, a1: float, raio: float) -> None:
         meio = (a0 + a1) / 2
         do_perfil = replace(arco, raio=raio)
-        b.inicio, b.fim = do_perfil.ponto(a0), do_perfil.ponto(a1)
+        # já arredondadas: na barra a prumo, um ruído em planta daria outro quadro à seção
+        b.inicio, b.fim = (tuple(round(c, 6) + 0.0 for c in do_perfil.ponto(a)) for a in (a0, a1))
         b.flecha = raio * (1 - math.cos((a1 - a0) / 2))
         b.angulo = round(bm.giro_para(b.inicio, b.fim, arco.girar(altura, meio)), 9) + 0.0     # já arredondado: a 45° ele escolhe o quadro
         direita, cima, _q = bm.quadro_da_posicao(b.inicio, b.fim, b.angulo)
@@ -266,24 +274,26 @@ def cortada(b: bm.BarraMetalica, x=None) -> tuple[arcos.Arco, tuple] | None:
         sen, cos = np.sin(angulos)[:, None], np.cos(angulos)[:, None]
         v = de_lado + (no_eixo * cos + no_meio * sen)[..., None] * eixo + (no_meio * cos - no_eixo * sen)[..., None] * meio
         return (v - plano[0]) @ np.array(plano[1])
-    pontas, dentro, planos = [arco.a0, arco.a1], [arco.a0, arco.a1], [None, None]
+    pontas, dentro, planos = [[arco.a0] * len(SOBRAS), [arco.a1] * len(SOBRAS)], [arco.a0, arco.a1], [None, None]
     passos = np.arange(0.0, math.pi / 2, PASSO / arco.raio)
     for k, (a, normal) in enumerate(zip((arco.a0, arco.a1), normais)):
         fora = 2 * k - 1
         if normal is None or sum(p * q for p, q in zip(normal, arco.girar(arco.x, a))) > ESQUADRO:
             continue
         planos[k] = arco.ponto(a), tuple(fora * c for c in normal)
-        saiu = np.flatnonzero(passa(planos[k], a + fora * passos).min(axis=1) >= SOBRA)
+        saiu = passa(planos[k], a + fora * passos).min(axis=1)
         ficou = np.flatnonzero(passa(planos[k], a - fora * passos).max(axis=1) <= 0.0)
-        if not len(saiu) or not len(ficou):
+        if saiu.max() < SOBRAS[0] or not len(ficou):
             return None
-        pontas[k], dentro[k] = a + fora * passos[saiu[0]], a - fora * passos[ficou[0]]
+        pontas[k], dentro[k] = [a + fora * passos[np.argmax(saiu >= s)] for s in SOBRAS], a - fora * passos[ficou[0]]
+    # a peça de mais de meia volta não volta do Tekla
+    pontas = next((q for q in zip(*pontas) if q[1] - q[0] <= max(VOLTA, arco.abertura)), None)
+    if pontas is None:
+        return None
     for k in (0, 1):                                                     # o plano não pode tirar nada do resto da peça, o que o outro não tira
         resto = np.linspace(dentro[k], pontas[1 - k], PASSOS)
         if planos[k] and np.any((passa(planos[k], resto) > 1e-6) & (passa(planos[1 - k], resto) <= 0.0 if planos[1 - k] else True)):
             return None
-    if pontas[1] - pontas[0] > max(VOLTA, arco.abertura):                # a peça de mais de meia volta não volta do Tekla
-        return None
     return replace(arco, a0=pontas[0], a1=pontas[1]), tuple(q for q in planos if q)
 
 

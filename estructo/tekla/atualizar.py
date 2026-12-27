@@ -427,7 +427,7 @@ class _Plano:
         a, b = m.obj, t.obj
         tres, meus = _tres_pontos(b), _tres_pontos(a)
         k = curvas.quarto(b) if b.flecha else None
-        if math.dist(meus[0], tres[0]) > math.dist(meus[0], tres[2]):      # lançada no Tekla no outro sentido
+        if curvas.no_outro_rumo(meus, tres):                               # lançada no Tekla no outro sentido
             outro = curvas.no_outro_sentido(perfil(b.perfil), k) if b.flecha else None
             if outro is not None or not b.flecha:
                 tres, k = tres[::-1], outro

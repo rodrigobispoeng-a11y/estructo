@@ -26,6 +26,7 @@ _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.REFORCO: ("Clique no pilar",),
              lm.SUPORTE: ("Clique na terça",), lm.SUPORTE_DA_LONGARINA: ("Clique na longarina",),
              lm.ENCONTRO: ("Clique no perfil a cortar", "Clique no perfil que ele encontra"),
              lm.NA_PONTA: ("Clique no perfil, perto da ponta a recortar",),
+             lm.ABERTURA: ("Clique no perfil, no ponto da abertura",),
              lm.MONTADA: ("Clique num dos perfis do detalhe guardado",), "": ("Clique na primeira peça", "Clique na segunda peça")}
 
 
@@ -104,7 +105,7 @@ def porque_nao(edificio, tipo: str, ordem) -> str:
     todas = ps.pecas(edificio)
     nomes = [todas[i][1].nome for i in ordem]
     ja = [x for x in edificio.ligacoes_metalicas if set(x.pecas) == set(ordem)]
-    if ja and not (tipo in (lm.ENRIJECEDORES, lm.NA_PONTA) or tipo in lm.DE_EMENDA):
+    if ja and not (tipo in (lm.ENRIJECEDORES, lm.NA_PONTA, lm.ABERTURA) or tipo in lm.DE_EMENDA):
         return f"{_e(nomes)} já {'tem' if len(nomes) == 1 else 'estão ligadas por'} {_e([x.nome for x in ja])}; clique na chapa para mudar"
     if len(ordem) != 2:
         return "estas peças não formam esta ligação, ou já a têm"

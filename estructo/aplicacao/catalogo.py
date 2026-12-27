@@ -1360,6 +1360,27 @@ def recortar_a_ponta(edificio, ids: list[str], ponta: str = "início", encurtar:
     return lgm.lancar(edificio, novas)
 
 
+@registrar("abrir_na_alma", MODELAGEM, "Abre a alma dos perfis de aço I ou U de `ids` com um vazio redondo, de `diametro`, ou retangular, de `largura` (ao longo da "
+           "peça) por `altura` com os cantos no `raio` (sem ele, o usual). `posicao`: do começo da peça ao centro do primeiro (sem ela, no meio); "
+           "`acima_do_meio`: do meio da altura ao centro. `quantidade` vazios de `espacamento` em `espacamento`. Medidas em mm. A resistência não se verifica.",
+           {"diametro": "mm", "largura": "mm", "altura": "mm", "raio": "mm", "posicao": "mm", "acima_do_meio": "mm", "espacamento": "mm"})
+def abrir_na_alma(edificio, ids: list[str], diametro: float | None = None, largura: float | None = None, altura: float | None = None, raio: float | None = None,
+                  posicao: float | None = None, acima_do_meio: float = 0.0, quantidade: int = 1, espacamento: float = 500.0):
+    from estructo.geometria.ligacoes_metalicas import candidatas
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    if (diametro is None) == (largura is None or altura is None):
+        raise cm.ComandoRecusado("diga o diâmetro ou, na retangular, a largura e a altura")
+    forma = {"forma": lgm.CIRCULAR, "diametro": float(diametro)} if diametro is not None else \
+        {"forma": lgm.QUADRADA, "largura": float(largura), "altura": float(altura), "raio": None if raio is None else float(raio)}
+    novas = candidatas(edificio, lgm.ABERTURA, ids, {
+        **lgm.padroes(lgm.ABERTURA), **forma, "posicao": None if posicao is None else float(posicao), "excentricidade": float(acima_do_meio),
+        "quantidade": int(quantidade), "passo": float(espacamento)})
+    if not novas:
+        raise cm.ComandoRecusado("escolha os perfis de aço a abrir")
+    return lgm.lancar(edificio, novas)
+
+
 @registrar("cortar_no_plano", MODELAGEM, "Corta os perfis de aço `ids` no plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`, "
            "também inclinado. Sai o lado mais curto; a barra que acaba antes cresce até o plano.")
 def cortar_no_plano(edificio, ids: list[str], origem: list[float], eixo_x: list[float], eixo_y: list[float]):

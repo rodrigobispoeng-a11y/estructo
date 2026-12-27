@@ -31,7 +31,7 @@ DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "li
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada", lgm.CANTONEIRAS: "ligacao_cantoneiras",
             lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
             lgm.SUPORTE: "ligacao_suporte_terca", lgm.SUPORTE_DA_LONGARINA: "ligacao_suporte_longarina",
-            lgm.ENCONTRO: "recorte_encontro", lgm.NA_PONTA: "recorte_ponta", lgm.REFORCO: "ligacao_reforco", lgm.MONTADA: "ligacao_montada"}
+            lgm.ENCONTRO: "recorte_encontro", lgm.NA_PONTA: "recorte_ponta", lgm.ABERTURA: "abertura_alma", lgm.REFORCO: "ligacao_reforco", lgm.MONTADA: "ligacao_montada"}
 CURTOS = {lgm.REFORCO: "Reforço da alma"}      # o nome no botão
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
@@ -44,6 +44,7 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.REFORCO: "Escolha os pilares: entram as vigas que chegam às mesas deles, com duas chapas em cada nó. Com vigas escolhidas, só elas.",
         lgm.ENCONTRO: "Escolha o perfil a cortar e o que ele encontra. Uma janela no 3D pega vários encontros de uma vez.",
         lgm.NA_PONTA: "Clique no perfil, perto da ponta. Encurta, inclina o corte e tira o dente das mesas, sem depender de outra peça.",
+        lgm.ABERTURA: "Clique na viga ou na barra, no ponto da abertura. Redonda ou retangular, uma ou várias num espaçamento; o clique numa que já existe a abre para mudar.",
         lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher.",
         lgm.SUPORTE_DA_LONGARINA: "Escolha as longarinas. A macro acha os pilares e montantes, ou usa só os que você também escolher.",
         lgm.MONTADA: "Repete uma ligação guardada na biblioteca com «Guardar ligação». Escolha os perfis: o detalhe cabe onde eles se encontram do mesmo jeito."}
@@ -601,7 +602,7 @@ class ModoLigacoes(UsoDaBiblioteca):
                 for x in ligacoes if ligacoes[0].tipo in lgm.SO_CORTAM else ():       # MET.34: sem chapa, a prévia é o corte
                     previa += gerar(self.edificio, copy.deepcopy(x)).linhas
             texto = _resumo(feito) if todas == 1 else f"{todas} encontros a cortar." if ligacoes[0].tipo == lgm.ENCONTRO else \
-                f"{todas} perfis a recortar." if ligacoes[0].tipo == lgm.NA_PONTA else \
+                f"{todas} perfis a recortar." if ligacoes[0].tipo in (lgm.NA_PONTA, lgm.ABERTURA) else \
                 f"{todas} ligações. A primeira tem {_resumo(feito)}"
             if self.ligacao is not None and len(ligacoes) > 1:                      # MET.29e: a mestre leva as escravas
                 texto += f" {'Muda' if len(ligacoes) == 2 else 'Mudam'} junto {_lista(ligacoes[1:])}."
@@ -615,7 +616,7 @@ class ModoLigacoes(UsoDaBiblioteca):
         except lgm.LigacaoInvalida as erro:
             texto = f"{erro}."
         if self.ligacao is not None and self.ligacao.problema and feito is None:
-            texto = f"Sem chapas agora: {self.ligacao.problema}."
+            texto = f"{'Não cabe' if self.ligacao.tipo in lgm.SO_CORTAM else 'Sem chapas'} agora: {self.ligacao.problema}."
         self._pedir_choques(ligacoes[0] if feito is not None else None, feito)            # MET.36b
         painel.mostrar_feito(feito)
         painel.resumo.setText(texto)
@@ -764,6 +765,8 @@ def texto_do_calculo(edificio, ligacao, dona) -> str:
 
 def _resumo(feito) -> str:
     if feito.linhas and not feito.chapas:                   # MET.34
+        if feito.aberturas:                                 # MET.42d
+            return _conta(len(feito.aberturas), "abertura na alma", "aberturas na alma") + "."
         return _conta(len({i for i, *_ in (*feito.cortes, *feito.recortes)}), "peça cortada", "peças cortadas") + "."
     n = sum(len(g.lugares) for g in feito.parafusos.values())
     chumbador = any(g.chumbador for g in feito.parafusos.values())

@@ -1,5 +1,5 @@
 """Acrescentar o enrijecedor sem sair do 3D (MET.36b, pedido do Eng. Rodrigo de 26/12/2026): com a macro «Enrijecedores», ele aparece sob o cursor e o
-clique o põe ali; «Enrijecedor aqui», no botão direito, cria direto. Onde prende é de `aplicacoes.enrijecer_no_ponto`.
+clique o põe ali; «Enrijecedor aqui», no botão direito, cria direto. A «Abertura na alma» (MET.42d) entra do mesmo jeito. Onde prende é de `aplicacoes.enrijecer_no_ponto`.
 
 O clique com Ctrl e a janela de seleção continuam a escolher vários perfis, cada um com o enrijecedor no meio ou na posição digitada no painel.
 """
@@ -17,7 +17,9 @@ from estructo.unidades import formatar_numero
 
 PRENDE_PX = 9.0
 PASSOS = (0.01, 0.05, 0.10, 0.50)             # m: o primeiro que na tela tem 2 px
-PEDE = "Enrijecedores: clique no perfil, no ponto em que ele vai. Prende nas mesas e na alma das peças que chegam e no meio do vão. Esc sai."
+PRENDE = "Prende nas mesas e na alma das peças que chegam e no meio do vão. Esc sai."
+PEDE = {lgm.ENRIJECEDORES: f"Enrijecedores: clique no perfil, no ponto em que ele vai. {PRENDE}",
+        lgm.ABERTURA: f"{lgm.ABERTURA}: clique no perfil, no centro dela, ou numa que já existe para mudar. {PRENDE}"}
 
 
 class ModoEnrijecer:
@@ -34,7 +36,7 @@ class ModoEnrijecer:
 
     @property
     def _no_ponto(self) -> bool:
-        return self.em_3d and self.tipo_da_ligacao == lgm.ENRIJECEDORES and self.copia is None and not self.ligando
+        return self.em_3d and self.tipo_da_ligacao in (lgm.ENRIJECEDORES, lgm.ABERTURA) and self.copia is None and not self.ligando
 
     def _valores_a_guardar(self) -> dict:
         """Os do usuário, sem a posição que veio do clique: o próximo enrijecedor vai noutro ponto."""
@@ -43,8 +45,9 @@ class ModoEnrijecer:
 
     def _levar_posicao(self, posicao: float | None) -> None:
         """A do clique, no painel e nos valores do usuário: o detalhe da biblioteca se põe por cima deles e não a troca."""
-        self.painel_ligacao.levar({**self.painel_ligacao.valores(), "posicao": posicao})
-        self._base = {**self._base, "posicao": posicao}
+        onde = {"posicao": posicao, **({"de": lgm.NO_INICIO} if self.tipo_da_ligacao == lgm.ABERTURA else {})}
+        self.painel_ligacao.levar({**self.painel_ligacao.valores(), **onde})
+        self._base = {**self._base, **onde}
 
     # --- onde ---------------------------------------------------------------------------------------------------------
     def _lugar_em(self, ident: str, q) -> en.Lugar | None:
@@ -84,9 +87,10 @@ class ModoEnrijecer:
         if lugar is not None:
             linhas, texto = [], _texto(lugar)
             try:
-                x = en.enrijecedor(self.edificio, peca.id, lugar.posicao, self.painel_ligacao.valores())
+                x = en.no_ponto(self.edificio, self.tipo_da_ligacao, peca.id, lugar.posicao, self.painel_ligacao.valores())
                 feito = en.gerar(self.edificio, x)
                 linhas = [(c.ponto(*a, z), c.ponto(*b, z)) for c in feito.chapas.values() for z in c.faixa for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]])]
+                linhas += feito.linhas
             except lgm.LigacaoInvalida as erro:
                 texto = f"{texto}. Não cabe: {erro}"
             fantasma = linhas, lugar.ponto, texto
@@ -103,12 +107,27 @@ class ModoEnrijecer:
         if self.lugar is None:
             return False
         self.quadro.editor.fantasma = None
+        if (feita := self._abertura_em(ident, self.lugar)) is not None:
+            self.lugar = None
+            self.usar("selecionar")
+            self._mostrar_ligacao(feita)
+            self.avisar(f"{feita.nome}: esta abertura já existe. Mude os valores ou apague.")
+            return True
         self.definir_selecao({ident})
         self._levar_posicao(self.lugar.posicao)
         self.quadro.ordem = []
         self._por_na_ordem()
         self._atualizar_ligacao()
         return True
+
+    def _abertura_em(self, ident: str, lugar: en.Lugar):
+        """MET.42d: a ligação da abertura em que o clique caiu, que se abre para mudar; None fora de todas."""
+        if self.tipo_da_ligacao != lgm.ABERTURA:
+            return None
+
+        def dentro(a, b) -> bool:                             # ao longo da peça, seja qual for a altura da reta dela
+            return 0.0 <= sum((p - i) * (f - i) for p, i, f in zip(lugar.ponto, a, b)) <= math.dist(a, b) ** 2
+        return next((x for x in self.edificio.ligacoes_metalicas for i, a, b, *_r in x.aberturas if i == ident and dentro(a, b)), None)
 
     def pode_enrijecer(self, ident: str) -> bool:
         """Se o botão direito foi num perfil do 3D que recebe enrijecedor."""

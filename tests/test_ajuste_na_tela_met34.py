@@ -225,3 +225,33 @@ def test_cortar_no_scu_pela_barra(j):
     [x] = j.edificio.ligacoes_metalicas
     assert x.parametros["ponta"] == lgm.NO_FIM and x.parametros["recuo"] == pytest.approx(1000 * (4.0 - onde), abs=0.01)
     assert abs(math.degrees(x.parametros["inclina_altura"])) == pytest.approx(30.0, abs=1e-4)
+
+
+# --- MET.42d: abertura na alma --------------------------------------------------------------------------------------------
+def test_abertura_na_alma_pelo_clique(j):
+    assert j.acoes[lgm.ABERTURA].isEnabled()
+    j.usar(lgm.ABERTURA)
+    q = QPointF(j.quadro._ponto_na_tela((22.0, 0.0, 10.0)))  # noqa: SLF001
+    j._passou((q.x(), q.y()))  # noqa: SLF001
+    j._mostrar_fantasma()  # noqa: SLF001
+    linhas, ponto, texto = j.quadro_3d.editor.fantasma
+    assert linhas and ponto[0] == pytest.approx(22.0, abs=0.05) and "Não cabe" not in texto
+    clicar(j, (22.0, 0.0, 10.0))
+    assert j.selecao == {j.g.apoio.id} and j.quadro_3d.previa and "1 abertura na alma" in j.painel_ligacao.resumo.text()
+    assert j.aplicar_ligacao()
+    [x] = j.edificio.ligacoes_metalicas
+    assert (x.tipo, x.pecas, len(x.aberturas)) == (lgm.ABERTURA, [j.g.apoio.id], 1)
+    assert x.parametros["de"] == lgm.NO_INICIO and x.parametros["posicao"] == pytest.approx(2000.0, abs=50.0)
+    j.usar(lgm.ABERTURA)
+    clicar(j, (25.0, 0.0, 10.0))                              # outro ponto da mesma peça: uma nova, com os valores de antes
+    assert j.ligacao is None and j.aplicar_ligacao() and len(j.edificio.ligacoes_metalicas) == 2
+    j.usar(lgm.ABERTURA)
+    clicar(j, (22.0, 0.0, 10.0))                              # em cima da primeira: ela se abre para mudar
+    assert j.ligacao is not None and j.ligacao.id == x.id and j.tipo_da_ligacao == ""
+
+
+def test_abertura_na_alma_que_nao_cabe_avisa(j):
+    j.usar(lgm.ABERTURA)
+    clicar(j, (20.0, 0.0, 10.0))                              # na ponta da peça
+    assert not j.painel_ligacao.botao_aplicar.isEnabled() or not j.aplicar_ligacao()
+    assert not j.edificio.ligacoes_metalicas

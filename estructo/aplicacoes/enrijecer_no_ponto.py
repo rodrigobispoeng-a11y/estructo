@@ -111,8 +111,14 @@ def _t(p) -> tuple:
 
 def enrijecedor(edificio, ident: str, posicao: float, parametros: dict | None = None) -> lm.LigacaoMetalica:
     """A ligação nova, ainda fora do edifício."""
-    [x] = gl.candidatas(edificio, lm.ENRIJECEDORES, [ident], {**(parametros or {}), "posicao": posicao})
+    return no_ponto(edificio, lm.ENRIJECEDORES, ident, posicao, parametros)
+
+
+def no_ponto(edificio, tipo: str, ident: str, posicao: float, parametros: dict | None = None) -> lm.LigacaoMetalica:
+    """O enrijecedor ou a abertura na alma (MET.42d) a `posicao` mm do começo da peça."""
+    do_comeco = {"de": lm.NO_INICIO} if tipo == lm.ABERTURA else {}
+    [x] = gl.candidatas(edificio, tipo, [ident], {**(parametros or {}), "posicao": posicao, **do_comeco})
     return x
 
 
-__all__ = ["Lugar", "Marca", "Reta", "enrijecedor", "gerar", "lugar", "retas"]
+__all__ = ["Lugar", "Marca", "Reta", "enrijecedor", "gerar", "lugar", "no_ponto", "retas"]

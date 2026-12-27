@@ -281,6 +281,7 @@ class ModoAjuste:
         for nome, texto, desenho, dica in ((ESTENDER, TITULOS[ESTENDER], DESENHOS[ESTENDER], DICAS[ESTENDER]),
                                            (lgm.ENCONTRO, lgm.ENCONTRO, lg.DESENHOS[lgm.ENCONTRO], f"{lgm.ENCONTRO}. {lg.COMO[lgm.ENCONTRO]}"),
                                            (lgm.NA_PONTA, lgm.NA_PONTA, lg.DESENHOS[lgm.NA_PONTA], f"{lgm.NA_PONTA}. {lg.COMO[lgm.NA_PONTA]}"),
+                                           (lgm.ABERTURA, lgm.ABERTURA, lg.DESENHOS[lgm.ABERTURA], f"{lgm.ABERTURA}. {lg.COMO[lgm.ABERTURA]}"),
                                            *((f, TITULOS[f], DESENHOS[f], DICAS[f]) for f in FERRAMENTAS[1:])):
             acao = grupo.addAction(QAction(icone(desenho), texto, self, checkable=True, toolTip=dica))
             acao.triggered.connect(lambda _=False, n=nome: self.usar(n))

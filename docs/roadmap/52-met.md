@@ -197,6 +197,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29f Pôr no grupo uma ligação que já existe, comandos da ligação no botão direito e a escrava dentro da ligação do projeto pela lista (D-3470 e D-3471)
 - [x] MET.29n Detalhe do nó de treliça com ponto de trabalho, triângulo de inclinação e a ponta rasgada do tubo, pelas convenções do manual do SENAI
 - [x] MET.29o Chapa de nó, rasgos e começo das barras em múltiplos de 5 mm, para fora, na conta, no DXF e no 3D, como critério da ligação
+- [x] MET.29p Parede do banzo ou pilar em tubo pela NBR 16239, no lugar da EN 1993-1-8: resistências, limites do tubo e solda da chapa (D-3522)
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
@@ -302,8 +303,21 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   Cholesky em frentes, os dois lados do colapso ao mesmo tempo)
 - [x] AS.5 Escada metálica reta com patamares e guarda-corpo sobre vigas e longarinas, como macros: degraus de chapa ou de grade, pé e topo ligados, cargas
   no pórtico, verificação do degrau, do montante e do corrimão (pedido do Eng. Rodrigo, 25/12/2026; D-3630 a D-3635). Pronto com ok visual
+- [x] AS.6 Piso metálico de grade ou de chapa xadrez sobre as vigas, como macro: peças, aberturas com rodapé, fixação, peso, cargas nas vigas e vão
+  verificado (D-3660 a D-3664).
 - [x] AS.5b Ligações do degrau e da base do montante verificadas, com o que falta avisado na Central, e corrimão de 92 cm nas escadas (D-3636 a D-3638). Pronto
   com ok visual
+- [x] AS.6b Piso metálico: nervuras de barra chata ou de cantoneira soldadas embaixo da chapa xadrez, com a seção e o espaçamento sugeridos até o vão
+  atender, no 3D, na lista, no peso e na prancha da peça com a solda (D-3665 a D-3667)
+- [x] AS.6c Piso metálico: requadro automático da abertura larga, com barras de viga a viga e travessas nas bordas cortadas, no pórtico, com o perfil
+  sugerido e a chapa parafusada das pontas verificada (D-3740 a D-3742)
+- [x] AS.6d Piso metálico: guarda-corpo por cima do piso, em volta das aberturas e nas bordas livres, com o piso recortado só nos montantes (D-3743 a D-3745)
+- [x] AS.6e Piso metálico: abertura poligonal e circular, com o rodapé que acompanha a borda (curvo na circular), o requadro e o guarda-corpo em volta
+  do retângulo dela e o raio cotado na prancha (D-3746)
+- [x] AS.6f Piso metálico: encontros das peças. Os grampos de peças vizinhas não se sobrepõem, a peça da ponta não se emenda na última viga (D-3747), a cantoneira
+  da nervura não entra no requadro em tira estreita (D-3748) e o guarda-corpo aceita a abertura oblíqua ou circular encostada na borda.
+- [ ] AS.6g Piso metálico: grampo da grade longe da ponta do requadro, onde o parafuso hoje passa pela chapa da ligação; e o canto do rodapé do guarda-corpo, com 2,4 mm
+  de uma chapa dentro da outra. Os dois saem no «Conferir modelo» como choque
 - [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
 - [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)

@@ -730,18 +730,20 @@ def _flexao(perfil: str, aco: Aco, md: float, lb: float, nome: str, x: float, pa
 
 
 def verificar(edificio, aco_do_perfil, criterios: dict | None = None, avisos: list[str] | None = None, portico=None) -> list:
-    """`PerfilVerificado` do degrau de cada escada e do pior montante e do corrimão de cada guarda-corpo, com as ligações deles. `avisos` recebe o que
-    fica sem conferir, para a Central. `portico`: o `Verificador`, de onde saem as forças do pé e do topo e a flexão das vigas de apoio (AS.5c)."""
+    """`PerfilVerificado` do degrau de cada escada e do pior montante e do corrimão de cada guarda-corpo, com as ligações deles, e da peça mais
+    solicitada de cada piso. `avisos` recebe o que fica sem conferir, para a Central. `portico`: o `Verificador`, de onde saem as forças do pé e do topo e a flexão das vigas de apoio (AS.5c)."""
     from estructo.aco.verificacao_edificio import PerfilVerificado
     from estructo.modelo.ligacoes_modelo import dos_perfis
+    from estructo.aco import pisos
+    v_ = {**CRITERIOS, **(criterios or {})}
+    saida = pisos.verificar(edificio, v_, aco_do_perfil)                                                   # AS.6
     macros = [x for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.ESCADA_LU)
               for x in ((*escadas_retas(edificio, [c]), c) if c.tipo == cj.ESCADA_LU else (c,))]
     if not macros:
-        return []
+        return saida
     chapas, barras = {c.id: c for c in edificio.chapas_metalicas}, {b.id: b for b in edificio.barras_metalicas}
-    v_ = {**CRITERIOS, **(criterios or {})}
     pecas = {x.id: x for x in (*edificio.chapas_metalicas, *edificio.parafusos_metalicos, *edificio.soldas_metalicas)}
-    cortes, saida, faltas, nas_escadas = dos_perfis(edificio), [], {}, {}
+    cortes, faltas, nas_escadas = dos_perfis(edificio), {}, {}
     for c in macros:
         if c.tipo == cj.MARINHEIRO:                          # AS.10
             from estructo.aco import marinheiro

@@ -2682,7 +2682,8 @@ class _Gerador:
         soma = sum(1.0 / L for L in ([est.fundacao_lance] if est.fundacao else lances) if L > pg.TOL)
         if soma <= 0.0:
             return sem
-        soma = self._soma_no_pavimento_repetido(nos_pilar, self.xyz(no_p1)[2], andar) or soma
+        if not est.fundacao:
+            soma = self._soma_no_pavimento_repetido(no_apoio, self.xyz(no_p1)[2], andar) or soma
         capo = max(u for u, _w in locais) - min(u for u, _w in locais)
         lapo = max(w for _u, w in locais) - min(w for _u, w in locais)
         if inclinada is not None and self.p("portico_p1_inclinada_corda_eixo") >= 0.5:
@@ -2769,7 +2770,7 @@ class _Gerador:
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia,
                               fator_torcao=self.p("portico_p1_fator_torcao"))         # D-188, 29/11/2026
 
-    def _soma_no_pavimento_repetido(self, nos_pilar: set, z: float, andar: tuple) -> float:
+    def _soma_no_pavimento_repetido(self, no_apoio: list, z: float, andar: tuple) -> float:
         """D-3942 (FOR0004MSE.GRE da EST-SONDA-ESCADA-R2, TQS V26.8, Tipo × 2 que é o último pavimento): no Modelo VI a P1 da viga
         vem do superelemento da planta, um só para as repetições, e tem o Σ(1/Lᵢ) da grelha dela: o pé-direito do tipo dos dois
         lados (D-183), também na última repetição, onde o pilar morre (D-2591). I = 2,813·10⁻⁴ m⁴ nos dois andares (30 × 30, C50,
@@ -2777,8 +2778,7 @@ class _Gerador:
         if not andar or getattr(self.ed, "modelo_estrutural", "IV") != "VI" or getattr(andar[0], "repeticoes", 1) <= 1:
             return 0.0
         pav, inst = andar
-        meios = [(self.xyz(b.no_i)[2] + self.xyz(b.no_j)[2]) / 2.0 for b in self.barras
-                 if nos_pilar & {b.no_i, b.no_j} and b.origem[0].motivo == "lance_pilar"]
+        meios = [(self.xyz(b.no_i)[2] + self.xyz(b.no_j)[2]) / 2.0 for b in no_apoio]
         abaixo, acima = any(m < z for m in meios), any(m > z for m in meios)
         continua = acima or (abaixo and inst.indice > 1)
         return (abaixo + continua) / float(pav.pe_direito)

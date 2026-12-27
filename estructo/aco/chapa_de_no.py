@@ -264,12 +264,12 @@ def no_recorte(c: Chapa, forcas, pontos) -> tuple[lg.Conferencia, int] | None:
         Passo("τ", tau, "MPa"), Passo("fy", c.aco.fy, "MPa"))), k
 
 
-def aguenta_a_minima(c: Chapa, pontas, eixos) -> bool:
-    """A solda e o recorte da chapa aguentam a força mínima da 6.1.5.2, ou a que a ligação das barras nela aguenta, a menor, em todos os sentidos das barras."""
+def uso_da_minima(c: Chapa, pontas, eixos) -> float:
+    """O maior aproveitamento da solda e do recorte com a força mínima da 6.1.5.2, ou com a que a ligação das barras na chapa aguenta, a menor, em todos os sentidos das barras."""
     forca = np.minimum([resistencia_da_barra(c, p) for p in pontas], FORCA_MINIMA)
     sinais = np.array([(1.0, *q) for q in itertools.product((1.0, -1.0), repeat=len(pontas) - 1)])
     f = sinais[:, :, None] * (forca[:, None] * np.array([p.direcao for p in pontas], float))[None]
-    return all(x.aproveitamento <= 1.0 for x, _k in filter(None, (*nos_apoios(c, f, eixos), no_recorte(c, f, eixos))))
+    return max(x.aproveitamento for x, _k in filter(None, (*nos_apoios(c, f, eixos), no_recorte(c, f, eixos))))
 
 
 def resistencia_da_barra(c: Chapa, p: Ponta) -> float:

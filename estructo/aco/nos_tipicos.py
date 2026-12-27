@@ -123,7 +123,7 @@ class _Montagem:
         self.soltas: list[tuple] = []                        # [(barra, ponta)] da treliça, sem ligação
         self.pares_em_x: list[tuple] = []                    # [(barra, barra)] dos contraventamentos
         self.dos_nos: list[tuple] = []                       # [(apoio, ponto, dividido, Feito)] das chapas dos contraventamentos
-        self.recortadas: set[int] = set()                    # id() dos Feito com a chapa recortada em volta do chumbador
+        self.recortadas: set[tuple] = set()                  # (id() do Feito, chave) das chapas recortadas em volta do chumbador
 
     # -- contraventamentos
     def _apoios(self, b, ponta) -> list[tuple]:
@@ -372,14 +372,16 @@ class _Montagem:
         acima = replace(base, topo=base.topo + (base.alto + bn.LIVRE) / 1000, chumbadores=(), solda=False)
         if self._uma_chapa(apoio, barras, vigas, p, dividido, acima):
             return NO_CHUMBADOR
-        self._descer_ate_a_base(apoio, base, self.pares[-1][1])
+        feito = self.pares[-1][1]
+        for k in range(len(feito.nos)):                      # uma chapa de cada lado do pilar
+            self._descer_ate_a_base(apoio, base, feito, k)
         return ""
 
-    def _descer_ate_a_base(self, apoio: str, base, feito) -> None:
+    def _descer_ate_a_base(self, apoio: str, base, feito, qual: int) -> None:
         """O pé que a chapa de nó presa só no pilar ganha entre ele e o chumbador, soldado também na chapa de base: o mais largo que não bate, com o canto do
         recorte chanfrado. Sem lugar para o pé mínimo, ela fica como estava."""
         from shapely.geometry import Polygon
-        no = feito.nos[-1]
+        no = feito.nos[qual]
         if no.apoios[0][0] != apoio or len(no.apoios) > 1:                 # com a viga no canto, a chapa já tem duas bordas presas
             return
         c = feito.chapas[no.chave]
@@ -412,8 +414,8 @@ class _Montagem:
                     continue
                 c.contorno = no_plano(junta)
                 if not self._vizinhas(feito):
-                    feito.nos[-1] = replace(no, apoios=(*no.apoios, (gl.NA_BASE, tuple(sobe), chao)), na_base=(tuple(fora), limite))
-                    self.recortadas.add(id(feito))
+                    feito.nos[qual] = replace(no, apoios=(*no.apoios, (gl.NA_BASE, tuple(sobe), chao)), na_base=(tuple(fora), limite))
+                    self.recortadas.add((id(feito), no.chave))
                     if base.chapa:                           # a dos critérios já é do conjunto do pilar
                         k = next(k for k, s in feito.soldas.items() if s.principal == apoio and no.chave in s.secundarias)
                         feito.soldas[f"SP{no.chave[2:]}"] = replace(feito.soldas[k], nome=f"SP{no.chave[2:]}", id=ps._novo_id(), principal=base.chapa)
@@ -469,7 +471,7 @@ class _Montagem:
             for no in feito.nos:
                 c = feito.chapas[no.chave]
                 if len(no.apoios) != 1:
-                    if id(feito) in self.recortadas:
+                    if (id(feito), no.chave) in self.recortadas:
                         self._subir_o_topo(apoio, p, dividido, feito, no, perfis, aco_do_perfil)
                     continue
                 contorno = tuple((1000 * x, 1000 * y) for x, y in c.contorno)
@@ -485,13 +487,13 @@ class _Montagem:
 
     def _subir_o_topo(self, apoio: str, p, dividido: bool, feito, no, perfis, aco_do_perfil) -> None:
         """Na chapa recortada em volta do chumbador, a solda no pilar sobe de 5 em 5 mm até a altura acima do recorte aguentar a força mínima da ligação. Como o eixo da
-        barra passa embaixo, é o outro lado da D-3406."""
+        barra passa embaixo, é o outro lado da D-3406. Se nem assim aguenta, fica a altura em que ela trabalha menos."""
         from estructo.aco import verificacao_chapas_de_no as vc
         c = feito.chapas[no.chave]
         antes, (sobe, face) = c.contorno, (np.array(no.apoios[1][1], float), no.apoios[0][2])
         na_face = [k for k, q in enumerate(antes) if abs(1000 * float(np.dot(q, no.apoios[0][1])) - face) < 0.05]
         k = max(na_face, key=lambda i: float(np.dot(antes[i], sobe)))
-        perto, serve = None, antes
+        perto, serve, menor = None, antes, math.inf
         for passo in range(int(PE_MAXIMO / cn.PASSO_DO_PE) + 1):
             novo = [tuple(round(float(a), 7) for a in np.array(q) + passo * cn.PASSO_DO_PE / 1000 * sobe) if i == k else q for i, q in enumerate(antes)]
             contorno = tuple((1000 * x, 1000 * y) for x, y in novo)
@@ -506,11 +508,13 @@ class _Montagem:
                     dividido and (not self._separar(feito, self.de[apoio][0].R[:, 0], p) or c.contorno != novo)
                 if not no_perfil or bate:
                     break
-            serve = novo
             chapa = vc.da_conta(perfis, feito, no, contorno, vc.apoios_da_chapa(no, contorno))
             pontas = [vc.ponta_na_conta(b, perfis[b.ident], buscar_aco(aco_do_perfil(perfis[b.ident])), chapa, feito.parafusos.get(f"PF{j}{no.chave[2:]}"))
                       for j, b in enumerate(no.barras, 1)]
-            if cn.aguenta_a_minima(chapa, pontas, [b.eixo for b in no.barras]):
+            uso = cn.uso_da_minima(chapa, pontas, [b.eixo for b in no.barras])
+            if uso < menor - 1e-9:
+                serve, menor = novo, uso
+            if uso <= 1.0:
                 break
         c.contorno = serve
 
@@ -882,7 +886,7 @@ def _com_o_pe(contorno, pe) -> list:
 
 
 def _se_atravessam(a, b) -> bool:
-    """Duas chapas planas de contorno convexo ocupam o mesmo lugar."""
+    """Duas chapas planas de contorno convexo ocupam o mesmo lugar. A recortada em volta do chumbador entra pelo casco dela, a favor da segurança."""
     return _convexos_se_atravessam(_da_chapa(a), _da_chapa(b))
 
 

@@ -445,17 +445,24 @@ class Montagem:
         """Conta os parafusos e abre os furos-padrão nos perfis que eles atravessam; nas chapas, `chapa_exata` já os vê."""
         from estructo.aco import fabricacao as fb
         f, soltos, inclinados = self.m.f, [], []
+        trechos = Counter(c.elemento_id for c in self.m.prontos)
         self.furos: dict[str, list] = {}             # peça → [(ponto, direção, ø)] em mm
         for g in self.e.parafusos_metalicos:
             por_comprimento: dict[str, list] = {}
+            presas: dict[tuple, list] = {}               # AS.8b: (comprimento, peças, lugar) → [quantos, [(peça, ponto)]]
             for p in pa.pegas(self.e, g):
                 if not p.trechos:
                     soltos.append(g.nome)
                 nome = pa.comprimento(g, p.espessura)
                 por_comprimento.setdefault(nome, []).append(tuple(1000 * float(x) for x in p.cabeca) + tuple(map(float, g.direcao)))
+                quais = presas.setdefault((nome, p.ids, p.cabeca if any(trechos[i] > 1 for i in p.ids) else None), [0, []])      # o grupo pode passar de um vão a outro
+                quais[0] += 1
                 for i, a, b in p.trechos:
                     meio = 1000 * (np.array(p.cabeca) + np.array(g.direcao) * (a + b) / 2)
+                    if quais[0] == 1:
+                        quais[1].append((i, tuple(meio.tolist())))
                     self.furos.setdefault(i, []).append((meio, np.array(g.direcao, float), fb.PARAFUSOS[g.diametro][1]))
+            f.fixacoes += [fb.Fixacao((g.diametro, nome, g.classe), n, tuple(onde)) for (nome, _ids, _lugar), (n, onde) in presas.items()]
             for nome, lugares in por_comprimento.items():
                 f.parafusos[(g.diametro, nome, g.classe)] += len(lugares)
                 self.parafusos.append(pd.ParafusoDetalhado(g.diametro, nome, g.classe, lugares))

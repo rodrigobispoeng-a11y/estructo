@@ -745,6 +745,13 @@ def conferir(v, a, b, onde: np.ndarray) -> tuple[list[tuple], str, float] | None
     _nomes, _faixas, feitas, avisos, efetivas = _no_pilar(v, pilar, viga, lida, MESAS, ((chapa.s1 - chapa.s0, v.aco(chapa).fy), _da_viga(v, viga)), True)
     if efetivas[0] < 1.0:
         avisos.append(SO_A_EFETIVA.format(MESAS[0], 100 * efetivas[0]))
+    if isinstance(pilar, ParedeDoTubo):              # a própria mesa da mísula (NBR 16239, Tabela 22, modo E)
+        nomes, x, gn = lida[0], lida[1][0], _gama_n(v, pilar, chapa)
+        k, t, aco = int(np.abs(x.forca).argmax()), chapa.s1 - chapa.s0, v.aco(chapa)
+        P, conta = abs(float(x.forca[k] / (m.ao_longo @ pilar.R[:, 1]))), efetivas[0] * x.b
+        feitas.append((lig.Conferencia("Mesa da mísula, na largura efetiva", af.TABELA_22, P, conta * t * aco.fy * af.KN / GAMA_A1 / gn, "kN", passos=(
+            lig.Passo("Largura da mesa", 1000 * x.b, "mm"), lig.Passo("Largura efetiva", 1000 * conta, "mm"), lig.Passo("t", 1000 * t, "mm"), lig.Passo("fy", aco.fy, "MPa"),
+            lig.Passo("γn", gn, ""))), nomes[k]))
     return feitas, _dito(pilar, "; ".join(avisos)), efetivas[0]
 
 
@@ -1018,7 +1025,7 @@ def das_mesas(v, x: NaAlma, grupos: list[cd.Grupo], tipo: str, perna: float, ele
             F = np.outer(m.forca, x.viga.R[:, 0])
             for c, k in cd.com_as_combinacoes(cd.Grupo(dela, g.da_chapa), tipo, perna, eletrodo, acos, F, 0.0 * F):
                 saida.append((replace(c, passos=(lig.Passo("Força da mesa da viga", abs(float(m.forca[k])), "kN"), *c.passos)), x.nomes[k]))
-        if m.efetiva < 1.0:
+        if m.efetiva < 1.0 or m.gn > 1.0:
             k, p, aco = int(np.abs(m.forca).argmax()), pf.perfil(x.viga.nome), v.aco(x.viga)
             conta = m.efetiva * (1000 * m.largura or p.b)
             saida.append((lig.Conferencia("Mesa da viga, na largura efetiva", "5.2.2", abs(float(m.forca[k])), conta * p.tf * aco.fy / GAMA_A1 / m.gn / 1000, "kN", passos=(

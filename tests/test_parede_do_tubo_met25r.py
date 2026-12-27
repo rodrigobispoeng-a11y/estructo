@@ -293,3 +293,14 @@ def test_a_mesa_da_viga_tambem_se_divide_por_gama_n(fy, gn):
     b0 = _largura(g, p)
     conta = min(10 * T / b0 * fy * T / (345 * 9.7) * 165, 165)
     assert conta < 165 and _conta(_solda(v, g, "P", "V0"), MESA).rd == pytest.approx(conta * 9.7 * 345 / 1.1 / gn / 1000, rel=1e-3)
+
+
+@pytest.mark.parametrize("fy, gn", [(345.0, 1.0), (420.0, 1.1)])
+def test_a_mesa_da_misula_na_largura_efetiva(fy, gn):
+    """NBR 16239, Tabela 22, modo E: mesa de 165 × 9,5 mm de 250 MPa num tubo de 200 × 8: bef = 10·8/200·(fy0·8)/(250·9,5)·165. Com 420 MPa, 93,4 mm e 183,3 kN."""
+    g, p, (b,) = _no(Y, pilar="TQ 200 × 8,00")
+    v = _verificador_falso(g, {b.id: _momento(20.0)})
+    real, pilar = v.aco, v.prismas[p.id][0]
+    v.aco = lambda q: replace(real(q), fy=fy) if q.id == pilar.id else real(q)
+    c = _conta(_solda(v, g, "P", next(n for n in _chapas(g) if n.startswith("MM"))), "Mesa da mísula, na largura efetiva")
+    assert c.rd == pytest.approx(10 * 8 / 200 * fy * 8 / (250 * 9.5) * 165 * 9.5 * 250 / 1.1 / gn / 1000, rel=1e-3)

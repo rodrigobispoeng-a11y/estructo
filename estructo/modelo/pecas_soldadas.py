@@ -37,6 +37,7 @@ PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"
 ESPESSURA_MAXIMA = 300.0         # mm
 PEDACO_MAXIMO = 2000.0           # mm, do pedaço de perfil
 PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
+FURO = "Furo"                                    # AS.7d: o grupo só abre os furos, sem parafuso
 CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
 BISEL_MAXIMO = 60.0              # graus, do esquadro
@@ -63,6 +64,21 @@ def cheio_da_grade(grade: str) -> float:
     """O volume de aço sobre o da caixa. O trecho da barra de ligação dentro da portante conta uma vez só."""
     h, t, passo, ligacao = medidas_da_grade(grade)
     return t / passo + (1.0 - t / passo) * LIGACAO_DA_GRADE ** 2 / ligacao / h
+
+
+# AS.11c: a madeira folhosa pela classe, NBR 7190-1:2022: a densidade aparente a 12 % de umidade, kg/m³
+MADEIRAS = {"D20": 500.0, "D30": 625.0, "D40": 750.0, "D50": 850.0, "D60": 1000.0}
+_MADEIRA = "Madeira "
+
+
+def nome_da_madeira(classe: str) -> str:
+    """O que a prancha tem no lugar do aço."""
+    return _MADEIRA + classe
+
+
+def classe_da_madeira(material: str) -> str:
+    classe = material.removeprefix(_MADEIRA)
+    return classe if classe != material and classe in MADEIRAS else ""
 
 
 def nome_da_barra_chata(altura: float, t: float) -> str:
@@ -173,10 +189,15 @@ class ChapaMetalica:
 
     @property
     def cheio(self) -> float:
-        """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso."""
+        """Quanto do volume da caixa é aço: 1 na chapa lisa; o relevo da xadrez passa disso. Na madeira, o peso dela sobre o do aço."""
         if self.xadrez:
             return XADREZ[self.espessura] / (self.espessura / 1000.0 * DENSIDADE)
-        return cheio_da_grade(self.grade) if self.grade else 1.0
+        return cheio_da_grade(self.grade) if self.grade else MADEIRAS[self.madeira] / DENSIDADE if self.madeira else 1.0
+
+    @property
+    def madeira(self) -> str:
+        """AS.11c: a classe da prancha de madeira, que o material diz; vazio no aço."""
+        return classe_da_madeira(self.aco)
 
     @property
     def medidas(self) -> tuple[float, float]:
@@ -196,6 +217,8 @@ class ChapaMetalica:
             return f"Grade {self.grade}, {formatar_numero(1000 * a, 0)} × {formatar_numero(1000 * b, 0)}"
         if self.barra:
             return texto_da_barra_chata(self.barra, 1e6 * self.area, self.espessura)
+        if self.madeira:
+            return f"{self.aco}, " + " × ".join(formatar_numero(x, 0) for x in (1000 * a, 1000 * b, self.espessura))
         return ("Xadrez " if self.xadrez else "") + " × ".join(f"{formatar_numero(x, 1 if abs(x - round(x)) > 0.05 else 0)}" for x in (1000 * a, 1000 * b, self.espessura))
 
 
@@ -214,6 +237,8 @@ class ParafusosMetalicos:
     graute: float = 0.0                              # mm, entre a chapa e o concreto
     # AS.7c: [(id da peça, comprimento mm, atravessado)]: nela os furos do grupo são oblongos, ao longo do eixo do perfil ou do x da chapa
     oblongos: list = field(default_factory=list)
+    furo: float = 0.0                                # AS.7d: mm, o diâmetro do furo; 0 = o padrão do parafuso
+    pecas: list[str] = field(default_factory=list)   # AS.7d: só estas; vazia = todas as que estão encostadas umas nas outras ali
     revisao: int = 0
 
     def oblongo_em(self, ident: str) -> tuple[float, bool] | None:
@@ -222,7 +247,22 @@ class ParafusosMetalicos:
 
     @property
     def chumbador(self) -> bool:
-        return self.tipo != PARAFUSO
+        return self.tipo not in (PARAFUSO, FURO)          # o lido de um arquivo traz outro nome
+
+    @property
+    def so_furo(self) -> bool:
+        return self.tipo == FURO
+
+    @property
+    def largura_do_furo(self) -> float:
+        """mm"""
+        from estructo.aco.fabricacao import PARAFUSOS
+        return self.furo or PARAFUSOS[self.diametro][1]
+
+    def trocar_ids(self, mapa: dict[str, str]) -> None:
+        """Nas cópias: as peças de que o grupo fala passam a ser as copiadas."""
+        self.oblongos = [(mapa.get(i, i), *resto) for i, *resto in self.oblongos]
+        self.pecas = [mapa.get(i, i) for i in self.pecas]
 
 
 @dataclass
@@ -472,11 +512,16 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "direcao", "direção inválida."
     if p.diametro not in PARAFUSOS:
         yield "diametro", f"diâmetro fora da série ({p.diametro})."
-    if p.tipo not in (PARAFUSO, *CHUMBADORES):
+    if p.tipo not in (PARAFUSO, FURO, *CHUMBADORES):
         yield "tipo", f"tipo de parafuso desconhecido ({p.tipo})."
     elif p.chumbador and not (0.0 < p.embutimento <= 5000.0 and 0.0 <= p.graute <= 1000.0):
         yield "embutimento", "embutimento ou graute do chumbador fora do intervalo."
-    largura = PARAFUSOS[p.diametro][1] if p.diametro in PARAFUSOS else 0.0
+    haste = PARAFUSOS[p.diametro][0] if p.diametro in PARAFUSOS and not p.so_furo else 0.0
+    if not _numeros((p.furo,), 1) or p.furo and not haste < p.furo <= 500.0 or p.so_furo and not p.furo:
+        yield "furo", "diâmetro do furo inválido."
+    if not all(isinstance(i, str) for i in p.pecas):
+        yield "pecas", "peça inválida."
+    largura = p.largura_do_furo if p.diametro in PARAFUSOS else 0.0
     if not all(isinstance(o, tuple) and len(o) == 3 and isinstance(o[0], str) and _numeros(o[1:2], 1) and largura < o[1] <= 1000.0 and isinstance(o[2], bool)
                for o in p.oblongos):
         yield "oblongos", "furo oblongo com medida inválida."
@@ -521,8 +566,8 @@ CAMPOS = ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas")
 PREFIXOS = {"chapas_metalicas": "C", "parafusos_metalicos": "PF", "soldas_metalicas": "S"}
 
 
-def proximo_nome(edificio, campo: str) -> str:
-    usados, prefixo, k = {x.nome for x in getattr(edificio, campo)}, PREFIXOS[campo], 1
+def proximo_nome(edificio, campo: str, prefixo: str = "") -> str:
+    usados, prefixo, k = {x.nome for x in getattr(edificio, campo)}, prefixo or PREFIXOS[campo], 1
     while f"{prefixo}{k}" in usados:
         k += 1
     return f"{prefixo}{k}"

@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
 
-from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, E, G
+from estructo.aco.materiais import GAMA_A1, GAMA_A2, Aco, AcoAliviado, E, G
 from estructo.aco.secoes import SecaoAco
 
 KN = 1000.0                                 # MN → kN
@@ -183,17 +183,23 @@ def fator_chi(lambda0: float) -> float:
     return 0.658 ** (lambda0 ** 2) if lambda0 <= 1.5 else 0.877 / lambda0 ** 2  # 5.3.3
 
 
+def chi_do_tubo_aliviado(lambda0: float) -> float:
+    """NBR 16239:2013, 5.2: tubo laminado a quente ou aliviado de tensões."""
+    return (1 + lambda0 ** 4.48) ** (-1 / 2.24)
+
+
 def _compressao(s: SecaoAco, aco: Aco, flambagem: list[tuple[str, float]], passos: list[Passo]) -> Resistencia:
     modos, contas = [], []
+    curva, item = (chi_do_tubo_aliviado, "NBR 16239, 5.2") if s.forma in ("TR", "TC") and isinstance(aco, AcoAliviado) else (fator_chi, "5.3.3.1")
     for nome, ne in flambagem:
-        lambda0 = math.sqrt(s.area * aco.fy / ne)
-        chi = fator_chi(lambda0)
+        lambda0 = math.sqrt(s.area * aco.fy / ne)            # sem o Q da NBR 16239, 5.2, a favor da segurança (D-4420)
+        chi = curva(lambda0)
         aef = area_efetiva(s, aco, chi)
         modos.append((nome, chi * aef * aco.fy / GAMA_A1 * KN))
         contas.append((ne, lambda0, chi, aef))
     r = _resistencia(modos, [])
     ne, lambda0, chi, aef = contas[modos.index((r.modo, r.rd))]
-    passos = [*passos, Passo("Ne", ne * KN, "kN", "5.3.5"), Passo("λ0", lambda0, "", "5.3.3.2"), Passo("χ", chi, "", "5.3.3.1"),
+    passos = [*passos, Passo("Ne", ne * KN, "kN", "5.3.5"), Passo("λ0", lambda0, "", "5.3.3.2"), Passo("χ", chi, "", item),
               Passo("Ag", s.area * 1e4, "cm²"), Passo("Aef", aef * 1e4, "cm²", "5.3.4")]
     return Resistencia(r.rd, r.modo, r.modos, tuple(passos))
 

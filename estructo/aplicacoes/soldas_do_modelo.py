@@ -418,7 +418,7 @@ class Verificador:
                         achados.append((u, a, b, rs, feito))
                         self._da_uniao[id(u)] = s, i, feito
         self.parafusos_da: dict[str, list] = defaultdict(list)    # chapa → [(as peças do parafuso, o lugar, o diâmetro, m)]
-        for g in self.e.parafusos_metalicos:
+        for g in (g for g in self.e.parafusos_metalicos if not g.so_furo):
             d = fb.PARAFUSOS[g.diametro][0] / 1000
             for x, lugar in zip(pa.pegas(self.e, g), g.lugares):
                 nos = []

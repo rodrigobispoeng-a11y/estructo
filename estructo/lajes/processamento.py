@@ -66,6 +66,7 @@ class LajeProcessada:
     vazios_laje: list = field(default_factory=list)          # S.5: contornos dos shafts e furos dentro da laje
     nervurada: nv.DimensionamentoNervurada | None = None     # fatia 6: nervuras da nervurada bidirecional
     radier: bool = False                                     # SE.4b: armada como radier (`fundacoes.radier`), fora da planta de lajes
+    passiva_rpus: object = None                              # VI.10e9: `passiva_rpus.Laje`, a protendida armada pelas RPUs
     faixas_pilar: list = field(default_factory=list)         # L.7c1 (D-1031): `lisa.FaixaPilar` da laje lisa maciça
     alveolar: object = None                                  # PRE.8b: `paineis_alveolares.VerificacaoLaje`, sem `armacao`
     pi: object = None                                        # PRE.23: `paineis_pi.VerificacaoPi`, sem `armacao`
@@ -231,6 +232,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     da_laje = {}                                    # D-4172: id → (grelha, parâmetros) com o γn da laje em balanço
     recortadas = _macicas_recortadas(pav, ocorrencia, cob_viga, par.cobrimento, juntas)
     do_pi = None                                    # {id da laje: verificação dos painéis π}, uma vez por pavimento
+    protendidas: list = []
     for laje in sorted(pav.lajes, key=lambda x: x.nome):
         if lajes is not None and laje.id not in lajes:
             continue
@@ -242,8 +244,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         sob_rpus = pavplus.fracao_sob_rpus(pav, pt.ler(laje, pav.id, ocorrencia)) if pav.rpus else 0.0
         protendida = sob_rpus > pavplus.FRACAO_PROTENDIDA
         if protendida and laje.tipo != "Treliçada":             # D-2919: armá-la sem a protensão, como laje comum, seria errado
-            lp.erro = (f"{laje.nome}: laje protendida (RPUs em {round(100 * sob_rpus)} % da área): a armadura passiva de cada RPU está no "
-                       "editor de lajes protendidas (Elevação, modo Armaduras); na planta ela não entra nesta versão")
+            lp.erro = f"{laje.nome}: laje protendida sem a armadura passiva das RPUs"          # sai no fim (VI.10e9), depois das de concreto armado
+            protendidas.append((lp, laje))
             continue
         if laje.tipo == "Treliçada":
             if protendida:                                       # a vigota de fábrica tem a armadura dela de qualquer modo
@@ -400,6 +402,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
         _colapso(res, projeto, edificio, pav, res.grelha, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
+    if protendidas:
+        _passiva_das_rpus(projeto, edificio, pav, ocorrencia, proc, protendidas, par, cob_viga, lam, nervuradas, dobra, dobra_viga, submultiplo)
     forma = str(_crit(projeto, edificio, "lajes_nervurada_estribo_forma", pav.id))      # D-2547: só muda o desenho e o comprimento
     for lp in res.lajes.values():
         nd = lp.nervurada
@@ -408,6 +412,18 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         for e in (*estribos, *(fe.estribo for fe in lp.estribos_do_shaft)):
             e.forma = forma
     return res
+
+
+def _passiva_das_rpus(projeto, edificio, pav, ocorrencia, proc, protendidas, par, cob_viga, lam, nervuradas, dobra, dobra_viga, submultiplo) -> None:
+    """VI.10e9 (D-3100): as protendidas saem com a passiva de cada RPU em barras de laje (`lajes.passiva_rpus`)."""
+    from estructo.lajes import passiva_rpus as prp
+    opcoes = prp.Opcoes(
+        bitolas_nervura=nervuradas[0], barras_por_nervura=nervuradas[1],
+        bitolas_pilar=_bitolas(projeto, edificio, "lajes_negativo_pilar_bitolas", pav.id), dobra_extremo=dobra, dobra_viga=dobra_viga,
+        submultiplo=submultiplo, fracao_continuidade=float(_crit(projeto, edificio, "lajes_negativo_continuidade_fracao", pav.id)),
+        retorno_h=nervuradas[8])
+    prp.armar_no_pavimento(projeto, edificio, pav, ocorrencia, proc, protendidas, par, opcoes, cob_viga, _pilares_da_planta(edificio, pav),
+                           lambda lida: _furos_da_macica(edificio, pav, lida, ocorrencia, pela_area=True), lam)
 
 
 def _medias(mom, painel, par, piso_md_min: bool, unica: bool, retangulos) -> None:
@@ -1461,7 +1477,7 @@ def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobr
             if desnivel_minimo is not None and not capa and desnivel >= desnivel_minimo - 1e-9 and desnivel > 1e-3:
                 novas = _negativos_no_desnivel(res, inteira, lp, lado, lb, lado_b, desnivel, topos, par, vigas, ancoragem, dict(
                     dobra_viga_minima_cm=dobra_viga, negativo_submultiplo=submultiplo, negativo_minimo_cm=minimo, fracao_vao=fracao,
-                    dobra_no_vao=dobra_vao))
+                    dobra_no_vao=dobra_vao), percentuais)
                 _guardar_continuidade(novas, lp, lado, lb, lado_b)
                 guardadas.append((inteira, lb, lado_b))
                 continue
@@ -1595,37 +1611,59 @@ def _guardar_continuidade(novas: list, lp, lado: str, lb, lado_b: str) -> None:
 
 
 def _negativos_no_desnivel(res, inteira, lp, lado: str, lb, lado_b: str, desnivel: float, topos: dict, par, vigas, ancoragem: bool,
-                           como_armar: dict) -> list:
+                           como_armar: dict, percentuais=None) -> list:
     """FR.4c (procedimento França 9504, D-1166): as duas barras ancoradas na viga de desnível, cada uma com o momento e a altura da laje
-    dela (D-4170). A laje em que o momento não cabe é recusada; a outra fica com a barra dela."""
+    dela (D-4170), em faixas ao longo da viga como as do apoio no mesmo nível (`percentuais`, D-4175). A laje em que o momento não cabe é recusada; a outra fica com a barra dela."""
     from estructo.concreto import ancoragem as anc
     aco = "CA-60" if par.fyk >= 600 else "CA-50"
     ap = lp.painel.apoios[lado]
-    cams, na_viga, na_laje = [], [], []
+    cams, na_viga, na_laje, faixas = [], [], [], []
     for q, la, dona, outra in ((lp, lado, inteira, lb), (lb, lado_b, res.lajes[ap.vizinha_id], lp)):
+        par_q, apoio = _com_gama_n(par, res, q), None
+
+        def dimensionar(md, painel=q.painel, la=la, par_q=par_q):
+            return dm.dimensionar_no_desnivel(painel, la, md, par_q)
+
+        linhas = sorted(q.momentos.faixas.get(la, []), key=lambda f: f.coord)
         try:
-            cam = dm.dimensionar_no_desnivel(q.painel, la, q.momentos.negativo.get(la, 0.0), _com_gama_n(par, res, q))
+            # D-4175: as linhas só da própria laje; a recortada fica com o pico, como na continuidade (D-2468)
+            if percentuais is not None and linhas and not isinstance(q, mr.Parte):
+                apoio = fap.agrupar(linhas, percentuais, dm.md_minimo(q.painel.h, par_q))
+                cam = dimensionar(apoio.md)
+                fap.homogeneizar(apoio, cam, dimensionar, par.faixas_largura_minima, par.faixas_economia_minima)
+                q.momentos.apoios[la] = apoio
+            else:
+                cam = dimensionar(q.momentos.negativo.get(la, 0.0))
         except ValueError as erro:
             dona.erro, cam = f"{la}: negativo na viga de desnível {ap.viga}, com {outra.nome}: {erro}", None
         cams.append(cam)
         if cam is None:
             na_viga.append(0.0)
             na_laje.append(0.0)
+            faixas.append(())
             continue
+        lados = apoio.lados if apoio is not None else {}
+        outra_direcao = "y" if la[0] == "x" else "x"
+        faixas.append([(lados.get(nome, cam), t0, t1) for nome, _ls, t0, t1 in
+                       apoio.trechos_ate_as_faces(*q.painel.faces(outra_direcao))] if lados else ())
         q.dimensionamento.camadas.append(cam)
         q.avisos += [f"{cam.papel} {la}: {a}" for a in cam.avisos]
-        razao = min(cam.as_necessaria / cam.as_efetiva, 1.0) if cam.as_efetiva > 0 else 1.0
+        # a mesma barra em toda a largura: a maior ancoragem entre as faixas (D-2468)
+        todas = [(c.bitola, min(c.as_necessaria / c.as_efetiva, 1.0) if c.as_efetiva > 0 else 1.0) for c in (cam, *lados.values())]
         # a barra fica no topo da viga: má aderência (9.3.1, η1 = 0,7), CONSERVADOR (D-1166)
-        na_viga.append(anc.lb_nec(par.fck, cam.bitola, razao, 1.0, aco, False) / 1000.0)
-        na_laje.append(anc.lb_nec(par.fck, cam.bitola, razao, 1.0, aco, True) / 1000.0 if ancoragem else 0.0)
-    novas = am.armar_continuidade_desnivel(lp.painel, lado, lb.painel, cams, par.cobrimento, na_viga, ancoragens=na_laje, **como_armar)
+        na_viga.append(max(anc.lb_nec(par.fck, phi, razao, 1.0, aco, False) for phi, razao in todas) / 1000.0)
+        na_laje.append(max(anc.lb_nec(par.fck, phi, razao, 1.0, aco, True) for phi, razao in todas) / 1000.0 if ancoragem else 0.0)
+    novas = am.armar_continuidade_desnivel(lp.painel, lado, lb.painel, cams, par.cobrimento, na_viga, ancoragens=na_laje, faixas=faixas,
+                                           **como_armar)
     lp.avisos.append(f"{lado}: desnível de {desnivel * 100:g} cm com {ap.vizinha}; negativo em duas barras "
                      f"ancoradas na viga {ap.viga} (procedimento França 9504)")
     # a dobra dentro da viga tem de caber até o fundo dela (cobrimento de baixo), partindo do topo de cada laje (D-1166)
     h_v, dfs_v = (vigas or {}).get(ap.viga_id, (None, 0.0))
     if h_v is not None:
-        com_barra = [q for q, cam in ((lp, cams[0]), (lb, cams[1])) if cam is not None]
-        for pos, q in zip(novas, com_barra):
+        for q, la in ((lp, lado), (lb, lado_b)):
+            pos = next((p for p in novas if p.faixas[0].lado == la), None)      # as faixas da laje têm a mesma barra
+            if pos is None:
+                continue
             livre = dfs_v + h_v - 2 * ap.cobrimento - topos.get(q.laje_id, 0.0)
             dobra = max(pos.trechos[0], pos.trechos[2]) / 100
             if dobra > livre + 1e-9:

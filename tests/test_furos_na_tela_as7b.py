@@ -83,7 +83,7 @@ def test_parafusos_em_circulo(k):  # noqa: F811
     forma = p.formas["parafusos"].layout()
     assert forma.isRowVisible(p.parafusos["linhas"]) and not forma.isRowVisible(p.parafusos["circulo"])
     p.parafusos["arranjo"].definir_valor(lp.CIRCULAR)
-    p._mostrar_arranjo()  # noqa: SLF001
+    p._mostrar_do_grupo()  # noqa: SLF001
     assert not forma.isRowVisible(p.parafusos["linhas"]) and forma.isRowVisible(p.parafusos["circulo"])
     p.parafusos["quantidade"].setValue(8)
     p.parafusos["circulo"].definir_valor(0.24)

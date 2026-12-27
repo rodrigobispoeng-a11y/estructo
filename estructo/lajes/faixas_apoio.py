@@ -90,6 +90,14 @@ class ApoioAgrupado:
             saida.append((nome, ls, t0, t1))
         return saida
 
+    def trechos_ate_as_faces(self, face0: float, face1: float) -> list[tuple]:
+        """Os `trechos` com as faixas das pontas até a face da viga: a grelha começa na face do pilar, e as linhas sem tração
+        em cima não vêm na lista (a barra vai de face a face, como sem os lados separados)."""
+        ts = self.trechos()
+        if len(ts) < 2:
+            return ts
+        return [(nome, ls, face0 if k == 0 else t0, face1 if k == len(ts) - 1 else t1) for k, (nome, ls, t0, t1) in enumerate(ts)]
+
 
 def linhas_do_apoio(faixas_a: list[Faixa], faixas_b: list[Faixa]) -> list[Faixa]:
     """As linhas da malha sobre a viga comum: o maior momento das duas lajes e a soma dos comprimentos negativos."""

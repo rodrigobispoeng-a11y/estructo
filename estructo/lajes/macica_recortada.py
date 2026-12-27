@@ -569,6 +569,31 @@ def _limites_do_lado(c: Contorno, lado: Lado, d: str, u0: float):
     return limites
 
 
+def _sem_o_corte(c: Contorno, lado: Lado, d: str):
+    """Os limites de `_limites_do_lado` sem parar no corte do contorno: a laje em anel é desenhada com um corte que liga os dois
+    contornos (o mesmo segmento percorrido nos dois sentidos), e ali o concreto é contínuo (D-4176). Na linha que não sai de uma viga
+    na reta do `lado`, None."""
+    def limites(t):
+        q = c.tira_na_linha(d, t, lado)
+        meu = None if q is None else q.la if lado.nome(d).endswith("0") else q.lb
+        if meu is None or abs(meu.u(d, t) - lado.u(d, t)) > 1e-3 or not meu.apoio.viga_id:
+            return None
+        while True:
+            sobe = lado.nome(d).endswith("0")
+            fim = q.lb if sobe else q.la
+            if not any(math.dist(fim.a, o.b) < 1e-3 and math.dist(fim.b, o.a) < 1e-3 for o in c.lados):
+                break
+            u = fim.u(d, t)
+            outra = next((o for o in c.tiras[d] if o is not q and o.t0 - 1e-4 <= t <= o.t1 + 1e-4
+                          and abs((o.la if sobe else o.lb).u(d, t) - u) < 1e-3), None)
+            if outra is None:
+                break
+            q = outra
+        return _limites_do_lado(replace(c, tiras={**c.tiras, d: [replace(q, la=lado) if lado.nome(d).endswith("0") else replace(q, lb=lado)]}),
+                                lado, d, 0.0)(t)
+    return limites
+
+
 def _canto_reto(p: Lado, q: Lado) -> bool:
     """O lado `q` segue o `p` num canto saliente em ângulo reto, os dois sobre viga e sem laje vizinha."""
     return (math.dist(p.b, q.a) < 1e-6 and p.reto and q.reto and abs(p.normal[0] * q.normal[0] + p.normal[1] * q.normal[1]) < 1e-6
@@ -980,5 +1005,7 @@ def cantos(lp) -> list:
             apoios = {k: _livre(k) for k in pn.LADOS}
             apoios[nx], apoios[ny] = em_x.apoio_na("x"), em_y.apoio_na("y")
             saida.append(SimpleNamespace(painel=replace(p, apoios=apoios, **caixa), armacao=lp.armacao,
-                                         dimensionamento=lp.dimensionamento, nome=lp.nome, laje_id=lp.laje_id))
+                                         dimensionamento=lp.dimensionamento, nome=lp.nome, laje_id=lp.laje_id,
+                                         limites={d: _sem_o_corte(lp.partes[0].contorno, lado, d)
+                                                  for d, lado in (("x", em_x), ("y", em_y))}))
     return saida

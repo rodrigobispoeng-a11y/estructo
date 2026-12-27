@@ -1435,6 +1435,30 @@ def alongar_furos_da_chapa(edificio, ids: list[str], tipo: str = "Pouco alongado
     return tc.alongar_furos(edificio, ids, tipo, float(angulo), float(comprimento))
 
 
+@registrar("criar_furos_e_parafusos", MODELAGEM, "Cria um grupo de furos, de parafusos ou de chumbadores nas peças de aço que estiverem no lugar, com a mesma "
+           "distribuição. Os `pontos` [[x, y], ...] em m são do plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`; a cabeça fica do "
+           "lado para onde o plano olha. `objeto`: Furos, Parafusos ou Chumbadores. `distribuicao`: «Por um ponto, no centro» ou «Por um ponto, no canto» (um "
+           "ponto), «Em um retângulo» (dois cantos opostos; com `por_borda`, o passo é o que sobra) ou «Polar» (o centro, com `circulo` em m, ou o centro e o "
+           "lugar do primeiro). `furo` em mm: 0 é o padrão do diâmetro. `so_a_da_frente`: fura só a peça do lado de quem olha.",
+           {"pontos": "m", "passo_x": "m", "passo_y": "m", "borda_x": "m", "borda_y": "m", "circulo": "m", "furo": "mm", "embutimento": "mm", "graute": "mm",
+            "inicio": "°", "abertura": "°"})
+def criar_furos_e_parafusos(edificio, objeto: str, origem: list[float], eixo_x: list[float], eixo_y: list[float], pontos: list[list[float]],
+                            distribuicao: str = "Por um ponto, no centro", linhas: int = 2, colunas: int = 2, passo_x: float = 0.07, passo_y: float = 0.07,
+                            borda_x: float = 0.04, borda_y: float = 0.04, por_borda: bool = True, sentido: str = "Direita e acima", quantidade: int = 6,
+                            circulo: float | None = None, inicio: float = 0.0, abertura: float = 360.0, diametro: str = '3/4"', classe: str = "", furo: float = 0.0,
+                            so_a_da_frente: bool = False, tipo_do_chumbador: str = "Reto com porca embutida", embutimento: float = 300.0, graute: float = 0.0,
+                            inverter: bool = False):
+    from estructo.aplicacoes import lancar_pecas as lp
+    v = lp.ValoresDosParafusos(
+        diametro=diametro, classe=classe or ("ASTM A36" if objeto == lp.CHUMBADORES else lp.ValoresDosParafusos.classe), linhas=int(linhas), colunas=int(colunas),
+        passo_v=float(passo_y), passo_h=float(passo_x), arranjo=distribuicao, quantidade=int(quantidade), circulo=None if circulo is None else float(circulo),
+        inicio=float(inicio), abertura=float(abertura), borda_v=float(borda_y), borda_h=float(borda_x), sentido=sentido,
+        medida=lp.PELA_BORDA if por_borda else lp.PELO_PASSO, objeto=objeto, furo=float(furo), pecas=lp.SO_A_DA_FRENTE if so_a_da_frente else lp.TODAS,
+        tipo=tipo_do_chumbador, embutimento=float(embutimento), graute=float(graute), inverter=bool(inverter))
+    lp.conferir(v, pontos)
+    return lp.parafusos(edificio, _plano(origem, eixo_x, eixo_y), pontos, v).diferenca
+
+
 @registrar("furar_chapa", MODELAGEM, "Abre furos redondos sem parafuso na chapa de aço `id`, com o `diametro` em mm, nos `pontos` [[x, y], ...] em m, nos eixos da "
            "chapa aberta (os do contorno dela).", {"diametro": "mm", "pontos": "m"})
 def furar_chapa(edificio, id: str, pontos: list[list[float]], diametro: float):  # noqa: A002

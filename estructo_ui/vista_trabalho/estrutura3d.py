@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
                                QWidget)
 
@@ -269,6 +269,44 @@ class PainelNos(QFrame):
         return (tuple(c.valor() for c in self.vetor), self.vezes.value()) if all(c.valido() for c in self.vetor) else None
 
 
+class LinhaQueQuebra(QWidget):
+    """Dois grupos lado a lado; onde a largura não dá, o segundo desce, para a janela caber na tela de um notebook."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.grupos = [QWidget(), QWidget()]
+        for g in self.grupos:
+            QHBoxLayout(g).setContentsMargins(0, 0, 0, 0)
+        self.grade = QGridLayout(self)
+        self.grade.setContentsMargins(8, 4, 8, 4)
+        self.grade.setColumnStretch(2, 1)
+        self.grade.addWidget(self.grupos[0], 0, 0, Qt.AlignmentFlag.AlignLeft)
+        self.grade.addWidget(self.grupos[1], 0, 1, Qt.AlignmentFlag.AlignLeft)
+        self.quebrada = False
+
+    def _larguras(self) -> list[int]:
+        return [g.sizeHint().width() for g in self.grupos]
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return QSize(max(self._larguras()) + 16, super().minimumSizeHint().height())
+
+    def _arrumar(self) -> None:
+        quebra = sum(self._larguras()) + 16 + self.grade.horizontalSpacing() > self.width()
+        if quebra != self.quebrada:
+            self.quebrada = quebra
+            self.grade.removeWidget(self.grupos[1])
+            self.grade.addWidget(self.grupos[1], *((1, 0) if quebra else (0, 1)), Qt.AlignmentFlag.AlignLeft)
+
+    def resizeEvent(self, ev) -> None:  # noqa: N802
+        super().resizeEvent(ev)
+        self._arrumar()
+
+    def event(self, ev) -> bool:
+        if ev.type() == QEvent.Type.LayoutRequest:           # o texto do filtro mudou de largura
+            self._arrumar()
+        return super().event(ev)
+
+
 class Modo3D:
     """A parte 3D da janela. Usa dela: edificio, projeto, executor, campos, selecao, quadro_plano, vista e os avisos."""
 
@@ -299,9 +337,8 @@ class Modo3D:
 
     def _olhares(self) -> QWidget:
         """Os botões de vista e as opções do ponto livre, que só valem no 3D."""
-        self.opcoes_3d = QWidget()
-        linha = QHBoxLayout(self.opcoes_3d)
-        linha.setContentsMargins(8, 4, 8, 4)
+        self.opcoes_3d = LinhaQueQuebra()
+        linha, fim = (g.layout() for g in self.opcoes_3d.grupos)
         for desenho, dica, giro, altura in (("vista_iso", "Vista isométrica", 60.0, 22.0), ("vista_frente", "De frente (plano XZ)", 90.0, 0.0),
                                             ("vista_lado", "De lado (plano YZ)", 180.0, 0.0), ("vista_topo", "De cima (plano XY)", 90.0, 90.0)):
             botao = QToolButton(icon=icone(desenho), toolTip=dica)
@@ -324,9 +361,10 @@ class Modo3D:
         self.legenda_mapa.criterioEscolhido.connect(self.colorir_por)
         self.legenda_mapa.classeLigada.connect(self._ligar_classe)
         self.legenda_mapa.fecharPedido.connect(lambda: self.colorir_por(""))
-        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes, QLabel(" Cores"), self.escolha_das_cores, self.filtro_de_casos):
+        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes):
             linha.addWidget(w)
-        linha.addStretch(1)
+        for w in (QLabel("Cores"), self.escolha_das_cores, self.filtro_de_casos):
+            fim.addWidget(w)
         return self.opcoes_3d
 
     @property

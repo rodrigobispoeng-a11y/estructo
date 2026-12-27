@@ -32,6 +32,7 @@ from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.guarda_corpo_no_portico import DoCorrimao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
+from estructo.aco.materiais import aliviado, sem_alivio
 from estructo.aco.secoes import SecaoAco, secao
 from estructo.analitico import cargas_nas_barras
 from estructo.analitico import combinacoes as cm
@@ -39,7 +40,7 @@ from estructo.analitico.aco import MEIA_AREA, peso_por_metro
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento, vento_cobertura, vento_paredes
 from estructo.analitico.solver.snapshot import modulos_do_material
-from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_PARAFUSO, SEM_TELHA, TELHA_COM_ANEXO_F
+from estructo.criterios.catalogo.metalicas import NAS_PECAS, SEM_PARAFUSO, SEM_TELHA, TELHA_COM_ANEXO_F, TUBO_ALIVIADO
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import flambagem as fl
@@ -70,6 +71,7 @@ REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilid
 NA_BORDA = 0.35                              # m: a peça a até isto da reta entre as pontas do X é a borda do painel
 SEM_COMPRESSAO = 1e-3                        # kN: a força média do tirante frouxo, a menos do arredondamento
 AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra comprimida nem tracionada: sem limite de esbeltez
+TUBOS = (pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR)
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
                    pf.REDONDA: "metalicas_perfil_redondo",
@@ -2070,7 +2072,9 @@ class Verificador:
         return PerfilVerificado(**dados, verificacoes=tuple(sorted(pior.values(), key=lambda v: (v.nome == "Esbeltez" and v.ok, -v.aproveitamento))))
 
     def _aco_do(self, perfil: str) -> Aco:
-        return buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(perfil).familia]))
+        familia = pf.perfil(perfil).familia
+        a = buscar_aco(self._v(CRITERIO_DO_ACO[familia]))
+        return aliviado(a) if familia in TUBOS and self._v("metalicas_tubo_fabricacao") == TUBO_ALIVIADO else a
 
     def _com(self, k: int, perfil: str) -> tuple[_Peca, Aco, float]:
         """(peça com o perfil pedido, aço dele, fator da descida pela inércia)."""
@@ -2392,7 +2396,7 @@ class Verificador:
         from estructo.aco import verificacao_chapas_de_no as vc
         chapas, faltam = vc.verificar(self, self._projeto, self._edificio)
         from estructo.aco import escadas, requadros                                         # AS.5: fora do pórtico
-        do_perfil = lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia]))
+        do_perfil = lambda nome: sem_alivio(self._aco_do(nome))                             # a curva de 5.2 só nas barras do pórtico (D-4420)
         locais = escadas.verificar(self.edificio, do_perfil, self._gamas_das_escadas(), self.avisos, self)
         ligacoes, dos_requadros = requadros.verificar(self, do_perfil)
         avisos = [*self.avisos, *dos_requadros]

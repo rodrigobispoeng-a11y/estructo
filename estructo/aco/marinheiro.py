@@ -16,6 +16,7 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco import ligacoes as lg
 from estructo.aco import ligacoes_escada as le
+from estructo.aco import no_de_tubos as nt
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.materiais import E, G, GAMA_A1, PESO_ESPECIFICO, Aco
@@ -29,6 +30,7 @@ TIPO = "Escada marinheiro"
 CORPO, MAOS = 0.30, 1.20                 # m: do degrau ao centro do corpo, e dos pés às mãos (D-3711)
 MAOS_NO_MINIMO = 0.60                    # m: mais baixas que isto as mãos não puxam mais do que nesta altura
 PERTO_DO_MONTANTE = 0.10                 # m, do montante ao pé, na posição que mais o carrega
+PAREDE_NO_DEGRAU, PAREDE_NO_BRACO = "Parede do montante no degrau", "Parede do montante no braço"
 NO_ARCO, NA_VERTICAL = 1.0, 0.5          # kN: para baixo num ponto do arco; para fora numa barra vertical (ensaios da NF EN 14122-4)
 MONTANTE, DEGRAU, BRACO, TRAVESSA, ARCO, VERTICAL, RIGIDA = "montante", "degrau", "braço", "travessa", "arco", "vertical", "rígida"
 
@@ -269,43 +271,31 @@ def solda_no_montante(titulo: str, q, s: SecaoAco, plana: float, perna: float, f
                      ba.Passo("Mz", mz, "kN·m"), ba.Passo("comprimento", 2 * L, "mm"))
 
 
-def parede_do_montante(titulo: str, f: np.ndarray, s: SecaoAco, face: float, t: float, fy: float, n: float) -> Conferencia:
-    """A parede do montante sob um tubo soldado nela em esquadro: nó T da EN 1993-1-8:2005, 7.5.2 (Tabelas 7.11 e 7.14; tubo redondo: 7.5.2.1(4), π/4),
-    com γa1; conferida com o guia da Tata Steel (D-3712). `face`: largura da parede em que o tubo chega; `n`: tensão no montante sobre fy. Linhas de `f` como em `do_tubo`."""
-    b0, t0, b1, h1 = 1000 * face, 1000 * t, 1000 * s.b, 1000 * s.h
-    beta, eta = b1 / b0, h1 / b0
-    b = min(beta, 0.85)                                      # acima disso a face já não governa, e sim as paredes de lado
-    kn = min(1.0, 1.3 - 0.4 * n / min(beta, 1.0))
-    base = max(kn, 0.0) * fy * t0 * t0 * (math.pi / 4 if s.forma == "TC" else 1.0) / GAMA_A1
-    nr = base * (2 * eta + 4 * math.sqrt(1 - b)) / (1 - b) / 1e3
-    mi = base * h1 * (1 / (2 * eta) + 2 / math.sqrt(1 - b) + eta / (1 - b)) / 1e6
-    mo = base * (h1 * (1 + b) / (2 * (1 - b)) + math.sqrt(2 * b0 * b0 * b * (1 + b) / (1 - b))) / 1e6
-    if beta > 0.85:
-        dura = fy * t0 / GAMA_A1
-        mi, mo = min(mi, 0.5 * dura * (h1 + 5 * t0) ** 2 / 1e6), min(mo, dura * (b0 - t0) * (h1 + 5 * t0) / 1e6)
+def no_no_montante(s: SecaoAco, aco: Aco, poste: SecaoAco, do_poste: Aco, de_frente: bool, n: float = 0.0) -> nt.NoT:
+    """O tubo `s` que chega em esquadro na face da frente (`de_frente`) ou de lado do montante. `n`: tensão no montante sobre fy."""
+    face, fundo = (poste.b, poste.h) if de_frente else (poste.h, poste.b)
+    return nt.NoT(1000 * face, 1000 * fundo, 1000 * poste.tw, do_poste.fy, 1000 * s.b, 1000 * s.h, 1000 * s.tw, aco.fy, s.forma == "TC", n)
+
+
+def parede_do_montante(titulo: str, f: np.ndarray, no: nt.NoT) -> Conferencia:
+    """N, momento na vertical e de lado somados em linha (6.3.2.1.3), com o momento na face. Linhas de `f` como em `do_tubo`."""
+    nr, mi, mo = (max(x, 1e-9) for x in nt.resistencias(no))
     soma = np.abs(f[:, 0]) / nr + np.abs(f[:, 4]) / mi + np.abs(f[:, 5]) / mo
     k = int(np.argmax(soma))
-    return Conferencia(titulo, "EN 1993-1-8, 7.5.2", float(soma[k]), 1.0, "", passos=(
-        ba.Passo("N", abs(f[k, 0]), "kN"), ba.Passo("M na vertical", abs(f[k, 4]), "kN·m"), ba.Passo("M de lado", abs(f[k, 5]), "kN·m"), ba.Passo("β", beta, ""),
-        ba.Passo("kn", kn, ""), ba.Passo("NRd", nr, "kN"), ba.Passo("MRd na vertical", mi, "kN·m"), ba.Passo("MRd de lado", mo, "kN·m")))
+    return Conferencia(titulo, nt.ITEM, float(soma[k]), 1.0, "", passos=(
+        ba.Passo("N", abs(f[k, 0]), "kN"), ba.Passo("M na vertical", abs(f[k, 4]), "kN·m"), ba.Passo("M de lado", abs(f[k, 5]), "kN·m"), ba.Passo("β", no.beta, ""),
+        ba.Passo("kn", no.kn, ""), ba.Passo("NRd", nr, "kN"), ba.Passo("MRd na vertical", mi, "kN·m"), ba.Passo("MRd de lado", mo, "kN·m")))
 
 
-def so_reprova(perfis: list, tubo: str, falta) -> list:
-    """As fórmulas da parede dos tubos vêm de um guia publicado, mas sem exemplo resolvido que as confira com momento (D-3712): elas reprovam a escada e
-    nunca dizem que ela atende. A que passa sai do resultado e vira aviso, com o número. `perfis`: `PerfilVerificado` da escada."""
-    def da_parede(v):
-        return v.nome.startswith(("Parede do ", "Punção na parede do ")) and not v.nome.endswith("do pilar")          # a do pilar tem exemplo (D-3814)
-
-    def passa(v):
-        return da_parede(v) and v.aproveitamento <= 1.0
-    todas = [v for p in perfis for v in p.verificacoes if da_parede(v)]
-    fora = [v for v in todas if passa(v)]
-    if fora:
-        pior = max(fora, key=lambda v: v.aproveitamento)
-        resto = ", fora a conta que já reprova" if len(fora) < len(todas) else ""
-        falta(f"parede do {tubo} nas soldas{resto}: a conta pela EN 1993-1-8 dá até {100 * pior.aproveitamento:.0f} % ({pior.nome.lower()}), "
-              "mas a fórmula ainda não foi conferida com um exemplo resolvido")
-    return [replace(p, verificacoes=tuple(v for v in p.verificacoes if not passa(v))) for p in perfis]
+def so_reprova(perfis: list, tubo: str, motivos: dict[str, str], falta) -> list:
+    """`motivos`: {nome da conta da parede: por que a norma não a cobre}. Essas contas reprovam a escada e nunca dizem que ela atende: a que passa sai do resultado e vira
+    aviso, com o número. `perfis`: `PerfilVerificado` da escada."""
+    fora = [v for p in perfis for v in p.verificacoes if v.nome in motivos and v.aproveitamento <= 1.0]
+    for motivo in dict.fromkeys(motivos[v.nome] for v in fora):
+        pior = max((v for v in fora if motivos[v.nome] == motivo), key=lambda v: v.aproveitamento)
+        resto = ", fora a conta que já reprova" if any(motivos.get(v.nome) == motivo and v not in fora for p in perfis for v in p.verificacoes) else ""
+        falta(f"parede do {tubo} nas soldas{resto}: a conta dá até {100 * pior.aproveitamento:.0f} % ({pior.nome.lower()}), mas {motivo}")
+    return [replace(p, verificacoes=tuple(v for v in p.verificacoes if v not in fora)) for p in perfis]
 
 
 # --- fixações ---------------------------------------------------------------------------------------------------------
@@ -457,6 +447,7 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict, portico=Non
     braco = secoes[BRACO]
     poste = secoes[MONTANTE]
     perna = lg.perna_minima(1000 * min(braco.tw, poste.tw))
+    chegadas = {k: no_no_montante(secoes[k], aco[a], poste, aco["montante"], k == BRACO) for k, a in ((DEGRAU, "degrau"), (BRACO, "braco"))}
     # as pontas dos degraus e dos braços que chegam nos montantes
     chegam = {k: np.array([[t == k and m.nos[n][0] == round(s.x, 5) and abs(m.nos[n][1]) == round(s.y, 5) for n in (el.i, el.j)] for t, el in zip(m.tipos, m.elementos)])
               for k in (DEGRAU, BRACO)}
@@ -468,15 +459,16 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict, portico=Non
             por.setdefault(chave, []).extend(_conferidas(lista, nome))
         somar(MONTANTE, do_tubo("do montante", pontas[MONTANTE], secoes[MONTANTE], aco["montante"], solto, solto))
         somar(DEGRAU, [*do_tubo("do degrau", pontas[DEGRAU], secoes[DEGRAU], aco["degrau"], v["largura"], v["largura"]),
-                       _solda_do_degrau(pontas[DEGRAU], secoes[DEGRAU], secoes[MONTANTE], fw)])
+                       _solda_do_degrau(pontas[DEGRAU], secoes[DEGRAU], poste, fw)])
         somar(BRACO, do_tubo("do braço", pontas[BRACO], braco, aco["braco"], 2 * s.x, s.x))
         nos_postes = {k: f.reshape(-1, 2, 6)[q] for k, q in chegam.items()}
         tensao = float(np.max(np.abs(pontas[MONTANTE][:, 0]) / poste.area + np.abs(pontas[MONTANTE][:, 4]) / poste.wx + np.abs(pontas[MONTANTE][:, 5]) / poste.wy)) / 1000
-        fy = aco["montante"].fy
-        somar(DEGRAU, [parede_do_montante("Parede do montante no degrau", nos_postes[DEGRAU], secoes[DEGRAU], poste.h, poste.tw, fy, tensao / fy)])
+        nos_ = {k: replace(no, n=tensao / no.fy0) for k, no in chegadas.items()}
+        somar(DEGRAU, [parede_do_montante(PAREDE_NO_DEGRAU, nos_postes[DEGRAU], nos_[DEGRAU])])
         somar(BRACO, [max((solda_do_tubo("Solda do braço", q, braco, perna, fw) for q in f.reshape(-1, 2, 6)[~chegam[BRACO] & (tipos == BRACO)[:, None]]), key=lambda x: x.aproveitamento),
-                      max((solda_no_montante("Solda do braço no montante", q, braco, _plana(poste.b, poste.tw), perna, fw) for q in nos_postes[BRACO]), key=lambda x: x.aproveitamento),
-                      parede_do_montante("Parede do montante no braço", nos_postes[BRACO], braco, poste.b, poste.tw, fy, tensao / fy)])
+                      max((solda_no_montante("Solda do braço no montante", q, braco, _plana(poste.b, poste.tw), perna, fw) for q in nos_postes[BRACO]),
+                          key=lambda x: x.aproveitamento),
+                      parede_do_montante(PAREDE_NO_BRACO, nos_postes[BRACO], nos_[BRACO])])
         if TRAVESSA in pontas:
             somar(BRACO, [por_tensoes("na travessa", pontas[TRAVESSA], secoes[TRAVESSA], _wt_aberto(secoes[TRAVESSA]), aco["travessa"])])
         if s.arcos:
@@ -507,7 +499,9 @@ def verificar(edificio, c, aco_do_perfil, gamas: dict, faltas: dict, portico=Non
     for (ident, perfil), (k, piores) in pior.items():
         q = x.apoios[k]
         saida.append(PerfilVerificado(ident, f"{c.nome}-apoio {_nome_do_apoio(edificio, ident)}", TIPO, perfil, aco_do_perfil(perfil).nome, q.s1 - q.s0, (0.0, 0.0), 0.0, (), verificacoes=piores))
-    return so_reprova(saida, "montante", falta)
+    falta("solda do degrau e do braço no montante pela NBR 16239, 6.1.5, que pede garganta de 1,1 vez a parede ou só o comprimento efetivo; a conta usa o contorno todo")     # MET.29r
+    motivos = {nome: motivo for nome, k in ((PAREDE_NO_DEGRAU, DEGRAU), (PAREDE_NO_BRACO, BRACO)) if (motivo := nt.fora_dos_limites(chegadas[k]))}
+    return so_reprova(saida, "montante", motivos, falta)
 
 
 def _nome_do_apoio(edificio, ident: str) -> str:

@@ -93,7 +93,7 @@ def recortes(envio) -> None:
     for d in envio.pecas:
         ident = chave_da_peca(d["id"])[0]
         x = ligadas.get(ident)
-        if x is None or not x.recortes or d["classe"] == "ContourPlate":
+        if x is None or not x.recortes or d["classe"] == "ContourPlate" or d.get("arco"):
             continue
         a, b = np.array(d["inicio"]), np.array(d["fim"])
         c = float(np.linalg.norm(b - a))

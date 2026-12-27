@@ -57,11 +57,16 @@ def dos_lados(d: bl.DetalheGuardado) -> list[tuple[str, bl.DetalheGuardado]]:
 
 def _da_montada(m: dict) -> list[tuple[str, str, str]]:
     """AS.3b: as peças do modelo, as iguais numa linha só."""
-    from estructo.modelo.pecas_soldadas import ChapaMetalica
+    from estructo.modelo.pecas_soldadas import FURO, ChapaMetalica, ParafusosMetalicos
     try:
         chapas = [f"{ChapaMetalica(contorno=[tuple(p) for p in c['contorno']], espessura=c['espessura'], perfil=c.get('perfil', ''), grade=c.get('grade', ''), barra=c.get('barra', '')).descricao}{'' if c.get('perfil') else ' mm'}, {c['aco']}"
                   for c in m["chapas"].values()]
-        parafusos = [t for g in m["parafusos"].values() for t in [f"{g['diametro']} {g['classe']}{'' if g['tipo'] == 'Parafuso' else ', ' + g['tipo'].lower()}"] * len(g["lugares"])]
+        def do_grupo(g) -> str:
+            if g["tipo"] == FURO:                            # AS.7d
+                d = ParafusosMetalicos(diametro=g["diametro"], furo=g.get("furo", 0.0)).largura_do_furo
+                return f"Furo de {formatar_numero(d, 0 if d == round(d) else 1)} mm, sem parafuso"
+            return f"{g['diametro']} {g['classe']}{'' if g['tipo'] == 'Parafuso' else ', ' + g['tipo'].lower()}"
+        parafusos = [t for g in m["parafusos"].values() for t in [do_grupo(g)] * len(g["lugares"])]
         soldas = [f"{s['tipo']}{f' de {formatar_numero(s['perna'], 0)} mm' if s['perna'] else ''}, {s['uniao'].lower()}" for s in m["soldas"].values()]
     except (KeyError, IndexError, TypeError, ValueError, OverflowError, AttributeError):
         return [("", "Não serve mais", "o modelo guardado não se lê")]

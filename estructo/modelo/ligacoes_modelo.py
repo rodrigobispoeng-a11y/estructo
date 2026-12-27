@@ -253,8 +253,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("do_topo", "Do topo do perfil à chapa", None, 0.0, ajuda="Vazio: no meio da altura do perfil."),
         _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0),
         Parametro("dentro", "A viga entra entre as mesas do pilar", False, grupo=CHAPA, ajuda="Na alma do pilar. Desmarcado, a viga para antes das mesas."),
-        Parametro("inclinada", "Chapa inclinada com a viga", False, grupo=CHAPA, ajuda="Na viga inclinada: as bordas de cima e de baixo e as linhas de furos "
-                  "acompanham a viga, e o lado soldado fica a prumo. Sem marcar, a chapa toda fica a prumo."), _ACO, _CHANFRO,
+        Parametro("inclinada", "Chapa inclinada com a viga", False, grupo=CHAPA, ajuda="Na viga inclinada: as bordas de cima e de baixo acompanham "
+                  "a viga, o lado soldado fica a prumo e as linhas de furos, na horizontal. Sem marcar, a chapa toda fica a prumo."), _ACO, _CHANFRO,
         _conta("linhas", "Linhas", 0), _conta("colunas", "Colunas", 1, 6), _passos("passos", "Entre as linhas"),
         _mm("passo_colunas", "Entre as colunas", None, 20.0, grupo=FURACAO), _mm("borda", "À borda, na altura", None, 5.0, grupo=FURACAO),
         _mm("borda_h", "À borda, no comprimento", None, 5.0, grupo=FURACAO, ajuda="Da ponta do perfil ao furo e do furo à ponta da chapa."),
@@ -802,6 +802,8 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     nomes = {chave: o.id for chave, o in feito.objetos().items()}
     for s in feito.soldas.values():                              # nas do edifício a peça é o id
         s.principal, *s.secundarias = [nomes.get(i, i) for i in (s.principal, *s.secundarias)]
+    for g in feito.parafusos.values():
+        g.trocar_ids(nomes)
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
 
@@ -843,13 +845,13 @@ def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, 
                     faltam.add(chave)
                     continue
             o.principal, o.secundarias = onde.get(o.principal, o.principal), [onde.get(i, i) for i in o.secundarias]
+        if isinstance(o, ps.ParafusosMetalicos):
+            o.trocar_ids(onde)
         velha = antigas.get(o.id)
         if velha is not None and isinstance(o, ps.SoldaMetalica):
             o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
         if velha is not None and isinstance(o, ps.ParafusosMetalicos):
-            from estructo.aco.fabricacao import PARAFUSOS
-            largura = PARAFUSOS[o.diametro][1]
-            o.oblongos = [q for q in velha[2].oblongos if q[1] > largura]          # AS.7c: nem o furo oblongo
+            o.oblongos = [q for q in velha[2].oblongos if q[1] > o.largura_do_furo]          # AS.7c: nem o furo oblongo
         if velha is None:
             criados.append(cm.Entrada(o.id, t, "", contas[t], o))
             contas[t] += 1

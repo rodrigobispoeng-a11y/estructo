@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import time
+import weakref
 from dataclasses import replace
 
 import numpy as np
@@ -105,7 +106,7 @@ NOTA_UMA_PECA = ("Barra de uma peça só (D-3235): a força corre no centro de g
                  "da chapa; a excentricidade no resto do comprimento é conferida no dimensionamento da barra.")
 NOTA_TUBO = ("Tubo rasgado (D-3520): a parede junto da solda, a seção rasgada com o Ct da norma e o rasgamento da chapa são conferidos pela NBR 8800; a malha dá as tensões, os "
              "cordões e a flambagem. O tubo redondo entra na malha com 12 faces planas de mesma área, e o retangular, com os cantos vivos.")
-NOTA_APOIO_EM_TUBO = ("Banzo ou pilar em tubo (D-3522): a flexão da parede sob a chapa segue a EN 1993-1-8, com o γa1 da NBR 8800, que não traz estas ligações. A conta usa {uso} de "
+NOTA_APOIO_EM_TUBO = ("Banzo ou pilar em tubo (D-3522): a flexão da parede sob a chapa segue a NBR 16239, e a solda nela não conta o ganho com o ângulo da força. A conta usa {uso} de "
                       "compressão no tubo junto do nó. Chapa do outro lado do tubo no mesmo ponto não entra.")
 NOTA_U = ("Viga em perfil U (D-3521): a chapa fica nas costas dela e a força corre no centro de gravidade do perfil, fora da alma. {torcao}")
 NOTA_U_LIVRE = ("Sem travamento, essa excentricidade torce a ponta da viga, e a chapa e os parafusos resistem sozinhos. Se a laje, a telha ou as terças impedem a torção, marque "
@@ -224,6 +225,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         aplicar_estilo(self, so_folha=True)
         self.resultado: lm.Resultado | None = None
         self._malha = None
+        eu = weakref.ref(self)
+        self.destroyed.connect(lambda *_: eu() is not None and eu()._soltar_dados())
         self.item = VIGA
         self._itens = {}
         self._notas: list[tuple[str, str]] = []
@@ -2750,6 +2753,11 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._espera.stop()
         self.vista.encerrar()
         super().closeEvent(evento)
+
+    def _soltar_dados(self) -> None:
+        """A janela apagada pelo Qt ainda espera a coleta completa do Python, que pode demorar: a malha e o resultado não esperam."""
+        self.resultado = self._malha = self._pontas = None
+        self.vista.lista, self.vista._clicaveis = [], []  # noqa: SLF001
 
 
 class _Cancelado(Exception):

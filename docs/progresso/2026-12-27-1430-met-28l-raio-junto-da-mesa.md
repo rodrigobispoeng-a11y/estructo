@@ -8,4 +8,5 @@
   Deu igual com o arco do Tekla e com o arco em lados retos, então a causa é a proximidade da mesa, e não o tipo de canto.
 - Na primeira rodada, com 15 mm nas duas pontas, a mesa ficou inteira nas duas.
 - O roteiro `tekla_muda_forma.py recorte` agora mede o arco também no U e compara o volume de cada viga.
-- Pendência: rodar com os 14 mm nas duas pontas do U.
+- Rodada final, com raio nas duas pontas: 33 de 33 certas. No U com 14 mm, em 0° e 180°, a mesa sai, a alma vai a 3983,4 mm (conta 3983,3) e o volume é 7977,3 cm³ (7976,9 com o canto vivo).
+- Pendência: nenhuma.

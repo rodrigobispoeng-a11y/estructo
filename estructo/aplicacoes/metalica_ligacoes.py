@@ -457,7 +457,7 @@ def _ao_longo(f: _Folha, n: mc.No, corpos, para, a) -> None:
     _parafusos_da_vista(f, n, n.parafusos, x, y)
     pe = f.p((float(q[:, 0].min()), float(q[:, 1].min())))
     f.em(0.0, 0.0)
-    f.texto(N_SUBTITULO, "VISTA AO LONGO DO " + _nome_do_apoio(n), (pe[0], pe[1] - 5.0 * f.mm), alinhar="esquerda")
+    f.texto(N_SUBTITULO, ("VISTA AO LONGO DA " if n.apoio.elemento == pd.VIGA else "VISTA AO LONGO DO ") + _nome_do_apoio(n), (pe[0], pe[1] - 5.0 * f.mm), alinhar="esquerda")
 
 
 def _rasgo(n: mc.No, q) -> float:

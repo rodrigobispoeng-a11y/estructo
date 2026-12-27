@@ -510,3 +510,4 @@ def test_detalhe_da_ligacao_do_requadro_nas_pranchas():
     assert len(das_barras) == len(chapas) and all(n.requadro and n.tipo == mc.DE_BARRA for n in das_barras)
     textos = [str(getattr(o.anotacao, "texto", "") or "") for d in md.documentos(e, p.criterios)[0] if d.nome.startswith("Detalhe") for o in d.objetos]
     assert "REQUADRO" in textos and "CONTRAVENTAMENTO" not in textos
+    assert "VISTA AO LONGO DA VIGA" in textos and "VISTA AO LONGO DO VIGA" not in textos

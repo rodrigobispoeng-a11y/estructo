@@ -44,7 +44,7 @@ PREFIXOS = {"Pilar": "P", "Viga": "V", "Laje": "L", "BarraMetalica": "B", "Sapat
 FUNDACOES = {"Sapata": "sapatas", "BlocoEstacas": "blocos", "Tubulao": "tubuloes", "VigaAlavanca": "vigas_alavanca"}     # nesta ordem ao criar
 POR_PAVIMENTO = ("Viga", "Laje", "Escada")                    # os que se comparam em cada ocorrência do pavimento
 SEM_MARCA = ["", ""]                                # difere de qualquer peça: a mudança que não veio aparece de novo da próxima vez
-ORDEM = ("Resultado", "Muda", "Confira", "Cria", "Apagado no Tekla", "Conflito", "Não veio", "Só no Tekla", "Não estão no Tekla")
+ORDEM = ("Resultado", "Muda", "Confira", "Nova", "Cria", "Apagado no Tekla", "Conflito", "Não veio", "Só no Tekla", "Não estão no Tekla")
 ROTULO = {"Pilar": "pilar", "Viga": "viga", "Laje": "laje", "BarraMetalica": "barra", "Sapata": "sapata", "BlocoEstacas": "bloco",
           "Tubulao": "tubulão", "VigaAlavanca": "viga-alavanca", "Escada": "escada"}
 
@@ -512,6 +512,10 @@ class _Plano:
         elif campo == "perfil":
             x.perfil = valor
             sincronizar_perfil(x)
+            if isinstance(x, bm.BarraMetalica) and (extremos := bm.do_tirante(valor)):               # MET.39
+                for c, v in extremos.items():
+                    setattr(x, c, v)
+                x.funcao = x.funcao if x.funcao in bm.FLEXIVEIS else bm.PASSAM[0]
         elif campo == "poligono":
             x.b, x.h, x.poligono = valor
         elif campo == "dfs":

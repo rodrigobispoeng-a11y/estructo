@@ -21,6 +21,7 @@ from dataclasses import dataclass, field, fields
 from typing import Any
 
 from estructo.geometria import poligonos as pg
+from estructo.modelo import flambagem
 from estructo.modelo.formas_nervura import FormaNervura, validar_forma
 from estructo.modelo.niveis import NivelVinculado
 
@@ -578,6 +579,7 @@ class LancePilar:
     # MET.20b: nome do perfil de aço do lance (`modelo.perfis_metalicos`); "" = concreto. Com ele, b e h são a caixa do perfil
     # (mesa no x local e altura no y) e saem do catálogo; o polígono e as abas não valem
     perfil: str = ""
+    flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros (`modelo.flambagem`)
 
     def __post_init__(self) -> None:
         if self.poligono is not None:
@@ -605,6 +607,7 @@ class Pilar:
     morre_pavimento_id: str = ""       # planta em cujo nível morre (chega o último lance; D-590)
     lances: list[LancePilar] = field(default_factory=list)
     grupo_perfil: str = ""             # MET.21h: pilares de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    cargas_3d: list = field(default_factory=list)              # MET.35: `cargas_3d.CargaNaBarra`, em metros desde a base
     trabalho: str = TRABALHO_PILAR[0]
     recebe_vento: bool = True
     inclinado: bool = False
@@ -730,6 +733,8 @@ class Viga:
     # são a mesa e a altura do perfil e saem do catálogo
     perfil: str = ""
     grupo_perfil: str = ""             # MET.21h: vigas de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
+    cargas_3d: list = field(default_factory=list)              # MET.35: `cargas_3d.CargaNaBarra`, em metros desde o 1º ponto
+    flambagem: dict[str, float] = field(default_factory=dict)      # MET.35d: só o digitado, em metros, para cada vão (`modelo.flambagem`)
     # m, desnível do topo em relação ao nível do pavimento: positivo para baixo (a planta indica
     # −XX cm), negativo para cima (+XX cm), convenção do Eng. Rodrigo (07/11/2026)
     dfs: float = 0.0
@@ -1130,6 +1135,9 @@ class Laje:
     # D-3170: lados com apoio articulado imposto («APO» no vértice da laje do LDF, «L1/L2 Vincular» no Modelador do TQS), cada
     # um pelos dois pontos dele em planta, m. As barras desta laje na grelha chegam a eles sem momento
     bordas_articuladas: list[list[tuple[float, float]]] = field(default_factory=list)
+    # D-4284: lados livres impostos («LIV» no vértice da laje do LDF), como os de cima. A barra da laje que acaba num deles não liga à
+    # viga que só encosta nele (a face da viga no lado, ou além)
+    bordas_livres: list[list[tuple[float, float]]] = field(default_factory=list)
     patamar: bool = False              # D-4172: patamar de escada («PATAMAR» no LDF do TQS): não é laje em balanço, sem o γn
     revisao: int = 0
     regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
@@ -1985,7 +1993,8 @@ def sincronizar_lances(edificio, pilar: Pilar) -> None:
     for p in plantas:
         lc = existentes.get(p.id) or LancePilar(p.id, anterior.b, anterior.h,
                                                  list(anterior.poligono) if anterior.poligono else None,
-                                                 list(anterior.abas) if anterior.abas else None, perfil=anterior.perfil)
+                                                 list(anterior.abas) if anterior.abas else None, perfil=anterior.perfil,
+                                                 flambagem=dict(anterior.flambagem))
         novos.append(lc)
         anterior = lc
     pilar.lances = novos
@@ -2130,7 +2139,7 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for b in getattr(edificio, "barras_metalicas", ()):  # MET.20c
         antigo, b.id = b.id, _novo_id()
         mapa[antigo] = barras[antigo] = b.id             # a fundação sob a barra «Pilar» aponta para ela (D-3430)
-    for x in getattr(edificio, "nos_metalicos", ()):     # MET.20g
+    for x in (*getattr(edificio, "nos_metalicos", ()), *getattr(edificio, "cargas_de_plano", ())):     # MET.20g e MET.35
         x.id = _novo_id()
     for x in getattr(edificio, "vistas_trabalho", ()):
         x.id = _novo_id()
@@ -2173,6 +2182,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for v in getattr(edificio, "vistas_desenho", ()):
         v.id, v.grupo_id = _novo_id(), novo_do_grupo.get(v.grupo_id, "")
         v.elementos = [pecas.get(i, i) for i in v.elementos]
+    for p in getattr(edificio, "parafusos_metalicos", ()):                # AS.7c
+        p.trocar_ids(pecas)
     for s in getattr(edificio, "soldas_metalicas", ()):
         antigo, s.id = s.id, _novo_id()
         pecas[antigo] = s.id
@@ -2203,11 +2214,13 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for x in getattr(edificio, "organizacao_metalica", ()):
         x.id = _novo_id()
         trocar_nos_lotes(x, pecas)
+    novos = {**mapa, **barras}
     for d in getattr(edificio, "detalhamentos_metalicos", ()):          # MET.22d
         d.id = _novo_id()
-        d.assinaturas = {mapa[i]: a for i, a in d.assinaturas.items() if i in mapa}
+        d.assinaturas = {novos[i]: a for i, a in d.assinaturas.items() if i in novos}
         for lugar in (x for p in d.pecas for x in p.lugares):
-            lugar.elemento_id = mapa.get(lugar.elemento_id, "")
+            lugar.elemento_id, *lugar.outros = [novos[i] for i in lugar.elementos if i in novos] or [""]
+            lugar.outros = tuple(lugar.outros)
     def _chave(chave: str) -> str:
         pav_id, _, n = chave.partition("#")
         return f"{mapa_pavimentos.get(pav_id, '')}#{n}"
@@ -2349,7 +2362,8 @@ def construir_pilar(dados: dict[str, Any], construir) -> Pilar:
             bruto[campo] = tuple(bruto[campo])
     if isinstance(bruto.get("estiramento"), list) and len(bruto["estiramento"]) == 3:     # D-576
         bruto["estiramento"] = tuple(bruto["estiramento"])
-    return construir(Pilar, bruto, "pilar")
+    from estructo.modelo.cargas_3d import com_cargas
+    return construir(Pilar, com_cargas(bruto, construir), "pilar")
 
 
 def _pontos_do_arquivo(valor: Any) -> Any:
@@ -2507,7 +2521,8 @@ def validar_impacto_pilar(c: Any, base: str, pilares_ids) -> list:
 
 
 def construir_viga(dados: dict[str, Any], construir) -> Viga:
-    return construir(Viga, _cargas_do_arquivo(_geometria_do_arquivo(dados), construir), "viga")
+    from estructo.modelo.cargas_3d import com_cargas
+    return construir(Viga, com_cargas(_cargas_do_arquivo(_geometria_do_arquivo(dados), construir), construir), "viga")
 
 
 def construir_laje(dados: dict[str, Any], construir) -> Laje:
@@ -2798,6 +2813,12 @@ def validar_pilar(edificio, pilar: Pilar, base: str) -> list:
     for campo in ("flambagem_x", "flambagem_y"):
         if not _positivo(getattr(pilar, campo)):
             p.append(Problema(ERRO, f"{base}.{campo}", f"{nome}: coeficiente de flambagem deve ser maior que zero."))
+    if pilar.cargas_3d:                                   # MET.35
+        from estructo.modelo import cargas_3d
+        p.extend(cargas_3d.problemas_da_peca(pilar, base, "pilar"))
+    for k, lance in enumerate(pilar.lances):              # MET.35d
+        if lance.flambagem and (defeito := flambagem.defeito(lance.flambagem)):
+            p.append(Problema(ERRO, f"{base}.lances[{k}].flambagem", f"{nome}: {defeito}"))
     if not pilar.detalhar:
         p.append(Problema(AVISO, f"{base}.detalhar", f"{nome}: marcado para não detalhar."))
     return p
@@ -2865,6 +2886,11 @@ def validar_viga(viga: Viga, base: str) -> list:
     if viga.cobrimento is not None and not _positivo(viga.cobrimento):
         p.append(Problema(ERRO, f"{base}.cobrimento", f"{nome}: cobrimento deve ser maior que zero."))
     p.extend(validar_geometria_viga(viga, base))
+    if viga.cargas_3d:                                    # MET.35
+        from estructo.modelo import cargas_3d
+        p.extend(cargas_3d.problemas_da_peca(viga, base, "viga"))
+    if viga.flambagem and (defeito := flambagem.defeito(viga.flambagem)):               # MET.35d
+        p.append(Problema(ERRO, f"{base}.flambagem", f"{nome}: {defeito}"))
     if viga.trabalho != "Viga" and viga_protendida(viga):
         p.append(Problema(AVISO, f"{base}.protendida", f"{nome}: protendida e trabalhando como {viga.trabalho.lower()}."))
     return p
@@ -3260,7 +3286,7 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
     if laje.tipo == "Maciça":
         p.append(Problema(ERRO, caminho, f"{nome}: laje maciça com fôrma de nervura."))
     p.extend(Problema(ERRO, f"{caminho}.forma", f"{nome}: {m}.") for m in validar_forma(n.forma))
-    if not _positivo(n.capa):
+    if not (_positivo(n.capa) or n.capa == 0 and laje.tipo in LAJES_DE_PAINEIS):          # a de painéis pode ser sem capa (D-4109)
         p.append(Problema(ERRO, f"{caminho}.capa", f"{nome}: a capa deve ter espessura maior que zero."))
     elif _finito(laje.espessura) and _positivo(n.forma.altura) and abs(n.capa + n.forma.altura - laje.espessura) > 1e-6:
         p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: espessura ({laje.espessura * 100:g} cm) diferente de capa "

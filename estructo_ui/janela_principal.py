@@ -60,6 +60,7 @@ from estructo_ui.vistas_desenho_tela import ControleVistasDesenho
 from estructo_ui.ligacoes_tela import ControleLigacoes
 from estructo_ui.padroes_ligacao_tela import PadroesDeLigacao
 from estructo_ui.layers_tela import ControleLayers
+from estructo_ui import lotes_tela
 from estructo_ui.navegador import (
     PASTAS_DE_REVISAO, PASTAS_DO_EDIFICIO, PASTAS_DO_PAVIMENTO, EditorEmConstrucao, PainelItens, VistaPrincipal,
     alvo_do_item,
@@ -138,7 +139,7 @@ class CubetaLaje:
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "Tubulao", "VigaAlavanca")
 NOMES_TIPO_PAINEL = {"BlocoEstacas": "Bloco sobre estacas", "Sapata": "Sapata", "Tubulao": "Tubulão",
-                     "VigaAlavanca": "Viga alavanca"}
+                     "VigaAlavanca": "Viga alavanca", "SoldaMetalica": "Solda"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "lajes.rampa", "pilares.inclinado", "geotecnia.muro_arrimo", "piscinas.parede", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -578,6 +579,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.inspector.definir_conjuntos(pref.ler_conjuntos_de_propriedades(self.configuracoes))
         self.inspector.cartao.abrirRelatorio.connect(self.mostrar_relatorios)      # R.11
         self.inspector.cartao.abrirPerfis.connect(self.abrir_lista_de_perfis)      # MET.21g
+        self.inspector.lotes.definido.connect(self.definir_lote_das_pecas)         # AS.8b
         self.pilha_configuracoes.indexChanged.connect(self._apos_alteracao)
         self.pilha_configuracoes.indexChanged.connect(lambda *_: self._referencial_nas_plantas())   # J.19c
         self.pilha_configuracoes.indexChanged.connect(self._recarregar_3d)
@@ -1050,13 +1052,38 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 aba.fechar_vistas3d()
         if shiboken6.isValid(self.vista_principal):
             self.vista_principal.fechar()
-        for janela in [*self.janelas_3d, *self.vistas_de_trabalho]:
-            janela.close()
+        for janela in [*self.janelas_3d, *self.vistas_de_trabalho, *self.janelas_grelha]:
+            if shiboken6.isValid(janela):
+                janela.close()
         self.ligacoes.fechar()           # MET.29
         self.esperar_miniatura_3d()      # IU.F42: o 3D da miniatura em curso noutra linha termina antes de sair
         if getattr(self, "_preparo_folhas", None) is not None:
             self._preparo_folhas.parar()      # EM.9: a preparação das folhas em curso para antes de sair
         super().closeEvent(evento)
+
+    def _fundo_das_janelas_3d(self, escuro: bool | None = None) -> None:
+        """As vistas 3D fora da principal com as cores do tema atual. `escuro`: a preferência mudou, e vale para as que abrem
+        com ela (o modelo analítico e os esforços têm o próprio botão de fundo)."""
+        from estructo_ui.vista3d.janela import JanelaVista3D
+        for janela in self.janelas_3d:
+            if not shiboken6.isValid(janela):
+                continue
+            if isinstance(janela, JanelaVista3D):
+                janela.definir_fundo_do_tema(escuro)
+            else:
+                janela.vista.definir_fundo_escuro(janela.vista.renderer.escuro)
+        for i in range(1, self.abas_centrais.count()):
+            for vista in getattr(self.abas_centrais.widget(i), "vistas3d", {}).values():
+                if shiboken6.isValid(vista) and not vista.fechada:
+                    vista.definir_fundo_escuro(vista.renderer.escuro)
+
+    def _fechar_janelas_de_outro_projeto(self) -> None:
+        """Diagramas da viga, grelha e lajes protendidas de um edifício que saiu do projeto: mostravam a obra anterior, e
+        gravar por elas iria para ela."""
+        for janela in list(self.janelas_grelha):
+            if shiboken6.isValid(janela) and (self.projeto is None or not any(e is janela.edificio
+                                                                              for e in self.projeto.edificios)):
+                janela.close()
 
     # --- aba Ver no estilo do Revit (D.2M) --------------------------------------------------
     def trocar_tema(self, nome: str | None = None) -> None:
@@ -1068,6 +1095,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         aplicar_tema(QApplication.instance(), nome)
         self.configuracoes.setValue("interface/tema", nome)
         self.vista_principal.definir_fundo_escuro(self.vista_principal.fundo_escuro)
+        self._fundo_das_janelas_3d()
         self.atualizar_dicas_ribbon()                      # o cinza das dicas acompanha o tema
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
@@ -1349,6 +1377,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         else:
             self.inspector.limpar(f"{len(itens)} itens selecionados", "Seleção de tipos diferentes.")
         self.mostrar_resultado_da_selecao(itens)
+        lotes_tela.preencher(self.inspector.lotes, self._edificio_das_pecas(self._selecao_3d), self._selecao_3d)      # AS.8b
         self._atualizar_lista_de_tipos(dados)
 
     # --- seleção cruzada com as vistas 3D (I.4) ------------------------------------------------
@@ -2161,7 +2190,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _grupos_nas_vistas(self, edificio) -> None:
         for janela in self.janelas_3d:
-            if shiboken6.isValid(janela) and janela.edificio is edificio and janela.grupos_3d != edificio.grupos_3d:
+            if shiboken6.isValid(janela) and janela.edificio is edificio and \
+                    getattr(janela, "grupos_3d", edificio.grupos_3d) != edificio.grupos_3d:
                 janela.definir_grupos_3d(edificio.grupos_3d)
         self.grupos.mudaram()                        # MET.22g
 
@@ -2742,7 +2772,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             chapas = next((x for x in e.conjuntos_metalicos if x.id == ident), None)   # AS.9a: telhas e painéis
             if chapas is not None:
                 return chapas
-            detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos) if x.id == ident), None)   # MET.25
+            detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos, *e.soldas_metalicas) if x.id == ident), None)   # MET.25
             if detalhe is not None:
                 return detalhe
             eixo = next((x for x in e.eixos if x.id == ident), None)   # J.3i
@@ -2961,6 +2991,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             e = next(e for e in self.projeto.edificios if any(x is o for x in e.conjuntos_metalicos))
             self.inspector.limpar(o.nome, f"{o.tipo}, {fc.descrever(e, o)} Aço › {o.tipo} abre os valores desta macro para mudar. Delete apaga.")
             return
+        if type(objetos[0]).__name__ == "SoldaMetalica" and len(objetos) == 1:            # MET.41
+            from estructo.aplicacoes import simbolos_de_solda as ss
+            e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.soldas_metalicas))
+            m = next((m for m in ss.marcas(e) if objetos[0].id in m.soldas), None)
+            if m is not None:
+                self.inspector.limpar("Solda de obra" if m.obra else "Solda do conjunto", f"Une {m.lista}. Delete apaga a solda e separa as peças, que ficam no lugar.")
+                return
         painel = self._painel_do_tipo(objetos)
         if painel is not None:
             self.inspector.mostrar(*painel)
@@ -2990,6 +3027,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if objetos and all(isinstance(o, BarraMetalica) for o in objetos):      # MET.20c
             e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.barras_metalicas))
             adaptadores = [jel.AtributosBarraMetalica(o, e) for o in objetos]
+            self._com_os_verificados(adaptadores, objetos)
             return (jel.descricao_barra_metalica(e, adaptadores), adaptadores, objetos[0].nome)
         from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
         for tipo, campo, descricao, adaptador in ((ChapaMetalica, "chapas_metalicas", jel.descricao_chapa_metalica, jel.AtributosChapaMetalica),
@@ -3128,6 +3166,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 self.inspector.limpar(f"{len(pares)} pilares", "Pilares de edifícios diferentes: selecione um edifício.")
                 return
             objetos = [jel.AtributosPilar(edificio, p, self.pavimento_atual) for _, p in pares]
+            self._com_os_verificados(objetos, [p for _, p in pares])
             pav = next((x for x in edificio.pavimentos if x.id == self.pavimento_atual), None)
             if pav is not None and not all(p.lance(pav.id) is not None for _, p in pares):
                 pav = None                               # J.9: só se todos passam pela planta de trabalho
@@ -3142,10 +3181,18 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 return
             objetos = [jel.AtributosViga(v, self._pavimento_da_viga(d))
                        for d, v in ((d, self._elemento(d)[1]) for d in dados) if v is not None]
+            self._com_os_verificados(objetos, [o.viga for o in objetos])
             pav = objetos[0].pavimento if objetos and all(o.pavimento is objetos[0].pavimento for o in objetos) \
                 else None
             self.inspector.mostrar(self._na_ocorrencia(jel.descricao_viga(pares[0][0], objetos), objetos, pav), objetos,
                                    pares[0][1].nome)
+
+    def _com_os_verificados(self, adaptadores, elementos) -> None:
+        """MET.35d: o painel mostra os comprimentos de flambagem que o último processamento global achou."""
+        guardado = getattr(self, "resultado_global", None)
+        perfis = getattr(getattr(guardado[1], "metalicas", None), "perfis", ()) if guardado else ()
+        for a, x in zip(adaptadores, elementos, strict=True):
+            a.verificados = tuple(p for p in perfis if p.elemento_id == x.id)
 
     def _trecho_escolhido_na_planta(self, pares) -> int | None:
         """O vão da viga escolhido pela face na planta (`VistaPlanta.trecho_escolhido`), se a seleção é só ela."""
@@ -4994,6 +5041,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                 janela.close()
             else:
                 janela.recarregar()
+        self._fechar_janelas_de_outro_projeto()
         self.ligacoes.projeto_mudou()                        # MET.29
         for i in range(1, self.abas_centrais.count()):
             aba = self.abas_centrais.widget(i)
@@ -6001,7 +6049,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             for v in self._vistas_3d():
                 v.mostrar_atalhos_da_exibicao(self._teclas_da_exibicao())
             for x in self.janelas_3d:
-                if shiboken6.isValid(x):
+                if shiboken6.isValid(x) and hasattr(x, "definir_atalhos_da_exibicao"):    # o analítico não tem
                     x.definir_atalhos_da_exibicao(self._teclas_da_exibicao())
             self.atualizar_dicas_ribbon()
             antes = self.preferencias
@@ -6012,6 +6060,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.caminho_detalhes_tipicos()
             perfis_e_materiais.carregar(self)
             self.vista_principal.definir_fundo_escuro(self.preferencias.vista_escura)
+            if self.preferencias.vista_escura != antes.vista_escura:
+                self._fundo_das_janelas_3d(self.preferencias.vista_escura)
             pref.gravar(self.configuracoes, self.preferencias)
             self._aplicar_opcoes_ia(antes, self.preferencias)
             self._configurar_recuperacao()
@@ -6459,6 +6509,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         janela.propriedades.aplicado.connect(self._aplicar_propriedades)
         janela.propriedades.acaoCampo.connect(lambda c, a, j=janela: self._acao_campo(c, a, j.propriedades))
         janela.propriedades.cartao.abrirRelatorio.connect(self.mostrar_relatorios)
+        janela.propriedades.lotes.definido.connect(self.definir_lote_das_pecas)                     # AS.8b
         janela.acao_rotulos.setChecked(self.configuracoes.value("vista_trabalho/rotulos", True, type=bool))
         janela.rotulosMudaram.connect(lambda ligado: self.configuracoes.setValue("vista_trabalho/rotulos", ligado))
         self.vistas_de_trabalho.append(janela)
@@ -6534,7 +6585,19 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if (vista := self.abrir_nos_e_barras()) is not None:
                 vista.mostrar_centro_de_gravidade(ponto, ids)
         janela.centroPedido.connect(no_3d)
+        janela.coresPedidas.connect(lambda c, ed=e: self.colorir_por(c, ed))   # AS.8b
         return janela
+
+    def _edificio_das_pecas(self, ids):
+        return lotes_tela.edificio_das((self._edificio_de_trabalho(), *(self.projeto.edificios if self.projeto is not None else ())), ids)
+
+    def definir_lote_das_pecas(self, campo: str, nome: str, ids) -> None:
+        """AS.8b: o lote ou a fase digitado no painel Propriedades."""
+        e = self._edificio_das_pecas(ids)
+        if e is not None and (texto := lotes_tela.definir(self.projeto, e, self._executar_dominio, campo, nome, ids)):
+            self.statusBar().showMessage(texto, 6000)
+        lotes_tela.preencher(self.inspector.lotes, self._edificio_das_pecas(self._selecao_3d), self._selecao_3d)                             # recusado, o campo volta ao que é
+        self.inspector.trocou.emit()
 
     def abrir_exportar_cnc(self, marcas=()):
         """MET.31: as peças metálicas nos arquivos das máquinas CNC."""
@@ -6552,6 +6615,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             janela.abrir_3d()
             janela.raise_()
             janela.activateWindow()
+        return janela
+
+    def abrir_cargas_na_estrutura(self, ferramenta: str):
+        """MET.35: a estrutura 3D com a ferramenta de carga na mão; vazia, a tabela das cargas."""
+        janela = self.abrir_nos_e_barras()
+        if janela is not None:
+            janela.usar(ferramenta) if ferramenta else janela.abrir_tabela_de_cargas()
         return janela
 
     def conferir_modelo_de_aco(self):
@@ -6736,6 +6806,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                          "recalcular": lambda ed_, vp=vp, viga=viga: pdg.recalcular(vp, e, pav, viga, ed_),
                          "gravar": lambda ed_, viga=viga: self.gravar_cabo_da_viga(e, viga, ed_)}
         janela = JanelaDiagramasViga(dados, pav.nome, protensao=protensao)
+        janela.edificio = e
         self.janelas_grelha.append(janela)
         janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
                                  else None)

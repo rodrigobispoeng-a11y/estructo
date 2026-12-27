@@ -76,6 +76,12 @@ def tracao(s: SecaoAco, aco: Aco, area_liquida: float | None = None, ct: float =
     return _resistencia(modos, passos)
 
 
+def tracao_rosqueada(s: SecaoAco, aco: Aco) -> Resistencia:
+    """5.2.7: a barra redonda com rosca nas pontas."""
+    modos = [("Escoamento da barra", s.area * aco.fy / GAMA_A1 * KN), ("Ruptura da rosca", 0.75 * s.area * aco.fu / GAMA_A2 * KN)]
+    return _resistencia(modos, [Passo("Ag", s.area * 1e4, "cm²"), *(Passo(nome, q, "kN") for nome, q in modos)])
+
+
 # --- compressão ---------------------------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Elemento:
@@ -201,6 +207,8 @@ def _compressao(s: SecaoAco, aco: Aco, flambagem: list[tuple[str, float]], passo
 def compressao(s: SecaoAco, aco: Aco, lx: float, ly: float, lz: float | None = None) -> Resistencia:
     """5.3, com os comprimentos destravados (m) de flexão em x, em y e de torção (sem ele, o maior dos dois)."""
     _laminada_ou_soldada(s)
+    if s.forma == "2LU":                    # sem presilhas não é uma barra composta: os raios do par não valem (D-3830)
+        raise NaoPrevisto("duas cantoneiras em U sem presilhas: cada uma se verifica sozinha, com metade da força")
     esbeltez = max(lx, ly) / s.rmin if s.forma == "L" else max(lx / s.rx, ly / s.ry)
     return _compressao(s, aco, forcas_de_flambagem(s, lx, ly, lz or max(lx, ly)), [Passo("L/r", esbeltez, "", "5.3.7")])
 

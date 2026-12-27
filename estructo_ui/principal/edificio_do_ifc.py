@@ -74,6 +74,6 @@ def importar(janela, caminho: str = "") -> bool:
     janela._configurar(AdicionarEdificio(janela.projeto, edificio, None, date.today().strftime("%d/%m/%Y")))
     pecas = sum(len(p.lugares) for d in edificio.detalhamentos_metalicos for p in d.pecas if p.marca)
     vigas = sum(len(p.vigas) for p in edificio.pavimentos)
-    texto = f"{nome}: {len(edificio.pilares)} pilares, {vigas} vigas e {pecas} peças detalhadas lidas do IFC"
+    texto = f"{nome}: {len(edificio.pilares)} pilares, {vigas} vigas, {len(edificio.barras_metalicas)} barras e {pecas} peças detalhadas lidas do IFC"
     janela.statusBar().showMessage(texto + ("; " + " ".join(avisos) if avisos else ""), 10000)
     return True

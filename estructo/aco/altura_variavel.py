@@ -8,6 +8,7 @@ As frações `t` vão de 0, no início da barra lançada, a 1, no fim.
 """
 from __future__ import annotations
 
+import itertools
 import math
 from functools import lru_cache
 
@@ -40,14 +41,14 @@ def _extremas(nome: str, t0: float, t1: float) -> tuple[SecaoAco, SecaoAco]:
 
 
 @lru_cache(maxsize=4096)
-def flambagem(nome: str, t0: float, t1: float, comprimento: float, lx: float, ly: float) -> tuple[tuple[str, float], ...]:
+def flambagem(nome: str, t0: float, t1: float, comprimento: float, lx: float, ly: float, lz: float = 0.0) -> tuple[tuple[str, float], ...]:
     """Ne (MN) de cada modo da peça entre as frações `t0` e `t1`, de comprimento `comprimento` (m) (G.3). O comprimento de flambagem que não é o
     da própria peça conta com a menor rigidez dela inteira."""
     menor, maior = _extremas(nome, t0, t1)
 
     def secao(x: float) -> SecaoAco:
         return na_altura(nome, t0 + (t1 - t0) * x)
-    lz = max(lx, ly)                                         # como nas prismáticas
+    lz = lz or max(lx, ly)                                   # como nas prismáticas
     nex = forca_critica(lambda x: E * secao(x).ix, lambda x: 0.0, lambda x: 1.0, lx) if abs(lx - comprimento) < 1e-3 else \
         math.pi ** 2 * E * menor.ix / lx ** 2
     nez = forca_critica(lambda x: E * secao(x).cw, lambda x: G * secao(x).j, lambda x: secao(x).r0 ** 2, lz) if abs(lz - comprimento) < 1e-3 else \
@@ -56,9 +57,9 @@ def flambagem(nome: str, t0: float, t1: float, comprimento: float, lx: float, ly
 
 
 @lru_cache(maxsize=4096)
-def compressao(nome: str, aco: Aco, t0: float, t1: float, comprimento: float, lx: float, ly: float) -> ba.Resistencia:
+def compressao(nome: str, aco: Aco, t0: float, t1: float, comprimento: float, lx: float, ly: float, lz: float = 0.0) -> ba.Resistencia:
     """G.3: 5.3 com a seção de menor altura e as forças de `flambagem`."""
-    menor, ne = _extremas(nome, t0, t1)[0], flambagem(nome, t0, t1, comprimento, lx, ly)
+    menor, ne = _extremas(nome, t0, t1)[0], flambagem(nome, t0, t1, comprimento, lx, ly, lz)
     return ba._compressao(menor, aco, list(ne), [ba.Passo("L/r", esbeltez(nome, t0, t1, comprimento, lx, ly), "", "5.3.7"),  # noqa: SLF001
                                                  ba.Passo("h da seção", menor.h * 1000, "mm", "G.3")])
 
@@ -115,15 +116,15 @@ def cortante_das_mesas(x: np.ndarray, m: np.ndarray, h: np.ndarray) -> np.ndarra
 
 
 def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, *, fracao, comprimento: float, lx: float, ly: float,
-              trechos, viga: bool, axial_de_viga: float, destravados=None) -> None:
+              trechos, viga: bool, axial_de_viga: float, destravados=None, lz: float = 0.0, mesas=(None, None)) -> None:
     """As verificações da peça em `pior` (`verificacao_edificio._Pior`). `esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais, com a tração
     positiva; `fracao(x)`: a da barra na abscissa da peça; `trechos`: entre contenções laterais (m); `destravados`: trecho → Lb (m), quando
-    passa do próprio trecho (D-3509). O Cb é sempre 1."""
+    passa do próprio trecho (D-3509). O Cb é sempre 1. `lz` e `mesas`: o KLz e o Lb da mesa de cima e da de baixo digitados (D-4311)."""
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     t0, t1 = fracao(0.0), fracao(comprimento)
     ts = [min(max(fracao(float(v)), min(t0, t1)), max(t0, t1)) for v in x]
     tol = 1e-3                                                                    # kN e kN·m
-    r_c = compressao(nome, aco, t0, t1, comprimento, lx, ly) if n.max() > tol else None
+    r_c = compressao(nome, aco, t0, t1, comprimento, lx, ly, lz) if n.max() > tol else None
     r_t = tracao(nome, aco, t0, t1) if n.min() < -tol else None
     r_my = flexao_y(nome, aco, t0, t1) if np.abs(my).max() > tol else None
     tem_mx = np.abs(mx).max() > tol
@@ -166,14 +167,17 @@ def verificar(pior, nome: str, aco: Aco, nomes: list[str], x: np.ndarray, esf: n
         c, k = np.unravel_index(mya.argmax(), mya.shape)
         pior.por("Flexão no plano das mesas (My)", mya[c, k], r_my.rd, "kN·m", nomes[c], r_my.modo, float(x[k]), "5.4.2 e Anexo D", r_my.passos)
     if tem_mx:
-        for q, (a, b) in enumerate(trechos):
+        # com o Lb de uma mesa digitado, cada mesa só responde onde é a comprimida
+        lados = ((None, None),) if mesas == (None, None) else tuple(zip((mx < 0, mx >= 0), mesas))
+        for (q, (a, b)), (comprime, digitado) in itertools.product(enumerate(trechos), lados):
             dentro = np.flatnonzero((x >= a - 1e-9) & (x <= b + 1e-9))
-            if not len(dentro) or mxa[:, dentro].max() <= tol:
+            momento = mxa[:, dentro] if comprime is None else np.where(comprime, mxa, 0.0)[:, dentro]
+            if not len(dentro) or momento.max() <= tol:
                 continue
             ta, tb = fracao(a), fracao(b)
-            r = flexao_x(nome, aco, ta, tb, round(max(b - a, (destravados or {}).get(q, 0.0)), 4))
+            r = flexao_x(nome, aco, ta, tb, round(max(b - a, (destravados or {}).get(q, 0.0)) if digitado is None else digitado, 4))
             f = np.array([reducao_x(nome, ta, tb, ts[k]) for k in dentro])
-            aqui = mxa[:, dentro] / (r.rd * f)
+            aqui = momento / (r.rd * f)
             razao_x[:, dentro] = np.maximum(razao_x[:, dentro], aqui)
             c, k = np.unravel_index(aqui.argmax(), aqui.shape)
             onde = int(dentro[k])

@@ -701,11 +701,11 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     avisos = []
     if pilares and any(not getattr((grelhas or {}).get(k), "vigas", None) for k in com_capa):
         avisos.append("fôrma dos pilares pré-moldados sem as bainhas da armadura da capa: rode o processamento global, que calcula essas barras")
-    bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {}, diafragmas)
+    bainhas, esperas = lp.do_piso(projeto, edificio, grelhas or {}, diafragmas)
     for p in lista:
         avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
     do_pi = pip.documentos(edificio, criterios) + ppm.documentos(edificio, criterios)
-    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios) + do_pi, avisos
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas, esperas)) + pad.documentos(edificio, criterios) + do_pi, avisos
 
 
 def _do_diafragma(ctx, avisos: list) -> list:
@@ -716,7 +716,7 @@ def _do_diafragma(ctx, avisos: list) -> list:
             ctx.diafragmas = dgp.do_modelo(ctx.projeto, ctx.edificio)
         except Exception as erro:                    # noqa: BLE001 (a prancha do pilar sai sem as bainhas da ligação, com o aviso)
             ctx.diafragmas = []
-            ctx.falha_do_diafragma = f"vento no diafragma da laje de painéis não calculado ({erro}): faltam o aço dele e as bainhas nos pilares"
+            ctx.falha_do_diafragma = f"vento no diafragma da laje de painéis não calculado ({erro}): faltam o aço dele e as bainhas e barras da ligação nos pilares"
     if ctx.falha_do_diafragma:
         avisos.append(ctx.falha_do_diafragma)
     return ctx.diafragmas
@@ -763,7 +763,8 @@ def _metalicas(projeto, edificio, escolha=None):
         return [], []
     from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
     modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
-    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo)
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo,
+                         getattr(projeto, "norte", 0.0))
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -980,7 +981,7 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
     a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
-                                               "vistas", "pecas_no_desenho",                        # MET.30: só para as cotas e marcas do editor
+                                               "vistas", "pecas_no_desenho", "soldas_dos_cortes",                        # MET.30: só para as cotas e marcas do editor
                                                "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas",           # MET.30b
                                                "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):
@@ -1459,9 +1460,11 @@ def encomendar_textos(projeto, edificio, documento_ids=None, grelhas=None, proce
 
         from estructo.processos_trabalho import limitar_fios_de_algebra
         from estructo.vigas import processamento as pv
+        from estructo.lajes import do_portico as das_lajes
         from estructo.puncao import do_portico
         limitar_fios_de_algebra()
         do_portico.garantir(projeto, edificio)             # D-2739: uma vez aqui, e não em cada processo
+        das_lajes.garantir(projeto, edificio)              # D-3944
         inicio, args = pv.iniciadores(projeto, pilha)      # GD.10b: o projeto em pickle uma vez só
         ex = pilha.enter_context(ProcessPoolExecutor(min(processos, len(com_grelha)), initializer=inicio,
                                                      initargs=args))

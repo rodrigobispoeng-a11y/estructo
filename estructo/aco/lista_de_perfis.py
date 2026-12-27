@@ -53,7 +53,7 @@ def _do_perfil(v: ve.Verificador, pecas: list[int], p: pf.Perfil) -> PerfilDaLis
         if not r.verificado:
             return PerfilDaLista(p.nome, p.massa, p.h, motivo=r.motivo)
         for x in r.verificacoes:
-            chave = {ESBELTEZ: "esbeltez", FLECHA: "flecha"}.get(x.nome, "resistencia")
+            chave = {ESBELTEZ: "esbeltez", FLECHA: "flecha", ve.MOVIMENTO: "flecha"}.get(x.nome, "resistencia")
             colunas[chave] = max(colunas.get(chave, 0.0), x.aproveitamento)
             if pior is None or x.aproveitamento > pior.aproveitamento:
                 pior = x
@@ -65,7 +65,7 @@ def listar(v: ve.Verificador, grupo: tp.Grupo, avisar=None) -> list[PerfilDaList
     pecas = tp._pecas_do_grupo(v, grupo)  # noqa: SLF001
     if not pecas:
         return []
-    candidatos = tp._candidatos(grupo.atual, None)  # noqa: SLF001
+    candidatos = tp._candidatos(grupo.atual, None, bool(tp.recebem_pares(v._edificio) & set(grupo.alvos)))  # noqa: SLF001
     saida = []
     for n, p in enumerate(candidatos, 1):
         if avisar is not None:

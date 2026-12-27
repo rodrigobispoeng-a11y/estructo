@@ -15,7 +15,7 @@ from estructo.aco.ligacao_tipos import X, Y, Z
 PARAFUSADAS, SOLDADAS, DIRETAS = "parafusadas", "soldadas", "diretas"
 COMO = {PARAFUSADAS: "Chapas parafusadas nas mesas da viga", SOLDADAS: "Chapas soldadas nas mesas da viga", DIRETAS: "Mesas da viga soldadas no pilar"}
 CHAPA_DE = {1: "Chapa de mesa superior", -1: "Chapa de mesa inferior"}
-TAMPA, NERVURA, REFORCO = "Tampa do pilar", "Nervura da tampa", "Reforço da alma"
+TAMPA, NERVURA, REFORCO = "Tampa do pilar", "Nervura da tampa", "Reforço do pilar"
 COM_REFORCO = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA)
 ALEM_DA_MESA = 150.0                                        # mm, do reforço além das mesas da viga quando não há enrijecedores (AISC 341, E3.6e.3)
 DEGRAU = 5.0                                                # mm, que sobram ao lado do pé do cordão
@@ -185,7 +185,7 @@ def reforcar(p: lt.Parametros, g: Ligacao) -> None:
     passa das mesas da viga."""
     if p.tipo not in COM_REFORCO or p.apoio != lt.MESA:
         raise LigacaoInvalida("a chapa de reforço da alma só se põe quando a viga chega à mesa do pilar")
-    if p.reforco_lados not in (1, 2):
+    if p.reforco_pilar_lados not in (1, 2):
         raise LigacaoInvalida("o reforço da alma vai de um lado ou dos dois")
     alma, s = f"{p.pilar.nome} alma", p.pilar.secao
     if any(e.barra == p.pilar.nome for e in p.livres) or any(c.peca == alma for c in p.cortes):
@@ -198,11 +198,11 @@ def reforcar(p: lt.Parametros, g: Ligacao) -> None:
         if z1 - z0 < 0.060:
             continue
         k += 1
-        for lado, txt in ((1, "direito"), (-1, "esquerdo"))[:p.reforco_lados]:
+        for lado, txt in ((1, "direito"), (-1, "esquerdo"))[:p.reforco_pilar_lados]:
             nome = f"{REFORCO} {txt}" + (f" {k}" if k > 1 else "")
-            y = lado * (s.tw + p.reforco / 1000) / 2 * Y
+            y = lado * (s.tw + p.reforco_pilar / 1000) / 2 * Y
             c = [x * X + z * Z + y for x, z in ((x0, z0), (x1, z0), (x1, z1), (x0, z1))]
-            g.pecas.append(Peca(nome, [np.array(c)], p.reforco / 1000, p.aco_chapa))
+            g.pecas.append(Peca(nome, [np.array(c)], p.reforco_pilar / 1000, p.aco_chapa))
             g.contatos.append((alma, nome))
             for a, b, onde, v in zip(c, c[1:] + c[:1], ("embaixo", "junto da mesa ligada", "em cima", "junto da mesa de trás"), (-Z, X, Z, -X)):
                 g.soldas.append(Solda(f"{nome}, {onde}", nome, alma, a, b, v, p.solda_alma, p.fw))

@@ -20,13 +20,14 @@ from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
 RAIO_CAPTURA_PX, ESCOLHA_PX, MARGEM_PX = 14, 6, 60
 PE_PX = 40
 SELECIONAR, BARRA, PLANO_2, PLANO_3 = "selecionar", "barra", "plano2", "plano3"
+TIRANTE = "tirante"                      # MET.39: lança como a `BARRA`, já com o perfil, a função e os extremos do tirante
 LIGACAO = "ligacao"                                            # MET.28: escolhe as peças que a ligação une
 MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro por pontos e a que se apoia em barras escolhidas
 CHAPA, CONTORNO, PARAFUSOS = "chapa", "chapa_contorno", "parafusos"      # MET.25
 DE_PECAS = (CHAPA, CONTORNO, PARAFUSOS)                       # as que capturam cantos e faces das peças
 AJUSTE, AJUSTE_1, AJUSTE_2, AJUSTE_3 = "ajuste", "ajuste_1_ponto", "ajuste_2_pontos", "ajuste_3_pontos"      # MET.34: escolhe peças ou marca pontos para as ferramentas de ajuste
 COM_CORPO = (*DE_PECAS, AJUSTE_1, AJUSTE_2, AJUSTE_3)
-PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1, AJUSTE_1: 1, AJUSTE_2: 2, AJUSTE_3: 3}      # a do contorno acaba quando ele fecha
+PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, AJUSTE_1: 1, AJUSTE_2: 2, AJUSTE_3: 3}      # a do contorno acaba quando ele fecha
 ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO, AJUSTE)
 PASSO_ORTO = math.radians(45.0)
 
@@ -109,7 +110,8 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self.cores: dict[str, str] = {}          # do layer de cada peça de aço
         self.sem_nome: set[str] = set()          # montantes e diagonais das macros: o nome só com a barra escolhida, senão cobrem o desenho
         self.previa: list = []                   # pontas, no edifício, das barras que a macro vai criar
-        self.grade_de_parafusos = None           # centro no plano → lugares e raio, com o grupo ainda no cursor
+        self.grade_de_parafusos = None           # pontos no plano → lugares e raio, com o grupo ainda no cursor
+        self.pontos_do_grupo, self.grupo_em_circulo = 1, False      # AS.7d: quantos cliques a distribuição dos furos e parafusos pede
         self.previa_do_traco = None              # (a, b) → pontas, com o segundo ponto ainda no cursor
         self.marcados: list = []                 # pontos do edifício já marcados
         self.captura: av.Captura | None = None
@@ -124,6 +126,8 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
         self.ultimo_clique = None
         self.editor = Editor(self, lambda q: self.na_tela(self.conteudo.vista.no_plano(q)[:2]))
+        from estructo_ui.vista_trabalho.soldar import Simbolos
+        self.simbolos = Simbolos(self)                        # MET.41
 
     # --- conteúdo -------------------------------------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -180,7 +184,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
 
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
-        if self.editor.apertar(ev):
+        if self.simbolos.apertar(ev) or self.editor.apertar(ev):
             return
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = ev.position()
@@ -212,7 +216,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             self._centro = (self._centro[0] - d.x() / self._escala, self._centro[1] + d.y() / self._escala)
             self.update()
             return
-        if self.editor.mover(ev):
+        if self.simbolos.mover(ev) or self.editor.mover(ev):
             return
         self.apontar(ev.position(), ev.modifiers())
 
@@ -278,7 +282,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             if math.dist(ponto, self.marcados[-1]) < 1e-6:       # o segundo clique do duplo
                 return
         self.marcados.append(tuple(ponto))
-        if len(self.marcados) >= PONTOS.get(self.ferramenta, math.inf):
+        if len(self.marcados) >= (self.pontos_do_grupo if self.ferramenta == PARAFUSOS else PONTOS.get(self.ferramenta, math.inf)):
             self._entregar()
         self.marcadosMudaram.emit()
         self.update()
@@ -330,6 +334,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self._desenhar_alcas(p)
         if self.alca is not None and self.captura is not None:
             self._marca(p, self.na_tela(self.captura.ponto), self.captura.tipo)
+        self.simbolos.pintar(p)
         self.editor.pintar(p)
         if self.ordem:
             from estructo_ui.vista_trabalho.ligar import pintar_ordem
@@ -484,6 +489,16 @@ class QuadroVista(AlcasDoQuadro, QWidget):
                 p.drawRect(QRectF(marcados[0], alvo).normalized())
                 a = self.ultimo_ponto
                 self._etiqueta(p, QPointF(alvo.x() + 14, alvo.y() + 10), medidas(a, self._cursor))
+            elif self.ferramenta == PARAFUSOS:             # AS.7d
+                a = self.ultimo_ponto
+                p.setPen(_caneta(CORES.ambar, 1.2, Qt.PenStyle.DashLine))
+                raio = math.dist(a, self._cursor)
+                if self.grupo_em_circulo:
+                    p.drawEllipse(marcados[0], raio * self._escala, raio * self._escala)
+                    p.drawLine(marcados[0], alvo)
+                else:
+                    p.drawRect(QRectF(marcados[0], alvo).normalized())
+                self._etiqueta(p, QPointF(alvo.x() + 14, alvo.y() + 10), f"Raio {1000 * raio:.0f} mm" if self.grupo_em_circulo else medidas(a, self._cursor))
             elif self.ferramenta == CONTORNO or self.ferramenta == PLANO_3 and len(marcados) == 2:
                 p.drawPolyline(QPolygonF([*marcados, alvo]))
                 p.setPen(_caneta(CORES.ambar, 1.0, Qt.PenStyle.DashLine))
@@ -495,7 +510,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
                 self._etiqueta(p, QPointF((marcados[-1].x() + alvo.x()) / 2 + 12, (marcados[-1].y() + alvo.y()) / 2 - 12),
                                self.rotulo_do_traco(self.marcados[-1], b))
         if self.ferramenta == PARAFUSOS and self._cursor is not None and self.grade_de_parafusos is not None:
-            lugares, raio = self.grade_de_parafusos(self._cursor)
+            lugares, raio = self.grade_de_parafusos([*(self.conteudo.vista.no_plano(q)[:2] for q in self.marcados), self._cursor])
             p.setPen(_caneta(CORES.ambar, 1.6))
             p.setBrush(Qt.BrushStyle.NoBrush)
             for q in map(self.na_tela, lugares):

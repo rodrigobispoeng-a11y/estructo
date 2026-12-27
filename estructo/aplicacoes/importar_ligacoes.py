@@ -56,7 +56,7 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("a ligação tem enrijecedores ou cortes livres, e a macro do 3D ainda não os repete")
     if p.contra is not None or p.outra is not None and p.outra.contra is not None:
         raise NaoVaiAo3D("a ligação tem chapa de contraventamento, e a macro do 3D ainda não a repete")
-    if p.reforco > 0:
+    if p.reforco_pilar > 0:
         raise NaoVaiAo3D("a ligação tem chapa de reforço na alma do pilar, e a macro do 3D ainda não a repete")
     if p.outra is not None and p.tipo == lt.JOELHO and p.portico.diagonal > 0:
         raise NaoVaiAo3D("com o mesmo detalhe nos dois lados do pilar, a diagonal do painel não vai ao 3D, que tem uma só: tire-a")
@@ -159,6 +159,8 @@ def _topo(p: lt.Parametros) -> dict:
     if p.apoio != lt.VIGA:
         return {**_na_chapa_de_topo(p), **_enrijecer(p)}
     v = {**_na_chapa_de_topo(p), **_recortes(p)}
+    if p.reforco > 0:
+        v.update(reforcar=True, t_reforco=p.reforco, reforco_comprimento=p.reforco_comprimento, perna_reforco=_perna(p.solda_alma))
     return {**v, "perna": _perna(p.solda_alma)} if p.recorte_cima and p.recorte_baixo else v              # sem mesas, só a alma se solda
 
 

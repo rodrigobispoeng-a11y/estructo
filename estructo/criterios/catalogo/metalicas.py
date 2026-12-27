@@ -48,6 +48,7 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "chapa_topo": ("chapas de topo e emendas", "TP"), "chapa_ligacao": ("chapas de ligação", "LT"), "enrijecedor": ("enrijecedores", "ER"),
     "arruela": ("arruelas de chapa", "AR"), "longarina_escada": ("longarinas de escada", "LE"),
     "travessa_escada": ("travessas de escada", "TE"), "guarda_corpo": ("peças de guarda-corpo", "GC"), "grade": ("grades de piso", "GR"),
+    "nervura_piso": ("nervuras de piso", "NV"), "requadro_piso": ("requadros de piso", "RQ"),
     "marinheiro": ("peças de escada marinheiro", "EM"), "barra_chata": ("barras chatas curvadas", "BC"),
     "helicoidal": ("peças de escada helicoidal", "EH")}
 
@@ -62,6 +63,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _aco("metalicas_perfil_u_l", "perfis U e cantoneiras laminados", "ASTM A36"),
     _aco("metalicas_perfil_soldado", "perfis soldados", "ASTM A572 Gr. 50"),
     _aco("metalicas_perfil_tubo", "tubos", "ASTM A500 Gr. B"),
+    _aco("metalicas_perfil_redondo", "barras redondas dos tirantes", "ASTM A36"),
     _aco("metalicas_perfil_dobrado", "perfis dobrados", "NBR 6649/6650 CF-26"),
     DefinicaoCriterio("metalicas_travamento_lateral", "Metálicas: travamento lateral das barras", _G, VAO_INTEIRO, 0.0, 0.0, "adimensional",
                       "D-3075 (NBR 8800:2024, 5.4.2)", _ESC, _DIM, tipo="escolha", opcoes=(VAO_INTEIRO, NAS_PECAS)),

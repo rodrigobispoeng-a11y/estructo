@@ -26,17 +26,19 @@ FORA_IDS = frozenset({
 FORA_PREFIXOS = ("dimensionamento.vigas.", "dimensionamento.pilares.", "dimensionamento.lajes.",
                  "dimensionamento.outros.", "dimensionamento.protensao.", "protensao.", "protensao_isolada.", "piscinas.")
 
-SO_NO_METALICO = frozenset({"metalica.vista_trabalho", "metalica.nos_e_barras", "metalica.otimizar_perfis", "metalica.tesoura", "metalica.tercas",
+SO_NO_METALICO = frozenset({"metalica.biblioteca_ligacoes",
+                            "metalica.vista_trabalho", "metalica.nos_e_barras", "metalica.otimizar_perfis", "metalica.tirante", "metalica.tesoura", "metalica.tercas",
                             "metalica.contraventamento_cobertura", "metalica.contraventamento", "metalica.pilar_trelicado", "metalica.correntes",
-                            "metalica.fechamento", "metalica.maos_francesas", "metalica.escada", "metalica.guarda_corpo",
+                            "metalica.fechamento", "metalica.maos_francesas", "metalica.escada", "metalica.escada_lu", "metalica.guarda_corpo", "metalica.piso",
                             "metalica.escada_marinheiro", "metalica.escada_helicoidal", "metalica.soldar", "metalica.separar", "metalica.ligacoes",
                             "metalica.ligacoes_categoria",
                             "metalica.pecas_conjuntos", "metalica.numerar", "metalica.listas", "metalica.conferir_modelo", "metalica.exportar_cnc", "metalica.selecionar_conjunto",
                             "metalica.isolar_conjunto", "metalica.ocultar_conjunto", "metalica.reexibir_pecas", "metalica.vistas_desenho", "metalica.detalhar_selecao",
                             "metalica.ligacoes_projeto", "metalica.importar_ligacoes",
-                            "metalica.posicao", "metalica.curvar",
+                            "metalica.posicao", "metalica.curvar", "metalica.carga_no", "metalica.carga_barra", "metalica.carga_plano",
+                             "metalica.editar_carga", "metalica.tabela_cargas",
                             "metalica.abertura", "metalica.telhas", "metalica.telhas_parede", "metalica.steel_deck", "metalica.lista_chapas",      # MET.20h e AS.9a
-                            "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29, 32, AS.1 e AS.4c
+                            "metalica.agrupar", "metalica.desagrupar"})      # MET.20c, 20d, 20e, 20g, 21b, 21h, 22, 25, 26, 28, 29, 32, 35, AS.1 e AS.4c
 
 
 def fora(ids) -> frozenset[str]:

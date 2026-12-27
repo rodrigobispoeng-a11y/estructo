@@ -52,7 +52,7 @@ PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapa
            "Estaca": "Estacas", "Tubulão": "Tubulões", "Escada": "Escadas", "Muro": "Muros", "Cubeta": "Cubetas", "Enchimento": "Enchimentos",
            "VigaAlavanca": "Vigas alavanca", "Parede": "Paredes", "Capa": "Capas moldadas no local", "Painel": "Painéis de laje",
            "Enchimento do cálice": "Enchimentos dos cálices", "Consolo": "Consolos", "Barra metálica": "Barras metálicas",
-           "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos",
+           "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos", "Furos": "Furos",
            "Fechamento": "Telhas e painéis"}
 
 MODOS_CAMERA = (
@@ -1126,6 +1126,15 @@ class JanelaVista3D(QWidget):
         else:
             self.vista.desenhar()
 
+    def definir_fundo_do_tema(self, escuro: bool | None = None) -> None:
+        """O tema mudou (as cores) ou a preferência de fundo (`escuro`). No Detalhe BIM o fundo continua o do estilo, e o novo
+        aparece quando ele sai."""
+        if self._escuro_antes_do_bim is not None:
+            if escuro is not None:
+                self._escuro_antes_do_bim = escuro
+            escuro = None
+        self.vista.definir_fundo_escuro(self.vista.renderer.escuro if escuro is None else escuro)
+
     sombra_bim = True          # caixa «Sombra no chão» do painel Detalhe BIM
     _escuro_antes_do_bim: bool | None = None       # o fundo a devolver quando o estilo Detalhe BIM sair
 
@@ -1142,7 +1151,7 @@ class JanelaVista3D(QWidget):
         from estructo_ui.vista3d import estilo_bim as eb
         r = self.vista.renderer
         if hasattr(r, "definir_sombra"):
-            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados())
+            r.definir_sombra(eb.camadas_da_sombra(self.vista.cena.mostrados() + self.vista.cena.soltas_a_vista())
                              if self.detalhe_bim() and self.sombra_bim else ())
         self.vista.desenhar()
 
@@ -1365,7 +1374,7 @@ class JanelaVista3D(QWidget):
         add(_botao(barra, "vistas", "vista_iso", "Vistas padrão (clique: axonométrica)", menu_vistas)).clicked.connect(
             lambda: self.vista_padrao(None))
         v.botao_mapa = add(_botao(barra, "mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou "
-                                  "pela situação do último processamento", marcavel=True))       # R.12
+                                  "pela situação do último processamento, ou as peças de aço pelo lote ou pela fase", marcavel=True))       # R.12
         self.acoes_barra["mapa"].setVisible(False)
         v.botao_exatas = add(_botao(barra, "pecas_exatas", "parafusos", DICA_PECAS_EXATAS, v.menu_pecas_exatas()))
         v.botao_exatas.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
@@ -1453,7 +1462,7 @@ class JanelaVista3D(QWidget):
         if direcao is None:
             az, el = math.radians(AXON_AZIMUTE), math.radians(AXON_ELEVACAO)
             direcao = (math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el))
-        caixa = v.cena.caixa(v.cena.mostrados())
+        caixa = v.cena.caixa(v.cena.mostrados() + v.cena.soltas_a_vista())
         if caixa is None:
             return
         x0, y0, z0, x1, y1, z1 = caixa

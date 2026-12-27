@@ -29,6 +29,28 @@ FILAS_DE_COTA_MM = 60.0                                     # mm de papel: até 
 JUNTO = 5e-5                                               # m do documento: o mesmo ponto da corrente
 
 
+FOLGA_DA_CHAMADA_MM = 1.0                                  # mm de papel entre o desenho e o começo da linha de chamada (a mesma folga do #2472, aprovada pelo Eng. Rodrigo)
+
+
+def comeco_da_chamada(peca: Ponto, fim: Ponto, mm: float) -> Ponto:
+    """MET.37 (Rodrigo, 26/12/2026: «Ajuste a linha de cota para interromper antes de encontrar o desenho»): de onde sai a linha de chamada que vai
+    do ponto medido `peca` até `fim`. A linha curta perde no máximo a metade. `mm`: m do documento por mm de papel."""
+    n = math.dist(peca, fim)
+    if n < 1e-12:
+        return tuple(peca)
+    k = min(FOLGA_DA_CHAMADA_MM * mm / n, 0.5)
+    return peca[0] + (fim[0] - peca[0]) * k, peca[1] + (fim[1] - peca[1]) * k
+
+
+def ponto_medido(comeco: Ponto, fim: Ponto, mm: float) -> Ponto:
+    """O inverso: o ponto da peça de onde a linha de chamada desenhada saiu."""
+    n = math.dist(comeco, fim)
+    if n < 1e-12:
+        return tuple(comeco)
+    k = min(FOLGA_DA_CHAMADA_MM * mm / n, 1.0)
+    return comeco[0] + (comeco[0] - fim[0]) * k, comeco[1] + (comeco[1] - fim[1]) * k
+
+
 def da_metalica(doc) -> bool:
     return (getattr(doc, "aplicacao", None) or {}).get("tipo") == APLICACAO
 
@@ -179,7 +201,8 @@ def partes_da_cota(doc, d):
             pe = min((a, b), key=lambda z: abs(_esc(z, u) - _esc(q, u)))
             e = math.dist(q, pe)
             s = ((pe[0] - q[0]) / e, (pe[1] - q[1]) / e) if e > 1e-9 else n
-            p.linhas.append([tuple(q), (pe[0] + s[0] * PASSA_MM * mm, pe[1] + s[1] * PASSA_MM * mm)])
+            fim = pe[0] + s[0] * PASSA_MM * mm, pe[1] + s[1] * PASSA_MM * mm
+            p.linhas.append([comeco_da_chamada(tuple(q), fim, mm), fim])
         angulo = math.atan2(u[1], u[0])
         m, fora = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), DO_TEXTO_MM * mm
         if _aperta(doc, d):
@@ -324,7 +347,8 @@ def _dos_tracos(doc, objetos, ids) -> Corrente | None:
     k = 0 if deitada else 1
     pontos = []
     for t in tiques:
-        de_pe = [q for a, b in retas if abs(a[1 - k] - b[1 - k]) > JUNTO and abs(a[k] - b[k]) < JUNTO and abs(a[k] - t[k]) < JUNTO for q in (a, b)]
+        de_pe = [q for a, b in retas if abs(a[1 - k] - b[1 - k]) > JUNTO and abs(a[k] - b[k]) < JUNTO and abs(a[k] - t[k]) < JUNTO
+                 for q in (ponto_medido(a, b, mm), ponto_medido(b, a, mm))]
         longe = max(de_pe, key=lambda q: abs(q[1 - k] - t[1 - k]), default=t)
         pontos.append(tuple(longe) if abs(longe[1 - k] - t[1 - k]) > 1.3 * mm else t)
     direcao = (1.0, 0.0) if deitada else (0.0, 1.0)

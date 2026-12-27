@@ -35,7 +35,7 @@ def _comprimento(g: lm.Ligacao, *partes: str) -> float:
 @pytest.mark.parametrize("chanfro", [0.0, 25.0])
 def test_na_altura_das_mesas_e_igual_ao_que_a_ligacao_ja_montava(chanfro):
     """Quatro chapas nas mesas da viga: as peças e os cordões têm de sair no mesmo lugar dos enrijecedores do pilar, já conferidos com o programa de referência."""
-    fixo = lt.montar(_p(enrijecedores=9.5, chanfro=chanfro))
+    fixo = lt.montar(_p(enrijecedores=9.5, chanfro=chanfro, cantos_vivos=not chanfro))
     alturas = sorted({round(1000 * float(q.poligonos[0][:, 2].mean()), 4) for q in fixo.pecas if q.nome.startswith("Enrijecedor")})
     livre = lt.montar(_p(chanfro=chanfro, livres=[ll.Enrijecedor("Pilar", z, z, 9.5) for z in alturas]))
     cantos = lambda g: sorted(tuple(sorted(map(tuple, np.round(q.poligonos[0], 6) + 0.0))) for q in g.pecas if q.nome.startswith("Enrijecedor"))  # noqa: E731

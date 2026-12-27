@@ -209,9 +209,20 @@ def _por_a_compressao(entrada: dict, uso: float) -> None:
         entrada["uso_do_apoio"] = uso
 
 
+def _nomes_das_barras(edificio, x: lp.Lugar) -> list[str]:
+    """D1, D2... No apoio, o banzo que chega como barra fica com o nome dele (MET.29x)."""
+    banzos = {b.id for b in edificio.barras_metalicas if b.funcao.startswith("Banzo")} if x.fim_do_pilar is not None else set()
+    nomes, conta = [OUTRA_METADE] if x.banzo_acaba else [], {"Banzo": 0, "D": 0}
+    for i in x.pecas[1 + x.banzo_acaba:]:
+        qual = "Banzo" if i in banzos else "D"
+        conta[qual] += 1
+        nomes.append(f"D{conta['D']}" if qual == "D" else qual if conta[qual] == 1 else f"{qual} {conta[qual]}")
+    return nomes
+
+
 def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Barra, aco) -> tuple[dict, str]:
     x = lugares[0]
-    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, [*([OUTRA_METADE] if x.banzo_acaba else []), *(f"D{k}" for k in range(1, len(x.barras) + 1 - x.banzo_acaba))], aco, x.banzo_acaba)
+    p = lp.no_da_calculadora(x.perfis[1], x.apoio, x.barras, _nomes_das_barras(leitura.edificio, x), aco, x.banzo_acaba, x.fim_do_pilar)
     p.solda_mesa = p.solda_alma                               # o nó só tem uma solda; assim a tela devolve a mesma entrada
     p.casos, _outro = _casos(leitura, lugares, {})
     try:

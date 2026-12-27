@@ -371,7 +371,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.costas.setToolTip("As duas vigas U na mesma linha, viradas para o mesmo lado, como uma viga contínua cortada no apoio. Desmarcado, uma é a outra girada 180° em planta")
         self.fim_do_pilar = campo_numero(SEM_FIM, 5000, SEM_FIM, 0, "mm")
         self.fim_do_pilar.setSpecialValueText("segue")
-        self.fim_do_pilar.setToolTip("Do topo da viga ao topo do pilar, na cobertura. «segue»: o pilar continua além da ligação. Os parafusos e as soldas só vão até onde há pilar")
+        self.fim_do_pilar.setToolTip("Do topo da viga, ou da chapa de nó no apoio da treliça, ao topo do pilar. «segue»: o pilar continua além da ligação. Os parafusos e as soldas só vão até onde há pilar")
         self.travada = QCheckBox("Travada contra a torção")
         self.travada.setToolTip("Laje, telha ou terças presas na viga U impedem que ela torça. Desmarcado, a ligação resiste sozinha à excentricidade do perfil")
         self.rebaixo = campo_numero(-1000, 1000, 0, 0, "mm")
@@ -1212,7 +1212,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         return {"solda_na_viga": cant and self.solda_na_viga.isChecked(), "solda_no_apoio": cant and self.solda_no_apoio.isChecked()}
 
     def _tem_parafusos(self) -> bool:
-        return self.tipo.currentData() not in (lt.SOLDADA, lt.BASE) and not self._solda_direta() and (not self._com_tubos() or self._banzo_parafusado()) and not all(self._soldadas().values())
+        return self.tipo.currentData() not in (lt.SOLDADA, lt.BASE) and not self._solda_direta() and (not self._com_tubos() or self._banzo_parafusado() or self._com_barra_parafusada()) and not all(self._soldadas().values())
 
     def _tem_soldas(self) -> bool:
         t = self.tipo.currentData()
@@ -1286,7 +1286,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             PARAFUSOS: {self.alturas: not trelica, self.alturas_apoio: cant and not no_apoio, self.entre_furos: trelica, self.ponta: trelica, self.gabarito: topo or cant and not no_apoio, self.colunas: alma and not na_viga, self.mesa_colunas: talas, self.gabarito_mesa: talas,
                         self.n_banzo: duplo, self.gabarito_banzo: duplo},
             PILAR: {self.variavel_pilar: t not in lt.SEM_ALTURA_VARIAVEL and not na_mesa, self.ponta_pilar: self.ponta_pilar.count() > 0, self.comprimento_pilar: self.ponta_pilar.count() > 0, self.reta_pilar: base and self.ponta_pilar.count() > 0, self.banzo: trelica, self.apoio: self.apoio.count() > 1 and not duplo and not self._banzo_t() and not self._faces_iguais(),
-                    self.uso_do_apoio: bool(self._apoio_em_tubo()), self.banzo_acaba: duplo, self.mesa_de_baixo: self._pode_ser_a_de_baixo(), self.fim_do_pilar: self._pilar_com_viga()},
+                    self.uso_do_apoio: bool(self._apoio_em_tubo()), self.banzo_acaba: duplo, self.mesa_de_baixo: self._pode_ser_a_de_baixo(), self.fim_do_pilar: self._pode_acabar()},
             SOLDAS: {self.perna_mesa: q or t in (lt.TOPO, lt.SOLDADA, lt.EMENDA_TOPO, lt.BASE)}}
         for nome, campos in visiveis.items():
             form = self.secoes[nome].layout_conteudo.itemAt(0).layout()
@@ -1297,6 +1297,7 @@ class CalculadoraLigacaoMetalica(QWidget):
                 if rotulo:
                     form.labelForField(w).setText(rotulo[cant])
         self.secoes[CHAPA].layout_conteudo.itemAt(0).layout().labelForField(self.altura_chapa).setText("Comprimento soldado" if trelica else "Altura")
+        self.secoes[PILAR].layout_conteudo.itemAt(0).layout().labelForField(self.fim_do_pilar).setText("Topo acima da chapa de nó" if trelica else "Topo do pilar acima da viga")
         titulo = "Banzo" if duplo or self._banzo_t() else "Pilar ou banzo" if trelica else "Viga de apoio" if apoio == lt.VIGA else "Pilar"
         self.secoes[PILAR].rotulo.setText(titulo)
         self.secoes[PILAR].botao.setAccessibleName(titulo)
@@ -1610,9 +1611,13 @@ class CalculadoraLigacaoMetalica(QWidget):
     def _pilar_com_viga(self) -> bool:
         return self.tipo.currentData() in lt.COM_OUTRA and not self._e_portico() and self._apoio() != lt.VIGA
 
+    def _pode_acabar(self) -> bool:
+        """O pilar da viga, ou o montante em perfil I que recebe a chapa de nó no apoio da treliça."""
+        return self._pilar_com_viga() or self.tipo.currentData() == lt.TRELICA and self.banzo.currentData() == "I"
+
     def _fim_do_pilar(self) -> float | None:
         """Do topo da viga deste lado, também com a do outro nos campos."""
-        return self.fim_do_pilar.value() if self._pilar_com_viga() and self.fim_do_pilar.value() > SEM_FIM else None
+        return self.fim_do_pilar.value() if self._pode_acabar() and self.fim_do_pilar.value() > SEM_FIM else None
 
     def _com_o_fim(self, p: lt.Parametros) -> lt.Parametros:
         fim = self._fim_do_pilar()
@@ -1968,6 +1973,9 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _com_tubos(self) -> bool:
         return self.tipo.currentData() == lt.TRELICA and any(_forma(self._texto(self.barras, i, 4)) in lt.TUBOS for i in range(self.barras.rowCount()))
+
+    def _com_barra_parafusada(self) -> bool:
+        return self.tipo.currentData() == lt.TRELICA and any(_forma(self._texto(self.barras, i, 4)) not in lt.TUBOS for i in range(self.barras.rowCount()))
 
     @staticmethod
     def _texto(t: QTableWidget, i: int, j: int) -> str:

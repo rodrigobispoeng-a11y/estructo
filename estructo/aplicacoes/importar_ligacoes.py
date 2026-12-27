@@ -282,10 +282,11 @@ def _trelica(p: lt.Parametros) -> dict:
     comum = {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "eixo": lgm.PELO_CG,
              "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma), "medidas": p.passo_chapa or None}
     if lt.com_tubos(p):
-        comum.update(prender=lgm.NO_BANZO_DUPLO if banzo else lgm.SOLDADA, cobre=p.cobre)
-        if not banzo:
+        com_furos = any(d.barra.secao.forma not in lt.TUBOS for d in p.diagonais)
+        comum.update(prender=lgm.NO_BANZO_DUPLO if banzo or com_furos else lgm.SOLDADA, cobre=p.cobre)
+        if not banzo and not com_furos:
             return comum
-    if not lt.com_tubos(p) or outra is not None:             # com a alma em tubo, os números só valem para a outra metade do banzo
+    if not lt.com_tubos(p) or outra is not None or not banzo:             # com a alma em tubo, os números só valem para o banzo que chega como barra
         comum.setdefault("prender", lgm.PARAFUSADA)
         comum.update(quantidade=min(12, *(d.n for d in p.diagonais)), quantidades=uma(d.n for d in p.diagonais),
                      gabaritos=uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais))
@@ -378,6 +379,9 @@ def _mudou_a_trelica(e: dict, agora: Lugar) -> str:
         return "o banzo passou a acabar no nó" if agora.banzo_acaba else "o banzo passou a seguir além do nó"
     if e["apoio"] != agora.apoio or len(e["diagonais"]) != len(agora.barras):
         return "o nó tem outras barras ou passou a outra face do apoio"
+    usou = e.get("fim_do_pilar")
+    if agora.fim_do_pilar is not None and (usou is None or agora.fim_do_pilar < usou - 2.5):
+        return f"o apoio acaba {agora.fim_do_pilar:.0f} mm acima da chapa de nó, e o cálculo usou {'o que segue' if usou is None else f'{usou:.0f} mm'}"
     for d, b in zip(e["diagonais"], agora.barras):
         if (d["perfil"], d["pecas"]) != (b.peca, b.pecas):
             return f"o perfil no nó é {b.perfil}, e o cálculo usou {d['pecas'] if d['pecas'] > 1 else ''}{d['perfil']}"

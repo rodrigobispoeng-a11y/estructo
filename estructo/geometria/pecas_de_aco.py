@@ -164,7 +164,7 @@ def _da_viga_quebrada(viga, peca, h: float, secao, vazio) -> list[PrismaDeAco]:
             p, q = (np.column_stack([np.outer(u / largura, corte[j]), k * v]) @ R + (s, 0.0, 0.0) for j, s in ((i, 0.0), (i + 1, comprimento)))
             aresta = (q - p) / (q - p)[:, :1]                # por metro ao longo do eixo
             s0, s1 = (tuple(map(tuple, (p + (s - p[:, :1]) * aresta)[:, 1:].tolist())) for s in (0.0, comprimento))
-        saida.append(PrismaDeAco(viga.id, a, R, s0, 0.0, comprimento, vazio, viga.perfil, n0, n1, s1, k != 1.0))
+        saida.append(PrismaDeAco(viga.id, a, R, s0, 0.0, comprimento, vazio, viga.perfil, n0, n1, s1, empenada=k != 1.0))
     return saida
 
 

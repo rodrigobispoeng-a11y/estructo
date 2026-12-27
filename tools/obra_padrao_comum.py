@@ -71,9 +71,9 @@ def laje_painel(nome: str, x0: float, y0: float, x1: float, y1: float, h: float,
     return laje
 
 
-def blocos_pela_carga(e: Edificio, fund: Pavimento, areas: dict[str, float]) -> None:
+def blocos_pela_carga(e: Edificio, fund: Pavimento, areas: dict[str, float], minimo: dict[str, int] | None = None) -> None:
     """Um bloco de estacas ø40 (100 tf de serviço, 15 m) sob cada pilar que nasce na fundação, com o menor arranjo em
-    malha retangular do catálogo que leva a carga do 1º lance."""
+    malha retangular do catálogo que leva a carga do 1º lance; `minimo`: número mínimo de estacas por pilar."""
     from estructo.fundacoes.blocos import arranjos as ar
     from estructo.modelo.blocos import bloco_sob_pilares
     # só malhas retangulares (filas iguais): o bloco do TQS não tem as defasadas (D-1117)
@@ -84,7 +84,7 @@ def blocos_pela_carga(e: Edificio, fund: Pavimento, areas: dict[str, float]) -> 
         if p.nasce_pavimento_id != fund.id or p.nome not in areas:
             continue
         nk = carga_lance(e, p, p.lances[0].pavimento_id, areas[p.nome])
-        n = next((m for m in disponiveis if m * ESTACA_CARGA >= nk), disponiveis[-1])
+        n = next((m for m in disponiveis if m >= (minimo or {}).get(p.nome, 0) and m * ESTACA_CARGA >= nk), disponiveis[-1])
         k += 1
         bloco = bloco_sob_pilares(e, fund.id, [p.id], ar.CATALOGO[n][0], ESTACA_D, nome=f"B{k}")
         bloco.estacas = [dataclasses.replace(est, comprimento=ESTACA_L) for est in bloco.estacas]

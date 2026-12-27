@@ -143,6 +143,24 @@ class SerieVao:
     v_max_est: tuple[float, ...] = ()
 
 
+def _espelhada_de_um_apoio(vaos_tqs, reacoes, apoios, comprimento: float) -> bool:
+    """D-3916 (VGESFS do TQS V25 e V26, 56 vigas de 11 obras): a viga com um apoio só sai SEMPRE com ele à direita, seguido de um
+    vão curto até a ponta (0,06 a 0,23 m) com o cortante zero e o apoio repetido com reação zero. Quando ela foi lançada com o apoio
+    no começo (o do Estructo na primeira metade), a lista de apoios, que é um nome só, não mostra a troca de sentido."""
+    if len({normalizar_nome(r.nome) for r in reacoes}) != 1 or len(reacoes) != 2 or len(vaos_tqs) != 2 or not apoios:
+        return False
+    ultimo, zerada = vaos_tqs[-1], reacoes[-1]
+    if any((*ultimo.q_min, *ultimo.q_max, zerada.maxima, zerada.minima)) or len(
+            {normalizar_nome(a.nome) for a in apoios} | {normalizar_nome(reacoes[0].nome)}) != 1:
+        return False
+    return sum(a.s0 + a.s1 for a in apoios) / (2 * len(apoios)) < comprimento / 2
+
+
+def _espelhar_vao(v: VaoEsforcosTQS) -> VaoEsforcosTQS:
+    """D-3916: na viga de um apoio só o TQS troca a ordem dos pontos e deixa o cortante com o sinal do lançamento."""
+    return VaoEsforcosTQS(v.numero, v.comprimento, v.b, v.h, *(tuple(reversed(q)) for q in (v.q_min, v.q_max, v.m_min, v.m_max)))
+
+
 @dataclass
 class ComparacaoViga:
     nome: str
@@ -188,15 +206,37 @@ def _interp(xs, ys, x: float) -> float:
     return ys[i] + (ys[i + 1] - ys[i]) * (x - x0) / (x1 - x0)
 
 
-def _no_ponto(esforco, x: float, nome: str, maior: bool, lado: str = "dir") -> float | None:
+JUNTO_DO_NO = 0.010     # m (D-3515): até aí depois do nó da malha, o TQS no Modelo VI ainda lê a barra anterior
+
+
+def _na_barra_anterior(d, x: float, nome: str) -> float | None:
+    """D-3515 (Modelo VI): o esforço em x lido da barra que termina no nó logo antes, prolongada até x; None sem nó
+    com salto a até `JUNTO_DO_NO` antes de x (ou no próprio x)."""
+    xs = d.x
+    k = bisect.bisect_right(xs, x + 1e-6) - 1
+    while k > 0 and x - xs[k] <= JUNTO_DO_NO:
+        if xs[k] - xs[k - 1] <= 1e-6:                      # estação repetida: o salto do nó
+            no = xs[k]
+            v = d.valor("v", no, "esq")
+            return v if nome == "v" else d.valor("m", no, "esq") + v * max(0.0, x - no)
+        k -= 1
+    return None
+
+
+def _no_ponto(esforco, x: float, nome: str, maior: bool, lado: str = "dir", barra_anterior: bool = False) -> float | None:
     """VI.11z18: o máximo (ou o mínimo) de «m» ou «v» entre as combinações ELU no ponto x, cada uma interpolada no
     próprio diagrama (o momento pela parábola entre as estações, D-2356); None sem diagramas. `lado`: o lado do salto
-    quando há carga concentrada no próprio ponto (`_lado_do_salto`)."""
+    quando há carga concentrada no próprio ponto (`_lado_do_salto`). `barra_anterior`: a leitura do Modelo VI (D-3515)."""
     from estructo.vigas.esforcos import ELU
+
+    def ler(d):
+        if barra_anterior and (v := _na_barra_anterior(d, x, nome)) is not None:
+            return v
+        return d.momento(x, lado) if nome == "m" else d.valor(nome, x, lado)
     diags = esforco.do_tipo(ELU) if esforco is not None else []
     if not diags:
         return None
-    vals = [d.momento(x, lado) if nome == "m" else d.valor(nome, x, lado) for d in diags]
+    vals = [ler(d) for d in diags]
     return max(vals) if maior else min(vals)
 
 
@@ -348,9 +388,25 @@ def _sem_apoio_repetido(reacoes) -> list:
     return [r for r in reacoes if r.maxima or r.minima or normalizar_nome(r.nome) not in com_reacao]
 
 
-def _reacoes_estructo(vp, gama_f: float) -> dict[str, tuple[float, float]]:
-    """`reacoes_por_apoio` pelo nome normalizado do apoio, para casar com a listagem do TQS."""
-    return {normalizar_nome(a.nome): r for a, r in zip(vp.entrada.apoios, reacoes_por_apoio(vp, gama_f)) if r}
+def _reacoes_estructo(vp, gama_f: float) -> dict[str, list[tuple[float, float]]]:
+    """`reacoes_por_apoio` pelo nome normalizado do apoio, na ordem ao longo da viga, para casar com a listagem do TQS."""
+    saida: dict[str, list[tuple[float, float]]] = {}
+    for a, r in sorted(zip(vp.entrada.apoios, reacoes_por_apoio(vp, gama_f)), key=lambda x: x[0].s0):
+        if r:
+            saida.setdefault(normalizar_nome(a.nome), []).append(r)
+    return saida
+
+
+def _casar_reacoes(do_tqs, do_estructo: dict, invertida: bool) -> list:
+    """(reação do TQS, (máx., mín.) do Estructo ou None). D-3377: o pilar em U apoia a viga em cada parede e sai uma vez por
+    parede na lista; com o mesmo número de vezes nos dois lados, casa pela ordem ao longo da viga; senão, pela última."""
+    nomes = [normalizar_nome(r.nome) for r in do_tqs]
+    pares = []
+    for i, (n, r) in enumerate(zip(nomes, do_tqs)):
+        es = do_estructo.get(n) or [None]
+        k = nomes[:i].count(n) if nomes.count(n) == len(es) else len(es) - 1
+        pares.append((r, es[::-1][k] if invertida and nomes.count(n) == len(es) else es[k]))
+    return pares
 
 
 def reacoes_por_apoio(vp, gama_f: float) -> list[tuple[float, float] | None]:
@@ -406,10 +462,11 @@ def _texto_estribo(est) -> str:
 
 def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_tf_kn: float = KN_POR_TF,
                   gama_f: float = GAMA_F, maximos: dict[str, float] | None = None,
-                  versao_estructo: str = "", tev: Tev | None = None) -> ComparacaoViga:
+                  versao_estructo: str = "", tev: Tev | None = None, modelo_vi: bool = False) -> ComparacaoViga:
     """A viga do TQS (VGESFS e, se houver, RELGER) ao lado da viga processada do Estructo (`VigaProcessada`).
     `maximos`: max_grupo por grandeza («M», «V», «R», «As») no pavimento, para o piso das tolerâncias; sem ele, o da
-    própria viga. `tev`: o PRJ-nnnn.TEV da planta, se houver (origem e combinações da envoltória do TQS, Nk)."""
+    própria viga. `tev`: o PRJ-nnnn.TEV da planta, se houver (origem e combinações da envoltória do TQS, Nk).
+    `modelo_vi`: o edifício no Modelo VI, com a leitura dos 13 pontos junto dos nós da malha da laje (D-3515)."""
     c = ComparacaoViga(tqs.nome)
     tv = (tev.vigas.get(tqs.nome) or tev.vigas.get(f"V{tqs.numero}")) if tev is not None else None
     rg = relger.vigas.get(tqs.nome) if relger is not None else None
@@ -429,6 +486,9 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
         c.invertida = True
         n = len(vaos_tqs)
         vaos_tqs = [_inverter_vao(v, n - k) for k, v in enumerate(reversed(vaos_tqs))]
+    elif _espelhada_de_um_apoio(vaos_tqs, tqs.reacoes, ent.apoios, max((v.s1 for v in vaos_est), default=0.0)):
+        c.invertida = True
+        vaos_tqs = [_espelhar_vao(vaos_tqs[0])]
     elif nomes_tqs and nomes_tqs != nomes_est:
         c.avisos.append(f"{tqs.nome}: apoios diferentes (TQS {', '.join(nomes_tqs)}; Estructo "
                         f"{', '.join(nomes_est) or '—'}); vãos comparados pela ordem")
@@ -520,7 +580,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 esf = vp.esforco if _envoltoria_do_esforco(vp.esforco, env) else None
 
                 def _p(ys, nome, maior):
-                    return tuple((v if (v := _no_ponto(esf, s, nome, maior, _lado_do_salto(nome, i))) is not None
+                    return tuple((v if (v := _no_ponto(esf, s, nome, maior, _lado_do_salto(nome, i),
+                                                       modelo_vi and 0 < i < PONTOS - 1)) is not None
                                   else _interp(xs, ys, s)) / gama_f for i, s in enumerate(pos))
                 serie.m_min_est, serie.m_max_est = _p(env.m_min, "m", False), _p(env.m_max, "m", True)
                 serie.v_min_est, serie.v_max_est = _p(env.v_min, "v", False), _p(env.v_max, "v", True)
@@ -562,7 +623,8 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
         # flexão e cisalhamento (RELGER)
         vr = None
         if rg is not None:
-            n_rg = (len(rg.vaos) + 1 - k) if c.invertida else k
+            n_rg = (len(vaos_tqs) + 1 - k) if c.invertida and len(vaos_tqs) < len(tqs.vaos) else \
+                (len(rg.vaos) + 1 - k) if c.invertida else k
             vr = next((x for x in rg.vaos if x.numero == n_rg), None)
         if res is not None and vr is not None:
             esq_t, dir_t = (vr.direita, vr.esquerda) if c.invertida else (vr.esquerda, vr.direita)
@@ -611,9 +673,7 @@ def comparar_viga(tqs: VigaEsforcosTQS, vp, relger: Relger | None = None, fator_
                 lin(k, "Cisalhamento", "Estribo adotado", "", None, None, txt_t=est_t,
                     txt_e=_texto_estribo(cort.estribos), crit="detalhamento: critérios de cada programa")
     # reações
-    r_est = _reacoes_estructo(vp, gama_f)
-    for r in _sem_apoio_repetido(tqs.reacoes):
-        e = r_est.get(normalizar_nome(r.nome))
+    for r, e in _casar_reacoes(_sem_apoio_repetido(tqs.reacoes), _reacoes_estructo(vp, gama_f), c.invertida):
         lin(None, "Reações", f"R máx {r.nome}", "kN", r.maxima * f, e[0] if e else None, TOL_REACAO, arred_f, "R")
         lin(None, "Reações", f"R mín {r.nome}", "kN", r.minima * f, e[1] if e else None, TOL_REACAO, arred_f, "R")
     c.hipoteses = hipoteses(tqs, rg, relger, vp, gama_f, f, versao_estructo, tev)
@@ -691,7 +751,8 @@ def hipoteses(tqs, rg, relger, vp, gama_f, fator, versao_estructo="", tev: Tev |
 
 def comparar_pavimento(vgesfs: dict[str, VigaEsforcosTQS], proc, relger: Relger | None = None,
                        fator_tf_kn: float = KN_POR_TF, gama_f: float = GAMA_F,
-                       versao_estructo: str = "", tev: Tev | None = None) -> tuple[list[ComparacaoViga], list[str]]:
+                       versao_estructo: str = "", tev: Tev | None = None,
+                       modelo_vi: bool = False) -> tuple[list[ComparacaoViga], list[str]]:
     """Todas as vigas do pavimento: as do TQS com a de mesmo nome no `ProcessamentoGrelha` do Estructo. O piso das
     tolerâncias usa o maior valor de cada grandeza no pavimento (TOLERANCIAS 1: grupo = o pavimento)."""
     f = float(fator_tf_kn)
@@ -712,7 +773,7 @@ def comparar_pavimento(vgesfs: dict[str, VigaEsforcosTQS], proc, relger: Relger 
             # o LDF dá «V10 'VE1'»: o TQS lista pelo título, a importação nomeia pelo número
             chave = f"V{v.numero}"
         usados.add(chave)
-        c = comparar_viga(v, por_nome.get(chave), relger, f, gama_f, mx, versao_estructo, tev)
+        c = comparar_viga(v, por_nome.get(chave), relger, f, gama_f, mx, versao_estructo, tev, modelo_vi)
         if chave != normalizar_nome(nome):
             c.avisos.insert(0, f"{nome}: comparada com a {chave} do Estructo (mesmo número no LDF)")
         saida.append(c)

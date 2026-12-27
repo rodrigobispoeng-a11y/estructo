@@ -317,11 +317,7 @@ class PecaArmada:
     dados_montagem: object = None
     cintamento: object = None       # `peca_ligacoes.Cintamento` (PRE.13b)
     tirantes: tuple = ()            # `peca_ligacoes.TiranteNaFace`, dos consolos dele
-
-    @property
-    def altura_util_estribo(self) -> tuple[float, float]:
-        c = self.dados.cobrimento
-        return self.dados.b - 2.0 * c, self.dados.h - 2.0 * c
+    contatos: tuple = ()            # `peca_ligacoes.ContatoNoTopo`, das vigas que assentam no topo (D-3626)
 
     @property
     def area_aco(self) -> float:

@@ -224,3 +224,27 @@ def test_equilibrio_da_bolha_no_patamar_nao_diverge(tamanho):
     escala = fy * t * np.einsum("mg,mgij->mj", casca.w, np.abs(casca.bi))
     assert (np.abs(r) <= 1e-8 * escala).all()
     assert est.alfa.max() < 10 * tamanho
+
+
+@pytest.mark.parametrize("residual", [0.0, 60e3])
+def test_atalho_do_elemento_elastico_da_o_mesmo_que_as_camadas(residual):
+    """MET.24f: quem não escoou usa a rigidez pronta. Oráculo: a integração nas camadas de todos os elementos, com metade deles escoando."""
+    n, t, fy = 40, 0.006, 300e3
+    um, a = np.ones(n), np.random.default_rng(3)
+    xy = np.tile([[0.0, 0], [0.012, 0.001], [0.011, 0.011], [-0.001, 0.009]], (n, 1, 1))
+    lote = cl.Lote(xy, 2e8 * um, 0.3 * um, t * um, 0 * um, 2e8 * um, 0.3 * um, um > 0)
+    eixos = np.linalg.qr(a.standard_normal((n, 3, 3)))[0]
+    com, sem = (pl.CascaPlastica(lote, eixos, np.arange(4 * n).reshape(n, 4), fy * um, 2e5 * um, np.arange(n)) for _ in range(2))
+    sem.atalho = False
+    for c in (com, sem):
+        c.aceito.ep[..., 0] = -residual / 2e8 * np.array([1.0, 0.5, -0.5, -1.0])[:, None]
+    u = a.uniform(-1, 1, (n, 24)) * np.where(np.arange(n) % 2, 1e-7, 3e-5)[:, None]
+    for _ in range(2):                                                                # e com o que já escoou no passo anterior
+        (f1, k1), (f2, k2) = (c._avaliar(u, True) for c in (com, sem))
+        assert np.abs(f1 - f2).max() < 1e-9 * np.abs(f2).max() and np.abs(k1 - k2).max() < 1e-9 * np.abs(k2).max()
+        assert np.abs(com.tentativa[2] - sem.tentativa[2]).max() < 1e-9 * fy
+        assert com.tentativa[0].alfa == pytest.approx(sem.tentativa[0].alfa, abs=1e-12) and 0 < (com.tentativa[0].alfa.max(axis=(1, 2)) > 0).sum() < n
+        assert com.convergiu
+        for c in (com, sem):
+            c.aceitar()
+        u = -0.7 * u

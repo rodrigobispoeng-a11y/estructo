@@ -23,7 +23,7 @@ CAMADAS = {"Pilar": ("EST-3D-PILARES", 1), "Viga": ("EST-3D-VIGAS", 3), "Laje": 
            "Capa": ("EST-3D-CAPAS", 32), "Consolo": ("EST-3D-CONSOLOS", 12), "Painel": ("EST-3D-PAINEIS", 9),
            "Sapata": ("EST-3D-FUNDACOES", 30), "Bloco": ("EST-3D-FUNDACOES", 30), "Estaca": ("EST-3D-FUNDACOES", 30),
            "Fechamento": ("EST-3D-FECHAMENTOS", 151),
-           "Tubulão": ("EST-3D-FUNDACOES", 30),
+           "Tubulão": ("EST-3D-FUNDACOES", 30), "Enchimento do cálice": ("EST-3D-CAPAS", 32),
            "VigaAlavanca": ("EST-3D-VIGAS", 3), "Escada": ("EST-3D-ESCADAS", 4), "Muro": ("EST-3D-MUROS", 5),
            "Parede": ("EST-3D-MUROS", 5)}
 OUTROS = ("EST-3D-OUTROS", 7)

@@ -25,7 +25,7 @@ def test_ids_de_comando_unicos():
     (07/12/2026): esses aparecem na aba Modelo e nas de elemento, uma vez por aba."""
     from estructo_ui.ribbon import COMANDOS_EM_VARIAS_ABAS
     ids = [item.id for aba in ABAS for grupo in aba.grupos for item in grupo.itens
-           if item.id not in COMANDOS_EM_VARIAS_ABAS]
+           if item.id not in COMANDOS_EM_VARIAS_ABAS and item.id not in aba.copias]     # copias: IU.RM1
     assert len(ids) == len(set(ids))
     for aba in ABAS:
         repetidos = [i.id for g in aba.grupos for i in g.itens if i.id in COMANDOS_EM_VARIAS_ABAS]

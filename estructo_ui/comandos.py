@@ -186,6 +186,8 @@ class RegistroComandos(QObject):
     def _registrar_aba(self, aba: AbaRibbon, **campos) -> None:
         for grupo in aba.grupos:
             for item in grupo.itens:
+                if item.id in aba.copias:            # IU.RM1: o caminho é o da aba em que o comando mora
+                    continue
                 existente = self._comandos.get(item.id)
                 if existente is not None and item.id in COMANDOS_EM_VARIAS_ABAS and not campos.get("contexto"):
                     continue                         # 07/12/2026: Mover, Copiar e Espelhar também nas abas de elemento

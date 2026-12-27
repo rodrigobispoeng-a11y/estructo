@@ -60,6 +60,7 @@ def test_desenho_junta_so_as_cargas_dos_pilares_nascendo(monkeypatch):
                                 (ct.OrigemAnalitica("h", 0, "carga", None, 1, 1, "hiperestatico"),))
     glob = SimpleNamespace(cargas_concentradas=(*base.cargas_concentradas, outra))
     monkeypatch.setattr(pn, "nascendo_na_planta", lambda *_a, **_k: ["p16"])
+    monkeypatch.setattr(pn, "tirantes_na_planta", lambda *_a, **_k: [])
     monkeypatch.setattr(dg, "replace", lambda s, **k: SimpleNamespace(**{**vars(s), **k}))
     junto = dg.com_pilares_nascendo(None, None, sem, "T", 1, glob)
     assert [c.id for c in junto.cargas_concentradas] == ["cPP", "cPERM", "cACID"]

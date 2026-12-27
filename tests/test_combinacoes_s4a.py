@@ -274,4 +274,6 @@ def test_envoltoria_com_parte_das_secundarias_favoravel():
                 esperado = max(esperado, max(1.4 * pp, pp) + 1.4 * q)
         assert max(sum(f * s[n] for n, f in c.parcelas) for c in elu) == pytest.approx(esperado, abs=1e-9)
     como_tqs = [c for c in cm.combinacoes(*argumentos, variaveis_sempre=True)[0] if c.finalidade == cb.ELU]
-    assert all({"Q1", "Q2"} <= {n for n, _f in c.parcelas} for c in como_tqs if len(c.parcelas) > 1)
+    # D-3783: a única com variável e sem a outra é a «PERMACID» do TQS, permanentes + a primeira variável
+    sem_uma = [dict(c.parcelas) for c in como_tqs if len(c.parcelas) > 1 and not {"Q1", "Q2"} <= {n for n, _f in c.parcelas}]
+    assert sem_uma and all(c == {"PP": c["PP"], "Q1": 1.4} for c in sem_uma)

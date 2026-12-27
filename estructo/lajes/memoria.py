@@ -99,11 +99,31 @@ def _memoria_alveolar(lp) -> list[ItemMemoria]:
     return saida
 
 
+def _memoria_do_pi(lp) -> list[ItemMemoria]:
+    """PRE.23: um item por peça da laje."""
+    from estructo.lajes import paineis_pi as lpi
+    v, saida = lp.pi, []
+    if not v.paineis:
+        return [ItemMemoria(lp.nome, [lp.erro or "laje sem painéis"], ok=False)]
+    for motivo in dict.fromkeys(p.motivo for p in v.paineis if p.motivo):
+        nomes = ", ".join(dict.fromkeys(p.peca.nome for p in v.paineis if p.motivo == motivo))
+        saida.append(ItemMemoria(f"{lp.nome}: {nomes}", [f"NÃO VERIFICADO: {motivo}"], ok=False))
+    for peca in v.pecas:
+        meus = [p for p in v.paineis if p.peca is peca and not p.motivo]
+        if not meus:
+            continue
+        titulo = f"{lp.nome}: {len(meus)} {'painéis' if len(meus) > 1 else 'painel'} {peca.nome}"
+        saida.append(ItemMemoria(titulo, lpi.linhas_da_memoria(peca) if peca.armado else [f"não atende: {peca.falha}"], ok=peca.ok))
+    return saida
+
+
 def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     """Os itens da memória da laje processada `lp` (`lajes.processamento.LajeProcessada`). `vizinhas`: laje_id →
     LajeProcessada, para o negativo de continuidade (o momento da outra laje)."""
     if getattr(lp, "alveolar", None) is not None:
         return _memoria_alveolar(lp)
+    if getattr(lp, "pi", None) is not None:
+        return _memoria_do_pi(lp)
     if lp.dimensionamento is None:
         return [ItemMemoria(lp.nome, [lp.erro or "laje sem dimensionamento"], ok=False)]
     if getattr(lp, "trelicada", None) is not None:
@@ -207,12 +227,15 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
             if fs:
                 it.linhas.append(f"faixas junto de {ap.viga} em {lp.nome}: " + _faixas_txt(fs, eixo))
                 it.linhas.append(_pico_txt(max(fs, key=lambda f: f.m), fmt, eixo))
-            it.linhas.append(f"{lp.nome}: {fmt.m(ma)}; {ap.vizinha}: "
-                             + (fmt.m(mb) if mb is not None else "—")
-                             + ("" if cam.lado in mom.apoios else " → Md = o maior (hipótese conservadora da D-443)"))
+            if cam.na_viga_de_desnivel:
+                it.linhas.append(f"{lp.nome}: {fmt.m(ma)} → Md da barra desta laje; a de {ap.vizinha} tem o momento e a altura dela (D-4170)")
+            else:
+                it.linhas.append(f"{lp.nome}: {fmt.m(ma)}; {ap.vizinha}: "
+                                 + (fmt.m(mb) if mb is not None else "—")
+                                 + ("" if cam.lado in mom.apoios else " → Md = o maior (hipótese conservadora da D-443)"))
             if cam.lado in mom.apoios:
                 it.linhas += _apoio_txt(mom.apoios[cam.lado], fmt, eixo)
-            if any(a.startswith(f"{cam.lado}: desnível") for a in getattr(lp, "avisos", ())):
+            if cam.na_viga_de_desnivel:
                 it.linhas.append(f"viga de desnível: o negativo são duas barras, uma em cada laje, com o maior entre a "
                                  f"regra da continuidade e ℓx/4 para dentro dela e ancoradas em {ap.viga} (reta até a "
                                  "face de fora e dobra com o resto de ℓb,nec em má aderência, 9.4.2.5 e 9.3.1); "
@@ -228,7 +251,7 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
             else:
                 it.linhas.append(f"sem momento negativo na grelha junto de {ap.viga}: só a armadura mínima")
         h = pa.h
-        if cam.papel == dm.NEGATIVA_CONTINUIDADE:
+        if cam.papel == dm.NEGATIVA_CONTINUIDADE and not cam.na_viga_de_desnivel:
             h = min(h, (vizinhas or {}).get(pa.apoios[cam.lado].vizinha_id, lp).painel.h)
         if cam.face == dm.INFERIOR:
             posicao = "camada de baixo, d = h − c − ø/2" if cam.d >= d_baixo - 1e-9 else \

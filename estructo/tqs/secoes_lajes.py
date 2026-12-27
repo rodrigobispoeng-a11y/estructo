@@ -10,8 +10,8 @@ from pathlib import Path
 
 from shapely.geometry import Polygon
 
-from estructo.modelo.alveolares import problemas_da_secao
-from estructo.modelo.elementos import SecaoPainel
+from estructo.modelo.alveolares import problemas_da_secao, tipo_da_secao
+from estructo.modelo.elementos import LAJE_PI, SecaoPainel
 from estructo.tqs import dwg_r10
 
 SUBPASTA = Path("SECOES") / "LAJES"
@@ -51,9 +51,9 @@ def secao_da_poligonal(pontos, nome: str, fabricante: str = "") -> SecaoPainel:
     return s
 
 
-def catalogo(pasta: str | Path) -> tuple[list[SecaoPainel], list[str]]:
-    """As seções alveolares da pasta das fôrmas do TQS, por fabricante e altura, e os avisos. Sem alvéolos (π, telha,
-    pré-laje) não é laje alveolar e fica fora."""
+def catalogo(pasta: str | Path, pi: bool = False) -> tuple[list[SecaoPainel], list[str]]:
+    """As seções dos painéis alveolares da pasta das fôrmas do TQS, por fabricante e altura, e os avisos. Com `pi`, as dos
+    painéis π (PRE.23). As outras sem alvéolos (telha, pré-laje) ficam fora."""
     raiz = Path(pasta) / SUBPASTA
     secoes, avisos = [], []
     try:
@@ -68,6 +68,6 @@ def catalogo(pasta: str | Path) -> tuple[list[SecaoPainel], list[str]]:
         except (OSError, ValueError) as erro:
             avisos.append(str(erro))
             continue
-        if s.alveolos:
+        if tipo_da_secao(s) == LAJE_PI if pi else s.alveolos:
             secoes.append(s)
     return sorted(secoes, key=lambda s: (s.fabricante, s.altura, s.nome)), avisos

@@ -23,7 +23,7 @@ from __future__ import annotations
 import weakref
 from collections import defaultdict
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QSplitter,
                                QStackedWidget, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
@@ -32,7 +32,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, 
 from estructo.estilo3d import EXIBICOES, OPACO
 from estructo_ui.comandos import ATALHOS_PADRAO
 from estructo_ui.tema.qt import icone
-from estructo_ui.vista3d.widget import Vista3D
+from estructo_ui.vista3d.widget import DICA_PECAS_EXATAS, Vista3D
 
 # fundo da vista quando o estilo do projeto deixa o fundo no Automático: o cinza claro padrão do Trimble Connect
 # (#EEEEEE, amostrado das capturas); o escuro do tema continua o do Estructo
@@ -50,8 +50,8 @@ VISTAS_PADRAO = (("axon", "Vista axonométrica", None),
 # nomes dos tipos no plural, na árvore de Modelos e em Camadas
 PLURAIS = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapatas", "Bloco": "Blocos",
            "Estaca": "Estacas", "Tubulão": "Tubulões", "Escada": "Escadas", "Muro": "Muros", "Cubeta": "Cubetas", "Enchimento": "Enchimentos",
-           "VigaAlavanca": "Vigas alavanca", "Parede": "Paredes", "Capa": "Capas moldadas no local", "Painel": "Painéis alveolares",
-           "Consolo": "Consolos", "Barra metálica": "Barras metálicas",
+           "VigaAlavanca": "Vigas alavanca", "Parede": "Paredes", "Capa": "Capas moldadas no local", "Painel": "Painéis de laje",
+           "Enchimento do cálice": "Enchimentos dos cálices", "Consolo": "Consolos", "Barra metálica": "Barras metálicas",
            "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos",
            "Fechamento": "Telhas e painéis"}
 
@@ -74,6 +74,15 @@ AXON_AZIMUTE = -41.0
 AXON_ELEVACAO = 18.0
 AXON_CAMPO = 35.0
 AXON_DISTANCIA = 1.601
+
+
+ESPERA_PAINEIS_MS = 800      # depois do último comando, para os painéis acompanharem o modelo
+
+
+def _nomes_rasos(edificio) -> dict[str, str]:
+    """ID → nome do que está nas listas do edifício e dos pavimentos: o bastante para quase todos, sem a busca funda de `nomes_dos_elementos`."""
+    return {x.id: getattr(x, "nome", "") for dono in (edificio, *edificio.pavimentos) for lista in vars(dono).values()
+            if isinstance(lista, list) for x in lista if hasattr(x, "id")}
 
 
 def nomes_dos_elementos(edificio) -> dict[str, str]:
@@ -236,7 +245,9 @@ class PainelModelos(_DaJanela, QFrame):
         self.arvore.clear()
         if e is None:
             return
-        nomes = nomes_dos_elementos(e)
+        nomes = _nomes_rasos(e)
+        if not nomes.keys() >= cena.por_elemento.keys():
+            nomes = nomes_dos_elementos(e)
         pavs = sorted(e.pavimentos, key=lambda p: getattr(p, "cota", 0.0), reverse=True)
         por_pav: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         for eid, prismas in cena.por_elemento.items():
@@ -266,6 +277,29 @@ class PainelModelos(_DaJanela, QFrame):
         raiz.setExpanded(True)
         self.atualizar_olhos()
         self.montar_ifc()
+
+    def remontar(self) -> None:
+        """Monta de novo com os mesmos níveis abertos e a rolagem de antes."""
+        def abertos(item, caminho=()):
+            for k in range(item.childCount()):
+                filho = item.child(k)
+                nome = (*caminho, filho.text(0).split(" (")[0])
+                if filho.isExpanded():
+                    yield nome
+                yield from abertos(filho, nome)
+
+        def abrir(item, caminho=()):
+            for k in range(item.childCount()):
+                filho = item.child(k)
+                nome = (*caminho, filho.text(0).split(" (")[0])
+                if nome in antes:
+                    filho.setExpanded(True)
+                abrir(filho, nome)
+        raiz = self.arvore.invisibleRootItem()
+        antes, rolagem = set(abertos(raiz)), self.arvore.verticalScrollBar().value()
+        self.montar()
+        abrir(raiz)
+        self.arvore.verticalScrollBar().setValue(rolagem)
 
     def atualizar_olhos(self) -> None:
         escondidos = self.janela.vista.cena.escondidos()
@@ -993,6 +1027,13 @@ class JanelaVista3D(QWidget):
         v.selecaoMudou.connect(self._selecao_mudou)
         v.visibilidadeMudou.connect(self._visibilidade_mudou)
         v.modeloRecarregado.connect(self.aplicar_grupos)
+        # os painéis acompanham o modelo pouco depois do último comando, para não pesar nele
+        self._paineis_velhos, self._assinatura_paineis = False, None
+        self._relogio_paineis = QTimer(self)
+        self._relogio_paineis.setSingleShot(True)
+        self._relogio_paineis.setInterval(ESPERA_PAINEIS_MS)
+        self._relogio_paineis.timeout.connect(self.paineis_em_dia)
+        v.modeloRecarregado.connect(self._modelo_mudou)
         if selecao_propria:
             v.elementoClicado.connect(self._clique_proprio)
             v.areaEscolhida.connect(self._area_propria)
@@ -1002,6 +1043,7 @@ class JanelaVista3D(QWidget):
             v.carregar(edificio, pavimento_id, modo="edificio")
             self.modelos.montar()
             self.camadas.montar()
+            self._assinatura_paineis = self._conteudo_dos_paineis()
         else:                                     # sem edifício: os painéis e botões dele saem
             for chave in self.SO_COM_EDIFICIO:
                 self.acoes_trilho[chave].setVisible(False)
@@ -1198,7 +1240,7 @@ class JanelaVista3D(QWidget):
         # render na folha de perspectivas (01/12/2026): `enviar_render(jpeg, largura, altura)` é posto por quem abriu a
         # janela (grava no projeto com desfazer e devolve o aviso, ou levanta ValueError)
         # com a caixa (ou o plano) de corte ligado, o render recorta as peças como a vista (01/12/2026)
-        d = DialogoRenderizar(self, self.vista.cena.mostrados(), self.vista.renderer.camera(),
+        d = DialogoRenderizar(self, self.vista.cena.desenhados(), self.vista.renderer.camera(),
                               enviar=getattr(self, "enviar_render", None),
                               corte=getattr(self.vista.renderer, "corte", None),
                               nervuras=getattr(self.vista.renderer, "nervuras", None))
@@ -1299,6 +1341,10 @@ class JanelaVista3D(QWidget):
         v.botao_mapa = add(_botao(barra, "mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou "
                                   "pela situação do último processamento", marcavel=True))       # R.12
         self.acoes_barra["mapa"].setVisible(False)
+        v.botao_exatas = add(_botao(barra, "pecas_exatas", "parafusos", DICA_PECAS_EXATAS, v.menu_pecas_exatas()))
+        v.botao_exatas.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.acoes_barra["pecas_exatas"].setVisible(False)
+        v.mostrar_botao_das_exatas = lambda mostrar: self.acoes_barra["pecas_exatas"].setVisible(mostrar)
         v.mostrar_botao_do_mapa = lambda: self.acoes_barra["mapa"].setVisible(True)
         proj = add(_botao(barra, "projecao", "ortogonal", "Projeção ortogonal (desmarcado: perspectiva)",
                           marcavel=True))
@@ -2131,6 +2177,37 @@ class JanelaVista3D(QWidget):
         self.paineis.setVisible(marcado)
         if marcado:
             self.paineis.setCurrentIndex(indice)
+            if self._paineis_velhos:
+                self.paineis_em_dia()
+
+    # --- os painéis acompanham o modelo (26/12/2026) -------------------------------------------------------------
+    def _modelo_mudou(self) -> None:
+        if self.vista.cena.edificio is not None:
+            self._paineis_velhos = True
+            self._relogio_paineis.start()
+
+    def _conteudo_dos_paineis(self) -> tuple:
+        """O que as árvores Modelos e Camadas mostram: elementos, tipos, pavimentos e nomes."""
+        cena = self.vista.cena
+        e = cena.edificio
+        return (id(e), e.nome, tuple((p.id, p.nome, p.cota) for p in e.pavimentos), _nomes_rasos(e),
+                {i: frozenset((p.pavimento_id, p.tipo) for p in ps) for i, ps in cena.por_elemento.items()})
+
+    def paineis_em_dia(self) -> None:
+        """O volume e as cotas de Propriedades e as árvores Modelos e Camadas como o modelo está agora: eram os da abertura da
+        janela ou os de quando o elemento foi escolhido."""
+        if self.vista.fechada or self.vista.cena.edificio is None:
+            return
+        if self.propriedades.isVisible() and self.selecao_ifc is None:
+            self.propriedades.mostrar(self.vista.cena.selecao)
+        if not self.paineis.isVisible():
+            return                                    # refeitas quando o painel abrir
+        self._paineis_velhos = False
+        conteudo = self._conteudo_dos_paineis()
+        if conteudo != self._assinatura_paineis:
+            self._assinatura_paineis = conteudo
+            self.modelos.remontar()
+            self.camadas.montar()
 
     def mostrar_propriedades(self, mostrar: bool) -> None:
         self.propriedades.setVisible(mostrar)

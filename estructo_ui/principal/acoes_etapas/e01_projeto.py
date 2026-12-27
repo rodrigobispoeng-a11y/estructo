@@ -5,12 +5,15 @@ I1 da revisão do código (10/12/2026): cada etapa registra os seus comandos num
 (id do comando, nome do método da janela) ou (id, função que recebe a janela)."""
 from __future__ import annotations
 
+from estructo_ui.principal import perfis_e_materiais
+
 ACOES = (
     ("projeto.edificio", "editar_edificio"),
     ("projeto.pavimentos", "editar_edificio"),
     ("projeto.novo_edificio", "novo_edificio"),
     ("projeto.unidades", "editar_unidades"),
     ("projeto.materiais", "editar_materiais"),
+    ("projeto.perfis_e_materiais", perfis_e_materiais.abrir_central),          # BP.1
     # projeto.secoes saiu (22/11/2026): a seção é do elemento; `editar_secoes` fica para o catálogo antigo
     ("projeto.criterios", "editar_criterios"),
     ("projeto.criterios_alterados", lambda j: j.editar_criterios(so_alterados=True)),

@@ -737,14 +737,9 @@ def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:
     lado do pilar, o nó único da ligação deixava esse trecho com as duas pontas no mesmo nó (sem rigidez) e o pórtico em
     mecanismo (OBRA-7, 10/12/2026); cada lado ganha o seu nó, como as duas ligações do TQS (D-1421)."""
     lados: dict = {}
-    for b in barras:
-        if b.mola_i is None or b.mola_j is None or not b.mola_i.comprimento or not b.mola_j.comprimento:
-            continue
-        if b.no_i != b.no_j:
-            continue
-        org = b.origem[0] if b.origem else None
-        chave = (b.no_i, org.elemento_id if org else b.id, org.ocorrencia if org else 0)
-        for no, off in ((b.no_i, b.offset_i), (b.no_j, b.offset_j)):
+    for chave, pontas in _voltas_ao_pilar(barras):
+        for b, em_i in pontas:
+            no, off = (b.no_i, b.offset_i) if em_i else (b.no_j, b.offset_j)
             o = offsets[off] if off else (0.0, 0.0, 0.0)
             p = pontos[indice[no]]
             fisico = tuple(p[k] + o[k] for k in range(3))
@@ -752,6 +747,51 @@ def _lados_das_ligacoes(barras, pontos, indice, offsets) -> dict:
             if all(math.dist(fisico, q) > 1e-6 for q in pts):
                 pts.append(fisico)
     return lados
+
+
+def _voltas_ao_pilar(barras) -> list:
+    """[((nó do pilar, viga, ocorrência), ((barra, a ponta no pilar é a i?), idem))]: os trechos da viga que saem de um pilar e voltam
+    a ele. D-3377 (EST-OP-NUCLEO, V5 na porta do núcleo em U): o trecho pode ter nós no meio, os das linhas da laje no Modelo VI ou os de
+    uma viga que se apoia nele; antes só a barra única contava, e as duas paredes dividiam uma ligação no centro do pilar."""
+    da_viga: dict = {}
+    no_pilar: dict = {}
+    for b in barras:
+        if b.tipo != "portico":
+            continue
+        org = b.origem[0] if b.origem else None
+        viga = (org.elemento_id if org else b.id, org.ocorrencia if org else 0)
+        molas = tuple(m is not None and bool(m.comprimento) for m in (b.mola_i, b.mola_j))
+        da_viga.setdefault(viga, []).append((b, molas))
+        for no, tem, em_i in ((b.no_i, molas[0], True), (b.no_j, molas[1], False)):
+            if tem:
+                no_pilar.setdefault((no, *viga), []).append((b, em_i))
+    voltas = []
+    for chave, pontas in no_pilar.items():
+        if len(pontas) < 2:
+            continue
+        vizinhas: dict = {}
+        for b, molas in da_viga[chave[1:]]:
+            for no, tem, em_i in ((b.no_i, molas[0], True), (b.no_j, molas[1], False)):
+                if not tem:
+                    vizinhas.setdefault(no, []).append((b, em_i))
+        vistas: set = set()
+        for b, em_i in pontas:
+            if (b.id, em_i) in vistas:
+                continue
+            atual, sai_por_i = b, not em_i               # anda pela viga até uma ponta com ligação ou o fim dela
+            while True:
+                mola = atual.mola_i if sai_por_i else atual.mola_j
+                no = atual.no_i if sai_por_i else atual.no_j
+                if mola is not None and mola.comprimento:
+                    if no == chave[0]:
+                        voltas.append((chave, ((b, em_i), (atual, sai_por_i))))
+                        vistas.add((atual.id, sai_por_i))
+                    break
+                seguintes = [x for x in vizinhas.get(no, ()) if x[0].id != atual.id]
+                if len(seguintes) != 1:
+                    break
+                atual, sai_por_i = seguintes[0][0], not seguintes[0][1]
+    return voltas
 
 
 def _chave_p1(b, no: str, sentido: float, a: tuple, c: tuple, lados_p1: dict) -> tuple:
@@ -794,6 +834,8 @@ def _ligacoes_de_viga_continua(barras, pontos, indice, offsets, lados_p1, excent
                 chave = _chave_p1(b, no, sentido, a, c, lados_p1)
                 t = tuple(sentido * x for x in tx)
                 sentidos.setdefault(chave, []).append(t)
+                if len(chave) > 3:           # D-3377: viga que cruza duas paredes do pilar: cada nó fica no eixo da parede dele
+                    fora.add(chave)
                 # D-2045: braço ao longo da viga para TRÁS da barra (o ponto da ligação deslocado ao longo do eixo, D-2042,
                 # e não o trecho rígido até a face): a ligação fica com o braço do lado do pilar
                 if sum(o[k] * t[k] for k in range(3)) < -1e-6 and excentrica_fica:

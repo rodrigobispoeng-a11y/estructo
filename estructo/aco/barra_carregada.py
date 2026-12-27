@@ -33,9 +33,9 @@ CONTINUA = "Contínua com transpasse"        # terça de vários vãos: `aco.ter
 ESQUEMAS = (BIAPOIADA, ENGASTE_APOIO, BIENGASTADA, BALANCO, CONTINUA)
 K_FLAMBAGEM = {BIAPOIADA: 1.0, ENGASTE_APOIO: 0.80, BIENGASTADA: 0.65, BALANCO: 2.10}       # valores de projeto (NBR 8800:2008, E.1)
 DUPLA_CANTONEIRA = "Dupla cantoneira em T"
-CAIXAO_U, CAIXAO_UE = "Caixão de dois U dobrados", "Caixão de dois Ue dobrados"
+CAIXAO_U, CAIXAO_UE = pf.CAIXAO_U, pf.CAIXAO_UE
 FAMILIAS = (pf.W_HP, *pf.SOLDADO.values(), pf.U_LAMINADO, DUPLA_CANTONEIRA, pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR, pf.U_DOBRADO,
-            pf.UE_DOBRADO, CAIXAO_U, CAIXAO_UE)
+            pf.UE_DOBRADO, CAIXAO_U, CAIXAO_UE, *pf.SO_PROPRIAS)
 SOB_MEDIDA = "Dobrado sob medida"           # qualquer U, Ue, Z, Ze, cartola, cantoneira ou caixão, pela designação
 ACO_DA_CORRENTE = "ASTM A36"
 ACO_DO_TUBO = "NBR 8261 C circular"
@@ -48,8 +48,7 @@ PSI = (("Cobertura, depósito, garagem", (0.8, 0.7, 0.6)), ("Comercial, escritó
        ("Residencial", (0.5, 0.4, 0.3)))                                          # Tabela 2
 PSI_VENTO = (0.6, 0.3, 0.0)
 ESBELTEZ_COMPRESSAO, ESBELTEZ_TRACAO = 200.0, 300.0                               # 5.3.7 e 5.2.8
-ESBELTEZ_COMPONENTE = 300.0                 # 5.2.8.2: um dos perfis entre duas ligações, na tração
-LIGACOES_MAXIMAS = 60
+ESBELTEZ_COMPONENTE, LIGACOES_MAXIMAS = mono.ESBELTEZ_COMPONENTE, mono.LIGACOES_MAXIMAS
 DIVISOES = 48
 TOL = 1e-9
 
@@ -373,12 +372,10 @@ def massa(s: SecaoAco) -> float:
 # --- catálogo da calculadora ----------------------------------------------------------------------------------------
 @lru_cache(maxsize=1)
 def catalogo() -> dict[str, pf.Perfil]:
-    """O catálogo mais as duplas cantoneiras e os caixões, com as medidas e a massa do conjunto (sem o afastamento)."""
+    """O catálogo mais as duplas cantoneiras, com as medidas e a massa do conjunto (sem o afastamento, que aqui é um dado da barra)."""
     duplas = [replace(p, nome=f"2{p.nome}", familia=DUPLA_CANTONEIRA, forma="2L", b=2 * p.b, massa=2 * p.massa, area=2 * p.area)
               for p in pf.catalogo().values() if p.familia == pf.CANTONEIRA]
-    caixoes = [replace(p, nome=f"2{p.nome}", familia=familia, forma=f"2{p.forma}", b=2 * p.b, massa=2 * p.massa, area=0.0)
-               for p in pf.catalogo().values() for familia in [{pf.U_DOBRADO: CAIXAO_U, pf.UE_DOBRADO: CAIXAO_UE}.get(p.familia)] if familia]
-    return pf.catalogo() | {p.nome: p for p in (*duplas, *caixoes)}
+    return pf.catalogo() | {p.nome: p for p in duplas}
 
 
 def perfil(nome: str) -> pf.Perfil:
@@ -397,26 +394,18 @@ def secao_da_barra(nome: str, afastamento: float = 0.0, solda_continua: bool = F
     return replace(secao_2l(p.h / 1000, p.b / 2000, p.tf / 1000, afastamento, p.area / 2e4), nome=nome)
 
 
+pf.ao_mudar(catalogo.cache_clear)
+pf.ao_mudar(secao_da_barra.cache_clear)
+
+
 def espacamento_da_solda(d: DadosBarra, s: SecaoAco, comprimida: bool, tracionada: bool) -> float:
-    """Maior distância (m) entre os cordões do caixão: um sexto do vão (9.8.6); na compressão, cada perfil com até metade da esbeltez do
-    conjunto (9.7.5); na tração, até 300 (9.6.3)."""
-    klx, kly = d.comprimentos_de_flambagem
-    limites = [d.vao / 6]
-    if comprimida:
-        limites.append(0.5 * max(klx / s.rx, kly / s.ry) * s.rmin_componente)
-    if tracionada:
-        limites.append(ESBELTEZ_COMPONENTE * s.rmin_componente)
-    return min(limites)
+    """Maior distância (m) entre os cordões do caixão."""
+    return do.espacamento_da_solda(s, d.vao, *d.comprimentos_de_flambagem, comprimida, tracionada)
 
 
 def ligacoes_intermediarias(d: DadosBarra, s: SecaoAco, comprimida: bool) -> int:
-    """O número pedido ou o menor que atende: na compressão, duas e ℓ/rmín até 3/4 da esbeltez da barra (5.3.6.1); na
-    tração, ℓ/rmín até 300 (5.2.8.2)."""
-    if d.ligacoes is not None:
-        return d.ligacoes
-    klx, kly = d.comprimentos_de_flambagem
-    limite = min(0.75 * max(klx / s.rx, kly / s.ry), ESBELTEZ_COMPONENTE) if comprimida else ESBELTEZ_COMPONENTE
-    return min(max(math.ceil(d.vao / (limite * s.rmin_componente) - 1 - 1e-9), 2 if comprimida else 0), LIGACOES_MAXIMAS)
+    """O número pedido ou o menor que atende."""
+    return d.ligacoes if d.ligacoes is not None else mono.ligacoes_minimas(s, d.vao, *d.comprimentos_de_flambagem, comprimida)
 
 
 GRAVIDADE = 9.80665e-3                      # kN/kg
@@ -457,13 +446,13 @@ def _no_trecho(e: Esforcos, a: float, b: float) -> np.ndarray:
     return np.repeat((meio > a) & (meio < b), 2)
 
 
-def _cb(d: DadosBarra, e: Esforcos, a: float, b: float) -> float:
+def _cb(d: DadosBarra, s: SecaoAco, e: Esforcos, a: float, b: float) -> float:
     if d.esquema == BALANCO:                                                      # 5.4.2.3-b
         return 1.0
     dentro = _no_trecho(e, a, b)
     x, m = e.x[dentro], e.mx[dentro]
     ma, mb, mc = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3))
-    return ba.fator_cb(float(np.abs(m).max()), ma, mb, mc)
+    return ba.fator_cb(float(np.abs(m).max()), ma, mb, mc, ba.parametro_rm(s, ba.troca_de_lado(m)))
 
 
 class _Pior:
@@ -670,7 +659,7 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem, axiais: dict[
         return do.flexao_x(s, aco, lb, cb, sinal) if dobrada else ba.flexao_x(s, aco, lb, cb, comprime_em_cima=sinal > 0)
     sob_telha, sem_anexo_f = _sob_telha(d, s, aco) if dobrada else (None, "")
     contida = flexao(0.0) if d.mesa_contida else None
-    um_eixo = s.forma == "2L"                                                     # a resistência muda com o sinal do momento
+    um_eixo = s.forma in ("2L", "T") or bool(s.mesas)                       # a resistência muda com o sinal do momento
     for (combo, e), coeficientes in zip(ultimas, m.ultimas, strict=True):
         py, px = _concentrada(d, coeficientes)
         n = e.n
@@ -699,7 +688,7 @@ def _verificar(d: DadosBarra, s: SecaoAco, aco: Aco, m: _Montagem, axiais: dict[
             mx = np.where(dentro, b1x * e.mx, 0.0)
             if np.abs(mx).max() <= 1e-6 and not tem_my:
                 continue
-            cb = _cb(d, e, a, b)
+            cb = _cb(d, s, e, a, b)
             if contida is None and not um_eixo and not dobrada:
                 lados = ((mx, flexao(b - a, cb)),)
             else:                                                                 # o lado comprimido muda a resistência
@@ -852,7 +841,7 @@ def _avisos(d: DadosBarra, s: SecaoAco, tem_my: bool, ligacoes: int | None = Non
                  "foi considerada no centroide do conjunto.")
     if s.forma in ("U", "Ue"):
         a.append(f"Perfil {s.forma}: a carga foi considerada no centro de cisalhamento. Se ela passa pela alma ou pela mesa, a torção não está incluída.")
-    if not d.mesa_contida and s.forma in ("I", "U", "Ue", "Z", "Ze", "Cartola"):
+    if not d.mesa_contida and s.forma in ("I", "T", "U", "Ue", "Z", "Ze", "Cartola"):
         a.append("Flambagem lateral com a carga na meia altura da seção. Carga solta sobre a mesa de cima, sem travar a barra, é mais "
                  "desfavorável (5.4.2.3).")
     if d.travamentos and tem_my:
@@ -884,8 +873,15 @@ def calcular(d: DadosBarra) -> ResultadoBarra:
     return _verificador(d)(d, secao_da_barra(d.perfil, d.afastamento, d.solda_continua), buscar_aco(d.aco))
 
 
-def perfis_da_familia(familia: str) -> list[pf.Perfil]:
-    return [p for p in catalogo().values() if p.familia == familia]
+def familias() -> tuple[str, ...]:
+    """As séries que a calculadora mostra: as que só o escritório tem somem enquanto não há perfil nelas."""
+    return pf.com_perfis(FAMILIAS)
+
+
+def perfis_da_familia(familia: str, atual: str = "") -> list[pf.Perfil]:
+    """Sem os que o escritório tirou de uso, mas sempre com o `atual`; família inteira fora de uso: todos."""
+    todos = [p for p in catalogo().values() if p.familia == familia]
+    return [p for p in todos if p.nome == atual or not pf.fora_de_uso(p)] or todos
 
 
 def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | None = None, aproveitamento: float = 1.0,
@@ -895,7 +891,7 @@ def mais_leve(d: DadosBarra, familias: Iterable[str], altura_maxima: float | Non
     def passa(r: ResultadoBarra) -> bool:
         return all(v.aproveitamento <= aproveitamento + 1e-6 for v in r.verificacoes if v.nome not in FORA_DA_BUSCA)
     verificar, aco, familias = _verificador(d), buscar_aco(d.aco), set(familias)
-    for p in sorted((p for p in catalogo().values() if p.familia in familias), key=lambda p: (p.massa, p.h)):
+    for p in sorted((p for f in familias for p in perfis_da_familia(f)), key=lambda p: (p.massa, p.h)):
         if cancelar is not None and cancelar():
             return None
         if altura_maxima is not None and p.h / 1000 > altura_maxima + TOL:

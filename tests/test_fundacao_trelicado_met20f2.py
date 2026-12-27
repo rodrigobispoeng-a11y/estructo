@@ -271,8 +271,8 @@ def test_detalhe_com_a_secao_real_e_sem_arranques(trelicado, estacas):
         assert "ARRANQUE" not in _textos(doc) and not [o for o in doc.objetos if o.nivel == arranque]
         secoes = _pilar_na_planta(doc, nivel)
         assert len(secoes) == (2 if trelicado else 1)
-        for c in secoes:                                 # a área desenhada é a do perfil (sem as curvas de concordância: até 5 % menor)
-            assert 0.94 < _area(c) / secao(nome).area < 1.001
+        for c in secoes:                                 # a área desenhada é a do perfil, com as curvas de concordância
+            assert _area(c) / secao(nome).area == pytest.approx(1.0, abs=0.004)
     # o mesmo pilar sem o perfil segue o desenho do concreto: retângulo cheio e arranques
     sapata, bloco = _detalhes(copy.deepcopy(e), ids, estacas, perfil=False)
     assert _textos(sapata).count("PREVER ARRANQUES") == 2

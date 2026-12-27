@@ -18,6 +18,7 @@ Convenções (hipóteses DUVIDAS D-100, até a conferência com o EAG do TQS):
 - Varredura (extrusão ao longo de caminho, N.2c, D-106): `secao` em pares (u, v) andando pelo `caminho`, polilinha
   aberta em planta no sistema local; u fica à esquerda do sentido do caminho e v para cima a partir da base. Nas dobras
   a seção é cortada no plano da bissetriz (meia-esquadria); nas pontas, no plano perpendicular ao trecho.
+  `em_pe` (MET.33b) põe o caminho no plano vertical local x–z: o u sobe e o v vai para −y.
 - Composto (N.5, ADR-0020): `operacao` (união, diferença ou interseção) entre os `operandos`, sólidos guardados inteiros
   no sistema local do composto. A diferença é o primeiro menos os demais. Um operando pode ser outro composto. Nasce de
   `combinar_volumetria` e volta a ser os sólidos de origem com `separar_volumetria`.
@@ -85,6 +86,7 @@ class ObjetoVolumetria:
     angulo_revolucao: float = ANGULO_COMPLETO                           # Revolução
     caminho: list[tuple[float, float]] = field(default_factory=list)    # Varredura, local (polilinha aberta)
     secao: list[tuple[float, float]] = field(default_factory=list)      # Varredura, (u, v)
+    em_pe: bool = False                   # Varredura (MET.33b): o caminho fica no plano x–z local, o u para cima e o v para −y
     operacao: str = ""                    # Composto: uma de OPERACOES
     operandos: list["ObjetoVolumetria"] = field(default_factory=list)   # Composto, em coordenadas locais
     material: str = "Genérico"
@@ -271,6 +273,8 @@ def problemas_volumetria(obj: ObjetoVolumetria) -> list[tuple[str, str]]:
             p.extend(("perfil", f"perfil: {m}") for m in pg.problemas_poligono(obj.perfil))
         if not (_finito(obj.angulo_revolucao) and 0 < obj.angulo_revolucao <= ANGULO_COMPLETO + 1e-12):
             p.append(("angulo_revolucao", "o ângulo de revolução deve ficar entre 0 e 360°."))
+    if not isinstance(obj.em_pe, bool):
+        p.append(("em_pe", "em_pe deve ser verdadeiro ou falso."))
     if obj.tipo == "Varredura":
         p.extend(problemas_varredura(obj.caminho, obj.secao))
     if obj.tipo == COMPOSTO:

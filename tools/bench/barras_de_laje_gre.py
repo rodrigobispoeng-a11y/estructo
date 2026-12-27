@@ -21,7 +21,7 @@ def ler_gre(arquivo):
         return [linha.split() for linha in linhas[i + 1:i + 1 + int(linhas[i].split()[1])]]
     nos = {int(a[0]): (float(a[1]), float(a[2])) for a in bloco("NOS")}
     secoes = {int(a[0]): a for a in bloco("SECOES")}
-    return [(nos[int(a[1])], nos[int(a[2])], "{} x {}".format(*secoes[int(a[4])][5:7])) for a in bloco("BARRAS")]
+    return [(nos[int(a[1])], nos[int(a[2])], "{} x {}".format(*secoes[int(a[5])][5:3:-1])) for a in bloco("BARRAS")]
 
 
 def ler_estructo(projeto, edificio, planta):

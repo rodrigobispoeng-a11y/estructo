@@ -72,7 +72,7 @@ def test_peca_sem_verificacao_diz_o_motivo_e_nao_passa():
 
 
 def test_tabela_dos_dobrados_e_a_conta_das_faixas_finitas():
-    dobrados = [x.nome for x in pf.catalogo().values() if x.familia in (pf.U_DOBRADO, pf.UE_DOBRADO)]
+    dobrados = [x.nome for x in pf.catalogo().values() if x.familia in pf.DOBRADOS]
     secoes = [do._dobrada(secao(n)) for n in dobrados]                                       # noqa: SLF001
     assert {do._chave_do_catalogo(s) for s in secoes} == set(cc.TABELA)                      # noqa: SLF001
     for s, caso in zip(secoes[::17], (*do.CASOS, *do.CASOS, *do.CASOS)):

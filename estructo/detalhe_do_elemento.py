@@ -5,6 +5,8 @@ O desenho é achado pelos ids que o detalhamento grava nele (`viga_id`, `lajes`,
 chama «P1=P4», o do pilar longo «P1 Lances 5 - 8», o da cortina «CT1 T1 CORTE». As plantas das lajes levam o nome do pavimento."""
 from __future__ import annotations
 
+from estructo.modelo.elementos import LAJE_PI
+
 METALICAS = "metalicas"                      # MET.22: montagem e fabricação da estrutura metálica
 # tipo do elemento → tipos do «Detalhar elementos» que o desenham, na ordem de procura
 TIPOS = {"Pilar": ("pilares",), "Viga": ("vigas",), "Laje": ("lajes", "cabos_lajes"), "Sapata": ("sapatas",), "VigaAlavanca": ("sapatas",),
@@ -60,6 +62,8 @@ def tipos_de_detalhe(tipo: str, obj) -> tuple[str, ...]:
     if tipo == "Laje" and (obj.estacas or obj.base_elastica_nspt or
                            max(obj.base_elastica, obj.base_elastica_kv, obj.base_elastica_tensao_admissivel) > 0):
         return ("radier", "lajes")
+    if tipo == "Laje" and obj.tipo == LAJE_PI:
+        return ("pecas",)
     return TIPOS.get(tipo, ())
 
 

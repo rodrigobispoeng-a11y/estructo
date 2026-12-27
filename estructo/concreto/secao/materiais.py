@@ -71,6 +71,9 @@ class Concreto:
     modulo_linear: float = 0.0    # MPa: Ec do diagrama linear do estádio II (U.12f3; 17.3.3.2: Es/αe, αe = Es/Ecs pela D-291)
     # D-2021: no diagrama de 2ª ordem, pico 1,10·ηc·fcd (Figura 15.1 literal) em vez do 1,10·0,85·ηc·fcd da D-223
     pico_1_10_fcd: bool = False
+    # D-2431 (rev. 26/12/2026): a classe que dá εc2, εcu, n e ηc quando `fck` é o valor convertido de kgf/cm² do TQS (C70 =
+    # 68,65 MPa no fcd, coeficientes de 70); 0 = o próprio fck
+    fck_classe: float = 0.0
 
     def __post_init__(self) -> None:
         if not 20.0 <= self.fck <= 90.0:
@@ -85,25 +88,30 @@ class Concreto:
             raise ValueError("o diagrama alongado pela fluência só vale na análise de 2ª ordem")
 
     @property
+    def fck_dos_coeficientes(self) -> float:
+        """MPa: o fck das expressões de εc2, εcu, n e ηc (8.2.10.1, escritas para a classe)."""
+        return self.fck_classe or self.fck
+
+    @property
     def fcd(self) -> float:
         """kPa; 12.3.3: fcd = fck/γc."""
         return self.fck * 1000.0 / self.gama_c
 
     @property
     def eps_c2(self) -> float:
-        return eps_c2(self.fck) * (1.0 + self.fluencia)
+        return eps_c2(self.fck_dos_coeficientes) * (1.0 + self.fluencia)
 
     @property
     def eps_cu(self) -> float:
-        return eps_cu(self.fck) * (1.0 + self.fluencia)
+        return eps_cu(self.fck_dos_coeficientes) * (1.0 + self.fluencia)
 
     @property
     def n(self) -> float:
-        return expoente_n(self.fck)
+        return expoente_n(self.fck_dos_coeficientes)
 
     @property
     def eta_c(self) -> float:
-        return eta_c(self.fck, self.norma)
+        return eta_c(self.fck_dos_coeficientes, self.norma)
 
     @property
     def sigma_pico(self) -> float:

@@ -118,3 +118,32 @@ def test_laje_dentro_do_furo_da_outra_da_a_mesa():
     s = portico.gerar(proj, ed)
     (bv,) = s.barras_de(v1.id)
     assert dict(_secao(s, bv).dimensoes)["b_esq"] > 0.45
+
+
+# D-3371: o «INE» que o TQS grava no .LDF do trecho com furo ao lado (largura máxima, cm) e o BCs do mesmo vão no RELGER
+INE_BCS = [(1, "V2", 1, 35.0, 0.35), (1, "V2", 3, 15.0, 0.52), (1, "V5", 2, 15.0, 0.74), (2, "V3", 1, 15.0, 0.52), (2, "V3", 2, 35.0, 0.52),
+           (3, "V5", 2, 55.0, 0.74), (3, "V6", 1, 15.0, 0.89), (4, "V4", 1, 35.0, 0.35), (4, "V5", 2, 15.0, 0.15)]
+
+
+@pytest.fixture(scope="module")
+def grelhas_com_ine():
+    """A mesma obra como o TQS a devolve: os trechos de viga com o «INE a 0 0 1 2»."""
+    proj = projeto_lajes(furo_borda=True)
+    ed = proj.edificios[0]
+    for k, pav in enumerate(ed.pavimentos):
+        for v in pav.vigas:
+            maximas = {vao: a for p, nome, vao, a, _b in INE_BCS if (p, nome) == (k, v.nome)}
+            if maximas:
+                v.secoes_trecho = [
+                    {"trecho": i, "b": v.b, "h": v.h, "inercia": None if i + 1 not in maximas else {
+                        "mesa": True, "mesa_max": maximas[i + 1], "mesa_fixa": 0.0, "torcao_propria": False, "divisor_torcao": 0.0,
+                        "divisor_flexao": 0.0, "cpt": False}} for i in range(3 if v.nome in ("V1", "V2", "V5") else 2)]
+    return {k: (ed.pavimentos[k], vp.grelha_carregada(proj, ed, ed.pavimentos[k].id)) for k in (1, 2, 3, 4)}
+
+
+@pytest.mark.parametrize("piso, viga, vao, _ine, bcs", INE_BCS)
+def test_largura_maxima_do_ine_na_flexao(grelhas_com_ine, piso, viga, vao, _ine, bcs):
+    pav, s = grelhas_com_ine[piso]
+    v = next(x for x in pav.vigas if x.nome == viga)
+    mesas = [m for m in vp.mesas_da_viga(s, v.id) if 5 * vao - 4.7 < (m[0] + m[1]) / 2 < 5 * vao - 0.3] or [(0.0,) * 6]
+    assert all(0.15 + m[2] + m[4] == pytest.approx(bcs, abs=0.0051) for m in mesas)

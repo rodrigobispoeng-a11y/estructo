@@ -166,7 +166,22 @@ def test_solda_do_caixao_na_tela(qtbot):
     assert len(r.soldas) == 2 and r.ok == (r.critica.colapso.fator >= 1 and max(s.aproveitamento for s in r.soldas) <= 1)
 
 
-def _colapso_de_mentira(mod, fatores, e, modos, primeiro, avanco=None):
+def test_ligacao_da_dupla_cantoneira_na_tela(qtbot):
+    j = _abrir(qtbot, perfil='2L 3" × 1/4"', aco="ASTM A36", vao=2.0, ligacoes=2, variavel=bc.Carga(n=60.0))
+    assert j.opcoes().parafuso == 15.9 and j.opcoes().perna == 0 and not j.perna.isEnabled()
+    assert [j.classe.itemText(i) for i in range(j.classe.count())] == ["ASTM A325", "ASTM A490"]
+    r = pf.verificar(j.barra_da_tela(), pf.Opcoes(finura=4, parafuso=15.9))
+    j._mostrar(r)
+    linhas = _textos(j.soldas)
+    assert linhas[0][:2] == ["Parafuso", "Ao longo da barra, mínima"] and any(x[3] == "6.3.4.4" for x in linhas)
+    assert "parafuso" in j.ind_solda.detalhe.text()
+    j.tipo_ligacao.setCurrentIndex(1)
+    assert j.opcoes().parafuso == 0 and j.opcoes().perna == 3 and j.perna.isEnabled() and not j.classe.isEnabled()
+    k = _abrir(qtbot, perfil='2L 3" × 1/4"', aco="ASTM A36", vao=2.0, aperto_normal=True, afastamento=0.0, variavel=bc.Carga(n=60.0))
+    assert k.classe.count() > 2 and k.tipo_ligacao.count() == 1
+
+
+def _colapso_de_mentira(mod, fatores, e, modos, primeiro, avanco=None, ajudante=None):
     """Escoa no meio do primeiro vão."""
     onde = np.abs(mod.malha.nos[mod.malha.quads, 0].mean(axis=1) - 1.5) < 0.1
     return pf.Colapso(1.2, 1.1, pf.NAO_EQUILIBROU, np.zeros((len(mod.malha.nos), 6)), np.zeros(len(onde)), np.where(onde, 0.01, 0.0), ((0.0, 0.0), (1.2, 0.01)))

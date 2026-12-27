@@ -230,3 +230,118 @@ def test_editor_do_concreto_nao_muda(qtbot):
     qtbot.addWidget(w)
     assert type(w) is JanelaDocumentoProjeto
     assert not any(t.startswith(M) for t in w.ferramentas_do_ribbon.values())
+
+
+# --- vistas do modelo e refazer (MET.30b) -------------------------------------------------------------------------------------
+@pytest.fixture
+def editor_do_projeto(qtbot, pronto):
+    from estructo_ui.folha.editor_documento import janela_do_documento
+
+    def abrir(nome: str, edificio=None, **campos):
+        doc = copy.deepcopy(next(d for d in pronto.docs if d.nome == nome))
+        for c, v in campos.items():
+            setattr(doc, c, v)
+        w = janela_do_documento(doc, projeto=pronto.p, edificio=edificio or pronto.e)
+        qtbot.addWidget(w)
+        w.resize(1500, 900)
+        w.show()
+        return w
+    return abrir
+
+
+def test_criar_corte_e_vista_pelos_botoes(editor_do_projeto):
+    from estructo_ui.folha.editor_metalica import CORTE, VISTA
+    w = editor_do_projeto("VG1")
+    perguntas = []
+    w.perguntar_corte = lambda letra, antes: perguntas.append((letra, dict(antes))) or {"escala": 5, "cotas": True, "ocultas": False, "ate": "distancia", "distancia": 50.0}
+    w.perguntar_vista = lambda peca, antes: perguntas.append((peca.marca, dict(antes))) or {"olhar": "Ponta do fim", "escala": 5, "cotas": True, "ocultas": True}
+    a = next(v["caixa"] for v in w.vista.doc.aplicacao["projecoes"] if v["nome"] == "alma")
+    w.botoes[CORTE].click()
+    assert w.vista.ferramenta.profundidade == 50.0 and perguntas[0] == ("B", {"escala": 5, "cotas": True, "ocultas": True})
+    for q in ((a[0] + 0.1, a[1] - 0.02), (a[0] + 0.1, a[3] + 0.02), (a[0], a[1]), (2.0, -2.0)):
+        w.vista._mostrar_previa(q)
+        w.vista.clicar_ponto(q)
+    w.botoes[VISTA].click()
+    assert perguntas[1][0] == "VG1" and perguntas[1][1]["ocultas"] is False                       # a última escolha volta na janela seguinte
+    w.vista.clicar_ponto((3.0, -2.0))
+    assert [c["titulo"] for c in w.vista.doc.aplicacao["criadas"]] == ["CORTE B-B", "VISTA PONTA DO FIM"]
+    campos = w.campos_alterados()
+    assert len(campos["aplicacao"]["criadas"]) == 2 and campos["aplicacao"]["originais"] == []
+    w.vista.desfazer(), w.vista.desfazer()
+    assert not w.alterado()
+
+
+def test_janela_da_vista_mostra_a_previa_e_sugere_a_escala(qtbot, editor_do_projeto):
+    w = editor_do_projeto("VG1")
+    j = w.janela_da_vista(w.peca_do_modelo(), {"escala": 5})
+    qtbot.addWidget(j)
+    assert j.valores() == {"olhar": "De cima", "escala": 5, "cotas": True, "ocultas": True} and j.amostra.tracos
+    j.olhar.setCurrentIndex(j.olhar.findData("Isométrica SO"))
+    assert j.valores()["escala"] == 20 and not j.cotas.isEnabled() and j.botao_ok.isEnabled()       # 5989,5 mm em até 300 mm de papel
+    j.olhar.setCurrentIndex(0)
+    assert j.valores()["escala"] == 5
+    j.escala.setCurrentIndex(j.escala.findData(10))
+    j.escala.activated.emit(j.escala.currentIndex())
+    j.olhar.setCurrentIndex(j.olhar.findData("Isométrica SO"))
+    assert j.valores()["escala"] == 10                                                              # a escolhida não muda sozinha
+
+
+def test_janela_do_corte(qtbot):
+    from estructo_ui.janelas.desenho_metalica import JanelaCorte
+    j = JanelaCorte("C", 7)
+    qtbot.addWidget(j)
+    assert j.windowTitle() == "Corte C-C" and j.valores()["escala"] == 7 and not j.distancia.isEnabled()
+    j.ate.setCurrentIndex(j.ate.findData("distancia"))
+    j.distancia.setValue(80)
+    assert j.distancia.isEnabled() and (j.valores()["ate"], j.valores()["distancia"]) == ("distancia", 80.0)
+
+
+def test_refazer_do_modelo_na_janela(editor_do_projeto, pronto):
+    outro = copy.deepcopy(pronto.e)
+    for c in outro.chapas_metalicas[:3]:
+        c.origem = (c.origem[0], c.origem[1], c.origem[2] + 0.3)
+    for q in outro.parafusos_metalicos[:3]:
+        q.lugares = [(float(x), float(y), float(z) + 0.3) for x, y, z in q.lugares]
+    w = editor_do_projeto("PL3", outro, desatualizado=True, verificacao="Editada")
+    assert "Refazer do modelo" in w.mensagem.text()
+    assert w.peca_do_modelo() is None and "mudou no modelo" in w.mensagem.text()
+    assert w.vista.iniciar_ferramenta(M + "Texto", texto="PINTAR")
+    w.vista.clicar_ponto((0.0, -0.5))
+    w.vista.ativar_selecionar()
+
+    def textos():
+        return [o.anotacao.texto for o in w.vista.doc.objetos if o.anotacao is not None]
+    assert "1425" in textos()
+    assert w.acoes_proprias()["refazer_modelo"]() and "o que foi editado à mão" in w.mensagem.text()
+    assert {"1725", "PINTAR"} <= set(textos()) and "1425" not in textos() and not w.vista.selecionados
+    assert w.campos_alterados()["desatualizado"] is False and w.peca_do_modelo() is not None
+    w.vista.desfazer()
+    assert "1425" in textos() and "PINTAR" in textos() and "desatualizado" not in w.campos_alterados()
+
+
+def test_refazer_avisa_antes_do_que_nao_tem_lugar(editor_do_projeto, pronto):
+    sem = copy.deepcopy(pronto.e)
+    del sem.chapas_metalicas[:3], sem.parafusos_metalicos[:3]
+    w, perguntas = editor_do_projeto("PL3", sem), []
+    w.confirmar = lambda texto: bool(perguntas.append(texto))
+    assert not w.refazer_do_modelo() and "CH1" in perguntas[0] and not w.alterado()
+    w.confirmar = lambda texto: True
+    assert w.refazer_do_modelo() and w.alterado()
+
+
+def test_sem_projeto_ou_sem_mudanca_so_avisa(editor, editor_do_projeto):
+    w = editor("PL3")
+    assert not w.refazer_do_modelo() and "pelo projeto" in w.mensagem.text()
+    assert not w.usar(M + "Criar corte") and w.botao_selecionar.isChecked()
+    w = editor_do_projeto("Chapa CH1")
+    assert not w.refazer_do_modelo() and w.mensagem.text().endswith("já está como no modelo") and not w.alterado()
+
+
+def test_menu_da_direita_move_a_vista(editor):
+    w = editor("VG1")
+    pedidos = []
+    w.vista.acaoPedida.connect(lambda acao, _i: pedidos.append(acao))
+    from estructo.desenho import projecao_metalica as pj
+    ident = pj.objetos_da_vista(w.vista.doc, "alma")[0]
+    dict(w.vista.acoes_de_contexto(ident))["Mover vista"]()
+    assert pedidos == ["Mover vista"] and w.vista.ferramenta.nome == M + "Mover vista"

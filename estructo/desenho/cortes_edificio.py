@@ -182,6 +182,7 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
     from estructo.desenho.folha import da_estrutura
     from estructo.geometria.cortina_3d import TIPOS_TIRANTE
     from estructo.geometria.solidos import RampaNaVista, solidos_do_edificio
+    from estructo.geometria.solidos_calice import em_faixas
     a, b = tuple(corte.a), tuple(corte.b)
     comprimento = math.dist(a, b)
     g = GeometriaCorte(comprimento)
@@ -197,7 +198,7 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
     if solidos is None:                     # GD.31: os mesmos nos vários cortes e nos quantitativos de uma operação
         solidos = da_estrutura("solidos", edificio, lambda: solidos_do_edificio(edificio))
     for ident, prismas in solidos.items():
-        for pr in prismas:
+        for pr in em_faixas(prismas):
             if pr.tipo in TIPOS_TIRANTE:          # CA3D: os tirantes inclinados não entram no corte do edifício
                 continue
             contorno = tuple(getattr(pr, "contorno", ()) or ())

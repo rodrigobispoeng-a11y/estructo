@@ -125,3 +125,39 @@ def test_criterio_e_opcoes():
     assert o.divisoes_malha == 20 and o.aco_calculo().es == pytest.approx(205939.65)
     assert OpcoesPilar().divisoes_malha == 0 and "aco" not in OpcoesPilar().kw_arranjo()
     assert OpcoesPilar(secao_malha_tqs=True).aco_calculo() == Aco(500.0, es=2100.0 * 98.0665)
+
+
+# VI.11g7 (D-2431, revisão): C70 com fcd = 700/1,4 kgf/cm² e εc2, εcu, n e ηc da classe 70. Regressão com a obra-padrão
+# EST-OP-CAR (bx, by m; barras // x e // y; ø; φt; N tf; Mx, My tf·cm; As nec. cm² da ASFOCS)
+ASFOCS_C70 = [(0.4, 0.5, 4, 4, 16.0, 6.3, 581.6, 0.0, 2062.7, 21.6), (0.4, 0.5, 4, 4, 16.0, 6.3, 581.6, 1233.8, 1458.6, 23.81),
+              (0.4, 0.5, 3, 3, 20.0, 6.3, 581.6, 1233.8, 1458.6, 23.53), (0.4, 0.5, 2, 3, 25.0, 8.0, 581.6, 1233.8, 1458.6, 23.15)]
+
+
+@pytest.mark.parametrize("caso", ASFOCS_C70)
+def test_c70_com_os_coeficientes_da_classe(caso):
+    bx, by, nx, ny, phi, phi_t, n, mx, my, alvo = caso
+
+    def nec(classe):
+        barras = ArranjoRetangular(nx, ny, phi).barras(bx, by, cobrimento=0.04, estribo_mm=phi_t, aco=OPCOES.aco_calculo())
+        s = SecaoConcreto.retangular(Concreto(OPCOES.fck_calculo(70.0), fck_classe=classe), bx, by, barras,
+                                     divisoes_malha=OPCOES.divisoes_malha)
+        q = [SimpleNamespace(combinacao="", estacao="", n=n * TF, mx=mx * TF / 100, my=my * TF / 100)]
+        lo, hi = 0.2, 2.0
+        while hi - lo > 1e-3:
+            f = 0.5 * (lo + hi)
+            lo, hi = (lo, f) if _passa(secao_escalada(s, f), q) else (f, hi)
+        return hi * s.area_aco * 1e4
+    assert nec(70.0) == pytest.approx(alvo, rel=0.015)
+    assert nec(0.0) < 0.93 * alvo                          # os coeficientes de 68,65 MPa pediam menos aço
+
+
+def test_coeficientes_do_diagrama_saem_da_classe():
+    """À mão, C70: ηc = (40/70)^(1/3) = 0,82983; εc2 = 2 + 0,085·20^0,53 = 2,4159 ‰; εcu = 2,6 + 35·0,2⁴ = 2,656 ‰;
+    n = 1,4 + 23,4·0,2⁴ = 1,43744; σpico = 0,85·0,82983·68,64655/1,4 = 34,586 MPa."""
+    fck = OPCOES.fck_calculo(70.0)
+    c = Concreto(fck, fck_classe=OPCOES.fck_classe(fck))
+    assert (c.fck, c.fck_classe) == (pytest.approx(68.64655), 70.0)
+    assert c.eta_c == pytest.approx(0.82983, abs=1e-5) and c.n == pytest.approx(1.43744)
+    assert (c.eps_c2, c.eps_cu) == (pytest.approx(2.4159e-3, abs=1e-7), pytest.approx(2.656e-3))
+    assert c.sigma_pico == pytest.approx(34586.0, abs=2.0)
+    assert OpcoesPilar().fck_classe(70.0) == 0.0 and OPCOES.fck_classe(68.5) == 0.0

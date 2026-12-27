@@ -65,6 +65,9 @@ class _Exigido:
     rigidez: tuple | None = None             # (razão, Sbr, parte da diagonal no deslocamento por kN, o resto, combinação, linha)
 
 
+SEM_UMA_MESA = ("T", "2L")                                   # h0 = 2/3 da altura (D-3579)
+
+
 def solicitacao(n, m, h0: float, reversa, trecho: float, contencoes: int | None):
     """(Fbr, Sbr) de um ponto com a compressão `n` e o momento `m`. `contencoes`: None quando a peça continua por outras."""
     cd = np.where(reversa, CD_INFLEXAO, 1.0)
@@ -122,6 +125,8 @@ class Travamento:
         k, v = self._onde[b.id], self.v
         if k not in self._esf:
             esf, n = v._esforcos(k), len(v._nomes)  # noqa: SLF001
+            if k in v._da_escada:  # noqa: SLF001             # as combinações vêm três vezes; aqui, com a escada comprimindo a peça (D-3810)
+                esf = esf[len(esf) // 3:]
             if k in v._acrescimo:  # noqa: SLF001
                 esf = esf[:len(self._nomes)]
             else:                                            # no pilar treliçado, a metade de cima é a mais comprimida
@@ -141,8 +146,8 @@ class Travamento:
         esf = np.concatenate([self._esforcos(b) for b in perto], axis=1)
         n, m, h0, reversa = np.maximum(-esf[..., 0], 0.0).max(axis=1), zeros, 0.0, zeros > 1
         secoes = [secao(self.v.pecas[self._onde[b.id]].perfil) for b in perto]
-        if c.fletida and all(s.forma in ("I", "U", "Ue") for s in secoes):
-            h0, mx = min(s.h - s.tf for s in secoes), esf[..., 4]
+        if c.fletida and all(s.forma in ("I", "U", "Ue", *SEM_UMA_MESA) for s in secoes):
+            h0, mx = min(2 / 3 * s.h if s.forma in SEM_UMA_MESA else s.h - s.tf for s in secoes), esf[..., 4]
             m = np.abs(mx).max(axis=1)
             reversa = np.minimum(mx.max(axis=1), -mx.min(axis=1)) > 0.05 * m + TOL
         pontas = c.x[0] + 1e-6, c.x[-1] - 1e-6

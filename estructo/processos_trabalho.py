@@ -337,6 +337,23 @@ def devolver_memoria() -> None:
             pass
 
 
+def programa_morto() -> bool:
+    """O processo que abriu este já terminou (falso no próprio programa). PRE.10b3: vale também quando ele morreu antes da pergunta, e no
+    Windows, onde `os.getppid` devolve o mesmo número depois da morte dele."""
+    import multiprocessing
+    pai = multiprocessing.parent_process()
+    if pai is None:
+        return False
+    if os.name == "posix":                       # com fork, os irmãos herdam o aviso do pai e o `is_alive` não o vê morrer
+        try:
+            os.kill(pai.pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass
+    return not pai.is_alive()
+
+
 def soltando_memorias(tarefa):
     """Decorador das tarefas dos processos de trabalho: `soltar_memorias_de_conta` no fim de cada uma (PG.55)."""
     import functools
@@ -353,16 +370,20 @@ def soltando_memorias(tarefa):
 def encerrar_processos(executor) -> None:
     """Fecha o `ProcessPoolExecutor` sem esperar o trabalho em curso (ES.6, 28/11/2026: no Cancelar do processamento
     global, o `shutdown(wait=True)` esperava o pórtico ou a flecha que já rodava num processo, e a janela de andamento
-    ficava em «Cancelando…» por minutos). Cancela o que está na fila, termina os processos de trabalho e espera só a
-    linha de controle do executor, que vê os processos terminados e se encerra. O resultado do que foi interrompido é
+    ficava em «Cancelando…» por minutos). Cancela o que está na fila, termina os processos de trabalho e
+    solta a linha de controle do executor. O resultado do que foi interrompido é
     descartado (quem cancela não usa). `_processes` é interno do `concurrent.futures` (o Python 3.14 traz
     `terminate_workers`, que este usa quando existe)."""
     pendentes = dict(getattr(executor, "_pending_work_items", None) or {})
+    linha = getattr(executor, "_executor_manager_thread", None)                # o `shutdown` solta as duas referências
+    resultados = getattr(executor, "_result_queue", None)
     terminar = getattr(executor, "terminate_workers", None)
     if terminar is not None:
         terminar()
     else:
         _terminar_processos(executor)
+    if linha is not None and resultados is not None:
+        _soltar_linha_de_controle(linha, resultados)
     # No Windows a linha de controle pode sair sem marcar o futuro da tarefa interrompida (falha no Predator,
     # 28/11/2026): quem espera um futuro depois do Cancelar não pode ficar preso, então todo futuro termina aqui.
     for item in pendentes.values():
@@ -376,6 +397,29 @@ def encerrar_processos(executor) -> None:
                     pass
 
 
+def _soltar_linha_de_controle(linha, resultados, limite: float = 2.0) -> None:
+    """CN.3 (26/12/2026): com os processos já terminados, faz a linha de controle do executor parar de esperar resultado; volta
+    quando ela termina, ou em `limite` segundos. O processo terminado no meio da escrita deixa a linha lendo um resto que não
+    vem, e o Python, que a espera ao sair, não encerrava. O pipe só dá fim de arquivo quando ninguém mais pode escrever: este
+    processo também tem a ponta de escrita, que se fecha aqui. No Windows pode sobrar outra, que o `multiprocessing` guarda neste
+    processo para um filho que ainda está abrindo e fica perdida se ele é terminado antes de a buscar: lá, a leitura é cancelada
+    (repetida, porque a linha pode ainda não ter chegado a ela)."""
+    resultados._writer.close()
+    if sys.platform != "win32":
+        linha.join(limite)
+        return
+    import ctypes
+    from ctypes import wintypes
+    cancelar = ctypes.WinDLL("kernel32").CancelIoEx
+    cancelar.argtypes, cancelar.restype = [wintypes.HANDLE, ctypes.c_void_p], wintypes.BOOL
+    leitura = resultados._reader.fileno()
+    for _ in range(max(1, round(limite / 0.05))):
+        linha.join(0.05)
+        if not linha.is_alive():
+            return
+        cancelar(leitura, None)
+
+
 def _terminar_processos(executor) -> None:
     processos = list((getattr(executor, "_processes", None) or {}).values())
     executor.shutdown(wait=False, cancel_futures=True)
@@ -384,7 +428,6 @@ def _terminar_processos(executor) -> None:
             p.terminate()
     for p in processos:
         p.join(5.0)
-    executor.shutdown(wait=True)
 
 
 def maiores_primeiro(ids, grelha_de) -> list:

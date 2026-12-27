@@ -118,3 +118,15 @@ def test_comparacao_usa_o_arranjo_do_tqs():
     no_tqs = as_necessario_no_arranjo(esc, 3, 5, 16.0).as_nec * 1e4
     assert placar.estructo == pytest.approx(no_tqs) and placar.tqs == 21.46
     assert placar.estructo > proprio
+
+
+def test_recuo_com_o_estribo_do_arranjo_do_tqs():
+    # rev. 26/12/2026: o Estructo com ø5 e o TQS com ø6,3 (a linha do «L.  9»): 1,3 mm a mais no recuo das barras
+    li = rp.ler_lispil(LISPIL)["P10"][0]
+    assert li.estribo_mm == 6.3
+    est = SimpleNamespace(estribo="ø5 c/19")
+    assert cp._acrescimo_do_estribo(est, li) == pytest.approx(1.3)
+    assert cp._acrescimo_do_estribo(SimpleNamespace(estribo=""), li) == 0.0
+    # à mão: 0,03 + 0,0063 (da escolha) + 0,0013 + 0,008 = 0,0456 m
+    s = secao_no_arranjo(_escolha([(5000.0, 0.0, 0.0)]).secao, 3, 5, 16.0, 1.3)
+    assert max(abs(b.x) for b in s.barras) == pytest.approx(0.15 - 0.0456, abs=1e-9)

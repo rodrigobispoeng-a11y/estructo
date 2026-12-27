@@ -107,7 +107,12 @@ class CascaPlastica:
     def __init__(self, lote: cl.Lote, eixos: np.ndarray, quads: np.ndarray, fy: np.ndarray, h: np.ndarray, quais: np.ndarray) -> None:
         self.quais, m = quais, len(quais)
         self.gl = (6 * quads[quais][:, :, None] + np.arange(6)).reshape(m, 24)
-        t = lote.t[quais]
+        t = self.t = lote.t[quais]
+        e, nu = lote.e[quais], lote.nu[quais]
+        self.D = (e / (1 - nu ** 2))[:, None, None] * np.array([[1.0, 0, 0], [0, 1, 0], [0, 0, 0.5]])
+        self.D[:, 0, 1] = self.D[:, 1, 0] = self.D[:, 0, 0] * nu
+        self.D[:, 2, 2] *= 1 - nu
+        self.atalho = False                                                     # enquanto a rigidez elástica se monta
         self.lei = LeiPlana(*(x[quais][:, None, None] for x in (lote.e, lote.nu, fy, h)))
         self.aceito = LeiPlana.inicial((m, 4, len(_Z)))
         self.bolha, self.convergiu = np.zeros((m, 2)), True
@@ -127,6 +132,10 @@ class CascaPlastica:
         k0 = self._avaliar(np.zeros((m, 24)), True)[1]
         self.linear = T.transpose(0, 2, 1) @ lote.rigidez()[quais] @ T - k0          # giro no plano e apoio elástico
         self.linear[np.abs(self.linear) < 1e-12 * np.abs(k0).max(axis=(1, 2), keepdims=True)] = 0.0
+        self.elastica = k0 + self.linear                                        # a tangente de quem nunca escoou
+        n = self.D[:, None] * t[:, None, None, None] @ self.bi * self.w[:, :, None, None]
+        self.x_u = -np.linalg.solve((self.bi.transpose(0, 1, 3, 2) @ n).sum(axis=1), np.einsum("mgia,mgij->maj", n, self.bm))     # bolha = x_u·u
+        self.atalho, self.inicial = True, None
 
     def _integrar(self, em, eb, bolha, matriz: bool, k=slice(None)):
         """(σ, D, estado) nas camadas e a força da bolha dos elementos `k`."""
@@ -137,13 +146,13 @@ class CascaPlastica:
         n = np.einsum("ml,mgli->mgi", self.p[k], s)
         return s, D, est, n, np.einsum("mg,mgij,mgi->mj", self.w[k], self.bi[k], n)
 
-    def _equilibrar_bolha(self, em, eb) -> np.ndarray:
+    def _equilibrar_bolha(self, em, eb, quais=None) -> np.ndarray:
         """Newton em cada elemento, com busca: a energia é convexa em `x`, mas no patamar o passo inteiro pode passar muito do mínimo
-        e não voltar mais."""
+        e não voltar mais. Só os elementos `quais` andam; None: todos."""
         x = self.bolha.copy()
         escala = (self.lei.fy[:, 0, 0] * self.p.sum(axis=1) * np.abs(self.bi).max(axis=(1, 2, 3)) * self.w.sum(axis=1))
-        falta = np.arange(len(x))
-        _, D, _, _, r = self._integrar(em, eb, x, True, falta)
+        falta = np.arange(len(x)) if quais is None else quais
+        _, D, _, _, r = self._integrar(em[falta], eb[falta], x[falta], True, falta)
         self.convergiu = False
         for _ in range(60):
             sim = np.abs(r).max(axis=1) > 1e-10 * escala[falta]
@@ -172,21 +181,66 @@ class CascaPlastica:
         return x
 
     def _avaliar(self, ue: np.ndarray, matriz: bool):
-        em, eb = np.einsum("mgij,mj->mgi", self.bm, ue), np.einsum("mgij,mj->mgi", self.bb, ue)
-        x = self._equilibrar_bolha(em, eb)
-        s, D, est, n, _ = self._integrar(em, eb, x, matriz)
+        """Quem nunca escoou e continua abaixo do escoamento nas duas faces, onde a tensão é máxima, tem a rigidez pronta. Só os outros se integram nas
+        camadas."""
+        m = len(ue)
+        em, eb = ((b.reshape(m, 12, 24) @ ue[:, :, None]).reshape(m, 4, 3) for b in (self.bm, self.bb))
+        if not self.atalho:
+            return self._nas_camadas(ue, em, eb, np.arange(m), matriz)
+        x = (self.x_u @ ue[:, :, None])[..., 0]
+        if (inicial := self._inicial()) is not None:
+            x = x + inicial[0]
+        ep = self.aceito.ep[:, :, 0] if inicial is not None else 0.0
+        no_meio = (em + (self.bi @ x[:, None, :, None])[..., 0] - ep) @ self.D
+        curva = eb @ self.D
+        s = no_meio[:, :, None] + self.z[:, None, :, None] * curva[:, :, None]
+        faces = s[:, :, -2:]
+        vm2 = faces[..., 0] ** 2 - faces[..., 0] * faces[..., 1] + faces[..., 1] ** 2 + 3 * faces[..., 2] ** 2
+        escoa = np.flatnonzero((self.aceito.alfa.max(axis=(1, 2)) > 0) | (vm2.max(axis=(1, 2)) > self.lei.fy[:, 0, 0] ** 2))
+        f = (self.elastica @ ue[:, :, None])[..., 0]
+        if inicial is not None:
+            f = f + inicial[1]
+        self.convergiu, est, k = True, self.aceito, self.elastica
+        if len(escoa):
+            fe, ke = self._nas_camadas(ue, em, eb, escoa, matriz)
+            novo, xe, se = self.tentativa
+            est = Estado(est.ep.copy(), est.alfa.copy())
+            est.ep[escoa], est.alfa[escoa], x[escoa], s[escoa], f[escoa] = novo.ep, novo.alfa, xe, se, fe
+            if matriz:
+                k = k.copy()
+                k[escoa] = ke
         self.tentativa = est, x, s
-        m = np.einsum("ml,ml,mgli->mgi", self.p, self.z, s)
-        f = (np.einsum("mg,mgij,mgi->mj", self.w, self.bm, n) + np.einsum("mg,mgij,mgi->mj", self.w, self.bb, m)
-             + np.einsum("mij,mj->mi", self.linear, ue))
+        return f, k if matriz else None
+
+    def _inicial(self) -> tuple[np.ndarray, np.ndarray] | None:
+        """(bolha, forças) da deformação inicial, a da tensão residual, em quem ainda não escoou: é a mesma em toda a espessura."""
+        if self.inicial is None:
+            ep = self.aceito.ep[:, :, 0]
+            if not ep.any():
+                self.inicial = ()
+            else:
+                n = -(ep @ self.D) * (self.t[:, None] * self.w)[:, :, None]                            # × dA
+                rigida = self.D[:, None] * (self.t[:, None] * self.w)[:, :, None, None] @ self.bi
+                x = -np.linalg.solve((self.bi.transpose(0, 1, 3, 2) @ rigida).sum(axis=1), np.einsum("mgij,mgi->mj", self.bi, n)[..., None])[..., 0]
+                self.inicial = x, np.einsum("mgij,mgi->mj", self.bm, n + (rigida @ x[:, None, :, None])[..., 0])
+        return self.inicial or None
+
+    def _nas_camadas(self, ue: np.ndarray, em: np.ndarray, eb: np.ndarray, q: np.ndarray, matriz: bool):
+        """Forças e tangente dos elementos `q`, com a tensão integrada na espessura."""
+        x = self._equilibrar_bolha(em, eb, q)[q]
+        s, D, est, n, _ = self._integrar(em[q], eb[q], x, matriz, q)
+        self.tentativa = est, x, s
+        w, bm, bb, bi, p, z = self.w[q], self.bm[q], self.bb[q], self.bi[q], self.p[q], self.z[q]
+        m = np.einsum("ml,ml,mgli->mgi", p, z, s)
+        f = np.einsum("mg,mgij,mgi->mj", w, bm, n) + np.einsum("mg,mgij,mgi->mj", w, bb, m) + np.einsum("mij,mj->mi", self.linear[q], ue[q])
         if not matriz:
             return f, None
-        w = self.w[:, :, None, None]
-        A, B, C = (np.einsum("ml,mglij->mgij", self.p * self.z ** k, D) * w for k in range(3))
-        ab, bc = A @ self.bm + B @ self.bb, B @ self.bm + C @ self.bb
-        k = (self.bm.transpose(0, 1, 3, 2) @ ab + self.bb.transpose(0, 1, 3, 2) @ bc).sum(axis=1) + self.linear
-        kci = (ab.transpose(0, 1, 3, 2) @ self.bi).sum(axis=1)
-        kii = (self.bi.transpose(0, 1, 3, 2) @ A @ self.bi).sum(axis=1)
+        w = w[:, :, None, None]
+        A, B, C = (np.einsum("ml,mglij->mgij", p * z ** k, D) * w for k in range(3))
+        ab, bc = A @ bm + B @ bb, B @ bm + C @ bb
+        k = (bm.transpose(0, 1, 3, 2) @ ab + bb.transpose(0, 1, 3, 2) @ bc).sum(axis=1) + self.linear[q]
+        kci = (ab.transpose(0, 1, 3, 2) @ bi).sum(axis=1)
+        kii = (bi.transpose(0, 1, 3, 2) @ A @ bi).sum(axis=1)
         return f, k - kci @ np.linalg.solve(kii, kci.transpose(0, 2, 1))
 
     # ------------------------------------------------------------------ parcela não linear

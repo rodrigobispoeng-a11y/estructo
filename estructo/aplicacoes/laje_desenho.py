@@ -4831,7 +4831,7 @@ def _documentos_do_pavimento(edificio, pav, res, crit, docs, avisos) -> None:
     for lp in sorted(res.lajes.values(), key=lambda x: chave_natural(x.nome)):
         if lp.radier:                    # SE.4b: detalhado nas fundações (`radier_desenho`)
             continue
-        if getattr(lp, "alveolar", None) is not None and lp.erro is None:       # PRE.8b: a peça tem o desenho dela
+        if (getattr(lp, "alveolar", None) or getattr(lp, "pi", None)) is not None and lp.erro is None:       # PRE.8b, PRE.23: a peça tem o desenho dela
             continue
         if not lp.ok:
             avisos.append(f"{pav.nome} {lp.nome}: não detalhada ({lp.erro})")

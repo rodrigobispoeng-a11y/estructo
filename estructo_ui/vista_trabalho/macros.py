@@ -16,7 +16,9 @@ from estructo_ui.entrada import CampoEscolha, CampoNumerico
 DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA: "macro_contraventamento_cobertura",
             cj.VERTICAL: "macro_contraventamento", cj.PILAR: "macro_pilar_trelicado",
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
-            cj.ABERTURA: "macro_abertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area"}
+            cj.ABERTURA: "macro_abertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
+            cj.ESCADA: "macro_escada", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
+            cj.HELICOIDAL: "macro_escada_helicoidal"}
 CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
           cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
@@ -30,8 +32,14 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.COBRIR: "Clique numa terça. As outras da mesma macro entram sozinhas.",
         cj.REVESTIR: "Clique numa longarina do fechamento. A parede inteira entra, com o oitão e as aberturas.",
         cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
+        cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
+        cj.GUARDA_CORPO: "Clique nas vigas ou nas longarinas. A longarina traz as outras do mesmo lado da escada.",
+        cj.MARINHEIRO: "Numa vista de lado, marque o pé e o topo na face da parede ou do perfil. Na planta, a face e depois o lado de quem sobe.",
+        cj.HELICOIDAL: "Na planta, marque o centro do poste e depois onde ela começa. Numa vista de lado, o pé e o topo do poste.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
-ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento."}
+ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento.",
+          cj.GUARDA_CORPO: "Escolha vigas ou longarinas de escada."}
+SEM_SOLTAR = (cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL)          # os cortes, as chapas e as cargas delas vivem na macro
 
 
 class _CampoPerfil(QWidget):
@@ -42,8 +50,8 @@ class _CampoPerfil(QWidget):
         linha = QHBoxLayout(self)
         linha.setContentsMargins(0, 0, 0, 0)
         familia = ba.familia_de(valor)
-        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], familia),
-                       "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia)], valor)}
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.familias(familia, de_barra=True) if f not in ba.COM_MEDIDAS], familia),
+                       "perfil": CampoEscolha([(n, n) for n in ba.da_familia(familia, valor)], valor)}
         ligar_familia(self.campos)
         self.campos["familia"].setMinimumWidth(84)
         self.campos["familia"].setToolTip("Série")
@@ -58,7 +66,7 @@ class _CampoPerfil(QWidget):
     def definir(self, valor: str) -> None:
         familia = ba.familia_de(valor)
         self.campos["familia"].definir_valor(familia)
-        self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia)], valor)
+        self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.da_familia(familia, valor)], valor)
 
 
 class PainelMacro(QFrame):
@@ -70,7 +78,7 @@ class PainelMacro(QFrame):
     listar = Signal()
     verificar_laje = Signal()
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
-    AO_MUDAR = "Mude os valores e aplique. Barra mudada à mão volta a seguir a macro."
+    AO_MUDAR = "Mude os valores e aplique. Barra desta macro mudada à mão volta a seguir a macro."
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -129,7 +137,7 @@ class PainelMacro(QFrame):
         self.botao_lista.setVisible(chapas)
         self.botao_laje.setVisible(tipo == cj.AREA and conjunto is not None)
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
-        self.botao_soltar.setVisible(conjunto is not None and tipo != cj.ABERTURA and not chapas)        # sem a macro a parede se fecharia
+        self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, *SEM_SOLTAR) and not chapas)        # sem a macro a parede se fecharia
         self.botao_apagar.setVisible(conjunto is not None)
         self._mostrar_os_que_valem()
 

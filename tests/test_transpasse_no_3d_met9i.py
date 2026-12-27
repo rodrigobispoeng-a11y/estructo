@@ -96,3 +96,12 @@ def test_ifc_leva_um_perfil_por_vao(tmp_path):
     f = ifcopenshell.open(str(caminho))
     membros = [m for m in f.by_type("IfcMember") if m.Name.startswith(t.nome)]
     assert len(membros) == 3 and len({m.GlobalId for m in membros}) == 3
+
+
+def test_fabricacao_lista_um_perfil_por_vao():
+    """Três vãos de 6 m com 0,60 m para cada lado: 6,60 + 7,20 + 6,60 m na lista de peças, e não uma barra de 18 m."""
+    from estructo.aco import fabricacao as fb
+    p, e, t = _sobre_postes((6.0, 6.0, 6.0))
+    f = fb.fabricacao(e)
+    pecas = [x for m in f.barras for x in m.pecas if x.elemento_id == t.id]
+    assert sorted(round((x.s1 - x.s0) / 1000, 2) for x in pecas) == [6.6, 6.6, 7.2]

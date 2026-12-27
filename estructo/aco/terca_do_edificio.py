@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -55,6 +55,12 @@ class Continua:
         vaos = tuple(b - a for a, b in itertools.pairwise(cortes))
         return tc.Linha(vaos, tuple(lados), (1.0,) * len(vaos), 1.0, livres)
 
+    def por_vao(self, s: SecaoAco, extremo: SecaoAco) -> tuple[SecaoAco, ...]:
+        """A seção de cada vão da linha: o balanço tem a do vão vizinho, que é o mesmo perfil."""
+        emendas = sorted(t[0] for t in self.transpasses)
+        peca = [sum(x < (a + b) / 2 for x in emendas) for a, b in itertools.pairwise(self.cortes)]
+        return tuple(extremo if len(emendas) > 1 and k in (0, len(emendas)) else s for k in peca)
+
     def flambagem(self) -> tuple[tuple[float, float], ...]:
         """(KLx, KLy) de cada vão, rotulado nos apoios e, de lado, nos travamentos."""
         saida = []
@@ -74,11 +80,14 @@ class Parafusos:
     borda: float = 0.04
 
 
-def montar(c: Continua, s: SecaoAco, aco: Aco, parafusos: Parafusos, telha: bool = False, anexo_f: bool = False) -> tc._Terca:
-    """`telha`: segura a mesa de cima ao longo da linha; `anexo_f`: e vale o Anexo F na sucção (D-3321)."""
+def montar(c: Continua, s: SecaoAco, aco: Aco, parafusos: Parafusos, telha: bool = False, anexo_f: bool = False,
+           extremo: SecaoAco | None = None) -> tc._Terca:
+    """`telha`: segura a mesa de cima ao longo da linha; `anexo_f`: e vale o Anexo F na sucção (D-3321). `extremo`: a seção do primeiro e do último
+    perfil da linha (D-3323)."""
     if not do.e_dobrada(s) or s.forma not in ("U", "Ue"):
         raise ba.NaoPrevisto("o transpasse é para terça de perfil U ou Ue dobrado")
-    linha = c.linha()
+    linha, perfis = c.linha(), c.por_vao(s, extremo or s)
+    linha = replace(linha, inercias=tuple(p.ix / s.ix for p in perfis))
     minimo = tc.TRANSPASSE_MINIMO * s.h
     menor = min((min(t) for k, t in enumerate(linha.transpasses, 1) if linha.transpassa(k)), default=0.0)
     if menor < minimo - 1e-3:
@@ -90,7 +99,7 @@ def montar(c: Continua, s: SecaoAco, aco: Aco, parafusos: Parafusos, telha: bool
     d = bc.DadosBarra(perfil=s.nome, esquema=bc.CONTINUA, numero_vaos=len(linha.vaos), vao=max(linha.vaos), parafuso_diametro=parafusos.diametro,
                       parafuso_classe=parafusos.classe, parafusos_ponta=parafusos.na_ponta, parafusos_suporte=parafusos.no_suporte,
                       parafuso_borda=parafusos.borda, mesa_contida=telha, succao_na_telha=anexo_f)
-    return tc._Terca(d, (s,) * len(linha.vaos), aco, linha, c.travados, c.flambagem(), True)
+    return tc._Terca(d, perfis, aco, linha, c.travados, c.flambagem(), True)
 
 
 # --- esforços -------------------------------------------------------------------------------------------------------
@@ -107,12 +116,19 @@ def esforcos(x: np.ndarray, esf: np.ndarray, w: np.ndarray | None = None) -> bc.
     return bc.Esforcos(x, -esf[:, 4], -esf[:, 2], zero if w is None else w, esf[:, 5], -esf[:, 1], zero, 0.0)
 
 
-def acrescimos(c: Continua, linha: tc.Linha, x: np.ndarray) -> dict[str, bc.Esforcos]:
-    """O que muda na carga variável (característica) quando ela sai dos outros vãos, na viga contínua sobre apoios fixos. `wy`, `wx`: flecha·EI."""
+def _interno(t: tc._Terca) -> SecaoAco:
+    """A seção de inércia relativa 1."""
+    return t.perfis[t.linha.inercias.index(1.0)]
+
+
+def acrescimos(c: Continua, t: tc._Terca, x: np.ndarray, todos: bool = False) -> dict[str, bc.Esforcos]:
+    """O que muda na carga variável (característica) quando ela sai dos outros vãos, na viga contínua sobre apoios fixos. `wy`, `wx`: flecha·EI do
+    perfil interno. `todos`: também os arranjos espelhados da linha simétrica, para a conta de cada apoio."""
     if not c.variavel:
         return {}
-    vaos = linha.vaos
-    simetrica = all(abs(a - b) < 1e-6 for a, b in zip(vaos, reversed(vaos), strict=True)) and len(linha.balancos) != 1 and all(
+    linha, s = t.linha, _interno(t)
+    vaos, nas_mesas = linha.vaos, replace(linha, inercias=tuple(p.iy / s.iy for p in t.perfis))
+    simetrica = not todos and all(abs(a - b) < 1e-6 for a, b in zip((*vaos, *linha.inercias), (*reversed(vaos), *reversed(linha.inercias)), strict=True)) and len(linha.balancos) != 1 and all(
         abs(a[0] - b[1]) + abs(a[1] - b[0]) < 1e-6 for a, b in zip(linha.transpasses, reversed(linha.transpasses), strict=True))
     qy, qx = c.variavel * c.altura[2], c.variavel * c.largura[2]
     dentro = x.copy()
@@ -121,7 +137,7 @@ def acrescimos(c: Continua, linha: tc.Linha, x: np.ndarray) -> dict[str, bc.Esfo
     saida = {}
     for nome, vaos_com_q in tc.alternancias(len(vaos), simetrica).items():
         sem = tuple(i for i in range(len(vaos)) if i not in vaos_com_q)
-        base = tc._base_dos_vaos(linha, linha, c.travados, sem)
+        base = tc._base_dos_vaos(linha, nas_mesas, c.travados, sem)
         y, z = ([-q * np.interp(dentro, base.x, v) for v in (g.m, g.v, g.w)] for q, g in ((qy, base.qy), (qx, base.qx)))
         saida[nome] = bc.Esforcos(x, *y, *z, 0.0)
     return saida
@@ -136,7 +152,7 @@ def verificar(t: tc._Terca, c: Continua, nomes: list[str], x: np.ndarray, esf: n
     fixos, n = tc._iguais_nas_combinacoes(t, malha), -esf[..., 0]
     casos_n = {k: tc._casos_n(t, malha, k) for k, tem in ((True, n.max() > DESPREZIVEL), (False, n.min() < -DESPREZIVEL)) if tem}
     ne, tem_my = tc._flambagem_elastica(t), np.abs(esf[..., 5]).max() > DESPREZIVEL
-    alternados = acrescimos(c, t.linha, x)
+    alternados = acrescimos(c, t, x)
     for k, nome in enumerate(nomes):
         e = esforcos(x, esf[k])
         axiais = np.where(np.abs(n[k]) > DESPREZIVEL, n[k], 0.0)
@@ -174,6 +190,8 @@ def notas(t: tc._Terca, variavel: float) -> list[str]:
     de_quanto = f"{m(lados[0])} m" if len(lados) == 1 else f"de {m(lados[0])} a {m(lados[-1])} m"
     texto = [f"Linha contínua com vãos de {' + '.join(m(v) for v in t.linha.vaos)} m e transpasse {de_quanto if len(lados) > 1 else 'de ' + de_quanto} "
              "para cada lado do apoio. No transpasse trabalham os dois perfis."]
+    if len({p.nome for p in t.perfis}) > 1:
+        texto.append(f"Vãos extremos em {t.perfis[0].nome}, com a chapa mais grossa; os outros em {_interno(t).nome}.")
     if variavel:
         texto.append("Sobrecarga em vãos alternados: só nas combinações sem vento.")
     d = t.d
@@ -181,9 +199,7 @@ def notas(t: tc._Terca, variavel: float) -> list[str]:
         motivos = {i + 1: m for i in range(len(t.perfis)) if (m := _sem_anexo_f(t, i))}
         iguais = len(motivos) == len(t.perfis) and len(set(motivos.values())) == 1
         texto += notas_da_telha(d.succao_na_telha, next(iter(motivos.values())) if iguais else "; ".join(f"no vão {k}, {m}" for k, m in motivos.items()))
-    if d.parafuso_diametro:
-        texto.append("Parafusos na alma: a chapa do suporte e a força lateral que ela recebe da terça inclinada não estão verificadas.")
-    else:
+    if not d.parafuso_diametro:
         texto.append("Os parafusos do transpasse e do suporte não estão verificados.")
     return texto
 
@@ -194,8 +210,8 @@ def flechas(t: tc._Terca, c: Continua, nomes: list[str], x: np.ndarray, w: np.nd
     estação, para baixo (m); `fator`: inércia do perfil do pórtico sobre a do verificado."""
     i = em_pares(x)
     x, w, esf, pior = x[i], w[:, i] * fator, esf[:, i], bc._Pior()
-    s, linha = t.perfis[0], t.linha
-    alternados = acrescimos(c, linha, x)
+    s, linha = _interno(t), t.linha
+    alternados = acrescimos(c, t, x)
     for k, nome in enumerate(nomes):
         e = esforcos(x, esf[k], w[k])
         estados = [(nome, e.mx, e.wy)]
@@ -209,7 +225,7 @@ def flechas(t: tc._Terca, c: Continua, nomes: list[str], x: np.ndarray, w: np.nd
                 dentro = (x >= a - 1e-6) & (x <= b + 1e-6)
                 a1, b1 = linha.trecho_simples(v)
                 m = np.where((x >= a1) & (x <= b1), mx, 0.0)
-                razao = min(do.inercia_efetiva(s, _acima(float(np.maximum(j * m, 0.0).max())), j) for j in (1.0, -1.0)) / s.ix
+                razao = min(do.inercia_efetiva(t.perfis[v], _acima(float(np.maximum(j * m, 0.0).max())), j) for j in (1.0, -1.0)) / t.perfis[v].ix
                 pa, pb = (float(np.interp(p, x, desce)) for p in (a, b))
                 if v in linha.balancos:
                     pa = pb = pb if v == 0 else pa
@@ -224,8 +240,3 @@ def flechas(t: tc._Terca, c: Continua, nomes: list[str], x: np.ndarray, w: np.nd
 def _acima(m: float) -> float:
     """Arredonda para cima (kN·m), para reaproveitar a conta da seção efetiva."""
     return math.ceil(m * 20 - 1e-9) / 20
-
-
-def fora_do_transpasse(c: Continua, x: np.ndarray) -> np.ndarray:
-    """Estações com um perfil só."""
-    return ~np.any([(x > a - antes) & (x < a + depois) for a, antes, depois in c.transpasses], axis=0)

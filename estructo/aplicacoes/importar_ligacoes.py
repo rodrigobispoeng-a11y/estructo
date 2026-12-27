@@ -156,6 +156,8 @@ def _na_chapa_de_topo(p: lt.Parametros) -> dict:
 
 
 def _topo(p: lt.Parametros) -> dict:
+    if p.na_viga is not None:
+        raise NaoVaiAo3D("a chapa de topo do 3D ainda não tem as chapas de compensação nem a chapa frontal com nervura")
     if p.apoio != lt.VIGA:
         return {**_na_chapa_de_topo(p), **_enrijecer(p)}
     v = {**_na_chapa_de_topo(p), **_recortes(p)}

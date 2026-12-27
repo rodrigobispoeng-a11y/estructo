@@ -19,6 +19,7 @@ from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_emendas as le
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import ligacao_topo_viga as tv
 from estructo.aco import ligacoes as lig
 from estructo.aco import parede_do_tubo as pt
 from estructo.mef.nao_linear import SEM_EQUILIBRIO
@@ -33,10 +34,11 @@ GANCHO_FUNDO = 40                                           # diâmetros: mais f
 CHAVE_FINA = "Espessura mínima"                             # em mm, mas sai do esforço
 SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa resolve
 JUNTO = "acompanha o chumbador maior"
-ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "emenda.t_dentro", "mesas.tampa", "mesas.nervura", "enrijecedores", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
+ORDEM = ("solda_mesa", "na_viga.solda", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "na_viga.t", "na_viga.nervura", "assento.t_topo", "assento.t_pe", "t_tala", "emenda.t_dentro", "mesas.tampa", "mesas.nervura", "enrijecedores", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
 ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "chave_t", "reforco", "mesas.tampa", "mesas.nervura",
-              "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor", "emenda.t_dentro")          # com ponto, o campo de `mesas`, `contra` ou `assento`
-SOLDAS = ("solda_mesa", "solda_alma", "mesas.solda", "contra.solda")
+              "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor", "assento.t_topo", "assento.t_pe", "emenda.t_dentro", "na_viga.t",
+              "na_viga.nervura")                            # com ponto, o campo de `mesas`, `contra`, `assento`, `emenda` ou `na_viga`
+SOLDAS = ("solda_mesa", "solda_alma", "mesas.solda", "contra.solda", "na_viga.solda")
 COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA, lt.ASSENTO)
 
 NOMES = {"t_tala": "Talas das mesas", "emenda.t_dentro": "Talas de dentro das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
@@ -47,7 +49,8 @@ NOMES = {"t_tala": "Talas das mesas", "emenda.t_dentro": "Talas de dentro das me
          "mesas.comprimento": "Comprimento da chapa de mesa", "mesas.tampa": "Tampa do pilar", "mesas.nervura": "Nervura da tampa", "reforco": "Reforço da alma do pilar",
          "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó",
          "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava", "assento.trava_aba": "Aba da cantoneira de trava", "assento.projecao": "Projeção do assento",
-         "assento.enrijecedor": "Enrijecedores da viga"}
+         "assento.enrijecedor": "Enrijecedores da viga", "assento.t_topo": "Chapas de topo", "assento.t_pe": "Pés das vigas", "na_viga.nervura": "Nervura da chapa frontal",
+         "na_viga.recuo": "Recuo das chapas de compensação", "na_viga.fora": "Da mesa do apoio à chapa frontal", "assento.sobra_topo": "Sobra da chapa de topo"}
 CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.CRUZAMENTO: "Chapa de nó", lt.CONTORNO: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples",
          lt.CHAPAS_DE_MESA: "Chapa simples"}
 
@@ -243,6 +246,12 @@ class _Ajustador:
             self._por("folga", self.p.folga, "o cordão de cima do assento tem de caber nela")
             for c in ("projecao", "trava_aba") if ass.tem_trava(self.p.assento) else ("projecao",):
                 self.motivos.setdefault(f"assento.{c}", "acompanha a folga")
+        if campo == "solda_mesa" and ass.com_chapas(self.p) and self.p.assento.sobra_topo < RAIZ2 * valor:
+            self._por("assento.sobra_topo", 5.0 * math.ceil(RAIZ2 * valor / 5 - 1e-9), "o cordão por fora da mesa tem de caber nela")
+        if campo == "na_viga.solda":                        # o cordão de cima da chapa de compensação cabe até a borda do recorte, e o da nervura, até a mesa do apoio
+            onde = "na_viga.recuo" if self.p.na_viga.como == tv.COMPENSADA else "na_viga.fora"
+            if _ler(self.p, onde) < RAIZ2 * valor:
+                self._por(onde, 5.0 * math.ceil(RAIZ2 * valor / 5 - 1e-9), "o cordão tem de caber nele")
         if campo == "solda_mesa" and self.p.tipo == lt.CHAPAS_DE_MESA and self.p.folga < (minima := lt.ligacao_mesas().folga_minima(self.p)):
             self.p = lt.ligacao_mesas().com_folga(self.p, 5.0 * math.ceil(minima / 5 - 1e-9))
             self._por("folga", self.p.folga, "o cordão da chapa de mesa tem de caber nela")
@@ -269,6 +278,15 @@ class _Ajustador:
             maxima = min(maxima, max(x for x in PERNAS if x <= max(min(sobras, default=PERNAS[-1]), PERNAS[0]) + 0.05))
         nova = min(next((x for x in PERNAS if x >= precisa - 0.01), PERNAS[-1]), maxima)
         if nova <= atual + 0.05:
+            return campo in self.feitos
+        if campo == "na_viga.solda" or campo == "solda_mesa" and ass.com_chapas(self.p):          # a maior que ainda deixa lugar para os parafusos e as sobras
+            antes = list(self.lados), dict(self.motivos), set(self.feitos)
+            for perna in [x for x in reversed(PERNAS) if atual + 0.05 < x <= nova + 0.05]:
+                self.p = replace(self.p)
+                self._por(campo, perna / RAIZ2, motivo)
+                if self._cabe(self.p):
+                    return True
+                self.lados, self.motivos, self.feitos = list(antes[0]), dict(antes[1]), set(antes[2])
             return campo in self.feitos
         return self._por(campo, nova / RAIZ2, motivo)
 
@@ -343,6 +361,8 @@ class _Ajustador:
         q = replace(self.p, furos=replace(self.p.furos, d=d, classe=classe), furos_mesa=replace(self.p.furos_mesa, d=d, classe=classe))
         if q.mesas is not None:
             q = _com(q, "mesas.furos_tampa", replace(q.mesas.furos_tampa, d=d, classe=classe))
+        if tv.frontal(q):                                   # a porca atrás da chapa frontal
+            q = _com(q, "na_viga.fora", max(q.na_viga.fora, 5.0 * math.ceil(tv.PASSA_DA_PORCA * d / 5 - 1e-9)))
         ponta = 5.0 * math.ceil(1.75 * d / 5 - 1e-9)
         if q.tipo in (lt.EMENDA_TALAS, lt.EMENDA_L) or q.tipo == lt.EMENDA_PILAR and q.emenda.como == le.TALAS:       # a tala acaba a 1,75·d do último furo, e o primeiro fica a isso da ponta da viga
             for nome in ("furos", "furos_mesa"):
@@ -717,6 +737,11 @@ def _nome(p: lt.Parametros, campo: str) -> str:
         if p.tipo == lt.ASSENTO:
             return ass.ASSENTO if p.assento.como == ass.CANTONEIRA else ass.CHAPA_DO_ASSENTO
         return {lt.NO_TOPO: ass.TAMPA, lt.NA_MESA_DA_VIGA: ass.CALCO}.get(p.apoio) or CHAPA.get(p.tipo, "Chapa de topo")
+    if campo in ("na_viga.t", "na_viga.solda"):
+        comp = p.na_viga.como == tv.COMPENSADA
+        return ("Chapas de compensação" if comp else tv.CHAPA_FRONTAL) if campo == "na_viga.t" else f"Perna da solda d{'as chapas de compensação' if comp else 'a nervura da chapa frontal'}"
+    if ass.com_chapas(p) and campo in ("solda_mesa", "solda_alma", "assento.nervura"):
+        return {"solda_mesa": "Perna da solda das mesas e da tampa", "solda_alma": "Perna da solda das almas e das nervuras", "assento.nervura": ass.NERVURA_DO_PE}[campo]
     if p.assento is not None:                                # as mesmas soldas têm outro lugar nestas ligações
         novo = {"solda_mesa": "Perna da solda da tampa nas mesas" if p.tipo == lt.SOBRE else "Perna da solda do assento no pilar",
                 "solda_alma": "Perna da solda da alma e dos enrijecedores" if p.tipo == lt.SOBRE else "Perna da solda das nervuras, da trava e dos enrijecedores",

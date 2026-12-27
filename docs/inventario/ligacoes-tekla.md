@@ -47,9 +47,11 @@ Momento: Moment connection (130), Bolted moment connection (134), Moment connect
 
 O calço do 134 e a ligação na alma do pilar ficam de fora.
 
-## MET.14i2 Chapa de topo com chapas de mesa
+## MET.14i2 Chapa de topo com chapas de mesa (feito em 27/12/2026)
 
 Chapa de topo: Double plate (50), Partial stiff end plate (65), End plate with compensating flange plates (111), Two-sided end plate with compensating flange plates (112).
+
+Três arranjos: chapas de compensação dos dois lados da alma recortada (111, 112), chapa frontal com nervura por fora das mesas da viga de apoio (65) e duas vigas com chapas de topo parafusadas uma na outra em cima do pilar (50). Ficam de fora os enrijecedores deitados, calços, a chapa de baixo e a nervura parcial do 65; as chapas com orelhas e a folga entre elas do 50; o chanfro de fora das chapas do 111.
 
 ## MET.14j Contraventamentos (feito em 26/12/2026)
 

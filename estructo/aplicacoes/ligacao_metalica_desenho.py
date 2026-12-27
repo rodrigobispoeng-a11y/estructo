@@ -1190,7 +1190,7 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         return _cotas_da_chapa_dos_tubos(f, x, em, k)
     filas, chapa_de_no = x.filas, bool(x.filas)
     furos = [q[0] for q in filas] if filas else x.furos      # nas filas inclinadas só o primeiro; os outros, pela fila
-    niveis = []
+    niveis, do_lado_de_la = [], []
     cantos = _recortes(x.contorno, (0, 0, x.largura, x.altura)) if x.abertas else []
     redondos = _redondos(x.contorno)
     vivos, arco = _canto_em_arco(x.contorno) if chapa_de_no else (x.contorno, None)
@@ -1220,7 +1220,15 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         if chapa_de_no and i == 0:
             cadeias.append([em(q)[i] for q in vivos])
         if not chapa_de_no and not x.abertas and (Polygon(x.contorno).area < 0.99 * x.largura * x.altura or not furos and len(x.contorno) != 4):       # a que não é retangular: onde cai cada canto
-            cadeias.append([em(q)[i] for q in (*(x.cotados or x.contorno), *(x.linhas[0] if x.dobra else ()))])
+            onde = [em(q) for q in (*(x.cotados or x.contorno), *(x.linhas[0] if x.dobra else ()))]
+            vs = sorted({round(q[1], 3) for q in onde}) if i else []
+            if i and not x.linhas and any(largura(_mm((b - a) * k / 1000)) > b - a - 0.04 for a, b in pairwise(vs)):      # a borda inclinada, em que dois cantos quase se encontram: os do lado de lá são cotados lá
+                do_lado_de_la = [y0, *(q[1] for q in onde if q[0] > x0 + L - 1e-3), y0 + H]
+                de_ca = {round(v, 3) for v in (y0, *(q[1] for q in onde if q[0] < x0 + L - 1e-3), y0 + H)}
+                de_la = {round(v, 3) for v in do_lado_de_la}
+                do_lado_de_la = do_lado_de_la if len(de_la) > 2 and len(de_ca) > 2 and de_la - de_ca else []          # só quando os dois lados têm cantos a cotar, em alturas diferentes
+                onde = [q for q in onde if not do_lado_de_la or q[0] < x0 + L - 1e-3] + [(x0, v) for v in pontas if do_lado_de_la]
+            cadeias.append([q[i] for q in onde])
         if recorte:                                         # até onde ele vai e, na cadeia dos furos, a altura dele
             eixo = [em((x.eixo_da_ligacao[1],) * 2)[i]] if x.eixo_da_ligacao and x.eixo_da_ligacao[0] == i else []
             do_lado = [*(pontas or eixo or [c0]), *(q[i] for q in recorte)]
@@ -1236,6 +1244,8 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         for c, afastamento in zip(cadeias, nivel):
             f.cadeia(c, fixo, lado, afastamento, k, sai=not (chapa_de_no and i == 0))       # a ponta de lá é da cadeia dos cantos
         niveis.append(nivel[-1] if nivel else 0.0)
+    if do_lado_de_la:
+        f.cadeia(do_lado_de_la, x0 + L, (1, 0), 0.45, k)
     if chapa_de_no:                                         # os cantos do lado de lá, longe das cotas dos furos
         f.cadeia([em(q)[1] for q in vivos], x0 + L, (1, 0), 0.45, k, sai=False)
     de = max((q[0] for q in x.banzo), default=0.0)          # da borda soldada, ou da última fila do banzo, ao primeiro furo
@@ -1252,7 +1262,7 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
             n = (-u[1], u[0]) if abs(u[1]) < 0.01 else (u[1], -u[0])       # por baixo da fila inclinada, longe da cota do primeiro furo
             for a, b in pairwise(p):
                 f.cota(a, b, n, _mm(math.dist(a, b) * k / 1000), nivel=ec.NIVEL_COTAS, afastamento=0.5)
-    return x0 - niveis[1] - 0.4, y0 - niveis[0] - 0.4, x0 + L + (1.0 if chapa_de_no else 0.0), y0 + H
+    return x0 - niveis[1] - 0.4, y0 - niveis[0] - 0.4, x0 + L + (1.0 if chapa_de_no or do_lado_de_la else 0.0), y0 + H
 
 
 def _cotas_da_chapa_dos_tubos(f: _Prancha, x: Folha, em, k: float) -> tuple[float, float, float, float]:
@@ -1345,8 +1355,16 @@ def _por_cima(g: lm.Ligacao) -> bool:
     return any(abs(b.eixo[2]) > 0.9 and ({ass.TAMPA, ass.CALCO} & set(b.pecas) or perfis >= set(b.pecas)) for b in g.parafusos)
 
 
+def _com_chapas_de_topo(g: lm.Ligacao) -> bool:
+    """As duas vigas com chapas de topo em cima do pilar."""
+    return _por_cima(g) and any(p.nome.startswith(ass.PE) for p in g.pecas)
+
+
 def _torta(g: lm.Ligacao) -> bool:
-    """A viga inclinada em assento ou por cima do apoio: o corte sai em esquadro com ela, para a seção aparecer em verdadeira grandeza."""
+    """A viga inclinada em assento ou por cima do apoio: o corte sai em esquadro com ela, para a seção aparecer em verdadeira grandeza. Com chapa de topo a prumo, o
+    corte acompanha a chapa."""
+    if _com_chapas_de_topo(g):
+        return False
     dela = next((e for e in g.extremos if not e.preso), None)
     return dela is not None and abs(dela.eixos[0][2]) > 1e-6 and any(p.nome in (ass.TAMPA, ass.CHAPA_DO_ASSENTO) for p in g.pecas)
 
@@ -1522,7 +1540,7 @@ def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
         return Vista(n if g.deitada else Y, -Y if g.deitada else n, corte=-s, ate=0.06), solta.origem + (s - float(u @ solta.origem)) * u
     if g.encontro is not None:
         return _rente_ao_encontro(g)
-    if abs(solta.eixos[0][2]) > 1e-6 and any(abs(b.eixo[2]) > 0.8 for b in g.parafusos):              # a viga inclinada que só se apoia: ver `_torta`
+    if abs(solta.eixos[0][2]) > 1e-6 and any(abs(b.eixo[2]) > 0.8 for b in g.parafusos) and not _com_chapas_de_topo(g):              # a viga inclinada que só se apoia: ver `_torta`
         u, n = solta.eixos[0], solta.eixos[2]
         fim = float(u @ solta.origem)
         s = max(float(u @ b.centro) + b.d / 1000 for b in g.parafusos)

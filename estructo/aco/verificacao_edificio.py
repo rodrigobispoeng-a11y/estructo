@@ -75,7 +75,7 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    pf.REDONDA: "metalicas_perfil_redondo",
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
-                   **{f: "metalicas_perfil_u_l" for f in (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values())},
+                   **{f: "metalicas_perfil_u_l" for f in (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.PAR_EM_U)},
                    **{f: "metalicas_perfil_soldado" for f in pf.SOLDADOS}, pf.T_LAMINADO: "metalicas_perfil_w"}
 SEM_FLEXAO_DE_L = "flexão de cantoneira: a barra recebe carga entre as pontas, e a NBR 8800 não traz a flexão da cantoneira simples; troque o perfil"
 REACAO_QUE_MUDA = 1.0                        # kN: abaixo disto a diferença na fundação não é notícia
@@ -1418,6 +1418,9 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
         if eixo not in p.digitados:                                               # D-4311: o digitado vale como está
             p = replace(p, **{"ly" if p.giro_na_alma else "lx": maior}, lz=p.lz if fl.KLZ in p.digitados or not p.lz else max(p.lz, maior))
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in pf.DOBRADOS
+    if s.forma == "2LU":                                                          # as duas soltas, cada uma com metade da força (D-3830)
+        pior, avisos = _verificar_peca(replace(p, perfil=pf.componente(pf.perfil(p.perfil)).nome), aco, nomes, x, esf / 2)
+        return pior, [*avisos, "As duas cantoneiras em U contam soltas, cada uma com metade da força."]
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
     lb = max(max(linha, p.travado_nos_trechos) if v is None else v for v in p.mesas)

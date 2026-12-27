@@ -14,6 +14,7 @@ import math
 import pytest
 
 from estructo.analitico import grelha, modelo_vi, portico
+from estructo.analitico import pilares_nascendo as pn
 from estructo.modelo import Criterio, Edificio, Pavimento, Projeto
 from estructo.modelo import elementos as el
 
@@ -30,7 +31,7 @@ def _pilar(ed, nome, x, nasce, **campos):
     return p
 
 
-def _obra(planta=1, fundacao="sapata", x0=0.825, desnivel=0.0, transicao=False, repeticoes=1, **criterios):
+def _obra(planta=1, fundacao="sapata", x0=0.825, desnivel=0.0, transicao=False, repeticoes=1, recuo=0.0, **criterios):
     ed = Edificio("D-4281", "Residencial", pavimentos=[Pavimento("Fundação", 0.0, 0.0, "Fundação"), Pavimento("Baldrame", 2.0, 2.0, "Outro"),
                                                        Pavimento("Piso 1", 5.0, 3.0, "Cobertura")])
     ed.modelo_estrutural = "VI"
@@ -43,7 +44,7 @@ def _obra(planta=1, fundacao="sapata", x0=0.825, desnivel=0.0, transicao=False, 
                                          contorno=list(BASE)))
         else:
             pav.blocos.append(el.BlocoEstacas(f"B{nome}", origem=(x, 0.0), pilares=[p.id], altura=0.40, contorno=list(BASE)))
-    pav.vigas.append(el.Viga("VA", b=0.20, h=0.50, pontos=[(0.0, 0.0), (6.0, 0.0)]))
+    pav.vigas.append(el.Viga("VA", b=0.20, h=0.50, pontos=[(recuo, 0.0), (6.0 - recuo, 0.0)]))
     pav.lajes.append(el.Laje("L1", "Maciça", contorno=[(x0, -0.6), (6.0 - x0, -0.6), (6.0 - x0, 0.0), (x0, 0.0)], espessura=0.20))
     if transicao:
         _pilar(ed, "P3", 3.0, planta, nasce_em="Viga")
@@ -189,3 +190,20 @@ def test_a_carga_da_viga_na_base_usa_o_redutor_da_planta_dela():
     for cargas, valor in ((s.cargas, lambda c: c.q), (s.cargas_nodais, lambda c: c.forca)):
         inteira, reduzida = (sorted(valor(c) for c in cargas if c.caso == caso) for caso in (sr.ORIGINAL, sr.CASO))
         assert inteira and reduzida == inteira
+
+
+@pytest.mark.parametrize("recuo", [0.0, 0.02, 0.05, 0.08, 0.10, 0.15])
+def test_a_viga_de_transicao_recebe_o_fator_ate_a_sapata(recuo):
+    """O FOR0001.POR da OBRA-15 traz a V1 inteira com a mesma seção até a sapata, e o MULETR vale no vão todo. A viga começa a `recuo` do
+    centro do pilar, dentro da sapata: a barra da ponta vai do começo dela ao contorno da sapata, e o meio dela era o próprio limite do vão."""
+    proj, ed, pav = _obra(transicao=True, recuo=recuo)
+    s = modelo_vi.incorporar_lajes(proj, ed, portico.gerar(proj, ed), grelhas=[(pav.id, 1, pav.cota, grelha.gerar(proj, ed, pav.id))], mapas={})
+    assert s.erros == []
+    viga = pav.vigas[0].id
+    assert pn.trechos_de_transicao(ed) == {(viga, 1): ((0.0, pytest.approx(6.0 - 2 * recuo)),)}
+    r = pn.portico_enrijecido(s, pn.trechos_de_transicao(ed), 10.0)
+    antes = {b.id: b for b in s.barras}
+    vertical = lambda b: dict(b.modificadores)["ELU_vertical"][2]                                                      # noqa: E731
+    fatores = [round(vertical(b) / vertical(antes[b.id]), 6) for b in r.barras
+               if b.tipo == "portico" and b.origem[0].elemento_id == viga and b.origem[0].motivo == "trecho_viga"]
+    assert len(fatores) > 10 and set(fatores) == {10.0}

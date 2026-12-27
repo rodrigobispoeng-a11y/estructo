@@ -11,4 +11,4 @@
 - Tekla 2025, EST-TEKLA-01, uma rodada sem salvar: 17 de 25 certas. No W 200 × 15,0 (0° e 180°) as mesas saem e a alma acompanha o arco (3981,6 mm; conta 3981,3). No
   U 200 × 75 × 4,75 as 8 leituras falharam: a mesa de cima ficou inteira. Na ponta final o contorno é o mesmo da rodada de 26/12, que deu certo com o canto vivo; só o raio mudou.
 - Por isso o raio só vai no I com pelo menos 4,5 mm entre o fim do arco e a mesa, a condição que passou (4,8 mm). No resto o canto vai vivo, como antes.
-- Pendência (MET.28k): a causa no Tekla e o raio nos outros casos; pede outra rodada, que confere também esta correção.
+- Pendência (MET.28l): a causa no Tekla e o raio nos outros casos; pede outra rodada, que confere também esta correção.

@@ -99,7 +99,7 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 | `ParafusosMetalicos` | um `BoltXYList` para cada conjunto de peças que o grupo aperta; é ele que fura as peças |
 | chumbador | barra redonda (`Beam` ou, com o gancho, `PolyBeam`) e o furo na chapa |
 | `SoldaMetalica` | um `Weld` para cada par de peças |
-| cortes e recortes das macros | a ponta da peça, `CutPlane` na ponta esquadrejada e `BooleanPart` nas mesas recortadas, com o canto de dentro em `CHAMFER_ROUNDING` (MET.28i); vivo no U e com o arco a menos de 4,5 mm da mesa (MET.28k) |
+| cortes e recortes das macros | a ponta da peça, `CutPlane` na ponta esquadrejada e `BooleanPart` nas mesas recortadas, com o canto de dentro em `CHAMFER_ROUNDING` (MET.28i); vivo no U e com o arco a menos de 4,5 mm da mesa (MET.28l) |
 
 - O grupo de parafusos é lançado num plano de trabalho com o eixo z na direção do parafuso, e a ponte confere o lugar de cada um (1 mm).
 - `ESTRUCTO_ID` identifica o grupo e a solda, `ESTRUCTO_GEO` guarda a marca do envio e `ESTRUCTO_SEC`, um resumo que a leitura refaz: diferente, mudou no Tekla.

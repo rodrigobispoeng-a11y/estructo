@@ -131,14 +131,9 @@ class LinhasTemporariasMixin:
     def _referencias_com_linhas(self):
         # ocultos: sem snap. IU.F137: tudo visível (o comum), as figuras como estão; senão, a conferência por tipo
         # (não por figura: ~3.500 chamadas a `visivel_no_modelo` no LAZER da OBRA-7, ~1,3 ms)
-        if self._tudo_visivel_no_modelo():
-            figuras = self.figuras
-        else:
-            por_tipo: dict = {}
-            figuras = [f for f in self.figuras
-                       if (por_tipo[f.tipo] if f.tipo in por_tipo else por_tipo.setdefault(f.tipo, self.visivel_no_modelo(f.tipo)))]
+        figuras = self._figuras_visiveis(self.figuras)
         base = pl.referencias_de_snap(figuras)
-        eixos = self._segmentos_dos_eixos() if self.visivel_no_modelo("Eixo") else []           # J.3i: os eixos dão snap (pontas e cruzamentos)
+        eixos = self._segmentos_dos_eixos() if self.visivel_no_modelo("Eixo") and self._layer_ligado("eixos") else []           # J.3i: os eixos dão snap (pontas e cruzamentos)
         if eixos:
             base = sn.somar(base, sn.referencias([p for seg in eixos for p in seg], eixos))
         base = sn.somar(base, self._referencias_dos_desenhos())

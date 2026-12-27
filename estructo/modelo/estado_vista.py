@@ -10,6 +10,7 @@ O estado é um dicionário serializável (vai para o arquivo do projeto como est
   {chave: [r, g, b] de 0 a 1}: o ocultar, isolar, transparência e cor da vista (I.4, I.6), por elemento ou por peça
   («elemento@planta#n», decisão de 28/11/2026).
 - `fantasma` e `opacidade_modelos` (fatia 2, 28/11/2026): o modo fantasma e o «Ajustar transparência» (0,05 a 1).
+- `exibicao` (25/12/2026): o estilo de exibição (`estilo3d.EXIBICOES`).
 - `ifc_ocultos`: ids dos IFC das disciplinas escondidos na vista (o olho do painel Modelos). IFC que não está na
   lista aparece; IFC carregado depois da vista salva aparece.
 A câmera fica fora do estado, no formato de `anotacoes.CAMPOS_CAMERA` (o mesmo da anotação).
@@ -18,7 +19,7 @@ from __future__ import annotations
 
 import math
 
-from estructo.estilo3d import OPACIDADE_MINIMA
+from estructo.estilo3d import EXIBICOES, OPACIDADE_MINIMA, OPACO
 
 # os modos de `cena3d.MODOS` (a cena importa a geometria, que importa o modelo: aqui as classes da cena vêm na hora)
 MODOS_3D = ("isolado", "vizinhos", "edificio")
@@ -26,7 +27,7 @@ MODOS_3D = ("isolado", "vizinhos", "edificio")
 DIRECOES_PLANO = ("X", "Y", "Z", "Livre")
 TIPOS_CORTE = ("plano", "caixa", "regiao")
 CAMPOS_ESTADO = ("corte", "modo", "pavimento", "ocultos", "isolados", "transparentes", "opacidades", "cores",
-                 "ifc_ocultos", "fantasma", "opacidade_modelos")
+                 "ifc_ocultos", "fantasma", "opacidade_modelos", "exibicao")
 
 
 def _vetor(v) -> tuple[float, float, float]:
@@ -124,7 +125,8 @@ def camera_de_dados(c: dict):
 # --- estado ----------------------------------------------------------------------------------------------------
 def estado_padrao() -> dict:
     return {"corte": {}, "modo": "edificio", "pavimento": "", "ocultos": [], "isolados": None, "transparentes": [],
-            "opacidades": {}, "cores": {}, "ifc_ocultos": [], "fantasma": False, "opacidade_modelos": 1.0}
+            "opacidades": {}, "cores": {}, "ifc_ocultos": [], "fantasma": False, "opacidade_modelos": 1.0,
+            "exibicao": OPACO}
 
 
 def estado_da_cena(cena, direcao_plano: str = "", ifc_ocultos=()) -> dict:
@@ -136,7 +138,8 @@ def estado_da_cena(cena, direcao_plano: str = "", ifc_ocultos=()) -> dict:
             "opacidades": {k: float(v) for k, v in sorted(cena.opacidades.items()) if k in cena.transparentes},
             "cores": {k: [float(c) for c in v] for k, v in sorted(cena.cores.items())},
             "ifc_ocultos": sorted(ifc_ocultos), "fantasma": bool(getattr(cena, "fantasma", False)),
-            "opacidade_modelos": float(getattr(cena, "opacidade_modelos", 1.0))}
+            "opacidade_modelos": float(getattr(cena, "opacidade_modelos", 1.0)),
+            "exibicao": getattr(cena, "exibicao", OPACO)}
 
 
 def completar(estado: dict | None) -> dict:
@@ -180,6 +183,8 @@ def validar_estado(estado) -> list[str]:
     om = estado.get("opacidade_modelos", 1.0)
     if isinstance(om, bool) or not isinstance(om, (int, float)) or not OPACIDADE_MINIMA <= om <= 1.0:
         erros.append(f"transparência dos modelos inválida (de {OPACIDADE_MINIMA:g} a 1).")
+    if estado.get("exibicao", OPACO) not in tuple(EXIBICOES):
+        erros.append(f"estilo de exibição desconhecido ({estado.get('exibicao')}).")
     cores = estado.get("cores", {})
     if not isinstance(cores, dict) or not all(
             isinstance(k, str) and _vetor_valido(v) and all(0.0 <= c <= 1.0 for c in v) for k, v in cores.items()):

@@ -122,10 +122,10 @@ def _retangulo(secao) -> tuple[float, float] | None:
     return xs[1] - xs[0], ys[1] - ys[0]
 
 
-def secao_no_arranjo(secao, nx: int, ny: int, bitola_mm: float):
+def secao_no_arranjo(secao, nx: int, ny: int, bitola_mm: float, acrescimo_estribo_mm: float = 0.0):
     """D-2453: a seção retangular do lance com outro arranjo (`arranjos.ArranjoRetangular(nx, ny, bitola)`), com o
-    mesmo recuo do eixo das barras de canto à face (cobrimento + estribo, tirado das barras do arranjo escolhido) e o
-    mesmo aço; None se a seção não é retangular ou não tem barras."""
+    mesmo recuo do eixo das barras de canto à face (cobrimento + estribo, tirado das barras do arranjo escolhido) mais
+    `acrescimo_estribo_mm` (o estribo do outro arranjo menos o do escolhido) e o mesmo aço; None se a seção não é retangular ou não tem barras."""
     from estructo.pilares.arranjos import ArranjoRetangular
     dims = _retangulo(secao)
     if dims is None or not secao.barras:
@@ -133,6 +133,7 @@ def secao_no_arranjo(secao, nx: int, ny: int, bitola_mm: float):
     b, h = dims
     canto = max(secao.barras, key=lambda br: abs(br.x) + abs(br.y))
     recuo = min(b / 2.0 - abs(canto.x), h / 2.0 - abs(canto.y)) - canto.bitola_mm / 2000.0   # c + φt (m)
+    recuo += acrescimo_estribo_mm / 1000.0
     if recuo <= 0.0:
         return None
     try:
@@ -142,15 +143,15 @@ def secao_no_arranjo(secao, nx: int, ny: int, bitola_mm: float):
     return replace(secao, barras=barras)
 
 
-def as_necessario_no_arranjo(escolha, nx: int, ny: int, bitola_mm: float, tol: float = TOL_RELATIVA
-                             ) -> AsNecessario | None:
+def as_necessario_no_arranjo(escolha, nx: int, ny: int, bitola_mm: float, tol: float = TOL_RELATIVA,
+                             acrescimo_estribo_mm: float = 0.0) -> AsNecessario | None:
     """D-2453: `AsNecessario` com as seções verificadas da `escolha` (as mesmas Nd, Md,tot do lance), mas na
     distribuição de outro arranjo retangular (`nx` barras em cada face paralela a x, `ny` em cada face paralela a y,
     cantos incluídos): o «As nec.» do TQS é o do arranjo que ELE escolheu, e a distribuição das barras muda o
     necessário (mais barras nas faces perpendiculares à flexão pedem menos aço). Mesma conta do `as_necessario` (todas
     as barras × f, bisseção); o arranjo novo pode não passar com f = 1, e a busca sobe f até passar. None se a seção
     não é retangular ou nem com a bitola escalada a 50 mm passa."""
-    sec = secao_no_arranjo(escolha.secao, nx, ny, bitola_mm)
+    sec = secao_no_arranjo(escolha.secao, nx, ny, bitola_mm, acrescimo_estribo_mm)
     if sec is None:
         return None
     secoes = [v.secao for v in escolha.resultado.verificadas]

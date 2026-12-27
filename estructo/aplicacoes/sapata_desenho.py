@@ -30,6 +30,7 @@ import copy
 import math
 from contextlib import contextmanager
 
+from estructo.aplicacoes import pilar_de_aco_desenho as pda
 from estructo.aplicacoes import sapata as sp
 from estructo.desenho import documento as dd
 from estructo.desenho import relacao_ferros as rf
@@ -273,8 +274,10 @@ def _planta(f: _Folha, arm: sp.ArmacaoSapata) -> dict:
             f.prim(N_FORMA, "Linha", [a, b])
     for nome, contorno in d.pilares:
         # a hachura antes do contorno: fica por baixo da linha (pedido do Eng. Rodrigo, 20/11/2026)
-        circ = None if arm.compativel_sapatacalc else circulo_de(contorno)
-        if circ is not None:                       # pilar circular: o círculo de verdade, com o diâmetro do modelo
+        circ = None if arm.compativel_sapatacalc or nome in d.perfis else circulo_de(contorno)
+        if nome in d.perfis:                        # pilar metálico: a seção real dos perfis
+            pda.na_planta(f, N_PILAR, d.perfis[nome])
+        elif circ is not None:                       # pilar circular: o círculo de verdade, com o diâmetro do modelo
             hachura_pilar(f, contorno_desenhado(contorno))
             f.prim(N_PILAR, "Círculo", [circ[:2]], raio=circ[2] / 2)
         else:
@@ -732,6 +735,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
     p0, p1 = (x0, x1) if eixo == "x" else (y0, y1)
     h, c = d.h, d.cobrimento
     hb = d.h0 if d.h0 is not None else d.h
+    de_concreto = [cn for nome, cn in d.pilares if nome not in d.perfis]      # o metálico não é cortado: vai em vista, sem arranques
     perfil = [(-S / 2, 0.0), (S / 2, 0.0), (S / 2, hb)] + ([(p1, h), (p0, h)] if d.h0 is not None else []) \
         + [(-S / 2, hb)]
     if getattr(arm, "compativel_sapatacalc", True):
@@ -745,7 +749,7 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
             aberto = [(p0, h)] + aberto + [(p1, h)]
         f.prim(N_SECAO, "Polilinha", aberto)
         livres, ini = [], a
-        for u0, u1 in sorted(tr for _, cn in d.pilares for tr in trechos_corte(cn, eixo, v)):
+        for u0, u1 in sorted(tr for cn in de_concreto for tr in trechos_corte(cn, eixo, v)):
             u0, u1 = max(u0, a), min(u1, b)
             if u0 - ini > 1e-9:
                 livres.append((ini, u0))
@@ -772,16 +776,16 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
         [p.phi / 1000 for p in arm.posicoes if p.pilar is not None] or [0.0])
 
     if novo:     # cada parte cortada do pilar (U cortado nas abas: duas)
-        trechos = sorted(tr for _, cn in d.pilares for tr in trechos_corte(cn, eixo, v))
+        trechos = sorted(tr for cn in de_concreto for tr in trechos_corte(cn, eixo, v))
     else:
-        trechos = [tr for tr in (intervalo_corte(cn, eixo, v) for _, cn in d.pilares) if tr]
+        trechos = [tr for tr in (intervalo_corte(cn, eixo, v) for cn in de_concreto) if tr]
     toco = max(0.8 * h, 6.0 * t)
     vistas = []                 # trechos do pilar em vista (além do plano), para a chamada dos arranques
     if novo:
         # pedido do Eng. Rodrigo (21/11/2026): conforme a direção do corte, a parte do pilar além do plano aparece em
         # vista — as arestas dela, do topo da sapata ao toco, e o topo do toco continuando a linha de interrupção
         topo = h + toco
-        for _, cn in d.pilares:
+        for cn in de_concreto:
             vistos, us = vista_alem(cn, eixo, v)
             for u0, u1 in _menos(vistos, trechos):
                 vistas.append((u0, u1))
@@ -797,6 +801,8 @@ def _corte(f: _Folha, arm: sp.ArmacaoSapata, eixo: str, magro: float, plano: flo
                     if u0 - 1e-9 <= u <= u1 + 1e-9 and not any(abs(u - a) < 1e-9 or abs(u - b) < 1e-9
                                                                 for a, b in trechos):
                         f.prim(N_PILAR_CORTE, "Linha", [(u, h), (u, topo)])
+    for cs in d.perfis.values():
+        pda.no_corte(f, N_PILAR_CORTE, cs, eixo, h, h + toco, 0.6 * t)
     for k, (u0, u1) in enumerate(trechos):
         topo = h + toco
         m = u1 - u0

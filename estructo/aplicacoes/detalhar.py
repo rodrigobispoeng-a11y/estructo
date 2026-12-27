@@ -60,7 +60,10 @@ class Contexto:
     piscinas: dict | None = None
     escadas: dict | None = None
     radiers: object = None                # SE.4b: `fundacoes.radier.ProcessamentoRadiers`
+    escolha: object = None                # MET.22e: `metalica_desenho.Escolha`; None = a estrutura metálica inteira
     interacao: dict | None = None         # SE.6c: a interação solo-estrutura já calculada para os blocos, que os tubulões reaproveitam
+    diafragmas: list | None = None        # PRE.23j: `lajes.diafragma_pre.Diafragma` do global; None = calcular aqui
+    falha_do_diafragma: str = ""
 
     # o processamento que cada tipo usa (o mesmo campo serve vigas, lajes e punção: a grelha do pavimento)
     CAMPO = {"pilares": "pilares", "sapatas": "sapatas", "blocos": "blocos", "muros": "muros", "cortinas": "cortinas", "vigas": "grelhas",
@@ -127,7 +130,7 @@ class Resultado:
 # --- geração ---------------------------------------------------------------------------------------------------------
 def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=None, grelhas=None, muros=None,
           andamento=None, cortinas=None, pavimentos=None, detalhe=None, lajes=None, piscinas=None,
-          escadas=None, radiers=None) -> tuple[list, list[str]]:
+          escadas=None, radiers=None, escolha=None, diafragmas=None) -> tuple[list, list[str]]:
     """Os documentos que as aplicações fazem hoje para o edifício (cada um com o `pavimento_id`), e os avisos.
     `pilares`: o `pilares.processamento.ProcessamentoPilares` do Dimensionar (fatia de pilares); com ele os pilares
     saem com a armação dimensionada, sem ele com a de partida (D-353). `sapatas`: o
@@ -142,9 +145,10 @@ def gerar(projeto, edificio, tipos=PADRAO, pilares=None, sapatas=None, blocos=No
     `ResultadoMuro`} já calculados (os que faltam são calculados aqui e guardados). `andamento(tipo, k, n)` é chamado
     antes de cada tipo (janela de andamento; a exceção dele, o cancelamento, interrompe). `pavimentos` e `detalhe`
     restringem ao que o «Refazer pelo cálculo» de um detalhe precisa (ver `Contexto`). `lajes`: dicionário onde o
-    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9)."""
+    detalhe das lajes guarda o processamento de cada pavimento (R.4, relatório de lajes); `piscinas` e `escadas`: idem, com o resumo de cada uma (R.9).
+    `escolha`: os desenhos da estrutura metálica pedidos (MET.22e)."""
     ctx = Contexto(projeto, edificio, pilares, sapatas, blocos, grelhas, muros, cortinas, pavimentos, detalhe, lajes,
-                   piscinas, escadas, radiers)
+                   piscinas, escadas, radiers, escolha, diafragmas=diafragmas)
     docs, avisos = [], []
     for k, tipo in enumerate(tipos):
         if tipo not in DETALHADORES:
@@ -188,7 +192,7 @@ def _no_escopo(edificio, pavimentos, tipos):
         d.tipo == "armadura_pilar" and not d.pavimento_id and bool(_nomes(chave(d)) & pilares))
 
 
-def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None, grelhas=None):
+def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None, grelhas=None, diafragmas=None):
     from estructo import criterios as cr
     from estructo.aplicacoes import pilares_do_modelo as pm
     traspasse = cr.valor_efetivo("pilares_estribos_traspasse", getattr(projeto, "criterios", ()) or (), edificio.norma,
@@ -201,7 +205,7 @@ def _pilares(projeto, edificio, proc=None, so_do_detalhe=None, pavimentos=None, 
     from estructo.aplicacoes import peca_pre_moldada_armadura as pa
     from estructo.aplicacoes import ligacoes_do_pilar
     pecas, avisos_pecas, feitos = pa.documentos(edificio, esf, getattr(projeto, "criterios", ()) or (), arranque,
-                                                so_do_detalhe, res, traspasse, ligacoes_do_pilar.do_modelo(projeto, edificio, grelhas) if esf else None)
+                                                so_do_detalhe, res, traspasse, ligacoes_do_pilar.do_modelo(projeto, edificio, grelhas, diafragmas=diafragmas) if esf else None)
     so_pilares = None if pavimentos is None else pilares_do_pavimento(edificio, pavimentos)
     docs, avisos = pm.documentos(edificio, res, esf, traspasse, detalhe=pm.opcoes_de_detalhamento(projeto, edificio),
                                  arranque=arranque, so_do_detalhe=so_do_detalhe, fora=feitos,
@@ -682,10 +686,13 @@ def _calices(ctx):
     return cam.documentos(ctx.projeto, ctx.edificio, ctx.sapatas, ctx.blocos, ctx.pilares)
 
 
-def _pecas(projeto, edificio, grelhas=None):
+def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     """As fôrmas das peças; as bainhas da armadura da capa saem nos pilares quando as vigas já estão calculadas (PRE.13b)."""
     from estructo.aplicacoes import ligacoes_do_pilar as lp
     from estructo.aplicacoes import peca_pre_moldada_desenho as pd
+    from estructo.aplicacoes import painel_alveolar_desenho as pad
+    from estructo.aplicacoes import painel_pi_desenho as pip
+    from estructo.aplicacoes import painel_pi_montagem_desenho as ppm
     from estructo.modelo import bainhas_da_capa as bc
     from estructo.modelo import pecas_pre_moldadas as pc
     criterios = getattr(projeto, "criterios", ()) or ()
@@ -694,10 +701,69 @@ def _pecas(projeto, edificio, grelhas=None):
     avisos = []
     if pilares and any(not getattr((grelhas or {}).get(k), "vigas", None) for k in com_capa):
         avisos.append("fôrma dos pilares pré-moldados sem as bainhas da armadura da capa: rode o processamento global, que calcula essas barras")
-    bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {})
+    bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {}, diafragmas)
     for p in lista:
         avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
-    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)), avisos
+    do_pi = pip.documentos(edificio, criterios) + ppm.documentos(edificio, criterios)
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios) + do_pi, avisos
+
+
+def _do_diafragma(ctx, avisos: list) -> list:
+    """PRE.23j: o vento no diafragma da laje de painéis, do global ou calculado agora; a falha sai em `avisos` de cada tipo que o usa."""
+    from estructo.lajes import diafragma_pre as dgp
+    if ctx.diafragmas is None:
+        try:
+            ctx.diafragmas = dgp.do_modelo(ctx.projeto, ctx.edificio)
+        except Exception as erro:                    # noqa: BLE001 (a prancha do pilar sai sem as bainhas da ligação, com o aviso)
+            ctx.diafragmas = []
+            ctx.falha_do_diafragma = f"vento no diafragma da laje de painéis não calculado ({erro}): faltam o aço dele e as bainhas nos pilares"
+    if ctx.falha_do_diafragma:
+        avisos.append(ctx.falha_do_diafragma)
+    return ctx.diafragmas
+
+
+def _pilares_com_diafragma(ctx):
+    avisos: list = []
+    diafragmas = _do_diafragma(ctx, avisos) if ctx.pilares is not None else None
+    docs, mais = _pilares(ctx.projeto, ctx.edificio, ctx.pilares, ctx.detalhe, ctx.pavimentos,
+                          _guardar(ctx, "grelhas") if e_pre_moldado(ctx.edificio) else ctx.grelhas, diafragmas)
+    return docs, [*avisos, *mais]
+
+
+def _pecas_com_diafragma(ctx):
+    avisos: list = []
+    docs, mais = _pecas(ctx.projeto, ctx.edificio, ctx.grelhas, _do_diafragma(ctx, avisos))
+    return docs, avisos + mais
+
+
+def _diafragma(ctx):
+    """PRE.23j: a planta com a armadura do diafragma de cada pavimento com laje de painéis."""
+    from estructo.aplicacoes import diafragma_desenho as dgd
+    from estructo.aplicacoes import ligacoes_do_pilar as lp
+    from estructo.modelo import pecas_pre_moldadas as pc
+    avisos: list = []
+    lista = _do_diafragma(ctx, avisos)
+    if not lista:
+        return [], avisos
+    com_capa = {p.pavimento_id for p in pc.pecas(ctx.edificio, getattr(ctx.projeto, "criterios", ()) or ()) if p.com_capa}
+    if any(not getattr((ctx.grelhas or {}).get(k), "vigas", None) for k in com_capa):
+        avisos.append("as bainhas da ligação com os pilares podem encontrar as da armadura da capa das vigas: rode o processamento global, que calcula essas barras")
+    ocupadas = lp.bainhas_dos_pilares(ctx.projeto, ctx.edificio, ctx.grelhas or {})
+    docs, mais = dgd.documentos(ctx.projeto, ctx.edificio, lista, ocupadas, ctx.pavimentos)
+    return docs, avisos + mais
+
+
+def _metalicas(projeto, edificio, escolha=None):
+    """MET.22: a montagem e a fabricação da estrutura metálica, pela geometria do modelo e pelos critérios do detalhe. `escolha`
+    (`metalica_desenho.Escolha`): só esses desenhos."""
+    from estructo.aplicacoes import metalica_desenho as md
+    from estructo.desenho import folhas_metalicas as fm
+    from estructo.modelo.pre_moldado import e_metalico
+    if not e_metalico(edificio):
+        return [], []
+    from estructo.aplicacoes.ligacoes_verificadas import chave_do_modelo
+    modelo = chave_do_modelo(projeto, edificio)              # MET.22c: a prancha diz quais ligações estão em dia com o pórtico
+    return md.documentos(edificio, getattr(projeto, "criterios", ()) or (), escolha, fm.limites(getattr(projeto, "criterios_pranchas", None)), modelo)
 
 
 def _muros(projeto, edificio, calculados=None):
@@ -827,8 +893,7 @@ def _det(tipo, rotulo, detalhes, documentos, chaves=None, igualaveis=()) -> Deta
 DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
     _det("pilares", "Pilares", {("armadura_pilar", "pilar"), ("armadura_pilar", "pilar_lance"),
                                 ("armadura_pilar", "reserva_tqs_pilar")},
-         lambda c: _pilares(c.projeto, c.edificio, c.pilares, c.detalhe, c.pavimentos,
-                            _guardar(c, "grelhas") if e_pre_moldado(c.edificio) else c.grelhas), _chaves_pilares,
+         _pilares_com_diafragma, _chaves_pilares,
          ("pilar", "pilar_lance")),
     _det("blocos", "Blocos de coroamento", {("armadura_fundacao", "bloco"), ("armadura_fundacao", "estaca"),
                                              ("armadura_fundacao", "reserva_tqs_bloco")},
@@ -857,8 +922,9 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
                                                                 ("armadura_viga", "reserva_tqs_viga"),
                                                                 ("detalhe_tipico", "tipico_furo_viga")},
          lambda c: _vigas(c.projeto, c.edificio, c.grelhas, c.pavimentos), _chaves_vigas, ("viga",)),
-    _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje")},
+    _det("lajes", "Lajes maciças e treliçadas (esforços da grelha do pavimento)", {("armadura_laje", "laje"), ("forma_pre_moldado", "montagem_vigotas")},
          lambda c: _lajes(c.projeto, c.edificio, c.grelhas, c.pavimentos, c.lajes)),
+    _det("diafragma", "Lajes de painéis: armadura do diafragma (vento)", {("armadura_laje", "diafragma")}, _diafragma),
     _det("puncao", "Punção em lajes lisas (PunçãoCalc, esforços da grelha do pavimento)", {("puncao", "puncao")},
          lambda c: _puncao(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     _det("cabos_lajes", "Lajes protendidas: planta e elevação dos cabos (editor de lajes protendidas)",
@@ -868,8 +934,13 @@ DETALHADORES: dict[str, Detalhador] = {d.tipo: d for d in (
          lambda c: _consolos(c.projeto, c.edificio, c.grelhas, c.pavimentos)),
     _det("calices", "Cálices dos pilares pré-moldados", {("armadura_calice", "calice")}, _calices),
     # PRE.4: só geometria (não espera o processamento); sai no «Gerar detalhamento», etapa das peças pré-moldadas
-    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada")},
-         lambda c: _pecas(c.projeto, c.edificio, c.grelhas)),
+    _det("pecas", "Peças pré-moldadas (fôrma)", {("forma_pre_moldado", "peca_pre_moldada"), ("forma_pre_moldado", "painel_alveolar"),
+                                                ("forma_pre_moldado", "painel_pi"), ("armadura_laje", "painel_pi"),
+                                                ("forma_pre_moldado", "montagem_paineis_pi")},
+         _pecas_com_diafragma),
+    # MET.22: também só geometria, na etapa da estrutura metálica
+    _det("metalicas", "Estrutura metálica (montagem e fabricação)", {("estrutura_metalica", "estrutura_metalica")},
+         lambda c: _metalicas(c.projeto, c.edificio, c.escolha)),
 )}
 TIPOS = tuple(DETALHADORES)
 ROTULOS = {t: d.rotulo for t, d in DETALHADORES.items()}
@@ -891,7 +962,7 @@ def chave(doc) -> tuple:
     tipo = a.get("tipo", "")
     if tipo == "impossivel_dimensionar":
         tipo = a.get("elemento", tipo)
-    return (doc.tipo, tipo, doc.pavimento_id, doc.nome)
+    return (doc.tipo, tipo, doc.pavimento_id, a.get("vista_id") or doc.nome)          # MET.22g: a vista criada muda de nome
 
 
 def _sem_ids(v):
@@ -908,7 +979,10 @@ def _aplicacao_sem_objetos(doc, dados: dict | None = None) -> dict:
     das barras da seção do pilar pelos IDs dos símbolos (`aplicacao["barras_secao"]`, editor de 22/11/2026).
     `dados`: o `para_dict(doc)` já feito (IU.F20: sem refazer a conversão)."""
     a = (dd.para_dict(doc) if dados is None else dados)["aplicacao"]
-    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros")}     # `numeros`: os da locação (SE.8b)
+    a = {k: v for k, v in a.items() if k not in ("objetos", "barras_secao", "nascem_secao", "numeros",     # `numeros`: os da locação (SE.8b)
+                                               "vistas", "pecas_no_desenho",                        # MET.30: só para as cotas e marcas do editor
+                                               "projecoes", "ancoras", "escala_gerada", "criadas", "originais", "deslocadas",           # MET.30b
+                                               "dados_das_pecas", "barras_do_desenho")}                                  # MET.30c: o que as tags leem
     if a.get("exigido"):
         a["exigido"] = _exigido_sem_ids(a["exigido"])
     return _sem_ids(a)
@@ -1038,7 +1112,9 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
         if not mudou_forma and not forcar and _otimizada_fica(atual, novo):
             res.iguais.append(atual.nome)         # PG.34: a planta de lajes otimizada não volta ao arranjo rápido
             continue
-        refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and not mesmo_desenho(atual, novo)
+        # MET.30b e 30c: o desenho de peça metálica de antes ganha as projeções, para criar vistas no editor, e os dados que as tags leem
+        sem_projecoes = any(c in (novo.aplicacao or {}) and c not in (atual.aplicacao or {}) for c in ("projecoes", "dados_das_pecas"))
+        refazer = not mudou_forma and (forcar or atual.verificacao == vf.GERADA) and (sem_projecoes or not mesmo_desenho(atual, novo))
         if mudou_forma:
             # T.9 (PLANEJAMENTO 13.8, R15): a armadura do TQS não vai sozinha para a fôrma nova; o detalhe fica como
             # está, marcado ⚠, até o engenheiro confirmar (manter) ou liberar a armadura do TQS
@@ -1049,6 +1125,7 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
             depois = copy.deepcopy(atual)
             for c in CAMPOS_DO_DESENHO:
                 setattr(depois, c, copy.deepcopy(getattr(novo, c)))
+            depois.nome = novo.nome
             depois.desatualizado = False
             if forcar:
                 depois.verificacao = vf.GERADA
@@ -1118,6 +1195,8 @@ def detalhar(projeto, edificio, tipos=PADRAO, docs=None, avisos=None, pilares=No
     _avisar_lajes_nas_duas_plantas(existentes, docs, alterados, apagados, res)
     res.diferenca = cm.Diferenca(cm.DETALHAR_ELEMENTOS, edificio.id, criados=tuple(criados), alterados=tuple(alterados),
                                  apagados=tuple(apagados))
+    from estructo.aplicacoes import metalica_escala as ms
+    res.diferenca = ms.vistas_junto(edificio, res.diferenca, getattr(projeto, "criterios_pranchas", None))
     return res
 
 
@@ -1284,6 +1363,8 @@ def sem_refazer(res: Resultado, ids) -> Resultado:
     ids = set(ids)
     alterados = []
     for e in res.diferenca.alterados:
+        if e.tipo == "VistaFolha" and e.antes.documento_id in ids:      # MET.28b: a vista segue o desenho, que não mudou
+            continue
         if e.id in ids:
             depois = copy.deepcopy(e.antes)
             depois.desatualizado = True
@@ -1329,9 +1410,11 @@ def refazer_pelo_calculo(projeto, edificio, documento_id: str, grelhas=None) -> 
         setattr(depois, c, copy.deepcopy(getattr(novo, c)))
     depois.verificacao, depois.desatualizado = vf.GERADA, False
     depois.tqs_editor = {}                      # T.7: refeito pelo cálculo, deixa de ser o detalhe do TQS no editor
-    return cm.Diferenca(f"Refazer {doc.nome} pelo cálculo", edificio.id,
-                        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc),
-                                              depois=depois),))
+    depois.armadura_tekla = {}                  # TK.4c: idem, das barras que vieram do Tekla
+    from estructo.aplicacoes import metalica_escala as ms
+    return ms.vistas_junto(edificio, cm.Diferenca(
+        f"Refazer {doc.nome} pelo cálculo", edificio.id,
+        alterados=(cm.Entrada(doc.id, "DocumentoDesenho", "", antes=copy.deepcopy(doc), depois=depois),)), getattr(projeto, "criterios_pranchas", None))
 
 
 def _sem_marca_rapida(doc):

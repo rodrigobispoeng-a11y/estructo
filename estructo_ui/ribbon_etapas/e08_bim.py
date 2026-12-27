@@ -14,7 +14,10 @@ from estructo_ui.ribbon_dados import (
 # R.13 (24/12/2026): «IFC» (3 comandos) e «Coordenação» (4) numa aba só
 ETAPA = Etapa(8, "BIM", "vista3d", (
     AbaRibbon("IFC e coordenação", (GrupoRibbon("IFC", (_g("bim.exportar_ifc", "Exportar IFC", "exportar_ifc"),
-                                          _p("bim.importar_ifc", "Importar IFC", "importar_ifc"))),
+                                          _p("bim.importar_ifc", "Importar IFC", "importar_ifc"),
+                                          # 25/12/2026 (MET.22d): o IFC de fabricação vira um edifício metálico
+                                          _p("bim.edificio_do_ifc", "Edifício metálico do IFC", "novo_edificio",
+                                             palavras=("aço", "fabricação", "estrutura metálica", "TecnoMETAL", "Tekla")))),
                       # 28/11/2026 (Eng. Rodrigo): o 3D da estrutura em DXF
                       GrupoRibbon("DXF", (_g("bim.exportar_dxf_3d", "Exportar 3D em DXF", "exportar_dxf_3d",
                                              palavras=("3DFACE", "AutoCAD", "SketchUp", "Revit")),)),
@@ -67,6 +70,16 @@ ETAPA = Etapa(8, "BIM", "vista3d", (
             _p("bim.comparar_tqs", "Comparar resultados", "comparar_tqs",
                palavras=("TQS", "esforços", "reações", "As", "estribos", "envoltória", "VGESFS", "RELGER",
                          "LISPIL", "pilares")))),)),
+    # TK.1 (pedido do Eng. Rodrigo em 25/12/2026): a ponte com o Tekla Structures aberto neste computador
+    AbaRibbon("Tekla", (
+        GrupoRibbon("Tekla Structures", (
+            _g("bim.importar_tekla", "Importar do Tekla", "importar_tekla",
+               palavras=("Tekla", "Structures", "abrir modelo", "ler modelo", "ponte")),
+            # TK.2: o que mudou lá entra neste edifício
+            _g("bim.atualizar_tekla", "Atualizar pelo Tekla", "atualizar_tekla",
+               palavras=("Tekla", "Structures", "volta", "sincronizar", "comparar modelo", "ponte")),
+            _g("bim.enviar_tekla", "Enviar ao Tekla", "enviar_tekla",
+               palavras=("Tekla", "Structures", "exportar", "atualizar modelo", "ponte")))),)),
     # N.2 (PLANEJAMENTO 15.4, pedido de 10/11/2026): sólidos sem caráter estrutural, só para o IFC e a
     # compatibilização; criados na planta; Mover, Copiar, Rodar, Espelhar e Escalar são os da aba Modelo
     AbaRibbon("Volumetria", (

@@ -34,6 +34,9 @@ from estructo.puncao.calcpunc import detalhamento as cdt
 from estructo.puncao.calcpunc import exportar_dxf as cdx
 from estructo.puncao.calcpunc import relatorio_texto as rl
 
+# oráculos escritos com a altura útil da camada real (antes da D-3020)
+pytestmark = pytest.mark.usefixtures("puncao_altura_util_camadas")
+
 DADOS = Path(__file__).parent / "dados" / "puncao_calcpunc"
 ORACULO = json.loads(gzip.decompress((DADOS / "calcpunc.json.gz").read_bytes()).decode("utf-8"))
 CASOS = {c["id"]: c for c in ORACULO["casos"]}

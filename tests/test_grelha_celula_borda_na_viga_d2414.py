@@ -50,7 +50,8 @@ def test_celula_de_borda_dentro_da_viga_sem_linha():
 
 
 def test_celula_de_borda_fora_da_viga_guarda_a_linha():
-    s = _com_v1_larga(b=0.20)
+    # com a D-3896 desligada: a cubeta de 0,475 não cabe entre a face (0,10) e a nervura, e no TQS só a que cabe dá linha
+    s = _com_v1_larga(("grelha_nervurada_celula_inteira_na_borda", 0.0), b=0.20)
     assert _extensao([b for b in _barras(s, "y", 1.625) if b[0] < 1.0]) == (0.0, 0.65)
 
 
@@ -59,6 +60,7 @@ def test_com_o_criterio_desligado_a_linha_fica():
     assert [b for b in _barras(s, "y", 1.625) if b[0] < 0.6]
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_faixa_de_borda_ao_lado_da_celula_retangular():
     ligado = _barras(_com_v1_larga(), "x", 0.5175)
     assert ligado and all(b[3] == "Retangular" for b in ligado)

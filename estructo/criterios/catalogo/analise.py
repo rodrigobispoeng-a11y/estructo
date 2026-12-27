@@ -103,6 +103,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "nele, no centro da fachada de cima (sim, como o TQS; não, nos pilares que chegam ao piso)",
                       "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-2627 (padrão como o TQS)",
                       ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
+    # D-3091 (OBRA-4, V26, e uma obra de subsolo e térreo, FOR0001.POR do TQS): com «Definir cota» desligado o vento começa no
+    # piso Térreo: ele só leva a meia faixa de cima, e o S2 das outras tem z medido dele (expoente 0,128 pelas forças)
+    DefinicaoCriterio("vento_cota_inicial_no_terreo", "Vento: com a cota inicial vazia, o vento começa no Térreo (sim, como o "
+                      "TQS; não, no piso mais baixo)",
+                      "Análise global", True, 0.0, 0.0, "adimensional", "NBR 6123:2023; D-3091 (padrão como o TQS)",
+                      ("escritório", "edifício"), ("análise global (esforços)", "estabilidade global (γz)"), tipo="sim/não"),
     # DIN.1 a DIN.3 (24/12/2026, NBR 6123:2023, seção 9): desligado como o TQS («Análise dinâmica modal e de vento»)
     DefinicaoCriterio("vento_analise_dinamica", "Vento: análise dinâmica (modos do edifício, acelerações de conforto e "
                       "resposta dinâmica nas forças)", "Análise global", "não", 0.0, 0.0, "adimensional",
@@ -263,6 +269,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Estabilidade: γz, FAVt, P-Δ e NLFG com o módulo do concreto em tf/m² a 10 kN por tf, 1,9 % menor (1 sim, como o TQS; 0 o módulo da 8.2.8)",
                       "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-2600; 8.2.8)",
                       ("escritório", "edifício"), ("estabilidade global (γz)",)),
+    # D-3090 (OBRA-4 e outra obra com blocos abaixo da fundação, PORALF.LST do TQS): o M1 é medido da «Cota inicial», a do
+    # pavimento mais baixo, e não do apoio mais fundo (DFS dos blocos, poço do elevador)
+    DefinicaoCriterio("gama_z_cota_do_pavimento",
+                      "Estabilidade: momento de tombamento (M1 do γz e desaprumo) medido do pavimento mais baixo (1 sim, como o TQS; 0 do apoio mais fundo)",
+                      "Análise global", 1.0, 0.0, 1.0, "adimensional", "critério de modelo (D-3090)",
+                      ("escritório", "edifício"), ("estabilidade global (γz)",)),
     # D-2603 (EST-OP-CARGAS-16B, PORTELS.POR, PORALF.LST e GRELHANL.DAT do TQS): o mesmo módulo em tf/m² a 10 kN por tf nos
     # deslocamentos de serviço do vento e nas flechas da grelha (na não linear, também o fct e o Es)
     DefinicaoCriterio("servico_modulo_tf_tqs",
@@ -315,6 +327,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "de lado, 2 pelo modelo)", "Pórtico espacial", 2.0, 0.0, 2.0, "adimensional",
                       "critério de modelo (D-1811, .RSX do TQS V22 em Modelo VI; D-1528, .POR do TQS V26 em Modelo IV)",
                       ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_p1_de_lado_secao_lancada", "Pórtico: ligação da viga que passa fora da seção do pilar com o B e o H da seção como "
+                      "lançada (1 = sim, como o TQS; 0 = o lado perpendicular à viga como altura)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j7, D-4230: FOR*MSE.GRE do TQS V25, OBRA-15)", ("escritório", "edifício"), _GLOBAL),
     # D-1970 (11/12/2026, OBRA-9): duas vigas DIFERENTES alinhadas, uma de cada lado do pilar e no mesmo ponto (V7 e V8
     # no P12 do Térreo). No Modelo VI do TQS V22 (FOR0001.POR/.RSX, caso VTN) há UMA barra P1 (nó próprio da V7 → pilar)
     # e a ponta da V8 gira junto com o nó da V7 (Δθ 0,19 mrad nas duas; momento na P1 = o desbalanceado, 1,4 kN·m):
@@ -365,6 +381,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_tirante_articulado", "Pórtico: pilar tirante articulado nas pontas (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1813, .POR do TQS V22)", ("escritório", "edifício"), _GLOBAL),
+    # D-4080 (OBRA-9, FOR0001.POR/.RSX do TQS V25): o tirante encurta com a área × 1 nas verticais, enquanto os outros 87
+    # lances saem com × 3 (VTN) e × 10 (principal). 1 = como o TQS; 0 = × MULAXI como os outros pilares (regra antiga).
+    DefinicaoCriterio("portico_tirante_sem_mulaxi", "Pórtico: pilar tirante sem o multiplicador de área das verticais, "
+                      "MULAXI (1 sim, 0 não)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-4080, .POR e .RSX do TQS V25)", ("escritório", "edifício"), _GLOBAL),
+    # D-4081 (OBRA-9, caso do empuxo no FOR0001.POR do TQS V25): só recebe a carga da linha de empuxo o pilar cuja projeção
+    # encosta no trecho dela. 1 = como o TQS; 0 = todos com a face a até 1,00 m do trecho (regra antiga).
+    DefinicaoCriterio("empuxo_pilar_no_trecho", "Pórtico: empuxo só nos pilares de frente para o trecho carregado "
+                      "(1 sim, 0 todos a até 1 m)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-4081, .POR do TQS V25)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_lepmol", "Pórtico: multiplicador da largura de apoio da mola (LEPMOL)",
                       "Pórtico espacial", 1.5, 0.1, 10.0, "adimensional",
                       "critério de modelo (P2)", ("escritório", "edifício"), _GLOBAL),
@@ -381,6 +407,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: trecho deformável a partir da face − 0,3·h também no pilar retangular (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-1968, .POR do TQS V26)", ("escritório", "edifício"), _GLOBAL),
+    # D-3121 (OBRA-8, FOR0001.POR do TQS V26, 64 barras da planta da fundação): a viga que chega ao bloco começa a deformar
+    # no contorno dele menos 0,3·h e liga à base do pilar sem a mola P1. 1 = como o TQS; 0 = na seção do pilar.
+    DefinicaoCriterio("portico_trecho_rigido_no_bloco",
+                      "Pórtico: viga da fundação com o trecho deformável a partir do contorno do bloco ou da sapata (1 sim, 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3121, .POR do TQS V26; D-4237, V25)", ("escritório", "edifício"), _GLOBAL),
     # D-1969 (OBRA-4, FOR0001.POR do TQS V26): viga inclinada em relação aos lados do pilar retangular: Capo e Lapo
     # da mola P1 pelas cordas do pilar no eixo real da viga (regra D-375). 1 = como o TQS; 0 = cordas pelo centro (D-795).
     DefinicaoCriterio("portico_p1_inclinada_corda_eixo",
@@ -576,6 +608,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2406: FOR0006MSE.GRE do TQS V26, Cobertura do EST-OP-TRANS-5, nó 1503 "
                       "da V5 no P8, RIGID 33/34/2991 e ligação 5728)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_face_no_apoio_da_viga",
+                      "Pórtico (Modelo VI): a linha da laje que chega ao lado comprido do pilar, junto do apoio de uma viga, liga por "
+                      "elo rígido ao nó central da viga (1 = sim, como o TQS; 0 = ao centro do pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11b2c11, D-3018: FOR0011MSE.GRE da OBRA-7, P1, RIGID ao nó 30)",
+                      ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_laje_no_apoio_junto_do_centro",
+                      "Pórtico (Modelo VI): a laje que chega ao centro do pilar vai ao nó da viga que acaba nele a até 5 mm do centro "
+                      "(1 = sim, como o TQS; 0 = direto ao centro do pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j7, D-4232: FOR0006MSE.GRE do TQS V25, OBRA-15)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_no_do_apoio_fora_do_centro",
+                      "Pórtico (Modelo VI): o apoio de viga fora do centro do pilar a que chegam faces da laje tem nó próprio, "
+                      "com a ligação P1 da viga (1 = sim, como o TQS; 0 = essas faces vão ao centro do pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j4, D-3893: FOR0004MSE.GRE do TQS V25 de uma obra real, pilares girados P7 e P10, "
+                      "nós 461 e 553 com as ligações 3553 e 3555)",
+                      ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_vi_atravessa_no_central",
                       "Pórtico (Modelo VI): a vigota ou transversal que atravessa o pilar com viga liga por elo rígido ao nó "
                       "central da viga (1 = sim, como o TQS; 0 = a um nó no vão dela, 1 cm além da ligação P1)",
@@ -602,6 +652,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2593: FOR0003MSE.GRE do TQS V26, Tipos do EST-OP-PROTENDIDAS-5VI, P6 e P7, "
                       "nós 1255 e 2357 e ligações 6751 e 6752)", ("escritório", "edifício"), _GLOBAL),
+    # D-3516 (VI.11g6, 26/12/2026): I3 das barras de laje nos FOR<n>MSE.GRE do TQS V26 = h·b³/12, em todas as seções
+    DefinicaoCriterio("portico_vi_laje_inercia_no_plano",
+                      "Pórtico (Modelo VI): barras de laje com a inércia inteira no plano do piso, sem a redução da flexão "
+                      "(1 sim, como o TQS; 0 a mesma redução da flexão)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3516: seções dos FOR000xMSE.GRE do EST-OP-NUCLEO, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_nervura_plano_da_alma",
+                      "Pórtico (Modelo VI): inércia da nervura no plano do piso só com a alma, h·bw³/12 (1 = sim, como o TQS; 0 = com a mesa)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3915: FOR*MSE.GRE do TQS V25 das obras 6, 9 e 15)", ("escritório", "edifício"), _GLOBAL),
     # D-2930 (VI.11f2, 24/12/2026): no Modelo VI o TQS troca a barra única do pilar «DSC 1» pelas faixas dele
     DefinicaoCriterio("portico_vi_pilar_em_faixas",
                       "Pórtico (Modelo VI): pilar-parede com inércia à torção aproximada dividido nas faixas dele, com a viga e "
@@ -630,6 +691,46 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-3012: FOR0006MSE.GRE do TQS, LAZER da OBRA-7, P518, nós 2994 e 2996)",
                       ("escritório", "edifício"), _GLOBAL),
+    # D-2936 (VI.11f6, 25/12/2026): os lances e os patamares da escada dentro do pórtico, como o superelemento do TQS
+    DefinicaoCriterio("portico_vi_escadas",
+                      "Pórtico (Modelo VI): lances lisos e patamares sem outro apoio como lajes inclinadas no pórtico (1 sim, "
+                      "como o TQS; 0 só como carga nas pontas, D-114 e D-3006)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-2936: FOR0014MSE.GRE da OBRA-7 e os da OBRA-8, TQS V22)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_escadas_divisor_axial",
+                      "Pórtico (Modelo VI): divisor da área das barras dos lances e patamares de escada",
+                      "Pórtico espacial", 10.0, 1.0, 1000.0, "adimensional",
+                      "critério de modelo (D-2936: área das barras de 0,35 × 0,12 e 0,35 × 0,14 no FOR0014MSE.GRE do TQS "
+                      "V22, OBRA-7, e 0,35 × 0,15 no FOR0008MSE.GRE da OBRA-8, também V22)", ("escritório", "edifício"), _GLOBAL),
+    # D-3873 (VI.11k, 26/12/2026): o lance chega à viga articulado, como o superelemento do TQS
+    DefinicaoCriterio("portico_vi_escadas_articuladas_na_viga",
+                      "Pórtico (Modelo VI): ponta do lance de escada sobre uma viga articulada na flexão (1 sim, como o TQS; 0 contínua)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3873: código 000010 das barras do lance nos FOR<n>MSE.GRE do EST-OP-ESCADA, TQS V26, e da OBRA-4)",
+                      ("escritório", "edifício"), _GLOBAL),
+    # D-3874 (VI.11k, 26/12/2026): a linha da escada que entra num pilar apoia nele, como a da laje
+    DefinicaoCriterio("portico_vi_escadas_no_pilar",
+                      "Pórtico (Modelo VI): a linha da malha do lance ou do patamar que acaba num pilar apoia nele pela mola das lajes (1 sim, como o "
+                      "TQS; 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3874: barras RIGID 2200 e 2881 do FOR0004MSE.GRE do EST-OP-ESCADA, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
+    # D-3877 (VI.11k, 26/12/2026): a faixa na borda livre da escada, só na planta com laje nervurada ou treliçada
+    DefinicaoCriterio("portico_vi_escadas_faixa_da_borda",
+                      "Pórtico (Modelo VI): faixa de 1/20 da malha na borda livre dos lances e patamares (1 só na planta com laje nervurada ou "
+                      "treliçada, como o TQS; 0 nunca; 2 sempre)",
+                      "Pórtico espacial", 1.0, 0.0, 2.0, "adimensional",
+                      "critério de modelo (D-3877: as faixas estão nos FOR<n>MSE.GRE da OBRA-4, com treliçadas, e não no do EST-OP-ESCADA, só com "
+                      "maciças, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
+    # D-3878 (VI.11k, 26/12/2026): o lance que chega à viga pela ponta é mesa dela na rigidez, como o TQS
+    DefinicaoCriterio("portico_vi_mesa_do_lance",
+                      "Pórtico (Modelo VI): o lance de escada que chega à viga pela ponta conta na mesa colaborante dela, só na rigidez (1 sim, "
+                      "como o TQS; 0 não)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3878: largura da mesa da V5 no FOR0004MSE.GRE do EST-OP-ESCADA e da viga da escada no FOR0008MSE.GRE "
+                      "da OBRA-4, TQS V26)",
+                      ("escritório", "edifício"), _GLOBAL),
     # D-2440 (VI.11d2f, 21/12/2026): vigas de transição no Modelo VI ligadas ao nó do superelemento, como o TQS
     DefinicaoCriterio("portico_vi_transicao_no_do_superelemento",
                       "Pórtico (Modelo VI): a viga de transição (pilar nascendo no vão ou na ponta) chega ao pilar pelo "
@@ -639,6 +740,33 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (D-2440: FOR0001.POR e FOR0003MSEE5p01.RSX do TQS V25, Transição do "
                       "EST-OP-TRANS-5; ligações 5211/5203/5220 em flexão, 5200/5217/5219/5223 sem esforço)",
                       ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_transicao_por_vao", "Modelo VI: na viga de transição, só o vão em que o pilar nasce fica no pórtico, e no "
+                      "pilar cada lado chega pela sua P1 (1 = sim, como o TQS; 0 = a viga inteira)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j7, D-4087: FOR0001.POR e FOR0007MSE.GRE do TQS, OBRA-15)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_laje_lisa_lados_do_pilar", "Modelo VI: a ligação da laje sem viga no pilar usa os lados da seção, antes do giro "
+                      "do pilar na planta (1 = sim, como o TQS; 0 = os lados em x e y da planta, só nos pilares alinhados aos eixos)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3991: FOR0004MSE.GRE do TQS V25, OBRA-6)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_face_no_pilar_da_grelha", "Modelo VI: a face da laje vai ao pilar em que ela apoia na grelha, também com outro "
+                      "pilar nascendo sobre ele (1 = sim, como o TQS; 0 = o nó de pilar mais perto da face)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3990: FOR0004MSE.GRE do TQS V25, OBRA-6)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_no_da_viga_no_apoio", "Modelo VI: o nó da viga que termina no pilar fica no apoio dela, com o braço rígido "
+                      "do lado do pilar (1 = sim, como o TQS; 0 = nó no centro do pilar)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3918: FOR0006MSE.GRE e FOR0001.POR do TQS V25, OBRA-6)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_central_so_no_centro_do_pilar",
+                      "Pórtico (Modelo VI): as faces da laje que vão ao centro do pilar só se ligam ao nó da viga quando o eixo dela passa por ele; "
+                      "ao lado dele, têm ligação própria ao pilar (1 = sim, como o TQS; 0 = vão ao nó da viga)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3911: FOR0005MSE.GRE do TQS V25 da OBRA-9)",
+                      ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vi_laje_lisa_viga_ao_lado",
+                      "Pórtico (Modelo VI): a laje presa no centro do pilar tem a ligação da laje lisa também com viga passando ao lado do "
+                      "centro (1 = sim, como o TQS; 0 = elo rígido)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j6, D-4084: FOR0005MSE.GRE do TQS V25 da OBRA-9)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_p1_fator_inercia", "Pórtico: fator da inércia do trecho flexível P1",
                       "Pórtico espacial", 0.75, 0.01, 10.0, "adimensional",
                       "critério de modelo (medido no CT-D1, D-188)", ("escritório", "edifício"), _GLOBAL),
@@ -684,6 +812,21 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("portico_p1_corda_circular", "Pórtico: P1 de viga fora do centro do pilar circular com Capo = Lapo = corda no eixo da viga",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (.RSX do TQS V22, OBRA-9, D-2044)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_p1_circular_poligono", "Pórtico: P1 no pilar circular pelas cordas do polígono de 16 lados (Capo na direção da viga, "
+                      "Lapo na perpendicular); viga que passa ao lado, pela inércia do pilar (1 = sim, como o TQS; 0 = Capo = Lapo = corda)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3912: GREFOR.LST e FOR*MSE.GRE do TQS V25, OBRA-9)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("vigas_canto_desenhado_liga", "Pórtico e grelha: pontas de vigas desenhadas face a face, sem se tocar, formam canto em L "
+                      "(1 = sim; 0 = só ligam as que têm o mesmo ponto, como o edifício lido do TQS)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (K.2c; VI.11j5, D-3919: LDF e FOR0001.POR do TQS V25, OBRA-6)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vigas_sem_contato_soltas", "Pórtico: vigas que se cruzam em planta com folga entre as alturas (DFS) não se "
+                      "ligam (1 = sim, como o TQS; 0 = elo rígido entre elas)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3917: FOR*.POR do TQS V25, OBRA-6)", ("escritório", "edifício"), _GLOBAL),
+    DefinicaoCriterio("portico_vigas_sem_contato_folga", "Pórtico: distância livre na altura a partir da qual as vigas que se cruzam em planta não se ligam",
+                      "Pórtico espacial", 0.0, 0.0, 5.0, "comprimento",
+                      "critério de modelo (VI.11j6, D-3917: EST-NIVEIS-SONDA2 no TQS V26.8, liga com 0 e não liga com 0,10 m ou mais)", ("escritório", "edifício"), _GLOBAL),
     DefinicaoCriterio("portico_j_pilar_poligonal", "Pórtico: constante de torção dos pilares poligonais (L, U, polígono), em m⁴",
                       "Pórtico espacial", 1.0e-5, 1.0e-12, 1.0, "inercia",
                       "critério de modelo (torção do pilar poligonal desprezada, CT-D1-0, D-180)",
@@ -774,6 +917,11 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "lado da maciça)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-2046, como o Modelo VI do TQS)", ("escritório", "edifício"),
                       _GLOBAL),
+    # D-2935 (25/12/2026, FOR*MSE.GRE do TQS V22 na OBRA-7): ao lado da nervurada bidirecional de capa 0,07 as vigas do superelemento
+    # são T com a capa e meio vazio de aba (0,23), como no Modelo IV (D-1965); 0 = retangulares, a regra da D-1415 para toda nervurada
+    DefinicaoCriterio("portico_mesa_nervurada_vi", "Pórtico (Modelo VI): mesa colaborante da viga ao lado de nervurada com a capa "
+                      "mínima (1 sim, como o TQS; 0 viga retangular)", "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (superelementos do TQS V22, D-2935)", ("escritório", "edifício"), _GLOBAL),
     # D-1558 (11/12/2026): o TQS V26 não limita a mesa pela geometria da laje (b1 ≤ 0,5·b2 pela viga vizinha e b3 ≤ b4
     # pelo bordo livre, NBR 6118, item 14.6.2.2): no FOR0001.POR de 4 obras a mesa é 0,1·a com a vizinha ou o bordo
     # perto. 0 faz como ele; vale também para a grelha, que usa a mesa do pórtico (K.3d7a)
@@ -790,6 +938,17 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "NBR 6118 14.6.2.2 e 14.6.2.4; RELGER e .GRE do TQS V26 na obra-padrão (D-2315)",
                       ("escritório", "edifício"), _GLOBAL),
+    # D-2988 (VI.11f4e, 25/12/2026): a viga que passa do pilar da ponta só até o eixo da viga do canto. RELGER da OBRA-10
+    # limpa: V211, V218, V309 e V320 (4 e 6 cm além da face) com 0,75·ℓ; V319 (71 cm) com o balanço contado
+    DefinicaoCriterio("portico_mesa_ponta_curta", "Mesa colaborante: pedaço da viga além do pilar da ponta que não "
+                      "conta como balanço (até este comprimento livre, como o TQS; 0 conta sempre)", "Pórtico espacial", 0.50, 0.0, 2.0,
+                      "comprimento", "NBR 6118 14.6.2.2; RELGER do TQS V26 na OBRA-10 (D-2988)",
+                      ("escritório", "edifício"), _GLOBAL),
+    # D-3151 (VI.11f4k, 25/12/2026): viga invertida, laje encostada embaixo; bf e hf inferiores da SECOES do .POR em 12 vigas
+    DefinicaoCriterio("portico_mesa_inferior", "Mesa colaborante: a laje maciça encostada no fundo da viga (viga invertida) é mesa "
+                      "inferior no trecho de momento negativo (1 sim, como o TQS; 0 a viga fica sem ela)", "Pórtico espacial",
+                      1.0, 0.0, 1.0, "adimensional", "NBR 6118 14.6.2.2; FOR0001.POR do TQS da OBRA-3, OBRA-11, OBRA-12 e "
+                      "OBRA-13 (D-3151)", ("escritório", "edifício"), _GLOBAL),
     # D-2442 (VI.11d2g, EST-OP-TRANS-5): a viga que termina na viga de transição no ponto em que um pilar nasce nela se
     # apoia na de baixo (o vão não vira balanço); FOR0001.POR do TQS V25, seção 16 da V8, bf 1,067
     DefinicaoCriterio("portico_apoio_em_viga_sob_pilar_nascendo", "Pórtico: a viga que termina sobre outra viga no "
@@ -868,6 +1027,14 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Pórtico: mesa da viga ao lado de nervurada até metade do vão livre entre as nervuras (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1965, NBR 6118 14.6.2.2 como o TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    # D-3910 (26/12/2026, FOR0001.POR e FOR000xM.GRE do TQS V25 da OBRA-6): a mesa ao lado da nervurada é o meio vazio também nas
+    # vigas curtas (vãos de 1,2 a 2,2 m, 0,1·a de 12 a 17 cm, meio vazio de 23,5)
+    DefinicaoCriterio("portico_mesa_nervurada_sem_vao",
+                      "Pórtico e grelha: mesa da viga ao lado de nervurada com a metade do vão livre entre as nervuras em qualquer vão "
+                      "(1 = como o TQS; 0 = também até 0,1·a)",
+                      "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3910)", ("escritório", "edifício"),
                       _GLOBAL),
     # VI.11z36 (20/12/2026, D-2363): o meio vazio da D-1965 limita a mesa só na rigidez (.GRE/.POR); a flexão da viga
     # usa a mesa até 0,1·a, como o «BCs» do RELGER do TQS V26 (obra-padrão e OBRA-4); 0 = o limite também na flexão
@@ -983,9 +1150,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     # IP.2c (D-1372): a laje como mola no pórtico do Modelo IV, na base do pilar que nasce nela e no apoio elástico na
     # planta (fundação fictícia do TQS), com a rigidez tirada da grelha da planta (o Modelo VI do TQS a tem no pórtico)
     DefinicaoCriterio("portico_mola_da_laje",
-                      "Pórtico: base do pilar que nasce em laje e apoio na planta com a rigidez da laje (1 sim, 0 não)",
+                      "Pórtico: base do pilar que nasce em laje com a rigidez da laje (1 sim, 0 não)",
                       "Pórtico espacial", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (hipótese D-1372, como a laje do Modelo VI do TQS)", ("escritório", "edifício"),
+                      _GLOBAL),
+    DefinicaoCriterio("portico_apoio_na_planta_com_laje",
+                      "Pórtico: o apoio elástico na planta (fundação fictícia) soma a rigidez da laje às molas digitadas, no Modelo IV "
+                      "(0 = só as molas digitadas, como o TQS; 1 = com a laje)",
+                      "Pórtico espacial", 0.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4j, D-3137: FOR0001.POR da OBRA-12)", ("escritório", "edifício"),
                       _GLOBAL),
     # IP.2e (D-1373): o giro que a laje carregada impõe à base do pilar que nasce nela (equivalente de Thévenin)
     DefinicaoCriterio("portico_giro_da_laje",
@@ -1109,6 +1282,18 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "elásticas com 10 vezes o E do concreto e seção 1 × 1 m (1, como o TQS; 0 corpo rígido)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2419)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3784 (26/12/2026, FOR0004M.GRE do TQS V26 do EST-OP-OBLIQUA, Tipo): na maciça os 5 cm contam do início da ponta de 1 cm
+    DefinicaoCriterio("grelha_cruzamento_ponta_macica",
+                      "Grelha: na laje maciça, o cruzamento junto do pilar fica sem nó até a distância mínima contada do início da "
+                      "ponta plastificada (1, como o TQS; 0 contada da face do pilar)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3784)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3785 (26/12/2026, FOR0004M.GRE do TQS V26 do EST-OP-OBLIQUA, Tipo): cruzamentos entre a face e o eixo da viga a 45° (V9)
+    DefinicaoCriterio("grelha_cruzamento_faixa_viga_obliqua",
+                      "Grelha: na laje maciça, as linhas da malha se cruzam com nó também entre a face e o eixo da viga oblíqua, e vão "
+                      "de eixo a eixo no canto de duas vigas (1, como o TQS; 0 só fora das faixas das vigas)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3785)", ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2420 (21/12/2026, FOR0003M.GRE do TQS V25 do modelo de geometria, Piso 1): no capitel, junto do pilar sem viga,
     # só o cruzamento na ponta de 1 cm fica sem nó (P6, 0,5 cm da face); além dela o nó fica (P7 girado, 4,5 cm da face)
     DefinicaoCriterio("grelha_cruzamento_ponta_capitel",
@@ -1146,6 +1331,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "linha de bordo no furo)",
                       "Modelo de grelha", 0.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2461)", ("escritório", "edifício", "pavimento"), _GRELHA),
+    # VI.11g4 (25/12/2026; D-3513): poço rente à V5 no FOR0004M.GRE do EST-OP-NUCLEO (TQS V26.8)
+    DefinicaoCriterio("grelha_laje_ate_o_furo_encostado",
+                      "Grelha: trecho da laje maciça do eixo da viga ao furo encostado nela (1, como o TQS; 0 = sem barra)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (FOR0004M.GRE do EST-OP-NUCLEO; D-3513)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     # VI.11e6c (24/12/2026; D-192, D-1070 e D-2337): laje lisa maciça com bordo livre no .GRE do TQS V25 (EST-OP-LAJES-PUN)
     DefinicaoCriterio("grelha_bordo_livre_tqs",
                       "Grelha: malha da maciça junto do bordo livre como o TQS (1, padrão): sem barra sobre o próprio bordo, "
@@ -1280,13 +1471,15 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-1976)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2101 (OBRA-9, L206 junto do P14, .GRE do TQS V22): a nervura de travamento da treliçada que chega ao pilar do
-    # canto reentrante acaba solta na face, sem o apoio G11 da laje no pilar
+    # canto reentrante acaba solta na face, sem o apoio G11 da laje no pilar. D-3855: no TQS V25 (a mesma obra remontada) ela
+    # vai por barra rígida ao apoio do centro do pilar
     DefinicaoCriterio("grelha_travamento_solto_no_pilar",
                       "Grelha: nervura de travamento da treliçada que chega à face do pilar do canto reentrante (do "
                       "outro lado, dentro da viga paralela, aquém do eixo; nenhuma viga cortando dentro do pilar) "
-                      "acaba solta, como o TQS (1 sim; 0 apoia na face pelo G11)",
-                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
-                      "critério de modelo (medido no .GRE do TQS V22 da OBRA-9, D-2101)",
+                      "vai por barra rígida ao centro do pilar, como o TQS V25 (2); acaba solta, como o V22 (1); apoia na "
+                      "face pelo G11 (0)",
+                      "Modelo de grelha", 2.0, 0.0, 2.0, "adimensional",
+                      "critério de modelo (medido nos .GRE do TQS V22 e V25 da OBRA-9, D-2101 e D-3855)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_laje_na_viga_do_contorno",
                       "Grelha: com duas vigas quase no mesmo eixo, em níveis diferentes, a laje apoia na viga que está no "
@@ -1300,17 +1493,64 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4c, D-2981: FOR0006MSE.GRE e FOR0001.POR da OBRA-10)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_rampa_separada_da_viga",
+                      "Grelha: a viga inclinada (rampa) no mesmo eixo de uma viga plana tem nós próprios e leva só a laje da "
+                      "rampa; as duas se ligam só onde as alturas se encontram (1 = sim, como o TQS; 0 = nós comuns no eixo)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11h5, D-2998: FOR0005M.GRE da OBRA-8)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_base_elastica_volta_as_vigas",
+                      "Pórtico (Modelo IV): a reação do solo sob a laje em base elástica cercada de vigas volta às vigas, na mais perto de "
+                      "cada nó da malha (1 = sim, como o TQS; 0 = fica no solo)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11h6, D-3124: FOR0003M.GRE e FOR0001.POR da OBRA-8)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_cruzamento_junto_viga_sem_no",
+                      "Grelha: a linha da laje que termina numa viga passa sem nó pelas linhas a até 5 cm do eixo dela (a distância mínima "
+                      "do contorno; 1 = sim, como o TQS; 0 = com nó)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11h6, D-3126: CRITGRE.DAT e .GRE das OBRA-7 e OBRA-8)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_cruzamento_dentro_da_viga",
+                      "Grelha: na laje com nervuras, nó onde duas linhas se cruzam entre a face e o eixo de uma viga inclinada "
+                      "(1 = sim, como o TQS; 0 = as linhas passam sem se ligar)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j4, D-3899: FOR0004M, FOR0005M e FOR0006M.GRE da OBRA-6)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_cruzamento_toco_pilar_viga",
+                      "Grelha: nó no cruzamento com o toco da laje entre a face do pilar e a viga, até 10 cm mais a ponta plastificada "
+                      "(1 = sim, como o TQS; 0 = vale a distância mínima à ponta)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j6, D-4082: FOR0005M e FOR0006M.GRE da OBRA-6)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_pilar_circular_poligono",
+                      "Grelha: pilar circular como polígono de 16 lados (1 = sim, como o TQS; 0 = círculo)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j6, D-4083: FOR0003M a FOR0005M.GRE da OBRA-9)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_transversal_ate_a_vigota",
                       "Grelha: transversal da treliçada limitada de vigota a vigota chega à vigota mesmo quando a faixa de uma viga "
                       "a corta logo antes dela (1 = sim, como o TQS; 0 = para na faixa da viga)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4c, D-2982: FOR0007M.GRE da OBRA-10)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_vigota_solta_na_faixa_da_viga",
+                      "Grelha: a vigota da treliçada que entra sem apoio na faixa de uma viga paralela segue dentro dela até o "
+                      "próximo apoio (1 = sim, como o TQS; 0 = para na faixa, solta)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4i, D-3138: FOR0006M.GRE da OBRA-10)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_faixa_curta_sem_barra",
                       "Grelha: faixa maciça de borda da treliçada mais curta que um bloco não tem barra; a carga dela vai às "
                       "vigotas (1 = sim, como o TQS; 0 = com barra)",
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4c, D-2984, hipótese: FOR0005M.GRE da OBRA-10, L102)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_faixa_larga_transversais",
+                      "Grelha: na faixa maciça de borda da treliçada em que cabe uma fileira de blocos, as barras transversais seguem a "
+                      "divisão dos blocos (1 = sim, como o TQS; 0 = só os travamentos)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4j, D-3136: FOR*M.GRE das OBRA-9 e OBRA-12)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2102 (OBRA-3, Cobertura, P19, e OBRA-13, Superior, P11, .GRE do TQS V22): a linha da treliçada também
     # atravessa o pilar saindo no sentido decrescente da coordenada
@@ -1372,6 +1612,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (FOR0004M.GRE do TQS V26 na obra-padrão, D-2326)", ("escritório", "edifício"),
                       _GLOBAL),
+    # VI.11f4d (25/12/2026, D-2985): no Modelo VI a laje nervurada ou treliçada não dá mesa à viga na rigidez (D-1415), mas a
+    # flexão usa a mesa da capa (VIGAS/RELGER.LST da OBRA-10: Esp.LS 0,04 e BCs 0,36 a 1,61 nas vigas da Cobertura)
+    DefinicaoCriterio("grelha_mesa_vi_na_flexao", "Modelo VI: a flexão da viga ao lado de laje nervurada ou treliçada "
+                      "usa a mesa da capa (1 sim, como o TQS; 0 seção retangular)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (RELGER do TQS V26, D-2985); largura pelo item 14.6.2.2 da NBR 6118",
+                      ("escritório", "edifício"), _GLOBAL),
     # VI.11e3e5 (22/12/2026, D-2551): ao lado de nervurada UNIDIRECIONAL a viga fica retangular na grelha e no pórtico do
     # TQS V26 (EST-OP-LAJES-UNI2, Piso 1: 142 barras 15 × 50 sem mesa no FOR0003M.GRE; I2 = 0,4·b·h³/12 no FOR0001.POR),
     # mesmo com a capa de 5 cm, que na bidirecional dá mesa (D-2307); a flexão segue com a mesa da capa (BCs do RELGER)
@@ -1480,6 +1727,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (VI.11f4b, D-2947: FOR*M.GRE de sete obras)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_trelicada_toco_viga_vigota", "Grelha: o pedaço de nervura de travamento entre a viga e a "
+                      "primeira vigota não tem barra quando é mais curto que esta fração da largura do bloco (0,5 = como o "
+                      "TQS; 0 = sempre com barra)",
+                      "Modelo de grelha", 0.5, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11f4d, D-2986: FOR*M.GRE da OBRA-2, da OBRA-10 e da OBRA-12)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_trelicada_macico_cortes_dos_blocos", "Grelha: o buraco de bloco da treliçada se divide nas "
                       "pontas dos blocos das outras fileiras; sem nenhuma dentro dele, é só o travamento (1 = sim, como o "
                       "TQS; 0 = nas faces do pilar e perto das pontas do buraco)",
@@ -1553,6 +1806,16 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "lado dele, da nervura inteira à borda do furo, e a nervura cortada para nela (1 = como o TQS, "
                       "padrão; 0 = linhas no centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 1.0,
                       "adimensional", "critério de modelo (VI.11e3n, D-2616)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_nervurada_bi_particao_furos", "Grelha: na nervurada bidirecional com furo fora do caso da moldura, "
+                      "linhas nas tiras entre as faces das cubetas e as bordas dos furos (1 = só no Modelo VI, como o TQS, padrão; "
+                      "2 = também no Modelo IV; 0 = linhas no centro das células sem cubeta)", "Modelo de grelha", 1.0, 0.0, 2.0,
+                      "adimensional", "critério de modelo (VI.11f3, D-2934 e D-3123)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_nervurada_linha_na_viga_de_borda", "Grelha: na nervurada bidirecional, a linha da laje que cai dentro da "
+                      "largura de uma viga paralela sem laje do outro lado corre por dentro dela (1 = só no Modelo IV, como o TQS, "
+                      "padrão; 2 = também no Modelo VI; 0 = só a viga)", "Modelo de grelha", 1.0, 0.0, 2.0,
+                      "adimensional", "critério de modelo (VI.11f6, D-2937; D-2121)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     DefinicaoCriterio("grelha_espacamento_trelicada", "Grelha: espaçamento das linhas transversais da treliçada (capa)",
                       "Modelo de grelha", 0.35, 0.10, 1.00, "comprimento",
@@ -1653,6 +1916,24 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", True, 0.0, 0.0, "adimensional",
                       "critério de modelo (D-2421; FOR*M.GRE do TQS V26)", ("escritório", "edifício"), _GRELHA,
                       tipo="sim/não"),
+    # D-2995 (sonda EST-SONDA-NERV, nervuradas em L, U e T): cada barra maciça leva ao menos p·b/2
+    DefinicaoCriterio("grelha_resto_nervurada_minimo_tqs",
+                      "Resto das cargas da laje nervurada: cada faixa e célula sem fôrma leva ao menos a metade da carga da "
+                      "largura dela, mesmo que o total passe da carga da laje (contorno recortado); sim, como o TQS; não, só "
+                      "o resto. Só vale com o critério «resto pela largura» ligado", "Modelo de grelha", True, 0.0, 0.0,
+                      "adimensional", "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_nervurada_faixa_larga_tqs",
+                      "Nervurada bidirecional: faixa maciça de borda com mais de 4,5 larguras médias da nervura cortada em "
+                      "barras de quatro larguras a partir da face da viga, sem linhas de nervura dentro dela; sim, como o "
+                      "TQS; não, linhas de nervura no intereixo", "Modelo de grelha", True, 0.0, 0.0, "adimensional",
+                      "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"), _GRELHA,
+                      tipo="sim/não"),
+    DefinicaoCriterio("grelha_nervurada_linha_pilar_tqs",
+                      "Nervurada bidirecional: o pilar já cruzado por uma linha da malha numa das direções não ganha outra "
+                      "linha pelo centro; sim, como o TQS; não, uma linha em cada direção", "Modelo de grelha", True, 0.0,
+                      0.0, "adimensional", "critério de modelo (D-2995; FOR*M.GRE do TQS)", ("escritório", "edifício"),
+                      _GRELHA, tipo="sim/não"),
     DefinicaoCriterio("grelha_pp_nervurada_fator_total_tqs",
                       "Fator sobre o peso próprio total da laje nervurada com o critério «PP da nervurada como o TQS» "
                       "(o TQS V26 lança 1,01 × γ·volume; origem não achada)",
@@ -1764,6 +2045,42 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
                       "critério de modelo (D-2405: FOR0006M.GRE do TQS V26.8.42, Cobertura do EST-OP-TRANS-5, linha "
                       "x = 12,25 da V5 à face do P8 a 45°, barras 2995, 2993, 2994 e RIGID 2991)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    DefinicaoCriterio("grelha_alem_do_eixo_sem_circular",
+                      "Grelha: a linha da laje que chega ao eixo da viga com um pilar circular do outro lado acaba no eixo (1 = sim, como o TQS; "
+                      "0 = segue até a face do pilar, como no pilar girado)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (VI.11j5, D-3913: FOR0005MSE.GRE do TQS V25 da OBRA-9)", ("escritório", "edifício"), _GLOBAL),
+    # D-3890 (VI.11j4, 26/12/2026): o RIGID da face da laje vai ao apoio do pilar mais perto da linha, também o da viga
+    # que a linha não cruza
+    DefinicaoCriterio("grelha_face_no_apoio_mais_perto",
+                      "Grelha: a barra rígida da face da laje no pilar vai ao apoio mais perto da linha entre todas as "
+                      "vigas que se apoiam nele e o centroide, como o TQS (1 sim, 0 só a viga que a linha cruza)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3890: FOR*M.GRE do TQS V25 e V26 de cinco obras reais, 62 de 64 faces; as outras duas, "
+                      "empate de 4 mm)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3894 (VI.11j4): inércia da nervura do cadastro da fôrma (INER da NERV)
+    DefinicaoCriterio("grelha_inercia_nervura_tabela",
+                      "Grelha: a nervura da laje nervurada bidirecional usa a inércia à flexão do cadastro da fôrma "
+                      "importada do TQS, como o TQS (1 sim, 0 a das medidas da nervura)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3894: INER da NERV no LDF × seção da nervura do FOR*M.GRE do TQS V25)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3896 (VI.11j4): a cubeta que não cabe inteira na faixa maciça de borda não dá linha
+    DefinicaoCriterio("grelha_nervurada_celula_inteira_na_borda",
+                      "Nervurada bidirecional: na faixa maciça de borda, só há linha da malha entre as nervuras quando a cubeta "
+                      "caberia inteira até a face da viga, como o TQS (1 sim, 0 basta o centro dela fora da viga)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3896: FOR*M.GRE do TQS V25, faixas de 0,593 e 0,643 m com intereixo de 0,61)",
+                      ("escritório", "edifício", "pavimento"), _GRELHA),
+    # D-3891 (VI.11j4): a linha da laje passa sem nó pelo eixo da viga a até 5 cm da face do pilar
+    DefinicaoCriterio("grelha_linha_passa_viga_junto_do_pilar",
+                      "Grelha: a linha da laje que cruza o eixo de uma viga junto da face do pilar (até a distância "
+                      "mínima do contorno) passa sem nó e apoia nas faces do pilar, como o TQS (1 sim, 0 não)",
+                      "Modelo de grelha", 1.0, 0.0, 1.0, "adimensional",
+                      "critério de modelo (D-3891: FOR*M.GRE do TQS V25, pilar girado de uma obra real, cruzamento a "
+                      "3,4 cm da face em dois pavimentos)",
                       ("escritório", "edifício", "pavimento"), _GRELHA),
     # D-2125 (VI.10b3h8, 12/12/2026): a malha da laje continua dentro do pilar, como o .GRE do TQS V26 da OBRA-8;
     # ligado por padrão com a D-2124 desde a D-2367 (Eng. Rodrigo, 20/12/2026: também no TQS V25, modelo de geometria)
@@ -1955,6 +2272,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "desaprumo_no_portico": ("Análise",),
     "vento_base_no_primeiro_piso": ("Análise",),
     "vento_faixa_de_cima_no_pe": ("Análise",),
+    "vento_cota_inicial_no_terreo": ("Análise",),
     "vento_analise_dinamica": ("Análise",),
     "vento_dinamica_modos": ("Análise",),
     "vento_dinamica_amortecimento": ("Análise",),
@@ -1981,6 +2299,9 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_cargas_nervurada_tqs": ("Análise", "Lajes"),
     "grelha_cargas_nervurada_capitel_tqs": ("Análise", "Lajes"),
     "grelha_resto_nervurada_pela_largura_tqs": ("Análise", "Lajes"),
+    "grelha_resto_nervurada_minimo_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_faixa_larga_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_linha_pilar_tqs": ("Análise", "Lajes"),
     "grelha_pp_nervurada_fator_total_tqs": ("Análise", "Lajes"),
     "combinacoes_variaveis_sempre": ("Gerais", "Análise"),
     "analise_acoes_horizontais": ("Análise",),
@@ -2009,12 +2330,14 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "nlfg_desaprumo_x": ("Análise",),
     "nlfg_desaprumo_y": ("Análise",),
     "nlfg_momento_minimo": ("Análise",),
+    "gama_z_cota_do_pavimento": ("Análise",),                                        # D-3090
     "segunda_ordem_modulo_tf_tqs": ("Análise",),                                     # D-2600
     "grelha_espacamento_macica": ("Análise", "Lajes"),
     "portico_flexibilizar_ligacoes": ("Análise", "Vigas", "Pilares"),
     "portico_base_na_altura_fundacao": ("Análise", "Pilares"),
     "portico_vigas_com_dfs": ("Análise", "Vigas"),
     "portico_viga_no_plano_do_piso": ("Análise", "Vigas", "Pilares"),
+    "portico_p1_de_lado_secao_lancada": ("Análise", "Vigas", "Pilares"),
     "portico_p1_eixo_fora": ("Análise", "Vigas", "Pilares"),
     "portico_p1_vigas_alinhadas": ("Análise", "Vigas", "Pilares"),
     "portico_inercia_lateral_vigas": ("Análise", "Vigas"),
@@ -2022,9 +2345,12 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_p1_braco_viga_continua": ("Análise", "Vigas", "Pilares"),
     "portico_secao_do_lance_de_baixo": ("Análise", "Vigas", "Pilares"),
     "portico_tirante_articulado": ("Análise", "Pilares"),
+    "portico_tirante_sem_mulaxi": ("Análise", "Pilares"),
+    "empuxo_pilar_no_trecho": ("Análise", "Pilares"),
     "portico_lepmol": ("Análise",),
     "portico_p1_lance_inteiro": ("Análise",),
     "portico_trecho_rigido_face_retangular": ("Análise",),
+    "portico_trecho_rigido_no_bloco": ("Análise",),
     "portico_p1_inclinada_corda_eixo": ("Análise",),
     "portico_engaste_parcial": ("Análise", "Vigas"),
     "articulacao_trecho_viga": ("Análise", "Vigas"),
@@ -2071,14 +2397,31 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_trecho_rigido_h_maior": ("Análise", "Vigas", "Pilares"),
     "portico_vi_laje_pilar_p1": ("Análise", "Lajes", "Pilares"),
     "portico_vi_no_central_da_viga": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_face_no_apoio_da_viga": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_laje_no_apoio_junto_do_centro": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_no_do_apoio_fora_do_centro": ("Análise", "Lajes", "Pilares"),
     "portico_vi_atravessa_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_corda_curta_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_central_pela_face": ("Análise", "Lajes", "Pilares"),
     "portico_vi_transicao_no_do_superelemento": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_transicao_por_vao": ("Análise", "Vigas", "Pilares"),
+    "portico_vi_laje_lisa_lados_do_pilar": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_face_no_pilar_da_grelha": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_no_da_viga_no_apoio": ("Análise", "Vigas", "Lajes"),
+    "portico_vi_central_so_no_centro_do_pilar": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_laje_lisa_viga_ao_lado": ("Análise", "Lajes", "Pilares"),
     "portico_vi_pilar_em_faixas": ("Análise", "Vigas", "Lajes", "Pilares"),
+    "portico_vi_laje_inercia_no_plano": ("Análise", "Lajes", "Pilares"),
+    "portico_vi_nervura_plano_da_alma": ("Análise", "Lajes", "Pilares"),
     "portico_vi_laje_lisa_no_central": ("Análise", "Lajes", "Pilares"),
     "portico_vi_p1_modulo_tangente": ("Análise", "Vigas", "Lajes", "Pilares"),
     "portico_vi_laje_na_viga_junto_da_p1": ("Análise", "Lajes", "Vigas", "Pilares"),
+    "portico_vi_escadas": ("Análise", "Lajes"),
+    "portico_vi_escadas_divisor_axial": ("Análise", "Lajes"),
+    "portico_vi_escadas_articuladas_na_viga": ("Análise", "Lajes"),
+    "portico_vi_escadas_no_pilar": ("Análise", "Lajes"),
+    "portico_vi_escadas_faixa_da_borda": ("Análise", "Lajes"),
+    "portico_vi_mesa_do_lance": ("Análise", "Lajes", "Vigas"),
     "portico_vi_nasce_laje_no_mais_perto": ("Análise", "Lajes", "Pilares"),
     "portico_p1_fator_inercia": ("Análise", "Vigas", "Pilares"),
     "portico_p1_fator_torcao": ("Análise", "Vigas", "Pilares"),
@@ -2089,7 +2432,11 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_viga_apoiada_continua": ("Análise", "Vigas", "Pilares"),
     "portico_trecho_rigido_ponta_dentro_retangular": ("Análise", "Vigas", "Pilares"),
     "portico_p1_corda_circular": ("Análise", "Vigas", "Pilares"),
+    "portico_p1_circular_poligono": ("Análise", "Vigas", "Pilares"),
     "portico_p1_braco_excentrico_no_pilar": ("Análise", "Vigas", "Pilares"),
+    "vigas_canto_desenhado_liga": ("Análise", "Vigas"),
+    "portico_vigas_sem_contato_soltas": ("Análise", "Vigas"),
+    "portico_vigas_sem_contato_folga": ("Análise", "Vigas"),
     "portico_j_pilar_poligonal": ("Análise", "Pilares"),
     "portico_divisor_torcao_vigas": ("Análise", "Vigas"),
     "portico_secao_t": ("Análise", "Vigas"),
@@ -2097,8 +2444,11 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_mesa_capa_minima": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_laje_com_desnivel": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_vao_eixo_efetivo": ("Análise", "Vigas"),
+    "portico_mesa_inferior": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_ponta_curta": ("Análise", "Vigas"),
     "portico_apoio_em_viga_sob_pilar_nascendo": ("Análise", "Vigas"),
     "portico_mesa_capa_fina_vi_retangular": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_nervurada_vi": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_fator_iz": ("Análise", "Vigas", "Lajes"),
     "portico_diafragma_mestre_escravo": ("Análise", "Lajes"),
     "portico_faixa_laje_pilar_solto": ("Análise", "Pilares", "Lajes"),
@@ -2117,15 +2467,18 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "portico_molas_horizontal_maximo": ("Análise", "Pilares", "Fundações"),
     "portico_molas_horizontal_portico": ("Análise", "Pilares", "Fundações"),
     "portico_mesa_nervura_meio_vazio": ("Análise", "Vigas", "Lajes"),
+    "portico_mesa_nervurada_sem_vao": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_flexao_sem_meio_vazio": ("Análise", "Vigas"),
     "portico_mesa_trelicada_sem_vazio": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_menor_aba": ("Análise", "Vigas"),
     "portico_mesa_ate_o_furo": ("Análise", "Vigas"),
     "portico_pp_pela_secao": ("Análise", "Vigas"),
     "grelha_mesa_trelicada_retangular": ("Análise", "Vigas", "Lajes"),
+    "grelha_mesa_vi_na_flexao": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_mesma_laje_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mesa_nervurada_uni_retangular": ("Análise", "Vigas", "Lajes"),
     "portico_mola_da_laje": ("Análise", "Pilares", "Lajes"),
+    "portico_apoio_na_planta_com_laje": ("Análise", "Pilares", "Lajes"),
     "portico_mola_da_laje_acoplada": ("Análise", "Pilares", "Lajes"),
     "portico_giro_da_laje": ("Análise", "Pilares", "Lajes"),
     "portico_recalque_da_laje": ("Análise", "Pilares", "Lajes"),
@@ -2162,8 +2515,16 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_travamento_solto_no_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_laje_na_viga_do_contorno": ("Análise", "Vigas", "Lajes"),
     "grelha_vigas_no_mesmo_eixo_nos_comuns": ("Análise", "Vigas", "Lajes"),
+    "grelha_rampa_separada_da_viga": ("Análise", "Vigas", "Lajes"),
+    "grelha_base_elastica_volta_as_vigas": ("Análise", "Vigas", "Lajes"),
+    "grelha_cruzamento_junto_viga_sem_no": ("Análise", "Vigas", "Lajes"),
+    "grelha_cruzamento_dentro_da_viga": ("Análise", "Vigas", "Lajes"),
+    "grelha_cruzamento_toco_pilar_viga": ("Análise", "Lajes", "Pilares"),
+    "grelha_pilar_circular_poligono": ("Análise", "Lajes", "Pilares"),
     "grelha_transversal_ate_a_vigota": ("Análise", "Lajes"),
+    "grelha_vigota_solta_na_faixa_da_viga": ("Análise", "Lajes"),
     "grelha_trelicada_faixa_curta_sem_barra": ("Análise", "Lajes"),
+    "grelha_trelicada_faixa_larga_transversais": ("Análise", "Lajes"),
     "grelha_vigota_atravessa_pilar_decrescente": ("Análise", "Lajes", "Pilares"),
     "grelha_comprimento_plastificado_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_ponta_plastificada_pilar_g11": ("Análise", "Lajes", "Pilares"),
@@ -2185,11 +2546,14 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_nervurada_uni_faixas_tqs": ("Análise", "Lajes"),
     "grelha_nervurada_uni_macicos_tqs": ("Análise", "Lajes"),
     "grelha_nervurada_bi_furo_tqs": ("Análise", "Lajes"),
+    "grelha_nervurada_bi_particao_furos": ("Análise", "Lajes"),
+    "grelha_nervurada_linha_na_viga_de_borda": ("Análise", "Lajes"),
     "grelha_trelicada_reducao_transversal_borda": ("Análise", "Lajes"),
     "grelha_trelicada_travamentos": ("Análise", "Lajes"),
     "grelha_trelicada_macico_do_buraco": ("Análise", "Lajes"),
     "grelha_trelicada_macico_cortes_dos_blocos": ("Análise", "Lajes"),
     "grelha_trelicada_borda_estreita_tqs": ("Análise", "Lajes"),
+    "grelha_trelicada_toco_viga_vigota": ("Análise", "Lajes"),
     "grelha_trelicada_furo_no_bloco": ("Análise", "Lajes"),
     "grelha_trelicada_sobra_no_furo": ("Análise", "Lajes"),
     "grelha_base_elastica_prof_nspt": ("Análise", "Lajes"),
@@ -2216,6 +2580,11 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_laje_corta_canto_pilar": ("Análise", "Lajes"),
     "grelha_linha_na_face_atravessa_pilar": ("Análise", "Lajes"),
     "grelha_laje_alem_do_eixo_ate_pilar": ("Análise", "Lajes"),
+    "grelha_alem_do_eixo_sem_circular": ("Análise", "Lajes"),
+    "grelha_nervurada_celula_inteira_na_borda": ("Análise", "Lajes"),
+    "grelha_inercia_nervura_tabela": ("Análise", "Lajes"),
+    "grelha_face_no_apoio_mais_perto": ("Análise", "Lajes", "Pilares"),
+    "grelha_linha_passa_viga_junto_do_pilar": ("Análise", "Lajes", "Pilares"),
     "grelha_trecho_rigido_vigas": ("Análise", "Vigas"),
     "grelha_excentricidade_trechos": ("Análise", "Vigas"),
     "grelha_trecho_rigido_fracao_h": ("Análise", "Vigas"),
@@ -2242,6 +2611,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "grelha_capitel_macica_divisoes": ("Análise", "Lajes"),
     "grelha_furo_sem_linha_na_borda": ("Análise", "Lajes"),
     "grelha_bordo_livre_tqs": ("Análise", "Lajes"),
+    "grelha_laje_ate_o_furo_encostado": ("Análise", "Lajes"),
     "grelha_distancia_face_viga": ("Análise", "Lajes"),
     "grelha_toco_junto_ao_pilar": ("Análise", "Lajes"),
     "grelha_toco_folga_face_oposta": ("Análise", "Lajes"),

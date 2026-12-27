@@ -196,8 +196,8 @@ def test_no_inicio_do_windows_o_processo_recebe_o_estado_da_janela(monkeypatch, 
         esperado = gerar()
         multiprocessing.set_start_method("spawn", force=True)
         assert gerar(fp.Processos(projeto, _desenhos_do_estado, 2)) == esperado
-        biblioteca, unidades, casas = fp._estado_da_janela()
-        for sem in ((None, unidades, casas), (biblioteca, unidades, {})):        # o teste vê a falta de cada um
+        biblioteca, unidades, casas, criterios = fp._estado_da_janela()
+        for sem in ((None, unidades, casas, criterios), (biblioteca, unidades, {}, criterios)):        # o teste vê a falta de cada um
             monkeypatch.setattr(fp, "_estado_da_janela", lambda sem=sem: sem)
             assert gerar(fp.Processos(projeto, _desenhos_do_estado, 2)) != esperado
     finally:

@@ -10,6 +10,7 @@ import math
 
 from estructo.fundacoes import tubuloes as tb
 from estructo.modelo.blocos import _finito, _positivo, secao_do_pilar
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 ESCAVACOES = ("Manual", "Mecânica")
 FCK_MIN = {"I": 25.0, "II": 25.0, "III": 40.0, "IV": 40.0}      # MPa por classe de agressividade, NBR 6122:2022, Tabela 4 (D-2840)
@@ -67,7 +68,7 @@ def malha(tubulao, topo: float) -> tuple[list, list, list]:
 def _com_os_pilares(tubulao, base: str, nome: str, pilares, geometria_ok: bool, edificio, pavimento) -> list:
     from estructo.modelo import AVISO, ERRO, Problema
     p, caminho = [], f"{base}.pilares"
-    por_id = {x.id: x for x in edificio.pilares}
+    por_id = {x.id: x for x in pilares_da_fundacao(edificio)}
     for ident in pilares:
         pilar = por_id.get(ident)
         if pilar is None:
@@ -150,7 +151,7 @@ def tubulao_sob_pilares(edificio, pavimento_id: str, ids_pilares, *, nome: str =
     motivo."""
     from estructo.modelo.blocos import angulo_dos_pilares, centro_dos_pilares
     from estructo.modelo.elementos import Tubulao
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     ids = list(ids_pilares)
     if not ids:
         raise ValueError("escolha o pilar do tubulão")

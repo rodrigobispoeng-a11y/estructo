@@ -29,6 +29,7 @@ Unidades internas (ADR-0001): kN, kN·m, m; As em cm². tf → kN pelo fator do 
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass, field, replace
 
 from estructo.tqs import normalizar_nome
@@ -179,6 +180,8 @@ class LanceEstructo:
     as_nec_cm2: float | None = None
     # D-2453: a `arranjos.Escolha` do lance (seção e seções verificadas), para o As necessário no arranjo do TQS
     escolha: object = field(default=None, compare=False, repr=False)
+    # VI.11g4 (D-3510): bitola (mm) → As (cm²) do menor arranjo do lance só com essa bitola, ou None; ver `na_bitola_de`
+    na_bitola: object = field(default=None, compare=False, repr=False)
 
 
 def _esforco_e_esbeltez(res) -> dict:
@@ -240,9 +243,10 @@ def _txt(x: float) -> str:
 
 
 def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None,
-                       cotas_pisos: list[float] | None = None) -> dict[str, list[LanceEstructo]]:
+                       cotas_pisos: list[float] | None = None, na_bitola=None) -> dict[str, list[LanceEstructo]]:
     """{nome do pilar: [LanceEstructo de baixo para cima]} do `ProcessamentoPilares`. Com `cotas_pisos`
-    (`cotas_dos_pisos(edificio)`), cada lance ganha o piso do topo e a comparação pareia pelo piso (D-1882)."""
+    (`cotas_dos_pisos(edificio)`), cada lance ganha o piso do topo e a comparação pareia pelo piso (D-1882). `na_bitola`:
+    (pilar, lance processado, bitola) → As do lance com essa bitola (`na_bitola_de`)."""
     normais = normais if normais is not None else (normais_verticais(proc.portico) if proc.portico else {})
     saida = {}
     for p in proc.pilares.values():
@@ -265,6 +269,8 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
                 kw.update(_esforco_e_esbeltez(r.escolha.resultado))
                 kw.update(_as_nec(r.escolha))
                 kw["escolha"] = r.escolha
+                if na_bitola is not None:
+                    kw["na_bitola"] = lambda phi, pid=p.pilar_id, la=la: na_bitola(pid, la, phi)
             else:
                 kw = dict(ok=False, situacao=f"erro: {la.erro}")
             piso = (piso_do_topo(float(la.cota_topo), cotas_pisos) if cotas_pisos
@@ -275,6 +281,27 @@ def lances_do_estructo(proc, normais: dict[str, list[NormalLance]] | None = None
                                         piso=piso, **kw))
         saida[p.nome] = lances
     return saida
+
+
+def na_bitola_de(projeto, edificio):
+    """VI.11g4: (id do pilar, `LanceProcessado`, bitola em mm) → As (cm²) do menor arranjo do lance só com essa bitola, com os mesmos
+    esforços e critérios do processamento; None se nenhum passa. É o par do lance que o TQS dimensiona pelo N-M-1/r (λ > 90), sem
+    «As nec.» na ASFOCS: as barras de cada um, na mesma bitola (a escolha da bitola é outra conta, D-2445). Lance isolado: sem a
+    uniformização entre lances e com o método de 2ª ordem dos critérios."""
+    from estructo.pilares.dimensionamento import dimensionar_lance_do_modelo
+    from estructo.pilares.opcoes import opcoes_dos_criterios
+    pilares = {p.id: p for p in edificio.pilares}
+
+    def conta(pilar_id, la, bitola):
+        ops = opcoes_dos_criterios(getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id,
+                                   pavimento=la.lance_id.partition("#")[0], elemento=pilar_id)
+        try:
+            r = dimensionar_lance_do_modelo(edificio, pilares[pilar_id], la.lance_id, la.esforcos,
+                                            opcoes=replace(ops, bitolas=(float(bitola),)))
+        except ValueError:                     # `SemArranjo` ou lance recusado
+            return None
+        return float(r.escolha.arranjo.area * 1e4)
+    return conta
 
 
 TOL_LADO_CM = 0.5                     # D-2453: lado do TQS × lado do Estructo para achar a face H
@@ -303,6 +330,14 @@ def faces_do_arranjo_tqs(b_tqs: float, h_tqs: float, arranjo: tuple[int, int, in
     return list(dict.fromkeys(out))
 
 
+def _acrescimo_do_estribo(e: LanceEstructo, li) -> float:
+    """mm: o estribo do arranjo do TQS (BITE da LISPIL) menos o do arranjo do Estructo («ø6,3 c/20»); 0 se falta um dos
+    dois. O recuo das barras muda com ele: no pilar de 20 cm da EST-OP-CAR, ø8 no lugar de ø6,3 pede 8 % mais aço."""
+    m = re.match(r"\s*(?:\d+\s*)?ø\s*(\d+(?:,\d+)?)", e.estribo or "")
+    bite = getattr(li, "estribo_mm", None)
+    return 0.0 if m is None or not bite else bite - float(m.group(1).replace(",", "."))
+
+
 def as_nec_no_arranjo_tqs(e: LanceEstructo | None, li) -> float | None:
     """D-2453: o As necessário do Estructo (cm², máx(As,mín; As,calc)) com as seções do lance dele e as barras na
     distribuição do arranjo escolhido pelo TQS (a linha do «L.» da LISPIL), ou None se falta dado ou a seção não é
@@ -314,7 +349,8 @@ def as_nec_no_arranjo_tqs(e: LanceEstructo | None, li) -> float | None:
     vals = []
     for nx, ny in faces_do_arranjo_tqs(li.b_cm, li.h_cm, li.arranjo, e.b_cm, e.h_cm):
         try:
-            r = as_necessario_no_arranjo(e.escolha, nx, ny, li.bitolas[0][0])
+            r = as_necessario_no_arranjo(e.escolha, nx, ny, li.bitolas[0][0],
+                                         acrescimo_estribo_mm=_acrescimo_do_estribo(e, li))
         except (ValueError, AttributeError, TypeError):
             r = None
         if r is not None:
@@ -537,6 +573,15 @@ def comparar_pilar(nome: str, selec: list[rp.LanceSelec], lispil: list[rp.LanceL
             nec_e, lado_e = nec_dist, "As nec. (Estructo, no arranjo do TQS)"
         nec_t, rot = ((nec_asf, f"As nec. (TQS {fonte}) × {lado_e}") if nec_asf is not None else
                       (nec_lis, f"As dimensionada (TQS LISPIL, Nb) × {lado_e}"))
+        if nec_asf is None and nec_t is not None and nec_e is not None and e.na_bitola is not None and \
+                e.lam is not None and max(e.lam) > 90.0 and abs(li.bitolas[0][0] - (e.bitola_mm or 0.0)) > 1e-6:
+            igual = e.na_bitola(li.bitolas[0][0])                # VI.11g4: a mesma bitola dos dois lados
+            if igual is not None:
+                lin(k, "Aço necessário", rot, "cm²", nec_t, nec_e, INFO,
+                    "informativo: a bitola escolhida pelo Estructo é outra (D-2445)")
+                nec_e, rot = igual, rot + ", na bitola do TQS"
+            else:
+                rot += " (sem arranjo do Estructo na bitola do TQS)"
         if nec_t is not None and nec_e is not None:
             lin(k, "Aço necessário", rot, "cm²", nec_t,
                 nec_e, avaliar(nec_e, nec_t, TOL_AS, 0.0),

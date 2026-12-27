@@ -174,13 +174,15 @@ def _primeira_falha_de_secao(secao, secoes, memo: dict | None = None) -> str | N
     from collections import defaultdict
 
     from estructo.concreto.secao.elu import aproveitamentos_em_ordem
+    from estructo.pilares.tracao import secao_resistente
 
     grupos = defaultdict(list)
     for s in secoes:
-        grupos[s.n].append(s)
-    for n, ss in grupos.items():
+        grupos[s.n, getattr(s, "fator_as", 1.0)].append(s)
+    resistente = {f: secao_resistente(secao, f) for f in {f for _n, f in grupos}}          # D-3131
+    for (n, f), ss in grupos.items():
         # PG.18: um a um, parando na primeira falha (os momentos seguintes do mesmo N não são calculados)
-        for s, u in zip(ss, aproveitamentos_em_ordem(secao, n, [(s.mx, s.my) for s in ss])):
+        for s, u in zip(ss, aproveitamentos_em_ordem(resistente[f], n, [(s.mx, s.my) for s in ss])):
             if memo is not None:            # chave id(s): vale porque cada SecaoLance cai num só grupo (um sf)
                 memo[id(s)] = u
             if u > 1.0 + 1e-9:
@@ -244,7 +246,7 @@ def _preparar(lance, esforcos, rotacao, metodo, bitolas, cobrimento, estribo_mm,
     _, la0 = com(cat[0])
     # Md,tot não depende da armadura, salvo pelo N-M-1/r ou pelo método geral do lance com λ > 90 (D-1842)
     from estructo.pilares.secoes_lance import esbelto
-    if metodo != METODO_NM1R and not esbelto(la0):
+    if metodo != METODO_NM1R and not any(esbelto(la0.da_combinacao(m)) for m in {e.do_lance for e in esforcos}):
         secoes = _secoes_gama_n(la0, esforcos, rotacao, metodo, gama_n, kw_lance)
     nd = max((s.n for s in secoes), default=0.0) if secoes is not None else None
     def avaliar(arr, previa=None, aproveitamentos=None, secoes_guardadas=None):
@@ -460,7 +462,8 @@ def _secoes_gama_n(lance, esforcos, rotacao, metodo, gama_n, kw_lance):
     if gama_n == 1.0:
         return ss
     g = gama_n
-    entrada = [replace(e, N=e.N * g, Mx=e.Mx * g, My=e.My * g, Vx=e.Vx * g, Vy=e.Vy * g, T=e.T * g)
+    entrada = [replace(e, N=e.N * g, Mx=e.Mx * g, My=e.My * g, Vx=e.Vx * g, Vy=e.Vy * g, T=e.T * g,
+                       n_qp=None if e.n_qp is None else e.n_qp * g)
                for e in esforcos]
     sb, _ = analisar_lance_pilar_padrao(lance, entrada, rotacao, metodo=metodo, verificar=False, **kw_lance)
     gtxt = f"{g:.3f}".replace(".", ",")

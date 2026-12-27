@@ -81,7 +81,7 @@ def _com_forca_do_tqs(rpu: RegiaoProtensaoUniforme, reg: RegistroRPU) -> None:
       0,850000 no EST-LAJE-PROT, D-1271; 0,890 na OBRA-3);
     - «Pinf» do painel por cabo = força total ÷ cabos (o `forca_total` do registro, P∞ por cordoalha × cordoalhas ×
       cabos), a força única da elevação (D-1271);
-    - P∞(x) por cabo nos pontos do perfil, para o hiperestático (o «ENGAST» do TQS usa a força do ponto).
+    - P∞(x) por cabo e a excentricidade nos pontos do perfil, para o hiperestático (o «ENGAST» do TQS usa as do ponto; D-2999).
     Valem enquanto a RPU não muda (`protensao_lajes.forca_do_tqs`)."""
     from estructo.modelo import protensao_lajes as pl
     p0, pinf, xs = reg.p0, reg.p_infinito, reg.x
@@ -93,6 +93,9 @@ def _com_forca_do_tqs(rpu: RegiaoProtensaoUniforme, reg: RegistroRPU) -> None:
         rpu.forca_tqs = {"p": round(reg.forca_total * TF / n, 4),
                          "x": [round(x * CM, 4) for x in xs] if len(pinf) == len(xs) else [],
                          "pinf": [round(v * TF / n, 4) for v in pinf] if len(pinf) == len(xs) else []}
+        es = reg.excentricidade
+        if len(pinf) == len(xs) == len(es):       # D-2999: o CG do TQS (T com a mesa da RPU) não é o da seção do Estructo
+            rpu.forca_tqs["e"] = [round(v * CM, 6) for v in es]
         rpu.forca_tqs["assinatura"] = pl.assinatura_da_forca(rpu)
 
 

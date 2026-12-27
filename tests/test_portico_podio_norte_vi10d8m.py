@@ -115,6 +115,42 @@ def test_viga_plana_na_borda_da_laje_da_rampa_fica_sem_laje():
             assert _iz_horizontal(s, b)[0] == pytest.approx(10.0)
 
 
+def test_laje_plana_com_o_recorte_da_rampa_nao_e_da_rampa():
+    """D-2935 (L303 da GARAGEM da OBRA-7): a laje plana em U em volta da rampa encosta nas duas vigas inclinadas por fora. Não é da rampa:
+    a viga plana V4, no bordo dela em y = −2, segue com a mesa e o «10» do .POR (no TQS, V313 e V333 em T)."""
+    ed, fund, piso = _edificio()
+    for nome, (x, y) in {"P1": (0.0, 0.0), "P2": (6.0, 0.0), "P3": (0.0, 4.0), "P4": (6.0, 4.0), "P5": (-2.0, -2.0), "P6": (6.0, -2.0)}.items():
+        _pilar(ed, fund, nome, x, y, 0.25, 0.25)
+    piso.vigas += [el.Viga("V1", id="V1", b=0.14, h=0.40, pontos=[(0.0, 0.0), (6.0, 0.0)], dfs=0.0, dfs_fim=1.0),
+                   el.Viga("V2", id="V2", b=0.14, h=0.40, pontos=[(0.0, 4.0), (6.0, 4.0)], dfs=0.0, dfs_fim=1.0),
+                   el.Viga("V4", id="V4", b=0.14, h=0.40, pontos=[(-2.0, -2.0), (6.0, -2.0)])]
+    piso.lajes.append(el.Laje("L1", contorno=[(0.0, 0.0), (6.0, 0.0), (6.0, 4.0), (0.0, 4.0)], espessura=0.12))
+    piso.lajes.append(el.Laje("L2", contorno=[(-2.0, -2.0), (6.0, -2.0), (6.0, 0.0), (0.0, 0.0), (0.0, 4.0), (6.0, 4.0), (6.0, 6.0),
+                                              (-2.0, 6.0)], espessura=0.12))
+    s = portico.gerar(_projeto(ed), ed)
+    assert _barras(s, "V4")
+    for b in _barras(s, "V4"):
+        iz, sec = _iz_horizontal(s, b)
+        assert iz == pytest.approx(10.0) and sec.forma == "T"
+
+
+def test_rampa_em_l_continua_da_rampa():
+    """D-2935: rampa em L de 3 m de largura, V1 por fora (0; 0)–(10; 0)–(10; 10) e V2 por dentro (0; 3)–(7; 3)–(7; 10). O meio entre a
+    primeira aresta de uma e a última da outra pode cair fora da laje; entre as arestas que se olham, (5; 0) e (3,5; 3), cai dentro."""
+    ed, fund, piso = _edificio()
+    fora, dentro = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0)], [(0.0, 3.0), (7.0, 3.0), (7.0, 10.0)]
+    for k, (x, y) in enumerate(fora + dentro):
+        _pilar(ed, fund, f"P{k + 1}", x, y, 0.25, 0.25)
+    piso.vigas += [el.Viga("V1", id="V1", b=0.14, h=0.40, pontos=fora, dfs=0.0, dfs_fim=1.0),
+                   el.Viga("V2", id="V2", b=0.14, h=0.40, pontos=dentro, dfs=0.0, dfs_fim=1.0),
+                   el.Viga("V3", id="V3", b=0.14, h=0.40, pontos=[(7.0, 3.0), (7.0, 10.0)])]
+    piso.lajes.append(el.Laje("L1", contorno=fora + dentro[::-1], espessura=0.12))
+    for inverter in (False, True):                             # a ordem das arestas do contorno não muda a resposta
+        piso.lajes[0].contorno = (fora + dentro[::-1])[2:] + (fora + dentro[::-1])[:2] if inverter else fora + dentro[::-1]
+        s = portico.gerar(_projeto(ed), ed)
+        assert _barras(s, "V3") and all(_iz_horizontal(s, b)[1].forma == "Retangular" for b in _barras(s, "V3"))
+
+
 def test_criterio_desligado_viga_plana_com_a_laje_da_rampa():
     s = _rampa(portico_laje_rampa_so_inclinadas=0.0)
     assert all(_iz_horizontal(s, b)[0] == pytest.approx(10.0) for b in _barras(s, "V3"))

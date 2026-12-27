@@ -66,6 +66,7 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
     também pode ser a envoltória do motor do SapataCalc ({"malhas", "faixas", "estribos"}, a associada)."""
     from estructo.modelo import sapatas as sm
     from estructo.modelo.blocos import cobrimento_do_bloco
+    from estructo.modelo.conjuntos_metalicos import perfis_do_pilar
     alinhar_com_viga = eixo_x is not None
     if eixo_x is None:
         eixo_x = (math.cos(sapata.angulo), math.sin(sapata.angulo))
@@ -82,6 +83,8 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
     B, L = a1 - a0, t1 - t0
     secoes = [[(x * ex[0] + y * ex[1] - uc, x * ey[0] + y * ey[1] - vc)
                for x, y in sm.secao_do_pilar(edificio, p, pavimento_id)] for p in pilares]
+    perfis = {p.nome: [[(x * ex[0] + y * ex[1] - uc, x * ey[0] + y * ey[1] - vc) for x, y in c] for c in cs]
+              for p in pilares if (cs := perfis_do_pilar(edificio, p, pavimento_id))}
     cob = cobrimento_do_bloco(edificio, sapata)
     chanfrada = float(sapata.altura_borda) < float(sapata.altura) - 1e-9
     malhas = {}
@@ -122,7 +125,7 @@ def dados_da_sapata(edificio, pavimento_id: str, sapata, base: sp_ap.SapataDados
         fck=float(sapata.fck) if sapata.fck is not None else float(edificio.fck_fundacoes), malhas=malhas,
         pilares=[(p.nome, s) for p, s in zip(pilares, secoes)],
         folga=float(sapata.folga) if chanfrada else None, faixas=faixas, estribos=estribos, camada_externa=externa,
-        tqs=tqs)
+        tqs=tqs, perfis=perfis)
 
 
 def _extensao(pontos, direcao) -> tuple[float, float]:

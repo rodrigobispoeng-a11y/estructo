@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 
-from estructo.geometria.volumetria import SEGMENTOS_PADRAO, malha, volume_da_malha
+from estructo.geometria.volumetria import SEGMENTOS_PADRAO, malha, malha_da_varredura, volume_da_malha
 
 SEGMENTOS_VOLUME = 384        # lados do círculo na conta do volume: erro de 1 − sen(2π/n)/(2π/n) = 0,0045 %
 VOLUME_MINIMO = 1e-9          # m³ (1 mm³): menos que isto é resultado vazio
@@ -26,7 +26,7 @@ def _forma(obj) -> tuple:
             (tuple(o.origem), o.cota_base, o.angulo, _forma(o)) for o in obj.operandos))
     return (obj.tipo, obj.largura, obj.profundidade, obj.altura, obj.raio, obj.raio_topo, tuple(map(tuple, obj.contorno)),
             tuple(map(tuple, obj.perfil)), obj.angulo_revolucao, tuple(map(tuple, obj.caminho)),
-            tuple(map(tuple, obj.secao)))
+            tuple(map(tuple, obj.secao)), obj.em_pe)
 
 
 def _kernel():
@@ -50,14 +50,24 @@ def _solido(vert, faces):
             pontos.append(chave)
         novo.append(indice[chave])
     tris = [(novo[a], novo[b], novo[c]) for a, b, c in faces if len({novo[a], novo[b], novo[c]}) == 3]
-    s = m3.Manifold(m3.Mesh64(np.array(pontos, dtype=np.float64), np.array(tris, dtype=np.uint64)))
+    if not tris:
+        raise ValueError("o sólido não tem volume")
+    try:
+        s = m3.Manifold(m3.Mesh64(np.array(pontos, dtype=np.float64), np.array(tris, dtype=np.uint64)))
+    except m3.ManifoldError as erro:
+        raise ValueError(f"o sólido não fecha para a operação ({erro})") from erro
     if s.status() != m3.Error.NoError:
         raise ValueError(f"o sólido não fecha para a operação ({s.status().name})")
     return s
 
 
+solido_da_malha = _solido         # AS.1: a conferência do modelo de aço
+
+
 def _resultado(obj, n: int):
     m3 = _kernel()
+    if obj.tipo == "Varredura":                   # em pé: só a silhueta em planta sai daqui
+        return _solido(*malha_da_varredura(obj))
     tipos = {"União": m3.OpType.Add, "Diferença": m3.OpType.Subtract, "Interseção": m3.OpType.Intersect}
     return m3.Manifold.batch_boolean([_solido(*malha(o, 0.0, n)) for o in obj.operandos], tipos[obj.operacao])
 

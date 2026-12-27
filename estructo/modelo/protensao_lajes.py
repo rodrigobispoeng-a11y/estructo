@@ -78,7 +78,7 @@ class RegiaoProtensaoUniforme:
     descricao: str = ""
     revisao: int = 0
     # VI.10b3e (D-1664): a força que o TQS (EAGLPRO) gravou na RPU importada: {"p": P∞ por cabo do painel (kN),
-    # "x": [m], "pinf": [P∞(x) por cabo, kN], "assinatura": da geometria e dos cabos}; vale só enquanto a assinatura
+    # "x": [m], "pinf": [P∞(x) por cabo, kN], "e": [excentricidade do CG do TQS, m, D-2999], "assinatura": da geometria e dos cabos}; vale só enquanto a assinatura
     # confere (`forca_do_tqs`); vazio = a força pelos critérios (D-1271)
     forca_tqs: dict = field(default_factory=dict)
 

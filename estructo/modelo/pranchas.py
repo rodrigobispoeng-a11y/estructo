@@ -58,6 +58,11 @@ CAMPOS_CODIGO = {"disciplina": "EST", "pavimento": "TER", "numero": 1, "total": 
 MODELOS_CODIGO_ANTIGOS = ("{disciplina}-{pavimento}-{numero:02d}", "{disciplina}-{fase}-{pavimento}-{numero:02d}")
 
 
+INDIVIDUAL, VARIAS = "individual", "varias"                  # MET.22e: folhas da fabricação metálica
+FORMATOS_METALICAS = {INDIVIDUAL: ("A4", "A3", "A2"), VARIAS: ("A2", "A1")}
+GRUPOS_METALICAS = ("met_ligacoes", "met_conjuntos", "met_chapas")
+
+
 @dataclass
 class CriteriosPranchas:
     # folha e selo
@@ -262,6 +267,8 @@ class CriteriosPranchas:
     espessura_corte_vista: float = 0.212  # mm impressos
     nomes_folhas: dict = field(default_factory=dict)
     formatos_folhas: dict = field(default_factory=dict)
+    # MET.22e (25/12/2026): {conjunto de peças da fabricação metálica: [individual ou varias, formato]}; sem a chave, o de sempre
+    arranjo_metalicas: dict = field(default_factory=dict)
     # OBRA-3 R02 (10/12/2026): a folha nova de vigas cujos detalhes cabem num formato menor sai nele (entrega 030 e 019
     # do Ático e do Hall em A2), até o mínimo; desligado, fica o primeiro dos formatos preferidos
     menor_formato_vigas: bool = True
@@ -408,6 +415,10 @@ def _erros_nomenclatura(c: CriteriosPranchas) -> list[tuple[str, str]]:
               or len(set(lista)) != len(lista)):
             erros.append(("formatos_folhas", f"{conteudo}: formatos de {', '.join(formatos_do_conteudo(conteudo))}, "
                                              "sem repetir."))
+    if not isinstance(c.arranjo_metalicas, dict) or not all(
+            g in GRUPOS_METALICAS and isinstance(a, (list, tuple)) and len(a) == 2 and a[1] in FORMATOS_METALICAS.get(a[0], ())
+            for g, a in c.arranjo_metalicas.items()):
+        erros.append(("arranjo_metalicas", "folhas da estrutura metálica: uma por folha em A4, A3 ou A2, ou várias por folha em A2 ou A1."))
     for campo, nome in (("formato_minimo_vigas", "vigas"), ("formato_minimo_lajes", "lajes")):
         if getattr(c, campo) not in ("A1", "A2", "A3", "A4"):
             erros.append((campo, f"formato mínimo das folhas de {nome}: A1, A2, A3 ou A4."))

@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 # comandos que não viram «último comando»: navegação, arquivo, desfazer e liga/desliga da interface (repetir com o
 # botão direito trocaria a etapa, o tema ou a área de trabalho por acidente)
-PREFIXOS_SEM_REPETIR = ("etapa.", "programa.", "projeto.", "janela.")
+PREFIXOS_SEM_REPETIR = ("etapa.", "programa.", "projeto.", "janela.", "ver.exibicao_")
 SEM_REPETIR = frozenset({"editar.desfazer", "editar.refazer", "editar.colar", "ver.tema", "ver.minimizar_ribbon",
                          "ver.area_maxima", "ver.plotagem", "ver.verificacao", "modelagem.capturas"})
 
@@ -31,7 +31,9 @@ def repetivel(id_comando: str) -> bool:
 
 
 def _editando(widget: QWidget | None) -> bool:
-    """O foco está editando uma célula de tabela ou lista: o Esc é dela (desfaz a digitação)."""
+    """O foco está editando uma célula de tabela ou lista, ou um campo que larga a digitação com o Esc (`esc_proprio`): o Esc é dele."""
+    if getattr(widget, "esc_proprio", False):
+        return True
     while widget is not None:
         if isinstance(widget, QAbstractItemView) and widget.state() == QAbstractItemView.State.EditingState:
             return True

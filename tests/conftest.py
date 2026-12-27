@@ -261,6 +261,9 @@ TESTES_LENTOS = {
     "tests/test_aceite_g05a.py::test_cenario_da_5_3_sem_divergencia",                          # ~22 s
     "tests/test_lances_editor_pilar.py::test_copiar_lance_no_editor",                          # ~21 s
     "tests/test_muro_p6c9b.py::test_talao_com_gama_por_caso_e_o_pior_das_escolhas",            # ~21 s
+    # 26/12/2026: ~290 s num processo só (igual desde 20/12, não é regressão); sob carga no lote passava dos 600 s do
+    # faulthandler_timeout e derrubava o worker («gw2 crashed»), levando dois lotes (#2542/#2564, #2445/#2456)
+    "tests/test_pilar_poligonal_memoria_pg54.py::test_mesmo_resultado_com_menos_metodo_geral",
 }
 
 
@@ -685,6 +688,21 @@ def puncao_laje_borda_na_face_d490(monkeypatch):
     monkeypatch.setattr(cr, "valor_efetivo", valor_efetivo)
 
 
+@pytest.fixture(scope="module")
+def puncao_altura_util_camadas():
+    """A altura útil da punção é a do TQS desde a D-3020 (h − cobrimento − 1,0 cm). Os módulos com oráculos escritos com a camada real e o estribo
+    (D-490, D-495, D-506) usam esta fixture, sem mudar o oráculo: o padrão de `puncao_altura_util_tqs` vira «Não»."""
+    import dataclasses
+
+    from estructo import criterios as cr
+    antes = cr.POR_CHAVE["puncao_altura_util_tqs"]
+    novo = dataclasses.replace(antes, padrao=False)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setitem(cr.POR_CHAVE, antes.chave, novo)
+        mp.setattr(cr, "CATALOGO", tuple(novo if d.chave == antes.chave else d for d in cr.CATALOGO))
+        yield
+
+
 @pytest.fixture
 def rho_da_puncao_pela_minima(monkeypatch):
     """L.10n7 (D-506): os oráculos da punção no capitel escritos antes do ρ pelas barras usam a taxa mínima da Tabela
@@ -949,6 +967,24 @@ def borda_da_nervurada_em_t_antes_d2640(monkeypatch):
 
 
 @pytest.fixture
+def malha_da_nervurada_antes_d2995(monkeypatch):
+    """VI.11h3 (D-2995, 25/12/2026): os oráculos escritos com nervuras dentro da faixa maciça larga e com a linha pelo centro do
+    pilar usam esta fixture no teste marcado, sem mudar o oráculo. As regras do TQS têm o próprio teste
+    (test_nervurada_recortada_minimo_d2995)."""
+    _padrao_antigo("grelha_nervurada_faixa_larga_tqs", 0.0, monkeypatch)
+    _padrao_antigo("grelha_nervurada_linha_pilar_tqs", 0.0, monkeypatch)
+    yield
+
+
+@pytest.fixture
+def malha_dos_furos_tambem_no_iv(monkeypatch):
+    """VI.11h5 (D-3123, 25/12/2026): a malha pela partição dos furos (D-2934) passou a valer só no Modelo VI. Os testes dela usam
+    edifícios no Modelo IV e ligam a opção 2 aqui, sem mudar o oráculo; o padrão tem o próprio teste (test_malha_dos_furos_por_modelo_d3123)."""
+    _padrao_antigo("grelha_nervurada_bi_particao_furos", 2.0, monkeypatch)
+    yield
+
+
+@pytest.fixture
 def faixa_nervurada_na_base_antes_d2333(monkeypatch):
     """VI.11z9 (D-2333, 15/12/2026): os oráculos escritos com a faixa de borda da nervurada medida até a base do vazio
     (embaixo) usam esta fixture no teste marcado, sem mudar o oráculo: o padrão de
@@ -983,6 +1019,16 @@ def viga_apoiada_rotula_antes_d2302():
     fixture (`pytestmark`), sem mudar o oráculo: o padrão de `grelha_viga_apoiada_continua` volta a 0 (valor dado no
     projeto continua valendo). A regra nova tem o próprio teste (test_grelha_canto_viga_apoiada_d2302)."""
     mp = _padrao_antigo("grelha_viga_apoiada_continua", 0.0)
+    yield
+    mp.undo()
+
+
+@pytest.fixture(scope="module")
+def faixa_larga_antes_d3136():
+    """VI.11f4j (D-3136, 25/12/2026): os oráculos escritos sem as transversais na faixa maciça larga de borda da treliçada usam esta
+    fixture, sem mudar o oráculo: o padrão de `grelha_trelicada_faixa_larga_transversais` volta a 0. A regra nova tem o próprio
+    teste (test_faixa_larga_trelicada_d3136)."""
+    mp = _padrao_antigo("grelha_trelicada_faixa_larga_transversais", 0.0)
     yield
     mp.undo()
 

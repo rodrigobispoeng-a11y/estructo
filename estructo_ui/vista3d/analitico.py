@@ -641,7 +641,7 @@ class JanelaModeloAnalitico(QWidget):
             self.vista.enquadrar()
 
     def _nomes(self) -> dict[str, str]:
-        nomes = {p.id: p.nome for p in self.edificio.pilares}
+        nomes = {p.id: p.nome for p in (*self.edificio.pilares, *self.edificio.barras_metalicas)}
         for pav in self.edificio.pavimentos:
             nomes.update({v.id: v.nome for v in pav.vigas})
             nomes.update({x.id: x.nome for x in pav.lajes})

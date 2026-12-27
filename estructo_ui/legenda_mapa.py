@@ -22,9 +22,11 @@ from estructo_ui.tema.qt import pintar
 MARGEM = 10
 DICAS = {
     ma.APROVEITAMENTO: "A maior razão entre a solicitação e o limite de cada elemento: flexão composta no lance do pilar; cortante, "
-                       "torção e flecha na viga; tensão no solo na sapata; carga na estaca no bloco. No 3D, cada lance de "
-                       "pilar conta um. Lajes e os outros "
+                       "torção e flecha na viga; tensão no solo na sapata; carga na estaca no bloco; o perfil de aço fica verde se passa em "
+                       "todas as verificações e vermelho se não passa. No 3D, cada lance de pilar conta um. Lajes e os outros "
                        "elementos não têm uma razão única e ficam em «Sem aproveitamento».",
+    ma.SOLDAS: "As soldas lançadas no modelo, na cor da verificação de cada peça soldada. O 3D mostra os cordões; a planta, a pior solda de "
+               "cada peça. Clique num cordão para escolher a peça que ele solda.",
     ma.SITUACAO: "A situação de cada elemento no último processamento, a mesma dos Relatórios.",
 }
 
@@ -74,18 +76,25 @@ class LegendaMapa(QFrame):
         pintar(self.mudou, lambda: f"color:{CORES.ambar};")
         coluna.addWidget(self.mudou)
         self.linhas: dict[str, tuple[QLabel, QCheckBox, QLabel]] = {}
-        self._criterio = None
+        self._classes = None
         area.installEventFilter(self)
         self.hide()
 
-    def _montar(self, criterio: str) -> None:
+    def oferecer(self, criterios: tuple) -> None:
+        """Os critérios da lista: o das soldas só aparece quando há soldas verificadas."""
+        if self.criterio.count() != len(criterios):
+            self.criterio.clear()
+            for chave, rotulo in criterios:
+                self.criterio.addItem(rotulo, chave)
+
+    def _montar(self, classes: tuple) -> None:
         for widgets in self.linhas.values():
             for w in widgets:
                 self.grade.removeWidget(w)
                 w.hide()
                 w.deleteLater()
         self.linhas = {}
-        for k, c in enumerate(ma.CLASSES[criterio]):
+        for k, c in enumerate(classes):
             amostra, caixa, numero = QLabel(), QCheckBox(c.rotulo), QLabel()
             amostra.setFixedSize(14, 14)
             amostra.setStyleSheet(f"background:{c.cor}; border-radius:3px;")
@@ -97,13 +106,14 @@ class LegendaMapa(QFrame):
                 self.grade.addWidget(w, k, coluna)
                 w.show()                             # senão a moldura se mede antes de o Qt mostrar as linhas novas
             self.linhas[c.chave] = (amostra, caixa, numero)
-        self._criterio = criterio
+        self._classes = classes
 
-    def mostrar(self, criterio: str, contagem: dict[str, int], desligadas, modelo_mudou: bool) -> None:
-        if criterio != self._criterio:
-            self._montar(criterio)
-            self.criterio.setCurrentIndex(self.criterio.findData(criterio))
-            self.criterio.setToolTip(DICAS[criterio])
+    def mostrar(self, criterio: str, classes: tuple, contagem: dict[str, int], desligadas, modelo_mudou: bool) -> None:
+        """`classes`: as `mapa_aproveitamento.Classe` das linhas."""
+        if classes != self._classes:
+            self._montar(classes)
+        self.criterio.setCurrentIndex(self.criterio.findData(criterio))
+        self.criterio.setToolTip(DICAS[criterio])
         for chave, (_amostra, caixa, numero) in self.linhas.items():
             caixa.blockSignals(True)
             caixa.setChecked(chave not in desligadas)

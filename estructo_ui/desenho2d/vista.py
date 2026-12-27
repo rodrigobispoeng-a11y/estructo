@@ -135,6 +135,7 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
     fundo_escuro = False
     _enquadrar_pendente = True                 # até o primeiro zoom ou arrasto, cada novo tamanho enquadra
     combo_escala = None                        # caixa 1:N do rodapé, quando a aplicação tem
+    _resto_do_arrasto = (0.0, 0.0)             # fração de pixel que o último passo do arrasto não rolou
     referencias = None                         # referências de snap da aplicação (sn.Referencias)
 
     def __init__(self, *args, **kwargs) -> None:
@@ -264,8 +265,15 @@ class VistaDesenho2D(SelecaoNucleo, CapturaNucleo, GripsNucleo, TemporariasNucle
         if ao_mexer is not None:
             ao_mexer()
         self._enquadrar_pendente = False
-        cx, cy = self._centro()
-        self._mover_centro(cx - dx / self._escala, cy + dy / self._escala)
+        # IU.F167: a tela rola o que o mouse andou, em pixels inteiros; a fração fica para o próximo passo. Pelo centro
+        # (`_centro` + `centerOn`), o arredondamento do Qt somava até 1 px por passo e o desenho escorregava do mouse
+        resto = []
+        for barra, d, sobra in zip((self.canvas.horizontalScrollBar(), self.canvas.verticalScrollBar()), (dx, dy),
+                                   self._resto_do_arrasto):
+            inteiro = round(d + sobra)
+            barra.setValue(barra.value() - inteiro)
+            resto.append(d + sobra - inteiro)
+        self._resto_do_arrasto = tuple(resto)
         if not getattr(self.canvas, "imagem_ligada", False):
             self.canvas.viewport().update()
         # M1a: com a imagem guardada, o Qt rola a tela e pede só as faixas descobertas (a imagem anda junto)

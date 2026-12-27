@@ -12,12 +12,15 @@ passam à grelha da planta (`grupo`), com a rampa em projeção horizontal; a po
 from __future__ import annotations
 
 import math
+from collections import defaultdict
+from itertools import combinations
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo import desnivel_do_nivel
 from estructo.modelo import pavimento_tipo as pt
 
 MOTIVO_APOIO_RAMPA = "apoio_rampa_grelha"       # a ponta da rampa sobre a viga fictícia do TQS
+MOTIVO_APOIO_VIGA_INCLINADA = "apoio_viga_inclinada_grelha"   # D-3127: a ponta da viga inclinada no patamar do nível auxiliar
 TOL_COTA = 0.05           # m, entre a ponta da rampa e o nível do patamar (a tolerância das pontas de escada, D-1428)
 TOL_PLANTA = 0.05         # m, entre os contornos encostados
 TOL_VERTICE = 1e-3        # m, vértices da mesma ponta
@@ -89,6 +92,27 @@ def _no_plano(e, x: float, y: float) -> float:
     return da + (db - da) * ((x - a[0]) * ux + (y - a[1]) * uy) / (ux * ux + uy * uy)
 
 
+def lajes_sobre_vigas_inclinadas(vigas_eixos, lajes) -> set:
+    """D-2019: ids das lajes com aresta do contorno sobre o eixo de duas ou mais vigas inclinadas diferentes (a laje plana
+    vizinha encosta numa só) e com laje entre elas (D-2935: a laje plana recortada pela rampa encosta nas duas por
+    fora). `vigas_eixos`: [(viga resolvida, eixo)] das inclinadas; `lajes`: [(id, contorno)]."""
+    saida = set()
+    for ident, contorno in lajes:
+        usadas = defaultdict(list)                      # viga inclinada → meios das arestas inteiras do contorno que ela leva
+        for a, b in zip(contorno, contorno[1:] + contorno[:1]):
+            if math.dist(a, b) <= 0.05:
+                continue
+            m = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+            for k, (r, eixo) in enumerate(vigas_eixos):
+                if all(any(pg.distancia_ponto_segmento(q, e0, e1) <= r.b / 2 + 0.02
+                           for e0, e1 in zip(eixo, eixo[1:]) if math.dist(e0, e1) > pg.TOL) for q in (a, m, b)):
+                    usadas[k].append(m)
+        meios = [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for ps, qs in combinations(usadas.values(), 2) for p in ps for q in qs]
+        if any(pg.ponto_no_poligono(q, contorno) == pg.DENTRO for q in meios):
+            saida.add(ident)
+    return saida
+
+
 def _faixa(pontos, b: float) -> list[list[tuple[float, float]]]:
     saida = []
     for p, q in zip(pontos, pontos[1:]):
@@ -111,8 +135,8 @@ def _partes(r) -> list[list[tuple[float, float]]]:
 
 
 def _pilares_na_planta(edificio, pavimento_id: str) -> list:
-    from estructo.geometria.solidos import contorno_do_pilar
-    return [list(contorno_do_pilar(p, lance)) for p in edificio.pilares if (lance := p.lance(pavimento_id)) is not None]
+    from estructo.geometria.solidos import caixa_do_pilar
+    return [list(caixa_do_pilar(p, lance)) for p in edificio.pilares if (lance := p.lance(pavimento_id)) is not None]
 
 
 def _cruza(partes, outras, pilares, chega=None) -> bool:
@@ -274,6 +298,27 @@ def pontas_apoiadas(r) -> list[tuple[tuple[float, float], tuple[float, float]]]:
     comp = math.dist(e[0][0], e[1][0])
     d = ((e[1][0][0] - e[0][0][0]) / comp, (e[1][0][1] - e[0][0][1]) / comp)
     return [(p, d) for (p, _z), apoiada in zip(e, getattr(r, "rampa_apoiada", None) or ()) if apoiada]
+
+
+def pontas_das_vigas_no_patamar(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, list[tuple[float, float]]]:
+    """D-3127: {id da viga inclinada da planta: [ponta que chega a uma viga ou laje de nível auxiliar, na cota dela]}."""
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    if not pav.niveis_auxiliares or not any(getattr(v, "dfs_fim", None) is not None for v in pav.vigas):
+        return {}
+    from estructo.analitico.escadas import _dist_poligono
+    lidos = [pt.ler(x, pavimento_id, ocorrencia) for x in (*pav.vigas, *pav.lajes)]
+    do_nivel = [(desnivel_do_nivel(pav, _nivel(r)), _partes(r)) for r in lidos
+                if _nivel(r) and len(r.contorno if hasattr(r, "contorno") else r.pontos) >= (3 if hasattr(r, "contorno") else 2)]
+    saida: dict[str, list[tuple[float, float]]] = {}
+    for r in lidos:
+        fim = getattr(r, "dfs_fim", None)
+        if hasattr(r, "contorno") or fim is None or _nivel(r) or len(r.pontos) < 2 or abs(float(fim) - float(r.dfs)) <= TOL_COTA:
+            continue
+        for q, d in ((r.pontos[0], float(r.dfs)), (r.pontos[-1], float(fim))):
+            ponto = tuple(map(float, q[:2]))
+            if any(abs(z - d) <= TOL_COTA and any(_dist_poligono(p, [ponto]) <= TOL_PLANTA for p in partes) for z, partes in do_nivel):
+                saida.setdefault(r.id, []).append(ponto)
+    return saida
 
 
 def pes(projeto, edificio) -> list:

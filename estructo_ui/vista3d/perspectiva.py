@@ -251,13 +251,15 @@ def _ator_das_faces(prismas, estilo: pv.EstiloPerspectiva):
     from vtkmodules.vtkCommonCore import vtkPoints
     from vtkmodules.vtkCommonDataModel import vtkCellArray, vtkPolyData
     from vtkmodules.vtkRenderingCore import vtkActor, vtkPolyDataMapper
+    from estructo.geometria.solidos import COR_ACO
     m = malha_de_prismas(prismas)
     normais = _normais(m.pontos, m.triangulos)
     vert = m.pontos[m.triangulos].reshape(-1, 3)
     tipos = [p.tipo for p in prismas]
     realista = estilo.estilo == "Realista"
     if realista:
-        por_prisma = np.array([pv.rgb(estilo.cor(t)) for t in tipos])
+        por_prisma = np.array([COR_ACO if getattr(p, "cor", None) == COR_ACO else pv.rgb(estilo.cor(p.tipo))        # MET.20b
+                               for p in prismas])
         cores = por_prisma[m.elemento]
     else:
         cores = np.array([pv.rgb(pv.cor_da_face(tuple(n), tipos[e], estilo))

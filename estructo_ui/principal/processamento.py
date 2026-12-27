@@ -14,13 +14,15 @@ from estructo import versao as versao_programa
 from estructo.modelo import Projeto
 from estructo.modelo import arquivo as arquivo_projeto
 from estructo.modelo import arquivo_provisorio
+from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo.comandos import ComandoRecusado
 from estructo.modelo.comandos import Historico
 from estructo.modelo.comandos import criar
 from estructo_ui.janelas.durabilidade import JanelaDurabilidade
 from estructo_ui.janelas.durabilidade import SubstituirDurabilidade
 from estructo_ui.janelas.projeto import AssistenteNovoProjeto
-from estructo_ui.navegador import EditorEmConstrucao
-from estructo_ui.principal.comum import TIPOS_SELECIONAVEIS
+from estructo_ui.navegador import EditorEmConstrucao, alvo_do_item
+from estructo_ui.principal.comum import TIPOS_SELECIONAVEIS, _edificio_do_local
 from estructo_ui.teclas_globais import vigiar_verificacao
 from estructo_ui.tema.qt import icone
 from pathlib import Path
@@ -65,6 +67,7 @@ class ProcessamentoMixin:
         if r is None:
             return None
         self._aplicar_global(e, r)
+        self._marcar_processamentos(e, r)
         if pavimento and r.cancelado:
             return r                   # G.9: os Relatórios e as grelhas guardadas continuam os do último global
         assinaturas_antes = (getattr(self, "assinaturas_global", None) or {}).get(e.id)
@@ -87,6 +90,7 @@ class ProcessamentoMixin:
         self.resultado_global = (e.id, r, titulo, duracao)
         if not r.cancelado:
             self._conferir_tabela_de_cargas(e)
+            self._marcar_processamentos(e, r)          # a tabela de cargas desatualizada muda a revisão, não o modelo
         # GD.9: e em disco, fora do projeto, para o «Gerar detalhamento» do projeto aberto de novo
         from estructo.analitico import memoria_grelhas as mg
         mg.guardar(e, self.assinaturas_global[e.id], dict(getattr(r, "vigas", None) or {}))
@@ -94,6 +98,75 @@ class ProcessamentoMixin:
         coleta_lixo.congelar_resultados()   # VE.14: o resultado guardado sai das coletas de ciclos depois da completa
         self.mostrar_relatorio_global(e, r, titulo, duracao)
         return r
+
+    # atributo da janela com os processamentos → campo do `ResultadoGlobal`; os das vigas são por pavimento, os outros por edifício
+    PROCESSAMENTOS_DO_EDIFICIO = {"processamentos_pilares": "pilares", "processamentos_sapatas": "sapatas",
+                                  "processamentos_blocos": "blocos", "processamentos_radier": "radiers"}
+
+    def _marcar_processamentos(self, e, r) -> None:
+        """A marca do modelo de cada processamento guardado agora: um global seguinte de outros grupos não o deixa em dia."""
+        marcas, marca = self.__dict__.setdefault("_marcas_processamentos", {}), self._marca_do_calculo()
+        for pav_id in r.vigas:
+            marcas["processamentos_vigas", pav_id] = marca
+        for nome, campo in self.PROCESSAMENTOS_DO_EDIFICIO.items():
+            if getattr(r, campo, None) is not None:
+                marcas[nome, e.id] = marca
+
+    def processamento_desatualizado(self, nome: str, chave: str) -> bool:
+        """O modelo mudou depois do processamento guardado em `nome` (id do pavimento ou do edifício)."""
+        marca = getattr(self, "_marcas_processamentos", {}).get((nome, chave))
+        return self.modelo_mudou_depois_do_resultado() if marca is None else marca != self._marca_do_calculo()
+
+    def _avisar_processamento_antigo(self, nome: str, chave: str, do_que: str) -> bool:
+        """Antes de mostrar um resultado guardado: se o modelo mudou depois, a barra de estado e a lista do processamento dizem."""
+        if not self.processamento_desatualizado(nome, chave):
+            return False
+        texto = f"O modelo mudou depois do processamento {do_que}: os valores mostrados são os de antes. Processe de novo (F5)"
+        self.statusBar().showMessage(texto, 12000)
+        self.lista_processamento.addItem(texto)
+        return True
+
+    def _largar_processamentos_com_erro(self, e, r) -> None:
+        """O grupo ou pavimento que deu erro não mostra o resultado do processamento anterior como se fosse o de agora."""
+        for pav_id in r.erros_vigas:
+            self.processamentos_vigas.pop(pav_id, None)
+        for nome, campo in self.PROCESSAMENTOS_DO_EDIFICIO.items():
+            if {"radiers": "radier"}.get(campo, campo) in r.erros and getattr(r, campo, None) is None:
+                getattr(self, nome).pop(e.id, None)
+
+    def _esquecer_processamentos(self) -> None:
+        """Outro projeto (ou o mesmo arquivo aberto de novo, com os mesmos IDs): os resultados eram do modelo anterior."""
+        from estructo_ui.folha.vista_folha import AbaFolha
+        for nome in ("processamentos_vigas", *self.PROCESSAMENTOS_DO_EDIFICIO, "relatorios_estabilidade", "assinaturas_global",
+                     "globais_nlfg", "chaves_recalques", "_marcas_processamentos", "_calculos_muro", "_calculos_cortina",
+                     "_calculos_sapata"):
+            guardados = self.__dict__.get(nome)
+            if guardados:
+                setattr(self, nome, {})
+        self.resultado_global = self._contexto_do_painel = None
+        janela, self.janela_relatorio_global = getattr(self, "janela_relatorio_global", None), None
+        if janela is not None and shiboken6.isValid(janela):
+            janela.close()
+        for i in range(self.abas_centrais.count() - 1, 0, -1):   # a folha é do edifício anterior; o modelador troca de edifício
+            aba = self.abas_centrais.widget(i)
+            if isinstance(aba, AbaFolha):
+                self._remover_aba(i)
+
+    def _modelador_no_edificio_novo(self) -> None:
+        """O modelador que ficou aberto mostra o edifício de trabalho do projeto novo: a aba leva o nome dele, e só uma fica."""
+        e = self._edificio_de_trabalho() if self.projeto is not None else None
+        alvo = alvo_do_item(("pavimento", e.id, self.pavimento_atual), self._rotulos) if e is not None and self.pavimento_atual else None
+        abertas = [aba for aba in map(self.abas_centrais.widget, range(1, self.abas_centrais.count()))
+                   if isinstance(aba, EditorEmConstrucao) and aba.alvo.modelador]
+        if alvo is None or not abertas:
+            return
+        for aba in abertas[1:]:
+            self._remover_aba(self.abas_centrais.indexOf(aba))
+        aba = abertas[0]
+        aba.alvo = alvo
+        i = self.abas_centrais.indexOf(aba)
+        self.abas_centrais.setTabText(i, f"Modelador • {_edificio_do_local(alvo.local)}")
+        self.abas_centrais.setTabToolTip(i, f"{alvo.editor} • {alvo.local}")
 
     def _guardar_para_nlfg(self, e, r, da_analise) -> None:
         """NLFG.2: (assinatura do modelo, pilares, vigas) do último global, se ele deu os dois até o fim. Não servem os
@@ -167,6 +240,116 @@ class ProcessamentoMixin:
     def _marca_do_calculo(self) -> tuple:
         """A `_marca_do_modelo` sem as alterações fora das pilhas (o aceite de um grupo não muda o modelo)."""
         return self._marca_do_modelo()[:-1]
+
+    def abrir_otimizar_perfis(self):
+        """MET.21b: o perfil mais leve que atende em cada grupo de peças de aço; o Aplicar troca no modelo e processa de novo."""
+        from estructo.modelo import barras_de_aco as ba
+        from estructo_ui.janelas.otimizar_perfis import JanelaOtimizarPerfis
+        e = self._edificio_de_trabalho()
+        de_aco = {x.id for x in ba.barras_do_edificio(e)} if e is not None else set()
+        if not de_aco:
+            self.statusBar().showMessage("O edifício não tem peça em perfil de aço", 6000)
+            return None
+        self.janela_otimizar = janela = JanelaOtimizarPerfis(self.projeto, e, de_aco & self._selecao_3d,
+                                                             lambda trocas: self._trocar_perfis(e, trocas), self)
+        aceito = bool(janela.exec())
+        self.janela_otimizar = None
+        if aceito:
+            self._processar_com_os_perfis_novos(e)
+        return janela
+
+    def posicionar_perfis(self):
+        """MET.32: a janela «Posição do perfil», que acompanha a seleção."""
+        from estructo_ui.janelas.posicao_perfis import JanelaPosicao
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        aberta = self._janela_da_posicao()
+        if aberta is not None and aberta.edificio is not e:
+            aberta.close()
+            aberta = None
+        if aberta is None:
+            aberta = self.janela_posicao = JanelaPosicao(e, self._selecao_3d, self._executar_dominio, self._selecionar_do_3d, self)
+            aberta.finished.connect(lambda _r: setattr(self, "janela_posicao", None))
+        aberta.show()
+        aberta.raise_()
+        return aberta
+
+    def curvar_perfis(self):
+        """AS.4c: a janela «Curvar perfil», que acompanha a seleção."""
+        from estructo_ui.janelas.curvar_perfil import JanelaCurvar
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        aberta = getattr(self, "janela_curva", None)
+        if aberta is not None and aberta.edificio is not e:
+            aberta.close()
+            aberta = None
+        if aberta is None:
+            aberta = self.janela_curva = JanelaCurvar(e, self._selecao_3d, self._executar_dominio, self)
+            aberta.finished.connect(lambda _r: setattr(self, "janela_curva", None))
+        aberta.show()
+        aberta.raise_()
+        return aberta
+
+    def _janela_da_posicao(self):
+        return getattr(self, "janela_posicao", None)
+
+    def agrupar_perfis(self) -> bool:
+        """MET.21h: as peças de aço selecionadas num grupo só, como no CYPE 3D."""
+        from estructo.modelo import grupos_de_perfis as gp
+        return self._comando_do_grupo(gp.agrupar)
+
+    def desagrupar_perfis(self) -> bool:
+        from estructo.modelo import grupos_de_perfis as gp
+        return self._comando_do_grupo(gp.desagrupar)
+
+    def _comando_do_grupo(self, comando) -> bool:
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return False
+        try:
+            dif = comando(e, self._selecao_3d)
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+        if not self._executar_dominio(dif):
+            return False
+        self._ao_selecionar()                     # o grupo novo no painel Propriedades
+        self.statusBar().showMessage(dif.descricao, 6000)
+        return True
+
+    def _trocar_perfis(self, e, trocas) -> bool:
+        from estructo.modelo import barras_de_aco as ba
+        try:
+            return self._executar_dominio(ba.trocar_perfis(e, trocas))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            return False
+
+    def _processar_com_os_perfis_novos(self, e) -> None:
+        from estructo.processamento import ESFORCOS_E_ARMADURAS, METALICAS
+        self.processar_global((*ESFORCOS_E_ARMADURAS, METALICAS), "Processamento global com os perfis novos", e)
+
+    def abrir_lista_de_perfis(self, elemento_id: str):
+        """MET.21g: «Aproveitamento» no cartão da peça de aço: os perfis da família com o aproveitamento; clicar num deles troca no modelo."""
+        from estructo_ui.janelas import lista_de_perfis as jl
+        e = self._edificio_de_trabalho()
+        if e is None:
+            return None
+        janela = jl.JanelaListaDePerfis(self.projeto, e, elemento_id, lambda trocas: self._trocar_perfis(e, trocas), self)
+        if not janela.grupos:
+            self.statusBar().showMessage("A peça não tem perfil de aço", 6000)
+            return None
+        self.janela_perfis = janela
+        janela.calcular()
+        aceito = bool(janela.exec())
+        self.janela_perfis = None
+        if aceito and janela.escolha == jl.PROCESSAR:
+            self._processar_com_os_perfis_novos(e)
+        return janela
 
     def contexto_do_resultado(self) -> tuple | None:
         """R.11/R.12: (resultado, `Contexto` dos relatórios ou None, marca do modelo) do último processamento desta sessão;
@@ -480,6 +663,7 @@ class ProcessamentoMixin:
         self.atualizar_central(mostrar=False)
         modelo_mudou = False        # RR.5: as alturas de bloco (D-428) mudam o modelo depois da Central refeita
         estado, mensagens = "ok", []
+        self._largar_processamentos_com_erro(e, r)
         for pav_id, erro in r.erros_vigas.items():
             self.lista_processamento.addItem(f"{nomes.get(pav_id, pav_id)}: grelha não resolvida ({erro})")
             estado = "erro"
@@ -496,7 +680,7 @@ class ProcessamentoMixin:
                 estado = "aviso"
         if r.vigas:
             vc.registrar(self.central, self.projeto, e, [vp.resultado_central(pid)
-                                                         for pid, pp in self.processamentos_vigas.items()
+                                                         for pid, pp in self.processamentos_vigas.items() if pid in nomes
                                                          for vp in pp.vigas.values()])
             grelhas = {p.nome: (*self.processamentos_vigas[p.id].snapshot.diagnosticos,
                                 *self.processamentos_vigas[p.id].deslocamentos_absurdos)
@@ -562,6 +746,16 @@ class ProcessamentoMixin:
             mensagens.append(mensagem)
             if n_ok < len(vs) and estado == "ok":
                 estado = "aviso"
+        if getattr(r, "metalicas", None) is not None:             # MET.21
+            from estructo.aco import relatorio as ra
+            av.montar_central(self.projeto, e, {av.PERFIS_DE_ACO: r.metalicas}, self.central, modelo=modelo_mudou)
+            mensagem = ra.mensagem(r.metalicas)
+            self.lista_processamento.addItem(mensagem)
+            mensagens.append(mensagem)
+            if r.metalicas.pendente and estado == "ok":
+                estado = "aviso"
+        elif av.PERFIS_DE_ACO in self.central.por_origem:
+            self.central.registrar(av.PERFIS_DE_ACO, [])
         if getattr(r, "incendio", None) is not None:              # INC.3
             from estructo.incendio import relatorio as ri
             av.montar_central(self.projeto, e, {av.INCENDIO: r.incendio}, self.central, modelo=modelo_mudou)
@@ -792,6 +986,7 @@ class ProcessamentoMixin:
             return None
         self.janela_resultados_radier = janela = JanelaResultadosRadier(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_radier", e.id, "dos radiers")
         return janela
 
     def mostrar_resultados_blocos(self):
@@ -802,6 +997,7 @@ class ProcessamentoMixin:
             return self.dimensionar_blocos(mostrar=True) if e is not None else None
         self.janela_resultados_blocos = janela = JanelaResultadosBlocos(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_blocos", e.id, "dos blocos")
         return janela
 
     def dimensionar_blocos(self, mostrar: bool = True):
@@ -849,6 +1045,7 @@ class ProcessamentoMixin:
             return self.dimensionar_sapatas(mostrar=True) if e is not None else None
         self.janela_resultados_sapatas = janela = JanelaResultadosSapatas(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_sapatas", e.id, "das sapatas")
         return janela
 
     def mostrar_resultados_pilares(self):
@@ -859,6 +1056,7 @@ class ProcessamentoMixin:
             return self.dimensionar_pilares(mostrar=True) if e is not None else None
         self.janela_resultados_pilares = janela = JanelaResultadosPilares(proc, e.nome, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_pilares", e.id, "dos pilares")
         return janela
 
     def mostrar_resultados_vigas(self):
@@ -870,6 +1068,7 @@ class ProcessamentoMixin:
         pav = next(p for p in e.pavimentos if p.id == proc.pavimento_id)
         self.janela_resultados_vigas = janela = JanelaResultadosVigas(proc, pav.nome, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         return janela
 
     def mostrar_somatorio_cargas(self) -> None:
@@ -916,7 +1115,11 @@ class ProcessamentoMixin:
         if hasattr(self, "esperar_salvamento_automatico"):
             self.esperar_salvamento_automatico()     # IU.F43: o salvamento do projeto anterior termina antes
         self.barra_opcoes.cancelar()   # seções e unidades eram do projeto anterior (revisão D.2B)
+        if projeto is not self.projeto:
+            self._esquecer_processamentos()
         self.projeto, self.caminho_projeto = projeto, caminho
+        from estructo.aco import biblioteca as perfis_proprios
+        perfis_proprios.assumir(projeto)   # BP.1: valem as medidas que vieram no arquivo
         from estructo.bim import leitura_ifc   # V3 (10/12/2026): os IFC de coordenação eram do projeto anterior
         leitura_ifc.esquecer()
         from estructo import resultados_salvos as rs   # U.15p: as memórias do último processamento, ao lado do projeto
@@ -945,6 +1148,7 @@ class ProcessamentoMixin:
         self._limpar_pilhas()
         self._recarregar_3d()                            # janelas 3D do modelador: o edifício do projeto novo
         self.atualizar_estado_do_projeto()
+        self._modelador_no_edificio_novo()
         self.arvore.selectionModel().clearSelection()
         self._ao_selecionar()
         self.definir_filtro_selecao(TIPOS_SELECIONAVEIS)   # filtro e referências não passam de um projeto a outro
@@ -1185,7 +1389,8 @@ class ProcessamentoMixin:
         if pav is None:
             return None
         ids = set(self._ids_do_modelo())
-        escolhidos = [p for p in e.pilares if p.id in ids]
+        banzos = cj.banzos_por_pilar(e)
+        escolhidos = [p for p in cj.pilares_da_fundacao(e) if p.id in ids or ids & banzos.get(p.id, set())]
 
         def avisar(texto):
             self.statusBar().showMessage(texto, 6000)
@@ -1260,7 +1465,7 @@ class ProcessamentoMixin:
         except ValueError as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return False
-        nomes = {p.id: p.nome for p in e.pilares}
+        nomes = {p.id: p.nome for p in cj.pilares_da_fundacao(e)}
         crit = parametros(self.projeto.criterios, e.norma, edificio=e.id)
         dialogo = DialogoBloco(crit, valores, self, pilares=tuple(nomes.get(i, i) for i in bloco.pilares),
                                editar=bloco.nome)
@@ -1271,6 +1476,7 @@ class ProcessamentoMixin:
         try:
             novo = montar_bloco(dialogo.valores(), e, pav.id, bloco.pilares, bloco.nome, crit, origem=bloco.origem,
                                 angulo=bloco.angulo, embutimento=bloco.embutimento)
+            novo.estacas = bl.manter_dados_das_estacas(novo.estacas, bloco.estacas)
             dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
                              arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
                              altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno,
@@ -1591,7 +1797,8 @@ class ProcessamentoMixin:
             return False
         ids = set(self._ids_do_modelo())
         sapatas = [s for s in getattr(pav, "sapatas", []) if s.id in ids]
-        pilares = [p for p in e.pilares if p.id in ids]
+        banzos = cj.banzos_por_pilar(e)
+        pilares = [p for p in cj.pilares_da_fundacao(e) if p.id in ids or ids & banzos.get(p.id, set())]
         divisas = [s for s in sapatas if s.tipo == "Divisa"]
         texto = ""
         if len(sapatas) + len(pilares) != 2 or not divisas:
@@ -1648,7 +1855,7 @@ class ProcessamentoMixin:
         except (ValueError, ZeroDivisionError) as erro:
             self.statusBar().showMessage(f"{sapata.nome}: {erro}", 6000)
             return False
-        nomes = {p.id: p.nome for p in e.pilares}
+        nomes = {p.id: p.nome for p in cj.pilares_da_fundacao(e)}
         dialogo = DialogoSapata(valores, self, pilares=[(nomes.get(i, i), s) for i, s in zip(sapata.pilares, locais)],
                                 tipo_fixo="Associada" if sapata.tipo == "Associada" else "", editar=sapata.nome)
         aceitar = aceitar or getattr(self, "_aceitar_dialogo_teste", None)
@@ -1714,8 +1921,6 @@ class ProcessamentoMixin:
     def calcular_bloco_selecionado(self, esforcos: dict | None = None):
         """Q.8b1: Fundações › Calcular bloco com um bloco selecionado na planta: abre a janela de cálculo do bloco do
         modelo (geometria do modelo, esforços por pilar e caso, visualizador). Devolve a janela (ou None)."""
-        from estructo.fundacoes.blocos.criterios import parametros
-        from estructo_ui.blocos.calculo_modelo import JanelaBlocoDoModelo
         e = self._edificio_de_trabalho()
         ids = set(self._ids_do_modelo())
         achado = next(((pav, b) for pav in (e.pavimentos if e else []) for b in pav.blocos if b.id in ids), None)
@@ -1724,11 +1929,7 @@ class ProcessamentoMixin:
             return None
         pav, bloco = achado
         try:
-            from estructo.analitico.combinacoes import coeficientes_do_projeto
-            janela = JanelaBlocoDoModelo(e, pav.id, bloco,
-                                         parametros(self.projeto.criterios, e.norma, edificio=e.id, elemento=bloco.id),
-                                         esforcos, coeficientes=coeficientes_do_projeto(self.projeto, e),
-                                         executar_dominio=self._executar_dominio)
+            janela = self._janela_do_bloco(e, pav, bloco, esforcos)
         except ValueError as erro:
             self.statusBar().showMessage(f"{bloco.nome}: {erro}", 6000)
             return None
@@ -1736,11 +1937,19 @@ class ProcessamentoMixin:
         janela.show()
         return janela
 
+    def _janela_do_bloco(self, e, pav, bloco, esforcos: dict | None = None):
+        """A `JanelaBlocoDoModelo` com os critérios e coeficientes do projeto (ValueError: bloco sem o que calcular)."""
+        from estructo.analitico.combinacoes import coeficientes_do_projeto
+        from estructo.fundacoes.blocos.criterios import parametros
+        from estructo_ui.blocos.calculo_modelo import JanelaBlocoDoModelo
+        return JanelaBlocoDoModelo(e, pav.id, bloco,
+                                   parametros(self.projeto.criterios, e.norma, edificio=e.id, elemento=bloco.id),
+                                   esforcos, coeficientes=coeficientes_do_projeto(self.projeto, e),
+                                   executar_dominio=self._executar_dominio)
+
     def calcular_sapata_selecionada(self, esforcos: dict | None = None):
         """P.6i3d5b: Fundações › Calcular sapata com uma sapata selecionada na planta: abre a janela de cálculo da
         sapata do modelo (esforços por pilar e caso, resumo e avisos). Devolve a janela (ou None)."""
-        from estructo.criterios import valor_efetivo
-        from estructo_ui.sapatas.calculo_modelo import JanelaSapataDoModelo
         e = self._edificio_de_trabalho()
         ids = set(self._ids_do_modelo())
         achado = next(((pav, s) for pav in (e.pavimentos if e else []) for s in getattr(pav, "sapatas", ())
@@ -1748,8 +1957,16 @@ class ProcessamentoMixin:
         if achado is None:
             self.statusBar().showMessage("Selecione uma sapata na planta para calcular", 5000)
             return None
-        pav, sapata = achado
+        janela = self._janela_da_sapata(e, *achado, esforcos)
+        self._janela_calculo_sapata = janela
+        janela.show()
+        return janela
+
+    def _janela_da_sapata(self, e, pav, sapata, esforcos: dict | None = None):
+        """A `JanelaSapataDoModelo` com os critérios do projeto, ligada ao editor da sapata e ao comando de centrar a base."""
         from estructo.analitico.combinacoes import coeficientes_do_projeto
+        from estructo.criterios import valor_efetivo
+        from estructo_ui.sapatas.calculo_modelo import JanelaSapataDoModelo
         from estructo.fundacoes.sapatas import processamento as psp
         crit = self.projeto.criterios
 
@@ -1762,12 +1979,10 @@ class ProcessamentoMixin:
                                       modelo_contato=str(valor_efetivo("sapatas_modelo_contato", crit, e.norma,
                                                                        edificio=e.id, elemento=sapata.id).valor),
                                       flexao_tqs=psp.escolhas_tqs(self.projeto, e, sapata))
-        self._janela_calculo_sapata = janela
         janela.calculado.connect(lambda r, s=sapata: self._guardar_calculo_sapata(s, r))
         janela.base_na_resultante.connect(lambda campos, j=janela: self._centrar_sapata_na_resultante(j, campos))
         if janela.resultado is not None:
             self._guardar_calculo_sapata(sapata, janela.resultado)
-        janela.show()
         return janela
 
     def _centrar_sapata_na_resultante(self, janela, campos: dict) -> bool:
@@ -1797,7 +2012,7 @@ class ProcessamentoMixin:
         e = self._edificio_de_trabalho()
         pav = next((p for p in (e.pavimentos if e else []) if sapata in getattr(p, "sapatas", ())), None)
         try:
-            secoes = tuple(tuple(map(tuple, secao_do_pilar(e, p, pav.id))) for p in e.pilares if p.id in sapata.pilares)
+            secoes = tuple(tuple(map(tuple, secao_do_pilar(e, p, pav.id))) for p in cj.pilares_da_fundacao(e) if p.id in sapata.pilares)
             return copy.deepcopy(sapata), materiais(e, sapata), secoes
         except (AttributeError, ValueError, TypeError, IndexError):
             return None
@@ -2071,6 +2286,12 @@ class ProcessamentoMixin:
         self._calculadora_consolo = _mostrar_e_calcular(vigiar_verificacao(CalculadoraConsolo(calcular_ao_abrir=False)))
         return self._calculadora_consolo
 
+    def abrir_calculadora_dente(self):
+        """PRE.12: calculadora do dente Gerber e do apoio da viga pré-moldada (NBR 9062:2017). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_dente import CalculadoraDente
+        self._calculadora_dente = _mostrar_e_calcular(vigiar_verificacao(CalculadoraDente(calcular_ao_abrir=False)))
+        return self._calculadora_dente
+
     def abrir_calculadora_calice(self):
         """PRE.14: calculadora do cálice de fundação do pilar pré-moldado (NBR 9062:2017). Nada entra no projeto."""
         from estructo_ui.janelas.calculadora_calice import CalculadoraCalice
@@ -2094,6 +2315,19 @@ class ProcessamentoMixin:
         self._calculadora_furo_viga = _mostrar_e_calcular(vigiar_verificacao(
             CalculadoraFuroViga(calcular_ao_abrir=False, criterios=criterios)))
         return self._calculadora_furo_viga
+
+    def abrir_calculadora_perfil_metalico(self):
+        """MET.5: calculadora de barra de aço laminada, soldada ou tubular (NBR 8800:2024). Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_perfil_metalico import CalculadoraPerfilMetalico
+        self._calculadora_perfil_metalico = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPerfilMetalico(calcular_ao_abrir=False)))
+        return self._calculadora_perfil_metalico
+
+    def abrir_calculadora_ligacao_metalica(self):
+        """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular. Nada entra no projeto."""
+        from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
+        self._calculadora_ligacao_metalica = vigiar_verificacao(CalculadoraLigacaoMetalica(calcular_ao_abrir=False))
+        self._calculadora_ligacao_metalica.show()
+        return self._calculadora_ligacao_metalica
 
     def abrir_conversor_unidades(self):
         """P.12e3: conversor de unidades, em janela própria. Nada entra no projeto."""

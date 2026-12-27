@@ -10,8 +10,11 @@ do próprio TQS (`--conferir`): esforços das pontas nos eixos locais. Convenç�
 - FORCAS: pares de linhas por nó (momentos, forças); CARREG: FUZLL/FUXLL (uniforme global z / local x), FCZLL
   (força z), MCXLL e MCYLL (momento nos eixos LOCAIS x e y' da barra: nas vigas em y o MCYLL é a flexão, como as
   `transferencia_grelha` do Estructo, 7,92 tf·m somados nos dois) na posição medida do nó inicial.
+- V26 (CASO com 9 campos; `v26`), achado pelo equilíbrio das barras do FOR0001.RSX das OBRA-7 e OBRA-8 (VI.11h6): as posições se medem do
+  começo do trecho DEFORMÁVEL, o 3º e o 4º valores do FU?LL são as distâncias às DUAS pontas, e todas as cargas estão nos eixos locais;
 - Ligação viga–pilar: a viga chega ao nó do pilar por uma barra RIGID de 0,10 m TRANSVERSAL à viga, com as inércias
   do 31º campo; a flexão vertical da viga passa por ela como TORÇÃO.
+Na V26 só a leitura das cargas foi conferida (o equilíbrio das 2.106 barras carregadas da OBRA-8 fecha a 0,0001 tf); a rigidez, não.
 Estado (21/12/2026, geometria VI.11c): com a ligação rígida, vento (caso 5) a 0,68 tf·m e PP-VTN (10) a 0,62 tf·m do
 RSX no pior pilar; com a torção da ligação G·J = f·G_RIGID·I (`--fator-ligacao f`) o vento cai a 0,04 tf·m (pior barra) em
 f ≈ 0,15, sem fonte escrita (o PP-VTN segue ~1 tf de N). Serve para experimentos de rigidez, não como referência; o
@@ -25,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 
 import numpy as np
@@ -41,6 +45,8 @@ def _num(s: str) -> float:
 def ler(path: str):
     with open(path, encoding="latin-1") as fh:
         linhas = fh.read().replace("\r", "").split("\n")
+    # colunas coladas pelo sinal («-14.738-10.974», V22): um espaço antes do menos que vem depois de algarismo
+    linhas = [re.sub(r"(?<=[\d.])-(?=[\d.])", " -", s) if s[:1] in " 0123456789" else s for s in linhas]
 
     def bloco(chave):
         i = next(k for k, s in enumerate(linhas) if s.startswith(chave))
@@ -120,6 +126,7 @@ class Portico:
         self.desconta_offset = True
         self.cortante = False
         self.mc_local = True
+        self.v26 = any(len(c["cabecalho"]) == 9 for c in self.casos)
         self.fator_ligacao = None          # None: ligação rígida; f: J = f·I da barra de ligação (G do RIGID)
         self._k = {}
 
@@ -216,6 +223,8 @@ class Portico:
         f = np.zeros(12)
         # posições do .POR medidas do NÓ inicial; o trecho deformável começa na excentricidade dele
         e_i = float(np.linalg.norm(self.bars[bid][5].get("off_i", np.zeros(3)))) if self.desconta_offset else 0.0
+        if self.v26:
+            return self._engaste_v26(bid, R, L, cargas)
         for tipo, v in cargas:
             if tipo in ("FUZLL", "FUXLL", "FUYLL"):
                 q1, q2 = v[0], v[1]
@@ -238,14 +247,37 @@ class Portico:
                 f += self._pontual(bid, R, L, min(max(v[2] - e_i, 0.0), L), np.zeros(3), mom)
         return f
 
+    def _engaste_v26(self, bid, R, L, cargas):
+        f = np.zeros(12)
+        for tipo, v in cargas:
+            eixo = R["XYZ".index(tipo[2])]
+            if tipo.startswith("FU"):
+                a0, a1 = (v[2], L - v[3]) if len(v) >= 4 else (0.0, L)
+                for x, w in zip(*np.polynomial.legendre.leggauss(4)):         # exata até o grau 7: a cúbica vezes a carga linear
+                    u = (x + 1) / 2
+                    f += self._pontual(bid, R, L, a0 + u * (a1 - a0), eixo * (v[0] + (v[1] - v[0]) * u) * (a1 - a0) * w / 2, np.zeros(3))
+            elif tipo.startswith("FC"):
+                f += self._pontual(bid, R, L, min(max(v[2], 0.0), L), eixo * v[0], np.zeros(3))
+            elif tipo.startswith("MC"):
+                f += self._pontual(bid, R, L, min(max(v[2], 0.0), L), np.zeros(3), eixo * v[0])
+        return f
+
     def _pontual(self, bid, R, L, a, forca_g, mom_g):
         """Reações de engaste (globais, 12) de força e momento concentrados a distância a do início do trecho
-        deformável: resolvidas na própria barra partida em a, com as duas pontas presas (sem fórmula de tabela)."""
+        deformável; com a deformação por cortante, resolvidas na própria barra partida em a, com as duas pontas presas."""
         P = np.concatenate([R @ forca_g, R @ mom_g])          # locais
         r = np.zeros(12)
         if a <= 1e-9 or a >= L - 1e-9:
             k0 = 0 if a <= 1e-9 else 6
             r[k0:k0 + 6] = -P
+        elif not self.cortante:                               # funções de forma da barra biengastada de EI constante
+            x = a / L
+            forma = np.array([1 - 3 * x * x + 2 * x ** 3, L * x * (1 - x) ** 2, 3 * x * x - 2 * x ** 3, L * x * x * (x - 1)])
+            giro = np.array([6 * (x * x - x) / L, 1 - 4 * x + 3 * x * x, 6 * (x - x * x) / L, 3 * x * x - 2 * x])
+            for k in (0, 3):
+                r[[k, k + 6]] -= P[k] * np.array([1 - x, x])
+            r[[1, 5, 7, 11]] -= P[1] * forma + P[5] * giro
+            r[[2, 4, 8, 10]] -= (P[2] * forma - P[4] * giro) * np.array([1, -1, 1, -1])
         else:
             k1, _ = self.local(bid, comprimento=a)
             k2, _ = self.local(bid, comprimento=L - a)

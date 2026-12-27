@@ -11,7 +11,9 @@ Furo junto da viga (D-2733), lido no FOR0003M.GRE do Piso 1 do modelo-padrão co
 entre o furo e a viga:
 - furo encostado: a moldura não tem tira desse lado, as tiras dos lados vizinhos vão até a viga e a faixa maciça junto dela para no
   eixo delas;
-- furo afastado: a faixa junto da viga se divide na borda do furo. A parte da viga corre inteira; a outra para no eixo das tiras.
+- furo afastado: a faixa junto da viga se divide na borda do furo. A parte da viga corre inteira; a outra para no eixo das tiras;
+- furo encostado nas duas vigas do canto, com o recorte do pilar (D-3372): a faixa também se divide no vértice do recorte, de ponta a ponta
+  da laje, e as duas partes param no eixo das tiras. A de fora pode chegar de topo no pilar da outra ponta e se apoiar direto nele.
 Onde falta cubeta também ao lado da moldura, a tira segue até a nervura que tem cubeta do outro lado.
 
 Coluna sem cubeta com um ou mais furos (D-3013), lida no FOR0014M.GRE da OBRA-7 (TQS V26): a largura entre as faces das duas nervuras se
@@ -44,34 +46,37 @@ def _area(contorno) -> float:
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))) / 2
 
 
-def _retangulo(contorno, na_viga: dict) -> bool:
-    """O contorno é um retângulo, ou só perde o canto que fica entre duas vigas (o pilar delas, D-2733)?"""
+def _retangulo(contorno, na_viga: dict) -> tuple[bool, tuple[float, float] | None]:
+    """O contorno é um retângulo, ou só perde o canto que fica entre duas vigas (o pilar delas, D-2733)? Devolve se é e o vértice de dentro
+    do recorte (None no retângulo)."""
     x0, x1, y0, y1 = caixa(contorno)
     falta = (x1 - x0) * (y1 - y0) - _area(contorno)
     if falta < 1e-6:
-        return True
+        return True, None
     dentro = [(float(q[0]), float(q[1])) for q in contorno if x0 + TOL < q[0] < x1 - TOL and y0 + TOL < q[1] < y1 - TOL]
     if len(contorno) != 6 or len(dentro) != 1:
-        return False
+        return False, None
     (x, y), cantos = dentro[0], {(round(float(q[0]), 6), round(float(q[1]), 6)) for q in contorno}
     for i, cx in enumerate((x0, x1)):
         for k, cy in enumerate((y0, y1)):
             if (round(cx, 6), round(cy, 6)) not in cantos:
-                return na_viga["y"][i] and na_viga["x"][k] and abs(abs(cx - x) * abs(cy - y) - falta) < 1e-6
-    return False
+                return na_viga["y"][i] and na_viga["x"][k] and abs(abs(cx - x) * abs(cy - y) - falta) < 1e-6, (x, y)
+    return False, None
 
 
 @dataclass
 class Moldura:
     """`limites`: direção → as duas nervuras inteiras em volta do furo (±inf do lado da viga); `tiras`: [(direção, eixo, de, até,
     b)]; `cortadas`: [(direção, eixo da nervura, de, até sem barra)]; `bordas` (D-2733): [(direção, 0 ou 1 o lado, largura da parte
-    da viga, de, até sem barra)] das faixas junto da viga que o furo corta; `paradas`: direção → (de, até) sem barra na largura do
+    da viga, de, até sem barra)] das faixas junto da viga que o furo corta; `recortes` (D-3372): [(direção, lado, distância da face da viga)] do vértice de
+    dentro do furo de canto que contorna o pilar, em que a faixa se divide; `paradas`: direção → (de, até) sem barra na largura do
     furo; `colunas` (D-3013): [(direção, de face a face, de, até)] das colunas sem cubeta que as tiras já cobrem."""
     furo: tuple                                     # (x0, x1, y0, y1)
     limites: dict = field(default_factory=dict)
     tiras: list = field(default_factory=list)
     cortadas: list = field(default_factory=list)
     bordas: list = field(default_factory=list)
+    recortes: list = field(default_factory=list)
     paradas: dict = field(default_factory=dict)
     colunas: list = field(default_factory=list)
 
@@ -101,7 +106,10 @@ def moldura(contorno, nervuras: dict, bw: dict, cubetas, faces: dict | None = No
     largura ou cubeta dentro da moldura."""
     f = caixa(contorno)
     lim = _limites(nervuras, bw, f, faces or {})
-    if lim is None or not _retangulo(contorno, {d: tuple(math.isinf(v) for v in lim[d]) for d in DIRECOES}):
+    if lim is None:
+        return None
+    boa, recorte = _retangulo(contorno, {d: tuple(math.isinf(v) for v in lim[d]) for d in DIRECOES})
+    if not boa:
         return None
     m = Moldura(f, lim)
     x0, x1, y0, y1 = m.caixa
@@ -122,7 +130,12 @@ def moldura(contorno, nervuras: dict, bw: dict, cubetas, faces: dict | None = No
         de, ate = (e if e is not None else c for e, c in zip(eixos[outra], lim[outra]))
         m.paradas[d] = (de, ate)
         m.cortadas += [(d, c, de, ate) for c in nervuras[d] if lim[d][0] + TOL < c < lim[d][1] - TOL]
-        m.bordas += [(d, i, max(g, 0.0), de, ate) for i, g in enumerate(folga[d]) if g is not None]
+        for i, g in enumerate(folga[d]):
+            if g is None:
+                continue
+            m.bordas.append((d, i, max(g, 0.0), de, ate))
+            if recorte is not None:
+                m.recortes.append((d, i, abs(recorte[DIRECOES.index(d)] - faces[d][i])))
         for i, (c, w) in enumerate(zip(eixos[d], larguras[d])):
             if c is None:
                 continue
@@ -235,14 +248,14 @@ def ler(trechos: list, contornos, cubetas, b_minima: float, macicos=(), faces: d
         linhas.setdefault((t.direcao, t.coord), []).append(t)
     nervuras = {d: sorted(c for (e, c), ts in linhas.items() if e == d and any(t.nervura for t in ts)) for d in DIRECOES}
     bw = {d: max((t.b for t in trechos if t.nervura and t.direcao == d), default=0.0) for d in DIRECOES}
-    saida = FurosDaLaje(fora=molduras(contornos, nervuras, bw, cubetas, macicos, faces)[1])
+    eixos = _com_as_divididas(nervuras, bw, cubetas)      # também na direção em que os furos dividem todas as nervuras
+    saida = FurosDaLaje(fora=molduras(contornos, eixos, bw, cubetas, macicos, faces)[1])
     furos = [caixa(c) for c in contornos]
     # D-2640: a faixa junto da viga é a linha de fora; a que fica entre ela e a 1ª nervura (cubetas tiradas pelo furo) também é tira
     fora = {d: (min(cs), max(cs)) for d in DIRECOES if (cs := [c for e, c in linhas if e == d])}
     do_furo: set = set()                             # id dos trechos maciços que viram tira
     for t in trechos:
-        ns = nervuras[t.direcao]
-        if t.nervura or not ns or not fora[t.direcao][0] < t.coord < fora[t.direcao][1] or any(_dentro(t, c) for c in macicos):
+        if t.nervura or not eixos[t.direcao] or not fora[t.direcao][0] < t.coord < fora[t.direcao][1] or any(_dentro(t, c) for c in macicos):
             continue                                 # a faixa junto da viga e o capitel têm a regra deles
         do_furo.add(id(t))
         t0, t1 = t.coord - t.b / 2, t.coord + t.b / 2
@@ -266,16 +279,17 @@ def ler(trechos: list, contornos, cubetas, b_minima: float, macicos=(), faces: d
         if c in nervuras[d] and any(a - bw[d] / 2 + TOL < c < b + bw[d] / 2 - TOL
                                     for f in furos for a, b in [f[:2] if d == "y" else f[2:]]):
             saida.cortadas[(d, c)] = _juntar_seguidos(ts)
-        elif nervuras[d] and not nervuras[d][0] < c < nervuras[d][-1] and not any(id(t) in do_furo for t in ts):
-            if any(vaos(q, d, c) for q in contornos):
+        elif eixos[d] and not eixos[d][0] < c < eixos[d][-1] and not any(id(t) in do_furo for t in ts):
+            b = max(t.b for t in ts)
+            dividida = _dividida(d, c, b, [q for q in trechos if id(q) in do_furo], cubetas)
+            if any(vaos(q, d, c) for q in contornos) and not dividida:
                 saida.bordas[(d, c)] = _juntar_seguidos(ts)
                 continue
-            b = max(t.b for t in ts)
             t0, t1 = c - b / 2, c + b / 2
             for f in furos:                      # o furo que só estreita a faixa junto da viga: a tira que sobra
                 p, q = f[:2] if d == "y" else f[2:]
                 t0, t1 = (max(t0, q), t1) if t0 < q <= c else (t0, min(t1, p)) if c <= p < t1 else (t0, t1)
-            if t1 - t0 < b - TOL or _dividida(d, c, b, [q for q in trechos if id(q) in do_furo], cubetas) and c not in nervuras[d]:
+            if t1 - t0 < b - TOL or dividida and c not in nervuras[d]:
                 estreitas.add((d, c))
                 saida.tiras += [replace(t, coord=round((t0 + t1) / 2, 6), b=round(t1 - t0, 6)) for t in _juntar_seguidos(ts)]
     saida.linhas = {d: {c for (e, c), ts in linhas.items() if e == d and ((d, c) in estreitas or all(id(t) in do_furo for t in ts))}
@@ -300,6 +314,20 @@ def ler(trechos: list, contornos, cubetas, b_minima: float, macicos=(), faces: d
             saida.extra[(q.direcao, q.coord)] = (m + t.md, v + t.v)
         saida.finas.append((t, q))
     saida.apoios = saida.tiras + [t for (e, c), ts in linhas.items() if c in nervuras[e] for t in saida.cortadas.get((e, c), ts)]
+    return saida
+
+
+def _com_as_divididas(nervuras: dict, bw: dict, cubetas) -> dict:
+    """D-2934: direção → eixos das nervuras T e das que a borda de um furo dividiu em duas tiras maciças (o vão estreito entre duas
+    fileiras vizinhas de cubetas, sem a T na malha). Sem T nenhuma na direção, a largura é a do vão mais estreito."""
+    saida = {}
+    for d in DIRECOES:
+        k = 2 * DIRECOES.index(d)
+        fileiras = sorted({(round(q[k], 4), round(q[k + 1], 4)) for q in cubetas})
+        vaos_ = [(a[1], b[0]) for a, b in zip(fileiras, fileiras[1:]) if b[0] - a[1] > TOL]
+        largura = bw[d] or min((b - a for a, b in vaos_), default=0.0)
+        meios = [(a + b) / 2 for a, b in vaos_ if b - a < 2 * largura]
+        saida[d] = sorted([*nervuras[d], *(m for m in meios if all(abs(m - c) > largura / 2 for c in nervuras[d]))])
     return saida
 
 

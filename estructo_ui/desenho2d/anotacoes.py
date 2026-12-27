@@ -376,6 +376,37 @@ class AnotacoesNucleo:
             itens.append(item)
         return fim
 
+    def partes_da_metalica(self, d):
+        """As partes (`simbolos_metalica.Partes`) da solda e da marca; a vista do documento acrescenta a cota de fabricação."""
+        if d.tipo not in ("Solda", "Marca"):
+            return None
+        from estructo.desenho import simbolos_metalica as sm
+        return sm.partes(d, pl.altura_no_modelo(1.0, self.escala_vista))
+
+    @staticmethod
+    def _desenhar_partes(partes, raiz, itens, cor, texto_simples) -> None:
+        caminho, cheio = QPainterPath(), QPainterPath()
+        for destino, linhas in ((caminho, partes.linhas), (cheio, partes.cheios)):
+            for pts in linhas:
+                destino.moveTo(*pts[0])
+                for q in pts[1:]:
+                    destino.lineTo(*q)
+                if destino is cheio:
+                    destino.closeSubpath()
+        for (x, y), r in partes.circulos:
+            caminho.addEllipse(QPointF(x, y), r, r)
+        raiz.setPath(caminho)
+        if not cheio.isEmpty():
+            item = QGraphicsPathItem(cheio, raiz)
+            item.setPen(Qt.PenStyle.NoPen)
+            item.setBrush(cor)
+            item.setData(5, "cheio")
+            itens.append(item)
+        for conteudo, ponto, altura, alinhar, angulo in partes.textos:
+            t = texto_simples(conteudo, ponto, altura, math.degrees(angulo),
+                              {"esquerda": "baixo-esquerda", "direita": "baixo-direita"}.get(alinhar, "centro-baixo"))
+            t.setData(7, cor.name())                # a cor do texto fora da seleção
+
     def desenhar_anotacao(self, d, cor_padrao: QColor, mapa: dict | None = None) -> tuple[str, list]:
         """Desenha uma anotação (texto, nível, inclinação, nota, título, hachura, nuvem, chamada, tag ou cota) na
         cena e devolve (dono, itens). O dono é o ID que a seleção escolhe (a parte de um detalhe típico leva o do
@@ -420,6 +451,11 @@ class AnotacoesNucleo:
             itens.append(t)
             return t
 
+        proprias = self.partes_da_metalica(d)       # MET.30: solda, marca e cota de fabricação, com o mesmo traço do DXF
+        if proprias is not None:
+            self._desenhar_partes(proprias, raiz, itens, cor, texto_simples)
+            self.cena.addItem(raiz)
+            return dono, itens
         if d.tipo in TIPOS_COTA:                    # 11/11/2026: cotas (paramétricas resolvidas no modelo)
             self._desenhar_cota(d, mapa, raiz, itens, fonte)
             self.cena.addItem(raiz)

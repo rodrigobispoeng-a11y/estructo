@@ -351,8 +351,8 @@ def esforco_equivalente(esforco_elu: EsforcoViga, prot: ProtensaoDaViga, entrada
         x = d.x
         mpos = tuple(meq(s, True) for s in x)
         mneg = tuple(meq(s, False) for s in x)
-        diagramas.append(DiagramaViga(f"{d.nome} (passiva+)", ELU, x, mpos, d.v, d.t))
-        diagramas.append(DiagramaViga(f"{d.nome} (passiva−)", ELU, x, mneg, d.v, d.t))
+        diagramas.append(DiagramaViga(f"{d.nome} (passiva+)", ELU, x, mpos, d.v, d.t, d.cargas))
+        diagramas.append(DiagramaViga(f"{d.nome} (passiva−)", ELU, x, mneg, d.v, d.t, d.cargas))
     if not diagramas:
         raise ErroProtendida(f"{entrada.nome}: sem combinação de ELU na grelha")
     ident = f"{esforco_elu.identificacao}; momento da passiva da protensão (VigaCalc, M_eq)"
@@ -415,7 +415,7 @@ def processar_protendidas(projeto, edificio, proc, ocorrencia: int = 1, vigas=No
         vp = pv.VigaProcessada(v.id, v.nome)
         proc.vigas[v.id] = vp
         try:
-            vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id)
+            vp.entrada = en.entrada_da_viga(edificio, pav.id, v.id, soltas=pv.regra_das_vigas_soltas(projeto, edificio))
             guardada = getattr(anterior, "protensao", None) if portico is None else None
             if getattr(guardada, "elu", None) is not None:
                 vp.esforco, do_portico, natureza_elu = anterior.esforco, True, guardada.natureza_elu

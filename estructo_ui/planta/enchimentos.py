@@ -23,14 +23,19 @@ from estructo_ui.comandos_modelador import COMANDOS_POLIGONO_MODELADOR
 from estructo_ui.tema import CORES
 from estructo_ui.planta.comum import (COMANDOS_ANOTACAO, COMANDOS_CHAMADA, COMANDOS_COTA, COMANDOS_VOLUMETRIA, el_escada_largura)
 
+OPACIDADE_BLOQUEADO = 0.4          # IU.LM1: o elemento em layer bloqueado
+
 
 class EnchimentosMixin:
+    rotulo_enchimento = "Distribuir enchimentos"
+
     # --- enchimentos das lajes (P.14, pedido de 13/11/2026 16h27) ---------------------------------------------------
-    def iniciar_enchimento(self, lajes=()) -> None:
+    def iniciar_enchimento(self, lajes=(), rotulo: str = "Distribuir enchimentos") -> None:
         """Distribuir enchimentos: os cliques escolhem as lajes (as já selecionadas entram); Enter ou o botão direito
         concluem e a planta volta ao Selecionar."""
         self.ativar_selecionar()
         self.comando = "enchimento"
+        self.rotulo_enchimento = rotulo                     # PRE.8: a laje alveolar escolhe as lajes do mesmo modo
         self.lajes_enchimento = [i for i in lajes if self._figura_da_laje(i) is not None]
         self.selecionar(self.lajes_enchimento)
         self._atualizar_selecionar()
@@ -67,7 +72,7 @@ class EnchimentosMixin:
         ponto = self._modelo_no_pixel(float(pos.x()), float(pos.y()))
         ident = self.laje_no_ponto(ponto)
         if not ident:
-            self.cursorMudou.emit("Distribuir enchimentos: clique dentro de uma laje; Enter ou botão direito conclui")
+            self.cursorMudou.emit(f"{self.rotulo_enchimento}: clique dentro de uma laje; Enter ou botão direito conclui")
             return ""
         if ident in self.lajes_enchimento:
             self.lajes_enchimento.remove(ident)
@@ -75,7 +80,7 @@ class EnchimentosMixin:
             self.lajes_enchimento.append(ident)
         self.selecionar(self.lajes_enchimento)
         n = len(self.lajes_enchimento)
-        self.cursorMudou.emit(f"Distribuir enchimentos: {n} laje(s) escolhida(s); Enter ou botão direito distribui, "
+        self.cursorMudou.emit(f"{self.rotulo_enchimento}: {n} laje(s) escolhida(s); Enter ou botão direito distribui, "
                               "Esc cancela")
         return ident
 
@@ -198,6 +203,63 @@ class EnchimentosMixin:
         if ident in self.ids_ocultos:
             return False
         return self.ids_isolados is None or ident in self.ids_isolados
+
+    # IU.LM1 (25/12/2026): edifício → `modelo.layers_modelo.LayersDoEdificio`, posto pela janela nas plantas de lançamento. A planta da
+    # emissão e a das miniaturas ficam sem (None), e o Ctrl+P, que mostra como sai impresso, não segue os layers
+    layers_de = None
+
+    def _layers_em_uso(self):
+        if self.layers_de is None or self.edificio is None or self.modo_plotagem:
+            return None
+        lm = self.layers_de(self.edificio)
+        return None if lm.estado.padrao else lm
+
+    def _chave_dos_layers(self) -> tuple | None:
+        """O que os layers decidem no desenho (entra no contexto do redesenho por partes)."""
+        lm = self._layers_em_uso()
+        return None if lm is None else lm.estado.chave
+
+    def layers_mudaram(self) -> None:
+        self._guarda_vizinhos = None
+        self._contas_previas = None
+        self.selecao = frozenset(i for i in self.selecao if self._layer_deixa_escolher(i))
+        self.redesenhar()
+
+    def _layer_visivel(self, ident: str, tipo: str = "") -> bool:
+        lm = self._layers_em_uso()
+        return lm is None or lm.visivel(ident, tipo)
+
+    def _layer_ligado(self, layer: str) -> bool:
+        lm = self._layers_em_uso()
+        return lm is None or lm.desenhado(layer)
+
+    def _layer_deixa_escolher(self, ident: str) -> bool:
+        lm = self._layers_em_uso()
+        return lm is None or (lm.visivel(ident) and not lm.bloqueado(ident))
+
+    def _figuras_visiveis(self, figuras: list) -> list:
+        """As figuras que o modelo de vista e os layers mostram; a própria lista quando está tudo ligado (IU.F123)."""
+        if not self._tudo_visivel_no_modelo():
+            por_tipo: dict = {}          # IU.F101: a resposta é a mesma para todas as figuras de um tipo
+            figuras = [f for f in figuras
+                       if (por_tipo[f.tipo] if f.tipo in por_tipo else por_tipo.setdefault(f.tipo, self.visivel_no_modelo(f.tipo)))]
+        lm = self._layers_em_uso()
+        if lm is not None and lm.estado.esconde:
+            figuras = [f for f in figuras if lm.visivel(f.elemento_id, f.tipo)]
+        return figuras
+
+    def _esmaecer_bloqueados(self) -> None:
+        """Como no AutoCAD, o que está em layer bloqueado aparece mais claro."""
+        lm = self._layers_em_uso()
+        if lm is None or not lm.estado.prende:
+            return
+        tipos = {f.elemento_id: f.tipo for f in self.figuras if "#" in f.elemento_id}
+        for grupo in (self.itens, getattr(self, "itens_desenho", {}), getattr(self, "rotulos", {}), getattr(self, "rotulos_dim", {})):
+            for ident, itens in grupo.items():
+                if lm.bloqueado(ident, tipos.get(ident, "")):
+                    for item in itens if isinstance(itens, (list, tuple)) else (itens,):
+                        if item is not None and item.parentItem() is None:            # o filho segue a opacidade do pai
+                            item.setOpacity(OPACIDADE_BLOQUEADO)
 
     def _aplicar_isolamento(self) -> None:
         if not self.ids_ocultos and self.ids_isolados is None:

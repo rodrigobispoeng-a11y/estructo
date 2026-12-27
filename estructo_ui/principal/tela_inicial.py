@@ -493,49 +493,6 @@ class TelaInicialMixin:
         return [produto_do_detalhe(d, f"{local} › {d.pavimento}" if d.pavimento and not pav else local)
                 for d in ad.detalhes_da_pasta(e, pasta, pav)]
 
-    TIPO_PARA_DETALHAR = {"Pilar": "pilares", "Viga": "vigas", "Laje": "lajes", "Sapata": "sapatas",
-                          "VigaAlavanca": "sapatas", "BlocoEstacas": "blocos", "Muro": "muros", "Escada": "escadas",
-                          "Consolo": "consolos"}
-
-    def detalhe_do_elemento(self, edificio, obj, pav_id: str = ""):
-        """O documento de detalhe do elemento: pelo nome (o detalhe de iguais chama «P1=P4») e, fora das pastas do
-        edifício (pilares, fundações), pelo pavimento. None se não há."""
-        nome = getattr(obj, "nome", "")
-        for d in edificio.documentos:
-            if d.tipo == "forma_pre_moldado":        # PRE.4: a fôrma da peça não é a armadura do elemento
-                continue
-            if nome and nome in [x.strip() for x in (d.nome or "").split("=")] and \
-                    (not d.pavimento_id or not pav_id or d.pavimento_id == pav_id):
-                return d
-        return None
-
-    def abrir_armaduras_da_selecao(self) -> bool:
-        """Armaduras › Armaduras (pedido de 23/11/2026: «deixe liberado os editores de armadura para todos os
-        elementos»): o elemento escolhido na planta (pilar, viga, laje, sapata, viga alavanca, bloco, muro, escada)
-        abre no editor de armaduras do detalhe dele. Sem detalhe, o Detalhar elementos daquele tipo roda antes."""
-        from estructo.modelo import comandos as cm
-        e = self._edificio_de_trabalho()
-        ids = [i for i in self._selecao_3d if i] if self.projeto is not None else []
-        if e is None or not ids:
-            self.statusBar().showMessage("Armaduras: escolha um elemento na planta (pilar, viga, laje, sapata, bloco, "
-                                         "muro ou escada); a pasta do tipo na árvore também abre o editor", 6000)
-            return False
-        try:
-            tipo, pav_id, _i, obj = cm.localizar(e, ids[0])
-        except cm.ComandoRecusado:
-            self.statusBar().showMessage("Armaduras: o escolhido não é um elemento armado", 5000)
-            return False
-        doc = self.detalhe_do_elemento(e, obj, pav_id)
-        if doc is None and tipo in self.TIPO_PARA_DETALHAR:
-            self.detalhar_elementos([self.TIPO_PARA_DETALHAR[tipo]])
-            doc = self.detalhe_do_elemento(e, obj, pav_id)
-        if doc is None:
-            self.statusBar().showMessage(f"Armaduras: {obj.nome} ainda não tem detalhe (veja as ocorrências do "
-                                         "Detalhar elementos)", 8000)
-            return False
-        self.abrir_detalhe(doc.id)
-        return True
-
     def abrir_editor_da_pasta(self, alvo: Alvo) -> bool:
         """Pedido de 23/11/2026 («editor gráfico de vigas ainda aparece em construção»): a pasta de um tipo de elemento
         (Vigas, Lajes, Pilares, Fundações…) abre o editor de armaduras no primeiro detalhe dela; os outros ficam em
@@ -656,6 +613,7 @@ class TelaInicialMixin:
             editor = EditorEmConstrucao(alvo, self.projeto.modelos_vista if self.projeto else None,
                                         self.arranjo_modelador(), self._fonte_3d)
             editor.elementoClicado.connect(self._ao_clicar_elemento)
+            self._ligar_menu_do_3d(editor)
             editor.comandoModelo.connect(self.comando_da_barra_3d)
             editor.propriedadesPedidas.connect(self._dois_cliques_no_elemento)            # dois cliques no elemento
             # o editor refaz as janelas: fora do evento de dois cliques da planta que vai ser apagada
@@ -663,6 +621,9 @@ class TelaInicialMixin:
             editor.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
             editor.pedirEstilos.connect(self.editar_estilos_3d)
             editor.plantaCriada.connect(self._ligar_planta)
+            editor.vista3dCriada.connect(self.layers.ligar_3d)
+            for vista in editor.vistas3d.values():
+                self.layers.ligar_3d(vista)
             for planta in editor.plantas.values():
                 self._ligar_planta(planta)
             for vista in list(editor.vistas3d.values()) + list(editor.plantas.values()):
@@ -740,13 +701,17 @@ class TelaInicialMixin:
 
     def _abrir_folha(self, edificio, folha, folha_id):
         from estructo_ui.folha.vista_folha import AbaFolha
-        registro: list = []          # 26/11/2026: o que esta aba fez (pilha, índice depois), para «Descartar»
+        registro: list = []          # 26/11/2026: o que esta aba fez (pilha, ação), para «Descartar»
+
+        def no_topo():
+            pilha = self.pilha_desfazer
+            return pilha.command(pilha.index() - 1) if pilha.index() else None
 
         def executar(diferenca, registro=registro):
+            antes = no_topo()
             ok = self._executar_dominio(diferenca)
-            if ok:
-                pilha = self.pilha_desfazer
-                registro.append((pilha, pilha.index()))
+            if ok and (acao := no_topo()) is not antes:      # sem mudança, a do topo é outra, de antes
+                registro.append((self.pilha_desfazer, acao))
             return ok
         aba = AbaFolha(self.projeto, edificio, folha_id, executar,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
@@ -767,6 +732,7 @@ class TelaInicialMixin:
         # 07/12/2026: com `fator`, o corte refeito mais fino (sem ele, a largura guardada no documento)
         aba.refazer_corte = lambda doc, n, fator=None, e=edificio: self.corte_para_folha(
             e, doc.pavimento_id, n, plf_fator(doc) if fator is None else fator)
+        aba.refazer_metalica = lambda doc, n, e=edificio: self._escala_metalica_na_folha(e, doc, n)
         aba.vista.abrirDocumento.connect(lambda doc_id, e=edificio: self.abrir_documento_do_projeto(e, doc_id))
         aba.vista.selecaoMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
         aba.vista.folhaMudou.connect(lambda *_, a=aba: self.propriedades_da_folha(a))
@@ -847,7 +813,10 @@ class TelaInicialMixin:
             return True
         resposta = aba.perguntar_sair()
         if resposta == "descartar":
-            aba.descartar_alteracoes()
+            ficam = aba.alteracoes_feitas() - aba.descartar_alteracoes()
+            if ficam:
+                self.statusBar().showMessage(f"{ficam} alteração(ões) da folha não foram desfeitas: há ações de fora dela depois. "
+                                             "Use Ctrl+Z para voltar.", 10000)
             return True
         if resposta != "salvar" or not aba._sem_conflitos("salvar"):
             return False
@@ -1022,9 +991,10 @@ class TelaInicialMixin:
             return None
         return tuple(t for t, m in marcas.items() if m.isChecked())
 
-    def detalhar_elementos(self, tipos=None):
+    def detalhar_elementos(self, tipos=None, pavimentos=None):
         """P.15a: os detalhes dos elementos do edifício de trabalho pelas aplicações, num comando de domínio (um
-        desfazer); devolve o `detalhar.Resultado` (None sem projeto ou cancelado)."""
+        desfazer); devolve o `detalhar.Resultado` (None sem projeto ou cancelado). `pavimentos` (ids, R.16): só os
+        detalhes dessas plantas."""
         from estructo.aplicacoes import detalhar as dtl
         if self.projeto is None or not self.projeto.edificios:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
@@ -1035,6 +1005,7 @@ class TelaInicialMixin:
                 return None
         e = self._edificio_de_trabalho() or self.projeto.edificios[0]
         from estructo_ui.janelas import em_segundo_plano
+        grelhas = self._grelhas_do_global(e)       # R.16: as do último global, se o modelo não mudou; senão, resolve
 
         def detalhar():
             # IU.F20 (06/12/2026): numa linha própria, com a janela de andamento (vigia de 05/12: 4 s de tela parada
@@ -1043,7 +1014,8 @@ class TelaInicialMixin:
                 lambda: dtl.detalhar(self.projeto, e, tipos, pilares=self.processamentos_pilares.get(e.id),
                                      sapatas=self.processamentos_sapatas.get(e.id),
                                      blocos=self.processamentos_blocos.get(e.id),
-                                     radiers=self.processamentos_radier.get(e.id)),
+                                     radiers=self.processamentos_radier.get(e.id), grelhas=grelhas,
+                                     pavimentos=pavimentos),
                 "Detalhando os elementos…", self, titulo="Detalhar elementos")
         try:
             res = detalhar()
@@ -1303,6 +1275,60 @@ class TelaInicialMixin:
             return False
         return self.refazer_detalhe_pelo_calculo(documento_id)
 
+    def _escala_metalica_na_folha(self, edificio, doc, n: int):
+        """MET.28b: a diferença da troca de escala na folha, com o aviso do detalhe verificado ou emitido (DOC-22); None se foi recusada."""
+        from estructo.aplicacoes import ligacoes_verificadas as lv
+        from estructo.desenho import verificacao as vf
+        aviso = vf.aviso_de_reedicao(edificio, doc.id)
+        if aviso and not self._confirmar_reedicao(doc.nome, aviso):
+            return None
+        return self._metalica_na_escala(lambda ms, criterios: ms.trocar(edificio, criterios, doc.id, n, self.projeto.criterios_pranchas,
+                                                                           lv.chave_do_modelo(self.projeto, edificio)), doc.nome)
+
+    def _metalica_na_escala(self, fazer, nome: str):
+        """MET.28b: `fazer(metalica_escala, critérios)` fora da linha da interface (monta a estrutura inteira); None, com o motivo na barra de
+        estado, quando a escala é recusada."""
+        from estructo.aplicacoes import metalica_escala as ms
+        from estructo.modelo import comandos as cm
+        from estructo_ui.janelas import em_segundo_plano
+        criterios = tuple(self.projeto.criterios or ())
+        try:
+            return em_segundo_plano.executar(lambda: fazer(ms, criterios), f"Refazendo {nome} na escala nova…", QApplication.activeWindow() or self,
+                                             "Escala do detalhe")
+        except cm.ComandoRecusado as recusa:
+            self.statusBar().showMessage(str(recusa), 8000)
+            return None
+
+    def _refeito_na_escala(self, edificio, doc, n: int):
+        """Para a caixa de escala do editor; None: não é desenho metálico com escala ou já foi editado."""
+        from estructo.aplicacoes import ligacoes_verificadas as lv
+        from estructo.aplicacoes import metalica_escala as ms
+        from estructo.desenho import verificacao as vf
+        if doc.verificacao != vf.GERADA or not ms.tem_escala(doc):
+            return None
+        return self._metalica_na_escala(lambda ms, criterios: ms.na_escala(edificio, criterios, doc, n, lv.chave_do_modelo(self.projeto, edificio)), doc.nome)
+
+    def _gravar_edicao(self, edificio, janela, doc, campos) -> None:
+        """A edição do editor no projeto, com a escala nova nas vistas das folhas. O desenho metálico só refeito noutra escala continua «Gerada»."""
+        from estructo.aplicacoes import ligacoes_verificadas as lv
+        from estructo.aplicacoes import metalica_escala as ms
+        from estructo.desenho import verificacao as vf
+        refeito = janela.so_a_escala() if ms.tem_escala(doc) else None
+        if refeito is not None and not set(campos) - {"objetos", "escala", "aplicacao", "verificacao"}:
+            outros = {k: v for k, v in campos.items() if k == "verificacao"}
+            self._executar_dominio(ms.diferenca(edificio, doc, refeito, self.projeto.criterios_pranchas, **outros))
+            return
+        if {"escala", "aplicacao"} & set(campos) and ms.tem_escala(doc):
+            dif = self._metalica_na_escala(lambda ms, criterios: ms.editada(edificio, criterios, doc, campos, self.projeto.criterios_pranchas,
+                                                                              lv.chave_do_modelo(self.projeto, edificio)), doc.nome)
+            if dif is not None:
+                self._executar_dominio(dif)
+            return
+        escala_antes = doc.escala
+        self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
+        if "escala" in campos:                      # a escala do detalhe vai para a prancha (23/11/2026 19h26)
+            self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
+
     def _escala_nas_vistas(self, edificio, documento_id: str, antes: int, depois: int) -> None:
         """As vistas do detalhe nas folhas que estavam na escala do documento passam para a escala nova (a vista com
         escala própria, trocada na folha, fica como está)."""
@@ -1402,7 +1428,7 @@ class TelaInicialMixin:
         """P.7c: duplo clique numa vista da folha abre o documento numa janela do editor gráfico; OK grava a edição
         no projeto por um comando (desfazer da janela) e as folhas que mostram o documento se redesenham. O detalhe 3D
         reabre na janela 3D (05/12/2026). `ao_abrir(janela)`: chamado com o editor já aberto (reabrir os ferros em 3D)."""
-        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
+        from estructo_ui.folha.editor_documento import janela_do_documento
         doc = next((d for d in edificio.documentos if d.id == documento_id), None)
         if doc is None:
             return None
@@ -1417,11 +1443,12 @@ class TelaInicialMixin:
                 self.editar_edificio(edificio.id)
             return None
         from estructo.desenho import verificacao as vf
-        janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio)
+        janela = janela_do_documento(doc, self, projeto=self.projeto, edificio=edificio)
         if continuar is not None:            # outra planta do pavimento: mesma janela e mesmo zoom (23/11/2026)
             janela.continuar_de(continuar)
         janela.gravar_para_trocar = lambda j: self._gravar_ao_trocar_planta(edificio, j)
         janela.aplicar_no_modelo = lambda j: self.aplicar_no_editor(edificio, j)
+        janela.refazer_na_escala = lambda d, n: self._refeito_na_escala(edificio, d, n)
         # Detalhe BIM (01/12/2026): os ferros em 3D vão para a prancha do detalhe 2D, ao lado dele
         janela.enviar_detalhe_3d = lambda jpeg, w, h, lm, nome, d=doc.id, **op: self.detalhe_3d_para_folha(
             edificio, d, jpeg, w, h, lm, nome, **op)
@@ -1440,13 +1467,10 @@ class TelaInicialMixin:
         if janela.verificar_pedido and doc.verificacao != vf.VERIFICADA:
             campos["verificacao"] = vf.VERIFICADA                     # P.7j (DOC-17): salvar e verificar
         if campos:
-            escala_antes = doc.escala
             antes_da_edicao = copy.deepcopy(doc) if "objetos" in campos else None
-            self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
+            self._gravar_edicao(edificio, janela, doc, campos)
             if antes_da_edicao is not None:
                 self._barras_do_editor_no_reservatorio(edificio, antes_da_edicao, campos["objetos"])
-            if "escala" in campos:                  # a escala do detalhe vai para a prancha (23/11/2026 19h26)
-                self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
             self.redesenhar_folhas()
         seguinte = self._pedido_de_arquivo(edificio, janela, doc.id)    # menu Arquivo do editor (23/11/2026)
         if seguinte is not None:
@@ -1580,6 +1604,8 @@ class TelaInicialMixin:
                 base = self._detalhe_do_calculo(edificio, doc)
             if base is not None:
                 self._reaplicar = (doc.id, base, editado)
+        desenhada = getattr(janela, "edicao_do_pedido", None)
+        edicoes = self._edicoes_da_viga(edificio, doc)
         # revisão de 27/11/2026: o pedido e o detalhe refeito são uma ação só na pilha do modelo, que o Ctrl+Z do
         # editor desfaz (antes a pilha do editor recomeçava vazia e o Ctrl+Z não voltava nada)
         pilha = self.pilha_desfazer
@@ -1602,6 +1628,8 @@ class TelaInicialMixin:
             janela.accept()
             return feito
         janela.trocar_documento(atual)       # refeito, ou de volta ao gravado se o pedido foi recusado
+        if not feito and desenhada is not None and self._edicoes_da_viga(edificio, doc) == edicoes:
+            janela.desfazer_desenho(desenhada)       # o gravado tem a barra que a viga recusou: ela sai do desenho
         if getattr(janela, "abrir_3d_depois", False):     # «Gerar elevação e detalhamento dos cabos» (11/12/2026)
             janela.abrir_3d_depois = False
             if feito and hasattr(janela, "abrir_3d"):
@@ -1633,6 +1661,12 @@ class TelaInicialMixin:
             janela.mensagem.setText("; ".join(avisos_reaplicacao))
         return feito
 
+    @staticmethod
+    def _edicoes_da_viga(edificio, doc) -> list | None:
+        """As edições da armadura gravadas na viga do detalhe; None se ele não é de viga."""
+        viga_id = doc.aplicacao.get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        return next((list(v.edicoes_armadura) for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
+
     def _detalhe_do_calculo(self, edificio, doc):
         """O detalhe que o cálculo desenha agora (a base da reaplicação quando o gravado já tinha edição); None se o
         cálculo não o gera."""
@@ -1657,10 +1691,7 @@ class TelaInicialMixin:
         aviso = vf.aviso_de_reedicao(edificio, doc.id)
         if aviso and not self._confirmar_reedicao(doc.nome, aviso):
             return False
-        escala_antes = doc.escala
-        self._executar_dominio(vf.alterar_detalhe(edificio, doc.id, **campos))
-        if "escala" in campos:
-            self._escala_nas_vistas(edificio, doc.id, escala_antes, int(campos["escala"]))
+        self._gravar_edicao(edificio, janela, doc, campos)
         self.redesenhar_folhas()
         return True
 
@@ -1703,8 +1734,8 @@ class TelaInicialMixin:
         from estructo.desenho import arquivo_editor as ae
         from estructo.desenho import documento as dd
         from estructo.modelo import comandos as cm
-        from estructo_ui.folha.editor_documento import JanelaDocumentoProjeto
-        janela = JanelaDocumentoProjeto(doc, self, projeto=self.projeto, edificio=edificio, rascunho=True)
+        from estructo_ui.folha.editor_documento import janela_do_documento
+        janela = janela_do_documento(doc, self, projeto=self.projeto, edificio=edificio, rascunho=True)
         if not janela.exec():
             return janela
         salvo_id = None

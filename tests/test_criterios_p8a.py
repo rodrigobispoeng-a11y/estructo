@@ -39,6 +39,13 @@ def test_tipos_validam_pelos_proprios_criterios():
         _def("tabela", 1.0)
 
 
+def test_grandeza_de_todo_criterio_numerico_existe_nas_unidades():
+    """Grandeza desconhecida («m» no lugar de «comprimento», VI.11f4e) derruba o campo na Central de critérios."""
+    from estructo import unidades as u
+    conhecidas = set(u.PERFIS[u.PERFIL_PADRAO])
+    assert [d.chave for d in cr.POR_CHAVE.values() if d.tipo == "número" and d.grandeza not in conhecidas] == []
+
+
 def test_ler_e_formatar_valor_na_tela():
     lista = _def("lista", (8.0,), (6.3, 8.0, 12.5))
     assert cr.ler_valor(lista, "6,3; 12,5") == (6.3, 12.5)

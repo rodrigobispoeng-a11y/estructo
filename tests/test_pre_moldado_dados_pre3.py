@@ -139,15 +139,16 @@ def test_moldado_no_local_mantem_a_assinatura_e_o_hash_de_antes():
     """Oráculo: a assinatura e o hash calculados sobre os dados sem os campos novos, como antes da PRE.3."""
     e = _edificio(pm.MOLDADA_NO_LOCAL)
     p = _projeto(e)
-    dados = prc._sem(e, "pavimentos", "pilares", "id", "tipo_estrutura", "pre_moldado", "familias_consolo")
-    crit = sorted((dataclasses.asdict(c) for c in p.criterios if not c.chave.startswith("pre_moldados_")), key=lambda d: d["id"])
+    dados = prc._sem(e, "pavimentos", "pilares", "id", "tipo_estrutura", "pre_moldado", "familias_consolo", "barras_metalicas", "nos_metalicos")
+    dados["vento"] = {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min", "paredes")}       # MET.21c2 e MET.21e
+    crit = sorted((dataclasses.asdict(c) for c in p.criterios if not c.chave.startswith(("pre_moldados_", "metalicas_"))), key=lambda d: d["id"])
     antes = prc._resumo([dados, [], crit])
     assert prc.assinatura_edificio(e, p.criterios) == antes
     hash_antes = revisoes.calcular_hash(p, e)
     e.pre_moldado.viga.fck = 60.0                                  # guardado, mas nada o lê
     assert prc.assinatura_edificio(e, p.criterios) == antes and revisoes.calcular_hash(p, e) == hash_antes
     # projeto gravado antes dos critérios novos: a abertura os acrescenta e a assinatura e o hash gravados valem
-    p.criterios = [c for c in p.criterios if not c.chave.startswith("pre_moldados_")]
+    p.criterios = [c for c in p.criterios if not c.chave.startswith(("pre_moldados_", "metalicas_"))]
     assert prc.assinatura_edificio(e, p.criterios) == antes and revisoes.calcular_hash(p, e) == hash_antes
     e.tipo_estrutura = pm.PRE_MOLDADA
     assert prc.assinatura_edificio(e, p.criterios) != antes and revisoes.calcular_hash(p, e) != hash_antes
@@ -163,11 +164,17 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_fck_minimo_norma", "pre_moldados_folga_viga", "pre_moldados_furo_pino", "pre_moldados_altura_aparelho",
                                                "pre_moldados_engaste_vigas", "pre_moldados_engaste_lateral_vigas",
                                                "pre_moldados_ponto_de_apoio", "pre_moldados_consolo_laje_no_pilar",
+                                               "pre_moldados_solidarizada_no_consolo", "pre_moldados_tipo_edificacao",
+                                               "pre_moldados_inercia_pilares_ate_1", "pre_moldados_inercia_pilares_ate_4",
+                                               "pre_moldados_inercia_pilares_mais_4", "pre_moldados_inercia_vigas",
+                                               "pre_moldados_inercia_lajes", "pre_moldados_mulaxi", "pre_moldados_gama_z_inteiro",
+                                               "pre_moldados_alvenaria_encunhada", "pre_moldados_etapas_gama_f",
                                                "pre_moldados_consolo_gama_n", "pre_moldados_consolo_hk_min",
+                                               "pre_moldados_consolo_cobrimento_no_estribo",
                                                "pre_moldados_comprimento_maximo", "pre_moldados_peso_maximo",
                                                "pre_moldados_escala_forma",
                                                "pre_moldados_escala_secao", "pre_moldados_alca_viga", "pre_moldados_alca_viga_iguala",
-                                               "pre_moldados_alca_pilar", "pre_moldados_furo_pilar",
+                                               "pre_moldados_alca_pilar", "pre_moldados_angulo_do_cabo", "pre_moldados_furo_pilar",
                                                "pre_moldados_furo_pilar_min", "pre_moldados_furo_pilar_max",
                                                "pre_moldados_dinamico", "pre_moldados_gama_f",
                                                "pre_moldados_gama_f_montagem", "pre_moldados_escala_armadura", "pre_moldados_escala_armadura_secao",
@@ -175,12 +182,20 @@ def test_categoria_na_central_de_criterios():
                                                "pre_moldados_estribo_pilar", "pre_moldados_estribo_consolo",
                                                "pre_moldados_estribo_embutimento", "pre_moldados_pilar_montagem", "pre_moldados_face_do_consolo",
                                                "pre_moldados_cintamento_topo",
+                                               "pre_moldados_tensao_almofada_topo",
                                                "pre_moldados_calice_interface", "pre_moldados_calice_parede", "pre_moldados_calice_folga",
                                                "pre_moldados_calice_cobrimento", "pre_moldados_calice_alfa",
                                                "pre_moldados_calice_gama_n", "pre_moldados_calice_somar_direcoes", "pre_moldados_hd_apoio",
                                                "pre_moldados_ponta_gama_n", "pre_moldados_ponta_pela_norma",
                                                "pre_moldados_estribo_dente", "pre_moldados_kapa_capa", "pre_moldados_vista_3d",
-                                               "pre_moldados_estribos_na_elevacao"]
+                                               "pre_moldados_estribos_na_elevacao", "pre_moldados_alveolar_capa",
+                                               "pre_moldados_alveolar_apoio", "pre_moldados_alveolar_folga_pilar",
+                                               "pre_moldados_alveolar_recorte_minimo", "pre_moldados_alveolar_faixa_maxima",
+                                               "pre_moldados_alveolar_escala", "pre_moldados_pi_angulo_do_cabo", "pre_moldados_pi_conector",
+                                               "pre_moldados_vigota_carga_construcao",
+                                               "pre_moldados_vigota_carga_total",
+                                               "pre_moldados_vigota_distancia_escoras", "pre_moldados_vigota_balanco",
+                                               "pre_moldados_vigota_entre_pontos"]
     assert "Pré-moldados" in dict(cr.GRUPOS)["Elementos"]
 
 

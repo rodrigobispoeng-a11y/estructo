@@ -61,6 +61,7 @@ class CombinacaoAnalise:
     finalidade: str                              # ELU | característica | frequente | quase permanente
     parcelas: tuple[tuple[str, float], ...]      # (caso, fator γ·ψ)
     regra: str = "gerador dos blocos (D-215)"
+    etapa: str = ""                              # PRE.10: a etapa de montagem de que veio; "" = estrutura acabada
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,8 @@ class Estacao:
     barra: str
     x: float                                     # m, do início do trecho deformável
     lado: str                                    # "esq" (sem a carga concentrada em x) | "dir" (com ela)
+    # PRE.6j: a estação que vale nos casos articulados (a viga que assenta no consolo no peso próprio e depois vai até o pilar)
+    no_peso: Estacao | None = None
 
 
 @dataclass(frozen=True)
@@ -366,6 +369,10 @@ def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica) -> float:
     return ss._comprimento(snap, b, _indice(snap)["offsets"])
 
 
+def comprimento(snap: ct.AnalysisSnapshot, barra_id: str) -> float:
+    return _comprimento(snap, _barra(snap, barra_id))
+
+
 def _local(v, eixos) -> tuple[float, float, float]:
     return tuple(sum(v[k] * e[k] for k in range(3)) for e in eixos)
 
@@ -419,6 +426,8 @@ def _confere(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot) -> None
 def esforcos_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot, est: Estacao) -> tuple:
     """(N, Vy, Vz, T, My, Mz) na estação, eixos locais da barra, para um caso resolvido."""
     _confere(snap, resultado)
+    if est.no_peso is not None and any(k.articulado for k in snap.casos if k.id == resultado.caso):
+        est = est.no_peso
     b = _barra(snap, est.barra)
     eixos = resultado.eixos[b.id]
     L = _comprimento(snap, b)
@@ -691,14 +700,24 @@ def _green_biengastada(x: float, a: float, L: float) -> float:
     return b * b * x * x * (3 * a * L - 3 * a * x - b * x) / (6 * L ** 3)
 
 
+def _green_momento(x: float, a: float, L: float) -> float:
+    """Flecha em x da barra biengastada por momento unitário em a, vezes EI: pela reciprocidade de Maxwell-Betti é a derivada em a de
+    `_green_biengastada`, positiva para o momento que gira no sentido de dy/dx."""
+    if x > a:
+        return -_green_momento(L - x, L - a, L)
+    b = L - a
+    return b * x * x * (b * (3 * L - 2 * x) - 2 * (3 * a * L - 2 * a * x - L * x)) / (6 * L ** 3)
+
+
 def _momento_no_vao(p: float, m, L: float) -> bool:
     """O momento concentrado que a flecha no vão não sabe levar. Na ponta da barra ele não faz flecha com as pontas presas: o
     efeito já está nos giros dos nós (PRE.6b: a carga além do ponto de apoio da peça pré-moldada)."""
     return TOL_PONTA < p < L - TOL_PONTA and any(abs(v) > 0.0 for v in m)
 
 
-def _particular(x: float, L: float, unif, pont, k: int) -> float:
-    """Parcela das cargas no vão, com as pontas presas (componente local k = 1 ou 2), vezes EI."""
+def _particular(x: float, L: float, unif, pont, k: int, com_momento: bool = False) -> float:
+    """Parcela das cargas no vão, com as pontas presas (componente local k = 1 ou 2), vezes EI. O momento concentrado só com
+    `com_momento` (dv/dx = θz, dw/dx = −θy); sem ele, a recusa."""
     total = 0.0
     for a, b, q in unif:
         for lo, hi in ((a, min(b, x)), (max(a, x), b)):        # o núcleo de Green é cúbico de cada lado de x
@@ -707,7 +726,9 @@ def _particular(x: float, L: float, unif, pont, k: int) -> float:
                 total += sum(w * meia * q[k] * _green_biengastada(x, meio + t * meia, L) for t, w in GAUSS2)
     for p, f, m in pont:
         if _momento_no_vao(p, m, L):
-            raise ValueError("S4-FLECHA-MOMENTO: flecha no vão com momento concentrado ainda não feita")
+            if not com_momento:
+                raise ValueError("S4-FLECHA-MOMENTO: flecha no vão com momento concentrado ainda não feita")
+            total += (m[2] if k == 1 else -m[1]) * _green_momento(x, p, L)
         total += f[k] * _green_biengastada(x, p, L)
     return total
 
@@ -764,7 +785,7 @@ def pontos_das_estacoes(snap: ct.AnalysisSnapshot, barra_id: str, ests) -> list[
     return list(zip(*colunas))
 
 def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSnapshot,
-                            est: Estacao) -> tuple[float, float, float]:
+                            est: Estacao, com_momento: bool = False) -> tuple[float, float, float]:
     """(u, v, w) nos eixos locais, m, na estação de um caso resolvido. Pontas do trecho deformável pelos 12 GL locais
     do núcleo (offset pela cinemática de corpo rígido, u_ponta = u_nó + θ × o, e giro próprio da ponta liberada); u linear; v e w pelas funções de forma cúbicas de Hermite com os
     giros (dv/dx = θz, dw/dx = −θy; McGuire, Gallagher & Ziemian, *Matrix Structural Analysis*, 2.ª ed., cap. 4) mais a
@@ -798,8 +819,8 @@ def deslocamento_na_estacao(snap: ct.AnalysisSnapshot, resultado: ss.ResultadoSn
         L * (-xi ** 2 + xi ** 3)
     unif, pont = _cargas_locais(snap, b.id, resultado.caso, eixos, L)
     u = ti[0] + (tj[0] - ti[0]) * xi
-    v = n1 * ti[1] + n2 * gi[2] + n3 * tj[1] + n4 * gj[2] + _particular(est.x, L, unif, pont, 1) / (e * secao.iz * fiz)
-    w = n1 * ti[2] - n2 * gi[1] + n3 * tj[2] - n4 * gj[1] + _particular(est.x, L, unif, pont, 2) / (e * secao.iy * fiy)
+    v = n1 * ti[1] + n2 * gi[2] + n3 * tj[1] + n4 * gj[2] + _particular(est.x, L, unif, pont, 1, com_momento) / (e * secao.iz * fiz)
+    w = n1 * ti[2] - n2 * gi[1] + n3 * tj[2] - n4 * gj[1] + _particular(est.x, L, unif, pont, 2, com_momento) / (e * secao.iy * fiy)
     return (u, v, w)
 
 
@@ -1282,7 +1303,7 @@ def esforcos_combinados(snap, resultados: dict[str, ss.ResultadoSnapshot], c: Co
             t0, t1, t2, t3, t4, t5 = t0 + f * v[0], t1 + f * v[1], t2 + f * v[2], t3 + f * v[3], t4 + f * v[4], t5 + f * v[5]
         return (t0, t1, t2, t3, t4, t5)
     x = est.x.hex() if isinstance(est.x, float) else est.x
-    barra, lado = est.barra, est.lado
+    barra, lado = est.barra if est.no_peso is None else est, est.lado
     for caso, f in c.parcelas:
         res = resultados[caso]
         chave = (id(res), barra, x, lado)
@@ -1487,11 +1508,47 @@ def _nos_das_bases(snap) -> tuple[dict[str, str], dict[str, str]]:
     return bases, bloco
 
 
+def _bases_dos_trelicados(snap) -> dict[str, list[str]]:
+    """{pilar metálico da fundação: nós dos apoios das barras dele} (D-3146, D-3430)."""
+    saida: dict[str, list[str]] = {}
+    for v in snap.vinculos:
+        for o in v.origem[1:]:
+            if o.motivo == ct.BASE_TRELICADO:
+                saida.setdefault(o.elemento_id, []).append(v.no)
+    return saida
+
+
+def apoios_fora_de_pilar(snap) -> dict[str, str]:
+    """{nó do apoio: id da barra ou do nó metálico que o criou} dos apoios que não são de pilar nenhum (D-3431)."""
+    from estructo.analitico.barras_soltas import MOTIVO, MOTIVO_DO_NO
+    return {v.no: v.origem[0].elemento_id for v in snap.vinculos if v.origem and v.origem[0].motivo in (MOTIVO, MOTIVO_DO_NO)
+            and not any(o.motivo == ct.BASE_TRELICADO for o in v.origem[1:])}
+
+
+def _centro_dos_nos(snap, nos) -> tuple[float, float, float]:
+    return tuple(sum(getattr(snap.no(n), k) for n in nos) / len(nos) for k in "xyz")
+
+
+def _reacao_no_centro(snap, reacoes, nos) -> list[float]:
+    """As reações dos nós levadas ao centro deles: F = ΣFi e M = Σ(Mi + ri × Fi)."""
+    c, soma = _centro_dos_nos(snap, nos), [0.0] * 6
+    for n in nos:
+        p, r = snap.no(n), reacoes[n]
+        d = (p.x - c[0], p.y - c[1], p.z - c[2])
+        giro = (d[1] * r[2] - d[2] * r[1], d[2] * r[0] - d[0] * r[2], d[0] * r[1] - d[1] * r[0])
+        for k in range(3):
+            soma[k] += r[k]
+            soma[3 + k] += r[3 + k] + giro[k]
+    return soma
+
+
 def posicoes_das_bases(snap) -> dict[str, tuple[float, float]]:
-    """Pilar → (x, y) em m do nó em que a `acoes_na_fundacao` dá os momentos dele (o centroide da seção na base)."""
+    """Pilar → (x, y) em m do nó em que a `acoes_na_fundacao` dá os momentos dele (o centroide da seção na base).
+    O apoio fora de pilar vai pelo id do nó dele (D-3431)."""
     bases, bloco = _nos_das_bases(snap)
     nos = {n.id: (float(n.x), float(n.y)) for n in snap.nos}
-    return {p: nos[no] for p, no in {**bases, **bloco}.items() if no in nos}
+    return {**{no: nos[no] for no in apoios_fora_de_pilar(snap)}, **{p: nos[no] for p, no in {**bases, **bloco}.items() if no in nos},
+            **{p: _centro_dos_nos(snap, ns)[:2] for p, ns in _bases_dos_trelicados(snap).items()}}
 
 
 def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
@@ -1514,9 +1571,9 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
         eixos.update(r_.eixos)
     # PG.64 (24/12/2026): só as reações e as barras que chegam aos nós dos blocos, na mesma ordem de soma de `combinar`
     # (antes, cada combinação somava os deslocamentos e os esforços do pórtico inteiro)
-    corpo = {no: no for no in bloco.values()}     # D-2930: os pés das faixas do pilar-parede são do nó da base (elos)
+    corpo = {no: no for no in bloco.values()}     # D-2930: os pés das faixas do pilar-parede são do nó da base (elos), como os dos banzos (D-3550)
     for b in snap.barras if corpo else ():
-        if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == "vi_faixa_pilar":
+        if b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo in ("vi_faixa_pilar", ct.BASE_TRELICADO):
             for no, pe in ((b.no_i, b.no_j), (b.no_j, b.no_i)):
                 if corpo.get(no) == no:
                     corpo.setdefault(pe, no)
@@ -1531,7 +1588,7 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
         if q.no in corpo:
             nodais[corpo[q.no]].append(q)
     ids = {b.id for bs in barras.values() for b, _lado in bs}
-    todas = {**bases, **bloco}
+    todas, trelicados = {**{no: no for no in apoios_fora_de_pilar(snap)}, **bases, **bloco}, _bases_dos_trelicados(snap)       # D-3431
     for c in combs:
         cc = segunda_ordem[c.nome][0] if c.nome in segunda_ordem else c
         usados, _conjunto, _avisos = _conferir_superposicao(resultados, cc)
@@ -1542,6 +1599,9 @@ def acoes_na_fundacao(snap, resultados, combs: list[CombinacaoAnalise],
             r[no] = _forca_do_elo(snap, esforcos, eixos, no, cc, barras[no], nodais[no])
         saida[c.nome] = {p: Esforcos(r[no][2], -r[no][0], -r[no][1], -r[no][3], -r[no][4], -r[no][5])
                          for p, no in sorted(todas.items())}
+        for p, nos in trelicados.items():
+            x = _reacao_no_centro(snap, r, nos)
+            saida[c.nome][p] = Esforcos(x[2], -x[0], -x[1], -x[3], -x[4], -x[5])
     return saida
 
 

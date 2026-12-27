@@ -64,6 +64,7 @@ def test_botao_armaduras_abre_o_detalhe_do_elemento_escolhido(qtbot, monkeypatch
         pedidos.append(tipos)
         ed.documentos.append(DocumentoDesenho(tipo="armadura", nome=f"{p.nome}=P99"))
     monkeypatch.setattr(janela, "detalhar_elementos", detalhar)
+    monkeypatch.setattr(janela, "_do_processamento", lambda *_: object())      # R.16: os pilares já dimensionados
     monkeypatch.setattr(janela, "abrir_detalhe", abertos.append)
     monkeypatch.setattr(janela, "_edificio_de_trabalho", lambda: ed)
     janela._selecao_3d = frozenset({p.id})

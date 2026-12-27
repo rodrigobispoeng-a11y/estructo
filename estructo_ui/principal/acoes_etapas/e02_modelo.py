@@ -6,6 +6,47 @@ I1 da revisão do código (10/12/2026): cada etapa registra os seus comandos num
 from __future__ import annotations
 
 ACOES = (
+    ("metalica.vista_trabalho", "abrir_vista_de_trabalho"),  # MET.20c
+    ("metalica.nos_e_barras", "abrir_nos_e_barras"),  # MET.20g
+    ("metalica.tesoura", lambda j: j.abrir_macro_metalica("Tesoura")),  # MET.20d
+    ("metalica.tercas", lambda j: j.abrir_macro_metalica("Terças")),
+    ("metalica.contraventamento_cobertura", lambda j: j.abrir_macro_metalica("Contraventamento da cobertura")),
+    ("metalica.contraventamento", lambda j: j.abrir_macro_metalica("Contraventamento vertical")),
+    ("metalica.pilar_trelicado", lambda j: j.abrir_macro_metalica("Pilar treliçado")),
+    ("metalica.ligacoes", lambda j: j.abrir_macro_metalica("ligar_pecas")),  # MET.28
+    ("metalica.ligacoes_projeto", lambda j: j.ligacoes.abrir_lista()),  # MET.29
+    ("metalica.importar_ligacoes", lambda j: j.ligacoes.importar()),
+    ("metalica.soldar", "soldar_pecas"),  # MET.25
+    ("metalica.separar", "separar_pecas"),
+    ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),
+    ("metalica.conferir_modelo", "conferir_modelo_de_aco"),  # AS.1
+    ("metalica.numerar", lambda j: j.abrir_pecas_e_conjuntos(marcas=True)),  # AS.2
+    ("metalica.listas", "abrir_listas_do_aco"),  # AS.8
+    ("metalica.exportar_cnc", "abrir_exportar_cnc"),  # MET.31
+    ("metalica.selecionar_conjunto", lambda j: j.conjuntos.selecionar()),  # MET.26
+    ("metalica.isolar_conjunto", lambda j: j.conjuntos.isolar()),
+    ("metalica.ocultar_conjunto", lambda j: j.conjuntos.ocultar()),
+    ("metalica.reexibir_pecas", lambda j: j.conjuntos.reexibir()),
+    ("metalica.vistas_desenho", lambda j: j.vistas_desenho.abrir()),  # MET.22g
+    ("metalica.detalhar_selecao", "detalhar_selecao"),  # MET.22e
+    ("modelo.grupos", lambda j: j.grupos.abrir_caixa()),  # MET.22g
+    ("metalica.correntes", lambda j: j.abrir_macro_metalica("Linhas de corrente")),  # MET.20e
+    ("metalica.fechamento", lambda j: j.abrir_macro_metalica("Fechamento")),
+    ("metalica.abertura", lambda j: j.abrir_macro_metalica("Porta ou janela")),
+    ("metalica.telhas", lambda j: j.abrir_macro_metalica("Telhas da cobertura")),  # AS.9a
+    ("metalica.telhas_parede", lambda j: j.abrir_macro_metalica("Telhas e painéis da parede")),
+    ("metalica.steel_deck", lambda j: j.abrir_macro_metalica("Steel deck e painéis")),
+    ("metalica.lista_chapas", lambda j: j.abrir_lista_de_chapas()),
+    ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
+    ("metalica.escada", lambda j: j.abrir_macro_metalica("Escada")),
+    ("metalica.escada_marinheiro", lambda j: j.abrir_macro_metalica("Escada marinheiro")),
+    ("metalica.escada_helicoidal", lambda j: j.abrir_macro_metalica("Escada helicoidal")),
+    ("metalica.guarda_corpo", lambda j: j.abrir_macro_metalica("Guarda-corpo")),
+    ("metalica.posicao", "posicionar_perfis"),  # MET.32
+    ("metalica.curvar", "curvar_perfis"),  # AS.4c
+    ("metalica.agrupar", "agrupar_perfis"),  # MET.21h
+    ("metalica.desagrupar", "desagrupar_perfis"),
+    ("premoldado.etapas", "abrir_etapas_montagem"),  # PRE.9b
     ("modelagem.padrao_titulos", "editar_padroes_titulo"),
     ("modelo.parametros_visualizacao", lambda j: j.editar_parametros_planta()),
     ("fundacoes.calcular_bloco", "calcular_bloco_selecionado"),  # Q.8b1

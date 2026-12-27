@@ -21,6 +21,9 @@ from estructo.puncao.calcpunc import detalhamento as cdt
 
 from test_puncao_do_modelo import caso
 
+# oráculos escritos com a altura útil da camada real (antes da D-3020)
+pytestmark = pytest.mark.usefixtures("puncao_altura_util_camadas")
+
 
 @pytest.fixture(scope="module")
 def p5():

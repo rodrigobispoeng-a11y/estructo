@@ -34,6 +34,9 @@ from estructo.vigas.parametros import rho_min_tabela
 
 from test_grelha_pavimento import _pilar
 
+# oráculos escritos com a altura útil da camada real (antes da D-3020)
+pytestmark = pytest.mark.usefixtures("puncao_altura_util_camadas")
+
 H = 0.20
 X0, X1, Y0, Y1 = -0.20, 12.20, -0.15, 12.15        # laje faceada com os pilares 40 × 30 das bordas
 

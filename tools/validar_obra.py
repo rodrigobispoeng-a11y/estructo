@@ -74,7 +74,7 @@ def _pavimento(edificio, planta: str):
     return next((p for p in edificio.pavimentos if normalizar_nome(p.nome) == alvo), None)
 
 
-def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
+def comparar(pasta, edificio, r, versao: str, projeto=None) -> tuple[dict, list[str], str]:
     """{área: [ComparacaoViga]}, avisos e o texto da estabilidade."""
     from estructo.tqs import comparar_cargas as cc
     from estructo.tqs import comparar_fundacoes as cf
@@ -119,7 +119,8 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
             continue
         esforcos, relger, av = cv.ler_planta(pasta, planta)
         tev, av_tev = cv.ler_tev_planta(pasta, planta)
-        comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev)
+        comps, mais = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev,
+                                            modelo_vi=edificio.modelo_estrutural == "VI")
         for c in comps:
             c.nome = f"{planta} · {c.nome}"
         areas["Vigas"] += comps
@@ -127,7 +128,8 @@ def comparar(pasta, edificio, r, versao: str) -> tuple[dict, list[str], str]:
     if r.pilares is not None:
         try:
             selec, lispil, carpil, av = cp.ler_pilares(pasta)
-            est = cp.lances_do_estructo(r.pilares, cotas_pisos=cp.cotas_dos_pisos(edificio))   # D-1882
+            est = cp.lances_do_estructo(r.pilares, cotas_pisos=cp.cotas_dos_pisos(edificio),    # D-1882
+                                        na_bitola=cp.na_bitola_de(projeto, edificio) if projeto is not None else None)
             folgas = {}
             if r.pilares.portico is not None:            # D-2353: caso 1 × soma dos casos do próprio TQS
                 try:
@@ -230,7 +232,8 @@ def folga_vigas_tres_casas(pasta_tqs, lido, fck_v, fck_p, projeto, comps_vigas, 
             continue
         esforcos, relger, _a = cv.ler_planta(pasta_tqs, planta)
         tev, _b = cv.ler_tev_planta(pasta_tqs, planta)
-        comps, _c = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev)
+        comps, _c = cv.comparar_pavimento(esforcos, proc, relger, versao_estructo=versao, tev=tev,
+                                            modelo_vi=edificio.modelo_estrutural == "VI")
         for c in comps:
             c.nome = f"{planta} · {c.nome}"
         variante += comps
@@ -316,7 +319,7 @@ def validar(pasta_tqs: str, saida: str, rotulo: str = "", aco: bool = True, proc
 
     _log("comparando")
     t = time.perf_counter()
-    areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao)
+    areas, avisos, estab = comparar(pasta_tqs, edificio, r, versao, projeto)
     tempos["comparar"] = time.perf_counter() - t
     if folga_tres_casas and not any(c.chave == CRITERIO_TRES_CASAS and c.valor for c in projeto.criterios):
         _log("vigas e pilares com o .GRE em 3 casas, para a folga (D-2354, D-2427)")

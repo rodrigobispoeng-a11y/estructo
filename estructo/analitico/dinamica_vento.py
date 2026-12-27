@@ -276,7 +276,7 @@ def vento_sintetico(edificio, m: ModosDoEdificio, caso: vt.CasoDeVento, r: Respo
     """DIN.4: a resposta do caso no tempo pelo vento de Franco, com as acelerações do vento de um ano (`s3`). A rajada de 3 s é a
     pressão estática da classe A (NBR 6123:2023, 5.3.2); a média, a de 9.4.3 (10 min)."""
     v = edificio.vento
-    cota = next((k.cota_inicial for k in v.casos if abs(k.angulo - caso.angulo) < 1e-9), None)
+    cota = caso.cota_inicial
     rajada = fv.forcas_por_piso(m.cotas, list(r.larguras[:-1]), caso.forcas.ca, v.v0, v.s1, s3, v.categoria, "A",
                                 modo=modo_s2, cota_inicial=cota)
     pico = {p.indice: p.forca for p in rajada.pisos}
@@ -322,13 +322,12 @@ def calcular(projeto, edificio, snap: ct.AnalysisSnapshot, casos=None) -> Dinami
     sintetico = str(_v(projeto, edificio, "vento_sintetico"))
     uso = "comercial" if edificio.uso in COMERCIAIS else "residencial"
     m = modos_do_edificio(projeto, edificio, snap)
-    cota = {round(k.angulo, 9): k.cota_inicial for k in edificio.vento.casos}
     saida, avisos, vistos = [], list(m.avisos) + avisos_dos_modos(m), set()
     for caso in casos:
         if caso.angulo in vistos:
             continue
         vistos.add(caso.angulo)
-        r = resposta_do_caso(edificio, m, caso, cota.get(round(caso.angulo, 9)), zeta, s3, uso, xi_linha,
+        r = resposta_do_caso(edificio, m, caso, caso.cota_inicial, zeta, s3, uso, xi_linha,
                              pela_estatica)
         if r is None:
             avisos.append(f"DIN-SEM-MODO: {vt.nome_do_caso(caso.angulo, 0)}: nenhum dos {len(m.modos)} modos calculados "

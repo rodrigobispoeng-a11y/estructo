@@ -13,7 +13,7 @@ def jp(qtbot):
     from estructo_ui.janela_principal import JanelaPrincipal
     j = JanelaPrincipal()
     qtbot.addWidget(j)
-    j.projeto = arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO)
+    j.definir_projeto(arquivo.abrir("exemplos/Edificio-exemplo-3D" + arquivo.EXTENSAO))
     yield j
     for janela in list(j.janelas_3d):
         janela.close()
@@ -44,7 +44,7 @@ def test_grupos_por_tipo_pintam_e_escondem_com_desfazer(jp):
     lajes = novos[2]
     j.organizador.lista.item(2).setCheckState(__import__("PySide6.QtCore", fromlist=["Qt"]).Qt.CheckState.Unchecked)
     assert not any(p.tipo == "Laje" for p in cena.mostrados()) and not e.grupos_3d[2].visivel
-    jp.pilha_configuracoes.undo()
+    jp.desfazer_modelo()
     assert e.grupos_3d[2].visivel and j.grupos_3d[2].visivel and any(p.tipo == "Laje" for p in cena.mostrados())
     assert lajes.id == e.grupos_3d[2].id
 

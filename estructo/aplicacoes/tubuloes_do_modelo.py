@@ -77,7 +77,8 @@ def _topo_pela_carga(edificio, pavimento, tubulao, nd: float, fcd: float):
     from estructo.fundacoes import topo_tubulao as tt
     from estructo.geometria.poligonos import area
     from estructo.modelo.blocos import secao_do_pilar
-    (x0, y0), por_id = tubulao.origem, {p.id: p for p in edificio.pilares}
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
+    (x0, y0), por_id = tubulao.origem, {p.id: p for p in pilares_da_fundacao(edificio)}
     secoes = {por_id[i].nome: tuple((float(x) - x0, float(y) - y0) for x, y in secao_do_pilar(edificio, por_id[i], pavimento.id)) for i in tubulao.pilares
               if i in por_id}
     total = sum(area(s) for s in secoes.values())

@@ -144,16 +144,17 @@ def lance_e_esforcos(d: DadosPilar):
     from estructo.concreto.secao import Concreto, SecaoConcreto
     from estructo.pilares.contrato import EsforcoPilar, LancePilar
 
+    concreto = Concreto(d.fck, fck_classe=d.opcoes.fck_classe(d.fck))                       # D-2431
     if d.forma == "retangular":
-        secao = SecaoConcreto.retangular(Concreto(d.fck), d.b, d.h,
+        secao = SecaoConcreto.retangular(concreto, d.b, d.h,
                                          divisoes_malha=d.opcoes.divisoes_malha)            # D-2626
     elif d.forma == "circular":
-        secao = SecaoConcreto(Concreto(d.fck), [contorno_circular(d.b)], [])
+        secao = SecaoConcreto(concreto, [contorno_circular(d.b)], [])
     else:
         from estructo.pilares.secao_avulsa import DadosSecaoAvulsa, contorno_poligonal
         cont, furos = contorno_poligonal(DadosSecaoAvulsa(forma=d.forma, b=d.b, h=d.h, esp_x=d.esp_x, esp_y=d.esp_y,
                                                               esp_x2=d.esp_x2, h2=d.h2))
-        secao = SecaoConcreto(Concreto(d.fck), cont, furos)
+        secao = SecaoConcreto(concreto, cont, furos)
     lance = LancePilar("L1", d.comprimento, 0.0, d.le_x, d.le_y, secao)
     esf = [EsforcoPilar("P1", "L1", "topo", d.comprimento, "C1", N=d.n, Vx=d.vx, Vy=d.vy, Mx=d.mx_topo,
                         My=d.my_topo, T=d.t),
@@ -209,6 +210,9 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
     usado (relatório de pilares, R.1)."""
     from dataclasses import replace
 
+    from estructo.pilares.obliqua import METODO_NM1R
+    from estructo.pilares.pilar_padrao import LAMBDA_MAX_ACOPLADO, LAMBDA_MAX_APROXIMADOS
+
     if d.forma == "circular":
         r, metodo = _calcular_circular(d, lance, esf), METODO_GERAL
     elif d.forma != "retangular":
@@ -216,9 +220,12 @@ def dimensionar_lance(d: DadosPilar, lance, esf) -> ResultadoPilar:
     else:
         r, metodo = _calcular_retangular(d, lance, esf), d.metodo
     try:
-        esb = esbeltez_do_lance(lance)
+        # PRE.10: com combinações em lances de outras medidas, o maior λ de cada direção
+        esb = tuple(max(x) for x in zip(*(esbeltez_do_lance(lance.da_combinacao(m)) for m in {e.do_lance for e in esf})))
     except (AttributeError, ValueError, ZeroDivisionError):
         esb = ()
+    if d.forma == "retangular" and esb and max(esb) > LAMBDA_MAX_APROXIMADOS:         # D-3510: o que o lance esbelto usou
+        metodo = METODO_NM1R if d.opcoes.esbelto_nm1r and max(esb) <= LAMBDA_MAX_ACOPLADO + 1e-9 else METODO_GERAL
     return replace(r, esbeltez=esb, metodo=metodo)
 
 
@@ -298,8 +305,8 @@ def _calcular_retangular(d: DadosPilar, lance, esf) -> ResultadoPilar:
 
 def _kw_travamentos(d: DadosPilar) -> dict:
     """D-2280: `le_entre_travamentos` do método geral do lance só quando ligado (sem ele, os argumentos e a memória
-    dos arranjos já avaliados ficam como antes)."""
-    return {"le_entre_travamentos": True} if d.le_entre_travamentos else {}
+    dos arranjos já avaliados ficam como antes). D-3131: idem o fator do As na tração."""
+    return {**({"le_entre_travamentos": True} if d.le_entre_travamentos else {}), **d.opcoes.kw_tracao()}
 
 
 def _calcular_poligonal(d: DadosPilar, lance, esf) -> ResultadoPilar:
@@ -422,7 +429,8 @@ def _calcular_circular(d: DadosPilar, lance, esf) -> ResultadoPilar:
                 taxa_maxima=o.taxa_maxima,
                 circular=True, m1d_min_coef=o.m1d_min_coef, aceita=ac, aceita_secao=d.restricao_secao,
                 aco=o.aco_calculo(),
-                pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d, "altera_mb_tqs": o.altera_mb_tqs}
+                pilar_padrao=({"metodo": METODO_CURVATURA, "caso_d": o.caso_d, "altera_mb_tqs": o.altera_mb_tqs,
+                               **o.kw_tracao()}
                               if o.circular_curvatura else None), **_kw_travamentos(d)),
             o.folga_bitola_maior, o.bitolas, d.restricao)     # D-2060
         sol = [replace(s, n=s.n * g, vx=s.vx * g, vy=s.vy * g, t=s.t * g)

@@ -650,3 +650,5 @@ import estructo.desenho.ferramentas_protensao  # noqa: E402,F401  (aba «Protens
 import estructo.desenho.ferramentas_anotacao  # noqa: E402,F401
 # CD.2 (04/12/2026): a tag que reconhece o pilar, a viga, a laje ou o ferro clicado
 import estructo.desenho.tag_inteligente  # noqa: E402,F401
+# MET.30 (25/12/2026): o editor de desenho das peças metálicas
+import estructo.desenho.ferramentas_metalica  # noqa: E402,F401

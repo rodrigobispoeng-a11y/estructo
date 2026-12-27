@@ -41,6 +41,9 @@ def retangulo(papel, criterios=None) -> tuple[float, float, float, float]:
     from estructo.desenho import carimbo as cb
     c = criterios or CriteriosPranchas()
     x0, y0, x1, y1 = papel.carimbo
+    if getattr(papel, "faixa", False):               # MET.22e: dentro da altura da faixa, no meio dela
+        largura, altura = (y1 - y0) * LARGURA / ALTURA, y1 - y0
+        return (x0 + x1 - largura) / 2, y0, (x0 + x1 + largura) / 2, y0 + altura
     if c.modelo_carimbo == "Escritório":
         esc = (x1 - x0) / cb.LARGURA_ESCRITORIO
         a, b = x0 + CANTO_NO_ESCRITORIO[0] * esc, y0 + CANTO_NO_ESCRITORIO[1] * esc

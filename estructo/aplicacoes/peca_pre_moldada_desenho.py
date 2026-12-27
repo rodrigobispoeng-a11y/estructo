@@ -221,7 +221,7 @@ def _vista_3d(f, peca, x0: float, topo: float, alcas, largura: float | None = No
     for s in alcas:
         x = _trecho_em(peca, s)
         meia_volta = [(r * math.cos(a), r * math.sin(a)) for a in (math.pi * n / 8 for n in range(9))]
-        meio = (x.u0 + x.u1) / 2 if peca.elemento == pc.PILAR else v3.lugar_da_alca(peca, x)
+        meio = (x.u0 + x.u1) / 2 + math.copysign(1.0, peca.comprimento / 2 - s) * peca.alcas_fora if peca.elemento == pc.PILAR else v3.lugar_da_alca(peca, x)
         pontos = ([v3.ponto(peca, s + i, meio, x.v0 - j) for i, j in meia_volta] if peca.elemento == pc.PILAR
                   else [v3.ponto(peca, s + i, meio, x.v1 + j) for i, j in meia_volta])
         for a, b in vista.visiveis(itertools.pairwise(pontos)):
@@ -499,9 +499,9 @@ def _icamento_do_pilar(f, peca, segunda: float, borda: float, alca: float, furo:
     """As duas alças de saque na face da frente (tracinho na vista 1, meia-volta na borda da vista 2) e o furo de
     levantamento (círculo na vista 1, passante na 2), cotados a partir da `borda`."""
     fim, r = peca.comprimento, ALCA_MM * f.mm
-    for s in (alca, fim - alca):
+    for s, lado in ((alca, 1.0), (fim - alca, -1.0)):
         x = _trecho_em(peca, s)
-        meio = (x.u0 + x.u1) / 2
+        meio = (x.u0 + x.u1) / 2 + lado * peca.alcas_fora
         f.prim(N_ALCA, "Polilinha", [(meio - 0.3 * r, s - r), (meio + 0.3 * r, s - r), (meio + 0.3 * r, s + r),
                                      (meio - 0.3 * r, s + r)], fechada=True)
         f.prim(N_ALCA, "Polilinha", [(segunda + x.v0 - r * math.sin(a), s + r * math.cos(a))
@@ -994,7 +994,7 @@ def _unicos(valores) -> list[float]:
 
 
 # --- quadro -----------------------------------------------------------------------------------------
-def _quadro(f, grupo, pavimentos: dict) -> None:
+def _quadro(f, grupo, pavimentos: dict, notas=None, x0: float | None = None) -> None:
     """Quantidade, volume e peso, por pavimento na viga, com a lista das peças de cada um ao lado; embaixo, as notas."""
     peca, mm = grupo.peca, f.mm
     e_viga = peca.elemento == pc.VIGA
@@ -1015,7 +1015,8 @@ def _quadro(f, grupo, pavimentos: dict) -> None:
     colunas = list(zip(COLUNAS_VIGA, LARGURAS_MM))[0 if e_viga else 1:]
     letra = sd.TEXTO_MM * sd.LARGURA_LETRA
     larguras = [max(w, 4.0 + letra * max(len(x[i]) for x in linhas)) * mm for i, (_c, w) in enumerate(colunas)]
-    x0, y0, *_ = f.caixa()
+    esquerda, y0, *_ = f.caixa()
+    x0 = esquerda if x0 is None else x0
     y0 -= 3.0 * f.t
     xs = [x0, *(x0 + w for w in itertools.accumulate(larguras))]
     ys = [y0, *(y0 - (CABECALHO_MM + LINHA_MM * k) * mm for k in range(len(linhas) + 1))]
@@ -1036,7 +1037,7 @@ def _quadro(f, grupo, pavimentos: dict) -> None:
     fundo = ys[-1]
     if e_viga:
         fundo = min(fundo, _lista_por_pavimento(f, grupo, pavimentos, xs[-1] + 5.0 * mm, y0))
-    for n, texto in enumerate(_notas(grupo)):
+    for n, texto in enumerate(_notas(grupo) if notas is None else notas):
         f.texto(N_DADOS, texto, (x0, fundo - (1.6 + LINHA * n) * f.t), alinhar="esquerda")
 
 

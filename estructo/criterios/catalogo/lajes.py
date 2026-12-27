@@ -111,6 +111,12 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "NBR 6118:2023 17.3.5.2.1; faixas FAP/FAN do TQS na EST-OP-LAJES (D-2463)", _TODOS,
                       ("dimensionamento de lajes",), tipo="sim/não"),
+    DefinicaoCriterio("lajes_balanco_fracao_livre",
+                      "Lajes: fração do contorno em bordo livre a partir da qual a maciça é laje em balanço (com menos de 19 cm, os "
+                      "esforços de cálculo levam o γn)",
+                      "Lajes: dimensionamento", 0.30, 0.05, 1.0, "adimensional",
+                      "NBR 6118:2023 13.2.4.1; critério «% bordos livres p/considr laje em balanço» do TQS (D-4172)", _TODOS,
+                      ("dimensionamento de lajes",)),
     DefinicaoCriterio("lajes_faixa_unica_media_tqs",
                       "Lajes: com todas as faixas positivas até M̄·(1 + %M2), uma faixa só na laje com Md = M̄, como o "
                       "TQS (não: a zona do máximo com Mmáx)",
@@ -612,6 +618,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "19.5.3.2 (pilar + 3d de cada lado); L.10n7, D-506; L.7c2, D-495; como o «ρ pelas barras» do "
                       "CalcPunc (D5)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11e6e (D-3020): medido no TQS com cobrimentos de 2,5 e 3,0 cm; «Não» volta à camada real, com o estribo
+    DefinicaoCriterio("puncao_altura_util_tqs",
+                      "Punção: altura útil única h − (cobrimento + 1,0 cm), sem descontar o estribo de punção (Sim, como o TQS; "
+                      "Não = a de cada camada, pela bitola real e pelo estribo)",
+                      "Lajes: punção", True, 0.0, 0.0, "adimensional",
+                      "19.5.2.1; D-3020 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # D-2240 (Eng. Rodrigo, 13/12/2026, padrões de dimensionamento = TQS): a punção automática do TQS não usa a
     # protensão (D-1236); «Sim» volta à NBR 6118 (σcp, 19.5.3.2, e Σ Pk,inf·sen α, 19.5.5)
     DefinicaoCriterio("puncao_protensao",
@@ -988,6 +1001,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_wood_armer_tqs": ("Lajes",),                                             # D-2466
     "lajes_momento_largura_secao_tqs": ("Lajes",),                                  # D-2467
     **{f"lajes_faixas_negativas_{k}": ("Lajes",) for k in ("tqs", "pm1", "pm2", "pc1", "pc2")},     # D-2468
+    "lajes_balanco_fracao_livre": ("Lajes",),                                       # D-4172
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463
     **{k: ("Lajes", "Modelagem") for k in ("lajes_enchimento_afastamento_borda_nervurada",
                                            "lajes_enchimento_afastamento_borda_trelicada",
@@ -1049,7 +1063,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
                                "lajes_trelicada_estribo_arranjo",
                                "lajes_furo_reforco_alem_da_face", "lajes_furo_faces_borda_livre", "lajes_furo_zona_pico",
                                "puncao_armadura", "puncao_bitola", "puncao_bitola_flexao", "puncao_rho_flexao",
-                               "puncao_rho_pelas_barras", "puncao_protensao", "puncao_radier_contorno_aberto", "puncao_laje_contorno_aberto",
+                               "puncao_rho_pelas_barras", "puncao_altura_util_tqs", "puncao_protensao", "puncao_radier_contorno_aberto", "puncao_laje_contorno_aberto",
                                "puncao_momento_no_contorno_c", "puncao_esforcos_do_portico", "puncao_colapso_barras", "puncao_colapso_bitolas", "puncao_colapso_max_barras",
                                "puncao_armadura_minima", "puncao_conferencia_aci", "puncao_escala")},
 }

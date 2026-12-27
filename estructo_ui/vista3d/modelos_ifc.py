@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from estructo.estilo3d import OPACO, pintura
 from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo_ui.vista3d.renderer_vtk import _poly
 
@@ -34,7 +35,7 @@ def juntar(malhas) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 
 
 class CamadaIFC:
-    """Os IFC das disciplinas de uma vista: `definir([(ModeloIFC, malhas), …])` refaz os atores."""
+    """Os IFC das disciplinas de uma vista: `definir([(ModeloIFC, malhas), …])` monta só o que mudou."""
 
     def __init__(self, renderer) -> None:
         self.renderer = renderer
@@ -45,20 +46,34 @@ class CamadaIFC:
         self._atores_destaque: list = []
         self._planos_aplicados: list = []
         self.fator = 1.0                            # transparência de todos os modelos (fatia 2, 28/11/2026)
+        self.exibicao = OPACO                       # estilo de exibição da vista
         self.opacidades: dict[str, float] = {}      # id do modelo → opacidade do estilo
+        self._mostrados: dict[str, tuple] = {}      # id do modelo → (à mostra, com arestas)
+        self._montados: dict[str, tuple] = {}       # id do modelo → (malhas, cor) do ator montado
         self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self._seguir_corte())
 
     def definir(self, itens: list[tuple[ModeloIFC, list]]) -> None:
-        self.limpar()
+        ficam = {m.id for m, _malhas in itens}
+        for mid in [i for i in self.atores if i not in ficam]:
+            self._tirar(mid)
         for modelo, malhas in itens:
+            de_onde = (malhas, modelo.cor)          # as mesmas malhas (o próprio objeto) e a mesma cor: ator aproveitado
+            antes = self._montados.get(modelo.id)
+            if antes is not None and antes[0] is not malhas and self.destaque and self.destaque[0] == modelo.id:
+                self.destaque = None                # o arquivo mudou: a peça de mesmo número pode ser outra, ou não existir
+            if antes is None or antes[0] is not malhas or antes[1] != modelo.cor:
+                self._tirar(modelo.id)
+                self.atores[modelo.id] = self._montar(modelo, malhas)
+                self.malhas[modelo.id] = list(malhas)
+                self.celulas[modelo.id] = np.repeat(np.arange(len(malhas)), [len(m.triangulos) for m in malhas])
+                self._montados[modelo.id] = de_onde
             self.opacidades[modelo.id] = float(modelo.opacidade)
-            self.atores[modelo.id] = self._montar(modelo, malhas)
-            self.malhas[modelo.id] = list(malhas)
-            self.celulas[modelo.id] = np.repeat(np.arange(len(malhas)), [len(m.triangulos) for m in malhas])
+            self._mostrados[modelo.id] = (bool(modelo.visivel and modelo.opacidade > 0), bool(modelo.arestas))
+            self._pintar(modelo.id)
         if self.destaque is not None and self.destaque[0] not in self.atores:
             self.destaque = None
         self.destacar(self.destaque)
-        self._planos_aplicados = []
+        self._planos_aplicados = None               # os atores novos ainda não têm o corte da vista
         self._seguir_corte()
 
     def _montar(self, modelo: ModeloIFC, malhas) -> tuple:
@@ -85,7 +100,6 @@ class CamadaIFC:
         pr = faces.GetProperty()
         if modelo.cor:
             pr.SetColor(*cor_rgb(modelo.cor))
-        pr.SetOpacity(float(modelo.opacidade) * self.fator)
         pr.SetAmbient(0.30)
         pr.SetDiffuse(0.75)
         pr.SetSpecular(0.0)
@@ -107,10 +121,7 @@ class CamadaIFC:
         pa = arestas.GetProperty()
         pa.SetColor(*COR_ARESTA_IFC)
         pa.SetLineWidth(LARGURA_ARESTA_IFC)
-        pa.SetOpacity(min(1.0, float(modelo.opacidade) * self.fator + 0.2))
         pa.LightingOff()
-        faces.SetVisibility(modelo.visivel and modelo.opacidade > 0)
-        arestas.SetVisibility(modelo.visivel and modelo.arestas and modelo.opacidade > 0)
         self.renderer.ren.AddActor(faces)
         self.renderer.ren.AddActor(arestas)
         return faces, arestas
@@ -118,10 +129,24 @@ class CamadaIFC:
     def definir_fator(self, fator: float) -> None:
         """Opacidade de todos os IFC vezes `fator` (o «Ajustar transparência» do Trimble vale para todos os modelos)."""
         self.fator = float(fator)
-        for mid, (faces, arestas) in self.atores.items():
-            o = self.opacidades.get(mid, 1.0)
-            faces.GetProperty().SetOpacity(o * self.fator)
-            arestas.GetProperty().SetOpacity(min(1.0, o * self.fator + 0.2))
+        for mid in self.atores:
+            self._pintar(mid)
+
+    def definir_exibicao(self, exibicao: str) -> None:
+        """O IFC das disciplinas acompanha o estilo da vista (nele nada é ligação nossa: no «só ligações» fica transparente)."""
+        self.exibicao = exibicao
+        for mid in self.atores:
+            self._pintar(mid)
+
+    def _pintar(self, mid: str) -> None:
+        faces, arestas = self.atores[mid]
+        face, aresta = pintura(self.exibicao, "")
+        visivel, com_arestas = self._mostrados.get(mid, (True, True))
+        o = self.opacidades.get(mid, 1.0) * self.fator
+        faces.SetVisibility(bool(visivel and face))
+        faces.GetProperty().SetOpacity(o * (face or 1.0))
+        arestas.SetVisibility(visivel and (com_arestas or not face))
+        arestas.GetProperty().SetOpacity(min(1.0, o + 0.2) * aresta)
 
     def escolher(self, x: int, y: int):
         """(id do modelo, índice da malha, ponto) do elemento de IFC visível sob o pixel; None no vazio."""
@@ -135,20 +160,24 @@ class CamadaIFC:
 
     def _escolher(self, x: int, y: int):
         from vtkmodules.vtkRenderingCore import vtkCellPicker
-        visiveis = {mid: f for mid, (f, _a) in self.atores.items() if f.GetVisibility()}
+        visiveis = {mid: f for mid, (f, _a) in self.atores.items() if self._mostrados.get(mid, (True, True))[0]}
         if not visiveis:
             return None
         picker = vtkCellPicker()
         picker.SetTolerance(0.0005)
         picker.PickFromListOn()
+        sem_faces = [f for f in visiveis.values() if not f.GetVisibility()]     # wireframe: voltam só durante a leitura
         for f in visiveis.values():
             f.SetPickable(True)
+            f.SetVisibility(True)
             picker.AddPickList(f)
         try:
             achou = picker.Pick(x, y, 0.0, self.renderer.ren) and picker.GetCellId() >= 0
         finally:
             for f in visiveis.values():
                 f.SetPickable(False)
+            for f in sem_faces:
+                f.SetVisibility(False)
         if not achou:
             return None
         ator = picker.GetActor()
@@ -223,14 +252,18 @@ class CamadaIFC:
                     mapper.AddClippingPlane(plano)
         self._planos_aplicados = planos
 
+    def _tirar(self, mid: str) -> None:
+        for ator in self.atores.pop(mid, ()):
+            self.renderer.ren.RemoveActor(ator)
+        for guardado in (self.malhas, self.celulas, self.opacidades, self._mostrados, self._montados):
+            guardado.pop(mid, None)
+
     def limpar(self) -> None:
-        for faces, arestas in self.atores.values():
-            self.renderer.ren.RemoveActor(faces)
-            self.renderer.ren.RemoveActor(arestas)
+        for mid in list(self.atores):
+            self._tirar(mid)
         for ator in self._atores_destaque:
             self.renderer.ren.RemoveActor(ator)
         self._atores_destaque = []
-        self.atores, self.malhas, self.celulas, self.opacidades = {}, {}, {}, {}
 
     def remover(self) -> None:
         self.limpar()

@@ -436,11 +436,32 @@ class DetalhesTipicosMixin:
     def _mover_vertice(self, planta, ident: str, indice: int, ponto) -> bool:
         """Grip no vértice (09/11/2026): pilar vira poligonal, viga arrasta a extremidade; Ctrl+Z desfaz."""
         from estructo.modelo import comandos as cm
+        from estructo.modelo import edicao_especial as ee
         if planta.edificio is None:
             return False
         try:
-            dif = cm.mover_vertice(planta.edificio, ident, indice, ponto, planta.pavimento_ativo,
-                                   referencia=getattr(planta, "referencia_grip", None))
+            tipo, _pav, _i, obj = cm.localizar(planta.edificio, ident)
+            if tipo == "Viga" and indice in (0, len(obj.pontos) - 1):        # IU.TM3: esticar na mesma reta não tira furos e cargas do lugar
+                dif = ee.mover_ponta(planta.edificio, ident, 0 if indice == 0 else 1, ponto)
+            else:
+                dif = cm.mover_vertice(planta.edificio, ident, indice, ponto, planta.pavimento_ativo,
+                                       referencia=getattr(planta, "referencia_grip", None))
+        except ComandoRecusado as recusa:
+            self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
+            planta.redesenhar()
+            return False
+        ok = self._executar_dominio(dif)
+        if ok:
+            self._selecionar_depois_do_comando(frozenset({ident}))
+        return ok
+
+    def _mudar_comprimento(self, planta, ident: str, comprimento: float, do_inicio: bool) -> bool:
+        """IU.TM3: o comprimento digitado na cota da viga escolhida (Ctrl+Z desfaz)."""
+        from estructo.modelo import edicao_especial as ee
+        if planta.edificio is None:
+            return False
+        try:
+            dif = ee.definir_comprimento(planta.edificio, ident, comprimento, do_inicio)
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             planta.redesenhar()
@@ -748,6 +769,8 @@ class DetalhesTipicosMixin:
             return
         nome = cm.localizar(e, ident)[3].nome
         self._propriedades_copiadas = (ident, tipo, nome)
+        if len(self.inspector.objetos) == 1:
+            self.inspector.copiar_propriedades(avisar=False)      # IU.TM1: vale também no Colar do painel
         self.statusBar().showMessage(f"Propriedades de {nome} copiadas: selecione outros e Aplicar propriedades", 5000)
 
     def aplicar_propriedades(self) -> bool:
@@ -920,18 +943,30 @@ class DetalhesTipicosMixin:
         self._selecionar_por_dados(self.nos["Edifícios"], [dado])
 
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
-        objetos = self.inspector.objetos
-        nervura = {k: alteracoes[k] for k in jel.CAMPOS_NERVURA if k in alteracoes}
+        if not self._licenca_permite_edicao():         # G15.2 (D-920): esta edição não passa por `_executar_dominio`
+            self._ao_selecionar()                      # o painel volta ao valor do modelo
+            return
+        partes = self.inspector.partes
+        if len(partes) > 1:                            # IU.TM1: peças de tipos diferentes
+            self._aplicar_em_varios(partes, alteracoes)
+            return
+        self._aplicar_no_tipo(self.inspector.objetos, alteracoes)
+
+    def _aplicar_no_tipo(self, objetos, alteracoes: dict) -> bool:
+        """Grava as alterações do painel nos objetos (de um tipo só); False se o domínio recusou."""
+        nervura = {k: alteracoes[k] for k in jel.CAMPOS_ALVEOLAR if k in alteracoes}
         if nervura and objetos and all(isinstance(o, jel.AtributosLaje) for o in objetos):    # P.11a: pelo domínio
             alteracoes = {k: v for k, v in alteracoes.items() if k not in nervura}
-            if not self._aplicar_nervura(objetos, nervura) or not alteracoes:
-                return
+            if not self._aplicar_nervura(objetos, nervura):
+                return False
+            if not alteracoes:
+                return True
         if objetos and all(getattr(o, "dominio", False) for o in objetos):
-            self._aplicar_pelo_dominio(objetos, alteracoes)
-            return
+            return self._aplicar_pelo_dominio(objetos, alteracoes)
         if "ocorrencia" in alteracoes or any(getattr(o, "na_ocorrencia", lambda: False)() for o in objetos):
-            self._aplicar_na_ocorrencia(objetos, dict(alteracoes))
-            return
+            return self._aplicar_na_ocorrencia(objetos, dict(alteracoes))
+        if any(getattr(o, "_elemento", None) and getattr(o._elemento(), "grupo_perfil", "") for o in objetos):  # noqa: SLF001 (MET.21h)
+            return self._aplicar_no_grupo(objetos, alteracoes)
         # o sinal do Qt devolve o dicionário em ordem alfabética: volta à ordem dos campos (o
         # escopo da seção do pilar vem antes das dimensões)
         ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes
@@ -947,7 +982,8 @@ class DetalhesTipicosMixin:
                             else self._recarregar_3d)
             pilha.push(Avisar(ao_desfazer=atualizar_3d))
         for objeto in objetos:
-            if hasattr(objeto, "estado"):      # desfazer por instantâneo (seções do pilar por planta)
+            # desfazer por instantâneo (seções do pilar por planta, perfil da viga)
+            if hasattr(objeto, "estado") and getattr(objeto, "por_estado", lambda _c: True)(ordem):
                 antes = objeto.estado()
                 for chave in ordem:
                     objeto[chave] = alteracoes[chave]
@@ -960,9 +996,45 @@ class DetalhesTipicosMixin:
                     lambda v, o=objeto, k=chave: o.__setitem__(k, v), valor))
         if not do_projeto:
             pilha.push(Avisar(ao_refazer=atualizar_3d))
+            self._refazer_ligacoes(objetos)
         pilha.endMacro()
         if self.projeto is not None:
             self.projeto.registrar_alteracao()
+        return True
+
+    def _refazer_ligacoes(self, objetos) -> None:
+        """MET.28: as chapas acompanham o perfil mudado no painel, no mesmo Ctrl+Z."""
+        from estructo.modelo.ligacoes_modelo import refazer
+        ids = {i for o in objetos for i in [getattr(getattr(o, n, None), "id", None) for n in ("pilar", "viga", "obj")] if i}
+        for e in self.projeto.edificios if self.projeto is not None else ():
+            if e.ligacoes_metalicas and (dif := refazer(e, ids)) is not None:
+                self._executar_dominio(dif)
+
+    def _aplicar_no_grupo(self, objetos, alteracoes: dict) -> bool:
+        """MET.21h: a viga ou o pilar de um grupo de perfis muda pelo domínio, que leva o que é comum às outras peças do grupo."""
+        import copy
+
+        from estructo.modelo import comandos as cm
+        ids = {o._elemento().id for o in objetos}                               # noqa: SLF001
+        e = next(x for x in self.projeto.edificios
+                 if any(y.id in ids for y in (*x.pilares, *(v for pav in x.pavimentos for v in pav.vigas))))
+        ordem = [c for c in self.inspector.campos if c in alteracoes] + [c for c in alteracoes if c not in self.inspector.campos]
+        entradas = []
+        for objeto in objetos:
+            x = objeto._elemento()                                              # noqa: SLF001
+            tipo, pav, _k, _o = cm.localizar(e, x.id)
+            antes = copy.deepcopy(x)
+            try:
+                for chave in ordem:
+                    objeto[chave] = alteracoes[chave]
+                depois = copy.deepcopy(x)
+            finally:
+                for nome in vars(antes):                                        # o modelo só muda pelo comando
+                    setattr(x, nome, copy.deepcopy(getattr(antes, nome)))
+            entradas.append(cm.Entrada(x.id, tipo, pav, antes=antes, depois=depois))
+        feito = self._executar_dominio(cm.Diferenca("Alterar propriedades", e.id, alterados=tuple(entradas)))
+        self._ao_selecionar()
+        return bool(feito)
 
     def _aplicar_nervura(self, objetos, campos: dict) -> bool:
         """P.11a: capa e ângulo das vigotas pelo `enchimentos.alterar_nervura` (diferença, desfazer e redistribuição)."""
@@ -972,23 +1044,31 @@ class DetalhesTipicosMixin:
         e = next((x for x in self.projeto.edificios if any(lajes[0] in p.lajes for p in x.pavimentos)), None)
         if e is None:
             return False
+        angulo = math.degrees(campos["nervura_angulo"]) if "nervura_angulo" in campos else None
         try:
+            if all(lj.nervura.painel is not None for lj in lajes):                      # PRE.8: redistribui os painéis
+                from estructo.modelo import alveolares
+                criterios = {k: campos[f"nervura_{k}"] for k in ("apoio", "ate") if f"nervura_{k}" in campos}
+                if "nervura_armacao" in campos:
+                    armacao = campos["nervura_armacao"]
+                    criterios["armacao"] = "" if armacao == jel.ARMACAO_AUTOMATICA else armacao
+                return bool(self._executar_dominio(alveolares.alterar(e, [lj.id for lj in lajes], campos.get("nervura_capa"), angulo,
+                                                                      **criterios)))
             dif = alterar_nervura(e, [lj.id for lj in lajes], capa=campos.get("nervura_capa"),
-                                  angulo=(math.degrees(campos["nervura_angulo"]) if "nervura_angulo" in campos
-                                          else None))
+                                  angulo=angulo)
         except (ValueError, ComandoRecusado) as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
         return bool(self._executar_dominio(dif))
 
-    def _aplicar_pelo_dominio(self, objetos, alteracoes: dict) -> None:
+    def _aplicar_pelo_dominio(self, objetos, alteracoes: dict) -> bool:
         """N.2: o painel dos objetos de volumetria altera pelo comando de domínio `alterar_volumetria` (diferença,
         validação e desfazer do H.2; o caminho do MCP, PLANEJAMENTO 10.1), uma ação só no Ctrl+Z."""
         from estructo.modelo.comandos import alterar
         from estructo.modelo.volumetria import ObjetoVolumetria, alterar_volumetria
         if all(getattr(o, "referencia_externa", False) for o in objetos):     # P.17g: configuração da referência
             self._configurar_referencias(objetos, alteracoes)
-            return
+            return True
         if all(hasattr(o, "comando") for o in objetos):          # P.14b: cubetas, uma diferença para todas
             e = getattr(objetos[0], "edificio", None) or next(          # o trecho de viga traz o edifício
                 (x for x in self.projeto.edificios if any(objetos[0].laje in p.lajes for p in x.pavimentos)), None)
@@ -996,10 +1076,8 @@ class DetalhesTipicosMixin:
                 dif = objetos[0].comando(e, objetos, alteracoes) if e is not None else None
             except (ValueError, ComandoRecusado) as recusa:
                 self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
-                return
-            if dif is not None:
-                self._executar_dominio(dif)
-            return
+                return False
+            return dif is None or bool(self._executar_dominio(dif))
         difs = []
         for o in objetos:
             volumetria = isinstance(o.obj, ObjetoVolumetria)
@@ -1014,21 +1092,22 @@ class DetalhesTipicosMixin:
                                 else alterar(e, o.obj.id, **campos))
             except (ValueError, ComandoRecusado) as recusa:
                 self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
-                return
+                return False
         if not difs:
-            return
+            return True
         self.pilha_desfazer.beginMacro("Alterar volumetria" if all(isinstance(o.obj, ObjetoVolumetria) for o in objetos)
                                        else f"Alterar {objetos[0].obj.nome}" if len(objetos) == 1 else "Alterar")
-        for dif in difs:
-            self._executar_dominio(dif)
+        ok = all([self._executar_dominio(dif) for dif in difs])
         self.pilha_desfazer.endMacro()
+        return ok
 
-    def _aplicar_na_ocorrencia(self, objetos, alteracoes: dict) -> None:
+    def _aplicar_na_ocorrencia(self, objetos, alteracoes: dict) -> bool:
         """J.9: "Editar em" troca a ocorrência do painel (estado da tela, fora do Ctrl+Z); com uma ocorrência escolhida,
         os campos editados vão pelo comando de domínio `definir_na_ocorrencia`, um por elemento, numa ação só do Ctrl+Z
         (o tipo não muda; o valor igual ao do tipo tira a exceção)."""
         from estructo.modelo import pavimento_tipo as pt
         from estructo.modelo.comandos import ComandoRecusado
+        ok = True
         if "ocorrencia" in alteracoes:
             n = alteracoes.pop("ocorrencia")
             for o in objetos:
@@ -1036,8 +1115,7 @@ class DetalhesTipicosMixin:
                     self._ocorrencias_no_painel[o.pavimento_ocorrencia] = n
                     o.ocorrencia = n
         if alteracoes and not any(o.na_ocorrencia() for o in objetos):
-            self._aplicar_propriedades(alteracoes)        # voltou a "todas": edição normal do tipo
-            return
+            return self._aplicar_no_tipo(objetos, alteracoes)        # voltou a "todas": edição normal do tipo
         if alteracoes:
             difs = []
             for o in objetos:
@@ -1052,13 +1130,13 @@ class DetalhesTipicosMixin:
                                                          **campos))
                 except ComandoRecusado as recusa:
                     self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
-                    return
+                    return False
             if difs:
                 self.pilha_desfazer.beginMacro(f"Alterar só na ocorrência {objetos[0].ocorrencia}")
-                for dif in difs:
-                    self._executar_dominio(dif)
+                ok = all([self._executar_dominio(dif) for dif in difs])
                 self.pilha_desfazer.endMacro()
         self._ao_selecionar()                              # o painel mostra a ocorrência escolhida
+        return ok
 
     def _diferencas_das_propriedades(self, objetos) -> list | None:
         """Pilares e vigas do painel Propriedades como diferenças de "alterados" (uma por edifício), para as vistas 3D
@@ -1139,5 +1217,16 @@ class DetalhesTipicosMixin:
         self.avisar_mapa_do_modelo_mudado()                                  # R.12
         self._atualizar_modelos_nos_editores()     # D.2M: desfazer/refazer dos parâmetros de visualização
         self._atualizar_tabelas()
-        if selecionar:
+        if selecionar and (pecas := self._pecas_de_aco_escolhidas()):       # MET.27: a barra ou a chapa segue escolhida, como o pilar e a viga
+            self._selecionar_do_3d(pecas)
+        elif selecionar:
             self._ao_selecionar()
+
+    def _pecas_de_aco_escolhidas(self) -> frozenset[str]:
+        """A seleção que ainda existe, se há nela barra, chapa ou parafuso, que não estão na árvore."""
+        from estructo.modelo.barras_metalicas import BarraMetalica
+        from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
+        fora = {i: self._elemento_fora_da_arvore(i) for i in getattr(self, "_fora_da_arvore", ())}
+        if not any(isinstance(o, (BarraMetalica, ChapaMetalica, ParafusosMetalicos)) for o in fora.values()):
+            return frozenset()
+        return frozenset(i for i in self._selecao_3d if fora.get(i, i) is not None)

@@ -16,6 +16,7 @@ ARQUIVO_DO_GRUPO = {
     "Incêndio": "incendio",   # INC.2 (23/12/2026)
     "Reservatórios": "reservatorios",   # RS.1 (23/12/2026)
     "Pré-moldados": "pre_moldados",   # PRE.3 (24/12/2026)
+    "Estrutura metálica": "metalicas",   # MET.21 (25/12/2026)
     "Aparência": "modelagem", "Formas": "modelagem", "Modelagem": "modelagem",
     "Detalhamento": "detalhamento", "Emissão do memorial": "emissao",
     "Custo estimado": "emissao",   # grupo novo de 28/11/2026 (preços do Resumo estrutural)

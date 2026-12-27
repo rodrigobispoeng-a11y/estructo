@@ -76,6 +76,7 @@ def test_tela_diagramas_da_protendida(qtbot):
     j.pavimento_atual = ter.id
     j.abrir_diagramas_viga(v.id)
     jd = next(w for w in j.janelas_grelha if isinstance(w, dvu.JanelaDiagramasViga))
+    qtbot.addWidget(jd)
     jd.resize(1400, 1000)
     p = jd.painel
     p.resize(1100, 900)
@@ -97,7 +98,7 @@ def test_tela_diagramas_da_protendida(qtbot):
     assert m_c == tuple(-v for v in p.d.protensao.mp) and max(m_c) > 0
     assert p.limite("M") >= max(abs(dvu.na_tela("M", v)) for v in m_c) - 1e-9
     p.grab()
-    assert jd.secao.rowCount() > 6                                   # seção do meio do vão já verificada
+    assert jd.secao.rowCount() > 6           # seção do meio do vão já verificada
     p.grab()
     r = dict(p.paineis())["Cabo"]
     s = p.d.protensao.s_origem + 5.0

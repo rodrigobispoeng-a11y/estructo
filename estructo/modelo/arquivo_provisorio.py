@@ -13,6 +13,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
+from estructo.aco import biblioteca
 from estructo.modelo import NOMES_ANTIGOS_NORMA, converter_altura_antiga, uso_da_lista
 from estructo.modelo.anotacoes import construir_anotacao
 from estructo.modelo import json_em_pedacos
@@ -21,7 +22,19 @@ from estructo.prioridade import ceder, de_baixa_prioridade
 from estructo.modelo.documentos_sob_demanda import ListaDocumentos, itens_crus, lido_igual, montado
 from estructo.modelo.modelos_ifc import ModeloIFC
 from estructo.modelo.caixas_corte import construir_caixa
+from estructo.modelo.barras_metalicas import construir_barra
+from estructo.modelo.conjuntos_metalicos import construir_conjunto
+from estructo.modelo.ligacoes_modelo import construir_ligacao
+from estructo.modelo.casos_ignorados import construir_caso_ignorado
+from estructo.modelo.ligacoes_projeto import construir_ligacao_de_projeto
+from estructo.modelo.lotes_aco import construir_organizacao
+from estructo.modelo.marcas_fixas import construir_numeracao
+from estructo.modelo.pecas_soldadas import construir_chapa, construir_parafusos, construir_solda
+from estructo.modelo.pecas_detalhadas import construir_detalhamento
+from estructo.modelo.nos_metalicos import construir_no
 from estructo.modelo.vistas_salvas import construir_vista_salva
+from estructo.modelo.vistas_desenho import construir_vista_de_desenho
+from estructo.modelo.vistas_trabalho import construir_vista
 from estructo.modelo.organizador import construir_grupo
 from estructo.modelo.emissao import Folha
 from estructo.modelo.pranchas import CriteriosPranchas
@@ -62,6 +75,7 @@ class ArquivoInvalido(ValueError):
 
 
 def para_dicionario(projeto: Projeto, memo_documentos: dict | None = None) -> dict[str, Any]:
+    biblioteca.sincronizar(projeto)
     return {"formato": FORMATO, "versao_formato": VERSAO_FORMATO, "aviso": AVISO,
             "incompleto": projeto.incompleto(memo_documentos), "projeto": asdict(projeto)}
 
@@ -292,6 +306,42 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
                 # P.12e1c: arquivo anterior sem o campo abre sem famílias de consolo
                 "familias_consolo": [_construir(FamiliaConsolo, x, f"edificios[{i}].familias_consolo[{k}]")
                                      for k, x in enumerate(e.get("familias_consolo", []))],
+                # MET.20c: arquivo anterior sem os campos abre sem barras e sem vistas de trabalho
+                "barras_metalicas": [construir_barra(x, lambda c, d, cam, i=i, k=k: _construir(
+                                         c, d, f"edificios[{i}].barras_metalicas[{k}]"))
+                                     for k, x in enumerate(e.get("barras_metalicas", []))],
+                "nos_metalicos": [construir_no(x, lambda c, d, cam, i=i, k=k: _construir(
+                                      c, d, f"edificios[{i}].nos_metalicos[{k}]"))
+                                  for k, x in enumerate(e.get("nos_metalicos", []))],
+                "conjuntos_metalicos": [construir_conjunto(x, lambda c, d, cam, i=i, k=k: _construir(
+                                            c, d, f"edificios[{i}].conjuntos_metalicos[{k}]"))
+                                        for k, x in enumerate(e.get("conjuntos_metalicos", []))],
+                "chapas_metalicas": [construir_chapa(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].chapas_metalicas[{k}]"))
+                                     for k, x in enumerate(e.get("chapas_metalicas", []))],
+                "parafusos_metalicos": [construir_parafusos(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].parafusos_metalicos[{k}]"))
+                                        for k, x in enumerate(e.get("parafusos_metalicos", []))],
+                "soldas_metalicas": [construir_solda(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].soldas_metalicas[{k}]"))
+                                     for k, x in enumerate(e.get("soldas_metalicas", []))],
+                "ligacoes_metalicas": [construir_ligacao(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].ligacoes_metalicas[{k}]"))
+                                       for k, x in enumerate(e.get("ligacoes_metalicas", []))],
+                "ligacoes_projeto": [construir_ligacao_de_projeto(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].ligacoes_projeto[{k}]"))
+                                     for k, x in enumerate(e.get("ligacoes_projeto", []))],
+                "numeracao_metalica": [construir_numeracao(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].numeracao_metalica[{k}]"))
+                                       for k, x in enumerate(e.get("numeracao_metalica", []))],
+                "organizacao_metalica": [construir_organizacao(x, lambda c, d, cam, i=i, k=k: _construir(c, d, f"edificios[{i}].organizacao_metalica[{k}]"))
+                                         for k, x in enumerate(e.get("organizacao_metalica", []))],
+                "detalhamentos_metalicos": [construir_detalhamento(x, lambda c, d, cam, i=i, k=k: _construir(
+                                                c, d, f"edificios[{i}].detalhamentos_metalicos[{k}]"))
+                                            for k, x in enumerate(e.get("detalhamentos_metalicos", []))],
+                "casos_ignorados": [construir_caso_ignorado(x, lambda c, d, cam, i=i, k=k: _construir(
+                                        c, d, f"edificios[{i}].casos_ignorados[{k}]"))
+                                    for k, x in enumerate(e.get("casos_ignorados", []))],
+                "vistas_trabalho": [construir_vista(x, lambda c, d, cam, i=i, k=k: _construir(
+                                        c, d, f"edificios[{i}].vistas_trabalho[{k}]"))
+                                    for k, x in enumerate(e.get("vistas_trabalho", []))],
+                "vistas_desenho": [construir_vista_de_desenho(x, lambda c, d, cam, i=i, k=k: _construir(
+                                       c, d, f"edificios[{i}].vistas_desenho[{k}]"))
+                                   for k, x in enumerate(e.get("vistas_desenho", []))],
                 "vento": _construir(Vento, e.get("vento", {}), f"edificios[{i}].vento"),
                 # P.6c7: arquivo anterior sem o campo abre com o padrão
                 "empuxo": _construir(Empuxo, e.get("empuxo", {}), f"edificios[{i}].empuxo"),
@@ -333,6 +383,10 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
             if isinstance(c.valor, list):
                 c.valor = tuple(c.valor)
         projeto = _construir(Projeto, bruto, "projeto")
+        try:
+            biblioteca.completar(projeto)      # BP.1: antes de validar, os perfis e aços próprios dele já existem
+        except biblioteca.ArquivoInvalido as erro:
+            raise ArquivoInvalido(str(erro)) from erro
         for e in projeto.edificios:            # uso em texto livre (antes de 07/11/2026)
             e.uso = uso_da_lista(e.uso)
         from estructo.modelo.niveis import sincronizar_niveis
@@ -341,6 +395,15 @@ def de_dicionario(dados: dict[str, Any]) -> Projeto:
         from estructo.modelo import nomear_cortes_sem_titulo
         for e in projeto.edificios:            # 13/12/2026: obra importada do TQS antes da correção (cortes rebatidos
             nomear_cortes_sem_titulo(e)        # sem título, erro grave que bloqueava o processamento) abre com letras
+        from estructo.modelo.ids import novo_id
+        vistos: set = set()                    # MET.22g: antes, duplicar o edifício repetia o id dos grupos do organizador
+        for e in projeto.edificios:
+            for g in e.grupos_3d:
+                if g.id in vistos:
+                    antigo, g.id = g.id, novo_id()
+                    for v in e.vistas_desenho:
+                        v.grupo_id = g.id if v.grupo_id == antigo else v.grupo_id
+                vistos.add(g.id)
         return projeto
     except TypeError as erro:  # tipo errado dentro de um campo
         raise ArquivoInvalido(str(erro)) from erro
@@ -384,6 +447,7 @@ def para_partes(projeto: Projeto, memo_documentos: dict | None = None, memo_text
     sabido (a validação do último comando, `Historico.problemas`); None = valida aqui."""
     if incompleto is None:
         incompleto = projeto.incompleto(memo_documentos)
+    biblioteca.sincronizar(projeto)                          # BP.1
     import gc
     ligado = gc.isenabled()
     gc.disable()

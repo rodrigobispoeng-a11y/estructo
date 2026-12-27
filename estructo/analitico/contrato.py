@@ -28,16 +28,20 @@ def id_curto(prefixo: str, *partes: Any) -> str:
     return prefixo + hashlib.sha256(texto.encode("utf-8")).hexdigest()[:12]
 
 
-def id_da_nervura(largura, bw_inferior, bw_superior, h, capa, intereixo, retangulo: bool = False) -> str:
+def id_da_nervura(largura, bw_inferior, bw_superior, h, capa, intereixo, retangulo: bool = False,
+                  inercia: float = 0.0) -> str:
     """O id da seção `T_nervura`; `retangulo`: a da nervurada unidirecional do TQS (bw × h, D-2550), que o id distingue
-    da T de mesmas medidas."""
+    da T de mesmas medidas; `inercia` (m⁴): a da tabela do fabricante, quando não é a das medidas (D-3894)."""
     return id_curto("S", "T_nervura", *(arred(x) for x in (largura, bw_inferior, bw_superior, h, capa, intereixo)),
-                    *(("bw x h",) if retangulo else ()))
+                    *(("bw x h",) if retangulo else ()), *((f"I {inercia:.6e}",) if inercia else ()))
 
 
 def arred(v: float) -> float:
     r = round(float(v), CASAS)
     return 0.0 if r == 0 else r
+
+
+BASE_TRELICADO = "base_trelicado"               # motivo da 2ª origem do apoio do banzo: o pilar metálico da fundação (D-3146, D-3430)
 
 
 @dataclass(frozen=True)
@@ -100,6 +104,9 @@ class MaterialAnalitico:
     nota: str = "E e G pela NBR 6118, item 8.2.8, com o solver (G04)"
     # D-261 (CT-D1-0, PORFOR.LST "Secante+10%"): E = fator × Ecs; o pórtico do TQS usa 1,1 × o E da grelha
     fator_e: float = 1.0
+    # MET.20b2: E e G próprios em MPa (aço); 0 = os do concreto de resistência fck
+    e_proprio: float = 0.0
+    g_proprio: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -123,10 +130,10 @@ class MolaLigacao:
     # D-188 (29/11/2026): J/I da ligação do TQS; > 0: a flexão vertical da ligação usa I·fator·G/E (a torção da
     # ligação perpendicular do TQS); 0: I (hipótese 2 antiga). Fora do hash quando zero.
     fator_torcao: float = 0.0
-    # GR.11 (19/12/2026): as medidas do pilar fictício de cada mola G11 do apoio elástico da laje, só para o desenho da
+    # GR.11 (19/12/2026): as medidas do pilar fictício de cada mola G11 do apoio elástico da laje, para o desenho da
     # grelha (o «ELA» e o trecho rígido «S1M2» do GRE####.DWG do TQS): (tx, ty, b, d, H, divisor da rotação no texto,
     # divisor em Z), t = direção da face para dentro do pilar. Derivadas dos mesmos dados dos coeficientes: fora do
-    # texto canônico e do hash (`_FORA_DO_HASH`).
+    # texto canônico e do hash (`_FORA_DO_HASH`). D-3875: no canto de duas faces, também separam a mola somada nas ligações do Modelo VI.
     medidas_g11: tuple[tuple[float, ...], ...] = ()
 
 
@@ -169,6 +176,10 @@ class BarraAnalitica:
     # entra antes da solidarização); nos outros casos vale o engaste acima. Falso: fora do hash
     rotula_caso_i: bool = False
     rotula_caso_j: bool = False
+    # PRE.6j (D-2975): os 6 GL liberados na ponta nos casos `articulado`, no lugar das liberações e do engaste dela (a viga solidarizada só
+    # assenta no consolo no peso próprio; depois vai até o pilar). Vazio: a ponta de sempre, fora do hash
+    liberacoes_caso_i: tuple[bool, ...] = ()
+    liberacoes_caso_j: tuple[bool, ...] = ()
     # D-2080: (ty, oy, tz, oz) do pilar-parede com torção aproximada: nas verticais fIy = fA·ty + oy, fIz = fA·tz + oz;
     # com Iyz na seção (D-2080b), também (tyz, oyz): Iyz das verticais × (fA·tyz + oyz)
     inercia_faixas: tuple[float, ...] | None = None
@@ -367,6 +378,9 @@ def ordem_de_cargas(snap) -> Callable[[Any], tuple]:
     return chave
 
 
+COTA_DA_BASE = "gama_z_cota_da_base"          # D-3090: chave do parâmetro com a cota do pavimento mais baixo
+
+
 @dataclass(frozen=True)
 class Parametro:
     chave: str
@@ -462,9 +476,9 @@ def _canonico(valor: Any) -> Any:
 _CAMPOS: dict = {}
 
 
-# chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 só para o desenho
+# chaves que não entram no texto canônico: a revisão do elemento e, GR.11, as medidas do G11 (os coeficientes, derivados delas, entram)
 _FORA_DO_HASH = frozenset({"elemento_revisao", "medidas_g11"})
-_SO_COM_VALOR = frozenset({"acopladas", "entre_nos"})         # SE.3b e SE.3f: vazio não entra, e o hash dos modelos sem eles não muda
+_SO_COM_VALOR = frozenset({"acopladas", "entre_nos", "e_proprio", "g_proprio"})         # SE.3b e SE.3f: vazio não entra, e o hash dos modelos sem eles não muda
 
 
 def _canonico_direto(valor: Any) -> Any:
@@ -548,7 +562,7 @@ def _sem_fixidez(d) -> None:
     """D-2010: barra sem engaste parcial, o mesmo texto (e hash) de antes."""
     if isinstance(d, dict):
         for k in ("fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
-                  "momento_imposto_j", "rotula_caso_i", "rotula_caso_j"):
+                  "momento_imposto_j", "rotula_caso_i", "rotula_caso_j", "liberacoes_caso_i", "liberacoes_caso_j"):
             if not d.get(k, True):
                 d.pop(k, None)
 
@@ -578,7 +592,7 @@ _escapar = json.encoder.encode_basestring              # o do `ensure_ascii=Fals
 _PARTES: dict = {}                                     # tipo → [(«"campo":», campo)] em ordem de chave
 # campos fora do texto quando vazios (`_ajustar` e `_sem_fixidez`): os da barra e o da ligação dela
 _VAZIOS_FORA = frozenset({"fixidez_i", "fixidez_j", "articulacao_i", "articulacao_j", "momento_imposto_i",
-                          "momento_imposto_j", "rotula_caso_i", "rotula_caso_j"})
+                          "momento_imposto_j", "rotula_caso_i", "rotula_caso_j", "liberacoes_caso_i", "liberacoes_caso_j"})
 _VAZIOS = frozenset({"null", "false", "0", "0.0", "[]", "{}", '""'})
 _FIXOS = {None: "null", True: "true", False: "false"}
 

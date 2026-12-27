@@ -22,10 +22,7 @@ from estructo.geometria.poligonos import ponto_no_poligono as pg_ponto_no_poligo
 from estructo.modelo.elementos import FONTE_PADRAO
 from estructo_ui.desenho2d.anotacoes import SIMBOLO_NIVEL_PLANTA_MM
 from estructo_ui.desenho2d.texto_romans import TextoCad
-from estructo_ui.planta.comum import (Z_ROTULO)
-
-
-ALTURA_TITULO_PILAR_MM = 9.0         # no papel: nome e medidas do pilar, à direita dele, que o título do consolo não cobre
+from estructo_ui.planta.comum import ESPESSURA_DIMENSAO_MM, Z_ROTULO
 
 
 class LancamentoDesenhosMixin:
@@ -167,7 +164,9 @@ class LancamentoDesenhosMixin:
     def _desenhos_visiveis(self) -> list:
         """Os desenhos que a planta mostra: a hachura só no modo de plotagem (pedido do Eng. Rodrigo, 22/11/2026 21h04:
         «a hachura só é visível e editável no modo de visualização de plotagem»)."""
-        return [d for d in self._desenhos_do_pavimento() if d.tipo != "Hachura" or self.modo_plotagem]
+        desenhos = [d for d in self._desenhos_do_pavimento() if d.tipo != "Hachura" or self.modo_plotagem]
+        lm = self._layers_em_uso()                    # IU.LM1
+        return desenhos if lm is None or not lm.estado.esconde else [d for d in desenhos if lm.visivel(d.id)]
 
     def desnivel_no_ponto(self, ponto) -> float:
         """Desnível do topo do elemento sob o ponto, em relação à cota da planta (pedido de 11/11/2026 09h17: o nível
@@ -393,22 +392,22 @@ class LancamentoDesenhosMixin:
         self._desenhar_consolos()
 
     def _desenhar_consolos(self) -> None:
-        """P.12e1c: o contorno do consolo na face do pilar ou da viga e o título (nome e medidas) junto da ponta, em 2 mm no
-        papel, fora do título do pilar. Vai em `itens_desenho`, como o furo."""
+        """P.12e1c: o contorno do consolo na face do pilar ou da viga e o nome dele junto da ponta, na altura da seção do pilar, fora
+        dos outros títulos da planta e com linha de chamada quando fica afastado (`titulos_consolos`). Vai em
+        `itens_desenho`, como o furo."""
+        from estructo import titulos_consolos as tc
         from estructo.modelo import consolos as cs
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None) if self.edificio else None
-        if pav is None or not pav.consolos or not self.visivel_no_modelo("Pilar"):
+        if pav is None or not pav.consolos or not self.visivel_no_modelo("Pilar") or not self._layer_ligado("consolos"):
             return
         familias = {f.id: f for f in self.edificio.familias_consolo}
-        pilares = {q.id for q in self.edificio.pilares}
         cor_titulo = self.cor_parte("Consolo", "titulo")
         titulo_visivel = self.parte_visivel("Consolo", "titulo")
         fonte = QFont(FONTE_PADRAO)
         fonte.setStyleHint(QFont.StyleHint.SansSerif)
         fonte.setPointSizeF(10.0)
-        metricas = QFontMetricsF(fonte)
         altura_mm = pl.ALTURAS_TEXTO_MM["consolo"]
-        folga = pl.altura_no_modelo(altura_mm / 2, self.escala_vista)
+        titulos, partes = [], []
         for c in pav.consolos:
             onde = cs.lugar(self.edificio, pav, c)
             if onde is None:
@@ -425,31 +424,48 @@ class LancamentoDesenhosMixin:
             raiz.setPen(self.caneta_parte("Consolo", "contorno", QColor(self.cor_parte("Consolo", "contorno"))))
             self.contornos_furo_viga[c.id] = [tuple(q) for q in contorno]
             itens = [raiz]
-            x, y = min(contorno[1:3], key=lambda q: (round(q[1], 4), -q[0]))       # o canto de baixo da ponta
-            para_tras = onde.direcao[0] < -0.5                      # à esquerda do pilar: o título termina na ponta
-            if para_tras:
-                x = min(q[0] for q in contorno)
-            elif onde.direcao[0] > 0.5 and c.hospedeiro_id in pilares:
-                x, y = min(q[0] for q in contorno) + folga, y - pl.altura_no_modelo(ALTURA_TITULO_PILAR_MM, self.escala_vista)
-            for n, linha in enumerate((c.nome, familia.titulo()) if titulo_visivel else ()):
-                t = TextoCad(linha, raiz)
+            if titulo_visivel:
+                t = TextoCad(c.nome, raiz)
                 t.setFont(fonte)
                 t.setBrush(QColor(cor_titulo))
                 t.setData(7, cor_titulo)
-                t.setTransform(QTransform().translate(0.0, n * metricas.lineSpacing()))
                 k = self._anotacao(t, altura_mm, t.font())
-                t.setPos(x - (t.boundingRect().width() * k + folga if para_tras else 0.0), y - folga)
                 t.setData(5, "texto_furo")
+                if self.modo_plotagem:                     # o traço da seção do pilar
+                    t.espessura_papel = (ESPESSURA_DIMENSAO_MM, altura_mm)
                 itens.append(t)
+                r = t.boundingRect()
+                titulos.append(tc.Titulo(tuple(contorno), onde.direcao, r.width() * k, r.height() * k))
+                partes.append(itens)
             self.cena.addItem(raiz)
             self.itens_desenho[c.id] = itens
+        if not titulos:
+            return
+        k = pl.altura_no_modelo(1.0, self.escala_vista)
+        ocupados = tc.obstaculos(self.figuras, self.escala_vista,
+                                 lambda tipo, parte: self.visivel_no_modelo(tipo) and self.parte_visivel(tipo, parte))
+        ocupados += getattr(self, "_secoes_postas", [])         # na folha, a seção da viga levada para o outro lado
+        for itens in self.itens_desenho.values():
+            if itens[0].data(1) == "furo_viga":                 # «Furo», a seção e a altura, já desenhados
+                for r in (t.mapRectToScene(t.boundingRect()) for t in itens[1:]):
+                    ocupados.append((r.left(), r.top(), r.right(), r.bottom()))
+        for titulo, itens, canto in zip(titulos, partes, tc.colocar(titulos, ocupados, k)):
+            itens[1].setPos(*canto)
+            if (chamada := tc.chamada(titulo, canto, k)) is not None:
+                (de, ate), sublinhado = chamada
+                linha = self._itens_da_chamada(de, ate, sublinhado, QColor(cor_titulo))
+                linha.setParentItem(itens[0])
+                for item in (linha, *linha.childItems()):
+                    item.setData(6, cor_titulo)              # fora da seleção, a cor do título
+                    itens.append(item)
 
     def _desenhar_furos_viga(self) -> None:
         """J.3b (PLA-09): o quadro do furo com o X na faixa da viga e o título vermelho embaixo, em três linhas
         ("Furo", "20×20", "H25"), 2 mm no papel e sem linha de chamada (pedido de 11/11/2026), justificadas à esquerda
         no vértice inferior direito do furo (pedido de 11/11/2026 01h25). Vai em
         `itens_desenho` (o clique escolhe; a seleção pinta)."""
-        if self.edificio is None or not self.pavimento_ativo or not self.visivel_no_modelo("Viga"):
+        if self.edificio is None or not self.pavimento_ativo or not self.visivel_no_modelo("Viga") \
+                or not self._layer_ligado("furos_viga"):
             return
         pav = next((p for p in self.edificio.pavimentos if p.id == self.pavimento_ativo), None)
         if pav is None:

@@ -47,6 +47,7 @@ TIPOS_DOCUMENTO: dict[str, tuple[str, str]] = {
     "armadura_consolo": ("armaduras", "Armadura de consolo"),    # P.12e1c2
     "armadura_calice": ("armaduras", "Armadura de cálice"),      # PRE.14
     "forma_pre_moldado": ("formas", "Fôrma de peça pré-moldada"),      # PRE.4
+    "estrutura_metalica": ("formas", "Estrutura metálica"),            # MET.22
     "puncao": ("armaduras", "Punção"),
     "prancha": ("armaduras", "Prancha"),
     "perspectiva": ("formas", "Perspectiva"),                # G.10: as perspectivas da estrutura (imagens)
@@ -160,6 +161,9 @@ class DocumentoDesenho:
     # As posições conferidas viram ferros livres do editor (origem "tqs"); as divergentes (T.6b) continuam travadas
     # (`editaveis` não as entrega). Vazio = detalhe do cálculo do Estructo ou do TQS ainda travado inteiro
     tqs_editor: dict = field(default_factory=dict)
+    # TK.4c (D-3650): as posições que vieram mudadas do Tekla, para o 3D, o IFC e o reenvio (`colisao.armadura_tekla`); o detalhe refeito pelo
+    # cálculo nasce sem elas
+    armadura_tekla: dict = field(default_factory=dict)
 
     @property
     def tabela_camadas(self) -> str:

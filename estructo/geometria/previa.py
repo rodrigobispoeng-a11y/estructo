@@ -52,7 +52,7 @@ def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: di
         pilar.angulo = opcoes.get("angulo") or 0.0
         pilar.insercao = opcoes.get("insercao") or "Centro"
         for lance in pilar.lances:
-            lance.b, lance.h = b, h
+            lance.b, lance.h, lance.perfil = b, h, opcoes.get("perfil") or ""
         el.definir_forma(pilar, opcoes.get("forma") or "Retangular")      # 20/11/2026: L, U, T e circular
         return _marcar(so.solidos_do_pilar(edificio, pilar))
     if tipo == "Viga":
@@ -63,6 +63,10 @@ def solidos_da_previa(edificio, pavimento_id: str, tipo: str, pontos, opcoes: di
         viga.b, viga.h = opcoes["b"], opcoes["h"]
         viga.dfs = opcoes.get("dfs") or 0.0
         viga.alinhamento = opcoes.get("alinhamento") or viga.alinhamento
+        viga.perfil = opcoes.get("perfil") or ""
+        if viga.perfil:                                   # MET.20b
+            from estructo.geometria.solidos_metalicos import das_vigas_do_pavimento
+            return _marcar(das_vigas_do_pavimento(edificio, pav, [viga]).get(viga.id, []))
         return _marcar(so.solidos_da_viga(edificio, viga, pavimento_id))
     if tipo == "Laje":
         if len(pontos) < 3 or not opcoes.get("h"):

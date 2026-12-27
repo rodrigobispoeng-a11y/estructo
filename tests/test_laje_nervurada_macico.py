@@ -119,8 +119,8 @@ def test_regiao_no_meio_da_laje_com_complementar_e_memoria():
     assert "Região maciça 1" in texto and "Tabela 19.1" in texto and "seção contínua" in texto
 
 
-# D-2666: oráculo escrito com as linhas das nervuras dentro da faixa maciça larga (hoje, tiras de 0,60 m)
-@pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2641", "nervurada_linhas_no_intereixo")
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
+@pytest.mark.usefixtures("nervuras_sem_faixas_antes_d2641")
 def test_regiao_junto_do_apoio_tira_o_cortante_das_nervuras():
     """Faixa maciça ao longo da V de x = 0 (x de 0 a 1,20 m): as nervuras em x contam o cortante da face da região para
     dentro, e os estribos do lado a começam nela; a região verifica o cortante como laje maciça."""

@@ -65,7 +65,7 @@ def processado():
 def test_alcas_e_furo_de_5_em_5_e_afastados():
     _p, e = _edificio()
     assert pc.pontos_do_pilar(e, 4.60) == pytest.approx((0.90, 1.10))
-    assert pc.pontos_do_pilar(e, 14.80) == pytest.approx((2.95, 2.50))      # 2,96 e 2,516
+    assert pc.pontos_do_pilar(e, 14.80) == pytest.approx((2.95, 2.45))      # 2,96 e 0,1667 × 14,80 = 2,467 (D-2974)
     assert pc.pontos_do_pilar(e, 30.0)[1] == pytest.approx(3.50)            # o máximo do critério
 
 

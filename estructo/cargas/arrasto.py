@@ -10,7 +10,7 @@ Dimensões (hipóteses da D-472):
 - ℓ1 e ℓ2: extensão em planta de todos os elementos acima da cota de início do vento (vigas com a largura, lajes e
   seções dos pilares), medida perpendicular e paralela à direção do caso. Para ângulo que não é perpendicular a uma
   fachada, o retângulo projetado (aviso: a Figura 4 é para vento perpendicular).
-- h: cota do último piso menos a cota de início do vento do caso (vazia = a cota do piso mais baixo).
+- h: cota do último piso menos a cota de início do vento do caso (vazia = a do Térreo ou, sem ele, a do piso mais baixo; D-3091).
 
 Curvas: `estructo/normas/dados/ca-nbr6123-2023.json`, digitalizadas do PDF da norma (D-472; método e erro no
 arquivo; scripts em `tools/digitalizacao_ca/`): Ca numa grade de log10(ℓ1/ℓ2) × log10(h/ℓ1), lido por interpolação
@@ -74,6 +74,7 @@ class ResultadoCa:
 def _pontos_da_planta(edificio, pav, indice) -> list[tuple[float, float]]:
     from estructo.analitico.cargas import _contornos_dos_pilares
     from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.conjuntos_metalicos import fazem_de_pilar
     pts = []
     for viga in pav.vigas:
         r = pt.ler(viga, pav.id, indice)
@@ -90,7 +91,27 @@ def _pontos_da_planta(edificio, pav, indice) -> list[tuple[float, float]]:
         pts += [tuple(map(float, q)) for q in pt.ler(laje, pav.id, indice).contorno]
     for contorno in _contornos_dos_pilares(edificio, pav.id).values():
         pts += [tuple(map(float, q)) for q in contorno]
+    de_pilar = fazem_de_pilar(edificio)
+    if de_pilar:
+        from estructo.aco.secoes import secao
+        from estructo.modelo.barras_metalicas import eixos_locais
+        # D-3145 e D-3180: a seção das barras que fazem de pilar e passam pelo piso
+        cota = next(i.cota for i in edificio.instancias() if i.pavimento_id == pav.id and i.indice == indice)
+        for b in edificio.barras_metalicas:
+            if b.id in de_pilar and min(b.inicio[2], b.fim[2]) - 0.05 <= cota <= max(b.inicio[2], b.fim[2]) + 0.05:
+                s, (_x, larg, alt) = secao(b.perfil), eixos_locais(b.inicio, b.fim, b.angulo)
+                pts += [tuple(b.inicio[k] + i * s.b / 2 * larg[k] + j * s.h / 2 * alt[k] for k in (0, 1)) for i in (-1, 1) for j in (-1, 1)]
     return pts
+
+
+def cota_do_terreo(edificio) -> float | None:
+    """A cota do Térreo mais baixo, entre o piso mais baixo e o último; None sem ele ou com ele numa das pontas (o edifício que
+    termina no Térreo não teria faixa de vento nenhuma: fica o vento desde a base, a favor da segurança). D-3091."""
+    terreos = [p.cota for p in edificio.pavimentos if p.tipo == "Térreo"]
+    cotas = [i.cota for i in edificio.instancias()]
+    if not terreos or not cotas[0] + 1e-9 < min(terreos) < cotas[-1] - 1e-9:
+        return None
+    return float(min(terreos))
 
 
 def dimensoes(edificio, angulo: float, cota_inicial: float | None = None) -> Dimensoes:

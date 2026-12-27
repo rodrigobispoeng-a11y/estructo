@@ -35,7 +35,7 @@ def medir(raiz: str, estado: str, saida: str) -> None:
     def assinatura(objetos):
         dados = [(o.nivel, o.primitiva, o.ferro and (o.ferro.pontos, o.ferro.bitola, o.ferro.quantidade),
                   o.anotacao and (o.anotacao.texto, o.anotacao.pontos, o.anotacao.altura_texto)) for o in objetos]
-        return hashlib.md5(repr(dados).encode()).hexdigest()
+        return hashlib.md5(repr(sorted(map(repr, dados))).encode()).hexdigest()
 
     out = {}
     for pid, pg in r.vigas.items():

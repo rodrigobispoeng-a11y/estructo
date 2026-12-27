@@ -618,6 +618,8 @@ def copiar_forma_nervura(edificio, origem_id: str, destino_ids: Iterable[str]) -
     _pav_o, origem = _laje(edificio, origem_id)
     if origem.nervura is None:
         raise ComandoRecusado(f"{origem.nome} não tem fôrma de nervura para copiar")
+    if origem.nervura.painel is not None:
+        raise ComandoRecusado(f"{origem.nome} é alveolar: use o comando «Laje alveolar» nas outras lajes")
     o = origem.nervura
     alterados = []
     for ident in dict.fromkeys(destino_ids):

@@ -24,7 +24,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable
 
-from estructo.aplicacao.catalogo import CATALOGO, EMISSAO, LEITURA, MODELAGEM, PROCESSAMENTO, com_atualizador, com_emissor, com_processador, como_json, edificio_do_projeto, no_projeto
+from estructo.aplicacao.catalogo import CATALOGO, EMISSAO, LEITURA, MODELAGEM, PONTE, PROCESSAMENTO, com_atualizador, com_emissor, com_processador, como_json, edificio_do_projeto, no_projeto
+from estructo.aplicacao.catalogo_tekla import com_tekla
 from estructo.modelo.comandos import ComandoRecusado, Diferenca, Historico
 
 NIVEL_LEITURA, NIVEL_PROPOSTA, NIVEL_EXECUCAO = "Leitura", "Proposta", "Execução"
@@ -108,7 +109,7 @@ class Sessao:
                  cliente: str = "cliente MCP", executor: Callable | None = None,
                  relogio: Callable[[], datetime] = datetime.now, desfazer_da_ia: bool = True,
                  processador: Callable | None = None, ao_chamar: Callable | None = None,
-                 emissor: Callable | None = None, atualizador: Callable | None = None) -> None:
+                 emissor: Callable | None = None, atualizador: Callable | None = None, tekla=None) -> None:
         if nivel not in NIVEIS:
             raise ValueError(f"nível desconhecido: {nivel}")
         self.projeto = projeto
@@ -127,6 +128,7 @@ class Sessao:
         # Qt abre a janela Emitir com o pedido, e o engenheiro emite
         self.emissor = emissor
         self.atualizador = atualizador        # SF.4: `atualizador(projeto, edificio, folha_ids)`; None = sem tela
+        self.tekla = tekla                    # TK.6: `catalogo_tekla.SemTela` da borda Qt; None = sem tela, só leitura
         self.propostas: dict[str, Proposta] = {}
         self._contador = itertools.count(1)
 
@@ -158,7 +160,7 @@ class Sessao:
         if self.ao_chamar is not None:
             self.ao_chamar(nome, params)
         if entrada.nivel == LEITURA:
-            with no_projeto(self.projeto):
+            with no_projeto(self.projeto), com_tekla(self.tekla):
                 return como_json(entrada.funcao(self.projeto, **params))
         if entrada.nivel == PROCESSAMENTO:          # D-870: não mexe no modelo; vale em qualquer nível, com registro
             try:
@@ -181,6 +183,18 @@ class Sessao:
                 self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(recusa))
                 raise
             self._registrar(nome, params, EXECUTADA)
+            return como_json(resultado)
+        if entrada.nivel == PONTE:                  # D-3332: a pessoa conclui na tela, também no nível Execução
+            if self.nivel == NIVEL_LEITURA:
+                self._registrar(nome, params, NEGADA_NIVEL)
+                raise PermissaoNegada(f"{nome}: a sessão está no nível Leitura")
+            try:
+                with no_projeto(self.projeto), com_tekla(self.tekla):
+                    resultado = entrada.funcao(self.projeto, **params)
+            except ComandoRecusado as recusa:
+                self._registrar(nome, params, RECUSADA_VALIDACAO, motivo=str(recusa))
+                raise
+            self._registrar(nome, params, ACEITA)
             return como_json(resultado)
         assert entrada.nivel == MODELAGEM
         if self.nivel == NIVEL_LEITURA:

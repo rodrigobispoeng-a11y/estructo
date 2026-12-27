@@ -13,6 +13,8 @@ from estructo.modelo.perfis_metalicos import Perfil
 
 U, UE, Z, ZE, CARTOLA, L = "U", "Ue", "Z", "Ze", "Cartola", "L"
 FORMAS = (U, UE, Z, ZE, CARTOLA, L)
+CAIXA_U, CAIXA_UE = "2U", "2Ue"                                          # dois perfis soldados pelas pontas das mesas
+METADE = {CAIXA_U: U, CAIXA_UE: UE}
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,12 @@ class LinhaMedia:
     paredes: tuple[tuple[int, int, float], ...]
     vertices: tuple[tuple[float, float], ...]
     t: float
+
+    def girada(self, angulo: float) -> LinhaMedia:
+        """A mesma linha nos eixos que fazem `angulo` (rad, anti-horário) com x."""
+        c, s = math.cos(angulo), math.sin(angulo)
+        nos, vertices = (tuple((x * c + y * s, y * c - x * s) for x, y in p) for p in (self.nos, self.vertices))
+        return LinhaMedia(nos, self.paredes, vertices, self.t)
 
     def cantos_vivos(self, por_face: int = 10) -> LinhaMedia:
         """A mesma seção sem os raios de dobra."""

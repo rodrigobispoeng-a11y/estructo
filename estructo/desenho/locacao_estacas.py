@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 LOCACAO_ESTACAS = "estacas"            # Folha.locacao: a planta de locação das estacas
 ESTILO_FOLHA = "Locação das estacas na folha"   # estilo de plotagem da planta dessa folha (`estilos_plotagem`)
@@ -121,7 +122,7 @@ def numeros_das_estacas(edificio) -> dict[tuple[str, int], int]:
 def _centros_dos_pilares(edificio, pavimento, bloco) -> list[tuple[float, float]]:
     from estructo.geometria import poligonos as pg
     from estructo.modelo import blocos as bl
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     saida = []
     for ident in bloco.pilares:
         pilar = por_id.get(ident)

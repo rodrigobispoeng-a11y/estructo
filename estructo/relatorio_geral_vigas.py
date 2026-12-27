@@ -80,12 +80,13 @@ class Vao:
     cisalhamento: list[dict] = field(default_factory=list)
     torcao: dict | None = None
     mensagens: list[str] = field(default_factory=list)
+    bci: float = 0.0                               # m, D-3153
 
 
 def _tipo(r) -> str:
     """SRAS, SRAD, STAS ou STAD, os códigos do RELGER. No momento negativo a mesa de cima está tracionada e a seção
-    resistente é a retangular da alma."""
-    te = r.positivo and r.sec.bf > r.sec.bw + 1e-6
+    resistente é a retangular da alma, ou a T da mesa de baixo na viga invertida (D-3153)."""
+    te = r.sec.bf > r.sec.bw + 1e-6 if r.positivo else r.sec.abas_inf > 1e-6
     return ("ST" if te else "SR") + ("AD" if r.armadura_dupla else "AS")
 
 
@@ -229,6 +230,7 @@ def vaos_da_viga(vp, suspensas=(), brita: float = 19.0) -> list[Vao]:
         bf = sec.bf / CM if sec is not None else b
         sup, inf = _lajes(ent, v, h, sec.hf / CM if sec is not None and bf > b + 1e-6 else 0.0)
         com_laje = {x[2] for x in ent.lajes_lado if min(x[1], v.s1) - max(x[0], v.s0) > 1e-6}
+        inferior = ent.mesa_inf_vao(v)
         secao = "Retangular" if bf <= b + 1e-6 else "L" if len(com_laje) == 1 else "T"
         pele = [x for x in (arm.barras if arm is not None else ()) if x.face == "pele" and x.s0 < v.s1 - 1e-6
                 and x.s1 > v.s0 + 1e-6]
@@ -239,7 +241,7 @@ def vaos_da_viga(vp, suspensas=(), brita: float = 19.0) -> list[Vao]:
                          _cisalhamento(t, v, suspensas) if t is not None else [],
                          _torcao(t, res, b, h) if t is not None else None,
                          list(t.cortante.avisos) + (list(t.torcao.avisos) if t.torcao is not None else [])
-                         if t is not None else []))
+                         if t is not None else [], b + inferior[0] if inferior is not None else 0.0))
     return saida
 
 
@@ -301,7 +303,7 @@ def _viga_html(ctx, pav, vp, suspensas, brita: float) -> str:
     corpo.append("<h3>Geometria e cargas</h3>" + rr._tabela(
         ["Vão", "L (m)", "B (m)", "H (m)", "BCs (m)", "BCi (m)", "Seção", "Laje sup. (m)", "Laje inf. (m)",
          "Eixo-topo (m)", "Eixo-lateral (m)", "δ esq. / dir."],
-        [[str(v.numero), n(v.l, 2), n(v.b, 2), n(v.h, 2), n(v.bcs, 2), "0,00", v.secao, n(v.laje_sup, 2),
+        [[str(v.numero), n(v.l, 2), n(v.b, 2), n(v.h, 2), n(v.bcs, 2), n(v.bci, 2), v.secao, n(v.laje_sup, 2),
           n(v.laje_inf, 2), n(v.h / 2, 2), n(v.b / 2, 3), f"{n(par.delta, 2)} / {n(par.delta, 2)}"] for v in vaos],
         ["center"] + ["right"] * 5 + ["center"] + ["right"] * 4 + ["center"]))
     um = u("momento")

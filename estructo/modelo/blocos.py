@@ -11,9 +11,11 @@ pilar na planta do bloco; o polígono da seção vai em coordenadas locais em re
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Any
 
 from estructo.geometria import poligonos as pg
+from estructo.modelo.conjuntos_metalicos import perfis_do_pilar, pilares_da_fundacao
 
 FYK_PADRAO = 500.0                       # MPa, CA-50 (NBR 7480), o aço das armaduras do edifício
 ELEMENTO_COBRIMENTO = "em contato com o solo"   # linha da NBR 6118, tabela 7.2, usada para o bloco
@@ -57,11 +59,11 @@ def cota_do_topo(bloco, cota_da_planta: float) -> float:
 
 def secao_do_pilar(edificio, pilar, pavimento_id: str) -> list[tuple[float, float]]:
     """Seção do pilar na planta (a do lance da planta do bloco; sem lance, a do primeiro)."""
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     lance = pilar.lance(pavimento_id) or (pilar.lances[0] if pilar.lances else None)
     if lance is None:
         raise ValueError(f"{pilar.nome}: pilar sem seção")
-    return list(contorno_do_pilar(pilar, lance))
+    return list(caixa_do_pilar(pilar, lance))
 
 
 def secao_no_bloco(edificio, pilar, pavimento_id: str, bloco) -> list[tuple[float, float]]:
@@ -84,7 +86,7 @@ def secao_no_bloco(edificio, pilar, pavimento_id: str, bloco) -> list[tuple[floa
 def pilares_no_bloco(edificio, pavimento_id: str, bloco) -> tuple:
     """`contrato.PilarNoBloco` de cada pilar do bloco (hipótese do cabeçalho, D-216)."""
     from estructo.fundacoes.blocos.contrato import PilarNoBloco
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     saida = []
     for ident in bloco.pilares:
         pilar = por_id.get(ident)
@@ -92,7 +94,9 @@ def pilares_no_bloco(edificio, pavimento_id: str, bloco) -> tuple:
             raise ValueError(f"{bloco.nome}: pilar inexistente ({ident or 'vazio'})")
         secao = [para_local(bloco, q) for q in secao_no_bloco(edificio, pilar, pavimento_id, bloco)]
         cx, cy = pg.centroide(secao)
-        saida.append(PilarNoBloco(pilar.id, cx, cy, tuple((u - cx, v - cy) for u, v in secao), 0.0))
+        saida.append(PilarNoBloco(pilar.id, cx, cy, tuple((u - cx, v - cy) for u, v in secao), 0.0,
+                                  tuple(tuple((u - cx, v - cy) for u, v in (para_local(bloco, q) for q in c))
+                                        for c in perfis_do_pilar(edificio, pilar, pavimento_id))))
     return tuple(saida)
 
 
@@ -221,7 +225,7 @@ def validar_bloco(bloco, base: str, edificio=None, pavimento=None) -> list:
         p.append(Problema(ERRO, f"{base}.pilares", f"{nome}: pilar repetido."))
     if edificio is None or pavimento is None:
         return p
-    por_id = {x.id: x for x in edificio.pilares}
+    por_id = {x.id: x for x in pilares_da_fundacao(edificio)}
     for ident in pilares:
         pilar = por_id.get(ident)
         if pilar is None:
@@ -347,7 +351,7 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
         raise ValueError("escolha ao menos um pilar")
     if not _positivo(diametro):
         raise ValueError("diâmetro da estaca deve ser positivo")
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     pilares = []
     for ident in ids_pilares:
         p = por_id.get(ident)
@@ -394,6 +398,24 @@ def bloco_sob_pilares(edificio, pavimento_id: str, ids_pilares, arranjo, diametr
     if bloco.altura <= embutimento:
         raise ValueError("altura do bloco deve passar do embutimento das estacas")
     return bloco
+
+
+def manter_dados_das_estacas(novas, antigas) -> list:
+    """Edição de um bloco lançado: as estacas `novas` (só posição e diâmetro, de `bloco_sob_pilares`) com os dados que as
+    `antigas` traziam (comprimento, inclinação, rigidezes, cargas admissíveis e seção), que a janela não mostra. Com o
+    mesmo número de estacas, cada uma herda da de mesma ordem; com outro número, vale o que era igual em todas. Outro
+    diâmetro é outra estaca: ficam só o comprimento, o módulo do fuste e a inclinação."""
+    if not antigas:
+        return list(novas)
+    campos = ["inclinacao", "azimute", "comprimento", "modulo"]
+    if all(abs(n.diametro - a.diametro) < 1e-9 for n in novas for a in antigas):
+        campos += ["rigidez_axial", "rigidez_transversal", "rigidez_rotacao", "rigidez_acoplada", "adm_compressao",
+                   "adm_tracao", "secao"]
+    if len(novas) == len(antigas):
+        return [replace(n, **{c: getattr(a, c) for c in campos}) for n, a in zip(novas, antigas)]
+    comuns = {c: getattr(antigas[0], c) for c in campos
+              if all(getattr(a, c) == getattr(antigas[0], c) for a in antigas)}
+    return [replace(n, **comuns) for n in novas]
 
 
 def _distancia_ao_segmento(p, a, b) -> float:

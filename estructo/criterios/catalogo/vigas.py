@@ -214,12 +214,27 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # VI.11z20 (16/12/2026, D-2352): o RELGER do TQS V26 não arma o negativo de «-0.0» tf·m (|Mk| < 0,05 tf·m) no apoio
     # extremo em viga (obra-padrão V9: Mk −0,08 kN·m, As 0; V10: −0,61 kN·m, As mínima); a ponta vem da torção de
-    # compatibilidade, que se pode desprezar (17.5.1.2). 0,69 kN·m = 1,4 × 0,05 tf·m (Md); 0 = dimensiona todo negativo
+    # compatibilidade, que se pode desprezar (17.5.1.2). 0 = dimensiona todo negativo. VI.11f4h (D-3134): o corte medido em
+    # sete obras é Mk = 0,02 tf·m (nada até 0,196 kN·m, a mínima desde 0,206), não o arredondamento; Md = 1,4 × 0,2 = 0,28
     DefinicaoCriterio("vigas_negativo_desprezivel_apoio_viga", "Vigas do edifício: no apoio extremo em viga e em trecho "
                       "separado no meio do vão, negativo abaixo deste |Md| sem armadura própria (como o TQS; "
                       "0 = dimensiona todo negativo)", "Vigas: dimensionamento",
-                      0.69, 0.0, 10.0, "momento", "NBR 6118 17.5.1.2; RELGER do TQS V26 na obra-padrão (D-2352)",
+                      0.28, 0.0, 10.0, "momento", "NBR 6118 17.5.1.2; RELGER do TQS (D-2352, D-3134)",
                       ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # VI.11f4h (25/12/2026, D-3134): no apoio extremo em pilar com o negativo de «0.0» tf·m, o RELGER do TQS arma em cima
+    # 1/7 das barras de baixo do vão (71 apoios de sete obras processadas, sem exceção); em viga, nada (D-2352)
+    DefinicaoCriterio("vigas_fracao_vao_apoio_sem_negativo", "Vigas do edifício: no apoio extremo em pilar com negativo "
+                      "desprezível, fração das barras de baixo do vão adotada em cima (como o TQS; 0 = a mínima inteira)",
+                      "Vigas: dimensionamento", 1.0 / 7.0, 0.0, 1.0, "adimensional",
+                      "RELGER do TQS (D-3134); a mínima da 17.3.5.2.1 vale onde há momento fletor de cálculo",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",)),
+    # VI.11f4m (25/12/2026, D-3152): o RELGER marca «VIGA DE COMPATIBILIZACAO - ARMADURAS IMPOSTAS POR CRITERIOS» e dá a mínima
+    # em cima de todos os apoios e embaixo de todos os vãos (30 vigas de seis obras)
+    DefinicaoCriterio("vigas_compatibilizacao_armadura_minima", "Vigas do edifício: na viga marcada «de compatibilização», "
+                      "armadura mínima em todos os apoios e vãos, haja ou não momento de cálculo (como o TQS)",
+                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "RELGER do TQS (D-3152); mínima da NBR 6118 17.3.5.2.1",
+                      ("escritório", "edifício"), ("dimensionamento de vigas",), tipo="sim/não"),
     # pedido do Eng. Rodrigo (18/11/2026): as linhas dos estribos também dentro da viga (gabarito), em cinza claro; cor
     # e estilo de linha nos critérios de pranchas (saída da folha)
     DefinicaoCriterio("vigas_estribos_no_gabarito",
@@ -408,9 +423,9 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       ("dimensionamento de vigas", "detalhamento de armaduras")),
     DefinicaoCriterio("vigas_desnivel_laje_estribo",
                       "Vigas: na viga de desnível entre duas lajes, somar a um ramo do estribo a armadura do negativo "
-                      "da laje (procedimento França)",
-                      "Vigas: dimensionamento", True, 0.0, 0.0, "adimensional",
-                      "procedimento França 9504 (D-1167)", ("escritório", "edifício"),
+                      "da laje (procedimento França; desligado, como o TQS)",
+                      "Vigas: dimensionamento", False, 0.0, 0.0, "adimensional",
+                      "procedimento França 9504 (D-1167); o TQS não soma: desligado por padrão desde a D-3376", ("escritório", "edifício"),
                       ("dimensionamento de vigas", "detalhamento de armaduras"), tipo="sim/não"),
     DefinicaoCriterio("vigas_desnivel_laje_minima",
                       "Vigas: viga de desnível: a armadura do negativo da laje no ramo respeita a mínima de flexão da "
@@ -791,6 +806,8 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "vigas_negativo_por_lado": ("Vigas",),
     "vigas_negativo_ponto_l12": ("Vigas",),
     "vigas_negativo_desprezivel_apoio_viga": ("Vigas",),
+    "vigas_fracao_vao_apoio_sem_negativo": ("Vigas",),
+    "vigas_compatibilizacao_armadura_minima": ("Vigas",),
     "vigas_envoltoria_janela": ("Vigas",),
     "protensao_ponta_protensao": ("Vigas", "Armações"),
     **{f"protensao_{k}": ("Vigas",) for k in ("beta", "a_inf", "a_sup", "inflexao", "fckj", "t0", "umidade",

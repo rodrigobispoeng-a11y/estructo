@@ -69,4 +69,9 @@ Achada na Cobertura do EST-OP-TRANS-5 (FOR0006M.RSX, 26 904 060 bytes; lida só 
   nos dois); falta só a conferência contra uma listagem de texto da grelha de 6 graus.
 - .GRE: a 1.ª linha é «MAXIMOS …» e a 2.ª «ESPAC»; não há linha «GRELHA»; as unidades vêm em «GERAIS <casos> 0 TF M *»,
   depois das RESTRICOES; a restrição traz o nó colado às letras («  965EEEEEE»), 6 molas e, em alguns apoios, 3 campos a
-  mais (ângulo?).
+  mais (o último é o ângulo do pilar, em graus).
+- Molas e torção no .GRE de 6 graus (25/12/2026, medidas nos deslocamentos e esforços do .RSX da OBRA-4 e do EST-OP-PROTENDIDAS-5VI, só leitura): as
+  molas vêm na ordem kx, ky, kz, krx, kry, krz (Cobertura da OBRA-4: kz e os giros medidos iguais ao arquivo). Em `SECOES`, a 2.ª coluna é a inércia à
+  flexão (já com 0,3 ou 0,4 no Modelo VI), a 3.ª é a inércia **lateral** h·b³/12, e não a torção; o TQS calcula a torção do retângulo b × h,
+  a·c³·(1/3 − 0,21·c/a·(1 − c⁴/12a⁴)), e a divide pela 7.ª coluna (100 nas vigas, 6 nas lajes): igual ao medido em 6.500 barras. No 5VI as molas do
+  arquivo não batem com as medidas (o giro do pilar vem do pórtico); lá só a torção foi conferida.

@@ -1179,6 +1179,12 @@ def dimensionar_direcao_macico(direcao: str, m_pos: float, m_neg: float, v: floa
     return r
 
 
+def as_das_nervuras_por_metro(cruzam: list, intereixo: float) -> float:
+    """cm²/m das nervuras que cruzam a região maciça: a menor área por metro. A linha da faixa maciça larga (D-2995) pode ter
+    largura maior que o intereixo; a barra dela vale para essa largura."""
+    return min((n.arranjo.area / max(intereixo, n.largura) for n in cruzam), default=0.0)
+
+
 def _faixa_da_regiao(direcao: str, a: float, b: float, t0: float, t1: float, s: float, rep: float,
                      frac_dist: float = 0.12) -> am.Faixa:
     """Barras na `direcao` de a a b, distribuídas em [t0, t1] (1ª e última a s/2 das bordas); a barra representativa
@@ -1358,7 +1364,7 @@ def _regiao_com_varios_pilares(painel, reg, d, pilares, nervuras, secoes, par, p
     t0, t1 = (y0, y1) if d == "x" else (x0, x1)
     cruzam = [n for n in nervuras.get(d, []) if t0 - 1e-6 <= n.coord <= t1 + 1e-6]
     sec = secoes[d]
-    as_nerv = min((n.arranjo.area for n in cruzam), default=0.0) / sec.intereixo if cruzam else 0.0
+    as_nerv = as_das_nervuras_por_metro(cruzam, sec.intereixo)
     dd_ = min((n.d for n in cruzam), default=painel.h - par.cobrimento - 0.005)
     a, b, encosta = extensao_na_regiao(painel, reg.caixa_macica, d, par.cobrimento)
     mp, comb, _mn, _v = esforcos_na_regiao(proc, painel, reg.caixa, d)
@@ -1456,7 +1462,7 @@ def _direcao_da_regiao(painel, reg, caixa, d, nervuras, secoes, par, proc, m_neg
     u0, u1 = (x0, x1) if d == "x" else (y0, y1)
     cruzam = [n for n in nervuras.get(d, []) if t0 - 1e-6 <= n.coord <= t1 + 1e-6]
     sec = secoes[d]
-    as_nerv = min((n.arranjo.area for n in cruzam), default=0.0) / sec.intereixo if cruzam else 0.0
+    as_nerv = as_das_nervuras_por_metro(cruzam, sec.intereixo)
     dd_ = min((n.d for n in cruzam), default=painel.h - par.cobrimento - 0.005)
     a, b, encosta = extensao_na_regiao(painel, reg.caixa_macica, d, par.cobrimento)
     mp, comb, mn, v = esforcos_na_regiao(proc, painel, caixa, d, fora_v)
@@ -2353,6 +2359,8 @@ def _parar_nos_furos(painel, direcao: str, lista: list, contornos, cobrimento: f
     for n in lista:
         de, ate = (g if p is None else p for g, p in zip((g0, g1), n.pontas))
         meia = max(MEIA_LARGURA_BARRAS, n.b_barras / 2 - cobrimento)      # D-2640: na faixa da borda as barras ocupam a largura dela
+        if n.faixa and not n.b_barras:
+            meia = min(meia, n.faixa / 2 - mb.TOL)                        # D-2934: a tira ao lado do furo mais estreita que as barras da T
         achado = mb.fora_dos_furos(contornos, direcao, n.coord, meia, de, ate, cobrimento)
         if achado is None or (n.pontas == (None, None) and achado != (de, ate, False, False)):
             if n.pontas != (None, None) and ate - de < CURTA:

@@ -29,7 +29,7 @@ PADROES: dict[str, dict[str, dict]] = {
     # D-455: locação de pilares: os pilares e os eixos; lajes, vigas e cubetas sem textos, e sem cubetas
     "Locação de pilares": {
         "Laje.titulo": {"visivel": False}, "Laje.dimensao": {"visivel": False},
-        "Laje.direcao": {"visivel": False}, "Viga.titulo": {"visivel": False}, "Viga.dimensao": {"visivel": False},
+        "Laje.direcao": {"visivel": False}, "Laje.paineis": {"visivel": False}, "Viga.titulo": {"visivel": False}, "Viga.dimensao": {"visivel": False},
         "Cubeta.contorno": {"visivel": False}, "Cubeta.interno": {"visivel": False},
         "Cubeta.enchimento": {"visivel": False}, "Cubeta.enchimento_trelicada": {"visivel": False},
     },
@@ -56,7 +56,7 @@ PADROES: dict[str, dict[str, dict]] = {
         "Viga.eixo": {"visivel": False}, "Viga.no": {"visivel": False}, "Viga.apoio": {"visivel": False},
         "Viga.titulo": {"visivel": False}, "Viga.dimensao": {"visivel": False},
         "Viga.desnivel_negativo": {"visivel": False}, "Viga.desnivel_positivo": {"visivel": False},
-        "Laje.titulo": {"visivel": False}, "Laje.dimensao": {"visivel": False}, "Laje.direcao": {"visivel": False},
+        "Laje.titulo": {"visivel": False}, "Laje.dimensao": {"visivel": False}, "Laje.direcao": {"visivel": False}, "Laje.paineis": {"visivel": False},
         "Cubeta.contorno": {"visivel": False}, "Cubeta.interno": {"visivel": False},
         "Cubeta.enchimento": {"visivel": False}, "Cubeta.enchimento_trelicada": {"visivel": False},
     },

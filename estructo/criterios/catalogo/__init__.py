@@ -6,9 +6,9 @@ soma. `estructo.criterios` confere que nenhuma chave se repete.
 """
 from __future__ import annotations
 
-from estructo.criterios.catalogo import (analise, detalhamento, emissao, escadas, fundacoes, gerais, incendio, lajes,
+from estructo.criterios.catalogo import (analise, detalhamento, emissao, escadas, fundacoes, gerais, incendio, lajes, metalicas,
                                          modelagem, muros, pilares, piscinas, pre_moldados,
                                          reservatorios, vigas)
 
 ARQUIVOS = (gerais, analise, vigas, pilares, lajes, fundacoes, muros, piscinas, reservatorios, escadas, incendio, modelagem, detalhamento,
-            emissao, pre_moldados)
+            emissao, pre_moldados, metalicas)

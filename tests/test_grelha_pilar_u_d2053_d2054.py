@@ -42,6 +42,7 @@ def test_viga_que_fecha_o_u_apoia_nas_duas_abas():
     assert g7 == [(0.075, 0.125), (0.075, 4.235)]
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 def test_g11_da_nervurada_na_faixa_macica_usa_o_intereixo():
     """Nervurada C65 (intereixo e = 0,65, h = 0,25) de 3,9 × 1,95 com vazios em x = 0,975…2,925 (base 0,56, até
     x = 3,205), pilar-parede P3 0,25 × 2,15 centrado em (3,9; 0,975) sem viga nessa face. Entre o último vazio e o

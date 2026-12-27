@@ -4,7 +4,7 @@ Um grupo junta objetos da estrutura de dois jeitos:
 - manual: as chaves escolhidas na vista (elemento ou peça `elem@pav#n`, as mesmas da seleção);
 - por regra: tipo (Pilar, Viga, Laje…), pavimento e trecho do nome (P1, V3…), todos ao mesmo tempo (E lógico); regra
   vazia não pega nada, para um grupo novo não pintar o edifício inteiro.
-Cada grupo pode ter cor própria e ser escondido. Fica no edifício (`Edificio.grupos_3d`), fora da assinatura do
+Cada grupo pode ter cor própria, ser escondido e, o manual, ser bloqueado (MET.22g). Fica no edifício (`Edificio.grupos_3d`), fora da assinatura do
 processamento (não muda cálculo). Grupo por regra acompanha o modelo: pilar novo no pavimento entra sozinho.
 """
 from __future__ import annotations
@@ -26,6 +26,7 @@ class GrupoOrganizador:
     texto: str = ""                                          # regra: trecho do nome do elemento (sem caixa)
     cor: tuple | None = None                                 # (r, g, b) de 0 a 1; None = sem cor própria
     visivel: bool = True
+    bloqueado: bool = False                                  # não se escolhe nem se altera
     id: str = field(default_factory=_novo_id)
 
     @property
@@ -57,6 +58,33 @@ def membros(grupo: GrupoOrganizador, prismas: Iterable, nomes: dict[str, str] | 
     return frozenset(saida)
 
 
+def elementos_do_grupo(edificio, grupo: GrupoOrganizador) -> frozenset[str]:
+    """Os ids dos elementos do grupo que ainda existem."""
+    from estructo.cena3d import elemento_da_chave
+    if grupo.chaves:
+        from estructo.modelo.layers_modelo import dos_elementos
+        return frozenset({elemento_da_chave(c) for c in grupo.chaves} & dos_elementos(edificio).keys())
+    if not grupo.por_regra:
+        return frozenset()
+    from estructo.bim.dxf_3d import nomes_dos_elementos
+    from estructo.perspectiva import prismas_do_edificio
+    return frozenset(elemento_da_chave(c) for c in membros(grupo, prismas_do_edificio(edificio), nomes_dos_elementos(edificio)))
+
+
+def com(grupo: GrupoOrganizador, chaves: Iterable[str]) -> list[str]:
+    """As chaves do grupo com mais estas, sem repetir. O elemento inteiro toma o lugar das peças dele."""
+    from estructo.cena3d import elemento_da_chave
+    novas = set(grupo.chaves) | set(chaves)
+    return sorted(c for c in novas if elemento_da_chave(c) == c or elemento_da_chave(c) not in novas)
+
+
+def sem(grupo: GrupoOrganizador, ids: Iterable[str]) -> list[str]:
+    """As chaves do grupo sem estes elementos nem as peças deles."""
+    from estructo.cena3d import elemento_da_chave
+    ids = set(ids)
+    return [c for c in grupo.chaves if c not in ids and elemento_da_chave(c) not in ids]
+
+
 def cores_dos_grupos(grupos: list[GrupoOrganizador], prismas: Iterable,
                      nomes: dict[str, str] | None = None) -> dict[str, tuple]:
     """Chave → cor dos grupos visíveis com cor; o grupo de baixo na lista vence (como as camadas do Trimble: o último
@@ -86,7 +114,7 @@ def validar_grupo(g: GrupoOrganizador) -> list[str]:
     erros = []
     if not isinstance(g.nome, str) or not g.nome.strip():
         erros.append("Grupo do organizador sem nome.")
-    if not isinstance(g.texto, str) or not isinstance(g.id, str) or not isinstance(g.visivel, bool):
+    if not isinstance(g.texto, str) or not isinstance(g.id, str) or not isinstance(g.visivel, bool) or not isinstance(g.bloqueado, bool):
         erros.append(f"{nome}: campos com tipo errado.")
     for campo in ("chaves", "tipos", "pavimentos"):
         valor = getattr(g, campo)

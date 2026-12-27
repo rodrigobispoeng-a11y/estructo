@@ -5,10 +5,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from estructo.estilo3d import EXIBICOES
+
 GRANDE, PEQUENO = "grande", "pequeno"
 # ACESSO-FERRAMENTAS seção 5: etapas, abas por etapa (contando Ver), grupos por aba, grandes por grupo
 # abas_por_etapa: 7 → 8 por decisão do Eng. Rodrigo (09/11/2026, aba Desenho na etapa Modelo; D-45)
-LIMITES = {"etapas": 11, "abas_por_etapa": 8, "grupos_por_aba": 8, "grandes_por_grupo": 3}
+# abas_por_etapa_no_aco: as duas abas da estrutura metálica, só no edifício metálico (IU.RM1, D-3560)
+LIMITES = {"etapas": 11, "abas_por_etapa": 8, "abas_por_etapa_no_aco": 10, "grupos_por_aba": 8, "grandes_por_grupo": 3}
 # Aba com poucos comandos (pedido de 08/11/2026): até este total de comandos, os grupos que cabem inteiros em
 # botões grandes (no máximo `grandes_por_grupo` comandos) mostram todos grandes, como na aba Modelo.
 ITENS_ABA_ESPACOSA = 12
@@ -47,6 +50,7 @@ class AbaRibbon:
     nome: str
     grupos: tuple[GrupoRibbon, ...] = field(default_factory=tuple)
     funcionalidade: str = ""           # a aba toda some com a funcionalidade desligada (3.12)
+    copias: frozenset[str] = frozenset()   # IU.RM1: ids que moram em outra aba e aqui só se repetem
 
 
 @dataclass(frozen=True)
@@ -129,6 +133,7 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
                             _p("ver.vista3d_janela", "Vista 3D em janela separada", "vista3d"))),
     GrupoRibbon("Vista", (_g("ver.vista3d", "Vista 3D", "vista3d"), _p("ver.cortes", "Cortes", "ver_cortes"),
                           _p("ver.isolar", "Isolar / ocultar", "isolar"),
+                          _p("ver.layers", "Layers", "layers", palavras=("camadas", "congelar", "bloquear", "layer")),
                           _p("ver.visibilidade", "Visibilidade e filtros", "visibilidade"),
                           _p("ver.parametros", "Modelos de vista", "parametros_visualizacao",
                              palavras=("parâmetros de visualização", "estilo de vista", "modelagem", "fôrmas", "verificação")),
@@ -141,6 +146,10 @@ ABA_VER = AbaRibbon("Ver", (   # D.2M: no estilo da aba Vista do Revit (VIS-01 a
                              palavras=("locação de estacas", "locação de pilares", "estilo de corte", "estilo")),
                           _p("ver.verificacao", "Visualizar verificação", "verificar",
                              palavras=("nós", "eixos", "apoios", "conferir", "ctrl+shift+v")))),
+    # 25/12/2026: como a peça aparece no 3D (Shift+F1 a Shift+F5)
+    GrupoRibbon("Estilo do 3D", tuple(_p(f"ver.exibicao_{k}", rotulo, f"estilo_3d_{k}",
+                                         palavras=("estilo", "representação", "sólido", "aramado", "transparência", "ligação"))
+                                      for k, (rotulo, _dica) in EXIBICOES.items())),
     GrupoRibbon("Consultar", (_p("ver.distancia", "Distância", "distancia"), _p("ver.area", "Área e CG", "area_cg"),
                               _p("ver.inercia", "Inércia por pontos", "inercia"))),
 ))

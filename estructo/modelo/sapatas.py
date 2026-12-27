@@ -12,6 +12,7 @@ from dataclasses import replace
 
 from estructo.geometria import poligonos as pg
 from estructo.modelo.blocos import _finito, _positivo, para_local, para_planta, secao_do_pilar
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 
 def contorno_na_planta(sapata) -> list[tuple[float, float]]:
@@ -184,7 +185,7 @@ def validar_sapata(sapata, base: str, edificio=None, pavimento=None) -> list:
                                                     "associada)."))
     if edificio is None or pavimento is None:
         return p
-    por_id = {x.id: x for x in edificio.pilares}
+    por_id = {x.id: x for x in pilares_da_fundacao(edificio)}
     for ident in pilares:
         pilar = por_id.get(ident)
         if pilar is None:
@@ -223,7 +224,7 @@ def validar_viga_alavanca(va, base: str, edificio=None, pavimento=None) -> list:
         p.append(Problema(ERRO, f"{base}.sapata_divisa", f"{nome}: sem a sapata de divisa na planta {pavimento.nome}."))
     elif divisa.tipo != "Divisa":
         p.append(Problema(ERRO, f"{base}.sapata_divisa", f"{nome}: {divisa.nome} não é sapata de divisa."))
-    pilares = {x.id: x for x in edificio.pilares} if edificio is not None else {}
+    pilares = {x.id: x for x in pilares_da_fundacao(edificio)} if edificio is not None else {}
     if va.equilibrio == va.sapata_divisa and va.equilibrio:
         p.append(Problema(ERRO, f"{base}.equilibrio", f"{nome}: o equilíbrio não pode ser a própria sapata de divisa."))
     elif va.equilibrio in sapatas:
@@ -366,7 +367,7 @@ def sapata_sob_pilares(edificio, pavimento_id: str, ids_pilares, tipo: str = "Is
         raise ValueError(f"a sapata {tipo.lower()} é de um pilar só (para dois ou mais, use a associada)")
     if not (_positivo(altura) and _positivo(altura_borda) and altura_borda <= altura):
         raise ValueError("alturas inválidas: 0 < h0 ≤ h1")
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     pilares = []
     for ident in ids:
         p = por_id.get(ident)
@@ -428,7 +429,7 @@ def sapata_corrida_sob_pilar(edificio, pavimento_id: str, pilar_id: str, largura
     comprimento do pilar mais a mesma aba (B − bw)/2 nas pontas, como a aba transversal (hipótese D-622). A carga vem
     do pórtico (o pilar nasce na corrida). ValueError com o motivo."""
     from estructo.modelo.elementos import Sapata
-    pilar = next((p for p in edificio.pilares if p.id == pilar_id), None)
+    pilar = next((p for p in pilares_da_fundacao(edificio) if p.id == pilar_id), None)
     if pilar is None:
         raise ValueError(f"pilar inexistente ({pilar_id})")
     if pilar.nasce_pavimento_id != pavimento_id:
@@ -563,7 +564,7 @@ def eixo_da_viga_alavanca(edificio, pav, va):
     def centro(ident):
         sap = next((s for s in getattr(pav, "sapatas", ()) if s.id == ident), None)
         pid = sap.pilares[0] if sap is not None and sap.pilares else (None if sap is not None else ident)
-        pilar = next((p for p in edificio.pilares if p.id == pid), None) if pid else None
+        pilar = next((p for p in pilares_da_fundacao(edificio) if p.id == pid), None) if pid else None
         if pilar is not None:
             try:
                 return pg.centroide(secao_do_pilar(edificio, pilar, pav.id))
@@ -589,7 +590,7 @@ def viga_alavanca_entre(edificio, pav, divisa_id: str, equilibrio_id: str, b: fl
         raise ValueError(f"{divisa.nome} já tem viga alavanca")
     if equilibrio_id == divisa_id:
         raise ValueError("o equilíbrio não pode ser a própria sapata de divisa")
-    pilar = next((p for p in edificio.pilares if p.id == equilibrio_id), None)
+    pilar = next((p for p in pilares_da_fundacao(edificio) if p.id == equilibrio_id), None)
     if equilibrio_id not in sapatas and (pilar is None or pilar.nasce_pavimento_id != pav.id):
         raise ValueError("o equilíbrio é outra sapata ou um pilar que nasce nesta planta")
     if equilibrio_id in divisa.pilares:
@@ -611,7 +612,7 @@ def secoes_locais(edificio, pavimento_id: str, pilares):
 
 # --- P.6i3b: edição da sapata lançada -------------------------------------------------------------------------------
 def secoes_no_sistema_da_sapata(edificio, pavimento_id: str, sapata):
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     pilares = [por_id[i] for i in sapata.pilares if i in por_id]
     if not pilares:
         raise ValueError(f"a sapata {sapata.nome} não tem pilar; apague e lance de novo sob o pilar")
@@ -713,7 +714,7 @@ def plataforma(edificio, pavimento_id: str, sapata):
     (h0 = h1), sem pilares ou não retangular: None (prisma reto)."""
     if abs(float(sapata.altura) - float(sapata.altura_borda)) < 1e-9 or not retangular(sapata):
         return None
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     pts = []
     for ident in sapata.pilares:
         pilar = por_id.get(ident)
@@ -742,13 +743,22 @@ def plataforma(edificio, pavimento_id: str, sapata):
     return max(a0 - g, b0), min(a1 + g, b1), max(d0 - g, c0), min(d1 + g, c1)
 
 
+def topo_na_planta(edificio, pavimento_id: str, sapata) -> list[tuple[float, float]]:
+    """D-4237: contorno em planta do topo plano da sapata: a base inteira na sapata reta, a plataforma na chanfrada."""
+    topo = plataforma(edificio, pavimento_id, sapata)
+    if topo is None:
+        return contorno_na_planta(sapata)
+    u0, u1, v0, v1 = topo
+    return [para_planta(sapata, q) for q in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+
+
 def nao_cobre_os_pilares(edificio, pavimento_id: str, sapata, pilares=None) -> list[str]:
     """16/12/2026: ids dos pilares da sapata cuja seção sai da base (caixa local, tolerância de 1 mm). `pilares`:
     {id: pilar} que substituem os do edifício (o pilar movido junto, antes de aplicar). Corrida, sem pilar ou sem
     contorno: []."""
     if not isinstance(sapata.contorno, list) or len(sapata.contorno) < 3:
         return []
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     por_id.update(pilares or {})
     b0, b1, c0, c1 = _caixa(sapata.contorno)
     fora = []
@@ -765,10 +775,11 @@ def nao_cobre_os_pilares(edificio, pavimento_id: str, sapata, pilares=None) -> l
     return fora
 
 
-def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):
+def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float, calices=()):
     """P.6i3a: malha fechada em planta (vértices (x, y, z), triângulos, arestas) da sapata com topo na cota `topo`:
     fundo em topo − h1; na chanfrada, as faces verticais da borda sobem até o fundo + h0 e os quatro planos inclinados
-    vão da borda à plataforma (h1); na reta, o prisma da base. None se a geometria não fechar."""
+    vão da borda à plataforma (h1); na reta, o prisma da base. None se a geometria não fechar. `calices`: os do
+    `modelo.calices`, que levam a plataforma até o colarinho."""
     h1, h0 = float(sapata.altura), float(sapata.altura_borda)
     fundo = topo - h1
     contorno = list(sapata.contorno)
@@ -776,7 +787,11 @@ def malha_da_sapata(edificio, pavimento_id: str, sapata, topo: float):
         contorno = contorno[::-1]
     base = [para_planta(sapata, q) for q in contorno]
     n = len(base)
-    plat = plataforma(edificio, pavimento_id, sapata)
+    if calices:
+        from estructo.modelo.calices import plataforma as ate_o_colarinho
+        plat = ate_o_colarinho(edificio, pavimento_id, sapata, calices)
+    else:
+        plat = plataforma(edificio, pavimento_id, sapata)
     vert = [(x, y, fundo) for x, y in base]
     tris = [(0, k + 1, k) for k in range(1, n - 1)]                             # fundo, normal para baixo
     ares = [(k, (k + 1) % n) for k in range(n)]
@@ -851,7 +866,7 @@ def volume_do_reaterro(edificio, pavimento_id: str, sapata) -> float | None:
         raise ValueError(f"{sapata.nome}: a cota de apoio Df ({df:g} m) é menor que a altura da sapata ({h1:g} m)")
     if any(v.h > df for v in sapata.vigas_rigidez):                             # o que sai do terreno não ocupa lugar de solo
         sapata = replace(sapata, vigas_rigidez=[replace(v, h=min(v.h, df)) for v in sapata.vigas_rigidez if df > h1 + 1e-9])
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     areas = sum(abs(pg.area(list(secao_do_pilar(edificio, por_id[i], pavimento_id))))
                 for i in sapata.pilares if i in por_id)
     return max(0.0, df * abs(pg.area(list(sapata.contorno))) - volume_da_sapata(edificio, pavimento_id, sapata)

@@ -24,12 +24,13 @@ import math
 from dataclasses import dataclass, field, replace
 
 from estructo import processos_trabalho as _pt
-from estructo.analitico import grelha, secao_peca
+from estructo.analitico import aco, grelha, secao_peca
 from estructo.analitico import combinacoes as cm
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
 from estructo.vigas import dimensionamento as dm
 from estructo.vigas import entrada as en
+from estructo.vigas import guarda_corpo
 from estructo.vigas import leitura as lt
 from estructo.vigas.central import ResultadoVigaEdificio
 from estructo.vigas import esforcos as esf
@@ -133,6 +134,9 @@ def parametros_da_viga(projeto, edificio, pavimento, viga, entrada=None) -> dm.P
                   negativo_por_lado=bool(valor("vigas_negativo_por_lado")),                 # VI.11s (D-2313)
                   negativo_ponto_l12=bool(valor("vigas_negativo_ponto_l12")),               # VI.11c2o (D-2423)
                   negativo_desprezivel_apoio_viga=float(valor("vigas_negativo_desprezivel_apoio_viga")),  # D-2352
+                  fracao_vao_apoio_sem_negativo=float(valor("vigas_fracao_vao_apoio_sem_negativo")),      # D-3134
+                  compatibilizacao=(getattr(viga, "detalhar", "") == el.DETALHAR_VIGA[2]                   # D-3152
+                                    and bool(valor("vigas_compatibilizacao_armadura_minima"))),
                   torcao_faixa_media=float(valor("vigas_torcao_faixa_media")),                 # VI.10b9c (D-1282)
                   torcao_leitura_tqs=bool(valor("vigas_torcao_leitura_tqs")),                  # VI.11c3b (D-2438)
                   s_minimo_estribo=float(valor("vigas_estribo_s_minimo")),                       # CAL.1 (D-1731)
@@ -254,10 +258,12 @@ class _SemCobrimento:
 def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, normais: dict | None = None):
     """A grelha da planta com as cargas dela (`cargas.carregar_grelha`) e, D-995, a dos pilares que nascem em viga
     nela: o acúmulo das reações das grelhas de cima (cada uma pela mesma regra, de cima para baixo). S.13c (D-1055):
-    `normais` (`pilares_nascendo.normais_do_portico`) dá a carga pela normal do pórtico enrijecido, como o TQS."""
+    `normais` (`normais_e_aco_solto`) dá a carga pela normal do pórtico enrijecido, como o TQS, e a das barras de aço
+    soltas que se apoiam nas vigas (AS.9i9, D-4360)."""
+    from estructo.analitico import barras_na_grelha as bg
     from estructo.analitico import pilares_nascendo as pn
     snap = grelha.carregada(projeto, edificio, pavimento_id, ocorrencia)      # PG.16: a da transferência, no global
-    if snap.erros or not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia):
+    if snap.erros:
         return snap
 
     def de_cima(pav_id, k):
@@ -267,13 +273,30 @@ def grelha_carregada(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, 
         # PG.39 (P4 do ranking): os casos da grelha de cima pelo `grelha.resolvido` (no global, os já resolvidos da
         # transferência e da própria planta; fora dele, a mesma `resolver_snapshot` de `cm.resolver_casos`)
         return s, {c.id: grelha.resolvido(s, c.id) for c in s.casos}
-    return pn.com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, de_cima, normais)
+    if tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
+        snap = pn.com_pilares_nascendo(projeto, edificio, snap, pavimento_id, ocorrencia, de_cima, normais)
+    return bg.carregar(edificio, snap, pavimento_id, ocorrencia, normais)
+
+
+def normais_e_aco_solto(edificio, portico) -> dict:
+    """O que a grelha tira do pórtico resolvido: a normal dos pilares que nascem nela (D-1055) e as forças das barras e dos
+    nós de aço soltos nas vigas (D-4360)."""
+    from estructo.analitico import barras_na_grelha as bg
+    from estructo.analitico import pilares_nascendo as pn
+    return {**pn.normais_do_portico(edificio, portico), **bg.forcas_do_portico(edificio, portico)}
+
+
+def muda_com_o_portico(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool:
+    """A grelha da planta tem carga que sai do pórtico: a de pilar que nasce nela ou a de aço solto apoiado nas vigas."""
+    from estructo.analitico import barras_na_grelha as bg
+    return tem_pilar_nascendo(edificio, pavimento_id, ocorrencia) or bool(bg.vigas_com_aco(edificio, pavimento_id))
 
 
 def tem_pilar_nascendo(edificio, pavimento_id: str, ocorrencia: int = 1) -> bool:
-    """S.13c: a planta recebe pilar que nasce em viga (a grelha dela muda com o pórtico, D-1055)."""
+    """S.13c: a planta recebe pilar que nasce em viga (a grelha dela muda com o pórtico, D-1055) ou segura um tirante
+    (D-3853)."""
     from estructo.analitico import pilares_nascendo as pn
-    return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia))
+    return bool(pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia) or pn.tirantes_na_planta(edificio, pavimento_id, ocorrencia))
 
 
 def inercia_das_rpus(projeto, edificio, pavimento, ocorrencia: int = 1) -> tuple | None:
@@ -283,12 +306,11 @@ def inercia_das_rpus(projeto, edificio, pavimento, ocorrencia: int = 1) -> tuple
     (laje, viga, {laje: fator do radier}) ou None."""
     from estructo.criterios import valor_efetivo
     from estructo.analitico import mola_laje
-    from estructo.fundacoes import radier_estacas
     if getattr(edificio, "modelo_estrutural", "IV") != "VI" or not getattr(pavimento, "rpus", None) or \
             valor_efetivo("lajes_prot_grelha_inercia_vi", projeto.criterios, edificio.norma,
                           edificio=edificio.id, pavimento=pavimento.id).valor != "Sim":
         return None
-    return (*mola_laje.reducoes(projeto, edificio), radier_estacas.inercias(projeto, edificio, pavimento.id, ocorrencia))
+    return (*mola_laje.reducoes(projeto, edificio), mola_laje.redutores_proprios(projeto, edificio, pavimento.id, ocorrencia))
 
 
 def grelha_das_rpus(proc: ProcessamentoGrelha) -> ProcessamentoGrelha:
@@ -310,18 +332,18 @@ def grelha_das_rpus(proc: ProcessamentoGrelha) -> ProcessamentoGrelha:
 
 
 def resolver_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, portico=None,
-                    hiperestatico: bool = True, automatico: bool = True) -> ProcessamentoGrelha:
+                    hiperestatico: bool = True, automatico: bool = True, normais: dict | None = None) -> ProcessamentoGrelha:
     """Passos 1 e 2: a grelha da planta com as cargas, os casos resolvidos e as combinações do projeto. D-995: com a
     carga dos pilares que nascem em viga nesta planta (as grelhas de cima resolvem antes, `pilares_nascendo`).
-    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido.
+    `portico` (`portico_resolvido`), S.13c (D-1055): a carga desses pilares pela normal do pórtico enrijecido, e a do aço solto nas vigas
+    (D-4360); `normais` (`normais_e_aco_solto`): elas já lidas.
     `hiperestatico` False (VI.10b3d): sem o caso do hiperestático de protensão (a grelha de que ele sai). As RPUs sem
     o «Calcular hiperestático» (LP.4) entram com o cálculo do processamento (`hiperestatico.pavimento_efetivo`), o
     mesmo do pórtico (D-2103, critério `lajes_prot_hiperestatico_grelha`); `automatico` False, só as calculadas (o
     editor de lajes protendidas, em que o «Calcular hiperestático» parte da grelha sem o caso, como o EAGLPRO)."""
-    normais = None
-    if portico is not None and tem_pilar_nascendo(edificio, pavimento_id, ocorrencia):
-        from estructo.analitico import pilares_nascendo as pn
-        normais = pn.normais_do_portico(edificio, portico)
+    from estructo.analitico import barras_na_grelha as bg
+    if normais is None and portico is not None and (bg.tem_aco_solto(edificio) or tem_pilar_nascendo(edificio, pavimento_id, ocorrencia)):
+        normais = normais_e_aco_solto(edificio, portico)
     snap = grelha_carregada(projeto, edificio, pavimento_id, ocorrencia, normais)
     if snap.erros:
         raise ValueError(f"a grelha do pavimento não monta ({snap.erros[0]})")
@@ -431,10 +453,12 @@ def esforco_do_portico(edificio, pavimento_id: str, viga_id: str, portico, eixo=
         from estructo.vigas import segunda_ordem as so
         extra = so.avisos(segunda_ordem) + so.avisos_dos_auxiliares(auxiliares)
         esforcos = [replace(e, avisos=e.avisos + tuple(a for a in extra if a not in e.avisos)) for e in esforcos]
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    das_etapas = ec.diagramas_da_viga(portico, pavimento_id, viga_id)          # PRE.10: a envoltória com as etapas de montagem
     if len(esforcos) == 1:
-        return esforcos[0]
+        return replace(esforcos[0], diagramas=esforcos[0].diagramas + das_etapas) if das_etapas else esforcos[0]
     diagramas = tuple(replace(d, nome=f"{d.nome} (ocorrência {k})")
-                      for k, e in zip(ocorrencias, esforcos) for d in e.diagramas)
+                      for k, e in zip(ocorrencias, esforcos) for d in e.diagramas) + das_etapas
     avisos = tuple(a for e in esforcos for a in e.avisos)
     return EsforcoViga(viga_id, esforcos[0].origem, diagramas,
                        f"{esforcos[0].identificacao}; ocorrências {', '.join(map(str, ocorrencias))}", avisos)
@@ -465,7 +489,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
     (cancelamento) interrompe o processamento. `portico`: o pórtico resolvido (`portico_resolvido`); com ele e o
     critério `vigas_esforcos` no pórtico (D-379), o ELU das vigas sai do pórtico e a flecha continua pela grelha."""
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    escolhidas = [v for v in pav.vigas if not el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
+    escolhidas = [v for v in pav.vigas if not v.perfil and not el.viga_protendida_no_detalhe(v) and (vigas is None or v.id in vigas)]
     total = 1 + len(escolhidas) * (2 if servico else 1)
     feitos = 0
 
@@ -567,21 +591,35 @@ def esforco_de_calculo(proc, projeto, edificio, vp: VigaProcessada, ocorrencia: 
     return esforco, False
 
 
+def regra_das_vigas_soltas(projeto, edificio) -> tuple[float, bool] | None:
+    """D-3917: (distância livre que ainda liga duas vigas, lançamento do Estructo e não lido do TQS), como o pórtico e a grelha as usam;
+    None com o critério desligado."""
+    from estructo import criterios as cr
+
+    def valor(k):
+        return float(cr.valor_efetivo(k, getattr(projeto, "criterios", ()) or (), edificio.norma, edificio=edificio.id).valor)
+    if valor("portico_vigas_sem_contato_soltas") < 0.5:
+        return None
+    return valor("portico_vigas_sem_contato_folga"), valor("vigas_canto_desenhado_liga") >= 0.5
+
+
 def _dimensionar(proc, projeto, edificio, pav, v, vp: VigaProcessada, ocorrencia: int, portico,
                  figuras: list | None = None) -> None:
     """Passos 3 a 5 de uma viga: esforço (da grelha ou, D-379, do pórtico), dimensionamento e armação. `figuras`: as
     do pavimento (`entrada.figuras_ativas`), calculadas uma vez para a planta (PG.23)."""
     pavimento_id = pav.id
     try:
-        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras)
+        vp.entrada = en.entrada_da_viga(edificio, pavimento_id, v.id, figuras, soltas=regra_das_vigas_soltas(projeto, edificio))
         _desnivel_de_laje(proc, projeto, edificio, pav, v, vp)                  # FR.4c2 (D-1167)
-        _mesas(proc, projeto, edificio, v, vp)                                  # VT.1 (D-1630)
+        _mesas(proc, projeto, edificio, v, vp, ocorrencia)                      # VT.1 (D-1630)
         _secao_da_peca(proc, projeto, edificio, pav, v, vp)                     # PRE.6d (D-2923)
         _lajes_do_corte(pav, v, vp)                                             # VT.1b (D-1633)
         vp.esforco, _do_portico = esforco_de_calculo(proc, projeto, edificio, vp, ocorrencia, portico)
         if vp.entrada.inclinacao:                 # rampa: abscissas da grelha em verdadeira grandeza (D-417)
             vp.esforco = esf.em_verdadeira_grandeza(vp.esforco, 1.0 / math.cos(vp.entrada.inclinacao))
         par = parametros_da_viga(projeto, edificio, pav, v, vp.entrada)
+        if guarda_corpo.aplicar(projeto, edificio, v, vp):                      # AS.5e (D-3725): torção de equilíbrio, nunca desprezada
+            par = replace(par, torcao_limite_trd2=0.0)
         try:
             vp.dimensionamento = dm.dimensionar_viga(vp.entrada, vp.esforco, par)
         except ValueError as erro:                       # ErroDimensionamento e os erros de entrada dos motores
@@ -638,11 +676,12 @@ def secao_t_ligada(projeto, edificio, viga) -> bool:
                                   edificio=edificio.id, elemento=viga.id).valor) >= 0.5
 
 
-def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool = False) -> tuple:
+def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool = False, inferior: bool = False) -> tuple:
     """VT.1 (D-1630): ((s0, s1, b_esq, hf_esq, b_dir, hf_dir), ...) em m das barras de viga da grelha com seção T
     (`grelha_secao_t`: a mesa do pórtico pela 14.6.2.2, K.3d7a), pelo trecho do eixo de cada barra (`OrigemAnalitica.
     intervalo`); barra retangular entra com abas nulas. Na rampa, as abscissas em verdadeira grandeza (D-417). `todas`: também as da
-    peça pré-moldada em I, T, L, calha ou com capa, medidas a partir da alma dela (PRE.6d)."""
+    peça pré-moldada em I, T, L, calha ou com capa, medidas a partir da alma dela (PRE.6d). `inferior`: as abas de baixo da viga
+    invertida (D-3153), no mesmo formato."""
     if snapshot is None:
         return ()
     secoes = {s.id: s for s in snapshot.secoes}
@@ -659,23 +698,41 @@ def mesas_da_viga(snapshot, viga_id: str, inclinacao: float = 0.0, todas: bool =
         dims = dict(sec.dimensoes) if sec is not None and sec.forma in ("T", secao_peca.FORMA) else {}
         if sec is not None and sec.forma == secao_peca.FORMA and not todas and not secao_peca.e_o_retangulo(dims):
             dims = {}
+        if inferior:
+            # a da flexão existe também ao lado da treliçada, onde a rigidez é a da alma
+            be, bd, hf = (float(dims.get(f"{c}_flexao", dims.get(c, 0.0))) for c in ("b_esq_inf", "b_dir_inf", "hf_inf"))
+            saida.append((o.intervalo[0] * k, o.intervalo[1] * k, be, hf, bd, hf))
+            continue
         # D-2363: a mesa da flexão, quando maior que a da rigidez (meio vazio da nervurada só na grelha/pórtico)
         saida.append((o.intervalo[0] * k, o.intervalo[1] * k, float(dims.get("b_esq_flexao", dims.get("b_esq", 0.0))),
-                      float(dims.get("hf_esq", 0.0)), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
-                      float(dims.get("hf_dir", 0.0))))
+                      float(dims.get("hf_esq_flexao", dims.get("hf_esq", 0.0))), float(dims.get("b_dir_flexao", dims.get("b_dir", 0.0))),
+                      float(dims.get("hf_dir_flexao", dims.get("hf_dir", 0.0)))))
     saida.sort()
     if not any(m[2] > 0 or m[4] > 0 for m in saida):
         return ()
     return tuple(saida)
 
 
-def _mesas(proc, projeto, edificio, v, vp: VigaProcessada) -> None:
-    """VT.1 (D-1630): a mesa colaborante da grelha vai na entrada da viga (`VigaEntrada.mesas`) para a flexão em T."""
+def _mesas(proc, projeto, edificio, v, vp: VigaProcessada, ocorrencia: int = 1) -> None:
+    """VT.1 (D-1630): a mesa colaborante da grelha vai na entrada da viga (`VigaEntrada.mesas`) para a flexão em T. A viga do nível
+    auxiliar não está na grelha do piso: a mesa dela (o patamar da escada) sai da grelha do nível dela (D-3876)."""
     if not secao_t_ligada(projeto, edificio, v):
         return
-    mesas = mesas_da_viga(proc.snapshot, v.id, vp.entrada.inclinacao)
-    if mesas:
-        vp.entrada = replace(vp.entrada, mesas=mesas)
+    snapshot, nivel = proc.snapshot, getattr(v, "nivel_auxiliar", 0)
+    if snapshot is not None and nivel:
+        from estructo.analitico import grelha
+        try:
+            snapshot = grelha.carregada(projeto, edificio, proc.pavimento_id, ocorrencia, nivel)
+        except (ValueError, KeyError) as erro:      # a grelha do nível que não sai não derruba o dimensionamento da viga
+            vp.avisos.append(f"viga do nível auxiliar dimensionada sem a mesa da laje ({erro})")
+            return
+    mesas = mesas_da_viga(snapshot, v.id, vp.entrada.inclinacao)
+    mesas_inf = mesas_da_viga(snapshot, v.id, vp.entrada.inclinacao, inferior=True)
+    if mesas or mesas_inf:
+        from estructo import criterios as cr
+        curta = cr.valor_efetivo("portico_mesa_ponta_curta", getattr(projeto, "criterios", ()) or (), edificio.norma,
+                                 edificio=edificio.id)
+        vp.entrada = replace(vp.entrada, mesas=mesas, mesas_inf=mesas_inf, ponta_curta=float(curta.valor))
 
 
 def _secao_da_peca(proc, projeto, edificio, pav, v, vp: VigaProcessada) -> None:
@@ -909,10 +966,10 @@ def _sem_torcao(esforco: EsforcoViga) -> EsforcoViga:
 
 
 def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: float | None = None,
-                      s1: float | None = None) -> tuple[float, str]:
+                      s1: float | None = None, no_eixo: bool = False) -> tuple[float, str]:
     """(Rd em kN, combinação) no apoio em s: a maior reação para cima entre as combinações ELU, pelo equilíbrio do
     trecho sobre o apoio, como `vigas.diagramas.DiagramasViga.reacoes`: com o apoio [s0, s1], a soma dos saltos do
-    cortante dentro dele (`esforcos.reacao_dentro_do_apoio`); senão R = V(s⁺) − V(s⁻), com V = 0 FORA da viga.
+    cortante dentro dele (`esforcos.reacao_dentro_do_apoio`, com o `no_eixo` dela); senão R = V(s⁺) − V(s⁻), com V = 0 FORA da viga.
 
     CAL.11 (11/12/2026): sem o V = 0 fora da viga, na ponta do diagrama a leitura repetia o valor da ponta dos dois
     lados e a reação da viga que TERMINA na outra dava zero: a suspensão (18.3.6) sumia em 50 das 53 vigas apoiadas da
@@ -922,7 +979,7 @@ def reacao_de_calculo(esforco: EsforcoViga, s: float, eps: float = 1e-6, s0: flo
     for d in esforco.do_tipo(ELU):
         if not d.v:
             continue
-        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1) if s0 is not None and s1 is not None else None
+        r = reacao_dentro_do_apoio(d.x, d.v, s0, s1, cargas=d.cargas, no_eixo=no_eixo) if s0 is not None and s1 is not None else None
         if r is None:
             dir_ = d.valor("v", s + eps, "dir") if s + eps <= d.x[-1] + 1e-9 else 0.0
             esq = d.valor("v", s - eps, "esq") if s - eps >= d.x[0] - 1e-9 else 0.0
@@ -957,7 +1014,7 @@ def cargas_indiretas(proc: ProcessamentoGrelha) -> dict[str, list[am.CargaIndire
             recebe = por_nome.get(ap.nome) if ap.tipo == en.VIGA else None
             if recebe is None or recebe is vp:
                 continue
-            rd, _comb = reacao_de_calculo(vp.esforco, ap.centro, s0=ap.s0, s1=ap.s1)
+            rd, _comb = reacao_de_calculo(vp.esforco, ap.centro, s0=ap.s0, s1=ap.s1, no_eixo=True)
             s, _ang = en.posicao_no_eixo(recebe.entrada.eixo, ponto_do_eixo(vp.entrada.eixo, ap.centro))
             saida.setdefault(recebe.viga_id, []).append(am.CargaIndireta(vp.nome, s, rd, vp.entrada.b, vp.entrada.h))
     return saida
@@ -993,15 +1050,17 @@ def suspensoes(proc: ProcessamentoGrelha, projeto, edificio) -> None:
 
 def pilares_nascendo(edificio, pavimento_id: str, entrada) -> list[am.PilarNascendo]:
     """Pilares que nascem em viga nesta planta (`nasce_em` «Viga», primeira planta = esta) com o centro da seção
-    dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410)."""
+    dentro da largura da viga: nome e faces em s, pela projeção do contorno da seção no eixo (D-410). O tirante e o pilar de
+    tração não contam: apoiam a viga (D-3853)."""
     from estructo.geometria import poligonos as pg
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.modelo.elementos import pendura_a_viga
+    from estructo.geometria.solidos import caixa_do_pilar
     saida = []
     for pilar in edificio.pilares:
-        if pilar.nasce_em != "Viga" or not pilar.lances or pilar.nasce_pavimento_id != pavimento_id:
+        if pilar.nasce_em != "Viga" or not pilar.lances or pilar.nasce_pavimento_id != pavimento_id or pendura_a_viga(pilar):
             continue
         lance = pilar.lances[0]                 # o primeiro lance, que sobe do nível desta planta (D-590)
-        poli = contorno_do_pilar(pilar, lance)
+        poli = caixa_do_pilar(pilar, lance)
         c = pg.centroide(list(poli))
         s, _ang = en.posicao_no_eixo(entrada.eixo, c)
         if math.dist(ponto_do_eixo(entrada.eixo, s), c) > entrada.b / 2 + 1e-3:
@@ -1171,7 +1230,7 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
     u = topo (bw + b_esq + b_dir) + fundo bw + 2h + baixo das abas (b_esq + b_dir) = 2(bw + h + b_esq + b_dir), com Ac
     a área da seção. None se a barra não é de viga nem de laje ou a seção não tem as medidas."""
     sec = secoes.get(b.secao_id)
-    if sec is None:
+    if sec is None or b.material_id == aco.MATERIAL:
         return None
     d = dict(sec.dimensoes)
     if b.tipo == "grelha_laje" and "h" in d:
@@ -1183,7 +1242,8 @@ def espessura_ficticia_da_barra_cm(b, secoes: dict) -> float | None:
     if "b" in d:
         return 2 * d["b"] * d["h"] / (2 * (d["b"] + d["h"])) * 100.0
     if "bw" in d:
-        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0))
+        u = 2 * (d["bw"] + d["h"] + d.get("b_esq", 0.0) + d.get("b_dir", 0.0) + d.get("b_esq_inf", 0.0)
+                 + d.get("b_dir_inf", 0.0))
         return 2 * sec.area / u * 100.0
     return None
 
@@ -1204,6 +1264,9 @@ def fluencia_por_barra(snapshot, dif) -> dict[str, float]:
     por_esp: dict[float, float] = {}
     saida = {}
     for b in snapshot.barras:
+        if b.material_id == aco.MATERIAL:                 # MET.20b2: o aço não tem fluência
+            saida[b.id] = 0.0
+            continue
         e = espessura_ficticia_da_barra_cm(b, secoes)
         if e is None:
             saida[b.id] = geral
@@ -1213,7 +1276,7 @@ def fluencia_por_barra(snapshot, dif) -> dict[str, float]:
         saida[b.id] = por_esp[e]
     for v in snapshot.vinculos:                       # a mola do pilar sob a grelha: o φ da peça mais fina
         if v.mola_regra is not None:
-            saida[v.id] = geral
+            saida[v.id] = 0.0 if v.mola_regra.material_id == aco.MATERIAL else geral
     return saida
 
 
@@ -1237,6 +1300,8 @@ def _longo_prazo(snapshot, qp, projeto, edificio, arm):
     else:
         phi = dif.phi(espessura_ficticia_cm(snapshot))
         texto = f"φ = {phi:.2f}"
+        if any(m.id == aco.MATERIAL for m in snapshot.materiais):               # MET.20b2: só o concreto flui
+            phi = {k: phi if v else 0.0 for k, v in fluencia_por_barra(snapshot, dif).items()}
     etapas = int(round(float(cr.valor_efetivo("grelha_nl_etapas", projeto.criterios, edificio.norma,
                                               edificio=edificio.id).valor)))
     return eg.resolver_incremental(snapshot, qp, projeto, edificio, arm, etapas=etapas, fluencia=phi), texto

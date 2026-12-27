@@ -606,7 +606,7 @@ def dxf_da_folha(projeto, edificio, folha, criterios=None, tabelas=None, escala:
             t = msp.add_text(e.texto, height=e.altura, dxfattribs={"layer": carimbo, "style": ESTILO_ROMANS})
             t.set_placement(e.pontos[0], align=TextEntityAlignment.LEFT)
     from estructo.desenho import template_escritorio as te
-    if te.disponivel(c):                     # 07/12/2026: o carimbo do template particular do escritório
+    if te.disponivel(c) and not p.faixa:     # 07/12/2026: o carimbo do template particular do escritório
         te.inserir_carimbo_no_dxf(dxf, p)
     from estructo.desenho import tarja_liberacao as tl
     if tl.vai_na_folha(folha, c):            # 25/11/2026: a tarja «projeto não liberado» sobre o carimbo

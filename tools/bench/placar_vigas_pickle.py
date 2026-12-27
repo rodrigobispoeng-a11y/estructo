@@ -21,7 +21,7 @@ from types import SimpleNamespace
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 
-def _comparacoes(arquivo: str, pasta: str) -> list:
+def _comparacoes(arquivo: str, pasta: str, modelo_vi: bool = False) -> list:
     from estructo.tqs import comparar_vigas as cv
     with open(arquivo, "rb") as fh:
         dados = pickle.load(fh)
@@ -33,7 +33,7 @@ def _comparacoes(arquivo: str, pasta: str) -> list:
         vg, rg, _ = cv.ler_planta(pasta, planta)
         tev, _ = cv.ler_tev_planta(pasta, planta)
         proc = SimpleNamespace(vigas=vigas)
-        cs, _av = cv.comparar_pavimento(vg, proc, rg, tev=tev)
+        cs, _av = cv.comparar_pavimento(vg, proc, rg, tev=tev, modelo_vi=modelo_vi)
         for c in cs:
             c.nome = f"{planta} · {c.nome}"
         comps += cs
@@ -46,12 +46,13 @@ def main() -> None:
     ap.add_argument("pasta")
     ap.add_argument("--fora", action="store_true", help="lista as linhas fora da meta")
     ap.add_argument("--tres-casas", default="", help="pickle da rodada com as cargas do .GRE em 3 casas (folga)")
+    ap.add_argument("--modelo-vi", action="store_true", help="obra no Modelo VI: leitura dos 13 pontos da D-3515")
     a = ap.parse_args()
     from estructo.tqs import comparar_vigas as cv
     from estructo.tqs import placar as pl
-    comps = _comparacoes(a.pickle, a.pasta)
+    comps = _comparacoes(a.pickle, a.pasta, a.modelo_vi)
     if a.tres_casas:
-        n = cv.com_folga_da_variante(comps, _comparacoes(a.tres_casas, a.pasta), "do .GRE com 3 casas")
+        n = cv.com_folga_da_variante(comps, _comparacoes(a.tres_casas, a.pasta, a.modelo_vi), "do .GRE com 3 casas")
         print(f"folga das 3 casas em {n} linhas")
     placar, fora = pl.calcular({"Vigas": comps})
     for g in placar:

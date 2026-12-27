@@ -75,6 +75,7 @@ cada operação, a fluência e a retração, não aceita envoltória simples e t
 - Barra rígida do eixo do pilar até 0,6667 do comprimento do consolo, a partir da face; a viga começa ali. No topo do pilar, o centro da área de apoio. Na aba de viga L ou T invertida, 0,6667 da aba: a excentricidade
   vira torção na viga que recebe. Critério para o 0,6667.
 - «A estrutura solidarizada apoia no consolo»: sim, no padrão. É o lado que dá mais momento no pilar; o valor de fábrica do TQS não está na documentação (D-2835).
+  **Trocado em 25/12/2026 (D-2975):** não, no padrão, que é o valor de fábrica do TQS. Depois da solidarização, o vão da viga vai até o pilar.
 
 **4. Etapas (PRE.9 e PRE.10)**
 

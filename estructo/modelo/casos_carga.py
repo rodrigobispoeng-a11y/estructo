@@ -70,6 +70,8 @@ def cargas_do_edificio(edificio) -> list[tuple[str, Any, Any]]:
                 saida.append((f"{pav.nome}, {c.nome}", c, _ParcelaPontual(c, natureza)))
         for c in getattr(pav, "cargas_reservatorio", ()):  # D-470: a parcela da natureza dele
             saida.append((f"{pav.nome}, {c.nome}", c, _ParcelaPontual(c, c.natureza)))
+    for n in getattr(edificio, "nos_metalicos", ()):      # MET.20g
+        saida += [(f"nó {n.nome}", n, c) for c in n.cargas]
     return saida
 
 

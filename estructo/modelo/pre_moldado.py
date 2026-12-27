@@ -9,12 +9,14 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from estructo.modelo.etapas_montagem import EtapaMontagem, RegiaoMontagem, ler_lista
 from estructo.normas.durabilidade_6118 import Cobrimento
 from estructo.normas.pre_moldados_9062 import (ELEMENTOS, FABRICACOES, FCK_MINIMO_TRANSITORIO, PRE_MOLDADO,
                                                cobrimento_minimo)
 
 MOLDADA_NO_LOCAL, PRE_MOLDADA = "Concreto moldado no local", "Concreto pré-moldado"
-TIPOS_ESTRUTURA = (MOLDADA_NO_LOCAL, PRE_MOLDADA)
+METALICA = "Metálica"                  # MET.20a
+TIPOS_ESTRUTURA = (MOLDADA_NO_LOCAL, PRE_MOLDADA, METALICA)
 FUNCIONALIDADE = "pre_moldados"
 SAQUE, LEVANTAMENTO = "saque", "levantamento"
 FASES = (SAQUE, LEVANTAMENTO)
@@ -39,6 +41,8 @@ class PreMoldado:
     ac_ate_045: bool = False              # relação água/cimento ≤ 0,45 (NBR 9062 9.2.1.1)
     cobrimentos: dict[str, float] = field(default_factory=dict)      # elemento → mm adotado; ausente = o mínimo
     justificativa_cobrimento: str = ""
+    regioes: list[RegiaoMontagem] = field(default_factory=list)      # PRE.9: regiões e etapas de montagem (`modelo.etapas_montagem`)
+    etapas: list[EtapaMontagem] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         # arquivo e template guardam os concretos como dicionários; campo desconhecido = TypeError (arquivo inválido)
@@ -46,10 +50,16 @@ class PreMoldado:
             valor = getattr(self, elemento)
             if isinstance(valor, dict):
                 setattr(self, elemento, ConcretoPeca(**valor))
+        self.regioes, self.etapas = ler_lista(self.regioes, RegiaoMontagem), ler_lista(self.etapas, EtapaMontagem)
 
 
 def e_pre_moldado(edificio) -> bool:
     return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) == PRE_MOLDADA
+
+
+def e_metalico(edificio) -> bool:
+    """MET.20a: vigas e pilares em perfil de aço; fundações e lajes seguem em concreto."""
+    return getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL) == METALICA
 
 
 def ligar_funcionalidade(projeto, edificio) -> bool:
@@ -62,23 +72,40 @@ def ligar_funcionalidade(projeto, edificio) -> bool:
 
 def sem_dados_inativos(dados: dict) -> dict:
     """Dados do edifício (`asdict`) para assinatura e hash: no moldado no local, sem os campos do pré-moldado (nada os
-    lê, e o processamento gravado antes da PRE.3 continua valendo)."""
+    lê, e o processamento gravado antes da PRE.3 continua valendo); no metálico fica o tipo de estrutura."""
     if not dados.get("familias_consolo"):            # P.12e1c: o edifício sem consolo fica com a assinatura que tinha
         dados = {k: v for k, v in dados.items() if k != "familias_consolo"}
     else:                                            # D-2972: o pino como o programa o cria não muda a assinatura de antes dele
         from estructo.modelo.consolos import sem_pino_padrao
         dados = {**dados, "familias_consolo": [sem_pino_padrao(f) for f in dados["familias_consolo"]]}
+    if not dados.get("barras_metalicas"):            # MET.20c: idem, sem barra de aço solta
+        dados = {k: v for k, v in dados.items() if k != "barras_metalicas"}
+    else:                                            # MET.21h: o nome do grupo só organiza a edição; MET.32: idem à posição de fábrica e à barra reta (AS.4c)
+        from estructo.modelo.barras_metalicas import CURVA, POSICAO
+        fabrica = POSICAO | CURVA
+        dados = {**dados, "barras_metalicas": [{k: v for k, v in b.items() if k != "grupo_perfil" and (k not in fabrica or v != fabrica[k])}
+                                               for b in dados["barras_metalicas"]]}
+    if not dados.get("nos_metalicos"):               # MET.20g
+        dados = {k: v for k, v in dados.items() if k != "nos_metalicos"}
+    if dados.get("tipo_estrutura") != METALICA and "vento" in dados:      # MET.21c2: só o metálico leva vento às terças e às paredes
+        dados = {**dados, "vento": {k: v for k, v in dados["vento"].items() if k not in ("cobertura", "cpi_max", "cpi_min", "paredes")}}
     if dados.get("tipo_estrutura") == PRE_MOLDADA:
-        return dados
-    return {k: v for k, v in dados.items() if k not in ("tipo_estrutura", "pre_moldado")}
+        pre = dados.get("pre_moldado")               # PRE.9: sem regiões nem etapas, a assinatura de antes delas
+        return {**dados, "pre_moldado": {k: v for k, v in pre.items() if v or k not in ("regioes", "etapas")}} if isinstance(pre, dict) else dados
+    fora = ("pre_moldado",) if dados.get("tipo_estrutura") == METALICA else ("tipo_estrutura", "pre_moldado")
+    return {k: v for k, v in dados.items() if k not in fora}
+
+
+def criterios_de_outro_tipo(tipo_estrutura: str | None) -> tuple[str, ...]:
+    """Os prefixos dos critérios que só valem noutro tipo de estrutura."""
+    return tuple(p for p, tipo in (("pre_moldados_", PRE_MOLDADA), ("metalicas_", METALICA)) if tipo_estrutura != tipo)
 
 
 def criterios_lidos(edificio, criterios) -> list:
-    """Critérios para assinatura e hash: no moldado no local, sem os de pré-moldados, que a abertura do projeto
-    acrescenta aos edifícios antigos (`completar_criterios_dos_edificios`) e que nada lê nele."""
-    if e_pre_moldado(edificio):
-        return list(criterios)
-    return [c for c in criterios if not c.chave.startswith("pre_moldados_")]
+    """Critérios para assinatura e hash: sem os de outro tipo de estrutura, que a abertura do projeto acrescenta aos
+    edifícios antigos (`completar_criterios_dos_edificios`) e que nada lê neles."""
+    fora = criterios_de_outro_tipo(getattr(edificio, "tipo_estrutura", MOLDADA_NO_LOCAL))
+    return [c for c in criterios if not c.chave.startswith(fora)]
 
 
 def _criterio(chave: str, edificio, criterios):
@@ -135,7 +162,7 @@ def _mpa(v: float) -> str:
 
 
 def validar(edificio) -> list[tuple[str, str]]:
-    """Erros (campo, mensagem) dos dados do pré-moldado. No moldado no local só o tipo é conferido."""
+    """Erros (campo, mensagem) dos dados do pré-moldado. Nos outros tipos só o tipo é conferido."""
     if edificio.tipo_estrutura not in TIPOS_ESTRUTURA:
         return [("tipo_estrutura", f"tipo de estrutura desconhecido ({edificio.tipo_estrutura}).")]
     dados = edificio.pre_moldado
@@ -143,8 +170,9 @@ def validar(edificio) -> list[tuple[str, str]]:
         return [("pre_moldado", "dados de pré-moldado inválidos.")]
     if not e_pre_moldado(edificio):
         return []
+    from estructo.modelo import etapas_montagem
     from estructo.normas.materiais_6118 import fck_em_faixa_indefinida
-    erros = []
+    erros = etapas_montagem.validar(edificio)
     for elemento in ELEMENTOS:
         peca, nome, base = getattr(dados, elemento), PLURAL[elemento], f"pre_moldado.{elemento}"
         if peca.fabricacao not in FABRICACOES:
@@ -208,13 +236,18 @@ def alertas(edificio, criterios=()) -> list[tuple[str, str, str]]:
 
 
 def avisos_da_central(projeto, edificio) -> list:
-    from estructo.avisos import AVISO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
+    from estructo.analitico import estabilidade_pre_moldada as estabilidade
+    from estructo.avisos import AVISO, ERRO, ERRO_GRAVE, PRE_MOLDADOS, Aviso
     from estructo.modelo import apoios_pre_moldados as apoios
+    from estructo.modelo import etapas_montagem
     from estructo.modelo import ligacao_calculada as ligacao
+    from estructo.modelo import pecas_alveolares as alveolares
     from estructo.modelo import pecas_pre_moldadas as pecas
     criterios = getattr(projeto, "criterios", ()) or ()
     # PRE.4: as peças só na Central (lê os vãos de todas as vigas); a validação de cada comando fica com os dados
     linhas = [(c, m) for c, _campo, m in alertas(edificio, criterios)] + pecas.avisos(edificio, criterios) \
-        + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios)
+        + alveolares.avisos(edificio, criterios) + apoios.avisos(edificio, criterios) + ligacao.avisos(edificio, criterios) + estabilidade.avisos(edificio, criterios) \
+        + etapas_montagem.avisos(edificio, criterios)
     impedem = (*apoios.IMPEDEM, pecas.BALANCO_SOLTO)
-    return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else AVISO, mensagem, None, PRE_MOLDADOS) for codigo, mensagem in linhas]
+    return [Aviso(codigo, ERRO_GRAVE if codigo in impedem else ERRO if codigo in alveolares.NAO_ATENDEM else AVISO, mensagem, None,
+                  PRE_MOLDADOS) for codigo, mensagem in linhas]

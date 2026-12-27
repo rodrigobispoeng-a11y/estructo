@@ -652,7 +652,7 @@ class FiguraElemento(Croqui):
     Aplicar). Pilar: a seção em planta (b em x, h em y; circular com Ø = b). Viga: a seção transversal (b × h)."""
 
     TIPOS = ("pilar", "viga")
-    CAMPOS = ("b", "h", "forma", "moldada_no_local", "secao_peca", "peca_alma", "peca_bs", "peca_hs", "peca_ms", "peca_bi",
+    CAMPOS = ("b", "h", "forma", "perfil_familia", "perfil", "moldada_no_local", "secao_peca", "peca_alma", "peca_bs", "peca_hs", "peca_ms", "peca_bi",
               "peca_hi", "peca_mi", "peca_macico", "peca_lado", "capa_h", "capa_b", "capa_alma_h", "capa_alma_b")
 
     def __init__(self, tipo: str, pai: QWidget | None = None) -> None:
@@ -668,7 +668,15 @@ class FiguraElemento(Croqui):
         self.valores = dict(valores)
         self.update()
 
+    def _perfil(self):
+        """MET.20b: o perfil de aço escolhido na tela; None no concreto."""
+        from estructo.modelo.perfis_metalicos import catalogo
+        nome = self.valores.get("perfil")
+        return catalogo().get(nome) if self.valores.get("perfil_familia") and isinstance(nome, str) else None
+
     def _medidas(self):
+        if (perfil := self._perfil()) is not None:
+            return perfil.b / 10, perfil.h / 10
         b, h = self.valores.get("b"), self.valores.get("h")
         if not isinstance(b, (int, float)) or not isinstance(h, (int, float)) or b <= 0 or h <= 0:
             return None
@@ -680,6 +688,8 @@ class FiguraElemento(Croqui):
             self.aviso = "Seção sem medidas (vários valores ou forma livre)"
             return None
         b, h = m
+        if self._perfil() is not None:
+            return QRectF(0, 0, b, h)
         if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
             h = b
         x = [u for poligono in self._capa(b, h) for u, _v in poligono]
@@ -689,6 +699,20 @@ class FiguraElemento(Croqui):
 
     def desenhar(self, p: QPainter) -> None:
         b, h = self._medidas()
+        if (perfil := self._perfil()) is not None:
+            from estructo.geometria.solidos import COR_ACO
+            from estructo.modelo.perfis_metalicos import contorno, vazio
+            caminho = QPainterPath()
+            for anel in (contorno(perfil), vazio(perfil)):
+                if anel:
+                    caminho.addPolygon(QPolygonF([self.tela(b / 2 + u * 100, h / 2 + v * 100) for u, v in [*anel, anel[0]]]))
+            p.setPen(QPen(self.cor("texto"), 1.2))
+            p.setBrush(QColor.fromRgbF(*COR_ACO))
+            p.drawPath(caminho)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            self.cota(p, (0, 0), (b, 0), f"{perfil.b:g} mm".replace(".", ","), afastamento=-16)
+            self.cota(p, (0, 0), (0, h), f"{perfil.h:g} mm".replace(".", ","), afastamento=18)
+            return
         if self.tipo == "pilar" and self.valores.get("forma") == "Circular":
             p.setPen(QPen(self.cor("texto"), 1.6))
             p.setBrush(QBrush(self.cor("bloco_pilar")))
@@ -1108,6 +1132,82 @@ class CroquiBloco(Croqui):
             return []
         n = len(self.bloco.estacas)
         return [(f"{n} estacas Ø {_f(self.bloco.estacas[0].diametro * 100)} cm · medidas em cm", "texto_secundario")]
+
+
+class CroquiDente(Croqui):
+    """PRE.12: a elevação da ponta da viga, com o dente ou o apoio sem recorte, as cotas e, com o resultado em dia, os laços e os estribos. Só
+    desenha a entrada e o resultado de `concreto.dente_gerber`."""
+
+    def __init__(self, pai: QWidget | None = None) -> None:
+        super().__init__(pai)
+        self.setObjectName("croquiDente")
+        self.setMinimumHeight(300)
+        self.margem = 64.0
+        self.margem_direita = 30.0
+        self.margem_baixo = 44.0
+        self.dados = None
+        self.resultado = None
+
+    def definir(self, dados, resultado=None) -> None:
+        self.dados, self.resultado = dados, resultado
+        self.update()
+
+    def valido(self) -> bool:
+        d = self.dados
+        return d is not None and min(d.b, d.h) > 0 and (d.dente is None or (d.dente[0] > 0 and 0 < d.dente[1] < d.h))
+
+    def trecho(self) -> float:
+        """m de viga mostrados."""
+        d, r = self.dados, self.resultado
+        minimo = (d.dente[0] if d.dente else 0.0) + 1.1 * d.h
+        return max(minimo, r.ponta.alcance + 0.10) if r is not None else minimo
+
+    def caixa(self) -> QRectF | None:
+        return QRectF(0, 0, self.trecho() * 100, self.dados.h * 100) if self.valido() else None
+
+    def desenhar(self, p: QPainter) -> None:
+        d, r = self.dados, self.resultado
+        L, h, v = self.trecho() * 100, d.h * 100, d.rebaixo * 100
+        c = d.dente[0] * 100 if d.dente else 0.0
+        self.concreto(p, [(L, 0), (c, 0), (c, v), (0, v), (0, h), (L, h)] if d.dente else [(L, 0), (0, 0), (0, h), (L, h)])
+        if r is not None:
+            self._armaduras(p, r)
+        # a reação sob a ponta
+        ponta = self.tela(c / 2 if d.dente else 8.0, v)
+        p.setPen(QPen(self.cor("petroleo"), 2.0))
+        p.drawLine(ponta + QPointF(0, 30), ponta)
+        p.drawLine(ponta, ponta + QPointF(-5, 8))
+        p.drawLine(ponta, ponta + QPointF(5, 8))
+        self.rotulo(p, ponta + QPointF(7, 24), "Vd")
+        if d.dente:
+            self.cota(p, (0, v), (0, h), _f(h - v, 1), afastamento=16)
+            self.cota(p, (c, 0), (c, v), _f(v, 1), afastamento=c * self.esc + 16)
+            self.cota(p, (0, h), (c, h), _f(c, 1), afastamento=12)
+        self.cota(p, (0, 0), (0, h), _f(h, 1), afastamento=38 if d.dente else 16)
+
+    def _armaduras(self, p: QPainter, r) -> None:
+        from estructo.aplicacoes.viga_pre_moldada_desenho import lugares_dos_verticais
+        d = r.dados
+        cob, h = d.cobrimento * 100, d.h * 100
+        p.setPen(QPen(self.cor("petroleo"), 1.3))
+        for peca, xs in lugares_dos_verticais(r.ponta).items():
+            pe = cob + (d.rebaixo * 100 if peca == "estribos" else 0.0)
+            for x in xs:
+                p.drawLine(self.tela(x * 100, pe), self.tela(x * 100, h - cob))
+        for peca, cor, largo in (("costura", self.cor("ambar"), 1.6), ("adicionais", self.cor("ambar"), 1.6), ("tirante", QColor(COR_ACO), 2.6)):
+            x = r.pecas.get(peca)
+            if x is None:
+                continue
+            x0 = cob + (d.dente[0] * 100 if d.dente and peca == "adicionais" else 0.0)
+            p.setPen(QPen(cor, largo))
+            for y in x.y:
+                p.drawLine(self.tela(x0, y * 100), self.tela(x0 + x.perna_cm, y * 100))
+
+    def rodape(self) -> list[tuple[str, str]]:
+        if not self.valido():
+            return []
+        d = self.dados
+        return [(f"{d.nome} · {'dente Gerber' if d.dente else 'apoio sem recorte'} · largura {_f(d.b * 100, 1)} · cotas em cm", "texto")]
 
 
 class CroquiCalice(Croqui):

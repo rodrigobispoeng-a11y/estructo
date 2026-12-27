@@ -26,7 +26,8 @@ from estructo.puncao import do_modelo as dm
 from tools.edificio_teste_tqs import projeto_teste
 
 # D-2324: os oráculos daqui foram escritos com a carga da laje pela largura tributária (D-59)
-pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430", "fundacoes_materiais_classe_antes_d2430", "carga_laje_tributaria_antes_d2324")
+pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430", "fundacoes_materiais_classe_antes_d2430", "carga_laje_tributaria_antes_d2324",
+                                      "puncao_altura_util_camadas")
 
 
 @pytest.fixture(scope="module")

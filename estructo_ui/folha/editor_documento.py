@@ -65,6 +65,7 @@ def _para_frente(janela) -> None:
 
 class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     TITULO_CONFIRMAR = "Detalhe do elemento"
+    VISTA = VistaDocumento                       # o editor das peças metálicas (MET.30) tem a dele
 
     def __init__(self, doc, parent=None, projeto=None, edificio=None, rascunho: bool = False) -> None:
         super().__init__(parent)
@@ -93,7 +94,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         if edificio is not None:            # CD.4: as tags vivas com a descrição atual (o modelo pode ter mudado fora)
             from estructo.desenho import tag_inteligente as ti
             ti.tags_vivas_no_documento(copia, edificio)
-        self.vista = VistaDocumento(copia)
+        self.vista = self.VISTA(copia)
         self.vista.setObjectName("vistaDocumentoProjeto")
         self.vista.edificio_perspectiva = edificio        # 28/11/2026: a imagem da perspectiva no fundo do editor
         self.vista.redesenhar()
@@ -137,6 +138,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         self.igualar_pedido = False
         self.tipo_estribo_pedido = None        # janela do estribo: o tipo novo (quem abriu troca e refaz)
         self.juntar_pedido = None              # «Juntar ferros»/«Agrupar» na viga: a edição (quem abriu refaz)
+        self.edicao_do_pedido = None           # o que se desenhou para o `juntar_pedido`: volta se o modelo recusar
         self.grampo_pedido = None              # «Adicionar grampo» no pilar: (pilar, lance, pedido)
         self.furo_pedido = None
         self.corte_pedido = None
@@ -200,6 +202,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         antes = {"objetos": self.original.objetos, "niveis": getattr(self, "_niveis_ao_abrir", self.original.niveis),
                  "multiplicador": getattr(self.original, "multiplicador", 1),   # multiplicador: 23/11/2026
                  "escala": self.original.escala}                     # escala do detalhe (23/11/2026 19h26)
+        if self.refeitos:                             # MET.28b: a escala escolhida fica na aplicação
+            antes["aplicacao"] = self.original.aplicacao
         if getattr(self, "descartar_pedido", False):             # «Não salvar» no menu Arquivo
             return {}
         campos = {c: getattr(self.vista.doc, c) for c in antes if getattr(self.vista.doc, c) != antes[c]}
@@ -231,6 +235,7 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                 and not self.descartar_pedido and self.alterado()):
             destino = self.perguntar_destino("Salvar desenho")
             if destino is None:
+                self._esquecer_pedidos()
                 return
             self.salvar_pedido = destino
         if not self.descartar_pedido and self.alterado():        # P.15d2: como na janela da sapata
@@ -240,9 +245,21 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
                                              + "\n\nGravar no projeto assim mesmo? O erro ARM-01 fica na Central de "
                                              "avisos."):
                 self.mensagem.setText("Não foi gravado: armadura abaixo da calculada")
-                self.verificar_pedido = False
+                self._esquecer_pedidos()
                 return
         super().accept()
+
+    def _esquecer_pedidos(self) -> None:
+        """A janela continua aberta: o que se pediu ao fechar (outra planta, novo, salvar como, igualar...) não fica para o
+        OK seguinte."""
+        for nome in ("verificar_pedido", "igualar_pedido", "reabrir_pedido", "descartar_pedido", "diagramas_pedido"):
+            setattr(self, nome, False)
+        for nome in ("novo_pedido", "abrir_pedido", "salvar_pedido", "salvar_como_pedido", "trocar_planta_pedido"):
+            setattr(self, nome, None)
+        if self.seletor_planta is not None:
+            self.seletor_planta.setCurrentIndex(max(0, self.seletor_planta.findData(self.original.id)))
+        if hasattr(self, "limpar_pedidos_do_modelo"):
+            self.limpar_pedidos_do_modelo()
 
     def trocar_planta(self) -> None:
         """Pede à janela principal a outra planta (grava a edição desta e reabre o editor com a escolhida)."""
@@ -359,7 +376,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
     def trocar_documento(self, doc) -> None:
         """Põe o documento `doc` nesta janela no lugar do atual (já gravado), mantendo o zoom e o centro."""
         vista = self.vista.estado_da_vista()
-        self.original = doc
+        outro = doc.id != self.original.id
+        self.original, self.refeitos = doc, ()
         self.vista.abrir(copy.deepcopy(doc))
         if hasattr(self, "preparar_documento_no_editor"):
             self.preparar_documento_no_editor()           # níveis travados como ao abrir (revisão de 27/11/2026)
@@ -375,6 +393,8 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
             if hasattr(self, refazer):
                 getattr(self, refazer)()
         self.vista.documentoMudou.emit()
+        if outro and hasattr(self, "_laje_estado"):
+            self.planta_trocada()
 
     def estado_da_janela(self) -> tuple:
         """Geometria, maximizada e zoom/centro do desenho: a outra planta abre onde esta estava, como a troca de nível
@@ -549,3 +569,12 @@ class JanelaDocumentoProjeto(ArquivoEditor, EdicaoDocumento, QDialog):
         if self.janela_3d is not None:
             self.janela_3d.close()
         super().done(r)
+
+
+def janela_do_documento(doc, parent=None, **opcoes) -> JanelaDocumentoProjeto:
+    """O editor do desenho: o das peças metálicas (MET.30) para os da estrutura metálica, o de armaduras para os outros."""
+    from estructo.desenho.cotas_metalica import da_metalica
+    if da_metalica(doc):
+        from estructo_ui.folha.editor_metalica import JanelaDesenhoMetalica
+        return JanelaDesenhoMetalica(doc, parent, **opcoes)
+    return JanelaDocumentoProjeto(doc, parent, **opcoes)

@@ -78,6 +78,17 @@ def test_a_viga_nao_conta_onde_nao_tem_barra():
     assert m["v"] == pytest.approx((-20.0, -20.0), rel=1e-9)
 
 
+def test_na_nervurada_a_viga_so_conta_nas_barras_dela():
+    """D-3120: lido do «ENGAST» do FOR0006M.GRE da OBRA-8 (nervurada, só leitura): antes da primeira barra da viga e depois da
+    última a seção é só das barras que ela corta. D-2665: no vazio entre duas barras da viga também (OBRA-7: 312 seções, a soma das outras
+    dá 0,99 do P·e). À mão, duas nervuras de 0,15 e a viga de 0,60 com barras de 1 a 2 e de 3 a 4 m: 0,15/0,90 = 1/6 nelas, 1/2 fora."""
+    laje = "grelha_laje"
+    nervuras = [(f"{r}{x}", float(x), x + 1.0, y, 0.0, "NERVURA", laje) for r, y in (("n", -0.6), ("p", 0.6)) for x in range(5)]
+    m = _repartir([*nervuras, ("v1", 1.0, 2.0, 0.0, 0.0, "VIGA", "grelha_viga"), ("v3", 3.0, 4.0, 0.0, 0.0, "VIGA", "grelha_viga")])
+    for x, parte in ((0, 1 / 2), (1, 1 / 6), (2, 1 / 2), (3, 1 / 6), (4, 1 / 2)):
+        assert m[f"n{x}"] == pytest.approx((-20.0 * parte,) * 2, rel=1e-9), x
+
+
 def _barra(i, x0, x1, y, sec="NERVURA", tipo="grelha_laje"):
     return (i, x0, x1, y, 0.0, sec, tipo)
 

@@ -58,7 +58,7 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     if copiar:
         dados = copy.deepcopy(dados)
     e = dados["edificio"]
-    elementos = list(e.get("pilares", []))
+    elementos = [*e.get("pilares", []), *e.get("barras_metalicas", []), *e.get("nos_metalicos", [])]
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):
@@ -77,12 +77,16 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
         x.update(limpo)
     for chave in FORA_DA_ASSINATURA:
         e.pop(chave, None)
-    from estructo.modelo.pre_moldado import PRE_MOLDADA, sem_dados_inativos
+    from estructo.modelo.pre_moldado import criterios_de_outro_tipo, sem_dados_inativos
     e = dados["edificio"] = sem_dados_inativos(e)
-    if e.get("tipo_estrutura") != PRE_MOLDADA:               # PRE.3: o hash do moldado no local não muda
-        dados["criterios"] = [c for c in dados["criterios"] if not c["chave"].startswith("pre_moldados_")]
+    fora = criterios_de_outro_tipo(e.get("tipo_estrutura"))      # PRE.3 e MET.21: o hash do moldado no local não muda
+    dados["criterios"] = [c for c in dados["criterios"] if not c["chave"].startswith(fora)]
     e["pavimentos"] = [sem_desenho(p) for p in e.get("pavimentos", [])]   # cortes da planta são desenho
     e["pilares"] = sorted(e.get("pilares", []), key=lambda d: d["id"])
+    if "barras_metalicas" in e:                              # MET.20c
+        e["barras_metalicas"] = sorted(e["barras_metalicas"], key=lambda d: d["id"])
+    if "nos_metalicos" in e:                                 # MET.20g
+        e["nos_metalicos"] = sorted(e["nos_metalicos"], key=lambda d: d["id"])
     for pav in e.get("pavimentos", []):
         for nome in ("vigas", "lajes", "aberturas", "bordos", "furos_viga", "escadas", "blocos", "muros", "sapatas",
                      "tubuloes", "vigas_alavanca", "cortinas", "sondagens", "consolos"):
@@ -94,10 +98,14 @@ def _sem_revisao(dados: dict, copiar: bool = True) -> dict:
     return _numeros(dados)
 
 
-def conteudo(projeto, edificio) -> dict:
+def conteudo(projeto, edificio, inteiro=None) -> dict:
+    """`inteiro`: o edifício, quando `edificio` já é a cópia sem a documentação (`calcular_hash`)."""
+    from estructo.cargas.guarda_corpos import lidas_pelo_calculo
+    macros = lidas_pelo_calculo(inteiro or edificio)                     # AS.5
     criterios = sorted((asdict(c) for c in projeto.criterios),
                        key=lambda c: (c["escopo"], c["alvo"], c["chave"], c["id"]))
-    return _canonico({"edificio": asdict(edificio), "criterios": criterios, "norma": projeto.norma})
+    return _canonico({"edificio": asdict(edificio), "criterios": criterios, "norma": projeto.norma,
+                      **({"macros_no_calculo": macros} if macros else {})})
 
 
 def calcular_hash(projeto, edificio) -> str:
@@ -110,7 +118,7 @@ def calcular_hash(projeto, edificio) -> str:
     for chave in FORA_DA_ASSINATURA:
         if hasattr(leve, chave):
             setattr(leve, chave, None)
-    texto = json.dumps(_sem_revisao(conteudo(projeto, leve), copiar=False), sort_keys=True, ensure_ascii=False,
+    texto = json.dumps(_sem_revisao(conteudo(projeto, leve, edificio), copiar=False), sort_keys=True, ensure_ascii=False,
                        separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(texto.encode("utf-8")).hexdigest()
 

@@ -42,7 +42,7 @@ NIVEL_TQS_PADRAO: dict[tuple[str, str], int] = {
     ("Pilar", "contorno"): 3, ("Pilar", "morre"): 4, ("Pilar", "preenchimento"): 6, ("Pilar", "hachura_continua"): 6,
     ("Pilar", "centro"): 242, ("Pilar", "titulo"): 9, ("Pilar", "dimensao"): 12,
     ("Laje", "titulo"): 10, ("Laje", "dimensao"): 13, ("Laje", "desnivel_negativo"): 60,
-    ("Laje", "desnivel_positivo"): 60, ("Laje", "direcao"): 240,
+    ("Laje", "desnivel_positivo"): 60, ("Laje", "direcao"): 240, ("Laje", "paineis"): 208,
     ("Abertura", "contorno"): 241, ("Abertura", "diagonais"): 241,
     ("Escada", "contorno"): 25, ("Escada", "degraus"): 25,
     ("Cubeta", "contorno"): 251, ("Cubeta", "interno"): 252, ("Cubeta", "enchimento"): 208,

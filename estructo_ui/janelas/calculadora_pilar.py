@@ -270,6 +270,8 @@ class JanelaCalculadoraPilar(QDialog):
         self.erro: str | None = None
         self.opcoes = _opcoes_do_pai(pai)
         self._interacao = None
+        self.painel_verificacao = None                 # R.15: o resultado do pilar do modelo que abriu a calculadora
+        self._entre_travamentos = False                # D-2280, do lance do modelo
 
         def campo(nome, grandeza, valor, **kw):
             c = CampoNumerico(grandeza, valor, unidade=u.unidade_de_apresentacao(grandeza, perfil), **kw)
@@ -382,7 +384,7 @@ class JanelaCalculadoraPilar(QDialog):
         self.botao_interacao.setObjectName("abrirInteracao")
         self.botao_interacao.setToolTip("Abre a aba da interação com a seção escolhida")
         self.botao_interacao.clicked.connect(self.abrir_interacao)
-        cabecalho = CabecalhoFerramenta("Pilar isolado")
+        cabecalho = self._cabecalho = CabecalhoFerramenta("Pilar isolado")
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
         # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
@@ -433,7 +435,7 @@ class JanelaCalculadoraPilar(QDialog):
         cd = QVBoxLayout(direita)
         cd.setContentsMargins(0, 0, 0, 0)
         cd.addWidget(self.abas, 1)
-        divisor = QSplitter()
+        divisor = self._divisor = QSplitter()
         divisor.addWidget(rolagem)
         divisor.addWidget(direita)
         divisor.setStretchFactor(1, 1)
@@ -447,6 +449,7 @@ class JanelaCalculadoraPilar(QDialog):
         lc.setContentsMargins(12, 10, 12, 10)
         lc.setSpacing(10)
         lc.addWidget(self.faixa_info)
+        self._corpo = lc
         lc.addWidget(divisor, 1)
         divisor.setHandleWidth(10)
         caixa.addWidget(corpo, 1)
@@ -502,7 +505,7 @@ class JanelaCalculadoraPilar(QDialog):
             estribo_mm=self.estribo.currentData(), metodo=self.metodo.currentData(), n=self.n.valor(),
             mx_topo=self.mx_topo.valor(), my_topo=self.my_topo.valor(), mx_base=self.mx_base.valor(),
             my_base=self.my_base.valor(), vx=self.vx.valor(), vy=self.vy.valor(), t=self.t.valor(),
-            opcoes=self.opcoes)
+            opcoes=self.opcoes, le_entre_travamentos=self._entre_travamentos)
 
     def documentos_do_detalhe(self) -> list:
         """P.12d6b: o detalhe do lance pelo desenho dos pilares do modelo (`calculadoras_detalhe.documento_pilar`)."""
@@ -533,6 +536,48 @@ class JanelaCalculadoraPilar(QDialog):
                 self.resultado, self.erro = calc.calcular(d), None
             except (SemArranjo, ValueError) as e:
                 self.resultado, self.erro = None, str(e)
+        self._mostrar_resultado("Resultado das entradas atuais; \"Atende\" vale só para as verificações executadas."
+                                if self.painel_verificacao is None else
+                                "Resultado só da combinação dos campos; o do edifício volta ao escolher o lance na tabela.")
+
+    def mostrar_elemento(self, verificacao, dados_do_lance, modelo_mudou: bool = False) -> None:
+        """R.15: abre com o pilar do modelo: os lances no alto e, embaixo, a entrada e o `ResultadoPilar` do processamento do
+        lance escolhido (todas as combinações dele). `dados_do_lance(LanceProcessado)` → (`DadosPilar`, combinação)."""
+        from estructo_ui.janelas.painel_verificacao import PainelVerificacao, por_painel
+        por_painel(self, self._corpo, PainelVerificacao(verificacao, " ", modelo_mudou), self.faixa_info, self._divisor,
+                   self._cabecalho)
+        self.painel_verificacao.escolhida.connect(
+            lambda i: self._carregar_lance(verificacao.linhas[i].dados, dados_do_lance))
+        self.painel_verificacao.escolher(verificacao.governa)
+
+    def _carregar_lance(self, la, dados_do_lance) -> None:
+        try:
+            d, combinacao = dados_do_lance(la)
+        except (ValueError, KeyError) as e:                # o lance sem esforços, ou que já não está no modelo
+            self.resultado, self.erro = None, la.erro or str(e)
+            self._mostrar_resultado("")
+            return
+        combos = [(self.forma, d.forma), (self.fck, d.fck), (self.estribo, d.estribo_mm), (self.metodo, d.metodo)]
+        for combo, v in combos:
+            i = next((k for k in range(combo.count()) if combo.itemData(k) == v), -1)
+            if i < 0:                                      # valor do projeto fora da lista da calculadora
+                combo.addItem(f"{v:g}".replace(".", ",") if isinstance(v, float) else str(v), v)
+                i = combo.count() - 1
+            combo.setCurrentIndex(i)
+        for nome in ("esp_x", "esp_y", "esp_x2", "h2", "b", "h", "cobrimento", "comprimento", "le_x", "le_y", "n",
+                     "mx_topo", "my_topo", "mx_base", "my_base", "vx", "vy", "t"):
+            getattr(self, nome).definir_valor(getattr(d, nome))
+        self.opcoes, self._entre_travamentos = d.opcoes, d.le_entre_travamentos
+        self.painel_verificacao.dica.setText(
+            f"Clique num lance para vê-lo na calculadora. Os campos trazem só a combinação que governa ({combinacao}): "
+            "calcular de novo verifica o que está neles e não altera o modelo.")
+        self.resultado, self.erro = (la.resultado, None) if la.erro is None else (None, la.erro)
+        self._visibilidade()
+        self.resumo.desenho.comprimento = d.comprimento
+        self._mostrar_resultado("Resultado do último processamento do edifício, com todas as combinações do lance.")
+
+    def _mostrar_resultado(self, estado: str) -> None:
+        """`self.resultado` (ou `self.erro`) nas abas e na faixa de estado."""
         self.botao_interacao.setEnabled(self.resultado is not None)
         self._mostradas = self._secoes_mostradas() if self.resultado is not None else []
         self._indice_secao = None
@@ -543,8 +588,7 @@ class JanelaCalculadoraPilar(QDialog):
             self.faixa_estado.definir(FALHA, f"Sem resultado: {(self.erro or '').rstrip('.')}. Nenhum valor anterior é "
                                       "mostrado.")
         else:
-            self.faixa_estado.definir(ATUALIZADO, "Resultado das entradas atuais; \"Atende\" vale só para as "
-                                      "verificações executadas.")
+            self.faixa_estado.definir(ATUALIZADO, estado)
         self._descartar_interacao()
         if self.abas.currentWidget() is self.aba_interacao:
             self._montar_interacao()

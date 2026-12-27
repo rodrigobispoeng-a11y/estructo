@@ -71,6 +71,8 @@ def plantas_alteradas(dif) -> list[str]:
     plantas: set[str] = set()
     for entrada in (*dif.criados, *dif.alterados, *dif.apagados):
         plantas |= _plantas_da_entrada(entrada)
+    if getattr(dif, "niveis", None):                   # AS.2d: a cota de um pavimento muda também os vizinhos
+        plantas |= {n.id for n in dif.niveis[1]}
     return sorted(plantas)
 
 
@@ -147,6 +149,8 @@ def _detalha(doc, entrada, nome: str) -> bool:
     ap = campo_do_item(doc, "aplicacao") or {}
     if isinstance(ap, dict):
         ids |= {ap.get(k) for k in _CHAVES_DO_ELEMENTO if ap.get(k)}
+        if ap.get("tipo") in ("painel_pi", "montagem_paineis_pi"):      # PRE.23: a peça sai em várias lajes
+            ids |= set(ap.get("lajes") or ())
         if isinstance(ap.get("conjunto"), dict):           # VI.10e8: os lances e o patamar que saem num detalhe só
             ids |= {*(ap["conjunto"].get("lances") or ()), ap["conjunto"].get("patamar")}
     if entrada.id in ids:

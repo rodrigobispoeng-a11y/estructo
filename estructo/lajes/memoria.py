@@ -74,9 +74,61 @@ def _armadura(cam: dm.Camada, fmt: _Fmt, h: float, cob: float, posicao: str) -> 
     return s + [f"aviso: {a}" for a in cam.avisos]
 
 
+def _memoria_alveolar(lp) -> list[ItemMemoria]:
+    """PRE.8b: um item por grupo de painéis de mesmo vão e sobrecarga."""
+    from estructo.modelo.pecas_alveolares import kgf, texto_da_falta, texto_do_apoio, textos_da_concentrada
+    v = lp.alveolar
+    if v.motivo or not v.paineis:
+        return [ItemMemoria(lp.nome, [lp.erro or "laje sem painéis"], ok=False)]
+    grupos: dict[tuple, list] = {}
+    for k, p in enumerate(v.paineis, 1):
+        grupos.setdefault((round(p.vao, 3), round(p.sobrecarga, 3), p.limite, p.motivo, p.apoio_curto, round(p.concentradas, 3)), []).append((k, p))
+    saida = []
+    for lista in grupos.values():
+        p = lista[0][1]
+        quais = f"{len(lista)} painéis" if len(lista) > 1 else "1 painel"
+        linhas = [f"vão = distância entre as faces dos apoios + 0,3·h de cada lado = {_n(p.vao)} m (NBR 6118:2023, 14.6.2.4)"]
+        if p.motivo:
+            linhas.append(f"NÃO VERIFICADO: {p.motivo}")
+        else:
+            linhas.append(f"sobrecarga, sem o painel nem a capa da tabela = {kgf(p.sobrecarga)} kgf/m² ({_n(p.sobrecarga)} kN/m²), "
+                          "soma dos valores característicos, como na tabela")
+            linhas += textos_da_concentrada(p)
+            linhas.append(texto_da_falta(p) if not p.ok else f"limite do fabricante nesse vão = {kgf(p.limite)} kgf/m² com {v.armacao}: "
+                          f"{_n(100 * p.aproveitamento, 0)} % OK")
+            linhas.append(f"apoio de {_n(min(x.apoio for _k, x in lista) * 100, 1)} cm; pela NBR 14861:2022, 7.9.2, mínimo de {_n(p.apoio_norma * 100, 1)} cm; metade da "
+                          f"altura do painel, recomendada: {_n(p.apoio_recomendado * 100, 1)} cm")
+        if p.apoio_curto:
+            linhas.append(f"aviso: {texto_do_apoio(p)}")
+        saida.append(ItemMemoria(f"{lp.nome}: {quais} com vão de {_n(p.vao)} m", linhas, ok=p.ok))
+    return saida
+
+
+def _memoria_do_pi(lp) -> list[ItemMemoria]:
+    """PRE.23: um item por peça da laje."""
+    from estructo.lajes import paineis_pi as lpi
+    v, saida = lp.pi, []
+    if not v.paineis:
+        return [ItemMemoria(lp.nome, [lp.erro or "laje sem painéis"], ok=False)]
+    for motivo in dict.fromkeys(p.motivo for p in v.paineis if p.motivo):
+        nomes = ", ".join(dict.fromkeys(p.peca.nome for p in v.paineis if p.motivo == motivo))
+        saida.append(ItemMemoria(f"{lp.nome}: {nomes}", [f"NÃO VERIFICADO: {motivo}"], ok=False))
+    for peca in v.pecas:
+        meus = [p for p in v.paineis if p.peca is peca and not p.motivo]
+        if not meus:
+            continue
+        titulo = f"{lp.nome}: {len(meus)} {'painéis' if len(meus) > 1 else 'painel'} {peca.nome}"
+        saida.append(ItemMemoria(titulo, lpi.linhas_da_memoria(peca) if peca.armado else [f"não atende: {peca.falha}"], ok=peca.ok))
+    return saida
+
+
 def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     """Os itens da memória da laje processada `lp` (`lajes.processamento.LajeProcessada`). `vizinhas`: laje_id →
     LajeProcessada, para o negativo de continuidade (o momento da outra laje)."""
+    if getattr(lp, "alveolar", None) is not None:
+        return _memoria_alveolar(lp)
+    if getattr(lp, "pi", None) is not None:
+        return _memoria_do_pi(lp)
     if lp.dimensionamento is None:
         return [ItemMemoria(lp.nome, [lp.erro or "laje sem dimensionamento"], ok=False)]
     if getattr(lp, "trelicada", None) is not None:
@@ -96,7 +148,9 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         + (f"armada em uma direção (λ > {_n(pa.lambda_lim)})" if pa.uma_direcao else "armada em duas direções"),
         f"h = {_n(pa.h * 100, 0)} cm, fck = {_n(dim.parametros.fck, 0)} MPa, c = {_n(cob * 100, 1)} cm",
         f"esforços: grelha do pavimento, envoltória das combinações de ELU, por metro (M da barra / largura "
-        f"tributária); {mom.barras} barras da laje"])]
+        f"tributária); {mom.barras} barras da laje",
+        *([f"laje em balanço com h < 19 cm: γn = {_n(lp.gama_n)} (NBR 6118:2023 13.2.4.1), já nos momentos e no Md,mín"]
+          if getattr(lp, "gama_n", 1.0) > 1.0 else [])])]
     d_baixo = max((c.d for c in dim.camadas if c.face == dm.INFERIOR), default=0.0)
     regs = fx.desenho_da_laje(lp, 0.0, vizinhas) if getattr(lp, "faixas_editadas", None) else []
     for cam in dim.camadas:
@@ -148,8 +202,11 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                 it.titulo = (f"{cam.papel.capitalize()} {fp.pilar}: barras em {cam.direcao}, faixa {eixo} = "
                              f"{_n(fp.t0)} a {_n(fp.t1)} m ({'sobre o pilar' if fp.zona == 'pilar' else 'lateral'})")
                 if fp.alinhamentos:
-                    it.linhas.append(f"picos de m− a até meia dimensão do pilar + uma malha do eixo dele: "
+                    it.linhas.append("picos de m− a até meia dimensão do pilar + uma malha do eixo dele: "
                                      + _faixas_txt(fp.alinhamentos, eixo))
+                if fp.apoio and (fp.apoio[0] < fp.u0 - 1e-6 or fp.apoio[1] > fp.u1 + 1e-6):
+                    it.linhas.append(f"os picos e o trecho de m− são procurados também na seção dos pilares vizinhos da fila, de "
+                                     f"{cam.direcao} = {_n(fp.apoio[0])} a {_n(fp.apoio[1])} m (hipótese da D-3023)")
                 if fp.alinhamentos and cam.md < max(f.m for f in fp.alinhamentos) - 1e-6:
                     it.linhas.append(f"Md da faixa = {fmt.m(cam.md)}, o que pede mais aço: a altura da seção muda na borda do "
                                      "capitel (dentro, a do capitel; fora, a da laje; D-2900)")
@@ -179,12 +236,15 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
             if fs:
                 it.linhas.append(f"faixas junto de {ap.viga} em {lp.nome}: " + _faixas_txt(fs, eixo))
                 it.linhas.append(_pico_txt(max(fs, key=lambda f: f.m), fmt, eixo))
-            it.linhas.append(f"{lp.nome}: {fmt.m(ma)}; {ap.vizinha}: "
-                             + (fmt.m(mb) if mb is not None else "—")
-                             + ("" if cam.lado in mom.apoios else " → Md = o maior (hipótese conservadora da D-443)"))
+            if cam.na_viga_de_desnivel:
+                it.linhas.append(f"{lp.nome}: {fmt.m(ma)} → Md da barra desta laje; a de {ap.vizinha} tem o momento e a altura dela (D-4170)")
+            else:
+                it.linhas.append(f"{lp.nome}: {fmt.m(ma)}; {ap.vizinha}: "
+                                 + (fmt.m(mb) if mb is not None else "—")
+                                 + ("" if cam.lado in mom.apoios else " → Md = o maior (hipótese conservadora da D-443)"))
             if cam.lado in mom.apoios:
                 it.linhas += _apoio_txt(mom.apoios[cam.lado], fmt, eixo)
-            if any(a.startswith(f"{cam.lado}: desnível") for a in getattr(lp, "avisos", ())):
+            if cam.na_viga_de_desnivel:
                 it.linhas.append(f"viga de desnível: o negativo são duas barras, uma em cada laje, com o maior entre a "
                                  f"regra da continuidade e ℓx/4 para dentro dela e ancoradas em {ap.viga} (reta até a "
                                  "face de fora e dobra com o resto de ℓb,nec em má aderência, 9.4.2.5 e 9.3.1); "
@@ -200,7 +260,7 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
             else:
                 it.linhas.append(f"sem momento negativo na grelha junto de {ap.viga}: só a armadura mínima")
         h = pa.h
-        if cam.papel == dm.NEGATIVA_CONTINUIDADE:
+        if cam.papel == dm.NEGATIVA_CONTINUIDADE and not cam.na_viga_de_desnivel:
             h = min(h, (vizinhas or {}).get(pa.apoios[cam.lado].vizinha_id, lp).painel.h)
         if cam.face == dm.INFERIOR:
             posicao = "camada de baixo, d = h − c − ø/2" if cam.d >= d_baixo - 1e-9 else \
@@ -271,6 +331,14 @@ def _apoio_txt(ap, fmt: _Fmt, eixo: str) -> list[str]:
     return linhas
 
 
+def _da_peca(par) -> list[str]:
+    """PRE.8e (D-3310): os materiais da vigota do edifício pré-moldado, quando não são os da laje."""
+    if par.cobrimento_vigota is None:
+        return []
+    return [f"vigota pré-moldada: cobrimento de {_n(par.cobrimento_vigota * 100, 1)} cm nas barras dela (NBR 9062:2017 9.2.1.1); fck = menor entre "
+            f"a vigota e a capa, e armaduras mínimas com o maior, {_n(par.fck_das_minimas, 0)} MPa (D-3310)"]
+
+
 def memoria_trelicada(lp) -> list[ItemMemoria]:
     """Fatia 5 (22/11/2026): memória da laje treliçada: seção T da vigota, treliça, cada tipo de vigota com o pico
     da grelha, As calculada e mínima, adicional e cortante; os negativos da capa como na maciça."""
@@ -283,6 +351,7 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
         f"vigotas em {tr.direcao}, vão entre eixos {_n(pa.vao_x if tr.direcao == 'x' else pa.vao_y)} m; "
         f"h = {_n(s.h * 100, 0)} cm (capa {_n(s.hf * 100, 0)} cm), intereixo {_n(s.intereixo * 100, 1)} cm, "
         f"fck = {_n(par.fck, 0)} MPa, c = {_n(par.cobrimento * 100, 1)} cm",
+        *_da_peca(par),
         f"seção T (NBR 6118:2023 14.6.2.2): bw = {_n(s.bw * 100, 1)} cm (nervura em cima), "
         f"bf = {_n(s.bf * 100, 1)} cm, hf = {_n(s.hf * 100, 0)} cm",
         f"treliça {t.nome} (NBR 14862): altura {_n(t.altura * 100, 0)} cm, banzo superior ø{t.phi_superior:g}, "
@@ -298,7 +367,7 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
                          + ", ".join(_n(c) for c in tipo.coords) + " m", ok=all(v.ok for v in vs), papel="vigota")
         it.linhas += [
             f"Md = {fmt.m(pior.md, False)} por vigota (alinhamento {eixo} = {_n(pior.coord)} m, {pior.combinacao})",
-            f"d = {_n((s.h - par.cobrimento - t.phi_inferior / 2000) * 100, 2)} cm",
+            f"d = {_n((s.h - par.cobrimento_da_vigota - t.phi_inferior / 2000) * 100, 2)} cm",
             f"As,calc = {_n(pior.as_calc, 3)} cm² (17.2, seção T), As,mín = {_n(pior.as_min, 3)} cm² (17.3.5.2.1)",
             f"treliça: {_n(pior.as_trelica, 3)} cm² de CA-60 = {_n(pior.as_trelica_ca50, 3)} cm² de CA-50; adicional: "
             + (f"{n} ø{phi:g} = {_n(pior.as_adicional, 3)} cm², com dobra de {tipo.prolongamento} cm (10φ) em "
@@ -316,6 +385,10 @@ def memoria_trelicada(lp) -> list[ItemMemoria]:
                          f"{_n(s.h * 100, 0)} cm por intereixo (D-448); As por metro = As da nervura / intereixo")
         it.linhas += _armadura(cam, fmt, s.h, par.cobrimento, "barra na capa")
         saida.append(it)
+    if tr.montagem is not None:
+        from estructo.lajes import vigota_montagem as vm
+        linhas, ok = vm.memoria(lp)
+        saida.append(ItemMemoria(f"{lp.nome}: saque, montagem e escoramento das vigotas", linhas, ok=ok, papel="montagem"))
     if lp.estribos_do_shaft:
         it = ItemMemoria(f"{lp.nome}: estribos junto do shaft (D-2546)", ok=all(f.estribo.ok for f in lp.estribos_do_shaft),
                          papel="estribo")

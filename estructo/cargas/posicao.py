@@ -20,14 +20,14 @@ def _dentro(ponto, contorno) -> bool:
 
 
 def _contornos_dos_pilares(edificio, pav):
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     from estructo.modelo.elementos import lance_no_nivel
     for pilar in edificio.pilares:
         lance = lance_no_nivel(edificio, pilar, pav.id)          # o que sobe ou, se morre aqui, o que chega
         if lance is None:
             continue
         try:
-            yield pilar, list(contorno_do_pilar(pilar, lance))
+            yield pilar, list(caixa_do_pilar(pilar, lance))
         except (TypeError, ValueError, IndexError):
             continue
 
@@ -98,7 +98,7 @@ _MEMO_CONTORNOS = None
 def contornos_pelo_valor(edificio, pav) -> list:
     """[(pilar, contorno, caixa) ou a falha guardada], na ordem de `_contornos_dos_pilares`, com os mesmos itens."""
     global _MEMO_CONTORNOS
-    from estructo.geometria.solidos import contorno_do_pilar
+    from estructo.geometria.solidos import caixa_do_pilar
     from estructo.modelo.assinaturas import MemoPeloValor, assinatura, escalares_das_plantas
     from estructo.modelo.elementos import lance_no_nivel
     if _MEMO_CONTORNOS is None:
@@ -118,7 +118,7 @@ def contornos_pelo_valor(edificio, pav) -> list:
                 valor = None
                 if lance is not None:
                     try:
-                        contorno = list(contorno_do_pilar(pilar, lance))
+                        contorno = list(caixa_do_pilar(pilar, lance))
                     except (TypeError, ValueError, IndexError):
                         contorno = None
                     if contorno is not None:

@@ -107,7 +107,17 @@ def _lances(pilar: dict, nome_planta: dict[str, str]) -> dict[str, dict]:
     return {nome_planta.get(_chave(lc["planta"]), _chave(lc["planta"])): lc for lc in pilar["lances"]}
 
 
+def perfil(d: dict) -> str:
+    """MET.21d: o nome do perfil de aço da viga ou do lance no pacote (o do TQS, se o catálogo não o tem); "" no concreto."""
+    p = d.get("perfil") or {}
+    return p.get("fora_do_catalogo") or p.get("nome", "")
+
+
 def _mesma_secao(a: dict, b: dict) -> bool:
+    if perfil(a) or perfil(b):                  # o I repete a cada 180°; o U, só na volta inteira
+        volta = 180.0 if (a.get("perfil") or b["perfil"])["forma"] == "I" else 360.0
+        giro = abs(a.get("angulo", 0.0) - b.get("angulo", 0.0)) % volta
+        return perfil(a) == perfil(b) and min(giro, volta - giro) <= TOL_GRAUS
     if a["secao"] != b["secao"]:
         return False
     if a["secao"] == "C":
@@ -131,6 +141,8 @@ def _mesma_secao(a: dict, b: dict) -> bool:
 
 
 def _secao_txt(lc: dict) -> str:
+    if perfil(lc):
+        return perfil(lc) + (f" a {_n(lc['angulo'])}°" if abs(lc["angulo"]) > TOL_GRAUS else "")
     if lc["secao"] == "C":
         return f"Ø{_n(lc['b'])}"
     if lc["secao"] == "P":
@@ -230,7 +242,9 @@ def conferir(origem: dict, tqs: dict) -> Resultado:
         contagem["vigas"] += len(comuns)
         for k in comuns:
             a, b = vo[k], vt[k]
-            for campo in ("b", "h"):
+            if perfil(a) != perfil(b):
+                difs.append(Diferenca(planta, a["nome"], "perfil", perfil(a) or "concreto", perfil(b) or "concreto"))
+            for campo in () if perfil(a) or perfil(b) else ("b", "h"):
                 if abs(a[campo] - b[campo]) > TOL_CM:
                     difs.append(Diferenca(planta, a["nome"], f"{campo} (cm)", _n(a[campo]), _n(b[campo])))
             if abs(a.get("dfs", 0.0) - b.get("dfs", 0.0)) > TOL_CM:

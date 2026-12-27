@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import weakref
+from dataclasses import replace
 
 from estructo.analitico import apoio_da_peca as adp
 from estructo.analitico import combinacoes as cm
@@ -132,26 +133,29 @@ def estacoes_da_viga(snap: ct.AnalysisSnapshot, eixos_das_barras: dict, barras: 
     if any(q[0] < p[0] - TOL_S for p, q in zip(pontos, pontos[1:])):
         raise ErroLeitura(f"Barras da viga {viga_id} sobrepostas ao longo do eixo.")
     if eixo is not None:
-        pontos = _ate_o_eixo_do_apoio(pontos, bracos_da_peca(snap, barras, viga_id, eixo))
+        pontos = _ate_o_eixo_do_apoio(snap, pontos, bracos_da_peca(snap, barras, viga_id, eixo))
     return pontos, geometria
 
 
 def bracos_da_peca(snap: ct.AnalysisSnapshot, barras, viga_id: str, eixo) -> list[tuple]:
-    """PRE.6b: [(s do eixo do apoio, s do ponto em que a peça assenta, lado, barra rígida)] da viga pré-moldada, em ordem de s.
+    """PRE.6b: [(s do eixo do apoio, s do ponto em que a peça assenta, lado, barra rígida, `PontaAssentada`)] da viga pré-moldada, em ordem de s.
     «inicio»: a peça sai do apoio; «fim»: chega a ele. No pórtico a ligação é o offset da ponta, e a barra rígida é None."""
     saida = []
     for p in adp.pontas_assentadas(snap, viga_id, barras):
         no_comeco = (p.ponta == "i") == (_origem(p.barra, viga_id).sentido >= 0)
-        saida.append((posicao_no_eixo(eixo, p.apoio)[0], posicao_no_eixo(eixo, p.fora)[0], "inicio" if no_comeco else "fim", p.rigida))
+        saida.append((posicao_no_eixo(eixo, p.apoio)[0], posicao_no_eixo(eixo, p.fora)[0], "inicio" if no_comeco else "fim", p.rigida, p))
     return sorted(saida, key=lambda x: (x[0], x[2] == "inicio"))
 
 
-def _ate_o_eixo_do_apoio(pontos: list, bracos) -> list:
+def _ate_o_eixo_do_apoio(snap, pontos: list, bracos) -> list:
     """PRE.6b (D-2838): a peça pré-moldada para no ponto em que assenta. Entre ele e o eixo do apoio o diagrama fica com o valor
     do ponto de apoio, do lado do vão: interpolar de uma peça à outra, ou ler a ponta que passa do apoio, daria um cortante
-    menor do que o da peça junto ao apoio."""
-    for s_apoio, s, lado, _b in bracos:
-        if lado == "inicio" and s > s_apoio + TOL_S:
+    menor do que o da peça junto ao apoio. A viga que depois da solidarização vai até o pilar (PRE.6j, D-2975) guarda assim só o peso
+    próprio; os outros casos se leem na barra dela até o eixo."""
+    for s_apoio, s, lado, _b, ponta in bracos:
+        if ponta.trecho:
+            pontos = _com_o_peso_do_ponto_de_apoio(snap, pontos, ponta, lado) if ponta.so_no_peso else pontos
+        elif lado == "inicio" and s > s_apoio + TOL_S:
             k = max((i for i, p in enumerate(pontos) if p[0] <= s + TOL_S and p[0] > s_apoio + TOL_S), default=None)
             de = next((i for i, p in enumerate(pontos) if p[0] > s_apoio + TOL_S), None)
             if k is None or de is None:
@@ -170,9 +174,23 @@ def _ate_o_eixo_do_apoio(pontos: list, bracos) -> list:
     return pontos
 
 
+def _com_o_peso_do_ponto_de_apoio(snap, pontos: list, ponta, lado: str) -> list:
+    """As estações entre o ponto de apoio e o pilar leem o peso próprio na barra rígida, no ponto de apoio: a reação inteira da peça, também
+    com a laje que ela recebe em balanço além dele."""
+    no_apoio = cm.Estacao(ponta.rigida.id, cm._comprimento(snap, ponta.rigida) if lado == "inicio" else 0.0, "esq")
+    return [(s, b, replace(e, no_peso=no_apoio)) if b.id in ponta.trecho else (s, b, e) for s, b, e in pontos]
+
+
 def _mesmo_ponto(pontos, k: int) -> bool:
     """As estações k − 1 e k são da mesma barra e do mesmo ponto (os dois lados de uma carga concentrada)."""
     return k > 0 and abs(pontos[k][0] - pontos[k - 1][0]) <= TOL_S and pontos[k][1] is pontos[k - 1][1]
+
+
+def saltos_de_carga(pontos: list) -> tuple[int, ...]:
+    """D-3125: os índices i em que as estações i e i + 1 são os dois lados de uma carga concentrada da barra (a emenda de duas barras,
+    onde fica o apoio, não conta)."""
+    return tuple(i for i, (p, q) in enumerate(zip(pontos, pontos[1:]))
+                 if p[1] is q[1] and p[2].x == q[2].x and p[2].lado != q[2].lado)
 
 
 def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot],
@@ -194,6 +212,8 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
     exemplo = resultados[combinacoes[0].parcelas[0][0]]
     pontos, geometria = estacoes_da_viga(snap, exemplo.eixos, barras, viga_id, divisoes, eixo)
 
+    cargas = saltos_de_carga(pontos)
+
     diagramas = []
     memo: dict = {}                    # IU.F17: o esforço de cada caso na estação, uma vez para todas as combinações
     for c in combinacoes:
@@ -211,6 +231,6 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
             vs.append(float(-sg[2]))
             ts.append(float(mg[0] * t[0] + mg[1] * t[1]))
         diagramas.append(DiagramaViga(c.nome, TIPO_DA_FINALIDADE[c.finalidade], tuple(xs), tuple(ms), tuple(vs),
-                                      tuple(ts)))
+                                      tuple(ts), cargas))
     ident = f"solver: snapshot {snap.hash[:12]}, conjunto {', '.join(sorted(conjuntos))}, barras «{tipo}»"
     return EsforcoViga(viga_id, SOLVER, tuple(diagramas), ident, tuple(avisos))

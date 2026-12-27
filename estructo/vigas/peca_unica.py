@@ -260,6 +260,7 @@ class VigaArmada:
     ligacao: pe.LigacaoComCapa | None = None
     flecha: pf.FlechaDaPeca | None = None
     icamento: pi.Icamento | None = None
+    recuo_mm: float = 0.0           # o estribo mais grosso da peça, que recua as barras e os laços (D-3623)
 
 
 def _arranjo(n: int, phi: float, largura: float, c: float, phi_t: float, brita: float) -> dt.Arranjo | None:
@@ -292,16 +293,23 @@ def _niveis(arranjos, h: float, comprimida_em_cima: bool) -> list[tuple[float, f
 
 
 def armar(d: DadosViga) -> VigaArmada:
-    """A armadura mais leve que passa; o estribo mais grosso recua as barras e a conta é refeita."""
-    phi_t = BITOLAS_ESTRIBO[0]
+    """A armadura mais leve que passa; o estribo mais grosso, da alma, das mesas ou das pontas, recua as barras e a conta é refeita."""
+    phi_t = phi_min = BITOLAS_ESTRIBO[0]
     while True:
-        r = _com_estribo(d, phi_t)
-        if r.estribo_mm <= phi_t + 1e-9:
+        r = _com_estribo(d, phi_t, phi_min)
+        grosso = max(r.estribo_mm, *(m.phi for m in r.mesas), mais_grosso_das_pontas(r.pontas))
+        if grosso <= phi_t + 1e-9:
             return r
-        phi_t = r.estribo_mm
+        phi_t, phi_min = grosso, r.estribo_mm
 
 
-def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
+def mais_grosso_das_pontas(pontas) -> float:
+    """mm, o estribo mais grosso das duas pontas, contada a suspensão."""
+    return max(x.phi for p in pontas for x in (p.estribos, p.suspensao) if x is not None)
+
+
+def _com_estribo(d: DadosViga, phi_t: float, phi_min: float) -> VigaArmada:
+    """`phi_t` recua as barras; os estribos da alma começam em `phi_min`."""
     s, c = d.secao, d.cobrimento
     area, _uc, vc, inercia, *_ = _poligono(list(s.contorno))
     fctk_sup = 1.3 * anc.fctm(d.fck) * 1000.0
@@ -377,8 +385,11 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
     avisos = [] if m_freq is not None else ["sem combinação frequente: a abertura de fissuras não foi verificada"]
     apoio = aba_de_apoio(d) if s.aba_que_apoia > 0.0 else None
     ligacao = _ligacao_com_a_capa(d, no_final, fck_final, baixo) if d.capa else None
-    pontas = _pontas(d, baixo, util, phi_t, apoio, ligacao.asw if ligacao else 0.0)
-    adotado, faixas = _estribos(d, util, pontas, phi_t, apoio, ligacao)
+    da_capa, sem_costura = ligacao.asw if ligacao else 0.0, None
+    if ligacao is not None and ligacao.sem_armadura:
+        da_capa, sem_costura = pe.estribo_inteiro(cortante_maximo(d.elu, 0.0, d.comprimento), util + d.acima), d.acima
+    pontas = _pontas(d, baixo, util, phi_t, apoio, da_capa, sem_costura, cima)
+    adotado, faixas = _estribos(d, util, pontas, phi_min, apoio, ligacao)
     mesas = _estribos_das_mesas(d, pontas, apoio)
     area_pele = dt.armadura_pele(s.bw * 100.0, H * 100.0)
     pele = None
@@ -389,9 +400,9 @@ def _com_estribo(d: DadosViga, phi_t: float) -> VigaArmada:
     etapas = _etapas(d, baixo, cima, em_cima, em_baixo, negativo, positivo, saque, na_montagem)
     flecha = pf.calcular(d, baixo, cima)
     icamento = _icamento(d, baixo, cima)
-    avisos += pf.avisos(flecha) + pi.avisos(icamento) + _da_montagem(d, ligacao) + _tirantes_da_norma(pontas) + _torcao(d, util, apoio) + _emendas(d, baixo, cima)
+    avisos += pf.avisos(flecha) + pi.avisos(icamento) + _da_montagem(d, ligacao) + _tirantes_da_norma(pontas) + _dobra_dos_lacos(pontas) + _torcao(d, util, apoio) + _emendas(d, baixo, cima)
     return VigaArmada(d, baixo, cima, pele, _construtivas(d, phi_t), adotado, faixas, mesas, pontas, util, max(msd, minimo),
-                      mrd, (negativo, positivo), saque, wk, avisos, etapas, ligacao, flecha, icamento)
+                      mrd, (negativo, positivo), saque, wk, avisos, etapas, ligacao, flecha, icamento, phi_t)
 
 
 def _etapas(d: DadosViga, baixo, cima, em_cima, em_baixo, negativo, positivo, saque, na_montagem) -> tuple:
@@ -463,10 +474,12 @@ def _ligacao_com_a_capa(d: DadosViga, no_final, fck: float, baixo) -> pe.Ligacao
             if t is not None and (pior is None or pe.ligar(*t, b, fck).tau_sd > pior.tau_sd):
                 pior = pe.ligar(*t, b, fck)
     if pior is None:
-        return pe.ligar(0.0, d.vao / 2.0, b, fck)
+        pior = pe.ligar(0.0, d.vao / 2.0, b, fck)
     if not pior.atende:
         raise PecaNaoAtende(f"ligação com a capa: τSd = {pior.tau_sd:.2f} MPa, maior que 0,25·fcd = {pior.limite:.2f} MPa")
-    return pior
+    # 6.3.5: só a junta larga e sem tração, de peça sem engaste, fica sem armadura contada (D-3347)
+    larga = b >= pe.MESA_LARGA * maior - 1e-9           # `maior`: a alma, contada a parte engrossada das pontas
+    return pior if larga and not d.negativas else pior.com_a_minima()
 
 
 def _da_montagem(d: DadosViga, ligacao) -> list[str]:
@@ -488,6 +501,13 @@ def _tirantes_da_norma(pontas) -> list[str]:
               for x, nome in zip(pontas, ("inicial", "final")) if x.tirante.area < x.necessarias["tirante_norma"] - 1e-9]
     return [f"tirante do apoio menor que o da NBR 9062:2017 ({'; '.join(faltas)}); o critério «pontas da viga pela NBR 9062» usa o "
             "da norma"] if faltas else []
+
+
+def _dobra_dos_lacos(pontas) -> list[str]:
+    """O laço mais estreito que a dobra da bitola dele (D-3623)."""
+    faltas = dict.fromkeys(f"ø {x.phi:g} com {x.largura_cm} cm de largura, e a dobra pede {preciso} cm".replace(".", ",") for p in pontas
+                           for x in (p.costura, p.tirante, p.adicionais) if x is not None and (preciso := pt.largura_da_dobra(x)))
+    return [f"laço da ponta {'; '.join(faltas)}: alargue a alma ou a ponta"] if faltas else []
 
 
 def _x_do_momento(comprimido, util: float, fck: float, msd: float, x_max: float) -> float:
@@ -539,8 +559,9 @@ def _ecs(fck: float, agregado: str) -> float:
 
 
 # --- estribos ---------------------------------------------------------------------------------------
-def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio, da_capa: float = 0.0) -> tuple:
-    saida = []
+def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio, da_capa: float = 0.0,
+            sem_costura: float | None = None, cima=None) -> tuple:
+    saida, em_cima = [], max((b.prof + b.phi / 20.0 for b in cima.barras), default=0.0) / 100.0 if cima else 0.0
     for k in (0, 1):
         nome = "inicial" if k == 0 else "final"
         metade = (0.0, d.comprimento / 2.0) if k == 0 else (d.comprimento / 2.0, d.comprimento)
@@ -548,16 +569,16 @@ def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio, da_capa: floa
                      + [abs(v[0 if k == 0 else -1]) for _x, _m, v in d.elu])
         bw, norma = d.secao.bw, d.pontas_pela_norma
         try:
-            ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma, da_capa)
+            ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma, da_capa, sem_costura, em_cima)
             if (d.dentes[k] is None and ponta.suspensao is not None and max(d.larguras[k]) > bw + 1e-6
                     and ponta.suspensao.s1 > d.engrossada[k] + 1e-9):
                 # os estribos da suspensão passariam da parte engrossada: a ponta sai pela norma, sem ela (D-2823)
                 norma = True
-                ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma, da_capa)
+                ponta = _ponta(d, k, d.larguras[k], reacao, baixo, util, phi_t, apoio, norma, da_capa, sem_costura, em_cima)
             if max(d.larguras[k]) > bw + 1e-6 and ponta.alcance > d.engrossada[k] + 1e-9:
                 # os laços passam da parte engrossada: têm de caber na alma, e a ponta vale com a largura dela
                 try:
-                    cheia, ponta = ponta, _ponta(d, k, (bw, bw), reacao, baixo, util, phi_t, apoio, norma, da_capa)
+                    cheia, ponta = ponta, _ponta(d, k, (bw, bw), reacao, baixo, util, phi_t, apoio, norma, da_capa, sem_costura, em_cima)
                 except pt.PontaNaoAtende as erro:
                     raise pt.PontaNaoAtende(f"os laços, com {ponta.alcance * 100:.0f} cm, passam da parte engrossada e não cabem "
                                             f"na alma ({erro}); engrosse a alma até depois deles") from erro
@@ -572,7 +593,7 @@ def _pontas(d: DadosViga, baixo, util: float, phi_t: float, apoio, da_capa: floa
 
 
 def _ponta(d: DadosViga, k: int, larguras: tuple[float, float], reacao: float, baixo, util: float, phi_t: float,
-           apoio, pela_norma: bool, da_capa: float = 0.0) -> pt.PontaArmada:
+           apoio, pela_norma: bool, da_capa: float, sem_costura: float | None, em_cima: float) -> pt.PontaArmada:
     cort = ct.dimensionar(larguras[1] * 100.0, util * 100.0, fx.concreto(d.fck), reacao)
     if not cort.ok:                                         # sem reduzir o cortante junto do apoio (17.4.1.2.1)
         raise pt.PontaNaoAtende(f"biela da alma no apoio: VSd = {reacao:.0f} kN, maior que VRd2 = {cort.vrd2:.0f} kN")
@@ -583,7 +604,8 @@ def _ponta(d: DadosViga, k: int, larguras: tuple[float, float], reacao: float, b
     asw = max(asw, da_capa)
     return pt.dimensionar(pt.DadosPonta(
         reacao, larguras[0], larguras[1], d.secao.h, util, d.dentes[k], d.fck, d.cobrimento, phi_t, d.gama_n, d.fracao_h,
-        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw, pela_norma, da_capa))
+        d.s_dente, cort.a_l / cort.d, (baixo.por_camada[0], baixo.phi), da_aba, asw, pela_norma, da_capa,
+        sem_costura, em_cima))
 
 
 def trecho_corrente(d: DadosViga, pontas) -> tuple[float, float]:
@@ -626,9 +648,12 @@ def _estribos(d: DadosViga, util: float, pontas, phi_min: float, apoio, ligacao=
         das_fases, s_fases = _estribo_das_fases(d, util, largura, a, b)
         if (largura - 2.0 * d.cobrimento) * 100.0 - phi_min / 10.0 > r.st_max + 1e-6:
             raise PecaNaoCoberta(f"a largura da alma pede estribos de mais de 2 ramos (st até {r.st_max:.0f} cm)")
+        da_junta, do_cortante = ligacao.asw if ligacao else 0.0, r.asw_calc * 100.0
+        if ligacao is not None and ligacao.sem_armadura:
+            do_cortante = max(do_cortante, pe.estribo_inteiro(v, util + d.acima))
         # a carga da aba desce toda pelo ramo do lado dela: cada ramo leva metade do cortante e a suspensão inteira
-        dados.append((a, b, v, max(max(r.asw_calc * 100.0, das_fases) + (2.0 * apoio.suspensao if apoio else 0.0),
-                                   ct.dimensionar(largura * 100.0, util * 100.0, conc, v).asw_min * 100.0, ligacao.asw if ligacao else 0.0),
+        dados.append((a, b, v, max(max(do_cortante, das_fases) + (2.0 * apoio.suspensao if apoio else 0.0),
+                                   ct.dimensionar(largura * 100.0, util * 100.0, conc, v).asw_min * 100.0, da_junta),
                       min(r.s_max, S_MAX_D * util * 100.0, s_fases) if d.capa else min(r.s_max, s_fases), largura))
     for phi in BITOLAS_ESTRIBO:
         if phi < phi_min - 1e-9:

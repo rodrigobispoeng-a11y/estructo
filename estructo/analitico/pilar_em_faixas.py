@@ -233,7 +233,8 @@ class _Expansao:
         """A ponta de cada barra que chega ao pilar passa à faixa mais perto dela, sem a mola da ligação P1."""
         m = self.m
         for q, b in enumerate(m.barras):
-            if b.tipo != "portico" or not b.origem or b.origem[0].motivo in ("lance_pilar", MOTIVO_HORIZONTAL):
+            do_consolo = b.tipo == "elo_rigido" and b.origem and b.origem[0].motivo == MOTIVO_APOIO_DA_PECA          # PRE.6j
+            if not do_consolo and (b.tipo != "portico" or not b.origem or b.origem[0].motivo in ("lance_pilar", MOTIVO_HORIZONTAL)):
                 continue
             troca = {}
             for lado, no, off in (("i", b.no_i, b.offset_i), ("j", b.no_j, b.offset_j)):
@@ -241,7 +242,8 @@ class _Expansao:
                     continue
                 p = m.ponta(no, off)
                 lados = self.no_nivel[no]
-                k = self.mais_perto(lados.get("baixo") or lados["cima"], p[0], p[1])
+                perto = m.xyz(b.no_j if lado == "i" else b.no_i) if do_consolo else p          # a do lado do consolo
+                k = self.mais_perto(lados.get("baixo") or lados["cima"], perto[0], perto[1])
                 x = m.xyz(k)
                 v = tuple(ct.arred(p[c] - x[c]) for c in range(3))
                 velho = m.offsets.get(off) if off else None

@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.fundacoes.blocos.contrato import Esforcos
 from estructo.fundacoes.sapatas import contato as ct
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 NATUREZA = {cb.ELU: "cálculo", cb.CARACTERISTICA: "característica"}   # as demais finalidades não se verificam aqui
 
@@ -102,7 +103,7 @@ def acoes_da_sapata(edificio, pavimento_id: str, sapata, esforcos: dict) -> list
     if estranhos:
         raise ValueError(f"{sapata.nome}: esforços de pilar que não nasce na sapata ({', '.join(estranhos)})")
     uc, vc, _B, _L = _centro_da_base(sapata)
-    por_id = {p.id: p for p in edificio.pilares}
+    por_id = {p.id: p for p in pilares_da_fundacao(edificio)}
     saida = []
     for pid in sapata.pilares:
         if pid not in esforcos or pid not in por_id:

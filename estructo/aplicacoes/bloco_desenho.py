@@ -28,6 +28,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 import math
 from functools import wraps
 
+from estructo.aplicacoes import pilar_de_aco_desenho as pda
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.desenho import documento as dd
 from estructo.desenho import tipos_ferro as tf
@@ -96,6 +97,9 @@ def pilares_planta(f, b: Bloco) -> None:
     from estructo.aplicacoes.sapata_desenho import COR_PILAR
     from estructo.modelo.elementos import DesenhoPlanta
     for p in b.pilares:
+        if p.perfis:                              # pilar metálico: a seção real dos perfis
+            pda.na_planta(f, N_PILAR, p.contornos_dos_perfis())
+            continue
         f.objetos.append(dd.ObjetoDesenho(nivel=N_PILAR, anotacao=DesenhoPlanta(
             tipo="Hachura", pontos=list(p.contorno()), padrao_hachura="Sólida", cor=COR_PILAR, opacidade=1.0)))
         f.prim(N_PILAR, "Polilinha", p.contorno(), fechada=True)
@@ -202,7 +206,7 @@ class _Desenho:
         k = 0 if eixo == "x" else 1
         a, bb = min(q[k] for q in pil), max(q[k] for q in pil)
         # trechos do pilar cortados pelo plano do corte
-        trechos = sorted(tr for tr in (sd.intervalo_corte(p.contorno(), eixo, v) for p in b.pilares) if tr)
+        trechos = sorted(tr for tr in (sd.intervalo_corte(p.contorno(), eixo, v) for p in b.pilares if not p.perfis) if tr)
         # Eng. Rodrigo, 22/11/2026: nos blocos o corte leva a linha entre o pilar e o bloco (muda a regra de 21/11)
         f.prim(N_FORMA, "Polilinha", [(u0, h), (u0, 0.0), (u1, 0.0), (u1, h), (u0, h)])
         topo = h + TOCO_MM * f.mm
@@ -220,6 +224,9 @@ class _Desenho:
         # arestas do topo do bloco ao toco e o topo do toco; a parte aquém do plano não aparece
         vistos = []
         for p in b.pilares:
+            if p.perfis:                        # metálico: em vista, não cortado, e sem arranques (Eng. Rodrigo, 25/12/2026)
+                vistos += pda.no_corte(f, N_FORMA, p.contornos_dos_perfis(), eixo, h, topo, q)
+                continue
             vs, arestas = vista_alem(p.contorno(), eixo, v)
             for wa, wb in _menos(vs, trechos):
                 vistos.append((wa, wb))
@@ -236,7 +243,7 @@ class _Desenho:
         if cotado:
             ca, cb = min(x for x, _ in cotado), max(x for _, x in cotado)
             f.cota((ca, topo), (cb, topo), (0.0, 1.0), COTA_PILAR_MM * f.mm, cb - ca)   # a do BE25 (21/11/2026)
-        if cotado:
+        if cotado and (not b.pilares[0].perfis or any(x <= (a + bb) / 2 <= y for x, y in cotado)):     # nos banzos afastados, não há o que o eixo marque
             f.prim(N_EIXO_PILAR, "Linha", [((a + bb) / 2, h), ((a + bb) / 2, h + EIXO_PILAR_MM * f.mm)])   # eixo do pilar
         return trechos, topo
 

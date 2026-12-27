@@ -53,7 +53,7 @@ def test_um_calice_por_pilar_com_as_acoes_do_portico(pronto):
         d = x.dados
         assert (d.lemb, d.colarinho, d.altura, d.lado_x, d.lado_y, d.area) == pytest.approx((0.80, 0.45, 0.70, 2.0, 2.0, 4.0))
         assert max(c.n for c in d.cargas) == pytest.approx(max(a[x.pilar.id].N for a in lidas.acoes.values()))
-        assert d.interface == "Lisa" and d.fck == e.fck_fundacoes and d.gama_n == 1.2 and d.n_montagem > 0
+        assert d.interface == "Rugosa" and d.fck == e.fck_fundacoes and d.gama_n == 1.2 and d.n_montagem > 0
     assert len(lista[1].dados.estacas) == 4 and not lista[0].dados.estacas
 
 

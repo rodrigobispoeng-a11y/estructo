@@ -24,11 +24,15 @@ TEXTOS_VISIVEIS = (("nomes", "Títulos dos elementos (P1, V3, L2)"), ("secoes", 
 class JanelaResultadoConsulta(QDialog):
     """Tabela só de leitura (grandeza, valor) com o botão Copiar (texto separado por tabulação)."""
 
-    def __init__(self, titulo: str, linhas: list[tuple[str, str]], nota: str = "", pai=None) -> None:
+    def __init__(self, titulo: str, linhas: list[tuple[str, str]], nota: str = "", pai=None,
+                 confirmar: str = "", marcar: dict[int, str] | None = None, sem_marcas: bool = True) -> None:
+        """`confirmar`: o rótulo do botão que aceita a lista (TK.2); sem ele, a janela só mostra. `marcar`: as linhas com caixa de
+        marcar, desmarcadas, e o que cada uma devolve em `marcados` (TK.2b); `sem_marcas`: aceita a lista sem nenhuma marcada."""
         super().__init__(pai)
         self.setObjectName("janelaResultadoConsulta")
         self.setWindowTitle(titulo)
         self.linhas = list(linhas)
+        self.marcar = dict(marcar or {})
         coluna = QVBoxLayout(self)
         self.filtro = QLineEdit()
         self.filtro.setObjectName("filtroConsulta")
@@ -47,6 +51,9 @@ class JanelaResultadoConsulta(QDialog):
             self.tabela.setItem(k, 0, QTableWidgetItem(rotulo))
             item = QTableWidgetItem(valor)
             item.setToolTip(valor)
+            if k in self.marcar:
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(Qt.CheckState.Unchecked)
             self.tabela.setItem(k, 1, item)
         cabecalho = self.tabela.horizontalHeader()
         cabecalho.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
@@ -58,7 +65,18 @@ class JanelaResultadoConsulta(QDialog):
             rotulo.setWordWrap(True)
             coluna.addWidget(rotulo)
         botoes = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
-        botoes.button(QDialogButtonBox.StandardButton.Close).setText("Fechar")
+        botoes.button(QDialogButtonBox.StandardButton.Close).setText("Cancelar" if confirmar else "Fechar")
+        if confirmar:
+            aceitar = QPushButton(confirmar)
+            aceitar.setObjectName("confirmarConsulta")
+            aceitar.setDefault(True)
+            botoes.addButton(aceitar, QDialogButtonBox.ButtonRole.AcceptRole)
+            botoes.accepted.connect(self.accept)
+            if self.marcar:
+                def liberar(*_):
+                    aceitar.setEnabled(sem_marcas or bool(self.marcados()))
+                self.tabela.itemChanged.connect(liberar)
+                liberar()
         copiar = QPushButton("Copiar")
         copiar.clicked.connect(self.copiar)
         botoes.addButton(copiar, QDialogButtonBox.ButtonRole.ActionRole)
@@ -73,6 +91,9 @@ class JanelaResultadoConsulta(QDialog):
             altura = min(altura, int(FRACAO_ALTURA_TELA * disponivel.height()))
             largura = min(largura, int(0.9 * disponivel.width()))
         self.resize(largura, altura)
+
+    def marcados(self) -> set[str]:
+        return {i for k, i in self.marcar.items() if self.tabela.item(k, 1).checkState() == Qt.CheckState.Checked}
 
     def _filtrar(self, texto: str) -> None:
         alvo = texto.strip().casefold()

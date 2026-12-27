@@ -37,7 +37,7 @@ from tests.test_grelha_nervurada import _caso as caso_nervurada
 from tests.test_grelha_pavimento import _de_tipo, _direcao, _gerar, _pontos
 from tests.test_grelha_trelicada_s5a import _caso, _linhas
 
-pytestmark = pytest.mark.usefixtures("celulas_antes_d2414_modulo", "viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
+pytestmark = pytest.mark.usefixtures("faixa_larga_antes_d3136", "celulas_antes_d2414_modulo", "viga_apoiada_rotula_antes_d2302", "ponta_equivalente_antes_d2303")   # D-2302/D-2303: oráculos da regra anterior
 
 FILEIRAS = [(0.26, 0.59), (0.68, 1.01), (1.10, 1.43), (1.52, 1.85)]
 
@@ -146,6 +146,7 @@ def test_nervurada_sem_faixa_com_o_criterio_0():
     assert _linhas(s, "y") == [0.65, 1.3, 1.95]
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 @pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
 def test_nervurada_com_a_faixa_de_borda_por_padrao():
     """K.3d5m2 (D-1079): o detalhamento tira as nervuras das fôrmas; a faixa de borda passa a ser o padrão."""
@@ -154,6 +155,7 @@ def test_nervurada_com_a_faixa_de_borda_por_padrao():
     assert _linhas(s, "y") == pytest.approx([0.3875, 1.3, 2.2125])
 
 
+@pytest.mark.usefixtures("malha_da_nervurada_antes_d2995")
 @pytest.mark.usefixtures("faixa_nervurada_na_base_antes_d2333")
 def test_nervurada_com_a_faixa_de_borda():
     proj, ed, cob, _laje = caso_nervurada()

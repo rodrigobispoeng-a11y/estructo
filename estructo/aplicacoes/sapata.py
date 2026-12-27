@@ -153,6 +153,9 @@ class SapataDados:
     # T.5N3e: posições do desenho da sapata do TQS (`tqs.armadura_sapatas`, a forma de `Sapata.armadura_tqs`); vazio =
     # a armação do Estructo. As malhas de baixo já vêm do TQS; o detalhamento põe os números e as medidas do TQS
     tqs: dict = field(default_factory=dict)
+    # pilar metálico (Eng. Rodrigo, 25/12/2026): {id do pilar: [contorno de cada perfil]}, no mesmo sistema de `pilares`; o
+    # detalhe mostra os perfis e não leva arranques. Vazio nos pilares de concreto
+    perfis: dict = field(default_factory=dict)
 
 
 def validar(d: SapataDados) -> list[str]:
@@ -737,7 +740,8 @@ def para_dict(d: SapataDados) -> dict:
             **({"compativel_sapatacalc": True} if d.compativel_sapatacalc else {}),
             **({"camada_externa": d.camada_externa} if d.camada_externa != "x" else {}),
             **({"parede": True} if d.parede else {}),
-            **({"tqs": d.tqs} if d.tqs else {})}
+            **({"tqs": d.tqs} if d.tqs else {}),
+            **({"perfis": {n: [[list(p) for p in c] for c in cs] for n, cs in d.perfis.items()}} if d.perfis else {})}
 
 
 def _extras_malha(m: Malha) -> list:
@@ -763,15 +767,16 @@ def de_dict(dados: dict) -> SapataDados:
         raise ValueError("dados da sapata: esperado objeto")
     desconhecidos = (set(dados) - set(CAMPOS_DADOS)
                      - {"malhas", "pilares", "faixas", "estribos", "compativel_sapatacalc",
-                                              "camada_externa", "parede", "tqs"})
+                                              "camada_externa", "parede", "tqs", "perfis"})
     if desconhecidos:
         raise ValueError(f"dados da sapata: campos desconhecidos {sorted(desconhecidos)}")
-    for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list), ("tqs", dict)):
+    for campo, tipo in (("malhas", dict), ("faixas", dict), ("pilares", list), ("estribos", list), ("tqs", dict), ("perfis", dict)):
         if dados.get(campo) is not None and not isinstance(dados[campo], tipo):
             raise ValueError(f"dados da sapata: {campo} em formato inválido")
     try:
         malhas = {k: _malha_de_lista(v) for k, v in (dados.get("malhas") or {}).items()}
         pilares = [(str(nome), [tuple(p) for p in contorno]) for nome, contorno in (dados.get("pilares") or [])]
+        perfis = {str(n): [[(float(x), float(y)) for x, y in c] for c in cs] for n, cs in (dados.get("perfis") or {}).items()}
         faixas = {str(pid): FaixaPilar(str(v[0]), float(v[1]), v[2], float(v[3]))
                   for pid, v in (dados.get("faixas") or {}).items()}
     except (TypeError, ValueError, IndexError) as erro:
@@ -786,7 +791,7 @@ def de_dict(dados: dict) -> SapataDados:
                     faixas=faixas, estribos=estribos,
                     compativel_sapatacalc=dados.get("compativel_sapatacalc", False) is True,
                     camada_externa=dados.get("camada_externa", "x"), parede=dados.get("parede", False) is True,
-                    tqs=dict(dados.get("tqs") or {}))
+                    tqs=dict(dados.get("tqs") or {}), perfis=perfis)
     erros = validar(d)
     if erros:
         raise ValueError("; ".join(erros))

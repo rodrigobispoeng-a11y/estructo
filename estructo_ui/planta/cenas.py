@@ -29,7 +29,7 @@ BYTES_POR_ITEM = 12_000
 # `vars(vista)` antes e depois de trocar de pavimento na OBRA-7)
 ESTADO_DA_CENA = (
     "figuras", "itens", "rotulos", "rotulos_dim", "partes_rotulo", "marcas_nivel_itens", "linhas_vizinhos",
-    "vazios", "contornos_furo_viga", "pontos_auto_furo", "itens_capitel", "itens_corte", "itens_desenho",
+    "vazios", "contornos_furo_viga", "pontos_auto_furo", "itens_capitel", "itens_paineis", "itens_corte", "itens_desenho",
     "itens_referencia_bloqueada", "itens_marcadores", "_arestas_laje", "_chaves_desenhos", "_desenhos_mantidos",
     "_estilo_pintado", "_lajes_circulo_ao_lado", "_lajes_com_carga", "_marca_desenhos", "_partes",
     "_pilares_na_fundacao", "_secoes_postas", "caixa_cortes", "_cargas_guardadas",
@@ -56,6 +56,7 @@ ESTADO_DA_VISTA = ("selecao", "_referencias_valor", "_encontros_guardados", "gri
 
 
 class CenasGuardadasMixin:
+    _aquecendo = False             # montando fora da tela a cena de outro pavimento
     guardar_cenas = False          # a janela liga na planta de trabalho do modelador
     _geracao_cenas = 0
     _cenas_guardadas: OrderedDict | None = None
@@ -236,6 +237,7 @@ class CenasGuardadasMixin:
         fixos = self._itens_fixos()
         acabou = False
         feita = None
+        self._aquecendo = True              # IU.TM3: a cota da viga escolhida é da planta à vista e não acompanha esta cena
         try:
             self.cena = em_curso["cena"]
             self.pavimento_ativo = em_curso["pavimento"]
@@ -272,6 +274,7 @@ class CenasGuardadasMixin:
             acabou = True
             raise
         finally:
+            self._aquecendo = False
             self._cores_fixas = externas
             if acabou:
                 self._pre_aquecimento = None
@@ -434,7 +437,8 @@ class CenasGuardadasMixin:
         self._grip_pendente = None
         self.grips_vertice = []
         existentes = self._ids_existentes(self.selecao) if self.selecao else ()     # IU.F104: sem seleção, nada a conferir
-        self.selecao = frozenset(i for i in self.selecao if i in existentes or not self.figuras)
+        self.selecao = frozenset(i for i in self.selecao
+                                 if (i in existentes or not self.figuras) and self._layer_deixa_escolher(i))
         self._referencias_valor = None
         self._encontros_guardados = None
         # marcadores e linhas temporárias de agora entram como avulsos: o próximo redesenho por partes os tira

@@ -207,6 +207,14 @@ class CampoEscolha(QComboBox):
         self.marcar_como_original()
         self.activated.connect(self._ao_escolher)
 
+    def trocar_opcoes(self, opcoes: Sequence[tuple[str, Any]], valor: Any) -> None:
+        """Outra lista, já com o valor escolhido, sem avisar como escolha do usuário."""
+        self._opcoes = list(opcoes)
+        self.clear()
+        for rotulo, dado in self._opcoes:
+            self.addItem(rotulo, dado)
+        self.definir_valor(valor)
+
     def valor(self) -> Any:
         if self.currentIndex() < 0 or self.currentData() is VALOR_MISTO:
             return VALOR_MISTO

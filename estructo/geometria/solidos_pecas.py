@@ -44,7 +44,10 @@ class CapaNaVista(Prisma):
 def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     """Os de `solidos.solidos_do_edificio`, com as vigas pré-moldadas reais no edifício pré-moldado."""
     from estructo.geometria import solidos as so
+    from estructo.geometria.solidos_fechamento import de_fechamentos
     saida = so.solidos_do_edificio(edificio)
+    if edificio.conjuntos_metalicos:
+        saida.update(de_fechamentos(edificio))               # AS.9a: telhas e painéis
     for ident, pecas in das_vigas(edificio).items():
         saida[ident] = com_as_pecas(saida.get(ident, []), pecas)
     return saida
@@ -64,16 +67,17 @@ def _em_alguma_repeticao(viga) -> bool:
 
 
 def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
-    """Viga pré-moldada → a peça de cada vão e a capa, em cada repetição. A viga sem apoio ou sem seção (que a
+    """Viga pré-moldada (ou de aço) → a peça de cada vão e a capa, em cada repetição. A viga sem apoio ou sem seção (que a
     consistência acusa) fica de fora: vale o prisma simples dela."""
     from estructo.modelo import pecas_pre_moldadas as pc
     from estructo.modelo.pre_moldado import e_pre_moldado
+    from estructo.geometria import solidos_metalicos
+    saida: dict[str, list[Prisma]] = solidos_metalicos.das_vigas(edificio, somente)            # MET.20b
     if not e_pre_moldado(edificio):
-        return {}
+        return saida
     folga = pc._criterio("pre_moldados_folga_viga", edificio, criterios_do_projeto)
-    saida: dict[str, list[Prisma]] = {}
     for pav in edificio.pavimentos:                          # `somente` lê a planta uma vez para todas as pedidas
-        if not any(_em_alguma_repeticao(v) and (somente is None or v.id in somente) for v in pav.vigas):
+        if not any(_em_alguma_repeticao(v) and v.id not in saida and (somente is None or v.id in somente) for v in pav.vigas):
             continue
         cotas = {i.indice: i.cota for i in edificio.instancias_de(pav.id)}
         lidas: dict[int, tuple] = {}                         # as repetições sem exceção leem a mesma planta
@@ -82,6 +86,8 @@ def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
                 lidas[id(vista)] = (vista, pc.entradas_da_planta(vista, planta, terminam, somente))
             recebem = pc.que_recebem(vista, planta, terminam)
             for viga, entrada, _recebem, auxiliar in lidas[id(vista)][1]:
+                if viga.perfil:
+                    continue
                 entrada = pc.com_as_vigas_de_apoio(viga, entrada, recebem, auxiliar)
                 vaos = pc.vaos_da_viga(viga, entrada, recebem, folga, auxiliar)
                 lista = [p for n, vao in enumerate(vaos, 1) if (p := _peca(viga, entrada, pav.id, n, vao)) is not None]
@@ -93,10 +99,11 @@ def das_vigas(edificio, somente=None) -> dict[str, list[Prisma]]:
 
 
 def vigas_perto(edificio, prismas) -> set[str]:
-    """As vigas pré-moldadas cujo eixo passa junto destes pilares e vigas: a ponta da peça depende da face deles."""
+    """As vigas pré-moldadas e as de aço cujo eixo passa junto destes pilares e vigas: a ponta da peça depende da face deles."""
     from estructo.modelo.pre_moldado import e_pre_moldado
+    from estructo.geometria import solidos_metalicos
     caixas = [p.caixa for p in prismas if p.tipo in ("Pilar", "Viga")] if e_pre_moldado(edificio) else []
-    saida = set()
+    saida = solidos_metalicos.perto(edificio, prismas)
     for v in (v for pav in edificio.pavimentos for v in pav.vigas if caixas and v.pontos and _em_alguma_repeticao(v)):
         xs, ys = zip(*v.pontos)
         x0, y0, x1, y1 = min(xs) - ALCANCE, min(ys) - ALCANCE, max(xs) + ALCANCE, max(ys) + ALCANCE
@@ -220,9 +227,11 @@ def _larguras(contorno) -> list[tuple[float, float, float, float]]:
     return saida
 
 
-def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
-    """(vértices, triângulos para fora, arestas) da seção varrida. No encontro de dois trechos só fica a parte da face
-    que um tem a mais que o outro, com os mesmos pontos dos dois lados: a malha é fechada e o corte passa por ela."""
+def _malha(eixo: _Eixo, secoes, linhas=None) -> tuple[tuple, tuple, tuple]:
+    """`secoes`: [(s0, s1, seção)] ou, quando ela muda de s0 a s1 com os mesmos vértices, [(s0, s1, seção em s0, seção em s1)]. Devolve (vértices, triângulos para fora, arestas) da seção varrida. No encontro de dois trechos só fica a parte da face
+    que um tem a mais que o outro, com os mesmos pontos dos dois lados: a malha é fechada e o corte passa por ela. `linhas`: no perfil de aço, os vértices que,
+    além das quinas, têm aresta ao longo da peça (MET.33); sem elas, todos têm."""
+    from estructo.geometria.malha3d import _quinas
     from estructo.geometria.triangulacao import triangular
     indice: dict[tuple, int] = {}
     vertices: list[tuple] = []
@@ -239,9 +248,9 @@ def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
     def aresta(a: int, b: int) -> None:
         arestas.setdefault((min(a, b), max(a, b)))
 
-    encontros = [_encontro(None, secoes[0][2])] + [_encontro(a[2], b[2]) for a, b in zip(secoes, secoes[1:])]
-    encontros.append(_encontro(secoes[-1][2], None))
-    planos = [secoes[0][0], *(s1 for _s0, s1, _c in secoes)]
+    encontros = [_encontro(None, secoes[0][2])] + [_encontro(a[-1], b[2]) for a, b in zip(secoes, secoes[1:])]
+    encontros.append(_encontro(secoes[-1][-1], None))
+    planos = [secoes[0][0], *(x[1] for x in secoes)]
     for s, (pontos, faces) in zip(planos, encontros):
         bordas: dict[tuple, int] = {}
         for contorno, furos, sentido in faces:            # sentido +1: a face olha para o fim da peça
@@ -257,12 +266,13 @@ def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
         for (a, b, _sentido), vezes in bordas.items():
             if vezes == 1:
                 aresta(no(s, a), no(s, b))
-    for k, (s0, s1, contorno) in enumerate(secoes):
+    for k, (s0, s1, contorno, *no_fim) in enumerate(secoes):
         estacoes = [s0, *eixo.vertices(s0, s1), s1]
-        for a, b in zip(contorno, [*contorno[1:], contorno[0]]):
+        fim = no_fim[0] if no_fim else contorno
+        for a, b, a1, b1, quina in zip(contorno, [*contorno[1:], contorno[0]], fim, [*fim[1:], fim[0]], [True] * len(contorno) if linhas is None else _quinas(contorno)):
             for j, (x, y) in enumerate(zip(estacoes, estacoes[1:])):
                 antes = _no_lado(a, b, encontros[k][0] if j == 0 else ())
-                depois = _no_lado(a, b, encontros[k + 1][0] if j == len(estacoes) - 2 else ())
+                depois = _no_lado(a1, b1, encontros[k + 1][0] if j == len(estacoes) - 2 else ())
                 baixo, cima = [no(x, p) for p in antes], [no(y, p) for p in depois]
                 i = m = 0
                 volta = a[0] > b[0]          # a mesma diagonal em cima e embaixo: na esquadria da rampa a face empena
@@ -273,7 +283,8 @@ def _malha(eixo: _Eixo, secoes) -> tuple[tuple, tuple, tuple]:
                     else:
                         triangulos.append((baixo[i], cima[m + 1], cima[m]))
                         m += 1
-                aresta(baixo[0], cima[0])
+                if quina or a in linhas:
+                    aresta(baixo[0], cima[0])
                 if j and eixo.dobra(x):
                     aresta(baixo[0], baixo[-1])
     return tuple(vertices), tuple(triangulos), tuple(arestas)

@@ -206,6 +206,7 @@ class VistaFolha(VistaDesenho2D):
         self._em_conflito: set = set()
         self._grupos: dict = {}            # desenho de cada documento já convertido para o Qt (reaproveitado)
         self._pressao = None               # (vista_id, ponto da cena no pressionar, pixel)
+        self._caixas_do_arrasto: dict | None = None    # {vista: caixa no papel} do arrasto em andamento
         self._movimento = None             # «Mover» do menu: (vista_id, ponto base, _)
         self.trocar_escala_da_vista = None      # 04/12/2026: «Escala…» do menu (a aba põe o trocar_escala dela)
         self.trocar_largura_da_vista = None     # 07/12/2026: «Largura do corte…» (a aba põe o trocar_largura_corte)
@@ -254,6 +255,7 @@ class VistaFolha(VistaDesenho2D):
         resto (papel, carimbo, template, marca d'água, tarja, relação) é o mesmo e não se refaz. Qualquer outra
         mudança (vista nova ou apagada, documento, conflito, nome, carimbo) redesenha tudo, como antes. A cena sai
         igual nos dois caminhos: os itens ficam na mesma ordem."""
+        self._caixas_do_arrasto = None
         self.redesenhos = getattr(self, "redesenhos", 0) + 1
         self._dados_carimbo = None
         try:
@@ -548,7 +550,7 @@ class VistaFolha(VistaDesenho2D):
         """07/12/2026: o carimbo do template particular do escritório (quadros, logotipo, rótulos e revisões)."""
         from estructo.desenho import carimbo as cb
         from estructo.desenho import template_escritorio as te
-        if not te.disponivel(self.criterios):
+        if p.faixa or not te.disponivel(self.criterios):
             return
         try:
             from estructo_ui.folha.desenho_vista import grupo_do_carimbo
@@ -721,6 +723,7 @@ class VistaFolha(VistaDesenho2D):
         else:
             self.selecionar_vistas(self.selecionadas, principal=vista)
         self._pressao = (vista, ponto, QPointF(pixel))
+        self._caixas_do_arrasto = None
         self._deslocamento = (0.0, 0.0)
 
     # --- caixa de seleção (pedido de 04/12/2026), como no CAD -------------------------------------------------------
@@ -804,12 +807,16 @@ class VistaFolha(VistaDesenho2D):
         """O deslocamento ajustado ao alinhamento dos outros desenhos (bordas e centros), com as linhas auxiliares
         na tela enquanto alinhado."""
         self._limpar_guias()
-        docs = self._documentos()
-        caixas = {v.id: fl.caixa_no_papel(v, docs[v.documento_id]) for v in self.vistas() if v.documento_id in docs}
+        if self._caixas_do_arrasto is None:       # uma vez por arrasto; o redesenho da folha a solta
+            docs = self._documentos()
+            self._caixas_do_arrasto = {v.id: fl.caixa_no_papel(v, docs[v.documento_id]) for v in self.vistas()
+                                       if v.documento_id in docs}
+        caixas = self._caixas_do_arrasto
         r = caixas.get(vista_id)
         if r is None:
             return dx, dy
-        outros = [c for i, c in caixas.items() if c is not None and i != vista_id]
+        juntas = {vista_id, *(self.selecionadas if self._pressao is not None else ())}   # as que andam com ela não servem
+        outros = [c for i, c in caixas.items() if c is not None and i not in juntas]
         a = fl.alinhar((r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy), outros,
                        TOLERANCIA_ALINHAR_PX / max(self.escala(), 1e-9))
         caneta = QPen(QColor(COR_GUIA), 0)
@@ -1167,6 +1174,7 @@ class VistaFolha(VistaDesenho2D):
         """Mover como no CAD: a vista segue o cursor a partir do ponto base; o clique esquerdo coloca, Esc
         cancela."""
         self._movimento = (vista_id, QPointF(base), False)
+        self._caixas_do_arrasto = None
         self.canvas.viewport().setCursor(Qt.CursorShape.SizeAllCursor)
         self.canvas.setFocus()
 
@@ -1228,6 +1236,8 @@ class VistaFolha(VistaDesenho2D):
             self.selecionada = ""
             self.selecionadas = []
         self.redesenhar()
+        if ok:
+            self.selecaoMudou.emit("")                    # a escala do desenho apagado não fica na barra
         return bool(ok)
 
     def _apagar_varias(self) -> bool:
@@ -1274,6 +1284,8 @@ class AbaFolha(QWidget):
         # 04/12/2026: `refazer_corte(doc, escala) -> dxf` refaz o corte esquemático na escala nova com os textos na
         # mesma altura impressa (pedido do Eng. Rodrigo, 18h56 Cuiabá)
         self.refazer_corte = None
+        # MET.28b: `refazer_metalica(doc, escala) -> Diferenca | None` refaz o desenho da estrutura metálica na escala nova
+        self.refazer_metalica = None
         # pedido de 25/11/2026: os espaçamentos da folha à mão; `alterar_criterios(criterios) -> bool` grava os
         # critérios de pranchas (a janela principal, com desfazer); `caminho_espacamentos` é o arquivo das predefinições
         self._alterar_criterios = alterar_criterios
@@ -1669,8 +1681,9 @@ class AbaFolha(QWidget):
             self.avisos.setVisible(True)
             return False
         ok = self.vista.executar(dif)
-        self.vista.selecionada = dif.criados[0].id if ok and getattr(dif, "criados", None) else self.vista.selecionada
         self.vista.redesenhar()
+        if ok and getattr(dif, "criados", None):
+            self.vista.selecionar_vista(dif.criados[0].id)       # só a nova: com a de antes junto, o arrasto levava as duas
         self._ao_selecionar(self.vista.selecionada)
         return bool(ok)
 
@@ -1814,8 +1827,9 @@ class AbaFolha(QWidget):
         return self.alteracoes_feitas() > 0 or pendente
 
     def alteracoes_feitas(self) -> int:
-        """Quantas ações desta aba ainda estão no desfazer (`registro`: pilha e índice depois de cada uma)."""
-        return sum(1 for pilha, depois in getattr(self, "registro", []) if pilha.index() >= depois)
+        """Quantas ações desta aba ainda estão no desfazer (`registro`: a pilha e a ação de cada uma)."""
+        return sum(1 for pilha, acao in getattr(self, "registro", [])
+                   if any(pilha.command(k) is acao for k in range(pilha.index())))
 
     def perguntar_sair(self) -> str:
         """«salvar», «descartar» ou «cancelar». Os testes trocam esta função."""
@@ -1834,10 +1848,11 @@ class AbaFolha(QWidget):
         return "salvar" if clicado is salvar else "descartar" if clicado is descartar else "cancelar"
 
     def descartar_alteracoes(self) -> int:
-        """Desfaz as ações desta aba que ainda estão no desfazer, da última para a primeira. Devolve quantas."""
+        """Desfaz as ações desta aba que ainda estão no desfazer, da última para a primeira. Devolve quantas. A que tem
+        uma ação de fora da folha por cima fica: desfazê-la levaria a outra junto."""
         feitas = 0
-        for pilha, depois in reversed(getattr(self, "registro", [])):
-            if pilha.index() == depois:
+        for pilha, acao in reversed(getattr(self, "registro", [])):
+            if pilha.index() and pilha.command(pilha.index() - 1) is acao:
                 pilha.undo()
                 feitas += 1
         self.registro = []
@@ -1904,11 +1919,17 @@ class AbaFolha(QWidget):
             return False
         dif = fl.alterar_vista(self.vista.edificio, vista_id, escala=n)
         doc = next((d for d in self.vista.edificio.documentos if d.id == v.documento_id), None)
+        from estructo.aplicacoes import metalica_escala as ms
         from estructo.desenho import chamada_detalhe as ch
         from estructo.desenho import perspectivas_folha as pf
         if doc is not None and ch.e_ampliado(doc):
             # 04/12/2026: o ampliado troca de escala com o título e a «ESCALA 1:N» (textos com a altura impressa)
             dif = ch.trocar_escala(self.vista.edificio, vista_id, n)
+        elif doc is not None and self.refazer_metalica is not None and ms.tem_escala(doc):
+            dif = self.refazer_metalica(doc, n)
+            if dif is None:
+                self.vista.redesenhar()                     # a caixa volta a mostrar a escala de antes
+                return False
         elif doc is not None and (pf.e_perspectiva(doc) or pf.e_titulo(doc)):
             # 28/11/2026: a perspectiva troca de escala com o documento (textos com a mesma altura impressa)
             dif = pf.trocar_escala(self.vista.edificio, vista_id, n)
@@ -2139,7 +2160,7 @@ class DialogoPuxarDetalhes(QDialog):
 
 CATEGORIAS_PUXAR = (("vigas", "Vigas"), ("lajes", "Lajes e punção"), ("escadas", "Escadas"), ("pilares", "Pilares"),
                     ("fundacoes", "Fundações"), ("contencoes", "Contenções"), ("pre_moldados", "Pré-moldados"),
-                    ("desenhos", "Desenhos"))
+                    ("metalicas", "Estrutura metálica"), ("desenhos", "Desenhos"))
 
 
 class BarraDobravel(QWidget):

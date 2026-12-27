@@ -23,7 +23,8 @@ direção (0°, 90°, 180° e 270°, 0° = +X), no conjunto ELU_horizontal do p�
   de 3 pontos sobre o deslocamento ao longo da barra (`combinacoes.deslocamento_combinado`, S.4b: Hermite mais a
   parcela do vão, exato no elemento de Euler-Bernoulli), com os intervalos cortados nas cargas concentradas e nas
   pontas das parciais; na barra que o S.4b recusa (P1, Iyz), u linear entre as pontas, com aviso;
-- z0 é a cota mais baixa dos nós vinculados;
+- z0 é a cota do pavimento mais baixo, como a «Cota inicial» do PORALF.LST do TQS (D-3090, critério
+  `gama_z_cota_do_pavimento`); desligado, a cota mais baixa dos nós vinculados;
 - com o critério `segunda_ordem_modulo_tf_tqs` (padrão), ΔM × 10/9,80665: o módulo do concreto como o TQS (D-2600).
 A rigidez é a do conjunto de cada caso: os verticais com o MULAXI (ELU_vertical) e os horizontais sem (ELU_horizontal),
 os dois com os redutores de 15.7.3, como a combinação do Modelo IV (D-191).
@@ -270,6 +271,16 @@ def _geometria_gz(snap) -> tuple[dict, dict]:
     return g
 
 
+def cota_da_base(snap: ct.AnalysisSnapshot) -> float:
+    """z0 dos momentos de tombamento (M1 do γz e momento do desaprumo). D-3090: a cota do pavimento mais baixo, como o TQS,
+    levada no snapshot como `contrato.COTA_DA_BASE` com o critério `gama_z_cota_do_pavimento`; sem o parâmetro (critério desligado,
+    snapshot antigo ou à mão), o vínculo mais baixo (desce com o DFS dos blocos e o poço do elevador)."""
+    for x in snap.parametros:
+        if x.chave == ct.COTA_DA_BASE:
+            return float(x.valor)
+    return min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+
+
 def fator_modulo_tf_tqs(snap: ct.AnalysisSnapshot) -> float:
     """D-2600: o que multiplica os deslocamentos na 2ª ordem global com o módulo do concreto como o TQS (E em tf/m² com
     1 tf = 10 kN e cargas em tf de 9,80665 kN): 10/9,80665 = 1,0197 com o critério `segunda_ordem_modulo_tf_tqs`,
@@ -283,11 +294,42 @@ def _nodais_gz(snap, fatores, v_de):
     return [(fatores[x.caso], x.no, v_de(x.caso, x.forca)) for x in snap.cargas_nodais if x.caso in fatores]
 
 
+VENTO_NA_COBERTURA = "vento na cobertura"
+VENTO_NA_PAREDE = "vento na parede"
+
+
+def sem_cobertura(snap: ct.AnalysisSnapshot, resultados: dict) -> tuple[ct.AnalysisSnapshot, dict]:
+    """O pórtico e os resultados com os casos de vento só com o arrasto dos pisos (MET.21c2, D-3078): a pressão do telhado, quase toda
+    vertical, não é o tombamento que o γz mede, e a da parede (MET.21e, D-3111) se equilibra em cada fachada. Sem essas cargas, devolve o que recebeu. Os casos de arrasto se resolvem uma vez por
+    pórtico e ficam guardados nele."""
+    g = snap.__dict__.get("_sem_cobertura")
+    if g is None:
+        local = lambda x: bool(x.origem) and x.origem[0].motivo in (VENTO_NA_COBERTURA, VENTO_NA_PAREDE)  # noqa: E731
+        casos = sorted({x.caso for x in snap.cargas if local(x)})
+        if not casos:
+            g = (None, None)
+        else:
+            # o hash fica o do pórtico inteiro: os resultados dos outros casos são os dele
+            limpo = replace(snap, cargas=tuple(x for x in snap.cargas if not local(x)),
+                            cargas_concentradas=tuple(x for x in snap.cargas_concentradas if not local(x)))
+            feitos, por_carga = {}, {}
+            for caso in casos:              # os casos que só diferem no cpi têm o mesmo arrasto
+                chave = tuple(sorted((x.no, x.forca, x.momento) for x in limpo.cargas_nodais if x.caso == caso))
+                if chave not in por_carga:
+                    por_carga[chave] = ss.resolver_snapshot(limpo, caso)
+                feitos[caso] = replace(por_carga[chave], caso=caso)
+            g = (limpo, feitos)
+        object.__setattr__(snap, "_sem_cobertura", g)
+    limpo, feitos = g
+    return (snap, resultados) if limpo is None else (limpo, {**resultados, **feitos})
+
+
 def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], c: cm.CombinacaoAnalise,
            pavimentos: int | None = None, deslocamentos: cm.CombinacaoAnalise | None = None) -> GamaZ:
     """γz da combinação de ELU (ver o cabeçalho). `deslocamentos`: outra combinação dos casos só para os deslocamentos
     do ΔM (as cargas seguem os fatores de `c`); é o FAVt do relatório de estabilidade (S.11c2,
     `estabilidade.favt`). Sem ela, cargas e deslocamentos são os de `c`."""
+    snap, resultados = sem_cobertura(snap, resultados)
     cu = deslocamentos if deslocamentos is not None else c
     if len(snap.cargas) + len(snap.cargas_concentradas) >= gv.MINIMO:      # PG.60: obra grande, em vetores
         r = gv.somas(snap, resultados, c, cu)
@@ -308,7 +350,7 @@ def gama_z(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot
     fatores = dict(c.parcelas)
     # D-2451: o empuxo de terra não é ação horizontal da 2ª ordem global (fora do M1; o deslocamento dele fica em `cu`)
     sem_horizontal = empuxos(snap, fatores)
-    z0 = min(snap.no(v.no).z for v in snap.vinculos) if snap.vinculos else min(n.z for n in snap.nos)
+    z0 = cota_da_base(snap)
     termos = []                                      # (fator, ponto i, ponto j, uI, uJ, a, b, F ou q, concentrada?)
     def _v(caso, v):
         return (0.0, 0.0, v[2]) if caso in sem_horizontal else v
@@ -472,37 +514,53 @@ def horizontais(snap: ct.AnalysisSnapshot, casos) -> set[str]:
 
 
 def _horizontais_do_snapshot(snap: ct.AnalysisSnapshot, casos: list) -> set[str]:
-    """A conta de `horizontais`, varrendo as cargas."""
+    """A conta de `horizontais`, varrendo as cargas. O caso de vento conta também com a parcela vertical da cobertura (MET.21c2)."""
     fora = empuxos(snap, casos)
+    ventos = {k.id for k in snap.casos if k.tipo == cb.VENTO}
     saida = set()
     for caso in casos:
         if caso in fora:
             continue
         vs = ([x.q for x in snap.cargas if x.caso == caso] + [x.forca for x in snap.cargas_concentradas if x.caso == caso]
               + [x.forca for x in snap.cargas_nodais if x.caso == caso])
-        if vs and all(abs(v[2]) < 1e-12 for v in vs) and any(abs(v[0]) + abs(v[1]) > 0.0 for v in vs):
+        if vs and (caso in ventos or all(abs(v[2]) < 1e-12 for v in vs)) and any(abs(v[0]) + abs(v[1]) > 0.0 for v in vs):
             saida.add(caso)
     return saida
 
 
-def fator_global(g: GamaZ, limite_nos_fixos: float) -> float | None:
+def gama_z_inteiro_acima(snap: ct.AnalysisSnapshot) -> float:
+    """PRE.7 (D-3612; NBR 9062, 5.1.2.12): o γz acima do qual os horizontais levam o γz inteiro, sem o 0,95. Infinito sem o critério."""
+    return next((float(p.valor) for p in snap.parametros if p.chave == "gama_z_inteiro_acima"), math.inf)
+
+
+def multiplicador(valor: float, inteiro_acima: float = math.inf) -> float:
+    """O que multiplica os horizontais na 2ª ordem global: 0,95·γz (15.7.2) ou, acima de `inteiro_acima`, o γz."""
+    return valor if valor > inteiro_acima else max(1.0, 0.95 * valor)
+
+
+def nome_do_multiplicador(valor: float, inteiro_acima: float = math.inf) -> str:
+    return "γz" if valor > inteiro_acima else "0,95·γz"
+
+
+def fator_global(g: GamaZ, limite_nos_fixos: float, inteiro_acima: float = math.inf) -> float | None:
     """Fator dos horizontais da combinação para a 2ª ordem global: 1 com γz ≤ limite de nós fixos (15.5.3, 2ª ordem
     global desprezável; critério `gama_z_nos_fixos`), 0,95·γz até 1,3 (15.7.2), None quando não vale (γz não aplicável
     ou acima de 1,3)."""
     if g.valor is None or g.valor > GAMA_Z_LIMITE:
         return None
-    return 1.0 if g.valor <= limite_nos_fixos else max(1.0, 0.95 * g.valor)
+    return 1.0 if g.valor <= limite_nos_fixos else multiplicador(g.valor, inteiro_acima)
 
 
 def majorada(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, g: GamaZ,
              limite_nos_fixos: float = 1.1) -> cm.CombinacaoAnalise | None:
     """A combinação com os casos horizontais multiplicados pelo `fator_global`, ou None quando não vale."""
-    k = fator_global(g, limite_nos_fixos)
+    inteiro = gama_z_inteiro_acima(snap)
+    k = fator_global(g, limite_nos_fixos, inteiro)
     if k is None:
         return None
     hor = horizontais(snap, [n for n, _f in c.parcelas])
     return replace(c, parcelas=tuple((n, f * k if n in hor else f) for n, f in c.parcelas),
-                   regra=f"{c.regra}; horizontais × 0,95·γz = {k:.4f} (15.7.2)")
+                   regra=f"{c.regra}; horizontais × {nome_do_multiplicador(g.valor, inteiro)} = {k:.4f} (15.7.2)")
 
 
 def majorada_acima_do_limite(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise, g: GamaZ) -> cm.CombinacaoAnalise:
@@ -510,10 +568,11 @@ def majorada_acima_do_limite(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise,
     processo simplificado da 15.7.2; quem chama avisa. γz não aplicável (ΔM ≥ M1): ValueError."""
     if g.valor is None:
         raise ValueError(f"S6-GAMA-Z-INSTAVEL: {c.nome}: 0,95·γz não se aplica com γz não aplicável")
-    k = max(1.0, 0.95 * g.valor)
+    inteiro = gama_z_inteiro_acima(snap)
+    k = multiplicador(g.valor, inteiro)
     hor = horizontais(snap, [n for n, _f in c.parcelas])
     return replace(c, parcelas=tuple((n, f * k if n in hor else f) for n, f in c.parcelas),
-                   regra=f"{c.regra}; horizontais × 0,95·γz = {k:.4f} (acima de 1,3, fora da 15.7.2, D-2537)")
+                   regra=f"{c.regra}; horizontais × {nome_do_multiplicador(g.valor, inteiro)} = {k:.4f} (acima de 1,3, fora da 15.7.2, D-2537)")
 
 
 def limite_do_projeto(projeto, edificio) -> float:

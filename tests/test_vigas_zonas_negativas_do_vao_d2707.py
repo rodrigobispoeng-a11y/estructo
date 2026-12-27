@@ -72,6 +72,14 @@ def test_trecho_ligado_ao_apoio_fica_com_a_armadura_do_apoio():
     assert rotulos["Vão 1 (negativo)"] == pytest.approx(-12.0)
 
 
+def test_vao_todo_positivo_com_o_menor_momento_no_meio_nao_tem_negativo():
+    """VI.11h4: o mínimo do vão acima de zero, menor que o dos apoios, não é negativo (a armação quebrava, sem trecho de Md < 0,
+    e a planta inteira ficava sem vigas)."""
+    res = _dimensionar((9.0, 12.0, 0.44, 7.0, 3.0, 12.0, 9.0), tipo=PILAR)
+    assert [s.rotulo for s in res.flexao] == ["Vão 1"]
+    assert am.armar_viga(res, PAR).barras
+
+
 def test_bitola_imposta_no_negativo_do_vao_vale_nos_outros_trechos():
     res = _dimensionar()
     arm = am.armar_viga(res, am.ParametrosArmacao(bitolas_impostas=(("Vão 1 (negativo)", 12.5),)))

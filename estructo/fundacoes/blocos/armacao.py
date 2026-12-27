@@ -338,10 +338,11 @@ def tabela(arm: ArmacaoBloco, origem, escala: float, perdas: float = ferros.PERD
 
 
 def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranque | None = None,
-                 mult_malha: float = 1.0) -> Necessidades:
+                 mult_malha: float = 1.0, pilares_de_aco: bool = False) -> Necessidades:
     """Envoltória das combinações do `calculo.ResultadoBloco`: distribuição (Q.6a), tirantes inferiores tracionados
     (B3, As = T/fyd) agrupados por linha em x ou y (a maior área de cada linha), armadura das faces (Q.6b).
-    `mult_malha` (D-705, critério blocos_mult_malha): multiplica o As da malha uniforme que vem da treliça (D-437)."""
+    `mult_malha` (D-705, critério blocos_mult_malha): multiplica o As da malha uniforme que vem da treliça (D-437).
+    `pilares_de_aco` (D-3146): a tração do pilar vai aos chumbadores, e não a barras de arranque; o bloco detalha com aviso."""
     if res.erro_reacoes:
         raise ForaDoDominio(f"sem reações, sem detalhe: {res.erro_reacoes}")
     falhas = [f"{c.combinacao} ({c.erro})" for c in res.combinacoes
@@ -374,6 +375,10 @@ def necessidades(res, arranque: Arranque | None = None, estribos: EstriboArranqu
         for b in c.trelica.barras:
             if b.forca > 0 and 1e4 * b.as_nec >= MIN_AS and b.barra.tipo == "arranque" \
                     and _arranque_sem_barra(c.trelica, b):
+                if pilares_de_aco:
+                    avisos.add("pilar de aço tracionado: a tração vai às barras do pedestal ou aos chumbadores, não dimensionados aqui; a ancoragem "
+                               "no bloco fica por conferir (D-3146)")
+                    continue
                 raise ForaDoDominio(f"arranque tracionado na combinação {c.combinacao} sem a armadura do pilar "
                                     "dimensionada: o detalhe automático precisa das barras do pilar (Q.5d3)")
         for chave, a in linhas_tirantes(c.trelica).items():
@@ -432,6 +437,15 @@ def lados_tirantes(trelica) -> dict[tuple, Lado]:
         pts.sort(key=lambda p: p[0] * ux + p[1] * uy)
         saida[chave] = Lado(pts[0][0], pts[0][1], pts[-1][0], pts[-1][1], a)
     return saida
+
+
+def lado_entre(p, q, as_cm2: float) -> tuple[tuple[float, float], Lado]:
+    """(chave, `Lado`) do tirante entre dois pontos, com a chave de `lados_tirantes` (ângulo e distância da reta à origem)."""
+    ang = math.degrees(math.atan2(q[1] - p[1], q[0] - p[0])) % 180.0
+    ang = 0.0 if ang > 180.0 - 1e-6 else ang
+    ux, uy = math.cos(math.radians(ang)), math.sin(math.radians(ang))
+    a, b = sorted((p, q), key=lambda t: t[0] * ux + t[1] * uy)
+    return (round(ang, 3), round(-uy * p[0] + ux * p[1], 4)), Lado(a[0], a[1], b[0], b[1], as_cm2)
 
 
 def secoes_uniformes(trelica) -> tuple[float, float]:

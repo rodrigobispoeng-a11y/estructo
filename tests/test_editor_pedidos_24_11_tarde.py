@@ -206,11 +206,15 @@ def test_clique_no_grip_prende_e_o_segundo_clique_solta_no_ponto(qtbot):
 
 def test_esc_solta_o_grip_preso(qtbot):
     from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtWidgets import QDialog
 
     from estructo_ui.desenho2d.documento_vista import VistaDocumento
     doc = _doc([dd.ObjetoDesenho(220, ferro=Ferro(pontos=[(0.0, 0.0), (3.0, 0.0)], bitola=10.0, marca=1), id="A")])
+    # dentro de um diálogo, como no programa: solta, o filtro do Esc de uma janela principal que outro teste deixou viva no mesmo processo a fecharia
+    janela = QDialog()
+    qtbot.addWidget(janela)
     v = VistaDocumento(doc)
-    qtbot.addWidget(v)
+    v.setParent(janela)
     v._arrasto_vertice, v._grip_preso = ("A", 1, QPointF(0, 0)), True
     qtbot.keyClick(v, Qt.Key.Key_Escape)
     assert not v._grip_preso and v._arrasto_vertice is None

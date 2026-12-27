@@ -350,7 +350,8 @@ def _forma_no_gre(s: ct.SecaoAnalitica) -> tuple:
     if s.forma == "T" and "bw" in dims:
         bf = dims["bw"] + dims.get("b_esq", 0.0) + dims.get("b_dir", 0.0) + dims.get("bf", 0.0)
         hf = max(dims.get("hf_esq", 0.0), dims.get("hf_dir", 0.0), dims.get("hf", 0.0))
-        return ("T", round(dims["bw"], 4), round(dims.get("h", 0.0), 4), round(bf, 4), round(hf, 4))
+        baixo = (round(dims["bw"] + dims["b_esq_inf"] + dims["b_dir_inf"], 4), round(dims["hf_inf"], 4)) if "hf_inf" in dims else ()   # D-3151
+        return ("T", round(dims["bw"], 4), round(dims.get("h", 0.0), 4), round(bf, 4), round(hf, 4), *baixo)
     return (s.forma, tuple(sorted((k, round(v, 4)) for k, v in s.dimensoes)))
 
 
@@ -964,7 +965,8 @@ def com_pilares_nascendo(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento
     grelhas de cima (`vigas.processamento.grelha_carregada`, D-995). Só essas cargas entram (as outras são as da
     grelha carregada, como antes)."""
     from estructo.analitico import pilares_nascendo as pn
-    if not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia, ("Viga",)):
+    if not pn.nascendo_na_planta(edificio, pavimento_id, ocorrencia, ("Viga",)) and \
+            not pn.tirantes_na_planta(edificio, pavimento_id, ocorrencia):
         return snap
     fonte = grelha_do_global
     if fonte is None:

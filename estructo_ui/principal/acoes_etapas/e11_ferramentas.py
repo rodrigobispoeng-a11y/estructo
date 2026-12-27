@@ -23,8 +23,11 @@ ACOES = (
     ("calculadora.chumbamento", "abrir_calculadora_chumbamento"),  # FR.8
     ("calculadora.consolo", "abrir_calculadora_consolo"),  # P.12e1
     ("calculadora.calice", "abrir_calculadora_calice"),  # PRE.14
+    ("calculadora.dente", "abrir_calculadora_dente"),  # PRE.12
     ("calculadora.ligacao", "abrir_calculadora_ligacao"),  # PRE.6c
     ("calculadora.furo_viga", "abrir_calculadora_furo_viga"),  # P.12e2
+    ("calculadora.perfil_metalico", "abrir_calculadora_perfil_metalico"),  # MET.5
+    ("calculadora.ligacao_metalica", "abrir_calculadora_ligacao_metalica"),  # MET.13
     ("calculadora.viga", "abrir_calculadora_viga"),  # V.13b (D-289)
     ("calculadora.viga_protendida", lambda j: j.abrir_calculadora_protendida("viga")),  # W.10
     ("calculadora.laje_protendida", lambda j: j.abrir_calculadora_protendida("laje")),  # W.10

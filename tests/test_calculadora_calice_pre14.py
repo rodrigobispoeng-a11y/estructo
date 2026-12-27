@@ -10,6 +10,7 @@ from estructo.aplicacoes import calice_desenho as cd
 from estructo.colisao import barra3d as b3
 from estructo.colisao import calice_3d as c3
 from estructo.colisao import ocorrencias as oc
+from estructo.colisao import realista
 from estructo.concreto import calice as ca
 from estructo.desenho import dxf_documento as dx
 from estructo_ui.janelas.calculadora_calice import CalculadoraCalice
@@ -100,6 +101,19 @@ def test_barras_em_3d_iguais_as_da_tabela(campos):
     assert volume == pytest.approx(d.lado_x * d.lado_y * d.altura + d.ext_x * d.ext_y * d.colarinho - d.furo_x * d.furo_y * d.furo)
     graves = [o.mensagem for o in oc.verificar(barras, hospedeiros, tuple(contatos)) if o.severidade != "leve"]
     assert not graves
+
+
+@pytest.mark.parametrize("campos", CASOS)
+def test_lacos_abertos_com_ganchos_e_defasagem(campos):
+    """Rodrigo, 26/12/2026: nenhum laço é um anel fechado; as pontas distam na altura a bitola com as nervuras, e nada cruza nem perde cobrimento."""
+    barras, hospedeiros, contatos = c3.barras_calice(ca.calcular(ca.DadosCalice(**campos)))
+    lacos = {b.id for b in barras if b.fechada}
+    abertos = realista.da_peca(barras, hospedeiros, contatos)
+    assert lacos and not any(b.fechada for b in abertos)
+    for b in abertos:
+        if b.id in lacos:
+            assert abs(b.pontos[-1][2] - b.pontos[0][2]) == pytest.approx(b.diametro(True) / 1000.0, abs=1e-6)
+    assert not [o.mensagem for o in oc.verificar(abertos, hospedeiros, tuple(contatos)) if o.severidade != "leve"]
 
 
 def test_suspensao_contorna_o_canto_do_furo():

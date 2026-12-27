@@ -38,6 +38,8 @@ ETAPA = Etapa(4, "Análise", "resultados", (
                                    _p("analise.reacoes", "Reações", "reacoes"),
                                    _p("analise.diagramas_viga", "Diagramas da viga", "diagramas_viga",
                                       palavras=("viga isolada", "esforços da viga", "combinação")))),
+        GrupoRibbon("Aço", (_g("metalica.otimizar_perfis", "Otimizar perfis", "otimizar_perfis",       # MET.21b
+                               palavras=("perfil mais leve", "trocar perfil", "aço", "peso", "aproveitamento", "NBR 8800")),)),
         # R.1 (28/11/2026): janela única de relatórios (validação por grupo, resumo estrutural e de materiais)
         GrupoRibbon("Relatório", (_g("analise.relatorios", "Relatórios", "relatorios",
                                      palavras=("validar", "conferir", "aproveitamento", "taxa de armadura",

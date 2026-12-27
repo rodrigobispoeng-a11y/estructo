@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from estructo.fundacoes.interacao import bases, vigas_rigidez
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 
 @dataclass(frozen=True)
@@ -111,7 +112,7 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
     combinacoes = [c for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA]
     if not sapatas or not combinacoes:
         return []
-    recalques, nomes, saida = bacia.recalques_das_bases(modelo), {p.id: p.nome for p in edificio.pilares}, []
+    recalques, nomes, saida = bacia.recalques_das_bases(modelo), {p.id: p.nome for p in pilares_da_fundacao(edificio)}, []
     for pav, s in sapatas:
         d, casos = next(iter(modelo._sapatas.values()))[s.id][0].dados, []
         for m in modelo.modelos:
@@ -136,11 +137,34 @@ def elementos(edificio, modelo, sapatas, com_vento) -> list[ElementoSapata]:
 
 
 def envoltoria_dos_nos(modelo, sapata: str, combinacao: str | None = None, molas: str | None = None) -> tuple[np.ndarray, np.ndarray]:
-    """(mínima, máxima) tensão em cada nó da malha (kPa) na `combinacao` ou em todas as características, no modelo de `molas` ou nos dois."""
+    """(mínima, máxima) tensão em cada nó da malha (kPa) na `combinacao` ou em todas as características, com as das etapas de montagem,
+    no modelo de `molas` ou nos dois."""
+    from estructo.aplicacoes import etapas_no_calculo as ec
     from estructo.fundacoes.blocos import cargas as cb
-    nomes = [combinacao] if combinacao else [c.nome for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA]
-    q = np.array([modelo.tensoes_na_sapata(sapata, c, m) for m in ((molas,) if molas else modelo.modelos) for c in nomes])
-    return q.min(axis=0), q.max(axis=0)
+    nomes = [combinacao] if combinacao else [c.nome for c in modelo.combinacoes if c.finalidade == cb.CARACTERISTICA] + [
+        ec.marcada(c.nome, nome) for nome, x in modelo.etapas if any(e.id == sapata for e in x.sapatas_no_solo)
+        for c in x.combinacoes if c.finalidade == cb.CARACTERISTICA]
+    pares = [_na_malha_final(modelo, sapata, c, m) for m in ((molas,) if molas else modelo.modelos) for c in nomes]
+    return np.min([a for a, _b in pares], axis=0), np.max([b for _a, b in pares], axis=0)
+
+
+def _na_malha_final(modelo, sapata: str, combinacao: str, molas: str) -> tuple[np.ndarray, np.ndarray]:
+    """(mínima, máxima) da combinação nos nós da malha da estrutura acabada. A da etapa de montagem pode ser outra, porque sai dos pilares de pé: vale a
+    interpolação dela no nó, com os extremos dos nós dela mais perto dele, para o pico não sumir."""
+    q, da_etapa = modelo.tensoes_na_sapata(sapata, combinacao, molas), modelo._onde(combinacao)[0]
+    a, b = da_etapa.malha_da_sapata(sapata, molas).locais, modelo.malha_da_sapata(sapata, molas).locais
+    if a.shape == b.shape and np.allclose(a, b):
+        return q, q
+    us, vs = np.unique(a[:, 0]), np.unique(a[:, 1])                      # a malha é um produto de retas, varrida em u dentro de v
+    por_v = np.array([np.interp(b[:, 0], us, linha) for linha in q.reshape(len(vs), len(us))])
+    k = np.clip(np.searchsorted(vs, b[:, 1]) - 1, 0, len(vs) - 2)
+    t, i = np.clip((b[:, 1] - vs[k]) / (vs[k + 1] - vs[k]), 0.0, 1.0), np.arange(len(b))
+    minima = por_v[k, i] * (1.0 - t) + por_v[k + 1, i] * t
+    maxima = minima.copy()
+    perto = np.argmin(((a[:, None, :] - b[None, :, :]) ** 2).sum(axis=2), axis=1)
+    np.minimum.at(minima, perto, q)
+    np.maximum.at(maxima, perto, q)
+    return minima, maxima
 
 
 __all__ = ["CasoDaSapata", "ElementoSapata", "elementos", "envoltoria_dos_nos"]

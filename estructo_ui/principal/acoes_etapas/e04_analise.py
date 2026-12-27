@@ -18,4 +18,5 @@ ACOES = (
     ("analise.diagramas_viga", "abrir_diagramas_viga"),
     ("analise.relatorios", lambda j: j.mostrar_relatorios()),  # R.1 (28/11/2026)
     ("analise.processar", "processar"),
+    ("metalica.otimizar_perfis", "abrir_otimizar_perfis"),  # MET.21b
 )

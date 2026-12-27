@@ -284,10 +284,14 @@ class ImagemGuardada:
             x, y = 0, 0
         vp.update(QRect(x, y, 1, 1))
 
-    def _pintar_em_pedacos(self, pedacos: list[QRegion], dpr: float) -> None:
+    def _pintar_em_pedacos(self, pedacos: list[QRegion], regiao: QRegion) -> None:
         """IU.F132: a cena pintada pedaço por pedaço pelo `paintEvent` do Qt. O `QGraphicsView` não recorta a pintura
         à região do evento (conta com o recorte do sistema, que é a região inteira): cada pedaço leva o recorte do
-        sistema só dele (pixels do aparelho, na janela), e o de antes volta no fim."""
+        sistema só dele, e o de antes volta no fim.
+
+        IU.F166 (25/12/2026): `setSystemClip` recebe pontos da janela e o próprio Qt multiplica pela escala da tela;
+        `systemClip` devolve já multiplicado. Em 150 % e 200 % o recorte ia multiplicado duas vezes (parte do pedaço
+        ficava em branco) e devolver o que `systemClip` deu o estragava também: tudo aqui fica em pontos."""
         vp = self.viewport()
         loja = vp.backingStore()
         tela = loja.paintDevice() if loja is not None else None
@@ -295,14 +299,13 @@ class ImagemGuardada:
         if motor is None:
             super().paintEvent(QPaintEvent(sum(pedacos, QRegion())))
             return
-        original = motor.systemClip()
         canto = vp.mapTo(vp.window(), QPoint(0, 0))
+        # o recorte de antes, em pontos: o Qt recorta à região do evento
+        original = QRegion() if motor.systemClip().isEmpty() else regiao.translated(canto)
         try:
             for pedaco in pedacos:
-                r = pedaco.boundingRect()
-                no_aparelho = QRegion(QRect(round((r.x() + canto.x()) * dpr), round((r.y() + canto.y()) * dpr),
-                                            round(r.width() * dpr), round(r.height() * dpr)))
-                motor.setSystemClip(no_aparelho.intersected(original) if not original.isEmpty() else no_aparelho)
+                recorte = pedaco.translated(canto)
+                motor.setSystemClip(recorte.intersected(original) if not original.isEmpty() else recorte)
                 super().paintEvent(QPaintEvent(pedaco))
         finally:
             motor.setSystemClip(original)
@@ -358,7 +361,7 @@ class ImagemGuardada:
             if len(pedacos) == 1:
                 super().paintEvent(QPaintEvent(refazer))
             else:
-                self._pintar_em_pedacos(pedacos, dpr)
+                self._pintar_em_pedacos(pedacos, regiao)
             tela = self._tela_da_janela(vp)
             if tela is None or abs(tela[3] - dpr) > 1e-6:
                 self.imagem_ligada = False        # plataforma sem a tela em imagem: volta ao quadro de sempre

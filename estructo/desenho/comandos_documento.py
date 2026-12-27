@@ -1314,7 +1314,7 @@ def _acompanham_faixa(doc, antes_obj, depois_obj, ponta: int) -> list:
 # modificados de forma rápida» (texto, altura, ângulo; hachura: padrão, escala, ângulo, cor, transparência, fundo)
 CAMPOS_ANOTACAO_EDITAVEIS = ("texto", "altura_texto", "angulo", "cor", "opacidade", "padrao_hachura",
                              "escala_hachura", "angulo_hachura", "fundo_hachura", "opacidade_fundo", "cor_fundo",
-                             "borda_hachura", "cor_borda", "terminacao", "forma_tag")
+                             "borda_hachura", "cor_borda", "terminacao", "forma_tag", "conteudo")
 
 
 def definir_escala(doc: dd.DocumentoDesenho, denominador) -> DiferencaDocumento:
@@ -1486,6 +1486,10 @@ def editar_anotacao(doc: dd.DocumentoDesenho, ident: str, **campos) -> Diferenca
             o.anotacao.vinculo = vinculo_depois_de_editar(o.anotacao, str(campos["texto"]))
         for k, v in campos.items():
             setattr(o.anotacao, k, copy.deepcopy(v))
+        if o.anotacao.tipo in ("Solda", "Marca"):                        # MET.30: o conteúdo tem de poder ser desenhado
+            from estructo.desenho.simbolos_metalica import erros
+            if (problemas := erros(o.anotacao)):
+                raise ComandoRecusado(problemas[0])
     dif = _alterar(doc, "Propriedades", escolhidos, trocar)
     if vezes is not None and vezes != doc.multiplicador:
         dif = replace(dif, descricao="Multiplicador", propriedades=(("multiplicador", doc.multiplicador, vezes),))

@@ -16,8 +16,21 @@ from estructo.geometria.secoes import SecaoInvalida, validar_parametros
 from estructo.modelo.anotacoes import Anotacao, validar_anotacao
 from estructo.modelo.documentos_sob_demanda import ids_dos_documentos
 from estructo.modelo.modelos_ifc import ModeloIFC, validar_modelo_ifc
+from estructo.modelo.barras_metalicas import BarraMetalica, validar_barra
+from estructo.modelo.conjuntos_metalicos import ConjuntoMetalico, validar_conjuntos
+from estructo.modelo.pecas_detalhadas import DetalhamentoMetalico, validar_detalhamentos
+from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos, SoldaMetalica
+from estructo.modelo.ligacoes_modelo import LigacaoMetalica, validar_ligacoes
+from estructo.modelo.casos_ignorados import CasoIgnorado, validar_casos_ignorados
+from estructo.modelo.ligacoes_projeto import LigacaoDeProjeto, validar_ligacoes_de_projeto
+from estructo.modelo.marcas_fixas import NumeracaoMetalica, validar_numeracao
+from estructo.modelo.lotes_aco import OrganizacaoMetalica, validar_organizacao
+from estructo.modelo.pecas_soldadas import validar_todos as validar_pecas_soldadas
+from estructo.modelo.nos_metalicos import NoMetalico, validar_no
 from estructo.modelo.caixas_corte import CaixaSalva, validar_caixas
 from estructo.modelo.vistas_salvas import VistaSalva, validar_vistas
+from estructo.modelo.vistas_desenho import VistaDesenho, validar_vistas_de_desenho
+from estructo.modelo.vistas_trabalho import VistaTrabalho, validar_vistas_de_trabalho
 from estructo.modelo.organizador import GrupoOrganizador, validar_grupos
 from estructo.modelo.emissao import Folha, VistaFolha, validar_folha, validar_vista
 from estructo.modelo.pranchas import CriteriosPranchas, validar_criterios_pranchas
@@ -355,6 +368,20 @@ class Edificio:
     # LP.3c2 (06/12/2026): catálogo de perfis de cabo das lajes protendidas (PerfilCatalogado), como o PERFIS.DAT do TQS
     perfis_cabos: list[Any] = field(default_factory=list)
     familias_consolo: list[FamiliaConsolo] = field(default_factory=list)   # P.12e1c: medidas dos consolos do edifício
+    barras_metalicas: list[BarraMetalica] = field(default_factory=list)    # MET.20c: barras de aço em qualquer posição
+    nos_metalicos: list[NoMetalico] = field(default_factory=list)          # MET.20g: nós com vínculo, carga ou ainda sem barra
+    conjuntos_metalicos: list[ConjuntoMetalico] = field(default_factory=list)      # MET.20d: macros que geraram barras (parâmetros)
+    chapas_metalicas: list[ChapaMetalica] = field(default_factory=list)              # MET.25: chapas em qualquer posição
+    parafusos_metalicos: list[ParafusosMetalicos] = field(default_factory=list)      # MET.25: grupos de parafusos
+    soldas_metalicas: list[SoldaMetalica] = field(default_factory=list)              # MET.25: os conjuntos de fábrica saem delas
+    ligacoes_metalicas: list[LigacaoMetalica] = field(default_factory=list)          # MET.28: as macros que criaram chapas, parafusos e soldas
+    ligacoes_projeto: list[LigacaoDeProjeto] = field(default_factory=list)          # MET.29: as ligações dimensionadas, por grupo de nós
+    numeracao_metalica: list[NumeracaoMetalica] = field(default_factory=list)       # AS.2: as marcas guardadas das peças de aço (zero ou uma)
+    organizacao_metalica: list[OrganizacaoMetalica] = field(default_factory=list)     # AS.8: lote e fase das peças de aço e as buscas salvas (zero ou uma)
+    detalhamentos_metalicos: list[DetalhamentoMetalico] = field(default_factory=list)   # MET.22d: peças já detalhadas, lidas de um IFC
+    casos_ignorados: list[CasoIgnorado] = field(default_factory=list)               # AS.1: casos aceitos na conferência do modelo de aço
+    vistas_trabalho: list[VistaTrabalho] = field(default_factory=list)     # MET.20c: planos criados para lançar (desenho)
+    vistas_desenho: list[VistaDesenho] = field(default_factory=list)       # MET.22g: vistas criadas para a prancha (desenho)
     # J.14: esquema de plotagem do edifício, só o que muda em relação ao padrão do programa (estructo.desenho.
     # esquema_plotagem; o arquivo .LAYER completo sai por exportar e entra por importar)
     esquema_plotagem: dict = field(default_factory=dict)
@@ -380,6 +407,8 @@ class Edificio:
     # PRE.3 (24/12/2026): tipo de estrutura e os dados das peças pré-moldadas (só lidos no tipo «Concreto pré-moldado»)
     tipo_estrutura: str = TIPOS_ESTRUTURA[0]
     pre_moldado: PreMoldado = field(default_factory=PreMoldado)
+    # TK.2b (D-3214): as peças deste edifício no modelo do Tekla (`estructo.tekla.vinculo`); fora das assinaturas
+    ponte_tekla: dict = field(default_factory=dict)
 
     @property
     def caa_projeto(self) -> str:
@@ -793,6 +822,21 @@ class Projeto:
     # N.4e (D-105): objetos paramétricos guardados no projeto (viajam no arquivo dele): {"categoria", "definicao"}, na
     # forma de `biblioteca_parametrica.dados_dos_itens`; muda por `SubstituirObjetosDoProjeto` (tela)
     objetos_parametricos: list[dict] = field(default_factory=list)
+    # BP.1: as definições dos perfis e aços próprios que o projeto usa (`aco.biblioteca.sincronizar`), para abrir igual em outra máquina
+    perfis_proprios: list[dict] = field(default_factory=list)
+    acos_proprios: list[dict] = field(default_factory=list)
+
+    def __getstate__(self) -> dict:
+        """O projeto que vai a um processo de trabalho leva os próprios que usa."""
+        from estructo.aco import biblioteca
+        biblioteca.sincronizar(self)
+        return self.__dict__.copy()
+
+    def __setstate__(self, estado: dict) -> None:
+        self.__dict__.update(estado)
+        if estado.get("perfis_proprios") or estado.get("acos_proprios"):
+            from estructo.aco import biblioteca
+            biblioteca.completar(self)
 
     def registrar_alteracao(self) -> int:
         self.revisao += 1
@@ -811,7 +855,10 @@ class Projeto:
             ids.extend(x.id for x in e.eixos if isinstance(x.id, str))
             ids.extend(x.id for x in e.grupos_titulos if isinstance(x.id, str))
             ids.extend(x.id for x in e.cotagens if isinstance(x.id, str))
-            ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo) if isinstance(x.id, str))
+            ids.extend(x.id for x in (*e.perfis_cabos, *e.familias_consolo, *e.barras_metalicas,
+                                      *e.nos_metalicos, *e.conjuntos_metalicos, *e.chapas_metalicas, *e.parafusos_metalicos, *e.soldas_metalicas, *e.ligacoes_metalicas, *e.ligacoes_projeto,
+                                      *e.numeracao_metalica, *e.organizacao_metalica, *e.casos_ignorados,
+                                      *e.detalhamentos_metalicos, *e.vistas_trabalho, *e.vistas_desenho, *e.grupos_3d) if isinstance(x.id, str))
             for p in e.pavimentos:   # ID que não é texto é acusado em validar_relacoes
                 ids.extend(x.id for x in (*p.vigas, *p.lajes, *p.aberturas, *p.bordos, *p.desenhos, *p.furos_viga,
                                          *p.volumetria, *p.escadas, *p.blocos, *p.muros, *p.sapatas, *p.tubuloes,
@@ -1396,6 +1443,26 @@ def _validar_em_passos(projeto: Projeto, documentos: bool = True, memo_documento
             if pilar.nome and nomes_pilares.count(pilar.nome) > 1:
                 p.append(Problema(ERRO, f"{base}.pilares[{k}].nome", f"{e.nome}: nome de pilar repetido ({pilar.nome})."))
             yield
+        nomes_barras = _Contagem([b.nome for b in e.barras_metalicas])          # MET.20c
+        for k, barra in enumerate(e.barras_metalicas):
+            p.extend(validar_barra(barra, f"{base}.barras_metalicas[{k}]"))
+            if barra.nome and nomes_barras.count(barra.nome) > 1:
+                p.append(Problema(ERRO, f"{base}.barras_metalicas[{k}].nome", f"{e.nome}: nome de barra repetido ({barra.nome})."))
+        nomes_nos = _Contagem([n.nome for n in e.nos_metalicos])                # MET.20g
+        for k, no in enumerate(e.nos_metalicos):
+            p.extend(validar_no(no, f"{base}.nos_metalicos[{k}]"))
+            if no.nome and nomes_nos.count(no.nome) > 1:
+                p.append(Problema(ERRO, f"{base}.nos_metalicos[{k}].nome", f"{e.nome}: nome de nó repetido ({no.nome})."))
+        p.extend(Problema(ERRO, f"{base}.conjuntos_metalicos", f"{e.nome}: {m}") for m in validar_conjuntos(e.conjuntos_metalicos))
+        p.extend(validar_pecas_soldadas(e, base))                              # MET.25
+        p.extend(Problema(ERRO, f"{base}.ligacoes_metalicas", f"{e.nome}: {m}") for m in validar_ligacoes(e.ligacoes_metalicas))      # MET.28
+        p.extend(Problema(ERRO, f"{base}.ligacoes_projeto", f"{e.nome}: {m}") for m in validar_ligacoes_de_projeto(e.ligacoes_projeto))      # MET.29
+        p.extend(Problema(ERRO, f"{base}.numeracao_metalica", f"{e.nome}: {m}") for m in validar_numeracao(e.numeracao_metalica))      # AS.2
+        p.extend(Problema(ERRO, f"{base}.organizacao_metalica", f"{e.nome}: {m}") for m in validar_organizacao(e.organizacao_metalica))      # AS.8
+        p.extend(Problema(ERRO, f"{base}.detalhamentos_metalicos", f"{e.nome}: {m}") for m in validar_detalhamentos(e.detalhamentos_metalicos))
+        p.extend(Problema(ERRO, f"{base}.casos_ignorados", f"{e.nome}: {m}") for m in validar_casos_ignorados(e.casos_ignorados))      # AS.1
+        p.extend(Problema(ERRO, f"{base}.vistas_trabalho", f"{e.nome}: {m}") for m in validar_vistas_de_trabalho(e.vistas_trabalho))
+        p.extend(Problema(ERRO, f"{base}.vistas_desenho", f"{e.nome}: {m}") for m in validar_vistas_de_desenho(e.vistas_desenho))
         ids_pavimentos = {pv.id for pv in e.pavimentos}
         from estructo.desenho.esquema_plotagem import validar_sobreposicao
         from estructo.desenho.estilos_plotagem import validar as validar_estilos
@@ -1844,6 +1911,7 @@ def duplicar_edificio(projeto: Projeto, origem: Edificio, nome: str) -> Edificio
     import copy as _copy
     novo = _copy.deepcopy(origem)
     novo.nome, novo.id = nome, novo_id()
+    novo.ponte_tekla = {}                                    # TK.2b: as peças no Tekla são do original
     mapa = {origem.id: novo.id}
     for pav in novo.pavimentos:
         antigo, pav.id = pav.id, novo_id()

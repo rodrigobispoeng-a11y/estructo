@@ -85,6 +85,15 @@ DY_SUSPENSAO = 0.55                 # linha dos estribos de suspensão, acima da
 Y_SUP, Y_INF, PASSO = 3.95, -2.35, 0.9  # 1ª linha de negativos acima do topo, de positivos abaixo do fundo; entre linhas
 CHAMADA_SUP_1, CHAMADA_SUP_2 = 0.35, 0.65   # bases das duas linhas da chamada abaixo da barra de cima
 CHAMADA_ACIMA_1, CHAMADA_ACIMA_2 = 0.70, 0.40   # bases das duas linhas da chamada acima da barra curta de cima (CAL.21)
+Y_TRACEJADA = 0.6                   # a tracejada da costela acima da barra da pele
+Y_SIMBOLO = 2.37                    # base do símbolo do corte acima da face de cima
+Y_SIMBOLO_BAIXO = 0.85              # base do símbolo do corte abaixo da face de baixo
+T_LETRA_CORTE = 0.272               # altura da letra do símbolo do corte
+X_LETRA, Y_LETRA_BAIXO = 0.081, 0.17   # a letra à esquerda do rabo e, no símbolo de baixo, abaixo da base dele
+ALTURA_SIMBOLO = 0.42               # da base do símbolo à ponta aberta da seta: 0,3 + 0,12
+QUEBRA = 0.19                       # meia altura da quebra do pilar
+AFASTA_LETRA = 0.1                  # a letra do corte a 1 mm do nome e da quebra do pilar
+DESCE_CHAMADA = 2 * (T + 0.07)      # a chamada (duas linhas) do grampo que cairia sobre a do outro
 CHAMADA_INF = 0.35                  # base da chamada abaixo da barra de baixo
 RETO_TEXTO = 0.1                    # base do valor do trecho reto acima da barra
 PERNA_ESQ, PERNA_DIR = 0.1, 0.3     # inserção do valor da perna (vertical) à esquerda / direita da barra
@@ -146,7 +155,7 @@ class _Viga:
         self.cortes = am.cortes(arm, res)
         self.ocupado: list[tuple] = []           # caixas (x0, x1, y0, y1) já ocupadas por barras rebatidas e cotas
         self._pontas: list = []
-        self._textos_na_face: list[tuple] = []    # caixas de «(costela)» e da letra do corte, para `_sem_textos`
+        self._textos_na_face: list[tuple] = []    # caixas dos textos que só `_sem_textos` evita
         self.cotas_pontas: list = []              # (s da ponta, s da face, valor cm, y da cota)
 
     def yt(self, s_m: float) -> float:
@@ -293,7 +302,7 @@ class _Viga:
     def _quebra(self, a: float, b: float, y: float) -> None:
         """Quebra do pilar (028: «_CORPIL» no pé do trecho desenhado)."""
         m, w = (a + b) / 2, min(0.19, (b - a) / 4)
-        self.d.poli(N_TEXTOS, [(a, y), (m - w, y), (m - w / 3, y + 0.19), (m + w / 3, y - 0.19), (m + w, y), (b, y)])
+        self.d.poli(N_TEXTOS, [(a, y), (m - w, y), (m - w / 3, y + QUEBRA), (m + w / 3, y - QUEBRA), (m + w, y), (b, y)])
 
     def faces(self, y_baixo: float, y_cima: float) -> None:
         """Linhas auxiliares (traço longo-traço curto, ESTILO_TQS_0003): faces internas dos apoios extremos (vão livre) e uma por apoio interno."""
@@ -491,6 +500,19 @@ class _Viga:
     Y_CIMA_GRAMPOS = -PILAR_ABAIXO - RETO_TEXTO - T - 0.1   # perna de trás dos grampos dos positivos
 
     @property
+    def y_cima_grampos(self) -> float:
+        """Perna de trás dos grampos dos positivos: Y_CIMA_GRAMPOS, ou abaixo do símbolo do corte que cairia sobre eles (V302 da
+        OBRA-3, 25/12/2026), como os dos negativos em `y_sup`."""
+        fundos = [self.Y_CIMA_GRAMPOS]
+        for c, letra in self.cortes_desenhados():
+            x = self.X(c.s) + 0.3
+            for g in getattr(self.arm, "grampos_ancoragem", []):
+                xa, xb = self.X(g.s0), self.X(g.s1) + g.largura / E / math.sqrt(2.0)
+                if g.face != am.SUPERIOR and xa - 0.1 < x and x - 0.3 - SETA < xb + 0.1:
+                    fundos.append(self._y_simbolo_baixo(x, letra) - ALTURA_SIMBOLO - AFASTA_LETRA - T - RETO_TEXTO)
+        return min(fundos)
+
+    @property
     def y_inf(self) -> float:
         """Linha dos positivos mais perto da viga: Y_INF, ou mais abaixo quando os grampos de ancoragem dos positivos e
         as chamadas deles não cabem entre a elevação e ela (V204 da OBRA-5: o grampo N9 e a chamada dele
@@ -499,13 +521,71 @@ class _Viga:
         if not gs:
             return Y_INF
         dd = max(g.largura / E / math.sqrt(2.0) for g in gs)
-        fundo = self.Y_CIMA_GRAMPOS - dd - 0.1 - T - T - 0.07 - 0.03        # o C= da chamada (`_grampos_iso`)
+        fundo = self.y_cima_grampos - dd - 0.1 - T - T - 0.07 - 0.03        # o C= da chamada (`_grampos_iso`)
+        fundo -= DESCE_CHAMADA * max(self._linhas_das_chamadas(gs))
+        # a tracejada da costela também fica abaixo do «C=…» (V801 da OBRA-2, 25/12/2026)
         subida = max([RETO_TEXTO + T] + [max(b.gancho_e, b.gancho_d) / E for b in self.arm.barras
-                                         if b.face == am.INFERIOR])
+                                         if b.face == am.INFERIOR]
+                     + [Y_TRACEJADA for b in self.arm.barras if b.face == am.PELE])
         return min(Y_INF, fundo - 0.15 - subida)
 
+    @property
+    def y_sup(self) -> float:
+        """Linha dos negativos mais perto da viga: Y_SUP, ou mais acima quando a viga é tão curta que as chamadas dos grampos
+        dos negativos caem uma sobre a outra ou sobre o símbolo do corte (V310 e V112 da OBRA-10, D-3132)."""
+        gs = [g for g in getattr(self.arm, "grampos_ancoragem", []) if g.face == am.SUPERIOR]
+        if not gs:
+            return Y_SUP
+        linhas = self._linhas_das_chamadas(gs)
+        fundos = [Y_SUP - 1.0 - g.largura / E / math.sqrt(2.0) - 0.1 - T - T - 0.07 - DESCE_CHAMADA * k for g, k in zip(gs, linhas)]
+        baixos = [f for g, f in zip(gs, fundos) for c in self.cortes_dos_vaos()
+                  if self._faixa_do_grampo(g)[0] < self.X(c.s) + 0.4 and self.X(c.s) - 0.45 < self._faixa_do_grampo(g)[1]]
+        minimo = max([Y_SIMBOLO + 0.45] if baixos else [0.0])
+        return Y_SUP + max(0.0, max(linhas) * DESCE_CHAMADA, minimo - min(baixos, default=0.0) if baixos else 0.0)
+
+    def _faixa_do_grampo(self, g) -> tuple[float, float]:
+        """(x início, x fim) da chamada do grampo de ancoragem."""
+        dd = g.largura / E / math.sqrt(2.0)
+        xc, xp = self.X(g.s0 if g.sentido > 0 else g.s1), self.X(g.s1 if g.sentido > 0 else g.s0)
+        w = pd.comprimento_linha([f"{g.qtd}x1" if g.qtd > 1 else "1", f"N{self.arm.marca(g)}", f"ø {texto_bitola(g.phi)}"])
+        # centrada no grampo, sem passar da curva (onde fica a linha a 45° e o valor da largura)
+        xm = (xc + xp) / 2 + dd / 2
+        xm = min(xm, xc - 0.1 - w / 2) if g.sentido < 0 else max(xm, xc + 0.1 + w / 2)
+        return xm - w / 2, xm + w / 2
+
+    def _linhas_das_chamadas(self, gs: list) -> list[int]:
+        """Linha (0, 1, …) da chamada de cada grampo: a que cairia sobre outra já posta desce uma linha."""
+        postas: list = []
+        for g in gs:
+            a, b = self._faixa_do_grampo(g)
+            k = 0
+            while any(kk == k and a < bb + 0.1 and aa - 0.1 < b for kk, aa, bb in postas):
+                k += 1
+            postas.append((k, a, b))
+        return [k for k, _a, _b in postas]
+
+    def cortes_dos_vaos(self) -> list:
+        """Os cortes automáticos do detalhe: no meio do vão com mais barras (a seção do maior momento positivo do V.5) ou, na viga
+        de seção variável, um por seção diferente, no primeiro trecho de cada uma (V40, D-411)."""
+        vaos = [c for c in self.cortes if c.barras and c.estribo is not None and c.secao != am.CORTE_PEDIDO]
+        if not vaos or not self.ent.variavel:
+            return [max(vaos, key=lambda c: len(c.barras))] if vaos else []
+        por_secao: dict = {}
+        for c in sorted(vaos, key=lambda c: c.s):
+            por_secao.setdefault((round(c.bw, 1), round(c.h, 1)), c)
+        return sorted(por_secao.values(), key=lambda c: c.s)
+
+    def cortes_desenhados(self) -> list:
+        """[(corte, letra)] do detalhe: os automáticos e, depois deles, os pedidos no «Adicionar corte» do editor (Eng. Rodrigo,
+        23/11/2026), ao longo da viga. Sem corte no vão, nenhum."""
+        automaticos = self.cortes_dos_vaos()
+        if not automaticos:
+            return []
+        pedidos = sorted((c for c in self.cortes if c.secao == am.CORTE_PEDIDO and c.barras), key=lambda c: c.s)
+        return [(c, chr(ord("A") + i)) for i, c in enumerate(automaticos)] + [(c, c.rotulo.split("-")[0]) for c in pedidos]
+
     def rebatidas(self) -> None:
-        for face, y0, passo in ((am.SUPERIOR, self.H + Y_SUP, PASSO), (am.INFERIOR, self.y_inf, -PASSO)):
+        for face, y0, passo in ((am.SUPERIOR, self.H + self.y_sup, PASSO), (am.INFERIOR, self.y_inf, -PASSO)):
             # as barras de extremidade (amarradas na ponta da viga) por fora e as internas junto da viga; na mesma
             # classe, a mais longa por fora (pedido do Eng. Rodrigo, 18/11/2026: V2 com o N2 abaixo dos N1, V117)
             L = self.ent.comprimento
@@ -708,16 +788,16 @@ class _Viga:
         if sup:
             # D-414: os do negativo abaixo da 1ª fila de negativos (e da chamada dela), junto da ponta, com a chamada
             # embaixo, como no exemplo V213 do escritório
-            self._grampos_iso(sup, self.H + Y_SUP - 1.0)
+            self._grampos_iso(sup, self.H + self.y_sup - 1.0)
         if gs:
             # entre a elevação e a 1ª fila de positivos, abaixo do nome do pilar (pedido do Eng. Rodrigo, 18/11/2026)
-            self._grampos_iso(gs, self.Y_CIMA_GRAMPOS)
+            self._grampos_iso(gs, self.y_cima_grampos)
 
     def _grampos_iso(self, gs: list, y_cima: float) -> float:
         """Grampos em perspectiva isométrica com a perna de trás em `y_cima`; devolve a maior largura a 45°."""
         d = self.d
         dd_max = 0.0
-        for g in gs:
+        for g, linha in zip(gs, self._linhas_das_chamadas(gs)):
             with d.no_conjunto(*self.chave(g)):
                 dd = g.largura / E / math.sqrt(2.0)                     # a largura a 45°, na escala da elevação
                 dd_max = max(dd_max, dd)
@@ -733,7 +813,10 @@ class _Viga:
                 d.ferro(Ferro(pontos=pts, bitola=g.phi, aco=self.arm.aco_de(g), marca=n, quantidade=g.qtd, tipo="reto",
                               comprimento_cm=g.comprimento, esquematico=True))
                 perna = _cm(g.perna)
-                d.texto(N_TEXTOS_ARMACAO, perna, ((xc + xp) / 2 + sx * dd - pd.largura(perna) / 2, y_cima + RETO_TEXTO))
+                wp = pd.largura(perna)
+                xq = (xc + xp) / 2 + sx * dd - wp / 2
+                d.texto(N_TEXTOS_ARMACAO, perna, (xq, y_cima + RETO_TEXTO))
+                self._textos_na_face.append((xq, xq + wp, y_cima + RETO_TEXTO, y_cima + RETO_TEXTO + T))
                 lg = _cm(g.largura)
                 ang = math.radians(45.0 if sx > 0 else -45.0)
                 ux, uy = math.cos(ang), math.sin(ang)
@@ -743,27 +826,22 @@ class _Viga:
                 # o valor do lado de fora do grampo, sem tocar as pernas (pedido do Eng. Rodrigo, 18/11/2026): acima e à
                 # esquerda da linha a 45° com a curva à esquerda, abaixo e à direita com a curva à direita
                 k = 0.06 if g.sentido > 0 else -(0.06 + T)
-                d.texto(N_TEXTOS_ARMACAO, lg, (mx - ux * lw / 2 + vx * k, my - uy * lw / 2 + vy * k), T, math.degrees(ang))
+                x_lg, y_lg = mx - ux * lw / 2 + vx * k, my - uy * lw / 2 + vy * k
+                d.texto(N_TEXTOS_ARMACAO, lg, (x_lg, y_lg), T, math.degrees(ang))
+                # a linha da face não cruza o valor a 45° (V801 da OBRA-2 e V902 da OBRA-3, 25/12/2026)
+                self._textos_na_face.append((x_lg - T * uy, x_lg + lw * ux, y_lg, y_lg + lw * uy + T * ux))
                 # «3x1 N8»: 3 grampos (exemplo V213 do escritório; resposta do Eng. Rodrigo, 18/11/2026)
                 q = [f"{g.qtd}x1" if g.qtd > 1 else "1", f"N{n}", f"ø {texto_bitola(g.phi)}"]
-                w = pd.comprimento_linha(q)
-                # a chamada começa depois da linha a 45° (e do valor dela), do lado do vão; quebrada depois da bitola, com o
-                # C= embaixo, centrado (pedido do Eng. Rodrigo, 18/11/2026; V219 do escritório)
-                # centrada no grampo (pedido do Eng. Rodrigo, 29/11/2026: «mantenha o texto centralizado no grampo»;
-                # antes começava depois da linha a 45°, do lado do vão, e caía sobre a suspensão da V204)
-                xm = (xc + xp) / 2 + sx * dd / 2
-                # sem passar da curva (onde fica a linha a 45° e o valor da largura): mais larga que o grampo, recua
-                # para o lado do vão
-                if g.sentido < 0:
-                    xm = min(xm, xc - 0.1 - w / 2)
-                else:
-                    xm = max(xm, xc + 0.1 + w / 2)
-                yq = y_baixo - 0.1 - T                                  # a chamada logo abaixo da perna de perto
+                # a chamada logo abaixo da perna de perto, quebrada depois da bitola, com o C= embaixo, centrada no grampo
+                # (pedidos do Eng. Rodrigo, 18 e 29/11/2026; V219 do escritório)
+                xa, xb = self._faixa_do_grampo(g)
+                xm, w = (xa + xb) / 2, xb - xa
+                yq = y_baixo - 0.1 - T - linha * DESCE_CHAMADA
                 d.palavras(N_TEXTOS_ARMACAO, q, (xm - w / 2, yq))
                 tc = f"C={g.comprimento}"
                 yc = yq - T - 0.07
                 d.texto(N_TEXTOS_ARMACAO, tc, (xm - pd.largura(tc) / 2, yc))
-                self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, yc - 0.03, y_baixo - 0.08, "cham"))
+                self.ocupado.append((xm - w / 2 - 0.05, xm + w / 2 + 0.05, yc - 0.03, yq + T + 0.02, "cham"))
                 self.ocupado.append((min(xc, xp, xc + sx * dd) - 0.1 - T, max(xc, xp, xc + sx * dd) + 0.1 + T,
                                      y_baixo - 0.1 - T, y_cima + RETO_TEXTO + T, "grampo"))
         return dd_max
@@ -1008,7 +1086,7 @@ class _Viga:
             if id(b) in getattr(self, "_sem_tracejada", ()):
                 self.ocupado.append((x0, x1, y + 0.05, y + 0.05 + T, "costela"))
             else:
-                d.linha(N_COSTELA, (x0, y + 0.6), (x1, y + 0.6))
+                d.linha(N_COSTELA, (x0, y + Y_TRACEJADA), (x1, y + Y_TRACEJADA))
                 self.ocupado.append((x0, x1, y + 0.05, y + 0.7, "costela"))
         elif not reta:
             reto = _cm(b.reto)
@@ -1071,8 +1149,29 @@ class _Viga:
     def simbolos_corte(self, corte: am.CorteSecao, letra: str) -> None:
         x = self.X(corte.s) + 0.3
         self.x_simbolos = getattr(self, "x_simbolos", []) + [x]
-        for y, cima in ((self.H + 2.37, True), (-0.85, False)):
+        y_baixo = self._y_simbolo_baixo(x, letra)
+        for y, cima in ((self.H + Y_SIMBOLO, True), (y_baixo, False)):
             self._simbolo(x, y, letra, cima)
+        if y_baixo < -Y_SIMBOLO_BAIXO:             # a seta que desceu entra na altura das linhas das faces, que param nela
+            self._textos_na_face.append((x - 0.3 - SETA, x, y_baixo - ALTURA_SIMBOLO, y_baixo))
+
+    def _y_simbolo_baixo(self, x: float, letra: str) -> float:
+        """Base do símbolo de baixo com o rabo em `x`: Y_SIMBOLO_BAIXO, ou mais abaixo quando a letra cairia sobre o nome do
+        pilar («A» sobre «P29» na V801 da OBRA-2, 25/12/2026) ou sobre o pilar (V310 da OBRA-3)."""
+        w, tg = pd.largura(letra, T_LETRA_CORTE), math.tan(getattr(self.ent, "inclinacao", 0.0))
+        xa, xl, y = x - X_LETRA - T_LETRA_CORTE - AFASTA_LETRA, x - X_LETRA, -Y_SIMBOLO_BAIXO
+        for ap in self.ent.apoios:
+            if ap.tipo != "pilar":
+                continue
+            a, b = self.X(ap.s0), self.X(ap.s1)
+            xn = b + 0.1
+            topos = []                              # na rampa a letra sobe com a abscissa dela, e o obstáculo com a dele
+            if xa < xn + pd.largura(self.ent.rotulo(ap.nome), T_APOIO) and xn < x + AFASTA_LETRA:
+                topos.append(-PILAR_ABAIXO - max(0.0, (xl - xn) * tg))
+            if xa < b and a < x + AFASTA_LETRA:
+                topos.append(-PILAR_ABAIXO - QUEBRA - max(0.0, (xl - a) * tg, (xl - b) * tg))
+            y = min([y] + [t - AFASTA_LETRA - w + Y_LETRA_BAIXO for t in topos])
+        return y
 
     def secoes_dos_trechos(self) -> None:
         """Viga de seção variável (exemplo V40 do escritório, 18/11/2026): a seção «b/h» sobre cada trecho (cada vão,
@@ -1094,6 +1193,9 @@ class _Viga:
                     if o[2] < y0 + T_SECAO and o[3] > y0 and xi < o[1] and o[0] < xi + w:
                         xi = o[1] + 0.1
                 self.d.texto(N_TEXTOS, t, (xi, y0), T_SECAO)
+                # na rampa o texto sobe com o começo dele e a linha da face com a própria abscissa: até w·|tan α| de diferença
+                desvio = w * abs(math.tan(getattr(self.ent, "inclinacao", 0.0)))
+                self._textos_na_face.append((xi, xi + w, y0 - desvio, y0 + T_SECAO + desvio))
 
     def _simbolo(self, x: float, y: float, letra: str, cima: bool) -> None:
         """Seta do corte (028): rabo vertical de 0,3, braço de 0,3 e a ponta aberta de 0,35 × 0,24; a letra ao lado."""
@@ -1101,9 +1203,9 @@ class _Viga:
         topo = y + s * 0.3
         d.poli(N_TEXTOS, [(x, y), (x, topo), (x - 0.3, topo), (x - 0.3, topo - 0.12), (x - 0.3 - SETA, topo),
                           (x - 0.3, topo + 0.12), (x - 0.3, topo)])
-        yl = y - 0.054 if cima else y - 0.17
-        d.texto(N_TEXTOS, letra, (x - 0.081, yl), 0.272, 90.0)
-        self._textos_na_face.append((x - 0.081 - 0.272, x - 0.081, yl, yl + pd.largura(letra, 0.272)))
+        yl = y - 0.054 if cima else y - Y_LETRA_BAIXO
+        d.texto(N_TEXTOS, letra, (x - X_LETRA, yl), T_LETRA_CORTE, 90.0)
+        self._textos_na_face.append((x - X_LETRA - T_LETRA_CORTE, x - X_LETRA, yl, yl + pd.largura(letra, T_LETRA_CORTE)))
 
     def corte(self, corte: am.CorteSecao, letra: str, x0: float, y_topo: float,
               x_chamadas: float | None = None) -> tuple[float, float, float]:
@@ -1835,24 +1937,13 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
     # estribo caíam sobre o balanço)
     x_dir = max(v.X(apoios[-1].s1) if apoios else 0.0, v.X(ent.s_fim))
     # corte no meio do vão com mais barras (a seção do maior momento positivo do V.5); a letra «A»
-    vaos = [c for c in v.cortes if c.barras and c.estribo is not None and c.secao != am.CORTE_PEDIDO]
+    vaos = v.cortes_desenhados()
     x_c = x_dir + DX_CORTE
     desenhados: list = []
     chamadas: list = []                        # [estribo do croqui, centro da chamada, base da última linha]
     _yb = None
     if vaos:
-        escolhidos = [max(vaos, key=lambda c: len(c.barras))]
-        if ent.variavel:                   # D-411: um corte por seção diferente, no primeiro trecho de cada uma (V40)
-            por_secao: dict = {}
-            for c in sorted(vaos, key=lambda c: c.s):
-                k = (round(c.bw, 1), round(c.h, 1))
-                if k not in por_secao:
-                    por_secao[k] = c
-            escolhidos = sorted(por_secao.values(), key=lambda c: c.s)
-        # «Adicionar corte» do editor (Eng. Rodrigo, 23/11/2026): os pedidos depois dos automáticos, ao longo da viga
-        escolhidos += sorted((c for c in v.cortes if c.secao == am.CORTE_PEDIDO and c.barras), key=lambda c: c.s)
-        for i, corte in enumerate(escolhidos):
-            letra = corte.rotulo.split("-")[0] if corte.secao == am.CORTE_PEDIDO else chr(ord("A") + i)
+        for corte, letra in vaos:
             n0 = len(d.objetos)
             v.simbolos_corte(corte, letra)
             verticais.update(range(n0, len(d.objetos)))
@@ -1901,15 +1992,17 @@ def documento(res, arm: am.ArmacaoViga, nome: str | None = None,
         xr_det, yb_det = v.detalhe_furo(fa, x_c, y_det)
         xr_cor = v.corte_furo(fa, x_c + 1.0, yb_det - 4.0)
         x_c = max(xr_det, xr_cor) + 1.5
-    # depois dos cortes: as linhas das faces param também nas letras deles
-    v.faces(y_baixo, v.H + FACES_ACIMA)
+    # depois dos cortes: as linhas das faces param também nas letras deles e na seção de cada trecho
+    if ent.variavel:                       # V40 do escritório: só o nome no título, a seção sobre cada trecho
+        n0 = len(d.objetos)
+        v.secoes_dos_trechos()
+        verticais.update(range(n0, len(d.objetos)))
+    v.faces(y_baixo, v.H + FACES_ACIMA + v.y_sup - Y_SUP)
     # o título sobe acima das cotas das pontas soltas da linha de cima (18/11/2026)
     y_tit = max([v.topo_faces + TITULO_ACIMA] + [c[3] + 0.35 for c in v.cotas_pontas])
     n0 = len(d.objetos)
     d.texto(N_TITULO, nome, (x_esq, y_tit), T_TITULO)
-    if ent.variavel:                       # V40 do escritório: só o nome no título, a seção sobre cada trecho
-        v.secoes_dos_trechos()
-    else:
+    if not ent.variavel:
         secao = f"{_cm(ent.b * 100)}/{_cm(ent.h * 100)}"
         d.texto(N_TEXTOS, secao, (x_esq + pd.largura(nome, T_TITULO) + 0.8, y_tit), T_SECAO)
     verticais.update(range(n0, len(d.objetos)))

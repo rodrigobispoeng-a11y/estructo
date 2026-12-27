@@ -214,7 +214,7 @@ def _atualizar_por_id(alvo: list, origem: list) -> None:
     alvo[:] = novos
 
 
-CONFIG_DE_DESENHO = ("esquema_plotagem", "config_dwg", "estilos_anotacao")
+CONFIG_DE_DESENHO = ("esquema_plotagem", "config_dwg", "estilos_anotacao", "estilos_plotagem", "hachuras", "planta_cargas")
 # JA.0 (15/12/2026): os campos que a janela edita; todo o resto do edifício e de cada planta segue do original
 EDITADOS_EDIFICIO = frozenset({
     "id", "nome", "uso", "pavimentos", "corpos", "juntas", "fundacao", "norma", "modelo_estrutural", "fck", "fck_pilares",
@@ -673,7 +673,8 @@ class JanelaEdificio(QDialog):
         self.tipo_estrutura.addItems(pm.TIPOS_ESTRUTURA)
         self.tipo_estrutura.setCurrentText(edificio.tipo_estrutura)
         self.tipo_estrutura.setToolTip("O concreto pré-moldado abre a aba Pré-moldados e liga a funcionalidade "
-                                       "Pré-moldados no projeto.")
+                                       "Pré-moldados no projeto. Na estrutura metálica ficam só as ferramentas de "
+                                       "aço, lajes, cargas e fundações.")
         formulario.addRow("Nome", self.nome)
         formulario.addRow("Uso", self.uso)
         formulario.addRow("Tipo de estrutura", self.tipo_estrutura)
@@ -1024,6 +1025,7 @@ class JanelaEdificio(QDialog):
 
     def _ao_mudar_tipo_estrutura(self) -> None:
         self._mostrar_aba_pre_moldados()
+        self.vento_cobertura.setVisible(self.tipo_estrutura.currentText() == pm.METALICA)
         self._atualizar()
 
     def dados_pre_moldado(self) -> pm.PreMoldado:
@@ -1093,6 +1095,7 @@ class JanelaEdificio(QDialog):
         for elemento, campo in self.campos_cobrimento.items():
             campo.definir_valor(e.cobrimentos_usuario.get(elemento))
         self.justificativa.setText(e.justificativa_cobrimento)
+        self._carregar_vento(e.vento)
         for tabela, linhas in ((self.tabela, [self._linha(p) for p in sorted(e.pavimentos, key=lambda p: -p.cota)]),
                                (self.tabela_corpos, [{"nome": c.nome, "id": c.id} for c in e.corpos])):
             while tabela.modelo.rowCount():
@@ -1113,6 +1116,23 @@ class JanelaEdificio(QDialog):
         self._atualizar()
         self.pendencias.setText(self.pendencias.text() + f"  Template carregado: {Path(caminho).name}")
         return True
+
+    def _carregar_vento(self, vento: Vento) -> None:
+        """O vento do template: tudo menos o V0, que é do local da obra (D.2Q) e fica o da janela."""
+        self.s1.setValue(vento.s1)
+        self.s3.setValue(vento.s3)
+        for caixa, valor in ((self.categoria, vento.categoria), (self.classe, vento.classe),
+                             (self.turbulencia, vento.turbulencia)):
+            caixa.setCurrentIndex(max(caixa.findData(valor), 0))
+        self.observacao_vento.setText(vento.observacao)
+        self.excentricidade_vento.setValue(vento.excentricidade)
+        self.casos_nas_plantas.setChecked(vento.casos_nas_plantas)
+        self.vento_cobertura.carregar(vento)
+        modelo = self.tabela_vento.modelo
+        while modelo.rowCount():
+            modelo.remover_linha(modelo.rowCount() - 1)
+        for c in vento.casos:
+            modelo.adicionar_linha({"angulo": c.angulo, "ca": c.ca, "cota_inicial": c.cota_inicial})
 
     @staticmethod
     def _resumo(e: Edificio) -> tuple:
@@ -1204,6 +1224,11 @@ class JanelaEdificio(QDialog):
         pintar(nota, lambda: f"color:{CORES.texto_secundario};")
         lado.addWidget(nota)
         self._montar_casos_vento(vento, lado)
+        from estructo_ui.janelas.vento_cobertura import GrupoVentoCobertura
+        self.vento_cobertura = GrupoVentoCobertura(vento)          # MET.21c2: só no edifício metálico
+        self.vento_cobertura.alterado.connect(self._atualizar)
+        lado.addWidget(self.vento_cobertura)
+        self.vento_cobertura.setVisible(self.tipo_estrutura.currentText() == pm.METALICA)
         lado.addStretch(1)
         rolagem.setMinimumWidth(coluna_lado.sizeHint().width() + rolagem.verticalScrollBar().sizeHint().width())
         self.botao_usar_v0.clicked.connect(self.usar_sugestao_v0)
@@ -1377,8 +1402,8 @@ class JanelaEdificio(QDialog):
         self.casos_nas_plantas.setChecked(vento.casos_nas_plantas)
         caixa.addWidget(self.casos_nas_plantas)
         self.nota_ca = QLabel("Ângulo a partir do eixo X do edifício, anti-horário. Ca digitado ou por «Calcular Ca» "
-                              "(dimensões do edifício); vazio = não informado. Cota inicial vazia = o vento atua "
-                              "no edifício todo.")
+                              "(dimensões do edifício); vazio = não informado. Cota inicial vazia = o vento começa "
+                              "no Térreo, como no TQS (sem Térreo, no pavimento mais baixo).")
         self.nota_ca.setObjectName("notaCa")
         self.nota_ca.setWordWrap(True)
         pintar(self.nota_ca, lambda: f"color:{CORES.texto_secundario};")
@@ -1403,6 +1428,7 @@ class JanelaEdificio(QDialog):
 
     def calcular_ca(self) -> None:
         """D-472: Ca de cada caso pelas dimensões do edifício; o caso que não fecha fica como estava, com o motivo."""
+        from estructo.analitico import vento as vt
         from estructo.cargas import arrasto as ar
         modelo = self.tabela_vento.modelo
         k_ca = next(k for k, c in enumerate(modelo.colunas) if c.chave == "ca")
@@ -1412,7 +1438,10 @@ class JanelaEdificio(QDialog):
             angulo, cota = l.get("angulo"), l.get("cota_inicial")
             if not isinstance(angulo, (int, float)):
                 continue
-            res = ar.calcular(self.original, angulo, cota if isinstance(cota, (int, float)) else None, turbulencia)
+            cota = cota if isinstance(cota, (int, float)) else None
+            if self.projeto is not None:             # D-3091: cota vazia = Térreo, como nas forças
+                cota = vt.cota_inicial_do_caso(self.projeto, self.original, cota)
+            res = ar.calcular(self.original, angulo, cota, turbulencia)
             graus = f"{math.degrees(angulo):.0f}°"
             if res.ca is None:
                 linhas.append(f"{graus}: {res.motivo}")
@@ -1483,7 +1512,7 @@ class JanelaEdificio(QDialog):
                      round(self.s1.value(), 2), self.categoria.currentData(), self.classe.currentData(),
                      round(self.s3.value(), 2), self.observacao_vento.text().strip(), self._casos_vento(),
                      round(self.excentricidade_vento.value(), 1), self.casos_nas_plantas.isChecked(),
-                     self.turbulencia.currentData())
+                     self.turbulencia.currentData(), *self.vento_cobertura.valores())
 
     @property
     def tabela_criterios(self) -> QTableWidget:
@@ -1855,6 +1884,9 @@ class JanelaEdificio(QDialog):
                    and (self.tipo_estrutura.currentText() != pm.PRE_MOLDADA or self.aba_pre_moldados is None
                         or self.aba_pre_moldados.valido()))
         e = self._edificio_da_tela()          # JA.1: uma montagem por atualização, sem cópia funda
+        if e.tipo_estrutura == pm.METALICA:
+            self.vento_cobertura.mostrar(self.original, e.vento)
+            validas = validas and e.vento.cpi_min <= e.vento.cpi_max
         alterado = self.alterado(e)
         self.barra.botao_aplicar.setEnabled(validas and alterado and bool(self.nome.text().strip()))
         if validas:   # a barra só vê as tabelas e os cobrimentos; combos, vento e critérios contam aqui

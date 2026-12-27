@@ -95,6 +95,10 @@ class Estadio2:
 
 def _faixas(sec: fx.Secao, positivo: bool) -> list[tuple[float, float, float]]:
     """Faixas de concreto (início, fim, largura) a partir da face comprimida."""
+    if sec.abas_inf > 0:                                       # D-3153: a mesa de baixo, com ou sem a de cima
+        cima, baixo = (sec.bf, sec.hf), (sec.bi, sec.hi)
+        (b0, t0), (b1, t1) = (cima, baixo) if positivo else (baixo, cima)
+        return [f for f in ((0.0, t0, b0), (t0, sec.h - t1, sec.bw), (sec.h - t1, sec.h, b1)) if f[1] > f[0]]
     if sec.tipo != pm.SECAO_T:
         return [(0.0, sec.h, sec.bw)]
     if positivo:
@@ -111,7 +115,7 @@ def estadio2(sec: fx.Secao, positivo: bool, ae: float, as_t: float, d: float,
     elásticos, aço homogeneizado por αe; As′ entra com αe, como no Bastos). PG.41 (11/12/2026): a fissuração da viga
     pede a mesma seção com a mesma armadura em centenas de pontos; o resultado fica guardado pelo valor dos
     argumentos (com o tipo e o sinal do zero de cada um), a mesma conta."""
-    valores = (sec.bw, sec.h, sec.bf, sec.hf, positivo, ae, as_t, d, as_c, dc)
+    valores = (sec.bw, sec.h, sec.bf, sec.hf, sec.bi, sec.hi, positivo, ae, as_t, d, as_c, dc)
     chave = valores + tuple([(i, type(v)) for i, v in enumerate(valores)
                              if type(v) is not float or (v == 0.0 and math.copysign(1.0, v) < 0.0)])
     r = _ESTADIO2.get(chave)
@@ -149,7 +153,10 @@ def _estadio2(sec: fx.Secao, positivo: bool, ae: float, as_t: float, d: float,
 
 def fator_forma(sec: fx.Secao, positivo: bool) -> float:
     """α de 17.3.1: 1,5 retangular, 1,2 T com a mesa comprimida, 1,3 T com a mesa tracionada
-    (comporta-se como T invertido) (D21)."""
+    (comporta-se como T invertido) (D21); com a mesa de baixo (D-3153), 1,3 na I e na T invertida, 1,2 se só ela existe e está
+    comprimida."""
+    if sec.abas_inf > 0:
+        return 1.2 if not positivo and sec.tipo != pm.SECAO_T else 1.3
     if sec.tipo != pm.SECAO_T:
         return 1.5
     return 1.2 if positivo else 1.3

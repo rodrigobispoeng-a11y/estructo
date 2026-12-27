@@ -128,10 +128,12 @@ def propriedades(forma: str, p: dict[str, float]) -> Propriedades:
     return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) < 1e-15 else iyz, j, aproximado)
 
 
-def viga_com_mesas(bw: float, h: float, b_esq: float, hf_esq: float, b_dir: float, hf_dir: float) -> Propriedades:
+def viga_com_mesas(bw: float, h: float, b_esq: float, hf_esq: float, b_dir: float, hf_dir: float,
+                   b_esq_inf: float = 0.0, b_dir_inf: float = 0.0, hf_inf: float = 0.0) -> Propriedades:
     """Viga com mesa colaborante de cada lado (P11, K.2b): alma bw × h e abas de largura b_esq e b_dir (fora da alma)
     e espessuras hf_esq e hf_dir, todas com o topo no topo da alma. Aba de largura 0 não existe. yc a partir da ponta da
-    aba esquerda. Área e inércias pelo polígono (Green, como `propriedades`); J pela soma dos retângulos (alma inteira
+    aba esquerda mais larga. D-3151: abas de baixo b_esq_inf e b_dir_inf, de espessura hf_inf, com o fundo no fundo da
+    alma (viga invertida). Área e inércias pelo polígono (Green, como `propriedades`); J pela soma dos retângulos (alma inteira
     e cada aba fora dela; Roark, tabela 10.7, caso 26), aproximado."""
     for nome, v in (("bw", bw), ("h", h)):
         if not (math.isfinite(v) and v > 0):
@@ -142,13 +144,19 @@ def viga_com_mesas(bw: float, h: float, b_esq: float, hf_esq: float, b_dir: floa
             raise SecaoInvalida("aba da mesa inválida (largura ≥ 0 e espessura entre 0 e h)", "hf")
         abas.append((b, hf) if b > 0 else (0.0, 0.0))
     (be, he), (bd, hd) = abas
-    if be == 0 and bd == 0:
+    inferiores = [(b, hf_inf) for b in (b_esq_inf, b_dir_inf) if b > 0]
+    if inferiores and not (0 < hf_inf and hf_inf + max(he, hd) < h) or min(b_esq_inf, b_dir_inf) < 0:
+        raise SecaoInvalida("mesa inferior inválida (não cabe na altura com a de cima)", "hf")
+    if be == 0 and bd == 0 and not inferiores:
         p = propriedades("retangular", {"b": bw, "h": h})
         return p
-    v = [(0.0, 0.0), (be + bw + bd, 0.0), (be + bw + bd, hd), (be + bw, hd), (be + bw, h), (be, h), (be, he), (0.0, he)]
+    x0 = max(be, b_esq_inf)                             # face esquerda da alma
+    x1, zi = x0 + bw, h - hf_inf
+    v = [(x0 - be, 0.0), (x1 + bd, 0.0), (x1 + bd, hd), (x1, hd), (x1, zi), (x1 + b_dir_inf, zi), (x1 + b_dir_inf, h),
+         (x0 - b_esq_inf, h), (x0 - b_esq_inf, zi), (x0, zi), (x0, he), (x0 - be, he)]
     v = [q for k, q in enumerate(v) if k == 0 or q != v[k - 1]]
     a, yc, zc, iy, iz, iyz = _poligono(v)
-    j = j_retangulo(bw, h) + sum(j_retangulo(b, hf) for b, hf in abas if b > 0)
+    j = j_retangulo(bw, h) + sum(j_retangulo(b, hf) for b, hf in [*abas, *inferiores] if b > 0)
     return Propriedades(a, yc, zc, iy, iz, 0.0 if abs(iyz) < 1e-15 else iyz, j, True)
 
 

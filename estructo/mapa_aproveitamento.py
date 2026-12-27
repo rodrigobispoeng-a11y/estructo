@@ -3,7 +3,12 @@ pela situação do último processamento. Só lê o que as páginas dos Relatór
 
 Pilar: cada lance tem a cor dele; na planta, a do lance que chega ao pavimento (o pior, se o pavimento se repete) ou, onde o
 pilar nasce, a do primeiro lance. Laje e os grupos sem uma razão solicitação/resistência no relatório ficam «Sem
-aproveitamento»: As,nec/As,ef perto de 100 % é armadura bem escolhida, não elemento no limite."""
+aproveitamento»: As,nec/As,ef perto de 100 % é armadura bem escolhida, não elemento no limite.
+
+MET.25e: o critério «Soldas», se há soldas verificadas, desenha no 3D os cordões na cor da verificação de cada um, com o resto em vulto;
+na planta, cada peça fica com a cor da pior solda dela.
+
+Perfil de aço (Eng. Rodrigo, 25/12/2026): só verde, passa, ou vermelho, não passa; as faixas de porcentagem ficam para o concreto."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -11,10 +16,11 @@ from dataclasses import dataclass, field
 from estructo import relatorios_resultados as rr
 from estructo import resultados_grupos as rgp
 
-APROVEITAMENTO, SITUACAO = "aproveitamento", "situacao"
+APROVEITAMENTO, SITUACAO, SOLDAS = "aproveitamento", "situacao", "soldas"
 CRITERIOS = ((APROVEITAMENTO, "Aproveitamento"), (SITUACAO, "Situação"))
 SEM_INDICE = "sem_indice"
 ACIMA = "acima"
+PASSA = "passa"
 FAIXAS = ((0.50, "ate_50"), (0.70, "ate_70"), (0.90, "ate_90"), (1.0 + 1e-9, "ate_100"))   # 70 % e 100 %: `cor_da_fracao`
 
 
@@ -35,21 +41,30 @@ CLASSES = {
     SITUACAO: (Classe(rgp.ATENDE, _R[rgp.ATENDE], "#3E9F52"), Classe(rgp.COM_AVISOS, _R[rgp.COM_AVISOS], "#F4B62E"),
                Classe(rgp.NAO_ATENDE, _R[rgp.NAO_ATENDE], "#D32F2F"), SEM_DIMENSIONAMENTO),
 }
-DESLIGADAS = {APROVEITAMENTO: frozenset({SEM_INDICE}), SITUACAO: frozenset()}       # ao abrir o mapa
+ACO_PASSA = Classe(PASSA, "Perfil de aço que passa", "#3E9F52")
+SEM_ESFORCO = "sem_esforco"
+# da que pede atenção para a que não pede: numa peça, vale a primeira
+CLASSES[SOLDAS] = (Classe(ACIMA, "Não passa", "#D32F2F"), Classe(rgp.SEM_DIMENSIONAMENTO, "Não verificada", SEM_DIMENSIONAMENTO.cor),
+                   Classe(PASSA, "Passa", ACO_PASSA.cor), Classe(SEM_ESFORCO, "Sem esforço", "#7B8794"))
+SO_DE_ACO = (Classe(PASSA, "Passa", ACO_PASSA.cor), Classe(ACIMA, "Não passa", "#D32F2F"), SEM_DIMENSIONAMENTO)
+DESLIGADAS = {APROVEITAMENTO: frozenset({SEM_INDICE}), SITUACAO: frozenset(), SOLDAS: frozenset()}       # ao abrir o mapa
 
 
 @dataclass(frozen=True)
 class Nota:
     situacao: str
     fracao: float | None = None
+    aco: bool = False                         # perfil de aço
 
 
 def classe(nota: Nota, criterio: str) -> str:
     """A chave da classe da nota no critério. Quem não atende por outra verificação é vermelho com qualquer fração."""
-    if criterio == SITUACAO or nota.situacao == rgp.SEM_DIMENSIONAMENTO:
+    if criterio == SITUACAO or nota.situacao in (rgp.SEM_DIMENSIONAMENTO, SEM_ESFORCO):
         return nota.situacao
     if nota.situacao == rgp.NAO_ATENDE:
         return ACIMA
+    if nota.aco:
+        return PASSA
     if nota.fracao is None:
         return SEM_INDICE
     return next((chave for limite, chave in FAIXAS if nota.fracao <= limite), ACIMA)
@@ -58,13 +73,50 @@ def classe(nota: Nota, criterio: str) -> str:
 def pior(notas) -> Nota:
     """A pior situação e a maior fração entre as notas."""
     notas = list(notas)
-    return Nota(rgp.pior(*(n.situacao for n in notas)), max((n.fracao for n in notas if n.fracao is not None), default=None))
+    return Nota(rgp.pior(*(n.situacao for n in notas)), max((n.fracao for n in notas if n.fracao is not None), default=None),
+                bool(notas) and all(n.aco for n in notas))
+
+
+@dataclass(frozen=True)
+class Solda:
+    """MET.25e: a solda de uma peça secundária na principal."""
+    pecas: tuple[str, str]
+    linhas: tuple
+    perna: float
+    nota: Nota
 
 
 @dataclass
 class Mapa:
     elementos: dict[str, Nota] = field(default_factory=dict)                   # todos, menos os pilares com lances
     pilares: dict[str, list[tuple[str, str, Nota]]] = field(default_factory=dict)      # id → (planta, ocorrência ou «», nota)
+
+    soldas: dict[str, Solda] = field(default_factory=dict)                     # chave dela no 3D → solda
+
+    def criterios(self) -> tuple[tuple[str, str], ...]:
+        return (*CRITERIOS, (SOLDAS, "Soldas")) if self.soldas else CRITERIOS
+
+    def das_soldas(self) -> dict[str, Nota]:
+        """Chave da solda no 3D → nota."""
+        return {k: s.nota for k, s in self.soldas.items()}
+
+    def pecas_soldadas(self) -> dict[str, Nota]:
+        """Peça → a nota da pior solda dela."""
+        ordem = [c.chave for c in CLASSES[SOLDAS]]
+        saida: dict[str, Nota] = {}
+        for s in self.soldas.values():
+            for i in s.pecas:
+                saida[i] = min((s.nota, saida.get(i, s.nota)), key=lambda n: ordem.index(classe(n, SOLDAS)))
+        return saida
+
+    def classes(self, criterio: str) -> tuple[Classe, ...]:
+        """As linhas da legenda: no edifício só de aço, passa e não passa; com concreto e aço, as faixas e mais a do aço."""
+        if criterio in (SITUACAO, SOLDAS):
+            return CLASSES[criterio]
+        aco = {n.aco for n in self.elementos.values()} | {n.aco for lances in self.pilares.values() for _p, _o, n in lances}
+        if aco == {True}:
+            return SO_DE_ACO
+        return (ACO_PASSA, *CLASSES[criterio]) if True in aco else CLASSES[criterio]
 
     def da_planta(self, pavimento_id: str) -> dict[str, Nota]:
         """id do elemento → nota na planta do pavimento."""
@@ -125,18 +177,48 @@ def montar(ctx) -> Mapa:
             elif g.chave in (rgp.SAPATAS, rgp.BLOCOS):
                 fracao = rr._fracao(el, 4 if g.chave == rgp.SAPATAS else 5)
             mapa.elementos[el.elemento_id] = Nota(el.situacao, fracao)
+    metalicas = getattr(getattr(ctx, "resultado", None), "metalicas", None)
+    _perfis_de_aco(mapa, metalicas)
+    _soldas(mapa, metalicas)
     return mapa
 
 
+def _soldas(mapa: Mapa, metalicas) -> None:
+    from estructo.aplicacoes import soldas_do_modelo as sm
+    situacao = {sm.ATENDE: rgp.ATENDE, sm.NAO_ATENDE: rgp.NAO_ATENDE, sm.SEM_CONTA: rgp.SEM_DIMENSIONAMENTO, sm.SEM_ESFORCO: SEM_ESFORCO}
+    for s in getattr(metalicas, "soldas", ()):
+        if s.linhas:
+            mapa.soldas[f"{s.solda_id}:{s.pecas[1]}"] = Solda(s.pecas, s.linhas, s.perna, Nota(situacao[s.situacao], s.aproveitamento, aco=True))
+
+
+def _perfis_de_aco(mapa: Mapa, metalicas) -> None:
+    """MET.21b: a verificação que governa em cada peça; o pilar por lance, a viga e a barra pelo pior trecho."""
+    por_elemento: dict[str, list] = {}
+    por_lance: dict[tuple, list] = {}
+    for p in getattr(metalicas, "perfis", ()):
+        nota = Nota(p.situacao, p.aproveitamento, aco=True)
+        if p.lances:
+            for planta, oc in p.lances:
+                por_lance.setdefault((p.elemento_id, planta, str(oc)), []).append(nota)
+        else:
+            for ident in p.banzos or (p.elemento_id,):
+                por_elemento.setdefault(ident, []).append(nota)
+    for ident, notas in por_elemento.items():
+        mapa.elementos[ident] = pior(notas)
+    for (ident, planta, oc), notas in por_lance.items():
+        mapa.pilares.setdefault(ident, []).append((planta, oc, pior(notas)))
+
+
 def contar(notas, criterio: str) -> dict[str, int]:
-    """Classe → nº de elementos."""
+    """Classe → nº de elementos (a do perfil de aço que passa só aparece se houver)."""
     saida = {c.chave: 0 for c in CLASSES[criterio]}
     for n in notas:
-        saida[classe(n, criterio)] += 1
+        c = classe(n, criterio)
+        saida[c] = saida.get(c, 0) + 1
     return saida
 
 
 def cores(notas: dict[str, Nota], criterio: str, desligadas=frozenset()) -> dict[str, str]:
     """Chave → cor (#RRGGBB) dos que estão numa classe ligada."""
-    por_classe = {c.chave: c.cor for c in CLASSES[criterio] if c.chave not in desligadas}
+    por_classe = {c.chave: c.cor for c in (ACO_PASSA, *CLASSES[criterio]) if c.chave not in desligadas}
     return {k: por_classe[c] for k, n in notas.items() if (c := classe(n, criterio)) in por_classe}

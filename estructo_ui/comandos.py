@@ -15,6 +15,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from estructo_ui.ribbon import ABA_VER, COMANDOS_EM_VARIAS_ABAS, CONTEXTUAIS, ETAPAS, AbaRibbon
 from estructo_ui.tema.qt import icone
 from estructo.cargas.biblioteca import normalizar
+from estructo.estilo3d import EXIBICOES
 
 
 FORA_DAS_ETAPAS = 0   # Arquivo, barra superior, barra de estado, aba Ver e abas contextuais
@@ -129,6 +130,8 @@ ATALHOS_PADRAO["ver.area_maxima"] = "F11"
 ATALHOS_PADRAO["programa.ajuda"] = "F1"     # como no Windows: a ajuda do comando sob o mouse
 ATALHOS_PADRAO["ver.plotagem"] = "Ctrl+P"          # pedido de 11/11/2026: visualização de plotagem
 ATALHOS_PADRAO["ver.verificacao"] = "Ctrl+Shift+V"   # J.14b: estado verificação do esquema de plotagem
+# 25/12/2026 (cartão do Eng. Rodrigo): estilos de exibição do 3D em sequência; F1, F2, F4 e F5 já têm dono
+ATALHOS_PADRAO.update({f"ver.exibicao_{k}": f"Shift+F{n}" for n, k in enumerate(EXIBICOES, 1)})
 # Ids da fila de 10 abas (B.2) que viraram outro comando no ADR-0003: continuam valendo.
 APELIDOS = {
     "vigas.lancar": "modelagem.viga",
@@ -148,6 +151,7 @@ class RegistroComandos(QObject):
     emConstrucao = Signal(str)
     acaoDefinida = Signal(str)   # P.10: o ribbon libera o botão do comando que ganhou ação
     funcionalidadeDesligada = Signal(str)   # id do comando cuja funcionalidade está desligada (D.2B.6)
+    foraDoTipoDeEstrutura = Signal(str)     # MET.20a: comando de concreto no edifício metálico
     bloqueadoPelaLicenca = Signal(str)      # G15.2 (D-920): comando que edita, no modo de leitura e emissão
 
     def __init__(self, configuracoes: QSettings, pai: QObject | None = None) -> None:
@@ -160,6 +164,8 @@ class RegistroComandos(QObject):
         self.funcionalidade_ligada: Callable[[str], bool] = lambda _f: True
         # Licença (G15.2): no modo de leitura e emissão a janela troca por `estructo.licenca.modo.livre_em_leitura`
         self.livre_na_licenca: Callable[[str], bool] = lambda _id: True
+        # MET.20a: comandos que o tipo de estrutura do edifício de trabalho tira da ribbon
+        self.fora_do_tipo: frozenset[str] = frozenset()
         for etapa in ETAPAS:
             for aba in etapa.abas:
                 self._registrar_aba(aba, etapa=etapa.numero, etapa_nome=etapa.nome)
@@ -180,6 +186,8 @@ class RegistroComandos(QObject):
     def _registrar_aba(self, aba: AbaRibbon, **campos) -> None:
         for grupo in aba.grupos:
             for item in grupo.itens:
+                if item.id in aba.copias:            # IU.RM1: o caminho é o da aba em que o comando mora
+                    continue
                 existente = self._comandos.get(item.id)
                 if existente is not None and item.id in COMANDOS_EM_VARIAS_ABAS and not campos.get("contexto"):
                     continue                         # 07/12/2026: Mover, Copiar e Espelhar também nas abas de elemento
@@ -219,6 +227,8 @@ class RegistroComandos(QObject):
     # --- execução -------------------------------------------------------------------
     def disponivel(self, id_comando: str) -> bool:
         comando = self.obter(id_comando)
+        if comando.id in self.fora_do_tipo:
+            return False
         return not comando.funcionalidade or self.funcionalidade_ligada(comando.funcionalidade)
 
     def executar(self, id_comando: str) -> None:
@@ -226,7 +236,10 @@ class RegistroComandos(QObject):
         if not self.livre_na_licenca(id_comando):   # modo de leitura e emissão (D-920), também no atalho
             self.bloqueadoPelaLicenca.emit(id_comando)
             return
-        if not self.disponivel(id_comando):   # vale também para atalho de teclado
+        if id_comando in self.fora_do_tipo:   # vale também para atalho de teclado
+            self.foraDoTipoDeEstrutura.emit(id_comando)
+            return
+        if not self.disponivel(id_comando):
             self.funcionalidadeDesligada.emit(id_comando)
             return
         funcao = self._acoes_executar.get(id_comando)

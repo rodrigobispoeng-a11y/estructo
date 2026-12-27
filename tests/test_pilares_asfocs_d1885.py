@@ -65,6 +65,23 @@ def test_ler_asfocs_mesmo_arranjo_em_duas_linhas_fica_o_maior():
     assert rp.ler_asfocs(ASFOCS_V25_PILAR_NA_LAJE) == {"P16": {9: {12.5: 4.7, 16.0: 4.9}}}
 
 
+ASFOCS_V26_SECAO_QUALQUER = """\
+Pilar: P13
+        Num   Lance  Dim (cm)        Bit(mm)  As Efet As nec.   Observação
+          13     1   200.0 x 240.0                              Seção: 013
+                                       10.0      62.8     48.3
+                                       12.5      98.2     48.5
+                 2   200.0 x 240.0                              Seção: 013
+                                       10.0      62.8     48.3
+"""
+
+
+def test_ler_asfocs_de_secao_qualquer():
+    """D-3514 (núcleo em U, TQS V26.8; linhas no formato da ASFOCS): o lance de seção L, U ou T traz «Seção: nome» depois das dimensões.
+    Oráculo: a área do U é 12.000 cm² (SELEC), e o As,mín de 0,4 % dá 48,0 cm², logo abaixo dos 48,3 impressos."""
+    assert rp.ler_asfocs(ASFOCS_V26_SECAO_QUALQUER) == {"P13": {1: {10.0: 48.3, 12.5: 48.5}, 2: {10.0: 48.3}}}
+
+
 def _pasta(tmp_path, lispil_na_raiz: bool):
     from tests.test_tqs_resultados_pilares import LISPIL, SELEC
     pil = tmp_path / "PILAR"

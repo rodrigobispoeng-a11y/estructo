@@ -56,6 +56,8 @@ class JanelaCalculadoraViga(QDialog):
         self.setWindowTitle("Calculadora de viga de concreto armado")
         self.resultado: calc.ResultadoSecao | None = None
         self.erro: str | None = None
+        self.painel_verificacao = None            # R.15: o resultado do elemento do modelo que abriu a calculadora
+        self._crit, self._alpha = pm.PADRAO, 90.0
 
         def campo(nome, grandeza, valor, **kw):
             c = CampoNumerico(grandeza, valor, unidade=u.unidade_de_apresentacao(grandeza, perfil), **kw)
@@ -95,8 +97,9 @@ class JanelaCalculadoraViga(QDialog):
 
         for w in (self.secao_t, self.com_fissuracao):
             w.toggled.connect(self._habilitar)
+        self.modelo.currentIndexChanged.connect(self._habilitar)            # o θ só vale no modelo II
         for c in (self.fck, self.aco, self.aco_estribo, self.phi, self.phi_c, self.phi_t, self.phi_pele, self.brita,
-                  self.agregado, self.caa, self.modelo, self.ramos):
+                  self.agregado, self.caa, self.ramos):
             c.currentIndexChanged.connect(lambda *_: self._entrada_mudou())
 
         # P.12d4: padrão visual das ferramentas isoladas (seções recolhíveis, indicadores, memória e estado)
@@ -169,14 +172,14 @@ class JanelaCalculadoraViga(QDialog):
         meio.setSizes([420, 420])
         meio.setHandleWidth(10)
         cd.addWidget(meio, 1)
-        divisor = QSplitter()
+        divisor = self._divisor = QSplitter()
         divisor.addWidget(rolagem)
         divisor.addWidget(direita)
         divisor.setStretchFactor(1, 1)
         divisor.setSizes([460, 820])
         divisor.setHandleWidth(10)
 
-        cabecalho = CabecalhoFerramenta("Calculadora de viga")
+        cabecalho = self._cabecalho = CabecalhoFerramenta("Calculadora de viga")
         self.calcular_bt = botao_calcular(self.recalcular)
         cabecalho.adicionar_acao(self.calcular_bt)
         # P.12d6 (07/12/2026): detalhe de armaduras em DXF e memorial de cálculo em PDF
@@ -189,8 +192,10 @@ class JanelaCalculadoraViga(QDialog):
         cc = QVBoxLayout(corpo)
         cc.setContentsMargins(12, 10, 12, 10)
         cc.setSpacing(10)
-        cc.addWidget(FaixaInfo("Cálculo isolado de uma seção · sem apoios nem vãos · não lê o modelo nem o solver",
-                               perfil_un))
+        self.faixa_info = FaixaInfo("Cálculo isolado de uma seção · sem apoios nem vãos · não lê o modelo nem o solver",
+                                    perfil_un)
+        cc.addWidget(self.faixa_info)
+        self._corpo = cc
         cc.addWidget(divisor, 1)
         caixa = QVBoxLayout(self)
         caixa.setContentsMargins(0, 0, 0, 0)
@@ -204,7 +209,7 @@ class JanelaCalculadoraViga(QDialog):
         self.recalcular()
 
     # --- dados e cálculo -------------------------------------------------------------------------------------------
-    def _habilitar(self) -> None:
+    def _habilitar(self, *_args) -> None:
         for w in (self.bf, self.hf):
             w.setEnabled(self.secao_t.isChecked())
         self.m_freq.setEnabled(self.com_fissuracao.isChecked())
@@ -223,6 +228,42 @@ class JanelaCalculadoraViga(QDialog):
         if fck is not None and self.fck.findData(int(round(fck))) >= 0:
             self.fck.setCurrentIndex(self.fck.findData(int(round(fck))))
         self._entrada_mudou()
+
+    def mostrar_elemento(self, verificacao, modelo_mudou: bool = False) -> None:
+        """R.15: abre com a viga do modelo: as seções de cálculo do último processamento no alto e a que governa nos campos,
+        já calculada. Outra linha da tabela troca a seção."""
+        from estructo_ui.janelas.painel_verificacao import PainelVerificacao, por_painel
+        por_painel(self, self._corpo, PainelVerificacao(
+            verificacao, "Clique numa seção para levá-la à calculadora; no apoio, Vd e Td são os maiores dos vãos que chegam "
+            "nele. Mudar os campos e calcular de novo não altera o modelo.", modelo_mudou), self.faixa_info, self._divisor,
+            self._cabecalho)
+        self.painel_verificacao.escolhida.connect(
+            lambda i: self.carregar(verificacao.linhas[i].dados, verificacao.linhas[i].valores[0]))
+        self.painel_verificacao.escolher(verificacao.governa)
+
+    def carregar(self, d: calc.DadosSecao, rotulo: str = "") -> None:
+        """Os dados `d` nos campos, e o cálculo deles."""
+        for c, v in ((self.bw, d.bw), (self.h, d.h), (self.cobrimento, d.cobrimento), (self.theta, d.theta),
+                     (self.md, d.md), (self.vd, abs(d.vd)), (self.td, abs(d.td))):
+            c.definir_valor(v)
+        self.secao_t.setChecked(d.bf is not None)
+        if d.bf is not None:
+            self.bf.definir_valor(d.bf)
+            self.hf.definir_valor(d.hf)
+        self.com_fissuracao.setChecked(d.m_freq is not None)
+        if d.m_freq is not None:
+            self.m_freq.definir_valor(d.m_freq)
+        for combo, v in ((self.fck, d.fck), (self.aco, d.aco), (self.aco_estribo, d.aco_estribo), (self.phi, f"{d.phi:g}"),
+                         (self.phi_c, f"{d.phi_c:g}"), (self.phi_t, f"{d.phi_estribo:g}"), (self.phi_pele, f"{d.phi_pele:g}"),
+                         (self.brita, f"{d.brita:g}"), (self.agregado, d.agregado), (self.caa, d.caa),
+                         (self.modelo, d.modelo), (self.ramos, d.ramos)):
+            if combo.findData(v) < 0:                      # valor do projeto fora da lista da calculadora
+                combo.addItem(f"{v:g}".replace(".", ",") if isinstance(v, float) else str(v), v)
+            combo.setCurrentIndex(combo.findData(v))
+        self._crit, self._alpha = d.crit, d.alpha
+        titulo = self.windowTitle().removesuffix(" · verificação")
+        self.exportador.nome = lambda: f"{titulo} · {rotulo}" if rotulo else titulo
+        self.recalcular()
 
     def _entrada_mudou(self) -> None:
         """06/12/2026 (Eng. Rodrigo): sem cálculo em tempo real; a mudança só marca o resultado como desatualizado.
@@ -253,7 +294,8 @@ class JanelaCalculadoraViga(QDialog):
             phi=float(self.phi.currentData()), phi_c=float(self.phi_c.currentData()),
             phi_estribo=float(self.phi_t.currentData()), phi_pele=float(self.phi_pele.currentData()),
             brita=float(self.brita.currentData()), agregado=self.agregado.currentData(), caa=self.caa.currentData(),
-            modelo=self.modelo.currentData(), theta=self.theta.valor() or 45.0, ramos=int(self.ramos.currentData()))
+            modelo=self.modelo.currentData(), theta=self.theta.valor() or 45.0, ramos=int(self.ramos.currentData()),
+            alpha=self._alpha, crit=self._crit)
 
     def recalcular(self) -> None:
         if not hasattr(self, "saida"):
@@ -310,7 +352,7 @@ class JanelaCalculadoraViga(QDialog):
                 f"<p>As,calc = {_n(f.as_calc)} cm², As,mín = {_n(f.as_min)} cm² → <b>{r.arranjo.texto()}</b> "
                 f"({_n(r.arranjo.area)} cm², {r.arranjo.camadas} camada(s)){dupla}<br>"
                 f"d real = {_n(v.d)} cm; x/d = {_n(v.x / v.d, 3)} (domínio {v.dominio}); "
-                f"MRd = {_n(v.mrd / 100 / km)} {um} ≥ |Md| = {_n(abs(r.dados.md) / km)} {um}</p>")
+                f"MRd = {_n(v.mrd / 100 / km)} {um} {'≥' if v.md <= v.mrd * (1 + 1e-9) else '<'} |Md| = {_n(abs(r.dados.md) / km)} {um}</p>")
             if r.pele is not None:
                 partes.append(f"<p>Pele (17.3.5.2.3): {r.pele.texto()} ({_n(r.pele.area_face)} cm² por face)</p>")
         c = r.cortante
@@ -325,7 +367,7 @@ class JanelaCalculadoraViga(QDialog):
         partes.append(f"<br><b>Estribos: {r.estribos.texto()}</b> (s,máx = {_n(r.estribos.s_max, 1)} cm)</p>")
         if r.fissuracao is not None:
             fi = r.fissuracao
-            texto = (f"wk = {_n(fi.wk, 3)} mm ≤ {_n(fi.wk_lim, 1)} mm" if fi.fissurada
+            texto = (f"wk = {_n(fi.wk, 3)} mm {'≤' if fi.ok else '>'} {_n(fi.wk_lim, 1)} mm" if fi.fissurada
                      else "M frequente < Mr: seção não fissurada")
             partes.append(f"<h4>Abertura de fissuras (17.3.3)</h4><p>Mr = {_n(fi.mr / 100 / km)} {um}; "
                           f"σs = {_n(fi.sigma_s * 10, 1)} MPa; {texto}</p>")

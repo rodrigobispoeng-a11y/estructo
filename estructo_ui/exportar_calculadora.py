@@ -47,7 +47,8 @@ from estructo_ui.tema.qt import icone_claro
 TITULO_PDF = "MEMORIAL DE CÁLCULO"
 SEM_RESULTADO = "Clique em Calcular (F5) antes de exportar: o detalhe e o memorial saem do último cálculo em dia."
 # classes de figura (croquis, seção, diagramas): entram no memorial como imagem
-FIGURAS = ("Croqui", "DesenhoSecao", "DiagramaTensoes", "CroquiSecao", "SecaoEsquematica")
+FIGURAS = ("Croqui", "DesenhoSecao", "DiagramaTensoes", "CroquiSecao", "SecaoEsquematica", "CroquiBarra", "FiguraDaLigacao", "DiagramaMomentoRotacao",
+           "FiguraDaBarra")
 TAMANHO_FIGURA = QSize(900, 560)
 
 
@@ -124,12 +125,15 @@ class Memorial:
         self.imagens: dict[str, QImage] = {}
 
     def figura(self, w: QWidget) -> str:
-        img = QImage(TAMANHO_FIGURA, QImage.Format.Format_ARGB32)
-        img.fill(QColor("white"))
-        antes = w.size()
-        w.resize(TAMANHO_FIGURA)
-        w.render(img)
-        w.resize(antes)
+        if hasattr(w, "imagem_do_memorial"):                  # vista VTK: o `render` do Qt não a alcança
+            img = w.imagem_do_memorial(TAMANHO_FIGURA.width(), TAMANHO_FIGURA.height())
+        else:
+            img = QImage(TAMANHO_FIGURA, QImage.Format.Format_ARGB32)
+            img.fill(QColor("white"))
+            antes = w.size()
+            w.resize(TAMANHO_FIGURA)
+            w.render(img)
+            w.resize(antes)
         url = f"figura:{len(self.imagens) + 1}"
         self.imagens[url] = img
         return f"<p align='center'><img src='{url}' width='600'></p>"
@@ -175,12 +179,16 @@ class Memorial:
 
     def _widget(self, w: QWidget, raiz: QWidget, partes: list[str]) -> None:
         from estructo_ui.ferramenta_isolada import CartaoIndicador, FaixaAviso, FaixaEstado, SecaoRecolhivel
+        from estructo_ui.janelas.esquema_3d import QuadroEsquema
         if not _visivel(w, raiz) or isinstance(w, QAbstractButton) and not isinstance(w, QCheckBox):
             return
         if isinstance(w, (FaixaEstado, FaixaAviso)):          # a situação já sai no topo dos resultados
             return
         if _e_figura(w):
             partes.append(self.figura(w))
+            return
+        if isinstance(w, QuadroEsquema):                      # a figura cotada, mesmo com o 3D à vista na tela
+            partes.append(self.figura(w.plana))
             return
         if isinstance(w, CartaoIndicador):
             titulo = w.findChild(QLabel, "tituloIndicador")

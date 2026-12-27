@@ -90,6 +90,16 @@ class Prisma:
         return min(xs), min(ys), self.z0, max(xs), max(ys), self.z1
 
 
+COR_ACO = (0.47, 0.56, 0.66)              # MET.20b: vigas e pilares em perfil
+
+
+@dataclass(frozen=True)
+class PilarDeAco(Prisma):
+    """MET.20b: o lance em perfil de aço, com cor própria no 3D."""
+    cor: tuple = field(default=COR_ACO, kw_only=True)
+    perfil: str = field(default="", kw_only=True)
+
+
 @dataclass(frozen=True)
 class SolidoMalha(Prisma):
     """Sólido dado pela malha fechada (objetos de volumetria, N.2): `contorno` é a silhueta em planta (caixa e
@@ -101,6 +111,7 @@ class SolidoMalha(Prisma):
     cor: tuple = (0.72, 0.72, 0.72)       # r, g, b de 0 a 1 (material de aparência)
     opacidade: float = 1.0
     volume_exato: float = 0.0
+    perfil: str = ""                      # da barra metálica: o do trecho (MET.9k)
 
     @cached_property
     def caixa(self) -> tuple[float, float, float, float, float, float]:
@@ -118,6 +129,13 @@ class SolidoMalha(Prisma):
     def centroide(self) -> tuple[float, float, float]:
         x0, y0, z0, x1, y1, z1 = self.caixa
         return (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2
+
+
+def e_de_aco(solido) -> bool:
+    """Sólido da estrutura metálica: perfil (pilar, viga, barra ou peça do IFC, todos com a `COR_ACO`), chapa, parafusos ou
+    solda. O graute da base está entre as chapas do detalhe exato, mas não é aço."""
+    return getattr(solido, "cor", None) == COR_ACO or (
+        solido.tipo in ("Chapa metálica", "Parafusos", "Solda") and not solido.id.endswith(":grout"))
 
 
 def _anti_horario(poligono: Sequence[Ponto]) -> tuple[Ponto, ...]:
@@ -148,6 +166,13 @@ def circulo_pilar(cx: float, cy: float, diametro: float, angulo: float = 0.0) ->
     raio = diametro / 2 * math.sqrt(math.pi / (n / 2 * math.sin(2 * math.pi / n)))
     return tuple((cx + raio * math.cos(angulo + 2 * math.pi * k / n), cy + raio * math.sin(angulo + 2 * math.pi * k / n))
                  for k in range(n))
+
+
+def circulo_de_16_lados(poli) -> list[Ponto]:
+    """D-3912: o pilar circular como o TQS o desenha, um polígono de 16 lados inscrito no círculo, com um vértice em cada eixo da
+    planta. `poli`: o contorno do pilar no Estructo, que tem a área e o centro do círculo."""
+    (cx, cy), raio = pg.centroide(poli), math.sqrt(abs(pg.area(poli)) / math.pi)
+    return [(cx + raio * math.cos(k * math.pi / 8), cy + raio * math.sin(k * math.pi / 8)) for k in range(16)]
 
 
 def poligono_abas(forma: str, abas, canto: str = "Canto 1") -> tuple[tuple[Ponto, ...], float, float]:
@@ -187,7 +212,32 @@ def contorno_do_pilar(pilar, lance, topo: bool = False) -> tuple[Ponto, ...]:
     return tuple((x + dx, y + dy) for x, y in esticar(base, (pilar.x, pilar.y), est))
 
 
+def caixa_do_pilar(pilar, lance, topo: bool = False) -> tuple[Ponto, ...]:
+    """O contorno que a análise usa: no lance em perfil de aço, a caixa b × h dele (MET.20b2); nos outros, o próprio contorno."""
+    return contorno_do_pilar(pilar, replace(lance, perfil="") if getattr(lance, "perfil", "") else lance, topo)
+
+
+def _da_secao(pilar, lance, pontos) -> tuple[Ponto, ...]:
+    """Pontos da seção, dados a partir do centro da caixa b × h, na planta."""
+    fx, fy = _CANTOS[pilar.insercao]
+    c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
+    return tuple((pilar.x + (u - fx * lance.b) * c - (v - fy * lance.h) * s,
+                  pilar.y + (u - fx * lance.b) * s + (v - fy * lance.h) * c) for u, v in pontos)
+
+
+def _vazio_do_tubo(pilar, lance) -> tuple:
+    from estructo.modelo.perfis_metalicos import catalogo, vazio
+    p = catalogo().get(lance.perfil)
+    furo = vazio(p) if p is not None else []
+    return (_da_secao(pilar, lance, furo),) if furo else ()
+
+
 def _contorno_vertical(pilar, lance) -> tuple[Ponto, ...]:
+    if getattr(lance, "perfil", ""):                  # MET.20b: o perfil de aço, com a altura no y local
+        from estructo.modelo.perfis_metalicos import catalogo, contorno
+        p = catalogo().get(lance.perfil)
+        if p is not None:
+            return _da_secao(pilar, lance, contorno(p))
     if lance.poligono:
         return tuple((pilar.x + u, pilar.y + v) for u, v in lance.poligono)
     if getattr(lance, "abas", None) and getattr(pilar, "forma", "") in ("Em L", "Em U", "Em T"):
@@ -362,6 +412,10 @@ def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
             saida.append(_prisma_inclinado(edificio, p, lance, pav_id, indice, z0, z1))
             continue
         base = contorno_do_pilar(p, lance)
+        if lance.perfil:
+            saida.append(PilarDeAco(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice, _anti_horario(base),
+                                    _vazio_do_tubo(p, lance), z0, z1, perfil=lance.perfil))
+            continue
         saida.append(Prisma(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice,
                             _anti_horario(base), (), z0, z1))
     return saida
@@ -410,7 +464,7 @@ def _prisma_inclinado(edificio, pilar, lance, pav_id: str, indice: int, z0: floa
     silhueta = _anti_horario(_casco_convexo(baixo + cima))
     return SolidoMalha(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice, silhueta, (), z0, z1,
                        vertices=vertices, triangulos=tuple(tris), arestas=arestas,
-                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0))
+                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0), **({"cor": COR_ACO} if lance.perfil else {}))
 
 
 @dataclass(frozen=True)
@@ -702,21 +756,37 @@ def solidos_da_sapata(edificio, sapata, pavimento_id: str) -> list[Prisma]:
     topo na cota da planta − desnível até o fundo (h1 abaixo), em cada ocorrência da planta."""
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import sapatas as sp
+    from estructo.modelo.muros import volume_da_malha
     saida: list[Prisma] = []
     for inst in _instancias(edificio, pavimento_id):
         r = pt.ler(sapata, pavimento_id, inst.indice)
+        calices = _calices(edificio, pavimento_id, r)
         try:
             topo = sp.cota_do_topo(r, inst.cota)
-            vert, tris, ares = sp.malha_da_sapata(edificio, pavimento_id, r, topo)
+            vert, tris, ares = sp.malha_da_sapata(edificio, pavimento_id, r, topo, calices)
             contorno = _anti_horario(sp.contorno_na_planta(r))
-            volume = sp.volume_da_sapata(edificio, pavimento_id, r)
+            volume = volume_da_malha(vert, tris) if calices else sp.volume_da_sapata(edificio, pavimento_id, r)
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
         zs = [v[2] for v in vert]
-        saida.append(SolidoMalha(f"{sapata.id}:{pavimento_id}:{inst.indice}", sapata.id, "Sapata", pavimento_id,
-                                 inst.indice, contorno, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
-                                 tuple(ares), (0.72, 0.72, 0.72), 1.0, volume))
+        saida += _com_calices(SolidoMalha(f"{sapata.id}:{pavimento_id}:{inst.indice}", sapata.id, "Sapata", pavimento_id,
+                                          inst.indice, contorno, (), min(zs), max(zs), True, tuple(vert), tuple(tris),
+                                          tuple(ares), (0.72, 0.72, 0.72), 1.0, volume), calices)
     return saida
+
+
+def _calices(edificio, pavimento_id: str, fundacao) -> tuple:
+    """PRE.14b: os cálices do bloco ou da sapata, com os critérios do projeto aberto."""
+    from estructo.geometria import solidos_pecas
+    from estructo.modelo import calices
+    return calices.da_fundacao(edificio, pavimento_id, fundacao, solidos_pecas.criterios_do_projeto)
+
+
+def _com_calices(base: Prisma, calices) -> list[Prisma]:
+    if not calices:
+        return [base]
+    from estructo.geometria.solidos_calice import com_calices
+    return com_calices(base, calices)
 
 
 def solidos_do_tubulao(edificio, tubulao, pavimento_id: str) -> list[Prisma]:
@@ -817,12 +887,14 @@ def solidos_do_bloco(edificio, bloco, pavimento_id: str) -> list[Prisma]:
         except (TypeError, ValueError, ZeroDivisionError, IndexError):
             continue
         base = f"{bloco.id}:{pavimento_id}:{inst.indice}"
-        saida.append(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo))
+        calices = _calices(edificio, pavimento_id, r)
+        saida += _com_calices(Prisma(base, bloco.id, "Bloco", pavimento_id, inst.indice, contorno, (), fundo, topo), calices)
         for estaca, (x, y) in bl.estacas_na_planta(r):
             try:
                 if float(estaca.inclinacao) != 0.0 or not float(estaca.diametro) > 0:
                     continue
-                cabeca = fundo + float(r.embutimento)
+                # `encontros` apara a estaca na face do bloco, mas não a da fundação em malha
+                cabeca = fundo + (0.0 if calices else float(r.embutimento))
                 comp = float(estaca.comprimento) if estaca.comprimento else COMPRIMENTO_ESTACA_VISTA
             except (TypeError, ValueError):
                 continue
@@ -958,11 +1030,32 @@ def solidos_da_tampa(edificio, piscina, pavimento_id: str) -> list[Prisma]:
     return saida
 
 
+def _pilar_na_vista(edificio, pilar) -> list[Prisma]:
+    """MET.28: o pilar de aço sem o que a placa de base e a emenda cortam; o cálculo segue com os lances inteiros."""
+    prismas = solidos_do_pilar(edificio, pilar)
+    if not getattr(edificio, "ligacoes_metalicas", None):
+        return prismas
+    from estructo.geometria.solidos_metalicos import do_pilar
+    return do_pilar(edificio, pilar, prismas)
+
+
 def solidos_do_elemento(edificio, ident: str) -> list[Prisma]:
     """Prismas de um elemento pelo ID (abertura: os da laje que a hospeda)."""
     for pilar in edificio.pilares:
         if pilar.id == ident:
-            return solidos_do_pilar(edificio, pilar)
+            return _pilar_na_vista(edificio, pilar)
+    for barra in edificio.barras_metalicas:                 # MET.20c
+        if barra.id == ident:
+            from estructo.geometria.solidos_metalicos import da_barra
+            return da_barra(edificio, barra)
+    for chapa in edificio.chapas_metalicas:                 # MET.25
+        if chapa.id == ident:
+            from estructo.geometria.pecas_de_aco import solidos_da_chapa
+            return solidos_da_chapa(edificio, chapa)
+    for grupo in edificio.parafusos_metalicos:
+        if grupo.id == ident:
+            from estructo.geometria.pecas_de_aco import solidos_dos_parafusos
+            return solidos_dos_parafusos(edificio, grupo)
     for pav in edificio.pavimentos:
         for v in pav.vigas:
             if v.id == ident:
@@ -1069,6 +1162,9 @@ def solidos_da_laje_na_vista(edificio, laje, pavimento_id: str, aberturas: Seque
     base = solidos_da_laje(edificio, laje, pavimento_id, aberturas)
     if tem_rampa(laje):
         base = [na_inclinacao(edificio, laje, p) for p in base]
+    if laje.nervura is not None and laje.nervura.paineis:            # PRE.8: painéis alveolares
+        from estructo.geometria import solidos_alveolares
+        return solidos_alveolares.solidos(laje, base)
     estacas = _estacas_do_radier(laje, base)
     vazios = solidos_dos_enchimentos(edificio, laje, pavimento_id)
     if not vazios:
@@ -1092,7 +1188,17 @@ def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     from estructo.prioridade import ceder                  # M11: noutra linha, cede a vez à tela entre pavimentos
     saida: dict[str, list[Prisma]] = {}
     for pilar in edificio.pilares:
-        saida[pilar.id] = solidos_do_pilar(edificio, pilar)
+        saida[pilar.id] = _pilar_na_vista(edificio, pilar)
+    if edificio.barras_metalicas:                           # MET.20c
+        from estructo.geometria.solidos_metalicos import da_barra
+        from estructo.modelo.ligacoes_modelo import dos_perfis
+        ligadas = dos_perfis(edificio)
+        saida.update((b.id, da_barra(edificio, b, ligadas)) for b in edificio.barras_metalicas)
+    if edificio.chapas_metalicas or edificio.parafusos_metalicos:            # MET.25
+        from estructo.geometria import pecas_de_aco as pa
+        with pa.lendo(edificio):
+            saida.update((c.id, pa.solidos_da_chapa(edificio, c)) for c in edificio.chapas_metalicas)
+            saida.update((g.id, pa.solidos_dos_parafusos(edificio, g)) for g in edificio.parafusos_metalicos)
     for pav in edificio.pavimentos:
         ceder()
         for v in pav.vigas:

@@ -11,6 +11,7 @@ janela «Planta de cargas» a refazia, e a prancha de locação saía na emissã
   nunca resolvem o pórtico.
 """
 from __future__ import annotations
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 ESPERA_O_GLOBAL = "as reações mudam com o modelo; rode o processamento global e atualize a folha"
 DESENHO = "planta_cargas"
@@ -35,7 +36,7 @@ def marca(projeto, edificio, opcoes=None) -> str:
     from estructo import processamento as prc
     from estructo.fundacoes import planta_cargas as pc
     opcoes = opcoes or pc.opcoes_do_edificio(edificio)
-    linhas = [(nome, [p.id for p in ps]) for nome, _f, ps in pc.elementos(edificio, [p.id for p in edificio.pilares])]
+    linhas = [(nome, [p.id for p in ps]) for nome, _f, ps in pc.elementos(edificio, [p.id for p in pilares_da_fundacao(edificio)])]
     # a norma e os cadastros do projeto não estão nas assinaturas do edifício, e o pórtico os lê
     projeto_ = [getattr(projeto, c) for c in ("norma", "materiais", "secoes", "regioes", "incendio", "funcionalidades")]
     partes = (sorted(prc.assinaturas_da_analise(edificio, projeto.criterios).items()), projeto_, opcoes.como_dict(),

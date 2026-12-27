@@ -80,3 +80,21 @@ def excentricidade_fluencia(*, phi: float, eci: float, ic: float, le: float, ea:
         raise ForaDoDominio(f"Nsg = {nsg:.1f} kN quase igual a Ne = {ne:.1f} kN: instabilidade por fluência "
                             "(15.8.4)") from erro
     return ResultadoFluencia(ne, ecc, nsg, msg, hip)
+
+
+def momento_com_fluencia(*, m1: float, nd: float, n_qp: float | None, phi: float, fck: float, ic: float,
+                         le: float) -> float:
+    """VI.11g4 (D-3511): |αb·M1d,A| + Nd·ecc da combinação para o pilar-padrão N-M-1/r com λ > 90, como o TQS Pilar:
+    - Nsg = N da combinação quase permanente (`n_qp`); sem ela, Nd/1,4 (hipótese da D-229);
+    - Msg/Nsg = a excentricidade de 1ª ordem da própria combinação de ELU (αb·M1d,A/Nd);
+    - ea = θ1·ℓe/2 com θ1 = 1/300, o mínimo local da 11.3.3.4.1, que vale com a altura total da edificação a partir de 9 m;
+    - Eci = 5600·√fck (8.2.8, αE = 1), com o fck da classe mesmo quando a conta usa o valor em kgf/cm² (D-2431).
+    Sem compressão quase permanente não há fluência. fck em MPa."""
+    m1 = abs(m1)
+    nsg = nd / GAMA_F_QUASE_PERMANENTE if n_qp is None else n_qp
+    if nsg <= 0.0 or phi <= 0.0:
+        return m1
+    from estructo.normas.materiais_6118 import eci, fck_da_classe
+    r = excentricidade_fluencia(phi=phi, eci=eci(fck_da_classe(fck)) * 1000.0, ic=ic, le=le, ea=THETA1_MIN_LOCAL * le / 2.0,
+                                nsg=nsg, msg=m1 / nd * nsg)
+    return m1 + nd * r.ecc

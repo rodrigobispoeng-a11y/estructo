@@ -31,6 +31,9 @@ from estructo.lajes import processamento as lpr
 from estructo.puncao import do_modelo as pdm
 from tests.test_laje_lisa_nervurada import lisa
 
+# oráculos escritos com a altura útil da camada real (antes da D-3020)
+pytestmark = pytest.mark.usefixtures("puncao_altura_util_camadas")
+
 A10 = math.pi * 1.0 ** 2 / 4.0
 A125 = math.pi * 1.25 ** 2 / 4.0
 

@@ -39,6 +39,7 @@ PASTAS_DO_EDIFICIO = (
     ("contencoes", "Contenções", "camadas"),
     ("piscinas", "Piscinas e reservatórios", "piscina"),          # PS.3b: as piscinas de todos os pavimentos
     ("pre_moldados", "Pré-moldados", "viga"),     # PRE.4: só no edifício pré-moldado
+    ("metalicas", "Estrutura metálica", "viga"),  # MET.22: só no edifício metálico
 )
 # D.2O.1 (ANO-01, ANO-04): pendências de revisão e compatibilização por disciplina, depois de Pavimentos
 PASTAS_DE_REVISAO = (
@@ -102,7 +103,7 @@ ETAPA_DA_PASTA = {
     "vigas": (5, "Vigas"), "lajes": (5, "Lajes"), "escadas": (5, "Outros"), "grelha": (4, None),
     "pilares_pavimento": (5, "Pilares"),
     "contencoes": (5, "Outros"), "piscinas": (5, "Outros"),
-    "pre_moldados": (7, None),
+    "pre_moldados": (7, None), "metalicas": (7, None),
     "elementos_especiais": (5, "Outros"), "reservatorios": (5, "Outros"),
     "volumetria": (8, "Volumetria"),
     "referencias": (2, "Modelo"), "referencia_externa": (2, "Modelo"),
@@ -143,7 +144,7 @@ MIME_DETALHE = "application/x-estructo-detalhe"                 # P.7c2: arrasta
 SECAO_DOS_DETALHES = {"vigas": "Armação de vigas", "lajes": "Armação de lajes", "escadas": "Armação de escadas", "pilares": "Armação de pilares",
                       "fundacoes": "Armação de fundações", "contencoes": "Armação de contenções",
                       "desenhos": "Desenhos de armação", "edificio": "Desenhos",
-                      "pre_moldados": "Desenhos das peças"}
+                      "pre_moldados": "Desenhos das peças", "metalicas": "Montagem e fabricação"}
 
 
 def proximo_arranjo(atual: str) -> str:
@@ -449,6 +450,8 @@ def _produtos_da_pasta(dado, rotulos: dict[str, str], filhos=(), processado: boo
             return [Secao("Contenções"), Secao("Armação de contenções"), Secao("Relatórios")]
         if chave == "pre_moldados":       # PRE.4
             return [Secao("Desenhos das peças"), Secao("Relatórios")]
+        if chave == "metalicas":          # MET.22
+            return [Secao("Montagem e fabricação")]
         if chave == "piscinas":
             return [Secao("Piscinas"), Secao("Armação de piscinas"), Secao("Relatórios")]
         if chave == "elementos_especiais":
@@ -1065,6 +1068,7 @@ class VistaPrincipal(QWidget):
     abrirEditor = Signal(object)    # Alvo
     abrirEmModeloVista = Signal(object, str)    # Alvo, modelo de vista da Planta (29/11/2026: clique na prévia)
     elementoClicado = Signal(str, bool)      # I.4: clique na vista 3D (ID, Ctrl)
+    menuPedido3d = Signal(object, object, str)      # R.15: botão direito num elemento da vista 3D
     abrirEmJanela = Signal()                 # I.6: vista 3D em janela própria
     pedirEstilos = Signal(object)            # I.6d: Estilos de visualização (a vista 3D que pediu)
     comandoModelo = Signal(str)              # barra flutuante do 3D (10/11/2026): ID do comando do ribbon
@@ -1147,6 +1151,7 @@ class VistaPrincipal(QWidget):
             from estructo_ui.vista3d.widget import Vista3D
             self.vista3d = Vista3D(self, self.fundo_escuro)
             self.vista3d.elementoClicado.connect(self.elementoClicado)
+            self.vista3d.menuPedido3d.connect(self.menuPedido3d)
             self.vista3d.abrirEmJanela.connect(self.abrirEmJanela)
             self.vista3d.pedirEstilos.connect(self.pedirEstilos)
             self.vista3d.comandoModelo.connect(self.comandoModelo)
@@ -1331,9 +1336,11 @@ class EditorEmConstrucao(QWidget):
     entra no G02/G05A: por enquanto, a moldura identificada."""
     modeloTrocado = Signal(str, str)        # (janela, modelo de vista)
     elementoClicado = Signal(str, bool)     # I.4: clique na janela 3D (ID, Ctrl)
+    menuPedido3d = Signal(object, object, str)     # R.15: botão direito num elemento da janela 3D
     abrirEmJanela = Signal()
     pedirEstilos = Signal(object)
     comandoModelo = Signal(str)             # barra flutuante do 3D (10/11/2026)
+    vista3dCriada = Signal(object)          # IU.LM1: a janela principal liga os layers à vista 3D nova
     plantaCriada = Signal(object)           # J.1: a janela principal liga a planta nova às Capturas e às coordenadas
     propriedadesPedidas = Signal(str)       # 10/11/2026: dois cliques num elemento da planta
     arranjoPedido = Signal(str)             # 11/11/2026: dois cliques no vazio do modelador trocam as janelas
@@ -1440,6 +1447,7 @@ class EditorEmConstrucao(QWidget):
                 from estructo_ui.vista3d.widget import Vista3D
                 vista = Vista3D(janela, escuro)
                 vista.elementoClicado.connect(self.elementoClicado)
+                vista.menuPedido3d.connect(self.menuPedido3d)
                 vista.duploCliqueVazio.connect(lambda n=nome: self.alternar_maximizada(n))
                 vista.abrirEmJanela.connect(self.abrirEmJanela)
                 vista.pedirEstilos.connect(self.pedirEstilos)
@@ -1477,6 +1485,7 @@ class EditorEmConstrucao(QWidget):
                 coluna.addWidget(vista, 1)
                 janela.corpo = vista
                 self.vistas3d[nome] = vista
+                self.vista3dCriada.emit(vista)
         if self.alvo.modelador and nome == "Planta" and self.fonte_3d is not None:
             edificio, pavimento = self.fonte_3d()
             if edificio is not None:

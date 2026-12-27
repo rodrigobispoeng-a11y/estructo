@@ -30,14 +30,15 @@ CATEGORIAS = ("Gerais", "Análise", "Vigas", "Pilares", "Lajes", "Fundações", 
               # P.8a (regra geral de 13/11/2026): categorias novas para tudo o que é configurável
               "Interface", "Aparência", "Modelagem", "Muros", "Escadas", "Layout", "Emissão", "Preferências do usuário",
               "Piscinas", "Reservatórios",   # PS.1 (28/11/2026) e RS.1 (23/12/2026)
-              "Pré-moldados")   # PRE.3 (24/12/2026)
+              "Pré-moldados",   # PRE.3 (24/12/2026)
+              "Metálicas")      # MET.21 (25/12/2026)
 # P.8a: a árvore da Central mostra as categorias dentro de grupos, nesta ordem. Toda categoria está em um só grupo.
 GRUPOS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Projeto e norma", ("Gerais",)),
     ("Interface e aparência", ("Interface", "Aparência")),
     ("Modelagem e análise", ("Modelagem", "Análise")),
     ("Elementos", ("Vigas", "Pilares", "Lajes", "Fundações", "Muros", "Escadas", "Piscinas", "Reservatórios",
-                   "Pré-moldados")),
+                   "Pré-moldados", "Metálicas")),
     ("Desenho e detalhamento", ("Formas", "Armações", "Desenho")),
     ("Layout e emissão", ("Layout", "Plotagem", "Emissão")),
     ("Preferências do usuário", ("Preferências do usuário",)),

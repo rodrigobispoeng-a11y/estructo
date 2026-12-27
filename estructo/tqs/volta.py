@@ -12,8 +12,8 @@ O que se aplica (o inverso da ida, `estructo.tqs.ida` e `montar_no_tqs.py`, PB.1
 - casos de carga adicionais do usuário: nome (título do TQS), natureza (grupo permanente/acidental) e ψ;
 - PB.5b: furos horizontais de viga (o LDF não os traz; lidos do modelo, `TYPE_FUROVIG`), presos à viga da planta
   pelo ponto (o furo do TQS não guarda a viga), com a posição ao longo dela e a referência do TQS (D-1173).
-O que o Estructo não guarda fica nos avisos (desaprumo, 2ª ordem, excentricidades diferentes por caso, cargas dos
-casos adicionais, que o LDF lido ainda não traz; PB.4).
+O que o Estructo não guarda fica nos avisos (desaprumo, 2ª ordem, excentricidades diferentes por caso). As cargas dos casos
+adicionais vêm do LDF, pelo número do caso no CARRPOR.DAT (D-3782).
 """
 from __future__ import annotations
 
@@ -222,7 +222,8 @@ def _casos(edificio, casos: list[dict], avisos: list[str]) -> None:
         edificio.casos_carga.append(CasoCarga(nome, "Variável" if variavel else "Permanente",
                                               psi=psi if psi and len(psi) == 3 else None))
         existentes.add(nome)
-        avisos.append(f"caso «{nome}» do TQS criado; as cargas dele ainda não vêm do LDF (PB.4), confira")
+        avisos.append(f"caso «{nome}» do TQS criado só com o que a API leu: o CARRPOR.DAT não o traz e as "
+                      "cargas dele no LDF não foram importadas (D-3782); confira")
 
 
 def aplicar(edificio, volta: dict[str, Any]) -> list[str]:

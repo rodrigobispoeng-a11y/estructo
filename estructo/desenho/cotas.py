@@ -34,7 +34,7 @@ SIMBOLOS_COTA = ("Tick arquitetônico", "Oblíquo", "Seta cheia", "Seta vazada",
                  "Nenhum", "Seta alongada")
 # pedido do Eng. Rodrigo (21/11/2026): estilo próprio da cota acumulada dos eixos. Uma linha só; cada cota mede do eixo
 # de origem até um eixo; seta alongada só na ponta do eixo medido; texto à direita da seta
-MODOS_COTA = ("", "acumulada")
+MODOS_COTA = ("", "acumulada", "metalica")          # MET.30: «metalica» = em mm da peça, no traço das cotas de fabricação (`cotas_metalica`)
 SIMBOLO_ACUMULADA = "Seta alongada"
 UNIDADES_COTA = {"cm": 100.0, "m": 1.0, "mm": 1000.0}
 SIMBOLO_ARCO = ("Antes do texto", "Acima do texto", "Nenhum")

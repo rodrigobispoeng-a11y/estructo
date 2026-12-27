@@ -28,9 +28,11 @@ import math
 import re
 from dataclasses import dataclass, field, replace
 
-from estructo.tqs import texto_de_bytes, validar_fator
+from estructo.modelo import perfis_metalicos as pf
+from estructo.tqs import perfis_ldf, texto_de_bytes, validar_fator
 
 CM = 0.01
+PERFIL_SEM_CATALOGO = "W 310 × 38,7"      # MET.21d: no lugar do perfil de viga que o catálogo não tem, sempre com aviso
 NUMERO = r"[-+]?\d+(?:\.\d+)?"   # no LDF a vírgula separa coordenadas: decimal só com ponto
 _PAR = re.compile(rf"({NUMERO})\s*,\s*({NUMERO})")
 _NO = re.compile(rf"^(\d+)\s+({NUMERO})\s*,\s*({NUMERO})$")
@@ -87,6 +89,10 @@ class VigaLDF:
     # inclinada no Modelador (hipótese: posição do eixo de definição e plano); guardados como texto, não usados: a
     # inclinação vem do DFS de cada nó (T.1b). Vazio na viga comum
     inclinada: str = ""
+    # MET.21d (D-3079): nome do perfil no catálogo do Estructo («SEC») e o material como o TQS o escreve («MAT»); "" = concreto
+    perfil: str = ""
+    material: str = ""
+    perfil_tqs: str = ""                                                # o nome no TQS quando o catálogo não o tem
 
 
 @dataclass
@@ -109,6 +115,9 @@ class PilarLDF:
     # D-1553: «DSC 1» nas dimensões (`shearWallDiscretization` da API, «inércia à torção laminar») e as faixas que o TQS
     # gravou em «LAMINAS <pilar> <n>», um retângulo fechado por faixa (m, o referencial do LDF: só a forma importa)
     laminas: list[list[tuple[float, float]]] = field(default_factory=list)
+    # MET.21d (D-3079): como na viga; com o perfil reconhecido, a forma vira «R» com a caixa do perfil no lugar do contorno
+    perfil: str = ""
+    material: str = ""
 
 
 @dataclass(frozen=True)
@@ -120,7 +129,7 @@ class VerticeLaje:
     # T.10f (OBRA-2, 03-ÁTICO: «8 ENG 17 ENG 2 1»): borda engastada imposta no TQS, no lado que começa no vértice
     engaste: bool = False
     # D-1670 (OBRA-4, L603 do ROOFTOP «8 APO 9 20»): apoio articulado imposto à borda no Modelador («L1/L2 Vincular»);
-    # na grelha do TQS a articulação não entra explicitamente (docs.tqs.com.br, doc. 3779), e aqui também não
+    # na grelha as barras da laje que chegam à borda são articuladas nela, como nos .GRE do V26 (D-3170)
     articulado: bool = False
 
 
@@ -141,6 +150,8 @@ class NervuraLDF:
     # VI.11z26 (D-2355): «INER a b V» da NERV, o 3º número = volume de um vazio (cm³) da tabela FABNER.DAT (Atex 610
     # N125 H25 C5: 50000, o último campo da tabela); aqui em m³, 0 sem o INER
     volume_vazio: float = 0.0
+    # D-3894: os dois primeiros números do INER, a inércia da nervura com a capa pelas medidas X e Y (cm⁴ no LDF; aqui em m⁴)
+    inercias: tuple[float, float] = (0.0, 0.0)
 
     def intereixo(self, direcao: str) -> float:
         inf, vazio, sup = self.x if direcao == "x" else self.y
@@ -165,6 +176,11 @@ class LajeLDF:
     @property
     def grelha(self) -> bool:
         return "GRE" in self.opcoes
+
+    @property
+    def patamar(self) -> bool:
+        """D-4172: o patamar de escada, que o TQS não trata como laje em balanço."""
+        return "PATAMAR" in self.opcoes
 
     @property
     def escada(self) -> bool:
@@ -311,6 +327,7 @@ class PlantaLDF:
     capiteis_h: list[float | None] = field(default_factory=list)
     # PB.5: «BURACO x,y; ...; NVD n», furo de laje (abertura) do Modelador, polígono fechado (o 1º ponto repetido)
     buracos: list[list[tuple[float, float]]] = field(default_factory=list)
+    buracos_pelos_nos: list[bool] = field(default_factory=list)       # D-2934: um por buraco; True = «buraco fictício» (nós)
     vazios_nervura: list[VazioNervura] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
 
@@ -434,6 +451,7 @@ class _Leitor:
             return
         if tokens[0] == "BURACO":
             pts = _pares(linha.split("NVD")[0])   # T.10f: o «NVD n» não é vértice
+            pelos_nos = not pts
             if not pts:
                 # D-2051 (OBRA-7, «Buracos ficticios - laje dentro de laje»: «BURACO 5; 54; 55; 6; 5; NVD -1»): o
                 # buraco pelos números dos nós da geometria, não por coordenadas. Era descartado (leitura tolerante) e a
@@ -446,6 +464,7 @@ class _Leitor:
             if len(pts) < 3:
                 raise ValueError(f"linha {n}: BURACO com menos de 3 vértices")
             self.p.buracos.append(pts)
+            self.p.buracos_pelos_nos.append(pelos_nos)
             return
         if tokens[0] == "VNERV":
             (centro,) = _pares(linha)[:1] or [None]
@@ -502,7 +521,8 @@ class _Leitor:
         no = self.no(n, int(resto[0]))
         situacao = resto[1] if len(resto) > 1 else ""
         apoio = next((t[1:] for t in resto[2:] if t.startswith("AP")), "")
-        p = PilarLDF(nome, titulo, no, situacao, apoio, "FUNDACAO" in resto, extras=" ".join(resto[2:]))
+        _, material, extras = perfis_ldf.secao_e_material(" ".join(resto[2:]))
+        p = PilarLDF(nome, titulo, no, situacao, apoio, "FUNDACAO" in resto, extras=" ".join(extras.split()), material=material)
         self.registrar(n, nome, p, self.p.pilares)
 
     def laje(self, n, nome, titulo, resto):
@@ -579,6 +599,7 @@ class _Leitor:
             secao = rf"(?<!\S)S\d+\s+({NUMERO})/({NUMERO})((?:\s+(?:DFS|EXC)\s+{NUMERO}(?=\s|$))*)"
             achados = re.findall(secao, texto)
             obj.secoes = [(float(b) * CM, float(h) * CM) for b, h, _r in achados]
+            self.perfil_da_viga(n, obj, texto)
 
             def _campo(resto, chave):
                 m = re.search(rf"{chave}\s+({NUMERO})", resto)
@@ -595,12 +616,47 @@ class _Leitor:
             # PB.8b (D-1252): «FLE f» ao lado do «TOR t», os divisores da inércia (`BeamInertia.inertiaMomentDivider` e
             # `torsionalMomentDivider` do pacote da V26; hipótese: o LDF grava o divisor como está)
             obj.flexao = _palavra(n, texto, "FLE")
-            obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", texto).strip()
+            obj.extras = re.sub(rf"{secao}|(?<!\S)(?:TOR|FLE)\s*{NUMERO}", "", perfis_ldf.secao_e_material(texto)[2]).strip()
         elif isinstance(obj, PilarLDF):
             self.dimensoes_pilar(n, obj, texto)
             self._ultimo_pilar, self._laminas_faltam = obj, 0
         else:
             self.dimensoes_laje(n, obj, texto)
+
+    def perfil_da_viga(self, n, viga, texto):
+        """MET.21d (D-3079): a viga de aço vem com a seção «0.0/0.0» e o nome do perfil."""
+        nome, viga.material, _ = perfis_ldf.secao_e_material(texto)
+        if not nome:
+            return
+        if outros := {x for x in re.findall(r"(?<!\S)SEC\s+'([^']*)'", texto) if x.strip() != nome}:
+            self.p.avisos.append(f"linha {n}: viga {viga.nome}: perfis diferentes por trecho ({nome}, {', '.join(sorted(outros))}); "
+                                 "fica o do primeiro trecho")
+        if texto.count("SEC '") < len(viga.secoes):
+            self.p.avisos.append(f"linha {n}: viga {viga.nome}: trechos de concreto e em perfil no TQS; entrou toda em {nome}. "
+                                 "Divida a viga se a seção muda mesmo")
+        viga.perfil = perfis_ldf.do_catalogo(nome)
+        if not viga.perfil:
+            viga.perfil, viga.perfil_tqs = PERFIL_SEM_CATALOGO, nome
+            self.p.avisos.append(f"linha {n}: viga {viga.nome}: o perfil {nome} não está no catálogo; entrou como {viga.perfil}. "
+                                 "Escolha o perfil certo antes de processar")
+        q = pf.perfil(viga.perfil)
+        viga.secoes = [(q.b / 1000, q.h / 1000)] * len(viga.secoes)
+
+    def perfil_do_pilar(self, n, p, nome):
+        """MET.21d (D-3079): o contorno do perfil vira a caixa dele com o ângulo; o não reconhecido segue como polígono."""
+        no_catalogo = perfis_ldf.do_catalogo(nome)
+        achado = perfis_ldf.posicao(no_catalogo, p.poligono) if no_catalogo and p.forma == "G" else None
+        if achado is None:
+            motivo = "não está no catálogo" if not no_catalogo else "tem no TQS um contorno diferente do catálogo"
+            self.p.avisos.append(f"linha {n}: pilar {p.nome}: o perfil {nome} {motivo}; entrou como seção poligonal de concreto. "
+                                 "Escolha o perfil certo antes de processar")
+            return
+        (cx, cy), p.angulo = perfis_ldf.no_ponto_do_pilar(no_catalogo, *achado), achado[1]
+        q = pf.perfil(no_catalogo)
+        p.perfil, p.forma, p.b, p.h = no_catalogo, "R", q.b / 1000, q.h / 1000
+        x0, y0 = self.p.nos[p.no]
+        c, s = math.cos(math.radians(p.angulo)), math.sin(math.radians(p.angulo))
+        p.base = ((x0 - cx) * c + (y0 - cy) * s + p.b / 2, -(x0 - cx) * s + (y0 - cy) * c + p.h / 2)
 
     def dimensoes_pilar(self, n, p, texto):
         base = re.search(rf"(?<!\S)BASE\s+({NUMERO})\s*,\s*({NUMERO})", texto)
@@ -623,7 +679,10 @@ class _Leitor:
                 raise ValueError(f"linha {n}: pilar {p.nome} com polígono de menos de 3 vértices")
         else:
             raise ValueError(f"linha {n}: seção do pilar {p.nome} não lida ({texto[:20]!r})")
-        resto = texto[base.end():]
+        nome, material, resto = perfis_ldf.secao_e_material(texto[base.end():])
+        p.material = p.material or material
+        if nome:
+            self.perfil_do_pilar(n, p, nome)
         hfun, dfs = _palavra(n, resto, "HFUN"), _palavra(n, resto, "DFS")
         p.altura_fundacao = None if hfun is None else hfun * CM
         p.dfs = None if dfs is None else dfs * CM
@@ -646,9 +705,10 @@ class _Leitor:
                                       tuple(v[k] * CM for k in ("LNX", "DNX", "LSX")),
                                       tuple(v[k] * CM for k in ("LNY", "DNY", "LSY")))
             laje.espessura = laje.nervura.capa + laje.nervura.altura
-            iner = re.search(rf"(?<!\S)INER\s*{NUMERO}\s+{NUMERO}\s+({NUMERO})", texto)
+            iner = re.search(rf"(?<!\S)INER\s*({NUMERO})\s+({NUMERO})\s+({NUMERO})", texto)
             if iner:
-                laje.nervura = replace(laje.nervura, volume_vazio=float(iner.group(1)) * CM ** 3)
+                laje.nervura = replace(laje.nervura, volume_vazio=float(iner.group(3)) * CM ** 3,
+                                       inercias=(float(iner.group(1)) * CM ** 4, float(iner.group(2)) * CM ** 4))
             m = re.search(r"TRELICADA\s+'([^']*)'\s+'([^']*)'((?:\s+-?\d+(?:\.\d*)?)*)", texto)
             if m:
                 laje.nervura = replace(laje.nervura, trelicada=(m.group(1), m.group(2)),

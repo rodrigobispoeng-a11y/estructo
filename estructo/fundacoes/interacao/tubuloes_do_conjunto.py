@@ -13,6 +13,7 @@ import numpy as np
 
 from estructo.fundacoes import tubuloes as tb
 from estructo.fundacoes.interacao import bases
+from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
 
 
 @dataclass(frozen=True)
@@ -135,7 +136,7 @@ def elementos(edificio, modelo, tubuloes, dados, com_vento, fatores) -> list[Ele
             for (_pav, t), d, (n, mx, my), w in zip(tubuloes, ds, linha, ws):
                 casos[t.id].append(CasoDaBase(c.nome, m, vento, n, mx, my, bases.verificar(d.base, d.solo, n, mx, my, float(w), modelo.recalque_limite,
                                                                                          vento=vento)))
-    nomes, saida = {p.id: p.nome for p in edificio.pilares}, []
+    nomes, saida = {p.id: p.nome for p in pilares_da_fundacao(edificio)}, []
     for (pav, t), d in zip(tubuloes, ds):
         perto = d.perfis[0][0]
         faltas = tb.conferir(d.geometria, manual=t.escavacao == "Manual", cabeca=max(float(t.desnivel_topo), 0.0))

@@ -182,6 +182,7 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
     from estructo.desenho.folha import da_estrutura
     from estructo.geometria.cortina_3d import TIPOS_TIRANTE
     from estructo.geometria.solidos import RampaNaVista, solidos_do_edificio
+    from estructo.geometria.solidos_calice import em_faixas
     a, b = tuple(corte.a), tuple(corte.b)
     comprimento = math.dist(a, b)
     g = GeometriaCorte(comprimento)
@@ -197,7 +198,7 @@ def geometria(edificio, corte, solidos=None, interromper: bool = True) -> Geomet
     if solidos is None:                     # GD.31: os mesmos nos vários cortes e nos quantitativos de uma operação
         solidos = da_estrutura("solidos", edificio, lambda: solidos_do_edificio(edificio))
     for ident, prismas in solidos.items():
-        for pr in prismas:
+        for pr in em_faixas(prismas):
             if pr.tipo in TIPOS_TIRANTE:          # CA3D: os tirantes inclinados não entram no corte do edifício
                 continue
             contorno = tuple(getattr(pr, "contorno", ()) or ())
@@ -477,7 +478,8 @@ def _menos(a0: float, a1: float, buracos) -> list[tuple[float, float]]:
 def _nomes(edificio) -> dict[str, str]:
     from estructo.modelo.elementos import nome_exibido
     # o título do TQS quando há (VP101 da V901, PB4 do P904; cartão do Eng. Rodrigo, 09/12/2026)
-    nomes = {p.id: nome_exibido(p) for p in edificio.pilares}
+    from estructo.modelo.conjuntos_metalicos import pilares_da_fundacao
+    nomes = {p.id: nome_exibido(p) for p in pilares_da_fundacao(edificio)}
     for pav in edificio.pavimentos:
         for chave in ("vigas", "lajes", "escadas", "blocos", "sapatas", "tubuloes", "muros", "vigas_alavanca", "cortinas",
                       "paredes"):

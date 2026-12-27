@@ -234,7 +234,7 @@ def test_barra_3d_so_ferramentas_da_vista(qtbot):
     v = Vista3D()
     qtbot.addWidget(v)
     v.carregar(edificio_exemplo())
-    assert tuple(v.botoes_flutuantes) == ("vista", "visibilidade", "corte", "medir", "enquadrar")
+    assert tuple(v.botoes_flutuantes) == ("vista", "visibilidade", "exibicao", "corte", "medir", "enquadrar")
     v.fechar()
 
 

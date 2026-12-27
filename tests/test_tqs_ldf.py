@@ -147,6 +147,7 @@ def test_lajes_contorno_e_opcoes(planta):
     assert la.espessura == pytest.approx(0.12) and la.dfs == pytest.approx(0.05) and la.balanco
     assert lb.vertices[0].livre and not lb.vertices[1].livre
     assert lb.angulo == pytest.approx(90.0) and "PATAMAR" in lb.opcoes
+    assert lb.patamar and not la.patamar                             # D-4172: fora da regra da laje em balanço
     assert lc.escada
     assert [v.dfs for v in lc.vertices] == pytest.approx([1.40, 0.0, None])
     assert plano(planta.contorno_laje(la)) == aprox([(-1.0, 4.0), (0.5, 4.0), (0.5, 2.0), (0.5, 0.0), (-1.0, 0.0)])
@@ -221,7 +222,7 @@ def test_apoio_articulado_apo_no_vertice():
     depois do vértice é o apoio articulado imposto à borda no Modelador do TQS («L1/L2 Vincular», docs.tqs.com.br, doc.
     3779 «Geometria de lajes em planta»: articulações não entram explicitamente na grelha). A laje é lida (antes:
     «vértice ilegível 'APO'» e ela saía da importação COM as cargas: 205 m² do ROOFTOP e os lances de escada de todos os
-    pisos); o vértice guarda a marca e nada mais muda."""
+    pisos); o vértice guarda a marca (na grelha ela vira rótula, D-3170)."""
     texto = LDF.replace("  LB      GRE PATAMAR AREA 99.00     5 LIV    2     4     6 ANG 90.000",
                         "  LB      GRE PATAMAR AREA 99.00     5 APO    2     4 APO DFS 10.0     6 ANG 90.000")
     planta = ler_ldf(texto, FATOR)

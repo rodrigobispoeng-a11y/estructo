@@ -15,6 +15,8 @@ DICAS = {
                           "repetições e tipos.",
     "projeto.materiais": "Concretos, aços e demais materiais do projeto, com as propriedades usadas no cálculo. "
                          + SEM_PROJETO,
+    "projeto.perfis_e_materiais": "Central de perfis e materiais de aço: a biblioteca padrão por categorias, com as propriedades de cada "
+                                  "perfil, e os perfis e aços do escritório, para criar, copiar e editar.",
     "projeto.durabilidade": "Classe de agressividade e cobrimentos do edifício (NBR 6118, item 7.4), por tipo de "
                             "elemento.",
     "projeto.incendio": "Requisitos de resistência ao fogo do edifício (NBR 15200): TRRF que o processamento "

@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4004).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4005).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -864,6 +864,10 @@ class Verificador:
             return sem(*da_misula) if len(da_misula) == 2 else pronta(*da_misula)
         pontas, texto = self._quem_passa(u, a, b, rs)
         pilar, chapa = (a, b) if a.nome else (b, a)                            # a peça principal da solda pode ser qualquer das duas
+        if not pontas and texto == OUTRO_CAMINHO:                              # a chapa de topo soldada na alma leva a viga, com ou sem outra peça a uni-las (D-4005)
+            from estructo.aplicacoes import misula_na_alma as na
+            if (achada := na.viga_da_chapa_soldada(self, pilar, chapa)) is not None:
+                pontas, texto = [achada[0]], FORCA_INTEIRA
         # as chapas do nó presas só umas nas outras e no pilar não são outro caminho da força da viga (D-3926)
         if not pontas and self._de_reforco(pilar, chapa):
             texto = NA_ALMA if self._so_no_pilar(pilar, chapa) else texto

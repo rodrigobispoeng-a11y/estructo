@@ -455,6 +455,22 @@ def _placa_de_topo(f: Feito, v: dict, q, cos: float = 1.0, cabe: float = math.in
     return contorno, furos
 
 
+def _placa_soldada(f: Feito, v: dict, q, cos: float, face: float, altura: float) -> tuple[list, list]:
+    """(contorno, nenhum furo) da chapa soldada no apoio, em mm, como em `_placa_de_topo`: passa do perfil o que os filetes pedem. `face`: a largura plana do apoio (MET.25q)."""
+    p = _com_altura(q.nome, altura)
+    centro = sum(_alma(q)) / 2 if p.forma == "U" else 0.0
+    sobra = max(15.0, _acima((v["perna"] or 0.0) + 5.0))
+    no_apoio = max(v["perna_apoio"] or 0.0, 8.0)             # o filete dos lados da chapa cabe na face
+    largura = v["largura"] or max(min(_acima(p.b + 2 * sobra), _abaixo(face - 2 * no_apoio)), 30.0)
+    f.auto.update(largura=largura, sobra_cima=sobra, sobra_baixo=sobra)
+    if largura + 2 * abs(centro) > face + 0.5:
+        raise LigacaoInvalida(f"a chapa de {largura:.0f} mm não cabe na face do apoio, que tem {face:.0f} mm")
+    if largura < p.b - 0.5:
+        f.avisar(f"A chapa, de {largura:.0f} mm, é mais estreita que o perfil, de {p.b:.0f} mm: as pontas das mesas ficam sem solda.")
+    cima, baixo = (v[c] if v[c] is not None else sobra for c in ("sobra_cima", "sobra_baixo"))
+    return _retangulo(centro - largura / 2, centro + largura / 2, -p.h / cos / 2 - baixo, p.h / cos / 2 + cima, v["chanfro"]), []
+
+
 def _linhas_na_sobra(sobra: float, d: float) -> list[float]:
     """mm da borda da chapa às linhas de parafusos para fora da mesa: uma no meio e, com lugar para 3 d entre elas, mais (D-3840)."""
     if sobra < 2 * lg.borda_minima(d):
@@ -500,11 +516,15 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
         estreita = w.b if e.em_pe and not na_alma and w.forma != "TC" else math.inf
         if e.em_pe and not na_alma and w.forma in ("U", "Ue") and abs(float(e.X @ e.w.R[:, 1])) > 0.5:
             estreita = y1 - y0 - 2 * (w.tf + _raio(e.w.nome))                     # pelas costas do U: os parafusos na parte reta da alma
-        contorno, furos = _placa_de_topo(f, v, e.q, e.cos, cabe, estreita,
+        soldada = v["uniao"] == lm.SOLDADA
+        if soldada and w.forma == "TC":
+            raise LigacaoInvalida("a chapa plana só encosta no tubo circular numa linha: use uma chapa de nó")
+        contorno, furos = _placa_soldada(f, v, e.q, e.cos, min(cabe, y1 - y0 - (2000 * pf.raios(w)[1] if w.forma in pf.FECHADAS else 0.0)), e.perfil(v["espessura"]).h) if soldada else \
+            _placa_de_topo(f, v, e.q, e.cos, cabe, estreita,
                                          _raio(e.w.nome) if w.forma == "I" and e.em_pe and not na_alma else 0.0,
                                          w.tw if w.forma == "I" and e.em_pe and not na_alma else 0.0, e.perfil(v["espessura"]).h)
         t, z = v["espessura"], e.desce(v["espessura"])
-        if e.tan:
+        if e.tan and not soldada:
             z += _acerto(obra, f, [e.p(t, y, z + c) for y, c, _o in furos], e)
         if not e.em_pe:
             z0, z1 = _extensao(e.w, e, e.Z)
@@ -519,9 +539,11 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
             raise LigacaoInvalida("as mesas da viga de apoio impedem a chapa de topo: use a chapa simples na alma, que recorta o perfil")
         f.chapa(f"CH{s}", e.p(t / 2, 0.0, z), e.Y, e.Z, contorno, t, v["aco"], ())
         f.soldar(f"S{s}", viga, [f"CH{s}"], v)
-        lugares = [e.p(t, y, z + c) for y, c, _o in furos]
-        f.parafusar(f"PF{s}", _a_furar(obra, f, lugares, e.X), -e.X, v)
-        if w.forma in pf.FECHADAS:
+        if soldada:
+            f.soldar(f"SA{s}", apoio, [f"CH{s}"], {**v, "perna": v["perna_apoio"]}, uniao=v["onde"], lados=ps.CONTORNO)
+        else:
+            f.parafusar(f"PF{s}", _a_furar(obra, f, [e.p(t, y, z + c) for y, c, _o in furos], e.X), -e.X, v)
+        if w.forma in pf.FECHADAS and not soldada:
             f.avisar("Parafuso em perfil fechado: confira o acesso para apertar a porca.")
         f.cortar(viga, *e.corte(t), -e.X)
         if e.em_pe and v["enrijecer"] and w.forma == "I" and (not na_alma or v["atras"]):

@@ -4,6 +4,7 @@ A NBR 8800:2024 não dá esta conta: a 5.7 trata da força nas mesas. A alma é 
 plastificação (Johansen), as mesmas da parede do tubo retangular com chapa de través (NBR 16239; CIDECT, guia 3), aqui com os lados só apoiados nas mesas.
 MET.25p: os parafusos da chapa de topo, que puxam a alma pela cabeça ou pela porca (D-4004), com o mecanismo local de Gomes, Jaspart e Maquoi para a ligação no eixo
 de menor inércia (IABSE, Istambul, 1996).
+MET.25q: a chapa de topo soldada na alma, sem parafusos, que se dobra entre a mesa da viga e os filetes das bordas dela pelas mesmas linhas (D-4005).
 Medidas em m, forças em kN."""
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ PLASTIFICACAO = "Linhas de plastificação"   # no lugar do item da norma, que n
 KN = 1000.0                                  # de MN para kN: MPa × m²
 # o que há ao lado da faixa: uma força contrária, uma no mesmo sentido, a ponta do pilar ou um enrijecedor, onde a alma não se move
 OPOSTA, IGUAL, PONTA, APOIO = "oposta", "igual", "ponta", "apoio"
+SOLTO = "solto"                              # a borda que não desce, mas gira: a da chapa presa só pelo filete
 
 Vizinhos = tuple[tuple[str, float], ...]     # (o que é, m): de um lado da faixa
 
@@ -40,7 +42,9 @@ def flexao_da_alma(vao: float, tw: float, b: float, c: float, fy: float, acima: 
         for qual, d in vizinhos:
             if qual == APOIO or d >= ate:
                 continue
-            if qual == PONTA:                        # a alma desce inteira com a faixa
+            if qual == SOLTO:                        # sem a linha de lá
+                menor = min(menor, 2 * k * d / a + vao / max(d, 1e-9))
+            elif qual == PONTA:                      # a alma desce inteira com a faixa
                 menor = min(menor, 2 * k * d / a)
             elif qual == OPOSTA:                     # a placa entre as duas gira em bloco, com o meio parado: sem a linha de lá
                 menor = min(menor, k * d / a + 2 * vao / max(d, 1e-9))
@@ -155,6 +159,20 @@ def conferir_nos_parafusos(forca: float, vao: float, tw: float, lugares: list[tu
         saida.insert(0, Conferencia(titulo, PLASTIFICACAO, P, rd, "kN", passos=(*passos, Passo("Largura do trecho que sai", 1000 * b, "mm"),
                                                                                Passo("Altura do trecho que sai", 1000 * c, "mm"))))
     return saida
+
+
+# -- a chapa de topo soldada na alma (D-4005)
+def conferir_a_chapa_soldada(forca: float, largura: float, t: float, b: float, c: float, aco: Aco, acima: Vizinhos, abaixo: Vizinhos) -> list[Conferencia]:
+    """A chapa de `largura` × `t` puxada pela mesa `b` × `c` da viga, com as bordas presas só pelo filete no apoio: à flexão entre a mesa e elas, e ao corte em volta da mesa."""
+    P, b = abs(forca), min(b, largura)
+    passos = (Passo("Força que a mesa puxa", P, "kN"), Passo("Largura da chapa", 1000 * largura, "mm"), Passo("t", 1000 * t, "mm"), Passo("Largura da mesa", 1000 * b, "mm"),
+              Passo("fy", aco.fy, "MPa"))
+    corte = Conferencia("Chapa de topo, ao corte em volta da mesa", "6.5.5", P, 0.6 * aco.fy / GAMA_A1 * t * 2 * (b + c) * KN, "kN", passos=passos)
+    if math.isinf(rd := flexao_da_alma(largura, t, b, c, aco.fy, acima, abaixo)):
+        return [corte]
+    perto = min(d for lado in (acima, abaixo) for _qual, d in lado)
+    return [Conferencia("Chapa de topo, à flexão entre a mesa e as soldas", PLASTIFICACAO, P, rd, "kN", passos=(*passos, Passo("Da mesa à borda ou mesa mais perto", 1000 * perto, "mm"))),
+            corte]
 
 
 def esbelto(largura: float, t: float, aco: Aco) -> bool:

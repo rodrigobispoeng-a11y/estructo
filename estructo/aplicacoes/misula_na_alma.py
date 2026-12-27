@@ -1,10 +1,11 @@
-"""MET.25n, MET.25o e MET.25p: a viga na alma do pilar, no eixo de menor inércia dele, com mísula (D-4002), soldada direto (D-4003) ou por chapa de topo parafusada (D-4004).
+"""MET.25n, MET.25o e MET.25p: a viga na alma do pilar, no eixo de menor inércia dele, com mísula (D-4002), soldada direto (D-4003) ou por chapa de topo, parafusada (D-4004) ou soldada
+em volta (D-4005).
 Sem Qt. `v`: o `soldas_do_modelo.Verificador`.
 
 As duas mesas de fora da viga, ou a da mísula e a oposta, empurram e puxam a alma do pilar para fora do plano dela. Cada uma se confere com o enrijecedor que houver por trás, na mesma
 altura, e as soldas dele no pilar; sem ele, ou se ele não basta, com a flexão e a punção da alma. A viga do outro lado da alma entra com a força dela.
 
-Com chapa de topo, a mesa que empurra a alma o faz através da chapa, e a que puxa, pelos parafusos junto dela."""
+Com chapa de topo, a mesa que empurra a alma o faz através da chapa, e a que puxa, pelos parafusos junto dela ou pelos filetes das bordas da chapa."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
@@ -42,6 +43,11 @@ SEM_PARAFUSO = "a mesa {} puxa a alma do pilar e não tem parafusos junto dela n
 NA_EMENDA = "a emenda do pilar cai na altura da chapa de topo, e a alma dele acaba no meio dos parafusos"
 SO_A_ALMA = "a chapa de topo e os parafusos se conferem na calculadora de ligações, e não aqui"
 SAI_ENTRE = "Alma do pilar, à flexão entre os parafusos e o enrijecedor"
+NA_CHAPA_SOLDADA = "a força da mesa da viga na alma do pilar se confere na solda da chapa de topo com ele"
+SEM_FILETE = "a mesa {} puxa a alma do pilar e a chapa de topo não tem solda nele junto dela"
+NA_EMENDA_SOLDADA = "a emenda do pilar cai na altura da chapa de topo soldada nele"
+SAI_NA_BORDA = "Alma do pilar, à flexão entre a borda da chapa e o enrijecedor"
+ESPALHA_NA_CHAPA = 2.5           # espessuras da chapa, para cada lado da mesa: a distância menor em que a força dela chega aos filetes (NBR 8800, 5.7.3)
 DE_OUTRA = 1.0                   # kN: a força que se despreza na barra que não é viga I nem U
 
 
@@ -56,6 +62,7 @@ class _Faixa:
     mesa: _Faixa | None = None   # com chapa de topo, a mesa da viga em si: é na altura dela que o enrijecedor conta
     furos: tuple = ()            # ((altura no pilar, posição na largura da alma), …) dos parafusos que puxam a alma; vazio, é a mesa que chega a ela
     d: float = 0.0               # m, o diâmetro deles
+    borda: tuple = ()            # (altura no pilar, largura) da borda de fora da chapa soldada que puxa a alma pelos filetes
 
 
 @dataclass(frozen=True)
@@ -76,6 +83,7 @@ class NaAlma:
     com_misula: bool
     da_alma: tuple = ()          # ((conferência, combinação), …); vazia com mísula: saem na solda da mesa dela
     aviso: str = ""
+    puxam: tuple = ()            # ((nome da mesa, o trecho de solda dela), …): na solda da chapa de topo com o pilar (D-4005)
 
 
 def chega_a_alma(pilar, m: dm.Mesa) -> bool:
@@ -222,10 +230,30 @@ class _Placa:
     prisma: object
     furos: tuple                 # ((altura no pilar, posição na largura da alma), …)
     d: float                     # m, o menor diâmetro
+    encosto: tuple = ()          # (altura de baixo, de cima, largura), m, do que está soldado na alma, sem parafusos
+
+    @property
+    def soldada(self) -> bool:
+        return bool(self.encosto)
+
+    def borda(self, altura: float, da_outra: float) -> float:
+        """A altura da borda da chapa além da mesa em `altura`."""
+        return self.encosto[1] if altura > da_outra else self.encosto[0]
+
+
+@dataclass(frozen=True)
+class _Trecho:
+    """O que leva à alma do pilar a força que uma mesa puxa na chapa soldada: os filetes de `s0` a `s1`, na altura do pilar."""
+    pilar: object
+    s0: float
+    s1: float
+    onde: np.ndarray             # o meio da mesa na face da alma
+    forca: np.ndarray            # kN por combinação, para o lado +y do pilar
 
 
 def _placa_na_alma(v, pilar, no) -> _Placa | None:
-    """A chapa soldada na ponta de barra `no`, de frente para a alma do pilar e parafusada nela; None se não há."""
+    """A chapa soldada na ponta de barra `no`, de frente para a alma do pilar e parafusada ou soldada nela; None se não há. Com solda e parafusos, que podem ser os da chapa do outro lado, conta a
+    solda, mais rígida."""
     for i in sorted({x[0] for u in v.de[no] for x in (u.a, u.b) if len(x) == 2}):
         if (no, i) not in v.soldadas:
             continue
@@ -234,6 +262,8 @@ def _placa_na_alma(v, pilar, no) -> _Placa | None:
                 continue
             (y0, y1), (linha, mesmos) = faces_da_alma(pilar), v.linhas
             do_pilar = mesmos.get(linha.get(pilar.id), set()) | {pilar.id}
+            if placa := _soldada_na_alma(v, pilar, q, do_pilar):
+                return placa
             if len({x for ids, _lugar, _d in v.parafusos_da[i] for x in do_pilar & set(ids)}) > 1:
                 raise cd.SemConta(NA_EMENDA)
             nela = [(pilar.local(np.array(lugar, float)), d) for ids, lugar, d in v.parafusos_da[i] if pilar.id in ids]
@@ -241,6 +271,17 @@ def _placa_na_alma(v, pilar, no) -> _Placa | None:
             if nela:
                 return _Placa(q, tuple(sorted((float(p[0]), float(p[2])) for p, _d in nela)), min(d for _p, d in nela))
     return None
+
+
+def _soldada_na_alma(v, pilar, q, do_pilar: set) -> _Placa | None:
+    cantos = [pilar.local(r.ponto(c)) for achados in v.das_soldas.values() for _u, x, y, rs, _f in achados if x is pilar and y is q or x is q and y is pilar
+              for r in rs if _na_alma(pilar, [r]) for c in r.poligono.exterior.coords]
+    if not cantos:
+        return None
+    if len(v.juntas[q.id] & do_pilar) > 1:
+        raise cd.SemConta(NA_EMENDA_SOLDADA)
+    s, _y, z = np.array(cantos).T
+    return _Placa(q, (), 0.0, (float(s.min()), float(s.max()), float(np.ptp(z))))
 
 
 def _presas_na_chapa(v, pilar, no, placa: _Placa) -> tuple[list[tuple], bool]:
@@ -301,7 +342,7 @@ def _com_chapa(v, pilar, no, q, placa: _Placa, ja_contadas=frozenset()):
     nas_mesas = {k: alturas_[k] - meio for k in (1, -1)}
     puxa = {k: f * para_fora > 0 for k, f in dividir(nas_mesas).items()}
     grupos = {k: _junto_da_mesa(placa.furos, alturas_[k], alturas_[-k]) for k in (1, -1)}
-    dos_furos = {k: float(np.mean([x[0] for x in g])) - meio if g else nas_mesas[k] for k, g in grupos.items()}
+    dos_furos = nas_mesas if placa.soldada else {k: float(np.mean([x[0] for x in g])) - meio if g else nas_mesas[k] for k, g in grupos.items()}
     forcas = dividir({k: np.where(puxa[k], dos_furos[k], nas_mesas[k]) for k in (1, -1)})
     nomes_ = _nomes_das_mesas(q, misulas)
     dela = pilar.local(placa.prisma.faces[0])[:, 0]
@@ -312,6 +353,9 @@ def _com_chapa(v, pilar, no, q, placa: _Placa, ja_contadas=frozenset()):
         passa = max(min(tp, float(dela.max()) - alturas_[k] - c / 2, alturas_[k] - c / 2 - float(dela.min())), 0.0)       # a 45° na chapa, até a borda dela
         faixas.append(replace(mesa, c=c + 2 * passa, forca=np.where(puxa[k], 0.0, forcas[k]), mesa=mesa))
         puxando = np.where(puxa[k], forcas[k], 0.0)
+        if placa.soldada:                            # os filetes das bordas a puxam mais perto das mesas do pilar que a mesa da viga: fica ela, a favor da segurança
+            faixas.append(replace(mesa, b=min(b, placa.encosto[2]), forca=puxando, mesa=mesa, borda=(placa.borda(alturas_[k], alturas_[-k]), placa.encosto[2])))
+            continue
         if not grupos[k]:
             if np.abs(puxando).max() >= sm.MIUDO:
                 raise cd.SemConta(SEM_PARAFUSO.format(nomes_[k]))
@@ -343,8 +387,8 @@ def _encostadas(x: _Faixa, y: _Faixa) -> bool:
 
 
 def _mesmos_furos(x: _Faixa, y: _Faixa) -> bool:
-    """Se os mesmos parafusos prendem as chapas dos dois lados da alma: em alturas diferentes, a linha que só uma tem puxa a alma sozinha."""
-    return len(x.furos) == len(y.furos) and all(np.hypot(a[0] - b[0], a[1] - b[1]) < JUNTO_DA_FACE for a, b in zip(sorted(x.furos), sorted(y.furos)))
+    """Se os mesmos parafusos, ou filetes no mesmo lugar, prendem as chapas dos dois lados da alma: em alturas diferentes, a linha que só uma tem puxa a alma sozinha."""
+    return len(x.borda) == len(y.borda) and all(abs(a - b) < JUNTO_DA_FACE for a, b in zip(x.borda, y.borda)) and len(x.furos) == len(y.furos) and all(np.hypot(a[0] - b[0], a[1] - b[1]) < JUNTO_DA_FACE for a, b in zip(sorted(x.furos), sorted(y.furos)))
 
 
 def _da_outra(x: _Faixa, o: _Faixa) -> np.ndarray:
@@ -422,6 +466,22 @@ def _ate_o_enrijecedor(v, pilar, q, x: _Faixa, vao: float, dela: list[_Faixa], o
     return list(piores.values())
 
 
+def _alcance(v, placa: _Placa, b: float) -> float:
+    """m, da mesa de largura `b` para dentro da viga, até onde os filetes dos lados da chapa soldada recebem a força dela: a linha de plastificação da chapa."""
+    largura = placa.encosto[2]
+    return max((largura * max(largura - b, 0.0) / 2) ** 0.5, ESPALHA_NA_CHAPA * (placa.prisma.s1 - placa.prisma.s0))
+
+
+def _da_borda_ao_enrijecedor(v, pilar, q, x: _Faixa, vao: float, placa: _Placa) -> list[lig.Conferencia]:
+    """A alma entre o enrijecedor `q` e a borda de fora da chapa soldada, com a parte da força que entra pelo filete dela; a dos lados chega de um lado e do outro do enrijecedor."""
+    (borda, largura), (pe, topo), s = x.borda, v.extremos(pilar), float(sm.meio_da_chapa(pilar, q)[0])
+    parte = largura / (largura + 2 * (abs(borda - x.s) + x.c / 2 + _alcance(v, placa, x.b)))
+    fora = ((af.PONTA, max(topo - borda if borda > x.s else borda - pe, 0.0)),)
+    P, livre = parte * float(np.abs(x.forca).max()), max(abs(borda - s) - (q.s1 - q.s0) / 2, 0.0)
+    feitas = af.conferir_a_alma(P, vao, pf.perfil(pilar.nome).tw / 1000, largura, 0.0, v.aco(pilar), fora, ((af.APOIO, livre),))
+    return [replace(c, titulo=SAI_NA_BORDA) for c in feitas if c.item == af.PLASTIFICACAO]
+
+
 def por_tras(v, pilar, x: _Faixa) -> list:
     """Os enrijecedores de través de um lado e do outro da alma, de mesa a mesa do pilar e soldados nele, na altura da mesa `x`: mais longe, a alma se dobra antes."""
     x = x.mesa or x
@@ -478,7 +538,7 @@ def _do_enrijecedor(v, pilar, q, x: _Faixa, vao: float) -> list[lig.Conferencia]
 
 def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_misula: bool, placa: _Placa | None = None) -> tuple:
     """(combinações, as faixas da viga nelas, [(conferência, combinação)], avisos, a parte da largura de cada mesa que leva a força). `mesas`: o nome da de cada faixa; `chapas`:
-    (espessura, fy) de cada uma, vazio com chapa de topo, que espalha a força."""
+    (espessura, fy) de cada uma, vazio com chapa de topo parafusada, que espalha a força."""
     p, s = pf.perfil(pilar.nome), lida[1][0].s
     v0, v1 = sm.alturas(pilar, s)
     vao = v1 - v0 - 2 * p.tf / 1000
@@ -509,7 +569,8 @@ def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_m
         com = []
         for q in por_tras(v, pilar, x):
             try:
-                com.append([*_do_enrijecedor(v, pilar, q, x, vao), *(_ate_o_enrijecedor(v, pilar, q, x, vao, dela, outras) if x.furos else ())])
+                com.append([*_do_enrijecedor(v, pilar, q, x, vao), *(_ate_o_enrijecedor(v, pilar, q, x, vao, dela, outras) if x.furos else
+                                                                       _da_borda_ao_enrijecedor(v, pilar, q, x, vao, placa) if x.borda else ())])
             except cd.SemConta as e:
                 erro = e
         if com and (_pior(pelo := min(com, key=_pior)) <= max(1.0, _pior(so_a_alma))):
@@ -517,14 +578,20 @@ def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_m
         elif erro is not None and not com and _pior(so_a_alma) > 1.0:
             raise erro
         elif chapas:
-            efetivas[qual] = af.largura_efetiva(vao, p.tw / 1000, x.b, v.aco(pilar).fy, *chapas[qual]) / x.b
-        avisos += [a for a in dict.fromkeys((aviso, SEM_A_NORMAL if x.furos else aviso)) if a not in avisos]
+            efetivas[qual] = af.largura_efetiva(vao, _parede(v, pilar, placa), x.b, v.aco(pilar).fy, *chapas[qual]) / x.b
+        avisos += [a for a in dict.fromkeys((aviso, SEM_A_NORMAL if x.furos or x.borda else aviso)) if a not in avisos]
         for c, caso in escolhidas:
             if c.titulo not in piores or c.aproveitamento > piores[c.titulo][0].aproveitamento:
                 piores[c.titulo] = c, caso
     if de_fora:
         avisos.append(OUTRA_BARRA)
     return nomes, alinhadas[0], list(piores.values()), avisos, efetivas
+
+
+def _parede(v, pilar, placa: _Placa | None) -> float:
+    """m, a alma do pilar ou, com a chapa soldada nela, a de mesmo momento plástico que as duas soltas uma na outra."""
+    tw = pf.perfil(pilar.nome).tw / 1000
+    return tw if placa is None or not placa.soldada else (tw ** 2 + (placa.prisma.s1 - placa.prisma.s0) ** 2 * v.aco(placa.prisma).fy / v.aco(pilar).fy) ** 0.5
 
 
 def _da_viga(v, viga) -> tuple[float, float]:
@@ -577,7 +644,7 @@ def _da_chapa_de_topo(v, u, a, b) -> NaAlma | None:
     for chapa, viga, no in ((a, b, u.b), (b, a, u.a)):
         if chapa.nome or not viga.nome or len(no) != 3 or no[2] == sm.MEIO:
             continue
-        for i in sorted({i for ids, _lugar, _d in v.parafusos_da[chapa.id] for i in ids}):
+        for i in sorted({i for ids, _lugar, _d in v.parafusos_da[chapa.id] for i in ids} | v.juntas[chapa.id]):
             for pilar in v.prismas.get(i, ()):
                 if not pilar.nome or pf.perfil(pilar.nome).forma not in ("I", "U") or abs(pilar.R[2, 0]) <= dm.DEITADA or \
                         (placa := _placa_na_alma(v, pilar, no)) is None or placa.prisma is not chapa:
@@ -586,7 +653,9 @@ def _da_chapa_de_topo(v, u, a, b) -> NaAlma | None:
                     return NaAlma(viga, [], (), False, (), SO_I_OU_U)
                 if (lida := _com_chapa(v, pilar, no, viga, placa)) is None:
                     return None
-                mesas = _nomes_das_mesas(viga, _misulas_na_placa(v, viga, placa))
+                mesas = _nomes_das_mesas(viga, misulas := _misulas_na_placa(v, viga, placa))
+                if placa.soldada:
+                    return _na_chapa_soldada(v, pilar, viga, lida, placa, mesas, bool(misulas))
                 nomes, _faixas, feitas, avisos, _e = _no_pilar(v, pilar, viga, lida, (mesas[1], mesas[1], mesas[-1], mesas[-1]), (), False, placa)
                 dos_dois = [ENRIJECEDOR.format(mesas[k]) for k in (1, -1)]
                 if all(x in avisos for x in dos_dois):
@@ -595,10 +664,87 @@ def _da_chapa_de_topo(v, u, a, b) -> NaAlma | None:
     return None
 
 
+def _na_chapa_soldada(v, pilar, viga, lida, placa: _Placa, mesas: dict, com_misula: bool) -> NaAlma:
+    """A solda da viga com a chapa de topo soldada na alma: a largura das mesas que conta. A alma sai na solda da chapa com o pilar; com mísula, o que cada solda leva é da D-4000."""
+    if com_misula:
+        return NaAlma(viga, [], (), False, (), NA_CHAPA_SOLDADA)
+    nomes, faixas, _feitas, _avisos, efetivas = _no_pilar(v, pilar, viga, lida, (mesas[1], mesas[1], mesas[-1], mesas[-1]), (_da_viga(v, viga),) * 4, False, placa)
+    no_y = float(viga.R[:, 0] @ pilar.R[:, 1])
+    dela = tuple(_DaViga(k, mesas[k], (faixas[i].forca + faixas[i + 1].forca) / no_y, min(efetivas[i:i + 2])) for k, i in ((1, 0), (-1, 2)))
+    return NaAlma(viga, nomes, dela, False, (), "; ".join([*_da_largura(dela), NA_CHAPA_SOLDADA]))
+
+
+def viga_da_chapa_soldada(v, pilar, chapa) -> tuple | None:
+    """(a ponta da viga, o que se mede da chapa) da chapa de topo soldada na alma do pilar; None se não é uma delas."""
+    if chapa.nome or not pilar.nome or pf.perfil(pilar.nome).forma not in ("I", "U") or abs(pilar.R[2, 0]) <= dm.DEITADA:
+        return None
+    for no in sorted((no for no in v.de if len(no) == 3 and no[2] != sm.MEIO and no[0] != pilar.id and (no, chapa.id) in v.soldadas), key=str):
+        if (placa := _placa_na_alma(v, pilar, no)) and placa.soldada and placa.prisma is chapa:
+            return no, placa
+    return None
+
+
+def _da_solda_da_chapa(v, pilar, no, placa: _Placa) -> NaAlma | None:
+    """A alma do pilar, a chapa e os filetes junto da mesa que puxa, na solda da chapa de topo com ele (D-4005); None se o pórtico não tem a viga."""
+    viga = v.prismas[no[0]][no[1]]
+    if not _direta(pilar, viga):
+        return NaAlma(viga, [], (), False, (), SO_I_OU_U)
+    if (lida := _com_chapa(v, pilar, no, viga, placa)) is None:
+        return None
+    mesas = _nomes_das_mesas(viga, _misulas_na_placa(v, viga, placa))
+    nomes, faixas, feitas, avisos, _e = _no_pilar(v, pilar, viga, lida, (mesas[1], mesas[1], mesas[-1], mesas[-1]), (), False, placa)
+    dos_dois = [ENRIJECEDOR.format(mesas[k]) for k in (1, -1)]
+    if all(x in avisos for x in dos_dois):
+        avisos = [AS_DUAS, *(x for x in avisos if x not in dos_dois)]
+    z = float(pilar.local(viga.origem + (viga.s0 if no[2] == 0 else viga.s1) * viga.R[:, 0])[2])
+    y = _na_face(pilar, float(sm.meio_da_chapa(pilar, placa.prisma)[1]))
+    s0, s1, largura = placa.encosto
+    q, puxam, das_chapas = placa.prisma, [], []
+    for x, o, nome in ((faixas[1], faixas[3], mesas[1]), (faixas[3], faixas[1], mesas[-1])):
+        if np.abs(x.forca).max() < sm.MIUDO:
+            continue
+        lado, longe = 1.0 if x.s > o.s else -1.0, abs(x.s - o.s)
+        if (passa := lado * (x.borda[0] - x.s)) <= 0:
+            raise cd.SemConta(SEM_FILETE.format(nome))
+        fora = ((af.SOLTO, max(passa - x.c / 2, 0.0)),)
+        for k, f in enumerate(x.forca):              # a outra mesa puxa também, e as duas descem juntas, ou empurra, e a alma segura a chapa ali
+            if abs(f) >= sm.MIUDO:
+                dentro = (af.IGUAL, longe) if abs(o.forca[k]) >= sm.MIUDO else (af.SOLTO, max(longe - (x.c + o.c) / 2, 0.0))
+                das_chapas += [(c, nomes[k]) for c in af.conferir_a_chapa_soldada(float(f), largura, q.s1 - q.s0, x.b, x.c, v.aco(q), fora, (dentro,))]
+        ate = x.s - lado * min(x.c / 2 + _alcance(v, placa, x.b), longe / 2)
+        puxam.append((nome, _Trecho(pilar, min(ate, x.borda[0]), max(ate, x.borda[0]), pilar.origem + pilar.R @ np.array([x.s, y, z]), x.forca)))
+    return NaAlma(viga, nomes, (), False, (*feitas, *das_chapas), "; ".join(avisos), tuple(puxam))
+
+
+def _nos_filetes(x: NaAlma, grupos: list[cd.Grupo], tipo: str, perna: float, eletrodo: str, acos: tuple) -> list[tuple]:
+    """[(conferência, combinação)] dos filetes da chapa de topo junto de cada mesa que puxa, com a força inteira dela."""
+    saida = []
+    for nome, t in x.puxam:
+        for g in grupos:
+            dela = []
+            for c in g.cordoes:
+                a, b = (float(t.pilar.local(p)[0]) for p in (c.a, c.b))
+                if abs(b - a) < 1e-6:
+                    u0, u1 = (0.0, 1.0) if t.s0 - 1e-6 <= a <= t.s1 + 1e-6 else (0.0, 0.0)
+                else:
+                    u0, u1 = np.clip(sorted(((t.s0 - a) / (b - a), (t.s1 - a) / (b - a))), 0.0, 1.0)
+                if (u1 - u0) * c.comprimento > cd.MENOR:
+                    dela.append(replace(c, a=c.a + u0 * (c.b - c.a), b=c.a + u1 * (c.b - c.a)))
+            if not dela:
+                raise cd.SemConta(SEM_FILETE.format(nome))
+            dele, F = cd.Grupo(dela, g.da_chapa), np.outer(t.forca, t.pilar.R[:, 1])
+            for c, k in cd.com_as_combinacoes(dele, tipo, perna, eletrodo, acos, F, np.cross(t.onde - dele.centro, F)):
+                saida.append((replace(c, passos=(lig.Passo("Força que a mesa puxa", abs(float(t.forca[k])), "kN"), *c.passos)), x.nomes[k]))
+    return saida
+
+
 def da_viga(v, u, a, b, rs) -> NaAlma | None:
     """A solda da ponta da viga na alma do pilar, ou na chapa de topo parafusada nela; None se não é essa ou se o pórtico não tem a viga. `u`: a união das duas; `rs`: onde
     elas se encostam."""
     if not (a.nome and b.nome):
+        for pilar, chapa in ((a, b), (b, a)):
+            if achada := viga_da_chapa_soldada(v, pilar, chapa):
+                return _da_solda_da_chapa(v, pilar, *achada)
         return _da_chapa_de_topo(v, u, a, b)
     for pilar, viga, no in ((a, b, u.b), (b, a, u.a)):
         if len(no) != 3 or no[2] == sm.MEIO or not pilar.nome or pf.perfil(pilar.nome).forma not in ("I", "U") or abs(pilar.R[2, 0]) <= dm.DEITADA or \
@@ -625,14 +771,18 @@ def da_viga(v, u, a, b, rs) -> NaAlma | None:
         mesas = tuple(_DaViga(q, n, f.forca / no_y, e) for q, n, f, e in zip(quais, nomes_, faixas, efetivas) if q)
         if m is not None:
             avisos, feitas = [x for x in avisos if x == OUTRA_BARRA], []
-        menores: dict[float, list[str]] = {}
-        for x in mesas:
-            if x.efetiva < 1.0:
-                menores.setdefault(round(x.efetiva, 4), []).append(x.nome)
-        avisos += [SO_A_EFETIVA.format(" e ".join(ns), 100 * e) if len(ns) < 2 else SO_A_EFETIVA.replace("da mesa {}", "das mesas da viga").replace("dela", "delas").format(100 * e)
-                   for e, ns in menores.items()]
-        return NaAlma(viga, nomes, mesas, m is not None, tuple(feitas), "; ".join(avisos))
+        return NaAlma(viga, nomes, mesas, m is not None, tuple(feitas), "; ".join([*avisos, *_da_largura(mesas)]))
     return None
+
+
+def _da_largura(mesas: tuple[_DaViga, ...]) -> list[str]:
+    """Os avisos das mesas que não contam inteiras."""
+    menores: dict[float, list[str]] = {}
+    for x in mesas:
+        if x.efetiva < 1.0:
+            menores.setdefault(round(x.efetiva, 4), []).append(x.nome)
+    return [SO_A_EFETIVA.format(" e ".join(ns), 100 * e) if len(ns) < 2 else SO_A_EFETIVA.replace("da mesa {}", "das mesas da viga").replace("dela", "delas").format(100 * e)
+            for e, ns in menores.items()]
 
 
 def _da_mesa(viga, c: cd.Cordao, qual: int) -> bool:
@@ -673,8 +823,9 @@ def grupo_que_conta(x: NaAlma, g: cd.Grupo) -> cd.Grupo:
 
 
 def das_mesas(v, x: NaAlma, grupos: list[cd.Grupo], tipo: str, perna: float, eletrodo: str, acos: tuple) -> list[tuple]:
-    """[(conferência, combinação)] da solda de cada mesa da viga, e da própria mesa, com a força inteira dela: a alma do pilar cede ao meio, e a da viga não a ajuda."""
-    saida = []
+    """[(conferência, combinação)] da solda de cada mesa da viga, e da própria mesa, com a força inteira dela: a alma do pilar cede ao meio, e a da viga não a ajuda.
+    Na solda da chapa de topo com o pilar, os filetes junto das mesas que puxam."""
+    saida = _nos_filetes(x, grupos, tipo, perna, eletrodo, acos)
     for m in x.mesas:
         if np.abs(m.forca).max() < sm.MIUDO:
             continue
@@ -713,7 +864,7 @@ def serve_a_alma(v, a, b) -> str:
         q = v.prismas[no[0]][no[1]]
         try:
             if _direta(pilar, q) and (placa := _placa_na_alma(v, pilar, no)) and atras(_com_chapa(v, pilar, no, q, placa)):
-                return NA_CHAPA
+                return NA_CHAPA_SOLDADA if placa.soldada else NA_CHAPA
         except cd.SemConta:                          # o motivo sai na solda da viga
             return NA_CHAPA
     return ""

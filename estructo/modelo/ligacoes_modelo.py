@@ -131,6 +131,7 @@ _NO_TOPO = (_conta("linhas", "Linhas", 0), Parametro("colunas", "Colunas", "2", 
             _mm("borda", "Da borda de cima ao furo", None, 5.0, grupo=FURACAO), _passos("passos", "Entre as linhas"),
             _mm("gabarito", "Entre as colunas do meio", None, 20.0, grupo=FURACAO, ajuda="Uma de cada lado da alma."),
             _mm("passo_colunas", "Entre as outras colunas", None, 20.0, grupo=FURACAO, se=(("colunas", ("4",)),)))
+_COM_PARAFUSOS = (("uniao", (PARAFUSADA,)),)
 
 
 
@@ -203,7 +204,11 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("diametro_graute", "Diâmetro do furo", 50.0, 10.0, 300.0, grupo="Graute", se=(("furos_graute", ("1", "2", "4")),)),
         *_solda(ps.CONTORNO)),
     TOPO: (
-        _chapa(16.0), _mm("largura", "Largura", None, 30.0), *_SOBRAS, _ACO, _CHANFRO, *_NO_TOPO, *_parafusos(), *_solda(ps.CONTORNO), *_NO_PILAR),
+        Parametro("uniao", "No apoio", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo=CHAPA, ajuda="Soldada: a chapa vai no apoio com filete em volta, sem parafusos."),
+        _chapa(16.0), _mm("largura", "Largura", None, 30.0), *_SOBRAS, _ACO, _CHANFRO, *(replace(p, se=(*p.se, *_COM_PARAFUSOS)) for p in (*_NO_TOPO, *_parafusos())),
+        *_solda(ps.CONTORNO), _mm("perna_apoio", "Perna do filete no apoio", None, 3.0, 50.0, grupo=SOLDA, se=(("uniao", (SOLDADA,)),),
+                                  ajuda="Vazio: a mínima da NBR 8800 pela espessura das peças."),
+        Parametro("onde", "Solda no apoio", ps.OBRA, opcoes=(ps.OBRA, ps.FABRICA), grupo=SOLDA, se=(("uniao", (SOLDADA,)),)), *_NO_PILAR),
     VIGA_SOLDADA: (                                                         # MET.29
         *_solda(ps.CONTORNO), Parametro("onde", "Onde se solda", ps.OBRA, opcoes=(ps.OBRA, ps.FABRICA), grupo=SOLDA),
         *_misula(MISULAS, _COM_MISULA, "pilar"),                            # MET.25n: na mesa ou na alma do pilar

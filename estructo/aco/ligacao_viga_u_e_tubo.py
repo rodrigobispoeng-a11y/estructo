@@ -153,11 +153,13 @@ def furar(p: Parametros, d_max: float) -> Parametros:
 
 
 def ate_o_topo(p: Parametros, alto: float) -> Parametros:
-    """No tubo, a fila de cima que não tem o pilar atrás dela não desce para entre as mesas, onde não há acesso: os furos vão para as colunas dos lados (D-3265).
-    `alto` é onde o pilar acaba, em mm do meio da viga."""
+    """No tubo, a fila de cima que não tem o pilar atrás dela não desce para entre as mesas, onde não há acesso: os furos vão para as colunas dos lados (D-3265),
+    entre os enrijecedores do pilar, onde a porca cabe. `alto` é onde o pilar acaba, em mm do meio da viga."""
+    s, baixo = p.viga.secao, lambda x: 5.0 * math.floor(x / 5 + 1e-6)
+    enrijecedor = lt._meio_das_mesas(s)[0][0] - p.enrijecedores / 2
     for d in sorted((d for d in DIAMETROS if d <= p.furos.d + 1e-6), reverse=True):
-        q = replace(p, furos=Furacao(d), t_chapa=lt._chapa(0.8 * d))
-        if _dos_lados(q, d, 1000 * p.viga.secao.h, 5.0 * math.floor((alto - lig.borda_minima(d)) / 5 + 1e-6)) and len({z for _, z in q.furos.posicoes}) > 1:
+        q, livre = replace(p, furos=Furacao(d), t_chapa=lt._chapa(0.8 * d)), baixo(enrijecedor - 0.9 * d) if p.enrijecedores else math.inf
+        if _dos_lados(q, d, 1000 * s.h, -livre, min(livre, baixo(alto - lig.borda_minima(d)))) and len({z for _, z in q.furos.posicoes}) > 1:
             return q
     raise LigacaoInvalida(f"o pilar acaba {p.fim_do_pilar:.0f} mm acima do topo da viga {DE_VIGA[p.viga.secao.forma]}: a fila de cima dos parafusos fica sem ele atrás, "
                           "e as colunas dos lados do tubo não cabem no pilar: suba o pilar, solde a viga nele ou use um pilar mais largo")
@@ -236,15 +238,15 @@ def _acima_e_abaixo(p: Parametros, d: float, h: float) -> bool:
     return _cabe_no_apoio(p, gabarito, d) and _cabe_na_altura(p)
 
 
-def _dos_lados(p: Parametros, d: float, h: float, teto: float = math.inf) -> bool:
+def _dos_lados(p: Parametros, d: float, h: float, de: float = -math.inf, ate: float = math.inf) -> bool:
     """Uma coluna de cada lado do tubo, onde não há altura para as filas de cima e de baixo ou a mesa do pilar é estreita para elas.
-    Nenhuma fila passa de `teto`, em mm do meio da viga."""
+    As filas ficam entre `de` e `ate`, em mm do meio da viga."""
     b = 1000 * p.viga.secao.b
     gabarito = 10.0 * math.ceil(max(b + 2 * _do_tubo(p, d), _fora_da_alma(p, d)) / 10 - 1e-9)
     p.sobra_sup = p.sobra_inf = _acima(max(p.solda_mesa * 2 ** 0.5 + 2, 1.5 * d + _borda(d) - h / 2))          # o tubo baixo pede chapa mais alta que ele
     _abrir_para(p, gabarito, lig.borda_minima(d), b)
     meia = h / 2 + p.sobra_sup - _borda(d)
-    p.furos.posicoes = [(y, z) for z in _filas(-meia, min(meia, teto), d, min(150.0, _longe(p))) for y in (-gabarito / 2, gabarito / 2)]
+    p.furos.posicoes = [(y, z) for z in _filas(max(-meia, de), min(meia, ate), d, min(150.0, _longe(p))) for y in (-gabarito / 2, gabarito / 2)]
     return _cabe_no_apoio(p, gabarito, d) and _cabe_na_altura(p)
 
 

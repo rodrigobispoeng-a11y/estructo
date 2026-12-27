@@ -12,6 +12,8 @@ import pytest
 from test_ligacoes_do_projeto_met29 import dimensionada, entrada, galpao, importar, na_mesa
 from test_ligacoes_do_projeto_met29d import aprovada, leitura
 from test_ligacoes_verificadas_met22c import verificadas
+from test_viga_u_e_tubo_de_topo_met28m import TC, TR
+from test_viga_u_e_tubo_de_topo_met28m import _p as de_topo
 from test_viga_u_met29i import calc  # noqa: F401
 
 from estructo.aco import ligacao_guardada as gd
@@ -248,3 +250,58 @@ def test_na_calculadora(calc):  # noqa: F811
     assert calc.fim_do_pilar.value() == 0.0
     calc.apoio.setCurrentIndex(calc.apoio.findData(lt.VIGA))
     assert calc.fim_do_pilar.isHidden() and calc.dados().fim_do_pilar is None
+
+
+# --- a viga em tubo (D-4370) ----------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("apoio", (lt.MESA, lt.ALMA))
+def test_no_tubo_os_furos_vao_para_os_lados(apoio):
+    """TR 150 × 100: as filas de partida, a ±100 mm, ficam fora do tubo, e a de cima pede 100 + 22 − 75 = 47 mm de pilar. Rente ao topo, entre as mesas não há acesso: a chapa ganha
+    uma coluna de cada lado, com a fila de cima a 75 − 22 = 53 mm no máximo, de 5 em 5: 50. A de baixo para antes do enrijecedor de 6,3 mm, com a face a 68,7 mm, e da porca de
+    0,9 · 15,9 = 14,3 mm: 54, ou 50."""
+    antes = de_topo(TR, apoio=apoio)
+    assert lt.ate_o_topo(antes, 47.0).furos == antes.furos
+    p = lt.ate_o_topo(antes, 0.0)
+    assert {z for _y, z in p.furos.posicoes} == {-50, 50} and min(abs(y) for y, _z in p.furos.posicoes) > 50
+    g = lt.montar(replace(p, elemento=40.0))
+    assert all(v.conferencia.ok for v in lm._disposicao(g))  # noqa: SLF001
+    for b in g.parafusos:
+        lm.pontas_do_parafuso(g, b)
+    r = lm.calcular(g, rigidez=False)
+    v = r.casos[0].reacoes.reshape(-1, 6)
+    assert v[:, :3].sum(axis=0) == pytest.approx([0, 0, 20.0], abs=0.01)
+
+
+def test_o_tubo_que_nao_cabe_diz_o_que_fazer(calc):  # noqa: F811
+    """TC 168,3 num pilar de mesa de 254 mm: as colunas dos lados pediriam mais de 168 + 4 · 22 = 256 mm."""
+    antes = de_topo(TC)
+    with pytest.raises(lm.LigacaoInvalida, match="solde a viga nele"):
+        lt.ate_o_topo(antes, 0.0)
+    calc.abrir_dados(antes, 5.0, 5.0)
+    calc.fim_do_pilar.setValue(0.0)
+    assert calc.fim_do_pilar.value() == 0.0 and calc.dados().fim_do_pilar == 0.0
+    calc.calcular()
+    assert calc.resultado is None or not calc.resultado.ok
+
+
+def test_no_projeto_o_tubo_que_nao_cabe_entra_na_lista_e_a_conta_recusa():
+    g = galpao()
+    for v in g.e.pavimentos[-1].vigas:
+        v.perfil, v.dfs = TC, -0.07                          # o topo do tubo no topo do pilar
+    x = next(x for x in lj.sugerir_grupos(leitura(g))[0] if "fim_do_pilar" in x.entrada)
+    assert x.entrada["fim_do_pilar"] == pytest.approx(0.0, abs=1.0) and x.entrada["tipo"] == lt.TOPO
+    with pytest.raises(lm.LigacaoInvalida, match="suba o pilar mais"):
+        lt.montar(gd.ler(x.entrada))
+
+
+@pytest.mark.parametrize("perfis, desce", ((("W 310 × 38,7", TC), 0.0), ((TC, "W 310 × 38,7"), 0.0), ((TC, TC), -0.05)))
+def test_com_o_tubo_que_nao_cabe_de_um_lado_so_a_lista_tambem_sai(perfis, desce):
+    """No terceiro caso o topo da segunda viga ainda passa 50 mm do pilar."""
+    g = galpao()
+    pav = g.e.pavimentos[-1]
+    pav.vigas = [el.Viga(nome=f"V{10 * i + k}", pontos=[(6.0 * k, v.pontos[0][1]), (6.0 * k + 6.0, v.pontos[0][1])], perfil=perfis[k], dfs=desce * k)
+                 for i, v in enumerate(pav.vigas) for k in (0, 1)]
+    dois = [x for x in lj.sugerir_grupos(leitura(g))[0] if x.dois_detalhes]
+    assert dois and all("fim_do_pilar" in x.entrada for x in dois)
+    for x in dois:
+        with pytest.raises(lm.LigacaoInvalida, match="suba o pilar até ele" if desce else "suba o pilar mais"):
+            lt.montar(gd.ler(x.entrada))

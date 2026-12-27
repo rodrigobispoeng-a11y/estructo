@@ -165,7 +165,11 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
         viga, pilar = (x.barra(k, aco(x.perfis[k])) if x.perfis[k] else None for k in (0, 1))
         p = lt.sugerir_igual_nas_duas(tipo, viga, pilar, apoio=x.no) if x.baixos else \
             lt.sugerir(tipo, viga, pilar, apoio=x.no if x.no in lgp.NO_APOIO else lt.MESA, desnivel=x.desnivel, mesa_de_baixo=x.mesa_de_baixo, cone_outro=x.cone_outro)
-        p = lt.ate_o_topo(p, lp.fim_do_pilar(lugares, lado, dif))
+        fim = lp.fim_do_pilar(lugares, lado, dif)
+        try:
+            p = lt.ate_o_topo(p, fim)
+        except lm.LigacaoInvalida:                   # nada cabe abaixo do topo do pilar: entra com as medidas usuais, e o cálculo recusa e diz quanto falta
+            p.fim_do_pilar = fim
     if dif is not None:
         p.casos = {"": SEM_CARGA}
         p = _com_a_outra(p, dif, aco(dif.perfis[1]))
@@ -223,7 +227,15 @@ def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Bar
 
 
 def _com_a_outra(p: lt.Parametros, dif: lp.DoisLados, aco: str) -> lt.Parametros:
-    return lp.com_o_outro_joelho(p, dif, aco) if dif.joelhos else lt.sugerir_outra(p, dif.medida(1).barra("Viga", aco), dif.desniveis[1])
+    if dif.joelhos:
+        return lp.com_o_outro_joelho(p, dif, aco)
+    outra = dif.medida(1).barra("Viga", aco), dif.desniveis[1]
+    try:
+        return lt.sugerir_outra(p, *outra)
+    except lm.LigacaoInvalida:
+        if p.fim_do_pilar is None:
+            raise
+        return replace(lt.sugerir_outra(replace(p, fim_do_pilar=None), *outra), fim_do_pilar=p.fim_do_pilar)          # como a primeira viga em `_entrada`
 
 
 def nova(leitura: Leitura, lugares: list[lp.Lugar], tipo: str = "", nomes=()) -> lgp.LigacaoDeProjeto:

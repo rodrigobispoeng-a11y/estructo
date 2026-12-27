@@ -101,7 +101,7 @@ def motivo_da_laje(nervura, armacao: str | None = None) -> str:
     if abs(t.altura - nervura.painel.altura) > ta.TOL_ALTURA:
         return f"a tabela {ta.nome_da_tabela(t)} é de painel de {_cm(t.altura)} cm e o da laje tem {_cm(nervura.painel.altura)} cm"
     if nervura.capa < t.capa - TOL_CAPA:
-        return f"a tabela {ta.nome_da_tabela(t)} pede capa de {_cm(t.capa)} cm e a da laje tem {_cm(nervura.capa)} cm"
+        return f"a tabela {ta.nome_da_tabela(t)} pede capa de {_cm(t.capa)} cm e " + (f"a da laje tem {_cm(nervura.capa)} cm" if nervura.capa > 0.0 else "a laje é sem capa")
     if ta.armacao_da_tabela(t, nervura.armacao if armacao is None else armacao) is None:
         return "sem a armação da tabela do fabricante"
     return ""

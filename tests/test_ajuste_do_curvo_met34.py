@@ -61,6 +61,6 @@ def test_dividir_leva_o_transpasse_para_o_pedaco_dele(g):  # noqa: F811
     dif = ee.dividir(g.e, [b.id], 2)
     pedacos = [*novas(dif), *(e.depois for e in dif.alterados if e.tipo == "BarraMetalica")]
     assert sorted((round(p.inicio[0], 6), p.transpasses) for p in pedacos) == [(20.0, ()), (23.0, ((1.0, 0.3, 0.4),))]
-    outra = barra(g, "T2", (26.0, 0.0, 10.0), (30.0, 0.0, 10.0), W310)
-    with pytest.raises(cm.ComandoRecusado, match="transpasse"):
-        ee.unir(g.e, [b.id, outra.id])
+    outra = barra(g, "T2", (26.0, 0.0, 10.0), (30.0, 0.0, 10.0), W310)          # MET.9w: a união os mantém; em x = 26 m não há apoio
+    dif = ee.unir(g.e, [b.id, outra.id])
+    assert dif.alterados[0].depois.transpasses == ((4.0, 0.3, 0.4),) and dif.alterados[0].depois.fim == (30.0, 0.0, 10.0)

@@ -155,16 +155,23 @@ def elemento_da_chave(chave: str) -> str:
     return chave.rsplit(SEPARADOR_PECA, 1)[0] if SEPARADOR_PECA in chave else chave
 
 
+def trecho_de(p) -> str:
+    """AS.8c: o vão da viga ou o lance do pilar, que o mapa pinta à parte: o id do sólido dele; na peça exata, o do sólido que ela troca."""
+    return getattr(p, "trecho", "") or p.id
+
+
 def na_chave(p, conjunto) -> bool:
-    """O prisma pertence a algum item do conjunto (pelo elemento ou pela peça)."""
-    return bool(conjunto) and (p.elemento_id in conjunto or peca_de(p) in conjunto)
+    """O prisma pertence a algum item do conjunto (pelo elemento, pela peça ou pelo trecho)."""
+    return bool(conjunto) and (p.elemento_id in conjunto or peca_de(p) in conjunto or trecho_de(p) in conjunto)
 
 
 def valor_da_chave(p, dicionario, padrao=None):
-    """Valor da peça; sem ele, o do elemento (cor, opacidade)."""
+    """Valor do trecho; sem ele, o da peça; sem os dois, o do elemento (cor, opacidade)."""
     if not dicionario:
         return padrao
-    v = dicionario.get(peca_de(p))
+    v = dicionario.get(trecho_de(p))
+    if v is None:
+        v = dicionario.get(peca_de(p))
     return v if v is not None else dicionario.get(p.elemento_id, padrao)
 
 
@@ -1020,15 +1027,18 @@ class Cena3D:
         self.renderer.definir_cores(self.cores_efetivas())
         return self.cores
 
-    mapa_cores: dict[str, Cor] | None = None        # R.12: cor por resultado (elemento ou peça); None = desligado
+    mapa_cores: dict[str, Cor] | None = None        # R.12: cor por resultado (elemento, peça ou trecho); None = desligado
 
     soldas_do_mapa: dict = {}                       # MET.25e: chave → (sólido, (principal, secundária)); só com o mapa ligado
 
-    def definir_mapa(self, cores: dict[str, Cor] | None, soldas: dict | None = None) -> None:
+    chapas_no_mapa: bool = False                    # AS.8c: no mapa por lote as chapas perdem a cor do layer delas
+
+    def definir_mapa(self, cores: dict[str, Cor] | None, soldas: dict | None = None, chapas: bool = False) -> None:
         """R.12: com o mapa ligado só valem as cores dele, e quem não está nele vira um vulto fora do clique. As cores,
-        o ocultar e a transparência do usuário ficam guardados e voltam ao desligar. `soldas`: as que entram no desenho enquanto ele dura."""
+        o ocultar e a transparência do usuário ficam guardados e voltam ao desligar. `soldas`: as que entram no desenho enquanto ele dura. `chapas`: a chapa na cor da peça dela."""
+        chapas = chapas and cores is not None
         soldas = {} if cores is None else {k: v for k, v in (soldas or {}).items() if k in cores}
-        if cores == self.mapa_cores and soldas == self.soldas_do_mapa:
+        if cores == self.mapa_cores and soldas == self.soldas_do_mapa and chapas == self.chapas_no_mapa:
             return
         for k, (solido, _pecas) in self.soldas_do_mapa.items():
             if soldas.get(k) != self.soldas_do_mapa[k]:
@@ -1037,9 +1047,9 @@ class Cena3D:
             if self.soldas_do_mapa.get(k) != v:
                 self.renderer.adicionar(v[0])
         self.soldas_do_mapa = soldas
-        self.mapa_cores = cores
+        self.mapa_cores, self.chapas_no_mapa = cores, chapas
         if hasattr(self.renderer, "definir_no_mapa"):
-            self.renderer.definir_no_mapa(cores is not None)
+            self.renderer.definir_no_mapa(cores is not None, chapas)
         self.renderer.definir_cores(self.cores_efetivas())
         self._avisar_visibilidade()
 
@@ -1051,6 +1061,10 @@ class Cena3D:
         saida = set()
         for e in self.por_elemento:
             if e in mapa:
+                continue
+            trechos = list(map(trecho_de, self.por_elemento[e]))
+            if not mapa.keys().isdisjoint(trechos):              # AS.8c: a viga com um vão em cada lote
+                saida.update(k for k in trechos if k not in mapa)
                 continue
             pecas = self.pecas_de(e)
             fora = [k for k in pecas if k not in mapa]

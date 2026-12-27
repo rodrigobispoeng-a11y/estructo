@@ -61,6 +61,8 @@ class CargaDePlano:
     projetada: bool = False          # por m² da projeção perpendicular à direção
     reparticao: int = AUTOMATICA     # ou o lado (0 = do 1º ao 2º ponto) a que as faixas ficam paralelas
     recebem: str = ""                # função das barras que recebem ("Terça"…), "Viga" ou "Pilar"; vazio: todas as do plano
+    nao_recebem: list[str] = field(default_factory=list)        # MET.35c, D-4310: ids das peças do plano tiradas da carga à mão
+    recebem_tambem: list[str] = field(default_factory=list)     # e das que a função deixaria de fora
     natureza: str = NATUREZAS_CARGA[0]
     caso: str = ""
     revisao: int = 0
@@ -239,6 +241,8 @@ def defeito_do_plano(c: CargaDePlano) -> str:
         return "o plano da carga precisa de três pontos ou mais"
     if not _numero(c.valor) or not _numero(c.giro) or c.direcao not in DIRECOES_DO_PLANO or c.natureza not in NATUREZAS_CARGA:
         return "carga inválida"
+    if not all(isinstance(x, list) and all(isinstance(i, str) for i in x) for x in (c.nao_recebem, c.recebem_tambem)):
+        return "lista de peças inválida"
     if area(c.pontos) < 1e-3:
         return "os pontos da carga estão em linha"
     if desvio_do_plano(c.pontos) > PLANO:
@@ -537,6 +541,49 @@ def alterar_plano(edificio, ident: str, **campos):
     if texto:
         raise cm.ComandoRecusado(texto)
     return cm.alterar(edificio, ident, **campos)
+
+
+def trocar_quem_recebe(edificio, ident: str, ids, **campos):
+    """D-4310: tira da carga em plano as peças `ids` que a recebem; se nenhuma delas recebe, passam todas a receber. `campos`: o que mais muda nela."""
+    from estructo.analitico.cargas_em_planos import no_painel
+    from estructo.modelo import comandos as cm
+    atual = next((c for c in edificio.cargas_de_plano if c.id == ident), None)
+    if atual is None:
+        raise cm.ComandoRecusado("a carga não existe mais")
+    nova = replace(atual, **campos)
+    if defeito_do_plano(nova):
+        raise cm.ComandoRecusado(defeito_do_plano(nova))
+    todos = caminhos(edificio)
+    recebem, fora = no_painel(nova, todos)
+    ids = set(ids) & (recebem | fora)
+    if not ids:
+        raise cm.ComandoRecusado("a peça não está no plano desta carga")
+    tirar = bool(ids & recebem)
+    # as listas guardam só o que foge da regra da função
+    pela_funcao, _fora = no_painel(replace(nova, nao_recebem=[], recebem_tambem=[]), todos)
+    tiradas, postas = set(nova.nao_recebem) - ids, set(nova.recebem_tambem) - ids
+    if tirar:
+        tiradas |= ids & pela_funcao
+    else:
+        postas |= ids - pela_funcao
+    return cm.alterar(edificio, ident, **campos, nao_recebem=sorted(tiradas), recebem_tambem=sorted(postas))
+
+
+def com_a_parte_nova(edificio, ident: str, nova: str) -> list:
+    """As cargas em plano em que a peça `ident` está marcada, com a parte `nova` do corte marcada igual."""
+    from estructo.modelo import comandos as cm
+    saida = []
+    for c in edificio.cargas_de_plano:
+        campos = {k: [*getattr(c, k), nova] for k in ("nao_recebem", "recebem_tambem") if ident in getattr(c, k)}
+        if campos:
+            saida += cm.alterar(edificio, c.id, **campos).alterados
+    return saida
+
+
+def trocar_ids(carga: CargaDePlano, mapa: dict[str, str]) -> None:
+    """Na cópia, as marcas passam para as peças copiadas junto."""
+    for k in ("nao_recebem", "recebem_tambem"):
+        setattr(carga, k, [mapa[i] for i in getattr(carga, k) if i in mapa])
 
 
 def proximo_nome(edificio) -> str:

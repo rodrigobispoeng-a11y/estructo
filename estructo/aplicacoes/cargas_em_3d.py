@@ -173,6 +173,11 @@ class Linha:
     chave: str
 
 
+def ordem_do_nome(nome: str) -> list:
+    """B2 antes de B10."""
+    return [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", nome)]
+
+
 def linhas(edificio, caminhos=None) -> list[Linha]:
     caminhos = c3.caminhos(edificio) if caminhos is None else caminhos
     grupos, saida = defaultdict(list), []
@@ -207,7 +212,7 @@ def linhas(edificio, caminhos=None) -> list[Linha]:
         v = -c3.vetor_do_plano(c)[2] * c.valor * c3.fator_do_plano(c) * c3.area(c.pontos)
         saida.append(Linha(c.nome, "Em plano", nome_do_caso(c), rotulo(c), c.direcao + (" (projetada)" if c.projetada else ""),
                            f"{m(c3.area(c.pontos))} m²", v, PLANO, c.id, 0, chave_do_caso(c)))
-    return sorted(saida, key=lambda x: (ordem[x.de], [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", x.onde)]))
+    return sorted(saida, key=lambda x: (ordem[x.de], ordem_do_nome(x.onde)))
 
 
 def _vertical(carga, caminho) -> float:

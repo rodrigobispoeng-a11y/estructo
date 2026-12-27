@@ -288,3 +288,49 @@ def test_grupo_da_ribbon_so_no_metalico(qtbot):
     from estructo_ui.ferramentas_metalicas import SO_NO_METALICO, fora
     ids = {"metalica.carga_no", "metalica.carga_barra", "metalica.carga_plano", "metalica.editar_carga", "metalica.tabela_cargas"}
     assert ids <= SO_NO_METALICO and not fora(ids)
+
+
+def test_escolher_no_3d_as_barras_que_nao_recebem(tela, qtbot):
+    """MET.35c: o clique tira a barra da carga em plano, ela fica tracejada e volta com outro clique."""
+    from PySide6.QtCore import Qt
+
+    from estructo_ui.vista_trabalho.quadro3d import EDITAR_CARGA
+    w, e, clicar = tela
+    c = _plano(e, RETANGULO, valor=3.0)
+    contravento = _b(e, (0.0, 0.0, 5.0), (6.0, 4.0, 5.0), funcao="Contraventamento")
+    pilar, meio = e.barras_metalicas[3], e.barras_metalicas[1]
+    w.usar(EDITAR_CARGA)
+    q, painel = w.quadro_3d, w.painel_cargas
+    w.recarregar()
+    assert q.tracejadas == {contravento.id} and not painel.do_painel.isVisible()              # a que não recebe nenhum plano à vista
+    w.editar_carga(c3d.PLANO, c.id)
+    assert q.tracejadas == {contravento.id} and painel.do_painel.isVisible() and contravento.nome in painel.quem_recebe.text()
+    assert not painel.botao_automatico.isVisible()
+    qtbot.mouseClick(painel.botao_fora, Qt.MouseButton.LeftButton)
+    _digitar(painel.cartoes[0].valor, "1")                                                    # o que está digitado entra junto
+    clicar((1.0, 2.0, 5.0))
+    qtbot.wait(20)
+    c, = e.cargas_de_plano
+    assert c.nao_recebem == [meio.id] and c.valor == pytest.approx(9.80665, abs=1e-3)
+    assert q.tracejadas == {contravento.id, meio.id} and painel.botao_fora.isChecked() and painel.botao_automatico.isVisible()
+    clicar((0.0, 0.0, 2.0))                                                                   # o pilar não está no plano
+    assert pilar.id not in q.tracejadas and "não está no plano" in w.statusBar().currentMessage()
+    clicar((1.0, 2.0, 5.0))
+    qtbot.wait(20)
+    assert not e.cargas_de_plano[0].nao_recebem and q.tracejadas == {contravento.id}
+    w._janela_escolheu([b.id for b in e.barras_metalicas[:2]], [], False)
+    qtbot.wait(20)
+    assert len(e.cargas_de_plano[0].nao_recebem) == 2
+    w.desfazer()
+    qtbot.wait(20)
+    assert not e.cargas_de_plano[0].nao_recebem and w.carga_escolhida == (c3d.PLANO, c.id, 0)
+    w._janela_escolheu([contravento.id], [], False)
+    qtbot.wait(20)
+    assert e.cargas_de_plano[0].recebem_tambem == [contravento.id] and not q.tracejadas
+    qtbot.mouseClick(painel.botao_automatico, Qt.MouseButton.LeftButton)
+    qtbot.wait(20)
+    assert not e.cargas_de_plano[0].recebem_tambem and q.tracejadas == {contravento.id}
+    w._esc()                                                                                  # Esc termina a escolha e fica na ferramenta
+    assert not painel.botao_fora.isChecked() and w.ferramenta_de_carga == EDITAR_CARGA and w.carga_escolhida
+    w._esc()
+    assert not w.ferramenta_de_carga and not q.tracejadas and not q.so_pecas

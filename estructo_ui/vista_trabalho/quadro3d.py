@@ -73,6 +73,8 @@ class Quadro3D(QWidget):
         self.alvos_de_carga: list = []                        # as da última pintura, para o clique
         self.casos_ocultos, self.casos_do_usuario = frozenset(), ()
         self.carga_escolhida: tuple | None = None
+        self.tracejadas: frozenset[str] = frozenset()         # MET.35c: as peças que não recebem a carga em plano
+        self.so_pecas = False                                 # o clique passa pelas cargas e pelos nós e vai à peça
 
     # --- o que a janela usa igual nos dois quadros --------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -205,10 +207,10 @@ class Quadro3D(QWidget):
 
     def _clicar(self, q, soma: bool) -> None:
         camera = self._camera()
-        if self.ferramenta == EDITAR_CARGA and (carga := cd.alvo_no_ponto(self.alvos_de_carga, QPointF(*q))) is not None:
+        if self.ferramenta == EDITAR_CARGA and not self.so_pecas and (carga := cd.alvo_no_ponto(self.alvos_de_carga, QPointF(*q))) is not None:
             self.cargaClicada.emit(*carga)
             return
-        no = None if self.ferramenta == CARGA_BARRA else min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
+        no = None if self.ferramenta == CARGA_BARRA or self.so_pecas else min(((round(math.dist(camera.na_tela(n.ponto), q) / 3.0), camera.fundo(n.ponto), k) for k, n in enumerate(self.conteudo.nos if self.mostrar_nos else ())
                   if math.dist(camera.na_tela(n.ponto), q) <= NO_PX), default=None)
         if no is not None:
             self.nosEscolhidos.emit([self.conteudo.nos[no[2]].ponto], soma)
@@ -368,16 +370,16 @@ class Quadro3D(QWidget):
         corpo = self._com_corpo and not self._girando
         grupos: dict[tuple, list] = {}
         for x in self.conteudo.pecas:
-            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append(x)
-        for (dentro, *_tipo), pecas in sorted(grupos.items()):
+            grupos.setdefault((x.peca.id in self.selecao, x.peca.id in self.tracejadas, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append(x)
+        for (dentro, fora, *_tipo), pecas in sorted(grupos.items()):
             cor = self._cor(pecas[0])
             corpos = [self._linhas[id(x)] for x in pecas if id(x) in self._linhas] if corpo else []
             if corpos:
                 fina = QColor(cor)
-                fina.setAlpha(150)
+                fina.setAlpha(60 if fora else 150)
                 p.setPen(qd._caneta(fina, 1.0))  # noqa: SLF001
                 p.drawLines(self._na_tela_em_bloco(np.concatenate(corpos)))
-            p.setPen(qd._caneta(cor, 2.4 if dentro else 1.8))  # noqa: SLF001
+            p.setPen(qd._caneta(cor, 2.4 if dentro else 1.8, Qt.PenStyle.DashLine if fora else Qt.PenStyle.SolidLine))  # noqa: SLF001
             p.drawLines(self._na_tela_em_bloco(np.array([(*x.peca.a, *x.peca.b) for x in pecas], dtype=float)))
         for x in self.conteudo.detalhes if not self._girando else ():            # MET.26: a chapa e o parafuso só têm corpo
             if id(x) in self._linhas and (corpo or x.peca.id in self.selecao):

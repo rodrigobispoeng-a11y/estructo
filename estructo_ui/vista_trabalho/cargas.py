@@ -346,6 +346,8 @@ class PainelCargas(QFrame):
     aplicar = Signal()
     apagar = Signal()
     fechar = Signal()
+    escolherFora = Signal(bool)              # MET.35c: os cliques passam a tirar e pôr peças na carga em plano
+    aoAutomatico = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -373,6 +375,21 @@ class PainelCargas(QFrame):
         rolagem.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         rolagem.setWidget(corpo)
         coluna.addWidget(rolagem, 1)
+        self.do_painel = QWidget()
+        fora = QVBoxLayout(self.do_painel)
+        fora.setContentsMargins(0, 0, 0, 0)
+        self.quem_recebe = QLabel(wordWrap=True)
+        self.botao_fora = QPushButton("Escolher barras que não recebem", checkable=True,
+                                      toolTip="Clique nas peças do plano, ou arraste uma janela, para tirá-las desta carga. As tracejadas não recebem; "
+                                              "clique nelas para que voltem a receber.")
+        self.botao_fora.toggled.connect(self.escolherFora)
+        self.botao_fora.toggled.connect(lambda ligado: self.botao_fora.setText("Concluir a escolha" if ligado else "Escolher barras que não recebem"))
+        self.botao_automatico = QPushButton("Voltar ao automático", flat=True, toolTip="Desfaz a escolha peça a peça: vale só o campo «Recebem»")
+        self.botao_automatico.clicked.connect(self.aoAutomatico)
+        for w in (self.quem_recebe, self.botao_fora, self.botao_automatico):
+            fora.addWidget(w)
+        self.do_painel.hide()
+        coluna.addWidget(self.do_painel)
         coluna.addWidget(self.aviso)
         self.botao = QPushButton("Aplicar", default=True)
         self.botao.clicked.connect(lambda: (self.aplicar if self.editando else self.lancar).emit())
@@ -422,6 +439,7 @@ class PainelCargas(QFrame):
         self.aviso.setText("")
         self.mais.hide()
         self.botao_apagar.hide()
+        self.do_painel.hide()
 
     # --- lançar -------------------------------------------------------------------------------------------------------
     def para_lancar(self, ferramenta: str, casos, funcoes=()) -> None:
@@ -470,9 +488,12 @@ class PainelCargas(QFrame):
         self._calado = False
         self.botao.setEnabled(False)
 
-    def do_plano(self, carga, casos, funcoes, resumo: str) -> None:
+    def do_plano(self, carga, casos, funcoes, resumo: str, quem_recebe: str = "") -> None:
         self._comecar(f"Carga em plano {carga.nome}", resumo, casos, True)
         self._por(CartaoDoPlano(casos, carga, funcoes))
+        self.quem_recebe.setText(quem_recebe)
+        self.botao_automatico.setVisible(bool(carga.nao_recebem or carga.recebem_tambem))
+        self.do_painel.show()
         self.botao_apagar.show()
         self.botao.setText("Aplicar")
         self.botao.show()
@@ -508,6 +529,8 @@ class ModoCargas:
         self.painel_cargas.lancar.connect(self._lancar_nas_escolhidas)
         self.painel_cargas.aplicar.connect(self.aplicar_carga)
         self.painel_cargas.apagar.connect(self.apagar_carga)
+        self.painel_cargas.escolherFora.connect(self._escolher_fora)
+        self.painel_cargas.aoAutomatico.connect(self.receber_no_automatico)
         self.painel_cargas.hide()
         self.carga_escolhida: tuple | None = None          # (c3d.BARRA ou c3d.PLANO, id, índice)
         self.tabela_de_cargas = None
@@ -530,6 +553,7 @@ class ModoCargas:
         self.quadro_3d.definir_ferramenta(ferramenta)
         self.quadro_3d.marcados = []
         self.carga_escolhida = None
+        self.painel_cargas.botao_fora.setChecked(False)
         self.acoes[ferramenta].setChecked(True)
         self.rotulo_instrucao.setText(INSTRUCAO[ferramenta])
         self.painel_cargas.casos = c3d.casos(self.edificio)
@@ -548,9 +572,11 @@ class ModoCargas:
     def _largar_carga(self) -> None:
         self.painel_cargas.guardar(self.quadro_3d.ferramenta)
         self.painel_cargas.hide()
+        self.painel_cargas.botao_fora.setChecked(False)
         if self.carga_escolhida is not None:
             self.carga_escolhida = None
             self._desenhar_cargas()
+        self.quadro_3d.tracejadas = frozenset()
 
     def _funcoes(self) -> list[str]:
         return [f for f in bm.FUNCOES if any(b.funcao == f for b in self.edificio.barras_metalicas)]
@@ -578,6 +604,7 @@ class ModoCargas:
         q.figuras_de_carga = c3d.figuras(self.edificio, caminhos, ocultos)
         q.casos_ocultos, q.casos_do_usuario = ocultos, do_usuario
         q.carga_escolhida = self.carga_escolhida[:2] if self.carga_escolhida else None
+        q.tracejadas = self._fora_dos_planos(caminhos)
         if self.carga_escolhida and self.carga_escolhida[0] == c3d.PLANO:           # o que cada peça recebe dela
             c = self._plano(self.carga_escolhida[1])
             if c is not None and not c3.defeito_do_plano(c):
@@ -585,6 +612,15 @@ class ModoCargas:
         q.update()
         if self.tabela_de_cargas is not None:
             self.tabela_de_cargas.recarregar()
+
+    def _fora_dos_planos(self, caminhos) -> frozenset[str]:
+        """MET.35c: as peças que ficam de fora da carga em plano escolhida; sem nenhuma escolhida, as que não recebem nenhum dos planos à vista."""
+        if self.ferramenta_de_carga not in (CARGA_PLANO, EDITAR_CARGA) or self.carga_escolhida and self.carga_escolhida[0] != c3d.PLANO:
+            return frozenset()
+        planos = [self._plano(self.carga_escolhida[1])] if self.carga_escolhida else \
+            [c for c in self.edificio.cargas_de_plano if c3d.chave_do_caso(c) not in self.filtro_de_casos.ocultos]
+        partes = [cp.no_painel(c, caminhos) for c in planos if c is not None and not c3.defeito_do_plano(c)]
+        return frozenset().union(*(fora for _r, fora in partes)) - frozenset().union(*(recebem for recebem, _f in partes))
 
     def _plano(self, ident: str):
         return next((c for c in self.edificio.cargas_de_plano if c.id == ident), None)
@@ -633,7 +669,8 @@ class ModoCargas:
             return False
         c = next(c for c in self.edificio.cargas_de_plano if c.nome == nome)
         recebem = cp.pecas_que_recebem(c, c3.caminhos(self.edificio))
-        self.avisar(f"{nome}: {c3d.rotulo(c)} em {len(recebem)} peça{'s' if len(recebem) > 1 else ''}." if recebem else
+        self.avisar(f"{nome}: {c3d.rotulo(c)} em {len(recebem)} peça{'s' if len(recebem) > 1 else ''}. Para tirar alguma, clique na carga com "
+                    "«Editar carga»." if recebem else
                     f"{nome} está sem peça que a receba: passe o plano pelas barras, ou lance as barras dele.")
         return True
 
@@ -650,6 +687,9 @@ class ModoCargas:
         if self.ferramenta_de_carga == CARGA_BARRA:
             if ident:
                 self.lancar_em_pecas([ident])
+        elif self.escolhendo_fora:
+            if ident:
+                self.trocar_quem_recebe([ident])
         elif self.ferramenta_de_carga == EDITAR_CARGA:
             self._editar_peca(ident)
         elif self.ferramenta_de_carga != CARGA_NO:
@@ -671,6 +711,9 @@ class ModoCargas:
         elif self.ferramenta_de_carga == CARGA_BARRA:
             if ids:
                 self.lancar_em_pecas(ids)
+        elif self.escolhendo_fora:
+            if ids:
+                self.trocar_quem_recebe(ids)
         elif self.ferramenta_de_carga != EDITAR_CARGA:
             super()._janela_escolheu(ids, pontos, somando)
 
@@ -681,7 +724,48 @@ class ModoCargas:
             super()._pontos_marcados_3d(ferramenta, pontos)
 
     # --- editar -------------------------------------------------------------------------------------------------------
+    @property
+    def escolhendo_fora(self) -> bool:
+        """Os cliques tiram e põem peças na carga em plano que está no painel."""
+        return self.quadro_3d.so_pecas and self.carga_escolhida is not None and self.carga_escolhida[0] == c3d.PLANO
+
+    def _escolher_fora(self, ligado: bool) -> None:
+        self.quadro_3d.so_pecas = ligado
+        if self.ferramenta_de_carga == EDITAR_CARGA:
+            self.rotulo_instrucao.setText("Clique nas peças que não recebem a carga, ou arraste uma janela. Clique numa tracejada para ela voltar. Esc termina."
+                                          if ligado else INSTRUCAO[EDITAR_CARGA])
+
+    def trocar_quem_recebe(self, ids) -> bool:
+        """Leva junto o que estiver mudado no painel, que se relê depois do comando."""
+        if not self.escolhendo_fora or not self._pronto_para_lancar():
+            return False
+        ident, campos = self.carga_escolhida[1], self.painel_cargas.cartoes[0].campos()
+        return self._fazer(lambda: c3.trocar_quem_recebe(self.edificio, ident, ids, **campos), "Peças da carga atualizadas.")
+
+    def receber_no_automatico(self) -> bool:
+        if self.carga_escolhida is None or not self._pronto_para_lancar():
+            return False
+        ident, campos = self.carga_escolhida[1], self.painel_cargas.cartoes[0].campos()
+        return self._fazer(lambda: c3.alterar_plano(self.edificio, ident, **campos, nao_recebem=[], recebem_tambem=[]), "A carga voltou ao automático.")
+
+    def _largar_escolha_de_fora(self) -> bool:
+        """O primeiro Esc termina a escolha e fica na carga."""
+        estava = self.escolhendo_fora
+        self.painel_cargas.botao_fora.setChecked(False)
+        return estava
+
+    def _quem_recebe(self, c) -> str:
+        caminhos = c3.caminhos(self.edificio)
+        recebem, fora = cp.pecas_que_recebem(c, caminhos), cp.no_painel(c, caminhos)[1]
+        texto = f"{len(recebem)} peça{'s recebem' if len(recebem) != 1 else ' recebe'} a carga."
+        if fora:
+            nomes = sorted((x.nome for i, x in c3.objetos(self.edificio).items() if i in fora), key=c3d.ordem_do_nome)
+            texto += f" Não recebe{'m' if len(nomes) > 1 else ''}, em tracejado: {', '.join(nomes[:6])}" + (f" e mais {len(nomes) - 6}." if len(nomes) > 6 else ".")
+        return texto
+
     def _carga_clicada(self, de: str, ident: str, indice: int) -> None:
+        if self.escolhendo_fora and self.carga_escolhida[1] != ident:
+            self.painel_cargas.botao_fora.setChecked(False)
         if de == c3d.PLANO:
             self._editar_plano(ident)
         else:
@@ -723,7 +807,8 @@ class ModoCargas:
             self.painel_cargas.nada_escolhido()
         else:
             linha = next(x for x in c3d.linhas(self.edificio, []) if x.id == ident)
-            self.painel_cargas.do_plano(c, c3d.casos(self.edificio), self._funcoes(), f"{linha.trecho}. As faixas do desenho são o que cada peça recebe.")
+            self.painel_cargas.do_plano(c, c3d.casos(self.edificio), self._funcoes(), f"{linha.trecho}. As faixas do desenho são o que cada peça recebe.",
+                                        self._quem_recebe(c) if not c3.defeito_do_plano(c) else "")
         self.definir_selecao(())
         self._desenhar_cargas()
 

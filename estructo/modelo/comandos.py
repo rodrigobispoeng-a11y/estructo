@@ -1312,6 +1312,8 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
         elif isinstance(novo, ConjuntoMetalico):                     # MET.20d
             novo.base = [mapa.get(i, i) for i in novo.base]
             novo.barras = {k: mapa[i] for k, i in novo.barras.items() if i in mapa}
+        elif isinstance(novo, c3.CargaDePlano):                      # MET.35c
+            c3.trocar_ids(novo, mapa)
         elif isinstance(novo, el.Abertura):
             novo.laje_id = mapa.get(novo.laje_id, novo.laje_id)
         elif isinstance(novo, el.FuroViga):
@@ -1540,6 +1542,7 @@ def dividir_viga(edificio, ident: str, posicao: float, nome_novo: str) -> Difere
     for laje in pav.lajes:             # revisor J.15i (obs. 1): a laje contornada pela viga inteira ganha a parte nova
         if ident in laje.vigas_contorno:
             alterados.extend(alterar(edificio, laje.id, vigas_contorno=[*laje.vigas_contorno, nova.id]).alterados)
+    alterados.extend(c3.com_a_parte_nova(edificio, ident, nova.id))                      # MET.35c
     alterados.extend(_soltar_cotas_das_vigas(edificio, pav_id, (ident,)))
     criado = Entrada(nova.id, "Viga", pav_id, len(pav.vigas), nova)
     return Diferenca(f"Dividir {viga.nome} em {viga.nome} e {nome_novo}", edificio.id, criados=(criado,),

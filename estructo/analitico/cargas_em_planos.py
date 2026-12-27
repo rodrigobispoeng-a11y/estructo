@@ -24,16 +24,37 @@ def _escalar(a, b) -> float:
 
 
 def _serve(carga, caminho) -> bool:
+    if caminho.id in carga.nao_recebem or caminho.id in carga.recebem_tambem:         # D-4310: a escolha peça a peça manda na função
+        return caminho.id not in carga.nao_recebem
     if carga.recebem:
         return carga.recebem == (caminho.funcao if caminho.tipo == "Barra" else caminho.tipo)
     return caminho.funcao not in NAO_RECEBEM
 
 
-def _no_plano(carga, caminhos):
-    """[(caminho, trecho)] das peças que estão no plano da carga e podem recebê-la."""
+def _no_plano(carga, caminhos, todas: bool = False):
+    """[(caminho, trecho)] das peças que estão no plano da carga e podem recebê-la; com `todas`, também das que ficam de fora."""
     n, o = c3.normal(carga.pontos), carga.pontos[0]
-    return [(c, t) for c in caminhos if _serve(carga, c) for t in c.trechos
+    return [(c, t) for c in caminhos if todas or _serve(carga, c) for t in c.trechos
             if all(abs(_escalar([x - y for x, y in zip(p, o)], n)) <= FOLGA for p in (t.a, t.b))]
+
+
+def _dentro(carga, trechos):
+    """Os de `trechos` que passam por dentro do painel ou pela borda dele, com o comprimento que fica nele."""
+    from shapely.geometry import LineString, Polygon
+    u, v = c3.no_plano(carga.pontos)
+    painel = Polygon([(_escalar(p, u), _escalar(p, v)) for p in carga.pontos]).buffer(MESMA_LINHA)
+    for c, t in trechos:
+        n = painel.intersection(LineString([(_escalar(p, u), _escalar(p, v)) for p in (t.a, t.b)])).length
+        if n > 2 * MESMA_LINHA:
+            yield c, t, n
+
+
+def no_painel(carga, caminhos) -> tuple[set[str], set[str]]:
+    """Os ids das peças do painel: as que podem receber a carga e as que ficam de fora, pela função ou tiradas à mão."""
+    recebem, fora = set(), set()
+    for c, _t, _n in _dentro(carga, _no_plano(carga, caminhos, todas=True)):
+        (recebem if _serve(carga, c) else fora).add(c.id)
+    return recebem, fora
 
 
 def direcao_das_faixas(carga, trechos) -> c3.Ponto3:
@@ -43,18 +64,14 @@ def direcao_das_faixas(carga, trechos) -> c3.Ponto3:
         a, b = pontos[carga.reparticao], pontos[(carga.reparticao + 1) % len(pontos)]
         return tuple((q - p) / math.dist(a, b) for p, q in zip(a, b))
     u, v = c3.no_plano(pontos)
-    from shapely.geometry import LineString, Polygon
-    painel = Polygon([(_escalar(p, u), _escalar(p, v)) for p in pontos]).buffer(MESMA_LINHA)
     soma: dict[int, list[float]] = {}
-    for _c, t in trechos:
-        n = painel.intersection(LineString([(_escalar(p, u), _escalar(p, v)) for p in (t.a, t.b)])).length
-        if n > 2 * MESMA_LINHA:
-            du, dv = _escalar(t.eixo, u), _escalar(t.eixo, v)
-            angulo = math.atan2(dv, du) % math.pi
-            grupo = round(math.degrees(angulo) / 5.0) % 36
-            du, dv = (du, dv) if math.atan2(dv, du) >= 0 else (-du, -dv)
-            alvo = soma.setdefault(grupo, [0.0, 0.0, 0.0])
-            alvo[0], alvo[1], alvo[2] = alvo[0] + n, alvo[1] + n * du, alvo[2] + n * dv
+    for _c, t, n in _dentro(carga, trechos):
+        du, dv = _escalar(t.eixo, u), _escalar(t.eixo, v)
+        angulo = math.atan2(dv, du) % math.pi
+        grupo = round(math.degrees(angulo) / 5.0) % 36
+        du, dv = (du, dv) if math.atan2(dv, du) >= 0 else (-du, -dv)
+        alvo = soma.setdefault(grupo, [0.0, 0.0, 0.0])
+        alvo[0], alvo[1], alvo[2] = alvo[0] + n, alvo[1] + n * du, alvo[2] + n * dv
     if not soma:
         return v
     _n, du, dv = max(soma.values(), key=lambda s: (round(s[0], 3), s[1]))

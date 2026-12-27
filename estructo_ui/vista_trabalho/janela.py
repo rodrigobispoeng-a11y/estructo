@@ -632,6 +632,8 @@ class JanelaVistaTrabalho(lg.ModoLigacoes, cg.ModoCargas, m3.Modo3D, QMainWindow
         return saida
 
     def _esc(self) -> None:
+        if self._largar_escolha_de_fora():                                       # MET.35c
+            return
         if not self.quadro.largar_traco() and self.quadro.ferramenta != qd.SELECIONAR:
             self.usar(qd.SELECIONAR)
         elif self.quadro.ferramenta == qd.SELECIONAR:

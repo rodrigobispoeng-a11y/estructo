@@ -60,7 +60,8 @@ def test_placa_de_base_com_chumbadores(g):
         assert abs(topo[0]) == 125.0 and abs(topo[1]) == 185.0
         assert pe[2] == pytest.approx(-500.0 + 25.4 / 2)                   # 500 mm abaixo do concreto, na cota 0, menos meia barra
         # NBR 6118, 9.4.2.3: no aço liso, pino de 5·ø a partir de 20 mm; no eixo da barra, raio de 3·ø. A ponta reta tem 2·ø
-        assert b["raio"] == pytest.approx(3 * 25.4)
+        # menos 0,05 mm: com os dois arcos exatos no trecho, o arredondamento do contorno faz o Tekla ficar sem o sólido
+        assert b["raio"] == pytest.approx(3 * 25.4 - 0.05) and 2 * b["raio"] < math.dist(pe, curva) - 0.05
         assert math.dist(pe, curva) == pytest.approx(6 * 25.4, abs=0.01) and math.hypot(*curva[:2]) < math.hypot(*pe[:2])       # para dentro
         assert ponta[2] - curva[2] == pytest.approx(5 * 25.4, abs=0.01)
     [solda] = envio["soldas"]

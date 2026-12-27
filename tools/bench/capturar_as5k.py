@@ -23,7 +23,7 @@ def mezanino():
         a, b = k, (k + 1) % 4
         pavs[1].vigas.append(el.Viga(nome=f"V{k + 1}", pontos=[cantos[a], cantos[b]], perfil='U 12" × 30,80' if k else "W 310 × 38,7", apoios=[e.pilares[a].id, e.pilares[b].id]))
     g = math.radians(18.0)
-    escada = _por(e, cj.ESCADA, [(3.0 + 6.0 * math.sin(g), -6.0 * math.cos(g), 0.0), (3.0, 0.0, 3.4)], t_topo=9.5)
+    escada = _por(e, cj.ESCADA, [(3.0 + 6.0 * math.sin(g), -6.0 * math.cos(g), 0.0), (3.0, 0.0, 3.4)], t_topo=9.5, t_lateral=9.5)
     _por(e, cj.GUARDA_CORPO, base=[escada.barras["LE1"], escada.barras["LD1"]])
     _por(e, cj.GUARDA_CORPO, base=[x.id for x in pavs[1].vigas[1:]], fixacao=cj.NA_ALMA, piso_segura=True)
     return p, e

@@ -12,15 +12,19 @@ import numpy as np
 PORCA = 0.92                     # diâmetros do parafuso, do eixo ao canto da porca ou da cabeça
 CABECA = 0.63                    # idem, a altura da cabeça
 ALCANCE = 0.060                  # m embaixo da mesa: a ponta do parafuso e a chave
+NA_MESA = 0.012                  # m, da face de cima ao fim do recorte que tira a mesa de cima
+MEIA_ALTURA = 0.60               # m, do eixo do perfil à face de cima dele, no máximo
+DO_OUTRO_LADO = 0.03             # m do eixo: o parafuso que atravessa a alma da própria viga aparece dos dois lados dela
 DESCE = 0.12                     # m, da face de cima da viga à fila de parafusos de uma ligação que ainda conta
 JUNTO = 0.05                     # m além da mesa em que a ponta da barra ainda chega à viga
 DEITADA = 0.17                   # seno: a barra que corre quase paralela à viga não chega nela
 
 
 class Embaixo:
-    """As vigas, as chapas e os parafusos junto do plano `z` da face de cima das vigas. `area`: (x0, y0, x1, y1) do piso em planta."""
+    """As vigas, as chapas e os parafusos junto do plano `z` da face de cima das vigas. `area`: (x0, y0, x1, y1) do piso em planta. `ligacoes`: de
+    onde vêm os cortes e os recortes das pontas dos perfis."""
 
-    def __init__(self, vigas, chapas, grupos, z: float, area) -> None:
+    def __init__(self, vigas, chapas, grupos, z: float, area, ligacoes=()) -> None:
         self.vigas, self.z, self._feitas = [v for v in vigas if -0.003 <= z - v.topo < ALCANCE], z, {}
         lo, hi = np.array(area[:2]) - 0.5, np.array(area[2:]) + 0.5
         dentro = lambda p: lo[0] <= p[0] <= hi[0] and lo[1] <= p[1] <= hi[1]
@@ -34,6 +38,10 @@ class Embaixo:
                     self.chapas.append(q)
         self.parafusos = [(np.array(p, float), np.array(g.direcao, float), g.diametro) for g in grupos if abs(g.direcao[2]) < 0.5 and not g.chumbador
                           for p in g.lugares if dentro(p) and 0.0 < z - p[2] < DESCE]
+        # de A a B a viga não tem a mesa de cima
+        self.sem_mesa = [(np.array(a[:2], float), np.array(b[:2], float)) for x in ligacoes
+                         for a, b in (*((a, b) for _i, a, b, _n in x.cortes if 0.0 < z - a[2] < MEIA_ALTURA),
+                                      *((a, b) for _i, a, b, _v0, v1, *_raio in x.recortes if a[2] < z and abs(a[2] + v1 - z) < NA_MESA)) if dentro(a)]
 
     def faixas(self, a, d, n, meia: float, fora: float, diametro: str) -> list[tuple[float, float]]:
         """[(de, até)] em metros a partir de `a`, ao longo da viga de eixo (a, d) e meia mesa `meia`, em que o parafuso a `fora` m do eixo, para o lado de
@@ -48,6 +56,7 @@ class Embaixo:
 
         from estructo.aco.conferencia_modelo import raio_da_chave
         from estructo.aco.fabricacao import PARAFUSOS
+        from estructo.aco.ligacoes import borda_minima
         from estructo.modelo.perfis_metalicos import perfil
         db = PARAFUSOS[diametro][0]
         gira, porca = raio_da_chave(db) / 1000.0, PORCA * db / 1000.0
@@ -82,9 +91,10 @@ class Embaixo:
         for p, rumo, qual in self.parafusos:
             s, y, sentido = float((p[:2] - a) @ d), float((p[:2] - a) @ n), float(rumo[:2] @ d)
             dp, _furo, fim = PARAFUSOS[qual]
-            if not -0.005 <= y <= meia + 0.15:
+            da_alma = abs(sentido) < 0.5
+            if not (-DO_OUTRO_LADO if da_alma else -0.005) <= y <= meia + 0.15:
                 continue
-            if abs(sentido) < 0.5:                           # atravessa a alma da própria viga, como o da cantoneira
+            if da_alma:                                      # atravessa a alma da própria viga, como o da cantoneira
                 if y < fora + porca:
                     r = PORCA * dp / 1000.0 + porca
                     saida.append((s - r, s + r))
@@ -93,6 +103,11 @@ class Embaixo:
             antes, depois = (cabeca, fim / 1000.0) if sentido > 0 else (fim / 1000.0, cabeca)
             m0, m1 = next(((x, z) for x, z in blocos if x - 2e-3 <= s <= z + 2e-3), (s, s))
             saida.append((m0 - antes - porca, m1 + depois + porca))
+        borda = borda_minima(db) / 1000.0
+        for p, q in self.sem_mesa:                           # a ponta da própria viga, cortada ou com a mesa recortada
+            (s0, y0), (s1, y1) = (((x - a) @ d, (x - a) @ n) for x in (p, q))
+            if max(abs(y0), abs(y1)) <= meia and abs(y1 - y0) <= 0.1 * abs(s1 - s0):
+                saida.append((min(s0, s1) - borda, max(s0, s1) + borda))
         saida.sort()
         juntas: list[list[float]] = []
         for m0, m1 in saida:
@@ -112,7 +127,8 @@ def do_piso(s, edificio, sem=(), mais=None) -> Embaixo:
     if mais is not None:
         chapas, grupos = [*chapas, *mais.chapas.values()], [*grupos, *mais.parafusos.values()]
     vigas = [*s.todas, *(requadro_piso.viga(s, b) for b in s.requadro)]
-    return Embaixo(vigas, chapas, grupos, float(s.O[2]), (*pontos.min(axis=0), *pontos.max(axis=0)))
+    return Embaixo(vigas, chapas, grupos, float(s.O[2]), (*pontos.min(axis=0), *pontos.max(axis=0)),
+                   edificio.ligacoes_metalicas)
 
 
 def sem_as(de: float, ate: float, faixas) -> list[tuple[float, float]]:
@@ -147,6 +163,7 @@ def acompanhar_ligacoes(edificio, dif):
     dela = {i for x in novas for i in x.criadas.values()}
     pontos = [np.array(c.ponto(*p)) for c in agora.chapas_metalicas if c.id in dela for p in c.contorno]
     pontos += [np.array(p) for g in agora.parafusos_metalicos if g.id in dela for p in g.lugares]
+    pontos += [np.array(p) for x in novas for _i, a, b, *_v in (*x.cortes, *x.recortes) for p in (a, b)]
     if not pontos:
         return dif
     from scipy.spatial import cKDTree
@@ -162,9 +179,9 @@ def acompanhar_ligacoes(edificio, dif):
         if (c.tipo == cj.PISO or cj.no_piso(c, agora.conjuntos_metalicos)) and (c.id in refeitos or perto(c)):
             from estructo.modelo.ligacoes_modelo import _somar
             try:
-                mais = cj.lancar_so(como_fica(edificio, dif), c)
+                mais = cj.lancar_so(como_fica(edificio, dif), c, como_estao=True)
             except cm.ComandoRecusado:                       # o que não se refaz mais fica como está; o «Conferir modelo» aponta
                 continue
             refeitos |= {c.id, *(c.base if c.tipo == cj.GUARDA_CORPO else ())}
             dif = cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, mais.criados, mais.alterados, mais.apagados))
-    return acompanhar(edificio, dif, tolera=True) if refeitos else dif
+    return acompanhar(edificio, dif, tolera=True, como_estao=True) if refeitos else dif

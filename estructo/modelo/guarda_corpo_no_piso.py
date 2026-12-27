@@ -479,8 +479,8 @@ def como_fica(edificio, dif):
     return novo
 
 
-def acompanhar(edificio, dif, tolera: bool = False):
-    """`tolera`: o que não se refaz mais fica como está, em vez de recusar (ao apagar).
+def acompanhar(edificio, dif, tolera: bool = False, como_estao: bool = False):
+    """`tolera`: o que não se refaz mais fica como está, em vez de recusar (ao apagar). `como_estao`: ver `conjuntos_metalicos.lancar_so`.
 
     A diferença com o que depende um do outro refeito na mesma ação: o guarda-corpo do piso que mudou e o piso em que mudou o guarda-corpo."""
     from estructo.modelo import comandos as cm
@@ -496,7 +496,7 @@ def acompanhar(edificio, dif, tolera: bool = False):
 
     def refazer(d, c):
         try:
-            mais = cj.lancar_so(como_fica(edificio, d), c)
+            mais = cj.lancar_so(como_fica(edificio, d), c, como_estao=como_estao)
         except cm.ComandoRecusado as erro:
             if tolera:
                 return d

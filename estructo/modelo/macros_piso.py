@@ -1221,15 +1221,22 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras, edificio, meus: set, dos_rodapes
     mudam = []
     db, larg, alt = PARAFUSOS[v["diametro"]][0], *_chapinha(v["diametro"])
     embaixo = do_piso(s, edificio, meus, f)
+    das_aberturas = [q.buffer(borda_minima(db) / 1000) for q in s.aberturas]
+    em_volta: dict[float, list] = {}                           # folga → os rodapés com ela em volta
 
     def por(postos: list, q) -> None:
         postos.append(q)
         if grade:
             todos.setdefault(_quadra(q, larg, alt), []).append(q)
 
+    def com_folga(formas, livre: float) -> list:
+        if livre not in em_volta:
+            em_volta[livre] = [q.buffer(livre) for q in formas]
+        return em_volta[livre]
+
     def impede(x, aco: bool, lado: float, d: float, livre: float) -> list:
         """[(de, até)] em t em que o parafuso a `d` do eixo do apoio não entra, a menos de `livre` do rodapé ou na ligação de quem chega por baixo."""
-        return [*(_nas_ligacoes(s, embaixo, x, lado, v["diametro"]) if aco else ()), *_no_rodape(x.s + lado * d, dos_rodapes, livre)]
+        return [*(_nas_ligacoes(s, embaixo, x, lado, v["diametro"]) if aco else ()), *_no_rodape(x.s + lado * d, com_folga(dos_rodapes, livre))]
     for p in s.pecas:
         lugares: dict[bool, list] = {}
         por_peca.append(lugares)
@@ -1257,7 +1264,7 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras, edificio, meus: set, dos_rodapes
                 n = max(2, math.ceil((b - a - 2 * da_borda) / v["passo_fixacao"] - 1e-6) + 1) if b - a > 3 * DA_BORDA else 1
                 ts = [a + da_borda + (b - a - 2 * da_borda) * k / (n - 1) for k in range(n)] if n > 1 else [(a + b) / 2]
                 if not grade:                                    # a borda da abertura circular ou de viés chega mais perto do furo do que a ponta do trecho
-                    ligacoes += _no_rodape(linha, s.aberturas, borda_minima(db) / 1000)
+                    ligacoes += _no_rodape(linha, das_aberturas)
                 if ligacoes and not grade:
                     ts = _ao_lado_das_ligacoes(ts, a, b, ligacoes, v["diametro"])
                 postos = lugares.setdefault(aco, [])
@@ -1270,7 +1277,7 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras, edificio, meus: set, dos_rodapes
                         fora.append(q[1])
                     else:
                         por(postos, q)
-                if not ts and not postos:
+                if not ts:
                     sem_grampo.add(p.chave)
                 if fora:                                         # a chapinha pode chegar até 1 cm para o lado, sem o parafuso sair da mesa
                     da_alma = max(0.018, PORCA * db / 1000 + 0.004) if aco else 0.018
@@ -1360,12 +1367,14 @@ def _lados(s: Piso, forma, x: Apoio, t0: float, t1: float) -> list[tuple[float, 
     return [(lado, na_linha(lado).difference(vira)), (-lado, do_outro)]
 
 
-def _no_rodape(linha: float, rodapes, livre: float) -> list[tuple[float, float]]:
-    """[(de, até)] em t em que o parafuso na `linha` ficaria a menos de `livre` de um rodapé."""
+def _no_rodape(linha: float, em_volta) -> list[tuple[float, float]]:
+    """[(de, até)] em t em que a `linha` passa por dentro das formas `em_volta`, os rodapés já com a folga do parafuso."""
     from shapely.geometry import LineString
     saida = []
-    for q in rodapes:
-        corte = q.buffer(livre).intersection(LineString([(linha, -1e4), (linha, 1e4)]))
+    for q in em_volta:
+        if not q.bounds[0] < linha < q.bounds[2]:
+            continue
+        corte = q.intersection(LineString([(linha, -1e4), (linha, 1e4)]))
         if not corte.is_empty:
             saida.append((corte.bounds[1], corte.bounds[3]))
     return saida

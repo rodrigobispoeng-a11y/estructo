@@ -1,18 +1,22 @@
 """AS.6h (D-3668 e D-3669): os encontros antigos do piso metálico. As contas de referência estão feitas à mão em cada teste."""
 from __future__ import annotations
 
+import copy
 import itertools
 import math
 
 import pytest
 
 from estructo.aco import conferencia_modelo as cf
+from estructo.aco.fabricacao import PARAFUSOS
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import embaixo_do_piso
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import macros_piso as mp
+from estructo.modelo.pecas_soldadas import ParafusosMetalicos
+from estructo.modelo.perfis_metalicos import perfil
 from tests.test_abertura_poligonal_as6e import CIRCULO, _chapas, _de_cima, _piso
 from tests.test_macros_metalicas_met20d import _por
 from tests.test_piso_metalico_as6 import CANTOS, COTA, PERFIL, _mezanino
@@ -181,6 +185,91 @@ def test_ligacao_longe_do_piso_nao_o_refaz():
     vigas = {q.pontos[0][0]: q.id for q in e.pavimentos[1].vigas}
     dif = lm.ajustar_ligacoes(e, lm.lancar(e, [lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.id, vigas[1.5]])]))
     assert not any(x.tipo == "ConjuntoMetalico" for x in dif.alterados)
+
+
+def _ligar_na_de_dentro(e, y=2.5):
+    b = bm.BarraMetalica("VS", inicio=(1.5, y, COTA - 0.10), fim=(3.0, y, COTA - 0.10), perfil=PERFIL, funcao="Barra")
+    e.barras_metalicas.append(b)
+    vigas = {q.pontos[0][0]: q.id for q in e.pavimentos[1].vigas}
+    dif = lm.ajustar_ligacoes(e, lm.lancar(e, [lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.id, vigas[1.5]], parametros={"diametro": '1/2"'})]))
+    cm.aplicar(e, dif)
+    return dif
+
+
+@pytest.mark.parametrize("qual, novo", [("requadro", "W 200 × 15,0"), ("montante", "TQ 60 × 3,00")])
+def test_a_ligacao_nao_desfaz_o_perfil_trocado_a_mao(qual, novo):
+    _p, e, c = _piso(_ret(0.3, 1.1, 1.1, 2.0))
+    g = _atual(e, _por(e, cj.GUARDA_CORPO, base=[c.id]))
+    ids = set((c if qual == "requadro" else g).barras.values())
+    b = next(q for q in e.barras_metalicas if q.id in ids and (q.funcao == bm.REQUADRO if qual == "requadro" else abs(q.fim[2] - q.inicio[2]) > 0.5))
+    b.perfil = novo
+    antes = _verticais(e, c)
+    _ligar_na_de_dentro(e)
+    assert _verticais(e, c) != antes                          # o piso se refez
+    assert next(q.perfil for q in e.barras_metalicas if q.id == b.id) == novo
+
+
+def test_o_perfil_que_o_proprio_comando_troca_fica():
+    """Uma viga ligada à travessa do requadro; trocar o perfil da travessa refaz a ligação e, com ela, o piso, que não pode devolver o perfil dele."""
+    _p, e, c = _piso(_ret(1.8, 0.4, 2.4, 2.6))
+    alvo = next(q for q in e.barras_metalicas if q.id in c.barras.values() and abs(q.inicio[0] - 2.45) < 1e-3 and abs(q.fim[0] - 2.45) < 1e-3)
+    v = bm.BarraMetalica("VS", inicio=(2.45, 0.9, COTA - 0.074), fim=(3.0, 0.9, COTA - 0.074), perfil="W 150 × 13,0", funcao="Barra")
+    e.barras_metalicas.append(v)
+    cm.aplicar(e, lm.ajustar_ligacoes(e, lm.lancar(e, [lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[v.id, alvo.id], parametros={"diametro": '1/2"'})])))
+    velha = copy.deepcopy(next(q for q in e.barras_metalicas if q.id == alvo.id))
+    nova = copy.deepcopy(velha)
+    nova.perfil, nova.inicio, nova.fim = PERFIL, (*velha.inicio[:2], COTA - 0.10), (*velha.fim[:2], COTA - 0.10)
+    dif = cm.Diferenca("Trocar o perfil", e.id, (), (cm.Entrada(alvo.id, "BarraMetalica", "", antes=velha, depois=nova),), ())
+    cm.aplicar(e, lm.ajustar_ligacoes(e, dif))
+    ficou = next(q for q in e.barras_metalicas if q.id == alvo.id)
+    assert (ficou.perfil, ficou.inicio, ficou.fim) == (nova.perfil, nova.inicio, nova.fim)
+
+
+def _vigas_em_trechos(principal, borda):
+    """Principais contínuas em x = 0 a 6 m e as vigas das bordas em trechos de 1,5 m, com chapa simples nas pontas."""
+    e, eixo = _mezanino((30.0, 31.5))[1], lambda p: COTA - perfil(p).h / 2000
+    vs = [bm.BarraMetalica(f"M{k}", inicio=(1.5 * k, -0.5, eixo(principal)), fim=(1.5 * k, 4.5, eixo(principal)), perfil=principal, funcao="Barra") for k in range(5)]
+    e.barras_metalicas += vs
+    xs = []
+    for k, y in enumerate((0.0, 4.0)):
+        for j in range(4):
+            b = bm.BarraMetalica(f"BB{k}{j}", inicio=(1.5 * j, y, eixo(borda)), fim=(1.5 * j + 1.5, y, eixo(borda)), perfil=borda, funcao="Barra")
+            e.barras_metalicas.append(b)
+            xs += [lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.id, vs[j + w].id]) for w in (0, 1)]
+    cm.aplicar(e, lm.ajustar_ligacoes(e, lm.lancar(e, xs)))
+    return e
+
+
+@pytest.mark.parametrize("principal, borda, vao", [("W 200 × 46,1", PERFIL, 1.2), ("W 310 × 32,7", PERFIL, 0.8), ("W 310 × 32,7", PERFIL, 0.5),
+                                                  ("U 200 × 50 × 3,00", "U 200 × 50 × 3,00", 0.8)])
+def test_o_montante_longe_da_ponta_recortada_da_propria_viga(principal, borda, vao):
+    e = _vigas_em_trechos(principal, borda)
+    c = _por(e, cj.PISO, CANTOS)
+    g = _por(e, cj.GUARDA_CORPO, base=[c.id], onde=cj.SO_BORDAS, vao_poste=vao)
+    na_viga = {b.id for b in e.barras_metalicas if b.nome.startswith(("BB", "M"))}
+    assert _verticais(e, g)
+    assert [x for x in _encontros(e, c, g, mais=na_viga) if x[0] == cf.BORDA] == []
+
+
+def test_a_conta_da_ponta_recortada():
+    """Principal W 200 × 46,1, mesa de 203 mm, em x = 0; o recorte da mesa da viga da borda passa 10 mm da mesa dela: 203/2 + 10 = 111,5 mm. Parafuso de 1/2": mais
+    19 mm de borda mínima, e ele só entra a partir de 130,5 mm. A chapa e a alma pedem menos que isso."""
+    e = _vigas_em_trechos("W 200 × 46,1", PERFIL)
+    c = _por(e, cj.PISO, CANTOS)
+    s = mp.resolver(c, cj.conferir(c.tipo, c.parametros), e)
+    faixas = embaixo_do_piso.do_piso(s, e).faixas((0.0, 0.0), (1.0, 0.0), (0.0, 1.0), 0.05, 0.025, '1/2"')
+    assert next(ate for de, ate in faixas if de < 0.1115 < ate) == pytest.approx(0.1305, abs=1e-6)
+
+
+def test_o_parafuso_da_alma_aparece_dos_dois_lados_dela():
+    """Parafuso de 3/4" através da alma, com o ponto dele 8 mm do outro lado: a porca de um tem 0,92 · 19,1 = 17,6 mm e a do montante de 5/8" 0,92 · 15,9 = 14,6 mm.
+    Entre os eixos, ao longo da viga, 32,2 mm."""
+    grupo = ParafusosMetalicos(lugares=[(1.0, -0.008, 2.94)], direcao=(0.0, 1.0, 0.0), diametro='3/4"')
+    em = embaixo_do_piso.Embaixo([], [], [grupo], COTA, (0.0, -1.0, 2.0, 1.0))
+    r = 0.92 * (PARAFUSOS['3/4"'][0] + PARAFUSOS['5/8"'][0]) / 1000
+    assert r == pytest.approx(0.0322, abs=3e-4)
+    for lado in (1.0, -1.0):
+        assert em.faixas((0.0, 0.0), (1.0, 0.0), (0.0, lado), 0.025, 0.0, '5/8"') == [pytest.approx((1 - r, 1 + r))]
 
 
 # --- D-3669: as placas dos montantes no canto ------------------------------------------------------------------------------------------

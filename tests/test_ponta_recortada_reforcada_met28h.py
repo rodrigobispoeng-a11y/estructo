@@ -9,7 +9,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from test_cantoneiras_na_alma_met28d import dimensionada_no
-from test_ligacoes_do_projeto_met29 import do_projeto, importar, macro
+from test_ligacoes_do_projeto_met29 import do_projeto, galpao, importar, macro
 from test_ligacoes_do_projeto_met29d import W20, com_viga_em_viga, na_entrada, na_v1
 
 from estructo.aco import ligacao_guardada as lgu
@@ -18,6 +18,9 @@ from estructo.aco import ligacao_tipos as lt
 from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacao_metalica_desenho as dsn
+from estructo.aplicacoes import soldas_do_modelo as sm
+from estructo.geometria import ligacoes_metalicas as lig
+from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_projeto as lgp
 
 A, W31, W41 = "ASTM A572 Gr. 50", "W 310 × 38,7", "W 410 × 38,8"
@@ -167,6 +170,53 @@ def test_importar_leva_as_chapas_no_mesmo_lugar():
 
 
 # --- a tela -------------------------------------------------------------------------------------------------------------
+# --- as soldas no modelo ------------------------------------------------------------------------------------------------
+def _soldas_no_modelo(viga: str, forca: float):
+    """(verificador, {S, SR ou ST: solda}, chapas) da viga em viga importada com o reforço, com `forca` para baixo, em kN, na ponta, no meio da alma junto da chapa de topo."""
+    g = galpao()
+    g.e.pavimentos[1].vigas.append(el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil=viga))
+    x = dimensionada_no(g, lgp.VIGA, lt.com_reforco(na_entrada(lgp.VIGA, lt.TOPO, viga, W31)), [na_v1(g)[0].pecas])
+    importar(g)
+    por = macro(g, do_projeto(g, x.id)).criadas
+    v = sm.Verificador(g.projeto, g.e, None)
+    v.esforcos = object()                            # o que o pórtico daria entra direto em `_pontas`
+    soldas = {k: next(s for s in g.e.soldas_metalicas if s.id == por[k]) for k in ("S", "SR", "ST") if k in por}
+    meio = np.mean([c.a + c.b for k in ("RA1", "RA2") for c in v.das_soldas[(por["ST"], por[k])][0][4][0].cordoes], axis=0) / 2
+    for no in [no for no in v.de if len(no) == 3 and no[0] == soldas["SR"].principal]:
+        v._pontas[no] = ["ELU"], np.array([[0.0, 0.0, -forca]]), np.zeros((1, 3)), meio
+    return v, soldas, por
+
+
+def test_no_modelo_os_cordoes_das_duas_chapas_levam_a_forca_juntos():
+    """W 310 sem as duas mesas, chapas de 250 mm: 60 kN / (2 · 0,250 m) = 120 kN/m no cordão da chapa de topo, igual nas duas."""
+    v, soldas, por = _soldas_no_modelo(W31, 60.0)
+    assert "S" not in soldas
+    for chapa in ("RA1", "RA2"):
+        r = v.uma(soldas["ST"], por[chapa])
+        metal = next(c for c in r.conferencias if c.titulo == "Metal da solda")
+        assert r.situacao == sm.ATENDE and r.comprimento == pytest.approx(250.0, abs=0.5) and metal.sd == pytest.approx(120.0, rel=0.01)
+        assert v.uma(soldas["SR"], por[chapa]).situacao == sm.ATENDE
+    v, soldas, por = _soldas_no_modelo(W31, 2000.0)
+    assert v.uma(soldas["ST"], por["RA1"]).situacao == v.uma(soldas["SR"], por["RA2"]).situacao == sm.NAO_ATENDE
+
+
+def test_no_modelo_a_alma_coberta_nao_conta_como_soldada():
+    """W 200 com a mesa de baixo: na chapa de topo ficam os cordões da mesa e os das chapas, e nenhum em pé na alma, onde as chapas estão."""
+    v, soldas, por = _soldas_no_modelo(W20, 20.0)
+    (*_, feito), = v.das_soldas[(soldas["S"].id, por["CH"])]
+    assert max(c.comprimento for c in feito[0].cordoes if abs((c.b - c.a)[2]) > 0.9 * c.comprimento) < 0.010
+    assert v.uma(soldas["S"], por["CH"]).situacao == sm.ATENDE and v.uma(soldas["ST"], por["RA1"]).situacao == sm.ATENDE
+
+
+def test_no_perfil_soldado_as_chapas_livram_o_filete_da_alma():
+    """VS 300 × 46, sem raio de laminado: a chapa desconta a perna do filete entre a mesa e a alma (3 mm), a mesma da macro do 3D."""
+    p = lt.com_reforco(_sugerida("VS 300 × 46", "W 610 × 174,0"))
+    s = p.viga.secao
+    baixo, _cima = lt.altura_do_reforco(p)
+    assert p.recorte_baixo == 0 and s.raio == 0
+    assert baixo >= -s.h / 2 + s.tf + lig._raio("VS 300 × 46") / 1000 + 0.008 - 1e-9
+
+
 def test_na_tela_o_reforco_so_aparece_na_ponta_recortada(qtbot):
     from estructo_ui.janelas import calculadora_ligacao_metalica as cj
     c = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)

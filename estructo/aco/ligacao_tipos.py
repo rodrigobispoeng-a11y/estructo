@@ -1140,7 +1140,8 @@ def altura_do_reforco(p: Parametros) -> tuple[float, float]:
     s = p.viga.secao
     (_, ts), (_, ti) = _mesas(s)
     fundo, topo = p.viga.cunha.no_trecho(p.t_chapa / 1000, ponta_do_reforco(p.t_chapa, p.recorte_comprimento, p.reforco_comprimento) / 1000)
-    alma = fundo + (p.recorte_baixo / 1000 or ti + s.raio), topo - (p.recorte_cima / 1000 or ts + s.raio)
+    raio = _ate_a_parte_reta(s)
+    alma = fundo + (p.recorte_baixo / 1000 or ti + raio), topo - (p.recorte_cima / 1000 or ts + raio)
     r = faixa_do_reforco(*(1000 * z for z in (*alma, *_altura_da_chapa(p))), p.solda_alma * 2 ** 0.5)
     return r[0] / 1000, r[1] / 1000
 

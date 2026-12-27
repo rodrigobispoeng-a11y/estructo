@@ -16,6 +16,7 @@ import numpy as np
 
 from estructo.aco import barras as ba
 from estructo.aco import ligacoes_escada as le
+from estructo.aco import no_de_tubos as nt
 from estructo.aco import torcao_barras as tb
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.materiais import E, G, GAMA_A1, Aco
@@ -394,8 +395,8 @@ def ponta_da_mesa(fx: float, fy: float, my: float, s: SecaoAco, aco: Aco, alto: 
 
 
 # --- parede do pilar em tubo ou U ---------------------------------------------------------------------------------------
-def parede_do_tubo(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, linha: float, t1: float, alto: float, ponta: float, n: float) -> list[Conferencia]:
-    """Os dois filetes deitados da travessa como duas chapas de través na face do tubo (D-3814): AISC 360, 9-44, 9-43 e J10-2, iguais às da EN 1993-1-8, 7.5, com γa1.
+def parede_do_tubo(f, m, s: SecaoAco, aco: Aco, da_travessa: Aco, de_mesa: bool, linha: float, t1: float, alto: float, ponta: float, n: float) -> list[Conferencia]:
+    """Os dois filetes deitados da travessa como duas chapas de través na face do tubo (D-3814): AISC 360, 9-44, 9-43 e J10-2, com γa1, e o que a NBR 16239 pede a mais.
     `f` (kN) e `m` (kN·m) no centro da face, x para fora dela; `linha`, o comprimento de cada filete, `t1`, a espessura da travessa, `alto`, entre os filetes, e `ponta`, da
     força à ponta do pilar, em mm; `n`: tensão no pilar sobre fy."""
     b, h, t, fy = *((1000 * s.b, 1000 * s.h) if de_mesa else (1000 * s.h, 1000 * s.b)), 1000 * s.tw, aco.fy / GAMA_A1 / 1e3
@@ -414,13 +415,20 @@ def parede_do_tubo(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, linha: float, t1:
     passos = (ba.Passo("β", beta, ""), ba.Passo("t", t, "mm"), ba.Passo("filete", linha, "mm"), ba.Passo("fy", aco.fy, "MPa"))
     # os dois filetes cedendo juntos, como o contorno de um tubo da altura da travessa
     eta = alto / b
-    base = kn * fy * t * t * perto
+    alta = nt.GAMA_N if max(aco.fy, da_travessa.fy) > nt.FY_CHEIO else 1.0
+    base = 1.1 * kn * fy * t * t * perto / alta
+    esmaga = 1.1 * fy * t * (2 * t1 + (10.0 if solta > h else 5.0) * t) / alta        # como se a travessa sempre chegasse às paredes de lado
+    # a mesa da travessa só carrega perto das paredes de lado do pilar
+    eficaz = min(1.0, 10 * t / b * aco.fy * t / (da_travessa.fy * t1)) * linha
     juntos = abs(f[0]) / (base * (2 * eta / (1 - beta) + 4 / livre)) + 1000 * (abs(m[1]) / alto + 3 * abs(m[2]) / linha) / (base * (1 / (2 * eta) + 2 / livre + eta / (1 - beta)))
     return [Conferencia("Flexão da parede do pilar", "AISC 360, 9-44", por_linha, face, passos=(*passos, ba.Passo("Qf", kn, ""))),
-            Conferencia("Flexão da parede do pilar, os dois filetes juntos", "EN 1993-1-8, 7.5.2", float(juntos), 1.0, "", passos=passos),
+            Conferencia("Flexão da parede do pilar, os dois filetes juntos", nt.ITEM, float(juntos), 1.0, "", passos=passos),
+            Conferencia("Largura eficaz da travessa na parede do pilar", "NBR 16239, Tab. 22", por_linha, da_travessa.fy * t1 * eficaz / GAMA_A1 / alta / 1e3, passos=(
+                *passos, ba.Passo("bef", eficaz, "mm"), ba.Passo("t da travessa", t1, "mm"), ba.Passo("fy da travessa", da_travessa.fy, "MPa"))),
             Conferencia("Punção na parede do pilar", "AISC 360, 9-43", por_linha, puncao, passos=passos),
             Conferencia("Escoamento das paredes de lado do pilar", "AISC 360, J10-2", por_linha, lado, passos=(*passos, ba.Passo("k", k, "mm"))),
-            Conferencia("Enrugamento das paredes de lado do pilar", "5.7.4", por_linha, enruga, passos=passos)]
+            Conferencia("Enrugamento das paredes de lado do pilar", "5.7.4", por_linha, enruga, passos=passos),
+            Conferencia("Esmagamento das paredes de lado do pilar", "NBR 16239, Tab. 22", por_linha, esmaga, passos=(*passos, ba.Passo("t da travessa", t1, "mm")))]
 
 
 def parede_do_u(f, m, s: SecaoAco, aco: Aco, de_mesa: bool, alto: float, ponta: float, n: float) -> Conferencia:
@@ -574,7 +582,7 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
     de_mesa = abs(para_v) >= ALINHADO                        # a normal da escada segue a altura do perfil
     if not f.travessa:
         return _na_viga(x, f, p, aco, de_mesa, pontas, comprimento, q.nome, falta) or sem
-    trav = secao(v["travessa"])
+    trav, da_travessa = secao(v["travessa"]), aco_do_perfil(v["travessa"])
     alto = 1000 * trav.h
     dela = tuple(1000 * (y - f.eixo) for y in mm.pontas_da_travessa(s, f, pf.perfil(v["braco"])))
     linhas = filetes_da_travessa(q.nome, de_mesa, v["travessa"], dela, para_u < 0) if not f.parafusos else None
@@ -598,7 +606,7 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
             da_solda.append(grupo_de_filetes("Solda da travessa no pilar", linhas, F, M, perna_na_dobra(solda[0], v["travessa"]), solda[1]))
         if p.forma != "I":
             if comprida and p.forma == "TR":
-                perfil += parede_do_tubo(F, M, p, aco, de_mesa, comprida, 1000 * trav.tw, alto, min(pontas), tensao)
+                perfil += parede_do_tubo(F, M, p, aco, da_travessa, de_mesa, comprida, 1000 * trav.tw, alto, min(pontas), tensao)
             elif comprida:
                 perfil.append(parede_do_u(F, M, p, aco, de_mesa, alto, min(pontas), tensao))
             return perfil, da_solda

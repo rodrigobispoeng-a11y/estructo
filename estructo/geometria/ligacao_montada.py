@@ -32,7 +32,7 @@ IGUAL = 0.001                    # m: a diferença entre o perfil da obra e o do
 GIRO = 0.002                     # rad
 APARA = 0.60                     # m que se cortam da ponta que passa da do modelo; mais que isso, o perfil continua do outro lado
 ALCANCE = 0.30                   # m, para saber se a ponta do perfil encosta em alguma coisa
-_TRABALHO = ("perfil", "grade", "barra", "dobras", "bordas", "oblongos", "biseis")      # da chapa, só quando ela tem
+_TRABALHO = ("perfil", "grade", "barra", "dobras", "bordas", "oblongos", "escareados", "biseis")      # da chapa, só quando ela tem
 LONGE = 1.50                     # m, das chapas ao nó
 MAXIMO = 10                      # perfis
 FORMA = "os perfis não se encontram como no modelo guardado"
@@ -246,9 +246,16 @@ def modelo(edificio, ids) -> tuple[list[str], dict]:
         "chapas": {nomes[c.id]: {"o": ponto(c.origem), "u": vetor(c.u), "v": vetor(c.v), "contorno": [_l(p) for p in c.contorno], "furos": [_l(f) for f in c.furos],
                                  "espessura": float(c.espessura), "aco": c.aco, "posicao": c.posicao, **{k: copy.deepcopy(q) for k in _TRABALHO if (q := getattr(c, k))}} for c in r.chapas},
         "parafusos": {f"PF{k}": {"lugares": [ponto(p) for p in g.lugares], "direcao": vetor(g.direcao),
-                                 **{c: getattr(g, c) for c in ("diametro", "comprimento", "classe", "tipo", "embutimento", "graute")}}
+                                 **{c: getattr(g, c) for c in ("diametro", "comprimento", "classe", "tipo", "embutimento", "graute")},
+                                 **_dos_furos(g, nomes)}
                       for k, g in enumerate(r.parafusos, 1)},
         "soldas": soldas}
+
+
+def _dos_furos(g, nomes: dict) -> dict:
+    """AS.7c e AS.7d: o diâmetro dos furos, os oblongos e as peças escolhidas de um grupo, só quando ele tem; a peça vai pelo nome dela no modelo."""
+    dele = {"furo": g.furo, "oblongos": [[nomes[i], *resto] for i, *resto in g.oblongos if i in nomes], "pecas": [nomes[i] for i in g.pecas if i in nomes]}
+    return {k: x for k, x in dele.items() if x}
 
 
 def _que_tocam(r: Reunido, cortadas, inteiras, obra) -> list[tuple[Reta, Reta]]:
@@ -562,12 +569,12 @@ def _pecas(m: dict, c: Lugar, sufixo: str = "") -> tuple[dict, dict]:
         grupos[nome] = ps.ParafusosMetalicos(nome + sufixo, lugares=[gl._t(c.p(p)) for p in x["lugares"]], direcao=gl._t(c.v(x["direcao"])),  # noqa: SLF001
                                              classe=_texto(x["classe"]), **{k: x[k] for k in ("diametro", "tipo")},
                                              comprimento=x["comprimento"] and _texto(x["comprimento"]),
-                                             **{k: _medida(x[k]) for k in ("embutimento", "graute")})
+                                             **{k: _medida(x[k]) for k in ("embutimento", "graute")}, furo=_medida(x.get("furo", 0.0)))
     return chapas, grupos
 
 
 def _trabalho(x: dict) -> dict:
-    """O pedaço de perfil, a grade, a barra chata, as dobras, os chanfros, os furos oblongos e as bordas em bisel."""
+    """O pedaço de perfil, a grade, a barra chata, as dobras, os chanfros, os furos oblongos e escareados e as bordas em bisel."""
     return {k: [tuple(q) for q in x[k]] if isinstance(x[k], list) else _texto(x[k]) for k in _TRABALHO if k in x}
 
 
@@ -641,7 +648,6 @@ def _igual_a(chapa, outras):
 def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
     """Põe em `f` o que falta da ligação neste lugar; False quando ela já está inteira aqui. A chapa que outra ligação já pôs no mesmo lugar, como o
     enrijecedor do pilar comum às vigas dos dois lados, serve às duas (D-3546)."""
-    from estructo.aco.fabricacao import PARAFUSOS
     chapas, grupos = _pecas(m, c, sufixo)
     minhas = set(obra.x.criadas.values())
     la = [q for q in obra.e.chapas_metalicas if q.id not in minhas]
@@ -657,7 +663,7 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
             de_outra.append(q.id)
     for grupo in grupos.values():
         _sem_erros(grupo, ps._erros_dos_parafusos)  # noqa: SLF001
-        grupo.lugares = [gl._t(p) for p in gl._a_furar(obra, f, grupo.lugares, grupo.direcao, PARAFUSOS[grupo.diametro][1])]  # noqa: SLF001
+        grupo.lugares = [gl._t(p) for p in gl._a_furar(obra, f, grupo.lugares, grupo.direcao, grupo.largura_do_furo)]  # noqa: SLF001
     soldadas = {(s.principal, i) for s in (*obra.e.soldas_metalicas, *f.soldas.values()) if s.id not in minhas for i in s.secundarias}
     soldadas |= {(b, a) for a, b in soldadas}
 
@@ -667,6 +673,11 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
         if nome not in nomes:
             raise LigacaoInvalida("o modelo guardado não se lê")
         return nomes[nome]
+    for nome, grupo in grupos.items():
+        x = m["parafusos"][nome]
+        grupo.oblongos, grupo.pecas = [(peca(q), *resto) for q, *resto in x.get("oblongos", ())], [peca(q) for q in x.get("pecas", ())]
+        if grupo.lugares:                                    # vazio: os furos já estão todos aqui
+            _sem_erros(grupo, ps._erros_dos_parafusos)  # noqa: SLF001
     soldas = {}
     for nome, x in m["soldas"].items():
         # a chapa comum pode já estar soldada nesta peça: o pilar, sim; a outra viga, ainda não
@@ -710,7 +721,7 @@ def _vista(f, m: dict, c: Lugar):
             for x, y, z in map(chapa.no_plano, map(c.p, g["lugares"])):
                 xs, ys = zip(*chapa.contorno)
                 if z0 - pc.ALCANCE <= z <= z1 + pc.ALCANCE and min(xs) < x < max(xs) and min(ys) < y < max(ys):
-                    furos.append((x, y, PARAFUSOS[g["diametro"]][1]))
+                    furos.append((x, y, g.get("furo") or PARAFUSOS[g["diametro"]][1]))
     perfis = []
     for r in c.retas:
         if abs(float(r.a @ np.array(chapa.normal))) > pc.DIRETO and r.s0 - ALCANCE <= r.s(chapa.origem) <= r.s1 + ALCANCE:

@@ -16,6 +16,11 @@ from estructo.lajes import macica_recortada as mr
 from estructo.lajes.painel import oposto
 
 
+# os papéis das camadas da protendida (`lajes.passiva_rpus`), como saem na memória
+NOME_PASSIVA = {dm.INFERIOR: "Positiva", dm.NEGATIVA_PILAR: "Negativa sobre o pilar", "complementar da faixa maciça": "Complementar da faixa maciça",
+                "negativo distribuído da protendida": "Negativa distribuída", "negativo de borda da protendida": "Negativa de borda"}
+
+
 @dataclass
 class ItemMemoria:
     titulo: str
@@ -130,6 +135,8 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         return memoria_trelicada(lp)
     if getattr(lp, "nervurada", None) is not None:
         return memoria_nervurada(lp)
+    if getattr(lp, "passiva_rpus", None) is not None:
+        return memoria_protendida(lp)
     fmt = _Fmt()
     pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
     cob = dim.parametros.cobrimento
@@ -234,13 +241,15 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                 it.linhas.append(f"faixas junto de {ap.viga} em {lp.nome}: " + _faixas_txt(fs, eixo))
                 it.linhas.append(_pico_txt(max(fs, key=lambda f: f.m), fmt, eixo))
             if cam.na_viga_de_desnivel:
-                it.linhas.append(f"{lp.nome}: {fmt.m(ma)} → Md da barra desta laje; a de {ap.vizinha} tem o momento e a altura dela (D-4170)")
+                it.linhas.append(f"{lp.nome}: {fmt.m(ma)}"
+                                 + ("" if cam.lado in mom.apoios else " → Md da barra desta laje")
+                                 + f"; a de {ap.vizinha} tem o momento e a altura dela (D-4170)")
             else:
                 it.linhas.append(f"{lp.nome}: {fmt.m(ma)}; {ap.vizinha}: "
                                  + (fmt.m(mb) if mb is not None else "—")
                                  + ("" if cam.lado in mom.apoios else " → Md = o maior (hipótese conservadora da D-443)"))
             if cam.lado in mom.apoios:
-                it.linhas += _apoio_txt(mom.apoios[cam.lado], fmt, eixo)
+                it.linhas += _apoio_txt(mom.apoios[cam.lado], fmt, eixo, "só desta laje, D-4175" if cam.na_viga_de_desnivel else "")
             if cam.na_viga_de_desnivel:
                 it.linhas.append(f"viga de desnível: o negativo são duas barras, uma em cada laje, com o maior entre a "
                                  f"regra da continuidade e ℓx/4 para dentro dela e ancoradas em {ap.viga} (reta até a "
@@ -276,6 +285,29 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     return saida
 
 
+def nome_da_passiva(cam: dm.Camada) -> str:
+    return NOME_PASSIVA.get(cam.papel, cam.papel.capitalize()) + (f" em {cam.lado}" if cam.lado else "")
+
+
+def memoria_protendida(lp) -> list[ItemMemoria]:
+    """VI.10e9 (D-3100): a passiva da laje protendida, uma linha por barra (a faixa mais solicitada das que a usam)."""
+    pa, dim = lp.painel, lp.dimensionamento
+    saida = [ItemMemoria(f"{lp.nome}: dados", [
+        f"laje protendida, contorno dentro de {_n(pa.vao_x)} × {_n(pa.vao_y)} m, h = {_n(pa.h * 100, 0)} cm, fck = "
+        f"{_n(dim.parametros.fck, 0)} MPa, c = {_n(dim.parametros.cobrimento * 100, 1)} cm",
+        "passiva de cada RPU em cada estação: ELU com a protensão e o hiperestático dela, total na faixa ÷ largura da faixa; a direção "
+        "sem RPU é calculada como faixa sem protensão. O momento e o Np de cada estação estão na elevação da RPU"])]
+    for cam in dim.camadas:
+        saida.append(ItemMemoria(
+            f"{nome_da_passiva(cam)}: barras em {cam.direcao}",
+            [f"As,calc = {_n(cam.as_calc)} cm²/m, As,mín = {_n(cam.as_min)} cm²/m ({cam.regra_min}); adotado ø{cam.bitola:g} "
+             f"c/{round(cam.espacamento * 100)}: As,ef = {_n(cam.as_efetiva)} cm²/m "
+             f"{'OK' if cam.ok else 'o momento não cabe na seção: NÃO ATENDE' if cam.nao_coube else 'INSUFICIENTE'}",
+             *(f"aviso: {a}" for a in cam.avisos)],
+            ok=cam.ok, papel=cam.papel, direcao=cam.direcao, lado=cam.lado))
+    return saida
+
+
 def _onde_txt(parte, cam) -> str:
     """D-2914: a tira (positivo) ou o trecho do lado (negativo) da laje recortada de onde sai a camada."""
     eixo = "y" if cam.direcao == "x" else "x"
@@ -283,10 +315,10 @@ def _onde_txt(parte, cam) -> str:
     return f", {'tira' if cam.face == dm.INFERIOR else 'trecho'} de {eixo} = {_n(t0)} a {_n(t1)} m"
 
 
-def _apoio_txt(ap, fmt: _Fmt, eixo: str) -> list[str]:
+def _apoio_txt(ap, fmt: _Fmt, eixo: str, linhas_de: str = "") -> list[str]:
     """As faixas do negativo de continuidade ao longo da viga, como o TQS (D-2468)."""
     p = ap.percentuais
-    linhas = [f"faixas do apoio (maior momento das duas lajes em cada linha da malha; %M1 = {_n(p.m1)}, %M2 = {_n(p.m2)}, %C1 = "
+    linhas = [f"faixas do apoio ({linhas_de or 'maior momento das duas lajes em cada linha da malha'}; %M1 = {_n(p.m1)}, %M2 = {_n(p.m2)}, %C1 = "
               f"{_n(p.c1)}, %C2 = {_n(p.c2)}, cada linha ≥ Md,mín = {fmt.m(ap.piso)} na média; D-2468): linhas com negativo "
               f"mais comprido que {_n(ap.c_lim)} m em faixa própria"]
     for z in ap.faixas:
@@ -506,7 +538,7 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
     for d, r in sorted(reg.direcoes.items()):
         it.linhas += [
             f"barras em {d}: m+ = {fmt.m(r.m_pos)} ({r.combinacao or '—'}), d = {_n(r.d * 100, 1)} cm; "
-            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m (Tabela 19.1: ρs ≥ {_n(r.fator_minimo)}·ρmín)",
+            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m ({r.regra_min})",
             f"barras das nervuras que atravessam: {_n(r.as_nervuras)} cm²/m"
             + (f"; complementar ø{r.complementar.bitola:g} c/{round(r.complementar.espacamento * 100)} = "
                f"{_n(r.complementar.as_efetiva)} cm²/m (falta {_n(r.complementar.as_calc)} cm²/m), "

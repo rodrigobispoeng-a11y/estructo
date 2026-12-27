@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from estructo.modelo import Corpo, Edificio, Junta, Pavimento, Projeto, converter_altura_antiga, novo_id
+from estructo.modelo.lotes_aco import OrganizacaoMetalica
 from estructo.modelo.registro_processamento import RegistroProcessamento
 from estructo.modelo.vento import Vento
 from estructo.modelo.empuxo import Empuxo
@@ -52,7 +53,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.chapas_metalicas, copia.parafusos_metalicos, copia.soldas_metalicas = [], [], []           # MET.25
     copia.ligacoes_metalicas, copia.ligacoes_projeto = [], []      # MET.28 e MET.29
     copia.numeracao_metalica, copia.casos_ignorados = [], []      # AS.2 e AS.1
-    copia.organizacao_metalica = []    # AS.8
+    copia.organizacao_metalica = _so_as_buscas(copia.organizacao_metalica)      # AS.8b: lotes e fases são da obra; as buscas, do escritório
     copia.barras_metalicas, copia.conjuntos_metalicos, copia.vistas_trabalho = [], [], []            # MET.20c e MET.20d
     copia.nos_metalicos = []           # MET.20g
     copia.vistas_desenho = []          # MET.22g
@@ -82,6 +83,25 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
         pav.alinhamentos_alvenaria = []                  # D-724
         pav.rpus, pav.rtes, pav.cabos_laje, pav.linhas_cotagem_cabos = [], [], [], []   # LP.1a, LP.5, LP.6
     return TemplateEdificio(copia, criterios)
+
+
+def _so_as_buscas(lista) -> list[OrganizacaoMetalica]:
+    """As buscas de peças de aço salvas com nome, sem o lote e a fase de cada peça."""
+    return [OrganizacaoMetalica(buscas=copy.deepcopy(o.buscas)) for o in lista if o.buscas]
+
+
+def _ler_buscas(dados) -> list[OrganizacaoMetalica]:
+    from estructo.modelo.lotes_aco import construir_organizacao, validar_organizacao
+    if not dados:
+        return []
+    try:
+        lista = _so_as_buscas([construir_organizacao(o, _construir) for o in dados])
+        erros = validar_organizacao(lista)
+    except (TypeError, AttributeError, ValueError) as erro:
+        raise TemplateInvalido(f"buscas de peças de aço: {erro}") from erro
+    if erros:
+        raise TemplateInvalido(f"buscas de peças de aço: {'; '.join(erros)}")
+    return lista
 
 
 def salvar(template: TemplateEdificio, caminho: str | os.PathLike) -> Path:
@@ -125,9 +145,9 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
     bruto.pop("barras_metalicas", None)
     bruto.pop("conjuntos_metalicos", None)
     bruto.pop("detalhamentos_metalicos", None)
-    for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "casos_ignorados",
-                  "organizacao_metalica"):
+    for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "casos_ignorados"):
         bruto.pop(campo, None)
+    bruto["organizacao_metalica"] = _ler_buscas(bruto.get("organizacao_metalica"))        # AS.8b
     bruto.pop("nos_metalicos", None)
     bruto.pop("vistas_trabalho", None)
     bruto.pop("vistas_desenho", None)
@@ -162,7 +182,7 @@ def novo_edificio(template: TemplateEdificio, nome: str | None = None) -> Edific
     e.id = novo_id()
     if nome:
         e.nome = nome
-    for p in e.pavimentos:
+    for p in (*e.pavimentos, *e.organizacao_metalica):
         p.id = novo_id()
     return _religar(e, template.edificio)
 

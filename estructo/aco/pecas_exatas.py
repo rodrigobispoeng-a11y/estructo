@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from dataclasses import InitVar, dataclass, field, replace
+from dataclasses import InitVar, dataclass, field, fields, replace
 from fractions import Fraction
 from functools import cached_property
 from itertools import pairwise
@@ -65,15 +65,24 @@ class ChapaExata:
     prefixo: str = "CH"
     chanfros: tuple = ()
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
-    grade: str = ""                          # AS.5: a grade de piso e o comprimento das barras portantes dela
-    cheio: float = 1.0                       # quanto da caixa é aço
-    barra: str = ""                          # AS.10: a barra chata, no lugar da chapa cortada
+    # os campos com `repr=False` são de depois das primeiras obras numeradas: ficam fora do texto que entra na chave dos conjuntos, e só entram nela quando dizem algo (`a_mais`)
+    grade: str = field(default="", repr=False)                          # AS.5: a grade de piso e o comprimento das barras portantes dela
+    cheio: float = field(default=1.0, repr=False)                       # quanto da caixa é aço
+    barra: str = field(default="", repr=False)                          # AS.10: a barra chata, no lugar da chapa cortada
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
+    # MET.25m: os lados em bisel, (x1, y1, x2, y2, graus); positivo: é a face de quem olha que vai até a borda.
+    biseis: tuple = field(default=(), repr=False)
     # AS.7, da chapa do modelo: as mesmas linhas, os chanfros de solda e os furos oblongos (os contornos deles estão em `vazios`)
-    dobras: tuple = ()
-    bordas: tuple = ()                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
-    oblongos: tuple = ()                     # ((x, y, largura, comprimento, ângulo °), ...)
+    dobras: tuple = field(default=(), repr=False)
+    bordas: tuple = field(default=(), repr=False)                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
+    oblongos: tuple = field(default=(), repr=False)                     # ((x, y, largura, comprimento, ângulo °), ...)
+
+    @property
+    def a_mais(self) -> str:
+        """Os campos novos que não estão no valor de sempre; vazio na chapa simples."""
+        ditos = [(f.name, v) for f in fields(self) if not f.repr and (v := getattr(self, f.name)) != f.default]
+        return repr(ditos) if ditos else ""
 
     @property
     def rotulo(self) -> str:
@@ -100,7 +109,8 @@ class ChapaExata:
 
     @property
     def peso(self) -> float:
-        return self.area * self.t * self.cheio * DENSIDADE
+        tirado = sum(math.dist(b[:2], b[2:4]) * self.t * math.tan(math.radians(abs(b[4]))) / 2 for b in self.biseis)       # mm², na média da espessura
+        return (self.area - tirado) * self.t * self.cheio * DENSIDADE
 
     @property
     def pintura(self) -> float:

@@ -37,8 +37,10 @@ class ModoEnrijecer:
         return self.em_3d and self.tipo_da_ligacao == lgm.ENRIJECEDORES and self.copia is None and not self.ligando
 
     def _valores_a_guardar(self) -> dict:
-        """Os do painel, sem a posição que veio do clique: o próximo enrijecedor vai noutro ponto."""
+        """Os do painel, sem a posição que veio do clique e sem as pernas próprias: o próximo enrijecedor vai noutro ponto, e aquelas são de soldas desta."""
         valores = self.painel_ligacao.valores()
+        if lgm.PROPRIAS in valores:
+            valores[lgm.PROPRIAS] = ""
         return {**valores, "posicao": None} if self.lugar is not None else valores
 
     # --- onde ---------------------------------------------------------------------------------------------------------

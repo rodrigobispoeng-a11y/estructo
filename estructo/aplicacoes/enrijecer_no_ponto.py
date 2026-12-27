@@ -1,7 +1,7 @@
 """O enrijecedor posto no ponto clicado do perfil (MET.36b, pedido do Eng. Rodrigo de 26/12/2026). Sem Qt.
 
 O cursor prende na altura de cada mesa das peças que chegam pela mesa do perfil, de esquadro ou inclinadas, na alma das que chegam de topo ou por cima e no meio da peça; fora disso anda
-na medida redonda que o zoom permite distinguir. A geometria do enrijecedor é a da macro (`geometria.ligacoes_metalicas`).
+na medida redonda que o zoom permite distinguir. A alça da posição prende nos mesmos lugares (MET.36d), e a peça pode ter altura variável (D-3845). A geometria do enrijecedor é a da macro (`geometria.ligacoes_metalicas`).
 """
 from __future__ import annotations
 
@@ -80,18 +80,24 @@ def _de_quem_chega(edificio, nome: str, q, trechos, inicio, eixo) -> list[Marca]
     t = min(max(float((inicio - q.origem) @ n) / seno, q.s0), q.s1)
     ponto = q.origem + t * w
     s = float((ponto - inicio) @ eixo)
-    raio = max(float(np.linalg.norm(np.array(x.secao), axis=1).max()) for x in trechos)
+    raio = max(float(np.linalg.norm(np.array([*x.secao, *x.secao1]), axis=1).max()) for x in trechos)
     fora = float(np.linalg.norm(ponto - inicio - s * eixo))
-    alto = float(np.linalg.norm(np.array(q.secao), axis=1).max())
+    alto = float(np.linalg.norm(np.array([*q.secao, *q.secao1]), axis=1).max())
     if fora > raio + alto + CHEGA:
         return []
-    face = _face(edificio, q, trechos, inicio, eixo, n, s) if abs(float(w @ eixo)) > DE_ESQUADRO else 0.0
+    inclinada = abs(float(w @ eixo)) > DE_ESQUADRO
+    varia = inclinada and any(x.secao1 for x in trechos)
+    face = _face(edificio, q, trechos, inicio, eixo, n, s) if inclinada else 0.0
 
     def em(v0: float, v1: float) -> float:
         """Onde a reta que corre na altura `v0` no começo dela e `v1` no fim cruza a face."""
         a, b = (q.origem + k * w + v * q.R[:, 2] - inicio for k, v in ((q.s0, v0), (q.s1, v1)))
-        d = b - a
-        return float((a + (face - float(a @ n)) / float(d @ n) * d) @ eixo)
+        d, f, onde = b - a, face, s
+        for _k in range(6 if varia else 1):                          # a face da peça de altura variável depende de onde se cruza com ela
+            if varia and _k:
+                f = _face(edificio, q, trechos, inicio, eixo, n, onde)
+            onde = float((a + (f - float(a @ n)) / float(d @ n) * d) @ eixo)
+        return onde
     if abs(float(q.R[:, 1] @ eixo)) < DE_ESQUADRO:                   # a altura dela corre no plano das duas: a viga no pilar
         tf, saida = perfil(q.nome).tf / 1000.0, []
         for ponta, sinal in ((max, -1.0), (min, 1.0)):
@@ -116,7 +122,8 @@ def _face(edificio, q, trechos, inicio, eixo, n, s: float) -> float:
     pontas = sorted(float((cortada.origem + k * cortada.R[:, 0] - inicio) @ n) for k in (cortada.s0, cortada.s1))
     x = min(trechos, key=lambda x: max(float((x.origem + x.s0 * eixo - inicio) @ eixo) - s, s - float((x.origem + x.s1 * eixo - inicio) @ eixo)))
     if abs(float(x.R[:, 2] @ n)) > 0.5:                              # pela mesa
-        lados = [float((x.origem + v * x.R[:, 2] - inicio) @ n) for v in (min(c[1] for c in x.secao), max(c[1] for c in x.secao))]
+        ali = min(max(float((inicio + s * eixo - x.origem) @ eixo), x.s0), x.s1)
+        lados = [float((x.origem + v * x.R[:, 2] - inicio) @ n) for v in gl._faces_em(x, ali)]  # noqa: SLF001
     else:                                                            # pela alma
         lados = [float((x.origem + u / 1000 * x.R[:, 1] - inicio) @ n) for u in gl._alma(x)]  # noqa: SLF001
     antes, depois = min(lados), max(lados)
@@ -142,6 +149,38 @@ def lugar(rs: list[Reta], na_reta, passo: float, folga: float) -> Lugar | None:
     return Lugar(round(1000 * s, 1), 1000 * r.comprimento, onde, tuple(o + s * e for o, e in zip(r.inicio, r.eixo)))
 
 
+@dataclass(frozen=True)
+class Prende:
+    """Onde a alça da posição prende (MET.36d). `falta`: mm, do enrijecedor de que se mede a posição ao que está na mão, nos repetidos."""
+    reta: Reta
+    falta: float
+
+    def em(self, valor: float, folga: float) -> tuple[float, str] | None:
+        """(a posição, em que prendeu) quando o enrijecedor na mão está a até `folga` de uma marca; tudo em mm."""
+        d, m = min(((abs(1000 * m.s - valor - self.falta), m) for m in self.reta.marcas), key=lambda t: t[0])
+        posicao = round(1000 * m.s - self.falta, 1)
+        return (posicao, m.nome) if d <= folga and posicao >= 0 else None
+
+    def marcas(self) -> list[tuple[tuple, str]]:
+        """[(ponto no eixo da peça, nome)], para o desenho."""
+        return [(tuple(o + m.s * e for o, e in zip(self.reta.inicio, self.reta.eixo)), m.nome) for m in self.reta.marcas]
+
+
+def prende_a_alca(edificio, x: lm.LigacaoMetalica, ponto, valor: float) -> Prende | None:
+    """`ponto` e `valor` são os da alça da posição quando foi pega; None na ligação que não é de enrijecedores."""
+    if x.tipo != lm.ENRIJECEDORES:
+        return None
+    p = np.array(ponto, float)
+
+    def ao_eixo(r: Reta) -> float:
+        return float(np.linalg.norm(np.cross(p - r.inicio, r.eixo)))
+    r, v = min(retas(edificio, x.pecas[0]), key=ao_eixo), lm.completos(x)
+    if v["quantidade"] == 1:
+        return Prende(r, 0.0)
+    # o que está na mão, contado do primeiro
+    return Prende(r, v["passo"] * round((1000 * float((p - r.inicio) @ np.array(r.eixo)) - valor) / v["passo"]))
+
+
 def _t(p) -> tuple:
     return tuple(float(c) for c in p)
 
@@ -152,4 +191,4 @@ def enrijecedor(edificio, ident: str, posicao: float, parametros: dict | None = 
     return x
 
 
-__all__ = ["Lugar", "Marca", "Reta", "enrijecedor", "gerar", "lugar", "retas"]
+__all__ = ["Lugar", "Marca", "Prende", "Reta", "enrijecedor", "gerar", "lugar", "prende_a_alca", "retas"]

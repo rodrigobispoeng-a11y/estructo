@@ -216,8 +216,8 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto: a macro não serve à viga curva ou com o eixo quebrado (D-3204)")
             if x.tipo != lm.NO and not so_ler and _dupla(self.de[i][0]):
                 raise LigacaoInvalida(f"{self.nome(i)} é {_do_par(self.de[i][0])[0]}: desse perfil só existe a chapa de nó (D-3268)")
-            if pf.perfil(self.de[i][0].nome).alturas and x.tipo in (lm.NO, lm.ENRIJECEDORES):
-                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: a chapa de nó e os enrijecedores avulsos ainda não a aceitam (D-3696)")
+            if pf.perfil(self.de[i][0].nome).alturas and x.tipo == lm.NO:
+                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: a chapa de nó ainda não a aceita (D-3696)")
             if getattr(self.todas[i][1], "flecha", 0.0):
                 self._curvo(i, k)
 
@@ -1773,7 +1773,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
             cobre = v["cobre"] or _acima(max(60.0, 1.5 * b.largura))
         if 1000 * (b.q.s1 - b.q.s0) < b.t + cobre + 20.0:
             raise LigacaoInvalida(f"{obra.nome(b.ident)} é curta demais para esta chapa")
-        rente = lg.borda_do_tubo(v["perna"] or 0.0) if pf.perfil(b.q.nome).forma in pf.FECHADAS else 0.0
+        rente = lg.borda_do_tubo(max([v["perna"] or 0.0, *lm.pernas_proprias(v).values()])) if pf.perfil(b.q.nome).forma in pf.FECHADAS else 0.0
         lo, hi = (b.ws[0] - rente, b.ws[1] + rente) if v["forma"] == lm.ENVOLVE else (b.contato[0] - v["margem"], b.contato[1] + v["margem"])
         cantos = [b.E + x * b.D + y * b.W for x in (b.t, b.t + cobre) for y in (lo, hi)]
         pontos += cantos
@@ -1907,13 +1907,19 @@ def _enrijecedores(obra: _Obra, v: dict, f: Feito) -> None:
             q = next((q for q in trechos if (q.origem + q.s0 * eixo - inicio) @ eixo - 1e-6 <= s <= (q.origem + q.s1 * eixo - inicio) @ eixo + 1e-6), None)
             if q is None:
                 raise LigacaoInvalida("há enrijecedor fora da peça ou dentro de um apoio")
-            p = pf.perfil(q.nome)
+            p, meio = pf.perfil(q.nome), 0.0
             if p.forma not in ("I", "U"):
                 raise LigacaoInvalida("o enrijecedor pede perfil I ou U")
             a, b = _alma(q)
+            if q.secao1:                                     # MET.36d: a altura de mesa a mesa ali, na face da chapa em que ela é menor (D-3845)
+                if abs(v["inclina_altura"]) + abs(v["inclina_largura"]) > 1e-9:
+                    raise LigacaoInvalida("no perfil de altura variável o enrijecedor vai no esquadro da peça: zere a inclinação")
+                q = _apoio_no_lugar(q, inicio + s * eixo, v["espessura"] / 2000.0)
+                baixo, cima = _faces_em(q, 0.0)
+                p, meio = _com_altura(q.nome, 1000 * (cima - baixo)), 500 * (cima + baixo)
             us = [u for u, _v in _secao_mm(q)]
             (_bs, ts), (_bi, ti) = pf.mesas_do_i(p)
-            cabe, centro = p.h - ts - ti, (ti - ts) / 2
+            cabe, centro = p.h - ts - ti, meio + (ti - ts) / 2
             altura = v["altura"] or math.floor(cabe)
             if altura > cabe + 0.5:
                 raise LigacaoInvalida(f"entre as mesas cabem {cabe:.0f} mm de enrijecedor")
@@ -2281,8 +2287,32 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
     obra = _Obra(edificio, x)
     obra.lados, obra.base, obra.tipica = lados or {}, base, lados is not None
     _DO_TIPO[x.tipo](obra, v, f)
+    if lm.PROPRIAS in lm.valendo(x.tipo, v):
+        _com_a_perna_propria(x, lm.pernas_proprias(v), f)
     _no_que_a_tampa_tirou(edificio, x, f)
     return f
+
+
+def nome_na_ligacao(x: lm.LigacaoMetalica, chave: str) -> str:
+    """P1, P2… no lugar do id de uma peça da ligação; o resto, a chave da macro. Assim a perna própria vale também na cópia e na escrava."""
+    return f"P{x.pecas.index(chave) + 1}" if chave in x.pecas else chave
+
+
+def _com_a_perna_propria(x: lm.LigacaoMetalica, pernas: dict, f: Feito) -> None:
+    """MET.36d: a solda mudada sozinha no desenho. A que junta várias peças se divide quando só algumas têm perna própria."""
+    for chave, s in list(f.soldas.items()):
+        if s.tipo != ps.FILETE:
+            continue
+        grupos: dict[float, list[str]] = {}
+        for i in s.secundarias:
+            grupos.setdefault(pernas.get((nome_na_ligacao(x, s.principal), nome_na_ligacao(x, i)), s.perna), []).append(i)
+        if list(grupos) == [s.perna]:
+            continue
+        # a que segue a ligação, ou a primeira, fica com a chave e o id de antes
+        partes = sorted(grupos.items(), key=lambda t: t[0] != s.perna)
+        for k, (perna, quais) in enumerate(partes):
+            nova = chave if k == 0 else f"{chave}/{quais[0]}"
+            f.soldas[nova] = replace(s, nome=nova, secundarias=quais, perna=perna, **({} if k == 0 else {"id": ps.SoldaMetalica().id}))
 
 
 def _ja_apoiada(edificio, x: lm.LigacaoMetalica) -> None:

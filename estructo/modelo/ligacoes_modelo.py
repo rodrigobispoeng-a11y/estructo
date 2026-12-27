@@ -145,6 +145,18 @@ def _solda(lados: str, rotulo="Lados soldados", se=()) -> tuple[Parametro, ...]:
                 se=(*se, ("solda", (ps.FILETE,)))))
 
 
+PROPRIAS = "pernas"                                          # MET.36d: as soldas com perna diferente das outras da ligação (D-3843)
+PERNA_MENOR, PERNA_MAIOR = 3.0, 50.0                        # mm
+
+
+def _com_as_proprias(ps_: tuple[Parametro, ...]) -> tuple[Parametro, ...]:
+    """Com o parâmetro das pernas próprias logo depois da última perna do grupo da solda."""
+    k = max(k for k, p in enumerate(ps_) if p.chave == "perna")
+    novo = Parametro(PROPRIAS, "Pernas próprias", "", grupo=SOLDA, automatico=True, so_dado=True, se=ps_[k].se,
+                     ajuda="As soldas mudadas sozinhas no desenho, em mm: P2/CH1 = 8 é a da chapa CH1 na segunda peça da ligação. Vazio: todas seguem a perna de cima.")
+    return (*ps_[:k + 1], novo, *ps_[k + 1:])
+
+
 def _inclina(chave, rotulo, ajuda) -> Parametro:
     return Parametro(chave, rotulo, 0.0, "angulo", minimo=-math.radians(60), maximo=math.radians(60), casas=1, grupo="Inclinação", ajuda=ajuda)
 
@@ -426,6 +438,8 @@ def na_parede(texto: str) -> str:
     return texto
 
 
+for _tipo in (BASE, TOPO, VIGA_SOLDADA, SIMPLES, CANTONEIRAS, ASSENTO, SOBRE, JOELHO, CUMEEIRA, EMENDA_TOPO, NO, ENRIJECEDORES):
+    PARAMETROS[_tipo] = _com_as_proprias(PARAMETROS[_tipo])
 PARAMETROS[SUPORTE_DA_LONGARINA] = tuple(replace(p, rotulo=na_parede(p.rotulo), ajuda=na_parede(p.ajuda)) for p in PARAMETROS[SUPORTE] if p.chave != "no_transpasse")
 
 
@@ -457,7 +471,29 @@ def opcoes(tipo: str, chave: str, _valores: dict) -> tuple[str, ...]:
 
 
 def valendo(tipo: str, valores: dict) -> set[str]:
-    return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se)}
+    return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se) and (not p.so_dado or valores.get(p.chave))}
+
+
+def pernas_proprias(valores: dict) -> dict[tuple[str, str], float]:
+    """(principal, outra) → mm, das soldas com perna própria. As peças da ligação são P1, P2…, na ordem dela, e as chapas, as chaves da macro."""
+    saida = {}
+    for t in filter(None, (t.strip() for t in str(valores.get(PROPRIAS) or "").split(";"))):
+        par, _i, valor = t.partition("=")
+        a, _b, b = (c.strip() for c in par.partition("/"))
+        try:
+            mm = float(valor.strip().replace(",", "."))
+        except ValueError:
+            mm = math.nan
+        if not a or not b or not math.isfinite(mm):
+            raise LigacaoInvalida(f"Pernas próprias: não entendi «{t}»: use P2/CH1 = 8")
+        if not PERNA_MENOR <= mm <= PERNA_MAIOR:
+            raise LigacaoInvalida(f"a perna do filete vai de {PERNA_MENOR:.0f} a {PERNA_MAIOR:.0f} mm")
+        saida[a, b] = mm
+    return saida
+
+
+def texto_das_proprias(pernas: dict[tuple[str, str], float]) -> str:
+    return "; ".join(f"{a}/{b} = {mm:g}".replace(".", ",") for (a, b), mm in sorted(pernas.items()))
 
 
 def passos(texto: str, vaos: int) -> list[float]:
@@ -511,6 +547,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
                 raise LigacaoInvalida(f"{p.rotulo}: valor inválido")
             if p.minimo is not None and x < p.minimo - 1e-9 or p.maximo is not None and x > p.maximo + 1e-9:
                 raise LigacaoInvalida(f"{p.rotulo}: fora dos limites")
+    if PROPRIAS in valem:
+        pernas_proprias(v)
     return v
 
 

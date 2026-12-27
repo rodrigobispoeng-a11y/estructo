@@ -1,8 +1,8 @@
 """As soldas da estrutura metálica no desenho: onde ficam os cordões e como se muda a perna (MET.36b, pedido do Eng. Rodrigo de 26/12/2026). Sem Qt.
 
 Os cordões são os da verificação (`aco.cordoes`): o contato entre as duas peças. A perna da solda de uma macro é parâmetro dela, e a macro tem uma
-ou duas pernas para todas as soldas (D-3843); que parâmetro manda em cada solda sai de gerar a ligação outra vez com ele maior. A solda feita à mão,
-no «Soldar», guarda a própria perna.
+ou duas pernas para todas as soldas (D-3843); que parâmetro manda em cada solda sai de gerar a ligação outra vez com ele maior. Uma solda pode sair
+das outras e ter perna própria (MET.36d), guardada em `ligacoes_modelo.PROPRIAS`. A solda feita à mão, no «Soldar», guarda a própria perna.
 """
 from __future__ import annotations
 
@@ -16,13 +16,14 @@ from estructo.aco import cordoes as cd
 from estructo.aplicacoes.puxar_ligacao import feito_com
 from estructo.aplicacoes.soldas_do_modelo import Verificador
 from estructo.geometria import pecas_de_aco as pa
+from estructo.geometria.ligacoes_metalicas import nome_na_ligacao
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 
 PERNAS = ("perna_enrijecedor", "perna_mesa", "perna")
 PERTO = 0.03                                          # m, da borda da chapa à outra peça
-MENOR, MAIOR = 3.0, 50.0                              # mm, os limites do parâmetro nas macros
+MENOR, MAIOR = lm.PERNA_MENOR, lm.PERNA_MAIOR         # mm, os limites do parâmetro nas macros
 
 
 @dataclass(frozen=True)
@@ -146,8 +147,33 @@ def quem_manda(edificio, x: lm.LigacaoMetalica, solda: SoldaVista, parametros: d
     return "", 0
 
 
-def com_perna(edificio, x: lm.LigacaoMetalica, parametros: dict, solda: SoldaVista, valor: float | None) -> dict:
-    """Os parâmetros da macro com a perna nova; None volta à automática."""
+def _pares(edificio, x: lm.LigacaoMetalica, solda: SoldaVista) -> list[tuple[str, str]]:
+    """As chaves das pernas próprias desta solda, uma por peça soldada."""
+    chaves = {i: k for k, i in x.criadas.items()}
+    s = next((s for s in edificio.soldas_metalicas if s.id == solda.id), None)
+    a, *outras = [nome_na_ligacao(x, chaves.get(i, i)) for i in (s.ids if s is not None else solda.par)]
+    return [(a, b) for b in outras]
+
+
+def tem_propria(edificio, x: lm.LigacaoMetalica, parametros: dict, solda: SoldaVista) -> bool:
+    """MET.36d: a solda não segue a perna das outras da ligação."""
+    return lm.PROPRIAS in lm.valendo(x.tipo, parametros) and not lm.pernas_proprias(parametros).keys().isdisjoint(_pares(edificio, x, solda))
+
+
+def sem_a_propria(edificio, x: lm.LigacaoMetalica, parametros: dict, solda: SoldaVista) -> dict:
+    fora = _pares(edificio, x, solda)
+    return {**parametros, lm.PROPRIAS: lm.texto_das_proprias({k: v for k, v in lm.pernas_proprias(parametros).items() if k not in fora})}
+
+
+def com_perna(edificio, x: lm.LigacaoMetalica, parametros: dict, solda: SoldaVista, valor: float | None, so_esta: bool = False) -> dict:
+    """Os parâmetros da macro com a perna nova; None volta à automática. `so_esta`, ou a que já tem perna própria: as outras ficam como estão, e None a
+    faz seguir as outras outra vez."""
+    if so_esta or tem_propria(edificio, x, parametros, solda):
+        novos = sem_a_propria(edificio, x, parametros, solda)
+        if valor is None:
+            return novos
+        conferir(valor)
+        return {**novos, lm.PROPRIAS: lm.texto_das_proprias({**lm.pernas_proprias(novos), **dict.fromkeys(_pares(edificio, x, solda), float(valor))})}
     chave, _outras = quem_manda(edificio, x, solda, parametros)
     if not chave:
         raise lm.LigacaoInvalida("a macro escolhe a perna desta solda")

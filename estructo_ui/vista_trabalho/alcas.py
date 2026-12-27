@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QPolygonF
 from PySide6.QtWidgets import QLineEdit
 
 from estructo.aplicacoes import choques_da_ligacao as ch
+from estructo.aplicacoes import enrijecer_no_ponto as en
 from estructo.aplicacoes import puxar_ligacao as px
 from estructo.aplicacoes import soldas_no_desenho as sd
 from estructo.modelo import comandos as cm
@@ -29,6 +30,8 @@ AFASTA_PX = 24.0                  # da borda à linha de cota
 BORDA_PX = (40, 16, -40, -16)      # onde o valor da cota já não cabe inteiro
 SOLDA_PX, TRACO_PX = 5.0, 10.0    # até onde o clique pega a solda; entre os tracinhos dela
 PERNA = "perna da solda"          # no lugar do parâmetro: qual deles manda, a janela descobre
+SO_ESTA = "só esta solda"         # MET.36d: a perna muda só na solda escolhida, ou nas que dividem o parâmetro
+PRENDE_PX = 9.0                   # da alça da posição à marca em que ela prende, como o cursor de «Enrijecedores»
 DA_SOLDA = "Mude a perna da solda com − e +, ou clique no valor e digite. Vazio volta à automática. Esc larga a solda."
 SEM_PERNA = "Solda de penetração: não tem perna para mudar. Esc larga a solda."
 INSTRUCAO = "Puxe a chapa pelas alças ou clique numa cota para digitar. Clique num parafuso para mudar as distâncias, ou na solda para mudar a perna. Enter repete a ligação."
@@ -77,6 +80,9 @@ class Editor(QObject):
         self.soldas: list[sd.SoldaVista] = []                 # as da ligação aberta
         self.solda: sd.SoldaVista | None = None               # a escolhida
         self.da_solda = ""                                    # o que se diz dela
+        self.so_esta: bool | None = None                      # a caixa «Só esta»; None quando não há outra que mude junto
+        self.prende: en.Prende | None = None                  # as marcas em que a alça na mão prende
+        self.presa = ""                                       # em qual delas está
         self.choques: list[ch.Choque] = []
         self.batem: list = []                                 # as chapas da ligação que estão neles
         self.fantasma = None                                  # o que o clique vai pôr: (linhas, ponto, texto)
@@ -86,7 +92,8 @@ class Editor(QObject):
         self._cotas: list[tuple[QRectF, px.Medida]] = []
         self._botoes: list[tuple[QRectF, str, int]] = []
 
-    def definir(self, edicao: px.Edicao | None, soldas=(), solda: sd.SoldaVista | None = None, da_solda: str = "") -> None:
+    def definir(self, edicao: px.Edicao | None, soldas=(), solda: sd.SoldaVista | None = None, da_solda: str = "", so_esta: bool | None = None) -> None:
+        self.so_esta = so_esta
         self.edicao, self.soldas, self.solda, self.da_solda = edicao, list(soldas), solda, da_solda
         if edicao is None:
             self.largar()
@@ -99,6 +106,7 @@ class Editor(QObject):
         havia = self.campo.isVisible() or self.peca is not None
         self.campo.hide()
         self.peca, self.recusa, self.esconde = None, "", frozenset()
+        self.prende, self.presa = None, ""
         return havia
 
     # --- mouse --------------------------------------------------------------------------------------------------------
@@ -240,10 +248,34 @@ class Editor(QObject):
         if s.filete:
             opcoes = tuple(sorted({*(float(k) for k in range(int(sd.MENOR), int(sd.MAIOR) + 1)), s.perna}))
             r = self._contagens(p, [px.Contagem(PERNA, "Perna", s.perna, opcoes)], caixa)
+            if self.so_esta is not None:
+                r = r.united(self._caixa_so_esta(p, r))
         else:
             r = QRectF(caixa.center().x(), caixa.bottom() + 6, 0, 0)
         if self.da_solda:
             qd.QuadroVista._etiqueta(self.quadro, p, QPointF(max(6.0, min(r.left(), self.quadro.width() - p.fontMetrics().horizontalAdvance(self.da_solda) - 18)), r.bottom() + 5), self.da_solda)  # noqa: SLF001
+
+    def _caixa_so_esta(self, p, r: QRectF) -> QRectF:
+        """«☐ Só esta», ao lado da perna."""
+        largura = p.fontMetrics().horizontalAdvance("Só esta") + 38
+        x = r.right() + 4 if r.right() + 4 + largura <= self.quadro.width() - 6 else r.left() - 4 - largura
+        fora = QRectF(x, r.top(), largura, r.height())
+        viva = self.sob is not None and self.sob[:2] == ("botao", SO_ESTA)
+        p.setPen(qd._caneta(CORES.selecao_vista if viva else CORES.borda_forte, 1.0))  # noqa: SLF001
+        p.setBrush(QColor(CORES.fundo_painel))
+        p.drawRoundedRect(fora, 4, 4)
+        marca = QRectF(x + 9, r.center().y() - 6.5, 13, 13)
+        p.setPen(qd._caneta(CORES.petroleo if self.so_esta else CORES.borda_forte, 1.4))  # noqa: SLF001
+        p.setBrush(QColor(CORES.petroleo) if self.so_esta else Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(marca, 2, 2)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if self.so_esta:
+            p.setPen(qd._caneta(CORES.fundo_painel, 1.8))  # noqa: SLF001
+            p.drawPolyline(QPolygonF([marca.topLeft() + QPointF(a, b) for a, b in ((3, 7), (5.5, 9.5), (10, 4))]))
+        p.setPen(QColor(CORES.texto))
+        p.drawText(fora.adjusted(27, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, "Só esta")
+        self._botoes.append((fora, SO_ESTA, not self.so_esta))
+        return fora
 
     def _choques(self, p) -> None:
         """Em vermelho, a parte em comum e as chapas da ligação que batem."""
@@ -281,6 +313,8 @@ class Editor(QObject):
             p.setBrush(Qt.BrushStyle.NoBrush)
         for m in ed.medidas:
             self._cota_na_tela(p, m, caixa)
+        if self.prende is not None:
+            self._marcas(p)
         for a in ed.alcas:
             self._alca_na_tela(p, a)
         if ed.contagens:
@@ -298,6 +332,15 @@ class Editor(QObject):
             for roda in px.rodas(g):
                 p.drawPolygon(self._na_tela(roda))
 
+    def _marcas(self, p) -> None:
+        """Com a alça da posição na mão, um losango em cada lugar em que ela prende; cheio, aquele em que está."""
+        for ponto, nome in self.prende.marcas():
+            q, r = self.na_tela(ponto), 6.0 if nome == self.presa else 4.5
+            p.setPen(qd._caneta(CORES.ambar, 1.6))  # noqa: SLF001
+            p.setBrush(QColor(CORES.ambar) if nome == self.presa else QColor(CORES.fundo_painel))
+            p.drawPolygon(QPolygonF([q + QPointF(0, -r), q + QPointF(r, 0), q + QPointF(0, r), q + QPointF(-r, 0)]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+
     def _alca_na_tela(self, p, a: px.Alca) -> None:
         q = self.na_tela(a.ponto)
         d = self.na_tela(tuple(c + 0.1 * e for c, e in zip(a.ponto, a.direcao))) - q
@@ -305,7 +348,7 @@ class Editor(QObject):
         if n < DE_LADO * 0.1 * self._por_metro():
             return
         d /= n
-        na_mao = self.peca is not None and (a.chave, a.direcao) == (self.peca.chave, self.peca.direcao)
+        na_mao = self.peca is not None and a.chave == self.peca.chave and sum(p * q for p, q in zip(a.direcao, self.peca.direcao)) > 0.999
         viva = na_mao or self.sob is not None and self.sob[0] == "alca" and self.sob[1] == a
         cor = QColor(CORES.selecao_vista if viva else CORES.texto)
         p.setPen(qd._caneta(cor, 1.4))  # noqa: SLF001
@@ -320,7 +363,7 @@ class Editor(QObject):
         self._alcas.append((q, a))
         if viva:
             valor = str(int(a.valor)) if a.inteiro else f"{_mm(a.valor)} mm"
-            texto = f"{a.rotulo}: {valor}" + (f". Não passa: {self.recusa}" if na_mao and self.recusa else "")
+            texto = f"{a.rotulo}: {valor}" + (f", {self.presa}" if na_mao and self.presa else "") + (f". Não passa: {self.recusa}" if na_mao and self.recusa else "")
             if na_mao and self.choques:
                 texto += f". Choca com {ch.nomes(self.choques)}"
             self._rotulo(p, q, texto)
@@ -455,6 +498,7 @@ class ModoAlcas:
         self._vez = QTimer(self)
         self._vez.setSingleShot(True)
         self._vez.timeout.connect(self._refazer_o_arraste)
+        self.so_esta_solda = False                            # MET.36d: a próxima perna vale só para a solda escolhida
         self.solda_escolhida = None                           # MET.36b: o par de peças, na ligação aberta; o id, na solda feita à mão
         self._soldas_da_ligacao = None
         self._a_conferir = None                               # (ligação, o que ela gerou), à espera de vez para ver os choques
@@ -465,12 +509,13 @@ class ModoAlcas:
             quadro.editor.puxada.connect(self._alca_puxada)
             quadro.editor.solta.connect(self._alca_solta)
             quadro.editor.digitada.connect(self._cota_digitada)
-            quadro.editor.contagem.connect(lambda chave, n: self._mudar_perna(n) if chave == PERNA else self._mudar_no_desenho(chave, n))
+            quadro.editor.contagem.connect(lambda chave, n: self._mudar_perna(n) if chave == PERNA else self._so_esta(n) if chave == SO_ESTA
+                                            else self._mudar_no_desenho(chave, n))
             quadro.editor.soldaClicada.connect(self._escolher_solda)
 
     def _mostrar_alcas(self) -> None:
         """As alças e as cotas da peça clicada, com os valores do painel, e as soldas da ligação."""
-        x, edicao, soldas, solda, texto = self.ligacao, None, [], None, ""
+        x, edicao, soldas, solda, texto, so_esta = self.ligacao, None, [], None, "", None
         if x is not None and not self.painel_ligacao.so_do_lugar and self.painel_ligacao.valido():
             if self._soldas_da_ligacao is None:
                 self._soldas_da_ligacao = sd.da_ligacao(self.edificio, x)
@@ -479,21 +524,21 @@ class ModoAlcas:
             if solda is None:                                 # a que o Ctrl+Z levou
                 self.solda_escolhida = None
             if solda is not None:
-                texto = self._sobre_a_solda(solda)
+                texto, so_esta = self._sobre_a_solda(solda)
             elif self.chave_editada:
                 edicao = px.abrir(self.edificio, x, self.painel_ligacao.valores(), self.chave_editada)
         elif x is None and self.solda_escolhida is not None:
             solda = next((s for s in sd.da_peca(self.edificio, self.solda_escolhida[0]) if s.id == self.solda_escolhida[1]), None)
             if solda is None:
                 self.solda_escolhida = None
-            soldas, texto = [solda] if solda is not None else [], self._sobre_a_solda(solda) if solda is not None else ""
-        self.quadro.editor.definir(edicao, soldas, solda, texto)
+            soldas, texto = [solda] if solda is not None else [], self._sobre_a_solda(solda)[0] if solda is not None else ""
+        self.quadro.editor.definir(edicao, soldas, solda, texto, so_esta)
         if self.quadro.ferramenta == qd.SELECIONAR and (x is not None or solda is not None):
             self.rotulo_instrucao.setText((DA_SOLDA if solda.filete else SEM_PERNA) if solda is not None else INSTRUCAO if edicao is not None else self._instrucao_de_escolher())
 
     # --- a solda ------------------------------------------------------------------------------------------------------
     def _escolher_solda(self, solda) -> None:
-        self.solda_escolhida = solda.par if self.ligacao is not None else (solda.par[0], solda.id)
+        self.solda_escolhida, self.so_esta_solda = solda.par if self.ligacao is not None else (solda.par[0], solda.id), False
         self._mostrar_alcas()
 
     def _largar_solda(self) -> bool:
@@ -513,28 +558,42 @@ class ModoAlcas:
         s = sd.perto([s for s in sd.da_peca(self.edificio, ident, onde) if self.quadro.editor.aparece([s])], *onde)
         return s, next((x for x in self.edificio.ligacoes_metalicas if s is not None and s.id in x.criadas.values()), None)
 
-    def _sobre_a_solda(self, s: sd.SoldaVista) -> str:
+    def _sobre_a_solda(self, s: sd.SoldaVista) -> tuple[str, bool | None]:
+        """O que se diz dela e a caixa «Só esta»: None quando a perna já é de uma solda só."""
         if not s.filete:
-            return f"{s.nome}: {s.tipo.lower()}, sem perna para mudar"
-        partes, x = [], self.ligacao
+            return f"{s.nome}: {s.tipo.lower()}, sem perna para mudar", None
+        partes, x, so_esta = [], self.ligacao, None
         if x is not None:
-            chave, outras = sd.quem_manda(self.edificio, x, s)
-            if not chave:
-                return f"{s.nome}: a macro escolhe a perna"
-            partes.append("automática" if x.parametros.get(chave) is None else "")
-            partes.append(f"vale para mais {outras} {'solda' if outras == 1 else 'soldas'} da ligação" if outras else "")
+            if sd.tem_propria(self.edificio, x, x.parametros, s):
+                so_esta = True
+                partes.append("perna própria, que não segue a das outras soldas")
+            else:
+                chave, outras = sd.quem_manda(self.edificio, x, s)
+                if not chave:
+                    return f"{s.nome}: a macro escolhe a perna", None
+                so_esta = self.so_esta_solda if outras else None
+                partes.append("automática" if x.parametros.get(chave) is None else "")
+                partes.append("" if not outras else "a perna nova fica só nesta solda" if so_esta else f"vale para mais {outras} {'solda' if outras == 1 else 'soldas'} da ligação")
             grupo = lgi.grupo_de(self.edificio, x.id)
             if grupo is not None and grupo.mestre.id == x.id:
                 partes.append(f"muda também em {', '.join(q.nome for q in grupo.escravas)}" if len(grupo.escravas) <= 3 else f"muda também em {len(grupo.escravas)} escravas")
         if s.curta:
             partes.append(f"abaixo da mínima de {_mm(s.minima)} mm (NBR 8800, 6.2.6.2.1)")
-        return f"{s.nome}: " + (", ".join(q for q in partes if q) or f"mínima de {_mm(s.minima)} mm")
+        return f"{s.nome}: " + (", ".join(q for q in partes if q) or f"mínima de {_mm(s.minima)} mm"), so_esta
+
+    def _so_esta(self, ligada: bool) -> None:
+        """A caixa «Só esta». Desligada na solda que já tem perna própria, ela volta a seguir as outras."""
+        s, self.so_esta_solda = self.quadro.editor.solda, ligada
+        if not ligada and sd.tem_propria(self.edificio, self.ligacao, self.painel_ligacao.valores(), s):
+            self._levar_ao_modelo(sd.sem_a_propria(self.edificio, self.ligacao, self.painel_ligacao.valores(), s))
+        else:
+            self._mostrar_alcas()
 
     def _mudar_perna(self, valor: float | None) -> bool:
         s = self.quadro.editor.solda
         try:
             if self.ligacao is not None:
-                return self._levar_ao_modelo(sd.com_perna(self.edificio, self.ligacao, self.painel_ligacao.valores(), s, valor))
+                return self._levar_ao_modelo(sd.com_perna(self.edificio, self.ligacao, self.painel_ligacao.valores(), s, valor, self.so_esta_solda))
             dif = sd.alterar_solta(self.edificio, s, valor)
         except (LigacaoInvalida, cm.ComandoRecusado) as erro:
             self.avisar(f"Não feito: {erro}.")
@@ -571,6 +630,7 @@ class ModoAlcas:
         if self._pedido is None:
             self._ao_pegar = self.quadro.editor.edicao
             self._valor_puxado = alca.valor
+            self.quadro.editor.prende = en.prende_a_alca(self.edificio, self.ligacao, alca.ponto, alca.valor) if alca.chave == "posicao" else None
         self._pedido = alca, mm
         if not self._vez.isActive():
             self._vez.start(0)
@@ -580,7 +640,11 @@ class ModoAlcas:
         if self._pedido is None or editor.peca is None:
             return
         alca, mm = self._pedido
-        valor = alca.puxada(mm)
+        valor, presa = alca.puxada(mm), ""
+        if editor.prende is not None:                         # MET.36d: nos mesmos lugares em que o clique prende
+            achado = editor.prende.em(alca.valor + mm * alca.ganho, 1000 * PRENDE_PX / editor._por_metro())  # noqa: SLF001
+            valor, presa = achado if achado is not None else (valor, "")
+        editor.presa = presa
         if valor == self._valor_puxado:
             return
         self._valor_puxado = valor

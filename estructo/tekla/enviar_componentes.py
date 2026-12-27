@@ -359,7 +359,7 @@ def _perna(edificio, x) -> float | None:
     """A perna automática da ligação: a mínima da NBR 8800, 6.2.6.2.1 (tabela 10), que é a que vai ao Tekla."""
     from estructo.aco.conjuntos_soldados import perna_minima
     s = next((s for s in edificio.soldas_metalicas if s.id in x.criadas.values()), None)
-    return None if s is None else s.perna or perna_minima(edificio, s.principal, s.secundarias[:1])
+    return None if s is None else (0.0 if x.parametros.get(lm.PROPRIAS) else s.perna) or perna_minima(edificio, s.principal, s.secundarias[:1])
 
 
 def _diferenca(edificio, alvo, lido, solda: bool = False) -> str | None:

@@ -117,6 +117,15 @@ class ProcessamentoMixin:
         marca = getattr(self, "_marcas_processamentos", {}).get((nome, chave))
         return self.modelo_mudou_depois_do_resultado() if marca is None else marca != self._marca_do_calculo()
 
+    def _avisar_processamento_antigo(self, nome: str, chave: str, do_que: str) -> bool:
+        """Antes de mostrar um resultado guardado: se o modelo mudou depois, a barra de estado e a lista do processamento dizem."""
+        if not self.processamento_desatualizado(nome, chave):
+            return False
+        texto = f"O modelo mudou depois do processamento {do_que}: os valores mostrados são os de antes. Processe de novo (F5)"
+        self.statusBar().showMessage(texto, 12000)
+        self.lista_processamento.addItem(texto)
+        return True
+
     def _largar_processamentos_com_erro(self, e, r) -> None:
         """O grupo ou pavimento que deu erro não mostra o resultado do processamento anterior como se fosse o de agora."""
         for pav_id in r.erros_vigas:
@@ -959,6 +968,7 @@ class ProcessamentoMixin:
             return None
         self.janela_resultados_radier = janela = JanelaResultadosRadier(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_radier", e.id, "dos radiers")
         return janela
 
     def mostrar_resultados_blocos(self):
@@ -969,6 +979,7 @@ class ProcessamentoMixin:
             return self.dimensionar_blocos(mostrar=True) if e is not None else None
         self.janela_resultados_blocos = janela = JanelaResultadosBlocos(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_blocos", e.id, "dos blocos")
         return janela
 
     def dimensionar_blocos(self, mostrar: bool = True):
@@ -1016,6 +1027,7 @@ class ProcessamentoMixin:
             return self.dimensionar_sapatas(mostrar=True) if e is not None else None
         self.janela_resultados_sapatas = janela = JanelaResultadosSapatas(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_sapatas", e.id, "das sapatas")
         return janela
 
     def mostrar_resultados_pilares(self):
@@ -1026,6 +1038,7 @@ class ProcessamentoMixin:
             return self.dimensionar_pilares(mostrar=True) if e is not None else None
         self.janela_resultados_pilares = janela = JanelaResultadosPilares(proc, e.nome, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_pilares", e.id, "dos pilares")
         return janela
 
     def mostrar_resultados_vigas(self):
@@ -1037,6 +1050,7 @@ class ProcessamentoMixin:
         pav = next(p for p in e.pavimentos if p.id == proc.pavimento_id)
         self.janela_resultados_vigas = janela = JanelaResultadosVigas(proc, pav.nome, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         return janela
 
     def mostrar_somatorio_cargas(self) -> None:

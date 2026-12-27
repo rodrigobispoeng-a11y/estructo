@@ -197,6 +197,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29f Pôr no grupo uma ligação que já existe, comandos da ligação no botão direito e a escrava dentro da ligação do projeto pela lista (D-3470 e D-3471)
 - [x] MET.29n Detalhe do nó de treliça com ponto de trabalho, triângulo de inclinação e a ponta rasgada do tubo, pelas convenções do manual do SENAI
 - [x] MET.29o Chapa de nó, rasgos e começo das barras em múltiplos de 5 mm, para fora, na conta, no DXF e no 3D, como critério da ligação
+- [x] MET.29p Parede do banzo ou pilar em tubo pela NBR 16239, no lugar da EN 1993-1-8: resistências, limites do tubo e solda da chapa (D-3522)
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)

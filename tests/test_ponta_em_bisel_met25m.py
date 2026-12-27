@@ -264,12 +264,16 @@ def _dos_conjuntos(e):
 
 
 def test_o_conjunto_sem_bisel_guarda_a_assinatura_de_antes():
-    """As duas assinaturas são as que o programa dava antes desta mudança: a obra já numerada não pode aparecer como mudada. O bisel, por pequeno que seja, muda a da viga."""
+    """A do pilar é a que o programa dava antes do bisel e da AS.7 (medida na main 0b4e0ddb). A da viga de cobertura já tinha
+    mudado na MET.9m, que a vira com os suportes das terças para cima; o texto das chapas dela é o de antes: a obra já numerada não pode aparecer como mudada. O bisel, por pequeno que seja, muda a da viga."""
     g = portico()
     x, = fazer(g, lgm.JOELHO, g.C1, g.V1, **MISULA)
     antes = _dos_conjuntos(g.e)
-    assert antes == {"60af53ac07656c65", "9c9d38cd19004e70"}
+    assert antes == {"6f120ac34d469902", "9c9d38cd19004e70"}
     chapa(g, x, "MM1").biseis = [(3, 1.0)]
+    assert len(_dos_conjuntos(g.e) & antes) == 1
+    chapa(g, x, "MM1").biseis = []
+    chapa(g, x, "MM1").bordas = [(3, 45.0, 2.0, ps.CHANFRO_NA_FRENTE)]                # o chanfro de solda da AS.7 também
     assert len(_dos_conjuntos(g.e) & antes) == 1
 
 

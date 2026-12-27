@@ -50,7 +50,7 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "travessa_escada": ("travessas de escada", "TE"), "guarda_corpo": ("peças de guarda-corpo", "GC"), "grade": ("grades de piso", "GR"),
     "nervura_piso": ("nervuras de piso", "NV"), "requadro_piso": ("requadros de piso", "RQ"),
     "marinheiro": ("peças de escada marinheiro", "EM"), "barra_chata": ("barras chatas curvadas", "BC"),
-    "helicoidal": ("peças de escada helicoidal", "EH")}
+    "helicoidal": ("peças de escada helicoidal", "EH"), "madeira": ("pranchas de madeira", "MD")}
 
 
 def _prefixo(chave: str, quais: str, padrao: str) -> DefinicaoCriterio:

@@ -8,6 +8,7 @@ da ferramenta de comparação (tools/ifc_referencia.py).
 
 Hierarquia IFC4 (buildingSMART, IFC4 ADD2 TC1, 5.4 IfcProductExtension): IfcProject > IfcSite > IfcBuilding >
 IfcBuildingStorey (um por pavimento, Elevation = cota) > elementos, por IfcRelContainedInSpatialStructure.
+MET.25b: as peças de aço soldadas na fábrica vão dentro de um IfcElementAssembly.
 Classes: pilar IfcColumn (.COLUMN.), viga IfcBeam (.BEAM.), laje IfcSlab (.FLOOR.), sapata IfcFooting (.PAD_FOOTING.),
 bloco IfcFooting (.PILE_CAP.), estaca IfcPile (.BORED.), escada IfcStair, muro/parede IfcWall; o resto,
 IfcBuildingElementProxy. Material «Concreto armado» (IfcMaterial, categoria «concrete»), Pset_*Common com
@@ -32,6 +33,7 @@ from typing import Callable, Iterable
 from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
 from estructo.estilo3d import CORES_EXTRA
 from estructo.bim.dxf_3d import _ordem_prisma
+from estructo.colisao.barra3d import ACO_LISO
 from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
@@ -43,6 +45,7 @@ CLASSES = {
     "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
     "Painel": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),     # PRE.8: painel alveolar
     "Barra metálica": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # MET.20c
+    "Fechamento": ("IfcCovering", "CLADDING", "Pset_CoveringCommon"),   # AS.9a: telhas e painéis
     "Chapa metálica": ("IfcPlate", "SHEET", "Pset_PlateCommon"),        # MET.25
     "Parafusos": ("IfcMechanicalFastener", "BOLT", None),
     "Consolo": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # P.12e1c
@@ -160,16 +163,24 @@ def _anel(pontos) -> list[tuple[float, float]]:
     return pts
 
 
+@dataclass(frozen=True)
+class ConjuntoIFC:
+    """As peças de aço soldadas na fábrica: a marca e os ids do modelo, a principal primeiro."""
+    marca: str
+    ids: tuple[str, ...]
+
+
 def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = "Estructo", edificio_id: str = "ed",
                  nome_edificio: str = "Edifício", pavimentos: Iterable = (), nomes: dict[str, str] | None = None,
                  georreferencia: Georreferencia | None = None, fck: Callable | None = None, caa: str = "",
                  barras: Iterable[BarraIFC] = (), cabos=None, volumetria: dict | None = None,
-                 perfil: Callable | None = None) -> int:
+                 perfil: Callable | None = None, conjuntos: Iterable[ConjuntoIFC] = ()) -> int:
     """Grava os prismas em IFC4. `cabos`: os cabos das lajes protendidas (`lajes.cabos_3d.Cabos3D`, LP.8), com
     `mu` e `acomodacao` (m) opcionais como atributos, em IfcTendon e IfcTendonAnchor. `pavimentos`: objetos com id, nome e cota; `nomes`: id do elemento → nome (P1, V3…);
     `fck(prisma)` → MPa (BIM.3: material «Concreto C<fck>» e Pset); `caa`: classe de agressividade (NBR 6118, 6.4).
     `volumetria`: id → ObjetoVolumetria (N.6), para o sólido sair com a primitiva exata, a classe e os atributos dele.
     `perfil(prisma)` → nome do perfil de aço, "" no concreto (MET.20b: material com a seção do catálogo).
+    `conjuntos`: as peças de aço que saem soldadas da fábrica (MET.25b), em IfcElementAssembly.
     Devolve o nº de elementos gravados."""
     import ifcopenshell
     import ifcopenshell.guid  # noqa: F401  (garante o módulo carregado)
@@ -284,7 +295,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                 corpo, "Body", "SweptSolid", [solido])])
         nome_perfil = perfil_de_aco(p) if perfil_de_aco else ""       # MET.20b
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
-        classe, predef, pset_comum = classe_ifc(p.tipo)
+        classe, predef, pset_comum = classe_ifc("Barra metálica" if nome_perfil and p.tipo == "Chapa metálica" else p.tipo)       # MET.28d: a cantoneira de ligação
         nome = nomes.get(p.elemento_id) or p.tipo
         if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
@@ -292,8 +303,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             nome = f"{nome} capa"
         elif p.tipo == "Enchimento do cálice":    # PRE.14b
             nome = f"{nome} enchimento do cálice"
-        elif p.tipo == "Painel":
-            nome = f"{nome} painel {p.id.split(':')[-1]}"
+        elif p.tipo in ("Painel", "Fechamento"):
+            nome = f"{nome} {'painel' if p.tipo == 'Painel' else 'arremate' if p.arremate else 'chapa'} {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
             nome = f"{nome} {p.id.split(':')[-1]}"
         g = guid("solido:" + p.id)
@@ -316,9 +327,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         if nome_perfil:
             valor_fck = None
             por_material[_perfil_do_catalogo(f, nome_perfil, materiais, por_material)].append(el)
-        elif p.tipo in MATERIAL_DO_TIPO:
+        elif p.tipo in MATERIAL_DO_TIPO or p.tipo == "Fechamento":
             valor_fck = None
-            nome_mat, cat = MATERIAL_DO_TIPO[p.tipo]
+            nome_mat, cat = MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)            # AS.9a: o produto da telha ou do painel
             chave_mat = "aço" if (nome_mat, cat) == ACO_ESTRUTURAL else nome_mat
             if chave_mat not in materiais:
                 materiais[chave_mat] = f.createIfcMaterial(nome_mat, None, cat)
@@ -335,7 +346,11 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             props.append(f.createIfcPropertySingleValue("Perfil", None, f.createIfcLabel(nome_perfil), None))
         if valor_fck:
             props.append(f.createIfcPropertySingleValue("fck (MPa)", None, f.createIfcReal(valor_fck), None))
-        if caa and not nome_perfil:
+        if p.tipo == "Fechamento":
+            props += [f.createIfcPropertySingleValue("Produto", None, f.createIfcLabel(p.produto), None),
+                      f.createIfcPropertySingleValue("Área", None, f.createIfcAreaMeasure(p.area), None),
+                      f.createIfcPropertySingleValue("Massa (kg)", None, f.createIfcReal(p.massa), None)]
+        if caa and not nome_perfil and p.tipo != "Fechamento":
             props.append(f.createIfcPropertySingleValue("Classe de agressividade", None, f.createIfcLabel(caa), None))
         # quantidades (IFC4 Qto_*BaseQuantities): volume de concreto, para o quantitativo na coordenação
         f.createIfcRelDefinesByProperties(guid("rdq:" + p.id), dono, None, None, [el], f.createIfcElementQuantity(
@@ -344,7 +359,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         f.createIfcRelDefinesByProperties(guid("rdp:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
             guid("pset:" + p.id), dono, "Estructo", None, props))
         if pset_comum:
-            comuns = [f.createIfcPropertySingleValue("LoadBearing", None, f.createIfcBoolean(True), None),
+            comuns = [*([] if p.tipo == "Fechamento" else [f.createIfcPropertySingleValue("LoadBearing", None, f.createIfcBoolean(True), None)]),
                       f.createIfcPropertySingleValue("Reference", None, f.createIfcIdentifier(nome), None)]
             f.createIfcRelDefinesByProperties(guid("rdc:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
                 guid("psc:" + p.id), dono, pset_comum, None, comuns))
@@ -408,7 +423,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             tipo = f.createIfcReinforcingBarType(
                 guid(f"tipo-barra:{len(tipos_barra)}:{chave_tipo}"), dono, f"{b.posicao} ø{b.bitola:g}", None, None,
                 None, [mapa], None, None, "MAIN", b.bitola / 1000.0, math.pi * raio ** 2, comprimento(pts),
-                "TEXTURED", None, None)
+                "PLAIN" if b.aco == ACO_LISO else "TEXTURED", None, None)
             tipos_barra[chave_tipo] = (tipo, mapa, [])
         tipo, mapa, instancias = tipos_barra[chave_tipo]
         operador = f.createIfcCartesianTransformationOperator3D(None, None, ponto(x0, y0, z0 - cota), None, None)
@@ -444,6 +459,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                             ancoragens=[*cabos.ancoragens, *das_vigas.ancoragens])
     if cabos is not None:
         _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif)
+    _conjuntos_ifc(f, conjuntos, dono, ponto, andares, filhos, sem_andar, elementos, lp_edif)
     for st, els in filhos.items():
         if els:
             f.createIfcRelContainedInSpatialStructure(guid("cont:" + st.GlobalId), dono, None, None, els, st)
@@ -460,10 +476,53 @@ def _nome_do_material(mat) -> str:
     return mat.ForProfileSet.Name if mat.is_a("IfcMaterialProfileSetUsage") else mat.Name
 
 
+def _conjuntos_ifc(f, conjuntos, dono, ponto, andares, filhos, sem_andar, elementos, lp_edif) -> None:
+    """MET.25b: um IfcElementAssembly (IFC4 6.1.3.13) por conjunto de fábrica, com as peças dele por IfcRelAggregates. A peça agregada sai da
+    lista do andar, que passa a ter o conjunto, e o lugar dela fica relativo ao do conjunto."""
+    lista = list(conjuntos)
+    if not lista:
+        return
+    por_id: dict[str, list] = {}
+    for el in elementos:
+        if el.is_a("IfcBuildingElement") or el.is_a("IfcElementComponent"):
+            por_id.setdefault(el.Tag, []).append(el)
+    lugar_de = {el.id(): (st, cota) for st, cota, _nome in andares.values() for el in filhos[st]}
+    for c in lista:
+        pecas = [(i, el) for i in c.ids for el in por_id.get(i, ())]
+        if len({i for i, _el in pecas}) < 2:                 # o filtro da exportação deixou só uma: vai como peça
+            continue
+        st, cota = min((lugar_de.get(el.id(), (None, 0.0)) for i, el in pecas if i == pecas[0][0]), key=lambda x: x[1])
+        lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, f.createIfcAxis2Placement3D(ponto(0, 0, 0), None, None))
+        conjunto = f.create_entity("IfcElementAssembly", GlobalId=guid("conjunto:" + c.ids[0]), OwnerHistory=dono, Name=c.marca, ObjectType="Conjunto soldado",
+                                   ObjectPlacement=lp, Tag=c.marca, AssemblyPlace="FACTORY", PredefinedType="USERDEFINED")
+        for _i, el in pecas:
+            dele, z = lugar_de.get(el.id(), (None, 0.0))
+            el.ObjectPlacement = f.createIfcLocalPlacement(lp, f.createIfcAxis2Placement3D(ponto(0, 0, z - cota), None, None))
+            (filhos[dele] if dele else sem_andar).remove(el)
+        f.createIfcRelAggregates(guid("agrc:" + c.ids[0]), dono, None, None, conjunto, [el for _i, el in pecas])
+        (filhos[st] if st else sem_andar).append(conjunto)
+
+
+def conjuntos_do_edificio(edificio, criterios=()) -> list[ConjuntoIFC]:
+    """Os conjuntos soldados do modelo, com a marca da fabricação (a mesma das pranchas); sem ela, o nome da peça principal."""
+    from estructo.modelo import pecas_soldadas as ps
+    achados = ps.conjuntos(edificio)
+    if not achados:
+        return []
+    from estructo.aco import fabricacao as fb
+    try:
+        marcas = {i: marca for marca, js in fb.fabricacao(edificio, criterios).conjuntos.items() for ids in js for i in ids}
+    except ValueError:                                       # modelo que a fabricação recusa: a marca não impede o arquivo de sair
+        marcas = {}
+    nomes = {i: o.nome for i, (_t, o) in ps.pecas(edificio).items()}
+    return [ConjuntoIFC(marcas.get(c.ids[0]) or nomes[c.ids[0]], c.ids) for c in achados]
+
+
 def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
-    """MET.20b: o IfcMaterialProfileSet (IFC4 8.10.3.11) do perfil de aço. O I vai como IfcIShapeProfileDef, o U como
-    IfcUShapeProfileDef, com o nome do catálogo, que os programas de estrutura metálica leem como a seção da barra. O de altura variável
-    (AS.4b) leva a seção do início e a do fim (IfcMaterialProfileSetUsageTapering, 8.10.3.13)."""
+    """MET.20b: o IfcMaterialProfileSet (IFC4 8.10.3.11) do perfil de aço. O I vai como IfcIShapeProfileDef, o de mesas
+    diferentes como IfcAsymmetricIShapeProfileDef, o T como IfcTShapeProfileDef e o U como IfcUShapeProfileDef, com o nome do catálogo, que
+    os programas de estrutura metálica leem como a seção da barra. O de altura variável (AS.4b) leva a seção do início e a do fim
+    (IfcMaterialProfileSetUsageTapering, 8.10.3.13)."""
     chave = "perfil:" + nome
     if chave not in materiais:
         from estructo.modelo.perfis_metalicos import U_LAMINADO, catalogo, contornos, inclinacao_da_mesa, na_altura, raios
@@ -480,7 +539,14 @@ def _perfil_do_catalogo(f, nome: str, materiais: dict, por_material: dict):
             return materiais[chave]
         medidas = [x / 1000.0 for x in (p.h, p.b, p.tw, p.tf)] if p is not None else []
         r, r2 = raios(p) if p is not None else (0.0, 0.0)                    # MET.33
-        if p is not None and p.forma == "I":
+        if p is not None and p.mesas:
+            (bs, ts), (bi, ti) = ((b / 1000.0, t / 1000.0) for b, t in p.mesas)
+            secao = f.create_entity("IfcAsymmetricIShapeProfileDef", ProfileType="AREA", ProfileName=nome, BottomFlangeWidth=bi, OverallDepth=medidas[0],
+                                    WebThickness=medidas[2], BottomFlangeThickness=ti, TopFlangeWidth=bs, TopFlangeThickness=ts)
+        elif p is not None and p.forma == "T":
+            secao = f.create_entity("IfcTShapeProfileDef", ProfileType="AREA", ProfileName=nome, Depth=medidas[0], FlangeWidth=medidas[1],
+                                    WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r or None)
+        elif p is not None and p.forma == "I":
             secao = f.create_entity("IfcIShapeProfileDef", ProfileType="AREA", ProfileName=nome, OverallWidth=medidas[1],
                                     OverallDepth=medidas[0], WebThickness=medidas[2], FlangeThickness=medidas[3], FilletRadius=r or None)
         elif p is not None and p.familia == U_LAMINADO:
@@ -626,7 +692,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     plantas = {pav.id: pav for pav in edificio.pavimentos}
 
     objetos = {x.id: x for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas),
-                                *edificio.barras_metalicas)}
+                                *edificio.barras_metalicas, *(c for c in edificio.chapas_metalicas if c.perfil))}
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
@@ -643,8 +709,8 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
-        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica") else None
-        return getattr(lance, "perfil", "")
+        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica", "Chapa metálica") else None
+        return p.tipo == "Barra metálica" and getattr(p, "perfil", "") or getattr(lance, "perfil", "")      # MET.9k: na terça, o do vão
 
     solidos = [p for p in cena.exibidos.values()
                if (pavimentos is None or p.pavimento_id in set(pavimentos))
@@ -670,7 +736,8 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
                         nome_edificio=edificio.nome, pavimentos=andares,
                         nomes=nomes_dos_elementos(edificio), georreferencia=Georreferencia.do_projeto(projeto),
                         fck=fck, perfil=perfil, caa=str(getattr(edificio, "caa_projeto", "") or getattr(edificio, "caa", "")),
-                        barras=barras, cabos=cabos, volumetria=objetos_por_id(edificio))
+                        barras=barras, cabos=cabos, volumetria=objetos_por_id(edificio),
+                        conjuntos=conjuntos_do_edificio(edificio, getattr(projeto, "criterios", ()) or ()))
 
 
 def cabos_do_edificio(edificio, projeto=None, pavimentos=None, elementos=None):
@@ -762,10 +829,10 @@ def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_compr
     return None
 
 
-def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[BarraIFC], list[str]]:
+def barras_do_edificio(edificio, prismas, nomes: dict[str, str], donos: list | None = None) -> tuple[list[BarraIFC], list[str]]:
     """As barras dos documentos de detalhamento do edifício (`Edificio.documentos`), cada documento ligado ao elemento
     de mesmo nome (P1, V3, S2…) e posicionado pela caixa dos hospedeiros contra a dos sólidos do elemento na vista 3D.
-    Devolve (barras, avisos)."""
+    Devolve (barras, avisos). `donos` (TK.4c): recebe, por documento, (id dele, índice da primeira barra)."""
     import numpy as np
 
     from estructo.colisao import colocacao as co
@@ -780,6 +847,8 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         solidos.setdefault(p.elemento_id, []).append(p)
     barras, avisos, feitos = [], [], set()
     for doc in getattr(edificio, "documentos", ()) or ():
+        if donos is not None:
+            donos.append((doc.id, len(barras)))
         nome = str(getattr(doc, "nome", "") or "")
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "estaca":
             b_est, av_est = _barras_das_estacas(doc, prismas)

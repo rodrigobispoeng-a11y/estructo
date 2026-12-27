@@ -158,6 +158,37 @@ def test_atualizar_pelo_tekla_num_ctrl_z(janela, monkeypatch):
     assert e.pilares[0].x == x
 
 
+def test_armadura_mudada_no_tekla_vem_e_o_reenvio_nao_a_troca(janela, monkeypatch):
+    """TK.4c: a bitola mudada no Tekla fica no reenvio, entra no detalhe pelo «Atualizar» e sai com um Ctrl+Z."""
+    from pathlib import Path
+
+    from estructo.modelo import arquivo
+    from tekla_de_mentira import armaduras_lidas
+    projeto = arquivo.abrir(Path(__file__).parents[1] / "exemplos" / "Edificio-exemplo-completo.estr")
+    e = projeto.edificios[0]
+    e.documentos = [d for d in e.documentos if d.nome == "S3"]
+    assert janela.comandos_modelador.abrir_obra_importada(projeto)
+    ponte = Ponte()
+    monkeypatch.setattr(comandos_tekla, "pedir", lambda *a, **k: ("OBRA-1", False, False, True))
+    assert comandos_tekla.enviar(janela, ponte) and ponte.recebido["armaduras"]
+    ponte.lido = leitura(ponte.recebido)
+    ponte.lido["armaduras"] = armaduras_lidas(ponte.recebido["armaduras"])
+    for p in ponte.lido["pecas"]:
+        p["guid"] = p["id"]
+    for r in ponte.lido["armaduras"]:
+        r["bitola"] = "16" if r["nome"] == "N1" else r["bitola"]
+    assert comandos_tekla.enviar(janela, ponte) and ponte.recebido["armaduras"] == []
+    assert any(str(v).startswith("As armaduras de S3 mudaram no Tekla") for v in janela.mostrado[-1][1].values())
+    monkeypatch.setattr(comandos_tekla, "confirmar", lambda j, titulo, plano: set())
+    assert comandos_tekla.atualizar(janela, ponte)
+
+    def bitolas():
+        return {o.ferro.bitola for o in e.documentos[0].objetos if o.ferro is not None and o.ferro.marca == 1}
+    assert bitolas() == {16.0}
+    janela.grupo_desfazer.undo()
+    assert bitolas() == {12.5}
+
+
 def test_apagado_no_tekla_sai_daqui_so_se_marcado(janela, monkeypatch):
     e = janela._edificio_de_trabalho()
     ponte = Ponte(edificio_para_tekla(e))

@@ -48,3 +48,12 @@ def test_criterio_desligado_da_mesa_na_mesma_laje():
     _s, sec = _caso(UMA, criterio=0.0)
     dims = dict(sec.dimensoes)
     assert (dims["b_esq"], dims["b_dir"]) == pytest.approx((0.50, 0.50))
+
+
+def test_viga_no_contorno_da_laje_que_da_a_volta_tem_as_duas_abas():
+    """D-3910 (FOR0001.POR e FOR0005M.GRE da OBRA-6, V208: bf 0,66 com a L201 dos dois lados; V210, que a atravessa, retangular): a laje
+    única passa em volta da ponta da viga e o contorno dela vem e volta pelo eixo. À mão: b = 0,1·a = 0,50 de cada lado."""
+    volta = [(-1.0, -3.0), (6.0, -3.0), (6.0, 3.0), (-1.0, 3.0), (-1.0, 0.0), (5.0, 0.0), (-1.0, 0.0)]
+    _s, sec = _caso([volta])
+    dims = dict(sec.dimensoes)
+    assert (dims["b_esq"], dims["b_dir"]) == pytest.approx((0.50, 0.50))

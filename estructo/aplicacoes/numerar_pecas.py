@@ -49,7 +49,7 @@ def _ids(edificio, onde) -> tuple[str, ...]:
 def _todas(f: fb.Fabricacao, x: nu.Linha, ids: tuple[str, ...]) -> tuple[str, ...]:
     """Do conjunto soldado, também as peças soldadas na principal."""
     grupos = f.conjuntos.get(x.marca, ()) if x.classe == mf.PECA else ()
-    return tuple(dict.fromkeys([*ids, *(i for g in grupos for i in g)]))
+    return tuple(i for i in dict.fromkeys([*ids, *(i for g in grupos for i in g)]) if not i.startswith("tipica:"))      # as da ligação típica não estão no modelo
 
 
 def _descricao(ficha: dict) -> str:
@@ -124,6 +124,7 @@ def numerar(edificio, criterios=(), do_zero: bool = False):
         raise cm.ComandoRecusado("as marcas já estão em dia com o modelo") from None
     # a peça que mudou e ficou com a marca sai dos avisos ao numerar; o desenho dela segue com ⚠ até ser refeito
     velhos = [x for m in n.mudadas for x in _marcar(edificio, m.classe, m.marca)]
+    velhos += _marcar_tipicos(edificio, nomes)
     return replace(dif, alterados=(*dif.alterados, *velhos))
 
 
@@ -177,6 +178,18 @@ def _desenhos(edificio, classe: str, marca: str, nova: str) -> list:
 def _marcar(edificio, classe: str, marca: str) -> list:
     from estructo.modelo import comandos as cm
     return [x for d in _da_marca(edificio, classe, marca) if not d.desatualizado for x in cm.alterar(edificio, d.id, desatualizado=True).alterados]
+
+
+def _marcar_tipicos(edificio, nomes: nm.Nomes) -> list:
+    """AS.2c: pelo mesmo motivo, o desenho do nó e o da base que mudaram e ficaram com o nome, e os dois do nó que passou de um a outro."""
+    from estructo.aplicacoes import metalica_bases as mb
+    from estructo.aplicacoes.metalica_folha import TIPO
+    from estructo.modelo import comandos as cm
+    mudaram = {g.nome for g in nomes.grupos if g.mudou and g.classe != mf.TORRE} | {x for de, para, _q in nomes.passaram for x in (de, para)}
+    base, no = nm.NOMES[mf.BASE], nm.NOMES[mf.NO]
+    quais = {mb.nome_do_desenho(int(x.removeprefix(base))) if x.startswith(base) else f"Detalhe {x.removeprefix(no)}" for x in mudaram}
+    return [x for d in edificio.documentos if d.tipo == TIPO and d.nome in quais and not d.desatualizado and not (d.aplicacao or {}).get("vista_id")
+            for x in cm.alterar(edificio, d.id, desatualizado=True).alterados]
 
 
 def _da_marca(edificio, classe: str, marca: str) -> list:

@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QImage
 from vtkmodules.util.numpy_support import numpy_to_vtk
 from vtkmodules.vtkCommonCore import reference
@@ -33,6 +33,9 @@ FAIXAS_USO = ((0.6, (0.72, 0.75, 0.78), "até 60 %"), (0.95, (0.30, 0.69, 0.36),
 RECUO_DAS_FACES = (0.75, 0.1)              # o do 3D do modelo (`renderer_vtk`): a aresta sai inteira sem a linha avançar
 COR_LETRA = (0.10, 0.13, 0.17)
 COR_MALHA, COR_REALCE = (0.12, 0.14, 0.17), (0.05, 0.35, 0.95)
+COR_SOB = (0.04, 0.78, 0.69)               # a da seleção nas vistas: o azul do realce é o da normal
+OPACIDADE_CARGA = 0.45                     # as cargas não escondem a ligação (Eng. Rodrigo, 26/12/2026); a que está sob o cursor fica inteira
+CARGA_PX = 7                               # até onde o clique pega a seta da carga
 
 
 def cor_do_uso(v: float) -> tuple[float, float, float]:
@@ -84,7 +87,8 @@ def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], menos=f
     for i, a in enumerate(g.pecas):
         for j in range(i + 1, len(g.pecas)):
             b, comuns = g.pecas[j], np.intersect1d(pecas[i], pecas[j], assume_unique=True)
-            if (i, j) in menos or not len(comuns) or abs(a.normal @ b.normal) > 0.95:
+            # as faces do tubo redondo já se encontram no plano médio
+            if (i, j) in menos or not len(comuns) or abs(a.normal @ b.normal) > (0.5 if a.barra and a.barra == b.barra else 0.95):
                 continue
             la, lb = lados(i, j, nos[comuns[0]]), lados(j, i, nos[comuns[0]])
             for k, p, o, lado, avanca in ((i, a, b, la, False), (j, b, a, lb, la != 0)):
@@ -98,6 +102,20 @@ def _ate_a_face(g: lm.Ligacao, nos: np.ndarray, pecas: list[np.ndarray], menos=f
     return r
 
 
+def _faces_do_tubo(g: lm.Ligacao, pecas: list[np.ndarray]) -> dict[int, list[tuple[np.ndarray, np.ndarray]]]:
+    """Das faces planas do tubo redondo, [(nós comuns com a vizinha, para onde a superfície sai neles)]: na bissetriz, as duas se fecham sem fresta."""
+    r: dict[int, list] = {}
+    for barra in g.redondos:
+        faces = [i for i, p in enumerate(g.pecas) if p.barra == barra]
+        for i in faces:
+            for j in faces:
+                comuns, ni, nj = np.intersect1d(pecas[i], pecas[j]), g.pecas[i].normal, g.pecas[j].normal
+                if i != j and len(comuns):
+                    nj = nj if ni @ nj > 0 else -nj
+                    r.setdefault(i, []).append((comuns, (ni + nj) / (1 + ni @ nj)))
+    return r
+
+
 def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, u: np.ndarray | None = None, escala: float = 0.0,
            pontas: dict[str, tuple[np.ndarray, np.ndarray]] | None = None) -> list[Corpo]:
     """Tudo o que se vê, em m; `u` (nós, 6) e `escala` dão a deformada; `pontas`, as dos parafusos já achadas, para não repetir a conta."""
@@ -106,13 +124,16 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
     biseis = lm.biseis(g)
     encontros, espessuras = c3.achar(g, nos, quads, peca), [p.t for p in g.pecas]
     das_curvas = {tuple(sorted(e.chapas)) for e, _ar in encontros if e.dobra}                 # `c3.recuar` abre o lugar da dobra
-    recuos = _ate_a_face(g, nos, [np.unique(quads[peca == i]) for i in range(len(g.pecas))], das_curvas)
+    das_pecas = [np.unique(quads[peca == i]) for i in range(len(g.pecas))]
+    recuos, dos_tubos = _ate_a_face(g, nos, das_pecas, das_curvas), _faces_do_tubo(g, das_pecas)
     for i, p in enumerate(g.pecas):
         q = quads[peca == i]
         no, inv = np.unique(q, return_inverse=True)
         inv = inv.reshape(q.shape)
         n = len(no)
         h = p.normal * p.t / 2 + lm.no_bisel(nos[no], biseis.get(p.nome, []))      # a ponta inclinada acaba rente à face em que se solda
+        for comuns, sai in dos_tubos.get(i, ()):
+            h[np.isin(no, comuns)] = sai * p.t / 2
         h = h + np.cross(d[no, 3:], h)
         r = recuos[i] + c3.recuar(encontros, i, no, espessuras)
         x = nos[no] + d[no, :3] + r + np.cross(d[no, 3:], r)
@@ -120,9 +141,10 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         ar = ar[ar[:, 0] != ar[:, 1]]
         _, idx, cont = np.unique(np.sort(ar, axis=1), axis=0, return_index=True, return_counts=True)
         borda = ar[idx[cont == 1]]
+        vistas = borda[~np.any([np.isin(no[borda], comuns).all(axis=1) for comuns, _ in dos_tubos.get(i, ())] or [np.zeros(len(borda), bool)], axis=0)]
         saida.append(Corpo(PERFIS if p.grupo == lm.PERFIL else CHAPAS, p.nome, np.concatenate([x + h, x - h]),
                            np.concatenate([inv, inv[:, ::-1] + n, np.column_stack([borda, borda[:, ::-1] + n])]),
-                           np.concatenate([borda, borda + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
+                           np.concatenate([vistas, vistas + n]), np.concatenate([ar[idx], ar[idx] + n]), np.concatenate([no, no])))
         c3.afinar(saida[-1], i, encontros, g, nos, d, n, r)
         c3.arredondar(saida[-1], i, encontros, g, nos, d, n)
     vazio = np.zeros((0, 2), int)
@@ -151,7 +173,7 @@ def corpos(g: lm.Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, 
         perna, c = s.perna / 1000, lm.canto(g, s)
         # do meio da borda, no plano da peça, até a face da outra; e pela face até onde a da peça a encontra: a raiz do cordão
         base = c.sai * (na.t / 2 - float(c.fora @ (a - na.poligonos[0][0]))) / float(c.sai @ c.fora)
-        o = base + c.ao_lado * de.t / 2 / np.sin(np.radians(c.diedro))
+        o = base + c.ao_lado * (0.0 if lm.de_borda(g, s) else de.t / 2 / np.sin(np.radians(c.diedro)))          # a peça deitada solda-se na ponta
         p, f, ln = _prisma(a + d[perto[0], :3], b + d[perto[1], :3], np.array([o, o + c.ao_lado * perna, o + c.sai * perna]))
         saida.append(Corpo(SOLDAS, s.nome, p, f, ln, vazio))
     return saida
@@ -239,6 +261,7 @@ def valores_nos_nos(nos: int, quads: np.ndarray, peca: np.ndarray, v: np.ndarray
 
 class VistaLigacao(VistaMEF):
     pecaClicada = Signal(str, str)                          # grupo, nome
+    cargaClicada = Signal(object, float, float)             # a `cg.Carga` e o pixel do clique, na janela do VTK
 
     def __init__(self, parent=None) -> None:
         super().__init__(LIVRE, parent)
@@ -251,6 +274,8 @@ class VistaLigacao(VistaMEF):
         self.escolhida: tuple[str, str] | None = None
         self._tri = (np.zeros((0, 3, 3)), np.zeros(0, int))
         self.cargas: list[cg.Carga] = []
+        self.sob: cg.Carga | None = None                    # a carga debaixo do cursor ou a que se está mudando
+        self.mudando = False                                # com o campo aberto, o destaque não segue o cursor
         self.ren_cargas = vtkRenderer()                     # camada de cima, com a mesma câmera: as setas não somem dentro das chapas
         self.ren_cargas.SetLayer(1)
         self.ren_cargas.InteractiveOff()
@@ -370,6 +395,7 @@ class VistaLigacao(VistaMEF):
     def mostrar_cargas(self, lista: list[cg.Carga], valor=None, titulo: str = "") -> None:
         """As setas e os arcos por cima das peças; `valor(carga)` dá o texto de cada uma, e `titulo` vai no canto, também no memorial."""
         self.cargas = lista
+        self._por_sob(next((c for c in lista if self.sob and (c.barra, c.esforco, c.tipo) == (self.sob.barra, self.sob.esforco, self.sob.tipo)), None))
         self._titulo_cargas.SetInput(titulo)
         self._titulo_cargas.SetVisibility(bool(lista and titulo))
         for tipo in cg.TIPOS:
@@ -380,17 +406,59 @@ class VistaLigacao(VistaMEF):
                 continue
             p, f, _ = _juntar([(c.p, c.faces, c.faces[:, :2]) for c in deste])
             self._saem_de[nomes[1]] = np.array([c.corte for c in deste])
-            seta = self._ator(nomes[0], cena.poli(p, faces=f), cg.CORES[tipo], luz=True)
-            textos = self._textos(nomes[1], cena.com_textos([c.texto for c in deste], [f" {valor(c) if valor else c.esforco} " for c in deste]), cg.CORES[tipo], 15)
+            seta = self._ator(nomes[0], cena.poli(p, faces=f), cg.CORES[tipo], opacidade=OPACIDADE_CARGA, luz=True)
+            seta.GetProperty().BackfaceCullingOn()          # transparente, o lado de trás do tubo escureceria a seta
+            textos = self._textos(nomes[1], cena.com_textos([c.texto for c in deste], [f" {valor(c) if valor else c.esforco} " for c in deste]), cg.CORES[tipo], 13)
             tp = textos.GetMapper().GetLabelTextProperty()
-            tp.BoldOn()
             tp.SetBackgroundColor(1.0, 1.0, 1.0)
-            tp.SetBackgroundOpacity(0.85)
-            for a in (seta, textos):
-                if not self.ren_cargas.HasViewProp(a):
-                    self.ren.RemoveViewProp(a)
-                    self.ren_cargas.AddViewProp(a)
+            tp.SetBackgroundOpacity(0.6)
+            self._por_cima(seta, textos)
         self.pedir_desenho()
+
+    def _por_cima(self, *atores) -> None:
+        for a in atores:
+            if not self.ren_cargas.HasViewProp(a):
+                self.ren.RemoveViewProp(a)
+                self.ren_cargas.AddViewProp(a)
+
+    def carga_em(self, x: float, y: float) -> cg.Carga | None:
+        """A carga cuja seta, arco ou valor está sob o pixel. As reações não: não são dadas, saem da análise."""
+        perto = []
+        for tipo in cg.TIPOS:
+            deste = [c for c in self.cargas if c.tipo == tipo]
+            if tipo == cg.REACAO or not deste:
+                continue
+            nome = f"cargas {tipo} t"
+            onde, (_, textos) = self._atores[nome].GetMapper().GetInput(), self._escritos[nome]
+            alto = self._atores[nome].GetMapper().GetLabelTextProperty().GetFontSize()
+            for n, k in enumerate(self._ficaram.get(nome, ())):
+                if n < onde.GetNumberOfPoints():
+                    a, b = self.na_janela(onde.GetPoint(n))[0]
+                    if a <= x <= a + 7.2 * len(textos[k]) and b - 4 <= y <= b + alto + 3:
+                        return deste[k]
+            for c in deste:
+                q = self.na_janela(c.p).reshape(-1, cg.LADOS, 2)
+                eixo = q.mean(axis=1)
+                a, d = eixo[:-1], np.diff(eixo, axis=0)
+                t = np.clip(((np.array([x, y]) - a) * d).sum(axis=1) / np.maximum((d * d).sum(axis=1), 1e-12), 0, 1)
+                grossura = np.linalg.norm(q - eixo[:, None], axis=2).max(axis=1)
+                fora = np.linalg.norm(a + t[:, None] * d - (x, y), axis=1) - (1 - t) * grossura[:-1] - t * grossura[1:]
+                perto.append((float(fora.min()), len(perto), c))
+        fora, _, c = min(perto, default=(np.inf, 0, None))
+        return c if fora <= CARGA_PX else None
+
+    def destacar(self, barra: str = "", esforco: str = "") -> None:
+        """A carga que se está mudando; nenhuma, se ela está em zero ou sem argumentos."""
+        self.mudando = bool(barra)
+        self._por_sob(next((c for c in self.cargas if (c.barra, c.esforco) == (barra, esforco) and c.tipo != cg.REACAO), None))
+        self.pedir_desenho()
+
+    def _por_sob(self, c: cg.Carga | None) -> None:
+        self.sob = c
+        if c is None:
+            self.ocultar("carga sob")
+        else:
+            self._por_cima(self._ator("carga sob", cena.poli(c.p, faces=c.faces), COR_SOB, luz=True))
 
     TEXTOS_FIXOS = tuple(f"cargas {t} t" for t in cg.TIPOS)
     ORDEM_TEXTOS = (*TEXTOS_FIXOS, *VistaMEF.ORDEM_TEXTOS)
@@ -455,10 +523,18 @@ class VistaLigacao(VistaMEF):
         return c.grupo, c.nome
 
     def _clicar(self, x: float, y: float, somar: bool, duplo: bool) -> None:
-        self.pecaClicada.emit(*(self.peca_em(x, y) or ("", "")))
+        if (c := self.carga_em(x, y)) is not None:
+            self.cargaClicada.emit(c, x, y)
+        else:
+            self.pecaClicada.emit(*(self.peca_em(x, y) or ("", "")))
 
     def _passar(self, x: float, y: float, reto: bool) -> None:
-        pass
+        c = self.sob if self.mudando else self.carga_em(x, y)
+        if c is not self.sob:
+            self._por_sob(c)
+            alvo = self.interator or self
+            alvo.setCursor(Qt.CursorShape.IBeamCursor if c else Qt.CursorShape.ArrowCursor)
+            self.pedir_desenho()
 
     def terminar(self) -> None:
         pass
@@ -471,6 +547,18 @@ class VistaLigacao(VistaMEF):
         self.ren.ResetCamera([v for k in range(3) for v in (lo[k], hi[k])])
         self.ren.GetActiveCamera().Zoom(0.95 if any(c.grupo == CONCRETO for c in self.lista) else 1.08)      # os cantos do bloco cabem na tela
         self.pedir_desenho()
+
+    def cabem(self) -> bool:
+        """As cargas e as reações estão inteiras na vista."""
+        if not self.cargas:
+            return True
+        q = self.na_janela(np.concatenate([c.p for c in self.cargas]))
+        return bool((q >= 0).all() and (q <= self.janela.GetSize()).all())
+
+    def caber(self) -> None:
+        """Afasta a vista só se alguma ficou de fora."""
+        if not self.fechada and not self.cabem():
+            self.enquadrar()
 
     def girar(self, graus: float) -> None:
         """A câmera anda em volta da ligação, para a direita da tela."""

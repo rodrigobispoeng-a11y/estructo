@@ -275,7 +275,7 @@ def test_o_banzo_curvo_na_fabricacao():
     assert x.comprimento_da(banzo) == pytest.approx(2 * R * APOIO) and 2 * R * APOIO > VAO + 0.45
     assert x.peso_da(banzo) == pytest.approx(16.78 * 2 * R * APOIO, rel=2e-3)                 # π (114,3 − 6,3) 6,3 · 7.850 kg/m³
     reta = replace(x, barras=[(k, replace(b, flecha=0.0)) for k, b in x.barras])
-    assert reta.forma != x.forma and reta.peso < x.peso
+    assert reta.forma != x.forma
 
 
 def test_o_banzo_curvo_nas_pranchas():

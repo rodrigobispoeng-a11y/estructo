@@ -395,14 +395,14 @@ def _apoiar(p: Parametros, g: Ligacao) -> float:
     else:
         eixo, alma, mesas, meio = Y, Z, ("mesa superior", "mesa inferior"), _meio_do_apoio(p) * Z
     largura, cabo = Y if p.apoio == MESA else X, H
-    if (fim := _fim_do_pilar(p)) is not None and fim < H:
+    if (fim := _fim_do_pilar(p)) is not None:
         if fim < p.viga.cunha.faces(0.0)[1] - 1e-4:
             raise LigacaoInvalida("o topo da viga passa do topo do pilar: suba o pilar até ele")
-        cabo = fim
+        cabo = min(fim, H)
     g.pecas += _tubo_de_apoio(p, H) if apoio_em_tubo(p) else perfil_i(p.pilar, meio - H * eixo, meio + cabo * eixo, largura, alma, mesas, nome)
     y = largura if p.apoio == MESA else np.cross(alma, eixo)
     z = np.cross(eixo, y)
-    g.extremos += [lm.Extremo(nome, meio + H * eixo, np.array([eixo, y, z]), True)] if cabo == H else []          # a ponta do pilar fica solta
+    g.extremos += [lm.Extremo(nome, meio + H * eixo, np.array([eixo, y, z]), True)] if fim is None else []          # a ponta do pilar fica solta
     g.extremos.append(lm.Extremo(nome, meio - H * eixo, np.array([-eixo, -y, z]), True))
     if p.enrijecedores > 0 and p.viga is not None and p.apoio != VIGA:
         (_, ts), (_, ti) = _mesas(p.viga.secao)

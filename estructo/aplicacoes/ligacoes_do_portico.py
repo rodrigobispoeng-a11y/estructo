@@ -437,22 +437,36 @@ def _termina_em(lidas, pe) -> bool:
     return any(math.dist(p, pe) < 0.5 and n[2] > 0.9 for q in lidas for p, n in gl._pontas(q))  # noqa: SLF001
 
 
-def fim_do_pilar(dos) -> float | None:
-    """O do pilar que acaba mais baixo: o detalhe que serve a ele serve aos outros."""
-    return min((x.fim_do_pilar for x in dos if x.fim_do_pilar is not None), default=None)
+PILAR_SEGUE = 2000.0            # mm acima da viga: daí em diante o pilar conta como o que segue, porque vai a outro nível
+MESMO_PILAR = 10.0              # mm: até aí as faces do pilar que nasce em cima são as do de baixo
 
 
-def _ate_o_fim(edificio, e, pilar: str) -> float | None:
-    """mm, do topo da viga ao fim do pilar, de 5 em 5; nada quando ele passa da viga 1,25 altura dele, como na malha, ou outro pilar nasce ali."""
-    lidas = gl._inteiras(edificio, [pilar])[pilar]  # noqa: SLF001
-    ponta = max((p for q in lidas for p, _n in gl._pontas(q)), key=lambda p: float(p @ e.Z), default=None)  # noqa: SLF001
-    if ponta is None:
+def fim_do_pilar(dos, lado: dict | None = None, dif: DoisLados | None = None) -> float | None:
+    """`Parametros.fim_do_pilar` do detalhe destes lugares, do topo da viga do lado 0. O pilar que acaba mais baixo manda: o que serve a ele serve aos outros."""
+    desce = dif.desniveis if dif is not None and lado else (0.0, 0.0)
+    return min((x.fim_do_pilar - (desce[lado[x.pecas]] - desce[0] if lado else 0.0) for x in dos if x.fim_do_pilar is not None), default=None)
+
+
+def _ate_o_fim(e, pilar: str) -> float | None:
+    """mm, do topo da viga ao fim do pilar, de 5 em 5 e para baixo; nada quando ele vai a outro nível ou o mesmo perfil continua nele."""
+    lidas = getattr(gl._LIDAS, "por_id", None) or {}  # noqa: SLF001
+    pontas = [(p, q) for q in lidas.get(pilar, ()) for p, _n in gl._pontas(q)]  # noqa: SLF001
+    if not pontas:
         return None
+    ponta, de_baixo = max(pontas, key=lambda x: float(x[0] @ e.Z))
     alto = e.faces(0.0)[1] if e.mesas else 500 * secao(e.q.nome).h
     fim = 1000 * float((ponta - e.o) @ e.Z) - alto
-    if fim >= 1250 * secao(e.w.nome).h or any(math.dist(p, ponta) < 0.1 and n[2] < -0.9 for qs in (getattr(gl._LIDAS, "por_id", None) or {}).values() for q in qs for p, n in gl._pontas(q)):  # noqa: SLF001
+    if fim >= PILAR_SEGUE or any(_continua(de_baixo, ponta, q, p) for i, qs in lidas.items() if i != pilar for q in qs for p, n in gl._pontas(q) if n[2] < -0.9):  # noqa: SLF001
         return None
-    return 5.0 * round(fim / 5) + 0.0
+    return 5.0 * math.floor((fim + 0.5) / 5) + 0.0
+
+
+def _continua(q, ponta, r, p) -> bool:
+    """Se a barra `r`, que começa em `p`, segue o pilar `q`, que acaba em `ponta`, com as mesas e a alma no mesmo plano: é o que há atrás dos parafusos."""
+    a, b = pf.perfil(q.nome), pf.perfil(r.nome)
+    d = np.asarray(p) - np.asarray(ponta)
+    return math.dist(p, ponta) < 0.1 and abs(float(q.R[:, 2] @ r.R[:, 2])) > math.cos(TORTA) and a.forma == b.forma and \
+        1000 * max(abs(float(d @ q.R[:, 1])), abs(float(d @ q.R[:, 2]))) + abs(a.h - b.h) / 2 <= MESMO_PILAR and b.b >= a.b - 2 * MESMO_PILAR
 
 
 def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
@@ -495,7 +509,7 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     de_baixo, duas = no == lgp.MESA and all(baixos), no == lgp.MESA and len(set(baixos)) > 1
     return Lugar((i, j), "" if motivo else no, _t(e.o), (viga, apoio), pontas, motivo, float(round(niveis[0])), forma=2 if duas else int(de_baixo), medidas=medidas,
                  mesa_de_baixo=de_baixo, baixos=baixos if duas else (),
-                 fim_do_pilar=None if motivo or no == lgp.VIGA else min((f for x in es if (f := _ate_o_fim(edificio, x, j)) is not None), default=None))
+                 fim_do_pilar=None if motivo or no == lgp.VIGA else min((f for x in es if (f := _ate_o_fim(x, j)) is not None), default=None))
 
 
 def _topo_do_apoio(e) -> float:
@@ -1347,7 +1361,7 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         tipo = tipo_do_par(bloco[0].no, tipos, bloco[0].medida(1), dif) if dif else mais_rigido(bloco[0].no, tipos)
         env = [np.max([e for x, _d, e in deles if lado[x.pecas] == k], axis=0) for k in ((0, 1) if dif else (0,))]
         um = next(x for x in bloco if not lado[x.pecas])
-        familias[(um.no, tipo, um.iguais, um.desnivel, dif, espelho_do_grupo(bloco), fim_do_pilar(x for x in bloco if not lado[x.pecas]), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
+        familias[(um.no, tipo, um.iguais, um.desnivel, dif, espelho_do_grupo(bloco), fim_do_pilar(bloco, lado, dif), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
     for (no, tipo, (_no, perfis, *_), _nivel, dif, _espelho, _fim, _sem), blocos in familias.items():
         for juntos in _juntar([e for _b, _l, e in blocos], tolerancia):

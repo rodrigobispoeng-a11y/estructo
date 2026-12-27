@@ -165,7 +165,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
         viga, pilar = (x.barra(k, aco(x.perfis[k])) if x.perfis[k] else None for k in (0, 1))
         p = lt.sugerir_igual_nas_duas(tipo, viga, pilar, apoio=x.no) if x.baixos else \
             lt.sugerir(tipo, viga, pilar, apoio=x.no if x.no in lgp.NO_APOIO else lt.MESA, desnivel=x.desnivel, mesa_de_baixo=x.mesa_de_baixo, cone_outro=x.cone_outro)
-        p = lt.ate_o_topo(p, lp.fim_do_pilar(q for q in lugares if not lado[q.pecas]))
+        p = lt.ate_o_topo(p, lp.fim_do_pilar(lugares, lado, dif))
     if dif is not None:
         p.casos = {"": SEM_CARGA}
         p = _com_a_outra(p, dif, aco(dif.perfis[1]))
@@ -498,7 +498,7 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     if y.no == lgp.EMENDA:
         _acertar_o_outro_lado(entrada, lugares[0])
     entrada.pop("fim_do_pilar", None)
-    if (fim := lp.fim_do_pilar(q for q, dele in zip(lugares, y.lugares) if not dois or not dele.lado)) is not None:
+    if (fim := lp.fim_do_pilar(lugares, {tuple(q.pecas): q.lado for q in y.lugares}, dif if dois else None)) is not None:
         entrada["fim_do_pilar"] = fim
     entrada.pop("mesa_de_baixo", None)
     if dif.mesa_de_baixo if dois else lugares[0].mesa_de_baixo:

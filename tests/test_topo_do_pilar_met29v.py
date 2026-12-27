@@ -4,6 +4,7 @@ Oráculo: geometria e equilíbrio à mão. W 310 × 38,7: d 310, tf 9,7. HP 250 
 """
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 
 import numpy as np
@@ -20,6 +21,9 @@ from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes.ajustar_ligacao import _Ajustador
+from estructo.geometria.pecas_de_aco import prismas
+from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_projeto as lgp
 
 MEIA = 0.155                                                 # m, meia altura da viga
@@ -116,15 +120,57 @@ def test_guardar_ler_e_a_entrada_antiga():
 
 # --- o modelo -----------------------------------------------------------------------------------------------------------
 def test_o_modelo_diz_onde_o_pilar_acaba():
-    """No galpão os pilares acabam no nível da Cobertura, o do topo das vigas dela; nas do mezanino eles seguem. Com as vigas 100 mm rebaixadas sobram 100 mm de pilar, e com
-    400, mais que 1,25 · 246 = 308 mm, tanto faz."""
+    """No galpão os pilares acabam no nível da Cobertura, o do topo das vigas dela; nas do mezanino eles seguem. Com as vigas 100 mm rebaixadas sobram 100 mm de pilar; com
+    103, contam-se 100, para baixo. A mais de 2 m o pilar vai a outro nível."""
     g = galpao()
     da_cobertura = {v.id for v in g.e.pavimentos[2].vigas}
-    for rebaixo, fim in ((0.0, 0.0), (0.1, 100.0), (0.4, None)):
+    for rebaixo, fim in ((0.0, 0.0), (0.1, 100.0), (0.103, 100.0), (0.4, 400.0), (2.1, None)):
         for v in g.e.pavimentos[2].vigas:
             v.dfs = rebaixo
         por = {x.pecas: x.fim_do_pilar for x in lp.lugares(g.e) if x.no == lgp.MESA}
         assert len(por) == 12 and all(f == (fim if q[0] in da_cobertura else None) for q, f in por.items())
+
+
+@pytest.mark.parametrize("em_cima, girada, fim", (("HP 250 × 62,0", True, None), ("HP 250 × 62,0", False, 0.0), ("W 150 × 13,0", True, 0.0)))
+def test_so_o_mesmo_perfil_em_cima_continua_o_pilar(em_cima, girada, fim):
+    """A barra de mesmo perfil e giro que começa no topo do pilar é a continuação dele. Um W 150 (d 148) no mesmo eixo tem as mesas a 49 mm das do HP 250, e o HP girado tem
+    a alma onde estariam as mesas: atrás dos parafusos não há nada."""
+    g = galpao()
+    x = next(x for x in lp.lugares(g.e) if x.fim_do_pilar is not None)
+    topo = np.array(x.pontas[0].o) - 0.123 * np.array(x.pontas[0].X) + [0, 0, MEIA]
+    # sem giro, a alma da barra em pé fica no plano de um dos eixos; o giro que serve é o que a põe na direção da viga
+    for angulo in (0.0, math.pi / 2):
+        b = bm.BarraMetalica("B1", "em_cima", tuple(topo), tuple(topo + [0, 0, 0.6]), em_cima, angulo=angulo)
+        g.e.barras_metalicas = [b]
+        alma = next(q for q in prismas(g.e, ids={"em_cima"})).R[:, 2]
+        if (abs(float(alma @ np.array(x.pontas[0].X))) > 0.99) is girada:
+            break
+    assert next(y for y in lp.lugares(g.e) if y.pecas == x.pecas).fim_do_pilar == fim
+
+
+@pytest.mark.parametrize("rebaixo", (0.33, 0.1))
+def test_a_oposta_mais_alta_diz_onde_o_pilar_acaba(rebaixo):
+    """A primeira da conta é a W 310, de perfil mais alto, rebaixada; a W 250 chega rente ao topo do pilar. Do topo da primeira ao fim do pilar há o rebaixo, e a segunda
+    está o mesmo tanto acima dela: a chapa da W 250 não pode ter fila acima do topo dela, a 258 / 2 = 129 mm."""
+    g = galpao()
+    v = g.e.pavimentos[2].vigas[0]
+    a, meio, c = v.pontos
+    v.pontos, v.dfs = [a, meio], rebaixo
+    g.e.pavimentos[2].vigas.append(el.Viga(nome="V9", id="v9", pontos=[meio, c], perfil="W 250 × 32,7"))
+    todos = [x for x in lp.lugares(g.e) if x.no == lgp.MESA]
+    pilar = next(x.pecas[1] for x in todos if x.pecas[0] == "v9" and (v.id, x.pecas[1]) in {y.pecas for y in todos})
+    par = [x for x in todos if x.pecas in ((v.id, pilar), ("v9", pilar))]
+    assert sorted(x.fim_do_pilar for x in par) == pytest.approx([0.0, 1000 * rebaixo])
+    x = lj.nova(leitura(g), par, lt.TOPO)
+    assert x.entrada["fim_do_pilar"] == pytest.approx(1000 * rebaixo) and x.entrada["outra"]["desnivel"] == pytest.approx(-1000 * rebaixo)
+    assert x.entrada["viga"]["perfil"].startswith("W 310") and max(z for _y, z in x.entrada["outra"]["furos"]["posicoes"]) < 129
+    gd.montar(x.entrada)
+    x = aprovada(g, x)
+    lidos = lp.lugares(g.e)
+    assert not any(il.mudou_no_lugar(x, next(y for y in lidos if y.pecas == tuple(q.pecas))) for q in x.lugares)
+    assert lj.reler(leitura(g), x).entrada["fim_do_pilar"] == x.entrada["fim_do_pilar"]
+    x.entrada.pop("fim_do_pilar")                                                            # a guardada antes
+    assert any("o pilar acaba" in il.mudou_no_lugar(x, y) for y in lidos if y.pecas in {q.pecas for q in par})
 
 
 def test_a_cobertura_tem_detalhe_proprio_que_vai_ao_3d_e_a_prancha_verifica():

@@ -97,8 +97,9 @@ def test_o_no_que_entra_traz_os_esforcos_e_nunca_herda_o_resultado(mais_carregad
 
     def maior(pecas):
         return max(abs(float(v)) for v in lida.demanda(lida.por_pecas()[pecas]).valores[:, 4])
-    fim = lambda pecas: lida.por_pecas()[pecas].fim_do_pilar                                    # na cobertura o detalhe é outro (D-3265)  # noqa: E731
-    este = (max if mais_carregado else min)([q for q in g.lugares[1:] if fim(q) == fim(g.lugares[0])], key=maior)
+    fim = lambda pecas: lida.por_pecas()[pecas].fim_do_pilar                                    # # noqa: E731
+    # o menos carregado, para a conta feita valer, tem de ser de um nó em que o pilar também segue: na cobertura o detalhe é outro (D-3265)
+    este = max(g.lugares[1:], key=maior) if mais_carregado else min((q for q in g.lugares[1:] if fim(q) == fim(g.lugares[0])), key=maior)
     assert (maior(este) > maior(g.lugares[0]) + 0.3) is mais_carregado
     [c] = copiar(g, g.m, *pecas(g, este), seguir=True)
     y = lj.por_nos(lida, x, [este])

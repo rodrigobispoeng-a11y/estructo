@@ -342,7 +342,9 @@ def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
     if x.no == lgp.TRELICA:
         return _mudou_a_trelica(e, agora)
     usou = x.entrada.get("fim_do_pilar")
-    if not lado and agora.fim_do_pilar is not None and (usou is None or agora.fim_do_pilar < usou - 2.5):
+    if usou is not None and lado:                    # a entrada conta do topo da primeira viga
+        usou += e.get("desnivel", 0.0) - x.entrada.get("desnivel", 0.0)
+    if agora.fim_do_pilar is not None and (usou is None or agora.fim_do_pilar < usou - 2.5):
         return f"o pilar acaba {agora.fim_do_pilar:.0f} mm acima do topo da viga, e o cálculo usou {'o pilar que segue' if usou is None else f'{usou:.0f} mm'}"
     for c, perfil in zip(("viga", "pilar"), agora.perfis):
         q = e.get(c)

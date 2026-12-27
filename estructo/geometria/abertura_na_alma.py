@@ -154,9 +154,9 @@ def _sem_chapa_nem_furo(e, q, aqui, nome: str, meia: float, v0: float, v1: float
         if na_alma and MultiPoint(na_alma).convex_hull.intersects(lugar):
             raise LigacaoInvalida(f"a abertura pega a chapa {c.nome} na alma de {nome}")
     for g in e.parafusos_metalicos:
-        if abs(float(np.array(g.direcao, float) @ q.R[:, 1])) < 0.9:
+        if abs(float(np.array(g.direcao, float) @ q.R[:, 1])) < 0.9 or g.pecas and q.id not in g.pecas:
             continue
-        meio = PARAFUSOS[g.diametro][0] / 2 if g.diametro in PARAFUSOS else 0.0
+        meio = g.largura_do_furo / 2 if g.furo or g.diametro in PARAFUSOS else 0.0
         for p in g.lugares:
             s, u, v = aqui(p)
             if a - PEGA < u < b + PEGA and -meia - meio < s < meia + meio and v0 - meio < v < v1 + meio:

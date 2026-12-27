@@ -486,3 +486,20 @@ def test_as_pecas_quase_paralelas_ficam_soldadas_em_cada_metade(g):
     _solda(g, a, b)
     _executar(g, ee.dividir(g.e, [a.id, b.id], partes=2))
     assert _pares(g) == [("V50", "V60"), ("V51", "V61")]
+
+
+def test_o_grupo_so_das_pecas_dele_acompanha_a_divisao(g, viga):
+    """AS.7d: os parafusos que só pegam certas peças passam para o pedaço em que estão, e voltam quando ele se une."""
+    v, p1, _p2 = viga
+    aqui, ali = (ps.ParafusosMetalicos(n, lugares=[(x, 0.0, 4.0)], pecas=[v.id, p1.id], oblongos=[(v.id, 30.0, False)]) for n, x in (("PF1", 41.0), ("PF2", 45.0)))
+    no_corte = ps.ParafusosMetalicos("PF3", lugares=[(43.0, 0.0, 4.0)], pecas=[v.id])
+    todas = ps.ParafusosMetalicos("PF4", lugares=[(45.5, 0.0, 4.0)])
+    g.e.parafusos_metalicos += [aqui, ali, no_corte, todas]
+    havia = {x.id for x in g.e.barras_metalicas}
+    pecas = lambda: {q.nome: q.pecas for q in g.e.parafusos_metalicos}                # noqa: E731
+    _executar(g, ee.dividir(g.e, [v.id], partes=2))
+    nova, = _novas(g, havia)
+    assert pecas() == {"PF1": [v.id, p1.id], "PF2": [nova.id, p1.id], "PF3": [v.id, nova.id], "PF4": []}
+    assert next(q for q in g.e.parafusos_metalicos if q.nome == "PF2").oblongos == [(nova.id, 30.0, False)]
+    _executar(g, ee.unir(g.e, [v.id, nova.id]))
+    assert pecas() == {"PF1": [v.id, p1.id], "PF2": [v.id, p1.id], "PF3": [v.id], "PF4": []}

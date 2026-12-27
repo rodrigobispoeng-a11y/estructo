@@ -562,11 +562,13 @@ class Montagem:
                 quais = presas.setdefault((nome, classe, p.ids, p.cabeca if any(trechos[i] > 1 for i in p.ids) else None), [0, []])      # o grupo pode passar de um vão a outro
                 quais[0] += 1
                 for i, a, b in p.trechos:
-                    meio, largura = 1000 * (np.array(p.cabeca) + np.array(g.direcao) * (a + b) / 2), fb.PARAFUSOS[g.diametro][1]
+                    meio, largura = 1000 * (np.array(p.cabeca) + np.array(g.direcao) * (a + b) / 2), g.largura_do_furo
                     forma = g.oblongo_em(i)                                                   # AS.7c
                     self.furos.setdefault(i, []).append((meio, np.array(g.direcao, float), ps.FuroAlongado(largura, *forma) if forma else largura))
                     if quais[0] == 1:
                         quais[1].append((i, tuple(meio.tolist())))
+            if g.so_furo:                                # AS.7d
+                continue
             f.fixacoes += [fb.Fixacao((g.diametro, nome, classe), n, tuple(onde)) for (nome, classe, _ids, _lugar), (n, onde) in presas.items()]
             for (nome, cone), lugares in por_comprimento.items():
                 classe = f"{g.classe}, {pa.ESCAREADA}" if cone else g.classe
@@ -584,14 +586,14 @@ class Montagem:
         da_trelica = {b.id: t.nome for t in self.m.trelicas for _k, b in t.barras}
         na_trelica = [da_trelica[i] for i in self.furos if i in da_trelica]
         if na_trelica:
-            f.avisos.append("parafusos em barras de treliça, contados e sem o furo no desenho: " + ", ".join(dict.fromkeys(na_trelica)) + ".")
+            f.avisos.append("parafusos ou furos em barras de treliça, sem o furo no desenho: " + ", ".join(dict.fromkeys(na_trelica)) + ".")
         chapas = [c for c in self.e.chapas_metalicas if not c.perfil]
         na_borda = [c.nome for c in chapas if pa.furos_na_borda(self.e, c)]
         if na_borda:
             f.avisos.append("chapas com furo cortando a borda ou outro furo: " + ", ".join(na_borda) + ".")
         inclinados += [c.nome for c in chapas if len(self.furos.get(c.id, ())) > len(pa.furos_dos_parafusos(self.e, c))]
         if soltos:
-            f.avisos.append("parafusos que não atravessam peça nenhuma: " + ", ".join(dict.fromkeys(soltos)) + ".")
+            f.avisos.append("parafusos ou furos que não atravessam peça nenhuma: " + ", ".join(dict.fromkeys(soltos)) + ".")
         if inclinados:
             f.avisos.append("peças com parafuso fora do esquadro, sem o furo no desenho: " + ", ".join(dict.fromkeys(inclinados)) + ".")
 

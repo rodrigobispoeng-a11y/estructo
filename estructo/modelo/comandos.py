@@ -458,7 +458,7 @@ FORA_DA_COPIA = {
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "vazios"},
     "LigacaoDeProjeto": {"lugares"},
@@ -1384,7 +1384,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.secundarias = [mapa[i] for i in novo.secundarias if i in mapa]
             novo.manda = mapa.get(novo.manda, "")
         elif isinstance(novo, ps.ParafusosMetalicos):                # AS.7c
-            novo.oblongos = [(mapa.get(i, i), *resto) for i, *resto in novo.oblongos]
+            novo.trocar_ids(mapa)
         elif isinstance(novo, lgm.LigacaoMetalica):                  # MET.28
             lgm.trocar_ids(novo, mapa)
         elif isinstance(novo, lgp.LigacaoDeProjeto):                 # MET.29

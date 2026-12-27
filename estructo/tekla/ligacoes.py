@@ -36,11 +36,11 @@ def _mm(p) -> list[float]:
 
 
 def chapas(envio) -> None:
-    from estructo.geometria.pecas_de_aco import com_os_oblongos, furos_da_chapa, furos_dos_parafusos
+    from estructo.geometria.pecas_de_aco import com_os_oblongos, furos_da_chapa, furos_dos_parafusos, pegas
     e = envio.e
     por_id = {c.id: c for c in e.chapas_metalicas}
-    dos_chumbadores = so_com_parafusos(e, [g for g in e.parafusos_metalicos if g.chumbador])
-    dos_parafusos = so_com_parafusos(e, [g for g in e.parafusos_metalicos if not g.chumbador])
+    dos_chumbadores = so_com_parafusos(e, [g for g in e.parafusos_metalicos if g.tipo != ps.PARAFUSO])
+    dos_parafusos = so_com_parafusos(e, [g for g in e.parafusos_metalicos if g.tipo == ps.PARAFUSO])
     dobradas = [c.nome for c in por_id.values() if c.dobras]             # AS.7: o contorno aberto não é o da peça no espaço
     if dobradas:
         envio.avisos.append(f"Chapas dobradas não vão ao Tekla: {', '.join(sorted(dobradas))}.")
@@ -49,6 +49,9 @@ def chapas(envio) -> None:
         envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda, os furos oblongos e escareados e as aberturas: {', '.join(sorted(sem_trabalho))}.")
     if any(i not in por_id for g in e.parafusos_metalicos for i, *_r in g.oblongos):
         envio.avisos.append("Furos oblongos de perfis foram ao Tekla redondos.")
+    so_furos = [g.nome for g in e.parafusos_metalicos if g.so_furo and any(i not in por_id for x in pegas(e, g) for i in x.ids)]      # AS.7d
+    if so_furos:
+        envio.avisos.append(f"Furos sem parafuso dos perfis não foram ao Tekla: {', '.join(sorted(so_furos))}.")
     em_bisel = sorted(c.nome for c in por_id.values() if c.biseis)
     if em_bisel:
         envio.avisos.append(f"Chapas que foram ao Tekla com a borda no esquadro, sem o bisel: {', '.join(em_bisel)}.")
@@ -208,7 +211,7 @@ def parafusos(envio) -> list[dict]:
     e, onde, saida, soltos = envio.e, _Pecas(envio.pecas), [], []
     with lendo(e):
         for g in e.parafusos_metalicos:
-            if g.chumbador:
+            if g.tipo != ps.PARAFUSO:
                 continue
             w, pav = np.array(g.direcao, float), ps.pavimento_de(e, g)
             grupos = defaultdict(list)
@@ -220,7 +223,7 @@ def parafusos(envio) -> list[dict]:
                     continue
                 grupos[ids].append((float(o @ w), 1000.0 * p.espessura, o))
             for k, (ids, espessura, pontos) in enumerate(_em_planos(grupos), start=1):
-                folga = PARAFUSOS[g.diametro][1] - PARAFUSOS[g.diametro][0]
+                folga = g.largura_do_furo - PARAFUSOS[g.diametro][0]
                 d = {"id": f"{g.id}:{pav}:1:{k}", "nome": g.nome, "diametro": PARAFUSOS[g.diametro][0], "folga": round(folga, 2),
                      "norma": norma_no_tekla(g.classe, PARAFUSOS[g.diametro][0], envio.catalogo), "comprimento": round(polegadas(comprimento(g, espessura / 1000.0)), 1),
                      "pega": round(espessura, 1), "pontos": [_p(q) for q in pontos], "direcao": [round(float(c), 9) + 0.0 for c in w], "pecas": list(ids)}

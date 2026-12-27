@@ -224,7 +224,7 @@ class _Conta:
         self.eixos = _Eixos(edificio)
         self.ligacoes = {x.id: copy.deepcopy(x) for x in edificio.ligacoes_metalicas}
         self.soldas = {s.id: copy.deepcopy(s) for s in edificio.soldas_metalicas}
-        self.parafusos = {p.id: copy.deepcopy(p) for p in edificio.parafusos_metalicos if p.oblongos}
+        self.parafusos = {p.id: copy.deepcopy(p) for p in edificio.parafusos_metalicos if p.oblongos or p.pecas}
         self.das_macros = {i for x in edificio.ligacoes_metalicas for i in x.criadas.values()}
         self.saem: list[str] = []                    # ids das ligações
         self.sem_solda: set[str] = set()
@@ -355,7 +355,7 @@ def ao_partir(edificio, dif, filhos: dict[str, list[str]]):
         for s in [s for s in conta.soldas.values() if ident in s.ids and s.id not in conta.das_macros and s.id not in conta.sem_solda]:
             _partir_solda(conta, s, peca)
         for p in conta.parafusos.values():
-            _partir_oblongos(p, peca)
+            _partir_grupo(p, peca)
         _partir_os_lugares(conta, peca)
         conta.partida([novos[i] for i in (ident, *ids)])
     return conta.fechar()
@@ -364,7 +364,7 @@ def ao_partir(edificio, dif, filhos: dict[str, list[str]]):
 def _presas(edificio, ids) -> bool:
     ids = set(ids)
     return any(ids.intersection(x.pecas) for x in edificio.ligacoes_metalicas) or any(ids.intersection(s.ids) for s in edificio.soldas_metalicas) \
-        or any(ids.intersection(o[0] for o in p.oblongos) for p in edificio.parafusos_metalicos) or any(ids & x.pecas for x in edificio.ligacoes_projeto)
+        or any(ids.intersection((*p.pecas, *(o[0] for o in p.oblongos))) for p in edificio.parafusos_metalicos) or any(ids & x.pecas for x in edificio.ligacoes_projeto)
 
 
 def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
@@ -494,14 +494,18 @@ def _partir_os_lugares(conta: _Conta, peca: _Peca) -> None:
         x.lugares = ficam
 
 
-def _partir_oblongos(p, peca: _Peca) -> None:
+def _partir_grupo(p, peca: _Peca) -> None:
+    """Os furos oblongos e, no grupo que só pega as peças dele (AS.7d), a peça passam aos pedaços em que os parafusos estão."""
+    s = [_abscissa(peca.linha, q) for q in p.lugares] if peca.id in (*p.pecas, *(o[0] for o in p.oblongos)) else []
+    aqui = [k for k, a, b in peca.pedacos if any(a - TOL <= x <= b + TOL for x in s)]
+    if s:
+        p.pecas = [k for i in p.pecas for k in ((aqui or [i]) if i == peca.id else [i])]    # nunca vazia: vazia pega todas as peças dali
     novos = []
     for i, comprimento, atravessado in p.oblongos:
         if i != peca.id:
             novos.append((i, comprimento, atravessado))
             continue
-        s = [_abscissa(peca.linha, q) for q in p.lugares]
-        novos += [(k, comprimento, atravessado) for k, a, b in peca.pedacos if any(a - TOL <= x <= b + TOL for x in s)]
+        novos += [(k, comprimento, atravessado) for k in aqui]
     if novos != p.oblongos:
         p.oblongos = novos
 
@@ -551,6 +555,7 @@ def ao_unir(edificio, dif, ids, fica_id: str):
         x.lugares = [q for q in x.lugares if q.macro not in conta.saem and (len(q.pecas) > 1 or x.no == lgp.BASE)]
     for p in conta.parafusos.values():
         p.oblongos = list(dict.fromkeys((fica_id if i in ids else i, *resto) for i, *resto in p.oblongos))
+        p.pecas = list(dict.fromkeys(fica_id if i in ids else i for i in p.pecas))
     return conta.fechar()
 
 

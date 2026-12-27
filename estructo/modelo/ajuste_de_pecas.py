@@ -738,7 +738,7 @@ def copiar_com_ajuste(edificio, ids, de: str, para, medir: str = DA_MAIS_PERTO, 
                 copias.append(x)
             for x in copias:                                 # AS.7c
                 if isinstance(x, ps.ParafusosMetalicos):
-                    x.oblongos = [(mapa.get(i, i), *resto) for i, *resto in x.oblongos]
+                    x.trocar_ids(mapa)
             for s in soldas:
                 x = copy.deepcopy(s)
                 x.id, x.principal, x.secundarias = cm.el._novo_id(), mapa[s.principal], [mapa[i] for i in s.secundarias]  # noqa: SLF001

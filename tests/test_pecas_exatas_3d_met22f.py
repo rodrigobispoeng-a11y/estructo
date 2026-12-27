@@ -370,3 +370,42 @@ def test_dois_edificios_em_duas_vistas(janela, qtbot):
     v = j.vista_principal.vista3d
     assert v.cena.detalhe is not None and not minhas & {s.elemento_id for s in v.cena.detalhe.solidos}
     j.janelas_3d.remove(w)
+
+
+# --- MET.22f3: os nomes num desenho só -----------------------------------------------------------------------------------
+class _Tela:
+    """O bastante de um renderer: câmera ortogonal de cima, um metro = 10 pontos, 400 × 300."""
+
+    def __init__(self, dpi=72):
+        from vtkmodules.vtkRenderingCore import vtkCamera
+        self.dpi, self.camera = dpi, vtkCamera()
+        self.camera.SetPosition(0, 0, 50)
+        self.camera.SetFocalPoint(0, 0, 0)
+        self.camera.SetViewUp(0, 1, 0)
+        self.camera.ParallelProjectionOn()
+        self.camera.SetParallelScale(15.0)
+        self.camera.SetClippingRange(1.0, 100.0)
+
+    def GetRenderWindow(self): return self
+    def GetDPI(self): return self.dpi
+    def GetSize(self): return 400, 300
+    def GetTiledAspectRatio(self): return 400 / 300
+    def GetActiveCamera(self): return self.camera
+
+
+def test_nomes_num_desenho_so_ficam_no_ponto_e_o_da_frente_vence():
+    from estructo_ui.vista3d.nomes_em_bloco import MARGEM, NomesEmBloco
+    rs = [m3.Rotulo("DET. 01", (0.0, 0.0, 0.0), ("a",)), m3.Rotulo("DET. 02", (1.0, 0.0, 5.0), ("b",)),      # a 10 pontos um do outro
+          m3.Rotulo("DET. 01", (10.0, 10.0, 0.0), ("c",)), m3.Rotulo("DET. 03", (90.0, 0.0, 0.0), ("d",))]   # o último, fora da tela
+    n, tela = NomesEmBloco(rs, False), _Tela()
+    n.atualizar(tela)
+    assert len(n.textos) == 3 and sorted(n.a_vista.tolist()) == [1, 2]
+    canto = np.array(n.malha.GetPoints().GetPoint(4 * n.a_vista.tolist().index(2))[:2])
+    assert canto == pytest.approx((200 + 100 - MARGEM, 150 + 100 - MARGEM), abs=1.0)
+    n.mostrar([rs[0], rs[2]])                                             # sem o da frente, o de trás aparece
+    n.atualizar(tela)
+    assert sorted(n.a_vista.tolist()) == [0, 2] and n.ator.n_rotulos == 2
+    antes = n.medidas.copy()
+    tela.dpi = 144                                                        # a escala do Windows
+    n.atualizar(tela)
+    assert n.medidas == pytest.approx(2 * antes, rel=0.1)

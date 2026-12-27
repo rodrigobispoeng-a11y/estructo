@@ -6,7 +6,8 @@ Pedido do Eng. Rodrigo sobre a captura: com seis chumbadores, a chapa de nó do 
 - Verificação nova, «Chapa no recorte do chumbador», e a solda no pilar sobe até ela aguentar os 45 kN da força mínima. No galpão do exemplo, a chapa de antes, soldada só no pilar, usava 251 % da solda
   e 177 % da chapa; agora são 98 % no recorte e 22 % nas soldas.
 - Com diagonais dos dois lados do pilar, as duas chapas descem.
-- Na folha de chapas, a recortada sai de esquadro com as bordas (380 × 264 no exemplo), e não no retângulo de menor área, que inclinava o pé.
+- Na folha de chapas, a recortada sai de esquadro com as bordas (380 × 264 no exemplo), e não no retângulo de menor área, que inclinava o pé. Vale se o retângulo não
+  cresce mais de 10 %. Outra chapa côncava, lançada fora de esquadro, também pode mudar de posição na folha e no CNC; a peça é a mesma.
 - A calculadora leva a chapa recortada para a conta da base.
 - `tools/bench/capturar_met20r.py <pasta> seis`: a calculadora com os chumbadores do meio no lugar da prancha.
 

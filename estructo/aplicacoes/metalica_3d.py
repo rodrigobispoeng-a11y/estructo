@@ -201,7 +201,7 @@ class _DoModelo:
             if c.perfil and not tipica:
                 self.meios["cantoneira"].append(meio)
         self.meios = {k: np.array(v, float).reshape(-1, 3) for k, v in self.meios.items()}
-        lancados = [(p, g.direcao) for g in edificio.parafusos_metalicos if not g.chumbador and not g.id.startswith(TIPICA) for p in g.lugares]
+        lancados = [(p, g.direcao) for g in edificio.parafusos_metalicos if not g.chumbador and not g.so_furo and not g.id.startswith(TIPICA) for p in g.lugares]
         self.pontos, self.direcoes = (np.array([x[k] for x in lancados], float).reshape(-1, 3) for k in (0, 1))
         self.pontos *= 1000
 

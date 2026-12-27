@@ -461,3 +461,24 @@ def test_pilar_no_lado_da_viga_inclinada(tmp_path, abaixo, apoio):
     a.viga(11760.0, (120.0, 2500.0, 10000.0 - MEIA), furos=False)
     p = _pilar(_montar(a, tmp_path), 9.0, AO_LADO / 1000)[0]
     assert p.nasce_em == apoio
+
+
+# --- AS.2l: o pilar no nível da base com o pé bem acima dela ------------------------------------------------------------
+@pytest.mark.parametrize("pe, avisa", [(400.0, False), (1200.0, True)])
+def test_pe_bem_acima_da_base_sem_nada_embaixo_avisa(tmp_path, pe, avisa):
+    """Até 50 cm acima da base o pé é do calço, da chapa ou de um bloco mais alto (D-3977). Acima disso o pilar fica no solo, e a leitura diz qual."""
+    a = _Advance()
+    _dois_andares(a)
+    a.pilar(6000.0 - pe, (3000.0, 2500.0, pe))
+    e, avisos = la.edificio(_gravar(a, tmp_path), "Galpão")
+    p, nasce, _morre, _lances = _pilar(e, 3.0, 2.5)
+    dele = [x for x in avisos if "bem acima da base" in x]
+    assert (p.nasce_em, nasce) == (SOLO, e.pavimentos[0].nome) and bool(dele) == avisa
+    assert not avisa or f"{p.nome} (1,20 m)" in dele[0] and "P1 " not in dele[0]
+
+
+def test_pilar_na_viga_de_cima_nao_avisa(tmp_path):
+    a = _Advance()
+    _dois_andares(a)
+    a.pilar(3460.0, (3000.0, AO_LADO, 2540.0))
+    assert not [x for x in la.edificio(_gravar(a, tmp_path), "Galpão")[1] if "bem acima da base" in x]

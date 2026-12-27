@@ -382,3 +382,31 @@ def test_a_barra_em_u_girada_tem_a_mesma_marca():
     de = lambda s, v: replace(_u(s, v), elemento=fb.BARRA).forma  # noqa: E731
     assert de(1000.0, 0.0) == de(4000.0, 0.0) and de(1000.0, 20.0) == de(4000.0, -20.0)
     assert de(1000.0, 20.0) != de(4000.0, 20.0)
+
+
+def test_a_leitura_so_do_que_mudou_ve_a_abertura_o_recorte_e_a_divisao(g):  # noqa: F811
+    """MT.1: depois de cada comando, a vista e o 3D refazem só as peças tocadas; o que saiu é igual ao edifício lido inteiro."""
+    from estructo.aplicacoes import vista_de_trabalho as av
+    from estructo.aplicacoes.solidos_prontos import SolidosProntos
+    from estructo.modelo import pecas_soldadas as ps
+    from estructo.modelo import recorte_de_chapas as rc
+    b, c = solta(g), ps.ChapaMetalica("CH1", origem=(30.0, 0.0, 5.0), contorno=[(0.0, 0.0), (0.4, 0.0), (0.4, 0.3), (0.0, 0.3)])
+    g.e.chapas_metalicas.append(c)
+    lidos, vistos = SolidosProntos(), []
+
+    def ver(diferenca=None) -> None:
+        if diferenca is not None:
+            lidos.mudou(diferenca)
+        novo = repr(lidos.ler(g.e))
+        assert novo == repr(av.prontos(g.e))
+        vistos.append(novo)
+    ver()
+    for d in (lambda: lgm.lancar(g.e, gl.candidatas(g.e, lgm.ABERTURA, [b.id], {})),
+              lambda: rc.recortar(g.e, c.id, rc.circulo(0.2, 0.15, 0.1)),
+              lambda: es.dividir(g.e, [b.id], distancia=1.0)):
+        feita = lgm.ajustar_ligacoes(g.e, d())
+        ver(g.h.executar(feita) or feita)
+    assert len(set(vistos)) == 4
+    for k in (2, 1, 0):
+        ver(g.h.desfazer())
+        assert vistos[-1] == vistos[k]

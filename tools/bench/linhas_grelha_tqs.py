@@ -69,7 +69,7 @@ def main(argv) -> int:
     nosso = linhas([(xy[b.no_i], xy[b.no_j]) for b in g.barras if b.tipo == "grelha_laje"])
     for nome, falta in (("só no TQS", faltam(tqs, nosso)), ("só no Estructo", faltam(nosso, tqs))):
         print(f"{nome}: {sum(t[0] for t in falta):.1f} m")
-        for t in falta[:20]:
+        for t in falta:
             print("  %5.2f m em %s = %.2f, de %.2f a %.2f" % t)
     return 0
 

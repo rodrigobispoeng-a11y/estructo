@@ -36,16 +36,23 @@ def _pontas(obra, ident: str, onde: str) -> list[tuple]:
     return saida
 
 
+def _alcance(obra, ident: str) -> float:
+    """m: até onde um corte é da ponta; na peça curta, a metade dela, para não tomar o da outra."""
+    pontos = [p for _q, p, _n, _s in _pontas(obra, ident, lm.NAS_DUAS_PONTAS)]
+    return min([NA_PONTA, *(math.dist(a, b) / 2 for a, b in zip(pontos[::2], pontos[1::2]))])
+
+
 def _quem_ja_esta(obra, ident: str, ponta) -> str:
     """O nome da ligação que já corta ou fecha esta ponta."""
+    perto = _alcance(obra, ident)
     for y in obra.e.ligacoes_metalicas:
         if y.id == obra.x.id or ident not in y.pecas:
             continue
-        if any(i == ident and min(math.dist(a, ponta), math.dist(b, ponta)) < NA_PONTA for i, a, b, _n in y.cortes):
+        if any(i == ident and min(math.dist(a, ponta), math.dist(b, ponta)) < perto for i, a, b, _n in y.cortes):
             return y.nome
         if y.tipo == lm.TAMPA:
             feitas = set(y.criadas.values())
-            if any(c.id in feitas and math.dist(c.origem, ponta) < NA_PONTA for c in obra.e.chapas_metalicas):
+            if any(c.id in feitas and math.dist(c.origem, ponta) < perto for c in obra.e.chapas_metalicas):
                 return y.nome
     return ""
 
@@ -55,9 +62,9 @@ def sem_a_tampa(edificio, x, f) -> None:
     for y in edificio.ligacoes_metalicas:
         if y.tipo != lm.TAMPA or y.pecas[0] not in x.pecas:
             continue
-        feitas = set(y.criadas.values())
+        feitas, perto = set(y.criadas.values()), _alcance(gl._Obra(edificio, x), y.pecas[0])  # noqa: SLF001
         for c in (c for c in edificio.chapas_metalicas if c.id in feitas):
-            if any(i == y.pecas[0] and min(math.dist(a, c.origem), math.dist(b, c.origem)) < NA_PONTA for i, a, b, _n in f.cortes):
+            if any(i == y.pecas[0] and min(math.dist(a, c.origem), math.dist(b, c.origem)) < perto for i, a, b, _n in f.cortes):
                 raise LigacaoInvalida(f"a ponta da peça já é da tampa {y.nome}: apague-a antes")
 
 

@@ -175,6 +175,38 @@ def test_quatro_vigas_em_cruz_dao_duas_ligacoes():
         h.executar(lm.lancar(e, um([ids[0], *ids[3:]])))
 
 
+def test_na_mesma_acao_a_segunda_chapa_ve_o_rasgo_da_primeira():
+    projeto, e, ids = _cruz()
+    novas, puladas = lp.candidatas(e, lm.DUAS, ids, {"atravessa": True}), []
+    cm.Historico(projeto).executar(lm.lancar(e, novas, puladas=puladas))
+    assert len(novas) == 2 and [x.nome for x in e.ligacoes_metalicas] == ["DV1"] and "DV1 já atravessa" in puladas[0]
+
+
+def test_subir_as_quatro_vigas_leva_as_duas_chapas():
+    """A 1,20 e a 1,70 m; meio metro acima, a primeira vai para onde a segunda estava, e a segunda também subiu."""
+    projeto, e, ids = _cruz()
+    e.barras_metalicas[0].fim = (0.0, 0.0, 4.0)
+    for b in e.barras_metalicas[3:]:
+        b.inicio, b.fim = (*b.inicio[:2], 1.7), (*b.fim[:2], 1.7)
+    h = cm.Historico(projeto)
+    for tres in (ids[:3], [ids[0], *ids[3:]]):
+        h.executar(lm.lancar(e, lp.candidatas(e, lm.DUAS, tres, {"atravessa": True})))
+    sobem = tuple(cm.Entrada(b.id, "BarraMetalica", "", antes=b, depois=replace(b, inicio=(*b.inicio[:2], b.inicio[2] + 0.5), fim=(*b.fim[:2], b.fim[2] + 0.5)))
+                  for b in e.barras_metalicas[1:])
+    h.executar(lm.ajustar_ligacoes(e, cm.Diferenca("subir", e.id, alterados=sobem)))
+    assert [(x.problema, len(x.rasgos)) for x in e.ligacoes_metalicas] == [("", 2), ("", 2)]
+
+
+def test_no_pilarete_a_tampa_de_cima_deixa_a_base():
+    projeto, e, ids = _cruz()
+    e.barras_metalicas[0].fim = (0.0, 0.0, 0.3)
+    del e.barras_metalicas[1:]
+    h = cm.Historico(projeto)
+    for tipo in (lm.TAMPA, lm.BASE):
+        h.executar(lm.lancar(e, lp.candidatas(e, tipo, ids[:1])))
+    assert [x.tipo for x in e.ligacoes_metalicas] == [lm.TAMPA, lm.BASE]
+
+
 def test_a_chapa_no_canto_do_tubo_se_recusa():
     """Tubo de 150: a face vai até 75 mm do eixo, e o canto toma 3 paredes de 6,3. A 60 mm, com meia alma e a chapa, passa de 56."""
     projeto, e, ids = _cruz(y=0.06)

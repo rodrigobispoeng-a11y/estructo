@@ -668,7 +668,8 @@ def _com_o_feito(x: LigacaoMetalica, feito=None) -> LigacaoMetalica:
     """Cópia da ligação com as peças e os cortes que ela acaba de gerar; sem `feito`, a que ainda vai se refazer: os de antes já não valem."""
     novo = copy.copy(x)
     novo.criadas = {k: o.id for k, o in feito.objetos().items()} if feito is not None else {}
-    novo.cortes, novo.recortes, novo.desvios = (list(feito.cortes), list(feito.recortes), list(feito.desvios)) if feito is not None else ([], [], [])
+    for campo in ("cortes", "recortes", "desvios", "rasgos"):
+        setattr(novo, campo, list(getattr(feito, campo)) if feito is not None else [])
     return novo
 
 

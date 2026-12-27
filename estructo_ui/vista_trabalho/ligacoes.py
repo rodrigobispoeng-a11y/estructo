@@ -647,6 +647,7 @@ class ModoLigacoes:
 
     def _reler_ligacao(self) -> None:
         """Desfeita, refeita ou mudada noutra tela."""
+        self._esquecer_caixas()
         if self.copia is not None and self._modelo_da_copia() is None:
             self.usar(qd.SELECIONAR)
             self.avisar("A ligação que estava sendo copiada não existe mais.")

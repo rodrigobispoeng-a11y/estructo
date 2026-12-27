@@ -328,7 +328,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   chapa com as linhas de parafusos se refazendo ao vivo, cotas que se digitam no lugar e − e + de linhas e colunas, no plano e no 3D (D-3840 a D-3842). Pronto com ok visual
 - [x] MET.36b No desenho: clicar na solda e mudar a perna, choques em vermelho durante o arraste, acrescentar enrijecedor sem sair do 3D (D-3843). Pronto com ok visual
 - [x] MET.40 Caixa cinza da ligação, como no Advance Steel (pedido do Eng. Rodrigo, 27/12/2026): as 12 arestas em volta das chapas, dos parafusos e dos chumbadores
-  aparecem quando se escolhe uma peça da ligação, na vista de trabalho e nas janelas 3D; o clique na caixa escolhe a ligação inteira. Feito, espera o ok visual
+  aparecem com o mouse sobre a ligação ou com uma peça dela escolhida, na vista de trabalho e nas janelas 3D; o clique na caixa escolhe a ligação inteira. Feito, espera o ok visual
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
 

@@ -161,3 +161,95 @@ def test_o_clique_que_nao_e_da_caixa(vista):  # noqa: F811
     assert editor.caixas
     c = editor.caixas[0]
     assert cx.no_ponto([replace(c, pecas=())], lambda p: (1000 * p[0], 1000 * p[2]), (1000 * c.arestas[0][0][0], 1000 * c.arestas[0][0][2]), 4) is None
+
+
+@pytest.mark.parametrize("em_3d", [True, False])
+def test_o_mouse_sobre_a_ligacao_mostra_a_caixa(vista, em_3d):  # noqa: F811
+    from PySide6.QtCore import QEvent
+    from PySide6.QtTest import QTest
+    e, v = vista
+    v.usar(lgm.TOPO)
+    v._peca_clicada(e.pilares[0].id, False)
+    v._peca_clicada(e.pavimentos[1].vigas[0].id, False)
+    assert v.aplicar_ligacao()
+    x = e.ligacoes_metalicas[0]
+    if not em_3d:
+        v._trocar_quadro(False)
+        v._mostrar(enquadrar=True)
+    v._peca_clicada("", False)
+    q, editor = v.quadro, v.quadro.editor
+    q.resize(900, 600)
+    q.grab()
+    centro = np.mean(cx.das_pecas(e, [x.id])[0].arestas, axis=(0, 1))
+    pontos = np.random.default_rng(0).uniform(-5, 5, (6, 3))
+    assert np.allclose(editor._projetar(pontos), [editor.na_tela(p).toTuple() for p in pontos])
+    assert not editor.caixas and editor.apontada is None
+    onde = editor.na_tela(centro).toPoint()
+    QTest.mouseMove(q, onde)
+    assert editor.apontada.ligacao == x.id and not v.selecao                           # só aponta: nada foi escolhido
+    QTest.mouseMove(q, onde + type(onde)(200, 120))
+    assert editor.apontada is None
+    QTest.mouseMove(q, onde)
+    v.mudar_layers("ocultar_pecas", list(x.criadas.values()))
+    QTest.mouseMove(q, onde + type(onde)(1, 0))
+    assert editor.apontada is None                                                     # as peças estão ocultas
+    v.mudar_layers("reexibir_pecas")
+    q.grab()                                                                           # a vista plana se ajusta de novo ao desenho
+    QTest.mouseMove(q, editor.na_tela(centro).toPoint())
+    assert editor.apontada is not None
+    q.leaveEvent(QEvent(QEvent.Type.Leave))
+    assert editor.apontada is None
+
+
+def test_o_mouse_no_3d_principal(g, qtbot):  # noqa: F811
+    from estructo_ui.vista3d.widget import Vista3D
+    x = fazer(g, lgm.TOPO, g.v1, g.p1)[0]
+    outra = fazer(g, lgm.BASE, g.p1)[0]
+    v = Vista3D()
+    qtbot.addWidget(v)
+    v.carregar(g.e)
+    v.enquadrar([x.criadas["CH"]])
+    caixa = cx.das_pecas(g.e, [x.id])[0]
+    centro = np.mean(caixa.arestas, axis=(0, 1))
+    r = v.renderer
+    pontos = centro + np.random.default_rng(0).uniform(-0.3, 0.3, (6, 3))
+    assert np.allclose(r.pontos_na_tela(pontos), [r.ponto_na_tela(p) for p in pontos], atol=1.0)
+    assert caixa.perto(centro, 0.0) and not caixa.perto(centro + (2.0, 0, 0), 0.3)
+    v._pedir_caixa(*map(round, r.ponto_na_tela(centro)))
+    qtbot.waitUntil(lambda: v.apontada is not None, timeout=2000)
+    assert v.apontada.ligacao == x.id and not v.cena.selecao and r._caixas is not None
+    escolhidas = []
+    v.areaEscolhida.connect(lambda ids, soma: escolhidas.append(ids))
+    a, b = v.apontada.arestas[0]
+    assert v.clicar(*map(round, r.ponto_na_tela((np.array(a) + b) / 2))) == x.id and escolhidas == [frozenset(caixa.pecas)]
+    grande = replace(caixa, ligacao="outra", arestas=tuple((tuple(centro + 3 * (np.array(p) - centro)), tuple(centro + 3 * (np.array(q) - centro))) for p, q in caixa.arestas))
+    sob = v._todas_as_caixas
+    sob._caixas, sob._pontos = [grande, caixa], np.array([grande.arestas, caixa.arestas]).reshape(-1, 3)
+    v.apontada = grande
+    v.apontar_caixa(*map(round, r.ponto_na_tela(centro)))
+    assert v.apontada == caixa                                                         # a menor toma o lugar da grande que a cobre
+    v._largar_caixa()
+    assert v.apontada is None and r._caixas is None
+    v.apontar_caixa(2, 2)
+    assert v.apontada is None or v.apontada.ligacao != outra.id
+    v.cena.ocultar(caixa.pecas)
+    v.desenhar()
+    v.apontar_caixa(*map(round, r.ponto_na_tela(centro)))
+    assert v.apontada is None                                                          # oculta a ligação, a caixa não aparece
+
+
+def test_a_ligacao_apagada_nao_deixa_caixa(vista):  # noqa: F811
+    e, v = vista
+    v.usar(lgm.TOPO)
+    v._peca_clicada(e.pilares[0].id, False)
+    v._peca_clicada(e.pavimentos[1].vigas[0].id, False)
+    assert v.aplicar_ligacao()
+    v._peca_clicada("", False)
+    sob, editor = v._todas_as_caixas, v.quadro.editor
+    centro = np.mean(cx.das_pecas(e, [e.ligacoes_metalicas[0].id])[0].arestas, axis=(0, 1))
+    v.quadro.grab()
+    editor.apontar_caixa(editor.na_tela(centro))
+    v._escolher_pela_caixa(editor.apontada, False)
+    assert v.apagar_escolhidos()
+    v.recarregar()
+    assert editor.apontada is None and not sob.achar(e, editor._projetar, editor.na_tela(centro).toTuple(), 4)

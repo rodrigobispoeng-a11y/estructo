@@ -3,6 +3,7 @@
 xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met40.py <pasta de saída>"""
 import sys
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -17,6 +18,7 @@ def main(saida: Path) -> None:
     from test_joelho_e_cumeeira_as4h import portico
     from test_macros_de_ligacao_met28 import fazer, galpao
 
+    from estructo.aplicacoes import caixa_da_ligacao as cx
     from estructo.geometria import ligacoes_metalicas as gl
     from estructo.modelo import ligacoes_modelo as lgm
     from estructo_ui.janela_principal import JanelaPrincipal
@@ -58,6 +60,9 @@ def main(saida: Path) -> None:
     foto(v, "3b-ligacao-inteira")
     v._peca_clicada("", False)  # noqa: SLF001
     foto(v, "4-sem-escolher")
+    onde = v.quadro_3d.editor.na_tela([sum(c) / 24 for c in zip(*(p for r in cx.das_pecas(_e, [simples.id])[0].arestas for p in r))]).toPoint()
+    QTest.mouseMove(v.quadro_3d, onde)
+    foto(v, "7-mouse-na-ligacao")
     v.hide()
     janela = j.abrir_vista3d_em_janela()
     janela.resize(1500, 940)
@@ -68,6 +73,11 @@ def main(saida: Path) -> None:
     QTest.qWait(300)
     vista.enquadrar(vista.cena.selecao)
     foto(janela, "5-janela-3d")
+    j._ao_clicar_elemento("", False)  # noqa: SLF001
+    centro = [sum(c) / 24 for c in zip(*(p for r in cx.das_pecas(_e, [topo.id])[0].arestas for p in r))]
+    vista.renderer.definir_camera(replace(vista.renderer.camera(), escala_ortogonal=3 * vista.renderer.camera().escala_ortogonal))
+    vista.apontar_caixa(*map(round, vista.renderer.ponto_na_tela(centro)))
+    foto(janela, "8-janela-3d-mouse")
     janela.hide()
 
     _j, e, v = abrir(portico().projeto)

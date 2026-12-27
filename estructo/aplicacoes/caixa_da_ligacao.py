@@ -26,7 +26,16 @@ class Caixa:
     ligacao: str                 # o id
     nome: str
     pecas: tuple[str, ...]       # as chapas e os grupos de parafusos da ligação
-    arestas: tuple               # m: as 12, ((a, b), ...)
+    arestas: tuple               # m: as 12, ((a, b), ...); as três primeiras saem do mesmo canto
+
+    def perto(self, ponto, folga: float) -> bool:
+        """O ponto do edifício dentro da caixa, ou a até `folga` (m) das faces dela."""
+        canto, *pontas = np.array([self.arestas[0][0], *(b for _a, b in self.arestas[:3])], float)
+        for eixo in pontas - canto:
+            medida = float(np.linalg.norm(eixo))
+            if not -folga <= float((np.array(ponto, float) - canto) @ eixo) / medida <= medida + folga:
+                return False
+        return True
 
 
 def das_pecas(edificio, ids) -> list[Caixa]:
@@ -75,3 +84,27 @@ def no_ponto(caixas, na_tela, q, raio: float) -> Caixa | None:
         if c.pecas and np.ptp(np.array(arestas).reshape(-1, 2), axis=0).max() >= MINIMO_PX:
             achados.append((min(_distancia_ao_segmento(q, a, b)[0] for a, b in arestas), k))
     return caixas[min(achados)[1]] if achados and min(achados)[0] <= raio else None
+
+
+class SobOCursor:
+    """As caixas de todas as ligações, para o mouse que passa. Montadas no primeiro uso; `esquecer` a cada mudança do modelo."""
+
+    def __init__(self) -> None:
+        self.esquecer()
+
+    def esquecer(self) -> None:
+        self._de = self._caixas = None
+
+    def achar(self, edificio, projetar, q, raio: float) -> list[Caixa]:
+        """As que cobrem o ponto `q` da tela, a menor primeiro. `projetar`: matriz n × 3 do edifício → n × 2 da tela (NaN atrás do olho)."""
+        if self._de is not edificio:
+            self._de, self._caixas = edificio, das_pecas(edificio, [x.id for x in edificio.ligacoes_metalicas])
+            self._pontos = np.array([c.arestas for c in self._caixas], float).reshape(-1, 3)
+        if not self._caixas:
+            return []
+        from shapely.geometry import MultiPoint, Point
+        tela, q = np.asarray(projetar(self._pontos)).reshape(len(self._caixas), -1, 2), np.array(q, float)
+        lo, hi = tela.min(1), tela.max(1)
+        achadas = np.flatnonzero(((lo - raio <= q) & (q <= hi + raio)).all(1))
+        achadas = [k for k in achadas if MultiPoint(tela[k]).convex_hull.distance(Point(q)) <= raio]
+        return [self._caixas[k] for k in sorted(achadas, key=lambda k: float(np.prod(hi[k] - lo[k])))]

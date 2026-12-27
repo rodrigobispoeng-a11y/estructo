@@ -876,6 +876,14 @@ class RendererVTK:
         x, y, _ = self.ren.GetDisplayPoint()
         return x, y
 
+    def pontos_na_tela(self, pontos) -> np.ndarray:
+        """`ponto_na_tela` de muitos pontos (n × 3) de uma vez; atrás do olho, NaN."""
+        m = self.ren.GetActiveCamera().GetCompositeProjectionTransformMatrix(self.ren.GetTiledAspectRatio(), -1.0, 1.0)
+        m = np.array([[m.GetElement(i, k) for k in range(4)] for i in range(4)])
+        q = np.asarray(pontos, float).reshape(-1, 3) @ m[:, :3].T + m[:, 3]
+        w = np.where(q[:, 3:] > 1e-9, q[:, 3:], np.nan)
+        return (q[:, :2] / w + 1.0) / 2.0 * self.ren.GetSize() + self.ren.GetOrigin()
+
     def escolher(self, x: int, y: int, raio: int = RAIO_ESCOLHA, peca: bool = False) -> str | None:
         """Elemento sob o pixel (x, y) da janela (origem embaixo à esquerda, como no VTK), pelo buffer de IDs
         (`vtkHardwareSelector`): o desenho com uma cor por triângulo respeita o corte, o modo e o ocultar. Sem acerto

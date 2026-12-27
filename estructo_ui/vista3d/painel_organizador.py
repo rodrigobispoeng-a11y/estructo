@@ -11,12 +11,13 @@ import weakref
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QAction, QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QLabel, QLineEdit,
-                               QListWidget, QListWidgetItem, QToolBar, QVBoxLayout)
+                               QListWidgetItem, QToolBar, QVBoxLayout)
 
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista3d.lista_com_marca import ListaComMarca
 
 TIPOS_ORGANIZADOR = ("Pilar", "Viga", "Laje", "Sapata", "Bloco", "Estaca", "Tubulão", "Escada", "Muro", "Consolo",
-                     "Barra metálica", "Chapa metálica", "Parafusos")
+                     "Barra metálica", "Chapa metálica", "Parafusos", "Fechamento")
 # cores dos grupos por tipo (as da planta e do DXF 3D, mais claras para o concreto): pilar vermelho, viga verde, laje
 # cinza, fundações laranja, escada ciano, muro azul
 CORES_POR_TIPO = {"Pilar": (0.86, 0.36, 0.36), "Viga": (0.42, 0.70, 0.45), "Laje": (0.72, 0.72, 0.72),
@@ -24,11 +25,13 @@ CORES_POR_TIPO = {"Pilar": (0.86, 0.36, 0.36), "Viga": (0.42, 0.70, 0.45), "Laje
                   "Tubulão": (0.80, 0.50, 0.25),
                   "Escada": (0.35, 0.72, 0.78), "Muro": (0.40, 0.52, 0.82), "Parede": (0.40, 0.52, 0.82),
                   "Consolo": (0.90, 0.50, 0.44), "Barra metálica": (0.30, 0.52, 0.60),
-                  "Chapa metálica": (0.85, 0.62, 0.25), "Parafusos": (0.35, 0.35, 0.38)}
+                  "Chapa metálica": (0.85, 0.62, 0.25), "Parafusos": (0.35, 0.35, 0.38),
+                  "Fechamento": (0.62, 0.70, 0.76)}
 ROTULO_TIPO = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapatas", "Bloco": "Blocos",
                "Estaca": "Estacas", "Tubulão": "Tubulões", "Escada": "Escadas", "Muro": "Muros", "Parede": "Paredes",
                "Consolo": "Consolos", "Barra metálica": "Barras metálicas",
-               "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos"}
+               "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos",
+               "Fechamento": "Telhas e painéis"}
 
 
 def amostra(cor, tamanho: int = 14) -> QIcon:
@@ -131,12 +134,12 @@ class PainelOrganizador(QFrame):
             a.triggered.connect(funcao)
             self.acoes[chave] = a
         col.addWidget(self.ferramentas)
-        self.lista = QListWidget()
+        self.lista = ListaComMarca()
         self.lista.setObjectName("tc_lista_grupos")
         self.lista.setFrameShape(QFrame.Shape.NoFrame)
         self.lista.setSpacing(2)
-        self.lista.itemClicked.connect(lambda item: self.janela.selecionar_grupo(item.data(self.ID)))
-        self.lista.itemDoubleClicked.connect(lambda item: self.janela.pedir_editar_grupo(item.data(self.ID)))
+        self.lista.linhaClicada.connect(lambda item: self.janela.selecionar_grupo(item.data(self.ID)))
+        self.lista.linhaDuploClicada.connect(lambda item: self.janela.pedir_editar_grupo(item.data(self.ID)))
         self.lista.itemChanged.connect(self._olho)
         self.lista.currentItemChanged.connect(lambda *_: self._atualizar_botoes())
         col.addWidget(self.lista, 1)

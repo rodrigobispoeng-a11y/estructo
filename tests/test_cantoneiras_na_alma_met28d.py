@@ -207,7 +207,7 @@ def test_importar_na_viga_com_o_recorte():
     x = dimensionada_no(g, lgp.VIGA, p, [na_v1(g)[0].pecas])
     assert not importar(g).fora and il.situacao(g.e, x := do_projeto(g, x.id)).nome == il.NO_3D
     v = macro(g, x).parametros
-    assert (v["recorte_cima"], v["recorte_baixo"], v["recorte_comprimento"]) == (p.recorte_cima, p.recorte_baixo, p.recorte_comprimento) == (20.0, 0.0, 90.0)
+    assert (v["recorte_cima"], v["recorte_baixo"], v["recorte_comprimento"], v["recorte_raio"]) == (p.recorte_cima, p.recorte_baixo, p.recorte_comprimento, p.recorte_raio) == (20.0, 0.0, 90.0, 10.0)
 
 
 def test_o_que_a_macro_nao_repete():
@@ -284,3 +284,11 @@ def test_no_ifc_a_cantoneira_e_uma_barra_com_o_perfil(g, tmp_path):
     exportar_edificio(g.e, tmp_path / "a.ifc", g.projeto)
     m = ifcopenshell.open(str(tmp_path / "a.ifc"))
     assert [q.ObjectType for q in m.by_type("IfcMember") if q.Name.startswith("CL1")] == [L, L] and not m.by_type("IfcPlate")
+
+
+def test_a_cantoneira_da_macro_nao_se_estende(g):
+    from estructo.modelo import ajuste_de_pecas as aj
+    from estructo.modelo.comandos import ComandoRecusado
+    [x] = fazer(g, CL, g.v1, g.p1)
+    with pytest.raises(ComandoRecusado, match="cantoneira de ligação"):
+        aj.estender(g.e, pecas(g, x)[0].id, 0, g.p1.id)

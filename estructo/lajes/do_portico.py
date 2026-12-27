@@ -25,7 +25,6 @@ import numpy as np
 
 from estructo import criterios as cr
 from estructo.analitico.combinacoes import CombinacaoAnalise
-from estructo.fundacoes.blocos import cargas as cb
 
 CRITERIO = "lajes_esforcos_do_portico"
 ATRIBUTO = "_lajes_do_portico"           # no Projeto: {id do edifício: (chave do modelo, {planta: dados})}

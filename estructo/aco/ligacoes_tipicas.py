@@ -93,7 +93,7 @@ def _lancar(edificio, pares: list[_Par], valores: dict, tipo: str, aco: str) -> 
     for e in dif.criados:                                    # o critério tem mais aços que a lista das macros
         if e.tipo == "ChapaMetalica":
             e.objeto.aco = aco
-    _ids_fixos([e.objeto for e in dif.criados])
+    ids_fixos([e.objeto for e in dif.criados])
     novo = copy.copy(edificio)
     listas = {"ChapaMetalica": "chapas_metalicas", "ParafusosMetalicos": "parafusos_metalicos", "SoldaMetalica": "soldas_metalicas",
               "LigacaoMetalica": "ligacoes_metalicas"}
@@ -102,7 +102,7 @@ def _lancar(edificio, pares: list[_Par], valores: dict, tipo: str, aco: str) -> 
     return novo, fora
 
 
-def _ids_fixos(objetos) -> None:
+def ids_fixos(objetos) -> None:
     """Os mesmos ids a cada vez que se detalha, tirados da ligação."""
     mapa = {i: f"{x.id}:{chave}" for x in objetos if isinstance(x, lm.LigacaoMetalica) for chave, i in x.criadas.items()}
     for x in objetos:

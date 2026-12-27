@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import combinations, pairwise
 
@@ -234,6 +235,21 @@ def solido(g: lm.Ligacao, p: lm.Peca) -> Solido:
     return Solido(p.nome, p.grupo, partes, p.barra)
 
 
+def _coroa(raio: float, t: float) -> list[np.ndarray]:
+    """A parede do tubo redondo em 72 pedaços convexos."""
+    v = [np.array([math.sin(k), math.cos(k)]) for k in np.linspace(0, 2 * np.pi, 73)]
+    return [np.array([raio * i, raio * j, (raio - t) * j, (raio - t) * i]) for i, j in pairwise(v)]
+
+
+def _tubo_redondo(g: lm.Ligacao, barra: str) -> list[np.ndarray]:
+    """O tubo soldado de topo com a seção de verdade; na análise ele é um polígono. As faces dele vão no X da ligação."""
+    faces = [p for p in g.pecas if p.barra == barra]
+    c = np.concatenate([q for p in faces for q in p.poligonos])
+    a, b = c.min(axis=0), c.max(axis=0)
+    return [_prisma(np.array([(a[0], (a[1] + b[1]) / 2 + y, (a[2] + b[2]) / 2 + z) for y, z in q]), (b[0] - a[0]) * X)
+            for q in _coroa(g.em_faces[barra] / 2, faces[0].t)]
+
+
 def _tubo_rasgado(g: lm.Ligacao, q: lm.TuboRasgado) -> list[np.ndarray]:
     """O tubo com a seção de verdade e o rasgo na largura em que é cortado, com a folga da chapa. Na análise o redondo é um polígono e o rasgo, a chapa justa."""
     e = next(x for x in g.extremos if x.barra == q.barra)
@@ -242,8 +258,7 @@ def _tubo_rasgado(g: lm.Ligacao, q: lm.TuboRasgado) -> list[np.ndarray]:
     a, fim = float((dela @ u).min()), float((dela @ u).max())
     h, b, t, vao = q.ponta.largura / 2000, _largura_do_tubo(g, q) / 2000, q.ponta.tubo.parede / 1000, _largura_do_rasgo(q) / 2000
     if q.redondo:
-        v = [np.array([math.sin(k), math.cos(k)]) for k in np.linspace(0, 2 * np.pi, 73)]
-        paredes = [Polygon([h * i, h * j, (h - t) * j, (h - t) * i]) for i, j in pairwise(v)]
+        paredes = [Polygon(x) for x in _coroa(h, t)]
     else:
         paredes = [box(-b, h - t, b, h), box(-b, -h, b, t - h), box(-b, t - h, t - b, h - t), box(b - t, t - h, b, h - t)]
     cortadas = [x for p in paredes for lado in (box(-1, -1, -vao, 1), box(vao, -1, 1, 1)) if (x := p.intersection(lado)).area > 1e-9]
@@ -275,7 +290,9 @@ def solidos(g: lm.Ligacao) -> list[Solido]:
             redondos[x.barra].partes += x.partes
             continue
         s.append(x)
-        if x.barra in g.redondos:
+        if x.barra in g.em_faces:
+            x.partes, redondos[x.barra] = _tubo_redondo(g, x.barra), Solido(x.nome, x.grupo, [], x.barra)
+        elif x.barra in g.redondos:
             redondos[x.barra] = x
     for b in g.parafusos:
         cabeca, porca = lm.pontas_do_parafuso(g, b)
@@ -358,7 +375,7 @@ def projetar(vista: Vista, lista: list[Solido]) -> Vista:
     na_frente = unary_union(vista.cortadas) if vista.cortadas else Polygon()
     for s, area, perto, _pedacos in cenas:
         # a chapa colada na alma fica na frente dela, mas atrás do raio de concordância, que é da mesma peça: ali cada pedaço conta com a profundidade dele
-        na_alma = s.nome.startswith(lt.CHAPA_DA_ALMA)
+        na_alma = s.nome.startswith((lt.CHAPA_DA_ALMA, "Chapa de topo"))
         cobre = unary_union([b for o, a, z, ps in cenas if o is not s and z < perto for b in ([q for q, zq in ps if zq < perto] if na_alma else [a])] + [na_frente]).buffer(-2e-5)
         borda = _limpo(area).boundary
         for linha, oculta in ((borda.difference(cobre), False), (borda.intersection(cobre), True)):
@@ -714,6 +731,7 @@ class Cordao:
     peca: str                                               # e a peça dele
     trechos: int = 1                                        # na aba deitada, quantas bordas dela o cordão percorre
     comprimento: float = 0.0                                # mm, para escrever; 0 = a borda toda
+    em_volta: bool = False                                  # o mesmo filete em todo o contorno da barra
 
     @property
     def nota(self) -> str:
@@ -721,10 +739,22 @@ class Cordao:
         return " ".join(x for x in ("TIP." if self.bordas > 1 else "", f"{self.trechos} LADOS" if self.trechos > 1 else "") if x)
 
 
+def _em_volta(g: lm.Ligacao, fora: set[str]) -> list[list[lm.Solda]]:
+    """Os filetes iguais que se emendam em volta de uma barra, menos os das barras `fora`: cada ponta de um é a ponta de outro (o tubo soldado de topo)."""
+    grupos: dict[tuple, list[lm.Solda]] = {}
+    for s in g.soldas:
+        if (barra := g.peca(s.de).barra) and barra not in fora:
+            grupos.setdefault((barra, s.na), []).append(s)
+    pontas = lambda v: Counter(tuple(np.round(x, 5)) for s in v for x in (s.a, s.b))  # noqa: E731
+    return [v for v in grupos.values() if len(v) > 2 and len({round(s.perna, 1) for s in v}) == 1 and set(pontas(v).values()) == {2}]
+
+
 def cordoes(g: lm.Ligacao) -> list[Cordao]:
     grupos: dict[tuple, dict[tuple, list]] = {}
     tubos = {q.barra for q in g.tubos}
-    for s in (s for s in g.soldas if g.peca(s.de).barra not in tubos):
+    voltas = _em_volta(g, tubos)
+    na_volta = {id(s) for v in voltas for s in v}
+    for s in (s for s in g.soldas if g.peca(s.de).barra not in tubos and id(s) not in na_volta):
         perna = round(s.perna, 1)
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
         # as metades de uma borda (por dentro, à esquerda e à direita da alma) são da mesma borda; as duas abas da cantoneira soldam-se em peças diferentes
@@ -738,6 +768,10 @@ def cordoes(g: lm.Ligacao) -> list[Cordao]:
         (peca, na), lista = next(iter(bordas.items()))
         dois = not onde and all(any(a @ b < -0.5 for (_, a), (_, b) in combinations(v, 2)) for v in bordas.values())
         r.append(Cordao(de, _familia(g.peca(na)), perna, dois, len(bordas), max(lista, key=lambda q: q[0][2] - 1e-3 * q[0][1])[0], peca, len(lista) if onde else 1))
+    for v in voltas:
+        s = max(v, key=lambda s: float(s.a[2] + s.b[2] - 1e-3 * (s.a[1] + s.b[1])))
+        meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
+        r.append(Cordao(_sem_outro_lado(g.peca(s.de).barra), _familia(g.peca(s.na)), round(s.perna, 1), False, 1, meio, s.de, em_volta=True))
     for q in g.tubos:                                       # um símbolo por tubo: em cima e embaixo dele, nos dois lados da chapa
         s = max((s for s in g.soldas if g.peca(s.de).barra == q.barra), key=lambda s: float(s.a[2] + s.b[2] - 1e-3 * s.a[1]))
         meio = tuple(np.round((np.asarray(s.a, float) + np.asarray(s.b, float)) / 2, 5))
@@ -821,7 +855,7 @@ class _Prancha(pd._Det):
 
     def cadeia(self, valores, fixo: float, lado, afastamento: float, k: float, sai: bool = True) -> None:
         """Cotas seguidas entre `valores` (cm de papel, no eixo da cadeia), com o objeto em `fixo`; `k` leva cm de papel a mm. O número que não cabe entre
-        as chamadas sai pela ponta da cadeia ou, no meio dela e quando não `sai`, sobe uma linha."""
+        as chamadas sai pela ponta da cadeia ou, no meio dela, quando não `sai` e onde já há outro número, sobe uma linha."""
         v = sorted({round(x, 6) for x in valores})
         v = [a for a, b in pairwise(v) if b - a > 0.01] + v[-1:]
         deitada, filas = lado[0] == 0, {}                   # nível de texto → trechos ocupados
@@ -833,10 +867,12 @@ class _Prancha(pd._Det):
             for r, t in c.linhas:
                 self.linha(ec.NIVEL_COTAS, r, t)
             onde, m, meia = c.insercao, (a + b) / 2, largura(texto, c.altura) / 2
-            if cabe[n] or 0 < n < len(partes) - 1 or not sai:
+            (tx, ty), l = onde, 2 * meia
+            tomado = not cabe[n] and sai and not self.livre(*((tx, ty, tx + l, ty + c.altura) if deitada else (tx - c.altura, ty, tx, ty + l)))
+            if cabe[n] or 0 < n < len(partes) - 1 or not sai or tomado:
                 nivel = 0 if cabe[n] else next(i for i in range(1, 9) if all(m + meia + 0.08 < x or m - meia - 0.08 > y for x, y in filas.get(i, ())))
                 filas.setdefault(nivel, []).append((m - meia, m + meia))
-                fora = afastamento + 0.1 + 0.28 * nivel
+                fora = afastamento + 0.1 + (0.18 if tomado and nivel == 1 else 0.28 * nivel)         # na ponta, sem chegar à cadeia de fora
                 onde = (m - meia, fixo + lado[1] * fora - (c.altura if lado[1] < 0 else 0.0)) if deitada else (
                     fixo + lado[0] * fora + (c.altura if lado[0] > 0 else 0.0), m - meia)
             self.texto(ec.NIVEL_COTAS, texto, onde, c.altura, c.angulo)
@@ -862,6 +898,15 @@ def _titulo(f: _Prancha, texto: str, sub: str, x: float, y: float) -> None:
     f.texto(vd.N_TITULO, texto, (x, y), 0.3)
     f.linha(vd.N_TEXTOS, (x, y - 0.1), (x + largura(texto, 0.3), y - 0.1))
     f.texto(vd.N_TEXTOS, sub, (x, y - 0.4), pd.T)
+
+
+def _sem_vazios(q: Polygon) -> list[Polygon]:
+    """A área partida em pedaços sem furo, para pintar: a hachura cheia só tem o contorno de fora."""
+    if not q.interiors:
+        return [q]
+    x, (x0, y0, x1, y1) = q.interiors[0].centroid.x, q.bounds
+    lados = [q.intersection(box(a, y0, b, y1)) for a, b in ((x0, x), (x, x1))]
+    return [y for l in lados for p in getattr(l, "geoms", [l]) if p.geom_type == "Polygon" for y in _sem_vazios(p)]
 
 
 @dataclass
@@ -909,9 +954,10 @@ class _Quadro:
                 feitos = feitos.union(t.linha.buffer(2e-4))
         for a in self.vista.cortadas:
             for q in getattr(a, "geoms", [a]):
-                pontos = [self.em(c) for c in list(q.exterior.coords)[:-1]]
-                self.f.cheia(pontos, CINZA)
-                self.f.poli(vd.N_TEXTOS, pontos, fechada=True)
+                for x in _sem_vazios(q):
+                    self.f.cheia([self.em(c) for c in list(x.exterior.coords)[:-1]], CINZA)
+                for anel in (q.exterior, *q.interiors):
+                    self.f.poli(vd.N_TEXTOS, [self.em(c) for c in list(anel.coords)[:-1]], fechada=True)
 
 
 def _simbolo_de_solda(f: _Prancha, alvo, em, c: Cordao, para_direita: bool = True) -> None:
@@ -921,6 +967,8 @@ def _simbolo_de_solda(f: _Prancha, alvo, em, c: Cordao, para_direita: bool = Tru
     x = em[0] if para_direita else em[0] - comp
     f.linha(vd.N_TEXTOS, em, (em[0] + s * comp, em[1]))
     f.seta(em, alvo)
+    if c.em_volta:
+        f.circulo(vd.N_TEXTOS, em, 0.09)
     for lado in (-1, 1) if c.dois_lados else (-1,):
         f.poli(vd.N_TEXTOS, [(x + 0.55, em[1]), (x + 0.55, em[1] + lado * 0.24), (x + 0.79, em[1])], fechada=True)
         t = _num(c.perna)
@@ -1136,6 +1184,11 @@ def _viga_em_viga(g: lm.Ligacao) -> bool:
     return any(e.preso and abs(e.eixos[0][1]) > 0.9 for e in g.extremos)
 
 
+def _sobe(e: lm.Extremo) -> bool:
+    """A barra que chega inclinada na elevação, com o apoio a prumo (D-4371)."""
+    return min(abs(e.eixos[0][0]), abs(e.eixos[0][2])) > 0.01
+
+
 def _tem_chapa_de_no(g: lm.Ligacao) -> bool:
     return any(p.nome == lt.CHAPA_DE_NO for p in g.pecas)
 
@@ -1258,6 +1311,8 @@ def _plano_do_corte(g: lm.Ligacao) -> tuple[Vista, np.ndarray]:
     na_alma = [b for b in g.parafusos if abs(b.eixo[1]) > 0.9 and b.centro[0] > 0]
     if na_alma:
         x = max(float(b.centro[0]) for b in na_alma) + na_alma[0].d / 1000
+    elif _sobe(solta):                                      # rente à chapa de topo: só ali as alturas da viga inclinada valem para a montagem
+        x = min(float(q[:, 0].min()) for p in g.pecas if p.barra == solta.barra for q in p.poligonos) + RENTE
     else:
         x = (min(float(q[:, 0].min()) for p in g.pecas if p.barra == solta.barra for q in p.poligonos) + float(solta.origem[0])) / 2
     return Vista(Y, Z, corte=-x), x * X
@@ -1453,15 +1508,16 @@ def _etiquetas_dos_parafusos(g: lm.Ligacao, q: _Quadro) -> list[_Chamada]:
     return r
 
 
-def _marcar_corte(f: _Prancha, q: _Quadro, ponto, vista: Vista, letra: str = "A", meia: float = 0.9) -> None:
-    """A letra e a seta do sentido da vista, nas duas pontas do plano de corte. `meia`: cm, do ponto a elas no corte inclinado."""
+def _marcar_corte(f: _Prancha, q: _Quadro, ponto, vista: Vista, letra: str = "A", meia: float = 0.9, alem: float = 0.0) -> None:
+    """A letra e a seta do sentido da vista, nas duas pontas do plano de corte. `meia`: cm, do ponto a elas no corte inclinado; `alem`: cm que a marca a prumo se afasta
+    do desenho, para livrar a de outro corte."""
     d = np.array(q.vista.no_papel(vista.fundo))             # para onde se olha
     t = np.array([-d[1], d[0]])
     p = np.array(q.de(ponto))
     x0, y0, x1, y1 = q.limites()
     if abs(d[0]) > 0.99:                                    # fora do desenho todo
-        baixo, cima = y0 - 0.25, y1 + 0.25
-        while cima < y1 + 2 and not f.livre(p[0] - 0.4, cima - 0.15, p[0] + 0.15, cima + 0.95):    # na viga de apoio, a cota da folga fica logo ali
+        baixo, cima = y0 - 0.25 - alem, y1 + 0.25 + alem
+        while cima < y1 + 2 + alem and not f.livre(p[0] - 0.4, cima - 0.15, p[0] + 0.15, cima + 0.95):    # na viga de apoio, a cota da folga fica logo ali
             cima += 0.15
         pontas = [np.array([p[0], baixo]), np.array([p[0], cima])]
     elif abs(d[1]) > 0.99:
@@ -1553,6 +1609,14 @@ def _cotar_a_chapa_da_alma(f: _Prancha, g: lm.Ligacao, q: _Quadro, e: lm.Extremo
     if chapa is None:
         return
     cantos, para = chapa.poligonos[0], 1 if e.eixos[0][0] > 0 else -1
+    if _sobe(e):                                            # no esquadro da viga, na ponta das chapas
+        u, n = e.eixos[0], e.eixos[2]
+        fora = lambda m: 1 if (m.poligonos[0][0] - e.origem) @ n > 0 else -1  # noqa: E731
+        vs = sorted([*(float(n @ m.poligonos[0][0]) + fora(m) * m.t / 2 for m in g.pecas if m.barra == e.barra and abs(m.normal @ n) > 0.99), float(min(cantos @ n)), float(max(cantos @ n))])
+        s = float(max(cantos @ u))
+        for a, b in ((vs[1], vs[0]), *pairwise(vs[1:])):    # o número que não cabe sai para fora da peça
+            f.cota(q.de(s * u + a * n), q.de(s * u + b * n), tuple(q.vista.no_papel(u)), _mm(abs(b - a)), nivel=ec.NIVEL_COTAS, afastamento=0.45)
+        return
     ponta = cantos[np.argmax(para * cantos[:, 0])]
     faces = [float(z) + s * m.t / 2 for m in g.pecas if m.barra == e.barra and abs(m.normal[2]) > 0.9
              for s, z in ((1 if m.poligonos[0][0][2] > cantos[:, 2].mean() else -1, m.poligonos[0][0][2]),)]
@@ -1569,7 +1633,7 @@ def _cotar_a_folga(f: _Prancha, g: lm.Ligacao, q: _Quadro, e: lm.Extremo) -> Non
     antes = [(x, p) for x, p in antes if x <= x0 + 1e-6 and p.grupo == lm.PERFIL]
     if _viga_em_viga(g):                                    # por cima da mais alta de todas
         z1 = max(z1, *(float(c[2]) + p.t / 2 for _, p in antes for pol in p.poligonos for c in pol))
-    soldada = any(x.de in {p.nome for p in dela} for x in g.soldas)
+    soldada = any(x.de in {p.nome for p in dela} for x in g.soldas) or any(p.nome.startswith(lt.CHAPA_DA_ALMA) for p in g.pecas)      # ou pelas chapas da alma
     if antes and not soldada and 1e-3 < x0 - max(x for x, _ in antes) < 0.05:
         a, b = sorted((q.em((s * max(x for x, _ in antes), z1)), q.em((s * x0, z1))))
         f.cota(a, b, (0, 1), _mm(x0 - max(x for x, _ in antes)), nivel=ec.NIVEL_COTAS, afastamento=0.4 if s > 0 else 0.75)
@@ -1623,19 +1687,35 @@ def _cotas_do_corte(f: _Prancha, g: lm.Ligacao, q: _Quadro, outro: bool = False)
         return 1.4
     solta = next(e.barra for e in g.extremos if not e.preso and e.barra.endswith(lt.OUTRO) is outro)
     x = v.corte if outro else -v.corte
-    dela = [q[0, 2] + (1 if q[0, 2] > 0 else -1) * p.t / 2 for p in g.pecas if p.barra == solta and abs(p.normal[2]) > 0.9 for q in p.poligonos if q[:, 0].min() < x < q[:, 0].max()]
+    e = next(e for e in g.extremos if e.barra == solta)
+    if _sobe(e):                                            # o corte a prumo passa rente à chapa: cada mesa na altura e na espessura que tem ali
+        dela = [no_corte(p, x) + k * p.t / 2 / abs(p.normal[2]) for p in g.pecas if p.barra == solta and abs(p.normal[1]) < 0.5 and p.poligonos[0][:, 0].min() < x < p.poligonos[0][:, 0].max()
+                for k in (1 if (p.poligonos[0][0] - e.origem) @ e.eixos[2] > 0 else -1,)]
+        # com o reforço, vão as pontas dele na chapa; a mesa que sobra já se mede na elevação
+        dela = [float(z) for p in g.pecas if p.nome.startswith(lt.CHAPA_DA_ALMA) and (lt.OUTRO in p.nome) is outro for c in p.poligonos for z in (c[0, 2], c[3, 2])] or dela
+    else:
+        dela = [q[0, 2] + (1 if q[0, 2] > 0 else -1) * p.t / 2 for p in g.pecas if p.barra == solta and abs(p.normal[2]) > 0.9 for q in p.poligonos if q[:, 0].min() < x < q[:, 0].max()]
+    if solta in g.em_faces:                                 # as faces do tubo redondo encolhem para a área ser a dele: a cota é a do perfil
+        meio, h = (min(dela) + max(dela)) / 2, g.em_faces[solta]
+        dela = [meio - h / 2, meio + h / 2]
     viga = dela                                             # as mesas que o corte pega: a tirada pelo recorte não aparece
     if _viga_em_viga(g):                                    # e onde ela fica na altura da de apoio
         de_apoio = {e.barra for e in g.extremos if e.preso}
         apoio = [c[2] + s * p.t / 2 for p in g.pecas if p.barra in de_apoio and abs(p.normal[2]) > 0.9 for q in p.poligonos for c in q for s in (-1, 1)]
         viga = [*dela, min(apoio), max(apoio)]
-    chapas = [c for p in g.pecas if p.grupo == lm.CHAPA and abs(p.normal[2]) < 0.9 and (lt.OUTRO in p.nome) is outro for pol in p.poligonos for c in pol[:, 2]]
+    chapas = [c for p in g.pecas if p.grupo == lm.CHAPA and abs(p.normal[2]) < 0.9 and (lt.OUTRO in p.nome) is outro and not (_sobe(e) and p.nome.startswith(lt.CHAPA_DA_ALMA)) for pol in p.poligonos for c in pol[:, 2]]
     esq = q.limites()[0]
     ys = [*viga, *((min(chapas), max(chapas)) if chapas else ())]
     f.cadeia([q.em((0, y))[1] for y in ys], esq, (-1, 0), 0.45, k)
     if len({round(y, 5) for y in ys}) > 2:                                         # sem chapa, a altura já é a cota de dentro
         f.cadeia([q.em((0, y))[1] for y in (min(ys), max(ys))], esq, (-1, 0), 1.25 if _viga_em_viga(g) else 0.95, k)
     return 1.4
+
+
+def no_corte(p: lm.Peca, x: float) -> float:
+    """A altura do plano médio da mesa `p` no corte a prumo em `x`."""
+    c = p.poligonos[0][0]
+    return float(c[2] - (x - c[0]) * p.normal[0] / p.normal[2])
 
 
 def _cotas_do_tubo_cortado(f: _Prancha, g: lm.Ligacao, q: _Quadro, tubo: lm.TuboRasgado) -> None:
@@ -1756,7 +1836,8 @@ def documento(r: lm.Resultado, nome: str, perfis: dict[str, str] | None = None) 
     marcas = [(vista, ponto)]
     if dois:
         do_outro, ponto_b = _corte_do_outro_lado(g)
-        _marcar_corte(f, q, ponto_b, do_outro, "B", inclinado(True) if g.encontro is not None else 0.9)
+        perto = g.encontro is None and abs(q.de(ponto)[0] - q.de(ponto_b)[0]) < 0.8           # rente às duas chapas, as marcas cairiam uma na outra
+        _marcar_corte(f, q, ponto_b, do_outro, "B", inclinado(True) if g.encontro is not None else 0.9, 1.0 if perto else 0.0)
         marcas.append((do_outro, ponto_b))
     embaixo = any(abs(v.fundo[0]) > 0.99 and q.de(o)[0] < x0 + largura("ELEVAÇÃO", 0.3) + 0.3 for v, o in marcas)   # a letra do corte cai em cima do título
     base = y0 - (2.2 if embaixo else 1.6)

@@ -148,7 +148,7 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
     from estructo.aco.escadas import _conferidas, _piores, _solda
     from estructo.aco.pe_topo_escada import CHUMBADORES
     from estructo.aco.verificacao_edificio import PerfilVerificado
-    from estructo.modelo.macros_escada import _piso_do_degrau
+    from estructo.modelo.macros_escada import _piso_do_patamar
 
     def falta(texto):
         faltas.setdefault(("Escada em L ou U", texto), []).append(c.nome)
@@ -173,7 +173,7 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
             h, tb, passo, _ligacao = ps.medidas_da_grade(chapa.grade)
             w, i = tb * h ** 2 / 6 * 1000 / passo * 1e-9, tb * h ** 3 / 12 * 1000 / passo * 1e-12
         else:
-            t = _piso_do_degrau(v) / 1000
+            t = _piso_do_patamar(v) / 1000
             w, i = t ** 2 / 6, t ** 3 / 12
         proprio = peso([chapa]) / (g.comprimento * (g.yb - g.ya))
         fixa = (gamas["gama_peso_proprio"] * proprio + gamas["gama_permanente"] * v["permanente"], proprio + v["permanente"])

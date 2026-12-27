@@ -321,3 +321,23 @@ def test_mudada_no_tekla_fica_como_la():
     lido, _la = _mudar(e, flecha=0.6)
     envio = edificio_para_tekla(e)
     assert casar(envio, envio, lido)["mudadas_no_tekla"] == ["B9"]
+
+
+def test_curva_com_ligacoes_vai_inteira_com_aviso_e_volta_sem_mudar():
+    """A main já envia as ligações (TK.5): as chapas e os parafusos vão, e o perfil curvo, sem os cortes, com aviso (D-3732)."""
+    from estructo.modelo import ligacoes_modelo as lgm
+    from tests.test_macros_de_ligacao_met28 import fazer, galpao
+    g = galpao()
+    arco = bm.BarraMetalica("VC2", inicio=(0.0, 0.0, 5.0), fim=(0.0, 5.0, 5.0), perfil=W, funcao="Barra", flecha=0.5)
+    g.e.barras_metalicas.append(arco)
+    sem = edificio_para_tekla(g.e)
+    assert not any("curvos foram inteiros" in a for a in sem["avisos"])
+    fazer(g, lgm.TOPO, arco, g.p1, espessura=16.0)
+    envio = edificio_para_tekla(g.e)
+    assert any("curvos foram inteiros" in a and "VC2" in a for a in envio["avisos"])
+    antes, depois = _so(sem, arco.id), _so(envio, arco.id)
+    assert antes["contorno"] == depois["contorno"] and not depois.get("cortes")
+    assert any(p["tipo"] == "Chapa metálica" for p in envio["pecas"])
+    presos = [i for q in envio["parafusos"] + envio["soldas"] for i in (q.get("pecas") or [q.get("principal"), q.get("secundaria")])]
+    assert depois["id"] in presos
+    assert planejar(g.e, _crua(leitura(envio))).linhas == [("Resultado", "nada mudou no Tekla")]

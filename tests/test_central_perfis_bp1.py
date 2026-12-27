@@ -180,11 +180,12 @@ def test_materiais(arquivo, monkeypatch):
     assert m.apagar_proprio() and [a.nome for a in bb.abrir(arquivo).acos] == ["SAC 350"]
 
 
-def test_na_janela_principal(arquivo, monkeypatch):
+def test_na_janela_principal(arquivo, monkeypatch, qtbot):
     from estructo_ui.janela_principal import JanelaPrincipal
     from estructo_ui.principal import perfis_e_materiais as pm
     monkeypatch.setattr(pm, "caminho_da_biblioteca", lambda _p: arquivo)
     j = JanelaPrincipal()
+    qtbot.addWidget(j)        # fecha no fim: aberta, derrubava o Esc de test_vista_documento/test_vista_planta no mesmo processo
     assert "VE 410" in pf.catalogo()                          # lida na partida
     p = _projeto("VE 410")
     j.definir_projeto(p)

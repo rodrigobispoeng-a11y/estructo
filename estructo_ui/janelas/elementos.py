@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import dataclasses
 import math
+from collections import Counter
 from dataclasses import fields
 from typing import Any
 
@@ -62,7 +63,7 @@ def _propriedades_do_perfil(edificio, objetos, em_barra: bool = False) -> tuple:
         return ()
     familias = [f for f in ba.FAMILIAS if any(ba.familia_de(n) == f for n in nomes)] or [ba.FAMILIAS[0]]
     return (Propriedade("perfil_familia", "Série", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
-                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in (ba.FAMILIAS if em_barra else ba.DE_VIGA_E_PILAR)))),
+                        opcoes=(("Concreto (b × h)", ba.CONCRETO), *((f, f) for f in ba.familias(*familias, de_barra=em_barra)))),
             Propriedade("perfil", "Perfil", "Seção", ESCOLHA, ajuda=AJUDA_PERFIL,
                         opcoes=tuple((n, n) for f in familias for n in (dict.fromkeys(x for x in nomes if ba.familia_de(x) == f) if f in ba.COM_MEDIDAS
                                                                         else ba.da_familia(f, *(x for x in nomes if ba.familia_de(x) == f))))),
@@ -613,6 +614,8 @@ PROPRIEDADES_BASE_ELASTICA = (
 CAMPOS_BASE_ELASTICA_HORIZONTAL = {"base_elastica_kx": 0, "base_elastica_ky": 1}
 
 # J.3: propriedades da laje e da abertura (o contorno é editado na planta)
+AJUDA_PATAMAR = ("Patamar de escada. «Sim»: a laje apoiada nos lances não conta como laje em balanço. «Não»: a maciça com menos de 19 cm e "
+                 "30 % ou mais do contorno livre leva o γn da NBR 6118, 13.2.4.1. A importação do TQS traz a marca do LDF.")
 DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes([t for t in el.TIPOS_LAJE if t not in el.LAJES_DE_PAINEIS])),
@@ -621,6 +624,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
                 figura="desnivel"),
     Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
+    Propriedade("patamar", "Patamar", "Modelo", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_PATAMAR),
     *PROPRIEDADES_BASE_ELASTICA,
 ))
 
@@ -630,7 +634,8 @@ CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
 CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_ate", "nervura_apoio", "nervura_armacao")       # PRE.8
 AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
                         "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
-DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
+DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", (
+    *(p for p in DESCRICAO_LAJE.propriedades if p.chave != "patamar"),             # só a maciça leva o γn do balanço
     Propriedade("nervura_forma", "Fôrma ou enchimento", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
     Propriedade("nervura_capa", "Capa", "Nervura", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1),
@@ -645,7 +650,8 @@ DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
     *(p for p in DESCRICAO_LAJE.propriedades if p.chave in ("nome", "rebaixo", "nivel_auxiliar")),
     Propriedade("tipo", "Tipo", "Seção", CALCULADO, calcular=lambda o: o.get("tipo")),
     Propriedade("nervura_forma", "Painel", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
-    Propriedade("nervura_capa", "Capa", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.03, casas=1),
+    Propriedade("nervura_capa", "Capa", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda="Concretada no local. Zero: laje sem capa. Com capa, 3 cm ou mais."),
     Propriedade("nervura_altura", "Altura total", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_altura")),
     Propriedade("nervura_angulo", "Direção", "Painéis", NUMERO, grandeza="angulo", casas=1,
                 ajuda="Direção do comprimento dos painéis, do eixo x da planta, anti-horário. Mudar redistribui os painéis."),
@@ -2316,6 +2322,9 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
         Propriedade("funcao", "Função", "Identificação", ESCOLHA, opcoes=_opcoes(FUNCOES)),
         *(p if p.chave != "perfil_familia" else dataclasses.replace(p, opcoes=p.opcoes[1:])      # sem «Concreto (b × h)»
           for p in _propriedades_do_perfil(edificio, objetos, em_barra=True)),
+        *((Propriedade("vaos_extremos", "Vãos extremos", "Seção", CALCULADO, calcular=lambda o: o.get("vaos_extremos"),     # MET.9k
+                       ajuda="O primeiro e o último perfil da terça com transpasse, em chapa mais grossa. Muda na macro de terças"),)
+          if any(getattr(o.obj, "chapa_extremo", 0.0) for o in objetos) else ()),
         Propriedade("angulo", "Giro da seção", "Seção", NUMERO, grandeza="angulo", casas=1),
         Propriedade("pos_plano", "No plano", "Posição em relação à linha", ESCOLHA, opcoes=_opcoes(NO_PLANO),            # MET.32
                     ajuda="De que lado da linha fica o perfil, para quem olha do início para o fim. Na barra de prumo, em planta"),
@@ -2375,6 +2384,9 @@ class AtributosBarraMetalica:
             return "—" if arco is None else f"{formatar_numero(arco.raio, 3)} m"
         if chave == "massa":
             return f"{formatar_numero(massa(self.obj), 1)} kg"
+        if chave == "vaos_extremos":
+            from estructo.modelo.barras_metalicas import pecas_da_linha
+            return pecas_da_linha(self.obj)[0][2]
         if chave == "conjunto":
             return _conjunto_da_peca(self.edificio, self.obj.id)
         if chave == "macro":
@@ -2451,8 +2463,24 @@ def _conjunto_da_peca(edificio, ident: str) -> str:
 def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
     from estructo.aco.fabricacao import CHAPAS_COMERCIAIS
     from estructo.aco.materiais import acos
-    from estructo.modelo.pecas_soldadas import POSICOES
-    aviso = "" if all(o.retangular for o in objetos) else "Chapa por contorno: as medidas da caixa"
+    from estructo.modelo.pecas_soldadas import PEDACO_MAXIMO, POSICOES
+    aco = Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in acos()), *(o.obj.aco for o in objetos)))))
+    fabricacao = (Propriedade("classe", "Classe", "Fabricação", CALCULADO, calcular=lambda o: o.get("classe")),
+                  Propriedade("conjunto", "Conjunto", "Fabricação", CALCULADO, calcular=lambda o: o.get("conjunto")))
+    if all(o.obj.perfil for o in objetos):                   # MET.28d
+        return DescricaoObjeto("Cantoneira de ligação", "chapa_metalica", (
+            Propriedade("nome", "Nome", "Identificação", TEXTO),
+            Propriedade("perfil", "Perfil", "Cantoneira", CALCULADO, calcular=lambda o: o.obj.perfil),
+            Propriedade("espessura", "Comprimento", "Cantoneira", NUMERO, grandeza="comprimento_armadura", minimo=10.0, maximo=PEDACO_MAXIMO, casas=1),
+            dataclasses.replace(aco, grupo="Cantoneira"),
+            Propriedade("massa", "Massa", "Cantoneira", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"), *fabricacao))
+    aviso = "" if all(o.retangular for o in objetos) else "Chapa dobrada: as medidas da chapa aberta" if all(o.obj.dobras for o in objetos) else \
+        "Chapa por contorno: as medidas da caixa"
+    trabalho = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.get(c), ajuda=a) for c, r, a in (          # AS.7
+        ("dobras", "Dobras", "Ângulo e raio interno; a barra «Chapas» da vista de trabalho dobra e tira as dobras"),
+        ("bordas", "Chanfro de solda", "Lados chanfrados, ângulo e nariz"), ("oblongos", "Furos oblongos", "Largura × comprimento"),
+        ("escareados", "Furos escareados", "Diâmetro da boca × ângulo do cone; a barra «Chapas» da vista de trabalho abre e tira"))
+        if any(getattr(o.obj, c) for o in objetos)]
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
              Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
              for c, r in (("largura", "Largura"), ("altura", "Altura"))]
@@ -2461,22 +2489,24 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
         Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
                     ajuda="Comerciais: " + ", ".join(f"{t:g}".replace(".", ",") for t in CHAPAS_COMERCIAIS) + " mm"),
         *lados,
-        Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in acos()), *(o.obj.aco for o in objetos))))),
+        aco,
         Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),
+        *([Propriedade("biseis", "Bisel da borda", "Chapa", CALCULADO, calcular=lambda o: o.get("biseis"), ajuda="O ângulo do corte com o esquadro; as medidas são as do meio da espessura")]
+          if any(o.obj.biseis for o in objetos) else []),
         Propriedade("furos", "Furos", "Chapa", CALCULADO, calcular=lambda o: o.get("furos"), ajuda="Os parafusos que passam pela chapa abrem os furos dela"),
+        *trabalho,
         Propriedade("massa", "Massa", "Chapa", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"),
-        Propriedade("classe", "Classe", "Fabricação", CALCULADO, calcular=lambda o: o.get("classe")),
-        Propriedade("conjunto", "Conjunto", "Fabricação", CALCULADO, calcular=lambda o: o.get("conjunto"))))
+        *fabricacao))
 
 
 class AtributosChapaMetalica(_DetalheMetalico):
     tipo_titulo = "Chapa metálica"
-    campo, plural = "chapas_metalicas", "chapas"
+    campo, plural = "chapas_metalicas", "chapas"                             # a cantoneira de ligação também (`perfil`)
 
     @property
     def retangular(self) -> bool:
         xs, ys = (sorted({round(p[k], 5) for p in self.obj.contorno}) for k in (0, 1))
-        return len(self.obj.contorno) == 4 and len(xs) == len(ys) == 2
+        return len(self.obj.contorno) == 4 and len(xs) == len(ys) == 2 and not self.obj.dobras
 
     def _lado(self, chave: str) -> float:
         cs = [p[("largura", "altura").index(chave)] for p in self.obj.contorno]
@@ -2487,15 +2517,28 @@ class AtributosChapaMetalica(_DetalheMetalico):
         return f"{formatar_numero(self._lado(chave), 1)} mm"
 
     def get(self, chave: str, padrao: Any = None) -> Any:
-        from estructo.geometria.pecas_de_aco import furos_da_chapa
+        from estructo.geometria.pecas_de_aco import com_os_oblongos, escareados_da_chapa, furos_da_chapa
         from estructo.modelo import pecas_soldadas as ps
         from estructo.unidades import formatar_numero
         if chave in ("largura", "altura"):
             return self._lado(chave)
         if chave == "massa":
             return f"{formatar_numero(ps.massa(self.edificio, ps.CHAPA, self.obj), 2)} kg"
+        if chave == "biseis":
+            return ", ".join(f"{formatar_numero(abs(g), 1)}°" for _k, g in self.obj.biseis) or "—"
         if chave == "furos":
-            return str(len(furos_da_chapa(self.edificio, self.obj)) or "—")
+            return str(len(furos_da_chapa(self.edificio, self.obj)) + len(com_os_oblongos(self.edificio, self.obj).oblongos) or "—")
+        if chave == "dobras":
+            return "; ".join(f"{formatar_numero(d[4], 0 if d[4] == int(d[4]) else 1)}° R{formatar_numero(d[5], 0 if d[5] == int(d[5]) else 1)}" for d in self.obj.dobras) or "—"
+        if chave == "bordas":
+            por = Counter((a, nariz, face) for _k, a, nariz, face in self.obj.bordas)
+            return "; ".join(f"{n} {'lado' if n == 1 else 'lados'}, {a:g}°, nariz {nariz:g}, {face.lower()}".replace(".", ",") for (a, nariz, face), n in por.items()) or "—"
+        if chave == "oblongos":
+            por = Counter((d, comp) for _x, _y, d, comp, _g in com_os_oblongos(self.edificio, self.obj).oblongos)
+            return "; ".join(f"{n} de {d:g} × {comp:g} mm".replace(".", ",") for (d, comp), n in por.items()) or "—"
+        if chave == "escareados":
+            por = Counter((boca, angulo, face) for _x, _y, _d, boca, angulo, face in escareados_da_chapa(self.edificio, self.obj))
+            return "; ".join(f"{n} de {boca:g} mm × {angulo:g}°, {face.lower()}".replace(".", ",") for (boca, angulo, face), n in por.items()) or "—"
         if chave == "classe":
             return ps.classe(self.edificio, self.obj.id)
         if chave == "conjunto":
@@ -2524,7 +2567,9 @@ def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
         Propriedade("quantidade", "Quantidade", "Parafusos", CALCULADO, calcular=lambda o: str(len(o.obj.lugares))),
         Propriedade("comprimentos", "Comprimento", "Parafusos", CALCULADO, calcular=lambda o: o.get("comprimentos"),
                     ajuda="O comercial que serve à espessura das peças presas"),
-        Propriedade("presas", "Prendem", "Parafusos", CALCULADO, calcular=lambda o: o.get("presas"))))
+        Propriedade("presas", "Prendem", "Parafusos", CALCULADO, calcular=lambda o: o.get("presas")),
+        Propriedade("oblongos", "Furos oblongos", "Parafusos", CALCULADO, calcular=lambda o: o.get("oblongos"),
+                    ajuda="As peças em que o furo destes parafusos é oblongo. Muda com a ferramenta «Furo oblongo»")))
 
 
 class AtributosParafusosMetalicos(_DetalheMetalico):
@@ -2532,6 +2577,12 @@ class AtributosParafusosMetalicos(_DetalheMetalico):
     campo, plural = "parafusos_metalicos", "grupos de parafusos"
 
     def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "oblongos":
+            from estructo.modelo import pecas_soldadas as ps
+            from estructo.unidades import formatar_numero
+            todas = ps.pecas(self.edificio)
+            return "; ".join(f"{todas[i][1].nome}: {formatar_numero(c, 0 if c == int(c) else 1)} mm a {90 if a else 0}°"
+                             for i, c, a in self.obj.oblongos if i in todas) or "nenhum"
         if chave in ("comprimentos", "presas"):
             from estructo.geometria import pecas_de_aco as pa
             from estructo.modelo import pecas_soldadas as ps

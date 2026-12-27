@@ -10,4 +10,5 @@
   ia. Corrigidos, com teste. Ficou na lista: curvar, enviar e endireitar de novo deixa as duas peças antigas no Tekla, com aviso.
 - Rodada no Tekla 2025 SP4, no EST-TEKLA-01, autorizada pelo Eng. Rodrigo: 12 barras foram e voltaram iguais, caixa a até 1,0 mm e centro a até 0,6 mm. As
   barras foram tiradas, o resto do modelo ficou igual e nada foi salvo. O volume informado pelo Tekla difere até 3,2 %, com a explicação na D-3732.
-- Pendência: os cortes das ligações nas pontas da barra curva, com a TK.5.
+- 27/12: junto com as ligações da ponte (TK.5), já na main. O perfil curvo com ligação vai inteiro, com aviso; a ponte de novo compila, sem rodada no Tekla.
+- Pendência: os cortes das ligações nas pontas da barra curva.

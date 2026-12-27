@@ -118,6 +118,9 @@ def test_marcadores_na_planta_no_3d_e_nas_ocorrencias(qtbot):
         (m3, ponto), = vista.marcadores
         assert m3.ids == (viga.id,) and ponto == pytest.approx((2.0, 2.0, tipo.cota + 0.10))
         assert len(vista._atores_marcadores) == 1
+        # a câmera inicial olha de cima, com a laje da repetição do Tipo (5,88 m) na frente do marcador (3,10 m), e o
+        # marcador escondido não pega o clique (#2748); o olho a 4,50 m, entre os dois pisos, deixa ele à vista
+        vista._por_olho_alvo((2.0, -8.0, 4.5), ponto)
         x, y = vista.pixel_do_ponto(ponto)
         assert vista.marcador_no_pixel(round(x) + 5, round(y)) is m3
         assert vista.marcador_no_pixel(round(x) + 40, round(y)) is None        # fora do raio de 12 px

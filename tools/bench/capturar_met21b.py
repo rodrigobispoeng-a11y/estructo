@@ -5,7 +5,7 @@ import os
 import sys
 
 
-def galpao():
+def galpao(contraventado: bool = True):
     from estructo.modelo import Criterio, Edificio, Obra, Pavimento, Projeto
     from estructo.modelo import barras_metalicas as bm
     from estructo.modelo import elementos as el
@@ -31,7 +31,7 @@ def galpao():
     for y, z in ((1.33, 7.5), (2.67, 8.0), (4.0, 8.5), (5.33, 8.0), (6.67, 7.5)):
         barra((0.0, y, z), (12.0, y, z), "Ue 150 × 60 × 20 × 2,00", "Terça", carga_permanente=0.25, carga_variavel=0.45)
     rot = dict(articulada_inicio=True, articulada_fim=True)
-    for y in (0.0, 8.0):
+    for y in (0.0, 8.0) if contraventado else ():
         for z0, z1 in ((0.0, 4.0), (4.0, 7.0)):
             barra((0.0, y, z0), (6.0, y, z1), "TC 88,90 × 3,00", "Contraventamento", **rot)
             barra((6.0, y, z0), (0.0, y, z1), "TC 88,90 × 3,00", "Contraventamento", **rot)

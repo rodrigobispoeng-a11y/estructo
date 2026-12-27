@@ -77,6 +77,7 @@ class Peca:
     consolos: tuple = ()            # (s do topo ou do eixo, direção, afastamento, medidas da família), fundidos com a peça
     nomes_consolos: tuple = ()      # pilar: a família de cada um dos `consolos`, na ordem deles
     ids_consolos: tuple = ()        # pilar: o id de cada um deles (PRE.13f)
+    alcas_fora: float = 0.0         # pilar: m, do meio da face a cada alça, a de baixo para +u e a de cima para −u, para livrar o furo (PRE.23g)
     pinos: tuple = ()               # pilar: (diâmetro, distância da face, altura acima do topo) ou None, por consolo (D-2972)
     furos_pino: tuple = ()          # viga: (s, u, diâmetro do pino) do furo em pé de cada pino de consolo (D-2976)
     bainhas: tuple = ()             # pilar: (s, eixo da seção que ela segue, posição no outro, diâmetro) de cada bainha da armadura da capa (D-2979)

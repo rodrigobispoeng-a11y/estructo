@@ -351,7 +351,7 @@ class CalculadoraMEF(QWidget):
         os modos de vibração pedem."""
         antes = pickle.dumps(self.modelo)
         f(self.modelo)
-        if pickle.dumps(self.modelo) == antes:
+        if pickle.dumps(self.modelo) == antes or self.modelo == pickle.loads(antes):       # iguais com outros objetos também
             return
         self._desfazer.append(antes)
         del self._desfazer[:-MAX_DESFAZER]
@@ -441,7 +441,7 @@ class CalculadoraMEF(QWidget):
         self._selecionar(set(), False)
 
     def digitar_coordenada(self, texto: str) -> bool:
-        v = self.vista_plano
+        v = self.vista_livre if self.vista_livre.pontos and not self.vista_livre.isHidden() else self.vista_plano
         if v.ferramenta == "selecionar":
             self.avisar("Escolha primeiro uma ferramenta de desenho (Ponto, Barra, Área…).")
             return False
@@ -460,7 +460,7 @@ class CalculadoraMEF(QWidget):
             self.avisar("Escreva a coordenada como X; Y; Z, ou só as duas do plano. Exemplo: 3,5; 0; 2.")
             return False
         if rel:
-            base = v.pontos[-1] if v.pontos else np.zeros(3)
+            base = v.pontos[-1] if v.pontos else np.where(np.arange(3) == v.eixo_plano, v.cota, 0.0)   # a origem do plano
             p = base + p
         v.digitar(p)
         return True

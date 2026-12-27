@@ -25,6 +25,7 @@ from estructo.modelo import pecas_soldadas as ps
 
 # da obra, não do detalhe: perfis, esforços, onde a ligação se apoia, a fundação e a análise
 DA_OBRA = ("viga", "pilar", "casos", "outra", "vao", "limite", "distancia", "apoio", "desnivel", "bloco_x", "bloco_y", "bloco_h", "fck", "elemento")
+DO_NO = ("recuos", "cantos")                         # da chapa de nó: saem dos ângulos das barras daquele nó, e no outro são os automáticos (D-3549)
 FLEXIVEIS = (lt.CHAPA_SIMPLES, lt.CANTONEIRAS)
 
 
@@ -83,6 +84,8 @@ def encontro_da_ligacao(x: lgp.LigacaoDeProjeto) -> bl.Encontro:
 # --- guardar ------------------------------------------------------------------------------------------------------------
 def da_ligacao(edificio, x: lgp.LigacaoDeProjeto, obra: str = "") -> bl.DetalheGuardado:
     """O detalhe calculado de uma ligação do projeto, com os parâmetros da macro que o repete, se há; os dos dois lados do apoio quando são diferentes (D-3547)."""
+    if x.no == lgp.TRELICA:
+        raise LigacaoInvalida("o cálculo do nó de treliça vale só para as barras, os ângulos e os esforços dele; guarde o detalhe pela ligação do 3D")
     lugar = encontro_da_ligacao(x)
     d = bl.DetalheGuardado(no=lugar.no, perfis=list(lugar.perfis), desnivel=lugar.desnivel, desnivel_outra=lugar.desnivel_outra, obra=obra,
                            data=date.today().isoformat(), entrada=_so_o_detalhe(x.entrada))
@@ -111,10 +114,12 @@ def da_macro(edificio, x: lgm.LigacaoMetalica, obra: str = "") -> bl.DetalheGuar
     if lugar is None or x.problema:
         raise LigacaoInvalida(f"{x.nome} está sem chapas: {x.problema or 'as peças não se encontram mais'}")
     dona = lgi.donas(edificio).get(x.id)
-    if dona is not None and il.no_3d(edificio, dona, next(q for q in dona.lugares if q.macro == x.id)):
+    if dona is not None and dona.no != lgp.TRELICA and il.no_3d(edificio, dona, next(q for q in dona.lugares if q.macro == x.id)):
         return da_ligacao(edificio, dona, obra)
     d = bl.DetalheGuardado("", x.tipo, lugar.no, list(lugar.perfis), lugar.desnivel, obra=obra, data=date.today().isoformat(), vista=_vista(edificio, x),
                            parametros={k: v for k, v in lgm.conferir(x.tipo, x.parametros).items() if k not in lgi.DO_LUGAR})
+    if x.tipo == lgm.NO:
+        d.parametros.update({k: lgm.padroes(lgm.NO)[k] for k in DO_NO})
     d.nome = nome_sugerido(d)
     return d
 

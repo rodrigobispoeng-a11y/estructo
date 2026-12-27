@@ -25,6 +25,8 @@ PELO_NIVEL = ("do_topo", "recorte_cima", "recorte_baixo")    # medidas que só s
 DE_IGUAIS = ("emenda", "cumeeira")                           # as duas peças têm o mesmo papel
 MESMO_NIVEL = 5.0                                            # mm
 
+POR_BARRA = ("quantidades", "gabaritos")             # da chapa de nó
+
 
 @dataclass
 class DetalheGuardado:
@@ -87,6 +89,8 @@ def serve(d: DetalheGuardado, lugar: Encontro) -> bool:
     if d.no or len(d.perfis) < 2:                            # a emenda não tem primeira nem segunda viga
         ordens = (d.perfis, d.perfis[::-1]) if d.no in DE_IGUAIS else (d.perfis,)
         return any(all(a in (QUALQUER, b) for a, b in zip(o, lugar.perfis)) for o in ordens)
+    if any(";" in str(d.parametros.get(k)) for k in POR_BARRA):   # um valor para cada barra, na ordem delas
+        return all(a in (QUALQUER, b) for a, b in zip(d.perfis, lugar.perfis))
     return d.perfis[0] in (QUALQUER, lugar.perfis[0]) and _barras_servem(d.perfis[1:], list(lugar.perfis[1:]))
 
 

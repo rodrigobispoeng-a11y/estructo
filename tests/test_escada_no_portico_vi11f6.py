@@ -386,7 +386,7 @@ def test_lance_da_planta_mais_baixa_apoia_no_pilar_com_o_lance_ficticio(pe_direi
 
 
 def test_viga_de_mesa_maxima_so_com_o_lance():
-    """D-3878: a mesa «Máxima» sem o limite de 0,10 · a vai até o comprimento do lance em planta, 4,00 m, e não ao infinito."""
+    """D-3878 e D-3950: a mesa «Máxima» sem o limite da laje é a calculada, 0,10 · a = 0,10 · 3,00 = 0,30, também no lado do lance."""
     def maxima(ed, tipo):
         next(v for v in tipo.vigas if v.id == "V4").mesa = "Máxima"
-    assert _secoes(_transferir(1, maxima), "V4") == {(4.0, 0.10)}
+    assert _secoes(_transferir(1, maxima), "V4") == {(0.30, 0.10)}

@@ -119,8 +119,8 @@ class UsoDaBiblioteca:
 
     def _seguir_a_biblioteca(self) -> None:
         """A lista do painel e, ao criar, o detalhe que entra sozinho pelos perfis da primeira ligação."""
-        from estructo.geometria.ligacoes_metalicas import candidatas
         from estructo.aplicacoes.ligacoes_da_biblioteca import pelo_perfil
+        from estructo.aplicacoes.ligar_pecas import candidatas
         b, faixa, criando = self._biblioteca(), self.painel_ligacao.biblioteca, self.ligacao is None
         self._servindo = {}
         if b is None or criando and not any(d.tipo == self.tipo_da_ligacao for d in b.detalhes):
@@ -129,7 +129,8 @@ class UsoDaBiblioteca:
         x = self.ligacao
         montada = criando and self.tipo_da_ligacao == lgm.MONTADA
         if criando and not montada:
-            x = next(iter(candidatas(self.edificio, self.tipo_da_ligacao, sorted(self.selecao), self._base)), None)
+            self._por_na_ordem()
+            x = next(iter(candidatas(self.edificio, self.tipo_da_ligacao, self.ordem, self._base)), None)
         if montada:                                          # AS.3b
             from estructo.aplicacoes.ligacoes_da_biblioteca import montadas
             servem = montadas(self.edificio, b, sorted(self.selecao))

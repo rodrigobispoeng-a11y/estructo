@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QL
 
 from estructo.aco.numeracao import _lista
 from estructo.aplicacoes import metalica_desenho as md
+from estructo.aplicacoes.metalica_folha import GABARITO
 from estructo.desenho import folhas_metalicas as fm
 from estructo_ui.comandos import normalizar
 from estructo_ui.entrada import CampoEscolha
@@ -104,7 +105,7 @@ class EscolhaMetalica(QGroupBox):
         self.folhas_da_arvore: list[QTreeWidgetItem] = []
         por: dict[str, list] = {VISTAS: [(v.id, v.nome, v.tipo, v.emitir) for v in self.edificio.vistas_desenho]}
         for x in self.itens:
-            por.setdefault(x.grupo, []).append((x.nome, x.nome, x.texto, True))
+            por.setdefault(x.grupo, []).append((x.nome, x.nome, x.texto, x.grupo != md.GRUPO_GABARITOS or x.nome in self._ja_desenhados()))
         for grupo in (VISTAS, *md.GRUPOS):
             if not por.get(grupo):
                 continue
@@ -135,9 +136,14 @@ class EscolhaMetalica(QGroupBox):
     def _das_vistas(self) -> set[str]:
         return {v.id for v in self.edificio.vistas_desenho if v.emitir}
 
+    def _ja_desenhados(self) -> set[str]:
+        """MET.34c: o gabarito em tamanho real só entra na estrutura inteira depois de pedido uma vez."""
+        return {d.nome for d in self.edificio.documentos if (d.aplicacao or {}).get(GABARITO)}
+
     def marcar_tudo(self) -> None:
         emitem = self._das_vistas()
-        self._marcar(lambda g, c: g != VISTAS or c in emitem)
+        ja = self._ja_desenhados()
+        self._marcar(lambda g, c: c in {VISTAS: emitem, md.GRUPO_GABARITOS: ja}.get(g, (c,)))
 
     def desmarcar_tudo(self) -> None:
         self._marcar(lambda _g, _c: False)
@@ -198,8 +204,10 @@ class EscolhaMetalica(QGroupBox):
         marcados = self.marcados()
         vistas = frozenset(c for g, c in marcados if g == VISTAS)
         desenhos = frozenset(c for g, c in marcados if g != VISTAS)
-        if desenhos == {x.nome for x in self.itens} and vistas == self._das_vistas():
-            return None
+        gabaritos = {x.nome for x in self.itens if x.grupo == md.GRUPO_GABARITOS}
+        if desenhos - gabaritos == {x.nome for x in self.itens} - gabaritos and vistas == self._das_vistas():
+            pedidos = desenhos & gabaritos
+            return None if pedidos == gabaritos & self._ja_desenhados() else md.Escolha(vistas, pedidos, inteira=True)
         return md.Escolha(vistas, desenhos)
 
     def arranjos(self) -> dict[str, list]:

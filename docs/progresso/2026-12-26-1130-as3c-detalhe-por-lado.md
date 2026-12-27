@@ -19,3 +19,7 @@ Telas aprovadas pelo Eng. Rodrigo em 26/12/2026, pelas capturas do #2620.
 Junção com a main (26/12/2026, depois do #2482): a folga dos furos que a main passou a exigir vale também na ligação montada à mão, com o furo do
 diâmetro de cada grupo; a lista guarda a altura da chapa inclinada; e a cantoneira de ligação da MET.28d, que é um pedaço de perfil, continua cantoneira
 no modelo guardado (oráculo: a própria macro no outro nó). Passaram os testes de ligações, macros e estrutura metálica; a suíte inteira fica com o lote.
+
+Segunda junção (27/12/2026, depois do #2472): a chapa montada à mão guarda também dobras, chanfros, furos oblongos, grade e barra chata; o recorte das mesas leva o
+raio; o detalhe da biblioteca entra sozinho também em «Ligar peças», no enrijecedor posto com um clique e com a alça arrastada valem os valores do usuário; e o nó
+de treliça se guarda só como detalhe do 3D (D-3549).

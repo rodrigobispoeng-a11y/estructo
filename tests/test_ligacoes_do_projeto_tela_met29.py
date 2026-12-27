@@ -438,6 +438,16 @@ def test_a_lista_cria_e_leva_ao_3d_a_viga_na_alma_e_a_viga_em_viga(qtbot, projet
     j.ligacoes.fechar()
 
 
+def test_a_viga_u_so_oferece_a_chapa_simples(qtbot):
+    """MET.28h: os outros tipos recusam a viga U, e escolhê-los trocava o perfil dela por um I."""
+    from test_viga_u_met29i import U8, com_u
+    j = com_projeto(qtbot, com_u())
+    j.ligacoes.abrir_lista().sugerir_bt.click()
+    x = next(q for q in edificio(j).ligacoes_projeto if q.no == lgp.VIGA and q.entrada["viga"]["perfil"] == U8)
+    c = j.ligacoes.abrir(x.id).calc
+    assert [c.tipo.itemData(i) for i in range(c.tipo.count())] == [lt.CHAPA_SIMPLES] and c.viga.currentText() == U8
+
+
 def test_projeto_trocado_fecha_as_telas(j, qtbot):
     lista = j.ligacoes.abrir_lista()
     lista.sugerir_bt.click()

@@ -66,7 +66,7 @@ def _resumo(dados) -> str:
 
 
 EDIFICIO = "edificio"     # chave da assinatura dos dados do edifício (ids das plantas são uuid)
-FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "casos_ignorados", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
+FORA_DA_ASSINATURA = {"anotacoes", "modelos_ifc", "vistas_salvas", "grupos_3d", "caixas_corte", "vistas_trabalho", "vistas_desenho", "conjuntos_metalicos", "detalhamentos_metalicos", "chapas_metalicas", "parafusos_metalicos", "soldas_metalicas", "ligacoes_metalicas", "ligacoes_projeto", "numeracao_metalica", "organizacao_metalica", "casos_ignorados", "folhas", "documentos", "vistas_folha", "processamento", "cortes", "desenhos", "eixos", "grupos_titulos", "cotagens", "perfis_cabos",
                       "esquema_plotagem", "config_dwg", "estilos_anotacao", "variante_de", "variante",
                       "estilos_plotagem", "hachuras", "ponte_tekla"}   # só documentação e desenho (D-16)
 # Campos de desenho guardados nos elementos (posição de título movida no grip, J.1g): também ficam fora das
@@ -158,7 +158,9 @@ def assinatura_edificio(edificio, criterios=()) -> str:
     from estructo.modelo.pre_moldado import criterios_lidos, sem_dados_inativos
     dados = sem_dados_inativos(_sem(sem_opcoes_de_desenho(edificio), "pavimentos", "pilares", "familias_consolo", "id"))
     crit = sorted((asdict(c) for c in criterios_lidos(edificio, criterios)), key=lambda d: d["id"])
-    return _resumo([dados, sorted(p.id for p in edificio.pilares), crit])
+    from estructo.cargas.guarda_corpos import lidas_pelo_calculo
+    macros = lidas_pelo_calculo(edificio)                                # AS.5: só a escada e o guarda-corpo de aço
+    return _resumo([dados, sorted(p.id for p in edificio.pilares), crit, *([macros] if macros else [])])
 
 
 def assinaturas(edificio, criterios=()) -> dict[str, str]:

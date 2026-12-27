@@ -492,3 +492,36 @@ def test_nas_ligacoes_do_projeto(abrir, qtbot):
     n.j.ligacoes.guardar(y)
     assert n.bib.usar_na_ligacao(alvo.id, d.id) and do_projeto(n, alvo.id).entrada["t_chapa"] == 22.4
     assert not n.bib.usar_na_ligacao(alvo.id, d.id) and "já tem" in avisos[-1]
+
+
+def test_no_enrijecedor_posto_com_um_clique_a_posicao_e_a_do_clique(abrir, monkeypatch):
+    """MET.36b: o detalhe guardado entra sozinho e não tira o enrijecedor do ponto clicado, a 1.500 mm do início da V1."""
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import QPointF
+    g = com_vista(abrir(galpao()))
+    d = bl.DetalheGuardado("Enrijecedor", lgm.ENRIJECEDORES, "", [""], parametros={**lgm.padroes(lgm.ENRIJECEDORES), "espessura": 16.0})
+    g.bib.mudar(lambda b: bl.guardar(b, d))
+    v = g.vista
+    v.abrir_3d()
+    v.usar(lgm.ENRIJECEDORES)
+    monkeypatch.setattr(v, "_lugar_em", lambda _i, _q: SimpleNamespace(posicao=1500.0))
+    v.quadro.ultimo_clique = QPointF(10.0, 10.0)
+    assert v._por_no_ponto(g.v1.id)
+    assert (g.painel.valores()["posicao"], g.painel.valores()["espessura"]) == (1500.0, 16.0)
+    assert v.aplicar_ligacao()
+    x = g.e.ligacoes_metalicas[-1]
+    assert (x.parametros["posicao"], x.parametros["espessura"]) == (1500.0, 16.0)
+    assert v.painel_ligacao.guardados[lgm.ENRIJECEDORES]["posicao"] is None and v.painel_ligacao.guardados[lgm.ENRIJECEDORES]["espessura"] != 16.0
+
+
+def test_ligar_pecas_tambem_usa_o_detalhe_guardado(abrir):
+    """MET.36: o programa escolhe a chapa de topo pelas peças, e a biblioteca dá a espessura."""
+    g = com_vista(abrir(galpao()))
+    d = bl.DetalheGuardado("Do escritório", lgm.TOPO, "alma", ["", ""], parametros={"espessura": 31.5})
+    g.bib.mudar(lambda b: bl.guardar(b, d))
+    g.vista.ligar_pecas()
+    g.vista._pecas_da_ligacao([g.p1.id], False)
+    g.vista._pecas_da_ligacao([g.v1.id], False)
+    assert g.vista.tipo_da_ligacao == lgm.TOPO and g.painel.biblioteca.lista.currentText() == "Do escritório"
+    assert g.vista.aplicar_ligacao() and g.e.ligacoes_metalicas[-1].parametros["espessura"] == 31.5

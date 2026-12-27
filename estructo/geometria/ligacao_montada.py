@@ -8,10 +8,11 @@ macros. O que não confere é recusado com o motivo (D-3542).
 O modelo é só listas, textos e números, em m, nos eixos do primeiro perfil (x ao longo dele) e com a origem no nó:
   lugar   «encontro», «ponta» ou «meio»; acima: para onde fica o alto; ao_longo: na ponta, para que lado de x a peça acaba
   pecas   [{perfil, tipo, o, R, faixa: o trecho que a ligação pede, pontas: [[lado, ponto, normal do corte]]}]
-  chapas, parafusos e soldas: nome → os campos; nas soldas, «p0» é o primeiro perfil; recortes: [[perfil, A, B, v0, v1]]
+  chapas, parafusos e soldas: nome → os campos; nas soldas, «p0» é o primeiro perfil; recortes: [[perfil, A, B, v0, v1, raio]]
 """
 from __future__ import annotations
 
+import copy
 import itertools
 import math
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ IGUAL = 0.001                    # m: a diferença entre o perfil da obra e o do
 GIRO = 0.002                     # rad
 APARA = 0.60                     # m que se cortam da ponta que passa da do modelo; mais que isso, o perfil continua do outro lado
 ALCANCE = 0.30                   # m, para saber se a ponta do perfil encosta em alguma coisa
+_TRABALHO = ("perfil", "grade", "barra", "dobras", "bordas", "oblongos")      # da chapa, só quando ela tem
 LONGE = 1.50                     # m, das chapas ao nó
 MAXIMO = 10                      # perfis
 FORMA = "os perfis não se encontram como no modelo guardado"
@@ -183,7 +185,7 @@ def modelo(edificio, ids) -> tuple[list[str], dict]:
     entradas = _que_tocam(r, cortadas, inteiras, obra)
     if len(entradas) > MAXIMO:
         raise LigacaoInvalida(f"a ligação guardada vai até {MAXIMO} perfis; esta tem {len(entradas)}")
-    prismas, pontos = [pc.da_chapa(c) for c in r.chapas], np.array(nuvem, float)
+    prismas, pontos = [q for c in r.chapas for q in pc.trechos_da_chapa(c)], np.array(nuvem, float)
     dados = []
     for cortada, inteira in entradas:
         ss = (pontos - cortada.o) @ cortada.a
@@ -242,7 +244,7 @@ def modelo(edificio, ids) -> tuple[list[str], dict]:
         "lugar": lugar, "acima": vetor((0.0, 0.0, 1.0)), "ao_longo": acaba, "pecas": pecas,
         "recortes": _recortes(edificio, dados, o, ponto),
         "chapas": {nomes[c.id]: {"o": ponto(c.origem), "u": vetor(c.u), "v": vetor(c.v), "contorno": [_l(p) for p in c.contorno], "furos": [_l(f) for f in c.furos],
-                                 "espessura": float(c.espessura), "aco": c.aco, "posicao": c.posicao, **({"perfil": c.perfil} if c.perfil else {})} for c in r.chapas},
+                                 "espessura": float(c.espessura), "aco": c.aco, "posicao": c.posicao, **{k: copy.deepcopy(q) for k in _TRABALHO if (q := getattr(c, k))}} for c in r.chapas},
         "parafusos": {f"PF{k}": {"lugares": [ponto(p) for p in g.lugares], "direcao": vetor(g.direcao),
                                  **{c: getattr(g, c) for c in ("diametro", "comprimento", "classe", "tipo", "embutimento", "graute")}}
                       for k, g in enumerate(r.parafusos, 1)},
@@ -251,7 +253,7 @@ def modelo(edificio, ids) -> tuple[list[str], dict]:
 
 def _que_tocam(r: Reunido, cortadas, inteiras, obra) -> list[tuple[Reta, Reta]]:
     """[(o trecho como está, com os cortes; o mesmo, inteiro)] dos perfis que as chapas e os parafusos tocam: a viga contínua dá um de cada lado do pilar."""
-    chapas, saida = [pc.da_chapa(c) for c in r.chapas], []
+    chapas, saida = [q for c in r.chapas for q in pc.trechos_da_chapa(c)], []
     lugares = [(np.array(p, float), np.array(g.direcao, float)) for g in r.parafusos for p in g.lugares]
     for i in r.perfis:
         meus = []
@@ -282,7 +284,7 @@ def _presos(r: Reunido, x: Reta) -> list:
     q = [t[2] for t in x.trechos]
     saida = [p for g in r.parafusos for p in g.lugares if any(a <= pc.ALCANCE and b >= -pc.ALCANCE for y in q for a, b in y.trechos(p, g.direcao))]
     soldadas = {i for s in r.soldas if x.id in s.ids for i in s.ids}
-    return saida + [c.ponto(a, b, z) for c in r.chapas if c.id in soldadas and pc.folga([pc.da_chapa(c)], q) <= pc.CONTATO for a, b in c.contorno for z in c.faixa]
+    return saida + [c.ponto(a, b, z) for c in r.chapas if c.id in soldadas and pc.folga(pc.trechos_da_chapa(c), q) <= pc.CONTATO for a, b in c.contorno for z in c.faixa]
 
 
 def _barrada(r: Reta, s: float, lado: int, outros) -> bool:
@@ -308,9 +310,9 @@ def _recortes(edificio, dados, o, ponto) -> list:
     """Os das mesas que outra macro fez nestes perfis, junto do nó."""
     dos, saida = lm.dos_perfis(edificio), []
     for k, (x, *_resto) in enumerate(dados):
-        for a, b, v0, v1 in getattr(dos.get(x.id), "recortes", ()):
+        for a, b, v0, v1, raio in getattr(dos.get(x.id), "recortes", ()):
             if np.linalg.norm(np.array(a) - o) <= LONGE and np.linalg.norm(np.cross(np.array(a) - x.o, x.a)) < 0.01 and x.s0 - 0.01 <= x.s(a) <= x.s1 + 0.01:
-                saida.append([k, ponto(a), ponto(b), float(v0), float(v1)])
+                saida.append([k, ponto(a), ponto(b), float(v0), float(v1), float(raio)])
     return saida
 
 
@@ -551,16 +553,22 @@ def _pecas(m: dict, c: Lugar, sufixo: str = "") -> tuple[dict, dict]:
     espelhado = np.linalg.det(c.M) < 0
     chapas, grupos = {}, {}
     for nome, x in m["chapas"].items():
-        posicao = {ps.FRENTE: ps.ATRAS, ps.ATRAS: ps.FRENTE}.get(x["posicao"], x["posicao"]) if espelhado else x["posicao"]
         chapas[nome] = ps.ChapaMetalica(nome + sufixo, origem=gl._t(c.p(x["o"])), u=gl._t(c.v(x["u"])), v=gl._t(c.v(x["v"])),  # noqa: SLF001
                                         contorno=[tuple(p) for p in x["contorno"]], espessura=x["espessura"], aco=_texto(x["aco"]),
-                                        furos=[tuple(q) for q in x["furos"]], posicao=posicao, perfil=str(x.get("perfil", "")))
+                                        furos=[tuple(q) for q in x["furos"]], posicao=x["posicao"], **_trabalho(x))
+        if espelhado:                                        # a frente da chapa é a de trás do modelo
+            ps.virar(chapas[nome])
     for nome, x in m["parafusos"].items():
         grupos[nome] = ps.ParafusosMetalicos(nome + sufixo, lugares=[gl._t(c.p(p)) for p in x["lugares"]], direcao=gl._t(c.v(x["direcao"])),  # noqa: SLF001
                                              classe=_texto(x["classe"]), **{k: x[k] for k in ("diametro", "tipo")},
                                              comprimento=x["comprimento"] and _texto(x["comprimento"]),
                                              **{k: _medida(x[k]) for k in ("embutimento", "graute")})
     return chapas, grupos
+
+
+def _trabalho(x: dict) -> dict:
+    """O pedaço de perfil, a grade, a barra chata, as dobras, os chanfros e os furos oblongos."""
+    return {k: [tuple(q) for q in x[k]] if isinstance(x[k], list) else _texto(x[k]) for k in _TRABALHO if k in x}
 
 
 def _texto(x) -> str:
@@ -675,11 +683,11 @@ def _por(obra, m: dict, c: Lugar, sufixo: str, f) -> bool:
     f.comuns += de_outra
     for ident, a, b, n in c.cortes:
         f.cortar(ident, a, b, n)
-    for k, a, b, v0, v1 in m["recortes"]:
+    for k, a, b, v0, v1, raio in m["recortes"]:
         r = c.retas[k]
         if float(c.v(m["pecas"][k]["R"][2]) @ r.R[:, 2]) < 0:
             v0, v1 = -v1, -v0
-        f.recortes.append((r.id, gl._t(c.p(a)), gl._t(c.p(b)), v0, v1))  # noqa: SLF001
+        f.recortes.append((r.id, gl._t(c.p(a)), gl._t(c.p(b)), v0, v1, raio))  # noqa: SLF001
     return True
 
 

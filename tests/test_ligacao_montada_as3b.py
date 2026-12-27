@@ -708,6 +708,51 @@ def test_a_cantoneira_guardada_continua_cantoneira():
     assert textos == [f"{esperadas[0][0]}, 230 mm, {b.e.chapas_metalicas[0].aco}"]
 
 
+def test_a_chapa_trabalhada_volta_dobrada_chanfrada_e_com_o_oblongo():
+    """AS.7. Uma aba dobrada a 90° para a frente, com o furo oblongo e o chanfro na frente. No mesmo nó sai igual; no espelho, com a frente trocada, os cantos
+    dobrados caem no simétrico dos cantos do modelo, que é a conta de cada ponto à mão: x no plano da chapa, z para o outro lado."""
+    from estructo.geometria import ligacao_montada as lgmt
+    g = de_mesa()
+    topo, _console, _pf = montar(g.e)
+    topo.contorno = ret(-0.1, 0.3, -0.17, 0.17)
+    topo.dobras, topo.bordas = [(0.15, -0.17, 0.15, 0.17, 90.0, 12.0)], [(3, 30.0, 2.0, ps.CHANFRO_NA_FRENTE)]
+    topo.oblongos = [(0.0, 0.0, 14.0, 30.0, 0.0)]
+    m = guardada(g, topo).parametros["modelo"]
+    m = json.loads(json.dumps(m))
+    o = np.array([1.0, 2.0, 3.0])
+    igual = lgmt._pecas(m, lgmt.Lugar(np.eye(3), o, []))[0]["C1"]  # noqa: SLF001
+    virada = lgmt._pecas(m, lgmt.Lugar(np.diag([1.0, -1.0, 1.0]), o, []))[0]["C1"]  # noqa: SLF001
+    assert (igual.dobras, igual.bordas, igual.oblongos, igual.posicao) == (topo.dobras, topo.bordas, topo.oblongos, topo.posicao)
+    assert virada.dobras[0][4] == -90.0 and virada.bordas[0][3] == ps.CHANFRO_ATRAS and virada.posicao == ps.ATRAS
+    for x, y in topo.contorno:
+        a, b = (np.array(c.ponto(x, y, z)) - o for c, z in ((igual, sum(igual.faixa) / 2), (virada, sum(virada.faixa) / 2)))
+        assert b == pytest.approx(a * (1.0, -1.0, 1.0), abs=1e-9)
+    assert not list(ps._erros_da_chapa(virada))  # noqa: SLF001
+
+
 def caixa_da(c):
     p = np.array([c.ponto(x, y, z) for x, y in c.contorno for z in c.faixa])
     return [*p.min(0), *p.max(0)]
+
+
+# --- o nó de treliça calculado (MET.29h, D-3549) -------------------------------------------------------------------------
+def test_do_no_de_trelica_se_guarda_o_detalhe_e_nao_o_calculo():
+    from test_no_de_trelica_no_3d_met29h import aprovada, com_pilar, leitura, nos
+
+    from estructo.aplicacoes import importar_ligacoes as il
+    from estructo.aplicacoes import ligacoes_do_projeto as lj
+    t = com_pilar()
+    x = aprovada(t, lj.nova(leitura(t), [q for q in nos(t) if 0.1 < q.ponto[2] < 5.9]))
+    t.h.executar(il.importar(t.e).diferenca)
+    x = next(y for y in t.e.ligacoes_projeto if y.id == x.id)
+    with pytest.raises(LigacaoInvalida, match="pela ligação do 3D"):
+        lb.da_ligacao(t.e, x)
+    d = lb.da_macro(t.e, t.e.ligacoes_metalicas[0])
+    assert d.tipo == lgm.NO and d.entrada == {} and (d.parametros["recuos"], d.parametros["cantos"]) == ("", "")
+
+
+def test_com_valor_por_barra_a_ordem_das_barras_conta():
+    d = bl.DetalheGuardado("", lgm.NO, "", [W310, "A", "B"], parametros={"quantidades": "2; 3"})
+    assert bl.serve(d, bl.Encontro("", (W310, "A", "B"))) and not bl.serve(d, bl.Encontro("", (W310, "B", "A")))
+    d.parametros = {"quantidades": ""}
+    assert bl.serve(d, bl.Encontro("", (W310, "B", "A")))

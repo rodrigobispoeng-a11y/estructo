@@ -59,7 +59,7 @@ def _da_montada(m: dict) -> list[tuple[str, str, str]]:
     """AS.3b: as peças do modelo, as iguais numa linha só."""
     from estructo.modelo.pecas_soldadas import ChapaMetalica
     try:
-        chapas = [f"{ChapaMetalica(contorno=[tuple(p) for p in c['contorno']], espessura=c['espessura'], perfil=c.get('perfil', '')).descricao}{'' if c.get('perfil') else ' mm'}, {c['aco']}"
+        chapas = [f"{ChapaMetalica(contorno=[tuple(p) for p in c['contorno']], espessura=c['espessura'], perfil=c.get('perfil', ''), grade=c.get('grade', ''), barra=c.get('barra', '')).descricao}{'' if c.get('perfil') else ' mm'}, {c['aco']}"
                   for c in m["chapas"].values()]
         parafusos = [t for g in m["parafusos"].values() for t in [f"{g['diametro']} {g['classe']}{'' if g['tipo'] == 'Parafuso' else ', ' + g['tipo'].lower()}"] * len(g["lugares"])]
         soldas = [f"{s['tipo']}{f' de {formatar_numero(s['perna'], 0)} mm' if s['perna'] else ''}, {s['uniao'].lower()}" for s in m["soldas"].values()]

@@ -5,6 +5,7 @@ Uso: QT_QPA_PLATFORM=offscreen python tools/bench/capturar_plantas_lajes.py <sa�
      [--shaft: a treliçada com shaft da CT.8, EST-OP-TRE-SHAFT]
      [--puncao: a laje lisa com pilares desalinhados, EST-OP-LAJES-PUN]
      [--c50: as lajes especiais em C50, EST-OP-LAJES-C50]     [--grelha: o aço pela grelha do pavimento, como antes da D-3944]
+     [--capitel-medio: o negativo do capitel da nervurada pelo momento médio, como antes da D-4330]
      [--recorte x0,x1,y0,y1]     (em m da planta; amplia só esse trecho, num segundo PNG)
 """
 from __future__ import annotations
@@ -25,6 +26,7 @@ def main(argv=None) -> int:
     ap.add_argument("--puncao", action="store_true")
     ap.add_argument("--c50", action="store_true")
     ap.add_argument("--grelha", action="store_true")
+    ap.add_argument("--capitel-medio", action="store_true")
     ap.add_argument("--uni-bi", action="store_true")
     ap.add_argument("--furo-borda", action="store_true")
     ap.add_argument("--geometria", action="store_true", help="o modelo-padrão de geometria especial, laje lisa com capitéis")
@@ -64,6 +66,9 @@ def main(argv=None) -> int:
     if a.grelha:
         from estructo.modelo import Criterio
         proj.criterios.append(Criterio("lajes_esforcos_do_portico", False, "edifício", ed.id))
+    if a.capitel_medio:
+        from estructo.modelo import Criterio
+        proj.criterios.append(Criterio("lajes_nervurada_capitel_faixas_tqs", False, "edifício", ed.id))
     pav = ed.pavimentos[a.pavimento]
     docs, avisos = ld.documentos(proj, ed, pavimentos={pav.id})
     print([d.nome for d in docs], *avisos, sep="\n")

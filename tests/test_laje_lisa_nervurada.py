@@ -139,8 +139,9 @@ def lisa(cap=0.8, carga=3.0, lx=6.0, ly=5.0, h=0.30):
 
 
 @pytest.fixture(scope="module")
-def processada():
+def processada(capitel_pelo_medio):
     proj, ed, cob = lisa()
+    capitel_pelo_medio(proj, ed)
     lp = lpr.processar_pavimento(proj, ed, cob.id).lajes[cob.lajes[0].id]
     return proj, ed, cob, lp
 

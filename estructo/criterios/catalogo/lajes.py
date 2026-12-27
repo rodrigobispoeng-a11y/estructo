@@ -662,6 +662,13 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
                       "14.7.8; D-3944 (padrão como o TQS)",
                       _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
+    # VI.11l4 (D-4330): as FAN do TQS sobre o capitel da nervurada têm uma faixa por linha da grelha, com o pico dela
+    DefinicaoCriterio("lajes_nervurada_capitel_faixas_tqs",
+                      "Laje lisa nervurada: negativo do capitel em faixas, com o pico de cada linha da grelha (Sim, como o TQS; Não = o "
+                      "momento médio na largura do capitel)",
+                      "Lajes: dimensionamento", True, 0.0, 0.0, "adimensional",
+                      "14.7.8 e 17.2; D-4330 (padrão como o TQS)",
+                      _TODOS, ("dimensionamento de lajes",), tipo="sim/não"),
     # VI.11e6d (D-2737): o TQS nunca põe momento no contorno C (36 pilares da laje lisa e doze do radier)
     DefinicaoCriterio("puncao_momento_no_contorno_c",
                       "Punção: o momento entra na tensão do contorno C, na face do pilar (Sim = CalcPunc, a favor da segurança; "
@@ -1008,6 +1015,7 @@ ELEMENTOS: dict[str, tuple[str, ...]] = {
     "lajes_faixas_media_md_min_tqs": ("Lajes",),                                    # D-2464
     "lajes_wood_armer_tqs": ("Lajes",),                                             # D-2466
     "lajes_esforcos_do_portico": ("Lajes",),                                       # D-3944
+    "lajes_nervurada_capitel_faixas_tqs": ("Lajes",),                              # D-4330
     "lajes_momento_largura_secao_tqs": ("Lajes",),                                  # D-2467
     **{f"lajes_faixas_negativas_{k}": ("Lajes",) for k in ("tqs", "pm1", "pm2", "pc1", "pc2")},     # D-2468
     "lajes_minima_md_min_tqs": ("Lajes",),                                          # D-2463

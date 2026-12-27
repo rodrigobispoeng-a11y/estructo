@@ -684,8 +684,8 @@ class No:
     parafusos: list
     ponto: np.ndarray                         # no eixo do apoio, no nível dos parafusos
     na_alma: list = field(default_factory=list)              # MET.28d: os que prendem na viga a cantoneira solta deste nó
-    funcao: str = ""                          # MET.22h: «Terça» ou «Longarina», a que o suporte prende
     de_outros: frozenset = frozenset()        # as marcas das chapas de nó dos contraventamentos, que têm o detalhe delas
+    funcao: str = ""                          # MET.22h: «Terça» ou «Longarina», a que o suporte prende
 
     @property
     def do_apoio(self) -> list[vs.Corpo]:

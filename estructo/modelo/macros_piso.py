@@ -30,14 +30,13 @@ RETALHO = 0.05                   # m: pedaço mais estreito que isto não vira p
 RECORTE = 0.30                   # m de largura do recorte que a peça vence pendurando-se em igual largura de cada lado (D-3662)
 SOBRA_DA_MESA = 0.10             # m: a tira em cima de uma viga ao longo do vão pode passar até isto da mesa dela e continuar deitada
 NO_CANTO = 0.12                  # m: o pedaço até aqui que os recortes de dois montantes isolaram no canto não vira peça
-CLIPE = (0.060, 0.040, 4.75)     # m, m e mm: a chapinha sobre duas barras portantes, com o parafuso no meio delas
+CLIPE = (0.060, 0.040, 4.75)     # m, m e mm: a chapinha sobre duas barras portantes, com o parafuso no meio delas; a altura cresce com ele (`_chapinha`)
 FIO = 0.004                      # m: a tira que não se corta na chapa
 ENCOSTADA = 1e-9                 # m
 DO_OUTRO = 0.15                  # m, da borda da abertura ao rodapé do guarda-corpo que a cerca
 DA_BORDA = 0.060                 # m, do lado da peça à primeira fixação
-PORCA = 0.92                     # diâmetros do parafuso, do eixo ao canto da porca ou da cabeça
 ENTRE_FUROS = 2.7                # diâmetros do parafuso, de centro a centro (NBR 8800, 6.3.9)
-CABECA = 0.63                    # diâmetros do parafuso, a altura da cabeça
+RENTE = 0.02                     # m, da mesa à borda da abertura que o guarda-corpo ainda cerca por cima desta viga
 
 
 # --- as vigas e as barras em que ele pode assentar --------------------------------------------------------------------------------
@@ -783,7 +782,7 @@ def piso(c, v: dict, edificio) -> _Barras:
             if v["rodape"]:
                 _rodapes(s, v, f, p, do_guarda_corpo, postas)
         requadro = requadro_piso.criar(s, v, f, saida, edificio, c)
-        fixacoes = _fixar(s, v, f, saida)
+        fixacoes = _fixar(s, v, f, saida, edificio, set(c.criadas.values()), [x.buffer(v["t_rodape"] / 2000.0, cap_style=2) for x in rodapes(s, edificio)] + postas)
         nervuras = "" if grade or v["nervura"] == cj.SEM_NERVURA else _nervurar(s, v, f, saida, edificio)
     except LigacaoInvalida as erro:
         raise ConjuntoInvalido(str(erro)) from None
@@ -1201,10 +1200,14 @@ def _nervurar(s: Piso, v: dict, f, saida: _Barras, edificio) -> str:
     return f"{quantas} nervuras de {nome}" + (f", a cada até {formatar_numero(max(espacos), 2)} m. " if espacos else ". ")
 
 
-def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
+def _fixar(s: Piso, v: dict, f, saida: _Barras, edificio, meus: set, dos_rodapes) -> str:
     """Grampo, parafuso, chumbador ou solda em cada apoio de cada peça; devolve a conta para o painel."""
     from shapely.geometry import LineString
 
+    from estructo.aco.conferencia_modelo import raio_da_chave
+    from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.aco.ligacoes import borda_minima
+    from estructo.modelo.embaixo_do_piso import PORCA, do_piso
     from estructo.modelo.macros_escada import _chumbar
     from estructo.modelo.perfis_metalicos import perfil
     from estructo.modelo.requadro_piso import DA_LIGACAO
@@ -1216,11 +1219,17 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
     por_peca: list[dict[bool, list]] = []
     todos: dict[tuple[int, int], list] = {}                    # os grampos do piso inteiro: o da peça ao lado também ocupa lugar
     mudam = []
+    db, larg, alt = PARAFUSOS[v["diametro"]][0], *_chapinha(v["diametro"])
+    embaixo = do_piso(s, edificio, meus, f)
 
     def por(postos: list, q) -> None:
         postos.append(q)
         if grade:
-            todos.setdefault(_quadra(q), []).append(q)
+            todos.setdefault(_quadra(q, larg, alt), []).append(q)
+
+    def impede(x, aco: bool, lado: float, d: float, livre: float) -> list:
+        """[(de, até)] em t em que o parafuso a `d` do eixo do apoio não entra, a menos de `livre` do rodapé ou na ligação de quem chega por baixo."""
+        return [*(_nas_ligacoes(s, embaixo, x, lado, v["diametro"]) if aco else ()), *_no_rodape(x.s + lado * d, dos_rodapes, livre)]
     for p in s.pecas:
         lugares: dict[bool, list] = {}
         por_peca.append(lugares)
@@ -1238,17 +1247,17 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
             if aco and not parafusa:
                 soldadas.setdefault(x.viga.id, []).append(p.chave)
                 continue
-            lado = 1.0 if x1 - x.s >= x.s - x0 else -1.0          # para dentro da peça, na meia mesa em que ela assenta
-            linha = x.s + lado * meia / 2
-            ligacoes = _nas_ligacoes(s, f, x, lado, v["diametro"]) if aco else []
-            corte = p.forma.intersection(LineString([(linha, t0), (linha, t1)]))
-            for g in getattr(corte, "geoms", [corte]):
+            for lado, g in [(lado, g) for lado, corte in _lados(s, p.forma, x, t0, t1) for g in getattr(corte, "geoms", [corte])]:
                 if g.geom_type != "LineString" or g.length < RETALHO:
                     continue
+                linha = x.s + lado * meia / 2
+                ligacoes = impede(x, aco, lado, meia / 2, raio_da_chave(db) / 1000)
                 a, b = sorted(q[1] for q in (g.coords[0], g.coords[-1]))
                 da_borda = min(DA_BORDA, (b - a) / 2)
                 n = max(2, math.ceil((b - a - 2 * da_borda) / v["passo_fixacao"] - 1e-6) + 1) if b - a > 3 * DA_BORDA else 1
                 ts = [a + da_borda + (b - a - 2 * da_borda) * k / (n - 1) for k in range(n)] if n > 1 else [(a + b) / 2]
+                if not grade:                                    # a borda da abertura circular ou de viés chega mais perto do furo do que a ponta do trecho
+                    ligacoes += _no_rodape(linha, s.aberturas, borda_minima(db) / 1000)
                 if ligacoes and not grade:
                     ts = _ao_lado_das_ligacoes(ts, a, b, ligacoes, v["diametro"])
                 postos = lugares.setdefault(aco, [])
@@ -1257,29 +1266,38 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
                     q = (linha, _entre_barras(v["grade"], y0, y1, t) if grade else t)
                     if q in postos:
                         continue
-                    if grade and not _grampo_cabe(q, s.aberturas, todos, ligacoes):
+                    if grade and not _grampo_cabe(q, s.aberturas, todos, ligacoes, (larg, alt)):
                         fora.append(q[1])
                     else:
                         por(postos, q)
                 if not ts and not postos:
                     sem_grampo.add(p.chave)
                 if fora:                                         # a chapinha pode chegar até 1 cm para o lado, sem o parafuso sair da mesa
-                    ao_lado = [x.s + lado * d for d in (meia / 2, meia / 2 - 0.005, meia / 2 + 0.005, meia / 2 - 0.010, meia / 2 + 0.010) if 0.018 <= d <= meia - 0.018]
-                    mudam.append((p.chave, postos, len(postos) == antes, ao_lado or [linha], fora, a, b, ligacoes))
-    for chave, postos, vazio, linhas, fora, a, b, ligacoes in mudam:       # só depois de todas as peças, para não tomar o lugar da vizinha
+                    da_alma = max(0.018, PORCA * db / 1000 + 0.004) if aco else 0.018
+                    ao_lado = [d for d in (meia / 2 + k for k in (0.0, -0.003, 0.003, -0.005, 0.005, -0.010, 0.010))
+                               if da_alma <= d <= meia - (borda_minima(db) / 1000 if aco else 0.018) + 1e-6] or [meia / 2]
+                    # se falta lugar, basta a chave girar por baixo e a cabeça ficar livre do rodapé; por fim, a outra meia mesa
+                    tentar = [(sinal, d, livre) for sinal in (lado, -lado) for livre in (raio_da_chave(db) / 1000, PORCA * db / 1000 + 0.003) for d in ao_lado]
+                    mudam.append((p, x, aco, postos, len(postos) == antes, tentar, fora, a, b))
+    for p, x, aco, postos, vazio, tentar, fora, a, b in mudam:     # só depois de todas as peças, para não tomar o lugar da vizinha
         for t in fora:
-            q = _onde_o_grampo_cabe(s.aberturas, linhas, t, a, b, v["grade"], todos, ligacoes)
-            if q:
-                por(postos, q)
-                vazio = False
+            for sinal, d, livre in tentar:
+                linha = x.s + sinal * d
+                if sinal != tentar[0][0] and not p.forma.covers(LineString([(linha, a), (linha, b)])):
+                    continue
+                q = _onde_o_grampo_cabe(s.aberturas, [linha], t, a, b, v["grade"], todos, impede(x, aco, sinal, d, livre), (larg, alt))
+                if q:
+                    por(postos, q)
+                    vazio = False
+                    break
         if vazio:
-            sem_grampo.add(chave)
+            sem_grampo.add(p.chave)
     for p, lugares in zip(s.pecas, por_peca):
         n = 0
         alto = s.t
         for (sx, t) in [q for qs in lugares.values() for q in qs] if grade else ():
             n += 1
-            larg, alt, e = CLIPE
+            e = CLIPE[2]
             f.chapa(f"{p.chave}G{n}", s.ponto(sx, t, s.t + e / 2000), s.w, -s.d, [(1000 * i * larg / 2, 1000 * j * alt / 2) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
                     e, v["aco"])
             alto = s.t + e / 1000
@@ -1306,36 +1324,50 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras) -> str:
     return texto[:1].upper() + texto[1:] + "." if texto else ""
 
 
-def _quadra(q) -> tuple[int, int]:
-    """O quadrado do tamanho da chapinha em que o grampo está: só os vizinhos dele podem encostar nela."""
-    return math.floor(q[0] / CLIPE[1]), math.floor(q[1] / CLIPE[0])
-
-
-def _nas_ligacoes(s: Piso, f, x: Apoio, lado: float, diametro: str) -> list[tuple[float, float]]:
-    """[(de, até)] em t, na meia mesa `lado` do apoio, em que o parafuso do piso não entra: ali chega uma barra do requadro, e a porca e a chave dele
-    esbarrariam na alma, na chapa ou nos parafusos da ligação dela (AS.6g, D-3749)."""
-    from estructo.aco.conferencia_modelo import raio_da_chave
+def _chapinha(diametro: str) -> tuple[float, float]:
+    """(m ao longo da viga, m atravessada): do furo à borda, o mínimo da NBR 8800, 6.3.11, em medida de 5 em 5 mm (D-3668)."""
     from estructo.aco.fabricacao import PARAFUSOS
-    from estructo.modelo.perfis_metalicos import perfil
-    d, saida = PARAFUSOS[diametro][0], []
-    chave, porca = raio_da_chave(d) / 1000, PORCA * d / 1000
-    for b in s.requadro:
-        for ponta, apoio in enumerate(b.apoios):
-            if apoio is not x.viga or lado != (1.0 if ponta == 0 else -1.0):
-                continue
-            nome, t, alma = f"{b.chave}{'if'[ponta]}", (b.a, b.b)[ponta][1], perfil(b.perfil).tw / 2000
-            limites = [(t - alma - chave, t + alma + chave)]
-            faces = [t - alma, t + alma]
-            if chapa := f.chapas.get(f"{nome}CH"):
-                meio = s.local(chapa.origem)[1]
-                faces += [meio - chapa.espessura / 2000, meio + chapa.espessura / 2000]
-                limites.append((min(faces) - chave, max(faces) + chave))
-            if g := f.parafusos.get(f"{nome}PF"):              # a cabeça de um lado, a arruela e a porca do outro
-                sentido = float(np.array(g.direcao) @ s.w)
-                cabeca, fim = CABECA * PARAFUSOS[g.diametro][0] / 1000, PARAFUSOS[g.diametro][2] / 1000
-                antes, depois = (cabeca, fim) if sentido > 0 else (fim, cabeca)
-                limites.append((min(faces) - antes - porca, max(faces) + depois + porca))
-            saida.append((min(m for m, _n in limites), max(n for _m, n in limites)))
+    from estructo.aco.ligacoes import borda_minima
+    minimo = 2 * borda_minima(PARAFUSOS[diametro][0])
+    return tuple(max(x, math.ceil(minimo / 5.0 - 1e-6) * 0.005) for x in CLIPE[:2])
+
+
+def _quadra(q, larg: float, alt: float) -> tuple[int, int]:
+    """O quadrado do tamanho da chapinha em que o grampo está: só os vizinhos dele podem encostar nela."""
+    return math.floor(q[0] / alt), math.floor(q[1] / larg)
+
+
+def _nas_ligacoes(s: Piso, embaixo, x: Apoio, lado: float, diametro: str) -> list[tuple[float, float]]:
+    """[(de, até)] em t, na meia mesa `lado` do apoio, em que o parafuso do piso não entra: ali chega uma barra do requadro ou uma viga do pavimento, e a
+    porca e a chave dele esbarrariam na alma, na chapa ou nos parafusos da ligação dela (D-3749 e D-3669)."""
+    return embaixo.faixas(s.ponto(x.s, 0.0), s.w, lado * s.d, x.viga.meia, x.viga.meia / 2, diametro)
+
+
+def _lados(s: Piso, forma, x: Apoio, t0: float, t1: float) -> list[tuple[float, object]]:
+    """[(lado, trechos em t)]: a meia mesa em que a peça se prende. É a de dentro da peça, menos ao longo da abertura rente à viga: ali corre o rodapé, e o
+    parafuso vai para a outra meia mesa, se a peça também está em cima dela (D-3668)."""
+    from shapely.geometry import LineString, box
+    from shapely.ops import unary_union
+    x0, _y0, x1, _y1 = forma.bounds
+    lado, rente = 1.0 if x1 - x.s >= x.s - x0 else -1.0, x.viga.meia + RENTE
+    na_linha = lambda sinal: forma.intersection(LineString([(x.s + sinal * x.viga.meia / 2, t0), (x.s + sinal * x.viga.meia / 2, t1)]))
+    perto = {sinal: unary_union([box(-1e4, n0 - rente - CLIPE[0] / 2, 1e4, n1 + rente + CLIPE[0] / 2) for m0, n0, m1, n1 in (q.bounds for q in s.aberturas)
+                                 if abs((m0 if sinal > 0 else m1) - x.s) <= rente]) for sinal in (lado, -lado)}
+    vira = perto[lado].difference(perto[-lado])
+    do_outro = na_linha(-lado).intersection(vira) if not vira.is_empty else vira
+    if do_outro.length < RETALHO:
+        return [(lado, na_linha(lado))]
+    return [(lado, na_linha(lado).difference(vira)), (-lado, do_outro)]
+
+
+def _no_rodape(linha: float, rodapes, livre: float) -> list[tuple[float, float]]:
+    """[(de, até)] em t em que o parafuso na `linha` ficaria a menos de `livre` de um rodapé."""
+    from shapely.geometry import LineString
+    saida = []
+    for q in rodapes:
+        corte = q.buffer(livre).intersection(LineString([(linha, -1e4), (linha, 1e4)]))
+        if not corte.is_empty:
+            saida.append((corte.bounds[1], corte.bounds[3]))
     return saida
 
 
@@ -1360,28 +1392,28 @@ def _ao_lado_das_ligacoes(ts: list[float], a: float, b: float, ligacoes, diametr
     return sorted(saida)
 
 
-def _grampo_cabe(q, aberturas, postos, ligacoes=()) -> bool:
+def _grampo_cabe(q, aberturas, postos, ligacoes=(), chapinha=CLIPE[:2]) -> bool:
     """Se a chapinha do grampo em `q` = (s, t) não avança em abertura nenhuma nem na dos que já estão em `postos`, por `_quadra`, e o parafuso dele
     fica fora das `ligacoes`."""
     from shapely.geometry import box
     if not _livre_das_ligacoes(q[1], ligacoes):
         return False
-    larg, alt, _e = CLIPE
-    m, n = _quadra(q)
+    larg, alt = chapinha
+    m, n = _quadra(q, larg, alt)
     perto = (x for i in (m - 1, m, m + 1) for j in (n - 1, n, n + 1) for x in postos.get((i, j), ()))
     if any(abs(q[0] - s) < alt - 1e-6 and abs(q[1] - t) < larg - 1e-6 for s, t in perto):
         return False
-    chapinha = box(q[0] - alt / 2, q[1] - larg / 2, q[0] + alt / 2, q[1] + larg / 2)
-    return not any(chapinha.intersection(y).area > 1e-6 for y in aberturas)
+    forma = box(q[0] - alt / 2, q[1] - larg / 2, q[0] + alt / 2, q[1] + larg / 2)
+    return not any(forma.intersection(y).area > 1e-6 for y in aberturas)
 
 
-def _onde_o_grampo_cabe(aberturas, linhas, t: float, a: float, b: float, grade: str, postos, ligacoes=()) -> tuple[float, float] | None:
+def _onde_o_grampo_cabe(aberturas, linhas, t: float, a: float, b: float, grade: str, postos, ligacoes=(), chapinha=CLIPE[:2]) -> tuple[float, float] | None:
     """(s, t) do vão entre as barras mais perto de `t` em que o grampo cabe, na primeira das `linhas` que serve."""
     passo = ps.medidas_da_grade(grade)[2] / 1000.0
     for x in linhas:
         for k in range(math.ceil((b - a) / passo) + 1):
             for q in (t + k * passo, t - k * passo):
-                if a <= q <= b and _grampo_cabe((x, q), aberturas, postos, ligacoes):
+                if a <= q <= b and _grampo_cabe((x, q), aberturas, postos, ligacoes, chapinha):
                     return x, q
     return None
 

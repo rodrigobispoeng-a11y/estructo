@@ -36,19 +36,19 @@ def _normal(p: np.ndarray) -> np.ndarray:
 
 def eixo_do_perfil(faces) -> np.ndarray:
     """Unitário: a direção em que as arestas somam mais comprimento."""
-    soma: list[list] = []
-    for f in faces:
-        d = np.roll(f, -1, 0) - f
-        for v, n in zip(d, np.linalg.norm(d, axis=1)):
-            if n < 1.0:
-                continue
-            u = v / n
-            g = next((g for g in soma if abs(float(g[0] @ u)) > 0.9998), None)
-            if g is None:
-                soma.append([u, n])
-            else:
-                g[1] += n
-    return max(soma, key=lambda g: g[1])[0] if soma else np.array([1.0, 0.0, 0.0])
+    d = np.vstack([np.roll(f, -1, 0) - f for f in faces]) if len(faces) else np.zeros((0, 3))
+    n = np.linalg.norm(d, axis=1)
+    d, n = d[n >= 1.0], n[n >= 1.0]
+    if not len(d):
+        return np.array([1.0, 0.0, 0.0])
+    d = d / n[:, None]
+    somas = []
+    while len(d):                                    # cada grupo é o da primeira aresta que sobrou
+        junto = np.abs(d @ d[0]) > 0.9998
+        junto[0] = True
+        somas.append((float(n[junto].sum()), d[0]))
+        d, n = d[~junto], n[~junto]
+    return max(somas, key=lambda g: g[0])[1]
 
 
 @dataclass(frozen=True)

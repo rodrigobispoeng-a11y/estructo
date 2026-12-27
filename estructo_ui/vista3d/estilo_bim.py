@@ -16,7 +16,7 @@ COR_SOMBRA_TRANSLUCIDA = (0.90, 0.91, 0.92)     # sombra do concreto translúcid
 def _malha(x):
     """(vértices, triângulos) do sólido: a malha pronta, ou o prisma extrudado de z0 a z1 (tampas em leque e lados)."""
     import numpy as np
-    if getattr(x, "vertices", ()):
+    if len(getattr(x, "vertices", ())):
         return np.asarray(x.vertices, dtype=np.float64).reshape(-1, 3), np.asarray(x.triangulos, dtype=np.int64)
     c = list(getattr(x, "contorno", ()) or ())
     n = len(c)

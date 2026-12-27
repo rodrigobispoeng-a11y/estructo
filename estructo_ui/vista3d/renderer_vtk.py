@@ -58,6 +58,7 @@ TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
 # frente 199, −y 163, +x 164, topo a meia altura 144 (n·v 0,31), topo e fundo na frontal 165 e 155 (n·v 0,14).
 # Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
 AMBIENTE_TRIMBLE = 0.529
+PECA_SOLTA = "Peça do IFC"                                       # `metalica_soltas.TIPO`
 AOS_POUCOS = {"Barra metálica", "Chapa metálica", "Parafusos"}     # MT.2: são milhares; em lotes de até PECAS_POR_LOTE, o comando refaz só o da peça
 PECAS_POR_LOTE = 100
 LOTES_DE_UM_COMANDO = 16                # IU.F162: até quantos lotes à espera as malhas são a resposta de um comando
@@ -799,13 +800,27 @@ class RendererVTK:
                          *self.lotes_corte):
                 if lote.solido is not None and lote.solido.GetVisibility():
                     picker.AddPickList(lote.solido)
-            acertou = picker.Pick(x, y, 0.0, self.ren)
+            soltas = self._soltas_a_medir()                      # AS.2g: fora do clique, mas a medida vale nelas
+            for ator in soltas:
+                ator.PickableOn()
+            try:
+                acertou = picker.Pick(x, y, 0.0, self.ren)
+            finally:
+                for ator in soltas:
+                    ator.PickableOff()
         if not acertou or picker.GetCellId() < 0:
             return None
         celula = picker.GetDataSet().GetCell(picker.GetCellId())
         pts = celula.GetPoints()
         vertices = [tuple(pts.GetPoint(i)) for i in range(pts.GetNumberOfPoints())]
         return tuple(picker.GetPickPosition()), tuple(picker.GetPickNormal()), vertices
+
+    def _soltas_a_medir(self) -> list:
+        lotes = [x for x in self.lotes.values() if x.chave[1] == PECA_SOLTA and self.estados.get(x.chave[0], NORMAL) == NORMAL]
+        contexto = self.lote_contexto                            # transparentes; o vulto e o concreto da armadura seguem fora da medida
+        if not (self.apagados or self.fantasma) and all(p.tipo == PECA_SOLTA for p in contexto.prismas.values()):
+            lotes.append(contexto)
+        return [x.solido for x in lotes if x.solido is not None]
 
     def raio_no_pixel(self, x: int, y: int):
         """N.2b: (origem, direção) do raio de visão pelo pixel (do plano próximo ao distante da câmera)."""
@@ -1524,8 +1539,8 @@ class RendererVTK:
             todos = [p for p in todos if not na_chave(p, self.apagados)]
         # os tipos sem escolha (o concreto translúcido do 3D da armadura, 27/11/2026) vão num lote à parte, fora do
         # clique: a barra dentro do concreto é escolhida através dele
-        for lote, prismas in ((self.lote_transparente, [p for p in todos if p.tipo not in self.tipos_sem_escolha]),
-                              (self.lote_contexto, [p for p in todos if p.tipo in self.tipos_sem_escolha]
+        for lote, prismas in ((self.lote_transparente, [p for p in todos if not self._sem_escolha(p.tipo)]),
+                              (self.lote_contexto, [p for p in todos if self._sem_escolha(p.tipo)]
                                + fantasmas)):
             lote.prismas = {p.id: p for p in prismas}
             self._montar(lote, COR_PADRAO, prismas=prismas)
@@ -1562,6 +1577,9 @@ class RendererVTK:
             rgb.Modified()
             poly.Modified()
 
+    def _sem_escolha(self, tipo: str) -> bool:
+        return tipo == PECA_SOLTA or tipo in self.tipos_sem_escolha              # AS.2g: a peça solta não é elemento
+
     def _aplicar_estado(self, lote: Lote) -> None:
         if lote.solido is None:
             return
@@ -1569,7 +1587,7 @@ class RendererVTK:
         lote.linhas.SetVisibility(estado != OCULTO and not lote.longe)
         esmaecido = estado == ESMAECIDO
         # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
-        lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
+        lote.solido.SetPickable(not esmaecido and not self._sem_escolha(lote.chave[1]))
         lote.opacidades = ((OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
                            * self.opacidade_modelos,
                            OPACIDADE_ARESTA_NO_MAPA if self.no_mapa and lote.chave[1] == TIPO_DA_BARRA else 1.0)
@@ -1708,7 +1726,8 @@ class RendererVTK:
         if not planos:
             return
         # só os opacos: tipo com transparência pelo estilo e elemento transparente mostram só o corte (D-29)
-        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL
+        # as peças do IFC (AS.2g) são cortadas sem a face cheia: a parede delas tem poucos milímetros
+        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL and lote.chave[1] != PECA_SOLTA
                    and self.estilo.opacidade(lote.chave[1]) >= 1.0 and pintura(self.exibicao, lote.chave[1])[0] >= 1.0
                    for p in self._desenhados(lote)]
         est = self.estilo.corte

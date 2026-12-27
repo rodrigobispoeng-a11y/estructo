@@ -127,7 +127,8 @@ def _dist(a, b) -> float:
 DICA_PECAS_EXATAS = "Metálica: chapas, parafusos, chumbadores e nomes dos nós"
 OPCOES_EXATAS = (
     ("pecas", "Chapas, parafusos e chumbadores", "Mostra os perfis cortados, as chapas, os parafusos e os chumbadores das pranchas"),
-    ("nomes", "Nomes dos nós", "Mostra em cada nó e em cada base o nome do detalhe nas pranchas, como DET. 01"))
+    ("nomes", "Nomes dos nós", "Mostra em cada nó e em cada base o nome do detalhe nas pranchas, como DET. 01"),
+    ("soltas", "Treliças, terças e outras peças do IFC", "Mostra os perfis lidos do IFC que não são pilar nem viga do modelo"))
 
 
 LONGE = 3.0
@@ -1502,7 +1503,7 @@ class Vista3D(PlanosDeCorte, QWidget):
 
     # --- corte (I.4) ---------------------------------------------------------------------------
     def _caixa_mostrada(self):
-        return self.cena.caixa(self.cena.mostrados())
+        return self.cena.caixa(self.cena.mostrados() + self.cena.soltas_a_vista())
 
     def _desmarcar_planos(self, exceto: str | None = None) -> None:
         self.limpar_planos()

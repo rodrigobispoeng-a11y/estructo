@@ -122,6 +122,8 @@ def assinatura(edificio, elemento) -> str:
     else:
         cota = next((p.cota for p in edificio.pavimentos if any(v.id == elemento.id for v in p.vigas)), 0.0)
         dados = (elemento.perfil, [tuple(round(c, 3) for c in p) for p in elemento.pontos], round(cota - elemento.dfs, 3), elemento.alinhamento)
+        if elemento.dfs_fim is not None:                 # só na inclinada: a assinatura guardada das horizontais é a de sempre
+            dados = (*dados, round(cota - elemento.dfs_fim, 3))
     return repr(dados)
 
 

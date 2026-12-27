@@ -14,6 +14,7 @@ import os
 import threading
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
+from functools import partial
 
 import numpy as np
 
@@ -42,6 +43,7 @@ FLAMBAGEM = "Flambagem da chapa, fator crítico"
 SONDAS = (0.2, 0.5, 0.75)                                   # parcelas da carga em que se lê o giro da ligação
 JUNTAS = 4                                                  # análises ao mesmo tempo, com um processador livre para a tela
 FORCA_MINIMA = 45.0                                          # kN, NBR 8800, 6.1.5.2
+NO_PLANO = 1e-6                                              # m, do ponto ao plano do extremo
 FATOR_MINIMO, FATOR_FOLGADO = 3.0, 15.0                     # D-3231: abaixo do primeiro reprova, e entre os dois avisa
 
 
@@ -163,6 +165,20 @@ class ApoioEmTubo:
 
 
 @dataclass
+class BarraPresa:
+    """O que o desenho mostra de uma barra que entra na análise só pela força. `faixa`: a peça da análise em que ela entra; `alem`: a chapa de verdade além do corte, em
+    contornos. A ponta da barra: a seção (`u`, `v`) do perfil levada de `origem`, em m, ao longo de `d`; `presa`: m, o que fica na chapa. Sem perfil, só a chapa."""
+    faixa: str
+    alem: list[np.ndarray]
+    perfil: str = ""
+    origem: np.ndarray | None = None
+    d: np.ndarray | None = None
+    u: np.ndarray | None = None
+    v: np.ndarray | None = None
+    presa: float = 0.0
+
+
+@dataclass
 class Ligacao:
     pecas: list[Peca] = field(default_factory=list)
     parafusos: list[Parafuso] = field(default_factory=list)
@@ -181,6 +197,8 @@ class Ligacao:
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
     tubos: list[TuboRasgado] = field(default_factory=list)
     apoio: ApoioEmTubo | None = None                        # o banzo ou pilar em tubo
+    inteiras: dict[str, Peca] = field(default_factory=dict)              # a chapa que entra na análise cortada → como ela se fabrica
+    presas: dict[str, BarraPresa] = field(default_factory=dict)          # barra → o que o desenho mostra dela nessas chapas
     em_faces: dict[str, float] = field(default_factory=dict)        # m, o diâmetro das vigas em tubo redondo, soldadas de topo
 
     @property
@@ -413,7 +431,7 @@ def _cortes(g: Ligacao, x: Extremo, espessura: bool = False) -> list[tuple]:
         if p.barra != x.barra:
             continue
         for pol in p.poligonos:
-            d = np.abs((pol - x.origem) @ x.eixos[0]) < 1e-6
+            d = np.abs((pol - x.origem) @ x.eixos[0]) < NO_PLANO
             s += [(pol[k], pol[(k + 1) % len(pol)], *((p.t,) if espessura else ())) for k in range(len(pol)) if d[k] and d[(k + 1) % len(pol)]]
     if not s:
         raise LigacaoInvalida(f"nenhuma peça da barra «{x.barra}» chega ao extremo dela")
@@ -618,14 +636,22 @@ def _sem_choque(g: Ligacao) -> None:
 
 
 def _regiao_perto(p: Peca, c: np.ndarray, raio: float, ate: float) -> bool:
-    """A peça em pé sobre a placa de base passa a menos de `raio` do eixo vertical por `c`? A inclinada, só até a altura `ate`, que é a da porca."""
+    """A peça em pé sobre a placa de base passa a menos de `raio` do eixo vertical por `c`, abaixo do nível `ate`?"""
     from shapely.geometry import LineString, Point
-    lados = [(a, b) for pol in p.poligonos for a, b in zip(pol, np.roll(pol, -1, axis=0))]
-    if abs(p.normal[2]) > 1e-6:
-        corta = lambda a, b: a + min(1.0, (ate - a[2]) / (b[2] - a[2])) * (b - a) if b[2] > a[2] else b  # noqa: E731
-        lados = [(corta(b, a), corta(a, b)) for a, b in lados if min(a[2], b[2]) < ate]
-    pes = [LineString([x[:2] for x in (a, b)]) for a, b in lados if np.linalg.norm((a - b)[:2]) > 1e-9]
+    pes = [LineString([x[:2] for x in (a, b)]) for pol in map(partial(_abaixo, z=ate), p.poligonos) for a, b in zip(pol, np.roll(pol, -1, axis=0))
+           if np.linalg.norm((a - b)[:2]) > 1e-9]
     return any(x.distance(Point(c[0], c[1])) < raio + p.t / 2 for x in pes)
+
+
+def _abaixo(pol: np.ndarray, z: float) -> np.ndarray:
+    """O polígono cortado no nível `z`: a parte de baixo."""
+    saida = []
+    for a, b in zip(pol, np.roll(pol, -1, axis=0)):
+        if a[2] <= z:
+            saida.append(a)
+        if (a[2] - z) * (b[2] - z) < 0:
+            saida.append(a + (b - a) * (z - a[2]) / (b[2] - a[2]))
+    return np.array(saida).reshape(-1, 3)
 
 
 def _caber(g: Ligacao, b: Parafuso, face: np.ndarray, fora: np.ndarray) -> None:
@@ -725,7 +751,7 @@ def reacao(g: Ligacao, nos: np.ndarray, quads: np.ndarray, peca: np.ndarray, x: 
 
 
 def _nos_do_corte(malha: mm.MalhaGerada, x: Extremo) -> np.ndarray:
-    return np.abs((malha.nos - x.origem) @ np.asarray(x.eixos, float)[0]) < 1e-6
+    return np.abs((malha.nos - x.origem) @ np.asarray(x.eixos, float)[0]) < NO_PLANO
 
 
 def _cargas(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: Extremo, esforcos) -> np.ndarray:
@@ -756,15 +782,25 @@ def _cargas(g: Ligacao, malha: mm.MalhaGerada, areas: dict[str, list[int]], x: E
     b = np.column_stack([np.ones(len(y)), y[:, 2], -y[:, 1]])                               # σ·(1, z, −y) → N, My, Mz
     sig = b @ np.linalg.lstsq((b * w[:, None]).T @ b, np.array([F[0], M[1], M[2]]), rcond=None)[0]
     c = np.column_stack([tg[:, 1], tg[:, 2], y[:, 1] * tg[:, 2] - y[:, 2] * tg[:, 1]])       # τ ao longo da parede → Vy, Vz, Mx
-    tau = c @ np.linalg.lstsq((c * w[:, None]).T @ c, np.array([F[1], F[2], M[0]]), rcond=None)[0]
+    c /= (1.0, 1.0, np.abs(y).max())
+    k = 3 if np.linalg.matrix_rank(c, 1e-6 * np.linalg.norm(c, 2)) == 3 else 2                  # a cantoneira: ver a torção adiante
+    tau = c[:, :k] @ np.linalg.lstsq((c * w[:, None]).T[:k] @ c[:, :k], np.array([F[1], F[2], M[0] / np.abs(y).max()])[:k], rcond=None)[0]
     local = np.column_stack([sig * w, tau * w * tg[:, 1], tau * w * tg[:, 2]])
     falta = np.concatenate([F - local.sum(axis=0), M - np.cross(y, local).sum(axis=0)])
+    # as paredes que se cruzam num ponto só, como as da cantoneira, não levam torção em volta dele: ela entra torcendo cada chapa
+    torcao = falta[3] if k == 2 else 0.0
+    falta[3] -= torcao
     if np.abs(falta).max() > 1e-6 * max(1.0, np.abs(F).max(), np.abs(M).max()):
         raise LigacaoInvalida(f"a seção da barra «{x.barra}» no extremo não resiste a algum dos esforços dados")
     fg = local @ r
     for j in range(2):
         np.add.at(f, nos[:, j], fg * (s if j else 1 - s)[:, None])
-    return np.concatenate([f, np.zeros_like(f)], axis=1).ravel()
+    m = np.zeros_like(f)
+    if abs(torcao) > 1e-6 * max(1.0, np.abs(F).max(), np.abs(M).max()):
+        parte = w * np.repeat(esp, 2) ** 2                                                  # J de cada chapa: L·t³/3
+        for j in range(2):
+            np.add.at(m, nos[:, j], (torcao * parte / parte.sum() * (s if j else 1 - s))[:, None] * r[0])
+    return np.concatenate([f, m], axis=1).ravel()
 
 
 # ------------------------------------------------------------------------------------------------ cálculo
@@ -900,7 +936,7 @@ def _rigidezes(g: Ligacao, malha: mm.MalhaGerada, carga: list[tuple[Extremo, np.
             vao = x.vao or g.vao
             ei = g.e * 1000 * inercia / vao
             rigida = (rl.LIMITE_RIGIDA_BASE if g.base else rl.LIMITE_RIGIDA) * ei
-            medida = all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
+            medida = not s.desviada and all(fi > -rl.GIRO_CONTRARIO * q / rigida for q, fi in curva)
             r.append(rl.Rigidez(x.barra, plano, vao, *curva[-1], sj[-1], sj[0], rigida,
                                 rl.LIMITE_ROTULADA * ei, [(0.0, 0.0), *((fi, q) for q, fi in curva)], medida))
     return r
@@ -1055,7 +1091,7 @@ def abaixo_do_minimo(g: Ligacao) -> list[tuple[str, float]]:
         if x.preso or not x.esforcos:
             continue
         pontos = np.concatenate([q for p in g.pecas if p.barra == x.barra for q in p.poligonos])
-        hy, hz = (float(np.ptp(pontos @ x.eixos[k])) for k in (1, 2))
+        hy, hz = (float(np.ptp(pontos @ x.eixos[k])) or math.inf for k in (1, 2))
         f = max(max(math.hypot(*e[:3]), abs(e[4]) / hz + abs(e[5]) / hy) for e in x.esforcos.values())
         if f < FORCA_MINIMA - 1e-9:
             r.append((x.barra, f))

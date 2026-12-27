@@ -56,6 +56,7 @@ class Base:
     alto: float                  # do topo da chapa à ponta do chumbador
     chapa: str = ""              # id da lançada; vazio na dos critérios, que é do conjunto do pilar
     folga: float = 15.0          # da barra ao topo da chapa
+    solda: bool = True           # falso: a chapa de nó só não desce de `topo`, sem se soldar ali (MET.20r)
 
     def alcance(self, o, direcao) -> float:
         """mm, de `o` à borda da chapa de base."""
@@ -1927,6 +1928,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                              desvio + lado * t / 2 - centro - no_extremo, contato[1] - contato[0], desce, _quina(q, W3) if forma == "L" else 0))
     # até onde cada barra recua: a folga até os perfis e até as outras barras
     meios = [(ap, dirs(ap.G)) for ap in apoios]
+    soldados = [q for q in meios if q[0].ident != NA_BASE or obra.base.solda]
     for b in barras:
         for ap, g in meios:
             sobe = float(b.D @ g)
@@ -1983,7 +1985,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                     raise LigacaoInvalida(f"{obra.nome(b.ident)} bate em {obra.nome(c.ident)}: aumente o recuo delas")
         comecos.append(b.E + b.t * b.D)
         if v["forma"] != lm.ENVOLVE:
-            for ap, g in meios:                                  # o pé da chapa na face de cada perfil
+            for ap, g in soldados:                               # o pé da chapa na face de cada perfil
                 pes = [c + (ap.face - float(c @ g)) * g for c in cantos[:2]]
                 if ap.ident == NA_BASE:                          # a chapa de nó não passa da borda da chapa de base
                     e = dirs(ap.A)
@@ -2029,8 +2031,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
                 if s0 - pe / 2 < lo - 1.0 or s0 + pe / 2 > hi + 1.0:
                     raise LigacaoInvalida(f"a chapa de nó passa da ponta de {obra.nome(ap.ident)}")
             pontos += [ap.face * g + (s0 + k * pe / 2) * ao_longo for k in (-1, 1)]
-    if len(meios) > 1:                                       # o canto entre os dois perfis
-        (p1, g1), (p2, g2) = meios[:2]
+    if len(soldados) > 1:                                    # o canto entre os dois perfis
+        (p1, g1), (p2, g2) = soldados[:2]
         pontos.append(np.linalg.solve(np.array([g1, g2]), np.array([p1.face, p2.face])))
     casco = MultiPoint([tuple(p) for p in pontos]).convex_hull
     if v["forma"] == lm.ENVOLVE and v["medidas"] and len(meios) == 1:
@@ -2064,18 +2066,18 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         raise LigacaoInvalida("não sobra chapa entre os perfis e as barras")
     if v["forma"] == lm.JUSTA and v["medidas"] and not banzo:
         casco = _em_medidas(casco, meios, v["medidas"], pontos[:4] if len(barras) == 1 else (),
-                            next(((dirs(ap.A), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap in apoios if ap.ident == NA_BASE), ()))
+                            next(((dirs(ap.A), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap, _g in soldados if ap.ident == NA_BASE), ()))
         _rasgos_ate_a_chapa(f, casco, barras, O, X, Y, v["medidas"])
     contorno = [(round(x, 2), round(y, 2)) for x, y in casco.simplify(0.05).exterior.coords[:-1]]
     if Polygon(contorno).exterior.is_ccw is False:
         contorno.reverse()
     _conferir_furos(f, contorno, furos, d)
     f.chapa(f"CH{s}", O + desvio / 1000.0 * N, X, Y, contorno, t, v["aco"])
-    f.nos.append(ChapaDeNo(f"CH{s}", tuple((ap.ident, tuple(g), ap.face) for ap, g in meios), tuple(nas_pontas),
-                           next(((tuple(dirs(ap.A)), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap in apoios if ap.ident == NA_BASE), ())))
+    f.nos.append(ChapaDeNo(f"CH{s}", tuple((ap.ident, tuple(g), ap.face) for ap, g in soldados), tuple(nas_pontas),
+                           next(((tuple(dirs(ap.A)), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap, _g in soldados if ap.ident == NA_BASE), ())))
     if soldada or not banzo:
         f.soldar(f"S{s}", apoios[0].ident, [f"CH{s}"], v)
-    if obra.base is not None and obra.base.chapa:            # a dos critérios já é do conjunto do pilar
+    if obra.base is not None and obra.base.chapa and obra.base.solda:            # a dos critérios já é do conjunto do pilar
         f.soldar(f"SP{s}", obra.base.chapa, [f"CH{s}"], v)
     for j, ap in enumerate([x for x in apoios[1:] if x.ident != NA_BASE], 2):                   # o segundo perfil vem solto da fábrica: solda de obra
         f.soldar(f"S{j}{s}", ap.ident, [f"CH{s}"], v, ps.OBRA)

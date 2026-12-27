@@ -170,7 +170,7 @@ def _reto(obra, v: dict, f) -> None:
             return e.o - fora * (x / e.cos / 1000.0)
         ponto = no_eixo(x)
         _alcanca(obra, peca, ponto)
-        f.cortar(peca, ponto, e.fim if (e.fim - ponto) @ fora > 0.005 else ponto + 0.01 * fora, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
+        f.cortar(peca, ponto, _ate_onde(obra, peca, e, ponto, fora), fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
         # o recorte acaba depois da mesa da outra também na quina mais avançada da largura
         de_lado = 1000 * max(float(-(u * (e.q.R[:, 1] @ e.X))) for u, _b in e.q.secao)
         f.auto["recorte_comprimento"] = gl._acima(aba + de_lado + gl.FOLGA_DO_RECORTE) if cima or baixo else 0.0  # noqa: SLF001
@@ -182,6 +182,25 @@ def _reto(obra, v: dict, f) -> None:
                 borda = (v1 if v0 > 0 else v0) / 1000 * e.q.R[:, 2]
                 f.linhas += [(gl._t(ponto + fundo), gl._t(no_eixo(ate) + fundo)), (gl._t(no_eixo(ate) + fundo), gl._t(no_eixo(ate) + borda))]  # noqa: SLF001
         f.linhas += _contorno(e.q, ponto, fora if v["angulo"] == lm.NO_ESQUADRO else -e.X)
+
+
+def _ate_onde(obra, peca: str, e, ponto, fora) -> np.ndarray:
+    """Onde acaba o corte que começa em `ponto`. A viga que segue do outro lado do apoio perde deste lado só até o meio dele: o que há além é do corte
+    de lá. A sobra curta que passa do apoio não é ponta de viga e sai junto."""
+    if (e.fim - ponto) @ fora > 0.005:
+        return e.fim
+    alem, meia = [], pf.perfil(e.q.nome).h / 2000            # a sobra curta pode ter só um pedaço da altura
+    for q in obra.de[peca]:
+        a, b = sorted(float((p - ponto) @ fora) for p, _n in gl._pontas(q))  # noqa: SLF001
+        if (a + b) / 2 > 0.0 and abs(float(q.R[:, 0] @ fora)) > 0.999 and float(np.linalg.norm(q.origem - ponto - float((q.origem - ponto) @ fora) * fora)) < meia:
+            alem.append((a, b))
+    if not alem:
+        return ponto + 0.01 * fora
+    a, b = min(alem)
+    if b - max(a, 0.0) < gl.TOCO:
+        return ponto + (b + 0.005) * fora
+    meio = next(((t0 + t1) / 2 for t0, t1 in e.w.trechos(ponto, fora) if t1 > 1e-6), 0.01)
+    return ponto + min(0.01, meio) * fora
 
 
 def _boca(obra, peca: str, outra: str, e, p, w, folga: float, f) -> None:

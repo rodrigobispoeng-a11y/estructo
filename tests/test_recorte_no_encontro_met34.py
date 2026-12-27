@@ -218,3 +218,27 @@ def test_recusas(g):  # noqa: F811
         dá((a, longe))
     with pytest.raises(lgm.LigacaoInvalida, match="pilar"):
         dá((g.p1, g.v1))
+
+
+# --- a viga que passa do apoio (MET.42) ---------------------------------------------------------------------------------
+def _que_passa(g, ate: float):  # noqa: F811
+    g.mez.vigas.append(el.Viga(nome="V9", pontos=[(1.5, -3.0), (1.5, ate)], perfil=W200))
+    v9 = g.mez.vigas[-1]
+    v9.apoios = [g.v1.id]
+    fazer(g, lgm.ENCONTRO, v9, g.v1)
+    return v9, sorted((round(min(v[1] for v in s.vertices), 5), round(max(v[1] for v in s.vertices), 5)) for s in das_vigas(g.e, {v9.id})[v9.id])
+
+
+def test_viga_que_atravessa_o_apoio_para_na_alma_dos_dois_lados(g):  # noqa: F811
+    # a alma da V1 (W 310 × 38,7) tem 5,8 mm em volta de y = 0: cada lado para a 2,9 do eixo, e nada se perde além disso
+    v9, trechos = _que_passa(g, 2.0)
+    assert [t[1] for t in trechos if t[1] <= 0.0] == [pytest.approx(-0.0029)]
+    assert [t[0] for t in trechos if t[0] >= 0.0] == [pytest.approx(0.0029)]
+    assert (trechos[0][0], trechos[-1][1]) == (-3.0, 2.0)
+
+
+@pytest.mark.parametrize("sobra, fica", [(0.05, False), (0.3, True)])
+def test_a_sobra_curta_do_outro_lado_do_apoio_sai_junto(g, sobra, fica):  # noqa: F811
+    _v9, trechos = _que_passa(g, sobra)
+    assert trechos[0] == (-3.0, pytest.approx(-0.0029))
+    assert (trechos[1:] == [(pytest.approx(0.0029), sobra)]) if fica else len(trechos) == 1

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from estructo.aco import barras as ba
 from estructo.aco.materiais import GAMA_A1, E
 from estructo.aco.parede_do_tubo import FY_CHEIO, GAMA_N, MAIS_FINA
+from estructo.aco.ligacoes import perna_minima
 
 ITEM = "NBR 16239, Tab. 10 e 12"
 FACE_CEDE = 0.85                                             # β até o qual a face governa
@@ -95,3 +96,16 @@ def fora_dos_limites(no: NoT) -> str:
         return f"o lado do tubo que chega tem {n(max(no.b1, no.h1) / no.t1, 1)} vezes a espessura, acima de {n(limite, 1)} (NBR 16239, Tabela 7)"
     return ""
 
+
+def perna_no_tubo(t0: float, t1: float) -> float:
+    """mm, de 1 em 1: o filete do tubo de parede `t1` na face do de parede `t0` que conta inteiro (6.1.5.6) com aço de até 350 MPa e E70: garganta de 0,707·w a
+    0,6·485/1,35 = 215,6 MPa contra 0,6·350/1,1 da parede que recebe ou 350/1,1 da que chega."""
+    return max(perna_minima(min(t0, t1)), math.ceil(min(1.253 * t0, 2.088 * t1) - 1e-6))
+
+
+def largura_da_solda(no: NoT, fluxo: float) -> float:
+    """mm: quanto de cada filete de través conta. O filete que resiste (`fluxo`, N/mm) ao menos tanto quanto a parede que recebe, na punção, ou a que chega conta inteiro (6.1.5.6);
+    senão, bi,ef da Tabela A.3, até 4·t0, em esquadro."""
+    if fluxo >= min(0.6 * no.t0 * no.fy0 / GAMA_A1, no.fy1 * no.t1 / GAMA_A1):
+        return no.b1
+    return min(largura_eficaz(no), 4 * no.t0)

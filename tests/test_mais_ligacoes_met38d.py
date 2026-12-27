@@ -41,7 +41,11 @@ def caixa(c):
 @pytest.mark.parametrize("m", COM_MACRO, ids=lambda m: m.id)
 def test_nenhum_modelo_sai_com_choque_ou_peca_solta(m):
     e, _ids = fg.ligar(m)
-    casos = {c.tipo for c in cf.conferir(e)}
+    achados = cf.conferir(e)
+    if m.id == "contorno":                                                             # as duas vigas chegam ao pilar com a ligação delas, que é outra macro
+        assert [(c.tipo, c.nomes) for c in achados] == [(cf.SEM_LIGACAO, ("B1", "B2", "B3"))]
+        return
+    casos = {c.tipo for c in achados}
     assert casos <= ({cf.CHAVE} if m.id == "joelho-diagonal" else set())               # o aperto dele junto do canto já se conhecia
 
 

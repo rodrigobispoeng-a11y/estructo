@@ -203,7 +203,7 @@ def _conferir_parafusos(obra, f, q, s0: float, s1: float, ate: float) -> None:
     """A porca dentro da mesa do pilar precisa de lugar ao lado da chapa e do cordão."""
     from estructo.aco.fabricacao import PARAFUSOS
     for g in obra.e.parafusos_metalicos:
-        if abs(float(np.array(g.direcao) @ q.R[:, 2])) < 0.99:
+        if g.so_furo or abs(float(np.array(g.direcao) @ q.R[:, 2])) < 0.99:
             continue
         for p in q.local(g.lugares):
             d = PARAFUSOS[g.diametro][0]

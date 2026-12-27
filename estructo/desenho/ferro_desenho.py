@@ -1035,6 +1035,11 @@ def textos_das_cotas(f: Ferro, escala: float) -> list:
     return saida
 
 
+def _nao_cabe(texto: str, altura: float, a, b, mm: float) -> bool:
+    from estructo.desenho.fonte_romans import largura_do_texto
+    return largura_do_texto(texto, altura) * mm > math.dist(a, b)
+
+
 def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
     """O que se desenha do ferro na escala 1:`escala`: eixo com as dobras, a faixa (linha, marcadores e o texto
     "n N ø C/s" ao longo dela) e a chamada no meio do trecho reto mais longo, acima dele. Textos em mm de papel."""
@@ -1056,13 +1061,16 @@ def representacao(f: Ferro, escala: float, formato: str = "") -> Representacao:
                 chamada = (meio[0], meio[1] + (AFASTAMENTO_TEXTO_MM + altura) * mm)
         extra = {}
         cotas = textos_das_cotas(f, escala)
-        if f.tipo in ("estribo", "grampo") and len(f.pontos) >= 2:
-            # o estribo e o grampo: a chamada embaixo do croqui e da medida de baixo, centrada, sem cruzar as pernas
+        em_pe = len(f.pontos) >= 2 and abs(b[1] - a[1]) > abs(b[0] - a[0])
+        if len(f.pontos) >= 2 and (f.tipo in ("estribo", "grampo")
+                                   or len(f.pontos) > 2 and not em_pe and _nao_cabe(texto_chamada(f, formato=FORMATO_ESCRITORIO), altura, a, b, mm)):
+            # a barra dobrada mais curta que a chamada (TK.4d: ela cruzava a dobra e a medida), o
+            # estribo e o grampo: a chamada embaixo do croqui e da medida de baixo, centrada, sem cruzar as pernas
             # nem os ganchos (como no detalhe do pilar)
             xs, ys = [p[0] for p in f.pontos], [p[1] for p in f.pontos]
             base = min([min(ys)] + [float(t.pontos[0][1]) for t in cotas])
             chamada = ((min(xs) + max(xs)) / 2, base - (AFASTAMENTO_TEXTO_MM + altura) * mm)
-        elif len(f.pontos) >= 2 and abs(b[1] - a[1]) > abs(b[0] - a[0]):
+        elif em_pe:
             # trecho mais longo em pé (barra do pilar): a chamada ao longo dele, lendo de baixo para cima, do lado
             # esquerdo, como a do detalhe (pedido do Eng. Rodrigo, 24/11/2026: «o quebrar ferro está mudando a
             # orientação do texto»)

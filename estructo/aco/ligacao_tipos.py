@@ -1816,7 +1816,7 @@ def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> None
         ec = largura / math.pi if s.forma == "TC" else (fora ** 2 + 2 * fora * largura) / (4 * (fora + largura))
         tubo = cn.Tubo(1e6 * s.area, 1000 * s.tw, ec, p.solda_alma * 2 ** 0.5, barra.aco)
         g.tubos.append(lm.TuboRasgado(nome, g.soldas[-1].de, CHAPA_DE_NO, na_conta, cn.Ponta(tuple(1000 * a[[0, 2]]), tuple(u[[0, 2]]), 1000 * q.liga, largura, tubo=tubo),
-                                        1000 * rasgo, s.forma == "TC"))
+                                        1000 * rasgo, s.forma == "TC", fora))
         g.extremos.append(lm.Extremo(nome, a + fim * u, np.array([u, np.cross(n, u), n]), False, q.no,
                                      {caso: (v[k] if k < len(v) else 0.0, 0.0, 0.0, 0.0, 0.0, 0.0) for caso, v in p.casos.items()}, FORA_DO_PLANO))
 

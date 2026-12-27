@@ -17,6 +17,7 @@ import numpy as np
 
 from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 
 CHOQUE, REPETIDA = "Choque", "Peça repetida"
@@ -340,6 +341,7 @@ class _Conferencia:
                 self.nao_fecham.add(g.nome)
         self._secoes: dict[tuple, list] = {}
         self.ancoradas = {t[0] for q in self.parafusos if q.grupo.chumbador for t in q.trechos}
+        self.ancoradas |= {i for x in edificio.ligacoes_metalicas if x.tipo == lgm.BASE for i in x.criadas.values()}          # a barra de cisalhamento (MET.38d)
 
     # --- o que se confere -----------------------------------------------------------------------------------------------
     def _corpos(self) -> list[_Corpo]:

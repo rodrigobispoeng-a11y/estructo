@@ -11,6 +11,7 @@ import pytest
 
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
+from estructo.aco import nos_tipicos as nt
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria import pecas_de_aco as pa
@@ -19,6 +20,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import perfis_metalicos as pf
 from tests.test_macros_de_ligacao_met28 import chapa, fazer
 from tests.test_macros_metalicas_met20d import VAO, H, _das, _galpao, _tesoura
 
@@ -178,7 +180,8 @@ def test_as_chapas_saem_na_prancha_da_tesoura_e_as_espelhadas_sao_a_mesma_peca()
         fazer(g, lgm.NO, *no(g, "BS1", x))
     f = fb.fabricacao(g.e)
     t, = f.trelicas
-    assert {c.dono for c in t.peca.chapas} == {c.id for c in g.e.chapas_metalicas} and len(t.peca.chapas) == 4
+    do_modelo = [c.dono for c in t.peca.chapas if not c.dono.startswith(nt.DO_NO)]             # as outras são as típicas, dos nós sem ligação (MET.22b)
+    assert set(do_modelo) == {c.id for c in g.e.chapas_metalicas} and len(do_modelo) == 4
     formas = [f.formas_do_modelo[g.e.ligacoes_metalicas[k].criadas["CH"]] for k in range(4)]
     assert formas[0] == formas[3] != formas[1] == formas[2]     # os nós a 3 m do meio são um o espelho do outro, e os a 1,50 m também
     # o banzo segue com o desenvolvimento; o montante de 3 m perde a meia altura do banzo e a folga na ponta de cima
@@ -322,10 +325,23 @@ def test_a_marca_da_chapa_nao_cai_sobre_as_barras():
             fazer(g, lgm.NO, *no(g, banzo, x))
     f = fb.fabricacao(g.e)
     doc = md._trelica_na_escala(md.montar(g.e).o, f.trelicas[0], 0, 25)  # noqa: SLF001
-    marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("CH")]
-    assert len(marcas) == 6
+    marcas = [o for o in doc.objetos if o.anotacao is not None and o.anotacao.texto.startswith("CH")
+              and dd.caixa_objeto(o)[1] > 0]                       # abaixo de zero fica o quadro das chapas
+    assert len(marcas) == len(f.trelicas[0].peca.chapas) == 6
     linhas = [LineString(q) for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo in ("Linha", "Polilinha") for q in [o.primitiva.pontos] if len(q) > 1]
     numeros = [Point(o.primitiva.pontos[0]).buffer(o.primitiva.raio) for o in doc.objetos if o.primitiva is not None and o.primitiva.tipo == "Círculo"]
     for m in marcas:
         caixa = box(*dd.caixa_objeto(m))
         assert not any(caixa.intersects(q) for q in (*linhas, *numeros))
+
+
+@pytest.mark.parametrize("superior", (TUBO, PERFIL_I))
+def test_a_ponta_tipica_da_alma_encosta_na_face_do_arco(superior):
+    """Sem ligação no modelo, a barra da alma se corta na tangente onde o eixo dela encontra a face: a ponta fica a menos de 0,5 mm do arco de raio
+    R − h/2, conferido por Pitágoras, também na diagonal, que o encontra longe do nó."""
+    g = tesoura(superior, cj.PARALELO)
+    t = fb.fabricacao(g.e).trelicas[0].peca
+    face = R - pf.perfil(superior).h / 2000
+    pontas = {k: max(do_centro([v / 1000 for v in q.ponto(*p)]) for q in t.cortadas[b.id] for f in cs.faces_do_perfil(q) for p in f)
+              for k, b in t.barras if k[0] in "MD"}
+    assert len(pontas) == 17 and all(r == pytest.approx(face, abs=0.0005) for r in pontas.values()), pontas

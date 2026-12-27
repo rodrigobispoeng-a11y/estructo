@@ -44,7 +44,10 @@ class CapaNaVista(Prisma):
 def solidos_do_edificio(edificio) -> dict[str, list[Prisma]]:
     """Os de `solidos.solidos_do_edificio`, com as vigas pré-moldadas reais no edifício pré-moldado."""
     from estructo.geometria import solidos as so
+    from estructo.geometria.solidos_fechamento import de_fechamentos
     saida = so.solidos_do_edificio(edificio)
+    if edificio.conjuntos_metalicos:
+        saida.update(de_fechamentos(edificio))               # AS.9a: telhas e painéis
     for ident, pecas in das_vigas(edificio).items():
         saida[ident] = com_as_pecas(saida.get(ident, []), pecas)
     return saida

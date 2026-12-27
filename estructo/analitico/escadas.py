@@ -248,10 +248,11 @@ def _encostam(p1, p2) -> bool:
     return n >= 2
 
 
-def patamares_soltos(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[str, int]:
+def patamares_soltos(edificio, pavimento_id: str, ocorrencia: int = 1, lances: int = 1) -> dict[str, int]:
     """BOT.4 (D-1428): {laje: nível} das lajes de nível auxiliar da ocorrência que nenhuma viga desse nível, nenhum
     pilar na cota dele e nenhuma outra laje desse nível (com apoio) toca, e onde chega a ponta de uma escada da planta
-    na cota do nível. Grupo de lajes encostadas do mesmo nível conta junto: basta um apoio no grupo."""
+    na cota do nível. Grupo de lajes encostadas do mesmo nível conta junto: basta um apoio no grupo.
+    `lances`: quantas escadas diferentes têm de chegar ao grupo (duas para ele ficar em pé, C-03)."""
     from estructo.geometria import solidos
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     if not getattr(pav, "escadas", None) or not getattr(pav, "niveis_auxiliares", None):
@@ -301,7 +302,7 @@ def patamares_soltos(edificio, pavimento_id: str, ocorrencia: int = 1) -> dict[s
         for grupo in grupos.values():
             if any(_dist_poligono(poli, eixo) <= meia + TOL_PATAMAR for _l, poli in grupo for eixo, meia in vigas):
                 continue
-            if not any(_dist_poligono(poli, list(p.pontos)) <= TOL_PATAMAR for _l, poli in grupo for p in chegam):
+            if len({p.escada_id for _l, poli in grupo for p in chegam if _dist_poligono(poli, list(p.pontos)) <= TOL_PATAMAR}) < lances:
                 continue
             if pilares is None:
                 pilares = []

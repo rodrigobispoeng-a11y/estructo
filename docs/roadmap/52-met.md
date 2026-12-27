@@ -148,6 +148,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   D-3470 e D-3471)
 - [x] MET.29f Pôr no grupo uma ligação que já existe, comandos da ligação no botão direito e a escrava dentro da ligação do projeto pela lista (D-3470 e D-3471)
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
+- [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
 - [x] MET.28d Cantoneiras na alma pelas macros e no «Importar ligações»; ligação típica dos critérios na viga inclinada e no pilar U (D-3421)
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)

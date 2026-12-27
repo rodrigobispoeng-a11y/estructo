@@ -920,6 +920,9 @@ class DetalhesTipicosMixin:
         self._selecionar_por_dados(self.nos["Edifícios"], [dado])
 
     def _aplicar_propriedades(self, alteracoes: dict) -> None:
+        if not self._licenca_permite_edicao():         # G15.2 (D-920): esta edição não passa por `_executar_dominio`
+            self._ao_selecionar()                      # o painel volta ao valor do modelo
+            return
         objetos = self.inspector.objetos
         nervura = {k: alteracoes[k] for k in jel.CAMPOS_ALVEOLAR if k in alteracoes}
         if nervura and objetos and all(isinstance(o, jel.AtributosLaje) for o in objetos):    # P.11a: pelo domínio

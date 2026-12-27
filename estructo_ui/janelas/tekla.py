@@ -26,8 +26,9 @@ VERMELHO = "#C62828"                       # o do pedido da IA na janela Emitir
 EXPLICA = {
     "importar": "O modelo aberto no Tekla vira uma obra nova no Estructo: níveis, eixos, pilares, vigas, lajes e barras de aço. "
                 "O modelo do Tekla não muda.",
-    "atualizar": "Traz para este edifício o que mudou no modelo aberto no Tekla: seções, posições, furos e peças novas. As cargas, os "
-                 "critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista e escolhe o que apagar. O modelo do Tekla não muda.",
+    "atualizar": "Traz para este edifício o que mudou no modelo aberto no Tekla: seções, posições, furos, peças novas e as armaduras enviadas "
+                 "daqui. As cargas, os critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista e escolhe o que apagar. "
+                 "O modelo do Tekla não muda.",
     "enviar": "O edifício entra no modelo aberto no Tekla com peças nativas. As que já foram enviadas antes são atualizadas, sem duplicar.",
 }
 
@@ -59,7 +60,7 @@ class DialogoTekla(QDialog):
         formulario.addRow("Modelo aberto:", self.modelo)
         formulario.addRow("Peças no modelo:", self.pecas)
         self.nome, self.apagar = QLineEdit(), QCheckBox("Apagar no Tekla as peças do Estructo que não estão neste edifício")
-        self.substituir = QCheckBox("Refazer também as peças que foram mudadas ou apagadas no Tekla")
+        self.substituir = QCheckBox("Refazer também as peças e as armaduras que foram mudadas ou apagadas no Tekla")
         self.armaduras = QCheckBox("Enviar também as armaduras detalhadas")
         if modo == "importar":
             self.nome.setPlaceholderText("Nome da obra nova")
@@ -75,7 +76,8 @@ class DialogoTekla(QDialog):
             tem = bool(edificio.documentos)
             self.armaduras.setEnabled(tem)
             self.armaduras.setToolTip("As barras dos detalhamentos entram nas peças como barras nativas do Tekla. As de um envio anterior são trocadas; as "
-                                      "feitas no Tekla ficam." if tem else "Este edifício ainda não tem armaduras detalhadas: use «Gerar detalhamento».")
+                                      "mudadas ou feitas no Tekla ficam." if tem else
+                                      "Este edifício ainda não tem armaduras detalhadas: use «Gerar detalhamento».")
             coluna.addWidget(self.armaduras)
         self.aviso = self._texto("")
         self.aviso.setObjectName("avisoTekla")

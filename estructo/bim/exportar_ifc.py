@@ -33,6 +33,7 @@ from typing import Callable, Iterable
 from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por_id
 from estructo.estilo3d import CORES_EXTRA
 from estructo.bim.dxf_3d import _ordem_prisma
+from estructo.colisao.barra3d import ACO_LISO
 from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
@@ -293,7 +294,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
                 corpo, "Body", "SweptSolid", [solido])])
         nome_perfil = perfil_de_aco(p) if perfil_de_aco else ""       # MET.20b
         lp = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, lugar0)
-        classe, predef, pset_comum = classe_ifc(p.tipo)
+        classe, predef, pset_comum = classe_ifc("Barra metálica" if nome_perfil and p.tipo == "Chapa metálica" else p.tipo)       # MET.28d: a cantoneira de ligação
         nome = nomes.get(p.elemento_id) or p.tipo
         if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
@@ -417,7 +418,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             tipo = f.createIfcReinforcingBarType(
                 guid(f"tipo-barra:{len(tipos_barra)}:{chave_tipo}"), dono, f"{b.posicao} ø{b.bitola:g}", None, None,
                 None, [mapa], None, None, "MAIN", b.bitola / 1000.0, math.pi * raio ** 2, comprimento(pts),
-                "TEXTURED", None, None)
+                "PLAIN" if b.aco == ACO_LISO else "TEXTURED", None, None)
             tipos_barra[chave_tipo] = (tipo, mapa, [])
         tipo, mapa, instancias = tipos_barra[chave_tipo]
         operador = f.createIfcCartesianTransformationOperator3D(None, None, ponto(x0, y0, z0 - cota), None, None)
@@ -686,7 +687,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     plantas = {pav.id: pav for pav in edificio.pavimentos}
 
     objetos = {x.id: x for x in (*edificio.pilares, *(v for pav in edificio.pavimentos for v in pav.vigas),
-                                *edificio.barras_metalicas)}
+                                *edificio.barras_metalicas, *(c for c in edificio.chapas_metalicas if c.perfil))}
 
     def fck(p) -> float:
         # fck do elemento: fundação, pilar ou viga/laje da planta (Edificio.fck_do_pavimento)
@@ -703,7 +704,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
 
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
-        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica") else None
+        lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica", "Chapa metálica") else None
         return getattr(lance, "perfil", "")
 
     solidos = [p for p in cena.exibidos.values()
@@ -823,10 +824,10 @@ def transformacao_por_caixas(local, mundo, tolerancia: float = 0.02, folga_compr
     return None
 
 
-def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[BarraIFC], list[str]]:
+def barras_do_edificio(edificio, prismas, nomes: dict[str, str], donos: list | None = None) -> tuple[list[BarraIFC], list[str]]:
     """As barras dos documentos de detalhamento do edifício (`Edificio.documentos`), cada documento ligado ao elemento
     de mesmo nome (P1, V3, S2…) e posicionado pela caixa dos hospedeiros contra a dos sólidos do elemento na vista 3D.
-    Devolve (barras, avisos)."""
+    Devolve (barras, avisos). `donos` (TK.4c): recebe, por documento, (id dele, índice da primeira barra)."""
     import numpy as np
 
     from estructo.colisao import colocacao as co
@@ -841,6 +842,8 @@ def barras_do_edificio(edificio, prismas, nomes: dict[str, str]) -> tuple[list[B
         solidos.setdefault(p.elemento_id, []).append(p)
     barras, avisos, feitos = [], [], set()
     for doc in getattr(edificio, "documentos", ()) or ():
+        if donos is not None:
+            donos.append((doc.id, len(barras)))
         nome = str(getattr(doc, "nome", "") or "")
         if (getattr(doc, "aplicacao", None) or {}).get("tipo") == "estaca":
             b_est, av_est = _barras_das_estacas(doc, prismas)

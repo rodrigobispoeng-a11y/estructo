@@ -31,7 +31,9 @@ def repetivel(id_comando: str) -> bool:
 
 
 def _editando(widget: QWidget | None) -> bool:
-    """O foco está editando uma célula de tabela ou lista: o Esc é dela (desfaz a digitação)."""
+    """O foco está editando uma célula de tabela ou lista, ou um campo que larga a digitação com o Esc (`esc_proprio`): o Esc é dele."""
+    if getattr(widget, "esc_proprio", False):
+        return True
     while widget is not None:
         if isinstance(widget, QAbstractItemView) and widget.state() == QAbstractItemView.State.EditingState:
             return True

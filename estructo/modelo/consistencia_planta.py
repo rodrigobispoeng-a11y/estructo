@@ -366,7 +366,8 @@ def _apoiadas_em_vigas(pav) -> frozenset[str]:
 def lajes_sem_apoio(edificio, pav) -> list[str]:
     """C-03. K.9a (D-112): a laje só se apoia em viga do mesmo nível auxiliar e em pilar que passa pela cota dele (como
     o C-02, o C-04 e o C-06); laje e vigas todas no nível 0 ficam como antes. O fundo da piscina e do reservatório no solo
-    se apoia no terreno, e o do reservatório suspenso, na falta de vigas, nos encontros das paredes (RS.4, D-2683)."""
+    se apoia no terreno, e o do reservatório suspenso, na falta de vigas, nos encontros das paredes (RS.4, D-2683). O patamar em que
+    chegam dois lances da planta se apoia neles (D-1428)."""
     from estructo.modelo.rampas_lancamento import tem_apoio
     fundos = {i for p in getattr(pav, "piscinas", None) or () for i in p.lajes
               if not p.elevada or getattr(p, "uso", "") == "Reservatório"}
@@ -392,6 +393,10 @@ def lajes_sem_apoio(edificio, pav) -> list[str]:
         if sobre_viga or lj.rampa and tem_apoio(pav, lj):     # VI.10e7: a rampa apoia nas pontas, na cota de cada uma
             continue
         saida.append(lj.id)
+    if getattr(pav, "escadas", None) and any(_nivel(lj) for lj in pav.lajes if lj.id in saida):
+        from estructo.analitico.escadas import patamares_soltos
+        soltos = patamares_soltos(edificio, pav.id, lances=2)  # VI.11k (D-1428): dois lances sustentam o patamar; com um só ele cai
+        saida = [i for i in saida if i not in soltos]
     return saida
 
 
@@ -457,6 +462,19 @@ def _centro_da_secao(edificio, pilar, pav):
     return pg.centroide(list(sec)) if sec else None
 
 
+def _sob_o_centro(pilar, pav, centro) -> list:
+    """As vigas (centro a até b/2 do eixo) ou as lajes (centro no contorno) da planta sob o pilar que nasce em «Viga» ou em «Laje»."""
+    if pilar.nasce_em == "Viga":
+        return [v for v in pav.vigas if any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO for a, b in _trechos(v))]
+    return [lj for lj in pav.lajes if len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA]
+
+
+def base_do_pilar(edificio, pilar, pav) -> list:
+    """PRE.9: as vigas ou as lajes que recebem o pilar que nasce em «Viga» ou em «Laje»."""
+    centro = _centro_da_secao(edificio, pilar, pav)
+    return _sob_o_centro(pilar, pav, centro) if centro is not None else []
+
+
 def apoio_do_pilar(edificio, pilar) -> bool:
     """C-05. O pilar se apoia no que declara em "Nasce em", na planta em que nasce (centro da seção nela):
     - Vinculado no solo (padrão): a planta é a mais baixa do edifício ou uma planta de fundação; não exige fundação
@@ -488,12 +506,8 @@ def apoio_do_pilar(edificio, pilar) -> bool:
     centro = _centro_da_secao(edificio, pilar, pav)
     if centro is None:
         return True                       # seção inválida: as regras de forma acusam
-    if pilar.nasce_em == viga:
-        return any(pg.distancia_ponto_segmento(centro, a, b) <= v.b / 2 + TOL_CONTATO
-                   for v in pav.vigas for a, b in _trechos(v))
-    if pilar.nasce_em == laje:
-        return any(len(lj.contorno) >= 3 and pg.ponto_no_poligono(centro, [tuple(q) for q in lj.contorno]) != pg.FORA
-                   for lj in pav.lajes)
+    if pilar.nasce_em in (viga, laje):
+        return bool(_sob_o_centro(pilar, pav, centro))
     if pilar.nasce_em == apoio_abaixo:
         if _sobre_muro(pav, centro):
             return True
@@ -713,7 +727,7 @@ def _chave_da_planta(edificio, pav, indices: dict) -> tuple:
             assinaturas(pav.vigas), assinaturas(pav.lajes), assinaturas(pav.aberturas),
             assinaturas(getattr(pav, "blocos", ())), assinaturas(getattr(pav, "sapatas", ())),
             assinaturas(getattr(pav, "tubuloes", ())),
-            assinaturas(getattr(pav, "muros", ())), assinaturas(pav.niveis_auxiliares),
+            assinaturas(getattr(pav, "muros", ())), assinaturas(pav.niveis_auxiliares), assinaturas(getattr(pav, "escadas", ())),
             assinaturas(_pilares_da_planta(edificio, pav, indices)), _secoes_dos_trelicados(edificio, pav))
 
 

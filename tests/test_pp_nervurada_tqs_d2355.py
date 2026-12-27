@@ -101,3 +101,22 @@ def test_ldf_le_o_volume_do_vazio_no_iner():
                                                PlantaTQS("Base", "Fundação", 0.0, 3.0, ler_ldf(BASE, FATOR))], 25.0)
         lt2 = next(la for p in e.pavimentos for la in p.lajes if la.nome == "LT2")
         assert lt2.nervura.forma.volume_vazio == pytest.approx(esperado, rel=1e-9)
+
+
+def test_volume_da_tabela_de_outra_forma_vale_o_calculado():
+    """D-3858: o INER da OBRA-6 traz 0,106 m³ (Atex 800) num vazio de cerca de 0,47² · 0,25 = 0,055 m³."""
+    com, _t = _pp(tabela=0.106)
+    sem, _t = _pp(tabela=0.0)
+    assert [c[2] for c in com] == [c[2] for c in sem]
+    obra6 = fn.FormaNervura("x", "TQS (LDF)", "bidirecional", 0.25, 0.61, 0.485, 0.455, 0.61, 0.485, 0.455, volume_vazio=0.106)
+    assert fn.volume_da_tabela(obra6) == 0.0
+    obra6.volume_vazio = 0.05
+    assert fn.volume_da_tabela(obra6) == 0.05
+    # nervura: 2,5 · (0,3721 · 0,30 − V) / 0,3721 · 0,305 = 0,115 a 0,116 tf/m, a carga do FOR0005M.GRE
+    q = 2.5 * (0.3721 * 0.30 - fn.volume_do_vazio(obra6)) / 0.3721 * 0.305
+    assert q == pytest.approx(0.116, abs=6e-4)
+    for tabela, avisa in ((0.106, True), (V_TABELA, False), (0.0, False)):
+        proj, ed, cob, laje = _caso()
+        laje.nervura.forma.volume_vazio = tabela
+        s = cg.carregar_grelha(proj, ed, _gerar(proj, ed, cob), cob.id)
+        assert any(d.codigo == "K4-VOLUME-FORMA" for d in s.diagnosticos) is avisa

@@ -2437,7 +2437,17 @@ def _conjunto_da_peca(edificio, ident: str) -> str:
 def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
     from estructo.aco.fabricacao import CHAPAS_COMERCIAIS
     from estructo.aco.materiais import acos
-    from estructo.modelo.pecas_soldadas import POSICOES
+    from estructo.modelo.pecas_soldadas import PEDACO_MAXIMO, POSICOES
+    aco = Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in acos()), *(o.obj.aco for o in objetos)))))
+    fabricacao = (Propriedade("classe", "Classe", "Fabricação", CALCULADO, calcular=lambda o: o.get("classe")),
+                  Propriedade("conjunto", "Conjunto", "Fabricação", CALCULADO, calcular=lambda o: o.get("conjunto")))
+    if all(o.obj.perfil for o in objetos):                   # MET.28d
+        return DescricaoObjeto("Cantoneira de ligação", "chapa_metalica", (
+            Propriedade("nome", "Nome", "Identificação", TEXTO),
+            Propriedade("perfil", "Perfil", "Cantoneira", CALCULADO, calcular=lambda o: o.obj.perfil),
+            Propriedade("espessura", "Comprimento", "Cantoneira", NUMERO, grandeza="comprimento_armadura", minimo=10.0, maximo=PEDACO_MAXIMO, casas=1),
+            dataclasses.replace(aco, grupo="Cantoneira"),
+            Propriedade("massa", "Massa", "Cantoneira", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"), *fabricacao))
     aviso = "" if all(o.retangular for o in objetos) else "Chapa por contorno: as medidas da caixa"
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
              Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
@@ -2447,17 +2457,16 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
         Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
                     ajuda="Comerciais: " + ", ".join(f"{t:g}".replace(".", ",") for t in CHAPAS_COMERCIAIS) + " mm"),
         *lados,
-        Propriedade("aco", "Aço", "Chapa", ESCOLHA, opcoes=_opcoes(dict.fromkeys((*(a.nome for a in acos()), *(o.obj.aco for o in objetos))))),
+        aco,
         Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),
         Propriedade("furos", "Furos", "Chapa", CALCULADO, calcular=lambda o: o.get("furos"), ajuda="Os parafusos que passam pela chapa abrem os furos dela"),
         Propriedade("massa", "Massa", "Chapa", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"),
-        Propriedade("classe", "Classe", "Fabricação", CALCULADO, calcular=lambda o: o.get("classe")),
-        Propriedade("conjunto", "Conjunto", "Fabricação", CALCULADO, calcular=lambda o: o.get("conjunto"))))
+        *fabricacao))
 
 
 class AtributosChapaMetalica(_DetalheMetalico):
     tipo_titulo = "Chapa metálica"
-    campo, plural = "chapas_metalicas", "chapas"
+    campo, plural = "chapas_metalicas", "chapas"                             # a cantoneira de ligação também (`perfil`)
 
     @property
     def retangular(self) -> bool:

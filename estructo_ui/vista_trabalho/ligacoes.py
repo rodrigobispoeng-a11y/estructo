@@ -24,11 +24,12 @@ from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import quadro as qd
 
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
-            lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada",
+            lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada", lgm.CANTONEIRAS: "ligacao_cantoneiras",
             lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
+        lgm.CANTONEIRAS: _JUNTAS,
         lgm.JOELHO: "Escolha a viga inclinada e o pilar, com as almas no mesmo plano. Uma janela no 3D pega os dois lados do pórtico de uma vez.",
         lgm.CUMEEIRA: "Escolha as duas vigas que se encontram na cumeeira.",
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
@@ -86,8 +87,8 @@ class DesenhoDaChapa(QWidget):
         v, fm = self.vista, self.fontMetrics()
         xs, ys = zip(*v.contorno)
         x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-        embaixo, ao_lado = fm.height() + 14, fm.horizontalAdvance("0000") + 14
-        area = QRectF(8, fm.height() + 8, self.width() - ao_lado - 12, self.height() - embaixo - fm.height() - 12)
+        embaixo, margem = fm.height() + 14, fm.horizontalAdvance("0000") + 14
+        area = QRectF(8, fm.height() + 8, self.width() - margem - 12, self.height() - embaixo - fm.height() - 12)
         k = min(area.width() / max(x1 - x0, 1.0), area.height() / max(y1 - y0, 1.0), 2.0)
         cx, cy, mx, my = area.center().x(), area.center().y(), (x0 + x1) / 2, (y0 + y1) / 2
 
@@ -112,7 +113,10 @@ class DesenhoDaChapa(QWidget):
         p.restore()
         # as duas medidas da chapa, com o fundo limpo
         a, b, folga = t(x0, y0), t(x1, y1), 2
-        for texto, x, y in ((formatar_numero(x1 - x0, 0), (a.x() + b.x()) / 2, a.y() + 5 + fm.height() / 2), (formatar_numero(y1 - y0, 0), None, (a.y() + b.y()) / 2)):
+        ao_lado = [y for x, y in v.contorno if x > x1 - 0.5] if v.altura else (y0, y1)
+        no_meio = t(x1, (min(ao_lado) + max(ao_lado)) / 2).y()
+        for texto, x, y in ((formatar_numero(x1 - x0, 0), (a.x() + b.x()) / 2, a.y() + 5 + fm.height() / 2),
+                            (formatar_numero(v.altura or y1 - y0, 0), None, no_meio)):
             largura = fm.horizontalAdvance(texto) + 2 * folga
             caixa = QRectF((x - largura / 2) if x is not None else b.x() + 5, y - fm.height() / 2, largura, fm.height())
             p.fillRect(caixa, QColor(CORES.fundo_vista))
@@ -566,7 +570,8 @@ class ModoLigacoes:
 def _resumo(feito) -> str:
     n = sum(len(g.lugares) for g in feito.parafusos.values())
     chumbador = any(g.chumbador for g in feito.parafusos.values())
-    partes = [_conta(len(feito.chapas), "chapa", "chapas")]
+    cantoneiras = sum(1 for c in feito.chapas.values() if c.perfil)
+    partes = [_conta(cantoneiras, "cantoneira", "cantoneiras")] if cantoneiras else [_conta(len(feito.chapas), "chapa", "chapas")]
     if n:
         partes.append(_conta(n, "chumbador", "chumbadores") if chumbador else _conta(n, "parafuso", "parafusos"))
     if feito.soldas:

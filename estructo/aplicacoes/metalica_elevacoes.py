@@ -565,9 +565,9 @@ def torres(cena: mc.Cena, ns: list) -> list[Torre]:
     ja = {id(p) for t in saida for p in t.pilares}
     for p in cena.pilares:
         if p.perfil in proprios and id(p) not in ja:
-            t = min(saida, key=lambda t: min(float(np.linalg.norm((q.T - p.T)[:2])) for q in t.pilares))
-            if min(float(np.linalg.norm((q.T - p.T)[:2])) for q in t.pilares) < 6000:
-                t.pilares.append(p)
+            longe, k = min((min((float(np.linalg.norm((q.T - p.T)[:2])) for q in t.pilares), default=math.inf), k) for k, t in enumerate(saida))
+            if longe < 6000:
+                saida[k].pilares.append(p)
     dela = {id(v) for v in cheio.vigas}
     for t in saida:
         pts = [p.T[:2] / 1000 for p in t.pilares] + [q[:2] / 1000 for v in t.vigas for q in v.pontas]

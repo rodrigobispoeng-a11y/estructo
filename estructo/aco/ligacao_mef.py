@@ -305,6 +305,7 @@ class ResultadoCaso:
     reacoes: np.ndarray
     contato: float                                          # kN, soma da compressão entre chapas
     encostos: dict[str, float] = field(default_factory=dict)       # kN, a compressão que passa de ponta a ponta
+    areas_de_contato: dict[str, float] = field(default_factory=dict)       # mm², a parte de cada encosto centrada na força (D-4270)
     base: bp.EsforcoBase | None = None
     rigidez: list[rl.Rigidez] = field(default_factory=list)
     flambagem: list[ModoFlambagem] = field(default_factory=list)
@@ -588,6 +589,16 @@ def _encosto(g: Ligacao, chapas, L: lg.Ligadores, q: Encosto) -> list[int]:
         x = q.a + (i + 0.5) / n * (q.b - q.a)
         r.append(L.novo(ponto(q.na, x, -1), ponto(q.de, x, 1), eixos, lg.Lei(0.0, g.e * 1000 * dl, 0.0)))
     return r
+
+
+def area_centrada(q: Encosto, forcas: np.ndarray) -> float:
+    """mm² do encosto que têm o centro na resultante das `forcas`, dadas em trechos iguais de `a` a `b`. Com a compressão num canto, só essa parte resiste: a tensão
+    se distribui por igual nela e o equilíbrio se mantém (D-4270)."""
+    total = float(forcas.sum())
+    if total <= 0:
+        return q.area
+    onde = float(forcas @ (np.arange(len(forcas)) + 0.5)) / len(forcas) / total        # de 0, em `a`, a 1, em `b`
+    return q.area * 2 * min(onde, 1 - onde)
 
 
 def _apoiar_no_concreto(g: Ligacao, chapa: lg.Chapa, malha: mm.MalhaGerada, L: lg.Ligadores, mapa: _Mapa) -> None:
@@ -907,6 +918,7 @@ def calcular(g: Ligacao, avanco=None, rigidez: bool = True) -> Resultado:
             casos.append(ResultadoCaso(caso, r.fator, r.parada, r.u, vm, eps, _forcas_parafusos(g, L.forca, mapa), _forcas_soldas(g, L.forca, mapa),
                                        r.reacoes, float(-L.forca[mapa.contatos, 0].sum()) if mapa.contatos else 0.0,
                                        {k: float(-L.forca[v, 0].sum()) for k, v in mapa.encostos.items()},
+                                       {q.nome: area_centrada(q, -L.forca[mapa.encostos[q.nome], 0]) for q in g.encostos},
                                        _forcas_da_base(g, malha, L.forca, mapa) if g.base else None,
                                        _rigidezes(g, malha, puro, trajeto),
                                        [ModoFlambagem(a, _peca_que_flamba(g, malha, peca, v), v) for a, v in r.flambagem],
@@ -1074,7 +1086,7 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
         for nome, x in rasgamento.verificar(g, {b: f.no_furo for b, f in c.parafusos.items()}):
             r.append(Verificacao("Perfis" if g.peca(nome).grupo == PERFIL else "Chapas", nome, c.caso, x))
         for q in g.encostos:
-            r.append(Verificacao("Perfis", q.de, c.caso, lig.contato_usinado(c.encostos[q.nome], q.area, min(g.peca(q.de).aco.fy, g.peca(q.na).aco.fy))))
+            r.append(Verificacao("Perfis", q.de, c.caso, lig.contato_usinado(c.encostos[q.nome], c.areas_de_contato[q.nome], min(g.peca(q.de).aco.fy, g.peca(q.na).aco.fy))))
         for s in g.soldas:
             f = c.soldas[s.nome]
             r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))

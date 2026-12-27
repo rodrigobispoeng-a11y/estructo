@@ -2131,6 +2131,11 @@ def _notas(r: lm.Resultado) -> list[str]:
                  f"{_num(t.ponta.solda * math.sqrt(2))} mm de perna e {_num(t.ponta.solda_comprimento)} mm" + (f"; esticador com resistência de cálculo de {_num(t.esticador)} kN, no mínimo." if t.esticador else "."))
     if g.encostos:
         n.append("Pontas dos pilares cortadas em serra ou usinadas, em esquadro, encostadas em toda a seção.")
+    if emd.de_cantoneira(g):
+        if any(p.nome.startswith(emd.COBREJUNTA) for p in g.pecas):
+            n.append("Cobrejunta cortada de uma cantoneira maior ou dobrada de chapa, na medida da lista.")
+        if not any(p.nome == "Chapa na aba da altura" for p in g.pecas) or any(p.nome.startswith(emd.COBREJUNTA) for p in g.pecas):
+            n.append("Quina da cantoneira de dentro esmerilhada, para as abas encostarem na de fora.")
     if g.calcos:
         n.append("Calços soltos, com os mesmos furos da tala.")
     if g.parafusos:

@@ -52,6 +52,12 @@ def test_a_medida_de_partida_do_pilar_monta_e_cumpre_as_distancias(cima, baixo, 
     assert [f"{v.elemento}: {v.conferencia.titulo}" for v in lm._disposicao(g) if not v.conferencia.ok] == []
 
 
+def test_a_porca_da_alma_fica_livre_da_tala_de_dentro():
+    g = lt.montar(_pilar("CVS 300 × 94", mesas=em.DENTRO))
+    lm.malhar(g)
+    assert any(b.nome.startswith("A") for b in g.parafusos)
+
+
 @pytest.mark.parametrize("como", em.DA_CANTONEIRA)
 @pytest.mark.parametrize("perfil", [L, 'L 2.1/2" × 1/4"', 'L 4" × 3/8"', 'L 6" × 1/2"'])
 def test_a_medida_de_partida_da_cantoneira_monta_e_cumpre_as_distancias(como, perfil):
@@ -102,9 +108,17 @@ def test_pilares_de_familias_diferentes_pedem_as_chapas_de_topo():
     lt.montar(_pilar("W 250 × 73,0", "W 310 × 97,0", como=em.CHAPAS))
 
 
-def test_a_cantoneira_pequena_pede_solda():
+def test_a_aba_de_44_mm_leva_parafuso_de_meia_polegada():
+    """L 1.3/4": linha a 25 mm da quina e 19 mm de borda mínima somam 44 mm, dentro dos 44,45 mm da aba."""
+    g = lt.montar(_barra(em.L_FORA, perfil='L 1.3/4" × 3/16"'))
+    lm.malhar(g)
+    assert {b.d for b in g.parafusos} == {12.7} and all(v.conferencia.ok for v in lm._disposicao(g))
+
+
+@pytest.mark.parametrize("perfil", ['L 1" × 1/8"', 'L 1.1/2" × 3/16"'])
+def test_a_cantoneira_pequena_pede_solda(perfil):
     with pytest.raises(lm.LigacaoInvalida, match="emende-a com solda"):
-        _barra(em.L_FORA, perfil='L 1" × 1/8"')
+        _barra(em.L_FORA, perfil=perfil)
 
 
 # --- as contas da norma ---------------------------------------------------------------------------------------------------
@@ -128,6 +142,17 @@ def test_o_contato_usinado():
     assert lig.contato_usinado(460.0, 2000.0, 345.0).aproveitamento == pytest.approx(0.5)
 
 
+def test_a_compressao_num_canto_so_conta_a_area_centrada_nela():
+    """Mesa de 200 × 10 mm em 10 trechos de 20 mm. Por igual: os 2.000 mm². Só os 3 primeiros, por igual: centro a 30 mm da ponta, 60 mm de largura, 600 mm².
+    Em triângulo de 3:2:1 neles: centro em (3·10 + 2·30 + 1·50)/6 = 23,33 mm, 46,67 mm de largura, 466,7 mm²."""
+    q = lm.Encosto("x", "a", "b", np.zeros(3), np.array([0.0, 0.2, 0.0]), 0.010, np.array([1.0, 0, 0]))
+    canto = lambda *f: np.array([*f, *[0.0] * (10 - len(f))])  # noqa: E731
+    assert lm.area_centrada(q, np.ones(10)) == pytest.approx(2000.0)
+    assert lm.area_centrada(q, canto(5, 5, 5)) == pytest.approx(600.0)
+    assert lm.area_centrada(q, canto(3, 2, 1)) == pytest.approx(466.7, abs=0.1)
+    assert lm.area_centrada(q, canto(3, 2, 1)[::-1]) == pytest.approx(466.7, abs=0.1)
+
+
 # --- o pilar com talas ----------------------------------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def encostado() -> lm.Resultado:
@@ -140,6 +165,16 @@ def test_na_compressao_o_contato_leva_quase_tudo(encostado):
     assert c.fator == pytest.approx(1.0) and 0.90 * 300 < sum(c.encostos.values()) <= 300.5
     assert c.encostos["Contato, mesa direita"] == pytest.approx(c.encostos["Contato, mesa esquerda"], rel=0.02)
     assert max(_dos(c, encostado, "M")) < 8.0
+
+
+def test_o_momento_no_eixo_fraco_aperta_so_um_canto_das_mesas():
+    """Mesas de 5,7 e 8,9 mm alinhadas por fora, com o contato em parte da espessura: N = −59,6 kN e Mz = 5 kN·m empurram cada mesa num canto de uns 30 mm, e a
+    tensão ali passa de 1,8·345/1,35 = 460 MPa. Pela área inteira daria 1/3 disso."""
+    r = _calcular(_pilar("W 310 × 21,0", "W 310 × 28,3", {"Mz": (-59.6, 0.0, 0.0, 0.0, 0.0, 5.0)}, alinhado=em.DIREITA))
+    c = r.casos[0]
+    q = max(r.ligacao.encostos, key=lambda q: c.encostos[q.nome] / c.areas_de_contato[q.nome])
+    assert c.areas_de_contato[q.nome] < 0.4 * q.area
+    assert not r.ok and max(v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.item == "6.6.2") > 1.0
 
 
 def test_na_tracao_as_pontas_se_soltam_e_as_talas_levam_tudo(encostado):
@@ -236,7 +271,7 @@ def test_a_cobrejunta_tem_a_curva_da_cantoneira():
 
 
 def test_o_ajuste_engrossa_a_cobrejunta_que_reprova():
-    """150 kN numa cobrejunta de 3,2 mm: ela tem (73 + 73 − 3) · 3,2 = 456 mm², menos dois furos, e não leva 150 kN (250/1,1 MPa · 456 = 104 kN). O ajuste muda a chapa, não a barra."""
+    """150 kN numa cobrejunta de 3,2 mm: as duas abas têm 2 · 77,8 · 3,2 = 498 mm², que escoam com 250/1,1 · 498 = 113 kN. O ajuste muda a chapa, não a barra."""
     p = _barra(em.L_FORA, 150.0)
     p.t_chapa, p.aco_chapa = 3.2, A36
     a = aj.ajustar(p, 5.0, 5.0)

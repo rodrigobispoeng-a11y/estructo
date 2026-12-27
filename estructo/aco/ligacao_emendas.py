@@ -294,6 +294,9 @@ def _sugerir_talas(p: lt.Parametros, d_max: float) -> lt.Parametros:
     z0 = 1000 * desvio(p)
     (a0, a1), (b0, b1) = ([1000 * z for z in lt._reta(s)] for s in secoes)
     reta = 2 * min(a1, -a0, b1 + z0, -b0 - z0)
+    if q.mesas != FORA:                                     # as porcas da alma também ficam livres da tala de dentro
+        perto = min(1000 * (s.h / 2 - max(m[1] for m in lt._mesas(s))) - abs(z) for s, z in zip(secoes, (0.0, z0))) - q.t_dentro - 0.9 * d - 3
+        reta = min(reta, 2 * (perto + borda))
     n = max(1, min(4, int((reta - 2 * borda) // entre) + 1))
     p.altura_chapa, p.t_chapa = (n - 1) * entre + 2 * borda, lt._chapa(max(600 * p.viga.secao.tw, 6.3))
     p.furos = lt.Furacao(d, posicoes=[(borda, entre * (k - (n - 1) / 2)) for k in range(n)])
@@ -323,11 +326,12 @@ def _sugerir_cantoneira(p: lt.Parametros, d_max: float) -> lt.Parametros:
     aba, t = 1000 * min(s.h, s.b), 1000 * s.tw
     p.t_chapa = lt._chapa(t if q.barra != L_DUPLA else 0.6 * t)
     dentro = {L_DENTRO: p.t_chapa, L_DUPLA: p.t_chapa, TRASPASSE: t}.get(q.barra, 0.0)
+    util = ENTRE_ABAS + 5 * math.floor((aba - ENTRE_ABAS) / 5 + 1e-9) if q.barra in (L_CHAPAS, L_DUPLA) else aba        # onde acaba a chapa da aba
     for d in (22.2, 19.05, 15.9, 12.7):
         linha = 5 * round(max(0.55 * aba, t + dentro + 0.866 * d + 2) / 5 + 0.2)
-        if d <= min(d_max, aba / 4 + 0.1) and linha + lig.borda_minima(d) <= aba:
+        if (d == 12.7 or d <= min(d_max, aba / 4 + 0.1)) and linha + lig.borda_minima(d) <= util:
             break
-    if linha + d / 2 + 5 > aba:
+    else:
         raise LigacaoInvalida(f"a aba da {s.nome} é pequena demais para parafuso: emende-a com solda")
     borda, entre = _acima(1.75 * d), _acima(3.5 * d)        # entre os de uma aba tem de caber a cabeça do da outra
     xs = [borda + i * entre for i in range(2)]

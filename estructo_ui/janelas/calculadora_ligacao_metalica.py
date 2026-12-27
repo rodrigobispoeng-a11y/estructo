@@ -2240,7 +2240,7 @@ class CalculadoraLigacaoMetalica(QWidget):
             if t == lt.ASSENTO and self.assento.parafusos_no_pilar():
                 mesa = fur([(k * no_pilar, z) for z in sorted(_numeros(self.mesa_colunas.text(), "Filas no pilar")) for k in (-1, 1)])
         elif t != lt.SOLDADA and not self._solda_direta():
-            zs = sorted(_ou_padrao(self.alturas, "Alturas das filas", 0.0, not self._tem_parafusos()))
+            zs = sorted(_ou_padrao(self.alturas, "Furos ao longo da alma" if t == lt.EMENDA_PILAR else "Alturas das filas", 0.0, not self._tem_parafusos()))
             meio = self.gabarito.value() / 2
             ys = (-meio, meio) if t in (lt.TOPO, lt.EMENDA_TOPO, *lt.DE_PORTICO) or self.emenda.com_chapas(t) else _ou_padrao(self.colunas, "Colunas", self.folga.value() + 40.0, self._soldadas()["solda_na_viga"])
             furos = fur([(y, z) for z in zs for y in ys])

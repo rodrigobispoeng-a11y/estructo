@@ -89,7 +89,7 @@ def _do_calco(ts: float) -> tuple[Passo, ...]:
 
 
 def contato_usinado(f: float, a: float, fy: float) -> Conferencia:
-    """6.6.2: Fc,Rd = 1,8·A·fy/γa2 entre pontas usinadas, com `a` em mm² e o menor `fy` das duas."""
+    """6.6.2: Fc,Rd = 1,8·A·fy/γa2 entre pontas usinadas, com `a` em mm², a área centrada na força, e o menor `fy` das duas."""
     return Conferencia("Contato entre as pontas", "6.6.2", f, 1.8 * a * fy / GAMA_A2 / 1e3, passos=(Passo("A", a, "mm²"), Passo("fy", fy, "MPa"), Passo("γa2", GAMA_A2)))
 
 

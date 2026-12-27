@@ -2626,7 +2626,7 @@ def _da_distribuicao(objetos) -> tuple[Propriedade, ...]:
     """AS.7e: os campos do arranjo em uso, quando é o mesmo em todos. O grupo que uma ligação criou só mostra: ele muda nos valores dela."""
     from estructo.aplicacoes import distribuicao_de_furos as df
     from estructo.aplicacoes import lancar_pecas as lp
-    if any(df.da_ligacao(o.edificio, o.obj.id) for o in objetos):
+    if not {o.obj.id for o in objetos}.isdisjoint(i for x in objetos[0].edificio.ligacoes_metalicas for i in x.criadas.values()):
         return (Propriedade("dist_da_ligacao", "Distribuição", "Distribuição", CALCULADO, calcular=lambda o: o.get("dist_da_ligacao"),
                             ajuda="Muda nos valores da ligação"),)
     ds = [o.distribuicao for o in objetos]

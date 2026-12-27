@@ -66,7 +66,8 @@ def exportar(p: PecaCNC, caminho) -> None:
         ms.add_text(g.texto, height=g.altura, dxfattribs={**camada(GRAVACAO), "insert": (g.x, g.y)})
     # ao lado da chapa, para não ficar em cima do corte
     linhas = (f"Peça: {p.marca}", f"Aço: {p.aco}", f"Quantidade: {p.quantidade}", f"Chapa: {simples(p.perfil)}",
-              *(f"Dobra {k}: {'para cima' if d.angulo > 0 else 'para baixo'}, {abs(d.angulo):.4g} graus, raio interno {d.raio:.4g}" for k, d in enumerate(p.dobras, 1)))
+              *(f"Dobra {k}: {'para cima' if d.angulo > 0 else 'para baixo'}, {abs(d.angulo):.4g} graus, raio interno {d.raio:.4g}" for k, d in enumerate(p.dobras, 1)),
+              *(f"Escarear furo de {f.d:.4g} em x = {f.x:.5g}, y = {f.y:.5g}: boca {f.escareado[0]:.4g}, {f.escareado[2]:.4g} graus" for f in p.furos if f.escareado))
     for k, texto in enumerate(linhas):
         ms.add_text(texto, height=ALTURA_DO_TEXTO, dxfattribs={**camada(TEXTO), "insert": (0.0, -2.5 * ALTURA_DO_TEXTO * (k + 1))})
     doc.saveas(Path(caminho))

@@ -1,6 +1,8 @@
 """Painel das chapas e dos parafusos na vista de trabalho (MET.25): os valores da próxima peça. Não toca no modelo."""
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QCheckBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget
 
@@ -47,12 +49,18 @@ class PainelPecas(QFrame):
                       "onde": onde(), "soldar": QCheckBox("Soldar na peça em que encosta", checked=True)}
         self.parafusos = {"diametro": CampoEscolha([(d, d) for d in PARAFUSOS], parafusos.diametro),
                           "classe": CampoEscolha([(c, c) for c in CLASSES], parafusos.classe),
-                          "linhas": QSpinBox(minimum=1, maximum=20, value=parafusos.linhas), "colunas": QSpinBox(minimum=1, maximum=20, value=parafusos.colunas),
+                          "arranjo": CampoEscolha([(a, a) for a in lp.ARRANJOS], parafusos.arranjo), "linhas": QSpinBox(minimum=1, maximum=20, value=parafusos.linhas), "colunas": QSpinBox(minimum=1, maximum=20, value=parafusos.colunas),
                           "passo_v": CampoNumerico("comprimento", parafusos.passo_v, unidade="mm", minimo=0.02, maximo=1.0, casas=0),
-                          "passo_h": CampoNumerico("comprimento", parafusos.passo_h, unidade="mm", minimo=0.02, maximo=1.0, casas=0), "onde": onde()}
+                          "passo_h": CampoNumerico("comprimento", parafusos.passo_h, unidade="mm", minimo=0.02, maximo=1.0, casas=0),
+                          "quantidade": QSpinBox(minimum=2, maximum=60, value=parafusos.quantidade),
+                          "circulo": CampoNumerico("comprimento", parafusos.circulo, unidade="mm", minimo=0.02, maximo=5.0, casas=0),
+                          "inicio": CampoNumerico("angulo", math.radians(parafusos.inicio), casas=1), "onde": onde()}
+        self.parafusos["circulo"].setToolTip("Diâmetro do círculo que passa pelo centro dos parafusos")
+        self.parafusos["inicio"].setToolTip("Do primeiro parafuso, a partir da horizontal da vista")
         self.formas = {}
         for chave, campos, textos in (("chapa", self.chapa, ("Espessura", "Aço", "Posição", "")),
-                                      ("parafusos", self.parafusos, ("Diâmetro", "Classe", "Linhas", "Colunas", "Entre linhas", "Entre colunas", "Posição"))):
+                                      ("parafusos", self.parafusos, ("Diâmetro", "Classe", "Arranjo", "Linhas", "Colunas", "Entre linhas", "Entre colunas", "Quantidade",
+                                                                       "Círculo", "Ângulo do primeiro", "Posição"))):
             caixa = QWidget()
             forma = QFormLayout(caixa)
             forma.setContentsMargins(0, 6, 0, 0)
@@ -64,11 +72,18 @@ class PainelPecas(QFrame):
                         break
             campos["onde"].setToolTip(AJUDA_ONDE)
             self.formas[chave] = caixa
+        self.parafusos["arranjo"].escolhaAlterada.connect(lambda *_: self._mostrar_arranjo())
+        self._mostrar_arranjo()
         coluna.addLayout(topo)
         coluna.addWidget(self.como)
         for caixa in self.formas.values():
             coluna.addWidget(caixa)
         coluna.addStretch(1)
+
+    def _mostrar_arranjo(self) -> None:
+        circular = self.parafusos["arranjo"].valor() == lp.CIRCULAR
+        for chave in ("linhas", "colunas", "passo_v", "passo_h", "quantidade", "circulo", "inicio"):
+            self.formas["parafusos"].layout().setRowVisible(self.parafusos[chave], circular == (chave in ("quantidade", "circulo", "inicio")))
 
     def abrir(self, ferramenta: str) -> None:
         self.titulo.setText(TITULOS[ferramenta])
@@ -82,7 +97,8 @@ class PainelPecas(QFrame):
     def dos_parafusos(self) -> lp.ValoresDosParafusos:
         p = self.parafusos
         return lp.ValoresDosParafusos(p["diametro"].valor(), p["classe"].valor(), p["linhas"].value(), p["colunas"].value(),
-                                      p["passo_v"].valor(), p["passo_h"].valor(), p["onde"].valor())
+                                      p["passo_v"].valor(), p["passo_h"].valor(), p["onde"].valor(), p["arranjo"].valor(), p["quantidade"].value(),
+                                      p["circulo"].valor(), math.degrees(p["inicio"].valor()))
 
     def valido(self) -> bool:
-        return all(self.parafusos[c].valido() for c in ("passo_v", "passo_h"))
+        return all(self.parafusos[c].valido() for c in (("circulo", "inicio") if self.parafusos["arranjo"].valor() == lp.CIRCULAR else ("passo_v", "passo_h")))

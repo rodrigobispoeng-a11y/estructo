@@ -41,10 +41,10 @@ from estructo.tekla.enviar import edificio_para_tekla                    # noqa:
 
 MEU, X0 = tl.MEU, 150.0
 CASOS = ("forma", "recorte", "diametro", "gancho")
-# (perfil, giro, [(raio, em lados retos) na ponta do começo, na do fim]); o recorte tem 20 mm: a mesa do I começa a 14,8 mm da borda cortada, e a do U, a 15,25 mm
-RAIOS = (("U 200 × 75 × 4,75", 0.0, [(0.0, False), (5.0, False)]), ("U 200 × 75 × 4,75", 0.0, [(10.0, False), (14.0, False)]),
-         ("U 200 × 75 × 4,75", 0.0, [(15.0, False), (15.0, True)]), ("U 200 × 75 × 4,75", math.pi, [(10.0, False), (10.0, True)]),
-         ("W 200 × 15,0", 0.0, [(14.0, False), (14.6, False)]), ("W 200 × 15,0", 0.0, [(16.0, False), (14.6, True)]))
+# (perfil, giro, raio, em lados retos) na ponta do começo; na do fim o canto vai vivo, porque um corte recusado pode levar os outros da mesma peça.
+# O recorte tem 20 mm: a mesa do I começa a 14,8 mm da borda cortada, e a do U, a 15,25 mm.
+RAIOS = (*(("U 200 × 75 × 4,75", 0.0, r, False) for r in (0.0, 5.0, 10.0, 14.0, 15.0)), ("U 200 × 75 × 4,75", 0.0, 15.0, True), ("U 200 × 75 × 4,75", math.pi, 10.0, False),
+         *(("W 200 × 15,0", 0.0, r, False) for r in (14.0, 14.6, 16.0)), ("W 200 × 15,0", 0.0, 14.6, True))
 L_ = [(-0.15, -0.30), (0.45, -0.30), (0.45, 0.0), (0.15, 0.0), (0.15, 0.30), (-0.15, 0.30)]      # o retângulo de 30 × 60 com uma aba ao lado
 certo = []
 
@@ -186,10 +186,11 @@ def trocar_o_canto(corte, raio, em_lados):
 
 def raios(catalogo, lido):
     print("RAIOS")
-    e = galpao(True, [(p, a) for p, a, _pontas in RAIOS])
+    e = galpao(True, [q[:2] for q in RAIOS])
     envio, simples = edificio_para_tekla(e, catalogo), edificio_para_tekla(e)
     pedidos = []
-    for b, (_perfil, _giro, pontas) in zip(e.barras_metalicas, RAIOS, strict=True):
+    for b, (_perfil, _giro, *canto) in zip(e.barras_metalicas, RAIOS, strict=True):
+        pontas = (canto, (0.0, False))
         for d in (d for q in (envio, simples) for d in q["pecas"] if d["id"].startswith(b.id + ":")):
             cortes = sorted((c for c in d["cortes"] if c["classe"] == "ContourPlate"), key=lambda c: c["contorno"][0][1])
             for c, (raio, em_lados) in zip(cortes, pontas, strict=True):

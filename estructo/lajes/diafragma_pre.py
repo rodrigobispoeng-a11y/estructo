@@ -295,11 +295,22 @@ def do_modelo(projeto, edificio, resultado=None) -> list[Diafragma]:
     """O do modelo como está; `resultado`: o que o global acabou de fazer."""
     if not tem_paineis(edificio):
         return []
-    from estructo import processamento as prc
-    chave = repr((edificio.id, prc.assinaturas(edificio, projeto.criterios)))
+    chave = _chave(projeto, edificio)
     if resultado is not None or _ULTIMO[0] != chave:
         _ULTIMO[:] = [chave, resultado if resultado is not None else verificar(projeto, edificio)]
     return _ULTIMO[1]
+
+
+def guardado(projeto, edificio) -> list[Diafragma] | None:
+    """O último calculado, se é deste modelo; None sem ele. O memorial do pilar vê por aqui as bainhas da prancha, sem refazer o pórtico."""
+    if _ULTIMO[0] is None or not tem_paineis(edificio):
+        return None
+    return _ULTIMO[1] if _ULTIMO[0] == _chave(projeto, edificio) else None
+
+
+def _chave(projeto, edificio) -> str:
+    from estructo import processamento as prc
+    return repr((edificio.id, prc.assinaturas(edificio, projeto.criterios)))
 
 
 def do_portico(projeto, edificio, portico) -> list[Diafragma]:

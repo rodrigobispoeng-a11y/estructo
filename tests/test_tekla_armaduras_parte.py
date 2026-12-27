@@ -525,3 +525,15 @@ def test_renumerar_depois_nao_perde_barras(_viga, partidas):
     assert next(o.ferro.marca for o in d.objetos if o.ferro is not None and o.ferro.bitola == 20.0) != 5        # trocou mesmo
     assert sorted((float(b.bitola), b.pontos) for b in armaduras_do_edificio(e)[0]) == antes and len(antes) == 40
     assert not any(q in ("Muda", "Não veio") for q, _t in planejar(e, lido).linhas)
+
+
+def test_medidas_da_barra_da_laje_somam_o_c(_laje):
+    from estructo.desenho import ferro_desenho as fdz
+    e, lido = _laje()
+    # ø10 pelo eixo: 2,00 m com dobras de 6,5 cm. Pelas faces externas: 200 + 2·0,5 = 201 e 6,5 + 0,5 = 7; C = 201 + 2·7 = 215
+    _na_laje(lido, [[[4000, 1000 + 200 * k, 2900], [4000, 1000 + 200 * k, 2965], [6000, 1000 + 200 * k, 2965], [6000, 1000 + 200 * k, 2900]] for k in range(5)])
+    _aplicar(e, lido)
+    d = _planta(e, "negativa")
+    m = max(_tabela(d))
+    textos = [t.texto for t in fdz.representacao(_ferro(d, m), d.escala, formato=fdz.FORMATO_LAJE).textos]
+    assert f"5 N{m} ø 10 C/20 C=215" in textos and sorted(t for t in textos if t.isdigit()) == ["201", "7", "7"]

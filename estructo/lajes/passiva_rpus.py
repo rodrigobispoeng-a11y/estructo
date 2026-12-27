@@ -201,8 +201,8 @@ def _calcular(grelha, edificio, pavimento, rpu, central: dict, nome: str, fck: f
         sup, inf, ms, mi, b = arm.as_sup, arm.as_inf, arm.as_min_sup, arm.as_min_inf, ev.largura
     else:
         b = float(rpu.largura)
-        sup = [el.armadura_elu(sc, b, m, 0.0, 0.0, fck, c_sup / 100.0, fyk).as_ if m < 0 else 0.0 for sc, m in zip(secoes, mn)]
-        inf = [el.armadura_elu(sc, b, m, 0.0, 0.0, fck, c_inf / 100.0, fyk).as_ if m > 0 else 0.0 for sc, m in zip(secoes, mx)]
+        sup = [el.armadura_elu(sc, b, m, 0.0, 0.0, fck, c_sup / 100.0, fyk).as_ if m < -el.MD_NULO else 0.0 for sc, m in zip(secoes, mn)]
+        inf = [el.armadura_elu(sc, b, m, 0.0, 0.0, fck, c_inf / 100.0, fyk).as_ if m > el.MD_NULO else 0.0 for sc, m in zip(secoes, mx)]
         ms = [el.as_minima(sc, b, fck, 0.0, negativa=True) for sc in secoes]
         mi = [el.as_minima(sc, b, fck, 0.0, negativa=False) for sc in secoes]
     frageis = [not v for v in arm.ducteis] if protendida else [False] * len(sup)

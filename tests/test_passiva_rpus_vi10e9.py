@@ -598,3 +598,15 @@ def test_concentracao_na_laje_em_l(em_l, y_pilar):
     else:
         nas_nervuras = [p for p in la.posicoes if p.por_nervura and p.direcao == "x" for f in p.faixas if f.eixo[0][0] <= 5.0 <= f.eixo[1][0]]
         assert nas_nervuras and all(_area(p.bitola, p.por_nervura) >= 2.44 for p in nas_nervuras)
+
+
+def test_momento_de_arredondamento_na_ponta_nao_recusa(monkeypatch):
+    """Na ponta da faixa o momento é zero a menos do arredondamento; na alma de 6 cm só a força do cabo já não se equilibraria embaixo."""
+    from types import SimpleNamespace as NS
+
+    from estructo.lajes import elevacao_rpu as el
+    monkeypatch.setattr(el, "vao_maximo", lambda _ev: 7.2)
+    sc = el.Secao([(0.60, 0.0, 0.07), (0.06, -0.07, 0.15)])
+    ev = NS(n_adotado=3, largura=0.60, pinf=400.0, referencia=0.0, estacoes=[0.0], secoes=[sc], cabo=NS(z=lambda _x: -11.0))
+    assert el.armaduras_da_rpu(ev, NS(bitola=12.7, cordoalhas_por_cabo=4), [0.0], [-0.04], 40.0).as_sup == [0.0]
+    assert el.armaduras_da_rpu(ev, NS(bitola=12.7, cordoalhas_por_cabo=4), [0.0], [-5.0], 40.0).as_sup == [math.inf]

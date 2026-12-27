@@ -1260,6 +1260,9 @@ def vao_maximo(ev: ElevacaoRpu) -> float:
     return max(b - a for a, b in zip(centros, centros[1:]))
 
 
+MD_NULO = 0.1             # kN·m/m: na ponta da faixa o momento é só arredondamento (0,1 pediria 0,02 cm²/m)
+
+
 def armaduras_da_rpu(ev: ElevacaoRpu, rpu, md_max: list[float], md_min: list[float], fck: float,
                      c_sup: float = COBRIMENTO_PASSIVA_CM, c_inf: float = COBRIMENTO_PASSIVA_CM,
                      fyk: float = FYK_PASSIVA) -> ArmadurasRpu:
@@ -1285,8 +1288,8 @@ def armaduras_da_rpu(ev: ElevacaoRpu, rpu, md_max: list[float], md_min: list[flo
     np_ = {q: ap_m * v / 10.0 for q, v in sigma.items()}                 # kN/m
     saida = ArmadurasRpu(list(ev.estacoes), [], [], [], [], [], min(dsp.values()), min(sigma.values()), ap_m)
     for sc, z, mx, mn in zip(ev.secoes, zs, md_max, md_min):
-        inf = armadura_elu(sc, ev.largura, mx, z, np_[True], fck, c_inf / 100.0, fyk) if mx > 0 else ArmaduraElu(0, 0, True)
-        sup = armadura_elu(sc, ev.largura, mn, z, np_[False], fck, c_sup / 100.0, fyk) if mn < 0 else ArmaduraElu(0, 0, True)
+        inf = armadura_elu(sc, ev.largura, mx, z, np_[True], fck, c_inf / 100.0, fyk) if mx > MD_NULO else ArmaduraElu(0, 0, True)
+        sup = armadura_elu(sc, ev.largura, mn, z, np_[False], fck, c_sup / 100.0, fyk) if mn < -MD_NULO else ArmaduraElu(0, 0, True)
         saida.as_inf.append(inf.as_)
         saida.as_sup.append(sup.as_)
         saida.ducteis.append(inf.ductil and sup.ductil)

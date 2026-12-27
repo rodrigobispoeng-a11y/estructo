@@ -14,3 +14,4 @@
 - Pendência: o Estructo pede mais aço de baixo que a versão final nos vãos maiores (D-3102, em aberto).
 - Obra já processada só mostra o arranjo novo depois de reprocessar as lajes.
 - Captura: `docs/capturas/vi10e14-complementar.png`.
+- Na ponta da faixa, momento de até 0,1 kN·m/m é tratado como nulo: era arredondamento e fazia a RPU sair como «não cabe na seção» na alma da nervura (teste novo).

@@ -13,6 +13,7 @@ from estructo.aco import parafuso_telha as pt
 from estructo.cargas import arrasto
 from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
+from estructo.cargas import vento_normas_estrangeiras as vne
 from estructo.cargas import vento_outras_formas as vo
 from estructo.cargas import vento_paredes as vp
 from estructo.cargas import vento_redondas as vr
@@ -51,6 +52,8 @@ OPOSTA = {FRENTE: FUNDOS, FUNDOS: FRENTE, ESQUERDA: DIREITA, DIREITA: ESQUERDA}
 PLANO, TALUDE, MORRO, VALE = "plano", "talude", "morro", "vale"
 S3_GRUPOS = {1: 1.11, 2: 1.06, 3: 1.00, 4: 0.95, 5: 0.83}                  # Tabela 4
 PM_NORMA, VIDA_NORMA = 0.63, 50.0                                         # as que dão S3 = 1 no Anexo B
+NORMAS_DO_TIPO = {MARQUISE: (vne.NBR, vne.ASCE, vne.ASNZS), ISOLADA_DUAS: (vne.NBR, vne.EUROCODE)}      # VN.8; os outros tipos só têm a NBR
+DO_EUROCODE = "do Eurocode"                                                 # Velocidade.classe quando a pressão é a de pico da EN
 CPI_OBSTRUCAO = {"a sotavento": 0.8, "a barlavento": -0.3}                 # 7.2.1
 S3_VEDACAO = 0.92                                                          # Tabela 4, nota
 QUATRO, OPOSTAS_LATERAIS, OPOSTAS_FRENTE, ESTANQUE, DOMINANTE, AREAS, DIGITADO = (
@@ -85,6 +88,7 @@ class DadosVento:
     aba: float = 0.0                 # altura da aba plana nas quatro bordas da cobertura isolada
     altura_edificio: float = 12.0    # o que segura a marquise
     queda_para_o_edificio: bool = False
+    norma: str = vne.NBR             # uma de NORMAS_DO_TIPO; no tipo que não a tem, vale a NBR 6123
     afastamento: float = 0.0         # do muro ao solo
     placas_nas_pontas: bool = False
     # cilindro e corpo de seção constante: `largura` é o diâmetro ou ℓ1, `altura` a do corpo, `flecha` a da cobertura e `comprimento` o do deitado
@@ -139,6 +143,10 @@ class DadosVento:
     tracao_parafuso: float = 0.0                    # kN, nominal, do catálogo
     ensaio_telha: float = 0.0                       # kN, nominal, só da termoacústica
     gama_vento: float = 1.4
+
+    @property
+    def norma_usada(self) -> str:
+        return self.norma if self.norma in NORMAS_DO_TIPO.get(self.tipo, ()) else vne.NBR
 
     @property
     def largura_total(self) -> float:
@@ -655,17 +663,71 @@ def _obstruidas(d: DadosVento) -> list[tuple[str, int, tuple[Zona, ...]]]:
     return saida
 
 
+def _atrito(d: DadosVento, v: Velocidade, abas) -> Incidencia:
+    area = d.comprimento * d.largura
+    return Incidencia("Vento a 0°, atrito", 0, v, (), (0.0,), "vento paralelo à geratriz", (
+        Forca("Atrito na cobertura", vo.ATRITO_ISOLADA * v.q * area, f"{_n(vo.ATRITO_ISOLADA)} × q × {_n(area, 1)} m² (7.2.2)"),
+        *abas(v.q, d.largura, d.comprimento)))
+
+
+def _marquise_estrangeira(d: DadosVento, alta: DadosVento, vedacao: Velocidade):
+    """Marquise pela ASCE 7-16 ou pela AS/NZS 1170.2 (D-4094 e D-4095), com o vento de encontro a ela e a pressão no topo do edifício."""
+    meia = (d.altura + d.altura_total) / 2
+    razao = min(meia / d.altura_edificio, 1.0)
+    v = velocidade(replace(alta, classe="A"), 0.0)                   # as duas partem da rajada de 3 s
+    nome = vne.NORMAS[d.norma]
+    if d.norma == vne.ASCE:
+        area = d.entre_porticos * d.largura
+        estrutura, telhas = vne.asce(razao, area), vne.asce(razao, 0.0)
+        nota = (f"{nome}: altura da marquise ÷ do edifício de {_n(razao)}. A estrutura leva os coeficientes da área de um apoio, {_n(area, 1)} m²; as telhas e fixações, os de "
+                f"até {_n(vne.AREAS_ASCE[0], 1)} m².")
+    else:
+        estrutura = vne.asnzs(razao, meia / d.largura)
+        telhas = tuple(vne.KL_BORDA * c for c in estrutura)
+        nota = (f"{nome}: altura da marquise ÷ do edifício de {_n(razao)} e ÷ o balanço de {_n(meia / d.largura)}. As telhas e fixações levam {_n(vne.KL_BORDA, 1)} vez o "
+                "coeficiente, o fator das bordas.")
+    angulo = 90 if d.queda_para_o_edificio else 270                 # de encontro à borda livre
+    casos = [(f"Para {s}", angulo, (Zona("Cobertura", TELHADO, (0.0, d.comprimento, 0.0, d.largura), c),), v)
+             for s, c in zip(("baixo", "cima"), estrutura)]
+    locais = [Local(f"Telhas e fixações, {s}", "toda a cobertura", c, 0.0, c * vedacao.q) for s, c in zip(("para baixo", "para cima"), telhas)]
+    return casos, locais, [nota, f"O vento é o da NBR 6123:2023, no topo do edifício, com rajada de 3 s; só os coeficientes são da {nome}."]
+
+
+def _eurocode(d: DadosVento, alta: DadosVento, _vedacao: Velocidade):
+    """Cobertura isolada de duas águas pelo EN 1991-1-4, 7.3 (D-4096): as duas águas ou uma só, com o maior ou o menor Cf."""
+    cf, zonas = vne.eurocode(d.inclinacao, d.obstrucao)
+    z = alta.altura_total
+
+    def do_pico(s3: float) -> Velocidade:
+        fator = s1(d, z)
+        q = vne.pico_do_eurocode(d.v0, fator, s3, z, d.categoria)
+        vk = math.sqrt(1000.0 * q / fv.RHO_MEIO)                     # a velocidade da NBR que dá a mesma pressão
+        return Velocidade(z, fator, vk / (d.v0 * fator * s3), s3, vk, q, DO_EUROCODE)
+    v, m = do_pico(d.fator_s3), d.largura / 2
+    casos = []
+    for quais, esq, dir_ in (("nas duas águas", 1, 1), ("só na água esquerda", 1, 0), ("só na água direita", 0, 1)):
+        for s, c in zip(("baixo", "cima"), cf):
+            casos.append((f"Para {s} {quais}", 90, (Zona("Água esquerda", TELHADO, (0.0, d.comprimento, 0.0, m), esq * c + 0.0),
+                                                         Zona("Água direita", TELHADO, (0.0, d.comprimento, m, d.largura), dir_ * c + 0.0)), v))
+    das_telhas = do_pico(d.fator_s3 * (S3_VEDACAO if d.reduz_vedacao else 1.0))
+    locais = [Local(f"Telhas e fixações na zona {nome}, {s}", vne.ZONAS_EN[nome], c, 0.0, c * das_telhas.q)
+              for nome, par in zonas.items() for s, c in zip(("para baixo", "para cima"), par)]
+    return casos, locais, [
+        f"Eurocode, EN 1991-1-4: pressão de pico da velocidade média de 10 min, 0,69 · V0, a {_n(z)} m do terreno.",
+        f"Zonas das telhas: B, {_n(d.comprimento / 10)} m em cada ponta; C, {_n(d.largura / 10)} m em cada beiral; D, {_n(d.largura / 10)} m para cada lado da cumeeira; A, o resto."]
+
+
 def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     avisos, casos = [], []
     marquise, baixa = d.tipo == MARQUISE, d.altura < 0.5 * d.largura - 1e-9
-    if baixa and not (d.obstrucao or marquise):
+    if baixa and d.norma_usada == vne.NBR and not (d.obstrucao or marquise):
         raise ForaDaTabela(f"altura livre de {_n(d.altura)} m, menor que a metade da profundidade ({_n(d.largura / 2)} m); marque a obstrução sob a "
                            "cobertura, para calcular como edificação fechada, com cpi de +0,8 ou −0,3 (7.2.1)")
-    if baixa:
+    if baixa and d.norma_usada == vne.NBR:
         avisos.append("Altura livre menor que a metade da profundidade: só valem os casos com obstrução (7.2.1).")
     # a aba e o edifício que segura a marquise sobem a cota do vento
     alta = replace(d, tipo=MURO, afastamento=0.0, altura=max(d.altura_total + d.aba, d.altura_edificio if marquise else 0.0))
-    if marquise:
+    if marquise and d.norma_usada == vne.NBR:
         avisos.append("A pressão do vento é a do topo do edifício, a favor da segurança: a norma não trata da marquise (D-4012).")
     no_vao = velocidade(alta, max(d.comprimento, d.altura_total))
     cosseno = math.cos(math.radians(d.inclinacao))
@@ -681,9 +743,9 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
 
     lateral = velocidade(alta, max(d.largura, d.altura_total))
 
-    def juntar(nome: str, angulo: int, zonas: tuple[Zona, ...]) -> None:
+    def juntar(nome: str, angulo: int, zonas: tuple[Zona, ...], v: Velocidade | None = None) -> None:
         ao_longo = angulo in (0, 180)
-        v = lateral if ao_longo else no_vao
+        v = v or (lateral if ao_longo else no_vao)
         vertical = sum(z.medio * z.area_planta for z in zonas) * v.q
         # a força age na normal da água: por metro de planta, a parte horizontal é a vertical vezes tg θ, para o lado que a água desce
         lados = {ISOLADA_DUAS: (1.0, -1.0), ISOLADA_CALHA: (-1.0, 1.0)}.get(d.tipo, (-1.0, -1.0))
@@ -699,6 +761,13 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
             Forca("Força na cobertura", vertical / cosseno, "soma na normal das águas"),
             *abas(v.q, *((d.largura, d.comprimento) if ao_longo else (d.comprimento, d.largura))))))
 
+    vedacao = velocidade(alta, 0.0, vedacao=True)
+    if d.norma_usada != vne.NBR:
+        outra = _eurocode if d.norma_usada == vne.EUROCODE else _marquise_estrangeira
+        dela, da_telha, notas = outra(d, alta, vedacao)
+        for caso in dela:
+            juntar(*caso)
+        return casos + [_atrito(d, lateral, abas)], da_telha, avisos + notas
     if not baixa:
         for angulo in (90, 270):
             volta = angulo == 270
@@ -716,11 +785,7 @@ def _isolada(d: DadosVento) -> tuple[list[Incidencia], list[Local], list[str]]:
     if d.obstrucao or marquise:
         for caso in _obstruidas(d):
             juntar(*caso)
-    area = d.comprimento * d.largura
-    casos.append(Incidencia("Vento a 0°, atrito", 0, lateral, (), (0.0,), "vento paralelo à geratriz", (
-        Forca("Atrito na cobertura", vo.ATRITO_ISOLADA * lateral.q * area, f"{_n(vo.ATRITO_ISOLADA)} × q × {_n(area, 1)} m² (7.2.2)"),
-        *abas(lateral.q, d.largura, d.comprimento))))
-    vedacao = velocidade(alta, 0.0, vedacao=True)
+    casos.append(_atrito(d, lateral, abas))
     locais = [Local(f"Telhas e fixações, {s}", "toda a cobertura", x, 0.0, x * vedacao.q)
               for s, x in (("para baixo", vo.CP_VEDACAO_ISOLADA), ("para cima", -vo.CP_VEDACAO_ISOLADA))]
     if d.obstrucao or marquise:                                      # a sucção das bordas da edificação fechada, com o cpi da obstrução (7.2.1)
@@ -1086,6 +1151,8 @@ def no_parafuso(d: DadosVento, local: Local) -> pt.NoParafuso | None:
 def validar(d: DadosVento) -> None:
     if d.tipo not in TIPOS:
         raise ValueError(f"tipo desconhecido: {d.tipo!r}")
+    if d.norma not in vne.NORMAS:
+        raise ValueError(f"norma desconhecida: {d.norma!r}")
     if d.telha and d.telha not in TELHAS:
         raise ValueError(f"telha desconhecida: {d.telha!r}")
     if min(d.entre_longarinas, d.mesa_apoio, d.fu_apoio, d.gama_vento) <= 0.0 or min(d.balanco_telha, d.tracao_parafuso, d.ensaio_telha) < 0.0 or d.vaos_telha < 1 or d.parafusos < 2:

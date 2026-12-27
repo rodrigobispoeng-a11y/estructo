@@ -104,6 +104,29 @@ def test_cotas_dos_parafusos_das_cantoneiras(g):  # noqa: F811
     assert "entre_colunas" not in {m.chave for m in abrir(g, g2, "PA").medidas}
 
 
+def test_com_furos_da_viga_em_frente_a_distancia_no_apoio_so_informa(g):  # noqa: F811
+    """A viga em frente já abriu 2 das 5 linhas: digitar um vão entre as 3 que sobram faria a ligação perder linhas."""
+    from estructo.modelo import elementos as el
+    g.v1.perfil, g.v3.perfil = "W 610 × 101,0", "W 530 × 66,0"
+    frente = el.Viga(nome="V4", pontos=[(3.0, 0.0), (3.0, -5.0)], perfil="W 530 × 66,0")
+    g.mez.vigas.append(frente)
+    fazer(g, lgm.CANTONEIRAS, frente, g.v1, linhas=2, do_topo=60.0)
+    [x] = fazer(g, lgm.CANTONEIRAS, g.v3, g.v1)
+    assert len(abrir(g, x, "PA").feito.parafusos["PA"].lugares) == 6
+    assert "passos" not in {m.chave for m in abrir(g, x, "PA").medidas}
+    assert len([m for m in abrir(g, x, "PF").medidas if m.chave == "passos"]) == 4
+
+
+@pytest.mark.parametrize("tipo", [lgm.CANTONEIRAS, lgm.SIMPLES])
+def test_borda_diminuida_para_caber_fica_ao_mudar_o_vao(g, tipo):  # noqa: F811
+    """W 150 × 13,0: a macro põe 25 + 65 + 25. Com 60 digitados, 110 mm; com a borda de volta a 40 não caberia."""
+    g.v3.perfil = "W 150 × 13,0"
+    [x] = fazer(g, tipo, g.v3, g.v1)
+    ed = abrir(g, x, "PF")
+    nova = px.mudar(g.e, x, ed, "passos", 60.0, next(m for m in ed.medidas if m.chave == "passos"))
+    assert (nova.feito.auto["passos"], nova.feito.auto["altura"]) == ("60", 110.0)
+
+
 @pytest.mark.parametrize("sobra, linhas", [(15, 3), (60, 4), (100, 4), (135, 4), (140, 5), (199, 5), (200, 6)])
 def test_linhas_acompanham_a_sobra(g, sobra, linhas):  # noqa: F811
     """Dentro do perfil ficam 3. Fora, uma linha de 60 mm (duas bordas) a 135, duas de 140 a 199 e três a partir de 40 + 2 × 60 + 40 = 200."""

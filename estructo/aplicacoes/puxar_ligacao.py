@@ -14,7 +14,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from estructo.aco.fabricacao import PARAFUSOS
-from estructo.geometria.ligacoes_metalicas import Feito, gerar
+from estructo.geometria.ligacoes_metalicas import Feito, _borda, gerar
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.ligacoes_modelo import LigacaoInvalida
@@ -316,6 +316,8 @@ def _dos_parafusos(tipo: str, ed: Edicao) -> list[Medida]:
         mede = chave == "passos" or chave and valor(chave) is not None and abs(valor(chave) - (b - a)) < 0.6
         saida.append(_cota(q, eixo, a, b, b - a, rotulo, chave if mede else "", indice, vaos))
     linhas = 1
+    # os furos que a viga do outro lado da alma de apoio já abriu são do grupo dela: aqui faltam linhas, e a distância só informa
+    faltam = tipo == lm.CANTONEIRAS and len(niveis[1]) != valor("linhas")
     if tipo in lm.DE_PORTICO and valor("gabarito") is not None and len(niveis[1]) == 2 and abs(niveis[1][1] - niveis[1][0] - valor("gabarito")) < 0.6 < len(niveis[0]):
         linhas = 0
     for eixo, xs in enumerate(niveis):
@@ -325,7 +327,7 @@ def _dos_parafusos(tipo: str, ed: Edicao) -> list[Medida]:
             de_cima = abs(q.max[eixo] - xs[-1] - (valor("borda") or 0.0)) < 0.6
             ordem = tuple(round(x, 1) for x in (reversed(vaos) if de_cima else vaos))
             for k, (a, b) in enumerate(zip(xs, xs[1:])):
-                cota(eixo, a, b, "passos", "Entre as linhas", len(vaos) - 1 - k if de_cima else k, ordem)
+                cota(eixo, a, b, "" if faltam else "passos", "Entre as linhas", len(vaos) - 1 - k if de_cima else k, ordem)
             cota(eixo, *((xs[-1], q.max[eixo]) if de_cima else (q.min[eixo], xs[0])), "borda", "Da borda ao furo")
         elif tipo in _NAS_LINHAS:
             meio = (len(vaos) - 1) / 2
@@ -413,7 +415,8 @@ def mudar(edificio, x: lm.LigacaoMetalica, ed: Edicao, chave: str, valor: float,
         vaos = list(medida.vaos)
         vaos[medida.indice] = float(valor)
         v.update(passos="; ".join(f"{a:g}".replace(".", ",") for a in vaos) if len(vaos) > 1 else f"{vaos[0]:g}".replace(".", ","), linhas=len(vaos) + 1)
-        if x.tipo not in NA_ALMA or v["altura"] is not None:
+        # sem altura dada, a chapa na alma cresce com as linhas, da borda usual; a que a macro diminuiu para caber fica
+        if x.tipo not in NA_ALMA or v["altura"] is not None or ed.feito.auto["borda"] < _borda(PARAFUSOS[v["diametro"]][0]) - 0.5:
             v["borda"] = atual(x.tipo, v, ed.feito, "borda")
     else:
         v[chave] = _limitado(x.tipo, chave, valor)

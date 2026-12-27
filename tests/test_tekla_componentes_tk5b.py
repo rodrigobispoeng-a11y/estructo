@@ -277,6 +277,26 @@ def test_chapa_inclinada_com_a_viga_e_a_do_tekla(g):
     assert gl.gerar(g.e, x).vista.altura == pytest.approx(1117.7 - 883.914, abs=0.02)      # a cota do painel é a do lado a prumo
 
 
+# o mesmo, com `nw` = 2 e `lwd` = 80, lido em 27/12/2026 na viga que sobe e na que desce; z a partir do começo do eixo da viga.
+# Sem a linha de baixo, porque com as três a chapa entra 1,5 mm no raio da alma, e aqui isso não se faz: a chapa acaba 80 mm acima, como na sonda de `nb`
+CANTOS_DE_DUAS = {1: [(5.25, 117.7), (5.25, -62.8), (170.25, -7.8), (170.25, 172.7)], -1: [(5.25, 140.9), (5.25, -39.6), (170.25, -94.6), (170.25, 85.9)]}
+FUROS_DE_DUAS = {1: (95.8, 15.8), -1: (62.3, -17.7)}
+
+
+@pytest.mark.parametrize("sentido, do_topo", ((1, 45.0), (-1, 45.0 - 80.0 / 10 ** 0.5)))
+def test_duas_colunas_na_chapa_inclinada_como_no_tekla(g, sentido, do_topo):
+    """TK.5g: as linhas de furos são horizontais, e a chapa cresce o que a viga anda entre as colunas (80/3 mm)."""
+    b = _inclinada(g, sentido)
+    [x] = fazer(g, lgm.SIMPLES, b, g.p2, **{**DO_146, "linhas": 2, "largura": 165.0, "colunas": 2, "passo_colunas": 80.0, "do_topo": do_topo})
+    [c] = [q for q in g.e.chapas_metalicas if q.id in x.criadas.values()]
+    [pf] = [q for q in g.e.parafusos_metalicos if q.id in x.criadas.values()]
+    z0 = 1000.0 * b.inicio[2]
+    for pontos, esperados in (([c.ponto(*q) for q in c.contorno], CANTOS_DE_DUAS[sentido]), (pf.lugares, [(u, z) for u in (50.25, 130.25) for z in FUROS_DE_DUAS[sentido]])):
+        assert sorted((1000 * p[0] - 6000, 1000 * p[2] - z0) for p in pontos) == [pytest.approx(q, abs=0.1) for q in sorted(esperados)]
+    novo, _avisos = importar(g.e, x)
+    confere(novo, x, inclinada=True, colunas=2, passo_colunas=80.0, borda=35.0, do_topo=pytest.approx(do_topo, abs=0.1))
+
+
 def test_componente_inclinado_vira_ligacao(g):
     novo, avisos = tekla_para_edificio(_inclinada_no_tekla(g))
     [y] = novo.ligacoes_metalicas

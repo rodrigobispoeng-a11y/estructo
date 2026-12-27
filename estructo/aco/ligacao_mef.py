@@ -134,6 +134,7 @@ class TuboRasgado:
     ponta: cn.Ponta
     rasgo: float                                            # mm, da ponta do tubo ao fundo do rasgo
     redondo: bool = False
+    fora: float = 0.0                                       # mm, o lado perpendicular à chapa, ou o diâmetro
 
 
 @dataclass
@@ -926,6 +927,11 @@ def _lf(g: Ligacao, p: Peca, b: Parafuso, direcao: np.ndarray) -> float:
     return 1000 * (dist - d0 / 2)
 
 
+def na_parede_do_tubo(g: Ligacao, s: Solda) -> bool:
+    """O cordão da chapa de nó no banzo ou pilar em tubo (D-3522)."""
+    return g.apoio is not None and s.na == g.apoio.face
+
+
 def _forcas_soldas(g: Ligacao, f: np.ndarray, mapa: _Mapa) -> dict[str, EsforcoSolda]:
     """A resultante no trecho mais carregado de cada cordão, com o comprimento de média dele."""
     r = {}
@@ -939,7 +945,7 @@ def _forcas_soldas(g: Ligacao, f: np.ndarray, mapa: _Mapa) -> dict[str, EsforcoS
         # o ângulo muda a resistência: governa o trecho de maior aproveitamento
         mod = np.linalg.norm(soma, axis=1)
         seno = np.sqrt(np.maximum(0.0, 1 - (soma[:, 1] / np.maximum(mod, 1e-12)) ** 2))
-        j = int(np.argmax(mod / (1 + 0.5 * seno ** 1.5)))
+        j = int(np.argmax(mod if na_parede_do_tubo(g, s) else mod / (1 + 0.5 * seno ** 1.5)))
         r[s.nome] = EsforcoSolda(float(mod[j]), 1000 * w, math.degrees(math.asin(min(1.0, seno[j]))))
     return r
 
@@ -973,7 +979,7 @@ def _verificar(g: Ligacao, peca: np.ndarray, casos: list[ResultadoCaso]) -> list
             r.append(Verificacao("Perfis" if g.peca(nome).grupo == PERFIL else "Chapas", nome, c.caso, x))
         for s in g.soldas:
             f = c.soldas[s.nome]
-            r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw)))
+            r.append(Verificacao("Soldas", s.nome, c.caso, lig.filete(f.forca, f.trecho, s.garganta, f.teta, s.fw, na_parede_do_tubo(g, s))))
         r += _verificar_tubos(g, c.caso)
         if g.apoio:
             r += [Verificacao("Perfis", g.apoio.face, c.caso, x) for x in pt.verificar(g.apoio.parede, *g.apoio.forcas(g, c.caso))]
@@ -1031,6 +1037,7 @@ def _disposicao(g: Ligacao) -> list[Verificacao]:
             r.append(Verificacao("Soldas", s.nome, "", lig.perna_maxima(s.perna, 1000 * g.peca(s.de).t)))
     if g.apoio:
         r += [Verificacao("Perfis", g.apoio.face, "", x) for x in pt.disposicoes(g.apoio.parede)]
+    r += [Verificacao("Perfis", q.parede, "", pt.do_rasgado(q.fora, q.ponta.tubo.parede)) for q in g.tubos]
     if g.base:
         r += [Verificacao("Concreto" if nome == "Bloco" else "Chumbadores", nome, "", c) for nome, c in bp.disposicoes(g.base)]
     return r

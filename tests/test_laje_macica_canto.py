@@ -181,3 +181,21 @@ def test_canto_no_pavimento_e_na_planta_negativa():
     for i, a in enumerate(cantos):
         assert not any(tocam(a, b) for b in outros)
         assert not any(tocam(a, b) for b in cantos[i + 1:])
+
+
+def test_perna_mais_estreita_que_a_regiao_do_canto():
+    """D-4176 (VI.11l7), à mão, no canto x1/y1 e sem negativo de borda: a laje acaba em y = 4,40 (já com o cobrimento), a menos de lx/5 = 0,80 m da
+    face de cima (4,90). A região em y vai de 4,41 a 4,90 = 0,49 m. Barras em y, na largura de 0,80 m: as 6 do item 4, de 4,40 a 5,07 = 67 cm
+    (antes, 135 cm, até 3,72). Barras em x, na altura de 0,49 m: c/14, n = teto(0,35/0,14) + 1 = 4, a primeira a 7 cm da face; o comprimento não muda."""
+    lp = _lp(bordas=False)
+    for lado in ("x0", "y0"):
+        lp.painel.apoios[lado] = pn.Apoio(lado, "", "", 0.0, 0.0)
+    inf = float("inf")
+    lp.limites = {"x": lambda t: (0.0, -inf, inf, None), "y": lambda t: (0.0, 4.40, inf, None)}
+    ct.armar(lp, 30.0, 500.0, dobra_no_vao=False)
+    achadas = {f.direcao: (p, f) for p in lp.armacao.posicoes for f in p.faixas}
+    p, f = achadas["y"]
+    assert p.trechos == [15, 67, 0] and f.quantidade == 6 and sorted(q[1] for q in f.eixo) == pytest.approx([4.40, 5.07])
+    p, f = achadas["x"]
+    assert p.trechos == [15, 135, 0] and f.quantidade == 4
+    assert sorted((f.inicio[1], f.fim[1])) == pytest.approx([4.41, 4.83])

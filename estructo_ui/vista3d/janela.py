@@ -955,6 +955,7 @@ class JanelaVista3D(QWidget):
         self.caixas = PainelCaixas(self)
         self.paineis.addWidget(self.caixas)
         v.caixaLivreCriada.connect(self._caixa_livre_criada)
+        v.caixa_livre.triggered.connect(self._caixa_livre_sem_salvar)
         self.indices_paineis = {chave: k for k, chave in enumerate(self.SO_COM_EDIFICIO)}
         self.divisor.addWidget(self.paineis)
         self.divisor.addWidget(v)
@@ -1635,6 +1636,10 @@ class JanelaVista3D(QWidget):
         """Os dois próximos cliques no modelo criam uma caixa livre, que entra na lista com o próximo nome."""
         self._salvar_caixa_criada = True
         self.vista.iniciar_caixa_livre()
+
+    def _caixa_livre_sem_salvar(self) -> None:
+        """A do menu não entra na lista, nem depois de uma «Nova caixa livre» cancelada no meio."""
+        self._salvar_caixa_criada = False
 
     def _caixa_livre_criada(self) -> None:
         if self._salvar_caixa_criada:

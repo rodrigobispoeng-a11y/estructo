@@ -41,7 +41,7 @@ function enquadrar(ps){if(!ps.length)return;const lo=[0,1,2].map(e=>Math.min(...
  cam.alvo=[0,1,2].map(e=>(lo[e]+hi[e])/2);cam.dist=Math.max(1.5,CAM.distancia*Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2])*1.2);desenhar();}
 function escolher(x,y){const k=idNoPixel(x,y,true);let barra=null;sel=k;selCo=null;
  if(k>=BASE_CO){sel=-1;const c=CO.find(o=>k>=o.base&&k<o.base+o.elementos);if(c&&c.el&&k-c.base<c.el.n.length){selCo={c,j:k-c.base};mostrarFichaCoord();}else mostrarFicha(-1);desenhar();return;}
- if(k>=pecas.length&&k<pecas.length+nBar){const i=k-pecas.length;const ch=D.barras.chaves[D.barras.k[i]];barra={pos:D.barras.pos[i],d:D.barras.d[i]};sel=pecas.findIndex(p=>p.e===ch);}
+ if(k>=pecas.length&&k<pecas.length+nBar){const i=k-pecas.length;const ch=D.barras.chaves[D.barras.k[i]];barra={pos:D.barras.pos[i],d:D.barras.d[i]};if(D.barras.L&&D.barras.L.i.includes(i))barra={pos:`${barra.pos}, ${D.barras.L.nome}`,anc:1};sel=pecas.findIndex(p=>p.e===ch);}
  else if(k>=pecas.length+nBar&&C){const i=k-pecas.length-nBar,j=i-nCab;
   if(j<0)barra={pos:C.pos[i],d:C.d[i],cabo:C.t[i]};else if(j<C.anc.k.length)barra={pos:C.anc.tipo[j]==="A"?"Ancoragem ativa":"Ancoragem passiva",anc:1};
   const kk=j<0?C.k[i]:C.anc.k[j];sel=kk===undefined?-1:pecas.findIndex(p=>p.e===C.chaves[kk]);}

@@ -1126,6 +1126,15 @@ class JanelaVista3D(QWidget):
         else:
             self.vista.desenhar()
 
+    def definir_fundo_do_tema(self, escuro: bool | None = None) -> None:
+        """O tema mudou (as cores) ou a preferência de fundo (`escuro`). No Detalhe BIM o fundo continua o do estilo, e o novo
+        aparece quando ele sai."""
+        if self._escuro_antes_do_bim is not None:
+            if escuro is not None:
+                self._escuro_antes_do_bim = escuro
+            escuro = None
+        self.vista.definir_fundo_escuro(self.vista.renderer.escuro if escuro is None else escuro)
+
     sombra_bim = True          # caixa «Sombra no chão» do painel Detalhe BIM
     _escuro_antes_do_bim: bool | None = None       # o fundo a devolver quando o estilo Detalhe BIM sair
 
@@ -1365,7 +1374,7 @@ class JanelaVista3D(QWidget):
         add(_botao(barra, "vistas", "vista_iso", "Vistas padrão (clique: axonométrica)", menu_vistas)).clicked.connect(
             lambda: self.vista_padrao(None))
         v.botao_mapa = add(_botao(barra, "mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou "
-                                  "pela situação do último processamento", marcavel=True))       # R.12
+                                  "pela situação do último processamento, ou as peças de aço pelo lote ou pela fase", marcavel=True))       # R.12
         self.acoes_barra["mapa"].setVisible(False)
         v.botao_exatas = add(_botao(barra, "pecas_exatas", "parafusos", DICA_PECAS_EXATAS, v.menu_pecas_exatas()))
         v.botao_exatas.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)

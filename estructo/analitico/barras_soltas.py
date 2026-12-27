@@ -101,7 +101,7 @@ class BarrasSoltas:
         self.guardados = [n for n in sorted(gerador.ed.nos_metalicos, key=ordem_estavel) if n.conta_na_analise]       # MET.20g
         self.no_no_pilar: dict[str, tuple[str, float]] = {}
         self.encostadas: list[tuple[object, float, object, float]] = []          # D-4164: (barra, abscissa, barra, abscissa)
-        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa → (viga de alma cheia, abscissa)
+        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa, do requadro ou da peça que chega na viga do patamar → (a barra em que chega, abscissa)
 
     def _corte(self, barra, s: float) -> float:
         """A abscissa do nó da barra em `s`: a de um que já existe ali perto ou uma nova."""
@@ -165,7 +165,20 @@ class BarrasSoltas:
                             self._corte(p, bm.abscissa_de(p, _em(a, b, achado[0])))
                             self._corte(q, bm.abscissa_de(q, _em(c, d, achado[1])))
         self._nas_mesas()
+        self._no_patamar()
         self._face_com_face()
+
+    def _no_patamar(self) -> None:
+        """AS.11 (D-4340): na escada em L ou em U, as longarinas, as travessas e os pilaretes ligam-se ao eixo da viga do patamar por braço rígido. No canto, a
+        viga do lado e o pilarete, que a tampa solda nas duas, vão para o mesmo nó, na ponta da viga da frente ou de trás."""
+        from estructo.modelo.macros_escada_giro import no_patamar
+        por_id = {b.id: b for b in self.barras}
+        for (ident, ponta), (viga, canto) in no_patamar(self.g.ed).items():
+            if ident in por_id and viga in por_id:
+                b, v = por_id[ident], por_id[viga]
+                s = bm.abscissa_de(v, b.fim if ponta else b.inicio)
+                s = self._corte(v, (0.0 if 2 * s < v.comprimento else v.comprimento) if canto else s)
+                self.na_mesa[(ident, bm.desenvolvimento(b) if ponta else 0.0)] = self.na_mesa.get((viga, s), (v, s))
 
     def _face_com_face(self) -> None:
         """D-4164: a peça que passa por cima da outra, com as faces encostadas no meio das duas, liga ali por braço rígido, do eixo de uma ao da outra.
@@ -233,6 +246,24 @@ class BarrasSoltas:
             if perto:
                 _d, k, x = min(perto)
                 self.na_mesa[(m.id, s)] = (cheias[k], self._corte(cheias[k], x))
+        self._do_requadro()
+
+    def _do_requadro(self) -> None:
+        """D-3741: o requadro do piso tem a face de cima na da viga em que chega, e não o eixo: braço rígido na altura."""
+        for m in self.barras:
+            if m.funcao != bm.REQUADRO:
+                continue
+            for ponta, s in ((m.inicio, 0.0), (m.fim, m.comprimento)):
+                perto = []
+                for k, b in enumerate(self.barras):
+                    if b is m or b.funcao in bm.PASSAM:
+                        continue
+                    q = _em(b.inicio, b.fim, x := _abscissa(ponta, b.inicio, b.fim))
+                    if math.dist(ponta[:2], q[:2]) <= FOLGA and abs(ponta[2] - q[2]) <= perfil(b.perfil).h / 2000 + FOLGA:
+                        perto.append((math.dist(ponta, q), k, x))
+                if perto and min(perto)[0] > FOLGA:          # mais perto que isto, já é o mesmo nó
+                    _d, k, x = min(perto)
+                    self.na_mesa[(m.id, s)] = (self.barras[k], self._corte(self.barras[k], x))
 
     @cached_property
     def _linhas(self) -> list:

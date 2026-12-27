@@ -151,6 +151,17 @@ def furar(p: Parametros, d_max: float) -> Parametros:
                           f"os parafusos da chapa de topo da viga {DE_VIGA[s.forma]} não cabem no pilar: {'troque o perfil' if p.apoio == lt.MESA and _passa_da_mesa(p, s) else 'solde a viga nele ou troque o perfil'}")
 
 
+def ate_o_topo(p: Parametros, alto: float) -> Parametros:
+    """No tubo, a fila de cima que não tem o pilar atrás dela não desce para entre as mesas, onde não há acesso: os furos vão para as colunas dos lados (D-3265).
+    `alto` é onde o pilar acaba, em mm do meio da viga."""
+    for d in sorted((d for d in DIAMETROS if d <= p.furos.d + 1e-6), reverse=True):
+        q = replace(p, furos=Furacao(d), t_chapa=lt._chapa(0.8 * d))
+        if _dos_lados(q, d, 1000 * p.viga.secao.h, 5.0 * math.floor((alto - lig.borda_minima(d)) / 5 + 1e-6)) and len({z for _, z in q.furos.posicoes}) > 1:
+            return q
+    raise LigacaoInvalida(f"o pilar acaba {p.fim_do_pilar:.0f} mm acima do topo da viga {DE_VIGA[p.viga.secao.forma]}: a fila de cima dos parafusos fica sem ele atrás, "
+                          "e as colunas dos lados do tubo não cabem no pilar: suba o pilar, solde a viga nele ou use um pilar mais largo")
+
+
 def _borda(d: float) -> float:
     return 5.0 * round(1.75 * d / 5 + 0.49)
 
@@ -224,14 +235,15 @@ def _acima_e_abaixo(p: Parametros, d: float, h: float) -> bool:
     return _cabe_no_apoio(p, gabarito, d) and _cabe_na_altura(p)
 
 
-def _dos_lados(p: Parametros, d: float, h: float) -> bool:
-    """Uma coluna de cada lado do tubo, onde não há altura para as filas de cima e de baixo ou a mesa do pilar é estreita para elas."""
+def _dos_lados(p: Parametros, d: float, h: float, teto: float = math.inf) -> bool:
+    """Uma coluna de cada lado do tubo, onde não há altura para as filas de cima e de baixo ou a mesa do pilar é estreita para elas.
+    Nenhuma fila passa de `teto`, em mm do meio da viga."""
     b = 1000 * p.viga.secao.b
     gabarito = 10.0 * math.ceil(max(b + 2 * _do_tubo(p, d), _fora_da_alma(p, d)) / 10 - 1e-9)
     p.sobra_sup = p.sobra_inf = _acima(max(p.solda_mesa * 2 ** 0.5 + 2, 1.5 * d + _borda(d) - h / 2))          # o tubo baixo pede chapa mais alta que ele
     _abrir_para(p, gabarito, lig.borda_minima(d), b)
     meia = h / 2 + p.sobra_sup - _borda(d)
-    p.furos.posicoes = [(y, z) for z in _filas(-meia, meia, d, min(150.0, _longe(p))) for y in (-gabarito / 2, gabarito / 2)]
+    p.furos.posicoes = [(y, z) for z in _filas(-meia, min(meia, teto), d, min(150.0, _longe(p))) for y in (-gabarito / 2, gabarito / 2)]
     return _cabe_no_apoio(p, gabarito, d) and _cabe_na_altura(p)
 
 
@@ -262,4 +274,4 @@ def marcar(p: Parametros, g: Ligacao) -> None:
         g.em_faces[p.viga.nome] = p.viga.secao.h
 
 
-__all__ = ["DE_VIGA", "TIPOS_DA_VIGA", "X", "cantos", "conferir", "conferir_furos", "desnivel_que_livra", "furar", "marcar", "soldas", "tubo"]
+__all__ = ["DE_VIGA", "TIPOS_DA_VIGA", "X", "ate_o_topo", "cantos", "conferir", "conferir_furos", "desnivel_que_livra", "furar", "marcar", "soldas", "tubo"]

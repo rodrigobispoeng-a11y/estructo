@@ -475,6 +475,9 @@ def ate_o_topo(p: Parametros, fim: float | None) -> Parametros:
     topo = 1000 * p.viga.cunha.faces(0.0)[1]
     if zs[-1] + lig.borda_minima(d) <= topo + fim + 0.1:
         return p
+    if p.viga.secao.forma in ("TR", "TC"):
+        from estructo.aco import ligacao_viga_u_e_tubo as ut
+        return ut.ate_o_topo(p, topo + fim)
     borda, entre = 5 * round(1.75 * d / 5 + 0.49), 5 * round(3 * d / 5 + 0.49)
     (fundo, alto), (tf, _) = p.viga.cunha.no_trecho(0.0, p.t_chapa / 1000), [1000 * t for _b, t in _mesas(p.viga.secao)]
     dentro = 5 * math.floor((1000 * alto - tf - borda - 10) / 5)

@@ -41,6 +41,7 @@ from estructo.geometria import poligonos as pg
 from estructo.geometria import solidos as sol
 from estructo.geometria.solidos import caixa_do_pilar
 from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.apoio_no_lado import preso_no_lado
 from estructo.modelo.elementos import APOIOS_PILAR, TRABALHO_PILAR, TRANSICAO_VIGA, pendura_a_viga, so_compatibiliza, trechos_do_pilar
 from estructo.modelo.ids import ordem_estavel
 
@@ -225,7 +226,8 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
     if not pilares and not tirantes:
         return snap
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
-    largura = {v.id: float(pt.ler(v, pavimento_id, ocorrencia).b) / 2 for v in pav.vigas}
+    lidas = {v.id: pt.ler(v, pavimento_id, ocorrencia) for v in pav.vigas}
+    largura = {i: float(r.b) / 2 for i, r in lidas.items()}
     vigas = [b for b in snap.barras if b.tipo == "grelha_viga"]
     barras_laje = [b for b in snap.barras if b.tipo == "grelha_laje"]
     geo = cg._Geometria(snap)
@@ -243,10 +245,12 @@ def carregar(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: str, oc
             continue
         perto = []
         em_laje = pilar.nasce_em == "Laje"
+        no_lado = set() if em_laje or pilar in tirantes else \
+            {i for i, r in lidas.items() if preso_no_lado(_secao_da_base(edificio, pilar), r, pilar.lances[0].perfil)}          # D-4165
         for b in (barras_laje if em_laje else vigas):
             t, p3, d = cg._projecao(geo, b.id, c)
             # IP.2 (D-1371): na laje, a barra mais perto do centro, a até meia malha da grelha (ALCANCE_LAJE)
-            if d <= (ALCANCE_LAJE if em_laje else largura.get(b.origem[0].elemento_id, 0.0) + 1e-3):
+            if d <= (ALCANCE_LAJE if em_laje else largura.get(b.origem[0].elemento_id, 0.0) + 1e-3) or b.origem[0].elemento_id in no_lado:
                 perto.append((round(d, 9), b.id, t, p3))
         if not perto and em_laje:
             diag.append(ct.Diagnostico("aviso", "K4-NASCENDO-SEM-LAJE", f"{pilar.nome}: nasce em laje, mas nenhuma "
@@ -370,7 +374,7 @@ def trechos_de_transicao(edificio) -> dict[tuple[str, int | None], tuple[tuple[f
         c = centro_da_base(edificio, pilar)
         if not trechos or c is None:
             continue
-        base = trechos[0].base
+        base, secao = trechos[0].base, _secao_da_base(edificio, pilar)
         pav = next((p for p in edificio.pavimentos if p.id == base.pavimento_id), None)
         sob_o_pilar = []                # [(chave, vão, a viga só apoia ali em outra?)]
         for v in (pav.vigas if pav is not None else ()):
@@ -378,7 +382,7 @@ def trechos_de_transicao(edificio) -> dict[tuple[str, int | None], tuple[tuple[f
             pontos = [tuple(map(float, q)) for q in r.pontos]
             fora = _distancia_ao_eixo(pontos, c) - float(r.b) / 2 if len(pontos) > 1 else math.inf
             if fora > 1e-3 and (fora > CENTRO_FORA_DA_VIGA + 1e-3 or not _em_parte_sobre(
-                    pontos, float(r.b) / 2, caixa_do_pilar(pilar, pilar.lances[0]))):
+                    pontos, float(r.b) / 2, caixa_do_pilar(pilar, pilar.lances[0]))) and not preso_no_lado(secao, r, pilar.lances[0].perfil):
                 continue
             sob_o_pilar.append(((v.id, base.indice), *_vao_que_recebe(edificio, pav, v, pontos, pilar, c, entradas)))
         # a que só apoia ali sai quando outra recebe o pilar; sem outra (a viga de apoio não passa sob o centro do
@@ -399,23 +403,28 @@ def _vao_que_recebe(edificio, pavimento, viga, pontos, pilar, c, entradas: dict)
     from estructo.vigas import entrada as ve
     if pavimento.id not in entradas:
         figuras = ve.figuras_ativas(edificio, pavimento.id)
-        fundacao = [caixa_do_pilar(p, p.lances[0]) for p in edificio.pilares
-                    if p.lances and p.nasce_pavimento_id == pavimento.id and getattr(p, "nasce_em", "") not in NASCE_EM]
-        fundacao += [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.contornos]     # sapata e tubulão também
-        entradas[pavimento.id] = figuras, fundacao
-    figuras, fundacao = entradas[pavimento.id]
+        bases = [caixa_do_pilar(p, p.lances[0]) for p in edificio.pilares
+                 if p.lances and p.nasce_pavimento_id == pavimento.id and getattr(p, "nasce_em", "") not in NASCE_EM]
+        fundacao = [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.contornos]      # sapata e tubulão também
+        entradas[pavimento.id] = figuras, bases, fundacao
+    figuras, bases, fundacao = entradas[pavimento.id]
     comprimento = pg.comprimento(pontos)
     vigas, centros = [], []
     try:
         ent = ve.entrada_da_viga(edificio, pavimento.id, viga.id, figuras)
         k = math.cos(ent.inclinacao)                   # a entrada vem em verdadeira grandeza (D-417)
-        centros = [(a.s0 + a.s1) / 2 * k for a in ent.apoios]
+        centros = [(a.s0 * k, a.s1 * k) for a in ent.apoios]
         vigas = [(a.s0 * k, a.s1 * k) for a in ent.apoios if a.tipo == ve.VIGA]
     except ve.ErroEntradaViga:
         pass                                           # sem apoio visto pelo detalhamento: só os da fundação
-    centros += [(s0 + s1) / 2 for contorno in fundacao for s0, s1 in ve.trechos_dentro(pontos, contorno)]
+    pilares = [t for contorno in bases for t in ve.trechos_dentro(pontos, contorno)]
+    # D-4283: na sapata excêntrica o vão vai até o pilar que está nela, e não ao meio do trecho sobre a sapata
+    centros += pilares + [(s0, s1) for contorno in fundacao for s0, s1 in ve.trechos_dentro(pontos, contorno)
+                          if s0 <= 1e-3 or s1 >= comprimento - 1e-3 or not any(s0 <= (a + z) / 2 <= s1 for a, z in pilares)]
     if not centros:
         return None, False
+    # D-4283: o apoio que cobre a ponta da viga não divide a viga; a sapata vai longe, e o meio do trecho sobre ela deixava fora do vão as barras da ponta
+    centros = [0.0 if s0 <= 1e-3 else comprimento if s1 >= comprimento - 1e-3 else (s0 + s1) / 2 for s0, s1 in centros]
     s = ve.posicao_no_eixo(pontos, c)[0]
     corpo = ve.trechos_dentro(pontos, caixa_do_pilar(pilar, pilar.lances[0]))
     so_apoia = any(a0 - 1e-3 <= s <= a1 + 1e-3 or any(s0 <= (a0 + a1) / 2 <= s1 for s0, s1 in corpo) for a0, a1 in vigas)

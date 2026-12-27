@@ -3,6 +3,7 @@ pavimento dele e não usa grelha de um modelo que já mudou. Oráculo: o própri
 from __future__ import annotations
 
 import pytest
+import shiboken6
 
 from estructo.modelo import comandos as cm
 from estructo.modelo import protensao_lajes as pl
@@ -25,7 +26,8 @@ def janela(qtbot):
     _trabalhar_em(j, next(p for p in ed.pavimentos if p.lajes))
     editor = j.abrir_lajes_protendidas()
     yield j, ed, editor
-    editor.close()
+    if shiboken6.isValid(editor):                   # a janela principal, ao fechar, já fecha o editor
+        editor.close()
 
 
 def _rpu(editor):

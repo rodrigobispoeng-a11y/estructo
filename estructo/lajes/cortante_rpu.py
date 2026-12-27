@@ -16,6 +16,8 @@ VRd1 = [τRd·k·(1,2 + 40ρ1) + 0,15·σcp]·bw·d, τRd = 0,25·fctd, fctd = f
    (critérios lajes_prot_c_passiva_sup/_inf); τRd com fck ≤ 60 MPa.
 4. Não se verifica sobre os apoios nem perto deles: sobre o pilar e até 2d da face vale a punção (19.5, LP.7a); na
    viga, até d da face (a cortante perto do apoio fica para a viga).
+5. Sobre a laje em balanço com menos de 19 cm, VSd leva o γn da estação (`ev.gama_n`, 13.2.4.1, D-4173): em Vd sempre e em Vp só quando o
+   cabo agrava; o alívio não cresce com ele.
 """
 from __future__ import annotations
 
@@ -39,6 +41,7 @@ class EstacaoCortante:
     sigma_cp: float         # MPa
     d: float                # m
     combinacao: str
+    gama_n: float = 1.0     # D-4173: já em vd (e em vp·γp quando o cabo agrava)
 
     @property
     def ok(self) -> bool:
@@ -125,16 +128,17 @@ def verificar(ev, env, combinacoes_elu, fck: float, c_sup_cm: float = 3.5, c_inf
             continue
         vp = p * inclinacao_do_cabo(ev, si)
         melhor = None
+        gn = ev.gama_n[i] if getattr(ev, "gama_n", None) else 1.0
         for k in idx:
-            vd = vs[k][i]
-            gama = GAMA_P_FAVORAVEL if vd * vp < 0 else GAMA_P_DESFAVORAVEL
+            vd = gn * vs[k][i]
+            gama = GAMA_P_FAVORAVEL if vd * vp < 0 else gn * GAMA_P_DESFAVORAVEL
             if not com_protensao and vd * vp < 0:
                 gama = 0.0                                   # D-2240: o alívio do cabo não entra
             vsd = abs(vd + gama * vp)
             if melhor is None or vsd > melhor[0]:
                 melhor = (vsd, vd, env.combinacoes[k])
         sigma = GAMA_P_FAVORAVEL * ev.tensao_media(si) if com_protensao else 0.0
-        res.estacoes.append(EstacaoCortante(si, melhor[1], vp, melhor[0], vrd1(d, fck, sigma), sigma, d, melhor[2]))
+        res.estacoes.append(EstacaoCortante(si, melhor[1], vp, melhor[0], vrd1(d, fck, sigma), sigma, d, melhor[2], gn))
     falhas = [e for e in res.estacoes if not e.ok]
     if falhas:
         g = max(falhas, key=lambda e: e.vsd / e.vrd1)

@@ -134,6 +134,7 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
     cob = dim.parametros.cobrimento
     recortada = bool(getattr(lp, "partes", None))
+    cort = getattr(lp, "cortante", None)                         # D-4174
     saida = [ItemMemoria(f"{lp.nome}: dados", [
         f"contorno recortado (D-2914): dentro de {_n(pa.vao_x)} × {_n(pa.vao_y)} m, menor vão {_n(pa.lx)} m, em tiras de lado a "
         f"lado: {'armada em uma direção' if pa.uma_direcao else 'armada em duas direções'}" if recortada else
@@ -143,7 +144,10 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         f"esforços: grelha do pavimento, envoltória das combinações de ELU, por metro (M da barra / largura "
         f"tributária); {mom.barras} barras da laje",
         *([f"laje em balanço com h < 19 cm: γn = {_n(lp.gama_n)} (NBR 6118:2023 13.2.4.1), já nos momentos e no Md,mín"]
-          if getattr(lp, "gama_n", 1.0) > 1.0 else [])])]
+          if getattr(lp, "gama_n", 1.0) > 1.0 else []),
+        *([f"cortante (19.4.1, por metro, sem armadura transversal, ρ1 = 0, d = {_n(cort.d * 100, 1)} cm): VSd = {_n(cort.v)} kN/m "
+           + (f"≤ VRd1 = {_n(cort.vrd1)} kN/m OK" if cort.ok else f"> VRd1 = {_n(cort.vrd1)} kN/m NÃO ATENDE")
+           + f" ({cort.combinacao}, barras em {cort.direcao})"] if cort is not None else [])], ok=cort is None or cort.ok)]
     d_baixo = max((c.d for c in dim.camadas if c.face == dm.INFERIOR), default=0.0)
     regs = fx.desenho_da_laje(lp, 0.0, vizinhas) if getattr(lp, "faixas_editadas", None) else []
     for cam in dim.camadas:

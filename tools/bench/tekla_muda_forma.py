@@ -3,8 +3,9 @@
     python tools/bench/tekla_muda_forma.py [forma] [recorte] [diametro] [gancho] [raios] [--antes PonteTekla.cs] [--deixar]
 
 - forma: um pilar retangular com armaduras vira um de contorno qualquer; as barras têm de ficar todas na peça nova, no lugar delas.
-- recorte: viga apoiada em viga, em I e em U, direita e virada de 180°: no Tekla falta a mesa de cima, e a de baixo está inteira. No I, 5 mm antes do
-  fim do recorte, o canto arredondado da alma está na altura do círculo (MET.28i); no U o canto vai vivo (MET.28l).
+- recorte: viga apoiada em viga, em I e em U, direita e virada de 180°: no Tekla falta a mesa de cima, e a de baixo está inteira. A 5 mm do
+  fim do recorte, o canto arredondado da alma está na altura do círculo (MET.28i); no U, na alma, que fica de um lado. O volume de cada
+  viga diz se sobrou mesa em outro lugar (MET.28l).
 - raios (MET.28l, só quando pedido): o mesmo recorte com raios e folgas até a mesa diferentes, em I e em U, com o arco do Tekla e com o arco em lados retos.
   Não confere: mostra em quais a mesa sai, para achar a causa.
 - diametro: parafuso de 3/4" trocado por M20 no Tekla aparece como mudado.
@@ -45,6 +46,7 @@ CASOS = ("forma", "recorte", "diametro", "gancho")
 # O recorte tem 20 mm: a mesa do I começa a 14,8 mm da borda cortada, e a do U, a 15,25 mm.
 RAIOS = (*(("U 200 × 75 × 4,75", 0.0, r, False) for r in (0.0, 5.0, 10.0, 14.0, 15.0)), ("U 200 × 75 × 4,75", 0.0, 15.0, True), ("U 200 × 75 × 4,75", math.pi, 10.0, False),
          *(("W 200 × 15,0", 0.0, r, False) for r in (14.0, 14.6, 16.0)), ("W 200 × 15,0", 0.0, 14.6, True))
+VOLUME = {"W 200 × 15,0": 9649.9, "U 200 × 75 × 4,75": 7976.9}            # cm³ da viga do `galpao` recortada com o canto vivo, medidos no Tekla em 27/12/2026
 L_ = [(-0.15, -0.30), (0.45, -0.30), (0.45, 0.0), (0.15, 0.0), (0.15, 0.30), (-0.15, 0.30)]      # o retângulo de 30 × 60 com uma aba ao lado
 certo = []
 
@@ -126,6 +128,12 @@ def galpao(com_ligacoes, barras_=tuple((p, a) for p in ("W 200 × 15,0", "U 200 
     return e
 
 
+def almas(b, p):
+    """Os x em que a alma pode estar: no I, o meio; no U, um dos lados, conforme o giro."""
+    perfil, a, z = pf.perfil(b.perfil), p["minimo"][0], p["maximo"][0]
+    return ((a + z) / 2,) if perfil.forma == "I" else (a + perfil.tw / 2, z - perfil.tw / 2)
+
+
 def metalica(casos, catalogo, lido):
     print("LIGAÇÕES")
     e = galpao(True)
@@ -145,12 +153,14 @@ def metalica(casos, catalogo, lido):
                 z = [float(v) for v in sondar("corta", pecas[d["id"]]["guid"], x, y).split()]
                 conferir(f"  {b.perfil}, giro {math.degrees(b.angulo):.0f}°, y {y:.0f}: material em z {z}; mesa de baixo em {baixo:.0f}, recorte de {min(zs):.0f} para cima",
                          z and abs(z[0] - baixo) < 1.0 and z[-1] <= min(zs) + 1.0)
-            if pf.perfil(b.perfil).forma == "I":
-                [(k, r)] = [(k, r) for k, r in enumerate(c.get("raios", ())) if r]
-                y, perto = c["contorno"][k][1], min(ys) if c["contorno"][k][1] == max(ys) else max(ys)
-                y += 5.0 if perto > y else -5.0
-                z, sobe = float(sondar("corta", pecas[d["id"]]["guid"], x0, y).split()[-1]), r - math.sqrt(r * r - (r - 5.0) ** 2)
-                conferir(f"  {b.perfil}, giro {math.degrees(b.angulo):.0f}°, canto de raio {r:.0f}: alma até z {z:.1f} ({min(zs) + sobe:.1f})", abs(z - min(zs) - sobe) < 0.5)
+            [(k, r)] = [(k, r) for k, r in enumerate(c.get("raios", ())) if r]
+            y, perto = c["contorno"][k][1], min(ys) if c["contorno"][k][1] == max(ys) else max(ys)
+            y += 5.0 if perto > y else -5.0
+            z = max(float(q.split()[-1]) for x in almas(b, pecas[d["id"]]) if (q := sondar("corta", pecas[d["id"]]["guid"], x, y)))
+            sobe = r - math.sqrt(r * r - (r - 5.0) ** 2)
+            conferir(f"  {b.perfil}, giro {math.degrees(b.angulo):.0f}°, canto de raio {r:g}: alma até z {z:.1f} ({min(zs) + sobe:.1f})", abs(z - min(zs) - sobe) < 0.5)
+        volume = pecas[d["id"]]["volume"] / 1e3
+        conferir(f"  {b.perfil}: volume {volume:.1f} cm³ ({VOLUME[b.perfil]}, com o canto vivo)", abs(volume - VOLUME[b.perfil]) < 1.0)
     if "gancho" in casos:
         grupos = [g for g in e.parafusos_metalicos if g.chumbador]
         conferir(f"{len(grupos)} grupos de chumbadores", grupos)
@@ -206,10 +216,9 @@ def raios(catalogo, lido):
         p, perfil, ys = pecas[ident], pf.perfil(b.perfil), [q[1] for q in contorno]
         ponta = p["minimo"][1] if min(ys) < p["minimo"][1] else p["maximo"][1]
         fim = max(ys) if ponta == p["minimo"][1] else min(ys)
-        meio, xs = (p["minimo"][0] + p["maximo"][0]) / 2, (p["minimo"][0] + 20.0, p["maximo"][0] - 20.0)
-        almas = (meio,) if perfil.forma == "I" else (p["minimo"][0] + perfil.tw / 2, p["maximo"][0] - perfil.tw / 2)
+        xs = (p["minimo"][0] + 20.0, p["maximo"][0] - 20.0)
         mesa = [sondar("corta", p["guid"], x, (ponta + fim) / 2) for x in xs]
-        alma = [sondar("corta", p["guid"], x, fim + (3.0 if ponta > fim else -3.0)) for x in almas]
+        alma = [sondar("corta", p["guid"], x, fim + (3.0 if ponta > fim else -3.0)) for x in almas(b, p)]
         folga = 20.0 - perfil.tf - raio
         print(f"   {b.perfil}, giro {math.degrees(b.angulo):.0f}°, y {fim:.0f}, raio {raio:g}{' em lados' if em_lados else ''}, folga {folga:.2f}: "
               f"mesa {'SAIU' if all(z and float(z.split()[-1]) < 3981 for z in mesa) else 'FICOU'} {mesa}; alma a 3 mm do fim {alma}; volume {p['volume'] / 1e3:.1f} cm³", flush=True)

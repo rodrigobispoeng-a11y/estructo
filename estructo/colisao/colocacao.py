@@ -46,6 +46,7 @@ class Colocacao:
     plano: cn.PlanoDocumento = field(default_factory=cn.PlanoDocumento)
     pecas: list = field(default_factory=list)          # W.8: sólidos só de vista (ancoragens), fora da colisão
     bainhas: list = field(default_factory=list)        # PRE.13d: as do pilar pré-moldado (`Barra3D`), para o IFC e o Viewer
+    cantoneiras: list = field(default_factory=list)    # PRE.23f: as quinas das dos conectores do painel π, para o IFC e o Viewer
     nos: list = field(default_factory=list)            # (nome, mínimo, máximo) m: caixas dos nós para o modo «Nós»
     janela: dict | None = None                         # P.6h8e: cortina vista num pedaço (total, comprimento, passo, início)
 
@@ -1480,7 +1481,8 @@ def _painel_pi(doc) -> Colocacao:
     barras, hosp, contatos = p3.colocar(d)
     marcas = _objetos_por_marca(doc)
     return Colocacao(barras, hosp, {b.id: tuple(marcas.get(b.marca, ())) for b in barras}, contatos, editavel=False, origem="painel_pi",
-                      pecas=[cn_._solido(q.id, "conectores", "ancoragem", cn_.malha_hospedeiro(q), cn_.COR_ACO) for q in p3.cantoneiras(d)])
+                      pecas=[cn_._solido(q.id, "conectores", "ancoragem", cn_.malha_hospedeiro(q), cn_.COR_ACO) for q in p3.cantoneiras(d)],
+                      cantoneiras=p3.quinas(d))
 
 
 # --- W.8 (23/11/2026): viga protendida ----------------------------------------------------------------------------

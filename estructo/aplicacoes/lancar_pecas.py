@@ -207,7 +207,7 @@ def conferir(v: ValoresDosParafusos, pontos) -> None:
 MINIMA = 2.7                     # diâmetros entre centros: NBR 8800:2024, 6.3.9
 
 
-def _conferir_distancias(lugares, v: ValoresDosParafusos) -> str:
+def conferir_distancias(lugares, v: ValoresDosParafusos) -> str:
     """Recusa os que se sobrepõem e, no polar e no retângulo, os parafusos perto demais; nos outros, devolve o aviso."""
     from estructo.aco.fabricacao import PARAFUSOS as DA_TABELA
     if len(lugares) < 2:
@@ -228,14 +228,16 @@ def _conferir_distancias(lugares, v: ValoresDosParafusos) -> str:
 
 def parafusos(edificio, vista: VistaTrabalho, pontos, v: ValoresDosParafusos) -> Lancado:
     """A diferença que cria o grupo de furos, de parafusos ou de chumbadores. `pontos`, no plano da vista, como na `grade`."""
+    from estructo.aplicacoes.distribuicao_de_furos import da_vista
     lugares = grade(pontos, v)
-    aviso = _conferir_distancias(lugares, v)
+    aviso = conferir_distancias(lugares, v)
     z = _face(edificio, vista, lugares, v.onde)
     no_espaco = [tuple(round(c + z * n, 6) + 0.0 for c, n in zip(vista.no_espaco(*q), vista.normal)) for q in lugares]
     lado = 1.0 if v.inverter and v.objeto != FUROS else -1.0
     prefixo, tipo = {FUROS: ("FU", ps.FURO), CHUMBADORES: ("CB", v.tipo)}.get(v.objeto, ("", ps.PARAFUSO))
     novo = ps.ParafusosMetalicos(ps.proximo_nome(edificio, "parafusos_metalicos", prefixo), lugares=no_espaco, direcao=tuple(lado * c + 0.0 for c in vista.normal),
                                  diametro=v.diametro, classe=v.classe, tipo=tipo, furo=v.largura_do_furo if v.objeto == FUROS else v.furo)
+    novo.distribuicao = da_vista(vista, pontos, v)
     if v.objeto == CHUMBADORES:
         novo.embutimento, novo.graute = v.embutimento, v.graute
     presos = pa.pegas(edificio, novo)

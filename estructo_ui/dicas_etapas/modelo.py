@@ -10,6 +10,8 @@ DICAS = {
                                "pilares, vigas e barras de aço em qualquer inclinação. " + CTRL_Z,
     "metalica.nos_e_barras": "Lança a estrutura de aço em 3D, de nó a nó, com o vínculo externo e as cargas de cada nó. Copia pórticos já ligados. "
                              + CTRL_Z,
+    "metalica.tirante": "Lança a barra redonda, ponto a ponto, para tirante, contraventamento ou corrente. Ela só trabalha esticada e afrouxa quando "
+                        "seria comprimida. " + CTRL_Z,
     "metalica.tesoura": "Cria a tesoura inteira pelos dois apoios: telhado, treliçado, painéis, perfis e repetição nos outros pórticos. " + CTRL_Z,
     "metalica.tercas": "Lança as terças sobre os banzos ou as vigas de cobertura escolhidos, em todos os pórticos paralelos, com a carga do telhado. "
                        + CTRL_Z,

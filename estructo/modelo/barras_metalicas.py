@@ -22,7 +22,8 @@ FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", 
 CORRENTE, LONGARINA, MONTANTE, MAO = FUNCOES[-4:]
 FECHAMENTO = (LONGARINA, MONTANTE)
 SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
-PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só estas podem trabalhar só à tração
+PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só à tração, podem formar par em X
+FLEXIVEIS = (*PASSAM, CORRENTE)               # MET.39: as que podem ser de barra redonda, que só trabalha esticada
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
 PREFIXO = "B"
@@ -56,7 +57,7 @@ class BarraMetalica:
     carga_permanente: float = 0.0    # kN por metro de barra, para baixo, além do peso próprio
     carga_variavel: float = 0.0
     revisao: int = 0
-    so_tracao: bool = False          # MET.21c: a diagonal que não conta à compressão; vale no par em X (`pares_em_x`)
+    so_tracao: bool = False          # MET.21c: a barra que não conta à compressão, no par em X (`pares_em_x`) ou sozinha (MET.39)
     grupo_perfil: str = ""           # MET.21h: peças de aço com as mesmas propriedades (`modelo.grupos_de_perfis`)
 
     pos_plano: str = MEIO            # MET.32: de que lado da linha fica o perfil
@@ -73,6 +74,26 @@ class BarraMetalica:
     def comprimento(self) -> float:
         """Da linha lançada, que no perfil curvo é a corda; o do perfil é `comprimento_montado`."""
         return math.dist(self.inicio, self.fim)
+
+
+def do_tirante(perfil: str) -> dict:
+    """O que o perfil escolhido impõe à barra: a barra redonda é rotulada nas pontas e só trabalha à tração. Vazio nos outros."""
+    from estructo.modelo.perfis_metalicos import flexivel
+    return {"so_tracao": True, "articulada_inicio": True, "articulada_fim": True} if flexivel(perfil) else {}
+
+
+def erro_do_tirante(b: BarraMetalica) -> str:
+    """Por que a barra redonda não pode ficar como está; vazio quando pode ou quando o perfil é outro."""
+    exige = do_tirante(b.perfil)
+    if not exige:
+        return ""
+    if b.funcao not in FLEXIVEIS:
+        return f"a barra redonda só trabalha esticada: a função dela é {', '.join(FLEXIVEIS[:-1])} ou {FLEXIVEIS[-1]}, e não {b.funcao}."
+    if any(getattr(b, c) != v for c, v in exige.items()):
+        return "a barra redonda só trabalha à tração, rotulada nas duas pontas."
+    if b.carga_permanente or b.carga_variavel:
+        return "a barra redonda não recebe carga no vão: ela não resiste à flexão."
+    return ""
 
 
 def construir_barra(dados: dict, construir) -> BarraMetalica:
@@ -101,6 +122,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
     p = catalogo().get(b.perfil)
     if p is None or p.familia not in FAMILIAS_DE_ACO:
         erro("perfil", f"perfil fora do catálogo ({b.perfil or 'vazio'}).")
+    elif texto := erro_do_tirante(b):
+        erro("tirante", texto)
     if b.funcao not in FUNCOES:
         erro("funcao", f"função desconhecida ({b.funcao}).")
     if not isinstance(b.so_tracao, bool):

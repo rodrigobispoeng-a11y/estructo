@@ -16,7 +16,7 @@ from estructo.modelo import barras_de_aco as ba
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
-from estructo.modelo.perfis_metalicos import linhas_do_lance
+from estructo.modelo.perfis_metalicos import flexivel, linhas_do_lance
 from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar
 
 Ponto2 = tuple[float, float]
@@ -515,8 +515,10 @@ def lancar(edificio, a, b, perfil: str, modo: str = AUTOMATICO, *, funcao: str =
     for x in edificio.barras_metalicas:
         if min(math.dist(a, x.inicio) + math.dist(b, x.fim), math.dist(a, x.fim) + math.dist(b, x.inicio)) < 0.01:
             raise cm.ComandoRecusado(f"a barra {x.nome} já está nesse lugar")
-    return cm.criar(edificio, bm.BarraMetalica(bm.proximo_nome(edificio), inicio=a, fim=b, perfil=perfil, funcao=funcao,
-                                               angulo=angulo, articulada_inicio=articulada, articulada_fim=articulada, so_tracao=so_tracao))
+    if flexivel(perfil) and funcao not in bm.FLEXIVEIS:
+        funcao = bm.PASSAM[0]
+    extremos = {"articulada_inicio": articulada, "articulada_fim": articulada, "so_tracao": so_tracao, **bm.do_tirante(perfil)}
+    return cm.criar(edificio, bm.BarraMetalica(bm.proximo_nome(edificio), inicio=a, fim=b, perfil=perfil, funcao=funcao, angulo=angulo, **extremos))
 
 
 def _pilar_ali(edificio, a, b):

@@ -1680,6 +1680,8 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         ns = [1000 * float(u * (q.R[:, 1] @ N) + z * (q.R[:, 2] @ N)) for u, z in q.secao]
         ws = [1000 * float(u * (q.R[:, 1] @ W3) + z * (q.R[:, 2] @ W3)) for u, z in q.secao]
         centro = 1000 * float((p - O) @ N)
+        if forma == "R":                                     # MET.39: o detalhe com chapa de ponta e esticador é o da calculadora (MET.14j)
+            raise LigacaoInvalida("a barra redonda não encosta na chapa de nó: prende-se por chapa de ponta e esticador, no contraventamento da calculadora «Ligação metálica»")
         if forma in pf.FECHADAS:
             if not soldada:
                 raise LigacaoInvalida(f"{obra.nome(i)} é tubo: solde na chapa, com o tubo rasgado")

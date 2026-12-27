@@ -18,6 +18,7 @@ import numpy as np
 from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 
 CHOQUE, REPETIDA = "Choque", "Peça repetida"
 SOLTA, SEM_LIGACAO, SEM_CONTATO = "Peça solta", "Encontro sem ligação", "Solda sem contato"
@@ -580,10 +581,15 @@ class _Conferencia:
         return False
 
     def _choque(self, a: str, b: str, t: float, x) -> None:
+        if all(self._redonda(i) for i in (a, b)):            # MET.39: as redondas do X se desviam uma da outra na montagem
+            return
         lo, hi = _caixa(x)
         self.em_choque[a].add(b)
         self.em_choque[b].add(a)
         self._anotar(CHOQUE, (a, b), f"parte em comum de {' × '.join(_mm(1000 * c) for c in hi - lo)}", (lo + hi) / 2, t, _arestas(x))
+
+    def _redonda(self, i: str) -> bool:
+        return self.todas.get(i, ("",))[0] == ps.BARRA and pf.flexivel(self.todas[i][1].perfil)
 
     def _descricao(self, i: str) -> str:
         return f"{self.nomes[i]} ({ps.descricao(*self.todas[i])})" if i in self.todas else self.nomes[i]

@@ -42,7 +42,7 @@ _U_LAMINADO = {
 
 @dataclass(frozen=True)
 class SecaoAco:
-    forma: str                  # "I", "U", "Ue", "L", "2L", "2UC" (dois U pelas costas), "T", "TR" ou "TC"
+    forma: str                  # "I", "U", "Ue", "L", "2L", "2UC" (dois U pelas costas), "T", "TR", "TC" ou "R" (redonda maciça)
     h: float
     b: float
     tw: float
@@ -232,6 +232,12 @@ def secao_tubo_circular(d: float, t: float) -> SecaoAco:
                     area / 2, area / 2, i)
 
 
+def secao_redonda(d: float) -> SecaoAco:
+    """Barra maciça: geometria exata do círculo."""
+    a, i = math.pi * d ** 2 / 4, math.pi * d ** 4 / 64
+    return SecaoAco("R", d, d, d, d, 0.0, a, i, i, 0.0, 2 * i / d, 2 * i / d, d ** 3 / 6, d ** 3 / 6, 2 * i, 0.0, d / 2, d / 2, 0.0, 0.0, 0.9 * a, 0.9 * a, i)
+
+
 def linha_media_u(h: float, b: float, t: float, enrijecedor: float = 0.0, raio_interno: float | None = None,
                   lados: int = 8) -> list[tuple[float, float]]:
     """Linha média do U (ou Ue) dobrado, da ponta da mesa de baixo à da mesa de cima; cada dobra vira `lados` cordas."""
@@ -292,6 +298,8 @@ def de_perfil(p: Perfil) -> SecaoAco:
         s = secao_tubo_retangular(h, b, tw)
     elif p.forma == "TC":
         s = secao_tubo_circular(h, tw)
+    elif p.forma == "R":
+        s = secao_redonda(h)
     elif p.familia in (pf.U_DOBRADO, pf.UE_DOBRADO):
         s = secao_dobrada(h, b, tw, p.enrijecedor / 1000)
     elif p.forma == "L":

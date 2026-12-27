@@ -2341,8 +2341,8 @@ def descricao_barra_metalica(edificio, objetos) -> DescricaoObjeto:
           for c, rotulo in (("permanente", "Permanente"), ("variavel", "Variável"))),
         Propriedade("articulada_inicio", "Início", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
         Propriedade("articulada_fim", "Fim", "Extremos", ESCOLHA, opcoes=(("Engastado", False), ("Articulado", True))),
-        Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (em X)", True)),
-                    ajuda="Vale para as duas diagonais de um X, com a função Contraventamento ou Tirante e o mesmo perfil")))
+        Propriedade("so_tracao", "Trabalha", "Extremos", ESCOLHA, opcoes=(("À tração e à compressão", False), ("Só à tração (flexível)", True)),
+                    ajuda="A barra afrouxa quando seria comprimida, como o tirante. A barra redonda é sempre assim")))
 
 
 class AtributosBarraMetalica:
@@ -2389,7 +2389,7 @@ class AtributosBarraMetalica:
     @staticmethod
     def comando(edificio, objetos, alteracoes: dict):
         from estructo.modelo import comandos as cm
-        from estructo.modelo.barras_metalicas import CURVA, POSICAO, erro_da_curva
+        from estructo.modelo.barras_metalicas import CURVA, POSICAO, do_tirante, erro_da_curva
         alterados = []
         for o in objetos:
             campos = {c: v for c, v in alteracoes.items() if c in (*POSICAO, *CURVA, "nome", "funcao", "angulo", "articulada_inicio", "articulada_fim", "so_tracao",
@@ -2398,6 +2398,7 @@ class AtributosBarraMetalica:
                 campos["perfil"] = _perfil_da_familia(o, alteracoes["perfil_familia"])
             if any(c.startswith("medida_") for c in alteracoes):
                 campos["perfil"] = _com_medidas(campos.get("perfil", o.obj.perfil), alteracoes)
+            campos |= do_tirante(campos.get("perfil", ""))                         # MET.39
             for ponta in ("inicio", "fim"):
                 p = tuple(alteracoes.get(f"{ponta}_{k}", getattr(o.obj, ponta)[k]) for k in range(3))
                 if p != tuple(getattr(o.obj, ponta)):

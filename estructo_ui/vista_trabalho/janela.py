@@ -26,6 +26,7 @@ from estructo.modelo import conjunto_de_pecas as cp
 from estructo.modelo import layers_modelo as lm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
+from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo import vistas_trabalho as vt
 from estructo.unidades import formatar_numero
@@ -48,6 +49,7 @@ SO_TRACAO = 2                       # valor do campo Extremos
 TERCA = "Terça"
 PAPEL = Qt.ItemDataRole.UserRole
 INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delete apaga.",
+             qd.TIRANTE: "Marque as duas pontas do tirante. Ele só trabalha esticado: contra o vento dos dois lados, lance o X.",
              qd.BARRA: "Marque as duas pontas, ou digite a coordenada. Shift trava a 45°, Esc larga o traço.",
              qd.PLANO_2: "Plano vertical: marque dois pontos aqui ou no edifício ao lado.",
              qd.PLANO_3: "Plano inclinado: marque três pontos aqui ou no edifício ao lado. Dá para trocar de vista entre eles.",
@@ -100,6 +102,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, enr.ModoEnrijecer, lgr.ModoLigar, a
         grupo = QActionGroup(self)
         self.acoes: dict[str, QAction] = {}                # IU.RM2: o lugar de cada uma na ribbon está em `fita.ARRANJO`
         for nome, texto, desenho in ((qd.SELECIONAR, "Selecionar", "selecionar"), (qd.BARRA, "Lançar perfil", "barra_metalica"),
+                                     (qd.TIRANTE, "Tirante flexível", "tirante_flexivel"),
                                      (qd.PLANO_2, "Plano por 2 pontos", "plano_dois_pontos"), (qd.PLANO_3, "Plano por 3 pontos", "plano_tres_pontos")):
             self.acoes[nome] = acao_da_fita(self, texto, desenho, INSTRUCAO[nome], lambda n=nome: self.usar(n), grupo)
         for tipo in cj.TIPOS:                              # MET.20d
@@ -222,19 +225,21 @@ class JanelaVistaTrabalho(pc.ModoCategorias, enr.ModoEnrijecer, lgr.ModoLigar, a
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(ba.familia_de(padrao), padrao)], padrao),
                        "modo": CampoEscolha([("Automático", av.AUTOMATICO), ("Só barra", av.SO_BARRA)], av.AUTOMATICO),
                        "funcao": CampoEscolha([(f, f) for f in bm.FUNCOES], bm.FUNCOES[0]),
-                       "extremos": CampoEscolha([("Engastados", 0), ("Articulados", 1), ("Só à tração (em X)", SO_TRACAO)], 0),
+                       "extremos": CampoEscolha([("Engastados", 0), ("Articulados", 1), ("Só à tração (flexível)", SO_TRACAO)], 0),
                        "angulo": CampoNumerico("angulo", 0.0, casas=1)}
         ligar_familia(self.campos)
         self.campos["perfil"].setMinimumWidth(150)
         self.campos["angulo"].setFixedWidth(90)
         self.campos["modo"].setToolTip("Automático: o traço de prumo entre dois pavimentos vira pilar, o que corre na cota de um "
                                        "pavimento vira viga, e o resto vira barra. A dupla cantoneira, os dois U e o I de altura variável são sempre barra. Só barra: tudo vira barra.")
-        self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, para as duas "
-                                           "diagonais de um X com o mesmo perfil; a função passa a Contraventamento.")
+        self.campos["extremos"].setToolTip("Das barras. Vigas e pilares se articulam no modelador. Só à tração: articulada, e afrouxa quando "
+                                           "seria comprimida; a função passa a Contraventamento. A barra redonda é sempre assim.")
         self.campos["angulo"].setToolTip("Giro da seção em torno do eixo. A terça lançada na água do telhado já nasce perpendicular a ela.")
         self.acao_medidas = QToolButton(text="Medidas…", toolTip="Alturas no início e no fim, mesa e espessuras do I de altura variável")      # AS.4b
         self.acao_medidas.clicked.connect(self.editar_medidas)
         self.campos["perfil"].escolhaAlterada.connect(self._mostrar_medidas)
+        self.campos["perfil"].escolhaAlterada.connect(self._mostrar_extremos)
+        self._antes_do_tirante: dict | None = None
         self._mostrar_medidas()
         self.botao_aplicar = QToolButton(text="Aplicar aos escolhidos", enabled=False,
                                          toolTip="Leva a série e o perfil acima aos elementos escolhidos; nas barras, também a "
@@ -283,11 +288,35 @@ class JanelaVistaTrabalho(pc.ModoCategorias, enr.ModoEnrijecer, lgr.ModoLigar, a
         self._mostrar_perfil(nome)
         self.campos["perfil"].escolhaAlterada.emit(nome)
 
+    def _mostrar_extremos(self, _nome=None) -> None:
+        """MET.39: a barra redonda só trabalha à tração; os extremos e a função dizem isso antes do lançamento."""
+        flexivel = pf.flexivel(self.campos["perfil"].valor())
+        if flexivel:
+            self.campos["extremos"].definir_valor(SO_TRACAO)
+            if self.campos["funcao"].valor() not in bm.FLEXIVEIS:
+                self.campos["funcao"].definir_valor(bm.PASSAM[0])
+        self.campos["extremos"].setEnabled(not flexivel)
+
+    def _preparar_tirante(self) -> None:
+        """Os campos do próximo lançamento passam aos do tirante; `_largar_tirante` devolve os de antes."""
+        if not pf.flexivel(self.campos["perfil"].valor()):
+            self._antes_do_tirante = {c: campo.valor() for c, campo in self.campos.items()}
+            self._mostrar_perfil(ba.PADRAO_DO_TIRANTE)
+            self.campos["angulo"].definir_valor(0.0)
+
+    def _largar_tirante(self) -> None:
+        antes, self._antes_do_tirante = self._antes_do_tirante, None
+        if antes is not None and pf.flexivel(self.campos["perfil"].valor()):
+            self._mostrar_perfil(antes["perfil"])
+            for c in ("modo", "funcao", "extremos", "angulo"):
+                self.campos[c].definir_valor(antes[c])
+
     def _mostrar_perfil(self, nome: str) -> None:
         familia = ba.familia_de(nome)
         self.campos["familia"].definir_valor(familia)
         self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.opcoes_da_familia(familia, nome)], nome)
         self._mostrar_medidas()
+        self._mostrar_extremos()
 
     def _botoes_da_vista(self) -> QHBoxLayout:
         linha = QHBoxLayout()
@@ -456,6 +485,17 @@ class JanelaVistaTrabalho(pc.ModoCategorias, enr.ModoEnrijecer, lgr.ModoLigar, a
     def usar(self, ferramenta: str) -> None:
         """`ferramenta`: uma do quadro ou o tipo de uma macro. As que só valem no plano ou no 3D trocam de vista."""
         self._largar_ligacao()
+        if ferramenta == qd.TIRANTE:
+            self._preparar_tirante()
+            self._usar(qd.BARRA)
+            self.acoes[qd.TIRANTE].setChecked(True)
+            self.rotulo_instrucao.setText(INSTRUCAO[qd.TIRANTE])
+            return
+        if ferramenta == qd.BARRA:
+            self._largar_tirante()
+        self._usar(ferramenta)
+
+    def _usar(self, ferramenta: str) -> None:
         if ferramenta in ct.POR_ID or ferramenta.startswith(ct.DO_USUARIO):       # MET.38
             self._usar_modelo(ferramenta)
             return
@@ -679,8 +719,10 @@ class JanelaVistaTrabalho(pc.ModoCategorias, enr.ModoEnrijecer, lgr.ModoLigar, a
     # --- lançar e editar ------------------------------------------------------------------------------------------
     def _valores(self) -> dict:
         v = {c: campo.valor() for c, campo in self.campos.items()}
-        if v["extremos"] == SO_TRACAO and v["funcao"] not in bm.PASSAM:
-            v["funcao"] = bm.PASSAM[0]                   # só o contraventamento e o tirante formam o X só à tração
+        if pf.flexivel(v["perfil"]):
+            v["extremos"] = SO_TRACAO
+        if v["extremos"] == SO_TRACAO and v["funcao"] not in bm.FLEXIVEIS:
+            v["funcao"] = bm.PASSAM[0]
         return v
 
     def _rotulo_do_traco(self, a, b) -> str:

@@ -32,6 +32,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                palavras=("plano", "elevação", "contraventamento", "terça", "barra inclinada", "perfil")),
                             _g("metalica.nos_e_barras", "Nós e barras 3D", "nos_e_barras",                    # MET.20g
                                palavras=("nó", "3D", "pórtico", "vínculo", "apoio", "carga no nó", "copiar pórtico", "perfil")),
+                            _p("metalica.tirante", "Tirante flexível", "tirante_flexivel",                  # MET.39
+                               palavras=("barra redonda", "contraventamento", "corrente", "pendural", "esticador", "só à tração", "cabo", "vergalhão")),
                             _p("metalica.tesoura", "Tesoura", "macro_tesoura",                              # MET.20d
                                palavras=("treliça", "cobertura", "telhado", "macro", "Pratt", "Howe", "Warren", "Fink")),
                             _p("metalica.tercas", "Terças", "macro_tercas", palavras=("cobertura", "telhado", "macro")),

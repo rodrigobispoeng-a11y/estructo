@@ -11,10 +11,11 @@ from estructo.modelo.elementos import sincronizar_perfil
 CONCRETO = ""                          # no lugar da família: a barra sem perfil
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
-SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.VARIAVEL)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
+SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.VARIAVEL, pf.REDONDA)              # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
 COM_MEDIDAS = (pf.VARIAVEL,)           # sem tabela: as medidas se digitam
 DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
+PADRAO_DO_TIRANTE = 'Ø 3/4"'
 VARIAVEL_PADRAO = "IV 300/600 × 200 × 6,3 × 9,5"
 LISTA_MAXIMA = 12                      # nomes por aviso
 
@@ -78,6 +79,7 @@ def trocar_perfis(edificio, trocas):
     import copy
 
     from estructo.modelo import comandos as cm
+    from estructo.modelo.barras_metalicas import do_tirante
     novos: dict[str, dict] = {}
     for t in trocas:
         perfil = t["perfil"]
@@ -89,7 +91,7 @@ def trocar_perfis(edificio, trocas):
         if tipo != "BarraMetalica" and familia_de(perfil) in SO_DE_BARRA:
             raise cm.ComandoRecusado(f"{obj.nome}: {so_de_barra(perfil)}")
         if tipo != "Pilar":
-            novos[obj.id] = {"perfil": perfil}
+            novos[obj.id] = {"perfil": perfil, **(do_tirante(perfil) if tipo == "BarraMetalica" else {})}
             continue
         lances = novos.setdefault(obj.id, {"lances": copy.deepcopy(obj.lances)})["lances"]
         for lance in lances:

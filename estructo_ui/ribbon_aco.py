@@ -17,7 +17,7 @@ OUTRAS = "Outras ferramentas"
 # aba → grupo → ids na ordem da tela; «*» marca o botão grande e «=» a cópia de um comando que mora em outra aba
 ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     "Estrutura metálica": {
-        "Lançar": ("*metalica.nos_e_barras", "*metalica.vista_trabalho", "=modelagem.pilar", "=modelagem.viga"),
+        "Lançar": ("*metalica.nos_e_barras", "*metalica.vista_trabalho", "metalica.tirante", "=modelagem.pilar", "=modelagem.viga"),
         "Cobertura": ("*metalica.tesoura", "metalica.tercas", "metalica.correntes", "metalica.maos_francesas",
                       "metalica.contraventamento_cobertura"),
         "Pilares e paredes": ("*metalica.fechamento", "metalica.abertura", "metalica.contraventamento",

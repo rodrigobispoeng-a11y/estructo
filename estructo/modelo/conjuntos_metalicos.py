@@ -205,9 +205,13 @@ def valendo(tipo: str, valores: dict) -> set[str]:
     return {p.chave for p in PARAMETROS[tipo] if all(valores.get(c) in ok for c, ok in p.se)}
 
 
+# MET.39: as peças das macros que podem ser de barra redonda; as escoras das correntes e as inclinadas do fechamento também são comprimidas
+ESTICADAS = {(COBERTURA, "perfil"), (VERTICAL, "perfil"), (CORRENTES, "perfil"), (CORRENTES, "perfil_inclinada"), (FECHAMENTO, "perfil_corrente")}
+
+
 def conferir(tipo: str, parametros: dict) -> dict:
     """Os parâmetros completos com os padrões; `ConjuntoInvalido` com o motivo."""
-    from estructo.modelo.perfis_metalicos import FAMILIAS_DE_ACO, catalogo
+    from estructo.modelo.perfis_metalicos import FAMILIAS_DE_ACO, catalogo, flexivel
     if tipo not in PARAMETROS:
         raise ConjuntoInvalido(f"macro desconhecida: {tipo}")
     v = {**padroes(tipo), **{k: x for k, x in parametros.items() if k in padroes(tipo)}}
@@ -219,6 +223,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
             raise ConjuntoInvalido(f"{p.rotulo}: {x} não existe aqui")
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
             raise ConjuntoInvalido(f"{p.rotulo}: perfil fora do catálogo")
+        if p.perfil and flexivel(x) and (tipo, p.chave) not in ESTICADAS:
+            raise ConjuntoInvalido(f"{p.rotulo}: a barra redonda só trabalha esticada; escolha outra série")
         if p.perfil and catalogo()[x].alturas:
             raise ConjuntoInvalido(f"{p.rotulo}: o perfil de altura variável se lança como barra, fora das macros")
         if p.grandeza or p.inteiro:
@@ -266,8 +272,8 @@ class _Barras(dict):
         giro = bm.giro_para(a, b, altura) if altura is not None else 0.0
         if len(self) >= MAXIMO_DE_BARRAS:
             raise ConjuntoInvalido(f"a macro passa de {MAXIMO_DE_BARRAS} barras; aumente o painel ou o espaçamento")
-        self[chave] = bm.BarraMetalica("", inicio=a, fim=b, perfil=perfil, funcao=funcao, angulo=giro, articulada_inicio=articulada[0],
-                                       articulada_fim=articulada[1], **k)
+        k = {"articulada_inicio": articulada[0], "articulada_fim": articulada[1], **k, **bm.do_tirante(perfil)}
+        self[chave] = bm.BarraMetalica("", inicio=a, fim=b, perfil=perfil, funcao=funcao, angulo=giro, **k)
 
 
 def _repeticoes(v: dict, normal):

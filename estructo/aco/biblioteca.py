@@ -34,6 +34,7 @@ _AMBIENTE = "ESTRUCTO_ACO_PROPRIO"                      # o arquivo que os proce
 I_LAMINADO, I_SOLDADO, U_LAMINADO, L_LAMINADO = "I ou H laminado", "I ou H soldado", "U laminado", "Cantoneira laminada"
 U_DOBRADO, UE_DOBRADO = "U dobrado", "U enrijecido dobrado (Ue)"
 TUBO_RETANGULAR, TUBO_CIRCULAR = "Tubo quadrado ou retangular", "Tubo circular"
+BARRA_REDONDA = "Barra redonda maciça"
 
 
 @dataclass(frozen=True)
@@ -53,6 +54,7 @@ TIPOS = {
     UE_DOBRADO: Tipo("Ue", pf.UE_DOBRADO, ("h", "b", "enrijecedor", "tw")),
     TUBO_RETANGULAR: Tipo("TR", pf.TUBO_RETANGULAR, ("h", "b", "tw")),
     TUBO_CIRCULAR: Tipo("TC", pf.TUBO_CIRCULAR, ("h", "tw")),
+    BARRA_REDONDA: Tipo("R", pf.REDONDA, ("h",)),
 }
 _ROTULO = {"h": "altura", "b": "largura", "tw": "espessura", "tf": "espessura da mesa", "raio": "raio", "enrijecedor": "enrijecedor",
            "area": "área", "massa": "massa"}
@@ -66,6 +68,7 @@ CATEGORIAS_DE_FABRICA = (
     ("Soldados", (("Colunas CS", (pf.SOLDADO["CS"],)), ("Vigas-coluna CVS", (pf.SOLDADO["CVS"],)), ("Vigas VS", (pf.SOLDADO["VS"],)))),
     ("Dobrados a frio", (("U simples", (pf.U_DOBRADO,)), ("U enrijecido (Ue)", (pf.UE_DOBRADO,)))),
     ("Tubos", (("Quadrados e retangulares", (pf.TUBO_RETANGULAR,)), ("Circulares", (pf.TUBO_CIRCULAR,)))),
+    ("Barras redondas", (("Tirantes", (pf.REDONDA,)),)),
     ("Compostos", (("Dupla cantoneira", tuple(pf.DUPLA_CANTONEIRA.values())), ("Dois U pelas costas", tuple(pf.DUPLO_U.values())),
                    ("Caixão de dois U", (pf.CAIXAO_U,)),
                    ("Caixão de dois Ue", (pf.CAIXAO_UE,)))),
@@ -158,6 +161,8 @@ def perfil(d: PerfilProprio) -> pf.Perfil:
         h = h or b
     elif t.forma == "TC":
         b = h
+    elif t.forma == "R":
+        b = tw = tf = h
     p = pf.Perfil(d.nome, t.familia or _serie_soldada(h, b), t.forma, h, b, tw, tf, 0.0, d.enrijecedor if t.forma == "Ue" else 0.0,
                   categoria=d.categoria, raio=d.raio if t.forma in ("U", "L") and "raio" in t.opcionais else 0.0,
                   mesa=d.mesa)

@@ -46,8 +46,8 @@ class ModeloPerfis(QAbstractTableModel):
         self.beginResetModel()
         self.perfis, self._props = list(perfis), {}
         formas = {p.forma for p in perfis}
-        fora = ({"tf"} if formas <= {"L", "TC", "TR", "Ue", "2L", "2Ue", "2U"} or {p.familia for p in perfis} <= set(pf.DOBRADOS) else set()) \
-            | (set() if formas & {"Ue", "2Ue"} else {"enrijecedor"}) | ({"b"} if formas == {"TC"} else set())
+        fora = ({"tf"} if formas <= {"L", "TC", "TR", "Ue", "2L", "2Ue", "2U"} or {p.familia for p in perfis} <= set(pf.DOBRADOS) else {"tw", "tf"} if formas == {"R"} else set()) \
+            | (set() if formas & {"Ue", "2Ue"} else {"enrijecedor"}) | ({"b"} if formas <= {"TC", "R"} else set())
         self.medidas = [m for m in _MEDIDAS if m not in fora]
         self.colunas = ["", "Perfil", "Massa\nkg/m", *(_TITULO[m] for m in self.medidas), "A\ncm²", "Ix\ncm⁴", "Wx\ncm³", "Zx\ncm³",
                         "Iy\ncm⁴", "Wy\ncm³"]
@@ -256,7 +256,7 @@ class JanelaPerfil(QDialog):
 
     def _trocar_tipo(self) -> None:
         t = bb.TIPOS[self.tipo.currentText()]
-        rotulos = {"h": "Diâmetro externo" if t.forma == "TC" else "Aba em pé" if t.forma == "L" else "Altura",
+        rotulos = {"h": "Diâmetro externo" if t.forma == "TC" else "Diâmetro" if t.forma == "R" else "Aba em pé" if t.forma == "L" else "Altura",
                    "b": "Aba deitada" if t.forma == "L" else "Largura",
                    "enrijecedor": "Enrijecedor", "tw": "Espessura da alma" if "tf" in t.medidas else "Espessura", "tf": "Espessura da mesa",
                    "raio": "Raio entre alma e mesa" if t.forma != "L" else "Raio entre as abas", "area": "Área publicada", "massa": "Massa publicada"}

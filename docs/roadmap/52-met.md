@@ -253,6 +253,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.38c [validação] Código fixo de cada ligação, procura por código ou nome, favoritas e padrões do usuário dentro de cada categoria (pedidos do
   Eng. Rodrigo, 26/12/2026)
 - [ ] MET.38b Macros no 3D para as três que só a calculadora tem: chapas nas mesas da viga, cruzamento em X e chapa em volta do pilar na horizontal
+- [ ] MET.39 [validação] Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
+  barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
+- [ ] MET.39b Chapa de ponta e esticador do tirante no 3D e nas pranchas, a partir da calculadora (MET.14j); cabo de aço; reações das fundações com os tirantes frouxos
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
 

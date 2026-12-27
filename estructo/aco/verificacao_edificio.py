@@ -22,6 +22,7 @@ from estructo.aco import dobrados as do
 from estructo.aco import monossimetricas as mono
 from estructo.aco import perfil_curvo as pc
 from estructo.aco import pilar_trelicado as pt
+from estructo.aco import tirantes_flexiveis as tf
 from estructo.aco.barra_carregada import K_FLAMBAGEM, BALANCO, Verificacao
 from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
@@ -37,6 +38,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.conjuntos_metalicos import banzos_de_pilar, fazem_de_pilar, pilares_trelicados
 from estructo.modelo.elementos import trechos_do_pilar
+from estructo.unidades import KN_POR_TF
 
 MOTIVOS = {"lance_pilar": "Pilar", "trecho_viga": "Viga", "barra_metalica": "Barra"}
 SEM_TRAVAR = bm.PASSAM
@@ -56,13 +58,16 @@ MEDIA, GRANDE = 1.10, 1.40                   # 4.9.4: limites de Δ2/Δ1 da méd
 REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilidade
 CB_MAXIMO = 3.0
 NA_BORDA = 0.35                              # m: a peça a até isto da reta entre as pontas do X é a borda do painel
+SEM_COMPRESSAO = 1e-3                        # kN: a força média do tirante frouxo, a menos do arredondamento
 AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra comprimida nem tracionada: sem limite de esbeltez
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
                    pf.TUBO_RETANGULAR: "metalicas_perfil_tubo", pf.TUBO_CIRCULAR: "metalicas_perfil_tubo",
+                   pf.REDONDA: "metalicas_perfil_redondo",
                    pf.U_DOBRADO: "metalicas_perfil_dobrado", pf.UE_DOBRADO: "metalicas_perfil_dobrado",
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
                    **{f: "metalicas_perfil_u_l" for f in (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values())},
                    **{f: "metalicas_perfil_soldado" for f in (*pf.SOLDADO.values(), pf.VARIAVEL)}}
+REACAO_QUE_MUDA = 1.0                        # kN: abaixo disto a diferença na fundação não é notícia
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
 
@@ -243,9 +248,9 @@ class _Pecas:
         return getattr(self.elementos.get(b.origem[0].elemento_id), "funcao", "") if b.origem[0].motivo == "barra_metalica" else ""
 
     def trava(self, no: str, ids, eixo) -> bool:
-        """Se chega ao nó uma peça que segura o deslocamento na direção `eixo`."""
+        """Se chega ao nó uma peça que segura o deslocamento na direção `eixo`. O tirante flexível, só com outro no sentido contrário (D-4302)."""
         return any(abs(float(np.dot(self.direcao(b), eixo))) > 0.5 and (self.funcao(b) not in bm.SECUNDARIAS or self.nas_pecas)
-                   for b in self.outras(no, *ids))
+                   and (not self._so_puxa(b) or self._contraventada(no, eixo)) for b in self.outras(no, *ids))
 
     def _na_outra_ponta(self, b, no: str) -> str:
         """A raiz do nó da outra ponta da barra `b`, que chega a `no`."""
@@ -254,19 +259,30 @@ class _Pecas:
 
     def corrente_segura(self, no: str, eixo) -> bool:
         """D-3147: se a linha de corrente que passa pelo nó da terça ou da longarina (de direção `eixo`) chega a uma corrente inclinada, que a
-        leva ao apoio, ou a uma peça que não é terça nem longarina. Linha que só liga umas às outras não segura nenhuma."""
-        vistos, fila = set(), [self.raiz(no)]
+        leva ao apoio, ou a uma peça que não é terça nem longarina. Linha que só liga umas às outras não segura nenhuma. A de barra flexível só
+        puxa para o lado do apoio a que chega: segura quando há apoio dos dois lados (D-4302)."""
+        origem, eixo = self.raiz(no), np.asarray(eixo)
+        vistos, fila, puxam = set(), [(origem, False)], []
+
+        def segura(ate, frouxa: bool) -> bool:
+            if not frouxa:
+                return True
+            v = np.subtract(self.xyz[ate], self.xyz[origem])
+            v = v - float(v @ eixo) * eixo
+            puxam.append(v)
+            return any(float(v @ w) < 0.0 for w in puxam)
         while fila:
-            n = fila.pop()
+            n, frouxa = fila.pop()
             if n in vistos:
                 continue
             vistos.add(n)
             correntes = [b for b in self.chegam[n] if self.funcao(b) == bm.CORRENTE]
-            if any(abs(float(np.dot(self.direcao(b), eixo))) > SEGURA for b in correntes):
+            for b in correntes:
+                if abs(float(np.dot(self.direcao(b), eixo))) > SEGURA and segura(self._na_outra_ponta(b, n), frouxa or self._so_puxa(b)):
+                    return True
+            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO) for b in self.chegam[n]) and segura(n, frouxa):
                 return True
-            if len(vistos) > 1 and any(self.funcao(b) not in (*NAS_TELHAS, bm.CORRENTE, bm.MAO) for b in self.chegam[n]):
-                return True
-            fila += [self._na_outra_ponta(b, n) for b in correntes]
+            fila += [(self._na_outra_ponta(b, n), frouxa or self._so_puxa(b)) for b in correntes]
         return False
 
     def mao_segura(self, o, no: str) -> bool:
@@ -336,20 +352,30 @@ class _Pecas:
         return _Peca(e, tipo, self.perfil[bs[0].secao_id], list(bs), x)
 
     def _contraventada(self, no: str, eixo) -> bool:
-        """Se a linha reta de peças que passa pelo nó na direção `eixo` chega a uma diagonal que a segura ao longo dela."""
-        vistos, fila = set(), [self.raiz(no)]
+        """Se a linha reta de peças que passa pelo nó na direção `eixo` chega a uma diagonal que a segura ao longo dela. O tirante flexível sem par em
+        X só puxa: ele conta quando há outro que puxe para o lado contrário (D-4302)."""
+        vistos, fila, puxam = set(), [self.raiz(no)], set()
         while fila:
             n = fila.pop()
             if n in vistos:
                 continue
             vistos.add(n)
             for b in self.chegam[n]:
-                cosseno = abs(float(np.dot(self.direcao(b), eixo)))
+                sentido = float(np.dot(self.direcao(b), eixo))
+                cosseno = abs(sentido)
                 if self.funcao(b) in SEM_TRAVAR and cosseno > SEGURA:
-                    return True
+                    if not self._so_puxa(b):
+                        return True
+                    puxam.add((sentido > 0) == (self.raiz(b.no_i) == n))
+                    if len(puxam) > 1:
+                        return True
                 if self.funcao(b) not in bm.NAO_CRUZAM and cosseno > 0.98:
                     fila += [self.raiz(b.no_i), self.raiz(b.no_j)]
         return False
+
+    def _so_puxa(self, b) -> bool:
+        """O tirante flexível fora de um par em X."""
+        return bool(getattr(self.elementos.get(b.origem[0].elemento_id), "so_tracao", False)) and b.modificadores != MEIA_AREA
 
     def segura_pilar(self, no: str, dele: set[str], eixo) -> bool:
         """Se ao nó de um pilar treliçado chega, de fora das barras `dele`, uma viga, um contraventamento ou uma barra contraventada na direção
@@ -358,7 +384,7 @@ class _Pecas:
             if b.origem[0].elemento_id in dele:
                 continue
             cosseno, solta = abs(float(np.dot(self.direcao(b), eixo))), b.origem[0].motivo == "barra_metalica"
-            if self.funcao(b) in SEM_TRAVAR and cosseno > SEGURA or cosseno > 0.5 and (
+            if self.funcao(b) in SEM_TRAVAR and cosseno > SEGURA and (not self._so_puxa(b) or self._contraventada(no, eixo)) or cosseno > 0.5 and not self._so_puxa(b) and (
                     not solta or self.nas_pecas or self.funcao(b) in (*BANZOS, "Viga de cobertura") or self._contraventada(no, self.direcao(b))):
                 return True
         return False
@@ -923,8 +949,9 @@ def perfil_da_secao(s) -> str:
 
 
 # --- combinações ----------------------------------------------------------------------------------------------------
-def combinacoes(projeto, edificio, snap, resultados) -> tuple[list, list, list[str]]:
-    """(últimas já com a 2ª ordem global, raras de serviço, avisos)."""
+def combinacoes(projeto, edificio, snap, resultados, tirantes: tf.Tirantes | None = None) -> tuple[list, list, list[str]]:
+    """(últimas já com a 2ª ordem global, raras de serviço, avisos). Com `tirantes`, cada combinação leva as parcelas dos que afrouxam nela
+    (D-4300), também no deslocamento do γz; os resultados delas ficam em `tirantes.resultados`."""
     def v(chave):
         return cr.valor_efetivo(chave, projeto.criterios, edificio.norma, edificio=edificio.id).valor
     base, psi = cm.coeficientes_do_projeto(projeto, edificio)
@@ -945,8 +972,12 @@ def combinacoes(projeto, edificio, snap, resultados) -> tuple[list, list, list[s
         if parcelas not in vistas:
             vistas.add(parcelas)
             ultimas.append(replace(c, parcelas=parcelas, regra="NBR 8800:2024, 4.8.7.2"))
-    ultimas, mais = _segunda_ordem(snap, resultados, ultimas)
-    return ultimas, raras, [*avisos, *mais]
+    if tirantes is None:
+        ultimas, mais = _segunda_ordem(snap, resultados, ultimas)
+        return ultimas, raras, [*avisos, *mais]
+    ultimas = tirantes.somar(ultimas)
+    ultimas, mais = _segunda_ordem(snap, tirantes.resultados, ultimas)
+    return tirantes.somar(ultimas), tirantes.somar(raras), [*avisos, *mais]
 
 
 def fator_b2(gama: float) -> float | None:
@@ -985,6 +1016,10 @@ def _segunda_ordem(snap, resultados, combs) -> tuple[list, list[str]]:
     elif maior > MEDIA:
         avisos.append(f"Média deslocabilidade: γz até {_n(maior)}; horizontais amplificados com a rigidez a 80 %.")
     return saida, avisos
+
+
+def _lista(nomes: list[str], ate: int = 12) -> str:
+    return ", ".join(nomes[:ate]) + (f" e mais {len(nomes) - ate}" if len(nomes) > ate else "")
 
 
 def _n(v: float) -> str:
@@ -1058,8 +1093,29 @@ def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: b
     return []
 
 
+def _verificar_redonda(p: _Peca, aco: Aco, nomes: list[str], esf: np.ndarray) -> tuple[_Pior, list[str]]:
+    """O tirante de barra redonda (MET.39): só tração, na barra e na rosca das pontas. A esbeltez não se limita na barra montada esticada (5.2.8)."""
+    if not getattr(p.elemento, "so_tracao", False):
+        raise ba.NaoPrevisto("a barra redonda só trabalha à tração: marque «Só à tração» nos extremos dela")
+    if len(p.barras) > 1:
+        raise ba.NaoPrevisto("há outra peça ligada no meio da barra redonda, que não resiste à flexão: lance um tirante de cada lado dela")
+    pior, n, area = _Pior(), esf[..., 0].mean(axis=1), secao(p.perfil).area
+    if n.min() < -SEM_COMPRESSAO:
+        c = int(n.argmin())
+        pior.por("Compressão", -n[c], 0.0, "kN", nomes[c], "O tirante flexível não resiste à compressão, e sem ele a estrutura não se sustenta", None, "5.3")
+    modos = (("Escoamento da barra", area * aco.fy / ba.GAMA_A1 * 1e3), ("Ruptura da rosca", 0.75 * area * aco.fu / ba.GAMA_A2 * 1e3))
+    modo, rd = min(modos, key=lambda m: m[1])
+    puxa = esf[..., 0].max(axis=1)                               # na ponta de cima, com o peso dela
+    c = int(puxa.argmax())
+    pior.por("Tração", max(float(puxa[c]), 0.0), rd, "kN", nomes[c], modo, None, "5.2.7",
+             (ba.Passo("Ag", area * 1e4, "cm²"), *(ba.Passo(nome, q, "kN") for nome, q in modos)))
+    return pior, ["Conta com a barra montada esticada, com esticador ou porca de aperto; a força dessa montagem não está somada (D-4300)."]
+
+
 def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray) -> tuple[_Pior, list[str]]:
     """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva."""
+    if pf.flexivel(p.perfil):
+        return _verificar_redonda(p, aco, nomes, esf)
     if pf.perfil(p.perfil).alturas:                                               # AS.4b: Anexo G
         pior, de, ate = _Pior(), *(bm.fracao(p.elemento, b.origem[0].intervalo[k]) for k, b in ((0, p.barras[0]), (1, p.barras[-1])))
         av.verificar(pior, p.perfil, aco, nomes, x, esf, fracao=lambda v: de + (ate - de) * v / p.L, comprimento=p.L, lx=round(p.lx, 4),
@@ -1284,7 +1340,13 @@ class Verificador:
         self._w: dict[int, list] = {}
         if not self.pecas:
             return
-        self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados)
+        self._pares(edificio)
+        flexiveis = {p.elemento.id: p.barras[0] for k, p in enumerate(self.pecas)
+                     if getattr(p.elemento, "so_tracao", False) and k not in self._x and len(p.barras) == 1}
+        self.tirantes = tf.Tirantes(snap, resultados, flexiveis) if flexiveis else None          # D-4300
+        self.ultimas, self.raras, self.avisos = combinacoes(projeto, edificio, snap, resultados, *([self.tirantes] if flexiveis else []))
+        if self.tirantes is not None:
+            self.resultados = resultados = self.tirantes.resultados
         self.avisos += (vento_cobertura.avisos_do_edificio(edificio) if vento.ligado(projeto, edificio) else
                         vento_paredes.sem_vento(edificio, motivo="o vento está desligado no pórtico"))
         if vento.ligado(projeto, edificio) and vento_paredes.ligado(edificio):
@@ -1350,20 +1412,35 @@ class Verificador:
     def _raras_da(self, k: int) -> list:
         return self.raras + self._raras_locais if k in self._acrescimo else self.raras
 
-    def _so_tracao(self, edificio) -> None:
-        """D-3077: no X só à tração, a força da diagonal comprimida passa à outra e às peças da borda do painel. É um estado que se equilibra
-        sozinho: +s nas duas diagonais, −s·cos nas travessas e −s·sen nos montantes, com s a compressão que some."""
-        self._x: dict[int, int] = {}                             # peça → a outra diagonal
-        self._borda: dict[int, list] = defaultdict(list)         # peça → (estações na borda, uma diagonal, razão dos comprimentos)
+    def _pares(self, edificio) -> None:
+        """D-3077: peça → a outra diagonal do X."""
         pares = bm.pares_em_x(edificio)
         onde = {p.elemento.id: k for k, p in enumerate(self.pecas) if p.elemento.id in pares}
         frouxas = {k for k in onde.values() if all(b.modificadores == MEIA_AREA for b in self.pecas[k].barras)}
-        self._x = {onde[a]: onde[b] for a, b in pares.items() if {onde.get(a), onde.get(b)} <= frouxas}
-        sozinhas = [p.rotulo for k, p in enumerate(self.pecas) if getattr(p.elemento, "so_tracao", False) and k not in self._x]
+        self._x: dict[int, int] = {onde[a]: onde[b] for a, b in pares.items() if {onde.get(a), onde.get(b)} <= frouxas}
+
+    def _avisar_dos_tirantes(self) -> None:
+        t = self.tirantes
+        nomes = {p.elemento.id: p.elemento.nome for p in self.pecas}
+        if t.presos:
+            self.avisos.append(f"Tirante flexível que ficaria comprimido e sem o qual a estrutura não se sustenta: {_lista([nomes[t.ids[k]] for k in sorted(t.presos)])}. "
+                               "São verificados também à compressão, a que a barra redonda não resiste. Feche o X, ponha outro tirante no sentido contrário ou use "
+                               "um perfil que trabalhe à compressão.")
+        if t.frouxos and (mais := tf.maior_acrescimo(t.resultados, self.ultimas)) >= REACAO_QUE_MUDA:
+            self.avisos.append(f"Tirantes que afrouxam em alguma combinação: {_lista([nomes[t.ids[k]] for k in sorted(t.frouxos)])}. Os perfis e as ligações contam com eles "
+                               f"frouxos; as reações que vão às fundações são as do pórtico com eles esticados e podem mudar até {_n(mais / KN_POR_TF)} tf (D-4301).")
+
+    def _so_tracao(self, edificio) -> None:
+        """D-3077: no X só à tração, a força da diagonal comprimida passa à outra e às peças da borda do painel. É um estado que se equilibra
+        sozinho: +s nas duas diagonais, −s·cos nas travessas e −s·sen nos montantes, com s a compressão que some."""
+        self._borda: dict[int, list] = defaultdict(list)         # peça → (estações na borda, uma diagonal, razão dos comprimentos)
+        self._flexiveis: set[int] = set()                        # as peças que o pórtico resolve esticadas ou frouxas
+        if self.tirantes is not None:
+            self._flexiveis = {k for k, p in enumerate(self.pecas) if p.elemento.id in self.tirantes.ids}
+            self._avisar_dos_tirantes()
+        sozinhas = [p.rotulo for k, p in enumerate(self.pecas) if getattr(p.elemento, "so_tracao", False) and k not in self._x and k not in self._flexiveis and not pf.flexivel(p.perfil)]
         if sozinhas:
-            self.avisos.append(f"Só à tração sem par em X (Contraventamento ou Tirante, mesmo perfil, cruzando no meio, sem outra peça ligada "
-                               f"entre as pontas), verificadas também à compressão: "
-                               f"{', '.join(sozinhas[:12])}{f' e mais {len(sozinhas) - 12}' if len(sozinhas) > 12 else ''}.")
+            self.avisos.append(f"Só à tração com outra peça ligada entre as pontas, verificadas também à compressão: {_lista(sozinhas)}.")
         if not self._x:
             return
         self.avisos.append("Diagonais só à tração: nas bases dos painéis em X, as reações horizontais são as do pórtico elástico e dividem entre os "
@@ -1579,6 +1656,8 @@ class Verificador:
             some = self._compressao_que_some(k)
             frouxa = (some > 0.0) & (esf[..., 0].mean(axis=1) <= -some + 1e-9)
             esf[..., 0] = np.where(frouxa[:, None], 0.0, np.maximum(esf[..., 0] + some[:, None], 0.0))
+        elif k in self._flexiveis:                               # esticado ou frouxo; o que resta de compressão é do peso próprio dele
+            esf[..., 0] = np.where(esf[..., 0].mean(axis=1, keepdims=True) > -SEM_COMPRESSAO, np.maximum(esf[..., 0], 0.0), esf[..., 0])
         for dentro, diagonal, razao in self._borda.get(k, ()):
             some = self._compressao_que_some(diagonal)
             some = np.concatenate([some, some[self._repetidas]]) if k in self._acrescimo else some

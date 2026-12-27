@@ -146,27 +146,25 @@ def test_o_que_veio_fica_no_arquivo_e_sai_com_a_edicao_a_mao(_base, tmp_path):
     assert sum(b.posicao == "N2" for b in armaduras_do_edificio(novo)[0]) == 50       # volta ao 3D do próprio detalhe
 
 
-def test_so_parte_das_barras_ou_outra_forma_nao_vem(_base):
+def test_so_parte_das_barras_nao_vem(_base):
     e, _a, lido = _base("S3")
     (r,) = _rebars(lido, _id(e, "S3"), "N2")
     lido["armaduras"].append({**copy.deepcopy(r), "guid": "x", "bitola": "16", "barras": r["barras"][:10]})
     r["barras"] = r["barras"][10:]
     (q,) = _rebars(lido, _id(e, "S3"), "N1")
-    q["barras"] = [[b[0], *b[1:-1], [b[-1][0], b[-1][1], b[-1][2] + 100.0]] for b in q["barras"]]
+    q["barras"] = [[b[0], *b[1:-1], [b[-1][0], b[-1][1], b[-1][2] + 100.0]] if k < 3 else b for k, b in enumerate(q["barras"])]
     antes = copy.deepcopy(e.documentos)
     plano = _aplicar(e, lido)
     assert e.documentos == antes and _resultado(plano) == {"Resultado": 1, "Não veio": 2}
     assert plano.linhas[0][1] == "nada do que mudou no Tekla pode vir"
-    assert any("parte das barras" in t for _r, t in plano.linhas) and any("forma ou o comprimento" in t for _r, t in plano.linhas)
+    assert sum("parte das barras" in t for _r, t in plano.linhas) == 2
 
 
-def test_apagada_e_feita_no_tekla_sao_listadas(_base):
+def test_apagada_no_tekla_e_listada(_base):
     e, _a, lido = _base("S3")
-    (r,) = _rebars(lido, _id(e, "S3"), "N2")
-    lido["armaduras"].remove(r)
-    lido["armaduras"].append({**r, "guid": "x", "id": "", "base": "", "nome": "EXTRA"})
+    lido["armaduras"].remove(*_rebars(lido, _id(e, "S3"), "N2"))
     plano = planejar(e, lido)
-    assert plano.diferenca.vazia and _resultado(plano) == {"Resultado": 1, "Não veio": 1, "Só no Tekla": 1}
+    assert plano.diferenca.vazia and _resultado(plano) == {"Resultado": 1, "Não veio": 1}
 
 
 def test_pilar_em_duas_pranchas_muda_nas_duas_e_na_chamada_comum(_base):

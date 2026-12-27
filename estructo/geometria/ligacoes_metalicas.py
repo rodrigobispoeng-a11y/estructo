@@ -205,10 +205,12 @@ class _Obra:
         for k, i in enumerate(x.pecas):
             if not self.de[i]:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto: a macro não serve à viga curva ou com o eixo quebrado (D-3204)")
-            if x.tipo != lm.NO and not so_ler and _dupla(self.de[i][0]):
+            if x.tipo not in (lm.NO, *lm.DEPOIS_DAS_PONTAS) and not so_ler and _dupla(self.de[i][0]):
                 raise LigacaoInvalida(f"{self.nome(i)} é {_do_par(self.de[i][0])[0]}: desse perfil só existe a chapa de nó (D-3268)")
             if pf.perfil(self.de[i][0].nome).alturas and x.tipo in (lm.NO, lm.ENRIJECEDORES):
                 raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: a chapa de nó e os enrijecedores avulsos ainda não a aceitam (D-3696)")
+            if pf.perfil(self.de[i][0].nome).alturas and x.tipo in (lm.MESAS, *lm.DEPOIS_DAS_PONTAS):
+                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: esta ligação ainda não a aceita (D-3696)")
             if getattr(self.todas[i][1], "flecha", 0.0):
                 self._curvo(i, k)
 
@@ -222,11 +224,11 @@ class _Obra:
         """AS.4f: o perfil curvo entra na ligação pelas pontas, cada uma um pedaço reto na tangente do arco (D-3506)."""
         from estructo.modelo.barras_metalicas import arco_montado
         tipo = self.x.tipo
-        if not (tipo in lm.DE_PONTA and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo == lm.BASE):
+        if not (tipo in lm.DE_PONTA and tipo != lm.MESAS and k == 0 or tipo == lm.EMENDA_TOPO and len(self.x.pecas) > 1 or tipo == lm.BASE):
             raise LigacaoInvalida(f"{self.nome(i)} é um perfil curvo: " + (
                 "a emenda dele é a de chapa de topo, com a barra dividida antes" if tipo in lm.DE_EMENDA else
-                "ele ainda não recebe a ponta de outra peça" if tipo in lm.DE_PONTA else
-                "a chapa de nó e os enrijecedores nele ainda não existem") + " (D-3506)")
+                "as chapas das mesas pedem viga reta" if tipo == lm.MESAS and k == 0 else "ele ainda não recebe a ponta de outra peça" if tipo in lm.DE_PONTA else
+                "esta ligação pede barra reta" if tipo in lm.DEPOIS_DAS_PONTAS else "a chapa de nó e os enrijecedores nele ainda não existem") + " (D-3506)")
         self.arcos[i] = arco = arco_montado(self.todas[i][1])
         self.de[i] = [self.na_tangente(i, a, fora) for a, fora in ((arco.a0, -1.0), (arco.a1, 1.0))]
 
@@ -1925,7 +1927,17 @@ def _de_assento(obra: _Obra, v: dict, f: Feito) -> None:
     (la.em_assento if obra.x.tipo == lm.ASSENTO else la.por_cima)(obra, v, f)
 
 
-_DO_TIPO = {lm.ASSENTO: _de_assento, lm.SOBRE: _de_assento, lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
+def _nas_mesas(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.ligacoes_mesas import fazer
+    fazer(obra, v, f)
+
+
+def _de_contravento(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria import ligacoes_de_contravento as lc
+    (lc.cruzar if obra.x.tipo == lm.CRUZAMENTO else lc.em_volta)(obra, v, f)
+
+
+_DO_TIPO = {lm.MESAS: _nas_mesas, lm.CRUZAMENTO: _de_contravento, lm.EM_VOLTA: _de_contravento, lm.ASSENTO: _de_assento, lm.SOBRE: _de_assento, lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
             lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico}
 
 
@@ -1934,10 +1946,11 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
     da chapa em que ela fica, no lugar do parâmetro; dado, mesmo vazio, a barra de faces iguais que ele não traz fica na frente.
     `base`: na chapa de nó no pé do pilar, a chapa de base em que ela também se solda."""
     v = lm.conferir(x.tipo, x.parametros)
-    minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA) else 2
+    minimas = 1 if x.tipo in (*lm.DE_UMA_PECA, *lm.DE_EMENDA) else 4 if x.tipo == lm.EM_VOLTA else 2
     if len(x.pecas) < minimas:
         raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in (*lm.DE_PONTA, lm.SOBRE) else "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
-                              "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha as peças da ligação")
+                              "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else "escolha o pilar, as duas vigas e a barra horizontal" if x.tipo == lm.EM_VOLTA else
+                              "escolha as duas barras que se cruzam" if x.tipo == lm.CRUZAMENTO else "escolha as peças da ligação")
     f = Feito()
     _ja_apoiada(edificio, x)
     obra = _Obra(edificio, x)
@@ -2022,6 +2035,9 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
     if tipo == lm.SOBRE:
         from estructo.geometria.ligacoes_assento import pares as por_cima
         return [nova(p) for p in por_cima(edificio, ids)]
+    if tipo in lm.DEPOIS_DAS_PONTAS:
+        from estructo.geometria import ligacoes_de_contravento as lc
+        return [nova(p) for p in (lc.pares if tipo == lm.CRUZAMENTO else lc.quartetos)(edificio, ids)]
     # a ponta de cada viga ou barra em cada apoio escolhido
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
     saida = []

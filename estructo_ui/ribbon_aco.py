@@ -24,7 +24,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
                               "metalica.pilar_trelicado"),
         "Telhas, pisos e escadas": ("metalica.telhas", "metalica.telhas_parede", "metalica.steel_deck", "metalica.laje_mista",
                                     "metalica.piso", "metalica.guarda_corpo", "metalica.escada", "metalica.escada_lu",
-                                    "metalica.escada_marinheiro", "metalica.escada_helicoidal"),
+                                    "metalica.escada_central", "metalica.escada_marinheiro", "metalica.escada_helicoidal"),
         "Perfis": ("*metalica.posicao", "metalica.curvar", "metalica.agrupar", "metalica.desagrupar", "=projeto.perfis_e_materiais"),
         "Cargas na estrutura": ("*metalica.carga_barra", "metalica.carga_no", "metalica.carga_plano", "metalica.editar_carga",
                                 "metalica.tabela_cargas"),

@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.aco import gabarito_tubo as gt
 from estructo.aco import pecas_exatas as px
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import chapa_dobrada as cd
@@ -302,6 +303,7 @@ class _Parte:
     rasgos: list = field(default_factory=list)       # [(A, B, normal da chapa, largura)] do tubo
     marca: str = ""                                  # da cantoneira de ligação soldada no conjunto (MET.28d)
     solta: object = None                             # o `fabricacao.Conjunto` dela: a forma é a mesma na solta e na soldada
+    tubo: object = None                              # MET.34d: o `fabricacao.Conjunto` do tubo com ponta fora do esquadro
     curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
 
 
@@ -337,7 +339,7 @@ def _do_conjunto(c) -> list[_Parte]:
     saida = [_Parte(pd.PERFIL, c.perfil, c.aco, [f @ R.T + T for f in faces], [furo(f) for f in c.furos], dono=c.elemento_id,
                     vazios=[(k, a @ R.T + T) for k, a in vazios],
                     rasgos=[(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in c.rasgos],
-                    solta=c if c.funcao == CANTONEIRA else None,
+                    solta=c if c.funcao == CANTONEIRA else None, tubo=c if gt.do_conjunto(c) else None,
                     curva=None if c.curva is None else (c.curva, T, R))]
     for q in c.partes:
         chapa = q.chapa
@@ -447,6 +449,8 @@ class Soldado:
             if x.curva is not None:
                 curva, T, R = x.curva
                 g.curvas[id(q)] = (curva, R.T @ self.R, R.T @ (self.origem - T))
+            if x.tubo is not None:
+                g.gabaritos[id(q)] = gt.do_conjunto(x.tubo, self.R)
         return g
 
 

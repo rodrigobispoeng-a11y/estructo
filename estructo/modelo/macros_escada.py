@@ -16,7 +16,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import degraus_da_escada as dg
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
-from estructo.modelo.perfis_metalicos import perfil
+from estructo.modelo.perfis_metalicos import contorno, perfil
 
 IDEAL = 0.63                             # m: 2e + p, a relação de Blondel; a NBR 9050:2020, 6.8.2, aceita de 0,63 a 0,65
 ESPELHOS = (0.10, 0.25)                  # m: fora daqui a macro recusa
@@ -28,12 +28,16 @@ PASSA = 0.01                              # m: quanto a lateral do degrau pode s
 FRENTE_DA_GRADE = 70.0                    # mm
 ENTALHE = 0.05                            # m: o canto de trás do último degrau sai, para os parafusos da ligação do topo
 BORDA_NO_TOPO = 0.035
+DA_BORDA_NO_PE = 35.0                    # mm, do chumbador à borda da placa ou à ponta da cantoneira
+SOBRA_NO_PE = 15.0                       # mm de placa além da longarina, para a solda
 FOLGA_NO_TOPO = 0.010                    # m, da mesa da viga à ponta da longarina
 CORTE = 1e-6                             # m: o corte de esquadria na ponta de quem começa nela precisa de um trecho a tirar
 ALEM = 0.60                              # m para lá da ponta, no que se corta
 VIES = math.radians(30.0)                # o maior entre a viga do topo e o esquadro da escada (D-3727)
 RETA = math.tan(math.radians(0.2))       # abaixo disto a viga está no esquadro
 FRESTA = 5.0                             # mm: a que o filete ainda vence na chapa do topo de viés
+ACIMA_DO_PISO = 0.010                    # m: a longarina presa por cantoneiras no pé
+CANTONEIRA_DO_PE = (170.0, 300.0)         # mm: do menor ao maior comprimento
 SOBRE_A_PLACA = 0.005                    # m: do primeiro degrau à placa do pé, ou ao piso
 Z = np.array([0.0, 0.0, 1.0])
 
@@ -206,6 +210,13 @@ def resolver(c, v: dict, edificio=None) -> Escada:
         if c.resolvida is None:
             raise ConjuntoInvalido("a escada não fecha mais no modelo de agora: aplique a macro de novo")
         return c.resolvida
+    s = tracado(c, v, edificio, _frente(v) / 1000)
+    _completar(s, v, v["ultimo"])
+    return s
+
+
+def tracado(c, v: dict, edificio, alt: float) -> Escada:
+    """Os espelhos, os degraus e a viga do topo, sem o que depende das longarinas. `alt`: m, a altura da frente do degrau."""
     pe, topo = (np.array(p, float) for p in c.pontos)
     if v["subida"] == cj.PELA_ALTURA:
         topo[2] = pe[2] + v["altura"]
@@ -245,11 +256,10 @@ def resolver(c, v: dict, edificio=None) -> Escada:
         comp = Lp if k in em else p
         degraus.append(Degrau(k, x, comp, k * e, k in em))
         x += comp
-    s = Escada(pe, d, w, H, L, n, e, p, degraus, lances, _frente(v) / 1000, v["bocel"], larg, y0, None)
+    s = Escada(pe, d, w, H, L, n, e, p, degraus, lances, alt, v["bocel"], larg, y0, None)
     if apoio is not None:
         muda = float((topo - pe) @ d)
         s.apoio = replace(apoio, face=apoio.face + muda, alma=apoio.alma + muda, eixo=apoio.eixo + muda)
-    _completar(s, v, ultimo)
     return s
 
 
@@ -258,9 +268,10 @@ def _completar(s: Escada, v: dict, ultimo: bool) -> None:
     q = perfil(v["longarina"])
     s.recuo = 0.0 if s.apoio is None or s.apoio.aco else v["t_topo"] / 1000
     s.mesa = s.largura / 2 + _ate_a_alma(q), q.b / 2000
-    s.no_pe = -math.inf if s.partida is not None else SOBRE_A_PLACA + ((v["t_pe"] + v["graute"]) / 1000 if v["pe"] != cj.SEM_CHAPA else 0.0)
+    s.no_pe = -math.inf if s.partida is not None else SOBRE_A_PLACA + _altura_do_pe(v)
     if s.degraus[0].z - s.baixo(s.degraus[0]) < min(s.alt, _frente({**v, "frente": 20.0}) / 1000) - 1e-6:
-        raise ConjuntoInvalido("o primeiro degrau não cabe em cima da placa do pé: diminua o graute ou a placa, ou aumente o espelho")
+        raise ConjuntoInvalido("o primeiro degrau não cabe em cima " + ("das cantoneiras do pé: use abas menores ou aumente o espelho" if v["pe"] == cj.COM_CANTONEIRAS
+                                                                         else "da placa do pé: diminua o graute ou a placa, ou aumente o espelho"))
     _eixo_da_longarina(s, ultimo)
     if s.tan and not ultimo:                                 # subindo, do lado comprido, ela deixaria o fundo do último degrau embaixo dela: chega em nível (D-3727)
         g, folga = s.degraus[-1], PASSA if q.forma != "I" else -q.tf / 1000
@@ -349,7 +360,7 @@ def _apoio(edificio, minhas: set, topo, d, larg: float, vies: float = VIES, alca
             for q in solidos_da_viga(edificio, viga, pav.id):
                 tentar(viga.id, q.contorno, q.z0, q.z1, bool(viga.perfil))
     for b in edificio.barras_metalicas:
-        if b.id in minhas or b.funcao in bm.DA_ESCADA or abs(b.fim[2] - b.inicio[2]) > 0.01 * b.comprimento:
+        if b.id in minhas or b.funcao in bm.DA_ESCADA or b.funcao in bm.FORA_DO_PORTICO or abs(b.fim[2] - b.inicio[2]) > 0.01 * b.comprimento:
             continue
         p = perfil(b.perfil)
         (_x, lado, _a), a, c = bm.eixos_locais(b.inicio, b.fim), np.array(b.inicio[:2]), np.array(b.fim[:2])
@@ -628,22 +639,65 @@ def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, 
         f.soldar(f"SD{chave[1:]}", chave, pecas, {"perna": _perna(v, True), "lados": ps.DOIS_LADOS})
 
 
-def _pe(s: Escada, v: dict, f, p, chave: str, letra: str, y: float, rumo, giro: float) -> None:
+def _altura_do_pe(v: dict) -> float:
+    """m, do piso ao alto da placa ou das cantoneiras."""
     if v["pe"] == cj.SEM_CHAPA:
+        return 0.0
+    return dg.cantoneira_do_pe(v)[0].b / 1000 if v["pe"] == cj.COM_CANTONEIRAS else (v["t_pe"] + v["graute"]) / 1000
+
+
+def _pe(s: Escada, v: dict, f, p, chave: str, letra: str, y: float, rumo, giro: float) -> None:
+    """A placa leva os chumbadores fora da largura da longarina: ela é inclinada e, entre as mesas ou à frente delas, passaria por cima deles."""
+    if v["pe"] == cj.SEM_CHAPA:
+        return
+    if v["pe"] == cj.COM_CANTONEIRAS:
+        _pe_com_cantoneiras(s, v, f, p, chave, letra, y, rumo)
         return
     t, graute = v["t_pe"], v["graute"]
     z = (t + graute) / 1000
     x = s.nos[0][0]
     a = np.array([x, 0.0]) + z / s.rampa * np.array([1.0, s.rampa])          # o eixo na face de cima da placa
     f.cortar(chave, s.ponto(a[0], y, a[1]), s.ponto(a[0], y, a[1]) - ALEM * rumo, -Z)
-    meia, sobra = p.h / 2000 / float(rumo[2]), 0.060
-    larg = max(_acima(p.b + 60.0), 150.0)
-    comp = _acima(2000 * (meia + sobra), 10.0)
-    furos = [(i * (comp / 2 - 30.0), j * (larg / 2 - 35.0)) for i in (-1, 1) for j in (-1, 1)]
+    from estructo.aco.conferencia_modelo import raio_da_chave
+    from estructo.aco.fabricacao import PARAFUSOS
+    meia = p.h / 2000 / float(rumo[2])
+    d = PARAFUSOS[v["chumbador"]][0]
+    chave_ate = z + (9.5 + 4 * d + 20.0) / 1000                             # a ponta do chumbador e a chave por cima dela, pelo alto
+    embaixo = bool(s.degraus) and s.baixo(s.degraus[0]) < chave_ate          # do primeiro degrau: a chave passa entre a lateral e a chapa de trás dele
+    lateral = 1000 * FOLGA + v["t_lateral"] if embaixo and v["prender"] == cj.PARAFUSADO else 0.0
+    larg = max(_acima(p.b + 2 * (lateral + raio_da_chave(d) + 1.0 + DA_BORDA_NO_PE)), 150.0)
+    comp = _acima(2 * (1000 * meia + SOBRA_NO_PE), 10.0)
+    ate = comp / 2 - DA_BORDA_NO_PE
+    if embaixo:
+        atras = 1000 * (s.degraus[0].x + s.degraus[0].comprimento - a[0]) - v["espessura"] - raio_da_chave(d) - 1.0
+        ate = min(ate, atras) if atras > comp / 4 else ate
+    furos = [(i * ate, j * (larg / 2 - DA_BORDA_NO_PE)) for i in (-1, 1) for j in (-1, 1)]
     centro = s.ponto(a[0], y, z - t / 2000)
     f.chapa(f"PB{letra}", centro, s.d, s.w, [(-comp / 2, -larg / 2), (comp / 2, -larg / 2), (comp / 2, larg / 2), (-comp / 2, larg / 2)], t, v["aco"])
     f.soldar(f"SB{letra}", chave, [f"PB{letra}"], {"perna": 0.0, "lados": ps.CONTORNO})
     _chumbar(f, f"CB{letra}", [centro + (i * s.d + j * s.w + t / 2 * Z) / 1000 for i, j in furos], -Z, v, graute)
+
+
+def _pe_com_cantoneiras(s: Escada, v: dict, f, p, chave: str, letra: str, y: float, rumo) -> None:
+    """D-4346: uma cantoneira de cada lado da alma, entre as mesas, com dois parafusos nela e dois chumbadores no piso em cada uma."""
+    q, g = dg.cantoneira_do_pe(v)
+    corta = s.nos[0][0] + ACIMA_DO_PISO / s.rampa
+    f.cortar(chave, s.ponto(corta, y, ACIMA_DO_PISO), s.ponto(corta, y, ACIMA_DO_PISO) - ALEM * rumo, -Z)
+    # entre as mesas, do piso ao alto da aba: a longarina anda para a frente enquanto sobe
+    meia = (p.h / 2 - p.tf - 8.0) / 1000 / float(rumo[2])
+    x0, x1 = s.nos[0][0] + q.b / 1000 / s.rampa - meia, s.nos[0][0] + meia
+    comp = min(5.0 * math.floor(200 * (x1 - x0)), CANTONEIRA_DO_PE[1])
+    if comp < CANTONEIRA_DO_PE[0]:
+        raise ConjuntoInvalido("a longarina é baixa para as cantoneiras do pé: use a placa, abas menores ou um perfil mais alto")
+    x, secao, meia_aba = (x0 + x1) / 2, [(1000 * a, 1000 * b) for a, b in contorno(q)], q.b / 2000
+    lado = 1.0 if y > 0.0 else -1.0                          # para fora da escada
+    da_alma = lado * s.largura / 2                           # a face de dentro da alma
+    chumbados = []
+    for sufixo, face, sentido in (("F", da_alma + lado * p.tw / 1000, lado), ("D", da_alma, -lado)):
+        f.chapa(f"CP{letra}{sufixo}", s.ponto(x, face + sentido * meia_aba, meia_aba), sentido * s.w, Z, secao, comp, v["aco"], perfil=v["cantoneira_pe"])
+        chumbados += [s.ponto(x + i * (comp / 2 - DA_BORDA_NO_PE) / 1000, face + sentido * g / 1000, q.tw / 1000) for i in (-1, 1)]
+    f.parafusar(f"PP{letra}", [s.ponto(x + i * dg.entre_no_pe(comp) / 2000, da_alma, g / 1000) for i in (-1, 1)], lado * s.w, {"diametro": v["parafuso_topo"], "classe": "ASTM A325"})
+    _chumbar(f, f"CB{letra}", chumbados, -Z, v)
 
 
 def _chumbar(f, chave: str, lugares, direcao, v: dict, graute: float = 0.0) -> None:

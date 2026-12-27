@@ -84,6 +84,8 @@ def ids_dos_apoios(c, conjuntos, edificio=None) -> set[str]:
 
 def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
     ids, saida = ids_dos_apoios(c, conjuntos, edificio), []
+    if any(x.tipo == cj.ESCADA_CENTRAL and ids.intersection(x.barras.values()) for x in conjuntos):
+        raise ConjuntoInvalido("na escada de longarina central o guarda-corpo fica nas pontas dos degraus, e este comando ainda não o prende neles")
     pisos, lados, faltas, chegam = {}, {}, {}, {}
     for x in escadas_retas(edificio, conjuntos):
         if ids.intersection(x.barras.values()):

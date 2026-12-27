@@ -13,4 +13,4 @@ Continuação da AS.8b. Antes, a viga com vãos em lotes diferentes ficava intei
 - As chapas das duas peças que se encontram na emenda do pilar ficam no mesmo lance e têm a cor dele (D-3644).
 - Conferência: `tests/test_vaos_por_lote_as8c.py`, com a divisão dos vãos igual à da janela «Listas e lotes». Capturas: `tools/bench/capturar_as8c.py`.
 
-Pendências: ok visual do Eng. Rodrigo.
+Telas aprovadas pelo Eng. Rodrigo em 27/12/2026, 14h07 UTC (PR #2830).

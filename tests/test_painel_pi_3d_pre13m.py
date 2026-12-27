@@ -401,3 +401,50 @@ def test_na_nervura_larga_a_tela_so_encosta_nos_estribos():
     assert not [i.mensagem for i in itens if i.classe == "C1" and any("TELA" in k for k in i.ids)]
     estribos = [b for b in c.barras if b.papel == "estribo"]            # preso na tela, o estribo ia à vista só com os quatro cantos
     assert len(estribos) == 150 and min(len(b.pontos) for b in estribos) > 4
+
+
+def _da_nervura_larga(altura, mesa, nome="LP2"):
+    from estructo.modelo import alveolares as al
+    s = al.secao_pi_por_medidas("P", largura=2.50, altura=altura, mesa=mesa, entre=1.25, b_baixo=0.20, b_cima=0.24)
+    c = co.do_documento(next(d for d in ppd.documentos(com_paineis(s)[1]) if d.nome == nome))
+    itens = [i[0] if isinstance(i, tuple) else i.ocorrencia for i in pr.SessaoColisao(list(c.barras), list(c.hospedeiros), tuple(c.contatos)).itens]
+    return c, [i.mensagem for i in itens if i.severidade != "leve"], {k: {round(b.pontos[0][2], 6) for b in _tela(c.barras, f"TELA-MESA-{k}")} for k in "TL"}
+
+
+@pytest.mark.parametrize("altura,nome", [(0.40, "LP2"), (0.60, "LP3")])
+def test_na_mesa_de_4_a_tela_assenta_nos_estribos(altura, nome):
+    """PRE.23k. Ramo de cima dos estribos ø5 com o eixo a 2 + 0,25 = 2,25 cm do topo. Os fios ø5 ao longo do painel assentam nele, a 2,25 − 0,5 = 1,75 cm
+    do topo, e os de través ficam embaixo deles, a 2,25: o meio da tela é o da mesa, 2,0. O topo dela, a 1,5 cm, deixa 1,0 cm até a aba deitada da
+    cantoneira (0,5 cm), a barra ø10 do conector. No LP3 de 60, um fio desvia da alça ø25 e fica ao lado dela, sem tocar."""
+    c, graves, z = _da_nervura_larga(altura, 0.04, nome)
+    assert z == {"T": {round(altura - 0.0225, 6)}, "L": {round(altura - 0.0175, 6)}}
+    assert {round(b.pontos[0][2], 6) for b in _tela(c.barras, "CONECTOR")} == {round(altura - 0.010, 6)}
+    assert not graves
+    assert min(len(b.pontos) for b in c.barras if b.papel == "estribo") > 4      # todos com os ganchos
+
+
+def test_na_mesa_de_6_a_tela_passa_por_cima_das_barras():
+    """PRE.23k. Barras de cima ø10, embaixo do ramo dos estribos (de 37,5 a 38,0 cm); a tela é a Q246, de ø5,6. Os fios ao longo do painel cabem até
+    37,5 − 0,28 = 37,22, e os de través, soldados neles, até 37,78. Com 4 mm de folga em volta do meio da mesa (37,0) eles paravam em 37,68 e
+    cruzavam as barras de canto; com 5 mm passam."""
+    c, graves, z = _da_nervura_larga(0.40, 0.06)
+    (zt,), (zl,) = z["T"], z["L"]
+    assert zt - zl == pytest.approx(0.0056) and zl <= 0.3722 + 1e-9
+    de_cima = [b for b in c.barras if b.marca == 1]
+    assert len(de_cima) == 6 and {b.bitola for b in de_cima} == {10.0} and all(zt - b.pontos[1][2] >= 0.005 + 0.0028 - 1e-9 for b in de_cima)
+    assert not graves and min(len(b.pontos) for b in c.barras if b.papel == "estribo") > 4
+
+
+@pytest.mark.parametrize("sigla,phi", [("Q246", 0.0056), ("Q283", 0.0060)])
+def test_tela_mais_grossa_na_mesa_de_4_passa_por_baixo_dos_estribos(sigla, phi):
+    """PRE.23k. Por cima, 1,75 − 0,28 = 1,47 cm menos a barra ø10 dão 0,47, menos que os 0,5 da aba da cantoneira. Por baixo do ramo dos estribos,
+    que acaba em 37,5 cm, o fio ao longo do painel fica a até 37,5 − ø/2 e o de través, a até 37,5 + ø/2."""
+    from estructo.modelo import alveolares as al
+    s = al.secao_pi_por_medidas("P", largura=2.50, altura=0.40, mesa=0.04, entre=1.25, b_baixo=0.20, b_cima=0.24)
+    doc = next(d for d in ppd.documentos(com_paineis(s)[1]) if d.nome == "LP2")
+    doc.aplicacao["modelo_3d"]["telas"][0]["tela"] = sigla
+    c = co.do_documento(doc)
+    assert {round(b.pontos[0][2], 6) for b in _tela(c.barras, "TELA-MESA-L")} == {round(0.375 - phi / 2, 6)}
+    assert {round(b.pontos[0][2], 6) for b in _tela(c.barras, "TELA-MESA-T")} == {round(0.375 + phi / 2, 6)}
+    itens = [i[0] if isinstance(i, tuple) else i.ocorrencia for i in pr.SessaoColisao(list(c.barras), list(c.hospedeiros), tuple(c.contatos)).itens]
+    assert not [i.mensagem for i in itens if i.severidade != "leve"]

@@ -92,7 +92,7 @@ class ModoLigar:
         """Em «Ligar peças», a cada clique: o tipo mais usual para as peças, ou o último que se usou em peças assim."""
         if not self.ligando:
             return
-        guardados = {**self.painel_ligacao.guardados, self.tipo_da_ligacao: self.painel_ligacao.valores()}
+        guardados = {**self.painel_ligacao.guardados, self.tipo_da_ligacao: self._valores_proprios()}
         self.opcoes_de_ligar = opcoes = lp.servem(self.edificio, self.ordem, guardados)
         if opcoes:
             tipo = self.preferidas.get(frozenset(opcoes), opcoes[0])
@@ -101,9 +101,10 @@ class ModoLigar:
         self.painel_ligacao.mostrar_tipos(opcoes, self.tipo_da_ligacao, TEXTO)
 
     def _por_o_tipo(self, tipo: str) -> None:
-        self.painel_ligacao.guardados[self.tipo_da_ligacao] = self.painel_ligacao.valores()
+        self.painel_ligacao.guardados[self.tipo_da_ligacao] = self._valores_proprios()
         self.tipo_da_ligacao = tipo
         self.painel_ligacao.abrir(tipo)
+        self._comecar_na_biblioteca()
 
     def _trocar_tipo(self, tipo: str) -> None:
         """Escolhido na lista do painel: fica para as próximas peças assim."""
@@ -160,6 +161,8 @@ class ModoLigar:
         super().keyPressEvent(ev)
 
     def _enter(self) -> bool:
+        if self.soldando:                                     # MET.41
+            return self._enter_da_solda()
         if self.tipo_da_ligacao:
             if self.painel_ligacao.botao_aplicar.isEnabled() and not (self.copia is None and self._falta()):
                 self.aplicar_ligacao()

@@ -34,11 +34,15 @@ def _no_3d(e, criterios) -> m3.Detalhe3D:
     return m3.montar(md.montar(e, criterios), solidos_do_edificio(e))
 
 
+def _vertices(d, ident) -> np.ndarray:
+    """m: os do perfil, que é um sólido por vão."""
+    assert ident in d.trocados
+    return np.vstack([s.vertices for s in d.solidos if s.elemento_id == ident and s.id.endswith(":perfil")])
+
+
 def _xs(d, viga) -> list[float]:
     """mm: os planos em x em que os trechos do perfil acabam, um a um."""
-    assert viga.id in d.trocados
-    s = next(s for s in d.solidos if s.elemento_id == viga.id and s.id.endswith(":perfil"))
-    x = np.unique(np.round(1000 * np.array(s.vertices)[:, 0], 1))
+    x = np.unique(np.round(1000 * _vertices(d, viga.id)[:, 0], 1))
     return [float(v) for v in x if min(abs(v - k * 6000.0) for k in range(3)) < 100.0]
 
 
@@ -51,10 +55,10 @@ def test_viga_inclinada(g, queda):
     inclinar(g, g.v1, queda)
     d = _no_3d(g.e, g.projeto.criterios)
     assert _xs(d, g.v1) == pytest.approx(PONTAS, abs=0.1)
-    s = next(s for s in d.solidos if s.elemento_id == g.v1.id and s.id.endswith(":perfil"))
+    z = _vertices(d, g.v1.id)[:, 2]
     # o eixo cai 500 em 12 m; o perfil de 310 tem 310 / cos θ a prumo
     anda = 500.0 * (1.0 - 2 * FORA / 12000.0) + 310.0 * math.hypot(1.0, 500.0 / 12000.0)
-    assert 1000 * (s.z1 - s.z0) == pytest.approx(anda, abs=0.5)
+    assert 1000 * float(np.ptp(z)) == pytest.approx(anda, abs=0.5)
 
 
 @pytest.mark.parametrize("queda", [0.0, 0.5])
@@ -95,6 +99,5 @@ def test_barra_com_uma_chapa_de_no_lancada():
 
 def _pontas(d, b) -> tuple[float, float]:
     """m, do começo da barra, no eixo dela."""
-    assert b.id in d.trocados
-    s = (np.array(next(s for s in d.solidos if s.elemento_id == b.id and s.id.endswith(":perfil")).vertices) - b.inicio) @ (np.subtract(b.fim, b.inicio) / b.comprimento)
+    s = (_vertices(d, b.id) - b.inicio) @ (np.subtract(b.fim, b.inicio) / b.comprimento)
     return float(s.min()), float(s.max())

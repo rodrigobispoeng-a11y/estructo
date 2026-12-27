@@ -287,6 +287,7 @@ class CalculadoraEstaca(QWidget):
         except ValueError as erro:                 # inclui calc.ErroEntrada
             self.erro.setText(f"⚠ {erro}")
             self.estado.definir(FALHA, str(erro))
+            self._limpar(str(erro))
             return False
         self.erro.setText("")
         self.resultado = r
@@ -322,6 +323,17 @@ class CalculadoraEstaca(QWidget):
         self._mostrar_curva(dados)
         self.estado.definir(ATUALIZADO, texto, nao_atende=r.atende is False)
         return True
+
+    def _limpar(self, motivo: str) -> None:
+        """Sem cálculo, a tela não mostra a capacidade, a curva nem o detalhe de outros dados."""
+        self.resultado = self.curva = None
+        self.resumo.setText("")
+        self.tabela.setRowCount(0)
+        self.avisos.clear()
+        self.grafico_curva.clear()
+        self.tabela_curva.setRowCount(0)
+        self.texto_curva.setText("")
+        self._armar(None, (None, None, motivo))
 
     def _armar(self, r, armado=None) -> None:
         """Armadura mínima do FundaCalc com a carga de projeto (sem ela, a Padm) e o detalhe; `armado`: o

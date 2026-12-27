@@ -1630,8 +1630,9 @@ def analise(projeto, edificio) -> dict[str, Any]:
     return {"acoes_horizontais": horizontais, "vento": vento, "p_delta": modo}
 
 
-def pacote(edificio, projeto=None) -> dict[str, Any]:
-    """O pacote de ida do edifício (dicionário pronto para JSON).
+def pacote(edificio, projeto=None, escada_inteira: bool = False) -> dict[str, Any]:
+    """O pacote de ida do edifício (dicionário pronto para JSON). `escada_inteira` (D-3871): os lances e os patamares vão no texto da
+    planta, não como carga nas pontas (`ida_escadas`).
 
     O TQS sempre divide a laje nas vigas que a cruzam; o Estructo deixa uma laje lançada sobre uma viga que já a
     cruzava ficar inteira (D-510, hipótese 3: a cobertura do edifício-exemplo). Decisão do Eng. Rodrigo (cartão,
@@ -1663,7 +1664,8 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if fck_vl > FCK_MAXIMO_VIGAS_LAJES_TQS:
         avisos.append(f"Vigas/lajes em C{fck_vl:g}: o TQS recusa gravar o edifício acima de "
                       f"C{FCK_MAXIMO_VIGAS_LAJES_TQS:g} nelas (os pilares podem passar); reduza o fck antes de enviar")
-    _escadas(edificio, projeto, plantas, avisos)
+    if not escada_inteira:
+        _escadas(edificio, projeto, plantas, avisos)
     if any(p.get("muros") for p in plantas):
         from estructo.tqs import ida_muros
         ida_muros.empuxos(edificio, projeto, plantas, avisos)
@@ -1688,6 +1690,10 @@ def pacote(edificio, projeto=None) -> dict[str, Any]:
     if any(c.integrado for pav in edificio.pavimentos for c in getattr(pav, "cortinas", ()) or ()):
         from estructo.tqs import ida_muros
         ida_muros.reacoes_das_cortinas(edificio, projeto, plantas, pilares, avisos)     # PB.7b (D-1176)
+    if escada_inteira:
+        from estructo.cargas import somatorios as som
+        from estructo.tqs import ida_escadas
+        ida_escadas.completar(edificio, plantas, pilares, avisos, som.peso_especifico(projeto, edificio))
     _bordos_livres(plantas, pilares, avisos)
     # PB.2 (D-1116): o pilar que nasce numa sapata ou bloco enviado nasce em «pilar ou fundação» no TQS (TSTMODEL1/2)
     em_fundacao = {n for p in plantas for f in p["fundacoes"] for n in f["pilares"]}
@@ -1970,9 +1976,9 @@ def _com_lajes_divididas(edificio, avisos: list[str]):
     return edificio if copia is None else copia
 
 
-def gravar(edificio, caminho, projeto=None) -> dict[str, Any]:
+def gravar(edificio, caminho, projeto=None, escada_inteira: bool = False) -> dict[str, Any]:
     """Grava o pacote em JSON (UTF-8) e devolve o dicionário. Nunca grava na pasta do TQS: quem chama escolhe o
     arquivo; a montagem no TQS é outra etapa (T.11c). Com o projeto, leva também os tipos de análise (`analise`)."""
-    dados = pacote(edificio, projeto)
+    dados = pacote(edificio, projeto, escada_inteira)
     Path(caminho).write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
     return dados

@@ -19,6 +19,11 @@ VARIAVEL_PADRAO = "IV 300/600 × 200 × 6,3 × 9,5"
 LISTA_MAXIMA = 12                      # nomes por aviso
 
 
+def familias(*atuais: str, de_barra: bool = False) -> tuple[str, ...]:
+    """As séries que as listas mostram: as de viga e pilar ou, `de_barra`, todas. `atuais`: as das peças."""
+    return pf.com_perfis(FAMILIAS if de_barra else DE_VIGA_E_PILAR, *atuais)
+
+
 def da_familia(familia: str, *atuais: str) -> tuple[str, ...]:
     """Os que as listas mostram. `atuais`: os perfis das peças, que aparecem mesmo fora de uso (BP.1)."""
     return tuple(p.nome for p in pf.oferecidos((familia,), *atuais))
@@ -37,11 +42,11 @@ def parecido(nome: str, familia: str) -> str:
     if familia == pf.VARIAVEL:
         return nome if atual is not None and atual.alturas else VARIAVEL_PADRAO
     if atual is None:
-        return PADRAO["modelagem.viga"] if familia == pf.W_HP else da_familia(familia)[0]
+        return PADRAO["modelagem.viga"] if familia == pf.W_HP else next(iter(da_familia(familia)), "")
     if atual.familia == familia:
         return nome
-    return min(pf.oferecidos((familia,)),
-               key=lambda p: (abs(p.h - atual.h), abs(p.massa - atual.massa))).nome
+    perto = min(pf.oferecidos((familia,)), key=lambda p: (abs(p.h - atual.h), abs(p.massa - atual.massa)), default=None)
+    return perto.nome if perto is not None else ""
 
 
 def opcoes_da_familia(familia: str, perfil: str) -> list[str]:

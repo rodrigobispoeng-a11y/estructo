@@ -109,7 +109,7 @@ class _Envio:
         self.pecas: list[dict] = []
         self.fora: dict[str, int] = {}
         self.quase_retas: list[str] = []                                 # curvas que o Tekla desenha retas (D-3732)
-        self.curvas_inteiras: list[str] = []                             # curvas que foram sem os cortes das ligações (D-3732)
+        self.curvas_inteiras: list[str] = []                             # curvas que foram sem algum corte das ligações (D-3732)
         self.compostos: dict[str, str] = {}                              # id → nome das peças de perfil composto, que o Tekla não tem
         self.inteiras: dict[str, int] = {}                               # foram sem o recorte do encontro
         self.avisos: list[str] = []
@@ -410,16 +410,20 @@ class _Envio:
             if self.composto(b, b.perfil):
                 continue
             pav, diagonal = bm.pavimento_da_barra(self.e, b), math.hypot(cat[b.perfil].b, cat[b.perfil].h) / 1000.0
-            if b.flecha:                                 # AS.4m: inteira, sem os cortes das ligações
-                a, z = bm.eixo_montado(b)
-                _x, largura, altura = bm.eixos_locais(a, z, b.angulo)
+            if b.flecha:                                 # AS.4m, e AS.4u: com os cortes das ligações nas pontas
+                x = ligadas.get(b.id)
+                cortada = curvas.cortada(b, x)
+                if cortada is None or x is not None and x.recortes:
+                    self.curvas_inteiras.append(b.nome)
+                arco, planos = cortada or (bm.arco_montado(b), ())
+                a, z = arco.ponto(arco.a0), arco.ponto(arco.a1)
+                _x, largura, altura = bm.eixos_locais(b.inicio, b.fim, b.angulo)
                 self.pecas.append({"id": f"{b.id}:{pav}:1", "tipo": f"Barra:{b.funcao}", "nome": b.nome, "classe": "Viga",
                                    "pavimento": self.niveis.get((pav, 1), ""), **_aco(b.perfil, a, z, altura, largura, self.catalogo, self.criterios),
-                                   **({} if curvas.vai_reta(b) else curvas.para_o_tekla(b))})
-                if curvas.reta_no_tekla(b):
+                                   **({"planos": [[_p3(*p), [round(c, 9) + 0.0 for c in n]] for p, n in planos]} if planos else {}),
+                                   **({} if curvas.vai_reta(arco) else curvas.para_o_tekla(b, arco))})
+                if curvas.reta_no_tekla(arco):
                     self.quase_retas.append(b.nome)
-                if (x := ligadas.get(b.id)) is not None and (x.cortes or x.recortes):
-                    self.curvas_inteiras.append(b.nome)
                 continue
             for k, t in enumerate(trechos_da_barra(b, ligadas.get(b.id)), start=1):      # TK.5: sem o que as ligações cortam
                 x, largura, altura = bm.eixos_locais(t.a, t.b, b.angulo)
@@ -501,7 +505,7 @@ def edificio_para_tekla(edificio, catalogo: dict | None = None, criterios=None) 
                             + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
     if envio.curvas_inteiras:
         nomes = sorted(envio.curvas_inteiras)
-        envio.avisos.append("Os perfis curvos foram inteiros, sem os cortes das ligações nas pontas: " + ", ".join(nomes[:12])
+        envio.avisos.append("Os perfis curvos foram sem todos os cortes das ligações nas pontas; confira-os no Tekla: " + ", ".join(nomes[:12])
                             + (f" e mais {len(nomes) - 12}" if len(nomes) > 12 else "") + ".")
     if envio.inteiras:
         envio.avisos.append("Foram inteiras, sem o recorte do encontro com outras peças: "

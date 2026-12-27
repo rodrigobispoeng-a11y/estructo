@@ -1,0 +1,10 @@
+## 27/12/2026 — AS.4u: cortes das ligações na barra curva no Tekla
+
+- O perfil curvo ligado nas pontas vai ao Tekla como está no 3D: acaba no corte quando ele é no esquadro e, fora dele, passa do plano e é cortado por ele.
+  Antes ia inteiro, até o eixo do pilar, com aviso (D-3732).
+- Na volta, a barra movida ou curvada no Tekla continua de eixo a eixo aqui. A curva feita lá e ligada aqui é reconhecida como a mesma.
+- A ponte (`PonteTekla.cs`) tira os cortes do envio anterior antes de conferir o giro da peça curva.
+- Continua inteira, com aviso, a peça em que o plano pegaria outra parte do arco ou que passaria de meia volta.
+- Testes: contas de círculo da AS.4f para o ponto do plano e a sobra; a peça enviada sem o que os planos tiram tem a caixa do sólido do 3D; mover, inverter e
+  endireitar no Tekla simulado.
+- Pendência: conferir no Tekla real com `tools/bench/tekla_curvos_cortados.py`.

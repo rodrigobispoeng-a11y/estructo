@@ -77,6 +77,9 @@ A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "
 gravidade do sólido, porque o repouso da seção nessa peça não está documentado (D-3732). Conferido no Tekla
 2025 SP4 com `tools/bench/tekla_curvos.py`. O `VOLUME` que ele informa na peça curva usa o comprimento da face de dentro da curva.
 
+Com ligações nas pontas (AS.4u), a peça acaba no corte ou, fora do esquadro, passa dele e é cortada por um `CutPlane`. A caixa e o centro que a ponte confere
+são os da peça sem os planos. Falta conferir no Tekla com `tools/bench/tekla_curvos_cortados.py`.
+
 ## Armaduras (TK.4)
 
 `estructo/tekla/armaduras.py` agrupa as barras do detalhamento e as prende às peças; a ponte cria `RebarGroup` e `SingleRebar` com os pontos do eixo.

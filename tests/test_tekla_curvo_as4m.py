@@ -323,21 +323,210 @@ def test_mudada_no_tekla_fica_como_la():
     assert casar(envio, envio, lido)["mudadas_no_tekla"] == ["B9"]
 
 
-def test_curva_com_ligacoes_vai_inteira_com_aviso_e_volta_sem_mudar():
-    """A main já envia as ligações (TK.5): as chapas e os parafusos vão, e o perfil curvo, sem os cortes, com aviso (D-3732)."""
+def test_curva_com_ligacoes_prende_as_pecas_e_volta_sem_mudar():
+    """As chapas, os parafusos e as soldas (TK.5) no perfil curvo, que para na face da chapa de topo, a 16 mm do pilar."""
     from estructo.modelo import ligacoes_modelo as lgm
-    from tests.test_macros_de_ligacao_met28 import fazer, galpao
-    g = galpao()
-    arco = bm.BarraMetalica("VC2", inicio=(0.0, 0.0, 5.0), fim=(0.0, 5.0, 5.0), perfil=W, funcao="Barra", flecha=0.5)
-    g.e.barras_metalicas.append(arco)
-    sem = edificio_para_tekla(g.e)
-    assert not any("curvos foram inteiros" in a for a in sem["avisos"])
-    fazer(g, lgm.TOPO, arco, g.p1, espessura=16.0)
+    from tests.test_macros_de_ligacao_met28 import fazer
+    g = _ligada()
+    fazer(g, lgm.TOPO, g.arco, g.p1, espessura=16.0)
     envio = edificio_para_tekla(g.e)
-    assert any("curvos foram inteiros" in a and "VC2" in a for a in envio["avisos"])
-    antes, depois = _so(sem, arco.id), _so(envio, arco.id)
-    assert antes["contorno"] == depois["contorno"] and not depois.get("cortes")
+    d = _so(envio, g.arco.id)
+    [(p, n)] = d["planos"]
+    assert p[1] == pytest.approx(139.0, abs=0.01) and n == pytest.approx([0, -1, 0], abs=1e-9)
     assert any(p["tipo"] == "Chapa metálica" for p in envio["pecas"])
     presos = [i for q in envio["parafusos"] + envio["soldas"] for i in (q.get("pecas") or [q.get("principal"), q.get("secundaria")])]
-    assert depois["id"] in presos
+    assert d["id"] in presos
     assert planejar(g.e, _crua(leitura(envio))).linhas == [("Resultado", "nada mudou no Tekla")]
+
+
+# --- os cortes das ligações (AS.4u) ------------------------------------------------------------------------------------------
+# O arco de `test_ligacoes_do_curvo_as4f`: corda de 5 m em Y, flecha de 0,50 m, R = 6,5 m e o centro em (y, z) = (2,5; −1,0). Contas de círculo.
+R, ALTO, FACE, MEIA = 6.5, -1.0, 0.123, 0.155
+EM_CIMA = ALTO + math.sqrt(R * R - (2.5 - FACE) ** 2)                    # onde o eixo do arco chega à face do pilar
+
+
+def _ligada(*tipos, **campos):
+    """O galpão com o arco de pilar a pilar e uma ligação de cada tipo, a primeira no começo e a segunda no fim."""
+    from tests.test_macros_de_ligacao_met28 import fazer, galpao
+    g = galpao()
+    g.arco = bm.BarraMetalica("VC2", **{"inicio": (0.0, 0.0, 5.0), "fim": (0.0, 5.0, 5.0), "perfil": W, "funcao": "Barra", "flecha": 0.5, **campos})
+    g.e.barras_metalicas.append(g.arco)
+    for tipo, pilar in zip(tipos, (g.p1, g.e.pilares[3])):
+        fazer(g, tipo, g.arco, pilar)
+    return g
+
+
+def _soldada(**campos):
+    from estructo.modelo import ligacoes_modelo as lgm
+    return _ligada(lgm.VIGA_SOLDADA, lgm.VIGA_SOLDADA, **campos)
+
+
+def _andou(d, *v):
+    """A peça lida, movida no Tekla."""
+    v = np.array(v, float)
+    for q in d["contorno"]:
+        q["p"] = (np.array(q["p"]) + v).tolist()
+    for k in ("minimo", "maximo", "centro"):
+        d[k] = (np.array(d[k]) + v).tolist()
+    d["bruto"] = [(np.array(q) + v).tolist() for q in d["bruto"]]
+
+
+def test_as_pontas_ligadas_vao_com_o_plano_do_corte():
+    g = _soldada()
+    envio = edificio_para_tekla(g.e)
+    d = _so(envio, g.arco.id)
+    assert not any("curvos foram inteiros" in a for a in envio["avisos"])
+    (p0, n0), (p1, n1) = d["planos"]
+    assert p0 == pytest.approx([0, 1000 * FACE, 1000 * EM_CIMA], abs=0.01) and n0 == pytest.approx([0, -1, 0], abs=1e-9)
+    assert p1 == pytest.approx([0, 5000 - 1000 * FACE, 1000 * EM_CIMA], abs=0.01) and n1 == pytest.approx([0, 1, 0], abs=1e-9)
+    # a peça segue no mesmo círculo até a mesa de baixo, a que chega por último, passar 20 mm do plano; não vai mais até o eixo do pilar
+    pontos = np.array(d["contorno"]) / 1000
+    assert np.hypot(pontos[:, 1] - 2.5, pontos[:, 2] - ALTO) == pytest.approx(R, abs=1e-5)
+    seno = (2.5 - pontos[0][1]) / R
+    assert 2.5 - (R - MEIA) * seno == pytest.approx(FACE - 0.02, abs=0.0015)
+    assert 0.0 < pontos[0][1] < FACE and pontos[1] == pytest.approx([0.0, 2.5, 5.5], abs=1e-5)
+    # a caixa e o centro são os da peça antes dos planos, como a ponte a confere
+    assert d["caixa"][0][1] == pytest.approx(1000 * (2.5 - (R + MEIA) * seno), abs=0.1)
+
+
+def test_ponta_no_esquadro_acaba_no_corte_sem_plano():
+    """Os dois pés do arco pleno na placa de base: a tangente é a prumo, e o perfil acaba em cima da chapa, a 55 mm."""
+    from estructo.modelo import ligacoes_modelo as lgm
+    from tests.test_macros_de_ligacao_met28 import fazer
+    g = _ligada(inicio=(1.0, 2.0, 0.0), fim=(5.0, 2.0, 0.0), flecha=2.0)
+    fazer(g, lgm.BASE, g.arco, espessura=25.0, graute=30.0)
+    d = _so(edificio_para_tekla(g.e), g.arco.id)
+    a, _m, z = d["contorno"]
+    fora = 1000 * math.sqrt(4.0 - 0.055 ** 2)
+    normais = [n for _p, n in d.get("planos", ())]
+    if normais:                                                         # o corte é na horizontal, a 1,6° do esquadro do arco
+        assert normais == [pytest.approx([0, 0, -1], abs=1e-9)] * 2
+        assert [p for p, _n in d["planos"]] == [pytest.approx([3000 - s * fora, 2000, 55], abs=0.01) for s in (1, -1)]
+    else:
+        assert (a, z) == (pytest.approx([3000 - fora, 2000, 55], abs=0.01), pytest.approx([3000 + fora, 2000, 55], abs=0.01))
+
+
+def test_emenda_na_tangente_acaba_no_corte_sem_plano():
+    from estructo.modelo import ligacoes_modelo as lgm
+    from tests.test_macros_de_ligacao_met28 import fazer
+    g = _ligada()
+    g.e.barras_metalicas.append(r := bm.BarraMetalica("VR", inicio=(0.0, 5.0, 5.0), fim=(0.0, 7.4, 4.0), perfil=W, funcao="Barra"))
+    fazer(g, lgm.EMENDA_TOPO, g.arco, r, espessura=19.0)
+    d = _so(edificio_para_tekla(g.e), g.arco.id)
+    # o eixo do arco para onde a reta tangente ao fim dele anda 19 mm: R·sen(a) = 19
+    y, z = 5.0 - 2.5, 6.0
+    a = math.atan2(y, z) - math.asin(0.019 / R)
+    assert not d.get("planos") and d["contorno"][0] == [0, 0, 5000]
+    assert d["contorno"][2] == pytest.approx([0, 2500 + 6500 * math.sin(a), -1000 + 6500 * math.cos(a)], abs=0.01)
+
+
+def test_recuada_pela_ligacao_ate_quase_reta_vai_reta_e_cortada():
+    g = _soldada(flecha=0.00105)
+    d = _so(edificio_para_tekla(g.e), g.arco.id)
+    assert d["classe"] == "Viga" and "arco" not in d
+    assert sorted((d["inicio"][1], d["fim"][1])) == pytest.approx([123.0, 4877.0], abs=0.01) and not d.get("planos")
+    assert planejar(g.e, _crua(leitura(edificio_para_tekla(g.e)))).linhas == [("Resultado", "nada mudou no Tekla")]
+
+
+def test_plano_que_pegaria_o_resto_do_arco_nao_vai():
+    """Corte muito inclinado no arco quase pleno: o plano atravessa a outra perna. A peça vai inteira, e o envio avisa."""
+    from estructo.modelo.ligacoes_modelo import NoPerfil
+    b = bm.BarraMetalica("B9", inicio=(0.0, 0.0, 0.0), fim=(4.0, 0.0, 0.0), perfil=W, flecha=1.95)
+    assert curvas.cortada(b, NoPerfil(cortes=[((0.05, 0.0, 0.3), (0.0, 0.0, 0.0), (-0.6, 0.0, 0.8))])) is None
+    arco, planos = curvas.cortada(b, NoPerfil(cortes=[((0.05, 0.0, 0.3), (0.0, 0.0, 0.0), (0.6, 0.0, 0.8))]))
+    assert len(planos) == 1 and planos[0][1] == pytest.approx((-0.6, 0.0, -0.8))
+
+
+# --- a volta da peça cortada
+def test_cortada_pelas_ligacoes_volta_sem_mudar():
+    g = _soldada()
+    lido = _crua(leitura(edificio_para_tekla(g.e)))
+    assert len(_so(lido, g.arco.id)["cortes"]) == 2
+    _so(lido, g.arco.id)["centro"][2] += 9.0                             # o centro de gravidade lido é o da peça já cortada
+    assert planejar(g.e, lido).linhas == [("Resultado", "nada mudou no Tekla")]
+
+
+@pytest.mark.parametrize("invertida", [False, True])
+def test_movida_no_tekla_a_linha_continua_de_eixo_a_eixo(invertida):
+    g = _soldada()
+    lido = _crua(leitura(edificio_para_tekla(g.e)))
+    d = _so(lido, g.arco.id)
+    _andou(d, 0.0, 0.0, 300.0)
+    if invertida:
+        d["contorno"].reverse()
+    cmd.aplicar(g.e, planejar(g.e, lido).diferenca)
+    b = _curva(g.e, "VC2")
+    assert b.inicio == pytest.approx((0.0, 0.0, 5.3), abs=1e-4) and b.fim == pytest.approx((0.0, 5.0, 5.3), abs=1e-4)
+    assert b.flecha == pytest.approx(0.5, abs=1e-4) and b.curva_para == bm.ACIMA
+
+
+def test_uma_ponta_ligada_so_ela_ganha_a_sobra():
+    from estructo.modelo import ligacoes_modelo as lgm
+    g = _ligada(lgm.VIGA_SOLDADA)
+    d = _so(edificio_para_tekla(g.e), g.arco.id)
+    assert len(d["planos"]) == 1 and d["contorno"][2] == [0, 5000, 5000]
+    lido = _crua(leitura(edificio_para_tekla(g.e)))
+    _andou(_so(lido, g.arco.id), 0.0, 0.0, 200.0)
+    cmd.aplicar(g.e, planejar(g.e, lido).diferenca)
+    b = _curva(g.e, "VC2")
+    assert b.inicio == pytest.approx((0.0, 0.0, 5.2), abs=1e-4) and b.fim == pytest.approx((0.0, 5.0, 5.2), abs=1e-4)
+
+
+def test_endireitada_no_tekla_a_linha_continua_de_eixo_a_eixo():
+    g = _soldada()
+    envio = edificio_para_tekla(g.e)
+    base, sobra = _so(envio, g.arco.id)["base"], _so(envio, g.arco.id)["contorno"][0][1]
+    la = copy.deepcopy(g.e)
+    la.ligacoes_metalicas.clear()
+    b = _curva(la, "VC2")
+    b.flecha, b.inicio, b.fim = 0.0, (0.0, sobra / 1000, 5.0), (0.0, 5.0 - sobra / 1000, 5.0)
+    lido = _crua(leitura(edificio_para_tekla(la)))
+    _so(lido, g.arco.id)["base"] = base
+    cmd.aplicar(g.e, planejar(g.e, {**lido, "parafusos": [], "soldas": []}).diferenca)
+    b = _curva(g.e, "VC2")
+    # a ponta anda na reta o comprimento do arco que faltava até o eixo do pilar, de uns 15 mm a mais que a projeção dele
+    falta = R * (math.asin(2.5 / R) - math.asin((2.5 - sobra / 1000) / R))
+    assert not b.flecha and b.inicio == pytest.approx((0.0, sobra / 1000 - falta, 5.0), abs=1e-4)
+
+
+def test_a_curva_feita_no_tekla_que_aqui_ganhou_ligacoes_e_a_mesma():
+    """De eixo a eixo lá, com as pontas cortadas aqui: mais de 10 cm de diferença em cada ponta, no mesmo círculo."""
+    inteira, cortada = edificio_para_tekla(_ligada().e), edificio_para_tekla(_soldada().e)
+    ident = next(p["id"] for p in cortada["pecas"] if p["nome"] == "VC2")
+    feita = casar(cortada, cortada, _crua(leitura(inteira, identificada=False)))
+    assert ident not in [p["id"] for p in feita["pecas"]]
+
+
+@pytest.mark.parametrize("de, ate, mesmo", [(-0.35, 0.35, True), (-0.39, 0.30, True), (0.45, 0.9, False), (0.2, 0.9, False)])
+def test_mesmo_lugar_no_mesmo_circulo(de, ate, mesmo):
+    def tres(a, b, r=6.5):
+        return [(0.0, r * math.sin(q), r * math.cos(q)) for q in (a, (a + b) / 2, b)]
+    assert curvas.no_mesmo_lugar(tres(-0.4, 0.4), tres(de, ate)) is curvas.no_mesmo_lugar(tres(ate, de), tres(-0.4, 0.4)) is mesmo
+    assert not curvas.no_mesmo_lugar(tres(-0.4, 0.4), tres(-0.4, 0.4, 6.7))
+
+
+@pytest.mark.parametrize("perfil", [W, 'U 6" × 12,20', TR])
+@pytest.mark.parametrize("lado", [bm.ACIMA, bm.ABAIXO])
+@pytest.mark.parametrize("sobe", [0.0, 0.8])
+def test_a_peca_enviada_sem_o_que_os_planos_tiram_e_a_do_3d(perfil, lado, sobe):
+    """As quinas da seção correm nos círculos delas a partir da ponta enviada; o que fica dentro dos planos tem a caixa do sólido do 3D."""
+    from estructo.modelo import ligacoes_modelo as lgm
+    g = _ligada(lgm.ENCONTRO, lgm.ENCONTRO, perfil=perfil, curva_para=lado, fim=(0.0, 5.0, 5.0 + sobe))
+    d = _so(edificio_para_tekla(g.e), g.arco.id)
+    assert len(d["planos"]) == 2
+    a, m, b = (np.array(q) for q in d["contorno"])
+    n = np.cross(m - a, b - a)
+    n /= np.linalg.norm(n)
+    # o centro do círculo por três pontos: nas duas mediatrizes, no plano deles
+    c = np.linalg.solve([m - a, b - a, n], [(m @ m - a @ a) / 2, (b @ b - a @ a) / 2, n @ a])
+    altura = np.array(d["altura"])
+    quinas = np.array(pm.contorno(pm.perfil(perfil))) @ np.array([np.cross(altura, d["tangente"]), altura]) * 1000 + a - c
+    volta = np.arccos((a - c) @ (b - c) / np.linalg.norm(a - c) / np.linalg.norm(b - c))
+    sinal = 1.0 if np.cross(a - c, m - c) @ n > 0 else -1.0
+    t = np.linspace(0, volta, 8001)[:, None, None]
+    pontos = c + quinas * np.cos(t) + sinal * np.cross(n, quinas) * np.sin(t) + np.outer(quinas @ n, n) * (1 - np.cos(t))
+    dentro = np.all([(pontos - np.array(p)) @ np.array(q) <= 0 for p, q in d["planos"]], axis=0)
+    assert not dentro[0].any() and not dentro[-1].any()                  # as duas tampas saem inteiras
+    s, = solidos_do_elemento(g.e, g.arco.id)
+    v = 1000 * np.array(s.vertices)
+    assert pontos[dentro].min(0) == pytest.approx(v.min(0), abs=1.5) and pontos[dentro].max(0) == pytest.approx(v.max(0), abs=1.5)

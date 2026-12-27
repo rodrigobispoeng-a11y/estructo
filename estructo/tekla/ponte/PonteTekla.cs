@@ -658,6 +658,8 @@ static class Executor
                 }
                 if (nova) criadas++; else atualizadas++;
                 if (!ConferirGiro(p, d)) avisos.Add(S(d, "nome") + ": a seção ficou girada no Tekla; confira a peça.");
+                // no perfil curvo, os cortes do envio anterior saem antes: a caixa e o centro que se conferem são os da peça sem eles
+                if (!nova && L(d, "arco").Length == 3) TirarCortes(p, L(d, "planos").Length > 0 || Uda(p, PLANOS) == "1");
                 if (!ConferirArco(p, d, nova ? "" : Uda(p, BASE_G))) avisos.Add(S(d, "nome") + ": a seção do perfil curvo não ficou no lugar no Tekla; confira a peça.");
                 if (!ConferirTopo(p, d)) avisos.Add(S(d, "nome") + ": o topo ficou fora do nível no Tekla; confira a peça.");
                 p.SetUserProperty(ID, id);

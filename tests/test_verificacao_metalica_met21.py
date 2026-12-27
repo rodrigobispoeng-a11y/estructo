@@ -1128,3 +1128,64 @@ def test_console_trelicado_mede_o_balanco():
         _barra(e, (x[k], 0.0, Z), (x[k - 1], 0.0, Z - 0.4), perfil="W 150 × 13,0", funcao="Diagonal")
     w = _flecha_de(_verificar(p, e), b)
     assert w.solicitante == pytest.approx(_descida(p, e, (-5.0, 0.0, Z)), rel=0.05) and w.resistente == pytest.approx(10000 / 350)
+
+
+# --- D-4125: cantoneira que trabalha como viga ----------------------------------------------------------------------
+L4, ROTULADA = 'L 4" × 3/8"', {"articulada_inicio": True, "articulada_fim": True}
+
+
+def _cantoneira_com(*barras, **dela):
+    p, e = _galpao()
+    t = _barra(e, (0.0, 0.0, 2.0), (6.0, 0.0, 2.0), perfil=L4, **ROTULADA, **dela)
+    for i, f, extra in barras:
+        _barra(e, i, f, **ROTULADA, **extra)
+    return p, e, t
+
+
+def test_cantoneira_que_apoia_outra_barra_fica_sem_verificacao():
+    """A barra que chega ao meio do vão deixa nela 10·5/2 = 25 kN: 1,5·25·6/4 = 56 kN·m, que a conta só com a força axial não via."""
+    p, e, t = _cantoneira_com(((0.0, 5.0, 2.0), (6.0, 5.0, 2.0), {}), ((3.0, 0.0, 2.0), (3.0, 5.0, 2.0), {"carga_variavel": 10.0}))
+    r = _verificar(p, e)
+    q, = _de(r, t)
+    assert not q.verificado and q.motivo == ve.SEM_FLEXAO_DE_L and q in r.sem_verificacao and q.aproveitamento is None
+    v = _verificador(p, e)
+    k = next(k for k, x in enumerate(v.pecas) if x.elemento.id == t.id)
+    assert np.abs(v._esforcos(k)[..., 4:]).max() > 56.0                                          # noqa: SLF001
+
+
+def _verificador(p, e):
+    s = cargas.carregar_portico(p, e, portico.gerar(p, e))
+    return ve.Verificador(p, e, (s, cm.resolver_casos(s)))
+
+
+def test_cantoneira_com_carga_de_outra_origem_fica_sem_verificacao():
+    """A carga que não está gravada na barra (telha, laje de steel deck, vento) chega pelo snapshot, com a origem de quem a deu."""
+    from dataclasses import replace
+
+    from estructo.analitico import contrato as ct
+    p, e, t = _cantoneira_com()
+    s = cargas.carregar_portico(p, e, portico.gerar(p, e))
+    barra = next(b for b in s.barras if b.origem and b.origem[0].elemento_id == t.id)
+    origem = (ct.OrigemAnalitica("outra", 1, "carga", None, 1, 1, "cargas_lancadas"),)
+    distribuida = replace(s, cargas=(*s.cargas, ct.CargaBarra("Q1", "Variável", barra.id, (0.0, 0.0, -5.0), origem)))
+    pontual = replace(s, cargas_concentradas=(*s.cargas_concentradas,
+                                              ct.CargaConcentrada("P1", "Variável", barra.id, 2.0, (0.0, 0.0, -5.0), (0.0, 0.0, 0.0), origem)))
+    na_ponta = replace(s, cargas_concentradas=(*s.cargas_concentradas,
+                                               ct.CargaConcentrada("P1", "Variável", barra.id, 0.0, (0.0, 0.0, -5.0), (0.0, 0.0, 0.0), origem)))
+    ao_longo = replace(s, cargas=(*s.cargas, ct.CargaBarra("Q1", "Variável", barra.id, (5.0, 0.0, 0.0), origem)))
+    for snap, sem in ((s, False), (distribuida, True), (pontual, True), (na_ponta, False), (ao_longo, False)):
+        q, = _de(ve.verificar(p, e, (snap, cm.resolver_casos(snap))), t)
+        assert (q.motivo == ve.SEM_FLEXAO_DE_L) is sem, q.motivo
+
+
+def test_cantoneira_so_com_o_peso_segue_verificada():
+    p, e, t = _cantoneira_com()
+    q, = _de(_verificar(p, e), t)
+    assert q.verificado and any("peso próprio" in a for a in q.avisos)
+
+
+def test_trocar_a_viga_carregada_por_cantoneira_nao_passa():
+    p, e, t, _r = _travessa()
+    v = _verificador(p, e)
+    k = next(k for k, x in enumerate(v.pecas) if x.elemento.id == t.id)
+    assert not v.peca(k, L4).verificado

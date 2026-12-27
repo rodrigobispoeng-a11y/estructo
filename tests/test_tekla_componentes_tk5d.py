@@ -496,6 +496,22 @@ def test_tipo_da_solda_so_no_lado_que_tem_solda():
     assert vai(lgm.SIMPLES, 146, "Dois lados") == {"w5_type": 10, "w5_type2": 10}
 
 
+@pytest.mark.parametrize("embaixo, porque", (("WELD_TYPE_FILLET", "o outro lado de uma solda dele não mudou de tipo"), ("WELD_TYPE_NONE", "uma solda dele mudou de lados")))
+def test_lado_de_baixo_da_solda_e_conferido(g, embaixo, porque):
+    """A ligação daqui só guarda o tipo do lado de cima: o de baixo que ficou outro também desfaz a mudança."""
+    class OutroEmbaixo(Tekla):
+        def ler(self):
+            lido, mudou = super().ler(), self.chamadas and self.ligacao().parametros["solda"] == ps.TOTAL
+            for s in lido["soldas"]:
+                s["tipo_embaixo"] = embaixo if mudou else s["tipo"]
+            return lido
+    [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
+    novo, y = importado(g.e, x)
+    novo, y = com(novo, y, solda=ps.TOTAL)
+    _dados, feito = enviar(novo, OutroEmbaixo(g.e, x))
+    assert "componentes" not in feito and porque in feito["avisos"][0] and "voltou ao que era" in feito["avisos"][0]
+
+
 def test_tipo_da_solda_que_o_componente_ignora_volta(g):
     [x] = fazer(g, lgm.TOPO, g.v1, g.p1, perna=6.0)
     novo, y = importado(g.e, x)

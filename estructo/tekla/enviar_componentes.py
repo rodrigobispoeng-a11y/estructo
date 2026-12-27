@@ -19,7 +19,7 @@ from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.pecas_soldadas import FILETE, TOTAL, UM_LADO
 from estructo.tekla import perfis as tp
 from estructo.tekla.atualizar_componentes import TOL_ESPESSURA, _difere, _valor, sem_pecas
-from estructo.tekla.ligacoes import mesmos_furos, norma_no_tekla
+from estructo.tekla.ligacoes import mesmos_furos, norma_no_tekla, tipo_de_solda
 from estructo.tekla.marca import iguais, marca
 from estructo.tekla.vinculo import chave_da_peca
 
@@ -225,7 +225,8 @@ class Componentes:
         motivos = {}
         for m in self.mudancas:
             r, lido = respostas.get(m.guid) or {}, lidos.get(m.guid)
-            motivo = r.get("erro") or (None if r.get("mudou") else "o Tekla recusou a mudança") or _diferenca(self.edificio, m.alvo, lido, m.solda)
+            motivo = r.get("erro") or (None if r.get("mudou") else "o Tekla recusou a mudança") or (
+                _diferenca(self.edificio, m.alvo, lido, m.solda) or _lado_de_baixo(self.lido, depois, m))
             if motivo:
                 motivos[m.guid] = motivo
                 if r.get("antes"):
@@ -412,6 +413,22 @@ def _diferenca(edificio, alvo, lido, solda: bool = False) -> str | None:
     # a perna lida é a menor das soldas: com outra maior, alguma não mudou
     if solda and (any("ficou a menor" in n for n in lido.feito.notas) or abs(float(x.parametros.get("perna") or 0.0) - float(alvo.parametros["perna"])) > TOL_ESPESSURA):
         return "a solda dele não mudou como aqui"
+    return None
+
+
+def _lado_de_baixo(antes: dict, depois: dict, m: Mudanca) -> str | None:
+    """O tipo que a ligação guarda é o do lado de cima: o de baixo confere-se nas soldas do componente."""
+    if not any("_type" in k for k in m.atributos):
+        return None
+
+    def soldas(lido):
+        dele = [d for d in lido["soldas"] if (d.get("componente") or {}).get("guid") == m.guid]
+        return dele, [d for d in dele if "NONE" not in str(d.get("tipo_embaixo") or "NONE")]
+    (eram, eram_dos_dois), (sao, dos_dois) = soldas(antes), soldas(depois)
+    if any(tipo_de_solda(str(d["tipo"])) != tipo_de_solda(str(d["tipo_embaixo"])) for d in dos_dois):
+        return "o outro lado de uma solda dele não mudou de tipo"
+    if len(eram) == len(sao) and len(eram_dos_dois) != len(dos_dois):
+        return "uma solda dele mudou de lados"
     return None
 
 

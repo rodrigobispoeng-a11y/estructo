@@ -25,6 +25,7 @@ from estructo.aplicacoes import ligacao_metalica_desenho as de
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import nos_na_base as nb
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import Criterio
 from estructo.modelo import ligacoes_projeto as lgp
 
@@ -597,26 +598,43 @@ def test_a_chapa_que_cresce_sobre_a_placa_muda_a_conta():
 
 
 # --- o chumbador no plano da chapa ----------------------------------------------------------------------------------------
-@pytest.mark.parametrize("quantos", ["6", "8"])
-def test_com_chumbador_no_plano_a_chapa_vai_so_no_pilar(quantos):
-    """Topo da placa a 75 mm e ponta do chumbador de 1" a 9,5 + 3·25,4 + 20 = 105,7 acima dela: com mais 5 mm, a chapa e o tubo não descem de 185,7."""
+@pytest.mark.parametrize("quantos, pe", [("6", 73.8), ("8", 98.8)])
+def test_com_chumbador_no_plano_a_chapa_desce_ate_a_placa_ao_lado_dele(quantos, pe):
+    """Topo da placa a 75 mm e ponta do chumbador de 1" a 9,5 + 3·25,4 + 20 = 105,7 acima dela: com mais 5 mm, o que passa por cima dele não desce de 185,7. O pé, entre o
+    pilar e a arruela de 80, para a 56,6 + 5 = 61,6 do eixo do chumbador, a 140 do pilar. Com seis, 78,4: 3,8 + 70 = 73,8. Com oito, os do meio estão a 53,3 do plano da
+    chapa de 9,5: √(61,6² − 48,6²) = 37,8, 102,2 e 3,8 + 95 = 98,8."""
     p, e = galpao()
     chave = "metalicas_detalhe_chumbadores"
     p.criterios[:] = [c for c in p.criterios if c.chave != chave] + [Criterio(chave, quantos, "edifício", e.id)]
     t = fb.nos_da_fabricacao(e, p.criterios)
     assert not t.sem_no
-    pilares = {q.id for q in e.pilares}
+    pilares = {q.id: q for q in e.pilares}
     do_pe = [(f, no, f.chapas[no.chave]) for f in t.contraventamentos for no in f.nos if no.apoios[0][0] in pilares and f.chapas[no.chave].origem[2] < 1.0]
     assert len(do_pe) == 4
     for f, no, c in do_pe:
-        assert len(no.apoios) == 1
+        assert [q[0] for q in no.apoios] == [no.apoios[0][0], gl.NA_BASE]
         for _i, a, _b, n in f.cortes:
             assert 1000 * (a[2] - RAIO / 1000 * math.hypot(n[0], n[1])) >= 185.7 + 14.9
-        if quantos == "6":                                          # com oito, os do meio deixam livre o plano da chapa junto da alma
-            assert min(1000 * c.ponto(*q)[2] for q in c.contorno) >= 185.7
-        else:
-            base = bn.do_pilar(e, fb.regras(e, p.criterios), [q for q in _prismas(e) if q.id == no.apoios[0][0]])
-            assert not bn.bate(base, t.edificio, f)
+        pontos = [(1000 * abs(q[0] - pilares[no.apoios[0][0]].x), 1000 * q[2]) for q in (c.ponto(*v) for v in c.contorno)]
+        assert [x for x, z in pontos if abs(z - 75.0) < 0.1] == pytest.approx([pe, 3.8], abs=0.1)
+        assert min(z for x, z in pontos if x > pe + 29.0) >= 185.7
+
+
+def test_a_chapa_recortada_aguenta_a_forca_minima():
+    """A borda de baixo passa a 189,2 mm e o eixo da barra bem abaixo: a chapa acima do recorte leva a normal e o momento da excentricidade. Ela cresce no pilar até aguentar os
+    45 kN da 6.1.5.2, e com 5 mm a menos não aguentava. As duas soldas passam com folga."""
+    from estructo.aco import verificacao_chapas_de_no as vc
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.execucao_global import portico_para_consulta
+    p, e = galpao()
+    chave = "metalicas_detalhe_chumbadores"
+    p.criterios[:] = [c for c in p.criterios if c.chave != chave] + [Criterio(chave, "6", "edifício", e.id)]
+    pecas = [x for x in vc.verificar(ve.Verificador(p, e, portico_para_consulta(p, e, "t")), p, e)[0] if "chapa de base" in x.nome]
+    assert len(pecas) == 4
+    for x in pecas:
+        usos = {a.nome: a.aproveitamento for a in x.verificacoes}
+        assert 0.90 < usos["Chapa no recorte do chumbador"] <= 1.0
+        assert usos["Solda da chapa nos perfis"] < 0.5 and usos["Chapa junto da solda nos perfis"] < 0.5
 
 
 def _prismas(e):
@@ -624,14 +642,34 @@ def _prismas(e):
     return prismas(e)
 
 
-def test_a_base_com_chumbador_no_plano_nao_muda_de_conta():
-    """A chapa só no pilar entrega a força a ele: a conta da base continua com a reação inteira no pilar."""
+def _com_seis(placa_y: float, afasta: float):
     p, e = galpao()
     lida = _leitura(p, e)
     x, = _bases(lida, "P1")
-    q = replace(gd.ler(lj.nova(lida, [x]).entrada), placa_y=300.0,
-                furos=lt.Furacao(25.4, "ASTM A36", posicoes=[(i * 210.0, j * 100.0) for i in (-1, 1) for j in (-1, 1)] + [(0.0, -100.0), (0.0, 100.0)]))
-    assert nb.do_lugar(p, e, x, q) == ((), ())
+    q = replace(gd.ler(lj.nova(lida, [x]).entrada), placa_y=placa_y,
+                furos=lt.Furacao(25.4, "ASTM A36", posicoes=[(i * 210.0, j * afasta) for i in (-1, 1) for j in (-1, 1)] + [(0.0, -afasta), (0.0, afasta)]))
+    return q, nb.do_lugar(p, e, x, q)[0]
+
+
+def test_a_base_com_chumbador_no_plano_leva_a_chapa_recortada():
+    """Chumbador do meio a 130 mm: o pé para em 130 − 61,6 = 68,4, isto é, 3,8 + 60 = 63,8. A barra puxa 66 kN e o pilar leva o resto, com a soma igual à reação: a barra
+    sobe 66·0,515 = 34,0 kN e empurra 66·0,857 = 56,6 kN de lado. As duas soldas aparecem na conta, a da placa com os 60 mm do pé."""
+    q, nos = _com_seis(340.0, 130.0)
+    no, = nos
+    assert max(abs(v[1]) for v in no.contorno if v[2] == 0) == pytest.approx(63.8, abs=0.1)
+    q = replace(q, nos=nb.com_forcas(nos, {"ELU": (66.0,)}), casos={"ELU": (34.0, 56.6, 0.0, 0.0, 0.0, 0.0)})
+    g = lt.montar(q)
+    assert {round(1000 * math.dist(s.a, s.b)) for s in g.soldas if s.nome.startswith(f"{lt.NO_DO_PE} na placa")} == {60}
+    barra, pilar = g.extremos
+    assert barra.esforcos["ELU"][0] == 66.0 and pilar.esforcos["ELU"][:3] == pytest.approx((0.0, 0.0, 0.0), abs=0.05)
+    r = lm.calcular(g, rigidez=False)
+    assert r.casos[0].fator == 1.0
+    assert {f"{lt.NO_DO_PE} {onde}, {lado}" for onde in ("na placa", "no pilar") for lado in ("frente", "trás")} <= {v.elemento for v in r.verificacoes}
+
+
+def test_sem_lugar_para_o_pe_a_conta_da_base_nao_muda():
+    """Chumbador do meio a 100 mm: 100 − 61,6 − 3,8 = 34,6, menos que o pé mínimo de 40. A chapa fica só no pilar e entrega a força a ele, com a reação inteira nele."""
+    assert _com_seis(300.0, 100.0)[1] == ()
 
 
 # --- o desenho em 3D ----------------------------------------------------------------------------------------------------

@@ -28,6 +28,19 @@ def _base(p, e, k=0):
     return bn.do_pilar(e, fb.regras(e, p.criterios), [q for q in prismas(e) if q.id == e.pilares[k].id])
 
 
+def _lancar(e, **k) -> str:
+    """A macro «Placa de base» no P1; devolve o id da chapa."""
+    x = lm.LigacaoMetalica("BASE1", lm.BASE, [e.pilares[0].id], lm.conferir(lm.BASE, k))
+    f = gl.gerar(e, x)
+    x.criadas = {}
+    for lista, novas in ((e.chapas_metalicas, f.chapas), (e.parafusos_metalicos, f.parafusos)):
+        for chave, c in novas.items():
+            lista.append(c)
+            x.criadas[chave] = c.id
+    e.ligacoes_metalicas.append(x)
+    return x.criadas["CH"]
+
+
 def test_base_dos_criterios():
     """W 310 × 52,0 (317 × 167) no grout de 50 e chapa de 25: topo a 75 mm. A folha dá chapa de 390 × 430 e chumbadores a 280 × 160."""
     p, e = galpao()
@@ -94,14 +107,32 @@ def test_tubo_grosso_sobe_ate_passar_das_porcas():
 
 
 def test_chumbador_no_plano_da_chapa():
-    """Com seis chumbadores, os do meio ficam no plano da chapa de nó: ela sai soldada só no pilar, acima deles (D-3559), e nenhuma ponta fica no eixo."""
+    """Com seis chumbadores, os do meio ficam no plano da chapa de nó: ela passa por cima deles e desce até a chapa de base entre eles e o pilar (D-3559). A arruela de
+    80 × 80 tem o canto a 56,6 mm do eixo, a 140; com 5 de folga, o pé vai no máximo a 78,4 e, de 5 em 5 a partir da alma (3,8), fica com 70 mm: 73,8. O recorte passa a
+    75 + 9,5 + 3·25,4 + 20 + 5 = 185,7 ou mais do chão."""
     from estructo.modelo import Criterio
     p, e = galpao()
     chave = "metalicas_detalhe_chumbadores"
     p.criterios[:] = [c for c in p.criterios if c.chave != chave] + [Criterio(chave, "6", "edifício", e.id)]
     assert fb.regras(e, p.criterios).chumbadores == 6
     t = fb.nos_da_fabricacao(e, p.criterios)
-    assert not t.sem_no and not _do_pe(t)
+    do_pe = _do_pe(t)
+    assert not t.sem_no and len(do_pe) == 4
+    for f, no, c in do_pe:
+        x0 = next(q for q in e.pilares if q.id == no.apoios[0][0]).x
+        pontos = [(1000 * abs(q[0] - x0), 1000 * q[2]) for q in (c.ponto(*v) for v in c.contorno)]
+        assert max(x for x, z in pontos if z < 75.1) == pytest.approx(73.8, abs=0.1) and min(z for _x, z in pontos) == pytest.approx(75.0, abs=0.01)
+        assert min(z for x, z in pontos if x > 78.4) >= 185.7
+        assert not {k for k in f.soldas if k.startswith("SP")}                  # a solda na placa é a do conjunto do pilar
+
+
+def test_a_chapa_que_contorna_o_chumbador_se_solda_na_base_lancada():
+    """Com a placa de base do modelo de três filas de chumbadores, a do meio no plano da chapa de nó, a solda do pé na placa é uma peça do nó, como na de quatro."""
+    p, e = galpao()
+    b = _lancar(e, no_comprimento=3)
+    t = fb.nos_da_fabricacao(e, p.criterios)
+    (f, no, c), = [q for q in _do_pe(t) if q[1].apoios[0][0] == e.pilares[0].id]
+    assert len(c.contorno) == 8 and [s.principal for k, s in f.soldas.items() if k.startswith("SP")] == [b]
 
 
 def test_base_lancada_vale_no_lugar_da_dos_criterios():

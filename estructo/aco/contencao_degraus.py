@@ -196,14 +196,15 @@ def faixas_da_lateral(d: Degrau, fy: float) -> list[tuple[float, float, float, f
     return [(d.faixa / z * no_piso, d.faixa, z, d.piso, no_piso), (alta / a * (mp(d.lateral) + na_frente), alta, a, d.t, na_frente)]
 
 
-def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, reacao: float = 0.0, local: tuple[float, float] = (0.0, 0.0)) -> list[Conferencia]:
+def da_ligacao(d: Degrau, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, reacao: float = 0.0, local: tuple[float, float] = (0.0, 0.0),
+               axial: float = 0.0) -> list[Conferencia]:
     """`m` e `de_lado`: kN·m numa ponta do degrau, em torno do eixo da longarina e do eixo vertical. O pior sentido de `m` é o que afasta a parte de
     baixo: só a chapa lateral e o piso trabalham; as frentes contam quando `fechado`. `reacao`: kN do degrau, que
     chega junto com o momento dela e vai inteira à borda da frente, a favor da segurança. `local`: o que se soma aos dois momentos por rigidez, e não por
-    equilíbrio: as chapas, escoando, o aliviam, e só o parafuso e a solda o levam."""
+    equilíbrio: as chapas, escoando, o aliviam, e só o parafuso e a solda o levam. `axial`: kN ao longo do degrau, contada na ligação com cantoneiras."""
     if d.gabarito:
         from estructo.aco.degraus_da_escada import da_cantoneira
-        return da_cantoneira(d, m, de_lado, aco, tw, fy_alma, reacao * (0.5 + d.largura / 2 / d.entre), reacao, local)
+        return da_cantoneira(d, m, de_lado, aco, tw, fy_alma, reacao * (0.5 + d.largura / 2 / d.entre), reacao, local, axial)
     fy, fw, saida = aco.fy / GAMA_A1 / 1000, eletrodo("E70XX"), []
     passos = (Passo("M", m, "kN·m"), Passo("M de lado", de_lado, "kN·m"), Passo("V", reacao, "kN"))
     m, de_lado = 1000 * m, 1000 * de_lado

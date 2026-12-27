@@ -25,7 +25,7 @@ NA_ALMA = 0.6                                                # parte do momento 
 PSI0 = 0.7                                                   # NBR 8681, Tabela 6: a ação variável que não é a principal
 FIRME = 1e7                                                  # kN/m e kN·m/rad: solda
 APERTOS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)                   # vezes a rigidez calculada da ligação com cantoneiras: da folga nos furos ao parafuso que aperta (D-4343)
-FRAGEIS = ("Parafuso", "Solda", "Piso puxado", "Flexão da prancha")
+FRAGEIS = ("Parafuso", "Solda", "Piso puxado", "Arruela", "Flexão da prancha")
 PERTO = 0.01                                                 # m: nós mais juntos que isto viram um
 
 
@@ -185,7 +185,7 @@ def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variav
     fora, tw = cg.fora_do_centro(sec), 1000 * sec.tw
     for (qual, m, de_lado), (a, b) in itertools.product(((d, e.degrau, e.de_lado), *zip(ultimo, e.ultimo, e.ultimo_de_lado)), ((1.0, PSI0), (PSI0, 1.0))):          # a principal: o corrimão ou a sobrecarga
         v, concentra = reacao[0] + b * reacao[1], CONCENTRA * m if d.fechado else 0.0
-        for c in cg.da_ligacao(qual, a * m + v * fora, a * de_lado, aco, tw, fy_da_longarina, v + a * e.corte, (a * concentra, a * e.local)):
+        for c in cg.da_ligacao(qual, a * m + v * fora, a * de_lado, aco, tw, fy_da_longarina, v + a * e.corte, (a * concentra, a * e.local), a * e.puxa):
             saida.append(replace(c, passos=(Passo("M do corrimão", m, "kN·m"), Passo("da reação fora do centro", v * fora, "kN·m"), *c.passos)))
     if d.fmd:                                                # a longarina do corrimão puxa a outra pelos degraus
         saida.append(Conferencia("Parafuso na madeira", "EN 1995-1-1, 8.2.3", e.puxa / 2, d.pino, passos=(Passo("força ao longo do degrau", e.puxa, "kN"),)))

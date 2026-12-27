@@ -171,24 +171,25 @@ def pino(classe: str, umidade: str, t: float, d: float, fu: float, ate_a_ponta: 
     return min(johansen, 2 * ate_a_ponta * t * m.fvd) / 1000
 
 
-def da_cantoneira(d, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, fv: float, reacao: float, local: tuple[float, float] = (0.0, 0.0)) -> list[Conferencia]:
+def da_cantoneira(d, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, fv: float, reacao: float, local: tuple[float, float] = (0.0, 0.0),
+                  axial: float = 0.0) -> list[Conferencia]:
     """As duas abas e os parafusos de uma ponta do degrau (D-4343). `m` e `de_lado`: kN·m em torno do eixo da longarina e da vertical, como em
-    `contencao_degraus.da_ligacao`; `fv`: kN no parafuso mais carregado e `reacao`, na ponta toda. A reação entra na linha dos furos do piso e chega à alma pelos parafusos dela: o
+    `contencao_degraus.da_ligacao`; `fv`: kN no parafuso mais carregado `reacao` e `axial`, ao longo do degrau: na ponta toda. A reação entra na linha dos furos do piso e chega à alma pelos parafusos dela: o
     momento dessa distância e metade de `m` são de cada parafuso, que faz binário com a quina ou com a ponta da aba, a mais perto dele."""
     fy, saida = aco.fy / GAMA_A1 / 1000, []
     da_quina, braco = d.gabarito, min(d.gabarito, d.aba - d.gabarito)
     furo = d.parafuso + 1.6
-    passos = (Passo("M", m, "kN·m"), Passo("M de lado", de_lado, "kN·m"), Passo("força no parafuso, na alma", fv, "kN"), Passo("da quina ao furo", da_quina, "mm"), Passo("braço", braco, "mm"))
+    passos = (Passo("M", m, "kN·m"), Passo("M de lado", de_lado, "kN·m"), Passo("força no parafuso, na alma", fv, "kN"), Passo("força ao longo do degrau", axial, "kN"), Passo("da quina ao furo", da_quina, "mm"), Passo("braço", braco, "mm"))
     m, de_lado = 1000 * m, 1000 * de_lado
     fragil, de_lado_fragil = m + 1000 * local[0], de_lado + 1000 * local[1]
 
     def puxa(m_, lado_):
-        return (m_ / 2 + fv * da_quina) / braco + lado_ / d.entre
+        return (m_ / 2 + fv * da_quina) / braco + lado_ / d.entre + axial / 2
     c = lg.combinados(puxa(fragil, de_lado_fragil), fv, d.parafuso, lg.classe("ASTM A325"))
     saida.append(Conferencia("Parafuso do degrau", c.item, c.sd, c.rd, "", passos=(*passos, *c.passos)))
     largura = d.faixa - furo
     ao_meio = da_quina - d.lateral / 2                       # até o meio da outra aba (AISC Steel Construction Manual, 14ª ed., parte 9, b nas cantoneiras)
-    momento = m / 2 + (fv + de_lado / d.entre) * ao_meio
+    momento = m / 2 + (fv + de_lado / d.entre + axial / 2) * ao_meio
     saida.append(Conferencia("Flexão da cantoneira", "5.4.2", momento / 1000, largura * d.lateral ** 2 / 4 * fy / 1000, "kN·m", passos=(
         *passos, Passo("do furo ao meio da outra aba", ao_meio, "mm"), Passo("largura sem o furo", largura, "mm"), Passo("t", d.lateral, "mm"), Passo("fy", aco.fy, "MPa"))))
     if d.grade:                                              # as portantes, soldadas dos dois lados na aba
@@ -199,7 +200,7 @@ def da_cantoneira(d, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: flo
         saida.append(cordao("Solda do degrau", math.hypot(q, 1000 * 4 * reacao / (2 * n * d.aba)), perna, eletrodo("E70XX"), *passos))
     else:
         nome, rd = d.no_piso
-        ft, corre = fragil / 2 / braco, de_lado_fragil / d.entre
+        ft, corre = fragil / 2 / braco, de_lado_fragil / d.entre + axial / 2
         c = lg.combinados(ft, corre, d.parafuso, lg.classe(nome))
         saida.append(Conferencia("Parafuso do piso na cantoneira", c.item, c.sd, c.rd, "", passos=(*passos, *c.passos)))
         saida.append(Conferencia(*(("Arruela na madeira", "EN 1995-1-1, 8.5.2") if d.fmd else ("Piso puxado pelo parafuso", "5.4.2")), ft, rd, passos=passos))

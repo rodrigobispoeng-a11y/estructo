@@ -215,6 +215,9 @@ def test_ligacao_da_cantoneira_a_mao():
     assert (c["Flexão da cantoneira"].sd, c["Flexão da cantoneira"].rd) == (pytest.approx(0.3814, abs=0.0002), pytest.approx(0.4740, abs=0.0002))
     assert (c["Flexão do piso na ligação"].sd, c["Flexão do piso na ligação"].rd) == (pytest.approx(0.4), pytest.approx(0.6873, abs=0.0002))
     assert c["Piso puxado pelo parafuso"].sd == pytest.approx(7.018, abs=0.001)
+    # mais 3 kN ao longo do degrau, 1,5 em cada parafuso: 15,66 kN na alma e 381,4 + 1,5 · 30,24 = 426,8 kN·mm na aba
+    c = {x.titulo: x for x in dc.da_cantoneira(_degrau(), 0.4, 0.2, aco("ASTM A36"), 7.1, 250.0, 5.0, 8.0, axial=3.0)}
+    assert c["Flexão da alma da longarina"].sd == pytest.approx(15.658, abs=0.002) and c["Flexão da cantoneira"].sd == pytest.approx(0.4268, abs=0.0002)
 
 
 def test_ligacao_da_prancha_a_mao():
@@ -241,9 +244,10 @@ def test_piso_puxado_a_mao():
 
 def test_fica_o_quadro_menos_solicitado_e_o_parafuso_passa_em_todos():
     def quadro(aba, parafuso):
-        return [Conferencia("Flexão da cantoneira", "", aba, 1.0), Conferencia("Parafuso do degrau", "", parafuso, 1.0)]
+        return [Conferencia("Flexão da cantoneira", "", aba, 1.0), Conferencia("Parafuso do degrau", "", parafuso, 1.0), Conferencia("Arruela na madeira", "", parafuso, 1.0)]
     casos = corrimao_na_escada.do_melhor_quadro([quadro(1.3, 0.2), quadro(0.8, 0.5), quadro(0.9, 0.7)])
     assert [x.sd for x in casos if x.titulo == "Flexão da cantoneira"] == [0.8] and max(x.sd for x in casos if x.titulo == "Parafuso do degrau") == 0.7
+    assert max(x.sd for x in casos if x.titulo == "Arruela na madeira") == 0.7
 
 
 # ---------------------------------------------------------------------------------------------------- no processamento
@@ -263,7 +267,8 @@ def test_medidas_de_partida_passam_sem_guarda_corpo(tipo, onde):
 
 @pytest.mark.parametrize("tipo", TIPOS)
 def test_a_forca_no_corrimao_passa_pelos_degraus(tipo):
-    p, e, c = _montada("em U", {**TIPOS[tipo], "espessura": 6.35, "cantoneira": 'L 3" × 1/2"', "longarina": 'U 12" × 37,00', "diametro": '5/8"', "prancha": 50.0, "madeira": "D60"})
+    p, e, c = _montada("em U", {**TIPOS[tipo], "espessura": 6.35, "cantoneira": 'L 3" × 1/2"', "longarina": 'U 12" × 37,00', "diametro": '5/8"', "prancha": 50.0, "madeira": "D60",
+                                   "aco": "ASTM A572 Gr. 50" if tipo == "madeira" else "ASTM A36"})
     giro._guarda_corpo(e, c)
     r = giro._verificar(p, e)
     linhas = [x for x in r.perfis if x.nome.endswith("-corrimão")]

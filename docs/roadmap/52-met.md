@@ -56,6 +56,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9s Macro que passa de uma repetição para várias, ou volta, guarda as barras e os suportes da primeira; a barra que sai leva a ligação dela
 - [x] MET.9t Torção que a chapa do suporte leva à viga, ao banzo ou ao pilar, e flexão da terça que segura a chapa no banzo em U de pé (D-3777)
 - [x] MET.9v Nervura central com chanfro na chapa do suporte da terça e da longarina, com os parafusos dos dois lados dela: cálculo, critério, 3D, prancha e importação (D-4070)
+- [x] MET.9w Unir duas ou mais terças com transpasse: no apoio entra o transpasse do encontro, no meio do vão o perfil volta a ser corrido (D-4071)
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)
 
 **D. Ligações por elementos finitos (como o IDEA StatiCa e o CYPE Connect; escopo, seção 3.1)**
@@ -192,23 +193,34 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29n Detalhe do nó de treliça com ponto de trabalho, triângulo de inclinação e a ponta rasgada do tubo, pelas convenções do manual do SENAI
 - [x] MET.29o Chapa de nó, rasgos e começo das barras em múltiplos de 5 mm, para fora, na conta, no DXF e no 3D, como critério da ligação
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
+- [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
 - [x] MET.28d Cantoneiras na alma pelas macros e no «Importar ligações»; ligação típica dos critérios na viga inclinada e no pilar U (D-3421)
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
+- [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)
+- [ ] MET.28g2 Comparar com o CYPE Connect a chapa de topo e a cantoneira soldada em viga com viga (D-3422 e D-3670)
 - [x] MET.28h Raio do canto do recorte também nas cantoneiras e na chapa de topo em viga com viga, no 3D, na prancha e no CNC (D-3263)
-- [ ] MET.28i Raio do canto do recorte no envio ao Tekla, sem mudar o que se lê de volta (D-3263)
+- [x] MET.28i Raio do canto do recorte no envio ao Tekla, sem mudar o que se lê de volta (D-3263)
+- [ ] MET.28l Raio do recorte no Tekla também no perfil U e com o arco junto da mesa, que lá deixa a mesa inteira (D-3263); até lá o canto vai vivo
 - [ ] MET.28j Alça do comprimento da cantoneira no desenho («Ligar peças», MET.36): por enquanto só as linhas de parafusos mudam por clique
 - [x] MET.25b Resistência das soldas lançadas com os esforços do pórtico, símbolo de solda (AWS A2.4) nas vistas dos conjuntos e `IfcElementAssembly` por conjunto no IFC (D-3410 a D-3412). Pronto com ok visual
 - [x] AS.8 «Listas e lotes» das peças de aço: busca por propriedade salva com nome, peso e centro de gravidade da seleção (também no 3D), lote e fase por peça e
   lista de material em planilha `.xlsx` (pedido do Eng. Rodrigo, 25/12/2026; D-3640 e D-3641). Ok visual em 26/12/2026
-- [ ] AS.8b Cores por lote ou fase no 3D, lote no painel Propriedades e na lista das pranchas, parafusos por lote, buscas no template do escritório
+- [x] AS.8b Cores por lote ou fase no 3D, lote no painel Propriedades e na lista das pranchas, parafusos por lote, buscas no template do escritório (D-3642 e D-3643). Pronto com ok visual
+- [ ] AS.8c Cada trecho da viga na cor do lote dele (D-3643)
 - [x] MET.25c Soldas lançadas no processamento global, na Central de avisos e no relatório dos perfis; força da mesa da viga nos enrijecedores (D-3413). Pronto com ok visual
 - [x] MET.25d Solda do enrijecedor com o desconto do que a mesa e a alma do pilar resistem sozinhas (NBR 8800, 5.7; D-3414) e com a viga de altura variável (D-3415)
 - [x] MET.25e Critério «Soldas» no mapa de cores: cordões no 3D e a pior solda de cada peça na planta. Pronto com ok visual
 - [x] MET.25f Alma do pilar no nó: cisalhamento do painel entre as mesas das vigas (NBR 8800, 5.7.7; D-3417), medidas mínimas do enrijecedor (5.7.9.5; D-3416) e solda dele na mesa inclinada do pilar de altura variável (D-3418)
 - [x] MET.25g Chapa de reforço e enrijecedor diagonal na alma do pilar (NBR 8800, 5.7.7.2 e 5.7.7.3; D-3419) e resistência do próprio enrijecedor (5.7.9.1 a 5.7.9.4; D-3920). Pronto com ok visual
-- [x] MET.41 [validação] Símbolo + da solda no ponto clicado, um por conjunto, no 3D e nas vistas de trabalho; apagar o símbolo separa as peças
+- [x] MET.25h [validação] Chapa de reforço com a borda na inclinação do pilar de altura variável (D-3921) e contra a instabilidade da alma (NBR 8800, 5.7.6.4; D-3922); força das mesas das vigas no pilar sem enrijecedor (5.7.2 a 5.7.6; D-3923). Pronto com ok visual
+- [x] MET.25i [validação] Chapa de topo do pilar como enrijecedor da mesa de cima da viga (NBR 8800, 5.7.9; D-3924) e mísula na força das mesas (D-3925). Pronto com ok visual
+- [x] MET.25j [validação] Macro que lança a chapa de reforço da alma do pilar no 3D, com a solda e os enrijecedores encurtados até ela (NBR 8800, 5.7.7.2; D-3926 e D-3927). Pronto com ok visual
+- [x] MET.25k Resistência da solda da mesa inclinada da mísula no pilar, na chapa de ligação e na mesa da viga (NBR 8800, 6.2.5; D-3928 e D-3929)
+- [x] MET.25l Resistência das soldas da alma da mísula na mesa dela, na viga e no pilar ou na chapa de ligação (NBR 8800, 6.2.5; D-4000)
+- [x] MET.25m Ponta da mesa da mísula em bisel, rente ao pilar ou à chapa: opção do joelho e da cumeeira, no 3D, na solda, na prancha da chapa, no CNC e no IFC (D-4001)
+- [x] MET.41 [validação] Símbolo + da solda no centro de gravidade do conjunto, um por conjunto, no 3D e nas vistas de trabalho; apagar o símbolo separa as peças
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
 - [x] MET.22b Chapas de nó da treliça e pontas dos contraventamentos, com o comprimento de corte e o nome dos nós (D-3400 e D-3401)
@@ -297,6 +309,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.10c Escada marinheiro: força de quem sobe no perfil que a segura (flexão, alma e mesa) e solda da travessa no pilar (D-3810 a D-3812)
 - [x] AS.10e Escada marinheiro: travessa que alcança as mesas do pilar alto e escada fora do eixo do pilar
 - [x] AS.10f Escada marinheiro: parede do pilar em tubo ou U sob a travessa e torção dos perfis que a seguram (D-3813, D-3814)
+- [x] AS.10g Escada marinheiro: flecha dos perfis e pilar treliçado inteiro com quem sobe, e solda do braço direto no perfil (D-3815 a D-3817)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 - [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão

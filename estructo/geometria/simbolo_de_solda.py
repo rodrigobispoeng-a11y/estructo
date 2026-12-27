@@ -1,12 +1,12 @@
 """O símbolo de solda (o +) de cada conjunto soldado: onde fica no espaço (MET.41, pedido do Eng. Rodrigo de 27/12/2026). Sem Qt.
 
-O lugar clicado fica guardado na solda, nos eixos de uma das peças dela: quando a peça anda, gira ou é copiada, o símbolo vai junto. O conjunto
-tem um símbolo só, por mais soldas que tenha; a solda de obra entre dois conjuntos tem o dela. Sem lugar guardado (solda de macro, chapa que
-nasce soldada, arquivo antigo), o símbolo fica no meio da borda da chapa que está junto da outra peça.
+O conjunto tem um símbolo só, por mais soldas que tenha, no centro de gravidade das peças dele. A solda de obra une dois conjuntos sem fazer
+deles uma peça: o símbolo dela fica na emenda, no meio da borda da chapa que está junto da outra peça.
 """
 from __future__ import annotations
 
 import math
+from functools import lru_cache
 
 import numpy as np
 
@@ -34,66 +34,61 @@ def grupos(soldas) -> list[list[ps.SoldaMetalica]]:
     return list(saida.values())
 
 
-def do_grupo(soldas, solda) -> list[ps.SoldaMetalica]:
-    return next((g for g in grupos(soldas) if any(s is solda for s in g)), [])
-
-
 def soldas_do_simbolo(edificio, ids) -> list[str]:
     """Todas as soldas dos símbolos escolhidos (`ids` pode trazer outras coisas): apagar o símbolo desfaz todas elas."""
     ids = set(ids)
     return [s.id for g in grupos(edificio.soldas_metalicas) if any(s.id in ids for s in g) for s in g] if ids else []
 
 
-# --- o lugar na peça ----------------------------------------------------------------------------------------------------
-def guardar(edificio, solda, ponto) -> tuple[str, tuple, bool]:
-    """(peça, lugar nos eixos dela, medido da ponta final) para o ponto do espaço. De preferência numa chapa, que anda com o que se solda."""
-    chapas = [c for c in edificio.chapas_metalicas if c.id in solda.ids]
-    if chapas:
-        c = min(chapas, key=lambda c: min(pa.ate_o_ponto(q, ponto) for q in pa.trechos_da_chapa(c)))
-        return c.id, tuple(map(float, c.no_plano(ponto))), False
-    por = _por_peca(edificio, solda.ids)
-    ident = min((i for i in solda.ids if por.get(i)), key=lambda i: min(pa.ate_o_ponto(q, ponto) for q in por[i]), default="")
-    if not ident:
-        return "", tuple(map(float, ponto)), False
-    comeco, fim = por[ident][0], por[ident][-1]
-    a, b = comeco.local(ponto) - (comeco.s0, 0, 0), fim.local(ponto) - (fim.s1, 0, 0)
-    do_fim = bool(abs(b[0]) < abs(a[0]))
-    return ident, tuple(map(float, b if do_fim else a)), do_fim
-
-
-def _por_peca(edificio, ids) -> dict[str, list]:
-    por: dict[str, list] = {}
-    for q in pa.prismas(edificio, set(ids), inteiras=True, quebradas=True):
-        por.setdefault(q.id, []).append(q)
-    return por
-
-
-def _guardado(s, chapas: dict, por: dict) -> tuple | None:
-    if s.simbolo is None or s.simbolo_em not in s.ids:                # a peça que o levava saiu da solda
-        return None
-    if (c := chapas.get(s.simbolo_em)) is not None:
-        x, y, z = s.simbolo
-        return tuple(o + x * a + y * b + z * n for o, a, b, n in zip(c.origem, c.u, c.v, c.normal))
-    if not (qs := por.get(s.simbolo_em)):
-        return None
-    q = qs[-1] if s.simbolo_do_fim else qs[0]
-    return _t(q.origem + q.R @ (np.array(s.simbolo) + (q.s1 if s.simbolo_do_fim else q.s0, 0.0, 0.0)))
-
-
+# --- o lugar ------------------------------------------------------------------------------------------------------------
 def lugares(edificio, dos_grupos) -> list[tuple | None]:
     """O ponto do símbolo de cada grupo de soldas, em m."""
     chapas = {c.id: c for c in edificio.chapas_metalicas}
-    donas = [dona(g) for g in dos_grupos]
-    por = _por_peca(edificio, {i for s in donas for i in s.ids if i not in chapas})
-    return [_guardado(s, chapas, por) or _automatico(s, chapas, por) for s in donas]
+    por: dict[str, list] = {}
+    perfis = {i for g in dos_grupos for s in g for i in s.ids if i not in chapas}
+    for q in pa.prismas(edificio, perfis, quebradas=True) if perfis else ():
+        por.setdefault(q.id, []).append(q)
+    return [_na_emenda(g[0], chapas, por) if g[0].uniao == ps.OBRA else centro_de_gravidade({i for s in g for i in s.ids}, chapas, por)
+            for g in dos_grupos]
 
 
-def dona(grupo) -> ps.SoldaMetalica:
-    """A solda que dá o lugar: a que tem o ponto clicado ou, sem nenhuma, a primeira."""
-    return next((s for s in reversed(grupo) if s.simbolo is not None and s.simbolo_em in s.ids), grupo[0])
+def centro_de_gravidade(ids, chapas: dict, por: dict) -> tuple | None:
+    """m, das peças juntas, todas de aço. O furo e o esquadro da ponta não contam: mudam o centro em milímetros."""
+    massa, momento = 0.0, np.zeros(3)
+    for i in sorted(ids):
+        cheio = chapas[i].cheio if i in chapas else 1.0
+        for q in pa.trechos_da_chapa(chapas[i]) if i in chapas else por.get(i, ()):
+            v, m = _momentos(q.secao, q.secao1, q.vazio, q.s0, q.s1)
+            massa += v * cheio
+            momento += (v * q.origem + q.R @ m) * cheio
+    return _t(momento / massa) if massa > 0 else None
 
 
-def _automatico(s, chapas: dict, por: dict) -> tuple | None:
+@lru_cache(maxsize=4096)
+def _momentos(secao, secao1, vazio, s0: float, s1: float) -> tuple[float, np.ndarray]:
+    """(volume, volume × centro), nos eixos do prisma. Regra de Simpson, exata até o 3º grau: vale para a seção que varia por igual."""
+    a, b = np.array(secao, float), np.array(secao1 or secao, float)
+    volume, momento = 0.0, np.zeros(3)
+    for peso, t in ((1, 0.0), (4, 0.5), (1, 1.0)):
+        area, estatico = _area((1 - t) * a + t * b)
+        if len(vazio) > 2:
+            menos, seu = _area(np.array(vazio, float))
+            area, estatico = area - menos, estatico - seu
+        p = peso * (s1 - s0) / 6
+        volume += p * area
+        momento += p * np.array([area * (s0 + t * (s1 - s0)), *estatico])
+    return volume, momento
+
+
+def _area(p: np.ndarray) -> tuple[float, np.ndarray]:
+    """(área, área × centro) do polígono, pelo teorema de Green, em qualquer sentido."""
+    q = np.roll(p, -1, 0)
+    c = p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]
+    sinal = math.copysign(1.0, c.sum())
+    return sinal * c.sum() / 2, sinal * ((p + q) * c[:, None]).sum(0) / 6
+
+
+def _na_emenda(s, chapas: dict, por: dict) -> tuple | None:
     ids = [i for i in s.ids if i in chapas or por.get(i)]
     if len(ids) < 2:
         return None

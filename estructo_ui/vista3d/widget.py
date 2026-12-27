@@ -616,7 +616,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             botao(chave, nome_icone, dica, menus[chave])
         # R.12: cores pelo aproveitamento; aparece quando a janela principal liga a vista aos resultados
         self.botao_mapa = botao("mapa", "escala_cores", "Aproveitamento: colorir os elementos pelo aproveitamento ou pela "
-                                "situação do último processamento")
+                                "situação do último processamento, ou as peças de aço pelo lote ou pela fase")
         self.botao_mapa.setCheckable(True)
         self.botao_mapa.setVisible(False)
         self.botoes_flutuantes.pop("mapa")           # não é um dos grupos de sempre da barra
@@ -1051,8 +1051,6 @@ class Vista3D(PlanosDeCorte, QWidget):
                     self._pedir_previa_plano(*interator.GetEventPosition())
                 elif self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
                     self.previa_de_medicao(*interator.GetEventPosition())
-                elif self.simbolos.pedindo and estilo.GetState() == 0:             # MET.41
-                    self.simbolos.apontar(*interator.GetEventPosition())
                 elif self.modo_volumetria is not None and estilo.GetState() == 0:   # N.2b: prévia do sólido
                     self.previa_de_volumetria(*interator.GetEventPosition())
                 elif self.preselecao_ligada and estilo.GetState() == 0:          # 27/11/2026: pré-seleção
@@ -1338,9 +1336,6 @@ class Vista3D(PlanosDeCorte, QWidget):
             return ""
         if self.modo_volumetria is not None and self._volumetria_continua():   # N.2b: ponto do sólido
             self._clique_de_volumetria(x, y)
-            return ""
-        if self.simbolos.pedindo:                      # MET.41: o clique é o lugar da solda
-            self.simbolos.clicar(x, y)
             return ""
         if self.corte_pela_face:                       # 22/12/2026: o plano nasce na face clicada
             self.criar_plano_na_face(x, y)

@@ -109,7 +109,11 @@ class PrismaDeAco:
 
 
 def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
-    return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.normal, c.u, c.v]), tuple(map(tuple, c.contorno)), *c.faixa)
+    R = np.column_stack([c.normal, c.u, c.v])
+    if c.biseis:                                             # MET.25m
+        atras, frente = (tuple(map(tuple, f)) for f in c.nas_faces)
+        return PrismaDeAco(c.id, np.array(c.origem, float), R, atras, *c.faixa, secao1=frente)
+    return PrismaDeAco(c.id, np.array(c.origem, float), R, tuple(map(tuple, c.contorno)), *c.faixa)
 
 
 def trechos_da_chapa(c: ps.ChapaMetalica) -> list[PrismaDeAco]:
@@ -330,13 +334,6 @@ def folga(a: list[PrismaDeAco], b: list[PrismaDeAco], basta: float = 0.0) -> flo
                     if melhor <= basta:
                         return melhor
     return melhor
-
-
-def ate_o_ponto(q: PrismaDeAco, ponto) -> float:
-    """m, do ponto à caixa do prisma nos eixos dele."""
-    s, *uv = (np.asarray(ponto) - q.origem) @ q.R
-    faixas = [(q.s0, q.s1), *((min(xs), max(xs)) for xs in zip(*q.secao))]
-    return math.hypot(*(max(lo - c, c - hi, 0.0) for c, (lo, hi) in zip((s, *uv), faixas)))
 
 
 def _ate(x: PrismaDeAco, y: PrismaDeAco, basta: float = 0.0) -> float:
@@ -563,7 +560,13 @@ def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
     if chapa.grade:
         return _solido(edificio, chapa, TIPO_CHAPA, _da_grade(chapa), area * chapa.espessura / 1000.0 * chapa.cheio)
-    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
+    ponto = chapa.ponto
+    if chapa.biseis:                                         # cada canto do contorno vai ao lugar dele na face
+        na_face = {z: dict(zip(map(tuple, chapa.contorno), face)) for z, face in zip(chapa.faixa, chapa.nas_faces)}
+
+        def ponto(x, y, z):
+            return chapa.ponto(*na_face[z].get((x, y), (x, y)), z)
+    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
 
 
 def contornos_dos_oblongos(chapa: ps.ChapaMetalica) -> list[list[tuple[float, float]]]:

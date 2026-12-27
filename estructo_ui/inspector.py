@@ -26,6 +26,7 @@ from estructo_ui.cartao_resultado import CartaoResultado
 from estructo_ui.entrada import (
     MISTO, BarraAplicarCancelar, CampoChave, CampoEscolha, CampoNumerico, CampoSegmentado, Mensagem)
 from estructo_ui.janelas.croqui_calculadora import FiguraElemento
+from estructo_ui.lotes_tela import FaixaDeLotes
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.textos_tela import TEXTOS_COMPLETOS
@@ -289,6 +290,8 @@ class Inspector(QWidget):
         caixa_cartao.setContentsMargins(8, 0, 8, 4)
         caixa_cartao.addWidget(self.cartao)
         coluna.addLayout(caixa_cartao)
+        self.lotes = FaixaDeLotes()               # AS.8b: o lote e a fase da peça de aço
+        coluna.addWidget(self.lotes)
         self.busca = QLineEdit()                  # AB.6: busca de propriedade nos painéis longos
         self.busca.setObjectName("buscaPropriedade")
         self.busca.setPlaceholderText("Buscar propriedade…")
@@ -364,6 +367,7 @@ class Inspector(QWidget):
         self.faixa_conjuntos.hide()
         self.botao_tipos.hide()
         self.cartao.mostrar(None)
+        self.lotes.esconder()
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
         self.simbolo.clear()
@@ -433,6 +437,7 @@ class Inspector(QWidget):
         self.faixa_conjuntos.hide()
         self.botao_tipos.hide()
         self.cartao.mostrar(None)
+        self.lotes.esconder()
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
         self.simbolo.clear()
@@ -464,8 +469,10 @@ class Inspector(QWidget):
         else:
             self.limpar(outro.titulo.text(), outro.dica.text())
         self.cartao.repetir(outro.cartao)
+        self.lotes.repetir(outro.lotes)
 
     def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str) -> None:
+        """A faixa do lote fica (AS.8b): quem seleciona a preenche ou esconde em seguida, e o Tab passa do lote para a fase."""
         self._soltar_painel()
         self.descricao, self.objetos = descricao, list(objetos)
         self.partes = [(descricao, self.objetos)]

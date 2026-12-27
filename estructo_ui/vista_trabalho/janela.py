@@ -26,7 +26,6 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import edicao_especial as ee
 from estructo.modelo import conjunto_de_pecas as cp
 from estructo.modelo import fechamentos as fc
-from estructo.modelo import layers_modelo as lm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import nos_metalicos as nm
@@ -231,7 +230,7 @@ class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.Mod
             self.acoes[nome] = acao
         barra.addSeparator()
         for nome, texto, desenho, dica, funcao in (
-                ("soldar", "Soldar", "soldar_pecas", "Une as peças num conjunto de fábrica, numa peça composta ou com solda de obra. Escolha as peças e clique no lugar da solda, que fica marcado com um +.", self.soldar_escolhidas),
+                ("soldar", "Soldar", "soldar_pecas", "Une as peças num conjunto de fábrica, numa peça composta ou com solda de obra. O conjunto fica marcado com um + no centro de gravidade.", self.soldar_escolhidas),
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
                 ("posicao", "Posição", "posicao_perfil",               # MET.32
                  "Põe o perfil ao lado, acima ou abaixo da linha, gira, desloca, avança as pontas e encosta noutra peça.", self.abrir_posicao),
@@ -454,7 +453,7 @@ class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.Mod
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA,
                                                                              bm.TRAVESSA_DE_ESCADA, *bm.FORA_DO_PORTICO)}
-        self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
+        self._pintar()
         self._retas = {}
         self._reler_simbolos()
         self._reler_ligacao()
@@ -793,9 +792,6 @@ class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.Mod
         if ferramenta == qd.BARRA:
             self.lancar(*pontos)
             return
-        if ferramenta == qd.SOLDAR:
-            self._ponto_da_solda(pontos[0])
-            return
         if self.ajuste:
             self._pontos_do_ajuste(pontos)
             return
@@ -1004,6 +1000,7 @@ class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.Mod
             self.elementoClicado.emit("", True)
         janela.pecasEscolhidas.connect(escolher)
         janela.centroPedido.connect(self.mostrar_centro_de_gravidade)
+        janela.coresPedidas.connect(self.colorir_por)                          # AS.8b
         return janela
 
     def mostrar_centro_de_gravidade(self, ponto, ids) -> None:

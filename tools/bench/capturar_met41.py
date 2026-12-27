@@ -1,6 +1,6 @@
 """Capturas da MET.41 (o + da solda): xvfb-run -a -s "-screen 0 1760x1000x24" python tools/bench/capturar_met41.py <pasta> [trabalho|principal].
 
-`trabalho`: a sequência Soldar, clique, símbolo e Delete no 3D da vista de trabalho, com os quadros para o GIF. `principal`: o 3D da janela principal."""
+`trabalho`: a sequência Soldar, símbolo e Delete no 3D da vista de trabalho, com os quadros para o GIF. `principal`: o 3D da janela principal."""
 from __future__ import annotations
 
 import sys
@@ -11,7 +11,7 @@ sys.path[:0] = [str(RAIZ), str(RAIZ / "tests"), str(RAIZ / "tools" / "bench")]
 
 
 def cena():
-    """P1 com três chapas na face dele (uma já soldada pelo clique, duas soltas) e o resto do galpão da MET.25."""
+    """P1 com três chapas na face dele (uma já soldada, duas soltas) e o resto do galpão da MET.25."""
     from capturar_met25 import montar
 
     from estructo.aplicacoes import lancar_pecas as lp
@@ -29,6 +29,7 @@ def trabalho(saida: Path) -> None:
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
+    from estructo_ui.janelas.pecas_soldadas import JanelaSoldar
     from estructo_ui.tema.qt import aplicar_tema
     from estructo_ui.vista_trabalho import quadro as qd
     from estructo_ui.vista_trabalho.janela import JanelaVistaTrabalho
@@ -73,20 +74,15 @@ def trabalho(saida: Path) -> None:
         j._pecas_da_solda({i})
         gravar()
     QTest.keyClick(j, Qt.Key.Key_Return)
-    gravar()
-    for x in (-0.03, 0.02, 0.06, 0.1):
-        ir((x, -0.123, 1.05))
-        gravar()
-    ir((0.1, -0.123, 1.12))
-    gravar(vezes=2)
-    ir((0.1, -0.123, 1.12), clicar=True)
-    gravar(j.janela_soldar, 4)
-    j.janela_soldar.soldar()
+    dialogo = next(d for d in j.findChildren(JanelaSoldar) if d.isVisible())
+    gravar(dialogo, 4)
+    dialogo.soldar()
     j.recarregar()
     j.definir_selecao(())
-    gravar(vezes=4)
     from estructo.aplicacoes import simbolos_de_solda as ss
     m = next(m for m in ss.marcas(e) if pilar in m.pecas)
+    q.ir_ate((0.0, 0.0, 2.3), 2.1)
+    gravar(vezes=4)
     ir(m.ponto, clicar=True)
     gravar(vezes=4)
     j.apagar_escolhidos()
@@ -97,7 +93,7 @@ def trabalho(saida: Path) -> None:
     j.abrir_vista(v)
     q = j.quadro
     q._ajuste()
-    q._centro, q._escala = (0.0, 1.3), 400.0
+    q._centro, q._escala = (m.ponto[0], 2.3), 160.0
     QTest.qWait(80)
     j.grab().save(str(saida / "met41-vista-plana.png"))
 
@@ -143,20 +139,16 @@ def principal(saida: Path) -> None:
     v3.enquadrar(set(soltas) | {e.chapas_metalicas[0].id})
     j._selecionar_do_3d({pilar, *soltas})
     girar()
-    assert j.soldar_pecas() is None and v3.simbolos.pedindo
-    (x, y), = v3.simbolos.projetar([(0.1, -0.123, 1.12)])[0]
-    v3.simbolos.apontar(round(x), round(y))
-    gravar("3d-pede-o-ponto")
-    v3.clicar(round(x), round(y))
-    girar()
-    from estructo_ui.janelas.pecas_soldadas import JanelaSoldar
-    dialogo = next(d for d in j.findChildren(JanelaSoldar) if d.isVisible())
+    dialogo = j.soldar_pecas()
     dialogo.uniao.definir_valor(ps.FABRICA)
     assert dialogo.soldar()
     girar()
     j._selecionar_do_3d(())
+    from estructo.aplicacoes import simbolos_de_solda as ss
+    m = next(m for m in ss.marcas(e) if pilar in m.pecas)
+    v3.enquadrar({c.id for c in e.chapas_metalicas if c.id in m.pecas} | {pilar})
     gravar("3d-soldado")
-    (x, y), = v3.simbolos.projetar([(0.1, -0.123, 1.12)])[0]
+    (x, y), = v3.simbolos.projetar([m.ponto])[0]
     ident = v3.clicar(round(x), round(y))
     assert ident in {s.id for s in e.soldas_metalicas} and j._selecao_3d == {ident}, (ident, j._selecao_3d)
     gravar("3d-escolhido")

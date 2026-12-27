@@ -26,7 +26,7 @@ from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
 from estructo_ui.vista_trabalho.soldar import Simbolos
 
 NO, MOVER = "no", "mover_no"
-PONTOS = {qd.SOLDAR: 1, qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3}
+PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3}
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
 NO_PX = 8.0
 NOMES_PX = 70.0                               # tamanho na tela da barra mediana a partir do qual os rótulos aparecem

@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+import numpy as np
+
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import cordoes as cd
 from estructo.aplicacoes.puxar_ligacao import feito_com
@@ -85,8 +87,11 @@ def _linhas(a, b, s: ps.SoldaMetalica) -> list[tuple]:
     if achado is None:
         return []
     regioes, a, b = achado
+    if any(r.quina is not None for r in regioes):     # a borda inclinada: a linha em que ela toca e, em bisel, a do outro lado da espessura
+        return [(_t(p + d), _t(q + d)) for r in regioes if (k := r.quina) is not None
+                for d in ((0.0 * k.outra, k.outra) if k.em_bisel and s.lados != ps.UM_LADO else (0.0 * k.outra,)) for p, q in k.trechos]
     try:
-        return [(_t(c.a), _t(c.b)) for c in Verificador._cordoes(a, b, s)[0].cordoes]  # noqa: SLF001
+        return [(_t(c.a), _t(c.b)) for c in Verificador.do_contato(a, b, s)[0].cordoes]
     except cd.SemConta:                               # sem conta na verificação, mas a solda existe: o contorno do contato
         return [(_t(r.ponto(p)), _t(r.ponto(q))) for r in regioes for p, q in cd._retas(r.poligono)]  # noqa: SLF001
 
@@ -97,9 +102,16 @@ def _na_borda(edificio, prismas, principal: str, outra: str) -> list[tuple]:
     for i, c in chapas.items():
         pontos = [c.ponto(*q) for q in c.contorno]
         for q in prismas.get(outra if i == principal else principal, ()):
-            achados += [(max(pa.ate_o_ponto(q, a), pa.ate_o_ponto(q, b)), (_t(a), _t(b))) for a, b in zip(pontos, [*pontos[1:], pontos[0]])]
+            achados += [(max(_ate(q, a), _ate(q, b)), (_t(a), _t(b))) for a, b in zip(pontos, [*pontos[1:], pontos[0]])]
     d, borda = min(achados, default=(math.inf, None))
     return [borda] if d <= PERTO else []
+
+
+def _ate(q, ponto) -> float:
+    """m, do ponto à caixa do prisma nos eixos dele."""
+    s, *uv = (np.asarray(ponto) - q.origem) @ q.R
+    faixas = [(q.s0, q.s1), *((min(xs), max(xs)) for xs in zip(*q.secao))]
+    return math.hypot(*(max(lo - c, c - hi, 0.0) for c, (lo, hi) in zip((s, *uv), faixas)))
 
 
 def _t(p) -> tuple:

@@ -1,12 +1,11 @@
-"""Os símbolos de solda no 3D principal (MET.41): o + de tamanho fixo na tela, no ponto clicado, e o clique que dá esse ponto.
+"""Os símbolos de solda no 3D principal (MET.41): o + de tamanho fixo na tela, no centro de gravidade do conjunto.
 
 Desenhados por cima do modelo, em coordenadas da tela, refeitas a cada quadro: um ator só, por mais conjuntos que o edifício tenha.
 """
 from __future__ import annotations
 
 import numpy as np
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QKeySequence, QShortcut
+from PySide6.QtGui import QColor
 
 from estructo.aplicacoes import simbolos_de_solda as ss
 from estructo.modelo import layers_modelo as lm
@@ -14,7 +13,7 @@ from estructo_ui.tema import CORES
 
 COR = lm.POR_CHAVE["soldas"].cor
 BRACO_PX, MEIA_PX, CONTORNO_PX = 8.0, 1.4, 1.5
-MEXEM = {"SoldaMetalica", "ChapaMetalica", "BarraMetalica", "Pilar", "Viga", "Pavimento"}
+MEXEM = {"SoldaMetalica", "LigacaoMetalica", "ChapaMetalica", "BarraMetalica", "Pilar", "Viga", "Pavimento"}
 PERTO_PX = 15.0                                       # px por metro a partir dos quais os símbolos aparecem; os escolhidos, sempre
 
 
@@ -24,12 +23,6 @@ class SimbolosNo3D:
         self.marcas: list[ss.MarcaDeSolda] = []
         self._edificio, self._velhos, self._mostrados = None, True, []
         self._ator = self._dados = None
-        self.linhas, self.previa, self._pronto = None, None, None      # enquanto se pede o ponto: os cordões, o + por vir e quem o espera
-        self._desistiu = None
-        self._esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), vista)
-        self._esc.setContext(Qt.ShortcutContext.WindowShortcut)
-        self._esc.activated.connect(self.cancelar)
-        self._esc.setEnabled(False)
 
     # --- o que aparece ------------------------------------------------------------------------------------------------------
     def mudou(self, diferenca=None) -> None:
@@ -50,7 +43,7 @@ class SimbolosNo3D:
                 fora = self.vista.renderer.escondidos
                 ids = {p.elemento_id for lote in self.vista.renderer.lotes.values() for p in lote.prismas.values()}
                 self._mostrados = [m for m in self.marcas if sum(i in ids and i not in fora for i in m.pecas) > 1]
-        if self._ator is None and (self._mostrados or self.linhas is not None):
+        if self._ator is None and self._mostrados:
             self._montar()
 
     def _montar(self) -> None:
@@ -96,19 +89,10 @@ class SimbolosNo3D:
         from vtkmodules.vtkCommonCore import vtkPoints
         from vtkmodules.vtkCommonDataModel import vtkCellArray
         formas: list[tuple[list, str]] = []                          # polígonos em px, e a cor
-        if self.linhas:
-            q, _e = self.projetar([p for r in self.linhas for p in r])
-            for a, b in zip(q[::2], q[1::2]):
-                if (n := float(np.hypot(*(b - a)))) > 0.5 and min(a.min(), b.min()) > -1e5:
-                    d = np.array([a[1] - b[1], b[0] - a[0]]) / n * MEIA_PX
-                    formas.append(([a + d, b + d, b - d, a - d], COR))
         pedida = self.vista._pedida  # noqa: SLF001
         for m, c in self._na_vista():
             escolhido = bool(m.soldas & pedida)
             formas += _mais(c, CORES.selecao_vista if escolhido else COR, BRACO_PX + 3.0 * escolhido, m.obra)
-        if self.previa is not None:
-            q, _e = self.projetar([self.previa])
-            formas += _mais(q[0], COR, BRACO_PX + 3.0)
         pontos, celulas = vtkPoints(), vtkCellArray()
         for poligono, _cor in formas:
             celulas.InsertNextCell(len(poligono))
@@ -125,59 +109,6 @@ class SimbolosNo3D:
         onde = {m.id: q for m, q in self._na_vista()}
         return ss.na_tela([m for m in self._mostrados if m.id in onde], lambda p, lugares={m.ponto: onde[m.id] for m in self._mostrados if m.id in onde}: lugares[p],
                           (x, y), ss.RAIO_PX * self.vista.devicePixelRatioF())
-
-    @property
-    def pedindo(self) -> bool:
-        return self.linhas is not None
-
-    def pedir_ponto(self, linhas, pronto, desistiu=None) -> None:
-        """O próximo clique é o lugar da solda: `pronto(ponto)`. Esc desiste: `desistiu()`."""
-        self.linhas, self.previa, self._pronto, self._desistiu = list(linhas), None, pronto, desistiu
-        self._esc.setEnabled(True)
-        self.vista.setCursor(Qt.CursorShape.CrossCursor)
-        self.vista.desenhar()
-
-    def cancelar(self) -> None:
-        self._parar()
-        self.mostrar_previa(None)
-        if self._desistiu is not None:
-            self._desistiu()
-
-    def _parar(self) -> None:
-        self.linhas = self._pronto = None
-        self._esc.setEnabled(False)
-        self.vista.unsetCursor()
-
-    def mostrar_previa(self, ponto) -> None:
-        self.previa = ponto
-        self.vista.desenhar()
-
-    def _ponto_em(self, x: int, y: int):
-        def um(p):
-            (q,), (e,) = self.projetar([p])
-            return (float(q[0]), float(q[1])) if e > 0 else None
-
-        def no_espaco(q, referencia):
-            ren = self.vista.renderer.ren
-            ren.SetWorldPoint(*referencia, 1.0)
-            ren.WorldToDisplay()
-            ren.SetDisplayPoint(q[0], q[1], ren.GetDisplayPoint()[2])
-            ren.DisplayToWorld()
-            *p, w = ren.GetWorldPoint()
-            return tuple(c / w for c in p)
-        return ss.ponto_clicado(self.linhas, um, (x, y), no_espaco, ss.PRENDE_PX * self.vista.devicePixelRatioF())
-
-    def apontar(self, x: int, y: int) -> None:
-        if (p := self._ponto_em(x, y)) != self.previa:
-            self.mostrar_previa(p)
-
-    def clicar(self, x: int, y: int) -> None:
-        if (ponto := self._ponto_em(x, y)) is None:
-            return
-        pronto = self._pronto
-        self._parar()
-        self.mostrar_previa(ponto)                    # até quem pediu acabar
-        pronto(ponto)
 
 
 def _mais(c, cor: str, braco: float, obra: bool = False) -> list[tuple[list, str]]:

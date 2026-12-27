@@ -1,7 +1,7 @@
-"""Soldar com o clique no lugar da solda, e o + que fica nele (MET.41, pedido do Eng. Rodrigo de 27/12/2026), como no Advance Steel.
+"""Soldar escolhendo as peças, e o + do conjunto soldado (MET.41, pedido do Eng. Rodrigo de 27/12/2026), como no Advance Steel.
 
-`Simbolos` é a parte de cada quadro: desenha os símbolos, diz qual está sob o cursor e, durante o comando, acompanha o mouse com o + por vir.
-`ModoSoldar` é a parte da janela: as peças, o ponto e a janela «Soldar peças»; e o Delete no símbolo, que separa as peças.
+`Simbolos` é a parte de cada quadro: desenha os símbolos e diz qual está sob o cursor. `ModoSoldar` é a parte da janela: as peças e a janela
+«Soldar peças»; e o Delete no símbolo, que separa as peças.
 """
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ COR = lm.POR_CHAVE["soldas"].cor
 BRACO_PX = 7.0
 FUNDO_MAXIMO = 1.0                                    # m, do plano da vista ao símbolo que ela mostra
 ESCOLHA_AS_PECAS = "Soldar: clique nas peças e aperte Enter. Esc sai."
-MARQUE_O_PONTO = "Soldar: clique no lugar da solda. O símbolo + fica nesse ponto. Esc sai."
 
 
 def pintar_mais(p, c: QPointF, cor, braco: float = BRACO_PX, obra: bool = False) -> None:
@@ -44,24 +43,12 @@ class Simbolos:
         self.quadro = quadro
         self.marcas: list[ss.MarcaDeSolda] = []       # do edifício inteiro
         self.ligados = True                           # o layer
-        self.linhas: list | None = None               # os cordões possíveis, enquanto se pede o ponto
-        self.previa: tuple | None = None              # onde o + vai ficar
         self.sob = ""
         self._visiveis = (None, None, [])
 
     # --- contas da vista --------------------------------------------------------------------------------------------------
     def projetar(self, ponto) -> tuple[float, float]:
         return self.quadro._ponto_na_tela(ponto).toTuple()  # noqa: SLF001
-
-    def no_espaco(self, q, referencia) -> tuple:
-        """O ponto da tela no plano paralelo a ela que passa pela referência."""
-        camera = getattr(self.quadro, "camera", None)
-        if camera is None:
-            vista = self.quadro.conteudo.vista
-            fundo = vista.no_plano(referencia)[2]
-            return tuple(c + fundo * n for c, n in zip(vista.no_espaco(*self.quadro.no_plano(QPointF(*q))), vista.normal))
-        (x, y), (direita, cima, _longe) = camera.na_tela(referencia), camera.base()
-        return tuple(r + (q[0] - x) / camera.escala * d - (q[1] - y) / camera.escala * c for r, d, c in zip(referencia, direita, cima))
 
     def visiveis(self) -> list[ss.MarcaDeSolda]:
         """Os símbolos com pelo menos duas das peças no desenho. De longe, sem o corpo das peças, só os escolhidos."""
@@ -82,10 +69,6 @@ class Simbolos:
         if ev.button() != Qt.MouseButton.LeftButton or quadro.alca is not None:
             return False
         q = ev.position().toTuple()
-        if self.linhas is not None:
-            if (ponto := self._ponto_em(q)) is not None:
-                quadro.pontosMarcados.emit(qd.SOLDAR, [ponto])
-            return True
         if quadro.ferramenta != qd.SELECIONAR or (m := ss.na_tela(self.visiveis(), self.projetar, q)) is None:
             return False
         achado = quadro.editor._debaixo(ev.position())  # noqa: SLF001
@@ -97,10 +80,6 @@ class Simbolos:
 
     def mover(self, ev) -> bool:
         q = ev.position().toTuple()
-        if self.linhas is not None:
-            self.previa = self._ponto_em(q)
-            self.quadro.update()
-            return True
         m = ss.na_tela(self.visiveis(), self.projetar, q) if self.quadro.ferramenta == qd.SELECIONAR and self.quadro.alca is None else None
         if (sob := m.id if m is not None else "") != self.sob:
             self.sob = sob
@@ -108,34 +87,16 @@ class Simbolos:
             self.quadro.update()
         return False
 
-    def _ponto_em(self, q) -> tuple | None:
-        return ss.ponto_clicado(self.linhas, self.projetar, q, self.no_espaco)
-
-    # --- o comando ----------------------------------------------------------------------------------------------------------
-    def pedir(self, linhas) -> None:
-        self.linhas, self.previa = linhas, None
-        self.quadro.update()
-
-    def largar(self) -> None:
-        self.linhas = self.previa = None
-        self.quadro.update()
-
     # --- desenho ------------------------------------------------------------------------------------------------------------
     def pintar(self, p) -> None:
         quadro, t = self.quadro, self.quadro._ponto_na_tela  # noqa: SLF001
         tela = quadro.rect().adjusted(-20, -20, 20, 20)
         p.setBrush(Qt.BrushStyle.NoBrush)
-        if self.linhas:
-            p.setPen(QPen(QColor(COR), 3.0))
-            for a, b in self.linhas:
-                p.drawLine(t(a), t(b))
         for m in sorted(self.visiveis(), key=lambda m: bool(m.soldas & quadro.selecao)):
             c = t(m.ponto)
             if tela.contains(c.toPoint()):
                 escolhido = bool(m.soldas & quadro.selecao)
                 pintar_mais(p, c, CORES.selecao_vista if escolhido else COR, BRACO_PX + (3.0 if escolhido else 2.0 if m.id == self.sob else 0.0), m.obra)
-        if self.previa is not None:
-            pintar_mais(p, t(self.previa), COR, BRACO_PX + 3.0)
 
 
 class ModoSoldar:
@@ -143,7 +104,6 @@ class ModoSoldar:
 
     def _montar_soldar(self) -> None:
         self.soldando = False                                 # escolhendo as peças
-        self.janela_soldar = None
         self._ids_dos_simbolos: frozenset[str] = frozenset()
 
     def _reler_simbolos(self) -> None:
@@ -155,22 +115,19 @@ class ModoSoldar:
 
     def _largar_soldar(self) -> None:
         self.soldando = False
-        for quadro in (self.quadro_plano, self.quadro_3d):
-            quadro.simbolos.largar()
 
-    # --- as peças e o ponto ---------------------------------------------------------------------------------------------
-    def soldar_escolhidas(self) -> bool:
-        """O botão «Soldar». Com as peças já escolhidas, pede o ponto na hora; sem elas, pede as peças. True se já pede o ponto."""
+    # --- as peças ---------------------------------------------------------------------------------------------
+    def soldar_escolhidas(self):
+        """O botão «Soldar». Com as peças já escolhidas, abre a janela; sem elas, pede as peças e devolve None."""
         ids = self._soldaveis()
         self.usar(qd.SELECIONAR)
         if len(ids) > 1:
-            self._pedir_o_ponto(ids)
-            return True
+            return self._abrir_soldar(ids)
         self.soldando = True
         self.definir_selecao(ids)
         self.quadro.definir_ferramenta(qd.AJUSTE)             # escolhe peças, sem os nós
         self._dizer_as_pecas()
-        return False
+        return None
 
     def _dizer_as_pecas(self) -> None:
         todas = ps.pecas(self.edificio)
@@ -193,43 +150,14 @@ class ModoSoldar:
             self.avisar("Escolha pelo menos duas peças de aço.")
         else:
             self.usar(qd.SELECIONAR)
-            self._pedir_o_ponto(ids)
+            self._abrir_soldar(ids)
         return True
 
-    def _pedir_o_ponto(self, ids) -> None:
-        self.definir_selecao(ids)
-        linhas = ss.linhas_de_contato(self.edificio, ids)
-        if not linhas:                                        # não se encostam: a janela avisa, e o lugar é o mais próximo entre elas
-            m = ss.onde_ficaria(self.edificio, ids)
-            linhas = [(m, m)] if m is not None else []
-        if not linhas:
-            self._abrir_soldar(ids, None)
-            return
-        self.quadro.definir_ferramenta(qd.SOLDAR)
-        self.quadro.simbolos.pedir(linhas)
-        self.quadro.setFocus()
-        self.rotulo_instrucao.setText(MARQUE_O_PONTO)
-
-    def _ponto_da_solda(self, ponto) -> None:
-        """O ponto do clique ou da coordenada digitada. Na vista plana, a coordenada não tem a profundidade: vai ao cordão, como o clique."""
-        s = self.quadro.simbolos
-        if not self.em_3d and s.linhas and s.previa != ponto:
-            ponto = ss.ponto_clicado(s.linhas, s.projetar, s.projetar(ponto), s.no_espaco)
-        self._abrir_soldar(self._soldaveis(), ponto)
-
-    def _abrir_soldar(self, ids, ponto):
+    def _abrir_soldar(self, ids):
         from estructo_ui.janelas.pecas_soldadas import JanelaSoldar
-        self.usar(qd.SELECIONAR)
-        quadro = self.quadro
-        quadro.simbolos.previa = ponto                        # fica à vista enquanto se escolhe a solda
-        quadro.update()
-        self.janela_soldar = janela = JanelaSoldar(self.edificio, ids, self._executar_e_avisar, self, ponto)
+        self.definir_selecao(ids)
+        janela = JanelaSoldar(self.edificio, ids, self._executar_e_avisar, self)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-
-        def acabou(_r) -> None:
-            self.janela_soldar = None
-            quadro.simbolos.largar()
-        janela.finished.connect(acabou)
         janela.open()
         return janela
 

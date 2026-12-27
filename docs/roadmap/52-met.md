@@ -357,8 +357,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   helicoidal com figura, código, procura, favoritas, padrões do usuário e a instrução de cada clique; a em L e a em U entram depois do ok da AS.11a. Pronto com ok visual
 - [x] AS.10g Escada marinheiro: flecha dos perfis e pilar treliçado inteiro com quem sobe, e solda do braço direto no perfil (D-3815 a D-3817)
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
-- [ ] AS.11b2 [validação] A escada em L (1005) e a em U (1006) na biblioteca por categoria, com figura e instrução de cada clique; na planta, a altura aparece no painel
-  de todas as escadas
+- [x] AS.11b2 [validação] A escada em L (1005) e a em U (1006) na biblioteca por categoria, com figura e instrução de cada clique; na planta, a altura aparece no painel
+  de todas as escadas. Pronto com ok visual
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [ ] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada
 - [ ] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício

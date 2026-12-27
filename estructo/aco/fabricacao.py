@@ -477,6 +477,18 @@ class Ligacao:
         return (self.tipo, self.onde, self.perfil, self.perfil_do_apoio, self.parafusos, self.comprimento)
 
 
+NA_PECA = 100.0                  # mm: da ponta para dentro da peça, onde o ponto já é só dela
+
+
+@dataclass(frozen=True)
+class Fixacao:
+    """Parafusos ou chumbadores iguais que prendem as mesmas peças (AS.8b)."""
+    item: tuple[str, str, str]                        # (ø, comprimento, aço), como em `Fabricacao.parafusos`
+    quantidade: int
+    pecas: tuple[tuple[str, tuple], ...]              # (elemento, ponto dentro da peça dele em mm), porque o elemento pode ter vários trechos
+    arruelas: bool = False                            # chumbadores da base típica, com uma arruela de chapa em cada um
+
+
 @dataclass
 class Fabricacao:
     pilares: list[Marca] = field(default_factory=list)
@@ -486,6 +498,7 @@ class Fabricacao:
     chapas: dict[Chapa, str] = field(default_factory=dict)                    # forma → marca
     quantas: Counter = field(default_factory=Counter)                         # forma → quantidade no edifício
     parafusos: Counter = field(default_factory=Counter)                       # (ø, comprimento, aço) → quantidade
+    fixacoes: list[Fixacao] = field(default_factory=list)                     # os mesmos parafusos com as peças que prendem; os lidos de IFC não as dizem
     ligacoes: list[Ligacao] = field(default_factory=list)
     detalhes: dict[tuple, int] = field(default_factory=dict)                  # forma da ligação → número do detalhe
     bases: dict[tuple, int] = field(default_factory=dict)                     # forma da base → número
@@ -1090,12 +1103,19 @@ class _Montador:
         """`passante`: os furos já eram os da viga do outro lado da alma, e o mesmo parafuso prende as duas."""
         r, f = self.r, self.f
         ponto = g.mundo(0, 0, _p(viga.perfil).h / 2)
+        na_viga = (viga.id, g.mundo(NA_PECA, 0, 0))
         outra = next((k for k, x in enumerate(f.ligacoes) if passante and x.apoio_id == apoio_id and x.tipo == tipo and x.onde == onde
                       and x.parafusos == n and math.dist(x.ponto, ponto) < 60), None)
         comprimento = comprimento_do_parafuso(r.parafuso, pega + (r.t_topo if outra is not None else 0.0))
         if outra is not None:
             f.parafusos[(r.parafuso, f.ligacoes[outra].comprimento, r.classe)] -= n
             f.ligacoes[outra] = replace(f.ligacoes[outra], comprimento=comprimento)
+            k = self.fixacao_da_ligacao[outra]
+            f.fixacoes[k] = replace(f.fixacoes[k], item=(r.parafuso, comprimento, r.classe), pecas=(*f.fixacoes[k].pecas, na_viga))
+        else:
+            k = len(f.fixacoes)
+            f.fixacoes.append(Fixacao((r.parafuso, comprimento, r.classe), n, (na_viga, (apoio_id, ponto))))
+        self.fixacao_da_ligacao[len(f.ligacoes)] = k
         f.ligacoes.append(Ligacao(tipo, onde, viga.id, apoio_id, ponto, g.es[:2], n, r.parafuso, comprimento, viga.perfil, perfil_apoio, pernas))
         f.parafusos[(r.parafuso, comprimento, r.classe)] += n
 
@@ -1137,7 +1157,7 @@ class _Montador:
         if pe is None:
             self._base(q, perfis[0])
         for s, de, para in cortes if not dela else ():
-            self._emenda(q, s, de, para)
+            self._emenda(q, s, de, para, pilar.id)
         for k, nome in enumerate(perfis):
             a = 0.0 if k == 0 else limites[k]
             b = limites[k + 1]
@@ -1156,7 +1176,7 @@ class _Montador:
     def _base(self, q: _Quadro, perfil: str) -> None:
         q.partes.append(base_tipica(self.r, perfil))
 
-    def _emenda(self, q: _Quadro, s: float, de: str, para: str) -> None:
+    def _emenda(self, q: _Quadro, s: float, de: str, para: str, ident: str) -> None:
         r, a, b = self.r, _p(de), _p(para)
         larg, alt = max(a.b, b.b), max(a.h, b.h) + 30
         g = 5.0 * math.floor((min(x for p in (a, b) for x, t in pf.mesas_do_i(p) if t) - 2 * lg.borda_minima(r.d)) / 5.0)
@@ -1164,7 +1184,9 @@ class _Montador:
         furos = tuple(Furo("s", s, lado * g / 2, w * v, r.furo) for w in (-1, 1) for lado in (-1, 1))
         for x0 in (s - r.t_topo, s):
             q.partes.append(Parte(DE_TOPO, (x0, x0 + r.t_topo, -larg / 2, larg / 2, -alt / 2, alt / 2), furos, r.aco_chapas))
-        self.f.parafusos[(r.parafuso, comprimento_do_parafuso(r.parafuso, 2 * r.t_topo), r.classe)] += len(furos)
+        item = (r.parafuso, comprimento_do_parafuso(r.parafuso, 2 * r.t_topo), r.classe)
+        self.f.parafusos[item] += len(furos)
+        self.f.fixacoes.append(Fixacao(item, len(furos), tuple((ident, q.mundo(s + k * NA_PECA, 0, 0)) for k in (1, -1))))
 
     def _ponta_livre(self, b, k: int) -> bool:
         """AS.4f: a ponta 0 ou 1 do perfil curvo não chega a nada (a da marquise): ela já é o fim da peça. Na dúvida, com peça perto, no nível mais
@@ -1191,7 +1213,7 @@ class _Montador:
             self.trelicas.append(Trelica(nome, tipo, barras, cortadas={b.id: self._pedacos(b) for _k, b in barras}, onde=onde,
                                          cruzadas=self.tipicos is not None and any(b.id in self.tipicos.cruzadas for _k, b in barras)))
         for b in self.e.barras_metalicas:
-            if b.id in nas_trelicas or b.perfil not in pf.catalogo():
+            if b.id in nas_trelicas or b.id in self.cobertos or b.perfil not in pf.catalogo():
                 continue
             self.prontos += self._pedacos(b)
 
@@ -1250,6 +1272,7 @@ class _Montador:
     def montar(self) -> Fabricacao:
         self.prontos: list[Conjunto] = []
         self.trelicas: list[Trelica] = []
+        self.fixacao_da_ligacao: dict[int, int] = {}         # nº da ligação → nº da fixação dela
         todos = {p.id for p in self.e.pilares} | {v.id for pav in self.e.pavimentos for v in pav.vigas}
         if todos - self.cobertos:                          # com tudo já detalhado, nada a montar pelos critérios
             self.ler_pilares()
@@ -1285,7 +1308,9 @@ class _Montador:
                     f.quantas[p.chapa.forma] += 1
                     if p.prefixo == BASE:
                         f.quantas[self._arruela()] += len(p.furos)
-                        f.parafusos[(self.r.chumbador, f"{self.r.corte_do_chumbador:.0f} mm", CHUMBADOR)] += len(p.furos)
+                        item, (o, es, *_uv) = (self.r.chumbador, f"{self.r.corte_do_chumbador:.0f} mm", CHUMBADOR), x.origem
+                        f.parafusos[item] += len(p.furos)
+                        f.fixacoes.append(Fixacao(item, len(p.furos), ((x.elemento_id, tuple(a + NA_PECA * b for a, b in zip(o, es))),), arruelas=True))
                         f.bases.setdefault((x.perfil, p.chapa.forma), len(f.bases) + 1)
                 self._conferir(m, x)
         self._preparar_chapas()
@@ -1349,7 +1374,7 @@ class _Montador:
 
     def _avisar_dos_vencidos(self) -> None:
         """O elemento que mudou depois do detalhe do arquivo volta aos critérios; o vizinho dele continua com o do arquivo."""
-        nomes = {x.id: x.nome for x in (*self.e.pilares, *(v for p in self.e.pavimentos for v in p.vigas))}
+        nomes = {i: x.nome for i, x in pd.elementos(self.e).items()}
         fora = {nomes[i] for d in self.e.detalhamentos_metalicos for i in pd.vencidos(self.e, d) if i in nomes}
         if fora:
             self.f.avisos.append("mudaram no modelo depois do detalhe lido do IFC e agora seguem os critérios: " + ", ".join(sorted(fora)) + ".")

@@ -153,6 +153,11 @@ class _Montagem:
                                                                                  self.nos[q[0]].y - n.y), q[0]),
                    default=None)
 
+    def base_do_pilar(self, pilar_id: str):
+        """D-4281: (nó, pilar) da base do pilar, onde fica a fundação dele, ou None. O nó central da viga não conta (D-2561)."""
+        return min((q for q in (self._nos_pilar_por_id().get(pilar_id, ()) if self._pilares else ()) if q[0] not in self.nos_centrais),
+                   key=lambda q: (self.nos[q[0]].z, q[0]), default=None)
+
     def _nos_pilar_por_id(self) -> dict:
         if self._por_pilar is None:
             self._por_pilar = {}
@@ -513,33 +518,12 @@ class _Montagem:
         self.offsets[off] = ct.Offset(off, c_id, vet, "eixo_pilar", ponta, "vi_no_central_p1")
         return off
 
-    def transicao_no_do_superelemento(self, edificio) -> int:
-        """D-2440 (VI.11d2f; FOR0001.POR/.RSX e FOR0003MSE.GRE + FOR0003MSEE5p01.RSX da Transição do EST-OP-TRANS-5,
-        TQS V25, Modelo VI): as vigas de transição (A: com pilar nascendo no vão, V1 e V5; B: com a ponta no nó onde o
-        pilar nasce, V6 e V8) ficam só no pórtico, e a ligação própria delas no superelemento não trabalha (5200, 5217,
-        5219, 5223 com esforço nulo). No pilar, a barra do pórtico entra no nó central de outra viga do superelemento,
-        e é a P1 DESSA viga que trabalha (5211 da V4, 5203 da V2, 5220 da V7): perpendicular a ela, em flexão para a
-        viga de transição, quase rígida (V5 no P10 40,3 kN·m no TQS × 41,3 sem flexibilizar). Sem outra viga, ou só no
-        canto em L (as duas terminam no pilar; o TQS afasta o nó da outra 2 cm), o nó é o da própria viga A, com a P1
-        dela no superelemento em paralelo com a do pórtico (P1: 2,99 + 3,11 tf·m; P1 e P5 batem com REDMOL 0,5).
-        D-2564 (VI.11d2s; FOR0003MSE.GRE + FOR0003MSEE7p01.RSX do EST-OP-TRANS-16): a viga que TERMINA no pilar tem o
-        nó dela no apoio efetivo (NBR 6118:2023, 14.6.2.4: a face menos mín(t/2; 0,3·h)); se ele cai fora do centro
-        (pilar de 40, h = 60: 2 cm; é o que afasta a V3 no canto P1), os nós não coincidem: ela não hospeda nem entra
-        no nó de outra, e trabalha com a P1 própria (V6 no P12, 5072 com 7,05 tf·m; V7 no P3, 5073; na TRANS-5, com o
-        pilar de 25, os nós coincidem e a própria leva zero).
-        D-2946 (VI.11f4b; FOR0001.POR/.RSX + FOR0006MSE.GRE da OBRA-10 limpa, Modelo VI): o mesmo vale de lado. O nó
-        da viga no superelemento é a projeção do centro do pilar no eixo DELA; com eixos fora do centro (V208 a 5,5 cm e
-        V213 a 8 cm no P31) os nós não coincidem e cada viga trabalha com a P1 própria: a da V208 em dobro (725 do
-        pórtico, 1,50 tf·m, com a 1846 do superelemento, 1,56), sem a P1 perpendicular da V213 a prendê-la.
-        D-4087 (VI.11j7; FOR0001.POR/.RSX + FOR0007MSE.GRE da OBRA-15 limpa, V302 e V305 no P11 e no P10): só o vão em que
-        o pilar nasce fica no pórtico; os outros vãos da mesma viga ficam no superelemento. No pilar entre os dois cada
-        lado chega pela sua P1 (1727 do pórtico, 56 kN·m, todo o momento do vão da transição), sem continuidade direta.
-        Aqui: nó central (D-2406) da viga hospedeira; as barras A/B que chegam ao pilar saem dele sem a mola; cada viga
-        A soma a P1 própria em paralelo. Devolve o número de pilares mudados."""
+    def _vigas_de_transicao(self, edificio) -> tuple | None:
+        """As vigas (id, ocorrência) A e B da D-2440, as barras por nó e a função barra → viga; None sem pilar que nasce em viga."""
         nasce_viga = {p.id for p in edificio.pilares if getattr(p, "nasce_em", "") == "Viga"}
         vigas = {v.id for pav in edificio.pavimentos for v in pav.vigas}
         if not nasce_viga:
-            return 0
+            return None
         incid: dict[str, list] = {}
         for b in self.barras:
             if b.tipo == "portico":
@@ -566,9 +550,72 @@ class _Montagem:
                     conta[k] = conta.get(k, 0) + 1
             for k, c in conta.items():
                 (a_set if c >= 2 else b_set).add(k)
-        b_set -= a_set
-        if not a_set:
+        return a_set, b_set - a_set, incid, da_viga
+
+    def vigas_na_base_da_fundacao(self, edificio, de_transicao: set) -> int:
+        """D-4282 (OBRA-15, 02-FUND2, FOR0004MSE.GRE e FOR0001.POR do TQS V25): a viga do superelemento que chega à sapata liga à BASE
+        do pilar dela, e não ao nó do pilar na cota da planta: a V2 (54) vai ao 268 e a V4 (85) ao 269, 1,50 m abaixo da planta, rígidas,
+        como a laje (D-4281). Só as vigas de transição, que ficam no pórtico, ligam ao nó da planta (a V1, 203 e 204). A viga assenta na
+        sapata, e o lance do pilar até a base não leva a carga dela. `de_transicao`: as (viga, ocorrência) A e B da D-2440 (delas, os
+        vãos comuns ficam no superelemento, D-4087). Devolve o número de barras mudadas."""
+        vigas = {v.id for pav in edificio.pavimentos for v in pav.vigas}
+        cotas = {i.pavimento_id: i.cota for i in edificio.instancias() if i.indice == 1}      # a sapata é da ocorrência em que o pilar nasce
+        bases = {}                                         # nó do pilar na cota da planta → base dele
+        for pav in edificio.pavimentos:
+            for f in getattr(pav, "sapatas", ()) or ():
+                for pid in f.pilares if isinstance(f.pilares, list) and pav.id in cotas else ():
+                    base = self.base_do_pilar(pid) if pid in self._pilares and self._pilares[pid].nasce_pavimento_id == pav.id else None
+                    for no, _p in self._nos_pilar_por_id().get(pid, ()) if base else ():
+                        if abs(self.nos[no].z - cotas[pav.id]) <= TOL and no != base[0]:
+                            bases[no] = base[0]
+        mudadas = 0
+        for i, b in enumerate(self.barras) if bases else ():
+            o = b.origem[0] if b.origem else None
+            if b.tipo != "portico" or o is None or o.elemento_id not in vigas or (
+                    (o.elemento_id, o.ocorrencia) in de_transicao and self.so_do_portico(b) is not False):
+                continue
+            troca = {}
+            for ponta in "ij":
+                no, off = getattr(b, f"no_{ponta}"), getattr(b, f"offset_{ponta}")
+                if no not in bases:
+                    continue
+                alvo, x = self.ponta(no, off), self.xyz(bases[no])
+                vet = tuple(ct.arred(alvo[k] - x[k]) for k in range(3))
+                ident = ct.id_curto("O", bases[no], vet, "vi_viga_na_base")
+                self.offsets[ident] = ct.Offset(ident, bases[no], vet, "eixo_pilar", tuple(ct.arred(c) for c in alvo), "vi_viga_na_base")
+                troca |= {f"no_{ponta}": bases[no], f"offset_{ponta}": ident}
+            if troca:
+                self.barras[i] = replace(b, **troca)
+                mudadas += 1
+        return mudadas
+
+    def transicao_no_do_superelemento(self, edificio) -> int:
+        """D-2440 (VI.11d2f; FOR0001.POR/.RSX e FOR0003MSE.GRE + FOR0003MSEE5p01.RSX da Transição do EST-OP-TRANS-5,
+        TQS V25, Modelo VI): as vigas de transição (A: com pilar nascendo no vão, V1 e V5; B: com a ponta no nó onde o
+        pilar nasce, V6 e V8) ficam só no pórtico, e a ligação própria delas no superelemento não trabalha (5200, 5217,
+        5219, 5223 com esforço nulo). No pilar, a barra do pórtico entra no nó central de outra viga do superelemento,
+        e é a P1 DESSA viga que trabalha (5211 da V4, 5203 da V2, 5220 da V7): perpendicular a ela, em flexão para a
+        viga de transição, quase rígida (V5 no P10 40,3 kN·m no TQS × 41,3 sem flexibilizar). Sem outra viga, ou só no
+        canto em L (as duas terminam no pilar; o TQS afasta o nó da outra 2 cm), o nó é o da própria viga A, com a P1
+        dela no superelemento em paralelo com a do pórtico (P1: 2,99 + 3,11 tf·m; P1 e P5 batem com REDMOL 0,5).
+        D-2564 (VI.11d2s; FOR0003MSE.GRE + FOR0003MSEE7p01.RSX do EST-OP-TRANS-16): a viga que TERMINA no pilar tem o
+        nó dela no apoio efetivo (NBR 6118:2023, 14.6.2.4: a face menos mín(t/2; 0,3·h)); se ele cai fora do centro
+        (pilar de 40, h = 60: 2 cm; é o que afasta a V3 no canto P1), os nós não coincidem: ela não hospeda nem entra
+        no nó de outra, e trabalha com a P1 própria (V6 no P12, 5072 com 7,05 tf·m; V7 no P3, 5073; na TRANS-5, com o
+        pilar de 25, os nós coincidem e a própria leva zero).
+        D-2946 (VI.11f4b; FOR0001.POR/.RSX + FOR0006MSE.GRE da OBRA-10 limpa, Modelo VI): o mesmo vale de lado. O nó
+        da viga no superelemento é a projeção do centro do pilar no eixo DELA; com eixos fora do centro (V208 a 5,5 cm e
+        V213 a 8 cm no P31) os nós não coincidem e cada viga trabalha com a P1 própria: a da V208 em dobro (725 do
+        pórtico, 1,50 tf·m, com a 1846 do superelemento, 1,56), sem a P1 perpendicular da V213 a prendê-la.
+        D-4087 (VI.11j7; FOR0001.POR/.RSX + FOR0007MSE.GRE da OBRA-15 limpa, V302 e V305 no P11 e no P10): só o vão em que
+        o pilar nasce fica no pórtico; os outros vãos da mesma viga ficam no superelemento. No pilar entre os dois cada
+        lado chega pela sua P1 (1727 do pórtico, 56 kN·m, todo o momento do vão da transição), sem continuidade direta.
+        Aqui: nó central (D-2406) da viga hospedeira; as barras A/B que chegam ao pilar saem dele sem a mola; cada viga
+        A soma a P1 própria em paralelo. Devolve o número de pilares mudados."""
+        achadas = self._vigas_de_transicao(edificio)
+        if achadas is None or not achadas[0]:
             return 0
+        a_set, b_set, incid, da_viga = achadas
 
         def chave_de(b):
             """A viga da barra; D-4087: os vãos comuns da viga de transição contam como outra viga."""
@@ -1720,8 +1767,11 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
             proprio = m.no_do_pilar(v.origem[0].elemento_id, n) if v.origem else None
             if proprio is not None:
                 perto = proprio
-            if perto is not None and math.hypot(m.nos[perto[0]].x - n.x, m.nos[perto[0]].y - n.y) \
-                    <= _raio_do_pilar(perto[1]) + 0.5:
+            na_fundacao = any(o.motivo == gr.MOTIVO_LAJE_NA_FUNDACAO for o in v.origem)
+            if na_fundacao and pilares[v.origem[0].elemento_id].nasce_pavimento_id == pav:      # D-4281: o TQS liga à base do pilar (252 ao 255 e 210 ao 268, 1,50 m abaixo)
+                perto = m.base_do_pilar(v.origem[0].elemento_id) or perto
+            if perto is not None and (na_fundacao or math.hypot(m.nos[perto[0]].x - n.x, m.nos[perto[0]].y - n.y)
+                                      <= _raio_do_pilar(perto[1]) + 0.5):
                 if perto[0] != n.id and not (ligacao_p1 and perto[0] not in m.nos_de_faixa and m.ligacao_g11(
                         perto[0], n.id, v, chave, _fator_g11(projeto, edificio, m, g, perto[0], v),
                         v.no in cordas_unicas)):
@@ -1767,11 +1817,15 @@ def incorporar_lajes(projeto, edificio, snap: ct.AnalysisSnapshot, grelhas=None,
     escadas = ep.incorporar(projeto, edificio, m, grelhas, por_grelha, lambda nome: _criterio(projeto, edificio, nome)) \
         if mapas is not None else None                      # D-2936
     m.dividir_vigas()
+    achadas = m._vigas_de_transicao(edificio)             # antes da D-2440, que muda os nós das pontas
+    de_transicao = achadas[0] | achadas[1] if achadas else set()
     if _criterio(projeto, edificio, "portico_vi_transicao_no_do_superelemento") >= 0.5:   # D-2440
         n_trans = m.transicao_no_do_superelemento(edificio)
         if n_trans:
             m.aviso("VI-TRANSICAO-SUPER", f"vigas de transição ligadas ao nó do superelemento em {n_trans} pilares "
                                           "(D-2440, como o TQS)", "")
+    if _criterio(projeto, edificio, "portico_vi_viga_na_base_da_fundacao") >= 0.5:   # D-4282
+        m.vigas_na_base_da_fundacao(edificio, de_transicao)
     if _criterio(projeto, edificio, "portico_vi_face_no_apoio_da_viga") >= 0.5:
         m.faces_no_apoio_da_viga()
     if _criterio(projeto, edificio, "portico_vi_no_da_viga_no_apoio") >= 0.5:   # D-3918

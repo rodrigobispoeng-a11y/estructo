@@ -17,7 +17,7 @@ SUFIXOS = "FTEDRS"                       # das chapas de um degrau: frente, tras
 DA_PONTA = 0.045                         # m, do parafuso à ponta da cantoneira
 FOLGA_NA_PONTA = 0.003                   # m, da cantoneira às chapas em pé
 RECUO_NA_MADEIRA = 0.015                 # m, da borda da prancha à cantoneira
-DA_QUEBRA = 0.035                        # m, do parafuso à emenda em esquadria da longarina
+DA_QUEBRA = 0.026                        # m, do parafuso à emenda em esquadria da longarina
 MINIMA = 0.13                            # m, de cantoneira
 # mm: da quina ao furo, pela aba nominal (AISC Steel Construction Manual, 14ª ed., Tabela 1-7A)
 GABARITOS = {51: 29.0, 64: 35.0, 76: 45.0, 89: 51.0, 102: 64.0}
@@ -108,9 +108,14 @@ def na_longarina(s, v: dict, g, lado: int, piso: float) -> list[tuple[float, flo
     """(x, z) dos parafusos da cantoneira na alma."""
     a, b = pontas(s, v, g, lado)
     x0, x1, z = a + DA_PONTA, b - DA_PONTA, g.z - (piso + cantoneira(v)[1]) / 1000
-    quebra = s.nos[-2][0] if g is s.degraus[-1] and s.trechos[-1][0] == "chegada" else math.inf
-    if abs(x1 - quebra) < DA_QUEBRA and quebra - DA_QUEBRA - x0 > 0.04:      # longe da emenda da longarina que chega em nível
-        x1 = quebra - DA_QUEBRA
+    if g is s.degraus[-1] and s.trechos[-1][0] == "chegada":                 # longe da emenda em esquadria da longarina que chega em nível
+        (xa, za), (xq, zq) = s.nos[-3:-1]
+        meio = math.atan2(zq - za, xq - xa) / 2              # a esquadria é normal à bissetriz dos dois trechos
+        no_corte = xq - (z - zq) * math.tan(meio)
+        folga = DA_QUEBRA / math.cos(meio)
+        from estructo.aco.fabricacao import PARAFUSOS
+        if abs(x1 - no_corte) < folga and no_corte - folga - x0 > 2.7 * PARAFUSOS[v["diametro"]][0] / 1000:      # a distância mínima entre furos (6.3.9)
+            x1 = no_corte - folga
     return [(x0, z), (x1, z)]
 
 

@@ -17,6 +17,7 @@ from estructo.aco import degraus_da_escada as dc
 from estructo.aco import ligacoes_escada as le
 from estructo.aco import pe_topo_escada as pt
 from estructo.aco.barra_carregada import Verificacao
+from estructo.aco.ligacoes import classe
 from estructo.aco.materiais import E, GAMA_A1, PESO_ESPECIFICO, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import secao
@@ -24,7 +25,7 @@ from estructo.cargas import forca_no_corrimao as fc
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import degraus_da_escada as dg
 from estructo.modelo import pecas_soldadas as ps
-from estructo.modelo.macros_escada import _frente, _piso_do_degrau, escadas_retas, peso
+from estructo.modelo.macros_escada import FOLGA, _frente, _piso_do_degrau, escadas_retas, peso
 from estructo.modelo.macros_escada_giro import vigas_do_patamar
 
 CONCENTRADA = 2.5                        # kN
@@ -192,14 +193,15 @@ def _com_cantoneira(v: dict, vao: float, largura: float, entre: float, perna: fl
     from estructo.aco.fabricacao import PARAFUSOS
     q, g = dg.cantoneira(v)
     (d, furo, _porca), aco, relativa, no_piso = PARAFUSOS[v["diametro"]], buscar_aco(v["aco"]), 1.0, ("", 0.0)
-    fmd = 0.0
+    fmd = pino = 0.0
     if v["degrau"] == cj.DE_MADEIRA:
         m = dc.Madeira(v["madeira"], v["umidade"])
         fmd, relativa, no_piso = m.fmd(), m.e_ef / E, (dg.classe_do_parafuso(v), dc.no_piso_de_madeira(m, d, furo))
+        pino = dc.pino(v["madeira"], v["umidade"], v["prancha"], d, classe(no_piso[0]).fub, g - 1000 * FOLGA)
     elif v["degrau"] != cj.DE_GRADE:
         no_piso = dg.classe_do_parafuso(v), dc.no_piso_de_chapa(v["espessura"], d, aco)
     return cg.Degrau(vao, largura, _piso_do_degrau(v), v["frente"] if frente is None else frente, v["espessura"], inercia, q.tw, entre, d, v["grade"] if v["degrau"] == cj.DE_GRADE else "",
-                     False, perna, g, q.b, no_piso, fmd, relativa)
+                     False, perna, g, q.b, no_piso, fmd, pino, relativa)
 
 
 def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil, faltas) -> tuple | None:
@@ -235,7 +237,7 @@ def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil, faltas) -> tuple | 
     s = getattr(c, "resolvida", None)
     if s is not None and s.partida is not None and c.criadas.get("DG0") in chapas:           # AS.11: a ligação do que sai da viga começa depois da frente dele
         g = s.degraus[0]
-        antes = 0.0 if dg.tem_cantoneiras(v) else s.inicio(g) - (g.x - s.bocel)             # os furos da cantoneira já se medem da borda
+        antes = s.inicio(g) - (g.x - s.bocel)
         casos += [replace(x, combinacao=f"Degrau da partida, {x.combinacao[0].lower()}{x.combinacao[1:]}") for x in _ponta_do_degrau(
             c, v, v_, chapas, grupos, barras, "DG0", chapas[c.criadas["DG0"]], largura - antes, vao, da_ponta, aco_do_perfil, faltas, "E", largura, antes)]
     return piso, chave, vao, aco, casos + _ultimo_degrau(c, v, v_, chapas, grupos, barras, largura, vao, aco, aco_do_perfil, faltas)

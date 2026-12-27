@@ -25,7 +25,7 @@ NA_ALMA = 0.6                                                # parte do momento 
 PSI0 = 0.7                                                   # NBR 8681, Tabela 6: a ação variável que não é a principal
 FIRME = 1e7                                                  # kN/m e kN·m/rad: solda
 APERTOS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)                   # vezes a rigidez calculada da ligação com cantoneiras: da folga nos furos ao parafuso que aperta (D-4343)
-FRAGEIS = ("Parafuso", "Solda", "Piso puxado")
+FRAGEIS = ("Parafuso", "Solda", "Piso puxado", "Flexão da prancha")
 PERTO = 0.01                                                 # m: nós mais juntos que isto viram um
 
 
@@ -52,6 +52,7 @@ class Esforcos:
     travessa_de_lado: float
     travessa_corte: float                                    # kN, vertical
     na_solda: float                                          # kN na ponta dela, de través e ao longo da escada, com o piso do patamar
+    puxa: float = 0.0                                        # kN ao longo de um degrau
 
 
 def montar(s, sec, d: cg.Degrau, no_meio: float, travessas: dict[float, tuple], montantes: list[Montante], solta: bool,
@@ -132,7 +133,7 @@ def esforcos(s, sec, d: cg.Degrau, no_meio: float, travessas: dict, montantes: l
     """`q`: kN/m de cálculo no corrimão de um lado por vez, o pior dos quadros com o topo solto ou preso ao longo da escada e as longarinas presas ao
     giro nas pontas ou não. Presas, dão as tensões; soltas, os degraus levam a torção toda, que é o que as cascas mostram perto das pontas, onde a alma se
     dobra e a longarina não a leva até o apoio. `livres`: o pé e o topo que não têm ligação capaz de prender o giro; são mais um quadro, com as tensões."""
-    pior, n = np.zeros(12), sum(not g.patamar for g in s.degraus)
+    pior, n = np.zeros(13), sum(not g.patamar for g in s.degraus)
     for lado in {m.lado for m in montantes}:
         dele = [m for m in montantes if m.lado == lado]
         for solta, giram in itertools.product((True, False), dict.fromkeys(((False, False), livres, (True, True)))):
@@ -143,18 +144,18 @@ def esforcos(s, sec, d: cg.Degrau, no_meio: float, travessas: dict, montantes: l
             sigma = 0.0 if all(giram) and giram != livres else max(float(qe.tensao(sec, y, dela).max()) for y, dela in ((1.0, r.trechos[:meio]), (-1.0, r.trechos[meio:])))
             dos, das = np.abs(r.travessas[:n]), np.abs(r.travessas[n:])
             pior = np.maximum(pior, (sigma, dos[..., 4].max(), *dos[-1, :, 4], dos[..., 5].max(), *dos[-1, :, 5], dos[..., 2].max(), *(
-                (das[..., 4].max(), das[..., 5].max(), das[..., 2].max(), np.hypot(r.molas[:, 0], r.molas[:, 1]).max()) if len(das) else (0.0, 0.0, 0.0, 0.0))))
+                (das[..., 4].max(), das[..., 5].max(), das[..., 2].max(), np.hypot(r.molas[:, 0], r.molas[:, 1]).max()) if len(das) else (0.0, 0.0, 0.0, 0.0)), dos[..., 0].max()))
     # do meio da alma: o binário com que o montante a dobra empurra o degrau vizinho por um canto
-    local = NA_ALMA * max(q * m.leva * (m.altura - s.eixo(m.x)) for m in montantes)
+    local = 0.0 if d.fmd else NA_ALMA * max(q * m.leva * (m.altura - s.eixo(m.x)) for m in montantes)
     pior[1:] *= DAS_CASCAS
     pior[0] *= DAS_CASCAS if n >= POUCOS else EM_POUCOS
-    sigma, md, d4, e4, de_lado, d5, e5, corte, travessa, deitada, em_pe, na_solda = map(float, pior)
-    return Esforcos(sigma, md, (d4, e4), de_lado, (d5, e5), local, corte, travessa, deitada, em_pe, na_solda)
+    sigma, md, d4, e4, de_lado, d5, e5, corte, travessa, deitada, em_pe, na_solda, puxa = map(float, pior)
+    return Esforcos(sigma, md, (d4, e4), de_lado, (d5, e5), local, corte, travessa, deitada, em_pe, na_solda, puxa)
 
 
 def do_melhor_quadro(quadros: list[list[Conferencia]]) -> list[Conferencia]:
     """As verificações com cada rigidez da ligação do degrau. As chapas, as cantoneiras e as longarinas escoam antes de romper: basta um quadro em equilíbrio em que todas passem
-    (teorema estático da análise limite), e fica o menos solicitado. Os parafusos, as soldas e o piso puxado por eles têm de passar em todos (D-4343)."""
+    (teorema estático da análise limite), e fica o menos solicitado. Os parafusos, as soldas, o piso puxado por eles e a madeira têm de passar em todos (D-4343)."""
     def fragil(c: Conferencia) -> bool:
         return c.titulo.startswith(FRAGEIS)
     melhor = min(quadros, key=lambda q: max((c.aproveitamento for c in q if not fragil(c)), default=0.0))
@@ -177,7 +178,7 @@ def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variav
     # no meio do vão, a metade do momento da ponta, porque na outra ele é quase zero, repartida pela largura toda
     fixa, forca, da_faixa = concentrada
     no_meio = e.degrau / 2 * da_faixa / w
-    saida.append(max((Conferencia("Flexão do degrau", "5.4.2", m, r * rd, "kN·m", passos=(Passo("M do corrimão na ponta", e.degrau, "kN·m"), Passo("o que entra dele na seção", m - outras, "kN·m"), Passo("M das outras cargas", outras, "kN·m"),
+    saida.append(max((Conferencia(*(("Flexão da prancha", "NBR 7190-1, 6.3") if d.fmd else ("Flexão do degrau", "5.4.2")), m, r * rd, "kN·m", passos=(Passo("M do corrimão na ponta", e.degrau, "kN·m"), Passo("o que entra dele na seção", m - outras, "kN·m"), Passo("M das outras cargas", outras, "kN·m"),
                                                                                         Passo("W", r * 1e6, "cm³")))
                       for m, outras, r in ((e.degrau + md, md, w), (e.degrau, 0.0, w_na_ponta), (fixa + forca + PSI0 * no_meio, fixa + forca, da_faixa),
                                            (fixa + PSI0 * forca + no_meio, fixa + PSI0 * forca, da_faixa))), key=lambda c: c.aproveitamento))
@@ -186,6 +187,8 @@ def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variav
         v, concentra = reacao[0] + b * reacao[1], CONCENTRA * m if d.fechado else 0.0
         for c in cg.da_ligacao(qual, a * m + v * fora, a * de_lado, aco, tw, fy_da_longarina, v + a * e.corte, (a * concentra, a * e.local)):
             saida.append(replace(c, passos=(Passo("M do corrimão", m, "kN·m"), Passo("da reação fora do centro", v * fora, "kN·m"), *c.passos)))
+    if d.fmd:                                                # a longarina do corrimão puxa a outra pelos degraus
+        saida.append(Conferencia("Parafuso na madeira", "EN 1995-1-1, 8.2.3", e.puxa / 2, d.pino, passos=(Passo("força ao longo do degrau", e.puxa, "kN"),)))
     if travessa is not None:
         t, fy_dela, do_piso = travessa
         m, rd = e.travessa + do_piso, fy_dela * 1000 / GAMA_A1

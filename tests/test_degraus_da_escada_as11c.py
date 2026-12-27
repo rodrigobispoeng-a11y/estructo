@@ -48,6 +48,15 @@ def test_tudo_encosta_e_todo_parafuso_aperta(tipo, onde):
     assert not choques
 
 
+@pytest.mark.parametrize("tipo", TIPOS)
+def test_ultimo_degrau_no_nivel_do_piso(tipo):
+    """A longarina chega em nível: nenhum furo na emenda em esquadria."""
+    _p, e = reta._com_viga()
+    c = reta._escada(e, **TIPOS[tipo], ultimo=True)
+    assert not sem_contato(e) and any(k.startswith("LE") for k in c.barras)
+    assert not [x for x in conferencia_modelo.conferir(e) if "borda" in x.texto]
+
+
 def test_cantoneira_a_mao():
     """L 2.1/2" × 3/8" (63,5 mm, furo a 35 mm da quina) embaixo de um piso de 4,75 mm: os parafusos da alma ficam 4,75 + 35 = 39,75 mm abaixo da face do degrau e os do piso,
     a 35 mm da face da longarina."""
@@ -115,7 +124,8 @@ def test_madeira_nas_listas_no_ifc_e_fora_do_corte(tmp_path):
 
 
 @pytest.mark.parametrize("v, texto", [({"degrau": cj.DE_MADEIRA, "prender": cj.PARAFUSADO}, "não existe aqui"), ({"degrau": cj.DOBRADO, "prender": cj.PARAFUSADO}, "não existe aqui"),
-                                      ({**DE_CANTONEIRA, "cantoneira": 'L 5" × 1/2"'}, "abas iguais")])
+                                      ({**DE_CANTONEIRA, "cantoneira": 'L 5" × 1/2"'}, "abas iguais"),
+                                      ({"degrau": cj.DOBRADO, "prender": cj.SOLDADO, "espessura": 9.5}, "bocel de pelo menos 19,0 mm")])
 def test_recusas(v, texto):
     _p, e = reta._com_viga()
     with pytest.raises((cm.ComandoRecusado, cj.ConjuntoInvalido), match=texto):
@@ -145,22 +155,30 @@ def test_viga_de_madeira_do_livro():
 def test_prancha_com_a_forca_na_borda_a_mao():
     """300 × 60 mm, D40, classe 2, vão de 1 m, 2,5 kN no meio, na borda da frente, sem majorar.
     Flexão com meia largura: 0,625 kN·m / (150 · 60² / 6 = 90 000 mm³) = 6,94 MPa contra 0,63 · 40 / 1,4 = 18.
-    Torção: T = 2,5 / 2 · 0,15 = 0,1875 kN·m em cada metade; α(5) = 0,291: 187 500 / (0,291 · 300 · 60²) = 0,597 MPa; V no meio 1,25 kN: 1,5 · 1250 / 18 000 = 0,104.
-    A soma, 0,701, passa da cortante com a força no apoio, 1,5 · 2500 / 18 000 = 0,208.
+    Cisalhamento com a força a 2t = 120 mm do apoio, que leva 0,88 dela: V = 2,2 kN, 1,5 · 2200 / 18 000 = 0,183 MPa; T = 2,2 · 0,15 = 0,33 kN·m, α(5) = 0,291:
+    330 000 / (0,291 · 300 · 60²) = 1,050 MPa. Soma 1,233.
     Apoio: 2500 / (150 · 63,5) = 0,262 MPa contra 0,25 · 18 = 4,5.
-    Flecha: PL³/48EI = 2500 · 10⁹ / (48 · 14 500 · 5,4·10⁶) = 0,665 mm; giro T·L/2 / (G·J) = 187 500 · 500 / (906,25 · 0,291 · 300 · 60³) = 0,005486 rad · 150 = 0,823 mm.
+    Flecha: PL³/48EI = 2500 · 10⁹ / (48 · 14 500 · 5,4·10⁶) = 0,665 mm; giro (T = 0,1875 kN·m em cada metade) T·L/2 / (G·J) = 187 500 · 500 / (906,25 · 0,291 · 300 · 60³) = 0,005486 rad · 150 = 0,823 mm.
     A final, φ = 0,8 e ψ2 = 0,4: 1,488 · 1,32 = 1,964."""
     c = {x.titulo: x for x in dc.prancha(dc.Madeira("D40", cj.UMIDADES[1]), 300.0, 60.0, 1000.0, 63.5, 0.0, 0.0, 0.0, 2.5, SEM_MAJORAR)}
     assert (c["Flexão da prancha"].sd, c["Flexão da prancha"].rd) == (pytest.approx(6.944, abs=0.001), pytest.approx(18.0))
-    assert (c["Cisalhamento da prancha"].sd, c["Cisalhamento da prancha"].rd) == (pytest.approx(0.701, abs=0.001), pytest.approx(0.63 * 6 / 1.8))
+    assert (c["Cisalhamento da prancha"].sd, c["Cisalhamento da prancha"].rd) == (pytest.approx(1.233, abs=0.001), pytest.approx(0.63 * 6 / 1.8))
     assert (c["Apoio da prancha na cantoneira"].sd, c["Apoio da prancha na cantoneira"].rd) == (pytest.approx(0.2625, abs=0.0001), pytest.approx(4.5))
     assert c["Flecha instantânea da prancha"].sd == pytest.approx(1.488, abs=0.002)
     assert c["Flecha final da prancha"].sd == pytest.approx(1.964, abs=0.003)
 
 
 def test_parafuso_na_madeira_a_mao():
-    """Arruela de 3 · 12,7 = 38,1 mm com furo de 14,3: π/4 · (38,1² − 14,3²) = 979,5 mm² · 4,5 MPa = 4,41 kN."""
-    assert dc.no_piso_de_madeira(dc.Madeira("D40", cj.UMIDADES[1]), 12.7, 14.3) == pytest.approx(4.408, abs=0.002)
+    """Arruela de 3 · 12,7 = 38,1 mm com furo de 14,3: π/4 · (38,1² − 14,3²) = 979,5 mm² · 3 · 4,5 MPa = 13,22 kN (EN 1995-1-1, 8.5.2)."""
+    assert dc.no_piso_de_madeira(dc.Madeira("D40", cj.UMIDADES[1]), 12.7, 14.3) == pytest.approx(13.223, abs=0.006)
+
+
+def test_pino_na_madeira_a_mao():
+    """Parafuso A307 de 12,7 em prancha D40 de 60 mm, furo a 34 mm da ponta. ρk = 0,85 · 750 = 637,5; fh,k = 0,082 · (1 − 0,127) · 637,5 = 45,64 MPa; My,Rk = 0,3 · 415 · 12,7^2,6 = 92 226 N·mm.
+    Esmagamento 0,4 · 45,64 · 60 · 12,7 = 13,91 kN; com a charneira no parafuso, 1,15 · √(2 · 92 226 · 45,64 · 12,7) = 11,89 kN · 0,63 / 1,4 = 5,35 kN.
+    A 10 mm da ponta manda o rasgo: 2 · 10 · 60 · 2,1 = 2,52 kN."""
+    assert dc.pino("D40", cj.UMIDADES[1], 60.0, 12.7, 415.0, 34.0) == pytest.approx(5.35, abs=0.02)
+    assert dc.pino("D40", cj.UMIDADES[1], 60.0, 12.7, 415.0, 10.0) == pytest.approx(2.52)
 
 
 # ---------------------------------------------------------------------------------------------------- chapa dobrada

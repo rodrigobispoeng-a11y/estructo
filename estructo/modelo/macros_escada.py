@@ -392,8 +392,9 @@ def _montar(s: Escada, v: dict, saida: _Barras) -> None:
     cos = s.p / math.hypot(s.e, s.p)
     seno = s.rampa * cos
     util = (p.h - (2 * p.tf if p.forma == "I" else 0.0)) / 1000
-    # o espelho da chapa dobrada sobe por trás da frente do degrau de cima
-    pede = (s.p + (max(s.bocel, 2 * v["espessura"] / 1000) if v["degrau"] == cj.DOBRADO else s.bocel)) * seno + s.alt * cos
+    if v["degrau"] == cj.DOBRADO and s.bocel < 2 * v["espessura"] / 1000 - 1e-9:             # o espelho sobe por trás da frente do degrau de cima
+        raise ConjuntoInvalido(f"a chapa dobrada pede bocel de pelo menos {2 * v['espessura']:.1f} mm, duas vezes a espessura".replace(".", ","))
+    pede = (s.p + s.bocel) * seno + s.alt * cos
     if pede > util + (2 * PASSA if p.forma != "I" else 0.0) + 1e-6:
         raise ConjuntoInvalido(f"o degrau pede {1000 * pede:.0f} mm de longarina e o {v['longarina']} tem {1000 * util:.0f}: use um perfil mais alto")
     if s.apoio is not None and s.apoio.aco and v["t_topo"] * abs(s.tan) > FRESTA + 1e-6:        # cortada no esquadro, ela encosta por uma quina e abre do outro lado

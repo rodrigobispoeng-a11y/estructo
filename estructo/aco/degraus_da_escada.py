@@ -13,20 +13,21 @@ from estructo.aco.ligacoes import Conferencia
 from estructo.aco.ligacoes_escada import cordao, eletrodo
 from estructo.aco.materiais import GAMA_A1, E, Aco
 from estructo.modelo.conjuntos_metalicos import UMIDADES
+from estructo.modelo.pecas_soldadas import MADEIRAS
 
 
 # ------------------------------------------------------------------------------------------------ chapa dobrada
 def degrau_dobrado(largura: float, t: float, frente: float, espelho: float, aco: Aco) -> tuple[float, float, list[Passo]]:
     """(I em m⁴, W em m³) equivalentes da chapa dobrada em Z, em m, com o momento em torno da horizontal. A seção não é simétrica: a tensão é
-    σ = M·(Iy·z − Ixy·y)/(Ix·Iy − Ixy²) (Hibbeler, Resistência dos Materiais, flexão assimétrica), e a flecha vertical, a de Ix − Ixy²/Iy. O espelho, comprimido, conta com a largura
-    efetiva de aba livre (NBR 8800:2024, 5.3.4.2), sem contar com a solda dele no degrau de cima; o piso, com a de parede apoiada nas duas bordas."""
+    σ = M·(Iy·z − Ixy·y)/(Ix·Iy − Ixy²) (Hibbeler, Resistência dos Materiais, flexão assimétrica), e a flecha vertical, a de Ix − Ixy²/Iy. A frente e o espelho, que o momento comprime
+    num sentido ou no outro, contam com a largura efetiva de aba livre (NBR 8800:2024, 5.3.4.2), sem contar com a solda dele no degrau de cima; o piso, com a de parede apoiada nas duas bordas."""
     raiz = math.sqrt(E / aco.fy)
-    livre = largura - 2 * t
+    livre, baixo = largura - 2 * t, t + ba.Elemento("frente", frente - t, t, 1, 0.45 * raiz, *ba._AL).largura_efetiva(1.0, aco.fy)  # noqa: SLF001
     piso = ba.Elemento("piso", livre, t, 1, 1.49 * raiz, *ba._AA).largura_efetiva(1.0, aco.fy)  # noqa: SLF001
     alto = ba.Elemento("espelho", espelho, t, 1, 0.45 * raiz, *ba._AL).largura_efetiva(1.0, aco.fy)  # noqa: SLF001
     # (y do centro, z do centro, largura, altura), y para trás e z para cima a partir da face de cima da frente; o piso sem o meio que não trabalha
     meio = (piso + 2 * t) / 2
-    partes = [(meio / 2, -t / 2, meio, t), (largura - meio / 2, -t / 2, meio, t), (t / 2, -(t + frente) / 2, t, frente - t), (largura - t / 2, alto / 2, t, alto)]
+    partes = [(meio / 2, -t / 2, meio, t), (largura - meio / 2, -t / 2, meio, t), (t / 2, -(t + baixo) / 2, t, baixo - t), (largura - t / 2, alto / 2, t, alto)]
     area = sum(b * h for _y, _z, b, h in partes)
     yc, zc = (sum(p[k] * p[2] * p[3] for p in partes) / area for k in (0, 1))
     ix = sum(b * h ** 3 / 12 + b * h * (z - zc) ** 2 for _y, z, b, h in partes)
@@ -109,14 +110,11 @@ def prancha(m: Madeira, largura: float, t: float, vao: float, aba: float, propri
     comuns = (Passo("kmod", KMOD1["longa"] * KMOD2[m.umidade], "", "NBR 7190-1, 5.8.4"), Passo("largura", largura, "mm"), Passo("t", t, "mm"))
     saida = [max((Conferencia("Flexão da prancha", "NBR 7190-1, 6.3", s, f, "MPa", passos=(*comuns, Passo("largura que leva a força", b, "mm"), Passo("fc0,k", CLASSES[m.classe][0], "MPa"),
                                                                                   Passo("γw", GAMA_WC))) for s, f in ((sigma, fmd), (so_ela, m.fmd("permanente")))), key=lambda c: c.aproveitamento)]
-    # a força junto do apoio e, no meio, a torção dela: metade para cada ponta; τ = T/(α·b·t²), α ≥ 0,208 (Timoshenko)
+    # a força a 2t do apoio: mais perto, ela desce direto na cantoneira; o apoio leva dela a mesma parte da cortante e da torção; τ = T/(α·b·t²) (Timoshenko)
     v = fixo * vm / 2 + gamas["gama_variavel"] * (q * vm / 2 + p)
-    cortante, torcao = 1500 * v / (largura * t), 0.0
-    if p:
-        t_ = gamas["gama_variavel"] * p / 2 * largura / 2
-        torcao = 1000 * t_ / (alfa_da_torcao(largura / t) * largura * t ** 2)
-        meio = 1500 * (fixo * vm / 2 + gamas["gama_variavel"] * p / 2) / (largura * t)
-        cortante, torcao = max((cortante, 0.0), (meio, torcao), key=sum)
+    na_ponta_ = gamas["gama_variavel"] * p * (1 - 2 * t / vao)
+    cortante = 1500 * (v - gamas["gama_variavel"] * p + na_ponta_) / (largura * t)
+    torcao = 1000 * na_ponta_ * largura / 2 / (alfa_da_torcao(largura / t) * largura * t ** 2)
     saida.append(Conferencia("Cisalhamento da prancha", "NBR 7190-1, 6.4", cortante + torcao, m.fvd, "MPa", passos=(*comuns, Passo("τ da força cortante", cortante, "MPa"), Passo("τ da torção", torcao, "MPa"),
                                                                                                     Passo("fv0,k", CLASSES[m.classe][1], "MPa"), Passo("γw", GAMA_WV))))
     saida.append(Conferencia("Apoio da prancha na cantoneira", "NBR 7190-1, 6.2", 1000 * v / (b * aba), m.fc90d, "MPa", passos=(Passo("V", v, "kN"), Passo("largura", b, "mm"), Passo("aba", aba, "mm"),
@@ -160,8 +158,17 @@ def no_piso_de_chapa(t: float, d: float, aco: Aco) -> float:
 
 
 def no_piso_de_madeira(m: Madeira, d: float, furo: float) -> float:
-    """kN: a arruela na madeira, à compressão normal às fibras."""
-    return math.pi / 4 * ((ARRUELA * d) ** 2 - furo ** 2) * m.fc90d / 1000
+    """kN: a arruela na madeira, com três vezes a resistência normal às fibras, que a madeira em volta ajuda (EN 1995-1-1, 8.5.2)."""
+    return 3 * math.pi / 4 * ((ARRUELA * d) ** 2 - furo ** 2) * m.fc90d / 1000
+
+
+def pino(classe: str, umidade: str, t: float, d: float, fu: float, ate_a_ponta: float) -> float:
+    """kN de cálculo de um parafuso entre a cantoneira e a prancha, ao longo das fibras, com a cantoneira como chapa fina e sem o efeito de corda: EN 1995-1-1, (8.9),
+    com fh,k de (8.32) e My,Rk de (8.30); e o rasgo da madeira até a ponta, em dois planos. ρk de 0,85 vez a densidade da classe (D-4345)."""
+    m = Madeira(classe, umidade)
+    fh, my = 0.082 * (1 - 0.01 * d) * 0.85 * MADEIRAS[classe], 0.3 * fu * d ** 2.6
+    johansen = min(0.4 * fh * t * d, 1.15 * math.sqrt(2 * my * fh * d)) * KMOD1["longa"] * KMOD2[umidade] / GAMA_WC
+    return min(johansen, 2 * ate_a_ponta * t * m.fvd) / 1000
 
 
 def da_cantoneira(d, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: float, fv: float, reacao: float, local: tuple[float, float] = (0.0, 0.0)) -> list[Conferencia]:
@@ -195,7 +202,7 @@ def da_cantoneira(d, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: flo
         ft, corre = fragil / 2 / braco, de_lado_fragil / d.entre
         c = lg.combinados(ft, corre, d.parafuso, lg.classe(nome))
         saida.append(Conferencia("Parafuso do piso na cantoneira", c.item, c.sd, c.rd, "", passos=(*passos, *c.passos)))
-        saida.append(Conferencia("Piso puxado pelo parafuso", "5.4.2" if not d.fmd else "NBR 7190-1, 6.2", ft, rd, passos=passos))
+        saida.append(Conferencia(*(("Arruela na madeira", "EN 1995-1-1, 8.5.2") if d.fmd else ("Piso puxado pelo parafuso", "5.4.2")), ft, rd, passos=passos))
         if d.fmd:
             liquida = d.largura - 2 * furo
             saida.append(Conferencia("Flexão da prancha na ligação", "NBR 7190-1, 6.3", 1000 * m / (liquida * d.piso ** 2 / 6), d.fmd, "MPa", passos=(

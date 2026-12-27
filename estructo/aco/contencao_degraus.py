@@ -21,6 +21,7 @@ from estructo.modelo import pecas_soldadas as ps
 GAMA_R = 1.35                            # 4.12.2.2 e 4.12.3.3
 POISSON = 0.3
 DO_PAR = 0.70                            # do momento crítico do par, para a 2ª ordem não contar (AASHTO LRFD, 6.10.3.4.2)
+SOLTO = 1e-6                             # kN·m/rad: a prancha de madeira não segura o giro em torno da vertical, com os furos perto da ponta dela (D-4345)
 DA_BORDA = 45.0                          # do parafuso à borda da chapa lateral (`macros_escada._prender_degraus`)
 FAIXA = 0.01695                          # flecha da faixa apoiada nas duas bordas com força no meio: 0,01695·P·h²/D (Timoshenko e Woinowsky-Krieger, 1959)
 
@@ -46,6 +47,7 @@ class Degrau:
     aba: float = 0.0
     no_piso: tuple[str, float] = ("", 0.0)                   # (classe do parafuso do piso, kN que o piso aguenta num deles); vazio na grade, soldada
     fmd: float = 0.0                     # MPa, a resistência de cálculo da prancha de madeira à flexão
+    pino: float = 0.0                    # kN de cálculo de um parafuso ao longo das fibras dela
     relativa: float = 1.0                # módulo de elasticidade do piso sobre o do aço: menor que 1 na madeira
     aperto: float = 1.0                  # o que a rigidez da ligação varia com a folga e o aperto dos parafusos
 
@@ -103,6 +105,8 @@ def corte_da_grade(grade: str, largura: float) -> float:
 def rigidez_de_lado(d: Degrau, h: float, tw: float) -> float:
     """kN·m/rad em cada ponta, no plano do piso, com os dois giros no mesmo sentido: o degrau em curvatura dupla e a alma da longarina, `h` × `tw`,
     empurrada num parafuso e puxada no outro, com a chapa lateral e o piso que levam a força até ele."""
+    if d.fmd:
+        return SOLTO
     if d.grade:
         degrau = d.vao * corte_da_grade(d.grade, d.largura) / 2
     else:
@@ -132,6 +136,8 @@ def com_os_vizinhos(braco: float, h: float, passo: float, inclina: float, antes:
 
 def mola_de_lado(d: Degrau, h: float, tw: float, na_alma: float = FAIXA) -> float:
     """kN·m/rad: a alma da longarina, a lateral e o piso, sem o degrau, contra o giro em torno da vertical. `na_alma`: a flecha dela, em vezes P·h²/D."""
+    if d.fmd:
+        return SOLTO
     e = E / 1000
     placa = e * tw ** 3 / (12 * (1 - POISSON ** 2))
     braco = d.entre or 2 * d.largura / 3
@@ -280,7 +286,7 @@ def conferir(par: Par, d: Degrau, reacao: float, aco: Aco) -> list[Conferencia]:
     # --- flexão: contenção de torção
     mbr, torce = 0.024 * par.m * par.comprimento / (par.degraus * lb), reacao * fora_do_centro(s)
     if math.isfinite(corte):
-        for c in da_ligacao(d, mbr + torce, corte * par.passo / 2, aco, tw, par.fy, reacao):
+        for c in da_ligacao(d, mbr + torce, 0.0 if d.fmd else corte * par.passo / 2, aco, tw, par.fy, reacao):
             saida.append(replace(c, passos=(*comuns, Passo("Mbr", mbr, "kN·m", "4.12.3.6"), Passo("da reação fora do centro", torce, "kN·m"), *c.passos)))
     st, ssec = 2.4 * GAMA_R * par.comprimento * par.m ** 2 / (par.degraus * e * s.iy), rigidez_da_alma(ho, tw)
     saida.append(Conferencia("Rigidez à torção", "4.12.3.6", st / (1 - st / ssec) if st < ssec else math.inf, rigidez_do_degrau(d), "kN·m/rad", passos=(

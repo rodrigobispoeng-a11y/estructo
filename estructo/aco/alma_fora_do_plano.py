@@ -114,7 +114,8 @@ def flexao_da_parede(vao: float, t: float, b: float, c: float, fy: float, acima:
     return min(da_tabela, livre) * min(flexao_da_alma(vao, t, b, c, fy, acima, abaixo, True) / livre, 1.0)
 
 
-MESA_ESTREITA = "Largura mínima da mesa em relação ao tubo"
+MESA_ESTREITA, MESA_LARGA = "Largura mínima da mesa em relação ao tubo", "Largura máxima da mesa em relação ao tubo"
+MAIS_FINA = 0.0025                           # m, a menor parede de tubo da NBR 16239 (6.1.2 h)
 PAREDE_FINA, PAREDE_GROSSA = "Espessura mínima da parede do tubo", "Espessura máxima da parede do tubo"
 VIGA_ALTA = "Altura máxima da viga em relação ao tubo"
 
@@ -132,10 +133,10 @@ def conferir_a_parede(forca: float, vao: float, t: float, b: float, c: float, ac
         minima, item = max(b0, lado) / min(36.0, 1.45 * raiz), "NBR 16239, Tabela 7"
     else:                                            # e compacto na face: 1,12·√(E/fy) na parte plana, b0 − 3t (NBR 8800)
         minima, item = max(b0 / min(30.0, 1.12 * raiz + 3), lado / 35), "NBR 16239, 6.5.1.2"
-    saida = [Conferencia(PAREDE_FINA, item, 1000 * t, 1000 * minima, "mm", False)]
+    saida = [Conferencia(PAREDE_FINA, item, 1000 * t, 1000 * max(minima, MAIS_FINA), "mm", False)]
     if forma:
         item, parte = ("NBR 16239, Tabela 7", 0.25) if forma in DE_TUBO else (TABELA_22, 0.5)
-        saida.append(Conferencia(MESA_ESTREITA, item, 1000 * b, 1000 * parte * b0, "mm", False))
+        saida += [Conferencia(MESA_ESTREITA, item, 1000 * b, 1000 * parte * b0, "mm", False), Conferencia(MESA_LARGA, item, 1000 * b, 1000 * b0, "mm")]
     saida.append(Conferencia("Parede do pilar, à flexão", CHAPA_NO_TUBO, P, kn * flexao_da_parede(vao, t, b, c, aco.fy, acima, abaixo) / gn, "kN", passos=com_a_normal))
     if b < vao:                                      # modo D; mais larga, a mesa já está sobre as paredes ao lado: modo B
         saida.append(Conferencia("Parede do pilar, à punção da mesa", TABELA_22, P, 1.1 * puncao_da_alma(vao, t, b, c, aco.fy) / gn, "kN",
@@ -151,10 +152,12 @@ AO_LADO = 0.67                               # μ da NBR 16239, Tabela 6 (XX): o
 
 
 def flexao_do_redondo(d0: float, t: float, b: float, fy: float, em_x: bool = False) -> float:
-    """kN de cálculo da mesa de largura `b` na parede do tubo de diâmetro `d0`: fy·t²·(4,4 + 22β²) ou, com viga também do lado oposto, 5,5·fy·t²/(1 − 0,81β). Sem o ganho 1 + 0,25η da
+    """kN de cálculo da mesa de largura `b` na parede do tubo de diâmetro `d0`: fy·t²·(4,4 + 22β²) ou, com viga também do lado oposto, 5,5·fy·t²/(1 − 0,81β),
+    se der menos: a de lá pode estar sem força. Sem o ganho 1 + 0,25η da
     viga inteira, que não entra no momento."""
     beta = min(b / d0, 1.0)
-    return (5.5 / (1 - 0.81 * beta) if em_x else 4.4 + 22 * beta ** 2) * fy * t ** 2 / GAMA_A1 / gama_n(fy) * KN
+    k = 4.4 + 22 * beta ** 2
+    return (min(k, 5.5 / (1 - 0.81 * beta)) if em_x else k) * fy * t ** 2 / GAMA_A1 / gama_n(fy) * KN
 
 
 def conferir_o_redondo(forca: float, d0: float, t: float, b: float, c: float, aco: Aco, acima: Vizinhos, abaixo: Vizinhos, n: float = 0.0, ao_lado: bool = False,
@@ -173,9 +176,10 @@ def conferir_o_redondo(forca: float, d0: float, t: float, b: float, c: float, ac
     fatores = tuple(Passo(nome, k, "") for nome, k in (("Outra mesa no mesmo sentido", juntas), ("Ponta do pilar", na_ponta), ("Vigas da outra direção", AO_LADO if ao_lado else 1.0)) if k < 1)
     rd = kp * juntas * na_ponta * (AO_LADO if ao_lado else 1.0) * flexao_do_redondo(d0, t, b, aco.fy, em_x)
     punca = (1.1 if por_fora else 2.2) * t * 0.6 * aco.fy / GAMA_A1 / gn * min(b, d0) * KN
-    return [Conferencia(PAREDE_FINA, FAIXA_DO_REDONDO, 1000 * t, 1000 * d0 / (40.0 if em_x else 50.0), "mm", False),
+    return [Conferencia(PAREDE_FINA, FAIXA_DO_REDONDO, 1000 * t, 1000 * max(d0 / (40.0 if em_x else 50.0), MAIS_FINA), "mm", False),
             Conferencia(PAREDE_GROSSA, FAIXA_DO_REDONDO, 1000 * t, 100 * d0, "mm"),
             Conferencia(MESA_ESTREITA, TABELA_3, 1000 * b, 400 * d0, "mm", False),
+            Conferencia(MESA_LARGA, FAIXA_DO_REDONDO, 1000 * b, 1000 * d0, "mm"),
             Conferencia(VIGA_ALTA, TABELA_3, 1000 * h, 4000 * d0, "mm"),
             Conferencia("Parede do pilar, à flexão", TABELA_3, P, rd, "kN", passos=(*dela, Passo("Compressão do pilar na parede, sobre fy", n, ""), Passo("kp", kp, ""), *fatores)),
             Conferencia("Parede do pilar, à punção da mesa", TABELA_3, P, punca, "kN", passos=dela)]

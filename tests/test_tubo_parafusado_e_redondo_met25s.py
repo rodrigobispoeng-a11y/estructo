@@ -148,8 +148,8 @@ def _redondo(b: float, fy: float, t: float = T0, d0: float = D0) -> float:
 
 
 def test_o_redondo_com_o_ensaio_publicado():
-    """IPE 240 (h 240, b 120, tf 9,8 mm) soldada em tubo de 219,1 × 6 mm de 348,2 MPa: a EN 1993-1-8 dá 37 kN·m aos autores, e o ensaio, 45 (cíclico) e 52 kN·m (PMC7372386). A NBR
-    16239 (Tabela 3) sobre γa1 é a mesma conta. Ela dá à ligação inteira 1 + 0,25·h/d0 vezes a de uma mesa: aqui esse ganho não entra."""
+    """IPE 240 (h 240, b 120, tf 9,8 mm) soldada em tubo de 219,1 × 6 mm de 348,2 MPa: a EN 1993-1-8 dá 37 kN·m aos autores, e o ensaio, 45 (cíclico) e 52 kN·m (PMC7372386). A EN
+    dá à ligação inteira 1 + 0,25·h/d0 vezes a de uma mesa; a NBR 16239 (Tabela 3) tira esse ganho do momento da viga I."""
     de_uma = af.flexao_do_redondo(0.2191, 0.006, 0.120, 348.2) * 0.2302
     assert de_uma * (1 + 0.25 * 240 / 219.1) == pytest.approx(37.0, rel=0.02)
     assert 0.6 * 45 < de_uma < 45
@@ -212,7 +212,7 @@ def test_a_viga_de_lado_no_redondo():
     cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.VIGA_SOLDADA, [p.id, outra.id], {"misula": lgm.SEM_MISULA})))
     com = _conta(_solda(_verificador_falso(g, {x.id: _momento(20.0) for x in (*vigas, outra)}), g, "P", "V0"), FLEXAO).rd
     fy = _verificador_falso(g, {}).aco(_verificador_falso(g, {}).prismas[p.id][0]).fy
-    assert so == pytest.approx(5.5 / (1 - 0.81 * 165 / D0) * fy * T0 ** 2 / 1.1 / 1000, rel=1e-3) and com == pytest.approx(0.67 * so)
+    assert so == pytest.approx(min(5.5 / (1 - 0.81 * 165 / D0), 4.4 + 22 * (165 / D0) ** 2) * fy * T0 ** 2 / 1.1 / 1000, rel=1e-3) and com == pytest.approx(0.67 * so)
 
 
 def test_a_misula_no_redondo_nao_sai_atende():
@@ -375,3 +375,18 @@ def test_com_vigas_dos_dois_lados_o_redondo_vai_ate_40(outra):
     x = _solda(_verificador_falso(g, {b.id: _momento(2.0) for b in vigas}), g, "P", "V0")
     c = _conta(x, "Espessura mínima da parede do tubo")
     assert (c.ok, c.rd) == (not outra, pytest.approx(219.1 / (40 if outra else 50)))
+
+
+@pytest.mark.parametrize("tubo, titulo", [("TC 141,30 × 6,30", "Largura máxima da mesa em relação ao tubo"), ("TC 88,90 × 2,00", "Espessura mínima da parede do tubo")])
+def test_a_mesa_mais_larga_que_o_tubo_e_a_parede_fina_nao_atendem(tubo, titulo):
+    """NBR 16239: largura até o diâmetro (6.2.1 a) e parede de 2,5 mm ou mais (6.1.2 h)."""
+    g, _p, (b,) = _no(Y, misula=lgm.SEM_MISULA, pilar=tubo)
+    x = _solda(_verificador_falso(g, {b.id: _momento(0.5)}), g, "P", "V0")
+    assert x.situacao == sm.NAO_ATENDE and _conta(x, titulo).ok is False
+
+
+def test_com_vigas_opostas_vale_a_menor_das_duas_formulas():
+    """NBR 16239, Tabela 3: em X, 5,5/(1 − 0,81β); perto de β = 1 a de um lado só, 4,4 + 22β², dá menos."""
+    def k(beta):
+        return af.flexao_do_redondo(0.2, 0.01, 0.2 * beta, 300.0, True) * 1.1 * 1000 / (300 * 100)
+    assert (k(0.8), k(1.0)) == (pytest.approx(5.5 / (1 - 0.81 * 0.8)), pytest.approx(26.4))

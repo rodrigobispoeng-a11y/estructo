@@ -281,3 +281,15 @@ def test_o_aco_de_mais_de_350_mpa_divide_por_gama_n():
     """NBR 16239, 6.1.2 g): 1,1 a mais."""
     a, b = (_contas(200, 200, 12.5, 100, fy) for fy in (350.0, 420.0))
     assert b[PUNCAO].rd == pytest.approx(a[PUNCAO].rd * 420 / 350 / 1.1) and b[FLEXAO].rd == pytest.approx(a[FLEXAO].rd * 420 / 350 / 1.1)
+
+
+@pytest.mark.parametrize("fy, gn", [(350.0, 1.0), (420.0, 1.1)])
+def test_a_mesa_da_viga_tambem_se_divide_por_gama_n(fy, gn):
+    """NBR 16239, Tabela 22, modo E: fy·tf·bef/γa1, e γn = 1,1 com o aço acima de 350 MPa, que só não vale para a solda."""
+    g, p, (b,) = _reta(X)
+    v = _verificador_falso(g, {b.id: _momento(20.0)})
+    real, pilar = v.aco, v.prismas[p.id][0]
+    v.aco = lambda q: replace(real(q), fy=fy) if q.id == pilar.id else real(q)
+    b0 = _largura(g, p)
+    conta = min(10 * T / b0 * fy * T / (345 * 9.7) * 165, 165)
+    assert conta < 165 and _conta(_solda(v, g, "P", "V0"), MESA).rd == pytest.approx(conta * 9.7 * 345 / 1.1 / gn / 1000, rel=1e-3)

@@ -94,6 +94,7 @@ class _DaViga:
     forca: np.ndarray            # kN por combinação, no eixo da viga
     efetiva: float               # da largura, a parte que leva a força
     largura: float = 0.0         # m, a que está na chapa de topo; zero, a mesa inteira
+    gn: float = 1.0              # γn da NBR 16239, no pilar de tubo
 
 
 @dataclass(frozen=True)
@@ -719,6 +720,11 @@ def _parede(v, pilar, placa: _Placa | None) -> float:
     return tw if placa is None or not placa.soldada else (tw ** 2 + (placa.prisma.s1 - placa.prisma.s0) ** 2 * v.aco(placa.prisma).fy / v.aco(pilar).fy) ** 0.5
 
 
+def _gama_n(v, pilar, viga) -> float:
+    """γn do pilar de tubo, se o aço dele ou o da viga passa de 350 MPa."""
+    return max(af.gama_n(v.aco(q).fy) for q in (pilar, viga)) if isinstance(pilar, ParedeDoTubo) else 1.0
+
+
 def _da_viga(v, viga) -> tuple[float, float]:
     """(espessura da mesa, m, e fy)."""
     return pf.perfil(viga.nome).tf / 1000, v.aco(viga).fy
@@ -832,7 +838,7 @@ def _na_chapa_soldada(v, pilar, viga, lida, placa: _Placa, mesas: dict, com_misu
         return NaAlma(viga, [], (), False, (), NA_CHAPA_SOLDADA)
     nomes, faixas, _feitas, _avisos, efetivas = _no_pilar(v, pilar, viga, lida, (mesas[1], mesas[1], mesas[-1], mesas[-1]), (_da_viga(v, viga),) * 4, False, placa)
     no_y = float(viga.R[:, 0] @ pilar.R[:, 1])
-    dela = tuple(_DaViga(k, mesas[k], (faixas[i].forca + faixas[i + 1].forca) / no_y, min(efetivas[i:i + 2]), faixas[i].b) for k, i in ((1, 0), (-1, 2)))
+    dela = tuple(_DaViga(k, mesas[k], (faixas[i].forca + faixas[i + 1].forca) / no_y, min(efetivas[i:i + 2]), faixas[i].b, _gama_n(v, pilar, viga)) for k, i in ((1, 0), (-1, 2)))
     return NaAlma(viga, nomes, dela, False, (), _dito(pilar, "; ".join([*_da_largura(dela), NA_CHAPA_SOLDADA])))
 
 
@@ -943,7 +949,7 @@ def _da_viga_na_alma(v, u, a, b, rs) -> NaAlma | None:
         nomes, faixas, feitas, avisos, efetivas = _no_pilar(v, pilar, viga, lida, nomes_, chapas, m is not None)
         if all(ENRIJECEDOR.format(n) in avisos for n in nomes_) and m is None:
             avisos = [AS_DUAS, *(x for x in avisos if x not in {ENRIJECEDOR.format(n) for n in nomes_})]
-        mesas = tuple(_DaViga(q, n, f.forca / no_y, e) for q, n, f, e in zip(quais, nomes_, faixas, efetivas) if q)
+        mesas = tuple(_DaViga(q, n, f.forca / no_y, e, gn=_gama_n(v, pilar, viga)) for q, n, f, e in zip(quais, nomes_, faixas, efetivas) if q)
         if m is not None:
             avisos, feitas = [x for x in avisos if x == OUTRA_BARRA], []
         if isinstance(pilar, ParedeDoTubo) and pilar.redondo:
@@ -1015,7 +1021,7 @@ def das_mesas(v, x: NaAlma, grupos: list[cd.Grupo], tipo: str, perna: float, ele
         if m.efetiva < 1.0:
             k, p, aco = int(np.abs(m.forca).argmax()), pf.perfil(x.viga.nome), v.aco(x.viga)
             conta = m.efetiva * (1000 * m.largura or p.b)
-            saida.append((lig.Conferencia("Mesa da viga, na largura efetiva", "5.2.2", abs(float(m.forca[k])), conta * p.tf * aco.fy / GAMA_A1 / 1000, "kN", passos=(
+            saida.append((lig.Conferencia("Mesa da viga, na largura efetiva", "5.2.2", abs(float(m.forca[k])), conta * p.tf * aco.fy / GAMA_A1 / m.gn / 1000, "kN", passos=(
                 lig.Passo("Largura da mesa", p.b, "mm"), lig.Passo("Largura efetiva", conta, "mm"), lig.Passo("tf", p.tf, "mm"), lig.Passo("fy", aco.fy, "MPa"))), x.nomes[k]))
     return saida
 

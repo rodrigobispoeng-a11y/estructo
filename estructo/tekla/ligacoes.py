@@ -43,9 +43,9 @@ def chapas(envio) -> None:
     dobradas = [c.nome for c in por_id.values() if c.dobras]             # AS.7: o contorno aberto não é o da peça no espaço
     if dobradas:
         envio.avisos.append(f"Chapas dobradas não vão ao Tekla: {', '.join(sorted(dobradas))}.")
-    sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and (c.bordas or c.oblongos)]
+    sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and ps.trabalhada(c)]
     if sem_trabalho:
-        envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda e os furos oblongos: {', '.join(sorted(sem_trabalho))}.")
+        envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda e os furos oblongos e escareados: {', '.join(sorted(sem_trabalho))}.")
     for c in por_id.values():
         if c.dobras:
             continue

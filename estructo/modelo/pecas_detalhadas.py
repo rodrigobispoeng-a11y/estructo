@@ -70,6 +70,7 @@ class ParafusoDetalhado:
     classe: str = "ASTM A325"
     lugares: list = field(default_factory=list)       # [(x, y, z, dx, dy, dz, lx, ly, lz), ...]: l é o lado de `faces`, quando há
     faces: list = field(default_factory=list)         # o corpo, em mm: z da face de baixo da cabeça para a ponta e x ao longo de l
+    escareado: tuple = ()                             # AS.7b: (ø da cabeça na face, altura do cone), em mm, da cabeça embutida na chapa
 
 
 @dataclass

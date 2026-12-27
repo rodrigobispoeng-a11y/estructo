@@ -12,6 +12,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from itertools import pairwise
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import numpy as np
 
@@ -387,7 +388,7 @@ def _espessura_no_furo(c: vs.Corpo, p: np.ndarray, d: np.ndarray) -> tuple[float
     return min(pares, key=lambda t: abs(t[0] + t[1])) if pares else (-5.0, 5.0)
 
 
-def furo(f: _Folha, c, d: float, encoberto: bool = False) -> None:
+def furo(f: _Folha, c, d: float, encoberto: bool = False, rotulo: bool = True) -> None:
     x, y = c
     r = d / 2000.0
     if encoberto:
@@ -395,7 +396,7 @@ def furo(f: _Folha, c, d: float, encoberto: bool = False) -> None:
         return
     f.prim(N_FURO, "Círculo", [(x, y)], raio=r)
     _simbolo(f, c, r, d)
-    if sf.simbolo(d) is sf.SO_CRUZ:                          # fora do quadro, o diâmetro ao lado diz qual é
+    if rotulo and sf.simbolo(d) is sf.SO_CRUZ:                          # fora do quadro, o diâmetro ao lado diz qual é
         f.texto(N_FURO, f"ø{_mm(d)}", (x + 1.8 * max(r, 0.5 * f.mm), y + 1.2 * f.mm), alinhar="esquerda")
 
 
@@ -1153,7 +1154,7 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     for a, b in zip(c.contorno, [*c.contorno[1:], c.contorno[0]]):
         oc.reta(f.p(a), f.p(b))
     for x, y, d in c.furos:
-        furo(f, f.p((x, y)), d)
+        furo(f, f.p((x, y)), d, rotulo=False)                # a chamada de cada diâmetro vem embaixo
         oc.caixa(*f.p((x - d / 2, y - d / 2)), *f.p((x + d / 2, y + d / 2)))
     L, H = c.largura, c.altura
     alto, larg = f.p((0, H))[1], f.p((L, 0))[0]
@@ -1171,39 +1172,52 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
             z = onde + s * (3.4 * mm + _largura(t, sd.TEXTO_MM) * mm / 2)
             f.texto(N_COTA, t, (z, lugar) if em_pe else (lugar, z), angulo=0.0 if em_pe else math.pi / 2)
         f.juntar(ACUMULADAS, desde)
-    centros = [f_[:2] for f_ in (*c.furos, *getattr(c, "oblongos", ()))]
+    rodas = _furos_em_roda(c.furos)
+    da_roda = {q for r in rodas for q in r.furos}
+    centros = [f_[:2] for f_ in (*(q for q in c.furos if q not in da_roda), *getattr(c, "oblongos", ()))]
+    redonda = _redonda(c.contorno)                          # o disco: o diâmetro diz tudo, sem cota nos lados do polígono
+    centros += [r.centro for r in rodas if redonda is None or math.dist(r.centro, redonda[0]) > 0.5]
     xs, ys = [x for x, _y in centros], [y for _x, y in centros]
     for x1, y1, x2, y2, *_r in getattr(c, "dobras", ()):                    # AS.7: a linha de dobra em cota
         xs += [x1] if abs(x1 - x2) < 0.05 else []
         ys += [y1] if abs(y1 - y2) < 0.05 else []
-    fila([0.0, L, *xs], alto + FILA_MM * mm, alto, False, bool(xs))
+    if redonda is None or xs:
+        fila([0.0, L, *xs], alto + FILA_MM * mm, alto, False, bool(xs))
     numeros = (_largura(f"{L:.0f}", sd.TEXTO_MM) + 3.4) * mm if xs else 0.0
-    fila([0.0, H, *ys], -FILA_MM * mm, 0.0, True, bool(ys))
+    if redonda is None or ys:
+        fila([0.0, H, *ys], -FILA_MM * mm, 0.0, True, bool(ys))
     cantos_x, cantos_y = _unicos([0.0, L, *(x for x, _y in c.contorno)]), _unicos([0.0, H, *(y for _x, y in c.contorno)])
-    if len(cantos_x) > 2:
+    if len(cantos_x) > 2 and redonda is None:
         fila(cantos_x, -FILA_MM * mm, 0.0, False, False)
-    if len(cantos_y) > 2:
+    if len(cantos_y) > 2 and redonda is None:
         fila(cantos_y, larg + FILA_MM * mm, larg, True, False)
     for d, quantos in sorted(Counter(d for *_p, d in c.furos).items()):
         x, y, _d = max((q for q in c.furos if q[2] == d), key=lambda q: (q[0] + q[1], q[0]))
         mv.chamada_livre(f, oc, [f"{quantos}ø{_mm(d)}"], f.p((x, y)), raio=d / 2000.0, nivel=N_FURO)
-    if isinstance(c, px.ChapaExata) and (c.dobras or c.bordas or c.oblongos):
+    for r in rodas:
+        _roda(f, oc, r, sozinha=redonda is not None and len(centros) == 0)
+    if redonda is not None:
+        (x, y), raio = redonda
+        mv.chamada_livre(f, oc, [f"DISCO ø{_mm(2 * raio)}"], f.p((x, y)), raio=raio / 1000.0)
+    if isinstance(c, px.ChapaExata) and (c.dobras or c.bordas or c.oblongos or c.escareados):
         _trabalho_da_chapa(f, oc, c)
     x0, y0, _x1, y1 = f.caixa()
     dobra, da_dobra = getattr(c, "dobra", ()), len(f.objetos)
-    if dobra:
+    secoes = [("SEÇÃO DA DOBRA (1:5)", dobra)] if dobra else [(f"SEÇÃO {x}-{x} (1:5)", s) for x, (_l, s) in zip(LETRAS, getattr(c, "secoes", ()))]
+    for titulo, secao in secoes:                             # uma embaixo da outra
         ks = 5.0 / f.escala if f.escala < 5 else f.escala / 5.0
-        q = np.array(dobra)
-        f.texto(N_SUBTITULO, "SEÇÃO DA DOBRA (1:5)", (0.0, y0 - 6.0 * mm), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+        q = np.array(secao)
+        f.texto(N_SUBTITULO, titulo, (0.0, y0 - 6.0 * mm), altura_mm=SUBTITULO_MM, alinhar="esquerda")
         f.em(FILA_MM * 1.6 * mm, y0 - (12.0 + FILA_MM) * mm - ks * q[:, 1].max() / 1000.0, ks)
-        f.anel(N_CHAPA, dobra)
+        f.anel(N_CHAPA, secao)
         (a, b), (p0, p1) = f.p((0, 0)), f.p(tuple(q.max(0)))
+        y0 = b
         cima, esq = p1 + FOLGA_MM * mm, a - FOLGA_MM * mm
         mv.corrente(f, [a, p0], p1 + FILA_MM * mm, pes={a: cima, p0: cima}, medidas={a: 0.0, p0: float(q[:, 0].max())})
         mv.corrente(f, [b, p1], a - FILA_MM * mm, em_pe=True, pes={b: esq, p1: esq}, medidas={b: 0.0, p1: float(q[:, 1].max())})
         f.em(0.0, 0.0)
     depois = len(f.objetos)
-    descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra or getattr(c, "dobras", ()) else "")
+    descricao = f"Ch ø{_mm(2 * redonda[1])} × {_mm(c.t)}" if redonda is not None else f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra or getattr(c, "dobras", ()) else "")
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)
     inteira = [[0, da_dobra], [depois, len(f.objetos)]]
     return _documento(f, nome_da_chapa(marca), CHAPAS, 2000 + ordem, marca=marca, quantidade=n, peso=round(c.peso, 3),
@@ -1212,13 +1226,90 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
                       **({"elementos": ids} if (ids := [i for i, q in o.f.formas_do_modelo.items() if q == c]) else {}))
 
 
+class _RodaDeFuros(NamedTuple):
+    centro: tuple[float, float]
+    diametro: float
+    inicio: float                                           # °, do primeiro a partir da horizontal
+    furos: tuple
+
+
+def _furos_em_roda(furos) -> list[_RodaDeFuros]:
+    """AS.7b: os furos iguais, cinco ou mais, espalhados por igual num círculo. Um só grupo por diâmetro de furo."""
+    saida = []
+    for d in sorted({q[2] for q in furos}):
+        meus = [q for q in furos if q[2] == d]
+        centro = tuple(sum(q[k] for q in meus) / len(meus) for k in (0, 1))
+        raios = [math.dist(q[:2], centro) for q in meus]
+        angulos = sorted(math.degrees(math.atan2(q[1] - centro[1], q[0] - centro[0])) % 360.0 for q in meus)
+        passo = 360.0 / len(meus)
+        folga = math.degrees(0.15 / max(raios[0], 0.15))     # a ficha guarda décimos de mm
+        if len(meus) >= 5 and raios[0] > d and max(raios) - min(raios) <= 0.2 and \
+                all(abs((b - a) % 360.0 - passo) <= 2 * folga for a, b in zip(angulos, [*angulos[1:], angulos[0]])):
+            inicio = sum(a - k * passo for k, a in enumerate(angulos)) / len(angulos)
+            saida.append(_RodaDeFuros(centro, round(2 * sum(raios) / len(raios), 1), round(inicio, 1) % passo, tuple(meus)))
+    return saida
+
+
+def _redonda(contorno) -> tuple[tuple[float, float], float] | None:
+    """(centro, raio) da chapa em disco, com o contorno em lados curtos e iguais; None nas outras."""
+    n = len(contorno)
+    if n < 16:
+        return None
+    centro = tuple(sum(p[k] for p in contorno) / n for k in (0, 1))
+    raios = [math.dist(p, centro) for p in contorno]
+    lados = [math.dist(a, b) for a, b in zip(contorno, [*contorno[1:], contorno[0]])]
+    return (centro, sum(raios) / n) if max(raios) - min(raios) <= 0.3 and max(lados) - min(lados) <= 0.5 else None
+
+
+def _roda(f, oc, r: _RodaDeFuros, sozinha: bool) -> None:
+    """O círculo que passa nos furos, com o diâmetro e o ângulo do primeiro. No disco sem mais nada, o ângulo não faz diferença."""
+    n, (x, y), raio = len(r.furos), r.centro, r.diametro / 2
+    volta = [f.p((x + raio * math.cos(math.radians(a)), y + raio * math.sin(math.radians(a)))) for a in range(0, 361, 6)]
+    for a, b in zip(volta[::2], volta[1::2]):
+        f.prim(N_EIXO, "Linha", [a, b])
+    for dx, dy in ((2.0, 0.0), (0.0, 2.0)):
+        (px_, py), mm = f.p(r.centro), f.mm
+        f.prim(N_EIXO, "Linha", [(px_ - dx * mm, py - dy * mm), (px_ + dx * mm, py + dy * mm)])
+    textos = [f"{n} furos no círculo ø{_mm(r.diametro)}", f"a cada {_mm(360.0 / n)}°" + ("" if sozinha else f", o 1º a {_mm(r.inicio)}°")]
+    mv.chamada_livre(f, oc, textos, f.p(r.centro), raio=raio / 1000.0)
+
+
+LETRAS = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+
+
+def _marcar_secoes(f, oc, c) -> None:
+    """AS.7b: onde passa cada corte da chapa com dobras em mais de uma direção: o traço e a letra em cada ponta, por fora do contorno."""
+    mm = f.mm
+    for nome, ((x1, y1, x2, y2), _secao) in zip(LETRAS, c.secoes):
+        p, q = (np.array(f.p(z)) for z in ((x1, y1), (x2, y2)))
+        e = (q - p) / np.linalg.norm(q - p)
+        lado = np.array([-e[1], e[0]]) if abs(e[0]) > abs(e[1]) else np.array([e[1], -e[0]])
+        for ponta, para in ((p, -e), (q, e)):                # entre o contorno e a fila de cotas
+            a, b = ponta + 0.8 * mm * para, ponta + 4.2 * mm * para
+            f.prim(N_SUBTITULO, "Linha", [tuple(a), tuple(b)])
+            t = (a + b) / 2 + 2.0 * mm * lado
+            f.texto(N_SUBTITULO, nome, tuple(t), altura_mm=SUBTITULO_MM)
+            oc.caixa(*(np.minimum(a, t) - 1.5 * mm), *(np.maximum(a, t) + 1.5 * mm))
+
+
 def _trabalho_da_chapa(f, oc, c) -> None:
-    """AS.7: as linhas de dobra com o ângulo, o lado e o raio; os chanfros de solda; os furos oblongos."""
+    """AS.7: as linhas de dobra com o ângulo, o lado e o raio; os chanfros de solda; os furos oblongos e os escareados."""
+    _marcar_secoes(f, oc, c)
+    por_boca: dict[tuple, list] = {}
+    for x, y, *r in c.escareados:
+        f.prim(N_FURO, "Círculo", [f.p((x, y))], raio=r[0] / 2000.0)
+        por_boca.setdefault(tuple(r), []).append((x, y))
+    for (boca, angulo, face), quais in por_boca.items():
+        x, y = min(quais, key=lambda q: (q[0] + q[1], q[0]))
+        mv.chamada_livre(f, oc, [f"{len(quais)} esc. ø{_mm(boca)} × {_mm(angulo)}°" + (" POR TRÁS" if face == ps.CHANFRO_ATRAS else "")],
+                         f.p((x, y)), raio=boca / 2000.0, nivel=N_FURO)
+    for x1, y1, x2, y2, *_r in c.dobras:                     # nenhuma chamada em cima de uma linha de dobra
+        oc.reta(f.p((x1, y1)), f.p((x2, y2)))
     for x1, y1, x2, y2, angulo, raio in c.dobras:
         a, b = f.p((x1, y1)), f.p((x2, y2))
         _tracejar(f, N_EIXO, a, b, (6.0, 1.2, 1.2, 1.2))
         lado = "PARA CIMA" if angulo > 0 else "PARA BAIXO"
-        mv.chamada_livre(f, oc, [f"DOBRAR {_mm(abs(angulo))}° {lado}", f"R{_mm(raio)}"], tuple(p + 0.35 * (q - p) for p, q in zip(a, b)))
+        mv.chamada_livre(f, oc, [f"DOBRAR {_mm(abs(angulo))}° {lado}", f"R{_mm(raio)}"], tuple(p + 0.2 * (q - p) for p, q in zip(a, b)))
     for largura, comprimento in sorted({(d, comp) for _x, _y, d, comp, _g in c.oblongos}):
         iguais = [o for o in c.oblongos if o[2:4] == (largura, comprimento)]
         x, y, *_r = max(iguais, key=lambda o: (o[0] + o[1], o[0]))

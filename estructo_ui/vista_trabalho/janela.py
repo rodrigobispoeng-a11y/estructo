@@ -851,6 +851,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
     # --- chapas, parafusos e soldas (MET.25) ----------------------------------------------------------------------
     def _grade_de_parafusos(self, centro):
         from estructo.aco.fabricacao import PARAFUSOS
+        if not self.painel_pecas.valido():
+            return [], 0.0
         v = self.painel_pecas.dos_parafusos()
         return lp.grade(centro, v), PARAFUSOS[v.diametro][0] / 2000.0
 

@@ -80,6 +80,7 @@ class Parafuso:
     lado: np.ndarray | None = None            # o x de `forma`
     forma: object = None                      # o corpo do arquivo; sem ele, `corpos_do_parafuso` monta um
     do_modelo: bool = False                   # lançado no projeto: o 3D da tela já o tem
+    cone: tuple = ()                          # AS.7b: (ø na face da chapa, altura), da cabeça escareada
 
     @property
     def ø(self) -> float:
@@ -222,7 +223,7 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
         forma = vs.corpo(g.faces, PARAFUSO) if g.faces else None
         for x in lugares:
             cena.parafusos.append(Parafuso(np.array(x[:3], float), np.array(x[3:6], float), g.diametro, g.comprimento, g.classe,
-                                           lado=np.array(x[6:9], float) if len(x) > 6 else None, forma=forma))
+                                           lado=np.array(x[6:9], float) if len(x) > 6 else None, forma=forma, cone=tuple(g.escareado)))
     return cobre
 
 
@@ -897,12 +898,22 @@ def _roda(n: int, raio: float) -> list:
     return [(raio * math.cos(2 * math.pi * k / n), raio * math.sin(2 * math.pi * k / n)) for k in range(n)]
 
 
+LADOS_DO_CONE = 24
+
+
 def corpos_do_parafuso(b: Parafuso, pega: float) -> list:
     """O corpo que o arquivo deu ou a cabeça, a haste e a porca pela norma do parafuso; `pega` (mm): da cabeça à porca."""
     R = eixos(b.d, b.lado)
     if b.forma is not None:
         return [b.forma.movido(R, b.p, b)]
     sextavado = _roda(6, SEXTAVADO * b.ø / math.sqrt(3))
+    if b.cone:
+        boca, alto = b.cone
+        a, c = (np.array([(x, y, z) for x, y in _roda(LADOS_DO_CONE, r)]) for r, z in ((boca / 2, 0.0), (b.ø / 2, alto)))
+        lados = [np.array([p, q, s, r]) for p, q, r, s in zip(a, np.roll(a, -1, 0), c, np.roll(c, -1, 0))]
+        cone = vs.corpo([a[::-1], c, *(f[::-1] if vs.normal(f) @ np.array([*f[0][:2], 0.0]) < 0 else f for f in lados)], PARAFUSO).movido(R, b.p, b)
+        return [cone, *(vs.prisma(q, z0, z1, R, b.p, tipo=PARAFUSO, dono=b) for q, z0, z1 in (
+            (_roda(10, b.ø / 2), alto, b.mm), (sextavado, pega, pega + PORCA * b.ø)))]
     return [vs.prisma(c, z0, z1, R, b.p, tipo=PARAFUSO, dono=b) for c, z0, z1 in (
         (sextavado, -CABECA * b.ø, 0.0), (_roda(10, b.ø / 2), 0.0, b.mm), (sextavado, pega, pega + PORCA * b.ø))]
 

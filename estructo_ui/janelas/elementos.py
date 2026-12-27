@@ -2473,7 +2473,8 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
         "Chapa por contorno: as medidas da caixa"
     trabalho = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.get(c), ajuda=a) for c, r, a in (          # AS.7
         ("dobras", "Dobras", "Ângulo e raio interno; a barra «Chapas» da vista de trabalho dobra e tira as dobras"),
-        ("bordas", "Chanfro de solda", "Lados chanfrados, ângulo e nariz"), ("oblongos", "Furos oblongos", "Largura × comprimento"))
+        ("bordas", "Chanfro de solda", "Lados chanfrados, ângulo e nariz"), ("oblongos", "Furos oblongos", "Largura × comprimento"),
+        ("escareados", "Furos escareados", "Diâmetro da boca × ângulo do cone; a barra «Chapas» da vista de trabalho abre e tira"))
         if any(getattr(o.obj, c) for o in objetos)]
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
              Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
@@ -2509,7 +2510,7 @@ class AtributosChapaMetalica(_DetalheMetalico):
         return f"{formatar_numero(self._lado(chave), 1)} mm"
 
     def get(self, chave: str, padrao: Any = None) -> Any:
-        from estructo.geometria.pecas_de_aco import furos_da_chapa
+        from estructo.geometria.pecas_de_aco import escareados_da_chapa, furos_da_chapa
         from estructo.modelo import pecas_soldadas as ps
         from estructo.unidades import formatar_numero
         if chave in ("largura", "altura"):
@@ -2526,6 +2527,9 @@ class AtributosChapaMetalica(_DetalheMetalico):
         if chave == "oblongos":
             por = Counter((d, comp) for _x, _y, d, comp, _g in self.obj.oblongos)
             return "; ".join(f"{n} de {d:g} × {comp:g} mm".replace(".", ",") for (d, comp), n in por.items()) or "—"
+        if chave == "escareados":
+            por = Counter((boca, angulo, face) for _x, _y, _d, boca, angulo, face in escareados_da_chapa(self.edificio, self.obj))
+            return "; ".join(f"{n} de {boca:g} mm × {angulo:g}°, {face.lower()}".replace(".", ",") for (boca, angulo, face), n in por.items()) or "—"
         if chave == "classe":
             return ps.classe(self.edificio, self.obj.id)
         if chave == "conjunto":

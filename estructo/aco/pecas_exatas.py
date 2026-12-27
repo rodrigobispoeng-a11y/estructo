@@ -74,6 +74,9 @@ class ChapaExata:
     dobras: tuple = ()
     bordas: tuple = ()                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
     oblongos: tuple = ()                     # ((x, y, largura, comprimento, ângulo °), ...)
+    escareados: tuple = ()                   # AS.7b: ((x, y, ø da boca, ângulo do cone °, face), ...); o furo está em `furos`
+    # com dobras em mais de uma direção, no lugar de `dobra`: ((x1, y1, x2, y2) do corte na chapa aberta, seção), ...
+    secoes: tuple = field(default=(), compare=False)
 
     @property
     def rotulo(self) -> str:
@@ -100,7 +103,19 @@ class ChapaExata:
 
     @property
     def peso(self) -> float:
-        return self.area * self.t * self.cheio * DENSIDADE
+        return (self.area * self.t - self._das_bocas) * self.cheio * DENSIDADE
+
+    @property
+    def _das_bocas(self) -> float:
+        """mm³ que os cones tiram além dos furos."""
+        total = 0.0
+        for x, y, boca, angulo, _face in self.escareados:
+            d = next((d for a, b, d in self.furos if (a, b) == (x, y)), boca)
+            k = math.tan(math.radians(angulo / 2.0))
+            fundo = min((boca - d) / 2.0 / k, self.t)
+            a, b = boca / 2.0, boca / 2.0 - fundo * k
+            total += math.pi * fundo * ((a * a + a * b + b * b) / 3.0 - d * d / 4.0)
+        return total
 
     @property
     def pintura(self) -> float:

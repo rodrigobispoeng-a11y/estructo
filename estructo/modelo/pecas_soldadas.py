@@ -84,6 +84,8 @@ class ChapaMetalica:
     dobras: list = field(default_factory=list)       # [(x1 m, y1 m, x2 m, y2 m, ângulo °, raio interno mm)]: dobra o lado esquerdo, + para a frente
     bordas: list = field(default_factory=list)       # chanfros de solda: [(lado do contorno, ângulo °, nariz mm, face)]
     oblongos: list = field(default_factory=list)     # [(x m, y m, largura mm, comprimento mm, ângulo ° a partir de u)]
+    # AS.7b: a boca cônica de um furo, dele ou de um parafuso: [(x m, y m, ø da boca mm, ângulo do cone °, face)]. Sem furo ali, não faz nada
+    escareados: list = field(default_factory=list)
     revisao: int = 0
     grade: str = ""                                  # AS.5: uma de `GRADES`: o painel de grade, com as barras portantes ao longo de `u`
     barra: str = ""                                  # AS.10: a barra chata que faz as vezes da chapa (`nome_da_barra_chata`), curvada ou reta
@@ -192,7 +194,8 @@ NOVOS = (ChapaMetalica, ParafusosMetalicos, SoldaMetalica)
 # --- arquivo e validação ------------------------------------------------------------------------------------------------
 def construir_chapa(dados: dict, construir) -> ChapaMetalica:
     dados = {**dados, **{k: tuple(dados[k]) for k in ("origem", "u", "v") if isinstance(dados.get(k), list)},
-             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos", "dobras", "bordas", "oblongos") if isinstance(dados.get(k), list)}}
+             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos", "dobras", "bordas", "oblongos", "escareados")
+                if isinstance(dados.get(k), list)}}
     return construir(ChapaMetalica, dados, "chapa")
 
 
@@ -254,8 +257,8 @@ def _erros_da_chapa(c: ChapaMetalica):
 
 
 def _erros_do_trabalho(c: ChapaMetalica):
-    """AS.7: dobras, chanfros de solda e furos oblongos."""
-    if not (c.dobras or c.bordas or c.oblongos):
+    """AS.7: dobras, chanfros de solda e furos oblongos e escareados."""
+    if not trabalhada(c):
         return
     from shapely.geometry import Polygon
 
@@ -265,6 +268,10 @@ def _erros_do_trabalho(c: ChapaMetalica):
         return
     if not all(_numeros(o, 5) and 0.0 < o[2] < o[3] <= 1000.0 for o in c.oblongos):
         yield "oblongos", "furo oblongo com medida inválida."
+        return
+    if not all(isinstance(e, tuple) and len(e) == 5 and _numeros(e[:4], 4) and 0.0 < e[2] <= 300.0 and 30.0 <= e[3] <= 150.0
+               and e[4] in (CHANFRO_NA_FRENTE, CHANFRO_ATRAS) for e in c.escareados):
+        yield "escareados", "furo escareado com boca, ângulo ou face inválida."
         return
     lados = [b[0] for b in c.bordas if len(b) == 4]
     if len(lados) != len(c.bordas) or len(set(lados)) != len(lados) or not all(
@@ -290,10 +297,20 @@ def _erros_do_trabalho(c: ChapaMetalica):
             yield "bordas", f"{erro}."
             return
     planas = [g.buffer(1e-7) for g in aberta.planas]
-    for f in (*map(_disco, c.furos), *(Polygon(cd.oblongo(*o)) for o in c.oblongos)):
+    for f in (*map(_disco, c.furos), *map(_disco, c.escareados), *(Polygon(cd.oblongo(*o)) for o in c.oblongos)):
         if not any(g.contains(f) for g in planas):
             yield "oblongos", "furo em cima de uma dobra, fora da chapa ou cortando a borda."
             return
+
+
+def trabalhada(c: ChapaMetalica) -> bool:
+    """Tem dobra, chanfro de solda ou furo que não é só redondo?"""
+    return bool(c.dobras or c.bordas or c.oblongos or c.escareados)
+
+
+def fundo_do_escareado(furo: float, boca: float, angulo: float) -> float:
+    """mm, da face da chapa ao ponto em que o cone chega ao furo."""
+    return (boca - furo) / 2.0 / math.tan(math.radians(angulo / 2.0))
 
 
 def _disco(f):
@@ -594,10 +611,11 @@ def transformar_em_planta(x, ponto) -> None:
 
 
 def virar(c: ChapaMetalica) -> None:
-    """A frente passou a ser o outro lado: a espessura, as dobras e os chanfros ficam onde estavam."""
+    """A frente passou a ser o outro lado: a espessura, as dobras, os chanfros e as bocas dos furos ficam onde estavam."""
     c.posicao = {FRENTE: ATRAS, ATRAS: FRENTE}.get(c.posicao, c.posicao)
     c.dobras = [(*d[:4], -d[4], d[5]) for d in c.dobras]
     c.bordas = [(k, g, n, {CHANFRO_NA_FRENTE: CHANFRO_ATRAS, CHANFRO_ATRAS: CHANFRO_NA_FRENTE}.get(f, f)) for k, g, n, f in c.bordas]
+    c.escareados = [(*e[:4], CHANFRO_ATRAS if e[4] == CHANFRO_NA_FRENTE else CHANFRO_NA_FRENTE) for e in c.escareados]
 
 
 def topo(x) -> float:

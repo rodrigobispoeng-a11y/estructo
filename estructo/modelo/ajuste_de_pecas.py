@@ -722,10 +722,11 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
         u, v = (_uni(b.R @ (np.array(e) @ a.R)) for e in (x.u, x.v))
         o = np.array(novos[0]) - x.contorno[0][0] * u - x.contorno[0][1] * v
         contorno = [(round(float((p - o) @ u), 7) + 0.0, round(float((p - o) @ v), 7) + 0.0) for p in novos]
-        if x.furos or x.oblongos:                            # os furos guardam o espaçamento e andam com o meio da chapa
+        if x.furos or x.oblongos or x.escareados:                            # os furos guardam o espaçamento e andam com o meio da chapa
             dx, dy = (sum(p[k] for p in contorno) / len(contorno) - sum(p[k] for p in x.contorno) / len(contorno) for k in (0, 1))
             x.furos = [(fx + dx, fy + dy, d) for fx, fy, d in x.furos]
             x.oblongos = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.oblongos]
+            x.escareados = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.escareados]
         x.origem, x.u, x.v, x.contorno = _t(o), _t(u), _t(v), contorno
         _conferir_chapa(x)
     elif isinstance(x, ps.ParafusosMetalicos):

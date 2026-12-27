@@ -1,5 +1,5 @@
 """Trabalho em chapas na vista de trabalho (AS.7, pedido do Eng. Rodrigo de 25/12/2026, «como no Advance Steel»): dividir, juntar, dobrar, chanfrar,
-alongar furos e mudar o contorno.
+furar, alongar e escarear furos e mudar o contorno.
 
 As ferramentas usam os cliques da barra «Ajuste» (`ajuste.ModoAjuste`): a chapa, o lado, o canto ou o furo mais perto do cursor. O painel mostra a
 prévia antes de aplicar. As contas são de `modelo.trabalho_em_chapas`.
@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QCheckBox, QFormLayout, QFrame, QHBoxLayout, QLabel, QPushButton, QToolBar, QVBoxLayout, QWidget
@@ -25,23 +26,31 @@ from estructo_ui.vista_trabalho.ajuste import DOIS_PONTOS, PECAS, PONTOS
 from estructo_ui.vista_trabalho.ajuste import XY as NO_SCU
 
 DIVIDIR, JUNTAR, DOBRAR, CHANFRAR, OBLONGO, CONTORNO = "ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_oblongo", "ch_contorno"
-FERRAMENTAS = (DIVIDIR, JUNTAR, DOBRAR, CHANFRAR, OBLONGO, CONTORNO)
+FURAR, ESCAREAR = "ch_furar", "ch_escarear"                 # AS.7b
+FERRAMENTAS = (DIVIDIR, JUNTAR, DOBRAR, CHANFRAR, FURAR, OBLONGO, ESCAREAR, CONTORNO)
 TITULOS = {DIVIDIR: "Dividir chapa", JUNTAR: "Juntar chapas", DOBRAR: "Dobrar chapa", CHANFRAR: "Chanfro", OBLONGO: "Furo oblongo",
-           CONTORNO: "Ampliar ou encolher"}
+           CONTORNO: "Ampliar ou encolher", FURAR: "Furar chapa", ESCAREAR: "Furo escareado"}
 DESENHOS = {DIVIDIR: "chapa_dividir", JUNTAR: "chapa_juntar", DOBRAR: "chapa_dobrar", CHANFRAR: "chapa_chanfro", OBLONGO: "furo_oblongo",
-            CONTORNO: "chapa_ampliar"}
+            CONTORNO: "chapa_ampliar", FURAR: "chapa_furar", ESCAREAR: "furo_escareado"}
 DICAS = {DIVIDIR: "Corta a chapa por uma linha, com ou sem folga. As soldas e os furos ficam na parte de cada um.",
          JUNTAR: "Une chapas encostadas numa só. As que se encontram em ângulo viram uma chapa dobrada.",
          DOBRAR: "Cria uma aba num lado ou dobra a chapa numa linha. A fabricação recebe a chapa aberta e as linhas de dobra.",
          CHANFRAR: "Corta os cantos (reto, arredondado ou côncavo) ou abre o chanfro de solda nos lados.",
          OBLONGO: "Troca os furos redondos por oblongos: pouco alongado, muito alongado (NBR 8800:2024, Tabela 14) ou pelo comprimento.",
-         CONTORNO: "Leva o contorno inteiro para fora ou para dentro, à mesma distância."}
+         CONTORNO: "Leva o contorno inteiro para fora ou para dentro, à mesma distância.",
+         FURAR: "Abre um furo redondo num ponto da chapa, sem parafuso, ou fecha os que já foram abertos.",
+         ESCAREAR: "Abre a boca em cone do furo, para a cabeça do parafuso ficar embutida na chapa."}
 CLIQUE = {DIVIDIR: "Clique nas chapas para pôr e tirar.", JUNTAR: "Clique nas chapas. A primeira dá o nome e o lado da frente.",
           CONTORNO: "Clique nas chapas para pôr e tirar."}
 NUM_LADO, ABA = "Paralela a um lado", "Aba num lado"
 SOLDA = "Chanfro de solda"
 DE_CANTO = {f"Canto {x.lower()}": x for x in tc.CANTOS}
-FEITO = {DIVIDIR: "Dividida", JUNTAR: "Juntas", DOBRAR: "Dobrada", CHANFRAR: "Chanfrada", OBLONGO: "Furos mudados", CONTORNO: "Contorno mudado"}
+ABRIR, FECHAR = "Abrir furo", "Fechar furos"
+# a letra de cada medida na prévia, em traços na face da chapa: as duas se leem igual pelos dois lados
+LETRA, LETRA_X, LETRA_Y = 0.014, (((-0.35, 0.0), (0.35, 1.0)), ((-0.35, 1.0), (0.35, 0.0))), (((-0.35, 0.5), (0.0, 0.0)), ((0.35, 0.5), (0.0, 0.0)), ((0.0, 0.0), (0.0, -0.5)))
+PONTO, PASSO_DO_FURO = "ponto", 0.005                       # m: o clique vai à medida redonda mais perto
+AVISO_DO_ESCAREADO = "O programa não verifica a resistência do parafuso de cabeça escareada."
+FEITO = {FURAR: "Furada", ESCAREAR: "Furos escareados", DIVIDIR: "Dividida", JUNTAR: "Juntas", DOBRAR: "Dobrada", CHANFRAR: "Chanfrada", OBLONGO: "Furos mudados", CONTORNO: "Contorno mudado"}
 AVISO_DO_OBLONGO = "O tipo de ligação e a arruela mudam com o furo alongado (NBR 8800:2024, Tabela 15). O programa não verifica a ligação com ele."
 
 
@@ -106,7 +115,20 @@ class PainelChapas(QFrame):
         self.todos_os_furos = QCheckBox("Todos os furos da chapa", checked=True)
         self.quanto = CampoNumerico("comprimento", 0.01, **mm)
         self.quanto.setToolTip("Negativa encolhe")
+        self.que_furo = CampoEscolha([(x, x) for x in (ABRIR, FECHAR)], ABRIR)
+        self.diametro = CampoNumerico("comprimento", 0.021, minimo=0.003, maximo=1.0, unidade="mm", casas=1)
+        self.furo_x, self.furo_y = (CampoNumerico("comprimento", None, minimo=0.0, obrigatorio=False, unidade="mm", casas=1) for _ in "xy")
+        for campo, rumo in ((self.furo_x, "X"), (self.furo_y, "Y")):
+            campo.setToolTip(f"Da borda ao centro do furo, na linha {rumo} da prévia. O clique na chapa preenche, de 5 em 5 mm")
+        self.boca = CampoNumerico("comprimento", None, minimo=0.004, maximo=0.3, obrigatorio=False, unidade="mm", casas=1)
+        self.boca.setToolTip("Na face da chapa. Vazia: a da cabeça do parafuso do furo (ASME B18.3)")
+        self.cone = CampoNumerico("angulo", math.radians(tc.ANGULO_DO_ESCAREADO), minimo=math.radians(30.0), maximo=math.radians(150.0), casas=1)
+        self.cone.setToolTip("Do cone inteiro: 82° na cabeça em polegadas, 90° na métrica")
+        self.face_da_boca = CampoEscolha([(x, x) for x in tc.FACES_DA_BOCA], tc.FACE_DA_CABECA)
+        self.todos_a_escarear = QCheckBox("Todos os furos da chapa", checked=True)
         self.formas = {
+            FURAR: self._forma(("O quê", self.que_furo), ("Diâmetro", self.diametro), ("Medida X", self.furo_x), ("Medida Y", self.furo_y)),
+            ESCAREAR: self._forma(("Boca", self.boca), ("Ângulo do cone", self.cone), ("Face", self.face_da_boca), ("", self.todos_a_escarear)),
             DIVIDIR: self._forma(("Onde", self.onde), ("Distância", self.distancia), ("Folga", self.folga)),
             JUNTAR: self._forma(("Raio interno", self.raio_da_quina)),
             DOBRAR: self._forma(("Onde", self.dobra), ("Altura da aba", self.altura), ("Distância", self.ate_a_dobra), ("Ângulo", self.angulo),
@@ -141,7 +163,9 @@ class PainelChapas(QFrame):
 
     def _mostrar_campos(self) -> None:
         aba, solda, canto = self.dobra.valor() == ABA, self.corte.valor() == SOLDA, DE_CANTO.get(self.corte.valor())
+        abrir = self.que_furo.valor() == ABRIR
         for ferramenta, campo, vale in (
+                (FURAR, self.diametro, abrir), (FURAR, self.furo_x, abrir), (FURAR, self.furo_y, abrir),
                 (DIVIDIR, self.distancia, self.onde.valor() == NUM_LADO), (DOBRAR, self.altura, aba), (DOBRAR, self.recuo, aba), (DOBRAR, self.por_dentro, aba),
                 (DOBRAR, self.ate_a_dobra, self.dobra.valor() == NUM_LADO), (DOBRAR, self.outro_lado, not aba), (CHANFRAR, self.medida, not solda),
                 (CHANFRAR, self.outra, canto == tc.RETO), (CHANFRAR, self.angulo_da_solda, solda), (CHANFRAR, self.nariz, solda), (CHANFRAR, self.face, solda),
@@ -149,15 +173,16 @@ class PainelChapas(QFrame):
             self.formas[ferramenta].layout().setRowVisible(campo, vale)
         self.formas[CHANFRAR].layout().labelForField(self.medida).setText("Medida" if canto == tc.RETO else "Raio")
         self.todos_os_cantos.setText("Todos os lados da chapa" if solda else "Todos os cantos da chapa")
-        self.botao_tirar.setText("Tirar as dobras" if self.ferramenta == DOBRAR else "Tirar os chanfros de solda")
-        self.botao_tirar.setVisible(self.ferramenta == DOBRAR or self.ferramenta == CHANFRAR and solda)
+        self.botao_tirar.setText({DOBRAR: "Tirar as dobras", ESCAREAR: "Voltar aos furos retos"}.get(self.ferramenta, "Tirar os chanfros de solda"))
+        self.botao_tirar.setVisible(self.ferramenta in (DOBRAR, ESCAREAR) or self.ferramenta == CHANFRAR and solda)
+        self.botao.setText({DIVIDIR: "Dividir", JUNTAR: "Juntar", DOBRAR: "Dobrar", ESCAREAR: "Escarear",
+                            FURAR: ABRIR if abrir else FECHAR}.get(self.ferramenta, "Aplicar"))
 
     def abrir(self, ferramenta: str) -> None:
         self.ferramenta = ferramenta
         self.titulo.setText(TITULOS[ferramenta])
         for nome, caixa in self.formas.items():
             caixa.setVisible(nome == ferramenta)
-        self.botao.setText({DIVIDIR: "Dividir", JUNTAR: "Juntar", DOBRAR: "Dobrar"}.get(ferramenta, "Aplicar"))
         self.resumo.clear()
         self._mostrar_campos()
 
@@ -166,7 +191,11 @@ class PainelChapas(QFrame):
         return {DIVIDIR: self.onde, DOBRAR: self.dobra}.get(self.ferramenta, self.quanto).valor() == DOIS_PONTOS
 
     def lugar(self) -> str:
-        """O que se escolhe na chapa clicada: um "lado", um "canto", um "furo" ou, vazio, ela inteira."""
+        """O que se escolhe na chapa clicada: um "lado", um "canto", um "furo", um "ponto" ou, vazio, ela inteira."""
+        if self.ferramenta == FURAR:
+            return PONTO if self.que_furo.valor() == ABRIR else "furo"
+        if self.ferramenta == ESCAREAR:
+            return "" if self.todos_a_escarear.isChecked() else "furo"
         if self.ferramenta == DIVIDIR:
             return "lado" if self.onde.valor() == NUM_LADO else ""
         if self.ferramenta == DOBRAR:
@@ -176,13 +205,15 @@ class PainelChapas(QFrame):
         return "furo" if self.ferramenta == OBLONGO and not self.todos_os_furos.isChecked() else ""
 
     def um_so(self) -> bool:
-        """Um lado de uma chapa por vez."""
-        return self.lugar() == "lado" and self.ferramenta in (DIVIDIR, DOBRAR)
+        """Um lado, ou o ponto do furo, de uma chapa por vez."""
+        return self.lugar() == PONTO or self.lugar() == "lado" and self.ferramenta in (DIVIDIR, DOBRAR)
 
     def instrucao(self, papel: str) -> str:
         if papel == PONTOS:
             return "Marque dois pontos da linha."
         lugar = self.lugar()
+        if lugar == PONTO:
+            return "Clique na chapa, no lugar do furo, e acerte as medidas."
         if self.ferramenta == DOBRAR:
             return "Clique na chapa, perto do lado." if lugar else "Clique na chapa e marque dois pontos da linha."
         if lugar:
@@ -192,7 +223,8 @@ class PainelChapas(QFrame):
 
     def valido(self) -> bool:
         campos = {DIVIDIR: (self.distancia, self.folga), JUNTAR: (self.raio_da_quina,), CHANFRAR: (self.medida, self.outra, self.angulo_da_solda, self.nariz),
-                  DOBRAR: (self.altura, self.ate_a_dobra, self.angulo, self.raio, self.recuo), OBLONGO: (self.comprimento, self.direcao), CONTORNO: (self.quanto,)}
+                  DOBRAR: (self.altura, self.ate_a_dobra, self.angulo, self.raio, self.recuo), OBLONGO: (self.comprimento, self.direcao), CONTORNO: (self.quanto,),
+                  FURAR: (self.diametro, self.furo_x, self.furo_y), ESCAREAR: (self.boca, self.cone)}
         forma = self.formas[self.ferramenta].layout()
         return all(c.valido() for c in campos[self.ferramenta] if forma.isRowVisible(c))
 
@@ -213,7 +245,7 @@ class ModoChapas:
         barra.setMovable(False)
         barra.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         for nome in FERRAMENTAS:
-            curto = {DOBRAR: "Dobrar", CONTORNO: "Ampliar chapa"}.get(nome, TITULOS[nome])
+            curto = {DOBRAR: "Dobrar", CONTORNO: "Ampliar chapa", FURAR: "Furar", ESCAREAR: "Escarear"}.get(nome, TITULOS[nome])
             acao = grupo.addAction(QAction(icone(DESENHOS[nome]), curto, self, checkable=True, toolTip=f"{TITULOS[nome]}. {DICAS[nome]}"))
             acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
             barra.addAction(acao)
@@ -300,9 +332,11 @@ class ModoChapas:
             texto = f"{str(recusa)[:1].upper()}{str(recusa)[1:]}." if str(recusa) else ""
         if self.ajuste == OBLONGO and p.furo.valor() != tc.REDONDO:
             texto += ("\n" if texto else "") + AVISO_DO_OBLONGO
+        if self.ajuste == ESCAREAR:
+            texto += ("\n" if texto else "") + AVISO_DO_ESCAREADO
         p.resumo.setText(texto)
         p.botao.setEnabled(pode)
-        p.botao_tirar.setEnabled(any(c.dobras if self.ajuste == DOBRAR else c.bordas for c in self._chapas_escolhidas()))
+        p.botao_tirar.setEnabled(any({DOBRAR: c.dobras, ESCAREAR: c.escareados}.get(self.ajuste, c.bordas) for c in self._chapas_escolhidas()))
         self.quadro_plano.previa = self.quadro_3d.previa = self.posicao.previa = previa
         self._mostrar_scu()
         self.quadro.update()
@@ -324,6 +358,8 @@ class ModoChapas:
         if not chapas:
             return "Nenhuma chapa escolhida."
         nomes = ", ".join(c.nome for c in chapas[:4]) + (f" e mais {len(chapas) - 4}" if len(chapas) > 4 else "")
+        if lugar == PONTO:
+            return f"{nomes}: medidas da borda ao centro do furo"
         n = sum(len(self.lugares.get(c.id, ())) for c in chapas)
         if not lugar:
             return nomes
@@ -349,9 +385,13 @@ class ModoChapas:
             i = servem[0]
             achado = self._lugar_clicado(chapas[i], lugar)
             if achado is None:
-                self.avisar(f"{chapas[i].nome} não tem furos.")
+                self.avisar(f"{chapas[i].nome} não tem furos." if lugar == "furo" else f"Gire a vista: {chapas[i].nome} está de perfil.")
                 return
             k, onde = achado
+            if lugar == PONTO:
+                p, (x0, y0) = self.painel_chapas, tc.canto(chapas[i])
+                for campo, v in ((p.furo_x, onde[0] - x0), (p.furo_y, onde[1] - y0)):
+                    campo.definir_valor(max(0.0, round(v / PASSO_DO_FURO) * PASSO_DO_FURO))
             if self.painel_chapas.um_so():
                 self.lugares, self.escolhido[PECAS] = {i: {k: onde}}, [i]
             else:
@@ -376,11 +416,36 @@ class ModoChapas:
             return math.hypot(q.x() - onde.x(), q.y() - onde.y())
         if lugar == "lado":
             pontos = [(k, tuple(a + (b - a) * (j + 0.5) / 24 for a, b in zip(c.contorno[k], c.contorno[(k + 1) % n]))) for k in range(n) for j in range(24)]
+        elif lugar == PONTO:
+            achado = self._ponto_clicado(c)
+            return None if achado is None else (0, achado)
         elif lugar == "canto":
             pontos = list(enumerate(map(tuple, c.contorno)))
         else:
-            pontos = list(enumerate(f[:2] for f in (*pa.furos_da_chapa(self.edificio, c), *c.oblongos)))
+            pontos = list(enumerate(f[:2] for f in (*pa.furos_da_chapa(self.edificio, c), *(() if self.ajuste == ESCAREAR else c.oblongos))))
         return min(pontos, key=lambda x: longe(x[1]), default=None)
+
+    def _ponto_clicado(self, c) -> tuple[float, float] | None:
+        """O ponto da chapa aberta que aparece embaixo do cursor; None na chapa vista de perfil."""
+        from shapely.geometry import Point, Polygon
+        alvo, dentro = self.quadro.onde_clicou, Polygon(c.contorno).buffer(1e-9)
+
+        def na_tela(q) -> np.ndarray:
+            t = self.quadro._ponto_na_tela(c.ponto(*map(float, q)))  # noqa: SLF001
+            return np.array([t.x() - alvo.x(), t.y() - alvo.y()])
+        x0, y0, x1, y1 = dentro.bounds
+        malha = [q for x in np.linspace(x0, x1, 25) for y in np.linspace(y0, y1, 25) if dentro.covers(Point(q := (x, y)))]
+        ponto, passo = np.array(min(malha, key=lambda q: float(np.linalg.norm(na_tela(q))))), 1e-4
+        for _ in range(8):                                   # da malha ao ponto certo, com a inclinação da tela ali
+            erro = na_tela(ponto)
+            J = np.column_stack([(na_tela(ponto + passo * d) - erro) / passo for d in np.eye(2)])
+            if abs(np.linalg.det(J)) < 1e-4 * float(np.linalg.norm(J)) ** 2:
+                return None
+            novo = ponto - np.linalg.solve(J, erro)
+            if not dentro.covers(Point(novo)):
+                break
+            ponto = novo
+        return float(ponto[0]), float(ponto[1])
 
     def _pontos_do_ajuste(self, pontos) -> None:
         if not self._em_chapas:
@@ -403,6 +468,11 @@ class ModoChapas:
         if not p.valido():
             raise cm.ComandoRecusado("corrija os valores marcados")
         lugar = p.lugar()
+        if lugar == PONTO:
+            if len(ids) != 1 or None in (x := p.furo_x.valor(), y := p.furo_y.valor()):
+                raise cm.ComandoRecusado("escolha uma chapa só" if len(ids) > 1 else "")
+            x0, y0 = tc.canto(self._chapas_escolhidas()[0])
+            return tc.furar(e, ids[0], [(x0 + x, y0 + y)], _mm(p.diametro.valor())), fora
         ids = [i for i in ids if self.lugares.get(i)] if lugar else ids
         if not ids:
             raise cm.ComandoRecusado("")
@@ -430,13 +500,31 @@ class ModoChapas:
             tipo = DE_CANTO[p.corte.valor()]
             return tc.chanfrar_cantos(e, ids, tipo, p.medida.valor(), p.outra.valor() if tipo == tc.RETO else None, lugares, fora), fora
         perto = {i: [self.lugares[i][k] for k in ks] for i, ks in lugares.items()} if lugares else None
+        if f == FURAR:
+            return tc.tirar_furos(e, ids, perto, fora), fora
+        if f == ESCAREAR:
+            return tc.escarear(e, ids, _mm(p.boca.valor()), _graus(p.cone.valor()), p.face_da_boca.valor(), perto, puladas=fora), fora
         return tc.alongar_furos(e, ids, p.furo.valor(), _graus(p.direcao.valor()), _mm(p.comprimento.valor()), perto, fora), fora
 
     def _linhas_da_previa(self, dif) -> list:
         if not self._em_chapas:
             return super()._linhas_da_previa(dif)
         chapas = [o for x in (*dif.criados, *dif.alterados) if isinstance(o := x.objeto if x.objeto is not None else x.depois, ps.ChapaMetalica)]
-        return [(tuple(map(float, a)), tuple(map(float, b))) for c in chapas for a, b in cd.corpo(c, pa.contornos_dos_oblongos(c)).linhas]
+        linhas = []
+        for c in chapas:
+            bocas = pa.escareados_da_chapa(self.edificio, c)
+            vazios = [*pa.contornos_dos_oblongos(c), *pa.aneis_dos_escareados(c, bocas),
+                      *(cd.oblongo(x, y, d, d, 0.0) for x, y, d in c.furos if not any(math.dist((x, y), b[:2]) < 0.002 for b in bocas))]
+            linhas += [(tuple(map(float, a)), tuple(map(float, b))) for a, b in cd.corpo(c, vazios).linhas]
+        p = self.painel_chapas
+        if self.ajuste == FURAR and p.lugar() == PONTO and not chapas[0].dobras:        # as duas medidas, dos lados ao centro
+            c, (x0, y0), z = chapas[0], tc.canto(chapas[0]), max(chapas[0].faixa)
+            x, y = x0 + p.furo_x.valor(), y0 + p.furo_y.valor()
+            tracos = [((x0, y), (x, y)), ((x, y0), (x, y))]
+            for tracado, (mx, my) in ((LETRA_X, ((x0 + x) / 2, y + 0.6 * LETRA)), (LETRA_Y, (x + 0.8 * LETRA, (y0 + y) / 2))):
+                tracos += [tuple((mx + a * LETRA, my + b * LETRA) for a, b in t) for t in tracado]
+            linhas += [tuple(tuple(map(float, c.ponto(*q, z))) for q in t) for t in tracos]
+        return linhas
 
     def _resumo_do_ajuste(self, dif, fora) -> str:
         if not self._em_chapas:
@@ -446,6 +534,9 @@ class ModoChapas:
         for c in chapas[:4]:
             a, b = (formatar_numero(m := round(1000 * v, 1), 0 if m == int(m) else 1) for v in c.medidas)
             linhas.append(f"{c.nome}: {a} × {b} mm{', aberta' if c.dobras else ''}, {formatar_numero(ps.massa(self.edificio, ps.CHAPA, c), 1)} kg")
+        if self.ajuste == ESCAREAR and chapas:
+            novas = sorted({(b, ps.fundo_do_escareado(d, b, a)) for c in chapas for _x, _y, d, b, a, _f in pa.escareados_da_chapa(self.edificio, c)})
+            linhas += [f"boca de {formatar_numero(b, 0 if b == int(b) else 1)} mm e cone de {formatar_numero(h, 1)} mm" for b, h in novas]
         texto = "; ".join(linhas) + (f" e mais {len(chapas) - 4}" if len(chapas) > 4 else "") + "."
         return texto + (f" {len(fora)} de fora: {fora[0]}." if fora else "")
 
@@ -463,11 +554,15 @@ class ModoChapas:
     def tirar_das_chapas(self) -> bool:
         ids = [c.id for c in self._chapas_escolhidas()]
         try:
-            dif = tc.desdobrar(self.edificio, ids) if self.ajuste == DOBRAR else tc.chanfrar_lados(self.edificio, ids, tirar=True)
+            perto = {i: list(self.lugares[i].values()) for i in ids if self.lugares.get(i)} if self.painel_chapas.lugar() else None
+            dif = tc.desdobrar(self.edificio, ids) if self.ajuste == DOBRAR else \
+                tc.escarear(self.edificio, ids if perto is None else list(perto), perto=perto, tirar=True) if self.ajuste == ESCAREAR else \
+                tc.chanfrar_lados(self.edificio, ids, tirar=True)
         except cm.ComandoRecusado as recusa:
             self.avisar(f"Não feito: {recusa}.")
             return False
-        return self._feito_nas_chapas(dif, "Dobras tiradas: a chapa ficou aberta." if self.ajuste == DOBRAR else "Chanfros de solda tirados.")
+        return self._feito_nas_chapas(dif, {DOBRAR: "Dobras tiradas: a chapa ficou aberta.",
+                                            ESCAREAR: "Os furos voltaram a ser retos."}.get(self.ajuste, "Chanfros de solda tirados."))
 
     def _feito_nas_chapas(self, dif, texto: str) -> bool:
         ficam = [] if self.ajuste in (DIVIDIR, CONTORNO) else list(self.escolhido[PECAS])
@@ -477,6 +572,7 @@ class ModoChapas:
             self.avisar(self.recusa() or "Não feito: o modelo recusou.")
             return False
         self.recarregar()
+        self.painel_chapas.furo_x.definir_valor(None)        # o próximo furo costuma ficar na mesma altura
         self._campos_das_chapas()
         self.avisar(texto)
         return True

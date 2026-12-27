@@ -609,6 +609,13 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
         chanfro = _chanfros_do_modelo(c)
     p = _plana(marca, marca_do_aco, c.t, g, furos, chanfro)
     p.dobras = [Dobra(*x) for x in getattr(c, "linhas_de_dobra", ())]
+    bocas = {e[:2]: e for e in getattr(c, "escareados", ())}
+    if any(e[4] == ps.CHANFRO_ATRAS for e in bocas.values()):
+        avisos.append("furo escareado pela face de trás, que vai no arquivo como furo reto")
+    x0, y0, *_r = g.bounds
+    da_frente = {(round(x - x0, 2) + 0.0, round(y - y0, 2) + 0.0): e for (x, y), e in bocas.items() if e[4] == ps.CHANFRO_NA_FRENTE}
+    p.furos = [replace(f, escareado=(e[2], round(min(ps.fundo_do_escareado(f.d, e[2], e[3]), c.t), 2), e[3]))
+               if not f.alongado and (e := da_frente.get((f.x, f.y))) else f for f in p.furos]
     return p, avisos
 
 

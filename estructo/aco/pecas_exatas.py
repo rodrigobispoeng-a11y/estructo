@@ -65,8 +65,33 @@ class ChapaExata:
     prefixo: str = "CH"
     chanfros: tuple = ()
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
+    grade: str = ""                          # AS.5: a grade de piso e o comprimento das barras portantes dela
+    cheio: float = 1.0                       # quanto da caixa é aço
+    barra: str = ""                          # AS.10: a barra chata, no lugar da chapa cortada
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
+    # AS.7, da chapa do modelo: as mesmas linhas, os chanfros de solda e os furos oblongos (os contornos deles estão em `vazios`)
+    dobras: tuple = ()
+    bordas: tuple = ()                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
+    oblongos: tuple = ()                     # ((x, y, largura, comprimento, ângulo °), ...)
+
+    @property
+    def rotulo(self) -> str:
+        """Antes das medidas nas listas; vazio na chapa."""
+        return f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
+
+    @property
+    def comprada(self) -> bool:
+        """Não sai do corte de chapa."""
+        return bool(self.grade or self.barra)
+
+    def texto(self, da_chapa: str = "") -> str:
+        """O que a peça é, nas listas; `da_chapa` vai antes das medidas da chapa comum."""
+        from estructo.modelo.pecas_soldadas import texto_da_barra_chata
+        from estructo.unidades import formatar_numero as fn
+        if self.barra:
+            return texto_da_barra_chata(self.barra, self.area, self.t)
+        return (self.rotulo or da_chapa) + " × ".join(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura, self.t))
 
     @property
     def area(self) -> float:
@@ -75,7 +100,7 @@ class ChapaExata:
 
     @property
     def peso(self) -> float:
-        return self.area * self.t * DENSIDADE
+        return self.area * self.t * self.cheio * DENSIDADE
 
     @property
     def pintura(self) -> float:
@@ -337,6 +362,8 @@ class Geometria:
     peca: pd.PecaDetalhada
     chapas: list = field(default_factory=list)            # [(ParteDetalhada, ChapaExata)]
     perfis: list = field(default_factory=list)            # [(ParteDetalhada, PerfilExato)]
+    curva: object = None                                  # AS.4c: `peca_curva.CurvaDaPeca` do perfil principal
+    curvas: dict = field(default_factory=dict)            # AS.4f: id() da parte → (a curva, M, t) de cada perfil calandrado: M · p + t passa da peça aos eixos dela
     medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
     def __post_init__(self, medir: bool) -> None:
@@ -370,6 +397,7 @@ class Exata:
     funcao: str = ""
     eixo_a_eixo: bool = False
     soldas: tuple = ()                               # MET.25: [conjuntos_soldados.SoldaNoDetalhe] do conjunto soldado no modelo
+    onde: str = ""                                   # AS.8: o elemento e o trecho da peça principal, como no `fabricacao.Conjunto`
 
     @property
     def elemento_id(self) -> str:
@@ -407,6 +435,10 @@ class Exata:
     @property
     def comprimento(self) -> float:
         return self.geometria.perfis[0][1].comprimento if self.geometria.perfis else self.s1 - self.s0
+
+    @property
+    def curva(self):
+        return self.geometria.curva
 
     @property
     def peso(self) -> float:

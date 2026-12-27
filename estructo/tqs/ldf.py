@@ -646,7 +646,7 @@ class _Leitor:
             self.p.avisos.append(f"linha {n}: pilar {p.nome}: o perfil {nome} {motivo}; entrou como seção poligonal de concreto. "
                                  "Escolha o perfil certo antes de processar")
             return
-        (cx, cy), p.angulo = achado
+        (cx, cy), p.angulo = perfis_ldf.no_ponto_do_pilar(no_catalogo, *achado), achado[1]
         q = pf.perfil(no_catalogo)
         p.perfil, p.forma, p.b, p.h = no_catalogo, "R", q.b / 1000, q.h / 1000
         x0, y0 = self.p.nos[p.no]

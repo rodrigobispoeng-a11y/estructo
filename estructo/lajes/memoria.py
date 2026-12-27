@@ -506,7 +506,7 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
     for d, r in sorted(reg.direcoes.items()):
         it.linhas += [
             f"barras em {d}: m+ = {fmt.m(r.m_pos)} ({r.combinacao or '—'}), d = {_n(r.d * 100, 1)} cm; "
-            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m (Tabela 19.1: ρs ≥ {_n(r.fator_minimo)}·ρmín)",
+            f"As,calc = {_n(r.as_calc)} cm²/m (17.2), As,mín = {_n(r.as_min)} cm²/m ({r.regra_min})",
             f"barras das nervuras que atravessam: {_n(r.as_nervuras)} cm²/m"
             + (f"; complementar ø{r.complementar.bitola:g} c/{round(r.complementar.espacamento * 100)} = "
                f"{_n(r.complementar.as_efetiva)} cm²/m (falta {_n(r.complementar.as_calc)} cm²/m), "

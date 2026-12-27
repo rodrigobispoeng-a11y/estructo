@@ -36,19 +36,19 @@ def _normal(p: np.ndarray) -> np.ndarray:
 
 def eixo_do_perfil(faces) -> np.ndarray:
     """Unitário: a direção em que as arestas somam mais comprimento."""
-    soma: list[list] = []
-    for f in faces:
-        d = np.roll(f, -1, 0) - f
-        for v, n in zip(d, np.linalg.norm(d, axis=1)):
-            if n < 1.0:
-                continue
-            u = v / n
-            g = next((g for g in soma if abs(float(g[0] @ u)) > 0.9998), None)
-            if g is None:
-                soma.append([u, n])
-            else:
-                g[1] += n
-    return max(soma, key=lambda g: g[1])[0] if soma else np.array([1.0, 0.0, 0.0])
+    d = np.vstack([np.roll(f, -1, 0) - f for f in faces]) if len(faces) else np.zeros((0, 3))
+    n = np.linalg.norm(d, axis=1)
+    d, n = d[n >= 1.0], n[n >= 1.0]
+    if not len(d):
+        return np.array([1.0, 0.0, 0.0])
+    d = d / n[:, None]
+    somas = []
+    while len(d):                                    # cada grupo é o da primeira aresta que sobrou
+        junto = np.abs(d @ d[0]) > 0.9998
+        junto[0] = True
+        somas.append((float(n[junto].sum()), d[0]))
+        d, n = d[~junto], n[~junto]
+    return max(somas, key=lambda g: g[0])[1]
 
 
 @dataclass(frozen=True)
@@ -645,9 +645,12 @@ def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | 
     orfas = [p for p in d.pecas if not p.marca and p.partes and p.partes[0].tipo == pd.PERFIL] if velhas.pecas else []
     unicas = _Unicas()
     das_pecas = {}
-    for elemento in {p.elemento for p in orfas}:                 # o pilar não herda a marca de uma viga
-        destas = [p for p in orfas if p.elemento == elemento]
-        delas = {p.marca for p in velhas.pecas if p.elemento == elemento} - do_arquivo
+    # o pilar não herda a marca de uma viga; a avulsa que não tem a dela, sim: o I deitado já foi lido como viga (AS.2i)
+    for elemento, era in [*((x, x) for x in dict.fromkeys(p.elemento for p in orfas)), (pd.AVULSA, pd.VIGA)]:
+        destas = [p for p in orfas if p.elemento == elemento and id(p) not in das_pecas]
+        delas = {p.marca for p in velhas.pecas if p.elemento == era} - do_arquivo - set(das_pecas.values())
+        if not destas or not delas:
+            continue
         das_pecas |= {id(destas[k]): m for k, m in velhas.conjuntos([(Geometria(p), _meios(p, p.partes), "") for p in destas], delas.__contains__).items()}
     for p in d.pecas:
         for x in p.partes:
@@ -775,7 +778,7 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
     furos, pes, firmes = [], [], []
     for p in d.pecas:
         for x in p.lugares:
-            if x.elemento_id in fora:
+            if not fora.isdisjoint(x.elementos):
                 sai.add(id(x))
                 R, T = np.column_stack([x.es, x.eu, x.ev]), np.array(x.origem, float)
                 furos += [R @ np.array(f[:3], float) + T for q in p.partes for f in q.furos]
@@ -784,7 +787,7 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
                 R, T = np.column_stack([x.es, x.eu, x.ev]), np.array(x.origem, float)
                 pts = np.vstack(chapas) @ R.T + T
                 baixo = pts[pts[:, 2] < pts[:, 2].min() + 60.0]
-                (pes if x.elemento_id in fora else firmes).append((baixo.min(0), baixo.max(0)))
+                (pes if not fora.isdisjoint(x.elementos) else firmes).append((baixo.min(0), baixo.max(0)))
     for p in d.pecas:
         if p.elemento != pd.AVULSA or not p.partes or p.partes[0].tipo == pd.PERFIL:
             continue
@@ -840,7 +843,7 @@ def exatas(edificio):
                         nome = x.nome.removeprefix("BARRA ROSCADA ")
                         parafusos[(nome, f"{comprimento:.0f} mm", x.aco or "ASTM A36")] += len(lugares)
                 continue
-            cobertos |= {x.elemento_id for x in lugares if x.elemento_id}
+            cobertos |= {i for x in lugares for i in x.elementos}
             g = unica.geometria(p)
             igual = next((y for y in grupos if y[0] == p.marca and _a_mesma(y[2], g)), None)
             if igual is not None:                            # a mesma marca com décimos de diferença: uma peça só

@@ -184,6 +184,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
                                             diag)                                                          # D-834
+        concentradas += _helicoidais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)           # AS.10d
     do_deck = [c for c in csd.nas_vigas(edificio, pavimento_id, ocorrencia, som.peso_especifico(projeto, edificio))        # AS.9f (D-3675)
                if any(v.id == c.apoio.id and do_nivel(v) for v in pav.vigas)]
     if do_deck:
@@ -192,7 +193,6 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
             if b.tipo == "grelha_viga":
                 da_viga[(b.origem[0].elemento_id, ocorrencia)].append(b)
         concentradas += _steel_deck(edificio, geo, do_deck, da_viga, diag)
-        concentradas += _helicoidais_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)           # AS.10d
     pecas = [(v, ocorrencia, [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == v.id])
              for v in sorted(pav.vigas, key=ordem_estavel) if v.id in adp.barras_rigidas(snap)]
     concentradas += adp.cargas_ate_o_eixo(snap, pecas, cargas)                                # PRE.6b (D-2838)

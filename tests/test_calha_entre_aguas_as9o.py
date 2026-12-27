@@ -128,7 +128,10 @@ def test_o_x_da_cobertura_tem_a_escora(k, falta):
     from estructo.aco import verificacao_edificio as ve
     p, e, tr, _tl = naves(travada=True, **k)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
-    assert any("falta a escora" in a for a in r.avisos) == falta
+    # sem a escora nada segura os banzos na calha: os dois flambam de lado como um só, do nó do X de uma água ao da outra (D-3737)
+    da_calha = [q for q in r.perfis if q.tipo == "Banzo" and q.nome.endswith(("1.1-BS2", "1.2-BS2", "2.1-BS1", "2.2-BS1"))]
+    assert len(da_calha) == 4 and all(q.flambagem[1] == pytest.approx((2 if falta else 1) * math.hypot(3.0, 0.3), rel=1e-6) for q in da_calha)
+    assert not falta or not any(q.ok for q in da_calha)
     if not k:                                                # NBR 8800, 5.3.4.1: a escora de 5 m em TQ 80 fica em λ ≤ 200. r = √((80² + 74²)/12) = 31,5 mm; λ = 159; 159/200 = 0,80
         usos = [max(v.aproveitamento for v in q.verificacoes) for q in r.perfis if q.nome in {b.nome for b in _escoras(e, tr)} and q.verificacoes]
         assert len(usos) == 3 and max(usos) == pytest.approx(5000 / math.sqrt((80 ** 2 + 74 ** 2) / 12) / 200, rel=0.02)

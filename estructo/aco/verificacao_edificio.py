@@ -2305,7 +2305,8 @@ class Verificador:
         """A terça com transpasse como se tivesse um perfil só, com a menor resistência à flexão da linha (Cb = 1), a favor da segurança."""
         s, x, esf = secao(p.perfil), self._estacoes[k][1], self._esforcos(k).copy()
         i, maior, onde = te.em_pares(x), np.zeros((4, len(x))), (4, 5, 2, 1)
-        for e in te.acrescimos(p.continua, p.continua.linha(), x[i]).values():    # a sobrecarga em vãos alternados
+        linha = te.montar(p.continua, s, aco, te.Parafusos(), extremo=secao(self._extremo(p)))
+        for e in te.acrescimos(p.continua, linha, x[i]).values():                 # a sobrecarga em vãos alternados
             for q, m in enumerate((e.mx, e.my, e.vy, e.vx)):
                 np.maximum.at(maior[q], i, np.abs(m))
         for c, f in _sem_vento(self.ultimas).items():

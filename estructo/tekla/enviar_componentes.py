@@ -16,7 +16,7 @@ from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import perfis_metalicos as pf
-from estructo.modelo.pecas_soldadas import FILETE, UM_LADO
+from estructo.modelo.pecas_soldadas import FILETE, TOTAL, UM_LADO
 from estructo.tekla import perfis as tp
 from estructo.tekla.atualizar_componentes import TOL_ESPESSURA, _difere, _valor, sem_pecas
 from estructo.tekla.ligacoes import mesmos_furos, norma_no_tekla
@@ -88,10 +88,15 @@ def _colunas_do_topo(v, _c) -> dict:
 
 
 def _linhas_da_simples(v, c) -> dict:
-    """Na viga inclinada o componente mede as bordas e `lba` perpendiculares à viga, e os espaçamentos na vertical, como a chapa inclinada daqui."""
-    vaos, cos = _vaos(v), c.encontro().cos if v["inclinada"] else 1.0
-    return {"nb": int(v["linhas"]), "lbd": _texto(vaos), "rb1": float(v["borda"]), "rb2": round((v["altura"] - sum(vaos)) * cos - v["borda"], 2),
-            "lbtyp": DE_CIMA, "lba": round(v["do_topo"] + v["borda"], 2)}
+    """Na viga inclinada o componente mede as bordas e `lba` perpendiculares à viga, e os espaçamentos na vertical, como a chapa inclinada daqui. `lba`
+    vai até a primeira coluna, e a borda daqui é a do furo mais perto dela, que na viga que desce é o da última."""
+    vaos, cos, sobra, lba = _vaos(v), 1.0, 0.0, v["do_topo"] + v["borda"]
+    if v["inclinada"]:
+        e = c.encontro()
+        cos, sobra = e.cos, abs(e.tan) * v["passo_colunas"] * (v["colunas"] - 1) if v["colunas"] > 1 else 0.0
+        lba += sobra * cos if e.tan < 0 else 0.0
+    return {"nb": int(v["linhas"]), "lbd": _texto(vaos), "rb1": float(v["borda"]), "rb2": round((v["altura"] - sum(vaos) - sobra) * cos - v["borda"], 2),
+            "lbtyp": DE_CIMA, "lba": round(lba, 2)}
 
 
 def _colunas_da_simples(v, c) -> dict:
@@ -126,7 +131,9 @@ PARAFUSO = (("diametro", "classe"), _parafuso)
 GRUPOS: dict[str, tuple[tuple[tuple[str, ...], Callable], ...]] = {
     lm.TOPO: ((("espessura",), _espessura), (("aco",), _aco), PARAFUSO, (("linhas", "passos", "borda", "sobra_cima", "sobra_baixo"), _linhas_do_topo),
               (("largura", "colunas", "gabarito", "passo_colunas"), _colunas_do_topo)),
-    lm.SIMPLES: ((("espessura",), _espessura), (("aco",), _aco), PARAFUSO, (("linhas", "passos", "borda", "altura", "do_topo"), _linhas_da_simples),
+    # na chapa inclinada as colunas mudam também a altura e o lugar dela
+    lm.SIMPLES: ((("espessura",), _espessura), (("aco",), _aco), PARAFUSO,
+                 (("linhas", "passos", "borda", "altura", "do_topo", "colunas", "passo_colunas"), _linhas_da_simples),
                  (("largura", "colunas", "passo_colunas", "borda_h"), _colunas_da_simples)),
     lm.BASE: ((("espessura",), _espessura), (("aco",), _aco), (("diametro",), _chumbador),
               (("largura", "comprimento", "borda", "na_largura", "no_comprimento", "passo_x", "passo_y"), _placa_da_base)),
@@ -146,8 +153,17 @@ def _soldas_do(numero: int) -> Callable:
     return soldas
 
 
+# o `w1_type` de cada tipo de solda: 10 é o filete de partida, e 4, o bisel simples, visto no Tekla nas soldas 1 do 144 e 5 do 146
+TIPO_NO_TEKLA = {FILETE: 10, TOTAL: 4}
+
+
+def _tipo_da_solda(numero: int) -> Callable:
+    """O tipo vai nos dois lados, porque o componente guarda cada um à parte."""
+    return lambda v, _c: {f"w{n}_type{lado}": TIPO_NO_TEKLA[v["solda"]] for n in SOLDAS[numero] for lado in ("", "2")}
+
+
 def grupos_do(tipo: str, numero: int) -> tuple:
-    return (*GRUPOS.get(tipo, ()), *(((("perna",), _soldas_do(numero)),) if numero in SOLDAS else ()))
+    return (*GRUPOS.get(tipo, ()), *(((("solda",), _tipo_da_solda(numero)), (("perna",), _soldas_do(numero))) if numero in SOLDAS else ()))
 
 
 def em_lista(atributos: dict) -> list[dict]:
@@ -307,9 +323,12 @@ def _do_componente(c: Componentes, plano, par, catalogo, substituir: bool) -> No
     como_esta = _gerar(c.edificio, _com(meu, la))
     grupos = grupos_do(meu.tipo, par.lido.feito.numero)
     faz = {k for chaves, _f in grupos for k in chaves}
-    if la.get("solda", FILETE) != FILETE:                             # o tipo não vai, e a perna sem ele não faz nada lá
+    muda_a_solda = any(p.chave == "solda" for p in ps)
+    if la.get("solda", FILETE) != FILETE and not (muda_a_solda and "solda" in faz):      # sem o tipo, a perna não faz nada lá
         faz.discard("perna")
     vao = [p for p in ps if p.chave in faz]
+    if "perna" in faz and muda_a_solda and valores["solda"] == FILETE and not any(p.chave == "perna" for p in vao):
+        vao.append(next(p for p in lm.PARAMETROS[meu.tipo] if p.chave == "perna"))       # a automática também: lá não havia nenhuma
     tudo = {**la, **{p.chave: valores[p.chave] for p in ps}}
     ficam = [p for p in ps if p.chave not in faz and _faz_diferenca(c.edificio, meu, tudo, p.chave, la[p.chave])]
 
@@ -382,6 +401,8 @@ def _diferenca(edificio, alvo, lido, solda: bool = False) -> str | None:
             return "os parafusos dele ficaram noutra posição"
         if (q.diametro, q.classe) != (r.diametro, r.classe):
             return "o parafuso dele é outro"
+    if x.parametros.get("solda", FILETE) != alvo.parametros.get("solda", FILETE):
+        return "o tipo da solda dele não mudou como aqui"
     # a perna lida é a menor das soldas: com outra maior, alguma não mudou
     if solda and (any("ficou a menor" in n for n in lido.feito.notas) or abs(float(x.parametros.get("perna") or 0.0) - float(alvo.parametros["perna"])) > TOL_ESPESSURA):
         return "a solda dele não mudou como aqui"

@@ -123,6 +123,7 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 - Soldas (`w1_size`…): no 29 e no 144, `w1` a `w3`; no 101 e no 103, `w1`; no 31, `w4` a `w6` (a viga) e `w3` (os enrijecedores); no 1004, `w1` a `w3`; no 146, `w5_size` é a da chapa no apoio, só um dos lados; no 1042, `w1_size` são todas; no 1003, `w1` a `w3`, duas a duas. O Tekla às vezes troca a ordem das peças ao refazer.
 - Na viga inclinada, a chapa do 146 é um paralelogramo: os lados a prumo e as bordas de cima e de baixo paralelas à viga. As bordas e `lba` são medidas perpendiculares à viga, e os
   espaçamentos dos furos, na vertical (D-3820). A viga é cortada a prumo, com a folga na horizontal.
+- Com `nw` = 2 as linhas de furos do 146 inclinado ficam na horizontal. O tipo da solda é `w1_type`, com a numeração do `w1_size`: 10 filete, 4 bisel (D-3822).
 - O 128 solda a viga ao pilar em bisel (`WELD_TYPE_BEVEL_GROOVE_SINGLE_BEVEL_BUTT`, dos dois lados, sem medida), a 2 mm da mesa, e faz cortes de acesso na alma (D-3821).
 - A leitura traz `componentes`, os GUIDs de todos eles, para separar o apagado do que ficou sem peças.
 - A chapa lançada como `Beam` tem em `HEIGHT` o menor lado, que pode ser o comprimento: a largura é a do perfil (`CH12*500`).

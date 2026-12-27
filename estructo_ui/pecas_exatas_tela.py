@@ -75,6 +75,8 @@ class ControlePecasExatas(QObject):
             self.modelo_mudou()
 
     def modelo_mudou(self) -> None:
+        if not shiboken6.isValid(self):                    # a janela já fechou
+            return
         self.versao += 1
         self.modeloMudou.emit()
         if self.ligado:

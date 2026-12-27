@@ -1338,6 +1338,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             # EM.10 (13/12/2026): com a folha à frente (a árvore fica escondida no editor), o painel é o da folha; cada
             # comando na folha trocava o painel pelo «Nada selecionado» e de volta (~0,2 s), e o Ctrl+Z deixava o vazio
             self.propriedades_da_folha(aba)
+            das_pecas = self._edificio_das_pecas(self._selecao_3d)
+            self.marcas.escolheu(das_pecas, lotes_tela.de_aco(das_pecas, self._selecao_3d))     # o 3D noutra janela
             return
         dados = [i.data() for i in itens]
         mista = bool(itens) and all(isinstance(d, tuple) and d[0] in ("pilar", "viga", "objeto_volumetria", "piscina") for d in dados) \
@@ -1459,6 +1461,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.janelas_3d.append(janela)
         janela.show()
         self.atualizar_mapa()                                # R.12
+        self.marcas._no_3d()                                 # AS.2n: a peça já escolhida
         return janela
 
     def pasta_anexos(self):
@@ -6595,10 +6598,10 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             self.statusBar().showMessage(f"Não separado: {recusa}", 6000)
             return False
 
-    def abrir_pecas_e_conjuntos(self, marcas: bool = False):
-        """MET.25: o que sai da fábrica, com marcas e pesos. `marcas` (AS.2): na aba de numerar."""
+    def abrir_pecas_e_conjuntos(self, marcas: bool = False, edificio=None):
+        """MET.25: o que sai da fábrica, com marcas e pesos. `marcas` (AS.2): na aba de numerar. `edificio`: outro que não o de trabalho."""
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
-        e = self._edificio_de_trabalho()
+        e = edificio or self._edificio_de_trabalho()
         if e is None:
             self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
             return None

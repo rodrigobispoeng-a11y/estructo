@@ -115,6 +115,11 @@ def edificio_das(edificios, ids):
     return next((e for e in edificios if e is not None and not ids.isdisjoint(ca.elementos(e))), None) if ids else None
 
 
+def de_aco(edificio, ids) -> frozenset[str]:
+    """As peças de aço entre `ids`."""
+    return frozenset(ids).intersection(ca.elementos(edificio)) if edificio is not None else frozenset()
+
+
 def preencher(faixa: FaixaDeLotes, edificio, ids) -> None:
     """A faixa das peças de aço entre `ids`; some se não há nenhuma."""
     lidos = {campo: ca.valores(edificio, campo, ids) for campo in ca.LOTES} if edificio is not None and ids else {}

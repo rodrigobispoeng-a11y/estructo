@@ -42,7 +42,7 @@ def test_viga_de_dois_vaos_e_varias_pecas(galpao):  # noqa: F811
     assert len({p.centro for p in x.pecas}) == 2                                                   # uma marca no 3D em cada vão
     todas = lidas.das([p.id for p in e.pilares])
     assert sum(n for _m, n in todas.marcas) == 6 and todas.detalhe.startswith("6 peças · ")
-    iguais = lidas.com_a_marca([todas.marcas[0][0]])
+    iguais = lidas.iguais_a([p for p in todas.pecas if p.marca == todas.marcas[0][0]])
     assert len(iguais) == todas.marcas[0][1] and iguais <= {p.id for p in e.pilares}
     assert lidas.das(["não existe"]) == mp.Escolha(detalhe=mp.SEM_DETALHE) and lidas.das(["não existe"]).titulo == "sem marca"
 
@@ -99,6 +99,21 @@ def test_barras_da_mesma_peca_do_ifc(tmp_path):
     for marca, x in lugares:
         assert {lidas.das([i]).titulo for i in x.elementos} == {marca} and lidas.das([x.outros[0]]).detalhe.endswith("do arquivo IFC")
         assert len(lidas.das(x.elementos).pecas) == 1
+
+
+def test_chapa_solta_com_a_marca_de_um_conjunto():
+    """O arquivo do fabricante pode dar à chapa solta a marca de um conjunto: uma não conta nem escolhe a outra."""
+    from estructo.aco import numeracao as nu
+    from estructo.aplicacoes.listas_aco import Peca
+    from estructo.modelo import pecas_soldadas as ps
+
+    def peca(funcao, *ids):
+        return Peca("", "P1", funcao, "P1", "", "", 0.0, 10.0, (0.0, 0.0, 0.0), ids=ids)
+    a, b, solta = peca("pilar", "a"), peca("pilar", "b"), peca(ps.CHAPA, "c")
+    lidas = mp.MarcasDaObra({"a": (a,), "b": (b,), "c": (solta,)}, iguais=Counter({("P1", False): 2, ("P1", True): 1}),
+                            situacao={("P1", False): mp.SITUACAO[nu.FIXA], ("P1", True): mp.DO_ARQUIVO})
+    assert lidas.das(["a"]).detalhe == "2 iguais na obra · 10,0 kg · numerada" and lidas.das(["c"]).detalhe == "única na obra · 10,0 kg · do arquivo IFC"
+    assert lidas.iguais_a([a]) == {"a", "b"} and lidas.iguais_a([solta]) == {"c"}
 
 
 # --- na janela ----------------------------------------------------------------------------------------------------------
@@ -168,9 +183,9 @@ def test_escolher_iguais_e_abrir_a_lista(janela, qtbot):
     j.inspector.marca.botao_iguais.click()
     assert j._selecao_3d == todos and j.inspector.marca.marca.text() == f"{marca} ({len(todos)})"  # noqa: SLF001
     abertas = []
-    j.abrir_pecas_e_conjuntos = abertas.append
+    j.abrir_pecas_e_conjuntos = lambda *a: abertas.append(a)
     j.inspector.marca.botao_numerar.click()
-    assert abertas == [True]
+    assert abertas == [(True, e)]
 
 
 def test_erro_na_leitura_nao_derruba(janela, qtbot, monkeypatch):
@@ -203,3 +218,81 @@ def test_muitas_pecas_ficam_sem_marca_no_3d(janela, qtbot, monkeypatch):
     _lida(qtbot, j)
     assert not j.vista_principal.vista3d._rotulos_das_marcas  # noqa: SLF001
     assert Counter(p.marca for p in j.marcas.escolha.pecas) == Counter(dict(j.marcas.escolha.marcas))
+
+
+def _folha(j, e):
+    from estructo.modelo.emissao import Folha
+    e.folhas.append(Folha("F1", "Folha", "A1"))
+    j.abrir_folha(e.id, e.folhas[0].id)
+
+
+def _escolher_e_abrir_a_folha(j, e, qtbot, durante_a_leitura: bool) -> None:
+    j._selecionar_do_3d({e.pilares[0].id})  # noqa: SLF001
+    if not durante_a_leitura:
+        _lida(qtbot, j)
+    _folha(j, e)
+
+
+@pytest.mark.parametrize("durante_a_leitura", [True, False])
+def test_com_a_folha_na_frente_a_faixa_nao_entra_no_painel_dela(janela, qtbot, durante_a_leitura):
+    j, e = janela
+    faixa = j.inspector.marca
+    _escolher_e_abrir_a_folha(j, e, qtbot, durante_a_leitura)
+    qtbot.waitUntil(j.marcas._em_dia, timeout=20000)  # noqa: SLF001
+    assert faixa.isHidden() and j.inspector.painel_externo is not None
+    j.pecas_exatas.modelo_mudou()
+    assert faixa.isHidden()
+    qtbot.waitUntil(j.marcas._em_dia, timeout=20000)  # noqa: SLF001
+    assert faixa.isHidden()
+    j.abas_centrais.setCurrentIndex(0)                                       # de volta ao modelo, com a peça ainda escolhida
+    assert j._selecao_3d == {e.pilares[0].id} and not faixa.isHidden() and j.inspector.painel_externo is None  # noqa: SLF001
+    assert faixa.marca.text() == mp.ler(e).das([e.pilares[0].id]).titulo
+
+
+def test_o_3d_noutra_janela_segue_a_escolha_com_a_folha_na_frente(janela, qtbot):
+    j, e = janela
+    viga = e.pavimentos[2].vigas[0].id
+    w = j.abrir_vista3d_em_janela(e)
+    _escolher_e_abrir_a_folha(j, e, qtbot, False)
+    j._ao_clicar_no_3d(viga, False)  # noqa: SLF001
+    assert j._selecao_3d == {viga}  # noqa: SLF001
+    certas = sorted(p.marca for p in mp.ler(e).das([viga]).pecas)
+    assert sorted(r.texto for r in w.vista._rotulos_das_marcas) == certas and j.inspector.marca.isHidden()  # noqa: SLF001
+    j._ao_clicar_no_3d("", False)  # noqa: SLF001
+    assert not w.vista._rotulos_das_marcas  # noqa: SLF001
+
+
+def test_o_3d_aberto_depois_ja_nasce_com_a_marca(janela, qtbot):
+    j, e = janela
+    j._selecionar_do_3d({e.pilares[0].id})  # noqa: SLF001
+    _lida(qtbot, j)
+    w = j.abrir_vista3d_em_janela(e)
+    assert [r.texto for r in w.vista._rotulos_das_marcas] == [j.inspector.marca.marca.text()]  # noqa: SLF001
+
+
+def test_perfil_da_biblioteca_alterado_pede_nova_leitura(janela, monkeypatch):
+    from estructo_ui.janelas import central_perfis
+    from estructo_ui.principal import perfis_e_materiais as pm
+
+    class Central:
+        mudou = True
+
+        def __init__(self, *_a): ...
+        def exec(self): ...
+        def deleteLater(self): ...
+    j, _e = janela
+    monkeypatch.setattr(central_perfis, "CentralDePerfis", Central)
+    antes = j.pecas_exatas.versao
+    pm.abrir_central(j)
+    assert j.pecas_exatas.versao == antes + 1
+
+
+def test_numerar_abre_o_edificio_da_peca(janela):
+    from estructo.modelo import duplicar_edificio
+    j, _e = janela
+    outro = duplicar_edificio(j.projeto, j.projeto.edificios[0], "B")
+    outro = outro if hasattr(outro, "pilares") else j.projeto.edificios[-1]
+    assert j._edificio_de_trabalho() is not outro  # noqa: SLF001
+    aberta = j.abrir_pecas_e_conjuntos(True, outro)
+    assert aberta.edificio is outro
+    aberta.close()

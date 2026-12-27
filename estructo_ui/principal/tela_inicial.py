@@ -2354,6 +2354,8 @@ class TelaInicialMixin:
         aba = self.abas_centrais.currentWidget()
         if isinstance(aba, AbaFolha):
             self.propriedades_da_folha(aba)
+        elif getattr(self, "marcas", None) is not None and self.marcas.fora_do_painel():      # AS.2n: a peça de aço ainda escolhida
+            self._selecionar_do_3d(self._selecao_3d)
         elif getattr(getattr(self, "inspector", None), "painel_externo", None) is not None:
             self.inspector.limpar()
         self._navegacao_visivel = not editor

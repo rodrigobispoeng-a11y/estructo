@@ -99,7 +99,7 @@ class ControleMarcas(QObject):
         self.ligar(self.faixa)
 
     def ligar(self, faixa: FaixaDaMarca) -> None:
-        faixa.numerarPedido.connect(lambda: self.j.abrir_pecas_e_conjuntos(True))
+        faixa.numerarPedido.connect(lambda: self.j.abrir_pecas_e_conjuntos(True, self.edificio))
         faixa.iguaisPedidas.connect(self.escolher_iguais)
 
     @property
@@ -133,9 +133,20 @@ class ControleMarcas(QObject):
         else:
             self.escolha = x = self._pronta[2].das(self.ids)
             self.faixa.mostrar(x.titulo, x.detalhe, x.a_rever, bool(x.marcas))
+        if self._folha_na_frente():
+            self.faixa.esconder()                          # o painel é o da folha; a marca no 3D continua
         self._no_3d()
 
+    def _folha_na_frente(self) -> bool:
+        from estructo_ui.folha.vista_folha import AbaFolha
+        return isinstance(self.j.abas_centrais.currentWidget(), AbaFolha)
+
+    def fora_do_painel(self) -> bool:
+        """Há peça de aço escolhida e a folha tomou o painel."""
+        return self.j.projeto is not None and bool(self.ids) and self.faixa.isHidden()
+
     def _no_3d(self) -> None:
+        """As marcas da escolha em todas as vistas 3D, também a que acabou de abrir."""
         rotulos = self._rotulos() if self.j.pecas_exatas.marca and len(self.escolha.pecas) <= NO_3D else []
         for v in self.j._vistas_3d_do_mapa():  # noqa: SLF001
             if shiboken6.isValid(v):
@@ -149,7 +160,7 @@ class ControleMarcas(QObject):
         if not self.escolha.marcas or not self._em_dia() or self._pronta[2] is None:
             return
         layers = self.j.layers.atual()
-        ids = frozenset(i for i in self._pronta[2].com_a_marca(m for m, _n in self.escolha.marcas) if layers is None or layers.escolhivel(i))
+        ids = frozenset(i for i in self._pronta[2].iguais_a(self.escolha.pecas) if layers is None or layers.escolhivel(i))
         self.j._chaves_3d = None  # noqa: SLF001 — o elemento inteiro, não a peça de um pavimento
         self.j._selecionar_do_3d(ids)  # noqa: SLF001
 

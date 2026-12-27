@@ -39,5 +39,6 @@ def abrir_central(janela) -> None:
                               janela.editar_materiais if com_projeto else None, janela)
     central.exec()
     if central.mudou:
+        janela.pecas_exatas.modelo_mudou()                   # o peso das peças é o da biblioteca
         janela._ao_selecionar()                              # as listas de perfis do painel Propriedades
     central.deleteLater()

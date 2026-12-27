@@ -81,6 +81,7 @@ class ConjuntoMetalico:
     base: list[str] = field(default_factory=list)            # ids das peças em que a macro se apoia
     parametros: dict = field(default_factory=dict)
     barras: dict[str, str] = field(default_factory=dict)     # chave da barra na macro → id
+    eixos: tuple = ()                         # os eixos x e y da planta levados pelos giros e espelhos desde o lançamento; vazio: nenhum (D-4242)
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
     # AS.5: como nas ligações (MET.28), o que a macro cria além das barras e o que ela muda nelas
@@ -768,8 +769,8 @@ class Porticos:
         return _soma(_entre(a, b, s / math.dist(a, b)), (posicao, self.n))
 
 
-def porticos(barras, base, pilares=()) -> Porticos:
-    """`barras`: as do edifício; `base`: ids escolhidos; `pilares`: (x, y) em planta."""
+def porticos(barras, base, pilares=(), eixos=()) -> Porticos:
+    """`barras`: as do edifício; `base`: ids escolhidos; `pilares`: (x, y) em planta; `eixos`: os da macro, que dizem de que lado se conta."""
     barras = list(barras)
     base = set(base)
     escolhidas = [b for b in barras if b.id in base and math.hypot(b.fim[0] - b.inicio[0], b.fim[1] - b.inicio[1]) > 0.3 * b.comprimento]
@@ -777,8 +778,11 @@ def porticos(barras, base, pilares=()) -> Porticos:
         raise ConjuntoInvalido("escolha as vigas de cobertura ou os banzos superiores de um pórtico")
     p0 = escolhidas[0]
     d = _unitario((p0.fim[0] - p0.inicio[0], p0.fim[1] - p0.inicio[1], 0.0))
-    d = d if tuple(round(c, 9) for c in d) > (0.0, 0.0, 0.0) else tuple(-c for c in d)       # depois de um giro o zero vem com resto
-    n, o = (-d[1], d[0], 0.0), p0.inicio
+    x, y = eixos or EIXOS
+    como_era = d[0] * x[0] + d[1] * x[1], d[0] * y[0] + d[1] * y[1]                 # `d` antes dos giros e espelhos da macro
+    if tuple(round(c, 4) for c in como_era) < (0.0, 0.0):       # o zero vem com o resto do giro e do arredondamento das barras refeitas
+        d, como_era = tuple(-c for c in d), tuple(-c for c in como_era)
+    n, o = (*(como_era[0] * q - como_era[1] * p for p, q in zip(x, y)), 0.0), p0.inicio
 
     def local(p):
         w = [x - y for x, y in zip(p, o)]
@@ -925,7 +929,7 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         saida = mg.guarda_corpo(conjunto, v, barras, edificio, edificio.conjuntos_metalicos if conjuntos is None and edificio is not None else conjuntos or ())
     elif conjunto.tipo in POR_BARRAS:
         minhas = set(conjunto.barras.values())
-        g = porticos([b for b in barras if b.id not in minhas], conjunto.base, pilares)
+        g = porticos([b for b in barras if b.id not in minhas], conjunto.base, pilares, conjunto.eixos)
         saida = {TERCAS: _tercas, COBERTURA: _cobertura}[conjunto.tipo](conjunto, v, g)
     else:
         if len(conjunto.pontos) != (4 if conjunto.tipo == VERTICAL else 2):
@@ -1192,6 +1196,9 @@ def transladar(c: ConjuntoMetalico, dx: float, dy: float) -> None:
     c.pontos = [(p[0] + dx, p[1] + dy, p[2]) for p in c.pontos]
 
 
+EIXOS = ((1.0, 0.0), (0.0, 1.0))
+
+
 def transformar_em_planta(c: ConjuntoMetalico, ponto, espelho: bool = False) -> None:
     from estructo.modelo import ligacoes_modelo as lm
     if espelho:
@@ -1199,6 +1206,9 @@ def transformar_em_planta(c: ConjuntoMetalico, ponto, espelho: bool = False) -> 
     lm.transformar_em_planta(c, ponto)
     o = ponto((0.0, 0.0))
     c.pontos = [(*ponto(p[:2]), p[2]) for p in c.pontos]
+    if c.tipo in POR_BARRAS:
+        c.eixos = tuple(tuple(round(q - w, 12) + 0.0 for q, w in zip(ponto(e), o)) for e in c.eixos or EIXOS)
+        c.eixos = () if c.eixos == EIXOS else c.eixos
     for nome in ("u", "normal"):
         w = getattr(c, nome)
         q = ponto(w[:2])
@@ -1251,6 +1261,7 @@ def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
     dados = {**dados, **{k: tuple(dados[k]) for k in ("u", "normal") if isinstance(dados.get(k), list)}}
     if isinstance(dados.get("pontos"), list):
         dados["pontos"] = [tuple(p) if isinstance(p, list) else p for p in dados["pontos"]]
+    dados["eixos"] = tuple(tuple(p) for p in dados.get("eixos") or ())
     return construir(ConjuntoMetalico, dados, "macro")
 
 

@@ -248,7 +248,7 @@ def _mesa_de_baixo(b, linha, s: float, normal) -> tuple:
 
 
 def maos(c, v: dict, barras, pilares) -> _Barras:
-    g = cj.porticos(barras, c.base, pilares)
+    g = cj.porticos(barras, c.base, pilares, c.eixos)
     por_id = {b.id: b for b in barras}
     o = g.linhas[0][0]
     d = _unitario((-g.n[1], g.n[0], 0.0))

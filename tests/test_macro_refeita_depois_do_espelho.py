@@ -5,6 +5,7 @@ Oráculo: o contorno de cada barra é, ponto a ponto, o de antes transformado à
 from __future__ import annotations
 
 import copy
+import json
 import math
 
 import numpy as np
@@ -13,6 +14,7 @@ import pytest
 from estructo.geometria import pecas_de_aco as pa
 from estructo.modelo import comandos as cm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo.arquivo_provisorio import de_dicionario, para_dicionario
 from tests.test_macros_metalicas_met20d import H, PASSO, VAO, _das, _galpao, _por, _superiores, _tesoura
 
 U, UE, L = "U 200 × 75 × 4,75", "Ue 200 × 75 × 25 × 2,65", 'L 2" × 1/4"'
@@ -117,3 +119,68 @@ def test_mudar_sem_girar_e_o_mesmo_que_lancar_ja_mudada(tipo, antes, depois):
     zero = cj.gerar(novo, (), **cj.entorno(e))
     assert feitas == {k: (b.inicio, b.fim, b.angulo) for k, b in zero.items()}
     _iguais(alvo, _contornos(e, _refazer(e, novo, **voltar)))
+
+
+OBLIQUO = (lambda q: (q[1], q[0], *q[2:]), lambda e, ids: cm.espelhar(e, ids, (0.0, 0.0), (1.0, 1.0), apagar_originais=True))
+ANTI_HORARIO = (lambda q: (-q[1], q[0], *q[2:]), lambda e, ids: cm.girar(e, ids, (0.0, 0.0), math.pi / 2))
+TRINTA = (lambda q: (q[0] * math.sqrt(3) / 2 - q[1] / 2, q[0] / 2 + q[1] * math.sqrt(3) / 2, *q[2:]), lambda e, ids: cm.girar(e, ids, (0.0, 0.0), math.pi / 6))
+
+
+@pytest.mark.parametrize("como, comando", [ESPELHO_X, ESPELHO_Y, MEIA_VOLTA, QUARTO, OBLIQUO, ANTI_HORARIO, TRINTA],
+                         ids=["espelho em X", "espelho em Y", "180°", "-90°", "espelho a 45°", "90°", "30°"])
+@pytest.mark.parametrize("tipo, antes, depois", [
+    (cj.COBERTURA, {"arranjo": cj.DIAGONAL}, {}), (cj.COBERTURA, {"vaos": cj.LISTA, "lista": "1"}, {}),
+    (cj.COBERTURA, {"vaos": cj.LISTA, "lista": "1"}, {"lista": "2", "arranjo": cj.DIAGONAL}), (cj.COBERTURA, {}, {"escoras": True, "perfil_escora": U}),
+    (cj.MAOS, {"lados": cj.UM_LADO}, {}), (cj.MAOS, {}, {"lados": cj.UM_LADO})])
+def test_os_vaos_e_os_lados_se_contam_do_mesmo_pilar(tipo, antes, depois, como, comando):
+    """O contraventamento e a mão-francesa contam pelos eixos da planta, que giram e se espelham com a macro: o resultado é o reflexo da lançada já
+    com a mudança."""
+    alvo = None
+    for valores in ({**antes, **depois}, antes):
+        _p, e = _galpao()
+        base = _superiores(_tesoura(e))
+        _por(e, cj.TERCAS, base=base, perfil=U)
+        c = _por(e, tipo, base=base, perfil=L, **valores)
+        alvo = _contornos(e, c, como) if alvo is None else alvo
+    cm.aplicar(e, comando(e, _tudo(e)))
+    _iguais(alvo, _contornos(e, _refazer(e, c, **depois)))
+
+
+def test_os_eixos_da_macro_se_guardam_e_voltam():
+    p, e = _galpao()
+    c = _por(e, cj.COBERTURA, base=_superiores(_tesoura(e)), arranjo=cj.DIAGONAL)
+    assert c.eixos == ()
+    cm.aplicar(e, ESPELHO_X[1](e, _tudo(e)))
+    c = next(x for x in e.conjuntos_metalicos if x.id == c.id)
+    assert c.eixos == ((-1.0, 0.0), (0.0, 1.0))
+    assert next(x for x in de_dicionario(json.loads(json.dumps(para_dicionario(p)))).edificios[0].conjuntos_metalicos if x.id == c.id) == c
+    cm.aplicar(e, ESPELHO_X[1](e, _tudo(e)))
+    assert next(x for x in e.conjuntos_metalicos if x.id == c.id).eixos == ()
+
+
+@pytest.mark.parametrize("angulo", [0.7, -1.2, 2.4, math.radians(37)])
+@pytest.mark.parametrize("espelho", [False, True])
+@pytest.mark.parametrize("tipo, valores", [(cj.TERCAS, {"perfil": U}), (cj.COBERTURA, {"arranjo": cj.DIAGONAL, "perfil": L}), (cj.MAOS, {"lados": cj.UM_LADO, "perfil": L})])
+def test_porticos_ao_longo_de_y_em_angulo_qualquer(tipo, valores, espelho, angulo):
+    """O pórtico em Y é o caso em que um resto de conta trocaria o sentido: a tesoura refeita vem arredondada a 1e-6 m."""
+    _p, e = _galpao()
+    t = _tesoura(e)
+    cm.aplicar(e, ANTI_HORARIO[1](e, _tudo(e)))
+    base = _superiores(next(x for x in e.conjuntos_metalicos if x.id == t.id))
+    c = _por(e, cj.TERCAS, base=base, perfil=U)
+    c = c if tipo == cj.TERCAS else _por(e, tipo, base=base, **valores)
+    s, k = math.sin(angulo), math.cos(angulo)
+
+    def como(q):
+        x = -q[0] if espelho else q[0]
+        return (x * k - q[1] * s, x * s + q[1] * k, *q[2:])
+    alvo = _contornos(e, c, como)
+    if espelho:
+        cm.aplicar(e, cm.espelhar(e, _tudo(e), (0.0, 0.0), (0.0, 1.0), apagar_originais=True))
+    cm.aplicar(e, cm.girar(e, _tudo(e), (0.0, 0.0), angulo))
+    _refazer(e, t, inclinacao=t.parametros.get("inclinacao", cj.padroes(cj.TESOURA)["inclinacao"]))
+    feito = _contornos(e, _refazer(e, c))
+    assert len(alvo) == len(feito)
+    for lugar, cantos in alvo.items():                       # o lugar pode mudar no último centímetro do arredondamento
+        outro = min(feito, key=lambda x: np.linalg.norm(np.sum(sorted(x), axis=0) - np.sum(sorted(lugar), axis=0)))
+        assert all(np.min(np.linalg.norm(feito[outro] - q, axis=1)) < 1e-4 for q in cantos), sorted(lugar)

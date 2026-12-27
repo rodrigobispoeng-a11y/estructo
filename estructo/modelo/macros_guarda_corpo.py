@@ -527,9 +527,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
                     pares.setdefault(tubo_em(de_baixo[k], s), []).append(f"{nome}BL{k}.{j + 1}")
     if v["rodape"]:
         t = v["t_rodape"]
-        # na placa sobre a mesa do I os parafusos ficam do lado de quem usa, onde a placa quer levantar, e o rodapé passa para o outro; no piso,
-        # os grampos dele também estão desse lado
-        y = (-1 if any(_na_mesa(x, v) or x.sobre and not x.costas for x in q.apoios) else 1) * q.lado * (meio_poste_h + t / 2000)
+        y = _lado_do_rodape(q, v) * q.lado * (meio_poste_h + t / 2000)
 
         def dele(p):
             return p.y + y / q.lado * p.lado
@@ -624,6 +622,12 @@ def _na_mesa(x: Apoio, v: dict) -> bool:
     return bool(x.perfil) and v["fixacao"] == cj.COM_PLACA and perfil(x.perfil).forma == "I"
 
 
+def _lado_do_rodape(q: _Pano, v: dict) -> int:
+    """1 para o lado de quem usa. Na placa sobre a mesa do I os parafusos ficam desse lado, onde a placa quer levantar, e o rodapé passa para o outro; no
+    piso, os grampos dele também estão desse lado."""
+    return -1 if any(_na_mesa(x, v) or x.sobre and not x.costas for x in q.apoios) else 1
+
+
 def _na_alma(saida: _Barras, f, q: _Pano, v: dict, nome: str, k: int, s: float, x: Apoio, z_apoio: float, alto: float, d_topo: float, barra) -> str:
     """O montante por fora da viga U: soldado numa placa em pé, com quatro parafusos nas costas dela (D-3728). Devolve a chave dele."""
     from estructo.aco.fabricacao import PARAFUSOS
@@ -661,9 +665,21 @@ def medidas_da_placa(v: dict, do_apoio: str) -> tuple[float, float, float]:
 
 
 def parafusos_da_placa(v: dict, do_apoio: str) -> tuple[float, float]:
-    """m: (do eixo do apoio aos dois parafusos, para o lado de quem usa; do montante a cada um)."""
+    """m: (do eixo do apoio aos dois parafusos, para o lado de quem usa ou, no U sem piso em cima, para o outro; do montante a cada um)."""
     p, (ao_longo, borda, _larg) = perfil(do_apoio), medidas_da_placa(v, do_apoio)
-    return p.b / 4000 if p.forma == "I" else 0.0, (ao_longo - borda) / 1000         # no I, ao lado da alma
+    return p.b / 4000 if p.forma == "I" else _longe_do_rodape(v, p) / 1000, (ao_longo - borda) / 1000         # no I, ao lado da alma
+
+
+def _longe_do_rodape(v: dict, p) -> float:
+    """mm: na mesa do U, quanto o parafuso sai do meio dela para o lado que não tem o rodapé, para a chave girar (D-4431). Zero onde a borda não deixa."""
+    from estructo.aco.conferencia_modelo import raio_da_chave
+    from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.aco.ligacoes import borda_minima
+    d = PARAFUSOS[v["diametro"]][0]
+    falta = math.ceil(raio_da_chave(d) - perfil(v["montante"]).h / 2 - 1e-6) if v["rodape"] else 0
+    do_meio, meia_placa = falta + 1000 * abs(v["desvio"]), 5.0 * math.floor(p.b / 5.0) / 2
+    cabe = min(p.b / 2 - do_meio, meia_placa - falta) >= borda_minima(d) and do_meio + d <= p.b / 2 - p.tw
+    return float(falta) if falta > 0 and cabe else 0.0
 
 
 def _placa(f, q: _Pano, v: dict, nome: str, k: int, s: float, x: Apoio, pe: float, normal, rumo, poste, ch: str) -> None:
@@ -675,8 +691,8 @@ def _placa(f, q: _Pano, v: dict, nome: str, k: int, s: float, x: Apoio, pe: floa
         p = perfil(x.perfil)
         if p.forma not in ("I", "U", "Ue"):
             raise ConjuntoInvalido("no tubo o montante vai soldado: não há como apertar o parafuso por dentro")
-        fora = 1000 * parafusos_da_placa(v, x.perfil)[0]
-        if (p.b / 2 - fora if fora else p.b / 2 - p.tw) < d:
+        fora = 1000 * parafusos_da_placa(v, x.perfil)[0] * -_lado_do_rodape(q, v)
+        if (p.b / 2 - abs(fora) if p.forma == "I" else p.b / 2 - p.tw) < d:
             raise ConjuntoInvalido(f"a mesa do {x.perfil} é estreita para o parafuso")
         no_perfil = abs(1000 * v["desvio"] + q.lado * fora)                      # do meio da mesa
         if no_perfil + d > p.b / 2 or p.forma == "I" and no_perfil - p.tw / 2 < d or p.forma != "I" and no_perfil + d > p.b / 2 - p.tw:

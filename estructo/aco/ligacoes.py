@@ -73,17 +73,23 @@ def tracao(ft: float, d: float, c: ClasseParafuso) -> Conferencia:
         Passo("db", d, "mm"), Passo("Abe", abe, "mm²"), Passo("fub", c.fub, "MPa"), Passo("γa2", GAMA_A2)))
 
 
-def corte(fv: float, d: float, c: ClasseParafuso, planos: int = 1, rosca_no_plano: bool = True) -> Conferencia:
-    """6.3.3.2: Fv,Rd = α·Ab·fub/γa2 por plano de corte; α = 0,4 com a rosca no plano e 0,5 fora dele. `fv` é a força de um plano quando
-    `planos` é 1."""
-    alfa, ab = 0.4 if rosca_no_plano else 0.5, area_bruta(d)
-    return Conferencia("Cisalhamento no parafuso", "6.3.3.2", fv, planos * alfa * ab * c.fub / GAMA_A2 / 1e3, passos=(
-        Passo("db", d, "mm"), Passo("Ab", ab, "mm²"), Passo("α", alfa), Passo("fub", c.fub, "MPa"), Passo("γa2", GAMA_A2)))
+def fator_da_pega(pega: float, d: float) -> float:
+    """6.3.7: o corte resistente perde 1 % a cada 1,5 mm de pega além de 5·db, salvo no parafuso protendido. Em proporção, sem esperar o 1,5 mm inteiro."""
+    return max(0.0, 1.0 - 0.01 * max(0.0, pega - 5 * d) / 1.5)
 
 
-def combinados(ft: float, fv: float, d: float, c: ClasseParafuso, rosca_no_plano: bool = True) -> Conferencia:
+def corte(fv: float, d: float, c: ClasseParafuso, planos: int = 1, rosca_no_plano: bool = True, pega: float = 0.0) -> Conferencia:
+    """6.3.3.2: Fv,Rd = α·Ab·fub/γa2 por plano de corte; α = 0,4 com a rosca no plano e no parafuso comum, e 0,5 fora dela (D-4142). `fv` é a força de um
+    plano quando `planos` é 1. `pega`: mm, a do parafuso sem protensão."""
+    alfa, ab, k = 0.4 if rosca_no_plano or c.fub < 700 else 0.5, area_bruta(d), fator_da_pega(pega, d)
+    return Conferencia("Cisalhamento no parafuso", "6.3.3.2", fv, k * planos * alfa * ab * c.fub / GAMA_A2 / 1e3, passos=(
+        Passo("db", d, "mm"), Passo("Ab", ab, "mm²"), Passo("α", alfa), Passo("fub", c.fub, "MPa"), Passo("γa2", GAMA_A2),
+        *((Passo("pega", pega, "mm"), Passo("redução pela pega", k, "", "6.3.7")) if k < 1 else ())))
+
+
+def combinados(ft: float, fv: float, d: float, c: ClasseParafuso, rosca_no_plano: bool = True, pega: float = 0.0) -> Conferencia:
     """6.3.3.4: (Ft/Ft,Rd)² + (Fv/Fv,Rd)² ≤ 1."""
-    t, v = tracao(ft, d, c), corte(fv, d, c, 1, rosca_no_plano)
+    t, v = tracao(ft, d, c), corte(fv, d, c, 1, rosca_no_plano, pega)
     return Conferencia("Tração e cisalhamento combinados", "6.3.3.4", t.aproveitamento ** 2 + v.aproveitamento ** 2, 1.0, "", passos=(
         Passo("Ft,Sd", ft, "kN"), Passo("Ft,Rd", t.rd, "kN"), Passo("Fv,Sd", fv, "kN"), Passo("Fv,Rd", v.rd, "kN")))
 

@@ -229,6 +229,9 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         for nome, texto, desenho, dica, funcao in (
                 ("soldar", "Soldar", "soldar_pecas", "Une as peças escolhidas num conjunto de fábrica, numa peça composta ou com solda de obra.", self.soldar_escolhidas),
                 ("separar", "Separar", "separar_pecas", "Desfaz as soldas das peças escolhidas. As peças ficam no lugar.", self.separar_escolhidas),
+                ("guardar_montada", "Guardar ligação", "guardar_ligacao",             # AS.3b
+                 "Guarda na biblioteca do escritório a ligação montada à mão: a chapa escolhida, com os parafusos, as soldas e as chapas presas nela.",
+                 self.guardar_montada),
                 ("posicao", "Posição", "posicao_perfil",               # MET.32
                  "Põe o perfil ao lado, acima ou abaixo da linha, gira, desloca, avança as pontas e encosta noutra peça.", self.abrir_posicao),
                 ("curvar", "Curvar", "curvar_perfil",                  # AS.4c
@@ -450,7 +453,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA,
                                                                              bm.TRAVESSA_DE_ESCADA, *bm.FORA_DO_PORTICO)}
-        self._pintar()
+        if not self.em_3d:
+            self._pintar()
         self._retas = {}
         self._reler_ligacao()
         if self.em_3d:

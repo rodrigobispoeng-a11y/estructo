@@ -37,9 +37,14 @@ class ModoEnrijecer:
         return self.em_3d and self.tipo_da_ligacao == lgm.ENRIJECEDORES and self.copia is None and not self.ligando
 
     def _valores_a_guardar(self) -> dict:
-        """Os do painel, sem a posição que veio do clique: o próximo enrijecedor vai noutro ponto."""
-        valores = self.painel_ligacao.valores()
+        """Os do usuário, sem a posição que veio do clique: o próximo enrijecedor vai noutro ponto."""
+        valores = self._valores_proprios()
         return {**valores, "posicao": None} if self.lugar is not None else valores
+
+    def _levar_posicao(self, posicao: float | None) -> None:
+        """A do clique, no painel e nos valores do usuário: o detalhe da biblioteca se põe por cima deles e não a troca."""
+        self.painel_ligacao.levar({**self.painel_ligacao.valores(), "posicao": posicao})
+        self._base = {**self._base, "posicao": posicao}
 
     # --- onde ---------------------------------------------------------------------------------------------------------
     def _lugar_em(self, ident: str, q) -> en.Lugar | None:
@@ -99,7 +104,7 @@ class ModoEnrijecer:
             return False
         self.quadro.editor.fantasma = None
         self.definir_selecao({ident})
-        self.painel_ligacao.levar({**self.painel_ligacao.valores(), "posicao": self.lugar.posicao})
+        self._levar_posicao(self.lugar.posicao)
         self.quadro.ordem = []
         self._por_na_ordem()
         self._atualizar_ligacao()

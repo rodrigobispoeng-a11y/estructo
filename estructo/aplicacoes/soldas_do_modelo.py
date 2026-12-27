@@ -4,7 +4,8 @@ Sem Qt.
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
 recebe do pórtico as pontas das barras que terminam ali. A soma delas, levada ao centro dos cordões, é o esforço da solda. Quando há outro caminho
 (o enrijecedor soldado no pilar e na placa), a estática não diz quanto vai por cada um: a ponta da barra leva a força inteira, e a chapa entre as
-duas fica sem esforço, com a resistência do cordão à vista."""
+duas fica sem esforço, com a resistência do cordão à vista. As chapas dos dois lados da alma, da chapa de topo à barra, são um caminho só: os cordões
+delas se verificam juntos, com a força inteira (D-4048)."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -48,6 +49,8 @@ SEM_FORCA = "a barra chega sem força a esta ponta"
 FORA_DO_PORTICO = "a barra não está no pórtico"
 OUTRO_PILAR = "a mesa da viga chega à altura da chapa de topo, e a norma só dá a conta do enrijecedor no pilar I, H ou U"
 DISPENSADO = "a mesa e a alma do pilar resistem sozinhas à força da mesa da viga"
+DAS_DUAS = "a força da barra passa pelas chapas dos dois lados da alma, e os cordões delas foram verificados juntos"
+COBERTA = "outra chapa cobre o canto onde estaria o cordão"
 JUNTO_DA_MESA = 0.050            # m: o enrijecedor até aqui da mesa da viga recebe a força dela
 CENTRADA = 0.010                 # m: até aqui do meio da alma, a força da mesa conta como centrada nela
 PERTO_DA_PONTA = 0.30            # m: ou a altura do perfil; o que se prende até aí é da ponta da barra
@@ -347,6 +350,8 @@ class Verificador:
 
     def _ligar(self) -> None:
         self.unioes: list[_Uniao] = []
+        self._cobrem = self._chapas_por_cima()
+        self._da_uniao: dict[int, tuple] = {}                     # id da união de solda → (solda, secundária, grupos ou o motivo)
         self.das_soldas: dict[tuple[str, str], list] = {}         # (solda, secundária) → [(união, prisma, prisma, grupos ou o motivo)]
         for s in self.e.soldas_metalicas:
             for i in s.secundarias:
@@ -358,13 +363,14 @@ class Verificador:
                             continue
                         rs, a_, b_ = achado
                         try:
-                            feito = self._cordoes(a_, b_, s, rs)
+                            feito = self._descobertos(self._cordoes(a_, b_, s, rs), self._cobrem.get(frozenset((s.principal, i)), ()))
                             centro = feito[0].centro
                         except cd.SemConta as erro:
                             feito, centro = str(erro), rs[0].ponto(rs[0].poligono.centroid.coords[0])
                         u = _Uniao(self._no(s.principal, k, centro), self._no(i, q, centro), centro)
                         self.unioes.append(u)
                         achados.append((u, a, b, rs, feito))
+                        self._da_uniao[id(u)] = s, i, feito
         for g in (g for g in self.e.parafusos_metalicos if not g.so_furo):
             for x, lugar in zip(pa.pegas(self.e, g), g.lugares):
                 nos = []
@@ -406,6 +412,70 @@ class Verificador:
         if s.tipo == ps.TOTAL and any(c.sobreposta for g in feito for c in g.cordoes):
             raise cd.SemConta("penetração total em peças sobrepostas")
         return feito
+
+    def _chapas_por_cima(self) -> dict[frozenset, list]:
+        """{par de peças soldadas: as chapas soldadas nas duas}: uma delas pode estar onde passaria o cordão do par."""
+        com = defaultdict(set)
+        for s in self.e.soldas_metalicas:
+            for i in s.secundarias:
+                com[s.principal].add(i)
+                com[i].add(s.principal)
+        return {frozenset((s.principal, i)): chapas for s in self.e.soldas_metalicas for i in s.secundarias
+                if (chapas := [p for x in sorted(com[s.principal] & com[i]) for p in self.prismas.get(x, ()) if not p.nome])}
+
+    @staticmethod
+    def _descobertos(feito: list[cd.Grupo], chapas) -> list[cd.Grupo]:
+        """Os grupos sem os cordões que outra chapa cobre na metade ou mais do comprimento: ali não há canto para a solda (D-4048)."""
+        if not chapas:
+            return feito
+        from shapely.geometry import Point, Polygon
+        contornos = [Polygon(p.secao) for p in chapas]
+
+        def coberto(c: cd.Cordao) -> bool:
+            de_lado = np.cross(c.normal, (c.b - c.a) / c.comprimento)
+            perto = [0.001 * (i * de_lado + j * c.normal) for i in (1, -1) for j in (1, -1)]
+
+            def ali(q) -> bool:
+                return any(p.s0 < s < p.s1 and k.contains(Point(y, z)) for p, k in zip(chapas, contornos) for s, y, z in (p.local(q + d) for d in perto))
+            return sum(ali(c.a + x * (c.b - c.a)) for x in np.linspace(0.05, 0.95, 10)) >= 5
+        saida = [g if len(ficam) == len(g.cordoes) else cd.Grupo(ficam, g.da_chapa, g.aviso) for g in feito
+                 if (ficam := [c for c in g.cordoes if not coberto(c)])]
+        if not saida:
+            raise cd.SemConta(COBERTA)
+        return saida
+
+    def _pelas_duas(self, u: _Uniao) -> tuple[tuple, list[tuple]] | None:
+        """(ponta da barra, [(cordões, perna)] das outras soldas do mesmo corte), se a solda é a das chapas dos dois lados da alma: elas ligam a ponta da
+        barra a uma chapa, e os cordões na chapa, com os da própria barra que sobram, ou os na barra levam juntos a força."""
+        for barra in (no for x in (u.a, u.b) for no in (x, *(n for w in self.de[x] for n in (w.a, w.b))) if len(no) == 3 and no[2] != MEIO):
+            p = self.prismas[barra[0]][barra[1]]
+            por_topo, meia_alma = defaultdict(set), pf.perfil(p.nome).tw / 2000
+
+            def meio(q, p=p) -> np.ndarray:
+                return p.local((q.faces[0] + q.faces[1]).mean(axis=0) / 2)
+
+            def na_alma(q, p=p, meio=meio, meia_alma=meia_alma) -> bool:
+                """A chapa está deitada na alma? A nervura na mesa não está."""
+                s, y, z = meio(q)
+                v0, v1 = alturas(p, s)
+                return abs(q.R[:, 0] @ p.R[:, 1]) > 0.99 and abs(abs(y) - (q.s1 - q.s0) / 2 - meia_alma) <= pa.CONTATO and v0 < z < v1
+            for no in {n for w in self.de[barra] for n in (w.a, w.b)}:
+                if len(no) != 2 or not na_alma(self.prismas[no[0]][no[1]]):
+                    continue
+                outros = {n for w in self.de[no] for n in (w.a, w.b)} - {no, barra}
+                if len(outros) == 1 and len(outro := next(iter(outros))) == 2:
+                    por_topo[outro].add(no)
+            for topo, chapas in por_topo.items():
+                lados = {meio(self.prismas[c[0]][c[1]])[1] > 0 for c in chapas}
+                cortes = [[w for w in self.de[topo] if {w.a, w.b} - {topo} <= {barra, *chapas}], [w for c in chapas for w in self.de[c] if barra in (w.a, w.b)]]
+                corte = next((x for x in cortes if any(w is u for w in x)), None)
+                if len(lados) < 2 or corte is None or any(id(w) not in self._da_uniao for w in corte):
+                    continue
+                outras = [self._da_uniao[id(w)] for w in corte if w is not u]
+                if any(isinstance(feito, str) for *_, feito in outras):
+                    raise cd.SemConta(next(feito for *_, feito in outras if isinstance(feito, str)))
+                return barra, [(feito[0].cordoes, s.perna or cs.perna_minima(self.e, s.principal, [i])) for s, i, feito in outras]
+        return None
 
     def _lado(self, de: tuple, sem: _Uniao) -> set:
         """Tudo o que continua preso a `de` quando a união sai."""
@@ -841,6 +911,17 @@ class Verificador:
         if (da_misula := self._da_misula(s, u, a, b, feito, perna)) is not None:
             return sem(*da_misula) if len(da_misula) == 2 else pronta(*da_misula)
         pontas, texto = self._quem_passa(u, a, b, rs)
+        com_as_outras, perna_do_corte = feito, perna
+        duas = None
+        if texto in (OUTRO_CAMINHO, FORCA_INTEIRA):
+            try:
+                duas = self._pelas_duas(u) if filete else None
+            except cd.SemConta as erro:
+                return sem(SEM_CONTA, str(erro))
+            if duas is not None:
+                pontas, texto = [duas[0]], DAS_DUAS
+                com_as_outras = [cd.Grupo([*g.cordoes, *(c for cordoes, _p in duas[1] for c in cordoes)], g.da_chapa) for g in feito]
+                perna_do_corte = min(perna, *(p for _c, p in duas[1]))
         pilar, chapa = (a, b) if a.nome else (b, a)                            # a peça principal da solda pode ser qualquer das duas
         # as chapas do nó presas só umas nas outras e no pilar não são outro caminho da força da viga (D-3926)
         if not pontas and self._de_reforco(pilar, chapa):
@@ -850,7 +931,7 @@ class Verificador:
                 texto = NADA_PRESO if self._so_no_pilar(pilar, chapa) else texto
             elif any(self._de_reforco(p, r) and self._so_no_pilar(p, r) for r in (a, b) for i in self.juntas[r.id] for p in self.prismas.get(i, ())):
                 texto = NO_REFORCO
-        fecha = bool(pontas) and self.so_fecha(pilar, chapa)
+        fecha = bool(pontas) and duas is None and self.so_fecha(pilar, chapa)
         if not pontas or fecha:
             try:
                 da_mesa = self._do_enrijecedor(s, pilar, chapa, feito, perna) if fecha or texto == NADA_PRESO else None
@@ -869,13 +950,13 @@ class Verificador:
                 return sem(SEM_ESFORCO, da_mesa or (SO_FECHA if fecha else texto))
             return pronta(*da_mesa)
         melhor = None
-        for g in feito:
+        for g in com_as_outras:
             soma = self._somar(pontas, g.centro)
             if soma is None:
                 return sem(SEM_CONTA, FORA_DO_PORTICO)
             nomes, F, M = soma
             try:
-                lista, k = cd.verificar(g, s.tipo, perna, s.eletrodo, (self.aco(a), self.aco(b)), F, M)
+                lista, k = cd.verificar(g, s.tipo, perna_do_corte, s.eletrodo, (self.aco(a), self.aco(b)), F, M)
             except cd.SemConta as erro:
                 return sem(SEM_CONTA, str(erro))
             if lista and (melhor is None or lista[0].aproveitamento > melhor[0][0].aproveitamento):

@@ -40,7 +40,9 @@ def _verif(sec):
 def test_secoes_e_armadura_principal_contra_a_conta_a_mao(laje):
     *_, lpj, m = laje
     assert m.elemento == "Laje L1 (Térreo)" and m.categoria == "Lajes" and m.situacao == me.ATENDE
-    assert m.secoes[0].titulo == "Dados" and len(m.secoes) == 1 + len(lpj.dimensionamento.camadas)
+    assert m.secoes[0].titulo == "Dados" and len(m.secoes) == 2 + len(lpj.dimensionamento.camadas)
+    cortante = _verif(m.secoes[-1])                                         # D-4174: a última seção
+    assert m.secoes[-1].titulo == "Força cortante" and cortante.situacao == me.ATENDE and "19.4.1" in cortante.norma
     pr = lpj.dimensionamento.camada(dm.PRINCIPAL)
     k = 1 + lpj.dimensionamento.camadas.index(pr)
     v = _verif(m.secoes[k])

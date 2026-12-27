@@ -1,8 +1,8 @@
-"""Biblioteca de ligações por categoria na vista de trabalho, como o cofre de ligações do Advance Steel (MET.38, pedido do Eng. Rodrigo de 26/12/2026).
+"""Biblioteca de ligações e escadas por categoria na vista de trabalho, como o cofre de ligações do Advance Steel (MET.38, pedido do Eng. Rodrigo de 26/12/2026).
 
 Escolhida a figura, a linha de comando pede os perfis um a um, na ordem dos números dela, recusa o que não serve ao passo e o último clique cria. Os
 modelos e os passos são de `aplicacoes.catalogo_ligacoes`; a ligação se monta e se muda como as outras macros. As favoritas e os padrões do usuário
-(MET.38c) vêm de `padroes_ligacao_tela`.
+(MET.38c) vêm de `padroes_ligacao_tela`. A escada (AS.11b) pede pontos, na planta ou numa vista de lado, e se cria como as outras macros da estrutura.
 """
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QAbstractItemView, QLabel, QLineEdit, QListWidget,
 from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import padroes_de_ligacao as pl
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.unidades import formatar_numero
 from estructo_ui.padroes_ligacao_tela import PadroesDeLigacao
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
@@ -51,7 +52,7 @@ def figura_do_padrao(p: pl.Padrao) -> str:
     from estructo_ui.vista_trabalho.figura_da_ligacao import desenhar
     try:
         imagem = desenhar(replace(ct.POR_ID[p.modelo], valores=p.valores))
-    except (cm.ComandoRecusado, lgm.LigacaoInvalida, IndexError):
+    except (cm.ComandoRecusado, ValueError, IndexError):
         return ""
     dentro = QBuffer()
     dentro.open(QBuffer.OpenModeFlag.WriteOnly)
@@ -241,7 +242,7 @@ class LigacoesPorCategoria(QWidget):
             item.setToolTip(f"{m.titulo}\n{ct.ordem(m) if m.tipo else SO_CALCULADORA + '.'}")
             self.cartoes.addItem(item)
         self.cartoes.verticalScrollBar().setValue(onde)
-        falta = "" if modelos else "Nenhuma ligação com este código ou nome." if texto else SEM_FAVORITAS
+        falta = "" if modelos else "Nada na biblioteca com este código ou nome." if texto else SEM_FAVORITAS
         self.vazio.setText("\n".join(t for t in (self.padroes.problema, falta) if t))
         self.vazio.setVisible(bool(self.vazio.text()))
         self.marcar(self._marcado)
@@ -314,6 +315,9 @@ class ModoCategorias:
             self.usar("selecionar")
             self.calculadoraPedida.emit(m.calculadora)
             return
+        if m.por_pontos:
+            self._usar_escada(m)
+            return
         if m.tipo == lgm.ENRIJECEDORES and not self.em_3d:       # vai no ponto clicado, que só o 3D dá (MET.36b)
             self.abrir_3d()
         if ident not in self.categorias.por_id:
@@ -321,6 +325,39 @@ class ModoCategorias:
         self.selecao = frozenset()                               # a ordem é a dos cliques
         self._usar_ligacao(m.tipo, modelo=m)
         self.categorias.ir_para(ident)
+
+    # --- as escadas (AS.11b) ------------------------------------------------------------------------------------------
+    def _usar_escada(self, m: ct.Modelo) -> None:
+        """A ferramenta da macro com os valores da figura. Do 3D, ela leva à última vista plana."""
+        self.usar(m.tipo)
+        self.modelo, self.ultima_ligacao = m, m.id
+        if m.id not in self.categorias.por_id:
+            self.categorias._reler()  # noqa: SLF001 — salvo noutro computador depois da última leitura
+        self.painel.mostrar_modelo(m)
+        self.categorias.ir_para(m.id)
+        self._dizer_o_ponto()
+        self.quadro.setFocus()
+
+    def _largar_escada(self) -> ct.Modelo | None:
+        """O modelo com que se acaba de criar a escada, já fora da mão."""
+        m, self.modelo, self.recusado = self.modelo, None, ""
+        if m is not None:
+            self.categorias.marcar("")
+            self.rotulo_instrucao.setStyleSheet("")
+        return m
+
+    def _dizer_o_ponto(self) -> None:
+        """A linha de instrução da escada escolhida: o ponto que falta, na planta ou na vista de lado."""
+        m = self.modelo
+        if m is None or not m.por_pontos or self.em_3d:
+            return
+        planta, k = not self.vista.vertical, len(self.quadro.marcados)
+        if k:
+            self.recusado = ""
+        passos = [p.na(planta) for p in m.passos]
+        depois = f" Depois, {passos[k + 1][0].lower()}{passos[k + 1][1:]}." if k + 1 < len(passos) else ""
+        nivel = f" Ela sobe do nível desta planta ({formatar_numero(self.vista.origem[2] + 0.0, 2)} m) a altura do painel." if planta and not k else ""
+        self.instruir(f"{m.titulo} ({k + 1} de {len(passos)}): {self.recusado + ' ' if self.recusado else ''}{passos[k]}.{depois}{nivel} Esc {'larga o ponto' if k else 'sai'}.")
 
     # --- os padrões do usuário (MET.38c) ------------------------------------------------------------------------------
     def _modelo_do_painel(self) -> ct.Modelo:
@@ -330,20 +367,27 @@ class ModoCategorias:
             m = ct.POR_ID.get(p.modelo) if p is not None else self.modelo
             if m is not None and m.tipo == self.modelo.tipo:
                 return m
+        if self._painel_do_padrao() is self.painel:
+            return ct.mais_parecido(self.painel.tipo, self.painel.valores())
         tipo = self.tipo_da_ligacao or self.ligacao.tipo
         pecas = self.ligacao.pecas if self.ligacao is not None else self.ordem
         em_pe = any(not ct.recusa(self.edificio, ct.Passo("", ct.PILAR), i) for i in pecas) if pecas else None
         return ct.mais_parecido(tipo, self.painel_ligacao.valores(), em_pe)
 
+    def _painel_do_padrao(self):
+        """O painel aberto: o da ligação ou o da escada."""
+        return self.painel_ligacao if self.tipo_da_ligacao or self.ligacao is not None else self.painel
+
     def salvar_padrao(self) -> bool:
         """Os valores do painel, com nome e código do usuário."""
-        if not self.tipo_da_ligacao and self.ligacao is None:
+        painel = self._painel_do_padrao()
+        if painel is self.painel and not self.tipo_da_macro and self.macro is None:
             return False
-        if not self.painel_ligacao.valido():
+        if not painel.valido():
             self.avisar("Corrija os valores marcados antes de salvar o padrão.")
             return False
         base, padroes = self._modelo_do_painel(), self.categorias.padroes
-        novo = pl.do_painel(base, self._valores_a_guardar(), "", pl.proximo_codigo(padroes.ler(), base.categoria))
+        novo = pl.do_painel(base, self.painel.valores() if painel is self.painel else self._valores_a_guardar(), "", pl.proximo_codigo(padroes.ler(), base.categoria))
         atual = padroes.por_id(self.modelo.id) if self.modelo is not None else None
         janela = JanelaPadrao(novo, base, padroes, atual, self)
         if not janela.exec():
@@ -354,12 +398,15 @@ class ModoCategorias:
     def _gravar_padrao(self, p: pl.Padrao, aviso: str) -> bool:
         padroes = self.categorias.padroes
         if not padroes.guardar(p):
-            QMessageBox.warning(self, "Padrão de ligação", padroes.problema)
+            QMessageBox.warning(self, "Meu padrão", padroes.problema)
             return False
         if self.modelo is not None and self.modelo.id == p.na_biblioteca:
             self.modelo = padroes.modelo(p.na_biblioteca)
-            self.painel_ligacao.titulo.setText(self.modelo.titulo)
-            self._atualizar_ligacao()
+            self._painel_do_padrao().titulo.setText(self.modelo.titulo)
+            if self.modelo.por_pontos:
+                self._dizer_o_ponto()
+            else:
+                self._atualizar_ligacao()
         self.abas.setCurrentWidget(self.categorias)
         self.categorias.ir_para(p.na_biblioteca)
         self.categorias.marcar(self.modelo.id if self.modelo is not None else "")
@@ -376,13 +423,13 @@ class ModoCategorias:
 
     def apagar_padrao(self, ident: str) -> bool:
         p = self.categorias.padroes.por_id(ident)
-        if p is None or QMessageBox.question(self, "Apagar padrão", f"Apagar o padrão «{p.codigo} {p.nome}»?\n\nAs ligações já criadas com ele ficam como estão.") \
+        if p is None or QMessageBox.question(self, "Apagar padrão", f"Apagar o padrão «{p.codigo} {p.nome}»?\n\nO que já foi criado com ele fica como está.") \
                 != QMessageBox.StandardButton.Yes:
             return False
         if self.modelo is not None and self.modelo.id == ident:
             self.usar("selecionar")
         if not self.categorias.padroes.apagar(p):
-            QMessageBox.warning(self, "Padrão de ligação", self.categorias.padroes.problema)
+            QMessageBox.warning(self, "Meu padrão", self.categorias.padroes.problema)
             return False
         self.avisar(f"Padrão {p.codigo} apagado.")
         return True

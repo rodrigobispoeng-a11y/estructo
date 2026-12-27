@@ -12,16 +12,17 @@ from estructo_ui.vista_trabalho.figura_da_ligacao import exemplo
 from test_ligar_por_cliques_met36 import enter, vista  # noqa: F401 — fixture
 from test_macros_de_ligacao_met28 import g, tela  # noqa: F401 — fixtures
 
-COM_MACRO = [m for m in ct.MODELOS if m.tipo]
+COM_MACRO = [m for m in ct.MODELOS if m.tipo and not m.por_pontos]                    # as escadas: test_escadas_na_biblioteca_as11b.py
+FORA = {lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA, lgm.ENCONTRO}                          # têm comando próprio e ainda não têm figura
 
 
 # --- sem tela ---------------------------------------------------------------------------------------------------------
 def test_a_biblioteca_cobre_todas_as_ligacoes():
     assert len(ct.POR_ID) == len(ct.MODELOS) and {m.categoria for m in ct.MODELOS} == set(ct.CATEGORIAS)
-    assert {m.tipo for m in COM_MACRO} == set(lgm.TIPOS)                              # nenhuma macro fica sem modelo
+    assert {m.tipo for m in COM_MACRO} == set(lgm.TIPOS) - FORA                         # nenhuma macro fica sem modelo
     for m in ct.MODELOS:
         if m.tipo:
-            assert m.passos and set(m.valores) <= set(lgm.padroes(m.tipo))
+            assert m.passos and set(m.valores) <= set(ct.fonte(m.tipo).padroes(m.tipo))
         else:
             assert m.calculadora in lt.TIPOS
 

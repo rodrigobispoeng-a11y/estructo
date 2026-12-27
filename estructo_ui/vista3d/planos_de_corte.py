@@ -282,9 +282,7 @@ class PlanosDeCorte:
     def definir_corte_pela_face(self, ligado: bool) -> None:
         """Liga a ferramenta: o ponteiro mostra a tesoura na face e o clique cria o plano nela."""
         if ligado:
-            self.definir_modo_medicao(None)
-            self.encerrar_volumetria()
-            self.cancelar_caixa_livre()
+            self._sair_dos_outros_modos("face")
             self.acender_plano(None)
         self.corte_pela_face = bool(ligado)
         self.acao_corte_face.blockSignals(True)

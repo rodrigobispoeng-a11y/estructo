@@ -78,6 +78,23 @@ def test_abre_calcula_e_devolve_o_mesmo(calc, dados):
         assert "D-4460" in calc.nota.text() and "D-3233" not in calc.nota.text()
 
 
+def test_a_outra_metade_e_a_que_a_tela_pos(calc):
+    """Uma barra da alma com ângulo maior não toma o lugar dela: a tela acusa, e desmarcar tira a certa. Sobra sempre uma barra da alma."""
+    calc.banzo.setCurrentIndex(calc.banzo.findData("L"))
+    calc.banzo_acaba.setChecked(True)
+    calc.barras.item(0, 2).setText("85")
+    assert calc.metade_do_banzo() == "Banzo 2" and not calc.atualizar_previa() and "«D1» fica entre as duas metades" in calc.erro.text()
+    calc.pilar.setCurrentText('L 4" × 3/8"')
+    assert barras(calc)[0][1] != 'L 4" × 3/8"' and barras(calc)[-1] == ("Banzo 2", 'L 4" × 3/8"')
+    calc.barras.setCurrentCell(0, 0)
+    calc.tirar_barra()
+    calc.barras.setCurrentCell(0, 0)
+    calc.tirar_barra()
+    assert [n for n, _p in barras(calc)] == ["D2", "Banzo 2"] and calc.atualizar_previa(), calc.erro.text()
+    calc.banzo_acaba.setChecked(False)
+    assert [n for n, _p in barras(calc)] == ["D2"] and colunas(calc) == ["Caso", "N D2"]
+
+
 def test_campo_da_carga_da_outra_metade(calc):
     """Tab leva da normal da última barra ao cortante e ao momento dela, com as unidades de cada um."""
     calc.abrir_dados(no((-60.0, 8.0, 2.0, 0.5)), 1.0, 1.0)

@@ -1064,7 +1064,7 @@ def _solta(f: _Prancha, x: Folha, x0: float, y0: float) -> tuple[float, float, f
         cadeias = [c for c in cadeias if len({round(q, 3) for q in c}) > 2 or x.abertas or (x.banzo and i == 0)]
         if not {ini, fim} & set(x.abertas):
             cadeias.append([c0, c0 + tam])
-        entre = 0.95 if chapa_de_no and i == 0 else 0.75 if x.banzo else 0.6      # os cantos da chapa de nó ficam perto uns dos outros: os números usam mais linhas
+        entre = 0.95 if chapa_de_no and i == 0 or x.metades else 0.75 if x.banzo else 0.6      # os cantos da chapa de nó ficam perto uns dos outros: os números usam mais linhas
         nivel = [0.45 + entre * n - (0.3 if n and x.banzo and i == 0 else 0.0) for n in range(len(cadeias))]
         for c, afastamento in zip(cadeias, nivel):
             f.cadeia(c, fixo, lado, afastamento, k, sai=not (chapa_de_no and i == 0))       # a ponta de lá é da cadeia dos cantos
@@ -1581,7 +1581,7 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
         f.eixo((q.de(pt)[0], q.em((0, -0.02))[1]), (q.de(pt)[0], q.em((0, 0.02))[1]))
         if parafusado:                                      # as cotas das barras passam para trás do banzo
             borda = min(borda, *(o.anotacao.pontos[0][0] / f.m for o in f.objetos if o.anotacao is not None and o.anotacao.tipo == "Texto"))
-            f.cadeia([q.em((0, z))[1] for z in (chapa[:, 2].min(), 0.0, chapa[:, 2].max())], borda, (-1, 0), 0.45, k)
+            f.cadeia([q.em((0, z))[1] for z in (chapa[:, 2].min(), 0.0, chapa[:, 2].max())], borda, (-1, 0), 0.9 if _o_banzo_acaba(g) else 0.45, k)
         return borda
     for m in g.pecas:                                       # o comprimento da mísula, da chapa à ponta
         if m.nome in po.partes_da_misula(g) and abs(m.normal[1]) < 0.5:

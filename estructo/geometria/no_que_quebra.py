@@ -189,13 +189,13 @@ def _contorno(v: dict, casco, g, cobertos):
         return casco
     ao_longo = np.array([-g[1], g[0]])
     no_quadro = lambda q: (float(np.dot(q, g)), float(np.dot(q, ao_longo)))  # noqa: E731
-    exata = Polygon(medidas_redondas.borda_simetrica([no_quadro(q) for q in casco.exterior.coords[:-1]], v["medidas"]))
     try:
+        exata = Polygon(medidas_redondas.pela_bissetriz([no_quadro(q) for q in casco.exterior.coords[:-1]], v["medidas"]))
         da_marca, dados = medidas_redondas.ler_cantos(v["cantos"])
         # o detalhe vale para nós com até 1° de diferença: a barra pode passar um pouco da borda
         sobra = 1.0 + math.tan(math.radians(1.0)) * max(math.hypot(*no_quadro(q)) for q in casco.exterior.coords)
         pronta = medidas_redondas.da_conta(dados if da_marca in ("", medidas_redondas.marca(v)) else [], [no_quadro(q) for q in cobertos], exata, v["medidas"], sobra)
-        cantos = pronta.exterior.coords[:-1] if pronta is not None else medidas_redondas.em_multiplos(exata.exterior.coords[:-1], v["medidas"])
+        cantos = (pronta if pronta is not None else exata).exterior.coords[:-1]
     except ValueError as erro:
         raise LigacaoInvalida(f"cantos da chapa: {erro}") from None
     return Polygon([tuple(a * g + b * ao_longo) for a, b in cantos])

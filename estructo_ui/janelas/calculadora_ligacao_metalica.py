@@ -181,6 +181,7 @@ PECAS = {"2 L": "Duas cantoneiras, uma de cada lado da chapa", "1 L": "Uma canto
          "2 U": "Dois perfis U, um de cada lado da chapa", "1 U": "Um perfil U só, na frente da chapa",
          "1 TC": "Um tubo redondo, rasgado e soldado na chapa", "1 TR": "Um tubo quadrado ou retangular, rasgado e soldado na chapa, com a altura no plano dela",
          "1 TR deitado": "Um tubo retangular, rasgado e soldado na chapa, com a altura perpendicular a ela"}
+A_METADE = Qt.ItemDataRole.UserRole + 7                      # na célula do nome: a barra é a outra metade do banzo
 ANGULO_DA_CUMEEIRA = "78,6"                                  # da outra metade do banzo, com as duas águas a 10 %
 PERFIL_DA_BARRA = {"L": 'L 2.1/2" × 1/4"', "U": 'U 4" × 8,04', "TC": "TC 73,00 × 3,75", "TR": "TQ 70 × 3,00"}
 DIAGONAIS = (("D1", 'L 2.1/2" × 1/4"', "45", "2"), ("D2", 'L 2.1/2" × 1/4"', "-45", "2"))      # barra, perfil, ângulo e parafusos de partida
@@ -1094,15 +1095,15 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def _linha_da_metade(self) -> int | None:
         """Na tabela, a outra metade do banzo que acaba no nó."""
-        return self._de_maior_angulo() if self._o_banzo_acaba() else None
+        return self._a_marcada() if self._o_banzo_acaba() else None
 
-    def _de_maior_angulo(self) -> int:
-        def angulo(i: int) -> float:
-            try:
-                return un.ler_numero(self._texto(self.barras, i, 2))
-            except ValueError:
-                return -math.inf
-        return max(range(self.barras.rowCount()), key=angulo)
+    def _a_marcada(self) -> int | None:
+        return next((i for i in range(self.barras.rowCount()) if self.barras.item(i, 0).data(A_METADE)), None)
+
+    def _marcar_a_metade(self, i: int) -> None:
+        self.barras.blockSignals(True)
+        self.barras.item(i, 0).setData(A_METADE, True)
+        self.barras.blockSignals(False)
 
     def metade_do_banzo(self) -> str:
         """O nome dela; vazio quando o banzo segue."""
@@ -1116,7 +1117,8 @@ class CalculadoraLigacaoMetalica(QWidget):
             usados = {self._texto(self.barras, i, 0) for i in range(self.barras.rowCount())}
             nome = next(n for n in (f"Banzo {k}" for k in range(2, 99)) if n not in usados)
             self._escrever_barra(nome, self.pilar.currentText(), ANGULO_DA_CUMEEIRA, "2", f"2 {self.banzo.currentData()}")
-        elif self.barras.rowCount() > 1:
+            self._marcar_a_metade(self.barras.rowCount() - 1)
+        else:
             self._tirar_a_metade()
         self._barras_mudaram()
         self.casos.blockSignals(True)
@@ -1127,15 +1129,14 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.casos.blockSignals(False)
 
     def _tirar_a_metade(self) -> None:
-        i = self._de_maior_angulo()
-        self.barras.removeRow(i)
-        self.casos.removeColumn(i + 1)
+        if (i := self._a_marcada()) is not None:
+            self.barras.removeRow(i)
+            self.casos.removeColumn(i + 1)
 
     def _acertar_a_metade(self) -> None:
         """A outra metade tem sempre o perfil do banzo. Com o banzo de uma peça só, ela sai da lista."""
         if self.banzo_acaba.isChecked() and self.tipo.currentData() == lt.TRELICA and not self._banzo_parafusado():
-            if self.barras.rowCount() > 1:
-                self._tirar_a_metade()
+            self._tirar_a_metade()
             self.banzo_acaba.blockSignals(True)
             self.banzo_acaba.setChecked(False)
             self.banzo_acaba.blockSignals(False)
@@ -1939,6 +1940,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         for d in p.diagonais:
             deitado = " deitado" if d.vira and d.barra.secao.forma == "TR" else ""
             self._escrever_barra(d.barra.nome, d.barra.secao.nome, f"{d.angulo:g}".replace(".", ","), str(d.n), f"{d.pecas} {d.barra.secao.forma}{deitado}")
+        if (k := lt.a_outra_metade(p)) is not None:
+            self._marcar_a_metade(k)
         if p.diagonais:
             self.aco_barras.blockSignals(True)
             self.aco_barras.setCurrentIndex(max(self.aco_barras.findData(p.diagonais[0].barra.aco.nome), 0))
@@ -2046,7 +2049,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._barras_mudaram()
 
     def tirar_barra(self) -> None:
-        if self.barras.rowCount() > 1:
+        if self.barras.rowCount() > 1 + self._o_banzo_acaba() or self.barras.currentRow() == self._linha_da_metade():      # sobra sempre uma da alma
             i = self.barras.currentRow() if self.barras.currentRow() >= 0 else self.barras.rowCount() - 1
             if i == self._linha_da_metade():
                 self.banzo_acaba.setChecked(False)            # é ele quem a tira
@@ -2082,6 +2085,8 @@ class CalculadoraLigacaoMetalica(QWidget):
                 d.barra.aco = self._aco_do_banzo()
                 d.gabarito, d.vira = self.gabarito_banzo.value(), False
             r.append(d)
+        if metade is not None and (k := max(range(len(r)), key=lambda i: r[i].angulo)) != metade:
+            raise lm.LigacaoInvalida(f"a barra «{r[k].barra.nome}» fica entre as duas metades do banzo: o ângulo dela tem de ser menor que o de «{r[metade].barra.nome}»")
         return r
 
     def tirar_caso(self) -> None:

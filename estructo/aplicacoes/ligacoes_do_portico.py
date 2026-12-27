@@ -649,7 +649,7 @@ def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
     """As cantoneiras e os perfis U, simples ou duplos, e os tubos que se encontram no eixo de um perfil I, de um tubo ou de um banzo de dois perfis, do mesmo
     lado dele: uma chapa de nó para cada lado."""
     pontas = [(i, q, p, -n) for i in ids if todas[i][0] == ps.BARRA for q in lidas[i][:1] for p, n in gl._pontas(q)]  # noqa: SLF001
-    quebras = _onde_o_banzo_quebra(pontas)
+    quebras = _onde_o_banzo_quebra(todas, pontas, [q for i in ids if todas[i][0] != ps.CHAPA for q in lidas[i]])
     apoios = [(j, q) for j in ids if todas[j][0] != ps.CHAPA for q in lidas[j] if _de_i(q.nome) or _de_tubo(q.nome) or _dupla(q.nome)]
     das_barras = [x for x in pontas if pf.perfil(x[1].nome).forma in DE_TRELICA and len(lidas[x[0]]) == na_calculadora(x[1].nome)[1]]
     if not das_barras or not apoios:
@@ -681,11 +681,25 @@ def _nos_de_trelica(edificio, todas, lidas, ids) -> list[Lugar]:
     return nas_quebras + [_no_de_trelica(edificio, todas, lidas, pontas, *g, dos_dois_lados(g)) for g in grupos]
 
 
-def _onde_o_banzo_quebra(pontas) -> list[tuple]:
-    """Os pares de pontas de dois banzos duplos de mesmo perfil que se encontram no nó, quase na mesma reta: na cumeeira, ou onde o banzo muda de inclinação."""
+def _onde_o_banzo_quebra(todas, pontas, eixos) -> list[tuple]:
+    """Os pares de pontas de dois banzos duplos de mesmo perfil que se encontram no nó, quase na mesma reta: na cumeeira, ou onde o banzo muda de inclinação. Num nó só, o
+    par com a mesma função no modelo e, entre esses, o mais perto da reta, porque as diagonais podem ter o perfil do banzo. Onde uma das peças (`eixos`) passa inteira, é a ela que a chapa se prende."""
     duplas = [x for x in pontas if _dupla(x[1].nome)]
-    return [(a, b) for k, a in enumerate(duplas) for b in duplas[k + 1:] if a[0] != b[0] and a[1].nome == b[1].nome and math.dist(a[2], b[2]) < NO_MESMO_PONTO
-            and a[3] @ b[3] < -math.sin(math.radians(lt.ANGULO_DA_METADE[0]))]
+    pares = [(a, b) for k, a in enumerate(duplas) for b in duplas[k + 1:] if a[0] != b[0] and a[1].nome == b[1].nome and math.dist(a[2], b[2]) < NO_MESMO_PONTO
+             and a[3] @ b[3] < -math.sin(math.radians(lt.ANGULO_DA_METADE[0]))]
+    funcao = lambda x: getattr(todas[x[0]][1], "funcao", "")  # noqa: E731
+    r = []
+    for a, b in sorted(pares, key=lambda q: (funcao(q[0]) != funcao(q[1]), float(q[0][3] @ q[1][3]))):
+        if not any(math.dist(a[2], q[0][2]) < NO_MESMO_PONTO for q in r) and not any(_passa_por(q, a[2]) for q in eixos):
+            r.append((a, b))
+    return r
+
+
+def _passa_por(q, no) -> bool:
+    """Se a peça segue para os dois lados do nó."""
+    v = np.asarray(no) - q.origem
+    s = float(v @ q.R[:, 0])
+    return q.s0 + NO_CANTO < s < q.s1 - NO_CANTO and float(np.linalg.norm(v - s * q.R[:, 0])) < NO_CANTO
 
 
 def _na_quebra_do_banzo(edificio, todas, lidas, pontas, dois, das_barras) -> Lugar | None:

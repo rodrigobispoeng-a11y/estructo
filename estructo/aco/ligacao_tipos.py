@@ -1704,8 +1704,9 @@ def _trelica(p: Parametros, g: Ligacao) -> None:
 
 def _no_que_quebra_o_banzo(p: Parametros, g: Ligacao, face: float) -> None:
     """As duas metades do banzo acabam na chapa, que passa a força de uma à outra. A de baixo fica presa na ponta de lá, e a outra é uma barra carregada."""
-    from shapely.geometry import Polygon
     from shapely.ops import unary_union
+    if len(p.diagonais) < 2:
+        raise LigacaoInvalida("no nó em que o banzo acaba chega pelo menos uma barra da alma: sem ela, é só uma emenda do banzo")
     if p.n_banzo < 2:
         raise LigacaoInvalida(f"o banzo «{p.pilar.nome}» precisa de pelo menos dois parafusos por fila")
     if p.pilar.nome in {d.barra.nome for d in p.diagonais}:
@@ -1716,8 +1717,11 @@ def _no_que_quebra_o_banzo(p: Parametros, g: Ligacao, face: float) -> None:
         b, no = math.radians(_bissetriz(p)), face - p.no_x / 1000
         para, corre = np.array([math.cos(b), math.sin(b)]), np.array([-math.sin(b), math.cos(b)])
         do_no = [(np.array(c) - (no, 0.0)) @ np.array([para, corre]).T for c in contorno.exterior.coords[:-1]]
-        do_no = [(x / 1000, z / 1000) for x, z in medidas_redondas.borda_simetrica([1000 * c for c in do_no], p.passo_chapa)]
-        cantos = [(no + x * para[0] + z * corre[0], x * para[1] + z * corre[1]) for x, z in _em_medidas(p, Polygon(do_no))]
+        try:
+            redonda = np.array(medidas_redondas.pela_bissetriz([1000 * c for c in do_no], p.passo_chapa)) / 1000
+        except ValueError as erro:
+            raise LigacaoInvalida(str(erro)) from None
+        cantos = [(no + x * para[0] + z * corre[0], x * para[1] + z * corre[1]) for x, z in redonda]
     else:
         cantos = _em_medidas(p, contorno)
     g.pecas.append(Peca(CHAPA_DE_NO, [np.array([x * X + z * Z for x, z in cantos])], p.t_chapa / 1000, p.aco_chapa))

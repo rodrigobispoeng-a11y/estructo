@@ -543,6 +543,9 @@ def _por_as_barras(entrada: dict, agora: lp.Lugar, com_o_aco) -> None:
         perto = mesma and abs(d["angulo"] - b.angulo) <= lp.MESMO_ANGULO
         novas.append({**d, **com_o_aco(d, lp.Medida(b.perfil)), "angulo": d["angulo"] if perto else b.angulo, "pecas": b.pecas, "vira": b.vira, "atras": b.atras,
                       "gabarito": d["gabarito"] if mesma else None})
+    if agora.banzo_acaba and antes[0]["perfil"] != agora.barras[0].peca:                    # as duas metades com a mesma linha de furos, a do perfil novo
+        p = lp.no_da_calculadora(agora.perfis[1], agora.apoio, agora.barras, [d["nome"] for d in novas], lambda _p: lp.SO_FORMA, True)
+        entrada["gabarito_banzo"], entrada["no_x"], novas[0]["gabarito"] = p.gabarito_banzo, p.no_x, p.diagonais[0].gabarito
     entrada["diagonais"] = novas
     if agora.entre_as_duas:
         entrada["t_chapa"] = agora.entre_as_duas

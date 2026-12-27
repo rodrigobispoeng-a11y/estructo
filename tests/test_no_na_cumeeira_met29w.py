@@ -69,8 +69,10 @@ def test_a_forca_do_banzo_passa_inteira_pela_chapa():
 
 @pytest.mark.parametrize("v, m, fora, meio", ((0.0, 1.0, 12.5, 0.0), (0.0, -1.0, 12.5, 0.0)))
 def test_momento_na_outra_metade(v, m, fora, meio):
-    """Só M = 1 kN·m: 1/0,08 = 12,5 kN em cada parafuso da ponta e nada no do meio."""
+    """Só M = 1 kN·m: 1/0,08 = 12,5 kN em cada parafuso da ponta e nada no do meio. Positivo, ele gira a ponta livre para o lado da alma, porque traciona as costas."""
     r = lm.calcular(lt.montar(no((0.0, 0.0, v, m))), rigidez=False)
+    e = next(x for x in r.ligacao.extremos if x.barra == "B2")
+    assert np.sign(e.eixos[1] @ np.cross(e.eixos[0], (1.0, 0.0, 0.0))) == 1                    # +My leva a ponta para +X, que é o lado da alma
     a, b, c = nos_parafusos(r, "B2")
     assert (a, c) == pytest.approx((fora, fora), rel=0.05) and b == pytest.approx(meio, abs=0.6)
 
@@ -160,6 +162,56 @@ def test_a_cumeeira_da_tesoura():
     assert a_cumeeira(g).pecas == y.pecas
 
 
+@pytest.mark.parametrize("dados", ({"trelicado": "Howe", "diagonal": BANZO}, {"altura": 0.4, "inclinacao": 0.03, "diagonal": BANZO, "montante": BANZO},
+                                   {"inferior": "Paralelo ao superior", "diagonal": BANZO, "montante": BANZO}))
+def test_alma_com_o_perfil_do_banzo(dados):
+    """Com tudo do mesmo perfil, cada nó sai uma vez, e as metades são as duas do banzo. Onde o banzo passa inteiro a chapa é a dele, também com diagonais quase na horizontal."""
+    g = tesoura(**dados)
+    nome = {b.id: b.nome for b in g.e.barras_metalicas}
+    todos = [x for x in lp.lugares(g.e) if len(x.barras) and nome.get(x.pecas[0], "").startswith("TS1-B")]
+    pontos = [tuple(np.round(x.ponto, 3)) for x in todos]
+    assert len(pontos) == len(set(pontos))
+    quebram = [sorted(nome[i] for i in x.pecas[:2]) for x in todos if x.banzo_acaba]
+    assert sorted(quebram) == ([["TS1-BI1", "TS1-BI2"]] if "inferior" in dados else []) + [["TS1-BS1", "TS1-BS2"]]
+    assert all(x.calculavel for x in todos if x.banzo_acaba)
+
+
+def test_diagonais_de_mesmo_perfil_no_banzo_que_passa():
+    """Dois U: no meio do banzo inferior as duas diagonais, a 7,6° com ele, ficam quase na mesma reta, e a chapa é a do banzo."""
+    dois, tres = '2U 6" × 12,20 (8 mm)', '2U 3" × 6,10 (8 mm)'
+    g = tesoura(banzo_superior=dois, banzo_inferior=dois, montante=tres, diagonal=tres, altura=0.4, inclinacao=0.03)
+    nome = {b.id: b.nome for b in g.e.barras_metalicas}
+    assert [nome[x.pecas[0]] for x in lp.lugares(g.e) if len(x.barras) and math.dist(x.ponto, (26.0, 0.0, 6.0)) < 0.05] == ["TS1-BI1"]
+
+
+@pytest.mark.parametrize("perfil", (L3, U6))
+@pytest.mark.parametrize("inclinacao", (0.001, 0.005, 0.01, 0.02, 0.025, 0.05, 0.20, 0.30))
+def test_cumeeira_de_qualquer_inclinacao(perfil, inclinacao):
+    """De quase reta a 30 %: a chapa fecha em medidas redondas e não passa das costas das duas metades, a meia altura da linha lançada."""
+    a = math.atan(inclinacao)
+    p = no((0.0,) * 4, 90 - 2 * math.degrees(a), (-math.degrees(a),), perfil, TC)
+    cantos = np.array(lt.cantos_da_chapa(p))
+    assert max(max(cantos @ (-math.cos(a), s * math.sin(a))) for s in (1, -1)) < 500 * p.pilar.secao.h
+
+
+def test_cumeeira_de_pouca_inclinacao_no_modelo():
+    assert a_cumeeira(tesoura(altura=0.4, inclinacao=0.02)).calculavel
+
+
+def test_reler_com_o_banzo_trocado():
+    """As duas metades ficam com a mesma linha de furos, a do perfil novo, e o nó volta à meia altura dele: 101,6/2 = 50,8."""
+    g = tesoura()
+    feita = lj.nova(leitura(g), [a_cumeeira(g)])
+    g.e.ligacoes_projeto.append(feita)
+    for b in g.e.barras_metalicas:
+        if b.nome.startswith("TS1-BS"):
+            b.perfil = '2L 4" × 3/8" (8 mm)'
+    p = gd.ler(lj.reler(leitura(g), feita).entrada)
+    assert p.pilar.secao.nome == p.diagonais[0].barra.secao.nome == 'L 4" × 3/8"'
+    assert p.gabarito_banzo == p.diagonais[0].gabarito and p.no_x == pytest.approx(50.8)
+    lt.montar(p)
+
+
 def test_metades_de_perfis_diferentes_ficam_de_fora():
     g = tesoura()
     x = a_cumeeira(g)
@@ -223,6 +275,16 @@ def test_esforcos_do_portico_no_no_equilibram():
     ao_longo = nb * math.sin(a) + nm_ * math.sin(b) + v * math.cos(a)                    # na direção da metade presa, para fora do nó
     assert np.abs(ao_longo).max() > 20.0
     assert ao_longo == pytest.approx(outra.valores[:, 0], abs=0.02 * np.abs(ao_longo).max() + 0.5)
+
+    def em_vetores(lugar, v):
+        """(força, momento) da outra metade, nos eixos dela, como a análise os aplica."""
+        X, Y, Z = (np.array(q) for q in (lugar.pontas[0].X, lugar.pontas[0].Y, lugar.pontas[0].Z))
+        return v[0] * X + v[2] * Z, v[3] * Y
+    k = int(np.abs(d.valores[:, 3]).argmax())
+    virado = lp._virado(x)  # noqa: SLF001
+    (f1, m1), (f2, m2) = em_vetores(x, d.valores[k]), em_vetores(virado, outra.valores[k])
+    assert f1 + f2 + d.valores[k, 1] * np.array(x.pontas[1].X) == pytest.approx(np.zeros(3), abs=0.05)
+    assert np.abs(m1).max() > 0.01 and m1 + m2 == pytest.approx(np.zeros(3), abs=0.005)              # sem carga no nó, o momento passa inteiro
 
 
 # --- desenho ------------------------------------------------------------------------------------------------------------

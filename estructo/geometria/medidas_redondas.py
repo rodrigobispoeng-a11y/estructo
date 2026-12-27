@@ -49,21 +49,35 @@ def _sem_lados_curtos(q: list[np.ndarray], passo: float) -> list[np.ndarray]:
     return q
 
 
-def borda_simetrica(contorno, passo: float) -> list[tuple[float, float]]:
-    """O contorno com a borda de menor x levada, para os dois lados do eixo y = 0, à mesma medida em múltiplos de `passo`: a chapa em que o banzo acaba (MET.29w)."""
-    from shapely.geometry import MultiPoint
+def pela_bissetriz(contorno, passo: float) -> list[tuple[float, float]]:
+    """A chapa em que o banzo acaba (MET.29w), mm, com o eixo x na bissetriz das duas metades: `contorno` com a borda de trás, que é a de menor x, à mesma medida para os
+    dois lados do nó, em múltiplos de `passo`. A borda cresce até a chapa fechar em medidas redondas: as costas de um banzo que quase não quebra são quase uma reta.
+    A do nó simétrico sai simétrica."""
+    from shapely.geometry import MultiPoint, Polygon
     pontos = [tuple(map(float, q)) for q in contorno]
     x0 = min(x for x, _y in pontos)
-    meia = max(abs(y) for x, y in pontos if x < x0 + 1e-3)
-    meia = passo * math.ceil(meia / passo - FOLGA) if passo else meia
-    return list(MultiPoint([*pontos, (x0, -meia), (x0, meia)]).convex_hull.exterior.coords[:-1])
+    meia, longe = max(abs(y) for x, y in pontos if x < x0 + 1e-3), max(abs(y) for _x, y in pontos)
+    meia = passo * math.ceil(meia / passo - FOLGA)
+    while True:
+        exata = MultiPoint([*pontos, (x0, -meia), (x0, meia)]).convex_hull
+        try:
+            cantos = em_multiplos(exata.exterior.coords[:-1], passo, ALCANCES[:1] if meia < longe else ALCANCES)        # crescer a borda custa menos que procurar longe
+            break
+        except ValueError:
+            if meia >= longe:
+                raise
+            meia += passo
+    if exata.hausdorff_distance(Polygon([(x, -y) for x, y in exata.exterior.coords])) < 1.0:                # os ângulos do modelo vêm com duas casas
+        inteira = MultiPoint([(x, k * y) for x, y in cantos for k in (1, -1)]).convex_hull
+        cantos = [tuple(q) for q in inteira.exterior.coords[:-1]]
+    return cantos
 
 
-def em_multiplos(contorno, passo: float) -> list[tuple[float, float]]:
+def em_multiplos(contorno, passo: float, alcances=ALCANCES) -> list[tuple[float, float]]:
     """O contorno convexo (x, y), mm, com os cantos em múltiplos de `passo` a partir das pontas da borda presa, que é a de menor x e não muda. Entre as chapas
     que contêm a exata, a de menor área; a chapa vista pelas costas dá a mesma. Anti-horário, começando na borda presa, de cima para baixo."""
     from shapely.geometry import Polygon
-    for n in ALCANCES:
+    for n in alcances:
         a, b = _de_um_lado(contorno, passo, n), [(x, -y) for x, y in reversed(_de_um_lado([(x, -y) for x, y in contorno], passo, n))]
         if a and b:
             break

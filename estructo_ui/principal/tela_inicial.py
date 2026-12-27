@@ -701,13 +701,17 @@ class TelaInicialMixin:
 
     def _abrir_folha(self, edificio, folha, folha_id):
         from estructo_ui.folha.vista_folha import AbaFolha
-        registro: list = []          # 26/11/2026: o que esta aba fez (pilha, índice depois), para «Descartar»
+        registro: list = []          # 26/11/2026: o que esta aba fez (pilha, ação), para «Descartar»
+
+        def no_topo():
+            pilha = self.pilha_desfazer
+            return pilha.command(pilha.index() - 1) if pilha.index() else None
 
         def executar(diferenca, registro=registro):
+            antes = no_topo()
             ok = self._executar_dominio(diferenca)
-            if ok:
-                pilha = self.pilha_desfazer
-                registro.append((pilha, pilha.index()))
+            if ok and (acao := no_topo()) is not antes:      # sem mudança, a do topo é outra, de antes
+                registro.append((self.pilha_desfazer, acao))
             return ok
         aba = AbaFolha(self.projeto, edificio, folha_id, executar,
                        atualizar=lambda fid, data, e=edificio: self.atualizar_detalhamento_da_folha(e, fid, data),
@@ -809,7 +813,10 @@ class TelaInicialMixin:
             return True
         resposta = aba.perguntar_sair()
         if resposta == "descartar":
-            aba.descartar_alteracoes()
+            ficam = aba.alteracoes_feitas() - aba.descartar_alteracoes()
+            if ficam:
+                self.statusBar().showMessage(f"{ficam} alteração(ões) da folha não foram desfeitas: há ações de fora dela depois. "
+                                             "Use Ctrl+Z para voltar.", 10000)
             return True
         if resposta != "salvar" or not aba._sem_conflitos("salvar"):
             return False
@@ -1597,6 +1604,8 @@ class TelaInicialMixin:
                 base = self._detalhe_do_calculo(edificio, doc)
             if base is not None:
                 self._reaplicar = (doc.id, base, editado)
+        desenhada = getattr(janela, "edicao_do_pedido", None)
+        edicoes = self._edicoes_da_viga(edificio, doc)
         # revisão de 27/11/2026: o pedido e o detalhe refeito são uma ação só na pilha do modelo, que o Ctrl+Z do
         # editor desfaz (antes a pilha do editor recomeçava vazia e o Ctrl+Z não voltava nada)
         pilha = self.pilha_desfazer
@@ -1619,6 +1628,8 @@ class TelaInicialMixin:
             janela.accept()
             return feito
         janela.trocar_documento(atual)       # refeito, ou de volta ao gravado se o pedido foi recusado
+        if not feito and desenhada is not None and self._edicoes_da_viga(edificio, doc) == edicoes:
+            janela.desfazer_desenho(desenhada)       # o gravado tem a barra que a viga recusou: ela sai do desenho
         if getattr(janela, "abrir_3d_depois", False):     # «Gerar elevação e detalhamento dos cabos» (11/12/2026)
             janela.abrir_3d_depois = False
             if feito and hasattr(janela, "abrir_3d"):
@@ -1649,6 +1660,12 @@ class TelaInicialMixin:
         if feito and avisos_reaplicacao and hasattr(janela, "mensagem"):
             janela.mensagem.setText("; ".join(avisos_reaplicacao))
         return feito
+
+    @staticmethod
+    def _edicoes_da_viga(edificio, doc) -> list | None:
+        """As edições da armadura gravadas na viga do detalhe; None se ele não é de viga."""
+        viga_id = doc.aplicacao.get("viga_id") if isinstance(doc.aplicacao, dict) else None
+        return next((list(v.edicoes_armadura) for p in edificio.pavimentos for v in p.vigas if v.id == viga_id), None)
 
     def _detalhe_do_calculo(self, edificio, doc):
         """O detalhe que o cálculo desenha agora (a base da reaplicação quando o gravado já tinha edição); None se o

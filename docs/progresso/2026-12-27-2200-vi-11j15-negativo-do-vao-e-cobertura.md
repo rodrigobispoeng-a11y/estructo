@@ -16,4 +16,4 @@ OBRA-3 Cobertura V310; OBRA-5 Subsolo V16, Térreo V209, Cobertura V312 e V316 e
 Térreo V11, Superior V201 e V205 e Cobertura V309, V312, V313 e V315; OBRA-11 Superior V114 e V118 e Cobertura-01 V210; OBRA-12 Térreo V27, Superior V114
 e V126 e Cobertura V202; OBRA-13 Térreo V16 e Superior V110; OBRA-14 Térreo V2, Superior V116 e V128 e Cobertura V203; OBRA-15 Superior V201 e Cobertura V304.
 
-**Pendência:** ok visual. A seguir, o ponto P7 da Cobertura da OBRA-6 (V209, V208 e V202).
+**Ok visual:** Eng. Rodrigo, 27/12/2026. A seguir, o ponto P7 da Cobertura da OBRA-6 (V209, V208 e V202).

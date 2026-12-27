@@ -1181,4 +1181,8 @@ def _na_peca(x: pa.PrismaDeAco, p) -> bool:
 def _no_vazio(x: pa.PrismaDeAco, p) -> bool:
     from shapely.geometry import Point, Polygon
     q = x.local(p)
-    return x.s0 <= q[0] <= x.s1 and Polygon(x.vazio).contains(Point(q[1], q[2]))
+
+    def alem(n, s: float) -> float:                          # m para lá do corte, que passa pelo eixo
+        n = (1.0, 0.0, 0.0) if n is None else n
+        return (q[0] - s) + (q[1] * n[1] + q[2] * n[2]) / n[0]
+    return alem(x.n0, x.s0) >= 0.0 >= alem(x.n1, x.s1) and Polygon(x.vazio).contains(Point(q[1], q[2]))

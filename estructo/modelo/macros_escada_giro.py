@@ -245,7 +245,7 @@ def _patamar(g: ComGiro, v: dict, saida: _Barras) -> None:
     ate = recuo_do_pilarete(viga, poste) / 1000
     if min(g.comprimento, g.yb - g.ya) < 2 * ate + lado_da_tampa + 0.05 or ate < meio + recuo or z - h / 2 - tampa - t - graute < 0.10:
         raise ConjuntoInvalido("não cabe pilarete embaixo do patamar: suba o patamar ou troque o pilarete")
-    chumbado, (placa, a) = v["pe"] == cj.CHUMBADO, pe_do_pilarete(v)
+    chumbado, (placa, a) = v["pe"] != cj.SEM_CHAPA, pe_do_pilarete(v)
     quatro = [(i, j) for i in (-1, 1) for j in (-1, 1)]
     for k, (na_frente, y, para) in enumerate(((True, g.ya, 1), (True, g.yb, -1), (False, g.ya, 1), (False, g.yb, -1)), 1):
         x = g.frente + (ate if na_frente else g.comprimento - ate)

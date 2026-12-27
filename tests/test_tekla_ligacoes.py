@@ -5,6 +5,7 @@ import copy
 import math
 
 import pytest
+from shapely.geometry import Polygon
 from test_macros_de_ligacao_met28 import fazer, galpao
 
 from estructo.modelo import barras_metalicas as bm
@@ -19,6 +20,7 @@ from estructo.tekla.casar import casar
 from estructo.tekla.componentes import equivalente
 from estructo.tekla.enviar import edificio_para_tekla
 from estructo.tekla.marca import LIMITE, espessura_da_chapa, iguais, marca
+from estructo.tekla.marca import cantos as desenhados
 from estructo.tekla.receber import tekla_para_edificio
 from tekla_de_mentira import leitura
 
@@ -105,6 +107,123 @@ def test_recorte_da_barra_de_cabeca_para_baixo(g, perfil, angulo):
     [d] = _de(edificio_para_tekla(g.e), b)
     cortes = [c for c in d["cortes"] if c["classe"] == "ContourPlate"]
     assert cortes and all(max(q[2] for q in c["contorno"]) == pytest.approx(4020.0) and min(q[2] for q in c["contorno"]) > 4000 - 500 * h for c in cortes)
+
+
+# --- MET.28i: o raio do canto do recorte ----------------------------------------------------------------------------------
+DUAS_MESAS = {"recorte_cima": 35.0, "recorte_baixo": 30.0, "recorte_comprimento": 90.0}
+
+
+def _cantos_com_raio(d):
+    """[(ponto, raio)] dos cantos arredondados dos recortes da peça."""
+    return [(q, r) for c in d["cortes"] if c["classe"] == "ContourPlate" for q, r in zip(c["contorno"], c.get("raios", ()), strict=False) if r]
+
+
+def test_canto_de_dentro_do_recorte_vai_arredondado(g):
+    """W 200 × 15,0 com o topo a 4,00 m e o fundo a 3,80: a borda da alma fica a 3965 e a 3830, e o recorte acaba 90 mm depois da face da alma da V1 (2,9 mm).
+    Os outros cantos do corte ficam fora da viga ou na ponta dela, e vão vivos."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **DUAS_MESAS)
+    [viga] = _de(edificio_para_tekla(g.e), g.v3)
+    cantos = _cantos_com_raio(viga)
+    assert sorted(round(q[2], 1) for q, _r in cantos) == [3830.0, 3965.0]
+    assert all(r == 20.0 and q[1] == pytest.approx(92.9, abs=0.05) for q, r in cantos)
+
+
+def test_arco_do_corte_deixa_na_alma_o_que_o_3d_deixa(g):
+    """O corte de canto redondo tira (400 − 100π) = 85,8 mm² menos da alma do que o de canto vivo. A área aqui é a do contorno que a leitura refaz, com o
+    arco em quatro lados: a flecha de cada um tira 2,6 % do setor de 100π."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=20.0, **DUAS_MESAS)
+    lido = leitura(edificio_para_tekla(g.e))
+    viga = next(p for p in lido["pecas"] if p["id"].startswith(g.v3.id))
+    for c in (c for c in viga["cortes"] if c["classe"] == "ContourPlate"):
+        redondo, vivo = (Polygon([(q[1], q[2]) for q in pontos]).area for pontos in (desenhados(c["contorno"]), [q["p"] for q in c["contorno"]]))
+        assert vivo - redondo == pytest.approx(400 - 100 * math.pi + 0.0255 * 100 * math.pi, abs=0.5)
+
+
+def test_raio_zero_vai_vivo(g):
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_raio=0.0, **DUAS_MESAS)
+    [viga] = _de(edificio_para_tekla(g.e), g.v3)
+    assert not any("raios" in c for c in viga["cortes"])
+
+
+@pytest.mark.parametrize("tipo", [lgm.SIMPLES, lgm.CANTONEIRAS, lgm.TOPO])
+@pytest.mark.parametrize("ponta", ["começo", "fim"])
+def test_raio_nas_tres_macros_e_nas_duas_pontas(g, tipo, ponta):
+    """A V3 vai de y = 0 a y = 5 m; na V2 o recorte cresce no outro sentido: o canto de dentro é sempre o mais longe da viga de apoio."""
+    apoio, y0 = (g.v1, 0.0) if ponta == "começo" else (g.v2, 5000.0)
+    [x] = fazer(g, tipo, g.v3, apoio, recorte_raio=20.0, **DUAS_MESAS)
+    [viga] = _de(edificio_para_tekla(g.e), g.v3)
+    cantos, cortes = _cantos_com_raio(viga), [c for c in viga["cortes"] if c["classe"] == "ContourPlate"]
+    assert len(cantos) == len(cortes) == len(x.recortes) == 2
+    for q, r in cantos:
+        assert r == 20.0
+        assert abs(q[1] - y0) == pytest.approx(max(abs(p[1] - y0) for c in cortes for p in c["contorno"]))
+        assert min(abs(q[2] - 3965.0), abs(q[2] - 3830.0)) < 0.05
+
+
+@pytest.mark.parametrize("angulo", [0.0, math.pi])
+def test_raio_na_barra_de_cabeca_para_baixo(g, angulo):
+    h = pf.perfil("W 200 × 15,0").h / 1000
+    b = bm.BarraMetalica("B9", inicio=(4.5, 0.0, 4.0 - h / 2), fim=(4.5, 5.0, 4.0 - h / 2), perfil="W 200 × 15,0", angulo=angulo)
+    g.e.barras_metalicas.append(b)
+    fazer(g, lgm.SIMPLES, b, g.v1)
+    [d] = _de(edificio_para_tekla(g.e), b)
+    [corte] = [c for c in d["cortes"] if c["classe"] == "ContourPlate"]
+    [(q, _r)] = _cantos_com_raio(d)
+    assert q[2] == min(p[2] for p in corte["contorno"]) and q[1] == max(p[1] for p in corte["contorno"])
+
+
+@pytest.mark.parametrize("virada", [False, True])
+@pytest.mark.parametrize("sobe", [-0.5, 0.0, 0.03, 0.5])
+@pytest.mark.parametrize("de_lado", [0.0, 0.1])
+def test_raio_na_ponta_fora_do_esquadro(g, sobe, de_lado, virada):
+    """Na viga inclinada ou oblíqua o envio alonga a peça até o plano que a corta. O canto redondo continua no fim do recorte e na borda da alma, e o corte passa
+    da ponta alongada, sem deixar um toco de mesa."""
+    z = 4.0 - pf.perfil("W 200 × 15,0").h / 2000
+    pontas = [(4.5, 0.0, z), (4.5 + de_lado, 5.0, z + sobe)]
+    inicio, fim = pontas[::-1] if virada else pontas
+    b = bm.BarraMetalica("B9", inicio=inicio, fim=fim, perfil="W 200 × 15,0")
+    g.e.barras_metalicas.append(b)
+    [x] = fazer(g, lgm.SIMPLES, b, g.v1, recorte_raio=20.0, **DUAS_MESAS)
+    [d] = _de(edificio_para_tekla(g.e), b)
+    eixo = [q - p for p, q in zip(*pontas, strict=True)]
+    comprimento = math.hypot(*eixo)
+    u = [c / comprimento for c in eixo]                                    # da V1 para fora
+    ao_longo = lambda q: sum((c - 1000 * o) * k for c, o, k in zip(q, pontas[0], u, strict=True))      # noqa: E731
+    ponta = min(ao_longo(d["inicio"]), ao_longo(d["fim"]))
+    cortes = [c for c in d["cortes"] if c["classe"] == "ContourPlate"]
+    assert len(cortes) == len(_cantos_com_raio(d)) == len(x.recortes) == 2
+    for q, _r in _cantos_com_raio(d):
+        no_eixo = [1000 * c for c in x.recortes[0][2]]                     # o fim do recorte, no eixo da viga; a borda da alma fica a 65 e a 70 dele
+        assert min(abs(math.dist(q, no_eixo) - k) for k in (65.0, 70.0)) < 0.05 and ao_longo(q) == pytest.approx(ao_longo(no_eixo), abs=0.01)
+    for c in cortes:
+        assert min(map(ao_longo, c["contorno"])) == pytest.approx(ponta - 20.0, abs=0.05)
+
+
+def test_recorte_mais_fundo_que_a_metade_da_viga(g):
+    """120 mm em cima, na viga de 200: a borda da alma fica a 4000 − 120 = 3880, e o corte passa 20 mm do topo."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_cima=120.0, recorte_baixo=0.0, recorte_comprimento=90.0, linhas=1, altura=60.0)
+    [viga] = _de(edificio_para_tekla(g.e), g.v3)
+    [corte] = [c for c in viga["cortes"] if c["classe"] == "ContourPlate"]
+    zs = [q[2] for q in corte["contorno"]]
+    assert (min(zs), max(zs)) == (pytest.approx(3880.0, abs=0.01), pytest.approx(4020.0, abs=0.01))
+
+
+@pytest.mark.parametrize("identificada", [True, False])
+def test_raio_nao_muda_o_que_se_le_de_volta(g, identificada):
+    """Com o canto vivo ou redondo no Tekla, a leitura traz o mesmo edifício e não acusa mudança."""
+    lidas = []
+    for raio in (0.0, 20.0):
+        h = galpao()
+        fazer(h, lgm.SIMPLES, h.v3, h.v1, recorte_raio=raio, **DUAS_MESAS)
+        envio = edificio_para_tekla(h.e)
+        lido = leitura(envio, identificada)
+        novo, avisos = tekla_para_edificio(lido)
+        lidas.append(([(v.nome, v.perfil, v.pontos) for p in novo.pavimentos for v in p.vigas], [(c.nome, c.contorno, c.furos) for c in novo.chapas_metalicas],
+                      [(b.nome, b.inicio, b.fim) for b in novo.barras_metalicas], [(x.tipo, x.parametros) for x in novo.ligacoes_metalicas], avisos))
+        if identificada:
+            for d, p in zip(envio["pecas"], lido["pecas"], strict=True):
+                assert iguais(marca(d), marca(p))
+    assert lidas[0] == lidas[1]
 
 
 def test_troca_do_diametro_por_um_vizinho_e_vista(g):

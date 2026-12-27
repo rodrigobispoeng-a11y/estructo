@@ -90,18 +90,24 @@ def recortes(envio) -> None:
         c = float(np.linalg.norm(b - a))
         u = (b - a) / c
         v = _altura(d, u, tp.pm.perfil((barras.get(ident) or envio.elementos[ident]).perfil).forma)
-        for p, q, v0, v1, _raio in x.recortes:             # no Tekla o canto ainda vai vivo
+        for p, q, v0, v1, raio in x.recortes:
             p, q = (1000.0 * np.array(k, float) for k in (p, q))
-            s = sorted(float((k - a) @ u) for k in (p, q))
-            meio = a + (s[0] + s[1]) / 2 * u
-            if np.linalg.norm((p + q) / 2 - meio) > NO_EIXO or s[1] < -1.0 or s[0] > c + 1.0:
+            sp, sq = (float((k - a) @ u) for k in (p, q))         # da ponta da viga, `p`, ao fim do recorte, `q`
+            if np.linalg.norm((p + q) / 2 - a - (sp + sq) / 2 * u) > NO_EIXO or max(sp, sq) < -1.0 or min(sp, sq) > c + 1.0:
                 continue                                             # é de outro trecho ou de outra repetição do pavimento
-            s0, s1 = s[0] - (SOBRA if s[0] < 1.0 else 0.0), s[1] + (SOBRA if s[1] > c - 1.0 else 0.0)
-            w0, w1 = 1000.0 * v0 - (SOBRA if v0 < 0 else 0.0), 1000.0 * v1 + (SOBRA if v0 >= 0 else 0.0)
-            cantos = [a + i * u + j * v for i, j in ((s0, w0), (s1, w0), (s1, w1), (s0, w1))]
-            d.setdefault("cortes", []).append({
-                "classe": "ContourPlate", "nome": envio.FURO, "material": d["material"], "perfil": "PL1000",
-                "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]})
+            # o corte passa da ponta da peça, que na ponta fora do esquadro vai mais comprida até o plano que a corta
+            if sp < sq:
+                sp, sq = min(sp, -SOBRA), sq + (SOBRA if sq > c - 1.0 else 0.0)
+            else:
+                sp, sq = max(sp, c + SOBRA), sq - (SOBRA if sq < 1.0 else 0.0)
+            em_cima = v0 + v1 > 0
+            alma, fora = (1000.0 * v0, 1000.0 * v1 + SOBRA) if em_cima else (1000.0 * v1, 1000.0 * v0 - SOBRA)
+            cantos = [a + i * u + j * v for i, j in ((sq, alma), (sp, alma), (sp, fora), (sq, fora))]
+            corte = {"classe": "ContourPlate", "nome": envio.FURO, "material": d["material"], "perfil": "PL1000",
+                     "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]}
+            if raio:                                         # MET.28i: o canto de dentro, entre o fim do recorte e a borda da alma
+                corte["raios"] = [round(1000.0 * raio, 2), 0.0, 0.0, 0.0]
+            d.setdefault("cortes", []).append(corte)
 
 
 def _altura(d: dict, u, forma: str) -> np.ndarray:

@@ -25,6 +25,10 @@ def _secao(perfil):
     return codigo, h, b
 
 
+def _canto(raio: float) -> dict:
+    return {"chanfro": "CHAMFER_ROUNDING", "x": raio, "y": 0.0} if raio else {"chanfro": "CHAMFER_NONE"}
+
+
 def _peca(d):
     codigo, h, b = _secao(d["perfil"])
     s = {"guid": d.get("id", ""), "classe": d["classe"] if d["classe"] in ("ContourPlate", "PolyBeam") else "Beam", "nome": d.get("nome", ""),
@@ -38,8 +42,8 @@ def _peca(d):
         if codigo == "B" and s["tipo_material"] == "STEEL":              # na chapa de aço, a altura é o menor lado e a largura, a espessura
             lados = [math.dist(q, r) for q, r in zip(c, (*c[1:], c[0]))]
             s.update(height=min(lados), width=h)
-        s.update(contorno=[{"p": [*q[:2], q[2] + d.get("meia_altura", 0.0)], "chanfro": "CHAMFER_NONE"} for q in c], linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0],
-                 minimo=[min(q[k] for q in c) - e[k] for k in range(3)], maximo=[max(q[k] for q in c) + e[k] for k in range(3)])
+        s.update(contorno=[{"p": [*q[:2], q[2] + d.get("meia_altura", 0.0)], **_canto(r)} for q, r in zip(c, d.get("raios") or [0.0] * len(c))],
+                 linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0], minimo=[min(q[k] for q in c) - e[k] for k in range(3)], maximo=[max(q[k] for q in c) + e[k] for k in range(3)])
     elif d["classe"] == "PolyBeam":                                        # o chumbador com gancho
         c = d["contorno"]
         s.update(contorno=[{"p": q, "chanfro": "CHAMFER_ROUNDING"} for q in c], linha=c, eixo_x=[1, 0, 0], eixo_y=[0, 1, 0],

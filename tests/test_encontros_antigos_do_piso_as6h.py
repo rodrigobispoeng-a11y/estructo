@@ -17,7 +17,7 @@ from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import macros_piso as mp
 from estructo.modelo.pecas_soldadas import ParafusosMetalicos
 from estructo.modelo.perfis_metalicos import perfil
-from tests.test_abertura_poligonal_as6e import CIRCULO, _chapas, _de_cima, _piso
+from tests.test_abertura_poligonal_as6e import CIRCULO, _chapas, _com, _de_cima, _piso
 from tests.test_macros_metalicas_met20d import _por
 from tests.test_piso_metalico_as6 import CANTOS, COTA, PERFIL, _mezanino
 
@@ -238,6 +238,33 @@ def _vigas_em_trechos(principal, borda):
             xs += [lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.id, vs[j + w].id]) for w in (0, 1)]
     cm.aplicar(e, lm.ajustar_ligacoes(e, lm.lancar(e, xs)))
     return e
+
+
+@pytest.mark.parametrize("novo", ["", PERFIL])
+def test_a_barra_do_requadro_acompanha_a_viga_de_apoio_que_se_move(novo):
+    """A principal de x = 3,00 m vai para 3,05 com as pontas das vigas das bordas: a barra do requadro chega ao eixo dela, em 3,05, com a chapa a 2,15 mm dele, na face
+    da alma de 4,3 mm. O W 200 posto à mão no lugar do W 150 fica, com o eixo a 100 mm da face de cima."""
+    e = _vigas_em_trechos(PERFIL, PERFIL)
+    c = _com(e, _por(e, cj.PISO, CANTOS, requadro=cj.SEMPRE), _ret(1.8, 1.1, 2.5, 2.0))
+    _por(e, cj.GUARDA_CORPO, base=[c.id])
+    barra = lambda: next(b for b in e.barras_metalicas if b.id == _atual(e, c).barras["A1L1"])
+    if novo:
+        b = barra()
+        b.perfil, b.inicio, b.fim = novo, (*b.inicio[:2], COTA - 0.10), (*b.fim[:2], COTA - 0.10)
+    antes = copy.deepcopy(barra())
+    entradas = []
+    for b in e.barras_metalicas:
+        n = copy.deepcopy(b)
+        for ponta in ("inicio", "fim") if b.nome.startswith(("BB", "M")) else ():
+            if abs((p := getattr(n, ponta))[0] - 3.0) < 1e-6:
+                setattr(n, ponta, (3.05, *p[1:]))
+        if n != b:
+            entradas.append(cm.Entrada(b.id, "BarraMetalica", "", antes=copy.deepcopy(b), depois=n))
+    cm.aplicar(e, lm.ajustar_ligacoes(e, cm.Diferenca("Mover", e.id, (), tuple(entradas), ())))
+    b, chapa = barra(), next(x for x in e.chapas_metalicas if x.id == _atual(e, c).criadas["A1L1fCH"])
+    assert (b.id, b.perfil) == (antes.id, antes.perfil)
+    assert b.fim == pytest.approx((3.05, *antes.fim[1:])) and b.inicio == pytest.approx(antes.inicio)
+    assert chapa.origem[0] == pytest.approx(3.05 - 0.00215, abs=1e-5)
 
 
 @pytest.mark.parametrize("principal, borda, vao", [("W 200 × 46,1", PERFIL, 1.2), ("W 310 × 32,7", PERFIL, 0.8), ("W 310 × 32,7", PERFIL, 0.5),

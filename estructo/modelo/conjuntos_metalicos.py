@@ -1549,7 +1549,7 @@ def lancar_so(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False,
     """A diferença que cria a macro com as barras dela ou, se ela já está no edifício, que a refaz com os parâmetros dados. Barra igual a uma
     que já existe no lugar não entra de novo. As macros apoiadas nas barras que mudaram se refazem junto. O fechamento e a abertura refeitos por
     causa de outra peça (ou com `manter_perfis`) guardam o perfil trocado à mão no mesmo lugar. `como_estao`: os parâmetros não mudaram, e a barra que
-    continua guarda o perfil que tem; a do requadro do piso, também o eixo (D-3669)."""
+    continua guarda o perfil que tem; a do requadro do piso, também a cota do eixo dele (D-3669)."""
     if conjunto.tipo in SEM_BARRAS:
         return _lancar_chapas(edificio, copy.deepcopy(conjunto))
     novo = all(c.id != conjunto.id for c in edificio.conjuntos_metalicos)
@@ -1612,9 +1612,9 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
             velha, trocado = _no_lugar(b, iguais) if manter else (antigas.get(c.barras.get(chave, "")), "")
             b.perfil = trocado or b.perfil
             if como_estao and velha is not None and conjunto is not None and c.id == conjunto.id:
+                if c.tipo == PISO and b.perfil != velha.perfil:                    # em planta ela segue a viga de apoio; a cota é a do perfil que fica
+                    b.inicio, b.fim = ((*p[:2], q[2]) for p, q in ((b.inicio, velha.inicio), (b.fim, velha.fim)))
                 b.perfil = velha.perfil
-                if c.tipo == PISO:
-                    b.inicio, b.fim = velha.inicio, velha.fim
             b.grupo_perfil = velha.grupo_perfil if velha is not None else ""        # MET.21h: refazer a macro não desfaz o grupo
             # a longarina que a abertura parte em duas dá o id a um pedaço só
             b.id, b.revisao = (velha.id, velha.revisao) if velha is not None and velha.id not in novas.values() else (b.id, 0)

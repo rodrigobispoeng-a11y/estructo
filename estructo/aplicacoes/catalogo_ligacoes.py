@@ -77,7 +77,7 @@ MODELOS = (
     Modelo("topo-pilar-simples", "204", ENGASTADAS, "Chapa de topo sem enrijecedores", lm.TOPO, _NO_PILAR, {"enrijecer": False}, palavras="end plate"),
     Modelo("soldada", "205", ENGASTADAS, "Viga soldada no pilar", lm.VIGA_SOLDADA, _NO_PILAR, palavras="rígida solda de obra"),
     Modelo("chapas-de-mesa", "206", ENGASTADAS, "Chapas parafusadas nas mesas da viga", lm.MESAS, _NO_PILAR, {"prender": lm.PARAFUSADA}, palavras="moment flange plate rígida"),
-    Modelo("chapas-de-mesa-soldadas", "207", ENGASTADAS, "Chapas soldadas nas mesas da viga", lm.MESAS, _NO_PILAR, {"prender": lm.SOLDADA}, palavras="moment flange plate rígida solda de obra"),
+    Modelo("chapas-de-mesa-soldadas", "212", ENGASTADAS, "Chapas soldadas nas mesas da viga", lm.MESAS, _NO_PILAR, {"prender": lm.SOLDADA}, palavras="moment flange plate rígida solda de obra"),
 
     Modelo("joelho", "301", PORTICO, "Joelho com a chapa em pé", lm.JOELHO, _NO_JOELHO, {"posicao_chapa": lm.EM_PE}),
     Modelo("joelho-misula", "302", PORTICO, "Joelho com mísula", lm.JOELHO, _NO_JOELHO, {"posicao_chapa": lm.EM_PE, "misula": lm.MISULA_EMBAIXO}, palavras="haunch"),
@@ -121,7 +121,7 @@ MODELOS = (
     Modelo("no-retangular", "803", NOS, "Chapa de nó retangular", lm.NO, _DO_NO, {"prender": lm.PARAFUSADA, "forma": lm.RETANGULAR}, _OUTRAS, palavras="gusset"),
     Modelo("cruzamento", "804", NOS, "Cruzamento em X com chapa no meio", lm.CRUZAMENTO, _DO_X, {"como": lm.CHAPA_NO_MEIO}, palavras="gusset brace xis"),
     Modelo("contorno", "805", NOS, "Chapa em volta do pilar, na horizontal", lm.EM_VOLTA, _DO_CANTO, palavras="gusset wraparound contorno canto"),
-    Modelo("cruzamento-parafuso", "806", NOS, "Cruzamento em X com um parafuso", lm.CRUZAMENTO, _DO_X, {"como": lm.UM_PARAFUSO}, palavras="brace xis"),
+    Modelo("cruzamento-parafuso", "809", NOS, "Cruzamento em X com um parafuso", lm.CRUZAMENTO, _DO_X, {"como": lm.UM_PARAFUSO}, palavras="brace xis"),
 
     Modelo("enrijecedores", "901", REFORCOS, "Enrijecedores dos dois lados da alma", lm.ENRIJECEDORES, _NA_PECA, palavras="stiffener nervura"),
     Modelo("enrijecedor-um", "902", REFORCOS, "Enrijecedor de um lado da alma", lm.ENRIJECEDORES, _NA_PECA, {"lado": lm.UM_LADO}, palavras="stiffener nervura"),

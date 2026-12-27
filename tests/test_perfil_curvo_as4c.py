@@ -216,3 +216,14 @@ def test_conferencia_o_tubo_curvo_e_oco():
     [corpo] = cf._Conferencia(e).corpos  # noqa: SLF001
     assert corpo.volume == pytest.approx(math.pi * 0.108 * 0.0063 * 10 * math.asin(0.6), rel=0.01)
     assert corpo.espessura == pytest.approx(6.3, rel=0.03)       # 2·V/A da parede, e não a do tubo cheio
+
+
+def test_o_meio_do_arco_se_liga_ao_pilar_longe_da_corda():
+    """A corda passa a 3 m do pilar P2 e o arco, de flecha 3 m, chega ao centro dele: o pilar se parte a 2 m, na altura da barra."""
+    p, e = _galpao()
+    pilar = e.pilares[1]
+    x = _barra(e, (2.0, 3.0, 2.0), (10.0, 3.0, 2.0), flecha=3.0, curva_para=bm.DIREITA)
+    s = _snap(p, e)
+    do_pilar = {n for b in _da(s, pilar.id, "lance_pilar") for n in (b.no_i, b.no_j)}
+    ligados = [n for n in s.nos if n.id in do_pilar and n.id in {q for b in _da(s, x.id) for q in (b.no_i, b.no_j)}]
+    assert [(n.x, n.y, n.z) for n in ligados] == [pytest.approx((6.0, 0.0, 2.0))]

@@ -83,6 +83,7 @@ def test_do_modelo_aplica_na_viga_so_com_o_calculo_em_dia(qtbot):
     j.d_linha.setValue(5.0)
     assert not j.aplicar_bt.isEnabled() and not j.aplicar()
     assert j.calcular() and j.aplicar()
+    assert f"fator em uso: {j._n(j.resultado.fator)}" in j.faixa_origem.texto.text()      # o gravado, não o de quando abriu
     [(pilar, dados)] = gravados
     assert pilar == "P1" and j.resultado.fator == pytest.approx(0.6447, abs=2e-4)
     assert dados["lef"] == pytest.approx(7.0667, abs=1e-4)                     # sem o arredondamento do campo

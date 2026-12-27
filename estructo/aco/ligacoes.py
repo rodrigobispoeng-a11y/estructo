@@ -163,9 +163,10 @@ def rasgamento_em_bloco(f: float, agv: float, anv: float, ant: float, fy: float,
 
 
 # ------------------------------------------------------------------------------------------------ solda de filete
-def filete(f: float, comprimento: float, garganta: float, teta: float, fw: float) -> Conferencia:
-    """6.2.5: Fw,Rd = 0,6·fw·Aw·(1 + 0,5·sen^1,5 θ)/γw2; θ, em graus, é o ângulo da força com o eixo da solda."""
-    aw, k = comprimento * garganta, 1 + 0.5 * abs(math.sin(math.radians(teta))) ** 1.5
+def filete(f: float, comprimento: float, garganta: float, teta: float, fw: float, na_parede_do_tubo: bool = False) -> Conferencia:
+    """6.2.5: Fw,Rd = 0,6·fw·Aw·(1 + 0,5·sen^1,5 θ)/γw2; θ, em graus, é o ângulo da força com o eixo da solda. Na parede de um tubo carregada de frente, a
+    NBR 16239 (6.1.5.5) não aceita o ganho com o ângulo."""
+    aw, k = comprimento * garganta, 1.0 if na_parede_do_tubo else 1 + 0.5 * abs(math.sin(math.radians(teta))) ** 1.5
     return Conferencia("Solda de filete", "6.2.5", f, 0.6 * fw * aw * k / GAMA_W2 / 1e3, passos=(
         Passo("lw", comprimento, "mm"), Passo("a", garganta, "mm"), Passo("Aw", aw, "mm²"), Passo("θ", teta, "°"), Passo("fw", fw, "MPa"),
         Passo("γw2", GAMA_W2)))

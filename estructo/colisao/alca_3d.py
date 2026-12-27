@@ -11,6 +11,7 @@ from estructo.geometria.poligonos import distancia_ponto_segmento
 ALCA = "ALÇA"
 ATRAVESSAM = ("estribo", "bainha")
 FOLGA = 0.002                                   # m, às barras que correm ao lado dela
+APERTADAS = (FOLGA, 0.001, 0.0005, 0.0002)      # m: na alma estreita com barra no meio, a maior que cabe entre ela e a do canto (PRE.23p)
 ANDA, FOLGA_DO_GANCHO = 0.04, 0.008             # m: o mais que ela anda e o que o gancho do estribo toma ao lado dele
 
 
@@ -33,12 +34,13 @@ def colocar(a: dict, lugares, comprimento: float, altura: float, barras, element
 
 
 def _ao_lado_das_barras(phi: float, x: float, y: float, fundo: float, barras, prefere: float) -> float:
-    """m que a alça sai do lugar para não atravessar uma barra que corra nele: o menor, dentro dos estribos."""
+    """m que a alça sai do lugar para não atravessar uma barra que corra nele: o menor, dentro dos estribos. Sem lugar com a `FOLGA`, ela fica
+    quase encostada nas barras, amarrada nelas."""
     ocupado = [(q, b.diametro() / 2000.0) for b in barras for q in
                ((min(p[1] for p in b.pontos), max(p[1] for p in b.pontos)) if b.papel == "estribo" else {p[1] for p in b.pontos})
                if b.papel == "estribo" or (max(p[2] for p in b.pontos[1:-1] or b.pontos) + b.bitola / 1000.0 > fundo and min(p[0] for p in b.pontos) < x < max(p[0] for p in b.pontos))]
     tentativas = sorted((k * 0.001 for k in range(-round(ANDA * 1000), round(ANDA * 1000) + 1)), key=lambda v: (abs(v), -v * prefere))
-    return next((v for v in tentativas if all(abs(y + v - q) >= phi / 2 + r + FOLGA for q, r in ocupado)), 0.0)
+    return next((v for folga in APERTADAS for v in tentativas if all(abs(y + v - q) >= phi / 2 + r + folga for q, r in ocupado)), 0.0)
 
 
 def _estribos(barras, y: float, ponta: float) -> set[tuple[float, float]]:

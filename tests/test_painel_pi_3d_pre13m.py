@@ -117,7 +117,9 @@ def test_no_modelo_cada_painel_no_seu_lugar(pronto):
     assert not avisos and {b.elemento_id for b in barras} == {laje.id}
     for nome, vezes, x0, x1 in (("LP1", 1, 7.30, 9.80), ("LP2", 2, 2.30, 7.30), ("LP3", 1, 0.20, 2.30)):
         dele = [b for b in barras if b.posicao.startswith(nome + " ")]
-        assert len(dele) == vezes * len(co.do_documento(next(d for d in e.documentos if d.nome == nome)).barras)
+        c = co.do_documento(next(d for d in e.documentos if d.nome == nome))
+        assert len([b for b in dele if b.uso != p3.CANTONEIRA]) == vezes * len(c.barras)
+        assert len([b for b in dele if b.uso == p3.CANTONEIRA]) == vezes * len(c.cantoneiras)
         fios = [p for b in dele if "TELA" in b.posicao for p in b.pontos]
         assert (min(p[0] for p in fios), max(p[0] for p in fios)) == pytest.approx((x0 + 0.02, x1 - 0.02), abs=1e-6)
         assert (min(p[1] for p in fios), max(p[1] for p in fios)) == pytest.approx((0.02, 7.98), abs=1e-6)
@@ -284,7 +286,7 @@ def test_alca_e_conector_no_ifc(pronto, tmp_path):
     destino = tmp_path / "pi.ifc"
     exportar_ifc(solidos, destino, pavimentos=e.pavimentos, barras=barras)
     f = ifcopenshell.open(str(destino))
-    lisas = [b for b in barras if b.aco == "A36"]
+    lisas = [b for b in barras if b.aco == "A36" and b.uso != p3.CANTONEIRA]
     assert len(lisas) == 4 * 4 and {b.posicao for b in lisas} == {f"LP{k} ALÇA" for k in (1, 2, 3)}         # quatro painéis
     assert "Aço A36" in {m.Name for m in f.by_type("IfcMaterial")}
     assert {t.BarSurface for t in f.by_type("IfcReinforcingBarType") if "ALÇA" in t.Name} == {"PLAIN"}
@@ -299,3 +301,103 @@ def test_no_viewer_so_a_alca_vai_sem_nervuras(pronto):
     cena = SimpleNamespace(exibidos=dict(enumerate(solidos_da_laje_na_vista(e, laje, pav.id))))
     b, _todas = viewer._barras(e, cena, {laje.id: "L1"}, {}, [])
     assert b["lisas"] == [k for k, posicao in enumerate(b["pos"]) if posicao.endswith("ALÇA")] and len(b["lisas"]) == 16
+
+
+# --- PRE.23f: a cantoneira dos conectores no IFC e no Viewer ---------------------------------------------------------------------
+def _do_modelo(e, pav):
+    laje = pav.lajes[0]
+    solidos = solidos_da_laje_na_vista(e, laje, pav.id)
+    return solidos, barras_do_edificio(e, solidos, {laje.id: "L1"})[0]
+
+
+def test_uma_cantoneira_por_conector_com_a_aba_para_dentro(pronto):
+    """Na borda y = 0 do LP2 a quina fica a 7,5 cm de cada lado do conector, no topo da mesa (0,60), e a aba deitada vai 4 cm para dentro."""
+    doc = next(d for d in pronto[0].documentos if d.nome == "LP2")
+    d, c = doc.aplicacao["modelo_3d"], co.do_documento(doc)
+    assert len(c.cantoneiras) == len(d["conector"]["lugares"]) == len(_tela(c.barras, "CONECTOR")) / 2
+    x, y, s = d["conector"]["lugares"][0]
+    q = c.cantoneiras[0].pontos
+    assert (x, y, s) == (0.40, 0.0, 1.0)
+    assert q == (pytest.approx((0.475, 0.0, 0.60)), pytest.approx((0.325, 0.0, 0.60)), pytest.approx((0.325, 0.04, 0.60)))
+
+
+def test_cantoneira_no_ifc(pronto, tmp_path):
+    """L40 × 5 de 15 cm: (4,0 × 0,5 + 3,5 × 0,5) × 15 = 56,25 cm³, dentro do painel, com a face de cima no topo dele: 5 cm de capa abaixo de 4,00."""
+    ifcopenshell = pytest.importorskip("ifcopenshell")
+    import ifcopenshell.geom as geom
+    from estructo.bim.exportar_ifc import exportar_ifc
+    e, pav = pronto
+    solidos, barras = _do_modelo(e, pav)
+    destino = tmp_path / "pi.ifc"
+    exportar_ifc(solidos, destino, pavimentos=e.pavimentos, barras=barras)
+    f = ifcopenshell.open(str(destino))
+    pecas = [p for p in f.by_type("IfcDiscreteAccessory") if p.ObjectType == "Cantoneira do conector"]
+    das_barras = [b for b in barras if b.uso == p3.CANTONEIRA]
+    pernas = [b for b in f.by_type("IfcReinforcingBar") if "CONECTOR" in b.Name]
+    assert len(pecas) == len(das_barras) == len(pernas) / 2 > 0 and len({p.GlobalId for p in pecas}) == len(pecas)
+    assert not [b for b in f.by_type("IfcReinforcingBar") if "CANTONEIRA" in b.Name]
+    assert {"Aço A36"} == {r.RelatingMaterial.Name for r in f.by_type("IfcRelAssociatesMaterial") if pecas[0] in r.RelatedObjects}
+    ajuste = geom.settings()
+    ajuste.set("use-world-coords", True)
+    contorno = [q for p in solidos for q in p.contorno]
+    x0, x1, y0, y1 = (g(q[k] for q in contorno) for k in (0, 1) for g in (min, max))
+    for peca, b in zip(pecas, das_barras, strict=True):
+        forma = geom.create_shape(ajuste, peca).geometry
+        v = [forma.verts[k:k + 3] for k in range(0, len(forma.verts), 3)]
+        t = [forma.faces[k:k + 3] for k in range(0, len(forma.faces), 3)]
+        volume = sum(v[i][0] * (v[j][1] * v[k][2] - v[j][2] * v[k][1]) - v[i][1] * (v[j][0] * v[k][2] - v[j][2] * v[k][0])
+                     + v[i][2] * (v[j][0] * v[k][1] - v[j][1] * v[k][0]) for i, j, k in t) / 6
+        assert volume == pytest.approx(56.25e-6, rel=1e-3)
+        zs = [q[2] for q in v]
+        assert (min(zs), max(zs)) == pytest.approx((3.91, 3.95), abs=1e-5)
+        assert all(x0 - 1e-6 <= q[0] <= x1 + 1e-6 and y0 - 1e-6 <= q[1] <= y1 + 1e-6 for q in v)
+        for ponto in b.pontos:                                          # a quina e o fim da aba são vértices dela
+            assert min(math.dist(ponto, q) for q in v) < 1e-5
+
+
+def test_cantoneira_no_viewer(pronto):
+    """Vai fora das bitolas e das barras lisas, na ficha com as medidas; o perfil desenhado fecha no volume da peça (meio milímetro acima)."""
+    import re
+    import shutil
+    import subprocess
+    from pathlib import Path
+    from types import SimpleNamespace
+    from estructo.bim import viewer
+    e, pav = pronto
+    laje = pav.lajes[0]
+    cena = SimpleNamespace(exibidos=dict(enumerate(solidos_da_laje_na_vista(e, laje, pav.id))))
+    ficha = {"grupos": [["Elemento", []]]}
+    b, _todas = viewer._barras(e, cena, {laje.id: "L1"}, {f"{laje.id}|{pav.id}": ficha}, [])
+    assert {b["pos"][k] for k in b["L"]["i"]} == {f"LP{k} CANTONEIRA" for k in (1, 2, 3)} and "40" not in b["cores"]
+    linhas = dict(next(g[1] for g in ficha["grupos"] if g[0] == "Armadura"))
+    assert linhas["LP2 CANTONEIRA"].endswith(" × L40 × 5, 15 cm") and "LP2 ALÇA" in linhas
+    if shutil.which("node") is None:
+        pytest.skip("sem Node")
+    texto = (Path(viewer.__file__).parent / "viewer.html").read_text(encoding="utf-8")
+    js = re.search(r"// <perfilL>\n(.*?)// </perfilL>", texto, re.S)[1]
+    q = next(x for x in _do_modelo(e, pav)[1] if x.uso == p3.CANTONEIRA).pontos
+    saida = subprocess.run(["node", "-e", js + f"const p=[],n=[],t=[];perfilL({json.dumps(q)},{json.dumps(b['L']['secao'])},"
+                            "(a,b)=>{p.push(a);n.push(b);},t,0);console.log(JSON.stringify([p,n,t]));"], capture_output=True, text=True, check=True).stdout
+    p, n, t = json.loads(saida)
+    p = [[c - o for c, o in zip(x, q[0])] for x in p]
+    volume = 0.0
+    for i, j, k in (t[a:a + 3] for a in range(0, len(t), 3)):
+        u, w = ([p[m][c] - p[i][c] for c in range(3)] for m in (j, k))
+        normal = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+        volume += sum(a * c for a, c in zip(p[i], normal)) / 6
+        assert sum(a * c for a, c in zip(normal, n[i])) > 0             # a normal da face sai do aço
+    assert volume == pytest.approx(56.25e-6, rel=1e-6)
+    assert max(x[2] for x in p) == pytest.approx(0.0005)
+
+
+def test_na_nervura_larga_a_tela_so_encosta_nos_estribos():
+    """Nervura de 20 a 24 cm em painel de 40: o ramo de cima dos estribos ø5 tem o eixo a 40 − 2 − 0,25 = 37,75 cm, e o fio ø5 que passa por baixo
+    dele cabe até 37,75 − 0,5 = 37,25. Com a folga das saliências ele não cabia e entrava 0,5 mm."""
+    from estructo.modelo import alveolares as al
+    s = al.secao_pi_por_medidas("P", largura=2.50, altura=0.40, mesa=0.05, entre=1.25, b_baixo=0.20, b_cima=0.24)
+    c = co.do_documento(next(d for d in ppd.documentos(com_paineis(s)[1]) if d.nome == "LP2"))
+    assert {round(b.pontos[0][2], 6) for b in _tela(c.barras, "TELA-MESA-L")} == {0.3725}
+    itens = [i[0] if isinstance(i, tuple) else i.ocorrencia for i in pr.SessaoColisao(list(c.barras), list(c.hospedeiros), tuple(c.contatos)).itens]
+    assert not [i.mensagem for i in itens if i.classe == "C1" and any("TELA" in k for k in i.ids)]
+    estribos = [b for b in c.barras if b.papel == "estribo"]            # preso na tela, o estribo ia à vista só com os quatro cantos
+    assert len(estribos) == 150 and min(len(b.pontos) for b in estribos) > 4

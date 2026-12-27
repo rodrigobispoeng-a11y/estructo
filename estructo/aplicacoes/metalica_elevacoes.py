@@ -145,8 +145,8 @@ def _nos_do_plano(cena: mc.Cena, pl: Plano) -> list:
     """[(nó, x, z)] em mm: os que têm o apoio no plano, ou que ficam nele e recebem uma viga dele."""
     meus = {id(p) for p in pl.pecas}
     fora = np.cross(pl.direita, mv.Z)
-    return [(n, float((n.ponto - pl.origem) @ pl.direita), float(n.ponto[2])) for n in mc.nos(cena)
-            if id(n.apoio) in meus or abs(float((n.ponto - pl.origem) @ fora)) < NO_PLANO_MM and any(id(v) in meus for v in n.vigas)]
+    return [(n, float((n.lugar - pl.origem) @ pl.direita), float(n.lugar[2])) for n in mc.nos(cena)
+            if (id(n.apoio) in meus and (n.tipo not in mc.DAS_BARRAS or any(id(v) in meus for v in n.vigas))) or abs(float((n.ponto - pl.origem) @ fora)) < NO_PLANO_MM and any(id(v) in meus for v in n.vigas)]
 
 
 def _sob(b, p: mc.Peca) -> bool:
@@ -565,9 +565,9 @@ def torres(cena: mc.Cena, ns: list) -> list[Torre]:
     ja = {id(p) for t in saida for p in t.pilares}
     for p in cena.pilares:
         if p.perfil in proprios and id(p) not in ja:
-            t = min(saida, key=lambda t: min(float(np.linalg.norm((q.T - p.T)[:2])) for q in t.pilares))
-            if min(float(np.linalg.norm((q.T - p.T)[:2])) for q in t.pilares) < 6000:
-                t.pilares.append(p)
+            longe, k = min((min((float(np.linalg.norm((q.T - p.T)[:2])) for q in t.pilares), default=math.inf), k) for k, t in enumerate(saida))
+            if longe < 6000:
+                saida[k].pilares.append(p)
     dela = {id(v) for v in cheio.vigas}
     for t in saida:
         pts = [p.T[:2] / 1000 for p in t.pilares] + [q[:2] / 1000 for v in t.vigas for q in v.pontas]

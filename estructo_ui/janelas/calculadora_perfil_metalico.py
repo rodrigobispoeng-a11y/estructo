@@ -185,7 +185,7 @@ class CalculadoraPerfilMetalico(QWidget):
     def _montar_entrada(self, d: bc.DadosBarra) -> QWidget:
         self.nome = QLineEdit(d.nome)
         self.familia = QComboBox()
-        self.familia.addItems((*bc.FAMILIAS, bc.SOB_MEDIDA))
+        self.familia.addItems((*bc.familias(), bc.SOB_MEDIDA))
         self.perfil = QComboBox()
         self.perfil.setMaxVisibleItems(18)
         self.campo_perfil = self._campo_do_perfil()

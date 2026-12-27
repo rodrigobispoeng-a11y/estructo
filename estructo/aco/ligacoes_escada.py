@@ -284,7 +284,9 @@ def do_montante(edificio, c, v: dict, chave: str, montante, apoio, m: float, vq:
     lados = [fora] if fora is not None else [s * np.array([-apoio.rumo[1], apoio.rumo[0], 0.0]) for s in (1.0, -1.0)]
     centros = [1000 * float((pe - apoio.a) @ w) for w in lados]
     ponta = True if apoio.lado else None                     # a longarina U da escada tem as costas para os degraus
-    if placa is not None and grupo is not None:
+    if do_aco is not None and (do_aco.mesas or do_aco.forma == "T"):
+        falta.append(f"mesa do {apoio.perfil} em que o montante se prende")
+    elif placa is not None and grupo is not None:
         t = placa.espessura
         furos, meia = _lugares_na_placa(grupo, placa)
         if do_aco is not None:

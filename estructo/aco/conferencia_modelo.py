@@ -328,6 +328,19 @@ def _cilindro(o, w, raio: float, z0: float, z1: float, n: int = 24):
     return m3.Manifold.cylinder(z1 - z0, raio, raio, n).transform(np.column_stack([*_base(w), w, o + z0 * np.asarray(w)]))
 
 
+def _vazio_do_arco(barra, ligada, vazio):
+    """AS.4c: o oco do tubo curvo, nos mesmos trechos do sólido da vista 3D, passando um pouco das pontas."""
+    from manifold3d import Manifold, OpType
+
+    from estructo.aco.peca_curva import da_barra
+    from estructo.geometria.solidos_metalicos import PEDACOS_DO_ARCO
+    from estructo.modelo.barras_metalicas import pedacos
+    curva, (origem, *eixos) = da_barra(barra, ligada)
+    m = pedacos(curva.abertura, PEDACOS_DO_ARCO)
+    aneis = [(curva.seccao(1000.0 * np.array(vazio), t) @ np.array(eixos) + origem) / 1000.0 for t in (-0.01, *(k / m for k in range(m + 1)), 1.01)]
+    return Manifold.batch_boolean([Manifold.hull_points(np.vstack(par)) for par in zip(aneis, aneis[1:])], OpType.Add)
+
+
 def _caixa(solido) -> tuple[np.ndarray, np.ndarray]:
     c = np.array(solido.bounding_box(), float)
     return c[:3], c[3:]
@@ -432,11 +445,13 @@ class _Conferencia:
             juntar(b.id, lambda b=b: da_barra(e, b, ligadas))
         for c in e.chapas_metalicas:
             juntar(c.id, lambda c=c: pa.solidos_da_chapa(e, c))
-        saida = []
+        saida, curvas = [], {b.id: b for b in e.barras_metalicas if b.flecha}
         exatas = self._do_arquivo()
         malhas = [(i, s) for i, s in malhas if i not in self.detalhadas]
         for i, s in malhas:
-            for x in self.prismas.get(i, ()):                      # a vista fecha o tubo na ponta; aqui ele é oco
+            if (curva := curvas.get(i)) is not None and (vazio := next((x.vazio for x in self.prismas.get(i, ()) if x.vazio), None)):
+                s = s - _vazio_do_arco(curva, ligadas.get(i), vazio)
+            for x in self.prismas.get(i, ()) if curva is None else ():             # a vista fecha o tubo na ponta; aqui ele é oco
                 if x.vazio:
                     s = s - _varrido(x.vazio, lambda u, v, z, x=x: tuple(float(c) for c in x.origem + x.R @ (z, u, v)),
                                      x.s0 - (0.5 if x.n0 else 0.0), x.s1 + (0.5 if x.n1 else 0.0))
@@ -642,11 +657,13 @@ class _Conferencia:
             posicao = (b.pos_plano, b.pos_altura, round(b.desloc_lateral, 3), round(b.desloc_altura, 3))          # MET.32: ao lado da linha
             if posicao == (bm.MEIO, bm.MEIO, 0.0, 0.0):                  # fora dela, o lado depende do sentido da barra
                 pontas.sort()
-            chave = (b.perfil, round(b.angulo, 1), posicao, *pontas)
+            meio = bm.ponto_em(b, bm.desenvolvimento(b) / 2)
+            curva = tuple(round(c, 2) + 0.0 for c in meio) if b.flecha else ()                                     # AS.4c: o arco e a corda dele
+            chave = (b.perfil, round(b.angulo, 1), posicao, curva, *pontas)
             if outra := vistas.setdefault(chave, b.id) if b.id in self.por_id else None:
                 if outra != b.id:
                     pares.add(frozenset((outra, b.id)))
-                    self._repetida(outra, b.id, (np.array(b.inicio) + np.array(b.fim)) / 2, _arestas(self.por_id[b.id][0].solido))
+                    self._repetida(outra, b.id, meio, _arestas(self.por_id[b.id][0].solido))
         return pares
 
     def _repetida(self, a: str, b: str, ponto, linhas) -> None:
@@ -723,7 +740,10 @@ class _Conferencia:
 
     def _pontas(self, i: str) -> list[tuple[np.ndarray, float]]:
         """[(ponta, altura do perfil)], em m."""
-        return [(x.origem + s * x.R[:, 0], float(np.ptp(np.array(x.secao)[:, 1]))) for x in self.prismas.get(i, ()) for s in (x.s0, x.s1)]
+        pontas = [(x, s) for x in self.prismas.get(i, ()) for s in (x.s0, x.s1)]
+        if pontas and i in self.todas and getattr(self.todas[i][1], "flecha", 0.0):         # AS.4c: os trechos do arco são uma peça só
+            pontas = [pontas[0], pontas[-1]]
+        return [(x.origem + s * x.R[:, 0], float(np.ptp(np.array(x.secao)[:, 1]))) for x, s in pontas]
 
     # --- parafusos ------------------------------------------------------------------------------------------------------
     def dos_parafusos(self) -> None:

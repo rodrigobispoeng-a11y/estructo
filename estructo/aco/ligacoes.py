@@ -170,6 +170,11 @@ def perna_minima(t_menor: float) -> float:
     return 3.0 if t_menor <= 6.35 else 5.0 if t_menor <= 12.5 else 6.0 if t_menor <= 19.0 else 8.0
 
 
+def borda_do_tubo(perna: float) -> float:
+    """mm, quanto a chapa passa de cada lado do tubo, para o filete caber (D-3520)."""
+    return max(15.0, 5.0 * math.ceil((perna + 5.0) / 5 - 1e-9))
+
+
 def perna_maxima_na_borda(t: float) -> float:
     """6.2.6.2.2: solda ao longo da borda de uma chapa sobreposta; mm."""
     return t if t < 6.35 else t - 1.5

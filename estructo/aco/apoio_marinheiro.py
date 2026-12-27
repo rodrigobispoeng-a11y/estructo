@@ -7,6 +7,7 @@ Eixos como em `aco.marinheiro`: x do perfil para quem sobe, y para o lado, z par
 """
 from __future__ import annotations
 
+import itertools
 import math
 from collections import defaultdict
 from dataclasses import replace
@@ -207,6 +208,14 @@ def somar(esforcos: np.ndarray, menos: np.ndarray, mais: np.ndarray) -> np.ndarr
     return np.concatenate(saida)
 
 
+def misturar(forcas: np.ndarray, nomes: list[str]) -> tuple[np.ndarray, list[str]]:
+    """`forcas`: combinação × peça do nó × …, nas três vezes de `somar`. Acrescenta as em que a escada comprime umas peças do nó e traciona outras."""
+    n = len(forcas) // 3
+    mistas = list(itertools.product((1, 2), repeat=forcas.shape[1]))[1:-1]
+    partes = [np.stack([forcas[q * n:(q + 1) * n, j] for j, q in enumerate(quais)], axis=1) for quais in mistas]
+    return np.concatenate([forcas, *partes]), [*nomes, *nomes[n:2 * n] * len(mistas)]
+
+
 # --- alma e mesa do perfil --------------------------------------------------------------------------------------------
 def _largura(meia: float, entre: float, pontas: tuple[float, float]) -> float:
     """mm: `meia` de cada lado da força, até a ponta da peça e o meio caminho da outra força."""
@@ -402,6 +411,9 @@ def conferencias(x, k: int, aco_do_perfil, falta, solda: tuple[float, float] | N
     comprimento, sem = 1000 * (q.s1 - q.s0), lambda forcas: ([], [])
     if max(abs(para_u), abs(para_v)) < ALINHADO:
         falta(f"alma e da mesa do {q.nome}, que está girado em relação à escada" + (", e da solda da travessa nele" if f.travessa and not f.parafusos else ""))
+        return sem
+    if p.mesas:
+        falta(f"alma e da mesa do {q.nome}, que tem mesas diferentes")
         return sem
     de_mesa = abs(para_v) >= ALINHADO                        # a normal da escada segue a altura do perfil
     if not f.travessa:

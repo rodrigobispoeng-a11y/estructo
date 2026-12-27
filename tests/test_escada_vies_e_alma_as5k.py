@@ -316,8 +316,8 @@ def test_cb_no_trecho_menor_que_o_passo_das_estacoes():
     """Momento em linha reta de −4 (x = 3,5) a 0 (x = 4,0) e trecho de 3,8 a 4,0, só com a estação da ponta: Mmax = 1,6; quartos 1,2, 0,8 e 0,4:
     Cb = 12,5 · 1,6/(2,5 · 1,6 + 3 · 1,2 + 4 · 0,8 + 3 · 0,4) = 20/12 = 1,667, para baixo de 0,05 em 0,05. Sem estação nenhuma, o mesmo."""
     from estructo.aco import verificacao_edificio as ve
-    assert ve._cb(np.array([3.0, 3.5, 4.0]), np.array([-1.0, -4.0, 0.0]), 3.8, 4.0) == pytest.approx(1.65)
-    assert ve._cb(np.array([3.5, 4.0]), np.array([-4.0, -4.0]), 3.6, 3.9) == pytest.approx(1.0)
+    assert ve._cb(secao("W 310 × 38,7"), np.array([3.0, 3.5, 4.0]), np.array([-1.0, -4.0, 0.0]), 3.8, 4.0) == pytest.approx(1.65)
+    assert ve._cb(secao("W 310 × 38,7"), np.array([3.5, 4.0]), np.array([-4.0, -4.0]), 3.6, 3.9) == pytest.approx(1.0)
 
 
 def test_escada_de_vies_com_trecho_curto_na_longarina_verifica():

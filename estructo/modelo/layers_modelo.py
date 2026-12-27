@@ -61,6 +61,7 @@ LAYERS = (
     Layer("tirantes", "Tirantes", ACO, "#FFA726"),
     Layer("longarinas", "Longarinas de fechamento", ACO, "#6D4C41"),
     Layer("montantes_fechamento", "Montantes de fechamento", ACO, "#A1887F"),
+    Layer("ombreiras", "Ombreiras", ACO, "#BCAAA4"),
     Layer("maos_francesas", "Mãos-francesas", ACO, "#C0CA33"),
     Layer("longarinas_escada", "Longarinas de escada", ACO, "#5E35B1"),
     Layer("travessas_escada", "Travessas de escada", ACO, "#9575CD"),
@@ -91,7 +92,7 @@ SEM_CONTAGEM = frozenset({"enchimentos", "vaos", "nos"})        # saem das lajes
 DA_FUNCAO = {"Barra": "barras", "Contraventamento": "contraventamentos", "Terça": "tercas", "Viga de cobertura": "vigas_cobertura",
              "Banzo": "banzos", "Banzo inferior": "banzos_inferiores", "Montante": "montantes", "Diagonal": "diagonais", "Tirante": "tirantes",
              bm.PILAR: "pilares_metalicos", bm.CORRENTE: "correntes", bm.LONGARINA: "longarinas", bm.MONTANTE: "montantes_fechamento",
-             bm.MAO: "maos_francesas", bm.LONGARINA_DE_ESCADA: "longarinas_escada", bm.TRAVESSA_DE_ESCADA: "travessas_escada",
+             bm.MAO: "maos_francesas", bm.OMBREIRA: "ombreiras", bm.LONGARINA_DE_ESCADA: "longarinas_escada", bm.TRAVESSA_DE_ESCADA: "travessas_escada",
              bm.GUARDA_CORPO: "guarda_corpos", bm.MARINHEIRO: "escadas_marinheiro",
              bm.HELICOIDAL: "escadas_helicoidais"}
 

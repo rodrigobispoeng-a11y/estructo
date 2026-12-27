@@ -838,7 +838,10 @@ def carregar_portico(projeto, edificio, snap: ct.AnalysisSnapshot) -> ct.Analysi
         totais = {(barra.id, caso): v for caso, v in barras_soltas.cargas(barra).items()}
         totais[(barra.id, "Permanente")] += dos_guarda_corpos.get(barra.id, 0.0)
         partes = _partes_por_intervalo(soltas[barra.id])
-        if perfil(barra.perfil).alturas:                                                         # AS.4b: o peso acompanha a altura
+        if barra.transpasses:                                                                    # D-3320
+            peso = {(barra.id, "PP"): totais.pop((barra.id, "PP"))}
+            cargas += _distribuir(geo, barra, 1, barras_soltas.partes_do_peso(barra, soltas[barra.id]), peso, barra.nome, diag)
+        elif perfil(barra.perfil).alturas:                                                       # AS.4b: o peso acompanha a altura
             area = {s.id: s.area for s in snap.secoes}
             pesos = {b.id: area[b.secao_id] for b in soltas[barra.id]}
             soma = sum(f * pesos[b] for b, f in partes)

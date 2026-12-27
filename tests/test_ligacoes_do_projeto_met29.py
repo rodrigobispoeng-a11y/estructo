@@ -642,9 +642,9 @@ def test_digitada_segue_o_apoio_e_o_perfil_do_no(g):
     s = il.situacao(g.e, base)
     assert s.nome == il.DESATUALIZADA and "nasce em viga" in s.motivo and il.importar(g.e).diferenca is None
     q.nasce_em = el.APOIOS_PILAR[0]
-    # o pilar com um perfil por lance: vale o do nó, não o de qualquer lance
+    # o pilar com um perfil por lance: vale o do nó, não o de qualquer lance. Com outro perfil em cima, o do nó acaba no topo da viga (D-4423)
     viga = g.e.pavimentos[1].vigas[0]
-    mesa = dimensionada(g, entrada(lt.TOPO), [(viga.id, q.id)])
+    mesa = dimensionada(g, entrada(lt.TOPO, fim_do_pilar=0.0), [(viga.id, q.id)])
     q.lances[1].perfil = OUTRO_HP
     assert il.situacao(g.e, mesa).nome == il.PRONTA
     q.lances[0].perfil, q.lances[1].perfil = OUTRO_HP, HP

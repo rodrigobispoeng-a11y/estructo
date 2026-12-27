@@ -228,6 +228,12 @@ def _poligono_guardado(contorno: tuple, folga: float | None):
     return p if folga is None else p.buffer(folga, join_style=2)
 
 
+@lru_cache(maxsize=1 << 12)
+def _folgado(contorno: tuple):
+    """MT.2h: o contorno da laje com 2 cm em volta, para achar o que ela toca."""
+    return _poligono_guardado(contorno, None).buffer(0.02)
+
+
 def _retangulo(g) -> tuple[float, float, float, float] | None:
     """Os limites de um polígono que é um retângulo de lados em x e y; senão, None. MT.2b: quase toda laje dá só retângulos, e neles as
     operações do GEOS se trocam por mínimos e máximos."""
@@ -296,8 +302,8 @@ def _anotar(vaos, bordas, x0: float, x1: float, a: float, b: float, vizinhos) ->
 
 def _corpos(laje, da_laje, livre_na_faixa, faixa, crit: CriteriosPaineis, com_aba) -> list:
     """[(planta do painel antes dos recortes, o que dela está fora das vigas, o `_retangulo` de cada um)] numa faixa da distribuição.
-    `da_laje`: o `_retangulo` dela. `livre_na_faixa`: a laje sem as
-    vigas e os pilares, dentro dela. `com_aba`: as vigas em que a alma sobe ao lado do painel; nelas ele entra só a medida fixa, na aba."""
+    A planta None é a do retângulo dela (MT.2h). `da_laje`: o `_retangulo` da laje. `livre_na_faixa`: a laje sem as vigas e os pilares, dentro da
+    faixa. `com_aba`: as vigas em que a alma sobe ao lado do painel; nelas ele entra só a medida fixa, na aba."""
     trechos = _partes(livre_na_faixa)
     if crit.ate not in (ATE_O_EIXO, PASSA):
         return [(c := _estendido(t, crit.apoio), t, _retangulo(c), _retangulo(t)) for t in trechos]
@@ -314,7 +320,9 @@ def _corpos(laje, da_laje, livre_na_faixa, faixa, crit: CriteriosPaineis, com_ab
         a0, b0, a1, b1 = reto
         dos_corpos.append((min(a0, *(a0 + dx / 2 - abs(dx) / 2 for dx in avancos)), b0,
                            max(a1, *(a1 + dx / 2 + abs(dx) / 2 for dx in avancos)), b1))              # as mesmas somas da conta geral
-        corpos.append(box(*dos_corpos[-1]))
+        corpos.append(None)
+    if not com_aba.is_empty or crit.ate == PASSA:
+        corpos = [box(*r) if c is None else c for c, r in zip(corpos, dos_corpos)]
     if not com_aba.is_empty:
         corpos = [unary_union([c.difference(com_aba), _estendido(t, crit.apoio)]) for c, t in zip(corpos, trechos)]
         dos_corpos = [_retangulo(c) for c in corpos]
@@ -420,7 +428,7 @@ def distribuir(contorno, largura_painel: float, angulo: float, crit: CriteriosPa
                                               *(round(borda + b - y, 6) + 0.0 for b in (b0, b1))))
                     continue
                 cobertas = False
-                corpo = inteiro.intersection(faixa).intersection(laje).difference(pilar).difference(furos)
+                corpo = (box(*do_inteiro) if inteiro is None else inteiro).intersection(faixa).intersection(laje).difference(pilar).difference(furos)
                 corpo = aj.com_as_pontas(corpo, pontas, faixa, onde_ha_viga, unary_union([pilar, furos])) if pontas else corpo
                 corpo = corpo.difference(unary_union([g for g, _q in ocupado])) if ocupado else corpo
                 corpo = _aberto(corpo)
@@ -773,16 +781,20 @@ class PlantaLida:
         from estructo.modelo import ajustes_alveolares as aj
         contorno = tuple(map(tuple, laje.contorno))
 
-        folgado: list = []
-
-        def tocam(arvore) -> list[int]:
-            if not folgado:                              # MT.2h: um só para as três árvores
-                folgado.append(_poligono(contorno).buffer(0.02))
-            return sorted(arvore.query(folgado[0], predicate="intersects").tolist())
-
         def perto(lidos):
             contornos, arvore = lidos
-            return [contornos[k] for k in _PERTO((id(arvore), contorno), lambda: tocam(arvore), (arvore,))] if contornos else []
+            if not contornos:
+                return []
+            achados = _PERTO((id(arvore),), dict, (arvore,))         # {contorno da laje: os que ela toca}
+            if contorno not in achados:
+                # MT.2h: numa consulta só, as lajes de painéis do pavimento que ainda não se procuraram nesta árvore
+                faltam = list({contorno, *(c for x in self.pav.lajes if e_de_paineis(x) and len(x.contorno) >= 3
+                                           and (c := tuple(map(tuple, x.contorno))) not in achados)})
+                tocam: list[list[int]] = [[] for _c in faltam]
+                for k, i in arvore.query([_folgado(c) for c in faltam], predicate="intersects").T.tolist():
+                    tocam[k].append(i)
+                achados.update(zip(faltam, map(sorted, tocam)))
+            return [contornos[k] for k in achados[contorno]]
         return (perto(self.vigas), perto(self.pilares),
                 [list(a.contorno) for a in self.pav.aberturas if a.laje_id == laje.id and len(a.contorno) >= 3],
                 perto(self.abas), aj.contornos(self.edificio, self.pav, laje))

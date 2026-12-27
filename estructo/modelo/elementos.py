@@ -132,6 +132,7 @@ def carga_linear_da_viga(carga, viga) -> float:
 
 
 _ATOMOS = (float, int, str, bool, type(None))
+_VAZIOS = frozenset((list, dict))
 _ATOMOS_SET, _SO_TUPLA, _SO_REAL = frozenset(_ATOMOS), frozenset((tuple,)), frozenset((float,))
 
 
@@ -148,6 +149,8 @@ def _copia_funda(self, memo):
         tipo = type(valor)
         if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
             estado[chave] = valor
+        elif tipo in _VAZIOS and not valor:                  # MT.2h
+            estado[chave] = memo[id(valor)] = tipo()
         elif chave in _CAMPOS_DE_DADOS:
             estado[chave] = copia_dos_dados(valor, memo)
         else:
@@ -186,7 +189,10 @@ def copia_do_campo(nome: str, valor):
     """IU.F149: `copy.deepcopy(valor)` de um campo de elemento, com os campos de dados do TQS pela `copia_dos_dados`."""
     if nome in _CAMPOS_DE_DADOS:
         return copia_dos_dados(valor)
-    return valor if type(valor) in _ATOMOS_SET else copy.deepcopy(valor)
+    tipo = type(valor)
+    if tipo in _ATOMOS_SET:
+        return valor
+    return tipo() if tipo in _VAZIOS and not valor else copy.deepcopy(valor)          # MT.2h: a maior parte das listas do elemento está vazia
 
 
 def _copia_dos_vazios(vazios, memo):
@@ -288,6 +294,8 @@ def _copia_da_nervura(self, memo):
         tipo = type(valor)
         if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
             estado[chave] = valor
+        elif tipo in _VAZIOS and not valor:                  # MT.2h
+            estado[chave] = memo[id(valor)] = tipo()
         elif chave == "vazios":
             estado[chave] = _copia_dos_vazios(valor, memo)
         elif chave in ("paineis", "faixas_moldadas"):

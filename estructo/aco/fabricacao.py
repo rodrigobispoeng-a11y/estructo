@@ -1275,7 +1275,11 @@ class _Montador:
             a, b = sorted((p0[0], p1[0]))
             # os do outro pedaço e, na viga, os das outras repetições do pavimento ficam com eles
             if b > s0 and a < s1 and (elemento != VIGA or abs(p0[2]) < 5.0):
-                # o que começa no corte pega a sobra oblíqua toda
+                # o que começa no corte pega a sobra oblíqua toda; na ponta muito inclinada ele acaba antes de o eixo começar (D-4372)
+                if abs(p0[0]) < 1.0 and p1[0] < 0.0:
+                    b = p1[0]
+                elif abs(p0[0] - comprimento) < 1.0 and p1[0] > comprimento:
+                    a = p1[0]
                 a, b = s0 if a < 1.0 else a, s1 if b > s1 - sobras[1] - 1.0 else b
                 recortes.append((a, b, *(1000 * k for k in r[2:])))
         return Conjunto(elemento, peca.id, peca.nome, nome, self.aco(nome), s0, s1, recortes=tuple(recortes), funcao=funcao,

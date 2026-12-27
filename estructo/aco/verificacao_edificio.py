@@ -2029,6 +2029,8 @@ class Verificador:
         if p.motivo:
             return PerfilVerificado(**dados, motivo=p.motivo)
         try:
+            if pf.perfil(p.perfil).forma == "L" and self._flete(k):
+                raise ba.NaoPrevisto(SEM_FLEXAO_DE_L)
             if p.continua is not None:
                 if k in self._da_escada:             # o Cb da linha sai do diagrama, que a envoltória da escada não tem (D-3810)
                     raise ba.NaoPrevisto("apoia guarda-corpo ou escada marinheiro, que a verificação da terça contínua não confere")

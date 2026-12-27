@@ -143,3 +143,4 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `barras_perto_do_ponto_por.py`: barras do pórtico do TQS (com os esforços de um caso) e do Estructo perto de um ponto da planta (VI.11j2).
 - `memoria_janelas_3d.py`: abre, calcula e fecha a calculadora de ligação metálica várias vezes no programa e diz a memória que fica e o que continuou vivo; `vistas` confere cada vista 3D (27/12/2026).
 - `memoria_por_teste.py`: plugin do pytest com a memória do processo antes e depois de cada teste, para achar o que acumula (27/12/2026).
+- `armacao_antes_depois.py`: rearma as vigas de uma obra processada com o código de duas árvores e lista as barras que mudam, a massa, as faltas nos apoios e os avisos (VI.11j15).

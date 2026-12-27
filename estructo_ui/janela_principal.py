@@ -468,6 +468,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self._fora_da_arvore: frozenset[str] = frozenset()
         self._do_3d = False
         self.vista_principal.elementoClicado.connect(self._ao_clicar_elemento)
+        self.vista_principal.areaEscolhida.connect(self._ao_escolher_area)
         self._ligar_menu_do_3d(self.vista_principal)
         self.vista_principal.abrirEmJanela.connect(self.abrir_vista3d_em_janela)
         self.vista_principal.pedirEstilos.connect(self.editar_estilos_3d)
@@ -2823,6 +2824,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def _ao_escolher_area(self, chaves, aditivo: bool) -> None:
         """Seleção por área no 3D (fatia 4, 28/11/2026): as peças ou elementos pegos; Ctrl soma à seleção."""
         from estructo.cena3d import elemento_da_chave
+        if getattr(self, "_escolha_apoio_escada", None) is not None:          # o clique ali escolhe o apoio, um só
+            return
         atuais = set(self._chaves_3d if self._chaves_3d is not None else self._selecao_3d)
         layers = self.layers.atual()                     # IU.LM1: o bloqueado não se escolhe
         chaves = {k for k in chaves if layers is None or not layers.bloqueado(elemento_da_chave(k))}

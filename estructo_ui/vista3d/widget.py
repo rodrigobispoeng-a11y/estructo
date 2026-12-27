@@ -29,6 +29,7 @@ from PySide6.QtWidgets import QComboBox, QLabel, QMenu, QToolBar, QToolButton, Q
 
 from estructo.cena3d import (MODOS, NORMAL, OCULTO, CaixaCorte, Cena3D, caixa_dos_cantos, PlanoCorte, elemento_da_chave,
                              planos_do_corte, regiao_do_corte_da_planta)
+from estructo.aplicacoes import caixa_da_ligacao as cx
 from estructo.estilo3d import EXIBICOES, EstiloVisualizacao
 from estructo.desenho import marcacao_tela as mt
 from estructo.modelo.anotacoes import COR_MARCACAO, Marcacao
@@ -1352,6 +1353,10 @@ class Vista3D(PlanosDeCorte, QWidget):
         if marcador is not None and marcador.ids:
             self.elementoClicado.emit(marcador.ids[0], aditivo)
             return marcador.ids[0]
+        caixa = self.caixa_no_pixel(x, y)              # MET.40: a caixa escolhe a ligação inteira
+        if caixa is not None:
+            self.areaEscolhida.emit(frozenset(caixa.pecas), aditivo)
+            return caixa.ligacao
         elemento = self.escolher_no_pixel(x, y) if self.cena.tem_conteudo else None
         # IFC das disciplinas (27/11/2026): o elemento de IFC mais perto da câmera que a estrutura ganha o clique
         if self.escolha_ifc is not None:
@@ -1422,6 +1427,23 @@ class Vista3D(PlanosDeCorte, QWidget):
         self.desenhar()
         self.selecaoMudou.emit(sel)
         return sel
+
+    caixas: list = []            # MET.40: as das ligações com alguma peça escolhida à vista
+
+    def _mostrar_caixas(self) -> None:
+        e = self.cena.edificio
+        antes, self.caixas = self.caixas, cx.das_pecas(e, map(elemento_da_chave, self.cena.selecao)) if e is not None and e.ligacoes_metalicas else []
+        if self.caixas == antes:
+            return
+        self.renderer.definir_caixas([r for c in self.caixas for r in c.arestas], _rgb(CORES.caixa_ligacao))
+
+    def caixa_no_pixel(self, x: int, y: int):
+        """A caixa de ligação com uma aresta sob o pixel (do VTK), ou None."""
+        camera = self.renderer.camera()
+        frente = [b - a for a, b in zip(camera.posicao, camera.alvo)]
+        caixas = [c for c in self.caixas if camera.ortogonal or all(sum(f * (p - o) for f, p, o in zip(frente, ponta, camera.posicao)) > 0
+                                                                    for aresta in c.arestas for ponta in aresta)]       # atrás do olho, a projeção engana
+        return cx.no_ponto(caixas, self.renderer.ponto_na_tela, (x, y), TOLERANCIA_CLIQUE)
 
     # Ocultar e isolar são desta vista (D-27): a seleção do projeto (árvore, inspector, outras vistas) não muda; esta
     # vista só deixa de destacar o que escondeu e volta a destacar no "Mostrar tudo".
@@ -2734,6 +2756,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             # o modelador aberto) não refaz lotes nem desenha; a cena fica em dia e o quadro sai quando ela aparece
             self._suja_escondida = True
             return
+        self._mostrar_caixas()
         self._desenhar_rotulos_inclinados()
         self._desenhar_nomes_dos_nos()
         self.renderer.atualizar()

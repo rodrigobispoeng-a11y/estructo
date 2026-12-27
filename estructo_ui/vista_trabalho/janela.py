@@ -1163,6 +1163,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self.botao_aplicar.setEnabled(bool(self.selecao))
         self.botao_editar.setEnabled(bool(self.selecao))
         self.quadro.update()
+        self._mostrar_caixas()
         self._painel_pela_selecao()
         self._direta_pela_selecao()
         self._reler.start(0)

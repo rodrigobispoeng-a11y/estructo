@@ -994,6 +994,11 @@ def _vao_do_lado(entrada: VigaEntrada, apoio, rotulo: str):
     return None
 
 
+# D-4450 (VI.11j13): «fi,pe - fi do estribo por ponto da viga» = 2.50 cm no RELDTFNG do TQS V25 onde VSd > VRd2 (vão já
+# reprovado, VIG-03). Só no negativo de cada lado do apoio: no positivo o RELDTFPS segue com o estribo adotado
+PHI_ESTRIBO_BIELA_ESGOTADA_TQS = 25.0           # mm
+
+
 def _phi_estribo_do_trecho(c) -> float:
     """VI.11y (D-2320): a bitola (mm) do estribo do vão (a maior entre o estribo do vão, os das faixas e dos subtrechos),
     como a «Bit» das linhas de cisalhamento do RELGER do TQS."""
@@ -1871,6 +1876,7 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         avisos += [f"Vão {v.indice}: {a}" for a in cort.avisos]
     avisos_cortante, avisos = avisos, avisos_flexao
     phi_t_vao = {}
+    esmagados = {c.vao for c in cortes if not c.cortante.bielas_ok}      # D-4450
     if par.estribo_do_vao_d:
         phi_t_vao = {c.vao: _phi_estribo_do_trecho(c) for c in cortes}
         if par.s_minimo_estribo_d > par.s_minimo_estribo + 1e-9:
@@ -1952,6 +1958,8 @@ def dimensionar_viga(entrada: VigaEntrada, esforco: EsforcoViga, par: Parametros
         par_d = par if inf is None else replace(par, mesa_inf=(bw + inf[0], inf[1]))
         if phi_t_vao:                                                    # VI.11y (D-2320)
             phi_t = _phi_estribo_da_secao(entrada, s, v_lado, phi_t_vao)
+            if do_lado and v_lado is not None and v_lado.indice in esmagados:
+                phi_t = PHI_ESTRIBO_BIELA_ESGOTADA_TQS
             if phi_t is not None and abs(phi_t - par.phi_estribo) > 1e-9:
                 par_d = replace(par_d, phi_estribo=phi_t)
         return bw, h, bf, hf, mesa, par_d, lim

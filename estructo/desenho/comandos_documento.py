@@ -2183,6 +2183,9 @@ def _com_vinculo(doc: dd.DocumentoDesenho, dif: DiferencaDocumento) -> Diferenca
         novo = copy.deepcopy(par)
         for campo in CAMPOS_DO_VINCULO:
             setattr(novo.ferro, campo, copy.deepcopy(getattr(depois.ferro, campo)))
+        if depois.ferro.faixa and not novo.ferro.faixa:          # o croqui de uma faixa diz as barras dela (TK.4e)
+            from estructo.desenho import ferro_desenho as fdz
+            novo.ferro.quantidade = fdz.quantidade_total(depois.ferro)
         novo.ferro.pontos = [(x + dx, y + dy) for x, y in depois.ferro.pontos]
         if novo != par:
             extras.append(EntradaDocumento(par.id, antes=copy.deepcopy(par), depois=novo))

@@ -26,7 +26,7 @@ DA_FUNCAO = {"Pilar": "pilar", "Viga": "viga", "Terça": "terca", "Viga de cober
              "Longarina de escada": "longarina_escada", "Travessa de escada": "travessa_escada", "Guarda-corpo": "guarda_corpo",
              "Escada marinheiro": "marinheiro", "Escada helicoidal": "helicoidal", "Cantoneira de ligação": "cantoneira"}
 DA_CHAPA = {"CH": "chapa", "B": "chapa_base", "TP": "chapa_topo", "LT": "chapa_ligacao", "ER": "enrijecedor", "AR": "arruela", "GR": "grade",
-            "BC": "barra_chata"}
+            "BC": "barra_chata", "MD": "madeira"}
 
 
 def assinatura(forma) -> str:

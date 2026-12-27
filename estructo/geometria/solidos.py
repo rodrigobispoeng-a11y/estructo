@@ -131,11 +131,21 @@ class SolidoMalha(Prisma):
         return (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2
 
 
+COR_MADEIRA = (0.62, 0.42, 0.24)
+
+
+@dataclass(frozen=True)
+class Prancha(SolidoMalha):
+    """AS.11c: o degrau de madeira da escada metálica, com a cor dele na frente da do layer."""
+    material: str = field(default="", kw_only=True)
+    cor_propria: tuple = field(default=COR_MADEIRA, kw_only=True)
+
+
 def e_de_aco(solido) -> bool:
     """Sólido da estrutura metálica: perfil (pilar, viga, barra ou peça do IFC, todos com a `COR_ACO`), chapa, parafusos ou
-    solda. O graute da base está entre as chapas do detalhe exato, mas não é aço."""
+    solda, menos a prancha de madeira. O graute da base está entre as chapas do detalhe exato, mas não é aço."""
     return getattr(solido, "cor", None) == COR_ACO or (
-        solido.tipo in ("Chapa metálica", "Parafusos", "Solda") and not solido.id.endswith(":grout"))
+        solido.tipo in ("Chapa metálica", "Parafusos", "Solda") and not solido.id.endswith(":grout") and not isinstance(solido, Prancha))
 
 
 def _anti_horario(poligono: Sequence[Ponto]) -> tuple[Ponto, ...]:

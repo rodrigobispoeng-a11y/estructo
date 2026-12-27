@@ -24,6 +24,8 @@ CONCENTRA = 0.40                                             # o que falta ao mo
 NA_ALMA = 0.6                                                # parte do momento do montante que gira, em torno da vertical, os degraus vizinhos
 PSI0 = 0.7                                                   # NBR 8681, Tabela 6: a ação variável que não é a principal
 FIRME = 1e7                                                  # kN/m e kN·m/rad: solda
+APERTOS = (0.1, 0.25, 0.5, 1.0, 2.0, 4.0)                   # vezes a rigidez calculada da ligação com cantoneiras: da folga nos furos ao parafuso que aperta (D-4343)
+FRAGEIS = ("Parafuso", "Solda", "Piso puxado")
 PERTO = 0.01                                                 # m: nós mais juntos que isto viram um
 
 
@@ -102,8 +104,8 @@ def montar(s, sec, d: cg.Degrau, no_meio: float, travessas: dict[float, tuple], 
         n = linhas[lado][perto(x, lado)]
         return n, np.array([0.0, lado * face, z]) - q.nos[n] * (0.0, 1.0, 1.0)
     # a inércia em torno da vertical: a do piso ou, na grade, a que dá a rigidez dela, 6EI/S
-    fraca = d.vao ** 2 * cg.corte_da_grade(d.grade, d.largura) / 2 / (6 * qe.E_KN) if d.grade else d.piso * d.largura ** 3 / 12 * 1e-12
-    area = 1e-6 * (math.prod(cg.portantes(d)) if d.grade else d.largura * d.piso)
+    fraca = d.vao ** 2 * cg.corte_da_grade(d.grade, d.largura) / 2 / (6 * qe.E_KN) if d.grade else d.relativa * d.piso * d.largura ** 3 / 12 * 1e-12
+    area = 1e-6 * (math.prod(cg.portantes(d)) if d.grade else d.relativa * d.largura * d.piso)
     empurra = cg.alma_empurrada(ho, tw, d.entre or d.largura)
     for (x, z), (da_direita, da_esquerda) in zip(lisos, molas):
         (a, ra), (b, rb) = ate(x, -1.0, z), ate(x, 1.0, z)
@@ -148,6 +150,15 @@ def esforcos(s, sec, d: cg.Degrau, no_meio: float, travessas: dict, montantes: l
     pior[0] *= DAS_CASCAS if n >= POUCOS else EM_POUCOS
     sigma, md, d4, e4, de_lado, d5, e5, corte, travessa, deitada, em_pe, na_solda = map(float, pior)
     return Esforcos(sigma, md, (d4, e4), de_lado, (d5, e5), local, corte, travessa, deitada, em_pe, na_solda)
+
+
+def do_melhor_quadro(quadros: list[list[Conferencia]]) -> list[Conferencia]:
+    """As verificações com cada rigidez da ligação do degrau. As chapas, as cantoneiras e as longarinas escoam antes de romper: basta um quadro em equilíbrio em que todas passem
+    (teorema estático da análise limite), e fica o menos solicitado. Os parafusos, as soldas e o piso puxado por eles têm de passar em todos (D-4343)."""
+    def fragil(c: Conferencia) -> bool:
+        return c.titulo.startswith(FRAGEIS)
+    melhor = min(quadros, key=lambda q: max((c.aproveitamento for c in q if not fragil(c)), default=0.0))
+    return [c for c in melhor if not fragil(c)] + [c for q in quadros for c in q if fragil(c)]
 
 
 def conferir(e: Esforcos, sec, fy_da_longarina: float, no_portico: float, variavel: float, d: cg.Degrau, w: float, w_na_ponta: float, md: float,

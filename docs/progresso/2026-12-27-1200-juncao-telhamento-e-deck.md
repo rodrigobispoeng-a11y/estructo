@@ -5,6 +5,9 @@
 - O comprimento do banzo na cumeeira segue a D-3737; a AS.9n só muda o ponto que segura as duas águas. Na viga de altura variável os trechos param na ponta, e o que passa entra só no Lb.
 - Terça que recebe o suporte da calha e também guarda-corpo ou escada sai «não prevista»: as duas torções não se somam.
 - As folhas de detalhe do telhamento e do deck mudam só nos cantos dobrados e nas curvas dos laminados, agora com a geometria real; as plantas e as listas saem iguais.
+- A viga com pinos em que a escada marinheiro se prende fica com o perfil sozinho, com o motivo na Central: a flecha com quem sobe (AS.10g) só tem conta nele.
+- Módulo e tração do concreto da laje de steel deck saem do ponto único da NBR 6118: até C50 nada muda; acima, vale a fórmula da 2023.
+- CI do PR: cada parte roda em duas metades, com processos novos. A memória de cada processo cresce até uns 4 GB ao longo da rodada, e a parte 5 derrubou o runner duas vezes sem teste vermelho; quem mais guarda é `tests/test_calculadora_ligacao_metalica_janela.py` (1,7 GB).
 - Testes: caso novo em `tests/test_tercas_na_cumeeira_as9n.py`, da altura variável com duas terças.
 
-Pendências: somar a torção da calha com a do guarda-corpo na mesma terça.
+Pendências: somar a torção da calha com a do guarda-corpo na mesma terça; flecha da viga mista com quem sobe na escada marinheiro; achar por que a janela da calculadora de ligação não solta a memória ao fechar.

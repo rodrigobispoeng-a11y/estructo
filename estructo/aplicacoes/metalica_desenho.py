@@ -19,6 +19,7 @@ from estructo.aco import gabarito_tubo as gt
 from estructo.aco import pecas_exatas as px
 from estructo.aco.conjuntos_soldados import faces_do_perfil
 from estructo.aplicacoes import ligacoes_verificadas as lv
+from estructo.aplicacoes import listas_aco as li
 from estructo.aplicacoes import metalica_bases as mb
 from estructo.aplicacoes import metalica_cena as mc
 from estructo.aplicacoes import metalica_conjuntos as mj
@@ -75,6 +76,7 @@ from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import documentos_sob_demanda as sob_demanda
 from estructo.modelo import fechamentos
+from estructo.modelo import lotes_aco as la
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import vigas_mistas
@@ -648,12 +650,59 @@ def _em_colunas(f: _Folha, x0: float, y0: float, titulo: str, colunas, linhas, t
     return x0 - 8.0 * f.mm, fundo
 
 
+class _Lotes:
+    """AS.8b: a lista de material dividida por lote e fase. Sem lote nem fase no modelo, nenhuma coluna e uma linha por marca."""
+
+    def __init__(self, o: _Obra) -> None:
+        self.fab, organizacao = o.f, la.da(o.edificio)
+        self.quais = tuple(k for k, campo in enumerate(("lotes", "fases")) if organizacao is not None and getattr(organizacao, campo))
+        self.colunas = tuple((("LOTE", 26), ("FASE", 26))[k] for k in self.quais)
+        self.pecas = li.pecas(o.edificio, o.criterios, self.fab) if self.quais else []
+
+    def _de(self, p) -> tuple[str, ...]:
+        return tuple((p.lote, p.fase)[k] for k in self.quais) if p is not None else ("",) * len(self.quais)
+
+    @staticmethod
+    def _ordem(onde) -> list:
+        return [(not v, li.ordem(v)) for v in onde]          # o que está sem lote, por último
+
+    def das_marcas(self) -> list[tuple]:
+        """[(marca, quantas, (lote, fase))]."""
+        if not self.quais:
+            return [(m, m.quantidade, ()) for m in self.fab.marcas]
+        por: dict[str, Counter] = {}
+        for p in self.pecas:
+            por.setdefault(p.marca, Counter())[self._de(p)] += 1
+        return [(m, n, onde) for m in self.fab.marcas for onde, n in sorted(por[m.marca].items(), key=lambda i: self._ordem(i[0]))]
+
+    def do_peso(self) -> list[list[str]]:
+        por: dict[tuple, list] = {}
+        for p in self.pecas:
+            por.setdefault(self._de(p), []).append(p.peso)
+        linhas = [[*(v or "Sem " + nome.lower() for v, (nome, _w) in zip(onde, self.colunas)), str(len(pesos)), _dec(sum(pesos))]
+                  for onde, pesos in sorted(por.items(), key=lambda i: self._ordem(i[0]))]
+        arruelas = [(c, n) for c, n in self.fab.quantas.items() if c.prefixo == fb.ARRUELA and n]
+        if arruelas:
+            linhas.append(["Arruelas dos chumbadores", *[""] * len(self.quais), _dec(sum(n * c.peso for c, n in arruelas))])
+        return linhas
+
+    def dos_parafusos(self) -> list[tuple]:
+        """[((ø, comprimento, aço), (lote, fase), quantos)], os chumbadores no fim."""
+        soma: Counter = Counter()
+        for x in li.parafusos(self.fab, self.pecas) if self.quais else ():
+            soma[x.item, self._de(x.peca)] += x.quantidade
+        if not self.quais:
+            soma.update({(item, ()): n for item, n in self.fab.parafusos.items()})
+        return [(item, onde, n) for (item, onde), n in sorted(soma.items(), key=lambda i: (li.e_chumbador(i[0][0]), i[0][0], self._ordem(i[0][1]))) if n > 0]
+
+
 def _lista(o: _Obra, verificadas=None) -> list:
     """A lista de material: uma folha só na obra pequena; na grande, a das peças e a do resto (cada uma cabe na A1)."""
     f = _Folha(ESCALA_DA_LISTA)
     fab, mm = o.f, f.mm
     entre = 12.0 * mm
-    separa = len(fab.marcas) > LINHAS_POR_COLUNA or len(fab.chapas) > LINHAS_POR_COLUNA - 15
+    lotes = _Lotes(o)
+    separa = len(lotes.das_marcas()) + (len(lotes.do_peso()) + 4 if lotes.colunas else 0) > LINHAS_POR_COLUNA or len(fab.chapas) > LINHAS_POR_COLUNA - 15
     folhas = []
 
     def titulo(f, nome: str, k: int):
@@ -663,23 +712,26 @@ def _lista(o: _Obra, verificadas=None) -> list:
         folhas.append(_documento(f, nome.capitalize(), CHAPAS, 1990 + k))
     # peças
     linhas, total = [], 0.0
-    for m in fab.marcas:
+    for m, quantas, onde in lotes.das_marcas():
         x = m.peca
-        total += x.peso * m.quantidade
+        total += x.peso * quantas
         if x.elemento == fb.TRELICA:
-            linhas.append([m.marca, str(m.quantidade), x.tipo, "ver o conjunto", "", _dec(x.peso), _dec(x.peso * m.quantidade)])
+            linhas.append([m.marca, str(quantas), x.tipo, "ver o conjunto", "", _dec(x.peso), _dec(x.peso * quantas), *onde])
             continue
         a, b = x.acabado
         funcao = x.funcao if x.elemento == fb.BARRA else "Escada" if x.elemento == pd.AVULSA and len(x.geometria.perfis) > 1 else x.elemento
         nota = "**" if x.curva is not None else "*" if x.eixo_a_eixo else ""                          # AS.4c
-        linhas.append([m.marca, str(m.quantidade), funcao, x.perfil, _mm(b - a if x.curva is None else x.comprimento) + nota, _dec(x.peso),
-                       _dec(x.peso * m.quantidade)])
-    d1, y1 = _em_colunas(f, 0.0, 0.0, "LISTA DE PEÇAS", (("MARCA", 16), ("QUANT.", 16), ("PEÇA", 32), ("PERFIL", 48), ("COMPRIMENTO (mm)", 34), ("kg/un.", 20), ("kg", 22)),
-                    linhas, f"PESO DAS PEÇAS {_dec(total)} kg")
+        linhas.append([m.marca, str(quantas), funcao, x.perfil, _mm(b - a if x.curva is None else x.comprimento) + nota, _dec(x.peso),
+                       _dec(x.peso * quantas), *onde])
+    d1, y1 = _em_colunas(f, 0.0, 0.0, "LISTA DE PEÇAS", (("MARCA", 16), ("QUANT.", 16), ("PEÇA", 32), ("PERFIL", 48), ("COMPRIMENTO (mm)", 34), ("kg/un.", 20), ("kg", 22),
+                                                            *lotes.colunas), linhas, f"PESO DAS PEÇAS {_dec(total)} kg")
     notas = ["* comprimento de eixo a eixo"] if any(x[4].endswith("*") and not x[4].endswith("**") for x in linhas) else []
     notas += ["** perfil curvo: comprimento desenvolvido no eixo"] if any(x[4].endswith("**") for x in linhas) else []
     if notas:
         f.texto(N_QUADRO, "; ".join(notas), (0.0, y1 + 2.0 * mm), alinhar="esquerda")
+    if lotes.colunas:                                        # AS.8b: embaixo das peças ou, na folha só delas, ao lado
+        _em_colunas(f, *((d1 + entre, 0.0) if separa else (0.0, y1 - 9.0 * mm)), "PESO POR " + " E ".join(nome for nome, _w in lotes.colunas),
+                (*lotes.colunas, ("PEÇAS", 16), ("kg", 22)), lotes.do_peso(), f"PESO TOTAL {_dec(fab.peso)} kg")
     if separa:
         titulo(f, "LISTA DE MATERIAL - PEÇAS", 0)
         f, d1 = _Folha(ESCALA_DA_LISTA), -entre
@@ -723,11 +775,11 @@ def _lista(o: _Obra, verificadas=None) -> list:
     topo = 0.0
     if separa:                                               # embaixo do resumo dos perfis, na coluna dele
         x3, topo = x2, fundo_dos_perfis - 9.0 * mm
-    linhas = [["Chumbador" if "mm" in l else "Parafuso com porca e arruela", f"ø{d}", l, aco, str(n)]
-              for (d, l, aco), n in sorted(fab.parafusos.items(), key=lambda i: ("mm" in i[0][1], i[0])) if n > 0]
+    linhas = [["Chumbador" if "mm" in l else "Parafuso com porca e arruela", f"ø{d}", l, aco, str(n), *onde] for (d, l, aco), onde, n in lotes.dos_parafusos()]
     y3 = topo + 9.0 * mm if separa else 0.0
     if linhas:
-        _d, y3 = _tabela(f, x3, topo, "PARAFUSOS E CHUMBADORES", (("ITEM", 48), ("DIÂMETRO", 20), ("COMPRIMENTO", 26), ("AÇO", 30), ("QUANT.", 16)), linhas)
+        _d, y3 = _tabela(f, x3, topo, "PARAFUSOS E CHUMBADORES", (("ITEM", 48), ("DIÂMETRO", 20), ("COMPRIMENTO", 26), ("AÇO", 30), ("QUANT.", 16), *lotes.colunas),
+                         linhas)
         usados = [k for k in fb.PARAFUSOS if any(k == d for d, _l, _a in fab.parafusos)]
         _d, y3 = _tabela(f, x3, y3 - 9.0 * mm, "FUROS", (("PARAFUSO", 24), ("FURO (mm)", 22)), [[f"ø{k}", f"ø{_mm(fb.PARAFUSOS[k][1])}"] for k in usados])
         if fab.bases:
@@ -742,7 +794,8 @@ def _lista(o: _Obra, verificadas=None) -> list:
              "Solda com eletrodo E70XX; filete com a perna indicada em cada peça, em todo o contorno do encontro.",
              "Espaçamentos e distâncias dos furos às bordas pela NBR 8800:2024, 6.3.9 e 6.3.11.",
              *([lv.nota(verificadas or {})] if fab.ligacoes or fab.bases or verificadas else []),
-             "O peso é o do material líquido, sem perdas, parafusos e solda.")
+             "O peso é o do material líquido, sem perdas, parafusos e solda.",
+             *(["O parafuso vai no lote da última peça montada entre as que ele prende; o chumbador, no do pilar."] if lotes.colunas else []))
     n = 0
     for k, nota in enumerate(notas, 1):
         for j, linha in enumerate(sd.quebrar(nota, 74)):

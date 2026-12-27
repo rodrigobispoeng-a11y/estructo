@@ -503,3 +503,16 @@ def test_duas_areas_ao_longo_da_viga_nao_repetem_pinos():
     _p, e = _em_areas((0.0, 6.0, {}), (6.0, 12.0, {}))
     v6 = [t for t in mo.trechos(e)[0] if t.apoio.nome == "V6"]
     assert len(v6) == 2 and sum(t.quantos for t in v6) == 18
+
+
+def test_a_viga_da_escada_marinheiro_fica_com_o_perfil_sozinho():
+    """A flecha com quem sobe (AS.10g) só tem conta com a inércia do perfil: a viga que segura a escada não sai mista, e a vizinha sai."""
+    from estructo.aco import verificacao_edificio as ve
+    from estructo.aplicacoes import pilares_do_modelo as pdm
+    p, e, _a = _piso()
+    v = ve.Verificador(p, e, pdm.portico_resolvido(p, e))
+    onde = {q.elemento.nome: k for k, q in enumerate(v.pecas) if hasattr(q.elemento, "nome")}
+    v.marinheiros.elementos.add(v.pecas[onde["V6"]].elemento.id)
+    presa, livre = v.peca(onde["V6"]), v.peca(onde["V7"])
+    assert presa.sem_laje == "a escada marinheiro se prende na viga" and "Flecha" in [x.nome for x in presa.verificacoes]
+    assert not livre.sem_laje and vm.MOMENTO in [x.nome for x in livre.verificacoes]

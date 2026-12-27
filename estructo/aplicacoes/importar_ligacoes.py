@@ -58,6 +58,8 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("com o mesmo detalhe nos dois lados do pilar, a diagonal do painel não vai ao 3D, que tem uma só: tire-a")
     if p.outra is not None and parametros(replace(p, outra=None)) != parametros(lt.da_outra(p)):
         raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
+    if any(q is not None and q.viga is not None and q.viga.sobe for q in (p, p.outra)):
+        raise NaoVaiAo3D("a ligação do projeto ainda não guarda a inclinação da viga: lance a chapa de topo na viga inclinada do 3D")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
     if _por_atrito(p):
@@ -124,10 +126,6 @@ def _perna(*gargantas: float) -> float:
     return round(max(gargantas) * RAIZ2, 1)
 
 
-def _mesas(s) -> float:
-    return 1000 * max([s.b, *(m[0] for m in s.mesas)])
-
-
 def _mesas_do_apoio(p: lt.Parametros) -> float:
     """m, a largura da mesa mais larga."""
     return max([p.pilar.secao.b, *(m[0] for m in p.pilar.secao.mesas)])
@@ -145,7 +143,7 @@ def _na_chapa_de_topo(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("a chapa de topo do 3D pede duas colunas de parafusos, uma de cada lado da alma")
     # na altura variável, o topo da viga é o da seção em que ela encosta na chapa; na emenda, o da mais alta das duas
     topo = 1000 * max(q.faces(p.t_chapa / 1000)[1] for q in ((p.viga.cunha, lt.cunha_de_la(p)) if p.tipo == lt.EMENDA_TOPO else (p.viga.cunha,)))
-    return {"espessura": p.t_chapa, "largura": round(_mesas(s) + 2 * p.sobra_lat, 3), "sobra_cima": p.sobra_sup, "sobra_baixo": p.sobra_inf,
+    return {"espessura": p.t_chapa, "largura": round(1000 * lt.na_chapa(s)[1] + 2 * p.sobra_lat, 3), "sobra_cima": p.sobra_sup, "sobra_baixo": p.sobra_inf,
             "aco": p.aco_chapa.nome, "linhas": len(zs), "colunas": "2", "borda": round(topo + p.sobra_sup - zs[-1], 3), "passos": _vaos(zs),
             "gabarito": round(ys[1] - ys[0], 3), "diametro": _diametro(p.furos.d), "classe": _classe(p.furos), "lados": ps.CONTORNO,
             "perna": _perna(p.solda_mesa, p.solda_alma)}

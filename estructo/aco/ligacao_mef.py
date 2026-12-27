@@ -194,11 +194,12 @@ class Ligacao:
     apoio: ApoioEmTubo | None = None                        # o banzo ou pilar em tubo
     inteiras: dict[str, Peca] = field(default_factory=dict)              # a chapa que entra na análise cortada → como ela se fabrica
     presas: dict[str, BarraPresa] = field(default_factory=dict)          # barra → o que o desenho mostra dela nessas chapas
+    em_faces: dict[str, float] = field(default_factory=dict)        # m, o diâmetro das vigas em tubo redondo, soldadas de topo
 
     @property
     def redondos(self) -> set[str]:
         """As barras em tubo redondo, que na malha são faces planas e no desenho, um corpo só."""
-        return {q.barra for q in self.tubos if q.redondo} | ({self.apoio.barra} if self.apoio and self.apoio.parede.redondo else set())
+        return {q.barra for q in self.tubos if q.redondo} | ({self.apoio.barra} if self.apoio and self.apoio.parede.redondo else set()) | set(self.em_faces)
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:

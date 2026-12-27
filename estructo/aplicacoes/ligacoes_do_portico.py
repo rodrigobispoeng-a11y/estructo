@@ -18,6 +18,7 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lmef
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import ligacao_viga_u_e_tubo as ut
 from estructo.aco import verificacao_edificio as ve
 from estructo.aco.apoio_marinheiro import SOMA, SOMAS
 from estructo.aco.materiais import aco as buscar_aco
@@ -447,7 +448,7 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     na_mesa = {bool(gl._extensao(x.w, x, x.X)[1] <= 1.0) for x in es}  # noqa: SLF001
     baixos = tuple(float(x.X @ x.w.R[:, 2]) < 0 for x in es) if pf.perfil(apoio).mesas else (False,)
     em_pe = {x.em_pe for x in es}
-    tem_viga = _de_i(viga) or _de_u(viga) or pf.perfil(viga).forma == "T"
+    tem_viga = _de_i(viga) or pf.perfil(viga).forma in ("T", *ut.TIPOS_DA_VIGA)
     no = lgp.VIGA if True not in em_pe else lgp.MESA if na_mesa == {True} else lgp.ALMA
     niveis = [_topo_do_apoio(x) - (x.h or 1000 * secao(viga).h) / 2 for x in es] if no == lgp.VIGA and tem_viga else [0.0]
     medidas, tortas = (), [abs(x.tan) for x in es]
@@ -456,7 +457,7 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
         medidas, tortas = (lidas[0][0], _do_apoio(e)), [t for _m, t in lidas]
         viga, apoio = (m.perfil for m in medidas)
     if not tem_viga:
-        motivo = f"{viga}: a calculadora só tem viga de perfil I, H, U ou T"
+        motivo = f"{viga}: a calculadora só tem viga de perfil I, H, U, T ou tubo"
     elif not _de_i(apoio):
         motivo = f"{'viga de apoio' if no == lgp.VIGA else 'pilar'} {apoio}: a calculadora só tem apoio de perfil I ou H"
     elif no != lgp.VIGA and True in na_mesa and e.apoio is not None:
@@ -515,14 +516,15 @@ def _do_apoio(e) -> Medida:
 
 
 def tipos_para(no: str, viga: str) -> tuple[str, ...]:
-    """Os tipos que a calculadora trata neste nó com esta viga: a de perfil U só se liga pela chapa simples (D-3521)."""
-    return (lt.CHAPA_SIMPLES,) if no in lgp.NO_APOIO and viga and _de_u(viga) else TIPOS_DO_NO[no]
+    """Os tipos que a calculadora trata neste nó com esta viga, a começar pelo de partida: a de perfil U e o tubo têm os deles (D-3521 e D-4370)."""
+    forma = pf.perfil(viga).forma if no in lgp.NO_APOIO and viga else ""
+    return tuple(t for t in ut.TIPOS_DA_VIGA[forma] if t in TIPOS_DO_NO[no]) if forma in ut.TIPOS_DA_VIGA else TIPOS_DO_NO[no]
 
 
 @lru_cache(maxsize=4096)
 def cabem(no: str, viga: Medida, apoio: Medida, desnivel: float) -> tuple[tuple[str, ...], str]:
     """(os tipos de ligação que se montam com as medidas usuais, o motivo quando nenhum serve). Na mesa do pilar todos começam, com viga I."""
-    if no == lgp.MESA and not _de_u(viga.perfil):
+    if no == lgp.MESA and pf.perfil(viga.perfil).forma not in ut.TIPOS_DA_VIGA:
         return TIPOS_DO_NO[no], ""
     servem, motivo = [], ""
     for tipo in tipos_para(no, viga.perfil):
@@ -531,7 +533,7 @@ def cabem(no: str, viga: Medida, apoio: Medida, desnivel: float) -> tuple[tuple[
             lt.montar(replace(p, casos={"": (0.0,) * 6}))
             servem.append(tipo)
         except lmef.LigacaoInvalida as erro:
-            motivo = str(erro)
+            motivo = motivo if motivo and _de_u(viga.perfil) else str(erro)                   # na U, o do tipo de partida
     return tuple(servem), motivo
 
 
@@ -1406,8 +1408,8 @@ def _juntar(envs: list[np.ndarray], tolerancia: float) -> list[list[int]]:
 
 
 def tipo_de_partida(x: Lugar, d: Demanda | None) -> str:
-    """A ponta rotulada no pórtico começa pela chapa simples na alma; a que tem momento, pela chapa de topo."""
-    if d is not None and d.rotulada:
+    """A ponta rotulada no pórtico começa pela chapa simples na alma, menos no tubo; a que tem momento, pela chapa de topo."""
+    if d is not None and d.rotulada and not (x.no in lgp.NO_APOIO and _de_tubo(x.perfis[0])):
         return lt.CHAPA_SIMPLES
     return cabem(x.no, x.medida(0), x.medida(1), x.desnivel)[0][0] if x.no in lgp.NO_APOIO else TIPOS_DO_NO[x.no][0]
 

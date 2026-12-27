@@ -9,7 +9,8 @@ TK.4d (D-3653): a posição feita no Tekla tem também "ferro", o id dela no des
 ficam no 3D enquanto o ferro estiver no desenho. Na planta de lajes, "elemento" é o nome da laje delas (TK.4e, D-3656).
 
 TK.4e (D-3654): a posição que era parte de outra tem "de", o número dela: até o envio seguinte, as barras ainda têm no Tekla o nome daquela. A que o
-detalhe só mostra estendida tem também "ferro"; a que trocou o número de uma faixa ou de uma vista do desenho tem "ids", os ferros dela.
+detalhe só mostra estendida tem também "ferro"; a que trocou o número de uma faixa ou de uma vista do desenho tem "ids", os ferros dela, e a que ficou
+com as outras barras também: assim o registro vale depois de «Renumerar ferros».
 """
 from __future__ import annotations
 
@@ -25,7 +26,8 @@ def assinatura(doc, marca: int) -> list:
 
 def como_veio(doc, marca: int, v: dict) -> bool:
     """A posição não foi editada depois de vir do Tekla."""
-    return assinatura(doc, marca) == [list(q) for q in v["assinatura"]]
+    dela = _dela(doc, marca, v) if v.get("ids") else ()
+    return assinatura(doc, dela[0].marca if dela else marca) == [list(q) for q in v["assinatura"]]
 
 
 def vindas_do_tekla(doc) -> dict[int, dict]:
@@ -34,15 +36,24 @@ def vindas_do_tekla(doc) -> dict[int, dict]:
 
 
 def _sem_ferro_proprio(doc) -> dict[int, dict]:
-    """{marca de agora: o que veio}: as posições que têm faixa ou vista no desenho. A que era parte de outra é achada pelo ferro, também se o detalhe
-    foi renumerado."""
-    marcas = {o.id: int(o.ferro.marca) for o in doc.objetos if o.ferro is not None}
-    return {next((marcas[i] for i in v.get("ids") or () if i in marcas), int(m)): v for m, v in (doc.armadura_tekla or {}).items() if not v.get("ferro")}
+    """As posições que têm faixa ou vista no desenho. O número é o de quando vieram, que é o das barras do 3D, também se o detalhe foi renumerado."""
+    return {int(m): v for m, v in (doc.armadura_tekla or {}).items() if not v.get("ferro")}
 
 
 def partes(doc) -> dict[int, dict]:
-    """{marca de agora: o que veio} das posições que eram parte de outra e estão no desenho (D-3654)."""
-    return {m: v for m, v in {**_sem_ferro_proprio(doc), **feitas_no_tekla(doc)}.items() if v.get("de") and assinatura(doc, m)}
+    """{marca: o que veio} das posições que eram parte de outra e não foram apagadas (D-3654). No pilar, o ferro delas pode estar noutra prancha."""
+    return {m: v for m, v in {**_sem_ferro_proprio(doc), **feitas_no_tekla(doc)}.items() if v.get("de") and (_dela(doc, m, v) or como_veio(doc, m, v))}
+
+
+def _dela(doc, m: int, v: dict) -> list:
+    """Os ferros da posição no desenho, achados pelo id se o registro o tem."""
+    return [o.ferro for o in doc.objetos if o.ferro is not None and (o.id in v["ids"] if v.get("ids") else o.ferro.marca == m)]
+
+
+def renumerada(doc, m: int) -> bool:
+    """A posição veio do Tekla com outro número: o do desenho não é mais o das barras do 3D."""
+    v = (doc.armadura_tekla or {}).get(str(m)) or {}
+    return bool(v.get("ids")) and any(f.marca != m for f in _dela(doc, m, v))
 
 
 def feitas_no_tekla(doc) -> dict[int, dict]:
@@ -65,7 +76,10 @@ def aplicar(doc, colocacao):
         if o.ferro is not None:
             ferros.setdefault(o.ferro.marca, []).append(o)
     # a parte que trocou o número de um ferro e depois foi editada não tem barras no 3D de antes: ficam as de lá, com a bitola de agora
-    vindas |= {m: {**v, "bitola": float(ferros[m][0].ferro.bitola), "aco": ferros[m][0].ferro.aco} for m, v in partes(doc).items() if m not in vindas and not v.get("ferro")}
+    for m, v in partes(doc).items():
+        if m not in vindas and not v.get("ferro"):
+            f = _dela(doc, m, v)[0]
+            vindas[m] = {**v, "bitola": float(f.bitola), "aco": f.aco}
     _sem_repetir(doc, colocacao, vindas)
     if not vindas:
         return colocacao

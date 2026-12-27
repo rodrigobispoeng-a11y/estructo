@@ -272,7 +272,7 @@ def _em_grupos(barras: list) -> list[list]:
     d = max((0, 1), key=lambda k: max(b.centro[k] for b, _g in barras) - min(b.centro[k] for b, _g in barras))
     fila = sorted(barras, key=lambda q: q[0].centro[d])
     vaos = [q[0].centro[d] - p[0].centro[d] for p, q in zip(fila, fila[1:])]
-    comum = sorted(vaos)[len(vaos) // 2] if vaos else 0.0
+    comum = sorted(vaos)[(len(vaos) - 1) // 2] if vaos else 0.0
     grupos = [[fila[0][0]]]
     for v, (_p, g), (b, h) in zip(vaos, fila, fila[1:]):
         if g != h and v > 1.5 * comum:

@@ -297,7 +297,7 @@ def _so_ela(familia: list, barras, lugares: dict[int, list], notas: list[str], l
 def _guardar(doc, prontas: dict, partes: list, resto: dict, trocas: list) -> None:
     """O que o 3D precisa saber: o lugar de cada barra das posições novas e das que ficaram."""
     guardadas, atuais = dict(doc.armadura_tekla or {}), {**partes_do_detalhe(doc), **feitas_no_tekla(doc)}
-    for marca, (_ferros, vistas) in prontas.items():
+    for marca, (ferros, vistas) in prontas.items():
         v = vistas[0]
         dela = [(p.nova, tipo, estendida) for p, tipo, estendida in partes if p.marca == marca]
         for m, tipo, estendida in [(marca, resto[marca][0], None), *dela]:
@@ -305,12 +305,13 @@ def _guardar(doc, prontas: dict, partes: list, resto: dict, trocas: list) -> Non
             chave = next((k for k, q in guardadas.items() if m == marca and q is atuais.get(m)), str(m))
             antes = guardadas.get(chave, {})
             registro = {"assinatura": assinatura(doc, m), "bitola": tipo[0], "aco": f"{tipo[1]}A", "barras": eixos}
+            if ids := [i for i, n in trocas if n == m] if m != marca else [o.id for o in ferros if o.id not in dict(trocas)]:
+                registro["ids"] = ids
             if m != marca:
                 registro["de"] = atuais.get(marca, {}).get("de") or marca
-                registro["ids"] = [i for i, n in trocas if n == m]
                 if estendida:
                     registro |= {"ferro": estendida, "barras": [[f"tk-{estendida}-{k}", p] for k, (_m, p) in enumerate(eixos)]}
             elif antes.get("de"):
-                registro |= {k: antes[k] for k in ("de", "ids") if k in antes}
+                registro["de"] = antes["de"]
             guardadas[chave] = registro
     doc.armadura_tekla = guardadas

@@ -16,7 +16,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
-from estructo.colisao.armadura_tekla import assinatura, como_veio, feitas_no_tekla, partes, so_estendida, vindas_do_tekla
+from estructo.colisao.armadura_tekla import assinatura, como_veio, feitas_no_tekla, partes, renumerada, so_estendida, vindas_do_tekla
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import posicao_forma as fx
@@ -364,7 +364,7 @@ def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> dict:
 
     def veio(onde, lugares, notas, feitas):
         _veio(volta, onde, lugares, feitas)
-        volta.linhas.extend(("Confira", f"Armadura de {onde}: {q}") for q in notas)
+        volta.linhas.extend(("Confira", f"Armadura de {onde}: {q}") for q in dict.fromkeys(notas))
     for chave in sorted(mudadas, key=lambda c: (docs[c[0]].nome, _numero_da(c[1]))):
         ident, nome = chave
         lugares = list(por[chave].values())
@@ -388,6 +388,8 @@ def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> dict:
                 continue
             if not re.fullmatch(r"N\d+", nome):
                 raise cd.ComandoRecusado("o detalhe é de um tipo de estaca; mude no detalhe")
+            if renumerada(docs[ident], int(nome[1:])):
+                raise cd.ComandoRecusado("o detalhe foi renumerado depois de receber barras do Tekla; mude no detalhe")
             try:
                 mudanca = _mudanca(lugares)
             except SoParte:

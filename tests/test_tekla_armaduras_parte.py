@@ -495,3 +495,33 @@ def test_laje_dois_grupos_na_mesma_linha_e_barra_que_muda_de_face(_laje):
     r["barras"] = [[[x, 600, 2965], [x, 2400, 2965]] for x in (1000, 1200, 1400)]
     plano = planejar(e, lido)
     assert plano.diferenca.vazia and any("outra face" in t for _r, t in plano.linhas)
+
+
+def test_parte_na_segunda_prancha_do_pilar(_base):
+    e, _a, lido = _base("P2")
+    r = _lance(e, lido, "P2", -1, "N5")
+    for q in r:
+        q["bitola"] = "16"
+    _aplicar(e, lido)
+    n = sum(len(q["barras"]) for q in r)
+    assert _tabela(e.documentos[1])[7] == (16.0, n) and 7 not in _tabela(e.documentos[0]) and _tabela_igual_ao_3d(e)
+    assert planejar(e, lido).linhas == NADA
+    for q in r:
+        q["bitola"] = "20"
+    _aplicar(e, lido)
+    assert _tabela(e.documentos[1])[7] == (20.0, n) and _tabela_igual_ao_3d(e) and planejar(e, lido).linhas == NADA
+
+
+@pytest.mark.parametrize("partidas", [("N1",), ("N1", "N4")])
+def test_renumerar_depois_nao_perde_barras(_viga, partidas):
+    from estructo.desenho import comandos_documento as cd
+    e, _a, lido = _viga(45.0)
+    for nome in partidas:
+        _partir(lido, _barras(lido, nome), range(2), bitola="20" if nome == "N1" else "8")
+    _aplicar(e, lido)
+    antes = sorted((float(b.bitola), b.pontos) for b in armaduras_do_edificio(e)[0])
+    d = e.documentos[0]
+    cd.HistoricoDocumento(d).executar(cd.renumerar_ferros(d))
+    assert next(o.ferro.marca for o in d.objetos if o.ferro is not None and o.ferro.bitola == 20.0) != 5        # trocou mesmo
+    assert sorted((float(b.bitola), b.pontos) for b in armaduras_do_edificio(e)[0]) == antes and len(antes) == 40
+    assert not any(q in ("Muda", "Não veio") for q, _t in planejar(e, lido).linhas)

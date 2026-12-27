@@ -8,4 +8,7 @@
 Conferência: as resistências da flexão batem com as calculadas no artigo do ensaio (17,56, 26,34 e 21,26 kN·m), e a conta inteira fica entre 70 % e 100 % do momento medido nele.
 Testes: `tests/test_parede_do_tubo_met25r.py`. Capturas: `tools/bench/capturar_met25r.py`.
 
+Revisão independente: reprovada na 1ª rodada. Corrigidos, com teste: a compressão do pilar se lia no meio das mesas, e com mísula ou viga inclinada o lado mais comprimido do nó ficava de fora; e a
+viga de viés, a chapa sobre chapa e a chapa parafusada no tubo saíam sem o aviso de que a parede não se conferiu.
+
 Pendências: tubo redondo, chapa parafusada na parede do tubo e reforço por fora.

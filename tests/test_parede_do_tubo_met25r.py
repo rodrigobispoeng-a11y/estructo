@@ -5,6 +5,7 @@ O pilar é um TR de 200 × 200 ou 300 × 200 × 9,5 mm e a viga a W 310 × 38,7 
 """
 from __future__ import annotations
 
+import copy
 import math
 
 import numpy as np
@@ -21,6 +22,7 @@ from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
+from estructo.modelo import pecas_soldadas as ps
 
 TUBO = "TR 300 × 200 × 9,50"
 T = 9.5
@@ -92,7 +94,7 @@ def test_as_duas_direcoes_dao_paredes_diferentes():
 
 def test_a_compressao_do_pilar_enfraquece_a_parede():
     """O tubo 300 × 200 × 9,5 com 1500 kN e 40 kN·m em volta do eixo da viga: n = (N/A + M/W)/fy, e kn = 1,3 − 0,4·n/β."""
-    g, p, (b,) = _reta()
+    g, p, _b = _reta()
     b0 = _largura(g, p)
     for N, M in ((-1500.0, 0.0), (-1500.0, 40.0), (1500.0, 0.0)):
         class Falsos:                                                                  # a ação do resto do pilar troca de sinal de um lado para o outro do corte
@@ -184,3 +186,74 @@ def test_a_macro_com_o_topo_do_pilar_perto_da_viga(pilar, giro, topo):
     p.fim = (0.0, 50.0, topo)
     for ids in ([p.id, b.id], [b.id, p.id]):
         assert [x.pecas for x in gl.candidatas(g.e, lgm.VIGA_SOLDADA, ids, {})] == [[b.id, p.id]]
+
+
+def _com_o_pilar(g, p, acima, abaixo, da_viga):
+    """{o pilar: N (kN, tração positiva) e M (kN·m) em volta do y do edifício, acima e abaixo dos 3,50 m do nó; a viga: o momento}."""
+    class Falsos:
+        @staticmethod
+        def _na_ponta(q):
+            eixos = np.array([q.X, q.Y, q.Z])
+            if q.peca == p.id:
+                k = 1 if q.X[2] > 0 else -1
+                N, M = acima if q.o[2] + 0.01 * k > 3.5 else abaixo
+                F, m = np.array([0.0, 0.0, k * N]), np.array([0.0, k * M, 0.0])
+            else:
+                F, m = map(np.array, _momento(da_viga))
+            return ["ELU 1"], np.concatenate([eixos @ F, eixos @ m])[None], False
+    return sm.Verificador(g.projeto, g.e, Falsos())
+
+
+@pytest.mark.parametrize("misula, sobe", [(lgm.MISULA_EMBAIXO, 0.0), (lgm.MISULA_EM_CIMA, 0.0), (lgm.SEM_MISULA, 1.2), (lgm.SEM_MISULA, -1.2)])
+@pytest.mark.parametrize("de_cima", [True, False])
+def test_o_momento_do_pilar_salta_no_no(misula, sobe, de_cima):
+    """O meio das mesas de fora não é o nó do pórtico com mísula nem com a viga inclinada: o lado mais comprimido do pilar conta, esteja acima ou abaixo."""
+    g, p, (b,) = _no(Y, pilar=TUBO, misula=misula, sobe=sobe)
+    lados = (-900.0, 60.0), (-900.0, 5.0)
+    v = _com_o_pilar(g, p, *(lados if de_cima else lados[::-1]), 20.0)
+    x = _solda(v, g, "P", "V0" if misula == lgm.SEM_MISULA else next(n for n in _chapas(g) if n.startswith("MM")))
+    q = v.prismas[p.id][0]
+    s = v.secao(q, 3.5)
+    n = (900 / s.area + 60 / (s.wx if abs(q.R[0, 2]) > 0.9 else s.wy)) / v.aco(q).fy / 1000
+    assert next(c.valor for c in _conta(x, FLEXAO).passos if c.simbolo.startswith("Compressão")) == pytest.approx(n, rel=1e-3)
+
+
+@pytest.mark.parametrize("graus", [44.0, 45.0, 46.0])
+def test_viga_de_vies_avisa_ou_se_confere(graus):
+    """A viga lançada de viés em planta, de frente para uma parede ou outra: nunca «Atende» sem a parede nem o aviso dela."""
+    g, p, (b,) = _reta(pilar="TQ 250 × 12,50")
+    for nome in ("chapas_metalicas", "soldas_metalicas", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    a = math.radians(graus)
+    b.fim = (4 * math.cos(a), 50.0 + 4 * math.sin(a), 3.5)
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.VIGA_SOLDADA, [p.id, b.id], {"misula": lgm.SEM_MISULA})))
+    x = _solda(_verificador_falso(g, {b.id: ([0.0, 0.0, 0.0], [-3 * math.sin(a), 3 * math.cos(a), 0.0])}), g, "P", "V0")
+    assert any(c.titulo == FLEXAO for c in x.conferencias) or "a parede do pilar" in "; ".join((*x.avisos, x.motivo))
+
+
+def test_a_chapa_sobre_chapa_avisa():
+    """A viga numa chapa soldada noutra, e esta na parede do tubo: a conta não segue até a parede."""
+    g, p, (b,) = _reta(Y)
+    for nome in ("chapas_metalicas", "soldas_metalicas", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    dado = {"uniao": "Soldada", "espessura": 16.0, "largura": 170.0, "perna": 8.0, "perna_apoio": 8.0}
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.TOPO, [p.id, b.id], dado)))
+    a = _chapas(g)["CH"]
+    s = next(s for s in g.e.soldas_metalicas if b.id in s.ids)
+    outra = copy.deepcopy(a)
+    outra.id, outra.nome = "outra", "CJ"
+    outra.origem = (a.origem[0] + 0.016, *a.origem[1:])
+    g.e.chapas_metalicas.append(outra)
+    s.principal, s.secundarias = b.id, [outra.id]
+    g.e.soldas_metalicas.append(ps.SoldaMetalica(principal=a.id, secundarias=[outra.id], tipo=ps.FILETE, perna=8.0, lados=ps.CONTORNO))
+    x = _solda(_verificador_falso(g, {b.id: _momento(20.0)}), g, "P", "CH")
+    assert "a parede do pilar" in "; ".join((*x.avisos, x.motivo)) or x.situacao == sm.SEM_CONTA
+
+
+def test_a_chapa_parafusada_no_tubo_avisa():
+    g, p, (b,) = _reta(Y)
+    for nome in ("chapas_metalicas", "soldas_metalicas", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.TOPO, [p.id, b.id], {})))
+    x = _solda(_verificador_falso(g, {b.id: _momento(20.0)}), g, "V0", "CH")
+    assert na.NO_TUBO in "; ".join((*x.avisos, x.motivo))

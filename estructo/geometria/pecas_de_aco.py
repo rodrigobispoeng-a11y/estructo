@@ -332,6 +332,13 @@ def folga(a: list[PrismaDeAco], b: list[PrismaDeAco], basta: float = 0.0) -> flo
     return melhor
 
 
+def ate_o_ponto(q: PrismaDeAco, ponto) -> float:
+    """m, do ponto à caixa do prisma nos eixos dele."""
+    s, *uv = (np.asarray(ponto) - q.origem) @ q.R
+    faixas = [(q.s0, q.s1), *((min(xs), max(xs)) for xs in zip(*q.secao))]
+    return math.hypot(*(max(lo - c, c - hi, 0.0) for c, (lo, hi) in zip((s, *uv), faixas)))
+
+
 def _ate(x: PrismaDeAco, y: PrismaDeAco, basta: float = 0.0) -> float:
     lo, hi = y.caixa[0] - 0.10, y.caixa[1] + 0.10
     pontos = []

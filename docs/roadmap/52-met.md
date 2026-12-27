@@ -208,6 +208,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25e Critério «Soldas» no mapa de cores: cordões no 3D e a pior solda de cada peça na planta. Pronto com ok visual
 - [x] MET.25f Alma do pilar no nó: cisalhamento do painel entre as mesas das vigas (NBR 8800, 5.7.7; D-3417), medidas mínimas do enrijecedor (5.7.9.5; D-3416) e solda dele na mesa inclinada do pilar de altura variável (D-3418)
 - [x] MET.25g Chapa de reforço e enrijecedor diagonal na alma do pilar (NBR 8800, 5.7.7.2 e 5.7.7.3; D-3419) e resistência do próprio enrijecedor (5.7.9.1 a 5.7.9.4; D-3920). Pronto com ok visual
+- [x] MET.25r [validação] Símbolo + da solda no ponto clicado, um por conjunto, no 3D e nas vistas de trabalho; apagar o símbolo separa as peças
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
 - [x] MET.22b Chapas de nó da treliça e pontas dos contraventamentos, com o comprimento de corte e o nome dos nós (D-3400 e D-3401)

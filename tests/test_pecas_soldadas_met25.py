@@ -291,7 +291,7 @@ def test_soldar_e_separar_pela_tela(obra, janela, qtbot):
     c = _chapa(obra, (-0.1, 1.0), (0.1, 1.3), onde=lp.FACE_DA_FRENTE, soldar=False)
     janela.recarregar()
     janela.definir_selecao({c.id})
-    assert janela.soldar_escolhidas() is None                                # uma só não solda
+    assert not janela.soldar_escolhidas()                                    # uma só não solda
     s = JanelaSoldar(e, [c.id, e.pilares[0].id], janela._executar_e_avisar)
     qtbot.addWidget(s)
     assert s.principal == e.pilares[0].id                                    # o perfil manda na chapa

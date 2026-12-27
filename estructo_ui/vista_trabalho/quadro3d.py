@@ -23,9 +23,10 @@ from estructo_ui.vista_trabalho import alcas as al
 from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
+from estructo_ui.vista_trabalho.soldar import Simbolos
 
 NO, MOVER = "no", "mover_no"
-PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3}
+PONTOS = {qd.SOLDAR: 1, qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3}
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
 NO_PX = 8.0
 NOMES_PX = 70.0                               # tamanho na tela da barra mediana a partir do qual os rótulos aparecem
@@ -70,6 +71,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
         self.ultimo_clique = self.ultimo_menu = None
         self.editor = al.Editor(self, self._t)                # as alças e as cotas da ligação
+        self.simbolos = Simbolos(self)                        # MET.25r
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
         self.scu, self.scu_em_uso, self.onde_clicou = None, False, QPointF()             # MET.34
@@ -146,7 +148,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
         self._camera()
-        if self.editor.apertar(ev):
+        if self.simbolos.apertar(ev) or self.editor.apertar(ev):
             self._botao = None
             return
         self._botao, self._de, self._ate, self._andou = ev.button(), ev.position(), ev.position(), False
@@ -164,7 +166,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
 
     def mouseMoveEvent(self, ev) -> None:  # noqa: N802
         if self._botao is None:
-            if self.editor.mover(ev):
+            if self.simbolos.mover(ev) or self.editor.mover(ev):
                 return
             self.apontar(ev.position(), ev.modifiers())
             if self.ferramenta == qd.LIGACAO:
@@ -257,6 +259,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self._centro_de_gravidade(p)
         self._traco(p)
         self._desenhar_alcas(p)
+        self.simbolos.pintar(p)
         self.editor.pintar(p)
         lgr.pintar_ordem(self, p, self._t)
         self._eixos(p)

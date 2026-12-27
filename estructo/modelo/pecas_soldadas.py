@@ -179,6 +179,9 @@ class SoldaMetalica:
     lados: str = CONTORNO
     eletrodo: str = ELETRODOS[0]
     manda: str = ""                                  # AS.2: a peça desta solda escolhida como principal do conjunto; vazia: a do programa (D-3492)
+    simbolo: Ponto3 | None = None                    # MET.25r: m, onde fica o + da solda, nos eixos da peça `simbolo_em`; None: outra solda o tem, ou o programa escolhe
+    simbolo_em: str = ""
+    simbolo_do_fim: bool = False                     # no perfil, medido da ponta final: mudar o comprimento não leva o símbolo da outra ponta
     revisao: int = 0
 
     @property
@@ -206,6 +209,8 @@ def construir_parafusos(dados: dict, construir) -> ParafusosMetalicos:
 
 
 def construir_solda(dados: dict, construir) -> SoldaMetalica:
+    if isinstance(dados.get("simbolo"), list):
+        dados = {**dados, "simbolo": tuple(dados["simbolo"])}
     return construir(SoldaMetalica, dados, "solda")
 
 
@@ -322,6 +327,8 @@ def _erros_da_solda(s: SoldaMetalica):
         yield "tipo", "tipo de solda desconhecido."
     if not isinstance(s.perna, (int, float)) or not 0.0 <= s.perna <= 50.0:
         yield "perna", "perna fora do intervalo de 0 a 50 mm."
+    if s.simbolo is not None and not _numeros(s.simbolo, 3):
+        yield "simbolo", "lugar do símbolo inválido."
 
 
 def validar(x, base: str) -> list:
@@ -490,8 +497,9 @@ def soldas_entre(edificio, ids: Iterable[str]) -> list[str]:
 
 # --- comandos -----------------------------------------------------------------------------------------------------------
 def soldar(edificio, principal: str, secundarias: Iterable[str], uniao: str = FABRICA, tipo: str = FILETE, perna: float = 0.0,
-           lados: str = CONTORNO, eletrodo: str = ELETRODOS[0]):
-    """A diferença que solda as peças na principal. As que já estão no conjunto dela pela mesma união não entram de novo."""
+           lados: str = CONTORNO, eletrodo: str = ELETRODOS[0], ponto: Ponto3 | None = None):
+    """A diferença que solda as peças na principal. As que já estão no conjunto dela pela mesma união não entram de novo. `ponto`: onde se clicou,
+    o lugar do símbolo; o conjunto fica só com ele."""
     from estructo.modelo import comandos as cm
     todas = pecas(edificio)
     secundarias = [i for i in dict.fromkeys(secundarias) if i != principal]
@@ -507,8 +515,15 @@ def soldar(edificio, principal: str, secundarias: Iterable[str], uniao: str = FA
     if erros:
         raise cm.ComandoRecusado(erros[0][1].rstrip("."))
     nomes = ", ".join(todas[i][1].nome for i in novas)
+    alterados = []
+    if ponto is not None:
+        from estructo.geometria import simbolo_de_solda as sb
+        s.simbolo_em, s.simbolo, s.simbolo_do_fim = sb.guardar(edificio, s, ponto)
+        for o in sb.do_grupo([*edificio.soldas_metalicas, s], s):
+            if o is not s and o.simbolo is not None:
+                alterados += cm.alterar(edificio, o.id, simbolo=None, simbolo_em="", simbolo_do_fim=False).alterados
     dif = cm.criar(edificio, s)
-    return cm.Diferenca(f"Soldar {nomes} em {todas[principal][1].nome}", dif.edificio_id, criados=dif.criados)
+    return cm.Diferenca(f"Soldar {nomes} em {todas[principal][1].nome}", dif.edificio_id, criados=dif.criados, alterados=tuple(alterados))
 
 
 def escolher_principal(edificio, *ids: str):

@@ -835,6 +835,9 @@ class DetalhesTipicosMixin:
             self._selecionar_do_3d(frozenset(resto))   # seleção mista: o resto sai em seguida (revisão m2)
             return self.apagar_selecao() or feito
         e = self._edificio_de_trabalho()
+        if e is not None and e.soldas_metalicas:     # MET.25r: o símbolo leva todas as soldas dele
+            from estructo.geometria.simbolo_de_solda import soldas_do_simbolo
+            ids = list(dict.fromkeys([*ids, *soldas_do_simbolo(e, ids)]))
         cortes = [i for i in ids if self._corte_e_dono(i)[0] is not None]
         if cortes:                                   # J.1h: cortes da planta saem pela pilha (desenho, não modelo)
             return self._apagar_cortes(cortes, [i for i in ids if i not in cortes])
@@ -876,6 +879,9 @@ class DetalhesTipicosMixin:
         if not self._executar_dominio(diferenca):
             return False
         self._selecionar_depois_do_comando_em_duas_etapas(frozenset())   # IU.F145
+        if all(x.tipo == "SoldaMetalica" for x in diferenca.apagados):           # MET.25r
+            self.statusBar().showMessage("Solda apagada; as peças ficaram separadas, no lugar. Ctrl+Z desfaz", 5000)
+            return True
         ajustados = f", {len(diferenca.alterados)} dependente(s) ajustado(s)" if diferenca.alterados else ""
         self.statusBar().showMessage(f"{len(diferenca.apagados)} elemento(s) apagado(s){ajustados}; Ctrl+Z desfaz",
                                      5000)

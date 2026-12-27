@@ -160,6 +160,8 @@ class ModoLigar:
         super().keyPressEvent(ev)
 
     def _enter(self) -> bool:
+        if self.soldando:                                     # MET.25r
+            return self._enter_da_solda()
         if self.tipo_da_ligacao:
             if self.painel_ligacao.botao_aplicar.isEnabled() and not (self.copia is None and self._falta()):
                 self.aplicar_ligacao()

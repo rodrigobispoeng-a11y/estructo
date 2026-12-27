@@ -396,6 +396,9 @@ class Modo3D:
     def _janela_escolheu(self, ids, pontos, somando: bool) -> None:
         """A janela escolhe as peças; só os nós, quando não há peça nela."""
         self.vai_ao_grupo = ""
+        if self.soldando:                                          # MET.25r
+            self._pecas_da_solda(set(ids))
+            return
         if self.tipo_da_ligacao:
             self._pecas_da_ligacao(ids, True)
             return
@@ -429,6 +432,8 @@ class Modo3D:
                 self.quadro_3d.update()
         elif self.ajuste:
             self._pontos_do_ajuste(pontos)
+        elif ferramenta == qd.SOLDAR:
+            self._ponto_da_solda(pontos[0])
         elif ferramenta == NO:
             self._fazer(lambda: nm.criar_no(self.edificio, pontos[0]), "Nó criado.")
         elif ferramenta == MOVER:

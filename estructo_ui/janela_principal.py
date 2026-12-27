@@ -137,7 +137,7 @@ class CubetaLaje:
 # P.16a: «Dados da fundação» e «Alterar fundação» abrem a janela do lançamento destes, preenchida
 FUNDACOES_EDITAVEIS = ("BlocoEstacas", "Sapata", "Tubulao", "VigaAlavanca")
 NOMES_TIPO_PAINEL = {"BlocoEstacas": "Bloco sobre estacas", "Sapata": "Sapata", "Tubulao": "Tubulão",
-                     "VigaAlavanca": "Viga alavanca"}
+                     "VigaAlavanca": "Viga alavanca", "SoldaMetalica": "Solda"}
 # PLA-50: comandos que o botão direito ou o Enter repetem (os de lançamento e edição na planta)
 REPETIVEIS = frozenset({*OPCOES_DO_COMANDO, "lajes.bordo", "lajes.escada", "lajes.rampa", "pilares.inclinado", "geotecnia.muro_arrimo", "piscinas.parede", "geotecnia.cortina_estacas", "geotecnia.sondagem", "modelagem.abertura", "lajes.furo_capa", "vigas.apoios", "editar.mover", "editar.copiar",
                         "editar.espelhar", "editar.rodar", "editar.escalar", "editar.estender", "desenho.linha", *(f"desenho.{c}" for c in FORMAS_DESENHO),
@@ -2766,7 +2766,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             chapas = next((x for x in e.conjuntos_metalicos if x.id == ident), None)   # AS.9a: telhas e painéis
             if chapas is not None:
                 return chapas
-            detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos) if x.id == ident), None)   # MET.25
+            detalhe = next((x for x in (*e.chapas_metalicas, *e.parafusos_metalicos, *e.soldas_metalicas) if x.id == ident), None)   # MET.25
             if detalhe is not None:
                 return detalhe
             eixo = next((x for x in e.eixos if x.id == ident), None)   # J.3i
@@ -2985,6 +2985,13 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             e = next(e for e in self.projeto.edificios if any(x is o for x in e.conjuntos_metalicos))
             self.inspector.limpar(o.nome, f"{o.tipo}, {fc.descrever(e, o)} Aço › {o.tipo} abre os valores desta macro para mudar. Delete apaga.")
             return
+        if type(objetos[0]).__name__ == "SoldaMetalica" and len(objetos) == 1:            # MET.25r
+            from estructo.aplicacoes import simbolos_de_solda as ss
+            e = next(e for e in self.projeto.edificios if any(x is objetos[0] for x in e.soldas_metalicas))
+            m = next((m for m in ss.marcas(e) if objetos[0].id in m.soldas), None)
+            if m is not None:
+                self.inspector.limpar("Solda de obra" if m.obra else "Solda do conjunto", f"Une {m.lista}. Delete apaga a solda e separa as peças, que ficam no lugar.")
+                return
         painel = self._painel_do_tipo(objetos)
         if painel is not None:
             self.inspector.mostrar(*painel)
@@ -6514,10 +6521,26 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if len(ids) < 2:
             self.statusBar().showMessage("Selecione duas ou mais peças de aço (pilares, vigas, barras ou chapas) e repita o comando", 8000)
             return None
-        janela = JanelaSoldar(e, ids, self._executar_dominio, self)
-        janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        janela.open()
-        return janela
+        from estructo.aplicacoes import simbolos_de_solda as ss
+
+        def acabou(*_):
+            vista.simbolos.mostrar_previa(None)
+            self.mostrar_dica("comando.modificar")
+
+        def abrir(ponto=None):
+            janela = JanelaSoldar(e, ids, self._executar_dominio, self, ponto)
+            janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            if ponto is not None:
+                janela.finished.connect(acabou)
+            janela.open()
+            return janela
+        vista = next((v for v in self._vistas_3d() if v.isVisible() and v.interator is not None and v.cena.edificio is e), None)
+        linhas = ss.linhas_de_contato(e, ids) if vista is not None else []
+        if not linhas:                               # sem o 3D à vista, ou com as peças afastadas: o símbolo vai no lugar automático
+            return abrir()
+        vista.simbolos.pedir_ponto(linhas, abrir, lambda: self.mostrar_dica("comando.modificar"))       # MET.25r
+        self.mostrar_dica("metalica.soldar", "Clique no 3D no lugar da solda. O símbolo + fica nesse ponto. Esc sai.")
+        return None
 
     def separar_pecas(self) -> bool:
         """MET.25: desfaz as soldas das peças selecionadas."""

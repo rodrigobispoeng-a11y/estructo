@@ -48,12 +48,12 @@ EXPLICA = {ps.FABRICA: "As peças saem da fábrica soldadas, com uma marca só (
 
 
 class JanelaSoldar(QDialog):
-    def __init__(self, edificio, ids, executor: Callable, pai: QWidget | None = None) -> None:
-        """`ids`: as peças escolhidas. `executor(diferença)`: True se o modelo mudou."""
+    def __init__(self, edificio, ids, executor: Callable, pai: QWidget | None = None, ponto=None) -> None:
+        """`ids`: as peças escolhidas. `executor(diferença)`: True se o modelo mudou. `ponto`: onde fica o símbolo (MET.25r)."""
         super().__init__(pai)
         self.setObjectName("janelaSoldar")
         self.setWindowTitle("Soldar peças")
-        self.edificio, self.executor = edificio, executor
+        self.edificio, self.executor, self.ponto = edificio, executor, ponto
         todas = ps.pecas(edificio)
         self.pecas = [(i, *todas[i]) for i in dict.fromkeys(ids) if i in todas]
         coluna = QVBoxLayout(self)
@@ -150,7 +150,7 @@ class JanelaSoldar(QDialog):
             return False
         try:
             dif = ps.soldar(self.edificio, self.principal, self.secundarias, self.uniao.valor(), self.tipo.valor(),
-                            self.perna.valor() if self.tipo.valor() == ps.FILETE else 0.0, self.lados.valor(), self.eletrodo.valor())
+                            self.perna.valor() if self.tipo.valor() == ps.FILETE else 0.0, self.lados.valor(), self.eletrodo.valor(), self.ponto)
         except cm.ComandoRecusado as recusa:
             self.aviso.setText(str(recusa)[:1].upper() + str(recusa)[1:] + ".")
             self.aviso.show()

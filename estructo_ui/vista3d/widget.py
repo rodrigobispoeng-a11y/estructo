@@ -403,6 +403,8 @@ class Vista3D(PlanosDeCorte, QWidget):
         self._manipulador = None
         self._apertou_em = None
         self._pedida: frozenset[str] = frozenset()
+        from estructo_ui.vista3d.simbolos import SimbolosNo3D
+        self.simbolos = SimbolosNo3D(self)          # MET.25r: o + de cada conjunto soldado
         coluna.addWidget(self.barra)
 
         self.interator = None
@@ -1049,6 +1051,8 @@ class Vista3D(PlanosDeCorte, QWidget):
                     self._pedir_previa_plano(*interator.GetEventPosition())
                 elif self.modo_medicao is not None and estilo.GetState() == 0:     # J.21: prévia da captura
                     self.previa_de_medicao(*interator.GetEventPosition())
+                elif self.simbolos.pedindo and estilo.GetState() == 0:             # MET.25r
+                    self.simbolos.apontar(*interator.GetEventPosition())
                 elif self.modo_volumetria is not None and estilo.GetState() == 0:   # N.2b: prévia do sólido
                     self.previa_de_volumetria(*interator.GetEventPosition())
                 elif self.preselecao_ligada and estilo.GetState() == 0:          # 27/11/2026: pré-seleção
@@ -1335,6 +1339,9 @@ class Vista3D(PlanosDeCorte, QWidget):
         if self.modo_volumetria is not None and self._volumetria_continua():   # N.2b: ponto do sólido
             self._clique_de_volumetria(x, y)
             return ""
+        if self.simbolos.pedindo:                      # MET.25r: o clique é o lugar da solda
+            self.simbolos.clicar(x, y)
+            return ""
         if self.corte_pela_face:                       # 22/12/2026: o plano nasce na face clicada
             self.criar_plano_na_face(x, y)
             return ""
@@ -1352,6 +1359,9 @@ class Vista3D(PlanosDeCorte, QWidget):
         if marcador is not None and marcador.ids:
             self.elementoClicado.emit(marcador.ids[0], aditivo)
             return marcador.ids[0]
+        if (simbolo := self.simbolos.no_pixel(x, y)) is not None:        # MET.25r
+            self.elementoClicado.emit(simbolo.id, aditivo)
+            return simbolo.id
         elemento = self.escolher_no_pixel(x, y) if self.cena.tem_conteudo else None
         # IFC das disciplinas (27/11/2026): o elemento de IFC mais perto da câmera que a estrutura ganha o clique
         if self.escolha_ifc is not None:
@@ -2539,6 +2549,7 @@ class Vista3D(PlanosDeCorte, QWidget):
         if self.cena.estilo != Vista3D.estilo_projeto:
             self.cena.definir_estilo(Vista3D.estilo_projeto)
         self.cena.carregar(edificio)
+        self.simbolos.mudou()
         self._enquadrar_apos_carga = enquadrar and self.cena.carga_pendente()     # MS.4: a cena chega depois
         self._vista_apos_carga = None
         if modo is not None:
@@ -2630,6 +2641,7 @@ class Vista3D(PlanosDeCorte, QWidget):
 
     def _aplicar_agora(self, diferenca) -> set[str]:
         afetados = self.cena.aplicar(diferenca)
+        self.simbolos.mudou(diferenca)              # MET.25r
         if afetados:
             self.modeloRecarregado.emit()
         self._fundo_desde = None             # IU.F158: o prazo de esperar o fundo conta a partir deste comando
@@ -2736,6 +2748,7 @@ class Vista3D(PlanosDeCorte, QWidget):
             return
         self._desenhar_rotulos_inclinados()
         self._desenhar_nomes_dos_nos()
+        self.simbolos.atualizar()
         self.renderer.atualizar()
         no_fundo = bool(self.renderer.malhas_pendentes() or self.cena.recorte_pendente())
         if no_fundo and not self._relogio_malhas.isActive():

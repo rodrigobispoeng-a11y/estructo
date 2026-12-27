@@ -25,8 +25,9 @@ MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro
 CHAPA, CONTORNO, PARAFUSOS = "chapa", "chapa_contorno", "parafusos"      # MET.25
 DE_PECAS = (CHAPA, CONTORNO, PARAFUSOS)                       # as que capturam cantos e faces das peças
 AJUSTE, AJUSTE_1, AJUSTE_2, AJUSTE_3 = "ajuste", "ajuste_1_ponto", "ajuste_2_pontos", "ajuste_3_pontos"      # MET.34: escolhe peças ou marca pontos para as ferramentas de ajuste
+SOLDAR = "soldar_no_ponto"                                    # MET.25r: o clique dá o lugar do símbolo
 COM_CORPO = (*DE_PECAS, AJUSTE_1, AJUSTE_2, AJUSTE_3)
-PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1, AJUSTE_1: 1, AJUSTE_2: 2, AJUSTE_3: 3}      # a do contorno acaba quando ele fecha
+PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1, SOLDAR: 1, AJUSTE_1: 1, AJUSTE_2: 2, AJUSTE_3: 3}      # a do contorno acaba quando ele fecha
 ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO, AJUSTE)
 PASSO_ORTO = math.radians(45.0)
 
@@ -123,6 +124,8 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
         self.ultimo_clique = None
         self.editor = Editor(self, lambda q: self.na_tela(self.conteudo.vista.no_plano(q)[:2]))
+        from estructo_ui.vista_trabalho.soldar import Simbolos
+        self.simbolos = Simbolos(self)                        # MET.25r
 
     # --- conteúdo -------------------------------------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -177,7 +180,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
 
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
-        if self.editor.apertar(ev):
+        if self.simbolos.apertar(ev) or self.editor.apertar(ev):
             return
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = ev.position()
@@ -209,7 +212,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             self._centro = (self._centro[0] - d.x() / self._escala, self._centro[1] + d.y() / self._escala)
             self.update()
             return
-        if self.editor.mover(ev):
+        if self.simbolos.mover(ev) or self.editor.mover(ev):
             return
         self.apontar(ev.position(), ev.modifiers())
 
@@ -326,6 +329,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self._desenhar_alcas(p)
         if self.alca is not None and self.captura is not None:
             self._marca(p, self.na_tela(self.captura.ponto), self.captura.tipo)
+        self.simbolos.pintar(p)
         self.editor.pintar(p)
         if self.ordem:
             from estructo_ui.vista_trabalho.ligar import pintar_ordem

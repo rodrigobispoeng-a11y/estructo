@@ -730,6 +730,22 @@ def test_a_chapa_trabalhada_volta_dobrada_chanfrada_e_com_o_oblongo():
     assert not list(ps._erros_da_chapa(virada))  # noqa: SLF001
 
 
+def test_a_chapa_com_a_borda_em_bisel_volta_com_o_bisel():
+    """MET.25m. O lado 3 a 20°. No espelho em y, cada canto das duas faces cai no simétrico do canto do modelo, com a frente trocada pela de trás."""
+    from estructo.geometria import ligacao_montada as lgmt
+    g = de_mesa()
+    topo, _console, _pf = montar(g.e)
+    topo.biseis = [(3, 20.0)]
+    m = json.loads(json.dumps(guardada(g, topo).parametros["modelo"]))
+    o = np.array([1.0, 2.0, 3.0])
+    igual, virada = (lgmt._pecas(m, lgmt.Lugar(np.diag([1.0, y, 1.0]), o, []))[0]["C1"] for y in (1.0, -1.0))  # noqa: SLF001
+    assert igual.biseis == [(3, 20.0)] and virada.biseis == [(3, -20.0)]
+    for x, y in ((0, 1), (1, 0)):                            # a face de trás de uma é a da frente da outra
+        for p, q in zip(igual.nas_faces[x], virada.nas_faces[y]):
+            a, b = np.array(igual.ponto(*p, igual.faixa[x])) - o, np.array(virada.ponto(*q, virada.faixa[y])) - o
+            assert b == pytest.approx(a * (1.0, -1.0, 1.0), abs=1e-9)
+
+
 def caixa_da(c):
     p = np.array([c.ponto(x, y, z) for x, y in c.contorno for z in c.faixa])
     return [*p.min(0), *p.max(0)]
@@ -756,3 +772,17 @@ def test_com_valor_por_barra_a_ordem_das_barras_conta():
     assert bl.serve(d, bl.Encontro("", (W310, "A", "B"))) and not bl.serve(d, bl.Encontro("", (W310, "B", "A")))
     d.parametros = {"quantidades": ""}
     assert bl.serve(d, bl.Encontro("", (W310, "B", "A")))
+
+
+# --- a chapa de reforço da alma (MET.25j) --------------------------------------------------------------------------------
+def test_a_chapa_de_reforco_da_alma_tambem_se_guarda_e_volta():
+    from test_macro_reforco_da_alma_met25j import _fazer
+    from test_reforco_da_alma_met25g import _no
+    t, _b, pilar = _no()
+    [x] = _fazer(t, lgm.REFORCO, pilar, espessura=16.0, alem_cima=200.0)
+    d = lb.da_macro(t.e, x)
+    outro, _b, pilar = _no()
+    [nova] = gl.candidatas(outro.e, lgm.REFORCO, [pilar.id])
+    assert [q.tipo for q in lb.para_a_macro(outro.e, bl.Biblioteca(detalhes=[d]), nova)] == [lgm.REFORCO]
+    v = lb.na_macro(d, nova.parametros)
+    assert (v["espessura"], v["alem_cima"], v["alem_baixo"]) == (16.0, 200.0, 150.0)

@@ -23,3 +23,5 @@ no modelo guardado (oráculo: a própria macro no outro nó). Passaram os testes
 Segunda junção (27/12/2026, depois do #2472): a chapa montada à mão guarda também dobras, chanfros, furos oblongos, grade e barra chata; o recorte das mesas leva o
 raio; o detalhe da biblioteca entra sozinho também em «Ligar peças», no enrijecedor posto com um clique e com a alça arrastada valem os valores do usuário; e o nó
 de treliça se guarda só como detalhe do 3D (D-3549).
+
+**Junção de 27/12 (tarde).** A main trouxe a chapa de reforço da alma (MET.25j) e a borda em bisel (MET.25m). As duas entram na biblioteca: a ligação montada guarda o bisel da chapa, e no lugar espelhado ele troca de face com ela.

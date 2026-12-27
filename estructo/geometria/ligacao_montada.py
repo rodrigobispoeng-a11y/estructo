@@ -32,7 +32,7 @@ IGUAL = 0.001                    # m: a diferença entre o perfil da obra e o do
 GIRO = 0.002                     # rad
 APARA = 0.60                     # m que se cortam da ponta que passa da do modelo; mais que isso, o perfil continua do outro lado
 ALCANCE = 0.30                   # m, para saber se a ponta do perfil encosta em alguma coisa
-_TRABALHO = ("perfil", "grade", "barra", "dobras", "bordas", "oblongos")      # da chapa, só quando ela tem
+_TRABALHO = ("perfil", "grade", "barra", "dobras", "bordas", "oblongos", "biseis")      # da chapa, só quando ela tem
 LONGE = 1.50                     # m, das chapas ao nó
 MAXIMO = 10                      # perfis
 FORMA = "os perfis não se encontram como no modelo guardado"
@@ -567,7 +567,7 @@ def _pecas(m: dict, c: Lugar, sufixo: str = "") -> tuple[dict, dict]:
 
 
 def _trabalho(x: dict) -> dict:
-    """O pedaço de perfil, a grade, a barra chata, as dobras, os chanfros e os furos oblongos."""
+    """O pedaço de perfil, a grade, a barra chata, as dobras, os chanfros, os furos oblongos e as bordas em bisel."""
     return {k: [tuple(q) for q in x[k]] if isinstance(x[k], list) else _texto(x[k]) for k in _TRABALHO if k in x}
 
 

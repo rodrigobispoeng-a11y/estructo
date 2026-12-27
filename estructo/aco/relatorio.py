@@ -17,7 +17,8 @@ NOTA_DA_ALMA = ("Alma dos pilares nos nós: cisalhamento entre as mesas das viga
 PENDENTES = ("Não atende", "Não verificada")                   # as de `soldas_do_modelo`
 CHAPA = "MET-08"                                                # MET.22b4: a de nó dos contraventamentos
 SEM_LAJE = "MET-09"                                             # AS.9g: a viga com pinos verificada só com o perfil
-GRANDEZA = {"kN": "forca", "kN·m": "momento"}
+GRANDEZA = {"kN": "forca", "kN·m": "momento", "kN/m": "forca_por_comprimento"}
+PEQUENOS = {"kN·cm": (1000 / 9.80665 / 100, "kgf·m"), "kN·m/m": (1000 / 9.80665, "kgf·m/m")}          # AS.6: com a tela em tf·m, dois zeros não dizem nada
 
 
 def _n(v: float, casas: int = 2) -> str:
@@ -39,6 +40,9 @@ def _valor(v: float, unidade: str) -> str:
     if unidade in GRANDEZA:
         casas = 4 if 0 < abs(rr.un.em_apresentacao(v, GRANDEZA[unidade])) < 0.1 else 2          # momento de ligação pequena sairia «0,00»
         return f"{rr._g(v, GRANDEZA[unidade], casas)} {rr._u(GRANDEZA[unidade])}"
+    if unidade in PEQUENOS and rr._u("momento").startswith("tf"):
+        fator, nome = PEQUENOS[unidade]
+        return f"{_n(v * fator, 1)} {nome}"
     return f"{_n(v, 1 if unidade == 'mm' else 2)} {unidade}".strip()
 
 
@@ -380,7 +384,8 @@ PLURAL = {"Pilar": "Pilares", "Pilar treliçado": "Pilares treliçados", "Viga":
           "Ombreira": "Ombreiras",
           "Longarina de escada": "Longarinas de escada", "Travessa de escada": "Travessas de escada",
           "Degrau de escada": "Degraus de escada", "Pé e topo de escada": "Pé e topo de escada", "Guarda-corpo": "Guarda-corpos", "Escada marinheiro": "Escadas marinheiro",
-          "Escada helicoidal": "Escadas helicoidais"}
+          "Escada helicoidal": "Escadas helicoidais", "Peça de piso": "Peças de piso",
+          "Requadro de piso": "Requadros de piso", "Ligação do requadro": "Ligações do requadro"}
 
 
 def _comprimentos(p: PerfilVerificado) -> str:

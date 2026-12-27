@@ -68,6 +68,7 @@ def em_parede(edificio) -> list[tuple[object, float]]:
 def _apoios(c, edificio, barras: dict, vigas: dict) -> dict[str, float]:
     """{id: comprimento, m} das vigas e barras que ainda existem embaixo do guarda-corpo."""
     from estructo.modelo.barras_metalicas import FORA_DO_PORTICO
+    from estructo.modelo.conjuntos_metalicos import no_piso
     from estructo.modelo.macros_guarda_corpo import ids_dos_apoios
     apoios = {}
     for i in sorted(ids_dos_apoios(c, edificio.conjuntos_metalicos)):
@@ -75,29 +76,46 @@ def _apoios(c, edificio, barras: dict, vigas: dict) -> dict[str, float]:
             apoios[i] = barras[i].comprimento
         elif i in vigas:
             apoios[i] = sum(math.dist(p, q) for p, q in zip(vigas[i].pontos, vigas[i].pontos[1:]))
-    return apoios
+    return _pelos_montantes(c, barras, vigas, apoios) if apoios and no_piso(c, edificio.conjuntos_metalicos) else apoios
+
+
+def _pelos_montantes(c, barras: dict, vigas: dict, apoios: dict) -> dict[str, float]:
+    """AS.6d: no piso o guarda-corpo ocupa só um pedaço de cada viga: o peso vai pela conta de montantes, cada um na viga em que nasce."""
+    from estructo.modelo.macros_guarda_corpo import e_montante
+    retas = {i: [(barras[i].inicio, barras[i].fim)] if i in barras else list(zip(vigas[i].pontos, vigas[i].pontos[1:])) for i in apoios}
+
+    def longe(p, a, b) -> float:
+        d = (b[0] - a[0], b[1] - a[1])
+        k = min(1.0, max(0.0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2)))
+        return math.dist(p[:2], (a[0] + k * d[0], a[1] + k * d[1]))
+    saida: dict[str, float] = {}
+    for k, i in c.barras.items():
+        if e_montante(k) and i in barras:
+            perto = min(retas, key=lambda v: (round(min(longe(barras[i].inicio, a, b) for a, b in retas[v]), 3), v))
+            saida[perto] = saida.get(perto, 0.0) + 1.0
+    return saida or apoios
 
 
 def soltos(edificio) -> list:
-    """As barras de guarda-corpo e de escada marinheiro que não são de macro nenhuma, ou cuja macro perdeu todos os apoios: ninguém sabe onde elas
-    pesam."""
+    """As barras de guarda-corpo e de escada marinheiro e as nervuras de piso que não são de macro nenhuma, ou cuja macro perdeu todos os apoios:
+    ninguém sabe onde elas pesam."""
     from estructo.modelo import barras_metalicas as bm
-    from estructo.modelo.conjuntos_metalicos import GUARDA_CORPO, HELICOIDAL, MARINHEIRO
+    from estructo.modelo.conjuntos_metalicos import GUARDA_CORPO, HELICOIDAL, MARINHEIRO, PISO
     if not any(b.funcao in bm.FORA_DO_PORTICO for b in edificio.barras_metalicas):
         return []
     barras, vigas = {b.id: b for b in edificio.barras_metalicas}, {v.id: v for p in edificio.pavimentos for v in p.vigas}
-    meus = {i for c in edificio.conjuntos_metalicos if c.tipo == GUARDA_CORPO and _apoios(c, edificio, barras, vigas) for i in c.barras.values()}
+    meus = {i for c in edificio.conjuntos_metalicos if c.tipo == PISO or c.tipo == GUARDA_CORPO and _apoios(c, edificio, barras, vigas) for i in c.barras.values()}
     meus |= {i for c in edificio.conjuntos_metalicos if c.tipo == HELICOIDAL or c.tipo == MARINHEIRO and (not c.base or _fixacoes(c, edificio)) for i in c.barras.values()}
     return [b for b in edificio.barras_metalicas if b.funcao in bm.FORA_DO_PORTICO and b.id not in meus]
 
 
 def lidas_pelo_calculo(edificio) -> list:
-    """O que o cálculo lê das macros de escada e de guarda-corpo (o travamento da longarina, a força no corrimão, os degraus e o peso das chapas), para
+    """O que o cálculo lê das macros de escada, de guarda-corpo e de piso (o travamento da longarina, a força no corrimão, os degraus e o peso das chapas), para
     as assinaturas e os hashes: as macros são desenho nas outras (`processamento.FORA_DA_ASSINATURA`). Vazia no edifício sem elas, que fica com as
     assinaturas já gravadas."""
     from dataclasses import asdict
-    from estructo.modelo.conjuntos_metalicos import ESCADA, GUARDA_CORPO, HELICOIDAL, MARINHEIRO
-    macros = [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo in (ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)]
+    from estructo.modelo.conjuntos_metalicos import ESCADA, GUARDA_CORPO, HELICOIDAL, MARINHEIRO, PISO
+    macros = [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo in (ESCADA, GUARDA_CORPO, PISO, MARINHEIRO, HELICOIDAL)]
     if not macros:
         return []
     chapas = {c.id: c for c in edificio.chapas_metalicas}

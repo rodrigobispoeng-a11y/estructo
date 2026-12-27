@@ -174,7 +174,7 @@ def linhas(edificio, criterios=(), f: fb.Fabricacao | None = None) -> list[Linha
         if c.comprada:                                       # a grade de piso (AS.5) e a barra chata (AS.10) não saem do corte de chapa
             continue
         nome = marca if marca not in usadas else f"{marca}-CH"
-        nova = Linha(nome, True, f"{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", c.aco, f.quantas[c], conjuntos=[d.marca for d in donos.get(c, [])],
+        nova = Linha(nome, True, f"{c.rotulo}{_mm(c.largura)} × {_mm(c.altura)} × {_mm(c.t)}", c.aco, f.quantas[c], conjuntos=[d.marca for d in donos.get(c, [])],
                      massa=c.peso, pintura=c.pintura, lugares=donos.get(c, []))
         try:
             iguais = partes.get(id(c)) or _das_avulsas(edificio, c)

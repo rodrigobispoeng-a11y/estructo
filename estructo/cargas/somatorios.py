@@ -40,7 +40,7 @@ from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import elementos as el
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import peso_pecas
-from estructo.cargas import escadas_helicoidais, guarda_corpos
+from estructo.cargas import escadas_helicoidais, guarda_corpos, pisos_metalicos
 from estructo.modelo.barras_metalicas import pavimento_da_barra, pavimento_da_cota, pecas_da_linha
 from estructo.modelo.casos_carga import nome_do_caso
 from estructo.modelo.ids import ordem_estavel
@@ -295,6 +295,7 @@ def somar(projeto, edificio, pavimento_id: str, ocorrencia: int = 1, memo: dict 
                                           f"{texto} (trecho {t[0]:.2f}–{t[1]:.2f} m)".replace(".", ","),
                                           q, ln, q * ln, f"trecho:{k}"))
     _steel_deck(csd.nas_vigas(edificio, pavimento_id, ocorrencia, gama), s)
+    _pisos_metalicos(edificio, pav, ocorrencia, s)
     _escadas(pav, pavimento_id, ocorrencia, gama, s, edificio, escada_na_area_inclinada(projeto, edificio))
     for c in sorted(getattr(pav, "cargas_pontuais", ()), key=ordem_estavel):     # D-461/D-462: só o FZ pesa
         for natureza in el.NATUREZAS_CARGA:
@@ -340,6 +341,33 @@ def _calhas(edificio, pavimento_id: str, s: Somatorio) -> None:
 def _guarda_corpo(apoio, pesos: dict[str, float], s: Somatorio) -> None:
     if q := pesos.get(apoio.id):
         s.parcelas.append(Parcela("Permanente", apoio.id, apoio.nome, "peso do guarda-corpo ou da escada marinheiro", q, 1.0, q))
+
+
+def _pisos_metalicos(edificio, pav, ocorrencia: int, s: Somatorio) -> None:
+    """AS.6 (D-3663): a carga de cada piso de grade ou de chapa nas vigas e nas barras em que ele assenta. Vai aos modelos no trecho que cada
+    peça ocupa (`parte`), não no elemento inteiro."""
+    cargas = pisos_metalicos.cargas(edificio)
+    if not cargas:
+        return
+    donos = {v.id: v for v in pav.vigas}
+    if ocorrencia == 1:
+        donos.update((b.id, b) for b in edificio.barras_metalicas if pavimento_da_barra(edificio, b) == pav.id)
+    for (macro, ident), grupo in _agrupar(cargas, lambda c: (c.macro, c.id)):
+        grupo = [c for c in grupo if c.ocorrencia == ocorrencia]
+        if ident not in donos or not grupo:
+            continue
+        for caso in pisos_metalicos.CASOS:
+            total, metros = sum(c.total(caso) for c in grupo), sum(c.comprimento for c in grupo)
+            if total:
+                s.parcelas.append(Parcela(caso, ident, donos[ident].nome, f"piso {macro}" + (", com o peso dele" if caso == "Permanente" else ""), total / metros, metros,
+                                          total, "piso"))
+
+
+def _agrupar(itens, chave) -> list[tuple]:
+    grupos: dict = {}
+    for x in itens:
+        grupos.setdefault(chave(x), []).append(x)
+    return list(grupos.items())
 
 
 def _barra_metalica(barra, s: Somatorio) -> None:

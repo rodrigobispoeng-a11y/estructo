@@ -1672,8 +1672,8 @@ def cantos_da_chapa(p: Parametros) -> list[tuple[float, float]]:
 
 
 def sobra_minima(s: SecaoAco) -> float:
-    """mm acima da chapa de nó que o apoio que acaba ali tem de ter: no perfil I, nenhum; no tubo e no T, a maior medida da seção (D-4461)."""
-    return 0.0 if s.forma == "I" else 1000 * max(s.h, s.b)
+    """mm acima da chapa de nó que o apoio que acaba ali tem de ter: no perfil I, nenhum; no tubo e no T, a maior medida da seção, e no tubo redondo mais um quarto dela (D-4461)."""
+    return 0.0 if s.forma == "I" else (1250 if s.forma == "TC" else 1000) * max(s.h, s.b)
 
 
 def _trelica(p: Parametros, g: Ligacao) -> None:
@@ -1703,7 +1703,7 @@ def _trelica(p: Parametros, g: Ligacao) -> None:
     pe = [face * X + (meio + k * h / 2) * Z for k in (-1, 1)]
     cantos = _em_medidas(p, contorno)
     if p.fim_do_pilar is not None and 0 <= p.fim_do_pilar < sobra_minima(p.pilar.secao):
-        raise LigacaoInvalida(f"o apoio acaba {_inteiro(p.fim_do_pilar)} mm acima da chapa de nó: o {'T' if no_t else 'tubo'} tem de passar dela pelo menos a altura da seção, "
+        raise LigacaoInvalida(f"o apoio acaba {_inteiro(p.fim_do_pilar)} mm acima da chapa de nó: o {'T' if no_t else 'tubo'} tem de passar dela pelo menos "
                               f"{math.ceil(sobra_minima(p.pilar.secao) - 1e-6)} mm, para a parede que recebe a chapa ter continuação (D-4461)")
     if p.fim_do_pilar is not None and p.fim_do_pilar < 0:
         raise LigacaoInvalida("a chapa de nó passa do topo do pilar: suba o pilar até ela")

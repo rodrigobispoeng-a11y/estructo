@@ -96,7 +96,7 @@ def test_tubo_e_t_que_acabam_pedem_uma_altura_acima_da_chapa(apoio, minimo):
     r = lm.calcular(g, rigidez=False)
     N, V1, V2, _T, M1, M2 = lm.reacao(r.ligacao, r.nos, r.quads, r.peca_do_elemento, pe, r.casos[0].reacoes)
     assert (abs(N), math.hypot(V1, V2), math.hypot(M1, M2)) == pytest.approx((9.31, 10.88, 10.88 * -pe.origem[2] - (9.31 * 0.0495 if apoio == "T" else 0.0)), rel=0.01)
-    with pytest.raises(lm.LigacaoInvalida, match=f"pelo menos a altura da seção, {minimo} mm"):
+    with pytest.raises(lm.LigacaoInvalida, match=f"pelo menos {minimo} mm"):
         lt.montar(replace(p, fim_do_pilar=minimo - 5.0))
 
 
@@ -169,8 +169,9 @@ def _no_do_poste(g) -> lp.Lugar:
 
 @pytest.mark.parametrize("funcao", ("Banzo superior", "Barra"))
 def test_a_sobra_e_medida_no_modelo(funcao):
-    """O alto da chapa fica 40 mm acima do nó: com o topo a 100 mm dele sobram 60, seja qual for a função do banzo. O que passa mais de 2 m segue."""
-    for sobra, fim in ((0.1, 60.0), (0.4, 360.0), (2.5, None)):
+    """O alto da chapa fica 40 mm acima do nó: com o topo a 100 mm dele sobram 60, seja qual for a função do banzo. A partir de duas
+    alturas (304 mm), a sobra fica em 305, e o que passa mais de 2 m segue."""
+    for sobra, fim in ((0.1, 60.0), (0.3, 260.0), (0.4, 305.0), (1.5, 305.0), (2.5, None)):
         x = _no_do_poste(_poste(sobra=sobra, funcao=funcao))
         assert x.calculavel and x.fim_do_pilar == fim
     # rente ao nó, só o que recebe o banzo cresce
@@ -187,11 +188,47 @@ def test_a_sobra_conta_da_chapa_do_calculo():
     y.entrada = {**y.entrada, "altura_chapa": p.altura_chapa + 60.0}
     assert max(z for _x, z in lt.cantos_da_chapa(gd.ler(y.entrada))) > 45.0
     assert il.mudou_no_lugar(y, _no_do_poste(g)).endswith("e o cálculo usou 60 mm")
+    y = aprovada(g, lj.reler(leitura(g), y))
+    assert y.entrada["fim_do_pilar"] < 60.0 and not il.mudou_no_lugar(y, _no_do_poste(g)) and not importar(g).fora
+
+
+def test_chapa_maior_no_apoio_que_acaba_longe():
+    """A partir de duas alturas, a chapa que cresce não muda a conta."""
+    g = _poste(sobra=1.0)
+    y = lj.nova(leitura(g), [_no_do_poste(g)])
+    y.entrada = {**y.entrada, "altura_chapa": gd.ler(y.entrada).altura_chapa + 60.0}
+    y = aprovada(g, y)
+    assert not il.mudou_no_lugar(y, _no_do_poste(g)) and not importar(g).fora
+
+
+def test_chapa_que_passa_do_topo_no_banzo_ingreme():
+    """A 26,6°, a chapa sobe mais para fora do apoio do que na solda: a que passa do topo é recusada, e a do que cresce, não."""
+    g = _poste(sobra=0.1, funcao="Barra")
+    b = next(b for b in g.e.barras_metalicas if b.nome == "B1")
+    b.fim = (26.0, 0.0, 9.5)
+    assert _no_do_poste(g).motivo == "a chapa de nó passaria da ponta de M"
+    b.funcao = "Banzo superior"
+    assert _no_do_poste(g).fim_do_pilar == 10.0 and _no_do_poste(g).cresce
+
+
+def test_na_tela_o_campo_acompanha_a_chapa(qtbot):
+    from estructo_ui.janelas import calculadora_ligacao_metalica as cj
+    g = _poste(sobra=0.1)
+    x = _no_do_poste(g)
+    p = gd.ler(lj.nova(leitura(g), [x]).entrada)
+    calc = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
+    qtbot.addWidget(calc)
+    calc.sobra_do_apoio = lambda q: lp.sobra_dos([x], q)
+    calc.abrir_dados(p, 1.0, 1.0)
+    assert calc.dados().fim_do_pilar == 60.0
+    calc.altura_chapa.setValue(p.altura_chapa + 60.0)
+    assert calc.dados().fim_do_pilar == calc.fim_do_pilar.value() == lp.sobra_dos([x], calc.dados()) < 60.0
 
 
 def test_tubo_que_acaba_perto_da_chapa():
     curto, longo = _no_do_poste(_poste("TQ 100 × 4,75", 0.05)), _no_do_poste(_poste("TQ 100 × 4,75", 0.3))
-    assert "o tubo tem de passar dela pelo menos a altura da seção, 100 mm" in curto.motivo and longo.fim_do_pilar == 260.0
+    assert "o tubo tem de passar dela pelo menos 100 mm" in curto.motivo and longo.fim_do_pilar == 200.0
+    assert "pelo menos 143 mm" in _no_do_poste(_poste("TC 114,30 × 6,30", 0.1)).motivo                 # 1,25 · 114,3 = 142,9
 
 
 @pytest.mark.parametrize("dois_pilares", (False, True))
@@ -227,7 +264,7 @@ def test_o_que_muda_no_apoio_desatualiza():
     # outra barra que segue 1,5 m para cima do montante: ele não acaba mais ali, e também não cresce
     g.e.barras_metalicas.append(bm.BarraMetalica("P9", inicio=(20.0, 0.0, 6.5), fim=(20.0, 0.0, 8.0), perfil=W150, funcao="Barra"))
     agora = next(q for q in lp.lugares(g.e) if q.pecas == x.pecas)
-    assert agora.fim_do_pilar == 1460.0 and not agora.cresce
+    assert agora.fim_do_pilar == 305.0 and not agora.cresce
 
 
 def test_o_banzo_de_baixo_no_pe_do_montante():

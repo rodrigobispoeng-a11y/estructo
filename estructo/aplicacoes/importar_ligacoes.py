@@ -336,7 +336,7 @@ class Situacao:
 def mudou_no_lugar(x: lgp.LigacaoDeProjeto, agora: Lugar | None) -> str:
     """O que mudou no lugar desde o cálculo; vazio quando o encontro e os perfis são os da entrada. `agora`: o lugar lido do modelo."""
     if agora is None:
-        return "o nó não existe mais: uma das peças foi apagada ou mudou de lugar"
+        return "o nó não existe mais: uma das peças foi apagada ou mudou de lugar, ou o apoio passou a acabar perto dele. Apague a ligação e crie outra"
     if agora.no != x.no:
         return agora.motivo or f"o nó mudou de tipo: agora é {NOME_DO_NO[agora.no]}"
     lado = next((q.lado for q in x.lugares if tuple(q.pecas) == agora.pecas), 0)

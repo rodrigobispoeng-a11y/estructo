@@ -246,6 +246,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._previa_atrasada = False                         # a entrada não se lê, e o 3D é o de antes dela
         self._de_lado = False
         self._ultimo_portico = ""
+        self.sobra_do_apoio = None                           # no nó de treliça do projeto: `lt.Parametros` → a sobra do apoio acima da chapa (D-4461)
         self.do_no = None                                    # no joelho e na cumeeira do projeto: posição da chapa → `ligacoes_portico.Medidas` do nó (AS.4i)
         self._la: lt.Parametros | None = None                 # com vigas dos dois lados, a que não está nos campos; os esforços dela, por linha da tabela
         self._casos_la: list[tuple[float, ...]] = []
@@ -371,7 +372,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self.costas.setToolTip("As duas vigas U na mesma linha, viradas para o mesmo lado, como uma viga contínua cortada no apoio. Desmarcado, uma é a outra girada 180° em planta")
         self.fim_do_pilar = campo_numero(SEM_FIM, 5000, SEM_FIM, 0, "mm")
         self.fim_do_pilar.setSpecialValueText("segue")
-        self.fim_do_pilar.setToolTip("Do topo da viga, ou da chapa de nó no apoio da treliça, ao topo do pilar. «segue»: o pilar continua além da ligação. Os parafusos e as soldas só vão até onde há pilar, e o tubo e o T têm de passar da chapa de nó pelo menos a altura da seção")
+        self.fim_do_pilar.setToolTip("Do topo da viga, ou da chapa de nó no apoio da treliça, ao topo do pilar. «segue»: o pilar continua além da ligação. Os parafusos e as soldas só vão até onde há pilar, e o tubo e o T têm de passar da chapa de nó pelo menos a altura da seção (no redondo, 1,25 dela). Na treliça, a partir de duas alturas a conta não muda")
         self.travada = QCheckBox("Travada contra a torção")
         self.travada.setToolTip("Laje, telha ou terças presas na viga U impedem que ela torça. Desmarcado, a ligação resiste sozinha à excentricidade do perfil")
         self.rebaixo = campo_numero(-1000, 1000, 0, 0, "mm")
@@ -2128,6 +2129,8 @@ class CalculadoraLigacaoMetalica(QWidget):
 
     def dados(self) -> lt.Parametros:
         p = self._deste_lado()
+        if self.sobra_do_apoio is not None and p.tipo == lt.TRELICA and p.fim_do_pilar is not None and not self._preenchendo:
+            p = self._com_a_sobra(p)
         if not self._dois():
             return p
         if self.mesmo_detalhe:
@@ -2138,6 +2141,19 @@ class CalculadoraLigacaoMetalica(QWidget):
         if p.apoio == lt.ALMA:                                # atrás da alma está a outra viga
             p, outra = replace(p, enrijecedores=0.0), replace(outra, enrijecedores=0.0)
         return replace(p, outra=replace(outra, mesa_de_baixo=False, fim_do_pilar=None), fim_do_pilar=self._fim_do_pilar(), outra_espelhada=self.costas.isChecked())            # a mesa dela sai da de `p`
+
+    def _com_a_sobra(self, p: lt.Parametros) -> lt.Parametros:
+        """No nó do projeto, a chapa que cresce deixa menos apoio acima dela. A que não se monta fica como está, e a prévia diz o motivo."""
+        try:
+            fim = self.sobra_do_apoio(p)
+        except lm.LigacaoInvalida:
+            return p
+        if fim is None or fim == p.fim_do_pilar:
+            return p
+        self.fim_do_pilar.blockSignals(True)
+        self.fim_do_pilar.setValue(max(fim, 0.0))
+        self.fim_do_pilar.blockSignals(False)
+        return replace(p, fim_do_pilar=fim)
 
     def _deste_lado(self) -> lt.Parametros:
         """A viga dos campos, com a ligação dela."""

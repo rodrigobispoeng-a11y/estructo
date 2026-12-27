@@ -59,6 +59,8 @@ class LigacaoVinculada(QObject):
         c.mesmo_detalhe, c.casos_da_oposta = not x.dois_detalhes, self._com_a_oposta
         if x.no in lgp.DE_PORTICO:
             c.do_no = self._medidas_do_no
+        if x.no == lgp.TRELICA:
+            c.sobra_do_apoio = self._sobra_do_apoio
         for w in (c.viga, c.pilar, c.banzo, c.mesa_de_baixo, c.variavel_viga, c.variavel_pilar, c.aco_viga, c.aco_pilar, c.apoio, c.desnivel, c.rebaixo,
                   c.inclinacao, c.inclinacao_outra, c.ponta_viga, c.ponta_pilar, c.comprimento_viga, c.comprimento_pilar, c.reta_viga, c.reta_pilar, c.outro_lado, c.abre_outro, c.costas, c.fim_do_pilar):
             w.setEnabled(False)
@@ -85,6 +87,11 @@ class LigacaoVinculada(QObject):
         lida = self.controle.leitura(pai=self.calc)
         self.calc._marcar_costas(lj.costas_do_mesmo_lado(lida, self.x))  # noqa: SLF001
         return lj.com_a_oposta(lida, self.x, casos)
+
+    def _sobra_do_apoio(self, p) -> float | None:
+        todos = self.controle.leitura(com_esforcos=False).por_pecas()
+        lugares = [q for x in self.x.lugares if (q := todos.get(tuple(x.pecas))) is not None]
+        return lp.sobra_dos(lugares, p) if lugares else None
 
     def _medidas_do_no(self, chapa: str) -> gp.Medidas:
         """Com a chapa onde a entrada a tem, as da entrada: quem as relê do modelo é a lista. Noutra posição, as do nó de agora."""

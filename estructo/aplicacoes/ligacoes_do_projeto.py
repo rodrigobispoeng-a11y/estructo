@@ -510,7 +510,11 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
     if y.no == lgp.EMENDA:
         _acertar_o_outro_lado(entrada, lugares[0])
     entrada.pop("fim_do_pilar", None)
-    if (fim := lp.fim_do_pilar(lugares, {tuple(q.pecas): q.lado for q in y.lugares}, dif if dois else None)) is not None:
+    if y.no == lgp.TRELICA:
+        fim = lp.sobra_dos(lugares, gd.ler(entrada))         # a chapa pode não ser mais a sugerida
+    else:
+        fim = lp.fim_do_pilar(lugares, {tuple(q.pecas): q.lado for q in y.lugares}, dif if dois else None)
+    if fim is not None:
         entrada["fim_do_pilar"] = fim
     entrada.pop("mesa_de_baixo", None)
     if dif.mesa_de_baixo if dois else lugares[0].mesa_de_baixo:

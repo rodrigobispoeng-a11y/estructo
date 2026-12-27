@@ -182,7 +182,7 @@ class Lugar:
         """mm, da chapa de nó com estes `cantos` (x, z) ao topo do apoio, de 5 em 5 e para baixo; nada quando ele segue."""
         if self.acima_do_no is None:
             return None
-        return _de_cinco(self.acima_do_no - max(z for _x, z in cantos), gl.SOBRA_NO_TOPO if self.cresce else None)
+        return _sobra(self.perfis[1], self.acima_do_no - max(z for _x, z in cantos), self.cresce)
 
     @property
     def entre_as_duas(self) -> float:
@@ -465,6 +465,19 @@ def fim_do_pilar(dos, lado: dict | None = None, dif: DoisLados | None = None) ->
 def _de_cinco(fim: float, menor: float | None = None) -> float:
     fim = 5.0 * math.floor((fim + 0.5) / 5) + 0.0
     return fim if menor is None else max(fim, menor)
+
+
+def _sobra(perfil: str, fim: float, cresce: bool) -> float:
+    """A sobra do apoio acima da chapa de nó. O trecho da análise não passa de duas alturas dele: daí em diante a conta é a mesma, e a sobra fica nisso."""
+    return min(_de_cinco(fim, gl.SOBRA_NO_TOPO if cresce else None), 5.0 * math.ceil(2 * _maior_medida(perfil) / 5))
+
+
+def sobra_dos(lugares, p: lt.Parametros) -> float | None:
+    """`Parametros.fim_do_pilar` do nó de treliça `p` nestes lugares, com a chapa de `p`: o apoio que acaba mais baixo manda."""
+    if all(x.acima_do_no is None for x in lugares):
+        return None
+    cantos = lt.cantos_da_chapa(replace(p, fim_do_pilar=None))
+    return min(s for x in lugares if (s := x.sobra(cantos)) is not None)
 
 
 def _maior_medida(perfil: str) -> float:
@@ -814,10 +827,10 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos
     subir = w.R[:, 0] if tuple(np.round(w.R[:, 0][::-1], 6)) > (0.0, 0.0, 0.0) else -w.R[:, 0]
     # o apoio que acaba logo acima da chapa é visto em pé; nos outros, de cabeça para baixo é o mesmo nó: vale um dos dois, sempre o mesmo
     acaba = gl.acaba_no_banzo(edificio, todas, j, w, [i for i, *_ in barras], no)
+    curvo, chega_curva = getattr(todas[j][1], "flecha", 0.0), any(getattr(todas[i][1], "flecha", 0.0) for i, *_ in barras)
     em_pe = subir if subir[2] > 0 else -subir
-    curvas = any(getattr(todas[i][1], "flecha", 0.0) for i in (j, *(i for i, *_ in barras)))
     # o topo do apoio em pé, medido no modelo; o do que recebe o banzo curvo e não é perfil I fica como na D-4060
-    acima = None if abs(float(em_pe[2])) <= gl.EM_PE or _dupla(w.nome) or curvas and not acaba else _de_peca_em_peca(lidas, w, em_pe, float(np.array(no) @ em_pe))
+    acima = None if abs(float(em_pe[2])) <= gl.EM_PE or _dupla(w.nome) or curvo or chega_curva and pf.perfil(w.nome).forma != "I" else _de_peca_em_peca(lidas, w, em_pe, float(np.array(no) @ em_pe))
     sentidos = (em_pe,) if acima is not None else (subir, -subir)
     Z, deles = max(((Z, _visto_do_no(X, Z, barras)) for Z in sentidos), key=lambda x: [round(b.angulo) for _i, b, *_ in x[1]])
     quem, vistas, erros, dirs = zip(*deles)
@@ -866,8 +879,9 @@ def _no_de_trelica(edificio, todas, lidas, pontas, j: str, w, no, X, barras, dos
     perfis = " e ".join(dict.fromkeys(b.perfil for b in vistas)), w.nome
     fim = None
     if not motivo and acima is not None:
-        fim = _de_cinco(acima - _topo_da_chapa(w.nome, apoio, tuple(vistas)), gl.SOBRA_NO_TOPO if acaba else 0.0)
-        motivo, _pe_ = cabe_a_trelica(w.nome, apoio, tuple(vistas), fim=fim)
+        acaba = acaba or chega_curva and not gl.segue_no_topo(edificio, todas, j, w)
+        fim = _sobra(w.nome, acima - _topo_da_chapa(w.nome, apoio, tuple(vistas)), acaba)
+        motivo = f"a chapa de nó passaria da ponta de {todas[j][1].nome}" if fim < 0 else cabe_a_trelica(w.nome, apoio, tuple(vistas), fim=fim)[0]
     Y = np.cross(Z, X)
     return Lugar((j, *quem), "" if motivo else lgp.TRELICA, _t(no), perfis, tuple(_ponta(i, no, d, np.cross(d, Y)) for i, d in zip(quem, dirs)), motivo,
                  barras=tuple(vistas), apoio=apoio, fim_do_pilar=None if motivo else fim, acima_do_no=acima, cresce=acaba)

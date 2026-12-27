@@ -16,6 +16,7 @@ import numpy as np
 from estructo import criterios as cr
 from estructo import resultados_grupos as rgp
 from estructo.aco import barras as ba
+from estructo.aco import barras_viga_mista as bv
 from estructo.aco import dobrados as do
 from estructo.aco import parafusos_transpasse as ptr
 from estructo.aco import pilar_trelicado as pt
@@ -673,9 +674,9 @@ def _cb(x, m, a, b) -> float:
     return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc), CB_MAXIMO) * 20 + 1e-9) / 20
 
 
-def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, sob_a_laje=None) -> tuple[_Pior, list[str]]:
+def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np.ndarray, sob_a_laje=None, reforco=None) -> tuple[_Pior, list[str]]:
     """`esf`: combinação × estação × (N, Vy, Vz, T, My, Mz) locais; o y local é o x da seção e a tração é positiva. `sob_a_laje`: o diagrama inteiro de
-    My da viga mista, em que o de `esf` só tem o lado negativo."""
+    My da viga mista, em que o de `esf` só tem o lado negativo. `reforco`: combinação × estação, o momento negativo resistente com as barras da laje, zero onde elas não contam."""
     s, dobrado = secao(p.perfil), pf.perfil(p.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO)
     n, vx, vy, mx, my = -esf[..., 0], esf[..., 1], esf[..., 2], esf[..., 4], esf[..., 5]
     pior, avisos = _Pior(), []
@@ -752,6 +753,15 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                              (np.where(mx[c] > 0, mxa[c], 0.0), max(solta, sob_telha, key=lambda q: q.rd) if anexo else solta))
                 for momento, rd in lados:
                     pico = float(momento[dentro].max())
+                    if reforco is not None:                                       # AS.9l5
+                        resiste = np.maximum(rd.rd, reforco[c])
+                        razao_x[c, dentro] = np.maximum(razao_x[c, dentro], momento[dentro] / resiste[dentro])
+                        k = int(np.where(dentro, momento / resiste, -1.0).argmax())
+                        if momento[k] > tol and (MX not in pior or momento[k] / resiste[k] > pior[MX].aproveitamento):
+                            com = reforco[c, k] > rd.rd
+                            pior.por(MX, float(momento[k]), float(resiste[k]), "kN·m", nomes[c], "Perfil com as barras da laje" if com else rd.modo, float(x[k]),
+                                     "L.2.4.1.3" if com else "5.4.2 e Anexo D", (ba.Passo("Perfil sozinho", rd.rd, "kN·m", "5.4.2 e Anexo D"),) if com else rd.passos)
+                        continue
                     razao_x[c, dentro] = np.maximum(razao_x[c, dentro], momento[dentro] / rd.rd)
                     if pico > tol and (MX not in pior or pico / rd.rd > pior[MX].aproveitamento):
                         k = int(np.where(dentro, momento, -1.0).argmax())
@@ -873,7 +883,8 @@ class Verificador:
         self._psi2 = cm.coeficientes_do_projeto(projeto, edificio)[1][2]
         self._tipos = {c.id: c.tipo or cm.TIPO_DO_CASO.get(c.id, cb.VARIAVEL) for c in snap.casos}
         self.edificio = edificio
-        self._sob_laje = mistas.por_peca(edificio, peso_especifico(projeto, edificio)) if edificio.conjuntos_metalicos else {}        # AS.9g
+        self._das_barras, self._gama = None, peso_especifico(projeto, edificio)                                   # AS.9l5
+        self._sob_laje = mistas.por_peca(edificio, self._gama) if edificio.conjuntos_metalicos else {}        # AS.9g
         casos = list(resultados)
         self._fatores = np.array([[sum(f for n, f in c.parcelas if n == caso) for caso in casos] for c in self.ultimas])
         grupos = [(b.id, cm.estacoes(snap, b.id, ccp.ESTACOES)) for p in self.pecas for b in p.barras]
@@ -1435,6 +1446,77 @@ class Verificador:
               if vao.escorada else ["Nervuras ao longo da viga: na concretagem ela só conta com as vigas que chegam para não flambar de lado."] if ao_longo else []),
             f"Prenda a fôrma à mesa a cada 45 cm ou menos ({'L.2.6.3 b' if ao_longo else 'L.2.6.2 b'}). A vibração do piso (Anexo I) sai na janela «Laje de steel deck», com o uso do piso escolhido.", *r.notas], dict(costura=r.costura, escorada=vao.escorada, sugerida=r.sugerida), r.permanente
 
+    def _barras_nos_apoios(self, k: int, p: _Peca, aco: Aco, vao) -> tuple[np.ndarray | None, np.ndarray | float, list[str]]:
+        """AS.9l5: (o momento negativo resistente com as barras da laje sobre os pilares, quanto o momento do apoio cresce com
+        elas em cada estação, as notas)."""
+        presas = self._presas(k)
+        if not any(presas):
+            return None, 1.0, []
+        s, x = secao(p.perfil), self._estacoes[k][1]
+        m, total, cresce, notas = -self._esforcos(k)[..., 4], None, np.ones(len(x)), []
+        distribuida = not any(isinstance(q, vmi.Chegada) for q in vao.obra) and not vao.escorada
+        for ponta, alcance, b in self._barras_da_peca(k, p):
+            if not presas[ponta]:
+                continue
+            texto = f"{b.barra.quantos} ø{b.barra.phi:g} ao longo da viga, em {b.barra.t1 - b.barra.t0:.2f} m de laje".replace(".", ",")
+            lado = f"x = {0.0 if ponta == 0 else p.L:.2f} m".replace(".", ",")
+            if len(b.pontas) == 2:
+                mais = bv.acrescimo(s, b.area, vao.laje.altura - b.topo)
+                cresce[x <= p.L / 2 if ponta == 0 else x >= p.L / 2] = mais
+                texto += f"; o momento do apoio conta {100 * (mais - 1):.0f} % a mais, que elas puxam para ele" if mais >= 1.005 else ""
+            porque, resiste, r = bv.porque_nao(s, aco, b), None, None
+            if not porque:
+                pinos = bv.forca_dos_pinos(vao.laje, vao.linhas, x, m, p.L, ponta, alcance, b.barra.phi)
+                resiste, r = bv.no_apoio(s, aco, vao.laje, x, m, p.L, ponta, b, distribuida, pinos, self._pinos_do_outro_lado(k, p, ponta, b))
+                porque = "" if r is not None else ("os pinos dos dois lados do pilar, até onde as barras se ancoram, não dão a força delas, a alma é esbelta ou a mesa de baixo "
+                                                   "flamba de lado (L.2.4 e L.2.5)")
+            if porque:
+                notas.append(f"Barras no apoio em {lado}: {texto}, só para a fissura. Não contam na resistência: {porque}.")
+                continue
+            total = resiste if total is None else np.maximum(total, resiste)
+            notas.append(f"Barras no apoio em {lado}: {texto}, contadas na resistência: {f'{r.forca:.0f}'} kN e MRd = {f'{r.mrd:.1f}'.replace('.', ',')} kN·m (L.2.4). A ligação ao pilar "
+                         "não conta com elas.")
+        return total, cresce, notas
+
+    def _barras_da_peca(self, k: int, p: _Peca) -> list[tuple]:
+        """[(a ponta 0 ou −1 da peça, o que as barras andam no vão dela, as barras)]."""
+        if self._das_barras is None:
+            self._das_barras = bv.por_ponta(self.edificio, self._gama)
+        chave = p.elemento.id, p.barras[0].origem[0].ocorrencia
+        if not (dela := self._das_barras.get(chave)):
+            return []
+        saida = []
+        onde = [self._no_eixo(p, self._sob_laje[chave][0], no) for no in (p.barras[0].no_i, p.barras[-1].no_j)]
+        for ponta, aqui, outra in ((0, *onde), (-1, *reversed(onde))):
+            achada = next((q for q in dela if abs(q[0].x - aqui) < bv.APOIO and (q[0].outra - aqui) * (outra - aqui) > 0), None)
+            if achada is not None:
+                saida.append((ponta, *achada[1:]))
+        return saida
+
+    def _pinos_do_outro_lado(self, k: int, p: _Peca, ponta: int, b) -> np.ndarray:
+        """kN que os pinos do vão vizinho passam às mesmas barras, por combinação de `k`; zero se ele não trabalha com a laje."""
+        nomes = self._nomes_da(k)
+        donos = {(q.id, q.ocorrencia) for q, _a in b.pontas}
+        for j, q in enumerate(self.pecas):
+            if j == k or not q.barras or q.motivo or q.continua is not None or (q.elemento.id, q.barras[0].origem[0].ocorrencia) not in donos:
+                continue
+            for dela, alcance, outra in self._barras_da_peca(j, q):
+                if outra is not b:
+                    continue
+                _q, aco, _f = self._com(j, "")
+                try:
+                    vao, _porque = self._mista(j, q, aco)
+                except ba.NaoPrevisto:
+                    vao = None
+                if vao is None:
+                    return np.zeros(len(nomes))
+                kn = bv.forca_dos_pinos(vao.laje, vao.linhas, self._estacoes[j][1], -self._esforcos(j)[..., 4], q.L, dela, alcance, b.barra.phi)[:, dela]
+                por: dict[str, float] = {}
+                for nome, v in zip(self._nomes_da(j), kn):
+                    por[nome] = min(v, por.get(nome, math.inf))
+                return np.array([por.get(nome, min(kn)) for nome in nomes])
+        return np.zeros(len(nomes))
+
     def _direcoes(self, p: _Peca):
         """As flechas da peça: a descida e, no fechamento, a do vento, na direção da altura da seção (Tabela B.1)."""
         yield "Flecha", (0.0, 0.0, -1.0)
@@ -1538,12 +1620,15 @@ class Verificador:
             if vao is not None:                                                   # o perfil sozinho responde pelo resto: a sucção do vento e o apoio com momento
                 esforcos = esforcos.copy()
                 esforcos[..., 4] = np.where(np.abs(inteiro) > MOMENTO_NA_PONTA * np.abs(inteiro).max(), np.maximum(inteiro, 0.0), 0.0)
-            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos, None if vao is None else inteiro)
+            reforco, cresce, das_barras = self._barras_nos_apoios(k, p, aco, vao) if vao is not None else (None, 1.0, [])
+            if vao is not None:
+                esforcos[..., 4] *= cresce
+            pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], esforcos, None if vao is None else inteiro, reforco)
             if vao is not None:
                 com_a_laje, mais_notas, mais_dados, permanente = self._verificar_mista(k, p, aco, vao, fator)
                 dados.update(mais_dados)
                 pior.update(com_a_laje)
-                notas = [*notas, *mais_notas]
+                notas = [*notas, *mais_notas, *das_barras]
             else:
                 if porque := dados["sem_laje"]:
                     notas = [*notas, f"Viga mista não considerada: {porque}. A verificação é a do perfil sozinho."]

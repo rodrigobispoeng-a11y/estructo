@@ -58,9 +58,9 @@ def entre_nulos(x, m) -> tuple[float, float]:
     return nulo(-1), nulo(1)
 
 
-def armadura_da_fissura(tc: float, fck: float) -> float:
-    """mm²/m de laje sobre o apoio, em barras de 10 mm: L.5.2.1 com k = 0,8, ks = 0,9 e kc = 1, para fissura de 0,3 mm."""
-    tensao = min(416 * WK ** 0.6 * math.sqrt(fck / BARRA), CA50)
+def armadura_da_fissura(tc: float, fck: float, wk: float = WK, phi: float = BARRA) -> float:
+    """mm²/m de laje sobre o apoio, em barras de `phi` mm: L.5.2.1 com k = 0,8, ks = 0,9 e kc = 1, para fissura de `wk` mm."""
+    tensao = min(416 * wk ** 0.6 * math.sqrt(fck / phi), CA50)
     return 0.8 * 0.9 * FCT * tc * 1e6 / tensao
 
 
@@ -175,7 +175,8 @@ def verificar(s: SecaoAco, aco: Aco, laje: vm.Laje, vao: float, linhas, obra, x,
     r.sugerida = vm.contraflecha_sugerida(vao, r.permanente if escorada else da_obra, r.permanente, lambda c: vm.atendem(flechas, c, x, vao, vao / limite))
     r.verificacoes += [v for v in (vm._atende(*q) for q in vm.disposicoes(s, laje)) if not v.ok]                                                  # noqa: SLF001
     fissura = f"{armadura_da_fissura(laje.tc, laje.fck) / 100:.1f}".replace(".", ",")
-    r.notas.append(f"A laje conta só no trecho de momento positivo (L.1.1.2 d); junto dos apoios trabalha o perfil sozinho. Barras ao longo da viga, em cima, sobre os "
-                   f"apoios com momento negativo: {fissura} cm²/m (CA-50, ø10) para fissura de 0,3 mm (L.5.2).")
+    r.notas.append(f"A laje conta só no trecho de momento positivo (L.1.1.2 d); junto dos apoios trabalha o perfil, sozinho ou com as barras da laje. Ao longo da viga, em "
+                   f"cima, sobre os apoios com momento negativo, {fissura} cm²/m (CA-50, ø10) seguram a fissura em 0,3 mm (L.5.2); a prancha da laje as desenha, descontada a tela, com as "
+                   "barras sobre os apoios em «Automática».")
     r.notas.append("As vigas que chegam junto dos apoios têm de segurar também a mesa de baixo do perfil, que ali é a comprimida.")
     return r

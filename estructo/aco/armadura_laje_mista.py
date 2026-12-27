@@ -96,6 +96,11 @@ class DaArea:
     tela_fraca: str = ""                      # o aviso da tela, que também vai à lista de material
     distribuicao: object = None               # as barras da carga concentrada (AS.9i)
     vezes: int = 1                            # quantas iguais a planta representa
+    nas_vigas: list = field(default_factory=list)          # AS.9l5: `barras_viga_mista.NaViga`, ao longo das vigas mistas, sobre os pilares
+
+    @property
+    def barras(self) -> list[NoApoio]:
+        return [*self.apoios, *(b.barra for b in self.nas_vigas)]
 
     @property
     def massa_tela(self) -> float:
@@ -104,7 +109,7 @@ class DaArea:
 
     @property
     def massa_barras(self) -> float:
-        return sum(a.quantos * a.comprimento * a.phi ** 2 for a in self.apoios) * math.pi / 4e6 * ACO + self.massa_distribuicao
+        return sum(a.quantos * a.comprimento * a.phi ** 2 for a in self.barras) * math.pi / 4e6 * ACO + self.massa_distribuicao
 
     @property
     def massa_distribuicao(self) -> float:
@@ -154,6 +159,8 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DaArea]:
     for i, x in enumerate(saida):
         _barras(edificio, saida, plano, ao_lado[i], i, gama)
     _nas_paralelas(saida, plano, ao_lado)
+    from estructo.aco import barras_viga_mista as bv                         # AS.9l5
+    bv.nas_areas(edificio, saida, plano, gama)
     for x in saida:
         if x.distribuicao is not None and _sobra(x) < 0:
             x.avisos.append(f"a armadura de distribuição encosta na armadura de cima: a laje precisa de mais {num(math.ceil(-_sobra(x) / 5) * 0.5, 1)} cm")
@@ -163,7 +170,7 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DaArea]:
 def _sobra(x: DaArea) -> float:
     """mm livres entre as barras de distribuição e as de cima (tela e, por baixo dela, as barras N)."""
     from estructo.aco.carga_concentrada_deck import SOBRE_A_FORMA
-    em_cima = 1000 * x.cobrimento + 2 * TELAS_Q[x.tela][0] + max((a.phi for a in x.apoios), default=0.0)
+    em_cima = 1000 * x.cobrimento + 2 * TELAS_Q[x.tela][0] + max((a.phi for a in x.barras), default=0.0)
     return 1000 * (x.valores["laje"] - x.produto.altura - SOBRE_A_FORMA) - em_cima - x.distribuicao.phi
 
 

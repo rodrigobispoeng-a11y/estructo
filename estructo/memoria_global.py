@@ -131,6 +131,9 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
             from estructo.modelo import vigas_mistas
             if mistas := vigas_mistas.assinatura(edificio):              # AS.9g
                 campos["vigas_mistas"] = mistas
+                from estructo.aco import barras_viga_mista
+                if barras := barras_viga_mista.assinatura(edificio):     # AS.9l5
+                    campos["barras_viga_mista"] = barras
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

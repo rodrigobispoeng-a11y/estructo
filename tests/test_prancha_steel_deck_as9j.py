@@ -30,7 +30,9 @@ def test_armadura_da_area():
     # apoios em 0, 3, 6, 9 e 12 m: barras nos três de dentro, com 3/4 m para cada lado, em 5 m
     assert [a.nome for a in x.apoios] == ["V5", "V6", "V7"] and x.tela == "Q75" and (x.phi, x.passo) == (6.3, 0.20)
     assert all(a.comprimento == pytest.approx(1.50) and a.quantos == 26 for a in x.apoios)
-    assert x.massa_barras == pytest.approx(3 * 26 * 1.5 * math.pi / 4 * 0.0063 ** 2 * 7850)
+    # AS.9l5: mais as que correm ao longo de V1 a V4, rígidas nos pilares, contadas em test_barras_viga_mista_as9l5
+    das_vigas = sum(b.barra.quantos * b.barra.comprimento for b in x.nas_vigas) * math.pi / 4 * 0.008 ** 2 * 7850
+    assert x.massa_barras == pytest.approx(3 * 26 * 1.5 * math.pi / 4 * 0.0063 ** 2 * 7850 + das_vigas)
     assert x.area == pytest.approx(12.4 * 5) and x.massa_tela == pytest.approx(62 * 1.21)
     assert x.concreto == pytest.approx(62 * 0.1125) and x.borda == pytest.approx(2 * (12.4 + 5))
 

@@ -55,7 +55,7 @@ def areas(edificio, gama: float = 25.0) -> list[al.DaArea]:
 
 def _forma(edificio, x: al.DaArea) -> tuple:
     return (tuple(np.round(x.face.regiao.exterior.coords, 3).ravel()), tuple((a.nome, a.peca(edificio)[0].perfil, round(a.s, 3), round(a.t0, 3), round(a.t1, 3)) for a in [*x.face.donos, *x.face.paralelas]),
-            tuple(x.apoios), round(x.borda, 2))
+            tuple(x.barras), round(x.borda, 2))
 
 
 def nome_da_planta(x: al.DaArea, todas) -> str:
@@ -96,7 +96,7 @@ def _base(o, x: al.DaArea, nome: str, com_chapas: bool) -> _Base:
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
     laje = caixa
-    pontas = [_da_barra(q, a)(a.t0, a.s + d) for a in x.apoios for d in (-a.antes, a.depois)] if com_chapas else []
+    pontas = [_da_barra(q, a)(a.t0, a.s + d) for a in x.barras for d in (-a.antes, a.depois)] if com_chapas else []
     if pontas:                                                               # as barras que entram na laje vizinha
         caixa = (*(min(caixa[k], *(p[k] for p in pontas)) for k in (0, 1)), *(max(caixa[2 + k], *(p[k] for p in pontas)) for k in (0, 1)))
     chapas = [c for c in fc.paginar(o.edificio, x.macro).chapas if c.face == x.numero]
@@ -169,7 +169,9 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     pinos = sum(t.quantos for t in mistas.trechos(o.edificio)[0] if t.macro_id == x.macro.id and t.face == x.numero)
     paralelas = {id(a) for a in face.paralelas}
     # o sentido das nervuras
-    c0, c1 = q(lt * 0.93, ls * 0.04), q(lt * 0.93, min(ls * 0.04 + 25.0 * f.mm, ls * 0.4))
+    das_bordas = [y.barra.t1 for y in x.nas_vigas if y.barra.paralela and y.barra.t0 < ls * 0.04]
+    comeco = max([ls * 0.04, *(k + 7.0 * f.mm for k in das_bordas)])
+    c0, c1 = q(lt * 0.93, comeco), q(lt * 0.93, min(comeco + 25.0 * f.mm, max(ls * 0.4, comeco + 8.0 * f.mm)))
     f.prim(N_QUADRO, "Linha", [c0, c1])
     mv.seta_cheia(f, N_QUADRO, c1, c0)
     mv.seta_cheia(f, N_QUADRO, c0, c1)
@@ -179,7 +181,7 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     _marcas_dos_cortes(f, oc, x, q, lt, ls, evitar, (dt.emenda(o, x) or [None])[0])
     mesas = {(a.nome, round(a.s, 3)): meia for a, meia, *_r in b.vigas}
     barras = []
-    for a in x.apoios:
+    for a in x.barras:
         qa = _da_barra(q, a)
         texto = texto_da_barra(x, a)
         w, mesa = _largura(texto, sd.TEXTO_MM) * f.mm, mesas.get((a.nome, round(a.s, 3)), 0.1)
@@ -200,6 +202,15 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
         mv.seta_cheia(f, N_QUADRO, p1, p0)
         mv.seta_cheia(f, N_QUADRO, p0, p1)
         barras.append((a, qa, texto, w, comeca))
+    # ao longo da viga mista, a barra da ponta da faixa, longe do nome e da mesa dela; todas antes dos textos, porque nos cantos elas se cruzam
+    das_vigas, fora = [], 4.0 * f.mm
+    for a, qa, texto, w, comeca in barras[len(x.apoios):]:
+        t, para = min(((a.t0, -fora), (a.t1, fora)), key=lambda c: (not _na_laje(face, a, c[0] + c[1]),
+                                                                    _ocupacao(f, oc, qa, w, c[0], comeca, _por_fora(f, qa, w, *c, comeca))))
+        _linha_da_barra(f, oc, a, qa, t)
+        das_vigas.append((a, qa, texto, w, comeca, t, _por_fora(f, qa, w, t, para, comeca)))
+    for a, qa, texto, w, comeca, t, lado in das_vigas:
+        _texto_da_barra(f, oc, qa, texto, w, t, _comeco(f, oc, a, qa, w, t, comeca, lado), lado)
     # cada grupo de chapas iguais com a linha de ponta a ponta, a quantidade, a marca da lista e o código; a chapa fina ganha uma chamada, no fim
     finas = []
     for grupo in _em_grupos(chapas, marcas):
@@ -226,18 +237,16 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
             d = (1.7 - 3.4 * k) * f.mm
             f.texto(N_MARCA, texto, (onde[0], onde[1] + d) if em_x else (onde[0] - d, onde[1]), angulo=0.0 if em_x else math.pi / 2)
         oc.caixa(onde[0] - rx, onde[1] - ry, onde[0] + rx, onde[1] + ry)
-    for k, (a, qa, texto, w, comeca) in enumerate(barras):
+    for k, (a, qa, texto, w, comeca) in enumerate(barras[:len(x.apoios)]):
         # entre as posições possíveis, a do texto mais livre; nas que atravessam as chapas, logo depois de uma junta
         prefere = a.t0 + (a.t1 - a.t0) * (0.30 if k % 2 else 0.42)
         possiveis = np.linspace(0.05, 0.95, 37) * (a.t1 - a.t0) + a.t0 if a.paralela else [j + 2.5 * f.mm for j in juntas if a.t0 < j + 2.5 * f.mm < a.t1] or [prefere]
-        meio = min(possiveis, key=lambda t: (round(_ocupacao(f, oc, qa, w, t, comeca), 2) + abs(t - prefere) / (a.t1 - a.t0)))
-        p0, p1 = qa(meio, a.s - a.antes), qa(meio, a.s + a.depois)
-        f.prim(N_FURO, "Linha", [p0, p1])
-        oc.reta(p0, p1)
-        onde, angulo, fim = _ao_lado_da_barra(f, qa, w, meio, comeca)
-        f.texto(N_MARCA, texto, onde, angulo=angulo)
-        oc.caixa(*np.minimum(onde, fim) - 6.0 * f.mm, *np.maximum(onde, fim) + 6.0 * f.mm)
-    _nomes_das_vigas(b, paralelas)
+        outro = 2 * a.s - comeca - w                                         # do outro lado da viga
+        meio, comeca = min(((t, s) for t in possiveis for s in ((comeca, outro) if a.paralela and a.antes and a.depois else (comeca,))),
+                           key=lambda c: 4 * round(_ocupacao(f, oc, qa, w, *c), 2) + abs(c[0] - prefere) / (a.t1 - a.t0) + 0.05 * (c[1] != comeca))
+        _linha_da_barra(f, oc, a, qa, meio)
+        _texto_da_barra(f, oc, qa, texto, w, meio, comeca)
+    _nomes_das_vigas(b, face, paralelas)
     for c, textos, t in finas:
         mv.chamada_livre(f, oc, textos, q(t, _s_da_marca(face, c)))
     bx0, by0, bx1, _by1 = f.caixa()
@@ -247,7 +256,30 @@ def planta(o, x: al.DaArea, nome: str, itens, tabela, ordem: int):
     return _documento(f, nome, MONTAGEM, ordem)
 
 
-def _nomes_das_vigas(b: _Base, paralelas) -> None:
+def _linha_da_barra(f: _Folha, oc: mv.Ocupado, a: al.NoApoio, q, t: float) -> None:
+    p0, p1 = q(t, a.s - a.antes), q(t, a.s + a.depois)
+    f.prim(N_FURO, "Linha", [p0, p1])
+    oc.reta(p0, p1)
+
+
+def _texto_da_barra(f: _Folha, oc: mv.Ocupado, q, texto: str, w: float, t: float, comeca: float, lado: float = 1.0) -> None:
+    onde, angulo, ponta = _ao_lado_da_barra(f, q, w, t, comeca, lado)
+    f.texto(N_MARCA, texto, onde, angulo=angulo)
+    outra = 2 * np.array(onde) - ponta
+    oc.caixa(*np.minimum(outra, ponta) - 2.5 * f.mm, *np.maximum(outra, ponta) + 2.5 * f.mm)
+
+
+def _comeco(f: _Folha, oc: mv.Ocupado, a: al.NoApoio, q, w: float, t: float, comeca: float, lado: float) -> float:
+    """Onde começa, ao longo da barra, o texto mais livre."""
+    de, ate = a.s - a.antes, a.s + a.depois - w
+    lugares = [comeca, *(np.linspace(de, ate, 24) if ate > de else ())]
+    return float(min(lugares, key=lambda s: 4 * round(_ocupacao(f, oc, q, w, t, s, lado), 2) + abs(s - comeca) / max(a.comprimento, w)))
+
+
+def _nomes_das_vigas(b: _Base, face, paralelas) -> None:
+    borda = [b.q(*p) for p in face.regiao.exterior.coords]                # o nome da viga da borda não fica em cima dela
+    for p0, p1 in zip(borda, borda[1:]):
+        b.oc.reta(p0, p1)
     for a, meia, perfil, t0, t1 in b.vigas:
         qa = _da_barra(b.q, a, id(a) in paralelas)
         mp.marca_ao_longo(b.f, b.oc, f"{a.nome}  {perfil}", qa(t0, a.s), qa(t1, a.s), meia)
@@ -326,7 +358,7 @@ def pinos(o, x: al.DaArea, nome: str, tabela, ordem: int):
         na_folha = [b.q(*p) for p in r.exterior.coords]
         for p0, p1 in zip(na_folha, na_folha[1:]):
             oc.reta(p0, p1)
-    _nomes_das_vigas(b, {id(a) for a in x.face.paralelas})
+    _nomes_das_vigas(b, x.face, {id(a) for a in x.face.paralelas})
     bx0, by0, bx1, _by1 = f.caixa()
     vezes = f" ({x.vezes}×)" if x.vezes > 1 else ""
     mv.titulo(f, f"PINOS DA LAJE DE STEEL DECK - {nome.partition(' - ')[2]}{vezes}", (bx0, by0 - 6.0 * f.mm))
@@ -410,20 +442,32 @@ def _s_da_marca(face, c) -> float:
     return s0 + 0.62 * (s1 - s0)
 
 
-def _ocupacao(f: _Folha, oc: mv.Ocupado, q, w: float, t: float, s: float) -> float:
+def _ocupacao(f: _Folha, oc: mv.Ocupado, q, w: float, t: float, s: float, lado: float = 1.0) -> float:
     """O que já há embaixo do texto de `w` metros."""
-    centro, angulo, _p = _ao_lado_da_barra(f, q, w, t, s)
+    centro, angulo, _p = _ao_lado_da_barra(f, q, w, t, s, lado)
     d, r = np.array([math.cos(angulo), math.sin(angulo)]), 0.6 * sd.TEXTO_MM * f.mm
     return sum(oc.peso((*(m - r), *(m + r))) for k in np.linspace(-0.5, 0.5, 13) for m in [np.array(centro) + d * w * k])
 
 
-def _ao_lado_da_barra(f: _Folha, q, w: float, t: float, s: float):
-    """O centro do texto de `w` metros que começa em `s`, o ângulo e a ponta de cá."""
+def _por_fora(f: _Folha, q, w: float, t: float, para: float, s: float) -> float:
+    """O lado da barra em `t` que põe o texto para o lado de `para`."""
+    centro, _angulo, ponta = _ao_lado_da_barra(f, q, w, t, s)
+    return 1.0 if float(np.dot(np.array(centro) - ponta, np.array(q(t + para, s)) - ponta)) > 0 else -1.0
+
+
+def _na_laje(face, a: al.NoApoio, t: float) -> bool:
+    fim = face.regiao.bounds[2 if a.paralela else 3]
+    s = (max(a.s - a.antes, 0.0) + min(a.s + a.depois, fim)) / 2             # o meio do que fica nesta área
+    return face.regiao.contains(Point(*((s, t) if a.paralela else (t, s))))
+
+
+def _ao_lado_da_barra(f: _Folha, q, w: float, t: float, s: float, lado: float = 1.0):
+    """O centro do texto de `w` metros que começa em `s`, por cima da barra ou, com `lado` −1, por baixo, o ângulo e a ponta de cá."""
     a, d = np.array(q(t, s)), np.array(q(t, s + 1.0)) - np.array(q(t, s))
     angulo = math.atan2(d[1], d[0])
     if angulo > math.pi / 2 + 1e-6 or angulo <= -math.pi / 2 + 1e-6:
         angulo += math.pi if angulo < 0 else -math.pi
-    acima = np.array([-math.sin(angulo), math.cos(angulo)]) * 1.8 * f.mm
+    acima = np.array([-math.sin(angulo), math.cos(angulo)]) * lado * 1.8 * f.mm
     return tuple(a + d * w / 2 + acima), angulo, a
 
 
@@ -432,7 +476,7 @@ def texto_da_barra(x: al.DaArea, a: al.NoApoio) -> str:
 
 
 def posicao(x: al.DaArea, a: al.NoApoio) -> str:
-    return f"N{list(dict.fromkeys(_barra(b) for b in x.apoios)).index(_barra(a)) + 1}"
+    return f"N{list(dict.fromkeys(_barra(b) for b in x.barras)).index(_barra(a)) + 1}"
 
 
 def _barra(a: al.NoApoio) -> tuple:
@@ -536,7 +580,7 @@ def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: 
     _d, y = tabela(f, x0, y, "CHAPAS E PINOS", (("MARCA", 16), ("QUANT.", 14), ("PRODUTO", 44), ("LARGURA (mm)", 24), ("COMPRIMENTO (mm)", 32), ("CORTE", 20), ("kg", 18)),
                    linhas, f"TOTAL {_dec(sum(i.massa for i in itens), 1)} kg")
     por: dict[tuple, int] = {}
-    for a in x.apoios:
+    for a in x.barras:
         k = (posicao(x, a), a.phi, a.comprimento)
         por[k] = por.get(k, 0) + a.quantos * x.vezes
     linhas = [[n, f"ø{_bitola(phi)} CA-50", str(k), _mm(c * 100), _dec(k * c, 1), _dec(k * c * math.pi / 4e6 * phi ** 2 * al.ACO, 1)] for (n, phi, c), k in por.items()]
@@ -557,6 +601,8 @@ def _quadros(f: _Folha, x: al.DaArea, itens, giro: float, tabela, x0: float, y: 
              *([f"DISTRIBUIÇÃO: {cc.texto_das_barras(x.distribuicao)}, em toda a laje, para a carga concentrada de {_dec(v['carga_concentrada'], 1)} kN; o peso não "
                 "conta os traspasses."] if x.distribuicao is not None else []),
              *(["Barras N em cima, junto da tela, atravessando as vigas."] if x.apoios else []),
+             *([f"{', '.join(dict.fromkeys(posicao(x, b.barra) for b in x.nas_vigas))}: em cima, ao longo das vigas mistas, sobre os pilares; afaste as que batem no pilar "
+                "para os lados dele, sem cortar."] if x.nas_vigas else []),
              *([f"{', '.join(fissura)}: controle da fissura, sem contar na resistência."] if fissura else []),
              *(["A armadura do balanço é resistente e conta a carga por área" + (" e a concentrada" if v["carga_concentrada"] else "") + "; parede ou guarda-corpo na ponta não entra."] if any(a.balanco for a in x.apoios) else []),
              *([GIRADA.format(_dec(giro, 1))] if giro else []),

@@ -152,6 +152,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.28d Cantoneiras na alma pelas macros e no «Importar ligações»; ligação típica dos critérios na viga inclinada e no pilar U (D-3421)
 - [x] MET.28e Cantoneiras soldadas na calculadora, no detalhe e no «Importar ligações»; motivo da ligação típica que não coube (D-3422)
 - [x] MET.28f Chapa de topo em viga com viga na calculadora, com a viga recortada nos elementos finitos (D-3670)
+- [x] MET.28g Filas de parafusos não alinhadas com vigas de alturas muito diferentes nos dois lados, na calculadora e no 3D (D-4200)
+- [ ] MET.28g2 Comparar com o CYPE Connect a chapa de topo e a cantoneira soldada em viga com viga (D-3422 e D-3670)
 - [x] MET.25b Resistência das soldas lançadas com os esforços do pórtico, símbolo de solda (AWS A2.4) nas vistas dos conjuntos e `IfcElementAssembly` por conjunto no IFC (D-3410 a D-3412). Pronto com ok visual
 - [x] MET.25c Soldas lançadas no processamento global, na Central de avisos e no relatório dos perfis; força da mesa da viga nos enrijecedores (D-3413). Pronto com ok visual
 - [x] MET.25d Solda do enrijecedor com o desconto do que a mesa e a alma do pilar resistem sozinhas (NBR 8800, 5.7; D-3414) e com a viga de altura variável (D-3415)

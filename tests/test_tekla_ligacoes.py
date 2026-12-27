@@ -172,6 +172,42 @@ def test_raio_na_barra_de_cabeca_para_baixo(g, angulo):
     assert q[2] == min(p[2] for p in corte["contorno"]) and q[1] == max(p[1] for p in corte["contorno"])
 
 
+@pytest.mark.parametrize("virada", [False, True])
+@pytest.mark.parametrize("sobe", [-0.5, 0.0, 0.03, 0.5])
+@pytest.mark.parametrize("de_lado", [0.0, 0.1])
+def test_raio_na_ponta_fora_do_esquadro(g, sobe, de_lado, virada):
+    """Na viga inclinada ou oblíqua o envio alonga a peça até o plano que a corta. O canto redondo continua no fim do recorte e na borda da alma, e o corte passa
+    da ponta alongada, sem deixar um toco de mesa."""
+    z = 4.0 - pf.perfil("W 200 × 15,0").h / 2000
+    pontas = [(4.5, 0.0, z), (4.5 + de_lado, 5.0, z + sobe)]
+    inicio, fim = pontas[::-1] if virada else pontas
+    b = bm.BarraMetalica("B9", inicio=inicio, fim=fim, perfil="W 200 × 15,0")
+    g.e.barras_metalicas.append(b)
+    [x] = fazer(g, lgm.SIMPLES, b, g.v1, recorte_raio=20.0, **DUAS_MESAS)
+    [d] = _de(edificio_para_tekla(g.e), b)
+    eixo = [q - p for p, q in zip(*pontas, strict=True)]
+    comprimento = math.hypot(*eixo)
+    u = [c / comprimento for c in eixo]                                    # da V1 para fora
+    ao_longo = lambda q: sum((c - 1000 * o) * k for c, o, k in zip(q, pontas[0], u, strict=True))      # noqa: E731
+    ponta = min(ao_longo(d["inicio"]), ao_longo(d["fim"]))
+    cortes = [c for c in d["cortes"] if c["classe"] == "ContourPlate"]
+    assert len(cortes) == len(_cantos_com_raio(d)) == len(x.recortes) == 2
+    for q, _r in _cantos_com_raio(d):
+        no_eixo = [1000 * c for c in x.recortes[0][2]]                     # o fim do recorte, no eixo da viga; a borda da alma fica a 65 e a 70 dele
+        assert min(abs(math.dist(q, no_eixo) - k) for k in (65.0, 70.0)) < 0.05 and ao_longo(q) == pytest.approx(ao_longo(no_eixo), abs=0.01)
+    for c in cortes:
+        assert min(map(ao_longo, c["contorno"])) == pytest.approx(ponta - 20.0, abs=0.05)
+
+
+def test_recorte_mais_fundo_que_a_metade_da_viga(g):
+    """120 mm em cima, na viga de 200: a borda da alma fica a 4000 − 120 = 3880, e o corte passa 20 mm do topo."""
+    fazer(g, lgm.SIMPLES, g.v3, g.v1, recorte_cima=120.0, recorte_baixo=0.0, recorte_comprimento=90.0, linhas=1, altura=60.0)
+    [viga] = _de(edificio_para_tekla(g.e), g.v3)
+    [corte] = [c for c in viga["cortes"] if c["classe"] == "ContourPlate"]
+    zs = [q[2] for q in corte["contorno"]]
+    assert (min(zs), max(zs)) == (pytest.approx(3880.0, abs=0.01), pytest.approx(4020.0, abs=0.01))
+
+
 @pytest.mark.parametrize("identificada", [True, False])
 def test_raio_nao_muda_o_que_se_le_de_volta(g, identificada):
     """Com o canto vivo ou redondo no Tekla, a leitura traz o mesmo edifício e não acusa mudança."""

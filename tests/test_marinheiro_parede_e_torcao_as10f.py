@@ -152,7 +152,7 @@ def test_parede_do_tubo_com_exemplo_publicado():
     no pilar de 0,78: plastificação 96,7 kips, punção 115,9 e paredes de lado 179,6, com φ = 1. Aqui divididos por γa1."""
     pol, kip = 25.4, 4.44822
     s = secao_tubo_retangular(12 * pol / 1000, 8 * pol / 1000, 0.465 * pol / 1000)
-    c = {q.titulo: q for q in ap.parede_do_tubo((10.0, 0, 0), (0, 0, 0), s, replace(A572, fy=50 * 6.89476), True, 6.5 * pol, 0.375 * pol, 100.0, 5000.0, 0.78)}
+    c = {q.titulo: q for q in ap.parede_do_tubo((10.0, 0, 0), (0, 0, 0), s, replace(A572, fy=50 * 6.89476), A572, True, 6.5 * pol, 0.375 * pol, 100.0, 5000.0, 0.78)}
     em_kips = lambda nome: c[nome].rd * GAMA_A1 / kip  # noqa: E731
     assert em_kips("Flexão da parede do pilar") == pytest.approx(96.7, rel=5e-3)
     assert em_kips("Punção na parede do pilar") == pytest.approx(115.9, rel=2e-3)
@@ -162,9 +162,19 @@ def test_parede_do_tubo_com_exemplo_publicado():
 def test_forca_em_cada_filete_e_ponta_do_pilar():
     """2 kN, 0,3 kN·m entre filetes a 100 mm e 0,044 de lado em 88 mm: 1 + 3 + 3·0,044/0,088 = 5,5 kN. A 60 mm da ponta, meia plastificação e meia punção."""
     s = secao("TQ 100 × 3,00")
-    longe, perto = (ap.parede_do_tubo((2.0, 0, 0), (0, -0.3, 0.044), s, A572, True, 88.0, 3.0, 100.0, d, 0.5) for d in (3000.0, 60.0))
+    longe, perto = (ap.parede_do_tubo((2.0, 0, 0), (0, -0.3, 0.044), s, A572, A572, True, 88.0, 3.0, 100.0, d, 0.5) for d in (3000.0, 60.0))
     assert longe[0].sd == pytest.approx(5.5)
-    assert perto[0].rd == pytest.approx(longe[0].rd / 2) and perto[2].rd == pytest.approx(longe[2].rd / 2)
+    assert perto[0].rd == pytest.approx(longe[0].rd / 2) and perto[3].rd == pytest.approx(longe[3].rd / 2)
+
+
+def test_o_que_a_nbr_16239_pede_a_mais_no_tubo():
+    """TQ 100 × 3 e filetes de 88 mm numa travessa de 3 mm, 345 MPa. Largura eficaz: 10·3/100·88 = 26,4 mm; 26,4·3·345/1,10 = 24,84 kN. Os dois filetes juntos, com 10 kN de
+    frente: β = 0,88, η = 1: N = 345·9·(2/0,12 + 4/√0,12)/1e3 = 87,60 kN, com o 1,1 da norma cancelando o γa1, e 10/87,60 = 0,1142."""
+    c = {q.titulo: q for q in ap.parede_do_tubo((10.0, 0, 0), (0, 0, 0), secao("TQ 100 × 3,00"), A572, A572, True, 88.0, 3.0, 100.0, 3000.0, 0.0)}
+    assert c["Largura eficaz da travessa na parede do pilar"].rd == pytest.approx(24.84, rel=1e-3)
+    # as duas paredes de lado: 345·3·(2·3 + 10·3) = 37,26 kN
+    assert c["Esmagamento das paredes de lado do pilar"].rd == pytest.approx(37.26, rel=1e-3)
+    assert c["Flexão da parede do pilar, os dois filetes juntos"].sd == pytest.approx(0.1142, rel=1e-3)
 
 
 def test_parede_do_u_a_mao():

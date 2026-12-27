@@ -244,15 +244,24 @@ class Verificador:
         barra a uma chapa, e os cordões na chapa, com os da própria barra que sobram, ou os na barra levam juntos a força."""
         for barra in (no for x in (u.a, u.b) for no in (x, *(n for w in self.de[x] for n in (w.a, w.b))) if len(no) == 3 and no[2] != MEIO):
             p = self.prismas[barra[0]][barra[1]]
-            por_topo = defaultdict(set)
+            por_topo, meia_alma = defaultdict(set), pf.perfil(p.nome).tw / 2000
+
+            def meio(q, p=p) -> np.ndarray:
+                return p.local((q.faces[0] + q.faces[1]).mean(axis=0) / 2)
+
+            def na_alma(q, p=p, meio=meio, meia_alma=meia_alma) -> bool:
+                """A chapa está deitada na alma? A nervura na mesa não está."""
+                s, y, z = meio(q)
+                v0, v1 = alturas(p, s)
+                return abs(q.R[:, 0] @ p.R[:, 1]) > 0.99 and abs(abs(y) - (q.s1 - q.s0) / 2 - meia_alma) <= pa.CONTATO and v0 < z < v1
             for no in {n for w in self.de[barra] for n in (w.a, w.b)}:
-                if len(no) != 2 or abs(self.prismas[no[0]][no[1]].R[:, 0] @ p.R[:, 1]) < 0.99:
+                if len(no) != 2 or not na_alma(self.prismas[no[0]][no[1]]):
                     continue
                 outros = {n for w in self.de[no] for n in (w.a, w.b)} - {no, barra}
                 if len(outros) == 1 and len(outro := next(iter(outros))) == 2:
                     por_topo[outro].add(no)
             for topo, chapas in por_topo.items():
-                lados = {float(p.local((q.faces[0] + q.faces[1]).mean(axis=0) / 2)[1]) > 0 for q in (self.prismas[c[0]][c[1]] for c in chapas)}
+                lados = {meio(self.prismas[c[0]][c[1]])[1] > 0 for c in chapas}
                 cortes = [[w for w in self.de[topo] if {w.a, w.b} - {topo} <= {barra, *chapas}], [w for c in chapas for w in self.de[c] if barra in (w.a, w.b)]]
                 corte = next((x for x in cortes if any(w is u for w in x)), None)
                 if len(lados) < 2 or corte is None or any(id(w) not in self._da_uniao for w in corte):

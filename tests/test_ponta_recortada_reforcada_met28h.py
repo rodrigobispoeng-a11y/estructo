@@ -11,6 +11,7 @@ import pytest
 from test_cantoneiras_na_alma_met28d import dimensionada_no
 from test_ligacoes_do_projeto_met29 import do_projeto, galpao, importar, macro
 from test_ligacoes_do_projeto_met29d import W20, com_viga_em_viga, na_entrada, na_v1
+from test_soldas_do_modelo_met25b import _ret, _soldar
 
 from estructo.aco import ligacao_guardada as lgu
 from estructo.aco import ligacao_mef as lm
@@ -19,9 +20,10 @@ from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacao_metalica_desenho as dsn
 from estructo.aplicacoes import soldas_do_modelo as sm
-from estructo.geometria import ligacoes_metalicas as lig
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import elementos as el
 from estructo.modelo import ligacoes_projeto as lgp
+from estructo.modelo import pecas_soldadas as ps
 
 A, W31, W41 = "ASTM A572 Gr. 50", "W 310 × 38,7", "W 410 × 38,8"
 ESQ, DIR = "Reforço da alma, esquerdo", "Reforço da alma, direito"
@@ -208,13 +210,33 @@ def test_no_modelo_a_alma_coberta_nao_conta_como_soldada():
     assert v.uma(soldas["S"], por["CH"]).situacao == sm.ATENDE and v.uma(soldas["ST"], por["RA1"]).situacao == sm.ATENDE
 
 
+@pytest.mark.parametrize("y", (0.05, 0.0077))
+def test_nervuras_nas_mesas_nao_sao_chapas_da_alma(y):
+    """Com uma nervura de cada lado do eixo, em cima e embaixo, a solda da barra na chapa de topo segue com a força inteira, e as das nervuras, sem esforço."""
+    g = galpao()
+    g.e.soldas_metalicas = []
+    b = bm.BarraMetalica("B", inicio=(50.0, 0.0, 3.0), fim=(52.0, 0.0, 3.0), perfil=W31, funcao="Viga de cobertura")
+    g.e.barras_metalicas.append(b)
+    topo = _ret("CH", (50.0, 0.0, 3.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.30, 0.60, 16.0, ps.ATRAS)
+    nervuras = [_ret(f"N{a}{k}", (50.05, k * y, 3.0 + a * 0.205), (1.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.10, 0.10, 9.5) for a in (1, -1) for k in (1, -1)]
+    g.e.chapas_metalicas += [topo, *nervuras]
+    s = _soldar(g, b.id, topo.id, perna=6.0, lados=ps.CONTORNO)
+    outras = [(_soldar(g, de, n.id, perna=6.0, lados=ps.DOIS_LADOS), n.id) for n in nervuras for de in (b.id, topo.id)]
+    v = sm.Verificador(g.projeto, g.e, None)
+    v.esforcos = object()
+    v._da_ponta = lambda no: (["ELU"], np.array([[0.0, 0.0, -60.0]]), np.zeros((1, 3)), np.array([50.0, 0.0, 3.0]))
+    r = v.uma(s, topo.id)
+    assert r.situacao == sm.ATENDE and sm.FORCA_INTEIRA in r.avisos
+    assert {v.uma(q, i).situacao for q, i in outras} == {sm.SEM_ESFORCO}
+
+
 def test_no_perfil_soldado_as_chapas_livram_o_filete_da_alma():
     """VS 300 × 46, sem raio de laminado: a chapa desconta a perna do filete entre a mesa e a alma (3 mm), a mesma da macro do 3D."""
     p = lt.com_reforco(_sugerida("VS 300 × 46", "W 610 × 174,0"))
     s = p.viga.secao
     baixo, _cima = lt.altura_do_reforco(p)
     assert p.recorte_baixo == 0 and s.raio == 0
-    assert baixo >= -s.h / 2 + s.tf + lig._raio("VS 300 × 46") / 1000 + 0.008 - 1e-9
+    assert baixo >= -s.h / 2 + s.tf + 0.003 + 0.008 - 1e-9
 
 
 def test_na_tela_o_reforco_so_aparece_na_ponta_recortada(qtbot):

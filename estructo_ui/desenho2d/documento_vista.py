@@ -10,6 +10,7 @@ Toda mudança passa por um comando (PLANEJAMENTO 10.1): a vista nunca mexe no do
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainterPath, QPen
@@ -58,6 +59,11 @@ DADO_OBJETO = "objeto"
 # vértices, faces e linhas do desenho, como a hachura de canto a canto)
 SNAPS_PADRAO = ("Extremidade", "Inserção", "Centro", "Centro geométrico", "Quadrante", "Nó", "Interseção",
                 "Perpendicular", "Mais próximo")
+
+
+def _caixa_folgada(pontos, folga: float) -> tuple[float, float, float, float]:
+    xs, ys = [float(q[0]) for q in pontos], [float(q[1]) for q in pontos]
+    return min(xs) - folga, min(ys) - folga, max(xs) + folga, max(ys) + folga
 
 
 def caminho_da_primitiva(p, caminho: QPainterPath | None = None) -> QPainterPath:
@@ -259,23 +265,43 @@ class VistaDocumento(VistaDesenho2D):
         if "contorno" in nome.lower() and o.primitiva is not None and o.primitiva.pontos:
             # no nível do contorno (branco), a faixa vazia e o traço de chamada das faixas seguem verdes
             from estructo.desenho.cores_tela import VERDE, traco_de_faixa
-            if cd.pontas_da_faixa_vazia(o) is not None:
-                return VERDE
-            pontas = [tuple(map(float, q)) for x in self.doc.objetos if x.ferro is not None and x.ferro.faixa
-                      for q in x.ferro.faixa[:2]]
             tol = cd.LEADER_TOLERANCIA_MM * self.doc.escala / 1000
+            pontas, linhas = self._refs_de_cor or self._referencias_de_cor()
+            # só o que está ao lado do traço (a conta trecho a trecho com o desenho inteiro era 3/4 do redesenho)
+            x0, y0, x1, y1 = _caixa_folgada(o.primitiva.pontos, tol)
+            pontas = [q for q in pontas if x0 <= q[0] <= x1 and y0 <= q[1] <= y1]
             if pontas and traco_de_faixa(o.primitiva.pontos, pontas, tol):
                 return VERDE
             # o tique e as chamadas da cota da ponta (no nível do contorno) cruzam a linha da cota: verdes como ela
             from estructo.desenho.cores_tela import traco_de_cota
-            cotas = [x.primitiva.pontos for x in self.doc.objetos
-                     if x.primitiva is not None and x.nivel != o.nivel and len(x.primitiva.pontos) >= 2
-                     and "cota" in self._nome_do_nivel(x.nivel).lower()]
+            cotas = [pontos for nivel, pontos, (a0, b0, a1, b1) in linhas
+                     if nivel != o.nivel and a0 <= x1 and x0 <= a1 and b0 <= y1 and y0 <= b1]
             if cotas and traco_de_cota(o.primitiva.pontos, cotas, tol):
                 return VERDE
             if self._seta_de_corte(o):
                 return VERDE                     # a seta do símbolo de corte segue verde, como a letra dela
         return aci
+
+    _refs_de_cor = None                          # as de `_referencias_de_cor`, só durante um redesenho
+
+    def _referencias_de_cor(self) -> tuple[list, list]:
+        """(pontas das faixas dos ferros, [(nível, pontos, caixa)] das linhas de cota): com elas, os traços do nível do
+        contorno que são chamada de faixa ou tique de cota saem verdes."""
+        pontas = [tuple(map(float, q)) for x in self.doc.objetos if x.ferro is not None and x.ferro.faixa
+                  for q in x.ferro.faixa[:2]]
+        de_cota = {n for n in {x.nivel for x in self.doc.objetos} if "cota" in self._nome_do_nivel(n).lower()}
+        linhas = [(x.nivel, x.primitiva.pontos, _caixa_folgada(x.primitiva.pontos, 0.0)) for x in self.doc.objetos
+                  if x.primitiva is not None and x.nivel in de_cota and len(x.primitiva.pontos) >= 2]
+        return pontas, linhas
+
+    @contextmanager
+    def _cores_do_redesenho(self):
+        """Dentro dele as referências de cor são juntadas uma vez só: o documento não muda no meio do redesenho."""
+        self._refs_de_cor = self._referencias_de_cor()
+        try:
+            yield
+        finally:
+            self._refs_de_cor = None
 
     def _seta_de_corte(self, o) -> bool:
         """A seta do corte (polilinha aberta) junto da letra do corte (texto de uma letra no mesmo nível, a até 2 mm)."""
@@ -682,9 +708,10 @@ class VistaDocumento(VistaDesenho2D):
         visiveis, travados, livres = self._niveis()
         antes = list(self.selecionados)
         self.selecionados = [k for k in self.selecionados if self._livre(k, livres)]   # apagado, desfeito, travado
-        for o in self.doc.objetos:
-            if o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
-                self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
+        with self._cores_do_redesenho():
+            for o in self.doc.objetos:
+                if o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
+                    self._desenhar_objeto(o, self._ordem[o.id], travados, livres)
         self._imagens_da_perspectiva()
         self._fundo_do_ampliado()
         self._depois_de_desenhar(antes)
@@ -830,11 +857,12 @@ class VistaDocumento(VistaDesenho2D):
         visiveis, travados, livres = self._niveis()
         antes = list(self.selecionados)
         self.selecionados = [k for k in self.selecionados if self._livre(k, livres)]
-        for ident in ids:
-            self._remover_item(ident)
-            o = self._objetos.get(ident)
-            if o is not None and o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
-                self._desenhar_objeto(o, self._ordem[ident], travados, livres)
+        with self._cores_do_redesenho():
+            for ident in ids:
+                self._remover_item(ident)
+                o = self._objetos.get(ident)
+                if o is not None and o.nivel in visiveis and not self._so_na_prancha(o) and not self._oculto(o):
+                    self._desenhar_objeto(o, self._ordem[ident], travados, livres)
         self._depois_de_desenhar(antes)
 
     # --- seleção --------------------------------------------------------------------------------------------------

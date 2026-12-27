@@ -88,8 +88,8 @@ class MesasDaLigacao:
         return q
 
     def escrever(self, p: lt.Parametros) -> None:
-        self.reforco.setValue(p.reforco)
-        self._escolher(self.lados, p.reforco_lados)
+        self.reforco.setValue(p.reforco_pilar)
+        self._escolher(self.lados, p.reforco_pilar_lados)
         if (q := p.mesas) is None:
             return
         self._escolher(self.como, q.como)
@@ -129,4 +129,4 @@ class MesasDaLigacao:
             t = ms.COMO[q.como] + ("." if q.como == ms.DIRETAS else f", de {mm(p.t_tala)}.")
             if q.tampa > 0:
                 t += f" O pilar acaba numa tampa de {mm(q.tampa)}; a chapa de cima, de {mm(p.t_tala)}, é soldada na viga e parafusada na tampa."
-        return t + (f" Reforço da alma do pilar de {mm(p.reforco)}, {'dos dois lados' if p.reforco_lados == 2 else 'de um lado'}." if p.reforco else "")
+        return t + (f" Reforço da alma do pilar de {mm(p.reforco_pilar)}, {'dos dois lados' if p.reforco_pilar_lados == 2 else 'de um lado'}." if p.reforco_pilar else "")

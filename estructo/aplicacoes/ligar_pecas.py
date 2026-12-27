@@ -25,7 +25,8 @@ _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.REFORCO: ("Clique no pilar",),
              lm.SOBRE: ("Clique no apoio: o pilar ou a viga de baixo", "Clique na viga que passa por cima"),
              **{t: ("Clique na peça a emendar",) for t in lm.DE_EMENDA},
              lm.SUPORTE: ("Clique na terça",), lm.SUPORTE_DA_LONGARINA: ("Clique na longarina",),
-             lm.ENCONTRO: ("Clique no perfil a cortar", "Clique no perfil que ele encontra"), "": ("Clique na primeira peça", "Clique na segunda peça")}
+             lm.ENCONTRO: ("Clique no perfil a cortar", "Clique no perfil que ele encontra"),
+             lm.MONTADA: ("Clique num dos perfis do detalhe guardado",), "": ("Clique na primeira peça", "Clique na segunda peça")}
 
 
 def passos(tipo: str) -> tuple[str, ...]:

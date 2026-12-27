@@ -18,6 +18,7 @@ ACOES = (
     ("metalica.ligacoes_categoria", lambda j: j.abrir_ligacoes_por_categoria()),  # MET.38
     ("metalica.ligacoes_projeto", lambda j: j.ligacoes.abrir_lista()),  # MET.29
     ("metalica.importar_ligacoes", lambda j: j.ligacoes.importar()),
+    ("metalica.biblioteca_ligacoes", lambda j: j.ligacoes.biblioteca.abrir()),  # AS.3
     ("metalica.soldar", "soldar_pecas"),  # MET.25
     ("metalica.separar", "separar_pecas"),
     ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),

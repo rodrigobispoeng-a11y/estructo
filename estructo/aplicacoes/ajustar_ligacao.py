@@ -2,7 +2,7 @@
 
 A análise por elementos finitos diz o que reprova; só isso cresce, uma medida comercial por vez, e a análise se repete até tudo passar (D-3264):
 a perna da solda até um cordão só resistir mais que a chapa, a espessura da chapa, e o parafuso pelo diâmetro e depois pela classe. Os furos ficam onde
-estão. O que nenhuma dessas medidas resolve, como a mesa do pilar ou a alma da viga, volta como motivo, e o detalhe de partida não muda.
+estão. A alma da ponta recortada na chapa de topo ganha uma chapa de cada lado (D-4048). O que nenhuma dessas medidas resolve, como a mesa do pilar ou a alma da viga, volta como motivo, e o detalhe de partida não muda.
 """
 from __future__ import annotations
 
@@ -32,18 +32,19 @@ GANCHO_FUNDO = 40                                           # diâmetros: mais f
 CHAVE_FINA = "Espessura mínima"                             # em mm, mas sai do esforço
 SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa resolve
 JUNTO = "acompanha o chumbador maior"
-ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "mesas.tampa", "mesas.nervura", "enrijecedores", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
-ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "chave_t", "reforco", "mesas.tampa", "mesas.nervura",
+ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "mesas.tampa", "mesas.nervura", "enrijecedores", "reforco", "reforco_comprimento", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
+ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "reforco", "chave_t", "reforco_pilar", "mesas.tampa", "mesas.nervura",
               "contra.t", "assento.nervura", "assento.mesa_baixo", "assento.trava_t", "assento.enrijecedor")          # com ponto, o campo de `mesas`, `contra` ou `assento`
+MAIS_REFORCO, ATE_REFORCO = 50.0, 400.0                     # mm: quanto a chapa da alma recortada cresce por vez e até onde
 SOLDAS = ("solda_mesa", "solda_alma", "mesas.solda", "contra.solda")
 COM_ENRIJECEDOR = (lt.TOPO, lt.SOLDADA, lt.CHAPAS_DE_MESA, lt.ASSENTO)
 
-NOMES = {"t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
+NOMES = {"reforco": "Chapas na alma recortada", "reforco_comprimento": "Chapas da alma além do recorte", "t_tala": "Talas das mesas", "enrijecedores": "Enrijecedores do pilar", "solda_mesa": "Perna da solda das mesas",
          "solda_alma": "Perna da solda da alma", "placa_x": "Placa na direção da alma", "placa_y": "Placa na direção das mesas", "bloco_x": "Bloco na direção da alma",
          "bloco_y": "Bloco na direção das mesas", "bloco_h": "Altura do bloco", "embutimento": "Embutimento", "argamassa": "Argamassa", "cortante": "Cortante na base",
          "chave_t": "Espessura da placa de cisalhamento", "chave_altura": "Altura da placa de cisalhamento", "sobra_inf": "Sobra de baixo da chapa",
          "largura_chapa": "Largura da chapa", "cobre": "Comprimento soldado dos tubos", "altura_chapa": "Comprimento soldado da chapa de nó", "ponta": "Do furo à ponta", "folga": "Folga", "mesas.solda": "Perna da solda da chapa na viga",
-         "mesas.comprimento": "Comprimento da chapa de mesa", "mesas.tampa": "Tampa do pilar", "mesas.nervura": "Nervura da tampa", "reforco": "Reforço da alma do pilar",
+         "mesas.comprimento": "Comprimento da chapa de mesa", "mesas.tampa": "Tampa do pilar", "mesas.nervura": "Nervura da tampa", "reforco_pilar": "Reforço da alma do pilar",
          "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó",
          "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava", "assento.trava_aba": "Aba da cantoneira de trava", "assento.projecao": "Projeção do assento",
          "assento.enrijecedor": "Enrijecedores da viga"}
@@ -552,10 +553,11 @@ class _Ajustador:
                     presos.append(v)
                     continue
                 s, (self.k, campo) = next(x for x in g.soldas if x.nome == v.elemento), soldas[v.elemento]
-                aba = campo == "solda_alma" and self.p.tipo == lt.CANTONEIRAS and lm.de_borda(g, s)
+                da_alma = s.de.startswith(lt.CHAPA_DA_ALMA)             # a colada na alma recortada
+                aba = campo == "solda_alma" and (da_alma or self.p.tipo == lt.CANTONEIRAS) and lm.de_borda(g, s)
                 feito = self._perna(campo, s.garganta * RAIZ2 * c.aproveitamento / min(menor, 1.0), s, g.peca(s.de), motivo, aba or campo == "mesas.solda") or \
                     self._mais_comprida(campo, c.aproveitamento, motivo) or \
-                    aba and self._chapa("t_chapa", motivo) or self._enrijecer(v, motivo, s.na) or \
+                    aba and self._chapa("reforco" if da_alma else "t_chapa", motivo) or self._enrijecer(v, motivo, s.na) or \
                     s.na == lt.CHAPA_DE_NO and self._mais_soldado(v, motivo)
             elif v.grupo == "Parafusos":
                 campo = donos_dos_furos[v.elemento]
@@ -578,9 +580,12 @@ class _Ajustador:
                 self.k, campo = pecas[v.elemento]
                 feito = self._chapa(campo, motivo, vezes)
             else:
-                feito = self._enrijecer(v, motivo)
+                feito = self._enrijecer(v, motivo) or self._reforcar(v.elemento, motivo)
             if not feito:
                 presos.append(v)
+        if menor < 1 and any(map(lt.pode_reforcar, self.lados)) and (nome := self._que_mais_deforma(r)).replace(lt.OUTRO, "") == f"{self.p.viga.nome} alma":     # parou nela, ainda abaixo do limite
+            self.k = int(len(self.lados) > 1 and lt.OUTRO in nome)
+            self._reforcar(nome, f"{nome}: cede com {100 * menor:.0f} % da carga")
         if self.p.tipo == lt.BASE and self.p.cortante == bp.CHAVE and self.p.chave_t > self.p.t_chapa:
             self._por("t_chapa", self.p.chave_t, "não pode ser mais fina que a placa de cisalhamento")
         do_bloco = [v for v in presos if v.conferencia.titulo == SO_DO_BLOCO and not v.conferencia.ok]
@@ -634,13 +639,36 @@ class _Ajustador:
                 return self._por("enrijecedores", t, motivo)
         return False
 
+    def _reforcar(self, nome: str, motivo: str) -> bool:
+        """A alma recortada que cede ganha uma chapa de cada lado, na chapa de topo; se já tem, elas entram mais na viga (D-4048)."""
+        p = self.p
+        if not lt.pode_reforcar(p) or nome.replace(lt.OUTRO, "") != f"{p.viga.nome} alma":
+            return False
+        if self.feitos & {"reforco", "reforco_comprimento"}:
+            return True
+        if p.reforco > 0:
+            q = replace(p, reforco_comprimento=p.reforco_comprimento + MAIS_REFORCO)
+            return q.reforco_comprimento <= ATE_REFORCO + 0.05 and self._cabe(q) and self._por("reforco_comprimento", q.reforco_comprimento, motivo)
+        q = lt.com_reforco(p)
+        if not self._cabe(q):
+            return False
+        if q.solda_alma > p.solda_alma:
+            self._por("solda_alma", q.solda_alma, "cordão das chapas da alma")
+        return self._por("reforco", q.reforco, motivo)
+
+    @staticmethod
+    def _que_mais_deforma(r: lm.Resultado) -> str:
+        """A peça, no caso que para primeiro."""
+        c = min(r.casos, key=lambda c: c.fator)
+        return r.ligacao.pecas[r.peca_do_elemento[int(np.argmax(c.deformacao))]].nome
+
     def _sem_saida(self, presos: list[lm.Verificacao], r: lm.Resultado) -> str:
         c = min(r.casos, key=lambda c: c.fator)
         presos = [v for v in presos if not v.conferencia.ok]
         if c.fator >= 1 and not presos:
             presos = [v for v in r.verificacoes if not v.conferencia.ok]
         if c.fator < 1 or not presos:                       # a análise parou: quem explica é a peça que mais deforma
-            peca = r.ligacao.pecas[r.peca_do_elemento[int(np.argmax(c.deformacao))]]
+            peca = r.ligacao.peca(self._que_mais_deforma(r))
             parou = "a ligação perde o equilíbrio, com a maior deformação" if c.parada == SEM_EQUILIBRIO else "a deformação chega ao limite"
             if peca.grupo == lm.PERFIL or not presos:
                 return (f"com {100 * c.fator:.0f} % da carga do caso «{c.caso}» {parou} em «{peca.nome}», e chapa, solda e parafuso não "

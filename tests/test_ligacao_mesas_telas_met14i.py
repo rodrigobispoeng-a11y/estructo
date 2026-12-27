@@ -49,9 +49,9 @@ def test_ajuste_engrossa_a_solda_da_chapa_na_viga():
 def test_reforco_fino_demais_para_o_cordao_engrossa():
     """Cordão de 8 mm na borda de uma chapa de 6,3 mm, que só recebe 6,3 (6.2.6.2.2): a primeira comercial que o recebe é a de 9,5 mm, com 8,0."""
     p = _p()
-    p.reforco, p.solda_alma = 6.3, 8 / math.sqrt(2)
+    p.reforco_pilar, p.solda_alma = 6.3, 8 / math.sqrt(2)
     a = aj._Ajustador(p)
-    assert a.acertar() == "" and a.p.reforco == 9.5
+    assert a.acertar() == "" and a.p.reforco_pilar == 9.5
 
 
 def test_solda_do_pilar_no_limite_da_folga_cresce_com_ela():
@@ -72,7 +72,7 @@ def test_macro_do_3d_diz_que_nao_repete():
     with pytest.raises(il.NaoVaiAo3D, match="ainda não tem macro"):
         il.parametros(_p())
     p = lt.sugerir(lt.TOPO, VIGA, PILAR)
-    p.casos, p.reforco = {"ELU 1": (0.0,) * 6}, 9.5
+    p.casos, p.reforco_pilar = {"ELU 1": (0.0,) * 6}, 9.5
     with pytest.raises(il.NaoVaiAo3D, match="reforço"):
         il.parametros(p)
 
@@ -81,9 +81,9 @@ def test_simbolos_de_solda_das_chapas_deitadas():
     """Chapa de cima: três cordões, um em cada borda, chamados com um só lado e «TIP.»; a de baixo, os dois das bordas da mesa. O reforço fecha o contorno: o círculo de solda
     em toda a volta, uma vez por chapa."""
     p = _p()
-    p.reforco, p.reforco_lados = 9.5, 2
+    p.reforco_pilar, p.reforco_pilar_lados = 9.5, 2
     c = {(x.peca, x.em_volta): x for x in de.cordoes(lt.montar(p)) if x.pontos}
-    cima, baixo, reforco = c["Chapa de mesa superior", False], c["Viga mesa inferior", False], c["Reforço da alma direito", True]
+    cima, baixo, reforco = c["Chapa de mesa superior", False], c["Viga mesa inferior", False], c["Reforço do pilar direito", True]
     assert (cima.bordas, baixo.bordas, reforco.bordas) == (3, 2, 2) and not any(x.dois_lados for x in c.values())
 
 
@@ -100,7 +100,7 @@ def test_detalhe_da_tampa():
 def test_cota_do_corte_e_da_chapa_simples_e_nao_do_reforco():
     p = _p()
     sem = _textos(p)
-    p.reforco = 9.5
+    p.reforco_pilar = 9.5
     com = _textos(p)
     dentro = f"{(310 - p.altura_chapa) / 2:g}"
     assert sem.count(dentro) == com.count(dentro) == 2
@@ -139,7 +139,7 @@ def test_calculadora_guarda_e_abre_igual(calc):
     d = gd.guardar(c.dados())
     outra = cj.CalculadoraLigacaoMetalica(calcular_ao_abrir=False)
     outra.abrir_dados(gd.ler(d), 5.0, 5.0)
-    assert gd.guardar(outra.dados()) == d and d["mesas"]["tampa"] > 0 and (d["reforco"], d["reforco_lados"]) == (9.5, 2)
+    assert gd.guardar(outra.dados()) == d and d["mesas"]["tampa"] > 0 and (d["reforco_pilar"], d["reforco_pilar_lados"]) == (9.5, 2)
     outra.close()
 
 
@@ -151,13 +151,13 @@ def test_reforco_e_do_pilar_nos_dois_lados(calc):
     c.trocar_lado(True)
     m.reforco.setValue(12.5)
     c.trocar_lado(False)
-    assert m.reforco.value() == 12.5 and c.dados().reforco == 12.5
+    assert m.reforco.value() == 12.5 and c.dados().reforco_pilar == 12.5
     assert c.dados().outra.mesas.como == ms.SOLDADAS
 
 
 def test_clique_no_3d_abre_o_item_da_peca():
     da = cm.MesasDaLigacao.da_peca
-    assert (da("Tampa do pilar"), da("Nervura da tampa"), da("Reforço da alma esquerdo"), da("Chapa de mesa inferior")) == (cm.TAMPA, cm.TAMPA, cm.REFORCO, cm.MESAS)
+    assert (da("Tampa do pilar"), da("Nervura da tampa"), da("Reforço do pilar esquerdo"), da("Chapa de mesa inferior")) == (cm.TAMPA, cm.TAMPA, cm.REFORCO, cm.MESAS)
     assert da("Chapa simples") == "" and da("Enrijecedor superior direito") == ""
 
 
@@ -187,6 +187,6 @@ def test_perna_minima_que_nao_cabe_volta_como_motivo():
 
 def test_memorial_conta_a_tampa_e_o_reforco(calc):
     p = _p(ms.PARAFUSADAS, tampa=True)
-    p.reforco, p.reforco_lados = 9.5, 2
+    p.reforco_pilar, p.reforco_pilar_lados = 9.5, 2
     t = calc.chapas_de_mesa.descrever(p)
     assert "soldada na viga e parafusada na tampa" in t and t.endswith("Reforço da alma do pilar de 9,5 mm, dos dois lados.")

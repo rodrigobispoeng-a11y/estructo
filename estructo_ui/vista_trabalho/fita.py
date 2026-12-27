@@ -40,17 +40,17 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Soldas": ("soldar", "separar"),
         "Perfil": ("posicao", "curvar"),
         "Ajuste": ("*aj_estender", lgm.ENCONTRO, "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
-        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_oblongo", "ch_contorno"),                       # AS.7
+        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_furar", "ch_oblongo", "ch_escarear", "ch_contorno"),                       # AS.7
     },
     LIGACOES: {
         **_SELECIONAR,
         "Ligar": ("*ligar_pecas", "*categorias"),
         "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE, lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA),
-        "Ponta da viga": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.SIMPLES, lgm.CANTONEIRAS),
-        "Pórtico e emendas": (lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
+        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
         "Nós e reforços": (lgm.NO, lgm.ENRIJECEDORES, lgm.REFORCO),
         "Copiar": ("copiar_ligacao", "copiar_varias"),
         "Projeto": ("ligacoes_projeto", "importar_ligacoes"),
+        "Biblioteca do escritório": ("biblioteca_ligacoes", lgm.MONTADA, "guardar_montada"),
     },
     CONJUNTOS: {
         **_SELECIONAR,

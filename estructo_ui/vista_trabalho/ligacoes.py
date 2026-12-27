@@ -26,6 +26,7 @@ from estructo_ui.vista_trabalho import alcas as al
 from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import macros as mc
 from estructo_ui.vista_trabalho import quadro as qd
+from estructo_ui.vista_trabalho.biblioteca import FaixaBiblioteca, UsoDaBiblioteca
 from estructo_ui.vista_trabalho.fita import acao_da_fita
 
 # na barra, para caberem todos em 1.700 px; a dica traz o nome inteiro
@@ -36,7 +37,7 @@ DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "li
             lgm.CANTONEIRAS: "ligacao_cantoneiras",
             lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
             lgm.SUPORTE: "ligacao_suporte_terca", lgm.SUPORTE_DA_LONGARINA: "ligacao_suporte_longarina",
-            lgm.ENCONTRO: "recorte_encontro", lgm.REFORCO: "ligacao_reforco"}
+            lgm.ENCONTRO: "recorte_encontro", lgm.REFORCO: "ligacao_reforco", lgm.MONTADA: "ligacao_montada"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
@@ -50,7 +51,8 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.REFORCO: "Escolha os pilares: entram as vigas que chegam às mesas deles, com duas chapas em cada nó. Com vigas escolhidas, só elas.",
         lgm.ENCONTRO: "Escolha o perfil a cortar e o que ele encontra. Uma janela no 3D pega vários encontros de uma vez.",
         lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher.",
-        lgm.SUPORTE_DA_LONGARINA: "Escolha as longarinas. A macro acha os pilares e montantes, ou usa só os que você também escolher."}
+        lgm.SUPORTE_DA_LONGARINA: "Escolha as longarinas. A macro acha os pilares e montantes, ou usa só os que você também escolher.",
+        lgm.MONTADA: "Repete uma ligação guardada na biblioteca com «Guardar ligação». Escolha os perfis: o detalhe cabe onde eles se encontram do mesmo jeito."}
 SEM_CHANFRO = {"chanfro_x": None, "chanfro_y": None, "canto": 0.0}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
@@ -150,6 +152,7 @@ class PainelLigacao(mc.PainelMacro):
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
+        self.modelo: dict = {}                          # AS.3b: o da montada à mão, que não tem campo
         self.so_do_lugar = False                        # escrava: só a posição dela se muda aqui
         self.tipos = CampoEscolha([])
         self.tipos.setToolTip("As ligações que servem às peças clicadas. A escolhida fica para as próximas peças assim.")
@@ -164,6 +167,8 @@ class PainelLigacao(mc.PainelMacro):
         self.coluna.insertWidget(1, self.tipos)
         self.coluna.insertWidget(3, self.desenho)
         self.coluna.insertWidget(4, self._faixa_do_grupo())
+        self.biblioteca = FaixaBiblioteca()             # AS.3
+        self.coluna.insertWidget(5, self.biblioteca)
         self.coluna.insertWidget(self.coluna.count() - 1, self.avisos)
         self.coluna.insertWidget(self.coluna.count() - 1, self.trocar)
         self.botao_chanfros = QPushButton("Levar os chanfros aos outros suportes", toolTip="Aplica este suporte e põe os mesmos chanfros nas nervuras dos outros")
@@ -186,6 +191,8 @@ class PainelLigacao(mc.PainelMacro):
 
     def abrir(self, tipo: str, conjunto=None) -> None:
         super().abrir(tipo, conjunto)
+        if conjunto is not None and tipo == lgm.MONTADA:
+            self.como.setText("O detalhe se troca pela biblioteca. A ligação se refaz sozinha quando uma das peças muda.")
         self.como.show()
         self.rolagem.show()
         self.botao_aplicar.show()
@@ -193,9 +200,21 @@ class PainelLigacao(mc.PainelMacro):
         self.mostrar_feito(None)
         self.faixa.setVisible(conjunto is not None)
         self.trocar.hide()
+        self.biblioteca.hide()                          # quem abre diz se há biblioteca
         self.tipos.hide()
         self.botao_padrao.show()
         self._travar(False)
+
+    def valores(self) -> dict:
+        return {**super().valores(), **({lgm.MODELO: self.modelo} if self.tipo == lgm.MONTADA else {})}
+
+    def _escrever(self, valores: dict) -> None:
+        self.modelo = valores.get(lgm.MODELO) or {}
+        super()._escrever(valores)
+
+    def _so_o_lugar_se_muda(self) -> bool:
+        """Se a ligação tem, na peça, um lugar que se escolhe."""
+        return not lgi.DO_LUGAR.isdisjoint(lgm.valendo(self.tipo, self.valores()))
 
     def mostrar_tipos(self, tipos, atual: str, titulo: str) -> None:
         """MET.36: em «Ligar peças», as ligações que servem às peças clicadas; sem nenhuma, só o que clicar."""
@@ -222,7 +241,7 @@ class PainelLigacao(mc.PainelMacro):
             if calculo:
                 texto += f" {calculo}"
         else:
-            texto = f"Segue {grupo.mestre.nome}: os valores se mudam nela" + ("" if lgi.DO_LUGAR.isdisjoint(self.campos) else ", menos a posição") + "."
+            texto = f"Segue {grupo.mestre.nome}: os valores se mudam nela" + (", menos a posição" if self._so_o_lugar_se_muda() else "") + "."
             if calculo:
                 texto += f" {calculo} Para mudar só este nó, separe-o em «Ligações do projeto»."
             else:
@@ -237,7 +256,7 @@ class PainelLigacao(mc.PainelMacro):
         self._travar(not mestre)
         if not mestre:
             self.como.setText("A ligação se refaz sozinha quando a mestre ou uma das peças muda.")
-        self.botao_aplicar.setVisible(mestre or not lgi.DO_LUGAR.isdisjoint(self.campos))
+        self.botao_aplicar.setVisible(mestre or self._so_o_lugar_se_muda())
 
     def abrir_copia(self, modelo, seguir: bool) -> None:
         """Os valores de `modelo`, para criar as cópias dele."""
@@ -250,6 +269,13 @@ class PainelLigacao(mc.PainelMacro):
         self.botao_aplicar.setText("Criar")
         self.botao_apagar.hide()
         self._travar(seguir)
+
+    def escrever(self, valores: dict) -> None:
+        """Outros valores nos campos, sem contar como mudança do usuário (AS.3)."""
+        self._calado = True
+        self._escrever({**lgm.padroes(self.tipo), **valores})
+        self._calado = False
+        self._mostrar_os_que_valem()
 
     def _campo(self, p) -> QWidget:
         campo = super()._campo(p)
@@ -290,7 +316,7 @@ def _linhas(c) -> list[tuple]:
            [tuple(c.ponto(*p, z) for z in pontas) for a, p, b in zip(anterior, c.contorno, seguinte) if vira(a, p, b)]
 
 
-class ModoLigacoes:
+class ModoLigacoes(UsoDaBiblioteca):
     """A parte da janela da vista de trabalho que cria e muda as ligações, no plano e no 3D."""
 
     def _acoes_das_ligacoes(self, grupo) -> None:
@@ -305,7 +331,9 @@ class ModoLigacoes:
                 ("ligacoes_projeto", "Ligações do projeto", "ligacoes_projeto", "Os nós, os grupos sugeridos pelos esforços e o dimensionamento.",
                  lambda: self.ligacoes_do_projeto.abrir_lista()),
                 ("importar_ligacoes", "Importar ligações", "importar_ligacoes", "Traz para o 3D as ligações e os suportes das terças que atendem.",
-                 self.importar_ligacoes)):
+                 self.importar_ligacoes),
+                ("biblioteca_ligacoes", "Biblioteca", "biblioteca_ligacoes", "Os detalhes de ligação do escritório, para qualquer obra.",          # AS.3
+                 lambda: self.ligacoes_do_projeto.biblioteca.abrir())):
             self.acoes[nome] = acao_da_fita(self, texto, desenho, dica, funcao)
 
     def _acoes_das_copias(self, grupo) -> None:
@@ -320,7 +348,8 @@ class ModoLigacoes:
 
     def _montar_painel_da_ligacao(self) -> None:
         self.painel_ligacao = PainelLigacao()
-        self.painel_ligacao.mudou.connect(self._atualizar_ligacao)
+        self.painel_ligacao.mudou.connect(self._painel_mudou)
+        self._montar_faixa_da_biblioteca()
         self.painel_ligacao.aplicar.connect(self.aplicar_ligacao)
         self.painel_ligacao.apagar.connect(self.apagar_ligacao)
         self.painel_ligacao.botao_chanfros.clicked.connect(self.levar_chanfros)
@@ -352,6 +381,9 @@ class ModoLigacoes:
         self.painel_ligacao.abrir(tipo)
         if modelo is not None:
             self.painel_ligacao.mostrar_modelo(modelo)
+        self._comecar_na_biblioteca()
+        if modelo is not None:                              # a figura escolhida manda; o detalhe do escritório fica na lista
+            self.detalhe_sozinho = False
         self.painel_ligacao.show()
         self.definir_selecao(self._que_ligam(self.selecao))
         self._mostrar_ou_nao_propriedades()
@@ -486,7 +518,7 @@ class ModoLigacoes:
             self.avisar("Escolha perfis: pilares, vigas ou barras.")
             return
         if ids and self.lugar is not None:                  # MET.36b: a posição clicada era só da primeira
-            self.painel_ligacao.levar(self._valores_a_guardar())
+            self._levar_posicao(None)
             self.lugar = None
         if ids:
             self.definir_selecao(self.selecao - novas if novas <= self.selecao else self.selecao | novas)
@@ -503,7 +535,7 @@ class ModoLigacoes:
     def _novas(self) -> list:
         from estructo.aplicacoes.ligar_pecas import candidatas
         self._por_na_ordem()
-        self.novas = candidatas(self.edificio, self.tipo_da_ligacao, self.ordem, self.painel_ligacao.valores())
+        self.novas = self._com_a_biblioteca(candidatas(self.edificio, self.tipo_da_ligacao, self.ordem, self.painel_ligacao.valores()))
         return self.novas
 
     def _diferenca_da_ligacao(self, no_maximo: int | None = None):
@@ -541,10 +573,12 @@ class ModoLigacoes:
         """O desenho, a prévia no edifício e a conta do que o painel vai criar."""
         if not self.tipo_da_ligacao and self.ligacao is None:
             return
-        from estructo.geometria.ligacoes_metalicas import gerar
+        from estructo.geometria.ligacoes_metalicas import gerar, muitas
         painel, previa, feito, pode, texto = self.painel_ligacao, [], None, False, ""
         try:
-            dif, fora, todas = self._diferenca_da_ligacao(NA_PREVIA)
+            with muitas(self.edificio, len(self.selecao)):
+                self._seguir_a_biblioteca()
+                dif, fora, todas = self._diferenca_da_ligacao(NA_PREVIA)
             prontas = [e.objeto if e.objeto is not None else e.depois for e in (*dif.criados, *dif.alterados)]
             ligacoes = [o for o in prontas if isinstance(o, lgm.LigacaoMetalica)] or [self.ligacao]
             feito = gerar(self.edificio, copy.deepcopy(ligacoes[0]))
@@ -559,6 +593,7 @@ class ModoLigacoes:
                 texto += f" {'Muda' if len(ligacoes) == 2 else 'Mudam'} junto {_lista(ligacoes[1:])}."
                 if sem := [x for x in ligacoes[1:] if x.problema]:
                     texto += f" Sem chapas com estes valores: {_lista(sem)}, porque {sem[0].problema}."
+            texto += self._quantas_da_biblioteca(todas)
             if fora:
                 texto += f" {len(fora)} não couberam: {fora[0]}."
         except cm.ComandoRecusado as recusa:
@@ -571,6 +606,7 @@ class ModoLigacoes:
         painel.mostrar_feito(feito)
         painel.resumo.setText(texto)
         painel.botao_aplicar.setEnabled(pode)
+        painel.biblioteca.pode_guardar(self.ligacao is not None and feito is not None and not pode)
         if self.tipo_da_ligacao:
             self._dizer_o_passo(self.novas if feito is not None else [])
         else:
@@ -630,6 +666,7 @@ class ModoLigacoes:
         if ligacao is not None:
             self._parametros_vistos = dict(ligacao.parametros)
             self.painel_ligacao.abrir(ligacao.tipo, ligacao)
+            self._comecar_na_biblioteca()
             self._mostrar_grupo()
             if escolher:
                 chapas = {c.id for c in self.edificio.chapas_metalicas}

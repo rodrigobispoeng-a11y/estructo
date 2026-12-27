@@ -91,6 +91,7 @@ def sem_desenho(dados: dict) -> dict:
              and not (k in ("calice_interface", "calice_parede") and not v)       # PRE.14
              and not (k in ("perfil", "regiao") and v == "")      # MET.20b e PRE.9
              and not (k in ("cargas_3d", "flambagem") and not v)     # MET.35 e MET.35d
+             and not (k == "bordas_livres" and not v)             # D-4284
              and not (k == "consolos" and not v)}                 # P.12e1c: a planta sem consolo, como antes dele
     if isinstance(dados.get("lances"), list):                      # MET.20b: o lance de concreto, como antes do perfil
         dados["lances"] = [{k: v for k, v in x.items() if k not in ("perfil", "flambagem") or v} if isinstance(x, dict) else x

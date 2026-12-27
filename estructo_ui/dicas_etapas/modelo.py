@@ -27,6 +27,7 @@ DICAS = {
     "metalica.ligacoes_projeto": "Lista os nós da estrutura e as ligações dimensionadas. Sugere os grupos de mesmos perfis e esforços parecidos, "
                                  "para um detalhe só.",
     "metalica.importar_ligacoes": "Leva ao 3D da estrutura as ligações dimensionadas que atendem, com as chapas, os furos e as soldas calculados. " + CTRL_Z,
+    "metalica.biblioteca_ligacoes": "Os detalhes de ligação do escritório, por tipo e perfis. A ligação criada entre os mesmos perfis já nasce com o guardado.",
     "metalica.soldar": "Une as peças de aço selecionadas num conjunto de fábrica, numa peça composta ou com solda de obra. " + CTRL_Z,
     "metalica.separar": "Desfaz as soldas das peças selecionadas. As peças ficam no lugar. " + CTRL_Z,
     "metalica.selecionar_conjunto": "Marca em vermelho todas as peças soldadas na fábrica à peça escolhida, com os parafusos delas. Na tesoura e no "
@@ -56,6 +57,7 @@ DICAS = {
     "metalica.steel_deck": "Lança steel deck, painel Wall ou outra chapa numa área marcada por dois cantos, de apoio a apoio. " + CTRL_Z,
     "metalica.lista_chapas": "Quantidade, medidas e massa das telhas e dos painéis do edifício, com exportação em CSV.",
     "metalica.escada": "Escada reta com longarinas, degraus, patamares e as ligações do pé e do topo. " + CTRL_Z,
+    "metalica.escada_lu": "Escada de dois lances, em L ou em U, com o patamar apoiado em pilaretes e todas as ligações. " + CTRL_Z,
     "metalica.escada_marinheiro": "Escada vertical com gaiola, presa na parede, nas vigas e longarinas ou num pilar. " + CTRL_Z,
     "metalica.escada_helicoidal": "Escada em caracol com poste central, degraus em leque, chegada e guarda-corpo. " + CTRL_Z,
     "metalica.guarda_corpo": "Corrimão, montantes, travessas e rodapé sobre vigas ou longarinas de escada. " + CTRL_Z,

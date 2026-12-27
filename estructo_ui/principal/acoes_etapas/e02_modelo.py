@@ -21,6 +21,7 @@ ACOES = (
     ("metalica.ligacoes", lambda j: j.abrir_macro_metalica("ligar_pecas")),  # MET.28
     ("metalica.ligacoes_projeto", lambda j: j.ligacoes.abrir_lista()),  # MET.29
     ("metalica.importar_ligacoes", lambda j: j.ligacoes.importar()),
+    ("metalica.biblioteca_ligacoes", lambda j: j.ligacoes.biblioteca.abrir()),  # AS.3
     ("metalica.soldar", "soldar_pecas"),  # MET.25
     ("metalica.separar", "separar_pecas"),
     ("metalica.pecas_conjuntos", "abrir_pecas_e_conjuntos"),
@@ -44,6 +45,7 @@ ACOES = (
     ("metalica.lista_chapas", lambda j: j.abrir_lista_de_chapas()),
     ("metalica.maos_francesas", lambda j: j.abrir_macro_metalica("Mãos-francesas")),
     ("metalica.escada", lambda j: j.abrir_macro_metalica("Escada")),
+    ("metalica.escada_lu", lambda j: j.abrir_macro_metalica("Escada em L ou U")),  # AS.11
     ("metalica.escada_marinheiro", lambda j: j.abrir_macro_metalica("Escada marinheiro")),
     ("metalica.escada_helicoidal", lambda j: j.abrir_macro_metalica("Escada helicoidal")),
     ("metalica.guarda_corpo", lambda j: j.abrir_macro_metalica("Guarda-corpo")),

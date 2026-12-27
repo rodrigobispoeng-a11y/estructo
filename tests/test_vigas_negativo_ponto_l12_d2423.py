@@ -62,3 +62,26 @@ def test_diagrama_usual_nao_muda():
     lados = {s.rotulo: s for s in dm.dimensionar_viga(_entrada(), esf, par).flexao_lados}
     assert lados["Apoio P2 (esq.)"].md == pytest.approx(-98.5)
     assert lados["Apoio P2 (dir.)"].md == pytest.approx(-99.5)
+
+
+@pytest.mark.parametrize("espelhada", [False, True])
+def test_balanco_tambem_le_o_ponto_a_l12(espelhada):
+    """D-4288: vão de 2,50 m e balanço além do P2 (2,50 a 2,90 m), 20 × 50. O pilar pega a viga antes da face do balanço, e o maior negativo fica
+    fora do eixo efetivo dele. Eixos efetivos do P2: 2,50 + 0,15 = 2,65 e 2,90 − 0,15 = 2,75. Balanço de 2,75 a 4,85: L = 2,10, L/12 = 0,175, ponto a
+    2,925. M(2,7) = −70, M(2,925) = −230 e M(4,85) = 0: no eixo efetivo −70 − 160·0,05/0,225 = −105,556; a L/12, −230."""
+    p1, p2 = ApoioViga("P1", PILAR, -0.1, 0.1), ApoioViga("P2", PILAR, 2.5, 2.9)
+    vaos = (VaoViga(1, 0.1, 2.5, p1, p2), VaoViga(2, 2.9, 4.85, p2, None))
+    xs, ms = (0.0, 2.0, 2.7, 2.925, 4.85), (0.0, -20.0, -70.0, -230.0, 0.0)
+    ap = (p1, p2)
+    if espelhada:                                         # o balanço à esquerda do apoio
+        vira = lambda a: ApoioViga(a.nome, PILAR, 4.85 - a.s1, 4.85 - a.s0)    # noqa: E731
+        q1, q2 = vira(p1), vira(p2)
+        ap, vaos = (q2, q1), (VaoViga(1, 0.0, 1.95, None, q2), VaoViga(2, 2.35, 4.75, q2, q1))
+        xs, ms = tuple(4.85 - x for x in reversed(xs)), tuple(reversed(ms))
+    ent = VigaEntrada("V1", "V1", 0.20, 0.50, 4.85, ap, vaos)
+    assert [v.balanco for v in ent.vaos] == ([True, False] if espelhada else [False, True])
+    env = dm.Envoltoria(xs, ms, ms, *[(0.0,) * 5] * 3)
+    lado = "Apoio P2 (esq.)" if espelhada else "Apoio P2 (dir.)"
+    md = {ligado: {r: m for r, _s, m in dm.negativos_por_lado(ent, env, ligado)["P2"]}[lado] for ligado in (True, False)}
+    assert md[True] == pytest.approx(-230.0)
+    assert md[False] == pytest.approx(-105.5556, abs=1e-3)

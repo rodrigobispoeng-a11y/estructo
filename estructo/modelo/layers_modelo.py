@@ -71,6 +71,7 @@ LAYERS = (
     Layer("barras", "Outras barras", ACO, "#607D8B"),
     Layer("chapas", "Chapas", ACO, "#EF6C00"),
     Layer("parafusos", "Parafusos", ACO, "#8D6E63"),
+    Layer("soldas", "Símbolos de solda", ACO, "#D500A0"),
     Layer("nos", "Nós", ACO, "#37474F"),
     Layer("cargas", "Cargas", CARGAS, "#2E9E5B"),
     Layer("eixos", "Eixos de locação", ANOTACAO, "#AA5500"),
@@ -155,6 +156,7 @@ def dos_elementos(edificio) -> dict[str, str]:
     mapa = {p.id: "pilares" for p in edificio.pilares}
     mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
     mapa.update((c.id, "cargas") for c in edificio.cargas_de_plano)              # MET.35
+    mapa.update((s.id, "soldas") for s in edificio.soldas_metalicas)        # MET.41: fora de `do_aco`, que dá a cor das peças
     mapa.update((x.id, "eixos") for x in edificio.eixos)
     mapa.update((c.id, "cortes") for c in edificio.cortes)
     for pav in edificio.pavimentos:

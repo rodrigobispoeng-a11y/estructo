@@ -188,6 +188,9 @@ def resumo_da_laje(lp, pavimento_id: str = "") -> ResumoLaje:
                                            bool(dd.ok), d=float(dd.d)))
                 if dd.negativo is not None:
                     arm.append(_camada(dd.negativo, pa, f"{nome}, negativo em {direcao}"))
+                for n in dd.negativos_pilar:                 # um por pilar (D-504) ou por faixa (D-4330)
+                    trecho = f"{'y' if direcao == 'x' else 'x'} = {n.faixa[0]:.2f} a {n.faixa[1]:.2f} m".replace(".", ",")
+                    arm.append(_camada(n.negativo, pa, f"{nome}, {n.pilar}, negativo em {direcao}, {trecho}"))
         mesa = getattr(nv, "mesa_dim", None)
         if mesa is not None:
             from estructo.lajes import nervurada as nvm

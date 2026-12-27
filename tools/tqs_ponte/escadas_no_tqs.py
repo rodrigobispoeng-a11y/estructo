@@ -43,11 +43,21 @@ def _secao(linhas: list[str], inicio: str) -> tuple[int, int]:
         raise ValueError(f"LDF sem o bloco {inicio}") from None
 
 
+def _com_blocos_de_laje(texto: str) -> str:
+    """Planta sem laje de piso: o TQS grava o LDF sem CAD/LAJES nem GRELHA; entram os blocos vazios que ele grava quando há laje (VI.11l)."""
+    traco = "$" + "-" * 78 + "\n"
+    if "\nCAD/LAJES\n" not in texto:
+        texto = texto.replace("\nCAD/VIGAS\n", "\nCAD/LAJES\n$\nFIM\n" + traco + "CAD/VIGAS\n", 1)
+        if "\nGRELHA\n" not in texto:
+            texto = texto.rstrip("\n") + "\n" + traco + "GRELHA\nFIM\n"
+    return texto
+
+
 class _Planta:
     """O LDF de uma planta, com os comandos numa linha só, para incluir nós, vigas, lajes e cargas."""
 
     def __init__(self, texto: str):
-        texto = texto.replace("\r\n", "\n")
+        texto = _com_blocos_de_laje(texto.replace("\r\n", "\n"))
         a, b = texto.index("\nGEOMETRIA\n"), texto.index("\nCAD/LAJES\n")
         self.antes, self.linhas, self.depois = texto[:a + 1], _sem_continuacao(texto[a + 1:b]).split("\n"), texto[b:]
         self.nos: dict[int, tuple[float, float]] = {}

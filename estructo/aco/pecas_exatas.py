@@ -77,6 +77,9 @@ class ChapaExata:
     dobras: tuple = field(default=(), repr=False)
     bordas: tuple = field(default=(), repr=False)                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
     oblongos: tuple = field(default=(), repr=False)                     # ((x, y, largura, comprimento, ângulo °), ...)
+    escareados: tuple = field(default=(), repr=False)                   # AS.7b: ((x, y, ø da boca, ângulo do cone °, face), ...); o furo está em `furos`
+    # com dobras em mais de uma direção, no lugar de `dobra`: ((x1, y1, x2, y2) do corte na chapa aberta, seção), ...
+    secoes: tuple = field(default=(), compare=False, repr=False)
 
     @property
     def a_mais(self) -> str:
@@ -110,7 +113,19 @@ class ChapaExata:
     @property
     def peso(self) -> float:
         tirado = sum(math.dist(b[:2], b[2:4]) * self.t * math.tan(math.radians(abs(b[4]))) / 2 for b in self.biseis)       # mm², na média da espessura
-        return (self.area - tirado) * self.t * self.cheio * DENSIDADE
+        return ((self.area - tirado) * self.t - self._das_bocas) * self.cheio * DENSIDADE
+
+    @property
+    def _das_bocas(self) -> float:
+        """mm³ que os cones tiram além dos furos."""
+        total = 0.0
+        for x, y, boca, angulo, _face in self.escareados:
+            d = next((d for a, b, d in self.furos if (a, b) == (x, y)), boca)
+            k = math.tan(math.radians(angulo / 2.0))
+            fundo = min((boca - d) / 2.0 / k, self.t)
+            a, b = boca / 2.0, boca / 2.0 - fundo * k
+            total += math.pi * fundo * ((a * a + a * b + b * b) / 3.0 - d * d / 4.0)
+        return total
 
     @property
     def pintura(self) -> float:
@@ -374,6 +389,7 @@ class Geometria:
     perfis: list = field(default_factory=list)            # [(ParteDetalhada, PerfilExato)]
     curva: object = None                                  # AS.4c: `peca_curva.CurvaDaPeca` do perfil principal
     curvas: dict = field(default_factory=dict)            # AS.4f: id() da parte → (a curva, M, t) de cada perfil calandrado: M · p + t passa da peça aos eixos dela
+    gabaritos: dict = field(default_factory=dict)         # MET.34d: id() da parte → os `gabarito_tubo.Gabarito` das pontas do tubo
     medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
     def __post_init__(self, medir: bool) -> None:

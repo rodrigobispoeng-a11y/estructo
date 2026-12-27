@@ -18,6 +18,7 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import pecas_soldadas as ps
 
 ALCANCE = 0.15                   # m, do ponto lançado à face da peça que o parafuso prende
+NO_TUBO = 0.35                   # m, o mesmo no parafuso que atravessa um tubo: dá na chapa do outro lado dos mais largos
 FOLGA_NA_PEGA = 0.003            # m entre peças apertadas pelo mesmo parafuso
 CONTATO = 0.003                  # m: folga até a qual as peças se tocam para soldar (D-3202)
 DIRETO = 0.995                   # cosseno: o parafuso é perpendicular à parede que fura
@@ -236,7 +237,9 @@ def pega(ponto, direcao, vizinhos, atravessa: bool = False) -> Pega:
     todos = sorted(((a, b, x.id) for x in vizinhos for a, b in x.trechos(ponto, direcao)), key=lambda t: t[:2])
     pilhas: list[list] = []
     for t in todos:
-        if pilhas and (t[0] - max(x[1] for x in pilhas[-1]) <= FOLGA_NA_PEGA or atravessa and any(x[2] == t[2] for x in pilhas[-1])):
+        if atravessa and (k := next((k for k, q in enumerate(pilhas) if any(x[2] == t[2] for x in q)), None)) is not None:
+            pilhas[k:] = [[*(x for q in pilhas[k:] for x in q), t]]             # com o que houver no vazio do tubo
+        elif pilhas and t[0] - max(x[1] for x in pilhas[-1]) <= FOLGA_NA_PEGA:
             pilhas[-1].append(t)
         else:
             pilhas.append([t])
@@ -253,10 +256,14 @@ def pega(ponto, direcao, vizinhos, atravessa: bool = False) -> Pega:
     return Pega(tuple(float(p + a * d) for p, d in zip(ponto, direcao)), b - a, tuple((i, x - a, y - a) for x, y, i in melhor))
 
 
+def alcance(grupo: ps.ParafusosMetalicos) -> float:
+    return NO_TUBO if grupo.atravessa else ALCANCE
+
+
 def pegas(edificio, grupo: ps.ParafusosMetalicos, todos=None) -> list[Pega]:
     p = np.array(grupo.lugares, float)
     if todos is None:
-        todos = _perto(edificio, p.min(0) - ALCANCE, p.max(0) + ALCANCE)
+        todos = _perto(edificio, p.min(0) - alcance(grupo), p.max(0) + alcance(grupo))
     return [pega(x, grupo.direcao, todos, grupo.atravessa) for x in grupo.lugares]
 
 
@@ -431,7 +438,7 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, 
     contorno = None
     xs, ys = zip(*chapa.contorno)
     meio = chapa.ponto((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
-    raio = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 2 * (ALCANCE + abs(z0) + abs(z1))
+    raio = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 2 * (NO_TUBO + abs(z0) + abs(z1))
     for g in edificio.parafusos_metalicos:
         if not any(abs(p[0] - meio[0]) < raio and abs(p[1] - meio[1]) < raio and abs(p[2] - meio[2]) < raio for p in g.lugares):
             continue
@@ -442,7 +449,7 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, 
             x, y, z = chapa.no_plano(p)
             t = ((z0 + z1) / 2 - z) / cos                        # o furo é onde o parafuso passa no meio da espessura
             x, y = x + t * ps.escalar(g.direcao, chapa.u), y + t * ps.escalar(g.direcao, chapa.v)
-            if z0 - ALCANCE <= z <= z1 + ALCANCE:
+            if z0 - alcance(g) <= z <= z1 + alcance(g):
                 contorno = contorno or Polygon(chapa.contorno)
                 if contorno.contains(Point(x, y)) and (z0 - 0.001 <= z <= z1 + 0.001 or _aperta(edificio, g, p, chapa)):
                     saida.append((x, y, PARAFUSOS[g.diametro][1]))
@@ -451,7 +458,7 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, 
 
 def _aperta(edificio, grupo, lugar, chapa) -> bool:
     """A chapa que não está no lugar do parafuso só leva o furo quando está na pilha que ele aperta, e não quando apenas passa perto."""
-    lo, hi = np.array(lugar) - ALCANCE, np.array(lugar) + ALCANCE
+    lo, hi = np.array(lugar) - alcance(grupo), np.array(lugar) + alcance(grupo)
     vizinhos = _perto(edificio, lo, hi)
     achada = pega(lugar, grupo.direcao, vizinhos, grupo.atravessa)
     return not achada.ids or chapa.id in achada.ids or all(x.id != chapa.id for x in vizinhos)

@@ -2133,10 +2133,13 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
         f.avisar(diz("As almas das duas terças não estão no mesmo plano: a mais recuada pede calço na chapa."))
     t_ = v["espessura"]
     meios = [O + (face + t_ / 2) / 1000.0 * N]
-    tubo = pontas[0][-1].tubo
+    formas = {(pf.perfil(q.nome).forma, pf.perfil(q.nome).b) for t, *_r in pontas for q in t.perfis}
+    tubo = any(c.tubo for *_r, c in pontas)
     if tubo:                                                    # a segunda chapa, do outro lado do tubo (D-4072)
-        if len({(q.nome[:2], pf.perfil(q.nome).b) for t, *_r in pontas for q in t.perfis}) > 1:
-            raise LigacaoInvalida(diz("as duas terças do suporte têm de ter a mesma largura, para as duas chapas encostarem nelas"))
+        if any(t.barra.transpasses for t, *_r in pontas):
+            raise LigacaoInvalida("a terça de tubo não leva transpasse: tire-o ou use perfil U ou Ue")
+        if len(formas) > 1:
+            raise LigacaoInvalida(diz("as duas terças do suporte têm de ser de tubo da mesma largura, para as duas chapas encostarem nelas"))
         if v["nervura"] in lm.NERVURAS:
             raise LigacaoInvalida(diz("a terça de tubo leva duas chapas, uma de cada lado, sem nervura: use a chapa mais grossa"))
         meios.append(O + (min(1000 * float((t.O - O) @ N) + t.dentro for t, *_r in pontas) - t_ / 2) / 1000.0 * N)
@@ -2165,14 +2168,14 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
         f.chapa(f"CH{_numero(k)}", q, X, Y, contorno, t_, v["aco"])
         f.soldar(f"S{_numero(k)}", apoio, [f"CH{_numero(k)}"], {**v, "perna": v["perna"] or f.auto["perna"]})
     if not all(w.s0 - 1e-3 <= w.local(q + p / 1000.0 * Y)[0] <= w.s1 + 1e-3 for q, p in zip(meios, pes, strict=True)):
-        f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)}: prolongue-a" + ("." if tubo else f" ou vire a alma da {'longarina' if da_longarina else 'terça'} para o outro lado."))
+        f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)}: prolongue-a" + (" ou afaste a terça da ponta." if tubo and not da_longarina else "." if tubo else f" ou vire a alma da {'longarina' if da_longarina else 'terça'} para o outro lado."))
     nervuras = []
     if v["nervura"] in lm.NERVURAS:
         nervuras = _nervuras(obra, v, f, w, O + (face + t_) / 1000.0 * N, (X, Y, N), largura, altura, pe + altura, furos,
                              len(tercas) == 1 and v["nervura"] == lm.COM_NERVURA)
     for x in (-largura / 2, largura / 2):
         na_borda = _topo_do_apoio(w, meio + x / 1000.0 * X, Y)
-        if na_borda is None or abs(na_borda - pe) > 3.0:
+        if na_borda is None or abs(na_borda - pes[0]) > 3.0:
             f.avisar(f"A chapa de {largura:.0f} mm passa da mesa de {obra.nome(apoio)}, e a solda não pega na largura toda.")
             break
     for k, (t, _lado, sobe, conta) in enumerate(pontas):
@@ -2182,7 +2185,7 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
             f.avisar(f"{t.barra.nome} fica a {folga:.0f} mm de {obra.nome(apoio)}, mais que a folga de {v['folga']:.0f} mm: outro apoio dela é mais alto.")
 
         def na_alma(x, zs, t=t, sobe=sobe):
-            return [t.O + (t.dentro * N + x * t.X + (sobe + z) * Y) / 1000.0 for z in zs]
+            return [t.O + (((t.dentro + t.fora) / 2 if tubo else t.dentro) * N + x * t.X + (sobe + z) * Y) / 1000.0 for z in zs]
         lugares = []
         for c in conta.colunas:
             x = 1000 * c * float(np.sign(X @ t.X)) - 1000 * float((t.O - O) @ t.X)

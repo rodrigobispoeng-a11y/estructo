@@ -185,6 +185,8 @@ def conferir(s: Suporte, pontas: Sequence[Ponta]) -> None:
     if any(0 < q.entre_colunas < 2.7 * q.diametro - 1e-6 for q in pontas):
         raise NaoPrevisto(f"as colunas de parafusos do suporte pedem {2700 * pontas[0].diametro:.0f} mm entre centros")
     if any(q.tubo for q in pontas):
+        if any(len(q.perfis) > 1 for q in pontas):
+            raise NaoPrevisto("a terça de tubo não leva transpasse")
         if len({(q.perfis[0].forma, q.perfis[0].b) for q in pontas}) > 1:
             raise NaoPrevisto("as duas terças do suporte têm de ter a mesma largura, para as duas chapas encostarem nelas")
         if s.nervura is not None:

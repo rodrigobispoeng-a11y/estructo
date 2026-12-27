@@ -580,16 +580,16 @@ class _Conferencia:
 
     def _pegas(self, g, todos) -> list[pa.Pega]:
         """As do modelo. Junto de peça lida de um arquivo, a dela sai do sólido: as chapas soldadas nela não têm prisma."""
-        w, saida = np.array(g.direcao, float), []
+        w, saida, longe = np.array(g.direcao, float), [], max(2 * pa.ALCANCE, pa.alcance(g))
         prontas = pa.pegas(self.e, g, todos)
         for x, pronta in zip(g.lugares, prontas):
             p = np.array(x, float)
-            lidas = {c.id for c in self._perto(p - 2 * pa.ALCANCE, p + 2 * pa.ALCANCE) if c.id in self.detalhadas}
+            lidas = {c.id for c in self._perto(p - longe, p + longe) if c.id in self.detalhadas}
             if lidas:
                 from estructo.aco.fabricacao import PARAFUSOS
-                solidos = self._atravessa(p, w, PARAFUSOS[g.diametro][0] / 1000.0, 2 * pa.ALCANCE, 1.0 if g.chumbador else NO_ANEL, 2 * pa.ALCANCE, lidas)
-                vizinhos = [y for xs in self.prismas.values() for y in xs if y.id not in lidas and np.all(y.caixa[0] < p + 2 * pa.ALCANCE)
-                            and np.all(y.caixa[1] > p - 2 * pa.ALCANCE)]
+                solidos = self._atravessa(p, w, PARAFUSOS[g.diametro][0] / 1000.0, longe, 1.0 if g.chumbador else NO_ANEL, longe, lidas)
+                vizinhos = [y for xs in self.prismas.values() for y in xs if y.id not in lidas and np.all(y.caixa[0] < p + longe)
+                            and np.all(y.caixa[1] > p - longe)]
                 pronta = pa.pega(x, g.direcao, [*vizinhos, *(_Lida(i, (z0, z1)) for i, z0, z1 in solidos)], g.atravessa)
             saida.append(pronta)
         return saida

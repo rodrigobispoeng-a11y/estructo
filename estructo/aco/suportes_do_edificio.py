@@ -41,6 +41,7 @@ MESA_SEM_CONTA = "A flexão da mesa ou da parede de quem recebe a chapa não é 
 NA_EMENDA = "Na cumeeira e nas emendas a conta supõe as vigas ou os banzos soldados um no outro embaixo da chapa."
 ENTRE = "O pilar está de lado para a parede: a chapa entra entre as mesas dele, até a alma, e a solda da alma fica a favor da segurança."
 ALEM_DA_PONTA_NO_TUBO = "uma das chapas do tubo cairia além da ponta da viga ou do banzo: prolongue-o"
+TUBO_NA_EMENDA = "as duas chapas do tubo cairiam em vigas diferentes: afaste a terça da cumeeira ou da emenda"
 SOZINHA_ATE = 0.0125                              # m: mais grossa que isto, a chapa ganha nervura antes de engrossar
 NERVURAS = {0.060: 0.0063, 0.080: 0.0063, 0.120: 0.008, 0.150: 0.0095}       # m: comprimento e espessura, no limite de esbeltez da NBR 8800
 TORCAO = "Torção da viga entre os apoios"
@@ -232,7 +233,10 @@ class _Leitor:
         mesmas = [b for b in apoios if self.j.funcao(b) == self.j.funcao(viga)]          # na cumeeira e na emenda a chapa pode cair em qualquer uma
         s, aco = (None, None) if entre else min((self._viga(b, altura) for b in mesmas), key=lambda q: math.inf if q[0] is None else q[0].tf * q[0].tw)
         mesas, faces = [self._mesa(b, altura) for b in mesmas], () if entre else tuple(dict.fromkeys(self._face(b, altura) for b in mesmas))
-        if not parede and len({b.origem[0].elemento_id for b in mesmas}) > 1:
+        emendadas = len({b.origem[0].elemento_id for b in mesmas}) > 1
+        if emendadas and any(q.tubo for q in pontas):
+            raise NaoPrevisto(TUBO_NA_EMENDA)
+        if not parede and emendadas:
             avisos = (*avisos, NA_EMENDA)
         return _NoDeApoio(tercas, tuple(pontas), forcas, nomes, s, aco, s is not None and self._perto_da_ponta(viga, no, max(s.h, 10 * s.tf)),
                           (x, largura, altura), avisos, viga.origem[0].elemento_id, min((m for m in mesas if m), default=0.0), faces,

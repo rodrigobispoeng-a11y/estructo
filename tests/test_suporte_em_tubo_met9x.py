@@ -22,7 +22,7 @@ from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from tests.test_mesa_do_suporte_met9o import U75, W15, W26, _colapso
 from tests.test_momento_no_plano_da_chapa_met9r import TUBO, TUBO_LARGO
-from tests.test_suporte_da_terca_met9m import _de, _no_meio, _por, _resultado, _tercas, _viga
+from tests.test_suporte_da_terca_met9m import _cumeeira, _de, _no_meio, _por, _resultado, _tercas, _viga
 from tests.test_suporte_no_edificio_met9l import _nas_vigas
 from tests.test_terca_continua_edificio_met9g import _criterio
 
@@ -212,3 +212,80 @@ def test_chapa_alem_da_ponta_da_viga():
             b.fim = (3.0 + 0.040 * c, b.fim[1], 4.6 + 0.040 * s)
     x = next(x for x in gl.candidatas(e, lgm.SUPORTE, [b.id for b in _tercas(e)], {}) if x.pecas[0] == _viga(e, 1).id)
     assert any(gl.ALEM_DA_PONTA in a and "vire" not in a for a in gl.gerar(e, x).avisos)
+
+
+@pytest.mark.parametrize(("perfil", "b", "t"), [("TQ 150 × 4,75", 150.0, 4.75), ("TQ 200 × 6,30", 200.0, 6.3), ("TQ 250 × 12,50", 250.0, 12.5)])
+def test_tubo_largo_fura_as_duas_chapas(perfil, b, t):
+    """A pega é b + 2·6,3, e cada chapa leva os seus furos, também com a outra a 250 mm."""
+    p, e = _modelo(perfil)
+    _por(p, e)
+    for g in e.parafusos_metalicos:
+        assert all(q.espessura == pytest.approx(b / 1000 + 0.0126, abs=1e-4) and len(q.trechos) == 4 for q in pa.pegas(e, g))
+    F = fb.fabricacao(e)
+    assert sorted((len(x.furos), F.quantas[x]) for x in F.chapas) == [(2, 4), (4, 2)]
+    ids = {x.id for x in (*e.chapas_metalicas, *e.parafusos_metalicos)}
+    assert not [c for c in cf.conferir(e) if ids.intersection(c.pecas)]
+
+
+def test_terca_de_tubo_com_transpasse_sai_com_o_motivo():
+    p, e = _nas_vigas(continua=True)
+    h, _m = _por(p, e)
+    h.executar(lgm.ajustar_ligacoes(e, cm.alterar(e, _tercas(e)[0].id, perfil=TQ)))
+    assert all("transpasse" in x.problema for x in e.ligacoes_metalicas)
+
+
+def test_na_cumeeira_a_conta_diz_que_nao_da():
+    p, e = _cumeeira(0.3)
+    _tercas(e)[0].perfil = TQ
+    r = _resultado(p, e)
+    assert r.suportes and all("cumeeira" in s.motivo for s in r.suportes)
+    assert sp.importar(e, r).lugares == 0
+
+
+def test_terca_de_prumo_na_viga_inclinada():
+    """O pé de cada chapa acompanha a mesa: 0,2·106,3/cos = 21,3 mm entre os dois, e nenhum aviso de chapa fora da mesa."""
+    p, e = _modelo(vaos=1)
+    _tercas(e)[0].angulo = 0.0
+    _h, macros = _por(p, e)
+    for x in macros:
+        pes = [min(y for _x, y in _de(e, x, k).contorno) for k in ("CH", "CH-2")]
+        assert abs(pes[0] - pes[1]) == pytest.approx(0.2 * 0.1063, abs=2e-4)
+        assert not [a for a in gl.gerar(e, x).avisos if "passa da mesa" in a]
+
+
+@pytest.mark.parametrize("ordem", [(TQ, U), (U, TQ)])
+def test_tubo_e_u_no_mesmo_suporte(ordem):
+    _p, e = _modelo()
+    for b, perfil in zip(_tercas(e), ordem, strict=True):
+        b.perfil = perfil
+    meio = next(x for x in gl.candidatas(e, lgm.SUPORTE, [b.id for b in _tercas(e)], {}) if len(x.pecas) == 3)
+    with pytest.raises(gl.LigacaoInvalida, match="mesma largura"):
+        gl.gerar(e, meio)
+
+
+def test_quadrado_e_retangular_da_mesma_largura():
+    p, e = _modelo("TQ 80 × 3,00")
+    _tercas(e)[0].perfil = "TR 120 × 80 × 3,00"
+    meio = next(x for x in gl.candidatas(e, lgm.SUPORTE, [b.id for b in _tercas(e)], {"quantidade": 1}) if len(x.pecas) == 3)
+    assert {"CH", "CH-2"} <= set(gl.gerar(e, meio).chapas)
+
+
+def test_longarina_de_tubo_nos_pilares_de_frente_e_de_lado():
+    """No galpão da MET.9q: cada longarina TR 150 × 50 entre uma chapa em cima e outra embaixo, a 50 + a espessura uma da outra, também no pilar de lado."""
+    from estructo.modelo import barras_metalicas as bm
+    from tests.test_suporte_da_longarina_met9q import galpao
+    p, e = galpao()
+    for b in e.barras_metalicas:
+        if b.funcao == bm.LONGARINA:
+            b.perfil = "TR 150 × 50 × 3,00"
+    r = _resultado(p, e)
+    das = [s for s in r.suportes if "longarinas" in s.nome]
+    assert any("de lado" in s.nome for s in das) and any("de lado" not in s.nome for s in das)
+    assert all(s.ok and s.perfil.startswith("Duas chapas") for s in das)
+    cm.Historico(p).executar(sp.importar(e, r).diferenca)
+    macros = [x for x in e.ligacoes_metalicas if x.tipo == lgm.SUPORTE_DA_LONGARINA]
+    assert len(macros) == sum(s.quantos for s in das)
+    for x in macros:
+        a, b = _de(e, x, "CH"), _de(e, x, "CH-2")
+        d = np.array(a.origem) - b.origem
+        assert abs(d[2]) == pytest.approx(0.050 + a.espessura / 1000, abs=1e-4) and np.linalg.norm(d[:2]) < 1e-4

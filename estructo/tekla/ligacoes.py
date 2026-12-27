@@ -90,7 +90,7 @@ def recortes(envio) -> None:
         c = float(np.linalg.norm(b - a))
         u = (b - a) / c
         v = _altura(d, u, tp.pm.perfil((barras.get(ident) or envio.elementos[ident]).perfil).forma)
-        for p, q, v0, v1, _raio in x.recortes:             # no Tekla o canto ainda vai vivo
+        for p, q, v0, v1, raio in x.recortes:
             p, q = (1000.0 * np.array(k, float) for k in (p, q))
             s = sorted(float((k - a) @ u) for k in (p, q))
             meio = a + (s[0] + s[1]) / 2 * u
@@ -99,9 +99,12 @@ def recortes(envio) -> None:
             s0, s1 = s[0] - (SOBRA if s[0] < 1.0 else 0.0), s[1] + (SOBRA if s[1] > c - 1.0 else 0.0)
             w0, w1 = 1000.0 * v0 - (SOBRA if v0 < 0 else 0.0), 1000.0 * v1 + (SOBRA if v0 >= 0 else 0.0)
             cantos = [a + i * u + j * v for i, j in ((s0, w0), (s1, w0), (s1, w1), (s0, w1))]
-            d.setdefault("cortes", []).append({
-                "classe": "ContourPlate", "nome": envio.FURO, "material": d["material"], "perfil": "PL1000",
-                "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]})
+            corte = {"classe": "ContourPlate", "nome": envio.FURO, "material": d["material"], "perfil": "PL1000",
+                     "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]}
+            if raio:                                         # MET.28i: só o canto de dentro, entre a borda da alma e o fim do recorte
+                dentro = (1 if s[0] < 1.0 else 0, 0 if v0 + v1 > 0 else 1)
+                corte["raios"] = [round(1000.0 * raio, 2) if k == dentro else 0.0 for k in ((0, 0), (1, 0), (1, 1), (0, 1))]
+            d.setdefault("cortes", []).append(corte)
 
 
 def _altura(d: dict, u, forma: str) -> np.ndarray:

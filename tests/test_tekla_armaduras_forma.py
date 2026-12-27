@@ -10,9 +10,12 @@ from estructo.aplicacoes import detalhar as dt
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import relacao_ferros as rf
 from estructo.modelo import arquivo, comandos
-from estructo.tekla.armaduras import armaduras_do_edificio
+from estructo.tekla.armaduras import armaduras_do_edificio, armaduras_para_tekla
 from estructo.tekla.armaduras_novas import do_envio
 from estructo.tekla.atualizar import planejar
+from estructo.tekla.enviar import edificio_para_tekla
+from estructo.tekla.receber_armaduras import _Barra, _media
+from tekla_de_mentira import armaduras_lidas, leitura
 from test_fatia_viga_grelha import caso
 from test_tekla_armaduras_volta import EXEMPLO, _aplicar, _base, _enviado, _id, _rebars, _resultado, _tabela, _textos  # noqa: F401
 
@@ -276,10 +279,10 @@ def test_o_envio_nao_repete_a_feita_no_tekla(_base):
     def vai(de, conhecidas, substituir):
         ficam, avisos = do_envio(e, barras, donos, de, conhecidas, substituir)
         return sum(b.posicao == "N3" for b in ficam), len(barras) - len(ficam), bool(avisos)
-    assert vai(lido, {"x": 1}, False) == (0, 5, True) and vai(lido, {"x": 1}, True) == (0, 5, True)
+    assert vai(lido, {"x": {"ids": []}}, False) == (0, 5, True) and vai(lido, {"x": {"ids": []}}, True) == (0, 5, True)
     sem = {**lido, "armaduras": [q for q in lido["armaduras"] if q is not r]}
-    assert vai(sem, {"x": 1}, False) == (0, 5, True)                            # apagada lá: não volta sozinha
-    assert vai(sem, {"x": 1}, True) == (5, 0, False) and vai({}, {}, False) == (5, 0, False)      # pedida, ou noutro modelo
+    assert vai(sem, {"x": {"ids": []}}, False) == (0, 5, True)                            # apagada lá: não volta sozinha
+    assert vai(sem, {"x": {"ids": []}}, True) == (5, 0, False) and vai({}, {}, False) == (5, 0, False)      # pedida, ou noutro modelo
 
 
 def test_a_nova_segue_o_editor(_base):
@@ -337,3 +340,143 @@ def test_elemento_sem_detalhe_e_listado(_base):
     _nova(lido, m, _cantos(m), peca=outra)
     plano = planejar(e, lido)
     assert plano.diferenca.vazia and any("ainda não tem detalhe" in t for _r, t in plano.linhas), plano.linhas
+
+
+# --- o que a revisão achou --------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("graus", [17, 30, 45, 73])
+def test_medida_no_meio_do_arredondamento_e_uma_posicao_so(_base, graus):
+    """300 × 902,5 mm em qualquer direção, com as coordenadas de 3 casas da ponte."""
+    e, _a, lido = _base("S3")
+    (m,) = _rebars(lido, _id(e, "S3"), "N2")
+    x, y, z = m["barras"][0][0]
+    c, s = math.cos(math.radians(graus)), math.sin(math.radians(graus))
+    _nova(lido, m, [[[round(v, 3) for v in (x + 902.5 * a * c - 100 * k * s, y + 902.5 * a * s + 100 * k * c, z + 100 + h)]
+                     for a, h in ((0, 0), (1, 0), (1, 300))] for k in range(6)])
+    _aplicar(e, lido)
+    assert _tabela(e.documentos[0]) == {1: (12.5, 11), 2: (12.5, 50), 3: (10.0, 6)}
+    assert _ferro(e.documentos[0], 3).espacamento_chamada == pytest.approx(0.10) and planejar(e, lido).linhas == NADA
+
+
+def test_grupo_de_tres_comprimentos_sao_tres_posicoes_estaveis(_base):
+    e, _a, lido = _base("S3")
+    (m,) = _rebars(lido, _id(e, "S3"), "N2")
+    x, y, z = m["barras"][0][0]
+    r = _nova(lido, m, [[[x + 200 * k, y, z + 200], [x + 200 * k, y + 900 + 100 * k, z + 200]] for k in range(3)])
+    _aplicar(e, lido)
+    assert [_comprimento(e.documentos[0], n) for n in (3, 4, 5)] == [90, 100, 110] and planejar(e, lido).linhas == NADA
+    r["bitola"] = "12.5"
+    _aplicar(e, lido)
+    assert all(_tabela(e.documentos[0])[n] == (12.5, 1) for n in (3, 4, 5)) and planejar(e, lido).linhas == NADA
+
+
+def test_a_nova_enviada_pelo_estructo_vira_dele(_base):
+    """Num modelo vazio a N3 vai com as outras; dali em diante ela está lá, e continua no envio."""
+    e, _a, lido = _base("S3")
+    (m,) = _rebars(lido, _id(e, "S3"), "N2")
+    _nova(lido, m, _cantos(m))
+    _aplicar(e, lido)
+
+    def envio(de, conhecidas):
+        donos: list = []
+        barras, _ = armaduras_do_edificio(e, donos)
+        return armaduras_para_tekla(do_envio(e, barras, donos, de, conhecidas, False)[0], edificio_para_tekla(e))[0]
+    primeiro = envio({}, {})
+    outro = leitura(edificio_para_tekla(e))
+    outro["armaduras"] = armaduras_lidas(primeiro)
+    assert {g["nome"] for a in primeiro for g in a["barras"]} == {"N1", "N2", "N3"} and planejar(e, outro).linhas == NADA
+    assert envio(outro, {p["guid"]: {"ids": [p["id"]]} for p in outro["pecas"]}) == primeiro
+    (r,) = _rebars(outro, _id(e, "S3"), "N3")
+    r["bitola"] = "12.5"
+    _aplicar(e, outro)
+    assert _tabela(e.documentos[0])[3] == (12.5, 5) and planejar(e, outro).linhas == NADA
+
+
+def test_espacamento_com_ruido_nas_coordenadas():
+    """8 barras a cada 100 mm em z, com 0,01 mm de ruído em x: o primeiro na ordem das coordenadas não é o da ponta."""
+    barras = [_Barra("", "50", 10.0, [(0.01 * (k != 3), 0.0, 100.0 * k), (0.01 * (k != 3), 500.0, 100.0 * k)]) for k in range(8)]
+    assert _media(barras) == pytest.approx(100.0, abs=0.01)
+
+
+def test_peca_movida_no_tekla_traz_a_armadura_so_depois_da_peca(_base):
+    from test_tekla_atualizar import _mover
+    e, _a, lido = _base("S3")
+    (m,) = _rebars(lido, _id(e, "S3"), "N2")
+    r = _nova(lido, m, _cantos(m))
+    _mover(next(p for p in lido["pecas"] if p["guid"] == m["peca"]), 300.0, 0, 0)
+    _mudar([q for q in lido["armaduras"] if q["peca"] == m["peca"]], lambda b: [[x + 300.0, y, z] for x, y, z in b])
+    plano = _aplicar(e, lido)
+    assert not _no_3d(e, "N3") and any("a peça também mudou" in t for q, t in plano.linhas if q == "Só no Tekla")
+    _aplicar(e, lido)
+    assert _iguais(_no_3d(e, "N3"), _de_la(r))
+
+
+def test_aba_virada_para_baixo_nao_passa_como_igual(_base):
+    e, _a, lido = _base("S3")
+    _mudar(_rebars(lido, _id(e, "S3"), "N1"), lambda b: [*b[:-1], [b[-1][0], b[-1][1], 2 * b[-2][2] - b[-1][2]]])
+    _aplicar(e, lido)
+    p = _ferro(e.documentos[0], 1).pontos
+    assert p[0][1] - p[1][1] == pytest.approx(p[2][1] - p[3][1], abs=0.01) and planejar(e, lido).linhas == NADA
+
+
+def test_barra_que_passa_para_outra_peca_da_escada(_base):
+    e, _a, lido = _base("E1")
+
+    def cresce(b):
+        p, q = max(((b[0], b[1]), (b[-1], b[-2])), key=lambda t: [round(v) for v in (t[0][2], t[0][0], t[0][1])])
+        d = math.dist(p, q)
+        p[:] = [c + 100.0 * (c - v) / d for c, v in zip(p, q)]
+        return b
+    _mudar(_barras(lido, "N2"), cresce)
+    assert _resultado(_aplicar(e, lido))["Muda"] == 1 and planejar(e, lido).linhas == NADA
+
+
+def test_a_nova_editada_aqui_nao_e_desfeita(_base):
+    e, _a, lido = _base("S3")
+    (m,) = _rebars(lido, _id(e, "S3"), "N2")
+    r = _nova(lido, m, _cantos(m))
+    _aplicar(e, lido)
+    d = e.documentos[0]
+    o = next(o for o in d.objetos if o.ferro is not None and o.ferro.marca == 3)
+    cd.HistoricoDocumento(d).executar(cd.editar_ferro(d, o.id, bitola=16.0))
+    plano = planejar(e, lido)
+    assert plano.diferenca.vazia and any(q == "Confira" and "editada aqui" in t for q, t in plano.linhas)
+    r["barras"] = _cantos(m, 7, 150.0)
+    plano = planejar(e, lido)
+    assert plano.diferenca.vazia and _resultado(plano)["Conflito"] == 1
+
+
+@pytest.mark.parametrize("detalhe,posicao,antes", [("B2", 3, 404), ("B1", 4, 118), ("M1", 4, 190), ("B1", 1, 278)])
+def test_o_c_da_aplicacao_anda_com_a_diferenca(_base, detalhe, posicao, antes):
+    e, _a, lido = _base(detalhe)
+    assert _comprimento(e.documentos[0], posicao) == antes
+
+    def cresce(b):
+        d = math.dist(b[-1], b[-2])
+        return [*b[:-1], [c + 100.0 * (c - v) / d for c, v in zip(b[-1], b[-2])]]
+    _mudar(_barras(lido, f"N{posicao}"), cresce)
+    _aplicar(e, lido)
+    assert _comprimento(e.documentos[0], posicao) == antes + 10
+
+
+def test_barra_sem_comprimento_e_listada(_base):
+    e, _a, lido = _base("S3")
+    (m,) = _rebars(lido, _id(e, "S3"), "N2")
+    _nova(lido, m, [[[0.0, 0.0, 0.0], [0.1, 0.0, 0.0]]])
+    plano = planejar(e, lido)
+    assert plano.diferenca.vazia and any("sem comprimento" in t for _r, t in plano.linhas)
+
+
+def test_estribo_fechado_novo_muda_de_medida(_viga):
+    e, _a, lido = _viga(20.0)
+    (m, *_r) = _barras(lido, "N5")
+
+    def quadro(b):
+        return [[[2000.0 + 100 * k, y, z] for y, z in ((-b, 2550.0), (b, 2550.0), (b, 2950.0), (-b, 2950.0), (-b, 2550.0))] for k in range(4)]
+    r = _nova(lido, m, quadro(65.0))
+    _aplicar(e, lido)
+    f = _ferro(e.documentos[0], 6)
+    assert f.uso == "estribo" and _tabela(e.documentos[0])[6] == (10.0, 4) and planejar(e, lido).linhas == NADA
+    antes = _comprimento(e.documentos[0], 6)
+    r["barras"] = quadro(55.0)
+    _aplicar(e, lido)
+    assert antes - _comprimento(e.documentos[0], 6) == 4 and planejar(e, lido).linhas == NADA     # 2 cm a menos em dois lados

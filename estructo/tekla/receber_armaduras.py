@@ -16,7 +16,7 @@ import re
 from collections import defaultdict
 from dataclasses import dataclass, field, replace
 
-from estructo.colisao.armadura_tekla import assinatura, feitas_no_tekla, vindas_do_tekla
+from estructo.colisao.armadura_tekla import assinatura, como_veio, feitas_no_tekla, vindas_do_tekla
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import ferro_desenho as fdz
 from estructo.desenho import posicao_forma as fx
@@ -29,6 +29,7 @@ from estructo.tekla.armaduras import _limpos, _numero, armaduras_do_edificio, ar
 from estructo.tekla.vinculo import chave_da_peca, identificar
 
 TOL = 3.0                 # mm: o que o Tekla e o arredondamento mudam sozinhos
+CANTO = 25.0              # mm: do vértice de uma barra ao eixo da outra
 IRREGULAR = 0.10          # até onde os vãos de uma faixa são um espaçamento só
 
 
@@ -53,7 +54,20 @@ class _Barra:
     def igual(self, b: _Barra) -> bool:
         """No mesmo lugar e com a mesma forma; a barra que trocou de bitola pode ter o eixo até meia bitola ao lado."""
         tol = TOL + max(self.bitola, b.bitola) / 2
-        return math.dist(self.centro, b.centro) <= tol and abs(self.comprimento - b.comprimento) <= 3 * tol
+        return math.dist(self.centro, b.centro) <= tol and abs(self.comprimento - b.comprimento) <= 3 * tol and self._mesmo_caminho(b)
+
+    def _mesmo_caminho(self, b: _Barra) -> bool:
+        """Cada vértice de uma perto da outra: a aba virada para o outro lado quase não muda o centro."""
+        folga = CANTO + 2 * max(self.bitola, b.bitola)          # o canto vivo daqui contra o arredondado de lá
+        return all(any(_ate_o_trecho(v, p, q) <= folga for p, q in zip(caminho, caminho[1:]))
+                   for pontos, caminho in ((self.pontos, b.pontos), (b.pontos, self.pontos)) for v in pontos)
+
+
+def _ate_o_trecho(v, p, q) -> float:
+    u = [y - x for x, y in zip(p, q)]
+    d2 = sum(c * c for c in u)
+    t = min(max(sum((z - x) * c for x, z, c in zip(p, v, u)) / d2, 0.0), 1.0) if d2 > 0 else 0.0
+    return math.dist(v, [x + t * c for x, c in zip(p, u)])
 
 
 def _classe(aco: str) -> str:
@@ -143,7 +157,7 @@ def por_peca(armaduras: list[dict], lido: dict, conhecidas: dict) -> dict[str, t
 
 def sem_as_mudadas(armaduras: list[dict], lido: dict, conhecidas: dict, substituir: bool) -> tuple[list[dict], list[str]]:
     """As armaduras do envio: a peça com barras mudadas no Tekla fica com as que tem, ou, com `substituir`, é refeita."""
-    lidas, vao, ficam = por_peca(armaduras, lido, conhecidas), [], set()
+    lidas, vao, ficam = por_peca(armaduras, lido, conhecidas), [], defaultdict(lambda: ([], [], []))
     for a in armaduras:
         rebars = lidas.get(a["id"], ([],))[0]
         if not rebars or not mudou_no_tekla(a, rebars) or _mesma_armadura(_minhas(a), _lidas(rebars)):
@@ -151,7 +165,12 @@ def sem_as_mudadas(armaduras: list[dict], lido: dict, conhecidas: dict, substitu
         elif substituir:
             vao.append({**a, "refazer": True})
         else:
-            ficam.add(a["nome"])
+            q = ficam[chave_da_peca(a["id"])[:2]]
+            q[0].append(a["nome"])
+            q[1].extend(_minhas(a))
+            q[2].extend(_lidas(rebars))
+    # a que só passou para outra peça do mesmo elemento está igual: não há o que trazer
+    ficam = {n for nomes, minhas, la in ficam.values() if not _mesma_armadura(minhas, la) for n in nomes}
     if not ficam:
         return vao, []
     nomes = sorted(ficam)
@@ -185,11 +204,12 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
     todas, _ = armaduras_do_edificio(edificio, donos)
     de_quem = _donos(donos, len(todas))
     por, mudadas = defaultdict(lambda: defaultdict(_Lugar)), set()
-    da_ponte = armaduras_novas.separar(edificio, todas, de_quem)
+    de_la = armaduras_novas.de_la(edificio, todas, de_quem, lido, conhecidas)
+    da_ponte = [k for k, b in enumerate(todas) if (de_quem[k], b.posicao) not in de_la]
     barras, do_doc = [todas[k] for k in da_ponte], [de_quem[k] for k in da_ponte]
     armaduras, _ = armaduras_para_tekla(barras, sem_catalogo, catalogo, origem)
     lidas = por_peca(armaduras, lido, conhecidas)
-    vieram = {d.id: {f"N{m}" for m in vindas_do_tekla(d)} for d in edificio.documentos}
+    vieram = {d.id: {f"N{m}" for m in (*vindas_do_tekla(d), *(m for m, v in feitas_no_tekla(d).items() if como_veio(d, m, v)))} for d in edificio.documentos}
     for a in armaduras:
         rebars, peca = lidas.get(a["id"], ([], {}))
         minhas = _minhas(a, origem[a["id"]])
@@ -223,19 +243,27 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
             lugar.peca_mudou |= _peca_mudou(peca)
         if novas:
             volta.linhas.append(("Só no Tekla", f"{a['nome']}: armaduras {', '.join(sorted(novas))}, com o nome de nenhuma posição do detalhe daqui"))
+    # a barra que mudou de peça no mesmo elemento está igual no lugar todo
+    mudadas = {c for c in mudadas if any(q.faltam or not _mesma_armadura(q.minhas, q.la) for q in por[c].values())}
     # as feitas lá e já trazidas são comparadas com as que estão no detalhe; as outras são posições novas, depois das mudanças
-    trazidas = armaduras_novas.trazidas(edificio, todas, de_quem, lido, _Lugar)
-    base = len(barras)
+    trazidas = armaduras_novas.trazidas(edificio, todas, de_quem, lido, de_la, _Lugar)
+    base, docs = len(barras), {d.id: d for d in edificio.documentos}
     for chave, lugares in trazidas.items():
+        v = de_la[chave]
+        editada = not como_veio(docs[chave[0]], int(chave[1][1:]), v)
+        if editada and all(_mesma_armadura([replace(m, bitola=round(v["bitola"], 1), aco=_classe(v["aco"])) for m in q.minhas], q.la) for q in lugares.values()):
+            volta.linhas.append(("Confira", f"Armadura de {docs[chave[0]].nome.split(' Lance')[0]} {chave[1]}: feita no Tekla e editada aqui depois; lá continua como "
+                                            "estava, e o 3D segue a quantidade e o lugar de lá. Mude no Tekla também"))
+            continue
         for onde, lugar in lugares.items():
             por[chave][onde] = lugar
             for q in lugar.minhas:
                 q.indice += base
             if not _mesma_armadura(lugar.minhas, lugar.la):
                 mudadas.add(chave)
+                lugar.conflito |= editada and bool(lugar.la)
     novos = _aplicar(edificio, [*barras, *todas], por, mudadas, volta)
-    armaduras_novas.acrescentar(edificio, todas, de_quem, lido, conhecidas, novos, volta)
-    docs = {d.id: d for d in edificio.documentos}
+    armaduras_novas.acrescentar(edificio, todas, de_quem, lido, conhecidas, sem_catalogo, novos, volta)
     for ident, novo in novos.items():
         if novo != docs[ident]:
             novo.verificacao = estado_apos_edicao(novo.verificacao)
@@ -373,7 +401,7 @@ def _descricao(lugares: list[_Lugar]) -> str:
 
     def barras(x):
         s = _espacamento(x)
-        return f"{len(x)} barras" + (f" c/{round(_media(x) / 10, 1):g}".replace(".", ",") if s and s[1] - s[0] <= 2 * IRREGULAR * s[1] else "")
+        return f"{len(x)} barra{'s' if len(x) > 1 else ''}" + (f" c/{round(_media(x) / 10, 1):g}".replace(".", ",") if s and s[1] - s[0] <= 2 * IRREGULAR * s[1] else "")
 
     def comprimentos(x):
         c = sorted({round(r.comprimento / 10) for r in x})
@@ -389,8 +417,8 @@ def _descricao(lugares: list[_Lugar]) -> str:
 
 
 def _media(lista: list[_Barra]) -> float:
-    a = min(lista, key=lambda b: b.centro)
-    return max(math.dist(a.centro, b.centro) for b in lista) / max(len(lista) - 1, 1)
+    s = _na_fila(lista) or [0.0]
+    return (s[-1] - s[0]) / max(len(s) - 1, 1)
 
 
 def _mudanca(lugares: list[_Lugar]) -> tuple:
@@ -485,6 +513,11 @@ def _trocar_forma(familia: list, marca: int, minhas: list[_Barra], la: list[_Bar
         return False
     if not all(outras):
         raise cd.ComandoRecusado("só parte das barras mudou de forma ou de comprimento; crie uma posição nova no detalhe")
+    if marca in feitas_no_tekla(familia[0]):
+        if not all(armaduras_novas.mesma_forma(la[0], b) for b in la):
+            raise cd.ComandoRecusado("as barras não mudaram todas igual no Tekla")
+        fx.redesenhar(familia[0], marca, armaduras_novas.estendida(la[0].pontos), armaduras_novas.e_estribo(la[0].pontos))
+        return True
     for d in familia:
         for o in [q for q in pi.ferros_da_posicao(d, marca) if not q.ferro.vinculo]:
             if fdz.e_estribo(o.ferro):

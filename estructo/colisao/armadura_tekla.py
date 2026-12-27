@@ -19,9 +19,14 @@ def assinatura(doc, marca: int) -> list:
     return sorted([round(float(f.bitola), 2), fdz.quantidade_total(f), fdz.comprimento_cm(f)] for _i, f in rf._ferros(doc) if f.marca == marca)
 
 
+def como_veio(doc, marca: int, v: dict) -> bool:
+    """A posição não foi editada depois de vir do Tekla."""
+    return assinatura(doc, marca) == [list(q) for q in v["assinatura"]]
+
+
 def vindas_do_tekla(doc) -> dict[int, dict]:
     """As posições que ainda estão como vieram do Tekla."""
-    return {int(m): v for m, v in (doc.armadura_tekla or {}).items() if not v.get("ferro") and assinatura(doc, int(m)) == [list(q) for q in v["assinatura"]]}
+    return {int(m): v for m, v in (doc.armadura_tekla or {}).items() if not v.get("ferro") and como_veio(doc, int(m), v)}
 
 
 def feitas_no_tekla(doc) -> dict[int, dict]:

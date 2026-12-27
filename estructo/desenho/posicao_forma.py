@@ -40,12 +40,10 @@ def trocar_forma(doc, ident: str, pontos: list, i: int) -> None:
     if g.comprimento_cm is not None:
         delta = cd._eixo_m(g) - cd._eixo_m(f)
         somas = [sum(t.medida_cm for t in ff.trechos(q)) for q in (f, g)]
-        if f.esquematico and abs(somas[0] - f.comprimento_cm) <= 1.0:       # o C da aplicação é a soma das medidas escritas
+        if abs(somas[0] - f.comprimento_cm) <= 1.0:             # o C da aplicação é a soma das medidas escritas
             g.comprimento_cm = max(1, round(f.comprimento_cm + somas[1] - somas[0]))
-        elif f.esquematico:                                 # como no editor: o C da aplicação anda com a medida
+        else:                                               # como no editor: o C da aplicação anda com a medida
             g.comprimento_cm = max(1, round(f.comprimento_cm + 100.0 * delta))
-        elif abs(delta) > 1e-6:
-            g.comprimento_cm = None
     if len(g.pontos) == len(f.pontos):
         cd._chamada_propria_no_meio(f, g)
     erros = fdz.validar_ferro(g)
@@ -279,3 +277,14 @@ def acrescentar(doc, marca: int, eixo: list, bitola: float, aco: str, quantidade
         dx, dy = esquerda - min(xs), caixa[1] - FOLGA_NOVA_MM * mm - max(ys)
         ferro.pontos = [(round(x + dx, 5), round(y + dy, 5)) for x, y in ferro.pontos]
     doc.objetos.append(novo)
+
+
+def redesenhar(doc, marca: int, eixo: list, estribo: bool) -> None:
+    """A posição que só tem a barra estendida, com outra forma, no mesmo canto."""
+    f = next(o.ferro for o in doc.objetos if o.ferro is not None and o.ferro.marca == marca)
+    dx, dy = min(p[0] for p in f.pontos) - min(p[0] for p in eixo), max(p[1] for p in f.pontos) - max(p[1] for p in eixo)
+    f.pontos, f.comprimento_cm, f.arcos = [(round(x + dx, 5), round(y + dy, 5)) for x, y in eixo], None, None
+    f.uso, f.tipo = ("estribo", "estribo") if estribo else ("longitudinal", "generico")
+    erros = fdz.validar_ferro(f)
+    if erros:
+        raise cd.ComandoRecusado("; ".join(erros))

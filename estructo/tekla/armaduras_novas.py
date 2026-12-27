@@ -16,6 +16,7 @@ from estructo.tekla.vinculo import chave_da_peca, identificar
 
 SEM_POSICAO_NOVA = {"laje": "na planta de armação da laje a barra tem lugar próprio; lance-a no detalhe", "estaca": "o detalhe é de um tipo de estaca"}
 PLANO = 10.0              # mm: a barra dobrada num plano só
+CURTA = 10.0              # mm
 FORMAS = 6                # acima disto, a armadura é de comprimento variável
 
 
@@ -27,35 +28,44 @@ def ha(edificio) -> bool:
     return any(feitas_no_tekla(d) for d in edificio.documentos)
 
 
-def separar(edificio, barras, donos: list[str]) -> list[int]:
-    """Os índices das barras que são do Estructo, sem as que o detalhe recebeu feitas no Tekla."""
-    novas = _da_posicao(edificio)
-    return [k for k, b in enumerate(barras) if (donos[k], b.posicao) not in novas]
+def de_la(edificio, barras, donos: list[str], lido: dict, conhecidas: dict) -> dict[tuple[str, str], dict]:
+    """As posições feitas no Tekla que seguem as armaduras de lá. A que o Estructo já enviou (a outro modelo, ou depois de apagada) é como as outras dele."""
+    novas, la = _da_posicao(edificio), {r["guid"] for r in lido.get("armaduras", ())}
+    if all(la & set(v["guids"]) for v in novas.values()):
+        return novas
+    nossas, enviadas = defaultdict(set), defaultdict(set)
+    for r in lido.get("armaduras", ()):
+        if r.get("id"):
+            nossas[r["peca"]].add(r["nome"])
+    for p in identificar(lido, conhecidas)["pecas"]:
+        for i in [p["id"]] if p.get("id") else p.get("vinculo") or ():
+            enviadas[chave_da_peca(i)[0]] |= nossas.get(p.get("guid"), set())
+    elementos = defaultdict(set)
+    for k, b in enumerate(barras):
+        if (donos[k], b.posicao) in novas:
+            elementos[donos[k], b.posicao].add(b.elemento_id)
+    return {c: v for c, v in novas.items() if la & set(v["guids"]) or not any(c[1] in enviadas[e] for e in elementos[c])}
 
 
 def do_envio(edificio, barras, donos: list[tuple[str, int]], lido: dict, conhecidas: dict, substituir: bool) -> tuple[list, list[str]]:
     """As barras que vão ao Tekla: as feitas lá já estão no modelo. As que foram apagadas lá só voltam com `substituir`; noutro modelo, vão todas."""
     from estructo.tekla.receber_armaduras import _donos
-    novas = _da_posicao(edificio)
-    if not novas:
+    if not ha(edificio):
         return barras, []
-    la = {r["guid"] for r in lido.get("armaduras", ())}
-    ficam = {c for c, v in novas.items() if la & set(v["guids"]) or conhecidas and not substituir}
     de_quem = _donos(donos, len(barras))
+    la = {r["guid"] for r in lido.get("armaduras", ())}
+    ficam = {c for c, v in de_la(edificio, barras, de_quem, lido, conhecidas).items() if la & set(v["guids"]) or conhecidas and not substituir}
     nomes = {d.id: d.nome for d in edificio.documentos}
     lista = ", ".join(sorted(f"{nomes[d]} {n}" for d, n in ficam))
     aviso = [f"Armaduras feitas no Tekla, que ficam como estão lá: {lista}."] if ficam else []
     return [b for k, b in enumerate(barras) if (de_quem[k], b.posicao) not in ficam], aviso
 
 
-def trazidas(edificio, barras, donos: list[str], lido: dict, lugar) -> dict[tuple[str, str], dict]:
-    """{(detalhe, posição): {lugar: `lugar` com as barras daqui e as de lá}} das que já vieram antes."""
+def trazidas(edificio, barras, donos: list[str], lido: dict, novas: dict, lugar) -> dict[tuple[str, str], dict]:
+    """{(detalhe, posição): {lugar: `lugar` com as barras daqui e as de lá}} das `novas`, que já vieram antes."""
     from estructo.tekla.receber_armaduras import _Barra, _lidas, _onde
-    novas, saida = _da_posicao(edificio), defaultdict(dict)
-    if not novas:
-        return saida
+    saida, do_guid = defaultdict(dict), defaultdict(list)
     nomes = {d.id: d.nome for d in edificio.documentos}
-    por_guid = {r["guid"]: r for r in lido.get("armaduras", ())}
     for k, b in enumerate(barras):
         chave = donos[k], b.posicao
         if chave in novas:
@@ -63,18 +73,26 @@ def trazidas(edificio, barras, donos: list[str], lido: dict, lugar) -> dict[tupl
             q.nomes.add(nomes[donos[k]])
             q.minhas.append(_Barra(b.posicao, "".join(c for c in b.aco if c.isdigit())[:2], round(float(b.bitola), 1),
                                    [tuple(1000.0 * c for c in p) for p in b.pontos], k))
-    for chave, lugares in saida.items():
-        todas = list(lugares.values())
-        for b in _lidas([{**por_guid[g], "nome": chave[1]} for g in novas[chave]["guids"] if g in por_guid]):
-            min(todas, key=lambda q: min(math.dist(m.centro, b.centro) for m in q.minhas)).la.append(b)
+    for chave in saida:
+        for g in novas[chave]["guids"]:
+            do_guid[g].append(chave)
+    # a armadura de barras de mais de um comprimento virou mais de uma posição: cada barra é da posição e do lugar da mais parecida
+    for r in lido.get("armaduras", ()):
+        candidatas = [(m, q) for chave in do_guid.get(r["guid"], ()) for q in saida[chave].values() for m in q.minhas]
+        for b in _lidas([r]) if candidatas else ():
+            m, q = min(candidatas, key=lambda c: math.dist(c[0].centro, b.centro) + 3 * abs(c[0].comprimento - b.comprimento))
+            b.nome = m.nome
+            q.la.append(b)
     return saida
 
 
-def acrescentar(edificio, barras, donos: list[str], lido: dict, conhecidas: dict, novos: dict, volta) -> None:
-    """As armaduras do Tekla que o edifício ainda não tem, como posições novas. `novos`: {id: detalhe já mudado nesta volta}, que as recebe."""
+def acrescentar(edificio, barras, donos: list[str], lido: dict, conhecidas: dict, daqui: dict, novos: dict, volta) -> None:
+    """As armaduras do Tekla que o edifício ainda não tem, como posições novas. `daqui`: as peças do
+    edifício; `novos`: {id: detalhe já mudado nesta volta}, que as recebe."""
     import copy
 
-    from estructo.tekla.receber_armaduras import _familia, _onde
+    from estructo.tekla.receber_armaduras import _familia, _onde, _peca_mudou
+    from estructo.tekla.marca import iguais, marca
     ja = {g for v in _da_posicao(edificio).values() for g in v["guids"]}
     por_peca = defaultdict(list)
     for r in lido.get("armaduras", ()):
@@ -91,6 +109,7 @@ def acrescentar(edificio, barras, donos: list[str], lido: dict, conhecidas: dict
         for elemento in {o[0] for o in onde}:
             dos_elementos[elemento].append(ident)
     do_detalhe, sem = defaultdict(list), defaultdict(set)
+    por_id = {p["id"]: p for p in daqui["pecas"]}
     for p in identificar(lido, conhecidas)["pecas"]:
         if p.get("guid") not in por_peca or not (p.get("id") or p.get("vinculo")):
             continue
@@ -98,6 +117,10 @@ def acrescentar(edificio, barras, donos: list[str], lido: dict, conhecidas: dict
         achados = [d for e in sorted(elementos) for d in dos_elementos.get(e, ())]
         if not achados:
             sem["o elemento ainda não tem detalhe aqui; gere o detalhamento e atualize de novo"].add(p["nome"])
+            continue
+        minha = por_id.get(p.get("id"))
+        if _peca_mudou(p) and not (minha and iguais(marca(p), marca(minha))):
+            sem["a peça também mudou no Tekla; traga a peça e atualize de novo"].add(p["nome"])
             continue
         tipo = (docs[achados[0]].aplicacao or {}).get("tipo")
         if tipo in SEM_POSICAO_NOVA:
@@ -118,7 +141,7 @@ def _no_detalhe(doc, original, barras, lugares: dict, rebars: list, familia: lis
     """Acrescenta a `doc` e devolve [(o que é, posição, por que não veio)]. `original`: o detalhe de que saíram as `barras`."""
     from estructo.tekla.receber_armaduras import _lidas, _locais, _no_sistema, _pares, _para_o_detalhe
     linhas, grupos, guids = [], defaultdict(lambda: defaultdict(list)), defaultdict(list)
-    locais = _locais(original)
+    locais, modelos = _locais(original), {}
     levar, centros = {}, {o: [_centro(barras[k]) for k in ks] for o, ks in lugares.items()}
     for r, elementos in rebars:
         nome = r["nome"] or "sem nome"
@@ -126,14 +149,21 @@ def _no_detalhe(doc, original, barras, lugares: dict, rebars: list, familia: lis
         try:
             if not lidas:
                 raise ComandoRecusado("o Tekla não deu o eixo das barras")
-            formas = {_assinatura(b) for b in lidas}
+            if any(b.comprimento < CURTA for b in lidas):
+                raise ComandoRecusado("há barra sem comprimento")
+            formas: list = []
+            for b in lidas:
+                if not any(mesma_forma(b, q) for q in formas):
+                    formas.append(b)
             if len(formas) > FORMAS:
                 raise ComandoRecusado("as barras têm comprimento variável; lance-a no detalhe")
             onde = min((o for o in lugares if o[0] in elementos), key=lambda o: min(math.dist(c, lidas[0].centro) for c in centros[o]))
             if onde not in levar:
                 levar[onde] = _para_o_detalhe(locais, _espalhadas([barras[k] for k in lugares[onde]]))
             for b in lidas:
-                chave = nome, b.aco, round(b.bitola, 1), _assinatura(b)
+                chave = nome, b.aco, round(b.bitola, 1)
+                chave = next((c for c in grupos if c[:3] == chave and mesma_forma(b, modelos[c])), (*chave, len(grupos)))
+                modelos.setdefault(chave, b)
                 grupos[chave][onde].append(_no_sistema(b, levar[onde]))
                 if r["guid"] not in guids[chave]:
                     guids[chave].append(r["guid"])
@@ -158,8 +188,8 @@ def _no_detalhe(doc, original, barras, lugares: dict, rebars: list, familia: lis
 
 def _acrescentar(doc, la: list, bitola: float, aco: str, guids: list[str], marca: int) -> int:
     from estructo.tekla.receber_armaduras import _passo_unico
-    eixo = _estendida(la[0].pontos)
-    fx.acrescentar(doc, marca, eixo, bitola, aco, len(la), _passo_unico(la), _e_estribo(la[0].pontos))
+    eixo = estendida(la[0].pontos)
+    fx.acrescentar(doc, marca, eixo, bitola, aco, len(la), _passo_unico(la), e_estribo(la[0].pontos))
     ferro = next(o.id for o in doc.objetos if o.ferro is not None and o.ferro.marca == marca)
     doc.armadura_tekla = {**(doc.armadura_tekla or {}), str(marca): {
         "assinatura": assinatura(doc, marca), "bitola": bitola, "aco": aco, "ferro": ferro, "guids": guids,
@@ -176,11 +206,12 @@ def _espalhadas(barras: list, n: int = 60) -> list:
     return barras[::max(1, len(barras) // n)]
 
 
-def _assinatura(b) -> tuple:
-    """A forma, sem o lugar nem o sentido: as medidas dos trechos e as distâncias entre as pontas de cada dobra, de 5 em 5 mm."""
-    p = b.pontos
-    medidas = [round(math.dist(q, r) / 5.0) for q, r in zip(p, p[1:])], [round(math.dist(q, r) / 5.0) for q, r in zip(p, p[2:])]
-    return min((tuple(medidas[0]), tuple(medidas[1])), (tuple(medidas[0][::-1]), tuple(medidas[1][::-1])))
+def mesma_forma(a, b) -> bool:
+    """Sem olhar o lugar nem o sentido: as medidas dos trechos e as distâncias entre as pontas de cada dobra."""
+    def medidas(p):
+        return [math.dist(q, r) for q, r in zip(p, p[1:])] + [math.dist(q, r) for q, r in zip(p, p[2:])]
+    m = medidas(a.pontos)
+    return len(a.pontos) == len(b.pontos) and any(all(abs(x - y) <= 5.0 for x, y in zip(m, medidas(p))) for p in (b.pontos, b.pontos[::-1]))
 
 
 def _viradas(p) -> list[float]:
@@ -188,11 +219,11 @@ def _viradas(p) -> list[float]:
     return [math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)))))) for a, b in zip(u, u[1:])]
 
 
-def _e_estribo(p) -> bool:
-    return len(p) >= 5 and sum(_viradas(p)) >= 300.0
+def e_estribo(p) -> bool:
+    return len(p) >= 5 and (sum(_viradas(p)) >= 300.0 or math.dist(p[0], p[-1]) <= PLANO)
 
 
-def _estendida(pontos: list) -> list[tuple[float, float]]:
+def estendida(pontos: list) -> list[tuple[float, float]]:
     """A barra no plano dela, em m, com o trecho mais longo deitado e as dobras para cima."""
     p = [pontos[0], *(q for q, v in zip(pontos[1:-1], _viradas(pontos)) if v > 0.5), pontos[-1]]
     k = max(range(len(p) - 1), key=lambda j: math.dist(p[j], p[j + 1]))

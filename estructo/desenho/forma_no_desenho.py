@@ -156,4 +156,4 @@ def no_desenho(minha, nova, desenho, escala: float = 1.0) -> tuple[list, int]:
             saida[k] = (saida[c][0] + d[0], saida[c][1] + d[1])
     if ao_contrario:
         saida, i = saida[::-1], len(nova) - len(minha) - i
-    return [(round(x, 5), round(y, 5)) for x, y in saida], i
+    return [(round(float(x), 5), round(float(y), 5)) for x, y in saida], i

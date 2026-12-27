@@ -24,6 +24,7 @@ from estructo.geometria.solidos import (COR_ACO, Prisma, _desnivel_auxiliar, des
 COSSENO_DO_CORTE = 0.3   # o de `modelo.ligacoes_modelo`
 PEDACOS_DO_ARCO = 16     # no mínimo, na peça curva do 3D (AS.4c)
 SOBRA = 0.02             # m: pedaço menor que isto entre dois apoios não é barra
+NO_ARCO = 0.001                  # m: o que os trechos retos do perfil curvo se afastam dele; menos que a folga até a qual as peças se soldam (AS.4q)
 ESTICA = 1.50            # m que a barra ou o pilar cresce até o corte de uma ligação: o pilar do joelho sobe até a mesa de cima da viga (AS.4h)
 ALCANCE = 0.50           # m em volta do eixo: o que muda ali pode mudar a ponta da barra
 
@@ -264,6 +265,12 @@ def no_plano(arco, p, n) -> float:
     return a
 
 
+def pedacos_do_arco(abertura: float, raio: float, minimo: int = PEDACOS_DO_ARCO) -> int:
+    """Em quantos trechos retos se parte o perfil curvo de `raio` (m), para eles não se afastarem do arco mais que `NO_ARCO`."""
+    from estructo.modelo.barras_metalicas import pedacos
+    return max(pedacos(abertura, minimo), math.ceil(abs(abertura) / (2 * math.acos(1 - NO_ARCO / raio)) - 1e-6))
+
+
 def _trechos_do_arco(arco, n: int, inteiro, cortes=(None, None)) -> list[Trecho]:
     """AS.4c: os `n` trechos retos entre pontos do arco, cortados no raio que os separa e, nas pontas, no plano da ligação. As frações são do arco
     `inteiro`, sem os cortes."""
@@ -276,18 +283,19 @@ def _trechos_do_arco(arco, n: int, inteiro, cortes=(None, None)) -> list[Trecho]
 
 def trechos_da_barra(barra, x=None) -> list[Trecho]:
     """A barra inteira ou, com `x` (`ligacoes_modelo.NoPerfil`), encostada nas chapas de nó e sem o que as ligações cortam (MET.28). A terça com
-    transpasse sai com um perfil por vão, no comprimento de fabricação (MET.9i). O perfil curvo, em trechos retos."""
+    transpasse sai com um perfil por vão, no comprimento de fabricação (MET.9i). O perfil curvo, em trechos retos que se afastam do arco até `NO_ARCO`."""
     from estructo.modelo.perfis_metalicos import catalogo
     trechos = _entre_ligacoes(barra, x)
     return _por_perfil(barra, trechos) if barra.transpasses and barra.perfil in catalogo() else trechos
 
 
 def _entre_ligacoes(barra, x) -> list[Trecho]:
-    from estructo.modelo.barras_metalicas import arco_montado, eixo_montado, eixos_locais, pedacos
+    from estructo.modelo.barras_metalicas import arco_montado, eixo_montado, eixos_locais
     from estructo.modelo.perfis_metalicos import catalogo
     if barra.flecha:
         arco, cortes = arco_cortado(barra, x)
-        return _trechos_do_arco(arco, pedacos(arco.abertura, 8), arco_montado(barra), cortes)
+        n = pedacos_do_arco(arco.abertura, arco.raio, 8)
+        return _trechos_do_arco(arco, n, arco_montado(barra), cortes)
     a, b = (np.array(p, float) for p in eixo_montado(barra))
     giro = 0.0
     if x is not None and (x.desvios or x.subidas):
@@ -301,19 +309,22 @@ def _entre_ligacoes(barra, x) -> list[Trecho]:
     reta = tuple(d.tolist()) if p is None or not p.alturas else tuple(eixos_locais(barra.inicio, barra.fim)[0])
     if x is None or not x.cortes:
         return [Trecho(tuple(a.tolist()), tuple(b.tolist()), reta, reta, giro=giro)]
-    limites, antes, fim = [], [], (L, reta)
+    limites, corta, cresce, fim = [], [], [], (L, reta)
     for p, q, n in x.cortes:
         s, t = (float((np.array(c) - a) @ d) for c in (p, q))
         cos = float(np.array(n) @ d)
         normal = tuple((np.array(n) * math.copysign(1.0, cos)).tolist()) if abs(cos) > COSSENO_DO_CORTE else reta
-        # a barra que acaba antes da chapa ou do apoio segue até o corte (MET.28c, MET.34)
+        # a barra que acaba antes da chapa ou do apoio segue até o corte (MET.28c, MET.34); de dois na mesma ponta, o que mais a leva (AS.4r)
         if t < s <= pg.TOL:
-            antes.append((s, normal))
-        elif t > s > L and s - L <= ESTICA:
+            (cresce if s < -pg.TOL else corta).append((s, normal))
+            continue
+        if t > s > L and s - L <= ESTICA:
             fim = max(fim, (s, normal), key=lambda c: c[0])
+            continue
         limites.append((s, t, normal, reta) if s < t else (t, s, reta, normal))        # (começo, fim, normal no começo, no fim)
     # a emenda corta dos dois lados com o mesmo esquadro
-    saida, (s, ns), (L, nf) = [], max(antes, key=lambda c: c[0], default=(0.0, reta)), fim
+    inicio = max(corta, key=lambda c: c[0]) if corta else min(cresce, key=lambda c: c[0], default=(0.0, reta))
+    saida, (s, ns), (L, nf) = [], inicio, fim
     for s0, s1, n0, n1 in sorted(limites, key=lambda c: c[0]):
         if s0 - s > SOBRA:
             saida.append((s, s0, ns, n0))
@@ -430,7 +441,7 @@ def _no_arco(barra, ligada, pav: str, reta) -> Prisma:
     from estructo.modelo import barras_metalicas as bm
     secao, faces, ao_contrario, arestas, area = reta
     curva, (origem, x, largura, altura) = curva_da_barra(barra, ligada)
-    n, m = len(secao), bm.pedacos(curva.abertura, PEDACOS_DO_ARCO)
+    n, m = len(secao), pedacos_do_arco(curva.abertura, curva.raio / 1000)
     aneis = [(curva.seccao(1000 * secao, k / m) @ np.array([x, largura, altura]) + origem) / 1000 for k in range(m + 1)]
     direto = sum(p * q for p, q in zip(bm._vetorial(largura, altura), x)) > 0.0
 
@@ -623,7 +634,7 @@ def faixas_do_pilar(cortes, topo: float) -> tuple[list, tuple[float, float]]:
     faixas, novo = [], topo
     for a, b, _n in cortes:
         if b[2] > a[2] and b[2] > topo and abs(a[2] - topo) <= ESTICA:
-            novo = a[2]
+            novo = a[2] if novo == topo else max(novo, a[2])
         else:
             faixas.append(tuple(sorted((a[2], b[2]))))
     return faixas, (topo, novo)

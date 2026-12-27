@@ -614,7 +614,7 @@ def _da_curva(v: Vista, peca) -> None:
     mv.chamada_livre(f, v.oc, [f"R {_mm(c.raio)} NO EIXO"], pts[k], distancias=(5.0, 8.0, 12.0, 16.0, 20.0, 25.0), preferir=(-1.0, 1.0))
 
 
-def _nota_da_curva(peca) -> str:
+def nota_da_curva(peca) -> str:
     """O que a calandra precisa: os raios, a flecha e o comprimento da barra reta."""
     c = peca.curva
     w = c.no_raio([(1000 * u, 1000 * v) for u, v in pf.contorno(pf.perfil(peca.perfil))])
@@ -1049,7 +1049,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
                      "Comprimento de eixo a eixo; pontas e chapas de nó a definir com a ligação.")
     notas += _rasgos(mc.rasgos_da_peca(marca.peca), sum(d.do_perfil) / 2)
     if d.curva is not None:
-        notas.append(_nota_da_curva(peca))
+        notas.append(nota_da_curva(peca))
     if simples:
         notas.append(f"PEÇA SIMPLES: SÓ O PERFIL DO CONJUNTO {marca.marca}, SEM AS CHAPAS SOLDADAS.")
     elif (soldas := _soldas(o, peca, com_simbolo)):

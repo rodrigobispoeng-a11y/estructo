@@ -564,6 +564,7 @@ class _Montagem:
         """As barras da alma vão até a face do banzo, cortadas ao longo dela; onde elas se cruzariam antes disso, uma chapa de nó soldada."""
         banzos = [q for b in barras if b.funcao.startswith("Banzo") for q in self.de[b.id]]
         montantes = [q for b in barras if b.funcao == "Montante" for q in self.de[b.id]]
+        curvos = {b.id: b for b in barras if b.flecha}
         barras = self._costas_com_costas(barras)
         nos: dict[tuple, list] = defaultdict(list)
         self.soltas = []
@@ -588,8 +589,11 @@ class _Montagem:
                     self.soltas.append((b.id, k))
                     continue
                 q = recebem[j]
+                x = _Ponta(b, self.de[b.id][0], q, p, d if k == 0 else -d, k)
+                if q.id in curvos:                           # AS.4q: a face é a tangente do arco onde o eixo da barra a encontra, e não a corda do trecho
+                    x = replace(x, banzo=gl.em_frente(curvos[q.id], q, p + x.face / float(x.d @ x.G) * x.d))
                 n = _para_um_lado(np.cross(q.R[:, 0], d))
-                nos[q.id, j, tuple(np.round(p, MESMO_NO) + 0.0), tuple(np.round(n, 1) + 0.0)].append(_Ponta(b, self.de[b.id][0], q, p, d if k == 0 else -d, k))
+                nos[q.id, j, tuple(np.round(p, MESMO_NO) + 0.0), tuple(np.round(n, 1) + 0.0)].append(x)
         soldadas = []
         dos_montantes = {q.id for q in montantes}
         do_meio = [x for k, x in nos.items() if k[0] in dos_montantes]

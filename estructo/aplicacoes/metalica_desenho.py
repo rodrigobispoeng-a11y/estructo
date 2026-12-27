@@ -14,6 +14,8 @@ from collections import Counter
 from dataclasses import dataclass, field
 from itertools import pairwise
 
+import numpy as np
+
 from estructo.aco import fabricacao as fb
 from estructo.aco import gabarito_tubo as gt
 from estructo.aco import pecas_exatas as px
@@ -71,6 +73,7 @@ from estructo.desenho import folha as fl
 from estructo.desenho.titulos import TITULO_DETALHE_MM
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import documentos_sob_demanda as sob_demanda
+from estructo.modelo import ligacoes_iguais as lgi
 from estructo.modelo import lotes_aco as la
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
@@ -146,6 +149,8 @@ def documentos(edificio, criterios=(), escolha: Escolha | None = None, limites: 
         return [], f.avisos
     if obra.verificadas:
         f.avisos = [x for x in (*(x for x in f.avisos if x != fb.SEM_RESISTENCIA), lv.aviso(obra.verificadas)) if x]
+    if sem := lgi.texto_sem_calculo(edificio):
+        f.avisos.append(sem)
     o = obra.o
     itens = inventario(obra)
     gabaritos = _gabaritos_pedidos(edificio, escolha)
@@ -413,6 +418,13 @@ def _trelica(o: _Obra, marca: fb.Marca, ordem: int, livre=None):
     return doc
 
 
+def _nota_sem_calculo(edificio, x: fb.Trelica, numero: dict) -> str:
+    """AS.4r: o apoio do banzo curvo em perfil I, que se desenha e ainda não se calcula, pelas posições do quadro."""
+    pos = {b.id: numero[id(b)] for _k, b in x.barras}
+    onde = dict.fromkeys(f"posição {pos[c.banzo]} " + (f"com a {pos[c.apoio]}" if c.apoio in pos else "no pilar") for c in lgi.cantos_sem_calculo(edificio) if c.banzo in pos)
+    return f"LIGAÇÃO SEM VERIFICAÇÃO: {'; '.join(onde)}. Confira a resistência antes de fabricar." if onde else ""
+
+
 def _chegam_no_meio(m, para, diagonais) -> bool:
     """Alguma diagonal parte do ponto `m` para o lado de `para`."""
     return any(math.dist(m, a) < 0.02 and (b[0] - a[0]) * para[0] + (b[1] - a[1]) * para[1] > 0 for q in diagonais for a, b in (q, q[::-1]))
@@ -433,7 +445,8 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     def plano(p):
         return p[0] * d[0] + p[1] * d[1] - ref, p[2] - z0
     qs = [plano(p) for p in pontos]
-    L, H = max(q[0] for q in qs), max(q[1] for q in qs)
+    curvas = {b.id: [plano(p) for p in bm.linha(b)] for _k, b in x.barras if b.flecha}        # AS.4o
+    L, H = max(q[0] for q in qs), max(q[1] for q in (*qs, *(q for c in curvas.values() for q in c)))
     f = _Folha(escala or _escala(ESCALAS_DE_PECA, (1000 * L, PECA_MM), (1000 * H, 300.0)))
     t = f.t
     grupos: dict[tuple, list] = {}
@@ -454,16 +467,21 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
         _s, eu, ev = bm.eixos_locais(barra.inicio, barra.fim, barra.angulo)
         nx, ny = -(y1 - y0) / c, (x1 - x0) / c
         meia = (abs((eu[0] * d[0] + eu[1] * d[1]) * nx + eu[2] * ny) * largura + abs((ev[0] * d[0] + ev[1] * d[1]) * nx + ev[2] * ny) * altura) / 2000
-        das_tags.append(({"tipo": barra.funcao, "a": [round(x0, 5), round(y0, 5)], "b": [round(x1, 5), round(y1, 5)], "meia": round(meia, 5)},
+        linha = curvas.get(barra.id)
+        das_tags.append(({"tipo": barra.funcao, "a": [round(x0, 5), round(y0, 5)], "b": [round(x1, 5), round(y1, 5)], "meia": round(meia, 5),
+                          **({"linha": [[round(v, 5) for v in q] for q in linha]} if linha else {})},
                          mj._do_perfil(barra.perfil, fb._aco_do_perfil(o.edificio, o.criterios, barra.perfil), 1000 * x.comprimento_da(barra))))
-        for cj in x.cortadas.get(barra.id, ()):
+        if linha:
+            _banzo_curvo(f, x.cortadas.get(barra.id, ()), plano, meia, linha, oc)
+        for cj in x.cortadas.get(barra.id, ()) if not linha else ():
             q = _silhueta(f, N_PERFIL, [cj.ponto(*q) for fa in faces_do_perfil(cj) for q in fa], plano)
             for p1, p2 in zip(q, (*q[1:], q[0])):
                 oc.reta(p1, p2)
-        _tracejar(f, N_EIXO, (x0, y0), (x1, y1), TRACO_PONTO)
-        oc.reta((x0, y0), (x1, y1))
+        if not linha:
+            _tracejar(f, N_EIXO, (x0, y0), (x1, y1), TRACO_PONTO)
+            oc.reta((x0, y0), (x1, y1))
         k = 0.30 if x.cruzadas and barra.funcao == "Diagonal" else 0.5             # longe do cruzamento do X
-        m = (x0 + k * (x1 - x0), y0 + k * (y1 - y0))
+        m = linha[len(linha) // 2] if linha else (x0 + k * (x1 - x0), y0 + k * (y1 - y0))
         fora = (meia + 1.9 * t) * (1 if ny >= 0 else -1) * (-1 if barra.funcao == "Banzo inferior" else 1)
         if barra.funcao == "Montante" and _chegam_no_meio(m, (nx * fora, ny * fora), diagonais):        # no K, do lado sem diagonais
             fora = -fora
@@ -511,13 +529,26 @@ def _trelica_na_escala(o: _Obra, marca: fb.Marca, ordem: int, escala: int):
     notas = ["Comprimento de corte pela ponta mais comprida; pontas: ângulo entre o corte e o eixo da barra. Solda de filete em todo o contorno dos encontros.",
              *(["* de eixo a eixo, com a ponta a definir."] if no_eixo else []),
              *(["Diagonais em X: uma de cada lado do plano da treliça, soldadas no cruzamento."] if x.cruzadas else []),
-             *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else [])]
+             *(["Chapas de nó: solda de filete nos dois lados, no banzo e no contorno de cada barra."] if x.chapas else []),
+             *dict.fromkeys(mj.nota_da_curva(c) for _k, b in x.barras if b.flecha for c in x.cortadas.get(b.id, ())),
+             *([sem] if (sem := _nota_sem_calculo(o.edificio, x, numero)) else [])]
     for k, nota in enumerate(notas):
         f.texto(N_QUADRO, nota, (x0, y0 - (2.0 + 2.0 * k) * t), alinhar="esquerda")
     topo = f.caixa()[3]
     _cabecalho(f, marca, x.tipo, f"ESCALA 1:{f.escala}   {_dec(x.peso)} kg/conj   TOTAL {_dec(marca.quantidade * x.peso)} kg", x0, topo + 7.0 * t)
     return _documento(f, marca.marca, CONJUNTOS, 1000 + ordem, marca=marca.marca, elementos=marca.elementos, pecas=[y.nome for y in marca.pecas], quantidade=marca.quantidade,
                       peso=round(x.peso, 3), barras_do_desenho=[q for q, _d in das_tags], dados_das_pecas={f"#{k}": q for k, (_b, q) in enumerate(das_tags)})
+
+
+def _banzo_curvo(f: _Folha, pedacos, plano, meia: float, linha, oc) -> None:
+    """AS.4o: as duas bordas do banzo no arco, fechadas nas pontas, e o eixo dele."""
+    for q in pedacos:
+        n = np.array(q.curva.n)
+        a, b = ([plano([c / 1000 for c in q.ponto(*map(float, v))]) for v in q.curva.linha(tuple(w * n))] for w in (-1000 * meia, 1000 * meia))
+        f.prim(N_PERFIL, "Polilinha", [*a, *b[::-1], a[0]])
+        for p1, p2 in (*pairwise(a), *pairwise(b)):
+            oc.reta(p1, p2)
+    f.prim(N_EIXO, "Polilinha", linha)
 
 
 def _corte_da_barra(x: fb.Trelica, barra) -> tuple:

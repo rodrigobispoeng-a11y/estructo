@@ -390,6 +390,12 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.4k [validação] Joelho com viga dos dois lados do pilar, de altura constante ou variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
   projeto» (D-3697). Pronto com ok visual
 - [x] AS.4l [validação] Base do pilar de altura variável calculada a partir das «Ligações do projeto»: seção do pé, esforços do pórtico e ida ao 3D (D-3960)
+- [x] AS.4o [validação] Tesoura de banzo curvo: telhado «Arco de banzo curvo» na macro, com o banzo superior numa peça só (o inferior também, quando paralelo),
+  terças e contraventamento sobre ele, verificação, pranchas e lista de material pelo desenvolvimento (D-3736)
+- [x] AS.4q [validação] Chapa de nó no banzo curvo: borda no arco, barras cortadas na folga da face curva, pranchas, lista e nó de treliça das ligações do
+  projeto pela tangente (D-3738)
+- [x] AS.4r [validação] Nó do apoio da tesoura de banzo curvo: o tubo entra rasgado na chapa, o perfil I fecha o canto com a chapa de topo, e o montante ou o
+  pilar cresce até cobrir a ligação (D-4060); chapa do contraventamento da cobertura no plano da tangente (D-4061, D-4062)
 - [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
   barra só (D-3737)
 - [x] AS.9i9 Barra metálica solta apoiada em viga de concreto na flecha e na fissuração da viga (D-4360)

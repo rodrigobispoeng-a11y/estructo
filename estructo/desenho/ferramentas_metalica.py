@@ -658,11 +658,17 @@ def _nas_vistas(doc, p: Ponto, folga: float) -> list[tuple[float, int]]:
     return saida
 
 
+def _a_barra(p: Ponto, x: dict) -> float:
+    """Do ponto ao eixo da barra da treliça, que no banzo curvo é a linha dele."""
+    linha = [tuple(q) for q in x.get("linha") or (x["a"], x["b"])]
+    return min(_ao_trecho(p, a, b)[0] for a, b in zip(linha, linha[1:]))
+
+
 def pecas_no_ponto(doc, p: Ponto) -> list[dict]:
     """O que está sob o ponto, da menor à maior: as chapas e os perfis das vistas e dos cortes, ou as barras da treliça."""
     a, folga = doc.aplicacao or {}, FOLGA_DA_PECA_MM * doc.escala / 1000.0
     if barras := a.get("barras_do_desenho"):
-        perto = [(d, k) for k, x in enumerate(barras) if (d := _ao_trecho(p, tuple(x["a"]), tuple(x["b"]))[0]) <= x["meia"] + folga]
+        perto = [(d, k) for k, x in enumerate(barras) if (d := _a_barra(p, x)) <= x["meia"] + folga]
     else:
         perto = _nas_vistas(doc, p, folga) if (a.get("ancoras") or {}).get("corpos") else []
     corpos, soldas = _corpos(doc), {x["marca"]: x["solda"] for x in a.get("pecas_no_desenho") or () if x.get("solda")}

@@ -2014,7 +2014,7 @@ def _uma_chapa_de_no(obra, v, f: Feito, s: str, O, a, Y, N, apoios, pontas) -> N
         casco = _em_medidas(casco, meios, v["medidas"], pontos[:4] if len(barras) == 1 else (),
                             next(((dirs(ap.A), obra.base.alcance(O, ap.A) - DA_BORDA_DA_BASE) for ap in apoios if ap.ident == NA_BASE), ()))
         _rasgos_ate_a_chapa(f, casco, barras, O, X, Y, v["medidas"])
-    elif v["forma"] == lm.ENVOLVE and soldada:               # a mesma medida da calculadora (D-3520)
+    elif v["forma"] != lm.JUSTA and soldada:                 # a mesma medida da calculadora (D-3520)
         _rasgos_ate_a_chapa(f, casco, barras, O, X, Y, v["medidas"], lg.ALEM_DO_RASGO)
     contorno = [(round(x, 2), round(y, 2)) for x, y in casco.simplify(0.05).exterior.coords[:-1]]
     if Polygon(contorno).exterior.is_ccw is False:

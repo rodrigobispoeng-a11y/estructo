@@ -399,11 +399,11 @@ def _vao_que_recebe(edificio, pavimento, viga, pontos, pilar, c, entradas: dict)
     from estructo.vigas import entrada as ve
     if pavimento.id not in entradas:
         figuras = ve.figuras_ativas(edificio, pavimento.id)
-        fundacao = [caixa_do_pilar(p, p.lances[0]) for p in edificio.pilares
-                    if p.lances and p.nasce_pavimento_id == pavimento.id and getattr(p, "nasce_em", "") not in NASCE_EM]
-        fundacao += [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.contornos]     # sapata e tubulão também
-        entradas[pavimento.id] = figuras, fundacao
-    figuras, fundacao = entradas[pavimento.id]
+        bases = [caixa_do_pilar(p, p.lances[0]) for p in edificio.pilares
+                 if p.lances and p.nasce_pavimento_id == pavimento.id and getattr(p, "nasce_em", "") not in NASCE_EM]
+        fundacao = [f.contornos[0] for f in figuras if f.tipo == "Bloco" and f.contornos]      # sapata e tubulão também
+        entradas[pavimento.id] = figuras, bases, fundacao
+    figuras, bases, fundacao = entradas[pavimento.id]
     comprimento = pg.comprimento(pontos)
     vigas, centros = [], []
     try:
@@ -413,7 +413,10 @@ def _vao_que_recebe(edificio, pavimento, viga, pontos, pilar, c, entradas: dict)
         vigas = [(a.s0 * k, a.s1 * k) for a in ent.apoios if a.tipo == ve.VIGA]
     except ve.ErroEntradaViga:
         pass                                           # sem apoio visto pelo detalhamento: só os da fundação
-    centros += [t for contorno in fundacao for t in ve.trechos_dentro(pontos, contorno)]
+    pilares = [t for contorno in bases for t in ve.trechos_dentro(pontos, contorno)]
+    # D-4283: na sapata excêntrica o vão vai até o pilar que está nela, e não ao meio do trecho sobre a sapata
+    centros += pilares + [(s0, s1) for contorno in fundacao for s0, s1 in ve.trechos_dentro(pontos, contorno)
+                          if s0 <= 1e-3 or s1 >= comprimento - 1e-3 or not any(s0 <= (a + z) / 2 <= s1 for a, z in pilares)]
     if not centros:
         return None, False
     # D-4283: o apoio que cobre a ponta da viga não divide a viga; a sapata vai longe, e o meio do trecho sobre ela deixava fora do vão as barras da ponta

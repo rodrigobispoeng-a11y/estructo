@@ -207,3 +207,24 @@ def test_a_viga_de_transicao_recebe_o_fator_ate_a_sapata(recuo):
     fatores = [round(vertical(b) / vertical(antes[b.id]), 6) for b in r.barras
                if b.tipo == "portico" and b.origem[0].elemento_id == viga and b.origem[0].motivo == "trecho_viga"]
     assert len(fatores) > 10 and set(fatores) == {10.0}
+
+
+@pytest.mark.parametrize("pontas, excentricidade, pilar_nasce, vao", [
+    ((-0.25, 6.0), {"P1": 0.575}, 3.0, (0.0, 6.0)),                      # sapata de divisa, e a viga a partir da borda dela
+    ((-0.30, 6.0), {"P1": 0.575}, 3.0, (0.0, 6.0)),                      # e a viga 5 cm além dela
+    ((0.0, 12.0), {"P2": -0.45}, 3.0, (0.0, 6.0)),                       # apoio interno: o vão vai até o pilar, e não ao meio da sapata
+    ((0.0, 12.0), {"P2": 0.45}, 9.0, (6.0, 12.0)),
+    ((0.0, 12.0), {}, 3.0, (0.0, 6.0))])
+def test_com_a_sapata_excentrica_o_vao_vai_ate_o_pilar(pontas, excentricidade, pilar_nasce, vao):
+    """Os pilares estão em x = 0, 6 e 12; `vao` vem em x."""
+    _proj, ed, pav = _obra()
+    if pontas[1] > 6.0:
+        p = _pilar(ed, "P9", 12.0, 1)
+        pav.sapatas.append(el.Sapata("SP9", origem=(12.0, 0.0), pilares=[p.id], altura=0.40, altura_borda=0.40, folga=0.05, contorno=list(BASE)))
+    for nome, d in excentricidade.items():
+        next(s for s in pav.sapatas if s.nome == f"S{nome}").contorno = [(a + d, b) for a, b in BASE]
+    pav.vigas[0].pontos = [(pontas[0], 0.0), (pontas[1], 0.0)]
+    _pilar(ed, "P3", pilar_nasce, 1, nasce_em="Viga")
+    (achado,), = pn.trechos_de_transicao(ed).values()
+    esperado = [x - pontas[0] for x in vao]
+    assert achado == pytest.approx(esperado)

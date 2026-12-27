@@ -90,6 +90,7 @@ class ParametrosLaje:
     # As,mín = maior(ρmín·b·h; As do Md,mín = 0,8·W0·fctk,sup com o d da camada) (NBR 6118:2023 17.3.5.2.1 e Tabela
     # 17.3), nos positivos de laje em duas direções (sem o 0,67·ρmín da Tabela 19.1), no principal e nos negativos
     minima_md_min_tqs: bool = False
+    gama_n: float = 1.0              # D-4172: γn da laje em balanço (`balanco.gama_n`), aqui só no Md,mín; os momentos já vêm com ele
     # VI.11e3g (D-2555, critério `lajes_nervurada_uni_minima_alma`): negativo da nervurada unidirecional com a mínima da
     # nervura bw × h, sem a capa, como as faixas FAN do TQS
     uni_minima_alma: bool = True
@@ -273,11 +274,11 @@ def _com_malha(as_min: float, regra: str, par: ParametrosLaje) -> tuple[float, s
 def md_minimo(h: float, par: ParametrosLaje) -> float:
     """kN·m/m: Md,mín = 0,8·W0·fctk,sup numa faixa de 1 m × h (NBR 6118:2023 17.3.5.2.1; W0 = b·h²/6; fctk,sup =
     1,3·fct,m, 8.2.5). Com `materiais_kgf_tqs` (D-2430) fctk,sup em kgf/cm² convertido com g como o TQS (C30: 37,654
-    kgf/cm² nos critérios do TQS = 3,6926 MPa; D-2463)."""
+    kgf/cm² nos critérios do TQS = 3,6926 MPa; D-2463). Na laje em balanço, vezes `par.gama_n` (D-4172)."""
     fctk_sup = 1.3 * pm6118.resistencia_tracao_media(par.fck, "NBR 6118:2023")
     if par.materiais_kgf_tqs:
         fctk_sup *= pm6118.FATOR_KGF_TQS
-    return 0.8 * (1.0 * h * h / 6.0) * fctk_sup * 1000.0
+    return 0.8 * (1.0 * h * h / 6.0) * fctk_sup * 1000.0 * par.gama_n
 
 
 # D-2463: papéis com a mínima do TQS (`minima_md_min_tqs`); a secundária de uma direção fica com a Tabela 19.1

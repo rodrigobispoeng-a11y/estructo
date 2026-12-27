@@ -226,6 +226,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)
 - [x] MET.22f Peças exatas (perfis cortados, chapas, parafusos, chumbadores e grout) no 3D do programa, como nas perspectivas das pranchas, e o nome de cada nó e de cada base («DET. 01», «Base 01»)
 - [x] MET.22f2 As peças exatas aparecem em 6 s, e não em 22 s, na primeira vez no edifício de 4.718 parafusos
+- [x] MET.22f3 Medida das peças exatas no notebook: aparecem em 22 s e não em 51 s no prédio de 495 vigas, e o giro com elas e com os nomes dos nós fica perto de 60 quadros por segundo
 - [x] MET.32 Posição dos perfis em relação à linha, como no Tekla: nove lugares, giro, deslocamentos, pontas e encostar noutra peça (pedido do Eng. Rodrigo,
   25/12/2026; D-3390)
 - [x] MET.32b [validação] Encostar também a viga metálica do pavimento, inclusive inclinada, de eixo quebrado e em pavimento que se repete (D-3391). Pronto com ok visual
@@ -289,7 +290,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 - [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão
 - [x] AS.1d Furo da laje em volta do pilar de aço: não se abre, a laje fica encostada no perfil (D-3484, decisão de 26/12/2026)
-- [ ] AS.1e Conferir o modelo de aço: chumbadores lidos de IFC e parafuso do modelo que prende chapa lida de um arquivo
+- [x] AS.1e Conferir o modelo de aço: chumbadores lidos de IFC e parafuso do modelo que prende chapa lida de um arquivo (D-3485)
 - [x] MET.20q Barras emendadas em linha: flexão e flecha pela linha inteira (D-3508)
 - [x] MET.20s Flecha da barra que passa por cima dos pilares, vão a vão, com o balanço dos dois lados (D-3731)
 - [x] MET.20t Flecha entre os apoios certos: peças soltas no meio do vão, barra por cima de outras vigas e linha que troca de função (D-3731)
@@ -330,5 +331,6 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.4l [validação] Base do pilar de altura variável calculada a partir das «Ligações do projeto»: seção do pé, esforços do pórtico e ida ao 3D (D-3960)
 - [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
   barra só (D-3737)
+- [x] AS.9i9 Barra metálica solta apoiada em viga de concreto na flecha e na fissuração da viga (D-4360)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados
 - [x] AS.9l4 Cantoneira que trabalha como viga: com carga no vão fica «não verificada», em vez de sair com aproveitamento zero (D-4125)

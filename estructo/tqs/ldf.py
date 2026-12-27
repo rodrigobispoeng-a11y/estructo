@@ -178,6 +178,11 @@ class LajeLDF:
         return "GRE" in self.opcoes
 
     @property
+    def patamar(self) -> bool:
+        """D-4172: o patamar de escada, que o TQS não trata como laje em balanço."""
+        return "PATAMAR" in self.opcoes
+
+    @property
     def escada(self) -> bool:
         return "LANCE" in self.opcoes or "INC" in self.opcoes
 

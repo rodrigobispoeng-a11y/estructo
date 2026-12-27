@@ -34,7 +34,6 @@ from estructo.modelo.conjuntos_metalicos import banzos_na_fundacao, prumos_da_fu
 from estructo.modelo.elementos import APOIOS_PILAR
 
 GAMA = 1.10                      # γa1 da NBR 8800, só para medir o esforço em relação ao perfil
-NO_PE = 0.02                     # m, do pé da barra ao nível da base: a mesma distância em que o pórtico a apoia
 TORTA = 0.02                     # tangente: a viga mais inclinada que isto não é a da calculadora
 PERTO = 0.02                     # m, entre os eixos das duas vigas opostas, ao longo da viga que as apoia
 MESMO_NIVEL = 0.005              # m, entre as vigas dos dois lados do pilar que recebem o mesmo detalhe e a mesma conta

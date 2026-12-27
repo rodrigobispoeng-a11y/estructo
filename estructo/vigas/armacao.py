@@ -1828,7 +1828,7 @@ def cobertura(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmaca
 def sem_barra(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao = ParametrosArmacao()) -> tuple[str, ...]:
     """D-2707: os trechos com momento e nenhuma barra resistindo na face (MRd = 0): a viga não atende. Onde há barra e o
     MRd dela não chega à envoltória fica o aviso da `cobertura`: ali a conferência é a favor da segurança (não conta a
-    armadura dupla) e não basta para reprovar."""
+    armadura dupla) e não basta para reprovar. Exceção (D-4453): no degrau com pouco concreto comum a falta parcial reprova."""
     ent = res.entrada
     return tuple(f"momento de {_n(m)} kN·m " + (f"no degrau com {_n(ent.secao_efetiva(x)[1] * CM, 1)} cm de concreto comum, que não resiste a ele, "
                                                 if _pouco_concreto_comum(ent, x) else f"sem armadura {face} ") + f"de s = {_n(a, 2)} a {_n(b, 2)} m"

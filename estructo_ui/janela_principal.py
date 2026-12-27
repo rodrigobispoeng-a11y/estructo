@@ -2190,7 +2190,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
 
     def _sincronizar_selecao_3d(self, itens) -> None:
         ids = {d[-1] for d in (i.data() for i in itens)
-               if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria")}
+               if isinstance(d, tuple) and d and d[0] in ("pilar", "viga", "objeto_volumetria", "piscina")}
         self._selecao_3d = frozenset(ids) | self._fora_da_arvore
         self.conjuntos.conferir()                   # MET.26
         if not self._do_3d:
@@ -4319,17 +4319,17 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def _pilhas_do_modelo(self) -> list:
         return list(self._pilhas_modelo.values())
 
-    def _mover_no_modelo(self, desfazendo: bool) -> bool:
-        """Desfazer/Refazer do modelo no pavimento de trabalho. Fora de ordem (outro pavimento fez ações depois), o
+    def _mover_no_modelo(self, desfazendo: bool, chave=None) -> bool:
+        """Desfazer/Refazer do modelo no pavimento de trabalho, ou no da `chave` (editor aberto noutro). Fora de ordem (outro pavimento fez ações depois), o
         histórico confere antes; se recusar, nada muda e a barra diz por quê."""
         from estructo_ui.desfazer import comandos_de_dominio
-        pilha = self.pilha_desfazer
+        pilha = self.pilha_desfazer if chave is None else self.pilha_da_chave(chave)
         if not (pilha.canUndo() if desfazendo else pilha.canRedo()):
             return False
         comando = pilha.command(pilha.index() - 1 if desfazendo else pilha.index())
         n = comandos_de_dominio(comando)
         if n and self.historico is not None:
-            motivo = self.historico.motivo_para_nao_mover(self._chave_desfazer(), n, desfazendo)
+            motivo = self.historico.motivo_para_nao_mover(chave or self._chave_desfazer(), n, desfazendo)
             if motivo:
                 verbo = "Desfazer" if desfazendo else "Refazer"
                 self.statusBar().showMessage(f"{verbo}: {motivo}", 8000)
@@ -4458,8 +4458,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.statusBar().showMessage(dif.descricao, 4000)
         return True
 
-    def _executar_dominio(self, diferenca) -> bool:
-        """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa."""
+    def _executar_dominio(self, diferenca, chave=None) -> bool:
+        """Comando de domínio (H.2) no desfazer: valida e, se recusar, nada muda e a barra avisa. `chave`: a pilha do
+        pavimento de um editor que pode estar aberto noutro; sem ela, a do pavimento de trabalho."""
         if not self._licenca_permite_edicao():         # G15.2: leitura e emissão (D-920)
             return False
         from estructo.modelo.contorno_lajes import ajustar_lajes
@@ -4485,8 +4486,9 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             # GD.12 (14/12/2026): o comando e o que a tela refaz em seguida (folhas, propriedades, carimbo, conflitos)
             # numa memória só: a caixa de cada documento e a relação do aço contadas uma vez
             with fl.memoria(self.chave_memoria_folhas()):
-                self.pilha_desfazer.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
-                                                        self._chave_desfazer()))
+                pilha = self.pilha_desfazer if chave is None else self.pilha_da_chave(chave)
+                pilha.push(ComandoDominio(self.historico, diferenca, self._propagar_diferenca,
+                                          chave or self._chave_desfazer()))
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Não foi possível: {recusa}", 6000)
             return False
@@ -4517,16 +4519,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         self.realcar_ia([e.id for e in (*diferenca.criados, *diferenca.alterados)])
 
     def realcar_ia(self, ids) -> None:
-        """M.2b2 (ADR-0008, 6): o que a IA criou ou mudou fica selecionado na planta e no 3D (o realce some na
-        próxima seleção do engenheiro)."""
+        """M.2b2 (ADR-0008, 6): o que a IA criou ou mudou fica selecionado na planta, no 3D e na árvore, e é nele que o Delete, o
+        Mover e as propriedades agem (antes agiam na seleção anterior, que a tela já não mostrava)."""
         ids = frozenset(ids)
-        if not ids:
-            return
-        for planta in self._plantas():
-            planta.selecionar(ids)
-        for vista in self._vistas_3d():
-            if shiboken6.isValid(vista):
-                vista.selecionar(ids)
+        if ids:
+            self._selecionar_do_3d(ids)
 
     def mostrar_previa_ia(self, previa) -> None:
         """M.2b2: prévia fantasma da proposta selecionada no painel (planta e 3D); None tira."""
@@ -5760,6 +5757,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
                                          f"({getattr(vp, 'erro', None) or 'processe o pavimento'})", 8000)
             return None
         par = pv.parametros_da_viga(self.projeto, e, pav, viga)
+        self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         return vpro.viga_do_modelo(vp.entrada, vp.protensao), {"entrada": vp.entrada, "esforco": vp.esforco,
                                                                 "par": par}
 
@@ -6721,6 +6719,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         proc = self.processamentos_vigas.get(pav.id) or self.dimensionar_vigas(mostrar=False)
         if proc is None or viga_id not in proc.vigas:
             return None
+        self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         try:
             dados = dg.montar(proc, viga_id)
         except ValueError as erro:
@@ -6756,7 +6755,8 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if pav is None or not pav.lajes:
             self.statusBar().showMessage("O pavimento atual não tem lajes", 5000)
             return None
-        janela = JanelaLajesProtendidas(self.projeto, e, pav.id, parent=self, executar=self._executar_dominio)
+        janela = JanelaLajesProtendidas(self.projeto, e, pav.id, parent=self,
+                                       executar=lambda dif: self._executar_dominio(dif, (e.id, pav.id)))
         self.janelas_grelha.append(janela)
         janela.destroyed.connect(lambda *_: self.janelas_grelha.remove(janela) if janela in self.janelas_grelha
                                  else None)

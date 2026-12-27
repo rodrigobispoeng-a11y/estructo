@@ -2,6 +2,8 @@
 
 A NBR 8800:2024 não dá esta conta: a 5.7 trata da força nas mesas. A alma é uma placa comprida entre as duas mesas do pilar, e a resistência dela sai das linhas de
 plastificação (Johansen), as mesmas da parede do tubo retangular com chapa de través (NBR 16239; CIDECT, guia 3), aqui com os lados só apoiados nas mesas.
+MET.25p: os parafusos da chapa de topo, que puxam a alma pela cabeça ou pela porca (D-4004), com o mecanismo local de Gomes, Jaspart e Maquoi para a ligação no eixo
+de menor inércia (IABSE, Istambul, 1996).
 Medidas em m, forças em kN."""
 from __future__ import annotations
 
@@ -13,14 +15,15 @@ from estructo.aco.materiais import GAMA_A1, Aco, E
 
 PLASTIFICACAO = "Linhas de plastificação"   # no lugar do item da norma, que não dá esta conta
 KN = 1000.0                                  # de MN para kN: MPa × m²
-OPOSTA, IGUAL, PONTA = "oposta", "igual", "ponta"         # o que há ao lado da faixa: uma força contrária, uma no mesmo sentido ou a ponta do pilar
+# o que há ao lado da faixa: uma força contrária, uma no mesmo sentido, a ponta do pilar ou um enrijecedor, onde a alma não se move
+OPOSTA, IGUAL, PONTA, APOIO = "oposta", "igual", "ponta", "apoio"
 
 Vizinhos = tuple[tuple[str, float], ...]     # (o que é, m): de um lado da faixa
 
 
 def flexao_da_alma(vao: float, tw: float, b: float, c: float, fy: float, acima: Vizinhos = (), abaixo: Vizinhos = (), engastada: bool = False) -> float:
     """kN de cálculo da faixa rígida `b` × `c` (na largura e na altura do pilar) no meio da alma de largura `vao`. `acima` e `abaixo`: o que há de cada lado dela. A
-    distância às outras forças é de meio a meio das faixas; à ponta do pilar, da borda da faixa.
+    distância às outras forças é de meio a meio das faixas; à ponta do pilar e ao enrijecedor, da borda da faixa.
 
     Com a = (vao − b)/2 e as linhas a x da faixa, o trabalho por unidade de deslocamento, em mp = fy·tw²/4, é (1 + k)·(c + x₁ + x₂)·2/a + 2·vao/x₁ + 2·vao/x₂,
     com k = 1 no lado engastado e 0 no apoiado; o menor sai em x = √(vao·a/(1 + k))."""
@@ -30,12 +33,17 @@ def flexao_da_alma(vao: float, tw: float, b: float, c: float, fy: float, acima: 
     x = math.sqrt(vao * a / k)
 
     def lado(vizinhos: Vizinhos) -> float:
-        menor = 2 * k * x / a + 2 * vao / x
+        ate = min((d for qual, d in vizinhos if qual == APOIO), default=math.inf)      # a linha de fora não passa do enrijecedor, nem o que há além dele conta
+        if ate < 1e-3:
+            return math.inf
+        menor = 2 * k * min(x, ate) / a + 2 * vao / min(x, ate)
         for qual, d in vizinhos:
+            if qual == APOIO or d >= ate:
+                continue
             if qual == PONTA:                        # a alma desce inteira com a faixa
                 menor = min(menor, 2 * k * d / a)
             elif qual == OPOSTA:                     # a placa entre as duas gira em bloco, com o meio parado: sem a linha de lá
-                menor = min(menor, k * d / a + 2 * vao / d)
+                menor = min(menor, k * d / a + 2 * vao / max(d, 1e-9))
             else:                                    # as duas descem juntas, e a placa entre elas também
                 menor = min(menor, k * d / a)
         return menor
@@ -66,6 +74,87 @@ def conferir_a_alma(forca: float, vao: float, tw: float, b: float, c: float, aco
     if perto:
         dela = (*dela, Passo("Até a outra mesa mais perto", 1000 * min(perto), "mm"))
     return [Conferencia("Alma do pilar, à flexão entre as mesas dele", PLASTIFICACAO, P, rd, "kN", passos=dela), puncao]
+
+
+# -- a chapa de topo parafusada na alma (D-4004)
+NaAlma = tuple[tuple[str, float], ...]       # (o que é, a altura no pilar, m)
+
+
+def diametro_da_cabeca(d: float) -> float:
+    """O diâmetro médio da cabeça ou da porca sextavada, entre o das faces, 1,6·d, e o das quinas."""
+    return 1.6 * d * (1 + 2 / math.sqrt(3)) / 2
+
+
+def mecanismo_local(vao: float, tw: float, b: float, c: float, fy: float) -> float:
+    """kN de cálculo do retângulo `b` × `c` que sai da alma, à flexão com a punção junto, com leques nos cantos: Gomes, Jaspart e Maquoi (1996), com as duas bordas da alma
+    engastadas nas mesas do pilar. Sem a parcela da punção é k·tw²·fy·(π·√(L·a) + 2·c)/a, com a = L − b."""
+    L, a = vao, vao - b
+    k = 1.0 if (b + c) / L > 0.5 else 0.7 + 0.6 * (b + c) / L
+    bm = max(L * (1 - 0.82 * tw ** 2 / c ** 2 * (1 + math.sqrt(1 + 2.8 * c ** 2 / (tw * L))) ** 2), 0.0)
+    x = 0.0
+    if b > bm:
+        x0 = L * ((tw / L) ** (2 / 3) + 0.23 * c / L * (tw / L) ** (1 / 3)) * (b - bm) / (L - bm)
+        x = max(-a + math.sqrt(max(a ** 2 - 1.5 * a * c + math.sqrt(3) / 2 * tw * (math.pi * math.sqrt(L * (a + x0)) + 4 * c), 0.0)), 0.0)
+    ax = a + x
+    if ax < 1e-6:
+        return math.inf
+    return k * tw ** 2 * fy * ((math.pi * math.sqrt(L * ax) + 2 * c) / ax + (1.5 * c * x + x ** 2) / (math.sqrt(3) * tw * ax)) / GAMA_A1 * KN
+
+
+def _partes(lugares: list[tuple[float, float]]) -> list[list[tuple[float, float]]]:
+    """Os grupos de parafusos que podem sair da alma antes dos outros: linhas seguidas, inteiras ou só com as colunas de dentro."""
+    linhas: list[list[tuple[float, float]]] = []
+    for q in sorted(lugares):
+        if linhas and q[0] - linhas[-1][0][0] < 0.005:
+            linhas[-1].append(q)
+        else:
+            linhas.append([q])
+    meio = (min(z for _s, z in lugares) + max(z for _s, z in lugares)) / 2
+    metades = sorted({round(abs(z - meio), 3) for _s, z in lugares})
+    saida = []
+    for i in range(len(linhas)):
+        for j in range(i, len(linhas)):
+            for m in metades:
+                parte = [q for linha in linhas[i:j + 1] for q in linha if abs(q[1] - meio) < m + 0.001]
+                if len(parte) > 1 or len(lugares) == 1:
+                    saida.append(parte)
+    return saida or [list(lugares)]
+
+
+def flexao_nos_parafusos(vao: float, tw: float, lugares: list[tuple[float, float]], dm: float, fy: float, ao_lado: NaAlma = ()) -> tuple[float, float, float]:
+    """(kN de cálculo, a largura e a altura, m, do retângulo que governa) dos parafusos em `lugares`, (altura no pilar, posição na largura da alma), todos com a mesma força.
+    O retângulo passa por fora das cabeças, de diâmetro médio `dm`: 0,9·dm além dos eixos. Vale a menor entre a placa de lados apoiados, com o que há em volta, e o mecanismo
+    local, que diminui a outra na mesma proporção com vizinho ou sem ele."""
+    pior = (math.inf, 0.0, 0.0)
+    for parte in _partes(lugares):
+        s0, s1, z0, z1 = min(q[0] for q in parte), max(q[0] for q in parte), min(q[1] for q in parte), max(q[1] for q in parte)
+        b, c, meio = z1 - z0 + 0.9 * dm, s1 - s0 + 0.9 * dm, (s0 + s1) / 2
+        lados: dict[bool, list] = {True: [], False: []}
+        for qual, s in ao_lado:
+            d = abs(s - meio)
+            # as iguais descem com a alma entre as bordas dos dois trechos, tomados da mesma altura
+            lados[s > meio].append((qual, max(d - (c / 2 if qual in (PONTA, APOIO) else c if qual == IGUAL else 0.0), 0.0)))
+        livre = flexao_da_alma(vao, tw, b, c, fy)
+        rd = flexao_da_alma(vao, tw, b, c, fy, tuple(lados[True]), tuple(lados[False]))
+        if math.isinf(rd):
+            continue
+        rd *= min(mecanismo_local(vao, tw, b, c, fy) / livre, 1.0) * len(lugares) / len(parte)
+        pior = min(pior, (rd, b, c))
+    return pior
+
+
+def conferir_nos_parafusos(forca: float, vao: float, tw: float, lugares: list[tuple[float, float]], d: float, aco: Aco, ao_lado: NaAlma = (),
+                           titulo: str = "Alma do pilar, à flexão nos parafusos") -> list[Conferencia]:
+    """A alma puxada pelos parafusos de diâmetro `d`, m, à flexão e à punção em volta das cabeças. Sem o efeito de alavanca."""
+    P, dm, n = abs(forca), diametro_da_cabeca(d), len(lugares)
+    passos = (Passo("Força nos parafusos da mesa", P, "kN"), Passo("Parafusos", n, ""), Passo("Vão da alma entre as mesas", 1000 * vao, "mm"), Passo("tw", 1000 * tw, "mm"),
+              Passo("Diâmetro médio da cabeça", 1000 * dm, "mm"), Passo("fy", aco.fy, "MPa"))
+    saida = [Conferencia("Alma do pilar, à punção dos parafusos", "6.5.5", P, n * math.pi * dm * tw * 0.6 * aco.fy / GAMA_A1 * KN, "kN", passos=passos)]
+    rd, b, c = flexao_nos_parafusos(vao, tw, lugares, dm, aco.fy, ao_lado)
+    if not math.isinf(rd):
+        saida.insert(0, Conferencia(titulo, PLASTIFICACAO, P, rd, "kN", passos=(*passos, Passo("Largura do trecho que sai", 1000 * b, "mm"),
+                                                                               Passo("Altura do trecho que sai", 1000 * c, "mm"))))
+    return saida
 
 
 def esbelto(largura: float, t: float, aco: Aco) -> bool:

@@ -1486,6 +1486,8 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
                     pares_.append((i, j, any(e.em_pe for e in achados)))
     if tipo == lm.VIGA_SOLDADA and any(em_pe for *_, em_pe in pares_):       # o topo do pilar que passa perto da viga não é uma ponta dela
         pares_ = [x for x in pares_ if x[2]]
+    de_lado = {(i, j) for i, j, em_pe in pares_ if em_pe}                      # nem nas outras ligações, se a viga chega à face desse pilar
+    pares_ = [x for x in pares_ if (x[1], x[0]) not in de_lado]
     return [nova([i, j]) for i, j, _ in pares_]
 
 

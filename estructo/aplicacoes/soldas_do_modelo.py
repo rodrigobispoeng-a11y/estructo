@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000, D-4002 e D-4003).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4004).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -15,6 +15,7 @@ from itertools import pairwise
 import numpy as np
 
 from estructo.aco import conjuntos_soldados as cs
+from estructo.aco import fabricacao as fb
 from estructo.aco import cordoes as cd
 from estructo.aco import forcas_localizadas as fl
 from estructo.aco import ligacoes as lig
@@ -368,7 +369,9 @@ class Verificador:
                         u = _Uniao(self._no(s.principal, k, centro), self._no(i, q, centro), centro)
                         self.unioes.append(u)
                         achados.append((u, a, b, rs, feito))
+        self.parafusos_da: dict[str, list] = defaultdict(list)    # chapa → [(as peças do parafuso, o lugar, o diâmetro, m)]
         for g in self.e.parafusos_metalicos:
+            d = fb.PARAFUSOS[g.diametro][0] / 1000
             for x, lugar in zip(pa.pegas(self.e, g), g.lugares):
                 nos = []
                 for i in x.ids:
@@ -377,6 +380,9 @@ class Verificador:
                     nos += [self._no(i, k, ponto) for k in ks[:1]]
                 if g.chumbador:
                     nos.append((CONCRETO,))
+                for i in x.ids if not g.chumbador else ():
+                    if any(not p.nome for p in self.prismas.get(i, ())):
+                        self.parafusos_da[i].append((x.ids, lugar, d))
                 self.unioes += [_Uniao(a, b, np.array(lugar, float)) for a, b in pairwise(nos)]
         # por ponta de barra: a viga contínua tem o mesmo id dos dois lados do pilar
         self.soldadas = {(x, y[0]) for achados in self.das_soldas.values() for u, *_ in achados for x, y in ((u.a, u.b), (u.b, u.a))}

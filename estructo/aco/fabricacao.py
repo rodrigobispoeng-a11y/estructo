@@ -1015,13 +1015,14 @@ class _Montador:
     def _na_macro(self, ident: str, q: _Quadro, face) -> bool:
         """Uma ligação do modelo cortou o perfil nesta ponta? Leva os recortes dela para a peça."""
         x = self.ligadas.get(ident)
-        if x is None or not any(math.dist([1000 * c for c in p], face) < 5.0 for a, b, _n in x.cortes for p in (a, b)):
+        if x is None:
             return False
         for a, b, v0, v1, raio in x.recortes:
             p0, p1 = (q.local([1000 * c for c in p]) for p in (a, b))
             if abs(p0[2]) < 5.0 and min(math.dist([1000 * c for c in p], face) for p in (a, b)) < 5.0:
                 q.recortes.append((min(p0[0], p1[0]), max(p0[0], p1[0]), 1000 * v0, 1000 * v1, 1000 * raio))
-        return True
+        # o recorte que só tira um dente não é ligação: a viga continua com a típica dela (MET.42)
+        return any(math.dist([1000 * c for c in p], face) < 5.0 for a, b, _n in x.cortes for p in (a, b))
 
     def _na_viga(self, viga, g: _Quadro, i: str, apoio: _Quadro, z0: float, z1: float) -> float:
         """A viga apoiada em viga: a alma chega à alma, com as mesas recortadas onde encontram as da outra."""
@@ -1041,7 +1042,13 @@ class _Montador:
         for alto, baixo in ((p.h / 2, p.h / 2 - em_cima), (-p.h / 2 + embaixo, -p.h / 2)):
             if alto - baixo > 0.1:
                 a, b = q.local(g.mundo(recuo, 0, 0))[0], q.local(g.mundo(comprimento, 0, 0))[0]
-                q.recortes.append((min(a, b), max(a, b), baixo, alto, raio))
+                a, b = min(a, b), max(a, b)
+                # o do usuário na mesma mesa (MET.42) se junta a este: vale o maior dos dois
+                junto = next((r for r in q.recortes if r[0] < b and r[1] > a and (r[2] + r[3] > 0) == (alto + baixo > 0)), None)
+                if junto is not None:
+                    q.recortes.remove(junto)
+                    a, b, baixo, alto, raio = min(a, junto[0]), max(b, junto[1]), min(baixo, junto[2]), max(alto, junto[3]), max(raio, junto[4])
+                q.recortes.append((a, b, baixo, alto, raio))
         return recuo
 
     def _simples(self, viga, g: _Quadro, apoio_id, perfil_apoio, apoio: _Quadro, onde: str, fora: float, em_cima: float, embaixo: float,

@@ -122,6 +122,57 @@ def enrijecer_no_scu(edificio, ids, scu: vt.VistaTrabalho, parametros: dict | No
     return lgm.lancar(edificio, novas, "Enrijecer no plano do SCU")
 
 
+# --- cortar no SCU (MET.42) ----------------------------------------------------------------------------------------------
+def cortar_no_scu(edificio, ids, scu: vt.VistaTrabalho, puladas: list | None = None):
+    """Corta cada perfil no plano XY do SCU, também inclinado: sai o lado mais curto. A barra que acaba antes do plano cresce até ele. O corte fica como um
+    «Recorte na ponta», que se abre e se muda depois; a ponta que já tem um fica com o dente dela e o corte novo."""
+    from estructo.geometria import ligacoes_metalicas as gl
+    from estructo.geometria import recorte_na_ponta as rp
+    pecas = ps.pecas(edificio)
+    ids = [i for i in dict.fromkeys(ids) if i in pecas and pecas[i][0] != ps.CHAPA]
+    if not ids:
+        raise cm.ComandoRecusado("escolha os perfis a cortar")
+    n, o, novas, nomes, motivos = np.array(scu.normal), np.array(scu.origem), [], [], []
+    for i in ids:
+        nome = pecas[i][1].nome
+        try:
+            obra = gl._Obra(edificio, lgm.LigacaoMetalica(tipo=lgm.NA_PONTA, pecas=[i]))  # noqa: SLF001
+            pontas = rp._as_duas(obra, i)  # noqa: SLF001
+            q, inicio, _fora = pontas[0]
+            c = float(n @ q.R[:, 0])
+            if abs(c) < RASANTE:
+                raise lgm.LigacaoInvalida(f"o plano do SCU corre ao longo de {nome}: gire o SCU para ele atravessar a peça")
+            onde = inicio + float((o - inicio) @ n) / c * q.R[:, 0]
+            k = min((0, 1), key=lambda j: float(np.linalg.norm(pontas[j][1] - onde)))
+            q, ponta, fora = pontas[k]
+            por_largura, por_altura = (math.atan(-float(n @ q.R[:, j]) / float(n @ fora)) for j in (1, 2))
+            if max(abs(por_largura), abs(por_altura)) > math.radians(60) + 1e-9:
+                raise lgm.LigacaoInvalida(f"o plano do SCU está inclinado mais de 60° em {nome}")
+            qual = (lgm.NO_INICIO, lgm.NO_FIM)[k]
+            ja = next((x for x in edificio.ligacoes_metalicas if x.tipo == lgm.NA_PONTA and x.pecas == [i] and x.parametros["ponta"] in (qual, lgm.NAS_DUAS)), None)
+            if ja is not None and ja.parametros["ponta"] == lgm.NAS_DUAS:
+                raise lgm.LigacaoInvalida(f"{ja.nome} corta as duas pontas de {nome} por igual: separe uma da outra antes")
+            outra = rp.outra_que_corta(edificio, i, "", ponta, fora)
+            daqui = ponta if outra is None else outra[1]
+            v = {**(ja.parametros if ja is not None else {"recorte_cima": 0.0}), "ponta": qual, "recuo": round(1000 * float((daqui - onde) @ fora), 3) + 0.0,
+                 "inclina_largura": round(por_largura, 9) + 0.0, "inclina_altura": round(por_altura, 9) + 0.0}
+            if ja is None and not (abs(v["recuo"]) > 0.05 or v["inclina_largura"] or v["inclina_altura"]):
+                raise lgm.LigacaoInvalida(f"{nome} já acaba no plano do SCU")
+            x = replace(ja, parametros=v) if ja is not None else \
+                lgm.LigacaoMetalica(lgm.proximo_nome(edificio, lgm.NA_PONTA, nomes), lgm.NA_PONTA, [i], v)
+            gl.gerar(edificio, x)
+        except lgm.LigacaoInvalida as erro:
+            motivos.append(str(erro))
+            continue
+        nomes.append(x.nome)
+        novas.append(x)
+    if puladas is not None:
+        puladas += motivos
+    if not novas:
+        raise cm.ComandoRecusado(motivos[0])
+    return lgm.lancar(edificio, novas, "Cortar no plano do SCU")
+
+
 # --- estender -----------------------------------------------------------------------------------------------------------
 def pontas(edificio, ident: str) -> list[tuple]:
     """O que se estende, para a tela achar o lado clicado: as duas pontas do perfil ou o meio de cada lado da chapa."""

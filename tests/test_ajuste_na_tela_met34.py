@@ -189,3 +189,39 @@ def test_girar_e_copiar_em_volta(j):
     p.eixo.definir_valor(aju.EIXO_2)
     j._campos_do_ajuste()  # noqa: SLF001
     assert j.papel == aju.PONTOS and j.quadro.ferramenta == qd.AJUSTE_2
+
+
+# --- MET.42: recorte na ponta e corte no SCU ----------------------------------------------------------------------------
+def test_recorte_na_ponta_pelo_clique(j):
+    assert j.acoes[lgm.NA_PONTA].isEnabled()
+    j.usar(lgm.NA_PONTA)
+    clicar(j, (23.0, 3.6, 10.0))                              # perto do fim da barra
+    assert j.painel_ligacao.valores()["ponta"] == lgm.NO_FIM and j.quadro_3d.previa and j.painel_ligacao.botao_aplicar.isEnabled()
+    clicar(j, (23.0, 0.9, 10.0))                              # e na mesma peça, a outra ponta
+    assert j.painel_ligacao.valores()["ponta"] == lgm.NO_INICIO and j.selecao == {j.g.chega.id}
+    assert j.aplicar_ligacao()
+    [x] = j.edificio.ligacoes_metalicas
+    assert (x.tipo, x.pecas, x.recortes[0][1][1]) == (lgm.NA_PONTA, [j.g.chega.id], pytest.approx(0.5))
+    j.usar(lgm.NA_PONTA)
+    clicar(j, (23.0, 0.9, 10.0))                              # a ponta que já tem o recorte se abre
+    assert j.ligacao is not None and j.ligacao.id == x.id and j.tipo_da_ligacao == ""
+    j.usar(lgm.NA_PONTA)
+    clicar(j, (23.0, 3.6, 10.0))                              # a outra recebe um novo
+    assert j.aplicar_ligacao() and len(j.edificio.ligacoes_metalicas) == 2
+
+
+def test_cortar_no_scu_pela_barra(j):
+    j.usar(aju.SCU)
+    j.mudar_scu("peca")
+    clicar(j, (23.0, 3.0, 10.0))
+    j.mudar_scu("girarX", math.radians(30))
+    onde = j.scu.origem[1]
+    j.usar(aju.CORTAR)
+    assert j.quadro_3d.scu is j.scu and not j.painel_ajuste.botao.isEnabled()
+    clicar(j, (23.0, 1.5, 10.0))
+    assert j.escolhido[aju.PECAS] == [j.g.chega.id] and j.quadro_3d.previa and j.painel_ajuste.resumo.text() == "1 perfil."
+    assert j.painel_ajuste.botao.text() == "Cortar"
+    j.painel_ajuste.botao.click()
+    [x] = j.edificio.ligacoes_metalicas
+    assert x.parametros["ponta"] == lgm.NO_FIM and x.parametros["recuo"] == pytest.approx(1000 * (4.0 - onde), abs=0.01)
+    assert abs(math.degrees(x.parametros["inclina_altura"])) == pytest.approx(30.0, abs=1e-4)

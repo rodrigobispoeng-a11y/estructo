@@ -1339,6 +1339,33 @@ def recortar_no_encontro(edificio, ids: list[str], meia_esquadria: bool = False,
     return lgm.lancar(edificio, novas)
 
 
+@registrar("recortar_a_ponta", MODELAGEM, "Corta a ponta dos perfis de aço `ids`, sem depender de outra peça. `ponta`: início, fim ou duas. `encurtar` em mm "
+           "(negativo estica a barra); `inclina_altura` e `inclina_largura` em graus, zero no esquadro. O dente das mesas: `altura_em_cima`, `altura_embaixo` e "
+           "`comprimento` em mm.", {"encurtar": "mm", "altura_em_cima": "mm", "altura_embaixo": "mm", "comprimento": "mm"})
+def recortar_a_ponta(edificio, ids: list[str], ponta: str = "início", encurtar: float = 0.0, inclina_altura: float = 0.0, inclina_largura: float = 0.0,
+                     altura_em_cima: float = 0.0, altura_embaixo: float = 0.0, comprimento: float = 100.0):
+    from estructo.geometria.ligacoes_metalicas import candidatas
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import ligacoes_modelo as lgm
+    quais = {"início": lgm.NO_INICIO, "fim": lgm.NO_FIM, "duas": lgm.NAS_DUAS}
+    if ponta not in quais:
+        raise cm.ComandoRecusado("a ponta é início, fim ou duas")
+    novas = candidatas(edificio, lgm.NA_PONTA, ids, {
+        **lgm.padroes(lgm.NA_PONTA), "ponta": quais[ponta], "recuo": float(encurtar), "inclina_altura": math.radians(inclina_altura),
+        "inclina_largura": math.radians(inclina_largura), "recorte_cima": float(altura_em_cima), "recorte_baixo": float(altura_embaixo),
+        "recorte_comprimento": float(comprimento)})
+    if not novas:
+        raise cm.ComandoRecusado("escolha os perfis de aço a recortar")
+    return lgm.lancar(edificio, novas)
+
+
+@registrar("cortar_no_plano", MODELAGEM, "Corta os perfis de aço `ids` no plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`, "
+           "também inclinado. Sai o lado mais curto; a barra que acaba antes cresce até o plano.")
+def cortar_no_plano(edificio, ids: list[str], origem: list[float], eixo_x: list[float], eixo_y: list[float]):
+    from estructo.modelo import ajuste_de_pecas as aj
+    return aj.cortar_no_scu(edificio, ids, _plano(origem, eixo_x, eixo_y))
+
+
 @registrar("enrijecer_no_plano", MODELAGEM, "Enrijecedores nos perfis de aço `ids`, no plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e "
            "`eixo_y`, também inclinado. `espessura` em mm. `no_esquadro`: no mesmo ponto, perpendicular ao perfil.", {"espessura": "mm"})
 def enrijecer_no_plano(edificio, ids: list[str], origem: list[float], eixo_x: list[float], eixo_y: list[float], espessura: float = 9.5,

@@ -344,8 +344,9 @@ FORA_DO_PARAMETRIZADO = {"combinar_volumetria", "separar_volumetria",      # N.5
                          "desagrupar_volumetria", "unir_vigas", "detalhar_elementos", "refazer_detalhe",
                          "posicionar_perfis", "encostar_perfis",     # idem, em test_posicao_perfis_met32
                          "numerar_pecas", "trocar_marca", "escolher_peca_principal",      # pedem peças de aço: em test_marcas_fixas_as2
-                         "estender_perfis", "recortar_no_encontro", "enrijecer_no_plano", "copiar_pecas_de_aco", "copiar_com_ajuste",
-                         "espelhar_pecas_de_aco", "girar_pecas_de_aco",                    # idem, em test_ajuste_de_pecas_met34
+                         "estender_perfis", "recortar_no_encontro", "recortar_a_ponta", "cortar_no_plano",
+                         "enrijecer_no_plano", "copiar_pecas_de_aco", "copiar_com_ajuste",
+                         "espelhar_pecas_de_aco", "girar_pecas_de_aco",                    # idem, em test_ajuste_de_pecas_met34 e test_recorte_na_ponta_met42
                          "dividir_chapas", "juntar_chapas", "dobrar_chapa", "criar_aba_na_chapa", "desdobrar_chapas",
                          "chanfrar_cantos_da_chapa", "chanfrar_lados_da_chapa", "alongar_furos_da_chapa",
                               "furar_chapa", "tirar_furos_da_chapa", "escarear_furos_da_chapa", "ampliar_chapas",      # idem, em test_trabalho_em_chapas_as7
@@ -380,7 +381,8 @@ def test_todas_as_ferramentas_de_modelagem_tem_caso():
                               "desagrupar_perfis", "atribuir_regiao_de_montagem",
                               "desagrupar_perfis", "posicionar_perfis", "encostar_perfis",
                               "numerar_pecas", "trocar_marca", "escolher_peca_principal",
-                              "estender_perfis", "recortar_no_encontro", "enrijecer_no_plano", "copiar_pecas_de_aco", "copiar_com_ajuste",
+                              "estender_perfis", "recortar_no_encontro", "recortar_a_ponta", "cortar_no_plano",
+                         "enrijecer_no_plano", "copiar_pecas_de_aco", "copiar_com_ajuste",
                               "espelhar_pecas_de_aco", "girar_pecas_de_aco",
                               "dividir_chapas", "juntar_chapas", "dobrar_chapa", "criar_aba_na_chapa", "desdobrar_chapas",
                               "chanfrar_cantos_da_chapa", "chanfrar_lados_da_chapa", "alongar_furos_da_chapa",

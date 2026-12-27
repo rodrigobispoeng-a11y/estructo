@@ -33,6 +33,7 @@ from estructo import planta as pl
 from estructo_ui.desenho2d.anotacoes import (CHAMADA_MM, ESTILOS_HACHURA, FOLGA_NOTA_MM, NUVEM_MM,  # noqa: F401
                                              PADROES_BORDA, SETA_INCLINACAO_MM, SIMBOLO_NIVEL_MM,
                                              SIMBOLO_NIVEL_PLANTA_MM, TEXTO_NOTA, TITULO_PLANTA_MM, caminho_da_cota)
+from estructo_ui.cota_direta import CotaDireta
 from estructo_ui.desenho2d import selecao as sel
 from estructo_ui.desenho2d.imagem_guardada import ItemCaminhoCamada, ItemRetanguloCamada, ItemTextoCamada
 from estructo_ui.desenho2d.vista import ESCALA_MAX, ESCALA_MIN, CanvasDesenho2D, VistaDesenho2D  # noqa: F401
@@ -86,6 +87,7 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
     espelharPedido = Signal(object, object)   # 22h34: os dois pontos do eixo de simetria (m)
     rodarPedido = Signal(object, float)       # J.4: centro (m) e ângulo (rad, anti-horário) do Rodar
     escalarPedido = Signal(object, float)     # J.13: ponto base (m) e fator do Escalar
+    comprimentoPedido = Signal(str, float, bool)   # IU.TM3: ID da viga, comprimento (m) e se anda a ponta inicial
     textoMultiplicado = Signal(str, float)    # J.15m: valor digitado no grip de escala do texto (2 = 2x)
     verticeMovido = Signal(str, int, object)  # grip no vértice (09/11/2026): ID do pilar/viga, índice e ponto novo (m)
     rotuloMovido = Signal(str, object)        # grip do título: ID da viga e o deslocamento novo (m) ou None (automático)
@@ -282,6 +284,12 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
                                          " padding: 2px 6px; }")
         self.eco_entrada.setVisible(False)
         self.entrada.textChanged.connect(self._mostrar_eco_entrada)
+        self.cota_direta = CotaDireta(self.canvas.viewport(), "coordenada", 1)      # IU.TM3: o comprimento da viga escolhida
+        self.cota_direta.aplicada.connect(self.comprimentoPedido)
+        self.cota_direta.pontaMudou.connect(self._marcar_ponta_da_cota)
+        self.cota_ligada = True
+        for rolagem in (self.canvas.horizontalScrollBar(), self.canvas.verticalScrollBar()):
+            rolagem.valueChanged.connect(self._por_a_cota_direta)
         # barra de controle da vista no rodapé (como a do Revit): escala, vizinhos, grade, enquadrar
         self.rodape = QToolBar()
         self.rodape.setObjectName("rodapePlanta")
@@ -327,6 +335,12 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
         self.botao_hachuras.setCheckable(True)
         self.botao_hachuras.setChecked(True)
         self.botao_hachuras.toggled.connect(self.definir_hachuras)
+        self.botao_cota = menu_exibir.addAction("Cota da viga escolhida")
+        self.botao_cota.setObjectName("plantaCotaDireta")
+        self.botao_cota.setToolTip("O comprimento da viga escolhida, sobre a planta: clique nele para digitar outro")
+        self.botao_cota.setCheckable(True)
+        self.botao_cota.setChecked(True)
+        self.botao_cota.toggled.connect(self.ligar_cota_direta)
         # pedidos de 11/11/2026 10h02 e 10h16: parâmetros de visualização como os do TQS (o que aparece nesta vista)
         self.botao_parametros = menu_exibir.addAction("Parâmetros de visualização…")
         self.botao_parametros.setObjectName("plantaParametrosVisualizacao")

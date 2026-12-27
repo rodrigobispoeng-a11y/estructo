@@ -13,7 +13,7 @@ from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 from estructo_ui.vista_trabalho import figura_da_ligacao as fg
 
-COM_MACRO = [m for m in ct.MODELOS if m.tipo]
+COM_MACRO = [m for m in ct.MODELOS if not m.por_pontos]
 
 
 def ligar(ident, perfil=None, monkeypatch=None, **valores):

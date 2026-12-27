@@ -3,6 +3,8 @@
 Cada modelo é uma macro de `modelo.ligacoes_modelo` com os valores que a figura mostra e os cliques na ordem em que se pedem. O perfil do passo se confere na
 hora: a peça errada não entra, e a linha de comando diz por quê.
 MET.38d (27/12/2026): mais modelos do Advance Steel e do Tekla.
+
+As escadas (AS.11b) são macros de `modelo.conjuntos_metalicos` e pedem pontos no lugar das peças, na planta ou numa vista de lado.
 """
 from __future__ import annotations
 
@@ -10,21 +12,26 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from estructo.aplicacoes.ligar_pecas import _postura
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import pecas_soldadas as ps
 
-PILAR, VIGA, PECA = "pilar", "viga", "perfil"                    # o que o passo aceita
+PILAR, VIGA, PECA, PONTO = "pilar", "viga", "perfil", "ponto"     # o que o passo aceita
 ENGASTADAS, PORTICO, CHAPAS, CANTONEIRAS, APOIOS = "Viga engastada no pilar", "Joelhos e cumeeiras", "Chapas na ponta da viga", "Cantoneiras", "Assentos e apoios"
-EMENDAS, BASES, NOS, REFORCOS = "Emendas", "Placas de base", "Contraventamentos e treliças", "Enrijecedores"
+EMENDAS, BASES, NOS, REFORCOS, ESCADAS = "Emendas", "Placas de base", "Contraventamentos e treliças", "Enrijecedores", "Escadas"
 CATEGORIAS = {                                                    # na ordem da tela → o ícone
     BASES: "ligacao_base", ENGASTADAS: "ligacao_soldada", PORTICO: "ligacao_joelho", CHAPAS: "ligacao_simples", CANTONEIRAS: "ligacao_cantoneiras",
-    APOIOS: "ligacao_assento", EMENDAS: "ligacao_talas", NOS: "ligacao_no", REFORCOS: "ligacao_enrijecedores"}
+    APOIOS: "ligacao_assento", EMENDAS: "ligacao_talas", NOS: "ligacao_no", REFORCOS: "ligacao_enrijecedores", ESCADAS: "macro_escada"}
 
 
 @dataclass(frozen=True)
 class Passo:
     texto: str                                                    # «Clique no pilar»
     aceita: str = PECA
+    na_planta: str = ""                                           # dos pontos: o que se marca na planta, onde a altura vem do painel
+
+    def na(self, planta: bool) -> str:
+        return self.na_planta if planta and self.na_planta else self.texto
 
 
 @dataclass(frozen=True)
@@ -47,8 +54,17 @@ class Modelo:
     def do_usuario(self) -> bool:                                 # um padrão de `aplicacoes.padroes_de_ligacao`
         return self.id.startswith(DO_USUARIO)
 
+    @property
+    def por_pontos(self) -> bool:                                 # as escadas
+        return self.tipo in cj.TIPOS
+
     def parametros(self) -> dict:
-        return {**lm.padroes(self.tipo), **self.valores}
+        return {**fonte(self.tipo).padroes(self.tipo), **self.valores}
+
+
+def fonte(tipo: str):
+    """O módulo da macro, que tem `TIPOS`, `padroes` e `conferir`."""
+    return cj if tipo in cj.TIPOS else lm
 
 
 DO_USUARIO = "u:"
@@ -61,6 +77,10 @@ _DO_X = (Passo("Clique na barra que passa inteira"), Passo("Clique na barra que 
 _DO_CANTO = (_P, Passo("Clique na primeira viga", VIGA), Passo("Clique na viga em esquadro com ela", VIGA), Passo("Clique na barra horizontal entre as duas", VIGA))
 _DO_NO, _OUTRAS = (Passo("Clique no pilar, na viga ou no banzo que recebe a chapa"), Passo("Clique na barra que chega")), "Clique nas outras barras do nó"
 _NA_PECA = (Passo("Clique no perfil, no ponto em que ele vai"),)
+_DA_ESCADA = (Passo("Clique no pé da escada", PONTO), Passo("Clique no topo, na face de cima da viga em que ela chega", PONTO, "Clique no ponto em que ela chega em cima"))
+_DO_MARINHEIRO = (Passo("Clique no pé, na face da parede ou do perfil", PONTO, "Clique na face da parede ou do perfil"),
+                  Passo("Clique no topo, na mesma face", PONTO, "Clique do lado de quem sobe"))
+_DA_HELICOIDAL = (Passo("Clique no pé do poste", PONTO, "Clique no centro do poste"), Passo("Clique no topo do poste", PONTO, "Clique no ponto em que ela começa"))
 
 
 MODELOS = (
@@ -189,6 +209,22 @@ MODELOS = (
     Modelo("enrijecedores-tres", "903", REFORCOS, "Três pares de enrijecedores, a cada 300 mm", lm.ENRIJECEDORES, _NA_PECA, {"quantidade": 3, "passo": 300.0}, palavras="stiffener repetidos"),
     Modelo("enrijecedores-curtos", "904", REFORCOS, "Enrijecedores que param antes da mesa de baixo", lm.ENRIJECEDORES, _NA_PECA, {"altura": 200.0}, palavras="stiffener nervura parcial"),
     Modelo("enrijecedores-penetracao", "905", REFORCOS, "Enrijecedores com solda de penetração total", lm.ENRIJECEDORES, _NA_PECA, {"solda": ps.TOTAL}, palavras="stiffener nervura chanfro"),
+
+    # 1005 e 1006 estão guardados para a escada em L e a em U (AS.11a)
+    Modelo("escada-reta", "1001", ESCADAS, "Escada reta com degraus de chapa", cj.ESCADA, _DA_ESCADA, {"degrau": cj.DE_CHAPA, "prender": cj.PARAFUSADO}, palavras="straight stair lance"),
+    Modelo("escada-reta-grade", "1002", ESCADAS, "Escada reta com degraus de grade", cj.ESCADA, _DA_ESCADA, {"degrau": cj.DE_GRADE}, palavras="straight stair grating lance"),
+    Modelo("escada-reta-soldada", "1003", ESCADAS, "Escada reta com degraus soldados", cj.ESCADA, _DA_ESCADA, {"prender": cj.SOLDADO}, palavras="straight stair welded lance"),
+    Modelo("escada-reta-patamar", "1004", ESCADAS, "Escada reta com patamar no meio", cj.ESCADA, _DA_ESCADA, {"patamares": "1"}, palavras="straight stair landing descanso"),
+    Modelo("marinheiro-parede", "1007", ESCADAS, "Escada marinheiro na parede, com gaiola", cj.MARINHEIRO, _DO_MARINHEIRO, {"fixacao": cj.NA_PAREDE, "gaiola": cj.COM_GAIOLA},
+           palavras="cage ladder vertical"),
+    Modelo("marinheiro-parede-aberta", "1008", ESCADAS, "Escada marinheiro na parede, sem gaiola", cj.MARINHEIRO, _DO_MARINHEIRO, {"fixacao": cj.NA_PAREDE, "gaiola": cj.SEM_GAIOLA},
+           palavras="ladder vertical"),
+    Modelo("marinheiro-perfil", "1009", ESCADAS, "Escada marinheiro no perfil, com gaiola", cj.MARINHEIRO, _DO_MARINHEIRO, {"fixacao": cj.NO_PERFIL, "gaiola": cj.COM_GAIOLA},
+           palavras="cage ladder vertical pilar viga longarina"),
+    Modelo("marinheiro-perfil-aberta", "1010", ESCADAS, "Escada marinheiro no perfil, sem gaiola", cj.MARINHEIRO, _DO_MARINHEIRO, {"fixacao": cj.NO_PERFIL, "gaiola": cj.SEM_GAIOLA},
+           palavras="ladder vertical pilar viga longarina"),
+    Modelo("helicoidal", "1011", ESCADAS, "Escada helicoidal anti-horária", cj.HELICOIDAL, _DA_HELICOIDAL, {"sentido": cj.ANTI_HORARIO}, palavras="spiral stair caracol"),
+    Modelo("helicoidal-horaria", "1012", ESCADAS, "Escada helicoidal horária", cj.HELICOIDAL, _DA_HELICOIDAL, {"sentido": cj.HORARIO}, palavras="spiral stair caracol"),
 )
 POR_ID = {m.id: m for m in MODELOS}
 
@@ -236,6 +272,9 @@ def recusa(edificio, passo: Passo, ident: str) -> str:
 
 def ordem(modelo: Modelo) -> str:
     """Os cliques todos, na ordem: «1. Clique no pilar. 2. Clique na viga que chega.»."""
+    if modelo.por_pontos:
+        de_lado, planta = (" ".join(f"{k}. {p.na(v)}." for k, p in enumerate(modelo.passos, 1)) for v in (False, True))
+        return f"Numa vista de lado: {de_lado}\nNa planta: {planta} A altura é a do painel."
     partes = [f"{k}. {p.texto}." for k, p in enumerate(modelo.passos, 1)]
     if modelo.mais:
         partes.append(f"{modelo.mais}. Enter cria.")

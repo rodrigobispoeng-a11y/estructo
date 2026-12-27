@@ -240,13 +240,13 @@ def _gama_z(x, portico) -> tuple:
 
 def grelha_da_etapa(x, portico):
     """A função que dá a grelha resolvida de uma planta da etapa, com as cargas na fração dela. A grelha é linear: a fração entra no fator do
-    caso nas combinações. A normal dos pilares que nascem em viga ou laje vem do pórtico, já na fração, e é dividida por ela."""
+    caso nas combinações. A normal dos pilares que nascem em viga ou laje e a carga do aço solto nas vigas (D-4360) vêm do pórtico, já na fração, e
+    são divididas por ela."""
     from estructo.analitico import combinacoes as cm
-    from estructo.analitico import pilares_nascendo as pn
     from estructo.vigas import processamento as pv
     prontas: dict = {}
     fracao = {c.id: fracao_do_caso(c.id, c.tipo or cm.TIPO_DO_CASO.get(c.id, ""), x.etapa) for c in portico[0].casos}
-    normais = {p: {c: n / fracao[c] for c, n in casos.items() if fracao.get(c)} for p, casos in pn.normais_do_portico(x.edificio, portico).items()}
+    normais = {p: {c: n / fracao[c] for c, n in casos.items() if fracao.get(c)} for p, casos in pv.normais_e_aco_solto(x.edificio, portico).items()}
 
     def da_planta(pavimento_id: str):
         if pavimento_id not in prontas:

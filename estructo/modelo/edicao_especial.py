@@ -20,11 +20,14 @@ from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import cargas_3d as c3
 from estructo.modelo import comandos as cm
 from estructo.modelo import flambagem
-from estructo.modelo.perfis_metalicos import medidas_do_variavel
+from estructo.modelo import pavimento_tipo as pt
+from estructo.modelo.perfis_metalicos import U_DOBRADO, UE_DOBRADO, medidas_do_variavel, perfil
 
 Intervalo = tuple[float, float]
 TOL = 1e-6                                       # m
 MINIMO = 0.05                                    # m: pedaço menor que isto não fica
+ATRAVESSADA = 0.87                               # cosseno: a peça que corre junto da terça não é apoio dela (D-3320)
+NO_APOIO = 0.05                                  # m: o transpasse a até isto do eixo do apoio é o dele, como na verificação
 PARALELAS = 1e-6                                 # seno do ângulo entre as direções
 MAXIMO_DE_PARTES = 200
 
@@ -256,9 +259,6 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
         for b in barras:
             if getattr(b, campo) != getattr(fica, campo):
                 raise cm.ComandoRecusado(f"{fica.nome} e {b.nome} têm {rotulo} diferentes: iguale antes de unir")
-    for b in barras:                                     # MET.9i
-        if b.transpasses:
-            raise cm.ComandoRecusado(f"{b.nome} é uma terça com transpasse, que não se une a outra: estenda a ponta dela")
     eixo = _direcao(fica.inicio, fica.fim)
 
     def abscissa(p) -> float:
@@ -286,11 +286,97 @@ def _unir_barras(edificio, barras: list) -> cm.Diferenca:
         n = b.comprimento
         dela = c3.invertidas(b.cargas_3d, n) if abscissa(b.inicio) > inicio + TOL else b.cargas_3d
         cargas, ate = (c3.unir(cargas, ate, dela, n) if ate else copy.deepcopy(dela)), ate + n
+    campos, como = _transpasses_da_uniao(edificio, [(inicio[0] - primeira[0], b) for inicio, _fim, b in trechos], primeira[1], eixo)
     dif = cm.alterar(edificio, fica.id, cargas_3d=cargas, flambagem=flambagem.juntos([b.flambagem for b in barras]), inicio=primeira[1], fim=ultima[1], articulada_inicio=primeira[2], articulada_fim=ultima[2],
-                     ponta_inicio=primeira[3], ponta_fim=ultima[3])
+                     ponta_inicio=primeira[3], ponta_fim=ultima[3], **campos)
     indices = {b.id: k for k, b in enumerate(edificio.barras_metalicas)}
     saem = tuple(cm.Entrada(b.id, "BarraMetalica", "", indices[b.id], b) for b in barras if b is not fica)
-    return cm.Diferenca(f"Unir {len(barras)} barras em {fica.nome}", edificio.id, alterados=dif.alterados, apagados=saem)
+    return cm.Diferenca(f"Unir {len(barras)} barras em {fica.nome}{como}", edificio.id, alterados=dif.alterados, apagados=saem)
+
+
+def _transpasses_da_uniao(edificio, trechos: list, origem, eixo) -> tuple[dict, str]:
+    """MET.9w (D-4071): os transpasses da terça unida e como ela ficou no encontro. `trechos`: (abscissa em que começa, barra), em ordem. No encontro
+    sobre um apoio entra um transpasse com as medidas dos vizinhos; fora dele o perfil segue corrido, e volta inteiro o transpasse que o corte tinha
+    encurtado."""
+    if not any(b.transpasses for _x, b in trechos):
+        dobrada = perfil(trechos[0][1].perfil).familia in (U_DOBRADO, UE_DOBRADO) and trechos[0][1].funcao == "Terça"
+        return {}, ", com o perfil corrido no encontro, sem transpasse" if dobrada else ""
+    grupos = []
+    for x, b in trechos:
+        invertida = sum((q - p) * u for p, q, u in zip(b.inicio, b.fim, eixo)) < 0.0
+        grupos.append(sorted([x + b.comprimento - s, depois, antes] if invertida else [x + s, antes, depois] for s, antes, depois in b.transpasses))
+    existentes = [t for g in grupos for t in g]
+    novos, corrido = [], False
+    for k, (x, _b) in enumerate(trechos[1:], 1):
+        apoio = _apoio_perto(edificio, {b.id for _x, b in trechos}, origem, eixo, x)
+        if apoio is not None and all(abs(t[0] - apoio) > NO_APOIO for t in existentes):
+            esquerda = next((t for t in reversed(existentes) if t[0] < x), existentes[0])
+            direita = next((t for t in existentes if t[0] > x), existentes[-1])
+            novos.append([apoio, max(esquerda[1:]), max(direita[1:])])
+            continue
+        corrido = corrido or apoio is None
+        if grupos[k - 1] and sum(grupos[k - 1][-1][::2]) >= x - TOL:
+            grupos[k - 1][-1][2] = max(grupos[k - 1][-1][1:])
+        if grupos[k] and grupos[k][0][0] - grupos[k][0][1] <= x + TOL:
+            grupos[k][0][1] = max(grupos[k][0][1:])
+    todos = sorted([*existentes, *novos])
+    fim = trechos[-1][0] + trechos[-1][1].comprimento
+    for a, b in zip([[0.0, 0.0, 0.0], *todos], [*todos, [fim, 0.0, 0.0]]):
+        if (a in novos or b in novos) and b[0] - a[0] - a[2] - b[1] < 0.1 * (b[0] - a[0]):
+            raise cm.ComandoRecusado("os transpasses não cabem entre os apoios vizinhos do encontro")
+    medidas = sorted({v for t in novos for v in t[1:]})
+    como = f", com transpasse de {' e '.join(f'{v:.2f}' for v in medidas)} m para cada lado do apoio".replace(".", ",") if novos else ""
+    if corrido:
+        como += ", com o perfil corrido no encontro que não está num apoio"
+    return {"transpasses": tuple((round(s, 6), antes, depois) for s, antes, depois in todos),
+            "chapa_extremo": max(b.chapa_extremo for _x, b in trechos)}, como
+
+
+def _apoio_perto(edificio, ids: set[str], origem, eixo, x: float) -> float | None:
+    """A abscissa do apoio em que a terça, a partir de `origem` na direção `eixo`, tem o encontro `x`: a do eixo da peça que passa ali atravessada, a do pilar
+    da planta ou a do nó com vínculo, onde o pórtico põe o nó."""
+    p, folga = tuple(o + u * x for o, u in zip(origem, eixo)), bm._MESMO_PONTO  # noqa: SLF001
+
+    def abscissa(q) -> float:
+        return sum((c - o) * u for c, o, u in zip(q, origem, eixo))
+
+    def atravessa(a, b) -> bool:
+        c = math.dist(a, b)
+        return c > TOL and abs(sum((v - u) * w for u, v, w in zip(a, b, eixo))) / c < ATRAVESSADA
+    for b in edificio.barras_metalicas:
+        if b.id not in ids and b.funcao in bm.APOIAM_A_TERCA and atravessa(b.inicio, b.fim):
+            q = bm.ponto_em(b, bm.abscissa_de(b, p))
+            if math.dist(p, q) <= folga:
+                return abscissa(q)
+    for n in edificio.nos_metalicos:
+        if n.presos and n.presos[2] and math.dist(p, n.ponto) <= folga:
+            return abscissa(n.ponto)
+    plano = math.hypot(eixo[0], eixo[1])
+    if plano < TOL:
+        return None
+    from estructo.geometria.solidos import eixo_no_centroide, solidos_do_pilar
+    for pav in edificio.pavimentos:
+        for inst in edificio.instancias_de(pav.id):
+            for viga in pav.vigas:
+                v = pt.ler(viga, pav.id, inst.indice)
+                pontos = eixo_no_centroide(v.pontos, v.b, v.alinhamento, v.excentricidade)
+                total, andado = pg.comprimento(pontos), 0.0
+                for a, b in zip(pontos, pontos[1:]):
+                    trecho = math.dist(a, b)
+                    if trecho > TOL and atravessa((*a, 0.0), (*b, 0.0)) and pg.distancia_ponto_segmento(p[:2], a, b) <= v.b / 2 + folga:
+                        fracao = (andado + sum((c - d) * (e - d) for c, d, e in zip(p, a, b)) / trecho) / total
+                        topo = inst.cota - v.dfs - (0.0 if v.dfs_fim is None else (v.dfs_fim - v.dfs) * fracao)
+                        if topo - v.h - folga <= p[2] <= topo + v.h / 2 + folga:
+                            seno = (eixo[0] * (b[1] - a[1]) - eixo[1] * (b[0] - a[0])) / trecho
+                            return ((a[0] - origem[0]) * (b[1] - a[1]) - (a[1] - origem[1]) * (b[0] - a[0])) / trecho / seno
+                    andado += trecho
+    for pilar in edificio.pilares:
+        for q in solidos_do_pilar(edificio, pilar):
+            if q.z0 - folga <= p[2] <= q.z1 + folga and (pg.ponto_no_poligono(p[:2], q.contorno) != pg.FORA or any(
+                    pg.distancia_ponto_segmento(p[:2], a, b) <= folga for a, b in zip(q.contorno, [*q.contorno[1:], q.contorno[0]]))):
+                centro = pg.centroide(q.contorno)
+                return sum((c - o) * u for c, o, u in zip(centro, origem, eixo)) / plano ** 2
+    return None
 
 
 def _direcao(a, b):

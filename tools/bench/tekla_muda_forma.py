@@ -3,7 +3,8 @@
     python tools/bench/tekla_muda_forma.py [forma] [recorte] [diametro] [gancho] [--antes PonteTekla.cs] [--deixar]
 
 - forma: um pilar retangular com armaduras vira um de contorno qualquer; as barras têm de ficar todas na peça nova, no lugar delas.
-- recorte: viga apoiada em viga, em I e em U, direita e virada de 180°: no Tekla falta a mesa de cima, e a de baixo está inteira.
+- recorte: viga apoiada em viga, em I e em U, direita e virada de 180°: no Tekla falta a mesa de cima, e a de baixo está inteira. No I, 5 mm antes do
+  fim do recorte, o canto arredondado da alma está na altura do círculo (MET.28i); no U o canto vai vivo (MET.28l).
 - diametro: parafuso de 3/4" trocado por M20 no Tekla aparece como mudado.
 - gancho: a caixa do chumbador em J no Tekla é a do pino da NBR 6118.
 
@@ -138,6 +139,12 @@ def metalica(casos, catalogo, lido):
                 z = [float(v) for v in sondar("corta", pecas[d["id"]]["guid"], x, y).split()]
                 conferir(f"  {b.perfil}, giro {math.degrees(b.angulo):.0f}°, y {y:.0f}: material em z {z}; mesa de baixo em {baixo:.0f}, recorte de {min(zs):.0f} para cima",
                          z and abs(z[0] - baixo) < 1.0 and z[-1] <= min(zs) + 1.0)
+            if pf.perfil(b.perfil).forma == "I":
+                [(k, r)] = [(k, r) for k, r in enumerate(c.get("raios", ())) if r]
+                y, perto = c["contorno"][k][1], min(ys) if c["contorno"][k][1] == max(ys) else max(ys)
+                y += 5.0 if perto > y else -5.0
+                z, sobe = float(sondar("corta", pecas[d["id"]]["guid"], x0, y).split()[-1]), r - math.sqrt(r * r - (r - 5.0) ** 2)
+                conferir(f"  {b.perfil}, giro {math.degrees(b.angulo):.0f}°, canto de raio {r:.0f}: alma até z {z:.1f} ({min(zs) + sobe:.1f})", abs(z - min(zs) - sobe) < 0.5)
     if "gancho" in casos:
         grupos = [g for g in e.parafusos_metalicos if g.chumbador]
         conferir(f"{len(grupos)} grupos de chumbadores", grupos)

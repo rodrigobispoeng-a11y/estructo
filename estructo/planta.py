@@ -2803,7 +2803,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
             return c is None or (_caixas_cruzam(c, geral, folga) and any(_caixas_cruzam(c, b, folga) for b in borda))
         parte.lajes = [] if so_contorno else [lj for lj in pavimento.lajes if perto(lajes[lj.id][1])]
         perto_pilares = [f for f in pilares if perto(caixas_pilares.get(f.elemento_id))]
-        return {f.elemento_id: f for f in _vigas_da_planta(parte, perto_pilares, set(alvo), so_contorno)}
+        return {f.elemento_id: f for f in _vigas_da_planta(parte, perto_pilares, alvos=set(alvo), so_contorno=so_contorno)}
 
     # M3b (13/12/2026, 2ª passada): primeiro só as de perto; a que encosta só é refeita se encosta numa refeita cuja
     # figura mudou (o que ela lê da vizinha é a figura; o resto do que ela lê está a menos de 0,6 m e não mudou), com

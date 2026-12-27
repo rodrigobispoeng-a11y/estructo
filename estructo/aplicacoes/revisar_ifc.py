@@ -1,6 +1,6 @@
 """O IFC de fabricação revisado, lido por cima do edifício que saiu da revisão anterior dele (AS.2d, D-3970 a D-3973). Sem Qt.
 
-O pilar e a viga que continuam no arquivo ficam com o id e o nome; por isso as marcas guardadas, os nomes dos detalhes típicos (DET., BASE), os
+O pilar, a viga e a barra que continuam no arquivo ficam com o id e o nome; por isso as marcas guardadas, os nomes dos detalhes típicos (DET., BASE), os
 desenhos, as cargas e os grupos continuam deles. Uso: `encaixe` diz se o arquivo é outra revisão do edifício; `revisar` monta a revisão, com o
 que mudou em cada marca; `Revisao.diferenca` dá o comando do domínio, que se desfaz com um Ctrl+Z.
 """
@@ -13,12 +13,14 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from itertools import count
 
 import numpy as np
 
 from estructo.aco import comparar_pecas as cp
 from estructo.aco import pecas_exatas as px
 from estructo.bim import leitura_aco_ifc as la
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import marcas_fixas as mf
 from estructo.modelo import pecas_detalhadas as pd
 
@@ -116,7 +118,8 @@ def _pares(antes: _Lugares, agora: _Lugares) -> dict[int, int]:
     # a de vários perfis iguais (a viga dobrada, a escada), em que o arquivo novo começa por outro deles
     sobram = [q for q in range(len(antes.pecas)) if q not in usadas]
     for k in (k for k in range(len(agora.pecas)) if k not in saida):
-        perto = [(float(np.linalg.norm(antes.centros[q] - agora.centros[k])), q) for q in sobram if tipo(antes.pecas[q]) == tipo(agora.pecas[k])]
+        perto = [(float(np.linalg.norm(antes.centros[q] - agora.centros[k])), q) for q in sobram if tipo(antes.pecas[q]) == tipo(agora.pecas[k])
+                 or _no_mesmo_lugar(antes, q, agora, k)]                         # a viga deitada, que passou a ser lida como barra (AS.2i)
         if perto and min(perto)[0] < NO_LUGAR:
             saida[k] = min(perto)[1]
             sobram.remove(saida[k])
@@ -182,6 +185,7 @@ def _mover(crua: la.EstruturaLida, e: Encaixe) -> la.EstruturaLida:
         q.lugares = [(x[0], x[1], x[2] + e.dz, *x[3:]) for x in q.lugares]
     c, s = math.cos(e.angulo), math.sin(e.angulo)
     lida.vigas = [(a, b, m, [np.array([c * p[0] - s * p[1] + e.dx, s * p[0] + c * p[1] + e.dy, p[2] + e.dz]) for p in eixo]) for a, b, m, eixo in lida.vigas]
+    lida.niveis = [(nome, z + e.dz) for nome, z in lida.niveis]
     return lida
 
 
@@ -312,7 +316,7 @@ class Revisao:
     lida: object                                      # o edifício montado da revisão nova, já com os ids do que continua
     antes: pd.DetalhamentoMetalico
     depois: pd.DetalhamentoMetalico
-    continuam: set[str]                               # os pilares e as vigas que estão nas duas revisões
+    continuam: set[str]                               # os pilares, as vigas e as barras que estão nas duas revisões
     vencidos: set[str]                                # os que mudaram no programa depois da leitura anterior
     mudancas: list[Mudanca] = field(default_factory=list)
     avisos: list[str] = field(default_factory=list)
@@ -322,10 +326,19 @@ class Revisao:
     cotas_do_programa: bool = False                   # há pavimento com a cota mudada no programa
     tocadas: set[tuple[str, str]] = field(default_factory=set)         # (classe, marca) que mudaram de peças
     numerar: tuple = ()                               # as marcas a guardar antes, na obra com desenhos e sem numerar
+    acertam: set[str] = field(default_factory=set)    # iguais no arquivo, lidos agora de outra forma: só o nível, o apoio e as alturas mudam
+    refazem: set[str] = field(default_factory=set)    # os que continuam e saem do comando diferentes do que estão
+    trocam: int = 0                                   # peças iguais que eram viga, ou nada, e agora são barra (ou o contrário)
+
+    @property
+    def muda(self) -> bool:
+        return bool(self.mudancas or self.refazem or self.trocam) or self.niveis_mudam
 
     @property
     def niveis_mudam(self) -> bool:
-        return [(p.id, p.cota, p.pe_direito) for p in self.lida.pavimentos] != [(p.id, p.cota, p.pe_direito) for p in self.edificio.pavimentos]
+        def deles(e):
+            return [(p.id, p.nome, p.tipo, p.cota, p.pe_direito) for p in e.pavimentos]
+        return deles(self.lida) != deles(self.edificio)
 
     def diferenca(self, criterios=()):
         """O comando que leva o edifício à revisão nova, com os pavimentos que mudam."""
@@ -338,7 +351,8 @@ def _com_os_niveis(edificio, niveis):
     daqui = {p.id: p for p in copia.pavimentos}
     for p in niveis:
         if p.id in daqui:
-            daqui[p.id].cota, daqui[p.id].pe_direito = p.cota, p.pe_direito
+            q = daqui[p.id]
+            q.nome, q.tipo, q.cota, q.pe_direito = p.nome, p.tipo, p.cota, p.pe_direito
         else:
             daqui[p.id] = replace(p, vigas=[])
     copia.pavimentos = [daqui[p.id] for p in niveis]
@@ -378,9 +392,11 @@ def _subido(d: pd.DetalhamentoMetalico, dz: float) -> pd.DetalhamentoMetalico:
         return d
     def sobe(texto: str) -> str:
         x = ast.literal_eval(texto)
+        if x[0] == pd.BARRA:
+            return repr((*x[:2], *((*p[:2], round(p[2] + dz, 3)) for p in x[2:4]), *x[4:]))
         if len(x) == 6:
             return repr((*x[:4], round(x[4] + dz, 3), [(round(c + dz, 3), perfil) for c, perfil in x[5]]))
-        return repr((*x[:2], round(x[2] + dz, 3), x[3]))
+        return repr((*x[:2], round(x[2] + dz, 3), x[3], *(round(z + dz, 3) for z in x[4:])))
     pecas = [replace(p, lugares=[replace(x, origem=(x.origem[0], x.origem[1], x.origem[2] + 1000 * dz)) for x in p.lugares]) for p in d.pecas]
     return replace(d, pecas=pecas, assinaturas={i: sobe(t) for i, t in d.assinaturas.items()})
 
@@ -388,11 +404,13 @@ def _subido(d: pd.DetalhamentoMetalico, dz: float) -> pd.DetalhamentoMetalico:
 def _sem_os_niveis(texto: str, cotas: dict[str, float], pavimento: str = "") -> str:
     """A assinatura pelo pavimento e não pela cota: o nível que nasce no meio do pilar, ou que sobe com a viga, não muda a peça."""
     x = ast.literal_eval(texto)
+    if x[0] == pd.BARRA:                                 # a barra não é de pavimento nenhum
+        return texto
 
     def nivel(c):
         return next((i for i, z in cotas.items() if c is not None and abs(z - c) < 0.0011), c)
     if len(x) != 6:
-        return repr((x[0], x[1], pavimento, round(x[2] - cotas.get(pavimento, 0.0), 3), x[3]))
+        return repr((x[0], x[1], pavimento, round(x[2] - cotas.get(pavimento, 0.0), 3), x[3], *(round(z - cotas.get(pavimento, 0.0), 3) for z in x[4:])))
     perfis = [perfil for k, (_c, perfil) in enumerate(x[5]) if k == 0 or perfil != x[5][k - 1][1]]
     return repr((x[0], x[1], round(math.cos(x[2]), 3), round(math.sin(x[2]), 3), x[3], nivel(x[4]), nivel(x[5][-1][0]) if x[5] else None, perfis))
 
@@ -432,8 +450,8 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     depois = novo.detalhamentos_metalicos[0]
     velhas, novas = _lugares(antes), _lugares(depois)
     pares = _pares(velhas, novas)
-    trocas = {novas.lugares[k].elemento_id: velhas.lugares[q].elemento_id for k, q in pares.items() if novas.lugares[k].elemento_id and velhas.lugares[q].elemento_id}
-    for x in (*novo.pilares, *(v for p in novo.pavimentos for v in p.vigas)):
+    trocas = _trocas(novo, antes, velhas, novas, pares)
+    for x in pd.elementos(novo).values():
         x.id = trocas.get(x.id, x.id)
     dos_pilares = {p.id: p for p in edificio.pilares}
     for x in novo.pilares:
@@ -445,8 +463,11 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
         if era is not None and math.dist(era.pontos[0], x.pontos[-1]) + math.dist(era.pontos[-1], x.pontos[0]) < math.dist(era.pontos[0], x.pontos[0]) + \
                 math.dist(era.pontos[-1], x.pontos[-1]):
             x.pontos = x.pontos[::-1]
+            if x.dfs_fim is not None:
+                x.dfs, x.dfs_fim = x.dfs_fim, x.dfs
     for x in novas.lugares:
-        x.elemento_id = trocas.get(x.elemento_id, x.elemento_id)
+        x.elemento_id, *outros = [trocas.get(i, i) for i in x.elementos] or [""]
+        x.outros = tuple(outros)
     depois.id, depois.nome, depois.revisao, depois.subiu = antes.id, antes.nome, antes.revisao, round(original.subiu + dz, 3)
     mudancas = _mudancas(velhas, novas, pares, antes)
     r = Revisao(edificio, novo, antes, depois, set(trocas.values()), pd.vencidos(edificio, antes), mudancas, avisos)
@@ -458,9 +479,54 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     for i in r.continuam & r.vencidos & set(aqui):
         if _mesmo_lugar(_sem_os_niveis(antes.assinaturas[i], cotas, aqui[i][0]), _sem_os_niveis(r.do_arquivo[i], no_arquivo, novos[i][0])):
             r.mantidos.add(i)
+    for k, q, i in ((k, q, i) for k, q in pares.items() for i in novas.lugares[k].elementos):       # mudado no programa e igual no arquivo: só a leitura mudou
+        if i in aqui and i in r.vencidos and i in r.continuam - r.mantidos and _no_mesmo_lugar(velhas, q, novas, k):
+            r.acertam.add(i)
+            era, atual = (ast.literal_eval(_sem_os_niveis(t, cs, aqui[i][0])) for t, cs in (
+                (antes.assinaturas[i], cotas), (pd.assinatura(edificio, aqui[i][1]), {p.id: p.cota for p in edificio.pavimentos})))
+            if era[0] == pd.BARRA:                       # a linha e a posição são dele; só o perfil ou o giro, a barra segue a linha nova com eles
+                if (*era[2:4], era[5]) != (*atual[2:4], atual[5]):
+                    r.mantidos.add(i)
+            elif era[5:7] != atual[5:7] if len(era) == 8 else (era[3], *era[5:]) != (atual[3], *atual[5:]):
+                r.mantidos.add(i)                        # o nível ou a altura é o que o usuário mudou: fica o dele
+    for k, q in pares.items():
+        ids, era = set(novas.lugares[k].elementos), velhas.lugares[q].elementos
+        if ids and not ids & r.continuam:
+            if era and not set(era) & set(aqui):         # apagada no programa quando era de outro tipo
+                r.continuam |= ids
+            else:
+                r.trocam += 1
     _cotas_do_programa(r, cotas)
+    _apoios(r, dos_pilares)
+    r.refazem = {i for i in r.continuam & set(aqui) - r.mantidos if aqui[i][0] != novos[i][0] or not _fica(r, aqui[i][1], novos[i][1])}
+    r.refazem |= {i for i in r.mantidos if (era := dos_pilares.get(i)) and era.nasce_pavimento_id == novos[i][1].nasce_pavimento_id
+                  and era.nasce_em != novos[i][1].nasce_em}
     _avisar(r, do_programa, aqui)
     return r
+
+
+def _apoios(r: Revisao, dos_pilares: dict) -> None:
+    """O «Nasce em» do pilar que não muda de nível fica como está enquanto valer; o que deixou de valer é o do arquivo novo (D-3977)."""
+    from estructo.modelo import consistencia_planta as ct
+    from estructo.modelo import elementos as el
+    solo, _viga, laje, _pilar = el.APOIOS_PILAR
+    for x in r.lida.pilares:
+        era = dos_pilares.get(x.id)
+        if era is None or era.nasce_pavimento_id != x.nasce_pavimento_id or era.nasce_em == x.nasce_em:
+            continue
+        do_arquivo, x.nasce_em = x.nasce_em, era.nasce_em
+        if era.nasce_em == solo:
+            vale = era.altura_fundacao is not None
+        else:                                            # a laje e o que o usuário lançou embaixo não estão no arquivo
+            vale = ct.apoio_do_pilar(r.edificio, era) if era.nasce_em == laje or do_arquivo == solo else ct.apoio_do_pilar(r.lida, x)
+        if not vale:
+            x.nasce_em = do_arquivo
+
+
+def _fica(r: Revisao, era, novo) -> bool:
+    """O elemento do edifício já é o do arquivo novo."""
+    return era.id not in r.vencidos and _mesmo_lugar(pd.assinatura(r.edificio, era), pd.assinatura(r.lida, novo)) and \
+        getattr(era, "nasce_em", "") == getattr(novo, "nasce_em", "")
 
 
 def _cotas_do_programa(r: Revisao, cotas: dict[str, float]) -> None:
@@ -491,14 +557,20 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
     for p in e.pavimentos:
         if p.id in vazios and all(v.id in antes.assinaturas for v in p.vigas):
             r.avisos.append(f"{p.nome} não tem mais vigas no arquivo; o pavimento fica no edifício.")
+    if r.refazem and not r.mudancas:
+        r.avisos.append(f"o programa agora lê o nível, o apoio ou a inclinação destas peças de outra forma, e atualizar as acerta: {nomes(r.refazem)}.")
+    if r.trocam:
+        r.avisos.append(f"{r.trocam} peça(s) que não mudaram no arquivo entram na análise como barras, e atualizar as cria no edifício.")
+    if repetidas := _no_lugar_das_novas(r):
+        r.avisos.append(f"barras lançadas no programa onde o arquivo também traz uma; apague a que sobrar: {_lista(repetidas)}.")
     if r.mantidos:
         r.avisos.append(f"mudados no programa e iguais no arquivo, ficam como estão no programa: {nomes(r.mantidos)}.")
-    if trocados := (r.continuam & r.vencidos & set(aqui)) - r.mantidos:
+    if trocados := (r.continuam & r.vencidos & set(aqui)) - r.mantidos - r.acertam:
         r.avisos.append(f"mudados no programa e também no arquivo, voltam a ser os do arquivo: {nomes(trocados)}.")
     if fora := len(r.continuam - set(aqui)):
         r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
     saem = {i for i in antes.assinaturas if i in aqui and i not in r.continuam}
-    if perdem := {i for i in saem if i in r.vencidos or getattr(aqui[i][1], "cargas", None)}:
+    if perdem := {i for i in saem if i in r.vencidos or any(getattr(aqui[i][1], c, None) for c in ("cargas", "carga_permanente", "carga_variavel"))}:
         r.avisos.append(f"não estão mais no arquivo e saem do edifício com o que foi mudado ou carregado no programa: {nomes(perdem)}.")
     sem_pilar = [x.nome for p in e.pavimentos for lista in ("sapatas", "blocos", "tubuloes") for x in getattr(p, lista, ()) if saem & set(x.pilares)]
     if sem_pilar:
@@ -514,7 +586,22 @@ def _lista(nomes, maximo: int = 8) -> str:
 
 def _elementos(edificio) -> dict[str, tuple[str, object]]:
     """{id: (pavimento da viga ou "", elemento)}"""
-    return {**{p.id: ("", p) for p in edificio.pilares}, **{v.id: (p.id, v) for p in edificio.pavimentos for v in p.vigas}}
+    return {**{p.id: ("", p) for p in (*edificio.pilares, *edificio.barras_metalicas)}, **{v.id: (p.id, v) for p in edificio.pavimentos for v in p.vigas}}
+
+
+def _trocas(novo, antes: pd.DetalhamentoMetalico, velhas: _Lugares, novas: _Lugares, pares: dict[int, int]) -> dict[str, str]:
+    """{id no edifício montado agora: o id de antes} do que continua sendo pilar, viga ou barra. As barras da peça curva seguem a ordem dos trechos."""
+    dos_novos = pd.elementos(novo)
+    saida = {}
+    for k, q in pares.items():
+        novos, velhos = novas.lugares[k].elementos, velhas.lugares[q].elementos
+        if novos and velhos and hasattr(dos_novos[novos[0]], "inicio") == _era_barra(antes, velhos[0]):
+            saida.update(zip(novos, velhos))
+    return saida
+
+
+def _era_barra(d: pd.DetalhamentoMetalico, i: str) -> bool:
+    return d.assinaturas.get(i, "").startswith(f"('{pd.BARRA}'")
 
 
 _NUMERO = re.compile(r"-?\d+(?:\.\d+)?")
@@ -538,11 +625,51 @@ def _do_pilar(era, novo) -> dict:
     lances = {x.pavimento_id: x for x in era.lances}
     return {"x": novo.x, "y": novo.y, "angulo": novo.angulo, "insercao": novo.insercao, "nasce_pavimento_id": novo.nasce_pavimento_id,
             "morre_pavimento_id": novo.morre_pavimento_id,
+            "nasce_em": novo.nasce_em,
             "lances": [replace(copy.deepcopy(lances[x.pavimento_id]), perfil=x.perfil, b=x.b, h=x.h) if x.pavimento_id in lances else x for x in novo.lances]}
 
 
 def _da_viga(_era, novo) -> dict:
     return {"perfil": novo.perfil, "pontos": novo.pontos, "dfs": novo.dfs, "dfs_fim": novo.dfs_fim, "alinhamento": novo.alinhamento}
+
+
+def _no_lugar_das_novas(r: Revisao) -> list[str]:
+    """Os nomes das barras lançadas à mão com as duas pontas onde uma das que a revisão cria tem as dela."""
+    daqui = [b for b in r.edificio.barras_metalicas if b.id not in r.antes.assinaturas]
+    novas = [b for b in r.lida.barras_metalicas if b.id not in r.continuam]
+    if not daqui or not novas:
+        return []
+    from scipy.spatial import cKDTree
+    pontas = np.array([(*p, *q) for b in novas for p, q in (bm.eixo_montado(b), bm.eixo_montado(b)[::-1])])
+    longe = cKDTree(pontas).query(np.array([(*p, *q) for b in daqui for p, q in (bm.eixo_montado(b),)]))[0]
+    return sorted((b.nome for b, d in zip(daqui, longe) if d < math.sqrt(2) * NO_LUGAR / 1000), key=la._natural)
+
+
+DA_BARRA = ("perfil", "inicio", "fim", "angulo", "pos_plano", "pos_altura", "desloc_lateral", "desloc_altura", "ponta_inicio", "ponta_fim")
+
+
+def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
+    """Põe na cópia as barras do arquivo novo. A que continua guarda o nome, a função, as articulações e as cargas. Devolve as refeitas."""
+    daqui, usados = {b.id: b for b in copia.barras_metalicas}, {b.nome for b in copia.barras_metalicas}
+    livres = (nome for n in count(1) if (nome := f"{bm.PREFIXO}{n}") not in usados)
+    refeitas = set()
+    for novo in r.lida.barras_metalicas:
+        if novo.id not in r.continuam:
+            copia.barras_metalicas.append(replace(novo, nome=next(livres)))
+        elif novo.id in aqui and novo.id in r.refazem:
+            era = daqui[novo.id]
+            if era.grupo_perfil and era.perfil != novo.perfil and novo.id not in r.acertam:
+                era.grupo_perfil = ""
+            campos = DA_BARRA
+            if novo.id in r.acertam:                     # o perfil trocado no programa fica, e o giro, se foi ele que mudou
+                girou = ast.literal_eval(r.antes.assinaturas[novo.id])[4] != round(era.angulo, 4)
+                campos = [c for c in DA_BARRA if c != "perfil" and not (girou and c == "angulo")]
+            for campo in campos:
+                setattr(era, campo, getattr(novo, campo))
+        else:
+            continue
+        refeitas.add(novo.id)
+    return refeitas
 
 
 def _diferenca(r: Revisao, criterios):
@@ -558,22 +685,34 @@ def _diferenca(r: Revisao, criterios):
     if saem:
         cm.aplicar(copia, cm.apagar(copia, saem, propagar=True))
     usados = {"": {p.nome for p in copia.pilares}, **{p.id: {v.nome for v in p.vigas} for p in copia.pavimentos}}
-    refeitos = set()
+    refeitos = _refazer_as_barras(r, copia, aqui)
     for i, (pav, novo) in novos.items():
+        if hasattr(novo, "inicio"):
+            continue
         if i not in r.continuam:
             novo = copy.deepcopy(novo)
             novo.nome = _livre(usados[pav], "V" if pav else "P")
             cm.aplicar(copia, cm.criar(copia, novo, pav))
             refeitos.add(i)
             continue
-        if i not in aqui or i in r.mantidos:             # apagado no programa, ou só mudado nele
+        if i not in aqui:                                # apagado no programa
+            continue
+        if i in r.mantidos:                              # só mudado nele: do arquivo vem o apoio, se o dele não vale mais
+            if i in r.refazem:
+                cm.aplicar(copia, cm.alterar(copia, i, nasce_em=novo.nasce_em))
             continue
         era_pav, era = aqui[i]
-        if i not in r.vencidos and _mesmo_lugar(pd.assinatura(e, era), pd.assinatura(r.lida, novo)):
+        if i not in r.refazem:
             continue
         campos = _da_viga(era, novo) if pav else _do_pilar(era, novo)
+        if i in r.acertam:
+            campos = {k: v for k, v in campos.items() if k in ("dfs", "dfs_fim", "nasce_pavimento_id", "morre_pavimento_id", "nasce_em", "lances")}
+            tem = {x.pavimento_id: x for x in getattr(era, "lances", ())}
+            if tem:
+                campos["lances"] = [copy.deepcopy(tem[x.pavimento_id]) if x.pavimento_id in tem else replace(copy.deepcopy(era.lances[0]), pavimento_id=x.pavimento_id)
+                                    for x in novo.lances]
         perfis = {x.perfil for x in novo.lances} - {x.perfil for x in era.lances} if not pav else novo.perfil != era.perfil
-        if era.grupo_perfil and perfis:                  # a troca é só desta peça: ela sai do grupo e as outras não mudam
+        if era.grupo_perfil and perfis and i not in r.acertam:                  # a troca é só desta peça: ela sai do grupo e as outras não mudam
             campos["grupo_perfil"] = ""
         cm.aplicar(copia, cm.alterar(copia, i, **campos))
         if era_pav != pav:
@@ -591,9 +730,9 @@ def _diferenca(r: Revisao, criterios):
     assinaturas = {}
     for i in novos:
         if i in refeitos:                                # com a cota mudada no programa, o detalhe é da cota do arquivo e a peça segue como mudada
-            assinaturas[i] = r.do_arquivo[i] if r.cotas_do_programa else pd.assinatura(copia, agora[i][1])
+            assinaturas[i] = r.do_arquivo[i] if r.cotas_do_programa or i in r.acertam else pd.assinatura(copia, agora[i][1])
         else:
-            assinaturas[i] = r.antes.assinaturas[i] if i in r.vencidos or i not in agora else pd.assinatura(copia, agora[i][1])
+            assinaturas[i] = r.antes.assinaturas.get(i, r.do_arquivo[i]) if i in r.vencidos or i not in agora else pd.assinatura(copia, agora[i][1])
     d = replace(r.depois, assinaturas=assinaturas)
     copia.detalhamentos_metalicos = [d]
     copia.numeracao_metalica = [x.objeto for x in r.numerar] or copia.numeracao_metalica

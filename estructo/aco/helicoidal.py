@@ -19,6 +19,7 @@ import numpy as np
 from estructo.aco import barras as ba
 from estructo.aco import ligacoes as lg
 from estructo.aco import ligacoes_escada as le
+from estructo.aco import parede_do_tubo as pt
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.ligacoes import Conferencia
 from estructo.aco.marinheiro import RIGIDA, Modelo, _Chata, _como_na_macro, do_tubo, resolver, so_reprova
@@ -35,6 +36,10 @@ RUMOS = 12
 PARTES = 4                               # da nervura
 POSTE, NERVURA, PONTA, MONTANTE = "poste", "nervura", "ponta", "montante"
 CHEGADA, FRENTE, COSTELA = "nervura da chegada", "chapa da frente", "costela"
+PAREDE_NA_NERVURA, PAREDE_NO_PAR = "Parede do poste na nervura", "Parede do poste nas duas nervuras"
+PAREDE_NO_GRUPO, PAREDE_NO_MONTANTE = "Parede do poste nas nervuras da chegada juntas", "Parede do montante na solda"
+JUNTAS = "a NBR 16239 não trata de nervuras vizinhas juntas"
+NA_PONTA = "a NBR 16239 trata de chapa no meio do tubo, e não na ponta dele"
 SO_DE_LADO = ", com a viga de cima cedendo"
 
 
@@ -251,24 +256,47 @@ def duas_linhas(titulo: str, f: np.ndarray, L: float, entre: float, perna: float
                      ba.Passo("Mz", mz[k], "kN·m"), ba.Passo("T", t[k], "kN·m"), ba.Passo("comprimento", 2 * L, "mm"))
 
 
-def parede_do_tubo(titulo: str, f: np.ndarray, s: SecaoAco, h: float, entre: float, fy: float, n: float) -> list[Conferencia]:
-    """A parede de um tubo redondo sob uma chapa em pé de `h` mm: EN 1993-1-8:2005, 7.4.2 (Tabela 7.3), com γa1 (fonte na D-3716). Plastificação:
-    N = 5·kp·fy·t0²·(1 + 0,25·η) e M = h·N; punção: (N/A + M/W)·t ≤ 2·t0·fy/√3. `n`: tensão no tubo sobre fy; o momento de lado vira binário entre
-    duas linhas a `entre` mm."""
-    axial, m = np.abs(f[:, 0]) + 1000 * np.abs(f[:, 5]) / entre, np.abs(f[:, 4])
-    return [_plastifica(titulo, axial, m, s, h, 5.0, 1.0, fy, n), _punciona(titulo, axial, m, s, h, fy)]
+def _limites_da_parede(s: SecaoAco) -> str:
+    """O primeiro limite de 6.2.1 e 6.1.2 h) que o tubo redondo não atende; vazio, a norma vale."""
+    d, t = 1000 * s.h, 1000 * s.tw
+    ruim = next((c for c in pt.disposicoes(pt.Parede(True, d, d, t, 1.0, 1.0, 1.0, 1.0)) if not c.ok), None)
+    return "" if ruim is None else f"a parede de {t:.2f} mm está fora do que a NBR 16239, 6.2.1, aceita (de {max(d / 50, pt.MAIS_FINA):.2f} a {d / 10:.2f} mm)".replace(".", ",").replace("6,2,1", "6.2.1")
 
 
-def parede_no_par(titulo: str, a: np.ndarray, b: np.ndarray, s: SecaoAco, h: float, larg: float, fy: float, n: float) -> list[Conferencia]:
+def parede_do_tubo(titulo: str, f: np.ndarray, s: SecaoAco, h: float, entre: float, aco: Aco, n: float) -> list[Conferencia]:
+    """A parede de um tubo redondo sob uma chapa em pé de `h` mm: a flexão pela NBR 16239, Tabela 21, e o corte junto da solda (D-3716), como em `parede_do_tubo.verificar`.
+    `n`: tensão no tubo sobre fy; o momento de lado vira binário entre duas linhas a `entre` mm."""
+    p = pt.Parede(True, 1000 * s.h, 1000 * s.h, 1000 * s.tw, aco.fy, aco.fu, 0.0, h, n * GAMA_A1)
+    casos = [pt.verificar(p, abs(x[0]) + 1000 * abs(x[5]) / entre, x[2], x[4]) for x in f]
+    flexao, corte = (max(q, key=lambda c: c.aproveitamento) for q in zip(*casos))
+    return [replace(flexao, titulo=titulo), replace(corte, titulo=_da_puncao(titulo))]
+
+
+def _da_puncao(titulo: str) -> str:
+    return titulo.replace("Parede", "Punção na parede", 1)
+
+
+def parede_no_par(titulo: str, a: np.ndarray, b: np.ndarray, s: SecaoAco, h: float, larg: float, aco: Aco, n: float) -> list[Conferencia]:
     """Duas nervuras vizinhas, em linhas iguais de `a` e `b`, apertam a mesma faixa da parede: juntas, como as mesas de um perfil I de `larg` mm de
-    largura (Tabela 7.4: 4 + 20·β² no lugar de 5, e M = h·N/(1 + 0,25·η)). Na punção a faixa entre as duas sai inteira, só com os dois planos de fora.
-    A D-3716 marca a analogia, fora da faixa da tabela (β ≥ 0,4)."""
-    beta, eta = min(larg / (1000 * s.h), 1.0), min(h / (1000 * s.h), 4.0)
-    axial, m = np.abs(a[:, 0] + b[:, 0]), np.abs(a[:, 4] + b[:, 4])
-    return [_plastifica(titulo, axial, m, s, h, 4 + 20 * beta ** 2, 1 + 0.25 * eta, fy, n), _punciona(titulo, axial, m, s, h, fy)]
+    largura (NBR 16239, Tabela 3: 4,4 + 22·β² no lugar de 5,5, M = h·N/(1 + 0,25·η) e o momento ao quadrado, 6.2.2.2). Na punção a faixa entre as duas sai inteira, só com
+    os dois planos de fora. A D-3716 marca a analogia, fora da faixa da tabela (β ≥ 0,4)."""
+    d, t = 1000 * s.h, 1000 * s.tw
+    p = pt.Parede(True, d, d, t, aco.fy, aco.fu, 0.0, h, n * GAMA_A1)
+    axial, m, v = np.abs(a[:, 0] + b[:, 0]), np.abs(a[:, 4] + b[:, 4]), np.abs(a[:, 2] + b[:, 2])
+    eta = min(h / d, pt.MAIS_LONGA)
+    nr = pt.forca_resistente(p) * (4.4 + 22 * min(larg / d, 1.0) ** 2) / 5.5
+    mr = min(h, pt.MAIS_LONGA * d) * nr / (1 + 0.25 * eta) / 1e3
+    puxa = m * nr / mr
+    junta = (axial + np.sqrt(axial ** 2 + 4 * puxa ** 2)) / 2                         # a força sozinha que aproveita tanto quanto as duas
+    k = int(np.argmax(junta))
+    flexao = Conferencia(titulo, "NBR 16239, Tab. 3", float(junta[k]), nr, "kN", passos=(
+        ba.Passo("N", axial[k], "kN"), ba.Passo("M", m[k], "kN·m"), ba.Passo("β", larg / d, ""), ba.Passo("η", eta, ""), ba.Passo("kp", pt.fator_da_compressao(True, p.uso), ""),
+        ba.Passo("MRd", mr, "kN·m")))
+    corte = max((pt.verificar(p, *x)[1] for x in zip(axial, v, m)), key=lambda c: c.aproveitamento)
+    return [flexao, replace(corte, titulo=_da_puncao(titulo))]
 
 
-def paredes_no_grupo(raizes: np.ndarray, angulos, s: SecaoAco, h: float, t: float, fy: float, n: float) -> list[Conferencia]:
+def paredes_no_grupo(raizes: np.ndarray, angulos, s: SecaoAco, h: float, t: float, aco: Aco, n: float) -> list[Conferencia]:
     """Três ou mais nervuras seguidas da chegada: como em `parede_no_par`, com a soma das forças no rumo do meio delas e a largura de fora a fora. Na punção
     a faixa inteira sai só com os dois planos de fora, qualquer que seja o número delas (D-3718)."""
     saida = []
@@ -277,28 +305,8 @@ def paredes_no_grupo(raizes: np.ndarray, angulos, s: SecaoAco, h: float, t: floa
             a = np.array(angulos[i:i + quantas])
             soma = (raizes[i:i + quantas] * np.cos(a - (a[0] + a[-1]) / 2)[:, None]).sum(axis=0)[None]
             larg = 1000 * s.h * math.sin(min((a[-1] - a[0]) / 2, math.pi / 2)) + t
-            saida += parede_no_par("Parede do poste nas nervuras da chegada juntas", soma, np.zeros_like(soma), s, h, larg, fy, n)
+            saida += parede_no_par(PAREDE_NO_GRUPO, soma, np.zeros_like(soma), s, h, larg, aco, n)
     return saida
-
-
-def _punciona(titulo: str, axial: np.ndarray, m: np.ndarray, s: SecaoAco, h: float, fy: float) -> Conferencia:
-    por_mm, t0 = 1000 * axial / h + 6e6 * m / h ** 2, 1000 * s.tw                # N/mm, na ponta mais puxada
-    k = int(np.argmax(por_mm))
-    return Conferencia(titulo.replace("Parede", "Punção na parede", 1), "EN 1993-1-8, 7.4.2", float(por_mm[k]), 2 * t0 * fy / math.sqrt(3) / GAMA_A1, "N/mm", passos=(
-        ba.Passo("N", axial[k], "kN"), ba.Passo("M", m[k], "kN·m"), ba.Passo("altura", h, "mm"), ba.Passo("t0", t0, "mm"), ba.Passo("fy", fy, "MPa")))
-
-
-def _plastifica(titulo: str, axial: np.ndarray, m: np.ndarray, s: SecaoAco, h: float, fator: float, menos: float, fy: float, n: float) -> Conferencia:
-    """N = fator·kp·fy·t0²·(1 + 0,25·η) e M = h·N/menos."""
-    eta, t0 = min(h / (1000 * s.h), 4.0), 1000 * s.tw
-    kp = min(1.0, max(0.0, 1 - 0.3 * n * (1 + n)))
-    nr = fator * kp * fy * t0 * t0 * (1 + 0.25 * eta) / GAMA_A1 / 1000
-    mr = nr * h / menos / 1000
-    soma = axial / max(nr, 1e-9) + m / max(mr, 1e-9)
-    k = int(np.argmax(soma))
-    return Conferencia(titulo, "EN 1993-1-8, 7.4.2", float(soma[k]), 1.0, "", passos=(
-        ba.Passo("N", axial[k], "kN"), ba.Passo("M", m[k], "kN·m"), ba.Passo("η", eta, ""), ba.Passo("kp", kp, ""), ba.Passo("NRd", nr, "kN"),
-        ba.Passo("MRd", mr, "kN·m")))
 
 
 def do_piso(s: mh.Helicoidal, v: dict, aco: Aco, gamas: dict) -> list[Conferencia]:
@@ -507,10 +515,10 @@ def verificar(c, chapas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas:
         for chave, quais, pares, alto in ((NERVURA, slice(cheias), vizinhas[vizinhas < cheias], h), (CHEGADA, slice(cheias, None), vizinhas[vizinhas >= cheias], h_chegada)):
             if len(raiz[quais]):
                 somar(chave, [duas_linhas("Solda da nervura no poste", raiz[quais], alto, t, v["perna"], fw),
-                              *parede_do_tubo("Parede do poste na nervura", raiz[quais], poste, alto, entre, aco["poste"].fy, cheio),
-                              *parede_no_par("Parede do poste nas duas nervuras", raiz[pares], raiz[pares + 1], poste, alto, entre + t, aco["poste"].fy, cheio)])
+                              *parede_do_tubo(PAREDE_NA_NERVURA, raiz[quais], poste, alto, entre, aco["poste"], cheio),
+                              *parede_no_par(PAREDE_NO_PAR, raiz[pares], raiz[pares + 1], poste, alto, entre + t, aco["poste"], cheio)])
         da_chegada_ = raiz[-len(s.degraus[-1].nervuras):]
-        somar(CHEGADA if s.piso else NERVURA, paredes_no_grupo(da_chegada_, s.degraus[-1].nervuras, poste, h_chegada if s.piso else h, t, aco["poste"].fy, cheio))
+        somar(CHEGADA if s.piso else NERVURA, paredes_no_grupo(da_chegada_, s.degraus[-1].nervuras, poste, h_chegada if s.piso else h, t, aco["poste"], cheio))
         if s.piso:
             somar(CHEGADA, [duas_linhas("Solda da nervura na chapa da frente", ponta[cheias:], h_chegada, t, v["perna"], fw)])
         if MONTANTE in pontas:
@@ -551,7 +559,11 @@ def verificar(c, chapas: dict, barras: dict, aco_do_perfil, gamas: dict, faltas:
         kl_ = kl if chave == POSTE else comp
         saida.append(PerfilVerificado(p.id, f"{c.nome}-{'chegada' if chave == CHEGADA else chave}", TIPO, p.perfil if hasattr(p, "perfil") else f"Chapa {p.descricao}", aco_, comp, (kl_, kl_), kl_, (),
                                       verificacoes=_piores(feitas_)))
-    return so_reprova(saida, "poste e dos montantes", falta)
+    motivos = {nome: m for q, m in ((PAREDE_NO_PAR, JUNTAS), (PAREDE_NO_GRUPO, JUNTAS), (PAREDE_NO_MONTANTE, NA_PONTA)) for nome in (q, _da_puncao(q))}
+    for q, tubo in ((PAREDE_NA_NERVURA, poste), (PAREDE_NO_MONTANTE, x.secoes.get(MONTANTE))):
+        if tubo is not None and (motivo := _limites_da_parede(tubo)):
+            motivos |= {q: motivo, _da_puncao(q): motivo}
+    return so_reprova(saida, "poste e dos montantes", motivos, falta)
 
 
 def _pe_do_montante(base: np.ndarray, s: SecaoAco, h: float, t: float, aco: Aco, fw: float) -> list[Conferencia]:
@@ -561,7 +573,7 @@ def _pe_do_montante(base: np.ndarray, s: SecaoAco, h: float, t: float, aco: Aco,
     raio = 500 * s.h
     n = float(np.max(np.abs(base[:, 0]) / s.area + np.hypot(base[:, 4], base[:, 5]) / s.wx)) / 1000 / aco.fy
     return [duas_linhas("Solda do montante", q, h, raio, lg.perna_minima(min(1000 * s.tw, t)), fw),
-            *parede_do_tubo("Parede do montante na solda", q, s, h, raio, aco.fy, min(n, 1.0))]
+            *parede_do_tubo(PAREDE_NO_MONTANTE, q, s, h, raio, aco, min(n, 1.0))]
 
 
 def _deslocamento(x: Modelada, casos) -> float:

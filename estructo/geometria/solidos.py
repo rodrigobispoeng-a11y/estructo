@@ -131,11 +131,21 @@ class SolidoMalha(Prisma):
         return (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2
 
 
+COR_MADEIRA = (0.62, 0.42, 0.24)
+
+
+@dataclass(frozen=True)
+class Prancha(SolidoMalha):
+    """AS.11c: o degrau de madeira da escada metálica, com a cor dele na frente da do layer."""
+    material: str = field(default="", kw_only=True)
+    cor_propria: tuple = field(default=COR_MADEIRA, kw_only=True)
+
+
 def e_de_aco(solido) -> bool:
     """Sólido da estrutura metálica: perfil (pilar, viga, barra ou peça do IFC, todos com a `COR_ACO`), chapa, parafusos ou
-    solda. O graute da base está entre as chapas do detalhe exato, mas não é aço."""
+    solda, menos a prancha de madeira. O graute da base está entre as chapas do detalhe exato, mas não é aço."""
     return getattr(solido, "cor", None) == COR_ACO or (
-        solido.tipo in ("Chapa metálica", "Parafusos", "Solda") and not solido.id.endswith(":grout"))
+        solido.tipo in ("Chapa metálica", "Parafusos", "Solda") and not solido.id.endswith(":grout") and not isinstance(solido, Prancha))
 
 
 def _anti_horario(poligono: Sequence[Ponto]) -> tuple[Ponto, ...]:
@@ -389,7 +399,19 @@ def _instancias(edificio, pavimento_id: str):
 
 
 def solidos_do_pilar(edificio, pilar) -> list[Prisma]:
-    """Um prisma por lance físico, do nível de baixo ao de cima; o prisma é da planta de cima (a dona do lance, D-590)."""
+    """Um prisma por lance físico, do nível de baixo ao de cima; o prisma é da planta de cima (a dona do lance, D-590). Como `trechos_do_pilar`,
+    guarda dentro de `consistencia_planta.memorizado`."""
+    from estructo.modelo import consistencia_planta as cp
+    memo = cp.memo_atual()
+    if memo is None:
+        return _solidos_do_pilar(edificio, pilar)
+    chave = "solidos_do_pilar", id(edificio), id(pilar), pilar.nasce_pavimento_id, pilar.morre_pavimento_id
+    if chave not in memo:
+        memo[chave] = _solidos_do_pilar(edificio, pilar), edificio, pilar          # os dois seguros: o id não passa a outro objeto
+    return list(memo[chave][0])
+
+
+def _solidos_do_pilar(edificio, pilar) -> list[Prisma]:
     from estructo.modelo import pavimento_tipo as pt
     from estructo.modelo import pilar_inclinado as pi
     from estructo.modelo.elementos import trechos_do_pilar

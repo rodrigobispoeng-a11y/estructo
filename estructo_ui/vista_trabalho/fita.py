@@ -16,7 +16,7 @@ from estructo_ui.ribbon import Ribbon
 from estructo_ui.ribbon_dados import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon
 from estructo_ui.tema.qt import icone
 
-ESTRUTURA, PECAS, LIGACOES, CONJUNTOS = "Estrutura", "Peças e ajuste", "Ligações", "Conjuntos e listas"
+ESTRUTURA, FECHAMENTOS, PECAS, LIGACOES, CONJUNTOS = "Estrutura", "Fechamentos e escadas", "Peças e ajuste", "Ligações", "Conjuntos e listas"
 OUTRAS = "Outras ferramentas"
 _SELECIONAR = {"Escolher": ("*selecionar",)}                    # em todas as abas: volta dela não custa trocar de aba
 
@@ -25,9 +25,14 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     ESTRUTURA: {
         **_SELECIONAR,
         "Lançar": ("*barra", "tirante", "no", "mover_no", "tabela_nos", "plano2", "plano3"),
-        "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA, cj.COBRIR),
-        "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO, cj.ABERTURA, cj.REVESTIR),
-        "Pisos e escadas": (cj.AREA, cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
+        "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA),
+        "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO),
+    },
+    FECHAMENTOS: {
+        **_SELECIONAR,
+        "Telhas e painéis": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}"),
+        "Vãos": (f"*{cj.ABERTURA}",),
+        "Escadas": (f"*{cj.ESCADA}", cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
     },
     PECAS: {
         **_SELECIONAR,

@@ -1107,7 +1107,6 @@ def _rasgos(rs, meio: float) -> list[str]:
 
 def _soldas(o, c, fora=frozenset()) -> list[str]:
     """As notas das soldas sem símbolo no desenho (`fora`: as marcas que o têm). As lidas de um projeto de fabricação trazem a solda dele."""
-    from estructo.modelo import pecas_soldadas as ps
     soldas = _lista_de_soldas(c)
     por: dict[tuple, dict[str, float]] = {}
     for s in soldas:
@@ -1140,6 +1139,17 @@ def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
         if any((x1 - x0) * 1000 / esc <= a and (y1 - y0) * 1000 / esc <= b for a, b in livre):
             return doc
         esc = maiores[0]
+
+
+def _biseis(c) -> list[tuple]:
+    """[(ponta, ponta, mm que o bisel tira, o texto, se ele está na face que se vê)]: a linha em que o bisel acaba (MET.25m)."""
+    saida, n = [], len(c.contorno)
+    for x1, y1, x2, y2, graus in getattr(c, "biseis", ()):
+        tira = c.t * math.tan(math.radians(abs(graus)))
+        k = min(range(n), key=lambda k: math.dist(sorted((c.contorno[k], c.contorno[(k + 1) % n]))[0], (x1, y1)) + math.dist(sorted((c.contorno[k], c.contorno[(k + 1) % n]))[1], (x2, y2)))
+        dentro = ps.deslocado(c.contorno, {k: -tira})
+        saida.append((dentro[k], dentro[(k + 1) % n], tira, f"Bisel {_mm(round(tira, 1))} × {_mm(c.t)} ({_mm(abs(graus))}°){'' if graus < 0 else ', face oposta'}", graus < 0))
+    return saida
 
 
 def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
@@ -1199,6 +1209,9 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     if redonda is not None:
         (x, y), raio = redonda
         mv.chamada_livre(f, oc, [f"DISCO ø{_mm(2 * raio)}"], f.p((x, y)), raio=raio / 1000.0)
+    for a, b, tira, texto, na_frente in _biseis(c):
+        f.reta(N_CHAPA, a, b, cheia=na_frente)
+        mv.chamada_livre(f, oc, [texto], f.p(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)), raio=0.0, nivel=N_CHAPA)
     if isinstance(c, px.ChapaExata) and (c.dobras or c.bordas or c.oblongos or c.escareados):
         _trabalho_da_chapa(f, oc, c)
     x0, y0, _x1, y1 = f.caixa()

@@ -27,6 +27,7 @@ NA_ESPESSURA = 0.0025     # m: o componente do Tekla deixa até uns 2 mm entre a
 NO_EIXO = 60.0            # mm: do ponto do recorte ao eixo da peça a que ele pertence
 TOTAL, PARCIAL = ("BEVEL", "V_BUTT", "J_BUTT", "U_BUTT", "SQUARE_BUTT"), ("PARTIAL", "BROAD_ROOT")       # os tipos de solda do Tekla
 FOLGA_DO_RAIO = 0.05      # mm: no gancho os dois arcos tomam o trecho todo; sem folga, o arredondamento do contorno deixa a peça sem sólido no Tekla
+FOLGA_DO_ARCO = 4.5       # mm: do fim do arco do recorte à mesa; com 4,8 mm o Tekla corta certo, com 0,25 mm a mesa fica inteira (27/12/2026)
 NORMAS = {"ASTM A325": "A325", "ASTM A490": "A490", "ASTM A307": "A307"}
 
 
@@ -46,6 +47,9 @@ def chapas(envio) -> None:
     sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and ps.trabalhada(c)]
     if sem_trabalho:
         envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda e os furos oblongos e escareados: {', '.join(sorted(sem_trabalho))}.")
+    em_bisel = sorted(c.nome for c in por_id.values() if c.biseis)
+    if em_bisel:
+        envio.avisos.append(f"Chapas que foram ao Tekla com a borda no esquadro, sem o bisel: {', '.join(em_bisel)}.")
     for c in por_id.values():
         if c.dobras:
             continue
@@ -89,19 +93,27 @@ def recortes(envio) -> None:
         a, b = np.array(d["inicio"]), np.array(d["fim"])
         c = float(np.linalg.norm(b - a))
         u = (b - a) / c
-        v = _altura(d, u, tp.pm.perfil((barras.get(ident) or envio.elementos[ident]).perfil).forma)
-        for p, q, v0, v1, _raio in x.recortes:             # no Tekla o canto ainda vai vivo
+        perfil = tp.pm.perfil((barras.get(ident) or envio.elementos[ident]).perfil)
+        v = _altura(d, u, perfil.forma)
+        for p, q, v0, v1, raio in x.recortes:
             p, q = (1000.0 * np.array(k, float) for k in (p, q))
-            s = sorted(float((k - a) @ u) for k in (p, q))
-            meio = a + (s[0] + s[1]) / 2 * u
-            if np.linalg.norm((p + q) / 2 - meio) > NO_EIXO or s[1] < -1.0 or s[0] > c + 1.0:
+            sp, sq = (float((k - a) @ u) for k in (p, q))         # da ponta da viga, `p`, ao fim do recorte, `q`
+            if np.linalg.norm((p + q) / 2 - a - (sp + sq) / 2 * u) > NO_EIXO or max(sp, sq) < -1.0 or min(sp, sq) > c + 1.0:
                 continue                                             # é de outro trecho ou de outra repetição do pavimento
-            s0, s1 = s[0] - (SOBRA if s[0] < 1.0 else 0.0), s[1] + (SOBRA if s[1] > c - 1.0 else 0.0)
-            w0, w1 = 1000.0 * v0 - (SOBRA if v0 < 0 else 0.0), 1000.0 * v1 + (SOBRA if v0 >= 0 else 0.0)
-            cantos = [a + i * u + j * v for i, j in ((s0, w0), (s1, w0), (s1, w1), (s0, w1))]
-            d.setdefault("cortes", []).append({
-                "classe": "ContourPlate", "nome": envio.FURO, "material": d["material"], "perfil": "PL1000",
-                "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]})
+            # o corte passa da ponta da peça, que na ponta fora do esquadro vai mais comprida até o plano que a corta
+            if sp < sq:
+                sp, sq = min(sp, -SOBRA), sq + (SOBRA if sq > c - 1.0 else 0.0)
+            else:
+                sp, sq = max(sp, c + SOBRA), sq - (SOBRA if sq < 1.0 else 0.0)
+            em_cima = v0 + v1 > 0
+            alma, fora = (1000.0 * v0, 1000.0 * v1 + SOBRA) if em_cima else (1000.0 * v1, 1000.0 * v0 - SOBRA)
+            cantos = [a + i * u + j * v for i, j in ((sq, alma), (sp, alma), (sp, fora), (sq, fora))]
+            corte = {"classe": "ContourPlate", "nome": envio.FURO, "material": d["material"], "perfil": "PL1000",
+                     "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]}
+            # MET.28i: o canto de dentro, entre o fim do recorte e a borda da alma. Só onde o Tekla o cortou certo; no U e com o arco junto da mesa vai vivo
+            if raio and perfil.forma == "I" and 1000.0 * (v1 - v0 - raio) - perfil.tf >= FOLGA_DO_ARCO - 1e-6:
+                corte["raios"] = [round(1000.0 * raio, 2), 0.0, 0.0, 0.0]
+            d.setdefault("cortes", []).append(corte)
 
 
 def _altura(d: dict, u, forma: str) -> np.ndarray:

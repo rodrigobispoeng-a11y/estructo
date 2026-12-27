@@ -500,7 +500,7 @@ def _da_alma(v, pilar, viga, vao: float, x: _Faixa, dela: list[_Faixa], outras: 
     p, (pe, topo), pior, medidas = _perfil(pilar), v.extremos(pilar), None, {}
     da_viga = pf.perfil(viga.nome)
     por_fora = da_viga.forma not in ("I", "U") or da_viga.h > ALTA_DEMAIS * p.h
-    ao_lado_ = isinstance(pilar, ParedeDoTubo) and pilar.redondo and _de_lado(v, pilar, x.s)
+    ao_lado_, em_x = _em_volta(v, pilar, viga, x.s) if isinstance(pilar, ParedeDoTubo) and pilar.redondo else (False, False)
     for k, f in enumerate(x.forca):
         if abs(f) < sm.MIUDO:
             continue
@@ -514,7 +514,7 @@ def _da_alma(v, pilar, viga, vao: float, x: _Faixa, dela: list[_Faixa], outras: 
                 else af.conferir_nos_parafusos(float(f), vao, p.tw / 1000, list(x.furos), x.d, v.aco(pilar), tuple(ao_lado))
         elif isinstance(pilar, ParedeDoTubo) and pilar.redondo:
             feitas = af.conferir_o_redondo(float(f), p.h / 1000, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]), float(normal[k]), ao_lado_,
-                                           por_fora, bool(outras))
+                                           por_fora, em_x)
         elif isinstance(pilar, ParedeDoTubo):
             feitas = af.conferir_a_parede(float(f), vao, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]), float(normal[k]))
         else:
@@ -527,8 +527,9 @@ def _da_alma(v, pilar, viga, vao: float, x: _Faixa, dela: list[_Faixa], outras: 
     return pior and ([medidas.get(c.titulo, c) if c.disposicao else c for c in pior[0]], pior[1])
 
 
-def _de_lado(v, pilar, s: float) -> bool:
-    """Se outra barra chega ao tubo redondo de lado, a mais de 45° desta, perto da altura `s`."""
+def _em_volta(v, pilar, viga, s: float) -> tuple[bool, bool]:
+    """(se outra barra chega ao tubo redondo de lado, a mais de 45° de `viga`, se uma chega do lado oposto ao dela), perto da altura `s`."""
+    de_lado, em_x, dela = False, False, float(pilar.local(viga.origem + (viga.s0 + viga.s1) / 2 * viga.R[:, 0])[1])
     for no in v.de:
         if len(no) != 3 or no[2] == sm.MEIO or no[0] == pilar.id:
             continue
@@ -536,8 +537,10 @@ def _de_lado(v, pilar, s: float) -> bool:
         t, y, z = pilar.local(q.origem + (q.s0 if no[2] == 0 else q.s1) * q.R[:, 0])
         raio = _perfil(pilar).h / 2000
         if abs(q.R[:, 0] @ pilar.R[:, 2]) > 1 - DE_FRENTE and abs(q.R[:, 0] @ pilar.R[:, 1]) < DE_FRENTE and np.hypot(y, z) < raio + ALEM_DA_FACE and abs(t - s) < 4 * raio:
-            return True
-    return False
+            de_lado = True
+        de_frente = q is not viga and abs(q.R[:, 0] @ pilar.R[:, 1]) >= DE_FRENTE and float(pilar.local(q.origem + (q.s0 + q.s1) / 2 * q.R[:, 0])[1]) * dela < 0
+        em_x |= de_frente and np.hypot(y, z) < raio + ALEM_DA_FACE and abs(t - s) < 4 * raio
+    return de_lado, bool(em_x)
 
 
 def _pior(feitas) -> float:

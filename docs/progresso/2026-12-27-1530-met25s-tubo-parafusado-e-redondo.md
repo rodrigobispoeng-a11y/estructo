@@ -9,6 +9,6 @@ Conferência: exemplo 3 do SCI P358 (437 e 862 kN), ensaio publicado de uma IPE 
 `tests/test_tubo_parafusado_e_redondo_met25s.py`. Capturas: `tools/bench/capturar_met25s.py`, em `docs/capturas/met25s-*.png`.
 
 A revisão independente achou e ficou corrigido, com teste: a viga que passa por cima do tubo redondo se media num quadrado; a viga fora do eixo dele saía «Atende» sem aviso; a chapa de topo
-nele não avisava; a punção com viga de tubo contava as duas bordas; a esbeltez que só falha com o pilar comprimido podia não aparecer. 2.605 testes da metálica passaram.
+nele não avisava; a punção com viga de tubo contava as duas bordas; a esbeltez que só falha com o pilar comprimido podia não aparecer. Na segunda rodada: a viga que entalha o topo do tubo, e o limite de d0/t0 com vigas dos dois lados, que não se aplicava.
 
 Pendências: recorte da ponta da viga na curva do tubo redondo no 3D e na prancha; mísula no tubo redondo; viga de tubo redondo.

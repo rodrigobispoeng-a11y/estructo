@@ -96,7 +96,7 @@ def _no_plano(p, chega):
     ponta = min((chega.origem + s * chega.R[:, 0] for s in (chega.s0, chega.s1)), key=lambda q: float(np.linalg.norm(p.local(q)[1:])))
     if float(np.linalg.norm(p.local(ponta)[1:])) > pf.perfil(p.nome).h / 1000:      # passa longe dela, ou é o tubo que chega à viga
         return p
-    # a que passa por cima da ponta do tubo, ou por baixo, se solda no topo dele, que é redondo mesmo
+    # a que passa por cima da ponta do tubo, ou por baixo, se solda no topo dele, que é redondo mesmo; a que o entalha, `_contato` separa
     s = float(np.mean([p.local(ponta + chega.R @ np.array([0.0, *c]))[0] for c in (np.min(chega.secao, axis=0), np.max(chega.secao, axis=0))]))
     return (pa.tangente(p, chega.R[:, 0]) if p.s0 < s < p.s1 else None) or p
 
@@ -406,7 +406,16 @@ class Verificador:
     @staticmethod
     def _contato(a, b):
         """(regiões, prisma, prisma); a barra lançada até o eixo da outra peça é medida na face dela. None se não se encostam. A viga no tubo redondo, no plano que o tangencia (D-4008)."""
-        a, b = _no_plano(a, b), _no_plano(b, a)
+        qa, qb = _no_plano(a, b), _no_plano(b, a)
+        if qa is not a or qb is not b:
+            tubo = qa if qa is not a else qb
+            achado = Verificador._encosto(qa, qb)
+            if achado and all(abs(float(r.normal @ tubo.R[:, 0])) < 0.3 for r in achado[0]):
+                return achado
+        return Verificador._encosto(a, b)            # sobre a ponta do tubo, a solda dá a volta nele, redondo
+
+    @staticmethod
+    def _encosto(a, b):
         achado = next(((rs, x, y) for x, y in ((cd.aparado(a, b), b), (a, cd.aparado(b, a)), (a, b)) if x is not None and y is not None and (rs := cd.regioes(x, y))), None)
         quinas = pi.regioes(a, b)
         return (quinas, a, b) if pi.no_lugar_de(achado[0] if achado else [], quinas) else achado

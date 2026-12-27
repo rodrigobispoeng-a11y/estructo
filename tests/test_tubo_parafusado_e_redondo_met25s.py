@@ -359,3 +359,21 @@ def test_a_esbeltez_que_falha_noutra_combinacao_aparece():
     x = na._Faixa(3.5, 0.165, 0.0097, np.array([-50.0, -10.0]))  # noqa: SLF001
     feitas, k = na._da_alma(v, pilar, viga, 0.3078, x, [], [], np.array([0.0, 0.2]))  # noqa: SLF001
     assert k == 0 and feitas[0].ok is False and feitas[0].rd == pytest.approx(323.8 / (70 * 235 / 450), rel=1e-6)
+
+
+@pytest.mark.parametrize("altura", [3.367, 3.377, 3.397, 3.499, 3.500])
+def test_a_viga_que_entalha_o_topo_do_tubo_redondo_tambem_se_solda_no_circulo(altura):
+    """O eixo da viga abaixo do topo do pilar, e a ponta dela além do eixo dele: o contato é o topo do tubo, e o cordão não passa de π·d."""
+    p = bm.BarraMetalica("P", inicio=(0, 50, 0), fim=(0, 50, 3.5), perfil="TC 141,30 × 6,30", funcao=bm.PILAR)
+    b = bm.BarraMetalica("V", inicio=(-0.10, 50, altura), fim=(4, 50, altura), perfil=HP, funcao="Viga")
+    x = next(iter(_par(p, b, {b.id: ([0.0, 0.0, -100.0], [0.0, 17.0, 0.0]), p.id: ([0.0, 0.0, 100.0], [0.0, 17.0, 0.0])}).todas_as_soldas()))
+    assert x.comprimento == pytest.approx(math.pi * 141.3, rel=0.01) and _conta(x, "Metal da solda").ok is False
+
+
+@pytest.mark.parametrize("outra", [False, True])
+def test_com_vigas_dos_dois_lados_o_redondo_vai_ate_40(outra):
+    """d0/t0 = 219,1/4,75 = 46,1: passa com uma viga só (50), e não com as duas (40)."""
+    g, _p, vigas = _no(Y, misula=lgm.SEM_MISULA, pilar="TC 219,10 × 4,75", outra=outra)
+    x = _solda(_verificador_falso(g, {b.id: _momento(2.0) for b in vigas}), g, "P", "V0")
+    c = _conta(x, "Espessura mínima da parede do tubo")
+    assert (c.ok, c.rd) == (not outra, pytest.approx(219.1 / (40 if outra else 50)))

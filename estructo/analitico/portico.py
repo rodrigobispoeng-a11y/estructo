@@ -49,6 +49,7 @@ from estructo.modelo import ligacao_calculada as calculada
 from estructo.modelo import ligacoes_pre_moldadas as lig
 from estructo.modelo import pavimento_tipo as pt
 from estructo.modelo import pilar_inclinado as pi
+from estructo.modelo.apoio_no_lado import preso_no_lado
 from estructo.modelo.elementos import (APOIOS_PILAR, LAJES_DE_PAINEIS, excentricidade_do_trecho, inercia_do_trecho, recebe_no_x,
                                        pendura_a_viga, plantas_do_pilar, so_compatibiliza, trecho_em, trechos_ao_longo, trechos_do_pilar)
 from estructo.modelo.ids import ordem_estavel
@@ -1175,7 +1176,10 @@ class _Gerador:
                     # solta e o canto com a V209 descia 76 a 80 mm. A viga cuja largura entra pelo menos
                     # `_SOBREPOSICAO_MINIMA` na seção do pilar ganha a estação na projeção do centro, ligada pelo
                     # mesmo trecho rígido da D-1523
-                    for i, (a, b) in enumerate(zip(eixo, eixo[1:])):
+                    no_lado = preso_no_lado(poli, viga, self._perfil_que_nasce(pilar, no))                       # D-4165
+                    if no_lado:
+                        perto = (0.0, _abscissa(eixo, c))
+                    for i, (a, b) in enumerate(zip(eixo, eixo[1:]) if not no_lado else ()):
                         if math.dist(a, b) <= pg.TOL:
                             continue
                         dx, dy = b[0] - a[0], b[1] - a[1]
@@ -1196,7 +1200,9 @@ class _Gerador:
                         cobre = viga.b / 2 - perto[0]
                         quanto = (f"cobre {cobre * 100:.0f} cm da seção" if cobre >= 0.005
                                   else "encosta na face")                                    # D-1845
-                        self.aviso("K2-PILAR-NA-LARGURA", f"{viga.nome}: a largura da viga {quanto} do {pilar.nome} "
+                        self.aviso("K2-PILAR-NA-LARGURA", f"{pilar.nome}: nasce preso no lado da {viga.nome}, ligado a ela por trecho "
+                                   "rígido (D-4165)" if no_lado else
+                                   f"{viga.nome}: a largura da viga {quanto} do {pilar.nome} "
                                    "(eixo fora dela); apoiada nele por trecho rígido (como o TQS, D-1525/D-1845)",
                                    pilar.id)
             # D-1556 (OBRA-9, FOR0001.POR do TQS V26, barras 301/303): a ponta encostada vem depois da D-1523/D-1525. A V211
@@ -1247,6 +1253,10 @@ class _Gerador:
                     saida.append(_Estacao(s0, s1, "pilar", no, pilar.id, pilar.nome, poli, eixo_fora=fora,
                                           centro=centro))
         return saida
+
+    def _perfil_que_nasce(self, pilar, no) -> str:
+        """O perfil do pilar que nasce em viga no nó `no`; vazio no de concreto e no que só passa por ele."""
+        return pilar.lances[0].perfil if pilar.nasce_em == "Viga" and self.base_pilar.get(pilar.id) == no else ""
 
     def estacoes_nas_fundacoes(self, eixo, viga, pav, pilares, ja) -> list[_Estacao]:
         """VI.10b3g (D-1853, OBRA-8 00-TOPO-FUND, FOR0001.POR do TQS, barra 66): o baldrame V23 começa na borda do bloco B3
@@ -1758,9 +1768,9 @@ class _Gerador:
             # D-1811 (OBRA-9, .RSX do TQS V22 em Modelo VI): lá a mesma V211 tem a mola P1 de lado; critério
             # `portico_p1_eixo_fora` (padrão: pelo modelo, VI com a P1, IV só o trecho rígido da D-1528)
             p1_fora = self.p1_eixo_fora()
-            mola_i = self.mola_p1(ea, eixo, rk, sa, mat) if flex and ea.tipo == "pilar" and not self.ligacao_de_aco(rk, ea) and not self.transicao(ea) \
+            mola_i = self.mola_p1(ea, eixo, rk, sa, mat, (pav, inst)) if flex and ea.tipo == "pilar" and not self.ligacao_de_aco(rk, ea) and not self.transicao(ea) \
                 and not self.no_apoio_na_planta(ea) and (ea.fundacao_lance > pg.TOL if ea.fundacao else not ea.eixo_fora or p1_fora) else None
-            mola_j = self.mola_p1(eb, eixo, rk, sb, mat) if flex and eb.tipo == "pilar" and not self.ligacao_de_aco(rk, eb) and not self.transicao(eb) \
+            mola_j = self.mola_p1(eb, eixo, rk, sb, mat, (pav, inst)) if flex and eb.tipo == "pilar" and not self.ligacao_de_aco(rk, eb) and not self.transicao(eb) \
                 and not self.no_apoio_na_planta(eb) and (eb.fundacao_lance > pg.TOL if eb.fundacao else not eb.eixo_fora or p1_fora) else None
             if fim - ini <= pg.TOL:
                 self.erro("K2-BARRA-CURTA", f"{v.nome}: trecho deformável sem comprimento entre os apoios", v.id)
@@ -2627,7 +2637,7 @@ class _Gerador:
             return getattr(self.ed, "modelo_estrutural", "IV") == "VI"
         return modo == 1
 
-    def mola_p1(self, est, eixo, viga, s, material_viga: str | None = None) -> ct.MolaLigacao:
+    def mola_p1(self, est, eixo, viga, s, material_viga: str | None = None, andar: tuple = ()) -> ct.MolaLigacao:
         """S.3f (P1; CT-D1, rodadas D1-0 e D1-1 no TQS V26.8.42, campos da barra de ponta no .POR; D-183, D-188): a
         ligação viga–pilar flexibilizada é um trecho de 0,10 m na ponta da viga com a inércia à flexão vertical
             I = 0,75·Leqv·Capo³/12·Σ(1/Lᵢ)/REDMOL·(E_grelha/E_pórtico),
@@ -2682,6 +2692,8 @@ class _Gerador:
         soma = sum(1.0 / L for L in ([est.fundacao_lance] if est.fundacao else lances) if L > pg.TOL)
         if soma <= 0.0:
             return sem
+        if not est.fundacao:
+            soma = self._soma_no_pavimento_repetido(no_apoio, self.xyz(no_p1)[2], andar) or soma
         capo = max(u for u, _w in locais) - min(u for u, _w in locais)
         lapo = max(w for _u, w in locais) - min(w for _u, w in locais)
         if inclinada is not None and self.p("portico_p1_inclinada_corda_eixo") >= 0.5:
@@ -2767,6 +2779,19 @@ class _Gerador:
                                                   default=0.0), self.p)
         return ct.MolaLigacao(texto, lepmov, redmol, True, comprimento=self.p("portico_p1_comprimento"), inercia=inercia,
                               fator_torcao=self.p("portico_p1_fator_torcao"))         # D-188, 29/11/2026
+
+    def _soma_no_pavimento_repetido(self, no_apoio: list, z: float, andar: tuple) -> float:
+        """D-3942 (FOR0004MSE.GRE da EST-SONDA-ESCADA-R2, TQS V26.8, Tipo × 2 que é o último pavimento): no Modelo VI a P1 da viga
+        vem do superelemento da planta, um só para as repetições, e tem o Σ(1/Lᵢ) da grelha dela: o pé-direito do tipo dos dois
+        lados (D-183), também na última repetição, onde o pilar morre (D-2591). I = 2,813·10⁻⁴ m⁴ nos dois andares (30 × 30, C50,
+        h = 3,40 m), o dobro do Σ = 1/h do último. 0 fora desse caso (vale a soma dos lances)."""
+        if not andar or getattr(self.ed, "modelo_estrutural", "IV") != "VI" or getattr(andar[0], "repeticoes", 1) <= 1:
+            return 0.0
+        pav, inst = andar
+        meios = [(self.xyz(b.no_i)[2] + self.xyz(b.no_j)[2]) / 2.0 for b in no_apoio]
+        abaixo, acima = any(m < z for m in meios), any(m > z for m in meios)
+        continua = acima or (abaixo and inst.indice > 1)
+        return (abaixo + continua) / float(pav.pe_direito)
 
     def secao_lancada(self, est) -> tuple[float, float] | None:
         """D-4230: B e H do retângulo do pilar no apoio, na ordem em que a seção foi lançada; None se ele não é retangular."""

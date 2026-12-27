@@ -152,6 +152,7 @@ class ElevacaoRpu:
     apoios: list[tuple[float, float, str, str]] = field(default_factory=list)   # (s0, s1, nome, tipo) sob a RPU
     espacamento_max_h: float = ESPACAMENTO_MAX_H    # critérios usados no número de cabos (× h e m)
     espacamento_min: float = ESPACAMENTO_MIN
+    gama_n: list[float] = field(default_factory=list)   # D-4173: γn por estação sobre a laje em balanço (13.2.4.1); [] = 1
 
     @property
     def p_por_metro(self) -> float:
@@ -1268,7 +1269,8 @@ def armaduras_da_rpu(ev: ElevacaoRpu, rpu, md_max: list[float], md_min: list[flo
                      fyk: float = FYK_PASSIVA) -> ArmadurasRpu:
     """Passiva ao longo da RPU pela envoltória de ELU por metro (md_max, md_min em kN·m/m nas estações de ev; c_sup e
     c_inf em cm). A ativa entra com σpd = min(σp∞ + Δσp, fpyd) (17.2.2), σp∞ = Pinf/Ap, fpyd = 0,9·fptk/γs, uma por sinal:
-    ρp = Ap/(bc·dp) com a maior dp do sinal e bc a largura da face comprimida aí (D-3102), e L o maior vão."""
+    ρp = Ap/(bc·dp) com a maior dp do sinal e bc a largura da face comprimida aí (D-3102), e L o maior vão. Sobre a laje em balanço com
+    menos de 19 cm os momentos levam o γn da estação (`ev.gama_n`, 13.2.4.1, D-4173)."""
     area_cm2, fptk = cordoalha_da_bitola(rpu.bitola)
     ap_cabo = rpu.cordoalhas_por_cabo * area_cm2                         # cm²
     ap_m = ev.n_adotado * ap_cabo / ev.largura                           # cm²/m
@@ -1287,7 +1289,8 @@ def armaduras_da_rpu(ev: ElevacaoRpu, rpu, md_max: list[float], md_min: list[flo
     sigma = {q: min(sigma_pinf + v, fpyd) for q, v in dsp.items()}
     np_ = {q: ap_m * v / 10.0 for q, v in sigma.items()}                 # kN/m
     saida = ArmadurasRpu(list(ev.estacoes), [], [], [], [], [], min(dsp.values()), min(sigma.values()), ap_m)
-    for sc, z, mx, mn in zip(ev.secoes, zs, md_max, md_min):
+    for sc, z, mx, mn, gn in zip(ev.secoes, zs, md_max, md_min, getattr(ev, "gama_n", None) or [1.0] * len(zs)):
+        mx, mn = gn * mx, gn * mn
         inf = armadura_elu(sc, ev.largura, mx, z, np_[True], fck, c_inf / 100.0, fyk) if mx > MD_NULO else ArmaduraElu(0, 0, True)
         sup = armadura_elu(sc, ev.largura, mn, z, np_[False], fck, c_sup / 100.0, fyk) if mn < -MD_NULO else ArmaduraElu(0, 0, True)
         saida.as_inf.append(inf.as_)

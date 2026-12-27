@@ -141,6 +141,7 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
     pa, mom, dim = lp.painel, lp.momentos, lp.dimensionamento
     cob = dim.parametros.cobrimento
     recortada = bool(getattr(lp, "partes", None))
+    cort = getattr(lp, "cortante", None)                         # D-4174
     saida = [ItemMemoria(f"{lp.nome}: dados", [
         f"contorno recortado (D-2914): dentro de {_n(pa.vao_x)} × {_n(pa.vao_y)} m, menor vão {_n(pa.lx)} m, em tiras de lado a "
         f"lado: {'armada em uma direção' if pa.uma_direcao else 'armada em duas direções'}" if recortada else
@@ -150,7 +151,10 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
         f"esforços: grelha do pavimento, envoltória das combinações de ELU, por metro (M da barra / largura "
         f"tributária); {mom.barras} barras da laje",
         *([f"laje em balanço com h < 19 cm: γn = {_n(lp.gama_n)} (NBR 6118:2023 13.2.4.1), já nos momentos e no Md,mín"]
-          if getattr(lp, "gama_n", 1.0) > 1.0 else [])])]
+          if getattr(lp, "gama_n", 1.0) > 1.0 else []),
+        *([f"cortante (19.4.1, por metro, sem armadura transversal, ρ1 = 0, d = {_n(cort.d * 100, 1)} cm): VSd = {_n(cort.v)} kN/m "
+           + (f"≤ VRd1 = {_n(cort.vrd1)} kN/m OK" if cort.ok else f"> VRd1 = {_n(cort.vrd1)} kN/m NÃO ATENDE")
+           + f" ({cort.combinacao}, barras em {cort.direcao})"] if cort is not None else [])], ok=cort is None or cort.ok)]
     d_baixo = max((c.d for c in dim.camadas if c.face == dm.INFERIOR), default=0.0)
     regs = fx.desenho_da_laje(lp, 0.0, vizinhas) if getattr(lp, "faixas_editadas", None) else []
     for cam in dim.camadas:
@@ -542,6 +546,7 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
                                                         else "INSUFICIENTE"),
             f"m− = {fmt.m(r.m_neg)}: " + (
                 "junto do apoio vale o negativo de borda" if r.encosta else
+                "negativo em faixas (abaixo)" if any(n.linhas for n in r.negativos_pilar) else
                 "um negativo por pilar (abaixo)" if r.negativos_pilar else
                 f"negativo ø{r.negativo.bitola:g} c/{round(r.negativo.espacamento * 100)} = "
                 f"{_n(r.negativo.as_efetiva)} cm²/m (As,nec = {_n(r.negativo.as_necessaria)} cm²/m, ρs ≥ ρmín) "
@@ -559,10 +564,23 @@ def _regiao_txt(reg, fmt: _Fmt, par) -> ItemMemoria:
                 f"pede {_n(r.as_nervura_face)} cm²/m",
                 f"negativo de {_n(r.negativo_de[0])} a {_n(r.negativo_de[1])} m: zona de m− da faixa mais al = d "
                 "(18.3.2.3.1) e ℓb,nec (9.4.2.5) de cada lado"]
-        if r.negativos_pilar:
+        em_faixas = [n for n in r.negativos_pilar if n.linhas]
+        if em_faixas:
+            n0 = em_faixas[0]
+            it.linhas.append("negativo sobre o pilar em faixas, cada uma com o maior m− das linhas da grelha dela na região, como as faixas do "
+                             "TQS (D-4330); pontas: zona de m− médio mais al = d (18.3.2.3.1) e ℓb,nec (9.4.2.5) de cada lado"
+                             + (f"; nervura na face: Md = {_n(n0.md_nervura_face)} kN·m, pede {_n(n0.as_nervura_face)} cm²/m"
+                                if n0.md_nervura_face > 1e-9 else ""))
+        for n in em_faixas:
+            it.linhas.append(
+                f"{f'{n.pilar}, ' if n.pilar else ''}{'y' if d == 'x' else 'x'} = {_n(n.faixa[0])} a {_n(n.faixa[1])} m: m− = {fmt.m(n.m_neg)}, "
+                f"d = {_n(n.negativo.d * 100, 1)} cm, As,nec = {_n(n.negativo.as_necessaria)} cm²/m; ø{n.negativo.bitola:g} "
+                f"c/{round(n.negativo.espacamento * 100)} = {_n(n.negativo.as_efetiva)} cm²/m " + ("OK" if n.negativo.ok else "INSUFICIENTE")
+                + f", de {_n(n.de[0])} a {_n(n.de[1])} m")
+        if r.negativos_pilar and (not em_faixas or len(reg.pilares) > 1):
             it.linhas.append("faixa maciça com pilares sem viga (L.10n5, D-504): cortante pelo VRd1 só fora dos capitéis "
                              "equivalentes; sobre cada pilar, a punção (19.5)")
-        for np_ in r.negativos_pilar:
+        for np_ in (n for n in r.negativos_pilar if not n.linhas):
             c = np_.caixa
             it.linhas.append(
                 f"sobre o {np_.pilar}: capitel equivalente x = {_n(c[0])} a {_n(c[2])} m, y = {_n(c[1])} a "

@@ -156,6 +156,10 @@ def _por_niveis(edificio, dif: "Diferenca") -> None:
             aqui[n.id] = Pavimento(n.nome, n.cota, n.pe_direito, n.tipo, n.repeticoes, n.id)
         elif n.id in de and (p.cota, p.pe_direito) == (de[n.id].cota, de[n.id].pe_direito):
             p.cota, p.pe_direito = n.cota, n.pe_direito
+        if p is not None and n.id in de:
+            for campo in ("nome", "tipo"):               # o que o usuário trocou depois fica
+                if getattr(p, campo) == getattr(de[n.id], campo):
+                    setattr(p, campo, getattr(n, campo))
     ordem = {n.id for n in dif.niveis[1]}
     edificio.pavimentos[:] = [aqui[n.id] for n in dif.niveis[1]] + [p for p in edificio.pavimentos if p.id not in ordem]
 
@@ -453,7 +457,7 @@ FORA_DA_COPIA = {
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos"}, "ParafusosMetalicos": {"lugares", "direcao"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas"},
     "LigacaoDeProjeto": {"lugares"},

@@ -705,6 +705,9 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int, contornos=()) -> None
                and o.ferro.meio_chamada is not None and not getattr(o.ferro, "faixa_estreita", False)
                and not getattr(o.ferro, "faixa_obliqua", False)
                and not o.ferro.sem_espacamento]           # L.7c3: a chamada das barras contra colapso tem lugar fixo
+    # D-4330: as faixas estreitas do capitel, que cruzam o U do pilar da borda livre
+    do_capitel = [o.ferro for o in objetos if o.ferro is not None and getattr(o.ferro, "no_capitel", False)]
+
     def caixa(q):
         return (min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q))
 
@@ -728,6 +731,8 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int, contornos=()) -> None
             q = _caixa_texto(t, mm, True)
             cx.append((min(c[0] for c in q), min(c[1] for c in q), max(c[0] for c in q), max(c[1] for c in q)))
         return cx, lin
+
+    do_capitel_txt = {q for g in do_capitel for q in caixas_de(g)[0]}            # não andam mais: valem como texto fixo
 
     # duas passadas: na segunda, cada chamada já vê onde as outras ficaram (L.10n5: cantos da faixa da borda livre,
     # com os negativos das duas direções sobre o mesmo pilar)
@@ -789,7 +794,7 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int, contornos=()) -> None
                 # L.10n6: sobre o texto fixo pesa mais que ficar junto de uma linha paralela (a faixa estreita do
                 # capitel em cruz não tem alinhamento longe das faces do pilar e do texto dele ao mesmo tempo)
                 # (só os textos fixos, como o nome do pilar; a chamada de outro ferro ainda anda na 2ª passada)
-                n += sum((20 if q in caixas else 1) for s_ in lin[:n_eixo] for q in outros_txt
+                n += sum((20 if q in caixas or q in do_capitel_txt else 1) for s_ in lin[:n_eixo] for q in outros_txt
                          if _seg_no_retangulo(s_[0], s_[1], q))
                 if melhor is None or n < melhor[0]:
                     melhor = (n, [list(q) for q in novos], m, list(f.faixa))
@@ -807,14 +812,14 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int, contornos=()) -> None
 
         def cruza(g):
             """Outra barra com U, perpendicular, cujo trecho reto cruza o desta: o canto da laje (U nas duas direções)."""
-            if g is f or len(g.pontos) <= 3:
+            if g is f or (len(g.pontos) <= 3 and not getattr(g, "no_capitel", False)):
                 return False
             (c0, c1), (d0, d1) = reta(f), reta(g)
             if (abs(c0[0] - c1[0]) < 1e-9) == (abs(d0[0] - d1[0]) < 1e-9):
                 return False
             return (min(c0[0], c1[0]) - 1e-6 <= max(d0[0], d1[0]) and min(d0[0], d1[0]) - 1e-6 <= max(c0[0], c1[0])
                     and min(c0[1], c1[1]) - 1e-6 <= max(d0[1], d1[1]) and min(d0[1], d1[1]) - 1e-6 <= max(c0[1], c1[1]))
-        if melhor[0] > 0 and len(pts0) > 3 and f.chamada_externa is None and any(cruza(g) for g in regioes):
+        if melhor[0] > 0 and len(pts0) > 3 and f.chamada_externa is None and any(cruza(g) for g in [*regioes, *do_capitel]):
             # L.10n5 (cantos da laje lisa sem viga, recomendação adotada em 28/11/2026): sem lugar livre junto da
             # barra com o U, a chamada vai para fora da borda livre, numa linha, com linha de chamada até a ponta
             p_ = [tuple(q) for q in f.pontos]
@@ -836,6 +841,14 @@ def _posicionar_chamadas_das_regioes(objetos, escala: int, contornos=()) -> None
                 f.chamada_externa = [ex, u_[1]]
                 f.angulo_chamada_externa = math.pi / 2
                 f.alinhamento_chamada_externa = 0.0 if para_cima else 1.0
+            if do_capitel:
+                # D-4330: só o comprimento fica junto da barra; vai para o ponto sem linha nem texto
+                def sobre(frac):
+                    f.meio_chamada = f.meio_reta = [a_[0] + (b_[0] - a_[0]) * frac, a_[1] + (b_[1] - a_[1]) * frac]
+                    rs = [(r[0] - 0.5 * mm, r[1] - 0.5 * mm, r[2] + 0.5 * mm, r[3] + 0.5 * mm) for r in caixas_de(f)[0]]
+                    return sum(1 for r in rs for s_ in outras_lin if _seg_no_retangulo(s_[0], s_[1], r)) + sum(
+                        1 for r in rs for q in outros_txt if r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])
+                sobre(min((0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8), key=sobre))
     _chamada_do_u_com_a_barra_que_cruza(objetos, regioes, escala, caixas, linhas_fixas, caixas_de)
     _posicionar_textos_dos_retornos(objetos, regioes, escala, caixas, linhas_fixas, caixas_de)
     _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas_fixas + cubetas, caixas_de, caixa, linhas_fixas,
@@ -1080,6 +1093,33 @@ def _afastar_nome_das_regioes(objetos, regioes, escala, caixas, linhas, caixas_d
             continue
         for g in grupo:
             g.anotacao.pontos = [(p[0] + melhor[1], p[1] + melhor[2]) for p in g.anotacao.pontos]
+
+
+def _afastar_nome_do_pilar_das_faixas(objetos, escala: int, mm: float) -> None:
+    """D-4330: a faixa do capitel pode ser mais estreita que o nome do pilar, e a barra dela não tem como desviar dele. O nome vai para o
+    lugar livre mais perto, sem linha nem texto por cima (a linha clara da cubeta pode)."""
+    from estructo.desenho import ferro_desenho as fd
+    barras = [_reta(o.ferro) for o in objetos if o.ferro is not None and getattr(o.ferro, "no_capitel", False)]
+    nomes = [o.anotacao for o in objetos if o.nivel == N_ROTULO and o.anotacao is not None and o.anotacao.tipo == "Texto"]
+    cruzados = [a for a in nomes if any(_seg_no_retangulo(p, q, _caixa_da_anotacao(a, mm)) for p, q in barras)]
+    if not cruzados:
+        return
+    linhas, caixas = [], []
+    for o in objetos:
+        if o.ferro is not None and not o.ferro.so_relacao:
+            segs, cxs = _geometria_desenhada(fd.representacao(o.ferro, escala, fd.FORMATO_LAJE), mm)
+            linhas += segs
+            caixas += cxs
+        elif o.primitiva is not None and o.nivel != N_ENCHIMENTO and o.primitiva.tipo in ("Linha", "Polilinha"):
+            pts = list(o.primitiva.pontos) + ([o.primitiva.pontos[0]] if o.primitiva.fechada else [])
+            linhas += list(zip(pts, pts[1:]))
+    for a in cruzados:
+        ocupado = caixas + [_caixa_da_anotacao(o.anotacao, mm) for o in objetos if o.anotacao is not None and o.anotacao is not a
+                            and o.anotacao.tipo == "Texto" and o.anotacao.pontos and o.anotacao.texto]
+        livre = _posicao_livre_mais_perto([_caixa_da_anotacao(a, mm)], ocupado, linhas, 0.5 * mm,
+                                          lambda r, qs: any(_caixas_se_tocam(r, q) for q in qs))
+        if livre is not None:
+            a.pontos = [(q[0] + livre[1], q[1] + livre[2]) for q in a.pontos]
 
 
 def _posicao_livre_mais_perto(bx, ocupado, lin, af, bate, passo=0.05, dentro=None):
@@ -1877,7 +1917,8 @@ def _ferro(faixa, pos, painel, h_dobra, marca, escala: int = E) -> Ferro:
         f.meio_chamada = f.meio_reta = [xa + 0.75 * (xb - xa), ya + 0.75 * (yb - ya)]
         # L.7c1: a chamada das faixas sobre os pilares é posicionada em conjunto no fim (`_posicionar_chamadas_das_
         # faixas_estreitas`): as faixas de 35 cm ficam a 7 mm umas das outras em 1:50
-        f.faixa_estreita = pos.papel == dm.NEGATIVA_PILAR
+        f.faixa_estreita = pos.papel == dm.NEGATIVA_PILAR or getattr(faixa, "estreita", False)
+        f.no_capitel = getattr(faixa, "estreita", False)
         if pos.papel == PAPEL_COLAPSO:
             _chamada_do_colapso(f, faixa, d)
     if pos.papel == ct.PAPEL_CANTO:
@@ -3698,10 +3739,11 @@ def _caixas_se_tocam(a, b) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
-FOLGA_CHAMADA_ESTREITA_MM = 0.6
+FOLGA_CHAMADA_ESTREITA_MM = 0.6      # papel livre em volta da chamada das faixas estreitas
 PASSADAS_FAIXAS_ESTREITAS = 2
 PESO_TEXTO_SOBRE_TEXTO = 20     # texto sobre texto é pior que texto sobre linha (uma linha = 1)
-LINHA_DE_CHAMADA_MAX_MM = 25.0   # linha de chamada mais longa aceita para a chamada fora da barra (1,25 m em 1:50)     # papel livre em volta da chamada das faixas estreitas
+PESO_FERRO_NO_CAPITEL = 5         # D-4330: a linha de ferro contra a da cubeta, nas faixas do capitel
+LINHA_DE_CHAMADA_MAX_MM = 25.0   # linha de chamada mais longa aceita para a chamada fora da barra (1,25 m em 1:50)
 
 
 def _geometria_desenhada(rep, mm):
@@ -3840,6 +3882,14 @@ def _segmento_em_caixas(seg, caixas) -> int:
     return int(np.count_nonzero(ok & (t0 <= t1)))
 
 
+def _barras_perto(f, g) -> bool:
+    """As barras de `f` e `g` se cruzam ou correm no mesmo pilar: a caixa de uma toca a da outra."""
+    def caixa(h, folga):
+        xs, ys = [q[0] for q in _reta(h)], [q[1] for q in _reta(h)]
+        return min(xs) - folga, min(ys) - folga, max(xs) + folga, max(ys) + folga
+    return _caixas_se_tocam(caixa(f, 0.5), caixa(g, 0.0))
+
+
 def _posicionar_chamadas_das_faixas_estreitas(objetos, mm) -> None:
     """L.7c1 (laje lisa, faixas de 35 cm sobre os pilares, 7 mm em 1:50): cada faixa escolhe em conjunto com as
     outras, pela regra geral de que o texto fica afastado das linhas de ferro e de cota e dos outros textos (regras de
@@ -3870,12 +3920,15 @@ def _posicionar_chamadas_das_faixas_estreitas(objetos, mm) -> None:
 
     def segarr(segs):
         return arr([[p[0], p[1], q[0], q[1]] for p, q in segs])
-    segs_fixos, caixas_fixas = [], []
+    segs_fixos, caixas_fixas, das_cubetas = [], [], set()
     for o in objetos:
         pr = o.primitiva
         if pr is not None and getattr(pr, "tipo", "") in ("Linha", "Polilinha") and len(pr.pontos) >= 2:
             pts = [tuple(map(float, q)) for q in pr.pontos]
-            segs_fixos += list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if getattr(pr, "fechada", False) else [])
+            novos = list(zip(pts, pts[1:])) + ([(pts[-1], pts[0])] if getattr(pr, "fechada", False) else [])
+            segs_fixos += novos
+            if o.nivel == N_ENCHIMENTO:
+                das_cubetas.update(novos)
         a = o.anotacao
         if a is not None and getattr(a, "tipo", "") == "Texto" and a.pontos and a.texto:
             caixas_fixas.append(_caixa_do_texto(a, mm))
@@ -3928,94 +3981,157 @@ def _posicionar_chamadas_das_faixas_estreitas(objetos, mm) -> None:
         f.faixa = [[uf, ini[1]] if horizontal else [ini[0], uf], [uf, fim[1]] if horizontal else [fim[0], uf]] \
             + list(f.faixa[2:])
 
+    def escolher(f, sem_textos=False) -> int:
+        """O melhor lugar de `f` com as outras fixas; devolve o custo. `sem_textos`: os textos das outras faixas do capitel não contam."""
+        (a, b) = _reta(f)
+        horizontal = abs(a[1] - b[1]) < 1e-9
+        k = 0 if horizontal else 1                  # coordenada ao longo da barra
+        lo, hi = sorted((a[k], b[k]))
+        v0 = a[1 - k]
+        uf0 = f.faixa[0][k]
+        c_ref = (lo + hi) / 2
+        t_a, t_b = sorted((f.faixa[0][1 - k], f.faixa[1][1 - k]))
+        # D-4330: a faixa do capitel é mais larga que a de 35 cm do pilar da maciça, com mais posições para a barra
+        n_reps = 12 if getattr(f, "no_capitel", False) else 4
+        reps = sorted({v0} | ({t_a + (t_b - t_a) * x / n_reps for x in range(n_reps + 1)} if t_b > t_a + 1e-9 else set()))
+        # a geometria de referência (v0, c_ref, uf0) com a chamada em uma e em duas linhas
+        base, larg0 = {}, {}
+        lado0 = getattr(f, "lado_texto_faixa", 1.0)
+        for duas in (False, True):
+            configurar(f, v0, c_ref, duas, uf0)
+            base[duas] = partes(f)
+        for lado in (1.0, -1.0):
+            configurar(f, v0, c_ref, False, uf0, lado)
+            larg0[lado] = partes(f)[3]
+        f.lado_texto_faixa = lado0
+        barra0, lin0 = base[False][0], base[False][1]
+
+        def mover(xs, du, dv):
+            """As caixas ou os segmentos (n×4) deslocados de `du` (K valores ou um) ao longo da barra e `dv` através dela: (n·K)×4."""
+            du = np.atleast_1d(np.asarray(du, dtype=float))
+            d = np.empty((len(du), 4))
+            d[:, k] = d[:, 2 + k] = du
+            d[:, 1 - k] = d[:, 3 - k] = dv
+            return (xs[:, None, :] + d[None, :, :]).reshape(-1, 4)
+
+        def por_opcao(matriz, n):
+            """A soma de uma matriz (linhas × n·K caixas) por opção K."""
+            return matriz.sum(axis=0).reshape(n, -1).sum(axis=0) if n and len(matriz) else 0
+        # até onde vão a barra (dentro da faixa), a chamada (até 0,35 dela além da ponta) e a largura da faixa
+        r = (t_b - t_a) + max((q[2 + k_] - q[k_] for d_ in base for q in base[d_][2] + larg0[1.0] for k_ in (0, 1)), default=0.0) + 20.0 * mm
+        zona = (min(a[0], b[0]) - r, min(a[1], b[1]) - r, max(a[0], b[0]) + r, max(a[1], b[1]) + r)
+        outros_s = segs_fixos + [s_ for g in alvo if g is not f for s_ in estado[id(g)][0]]
+        outros_c = caixas_fixas + [q for g in alvo if g is not f and not (sem_textos and getattr(g, "no_capitel", False))
+                                   for q in estado[id(g)][1]]
+        na_zona = [s_ for s_ in outros_s if _caixas_se_tocam(
+            (min(s_[0][0], s_[1][0]) - 1e-9, min(s_[0][1], s_[1][1]) - 1e-9,
+             max(s_[0][0], s_[1][0]) + 1e-9, max(s_[0][1], s_[1][1]) + 1e-9), zona)]
+        O = segarr(na_zona)
+        # D-4330: junto do capitel, a linha clara da cubeta pesa menos que a de ferro (o texto cabe entre as barras, não na cubeta)
+        peso = PESO_FERRO_NO_CAPITEL if getattr(f, "no_capitel", False) else 1
+        O_cub = segarr([s_ for s_ in na_zona if s_ in das_cubetas]) if peso > 1 else None
+        OB = arr([q for q in outros_c if _caixas_se_tocam(q, zona)])
+        OB_fixo = arr([q for q in caixas_fixas if _caixas_se_tocam(q, zona)])
+
+        # D-4330: no capitel, a barra não fica na mesma linha da de outro pilar (as duas em sequência parecem uma só)
+        na_linha = [_reta(g)[0][1 - k] for g in alvo if g is not f and getattr(f, "no_capitel", False)
+                    and (abs(_reta(g)[0][1] - _reta(g)[1][1]) < 1e-9) == horizontal
+                    and max(q[k] for q in _reta(g)) > lo - 1.0 and min(q[k] for q in _reta(g)) < hi + 1.0]
+
+        barras, linhas = segarr(barra0), segarr(lin0)
+        chamadas, larguras = {d_: arr(base[d_][2]) for d_ in base}, {l_: arr(larg0[l_]) for l_ in larg0}
+
+        def entre_si(cxs):
+            return int(_toques_matriz(cxs, cxs).sum()) - len(cxs)
+
+        def custos_de(v, duas, c, uf, lado):
+            """O custo de cada opção: `c` (a chamada) ou `uf` (a linha da distribuição) é um vetor, o outro um número ou também um vetor."""
+            dc, du, dv = np.atleast_1d(c) - c_ref, np.atleast_1d(uf) - uf0, v - v0
+            cham, larg = chamadas[duas], larguras[lado]
+            barra = mover(barras, 0.0, dv)
+            n = np.zeros(max(len(dc), len(du)))
+            fixas = np.vstack([O, barra])
+            for q, d_, t_ in ((cham, dc, dv), (larg, du, 0.0)):
+                cx = mover(q, d_, t_)
+                n = n + peso * por_opcao(_cortes_matriz(fixas, cx), len(q)) + PESO_TEXTO_SOBRE_TEXTO * por_opcao(
+                    _toques_matriz(OB, cx), len(q))
+                if peso > 1:
+                    n = n - (peso - 1) * por_opcao(_cortes_matriz(O_cub, cx), len(q))
+            # a chamada contra a linha da distribuição e a largura dela, que andam juntas: só o deslocamento relativo conta
+            relativa = mover(cham, dc - du, dv)
+            n = n + peso * (por_opcao(_cortes_matriz(linhas, relativa), len(cham)) + int(_cortes_matriz(linhas, larg).sum()))
+            n = n + PESO_TEXTO_SOBRE_TEXTO * (2 * por_opcao(_toques_matriz(larg, relativa), len(cham)) + entre_si(cham) + entre_si(larg))
+            n = n + peso * (int(_cortes_matriz(barra, OB).sum())
+                            + _cortes_matriz(mover(linhas, du, 0.0), OB).sum(axis=1).reshape(len(linhas), -1).sum(axis=0))
+            if peso > 1:                 # a barra sobre o nome do pilar, que não anda, pesa como texto sobre texto
+                n = n + PESO_TEXTO_SOBRE_TEXTO * int(_cortes_matriz(barra, OB_fixo).sum())
+            return n + 2 * peso * sum(1 for q in na_linha if abs(q - v) < mm)
+        # a chamada pode sair da barra até 0,35 da largura dela (fica pelo menos 15 % sobre a barra); a linha da
+        # distribuição vai de uma ponta à outra da barra
+        w_ch = max((q[2 + k] - q[k] for q in base[False][2]), default=0.0)
+        passo = (hi - lo + 0.7 * w_ch) / 32
+        cs = [lo - 0.35 * w_ch + passo * n for n in range(33)]
+
+        def sobre_a_barra(cs_, duas):
+            """D-4330: no capitel, a chamada não passa da ponta da barra (as faixas do pilar vizinho estão ali)."""
+            m = max((q[2 + k] - q[k] for q in base[duas][2]), default=0.0) / 2
+            return cs_ if peso == 1 or hi - lo <= 2 * m else sorted({min(max(c, lo + m), hi - m) for c in cs_})
+        ufs = [lo + 0.01 + (hi - lo - 0.02) * n / 24 for n in range(25)]
+        melhor = None
+        for v in reps:
+            for duas in (False, True):
+                # a chamada com a faixa onde está, depois a linha da distribuição com essa chamada
+                def melhores(cs_, n, v=v, duas=duas):
+                    cs_ = np.asarray(cs_, dtype=float)
+                    custos_ = custos_de(v, duas, cs_, uf0, lado0)
+                    ordem = np.lexsort((np.abs(cs_ - (lo + 0.75 * (hi - lo))), custos_))[:n]
+                    return [(int(custos_[q]), float(cs_[q])) for q in ordem]
+                perto = melhores(sobre_a_barra(cs, duas), 3)
+                if peso > 1 and perto[0][0] >= peso:            # entre os pontos da grade, junto dos melhores
+                    perto = melhores(sobre_a_barra([c + passo * n / 5 for _n, c in perto for n in range(-3, 4)], duas), 1)
+                cb = perto[0][1]
+                opcoes = [uf0, *ufs]
+                por_lado = {lado: custos_de(v, duas, cb, opcoes, lado) for lado in (1.0, -1.0)}
+                for q, uf in enumerate(opcoes):
+                    for lado in (1.0, -1.0):
+                        chave = (int(por_lado[lado][q]), duas, abs(v - v0) > 1e-9, lado < 0, abs(uf - lo - 0.12 * (hi - lo)))
+                        if melhor is None or chave < melhor[0]:
+                            melhor = (chave, (v, cb, duas, uf, lado))
+        configurar(f, *melhor[1])
+        b_, l_, c_, w_ = partes(f)
+        estado[id(f)] = (b_ + l_, c_ + w_)
+        return melhor[0][0]
+
     for _passada in range(PASSADAS_FAIXAS_ESTREITAS):
         for f in alvo:
-            (a, b) = _reta(f)
-            horizontal = abs(a[1] - b[1]) < 1e-9
-            k = 0 if horizontal else 1                  # coordenada ao longo da barra
-            lo, hi = sorted((a[k], b[k]))
-            v0 = a[1 - k]
-            uf0 = f.faixa[0][k]
-            c_ref = (lo + hi) / 2
-            t_a, t_b = sorted((f.faixa[0][1 - k], f.faixa[1][1 - k]))
-            reps = sorted({v0} | ({t_a + (t_b - t_a) * x for x in (0.0, 0.25, 0.5, 0.75, 1.0)} if t_b > t_a + 1e-9
-                                  else set()))
-            # a geometria de referência (v0, c_ref, uf0) com a chamada em uma e em duas linhas
-            base, larg0 = {}, {}
-            lado0 = getattr(f, "lado_texto_faixa", 1.0)
-            for duas in (False, True):
-                configurar(f, v0, c_ref, duas, uf0)
-                base[duas] = partes(f)
-            for lado in (1.0, -1.0):
-                configurar(f, v0, c_ref, False, uf0, lado)
-                larg0[lado] = partes(f)[3]
-            f.lado_texto_faixa = lado0
-            barra0, lin0 = base[False][0], base[False][1]
+            escolher(f)
 
-            def mover_caixa(q, du, dv):
-                d = [0.0, 0.0]
-                d[k], d[1 - k] = du, dv
-                return (q[0] + d[0], q[1] + d[1], q[2] + d[0], q[3] + d[1])
-
-            def mover_seg(sg, du, dv):
-                d = [0.0, 0.0]
-                d[k], d[1 - k] = du, dv
-                return tuple((p[0] + d[0], p[1] + d[1]) for p in sg)
-            r = max(hi - lo, 1.0) + 0.06 * escala
-            zona = (min(a[0], b[0]) - r, min(a[1], b[1]) - r, max(a[0], b[0]) + r, max(a[1], b[1]) + r)
-            outros_s = segs_fixos + [s_ for g in alvo if g is not f for s_ in estado[id(g)][0]]
-            outros_c = caixas_fixas + [q for g in alvo if g is not f for q in estado[id(g)][1]]
-            O = segarr([s_ for s_ in outros_s if _caixas_se_tocam(
-                (min(s_[0][0], s_[1][0]) - 1e-9, min(s_[0][1], s_[1][1]) - 1e-9,
-                 max(s_[0][0], s_[1][0]) + 1e-9, max(s_[0][1], s_[1][1]) + 1e-9), zona)])
-            OB = arr([q for q in outros_c if _caixas_se_tocam(q, zona)])
-
-            # o que não depende de todas as escolhas é contado uma vez só (a planta das protendidas tem centenas de faixas; VI.10e9)
-            feito: dict = {}
-
-            def com_os_outros(chave, caixas=(), segs=()):
-                if chave not in feito:
-                    feito[chave] = sum(_cortes(O, q) + PESO_TEXTO_SOBRE_TEXTO * _toques(OB, q) for q in caixas) + sum(
-                        _segmento_em_caixas(s_, OB) for s_ in segs)
-                return feito[chave]
-
-            def custo(v, c, duas, uf, lado=None):
-                lado = lado0 if lado is None else lado
-                barra = [mover_seg(s_, 0.0, v - v0) for s_ in barra0]
-                lin = [mover_seg(s_, uf - uf0, 0.0) for s_ in lin0]
-                cham = [mover_caixa(q, c - c_ref, v - v0) for q in base[duas][2]]
-                larg = [mover_caixa(q, uf - uf0, 0.0) for q in larg0[lado]]
-                cx = cham + larg
-                n = (com_os_outros(("chamada", v, c, duas), cham) + com_os_outros(("largura", uf, lado), larg)
-                     + com_os_outros(("barra", v), segs=barra) + com_os_outros(("faixa", uf), segs=lin))
-                for i, q in enumerate(cx):
-                    n += sum(1 for s_ in barra + lin if _seg_no_retangulo(*s_, q))
-                    n += PESO_TEXTO_SOBRE_TEXTO * sum(1 for j, w in enumerate(cx)
-                                                      if j != i and _caixas_se_tocam(q, w))
-                return n
-            # a chamada pode sair da barra até 0,35 da largura dela (fica pelo menos 15 % sobre a barra); a linha da
-            # distribuição vai de uma ponta à outra da barra
-            w_ch = max((q[2 + k] - q[k] for q in base[False][2]), default=0.0)
-            cs = [lo - 0.35 * w_ch + (hi - lo + 0.7 * w_ch) * n / 32 for n in range(33)]
-            ufs = [lo + 0.01 + (hi - lo - 0.02) * n / 24 for n in range(25)]
-            melhor = None
-            for v in reps:
-                for duas in (False, True):
-                    # a chamada com a faixa onde está, depois a linha da distribuição com essa chamada
-                    cb = min(cs, key=lambda c: (custo(v, c, duas, uf0), abs(c - (lo + 0.75 * (hi - lo)))))
-                    for uf in [uf0] + ufs:
-                        for lado in (1.0, -1.0):
-                            chave = (custo(v, cb, duas, uf, lado), duas, abs(v - v0) > 1e-9, lado < 0,
-                                     abs(uf - lo - 0.12 * (hi - lo)))
-                            if melhor is None or chave < melhor[0]:
-                                melhor = (chave, (v, cb, duas, uf, lado))
-            configurar(f, *melhor[1])
-            b_, l_, c_, w_ = partes(f)
-            estado[id(f)] = (b_ + l_, c_ + w_)
-    _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, partes, inflar, mm)
+    # D-4330: as faixas do capitel se cruzam nas duas direções, e uma pode ficar presa num lugar ruim pelos textos das que escolheram
+    # antes. Ela escolhe sem esses textos e as outras escolhem de novo; vale se a soma dos custos cai
+    def guardado():
+        return [(g, [list(q) for q in g.pontos], g.meio_chamada, g.meio_reta, g.vao_chamada, list(g.faixa),
+                 getattr(g, "lado_texto_faixa", 1.0), estado[id(g)]) for g in do_capitel]
+    do_capitel = [f for f in alvo if getattr(f, "no_capitel", False)]
+    custos = {id(f): escolher(f) for f in do_capitel}
+    for f in do_capitel:
+        if custos[id(f)] < PESO_FERRO_NO_CAPITEL:            # sobre a linha clara da cubeta pode
+            continue
+        antes = guardado()
+        escolher(f, sem_textos=True)
+        perto = [g for g in do_capitel if g is not f and _barras_perto(f, g)]
+        for g in perto:
+            escolher(g)
+        novos = custos | {id(g): escolher(g) for g in [*perto, f]}
+        if sum(novos.values()) < sum(custos.values()):
+            custos = novos
+            continue
+        for g, pontos, mc, mr, vao, faixa, lado, est in antes:
+            g.pontos, g.meio_chamada, g.meio_reta, g.vao_chamada, g.faixa, g.lado_texto_faixa = pontos, mc, mr, vao, faixa, lado
+            estado[id(g)] = est
+    _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, partes, inflar, mm, das_cubetas)
 
 
-def _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, partes, inflar, mm) -> None:
+def _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, partes, inflar, mm, das_cubetas=()) -> None:
     """Onde a chamada não achou lugar junto da barra sem cruzar linha nem tocar texto (faixas de 35 cm muito juntas),
     ela vai para o lugar livre mais perto, numa linha, com linha de chamada até a ponta da barra (como as chamadas de
     canto da L.10n5, `Ferro.chamada_externa`). A linha de chamada pode cruzar barras, mas não textos."""
@@ -4031,6 +4147,8 @@ def _chamadas_com_linha_de_chamada(alvo, estado, segs_fixos, caixas_fixas, parte
         b_, l_, cham, larg = partes(f)
         outros_s = segs_fixos + [s_ for g in alvo if g is not f for s_ in estado[id(g)][0]] + b_ + l_
         outros_c = caixas_fixas + [q for g in alvo if g is not f for q in estado[id(g)][1]] + larg
+        if das_cubetas and getattr(f, "no_capitel", False):        # D-4330: a chamada não sai da barra só pela linha clara da cubeta
+            outros_s = [s_ for s_ in outros_s if s_ not in das_cubetas]
         O = arr([[p[0], p[1], q[0], q[1]] for p, q in outros_s])
         OB = arr(outros_c)
         if all(_cortes(O, q) == 0 and _toques(OB, q) == 0 for q in cham):
@@ -4697,6 +4815,7 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
         _tirar_chamadas_sobre_textos(objetos, mm)
         _afastar_faixas_das_barras(objetos, mm)
         _pontas_na_posicao(objetos, das_barras)
+    _afastar_nome_do_pilar_das_faixas(objetos, escala, mm)
     # D-2611: a faixa curta da nervura afastada do apoio fica no lugar, e só o hexágono dela é posto de novo, com linha de chamada
     afastados = [o for o in objetos if o.ferro is not None and id(o.ferro) in estribos_afastados]
     if estribos_das_faixas or afastados:

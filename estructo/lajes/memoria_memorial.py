@@ -76,8 +76,15 @@ def _origem(item: ml.ItemMemoria) -> list[str]:
 
 
 def _macica(lp, itens) -> list[me.Secao]:
-    return [_secao_da_camada(it, cam)
-            for it, cam in zip(itens[1:], lp.dimensionamento.camadas, strict=False)]
+    secoes = [_secao_da_camada(it, cam)
+              for it, cam in zip(itens[1:], lp.dimensionamento.camadas, strict=False)]
+    c = getattr(lp, "cortante", None)
+    if c is not None:                                            # D-4174
+        secoes.append(me.Secao("Força cortante", [me.Verificacao(
+            "Cortante por metro (sem armadura transversal)", c.v / KN_POR_TF, c.vrd1 / KN_POR_TF, "tf/m", f"{NORMA}, 19.4.1",
+            _situacao(c.ok), combinacao=c.combinacao, expressao="VSd ≤ VRd1",
+            calculo=f"d = {_br(c.d * 100, 1)} cm, ρ1 = 0: VSd = {_tf(c.v)} tf/m {'≤' if c.ok else '>'} VRd1 = {_tf(c.vrd1)} tf/m")]))
+    return secoes
 
 
 def _protendida(lp) -> list[me.Secao]:

@@ -1110,6 +1110,7 @@ def cargas_de_transicao(ctx) -> list[CargaTransicao]:
     piso foi calculada (`pilares_nascendo.carregar`)."""
     from estructo.analitico import pilares_nascendo as pn
     from estructo.modelo import pavimento_tipo as pt
+    from estructo.modelo.apoio_no_lado import preso_no_lado
     from estructo.modelo.elementos import trechos_do_pilar
     from estructo.tqs.comparar_pilares import combinacao_verticais
     port = getattr(getattr(ctx.resultado, "pilares", None), "portico", None)
@@ -1130,7 +1131,7 @@ def cargas_de_transicao(ctx) -> list[CargaTransicao]:
         for v in pav.vigas:
             eixo = pt.ler(v, base.pavimento_id, base.indice)
             d = pn._distancia_ao_eixo([tuple(map(float, q)) for q in eixo.pontos], centro)
-            if d <= float(eixo.b) / 2 + 1e-3:
+            if d <= float(eixo.b) / 2 + 1e-3 or preso_no_lado(pn._secao_da_base(ctx.edificio, pilar), eixo, pilar.lances[0].perfil):
                 vigas.append((d, v.nome))
         if not vigas:
             continue                                # o processamento já avisou: nenhuma viga sob o pilar

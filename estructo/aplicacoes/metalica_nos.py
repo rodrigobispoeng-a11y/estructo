@@ -338,6 +338,6 @@ def linhas_do_quadro(lista: list[Tipo]) -> list[list[str]]:
         n = t.nos[0]
         bs = Counter((b.nome, b.comprimento) for b in n.todos if not isinstance(b, mc.SoldaDaBarra))
         presos = " + ".join(f"{q}x ø{mc.em_polegadas(d)}x{mc.em_polegadas(c)}" for (d, c), q in sorted(bs.items()))
-        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO and not n.em_tubo else perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
+        saida.append([t.nome, str(t.quantidade), str(t.espelhados or "-"), "Requadro do piso" if n.requadro else LIGACAO[n.tipo], "Calço" if n.tipo == mc.CRUZAMENTO and not n.em_tubo else perfil_do_apoio(n), soma(v.perfil for v in n.vigas),
                       presos or ("Solda de obra" if any(b.de_obra for b in n.parafusos) else "Solda de fábrica")])
     return saida

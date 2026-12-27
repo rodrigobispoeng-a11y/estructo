@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import shiboken6
 import sqlite3
+import weakref
 from PySide6.QtWidgets import QFileDialog
 from PySide6.QtWidgets import QMessageBox
 from estructo import versao as versao_programa
@@ -2339,10 +2340,20 @@ class ProcessamentoMixin:
 
     def abrir_calculadora_ligacao_metalica(self):
         """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular. Nada entra no projeto."""
+        from PySide6.QtCore import Qt
+
         from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
-        self._calculadora_ligacao_metalica = vigiar_verificacao(CalculadoraLigacaoMetalica(calcular_ao_abrir=False))
-        self._calculadora_ligacao_metalica.show()
-        return self._calculadora_ligacao_metalica
+        self._calculadora_ligacao_metalica = c = vigiar_verificacao(CalculadoraLigacaoMetalica(calcular_ao_abrir=False))
+        # fechada, não reabre (o botão cria outra): sai da memória com a malha e o resultado, em vez de ficar até a próxima
+        c.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        eu, ref = weakref.ref(self), weakref.ref(c)
+        c.destroyed.connect(lambda *_: eu() is not None and eu()._esquecer_calculadora_ligacao_metalica(ref()))
+        c.show()
+        return c
+
+    def _esquecer_calculadora_ligacao_metalica(self, fechada) -> None:
+        if fechada is self._calculadora_ligacao_metalica:       # com outra aberta depois dela, fica a outra
+            self._calculadora_ligacao_metalica = None
 
     def abrir_conversor_unidades(self):
         """P.12e3: conversor de unidades, em janela própria. Nada entra no projeto."""

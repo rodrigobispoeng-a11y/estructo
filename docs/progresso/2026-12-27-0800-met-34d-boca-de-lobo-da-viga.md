@@ -6,4 +6,4 @@
 - O recorte no encontro aceita o perfil curvo: a peça reta que chega nele, inclusive em boca de lobo, e a ponta dele na face de outra peça (D-3466).
 - Testes: `test_boca_de_lobo_da_viga_met34d.py` e `test_recorte_no_encontro_curvo_met34d.py`, com contas de cilindro, círculo e toro feitas à mão e a barra igual como oráculo da viga.
 - Capturas: `docs/capturas/MET.34d-*.png`, por `tools/bench/capturar_met34d.py`.
-- Pendências: ok visual do Eng. Rodrigo; gabarito das barras em tubo da treliça, que não têm marca própria.
+- Ok visual do Eng. Rodrigo em 27/12/2026. Pendências: gabarito das barras em tubo da treliça, que não têm marca própria.

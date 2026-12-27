@@ -268,7 +268,7 @@ def test_emenda_do_pilar_na_chapa():
 
 def test_viga_que_nao_e_i_nem_u_avisa():
     g, _p, (b,) = _junta()
-    b.perfil = "TR 300 × 150 × 9,50"
+    b.perfil = "TC 168,30 × 8,00"
     x = _no_pilar(g, {b.id: _momento(30.0)})
     assert na.SO_I_OU_U in "; ".join((*x.avisos, x.motivo))
 

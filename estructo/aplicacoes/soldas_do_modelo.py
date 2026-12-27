@@ -1,4 +1,4 @@
-"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4006).
+"""MET.25b: a verificação das soldas lançadas no modelo, com os esforços do pórtico (D-3410 a D-3418, D-3920, D-3924, D-3925, D-3928, D-3929, D-4000 e D-4002 a D-4009).
 Sem Qt.
 
 A força que passa por uma solda sai do equilíbrio do nó: tira-se a solda, e o que fica preso de um dos lados só pelos outros parafusos e soldas
@@ -87,6 +87,18 @@ class _Uniao:
     a: tuple
     b: tuple
     ponto: np.ndarray
+
+
+def _no_plano(p, chega):
+    """O tubo redondo `p` pelo plano em que a viga `chega`, de duas mesas, o tangencia; as outras peças, como são."""
+    if not (p.nome and chega.nome) or pf.perfil(p.nome).forma != "TC" or pf.perfil(chega.nome).forma not in ("I", "U", "TR", "Ue") or abs(chega.R[:, 0] @ p.R[:, 0]) > 0.71:
+        return p
+    ponta = min((chega.origem + s * chega.R[:, 0] for s in (chega.s0, chega.s1)), key=lambda q: float(np.linalg.norm(p.local(q)[1:])))
+    if float(np.linalg.norm(p.local(ponta)[1:])) > pf.perfil(p.nome).h / 1000:      # passa longe dela, ou é o tubo que chega à viga
+        return p
+    # a que passa por cima da ponta do tubo, ou por baixo, se solda no topo dele, que é redondo mesmo
+    s = float(np.mean([p.local(ponta + chega.R @ np.array([0.0, *c]))[0] for c in (np.min(chega.secao, axis=0), np.max(chega.secao, axis=0))]))
+    return (pa.tangente(p, chega.R[:, 0]) if p.s0 < s < p.s1 else None) or p
 
 
 @dataclass(frozen=True)
@@ -393,7 +405,8 @@ class Verificador:
 
     @staticmethod
     def _contato(a, b):
-        """(regiões, prisma, prisma); a barra lançada até o eixo da outra peça é medida na face dela. None se não se encostam."""
+        """(regiões, prisma, prisma); a barra lançada até o eixo da outra peça é medida na face dela. None se não se encostam. A viga no tubo redondo, no plano que o tangencia (D-4008)."""
+        a, b = _no_plano(a, b), _no_plano(b, a)
         achado = next(((rs, x, y) for x, y in ((cd.aparado(a, b), b), (a, cd.aparado(b, a)), (a, b)) if x is not None and y is not None and (rs := cd.regioes(x, y))), None)
         quinas = pi.regioes(a, b)
         return (quinas, a, b) if pi.no_lugar_de(achado[0] if achado else [], quinas) else achado
@@ -925,7 +938,7 @@ class Verificador:
             for c, caso in da_alma:
                 if c.titulo not in piores or c.aproveitamento > piores[c.titulo][0].aproveitamento:
                     piores[c.titulo] = c, caso
-            prontas = sorted(piores.values(), key=lambda x: -x[0].aproveitamento)
+            prontas = sorted(piores.values(), key=lambda x: (x[0].disposicao, -x[0].aproveitamento))
             return pronta([c for c, _caso in prontas], prontas[0][1], texto)
         if melhor is None:                           # penetração total de ponta a ponta: nada além da própria barra
             total = "penetração total: vale o metal-base, verificado com a barra"

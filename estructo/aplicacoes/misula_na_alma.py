@@ -1,6 +1,6 @@
 """MET.25n, MET.25o e MET.25p: a viga na alma do pilar, no eixo de menor inércia dele, com mísula (D-4002), soldada direto (D-4003) ou por chapa de topo, parafusada (D-4004) ou soldada
 em volta (D-4005). MET.25r: e a viga na parede do pilar de tubo retangular (D-4006), que aqui faz as vezes da alma.
-Sem Qt. `v`: o `soldas_do_modelo.Verificador`.
+MET.25s: a chapa parafusada na parede do tubo (D-4007), o tubo redondo (D-4008) e a viga de tubo ou Ue (D-4009). Sem Qt. `v`: o `soldas_do_modelo.Verificador`.
 
 As duas mesas de fora da viga, ou a da mísula e a oposta, empurram e puxam a alma do pilar para fora do plano dela. Cada uma se confere com o enrijecedor que houver por trás, na mesma
 altura, e as soldas dele no pilar; sem ele, ou se ele não basta, com a flexão e a punção da alma. A viga do outro lado da alma entra com a força dela.
@@ -19,9 +19,11 @@ from estructo.aco.materiais import GAMA_A1, GAMA_A2
 from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import solda_da_misula as dm
 from estructo.aplicacoes import soldas_do_modelo as sm
-from estructo.geometria.pecas_de_aco import PrismaDeAco
+from estructo.geometria.pecas_de_aco import PrismaDeAco, tangente
 from estructo.modelo import perfis_metalicos as pf
 
+DE_TUBO = "TR", "TC"
+DE_VIGA = "I", "U", "TR", "Ue"   # as que têm duas mesas de través na alma do pilar
 DE_FRENTE = 0.70                 # cosseno: a viga chega à alma, e não à mesa do pilar
 DE_MESA_A_MESA = 0.010           # m, a folga do enrijecedor por trás em cada mesa do pilar
 JUNTO_DA_FACE = 0.005            # m, do cordão à face da alma ou da mesa em que ele está
@@ -37,9 +39,13 @@ SO_A_EFETIVA = "sem enrijecedor que baste atrás da mesa {}, só {:.0f} % da lar
 NA_MISULA = "a força da mesa da viga na alma do pilar se confere na solda da mesa da mísula"
 NA_VIGA = "a força da mesa da viga na alma do pilar se confere na solda da viga"
 MESA_SEM_SOLDA = "a mesa {} leva força e não está soldada na alma desta peça do pilar"
-SO_I_OU_U = "a alma do pilar não foi conferida: a conta vale para a viga I ou U de alma em pé, a menos de 45° dela"
-SO_NO_I = "a parede do pilar não foi conferida: a conta vale para a alma do pilar I, H ou U e para o tubo retangular"
-NO_TUBO = "a parede do pilar de tubo não foi conferida: a conta vale para a viga I ou U soldada nela, direto ou por uma chapa de topo"
+SO_I_OU_U = "a alma do pilar não foi conferida: a conta vale para a viga I, U, Ue ou de tubo retangular de alma em pé, a menos de 45° dela"
+SO_NO_I = "a parede do pilar não foi conferida: a conta vale para a alma do pilar I, H ou U e para o tubo"
+NO_TUBO = "a parede do pilar de tubo não foi conferida: a conta vale para a viga soldada nela ou presa por uma chapa de topo, a menos de 45° dela"
+PORCA_POR_DENTRO = "a parede do pilar se conferiu com a cabeça ou a porca do parafuso encostada por dentro dela: o parafuso cego se confere pelo catálogo do fabricante"
+NO_REDONDO = "a parede do pilar de tubo não foi conferida: a chapa plana parafusada no tubo redondo só encosta nele numa linha"
+FORA_DO_EIXO = "a viga chega fora do eixo do pilar de tubo redondo, e a conta da parede vale para a centrada nele"
+SEM_O_RECORTE = "a ponta da viga pede o recorte na curva do tubo, que não está no modelo: a solda se mediu em volta dela inteira"
 SEM_O_PILAR = "a compressão do pilar, que enfraquece a parede dele, não entrou: o pórtico não tem o pilar"
 OUTRA_BARRA = "outras barras se prendem na ponta da viga, e a força delas pode não estar inteira na das mesas dela"
 SO_A_NORMAL = "a força normal da barra que chega por chapa {} do pilar não entrou na alma dele"
@@ -54,6 +60,8 @@ NA_EMENDA_SOLDADA = "a emenda do pilar cai na altura da chapa de topo soldada ne
 DUAS_NA_CHAPA = "mais de uma viga se solda na mesma chapa de topo, e a força de cada uma na alma do pilar não se separa"
 SAI_NA_BORDA = "Alma do pilar, à flexão entre a borda da chapa e o enrijecedor"
 ESPALHA_NA_CHAPA = 2.5           # espessuras da chapa, para cada lado da mesa: a distância menor em que a força dela chega aos filetes (NBR 8800, 5.7.3)
+CENTRADA = 0.05                  # do diâmetro do tubo redondo: até aí a viga conta como centrada nele
+ALTA_DEMAIS = 2.0                # diâmetros: a viga I mais alta que isso fura o tubo redondo só pela borda de fora da mesa (EN 1993-1-8, Tabela 7.4)
 DE_OUTRA = 1.0                   # kN: a força que se despreza na barra que não é viga I nem U
 
 
@@ -62,6 +70,7 @@ class ParedeDoTubo(PrismaDeAco):
     """O pilar de tubo retangular visto de uma parede: y sai dela, e z corre na largura dela."""
     real: object = None          # o prisma do pilar
     virada: bool = False         # a parede é a da largura b do perfil, e não a da altura h
+    redondo: bool = False        # o tubo circular, no plano que o tangencia onde a viga chega (D-4008)
 
 
 @dataclass(frozen=True)
@@ -101,11 +110,15 @@ class NaAlma:
 
 
 def _apoio(pilar, chega: np.ndarray):
-    """O pilar I ou U, ou a parede do de tubo retangular em que dá a peça que chega na direção `chega`; None se não é um deles."""
-    if not pilar.nome or abs(pilar.R[2, 0]) <= dm.DEITADA or (forma := pf.perfil(pilar.nome).forma) not in ("I", "U", "TR"):
+    """O pilar I ou U, ou a parede do de tubo em que dá a peça que chega na direção `chega`; None se não é um deles."""
+    if not pilar.nome or abs(pilar.R[2, 0]) <= dm.DEITADA or (forma := pf.perfil(pilar.nome).forma) not in ("I", "U", "TR", "TC"):
         return None
-    if forma != "TR" or isinstance(pilar, ParedeDoTubo):
+    if forma not in DE_TUBO or isinstance(pilar, ParedeDoTubo):
         return pilar
+    if forma == "TC":
+        if (q := tangente(pilar, chega)) is None:
+            return None
+        return ParedeDoTubo(pilar.id, pilar.origem, q.R, q.secao, pilar.s0, pilar.s1, nome=pilar.nome, real=pilar, redondo=True)
     R, secao, virada = pilar.R, pilar.secao, abs(chega @ pilar.R[:, 2]) > abs(chega @ pilar.R[:, 1])
     if virada:
         R, secao = np.column_stack([R[:, 0], R[:, 2], -R[:, 1]]), tuple((v, -u) for u, v in secao)
@@ -114,7 +127,7 @@ def _apoio(pilar, chega: np.ndarray):
 
 def _no_contato(pilar, onde: np.ndarray, chega: np.ndarray):
     """O mesmo, com a parede do tubo em que está o ponto `onde`: a peça de viés pode dar na que está de lado para ela."""
-    if not pilar.nome or pf.perfil(pilar.nome).forma != "TR":
+    if not pilar.nome or pf.perfil(pilar.nome).forma != "TR":        # no redondo, o plano que o tangencia
         return _apoio(pilar, chega)
 
     def longe(w) -> float:
@@ -175,7 +188,7 @@ def _com_misula(v, pilar, m: dm.Mesa):
     if (barra := dm.da_barra(v, m, m.fundo)) is None or (lida := dm.no_apoio(v, barra)) is None:
         return None
     nomes, no_eixo = lida
-    s = float(barra.viga.local(barra.fundo)[0])
+    s = dm.secao_do_apoio(v, barra)
     F, X, Y, viga = dm.na_secao(v, barra, s)[1], barra.viga.R[:, 0], pilar.R[:, 1], pf.perfil(barra.viga.nome)
     faixas, lados = [], [(barra, no_eixo)]
     if (outras := dm.do_outro_lado(v, barra)):
@@ -223,12 +236,14 @@ def _das_outras(v, pilar, viga, alturas_: list[float], vao: float, dela: set) ->
         if placa := _placa_na_alma(v, pilar, no):
             com = None
         onde = "do outro lado da alma" if do_outro else "na parede" if no_tubo else "na alma"
-        if pf.perfil(q.nome).forma not in ("I", "U") or abs(q.R[:, 1] @ pilar.R[:, 0]) > 0.3:
+        direta = (no, pilar.id) in v.soldadas or placa is not None
+        # o tubo e o Ue presos por outra chapa são barras de contraventamento, e não vigas
+        if pf.perfil(q.nome).forma not in (DE_VIGA if direta else ("I", "U")) or abs(q.R[:, 1] @ pilar.R[:, 0]) > 0.3:
             # a que traz momento, ou a normal direto na alma, a empurra como uma viga; a do contraventamento chega numa chapa em pé, ao longo da alma da viga
-            direta, lida = (no, pilar.id) in v.soldadas or placa is not None, v._da_ponta(no)  # noqa: SLF001
+            lida = v._da_ponta(no)  # noqa: SLF001
             momento, normal = (0.0, 0.0) if lida is None else (np.abs(lida[2]).max() / h, np.abs(lida[1] @ pilar.R[:, 1]).max())
             if lida is None and direta or momento > DE_OUTRA or direta and normal > DE_OUTRA:
-                raise cd.SemConta(f"a viga {onde} do pilar não é I nem U de alma em pé, e a força dela na alma não se conhece")
+                raise cd.SemConta(f"a viga {onde} do pilar não é I, U, Ue nem tubo retangular de alma em pé, e a força dela na alma não se conhece")
             if (lida is None or normal > DE_OUTRA) and (aviso := SO_A_NORMAL.format(onde)) not in avisos:
                 avisos.append(aviso)
             continue
@@ -320,8 +335,6 @@ def _placa_na_alma(v, pilar, no, so: str = "") -> _Placa | None:
             do_pilar = mesmos.get(linha.get(pilar.id), set()) | {pilar.id}
             if placa := _soldada_na_alma(v, pilar, q, do_pilar):
                 return placa
-            if isinstance(pilar, ParedeDoTubo):      # o parafuso na parede do tubo é de outra conta
-                continue
             if len({x for ids, _lugar, _d in v.parafusos_da[i] for x in do_pilar & set(ids)}) > 1:
                 raise cd.SemConta(NA_EMENDA)
             nela = [(pilar.local(np.array(lugar, float)), d) for ids, lugar, d in v.parafusos_da[i] if pilar.id in ids]
@@ -481,10 +494,13 @@ def _vizinhas(x: _Faixa, k: int, dela: list[_Faixa], outras: list[_Faixa]) -> li
     return saida
 
 
-def _da_alma(v, pilar, vao: float, x: _Faixa, dela: list[_Faixa], outras: list[_Faixa], normal: np.ndarray) -> tuple[list[lig.Conferencia], int] | None:
+def _da_alma(v, pilar, viga, vao: float, x: _Faixa, dela: list[_Faixa], outras: list[_Faixa], normal: np.ndarray) -> tuple[list[lig.Conferencia], int] | None:
     """As conferências da alma e a combinação que a governa. `dela`: as outras faixas da mesma viga, com a força já somada; `outras`: as das vigas do outro lado. `normal`: no tubo, a
     compressão do pilar em cada combinação, sobre fy."""
-    p, (pe, topo), pior = _perfil(pilar), v.extremos(pilar), None
+    p, (pe, topo), pior, medidas = _perfil(pilar), v.extremos(pilar), None, {}
+    da_viga = pf.perfil(viga.nome)
+    por_fora = da_viga.forma not in ("I", "U") or da_viga.h > ALTA_DEMAIS * p.h
+    ao_lado_ = isinstance(pilar, ParedeDoTubo) and pilar.redondo and _de_lado(v, pilar, x.s)
     for k, f in enumerate(x.forca):
         if abs(f) < sm.MIUDO:
             continue
@@ -494,18 +510,38 @@ def _da_alma(v, pilar, vao: float, x: _Faixa, dela: list[_Faixa], outras: list[_
             lados[y.s > x.s].append((qual, abs(y.s - x.s)))
         if x.furos:
             ao_lado = [(af.PONTA, pe), (af.PONTA, topo), *((qual, y.s) for qual, y in perto)]
-            feitas = af.conferir_nos_parafusos(float(f), vao, p.tw / 1000, list(x.furos), x.d, v.aco(pilar), tuple(ao_lado))
+            feitas = af.conferir_a_parede_nos_parafusos(float(f), vao, p.tw / 1000, list(x.furos), x.d, v.aco(pilar), tuple(ao_lado), float(normal[k])) if isinstance(pilar, ParedeDoTubo) \
+                else af.conferir_nos_parafusos(float(f), vao, p.tw / 1000, list(x.furos), x.d, v.aco(pilar), tuple(ao_lado))
+        elif isinstance(pilar, ParedeDoTubo) and pilar.redondo:
+            feitas = af.conferir_o_redondo(float(f), p.h / 1000, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]), float(normal[k]), ao_lado_,
+                                           por_fora, bool(outras))
         elif isinstance(pilar, ParedeDoTubo):
             feitas = af.conferir_a_parede(float(f), vao, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]), float(normal[k]))
         else:
             feitas = af.conferir_a_alma(float(f), vao, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]))
         if pior is None or _pior(feitas) > _pior(pior[0]):
             pior = feitas, k
-    return pior
+        for c in feitas:                             # a medida que falha noutra combinação não se perde
+            if c.disposicao and (c.titulo not in medidas or c.aproveitamento > medidas[c.titulo].aproveitamento):
+                medidas[c.titulo] = c
+    return pior and ([medidas.get(c.titulo, c) if c.disposicao else c for c in pior[0]], pior[1])
+
+
+def _de_lado(v, pilar, s: float) -> bool:
+    """Se outra barra chega ao tubo redondo de lado, a mais de 45° desta, perto da altura `s`."""
+    for no in v.de:
+        if len(no) != 3 or no[2] == sm.MEIO or no[0] == pilar.id:
+            continue
+        q = v.prismas[no[0]][no[1]]
+        t, y, z = pilar.local(q.origem + (q.s0 if no[2] == 0 else q.s1) * q.R[:, 0])
+        raio = _perfil(pilar).h / 2000
+        if abs(q.R[:, 0] @ pilar.R[:, 2]) > 1 - DE_FRENTE and abs(q.R[:, 0] @ pilar.R[:, 1]) < DE_FRENTE and np.hypot(y, z) < raio + ALEM_DA_FACE and abs(t - s) < 4 * raio:
+            return True
+    return False
 
 
 def _pior(feitas) -> float:
-    return max(c.aproveitamento for c in feitas)
+    return max((c.aproveitamento for c in feitas if not c.disposicao), default=0.0)     # a medida mínima não escolhe a combinação
 
 
 def _ate_o_enrijecedor(v, pilar, q, x: _Faixa, vao: float, dela: list[_Faixa], outras: list[_Faixa]) -> list[lig.Conferencia]:
@@ -625,6 +661,8 @@ def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_m
     p, s = _perfil(pilar), lida[1][0].s
     v0, v1 = sm.alturas(pilar, s)
     vao = v1 - v0 - 2 * p.tf / 1000
+    if isinstance(pilar, ParedeDoTubo) and pilar.redondo and max(x.fora for x in lida[1]) > CENTRADA * p.h / 1000:
+        raise cd.SemConta(FORA_DO_EIXO)
     nos = [no for no in v.de if len(no) == 3 and no[2] != sm.MEIO and v.prismas[no[0]][no[1]] is viga]
     de_fora, ja = False, set()
     if nos:                                          # a ponta da viga junto do pilar
@@ -649,7 +687,7 @@ def _no_pilar(v, pilar, viga, lida, mesas: tuple[str, ...], chapas: tuple, com_m
     sem_a_normal = SEM_A_NORMAL if not no_tubo else "" if do_tubo else SEM_O_PILAR
     for qual, x in enumerate(faixas):
         dela = [y for y in faixas if y is not x]
-        if (feita := _da_alma(v, pilar, vao, x, dela, outras, normal)) is None:
+        if (feita := _da_alma(v, pilar, viga, vao, x, dela, outras, normal)) is None:
             continue
         so_a_alma, k = feita
         escolhidas, aviso, erro = [(c, nomes[k]) for c in so_a_alma], sem_a_normal, None
@@ -706,8 +744,8 @@ def conferir(v, a, b, onde: np.ndarray) -> tuple[list[tuple], str, float] | None
 
 # -- a viga soldada direto na alma (D-4003)
 def _direta(pilar, viga) -> bool:
-    """Se a barra é uma viga I ou U de alma em pé que chega de frente à alma do pilar."""
-    return bool(viga.nome) and _apoio(pilar, viga.R[:, 0]) is pilar and pf.perfil(viga.nome).forma in ("I", "U") and abs(viga.R[2, 0]) <= dm.DEITADA and abs(viga.R[:, 0] @ pilar.R[:, 1]) > DE_FRENTE and abs(viga.R[:, 1] @ pilar.R[:, 0]) <= 0.3
+    """Se a barra é uma viga de duas mesas (`DE_VIGA`) e alma em pé que chega de frente à alma do pilar."""
+    return bool(viga.nome) and _apoio(pilar, viga.R[:, 0]) is pilar and pf.perfil(viga.nome).forma in DE_VIGA and abs(viga.R[2, 0]) <= dm.DEITADA and abs(viga.R[:, 0] @ pilar.R[:, 1]) > DE_FRENTE and abs(viga.R[:, 1] @ pilar.R[:, 0]) <= 0.3
 
 
 def _meio(r) -> np.ndarray:
@@ -740,6 +778,20 @@ def _lida(v, pilar, no, viga):
     return _sem_misula(v, pilar, no, viga), None
 
 
+def _de_frente_ao_redondo(v, chapa) -> bool:
+    """Se a chapa parafusada está de frente para um pilar de tubo redondo: ela só o tangencia, e os parafusos podem não o ter como peça."""
+    if not v.parafusos_da[chapa.id]:
+        return False
+    for q in (q for qs in v.prismas.values() for q in qs if q.nome and pf.perfil(q.nome).forma == "TC"):
+        if (pilar := _apoio(q, chapa.R[:, 0])) is None or abs(chapa.R[:, 0] @ pilar.R[:, 1]) < 0.95:
+            continue
+        s, y, z = sm.meio_da_chapa(pilar, chapa)
+        raio = _perfil(pilar).h / 2000
+        if pilar.s0 < s < pilar.s1 and abs(z) < raio and abs(abs(y) - raio) < chapa.s1 - chapa.s0 + JUNTO_DA_FACE:
+            return True
+    return False
+
+
 def _da_chapa_de_topo(v, u, a, b) -> NaAlma | None:
     """A alma do pilar na solda da viga com a chapa de topo parafusada nela; None se não é essa ou se o pórtico não tem a viga."""
     for chapa, viga, no in ((a, b, u.b), (b, a, u.a)):
@@ -747,10 +799,13 @@ def _da_chapa_de_topo(v, u, a, b) -> NaAlma | None:
             continue
         for i in sorted({i for ids, _lugar, _d in v.parafusos_da[chapa.id] for i in ids} | v.juntas[chapa.id]):
             for q in v.prismas.get(i, ()):
-                if isinstance(pilar := _apoio(q, chapa.R[:, 0]), ParedeDoTubo) and abs(chapa.R[:, 0] @ pilar.R[:, 1]) > 0.95 and \
-                        any(q.id in ids for ids, _lugar, _d in v.parafusos_da[chapa.id]) and chapa.id not in v.juntas[q.id]:
-                    return NaAlma(viga, [], (), False, (), NO_TUBO)
-                if pilar is None or (placa := _placa_na_alma(v, pilar, no)) is None or placa.prisma is not chapa:
+                if (pilar := _apoio(q, chapa.R[:, 0])) is None:
+                    continue
+                if isinstance(pilar, ParedeDoTubo) and pilar.redondo and chapa.id not in v.juntas[q.id] and any(q.id in ids for ids, _lugar, _d in v.parafusos_da[chapa.id]):
+                    return NaAlma(viga, [], (), False, (), NO_REDONDO)
+                if (placa := _placa_na_alma(v, pilar, no)) is None or placa.prisma is not chapa:
+                    if isinstance(pilar, ParedeDoTubo) and any(q.id in ids for ids, _lugar, _d in v.parafusos_da[chapa.id]):
+                        return NaAlma(viga, [], (), False, (), NO_TUBO)
                     continue
                 if not _direta(pilar, viga):
                     return NaAlma(viga, [], (), False, (), _dito(pilar, SO_I_OU_U))
@@ -763,7 +818,11 @@ def _da_chapa_de_topo(v, u, a, b) -> NaAlma | None:
                 dos_dois = [ENRIJECEDOR.format(mesas[k]) for k in (1, -1)]
                 if all(x in avisos for x in dos_dois):
                     avisos = [AS_DUAS, *(x for x in avisos if x not in dos_dois)]
-                return NaAlma(viga, nomes, (), False, tuple(feitas), "; ".join([*avisos, SO_A_ALMA]))
+                if isinstance(pilar, ParedeDoTubo):
+                    avisos.append(PORCA_POR_DENTRO)
+                return NaAlma(viga, nomes, (), False, tuple(feitas), _dito(pilar, "; ".join([*avisos, SO_A_ALMA])))
+        if _de_frente_ao_redondo(v, chapa):
+            return NaAlma(viga, [], (), False, (), NO_REDONDO)
     return None
 
 
@@ -784,6 +843,8 @@ def viga_da_chapa_soldada(v, pilar, chapa) -> tuple | None:
     nos = sorted((no for no in v.de if len(no) == 3 and no[2] != sm.MEIO and no[0] != pilar.id and (no, chapa.id) in v.soldadas), key=str)
     achadas = [(no, placa) for no in nos if (placa := _placa_na_alma(v, pilar, no, chapa.id)) and placa.soldada and placa.prisma is chapa]
     diretas = [x for x in achadas if _direta(pilar, v.prismas[x[0][0]][x[0][1]])]
+    # com uma viga I ou U na chapa, o tubo e o Ue são diagonais dela
+    diretas = [x for x in diretas if pf.perfil(v.prismas[x[0][0]][x[0][1]].nome).forma in ("I", "U")] or diretas
     if len({no[0] for no, _placa in diretas}) > 1:
         raise cd.SemConta(DUAS_NA_CHAPA)
     return next(iter(diretas or achadas), None)
@@ -849,7 +910,7 @@ def da_viga(v, u, a, b, rs) -> NaAlma | None:
     elas se encostam."""
     for pilar, chega in ((a, b), (b, a)):
         if _na_parede(pilar, chega, rs):
-            no_tubo = pf.perfil(pilar.nome).forma == "TR"
+            no_tubo = pf.perfil(pilar.nome).forma in DE_TUBO
             feita = _da_viga_na_alma(v, u, a, b, rs) if no_tubo else None
             return feita or NaAlma(chega, [], (), False, (), NO_TUBO if no_tubo else SO_NO_I)
     return _da_viga_na_alma(v, u, a, b, rs)
@@ -885,6 +946,8 @@ def _da_viga_na_alma(v, u, a, b, rs) -> NaAlma | None:
         mesas = tuple(_DaViga(q, n, f.forca / no_y, e) for q, n, f, e in zip(quais, nomes_, faixas, efetivas) if q)
         if m is not None:
             avisos, feitas = [x for x in avisos if x == OUTRA_BARRA], []
+        if isinstance(pilar, ParedeDoTubo) and pilar.redondo:
+            avisos = [*avisos, SEM_O_RECORTE]
         return NaAlma(viga, nomes, mesas, m is not None, tuple(feitas), _dito(pilar, "; ".join([*avisos, *_da_largura(mesas)])))
     return None
 

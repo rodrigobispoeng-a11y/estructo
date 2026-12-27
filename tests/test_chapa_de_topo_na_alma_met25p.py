@@ -341,7 +341,7 @@ def test_perto_do_topo_do_pilar():
 
 def test_viga_que_nao_e_i_avisa():
     g, p, (b,) = _topo(**EXTENDIDA)
-    b.perfil = "TR 300 × 200 × 9,50"
+    b.perfil = "TC 219,10 × 8,00"                                       # a de tubo retangular se confere desde a MET.25s
     x = _da_viga(g, {b.id: _momento(30.0)})
     assert na.SO_I_OU_U in "; ".join((*x.avisos, x.motivo)) and p.id != b.id
 
@@ -446,7 +446,7 @@ def test_a_emenda_na_chapa_de_outra_viga_longe_nao_atrapalha():
 
 def test_tubo_com_chapa_de_topo_do_outro_lado_nao_some():
     g, p, (b,) = _topo(**EXTENDIDA)
-    d = bm.BarraMetalica("D", inicio=(0.0, 50.0, 3.5), fim=(-4.0, 50.0, 3.5), perfil="TR 300 × 200 × 9,50", funcao="Viga")
+    d = bm.BarraMetalica("D", inicio=(0.0, 50.0, 3.5), fim=(-4.0, 50.0, 3.5), perfil="TC 219,10 × 8,00", funcao="Viga")
     g.e.barras_metalicas.append(d)
     chapa = copy.deepcopy(_chapas(g)["CH"])
     chapa.id, chapa.nome = "CHD", "CHD"
@@ -455,7 +455,7 @@ def test_tubo_com_chapa_de_topo_do_outro_lado_nao_some():
     d.inicio = (-TW / 2000 - 0.016, 50.0, 3.5)
     g.e.soldas_metalicas.append(ps.SoldaMetalica(principal=d.id, secundarias=[chapa.id], tipo=ps.FILETE, perna=8.0, lados=ps.CONTORNO))
     x = _da_viga(g, {b.id: _momento(30.0), d.id: _momento(0.0, N=-150.0)})
-    assert x.situacao == sm.SEM_CONTA and "não é I nem U" in x.motivo and p.id != b.id
+    assert x.situacao == sm.SEM_CONTA and "não é I, U, Ue nem tubo" in x.motivo and p.id != b.id
 
 
 @pytest.mark.parametrize("giro", [(0.0, -1.0, 0.0), (0.0, 1.0, 0.0)])

@@ -6,6 +6,7 @@ MET.25p: os parafusos da chapa de topo, que puxam a alma pela cabeça ou pela po
 de menor inércia (IABSE, Istambul, 1996).
 MET.25q: a chapa de topo soldada na alma, sem parafusos, que se dobra entre a mesa da viga e os filetes das bordas dela pelas mesmas linhas (D-4005).
 MET.25r: a parede do tubo retangular, engastada nas paredes ao lado, com a chapa de través da EN 1993-1-8 e da ISO 14346 (D-4006).
+MET.25s: a mesma parede puxada pelos parafusos da chapa de topo (D-4007), e a do tubo redondo (D-4008).
 Medidas em m, forças em kN."""
 from __future__ import annotations
 
@@ -121,8 +122,45 @@ def conferir_a_parede(forca: float, vao: float, t: float, b: float, c: float, ac
     return saida
 
 
+# -- a parede do tubo redondo (D-4008)
+CHAPA_NO_REDONDO = "EN 1993-1-8, Tabela 7.4"
+AO_LADO = 0.67                               # μ da EN 1993-1-8, Tabela 7.7: o que sobra quando as vigas da outra direção empurram ao contrário, no pior caso
+
+
+def flexao_do_redondo(d0: float, t: float, b: float, fy: float) -> float:
+    """kN de cálculo da mesa de largura `b`, como chapa de través na parede do tubo de diâmetro `d0`: fy·t²·(4 + 20β²), com 10 % a menos acima de 355 MPa (7.1.1)."""
+    return (0.9 if fy > 355.0 else 1.0) * fy * t ** 2 * (4 + 20 * min(b / d0, 1.0) ** 2) / GAMA_A1 * KN
+
+
+def conferir_o_redondo(forca: float, d0: float, t: float, b: float, c: float, aco: Aco, acima: Vizinhos, abaixo: Vizinhos, n: float = 0.0, ao_lado: bool = False,
+                       por_fora: bool = False, em_x: bool = False) -> list[Conferencia]:
+    """A parede do tubo redondo com a força de uma mesa. Outra no mesmo sentido, a `d` dela: as duas juntas resistem (1 + 0,25η) vezes uma, com η = (d + c)/d0. Junto da ponta do pilar, a
+    resistência diminui na proporção das linhas de plastificação da parede plana de mesma largura, a favor da segurança. `por_fora`: a viga de tubo ou a I muito alta fura a
+    parede só pela borda de fora da mesa; `em_x`: há viga do outro lado do tubo."""
+    P, vao, n = abs(forca), d0 - 2 * t, max(n, 0.0)
+    juntas = min((min((1 + 0.25 * (d + c) / d0) / 2, 1.0) for lado in (acima, abaixo) for qual, d in lado if qual == IGUAL), default=1.0)
+    pontas = [tuple(x for x in lado if x[0] == PONTA) for lado in (acima, abaixo)]
+    livre = flexao_da_alma(vao, t, b, c, aco.fy, engastada=True)
+    na_ponta = 1.0 if math.isinf(livre) else min(flexao_da_alma(vao, t, b, c, aco.fy, *pontas, True) / livre, 1.0)
+    kp = max(1 - 0.3 * n * (1 + n), 0.01)
+    dela = (Passo("Força da mesa na parede", P, "kN"), Passo("Diâmetro do tubo", 1000 * d0, "mm"), Passo("t", 1000 * t, "mm"), Passo("Largura da mesa", 1000 * b, "mm"),
+            Passo("fy", aco.fy, "MPa"))
+    fatores = tuple(Passo(nome, k, "") for nome, k in (("Outra mesa no mesmo sentido", juntas), ("Ponta do pilar", na_ponta), ("Vigas da outra direção", AO_LADO if ao_lado else 1.0)) if k < 1)
+    rd = kp * juntas * na_ponta * (AO_LADO if ao_lado else 1.0) * flexao_do_redondo(d0, t, b, aco.fy)
+    punca = 0.6 * (0.9 if aco.fy > 355.0 else 1.0) * aco.fy / GAMA_A1 * t * (1 if por_fora else 2) * largura_efetiva(vao, t, b) * KN
+    maior = 40.0 if em_x else 50.0
+    esbelto_ = min(maior, 70 * 235 / aco.fy) if n > 0 else maior                    # a faixa em que a tabela vale; comprimido, de classe 2
+    return [Conferencia("Espessura mínima da parede do tubo", "EN 1993-1-8, Tabela 7.1", 1000 * t, 1000 * d0 / esbelto_, "mm", False),
+            Conferencia("Espessura máxima da parede do tubo", "EN 1993-1-8, Tabela 7.1", 1000 * t, 100 * d0, "mm"),
+            Conferencia("Parede do pilar, à flexão", CHAPA_NO_REDONDO, P, rd, "kN", passos=(*dela, Passo("Compressão do pilar na parede, sobre fy", n, ""), Passo("kp", kp, ""), *fatores)),
+            Conferencia("Parede do pilar, à punção da mesa", "6.5.5", P, punca, "kN", passos=(*dela, Passo("Largura efetiva da mesa", 1000 * largura_efetiva(vao, t, b), "mm")))]
+
+
 # -- a chapa de topo parafusada na alma (D-4004)
 NaAlma = tuple[tuple[str, float], ...]       # (o que é, a altura no pilar, m)
+
+
+FOLGA_DO_FURO = 0.0015                       # m, do furo-padrão (NBR 8800, 6.3.6)
 
 
 def diametro_da_cabeca(d: float) -> float:
@@ -166,11 +204,22 @@ def _partes(lugares: list[tuple[float, float]]) -> list[list[tuple[float, float]
     return saida or [list(lugares)]
 
 
-def flexao_nos_parafusos(vao: float, tw: float, lugares: list[tuple[float, float]], dm: float, fy: float, ao_lado: NaAlma = ()) -> tuple[float, float, float]:
+def tubo_nos_furos(b0: float, t: float, gabarito: float, passo: float, linhas: int, furo: float, fy: float) -> float:
+    """kN de cálculo da parede do tubo puxada por duas colunas de parafusos a `gabarito`, com `linhas` numa altura `passo` da primeira à última: 8·mp/(1 − β)·(η + 2·√(1 − β)·√(1 − γ)), com
+    as linhas de plastificação pelos eixos deles e os furos descontados (SCI P358, verificação 15, onde o 2 é 1,5 porque já traz a compressão do pilar: aqui ela entra no kn)."""
+    L = b0 - 3 * t
+    if (beta := gabarito / L) >= 1.0 - 1e-6:
+        return math.inf
+    eta = (passo - linhas * furo / 2) / L
+    return 2 * fy * t ** 2 / (1 - beta) * (eta + 2 * math.sqrt(1 - beta) * math.sqrt(max(1 - furo / L, 0.0))) / GAMA_A1 * KN
+
+
+def flexao_nos_parafusos(vao: float, tw: float, lugares: list[tuple[float, float]], dm: float, fy: float, ao_lado: NaAlma = (), n: float | None = None, furo: float = 0.0) -> tuple[float, float, float]:
     """(kN de cálculo, a largura e a altura, m, do retângulo que governa) dos parafusos em `lugares`, (altura no pilar, posição na largura da alma), todos com a mesma força.
     O retângulo passa por fora das cabeças, de diâmetro médio `dm`: 0,9·dm além dos eixos. Vale a menor entre a placa de lados apoiados, com o que há em volta, e o mecanismo
-    local, que diminui a outra na mesma proporção com vizinho ou sem ele."""
-    pior = (math.inf, 0.0, 0.0)
+    local, que diminui a outra na mesma proporção com vizinho ou sem ele. Com `n`, a compressão do pilar sobre fy, é a parede do tubo: engastada nas do lado, com o kn dela e a conta
+    de `tubo_nos_furos`, se der menos (D-4007)."""
+    pior, engastada = (math.inf, 0.0, 0.0), n is not None
     for parte in _partes(lugares):
         s0, s1, z0, z1 = min(q[0] for q in parte), max(q[0] for q in parte), min(q[1] for q in parte), max(q[1] for q in parte)
         b, c, meio = z1 - z0 + 0.9 * dm, s1 - s0 + 0.9 * dm, (s0 + s1) / 2
@@ -179,11 +228,14 @@ def flexao_nos_parafusos(vao: float, tw: float, lugares: list[tuple[float, float
             d = abs(s - meio)
             # as iguais descem com a alma entre as bordas dos dois trechos, tomados da mesma altura
             lados[s > meio].append((qual, max(d - (c / 2 if qual in (PONTA, APOIO) else c if qual == IGUAL else 0.0), 0.0)))
-        livre = flexao_da_alma(vao, tw, b, c, fy)
-        rd = flexao_da_alma(vao, tw, b, c, fy, tuple(lados[True]), tuple(lados[False]))
+        livre = flexao_da_alma(vao, tw, b, c, fy, engastada=engastada)
+        rd = flexao_da_alma(vao, tw, b, c, fy, tuple(lados[True]), tuple(lados[False]), engastada)
         if math.isinf(rd):
             continue
-        rd *= min(mecanismo_local(vao, tw, b, c, fy) / livre, 1.0) * len(lugares) / len(parte)
+        sozinhos = mecanismo_local(vao, tw, b, c, fy)
+        if engastada and z1 > z0:
+            sozinhos = min(sozinhos, tubo_nos_furos(vao + 2 * tw, tw, z1 - z0, s1 - s0, len({round(q[0], 3) for q in parte}), furo, fy))
+        rd *= min(sozinhos / livre, 1.0) * len(lugares) / len(parte) * (1.0 if n is None else reducao_da_normal(n, min(b / (vao + 2 * tw), 1.0)))
         pior = min(pior, (rd, b, c))
     return pior
 
@@ -199,6 +251,27 @@ def conferir_nos_parafusos(forca: float, vao: float, tw: float, lugares: list[tu
     if not math.isinf(rd):
         saida.insert(0, Conferencia(titulo, PLASTIFICACAO, P, rd, "kN", passos=(*passos, Passo("Largura do trecho que sai", 1000 * b, "mm"),
                                                                                Passo("Altura do trecho que sai", 1000 * c, "mm"))))
+    return saida
+
+
+def conferir_a_parede_nos_parafusos(forca: float, vao: float, t: float, lugares: list[tuple[float, float]], d: float, aco: Aco, ao_lado: NaAlma = (), n: float = 0.0) -> list[Conferencia]:
+    """A parede do tubo retangular puxada pelos parafusos de diâmetro `d`, m, com a cabeça ou a porca por dentro dela (D-4007). `n`: a compressão do pilar nela, sobre fy."""
+    P, dm, quantos, b0 = abs(forca), diametro_da_cabeca(d), len(lugares), vao + 2 * t
+    passos = (Passo("Força nos parafusos da mesa", P, "kN"), Passo("Parafusos", quantos, ""), Passo("Largura do tubo", 1000 * b0, "mm"), Passo("t", 1000 * t, "mm"),
+              Passo("Diâmetro médio da cabeça", 1000 * dm, "mm"), Passo("fy", aco.fy, "MPa"))
+    com_a_normal = (*passos, Passo("Compressão do pilar na parede, sobre fy", max(n, 0.0), ""))
+    saida = [Conferencia("Parede do pilar, à punção dos parafusos", "6.5.5", P, quantos * math.pi * dm * t * 0.6 * aco.fy / GAMA_A1 * KN, "kN", passos=passos)]
+    rd, b, c = flexao_nos_parafusos(vao, t, lugares, dm, aco.fy, ao_lado, n, d + FOLGA_DO_FURO)
+    if not math.isinf(rd):
+        kn = reducao_da_normal(n, min(b / b0, 1.0))
+        saida.insert(0, Conferencia("Parede do pilar, à flexão nos parafusos", PLASTIFICACAO, P, rd, "kN", passos=(
+            *com_a_normal, Passo("Largura do trecho que sai", 1000 * b, "mm"), Passo("Altura do trecho que sai", 1000 * c, "mm"), Passo("kn", kn, ""))))
+    larga = max(z for _s, z in lugares) - min(z for _s, z in lugares) + 0.9 * dm
+    if larga >= LARGA * b0:                          # a força chega também direto às paredes ao lado, em cada linha
+        linhas = len({round(s, 3) for s, _z in lugares})
+        kn = reducao_da_normal(n, min(larga / b0, 1.0))
+        saida.append(Conferencia("Paredes do pilar ao lado dos parafusos, ao escoamento", CHAPA_NO_TUBO, P, kn * aco.fy * t * (2 * linhas * 0.9 * dm + 10 * t) / GAMA_A1 * KN, "kN",
+                                 passos=com_a_normal))
     return saida
 
 

@@ -108,6 +108,19 @@ class PrismaDeAco:
         return sorted(saida)
 
 
+def tangente(tubo: PrismaDeAco, chega) -> PrismaDeAco | None:
+    """O tubo redondo como o quadrado que o circunscreve, com uma face de frente para a peça que chega na direção `chega`: a solda da viga se mede no plano que o tangencia, como se a ponta
+    dela já tivesse o recorte da curva (D-4008). None se a peça corre ao longo dele."""
+    X = tubo.R[:, 0]
+    y = np.asarray(chega, float) - float(np.asarray(chega, float) @ X) * X
+    if (longe := float(np.linalg.norm(y))) < 0.3:
+        return None
+    y = y / longe
+    fora, dentro = (max(abs(c) for q in s for c in q) if s else 0.0 for s in (tubo.secao, tubo.vazio))
+    quadro = lambda a: ((a, -a), (a, a), (-a, a), (-a, -a)) if a else ()  # noqa: E731
+    return PrismaDeAco(tubo.id, tubo.origem, np.column_stack([X, y, np.cross(X, y)]), quadro(fora), tubo.s0, tubo.s1, quadro(dentro) or tubo.vazio, tubo.nome)
+
+
 def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
     R = np.column_stack([c.normal, c.u, c.v])
     if c.biseis:                                             # MET.25m

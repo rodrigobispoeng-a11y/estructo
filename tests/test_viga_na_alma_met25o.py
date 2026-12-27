@@ -238,10 +238,10 @@ def test_a_viga_apoiada_no_topo_nao_esta_na_alma():
 
 
 def test_a_viga_de_tubo_do_outro_lado_nao_some():
-    g, _p, b, d = _com_barra((-0.00525, 50.0, 3.5), (-4.0, 50.0, 3.5), "TR 300 × 200 × 9,50")
+    g, _p, b, d = _com_barra((-0.00525, 50.0, 3.5), (-4.0, 50.0, 3.5), "TC 219,10 × 8,00")
     v = _verificador_falso(g, {b.id: _momento(35.0), d.id: _momento(35.0)})
     x, do_tubo = _solda(v, g, "P", "V0"), _solda(v, g, "P", "D")
-    assert x.situacao == sm.SEM_CONTA and "não é I nem U" in x.motivo
+    assert x.situacao == sm.SEM_CONTA and "não é I, U, Ue nem tubo" in x.motivo
     assert na.SO_I_OU_U in "; ".join(do_tubo.avisos)
 
 
@@ -302,6 +302,6 @@ def test_duas_vigas_unidas_por_chapa_contam_as_duas():
 
 
 def test_a_normal_do_tubo_direto_na_alma_nao_some():
-    g, _p, b, d = _com_barra((-0.00525, 50.0, 3.5), (-4.0, 50.0, 3.5), "TR 300 × 200 × 9,50")
+    g, _p, b, d = _com_barra((-0.00525, 50.0, 3.5), (-4.0, 50.0, 3.5), "TC 219,10 × 8,00")
     x = _da_viga(g, {b.id: _momento(35.0), d.id: _momento(0.0, N=-200.0)})
-    assert x.situacao == sm.SEM_CONTA and "não é I nem U" in x.motivo
+    assert x.situacao == sm.SEM_CONTA and "não é I, U, Ue nem tubo" in x.motivo

@@ -106,7 +106,10 @@ def _apoios(v, m: Mesa) -> set:
 
 def do_outro_lado(v, m: Mesa) -> list[Mesa]:
     """As mesas das mísulas do outro lado da viga, soldadas, com a alma, na peça de apoio em que esta está."""
-    return [x for x in mesas(v, m.viga) if x.qual != m.qual and x.sai @ m.sai > 0 and abs(float((x.fundo - m.fundo) @ m.sai)) < MESMO_APOIO
+    def longe(x) -> float:                           # na viga inclinada, os fundos ficam um em cima do outro, e não na mesma seção dela (D-4009)
+        d = x.fundo - m.fundo
+        return min(abs(float(d @ m.sai)), abs(float(d[:2] @ m.sai[:2])))
+    return [x for x in mesas(v, m.viga) if x.qual != m.qual and x.sai @ m.sai > 0 and longe(x) < MESMO_APOIO
             and _apoios(v, x) & v.juntas[m.chapa.id]]
 
 
@@ -158,13 +161,19 @@ def na_secao(v, m: Mesa, s: float):
     return nomes, valores[:, :3] @ eixos, valores[:, 3:] @ eixos, o, v0, v1
 
 
+def secao_do_apoio(v, m: Mesa) -> float:
+    """m, na viga: a do fundo da mesa ou, na viga inclinada com mísula dos dois lados, a do fundo mais perto do apoio, onde o momento é maior (D-4009)."""
+    todos = [float(m.viga.local(x.fundo)[0]) for x in (m, *do_outro_lado(v, m))]
+    return min(todos) if m.sai @ m.viga.R[:, 0] > 0 else max(todos)
+
+
 def no_apoio(v, m: Mesa):
     """(combinações, a força na mesa junto do apoio); None se o pórtico não tem a viga."""
-    s, _y, alto = m.viga.local(m.fundo)
-    if (lida := na_secao(v, m, float(s))) is None:
+    alto, s = float(m.viga.local(m.fundo)[2]), secao_do_apoio(v, m)
+    if (lida := na_secao(v, m, s)) is None:
         return None
     nomes, F, M, o, _v0, _v1 = lida
-    outro = _oposta(v, m, float(s))
+    outro = _oposta(v, m, s)
     centro = m.viga.origem + m.viga.R @ np.array([s, 0.0, (alto + outro) / 2])
     return nomes, _parcela(m, F, M, o, centro, 0.5, 1 / (alto - outro))
 

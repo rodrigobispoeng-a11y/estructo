@@ -170,7 +170,7 @@ def test_por_chapa_de_topo_soldada():
 
 def test_a_barra_que_nao_e_viga_avisa_da_parede():
     g, _p, (b,) = _reta()
-    b.perfil = "TR 150 × 100 × 6,30"
+    b.perfil = "TC 141,30 × 6,30"
     x = _solda(_verificador_falso(g, {b.id: _momento(5.0)}), g, "P", "V0")
     assert "a parede do pilar não foi conferida" in "; ".join((*x.avisos, x.motivo))
 
@@ -250,10 +250,10 @@ def test_a_chapa_sobre_chapa_avisa():
     assert "a parede do pilar" in "; ".join((*x.avisos, x.motivo)) or x.situacao == sm.SEM_CONTA
 
 
-def test_a_chapa_parafusada_no_tubo_avisa():
+def test_a_chapa_parafusada_no_tubo_se_confere():
     g, p, (b,) = _reta(Y)
     for nome in ("chapas_metalicas", "soldas_metalicas", "ligacoes_metalicas"):
         getattr(g.e, nome).clear()
     cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.TOPO, [p.id, b.id], {})))
     x = _solda(_verificador_falso(g, {b.id: _momento(20.0)}), g, "V0", "CH")
-    assert na.NO_TUBO in "; ".join((*x.avisos, x.motivo))
+    assert any(c.titulo == "Parede do pilar, à flexão nos parafusos" for c in x.conferencias) and na.NO_TUBO not in "; ".join((*x.avisos, x.motivo))      # MET.25s

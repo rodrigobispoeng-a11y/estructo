@@ -41,6 +41,7 @@ LADO_MINIMO = 1.0                    # m: o lado mais curto do contorno é dente
 DENTE = 0.30                         # m, até onde os dentes do contorno se alinham
 TELA_ALEM = 0.30                     # m, da tela além da faixa que a pede
 COSSENO_MINIMO = 0.5
+MESMA_LAJE = 0.01                    # m²: até aqui, a laje de duas repetições é a mesma
 GRUPO = "ligação do piso com o pilar"
 
 
@@ -119,25 +120,38 @@ def _para_cima(v: float, passo: float = 0.05) -> float:
 
 
 def do_edificio(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) -> list[ArmaduraDoPiso]:
-    """Uma por planta com painéis e diafragma verificado. `ocupadas`: {id do pilar: [BainhaDaCapa]}, as da armadura das vigas."""
+    """Uma por planta com painéis e diafragma verificado, toda com capa: sem ela, as barras não têm onde ficar (D-4105). `ocupadas`: {id do pilar: [BainhaDaCapa]}, as da armadura das vigas."""
     por_pav: dict[str, list] = {}
     for d in diafragmas or ():
         por_pav.setdefault(d.pavimento_id, []).append(d)
     return [_do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) for pav in edificio.pavimentos
-            if any(not d.motivo for d in por_pav.get(pav.id, ())) and (pavimentos is None or pav.id in pavimentos)]
+            if any(not d.motivo for d in por_pav.get(pav.id, ())) and not any(d.tem_sem_capa for d in por_pav[pav.id]) and (pavimentos is None or pav.id in pavimentos)]
 
 
 def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
     piso = dg.Piso(edificio, pav, 1)
+    outros = [dg.Piso(edificio, pav, k) for k in sorted({d.ocorrencia for d in lista} - {1})]
+    if any(x.tudo.symmetric_difference(piso.tudo).area > MESMA_LAJE or [c for _p, c in x.capas] != [c for _p, c in piso.capas] for x in outros):
+        return ArmaduraDoPiso(pav.id, 0.0, piso.fck, avisos=("a laje muda entre as repetições do pavimento, e a armadura do diafragma não foi desenhada: "
+                                                              "separe-as em pavimentos diferentes",))
     capa, valem = min(c for _p, c in piso.capas), [d for d in lista if not d.motivo]
-    avisos = [f"vento a {d.direcao}{f', {d.ocorrencia}ª repetição' if d.ocorrencia > 1 else ''}: {d.motivo}; o aço dessa direção não está no desenho"
+    avisos = [f"vento a {d.direcao}{f', {d.ocorrencia}ª repetição' if d.ocorrencia > 1 else ''}{f', pedaço {d.pedaco}' if d.pedaco else ''}: {d.motivo}; o aço dessa direção não está no desenho"
               for d in lista if d.motivo]
     if any(not d.ok for d in valem):
         avisos.append("a capa não leva a compressão das juntas: aumente a espessura dela")
-    pilares = _pilares_no_piso(edificio, pav)
-    bordas, faltas = _bordas(piso, pilares, valem)
-    ligacoes = tuple(_ligacao(projeto, edificio, pav, q, piso, capa, valem, ocupadas.get(q.id, ())) for q in edificio.pilares
-                     if any(k == q.id for d in valem for k, _f in d.por_pilar))
+    pilares = dg.secoes_dos_pilares(edificio, [i.cota for i in edificio.instancias_de(pav.id)])
+    bordas, faltas, ligacoes = (), [], []
+    partes = [(k, piso.so(k), [d for d in valem if d.pedaco == k]) for k in sorted({d.pedaco for d in valem})]
+    for k, este, deles in partes:
+        mais, falta = _bordas(este, pilares, deles)
+        bordas += mais
+        faltas += [f"pedaço {k}, {x}" if k else x for x in falta]
+        ligacoes += [_ligacao(projeto, edificio, pav, q, este, min(c for _p, c in este.capas), deles, ocupadas.get(q.id, ())) for q in edificio.pilares
+                     if any(i == q.id for d in deles for i, _f in d.por_pilar)]
+    pior = max(valem, key=lambda d: d.viga_kn)
+    if pior.viga:
+        avisos.append(f"as vigas que ligam a laje ao resto do piso levam até {dg._n(pior.viga_kn / dg.KN_POR_TF)} tf no plano ({pior.viga}): a ligação delas com os "
+                      "pilares não está neste desenho")
     sem_capa = [v.nome for v in pav.vigas if float(getattr(v, "capa_h", 0.0) or 0.0) <= 0.0]
     if sem_capa:
         avisos.append(f"{', '.join(sem_capa)}: viga sem capa no modelo. As barras passam por cima dela: preveja a capa sobre a viga")
@@ -153,10 +167,10 @@ def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
     tela, onde = "", ()
     if nec > 0.0:
         tela = next((t for t in sorted(TELAS_Q, key=area_tela) if area_tela(t) >= nec - 1e-9), "")
-        onde = _onde_a_tela(piso, valem)
+        onde = tuple(p for _k, este, deles in partes for p in _onde_a_tela(este, deles))
         if not tela:
             avisos.append(f"a junta pede {dg._n(nec)} cm²/m de tela, mais que a maior: aumente a capa")  # noqa: SLF001
-    return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, ligacoes, tela, nec, onde, tuple(dict.fromkeys(avisos)))
+    return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, tuple(ligacoes), tela, nec, onde, tuple(dict.fromkeys(avisos)))
 
 
 # --- borda ---------------------------------------------------------------------------------------------------------------
@@ -346,17 +360,6 @@ def _onde(a, b, planta) -> str:
 
 
 # --- ligação com o pilar -------------------------------------------------------------------------------------------------
-def _pilares_no_piso(edificio, pav) -> dict:
-    """{id: contorno em planta} dos pilares que chegam ao piso ou passam por ele, em todas as repetições."""
-    from estructo.geometria.solidos import solidos_do_pilar
-    cotas, saida = [i.cota for i in edificio.instancias_de(pav.id)], {}
-    for q in edificio.pilares:
-        aqui = [p for p in solidos_do_pilar(edificio, q) if any(p.z0 - 0.05 <= z <= p.z1 + 0.05 for z in cotas)]
-        if aqui:
-            saida[q.id] = unary_union([Polygon(p.contorno) for p in aqui])
-    return saida
-
-
 def as_da_ligacao(n: float, v: float, faces: int) -> float:
     """cm², para a força `n` ao longo das barras e `v` de través, com laje em 1 ou 2 faces do pilar."""
     return (abs(n) + abs(v) / (faces * MU_PILAR)) / FYD * 10.0

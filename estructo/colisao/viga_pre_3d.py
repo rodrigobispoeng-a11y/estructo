@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from estructo.colisao import alca_3d as a3
 from estructo.colisao import barra3d as b3
 from estructo.colisao import hospedeiro as hp
 from estructo.desenho.barra import pino_minimo
@@ -27,6 +28,7 @@ MESMO = 1e-6
 def dados(pr) -> dict:
     """Do `viga_pre_moldada_desenho._Prancha` já desenhado, em tipos simples."""
     from estructo.aplicacoes import viga_pre_moldada_desenho as vd
+    from estructo.geometria import vista_3d_peca as v3
     from estructo.vigas import peca_unica as pv
     a, c, peca = pr.a, pr.c, pr.p.peca
     s, cob = c.secao, c.cobrimento
@@ -34,6 +36,11 @@ def dados(pr) -> dict:
              "volume": round(sum(t.area * (t.s1 - t.s0) for t in peca.trechos), 6), "eixo": sum(s.alma) / 2.0, "estribo_mm": a.estribo_mm,
              "trechos": [[t.s0, t.s1, [list(p) for p in t.poligono]] for t in peca.trechos],
              "capa": [list(f) for f in c.capa.faixas] if c.capa else []}
+    x = getattr(getattr(a, "icamento", None), "dispositivo", None)
+    if x is not None:                                                   # só a peça do modelo tem; a nervura do painel π leva as dele
+        pontas = [next(t for t in peca.trechos if t.s0 - MESMO <= s <= t.s1 + MESMO) for s in (c.alca, pr.comprimento - c.alca)]
+        saida["alca"] = {"lugar": c.alca, "phi": x.phi, "desce": x.desce, "perna": x.perna, "altura": pr.altura,
+                         "na_largura": [round(v3.lugar_da_alca(peca, t), 6) for t in pontas]}
     saida["barras"] = [{"phi": itens[0][0].phi, "aco": itens[0][0].aco, "em_cima": em_cima, "desde": desde, "lugares": [list(q) for q in lugares],
                         "itens": [[p.numero, reto, e, f, inicio] for p, reto, e, f, inicio in itens]}
                        for itens, _n, em_cima, _rotulo, desde, lugares in pr.longitudinais]
@@ -414,6 +421,9 @@ def colocar(d: dict) -> tuple[list, list, set]:
     m.estribos()
     m.lacos()
     m.encostos()
+    if d.get("alca"):                                                   # PRE.23g: um lado para cada uma, para a peça seguir no prumo
+        ys = d["alca"]["na_largura"]
+        m.barras += a3.colocar(d["alca"], [(ys[0], False, 1.0), (ys[1], True, -1.0)], d["comprimento"], d["alca"]["altura"], m.barras, d["nome"])
     for marca, quantidade in d["quantidades"]:
         if m.vezes.get(marca, 0) != quantidade:
             raise ValueError(f"N{marca}: {m.vezes.get(marca, 0)} barras no 3D e {quantidade} na prancha")

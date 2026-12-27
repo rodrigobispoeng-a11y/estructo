@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import pytest
 
+from estructo.lajes import balanco
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import trelicada as tr
 from estructo.vigas import flexao as fx
@@ -73,9 +74,10 @@ def test_ex12_minimas_da_tabela_19_1():
 def test_ex10_laje_em_balanco_com_gama_n():
     """[IB1] B07 ex. 10 (p. 498 e 499): γn = 1,95 − 0,05·12 = 1,35 (13.2.4.1); Md = 1,4·1,35·13,88 = 26,23 kN·m/m;
     d = 9 cm, C25: x = 1,25·9·(1 − √(1 − 2623/(0,425·100·81·2,5/1,4))) = 2,73 cm (domínio 3: x23 = 2,33 < x < x34 =
-    5,65); As = 2623/(43,48·(9 − 0,4·2,73)) = 7,62 cm²/m > 0,15 %·12 = 1,80. O motor de lajes ainda não aplica γn (a
-    laje com borda livre é a L.7c, D-667): aqui γn entra à mão no Md."""
-    gama_n = 1.95 - 0.05 * 12
+    5,65); As = 2623/(43,48·(9 − 0,4·2,73)) = 7,62 cm²/m > 0,15 %·12 = 1,80. O γn é o do motor
+    de lajes (`balanco.gama_n`, D-4172); a laje inteira está em test_laje_em_balanco_gama_n_d4172."""
+    gama_n = balanco.gama_n(0.12)
+    assert gama_n == pytest.approx(1.35)
     md = 1.4 * gama_n * 13.88
     assert md == pytest.approx(26.23, abs=0.01)
     r = fx.dimensionar_md(1.0, 0.12, 0.03, 25, md, 500)

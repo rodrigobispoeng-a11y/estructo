@@ -147,6 +147,7 @@ def test_lajes_contorno_e_opcoes(planta):
     assert la.espessura == pytest.approx(0.12) and la.dfs == pytest.approx(0.05) and la.balanco
     assert lb.vertices[0].livre and not lb.vertices[1].livre
     assert lb.angulo == pytest.approx(90.0) and "PATAMAR" in lb.opcoes
+    assert lb.patamar and not la.patamar                             # D-4172: fora da regra da laje em balanço
     assert lc.escada
     assert [v.dfs for v in lc.vertices] == pytest.approx([1.40, 0.0, None])
     assert plano(planta.contorno_laje(la)) == aprox([(-1.0, 4.0), (0.5, 4.0), (0.5, 2.0), (0.5, 0.0), (-1.0, 0.0)])

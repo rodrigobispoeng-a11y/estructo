@@ -1189,3 +1189,16 @@ def test_trocar_a_viga_carregada_por_cantoneira_nao_passa():
     v = _verificador(p, e)
     k = next(k for k, x in enumerate(v.pecas) if x.elemento.id == t.id)
     assert not v.peca(k, L4).verificado
+
+
+def test_cantoneira_fletida_pelo_guarda_corpo_fica_sem_verificacao():
+    """O guarda-corpo e a escada marinheiro somam a força por fora do pórtico: 1 kN·m no meio do vão já é flexão; só força axial, não."""
+    p, e, t = _cantoneira_com()
+    v = _verificador(p, e)
+    k = next(k for k, x in enumerate(v.pecas) if x.elemento.id == t.id)
+    zero = np.zeros_like(v._estacoes[k][2][0])                                                   # noqa: SLF001
+    for coluna, flete in ((0, False), (4, True), (5, True)):
+        mais = zero.copy()
+        mais[len(mais) // 2, coluna] = 1.0
+        v._da_escada[k] = zero, mais                                                             # noqa: SLF001
+        assert v._flete(k) is flete                                                              # noqa: SLF001

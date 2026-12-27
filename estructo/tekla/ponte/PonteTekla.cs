@@ -435,8 +435,12 @@ static class Executor
         {
             Contour c = new Contour();
             double raio = D(d, "raio", 0.0);                                // o chumbador com gancho: os cantos arredondados
-            foreach (object q in L(d, "contorno"))
-                c.AddContourPoint(new ContourPoint(new Point(Pt(q) + acima), raio > 0 ? new Chamfer(raio, 0, Chamfer.ChamferTypeEnum.CHAMFER_ROUNDING) : new Chamfer()));
+            object[] pontos = L(d, "contorno"), raios = L(d, "raios");      // `raios`: um por ponto; zero, canto vivo
+            for (int k = 0; k < pontos.Length; k++)
+            {
+                double r = k < raios.Length ? N(raios[k]) : raio;
+                c.AddContourPoint(new ContourPoint(new Point(Pt(pontos[k]) + acima), r > 0 ? new Chamfer(r, 0, Chamfer.ChamferTypeEnum.CHAMFER_ROUNDING) : new Chamfer()));
+            }
             if (p is PolyBeam) { ((PolyBeam)p).Contour = c; p.Position.Plane = Position.PlaneEnum.MIDDLE; }
             else ((ContourPlate)p).Contour = c;
         }
@@ -630,7 +634,8 @@ static class Executor
             foreach (Dictionary<string, object> d in L(entrada, "armaduras"))
             {
                 Part p;
-                if (!pelaGuid.TryGetValue(S(d, "guid"), out p) && !existentes.TryGetValue(S(d, "id"), out p) && !novas.TryGetValue(S(d, "id"), out p))
+                // a deste envio na frente: a que mudou de forma foi feita de novo, e em `existentes` ainda está a antiga
+                if (!novas.TryGetValue(S(d, "id"), out p) && !pelaGuid.TryGetValue(S(d, "guid"), out p) && !existentes.TryGetValue(S(d, "id"), out p))
                     avisos.Add(S(d, "nome") + ": as armaduras não foram, porque a peça não está no Tekla.");
                 else Armar(p, d, barras, avisos);
             }

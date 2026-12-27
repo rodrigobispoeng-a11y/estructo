@@ -14,3 +14,5 @@ edifício. `tests/test_torcao_ignorada.py` ficou só com a seção que segue em 
 **Revisão independente:** o cálculo bateu com outro método (`solve_bvp`). Corrigidos: o pavimento repetido, o vão vizinho sem torção, a solda do caixão, os cortes e o limite por vão.
 
 **Pendências:** carga fora do centro de torção no U, giro em serviço e I de mesas diferentes.
+
+**Junção com a main (27/12):** a terça contínua (MET.9g) tem verificação própria, sem a torção; ela ganha o aviso da D-4140 quando o cisalhamento passa de 5 % da resistência, com teste.

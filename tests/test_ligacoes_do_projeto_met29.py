@@ -116,12 +116,12 @@ def test_lugares_do_galpao(g):
 
 
 def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
-    """A viga na alma do pilar e a viga em viga entraram na MET.29d; o U e a viga que não cabe continuam fora."""
+    """A viga na alma do pilar e a viga em viga entraram na MET.29d, e o U, na MET.29i; o Ue e a viga que não cabe continuam fora."""
     g = galpao(girado=False)
-    g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil='U 6" × 12,20'),
+    g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="Ue 150 × 60 × 20 × 2,00"),
                                 el.Viga(nome="V4", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil="W 610 × 155,0")]
     motivos = {x.motivo for x in lp.lugares(g.e) if not x.calculavel}
-    assert len(motivos) == 2 and any("só tem viga de perfil I, H ou T" in m for m in motivos), motivos
+    assert len(motivos) == 2 and any("só tem viga de perfil I, H, U ou T" in m for m in motivos), motivos
 
 
 def test_pilar_que_nasce_em_viga_nao_tem_placa_de_base(g):
@@ -361,7 +361,7 @@ def test_medidas_sugeridas_vao_ao_3d(tipo, viga, pilar):
 
 def test_o_que_a_macro_nao_repete_nao_vai(g):
     casos = [
-        (dataclasses.replace(entrada(lt.TOPO), tipo=lt.TRELICA), "ainda não tem macro"),
+        (dataclasses.replace(entrada(lt.TOPO), tipo="Tipo novo"), "ainda não tem macro"),
         (entrada(lt.TOPO, furos=lt.Furacao(20.0, posicoes=[(-50, 0), (50, 0)])), "M20"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, "8.8", posicoes=[(-50, 0), (50, 0)])), "8.8"),
         (entrada(lt.TOPO, furos=lt.Furacao(19.05, posicoes=[(-50, 0), (50, 0), (50, 80)])), "linhas e colunas"),
@@ -717,3 +717,17 @@ def test_chapa_simples_fora_do_meio_da_viga():
     v = il.parametros(p)
     alta = il.parametros(replace(p, chapa_z=20.0, furos=replace(p.furos, posicoes=[(x, z + 20) for x, z in p.furos.posicoes])))
     assert (v["do_topo"], v["borda"]) == (65.0, 30.0) and (alta["do_topo"], alta["borda"]) == (45.0, 30.0)
+
+
+def test_resultado_guardado_com_cantos_vivos_fica_desatualizado():
+    """D-3697: a assinatura muda na entrada com enrijecedor de cantos vivos, também quando só a viga do outro lado o tem, e em nenhuma outra."""
+    import hashlib
+
+    def antiga(d):
+        return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+    for d, muda in (({"enrijecedores": 10.0, "chanfro": 25.0}, False), ({"enrijecedores": 0.0, "chanfro": 0.0}, False), ({}, False), ({"enrijecedores": 10.0}, True),
+                    ({"enrijecedores": 10.0, "chanfro": 0.0}, True), ({"enrijecedores": 10.0, "chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False),
+                    ({"enrijecedores": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 0.0}}, True), ({"chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, True),
+                    ({"chanfro": 30.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False)):
+        assert (lgp.assinatura(d) != antiga(d)) is muda, d

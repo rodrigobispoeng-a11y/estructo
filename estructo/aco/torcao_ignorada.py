@@ -1,4 +1,4 @@
-"""A torção do pórtico nas seções abertas sem conta de torção, como o I de mesas diferentes (D-4140): quando ela pesa, a peça ganha um aviso. As outras seções têm a
+"""A torção do pórtico nas seções abertas sem conta de torção, como o I de mesas diferentes, e na terça contínua (D-4140): quando ela pesa, a peça ganha um aviso. As outras seções têm a
 torção na verificação (D-4240). Sem Qt."""
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ def tem_conta(s: SecaoAco) -> bool:
     return s.forma in tp.SO_LIVRE or s.forma in do.CAIXAS or tb.tem_conta(s)
 
 
-def aviso(perfil: str, aco: Aco, nomes: list[str], esf: np.ndarray, verificacoes) -> str:
-    """O aviso da peça, ou vazio. `esf`: combinação × estação × (N, Vy, Vz, T, My, Mz)."""
-    if pf.perfil(perfil).alturas or tem_conta(s := secao(perfil)):
+def aviso(perfil: str, aco: Aco, nomes: list[str], esf: np.ndarray, verificacoes, continua: bool = False) -> str:
+    """O aviso da peça, ou vazio. `esf`: combinação × estação × (N, Vy, Vz, T, My, Mz). `continua`: a terça contínua, cuja verificação não tem a torção em seção nenhuma."""
+    if pf.perfil(perfil).alturas or tem_conta(s := secao(perfil)) and not continua:
         return ""
     fica = [c for c, nome in enumerate(nomes) if not nome.endswith(SOMAS)]
     if not fica or any(not v.ok for v in verificacoes):          # já não passa sem ela

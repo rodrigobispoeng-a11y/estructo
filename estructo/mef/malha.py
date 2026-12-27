@@ -93,8 +93,9 @@ def eixos_da_area(pts: np.ndarray, nome: str = "área", dica: str = "; divida-a 
     ou, na área horizontal, é o +Y; o eixo 1 é horizontal; 3 = 1 × 2. O 3 da área inclinada aponta para cima, para a face
     +3 ser sempre a de cima; na vertical, o eixo 1 aponta para +X (ou +Y). Contorno fora de um plano é recusado."""
     n = np.zeros(3)
-    for a, b in zip(pts, np.roll(pts, -1, axis=0)):              # normal de Newell, serve a contorno não convexo
-        n += np.cross(a - pts[0], b - pts[0])
+    d = pts - pts[0]
+    for a, b in zip(d, np.roll(d, -1, axis=0)):                  # normal de Newell, serve a contorno não convexo
+        n += _vetorial(a, b)
     if np.linalg.norm(n) <= 1e-10:
         raise ModeloInvalido(f"{nome}: contorno sem área")
     n /= np.linalg.norm(n)
@@ -105,11 +106,17 @@ def eixos_da_area(pts: np.ndarray, nome: str = "área", dica: str = "; divida-a 
         return np.eye(3)
     e2 = np.array([0.0, 0.0, 1.0]) - n[2] * n
     e2 /= np.linalg.norm(e2)
-    e1 = np.cross(e2, n)
+    e1 = _vetorial(e2, n)
     k = 0 if abs(e1[0]) > 1e-9 else 1
     if (n[2] < 0) if abs(n[2]) > 1e-6 else (e1[k] < 0):
         e1 = -e1
-    return np.vstack([e1, e2, np.cross(e1, e2)])
+    return np.vstack([e1, e2, _vetorial(e1, e2)])
+
+
+def _vetorial(a, b) -> np.ndarray:
+    """a × b de dois vetores: o `np.cross` custa vinte vezes isto, e as macros de ligação o chamam milhares de vezes (MET.36)."""
+    (ax, ay, az), (bx, by, bz) = a.tolist(), b.tolist()
+    return np.array([ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx])
 
 
 # ------------------------------------------------------------------------------------------------ geometria no plano

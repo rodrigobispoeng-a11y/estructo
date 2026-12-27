@@ -794,7 +794,7 @@ def montar(snap: ct.AnalysisSnapshot, pilares: list | None = None, apoios_laje: 
         if p is None:
             continue
         motivo = v.origem[0].motivo if v.origem else ""
-        if motivo == "apoio_laje_grelha":
+        if motivo in ("apoio_laje_grelha", "apoio_laje_fundacao"):
             ang = _angulo_saindo(v.no, snap.barras, nos)
             regra = v.mola_regra
             medidas = getattr(regra, "medidas_g11", ()) if regra is not None else ()

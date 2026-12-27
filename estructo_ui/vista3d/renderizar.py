@@ -13,12 +13,14 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDou
                                QVBoxLayout, QWidget)
 
 from estructo.estilo3d import CORES_EXTRA
+from estructo.geometria.solidos import e_de_aco
 from estructo.render import raytracing as rt
 
 TAMANHOS = (("HD (1280 × 720)", 1280, 720), ("Full HD (1920 × 1080)", 1920, 1080),
             ("2K (2560 × 1440)", 2560, 1440), ("4K (3840 × 2160)", 3840, 2160),
             ("Quadrado (1600 × 1600)", 1600, 1600))
 # (rótulo, amostras por pixel, superamostragem): mais amostras = menos ruído; 2× = bordas mais nítidas
+TEXTO_ENVIAR = "Enviar para a folha de perspectivas"
 QUALIDADES = (("Rascunho (rápido, com ruído)", 64, 1), ("Boa", 256, 2), ("Alta (lenta)", 512, 2))
 # ajustes (Eng. Rodrigo, 01/12): (chave, rótulo, mínimo, máximo, passo, casas, dica)
 AJUSTES = (
@@ -67,11 +69,11 @@ ARESTAS_ROTULOS = (("ferro", "Aresta dos ferros"), ("concreto", "Aresta do concr
 
 def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=None, corte_concreto=()) -> list:
     """As malhas do render pelos sólidos mostrados. Edifício: a laje mais baixa com o papel «piso» (piso polido do
-    preset interno) e o resto «concreto», com o material do preset. Ferros em 3D: cada barra com a cor dela (aço
-    colorido, como na vista) e o concreto translúcido com a opacidade da vista; os marcadores de colisão ficam de
-    fora. Com `corte` (o da vista: plano, caixa ou região), cada sólido é recortado e a face cortada fechada
-    (`estructo.render.corte`); a caixa em si não entra no render (Eng. Rodrigo, 01/12/2026). A face cortada do
-    concreto sai com `cor_corte` (sRGB, fosca; None = a cor da peça); a dos ferros fica com a cor da barra. `arestas`
+    preset interno) e o resto «concreto», com o material do preset; a estrutura metálica como aço pintado.
+    Ferros em 3D: cada barra com a cor dela (aço colorido, como na vista) e o concreto translúcido com a opacidade da
+    vista; os marcadores de colisão ficam de fora. Com `corte` (o da vista: plano, caixa ou região), cada sólido é
+    recortado e a face cortada fechada (`estructo.render.corte`); a caixa em si não entra no render (Eng. Rodrigo,
+    01/12/2026). A face cortada do concreto sai com `cor_corte` (sRGB, fosca; None = a cor da peça); a do aço fica com a cor da peça. `arestas`
     ({"ferro", "concreto", "corte"}: espessura do traço, ARESTAS_PADRAO) dá a aresta de cada malha. `corte_concreto`
     (planos): recortam só o concreto, com a face cortada (o trecho de aço exposto do preset Armaduras)."""
     esp = dict(ARESTAS_PADRAO, **(arestas or {}))
@@ -91,6 +93,8 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
         if p.tipo == "Ferro" and cor is not None:
             chave = ("cor", rt.Material(cor=_linear(cor), rugosidade=0.35, metalico=0.2, especular=0.5,
                                         opacidade=op))
+        elif e_de_aco(p):
+            chave = ("cor", rt.ACO_PINTADO)
         elif cor is not None and op < 1.0:
             chave = ("cor", rt.Material(cor=_linear(cor), rugosidade=0.8, especular=0.3, opacidade=op))
         elif p.tipo == "Enchimento":
@@ -104,7 +108,7 @@ def malhas_dos_prismas(prismas, corte=None, cor_corte=COR_CORTE_PADRAO, arestas=
     cortes: dict = {}             # opacidade da peça → (vértices, triângulos, contagem) da face cortada
     todos_planos = planos
     for (modo, valor), lista in grupos.items():
-        ferro = modo == "cor" and valor.metalico > 0
+        ferro = modo == "cor" and (valor.metalico > 0 or valor == rt.ACO_PINTADO)
         planos = todos_planos if ferro else (*todos_planos, *corte_concreto)
         if planos:
             # um sólido por vez: a tampa de cada um fecha só a seção dele (sólidos que se encostam ou se cruzam, como
@@ -422,7 +426,7 @@ class DialogoRenderizar(QDialog):
         self.b_salvar.setToolTip("Grava a imagem renderizada em PNG")
         self.b_salvar.setEnabled(False)
         self.b_salvar.clicked.connect(self.salvar)
-        self.b_folha = QPushButton("Enviar para a folha de perspectivas")
+        self.b_folha = QPushButton(TEXTO_ENVIAR)
         self.b_folha.setObjectName("renderFolha")
         self.b_folha.setToolTip("Põe a imagem renderizada na folha «Perspectivas da estrutura» da emissão (a 001), no "
                                 "primeiro lugar livre; desfaz com Ctrl+Z")
@@ -556,9 +560,14 @@ class DialogoRenderizar(QDialog):
 
     def _pronto(self, img) -> None:
         if img is None:
-            self.previa.setText("Render cancelado.")
+            if self.imagem is None:
+                self.previa.setText("Render cancelado.")
+            else:
+                self._mostrar(self.imagem)          # a que «Salvar» e «Enviar» usam, não a parcial do cancelado
             return
         self.imagem = np.ascontiguousarray(img)
+        self.b_folha.setText(TEXTO_ENVIAR)          # a imagem nova ainda não foi enviada
+        self.previa.setToolTip("")
         self._mostrar(self.imagem)
         self.b_salvar.setEnabled(True)
         self.b_folha.setEnabled(True)
@@ -617,6 +626,8 @@ class DialogoRenderizar(QDialog):
         return aviso
 
     def _falhou(self, msg: str) -> None:
+        if self.imagem is not None:
+            self._mostrar(self.imagem)
         QMessageBox.warning(self, "Renderizar", f"O render falhou: {msg}")
 
     def _terminou(self) -> None:

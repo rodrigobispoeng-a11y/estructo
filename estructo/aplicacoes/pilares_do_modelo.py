@@ -732,7 +732,7 @@ def montar_volta(projeto, edificio, quem, soltar_grelhas, normais, antes_das_gre
         avisos = []
         snap = cargas.carregar_portico(projeto, edificio, portico.gerar(projeto, edificio))
         if snap.erros:
-            raise ValueError(f"o pórtico não monta ({snap.erros[0]})")
+            raise ValueError(f"o pórtico não monta ({snap.erros[0].mensagem}, {snap.erros[0].codigo})")
         if antes_das_grelhas is not None:
             antes_das_grelhas()
         try:                               # VI.10b3d (D-1663): o hiperestático de protensão das RPUs no pórtico

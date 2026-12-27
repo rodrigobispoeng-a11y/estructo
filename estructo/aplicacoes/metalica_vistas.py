@@ -164,11 +164,18 @@ def parafuso(f: _Folha, b: mc.Parafuso, centro, direita, cima, simples: bool = F
     def caixa(a, c, w):
         f.anel(N_FURO, [tuple(p + e * s * n + g * t) for s, t in ((a, -w), (c, -w), (c, w), (a, w))])
     k = pega(b)
+    if b.cone:                                               # AS.7b: a cabeça embutida, por dentro da chapa
+        (boca, alto), oculta = b.cone, lambda s, t: tuple(p + e * s * n + g * t)
+        for s in (-1.0, 1.0):
+            reta_tracejada(f, N_OCULTA, oculta(0.0, s * boca / 2), oculta(alto, s * ø / 2))
+        f.reta(N_FURO, oculta(0.0, -boca / 2), oculta(0.0, boca / 2))
     if simples:
-        caixa(-0.62 * ø, 0.0, 0.8 * ø)
+        if not b.cone:
+            caixa(-0.62 * ø, 0.0, 0.8 * ø)
         caixa(k, k + ø, 0.8 * ø)
         return
-    caixa(-0.62 * ø, 0.0, 0.83 * ø)
+    if not b.cone:
+        caixa(-0.62 * ø, 0.0, 0.83 * ø)
     caixa(k, k + 0.15 * ø, 1.0 * ø)
     caixa(k + 0.15 * ø, k + 1.12 * ø, 0.83 * ø)
     for t in (-0.42 * ø, 0.42 * ø):                          # a aresta do sextavado
@@ -472,10 +479,10 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
-def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None) -> None:
+def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, alem: bool = False) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
-    vão."""
+    vão; com `alem`, do lado de lá da linha de cota, longe das linhas de chamada (só onde não há nada depois da corrente)."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -506,10 +513,12 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             m = x + 0.42 * (y - x)
         if w > (y - x) - 0.2 * f.mm:                         # não cabe: na outra fila, com a linha até o vão
             subiu += 1
-            d = 3.6 * f.mm
+            d, lado = 3.6 * f.mm, fora
+            if alem and pes and x in pes:
+                d, lado = 1.8 * f.mm, 1.0 if onde > pes[x] else -1.0
             deslocado = m + (0.5 * w + 0.5 * f.mm) * (-1 if subiu % 2 else 1)
-            f.texto(N_COTA, texto, q(deslocado, onde + fora * (1.5 * f.mm + d)), angulo=ang)
-            f.prim(N_COTA, "Linha", [q(m, onde), q(deslocado, onde + fora * (d + 0.1 * f.mm))])
+            f.texto(N_COTA, texto, q(deslocado, onde + lado * (1.5 * f.mm + d)), angulo=ang)
+            f.prim(N_COTA, "Linha", [q(m, onde), q(deslocado, onde + lado * (d + 0.1 * f.mm))])
         else:
             subiu = 0
             f.texto(N_COTA, texto, q(m, onde + fora * 1.5 * f.mm), angulo=ang)

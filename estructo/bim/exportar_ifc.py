@@ -34,6 +34,7 @@ from estructo.bim.volumetria_ifc import gravar as gravar_volumetria, objetos_por
 from estructo.estilo3d import CORES_EXTRA
 from estructo.bim.dxf_3d import _ordem_prisma
 from estructo.colisao.barra3d import ACO_LISO
+from estructo.colisao.painel_pi_3d import CANTONEIRA, secao_da_cantoneira
 from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
@@ -45,6 +46,7 @@ CLASSES = {
     "Capa": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),       # PRE.4c: concreto moldado no local sobre a viga pré-moldada
     "Painel": ("IfcSlab", "FLOOR", "Pset_SlabCommon"),     # PRE.8: painel alveolar
     "Barra metálica": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # MET.20c
+    "Fechamento": ("IfcCovering", "CLADDING", "Pset_CoveringCommon"),   # AS.9a: telhas e painéis
     "Chapa metálica": ("IfcPlate", "SHEET", "Pset_PlateCommon"),        # MET.25
     "Parafusos": ("IfcMechanicalFastener", "BOLT", None),
     "Consolo": ("IfcMember", "MEMBER", "Pset_MemberCommon"),     # P.12e1c
@@ -144,7 +146,7 @@ def barras_da_colocacao(barras3d, pavimento_id: str, origem=(0.0, 0.0, 0.0), ang
         if getattr(b, "fechada", False) and pts and pts[0] != pts[-1]:
             pts = pts + pts[:1]
         marca = getattr(b, "marca", None)
-        saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id.partition("#")[0] if b.uso == BAINHA else b.id,
+        saida.append(BarraIFC(b.elemento or "", pavimento_id, f"N{marca}" if marca is not None else b.id.partition("#")[0] if b.uso in (BAINHA, CANTONEIRA) else b.id,
                               float(b.bitola), pts, b.id, getattr(b, "aco", "50A") or "50A",
                               bool(getattr(b, "fechada", False)), getattr(b, "uso", "longitudinal") or "longitudinal",
                               getattr(b, "pino", None)))
@@ -302,8 +304,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             nome = f"{nome} capa"
         elif p.tipo == "Enchimento do cálice":    # PRE.14b
             nome = f"{nome} enchimento do cálice"
-        elif p.tipo == "Painel":
-            nome = f"{nome} painel {p.id.split(':')[-1]}"
+        elif p.tipo in ("Painel", "Fechamento"):
+            nome = f"{nome} {'painel' if p.tipo == 'Painel' else 'arremate' if p.arremate else 'chapa'} {p.id.split(':')[-1]}"
         elif p.tipo == "Longarina":               # «CE1 L1»
             nome = f"{nome} {p.id.split(':')[-1]}"
         g = guid("solido:" + p.id)
@@ -326,9 +328,9 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         if nome_perfil:
             valor_fck = None
             por_material[_perfil_do_catalogo(f, nome_perfil, materiais, por_material)].append(el)
-        elif p.tipo in MATERIAL_DO_TIPO:
+        elif p.tipo in MATERIAL_DO_TIPO or p.tipo == "Fechamento":
             valor_fck = None
-            nome_mat, cat = MATERIAL_DO_TIPO[p.tipo]
+            nome_mat, cat = MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)            # AS.9a: o produto da telha ou do painel
             chave_mat = "aço" if (nome_mat, cat) == ACO_ESTRUTURAL else nome_mat
             if chave_mat not in materiais:
                 materiais[chave_mat] = f.createIfcMaterial(nome_mat, None, cat)
@@ -345,7 +347,11 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             props.append(f.createIfcPropertySingleValue("Perfil", None, f.createIfcLabel(nome_perfil), None))
         if valor_fck:
             props.append(f.createIfcPropertySingleValue("fck (MPa)", None, f.createIfcReal(valor_fck), None))
-        if caa and not nome_perfil:
+        if p.tipo == "Fechamento":
+            props += [f.createIfcPropertySingleValue("Produto", None, f.createIfcLabel(p.produto), None),
+                      f.createIfcPropertySingleValue("Área", None, f.createIfcAreaMeasure(p.area), None),
+                      f.createIfcPropertySingleValue("Massa (kg)", None, f.createIfcReal(p.massa), None)]
+        if caa and not nome_perfil and p.tipo != "Fechamento":
             props.append(f.createIfcPropertySingleValue("Classe de agressividade", None, f.createIfcLabel(caa), None))
         # quantidades (IFC4 Qto_*BaseQuantities): volume de concreto, para o quantitativo na coordenação
         f.createIfcRelDefinesByProperties(guid("rdq:" + p.id), dono, None, None, [el], f.createIfcElementQuantity(
@@ -354,7 +360,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         f.createIfcRelDefinesByProperties(guid("rdp:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
             guid("pset:" + p.id), dono, "Estructo", None, props))
         if pset_comum:
-            comuns = [f.createIfcPropertySingleValue("LoadBearing", None, f.createIfcBoolean(True), None),
+            comuns = [*([] if p.tipo == "Fechamento" else [f.createIfcPropertySingleValue("LoadBearing", None, f.createIfcBoolean(True), None)]),
                       f.createIfcPropertySingleValue("Reference", None, f.createIfcIdentifier(nome), None)]
             f.createIfcRelDefinesByProperties(guid("rdc:" + p.id), dono, None, None, [el], f.createIfcPropertySet(
                 guid("psc:" + p.id), dono, pset_comum, None, comuns))
@@ -373,6 +379,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             estilos_bitola[k] = f.createIfcSurfaceStyle(f"Aço ø{k:g}", "BOTH", [f.createIfcSurfaceStyleShading(
                 f.createIfcColourRgb(None, float(r), float(g), float(bl)), 0.0)])
         return estilos_bitola[k]
+    forma_l = None                                # a cantoneira dos conectores, uma vez só
     repetidas: dict[str, int] = {}                # barras de mesma chave no elemento: o GlobalId leva a ordem entre elas
     por_elemento: dict[str, list] = {}
     for el in elementos:
@@ -391,6 +398,11 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             acos[nome_aco] = f.createIfcMaterial(nome_aco, None, "steel")
             por_material[acos[nome_aco]] = []
         aco = acos[nome_aco]
+        if b.uso == CANTONEIRA:                          # PRE.23f
+            peca, forma_l = _cantoneira_ifc(f, b, pts, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif, forma_l)
+            por_material[aco].append(peca)
+            psets_barra.setdefault((nomes.get(b.elemento_id) or b.elemento_id, b.posicao), []).append(peca)
+            continue
         st, cota, _n = andares.get(b.pavimento_id, (None, 0.0, ""))
         raio = b.bitola / 2000.0
         if len(pts) > 3 and math.dist(pts[0], pts[-1]) < 1e-9:
@@ -578,6 +590,32 @@ def _bainha_ifc(f, b, pts, dono, corpo, lugar0, ponto, andares, filhos, sem_anda
     (filhos[st] if st else sem_andar).append(peca)
 
 
+def _cantoneira_ifc(f, b, pts, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif, mapa) -> tuple:
+    """PRE.23f: a cantoneira do conector das mesas do painel π (IfcDiscreteAccessory). Devolve (a peça, o mapa da forma, igual em todas):
+    x ao longo da aba deitada, y para baixo e z ao longo da cantoneira."""
+    from estructo.colisao.cena import COR_ACO
+    a, fim, dentro = pts
+    st, cota, _n = andares.get(b.pavimento_id, (None, 0.0, ""))
+    if mapa is None:
+        secao = [f.createIfcCartesianPoint(q) for q in secao_da_cantoneira()]
+        solido = f.createIfcExtrudedAreaSolid(f.createIfcArbitraryClosedProfileDef("AREA", "L", f.createIfcPolyline([*secao, secao[0]])), lugar0,
+                                              f.createIfcDirection((0.0, 0.0, 1.0)), math.dist(a, fim))
+        f.createIfcStyledItem(solido, [f.createIfcSurfaceStyle("Cantoneira", "BOTH", [f.createIfcSurfaceStyleShading(
+            f.createIfcColourRgb(None, *COR_ACO), 0.0)])], None)
+        mapa = f.createIfcRepresentationMap(lugar0, f.createIfcShapeRepresentation(corpo, "Body", "SweptSolid", [solido]))
+    igual = f.createIfcCartesianTransformationOperator3D(None, None, ponto(0.0, 0.0, 0.0), None, None)
+    forma = f.createIfcProductDefinitionShape(None, None, [f.createIfcShapeRepresentation(
+        corpo, "Body", "MappedRepresentation", [f.createIfcMappedItem(mapa, igual)])])
+    eixo, aba = (f.createIfcDirection(tuple((q - p) / math.dist(de, ate) for p, q in zip(de, ate))) for de, ate in ((a, fim), (fim, dentro)))
+    lugar = f.createIfcLocalPlacement(st.ObjectPlacement if st else lp_edif, f.createIfcAxis2Placement3D(ponto(a[0], a[1], a[2] - cota), eixo, aba))
+    peca = f.createIfcDiscreteAccessory(guid(f"cantoneira:{b.elemento_id}:{b.pavimento_id}:{b.chave}"), dono,
+                                        f"{nomes.get(b.elemento_id) or b.elemento_id} {b.posicao}", None, "Cantoneira do conector", lugar, forma,
+                                        b.elemento_id, "USERDEFINED")
+    elementos.append(peca)
+    (filhos[st] if st else sem_andar).append(peca)
+    return peca, mapa
+
+
 def _cabos_ifc(f, cabos, dono, corpo, lugar0, ponto, andares, filhos, sem_andar, elementos, nomes, lp_edif) -> None:
     """LP.8 (lajes) e W.8b (vigas): cada cordoalha dos cabos protendidos é um IfcTendon (IFC4 8.8.3.40, tipo STRAND: monocordoalha
     engraxada) com IfcSweptDiskSolid ao longo do eixo (o círculo da capa de PEAD, a envolvente da colisão), diâmetro e
@@ -705,7 +743,7 @@ def exportar_edificio(edificio, caminho: str | Path, projeto=None, armaduras: bo
     def perfil(p) -> str:                     # MET.20b
         o = objetos.get(p.elemento_id)
         lance = o.lance(p.pavimento_id) if p.tipo == "Pilar" and o is not None else o if p.tipo in ("Viga", "Barra metálica", "Chapa metálica") else None
-        return getattr(lance, "perfil", "")
+        return p.tipo == "Barra metálica" and getattr(p, "perfil", "") or getattr(lance, "perfil", "")      # MET.9k: na terça, o do vão
 
     solidos = [p for p in cena.exibidos.values()
                if (pavimentos is None or p.pavimento_id in set(pavimentos))
@@ -1050,7 +1088,7 @@ def _pela_posicao(doc, edificio, solidos: dict, barras: list, avisos: list, feit
         if p.get("chave", eid) in feitos or eid not in solidos:
             continue
         if p.get("chave"):                     # PRE.13e: cada peça da viga pré-moldada ou painel π, em cada repetição
-            for b in barras_da_colocacao(c.barras, p["pavimento"], (p["x"], p["y"], p["z"]), p["angulo"]):
+            for b in barras_da_colocacao([*c.barras, *c.cantoneiras], p["pavimento"], (p["x"], p["y"], p["z"]), p["angulo"]):
                 # a N1 da LP1 não é a da LP2, na mesma laje, nem a da capa a da peça; os fios de uma tela são uma posição só
                 posicao = f"{b.elemento_id} {b.posicao.partition('#')[0]}" if tipo in POR_PECA else b.posicao
                 barras.append(replace(b, elemento_id=eid, chave=f"{p['chave']}:{b.chave}", posicao=posicao))

@@ -15,6 +15,7 @@ os.environ["ESTRUCTO_TEMPLATE_ESCRITORIO"] = ""
 os.environ["ESTRUCTO_TARJA_NAO_LIBERADO"] = ""     # a tarja «não liberado» (logotipo), também particular
 os.environ["ESTRUCTO_LOCALIZACAO_ESCRITORIO"] = ""  # o link do QR da localização do escritório, particular
 os.environ["ESTRUCTO_CELULAR_QR"] = ""                # a imagem do celular do bloco do Viewer, particular
+os.environ["ESTRUCTO_BIBLIOTECA_LIGACOES"] = ""       # a biblioteca de ligações do escritório (AS.3)
 os.environ["ESTRUCTO_CATALOGOS_TQS"] = ""             # a cópia dos catálogos do TQS (CT.1), também particular
 # MS.5d (12/12/2026): a janela confere o projeto inteiro depois do comando («como o TQS»); os testes da janela escritos
 # antes contam com a recusa e a lista de ocorrências no próprio comando (test_conferencia_adiada_ms5d liga o modo novo)
@@ -1160,3 +1161,14 @@ def negativo_do_lado_antes_d2643(monkeypatch):
     regra do TQS, por faixa, tem o próprio teste (test_laje_nervurada_negativo_faixas_d2643)."""
     _padrao_antigo("lajes_nervurada_negativo_faixas_tqs", False, monkeypatch)
     yield
+
+
+@pytest.fixture(scope="session")
+def capitel_pelo_medio():
+    """VI.11l4 (D-4330, 26/12/2026): os oráculos do negativo do capitel escritos com o momento médio na largura dele (D-503 item 2) rodam
+    com `lajes_nervurada_capitel_faixas_tqs` em «não» no projeto do teste, sem mudar o oráculo. As faixas do TQS têm o próprio teste
+    (test_laje_nervurada_capitel_faixas_d4330)."""
+    def ligar(proj, ed):
+        from estructo.modelo import Criterio
+        proj.criterios.append(Criterio("lajes_nervurada_capitel_faixas_tqs", False, "edifício", ed.id))
+    return ligar

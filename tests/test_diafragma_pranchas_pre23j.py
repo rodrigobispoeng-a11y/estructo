@@ -91,7 +91,7 @@ def test_barra_da_borda_nao_fura_pilar_nem_sai_da_laje(dois_pisos):
     _p, e, _l, armaduras = dois_pisos
     for arm in armaduras:
         pav = next(p for p in e.pavimentos if p.id == arm.pavimento_id)
-        piso, pilares = dg.Piso(e, pav, 1), da._pilares_no_piso(e, pav)
+        piso, pilares = dg.Piso(e, pav, 1), da.dg.secoes_dos_pilares(e, [i.cota for i in e.instancias_de(pav.id)])
         assert len(arm.bordas) == 4
         for b in arm.bordas:
             for i in range(b.n):
@@ -118,8 +118,8 @@ def test_ligacao_de_cada_pilar(dois_pisos):
     assert p4.comprimento == pytest.approx(0.82) and p4.ancoragem == 0.35
     p1 = por_nome["P1"]
     assert p1.eixo == "u" and p1.v_kn > 5 * p1.n_kn and p1.b[0] > p1.a[0]
-    # o topo do pilar está no nível da cobertura: não há concreto em volta da bainha
-    assert all("termina neste piso" in x.motivo for x in cob.ligacoes) and any("termina neste piso" in a for a in cob.avisos)
+    # o topo do pilar está no fundo da capa da cobertura: em vez das bainhas, as barras que saem dele (PRE.23o)
+    assert all(x.esperas and not x.bainhas and not x.motivo for x in cob.ligacoes)
 
 
 def test_pilar_no_meio_do_piso_passa_a_barra_dos_dois_lados(dois_pisos):
@@ -292,6 +292,23 @@ def test_bainhas_da_ligacao_na_forma_do_pilar(dois_pisos):
 
 
 # --- a prancha -------------------------------------------------------------------------------------------------------------------
+def test_memorial_ve_as_bainhas_da_ligacao(monkeypatch, dois_pisos):
+    """PRE.23g: a alça do pilar desvia das bainhas; o memorial, que não refaz o pórtico, usa o diafragma já calculado deste modelo, e só deste."""
+    projeto, e, lista, _armacoes = dois_pisos
+    vigas = {p.id: SimpleNamespace(vigas={"-": None}) for p in e.pavimentos}
+    monkeypatch.setattr("estructo.aplicacoes.viga_pre_moldada_armadura.bainhas_da_capa", lambda *_a: [])
+    monkeypatch.setattr(ligacoes_do_pilar.cdm, "calcular", lambda *_a: [])
+    monkeypatch.setattr(ligacoes_do_pilar, "_no_topo", lambda *_a: [])
+    dg.do_modelo(projeto, e, lista)
+    monkeypatch.setattr(dg, "verificar", lambda *_a: pytest.fail("o memorial refez o pórtico"))
+    da_prancha = ligacoes_do_pilar.bainhas_dos_pilares(projeto, e, {}, lista)
+    do_memorial = ligacoes_do_pilar.do_modelo(projeto, e, vigas, processar=False)
+    assert da_prancha and {k: list(x.bainhas) for k, x in do_memorial.items() if x.bainhas} == da_prancha
+    outro = copy.deepcopy(e)
+    outro.pilares[0].desnivel_topo = -1.0
+    assert dg.guardado(projeto, outro) is None
+
+
 @pytest.fixture(scope="module")
 def pranchas(dois_pisos):
     projeto, e, lista, _a = dois_pisos
@@ -303,7 +320,7 @@ def test_uma_planta_por_pavimento_com_os_ferros(dois_pisos, pranchas):
     docs, avisos = pranchas
     piso = dois_pisos[3][0]
     assert [d.nome for d in docs] == ["Piso 1 - Armadura do diafragma", "Cobertura - Armadura do diafragma"]
-    assert any("Cobertura" in a and "termina neste piso" in a for a in avisos)
+    assert not any("não detalhada" in a for a in avisos)
     assert [dd.validar(d) for d in docs] == [[], []]
     ferros = [o.ferro for o in docs[0].objetos if o.ferro is not None]
     esperado = sum(b.n * sum(b.pecas) for b in piso.bordas) + sum(x.n * x.comprimento for x in piso.ligacoes)

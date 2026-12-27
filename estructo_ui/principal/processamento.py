@@ -117,6 +117,15 @@ class ProcessamentoMixin:
         marca = getattr(self, "_marcas_processamentos", {}).get((nome, chave))
         return self.modelo_mudou_depois_do_resultado() if marca is None else marca != self._marca_do_calculo()
 
+    def _avisar_processamento_antigo(self, nome: str, chave: str, do_que: str) -> bool:
+        """Antes de mostrar um resultado guardado: se o modelo mudou depois, a barra de estado e a lista do processamento dizem."""
+        if not self.processamento_desatualizado(nome, chave):
+            return False
+        texto = f"O modelo mudou depois do processamento {do_que}: os valores mostrados são os de antes. Processe de novo (F5)"
+        self.statusBar().showMessage(texto, 12000)
+        self.lista_processamento.addItem(texto)
+        return True
+
     def _largar_processamentos_com_erro(self, e, r) -> None:
         """O grupo ou pavimento que deu erro não mostra o resultado do processamento anterior como se fosse o de agora."""
         for pav_id in r.erros_vigas:
@@ -263,6 +272,24 @@ class ProcessamentoMixin:
         if aberta is None:
             aberta = self.janela_posicao = JanelaPosicao(e, self._selecao_3d, self._executar_dominio, self._selecionar_do_3d, self)
             aberta.finished.connect(lambda _r: setattr(self, "janela_posicao", None))
+        aberta.show()
+        aberta.raise_()
+        return aberta
+
+    def curvar_perfis(self):
+        """AS.4c: a janela «Curvar perfil», que acompanha a seleção."""
+        from estructo_ui.janelas.curvar_perfil import JanelaCurvar
+        e = self._edificio_de_trabalho()
+        if e is None:
+            self.statusBar().showMessage("Crie ou abra um projeto primeiro (Ctrl+N / Ctrl+O)", 5000)
+            return None
+        aberta = getattr(self, "janela_curva", None)
+        if aberta is not None and aberta.edificio is not e:
+            aberta.close()
+            aberta = None
+        if aberta is None:
+            aberta = self.janela_curva = JanelaCurvar(e, self._selecao_3d, self._executar_dominio, self)
+            aberta.finished.connect(lambda _r: setattr(self, "janela_curva", None))
         aberta.show()
         aberta.raise_()
         return aberta
@@ -959,6 +986,7 @@ class ProcessamentoMixin:
             return None
         self.janela_resultados_radier = janela = JanelaResultadosRadier(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_radier", e.id, "dos radiers")
         return janela
 
     def mostrar_resultados_blocos(self):
@@ -969,6 +997,7 @@ class ProcessamentoMixin:
             return self.dimensionar_blocos(mostrar=True) if e is not None else None
         self.janela_resultados_blocos = janela = JanelaResultadosBlocos(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_blocos", e.id, "dos blocos")
         return janela
 
     def dimensionar_blocos(self, mostrar: bool = True):
@@ -1016,6 +1045,7 @@ class ProcessamentoMixin:
             return self.dimensionar_sapatas(mostrar=True) if e is not None else None
         self.janela_resultados_sapatas = janela = JanelaResultadosSapatas(proc, e, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_sapatas", e.id, "das sapatas")
         return janela
 
     def mostrar_resultados_pilares(self):
@@ -1026,6 +1056,7 @@ class ProcessamentoMixin:
             return self.dimensionar_pilares(mostrar=True) if e is not None else None
         self.janela_resultados_pilares = janela = JanelaResultadosPilares(proc, e.nome, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_pilares", e.id, "dos pilares")
         return janela
 
     def mostrar_resultados_vigas(self):
@@ -1037,6 +1068,7 @@ class ProcessamentoMixin:
         pav = next(p for p in e.pavimentos if p.id == proc.pavimento_id)
         self.janela_resultados_vigas = janela = JanelaResultadosVigas(proc, pav.nome, self)
         janela.show()
+        self._avisar_processamento_antigo("processamentos_vigas", pav.id, "das vigas")
         return janela
 
     def mostrar_somatorio_cargas(self) -> None:
@@ -1128,6 +1160,13 @@ class ProcessamentoMixin:
 
     def pode_descartar_alteracoes(self) -> bool:
         """Pergunta antes de perder alterações não salvas. True = pode seguir."""
+        vigas = [w.d.nome for w in getattr(self, "janelas_grelha", ())
+                 if shiboken6.isValid(w) and w.isVisible() and getattr(w, "cabo_por_gravar", lambda: False)()]
+        if vigas and QMessageBox.question(
+                self, "Cabo não gravado", f"O cabo de {', '.join(vigas)} foi editado nos diagramas e não foi gravado na viga. "
+                "Seguir e perder a edição?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
+            return False
         if not self.ha_alteracoes():
             return True
         resposta = QMessageBox.question(
@@ -1444,6 +1483,7 @@ class ProcessamentoMixin:
         try:
             novo = montar_bloco(dialogo.valores(), e, pav.id, bloco.pilares, bloco.nome, crit, origem=bloco.origem,
                                 angulo=bloco.angulo, embutimento=bloco.embutimento)
+            novo.estacas = bl.manter_dados_das_estacas(novo.estacas, bloco.estacas)
             dif = cm.alterar(e, ident, contorno=novo.contorno, estacas=novo.estacas, altura=novo.altura,
                              arranjo=novo.arranjo, espacamento_d=novo.espacamento_d, folga_borda=novo.folga_borda,
                              altura_automatica=novo.altura_automatica, forma_contorno=novo.forma_contorno,

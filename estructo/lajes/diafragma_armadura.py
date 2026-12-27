@@ -5,7 +5,11 @@ Uma armadura por planta, com o maior de todas as repetições dela e de todas as
   a corda do diafragma leva As/cos a. O braço da conta (`diafragma_pre.braco`) encolhe quando as barras, afastadas da borda, não o alcançam;
 - ligação com o pilar: barras horizontais por bainha grauteada (D-2979), num eixo só da seção. Ao longo delas a força N é tração; de través, V
   passa por atrito-cisalhamento nas faces que têm laje, As = N/fyd + V/(n·µ·fyd), com n = 1 ou 2 faces e µ = 0,6 da face lisa (NBR 9062:2017, 7.3);
+- ligação com o pilar que termina no piso (PRE.23o, D-4108): a peça acaba no fundo da capa, que passa por cima dela. Barras retas saem do topo e dobram
+  na capa, para os lados em que há laje: As = √(N² + V²)/(µ·fyd) na junta do topo e, na face do pilar, a conta de cima;
 - junta: tela soldada a mais, só nas faixas em que a junta passa da dispensa.
+
+A laje sem capa leva esse aço na cinta sobre as vigas: `diafragma_cinta` (PRE.23n, D-4210).
 
 Ancoragem e traspasse: NBR 6118:2023, 9.4.2 e 9.5.2, em boa aderência (a capa é concretada de uma vez e tem poucos cm).
 
@@ -23,10 +27,14 @@ from shapely.prepared import prep
 from estructo.concreto import ancoragem as anc
 from estructo.lajes import diafragma_pre as dg
 from estructo.lajes.nervurada import TELAS_Q, area_tela
+from estructo.modelo import alveolares as al
 from estructo.modelo.bainhas_da_capa import CONCRETO_NA_BAINHA, BainhaDaCapa
 
 BITOLAS_BORDA = (8.0, 10.0, 12.5)    # a capa tem de cobrir a barra e as duas telas
 BITOLAS_LIGACAO = (10.0, 12.5, 16.0)
+BITOLAS_TOPO = (6.3, 8.0, 10.0, 12.5)
+RAIO_DA_DOBRA = 3.0                  # bitolas, até o eixo: pino de 5φ do CA-50 (NBR 6118:2023, tabela 9.1)
+ENTRE_ESPERAS = 0.04                 # m, entre os eixos das barras do topo
 MAXIMO_NA_BORDA = 8                  # barras
 ENTRE_BARRAS = 0.05                  # m, na borda
 COBRIMENTO = 0.03                    # m, da barra ao pilar e à borda da laje
@@ -37,10 +45,12 @@ FCK_GRAUTE = 30.0                    # MPa (D-2979)
 FYD = dg.FYD
 MINIMA_NA_LIGACAO = 2
 LONGE_DO_CANTO = 0.10                # m, da face do pilar à bainha, fora das barras do canto dele
+JUNTO_DA_JUNTA = 0.01                # m, do topo da peça ao fundo da capa
 LADO_MINIMO = 1.0                    # m: o lado mais curto do contorno é dente, e a barra passa reto por ele
 DENTE = 0.30                         # m, até onde os dentes do contorno se alinham
 TELA_ALEM = 0.30                     # m, da tela além da faixa que a pede
 COSSENO_MINIMO = 0.5
+MESMA_LAJE = 0.01                    # m²: até aqui, a laje de duas repetições é a mesma
 GRUPO = "ligação do piso com o pilar"
 
 
@@ -57,6 +67,7 @@ class BarrasDaBorda:
     pecas: tuple                     # m, de cada barra da fila, com o traspasse
     traspasse: float
     curta: bool = False              # no canto reentrante, sem o comprimento para passar a força à fila vizinha
+    largura: float = 0.0             # PRE.23n: m, da cinta; 0 = na capa
 
     @property
     def adotada(self) -> float:
@@ -70,6 +81,30 @@ class BarrasDaBorda:
         """m, ao longo da fila, onde começa cada barra: a última acaba na ponta."""
         sobra = (sum(self.pecas) - self.comprimento) / max(len(self.pecas) - 1, 1)
         return [sum(self.pecas[:k]) - k * sobra for k in range(len(self.pecas))]
+
+
+@dataclass(frozen=True)
+class EsperaDoTopo:
+    """Uma barra que sai reta do topo do pilar e, na obra, dobra na capa. m, no canto da seção da peça."""
+    u: float
+    v: float
+    eixo: str                        # "u" ou "v": para onde dobra
+    sentido: float                   # +1 ou −1
+    phi: float                       # mm
+    embutida: float                  # do topo da peça para baixo
+    altura: float                    # do topo da peça ao eixo da aba
+    aba: float                       # da barra em pé à ponta
+
+    @property
+    def comprimento(self) -> float:
+        """De corte, pelo eixo, com a dobra, em cm inteiros."""
+        r = RAIO_DA_DOBRA * self.phi / 1000.0
+        return _para_cima(self.embutida + self.altura + self.aba - (2.0 - math.pi / 2.0) * r, 0.01)
+
+    @property
+    def para_fora(self) -> float:
+        """O que sai do topo antes de dobrar."""
+        return self.comprimento - self.embutida
 
 
 @dataclass(frozen=True)
@@ -90,17 +125,45 @@ class LigacaoDoPilar:
     bainha: float = 0.0              # m, o diâmetro interno
     bainhas: tuple = ()              # `BainhaDaCapa`, uma por barra e repetição
     cruza: bool = False              # com a bainha de uma viga, na outra direção e na mesma altura
+    esperas: tuple = ()              # PRE.23o: `EsperaDoTopo`, no pilar que termina no piso; `a`, `b`, `posicoes` e as bainhas ficam vazios
     motivo: str = ""                 # por que não se detalha
 
     @property
     def comprimento(self) -> float:
+        if self.esperas:
+            return self.esperas[0].comprimento
         return math.dist(self.a, self.b) if self.a else 0.0
+
+
+@dataclass(frozen=True)
+class BarraDaPonta:
+    """PRE.23n: a barra na junta entre dois painéis alveolares, sobre a viga. De `a`, dentro da junta, a `b`: na outra junta, em frente, ou na cinta, com
+    o gancho deitado até `gancho`."""
+    laje_id: str
+    a: tuple
+    b: tuple
+    phi: float
+    necessaria: float                # cm²
+    na_junta: float                  # m, da ponta do painel para dentro dela
+    na_cinta: float                  # m, de concreto entre as pontas ou, com gancho, da ponta ao fim da barra
+    gancho: tuple = ()
+
+    @property
+    def pontos(self) -> list:
+        return [self.a, self.b, *([self.gancho] if self.gancho else [])]
+
+    @property
+    def comprimento(self) -> float:
+        """De corte, pelo eixo, em cm inteiros."""
+        p = self.pontos
+        r = RAIO_DA_DOBRA * self.phi / 1000.0
+        return _para_cima(sum(math.dist(x, y) for x, y in zip(p, p[1:])) - (len(p) - 2) * (2.0 - math.pi / 2.0) * r, 0.01)
 
 
 @dataclass(frozen=True)
 class ArmaduraDoPiso:
     pavimento_id: str
-    capa: float
+    capa: float                      # sem ela, a altura da cinta
     fck: float
     bordas: tuple = ()
     ligacoes: tuple = ()
@@ -108,6 +171,8 @@ class ArmaduraDoPiso:
     tela_nec: float = 0.0            # cm²/m
     onde: tuple = ()                 # polígonos (shapely) da tela a mais
     avisos: tuple = ()
+    cinta: bool = False              # PRE.23n: laje sem capa, com o aço na cinta sobre as vigas
+    pontas: tuple = ()               # `BarraDaPonta`
 
 
 def _area(phi: float) -> float:
@@ -119,25 +184,46 @@ def _para_cima(v: float, passo: float = 0.05) -> float:
 
 
 def do_edificio(projeto, edificio, diafragmas, ocupadas=None, pavimentos=None) -> list[ArmaduraDoPiso]:
-    """Uma por planta com painéis e diafragma verificado. `ocupadas`: {id do pilar: [BainhaDaCapa]}, as da armadura das vigas."""
+    """Uma por planta com painéis e diafragma verificado, toda com capa ou toda sem ela (na cinta, D-4210). `ocupadas`: {id do pilar: [BainhaDaCapa]}, as da armadura das vigas."""
     por_pav: dict[str, list] = {}
     for d in diafragmas or ():
         por_pav.setdefault(d.pavimento_id, []).append(d)
-    return [_do_piso(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) for pav in edificio.pavimentos
-            if any(not d.motivo for d in por_pav.get(pav.id, ())) and (pavimentos is None or pav.id in pavimentos)]
+    from estructo.lajes import diafragma_cinta as dc
+    return [(_do_piso if capa else dc.do_piso)(projeto, edificio, pav, por_pav[pav.id], ocupadas or {}) for pav in edificio.pavimentos
+            if any(not d.motivo for d in por_pav.get(pav.id, ())) and (pavimentos is None or pav.id in pavimentos)
+            and (capa := com_capa(pav)) is not None]
+
+
+def com_capa(pav) -> bool | None:
+    """Se as lajes de painéis do pavimento têm capa; None: umas têm e outras não."""
+    deles = {float(x.nervura.capa) > 0.0 for x in pav.lajes if x.contorno and al.e_de_paineis(x)}
+    return deles.pop() if len(deles) == 1 else None
 
 
 def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
     piso = dg.Piso(edificio, pav, 1)
+    outros = [dg.Piso(edificio, pav, k) for k in sorted({d.ocorrencia for d in lista} - {1})]
+    if any(x.tudo.symmetric_difference(piso.tudo).area > MESMA_LAJE or [c for _p, c in x.capas] != [c for _p, c in piso.capas] for x in outros):
+        return ArmaduraDoPiso(pav.id, 0.0, piso.fck, avisos=("a laje muda entre as repetições do pavimento, e a armadura do diafragma não foi desenhada: "
+                                                              "separe-as em pavimentos diferentes",))
     capa, valem = min(c for _p, c in piso.capas), [d for d in lista if not d.motivo]
-    avisos = [f"vento a {d.direcao}{f', {d.ocorrencia}ª repetição' if d.ocorrencia > 1 else ''}: {d.motivo}; o aço dessa direção não está no desenho"
+    avisos = [f"vento a {d.direcao}{f', {d.ocorrencia}ª repetição' if d.ocorrencia > 1 else ''}{f', pedaço {d.pedaco}' if d.pedaco else ''}: {d.motivo}; o aço dessa direção não está no desenho"
               for d in lista if d.motivo]
     if any(not d.ok for d in valem):
         avisos.append("a capa não leva a compressão das juntas: aumente a espessura dela")
-    pilares = _pilares_no_piso(edificio, pav)
-    bordas, faltas = _bordas(piso, pilares, valem)
-    ligacoes = tuple(_ligacao(projeto, edificio, pav, q, piso, capa, valem, ocupadas.get(q.id, ())) for q in edificio.pilares
-                     if any(k == q.id for d in valem for k, _f in d.por_pilar))
+    pilares = dg.secoes_dos_pilares(edificio, [i.cota for i in edificio.instancias_de(pav.id)])
+    bordas, faltas, ligacoes = (), [], []
+    partes = [(k, piso.so(k), [d for d in valem if d.pedaco == k]) for k in sorted({d.pedaco for d in valem})]
+    for k, este, deles in partes:
+        mais, falta = _bordas(este, pilares, deles)
+        bordas += mais
+        faltas += [f"pedaço {k}, {x}" if k else x for x in falta]
+        ligacoes += [_ligacao(projeto, edificio, pav, q, este, min(c for _p, c in este.capas), deles, ocupadas.get(q.id, ())) for q in edificio.pilares
+                     if any(i == q.id for d in deles for i, _f in d.por_pilar)]
+    pior = max(valem, key=lambda d: d.viga_kn)
+    if pior.viga:
+        avisos.append(f"as vigas que ligam a laje ao resto do piso levam até {dg._n(pior.viga_kn / dg.KN_POR_TF)} tf no plano ({pior.viga}): a ligação delas com os "
+                      "pilares não está neste desenho")
     sem_capa = [v.nome for v in pav.vigas if float(getattr(v, "capa_h", 0.0) or 0.0) <= 0.0]
     if sem_capa:
         avisos.append(f"{', '.join(sem_capa)}: viga sem capa no modelo. As barras passam por cima dela: preveja a capa sobre a viga")
@@ -153,10 +239,10 @@ def _do_piso(projeto, edificio, pav, lista, ocupadas) -> ArmaduraDoPiso:
     tela, onde = "", ()
     if nec > 0.0:
         tela = next((t for t in sorted(TELAS_Q, key=area_tela) if area_tela(t) >= nec - 1e-9), "")
-        onde = _onde_a_tela(piso, valem)
+        onde = tuple(p for _k, este, deles in partes for p in _onde_a_tela(este, deles))
         if not tela:
             avisos.append(f"a junta pede {dg._n(nec)} cm²/m de tela, mais que a maior: aumente a capa")  # noqa: SLF001
-    return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, ligacoes, tela, nec, onde, tuple(dict.fromkeys(avisos)))
+    return ArmaduraDoPiso(pav.id, capa, piso.fck, bordas, tuple(ligacoes), tela, nec, onde, tuple(dict.fromkeys(avisos)))
 
 
 # --- borda ---------------------------------------------------------------------------------------------------------------
@@ -198,10 +284,9 @@ def _juntar(m, n) -> tuple:
     return a, (a[0] + ux * s, a[1] + uy * s)
 
 
-def _bordas(piso, pilares: dict, lista) -> tuple[tuple, list[str]]:
-    avisos, contornos = [], unary_union(list(pilares.values())) if pilares else Polygon()
-    miolo = piso.tudo.buffer(-COBRIMENTO, join_style=2).difference(contornos.buffer(COBRIMENTO))
-    todos, com_aco = lados(piso.tudo), {}
+def _com_aco(todos, lista) -> dict[int, tuple]:
+    """{lado: (a, b, versor, para dentro, cm², z da conta, até as filas vizinhas)} dos que o vento traciona."""
+    com_aco = {}
     for k, (a, b) in enumerate(todos):
         u, nec, z = _versor(a, b), 0.0, 0.0
         for d in lista:
@@ -213,6 +298,14 @@ def _bordas(piso, pilares: dict, lista) -> tuple[tuple, list[str]]:
             # no canto reentrante a força passa para a fila vizinha, afastada do comprimento do lado entre as duas
             alem = [_degrau(todos, k, s) for s in (-1, 1)]
             com_aco[k] = (a, b, u, (-u[1], u[0]), nec, z, alem)
+    return com_aco
+
+
+def _bordas(piso, pilares: dict, lista) -> tuple[tuple, list[str]]:
+    avisos, contornos = [], unary_union(list(pilares.values())) if pilares else Polygon()
+    miolo = piso.tudo.buffer(-COBRIMENTO, join_style=2).difference(contornos.buffer(COBRIMENTO))
+    todos = lados(piso.tudo)
+    com_aco = _com_aco(todos, lista)
     feitas: dict = {}
     centros: dict = {}               # o maior de cada lado até aqui: só cresce, e por isso a conta fecha
     for _volta in range(60):
@@ -282,11 +375,23 @@ def _do_lado(a, b, u, dentro, nec: float, z: float, oposta: float | None, alem, 
         return (f"{dg._n(nec)} cm² não cabem em {MAXIMO_NA_BORDA} barras: aumente a altura do piso na direção do vento ou a rigidez dos pilares"  # noqa: SLF001
                 if muitas else "não há faixa de laje livre dos pilares para as barras")
     _as, n, phi, recuo, pede = melhor
-    lt = _para_cima(max(ALFA_0T * anc.lb(fck, phi) / 1000.0, 15.0 * phi / 1000.0, 0.20))
+    lt = traspasse(fck, phi)
     fim = _pontas(a, b, u, dentro, recuo, (n - 1) * ENTRE_BARRAS, miolo, [None if x is None else lt + x + recuo for x in alem])
     if fim is None:
         return "uma abertura interrompe as barras: ligue os dois lados dela com um reforço em volta"
     return BarrasDaBorda(*fim[:2], dentro, recuo, pede, phi, n, dividir(math.dist(*fim[:2]), lt), lt, fim[2])
+
+
+def _entre_as_barras(borda: BarrasDaBorda, pontos) -> float:
+    """m, de través, da barra mais isolada, da borda ou da ligação (em `pontos`), à mais perto das outras: o que o traspasse cresce quando elas não se encostam
+    (EN 1992-1-1:2004, 8.7.2(3))."""
+    ds = [(p[0] - borda.a[0]) * borda.dentro[0] + (p[1] - borda.a[1]) * borda.dentro[1] for p in pontos]
+    da_borda = [i * ENTRE_BARRAS for i in range(borda.n)]
+    return max(*(min(abs(d - q) for q in da_borda) for d in ds), *(min(abs(d - q) for d in ds) for q in da_borda))
+
+
+def traspasse(fck: float, phi: float) -> float:
+    return _para_cima(max(ALFA_0T * anc.lb(fck, phi) / 1000.0, 15.0 * phi / 1000.0, 0.20))
 
 
 def _linha(a, b, dentro, d: float) -> tuple:
@@ -346,37 +451,33 @@ def _onde(a, b, planta) -> str:
 
 
 # --- ligação com o pilar -------------------------------------------------------------------------------------------------
-def _pilares_no_piso(edificio, pav) -> dict:
-    """{id: contorno em planta} dos pilares que chegam ao piso ou passam por ele, em todas as repetições."""
-    from estructo.geometria.solidos import solidos_do_pilar
-    cotas, saida = [i.cota for i in edificio.instancias_de(pav.id)], {}
-    for q in edificio.pilares:
-        aqui = [p for p in solidos_do_pilar(edificio, q) if any(p.z0 - 0.05 <= z <= p.z1 + 0.05 for z in cotas)]
-        if aqui:
-            saida[q.id] = unary_union([Polygon(p.contorno) for p in aqui])
-    return saida
-
-
 def as_da_ligacao(n: float, v: float, faces: int) -> float:
     """cm², para a força `n` ao longo das barras e `v` de través, com laje em 1 ou 2 faces do pilar."""
     return (abs(n) + abs(v) / (faces * MU_PILAR)) / FYD * 10.0
 
 
-def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas) -> LigacaoDoPilar:
-    from estructo.geometria.solidos import PilarDeAco, solidos_do_pilar
+def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas, corre: BarrasDaBorda | None = None, na: str = "capa") -> LigacaoDoPilar:
+    """`corre`, na cinta (`na`) que o pilar interrompe: as `BarrasDaBorda`, cuja força as da ligação também levam."""
+    from estructo.geometria.solidos import PilarDeAco
     from estructo.modelo import pecas_pre_moldadas as pc
+    from estructo.modelo import topo_na_capa
     vazia = LigacaoDoPilar(pilar.id, pilar.nome)
     if not pc._pre_moldada(pilar):  # noqa: SLF001
         return replace(vazia, motivo="o pilar não é pré-moldado")
-    prismas = solidos_do_pilar(edificio, pilar)
+    prismas = topo_na_capa.solidos(edificio, pilar)
     if getattr(pilar, "inclinado", False) or any(isinstance(p, PilarDeAco) for p in prismas):
         return replace(vazia, motivo="pilar inclinado ou de aço")
     raio = pc.diametro_do_furo(BITOLAS_LIGACAO[0] / 1000.0, pc._criterio("pre_moldados_furo_pino", edificio, projeto.criterios)) / 2.0  # noqa: SLF001
     cotas = [(i.cota - capa / 2.0, i.cota) for i in edificio.instancias_de(pav.id)]
     topo = max(p.z1 for p in prismas)
-    if any(topo - z < raio + CONCRETO_NA_BAINHA - 1e-3 for z, _n in cotas):
-        return replace(vazia, motivo="o pilar termina neste piso, sem concreto para a bainha: a força tem de ir pelas vigas e pelos pinos dos consolos")
-    secoes = [next((p.contorno for p in prismas if p.z0 - 1e-3 <= z < p.z1), None) for z, _n in cotas]
+    no_topo = any(topo - z < raio + CONCRETO_NA_BAINHA - 1e-3 for z, _n in cotas)
+    if no_topo:
+        if len(cotas) > 1:
+            return replace(vazia, motivo="o pilar termina numa das repetições do pavimento: separe-a, para a ligação do topo dele")
+        if not -JUNTO_DA_JUNTA <= cotas[0][1] - capa - topo <= JUNTO_DA_JUNTA:
+            return replace(vazia, motivo="o topo do pilar não está no fundo da capa (lajes em volta com níveis ou capas diferentes, outro pilar em cima dele ou topo digitado): a força "
+                           "tem de ir pelas vigas e pelos pinos")
+    secoes = [next((p.contorno for p in prismas if p.z0 - 1e-3 <= min(z, topo - 0.01) < p.z1), None) for z, _n in cotas]
     if None in secoes:
         return replace(vazia, motivo="o pilar não passa por este piso")
     if any(Polygon(x).symmetric_difference(Polygon(secoes[0])).area > 1e-4 for x in secoes[1:]):
@@ -389,20 +490,25 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas) 
     if Polygon(local).area < 0.98 * (faces[0][1] - faces[0][0]) * (faces[1][1] - faces[1][0]):
         return replace(vazia, motivo="a seção do pilar não é retangular")
     casos = [(fx * c + fy * s, -fx * s + fy * c) for d in lista for k, f in d.por_pilar if k == pilar.id for fx, fy in f]
+    if no_topo:
+        return _no_topo(vazia, pilar, piso, capa, cotas[0][1] - topo, faces, canto, casos, float(edificio.pre_moldado.pilar.fck))
     fck_no_pilar = min(FCK_GRAUTE, float(edificio.pre_moldado.pilar.fck))
 
     def mundo(u, v):
         return pilar.x + u * c - v * s, pilar.y + u * s + v * c
-    opcoes, porque, laje = [], [(3, "não há laje ao lado do pilar para ancorar as barras")], prep(piso.tudo.buffer(1e-3))
+    opcoes, porque, laje = [], [(3, f"não há {'laje' if na == 'capa' else na} ao lado do pilar para ancorar as barras")], prep(piso.tudo.buffer(1e-3))
     biela = dg.resistencias(piso.fck, capa)[1]                # kN/m, como nas juntas (NBR 6118:2023, 17.4.2.2)
     for k, eixo in enumerate(("u", "v")):
+        if corre and abs(corre.dentro[0] * (c, -s)[k] + corre.dentro[1] * (s, c)[k]) > 0.04:
+            porque.append((4, "a cinta não corre ao longo de um dos eixos dele, e as barras de borda param nele"))
+            continue
         de, ate = faces[k]
         t0, t1 = faces[1 - k]
 
         def ponto(ao_longo, de_traves, k=k):
             return mundo(ao_longo, de_traves) if k == 0 else mundo(de_traves, ao_longo)
         for phi in BITOLAS_LIGACAO:
-            lb = _para_cima(anc.lb(piso.fck, phi) / 1000.0)
+            lb = traspasse(piso.fck, max(phi, corre.phi)) if corre else _para_cima(anc.lb(piso.fck, phi) / 1000.0)
             furo = pc.diametro_do_furo(phi / 1000.0, 2.0 * raio)
             r = COBRIMENTO + phi / 2000.0
 
@@ -411,22 +517,27 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas) 
                 return all(laje.covers(Polygon([ponto(x, p - r), ponto(x + sg * (lb + COBRIMENTO), p - r), ponto(x + sg * (lb + COBRIMENTO), p + r), ponto(x, p + r)]))
                            for x, sg in (((de, -1.0), (ate, 1.0))[i] for i in lados_))
             dela = [b for b in ocupadas if b.eixo == eixo and any(abs(b.cota - z) < (b.diametro + furo) / 2.0 + CONCRETO_NA_BAINHA for z, _q in cotas)]
-            for faces_com_laje in ((0, 1), (0,), (1,)):
+            for faces_com_laje in ((0, 1),) if corre else ((0, 1), (0,), (1,)):
                 faixa = _faixa(t0, t1, lambda p, f=faces_com_laje, na_laje=na_laje: na_laje(f, p))
                 if faixa is None:
                     continue
                 if len(faces_com_laje) == 1 and ate - de - COBRIMENTO < anc.lb(fck_no_pilar, phi) / 1000.0 - 1e-9:
                     porque.append((2, "a barra não ancora na largura do pilar: alargue-o ou use placa e porca na face de fora"))
                     continue
-                nec, n_kn, v_kn = max((as_da_ligacao(f[k], f[1 - k], len(faces_com_laje)), abs(f[k]), abs(f[1 - k])) for f in casos)
-                if v_kn > biela * (faixa[1] - faixa[0] + 2.0 * r) * len(faces_com_laje):
-                    porque.append((0, "o concreto da capa encostado no pilar não leva a força de través: aumente a capa ou alargue o pilar"))
+                nec, n_kn, v_kn = max((as_da_ligacao(f[k], f[1 - k], len(faces_com_laje)) + (corre.necessaria if corre else 0.0), abs(f[k]), abs(f[1 - k])) for f in casos)
+                if max(abs(f[1 - k]) for f in casos) > biela * (faixa[1] - faixa[0] + 2.0 * r) * len(faces_com_laje):
+                    porque.append((0, f"o concreto da {na} encostado no pilar não leva a força de través: aumente a {na} ou alargue o pilar"))
                     continue
                 n = max(math.ceil(nec / _area(phi) - 1e-9), MINIMA_NA_LIGACAO)
                 posicoes = _lugares(n, t0, t1, furo, dela, canto[1 - k], faixa)
                 if posicoes is None:
                     porque.append((1, f"{n} bainhas de ø{furo * 1000:.0f} mm não cabem na largura do pilar que tem laje ao lado, com as que já passam"))
                     continue
+                if corre:
+                    lb = _para_cima(traspasse(piso.fck, max(phi, corre.phi)) + _entre_as_barras(corre, [ponto((de + ate) / 2.0, p) for p in posicoes]))
+                    if not all(na_laje(faces_com_laje, p, lb) for p in posicoes):
+                        porque.append((2, "o traspasse com as barras da borda não cabe na cinta"))
+                        continue
                 cruza = any(b.eixo != eixo and any(abs(b.cota - z) < (b.diametro + furo) / 2.0 for z, _q in cotas) for b in ocupadas)
                 pontas = [x + sg * lb if i in faces_com_laje else x - sg * COBRIMENTO for i, (x, sg) in enumerate(((de, -1.0), (ate, 1.0)))]
                 bainhas = tuple(BainhaDaCapa(pilar.id, round(z, 4), eixo, round(p - canto[1 - k], 4), furo, phi, GRUPO, min(p - t0, t1 - p), topo - z, nivel)
@@ -437,6 +548,72 @@ def _ligacao(projeto, edificio, pav, pilar, piso, capa: float, lista, ocupadas) 
                 opcoes.append(((cruza, n * _area(phi) * x.comprimento), len(opcoes), x))
                 break
     return min(opcoes)[2] if opcoes else replace(vazia, motivo=min(porque)[1])
+
+
+def as_no_topo(n: float, v: float, lados_: int) -> float:
+    """cm² de cada lado para onde as barras dobram: na face do pilar, a de `as_da_ligacao` com a tração toda num lado só; na junta horizontal do topo, a
+    resultante por atrito-cisalhamento, com as barras de todos os lados."""
+    na_face = (abs(n) + abs(v) / (lados_ * MU_PILAR)) / FYD * 10.0
+    return max(na_face, math.hypot(n, v) / (MU_PILAR * FYD) * 10.0 / lados_)
+
+
+def _no_topo(vazia, pilar, piso, capa: float, sobre: float, faces, canto, casos, fck_pilar: float) -> LigacaoDoPilar:
+    """A ligação do pilar que termina no fundo da capa. `sobre`: m, do topo da peça ao nível do piso."""
+    c, s = math.cos(pilar.angulo), math.sin(pilar.angulo)
+    laje = prep(piso.tudo.buffer(1e-3))
+    altura = sobre - capa / 2.0                               # a aba fica no meio da capa
+    bitolas = [phi for phi in BITOLAS_TOPO if RAIO_DA_DOBRA * phi / 1000.0 <= altura + 1e-9]
+    bitolas = bitolas[1:] or bitolas                          # a de 6,3 entorta no transporte: só na capa em que a de 8 não dobra
+    if not bitolas:
+        return replace(vazia, motivo="a capa é fina para dobrar as barras do topo do pilar: use pelo menos 4 cm")
+    biela = dg.resistencias(piso.fck, capa)[1]
+    opcoes, porque = [], [(3, "não há laje ao lado do pilar para ancorar as barras")]
+    for k, eixo in enumerate(("u", "v")):
+        (de, ate), (t0, t1) = faces[k], faces[1 - k]
+        dentro = min(LONGE_DO_CANTO, (ate - de) / 3.0)        # da face à barra em pé, por dentro das longitudinais dele
+
+        def ponto(ao_longo, de_traves, k=k):
+            u, v = (ao_longo, de_traves) if k == 0 else (de_traves, ao_longo)
+            return pilar.x + u * c - v * s, pilar.y + u * s + v * c
+        for phi in bitolas:
+            lb = _para_cima(anc.lb(piso.fck, phi) / 1000.0)
+            r = COBRIMENTO + phi / 2000.0
+
+            def na_laje(lados_, p, lb=lb, r=r, de=de, ate=ate, dentro=dentro, ponto=ponto):
+                """Se a barra em `p`, do pé dela à ponta, tem laje em volta em todos os lados de `lados_`."""
+                return all(laje.covers(Polygon([ponto(x - sg * dentro, p - r), ponto(x + sg * (lb + COBRIMENTO), p - r), ponto(x + sg * (lb + COBRIMENTO), p + r),
+                                                ponto(x - sg * dentro, p + r)])) for x, sg in (((de, -1.0), (ate, 1.0))[i] for i in lados_))
+            for com_laje in ((0, 1), (0,), (1,)):
+                faixa = _faixa(t0, t1, lambda p, f=com_laje, na_laje=na_laje: na_laje(f, p))
+                if faixa is None:
+                    continue
+                nec, n_kn, v_kn = max((as_no_topo(f[k], f[1 - k], len(com_laje)), abs(f[k]), abs(f[1 - k])) for f in casos)
+                if max(abs(f[1 - k]) for f in casos) > biela * (faixa[1] - faixa[0] + 2.0 * r) * len(com_laje):
+                    porque.append((0, "o concreto da capa encostado no pilar não leva a força de través: aumente a capa ou alargue o pilar"))
+                    continue
+                n = max(math.ceil(nec / _area(phi) - 1e-9), MINIMA_NA_LIGACAO)
+                posicoes = _lugares_no_topo(n, t0, t1, faixa)
+                if posicoes is None:
+                    porque.append((1, f"{n} barras ø {dg._n(phi, 1).removesuffix(',0')} de cada lado não cabem no topo do pilar"))  # noqa: SLF001
+                    continue
+                embutida = _para_cima(anc.lb(fck_pilar, phi, boa_aderencia=False) / 1000.0)      # a peça é concretada deitada (9.3.2.1)
+                esperas = tuple(EsperaDoTopo(*(round(q - x, 4) for q, x in zip((pe, p) if k == 0 else (p, pe), canto)), eixo, sg, phi, embutida, round(altura, 4),
+                                             round(dentro + lb, 4))
+                                for i in com_laje for pe, sg in (((de + dentro, -1.0), (ate - dentro, 1.0))[i],) for p in posicoes)
+                x = replace(vazia, n_kn=n_kn, v_kn=v_kn, necessaria=nec * len(com_laje), phi=phi, n=len(esperas), eixo=eixo, ancoragem=lb, passa=len(com_laje) == 2,
+                            esperas=esperas)
+                opcoes.append((len(esperas) * _area(phi) * x.comprimento, len(opcoes), x))
+                break
+    return min(opcoes)[2] if opcoes else replace(vazia, motivo=min(porque)[1])
+
+
+def _lugares_no_topo(n: int, t0: float, t1: float, faixa: tuple) -> list[float] | None:
+    """m, no eixo local, das `n` barras de um lado: por igual, longe das faces de través, onde a laje as cobre."""
+    margem = min(LONGE_DO_CANTO, (t1 - t0) / 4.0)
+    a, b = max(t0 + margem, faixa[0]), min(t1 - margem, faixa[1])
+    if b - a < (n - 1) * ENTRE_ESPERAS - 1e-6:
+        return None
+    return [round(a + (b - a) * i / (n - 1), 4) for i in range(n)]
 
 
 def _faixa(t0: float, t1: float, serve) -> tuple | None:
@@ -496,6 +673,11 @@ def _onde_a_tela(piso, lista) -> tuple:
                                                                                   (s1 + TELA_ALEM, longe), (s0 - TELA_ALEM, longe))]))
     x = paineis.intersection(unary_union(faixas)) if faixas else Polygon()
     return tuple(g for g in getattr(x, "geoms", [x]) if g.geom_type == "Polygon" and g.area > 0.01)
+
+
+def esperas(lista) -> dict[str, tuple]:
+    """{id do pilar: (EsperaDoTopo, …)} dos que terminam no piso."""
+    return {lig.pilar_id: lig.esperas for x in lista for lig in x.ligacoes if lig.esperas}
 
 
 def bainhas(lista) -> dict[str, list]:

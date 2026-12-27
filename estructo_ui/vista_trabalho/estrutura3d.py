@@ -12,16 +12,22 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
                                QWidget)
 
+from estructo.aplicacoes import cores_aco as ca
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import comandos as cm
+from estructo.modelo import layers_modelo as lm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo.elementos import NATUREZAS_CARGA
 from estructo.unidades import formatar_numero
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
+from estructo_ui.legenda_mapa import LegendaMapa
+from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone
+from estructo_ui.vista_trabalho import ajuste as aj
+from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
 
@@ -280,6 +286,10 @@ class Modo3D:
             barra.insertAction(antes, acao)
             acao.setVisible(False)
             self.acoes[nome] = acao
+        self.acao_tabela = QAction(icone("tabela_cargas"), "Tabela de nós", self, visible=False,
+                                   toolTip="Todos os nós com as coordenadas e o vínculo. Aceita colar de uma planilha.")
+        self.acao_tabela.triggered.connect(self.abrir_tabela)
+        barra.insertAction(antes, self.acao_tabela)
         self.painel_nos = PainelNos()
         self.painel_nos.aplicarNo.connect(self.aplicar_no)
         self.painel_nos.mover.connect(lambda destino: self.mover_no(self.painel_nos.pontos[0], destino))
@@ -306,7 +316,16 @@ class Modo3D:
         self.plano.escolhaAlterada.connect(self._mudar_plano)
         self.caixa_nomes = QCheckBox("Nomes dos nós", checked=True)
         self.caixa_nomes.toggled.connect(self._mostrar_nomes)
-        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes):
+        self.cor_por = ""                                  # AS.8b: o campo que dá a cor; vazio, o layer
+        self.cores_desligadas: dict[str, frozenset] = {}
+        self.escolha_das_cores = CampoEscolha([("Layers", ""), *((nome, c) for c, nome in ca.NOMES.items())], "")
+        self.escolha_das_cores.setToolTip("A cor das peças de aço: a do layer, a do lote ou a da fase de montagem")
+        self.escolha_das_cores.escolhaAlterada.connect(self.colorir_por)
+        self.legenda_mapa = LegendaMapa(self.quadro_3d, self.quadro_3d)
+        self.legenda_mapa.criterioEscolhido.connect(self.colorir_por)
+        self.legenda_mapa.classeLigada.connect(self._ligar_classe)
+        self.legenda_mapa.fecharPedido.connect(lambda: self.colorir_por(""))
+        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes, QLabel(" Cores"), self.escolha_das_cores):
             linha.addWidget(w)
         linha.addStretch(1)
         return self.opcoes_3d
@@ -321,6 +340,35 @@ class Modo3D:
             self._trocar_quadro(True)
         self._mostrar(enquadrar=True)
 
+    def colorir_por(self, campo: str) -> None:
+        """AS.8b: as peças do 3D na cor do lote ou da fase; "" volta à do layer."""
+        self.cor_por = campo
+        if campo and not self.em_3d:
+            self.abrir_3d()
+        self._pintar()
+
+    def _ligar_classe(self, chave: str, ligada: bool) -> None:
+        atuais = self.cores_desligadas.get(self.cor_por, frozenset())
+        self.cores_desligadas[self.cor_por] = atuais - {chave} if ligada else atuais | {chave}
+        self._pintar()
+
+    def _pintar(self) -> None:
+        """A cor de cada peça de aço, pelo modelo de agora: no plano, a do layer; no 3D, a escolhida, com a legenda."""
+        self.escolha_das_cores.definir_valor(self.cor_por)
+        self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
+        if self.cor_por:
+            pintura = ca.pintura(self.edificio, self.cor_por, self.quadro_3d.conteudo.solidos, self.projeto.criterios)
+            classes, desligadas = ca.classes(self.edificio, self.cor_por, pintura.por_solido), self.cores_desligadas.get(self.cor_por, frozenset())
+            cores = ca.cores(pintura.por_solido, classes, desligadas)
+            self.quadro_3d.cores = self.quadro_plano.cores | {i: cores.get(i, CORES.borda_forte) for i in pintura.valores}
+            partes = {i: tuple((t.caixa, cores.get(t.solido, CORES.borda_forte)) for t in ts) for i, ts in pintura.trechos.items()}
+            self.legenda_mapa.oferecer(tuple(ca.NOMES.items()))
+            self.legenda_mapa.mostrar(self.cor_por, classes, pintura.contar(), desligadas, False)
+        else:
+            partes = {}
+            self.legenda_mapa.hide()
+        self.quadro_3d.definir_partes(partes)
+
     def _trocar_quadro(self, em_3d: bool) -> None:
         self.em_3d = em_3d
         self.pilha.setCurrentWidget(self.quadro)
@@ -330,6 +378,7 @@ class Modo3D:
             self.acoes[nome].setVisible(not em_3d)
         for nome in SO_3D:
             self.acoes[nome].setVisible(em_3d)
+        self.acao_tabela.setVisible(em_3d)
         self.opcoes_3d.setVisible(em_3d)
         self.painel_nos.setVisible(em_3d)
         self._mostrar_ou_nao_propriedades()
@@ -339,7 +388,7 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, *lgm.TIPOS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
             ferramenta = qd.BARRA
         if not em_3d and ferramenta in SO_3D:
             ferramenta = qd.SELECIONAR
@@ -353,6 +402,7 @@ class Modo3D:
         self.nivel.trocar_opcoes(niveis, next((c for _n, c in niveis if abs(c - atual) < 1e-6), None))
         self.quadro_3d.cota, self.quadro_3d.divisoes = atual, self.divisoes.value()
         self.quadro_3d.definir_conteudo(e, enquadrar)
+        self._pintar()                                          # com os sólidos que acabaram de ser montados
         self.arvore.setCurrentItem(self.item_3d)
         existem = [n.ponto for n in e.nos]
         self.quadro_3d.nos_escolhidos = [p for p in self.quadro_3d.nos_escolhidos if any(math.dist(p, q) <= nm.MESMO_NO for q in existem)]
@@ -382,19 +432,27 @@ class Modo3D:
             ja = next((q for q in atuais if math.dist(p, q) <= nm.MESMO_NO), None)
             atuais.remove(ja) if ja is not None else atuais.append(p)
         self.quadro_3d.nos_escolhidos = atuais
+        self._largar_solda()                                # MET.36b
         self.definir_selecao(())
         self.elementoClicado.emit("", False)
 
     def _janela_escolheu(self, ids, pontos, somando: bool) -> None:
         """A janela escolhe as peças; só os nós, quando não há peça nela."""
         self.vai_ao_grupo = ""
+        if self.soldando:                                          # MET.41
+            self._pecas_da_solda(set(ids))
+            return
         if self.tipo_da_ligacao:
             self._pecas_da_ligacao(ids, True)
+            return
+        if self.ajuste:
+            self._pecas_do_ajuste(sorted(ids), janela=True)
             return
         if not ids:
             self._nos_escolhidos(pontos, somando)
             return
         self.quadro_3d.nos_escolhidos = []
+        self._largar_solda()
         self.definir_selecao(self.selecao | set(ids) if somando else ids)
         self.elementoClicado.emit("", False)
 
@@ -415,6 +473,8 @@ class Modo3D:
             if not self.lancar(*pontos):
                 self.quadro_3d.marcados = [pontos[0]]
                 self.quadro_3d.update()
+        elif self.ajuste:
+            self._pontos_do_ajuste(pontos)
         elif ferramenta == NO:
             self._fazer(lambda: nm.criar_no(self.edificio, pontos[0]), "Nó criado.")
         elif ferramenta == MOVER:
@@ -437,6 +497,12 @@ class Modo3D:
         return self._fazer(lambda: nm.definir(self.edificio, pontos, **self.painel_nos.valores()),
                            "Nó atualizado." if len(pontos) == 1 else f"{len(pontos)} nós atualizados.")
 
+    def abrir_tabela(self):
+        from estructo_ui.vista_trabalho.tabela_nos import DialogoTabelaNos
+        self.tabela_nos = DialogoTabelaNos(self.edificio, self.executor, self.recusa, self)
+        self.tabela_nos.open()
+        return self.tabela_nos
+
     def ligar_nos(self) -> None:
         """MET.29: a ligação dos nós escolhidos, na calculadora."""
         escolhidos = [n for n in self.quadro_3d.conteudo.nos if any(math.dist(n.ponto, p) <= nm.MESMO_NO for p in self.painel_nos.pontos)]
@@ -458,6 +524,8 @@ class Modo3D:
                                              self.campos["modo"].valor()), "1 cópia feita." if vezes == 1 else f"{vezes} cópias feitas.")
 
     def _previa_da_copia(self) -> None:
+        if self.ajuste or self.tipo_da_ligacao or self.ligacao is not None:            # a prévia é da ferramenta em uso
+            return
         copia = self.painel_nos.copia() if self.em_3d and self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
         self.quadro_3d.previa = []
         if copia is not None and math.hypot(*copia[0]) > bm.COMPRIMENTO_MINIMO:
@@ -467,7 +535,7 @@ class Modo3D:
         self.quadro_3d.update()
 
     def _ponto_digitado_3d(self) -> None:
-        if self.quadro_3d.ferramenta == qd.SELECIONAR:
+        if self.quadro_3d.ferramenta == qd.SELECIONAR and self.quadro_3d.alca is None:
             self.usar(qd.BARRA)
         try:
             p = e3.ponto_digitado(self.coordenada.text(), self.quadro_3d.ultimo_ponto, self.quadro_3d.cursor_no_espaco, self.quadro_3d.cota)
@@ -475,7 +543,8 @@ class Modo3D:
             self.avisar(str(erro).capitalize() + ".")
             return
         self.coordenada.clear()
-        self.quadro_3d.marcar(tuple(round(c, 6) + 0.0 for c in p))
+        p = tuple(round(c, 6) + 0.0 for c in p)
+        self.quadro_3d.soltar_alca(p) if self.quadro_3d.alca is not None else self.quadro_3d.marcar(p)
 
     def _funcao_no_3d(self, a, b, valores: dict) -> None:
         if self.em_3d and av.tipo_do_traco(self.edificio, a, b, valores["modo"], valores["perfil"]) == "Barra":

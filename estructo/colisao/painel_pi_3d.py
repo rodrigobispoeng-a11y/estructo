@@ -13,23 +13,24 @@ from dataclasses import replace
 
 from shapely.geometry import LineString, Polygon, box
 
+from estructo.colisao import alca_3d as a3
 from estructo.colisao import barra3d as b3
 from estructo.colisao import hospedeiro as hp
 from estructo.colisao import viga_pre_3d as vp3
-from estructo.concreto import alca_icamento as ai
 from estructo.lajes import junta_pi as jp
 from estructo.lajes.nervurada import TELAS_Q
-from estructo.lajes.painel_pi import ALCA_ATE_A_PONTA
 
 PASSO = 0.0005                          # m, entre os níveis tentados para a tela
 ANDA = 0.03                             # m, o mais que um fio anda de lado
 SOBE = 0.004                            # m, o mais que a tela sai do nível do desenho
+SOBE_APERTADA = 0.005                   # m, só onde ela não cabe com `SOBE` (PRE.23k)
+ENCOSTO = 1e-9                          # m, para o arredondamento não separar o que só se toca
+FRESTA = 1e-5                           # m, do fio que andou à barra de que ele desviou: encostado, o verificador o apontaria
 FIO_MINIMO = 0.10                       # m: pedaço menor, num recorte, não se põe
 MESA, CAPA = "TELA-MESA", "TELA-CAPA"
-ALCA, CONECTOR = "ALÇA", "CONECTOR"
-FOLGA_DA_ALCA = 0.002                   # m, às barras que correm ao lado dela
+CONECTOR = "CONECTOR"
+CANTONEIRA = "cantoneira"               # o `uso` da quina da cantoneira, que vai ao IFC e ao Viewer no lugar dela (PRE.23f)
 NA_VISTA = 0.0005                       # m
-ALCA_ANDA, FOLGA_DO_GANCHO = 0.04, 0.008      # m: o mais que a alça anda e o que o gancho do estribo toma ao lado dele
 
 
 def dados(prancha, nervuras: int, peca, secao, fora: float) -> dict:
@@ -129,47 +130,11 @@ def dentro_da_nervura(d: dict):
 
 # --- a alça e o conector das mesas ------------------------------------------------------------------------------------------
 def _alcas(d: dict, barras) -> list[b3.Barra3D]:
-    a = d.get("alca")
-    if not a:                                                           # sem alça ou desenho de antes da PRE.23d
+    """No eixo de cada nervura."""
+    if not d.get("alca"):                                               # sem alça ou desenho de antes da PRE.23d
         return []
-    phi, raio = a["phi"] / 1000.0, ai.pino(a["phi"]) / 2000.0
-    r, saida = raio + phi / 2, []                                       # no eixo; as duas pernas ficam a 2·r uma da outra
-    fundo, alto, ponta = d["altura"] - a["desce"], d["altura"] + ai.FORA, r + a["perna"]
-    lado = [(r, alto), (r, fundo), (ponta + r, fundo), (ponta + r, fundo + 2 * r), (ponta - 2 * phi, fundo + 2 * r)]
-    for y in d["eixos"]:
-        for ponta_do_painel, sentido in ((0.0, 1.0), (d["comprimento"], -1.0)):
-            para_fora = max(a["lugar"] - (ponta + r + phi / 2 + ALCA_ATE_A_PONTA), 0.0)
-            v = y + _ao_lado_das_barras(phi, ponta_do_painel + sentido * a["lugar"], y, fundo, barras)
-            x = ponta_do_painel + sentido * _entre_os_estribos(a["lugar"], r, phi, para_fora, _estribos(barras, y, ponta_do_painel))
-            pontos = [(x - u, v, z) for u, z in reversed(lado)] + [(x + u, v, z) for u, z in lado]
-            saida.append(b3.Barra3D(f"{ALCA}#{len(saida) + 1}", tuple(pontos), bitola=a["phi"], aco=b3.ACO_LISO, pino=ai.pino(a["phi"]),
-                                    envolvente=a["phi"], elemento=d["nome"], sai_por_cima=True))
-    return saida
-
-
-def _ao_lado_das_barras(phi: float, x: float, y: float, fundo: float, barras) -> float:
-    """m que a alça sai do eixo da nervura para não atravessar uma barra que corra nele: o menor, dentro dos estribos."""
-    ocupado = [(q, b.diametro() / 2000.0) for b in barras for q in
-               ((min(p[1] for p in b.pontos), max(p[1] for p in b.pontos)) if b.papel == "estribo" else {p[1] for p in b.pontos})
-               if b.papel == "estribo" or (max(p[2] for p in b.pontos[1:-1] or b.pontos) + b.bitola / 1000.0 > fundo and min(p[0] for p in b.pontos) < x < max(p[0] for p in b.pontos))]
-    tentativas = sorted((k * 0.001 for k in range(-round(ALCA_ANDA * 1000), round(ALCA_ANDA * 1000) + 1)), key=lambda v: (abs(v), -v))
-    return next((v for v in tentativas if all(abs(y + v - q) >= phi / 2 + r + FOLGA_DA_ALCA for q, r in ocupado)), 0.0)
-
-
-def _estribos(barras, y: float, ponta: float) -> set[tuple[float, float]]:
-    """(m até a ponta do painel, raio) dos estribos da nervura de eixo `y`."""
-    return {(round(abs(b.pontos[0][0] - ponta), 6), b.bitola / 2000.0) for b in barras
-            if b.papel == "estribo" and min(p[1] for p in b.pontos) < y < max(p[1] for p in b.pontos)}
-
-
-def _entre_os_estribos(x: float, r: float, phi: float, para_fora: float, estribos) -> float:
-    """O lugar mais perto de `x` (m da ponta) em que as duas pernas em pé passam ao lado dos estribos; `para_fora`: o que o gancho deixa ir
-    para a ponta."""
-    def falta(q: float) -> float:
-        return max((phi / 2 + re + FOLGA_DO_GANCHO - abs(q + lado * r - xe) for xe, re in estribos for lado in (-1.0, 1.0)), default=0.0)
-    passos = range(-int(min(para_fora, ALCA_ANDA) * 1000 + 1e-6), round(ALCA_ANDA * 1000) + 1)
-    tentativas = sorted((k * 0.001 for k in passos), key=lambda dx: (abs(dx), -dx))
-    return x + next((dx for dx in tentativas if falta(x + dx) <= 0.0), min(tentativas, key=lambda dx: falta(x + dx)))
+    lugares = [(y, no_fim, 1.0) for y in d["eixos"] for no_fim in (False, True)]
+    return a3.colocar(d["alca"], lugares, d["comprimento"], d["altura"], barras, d["nome"])
 
 
 def _lugares(d: dict) -> list:
@@ -196,6 +161,20 @@ def cantoneiras(d: dict) -> list[hp.Prisma]:
             z1 = alto if nome == "deitada" else alto - e
             saida.append(_ao_longo(f"cantoneira{k}:{nome}", ((y0, z), (y1, z), (y1, z1), (y0, z1)), x - comprimento / 2, x + comprimento / 2, 0.0))
     return saida
+
+
+def quinas(d: dict) -> list[b3.Barra3D]:
+    """PRE.23f: cada cantoneira pela quina de fora, para o IFC e o Viewer, com três pontos: as duas pontas dela, na borda da mesa e na face de
+    cima, e o fim da aba deitada na segunda ponta. A ordem das pontas põe a aba em pé para baixo no terceiro eixo."""
+    meia, aba, z = jp.CANTONEIRA[0] / 2, jp.CANTONEIRA[1], d["altura"]
+    return [b3.Barra3D(f"{CANTONEIRA.upper()}#{k}", ((x + s * meia, y, z), (x - s * meia, y, z), (x - s * meia, y + s * aba, z)), bitola=aba * 1000.0,
+                       aco=b3.ACO_LISO, uso=CANTONEIRA, elemento=d["nome"]) for k, (x, y, s) in enumerate(_lugares(d), 1)]
+
+
+def secao_da_cantoneira() -> list[tuple[float, float]]:
+    """(m da quina ao longo da aba deitada, m para baixo), em volta."""
+    _c, a, e = jp.CANTONEIRA
+    return [(0.0, 0.0), (a, 0.0), (a, e), (e, e), (e, a), (0.0, a)]
 
 
 # --- as telas ---------------------------------------------------------------------------------------------------------------
@@ -244,17 +223,26 @@ def _tela(d: dict, t: dict, barras) -> tuple[list, set]:
     postos = [_igualmente(x0, x1, s, phi), _igualmente(y0, y1, s, phi)]
     # os transversais, que vencem o vão entre as nervuras, em cima na capa; na mesa, a ordem e o nível com menos encontros
     ordens = (1.0,) if da_capa else (1.0, -1.0)
-    niveis = [0.0] if da_capa else [k * PASSO * lado for k in range(int(SOBE / PASSO) + 1) for lado in ((1.0, -1.0) if k else (1.0,))]
+    niveis = [0.0] if da_capa else [k * PASSO * lado for k in range(round(SOBE_APERTADA / PASSO) + 1) for lado in ((1.0, -1.0) if k else (1.0,))]
+    teto = math.inf
     if t["nome"] == MESA and d.get("conector"):                         # as pernas do conector ainda passam entre ela e a aba deitada
-        teto = d["altura"] - jp.CANTONEIRA[2] - (jp.PHI + b3.diametro_envolvente(jp.PHI)) / 2000.0 - nervuras / 2 - phi
-        niveis = [dz for dz in niveis if z + dz <= teto + 1e-9] or [-SOBE]
+        encostada = d["altura"] - jp.CANTONEIRA[2] - jp.PHI / 1000.0 - phi
+        teto = encostada - (b3.diametro_envolvente(jp.PHI) - jp.PHI) / 2000.0 - nervuras / 2
+        niveis = [dz for dz in niveis if z + dz <= encostada + 1e-9] or [-SOBE]
     melhor = None
     for dz in niveis:
+        apertos = (abs(dz) > SOBE + 1e-9) + (z + dz > teto + 1e-9)
         for em_cima in ordens:
             zs = z + dz + em_cima * phi / 2, z + dz - em_cima * phi / 2
-            lugares = [_desviados(p, o.ocupado(q, phi / 2 + nervuras), phi / 2, faixa)
-                       for p, o, q, faixa in zip(postos, (transversais, ao_longo), zs, ((x0, x1), (y0, y1)))]
-            nota = sum(n for _l, n, _a in lugares), abs(dz), sum(a for _l, _n, a in lugares)
+            lugares, encostados = [], 0
+            for p, o, q, faixa in zip(postos, (transversais, ao_longo), zs, ((x0, x1), (y0, y1))):
+                com_folga = _desviados(p, o.ocupado(q, phi / 2 + nervuras), phi / 2, faixa)
+                if com_folga[1]:                                        # não cabe com as saliências: vale o que só encosta
+                    justo = _desviados(p, o.ocupado(q, phi / 2 - ENCOSTO), phi / 2, faixa)
+                    if justo[1] < com_folga[1]:
+                        com_folga, encostados = justo, encostados + 1
+                lugares.append(com_folga)
+            nota = sum(n for _l, n, _a in lugares), encostados + apertos, abs(dz), sum(a for _l, _n, a in lugares)
             if melhor is None or nota < melhor[0]:
                 melhor = nota, zs, [x[0] for x in lugares]
     nota, (zt, zl), (xs, ys) = melhor
@@ -262,7 +250,7 @@ def _tela(d: dict, t: dict, barras) -> tuple[list, set]:
     ocupado, firmes = (o.ocupado(zl, phi / 2 + nervuras) for o in (ao_longo, sem_estribos))
     ys = [_desviados([v], firmes, phi / 2, (y0, y1))[0][0] if any(a + 1e-9 < v < b - 1e-9 for a, b in ocupado) else v for v in ys]
     # no meio da mesa o cobrimento é o que ela dá dos dois lados
-    aceito = None if da_capa else min(d["cobrimento"], d["fora"], d["mesa"] / 2 - phi - nota[1]) - 1e-6
+    aceito = None if da_capa else min(d["cobrimento"], d["fora"], d["mesa"] / 2 - phi - nota[2]) - 1e-6
     fios: list[b3.Barra3D] = []
     for sigla, lugares, corta in (("T", xs, lambda v: ((v, y0 - 1.0), (v, y1 + 1.0))), ("L", ys, lambda v: ((x0 - 1.0, v), (x1 + 1.0, v)))):
         n, zz = 0, zt if sigla == "T" else zl
@@ -292,7 +280,7 @@ def _desviados(lugares, ocupado, raio: float, faixa) -> tuple[list[float], int, 
     """(lugares, quantos fios ficaram sem lugar livre, m andados): cada fio no livre mais perto do dele, dentro da `faixa`."""
     saida, presos, andou = [], 0, 0.0
     for v in lugares:
-        livres = [q for q in (v, *(x for trecho in ocupado for x in trecho)) if abs(q - v) <= ANDA and faixa[0] + raio - 1e-9 <= q <= faixa[1] - raio + 1e-9
+        livres = [q for q in (v, *(x for a, b in ocupado for x in (a - FRESTA, b + FRESTA))) if abs(q - v) <= ANDA and faixa[0] + raio - 1e-9 <= q <= faixa[1] - raio + 1e-9
                   and not any(a + 1e-9 < q < b - 1e-9 for a, b in ocupado)]
         q = min(livres, key=lambda q: abs(q - v), default=v)
         saida.append(q)

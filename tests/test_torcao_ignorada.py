@@ -43,3 +43,13 @@ def test_quando_nao_avisa(desigual, nome, usa):
 @pytest.mark.parametrize("perfil", [W, 'L 2.1/2" × 1/4"', "TQ 80 × 2,00", "2U 150 × 50 × 3,00", "Ue 200 × 75 × 25 × 2,65"])
 def test_as_outras_secoes_tem_conta(perfil):
     assert ti.tem_conta(secao(perfil))
+
+
+def test_terca_continua_avisa_em_qualquer_secao():
+    """MET.9g: a conta dela não tem a torção. T de 10 % de 0,60·fy/1,10 no Ue."""
+    ue = "Ue 200 × 75 × 25 × 2,65"
+    s, esf = secao(ue), np.zeros((1, 3, 6))
+    esf[0, :, 3] = 0.10 * 0.60 * 345.0 / 1.10 * 1e3 * s.j / s.tf
+    vs = [Verificacao("Flexão no plano da alma (Mx)", 0.6, 1.0, "", 0.6, "ELU 1")]
+    assert "gasta 10 % da resistência" in ti.aviso(ue, GR50, ["ELU 1"], esf, vs, continua=True)
+    assert not ti.aviso(ue, GR50, ["ELU 1"], esf, vs)

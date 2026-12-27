@@ -99,7 +99,7 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 | `ParafusosMetalicos` | um `BoltXYList` para cada conjunto de peças que o grupo aperta; é ele que fura as peças |
 | chumbador | barra redonda (`Beam` ou, com o gancho, `PolyBeam`) e o furo na chapa |
 | `SoldaMetalica` | um `Weld` para cada par de peças |
-| cortes e recortes das macros | a ponta da peça, `CutPlane` na ponta esquadrejada e `BooleanPart` nas mesas recortadas |
+| cortes e recortes das macros | a ponta da peça, `CutPlane` na ponta esquadrejada e `BooleanPart` nas mesas recortadas, com o canto de dentro em `CHAMFER_ROUNDING` (MET.28i), a pelo menos 1,25 mm da mesa: mais perto que isso o Tekla pode deixar mesa (MET.28l) |
 
 - O grupo de parafusos é lançado num plano de trabalho com o eixo z na direção do parafuso, e a ponte confere o lugar de cada um (1 mm).
 - `ESTRUCTO_ID` identifica o grupo e a solda, `ESTRUCTO_GEO` guarda a marca do envio e `ESTRUCTO_SEC`, um resumo que a leitura refaz: diferente, mudou no Tekla.
@@ -110,6 +110,8 @@ sem Runspace; o inicializador falha e o canal trava, até reabrir o Tekla (26/12
 - `Connection.GetPrimaryObject` e `GetSecondaryObjects` dão as peças que o componente liga; a leitura as leva em `componente.pecas`, a principal primeiro.
 - No Tekla em português o nome interno do componente vem vazio: vale o número, e a comparação das chapas e dos furos confirma o tipo.
 - Alguns componentes afastam a chapa do plano do próprio contorno: o lugar dela vem do centro da peça.
+- O arco de uma `PolyBeam` que não cabe no trecho, mesmo por milésimos de milímetro, deixa a peça sem sólido e sem aviso (volume zero, invisível). O
+  gancho do chumbador vai com o raio 0,05 mm menor.
 - A viga chega soldada por partes (alma e cada mesa), e a placa de base costuma ter furos sem parafuso nem chumbador (D-3333).
 - `componente.guid` é o do componente. O registro do edifício liga esse GUID à ligação e guarda os parâmetros lidos (TK.5c); as peças dele podem mudar de GUID.
 - `PonteTekla componentes` muda atributos de um componente (`SetAttribute`, `Modify`) e devolve os que ele tinha (TK.5d). O tipo conta: inteiro, medida e texto se
@@ -139,6 +141,9 @@ TK.4: `tools/bench/tekla_armaduras.py` envia o edifício-exemplo com 5.377 barra
 segundo envio não refaz nenhuma.
 
 TK.5: `tools/bench/tekla_ligacoes.py` envia um galpão com 11 ligações (40 peças, 40 parafusos e 11 soldas) em 1 s; as 15 chapas voltam iguais.
+
+AUD: `tools/bench/tekla_muda_forma.py` confere, no sólido do Tekla, a armadura da peça que muda de forma, o recorte das mesas em I e em U (0° e 180°), a troca
+do diâmetro do parafuso e o gancho do chumbador.
 
 TK.3: `tools/bench/tekla_formas.py` envia uma sapata chanfrada, uma reta, a viga-alavanca, um tubulão, três escadas (lisa, espinha de peixe e em U) e um muro em L, e compara com o
 Tekla: volumes iguais em 4 casas (m³); no tubulão, 0,2 % a menos, porque o alargamento vai com 48 lados. O segundo envio atualiza todas, sem criar

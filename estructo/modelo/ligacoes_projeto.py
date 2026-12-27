@@ -20,15 +20,17 @@ JOELHO, CUMEEIRA = "joelho", "cumeeira"              # do pórtico de cobertura 
 DE_PORTICO = (JOELHO, CUMEEIRA)
 NO_APOIO = (MESA, ALMA, VIGA)                        # os de ponta de viga, com os nomes dos apoios da calculadora
 COM_OPOSTA = (*NO_APOIO, JOELHO)                      # os que podem ter viga dos dois lados do apoio na mesma conta
-NOS = (*NO_APOIO, BASE, EMENDA, *DE_PORTICO)
+TRELICA = "trelica"                                  # as barras que se encontram no eixo de um pilar, viga ou banzo de perfil I (MET.29h)
+NOS = (*NO_APOIO, BASE, EMENDA, TRELICA, *DE_PORTICO)
 DO_PORTICO, DIGITADOS, DE_EXEMPLO = "Pórtico", "Digitados", "Exemplo"
 ORIGENS = (DO_PORTICO, DIGITADOS, DE_EXEMPLO)
 
 
 @dataclass
 class LugarDaLigacao:
-    """As peças que se ligam, na ordem da macro (viga e apoio; pilar; as duas vigas; no joelho, viga e pilar), e a macro criada no 3D. `lado`: 1 na viga que é a do outro lado do
-    apoio na entrada, quando as duas têm detalhes diferentes (D-3266). `virada`: na viga que passa pelo pilar de mesas diferentes, a primeira ponta chega à mesa de baixo."""
+    """As peças que se ligam, na ordem da macro (viga e apoio; pilar; as duas vigas; no joelho, viga e pilar; o apoio e as barras do nó de treliça), e a macro criada no 3D. `lado`: 1 na viga que é a do outro lado do
+    apoio na entrada, quando as duas têm detalhes diferentes (D-3266).
+    `virada`: na viga que passa pelo pilar de mesas diferentes, a primeira ponta chega à mesa de baixo."""
     pecas: list[str] = field(default_factory=list)
     macro: str = ""
     lado: int = 0
@@ -59,6 +61,9 @@ class LigacaoDeProjeto:
 
 def assinatura(entrada: dict) -> str:
     texto = json.dumps(entrada, sort_keys=True, ensure_ascii=False)
+    com, chanfro = ([d.get(k, 0.0) for d in (entrada, entrada.get("outra") or {})] for k in ("enrijecedores", "chanfro"))
+    if com[0] > 0 and max(c for c, t in zip(chanfro, com) if t > 0) < 25.0 or com[1] > 0 >= com[0] and min(chanfro) < 25.0:                    # `aco.ligacao_tipos.CHANFRO`: o resultado de antes de o chanfro ser exigido não vale mais (D-3697)
+        texto += " cantos"
     return hashlib.sha256(texto.encode()).hexdigest()[:16]
 
 

@@ -217,7 +217,7 @@ def _corrimao_na_escada(edificio, c, q: float, postes: list, chapas, grupos, bar
     if len({portico.pecas[k].perfil for k in todas}) > 1:
         return falta("as longarinas têm perfis diferentes")
     sec, dela = secao(portico.pecas[todas[0]].perfil), barras[c.barras["LE1"]]
-    if sec.forma not in ("I", "U", "Ue"):
+    if sec.forma not in ("I", "U", "Ue") or sec.mesas:
         return falta(f"a longarina é um {sec.nome}")
     montantes = []
     for b, leva, braco in postes:
@@ -473,7 +473,7 @@ def _no_apoio(edificio, c, v, chave: str, montante, apoio, leva: float, m: float
     if not apoio.perfil:
         return [], _no_concreto(edificio, apoio.id, v)
     s, aco = secao(apoio.perfil), aco_do_perfil(apoio.perfil)
-    if s.forma not in ("I", "U", "Ue"):
+    if s.forma not in ("I", "U", "Ue") or s.mesas:
         return [], _na_viga(portico, apoio, v)
     antes, _m, k = chave.rpartition("M")
     placa = pecas.get(c.criadas.get(f"{antes}PL{k}"))

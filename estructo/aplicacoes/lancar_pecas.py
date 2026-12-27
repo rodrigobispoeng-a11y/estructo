@@ -16,6 +16,8 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.vistas_trabalho import VistaTrabalho
 
 NO_PLANO, FACE_DA_FRENTE, FACE_DE_TRAS = "Plano da vista", "Face da frente", "Face de trás"
+RETANGULAR, CIRCULAR = "Retangular", "Circular"
+ARRANJOS = (RETANGULAR, CIRCULAR)
 ONDE = (NO_PLANO, FACE_DA_FRENTE, FACE_DE_TRAS)
 ALCANCE = 0.80                   # m, do plano da vista à face procurada
 
@@ -37,6 +39,10 @@ class ValoresDosParafusos:
     passo_v: float = 0.070                           # m entre linhas
     passo_h: float = 0.070                           # m entre colunas
     onde: str = NO_PLANO
+    arranjo: str = RETANGULAR                        # AS.7b: ou em círculo, com `linhas` e `colunas` sem uso
+    quantidade: int = 6
+    circulo: float = 0.200                           # m, o diâmetro que passa no centro dos parafusos
+    inicio: float = 0.0                              # °, do primeiro, a partir da horizontal da vista
 
 
 @dataclass(frozen=True)
@@ -54,6 +60,9 @@ def retangulo(a, b) -> list[tuple[float, float]]:
 
 def grade(centro, v: ValoresDosParafusos) -> list[tuple[float, float]]:
     """Os lugares, no plano da vista, em volta do centro."""
+    if v.arranjo == CIRCULAR:
+        gs = [math.radians(v.inicio) + 2 * math.pi * k / v.quantidade for k in range(v.quantidade)]
+        return [(centro[0] + v.circulo / 2 * math.cos(g), centro[1] + v.circulo / 2 * math.sin(g)) for g in gs]
     return [(centro[0] + (k - (v.colunas - 1) / 2) * v.passo_h, centro[1] + (i - (v.linhas - 1) / 2) * v.passo_v)
             for i in range(v.linhas) for k in range(v.colunas)]
 
@@ -122,8 +131,14 @@ def apoio_da_chapa(edificio, nova: ps.ChapaMetalica) -> tuple[str, str] | None:
 
 
 def parafusos(edificio, vista: VistaTrabalho, centro, v: ValoresDosParafusos) -> Lancado:
-    """A diferença que cria a grade de parafusos com o centro neste ponto do plano."""
+    """A diferença que cria o grupo de parafusos com o centro neste ponto do plano."""
     lugares = grade(centro, v)
+    if v.arranjo == CIRCULAR:
+        from estructo.aco.fabricacao import PARAFUSOS
+        d = PARAFUSOS[v.diametro][0]
+        entre = 1000 * v.circulo * math.sin(math.pi / v.quantidade)
+        if v.quantidade > 1 and entre < 2.7 * d - 0.05:       # NBR 8800:2024, 6.3.9: a distância mínima entre centros de furos
+            raise cm.ComandoRecusado(f"os parafusos ficam a {entre:.0f} mm um do outro, menos que 2,7 diâmetros ({2.7 * d:.0f} mm): aumente o círculo")
     z = _face(edificio, vista, lugares, v.onde)
     no_espaco = [tuple(round(c + z * n, 6) + 0.0 for c, n in zip(vista.no_espaco(*q), vista.normal)) for q in lugares]
     novo = ps.ParafusosMetalicos(ps.proximo_nome(edificio, "parafusos_metalicos"), lugares=no_espaco, direcao=tuple(-c + 0.0 for c in vista.normal),

@@ -133,14 +133,15 @@ def test_no_pilar_com_travessa(lado, parafusada):
     assert set(c.base) == {e.pilares[0].id} and len(c.base) == len(s.fixacoes)
 
 
-def test_nas_longarinas_e_na_viga():
+@pytest.mark.parametrize("encosto, face", [(cj.NO_EIXO, 0.100), (cj.POR_FORA_DO_PILAR, 0.328)])      # AS.9e: metade da aba do pilar, 128, e os 200 mm
+def test_nas_longarinas_e_na_viga(encosto, face):
     p, e = _galpao(2)
-    _por(e, cj.FECHAMENTO, [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 5.0, 6.0), (0.0, 0.0, 6.0)], **LADO)
+    _por(e, cj.FECHAMENTO, [(0.0, 0.0, 0.0), (0.0, 5.0, 0.0), (0.0, 5.0, 6.0), (0.0, 0.0, 6.0)], encosto=encosto, **LADO)
     c = _por(e, cj.MARINHEIRO, [(0.0, 2.0, 0.0), (0.0, 2.0, 6.0)], lado=cj.ATRAS, fixacao=cj.NO_PERFIL, **LADO)
     _encosta_e_aperta(p, e)
     s = _s(e, c)
     # longarinas de 200 mm deitadas em 1,20, 2,80 e 4,40 e a W 200 com o topo na cota 6: 6 − 0,10
-    assert [f.z for f in s.fixacoes] == pytest.approx([1.2, 2.8, 4.4, 5.9]) and [f.face for f in s.fixacoes[:3]] == pytest.approx([0.1] * 3)
+    assert [f.z for f in s.fixacoes] == pytest.approx([1.2, 2.8, 4.4, 5.9]) and [f.face for f in s.fixacoes[:3]] == pytest.approx([face] * 3)
     assert all(f.parafusos and not f.travessa for f in s.fixacoes)
     # mudar as longarinas de altura leva as fixações com elas
     f = copy.deepcopy(next(x for x in e.conjuntos_metalicos if x.tipo == cj.FECHAMENTO))

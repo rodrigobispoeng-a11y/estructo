@@ -182,7 +182,6 @@ def picos_na_linha(proc, painel, direcao: str, u0: float, u1: float, t0: float, 
 
 def _camada(md: float, painel, direcao: str, par: dm.ParametrosLaje, h: float | None = None) -> dm.Camada:
     """Hipótese 5: armadura negativa por metro. `h` (m): a altura da seção, se não for a da laje (capitel, D-2462)."""
-    from estructo.vigas.parametros import rho_min_tabela
     h = h or painel.h
     ac = h * 1.0 * 1e4
     phi_max = h * 1000 / 8                          # 20.1
@@ -191,7 +190,7 @@ def _camada(md: float, painel, direcao: str, par: dm.ParametrosLaje, h: float | 
     for _ in range(2):
         d = par.altura_util(h, phi, direcao) if par.camadas_tqs else h - par.cobrimento - phi / 2000   # D-2463
         cam = dm._camada(NEGATIVA_PILAR, direcao, dm.SUPERIOR, max(md, 0.0), h, d,
-                         rho_min_tabela(par.fck) * ac, "Tabela 19.1: armadura negativa, ρs ≥ ρmín", s_max, phi_max, par)
+                         dm.rho_min(par) * ac, "Tabela 19.1: armadura negativa, ρs ≥ ρmín", s_max, phi_max, par)
         if cam.bitola == phi:
             break
         phi = cam.bitola
@@ -422,7 +421,6 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
     HIPÓTESE (D-1169): o ø8 mínimo do procedimento França 9503 «mesmo em borda» não se aplica a estas faixas (seguem a
     mínima geral do negativo); fica para a calibração."""
     from estructo.concreto import ancoragem as anc
-    from estructo.vigas.parametros import rho_min_tabela
     d = "y" if lado.startswith("y") else "x"
     k_u = 0 if d == "x" else 1
     ap = painel.apoios[lado]
@@ -443,7 +441,7 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
         for _ in range(2):
             d_c = par.altura_util(h, phi, d) if par.camadas_tqs else h - par.cobrimento - phi / 2000   # D-2463
             c = dm._camada(dm.NEGATIVA_BORDA, d, dm.SUPERIOR, max(md, 0.0), h, d_c,
-                           par.minima_borda * rho_min_tabela(par.fck) * ac, dm._texto_minima_borda(par),
+                           par.minima_borda * dm.rho_min(par) * ac, dm._texto_minima_borda(par),
                            s_max, phi_max, par, lado=lado)
             if c.bitola == phi:
                 break

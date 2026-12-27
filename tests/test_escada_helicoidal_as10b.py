@@ -276,24 +276,24 @@ def test_solda_e_parede_do_poste_a_mao():
     # dois filetes de 120 mm: 3 · 3,0e6/120² = 625 N/mm na flexão e 4.000/240 = 16,7 no corte
     c = ah.duas_linhas("", f, 120.0, 9.5, 6.0, 485.0)
     assert c.sd == pytest.approx(math.hypot(625.0, 16.667), rel=1e-4) and c.rd == pytest.approx(0.6 * 485 * 6 * math.sqrt(0.5) / 1.35)
-    # TC 141,30 × 4,75, η = 120/141,3 = 0,8493: N = 5 · 290 · 4,75² · 1,2123/1,10 = 36,06 kN; M = 0,120 · 36,06 = 4,327 kN·m
-    c = ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 40.0, 290.0, 0.0)[0]
-    assert c.sd == pytest.approx(3.0 / 4.327, rel=1e-3)
+    # TC 141,30 × 4,75, η = 120/141,3 = 0,8493: N = 5 · 290 · 4,75² · 1,2123 = 39,66 kN, com o 1,1 da NBR 16239 cancelando o γa1; M = 0,8 · 0,120 · 39,66 = 3,808 kN·m
+    c = ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 40.0, aco("ASTM A500 Gr. B"), 0.0)[0]
+    assert c.aproveitamento == pytest.approx(3.0 / 3.808, rel=1e-3)
     # com meia tensão no poste, kp = 1 − 0,3 · 0,5 · 1,5 = 0,775
-    assert ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 40.0, 290.0, 0.5)[0].sd == pytest.approx(3.0 / 4.327 / 0.775, rel=1e-3)
+    assert ah.parede_do_tubo("", f, secao("TC 141,30 × 4,75"), 120.0, 40.0, aco("ASTM A500 Gr. B"), 0.5)[0].aproveitamento == pytest.approx(3.0 / 3.808 / 0.775, rel=1e-3)
 
 
 def test_puncao_e_par_de_nervuras_a_mao():
-    """TC 141,30 × 4,75 com fy 290: a chapa de 120 × 9,5 com 3 kN·m puxa 6 · 3e6/120² = 1.250 N/mm na ponta e a parede aguenta
-    2 · 4,75 · 290/√3/1,10 = 1.446 N/mm. O par de 45,5 mm, β = 0,322: 4 + 20 · 0,322² = 6,074 e
-    η = 0,8493: N = 6,074 · 290 · 4,75² · 1,2123/1,10 = 43,80 kN; no perfil I, M = 0,120 · 43,80/1,2123 = 4,336 kN·m. Na punção, os 6 kN·m das duas
-    contra os mesmos dois planos: 2.500 N/mm."""
+    """TC 141,30 × 4,75 com fy 290: a chapa de 120 × 9,5 com 3 kN·m puxa 6 · 3e6/120² = 1.250 N/mm na ponta, e os 4 kN ao longo do poste, 33; a parede aguenta
+    2 · 4,75 · 0,6 · 290/1,10 = 1.503 N/mm. O par de 45,5 mm, β = 0,322: 4 + 20 · 0,322² = 6,074 e
+    η = 0,8493: N = 6,074 · 290 · 4,75² · 1,2123 = 48,18 kN; no perfil I, M = 0,120 · 48,18/1,2123 = 4,769 kN·m. Na punção, os 6 kN·m das duas
+    contra os mesmos dois planos: 2.500 N/mm, com 67 ao longo."""
     f = np.array([[0.0, 0.0, 4.0, 0.0, 3.0, 0.0]])
     p = secao("TC 141,30 × 4,75")
-    q = ah.parede_do_tubo("Parede do poste", f, p, 120.0, 40.0, 290.0, 0.0)[1]
-    assert q.titulo == "Punção na parede do poste" and (q.sd, q.rd) == (pytest.approx(1250.0), pytest.approx(1446.0, abs=0.5))
-    par, sai = ah.parede_no_par("Parede", f, f, p, 120.0, 45.5, 290.0, 0.0)
-    assert par.sd == pytest.approx(6.0 / 4.336, rel=1e-3) and (sai.sd, sai.rd) == (pytest.approx(2500.0), pytest.approx(1446.0, abs=0.5))
+    q = ah.parede_do_tubo("Parede do poste", f, p, 120.0, 40.0, aco("ASTM A500 Gr. B"), 0.0)[1]
+    assert q.titulo == "Punção na parede do poste" and (q.sd, q.rd) == (pytest.approx(math.hypot(1.25, 4 / 120)), pytest.approx(1.5027, abs=5e-4))
+    par, sai = ah.parede_no_par("Parede", f, f, p, 120.0, 45.5, aco("ASTM A500 Gr. B"), 0.0)
+    assert par.aproveitamento == pytest.approx(6.0 / 4.769, rel=1e-3) and (sai.sd, sai.rd) == (pytest.approx(math.hypot(2.5, 8 / 120)), pytest.approx(1.5027, abs=5e-4))
     # a escada de 1,80 m com parede de 4,75 não passa na punção
     _p, e = _galpao(2)
     faltas: dict = {}
@@ -363,10 +363,11 @@ def test_a_de_partida_passa_e_a_livre_diz_que_o_pe_nao_aguenta():
     assert set(r) == {"EH1-poste", "EH1-degrau", "EH1-guarda-corpo", "EH1-pé"}
     assert all(q.aproveitamento <= 1.0 for x in r.values() for q in x.verificacoes)
     assert any("ligação da chegada" in k[1] for k in faltas) and any("laje ou fundação" in k[1] for k in faltas)
-    # a parede dos tubos nunca diz que atende: sai num aviso só, com o número
-    assert not any("arede do" in q.nome for x in r.values() for q in x.verificacoes)
-    (parede,) = [k[1] for k in faltas if k[1].startswith("parede do poste")]
-    assert "90 %" in parede
+    # a nervura sozinha, nos limites da NBR 16239, diz que atende; duas vizinhas e o montante, soldado na ponta dele, saem em aviso, com o número
+    assert {q.nome for x in r.values() for q in x.verificacoes if "arede do" in q.nome} == {"Parede do poste na nervura", "Punção na parede do poste na nervura"}
+    parede, ponta = sorted((k[1] for k in faltas if k[1].startswith("parede do poste")), key=lambda k: "na ponta dele" in k)
+    assert "50 % (parede do montante na solda)" in ponta
+    assert "87 % (punção na parede do poste nas duas nervuras)" in parede
     _p, e = _galpao(2)
     faltas = {}
     r = _verificar(e, _escada(e, topo=cj.LIVRE), faltas)

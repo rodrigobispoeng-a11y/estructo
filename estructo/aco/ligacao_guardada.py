@@ -20,9 +20,9 @@ ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name != "barra")
 
 
-def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0, reta: str = lt.CIMA) -> lt.Barra:
+def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0, reta: str = lt.CIMA, sobe: float = 0.0) -> lt.Barra:
     a = buscar_aco(aco)
-    return lt.barra_do_perfil(nome, perfil, Aco(a.nome, a.fy, a.fu), ponta, comprimento, altura, reta)
+    return lt.barra_do_perfil(nome, perfil, Aco(a.nome, a.fy, a.fu), ponta, comprimento, altura, reta, sobe)
 
 
 def da_barra(b: lt.Barra | None) -> dict | None:
@@ -30,6 +30,7 @@ def da_barra(b: lt.Barra | None) -> dict | None:
         return None
     return {"nome": b.nome, "perfil": b.secao.nome, "aco": b.aco.nome, **({"ponta": b.ponta, "comprimento": b.comprimento} if b.comprimento else {}),
             **({"reta": b.reta} if b.comprimento and b.reta != lt.CIMA else {}),
+            **({"sobe": b.sobe} if b.sobe else {}),
             **({"altura": round(1000 * b.secao.h, 2)} if b.comprimento and abs(b.secao.h - na_altura(b.secao.nome, float(b.ponta)).h) > 5e-5 else {})}
 
 
@@ -79,7 +80,7 @@ def ler(d: dict) -> lt.Parametros:
     v = {k: x for k, x in d.items() if k in conhecidos and k not in ESPECIAIS}
 
     def da(x):
-        return barra(x["nome"], x["perfil"], x["aco"], x.get("ponta", 0), x.get("comprimento", 0.0), x.get("altura", 0.0), x.get("reta", lt.CIMA)) if x else None
+        return barra(x["nome"], x["perfil"], x["aco"], x.get("ponta", 0), x.get("comprimento", 0.0), x.get("altura", 0.0), x.get("reta", lt.CIMA), x.get("sobe", 0.0)) if x else None
 
     def dos(x):
         campos = {f.name for f in fields(lt.Furacao)}

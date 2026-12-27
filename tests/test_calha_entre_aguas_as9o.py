@@ -24,8 +24,8 @@ COS, SEN = 1 / math.sqrt(1.01), 0.1 / math.sqrt(1.01)
 AGUA = 10 * 0.40 * 0.15                                      # kN/m
 
 
-def naves(tercas=(), telha=(), viga=None, segunda=(), travada=False, vao=VAO):
-    """Duas naves com uma linha de pilares no meio, em x = 12 m, as terças e a telha das quatro águas."""
+def naves(tercas=(), telha=(), viga=None, segunda=(), travada=False, vao=VAO, alma=None):
+    """Duas naves com uma linha de pilares no meio, em x = 12 m, as terças e a telha das quatro águas. `alma`: a dos banzos das tesouras."""
     p, e = _galpao()
     piso, topo = e.pavimentos
     for j in range(4):
@@ -37,7 +37,7 @@ def naves(tercas=(), telha=(), viga=None, segunda=(), travada=False, vao=VAO):
         topo.vigas.append(el.Viga(nome="V4", dfs=-0.5 - viga, pontos=[(VAO, j * PASSO) for j in range(4)], perfil="W 200 × 15,0", apoios=[q.id for q in e.pilares[4:8]]))
     altos = []
     for x, larga, v in ((0.0, VAO, {}), (VAO, vao, dict(segunda))):
-        altos += _superiores(_por(e, cj.TESOURA, [(x, 0.0, H), (x + larga, 0.0, H)], quantidade=4, **v))
+        altos += _superiores(_por(e, cj.TESOURA, [(x, 0.0, H), (x + larga, 0.0, H)], quantidade=4, **({"alma": alma} if alma else {}), **v))
     tr = _por(e, cj.TERCAS, base=altos, **{"cumeeira": cj.DUAS, "calha": cj.DUAS, **dict(tercas)})
     if travada:                                              # estável, para a análise
         _por(e, cj.CORRENTES, base=tr.barras.values())
@@ -122,16 +122,18 @@ def test_a_escora_acompanha_a_troca_dos_perfis():
     assert {b.desloc_altura for b in _das(e, tr).values() if b.funcao == "Terça"} == {0.14}
 
 
-@pytest.mark.parametrize(("k", "falta"), [({}, False), ({"viga": -0.2}, False), ({"tercas": {"escora_calha": False}}, True)])
-def test_o_x_da_cobertura_tem_a_escora(k, falta):
+@pytest.mark.parametrize(("k", "falta", "alma"), [({}, False, "De pé"), ({"viga": -0.2}, False, "De pé"), ({"tercas": {"escora_calha": False}}, True, "De pé"),
+                                                  ({"tercas": {"escora_calha": False}}, True, "Deitada")])
+def test_o_x_da_cobertura_tem_a_escora(k, falta, alma):
     """Nos nós do X na linha da calha tem de haver uma barra de pórtico a pórtico. A viga dos pilares passa por outro nó e não a substitui."""
     from estructo.aco import verificacao_edificio as ve
-    p, e, tr, _tl = naves(travada=True, **k)
+    p, e, tr, _tl = naves(travada=True, alma=alma, **k)
     r = ve.verificar(p, e, pdm.portico_resolvido(p, e))
     # sem a escora nada segura os banzos na calha: os dois flambam de lado como um só, do nó do X de uma água ao da outra (D-3737)
     da_calha = [q for q in r.perfis if q.tipo == "Banzo" and q.nome.endswith(("1.1-BS2", "1.2-BS2", "2.1-BS1", "2.2-BS1"))]
-    assert len(da_calha) == 4 and all(q.flambagem[1] == pytest.approx((2 if falta else 1) * math.hypot(3.0, 0.3), rel=1e-6) for q in da_calha)
-    assert not falta or not any(q.ok for q in da_calha)
+    de_lado = 0 if alma == "Deitada" else 1                   # com o U deitado (MET.37), é o eixo de maior inércia que resiste para fora da tesoura
+    assert len(da_calha) == 4 and all(q.flambagem[de_lado] == pytest.approx((2 if falta else 1) * math.hypot(3.0, 0.3), rel=1e-6) for q in da_calha)
+    assert not falta or alma == "Deitada" or not any(q.ok for q in da_calha)
     if not k:                                                # NBR 8800, 5.3.4.1: a escora de 5 m em TQ 80 fica em λ ≤ 200. r = √((80² + 74²)/12) = 31,5 mm; λ = 159; 159/200 = 0,80
         usos = [max(v.aproveitamento for v in q.verificacoes) for q in r.perfis if q.nome in {b.nome for b in _escoras(e, tr)} and q.verificacoes]
         assert len(usos) == 3 and max(usos) == pytest.approx(5000 / math.sqrt((80 ** 2 + 74 ** 2) / 12) / 200, rel=0.02)

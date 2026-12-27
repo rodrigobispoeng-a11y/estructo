@@ -234,13 +234,15 @@ def memoria_laje(lp, vizinhas: dict | None = None) -> list[ItemMemoria]:
                 it.linhas.append(f"faixas junto de {ap.viga} em {lp.nome}: " + _faixas_txt(fs, eixo))
                 it.linhas.append(_pico_txt(max(fs, key=lambda f: f.m), fmt, eixo))
             if cam.na_viga_de_desnivel:
-                it.linhas.append(f"{lp.nome}: {fmt.m(ma)} → Md da barra desta laje; a de {ap.vizinha} tem o momento e a altura dela (D-4170)")
+                it.linhas.append(f"{lp.nome}: {fmt.m(ma)}"
+                                 + ("" if cam.lado in mom.apoios else " → Md da barra desta laje")
+                                 + f"; a de {ap.vizinha} tem o momento e a altura dela (D-4170)")
             else:
                 it.linhas.append(f"{lp.nome}: {fmt.m(ma)}; {ap.vizinha}: "
                                  + (fmt.m(mb) if mb is not None else "—")
                                  + ("" if cam.lado in mom.apoios else " → Md = o maior (hipótese conservadora da D-443)"))
             if cam.lado in mom.apoios:
-                it.linhas += _apoio_txt(mom.apoios[cam.lado], fmt, eixo)
+                it.linhas += _apoio_txt(mom.apoios[cam.lado], fmt, eixo, "só desta laje, D-4175" if cam.na_viga_de_desnivel else "")
             if cam.na_viga_de_desnivel:
                 it.linhas.append(f"viga de desnível: o negativo são duas barras, uma em cada laje, com o maior entre a "
                                  f"regra da continuidade e ℓx/4 para dentro dela e ancoradas em {ap.viga} (reta até a "
@@ -283,10 +285,10 @@ def _onde_txt(parte, cam) -> str:
     return f", {'tira' if cam.face == dm.INFERIOR else 'trecho'} de {eixo} = {_n(t0)} a {_n(t1)} m"
 
 
-def _apoio_txt(ap, fmt: _Fmt, eixo: str) -> list[str]:
+def _apoio_txt(ap, fmt: _Fmt, eixo: str, linhas_de: str = "") -> list[str]:
     """As faixas do negativo de continuidade ao longo da viga, como o TQS (D-2468)."""
     p = ap.percentuais
-    linhas = [f"faixas do apoio (maior momento das duas lajes em cada linha da malha; %M1 = {_n(p.m1)}, %M2 = {_n(p.m2)}, %C1 = "
+    linhas = [f"faixas do apoio ({linhas_de or 'maior momento das duas lajes em cada linha da malha'}; %M1 = {_n(p.m1)}, %M2 = {_n(p.m2)}, %C1 = "
               f"{_n(p.c1)}, %C2 = {_n(p.c2)}, cada linha ≥ Md,mín = {fmt.m(ap.piso)} na média; D-2468): linhas com negativo "
               f"mais comprido que {_n(ap.c_lim)} m em faixa própria"]
     for z in ap.faixas:

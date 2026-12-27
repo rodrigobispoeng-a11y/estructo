@@ -61,6 +61,8 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.escada_helicoidal", "Escada helicoidal", "macro_escada_helicoidal",       # AS.10b
                                palavras=("caracol", "espiral", "poste central", "degrau", "macro")),
                             _p("metalica.guarda_corpo", "Guarda-corpo", "macro_guarda_corpo", palavras=("corrimão", "montante", "rodapé", "macro")),
+                            _p("metalica.piso", "Piso metálico", "macro_piso",                                 # AS.6
+                               palavras=("grade", "chapa xadrez", "grelha de piso", "plataforma", "mezanino", "passarela", "abertura", "grampo", "macro")),
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
                                          "parafuso", "graute", "chapa de reforço da alma", "doubler", "macro", "Advance Steel")),

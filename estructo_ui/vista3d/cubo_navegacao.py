@@ -21,6 +21,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from estructo_ui.observadores_vtk import fraco
+
 # --- geometria do cubo chanfrado (lado 2, centro na origem) -----------------------------------------------------------
 # Vértices = permutações com sinal de (1, P, Q): faces octogonais (|x| = 1), arestas retangulares (x + y = 1 + P) e
 # quinas hexagonais (x + y + z = 1 + P + Q), como o cubo da referência.
@@ -388,8 +390,8 @@ class CuboNavegacao:
         janela.SetNumberOfLayers(max(2, janela.GetNumberOfLayers()))
         janela.AddRenderer(self.ren_cubo)
         self._ultima = None
-        ren_principal.GetActiveCamera().AddObserver("ModifiedEvent", lambda *_: self.seguir())
-        janela.AddObserver("StartEvent", lambda *_: self.seguir())
+        ren_principal.GetActiveCamera().AddObserver("ModifiedEvent", fraco(self.seguir, com_args=False))
+        janela.AddObserver("StartEvent", fraco(self.seguir, com_args=False))
         if interator is not None:
             self._instalar(interator)
         self.seguir()
@@ -455,56 +457,56 @@ class CuboNavegacao:
 
         self._arrastando = False                    # órbita/pan começada fora do cubo: o cubo não rouba o mouse
 
-        def aperta(obj, evento):
-            x, y = obj.GetEventPosition()
-            alvo = self.alvo_no_pixel(x, y)
-            if alvo is None:
-                self._arrastando = True
-                return
-            self._apertado = alvo
-            obj.GetCommand(self._obs["aperta"]).SetAbortFlag(1)
+        self._obs = {"aperta": interator.AddObserver("LeftButtonPressEvent", fraco(self._aperta), 10.0),
+                     "solta": interator.AddObserver("LeftButtonReleaseEvent", fraco(self._solta), 10.0),
+                     "move": interator.AddObserver("MouseMoveEvent", fraco(self._move), 10.0),
+                     "sai": interator.AddObserver("LeaveEvent", fraco(self._sai), 10.0)}
+        for ev in ("MiddleButtonPressEvent", "MiddleButtonReleaseEvent", "RightButtonPressEvent",
+                   "RightButtonReleaseEvent"):
+            interator.AddObserver(ev, fraco(self._outro_botao), 10.0)
 
-        def solta(obj, evento):
-            self._arrastando = False
-            if self._apertado is None:
-                return
-            alvo, self._apertado = self._apertado, None
-            obj.GetCommand(self._obs["solta"]).SetAbortFlag(1)
-            x, y = obj.GetEventPosition()
-            if self.alvo_no_pixel(x, y) == alvo:
-                self.acionar(alvo, posicao=(x, y))
+    def _aperta(self, obj, evento):
+        x, y = obj.GetEventPosition()
+        alvo = self.alvo_no_pixel(x, y)
+        if alvo is None:
+            self._arrastando = True
+            return
+        self._apertado = alvo
+        obj.GetCommand(self._obs["aperta"]).SetAbortFlag(1)
 
-        def outro_botao(_obj, evento):
-            self._arrastando = evento.endswith("PressEvent")
+    def _solta(self, obj, evento):
+        self._arrastando = False
+        if self._apertado is None:
+            return
+        alvo, self._apertado = self._apertado, None
+        obj.GetCommand(self._obs["solta"]).SetAbortFlag(1)
+        x, y = obj.GetEventPosition()
+        if self.alvo_no_pixel(x, y) == alvo:
+            self.acionar(alvo, posicao=(x, y))
 
-        def move(obj, evento):
-            if self._arrastando:
-                if self.destaque is not None:
-                    self.destaque = None
-                    self.seguir()
-                return
-            x, y = obj.GetEventPosition()
-            alvo = self.alvo_no_pixel(x, y) if self._apertado is None else self._apertado
-            if alvo != self.destaque and not self.travado:
-                self.destaque = alvo
-                self.seguir()
-                self.janela.Render()
-            if alvo is not None:
-                obj.GetCommand(self._obs["move"]).SetAbortFlag(1)
+    def _outro_botao(self, _obj, evento):
+        self._arrastando = evento.endswith("PressEvent")
 
-        def sai(_obj, _evento):
+    def _move(self, obj, evento):
+        if self._arrastando:
             if self.destaque is not None:
                 self.destaque = None
                 self.seguir()
-                self.janela.Render()
+            return
+        x, y = obj.GetEventPosition()
+        alvo = self.alvo_no_pixel(x, y) if self._apertado is None else self._apertado
+        if alvo != self.destaque and not self.travado:
+            self.destaque = alvo
+            self.seguir()
+            self.janela.Render()
+        if alvo is not None:
+            obj.GetCommand(self._obs["move"]).SetAbortFlag(1)
 
-        self._obs = {"aperta": interator.AddObserver("LeftButtonPressEvent", aperta, 10.0),
-                     "solta": interator.AddObserver("LeftButtonReleaseEvent", solta, 10.0),
-                     "move": interator.AddObserver("MouseMoveEvent", move, 10.0),
-                     "sai": interator.AddObserver("LeaveEvent", sai, 10.0)}
-        for ev in ("MiddleButtonPressEvent", "MiddleButtonReleaseEvent", "RightButtonPressEvent",
-                   "RightButtonReleaseEvent"):
-            interator.AddObserver(ev, outro_botao, 10.0)
+    def _sai(self, _obj, _evento):
+        if self.destaque is not None:
+            self.destaque = None
+            self.seguir()
+            self.janela.Render()
 
     # ------------------------------------------------------------------ ações
     def acionar(self, alvo, posicao=None) -> None:

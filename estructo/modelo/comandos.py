@@ -458,7 +458,7 @@ FORA_DA_COPIA = {
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas"},
     "LigacaoDeProjeto": {"lugares"},
@@ -1384,7 +1384,7 @@ def copiar(edificio, ids: Iterable[str], dx: float, dy: float,
             novo.secundarias = [mapa[i] for i in novo.secundarias if i in mapa]
             novo.manda = mapa.get(novo.manda, "")
         elif isinstance(novo, ps.ParafusosMetalicos):                # AS.7c
-            novo.oblongos = [(mapa.get(i, i), *resto) for i, *resto in novo.oblongos]
+            novo.trocar_ids(mapa)
         elif isinstance(novo, lgm.LigacaoMetalica):                  # MET.28
             lgm.trocar_ids(novo, mapa)
         elif isinstance(novo, lgp.LigacaoDeProjeto):                 # MET.29
@@ -2754,7 +2754,11 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
     alterados += ci.entradas_apagar(edificio, internas, fora=list(conjunto) + [e.id for e in alterados])
     n = len(apagados) + len(cubetas) + len(internas)
-    return Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+    dif = Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+    if any(e.tipo == "ConjuntoMetalico" for e in apagados):                       # AS.6d: o piso fecha os recortes do guarda-corpo que saiu
+        from estructo.modelo.guarda_corpo_no_piso import acompanhar
+        return acompanhar(edificio, dif, tolera=True)
+    return dif
 
 
 # --- histórico transacional --------------------------------------------------------------------

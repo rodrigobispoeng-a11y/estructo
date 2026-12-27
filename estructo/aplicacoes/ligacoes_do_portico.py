@@ -745,8 +745,7 @@ def cabe_a_trelica(perfil: str, apoio: str, barras: tuple[BarraDoNo, ...]) -> tu
     try:
         p = no_da_calculadora(perfil, apoio, barras, map(str, range(len(barras))), lambda _p: SO_FORMA)
         g = lt.montar(replace(p, casos={"": (0.0,) * len(barras)}))
-        no_apoio = [g.soldas[0].a, g.soldas[0].b] if g.soldas else [q for q in g.peca(lt.CHAPA_DE_NO).poligonos[0] if q[0] <= lt._face(p) + 1e-6]  # noqa: SLF001
-        zs = [1000 * float(q[2]) for q in no_apoio]
+        zs = [1000 * float(q[2]) for q in (g.soldas[0].a, g.soldas[0].b)] if not lt.banzo_parafusado(p) else lt.no_banzo_duplo(p, g)
         return "", (min(zs), max(zs))
     except lmef.LigacaoInvalida as erro:
         return str(erro), (0.0, 0.0)

@@ -58,7 +58,6 @@ TIRA = 0.012                                                # m, elementos ao lo
 FACES_DO_TUBO = 12                                          # do tubo redondo na malha; uma quina fica sobre a chapa, de cada lado (D-3520)
 PASSO_DA_CHAPA = 5.0                                        # mm, medidas usuais de corte da chapa de nó
 BORDA_ATE_A_FACE = 0.005                                    # m, do canto da chapa junto do tubo até a mesa: ele não entra no pilar
-ALEM_DO_RASGO = 10.0                                        # mm, do fim da chapa ao fundo do rasgo do tubo
 DE_LADO = 0.05                                              # do que a viga travada leva: a força lateral que se admite ir para o travamento
 FORA_DO_PLANO = (False, True, False, True, False, True)     # as duas cantoneiras seguem unidas pelas chapas espaçadoras; a viga U travada
 TIPOS = {
@@ -1576,6 +1575,13 @@ def banzo_parafusado(p: Parametros) -> bool:
     return p.tipo == TRELICA and p.pilar.secao.forma in ("L", "U")
 
 
+def no_banzo_duplo(p: Parametros, g: Ligacao) -> tuple[float, float]:
+    """mm do nó, de onde a onde a chapa fica entre os dois perfis do banzo."""
+    from shapely.geometry import Polygon, box
+    dentro = Polygon(g.peca(CHAPA_DE_NO).poligonos[0][:, [0, 2]]).intersection(box(-VAO, -VAO, _costas_do_banzo(p.pilar.secao)[1], VAO))
+    return 1000 * dentro.bounds[1], 1000 * dentro.bounds[3]
+
+
 def banzo_t(p: Parametros) -> bool:
     """A chapa de nó continua a alma do T, no mesmo plano, com penetração total."""
     return p.tipo == TRELICA and p.pilar.secao.forma == "T"
@@ -1675,8 +1681,13 @@ def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> None
     """Os tubos rasgados na ponta, com a chapa no plano do eixo e quatro cordões, nos dois lados de cada parede cortada."""
     from shapely.geometry import LineString, Polygon
     t, contorno = p.t_chapa / 1000, g.peca(CHAPA_DE_NO).poligonos[0][:, [0, 2]]
-    x = [b.centro[0] for b in g.parafusos]                   # sem solda no apoio, a chapa acaba na última fila de parafusos do banzo
-    pes = [tuple(1000 * np.array(q)[[0, 2]]) for q in ((g.soldas[0].a, g.soldas[0].b) if g.soldas else [(max(x), 0.0, f([b.centro[2] for b in g.parafusos])) for f in (min, max)])]
+    if g.soldas:
+        no_apoio = [np.array(q)[[0, 2]] for q in (g.soldas[0].a, g.soldas[0].b)]
+    elif g.parafusos:                                        # no banzo duplo, a última fila dele
+        no_apoio = [(max(b.centro[0] for b in g.parafusos), f(b.centro[2] for b in g.parafusos)) for f in (min, max)]
+    else:                                                    # no banzo T, a solda de topo na ponta da alma
+        no_apoio = [q for q in contorno if q[0] < min(contorno[:, 0]) + 1e-6]
+    pes = [tuple(1000 * np.array(q)) for q in no_apoio]
     na_conta = cn.Chapa(tuple(map(tuple, 1000 * contorno)), p.t_chapa, p.aco_chapa, (tuple(pes),), p.solda_alma * 2 ** 0.5)
     for k, q in enumerate(barras):
         barra, u, n = q.diagonal.barra, q.u, q.n
@@ -1686,7 +1697,7 @@ def _tubos_da_trelica(p: Parametros, g: Ligacao, barras: list[_NaChapa]) -> None
         sai = max((float((np.array(v) - a[[0, 2]]) @ u[[0, 2]]) for y in np.linspace(-meia, meia, 9)
                    for x in [LineString([(a + y * n)[[0, 2]], (a + y * n + VAO * u)[[0, 2]]]).intersection(Polygon(contorno))] if not x.is_empty
                    for v in getattr(x, "coords", [])), default=q.liga)
-        rasgo = max(sai, q.liga) + ALEM_DO_RASGO / 1000
+        rasgo = max(sai, q.liga) + lig.ALEM_DO_RASGO / 1000
         if p.passo_chapa:
             rasgo = p.passo_chapa * math.ceil(1000 * rasgo / p.passo_chapa - 1e-4) / 1000
         fim = rasgo + q.livre

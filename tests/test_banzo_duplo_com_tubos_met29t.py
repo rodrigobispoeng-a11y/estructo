@@ -2,6 +2,9 @@
 soldados nela (D-4421). O 3D se confere contra a geometria da análise (`conferir`, da MET.29j); as forças, por equilíbrio."""
 from __future__ import annotations
 
+import math
+
+import numpy as np
 import pytest
 from test_ligacao_metalica_desenho import textos
 from test_ligacoes_do_projeto_met29 import importar, macro
@@ -11,9 +14,11 @@ from test_no_de_trelica_no_3d_met29h import aprovada, com_pilar, nos, trocar
 from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import secoes
 from estructo.aplicacoes import ajustar_ligacao as aj
 from estructo.aplicacoes import importar_ligacoes as il
 from estructo.aplicacoes import ligacao_metalica_desenho as de
+from estructo.aplicacoes import ligacoes_do_portico as lp
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.modelo import ligacoes_modelo as lgm
 
@@ -97,9 +102,34 @@ def test_a_tesoura_de_banzo_duplo_e_alma_em_tubo(perfil):
         for k in range(len(x.lugares)):
             m = conferir(g, x, k)
             assert m.parametros["prender"] == lgm.NO_BANZO_DUPLO and set(m.criadas) >= {"CH", "PB", "SB"} and "S" not in m.criadas
-            assert len([q for q in m.rasgos]) == 2 * len(x.lugares[k].pecas[1:])             # as duas paredes de cada tubo
+            assert len(m.rasgos) == 2 * len(x.lugares[k].pecas[1:])                          # as duas paredes de cada tubo
+            na_conta = [q.rasgo for q in lt.montar(gd.ler(x.entrada)).tubos]
+            no_3d = [1000 * math.dist(a, z) for _i, a, z, *_ in m.rasgos[::2]]
+            assert no_3d == pytest.approx(na_conta, abs=0.1) and min(no_3d) >= 85.0          # 75 soldados e 10 de folga; mais, onde outra barra alonga a chapa
             assert next(s for s in g.e.soldas_metalicas if s.id == m.criadas["SB"]).perna == pytest.approx(6.0)
         assert il.situacao(g.e, x).nome == il.NO_3D
+
+
+def test_a_ponta_do_banzo_se_confere_com_a_chapa():
+    """Primeiro nó do banzo inferior, com um montante e uma diagonal a 18° do banzo. Do lado do montante mandam os quatro furos de passo 57,15 mm: (2·38 + 3·57,15)/2 = 124, ou 125 mm
+    em medida redonda. Do lado da diagonal a chapa ainda está entre as cantoneiras a uns 270 mm do nó. Ela não passa da ponta do banzo (D-3268)."""
+    for lado, ponta, cabe in (("fim", 0.130, True), ("fim", 0.115, False), ("inicio", 0.280, True), ("inicio", 0.250, False)):
+        g = tesoura(diagonal=TC, montante=TC)
+        x = next(x for x in em_banzo(g) if len(x.barras) == 2 and x.barras[1].angulo == 0.0)
+        b = next(b for b in g.e.barras_metalicas if b.id == x.pecas[0])
+        d = np.array(b.fim) - np.array(b.inicio)
+        setattr(b, lado, tuple(np.array(x.ponto) + (ponta if lado == "fim" else -ponta) * d / np.linalg.norm(d)))
+        y = next(y for y in lp.lugares(g.e) if y.pecas == x.pecas)
+        assert (y.no == lp.lgp.TRELICA) is cabe and ("passaria da ponta" in y.motivo) is not cabe
+
+
+def test_tubo_na_ponta_da_alma_do_banzo_t():
+    p = lt.sugerir(lt.TRELICA, None, lt.Barra("Banzo", secoes.secao_t(0.2, 0.15, 0.0095, 0.0063), lm.Aco("A572", 345.0, 450.0)),
+                   diagonais=[lt.Diagonal(gd.barra(f"D{k}", TC, "ASTM A36"), a, pecas=1) for k, a in ((1, 45.0), (2, -45.0))])
+    p.casos = {"ELU 1": (30.0, -30.0)}
+    g = lt.montar(p)
+    assert len(g.tubos) == 2 and not g.parafusos
+    assert lm.calcular(g, rigidez=False).ok
 
 
 def test_a_mudanca_na_calculadora_chega_ao_3d():

@@ -209,6 +209,7 @@ class JanelaArmaduras3D(JanelaVista3D):
         return caixa
 
     def _mostrar_propriedades(self, ids) -> None:
+        self._ids_propriedades = tuple(ids)
         por_id = {b.id: b for b in self.sessao.barras}
         barras = [por_id[i] for i in ids if i in por_id]
         if not barras:
@@ -315,12 +316,7 @@ class JanelaArmaduras3D(JanelaVista3D):
         self.opacas.setObjectName("pecasOpacas3d")
         self.opacas.setToolTip("Peças de concreto opacas no estilo Detalhe BIM (as outras ficam translúcidas, com a "
                                "opacidade da barra do concreto)")
-        for h in self.sessao.hospedeiros:
-            item = QListWidgetItem(h.id)
-            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
-            item.setCheckState(Qt.CheckState.Checked if getattr(h, "papel", "") == "fundacao"
-                               else Qt.CheckState.Unchecked)
-            self.opacas.addItem(item)
+        self._listar_pecas()
         self.opacas.itemChanged.connect(lambda _i: self._carregar())
         self.opacas.setMaximumHeight(90)
         self.opacas.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
@@ -538,6 +534,22 @@ class JanelaArmaduras3D(JanelaVista3D):
         else:
             self._carregar()
 
+    def _listar_pecas(self) -> None:
+        """As peças de concreto de agora; as que já estavam na lista ficam com a marca que tinham."""
+        nomes = [h.id for h in self.sessao.hospedeiros]
+        antes = {self.opacas.item(k).text(): self.opacas.item(k).checkState() for k in range(self.opacas.count())}
+        if nomes == list(antes):
+            return
+        self.opacas.blockSignals(True)
+        self.opacas.clear()
+        for h in self.sessao.hospedeiros:
+            item = QListWidgetItem(h.id)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(antes.get(h.id, Qt.CheckState.Checked if getattr(h, "papel", "") == "fundacao"
+                                         else Qt.CheckState.Unchecked))
+            self.opacas.addItem(item)
+        self.opacas.blockSignals(False)
+
     def pecas_opacas(self) -> set[str]:
         return {self.opacas.item(k).text() for k in range(self.opacas.count())
                 if self.opacas.item(k).checkState() == Qt.CheckState.Checked}
@@ -724,7 +736,9 @@ class JanelaArmaduras3D(JanelaVista3D):
         hosp = self.sessao.hospedeiros if hospedeiros is None else list(hospedeiros)
         cont = self.sessao.contatos if contatos is None else tuple(contatos)
         self.sessao = pr.SessaoColisao(list(barras), hosp, cont, recusados=recusados)
+        self._listar_pecas()
         self._carregar()
+        self._mostrar_propriedades(self._ids_propriedades)      # a bitola e o comprimento de agora
 
     def _preencher(self) -> None:
         classe, elemento = self.filtro_classe.currentData() or None, self.filtro_elemento.currentData() or None

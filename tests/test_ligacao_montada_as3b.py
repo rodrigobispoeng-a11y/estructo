@@ -746,6 +746,30 @@ def test_a_chapa_com_a_borda_em_bisel_volta_com_o_bisel():
             assert b == pytest.approx(a * (1.0, -1.0, 1.0), abs=1e-9)
 
 
+def test_os_furos_sem_parafuso_escareados_e_oblongos_voltam_com_a_ligacao(g):
+    """AS.7b a AS.7d. O grupo só de furos, de 30 mm, abre só na chapa de topo, com o oblongo de 45 nela; o outro grupo tem o oblongo na mesa do pilar.
+    No outro nó cada um fala das peças de lá. A boca do escareado fica na frente da chapa e, no espelho, atrás."""
+    from estructo.geometria import ligacao_montada as lgmt
+    p1 = g.e.pilares[0]
+    g.topo.furos, g.topo.escareados = [(0.0, 0.0, 14.0)], [(0.0, 0.0, 28.0, 90.0, ps.CHANFRO_NA_FRENTE)]
+    g.pf.oblongos = [(p1.id, 40.0, True)]
+    g.e.parafusos_metalicos.append(ps.ParafusosMetalicos("PF2", lugares=[(0.123, 0.0, Z + 0.05)], direcao=(-1.0, 0.0, 0.0), diametro='7/8"', tipo=ps.FURO, furo=30.0,
+                                                        pecas=[g.topo.id], oblongos=[(g.topo.id, 45.0, False)]))
+    d = guardada(g)
+    d.parametros["modelo"] = m = json.loads(json.dumps(d.parametros["modelo"]))
+    n = de_mesa()
+    pilar = n.e.pilares[0]
+    [x] = repetir(n, d, pilar, n.e.pavimentos[1].vigas[0])
+    topo, so_furo, pf = criada(n, x, "C1"), next(q for q in n.e.parafusos_metalicos if q.so_furo), next(q for q in n.e.parafusos_metalicos if not q.so_furo)
+    assert (so_furo.furo, so_furo.pecas, so_furo.oblongos) == (30.0, [topo.id], [(topo.id, 45.0, False)])
+    assert (pf.furo, pf.pecas, pf.oblongos) == (0.0, [], [(pilar.id, 40.0, True)])
+    assert topo.escareados == g.topo.escareados
+    virada = lgmt._pecas(m, lgmt.Lugar(np.diag([1.0, -1.0, 1.0]), np.zeros(3), []))[0]["C1"]  # noqa: SLF001
+    assert virada.escareados[0][4] == ps.CHANFRO_ATRAS
+    textos = [t for grupo, _n, t in bi._da_montada(m) if grupo == "Parafusos"]  # noqa: SLF001
+    assert textos == ['7/8" ASTM A490', "Furo de 30 mm, sem parafuso"]
+
+
 def caixa_da(c):
     p = np.array([c.ponto(x, y, z) for x, y in c.contorno for z in c.faixa])
     return [*p.min(0), *p.max(0)]

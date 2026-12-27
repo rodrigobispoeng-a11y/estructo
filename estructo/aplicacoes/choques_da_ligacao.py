@@ -13,6 +13,7 @@ import numpy as np
 from estructo.aco import conferencia_modelo as cf
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria.ligacoes_metalicas import Feito
+from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import ligacoes_modelo as lm
 
 EM_VOLTA = 0.30                  # m, em volta das chapas e dos parafusos: cabe a haste mais comprida
@@ -65,7 +66,7 @@ def _em_volta(edificio, x, feito: Feito, ids: dict[str, str]):
     novo, minhas = copy.copy(edificio), set(x.criadas.values())
     # a folga é a meia altura do perfil mais alto, com sobra
     novo.pilares = [p for p in edificio.pilares if p.id in x.pecas or toca((p.x, p.y), folga=1.0)]
-    novo.barras_metalicas = [b for b in edificio.barras_metalicas if b.id in x.pecas or toca(b.inicio, b.fim, folga=1.0)]
+    novo.barras_metalicas = [b for b in edificio.barras_metalicas if b.id in x.pecas or toca(*bm.linha(b), folga=1.0)]
     novo.pavimentos = []
     for pav in edificio.pavimentos:
         p = copy.copy(pav)
@@ -77,7 +78,7 @@ def _em_volta(edificio, x, feito: Feito, ids: dict[str, str]):
     novo.parafusos_metalicos += [replace(g, id=ids[k], nome=f"{x.nome}.{k}") for k, g in feito.parafusos.items()]
     novo.soldas_metalicas = []
     # as que ficam continuam a cortar os perfis; esta corta como `feito` diz
-    esta = replace(copy.copy(x), cortes=list(feito.cortes), recortes=list(feito.recortes), desvios=list(feito.desvios))
+    esta = replace(copy.copy(x), cortes=list(feito.cortes), recortes=list(feito.recortes), desvios=list(feito.desvios), bocas=list(feito.bocas))
     novo.ligacoes_metalicas = [q for q in edificio.ligacoes_metalicas if q.id != x.id] + [esta]
     return novo
 

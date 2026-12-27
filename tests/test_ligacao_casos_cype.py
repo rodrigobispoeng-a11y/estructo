@@ -8,6 +8,7 @@ import pytest
 
 pytest.importorskip("scipy")
 from estructo.aco import ligacao_mef as lm  # noqa: E402
+from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo.aco import secoes as se  # noqa: E402
 from estructo.aco.materiais import Aco  # noqa: E402
@@ -39,6 +40,53 @@ def test_vigas_dos_dois_lados():
                       furos=lt.Furacao(16, "6.8", 2, [(y, z) for z in (-100, 0, 100) for y in (-50, 50)]))
     p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, 15, 0)})
     assert max(_aproveitamentos(lm.calcular(lt.montar(p)), "Tração no parafuso")) == pytest.approx(77.08, rel=0.02)
+
+
+def _joelho_dos_dois_lados(m1, m2, classe="6.8", chanfro=0.0):
+    """IPE 300 subindo 10° de um lado do HE 200 B e descendo 10° do outro, com um par de enrijecedores inclinados (D-3697).
+
+    O CYPE centra os parafusos na ponta da viga, a 12 mm da mesa do pilar: 12·tan 10° = 2,1 mm acima do eixo na face na que sobe, e abaixo na que desce."""
+    def furos(sobe):
+        return lt.Furacao(16, classe, 2, [(y, z + sobe * 12 * np.tan(np.radians(10))) for z in (-100, 0, 100) for y in (-50, 50)])
+
+    def portico(angulo):
+        return po.Portico(angulo=angulo, misula=po.NENHUMA, fim=po.CONTINUA, tampa=0.0)
+
+    p = lt.Parametros(tipo=lt.JOELHO, viga=lt.Barra("V1", IPE300, S275), pilar=lt.Barra("P1", se.secao_i(0.200, 0.200, 0.009, 0.015, 0.018), S275), aco_chapa=S275,
+                      t_chapa=12, sobra_sup=12, sobra_inf=10, solda_mesa=4.5, solda_alma=4, fw=427.62, enrijecedores=10, chanfro=chanfro,
+                      casos={"LC1": (0, 0, -10, 0, m1, 0)}, furos=furos(1), portico=portico(10.0))
+    p.outra = replace(p, viga=lt.Barra("B1", IPE300, S275), casos={"LC1": (0, 0, -10, 0, m2, 0)}, furos=furos(-1), portico=portico(-10.0),
+                      desnivel=200 * np.tan(np.radians(10)))
+    return lt.montar(p)
+
+
+def _filetes(r):
+    return {v.elemento: 100 * v.conferencia.aproveitamento for v in r.verificacoes if v.conferencia.titulo == "Solda de filete"}
+
+
+@pytest.mark.lento
+@pytest.mark.parametrize("m2,v1,b1,mesa_v1,mesa_b1", [(15.0, 73.79, 43.59, 54.60, 29.65), (-15.0, 74.11, 43.27, 66.66, 43.27)])
+def test_joelho_dos_dois_lados(m2, v1, b1, mesa_v1, mesa_b1):
+    r = lm.calcular(_joelho_dos_dois_lados(25, m2), rigidez=False)
+    tracao = _aproveitamentos(r, "Tração no parafuso")
+    assert (max(tracao[:6]), max(tracao[6:])) == pytest.approx((v1, b1), rel=0.03)
+    solda = _filetes(r)
+    comprimida = "Outro lado: mesa inferior, por fora" if m2 > 0 else "Outro lado: mesa superior, por fora"
+    assert (solda["mesa inferior, por fora"], solda[comprimida]) == pytest.approx((mesa_v1, mesa_b1), rel=0.10)
+
+
+@pytest.mark.lento
+@pytest.mark.parametrize("m1,m2,classe,perna,parafuso,na_alma", [(25, -15, "6.8", 4 * 2 ** 0.5, 74.00, 14.48), (35, -35, "8.8", 3.0, 76.44, 48.71)])
+def test_solda_do_enrijecedor_na_alma_do_pilar(m1, m2, classe, perna, parafuso, na_alma):
+    """Com os cantos chanfrados em 25 mm, a solda que leva a diferença dos momentos ao painel fica 9 % e 16 % acima da maior do CYPE: do lado seguro, e a menos de 20 %."""
+    g = _joelho_dos_dois_lados(m1, m2, classe, chanfro=25.0)
+    g.e = 210000.0                                          # o módulo do aço do CYPE
+    for s in g.soldas:
+        if "na alma" in s.nome:
+            s.garganta = perna / 2 ** 0.5
+    r = lm.calcular(g, rigidez=False)
+    assert max(_aproveitamentos(r, "Tração no parafuso")) == pytest.approx(parafuso, rel=0.03)
+    assert 1.0 <= max(v for n, v in _filetes(r).items() if "na alma" in n) / na_alma <= 1.20
 
 
 def test_enrijecedor_comum_leva_o_maior_chanfro():

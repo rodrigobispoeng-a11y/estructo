@@ -25,6 +25,7 @@ from estructo.fundacoes.blocos import solido as so
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
 from estructo_ui.blocos.vista3d_bloco import COR_REACAO, _tela_tem_opengl
 from estructo_ui.tema import CORES, rgb
+from estructo_ui.textos_tela import nas_unidades_da_tela
 
 FAIXAS = 10
 # escalas: compressão do amarelo ao vermelho, tração do azul claro ao azul escuro (como as referências); componentes
@@ -884,7 +885,11 @@ class Vista3DCampo(QWidget):
         lado = float(np.prod(np.ptp(c.pontos, axis=0)) / max(len(c.centros), 1)) ** (1 / 3)
         pts, lin = vtkPoints(), vtkCellArray()
         cores = []
-        for k in np.where(val > 0.15 * fim)[0]:
+        mostrar = val > 0.15 * fim
+        if self.opcoes["corte"] is not None:                    # só a parte que o corte deixa no sólido
+            eixo, pos = self.opcoes["corte"]
+            mostrar &= c.centros[:, 0 if eixo == "x" else 1] <= pos + 1e-9
+        for k in np.where(mostrar)[0]:
             meio = c.centros[k]
             dv = dirs[k] * lado * 0.35
             lin.InsertNextCell(2, [pts.InsertNextPoint(*(meio - dv)), pts.InsertNextPoint(*(meio + dv))])
@@ -1508,8 +1513,8 @@ class JanelaBlocoFlexivel(QWidget):
         # Q.7c: as reações da grelha (R3) e da placa (R4) sobre molas contra as do sólido, sob pedido (três malhas)
         self.tab_modelos = QTableWidget(0, 6)
         self.tab_modelos.setObjectName("tabelaModelos")
-        self.tab_modelos.setHorizontalHeaderLabels(["Estaca", "Sólido R5 (kN)", "Grelha R3 (kN)", "Δ R3",
-                                                    "Placa R4 (kN)", "Δ R4"])
+        self.tab_modelos.setHorizontalHeaderLabels(["Estaca", f"Sólido R5 ({uf})", f"Grelha R3 ({uf})", "Δ R3",
+                                                    f"Placa R4 ({uf})", "Δ R4"])
         self.tab_modelos.setToolTip("Δ = (R − R5) / maior R5. R3 e R4 na malha mais fina da convergência (h/2, h/4, "
                                     "h/8). Só compara: o projeto do bloco flexível é pelo sólido.")
         for t in (self.tab_modelos,):
@@ -1608,7 +1613,22 @@ class JanelaBlocoFlexivel(QWidget):
         nome = self.combinacao.currentData()
         self.carga = next(c for c in self.envoltoria.cargas if c.nome == nome)
         self.setWindowTitle(f"Bloco {self.bloco.id} — sólido 3D — {nome}")
+        self._largar_comparacoes()
         self.calcular()
+
+    def _largar_comparacoes(self) -> None:
+        """As comparações feitas sob pedido (grelha e placa, armaduras e topologia) são da combinação anterior: saem da tela
+        até serem pedidas de novo."""
+        self.tab_modelos.setRowCount(0)
+        self.nota_modelos.setText("")
+        self.tab_armaduras.setRowCount(0)
+        if self.topologia is None:
+            return
+        self.topologia = self.trelica_b5 = None
+        self.barras_b5 = []
+        self.tab_b5.setRowCount(0)
+        self.resumo_b5.setText("A combinação mudou: clique em Otimizar para refazer a topologia.")
+        self.vista_topologia.mostrar(None, self.bloco)
 
     def calcular(self) -> None:
         if self.envoltoria is not None:
@@ -1635,7 +1655,7 @@ class JanelaBlocoFlexivel(QWidget):
                                         "ok" if d.atende else "acima de 1/500"])
         self._planta()
         self.avisos.clear()
-        self.avisos.addItems(self.resultado.avisos)
+        self.avisos.addItems([nas_unidades_da_tela(a) for a in self.resultado.avisos])
         self._limites_corte()
         self._opcoes()
         if self.tirante is None:
@@ -1653,11 +1673,11 @@ class JanelaBlocoFlexivel(QWidget):
         t.setRowCount(0)
         escala = max(abs(v) for v in q.colunas["R5"]) or 1.0
         for k, est in enumerate(q.estacas):
-            linha = [est, _fmt(q.colunas["R5"][k])]
+            linha = [est, un.formatar_grandeza(q.colunas["R5"][k], "forca")]
             for nome in ("R3", "R4"):
                 col = q.colunas.get(nome)
                 linha += (["—", "—"] if col is None else
-                          [_fmt(col[k]), f"{_fmt(100 * (col[k] - q.colunas['R5'][k]) / escala)} %"])
+                          [un.formatar_grandeza(col[k], "forca"), f"{_fmt(100 * (col[k] - q.colunas['R5'][k]) / escala)} %"])
             self._linha(t, linha)
         partes = [f"{nome}: máx. {_fmt(100 * d)} % na {e}" for nome, (d, e) in q.diferencas.items()]
         partes += [f"{nome}: {m}" for nome, m in q.motivos.items()]
@@ -1714,7 +1734,7 @@ class JanelaBlocoFlexivel(QWidget):
         for x in sorted(self.barras_b5, key=lambda x: x.densidade):
             self._linha(t, [x.nome, vb.ROTULO_TIPO.get(x.tipo, x.tipo), un.formatar_grandeza(x.forca, "forca"),
                               _fmt(x.densidade, 2)])
-        self.avisos.addItems([f"B5: {a}" for a in r.avisos])
+        self.avisos.addItems([nas_unidades_da_tela(f"B5: {a}") for a in r.avisos])
         self._mostrar_topologia()
 
     def _mostrar_topologia(self) -> None:

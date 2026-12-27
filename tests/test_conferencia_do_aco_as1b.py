@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pytest
 from test_conferencia_do_modelo_de_aco_as1 import EM_PE, chapa, edificio, parafusos
 from test_macros_de_ligacao_met28 import fazer, galpao
@@ -117,7 +118,19 @@ def lido(tmp_path):
 
     from estructo.bim import leitura_aco_ifc as la
     si.gravar(tmp_path / "p.ifc")
-    return la.edificio(str(tmp_path / "p.ifc"), "Lido")[0]
+    return com_furos_no_pilar(la.edificio(str(tmp_path / "p.ifc"), "Lido")[0])
+
+
+def com_furos_no_pilar(e, comprimento='2 1/4"') -> Edificio:
+    """O arquivo sintético não fura a mesa do pilar e traz o parafuso de 2", curto (AS.1c): aqui o pórtico fica como se monta."""
+    d = e.detalhamentos_metalicos[0]
+    [b], pilar = d.parafusos, next(p for p in d.pecas if p.elemento == "Pilar")
+    b.comprimento = comprimento
+    x = pilar.lugares[0]
+    R = np.column_stack([x.es, x.eu, x.ev])
+    perto = [q for q in b.lugares if abs(q[0] - x.origem[0]) < 1000]
+    pilar.partes[0].furos = [(*((np.array(q[:3]) - x.origem) @ R), *(np.array(q[3:6]) @ R), 21.0) for q in perto]
+    return e
 
 
 def test_o_portico_lido_de_ifc_nao_tem_caso(lido):

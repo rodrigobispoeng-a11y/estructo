@@ -111,10 +111,10 @@ class Feito:
         if texto not in self.avisos:
             self.avisos.append(texto)
 
-    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), perfil: str = "") -> None:
+    def chapa(self, chave: str, origem, u, v, contorno, t: float, aco: str, furos=(), perfil: str = "", biseis=()) -> None:
         """`contorno` e `furos` em mm no plano do meio da espessura. Com `perfil`, um pedaço dele: a seção e o comprimento."""
         c = ps.ChapaMetalica(chave, origem=_t(origem), u=_t(u), v=_t(v), contorno=[(round(x / 1000, 7), round(y / 1000, 7)) for x, y in contorno],
-                             espessura=float(t), aco=aco, furos=[(round(x / 1000, 7), round(y / 1000, 7), float(d)) for x, y, d in furos], perfil=perfil)
+                             espessura=float(t), aco=aco, furos=[(round(x / 1000, 7), round(y / 1000, 7), float(d)) for x, y, d in furos], perfil=perfil, biseis=list(biseis))
         for _campo, erro in ps._erros_da_chapa(c):  # noqa: SLF001
             raise LigacaoInvalida(erro.rstrip("."))
         self.chapas[chave] = c
@@ -2327,6 +2327,11 @@ def _de_portico(obra: _Obra, v: dict, f: Feito) -> None:
     fazer(obra, v, f)
 
 
+def _reforco(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.reforco_da_alma import fazer
+    fazer(obra, v, f)
+
+
 def _no_encontro(obra: _Obra, v: dict, f: Feito) -> None:
     from estructo.geometria.recorte_no_encontro import recortar
     recortar(obra, v, f)
@@ -2334,7 +2339,7 @@ def _no_encontro(obra: _Obra, v: dict, f: Feito) -> None:
 
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
             lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico,
-            lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro}
+            lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro, lm.REFORCO: _reforco}
 
 
 def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base | None = None) -> Feito:
@@ -2347,12 +2352,15 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
         raise LigacaoInvalida("escolha a viga ou a barra e o apoio dela" if x.tipo in lm.DE_PONTA else
                               "escolha a terça e a viga ou o banzo que a recebe" if x.tipo == lm.SUPORTE else
                               "escolha a longarina e o pilar ou montante que a recebe" if x.tipo == lm.SUPORTE_DA_LONGARINA else
-                              "escolha a viga e o pilar" if x.tipo == lm.JOELHO else "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else
+                              "escolha a viga e o pilar" if x.tipo == lm.JOELHO else
+                              "escolha o pilar e as vigas que chegam às mesas dele" if x.tipo == lm.REFORCO else "escolha as duas vigas da cumeeira" if x.tipo == lm.CUMEEIRA else
                               "escolha as peças da ligação")
     f = Feito()
     obra = _Obra(edificio, x)
     obra.lados, obra.base, obra.tipica = lados or {}, base, lados is not None
     _DO_TIPO[x.tipo](obra, v, f)
+    from estructo.geometria.reforco_da_alma import apoiar_nas_chapas
+    apoiar_nas_chapas(edificio, x, f)
     return f
 
 
@@ -2373,6 +2381,9 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         return []
     if tipo == lm.ENRIJECEDORES:
         return [nova([i]) for i in ids]
+    if tipo == lm.REFORCO:
+        from estructo.geometria import reforco_da_alma as ra
+        return [nova(p) for p in ra.candidatas(edificio, ids, v)]
     if tipo == lm.BASE:
         ja = {x.pecas[0] for x in edificio.ligacoes_metalicas if x.tipo == lm.BASE}
         return [nova([i]) for i in ids if i not in ja]

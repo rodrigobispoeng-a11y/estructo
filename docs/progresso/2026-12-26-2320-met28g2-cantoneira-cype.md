@@ -5,4 +5,4 @@
 - Ligação com cantoneira soldada já calculada tem de ser recalculada.
 - O ramo já traz a comparação das chapas de mesa (#2656), que mexe na mesma solda de borda; os números são com as duas mudanças juntas.
 - Testes com os números lidos na tela do CYPE em `tests/test_ligacao_casos_cype.py`.
-- Pendências: aceite das tolerâncias dos testes de solda (3 % a 7 %, e 13 % no filete de baixo, a favor da segurança).
+- Tolerâncias dos testes aceitas pelo Eng. Rodrigo em 26/12/2026.

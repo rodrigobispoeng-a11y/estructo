@@ -67,7 +67,7 @@ momentos em tf·m.
 - **Modelagem:** `criar_pilar`, `criar_viga`, `criar_laje`, `criar_eixo`, `mover`, `copiar`, `girar`, `espelhar`,
   `matriz`, `matriz_polar`, `apagar`, `dividir_viga`, `unir_vigas`, `dividir_pecas`, `unir_pecas`,
   `ajustar_ponta`, `cortar_pecas`, `copiar_para_pavimentos`, `estender_perfis`, `recortar_no_encontro`, `recortar_a_ponta`,
-  `cortar_no_plano`, `enrijecer_no_plano`,
+  `cortar_no_plano`, `dividir_na_peca`, `enrijecer_no_plano`,
   `copiar_pecas_de_aco`, `copiar_com_ajuste`, `espelhar_pecas_de_aco`, `girar_pecas_de_aco`, chapas de aço (`dividir_chapas`,
   `juntar_chapas`, `dobrar_chapa`, `criar_aba_na_chapa`, `desdobrar_chapas`, `chanfrar_cantos_da_chapa`,
   `chanfrar_lados_da_chapa`, `alongar_furos_da_chapa`, `furar_chapa`, `tirar_furos_da_chapa`,

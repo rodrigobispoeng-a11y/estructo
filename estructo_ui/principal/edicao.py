@@ -1216,8 +1216,9 @@ class EdicaoPlantaMixin:
         viga, posicao = achado
         usados = [v.nome for v in pav.vigas]
         nome = proximo_titulo(padrao_do_tipo(self.projeto.padroes_titulo, "Viga"), usados)
+        from estructo.modelo.edicao_especial import dividir_uma_viga
         try:
-            return self._executar_dominio(cm.dividir_viga(e, viga.id, posicao, nome))
+            return self._executar_dominio(dividir_uma_viga(e, viga.id, posicao, nome))
         except cm.ComandoRecusado as erro:
             self.statusBar().showMessage(str(erro), 6000)
             return False

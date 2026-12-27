@@ -93,17 +93,6 @@ def test_unir_recusa_posicoes_diferentes_em_relacao_a_linha():
         ee.unir(e, [b1.id, outra.id])
 
 
-def test_barra_de_altura_variavel_nao_se_divide_nem_se_une():
-    from estructo.modelo.perfis_metalicos import nome_variavel
-    e, _pav = _edificio()
-    b1, b2 = e.barras_metalicas
-    b1.perfil = b2.perfil = nome_variavel(400, 800, 200, 8, 12.5)
-    b2.inicio, b2.fim = b1.fim, (8.0, 0.0, 9.0)
-    for comando in (lambda: ee.dividir(e, [b1.id], partes=2), lambda: ee.unir(e, [b1.id, b2.id])):
-        with pytest.raises(cm.ComandoRecusado, match="altura variável"):
-            comando()
-
-
 def test_dividir_por_distancia_da_ponta_final():
     e, pav = _edificio()
     _aplicar(e, ee.dividir(e, [pav.vigas[1].id, e.barras_metalicas[0].id], distancia=1.0, do_fim=True))
@@ -122,22 +111,6 @@ def test_unir_as_partes_devolve_a_barra_e_a_viga():
     assert _pontos(pav) == _pontos(antes.pavimentos[1])
     assert {f.nome: (f.viga_id, round(f.posicao, 9)) for f in pav.furos_viga} == {"F1": (pav.vigas[0].id, 2.0), "F2": (pav.vigas[0].id, 8.0)}
     assert e.barras_metalicas == antes.barras_metalicas
-
-
-def test_peca_com_ligacao_ou_solda_nao_se_divide_nem_se_une():
-    from types import SimpleNamespace
-
-    from estructo.modelo.pecas_soldadas import SoldaMetalica
-    e, pav = _edificio()
-    b = e.barras_metalicas[0]
-    outra = next(x for x in e.barras_metalicas if x is not b)
-    v = pav.vigas[0]
-    e.soldas_metalicas.append(SoldaMetalica(principal=outra.id, secundarias=[b.id]))
-    e.ligacoes_metalicas.append(SimpleNamespace(id="lig", criadas={}, pecas=[v.id]))
-    for ident in (b.id, v.id):
-        for comando in (lambda i=ident: ee.dividir(e, [i], 2), lambda i=ident: ee.unir(e, [i])):
-            with pytest.raises(cm.ComandoRecusado, match="tem ligação ou solda"):
-                comando()
 
 
 def test_unir_barras_recusa_o_que_nao_continua():

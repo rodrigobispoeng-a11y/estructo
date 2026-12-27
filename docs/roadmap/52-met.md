@@ -265,7 +265,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   D-3466). Ok visual de 27/12/2026
 - [ ] MET.42 [validação] Recorte na ponta do perfil (dente, encurtar, inclinar), corte no plano do SCU e a viga que atravessa o apoio (D-4400). Falta o ok visual
 - [ ] MET.42b [validação] Recortar chapa por forma e em volta de outra peça, com abertura no meio, e o lado da chapa em bisel ou meia-esquadria no encontro (D-4401). Falta o ok visual
-- [ ] MET.42c [validação] Dividir, unir e cortar peça com ligação ou solda
+- [ ] MET.42c [validação] Dividir, unir e cortar peça com ligação, solda ou altura variável, com «Dividir perfil» e «Unir perfis» na barra Ajuste (D-4402). Falta o ok visual
 - [ ] MET.42d [validação] Abertura na alma do perfil
 - [x] AS.2c Nomes dos nós, das bases e das torres conferidos com IFC de obra, e aviso do detalhe típico quando só a espessura de uma chapa muda (D-3495 e
   D-3496). Pronto; ok visual de 26/12/2026

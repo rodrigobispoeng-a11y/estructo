@@ -1235,7 +1235,8 @@ def dividir_viga(edificio, id: str, posicao: float, nome_novo: str = ""):   # no
     if tipo != "Viga":
         raise cmd.ComandoRecusado(f"{viga.nome} não é uma viga")
     pav = _pavimento(edificio, pav_id)
-    return cmd.dividir_viga(edificio, id, float(posicao), _titulo("Viga", [v.nome for v in pav.vigas], nome_novo))
+    from estructo.modelo.edicao_especial import dividir_uma_viga
+    return dividir_uma_viga(edificio, id, float(posicao), _titulo("Viga", [v.nome for v in pav.vigas], nome_novo))
 
 
 @registrar("trocar_perfis", MODELAGEM, "Troca o perfil de aço de pilares, vigas e barras de uma vez. `trocas`: lista de {id, perfil, "
@@ -1364,6 +1365,15 @@ def recortar_a_ponta(edificio, ids: list[str], ponta: str = "início", encurtar:
 def cortar_no_plano(edificio, ids: list[str], origem: list[float], eixo_x: list[float], eixo_y: list[float]):
     from estructo.modelo import ajuste_de_pecas as aj
     return aj.cortar_no_scu(edificio, ids, _plano(origem, eixo_x, eixo_y))
+
+
+@registrar("dividir_na_peca", MODELAGEM, "Divide cada viga ou barra metálica de `ids` onde ela cruza a peça de aço `alvo_id` ou, sem ela, o plano que passa em "
+           "`origem` (x, y, z em m) com as direções `eixo_x` e `eixo_y`. A ligação e a solda ficam no pedaço em que estão.")
+def dividir_na_peca(edificio, ids: list[str], alvo_id: str = "", origem: list[float] | None = None, eixo_x: list[float] | None = None,
+                    eixo_y: list[float] | None = None):
+    from estructo.modelo import ajuste_de_pecas as aj
+    plano = None if alvo_id else _plano(origem or [0.0, 0.0, 0.0], eixo_x or [1.0, 0.0, 0.0], eixo_y or [0.0, 1.0, 0.0])
+    return aj.dividir_em(edificio, ids, alvo_id, plano, nomear=_nomear_como_a_tela)
 
 
 @registrar("enrijecer_no_plano", MODELAGEM, "Enrijecedores nos perfis de aço `ids`, no plano que passa em `origem` (x, y, z em m) com as direções `eixo_x` e "
@@ -1595,18 +1605,20 @@ def buscar_pecas_de_aco(projeto, busca: str = "", condicoes: list[dict] | None =
 
 @registrar("unir_vigas", MODELAGEM, "Une duas vigas que se encontram pela ponta numa só; fica a de menor numeração.")
 def unir_vigas(edificio, id_a: str, id_b: str):
-    from estructo.modelo import comandos as cmd
-    return cmd.unir_vigas(edificio, id_a, id_b)
+    from estructo.modelo.edicao_especial import unir_duas_vigas
+    return unir_duas_vigas(edificio, id_a, id_b)
 
 
 @registrar("dividir_pecas", MODELAGEM, "Divide cada viga ou barra metálica de `ids` em `partes` iguais ou, com `distancia`, em duas, a essa "
-           "distância da ponta inicial (da final com `do_fim`).", {"distancia": "m"})
+           "distância da ponta inicial (da final com `do_fim`). A ligação e a solda ficam no pedaço em que estão; o corte que passa por dentro de uma é "
+           "recusado, menos na emenda.", {"distancia": "m"})
 def dividir_pecas(edificio, ids: list[str], partes: int = 0, distancia: float | None = None, do_fim: bool = False):
     from estructo.modelo import edicao_especial as ee
     return ee.dividir(edificio, ids, int(partes), None if distancia is None else float(distancia), bool(do_fim), _nomear_como_a_tela)
 
 
-@registrar("unir_pecas", MODELAGEM, "Une numa só as vigas, ou as barras metálicas, que se encontram pela ponta; fica a de menor numeração.")
+@registrar("unir_pecas", MODELAGEM, "Une numa só as vigas, ou as barras metálicas, que se encontram pela ponta; fica a de menor numeração. "
+           "As ligações continuam na peça unida, e a emenda entre as duas sai.")
 def unir_pecas(edificio, ids: list[str]):
     from estructo.modelo import edicao_especial as ee
     return ee.unir(edificio, ids)

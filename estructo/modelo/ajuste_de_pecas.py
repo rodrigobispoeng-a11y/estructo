@@ -123,6 +123,54 @@ def enrijecer_no_scu(edificio, ids, scu: vt.VistaTrabalho, parametros: dict | No
 
 
 # --- cortar no SCU (MET.42) ----------------------------------------------------------------------------------------------
+def dividir_em(edificio, ids, alvo: str = "", plano: vt.VistaTrabalho | None = None, puladas: list | None = None, nomear=None):
+    """MET.42c: divide cada perfil onde ele cruza a peça `alvo` ou o plano. Na outra peça, no eixo dela; na chapa, no meio da espessura."""
+    from estructo.aplicacoes.vista_de_trabalho import pecas as eixos
+    from estructo.modelo import edicao_especial as ee
+    todas, em, motivos = ps.pecas(edificio), {}, []
+    ids = [i for i in dict.fromkeys(ids) if i in todas and i != alvo and todas[i][0] in (ps.VIGA, ps.BARRA)]
+    if not ids:
+        raise cm.ComandoRecusado("escolha as vigas ou as barras a dividir; o pilar vai de pavimento a pavimento")
+    if alvo and todas[alvo][0] == ps.CHAPA:
+        c = todas[alvo][1]
+        plano, alvo = vt.VistaTrabalho("Chapa", c.ponto(0.0, 0.0, sum(c.faixa) / 2), c.u, c.v), ""
+    do_alvo = [x for x in eixos(edificio) if x.id == alvo] if alvo else []
+    for i in ids:
+        tipo, obj = todas[i]
+        if getattr(obj, "flecha", 0.0) or len(getattr(obj, "pontos", (0, 0))) != 2:
+            motivos.append(f"{obj.nome} não é reta")
+            continue
+        total, achados = ee.comprimento(obj), []
+        for a, b in [(obj.inicio, obj.fim)] if isinstance(obj, bm.BarraMetalica) else [(x.a, x.b) for x in eixos(edificio) if x.id == i]:
+            L = math.dist(a, b)
+            if plano is not None:
+                n, d = np.array(plano.normal), (np.array(b) - np.array(a)) / L
+                if abs(float(n @ d)) > RASANTE:
+                    achados.append((0.0, float(n @ (np.array(plano.origem) - np.array(a))) / float(n @ d) * total / L))
+                continue
+            passa = _meia_altura(tipo, obj) + (_meia_altura(*todas[alvo]) if alvo else 0.0) + 0.05
+            for x in do_alvo:
+                perto = ee._mais_perto(a, b, x.a, x.b)  # noqa: SLF001
+                if perto is not None and perto[0] <= passa:
+                    achados.append((perto[0], perto[1] * total / L))
+        achados = [t for t in achados if ee.MINIMO <= t[1] <= total - ee.MINIMO]
+        if achados:
+            em[i] = [round(min(achados)[1], 6)]
+        else:
+            motivos.append(f"{obj.nome} não atravessa {todas[alvo][1].nome if alvo else 'esse plano'}")
+    if not em or motivos and puladas is None:
+        raise cm.ComandoRecusado(motivos[0])
+    if puladas is not None:
+        puladas += motivos
+    return ee.dividir(edificio, list(em), em=em, nomear=nomear)
+
+
+def _meia_altura(tipo: str, obj) -> float:
+    """m; serve para saber se duas peças se tocam."""
+    from estructo.modelo.perfis_metalicos import perfil
+    return max((perfil(n).h for n in ps.perfis_da_peca(tipo, obj)), default=0.0) / 2000
+
+
 def cortar_no_scu(edificio, ids, scu: vt.VistaTrabalho, puladas: list | None = None):
     """Corta cada perfil no plano XY do SCU, também inclinado: sai o lado mais curto. A barra que acaba antes do plano cresce até ele. O corte fica como um
     «Recorte na ponta», que se abre e se muda depois; a ponta que já tem um fica com o dente dela e o corte novo."""

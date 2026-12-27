@@ -368,7 +368,7 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
     for nome, valor in campos.items():
         setattr(depois, nome, copy.deepcopy(valor))
     if tipo == "Viga" and depois.perfil:                # MET.20b: a seção da viga de aço é a do perfil
-        if "perfil" not in campos and {"b", "h", "secoes_trecho"} & set(campos):
+        if "perfil" not in campos and any(campos.get(c, getattr(obj, c)) != getattr(obj, c) for c in ("b", "h", "secoes_trecho")):
             raise ComandoRecusado(f"{obj.nome}: a seção é a do perfil {depois.perfil}; troque o perfil")
         el.sincronizar_perfil(depois)
     if tipo == "BarraMetalica" and {"inicio", "fim"} & set(campos):       # MET.9i
@@ -1652,6 +1652,8 @@ def unir_vigas(edificio, id_a: str, id_b: str) -> Diferenca:
     for v in (a, b):
         _sem_excecao_de_eixo(v)
         _sem_excecao_de_dente(v)
+    if a.perfil != b.perfil:                             # MET.42c
+        raise ComandoRecusado(f"{a.nome} e {b.nome} têm perfis diferentes: iguale antes de unir")
     if any(getattr(a, c) != getattr(b, c) for c in ("capa_h", "capa_b", "capa_alma_h", "capa_alma_b")):
         raise ComandoRecusado(f"{a.nome} e {b.nome} têm capas diferentes: iguale a capa antes de unir")
     if a.capa_ligacao != b.capa_ligacao:

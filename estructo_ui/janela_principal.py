@@ -4449,7 +4449,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
     def unir_vigas(self) -> bool:
         """J.15j: Vigas › Unir com duas vigas escolhidas que se encontram pela ponta: vira uma só e a de maior numeração
         sai (Ctrl+Z separa de novo)."""
-        from estructo.modelo import comandos as cm
+        from estructo.modelo.edicao_especial import unir_duas_vigas
         e = self._edificio_de_trabalho()
         if e is None:
             return False
@@ -4458,7 +4458,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
             if len(vigas) != 2:
                 raise ComandoRecusado("escolha duas vigas que se encontram pela ponta")
             a, b = sorted(vigas)
-            dif = cm.unir_vigas(e, a, b)
+            dif = unir_duas_vigas(e, a, b)
         except ComandoRecusado as recusa:
             self.statusBar().showMessage(f"Unir vigas: {recusa}", 6000)
             return False

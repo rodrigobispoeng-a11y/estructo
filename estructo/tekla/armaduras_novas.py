@@ -2,11 +2,15 @@
 
 A barra entra no desenho estendida, abaixo do detalhe, com as medidas e a chamada, na tabela de ferros e no 3D, no lugar em que está no Tekla. O
 detalhe guarda de que armaduras de lá ela veio: nas voltas seguintes elas são comparadas, não trazidas outra vez, e o envio não as repete.
+
+TK.4e (D-3656): na planta de armação da laje a barra entra no lugar dela, com a faixa (`aplicacoes.ferro_na_laje`), na positiva ou na negativa,
+conforme a altura em que está.
 """
 from __future__ import annotations
 
 import math
 from collections import defaultdict
+from dataclasses import dataclass
 
 from estructo.colisao.armadura_tekla import assinatura, feitas_no_tekla
 from estructo.desenho import ferro_desenho as fdz
@@ -14,18 +18,26 @@ from estructo.desenho import posicao_forma as fx
 from estructo.desenho.comandos_documento import ComandoRecusado
 from estructo.tekla.vinculo import chave_da_peca, identificar
 
-SEM_POSICAO_NOVA = {"laje": "na planta de armação da laje a barra tem lugar próprio; lance-a no detalhe", "estaca": "o detalhe é de um tipo de estaca"}
+SEM_POSICAO_NOVA = {"estaca": "o detalhe é de um tipo de estaca"}
 PLANO = 10.0              # mm: a barra dobrada num plano só
 CURTA = 10.0              # mm
 FORMAS = 6                # acima disto, a armadura é de comprimento variável
 
 
+def posicao(doc, marca: int) -> str:
+    """O nome da posição nas barras do edifício: as da positiva e as da negativa da laje têm numeração própria (`bim.exportar_ifc`)."""
+    app = doc.aplicacao or {}
+    if app.get("tipo") != "laje":
+        return f"N{marca}"
+    return f"N{marca} {'negativa' if app.get('face') == 'superior' else 'positiva'}"
+
+
 def _da_posicao(edificio) -> dict[tuple[str, str], dict]:
-    return {(d.id, f"N{m}"): v for d in edificio.documentos for m, v in feitas_no_tekla(d).items()}
+    return {(d.id, posicao(d, m)): v for d in edificio.documentos for m, v in feitas_no_tekla(d).items() if v.get("guids")}
 
 
 def ha(edificio) -> bool:
-    return any(feitas_no_tekla(d) for d in edificio.documentos)
+    return bool(_da_posicao(edificio))
 
 
 def de_la(edificio, barras, donos: list[str], lido: dict, conhecidas: dict) -> dict[tuple[str, str], dict]:
@@ -56,7 +68,7 @@ def do_envio(edificio, barras, donos: list[tuple[str, int]], lido: dict, conheci
     la = {r["guid"] for r in lido.get("armaduras", ())}
     ficam = {c for c, v in de_la(edificio, barras, de_quem, lido, conhecidas).items() if la & set(v["guids"]) or conhecidas and not substituir}
     nomes = {d.id: d.nome for d in edificio.documentos}
-    lista = ", ".join(sorted(f"{nomes[d]} {n}" for d, n in ficam))
+    lista = ", ".join(sorted(f"{nomes[d]} {n.split(' ')[0]}" for d, n in ficam))
     aviso = [f"Armaduras feitas no Tekla, que ficam como estão lá: {lista}."] if ficam else []
     return [b for k, b in enumerate(barras) if (de_quem[k], b.posicao) not in ficam], aviso
 
@@ -108,7 +120,7 @@ def acrescentar(edificio, barras, donos: list[str], lido: dict, conhecidas: dict
     for ident, onde in lugares.items():
         for elemento in {o[0] for o in onde}:
             dos_elementos[elemento].append(ident)
-    do_detalhe, sem = defaultdict(list), defaultdict(set)
+    do_detalhe, na_laje, sem = defaultdict(list), [], defaultdict(set)
     por_id = {p["id"]: p for p in daqui["pecas"]}
     for p in identificar(lido, conhecidas)["pecas"]:
         if p.get("guid") not in por_peca or not (p.get("id") or p.get("vinculo")):
@@ -122,6 +134,10 @@ def acrescentar(edificio, barras, donos: list[str], lido: dict, conhecidas: dict
         if _peca_mudou(p) and not (minha and iguais(marca(p), marca(minha))):
             sem["a peça também mudou no Tekla; traga a peça e atualize de novo"].add(p["nome"])
             continue
+        da_laje = [d for d in achados if (docs[d].aplicacao or {}).get("tipo") == "laje"]
+        if da_laje:
+            na_laje += [(r, elementos, da_laje) for r in por_peca[p["guid"]]]
+            continue
         tipo = (docs[achados[0]].aplicacao or {}).get("tipo")
         if tipo in SEM_POSICAO_NOVA:
             sem[SEM_POSICAO_NOVA[tipo]].add(p["nome"])
@@ -129,11 +145,14 @@ def acrescentar(edificio, barras, donos: list[str], lido: dict, conhecidas: dict
         do_detalhe[achados[0]] += [(r, elementos) for r in por_peca[p["guid"]]]
     for ident, rebars in do_detalhe.items():
         doc = copy.deepcopy(novos.get(ident) or docs[ident])
-        familia = [doc, *_familia(edificio, docs[ident])]    # no pilar em várias pranchas a numeração é uma só
+        familia = [novos.get(d.id) or d for d in _familia(edificio, docs[ident])]
+        familia = [doc, *familia[1:]]                       # no pilar em várias pranchas a numeração é uma só
         for texto, nome, motivo in _no_detalhe(doc, docs[ident], barras, lugares[ident], rebars, familia):
             onde = f"{docs[ident].nome.split(' Lance')[0]} {nome}".strip()
             volta.linhas.append(("Só no Tekla", f"Armadura {texto} de {onde}: {motivo}") if motivo else ("Nova", f"Armadura de {onde}: {texto}"))
         novos[ident] = doc
+    if na_laje:
+        _nas_lajes(docs, barras, lugares, na_laje, novos, volta)
     volta.linhas += [("Só no Tekla", f"{', '.join(sorted(nomes))}: armaduras feitas no Tekla; {motivo}") for motivo, nomes in sem.items()]
 
 
@@ -184,6 +203,102 @@ def _no_detalhe(doc, original, barras, lugares: dict, rebars: list, familia: lis
         linhas.append((f"{len(la)} barra{'s' if len(la) > 1 else ''} ø{bitola:g}{espaco}".replace(".", ",") + f", C={fdz.comprimento_cm(f)}, feita no Tekla («{nome}»)",
                        f"N{marca}", ""))
     return linhas
+
+
+def _nas_lajes(docs: dict, barras, lugares: dict, rebars: list, novos: dict, volta) -> None:
+    """As das lajes, cada uma na planta da face em que está. `lugares`: {detalhe: {(laje, ocorrência): índices das barras}}."""
+    import copy
+
+    from estructo.aplicacoes import ferro_na_laje as fl
+    from estructo.tekla.receber_armaduras import _lidas, _locais, _no_sistema, _pares, _para_o_detalhe
+    levar, locais, grupos = {}, {}, defaultdict(lambda: defaultdict(list))
+
+    def fora(nome, motivo):
+        volta.linhas.append(("Só no Tekla", f"Armadura «{nome}» de {laje}: {motivo}"))
+    for r, elementos, achados in rebars:
+        nome, laje = r["nome"] or "sem nome", ""
+        lidas = _lidas([r])
+        try:
+            if not lidas or any(b.comprimento < CURTA for b in lidas):
+                raise ComandoRecusado("o Tekla não deu o eixo das barras" if not lidas else "há barra sem comprimento")
+            ident, onde = min(((d, o) for d in achados for o in lugares[d] if o[0] in elementos),
+                              key=lambda q: min(math.dist(_centro(barras[k]), lidas[0].centro) for k in _espalhadas(lugares[q[0]][q[1]])))
+            geometria = next(v for v in docs[ident].aplicacao["lajes_3d"] if v["id"] == onde[0])
+            laje = geometria["nome"]
+            if (ident, onde) not in levar:
+                locais.setdefault(ident, _locais(docs[ident]))
+                levar[ident, onde] = _para_o_detalhe(locais[ident], _espalhadas([barras[k] for k in lugares[ident][onde]]))
+            for b in lidas:
+                daqui = _no_sistema(b, levar[ident, onde])
+                eixo = [tuple(c / 1000.0 for c in q) for q in daqui.pontos]
+                face = "superior" if fl.altura(eixo) > -float(geometria["h"]) / 2 else "inferior"
+                chave = next((c for c in grupos if c[:5] == (onde[0], nome, b.aco, round(b.bitola, 1), face) and _na_mesma_faixa(c[5], (daqui, eixo))), None)
+                chave = chave or (onde[0], nome, b.aco, round(b.bitola, 1), face, _Modelo(daqui, eixo, geometria, docs[ident]))
+                grupos[chave][onde].append((daqui, r["guid"]))
+        except ComandoRecusado as motivo:
+            fora(nome, str(motivo))
+    for (elemento, nome, aco, bitola, face, modelo), por_lugar in grupos.items():
+        laje = modelo.laje["nome"]
+        try:
+            doc = next((d for d in docs.values() if (d.aplicacao or {}).get("tipo") == "laje" and d.aplicacao.get("face") == face
+                        and d.pavimento_id == modelo.doc.pavimento_id and any(v["id"] == elemento for v in d.aplicacao.get("lajes_3d") or ())), None)
+            if doc is None:
+                raise ComandoRecusado(f"falta a planta da armadura {'negativa' if face == 'superior' else 'positiva'} da laje; gere o detalhamento")
+            la = [b for b, _g in next(iter(por_lugar.values()))]
+            onde_esta = {o for d in lugares for o in lugares[d] if o[0] == elemento}
+            if set(por_lugar) != onde_esta or any(not _pares(la, [b for b, _g in q]) for q in por_lugar.values()):
+                raise ComandoRecusado("a planta vale para mais de um pavimento, e a armadura não está igual em todos")
+            novo = copy.deepcopy(novos.get(doc.id) or doc)
+            guids = list(dict.fromkeys(g for q in por_lugar.values() for _b, g in q))
+            f = _na_planta(novo, la, bitola, f"{aco}A", guids, laje)
+        except (ComandoRecusado, ValueError) as motivo:
+            fora(nome, str(motivo))
+            continue
+        novos[doc.id] = novo
+        espaco = f" c/{round(100 * f.faixa[2], 1):g}" if len(la) > 1 else ""
+        volta.linhas.append(("Nova", f"Armadura de {doc.nome} N{f.marca}: na {laje}, {len(la)} barra{'s' if len(la) > 1 else ''} ø{bitola:g}{espaco}".replace(".", ",")
+                             + f", C={fdz.comprimento_cm(f)}, feita no Tekla («{nome}»)"))
+
+
+@dataclass(frozen=True, eq=False)
+class _Modelo:
+    """A primeira barra de um grupo, no sistema da planta (mm e m), com a laje e a planta de onde saíram as medidas."""
+    barra: object
+    eixo: list
+    laje: dict
+    doc: object
+
+
+def _na_mesma_faixa(modelo: _Modelo, outra: tuple) -> bool:
+    from estructo.aplicacoes import ferro_na_laje as fl
+    return mesma_forma(modelo.barra, outra[0]) and abs(fl.altura(modelo.eixo) - fl.altura(outra[1])) <= fl.PLANO and fl.alinhadas(modelo.eixo, outra[1])
+
+
+def _na_planta(doc, la: list, bitola: float, aco: str, guids: list[str], laje: str):
+    from estructo.aplicacoes import ferro_na_laje as fl
+    from estructo.desenho import documento as dd
+    f = fl.na_planta(doc, fx.ultima_marca([doc]) + 1, _eixos(la), bitola, aco)
+    nivel = next((o.nivel for o in doc.objetos if o.ferro is not None and o.ferro.faixa), 220)
+    novo = dd.ObjetoDesenho(nivel, ferro=f)
+    doc.objetos.append(novo)
+    doc.armadura_tekla = {**(doc.armadura_tekla or {}), str(f.marca): {
+        "assinatura": assinatura(doc, f.marca), "bitola": bitola, "aco": aco, "ferro": novo.id, "guids": guids, "elemento": laje,
+        "barras": [[f"tk-{novo.id}-{k}", p] for k, p in enumerate(_eixos(la))]}}
+    return f
+
+
+def _eixos(la: list) -> list:
+    return [[[c / 1000.0 for c in p] for p in b.pontos] for b in la]
+
+
+def refazer_na_planta(doc, marca: int, la: list, bitola: float, aco: str) -> None:
+    """A posição feita no Tekla e já trazida à planta, com as barras como estão agora lá."""
+    from estructo.aplicacoes import ferro_na_laje as fl
+    chave, v = next((k, v) for k, v in doc.armadura_tekla.items() if v is feitas_no_tekla(doc)[marca])
+    o = next(o for o in doc.objetos if o.id == v["ferro"])
+    o.ferro = fl.na_planta(doc, marca, _eixos(la), bitola, aco, o.id)
+    doc.armadura_tekla = {**doc.armadura_tekla, chave: {**v, "assinatura": assinatura(doc, marca), "bitola": bitola, "aco": aco,
+                                                        "barras": [[f"tk-{o.id}-{k}", p] for k, p in enumerate(_eixos(la))]}}
 
 
 def _acrescentar(doc, la: list, bitola: float, aco: str, guids: list[str], marca: int) -> int:

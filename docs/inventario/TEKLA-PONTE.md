@@ -77,7 +77,7 @@ A helicoidal são placas (`estructo/tekla/helicoidal.py`) com `ESTRUCTO_TIPO = "
 Depois de criar cada grupo, ela compara a caixa do eixo que o Tekla fez com a esperada, corrige o desvio se houver e avisa se passar de 1 mm. A marca do
 conjunto fica em `ESTRUCTO_ID` de cada armadura; se for a mesma no envio seguinte, nada é refeito. O catálogo do Brasil tem CA-25, CA-50 e CA-60.
 
-### De volta (TK.4c e TK.4d)
+### De volta (TK.4c a TK.4e)
 
 `ler` devolve cada `SingleRebar` e `RebarGroup` com o eixo de cada barra (`GetRebarGeometries`), a peça, a posição, o aço e a bitola. Malhas e conjuntos
 de barras do Tekla não são lidos. `ESTRUCTO_GEO` de cada armadura guarda como ela foi enviada: grupos da peça, posição, aço, bitola, quantidade, centro e
@@ -88,7 +88,10 @@ comprimento médios. Sem mudança nesses valores, nada precisa ser comparado.
 
 - Forma e comprimento: `estructo/desenho/forma_no_desenho.py` acha o giro que leva a barra do 3D ao ferro desenhado e leva a mudança com ele (D-3651).
 - Faixas: as barras lidas são repartidas pelas faixas do detalhe (D-3652). Na junção de duas faixas o 3D tem duas barras no mesmo lugar, como o detalhe conta.
-- As sem `ESTRUCTO_ID` são feitas no Tekla: `estructo/tekla/armaduras_novas.py` as põe como posições novas e guarda os GUIDs delas (D-3653).
+- As sem `ESTRUCTO_ID` são feitas no Tekla: `estructo/tekla/armaduras_novas.py` as põe como posições novas e guarda os GUIDs delas (D-3653). Na laje, `estructo/aplicacoes/ferro_na_laje.py` as
+  desenha no lugar delas na planta (D-3656).
+- Só parte das barras: `estructo/tekla/partes.py` separa as que mudaram numa posição nova (D-3654). Ela guarda em `"de"` o número antigo, que as barras têm no
+  Tekla até o envio seguinte.
 
 ## Roteiros que mudam o modelo
 

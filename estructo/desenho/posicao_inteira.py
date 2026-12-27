@@ -56,8 +56,8 @@ def trocar_bitola(doc, marcas: set[int], antes: float, bitola: float, aco: str) 
     return achou
 
 
-def trocar_distribuicao(doc, marca: int, quantidade: int, espacamento: float) -> None:
-    """A faixa da posição com outra quantidade e outro espaçamento (m), no mesmo lugar."""
+def trocar_distribuicao(doc, marca: int, quantidade: int, espacamento: float, limites: tuple[float, float] = (0.0, 0.0)) -> None:
+    """A faixa da posição com outra quantidade e outro espaçamento (m). `limites`: quanto as pontas dela andaram (m)."""
     contam = [o for o in ferros_da_posicao(doc, marca) if not o.ferro.vinculo]
     if len(contam) != 1:
         raise cd.ComandoRecusado("a posição não está no desenho" if not contam else "a posição aparece em mais de um lugar do desenho")
@@ -67,19 +67,27 @@ def trocar_distribuicao(doc, marca: int, quantidade: int, espacamento: float) ->
         raise cd.ComandoRecusado("a posição não tem uma faixa simples no desenho")
     fx = fdz.faixa_de(f)
     antes = int(fx.quantidade), float(fx.espacamento)
+    if any(limites):
+        from estructo.desenho.posicao_forma import mover_limites
+        mover_limites(doc, o.id, *limites)
+        f = next(q for q in doc.objetos if q.id == o.id).ferro
+        movida = fdz.faixa_de(f)
+        contada = int(movida.quantidade), float(movida.espacamento)     # o estribo é contado de novo quando a faixa anda
+    else:
+        contada = antes
     for _ in range(2):                                      # o editor conta os estribos pela faixa; a 2ª vez põe os que são de fato
         cd.HistoricoDocumento(doc).executar(cd.editar_ferro(doc, o.id, faixa=[f.faixa[0], f.faixa[1], float(espacamento), int(quantidade)]))
     f = next(q for q in doc.objetos if q.id == o.id).ferro
     if fdz.quantidade_total(f) != quantidade:
         raise cd.ComandoRecusado("a faixa do desenho não aceita essa quantidade")
-    _reescrever(doc, {marca}, _ESPACO, antes[1] * 100, espacamento * 100)
-    _reescrever(doc, {marca}, _QUANTOS, antes[0], quantidade)
+    _reescrever(doc, {marca}, _ESPACO, contada[1] * 100, espacamento * 100)
+    _reescrever(doc, {marca}, _QUANTOS, contada[0], quantidade)
     if not any(q.ferro is not None and q.ferro.marca != marca and fdz.quantidade_total(q.ferro) == antes[0] for q in doc.objetos):
-        _barras_em_corte(doc, antes, quantidade)
+        _barras_em_corte(doc, antes, quantidade, limites)
 
 
-def _barras_em_corte(doc, antes: tuple[int, float], quantidade: int) -> None:
-    """Os círculos que mostram as barras da faixa num corte, na quantidade nova e entre os mesmos extremos. Eles não dizem de que posição são: vale a
+def _barras_em_corte(doc, antes: tuple[int, float], quantidade: int, limites: tuple[float, float]) -> None:
+    """Os círculos que mostram as barras da faixa num corte, na quantidade nova e entre os extremos dela. Eles não dizem de que posição são: vale a
     fila com a quantidade e o espaçamento de antes."""
     filas = defaultdict(list)
     for o in doc.objetos:
@@ -93,6 +101,7 @@ def _barras_em_corte(doc, antes: tuple[int, float], quantidade: int) -> None:
         regular = all(abs(o.primitiva.pontos[0][eixo] - a - k * passo) < 0.1 * passo for k, o in enumerate(fila))
         if len(fila) != antes[0] or not regular or abs(passo - antes[1]) > 0.1 * antes[1]:
             continue
+        a, b = a + limites[0], b + limites[1]
         novas = []
         for k in range(quantidade):
             o = copy.deepcopy(fila[min(k, len(fila) - 1)])

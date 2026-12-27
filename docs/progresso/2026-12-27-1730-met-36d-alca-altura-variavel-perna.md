@@ -15,4 +15,4 @@
 Testes: `tests/test_ligar_met36d.py`, com as contas à mão. O teste da AS.4b que pedia a recusa do enrijecedor avulso passou a pedir a da chapa de nó. Capturas e GIF:
 `tools/bench/capturar_met36d.py`.
 
-AGUARDA VALIDAÇÃO: ok visual das três ferramentas no 3D.
+VALIDADO por Eng. Rodrigo em 27/12/2026 (13h51, Cuiabá): ok visual das três ferramentas no 3D.

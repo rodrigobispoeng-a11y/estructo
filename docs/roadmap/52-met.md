@@ -315,7 +315,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   chapa com as linhas de parafusos se refazendo ao vivo, cotas que se digitam no lugar e − e + de linhas e colunas, no plano e no 3D (D-3840 a D-3842). Pronto com ok visual
 - [x] MET.36b No desenho: clicar na solda e mudar a perna, choques em vermelho durante o arraste, acrescentar enrijecedor sem sair do 3D (D-3843). Pronto com ok visual
 - [x] MET.36c Enrijecedor: o cursor prende nas mesas da viga inclinada e da de altura variável que chegam, e a posição se digita na cota do desenho, do começo ou do fim da peça (D-3844). Pronto com ok visual
-- [ ] MET.36d [validação] A alça da posição prende nas mesas, na alma e no meio, como o cursor (D-3846); enrijecedor avulso na peça de altura variável (D-3845); perna de uma
+- [x] MET.36d A alça da posição prende nas mesas, na alma e no meio, como o cursor (D-3846); enrijecedor avulso na peça de altura variável (D-3845); perna de uma
   solda só, com a caixa «Só esta» (D-3843). Feito, falta o ok visual
 - [x] MET.38 [validação] Biblioteca de ligações por categoria, como no Advance Steel (pedido do Eng. Rodrigo, 26/12/2026): 51 figuras em 9 categorias; a linha de
   comando pede os perfis na ordem, recusa o que não serve e o último clique cria

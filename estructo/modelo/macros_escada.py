@@ -13,6 +13,7 @@ import numpy as np
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import degraus_da_escada as dg
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
 from estructo.modelo.perfis_metalicos import perfil
@@ -274,12 +275,20 @@ def _ate_a_alma(p) -> float:
 
 def _piso_do_degrau(v: dict) -> float:
     """mm, a espessura do piso."""
+    return v["prancha"] if v["degrau"] == cj.DE_MADEIRA else _piso_do_patamar(v)
+
+
+def _piso_do_patamar(v: dict) -> float:
+    """mm. O da escada de madeira é de chapa (D-4345)."""
     return ps.altura_da_grade(v["grade"]) if v["degrau"] == cj.DE_GRADE else v["espessura"]
 
 
 def _frente(v: dict) -> float:
     """mm: a pedida ou a que deixa o parafuso passar por baixo do piso com 1,25 ø até as bordas. Na grade as frentes levam quase toda a carga
     concentrada, e a altura não desce de 70 mm."""
+    if dg.tem_cantoneiras(v):                                # a frente cobre a aba da cantoneira
+        minima = _acima(_piso_do_degrau(v) + dg.cantoneira(v)[0].b)
+        return minima if v["degrau"] == cj.DE_MADEIRA else max(v["frente"], minima)
     if v["prender"] != cj.PARAFUSADO:
         return max(v["frente"], FRENTE_DA_GRADE if v["degrau"] == cj.DE_GRADE else 0.0)
     from estructo.aco.fabricacao import PARAFUSOS
@@ -383,6 +392,8 @@ def _montar(s: Escada, v: dict, saida: _Barras) -> None:
     cos = s.p / math.hypot(s.e, s.p)
     seno = s.rampa * cos
     util = (p.h - (2 * p.tf if p.forma == "I" else 0.0)) / 1000
+    if v["degrau"] == cj.DOBRADO and s.bocel < 2 * v["espessura"] / 1000 - 1e-9:             # o espelho sobe por trás da frente do degrau de cima
+        raise ConjuntoInvalido(f"a chapa dobrada pede bocel de pelo menos {2 * v['espessura']:.1f} mm, duas vezes a espessura".replace(".", ","))
     pede = (s.p + s.bocel) * seno + s.alt * cos
     if pede > util + (2 * PASSA if p.forma != "I" else 0.0) + 1e-6:
         raise ConjuntoInvalido(f"o degrau pede {1000 * pede:.0f} mm de longarina e o {v['longarina']} tem {1000 * util:.0f}: use um perfil mais alto")
@@ -446,13 +457,14 @@ def _ret(a: float, b: float) -> list:
 
 def _degraus(s: Escada, v: dict, f) -> None:
     grade = v["degrau"] == cj.DE_GRADE
-    t = _piso_do_degrau(v)
-    parafusado = v["prender"] == cj.PARAFUSADO
+    parafusado, cantoneiras = v["prender"] == cj.PARAFUSADO, dg.tem_cantoneiras(v)
+    fechado = parafusado or cantoneiras and grade                # as chapas em pé se soldam na lateral ou na cantoneira
     tl = v["t_lateral"] if parafusado else 0.0
-    if s.alt < t / 1000 + 0.010:
+    if s.alt < _piso_do_degrau(v) / 1000 + 0.010:
         raise ConjuntoInvalido("a frente do degrau é mais baixa que o piso dele")
     for g in s.degraus:
-        folga = FOLGA + tl / 1000 if parafusado and not g.patamar else 0.0
+        t, prancha = _piso_do_patamar(v) if g.patamar else _piso_do_degrau(v), v["degrau"] == cj.DE_MADEIRA and not g.patamar
+        folga = FOLGA + tl / 1000 if (parafusado or cantoneiras) and not g.patamar else 0.0
         y0, y1, nome = -s.largura / 2 + folga, s.largura / 2 - folga, f"{'PT' if g.patamar else 'DG'}{g.k}"
         tf = v["espessura"]
         x0, x1 = g.x - s.bocel, g.x + g.comprimento
@@ -468,7 +480,11 @@ def _degraus(s: Escada, v: dict, f) -> None:
         if canto and min(fundos) - x0 < 0.12:
             raise ConjuntoInvalido("o último degrau é curto para a ligação do topo" + (
                 ": a viga está muito fora do esquadro para esta largura; estreite a escada ou aumente o piso do degrau" if s.tan else ""))
-        _tira(f, nome, s, a, b, y0, y1, g.z, t, v["aco"], v["grade"] if grade else "", g.patamar)
+        das_cantoneiras = dg.por_cantoneiras(s, v, f, g, t) if cantoneiras and not g.patamar else []
+        if dg.dobrado(s, v, g):
+            dg.dobrar(s, v, f, g, y0, y1)
+            continue
+        _tira(f, nome, s, a, b, y0, y1, g.z, t, dg.material(v) if prancha else v["aco"], v["grade"] if grade else "", g.patamar)
         if canto or tan or na_frente or s.recuo and g is s.degraus[-1]:
             c, k = y1 - y0, canto
             borda = [q - (x1 - b) * math.hypot(1.0, tan) for q in tras]  # a do piso, atrás; na grade, antes da chapa
@@ -478,6 +494,8 @@ def _degraus(s: Escada, v: dict, f) -> None:
             q = na_frente
             de = [(0.0, inicio), (q, inicio), (q, a), (c - q, a), (c - q, inicio), (c, inicio)] if q else [(0.0, a), (c, a)]
             f.chapas[nome].contorno = [(round(x, 7), round(y - a, 7)) for x, y in (*de, *pontas)]
+        if prancha:
+            continue
         juntas, baixo = [], s.baixo(g)
 
         def em_pe(sufixo, da_direita, da_esquerda, fora, alto):
@@ -491,17 +509,23 @@ def _degraus(s: Escada, v: dict, f) -> None:
             juntas.append(nome + sufixo)
         em_pe("F", x0 + tf / 1000, x0 + tf / 1000, na_frente, cima - baixo)
         em_pe("T", *tras, canto, cima - baixo)
-        if parafusado and canto or na_frente and (parafusado or grade):                          # a traseira, ou a da frente, não chega às laterais: outra fecha o degrau ali
+        if fechado and canto or na_frente and (fechado or grade):                          # a traseira, ou a da frente, não chega às laterais: outra fecha o degrau ali
             em_pe("R", *(fundos if canto else (inicio + tf / 1000,) * 2), 0.0, g.z - t / 1000 - baixo)
         if parafusado and not g.patamar:
             for sufixo, lado, fundo in (("E", 1, fundos[1]), ("D", -1, fundos[0])):
                 fundo = min(fundo, s.tras(g, lado * (s.largura / 2 - folga)))          # cortada no esquadro, a quina de dentro não passa do fundo do degrau
                 f.chapa(nome + sufixo, s.ponto(inicio, lado * (s.largura / 2 - FOLGA - tl / 2000), baixo), s.d, Z, _ret(fundo - inicio, g.z - baixo), tl, v["aco"])
                 juntas.append(nome + sufixo)
+        if grade:
+            juntas += das_cantoneiras
+        if v["degrau"] == cj.DOBRADO and g is not s.degraus[-1]:
+            juntas.append(dg.por_espelho(s, v, f, g, y0, y1))
         f.soldar("S" + nome, nome, juntas, {"perna": _perna(v), "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
-        if parafusado and not g.patamar:                                 # sem isto a lateral trabalha em balanço, só presa ao piso (D-3723)
+        if fechado and not g.patamar:                                    # sem isto a lateral trabalha em balanço, só presa ao piso (D-3723)
             for lado in "ED":
                 f.soldar(f"SL{g.k}{lado}", nome + lado, [nome + x for x in ("FR" if canto else "RT" if na_frente else "FT")], {"perna": _perna(v), "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
+    if v["degrau"] == cj.DOBRADO:
+        dg.fechar_espelhos(s, v, f, _perna(v))
 
 
 def _perna(v: dict, na_longarina: bool = False) -> float:
@@ -523,7 +547,7 @@ def _cargas(s: Escada, v: dict, f) -> dict:
             continue
         nome = f"DG{g.k}"
         area = g.comprimento * s.largura
-        fixa = peso([c for n, c in f.chapas.items() if n == nome or n[:-1] == nome and n[-1] in "FTEDR"]) + area * v["permanente"]
+        fixa = peso([c for n, c in f.chapas.items() if n == nome or n[:-1] == nome and n[-1] in dg.SUFIXOS]) + area * v["permanente"]
         for lado in (1, -1):
             antes = saida.get(("lance", k, lado), (0.0, 0.0))
             a_mais = s.triangulo * (2 if lado * s.tan > 0 else 1) / 3 if g is s.degraus[-1] else 0.0
@@ -557,7 +581,7 @@ def _patamares(s: Escada, v: dict, saida: _Barras, y: float) -> dict[int, list[s
         n = max(2, cj._partes(x1 - x0, v["vao_piso"]) + 1)  # noqa: SLF001
         xs = [x0 + (x1 - x0) * j / (n - 1) for j in range(n)]
         limites = [g.x, *((a + b) / 2 for a, b in zip(xs, xs[1:])), g.x + g.comprimento]
-        fixa = peso([f.chapas[f"PT{g.k}{t}"] for t in ("", "F", "T")]) / g.comprimento / s.largura + v["permanente"]
+        fixa = peso([f.chapas[k] for t in ("", "F", "T", "S") if (k := f"PT{g.k}{t}") in f.chapas]) / g.comprimento / s.largura + v["permanente"]
         chaves = []
         for j, (x, a, b) in enumerate(zip(xs, limites, limites[1:]), 1):
             chave, h = f"T{g.k}.{j}", s.eixo(x)
@@ -579,9 +603,12 @@ def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, 
     for g in s.degraus:
         if g.patamar:
             continue
-        if v["prender"] != cj.PARAFUSADO:
+        if v["prender"] == cj.SOLDADO:
             aqui, fim = chaves[s.trecho(g.x + (g.comprimento - s.bocel) / 2)], g.x + g.comprimento
             pecas = soldadas.setdefault(aqui, [])
+            if dg.dobrado(s, v, g):
+                pecas.append(f"DG{g.k}")
+                continue
             recuada = s.inicio(g) > g.x - s.bocel + 1e-6                 # a frente do que sai de uma viga não chega à longarina
             pecas += [f"DG{g.k}", *([f"DG{g.k}R"] if recuada and v["degrau"] == cj.DE_GRADE else [] if recuada else [f"DG{g.k}F"])]
             if g is not s.degraus[-1]:
@@ -590,9 +617,12 @@ def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, 
             elif s.fundo(g, lado) > (fim := s.tras(g, lado * s.largura / 2)) - 1e-6 and (s.apoio is None or fim < s.apoio.face + lado * s.largura / 2 * s.tan - v["t_topo"] / 1000 + 1e-6):
                 soldadas.setdefault(chaves[s.trecho(fim)], []).append(f"DG{g.k}T")
             continue
-        x0, x1 = s.inicio(g), s.fundo(g, lado)
-        z = (g.z - _piso_do_degrau(v) / 1000 + s.baixo(g)) / 2
-        lugares = [s.ponto(x, lado * s.largura / 2, z) for x in (x0 + 0.045, x1 - 0.045)]
+        if dg.tem_cantoneiras(v):
+            onde = dg.na_longarina(s, v, g, lado, _piso_do_degrau(v))
+        else:
+            z = (g.z - _piso_do_degrau(v) / 1000 + s.baixo(g)) / 2
+            onde = [(x, z) for x in (s.inicio(g) + 0.045, s.fundo(g, lado) - 0.045)]
+        lugares = [s.ponto(x, lado * s.largura / 2, z) for x, z in onde]
         f.parafusar(f"P{letra}{g.k}", lugares, lado * s.w, {"diametro": v["diametro"], "classe": "ASTM A325"})
     for chave, pecas in soldadas.items():
         f.soldar(f"SD{chave[1:]}", chave, pecas, {"perna": _perna(v, True), "lados": ps.DOIS_LADOS})
@@ -701,9 +731,10 @@ def passo_dos_degraus(edificio) -> dict[str, float]:
     """id da longarina de lance → m, na inclinação, entre os degraus que a travam, nas escadas com a opção «Travam a longarina» (D-3631)."""
     saida = {}
     for c in escadas_retas(edificio):
-        if cj.conferir(cj.ESCADA, c.parametros)["travam"]:
+        v = cj.conferir(cj.ESCADA, c.parametros)
+        if v["travam"]:
             try:
-                s = resolver(c, cj.conferir(cj.ESCADA, c.parametros), edificio)
+                s = resolver(c, v, edificio)
             except ConjuntoInvalido:                         # a viga do topo mudou e a escada ainda não: sem travamento, a favor da segurança
                 continue
             saida.update({i: math.hypot(s.p, s.e) for k, i in c.barras.items() if k[0] == "L" and s.trechos[int(k[2:]) - 1][0] == "lance"})

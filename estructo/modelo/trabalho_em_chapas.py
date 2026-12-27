@@ -48,8 +48,8 @@ def _chapa(edificio, ident: str) -> ps.ChapaMetalica:
     escada = next((x for x in edificio.conjuntos_metalicos if ident in x.criadas.values()), None)          # AS.5: refazer a macro desfaria o trabalho
     if escada is not None:
         raise cm.ComandoRecusado(f"{c.nome} é da macro {escada.nome}: mude a medida no painel dela")
-    if c.grade or c.barra:
-        raise cm.ComandoRecusado(f"{c.nome} é {'uma grade de piso' if c.grade else 'uma barra chata'}, e não uma chapa")
+    if c.grade or c.barra or c.madeira:
+        raise cm.ComandoRecusado(f"{c.nome} é {'uma grade de piso' if c.grade else 'uma prancha de madeira' if c.madeira else 'uma barra chata'}, e não uma chapa")
     return c
 
 
@@ -860,7 +860,7 @@ def _face_da_boca(edificio, c, x: float, y: float) -> str:
     """A face em que a cabeça do parafuso deste furo encosta; a da frente, se não há parafuso."""
     from estructo.geometria.pecas_de_aco import ALCANCE
     n, meio = np.array(c.normal_em(x, y)), np.array(c.ponto(x, y, sum(c.faixa) / 2))
-    for g in edificio.parafusos_metalicos:
+    for g in (g for g in edificio.parafusos_metalicos if not g.so_furo):
         w = np.array(g.direcao, float)
         for p in g.lugares:
             d = np.array(p) - meio

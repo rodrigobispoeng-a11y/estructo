@@ -36,6 +36,7 @@ from estructo.bim.dxf_3d import _ordem_prisma
 from estructo.colisao.barra3d import ACO_LISO
 from estructo.colisao.painel_pi_3d import CANTONEIRA, secao_da_cantoneira
 from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
+from estructo.geometria.solidos import Prancha
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
@@ -252,7 +253,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
     for p in sorted(prismas, key=_ordem_prisma):
         contorno = _anel(p.contorno)
         altura = float(p.z1) - float(p.z0)
-        if len(contorno) < 3 or altura <= 0:
+        if len(contorno) < 3 or altura <= 0 or p.tipo == "Furos":        # AS.7d: o anel que marca o furo na tela não é peça
             continue
         st, cota, nome_pav = andares.get(p.pavimento_id, (None, 0.0, ""))
         obj = (volumetria or {}).get(p.elemento_id)
@@ -330,7 +331,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
             por_material[_perfil_do_catalogo(f, nome_perfil, materiais, por_material)].append(el)
         elif p.tipo in MATERIAL_DO_TIPO or p.tipo == "Fechamento":
             valor_fck = None
-            nome_mat, cat = MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)            # AS.9a: o produto da telha ou do painel
+            # AS.11c: a prancha de madeira; AS.9a: o produto da telha ou do painel
+            nome_mat, cat = (p.material, "wood") if isinstance(p, Prancha) else MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)
             chave_mat = "aço" if (nome_mat, cat) == ACO_ESTRUTURAL else nome_mat
             if chave_mat not in materiais:
                 materiais[chave_mat] = f.createIfcMaterial(nome_mat, None, cat)

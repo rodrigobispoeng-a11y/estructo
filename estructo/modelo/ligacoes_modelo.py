@@ -337,7 +337,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("folga", "Folga entre a viga e a terça", 10.0, 0.0, 300.0), _ACO,
         Parametro("nervura", "Nervura", SEM_NERVURA, opcoes=(SEM_NERVURA, NERVURA_CENTRAL, COM_NERVURA), grupo="Nervura",
                   ajuda="Central: um enrijecedor no meio da chapa, com chanfro e uma coluna de parafusos de cada lado. Com nervura: no meio da chapa que recebe duas "
-                        "terças e, na de uma terça só, uma de cada lado."),
+                        "terças e, na de uma terça só, uma de cada lado. A terça de tubo fica entre duas chapas e não leva nervura."),
         _mm("t_nervura", "Espessura", 6.3, 1.0, 50.0, grupo="Nervura", se=(("nervura", NERVURAS),)),
         _mm("c_nervura", "Comprimento", 60.0, 20.0, 500.0, grupo="Nervura", ajuda="Ao longo da viga, da face da chapa para trás.",
             se=(("nervura", NERVURAS),)),

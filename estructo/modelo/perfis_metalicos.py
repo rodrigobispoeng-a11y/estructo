@@ -62,6 +62,7 @@ SOLDADOS = (*SOLDADO.values(), I_MONO, T_SOLDADO, VARIAVEL)                     
 DOBRADOS = (U_DOBRADO, UE_DOBRADO, CAIXAO_U, CAIXAO_UE)                     # a verificação é da NBR 14762
 FAMILIAS_DE_ACO = (*FAMILIAS, *SOLDADO.values(), TUBO_RETANGULAR, TUBO_CIRCULAR, *DUPLA_CANTONEIRA.values(), *DUPLO_U.values(), CAIXAO_U, CAIXAO_UE,
                    VARIAVEL, *SO_PROPRIAS)
+NA_CHAPA_DO_SUPORTE = (U_DOBRADO, UE_DOBRADO, TUBO_RETANGULAR)      # as terças que se parafusam na chapa de pé (MET.9m; o tubo, MET.9x)
 FECHADAS = ("TR", "TC", "2U", "2Ue")            # as formas com vazio
 DE_COSTAS = ("2L", "2UC")                       # dois perfis soltos, com a chapa entre as costas
 DO_PAR = {"2L": ("dupla cantoneira", "das duas cantoneiras"), "2UC": ("um par de U pelas costas", "dos dois U")}        # como as mensagens os chamam

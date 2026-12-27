@@ -590,7 +590,7 @@ class _Conferencia:
                 solidos = self._atravessa(p, w, PARAFUSOS[g.diametro][0] / 1000.0, 2 * pa.ALCANCE, 1.0 if g.chumbador else NO_ANEL, 2 * pa.ALCANCE, lidas)
                 vizinhos = [y for xs in self.prismas.values() for y in xs if y.id not in lidas and np.all(y.caixa[0] < p + 2 * pa.ALCANCE)
                             and np.all(y.caixa[1] > p - 2 * pa.ALCANCE)]
-                pronta = pa.pega(x, g.direcao, [*vizinhos, *(_Lida(i, (z0, z1)) for i, z0, z1 in solidos)])
+                pronta = pa.pega(x, g.direcao, [*vizinhos, *(_Lida(i, (z0, z1)) for i, z0, z1 in solidos)], g.atravessa)
             saida.append(pronta)
         return saida
 

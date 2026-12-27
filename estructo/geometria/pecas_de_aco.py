@@ -230,12 +230,13 @@ class Pega:
         return tuple(dict.fromkeys(t[0] for t in self.trechos))
 
 
-def pega(ponto, direcao, vizinhos) -> Pega:
-    """As peças encostadas umas nas outras que a reta do parafuso atravessa junto do ponto dado."""
+def pega(ponto, direcao, vizinhos, atravessa: bool = False) -> Pega:
+    """As peças encostadas umas nas outras que a reta do parafuso atravessa junto do ponto dado; com `atravessa`, o vazio entre as duas paredes da
+    mesma peça não separa a pilha."""
     todos = sorted(((a, b, x.id) for x in vizinhos for a, b in x.trechos(ponto, direcao)), key=lambda t: t[:2])
     pilhas: list[list] = []
     for t in todos:
-        if pilhas and t[0] - max(x[1] for x in pilhas[-1]) <= FOLGA_NA_PEGA:
+        if pilhas and (t[0] - max(x[1] for x in pilhas[-1]) <= FOLGA_NA_PEGA or atravessa and any(x[2] == t[2] for x in pilhas[-1])):
             pilhas[-1].append(t)
         else:
             pilhas.append([t])
@@ -256,7 +257,7 @@ def pegas(edificio, grupo: ps.ParafusosMetalicos, todos=None) -> list[Pega]:
     p = np.array(grupo.lugares, float)
     if todos is None:
         todos = _perto(edificio, p.min(0) - ALCANCE, p.max(0) + ALCANCE)
-    return [pega(x, grupo.direcao, todos) for x in grupo.lugares]
+    return [pega(x, grupo.direcao, todos, grupo.atravessa) for x in grupo.lugares]
 
 
 def comprimento(grupo: ps.ParafusosMetalicos, espessura: float) -> str:
@@ -452,7 +453,7 @@ def _aperta(edificio, grupo, lugar, chapa) -> bool:
     """A chapa que não está no lugar do parafuso só leva o furo quando está na pilha que ele aperta, e não quando apenas passa perto."""
     lo, hi = np.array(lugar) - ALCANCE, np.array(lugar) + ALCANCE
     vizinhos = _perto(edificio, lo, hi)
-    achada = pega(lugar, grupo.direcao, vizinhos)
+    achada = pega(lugar, grupo.direcao, vizinhos, grupo.atravessa)
     return not achada.ids or chapa.id in achada.ids or all(x.id != chapa.id for x in vizinhos)
 
 

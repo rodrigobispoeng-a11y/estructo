@@ -2015,7 +2015,7 @@ def _ler_no_suporte(nome: str, barra, da_terca, s: float) -> _NoSuporte:
         Y = -Y if sai < 0 else Y
     a0, a1 = _alma(perfis[0])
     us = [u for u, _v in _secao_mm(perfis[0])]
-    sinal = -1.0 if a0 - min(us) < max(us) - a1 else 1.0         # as costas do U
+    sinal = -1.0 if a0 - min(us) < max(us) - a1 + 0.01 else 1.0  # as costas do U; no tubo, o mesmo lado do U sem virar
     N = sinal * largura
     faces = [(1000 * float((q.origem - O) @ N) + sinal * a) for q in perfis for a in _alma(q)]
     return _NoSuporte("", barra, s, O, X, Y, N, perfis, max(faces), min(faces), min(v for q in perfis for _u, v in _secao_mm(q)))
@@ -2097,8 +2097,8 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
         raise LigacaoInvalida(diz("o suporte recebe uma terça ou as pontas de duas"))
     tercas = []
     for i in ids:
-        if obra.tipo(i) != ps.BARRA or pf.perfil(obra.todas[i][1].perfil).familia not in (pf.U_DOBRADO, pf.UE_DOBRADO):
-            raise LigacaoInvalida(diz(f"{obra.nome(i)} não é terça de perfil dobrado U ou Ue"))
+        if obra.tipo(i) != ps.BARRA or pf.perfil(obra.todas[i][1].perfil).familia not in pf.NA_CHAPA_DO_SUPORTE:
+            raise LigacaoInvalida(diz(f"{obra.nome(i)} não é terça de perfil dobrado U ou Ue nem de tubo quadrado ou retangular"))
         if (obra.todas[i][1].funcao == "Longarina") != da_longarina:
             raise LigacaoInvalida(f"use o suporte de {'terça' if da_longarina else 'longarina'} para {obra.nome(i)}")
         achado = _quem_apoia(obra.todas[i][1], obra.de[apoio])
@@ -2132,10 +2132,18 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
     if len(tercas) == 2 and abs(sum(k * (1000 * float((t.O - O) @ N) + t.fora) for k, (t, *_r) in zip((1, -1), pontas))) > 0.5:
         f.avisar(diz("As almas das duas terças não estão no mesmo plano: a mais recuada pede calço na chapa."))
     t_ = v["espessura"]
-    meio = O + (face + t_ / 2) / 1000.0 * N
-    pe = _topo_do_apoio(w, meio, Y)
-    if pe is None:
+    meios = [O + (face + t_ / 2) / 1000.0 * N]
+    tubo = pontas[0][-1].tubo
+    if tubo:                                                    # a segunda chapa, do outro lado do tubo (D-4072)
+        if len({(q.nome[:2], pf.perfil(q.nome).b) for t, *_r in pontas for q in t.perfis}) > 1:
+            raise LigacaoInvalida(diz("as duas terças do suporte têm de ter a mesma largura, para as duas chapas encostarem nelas"))
+        if v["nervura"] in lm.NERVURAS:
+            raise LigacaoInvalida(diz("a terça de tubo leva duas chapas, uma de cada lado, sem nervura: use a chapa mais grossa"))
+        meios.append(O + (min(1000 * float((t.O - O) @ N) + t.dentro for t, *_r in pontas) - t_ / 2) / 1000.0 * N)
+    pes = [_topo_do_apoio(w, q, Y) for q in meios]
+    if None in pes:
         raise LigacaoInvalida(f"a chapa não toca {obra.nome(apoio)}")
+    meio, pe = meios[0], min(pes)
     fora = 2 * d, float(lg.borda_minima(d))
     furos = []
     for t, _lado, sobe, conta in pontas:
@@ -2146,17 +2154,18 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
                   altura=_acima(max(y for _x, y, _d0 in furos) + max(fora) - pe - 1e-3))
     f.auto["perna"] = max(5.0, lg.perna_minima(t_))              # a do cálculo do suporte
     largura, altura = v["largura"] or f.auto["largura"], v["altura"] or f.auto["altura"]
-    contorno = _retangulo(-largura / 2, largura / 2, pe, pe + altura)
-    _conferir_furos(f, contorno, furos, d)
+    contornos = [_retangulo(-largura / 2, largura / 2, q, pe + altura) for q in pes]
+    _conferir_furos(f, contornos[pes.index(max(pes))], furos, d)
     if entre is not None:
         from estructo.aco import chapa_entre_mesas as em
-        contorno = em.contorno(entre, largura, pe, pe + altura)
+        contornos = [em.contorno(entre, largura, q, pe + altura) for q in pes]
         if v["nervura"] in lm.NERVURAS:
             raise LigacaoInvalida(f"{obra.nome(apoio)} está de lado para a parede, e a nervura não tem onde se apoiar: use a chapa mais grossa")
-    f.chapa("CH", meio, X, Y, contorno, t_, v["aco"])
-    f.soldar("S", apoio, ["CH"], {**v, "perna": v["perna"] or f.auto["perna"]})
-    if not w.s0 - 1e-3 <= w.local(meio + pe / 1000.0 * Y)[0] <= w.s1 + 1e-3:
-        f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)}: prolongue-a ou vire a alma da {'longarina' if da_longarina else 'terça'} para o outro lado.")
+    for k, (q, contorno) in enumerate(zip(meios, contornos, strict=True)):
+        f.chapa(f"CH{_numero(k)}", q, X, Y, contorno, t_, v["aco"])
+        f.soldar(f"S{_numero(k)}", apoio, [f"CH{_numero(k)}"], {**v, "perna": v["perna"] or f.auto["perna"]})
+    if not all(w.s0 - 1e-3 <= w.local(q + p / 1000.0 * Y)[0] <= w.s1 + 1e-3 for q, p in zip(meios, pes, strict=True)):
+        f.avisar(f"{ALEM_DA_PONTA} {obra.nome(apoio)}: prolongue-a" + ("." if tubo else f" ou vire a alma da {'longarina' if da_longarina else 'terça'} para o outro lado."))
     nervuras = []
     if v["nervura"] in lm.NERVURAS:
         nervuras = _nervuras(obra, v, f, w, O + (face + t_) / 1000.0 * N, (X, Y, N), largura, altura, pe + altura, furos,
@@ -2178,7 +2187,7 @@ def _suporte(obra: _Obra, v: dict, f: Feito) -> None:
         for c in conta.colunas:
             x = 1000 * c * float(np.sign(X @ t.X)) - 1000 * float((t.O - O) @ t.X)
             lugares += na_alma(x, [y - 1000 * float((t.O - O) @ Y) - sobe for x0, y, _d0 in furos if abs(x0 - 1000 * c) < 1e-6])
-        f.parafusar(f"PF{s}", lugares, N, v)
+        f.parafusar(f"PF{s}", lugares, N, v, atravessa=tubo)
         if sobe or da_longarina:                                # a longarina já está no lugar: o zero diz que a ponta dela está pronta
             f.desvios.append((t.ident, lm.INTEIRA, _t(sobe / 1000.0 * Y)))
         if t.ponta is not None:                                 # acaba na distância do furo à ponta ou, com a vizinha, junto dela
@@ -2355,7 +2364,7 @@ def _suportes_a_criar(edificio, todas, ids, da_longarina: bool = False) -> list[
     funcao, recebem = ("Longarina", (bm.PILAR, bm.MONTANTE)) if da_longarina else ("Terça", ("Viga de cobertura", "Banzo"))
 
     def e_terca(b) -> bool:
-        return b.perfil in pf.catalogo() and pf.perfil(b.perfil).familia in (pf.U_DOBRADO, pf.UE_DOBRADO) and b.funcao == funcao
+        return b.perfil in pf.catalogo() and pf.perfil(b.perfil).familia in pf.NA_CHAPA_DO_SUPORTE and b.funcao == funcao
     barras = {b.id: b for b in edificio.barras_metalicas if b.perfil in pf.catalogo() and b.comprimento > NA_PONTA}
     escolhidas = [barras[i] for i in ids if i in barras and e_terca(barras[i])]
     apoios = [i for i in ids if i not in {b.id for b in escolhidas} and (da_longarina or todas[i][0] != ps.PILAR)]

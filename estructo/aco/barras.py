@@ -17,6 +17,7 @@ from estructo.aco.secoes import SecaoAco
 
 KN = 1000.0                                 # MN → kN
 SEM_ENRIJECEDOR = math.inf
+CB_MAXIMO = 3.0                             # 5.4.2.3
 
 
 class NaoPrevisto(ValueError):
@@ -253,9 +254,10 @@ def troca_de_lado(m) -> bool:
 
 
 def fator_cb(mmax: float, ma: float, mb: float, mc: float, rm: float = 1.0) -> float:
-    """5.4.2.3-a: momentos em módulo no trecho destravado, a 1/4, 1/2 e 3/4; `rm` de `parametro_rm`."""
+    """5.4.2.3-a: momentos em módulo no trecho destravado, a 1/4, 1/2 e 3/4; `rm` de `parametro_rm`.
+    Limitado a 3 também nos dobrados (D-4141)."""
     mmax, ma, mb, mc = map(abs, (mmax, ma, mb, mc))
-    return 12.5 * mmax / (2.5 * mmax + 3 * ma + 4 * mb + 3 * mc) * rm if mmax else 1.0
+    return min(12.5 * mmax / (2.5 * mmax + 3 * ma + 4 * mb + 3 * mc) * rm, CB_MAXIMO) if mmax else 1.0
 
 
 def _patamares(lam: float, lp: float, lr: float, mpl: float, mr: float, mcr: float) -> float:

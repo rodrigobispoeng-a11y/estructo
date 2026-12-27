@@ -268,6 +268,8 @@ class EditorDetalheBIM(QWidget):
             if chave in self.janela.botoes:
                 self.janela.botoes[chave].setEnabled(not self.travada)
         self._ligar_observadores(self.travada)
+        if getattr(self.janela.vista, "cubo_vistas", None) is not None:
+            self.janela.vista.cubo_vistas.travado = self.travada
         if not self.travada:
             self.escolher_ferramenta(None)
         self._ferramentas_ligadas()

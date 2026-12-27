@@ -42,6 +42,9 @@ def campos_de(edificio, tipo: str, x) -> tuple[str, ...]:
     macro = cj.da_barra(edificio, x.id)
     if macro is None:
         return CAMPOS
+    from estructo.modelo import encosto_longarinas as el
+    if macro.tipo in (cj.FECHAMENTO, cj.ABERTURA) and el.manda(macro, edificio.conjuntos_metalicos):
+        return ()                                           # AS.9e
     return () if macro.tipo in (cj.TESOURA, cj.PILAR) else tuple(bm.POSICAO)        # o giro é o que a macro calcula
 
 
@@ -255,6 +258,10 @@ def _ate_a_face(edificio, x, linhas, giro: float, prismas, eixo: int, sinal: flo
                 achado = longe, p, prisma, bm.quadro_da_posicao(a, b, giro)
     longe, p, prisma, quadro = achado
     direcao = np.array(quadro[eixo]) * sinal
+    if getattr(x, "flecha", 0.0):                            # AS.4c: o perfil se afasta no raio que passa pelo encontro
+        arco = bm.arco(x)
+        s, direcao = arco.abscissa(p), tuple(sinal * c for c in bm.quadro_da_posicao(x.inicio, x.fim, giro)[eixo])
+        p, direcao = arco.em(s), np.array(arco.girar(direcao, arco.angulo(s)))
     normal = _conferir_apoio(edificio, x, prisma, direcao, longe)
     face = max(float(np.max(f @ normal)) for f in prisma.faces[:2])
     return (face - float(np.dot(p, normal))) / float(direcao @ normal)
@@ -463,9 +470,13 @@ def encostar(edificio, ids, apoio_id: str, lado: str = EM_CIMA, folga: float = 0
         a_prumo = 1.0
         if tipo == "BarraMetalica":
             eixo, quartos = 0 if posicao == "pos_plano" else 1, bm.quadro_da_posicao(x.inicio, x.fim, x.angulo)[2]
-            meias = [max(m) for m in zip(*(bm.meias_medidas(x.perfil, quartos, k) for k in (0.0, 1.0)))]
-            t = _ate_o_conjunto(edificio, x, [(x.inicio, x.fim, 0.0, 0)], x.angulo, prismas, eixo, sinal, max(0.0, folga) + 2 * meias[eixo],
-                                 0.0 if eixo else meias[1])
+            if x.flecha:                                                     # no arco, a medida é no raio do encontro (AS.4c)
+                linha = bm.linha(x)
+                t = _ate_a_face(edificio, x, [(a, b, 0.0, 0) for a, b in zip(linha, linha[1:])], x.angulo, prismas, eixo, sinal)
+            else:
+                meias = [max(m) for m in zip(*(bm.meias_medidas(x.perfil, quartos, k) for k in (0.0, 1.0)))]
+                t = _ate_o_conjunto(edificio, x, [(x.inicio, x.fim, 0.0, 0)], x.angulo, prismas, eixo, sinal, max(0.0, folga) + 2 * meias[eixo],
+                                     0.0 if eixo else meias[1])
         elif posicao == "pos_plano":
             t = _ate_o_conjunto(edificio, x, _linhas_da_viga(edificio, x, True), 0.0, prismas, 0, sinal, max(0.0, folga) + x.b, x.h / 2)
         else:

@@ -96,8 +96,8 @@ def lidas_pelo_calculo(edificio) -> list:
     as assinaturas e os hashes: as macros são desenho nas outras (`processamento.FORA_DA_ASSINATURA`). Vazia no edifício sem elas, que fica com as
     assinaturas já gravadas."""
     from dataclasses import asdict
-    from estructo.modelo.conjuntos_metalicos import ESCADA, GUARDA_CORPO, HELICOIDAL, MARINHEIRO
-    macros = [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo in (ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)]
+    from estructo.modelo.conjuntos_metalicos import ESCADA, ESCADA_LU, GUARDA_CORPO, HELICOIDAL, MARINHEIRO
+    macros = [c for c in getattr(edificio, "conjuntos_metalicos", None) or () if c.tipo in (ESCADA, ESCADA_LU, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)]
     if not macros:
         return []
     chapas = {c.id: c for c in edificio.chapas_metalicas}

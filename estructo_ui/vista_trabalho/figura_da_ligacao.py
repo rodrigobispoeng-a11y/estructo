@@ -12,13 +12,19 @@ from estructo.modelo import ligacoes_modelo as lm
 
 LARGURA, ALTURA, VEZES = 132, 96, 3                       # px na tela; o arquivo tem três vezes, para a tela ampliada
 H, W, L = "W 200 × 46,1", "W 310 × 38,7", 'L 2.1/2" × 1/4"'
+LARGO = "W 250 × 73,0"                                    # o pilar das ligações na alma e das de quatro colunas de parafusos
 RECEBE, CHEGA, CHAPA, PARAFUSO, SOLDA, ARESTA = "#8DA2B8", "#6FB9B2", "#E9A93A", "#2F3A48", "#C62828", "#2B3543"
 MARCA, NO_MARCA = "#1E7F78", "#FFFFFF"
 
 
+def _pela_alma(m: ct.Modelo) -> bool:
+    """O modelo só existe na viga que chega à alma do pilar."""
+    return m.passos[0].aceita == ct.PILAR and any(m.valores.get(c) for c in ("travas", "dentro", "atras", "nas_mesas"))
+
+
 def _barras(m: ct.Modelo) -> list[tuple]:
     """(início, fim, perfil, função) das peças do exemplo, na ordem dos cliques."""
-    de_pe, viga = ((0, 0, 0), (0, 0, 2.4), H, "Pilar"), ((0, 0, 1.2), (1.6, 0, 1.2), W, "Viga")
+    de_pe, viga = ((0, 0, 0), (0, 0, 2.4), LARGO if _pela_alma(m) or m.valores.get("colunas") == "4" else H, "Pilar"), ((0, 0, 1.2), (1.6, 0, 1.2), W, "Viga")
     if m.categoria == ct.BASES:
         return [de_pe]
     if m.tipo == lm.JOELHO:
@@ -28,12 +34,12 @@ def _barras(m: ct.Modelo) -> list[tuple]:
     if m.tipo in lm.DE_EMENDA:
         return [((-1.6, 0, 1.2), (0, 0, 1.2), W, "Viga"), ((0, 0, 1.2), (1.6, 0, 1.2), W, "Viga")]
     if m.tipo == lm.NO:
-        return [de_pe, ((0, 0, 1.2), (1.5, 0, 2.4), L, "Diagonal"), ((0, 0, 1.2), (1.5, 0, 0.0), L, "Diagonal")]
+        return [de_pe, ((0, 0, 1.2), (1.5, 0, 2.4), L, "Diagonal"), ((0, 0, 1.2), (1.5, 0, 0.0), L, "Diagonal")][:2 if m.id == "no-uma" else 3]
     if m.tipo == lm.ENRIJECEDORES:
         return [((-1.2, 0, 1.2), (1.2, 0, 1.2), W, "Viga")]
-    if m.id == "sobre-pilar":
+    if m.tipo == lm.SOBRE and m.passos[0].aceita == ct.PILAR:
         return [((0, 0, 0), (0, 0, 1.2), H, "Pilar"), ((-1.2, 0, 1.2 + 0.155 + 0.0125), (1.2, 0, 1.2 + 0.155 + 0.0125), W, "Viga")]
-    if m.id == "sobre-viga":
+    if m.tipo == lm.SOBRE:
         return [((0, -1.2, 1.2), (0, 1.2, 1.2), W, "Viga"), ((-1.2, 0, 1.51), (1.2, 0, 1.51), W, "Viga")]
     if m.passos[0].aceita == ct.VIGA:
         return [((0, -1.2, 1.2), (0, 1.2, 1.2), "W 410 × 38,8", "Viga"), ((0, 0, 1.2), (1.6, 0, 1.2), W, "Viga")]
@@ -50,7 +56,7 @@ def exemplo(m: ct.Modelo):
     for k, (a, b, perfil, funcao) in enumerate(_barras(m), 1):
         x = bm.BarraMetalica(f"B{k}", inicio=tuple(map(float, a)), fim=tuple(map(float, b)), perfil=perfil, funcao=funcao)
         if funcao == "Pilar":
-            x.angulo = bm.giro_para(x.inicio, x.fim, (1.0, 0.0, 0.0))
+            x.angulo = bm.giro_para(x.inicio, x.fim, (0.0, 1.0, 0.0) if _pela_alma(m) else (1.0, 0.0, 0.0))
         e.barras_metalicas.append(x)
     return projeto, e, [x.id for x in e.barras_metalicas]
 
@@ -65,16 +71,26 @@ def ligar(m: ct.Modelo):
     return e, ids
 
 
-DE_UM_LADO = ("simples-pilar", "simples-pilar-colunas", "simples-viga", "cantoneira-uma", "enrijecedor-um")         # a chapa está do lado +y da alma
+def _de_um_lado(m: ct.Modelo) -> bool:
+    """A chapa está só do lado +y da alma."""
+    return m.tipo in (lm.SIMPLES, lm.CANTONEIRAS, lm.ENRIJECEDORES) and m.parametros()["lado"] == lm.UM_LADO
 
 
 def _olhar(m: ct.Modelo) -> tuple[tuple, float]:
     """(direção de quem olha, meia altura do quadro em metros)."""
     if m.id == "base-graute":
         return (0.35, -1.0, 2.2), 0.26
+    if m.categoria == ct.BASES and m.valores.get("barra", lm.SEM_BARRA) != lm.SEM_BARRA:
+        return (0.75, -1.0, -0.55), 0.42
     if m.categoria == ct.BASES:
         return (0.75, -1.0, 0.45), 0.50
-    if m.id in DE_UM_LADO:
+    if _pela_alma(m):                                        # de frente para a alma, entre as mesas; com chapas atrás, pelas costas
+        return ((-1.0, -0.42, 0.55) if m.valores.get("atras") else (1.0, 0.5 if m.tipo == lm.SIMPLES else -0.5, 0.45)), 0.36
+    if m.valores.get("atras"):
+        return (-0.6, 1.0, 0.40), 0.36
+    if m.id == "no-soldado-retangular":
+        return (0.25, 1.0, 0.18), 0.36
+    if _de_um_lado(m):
         return ((0.55, 1.0, 0.50), 0.36) if m.tipo == lm.ENRIJECEDORES else ((0.85, 1.0, 0.42), 0.34)
     if m.tipo == lm.NO:
         return (0.25, -1.0, 0.18), 0.36
@@ -149,7 +165,14 @@ def desenhar(m: ct.Modelo):
     meio = (np.min(cantos, axis=0) + np.max(cantos, axis=0)) / 2 if cantos else np.array([0.1, 0.0, 1.2])
     de, meia = _olhar(m)
     if m.categoria == ct.BASES:
-        meio = np.array([0.0, 0.0, 0.0 if m.id == "base-graute" else -0.09])
+        meio = np.array([0.0, 0.0, 0.0 if m.id == "base-graute" else -0.09 if m.valores.get("nervuras", lm.SEM_NERVURAS) == lm.SEM_NERVURAS else 0.06])
+    frente = -np.array(de) / np.linalg.norm(de)
+    direita = np.cross(frente, (0.0, 0.0, 1.0))
+    direita /= np.linalg.norm(direita)
+    cima = np.cross(direita, frente)
+    if cantos:                                               # a mísula comprida pede quadro maior
+        longe = np.abs((np.array(cantos) - meio) @ np.array([direita, cima]).T).max(axis=0)
+        meia = max(meia, float(longe[1]), float(longe[0]) * ALTURA / LARGURA)
     cam = ren.GetActiveCamera()
     cam.ParallelProjectionOn()
     cam.SetFocalPoint(*meio)
@@ -168,10 +191,6 @@ def desenhar(m: ct.Modelo):
     imagem = QImage(rgba.tobytes(), w, h, 4 * w, QImage.Format.Format_RGBA8888_Premultiplied).convertToFormat(QImage.Format.Format_ARGB32_Premultiplied)
 
     # os números dos cliques, no trecho visível de cada peça
-    frente = -np.array(de) / np.linalg.norm(de)
-    direita = np.cross(frente, (0.0, 0.0, 1.0))
-    direita /= np.linalg.norm(direita)
-    cima = np.cross(direita, frente)
     escala = h / (2 * meia)
 
     def na_tela(q) -> QPointF:
@@ -196,6 +215,7 @@ def desenhar(m: ct.Modelo):
         sua = da_que_recebe if k == 1 and quantas > 1 else da_que_chega
         a, z = np.array(b.inicio), np.array(b.fim)
         visiveis = [q for q in (na_tela(a + (z - a) * t) for t in np.linspace(0.0, 1.0, 161)) if area.contains(q)]
+        visiveis = visiveis or [area.center()]
 
         def nota(q, sua=sua) -> tuple[float, float, float]:
             """Em cima da peça e longe das chapas e dos outros números até sobrar folga; daí, o mais perto da ligação."""

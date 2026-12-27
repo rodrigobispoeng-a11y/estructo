@@ -252,6 +252,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   comando pede os perfis na ordem, recusa o que não serve e o último clique cria
 - [x] MET.38c [validação] Código fixo de cada ligação, procura por código ou nome, favoritas e padrões do usuário dentro de cada categoria (pedidos do
   Eng. Rodrigo, 26/12/2026)
+- [ ] MET.38d [validação] Mais ligações do Advance Steel e do Tekla (pedido do Eng. Rodrigo, 27/12/2026): 43 modelos novos, 94 ao todo; na placa de base,
+  nervuras, travessas e barra de cisalhamento; na chapa simples, chapa de mesa a mesa, enrijecedor atrás da alma e travas (D-4320)
+- [ ] MET.38e Cálculo das chapas novas da MET.38d: placa de base com nervuras, barra de cisalhamento e chapa simples de mesa a mesa (D-4320)
+- [ ] MET.38f As que ainda pedem macro nova: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, emenda de pilar com talas e calços (MET.14l), duas vigas na mesma
+  chapa simples; e a ponta em bisel da diagonal da alma do joelho, que hoje entra na mesa do pilar
 - [ ] MET.38b Macros no 3D para as três que só a calculadora tem: chapas nas mesas da viga, cruzamento em X e chapa em volta do pilar na horizontal
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**

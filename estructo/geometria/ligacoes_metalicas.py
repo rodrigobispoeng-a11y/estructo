@@ -861,6 +861,7 @@ def _linhas_na_alma(f: Feito, v: dict, meia: float, d: float, alto: float, fundo
 
 
 def _simples(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria import ligacoes_reforcos as rf
     viga, apoio = obra.x.pecas[:2]
     d, furo = _d(v)
     for i, e in enumerate(_encontros(obra, viga, apoio)):
@@ -872,10 +873,11 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
             raise LigacaoInvalida(f"{obra.nome(viga)}: a alma acompanha a curva, e a chapa simples pede alma plana. Use a chapa de topo (D-3506)")
         x1 = max(0.0, _extensao(e.w, e, e.X)[1])
         aba = x1 if x1 > 1.0 else 0.0
-        fora = aba if e.em_pe and not v["dentro"] else 0.0     # no pilar a viga para antes das mesas; na viga, as dela se recortam
+        # no pilar a viga para antes das mesas; na viga, as dela se recortam, menos com a chapa que vai de mesa a mesa (MET.38d)
+        fora = aba if e.em_pe and not v["dentro"] or v["de_mesa_a_mesa"] else 0.0
         if e.em_pe and aba and v["dentro"] and p.b > np.ptp(_extensao(e.w, e, e.Y)) - 2 * (w.tf + _raio(e.w.nome)) + 0.5:
             raise LigacaoInvalida("a viga não cabe entre as mesas do pilar")
-        cima, baixo, ate, raio = _recortes(f, v, e, p, w, aba, fora + v["folga"])
+        cima, baixo, ate, raio = _recortes(f, v, e, p, w, 0.0 if v["de_mesa_a_mesa"] else aba, fora + v["folga"])
         if arco is not None and cima + baixo > 0:
             raise LigacaoInvalida(f"{obra.nome(viga)}: as mesas do apoio pedem recorte no perfil curvo, que ainda não existe (D-3506)")
         # as distâncias entre furos e a altura da chapa são na vertical; as bordas e o lugar na alma, perpendiculares à viga: `k` leva umas às outras
@@ -899,6 +901,8 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
         contorno = [(x, z + x * sobe) for x, z in _retangulo(0.0, largura, meio - altura / 2, meio + altura / 2, v["chanfro"], (1, 2))]
         furos = [(x, z + x * sobe, furo) for x in xs for z in zs]
         desce = 0.0 if sobe else e.segue * (xs[0] + xs[-1]) / 2          # a chapa a prumo fica com os furos no meio da altura da viga
+        if v["de_mesa_a_mesa"]:
+            contorno = rf.de_mesa_a_mesa(v, e, w, aba, contorno, largura, meio, altura, desce)
         _conferir_furos(f, contorno, furos, d)
         if bh < lg.borda_minima(d) - 0.5:
             f.avisar(f"Furo a {bh:.0f} mm da ponta do perfil; a mínima da NBR 8800 é {lg.borda_minima(d):.0f} mm.")
@@ -914,6 +918,7 @@ def _simples(obra: _Obra, v: dict, f: Feito) -> None:
             f.chapa(nome, e.p(0.0, y, desce), e.X, e.Z, contorno, t, v["aco"])
             chapas.append((nome, y, lado))
         f.soldar(f"S{s}", apoio, [c[0] for c in chapas], v)
+        rf.na_simples(obra, v, f, e, w, apoio, s, aba, [c[0] for c in chapas], meio, altura, desce)
         y, lado = max((c[1] for c in chapas)) if len(chapas) > 1 else chapas[0][1], 1 if len(chapas) > 1 else chapas[0][2]
         f.parafusar(f"PF{s}", [e.p(x, y + lado * t / 2, z + desce) for x, z, _o in furos], -lado * e.Y, v)
         f.cortar(viga, *e.corte(recuo), -e.X)
@@ -1293,6 +1298,8 @@ def _base(obra: _Obra, v: dict, f: Feito) -> None:
 
 def _um_pe(ident: str, v: dict, f: Feito, q, pe, s: str) -> None:
     from shapely.geometry import Point, Polygon
+
+    from estructo.geometria import ligacoes_reforcos as rf
     X, Y = q.R[:, 1], q.R[:, 2]
     Z = np.array([0.0, 0.0, 1.0])
     p, (d, padrao), do_pe = pf.perfil(q.nome), _d(v), _secao_mm(q)
@@ -1310,6 +1317,13 @@ def _um_pe(ident: str, v: dict, f: Feito, q, pe, s: str) -> None:
     f.auto.update(borda=borda, furo=padrao)
     meio_x = _acima(p.b / 2 + borda) if nx > 1 else 0.0
     meio_y = (_acima(p.h / 2 + borda) if nx == 1 else _acima((p.h / 2 if ny > 2 else p.h / 4))) if ny > 1 else 0.0
+    alem_x, alem_y = rf.alem_do_perfil(v)                    # MET.38d
+    if nx % 2 and (ny > 2 or p.forma not in ("U", "Ue")):               # o chumbador do meio cai no eixo do pilar: vai para fora da mesa
+        meio_y = max(meio_y, _acima(p.h / 2 + borda)) if nx > 1 and ny > 1 else meio_y
+    if alem_x and nx > 1:
+        meio_x = max(meio_x, _acima(p.b / 2 + alem_x - borda))
+    if alem_y and ny > 1:
+        meio_y = max(meio_y, _acima(p.h / 2 + alem_y - borda))
     # 3 d entre centros, a preferida da NBR 8800, 6.3.9
     meio_x, meio_y = max(meio_x, _acima(1.5 * d * (nx - 1))), max(meio_y, _acima(1.5 * d * (ny - 1)))
     vao_x = v["passo_x"] or ((v["largura"] - 2 * borda) / (nx - 1) if v["largura"] and nx > 1 else 2 * meio_x / max(1, nx - 1))
@@ -1318,6 +1332,10 @@ def _um_pe(ident: str, v: dict, f: Feito, q, pe, s: str) -> None:
         raise LigacaoInvalida("a chapa é pequena para a distância do furo à borda")
     largura = v["largura"] or max(_acima(p.b + 20.0), (nx - 1) * vao_x + 2 * borda)
     comprimento = v["comprimento"] or max(2 * _acima((p.h / 2 + borda)) if nx > 1 else 0.0, (ny - 1) * vao_y + 2 * borda)
+    if v["largura"] is None:                                 # a placa que sai do eixo cresce até conter o perfil
+        largura = max(largura, 2 * _acima(p.b / 2 + alem_x), 2 * _acima(p.b / 2 + abs(v["desvio_x"]) + 15.0) if p.b / 2 + abs(v["desvio_x"]) > largura / 2 else 0.0)
+    if v["comprimento"] is None:
+        comprimento = max(comprimento, 2 * _acima(p.h / 2 + alem_y), 2 * _acima(p.h / 2 + abs(v["desvio_y"]) + 15.0) if p.h / 2 + abs(v["desvio_y"]) > comprimento / 2 else 0.0)
     f.auto.update(largura=largura, comprimento=comprimento)
     if nx > 1:
         f.auto["passo_x"] = vao_x
@@ -1334,11 +1352,14 @@ def _um_pe(ident: str, v: dict, f: Feito, q, pe, s: str) -> None:
     if any(secao.distance(Point(x, y)) < 0.9 * d for x, y, _o in furos):
         raise LigacaoInvalida("há chumbador em cima do perfil: aumente o espaçamento ou a chapa")
     _conferir_furos(f, contorno, furos, d)
-    do_graute = _furos_de_graute(v, chapa, secao, furos)
+    ocupado = rf.na_base(ident, v, f, q, pe, s, p, do_pe, largura, comprimento, furos, d)          # MET.38d
+    do_graute = _furos_de_graute(v, chapa, secao.union(ocupado) if ocupado is not None else secao, furos)
     t, graute = v["espessura"], v["graute"]
     zb = graute + t / 2
     centro = pe + (dx * X + dy * Y + zb * Z) / 1000.0
     f.chapa(f"CH{s}", centro, X, Y, contorno, t, v["aco"], [*do_graute, *(furos if abs(furo - padrao) > 0.05 else ())])
+    if not s:                                                # a placa antes das nervuras: é nela que ficam as alças
+        f.chapas = {"CH": f.chapas["CH"], **f.chapas}
     f.soldar(f"S{s}", ident, [f"CH{s}"], v)
     tipo = v["chumbador"]
     fundo = {ps.PARABOLT: _acima(6 * d, 10.0), ps.QUIMICO: _acima(12 * d, 10.0)}.get(tipo, 50.0 * round(20 * d / 50.0))

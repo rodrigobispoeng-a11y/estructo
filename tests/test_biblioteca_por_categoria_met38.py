@@ -32,7 +32,7 @@ def test_cada_modelo_tem_a_figura_e_nenhuma_sobra():
 
 
 def test_procura_sem_acento_e_em_ingles():
-    assert [m.id for m in ct.procurar("misula")] == ["joelho-misula", "cumeeira-misula"]
+    assert {m.id for m in ct.procurar("misula")} == {m.id for m in ct.MODELOS if "misula" in m.id}
     assert {m.categoria for m in ct.procurar("gusset")} == {ct.NOS}
     assert not ct.procurar("parafuso de madeira")
 
@@ -112,7 +112,7 @@ def test_categorias_procura_e_cartao(vista):  # noqa: F811
     b = v.categorias
     assert b.mostrados() == [m.id for m in ct.MODELOS if m.categoria == ct.BASES]
     b.abrir_categoria(ct.CANTONEIRAS)
-    assert len(b.mostrados()) == 5
+    assert b.mostrados() == [m.id for m in ct.MODELOS if m.categoria == ct.CANTONEIRAS]
     b.procura.setText("cumeeira")
     assert b.mostrados()[:3] == ["cumeeira", "cumeeira-misula", "cumeeira-soldada"]
     assert not b.categorias.selectedItems()

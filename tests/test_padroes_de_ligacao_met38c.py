@@ -13,23 +13,34 @@ from test_macros_de_ligacao_met28 import g, tela  # noqa: F401 — fixtures
 # Os códigos já publicados: o escritório os escreve em projeto, então nenhum muda nem passa a outra ligação. Ligação nova entra com número novo.
 CODIGOS = {
     "101": "base-gancho", "102": "base-reto", "103": "base-quimico", "104": "base-parabolt",
-    "105": "base-seis", "106": "base-graute", "201": "topo-pilar", "202": "topo-pilar-estendida",
+    "105": "base-seis", "106": "base-graute", "107": "base-dois", "108": "base-oito",
+    "109": "base-deslocada", "110": "base-nervuras-mesas", "111": "base-nervuras", "112": "base-travessas",
+    "113": "base-cisalhamento", "114": "base-cisalhamento-cruz", "201": "topo-pilar", "202": "topo-pilar-estendida",
     "203": "topo-pilar-cima", "204": "topo-pilar-simples", "205": "soldada", "206": "chapas-de-mesa",
-    "301": "joelho", "302": "joelho-misula", "303": "joelho-deitada", "304": "joelho-diagonal",
-    "305": "joelho-soldado", "306": "cumeeira", "307": "cumeeira-misula", "308": "cumeeira-soldada",
-    "401": "simples-pilar", "402": "simples-pilar-dupla", "403": "simples-pilar-colunas", "404": "simples-viga",
-    "405": "topo-viga", "501": "cantoneiras-pilar", "502": "cantoneira-uma", "503": "cantoneiras-soldadas-viga",
-    "504": "cantoneiras-soldadas-apoio", "505": "cantoneiras-viga", "601": "assento-cantoneira", "602": "assento-cantoneira-soldada",
-    "603": "assento-console", "604": "assento-console-duas", "605": "assento-chapa", "606": "sobre-pilar",
-    "607": "sobre-viga", "701": "talas", "702": "talas-internas", "703": "talas-alma",
-    "704": "talas-mesas", "705": "emenda-topo", "706": "emenda-topo-estendida", "801": "no-parafusado",
-    "802": "no-soldado", "803": "no-retangular", "804": "cruzamento", "805": "contorno",
-    "901": "enrijecedores", "902": "enrijecedor-um", "903": "enrijecedores-tres",
+    "207": "topo-pilar-baixo", "208": "topo-pilar-quatro", "209": "topo-pilar-alma", "210": "topo-pilar-penetracao",
+    "211": "soldada-alma", "301": "joelho", "302": "joelho-misula", "303": "joelho-deitada",
+    "304": "joelho-diagonal", "305": "joelho-soldado", "306": "cumeeira", "307": "cumeeira-misula",
+    "308": "cumeeira-soldada", "309": "joelho-misula-cima", "310": "joelho-misula-dupla", "311": "joelho-deitada-misula",
+    "312": "joelho-nervura", "313": "cumeeira-nervura", "314": "cumeeira-misula-dupla", "401": "simples-pilar",
+    "402": "simples-pilar-dupla", "403": "simples-pilar-colunas", "404": "simples-viga", "405": "topo-viga",
+    "406": "simples-pilar-travas", "407": "simples-pilar-dentro", "408": "simples-viga-mesas", "409": "simples-viga-atras",
+    "410": "simples-viga-dupla", "411": "simples-viga-colunas", "501": "cantoneiras-pilar", "502": "cantoneira-uma",
+    "503": "cantoneiras-soldadas-viga", "504": "cantoneiras-soldadas-apoio", "505": "cantoneiras-viga", "506": "cantoneiras-soldadas",
+    "507": "cantoneira-uma-soldada", "508": "cantoneira-uma-viga", "509": "cantoneiras-soldadas-outra-viga", "601": "assento-cantoneira",
+    "602": "assento-cantoneira-soldada", "603": "assento-console", "604": "assento-console-duas", "605": "assento-chapa",
+    "606": "sobre-pilar", "607": "sobre-viga", "608": "assento-console-i", "609": "assento-console-alma",
+    "610": "assento-sem-trava", "611": "sobre-pilar-enrijecida", "612": "sobre-viga-enrijecida", "701": "talas",
+    "702": "talas-internas", "703": "talas-alma", "704": "talas-mesas", "705": "emenda-topo",
+    "706": "emenda-topo-estendida", "707": "talas-colunas", "708": "emenda-topo-baixo", "709": "emenda-topo-quatro",
+    "710": "emenda-topo-penetracao", "801": "no-parafusado", "802": "no-soldado", "803": "no-retangular",
+    "804": "cruzamento", "805": "contorno", "806": "no-envolve", "807": "no-uma",
+    "808": "no-soldado-retangular", "901": "enrijecedores", "902": "enrijecedor-um", "903": "enrijecedores-tres",
+    "904": "enrijecedores-curtos", "905": "enrijecedores-penetracao",
 }
 
 
 def test_os_codigos_sao_unicos_e_nao_mudam():
-    assert {m.codigo: m.id for m in ct.MODELOS if m.codigo in CODIGOS} == CODIGOS
+    assert {m.codigo: m.id for m in ct.MODELOS} == CODIGOS
     assert len({m.codigo for m in ct.MODELOS}) == len(ct.MODELOS)
     for m in ct.MODELOS:
         assert len(m.codigo) == 3 and int(m.codigo[0]) == list(ct.CATEGORIAS).index(m.categoria) + 1
@@ -252,4 +263,4 @@ def test_arquivo_estragado_avisa_e_a_biblioteca_segue(com_arquivo):
     arquivo.write_text("{", encoding="utf-8")
     v.categorias.abrir_categoria(ct.BASES)
     v.categorias._reler()
-    assert "Sem os seus padrões" in v.categorias.vazio.text() and len(v.categorias.mostrados()) == 6
+    assert "Sem os seus padrões" in v.categorias.vazio.text() and len(v.categorias.mostrados()) == sum(m.categoria == ct.BASES for m in ct.MODELOS)

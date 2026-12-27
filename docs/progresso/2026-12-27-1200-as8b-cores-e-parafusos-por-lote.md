@@ -17,3 +17,4 @@ Continuação da AS.8 («Listas e lotes» das peças de aço).
   peças, o parafuso do grupo que passa de um vão a outro vai com o vão dele e a legenda rola quando há muitos lotes.
 
 Pendências: AS.8c no roadmap (cada trecho da viga na cor do lote dele).
+- Telas e lista de material aprovadas pelo Eng. Rodrigo em 27/12/2026, 12h21 UTC (PR #2820).

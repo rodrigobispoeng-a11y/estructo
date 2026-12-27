@@ -1501,7 +1501,7 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         return [nova(p) for p in pares(edificio, tipo, ids)]
     # a ponta de cada viga ou barra em cada apoio escolhido
     ja = {tuple(x.pecas[:2]) for x in edificio.ligacoes_metalicas if x.tipo in lm.DE_PONTA}
-    pares_ = []
+    pares_, de_prumo = [], set()
     with muitas(edificio, len(ids)):
         for i in ids:
             for j in ids:
@@ -1513,9 +1513,11 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
                     continue
                 if achados:
                     pares_.append((i, j, any(e.em_pe for e in achados)))
+                    de_prumo |= {j} if any(abs(e.w.R[2, 0]) > 0.7 for e in achados) else set()
     if tipo == lm.VIGA_SOLDADA and any(em_pe for *_, em_pe in pares_):       # o topo do pilar que passa perto da viga não é uma ponta dela
         pares_ = [x for x in pares_ if x[2]]
     de_lado = {(i, j) for i, j, em_pe in pares_ if em_pe}                      # nem nas outras ligações, se a viga chega à face desse pilar
+    de_lado -= {(i, j) for i, j in de_lado if (j, i) in de_lado and j not in de_prumo}      # o topo do pilar a menos de 1 m da viga também «chega» a ela (MET.25r)
     pares_ = [x for x in pares_ if (x[1], x[0]) not in de_lado]
     return [nova([i, j]) for i, j, _ in pares_]
 

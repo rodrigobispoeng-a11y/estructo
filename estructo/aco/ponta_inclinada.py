@@ -117,7 +117,7 @@ def regioes(a, b) -> list[cd.Regiao]:
 
 def no_lugar_de(rs: list[cd.Regiao], quinas: list[cd.Regiao]) -> bool:
     """Se o contato é o das quinas: nenhum outro ou, no perfil, só o dos lados das duas peças, à mesma face, onde a chapa entra um pouco nele. No perfil, vale para a
-    chapa que passa dos dois lados da alma, como a mesa da mísula, e para a que chega à face da alma; o enrijecedor diagonal, de um lado só dela, fica como estava."""
+    chapa que passa dos dois lados da alma, como a mesa da mísula, e para a que chega à face da alma ou à do tubo retangular; o enrijecedor diagonal, de um lado só dela, fica como estava."""
     def falso(r: cd.Regiao) -> bool:
         k = quinas[0].quina
         dentro = r.ponto(r.poligono.representative_point().coords[0])
@@ -130,7 +130,8 @@ def no_lugar_de(rs: list[cd.Regiao], quinas: list[cd.Regiao]) -> bool:
         return True
     if not k.alvo.nome:
         return not rs
-    if pf.perfil(k.alvo.nome).forma in ("I", "U") and abs(k.m @ k.alvo.R[:, 1]) > 0.7:          # na alma, a chapa está toda de um lado dela (MET.25n)
+    forma = pf.perfil(k.alvo.nome).forma
+    if forma == "TR" or forma in ("I", "U") and abs(k.m @ k.alvo.R[:, 1]) > 0.7:                # na alma e na parede do tubo, a chapa está toda de um lado dela (MET.25n e MET.25r)
         return all(falso(r) for r in rs)
     y = k.alvo.local(np.concatenate(k.chapa.faces[:2]))[:, 1]
     return y.min() < -pa.CONTATO and y.max() > pa.CONTATO and all(falso(r) for r in rs)

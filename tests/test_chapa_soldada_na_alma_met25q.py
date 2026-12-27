@@ -377,7 +377,7 @@ def test_a_chapa_do_u_cobre_as_mesas_dele():
     assert min(ys) <= -37.5 - 10 and max(ys) >= 37.5 + 10
 
 
-@pytest.mark.parametrize("perfil", ["TR 300 × 200 × 9,50", "Ue 300 × 85 × 25 × 2,00"])
+@pytest.mark.parametrize("perfil", ["Ue 300 × 85 × 25 × 2,00"])                      # o tubo retangular se confere desde a MET.25r
 def test_a_parede_que_nao_se_confere_avisa(perfil):
     g, p, (b,) = _topo()
     for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):

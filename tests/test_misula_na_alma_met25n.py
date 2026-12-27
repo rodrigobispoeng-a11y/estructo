@@ -354,10 +354,11 @@ def test_sem_enrijecedor_a_solda_conta_a_largura_efetiva():
     assert com / sem == pytest.approx(10 * TW / 245.6 * (345 * 10.5) / (250 * 9.5), rel=1e-3)
 
 
-def test_pilar_de_tubo_diz_por_que_nao_se_verifica():
+def test_pilar_de_tubo_retangular_sem_conta_antes_da_met25r():
+    """A mesa inclinada na parede do tubo saía «Não verificada»: a chapa só a toca por uma quina. Desde a MET.25r a solda e a parede se conferem (D-4006)."""
     g, _p, (b,) = _no(pilar="TQ 250 × 8,00")
     x = _solda(_verificador_falso(g, {b.id: ([0.0, 0.0, 0.0], [0.0, 60.0, 0.0])}), g, "P", "MM1")
-    assert (x.situacao, x.motivo) == (sm.SEM_CONTA, sm.SO_UMA_QUINA)
+    assert x.situacao == sm.NAO_ATENDE and next(c for c in x.conferencias if c.titulo == "Parede do pilar, à flexão").aproveitamento > 1.0
 
 
 def test_mesa_a_mais_de_45_graus_da_viga():

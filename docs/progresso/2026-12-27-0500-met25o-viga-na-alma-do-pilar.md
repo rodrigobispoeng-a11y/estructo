@@ -14,3 +14,5 @@ chapa saíam da alma, e o tubo do outro lado ainda sumia por chapa ou só com fo
 Testes: `tests/test_viga_na_alma_met25o.py`, com as contas à mão. Capturas: `tools/bench/capturar_met25o.py`.
 
 Pendências: a viga ligada na alma do pilar por chapa de topo, com ou sem mísula; a parede do pilar de tubo.
+
+Tela aprovada pelo Eng. Rodrigo.

@@ -1,5 +1,5 @@
-"""MET.29m: a chapa de nó soldada na parede de um banzo ou pilar em tubo (D-3522). Oráculos: charneiras plásticas e contas à mão com as Tabelas 7.3 e 7.13 da
-EN 1993-1-8, equilíbrio das forças do nó e a carga de colapso da malha elastoplástica, que não usa essas fórmulas."""
+"""MET.29m: a chapa de nó soldada na parede de um banzo ou pilar em tubo (D-3522). Oráculos: charneiras plásticas e contas à mão com as Tabelas 21 e 22 da
+NBR 16239, equilíbrio das forças do nó e a carga de colapso da malha elastoplástica, que não usa essas fórmulas."""
 from __future__ import annotations
 
 import math
@@ -41,49 +41,71 @@ def test_retangular_e_o_mecanismo_de_charneiras(b, t0, t1, h1):
     laterais, de giro δ/c com c = (b − t1)/2, têm h1 + 2x em cada charneira; as duas pontas, de giro δ/x, têm b. Por δ: 4·(h1 + 2x)/c + 4·b/x, com m = fy·t0²/4 e x o que dá o menor."""
     c, m = (b - t1) / 2, 250 * t0 ** 2 / 4
     colapso = minimize_scalar(lambda x: m * (4 * (h1 + 2 * x) / c + 4 * b / x), bounds=(1, 10 * b), method="bounded").fun
-    # a EN deixa de fora o 1/(1 − t1/b), que passa de 1: fica a favor da segurança
+    # o 1,1 da NBR 16239 cancela o γa1: fica o próprio mecanismo
     rd = pt.forca_resistente(_parede(largura=b, altura=b, t=t0, chapa=t1, comprimento=h1))
-    assert rd == pytest.approx(colapso * (1 - t1 / b) / 1.1 / 1000, rel=1e-4)
+    assert rd == pytest.approx(colapso / 1000, rel=1e-4)
 
 
 def test_redondo_a_mao():
-    """114,3 × 5 com 200 mm de chapa, sem compressão: 5·250·25·(1 + 0,25·200/114,3)/1,1 = 40,84 kN."""
+    """114,3 × 5 com 200 mm de chapa, sem compressão: 5,5·250·25·(1 + 0,25·200/114,3)/1,1 = 44,92 kN e 0,8·0,200·44,92 = 7,187 kN·m."""
     p = _parede(redondo=True, largura=114.3, altura=114.3)
-    assert pt.forca_resistente(p) == pytest.approx(40.84, abs=0.01)
-    assert pt.forca_resistente(_parede(redondo=True, largura=114.3, altura=114.3, comprimento=600.0)) == pytest.approx(5 * 250 * 25 * 2 / 1.1 / 1000)     # até 4 diâmetros
+    assert pt.forca_resistente(p) == pytest.approx(44.92, abs=0.01) and pt.momento_resistente(p) == pytest.approx(7.187, abs=0.001)
+    longa = _parede(redondo=True, largura=114.3, altura=114.3, comprimento=600.0)                # até 4 diâmetros: 457,2 mm
+    assert pt.forca_resistente(longa) == pytest.approx(62.5) and pt.momento_resistente(longa) == pytest.approx(0.8 * 0.4572 * 62.5)
 
 
-@pytest.mark.parametrize("redondo, uso, k", ((True, 0.0, 1.0), (True, 0.5, 0.775), (True, 1.0, 0.4), (False, 0.2, 1.0), (False, 0.5, 0.65), (False, 1.0, 0.01), (True, -0.5, 1.0)))
+@pytest.mark.parametrize("redondo, uso, k", ((True, 0.0, 1.0), (True, 0.55, 0.775), (True, 1.1, 0.4), (False, 0.22, 1.0), (False, 0.55, 0.65), (False, 1.1, 0.01), (True, -0.5, 1.0)))
 def test_compressao_no_banzo(redondo, uso, k):
-    """kp = 1 − 0,3·n·(1 + n) e km = 1,3·(1 − n), no máximo 1; a tração no tubo não tira nem dá resistência."""
+    """kp = 1 − 0,3·n·(1 + n) e km = 1,3·(1 − n), no máximo 1, com n = σ/fy: 0,55 de fy/1,1 é metade de fy. A tração no tubo não tira nem dá resistência."""
     assert pt.fator_da_compressao(redondo, uso) == pytest.approx(k)
     assert pt.forca_resistente(_parede(redondo=redondo, uso=uso)) == pytest.approx(k * pt.forca_resistente(_parede(redondo=redondo)))
 
 
 def test_forca_e_momento_juntos():
-    """N = 20 kN, V = 30 kN e M = 1 kN·m em 200 mm: força equivalente 20 + 2·1000/200 = 30 kN contra 250·25·(4 + 4·√0,92)/1,1 = 44,53 kN; na ponta, 20/200 + 6·1000/200² = 0,25 e
-    30/200 = 0,15 kN/mm, resultante 0,2915, contra 2·5·0,6·250/1,1 = 1,364 kN/mm."""
+    """N = 20 kN, V = 30 kN e M = 1 kN·m em 200 mm: força equivalente 20 + 1/(0,5·0,200) = 30 kN contra 1,1·250·25/0,92·(4 + 4·√0,92)/1,1 = 53,24 kN; na ponta,
+    20/200 + 6·1000/200² = 0,25 e 30/200 = 0,15 kN/mm, resultante 0,2915, contra 2·5·0,6·250/1,1 = 1,364 kN/mm."""
     flexao, puncao = pt.verificar(_parede(), -20.0, 30.0, -1.0)
-    assert (flexao.sd, flexao.rd) == (pytest.approx(30.0), pytest.approx(44.53, abs=0.01))
+    assert (flexao.sd, flexao.rd) == (pytest.approx(30.0), pytest.approx(53.24, abs=0.01))
     assert (puncao.sd, puncao.rd) == (pytest.approx(0.2915, abs=1e-4), pytest.approx(1.3636, abs=1e-4))
 
 
-def test_aco_acima_de_355():
-    """A EN tira 10 % acima de 355 MPa."""
-    assert pt.forca_resistente(_parede(fy=420.0)) == pytest.approx(0.9 * 420 / 250 * pt.forca_resistente(_parede()))
-    assert pt.verificar(_parede(fy=420.0, fu=600.0), 1.0, 0.0, 0.0)[1].rd == pytest.approx(0.9 * 420 / 250 * pt.verificar(_parede(), 1.0, 0.0, 0.0)[1].rd)
+@pytest.mark.parametrize("n, m, uso", ((44.92, 0.0, 1.0), (0.0, 7.187, 1.0), (22.46, 7.187 * math.sqrt(0.5), 1.0), (0.0, 3.5935, 0.5)))
+def test_no_redondo_o_momento_entra_ao_quadrado(n, m, uso):
+    """N/NRd + (M/MRd)² = 1 no limite: com metade da força cabe √0,5 = 0,707 do momento. O aproveitamento dobra quando os esforços dobram."""
+    p = _parede(redondo=True, largura=114.3, altura=114.3)
+    assert pt.verificar(p, n, 0.0, m)[0].aproveitamento == pytest.approx(uso, abs=2e-4)
+    assert pt.verificar(p, 2 * n, 0.0, 2 * m)[0].aproveitamento == pytest.approx(2 * uso, abs=4e-4)
 
 
-@pytest.mark.parametrize("campos, falha", (({}, set()), ({"t": 2.8}, {pt.ESBELTEZ}), ({"altura": 210.0, "t": 6.1}, {pt.PROPORCAO}), ({"chapa": 22.4}, {pt.CHAPA_GROSSA}),
-                                           ({"redondo": True, "t": 2.1}, set()), ({"redondo": True, "t": 1.9}, {pt.ESBELTEZ}), ({"redondo": True, "t": 10.1}, {pt.MAIS_GROSSO})))
+def test_aco_acima_de_350():
+    """6.1.2 g): acima de 350 MPa divide-se ainda por 1,1; o de 350 fica inteiro."""
+    assert pt.forca_resistente(_parede(fy=350.0)) == pytest.approx(350 / 250 * pt.forca_resistente(_parede()))
+    assert pt.forca_resistente(_parede(fy=355.0)) == pytest.approx(355 / 250 / 1.1 * pt.forca_resistente(_parede()))
+    assert pt.verificar(_parede(fy=420.0, fu=600.0), 1.0, 0.0, 0.0)[1].rd == pytest.approx(420 / 250 / 1.1 * pt.verificar(_parede(), 1.0, 0.0, 0.0)[1].rd)
+
+
+def test_o_corte_da_parede_cobre_o_modo_d():
+    """Tabela 21: (N/A + M/W)·tch ≤ 2,2·t0·0,6·fy/γa1. Com V = 0, a conta usada dá sempre aproveitamento maior, também com o aço em que a ruptura não governa."""
+    for fy, fu in ((250.0, 400.0), (350.0, 450.0), (420.0, 600.0)):
+        p = _parede(redondo=True, largura=114.3, altura=114.3, fy=fy, fu=fu)
+        modo_d = (20 / (200 * 8) + 1000 / (8 * 200 ** 2 / 6)) * 8 / (2.2 * 5 * 0.6 * fy / 1.1 / 1000) * (1.1 if fy > 350 else 1.0)
+        assert pt.verificar(p, 20.0, 0.0, 1.0)[1].aproveitamento >= modo_d
+
+
+@pytest.mark.parametrize("campos, falha", (({}, set()), ({"t": 3.4}, set()), ({"t": 3.3}, {pt.ESBELTEZ}), ({"altura": 210.0, "t": 7.1}, {pt.PROPORCAO}), ({"chapa": 22.4}, {pt.CHAPA_GROSSA}),
+                                           ({"altura": 120.0, "t": 3.5}, set()), ({"altura": 120.0, "t": 3.35}, {pt.ESBELTEZ}), ({"largura": 60.0, "altura": 60.0, "t": 2.4}, {pt.ESBELTEZ}),
+                                           ({"redondo": True, "t": 2.5}, set()), ({"redondo": True, "t": 2.4}, {pt.ESBELTEZ}), ({"redondo": True, "largura": 168.3, "t": 3.35}, {pt.ESBELTEZ}),
+                                           ({"redondo": True, "t": 10.1}, {pt.MAIS_GROSSO})))
 def test_limites_das_formulas(campos, falha):
+    """b0/t0 ≤ 30, h0/t0 ≤ 35, d0/t0 de 10 a 50 e parede de 2,5 mm no mínimo."""
     assert {c.titulo for c in pt.disposicoes(_parede(**campos)) if not c.ok} == falha
 
 
-def test_o_tubo_comprimido_tem_de_ser_de_classe_2():
-    """fy = 350: 70·235/350 = 47,0 no redondo e 38·√(235/350) + 3 = 34,1 no retangular. Com 100 mm, 2,05 mm dá 48,8 e 2,9 mm dá 34,5: só passam sem compressão."""
-    for campos in ({"redondo": True, "t": 2.05}, {"t": 2.9}):
-        assert [all(c.ok for c in pt.disposicoes(_parede(fy=350.0, uso=uso, **campos))) for uso in (0.0, 0.1)] == [True, False]
+@pytest.mark.parametrize("fy, minima", ((350.0, 120 / 30.773), (250.0, 120 / 35.679)))
+def test_o_retangular_tem_de_ser_compacto(fy, minima):
+    """120 de altura e 100 de face. 1,12·√(200000/350) = 26,773 e a parte plana é o lado menos 4·t: 30,773·t. Com 250 MPa, 31,679 + 4 = 35,679: aí manda h0/t0 ≤ 35."""
+    c = next(x for x in pt.disposicoes(_parede(altura=120.0, fy=fy)) if x.titulo == pt.ESBELTEZ)
+    assert c.rd == pytest.approx(max(minima, 120 / 35), rel=1e-4)
 
 
 # --- o que o nó leva à parede ------------------------------------------------------------------------------------------------
@@ -112,16 +134,22 @@ def test_equilibrio_e_conferencias_no_resultado(malhado):
     assert malhado.casos[0].fator == 1.0 and r == pytest.approx([-10 * c, 0.0, -40 * c], abs=0.02)
     meus = {v.conferencia.titulo: v for v in malhado.verificacoes if v.elemento == "Pilar face ligada"}
     assert {pt.FLEXAO, pt.PUNCAO, pt.ESBELTEZ} <= set(meus) and meus[pt.FLEXAO].grupo == "Perfis"
-    assert meus[pt.FLEXAO].conferencia.sd == pytest.approx(10 * c + 2000 * 40 * c * 0.05715 / 200, rel=1e-4)
+    assert meus[pt.FLEXAO].conferencia.sd == pytest.approx(5 * c + math.hypot(5 * c, 40 * c * 0.05715 / (0.8 * 0.200)), rel=1e-4)
+    # NBR 16239, 6.1.5.5: a solda na parede do tubo sem o ganho com o ângulo; no resto dos cordões, com ele
+    for v in (v for v in malhado.verificacoes if v.conferencia.titulo == "Solda de filete"):
+        q = {x.simbolo: x.valor for x in v.conferencia.passos}
+        ganho = 1.0 if v.elemento.startswith(lt.CHAPA_DE_NO) else 1 + 0.5 * math.sin(math.radians(q["θ"])) ** 1.5
+        assert v.conferencia.rd == pytest.approx(0.6 * q["fw"] * q["Aw"] * ganho / 1.35 / 1000)
 
 
 # --- a malha ----------------------------------------------------------------------------------------------------------------
 def test_colapso_da_malha_e_o_da_formula():
-    """Barra a 90° no tubo quadrado: a malha, sem a fórmula, para de aceitar carga entre 1,0 e 1,25 vez a força resistente. Passa um pouco porque os filetes alargam a chapa."""
+    """Barra a 90° no tubo quadrado: a malha, sem a fórmula, escoa em fy/1,1, e a NBR 16239 dá o mecanismo em fy. Com a mesma tensão, a malha para entre 1,0 e 1,25 vez a força
+    resistente: passa um pouco porque os filetes alargam a chapa. No aproveitamento da ligação é ela que governa."""
     g = lt.montar(_no(QUADRADO, (0.0,), (1.0,)))
     rd = pt.forca_resistente(g.apoio.parede)
     r = lm.calcular(lt.montar(_no(QUADRADO, (0.0,), (1.5 * rd,))), rigidez=False)
-    assert r.casos[0].fator < 1 and 1.0 < 1.5 * r.casos[0].fator < 1.25
+    assert r.casos[0].fator < 1 and 1.0 < 1.1 * 1.5 * r.casos[0].fator < 1.25
 
 
 def test_redondo_leva_a_da_formula_com_pouca_deformacao():

@@ -1,10 +1,12 @@
 """AUD no Tekla de verdade (modelo de teste EST-..., Windows): o que a revisão de 26/12/2026 corrigiu no envio.
 
-    python tools/bench/tekla_muda_forma.py [forma] [recorte] [diametro] [gancho] [--antes PonteTekla.cs] [--deixar]
+    python tools/bench/tekla_muda_forma.py [forma] [recorte] [diametro] [gancho] [raios] [--antes PonteTekla.cs] [--deixar]
 
 - forma: um pilar retangular com armaduras vira um de contorno qualquer; as barras têm de ficar todas na peça nova, no lugar delas.
 - recorte: viga apoiada em viga, em I e em U, direita e virada de 180°: no Tekla falta a mesa de cima, e a de baixo está inteira. No I, 5 mm antes do
   fim do recorte, o canto arredondado da alma está na altura do círculo (MET.28i); no U o canto vai vivo (MET.28l).
+- raios (MET.28l, só quando pedido): o mesmo recorte com raios e folgas até a mesa diferentes, em I e em U, com o arco do Tekla e com o arco em lados retos.
+  Não confere: mostra em quais a mesa sai, para achar a causa.
 - diametro: parafuso de 3/4" trocado por M20 no Tekla aparece como mudado.
 - gancho: a caixa do chumbador em J no Tekla é a do pino da NBR 6118.
 
@@ -39,6 +41,10 @@ from estructo.tekla.enviar import edificio_para_tekla                    # noqa:
 
 MEU, X0 = tl.MEU, 150.0
 CASOS = ("forma", "recorte", "diametro", "gancho")
+# (perfil, giro, [(raio, em lados retos) na ponta do começo, na do fim]); o recorte tem 20 mm: a mesa do I começa a 14,8 mm da borda cortada, e a do U, a 15,25 mm
+RAIOS = (("U 200 × 75 × 4,75", 0.0, [(0.0, False), (5.0, False)]), ("U 200 × 75 × 4,75", 0.0, [(10.0, False), (14.0, False)]),
+         ("U 200 × 75 × 4,75", 0.0, [(15.0, False), (15.0, True)]), ("U 200 × 75 × 4,75", math.pi, [(10.0, False), (10.0, True)]),
+         ("W 200 × 15,0", 0.0, [(14.0, False), (14.6, False)]), ("W 200 × 15,0", 0.0, [(16.0, False), (14.6, True)]))
 L_ = [(-0.15, -0.30), (0.45, -0.30), (0.45, 0.0), (0.15, 0.0), (0.15, 0.30), (-0.15, 0.30)]      # o retângulo de 30 × 60 com uma aba ao lado
 certo = []
 
@@ -104,12 +110,12 @@ def forma(catalogo, lido):
     return lido
 
 
-def galpao(com_ligacoes):
+def galpao(com_ligacoes, barras_=tuple((p, a) for p in ("W 200 × 15,0", "U 200 × 75 × 4,75") for a in (0.0, math.pi))):
     e = tl.edificio(X0, com_ligacoes=False)
     e.pavimentos[1].vigas = e.pavimentos[1].vigas[:2]
     e.barras_metalicas = []
-    for k, (perfil, angulo) in enumerate((p, a) for p in ("W 200 × 15,0", "U 200 × 75 × 4,75") for a in (0.0, math.pi)):
-        z, x = 4.0 - pf.perfil(perfil).h / 2000, X0 + 1.0 + 1.3 * k
+    for k, (perfil, angulo) in enumerate(barras_):
+        z, x = 4.0 - pf.perfil(perfil).h / 2000, X0 + 1.0 + 3.9 * k / (len(barras_) - 1)
         e.barras_metalicas.append(bm.BarraMetalica(f"B{k + 1}", id=f"{MEU}B{k + 1}", inicio=(x, 0.0, z), fim=(x, 5.0, z), perfil=perfil, angulo=angulo))
     if com_ligacoes:
         v1, v2 = (v.id for v in e.pavimentos[1].vigas)
@@ -164,6 +170,60 @@ def metalica(casos, catalogo, lido):
         conferir(f"trocado por M20 (lido {agora['diametro']}, {agora.get('norma')}): consta como mudado", abs(agora["diametro"] - 20) < 0.01 and lt.mudou_no_tekla(agora))
 
 
+def trocar_o_canto(corte, raio, em_lados):
+    """O canto de dentro é o primeiro ponto do contorno; o segundo segue a borda da alma, e o último, o fim do recorte."""
+    corte.pop("raios", None)
+    if not raio:
+        return
+    if not em_lados:
+        corte["raios"] = [raio, 0.0, 0.0, 0.0]
+        return
+    (x, y, z), resto = corte["contorno"][0], corte["contorno"][1:]
+    para = 1.0 if resto[0][1] > y else -1.0
+    voltas = [math.pi / 2 * k / 6 for k in range(7)]
+    corte["contorno"] = [[x, round(y + para * raio * (1 - math.sin(a)), 3), round(z + raio * (1 - math.cos(a)), 3)] for a in voltas[::-1]] + resto
+
+
+def raios(catalogo, lido):
+    print("RAIOS")
+    e = galpao(True, [(p, a) for p, a, _pontas in RAIOS])
+    envio, simples = edificio_para_tekla(e, catalogo), edificio_para_tekla(e)
+    pedidos = []
+    for b, (_perfil, _giro, pontas) in zip(e.barras_metalicas, RAIOS, strict=True):
+        for d in (d for q in (envio, simples) for d in q["pecas"] if d["id"].startswith(b.id + ":")):
+            cortes = sorted((c for c in d["cortes"] if c["classe"] == "ContourPlate"), key=lambda c: c["contorno"][0][1])
+            for c, (raio, em_lados) in zip(cortes, pontas, strict=True):
+                trocar_o_canto(c, raio, em_lados)
+        pedidos += [(b, d["id"], c["contorno"], *q) for c, q in zip(cortes, pontas, strict=True)]
+    envio.pop("malha")
+    dados = casar(envio, simples, lido, True)
+    dados["secoes"] = []
+    print("envio", ponte.gravar(dados)["avisos"])
+    lido = ponte.ler()
+    pecas = {p["id"]: p for p in lido["pecas"]}
+    for b, ident, contorno, raio, em_lados in pedidos:
+        p, perfil, ys = pecas[ident], pf.perfil(b.perfil), [q[1] for q in contorno]
+        ponta = p["minimo"][1] if min(ys) < p["minimo"][1] else p["maximo"][1]
+        fim = max(ys) if ponta == p["minimo"][1] else min(ys)
+        meio, xs = (p["minimo"][0] + p["maximo"][0]) / 2, (p["minimo"][0] + 20.0, p["maximo"][0] - 20.0)
+        almas = (meio,) if perfil.forma == "I" else (p["minimo"][0] + perfil.tw / 2, p["maximo"][0] - perfil.tw / 2)
+        mesa = [sondar("corta", p["guid"], x, (ponta + fim) / 2) for x in xs]
+        alma = [sondar("corta", p["guid"], x, fim + (3.0 if ponta > fim else -3.0)) for x in almas]
+        folga = 20.0 - perfil.tf - raio
+        print(f"   {b.perfil}, giro {math.degrees(b.angulo):.0f}°, y {fim:.0f}, raio {raio:g}{' em lados' if em_lados else ''}, folga {folga:.2f}: "
+              f"mesa {'SAIU' if all(z and float(z.split()[-1]) < 3981 for z in mesa) else 'FICOU'} {mesa}; alma a 3 mm do fim {alma}; volume {p['volume'] / 1e3:.1f} cm³", flush=True)
+    return lido
+
+
+def sem_identificacao(quando, lido):
+    """As peças que o Estructo não reconhece e as que o Tekla não soube medir, para ver se a rodada deixou alguma."""
+    for p in lido["pecas"]:
+        if not p["id"]:
+            print(f"   {quando}, sem identificação: {p['nome']} {p['perfil']} {p['classe']} {p['guid']} {p['minimo']} a {p['maximo']}")
+    for a in lido["avisos"]:
+        print(f"   {quando}, aviso da leitura: {a}")
+
+
 def tirar(antes):
     """Tira o que é desta rodada; a peça antiga da que mudou de forma tem a mesma identificação, e sai na volta seguinte."""
     for _vez in range(4):
@@ -174,11 +234,12 @@ def tirar(antes):
         presas = [q["id"] for k in ("parafusos", "soldas") for q in lido[k] if q["id"] and not q["id"].startswith(MEU)]
         ponte.gravar({"formato": "estructo-tekla", "versao": 1, "pecas": [], "manter": ficam, "ligacoes": presas, "apagar_sobras": True})
     depois = ponte.ler()
+    sem_identificacao("no fim", depois)
     conferir("o resto do modelo igual", all({p["guid"] for p in depois[k]} == v for k, v in antes.items()))
 
 
 def main(argumentos):
-    casos = [a for a in argumentos if a in CASOS] or list(CASOS)
+    casos = [a for a in argumentos if a in (*CASOS, "raios")] or list(CASOS)
     lido = ponte.ler()
     if not str(lido["tekla"].get("modelo", "")).startswith("EST-"):
         sys.exit("abra um modelo de teste (EST-...)")
@@ -187,12 +248,16 @@ def main(argumentos):
     if "--antes" in argumentos:
         ponte.programa.__defaults__ = (Path(argumentos[argumentos.index("--antes") + 1]),)
         casos = ["forma"]
+    sem_identificacao("no começo", lido)
     catalogo, antes = ponte.catalogo(), {k: {p["guid"] for p in lido[k]} for k in ("pecas", "parafusos", "soldas", "armaduras")}
     try:
         if "forma" in casos:
             lido = forma(catalogo, lido)
-        if set(casos) - {"forma"}:
+        if set(casos) - {"forma", "raios"}:
             metalica(casos, catalogo, lido)
+        if "raios" in casos:
+            tirar(antes)
+            raios(catalogo, ponte.ler())
     finally:
         if "--deixar" not in argumentos:
             tirar(antes)

@@ -32,7 +32,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         **_SELECIONAR,
         "Telhas e painéis": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}"),
         "Vãos": (f"*{cj.ABERTURA}",),
-        "Escadas": (f"*{cj.ESCADA}", cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
+        "Escadas": (f"*{cj.ESCADA}", cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
     },
     PECAS: {
         **_SELECIONAR,

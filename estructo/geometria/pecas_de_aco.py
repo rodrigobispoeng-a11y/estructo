@@ -672,7 +672,7 @@ def concreto_da_bandeja(edificio, chapa: ps.ChapaMetalica) -> list:
     """AS.11g: o enchimento do degrau em bandeja, que não é peça de aço nem entra na fabricação."""
     from estructo.geometria.solidos import COR_ENCHIMENTO, ENCHIMENTO, Prancha
     from estructo.geometria.solidos_metalicos import _silhueta
-    if not chapa.concreto:
+    if not chapa.enchimento:
         return []
     base = chapa.origem[2] + chapa.espessura / 2000.0
 

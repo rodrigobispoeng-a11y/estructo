@@ -134,18 +134,17 @@ def test_xadrez_com_o_relevo_para_cima(degrau):
 # ---------------------------------------------------------------------------------------------------- contas
 def test_secao_da_bandeja_a_mao():
     """300 × 4,75 com duas abas de 44,75 (40 livres; b/t 8,4 < 0,45·√(200000/250) = 12,7, inteira). Áreas: 1425 e 2 × 4,75 × 40 = 380; y = (1425·2,375 + 380·24,75)/1805 = 7,085 mm;
-    I = 300·4,75³/12 + 1425·4,71² + 2·4,75·40³/12 + 380·17,665² = 2679 + 31613 + 50667 + 118581 = 203540 mm⁴; W = I/(44,75 − 7,085) = 5404 mm³."""
+    I = 300·4,75³/12 + 1425·4,71² + 2·4,75·40³/12 + 380·17,665² = 2679 + 31613 + 50667 + 118581 = 203540 mm⁴; W = I/(44,75 − 7,085) = 5404 mm³.
+    Com o piso comprimido, dos 290,5 mm retos (b/t 61,2 > 42,1) ficam 1,31·42,14/61,16 = 0,9026 → 290,5·0,9026·(1 − 0,18·0,9026) = 219,6; área 229,1·4,75 = 1088,3; y = (1088,3·2,375 + 380·24,75)/1468,3
+    = 8,166; I = 2046 + 1088,3·5,791² + 50667 + 380·16,584² = 193720; W = 193720/36,584 = 5295 mm³, o menor."""
     i, w, _passos = dc.bandeja(0.300, 0.00475, 0.040, aco("ASTM A36"))
-    assert (i * 1e12, w * 1e9) == (pytest.approx(203540, rel=1e-3), pytest.approx(5404, rel=1e-3))
+    assert (i * 1e12, w * 1e9) == (pytest.approx(203540, rel=1e-3), pytest.approx(5295, rel=1e-3))
 
 
 def test_aba_da_bandeja_esbelta():
-    """Aba de 80 mm em chapa de 3 mm: b/t 26,7, acima de 12,7: a largura efetiva derruba a aba e o módulo fica abaixo do da seção inteira."""
-    t, largura, alto = 3.0, 300.0, 83.0
-    piso, abas = largura * t, 2 * t * (alto - t)
-    y = (piso * t / 2 + abas * (t + alto) / 2) / (piso + abas)
-    inteira = (largura * t ** 3 / 12 + piso * (y - t / 2) ** 2 + 2 * t * (alto - t) ** 3 / 12 + abas * ((t + alto) / 2 - y) ** 2) / (alto - y)
-    assert dc.bandeja(0.300, 0.003, 0.080, aco("ASTM A36"))[1] * 1e9 < 0.8 * inteira
+    """Aba livre de 80 mm em chapa de 3 mm: b/t 26,67; √(σel/fy) = 1,49 · 12,73/26,67 = 0,7112 → 80 · 0,7112 · (1 − 0,22 · 0,7112) = 48,0 mm, 51,0 com a chapa. y = (900 · 1,5 + 288 · 27)/1188 = 7,68;
+    I = 675 + 900 · 6,18² + 6 · 48³/12 + 288 · 19,32² = 197850 mm⁴; W = I/43,32 = 4567 mm³. O piso comprimido, com as abas inteiras, dá mais que isso."""
+    assert dc.bandeja(0.300, 0.003, 0.080, aco("ASTM A36"))[1] * 1e9 == pytest.approx(4567, rel=2e-3)
 
 
 def test_secao_em_z_a_mao():
@@ -278,3 +277,35 @@ def test_volta_do_arquivo(tmp_path):
     arq.salvar(p, tmp_path / "x.json")
     lido = arq.abrir(tmp_path / "x.json").edificios[0]
     assert lido.conjuntos_metalicos == e.conjuntos_metalicos and lido.chapas_metalicas == e.chapas_metalicas and any(x.concreto for x in lido.chapas_metalicas)
+
+
+@pytest.mark.parametrize("fazer", ["aba", "dividir ao longo", "desdobrar", "atravessado"])
+def test_bandeja_solta_da_macro_e_trabalhada(fazer):
+    """Fora da macro, a chapa com outras dobras perde o concreto e o 3D continua; cortada de um lado a outro, cada pedaço fica com o seu."""
+    from estructo.geometria.solidos import solidos_do_edificio
+    from estructo.modelo import trabalho_em_chapas as tc
+    _p, e, c = _montada("reta", {"degrau": cj.BANDEJA, "prender": cj.SOLDADO})
+    chapa = _pecas(e, c)["DG4"]
+    tudo, antes = chapa.volume_de_concreto, {x.id for x in e.chapas_metalicas}
+    cm.aplicar(e, cm.apagar(e, [c.id]))
+    xs, ys = zip(*chapa.contorno)
+    x, y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    if fazer == "aba":
+        lado = max(range(len(ys)), key=lambda k: ys[k] + ys[(k + 1) % len(ys)])
+        d = tc.criar_aba(e, chapa.id, lado, 0.02)
+    elif fazer == "desdobrar":
+        d = tc.desdobrar(e, [chapa.id])
+    else:
+        d = tc.dividir(e, [chapa.id], lambda _c: ((min(xs), y), (max(xs), y)) if "ao longo" in fazer else ((x, min(ys)), (x, max(ys))))
+    cm.aplicar(e, d)
+    solidos_do_edificio(e)
+    ficou = sum(q.volume_de_concreto for q in e.chapas_metalicas if q.id == chapa.id or q.id not in antes)
+    assert ficou == (pytest.approx(tudo, rel=1e-6) if fazer == "atravessado" else 0.0)
+
+
+@pytest.mark.parametrize("graus", [-10.0, 8.0, 10.0])
+def test_bandeja_na_longarina_em_i_com_a_viga_de_vies(graus):
+    _p, e = giro._mezanino(graus=graus)
+    giro._escada(e, degrau=cj.BANDEJA, prender=cj.SOLDADO, longarina="W 310 × 38,7")
+    degraus = {x.nome for x in e.chapas_metalicas if ".DG" in x.nome}
+    assert degraus and not [x for x in conferencia_modelo.conferir(e) if x.tipo == "Choque" and degraus & set(x.nomes)]

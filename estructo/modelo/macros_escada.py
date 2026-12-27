@@ -275,7 +275,10 @@ def _completar(s: Escada, v: dict, ultimo: bool) -> None:
     _eixo_da_longarina(s, ultimo)
     if s.tan and not ultimo:                                 # subindo, do lado comprido, ela deixaria o fundo do último degrau embaixo dela: chega em nível (D-3727)
         g, folga = s.degraus[-1], PASSA if q.forma != "I" else -q.tf / 1000
-        if s.baixo(g) < s.eixo(s.fundo(g, 1 if s.tan > 0 else -1)) - (q.h / 2000 + folga) * math.hypot(1.0, s.rampa) - 1e-6:
+        lado = 1 if s.tan > 0 else -1
+        # no I, o miolo do piso passa do recorte e fica ainda sobre a mesa
+        fim = s.fundo(g, lado) if q.forma != "I" else max(s.fundo(g, lado), *(s.tras(g, x * s.largura / 2) for x in (-1, 1)))
+        if s.baixo(g) < s.eixo(fim) - (q.h / 2000 + folga) * math.hypot(1.0, s.rampa) - 1e-6:
             _eixo_da_longarina(s, True)
 
 

@@ -196,8 +196,9 @@ class ChapaMetalica:
 
     @property
     def enchimento(self) -> list[Ponto2]:
-        """AS.11g: o contorno do concreto da bandeja, em m no plano dela, entre as faces de dentro das duas abas. As abas são paralelas a `u`."""
-        if not self.concreto:
+        """AS.11g: o contorno do concreto da bandeja, em m no plano dela, entre as faces de dentro das duas abas. As abas são paralelas a `u`.
+        Vazio na chapa que saiu da macro e deixou de ser bandeja: inclinada ou com outras dobras."""
+        if not self.concreto or abs(self.normal[2]) < 0.999 or len(self.dobras) not in (0, 2):
             return []
         t, xs = self.espessura / 1000.0, [p[0] for p in self.contorno]
         if self.dobras:                              # do piso reto às faces de dentro: o raio de cada dobra
@@ -207,12 +208,14 @@ class ChapaMetalica:
         from shapely.affinity import translate
         from shapely.geometry import Polygon
         area = Polygon(self.contorno)
-        return [tuple(p) for p in translate(area, 0.0, t).intersection(translate(area, 0.0, -t)).exterior.coords][:-1]
+        dentro = translate(area, 0.0, t).intersection(translate(area, 0.0, -t))
+        return [tuple(p) for p in dentro.exterior.coords][:-1] if dentro.geom_type == "Polygon" and not dentro.is_empty else []
 
     @property
     def volume_de_concreto(self) -> float:
         """m³."""
-        return abs(_area(self.enchimento)) * self.concreto / 1000.0 if self.concreto else 0.0
+        dentro = self.enchimento
+        return abs(_area(dentro)) * self.concreto / 1000.0 if dentro else 0.0
 
     @property
     def madeira(self) -> str:

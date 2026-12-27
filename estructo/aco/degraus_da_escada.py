@@ -43,13 +43,19 @@ def degrau_dobrado(largura: float, t: float, frente: float, espelho: float, aco:
 
 def bandeja(largura: float, t: float, concreto: float, aco: Aco) -> tuple[float, float, list[Passo]]:
     """(I em m⁴, W em m³) da bandeja, um U com as abas para cima, sem contar com o concreto, em m. A carga comprime as abas, que entram com a largura efetiva de aba livre
-    (NBR 8800:2024, 5.3.4.2); o piso, tracionado, inteiro."""
-    aba = t + ba.Elemento("aba", concreto, t, 1, 0.45 * math.sqrt(E / aco.fy), *ba._AL).largura_efetiva(1.0, aco.fy)  # noqa: SLF001
-    piso, abas = largura * t, 2 * t * (aba - t)
-    y = (piso * t / 2 + abas * (t + aba) / 2) / (piso + abas)                     # da face de baixo
-    i = largura * t ** 3 / 12 + piso * (y - t / 2) ** 2 + 2 * t * (aba - t) ** 3 / 12 + abas * ((t + aba) / 2 - y) ** 2
-    w = i / max(y, aba - y)
-    return i, w, [Passo("aba efetiva", 1000 * aba, "mm", "5.3.4.2"), Passo("I", i * 1e8, "cm⁴"), Passo("W", w * 1e6, "cm³")]
+    (NBR 8800:2024, 5.3.4.2), e a força no corrimão pode comprimir o piso, com a de parede apoiada nas duas bordas: vale o menor W; o I da flecha é o da carga."""
+    raiz, livre = math.sqrt(E / aco.fy), largura - 2 * t
+    aba = t + ba.Elemento("aba", concreto, t, 1, 0.45 * raiz, *ba._AL).largura_efetiva(1.0, aco.fy)  # noqa: SLF001
+    efetivo = ba.Elemento("piso", livre, t, 1, 1.49 * raiz, *ba._AA).largura_efetiva(1.0, aco.fy)  # noqa: SLF001
+
+    def secao(b: float, h: float) -> tuple[float, float]:
+        piso, abas = b * t, 2 * t * (h - t)
+        y = (piso * t / 2 + abas * (t + h) / 2) / (piso + abas)                   # da face de baixo
+        i = b * t ** 3 / 12 + piso * (y - t / 2) ** 2 + 2 * t * (h - t) ** 3 / 12 + abas * ((t + h) / 2 - y) ** 2
+        return i, i / max(y, h - y)
+    (i, com_a_carga), (_i, ao_contrario) = secao(largura, aba), secao(efetivo + 2 * t, t + concreto)
+    w = min(com_a_carga, ao_contrario)
+    return i, w, [Passo("aba efetiva", 1000 * aba, "mm", "5.3.4.2"), Passo("bef do piso", 1000 * efetivo, "mm", "5.3.4.2"), Passo("I", i * 1e8, "cm⁴"), Passo("W", w * 1e6, "cm³")]
 
 
 # ------------------------------------------------------------------------------------------------ madeira

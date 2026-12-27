@@ -324,6 +324,15 @@ def test_solda_da_tampa_no_canto_a_mao():
     assert pt.da_tampa(48.0, 0.0, 0.0, 0.0, 40.0, 160.0, 60.0, 5.0, 485.0).sd == pytest.approx(283.7, rel=2e-3)
 
 
+def test_ponta_da_viga_do_lado_na_tampa_a_mao():
+    """2,32 kN·m e 6 kN em dois filetes de 107 mm: 2,32·10⁶/(107²/3) + 6000/214 = 607,9 + 28,0 = 635,9 N/mm. Na escada, o comprimento é o da tampa além da mesa: 172,6 − 66."""
+    assert pt.da_viga_do_lado(-6.0, 2.32, 107.0, 5.0, 485.0).sd == pytest.approx(635.9, abs=0.2)
+    p, e = _mezanino()
+    _guarda_corpo(e, _escada(e))
+    casos = [y for x in _verificar(p, e).perfis if x.nome == "EL1-P4" for y in x.verificacoes if y.nome == "Solda da viga do lado na tampa"]
+    assert 0.6 < casos[0].aproveitamento < 1.0 and next(q.valor for q in casos[0].passos if q.simbolo == "comprimento") == pytest.approx(2 * 106.6, abs=0.3)
+
+
 def test_travessa_na_alma_da_viga_a_mao():
     """Travessa de 100 × 50 mm com mesa de 5 (alma de 90). Axial 10/280 mm = 35,7; M = 1,0 kN·m sobre 50·100 + 90³/300 = 7430 mm²: 134,6; de lado 2000/100 = 20 e a
     torção de 0,1 kN·m nas mesas, 10⁵/5000 = 20; cortante 6000/180 = 33,3. √(170,3² + 40² + 33,3²) = 178,1 N/mm.

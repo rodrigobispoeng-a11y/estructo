@@ -96,6 +96,13 @@ def da_tampa(n: float, md: float, mw: float, v: float, de: float, ate: float, b:
                      Passo("M da outra viga", abs(mw), "kN·m"), Passo("V", v, "kN"), Passo("comprimento", float(comp.sum()), "mm"))
 
 
+def da_viga_do_lado(v: float, m: float, comprimento: float, perna: float, fw: float) -> Conferencia:
+    """Os dois filetes que passam à tampa a força `v` e o momento `m` da ponta da viga do lado, no `comprimento` (mm) da tampa embaixo dela; a solda da alma, que só leva a
+    resultante das forças, fica de fora do momento, a favor da segurança."""
+    q = 1000 * abs(v) / (2 * comprimento) + 1e6 * abs(m) / (comprimento ** 2 / 3)
+    return le.cordao("Solda da viga do lado na tampa", q, perna, fw, Passo("V", abs(v), "kN"), Passo("M", abs(m), "kN·m"), Passo("comprimento", 2 * comprimento, "mm"))
+
+
 def da_travessa(f, m, s, perna: float, fw: float) -> Conferencia:
     """O filete em volta da ponta da travessa `s`: `f` = (axial, vertical, de lado), kN; `m` = (torção, o que flete na vertical, o que flete de lado), kN·m. O cortante
     vertical só na alma, o de lado e a torção só nas mesas; as parcelas de cada direção somam-se no canto, a favor da segurança."""
@@ -204,11 +211,11 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
     # --- os pilaretes
     lado, a = eg.pe_do_pilarete(v)
     pav = min(edificio.pavimentos, key=lambda q: abs(q.cota - float(g.primeiro.O[2])))
-    for (do_lado, _ponta), chave in eg.CANTOS.items():
+    for (do_lado, fim), chave in eg.CANTOS.items():
         k = int(chave[1])
         barra, viga, lateral = (barras.get(c.barras.get(x)) for x in (chave, "V1" if k < 3 else "V2", do_lado))
         no_pe, no_topo = (portico.na_ponta(barra.id, fim) if barra is not None else None for fim in (False, True))
-        if no_pe is None or no_topo is None or viga is None or lateral is None:
+        if no_pe is None or no_topo is None or viga is None or lateral is None or (do_canto := portico.na_ponta(lateral.id, bool(fim))) is None:
             falta("ligação dos pilaretes do patamar; um deles não está no modelo ou no pórtico")
             continue
         s, casos = secao(barra.perfil), []
@@ -229,6 +236,8 @@ def verificar(edificio, c, pecas: dict, barras: dict, aco_do_perfil, gamas: dict
                     casos += _conferidas(no_canto(n, m, s, secao(dela.perfil), ponta, aco_do_perfil(dela.perfil), do_tubo, chapa.espessura, *na_tampa), nome)
                 casos += _conferidas([da_tampa(n, md, mw, corte, 1000 * (ate - s.h / 2) - eg.FILETE, 1000 * (ate + s.h / 2) + eg.FILETE, 1000 * sv.b,
                                                min(na_viga[0], na_lateral[0]), na_viga[1])], nome)
+            for nome, f in _piores_combinacoes(*do_canto):
+                casos += _conferidas([da_viga_do_lado(float(f[2]), float(f[3:] @ w), 1000 * (ate + s.h / 2 - sv.b) + eg.FILETE, *na_lateral)], nome)
         # --- o pé
         chapa, grupo, solda = pecas.get(c.criadas.get(f"PB{k}")), pecas.get(c.criadas.get(f"CB{k}")), _solda(edificio, pecas, c.criadas.get(f"SB{k}"))
         if v["pe"] == cj.SEM_CHAPA:

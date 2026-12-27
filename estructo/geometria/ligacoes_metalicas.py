@@ -712,24 +712,31 @@ def _topo(obra: _Obra, v: dict, f: Feito) -> None:
 
 def _reforcar_a_alma(f: Feito, v: dict, e: _Encontro, viga: str, s: str, recorte: tuple[float, float, float], chapa: tuple[float, float]) -> None:
     """Uma chapa de cada lado da alma, da chapa de topo até além do recorte, como na calculadora (D-4048)."""
+    from estructo.aco import ligacao_viga_inclinada as vi
     from estructo.aco.ligacao_tipos import faixa_do_reforco, ponta_do_reforco
     (cima, baixo, ate), p, t = recorte, e.perfil(), v["t_reforco"]
     if p.forma != "I" or not (cima or baixo):
         raise LigacaoInvalida("as chapas de reforço são para a alma de um perfil I com a mesa recortada")
-    if abs(e.tan) > 1e-3 and not e.mesas:
-        raise LigacaoInvalida("as chapas de reforço da alma ainda não acompanham a viga inclinada")
+    tan = 0.0 if e.mesas or abs(e.tan) < 1e-6 else e.tan
+    if abs(tan) > vi.limite() + 1e-9:
+        raise LigacaoInvalida(f"as chapas de reforço da alma vão até {vi.GRAUS:.0f}° de inclinação da viga")
     x0, x1 = v["espessura"], ponta_do_reforco(v["espessura"], ate, v["reforco_comprimento"])
     faces = [e.faces(x) if e.mesas else (-p.h / 2, p.h / 2) for x in (x0, x1)]
     fundo, topo = max(q[0] for q in faces), min(q[1] for q in faces)
     (_, ts), (_, ti) = pf.mesas_do_i(p)
     raio = _raio(e.q.nome)
+    if tan:
+        chapa = [vi.nivel(z, x0, tan) for z in chapa]        # os níveis passam a ser no esquadro da viga
     z0, z1 = faixa_do_reforco(fundo + (baixo or ti + raio), topo - (cima or ts + raio), *chapa, v["perna_reforco"])
     if z1 - z0 < 40:
         raise LigacaoInvalida("a chapa de reforço ficaria com menos de 40 mm de altura na alma que sobra do recorte")
+    contorno = _retangulo(x0, x1, z0, z1)
+    if tan:
+        contorno = vi.contorno_do_reforco(x0, tan, z0, z1, vi.fins(p.h, tan, cima, baixo, ate), v["reforco_comprimento"])
     a, b = _alma(e.q)
     nomes = [f"RA1{s}", f"RA2{s}"]
     for nome, y in zip(nomes, (a - t / 2, b + t / 2)):
-        f.chapa(nome, e.p(0.0, y, 0.0), e.X, e.Z, _retangulo(x0, x1, z0, z1), t, v["aco"])
+        f.chapa(nome, e.p(0.0, y, 0.0), e.X, e.Z, contorno, t, v["aco"])
     solda = {**v, "solda": ps.FILETE, "perna": v["perna_reforco"]}
     f.soldar(f"SR{s}", viga, nomes, solda, lados=ps.CONTORNO)
     f.soldar(f"ST{s}", f"CH{s}", nomes, solda, lados=ps.UM_LADO)
@@ -965,7 +972,8 @@ def _recortar(f: Feito, viga: str, e: _Encontro, comeca: float, cima: float, bai
     alta = pf.perfil(e.q.nome).h / 2                         # os níveis do recorte contam na maior altura do perfil; a mesa os leva à de cada seção
     for tira, v0, v1 in ((cima, alta - cima, alta), (baixo, -alta, -alta + baixo)):
         if tira and ate > comeca + 0.5:
-            f.recortes.append((viga, _t(e.no_eixo(comeca)), _t(e.no_eixo(ate)), v0 / 1000, v1 / 1000, raio / 1000))
+            fim = ate if e.mesas else cr.fim_do_recorte(ate, e.tan, v0, v1)
+            f.recortes.append((viga, _t(e.no_eixo(comeca)), _t(e.no_eixo(fim)), v0 / 1000, v1 / 1000, raio / 1000))
 
 
 def _linhas_na_alma(f: Feito, v: dict, meia: float, d: float, alto: float, fundo: float, nome: str, o_que: str,

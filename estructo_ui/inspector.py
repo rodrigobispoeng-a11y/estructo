@@ -27,6 +27,7 @@ from estructo_ui.entrada import (
     MISTO, BarraAplicarCancelar, CampoChave, CampoEscolha, CampoNumerico, CampoSegmentado, Mensagem)
 from estructo_ui.janelas.croqui_calculadora import FiguraElemento
 from estructo_ui.lotes_tela import FaixaDeLotes
+from estructo_ui.marcas_tela import FaixaDaMarca
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.textos_tela import TEXTOS_COMPLETOS
@@ -291,6 +292,8 @@ class Inspector(QWidget):
         caixa_cartao.setContentsMargins(8, 0, 8, 4)
         caixa_cartao.addWidget(self.cartao)
         coluna.addLayout(caixa_cartao)
+        self.marca = FaixaDaMarca()               # AS.2n: a marca de fábrica da peça de aço
+        coluna.addWidget(self.marca)
         self.lotes = FaixaDeLotes()               # AS.8b: o lote e a fase da peça de aço
         coluna.addWidget(self.lotes)
         self.busca = QLineEdit()                  # AB.6: busca de propriedade nos painéis longos
@@ -369,6 +372,7 @@ class Inspector(QWidget):
         self.faixa_conjuntos.hide()
         self.botao_tipos.hide()
         self.cartao.mostrar(None)
+        self.marca.esconder()
         self.lotes.esconder()
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
@@ -439,6 +443,7 @@ class Inspector(QWidget):
         self.faixa_conjuntos.hide()
         self.botao_tipos.hide()
         self.cartao.mostrar(None)
+        self.marca.esconder()
         self.lotes.esconder()
         self.campos, self.grupos = {}, {}
         self.titulo.setText(titulo)
@@ -472,6 +477,7 @@ class Inspector(QWidget):
         else:
             self.limpar(outro.titulo.text(), outro.dica.text())
         self.cartao.repetir(outro.cartao)
+        self.marca.repetir(outro.marca)
         self.lotes.repetir(outro.lotes)
 
     def mostrar(self, descricao: DescricaoObjeto, objetos: Sequence[dict[str, Any]], titulo: str, valores: dict | None = None) -> None:

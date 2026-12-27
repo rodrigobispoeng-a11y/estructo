@@ -31,9 +31,11 @@ def _etiqueta(texto: np.ndarray, fundo, margem: int, canto: int) -> np.ndarray:
 class NomesEmBloco:
     """Os nomes à vista. O ator (`ator`) se refaz em `atualizar`, no começo de cada quadro, quando a câmera ou a janela mudam."""
 
-    def __init__(self, rotulos, escuro: bool) -> None:
+    def __init__(self, rotulos, escuro: bool, centrado: bool = False) -> None:
+        """`centrado`: o nome no meio do ponto, em cima da peça (AS.2n); senão, começando nele."""
         from vtkmodules.vtkCommonDataModel import vtkPolyData
         from vtkmodules.vtkRenderingCore import vtkPolyDataMapper2D, vtkTexturedActor2D
+        self.centrado = centrado
         self.textos = sorted({r.texto for r in rotulos})
         numero = {t: k for k, t in enumerate(self.textos)}
         self.qual = np.array([numero[r.texto] for r in rotulos], int)
@@ -110,7 +112,8 @@ class NomesEmBloco:
             p = q[:, :3] / q[:, 3:]
         ks = np.flatnonzero(self.entram & (q[:, 3] > 0) & (np.abs(p) <= 1.0).all(1))
         ks = ks[np.argsort(p[ks, 2], kind="stable")]                         # os da frente primeiro
-        canto = np.floor((p[ks, :2] + 1.0) / 2.0 * tela) - round(MARGEM * self.dpi / 72.0)             # o texto começa no ponto, como o do VTK
+        recuo = np.floor(self.medidas[self.qual[ks]] / 2.0) if self.centrado else round(MARGEM * self.dpi / 72.0)      # o texto começa no ponto, como o do VTK
+        canto = np.floor((p[ks, :2] + 1.0) / 2.0 * tela) - recuo
         fim = canto + self.medidas[self.qual[ks]]
         livre, ficam = np.ones(len(ks), bool), []
         for k in range(len(ks)):

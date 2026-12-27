@@ -1353,8 +1353,13 @@ class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.Mod
         """`inspector`: o painel Propriedades do modelador, que esta janela repete enquanto houver peça escolhida aqui."""
         self._de_propriedades = inspector
         inspector.trocou.connect(self._reler.start)
+        inspector.marca.mudou.connect(self._repetir_marca)                       # AS.2n: chega depois, da outra linha
         self.propriedades.conjuntosAlterados.connect(lambda c: (inspector.definir_conjuntos(c), inspector.conjuntosAlterados.emit(c)))      # IU.TM1
         self.propriedades.aviso.connect(inspector.aviso)
+
+    def _repetir_marca(self) -> None:
+        if self.selecao:
+            self.propriedades.marca.repetir(self._de_propriedades.marca)
 
     def _ler_propriedades(self) -> None:
         if self._de_propriedades is None:

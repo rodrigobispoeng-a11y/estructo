@@ -357,15 +357,17 @@ class Modo3D:
         self.escolha_das_cores.definir_valor(self.cor_por)
         self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
         if self.cor_por:
-            do_aco = ca.valores(self.edificio, self.cor_por)
-            classes, desligadas = ca.classes(self.edificio, self.cor_por, do_aco), self.cores_desligadas.get(self.cor_por, frozenset())
-            cores = ca.cores(do_aco, classes, desligadas)
-            self.quadro_3d.cores = self.quadro_plano.cores | {i: cores.get(i, CORES.borda_forte) for i in do_aco}
+            pintura = ca.pintura(self.edificio, self.cor_por, self.quadro_3d.conteudo.solidos, self.projeto.criterios)
+            classes, desligadas = ca.classes(self.edificio, self.cor_por, pintura.por_solido), self.cores_desligadas.get(self.cor_por, frozenset())
+            cores = ca.cores(pintura.por_solido, classes, desligadas)
+            self.quadro_3d.cores = self.quadro_plano.cores | {i: cores.get(i, CORES.borda_forte) for i in pintura.valores}
+            partes = {i: tuple((t.caixa, cores.get(t.solido, CORES.borda_forte)) for t in ts) for i, ts in pintura.trechos.items()}
             self.legenda_mapa.oferecer(tuple(ca.NOMES.items()))
-            self.legenda_mapa.mostrar(self.cor_por, classes, ca.contar(do_aco), desligadas, False)
+            self.legenda_mapa.mostrar(self.cor_por, classes, pintura.contar(), desligadas, False)
         else:
+            partes = {}
             self.legenda_mapa.hide()
-        self.quadro_3d.update()
+        self.quadro_3d.definir_partes(partes)
 
     def _trocar_quadro(self, em_3d: bool) -> None:
         self.em_3d = em_3d
@@ -400,6 +402,7 @@ class Modo3D:
         self.nivel.trocar_opcoes(niveis, next((c for _n, c in niveis if abs(c - atual) < 1e-6), None))
         self.quadro_3d.cota, self.quadro_3d.divisoes = atual, self.divisoes.value()
         self.quadro_3d.definir_conteudo(e, enquadrar)
+        self._pintar()                                          # com os sólidos que acabaram de ser montados
         self.arvore.setCurrentItem(self.item_3d)
         existem = [n.ponto for n in e.nos]
         self.quadro_3d.nos_escolhidos = [p for p in self.quadro_3d.nos_escolhidos if any(math.dist(p, q) <= nm.MESMO_NO for q in existem)]

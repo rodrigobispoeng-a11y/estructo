@@ -16,6 +16,7 @@ from estructo.aplicacoes import metalica_vistas as mv
 from estructo.geometria import vista_de_solidos as vs
 from estructo.geometria.pecas_de_aco import TIPO_CHAPA, TIPO_PARAFUSOS, da_chapa
 from estructo.geometria.solidos import COR_ACO, SolidoMalha
+from estructo.geometria.solidos_metalicos import das_vigas
 from estructo.geometria.triangulacao import triangular_tela
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo.layers_modelo import POR_CHAVE
@@ -36,6 +37,7 @@ def _rgb(layer: str) -> tuple[float, float, float]:
 @dataclass(frozen=True)
 class PecaExata(SolidoMalha):
     cor_propria: tuple | None = field(default=None, kw_only=True)       # das chapas e dos parafusos, na frente da cor do layer do elemento
+    trecho: str = field(default="", kw_only=True)                      # AS.8c: na viga de vários vãos e no pilar de vários lances, o id do sólido do modelo que faz as vezes deste
 
 
 @dataclass(frozen=True)
@@ -84,14 +86,14 @@ class _Malha:
             i = self._soma(p)
             self.a.append(np.arange(i, i + len(p)).reshape(-1, 2))
 
-    def solido(self, ident: str, elemento: str, tipo: str, pavimento: str, ocorrencia: int, cor, propria) -> PecaExata | None:
+    def solido(self, ident: str, elemento: str, tipo: str, pavimento: str, ocorrencia: int, cor, propria, trecho: str = "") -> PecaExata | None:
         if not self.t:
             return None
         v = np.round(np.vstack(self.v) / 1000.0, 6)
         (x0, y0, z0), (x1, y1, z1) = v.min(0).tolist(), v.max(0).tolist()
         return PecaExata(ident, elemento, tipo, pavimento, ocorrencia, ((x0, y0), (x1, y0), (x1, y1), (x0, y1)), (), z0, z1,
                          vertices=tuple(map(tuple, v.tolist())), triangulos=tuple(map(tuple, np.vstack(self.t).tolist())),
-                         arestas=tuple(map(tuple, np.vstack(self.a).tolist())) if self.a else (), cor=cor, cor_propria=propria)
+                         arestas=tuple(map(tuple, np.vstack(self.a).tolist())) if self.a else (), cor=cor, cor_propria=propria, trecho=trecho)
 
 
 def _aneis(c: vs.Corpo) -> list[np.ndarray]:
@@ -230,6 +232,7 @@ def montar(obra, prismas) -> Detalhe3D:
     do_modelo = f.do_modelo
     formas = {id(p) for p in do_modelo.pecas} if do_modelo is not None else set()
     lancado = _DoModelo(obra.o.edificio)
+    vaos = {i: vs for i, vs in das_vigas(obra.o.edificio).items() if len(vs) > 1} | {i: ps for i, ps in prismas.items() if len(ps) > 1 and ps[0].tipo == "Pilar"}
     pecas = [q for q in cena.pecas if q.elemento_id in prismas or lancado.apoio.get(q.elemento_id) in prismas or any(i in prismas for i in q.elementos)]
     parafusos = [b for b in cena.parafusos if not (b.do_modelo and lancado.parafuso(b))]
     mistas = set()                                            # id() das peças em que há alguma coisa lançada: o perfil delas o modelo já corta
@@ -271,7 +274,7 @@ def montar(obra, prismas) -> Detalhe3D:
             if dono not in prismas or (k or c.tipo == pd.CHAPA) and lancado.chapa(c) or \
                     c.tipo == pd.PERFIL and k and id(q) in mistas and not lancado.tipica(c):
                 continue
-            lugar = _lugar(prismas[dono], (c.caixa[0] + c.caixa[1]) / 2000.0)
+            lugar = _lugar(prismas[dono], (c.caixa[0] + c.caixa[1]) / 2000.0, vaos.get(dono, ()))
             onde.setdefault(id(q), (dono, *lugar))
             perfil = c.tipo == pd.PERFIL and not (k and lancado.tipica(c))          # a cantoneira de ligação vai com as chapas
             if perfil:
@@ -306,7 +309,7 @@ def montar(obra, prismas) -> Detalhe3D:
     def do_pilar(ponto) -> tuple:
         k = int(np.argmin(((pes[:, :2] - ponto[:2]) ** 2).sum(1)))
         dono = pilares[k].elemento_id
-        return onde.get(id(pilares[k])) or (dono, *_lugar(prismas[dono], pes[k] / 1000.0))       # o de um conjunto do modelo não está em `onde`
+        return onde.get(id(pilares[k])) or (dono, *_lugar(prismas[dono], pes[k] / 1000.0, vaos.get(dono, ())))       # o de um conjunto do modelo não está em `onde`
     lancados = np.array([p[:2] for g in obra.o.edificio.parafusos_metalicos if g.chumbador for p in g.lugares], float).reshape(-1, 2) * 1000
 
     def ja_no_modelo(baixo, alto) -> bool:
@@ -337,8 +340,8 @@ def montar(obra, prismas) -> Detalhe3D:
     for grupo, nome, tipo, cor, propria in ((aco, "perfil", None, COR_ACO, None), (chapas, "chapas", TIPO_CHAPA, chapa, chapa),
                                             (miudos, "parafusos", TIPO_PARAFUSOS, parafuso, parafuso),
                                             (grouts, "grout", TIPO_CHAPA, COR_DO_GROUT, COR_DO_GROUT)):
-        for (dono, pavimento, ocorrencia), malha in grupo.items():
-            s = malha.solido(f"{dono}:{pavimento}:{ocorrencia}:{nome}", dono, tipo or prismas[dono][0].tipo, pavimento, ocorrencia, cor, propria)
+        for (dono, pavimento, ocorrencia, trecho), malha in grupo.items():
+            s = malha.solido(f"{trecho or f'{dono}:{pavimento}:{ocorrencia}'}:{nome}", dono, tipo or prismas[dono][0].tipo, pavimento, ocorrencia, cor, propria, trecho)
             if s is not None:
                 solidos.append(s)
     trocados = frozenset(i for i, achados in cobertos.items() if i not in inteiros and (
@@ -356,13 +359,13 @@ def _passa(p, caixa) -> bool:
     return bool((caixa[0] / 1000.0 - FOLGA <= meio).all() and (meio <= caixa[1] / 1000.0 + FOLGA).all())
 
 
-def _lugar(ps, centro) -> tuple[str, int]:
-    """(pavimento, ocorrência) do sólido do modelo mais perto do ponto."""
-    if len(ps) == 1:
-        return ps[0].pavimento_id, ps[0].ocorrencia
+def _lugar(ps, centro, vaos=()) -> tuple[str, int, str]:
+    """(pavimento, ocorrência, vão) do sólido do modelo mais perto do ponto. `vaos`: os sólidos da viga, de apoio a apoio, ou os lances do pilar, se há mais de um."""
+    if len(ps) == 1 and not vaos:
+        return ps[0].pavimento_id, ps[0].ocorrencia, ""
 
     def longe(p) -> float:
         c = np.array(p.caixa)
         return float(np.linalg.norm(np.maximum(np.maximum(c[:3] - centro, centro - c[3:]), 0)))
-    p = min(ps, key=longe)
-    return p.pavimento_id, p.ocorrencia
+    p = min(vaos or ps, key=longe)
+    return p.pavimento_id, p.ocorrencia, p.id if vaos else ""

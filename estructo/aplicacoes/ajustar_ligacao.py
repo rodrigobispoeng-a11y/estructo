@@ -32,6 +32,7 @@ QUASE = 0.97                                                # uso a partir do qu
 GANCHO_FUNDO = 40                                           # diâmetros: mais fundo que isso, o gancho não é a solução
 CHAVE_FINA = "Espessura mínima"                             # em mm, mas sai do esforço
 SO_DO_BLOCO = "Ruptura da borda do concreto"                # nada na placa resolve
+DOS_CRITERIOS = "a chapa de nó é a do detalhe metálico: aumente nos critérios a espessura das chapas simples"
 JUNTO = "acompanha o chumbador maior"
 ORDEM = ("solda_mesa", "mesas.solda", "mesas.comprimento", "solda_alma", "contra.solda", "t_chapa", "contra.t", "t_tala", "emenda.t_dentro", "mesas.tampa", "mesas.nervura", "enrijecedores", "reforco", "reforco_comprimento", "furos", "contra.furos", "sobra_inf", "embutimento", "placa_x", "placa_y")       # e o resto depois
 ESPESSURAS = ("t_chapa", "t_tala", "enrijecedores", "reforco", "chave_t", "reforco_pilar", "mesas.tampa", "mesas.nervura",
@@ -49,6 +50,7 @@ NOMES = {"reforco": "Chapas na alma recortada", "reforco_comprimento": "Chapas d
          "contra.t": "Chapa de nó do contraventamento", "contra.solda": "Perna da solda da chapa de nó",
          "assento.nervura": "Nervura do assento", "assento.mesa_baixo": "Mesa de baixo do console", "assento.trava_t": "Cantoneira de trava", "assento.trava_aba": "Aba da cantoneira de trava", "assento.projecao": "Projeção do assento",
          "assento.enrijecedor": "Enrijecedores da viga"}
+DO_BLOCO = {"bloco_x": "o topo", "bloco_y": "o topo", "bloco_h": "a altura"}
 CHAPA = {lt.BASE: "Placa de base", lt.CANTONEIRAS: "Cantoneiras", lt.TRELICA: "Chapa de nó", lt.CRUZAMENTO: "Chapa de nó", lt.CONTORNO: "Chapa de nó", lt.EMENDA_TALAS: "Talas da alma", lt.CHAPA_SIMPLES: "Chapa simples",
          lt.CHAPAS_DE_MESA: "Chapa simples"}
 
@@ -83,9 +85,10 @@ class Ajuste:
     partida: lm.Resultado | None = None                     # a análise do detalhe de partida, quando ele chegou a ser analisado como estava
 
 
-def ajustar(p: lt.Parametros, limite: float, vao: float, avanco=None, resultado: lm.Resultado | None = None) -> Ajuste:
-    """`limite` em % e `vao` em m, os da calculadora. `resultado`: a análise já feita de `p`, para não repetir. `avanco(rodada, caso, parte)`."""
-    a, n, r = _Ajustador(copy.deepcopy(p)), 0, resultado
+def ajustar(p: lt.Parametros, limite: float, vao: float, avanco=None, resultado: lm.Resultado | None = None, do_modelo=None) -> Ajuste:
+    """`limite` em % e `vao` em m, os da calculadora. `resultado`: a análise já feita de `p`, para não repetir. `avanco(rodada, caso, parte)`.
+    `do_modelo`: os nomes das fundações lançadas sob a base, cujo concreto não muda aqui."""
+    a, n, r = _Ajustador(copy.deepcopy(p), do_modelo), 0, resultado
 
     def analisar(casos: dict, rigidez: bool) -> lm.Resultado:
         nonlocal n
@@ -138,10 +141,10 @@ def _casos_que_reprovam(r: lm.Resultado) -> list[str]:
 
 # --- o que cresce -------------------------------------------------------------------------------------------------------
 class _Ajustador:
-    def __init__(self, p: lt.Parametros) -> None:
+    def __init__(self, p: lt.Parametros, do_modelo=None) -> None:
         """Com vigas dos dois lados, `lados` tem o detalhe de cada uma, e as contas de uma medida são sempre do lado `k`; se os dois detalhes são o mesmo,
         como nas ligações do projeto, há um só, e ele cresce nas duas."""
-        o = p.outra
+        o, self.do_modelo = p.outra, " e ".join(do_modelo or ())
         self.casos, self.casos_da_outra = p.casos, {c: o.casos.get(c, (0.0,) * (6 + len(o.diagonais) * (o.contra is not None))) for c in p.casos} if o is not None else {}
         self.vao_da_outra = o.vao if o is not None else None
         p = replace(p, outra=None)
@@ -233,6 +236,8 @@ class _Ajustador:
 
     # --- uma medida acima -------------------------------------------------------------------------------------------------
     def _por(self, campo: str, valor, motivo: str) -> bool:
+        if self.do_modelo and campo in DO_BLOCO:
+            raise lm.LigacaoInvalida(f"{DO_BLOCO[campo]} de {self.do_modelo} teria de passar a {valor:g} mm: mude a fundação no modelo")
         if "." in campo:
             self.p = _com(self.p, campo, valor)
         else:
@@ -416,7 +421,7 @@ class _Ajustador:
             c5 = lambda v: 5.0 * math.ceil(v / 5 - 1e-6)  # noqa: E731
             pos = [(math.copysign(c5(abs(x) + mais_x), x) if abs(x) > meia else x, math.copysign(c5(abs(y) * escala), y) if y else 0.0)
                    for x, y in p.furos.posicoes]
-            novos = replace(p, furos=replace(p.furos, d=d, posicoes=pos), ancoragem=novo, embutimento=hef, bloco_h=_bloco(p.bloco_h, hef),
+            novos = replace(p, furos=replace(p.furos, d=d, posicoes=pos), ancoragem=novo, embutimento=hef, bloco_h=self._bloco(p.bloco_h, hef),
                             placa_x=max(p.placa_x, 2 * c5(max(abs(x) for x, _ in pos) + a1)), placa_y=max(p.placa_y, 2 * c5(max(abs(y) for _, y in pos) + a1)))
             guardado, motivos, feitos = self.p, dict(self.motivos), set(self.feitos)
             self.p = novos
@@ -433,6 +438,9 @@ class _Ajustador:
             self.p, self.motivos, self.feitos, self.recusa = guardado, motivos, feitos, self.recusa or recusa
         return False
 
+    def _bloco(self, altura: float, hef: float) -> float:
+        return altura if self.do_modelo else _bloco(altura, hef)
+
     def _mais_fundo(self, motivo: str) -> bool:
         p, a = self.p, self.p.ancoragem
         if "embutimento" in self.feitos:
@@ -441,7 +449,7 @@ class _Ajustador:
         if a is None or a.tipo == anc.PARABOLT or a.tipo == anc.QUIMICO and hef > 20 * a.d or a.tipo == anc.GANCHO and hef > GANCHO_FUNDO * a.d:
             return False
         p.ancoragem = replace(a, hef=hef)
-        if (alto := _bloco(p.bloco_h, hef)) > p.bloco_h:
+        if (alto := self._bloco(p.bloco_h, hef)) > p.bloco_h:
             self._por("bloco_h", alto, "acompanha o embutimento")
         return self._por("embutimento", hef, motivo) and not self._construtivas("acompanha o embutimento")
 
@@ -456,7 +464,7 @@ class _Ajustador:
             self._por("placa_x", p.placa_x + 50, motivo)
             self._por("placa_y", p.placa_y + 50, motivo)
             for placa, bloco in (("placa_x", "bloco_x"), ("placa_y", "bloco_y")):       # sem isso a placa sairia do bloco
-                if getattr(p, bloco) < getattr(p, placa):
+                if getattr(p, bloco) < getattr(p, placa) and not self.do_modelo:
                     self._por(bloco, 50.0 * math.ceil(getattr(p, placa) / 50), "acompanha a placa maior")
             return not self._construtivas("acompanha a placa maior")
         if c.titulo == "Cortante por atrito":
@@ -468,7 +476,12 @@ class _Ajustador:
     # --- as medidas construtivas -------------------------------------------------------------------------------------------
     def acertar(self) -> str:
         """Antes de analisar: as medidas mínimas que a entrada não cumpre."""
-        falta = self._construtivas("medida mínima da norma")
+        try:
+            falta = self._construtivas("medida mínima da norma")
+        except lm.LigacaoInvalida as erro:
+            if not self.do_modelo:
+                raise
+            falta = str(erro)
         self._feitos = [set() for _ in self.lados]
         return falta
 
@@ -507,7 +520,7 @@ class _Ajustador:
                 lado = "bloco_x" if (p.bloco_x >= p.bloco_y) == (c.titulo == "Comprimento do bloco") else "bloco_y"
                 self._por(lado, 50.0 * math.ceil(c.rd / 50 - 1e-6), motivo)
             elif c.titulo in ("Distância à face do bloco", "Cobrimento lateral"):
-                margens = [m / 2 - max(abs(q[k]) for q in p.furos.posicoes) for k, m in enumerate((p.bloco_x, p.bloco_y))]
+                margens = [m / 2 - max(abs(q[k] - d) for q in p.furos.posicoes) for k, (m, d) in enumerate(((p.bloco_x, p.bloco_dx), (p.bloco_y, p.bloco_dy)))]
                 lado = ("bloco_x", "bloco_y")[int(np.argmin(margens))]
                 self._por(lado, 50.0 * math.ceil((getattr(p, lado) + 2 * (c.rd - c.sd)) / 50 - 1e-6), motivo)
             elif c.titulo == "Altura do bloco":
@@ -516,8 +529,8 @@ class _Ajustador:
                 self._por("argamassa", c.rd, motivo)
             elif c.titulo in ("Embutimento no concreto", "Embutimento mínimo"):
                 self._por("embutimento", 10.0 * math.ceil(c.rd / 10 - 1e-6), motivo)
-                p.bloco_h = _bloco(p.bloco_h, p.embutimento)
-                self.motivos.setdefault("bloco_h", motivo)
+                if (alto := self._bloco(p.bloco_h, p.embutimento)) > p.bloco_h:
+                    self._por("bloco_h", alto, motivo)
                 if p.ancoragem:
                     p.ancoragem = replace(p.ancoragem, hef=p.embutimento)
             elif c.titulo == "fck mínimo do bloco":
@@ -526,6 +539,8 @@ class _Ajustador:
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Troque o tubo do banzo ou pilar"
             elif c.titulo == pt.RASGADO_FINO:
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Troque o tubo da barra"
+            elif self._da_chapa_de_no(v):
+                return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite, e {DOS_CRITERIOS}"
             else:
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Mude a posição ou o tamanho no detalhe"
         return "as medidas mínimas da norma não fecham com este detalhe"
@@ -549,7 +564,9 @@ class _Ajustador:
         for v in falhas:
             motivo, c = _texto(v), v.conferencia
             self.k = self._do_lado(v, g)
-            if self._redonda(v, motivo):
+            if self._da_chapa_de_no(v):                      # é a da prancha: quem a muda é o critério
+                feito = False
+            elif self._redonda(v, motivo):
                 feito = True
             elif v.grupo == "Soldas":
                 if v.elemento not in soldas:
@@ -642,6 +659,9 @@ class _Ajustador:
                 return self._por("enrijecedores", t, motivo)
         return False
 
+    def _da_chapa_de_no(self, v: lm.Verificacao) -> bool:
+        return any(v.elemento.startswith(n.nome) for n in self.p.nos)
+
     def _reforcar(self, nome: str, motivo: str) -> bool:
         """A alma recortada que cede ganha uma chapa de cada lado, na chapa de topo; se já tem, elas entram mais na viga (D-4048)."""
         p = self.p
@@ -682,6 +702,8 @@ class _Ajustador:
                "Parafusos": "o diâmetro e a classe já são os maiores que cabem: acrescente parafusos", "Chumbadores": "não há diâmetro maior que sirva: acrescente chumbadores",
                "Chapas": "a chapa já é a mais grossa da série: mude as medidas dela", "Concreto": "depende do bloco: aumente-o ou suba o fck",
                "Placa de cisalhamento": "aumente a largura dela"}[v.grupo]
+        if self._da_chapa_de_no(v):
+            fim = DOS_CRITERIOS
         if v.grupo == "Chumbadores" and self.recusa:
             fim = f"o diâmetro seguinte não serve: {self.recusa}"
         return f"{_texto(v)}, e {fim}"

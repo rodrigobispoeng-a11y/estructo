@@ -21,7 +21,7 @@ from estructo.modelo import produtos_fechamento as pr
 from estructo.modelo import trelicas_cobertura as tr
 from estructo.modelo.cargas_3d import da_barra_no_lugar
 from estructo.modelo.elementos import _novo_id
-from estructo.modelo.pecas_soldadas import GRADES, XADREZ
+from estructo.modelo.pecas_soldadas import GRADES, MADEIRAS, XADREZ
 
 Ponto3 = tuple[float, float, float]
 TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR = ("Tesoura", "Terças", "Contraventamento da cobertura", "Contraventamento vertical",
@@ -34,10 +34,11 @@ PISO = "Piso metálico"                        # AS.6, geometria em `macros_piso
 MARINHEIRO = "Escada marinheiro"                            # AS.10, em `macros_marinheiro`
 HELICOIDAL = "Escada helicoidal"                            # AS.10b, em `macros_helicoidal`
 ESCADA_LU = "Escada em L ou U"                              # AS.11, em `macros_escada_giro`
+ESCADA_CENTRAL = "Escada de longarina central"               # AS.11d, em `macros_escada_central`
 TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ABERTURA, *SEM_BARRAS, ESCADA, GUARDA_CORPO, MARINHEIRO,
-         HELICOIDAL, PISO, ESCADA_LU)
+         HELICOIDAL, PISO, ESCADA_LU, ESCADA_CENTRAL)
 PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF", ABERTURA: "AB",
-            COBRIR: "TL", REVESTIR: "TP", AREA: "PN", ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM", HELICOIDAL: "EH", PISO: "PM", ESCADA_LU: "EL"}
+            COBRIR: "TL", REVESTIR: "TP", AREA: "PN", ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM", HELICOIDAL: "EH", PISO: "PM", ESCADA_LU: "EL", ESCADA_CENTRAL: "EV"}
 POR_BARRAS = (TERCAS, COBERTURA, CORRENTES, MAOS, COBRIR, REVESTIR, GUARDA_CORPO)         # apoiam-se em barras escolhidas, não em pontos
 POR_CANTOS = (VERTICAL, FECHAMENTO, ABERTURA, AREA, PISO)           # os quatro cantos do painel
 ENCOSTAM = (CORRENTES, FECHAMENTO, MAOS, ABERTURA)      # refazem-se por último, quando muda de lugar uma barra em que encostam
@@ -70,6 +71,7 @@ ATE_O_PONTO, PELA_ALTURA = "Até o segundo ponto", "Uma altura dada"
 AUTOMATICO, SEM_PATAMAR = "Automático", "Sem patamar"
 NO_CENTRO, NA_ESQUERDA, NA_DIREITA = "No centro", "À esquerda da escada", "À direita da escada"
 DE_CHAPA, DE_GRADE = "Chapa", "Grade"
+DOBRADO, DE_MADEIRA = "Chapa dobrada com espelho", "Madeira"          # AS.11c
 DE_XADREZ, NA_HORIZONTAL, NA_VERTICAL = "Chapa xadrez", "Na horizontal da planta", "Na vertical da planta"
 PECAS_IGUAIS, MEDIDA_E_SOBRA = "Peças iguais", "Medida cheia e sobra"
 SEMPRE, SEM_REQUADRO = "Sempre", "Sem requadro"
@@ -80,6 +82,10 @@ CANTONEIRAS = ('L 1.1/2" × 1/8"', 'L 1.3/4" × 1/8"', 'L 2" × 1/8"', 'L 2" × 
 # AS.6c: os perfis do requadro da abertura, do mais leve ao mais pesado
 REQUADROS = ("W 150 × 13,0", "W 200 × 15,0", "W 150 × 18,0", "W 200 × 19,3", "W 200 × 22,5", "W 200 × 26,6", "W 250 × 28,4", "W 310 × 32,7", "W 310 × 38,7")
 PARAFUSADO, SOLDADO = "Parafusado", "Soldado"
+COM_CANTONEIRAS = "Cantoneiras"
+PRENDER = {DE_CHAPA: (PARAFUSADO, SOLDADO, COM_CANTONEIRAS), DE_GRADE: (PARAFUSADO, SOLDADO, COM_CANTONEIRAS), DOBRADO: (SOLDADO, COM_CANTONEIRAS),
+           DE_MADEIRA: (COM_CANTONEIRAS,)}                 # o que cabe em cada degrau
+UMIDADES = ("1, até 12%", "2, até 15%", "3, até 18%", "4, acima de 18%")            # NBR 7190-1, a umidade da madeira em cada classe
 CHUMBADO, SEM_CHAPA = "Placa chumbada", "Sem placa"
 TRAVESSAS_, BALAUSTRES, ABERTO = "Travessas", "Balaústres", "Aberto"
 EM_CIMA, COM_PLACA, NA_ALMA = "Soldado em cima", "Placa parafusada", "Na alma do U"
@@ -336,29 +342,40 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("patamares", "Patamares", AUTOMATICO, opcoes=(AUTOMATICO, SEM_PATAMAR, "1", "2", "3", "4")),
         _medida("lance_maximo", "Altura do lance até", 3.20, 0.50, 10.0, se=(("patamares", (AUTOMATICO,)),), ajuda="Acima disso entra um patamar."),
         _medida("patamar", "Comprimento do patamar", 1.20, 0.50, 10.0),
-        Parametro("degrau", "Piso", DE_CHAPA, opcoes=(DE_CHAPA, DE_GRADE), grupo="Degraus"),
-        Parametro("espessura", "Espessura das chapas", 4.75, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Degraus"),
+        Parametro("degrau", "Piso", DE_CHAPA, opcoes=(DE_CHAPA, DE_GRADE, DOBRADO, DE_MADEIRA), grupo="Degraus", ajuda="A chapa dobrada faz a frente, o piso e o espelho, que "
+                  "fecha a escada até o degrau de cima."),
+        Parametro("espessura", "Espessura das chapas", 4.75, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Degraus",
+                  ajuda="No degrau de madeira, só a do patamar."),
         Parametro("grade", "Grade", "25 × 5 / 30 × 100", grupo="Degraus", se=(("degrau", (DE_GRADE,)),), opcoes=GRADES,
                   ajuda="Barra portante / passo das portantes × passo das barras de ligação, em mm."),
-        Parametro("frente", "Altura da frente", 75.0, "comprimento_armadura", minimo=20.0, maximo=150.0, casas=0, grupo="Degraus",
-                  ajuda="As duas chapas em pé que enrijecem o degrau. Sobe sozinha se o parafuso não couber por baixo do piso, e na grade é de 70 mm ou mais."),
+        Parametro("madeira", "Classe da madeira", "D40", opcoes=tuple(MADEIRAS), grupo="Degraus", se=(("degrau", (DE_MADEIRA,)),), ajuda="Folhosa, pela NBR 7190-1:2022."),
+        Parametro("prancha", "Espessura da prancha", 60.0, "comprimento_armadura", minimo=25.0, maximo=120.0, casas=0, grupo="Degraus", se=(("degrau", (DE_MADEIRA,)),)),
+        Parametro("umidade", "Classe de umidade", UMIDADES[1], opcoes=UMIDADES, grupo="Degraus", se=(("degrau", (DE_MADEIRA,)),),
+                  ajuda="A umidade da madeira em uso. Em ambiente interno, 1 ou 2; ao tempo, 4."),
+        Parametro("frente", "Altura da frente", 75.0, "comprimento_armadura", minimo=20.0, maximo=150.0, casas=0, grupo="Degraus", se=(("degrau", (DE_CHAPA, DE_GRADE, DOBRADO)),),
+                  ajuda="As duas chapas em pé que enrijecem o degrau. Sobe sozinha se o parafuso não couber por baixo do piso, e na grade é de 70 mm ou mais. Com cantoneiras, cobre a aba delas."),
         _medida("bocel", "Bocel", 0.015, 0.0, 0.05, casas=3, grupo="Degraus"),
-        Parametro("prender", "Preso à longarina", PARAFUSADO, opcoes=(PARAFUSADO, SOLDADO), grupo="Degraus"),
+        Parametro("prender", "Preso à longarina", PARAFUSADO, opcoes=(PARAFUSADO, SOLDADO, COM_CANTONEIRAS), grupo="Degraus",
+                  ajuda="As cantoneiras apoiam o degrau por baixo, uma de cada lado, parafusadas nele e na longarina; na grade, soldadas nela."),
         Parametro("t_lateral", "Chapa lateral", 8.0, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Degraus",
                   se=(("prender", (PARAFUSADO,)),)),
-        Parametro("diametro", "Parafusos", '1/2"', opcoes=('3/8"', '1/2"', '5/8"'), grupo="Degraus", se=(("prender", (PARAFUSADO,)),)),
+        Parametro("diametro", "Parafusos", '1/2"', opcoes=('3/8"', '1/2"', '5/8"'), grupo="Degraus", se=(("prender", (PARAFUSADO, COM_CANTONEIRAS)),)),
+        replace(_perfil("cantoneira", "Cantoneiras", 'L 2.1/2" × 3/8"'), grupo="Degraus", se=(("prender", (COM_CANTONEIRAS,)),),
+                ajuda="De abas iguais, de 2\" a 4\". Com guarda-corpo na escada, a força no corrimão passa por elas e costuma pedir cantoneira, piso e alma da longarina mais grossos."),
         Parametro("travam", "Travam a longarina", True, grupo="Degraus", ajuda="Na verificação, a longarina flamba de lado entre degraus. Sem "
                   "isto, ela flamba no lance inteiro."),
         Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Degraus"),
         _perfil("longarina", "Longarinas", 'U 12" × 30,80'), _perfil("travessa", "Travessas do patamar", "U 75 × 40 × 3,00"),
         _medida("vao_piso", "Travessas a cada até", 0.60, 0.20, 2.0, ajuda="No patamar.", grupo="Perfis"),
-        Parametro("pe", "Pé", CHUMBADO, opcoes=(CHUMBADO, SEM_CHAPA), grupo="Pé e topo"),
+        Parametro("pe", "Pé", CHUMBADO, opcoes=(CHUMBADO, COM_CANTONEIRAS, SEM_CHAPA), grupo="Pé e topo",
+                  ajuda="As cantoneiras pegam a alma da longarina dos dois lados, com parafusos, e se chumbam no piso."),
         Parametro("t_pe", "Placa do pé", 12.5, "comprimento_armadura", minimo=4.75, maximo=50.0, casas=2, grupo="Pé e topo", se=(("pe", (CHUMBADO,)),)),
         Parametro("graute", "Graute", 25.0, "comprimento_armadura", minimo=0.0, maximo=100.0, casas=0, grupo="Pé e topo", se=(("pe", (CHUMBADO,)),)),
+        replace(_perfil("cantoneira_pe", "Cantoneiras do pé", 'L 3" × 3/8"'), grupo="Pé e topo", se=(("pe", (COM_CANTONEIRAS,)),), ajuda="De abas iguais, de 2\" a 4\"."),
         Parametro("chumbador", "Chumbadores", '1/2"', opcoes=('3/8"', '1/2"', '5/8"', '3/4"'), grupo="Pé e topo"),
         Parametro("t_topo", "Chapa do topo", 9.5, "comprimento_armadura", minimo=4.75, maximo=50.0, casas=2, grupo="Pé e topo",
                   ajuda="Na viga de aço, soldada na alma dela; na de concreto, chumbada na face."),
-        Parametro("parafuso_topo", "Parafusos do topo", '5/8"', opcoes=('1/2"', '5/8"', '3/4"'), grupo="Pé e topo"),
+        Parametro("parafuso_topo", "Parafusos do topo", '5/8"', opcoes=('1/2"', '5/8"', '3/4"'), grupo="Pé e topo", ajuda="Também os das cantoneiras do pé."),
         Parametro("permanente", "Além do peso próprio", 0.0, "pressao", grupo="Carga nos degraus", minimo=0.0, maximo=50.0, casas=3),
         Parametro("variavel", "Sobrecarga", 3.0, "pressao", grupo="Carga nos degraus", minimo=0.0, maximo=50.0, casas=3,
                   ajuda="Por área em planta. NBR 6120: 3,0 kN/m² com acesso público e 2,5 sem.")),
@@ -541,12 +558,27 @@ PARAMETROS[ESCADA_LU] = (                                    # AS.11
     Parametro("espelhos", "Espelhos", 0, minimo=0, maximo=200, ajuda="Zero escolhe os que deixam 2e + p mais perto de 63 cm."),
     Parametro("primeiro", "Até o patamar", 0, minimo=0, maximo=198, ajuda="Espelhos do primeiro lance. Zero parte ao meio."),
     _medida("patamar", "Comprimento do patamar", None, 0.50, 10.0, automatico=True, ajuda="No sentido do primeiro lance. Vazio: 1,20 m ou a largura do lance."),
-    *_da_escada("degrau", "espessura", "grade", "frente", "bocel", "prender", "t_lateral", "diametro", "travam", "aco", "longarina"),
+    *_da_escada("degrau", "espessura", "grade", "madeira", "prancha", "umidade", "frente", "bocel", "prender", "t_lateral", "diametro", "cantoneira", "travam", "aco", "longarina"),
     _perfil("viga", "Vigas do patamar", 'U 10" × 22,77', ajuda="Perfil U, de costas para o patamar."),
     _perfil("travessa", "Travessas do patamar", "U 75 × 40 × 3,00"),
     *_da_escada("vao_piso"),
     _perfil("pilarete", "Pilaretes", "TQ 100 × 4,75", ajuda="Tubo quadrado, engastado no pé."),
-    *_da_escada("pe", "t_pe", "graute"), replace(*_da_escada("chumbador"), padrao='5/8"'), *_da_escada("t_topo", "parafuso_topo", "permanente", "variavel"))
+    *_da_escada("pe"), *(replace(p, se=(("pe", (CHUMBADO, COM_CANTONEIRAS)),)) for p in _da_escada("t_pe", "graute")),         # os pilaretes são de placa
+    *_da_escada("cantoneira_pe"), replace(*_da_escada("chumbador"), padrao='5/8"'), *_da_escada("t_topo", "parafuso_topo", "permanente", "variavel"))
+
+PARAMETROS[ESCADA_CENTRAL] = (                               # AS.11d
+    *_da_escada("subida", "altura", "medida", "piso"), replace(*_da_escada("largura"), rotulo="Largura do degrau", ajuda="De ponta a ponta."),
+    *_da_escada("linha", "espelhos"), replace(*_da_escada("ultimo"), padrao=True, ajuda="Com ele a longarina chega na altura da viga. Sem ele, um espelho mais baixo."),
+    replace(*_da_escada("degrau"), opcoes=(DE_CHAPA, DE_GRADE, DE_MADEIRA), ajuda="Em balanço para os dois lados da longarina."),
+    replace(*_da_escada("espessura"), padrao=6.3, se=(("degrau", (DE_CHAPA, DE_GRADE)),), ajuda="Do piso e das chapas em volta dele."),
+    *_da_escada("grade", "madeira"), replace(*_da_escada("prancha"), padrao=70.0), *_da_escada("umidade"),
+    replace(*_da_escada("frente"), padrao=100.0, maximo=200.0, rotulo="Altura do degrau", se=(("degrau", (DE_CHAPA, DE_GRADE)),), ajuda="Das chapas em volta do piso, que levam o balanço."),
+    *_da_escada("bocel"),
+    Parametro("t_suporte", "Chapas do suporte", 9.5, "comprimento_armadura", minimo=6.3, maximo=25.0, casas=2, grupo="Degraus", ajuda="As duas em pé, a deitada e a do assento do degrau."),
+    replace(*_da_escada("diametro"), opcoes=('1/2"', '5/8"'), se=(), ajuda="Quatro em cada degrau, por baixo."), *_da_escada("aco"),
+    replace(_perfil("longarina", "Longarina", "TR 200 × 150 × 6,30"), ajuda="Tubo quadrado ou retangular."),
+    replace(*_da_escada("t_pe"), padrao=19.0, se=()), replace(*_da_escada("graute"), se=()), replace(*_da_escada("chumbador"), padrao='3/4"', opcoes=('1/2"', '5/8"', '3/4"')),
+    *_da_escada("t_topo"), replace(*_da_escada("parafuso_topo"), ajuda="Na viga de aço, dos dois lados da longarina."), *_da_escada("permanente", "variavel"))
 
 
 def padroes(tipo: str) -> dict:
@@ -564,6 +596,8 @@ def opcoes(tipo: str, chave: str, valores: dict) -> tuple[str, ...]:
         return pr.espessuras(valores.get("produto"))
     if (tipo, chave) == (TERCAS, "chapa_extremo"):                                         # MET.9k
         return (IGUAL, *(_texto_da_chapa(t) for t, _n in bm.chapas_mais_grossas(valores.get("perfil"))))
+    if tipo in (ESCADA, ESCADA_LU) and chave == "prender":
+        return PRENDER.get(valores.get("degrau"), p.opcoes)
     return p.opcoes
 
 
@@ -1026,6 +1060,14 @@ def fundacoes_sem(edificio, ids: set[str]) -> list[tuple]:
     return saida
 
 
+def banzos_na_fundacao(edificio) -> dict[str, str]:
+    """{banzo: o id do pilar treliçado dele}, dos que chegam ao nível mais baixo: na fundação, quem está na lista é o pilar inteiro (D-3146)."""
+    feitos = pilares_trelicados(edificio)[0] if getattr(edificio, "conjuntos_metalicos", None) else []
+    inst = edificio.instancias() if feitos else []
+    base = min((i.cota for i in inst), default=0.0)
+    return {b.id: q.id for q in feitos if inst and q.t[2] >= DE_PE and abs(q.pe[2] - base) <= PERTO_DA_BASE for b in q.banzos}
+
+
 def banzos_por_pilar(edificio) -> dict[str, set[str]]:
     """{id do pilar metálico na fundação: ids das barras que chegam a ela}, dos pilares treliçados e dos prumos (D-3430)."""
     return {**{q.id: {b.id for b in q.banzos} for q in pilares_trelicados(edificio)[0]}, **{q.id: {q.id} for q in prumos_da_fundacao(edificio)}}
@@ -1308,6 +1350,9 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         if conjunto.tipo == ESCADA_LU:
             from estructo.modelo import macros_escada_giro as eg
             return eg.escada_com_giro(conjunto, v, edificio)
+        if conjunto.tipo == ESCADA_CENTRAL:
+            from estructo.modelo import macros_escada_central as ec
+            return ec.escada_central(conjunto, v, edificio)
         if conjunto.tipo == MARINHEIRO:
             from estructo.modelo import macros_marinheiro as mm
             if edificio is not None:                                              # as barras como ficam, e não as que o edifício ainda tem

@@ -74,6 +74,7 @@ class Chapa:
     chanfros: tuple = ()         # cantos chanfrados: 0 embaixo à esquerda, 1 embaixo à direita, 2 em cima à direita, 3 em cima à esquerda
     grade: ClassVar[str] = ""       # AS.5: a chapa das ligações nunca é grade de piso; ver `pecas_exatas.ChapaExata`
     barra: ClassVar[str] = ""       # AS.10: nem barra chata
+    madeira: ClassVar[str] = ""     # AS.11c: nem prancha
     comprada: ClassVar[bool] = False
     rotulo: ClassVar[str] = ""
     texto = px.ChapaExata.texto
@@ -579,6 +580,11 @@ class Regras:
         return max(5.0 * math.ceil(2 * self.d / 5.0 - 1e-9), 5.0 * math.ceil(lg.borda_minima(self.d) / 5.0 - 1e-9))
 
     @property
+    def lado_da_arruela(self) -> float:
+        """A quadrada do chumbador, na lista e no detalhe: três diâmetros, de 5 em 5 mm (nunca menos que a da NBR 8800, Tabela 18)."""
+        return lado_da_arruela(PARAFUSOS[self.chumbador][0])
+
+    @property
     def rosca_do_chumbador(self) -> float:
         """Do topo do bloco à ponta: grout, chapa, arruela, porca, contraporca e folga, de 10 em 10 mm."""
         return 10.0 * math.ceil((self.grout + self.t_base + 9.5 + 3 * PARAFUSOS[self.chumbador][0] + 10) / 10.0)
@@ -824,11 +830,14 @@ class _Montador:
         self.porque: dict[str, list[str]] = {}              # viga → por que a ligação típica não coube
         self.sem_topo: list[str] = list(self.tipicas.sem_topo)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
+        self.acos: dict[str, str] = {}
         self.pecas_da_vista: list | None = None
         self.ligadas = dos_perfis(self.e)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
-        return _aco_do_perfil(self.e, self.criterios, perfil)
+        if perfil not in self.acos:
+            self.acos[perfil] = _aco_do_perfil(self.e, self.criterios, perfil)
+        return self.acos[perfil]
 
     # -- pilares
     def ler_pilares(self) -> None:
@@ -1463,8 +1472,8 @@ class _Montador:
         return saida
 
     def _arruela(self) -> Chapa:
-        d, furo, _x = PARAFUSOS[self.r.chumbador]
-        lado = lado_da_arruela(d)
+        furo = PARAFUSOS[self.r.chumbador][1]
+        lado = self.r.lado_da_arruela
         return Chapa(ARRUELA, lado, lado, 9.5, self.r.aco_chapas, ((lado / 2, lado / 2, furo),)).forma
 
     def _conferir(self, m: Marca | None, x: Conjunto) -> None:

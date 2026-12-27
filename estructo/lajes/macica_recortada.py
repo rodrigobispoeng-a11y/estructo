@@ -905,7 +905,6 @@ def negativos_internos(lp, linhas: dict, par, malha: float, dobra_viga_cm: int, 
     ℓb (9.4.2.4). `linhas`: `esforcos.negativos_nos_pontos`; `outras`: as lajes vizinhas, cujas barras de continuidade entram na
     laje. Devolve os avisos."""
     from estructo.concreto import ancoragem as anc
-    from estructo.vigas.parametros import rho_min_tabela
     c, h, avisos = lp.partes[0].contorno, lp.painel.h, []
     limite, dobra = momento_sem_armadura(h, par.fck), am._cm(h - 2 * par.cobrimento)
     aco = "CA-60" if par.fyk >= 600 else "CA-50"
@@ -923,7 +922,7 @@ def negativos_internos(lp, linhas: dict, par, malha: float, dobra_viga_cm: int, 
             falta, sem_barra = max(q[5] for q in zona), any(q[6] for q in zona)
             for _ in range(2):
                 dn = par.altura_util(h, phi, d) if par.camadas_tqs else h - par.cobrimento - phi / 2000
-                cam = dm._camada(dm.NEGATIVA_INTERNA, d, dm.SUPERIOR, md, h, dn, rho_min_tabela(par.fck) * h * 1e4, "Tabela 19.1: ρs ≥ ρmín",
+                cam = dm._camada(dm.NEGATIVA_INTERNA, d, dm.SUPERIOR, md, h, dn, dm.rho_min(par) * h * 1e4, "Tabela 19.1: ρs ≥ ρmín",
                                  min(2 * h, 0.20), h * 1000 / 8, par)
                 if not sem_barra:                      # já há barras em toda a zona: as novas completam o As que falta
                     cam.as_calc, cam.as_min, cam.regra_min = falta * d0 / dn, 0.0, f"completa as barras que já passam ({_cm2(cam.as_calc - falta)} cm²/m)"

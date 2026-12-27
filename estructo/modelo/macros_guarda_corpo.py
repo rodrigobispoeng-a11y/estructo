@@ -89,6 +89,8 @@ def ids_dos_apoios(c, conjuntos, edificio=None) -> set[str]:
 
 def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
     ids, saida = ids_dos_apoios(c, conjuntos, edificio), []
+    if any(x.tipo == cj.ESCADA_CENTRAL and ids.intersection(x.barras.values()) for x in conjuntos):
+        raise ConjuntoInvalido("na escada de longarina central o guarda-corpo fica nas pontas dos degraus, e este comando ainda não o prende neles")
     pisos, lados, faltas, chegam = {}, {}, {}, {}
     for x in escadas_retas(edificio, conjuntos):
         if ids.intersection(x.barras.values()):
@@ -531,7 +533,9 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         def dele(p):
             return p.y + y / q.lado * p.lado
 
-        pedacos = q.pedacos(_encontro(antes, q, dele(antes), dele(q))[1] if antes else s0, q.L + _encontro(q, depois, dele(q), dele(depois))[0] if depois else s1)
+        de = _encontro(antes, q, dele(antes), dele(q))[1] + _no_canto(antes, q, t / 1000)[1] if antes else s0
+        ate = q.L + _encontro(q, depois, dele(q), dele(depois))[0] + _no_canto(q, depois, t / 1000)[0] if depois else s1
+        pedacos = q.pedacos(de, ate)
         for k, (a, b, (z, m)) in enumerate(pedacos, 1):
             # no patamar o apoio pode passar do piso: a chapa sobe com ele, ou não há chapa onde o próprio apoio faz de rodapé
             passa, h = max(0.0, q.apoio((a + b) / 2)[1] - q.piso((a + b) / 2)), v["rodape"] / 1000
@@ -602,6 +606,17 @@ def _encontro(a: _Pano, b: _Pano, ya: float, yb: float) -> tuple[float, float]:
     if abs(seno) < 1e-6:                                     # a linha que fecha no meio de um lado
         return 0.0, 0.0
     return (ya * cos - yb) / seno, (ya - yb * cos) / seno
+
+
+def _no_canto(a: _Pano, b: _Pano, t: float) -> tuple[float, float]:
+    """m além do encontro dos eixos em que acaba a chapa de espessura `t` que chega, e em que começa a que sai: as duas com a ponta em esquadro, uma
+    encosta na outra sem entrar nela (AS.6g). Em 90° a que chega vai até a face de fora da que sai, e a que sai começa na face da que chega."""
+    seno, cos = abs(float(a.d[0] * b.d[1] - a.d[1] * b.d[0])), float(a.d @ b.d)
+    if seno < 1e-6:
+        return 0.0, 0.0
+    quina = t / 2 * seno / (1 + cos)                         # t/2 · tan(θ/2), até a quina de fora
+    encosta = quina * (1 + 2 * cos)
+    return (quina, encosta) if cos >= 0 else (encosta, quina)
 
 
 def _na_mesa(x: Apoio, v: dict) -> bool:

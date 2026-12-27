@@ -109,7 +109,7 @@ def resolver(c, v: dict, edificio=None) -> ComGiro:
     y0 = {cj.NO_CENTRO: 0.0, cj.NA_ESQUERDA: -larg / 2, cj.NA_DIREITA: larg / 2}[v["linha"]]
     frente, bocel = me._frente(v) / 1000, v["bocel"]  # noqa: SLF001
     L1, L2 = (n1 - 1) * p, (n2 - 1) * p
-    topo_da_viga = -me._piso_do_degrau(v) / 1000                           # do piso do patamar para baixo  # noqa: SLF001
+    topo_da_viga = -me._piso_do_patamar(v) / 1000                           # do piso do patamar para baixo  # noqa: SLF001
     livre = (topo_da_viga - (viga.h - viga.tf) / 1000, topo_da_viga - viga.tf / 1000)
     # --- os lances
     ate = p + bocel + FOLGA_NO_TOPO                                        # o segundo tem um degrau no nível do patamar, para a longarina alcançar a viga
@@ -202,7 +202,7 @@ def _patamar(g: ComGiro, v: dict, saida: _Barras) -> None:
         raise ConjuntoInvalido("Pilaretes: use um tubo quadrado")
     if trav.h > viga.h - 2 * viga.tf:
         raise ConjuntoInvalido("as travessas do patamar são mais altas que as vigas dele")
-    b, h, piso, espessura = viga.b / 1000, viga.h / 1000, s.H, me._piso_do_degrau(v) / 1000  # noqa: SLF001
+    b, h, piso, espessura = viga.b / 1000, viga.h / 1000, s.H, me._piso_do_patamar(v) / 1000  # noqa: SLF001
     cima = piso - espessura
     z, x1, x2 = cima - h / 2, g.frente + b / 2, g.frente + g.comprimento - b / 2
     pontas = {"V1": ((x1, g.ya), (x1, g.yb)), "V2": ((x2, g.yb), (x2, g.ya)),
@@ -245,7 +245,7 @@ def _patamar(g: ComGiro, v: dict, saida: _Barras) -> None:
     ate = recuo_do_pilarete(viga, poste) / 1000
     if min(g.comprimento, g.yb - g.ya) < 2 * ate + lado_da_tampa + 0.05 or ate < meio + recuo or z - h / 2 - tampa - t - graute < 0.10:
         raise ConjuntoInvalido("não cabe pilarete embaixo do patamar: suba o patamar ou troque o pilarete")
-    chumbado, (placa, a) = v["pe"] == cj.CHUMBADO, pe_do_pilarete(v)
+    chumbado, (placa, a) = v["pe"] != cj.SEM_CHAPA, pe_do_pilarete(v)
     quatro = [(i, j) for i in (-1, 1) for j in (-1, 1)]
     for k, (na_frente, y, para) in enumerate(((True, g.ya, 1), (True, g.yb, -1), (False, g.ya, 1), (False, g.yb, -1)), 1):
         x = g.frente + (ate if na_frente else g.comprimento - ate)
@@ -299,7 +299,7 @@ def piso_sobre_as_vigas(conjuntos) -> dict[str, float]:
     saida = {}
     for c in conjuntos or ():
         if c.tipo == cj.ESCADA_LU:
-            espessura = me._piso_do_degrau(cj.conferir(cj.ESCADA_LU, c.parametros)) / 1000  # noqa: SLF001
+            espessura = me._piso_do_patamar(cj.conferir(cj.ESCADA_LU, c.parametros)) / 1000  # noqa: SLF001
             saida.update({c.barras[k]: espessura for k in ("V1", "V2", "VE", "VD") if k in c.barras})
     return saida
 

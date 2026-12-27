@@ -155,11 +155,15 @@ def _soldas_do(numero: int) -> Callable:
 
 # o `w1_type` de cada tipo de solda: 10 é o filete de partida, e 4, o bisel simples, visto no Tekla nas soldas 1 do 144 e 5 do 146
 TIPO_NO_TEKLA = {FILETE: 10, TOTAL: 4}
+SO_DE_CIMA = {(1042, 1)}                                     # a do contorno do pilar na placa de base, sem nada do outro lado
 
 
 def _tipo_da_solda(numero: int) -> Callable:
-    """O tipo vai nos dois lados, porque o componente guarda cada um à parte."""
-    return lambda v, _c: {f"w{n}_type{lado}": TIPO_NO_TEKLA[v["solda"]] for n in SOLDAS[numero] for lado in ("", "2")}
+    """O componente guarda o tipo de cada lado à parte; no lado sem solda ele não vai, porque nasceria uma."""
+    def tipos(v, _c) -> dict:
+        return {f"w{n}_type{lado}": TIPO_NO_TEKLA[v["solda"]] for n in SOLDAS[numero]
+                for lado in (("",) if v.get("lados") == UM_LADO or (numero, n) in SO_DE_CIMA else ("", "2"))}
+    return tipos
 
 
 def grupos_do(tipo: str, numero: int) -> tuple:

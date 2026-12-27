@@ -8,4 +8,5 @@
 - Tipo da solda passado a filete com a solda apagada no Estructo: fica na lista do que mudar no Tekla, e o envio segue.
 - D-3822. Captura: `tools/bench/capturar_tk5g.py`.
 
-Pendente: a rodada `--quarta`, com a segunda coluna e o tipo da solda mandados pelo Estructo.
+- Rodada `--quarta` no Tekla 2025 (EST-TEKLA-01, sem salvar, 358 peças antes e depois): as 8 mudanças deram certo. Na placa de base, o tipo da solda do contorno deixou de ir ao lado de
+  baixo, onde não há solda.

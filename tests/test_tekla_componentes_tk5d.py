@@ -44,7 +44,7 @@ def refazer(tipo, v, a, h_viga, desce=False):
         n["perna"] = min(a.get(f"w5_size{lado}", v["perna"] or 0.0) for lado in ("", "2"))
     if v.get("solda") == ps.TOTAL:                                          # a medida escrita não faz filete
         n["perna"] = None
-    tipos = {a.get(f"w{k}_type{lado}", 0) for k in {lgm.SIMPLES: (5,), lgm.BASE: (1, 2)}.get(tipo, (1, 2, 3)) for lado in ("", "2")}
+    tipos = {a.get(f"w{k}_type{lado}", 0) for k in {lgm.SIMPLES: (5,), lgm.BASE: (1, 2)}.get(tipo, (1, 2, 3)) for lado in ("", "2") if not lado or f"w{k}_type2" in a}
     if tipos in ({4}, {10}):                                                # só com todas as soldas do mesmo tipo
         n["solda"] = ps.TOTAL if tipos == {4} else ps.FILETE
         n["perna"] = None if tipos == {4} else a.get("w5_size" if tipo == lgm.SIMPLES else "w1_size", 5.0)
@@ -470,7 +470,8 @@ def test_soldas_de_cada_componente(numero, tipo, nomes):
 @pytest.mark.parametrize("tipo, pecas, numeros", ((lgm.TOPO, ("v1", "p1"), (1, 2, 3)), (lgm.SIMPLES, ("v3", "v1"), (5,)), (lgm.BASE, ("p1",), (1, 2))))
 @pytest.mark.parametrize("de, para, perna", ((ps.FILETE, ps.TOTAL, None), (ps.TOTAL, ps.FILETE, 8.0), (ps.TOTAL, ps.FILETE, None)))
 def test_tipo_da_solda_vai_ao_componente(g, tipo, pecas, numeros, de, para, perna):
-    """TK.5i: visto no Tekla em 27/12, `w1_type` (144) e `w5_type` (146) valem 10 no filete e 4 no bisel. A perna automática vai com a medida."""
+    """TK.5i: visto no Tekla em 27/12, `w1_type` (144) e `w5_type` (146) valem 10 no filete e 4 no bisel. O lado de baixo só vai onde há solda: não na
+    chapa simples soldada de um lado nem no contorno da placa de base. A perna automática vai com a medida."""
     [x] = fazer(g, tipo, *(getattr(g, p) for p in pecas), solda=de)
     novo, y = importado(g.e, x)
     novo, y = com(novo, y, solda=para, perna=perna, espessura=25.0)
@@ -478,10 +479,21 @@ def test_tipo_da_solda_vai_ao_componente(g, tipo, pecas, numeros, de, para, pern
     dados, feito = enviar(novo, t)
     assert feito.get("componentes") == 1 and not feito["avisos"] and not [a for a in dados["avisos"] if y.nome in a], (dados["avisos"], feito["avisos"])
     foi = {a["nome"]: a["valor"] for a in t.chamadas[0]["componentes"][0]["atributos"] if a["nome"].startswith("w") and a["nome"][1].isdigit()}
-    assert {k: v for k, v in foi.items() if "type" in k} == {f"w{n}_type{lado}": {ps.TOTAL: 4, ps.FILETE: 10}[para] for n in numeros for lado in ("", "2")}
+    assert {k: v for k, v in foi.items() if "type" in k} == {
+        f"w{n}_type{lado}": {ps.TOTAL: 4, ps.FILETE: 10}[para] for n in numeros for lado in ("", "2") if not lado or (tipo, n) != (lgm.BASE, 1) and y.parametros["lados"] != "Um lado"}
     assert ({v for k, v in foi.items() if "size" in k} == {8.0}) if perna else any("size" in k for k in foi) == (para == ps.FILETE)
     assert t.ligacao().parametros["solda"] == para and t.ligacao().parametros["espessura"] == 25.0
     em_dia(novo, t.ler())
+
+
+def test_tipo_da_solda_so_no_lado_que_tem_solda():
+    """Visto no Tekla em 27/12: o 1042 nasce com `w1_type2` = 0 e a solda do contorno sem nada embaixo; mandar o tipo ali criaria a do outro lado."""
+    def vai(tipo, numero, lados):
+        [f] = [f for chaves, f in ec.grupos_do(tipo, numero) if chaves == ("solda",)]
+        return f({"solda": ps.FILETE, "lados": lados}, None)
+    assert vai(lgm.BASE, 1042, "Todo o contorno") == {"w1_type": 10, "w2_type": 10, "w2_type2": 10}
+    assert vai(lgm.SIMPLES, 146, "Um lado") == {"w5_type": 10}
+    assert vai(lgm.SIMPLES, 146, "Dois lados") == {"w5_type": 10, "w5_type2": 10}
 
 
 def test_tipo_da_solda_que_o_componente_ignora_volta(g):

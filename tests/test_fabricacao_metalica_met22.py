@@ -19,9 +19,16 @@ from estructo.modelo import elementos as el
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo import pre_moldado as pm
 from tests.test_macros_metalicas_met20d import _completo, _galpao
-from tools.bench.capturar_met21b import galpao
+from tools.bench.capturar_met21b import galpao as _com_contraventamento
 
 ACO = 7850e-9        # kg/mm³
+
+
+def galpao():
+    """O galpão sem os contraventamentos: as chapas de nó deles, em `test_chapas_de_no_met22b`, dão outra marca aos pilares."""
+    p, e = _com_contraventamento()
+    e.barras_metalicas[:] = [b for b in e.barras_metalicas if b.funcao != "Contraventamento"]
+    return p, e
 
 
 @pytest.fixture(scope="module")
@@ -177,8 +184,9 @@ def test_viga_apoiada_em_viga_recorta_as_mesas(com_apoios):
     assert x.comprimento == pytest.approx(12000 - 4.3 - 20)
     # em cada ponta, 5,2 da mesa + 10 = 15,2 → 20 mm em cima e embaixo, até 10 mm além da mesa: 10 + (100 − 4,3)/2 da alma, menos a folga
     assert len(x.recortes) == 4
-    for s0, s1, v0, v1 in x.recortes:
-        assert (v1 - v0, s1 - s0) == pytest.approx((20.0, 95.7 / 2))
+    # o canto: 20 − 5,2 da mesa = 14,8 de alma, onde cabe um raio de 10
+    for s0, s1, v0, v1, raio in x.recortes:
+        assert (v1 - v0, s1 - s0, raio) == pytest.approx((20.0, 95.7 / 2, 10.0))
     # sobram 160 mm de alma: 40 + 75 + 40, dois parafusos por ponta; 9,5 + 4,3 + 29,5 = 43,3 → 1 3/4"
     assert len(x.furos) == 4 and f.parafusos[('3/4"', '1 3/4"', "ASTM A325")] == 4
 
@@ -225,16 +233,18 @@ def test_linhas_que_cabem_na_alma(altura, esperado):
 
 def test_tesoura_marca_uma_vez_as_iguais():
     p, e, *_ = _completo()
+    e.barras_metalicas[:] = [b for b in e.barras_metalicas if b.funcao != "Contraventamento"]
     f = fb.fabricacao(e, p.criterios)
     t, = f.trelicas
-    assert t.quantidade == 4 and t.peca.peso == pytest.approx(sum(bm.massa(b) for _k, b in t.peca.barras))
+    # com as barras da alma cortadas na face dos banzos (MET.22b), pesa menos que de eixo a eixo
+    assert t.quantidade == 4 and 0.9 < t.peca.peso / sum(bm.massa(b) for _k, b in t.peca.barras) < 1.0
 
 
 # --- os desenhos ------------------------------------------------------------------------------------------------------
 def test_documentos_e_avisos(desenhado):
     _p, e, r = desenhado
     nomes = {d.nome for d in e.documentos}
-    assert {"Locação dos pilares", "Planta de montagem das vigas - Mezanino", "Perspectiva da estrutura metálica", "Simbologia dos furos", "Planta da cobertura", "PL1", "PL2", "VG1", "VG2", "VC1", "TR1", "CV1", "CV2",
+    assert {"Locação dos pilares", "Planta de montagem das vigas - Mezanino", "Perspectiva da estrutura metálica", "Simbologia dos furos", "Planta da cobertura", "PL1", "PL2", "VG1", "VG2", "VC1", "TR1",
             "Chapa B1", "Chapa TP1", "Lista de material"} <= nomes
     assert any("sem verificação da resistência" in a for a in r.avisos)
     assert not any("TQS" in str(t) for d in e.documentos for t in d.objetos)

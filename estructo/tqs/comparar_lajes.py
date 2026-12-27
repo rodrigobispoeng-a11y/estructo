@@ -12,6 +12,9 @@ conferência numa tela do TQS: essas linhas ficam informativas.
 Estructo: `lajes.dimensionamento.Camada.as_necessaria` = max(As calculado, As mínimo) (cm²/m), o maior das camadas da
 laje com face inferior (sinal «+») ou superior (sinal «−») e barras na direção (`direcao` x/y = «dir» X/Y do TQS, a
 direção das barras da faixa).
+
+Capitel da nervurada (D-4330): o negativo sobre o pilar fica na região maciça (`nervurada.DirecaoMacico`), fora das camadas da
+laje. As faixas maciças das FAN do TQS sobre o capitel entram no máximo da laje; sem ele, o placar lia só o negativo da borda.
 """
 from __future__ import annotations
 
@@ -58,9 +61,18 @@ def ler_csv(texto: str) -> list[AsLajeTQS]:
     return saida
 
 
+def camadas_dos_capiteis(nervurada) -> list:
+    """D-4330: os negativos das regiões maciças (capitéis) da nervurada, um por direção, por pilar ou por faixa."""
+    saida = []
+    for reg in getattr(nervurada, "regioes", ()):
+        for r in reg.direcoes.values():
+            saida += [c for c in (r.negativo, *(p.negativo for p in r.negativos_pilar)) if c is not None]
+    return saida
+
+
 def lajes_do_estructo(proc) -> dict[str, dict]:
     """{nome da laje: {(sinal, «X»/«Y»): cm²/m}} de um `lajes.processamento.ProcessamentoLajes`: em cada laje
-    dimensionada, o maior As necessário das camadas por face e direção das barras."""
+    dimensionada, o maior As necessário das camadas, com as dos capitéis da nervurada, por face e direção das barras."""
     saida: dict[str, dict] = {}
     vizinhas: list[tuple[str, tuple, float]] = []
     for lp in proc.lajes.values():
@@ -68,7 +80,7 @@ def lajes_do_estructo(proc) -> dict[str, dict]:
         if dim is None:
             continue
         item = saida.setdefault(lp.nome, {})
-        for c in dim.camadas:
+        for c in (*dim.camadas, *camadas_dos_capiteis(getattr(lp, "nervurada", None))):
             sinal = next((s for s, f in SINAIS.items() if f == c.face), None)
             if sinal is None:
                 continue
@@ -77,7 +89,7 @@ def lajes_do_estructo(proc) -> dict[str, dict]:
             # D-2462: o negativo de continuidade é guardado numa das duas lajes do apoio; a faixa negativa do TQS
             # entra no máximo das duas (as lajes que o eixo dela atravessa), então ele conta também para a vizinha
             apoio = getattr(getattr(lp, "painel", None), "apoios", {}).get(getattr(c, "lado", "")) \
-                if getattr(c, "papel", "") == NEGATIVA_CONTINUIDADE else None
+                if getattr(c, "papel", "") == NEGATIVA_CONTINUIDADE and not getattr(c, "na_viga_de_desnivel", False) else None
             if apoio is not None and apoio.vizinha_id:
                 vizinhas.append((apoio.vizinha_id, k, c.as_necessaria))
     nomes = {getattr(lp, "laje_id", k): lp.nome for k, lp in proc.lajes.items()}

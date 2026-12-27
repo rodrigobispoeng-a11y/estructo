@@ -72,6 +72,17 @@ class DiagramaBarra:
     pontos: tuple[Ponto, ...]
 
 
+@dataclass(frozen=True)
+class CargaPlanta:
+    """Carga vertical da combinação (para baixo positiva): «barra» (kN/m, na barra inteira), «linha» (kN/m, de `a` a `b`)
+    ou «ponto» (kN, em `a`)."""
+    tipo: str
+    barra_id: str
+    valor: float
+    a: tuple[float, float]
+    b: tuple[float, float]
+
+
 @dataclass
 class CenaGrelha:
     pavimento_id: str
@@ -126,9 +137,19 @@ def barras_em_planta(snap: ct.AnalysisSnapshot, nomes: dict[str, str] | None = N
     return saida
 
 
-def apoios(snap: ct.AnalysisSnapshot, resultados, c: cm.CombinacaoAnalise | None) -> list[ApoioPlanta]:
-    """Os nós com vínculo e, com a combinação, a reação nos eixos globais (Fz para cima positiva)."""
-    reac = cm.combinar(resultados, c).reacoes if c is not None else {}
+def apoios(snap: ct.AnalysisSnapshot, resultados, c) -> list[ApoioPlanta]:
+    """Os nós com vínculo e, com a combinação, a reação nos eixos globais (Fz para cima positiva). Na `Envoltoria`, a maior
+    (ou a menor) Fz e o maior (ou o menor) momento resultante entre as combinações dela, cada um na sua combinação."""
+    if isinstance(c, Envoltoria):
+        escolher = max if c.modo == MAXIMOS else min
+        reac = {}
+        for r in [cm.combinar(resultados, x).reacoes for x in c.combinacoes]:
+            for no, v in r.items():
+                reac.setdefault(no, []).append(v)
+        reac = {no: (0.0, 0.0, escolher(float(v[2]) for v in vs),
+                     *(float(x) for x in escolher(vs, key=lambda v: math.hypot(v[3], v[4]))[3:5]), 0.0) for no, vs in reac.items()}
+    else:
+        reac = cm.combinar(resultados, c).reacoes if c is not None else {}
     saida = []
     for v in snap.vinculos:
         n = snap.no(v.no)
@@ -136,6 +157,38 @@ def apoios(snap: ct.AnalysisSnapshot, resultados, c: cm.CombinacaoAnalise | None
         saida.append(ApoioPlanta(v.no, (n.x, n.y), "mola" if v.mola_regra is not None else "rigido",
                                  float(r[2]), float(r[3]), float(r[4])))
     return saida
+
+
+def cargas_em_planta(snap: ct.AnalysisSnapshot, c: cm.CombinacaoAnalise) -> list[CargaPlanta]:
+    """As cargas verticais dos casos da combinação, com os fatores: somadas na barra inteira, no trecho (`CargaBarra.trecho`,
+    parede em parte da laje, por exemplo) e no ponto (concentradas nas barras e nos nós)."""
+    fatores = dict(c.parcelas)
+    soma: dict[tuple, float] = {}
+
+    def no_eixo(barra_id: str, x: float) -> tuple[float, float]:
+        return tuple(cm.ponto_da_estacao(snap, cm.Estacao(barra_id, x, "dir"))[:2])
+    barras = {b.id: b for b in snap.barras}
+    for cg in (*snap.cargas, *snap.cargas_concentradas, *snap.cargas_nodais):
+        f = fatores.get(cg.caso)
+        if not f:
+            continue
+        if isinstance(cg, ct.CargaBarra):
+            b = barras[cg.barra_id]
+            if cg.trecho is None:
+                ni, nj = snap.no(b.no_i), snap.no(b.no_j)
+                chave, valor = ("barra", b.id, (ni.x, ni.y), (nj.x, nj.y)), cg.q[2]
+            else:
+                chave, valor = ("linha", b.id, *(no_eixo(b.id, x) for x in cg.trecho)), cg.q[2]
+        elif isinstance(cg, ct.CargaConcentrada):
+            p = no_eixo(cg.barra_id, cg.posicao)
+            chave, valor = ("ponto", cg.barra_id, p, p), cg.forca[2]
+        elif isinstance(cg, ct.CargaNodal):
+            n = snap.no(cg.no)
+            chave, valor = ("ponto", "", (n.x, n.y), (n.x, n.y)), cg.forca[2]
+        else:
+            continue
+        soma[chave] = soma.get(chave, 0.0) - f * valor
+    return [CargaPlanta(tipo, barra, v, a, b) for (tipo, barra, a, b), v in soma.items() if v]
 
 
 MAXIMOS, MINIMOS = "máximos", "mínimos"
@@ -214,9 +267,7 @@ def cena(snap: ct.AnalysisSnapshot, resultados, c, grandeza: str, pavimento_id: 
     if grandeza not in GRANDEZAS:
         raise ValueError(f"grandeza desconhecida: {grandeza} (use {', '.join(GRANDEZAS)})")
     barras = barras_em_planta(snap, nomes)
-    # reações: na envoltória, as da primeira combinação dela não fazem sentido; ficam só os apoios
-    sc = CenaGrelha(pavimento_id, c.nome, grandeza, barras,
-                    apoios(snap, resultados, None if isinstance(c, Envoltoria) else c))
+    sc = CenaGrelha(pavimento_id, c.nome, grandeza, barras, apoios(snap, resultados, c))
     av = _Avaliador(snap, resultados)
     for bp in barras:
         if bp.tipo not in tipos:

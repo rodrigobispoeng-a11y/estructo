@@ -16,7 +16,8 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "cone_outro")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "cone_outro", "cantos_vivos")
+DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name != "barra")
 
 
 def barra(nome: str, perfil: str, aco: str, ponta: int = 0, comprimento: float = 0.0, altura: float = 0.0, reta: str = lt.CIMA) -> lt.Barra:
@@ -34,9 +35,6 @@ def da_barra(b: lt.Barra | None) -> dict | None:
 
 def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     """`limite` em % e `vao` em m, os da análise; o vão da viga do outro lado é o dela, em `p.outra`."""
-    if p.diagonais:
-        raise LigacaoInvalida("o nó de treliça ainda não se guarda no projeto")
-
     def dos(f):
         return {"d": f.d, "classe": f.classe, "folga": f.folga, "atrito": f.atrito, "posicoes": [list(q) for q in f.posicoes]}
     if p.tipo in lt.SEM_VIGA:                        # o que o tipo não usa fica no padrão: a tela o preenche com qualquer coisa
@@ -56,13 +54,19 @@ def guardar(p: lt.Parametros, limite: float = LIMITE, vao: float = VAO) -> dict:
     d.update(viga=da_barra(p.viga), pilar=da_barra(p.pilar), aco_chapa=p.aco_chapa.nome, furos=dos(p.furos), furos_mesa=dos(p.furos_mesa),
              casos={k: [float(x) for x in v] for k, v in p.casos.items()}, limite=float(limite), vao=float(vao),
              ancoragem={**{f.name: getattr(a, f.name) for f in fields(a) if f.name != "aco"}, "aco": a.aco.nome, "tau": list(a.tau)} if a is not None else None)
+    if p.tipo != lt.TRELICA or not p.passo_chapa:            # a guardada antes de haver o critério não o tem, e fica com as medidas exatas
+        d.pop("passo_chapa")
+    if p.tipo == lt.TRELICA:
+        d["diagonais"] = [{**da_barra(q.barra), **{c: getattr(q, c) for c in DA_DIAGONAL}} for q in p.diagonais]
+    if not p.mesa_de_baixo:                          # as entradas já guardadas não têm o campo, e a assinatura delas não muda
+        d.pop("mesa_de_baixo")
     if p.cone_outro is not None:
         d["cone_outro"] = p.cone_outro
     if p.portico is not None:
         q = p.portico
         d["portico"] = {**{f.name: getattr(q, f.name) for f in fields(q)}, "misula_perfil": q.misula_perfil and q.misula_perfil.nome}
     if p.outra is not None:
-        d["outra"] = guardar(p.outra, limite, p.outra.vao or vao)
+        d["outra"] = guardar(replace(p.outra, mesa_de_baixo=False), limite, p.outra.vao or vao)          # a mesa dela sai da desta (`lt.na_outra_mesa`)
     return d
 
 
@@ -78,7 +82,8 @@ def ler(d: dict) -> lt.Parametros:
         return lt.Furacao(**{**{k: q for k, q in x.items() if k in campos}, "posicoes": [tuple(q) for q in x.get("posicoes", ())]}) if x else lt.Furacao()
     try:
         v.update(viga=da(d.get("viga")), pilar=da(d.get("pilar")), furos=dos(d.get("furos")), furos_mesa=dos(d.get("furos_mesa")),
-                 casos={k: tuple(x) for k, x in d.get("casos", {}).items()}, cone_outro=d.get("cone_outro"))
+                 casos={k: tuple(x) for k, x in d.get("casos", {}).items()}, cone_outro=d.get("cone_outro"),
+                 diagonais=[lt.Diagonal(da(x), **{c: x[c] for c in DA_DIAGONAL if c in x}) for x in d.get("diagonais", ())])
         if d.get("aco_chapa"):
             a = buscar_aco(d["aco_chapa"])
             v["aco_chapa"] = Aco(a.nome, a.fy, a.fu)
@@ -111,6 +116,7 @@ def por_a_outra(d: dict, casos: dict, detalhe_proprio: bool = False) -> None:
         if d.get("apoio") == lt.ALMA:                # atrás da alma do pilar está a outra viga
             d["enrijecedores"] = 0.0
         d["outra"] = {**copy.deepcopy(d), "casos": {k: [float(x) for x in casos.get(k, (0.0,) * 6)] for k in d["casos"]}}
+        d["outra"].pop("mesa_de_baixo", None)
 
 
 def montar(d: dict):

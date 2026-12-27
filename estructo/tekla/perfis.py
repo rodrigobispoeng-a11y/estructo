@@ -9,8 +9,8 @@ import re
 
 from estructo.modelo import perfis_metalicos as pm
 
-FORMA_DO_TEKLA = {"I": "I", "L": "L", "U": "U", "C": "Ue", "M": "TR", "RO": "TC"}       # PROFILE_TYPE (códigos da DSTV)
-FORMA_DO_CATALOGO = {"I": "I", "L": "L", "U": "U", "C": "U", "CC": "Ue", "P": "TR", "PD": "TC"}   # ProfileItemTypeEnum
+FORMA_DO_TEKLA = {"I": "I", "L": "L", "U": "U", "C": "Ue", "M": "TR", "RO": "TC", "T": "T"}       # PROFILE_TYPE (códigos da DSTV)
+FORMA_DO_CATALOGO = {"I": "I", "L": "L", "U": "U", "C": "U", "CC": "Ue", "P": "TR", "PD": "TC", "T": "T"}   # ProfileItemTypeEnum
 TOL_MEDIDA, TOL_CHAPA = 1.0, 0.35          # mm: o mesmo perfil nas tabelas dos dois programas (arredondamento de catálogo)
 MEDIDAS = ("height", "width", "web_thickness", "flange_thickness")
 
@@ -30,9 +30,11 @@ def _mesmo_nome(p, nome: str) -> bool:
 
 
 def parametrico(p) -> str:
-    """O nome que o Tekla monta pelas medidas, em mm."""
+    """O nome que o Tekla monta pelas medidas, em mm. No I de mesas diferentes, a de cima vem primeiro."""
+    if p.mesas:
+        return f"HI{_g(p.h)}-{_g(p.tw)}" + "".join(f"-{_g(t)}*{_g(b)}" for b, t in p.mesas)
     h, b, tw, tf = map(_g, (*_altura_e_largura(p), p.tw, p.tf))
-    return {"I": f"HI{h}-{tw}-{tf}*{b}", "L": f"L{h}*{b}*{tw}", "U": f"U{h}*{b}*{tw}", "Ue": f"CC{h}-{tw}-{_g(p.enrijecedor)}-{b}",
+    return {"I": f"HI{h}-{tw}-{tf}*{b}", "T": f"T{h}-{tw}-{tf}-{b}", "L": f"L{h}*{b}*{tw}", "U": f"U{h}*{b}*{tw}", "Ue": f"CC{h}-{tw}-{_g(p.enrijecedor)}-{b}",
             "TR": f"P{h}*{b}*{tw}", "TC": f"PD{h}*{tw}"}[p.forma]
 
 
@@ -46,8 +48,20 @@ def _numeros(nome: str) -> tuple:
     return tuple(float(n) for n in re.findall(r"\d+(?:\.\d+)?", nome.replace(",", ".")))
 
 
-def _diferenca(p, medidas: dict) -> float | None:
-    """0 = igual; None = outro perfil. A medida que o catálogo do Tekla não informa não decide."""
+def _mesas_do_nome(nome: str) -> tuple:
+    """As duas mesas do I paramétrico, na ordem de `Perfil.mesas`; vazio quando o nome não as traz."""
+    n = _numeros(nome)
+    return ((n[3], n[2]), (n[5], n[4])) if nome.upper().startswith("HI") and len(n) == 6 else ()
+
+
+def _diferenca(p, medidas: dict, mesas: tuple = ()) -> float | None:
+    """0 = igual; None = outro perfil. A medida que o catálogo do Tekla não informa não decide. O I de mesas diferentes só casa com outro igual:
+    o Tekla dá uma largura só, e as duas vêm do nome (`mesas`)."""
+    if p.mesas or mesas:
+        if len(p.mesas) != len(mesas) or abs(p.h - medidas["height"]) > TOL_MEDIDA or abs(p.tw - medidas["web_thickness"]) > TOL_CHAPA:
+            return None
+        fora = [abs(x - y) / tol for a, b in zip(p.mesas, mesas) for x, y, tol in zip(a, b, (TOL_MEDIDA, TOL_CHAPA))]
+        return sum(fora) if max(fora) <= 1.0 else None
     total, vistas = 0.0, 0
     for alvo, chave, tol in zip((*_altura_e_largura(p), p.tw, p.tf), MEDIDAS, (TOL_MEDIDA, TOL_MEDIDA, TOL_CHAPA, TOL_CHAPA)):
         v = float(medidas.get(chave) or 0.0)
@@ -67,8 +81,8 @@ def nome_no_tekla(nome: str, catalogo: dict | None) -> str:
     for q in (catalogo or {}).get("perfis", ()):
         if _mesmo_nome(p, q["nome"]):
             return q["nome"]
-        if p.forma not in ("I", "U"):
-            continue                                      # cantoneira e tubos: o paramétrico é a própria seção
+        if p.forma not in ("I", "U", "T") or p.mesas:
+            continue                                      # cantoneira, tubos e I de mesas diferentes: o paramétrico é a própria seção
         if _forma_do_item(q.get("tipo", "")) != p.forma:
             continue
         d = _diferenca(p, {k.lower(): v for k, v in q.get("medidas", {}).items()})
@@ -82,12 +96,12 @@ def _forma_do_item(tipo: str) -> str:
 
 
 def forma_da_peca(peca: dict, item: dict | None = None) -> str:
-    """A forma do Estructo (I, U, Ue, L, TR, TC) ou "" quando não é perfil que ele tenha. `item`: o perfil no catálogo do Tekla."""
+    """A forma do Estructo (I, T, U, Ue, L, TR, TC) ou "" quando não é perfil que ele tenha. `item`: o perfil no catálogo do Tekla."""
     achada = _forma_do_item((item or {}).get("tipo", "")) or FORMA_DO_TEKLA.get((peca.get("tipo_perfil") or "").upper(), "")
     if achada:
         return achada
     prefixo = re.match(r"[A-Za-z]*", peca.get("perfil") or "").group(0).upper()
-    return {"HI": "I", "WI": "I", "W": "I", "HP": "I", "CS": "I", "CVS": "I", "VS": "I", "L": "L", "U": "U", "CC": "Ue", "P": "TR",
+    return {"HI": "I", "WI": "I", "W": "I", "HP": "I", "CS": "I", "CVS": "I", "VS": "I", "L": "L", "T": "T", "WT": "T", "U": "U", "CC": "Ue", "P": "TR",
             "SHS": "TR", "RHS": "TR", "PD": "TC", "CHS": "TC", "TUBE": "TC", "O": "TC"}.get(prefixo, "")
 
 
@@ -108,25 +122,30 @@ def perfil_do_estructo(peca: dict, item: dict | None = None) -> tuple[str, bool]
         h = b = float(do_catalogo.get("diameter") or peca.get("diameter") or 0.0) or h or b
     if not (h and b) or not (tw or t):                     # peça sem as medidas: as do próprio nome paramétrico
         n = _numeros(nome)
-        if forma == "I" and len(n) == 4:
+        if forma in ("I", "T") and len(n) == 4:
             h, tw, tf, b = n
         elif len(n) == 3 and forma in ("L", "U", "TR"):
             h, b, tw = n
         elif len(n) == 2:
             h, tw, b = n[0], n[1], n[0]
+    mesas = _mesas_do_nome(nome) if forma == "I" else ()
+    if mesas:
+        h, tw = _numeros(nome)[:2]
+        b, tf = (max(v) for v in zip(*mesas))
     tw = tw or t
     tf = tf or tw
     if not (h and b and tw):
         return "", False
     medidas = dict(zip(MEDIDAS, (h, b, tw, tf)))
-    iguais = [(d, p.nome) for p in candidatos if (d := _diferenca(p, medidas)) is not None]
+    iguais = [(d, p.nome) for p in candidatos if (d := _diferenca(p, medidas, mesas)) is not None]
     if iguais:
         return min(iguais)[1], True
     def fora(p) -> float:
         """Quanto a altura e a largura se afastam; na cantoneira, com as abas trocadas também serve."""
         x, y = _altura_e_largura(p)
         return min(abs(c - h) / h + abs(d - b) / b for c, d in ((x, y), (y, x))[:2 if forma == "L" else 1])
-    perto = min(candidatos, key=lambda p: (fora(p) + 0.5 * abs(p.tw - tw) / tw + 0.5 * abs(p.tf - tf) / tf, p.nome))
+    # simétrico com simétrico e de mesas diferentes com de mesas diferentes, se houver
+    perto = min([p for p in candidatos if bool(p.mesas) == bool(mesas)] or candidatos, key=lambda p: (fora(p) + 0.5 * abs(p.tw - tw) / tw + 0.5 * abs(p.tf - tf) / tf, p.nome))
     return perto.nome, False
 
 

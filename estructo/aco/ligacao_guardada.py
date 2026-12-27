@@ -16,7 +16,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import na_altura, secao
 
 LIMITE, VAO = 5.0, 5.0                               # %, m: os de partida da calculadora
-ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "cone_outro", "vizinhas", "nos")
+ESPECIAIS = ("viga", "pilar", "aco_chapa", "furos", "furos_mesa", "ancoragem", "diagonais", "casos", "vao", "outra", "portico", "cone_outro", "vizinhas", "nos", "cantos_vivos")
 DA_DIAGONAL = tuple(f.name for f in fields(lt.Diagonal) if f.name != "barra")
 
 

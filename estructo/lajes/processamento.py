@@ -16,7 +16,9 @@ from dataclasses import dataclass, field, replace
 from estructo import criterios as cr
 from estructo.lajes import armacao as am
 from estructo.lajes import balanco as bl
+from estructo.lajes import cortante_macica as cmc
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import do_portico as ldp
 from estructo.lajes import esforcos as es
 from estructo.lajes import estribos_do_shaft as eds
 from estructo.lajes import faixas as fx
@@ -69,6 +71,7 @@ class LajeProcessada:
     pi: object = None                                        # PRE.23: `paineis_pi.VerificacaoPi`, sem `armacao`
     altura_alveolar: float = 0.0                             # m, painel mais capa
     gama_n: float = 1.0                                      # D-4172: γn da laje em balanço, já nos momentos
+    cortante: cmc.CortanteMacica | None = None               # D-4174: 19.4.1 da maciça; None sem seção fora dos apoios
 
     @property
     def ok(self) -> bool:
@@ -139,6 +142,10 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2642
         nervura_negativo_faixas=bool(_crit(projeto, edificio, "lajes_nervurada_negativo_faixas_tqs", pavimento.id)),     # D-2643
         linha_do_pilar_separada=bool(_crit(projeto, edificio, "lajes_nervurada_linha_do_pilar_tqs", pavimento.id)),     # D-2644
+        capitel_em_faixas=bool(_crit(projeto, edificio, "lajes_nervurada_capitel_faixas_tqs", pavimento.id)),    # D-4330
+        bitolas_pilar=tuple(b for b in _bitolas(projeto, edificio, "lajes_negativo_pilar_bitolas", pavimento.id)
+                            if b >= float(_crit(projeto, edificio, "lajes_negativo_pilar_bitola_minima", pavimento.id)) - 1e-9),
+        largura_minima_pilar=float(_crit(projeto, edificio, "lajes_negativo_pilar_largura_minima", pavimento.id)),
         negativo_percentuais=tuple(float(_crit(projeto, edificio, f"lajes_faixas_negativas_{k}", pavimento.id))
                                    for k in ("pm1", "pm2", "pc1", "pc2"))
         if bool(_crit(projeto, edificio, "lajes_faixas_negativas_tqs", pavimento.id)) else None,
@@ -172,6 +179,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         proc = vp.resolver_grelha(projeto, edificio, pavimento_id, ocorrencia)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     res = ProcessamentoLajes(pavimento_id, proc)
+    proc, avisos = ldp.com_o_portico(projeto, edificio, pavimento_id, proc)      # D-3944: no Modelo VI, os esforços do pórtico
+    res.avisos += avisos
     par = parametros(projeto, edificio, pav)
     lam = float(_crit(projeto, edificio, "lajes_lambda_uma_direcao", pav.id))
     malha = float(_crit(projeto, edificio, "grelha_espacamento_macica", pav.id))
@@ -217,7 +226,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
 
     from estructo.analitico import rampas
     juntas = rampas.juntas(edificio, pavimento_id, ocorrencia)
-    livre_do_balanco = float(_crit(projeto, edificio, "lajes_balanco_fracao_livre", pav.id))
+    livre_do_balanco = bl.fracao_do_criterio(projeto, edificio, pav)
     pilares_da_planta = functools.cache(lambda: [q[2] for q in _pilares_da_planta(edificio, pav)])
     da_laje = {}                                    # D-4172: id → (grelha, parâmetros) com o γn da laje em balanço
     recortadas = _macicas_recortadas(pav, ocorrencia, cob_viga, par.cobrimento, juntas)
@@ -373,6 +382,10 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
                 volvente=(edificio, pav, float(_crit(projeto, edificio, "lajes_volvente_cortina_fracao_as", pav.id)),
                           float(_crit(projeto, edificio, "lajes_volvente_cortina_extensao", pav.id)))
                 if volvente else None)
+    for laje in pav.lajes:
+        lp = res.lajes.get(laje.id)
+        if laje.id in da_laje and lp is not None and lp.erro is None and lp.armacao is not None and not lp.radier:
+            _cortante_da_macica(lp, pt.ler(laje, pav.id, ocorrencia), pav, *da_laje[laje.id], pilares_da_planta())
     for lp in res.lajes.values():
         if lp.partes and lp.erro is None:            # D-2914: o momento negativo onde os lados e a continuidade não chegam
             try:
@@ -385,7 +398,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.armacao.avisos += novos
             lp.avisos += novos
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
-        _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
+        _colapso(res, projeto, edificio, pav, res.grelha, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
     forma = str(_crit(projeto, edificio, "lajes_nervurada_estribo_forma", pav.id))      # D-2547: só muda o desenho e o comprimento
     for lp in res.lajes.values():
@@ -1402,6 +1415,20 @@ def _gama_n_do_balanco(lp, lida, pav, pilares, fracao: float) -> float:
     if h < bl.H_MINIMA - 1e-9:
         lp.avisos.append(f"h = {h * 100:g} cm abaixo dos 10 cm que a norma pede na laje em balanço (13.2.4.1): aumente a espessura")
     return valor
+
+
+def _cortante_da_macica(lp, lida, pav, proc, par, pilares) -> None:
+    """D-4174: VSd ≤ VRd1 (19.4.1) na maciça, sem armadura transversal; a que não atende sai com aviso."""
+    d = min((c.d for c in lp.dimensionamento.camadas), default=0.0)
+    if d <= 0:
+        return
+    zonas = cmc.zonas_dos_apoios(pav, lida.contorno, pilares, getattr(lida, "capiteis_macica", None) or (), d)
+    lp.cortante = c = cmc.verificar(proc, lp.laje_id, d, par.fck, zonas)
+    if c is not None and not c.ok:
+        def br(v: float) -> str:
+            return f"{v:.2f}".replace(".", ",")
+        lp.avisos.append(f"força cortante (NBR 6118, 19.4.1): VSd = {br(c.v)} kN/m > VRd1 = {br(c.vrd1)} kN/m em ({br(c.ponto[0])}; {br(c.ponto[1])}) "
+                         f"({c.combinacao}): aumente a espessura ou arme a laje para o cortante")
 
 
 def _continuidades(res, par, submultiplo: bool, minimo: int, fracao: float, dobra_vao: bool = True,

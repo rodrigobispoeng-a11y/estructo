@@ -646,7 +646,8 @@ DESCRICAO_LAJE_ALVEOLAR = DescricaoObjeto("Laje", "laje_alveolar", (
     *(p for p in DESCRICAO_LAJE.propriedades if p.chave in ("nome", "rebaixo", "nivel_auxiliar")),
     Propriedade("tipo", "Tipo", "Seção", CALCULADO, calcular=lambda o: o.get("tipo")),
     Propriedade("nervura_forma", "Painel", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
-    Propriedade("nervura_capa", "Capa", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.03, casas=1),
+    Propriedade("nervura_capa", "Capa", "Painéis", NUMERO, grandeza="dimensao_secao", minimo=0.0, casas=1,
+                ajuda="Concretada no local. Zero: laje sem capa. Com capa, 3 cm ou mais."),
     Propriedade("nervura_altura", "Altura total", "Painéis", CALCULADO, calcular=lambda o: o.get("nervura_altura")),
     Propriedade("nervura_angulo", "Direção", "Painéis", NUMERO, grandeza="angulo", casas=1,
                 ajuda="Direção do comprimento dos painéis, do eixo x da planta, anti-horário. Mudar redistribui os painéis."),
@@ -2486,6 +2487,8 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
         *lados,
         aco,
         Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),
+        *([Propriedade("biseis", "Bisel da borda", "Chapa", CALCULADO, calcular=lambda o: o.get("biseis"), ajuda="O ângulo do corte com o esquadro; as medidas são as do meio da espessura")]
+          if any(o.obj.biseis for o in objetos) else []),
         Propriedade("furos", "Furos", "Chapa", CALCULADO, calcular=lambda o: o.get("furos"), ajuda="Os parafusos que passam pela chapa abrem os furos dela"),
         *trabalho,
         Propriedade("massa", "Massa", "Chapa", CALCULADO, calcular=lambda o: o.get("massa"), ajuda="Sem descontar os furos"),
@@ -2517,6 +2520,8 @@ class AtributosChapaMetalica(_DetalheMetalico):
             return self._lado(chave)
         if chave == "massa":
             return f"{formatar_numero(ps.massa(self.edificio, ps.CHAPA, self.obj), 2)} kg"
+        if chave == "biseis":
+            return ", ".join(f"{formatar_numero(abs(g), 1)}°" for _k, g in self.obj.biseis) or "—"
         if chave == "furos":
             return str(len(furos_da_chapa(self.edificio, self.obj)) + len(self.obj.oblongos) or "—")
         if chave == "dobras":

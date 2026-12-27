@@ -12,3 +12,5 @@ força no filete da borda, com enrijecedor atrás. O pilar de tubo ou Ue saía �
 Testes: `tests/test_chapa_soldada_na_alma_met25q.py`, com as contas à mão. Capturas: `tools/bench/capturar_met25q.py`.
 
 Pendências: a parede do pilar de tubo; a chapa soldada na mesa do pilar à flexão.
+
+Telas aprovadas pelo Eng. Rodrigo em 27/12/2026.

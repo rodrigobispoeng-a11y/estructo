@@ -175,11 +175,12 @@ class Ligacao:
     flambagem: int = 5                                      # quantos modos; 0 = não calcular
     tubos: list[TuboRasgado] = field(default_factory=list)
     apoio: ApoioEmTubo | None = None                        # o banzo ou pilar em tubo
+    em_faces: dict[str, float] = field(default_factory=dict)        # m, o diâmetro das vigas em tubo redondo, soldadas de topo
 
     @property
     def redondos(self) -> set[str]:
         """As barras em tubo redondo, que na malha são faces planas e no desenho, um corpo só."""
-        return {q.barra for q in self.tubos if q.redondo} | ({self.apoio.barra} if self.apoio and self.apoio.parede.redondo else set())
+        return {q.barra for q in self.tubos if q.redondo} | ({self.apoio.barra} if self.apoio and self.apoio.parede.redondo else set()) | set(self.em_faces)
 
     def peca(self, nome: str) -> Peca:
         for p in self.pecas:

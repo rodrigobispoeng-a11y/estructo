@@ -46,6 +46,7 @@ from estructo.aco import ligacao_guardada as gd
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import ligacao_viga_u_e_tubo as ut
 from estructo.aco import ligacoes as lig
 from estructo.aco import parede_do_tubo as pt
 from estructo.aco import rigidez_ligacao as rl
@@ -111,6 +112,11 @@ NOTA_U = ("Viga em perfil U (D-3521): a chapa fica nas costas dela e a força co
 NOTA_U_LIVRE = ("Sem travamento, essa excentricidade torce a ponta da viga, e a chapa e os parafusos resistem sozinhos. Se a laje, a telha ou as terças impedem a torção, marque "
                 "«Travada contra a torção».")
 NOTA_U_TRAVADA = "A viga foi dada como travada: a torção vai para a laje, a telha ou as terças, que têm de estar presas nela e não são conferidas aqui."
+_NOTA_VIGA_EM_TUBO = "Viga em tubo (D-4370): cada parede tem um filete só, por fora, porque por dentro não há acesso. Na malha, {}."
+NOTAS_DE_TOPO = {
+    "U": ("Viga em perfil U (D-4370): os esforços entram no centro de gravidade do perfil, e a ligação resiste à torção que isso dá. A chapa de topo e os furos dela se "
+          "centram na alma do U, como no modelo 3D."),
+    "TR": _NOTA_VIGA_EM_TUBO.format("os cantos são vivos"), "TC": _NOTA_VIGA_EM_TUBO.format("o tubo tem 12 faces planas de mesma área")}
 NOTA_RECORTE = ("Viga em viga (D-3234): o cortante chega na face da alma da viga de apoio, que fica presa nas duas pontas do trecho. A torção e a flexão que ela leva no vão, e a "
                 "flambagem lateral da viga recortada, são conferidas no dimensionamento das barras. Com raio zero, arredonde os cantos do recorte na fabricação.")
 NOTA_REFORCO = ("Reforço da alma (D-4048): a alma não se solda na chapa de topo, e a força passa toda pelas chapas de reforço, soldadas nela só por um lado cada uma. "
@@ -230,7 +236,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._casos_por_barra = False
         self._abertas: dict[str, lt.Diagonal] = {}            # MET.29h: as barras da treliça como vieram do projeto, com o que a tabela não mostra
         self._perfil_da_forma = {f: perfil for f, (_, perfil) in BANZOS.items()} | {lt.VIGA: PERFIL_DE_APOIO}
-        self._forma_do_apoio, self._vigas_em_u = "I", False
+        self._forma_do_apoio, self._formas_da_viga = "I", ()
         self.casos_de_exemplo = True                          # até o usuário mexer nos esforços
         self.pode_fechar = lambda: True                       # MET.29: a ligação do projeto pergunta pelo que não foi guardado
         self.u_f, self.u_m = (un.unidade_de_apresentacao(g) for g in ("forca", "momento"))
@@ -297,6 +303,7 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._espera.timeout.connect(self.atualizar_previa)
         self._preenchendo = False
         self._listar_apoios()
+        self._listar_vigas()
         self.sugerir()
         self._ligar(entrada)
         self.atualizar_previa()
@@ -1103,17 +1110,17 @@ class CalculadoraLigacaoMetalica(QWidget):
         return self.tipo.currentData() == lt.CHAPA_SIMPLES and pf.catalogo()[self.viga.currentText()].forma == "U"
 
     def _listar_vigas(self) -> None:
-        """A viga em perfil U só entra na chapa simples."""
-        com_u, atual = self.tipo.currentData() == lt.CHAPA_SIMPLES, self.viga.currentText()
-        if com_u == self._vigas_em_u:
+        """A viga em perfil U e a em tubo só entram nos tipos que as aceitam."""
+        formas, atual = tuple(f for f, tipos in ut.TIPOS_DA_VIGA.items() if self.tipo.currentData() in tipos), self.viga.currentText()
+        if formas == self._formas_da_viga:
             return
-        self._vigas_em_u = com_u
+        self._formas_da_viga = formas
         self.viga.blockSignals(True)
         self.viga.clear()
-        self.viga.addItems([*_nomes_dos_perfis("I"), *(_nomes_dos_perfis("U") if com_u else ())])
+        self.viga.addItems([n for f in (VIGA_I_OU_T, *formas) for n in _nomes_dos_perfis(f)])
         self.viga.setCurrentText(atual if self.viga.findText(atual) >= 0 else VIGA_DE_PARTIDA)
         self.viga.blockSignals(False)
-        if not com_u and self._la is not None and self._la.viga.secao.forma == "U":            # a do lado que não está nos campos
+        if self._la is not None and self._la.viga.secao.forma in set(ut.TIPOS_DA_VIGA) - set(formas):            # a do lado que não está nos campos
             self._la = replace(self._la, viga=replace(self._la.viga, secao=secao(VIGA_DE_PARTIDA)), travada=False)
 
     def _listar_perfis(self) -> None:
@@ -2441,6 +2448,9 @@ class CalculadoraLigacaoMetalica(QWidget):
             notas.append(("", NOTA_DOIS_LADOS))
         if self._viga_em_u():
             notas.append(("", NOTA_U.format(torcao=NOTA_U_TRAVADA if self.travada.isChecked() else NOTA_U_LIVRE)))
+        if self.tipo.currentData() in (lt.TOPO, lt.SOLDADA):
+            formas = [secao(self.viga.currentText()).forma, *([self._la.viga.secao.forma] if self._dois() else [])]
+            notas += [("", NOTAS_DE_TOPO[forma]) for forma in dict.fromkeys(formas) if forma in NOTAS_DE_TOPO]
         if self._apoio() == lt.VIGA:
             notas.append(("", NOTA_RECORTE))
             if any(p.nome.startswith(lt.CHAPA_DA_ALMA) for p in r.ligacao.pecas):

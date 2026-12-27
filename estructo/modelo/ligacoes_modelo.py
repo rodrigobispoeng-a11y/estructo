@@ -802,6 +802,8 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     nomes = {chave: o.id for chave, o in feito.objetos().items()}
     for s in feito.soldas.values():                              # nas do edifício a peça é o id
         s.principal, *s.secundarias = [nomes.get(i, i) for i in (s.principal, *s.secundarias)]
+    for g in feito.parafusos.values():
+        g.trocar_ids(nomes)
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
 
@@ -843,6 +845,8 @@ def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, 
                     faltam.add(chave)
                     continue
             o.principal, o.secundarias = onde.get(o.principal, o.principal), [onde.get(i, i) for i in o.secundarias]
+        if isinstance(o, ps.ParafusosMetalicos):
+            o.trocar_ids(onde)
         velha = antigas.get(o.id)
         if velha is not None and isinstance(o, ps.SoldaMetalica):
             o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha

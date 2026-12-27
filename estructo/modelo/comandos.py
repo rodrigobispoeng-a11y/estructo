@@ -449,7 +449,8 @@ FORA_DA_COPIA = {
     "Pilar": {"x", "y", "angulo", "insercao", "nasce_pavimento_id", "morre_pavimento_id", "lances"},
     "Viga": {"pontos", "apoios", "alinhamento", "excentricidade"},
     "Laje": {"contorno", "furos", "estacas", "vigas_contorno", "ponto_titulo", "marcas_nivel",
-             "cargas_lineares", "rampa", "rampa_apoiada", "nivel_inicio", "nivel_fim"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
+             "cargas_lineares", "rampa", "rampa_apoiada", "nivel_inicio", "nivel_fim",
+             "bordas_articuladas", "bordas_livres"},             # K.4d: a parede tem lugar na planta, não passa para outra laje
     "Escada": {"pontos", "apoios"},                    # K.10b: os apoios são do lugar da escada
     # Q.2b: posição e pilares são do lugar, não passam adiante; Q.5e: a edição da treliça cita os pilares deste bloco
     "BlocoEstacas": {"origem", "angulo", "pilares", "edicao_trelica", "sondagem"},
@@ -881,6 +882,7 @@ def _assentar_no_painel(edificio, pav_id: str, laje, ponto, ignorar: Iterable[st
     laje.contorno, laje.vigas_contorno = list(achado[0]), list(achado[1])
     laje.ponto_titulo, laje.deslocamento_titulo, laje.marcas_nivel = None, None, None
     laje.faixas_editadas = []                            # eram do contorno antigo
+    laje.bordas_articuladas, laje.bordas_livres = [], []
     laje.furos = [f for f in laje.furos if pg.contido_estritamente(f, laje.contorno)]
     laje.cargas_lineares = [c for c in laje.cargas_lineares if len(c.pontos) < 2
                             or el._linha_sobre_a_laje(c.pontos, laje.contorno, laje.furos)]
@@ -1250,6 +1252,8 @@ def estender(edificio, ids: Iterable[str], caixa, dx: float, dy: float, paviment
                 aneis = [depois.contorno]
                 if isinstance(obj, el.Laje):
                     depois.furos = [esticar(f) for f in obj.furos]
+                    depois.bordas_articuladas = [esticar(b, True) for b in obj.bordas_articuladas]     # como o contorno (D-4284)
+                    depois.bordas_livres = [esticar(b, True) for b in obj.bordas_livres]
                     aneis += depois.furos
                     for carga in depois.cargas_lineares:     # K.4d: os pontos da parede dentro da caixa andam junto
                         carga.pontos = esticar(carga.pontos)
@@ -2490,7 +2494,7 @@ _COTAS_ESCALA = ("Cota linear", "Cota alinhada", "Cota angular", "Cota de arco",
 
 
 CAMPOS_GEOMETRIA = ("x", "y", "angulo", "pontos", "contorno", "furos", "ponto_titulo", "cargas_lineares", "estacas", "capiteis_macica",
-                    "bordas_articuladas", "faixas_editadas")
+                    "bordas_articuladas", "bordas_livres", "faixas_editadas")
 
 
 def _por_geometria(obj, geo: dict) -> None:

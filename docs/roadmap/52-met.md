@@ -221,7 +221,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.22b10 Rasgos dos tubos no 3D, no IFC e no CNC (D-3750)
 - [x] MET.22b11 Chapas de nó do contraventamento menores: ponto de trabalho junto da viga, solda e folgas menores, medidas de 5 em 5 mm e o pilar com a excentricidade (D-3751 e D-3752)
 - [x] MET.22b3 Suporte de terça nas pranchas (D-3162): feito na MET.9m e na MET.22h
-- [x] MET.22h [validação] No 3D com as peças exatas, a ponta típica sai cortada também na viga inclinada e no perfil com a outra ponta lançada; suportes de terça e de longarina com nome «DET. XX», quadro e detalhe próprios (D-3241)
+- [x] MET.22h [validação] No 3D com as peças exatas, a ponta típica sai cortada também na viga inclinada e no perfil com a outra ponta lançada; suportes de terça e de longarina com nome «DET. XX», quadro e detalhe próprios (D-3241). Pronto com ok visual
 - [x] MET.22c Ligação típica do detalhe verificada pelo motor da calculadora «Ligação metálica» (D-3160)
 - [x] MET.22e «Gerar detalhamento» com o que detalhar: uma ligação e as vistas dela (padrão por tipo), peças, conjuntos ou chapas escolhidas, ou todas as chapas da obra (pedido de 25/12/2026). Com a folha por conjunto de peças: uma por folha em A4, A3 ou A2, ou várias em A2 ou A1
 - [x] MET.22g Grupos de peças com nome (incluir, excluir, ocultar, bloquear, reexibir) e vistas de desenho por grupo, seleção, eixo ou região, com caixa de largura, altura e profundidade; escolhidas numa lista no «Gerar detalhamento» (pedidos de 25/12/2026)

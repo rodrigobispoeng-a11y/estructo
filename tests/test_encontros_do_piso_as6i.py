@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import math
 
 import pytest
 
@@ -12,7 +13,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo import macros_piso as mp
 from tests.test_abertura_poligonal_as6e import _com, _de_cima
-from tests.test_encontros_antigos_do_piso_as6h import XADREZ, _atual, _encontros, _ret, _vigas_em_trechos
+from tests.test_encontros_antigos_do_piso_as6h import XADREZ, _atual, _encontros, _ret, _verticais, _vigas_em_trechos
 from tests.test_macros_metalicas_met20d import _por
 from tests.test_piso_metalico_as6 import CANTOS, COTA, PERFIL, _mezanino
 
@@ -58,6 +59,30 @@ def test_a_dobra_do_perfil_nao_e_borda_do_furo():
         return [x.texto for x in cf.conferir(e) if x.tipo == cf.BORDA]
     assert casos(23.0) == casos(27.0) == []
     assert len(casos(29.0)) == 1
+
+
+@pytest.mark.parametrize("nome, tf", [("W 310 × 97,0", 15.4), (U, 3.0)])
+@pytest.mark.parametrize("dist, acusa", [(18.0, True), (24.0, False)])
+def test_a_ponta_cortada_em_angulo_continua_sendo_borda(nome, tf, dist, acusa):
+    """Ponta cortada a 45° no plano vertical e parafuso de 5/8" na mesa, a `dist` mm do corte na meia espessura: 18 mm faltam para os 22 mm e 24 bastam. A face mais comprida
+    da mesa passa do corte tf/2 (7,7 mm no W 310 × 97,0), e esse pedaço não conta."""
+    from estructo.modelo.pecas_soldadas import ChapaMetalica, ParafusosMetalicos
+    from estructo.modelo.perfis_metalicos import perfil
+    e, h = _mezanino()[1], perfil(nome).h / 1000
+    b = bm.BarraMetalica("VU", inicio=(0.0, 6.0, COTA - h / 2), fim=(3.0, 6.0, COTA - h / 2), perfil=nome, funcao="Barra")
+    vizinha = bm.BarraMetalica("VV", inicio=(0.0, 9.0, COTA - h / 2), fim=(3.0, 9.0, COTA - h / 2), perfil=nome, funcao="Barra")
+    e.barras_metalicas += [b, vizinha]
+    y = 6.0 + (0.08 if perfil(nome).forma == "I" else 0.0)
+    zm = COTA - tf / 2000                                             # a meia espessura da mesa
+    x, n = 1.5, (math.sqrt(0.5), 0.0, math.sqrt(0.5))
+    corte = x + dist / 1000                                          # em x, nessa cota; o plano passa por (corte, zm)
+    no_eixo = (corte + (zm - (COTA - h / 2)), 6.0, COTA - h / 2)
+    e.ligacoes_metalicas.append(lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.id, vizinha.id], cortes=[(b.id, no_eixo, (3.2, 6.0, COTA - h / 2), n)]))
+    ch = ChapaMetalica("CH", origem=(x, y, COTA + 0.003), u=(1.0, 0.0, 0.0), v=(0.0, 1.0, 0.0), contorno=[(-60.0, -60.0), (60.0, -60.0), (60.0, 60.0), (-60.0, 60.0)],
+                       espessura=6.0)
+    e.chapas_metalicas.append(ch)
+    e.parafusos_metalicos.append(ParafusosMetalicos("PB", lugares=[(x, y, COTA)], direcao=(0.0, 0.0, -1.0), diametro='5/8"', pecas=[ch.id, b.id]))
+    assert [q.texto for q in cf.conferir(e) if q.tipo == cf.BORDA] == (["furo a 18 mm da borda; mínimo 22 mm"] if acusa else [])
 
 
 def test_a_peca_que_nao_fecha_nao_para_a_conferencia(monkeypatch):
@@ -122,6 +147,47 @@ def test_a_ordem_do_piso_e_da_viga_nao_muda_as_nervuras():
     assert feitos[0] == feitos[1]
 
 
+@pytest.mark.parametrize("como", ["apagar", "baixar", "afastar"])
+def test_a_viga_que_sai_do_lugar_devolve_as_nervuras(como):
+    """Com a viga de x = 1,5 m as nervuras do primeiro vão são duas, uma de cada lado dela. Sem ela, ou com ela 0,9 m mais baixa ou fora do piso, voltam a ir de uma viga à outra."""
+    e = _mezanino((0.0, 3.0, 6.0))[1]
+    c = _por(e, cj.PISO, CANTOS, **XADREZ)
+    antes = _tudo(e)
+    b = _viga("VS", (1.5, 0.0), (1.5, 4.0))
+    _criar(e, b)
+    com, k = _tudo(e), len(e.barras_metalicas) - 1
+    while e.barras_metalicas[k].id != b.id:
+        k -= 1
+    if como == "apagar":
+        dif = cm.Diferenca("Apagar", e.id, (), (), (cm.Entrada(b.id, "BarraMetalica", "", k, b),))
+    else:
+        n, (dy, dz) = copy.deepcopy(b), ((0.0, -0.9) if como == "baixar" else (8.0, 0.0))
+        n.inicio, n.fim = ((x, y + dy, z + dz) for x, y, z in (n.inicio, n.fim))
+        dif = cm.Diferenca("Mover", e.id, (), (cm.Entrada(b.id, "BarraMetalica", "", k, antes=copy.deepcopy(b), depois=n),), ())
+    dif = lm.ajustar_ligacoes(e, dif)
+    cm.aplicar(e, dif)
+    assert _tudo(e) == antes and _encontros(e, c) == []
+    cm.aplicar(e, dif.inversa())
+    assert _tudo(e) == com
+
+
+@pytest.mark.parametrize("nome, longe", [(U, 30.0), ("TQ 90 × 3,75", 40.0), ("W 200 × 15,0", 15.0)])
+def test_o_parafuso_sai_de_cima_da_viga_nova(nome, longe):
+    """Parafuso de 1/2": a chave pede 22,05 mm. Do eixo do U de mesa de 50 ao parafuso, 25 + 22,05 = 47,05 mm; do TQ 90, 45 + 22,05 = 67,05; da alma de 4,3 mm do W 200 × 15,0,
+    2,15 + 22,05 = 24,2. A viga entra a `longe` mm do eixo de um parafuso, menos que isso, e ele sai dali."""
+    from estructo.modelo.perfis_metalicos import perfil
+    pede = {"I": perfil(nome).tw / 2}.get(perfil(nome).forma, perfil(nome).b / 2) + 22.05
+    e = _mezanino((0.0, 3.0, 6.0))[1]
+    c = _por(e, cj.PISO, CANTOS, diametro='1/2"')
+    alvo = min((q for q in _verticais(e, c) if q[0] < 0.1), key=lambda q: abs(q[1] - 2.0))
+    y, z = alvo[1] + longe / 1000, COTA - perfil(nome).h / 2000
+    b = bm.BarraMetalica("VS", inicio=(0.0, y, z), fim=(3.0, y, z), perfil=nome, funcao="Barra")
+    _criar(e, b)
+    assert min(abs(q[1] - y) for q in _verticais(e, c) if q[0] < 0.1) * 1000 >= pede - 0.01
+    # sem ligação, a mesa do I ainda entra na da viga de apoio e o parafuso cai na borda dela; quem recorta essa mesa é a ligação
+    assert [x for x in _encontros(e, c, mais=[b.id]) if perfil(nome).forma != "I" or x[0] != cf.BORDA] == []
+
+
 def test_viga_longe_do_piso_nao_o_refaz():
     e = _mezanino((0.0, 3.0, 6.0))[1]
     _por(e, cj.PISO, CANTOS, **XADREZ)
@@ -154,7 +220,17 @@ def test_a_borda_perto_da_viga_de_concreto_diz_a_que_distancia_ficar():
         eixos = {round(b.inicio[0], 3) for b in e.barras_metalicas if b.id in c.barras.values() and abs(b.inicio[0] - b.fim[0]) < 1e-6}
         assert eixos == ({1.735, 2.45} if cabe else {2.45})
         avisos = " ".join(mp.piso(c, cj.conferir(c.tipo, c.parametros), e).avisos)
-        assert ("183 mm da face da de concreto" in avisos) != cabe
+        assert ("183 mm da face dela" in avisos) != cabe
+
+
+def test_sem_chumbador_do_requadro_vale_a_distancia_de_sempre():
+    """As laterais são vigas do pavimento, em y = 1,05 e 2,05 m, que já existem: o requadro só tem a travessa, sem placa na viga de concreto, e ela entra."""
+    _p, e = _mezanino()
+    v = min(e.pavimentos[1].vigas, key=lambda q: abs(q.pontos[0][0] - 1.5))
+    v.perfil, v.b, v.h = "", 0.20, 0.50
+    e.barras_metalicas += [_viga(f"VL{k}", (1.5, y), (3.0, y)) for k, y in enumerate((1.05, 2.05))]
+    c = _atual(e, _com(e, _por(e, cj.PISO, CANTOS, requadro=cj.SEMPRE), _ret(1.72, 1.1, 2.4, 2.0)))
+    assert "A1T1" in c.barras and not any("da face dela" in t for t in mp.piso(c, cj.conferir(c.tipo, c.parametros), e).avisos)
 
 
 @pytest.mark.parametrize("d, t, livre", [('1/2"', 8.0, 82.7), ('3/4"', 6.35, 109.1)])

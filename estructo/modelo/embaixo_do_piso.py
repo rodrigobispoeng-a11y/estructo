@@ -59,7 +59,6 @@ class Embaixo:
         from estructo.aco.conferencia_modelo import raio_da_chave
         from estructo.aco.fabricacao import PARAFUSOS
         from estructo.aco.ligacoes import borda_minima
-        from estructo.modelo.perfis_metalicos import perfil
         db = PARAFUSOS[diametro][0]
         gira, porca = raio_da_chave(db) / 1000.0, PORCA * db / 1000.0
         faces, saida = [], []                                # o que cada peça ocupa ao longo da viga; e já com a folga
@@ -70,8 +69,8 @@ class Embaixo:
             L = math.hypot(s1 - s0, y1 - y0)
             if not -JUNTO <= y0 <= meia + JUNTO or L < 1e-6 or y1 - y0 < max(DEITADA * L, meia):
                 continue
-            seno, p = (y1 - y0) / L, perfil(v.perfil) if v.perfil else None
-            m = p.tw / 2000.0 if p is not None and p.forma == "I" and self.z - v.topo < 0.005 else v.meia
+            seno = (y1 - y0) / L
+            m = _meia_embaixo(v, self.z)
             s = s0 + (s1 - s0) * (fora - y0) / (y1 - y0)
             faces.append((s - m / seno, s + m / seno))
             saida.append((s - (m + gira) / seno, s + (m + gira) / seno))
@@ -120,6 +119,13 @@ class Embaixo:
         return [(float(x), float(y)) for x, y in juntas]
 
 
+def _meia_embaixo(v, z: float) -> float:
+    """m do eixo da viga ao que ela ocupa embaixo da mesa em `z`: meia alma no I que encosta nela por cima, a meia largura nos outros."""
+    from estructo.modelo.perfis_metalicos import perfil
+    p = perfil(v.perfil) if v.perfil else None
+    return p.tw / 2000.0 if p is not None and p.forma == "I" and z - v.topo < 0.005 else v.meia
+
+
 def do_piso(s, edificio, sem=(), mais=None) -> Embaixo:
     """O que há embaixo do piso resolvido `s`. `sem`: os ids que não contam, os da macro que se refaz; `mais`: o `Feito` dela."""
     from estructo.modelo import requadro_piso
@@ -151,7 +157,6 @@ def sem_as(de: float, ate: float, faixas) -> list[tuple[float, float]]:
 
 # --- a ligação e a viga lançadas depois ----------------------------------------------------------------------------------------------------
 PERTO_DO_PARAFUSO = 0.08         # m em planta
-NA_ALMA = 0.020                  # m do eixo da viga nova em que ela fica embaixo do parafuso
 E_NERVURA = re.compile(r"PL\d+\.\d+N\d+")
 
 
@@ -168,19 +173,23 @@ def _das_ligacoes(novas, agora):
     arvore = cKDTree(pontos[:, :2])
 
     def perto(_c, meus, _nervuras) -> bool:
-        return bool(meus) and any(-0.02 < p[2] - pontos[k][2] < DESCE + 0.10 for p, ks in zip(meus, arvore.query_ball_point([q[:2] for q in meus], PERTO_DO_PARAFUSO)) for k in ks)
+        return bool(meus) and any(-0.02 < p[2] - pontos[k][2] < DESCE + 0.10 for (p, _d), ks in zip(meus, arvore.query_ball_point([q[:2] for q, _d in meus], PERTO_DO_PARAFUSO)) for k in ks)
     return perto
 
 
 def _das_vigas(edificio, agora, ids):
-    """Se uma das vigas ou barras `ids`, criadas ou mudadas, passa a ocupar o lugar de uma nervura do piso ou a ficar embaixo de um parafuso dele (D-4432);
-    None quando nenhuma está em nível."""
+    """Se uma das vigas ou barras `ids`, criadas ou mudadas, passa a ocupar o lugar de uma nervura do piso ou a ficar embaixo de um parafuso dele, ou se a apagada ou
+    tirada do lugar era onde uma nervura parava ou um parafuso se prendia (D-4432); None quando nenhuma está em nível."""
     from shapely.geometry import LineString, Point
 
+    from estructo.aco.conferencia_modelo import raio_da_chave
+    from estructo.aco.fabricacao import PARAFUSOS
     from estructo.modelo.macros_piso import DA_MESA, NIVEL, vigas
     antes = {(v.id, v.ocorrencia, v.a, v.b): v for v in vigas(_so_estas(edificio, ids))}
-    novas = [v for v in vigas(_so_estas(agora, ids)) if antes.get((v.id, v.ocorrencia, v.a, v.b)) != v]
-    if not novas:
+    depois = {(v.id, v.ocorrencia, v.a, v.b): v for v in vigas(_so_estas(agora, ids))}
+    novas = [v for k, v in depois.items() if antes.get(k) != v]
+    idas = [(LineString([v.a, v.b]), v) for k, v in antes.items() if k not in depois or abs(depois[k].topo - v.topo) > NIVEL]
+    if not (novas or idas):
         return None
     ja = [(LineString([v.a, v.b]), v.topo) for v in antes.values()]
     eixos = [(LineString([v.a, v.b]), v) for v in novas]
@@ -188,12 +197,15 @@ def _das_vigas(edificio, agora, ids):
 
     def esbarra(c, meus, nervuras) -> bool:
         proprias = set(c.barras.values())
+        if any(v.id not in proprias and (any(abs(z1 - v.topo) < 2 * NIVEL and e.distance(Point(q)) < v.meia + DA_MESA + 0.005 for linha, _z0, z1 in nervuras for q in linha.coords)
+                                         or any(-0.003 < p[2] - v.topo < ALCANCE and e.distance(Point(p[:2])) < v.meia for p, _d in meus)) for e, v in idas):
+            return True
         for linha, z0, z1 in nervuras:
             if any(v.id not in proprias and z0 - 0.005 < v.topo <= z1 + NIVEL and q.intersects(linha) for q, v in em_planta):
                 return True
         # o apoio que só muda de perfil já estava embaixo dos parafusos dele
-        return any(v.id not in proprias and -0.003 < p[2] - v.topo < ALCANCE + 0.10 and e.distance(Point(p[:2])) < NA_ALMA
-                   and not any(abs(t - v.topo) < ALCANCE and x.distance(Point(p[:2])) < v.meia for x, t in ja) for p in meus for e, v in eixos)
+        return any(v.id not in proprias and -0.003 < p[2] - v.topo < ALCANCE + 0.10 and e.distance(Point(p[:2])) < _meia_embaixo(v, v.topo) + raio_da_chave(PARAFUSOS[d][0]) / 1000
+                   and not any(abs(t - v.topo) < ALCANCE and x.distance(Point(p[:2])) < v.meia for x, t in ja) for p, d in meus for e, v in eixos)
     return esbarra
 
 
@@ -217,7 +229,7 @@ def acompanhar_ligacoes(edificio, dif):
     from estructo.modelo import conjuntos_metalicos as cj
     mudam = [(e, x) for e in (*dif.criados, *dif.alterados) if (x := e.depois or e.objeto) is not None]
     novas = [x for e, x in mudam if e.tipo == "LigacaoMetalica"]
-    perfis = {x.id for e, x in mudam if e.tipo == "Viga" or e.tipo == "BarraMetalica" and x.funcao not in bm.FORA_DO_PORTICO}
+    perfis = {x.id for e, x in (*mudam, *((e, e.antes or e.objeto) for e in dif.apagados)) if e.tipo == "Viga" or e.tipo == "BarraMetalica" and x.funcao not in bm.FORA_DO_PORTICO}
     if not (novas or perfis) or not any(c.tipo == cj.PISO for c in edificio.conjuntos_metalicos):
         return dif
     from estructo.modelo.guarda_corpo_no_piso import acompanhar, como_fica
@@ -231,7 +243,7 @@ def acompanhar_ligacoes(edificio, dif):
     barras = {b.id: b for b in agora.barras_metalicas if b.funcao == bm.NERVURA}
 
     def pede(c) -> bool:
-        meus = [p for i in c.criadas.values() if i in grupos and abs(grupos[i].direcao[2]) > 0.5 for p in grupos[i].lugares]
+        meus = [(p, grupos[i].diametro) for i in c.criadas.values() if i in grupos and abs(grupos[i].direcao[2]) > 0.5 for p in grupos[i].lugares]
         return any(t(c, meus, nervuras) for nervuras in (_nervuras(c, chapas, barras),) for t in testes)
     # o guarda-corpo primeiro: o piso se recorta nos montantes dele
     for c in sorted(podem, key=lambda x: x.tipo == cj.PISO):

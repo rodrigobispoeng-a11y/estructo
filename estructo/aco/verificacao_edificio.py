@@ -26,7 +26,7 @@ from estructo.aco.materiais import E, Aco
 from estructo.aco.materiais import aco as buscar_aco
 from estructo.aco.secoes import SecaoAco, secao
 from estructo.analitico import combinacoes as cm
-from estructo.analitico.aco import MEIA_AREA
+from estructo.analitico.aco import MEIA_AREA, peso_por_metro
 from estructo.analitico import desaprumo as dp
 from estructo.analitico import vento, vento_cobertura, vento_paredes
 from estructo.analitico.solver.snapshot import modulos_do_material
@@ -53,7 +53,6 @@ SEGURA = 0.3                                 # cosseno: a barra da alma a menos 
 GAMA_CONCRETO_NO_LOCAL = 1.35                # Tabela 1: peso próprio moldado no local, quando há laje no caso PP
 MEDIA, GRANDE = 1.10, 1.40                   # 4.9.4: limites de Δ2/Δ1 da média e da grande deslocabilidade
 REDUCAO_RIGIDEZ = 0.8                        # 4.9.7.1.2, na média deslocabilidade
-CB_MAXIMO = 3.0
 NA_BORDA = 0.35                              # m: a peça a até isto da reta entre as pontas do X é a borda do painel
 AXIAL_DE_VIGA = 0.05                         # abaixo disto a viga não é barra comprimida nem tracionada: sem limite de esbeltez
 CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perfil_u_l", pf.CANTONEIRA: "metalicas_perfil_u_l",
@@ -62,6 +61,7 @@ CRITERIO_DO_ACO = {pf.W_HP: "metalicas_perfil_w", pf.U_LAMINADO: "metalicas_perf
                    pf.CAIXAO_U: "metalicas_perfil_dobrado", pf.CAIXAO_UE: "metalicas_perfil_dobrado",
                    **{f: "metalicas_perfil_u_l" for f in pf.DUPLA_CANTONEIRA.values()},
                    **{f: "metalicas_perfil_soldado" for f in pf.SOLDADOS}, pf.T_LAMINADO: "metalicas_perfil_w"}
+SEM_FLEXAO_DE_L = "flexão de cantoneira: a barra recebe carga entre as pontas, e a NBR 8800 não traz a flexão da cantoneira simples; troque o perfil"
 MX, MY, VY, VX = "Flexão no plano da alma (Mx)", "Flexão no plano das mesas (My)", "Cortante na alma", "Cortante nas mesas"
 
 
@@ -1003,6 +1003,12 @@ def _rd_mx(s: SecaoAco, aco: Aco, dobrado: bool, lb: float, cb_: float, em_cima:
 
 
 @lru_cache(maxsize=4096)
+def _m0_dobrado(s: SecaoAco, aco: Aco) -> float:
+    """kN·m: o momento de início de escoamento da seção efetiva (NBR 14762, 9.8.2.1), que a 9.8.4 junta com o cortante; o menor dos dois lados."""
+    return min(dict(do.flexao_x(s, aco, 0.0, sinal=k).modos)[do.ESCOAMENTO] for k in (1.0, -1.0))
+
+
+@lru_cache(maxsize=4096)
 def _rd_fixas(s: SecaoAco, aco: Aco, dobrado: bool, lx: float, ly: float, lb: float, L: float = 0.0) -> dict:
     """As resistências que não dependem da combinação, cada uma ou o motivo de não haver. `L`: o comprimento, que na dupla cantoneira se
     divide pelas ligações intermediárias."""
@@ -1040,7 +1046,7 @@ def _cb(s: SecaoAco, x, m, a, b) -> float:
     dentro = (x >= a - 1e-9) & (x <= b + 1e-9)
     ma, mb, mc = (float(np.interp(a + k * (b - a) / 4, x, m)) for k in (1, 2, 3))
     # arredonda para baixo, a favor da segurança, para reaproveitar a conta
-    return math.floor(min(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc, ba.parametro_rm(s, ba.troca_de_lado(m[dentro]))), CB_MAXIMO) * 20 + 1e-9) / 20
+    return math.floor(ba.fator_cb(float(np.abs(m[dentro]).max()), ma, mb, mc, ba.parametro_rm(s, ba.troca_de_lado(m[dentro]))) * 20 + 1e-9) / 20
 
 
 def _ligacoes_do_composto(s: SecaoAco, p: _Peca, comprimida: bool, tracionada: bool) -> list[str]:
@@ -1133,9 +1139,11 @@ def _verificar_peca(p: _Peca, aco: Aco, nomes: list[str], x: np.ndarray, esf: np
                     pior.por(MX, pico, rd.rd, "kN·m", nomes[c], rd.modo, float(x[k]), "9.8" if dobrado else "5.4.2 e Anexo D", rd.passos)
     if dobrado and tem_mx:                                                        # 9.8.4, sem enrijecedor transversal
         rd = _exigir(r["VY"])
-        soma = (mxa / (s.wx * aco.fy / do.GAMA * 1e3)) ** 2 + (np.abs(vy) / rd.rd) ** 2
+        m0 = _m0_dobrado(s, aco)
+        soma = (mxa / m0) ** 2 + (np.abs(vy) / rd.rd) ** 2
         c, k = np.unravel_index(soma.argmax(), soma.shape)
-        pior.por("Momento com cortante", soma[c, k], 1.0, "", nomes[c], "", float(x[k]), "9.8.4")
+        pior.por("Momento com cortante", soma[c, k], 1.0, "", nomes[c], "", float(x[k]), "9.8.4",
+                 (ba.Passo("M0,rd", m0, "kN·m", "9.8.2.1"), ba.Passo("Msd/M0,rd", float(mxa[c, k]) / m0), ba.Passo("Vsd/Vrd", float(abs(vy[c, k])) / rd.rd)))
     if (axial.max() > 1e-6) or (tem_mx and tem_my):
         momentos = razao_x + razao_y
         # 14762 (9.9.1) é a soma direta; 8800, 5.5.1.2
@@ -1569,6 +1577,40 @@ class Verificador:
         teto = aco.fy / do.GAMA * 1e3
         return max(esf[4] / (s.wx * teto), esf[5] / (s.wy * teto)) > limite + 1e-6
 
+    def _flete(self, k: int) -> bool:
+        """D-4125: se a peça leva à flexão mais do que o peso próprio. Vale a carga de qualquer origem posta de través entre as pontas da barra e, nos
+        nós por onde ela segue, o momento acima do que o peso próprio dá. No banzo, o nó com barra da alma é nó de treliça e fica fora."""
+        p, snap, ident = self.pecas[k], self.snap, self.pecas[k].elemento.id
+        if k in self._acrescimo:
+            return True
+        minhas, eixo = {b.id: b for b in p.barras}, np.asarray(self._juncoes.direcao(p.barras[0]))
+
+        def segue(no: str) -> bool:
+            return sum(b.origem[0].elemento_id == ident for b in self._juncoes.chegam[self._juncoes.raiz(no)]) > 1
+
+        def de_traves(f) -> bool:
+            f = np.asarray(f, dtype=float)
+            return float(np.linalg.norm(f - np.dot(f, eixo) * eixo)) > 1e-6
+        if any(c.barra_id in minhas and de_traves(c.q) and (c.origem[0].elemento_id, c.origem[0].motivo) != (ident, "peso_proprio")
+               for c in snap.cargas):
+            return True
+        for c in snap.cargas_concentradas:
+            b = minhas.get(c.barra_id)
+            if b is None:
+                continue
+            na_ponta = c.posicao < 1e-3 and not segue(b.no_i) or c.posicao > cm._comprimento(snap, b) - 1e-3 and not segue(b.no_j)  # noqa: SLF001
+            if any(abs(m) > 1e-6 for m in c.momento) or de_traves(c.forca) and not na_ponta:
+                return True
+        nos = [p.barras[0].no_i, *(b.no_j for b in p.barras)]
+        da_alma = [q for q, no in enumerate(nos) if p.tipo in BANZOS and any(self._juncoes.funcao(o) in ALMA for o in self._juncoes.outras(no, ident))]
+        if not any(segue(no) and q not in da_alma for q, no in enumerate(nos)):
+            return False
+        cortes = [0.0, *(p.x[q] for q in da_alma), p.L]
+        vao = max(b - a for a, b in zip(cortes, cortes[1:])) if da_alma else max(q.L for q in self.pecas if q.elemento.id == ident)
+        esf = self._esforcos(k)
+        do_peso = peso_por_metro(p.perfil) * vao ** 2 / 8
+        return float(np.hypot(esf[..., 4], esf[..., 5]).max()) > max(1.5 * do_peso, 1e-3)       # 1,5: acima do coeficiente do peso próprio
+
     def peca(self, k: int, perfil: str = "") -> PerfilVerificado:
         """A peça com o perfil dela ou com outro, sob os mesmos esforços; a flecha acompanha a inércia."""
         self.checar()
@@ -1579,6 +1621,8 @@ class Verificador:
         if p.motivo:
             return PerfilVerificado(**dados, motivo=p.motivo)
         try:
+            if pf.perfil(p.perfil).forma == "L" and self._flete(k):
+                raise ba.NaoPrevisto(SEM_FLEXAO_DE_L)
             pior, notas = _verificar_peca(p, aco, self._nomes_da(k), self._estacoes[k][1], self._esforcos(k))
             self._por_flecha(k, p, fator, pior)
         except ba.NaoPrevisto as erro:

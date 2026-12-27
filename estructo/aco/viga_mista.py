@@ -16,6 +16,7 @@ from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.laje_mista import GAMA_C, OBRA_ACO, OBRA_VARIAVEL, fragilidade
 from estructo.aco.materiais import GAMA_A1, Aco, E
 from estructo.aco.secoes import SecaoAco
+from estructo.normas import materiais_6118 as mt
 
 GAMA_CS, FU_PINO = 1.25, 415.0                # L.4.2.1.1; ruptura do pino com cabeça (D-3680)
 RP_ATRAVESSADA = 0.60                         # L.4.2.1.3 c: o pino do lado fraco da nervura, a favor da segurança
@@ -126,7 +127,7 @@ def fora(s: SecaoAco, aco: Aco, laje: Laje) -> str:
 # --- resistência ----------------------------------------------------------------------------------------------------
 def modulo_do_concreto(fck: float) -> float:
     """Secante, 4.6.3.1, com brita de granito ou gnaisse."""
-    return 0.85 * 5600 * math.sqrt(fck)
+    return 0.85 * mt.eci(fck)
 
 
 def concreto_inteiro(laje: Laje) -> float:
@@ -320,7 +321,7 @@ def verificar(s: SecaoAco, aco: Aco, laje: Laje, vao: float, linhas, obra, x, no
         vsd = max((max(0.0, (laje.assimetria * min(q, completa) - ablc) / lm) for q, lm in zip(lados, (xm, vao - xm)) if lm > 1e-6), default=0.0)
         maximo = 0.2 * acv * fragilidade(laje.fck) * laje.fck / GAMA_C
         cortes.append((vsd / maximo, vsd, maximo))
-        r.costura = max(r.costura, (vsd - 0.6 * acv * 0.21 * laje.fck ** (2 / 3) / GAMA_C) / FSD * 1000 / 2)
+        r.costura = max(r.costura, (vsd - 0.6 * acv * 0.7 * mt.resistencia_tracao_media(laje.fck, mt.NORMA_PADRAO) / GAMA_C) / FSD * 1000 / 2)
     razao, vsd, maximo = max(cortes)
     r.verificacoes.append(Verificacao(COSTURA, vsd, maximo, "kN/m", razao, "—", "", None, "L.1.3.4"))
     r.verificacoes += [v for v in (_atende(*q) for q in disposicoes(s, laje)) if not v.ok]

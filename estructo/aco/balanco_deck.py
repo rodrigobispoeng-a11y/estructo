@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from estructo.aco import armadura_laje_mista as al
 from estructo.aco import laje_mista as lm
 from estructo.lajes.nervurada import TELAS_Q, area_tela
+from estructo.normas import materiais_6118 as mt
 
 FYK, GAMA_S, ES = 500.0, 1.15, 210_000.0
 RHO_MIN = {20: 0.0015, 25: 0.0015, 30: 0.0015, 35: 0.00164, 40: 0.00179, 45: 0.00194, 50: 0.00208, 55: 0.00211, 60: 0.00219, 65: 0.00226, 70: 0.00233,
@@ -55,7 +56,7 @@ def aco(phi: float, passo: float) -> float:
 
 def ancoragem(phi: float, fck: float, ht: float) -> float:
     """m, reta e em CA-50 nervurado (NBR 6118:2023, 9.4.2.4)."""
-    fctd = 0.7 * al._fctm(fck) / lm.GAMA_C
+    fctd = 0.7 * mt.resistencia_tracao_media(fck, mt.NORMA_PADRAO) / lm.GAMA_C
     fbd = 2.25 * (1.0 if ht <= FINA else 0.7) * fctd
     return max(phi / 4 * FYK / GAMA_S / fbd, 25 * phi) / 1000
 
@@ -80,8 +81,7 @@ def resistente(as_: float, d: float, bw: float, fck: float) -> tuple[float, floa
 
 def _flecha(q: float, b: float, vao: float, as_: float, d: float, bw: float, fck: float) -> float:
     """m na ponta: a curva do balanço mais o giro do apoio, com a seção fissurada e o módulo do concreto pela metade, como na laje mista."""
-    eci = 5600 * math.sqrt(fck) if fck <= 50 else 21_500 * (fck / 10 + 1.25) ** (1 / 3)
-    n = 2 * ES / (min(1.0, 0.8 + 0.2 * fck / 80) * eci)
+    n = 2 * ES / mt.ecs(fck)
     a, w = as_ * 1e-4, bw / n
     x = (math.sqrt(a * a + 2 * w * a * d) - a) / w
     ei = ES * 1000 * (w * x ** 3 / 3 + a * (d - x) ** 2)

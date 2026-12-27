@@ -257,8 +257,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.38d [validação] Mais ligações do Advance Steel e do Tekla (pedido do Eng. Rodrigo, 27/12/2026): 43 modelos novos, 94 ao todo; na placa de base,
   nervuras, travessas e barra de cisalhamento; na chapa simples, chapa de mesa a mesa, enrijecedor atrás da alma e travas (D-4320)
 - [ ] MET.38e Cálculo das chapas novas da MET.38d: placa de base com nervuras, barra de cisalhamento e chapa simples de mesa a mesa (D-4320)
-- [ ] MET.38f As que ainda pedem macro nova: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, emenda de pilar com talas e calços (MET.14l), duas vigas na mesma
-  chapa simples; e a ponta em bisel da diagonal da alma do joelho, que hoje entra na mesa do pilar
+- [x] MET.38f [validação] Macros que faltavam na biblioteca: tampa de perfil, tubos com chapa rasgada e com chapas sanduíche, duas vigas no mesmo apoio (uma chapa de cada
+  lado ou uma só que atravessa o tubo) e a ponta em bisel da diagonal da alma do joelho (D-4350 a D-4353). A emenda de pilar com talas e calços é da MET.14l
+- [ ] MET.38f2 Cálculo do tubo parafusado e da chapa que atravessa o tubo (D-4351, D-4352); rasgo no pilar lançado em planta; bisel no Tekla e no CNC (D-4353); o joelho entre
+  duas barras sai na prancha com o nome de contraventamento
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
 

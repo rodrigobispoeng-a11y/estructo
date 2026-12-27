@@ -89,8 +89,26 @@ class ModoEnrijecer:
         quadro.update()
 
     # --- o clique -----------------------------------------------------------------------------------------------------
+    def _ponta_do_clique(self, ident: str) -> None:
+        """MET.38f: a tampa vai na ponta do perfil mais perto do clique no 3D."""
+        q = self.quadro.ultimo_clique
+        if self.tipo_da_ligacao != lgm.TAMPA or not self.em_3d or q is None or not self.painel_ligacao.valido():
+            return
+        valores = self.painel_ligacao.valores()
+        if valores["ponta"] == lgm.NAS_DUAS_PONTAS:
+            return
+        try:
+            retas = en.retas(self.edificio, ident)
+        except lgm.LigacaoInvalida:
+            return
+        longe = lambda p: math.dist(self.quadro_3d.camera.na_tela(p), q.toTuple())  # noqa: E731
+        pontas = [(longe(tuple(a + s * e for a, e in zip(r.inicio, r.eixo))), qual) for r in retas for s, qual in ((0.0, lgm.NO_COMECO), (r.comprimento, lgm.NO_FIM))]
+        if pontas:
+            self.painel_ligacao.levar({**valores, "ponta": min(pontas)[1]})
+
     def _por_no_ponto(self, ident: str) -> bool:
         """O clique num perfil escolhe só ele, com o enrijecedor ali. False quando o clique é do jeito de antes."""
+        self._ponta_do_clique(ident)
         q = self.quadro.ultimo_clique
         if not self._no_ponto or q is None or not self._que_ligam({ident}) or not self.painel_ligacao.valido():
             return False

@@ -26,12 +26,12 @@ _DO_TOPO = ("largura", "sobra_cima", "sobra_baixo")
 _DO_PORTICO = ("sobra_cima", "sobra_baixo", "sobra_lado")
 
 # na ordem: quando dois mexem no mesmo lado da chapa, a alça é do primeiro
-PUXAVEIS = {lm.TOPO: _DO_TOPO, lm.EMENDA_TOPO: (*_DO_TOPO, "posicao"), lm.SIMPLES: ("largura", "altura"), lm.BASE: ("largura", "comprimento"),
+PUXAVEIS = {lm.TOPO: _DO_TOPO, lm.EMENDA_TOPO: (*_DO_TOPO, "posicao"), lm.SIMPLES: ("largura", "altura"), lm.DUAS: ("largura", "altura"), lm.TAMPA: ("sobra",), lm.BASE: ("largura", "comprimento"),
             lm.TALAS: ("largura", "altura", "na_mesa", "colunas", "posicao"), lm.NO: ("largura", "altura", "quantidade", "cobre"),
             lm.ENRIJECEDORES: ("largura", "altura", "posicao"), lm.JOELHO: _DO_PORTICO, lm.CUMEEIRA: _DO_PORTICO,
             lm.MESAS: ("largura_cima", "largura_baixo", "comprimento", "largura", "altura"), lm.EM_VOLTA: ("solda_primeira", "solda_segunda")}
 NA_ALTURA = {"sobra_cima", "sobra_baixo", "altura"}           # mudam a altura em que cabem as linhas de parafusos
-CONTAGENS = {lm.TOPO: ("linhas", "colunas"), lm.EMENDA_TOPO: ("linhas", "colunas"), lm.SIMPLES: ("linhas", "colunas"), lm.CANTONEIRAS: ("linhas",), lm.JOELHO: ("linhas",),
+CONTAGENS = {lm.TOPO: ("linhas", "colunas"), lm.EMENDA_TOPO: ("linhas", "colunas"), lm.SIMPLES: ("linhas", "colunas"), lm.DUAS: ("linhas", "colunas"), lm.CANTONEIRAS: ("linhas",), lm.JOELHO: ("linhas",),
              lm.CUMEEIRA: ("linhas",), lm.BASE: ("na_largura", "no_comprimento"), lm.NO: ("quantidade",), lm.MESAS: ("na_mesa", "linhas"),
              lm.CRUZAMENTO: ("na_primeira", "na_segunda"), lm.EM_VOLTA: ("quantidade",)}
 ROTULOS = {"linhas": "Linhas", "colunas": "Colunas", "na_mesa": "Na mesa", "na_largura": "Na largura", "no_comprimento": "No comprimento",
@@ -277,7 +277,8 @@ def _cota(quadro: _Quadro, eixo: int, a: float, b: float, valor: float, rotulo: 
 
 
 # --- os parafusos ---------------------------------------------------------------------------------------------------------
-_NAS_LINHAS = (lm.TOPO, lm.EMENDA_TOPO, lm.SIMPLES, *lm.DE_PORTICO)
+_CHAPA_SIMPLES = (lm.SIMPLES, lm.DUAS)
+_NAS_LINHAS = (lm.TOPO, lm.EMENDA_TOPO, *_CHAPA_SIMPLES, *lm.DE_PORTICO)
 
 
 def _dos_parafusos(tipo: str, ed: Edicao) -> list[Medida]:
@@ -311,8 +312,8 @@ def _dos_parafusos(tipo: str, ed: Edicao) -> list[Medida]:
         elif tipo in _NAS_LINHAS:
             meio = (len(vaos) - 1) / 2
             for k, (a, b) in enumerate(zip(xs, xs[1:])):
-                cota(eixo, a, b, "passo_colunas" if tipo == lm.SIMPLES or k != meio else "gabarito", "Entre as colunas")
-            if tipo == lm.SIMPLES:
+                cota(eixo, a, b, "passo_colunas" if tipo in _CHAPA_SIMPLES or k != meio else "gabarito", "Entre as colunas")
+            if tipo in _CHAPA_SIMPLES:
                 cota(eixo, xs[-1], q.max[eixo], "borda_h", "À borda, no comprimento")
         else:
             entre = {lm.BASE: ("passo_x", "passo_y")}.get(tipo, ("passo", "gabarito" if ed.peca.startswith("PM") else "passo"))[eixo]
@@ -396,12 +397,12 @@ def mudar(edificio, x: lm.LigacaoMetalica, ed: Edicao, chave: str, valor: float,
         vaos = list(medida.vaos)
         vaos[medida.indice] = float(valor)
         v.update(passos="; ".join(f"{a:g}".replace(".", ",") for a in vaos) if len(vaos) > 1 else f"{vaos[0]:g}".replace(".", ","), linhas=len(vaos) + 1)
-        if x.tipo != lm.SIMPLES or v["altura"] is not None:
+        if x.tipo not in _CHAPA_SIMPLES or v["altura"] is not None:
             v["borda"] = atual(x.tipo, v, ed.feito, "borda")
     else:
         v[chave] = _limitado(x.tipo, chave, valor)
         if chave == "linhas" and "passos" in v:
-            v.update(passos=_espalhados(x.tipo, v, ed), borda=None if x.tipo != lm.SIMPLES else v["borda"])
+            v.update(passos=_espalhados(x.tipo, v, ed), borda=None if x.tipo not in _CHAPA_SIMPLES else v["borda"])
         elif chave in NA_ALTURA and "linhas" in v:
             return _com_as_linhas(edificio, x, ed, v)
     return _com(edificio, x, ed, v)
@@ -413,7 +414,7 @@ def _com(edificio, x, ed: Edicao, v: dict) -> Edicao:
 
 def _espalhados(tipo: str, v: dict, ed: Edicao) -> str:
     """Na chapa simples de altura dada, as linhas se espalham nela em vez de passar da borda."""
-    if tipo != lm.SIMPLES or v["altura"] is None or v["linhas"] < 2:
+    if tipo not in _CHAPA_SIMPLES or v["altura"] is None or v["linhas"] < 2:
         return ""
     borda = min(b for b in (v["borda"], ed.feito.auto.get("borda"), v["altura"] / 4) if b is not None)
     return f"{int((v['altura'] - 2 * borda) / (v['linhas'] - 1))}"
@@ -421,10 +422,10 @@ def _espalhados(tipo: str, v: dict, ed: Edicao) -> str:
 
 def _com_as_linhas(edificio, x, ed: Edicao, v: dict) -> Edicao:
     com_passos = "passos" in v                               # nas talas o passo é um só, e as linhas dele se contam pela altura
-    dadas = bool(v["linhas"] or com_passos and v["passos"] and (x.tipo != lm.SIMPLES or ";" in v["passos"] or "*" in v["passos"]))
+    dadas = bool(v["linhas"] or com_passos and v["passos"] and (x.tipo not in _CHAPA_SIMPLES or ";" in v["passos"] or "*" in v["passos"]))
     if not dadas:
         return _com(edificio, x, ed, v)
-    soltas = {"linhas": 0, **({"passos": ""} if com_passos else {}), **({} if x.tipo == lm.SIMPLES or not com_passos else {"borda": None})}
+    soltas = {"linhas": 0, **({"passos": ""} if com_passos else {}), **({} if x.tipo in _CHAPA_SIMPLES or not com_passos else {"borda": None})}
     antes = feito_com(edificio, x, {**ed.parametros, **soltas}).auto["linhas"]
     depois = feito_com(edificio, x, {**v, **soltas}).auto["linhas"]
     if antes == depois:

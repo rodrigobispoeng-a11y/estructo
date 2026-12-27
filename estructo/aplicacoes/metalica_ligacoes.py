@@ -390,7 +390,7 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
         q = np.column_stack([q @ x, q @ y])
         alvo = min(q, key=lambda p: min(float(np.linalg.norm(p - np.array([(b.p - n.ponto) @ x, (b.p - n.ponto) @ y]))) for b in n.parafusos) * -1
                    + 0.5 * abs(float(p @ g)))
-        chamadas.insert(0, ([*_texto_da_chapa(o, n, c), *([f"PASSANTE, RASGO NO TUBO DE {_mm(_rasgo(n, q))} mm"] if n.em_tubo else [])], alvo, alvo / (np.linalg.norm(alvo) or 1.0)))
+        chamadas.insert(0, ([*_texto_da_chapa(o, n, c), *([f"PASSANTE, RASGO NO TUBO DE {_mm(_rasgo(n, q))} mm"] if n.tubo_rasgado else [])], alvo, alvo / (np.linalg.norm(alvo) or 1.0)))
     r = max(((k * t + np.array([-k[1], k[0]]) * w_) for t in (0.8 * ate[0], 0.8 * ate[1]) for w_ in (min(ws), max(ws))),
             key=lambda p: min(float(np.linalg.norm(p - np.array([d @ x, d @ y]) * 150)) for _v, d, *_r in barras))
     chamadas.append(([_nome_do_apoio(n), mn.perfil_do_apoio(n)], r, r / (np.linalg.norm(r) or 1.0)))

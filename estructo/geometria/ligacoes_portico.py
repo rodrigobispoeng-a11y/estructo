@@ -629,8 +629,25 @@ def _chapa(f: Feito, chave: str, x: mef.Peca, g: mef.Ligacao, lugar: _Lugar, aco
     contorno = [(round(a, 3), round(b, 3)) for a, b in regiao.simplify(0.01).exterior.coords[:-1]]
     if Polygon(contorno).exterior.is_ccw is False:
         contorno.reverse()
-    f.chapa(chave, lugar.ponto(origem), lugar.E @ u, lugar.E @ v, contorno, 1000 * x.t, aco)
+    f.chapa(chave, lugar.ponto(origem), lugar.E @ u, lugar.E @ v, contorno, 1000 * x.t, aco, biseis=_biseis(x, g, origem, u, v, contorno, float(np.cross(u, v) @ n)))
     return origem, u, v, contorno
+
+
+def _biseis(x: mef.Peca, g: mef.Ligacao, origem, u, v, contorno, frente: float) -> list[tuple[int, float]]:
+    """[(borda, mm)] da chapa que chega inclinada a outras, como a diagonal do painel: cada borda dela em bisel, rente à face em que se solda."""
+    if "Diagonal" not in x.nome:
+        return []
+    saida = []
+    for p, t, anda in mef.biseis(g).get(x.nome, ()):
+        p, t, anda = (1000 * np.array([(q - origem) @ u, (q - origem) @ v]) for q in (p, p + t, p + anda))
+        t, anda = _uni(t - p), anda - p
+        for k, (a, b) in enumerate(zip(contorno, (*contorno[1:], contorno[0]))):
+            a, d = np.array(a), np.subtract(b, a)
+            c = float(np.hypot(*d))
+            fora = np.array([d[1], -d[0]]) / c                 # o contorno vai no sentido anti-horário
+            if abs(float(t @ fora)) < 1e-3 and abs(float((p - a) @ fora)) < 0.05:
+                saida.append((k, float(anda @ fora) * (1.0 if frente > 0 else -1.0)))
+    return saida
 
 
 def _cortar(obra: _Obra, f: Feito, r: _Reta, g: mef.Ligacao, nome: str, porta: bool, lugar: _Lugar) -> None:

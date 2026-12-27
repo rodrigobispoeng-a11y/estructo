@@ -39,6 +39,7 @@ PEDACO_MAXIMO = 2000.0           # mm, do pedaço de perfil
 PARAFUSO, GANCHO, PARABOLT, QUIMICO, COM_PLACA = "Parafuso", "Gancho em J", "Parabolt", "Químico", "Reto com porca embutida"
 CHUMBADORES = (GANCHO, COM_PLACA, PARABOLT, QUIMICO)         # MET.28; os nomes e as contas de cada um, em `aco.ancoragem`
 LADO_MINIMO = 0.010              # m
+BISEL_MAXIMO = 1.5               # quanto a face pode passar do contorno, em espessuras (72° do esquadro)
 
 
 @dataclass
@@ -56,6 +57,8 @@ class ChapaMetalica:
     posicao: str = CENTRADA                          # da espessura, em relação ao plano
     revisao: int = 0
     perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
+    biseis: list = field(default_factory=list)       # MET.38f: [(borda, mm)]: a borda vai do ponto k do contorno ao seguinte; a face da frente passa do contorno
+                                                     # nela tantos mm e a de trás fica aquém outro tanto (negativo: ao contrário)
 
     @property
     def normal(self) -> Ponto3:
@@ -73,6 +76,14 @@ class ChapaMetalica:
     def no_plano(self, p) -> tuple[float, float, float]:
         d = [a - b for a, b in zip(p, self.origem)]
         return escalar(d, self.u), escalar(d, self.v), escalar(d, self.normal)
+
+    @property
+    def contornos_das_faces(self) -> tuple[list[Ponto2], list[Ponto2]]:
+        """O contorno da face de trás e o da frente: só com borda em bisel eles diferem do contorno, que é o do meio da espessura."""
+        if not self.biseis:
+            return self.contorno, self.contorno
+        anda = {int(k): mm / 1000.0 for k, mm in self.biseis}
+        return tuple(_com_as_bordas(self.contorno, {k: s * d for k, d in anda.items()}) for s in (-1.0, 1.0))
 
     @property
     def area(self) -> float:
@@ -140,7 +151,7 @@ NOVOS = (ChapaMetalica, ParafusosMetalicos, SoldaMetalica)
 # --- arquivo e validação ------------------------------------------------------------------------------------------------
 def construir_chapa(dados: dict, construir) -> ChapaMetalica:
     dados = {**dados, **{k: tuple(dados[k]) for k in ("origem", "u", "v") if isinstance(dados.get(k), list)},
-             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos") if isinstance(dados.get(k), list)}}
+             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos", "biseis") if isinstance(dados.get(k), list)}}
     return construir(ChapaMetalica, dados, "chapa")
 
 
@@ -186,6 +197,36 @@ def _erros_da_chapa(c: ChapaMetalica):
         yield "furos", "furo inválido."
     elif any(not Polygon(c.contorno).contains(_disco(f)) for f in c.furos):
         yield "furos", "furo fora da chapa ou cortando a borda."
+    elif c.biseis:
+        yield from _erros_dos_biseis(c)
+
+
+def _com_as_bordas(contorno, anda: dict[int, float]) -> list[Ponto2]:
+    """O contorno com cada borda levada para fora, paralela a si mesma, a distância dela em `anda` (m)."""
+    n, giro = len(contorno), 1.0 if _area(contorno) > 0 else -1.0
+    normais = []
+    for k in range(n):
+        (x0, y0), (x1, y1) = contorno[k], contorno[(k + 1) % n]
+        c = math.dist((x0, y0), (x1, y1))
+        normais.append((giro * (y1 - y0) / c, giro * (x0 - x1) / c))
+    saida = []
+    for k, (x, y) in enumerate(contorno):
+        # o canto fica à distância pedida das duas bordas que se encontram nele
+        (a, b), (c, d), p, q = normais[k - 1], normais[k], anda.get((k - 1) % n, 0.0), anda.get(k, 0.0)
+        det = a * d - b * c
+        saida.append((x + (p * d - q * b) / det, y + (q * a - p * c) / det) if abs(det) > 1e-6 else (x + q * c, y + q * d))
+    return saida
+
+
+def _erros_dos_biseis(c: ChapaMetalica):
+    from shapely.geometry import Polygon
+    if not isinstance(c.biseis, (list, tuple)) or not all(_numeros(b, 2) and b[0] == int(b[0]) and 0 <= b[0] < len(c.contorno) for b in c.biseis) \
+            or len({b[0] for b in c.biseis}) != len(c.biseis):
+        yield "biseis", "bisel numa borda que a chapa não tem."
+    elif c.perfil or any(abs(b[1]) > BISEL_MAXIMO * c.espessura for b in c.biseis):
+        yield "biseis", "bisel inclinado demais para a espessura da chapa."
+    elif not all(Polygon(f).is_valid and _area(f) * _area(c.contorno) > 0 for f in c.contornos_das_faces):
+        yield "biseis", "o bisel não cabe na chapa."
 
 
 def _disco(f):
@@ -480,6 +521,7 @@ def transformar_em_planta(x, ponto) -> None:
         x.origem, x.u, x.v = (*ponto(x.origem[:2]), x.origem[2]), vetor(x.u), vetor(x.v)
         if escalar(frente, x.normal) < 0:
             x.posicao = {FRENTE: ATRAS, ATRAS: FRENTE}.get(x.posicao, x.posicao)
+            x.biseis = [(k, -mm) for k, mm in x.biseis]
     elif isinstance(x, ParafusosMetalicos):
         x.lugares, x.direcao = [(*ponto(p[:2]), p[2]) for p in x.lugares], vetor(x.direcao)
 

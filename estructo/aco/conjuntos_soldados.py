@@ -148,6 +148,7 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     if ps._area(pontos) < 0:
         pontos.reverse()
     furos = [(1000 * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
+    biseis = [(*(1000 * w for w in (*c.contorno[int(k)], *c.contorno[(int(k) + 1) % len(c.contorno)])), mm) for k, mm in c.biseis]
     achadas = []
     for espelho in (1.0, -1.0):
         ps_, fs = [(espelho * x, y) for x, y in pontos], [(espelho * x, y, d) for x, y, d in furos]
@@ -166,12 +167,16 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
             contorno = [_dec(x - x0, y - y0) for x, y in ks]
             k = contorno.index(min(contorno))
             os_furos = tuple(sorted((*_dec(gx - x0, gy - y0), d) for x, y, d in fs for gx, gy in [girar(x, y)]))
-            chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos)
+            nas_bordas = []                                  # vista pela outra face, é a de trás que passa do contorno
+            for x1, y1, x2, y2, mm in biseis:
+                pontas = sorted(_dec(gx - x0, gy - y0) for gx, gy in (girar(espelho * x1, y1), girar(espelho * x2, y2)))
+                nas_bordas.append((*pontas[0], *pontas[1], -round(espelho * mm, 1)))      # a face maior é a que se desenha
+            chave = (round(a * b / 100.0), a < b - 0.05, tuple(contorno[k:] + contorno[:k]), os_furos, tuple(sorted(nas_bordas)))
             achadas.append((chave, a, b))
     menor = min(x[0][0] for x in achadas)
     melhor = min(achadas, key=lambda x: (x[0][0] > 2.0 * menor or any(abs(w - 5 * round(w / 5)) > 0.11 for q in x[0][2] for w in q), x[0]))
-    (_area, _deitada, contorno, os_furos), a, b = melhor
-    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
+    (_area, _deitada, contorno, os_furos, nas_bordas), a, b = melhor
+    return px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA, biseis=tuple((*q[:4], -q[4]) for q in nas_bordas))
 
 
 def _dec(*v) -> tuple:

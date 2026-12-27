@@ -18,6 +18,8 @@ PRUMO = 0.98                      # seno com a horizontal a partir do qual a pe�
 DEITADA = 0.02
 DE_TRELICA = ("Contraventamento", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante")      # pedem chapa de nó
 _NA_ORDEM = {lm.BASE: ("Clique no pilar",), lm.ENRIJECEDORES: ("Clique na peça que recebe os enrijecedores",),
+             lm.TAMPA: ("Clique no perfil, perto da ponta que recebe a tampa",),
+             lm.DUAS: ("Clique no apoio: o pilar ou a viga entre as duas", "Clique na viga de um lado", "Clique na viga do outro lado"),
              lm.JOELHO: ("Clique no pilar", "Clique na viga inclinada"), lm.CUMEEIRA: ("Clique numa das vigas da cumeeira", "Clique na outra viga"),
              lm.NO: ("Clique no pilar, na viga ou no banzo que recebe", "Clique numa das barras que chegam"),
              **{t: ("Clique na peça que recebe: o pilar ou a viga de apoio", "Clique na viga que chega") for t in lm.DE_PONTA},
@@ -79,7 +81,7 @@ def _preferidos(pecas) -> tuple[str, ...]:
     if len(pecas) == 1:
         return (lm.BASE,) if pecas[0][0] == ps.PILAR else ()
     if len(pecas) > 2:
-        nas_pontas = (lm.TOPO, lm.SIMPLES, lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.MESAS)
+        nas_pontas = (lm.TOPO, lm.SIMPLES, *((lm.DUAS,) if len(pecas) == 3 else ()), lm.CANTONEIRAS, lm.VIGA_SOLDADA, lm.MESAS)
         return (*((lm.EM_VOLTA,) if len(pecas) == 4 else ()), lm.NO, *nas_pontas) if barras else nas_pontas
     if any(t == ps.BARRA and (o.funcao in DE_TRELICA or perfil(o.perfil).forma.endswith("L")) for t, o in pecas):
         return lm.CRUZAMENTO, lm.NO, lm.TALAS, lm.SIMPLES, lm.CANTONEIRAS, lm.TOPO, lm.VIGA_SOLDADA
@@ -107,7 +109,7 @@ def porque_nao(edificio, tipo: str, ordem) -> str:
     todas = ps.pecas(edificio)
     nomes = [todas[i][1].nome for i in ordem]
     ja = [x for x in edificio.ligacoes_metalicas if set(x.pecas) == set(ordem)]
-    if ja and not (tipo == lm.ENRIJECEDORES or tipo in lm.DE_EMENDA):
+    if ja and not (tipo in (lm.ENRIJECEDORES, lm.TAMPA) or tipo in lm.DE_EMENDA):
         return f"{_e(nomes)} já {'tem' if len(nomes) == 1 else 'estão ligadas por'} {_e([x.nome for x in ja])}; clique na chapa para mudar"
     if tipo == lm.CRUZAMENTO and len(ordem) == 2:
         if fora := next((todas[i][1].nome for i in ordem if todas[i][0] != ps.BARRA), ""):
@@ -116,6 +118,8 @@ def porque_nao(edificio, tipo: str, ordem) -> str:
             lc.normal_do_cruzamento(gl._Obra(edificio, lm.LigacaoMetalica(tipo=tipo, pecas=list(ordem))), *ordem)  # noqa: SLF001
         except LigacaoInvalida as erro:
             return str(erro)
+    if tipo == lm.DUAS and len(ordem) == 3:
+        return f"{_e(nomes[1:])} não chegam a lados opostos de {nomes[0]}, ou uma delas já tem ligação ali"
     if len(ordem) != 2:
         return "estas peças não formam esta ligação, ou já a têm"
     if tipo in lm.DE_PONTA:

@@ -98,7 +98,8 @@ class PrismaDeAco:
 
 
 def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
-    return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.normal, c.u, c.v]), tuple(map(tuple, c.contorno)), *c.faixa)
+    atras, frente = (tuple(map(tuple, f)) for f in c.contornos_das_faces)
+    return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.normal, c.u, c.v]), atras, *c.faixa, secao1=frente if c.biseis else ())
 
 
 def do_trecho(ident: str, t, angulo: float, contorno, vazio, perfil: str) -> PrismaDeAco:
@@ -432,7 +433,13 @@ def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     dentro = [f for f in furos if f not in fora]
     aneis = [_circulo(x, y, d / 2000.0) for x, y, d in dentro]
     area = chapa.area - sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
-    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, chapa.ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
+    z0, z1 = chapa.faixa
+    atras, frente = (list(f) for f in chapa.contornos_das_faces)
+    pares = {} if not chapa.biseis else {(p, z): q for z, f in ((z0, atras), (z1, frente)) for p, q in zip(map(tuple, chapa.contorno), f)}
+
+    def ponto(x, y, z):                                      # o contorno do meio, na face em que ele se desenha
+        return chapa.ponto(*pares.get(((x, y), z), (x, y)), z)
+    return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, ponto, z0, z1)], area * chapa.espessura / 1000.0)
 
 
 def rosca_do_chumbador(grupo: ps.ParafusosMetalicos, espessura: float) -> float:

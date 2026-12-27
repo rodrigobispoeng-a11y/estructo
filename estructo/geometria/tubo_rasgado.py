@@ -11,9 +11,9 @@ from itertools import pairwise
 NO_LUGAR = 1e-6
 
 
-def malha(contorno, vazio, comprimento: float, rasgos) -> tuple[list, list, list]:
+def malha(contorno, vazio, comprimento: float, rasgos, linhas=()) -> tuple[list, list, list]:
     """(vértices (s, u, v), triângulos com a normal para fora, arestas a desenhar). `rasgos`: [(s0, s1, (u, v) na face da parede, (nu, nv) normal da
-    chapa, largura)]. Tudo na mesma unidade."""
+    chapa, largura)]. Tudo na mesma unidade. `linhas`: os índices do `contorno` que têm aresta ao longo do tubo, além dos rasgos: onde a dobra começa e acaba."""
     from shapely.geometry import Polygon
 
     from estructo.geometria.triangulacao import triangular
@@ -22,6 +22,7 @@ def malha(contorno, vazio, comprimento: float, rasgos) -> tuple[list, list, list
     aneis = [_com_os_cortes(a, [f[2] for f in faixas]) for a in (contorno, vazio)]
     pontos = [p for a, _novos in aneis for p in a]
     cantos = {k for k, p in enumerate(pontos) if any(p in novos for _a, novos in aneis)} | (set(range(len(pontos))) if len(contorno) < 12 else set())
+    das_linhas = {k for k, p in enumerate(aneis[0][0]) if p in {tuple(map(float, contorno[i])) for i in linhas}}
     cheio = Polygon(aneis[0][0], [aneis[1][0]])
     niveis = _sem_repetir([0.0, comprimento, *(s for f in faixas for s in f[:2])])
     secoes = []
@@ -61,7 +62,7 @@ def malha(contorno, vazio, comprimento: float, rasgos) -> tuple[list, list, list
         for r in (r for q in aneis_de(g) for r in q):
             for k, (a, b) in enumerate(_lados(r)):
                 triangulos += [(a + j * n, b + j * n, b + (j + 1) * n), (a + j * n, b + (j + 1) * n, a + (j + 1) * n)]
-                if a in cantos and _quebra(pontos[r[k - 1]], pontos[a], pontos[b]) > math.radians(20.0):
+                if a in das_linhas or a in cantos and _quebra(pontos[r[k - 1]], pontos[a], pontos[b]) > math.radians(20.0):
                     arestas.add((a + j * n, a + (j + 1) * n))
     usados = sorted({k for t in triangulos for k in t})
     novo = {k: i for i, k in enumerate(usados)}

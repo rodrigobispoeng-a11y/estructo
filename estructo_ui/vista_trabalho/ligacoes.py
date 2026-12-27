@@ -31,11 +31,12 @@ from estructo_ui.vista_trabalho import quadro as qd
 # na barra, para caberem todos em 1.700 px; a dica traz o nome inteiro
 CURTOS = {lgm.BASE: "Base", lgm.TOPO: "Topo", lgm.SIMPLES: "Simples", lgm.CANTONEIRAS: "Cantoneiras", lgm.VIGA_SOLDADA: "Soldada", lgm.MESAS: "Nas mesas",
           lgm.ASSENTO: "Assento", lgm.SOBRE: "Sobre", lgm.JOELHO: "Joelho", lgm.TALAS: "Talas", lgm.EMENDA_TOPO: "Emenda",
-          lgm.CRUZAMENTO: "X", lgm.EM_VOLTA: "Em volta"}
+          lgm.CRUZAMENTO: "X", lgm.EM_VOLTA: "Em volta", lgm.DUAS: "Duas vigas", lgm.TAMPA: "Tampa"}
 DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "ligacao_simples", lgm.TALAS: "ligacao_talas",
             lgm.EMENDA_TOPO: "ligacao_emenda_topo", lgm.VIGA_SOLDADA: "ligacao_soldada", lgm.ASSENTO: "ligacao_assento", lgm.SOBRE: "ligacao_sobre",
             lgm.CANTONEIRAS: "ligacao_cantoneiras", lgm.MESAS: "ligacao_mesas", lgm.CRUZAMENTO: "ligacao_cruzamento", lgm.EM_VOLTA: "ligacao_em_volta",
-            lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores"}
+            lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
+            lgm.TAMPA: "ligacao_tampa", lgm.DUAS: "ligacao_duas_vigas"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
@@ -47,7 +48,9 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.JOELHO: "Escolha a viga inclinada e o pilar, com as almas no mesmo plano. Uma janela no 3D pega os dois lados do pórtico de uma vez.",
         lgm.CUMEEIRA: "Escolha as duas vigas que se encontram na cumeeira.",
         lgm.NO: "Escolha o pilar, a viga ou o banzo e as barras que chegam nele.",
-        lgm.ENRIJECEDORES: "Escolha uma ou mais peças."}
+        lgm.ENRIJECEDORES: "Escolha uma ou mais peças.",
+        lgm.TAMPA: "Escolha um ou mais perfis. O clique no 3D fecha a ponta mais perto dele.",
+        lgm.DUAS: "Escolha o pilar ou a viga de apoio e as duas vigas que chegam a ele, uma de cada lado."}
 NA_PREVIA = 20                    # ligações desenhadas antes de criar; as outras só entram na conta
 INSTRUCAO = "Clique nas peças para pôr e tirar da ligação, e em Criar. Esc sai."
 COPIAR, COPIAR_VARIAS = "copiar_ligacao", "copiar_varias"          # MET.29e
@@ -310,7 +313,8 @@ class ModoLigacoes:
         barra.addAction(acao)
         barra.addSeparator()
         self.acoes[lgr.LIGAR] = acao
-        for tipo in lgm.TIPOS:
+        # as duas da MET.38f ficam por último: a barra já enche os 1.700 px, e elas também se escolhem na biblioteca
+        for tipo in sorted(lgm.TIPOS, key=lambda t: t in (lgm.DUAS, lgm.TAMPA)):
             acao = grupo.addAction(QAction(icone(DESENHOS[tipo]), CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
             barra.addAction(acao)

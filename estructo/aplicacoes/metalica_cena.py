@@ -692,6 +692,11 @@ class No:
         return self.tipo == CRUZAMENTO and self.apoio.elemento == fb.BARRA
 
     @property
+    def tubo_rasgado(self) -> bool:
+        """A chapa passa pelo tubo; no joelho e na chapa de topo de duas barras em I não há rasgo."""
+        return self.em_tubo and pf.perfil(getattr(self.perfil_do_apoio.dados, "perfil", "") or self.apoio.perfil).forma in ("TR", "TC")
+
+    @property
     def eixo_do_apoio(self) -> np.ndarray:
         return np.array(self.perfil_do_apoio.dados.origem[1], float) if self.apoio.elemento == fb.TRELICA else self.apoio.R[:, 0]
 

@@ -139,10 +139,13 @@ def a_refazer(edificio, novas) -> list[lgm.LigacaoMetalica]:
 # --- copiar -------------------------------------------------------------------------------------------------------------
 def _mesmo_lugar(a: lgm.LigacaoMetalica, b: lgm.LigacaoMetalica) -> bool:
     """Se as duas não cabem juntas: a mesma ponta no mesmo apoio, o mesmo pé, a mesma emenda ou o mesmo nó."""
-    if a.tipo in lgm.DE_PONTA:
-        return b.tipo in lgm.DE_PONTA and a.pecas[:2] == b.pecas[:2]
+    if a.pontas or b.pontas:
+        return bool(a.pontas & b.pontas)
     if set(a.pecas) != set(b.pecas) or a.tipo != b.tipo and not {a.tipo, b.tipo} <= set(lgm.DE_EMENDA):
         return False
+    if a.tipo == lgm.TAMPA:
+        p, q = (lgm.completos(x)["ponta"] for x in (a, b))
+        return p == q or lgm.NAS_DUAS_PONTAS in (p, q)
     if len(a.pecas) == 1 and a.tipo != lgm.BASE:     # numa peça só cabem várias, em posições diferentes
         return a.parametros.get("posicao") == b.parametros.get("posicao")
     return True
@@ -162,7 +165,7 @@ def copias(edificio, modelo: lgm.LigacaoMetalica, ids, seguir: bool = False, tro
         ja = next((y for y in edificio.ligacoes_metalicas if _mesmo_lugar(x, y)), None)
         if ja is not None and ja.id in (modelo.id, mestre.id):
             continue
-        if ja is not None and not trocar:
+        if ja is not None and (not trocar or set(x.pecas) != set(ja.pecas)):      # a de duas vigas não toma o lugar da de uma
             fora.append(f"{ja.nome} já está nestas peças")
             continue
         if ja is not None and ja.id in dona:

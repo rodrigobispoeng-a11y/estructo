@@ -445,7 +445,7 @@ def _escalar(a, b) -> float:
 def _com_rasgos(p, t: Trecho, eixos, rasgos, direto: bool) -> tuple[tuple, tuple, tuple] | None:
     """MET.22b10: (vértices, triângulos, arestas) do tubo aberto nas pontas, com os rasgos deste trecho; None se não há nenhum nele."""
     from estructo.geometria.tubo_rasgado import malha
-    from estructo.modelo.perfis_metalicos import contorno, vazio
+    from estructo.modelo.perfis_metalicos import contorno, geratrizes, vazio
     L, meus = math.dist(t.a, t.b), []
     for a, b, n, largura in rasgos:
         (s0, u, v), (s1, _u, _v) = (tuple(sum((i - j) * e for i, j, e in zip(c, t.a, d)) for d in eixos) for c in (a, b))
@@ -453,7 +453,7 @@ def _com_rasgos(p, t: Trecho, eixos, rasgos, direto: bool) -> tuple[tuple, tuple
             meus.append((s0, s1, (u, v), tuple(sum(i * e for i, e in zip(n, d)) for d in eixos[1:]), largura / 1000.0))
     if not meus:
         return None
-    locais, faces, arestas = malha(contorno(p), vazio(p), L, meus)
+    locais, faces, arestas = malha(contorno(p), vazio(p), L, meus, geratrizes(p))
 
     def no_espaco(q) -> tuple:
         s, u, v = q

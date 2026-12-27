@@ -1136,6 +1136,26 @@ def chapa(o, c, marca: str, ordem: int, cabecalho, livre=None):
         esc = maiores[0]
 
 
+def _secao_dos_biseis(f: _Folha, c, y: float) -> None:
+    """MET.38f: a borda de cada bisel cortada, em tamanho natural, com a face desenhada em cima, e o ângulo a partir do esquadro."""
+    mm, t, dentro = f.mm, c.t, 26.0
+    f.em(0.0, 0.0)
+    f.texto(N_SUBTITULO, "SEÇÃO DOS BISÉIS (1:1)", (0.0, y), altura_mm=SUBTITULO_MM, alinhar="esquerda")
+    x = 0.0
+    for letra, (_xa, _ya, _xb, _yb, anda) in zip("ABCDEFGH", c.biseis):
+        k, d = 1.0 / f.escala, abs(anda)
+        f.em(x + 7.0 * mm, y - (5.0 + t) * mm, 1.0 / k)
+        p = [f.p(q) for q in ((d - anda, t), (d + anda, 0.0), (d + dentro, 0.0), (d + dentro, t))]
+        f.prim(N_CHAPA, "Polilinha", [p[3], p[0], p[1], p[2]])
+        _tracejar(f, N_OCULTA, p[2], p[3], (1.0, 0.8))
+        f.texto(N_CHAPA, letra, (x + 2.0 * mm, (p[0][1] + p[1][1]) / 2))
+        angulo = math.degrees(math.atan(2 * d / t))
+        f.em(0.0, 0.0)
+        f.texto(N_COTA, f"{angulo:.0f}° DO ESQUADRO; FACE DESENHADA {_mm(d)} mm {'ALÉM' if anda > 0 else 'AQUÉM'} DA COTA",
+                (x + (10.0 + 2 * d + dentro) * mm, (p[0][1] + p[1][1]) / 2), alinhar="esquerda")
+        y -= (t + 5.0) * mm
+
+
 def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     """O contorno com as cotas dos furos em cima e à esquerda e as dos cantos à direita e embaixo; a dobrada, com a seção."""
     f = _Folha(escala)
@@ -1177,6 +1197,9 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
     for d, quantos in sorted(Counter(d for *_p, d in c.furos).items()):
         x, y, _d = max((q for q in c.furos if q[2] == d), key=lambda q: (q[0] + q[1], q[0]))
         mv.chamada_livre(f, oc, [f"{quantos}ø{_mm(d)}"], f.p((x, y)), raio=d / 2000.0, nivel=N_FURO)
+    biseis = getattr(c, "biseis", ())
+    for letra, (xa, ya, xb, yb, _anda) in zip("ABCDEFGH", biseis):
+        mv.chamada_livre(f, oc, [f"BISEL {letra}"], f.p(((xa + xb) / 2, (ya + yb) / 2)), nivel=N_CHAPA)
     x0, y0, _x1, y1 = f.caixa()
     dobra, da_dobra = getattr(c, "dobra", ()), len(f.objetos)
     if dobra:
@@ -1189,6 +1212,8 @@ def _chapa_na_escala(o, c, marca: str, ordem: int, cabecalho, escala: int):
         mv.corrente(f, [a, p0], p1 + FILA_MM * mm, pes={a: p1, p0: p1}, medidas={a: 0.0, p0: float(q[:, 0].max())})
         mv.corrente(f, [b, p1], a - FILA_MM * mm, em_pe=True, pes={b: a, p1: a}, medidas={b: 0.0, p1: float(q[:, 1].max())})
         f.em(0.0, 0.0)
+    if biseis:
+        _secao_dos_biseis(f, c, y0 - 6.0 * mm)
     depois = len(f.objetos)
     descricao = f"Ch {_mm(L)} × {_mm(H)} × {_mm(c.t)}" + (" (desenvolvida)" if dobra else "")
     cabecalho(f, fb.Marca(marca, c, [None] * n), descricao, f"Aço {c.aco} / Esc.: 1:{f.escala} / {_kg(c.peso)} kg/pç", x0, max(y1, alto + (FILA_MM + 3.6) * mm + numeros) + 9.0 * mm)

@@ -2,7 +2,7 @@
 
 Cada modelo é uma macro de `modelo.ligacoes_modelo` com os valores que a figura mostra e os cliques na ordem em que se pedem. O perfil do passo se confere na
 hora: a peça errada não entra, e a linha de comando diz por quê.
-MET.38d (27/12/2026): mais modelos do Advance Steel e do Tekla.
+MET.38d (27/12/2026): mais modelos do Advance Steel e do Tekla. MET.38f: tampas, tubos parafusados, duas vigas no mesmo apoio e joelho com diagonal.
 """
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from estructo.modelo import pecas_soldadas as ps
 
 PILAR, VIGA, PECA = "pilar", "viga", "perfil"                    # o que o passo aceita
 ENGASTADAS, PORTICO, CHAPAS, CANTONEIRAS, APOIOS = "Viga engastada no pilar", "Joelhos e cumeeiras", "Chapas na ponta da viga", "Cantoneiras", "Assentos e apoios"
-EMENDAS, BASES, NOS, REFORCOS = "Emendas", "Placas de base", "Contraventamentos e treliças", "Enrijecedores"
+EMENDAS, BASES, NOS, REFORCOS = "Emendas", "Placas de base", "Contraventamentos e treliças", "Enrijecedores e tampas"
 CATEGORIAS = {                                                    # na ordem da tela → o ícone
     BASES: "ligacao_base", ENGASTADAS: "ligacao_soldada", PORTICO: "ligacao_joelho", CHAPAS: "ligacao_simples", CANTONEIRAS: "ligacao_cantoneiras",
     APOIOS: "ligacao_assento", EMENDAS: "ligacao_talas", NOS: "ligacao_no", REFORCOS: "ligacao_enrijecedores"}
@@ -61,6 +61,9 @@ _DO_X = (Passo("Clique na barra que passa inteira"), Passo("Clique na barra que 
 _DO_CANTO = (_P, Passo("Clique na primeira viga", VIGA), Passo("Clique na viga em esquadro com ela", VIGA), Passo("Clique na barra horizontal entre as duas", VIGA))
 _DO_NO, _OUTRAS = (Passo("Clique no pilar, na viga ou no banzo que recebe a chapa"), Passo("Clique na barra que chega")), "Clique nas outras barras do nó"
 _NA_PECA = (Passo("Clique no perfil, no ponto em que ele vai"),)
+_NA_PONTA, _NAS_PONTAS = (Passo("Clique no perfil, perto da ponta que recebe a tampa"),), (Passo("Clique no perfil que recebe as tampas"),)
+_DUAS_NO_PILAR = (_P, Passo("Clique na viga de um lado do pilar", VIGA), Passo("Clique na viga do outro lado", VIGA))
+_DUAS_NA_VIGA = (Passo("Clique na viga de apoio", VIGA), Passo("Clique na viga de um lado dela", VIGA), Passo("Clique na viga do outro lado", VIGA))
 
 
 MODELOS = (
@@ -117,6 +120,8 @@ MODELOS = (
     Modelo("joelho-nervura", "312", PORTICO, "Joelho com nervura na chapa", lm.JOELHO, _NO_JOELHO, {"posicao_chapa": lm.EM_PE, "nervura": True}, palavras="stiffened end plate"),
     Modelo("cumeeira-nervura", "313", PORTICO, "Cumeeira com nervura na chapa", lm.CUMEEIRA, _NA_CUMEEIRA, {"nervura": True}, palavras="apex stiffened"),
     Modelo("cumeeira-misula-dupla", "314", PORTICO, "Cumeeira com mísula em cima e embaixo", lm.CUMEEIRA, _NA_CUMEEIRA, {"misula": lm.MISULA_DOIS, "borda": 80.0}, palavras="apex haunch duas"),
+    Modelo("joelho-reforco-diagonal", "315", PORTICO, "Joelho com diagonal na alma do pilar", lm.JOELHO, _NO_JOELHO, {"posicao_chapa": lm.EM_PE, "diagonal": True},
+           palavras="diagonal stiffener enrijecedor bisel painel"),
 
     Modelo("simples-pilar", "401", CHAPAS, "Chapa simples no pilar", lm.SIMPLES, _NO_PILAR, palavras="shear plate aleta"),
     Modelo("simples-pilar-dupla", "402", CHAPAS, "Chapa dos dois lados da alma", lm.SIMPLES, _NO_PILAR, {"lado": lm.DOIS_LADOS}, palavras="shear plate dupla"),
@@ -131,6 +136,10 @@ MODELOS = (
            palavras="shear plate full depth viga em viga sem recorte stiffener"),
     Modelo("simples-viga-dupla", "410", CHAPAS, "Chapa dos dois lados da alma em outra viga", lm.SIMPLES, _NA_VIGA, {"lado": lm.DOIS_LADOS}, palavras="shear plate dupla recorte"),
     Modelo("simples-viga-colunas", "411", CHAPAS, "Duas colunas de parafusos em outra viga", lm.SIMPLES, _NA_VIGA, {"colunas": 2}, palavras="shear plate recorte"),
+    Modelo("duas-vigas-pilar", "412", CHAPAS, "Duas vigas, uma de cada lado do pilar", lm.DUAS, _DUAS_NO_PILAR, palavras="two sided shear plate double"),
+    Modelo("duas-vigas-viga", "413", CHAPAS, "Duas vigas, uma de cada lado de outra viga", lm.DUAS, _DUAS_NA_VIGA, palavras="two sided shear plate double recorte"),
+    Modelo("duas-vigas-atravessa", "414", CHAPAS, "Duas vigas numa chapa que atravessa o tubo", lm.DUAS, _DUAS_NO_PILAR, {"atravessa": True},
+           palavras="through plate two sided shear plate pilar tubular rasgo"),
 
     Modelo("cantoneiras-pilar", "501", CANTONEIRAS, "Duas cantoneiras parafusadas", lm.CANTONEIRAS, _NO_PILAR, palavras="clip angle"),
     Modelo("cantoneira-uma", "502", CANTONEIRAS, "Uma cantoneira parafusada", lm.CANTONEIRAS, _NO_PILAR, {"lado": lm.UM_LADO}, palavras="clip angle"),
@@ -183,12 +192,19 @@ MODELOS = (
     Modelo("no-uma", "807", NOS, "Chapa de nó de uma diagonal", lm.NO, _DO_NO, {"prender": lm.PARAFUSADA, "quantidade": 3}, _OUTRAS, palavras="gusset bracing"),
     Modelo("no-soldado-retangular", "808", NOS, "Chapa de nó retangular soldada", lm.NO, _DO_NO, {"prender": lm.SOLDADA, "forma": lm.RETANGULAR}, _OUTRAS, palavras="gusset"),
     Modelo("cruzamento-parafuso", "809", NOS, "Cruzamento em X com um parafuso", lm.CRUZAMENTO, _DO_X, {"como": lm.UM_PARAFUSO}, palavras="brace xis"),
+    Modelo("no-tubo-rasgada", "810", NOS, "Tubos com chapa na ponta rasgada", lm.NO, _DO_NO, {"prender": lm.PARAFUSADA, "tubo": lm.LINGUA}, _OUTRAS,
+           palavras="gusset hss slotted tube knife plate tubular"),
+    Modelo("no-tubo-sanduiche", "811", NOS, "Tubos com chapas sanduíche", lm.NO, _DO_NO, {"prender": lm.PARAFUSADA, "tubo": lm.SANDUICHE}, _OUTRAS,
+           palavras="gusset hss tube sandwich plate tubular"),
 
     Modelo("enrijecedores", "901", REFORCOS, "Enrijecedores dos dois lados da alma", lm.ENRIJECEDORES, _NA_PECA, palavras="stiffener nervura"),
     Modelo("enrijecedor-um", "902", REFORCOS, "Enrijecedor de um lado da alma", lm.ENRIJECEDORES, _NA_PECA, {"lado": lm.UM_LADO}, palavras="stiffener nervura"),
     Modelo("enrijecedores-tres", "903", REFORCOS, "Três pares de enrijecedores, a cada 300 mm", lm.ENRIJECEDORES, _NA_PECA, {"quantidade": 3, "passo": 300.0}, palavras="stiffener repetidos"),
     Modelo("enrijecedores-curtos", "904", REFORCOS, "Enrijecedores que param antes da mesa de baixo", lm.ENRIJECEDORES, _NA_PECA, {"altura": 200.0}, palavras="stiffener nervura parcial"),
     Modelo("enrijecedores-penetracao", "905", REFORCOS, "Enrijecedores com solda de penetração total", lm.ENRIJECEDORES, _NA_PECA, {"solda": ps.TOTAL}, palavras="stiffener nervura chanfro"),
+    Modelo("tampa", "906", REFORCOS, "Tampa de perfil soldada", lm.TAMPA, _NA_PONTA, palavras="cap plate end cap tubo fechamento"),
+    Modelo("tampa-respiro", "907", REFORCOS, "Tampa de tubo com furo de respiro", lm.TAMPA, _NA_PONTA, {"respiro": "1"}, palavras="cap plate vent hole galvanização tubular"),
+    Modelo("tampa-duas", "908", REFORCOS, "Tampas nas duas pontas do perfil", lm.TAMPA, _NAS_PONTAS, {"ponta": lm.NAS_DUAS_PONTAS}, palavras="cap plate end cap tubo fechamento"),
 )
 POR_ID = {m.id: m for m in MODELOS}
 

@@ -12,6 +12,7 @@ from estructo.modelo import ligacoes_modelo as lm
 
 LARGURA, ALTURA, VEZES = 132, 96, 3                       # px na tela; o arquivo tem três vezes, para a tela ampliada
 H, W, L = "W 200 × 46,1", "W 310 × 38,7", 'L 2.1/2" × 1/4"'
+TUBO, TUBINHO = "TQ 150 × 6,30", "TQ 80 × 4,75"
 LARGO = "W 250 × 73,0"                                    # o pilar das ligações na alma e das de quatro colunas de parafusos
 RECEBE, CHEGA, CHAPA, PARAFUSO, SOLDA, ARESTA = "#8DA2B8", "#6FB9B2", "#E9A93A", "#2F3A48", "#C62828", "#2B3543"
 MARCA, NO_MARCA = "#1E7F78", "#FFFFFF"
@@ -33,6 +34,14 @@ def _barras(m: ct.Modelo) -> list[tuple]:
         return [((0, 0, 1.0), (3.0, 0, 1.4), W, "Viga de cobertura"), ((6.0, 0, 1.0), (3.0, 0, 1.4), W, "Viga de cobertura")]
     if m.tipo in lm.DE_EMENDA:
         return [((-1.6, 0, 1.2), (0, 0, 1.2), W, "Viga"), ((0, 0, 1.2), (1.6, 0, 1.2), W, "Viga")]
+    if m.tipo == lm.TAMPA:
+        return [((0, 0, 0), (0, 0, 1.2 if m.valores.get("ponta") != lm.NAS_DUAS_PONTAS else 0.5), TUBO, "Pilar")]
+    if m.tipo == lm.DUAS and m.passos[0].aceita == ct.VIGA:
+        return [((0, -1.2, 1.2), (0, 1.2, 1.2), "W 410 × 38,8", "Viga"), viga, ((0, 0, 1.2), (-1.6, 0, 1.2), W, "Viga")]
+    if m.tipo == lm.DUAS:
+        return [((0, 0, 0), (0, 0, 2.4), TUBO if m.valores.get("atravessa") else H, "Pilar"), viga, ((0, 0, 1.2), (-1.6, 0, 1.2), W, "Viga")]
+    if m.tipo == lm.NO and "tubo" in m.valores:
+        return [de_pe, ((0, 0, 1.2), (1.8, 0, 2.6), TUBINHO, "Diagonal"), ((0, 0, 1.2), (1.8, 0, -0.2), TUBINHO, "Diagonal")]
     if m.tipo == lm.NO:
         return [de_pe, ((0, 0, 1.2), (1.5, 0, 2.4), L, "Diagonal"), ((0, 0, 1.2), (1.5, 0, 0.0), L, "Diagonal")][:2 if m.id == "no-uma" else 3]
     if m.tipo == lm.CRUZAMENTO:
@@ -92,8 +101,12 @@ def _olhar(m: ct.Modelo) -> tuple[tuple, float]:
         return ((-1.0, -0.42, 0.55) if m.valores.get("atras") else (1.0, 0.5 if m.tipo == lm.SIMPLES else -0.5, 0.45)), 0.36
     if m.valores.get("atras"):
         return (-0.6, 1.0, 0.40), 0.36
-    if m.id == "no-soldado-retangular":
+    if m.id in ("no-soldado-retangular", "no-tubo-rasgada"):
         return (0.25, 1.0, 0.18), 0.36
+    if m.tipo == lm.TAMPA:
+        return (0.75, -1.0, 0.75), 0.36 if m.id == "tampa-duas" else 0.20
+    if m.tipo == lm.DUAS:
+        return (0.45, 1.0, 0.62 if m.id == "duas-vigas-viga" else 0.42), 0.36
     if _de_um_lado(m):
         return ((0.55, 1.0, 0.50), 0.36) if m.tipo == lm.ENRIJECEDORES else ((0.85, 1.0, 0.42), 0.34)
     if m.tipo == lm.NO:
@@ -165,6 +178,8 @@ def desenhar(m: ct.Modelo):
                 p.SetInterpolationToFlat()
                 p.SetAmbient(0.42)
                 p.SetDiffuse(0.62)
+                if cor == RECEBE and m.valores.get("atravessa"):      # a chapa se vê dentro do tubo
+                    p.SetOpacity(0.45)
             else:
                 p.SetLighting(False)
                 p.SetLineWidth(1.6)

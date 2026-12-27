@@ -66,6 +66,7 @@ class ChapaExata:
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
+    biseis: tuple = ()                       # MET.38f: (x1, y1, x2, y2, quanto a face de quem olha passa do contorno na borda, mm)
 
     @property
     def area(self) -> float:

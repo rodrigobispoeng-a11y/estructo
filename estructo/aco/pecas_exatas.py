@@ -6,8 +6,9 @@ O peso é o do material: massa do catálogo vezes o comprimento no perfil, área
 from __future__ import annotations
 
 import math
+import re
 from collections import Counter
-from dataclasses import InitVar, dataclass, field
+from dataclasses import InitVar, dataclass, field, fields, replace
 from fractions import Fraction
 from functools import cached_property
 from itertools import pairwise
@@ -64,10 +65,42 @@ class ChapaExata:
     prefixo: str = "CH"
     chanfros: tuple = ()
     vazios: tuple = ()                       # os contornos dos vazios que não são furos redondos
+    # os campos com `repr=False` são de depois das primeiras obras numeradas: ficam fora do texto que entra na chave dos conjuntos, e só entram nela quando dizem algo (`a_mais`)
+    grade: str = field(default="", repr=False)                          # AS.5: a grade de piso e o comprimento das barras portantes dela
+    cheio: float = field(default=1.0, repr=False)                       # quanto da caixa é aço
+    barra: str = field(default="", repr=False)                          # AS.10: a barra chata, no lugar da chapa cortada
     # as linhas de dobra na chapa aberta: (x1, y1, x2, y2, ângulo em graus, raio interno); ângulo positivo dobra para quem olha a face
     linhas_de_dobra: tuple = field(default=(), compare=False)
-    # MET.25m: os lados em bisel, (x1, y1, x2, y2, graus); positivo: é a face de quem olha que vai até a borda. Fora do `repr`, que entra na chave dos conjuntos já numerados
+    # MET.25m: os lados em bisel, (x1, y1, x2, y2, graus); positivo: é a face de quem olha que vai até a borda.
     biseis: tuple = field(default=(), repr=False)
+    # AS.7, da chapa do modelo: as mesmas linhas, os chanfros de solda e os furos oblongos (os contornos deles estão em `vazios`)
+    dobras: tuple = field(default=(), repr=False)
+    bordas: tuple = field(default=(), repr=False)                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
+    oblongos: tuple = field(default=(), repr=False)                     # ((x, y, largura, comprimento, ângulo °), ...)
+
+    @property
+    def a_mais(self) -> str:
+        """Os campos novos que não estão no valor de sempre; vazio na chapa simples."""
+        ditos = [(f.name, v) for f in fields(self) if not f.repr and (v := getattr(self, f.name)) != f.default]
+        return repr(ditos) if ditos else ""
+
+    @property
+    def rotulo(self) -> str:
+        """Antes das medidas nas listas; vazio na chapa."""
+        return f"Grade {self.grade.partition(',')[0]}, " if self.grade else ""
+
+    @property
+    def comprada(self) -> bool:
+        """Não sai do corte de chapa."""
+        return bool(self.grade or self.barra)
+
+    def texto(self, da_chapa: str = "") -> str:
+        """O que a peça é, nas listas; `da_chapa` vai antes das medidas da chapa comum."""
+        from estructo.modelo.pecas_soldadas import texto_da_barra_chata
+        from estructo.unidades import formatar_numero as fn
+        if self.barra:
+            return texto_da_barra_chata(self.barra, self.area, self.t)
+        return (self.rotulo or da_chapa) + " × ".join(fn(x, 1 if abs(x - round(x)) > 0.05 else 0) for x in (self.largura, self.altura, self.t))
 
     @property
     def area(self) -> float:
@@ -77,7 +110,7 @@ class ChapaExata:
     @property
     def peso(self) -> float:
         tirado = sum(math.dist(b[:2], b[2:4]) * self.t * math.tan(math.radians(abs(b[4]))) / 2 for b in self.biseis)       # mm², na média da espessura
-        return (self.area - tirado) * self.t * DENSIDADE
+        return (self.area - tirado) * self.t * self.cheio * DENSIDADE
 
     @property
     def pintura(self) -> float:
@@ -339,6 +372,8 @@ class Geometria:
     peca: pd.PecaDetalhada
     chapas: list = field(default_factory=list)            # [(ParteDetalhada, ChapaExata)]
     perfis: list = field(default_factory=list)            # [(ParteDetalhada, PerfilExato)]
+    curva: object = None                                  # AS.4c: `peca_curva.CurvaDaPeca` do perfil principal
+    curvas: dict = field(default_factory=dict)            # AS.4f: id() da parte → (a curva, M, t) de cada perfil calandrado: M · p + t passa da peça aos eixos dela
     medir: InitVar[bool] = True                           # falso: quem monta já tem as chapas e os perfis (MET.25)
 
     def __post_init__(self, medir: bool) -> None:
@@ -372,6 +407,7 @@ class Exata:
     funcao: str = ""
     eixo_a_eixo: bool = False
     soldas: tuple = ()                               # MET.25: [conjuntos_soldados.SoldaNoDetalhe] do conjunto soldado no modelo
+    onde: str = ""                                   # AS.8: o elemento e o trecho da peça principal, como no `fabricacao.Conjunto`
 
     @property
     def elemento_id(self) -> str:
@@ -409,6 +445,10 @@ class Exata:
     @property
     def comprimento(self) -> float:
         return self.geometria.perfis[0][1].comprimento if self.geometria.perfis else self.s1 - self.s0
+
+    @property
+    def curva(self):
+        return self.geometria.curva
 
     @property
     def peso(self) -> float:
@@ -491,10 +531,106 @@ def _letra(k: int) -> str:
     return (_letra((k - 1) // 26) if k > 26 else "") + chr(65 + (k - 1) % 26)
 
 
-def separar_marcas(d: pd.DetalhamentoMetalico) -> tuple[int, list[str]]:
+MESMO_LUGAR = 100.0              # mm: a peça que mudou de uma revisão do arquivo para outra continua a esta distância
+
+
+def _meios(p: pd.PecaDetalhada, partes) -> list[np.ndarray]:
+    """O centro da caixa destas partes em cada lugar da peça."""
+    pontos = np.array([q for x in partes for f in x.faces for q in f], float).reshape(-1, 3)
+    if not len(pontos):
+        return []
+    c = (pontos.min(0) + pontos.max(0)) / 2
+    return [np.column_stack([x.es, x.eu, x.ev]) @ c + np.array(x.origem, float) for x in p.lugares]
+
+
+def _herdar(novas: list[tuple], velhas: list[tuple], iguais) -> dict[int, str]:
+    """{posição em `novas`: a marca que ela já tinha}. Cada item é (forma, [centros], marca). Primeiro a de mesma forma no mesmo lugar, depois a de
+    mesma forma em outro e, das marcas que sobram, a da peça que estava ali (D-3490: a peça revista fica com a marca)."""
+    from scipy.spatial import cKDTree
+    juntas = []                                          # [(−quantos lugares em comum, nova, velha)]
+    com_lugar = [i for i, v in enumerate(velhas) if v[1]]
+    if com_lugar:
+        dono = [i for i in com_lugar for _ in velhas[i][1]]
+        arvore = cKDTree(np.array([c for i in com_lugar for c in velhas[i][1]]))
+        for k, (_forma, onde, _m) in enumerate(novas):
+            perto = Counter(i for c in onde for i in {dono[q] for q in arvore.query_ball_point(c, MESMO_LUGAR)})
+            juntas += [(-n, k, i) for i, n in perto.items()]
+    juntas.sort()
+    saida: dict[int, str] = {}
+    dadas: set[str] = set()
+
+    def dar(k: int, i: int, servem) -> None:
+        if k not in saida and velhas[i][2] not in dadas and servem(velhas[i][0], novas[k][0]):
+            saida[k] = velhas[i][2]
+            dadas.add(velhas[i][2])
+    for _n, k, i in juntas:
+        dar(k, i, iguais)
+    for k in range(len(novas)):
+        for i in range(len(velhas)):
+            dar(k, i, iguais)
+    for _n, k, i in juntas:
+        dar(k, i, lambda _a, _b: True)
+    return saida
+
+
+class _DeAntes:
+    """As marcas da revisão anterior do arquivo, para a leitura nova (AS.2d, D-3970)."""
+
+    def __init__(self, antes: pd.DetalhamentoMetalico | None, do_arquivo: set[str]) -> None:
+        self.pecas = [p for p in antes.pecas if p.marca and p.partes] if antes is not None else []
+        self.do_arquivo = do_arquivo                     # as que o arquivo novo traz escritas não se dão a peça sem marca
+        self.usadas = {p.marca for p in self.pecas} | {x.marca for p in self.pecas for x in p.partes if x.marca} | set(antes.aposentadas if antes is not None else ())
+
+    def _das_partes(self, tipo: str, forma, chave) -> list[tuple]:
+        por: dict = {}
+        for p in self.pecas:
+            for x in p.partes:
+                if x.tipo == tipo and x.faces and x.marca and x.marca not in self.do_arquivo:
+                    f = forma(x)
+                    por.setdefault((x.marca, chave(f)), (f, [], x.marca))[1].extend(_meios(p, [x]))
+        return list(por.values())
+
+    def partes(self, d: pd.DetalhamentoMetalico, unicas: _Unicas) -> tuple[dict, dict]:
+        """({id da chapa única: marca}, {chave do perfil: marca}) das partes sem marca no arquivo novo."""
+        if not self.pecas:
+            return {}, {}
+        chapas, perfis = {}, {}
+        for p in d.pecas:
+            for x in p.partes:
+                if x.marca or not x.faces or x.tipo not in (pd.CHAPA, pd.PERFIL):
+                    continue
+                f = unicas(chapa(x)) if x.tipo == pd.CHAPA else perfil(x)
+                (chapas if x.tipo == pd.CHAPA else perfis).setdefault(id(f) if x.tipo == pd.CHAPA else _do_perfil(f), (f, [], ""))[1].extend(_meios(p, [x]))
+        saida = []
+        for novas, tipo, forma, chave, iguais in ((chapas, pd.CHAPA, chapa, lambda c: (c.aco, round(c.largura), round(c.altura), c.t, len(c.furos)), _mesma_chapa),
+                                                  (perfis, pd.PERFIL, perfil, _do_perfil, lambda a, b: _do_perfil(a) == _do_perfil(b))):
+            achadas = _herdar(list(novas.values()), self._das_partes(tipo, forma, chave), iguais) if novas else {}
+            saida.append({k: achadas[i] for i, k in enumerate(novas) if i in achadas})
+        return saida[0], saida[1]
+
+    def conjuntos(self, novos: list[tuple], quais) -> dict[int, str]:
+        """{posição em `novos` (geometria, centros, ""): marca} contra as peças de perfil de antes com `quais(marca)`."""
+        unicas = _Unicas()
+        velhas = [(unicas.geometria(_sem_marcas(p)), _meios(p, p.partes), p.marca) for p in self.pecas if p.partes[0].tipo == pd.PERFIL and quais(p.marca)]
+        return _herdar([(unicas.geometria(_sem_marcas(g.peca)), onde, m) for g, onde, m in novos], velhas, _a_mesma) if velhas else {}
+
+
+def _do_perfil(q) -> tuple:
+    return q.nome, q.aco, round(q.comprimento)
+
+
+def _sem_marcas(p: pd.PecaDetalhada) -> pd.PecaDetalhada:
+    """A peça sem as marcas das partes, que podem mudar de uma revisão para a outra sem ela mudar."""
+    return replace(p, partes=[replace(x, marca="") for x in p.partes])
+
+
+def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | None = None, reservadas=()) -> tuple[int, list[str]]:
     """Dá marca ao que o arquivo trouxe sem ela e distingue as peças diferentes de mesma marca («VG1», «VG1-A»). Devolve (quantas peças
-    ganharam marca, marcas repetidas)."""
-    usadas = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
+    ganharam marca, marcas repetidas). Com `antes`, a peça que já tinha marca do programa fica com ela. `reservadas`: as de «Numerar peças», que são de
+    outras peças do edifício."""
+    do_arquivo = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
+    velhas = _DeAntes(antes, do_arquivo)
+    usadas = do_arquivo | velhas.usadas | set(reservadas)
     sem = 0
 
     def nova(prefixo: str) -> str:
@@ -505,38 +641,60 @@ def separar_marcas(d: pd.DetalhamentoMetalico) -> tuple[int, list[str]]:
         return f"{prefixo}{n}"
     sem_marca, perfis = _Unicas(), {}
     dadas: dict[int, str] = {}
+    das_chapas, dos_perfis = velhas.partes(d, sem_marca)
+    orfas = [p for p in d.pecas if not p.marca and p.partes and p.partes[0].tipo == pd.PERFIL] if velhas.pecas else []
+    unicas = _Unicas()
+    das_pecas = {}
+    for elemento in {p.elemento for p in orfas}:                 # o pilar não herda a marca de uma viga
+        destas = [p for p in orfas if p.elemento == elemento]
+        delas = {p.marca for p in velhas.pecas if p.elemento == elemento} - do_arquivo
+        das_pecas |= {id(destas[k]): m for k, m in velhas.conjuntos([(Geometria(p), _meios(p, p.partes), "") for p in destas], delas.__contains__).items()}
     for p in d.pecas:
         for x in p.partes:
             if x.marca or not x.faces or x.tipo not in (pd.CHAPA, pd.PERFIL):
                 continue
             if x.tipo == pd.CHAPA:
                 c = sem_marca(chapa(x))
-                x.marca = dadas[id(c)] = dadas.get(id(c)) or nova("CH")
+                x.marca = dadas[id(c)] = dadas.get(id(c)) or das_chapas.get(id(c)) or nova("CH")
             else:
-                q = perfil(x)
-                chave = (q.nome, q.aco, round(q.comprimento))
-                x.marca = perfis[chave] = perfis.get(chave) or nova("PF")
+                chave = _do_perfil(perfil(x))
+                x.marca = perfis[chave] = perfis.get(chave) or dos_perfis.get(chave) or nova("PF")
         if not p.marca and p.partes and p.partes[0].tipo in (pd.PERFIL, pd.CHAPA):
-            p.marca = nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(p.elemento, "PC")) if p.partes[0].tipo == pd.PERFIL else p.partes[0].marca
+            p.marca = (das_pecas.get(id(p)) or nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(p.elemento, "PC"))) \
+                if p.partes[0].tipo == pd.PERFIL else p.partes[0].marca
             sem += len(p.lugares)
-    unicas, vistas, repetidas = _Unicas(), {}, []
+    grupos: dict[str, list] = {}                                 # {marca do arquivo: [(geometria, [peças])]}
     for p in d.pecas:
         if not p.partes or p.partes[0].tipo != pd.PERFIL:
             continue
         g = unicas.geometria(p)
-        for marca, h in vistas.setdefault(p.marca, []):
-            if _a_mesma(h, g):
-                p.marca = marca
-                break
+        igual = next((x for x in grupos.setdefault(p.marca, []) if _a_mesma(x[0], g)), None)
+        if igual is not None:
+            igual[1].append(p)
         else:
-            original, k = p.marca, len(vistas[p.marca])
-            if k:
+            grupos[p.marca].append((g, [p]))
+    repetidas = []
+    for original, formas in grupos.items():
+        com_letra = re.compile(re.escape(original) + r"(-[A-Z]+)?").fullmatch
+        minhas = {}
+        if velhas.pecas and (len(formas) > 1 or any(com_letra(p.marca) and p.marca != original for p in velhas.pecas)):
+            minhas = velhas.conjuntos([(g, [m for p in ps for m in _meios(p, p.partes)], "") for g, ps in formas],
+                                      lambda m, com_letra=com_letra: bool(com_letra(m)) and (m == original or m not in do_arquivo))
+        for k, (_g, ps) in enumerate(formas):
+            marca = minhas.get(k)
+            if marca is None and original not in minhas.values() and k == next(i for i in range(len(formas)) if i not in minhas):
+                marca = original
+            if marca is None:
+                letra = max(k, 1)
+                while f"{original}-{_letra(letra)}" in usadas:
+                    letra += 1
+                marca = f"{original}-{_letra(letra)}"
                 repetidas.append(original)
-                while f"{original}-{_letra(k)}" in usadas:
-                    k += 1
-                p.marca = f"{original}-{_letra(k)}"
-                usadas.add(p.marca)
-            vistas[original].append((p.marca, g))
+            usadas.add(marca)
+            for p in ps:
+                p.marca = marca
+    agora = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
+    d.aposentadas = sorted(velhas.usadas - agora)
     return sem, list(dict.fromkeys(repetidas))
 
 
@@ -600,7 +758,7 @@ def _a_mesma(a: Geometria, b: Geometria) -> bool:
 
 
 # --- o que o elemento vencido leva embora ------------------------------------------------------------------------------
-def _mm(comprimento: str) -> float:
+def em_mm(comprimento: str) -> float:
     """O comprimento do parafuso («2 1/4"» ou «60 mm») em mm."""
     if comprimento.rstrip().endswith("mm"):
         return float(comprimento.replace("mm", "").replace(",", "."))
@@ -657,7 +815,7 @@ def validas(edificio, d: pd.DetalhamentoMetalico) -> tuple[set[str], set[int], l
             if -NA_CABECA < ao < comprimento + 1.0 and np.linalg.norm(w - ao * v) < 3.0:
                 return True
         return False
-    return fora, sai, [(b, [x for x in b.lugares if not (furos and passa(x, _mm(b.comprimento)))]) for b in d.parafusos]
+    return fora, sai, [(b, [x for x in b.lugares if not (furos and passa(x, em_mm(b.comprimento)))]) for b in d.parafusos]
 
 
 def exatas(edificio):

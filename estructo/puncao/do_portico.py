@@ -23,6 +23,7 @@ from estructo.fundacoes.blocos import cargas as cb
 
 CRITERIO = "puncao_esforcos_do_portico"
 ATRIBUTO = "_puncao_do_portico"          # no Projeto: {id do edifício: (chave do modelo, {planta: {pilar: [...]}})}
+DAS_ETAPAS = "_puncao_das_etapas"         # PRE.10b: {id do edifício: {planta: {pilar: [`EsforcoPilar`]}}}, com a chave do outro
 SEM_PORTICO = ("esforços da punção pela grelha do pavimento, sem os do pórtico espacial neste pilar; no Modelo VI os "
                "momentos da grelha costumam ser menores que os do pórtico (D-2739)")
 
@@ -128,6 +129,9 @@ def guardar(projeto, edificio, portico) -> dict | None:
         dados = calcular(projeto, edificio, portico) if portico is not None else None
     except Exception:                    # noqa: BLE001 (a punção fica na grelha, avisada)
         dados = None
+    from estructo.aplicacoes import etapas_no_calculo as ec
+    projeto.__dict__[DAS_ETAPAS] = {**(projeto.__dict__.get(DAS_ETAPAS) or {}),
+                                    edificio.id: ec.na_puncao(portico) if portico is not None else None}
     todos = dict(projeto.__dict__.get(ATRIBUTO) or {})
     todos[edificio.id] = (eg.chave_do_portico(projeto, edificio), dados)
     projeto.__dict__[ATRIBUTO] = todos
@@ -135,7 +139,9 @@ def guardar(projeto, edificio, portico) -> dict | None:
 
 
 def vale_no_edificio(projeto, edificio) -> bool:
-    return any(p.lajes and vale(projeto, edificio, p.id) for p in edificio.pavimentos)
+    """Alguma planta com laje lê o pórtico: a do Modelo VI e, no pré-moldado, a de qualquer modelo com etapas de montagem."""
+    from estructo.aplicacoes.etapas_no_calculo import tem_etapas
+    return any(p.lajes and (vale(projeto, edificio, p.id) or tem_etapas(edificio)) for p in edificio.pavimentos)
 
 
 def em_dia(projeto, edificio) -> bool:
@@ -163,4 +169,14 @@ def garantir(projeto, edificio) -> dict | None:
 def da_planta(projeto, edificio, pavimento_id: str) -> dict | None:
     """{pilar: [(combinação, F, Mx, My)]} da planta; None sem o pórtico. Só chamar com `vale`."""
     dados = garantir(projeto, edificio)
+    return None if dados is None else dados.get(pavimento_id, {})
+
+
+def das_etapas_na_planta(projeto, edificio, pavimento_id: str) -> dict | None:
+    """PRE.10b (D-3616): {pilar: [`EsforcoPilar`]} das etapas de montagem na planta; {} sem etapas e None quando o pórtico não resolve."""
+    from estructo.aplicacoes.etapas_no_calculo import tem_etapas
+    if not tem_etapas(edificio) or not vale_no_edificio(projeto, edificio):
+        return {}
+    garantir(projeto, edificio)
+    dados = (projeto.__dict__.get(DAS_ETAPAS) or {}).get(edificio.id)
     return None if dados is None else dados.get(pavimento_id, {})

@@ -502,7 +502,7 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
     vão, no meio dele; com `por_fora`, o da primeira e o da última cota vão além da ponta, sobre a linha estendida, como nas bases do projeto de exemplo; com
     `alem`, do lado de lá da linha de cota, longe das linhas de chamada (só onde não há nada depois da corrente); `para_dentro`: o
-    da primeira ponta recua para dentro da corrente, quando outra começa onde esta acaba."""
+    de cada ponta recua para dentro da corrente, quando outra começa onde esta acaba."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -553,9 +553,9 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             grupos[-1] = [[*grupos[-1][0], *ms], [*grupos[-1][1], *ws]]
     lugares = []
     for g in grupos:
-        s = _de_ponta_a_ponta(g, f.mm)[0]
-        if para_dentro and g is grupos[0]:
-            s = max(s, a + 0.5 * f.mm)
+        s, ate = _de_ponta_a_ponta(g, f.mm)
+        if para_dentro:
+            s = max(s - max(ate - b + 0.5 * f.mm, 0.0), a + 0.5 * f.mm)
         for w in g[1]:
             lugares.append(s + w / 2)
             s += w + 0.8 * f.mm

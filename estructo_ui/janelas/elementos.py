@@ -614,6 +614,8 @@ PROPRIEDADES_BASE_ELASTICA = (
 CAMPOS_BASE_ELASTICA_HORIZONTAL = {"base_elastica_kx": 0, "base_elastica_ky": 1}
 
 # J.3: propriedades da laje e da abertura (o contorno é editado na planta)
+AJUDA_PATAMAR = ("Patamar de escada. «Sim»: a laje apoiada nos lances não conta como laje em balanço. «Não»: a maciça com menos de 19 cm e "
+                 "30 % ou mais do contorno livre leva o γn da NBR 6118, 13.2.4.1. A importação do TQS traz a marca do LDF.")
 DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("nome", "Nome", "Identificação", TEXTO, botoes=BOTOES_TITULO),
     Propriedade("tipo", "Tipo", "Seção", ESCOLHA, opcoes=_opcoes([t for t in el.TIPOS_LAJE if t not in el.LAJES_DE_PAINEIS])),
@@ -622,6 +624,7 @@ DESCRICAO_LAJE = DescricaoObjeto("Laje", "laje", (
     Propriedade("rebaixo", "Rebaixo", "Seção", NUMERO, grandeza="dimensao_secao", casas=1, ajuda=AJUDA_REBAIXO,
                 figura="desnivel"),
     Propriedade("nivel_auxiliar", "Nível", "Seção", ESCOLHA, opcoes=NIVEIS_AUXILIARES, ajuda=AJUDA_NIVEL_AUXILIAR),
+    Propriedade("patamar", "Patamar", "Modelo", ESCOLHA, opcoes=SIM_NAO, ajuda=AJUDA_PATAMAR),
     *PROPRIEDADES_BASE_ELASTICA,
 ))
 
@@ -631,7 +634,8 @@ CAMPOS_NERVURA = ("nervura_capa", "nervura_angulo")
 CAMPOS_ALVEOLAR = (*CAMPOS_NERVURA, "nervura_ate", "nervura_apoio", "nervura_armacao")       # PRE.8
 AJUDA_ANGULO_VIGOTAS = ("Direção das vigotas (ou das nervuras em x da fôrma), do eixo x da planta, anti-horário. Mudar "
                         "o ângulo redistribui os enchimentos; os grupos de vigotas justapostas saem.")
-DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", DESCRICAO_LAJE.propriedades + (
+DESCRICAO_LAJE_NERVURADA = DescricaoObjeto("Laje", "laje", (
+    *(p for p in DESCRICAO_LAJE.propriedades if p.chave != "patamar"),             # só a maciça leva o γn do balanço
     Propriedade("nervura_forma", "Fôrma ou enchimento", "Nervura", CALCULADO, calcular=lambda o: o.get("nervura_forma")),
     Propriedade("nervura_capa", "Capa", "Nervura", NUMERO, grandeza="dimensao_secao", minimo=0.0,
                 minimo_inclusivo=False, casas=1),

@@ -871,6 +871,8 @@ def _acumular(edificio, x: LigacaoMetalica, feito) -> None:
     nomes = {chave: o.id for chave, o in feito.objetos().items()}
     for s in feito.soldas.values():                              # nas do edifício a peça é o id
         s.principal, *s.secundarias = [nomes.get(i, i) for i in (s.principal, *s.secundarias)]
+    for g in feito.parafusos.values():
+        g.trocar_ids(nomes)
     for campo, novos in zip(ps.CAMPOS, (feito.chapas, feito.parafusos, feito.soldas)):
         setattr(edificio, campo, [o for o in getattr(edificio, campo) if o.id not in minhas] + list(novos.values()))
     feita, lista = _com_o_feito(x, feito), edificio.ligacoes_metalicas
@@ -914,13 +916,13 @@ def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, 
                     faltam.add(chave)
                     continue
             o.principal, o.secundarias = onde.get(o.principal, o.principal), [onde.get(i, i) for i in o.secundarias]
+        if isinstance(o, ps.ParafusosMetalicos):
+            o.trocar_ids(onde)
         velha = antigas.get(o.id)
         if velha is not None and isinstance(o, ps.SoldaMetalica):
             o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
         if velha is not None and isinstance(o, ps.ParafusosMetalicos):
-            from estructo.aco.fabricacao import PARAFUSOS
-            largura = PARAFUSOS[o.diametro][1]
-            o.oblongos = [q for q in velha[2].oblongos if q[1] > largura]          # AS.7c: nem o furo oblongo
+            o.oblongos = [q for q in velha[2].oblongos if q[1] > o.largura_do_furo]          # AS.7c: nem o furo oblongo
         if velha is None:
             criados.append(cm.Entrada(o.id, t, "", contas[t], o))
             contas[t] += 1

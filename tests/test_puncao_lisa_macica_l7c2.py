@@ -31,6 +31,7 @@ pytestmark = pytest.mark.usefixtures("lajes_materiais_classe_antes_d2430", "fund
 
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as ldm
+from estructo.modelo import Criterio
 from estructo.puncao import do_modelo as pdm
 from estructo.puncao.calcpunc import calculo as calc
 
@@ -63,6 +64,7 @@ def piso1():
     from tools.edificio_teste_tqs import projeto_teste
     proj = projeto_teste(horizontais=False)
     ed = proj.edificios[0]
+    proj.criterios.append(Criterio("puncao_rho_aco_necessario", False, "edifício", ed.id))       # o módulo é a regra das barras; o padrão é a D-3945
     pav = next(p for p in ed.pavimentos if p.nome == "Piso 1")
     res, avisos = pdm.processar_pavimento(proj, ed, pav.id)
     lp = next(iter(lpr.processar_pavimento(proj, ed, pav.id).lajes.values()))

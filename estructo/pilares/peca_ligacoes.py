@@ -44,6 +44,7 @@ class LigacoesDoPilar:
     avisos: tuple[str, ...] = ()
     bainhas: tuple = ()             # `modelo.bainhas_da_capa.BainhaDaCapa`, da armadura da capa que passa por ele
     consolos: tuple = ()            # (id, nome, `ResultadoConsolo`) dos que dimensionam, para «Ferros em 3D» (PRE.13f)
+    esperas: tuple = ()             # `lajes.diafragma_armadura.EsperaDoTopo`, que ligam o topo dele à capa do piso (PRE.23o)
 
 
 @dataclass(frozen=True)

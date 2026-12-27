@@ -134,8 +134,8 @@ def main(pasta: str, quais: str = "123456") -> None:
         folha(p, e, [x["base"].id, x["tala"].id, x["deitada"].id], saida)
 
 
-def folha(p, e, ids, saida: Path) -> None:
-    """As chapas trabalhadas numa folha A2."""
+def folha(p, e, ids, saida: Path, formato: str = "A3") -> None:
+    """As chapas trabalhadas, ou os conjuntos dos perfis, numa folha."""
     from capturar_pre11d import png
 
     from estructo.aco import fabricacao as fb
@@ -145,16 +145,17 @@ def folha(p, e, ids, saida: Path) -> None:
     from estructo.desenho import saida_folha
     from estructo.modelo import emissao as em
     f = fb.fabricacao(e)
-    nomes = [mj.nome_da_chapa(f.chapas[f.formas_do_modelo[i]]) for i in ids]
+    nomes = [mj.nome_da_chapa(f.chapas[f.formas_do_modelo[i]]) if i in f.formas_do_modelo else
+             next(m.marca for m in f.marcas if i in m.elementos or getattr(m.peca, "elemento_id", "") == i) for i in ids]
     docs, _avisos = md.documentos(e, (), md.Escolha(desenhos=frozenset(nomes)))
-    a = em.Folha("Chapas", em.CONTEUDO_METALICA, "A3", "")
+    a = em.Folha("Chapas", em.CONTEUDO_METALICA, formato, "")
     e.folhas.append(a)
     x = 35.0
     for d in sorted(docs, key=lambda d: nomes.index(d.nome)):
         e.documentos.append(d)
         v = fl.VistaFolha(folha_id=a.id, documento_id=d.id, nome=d.nome, escala=d.escala, posicao=(0.0, 0.0))
         c = fl.caixa_no_papel(v, d)
-        v.posicao = (x - c[0], 270.0 - c[3])
+        v.posicao = (x - c[0], {"A2": 420.0, "A3": 297.0}[formato] - 27.0 - c[3])
         x += c[2] - c[0] + 14.0
         e.vistas_folha.append(v)
     tmp = Path(tempfile.mkdtemp()) / "f.pdf"

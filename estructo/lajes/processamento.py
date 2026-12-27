@@ -18,6 +18,7 @@ from estructo.lajes import armacao as am
 from estructo.lajes import balanco as bl
 from estructo.lajes import cortante_macica as cmc
 from estructo.lajes import dimensionamento as dm
+from estructo.lajes import do_portico as ldp
 from estructo.lajes import esforcos as es
 from estructo.lajes import estribos_do_shaft as eds
 from estructo.lajes import faixas as fx
@@ -141,6 +142,10 @@ def parametros(projeto, edificio, pavimento) -> dm.ParametrosLaje:
         nervura_md_min_negativo=bool(_crit(projeto, edificio, "lajes_nervurada_md_min_negativo", pavimento.id)),   # D-2642
         nervura_negativo_faixas=bool(_crit(projeto, edificio, "lajes_nervurada_negativo_faixas_tqs", pavimento.id)),     # D-2643
         linha_do_pilar_separada=bool(_crit(projeto, edificio, "lajes_nervurada_linha_do_pilar_tqs", pavimento.id)),     # D-2644
+        capitel_em_faixas=bool(_crit(projeto, edificio, "lajes_nervurada_capitel_faixas_tqs", pavimento.id)),    # D-4330
+        bitolas_pilar=tuple(b for b in _bitolas(projeto, edificio, "lajes_negativo_pilar_bitolas", pavimento.id)
+                            if b >= float(_crit(projeto, edificio, "lajes_negativo_pilar_bitola_minima", pavimento.id)) - 1e-9),
+        largura_minima_pilar=float(_crit(projeto, edificio, "lajes_negativo_pilar_largura_minima", pavimento.id)),
         negativo_percentuais=tuple(float(_crit(projeto, edificio, f"lajes_faixas_negativas_{k}", pavimento.id))
                                    for k in ("pm1", "pm2", "pc1", "pc2"))
         if bool(_crit(projeto, edificio, "lajes_faixas_negativas_tqs", pavimento.id)) else None,
@@ -174,6 +179,8 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
         proc = vp.resolver_grelha(projeto, edificio, pavimento_id, ocorrencia)
     pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
     res = ProcessamentoLajes(pavimento_id, proc)
+    proc, avisos = ldp.com_o_portico(projeto, edificio, pavimento_id, proc)      # D-3944: no Modelo VI, os esforços do pórtico
+    res.avisos += avisos
     par = parametros(projeto, edificio, pav)
     lam = float(_crit(projeto, edificio, "lajes_lambda_uma_direcao", pav.id))
     malha = float(_crit(projeto, edificio, "grelha_espacamento_macica", pav.id))
@@ -391,7 +398,7 @@ def processar_pavimento(projeto, edificio, pavimento_id: str, ocorrencia: int = 
             lp.armacao.avisos += novos
             lp.avisos += novos
     if bool(_crit(projeto, edificio, "puncao_colapso_barras", pav.id)):
-        _colapso(res, projeto, edificio, pav, proc, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
+        _colapso(res, projeto, edificio, pav, res.grelha, _bitolas(projeto, edificio, "puncao_colapso_bitolas", pav.id),
                  int(round(float(_crit(projeto, edificio, "puncao_colapso_max_barras", pav.id)))))
     forma = str(_crit(projeto, edificio, "lajes_nervurada_estribo_forma", pav.id))      # D-2547: só muda o desenho e o comprimento
     for lp in res.lajes.values():

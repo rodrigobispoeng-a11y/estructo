@@ -85,6 +85,8 @@ class ChapaMetalica:
     dobras: list = field(default_factory=list)       # [(x1 m, y1 m, x2 m, y2 m, ângulo °, raio interno mm)]: dobra o lado esquerdo, + para a frente
     bordas: list = field(default_factory=list)       # chanfros de solda: [(lado do contorno, ângulo °, nariz mm, face)]
     oblongos: list = field(default_factory=list)     # [(x m, y m, largura mm, comprimento mm, ângulo ° a partir de u)]
+    # AS.7b: a boca cônica de um furo, dele ou de um parafuso: [(x m, y m, ø da boca mm, ângulo do cone °, face)]. Sem furo ali, não faz nada
+    escareados: list = field(default_factory=list)
     revisao: int = 0
     biseis: list = field(default_factory=list)       # MET.25m: [(lado, graus)]; o lado k vai do ponto k ao seguinte; positivo: a borda avança na frente e recua atrás (D-4001)
     grade: str = ""                                  # AS.5: uma de `GRADES`: o painel de grade, com as barras portantes ao longo de `u`
@@ -166,7 +168,13 @@ class ParafusosMetalicos:
     tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
     embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
     graute: float = 0.0                              # mm, entre a chapa e o concreto
+    # AS.7c: [(id da peça, comprimento mm, atravessado)]: nela os furos do grupo são oblongos, ao longo do eixo do perfil ou do x da chapa
+    oblongos: list = field(default_factory=list)
     revisao: int = 0
+
+    def oblongo_em(self, ident: str) -> tuple[float, bool] | None:
+        """(comprimento em mm, atravessado) dos furos deste grupo na peça; None quando são redondos."""
+        return next(((comp, atravessado) for i, comp, atravessado in self.oblongos if i == ident), None)
 
     @property
     def chumbador(self) -> bool:
@@ -191,6 +199,37 @@ class SoldaMetalica:
     @property
     def ids(self) -> list[str]:
         return [self.principal, *self.secundarias]
+
+
+class FuroAlongado(float):
+    """AS.7c: o ø do furo oblongo de um perfil. Vale como número pela largura, e leva junto o `comprimento` (mm) e se ele é `atravessado` ao eixo da
+    peça. Como a direção se refere à peça, o furo é o mesmo em qualquer posição dela."""
+    comprimento: float
+    atravessado: bool
+
+    def __new__(cls, largura: float, comprimento: float, atravessado: bool = False):
+        x = super().__new__(cls, largura)
+        x.comprimento, x.atravessado = float(comprimento), bool(atravessado)
+        return x
+
+    @property
+    def medidas(self) -> tuple[float, float, bool]:
+        return float(self), self.comprimento, self.atravessado
+
+    def __eq__(self, outro) -> bool:
+        return isinstance(outro, FuroAlongado) and self.medidas == outro.medidas
+
+    def __ne__(self, outro) -> bool:                         # o do float compara só a largura
+        return not self == outro
+
+    def __hash__(self) -> int:
+        return hash(self.medidas)
+
+    def __repr__(self) -> str:
+        return f"{float(self):g} × {self.comprimento:g}{' atravessado' if self.atravessado else ''}"
+
+    def __reduce__(self):
+        return FuroAlongado, self.medidas
 
 
 NOVOS = (ChapaMetalica, ParafusosMetalicos, SoldaMetalica)
@@ -221,7 +260,8 @@ def deslocado(contorno, para_fora: dict[int, float]) -> list[Ponto2]:
 
 def construir_chapa(dados: dict, construir) -> ChapaMetalica:
     dados = {**dados, **{k: tuple(dados[k]) for k in ("origem", "u", "v") if isinstance(dados.get(k), list)},
-             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos", "dobras", "bordas", "oblongos", "biseis") if isinstance(dados.get(k), list)}}
+             **{k: [tuple(p) if isinstance(p, list) else p for p in dados[k]] for k in ("contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis")
+                if isinstance(dados.get(k), list)}}
     return construir(ChapaMetalica, dados, "chapa")
 
 
@@ -231,6 +271,8 @@ def construir_parafusos(dados: dict, construir) -> ParafusosMetalicos:
         dados["direcao"] = tuple(dados["direcao"])
     if isinstance(dados.get("lugares"), list):
         dados["lugares"] = [tuple(p) if isinstance(p, list) else p for p in dados["lugares"]]
+    if isinstance(dados.get("oblongos"), list):
+        dados["oblongos"] = [tuple(p) if isinstance(p, list) else p for p in dados["oblongos"]]
     return construir(ParafusosMetalicos, dados, "parafusos")
 
 
@@ -311,8 +353,8 @@ def _erros_dos_biseis(c: ChapaMetalica):
 
 
 def _erros_do_trabalho(c: ChapaMetalica):
-    """AS.7: dobras, chanfros de solda e furos oblongos."""
-    if not (c.dobras or c.bordas or c.oblongos):
+    """AS.7: dobras, chanfros de solda e furos oblongos e escareados."""
+    if not trabalhada(c):
         return
     from shapely.geometry import Polygon
 
@@ -322,6 +364,10 @@ def _erros_do_trabalho(c: ChapaMetalica):
         return
     if not all(_numeros(o, 5) and 0.0 < o[2] < o[3] <= 1000.0 for o in c.oblongos):
         yield "oblongos", "furo oblongo com medida inválida."
+        return
+    if not all(isinstance(e, tuple) and len(e) == 5 and _numeros(e[:4], 4) and 0.0 < e[2] <= 300.0 and 30.0 <= e[3] <= 150.0
+               and e[4] in (CHANFRO_NA_FRENTE, CHANFRO_ATRAS) for e in c.escareados):
+        yield "escareados", "furo escareado com boca, ângulo ou face inválida."
         return
     lados = [b[0] for b in c.bordas if len(b) == 4]
     if len(lados) != len(c.bordas) or len(set(lados)) != len(lados) or not all(
@@ -347,10 +393,20 @@ def _erros_do_trabalho(c: ChapaMetalica):
             yield "bordas", f"{erro}."
             return
     planas = [g.buffer(1e-7) for g in aberta.planas]
-    for f in (*map(_disco, c.furos), *(Polygon(cd.oblongo(*o)) for o in c.oblongos)):
+    for f in (*map(_disco, c.furos), *map(_disco, c.escareados), *(Polygon(cd.oblongo(*o)) for o in c.oblongos)):
         if not any(g.contains(f) for g in planas):
             yield "oblongos", "furo em cima de uma dobra, fora da chapa ou cortando a borda."
             return
+
+
+def trabalhada(c: ChapaMetalica) -> bool:
+    """Tem dobra, chanfro de solda ou furo que não é só redondo?"""
+    return bool(c.dobras or c.bordas or c.oblongos or c.escareados)
+
+
+def fundo_do_escareado(furo: float, boca: float, angulo: float) -> float:
+    """mm, da face da chapa ao ponto em que o cone chega ao furo."""
+    return (boca - furo) / 2.0 / math.tan(math.radians(angulo / 2.0))
 
 
 def _disco(f):
@@ -370,6 +426,10 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "tipo", f"tipo de parafuso desconhecido ({p.tipo})."
     elif p.chumbador and not (0.0 < p.embutimento <= 5000.0 and 0.0 <= p.graute <= 1000.0):
         yield "embutimento", "embutimento ou graute do chumbador fora do intervalo."
+    largura = PARAFUSOS[p.diametro][1] if p.diametro in PARAFUSOS else 0.0
+    if not all(isinstance(o, tuple) and len(o) == 3 and isinstance(o[0], str) and _numeros(o[1:2], 1) and largura < o[1] <= 1000.0 and isinstance(o[2], bool)
+               for o in p.oblongos):
+        yield "oblongos", "furo oblongo com medida inválida."
 
 
 def _erros_da_solda(s: SoldaMetalica):
@@ -651,10 +711,11 @@ def transformar_em_planta(x, ponto) -> None:
 
 
 def virar(c: ChapaMetalica) -> None:
-    """A frente passou a ser o outro lado: a espessura, as dobras e os chanfros ficam onde estavam."""
+    """A frente passou a ser o outro lado: a espessura, as dobras, os chanfros e as bocas dos furos ficam onde estavam."""
     c.posicao = {FRENTE: ATRAS, ATRAS: FRENTE}.get(c.posicao, c.posicao)
     c.dobras = [(*d[:4], -d[4], d[5]) for d in c.dobras]
     c.bordas = [(k, g, n, {CHANFRO_NA_FRENTE: CHANFRO_ATRAS, CHANFRO_ATRAS: CHANFRO_NA_FRENTE}.get(f, f)) for k, g, n, f in c.bordas]
+    c.escareados = [(*e[:4], CHANFRO_ATRAS if e[4] == CHANFRO_NA_FRENTE else CHANFRO_NA_FRENTE) for e in c.escareados]
     c.biseis = [(k, -g) for k, g in c.biseis]
 
 

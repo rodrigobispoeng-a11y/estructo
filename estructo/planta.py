@@ -2106,7 +2106,7 @@ def figuras_das_cubetas(edificio, pavimento_id: str) -> list[Figura]:
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None) if edificio is not None else None
     saida = []
     for laje in getattr(pavimento, "lajes", ()):
-        if laje.nervura is None:
+        if laje.nervura is None or not (laje.nervura.vazios or laje.nervura.justapostas):       # MT.2g: a de painéis não tem cubeta
             continue
         # MS.2 (11/12/2026, I13 do ranking): as figuras de cada laje guardadas pelo valor do que as decide (a nervura,
         # o contorno, o nome e o tipo); a conta de ~5 mil contornos de cubeta (0,05 s na OBRA-7) só volta se mudarem
@@ -2177,19 +2177,27 @@ def paineis_do_pavimento(edificio, pavimento_id: str) -> list[tuple]:
     lajes = [x for x in getattr(pavimento, "lajes", ()) if al.e_de_paineis(x)]
     if not lajes:
         return []
-    nomes, saida = pa.nomes(edificio, pavimento_id), []
+    nomes, saida, lida = pa.nomes(edificio, pavimento_id), [], al.PlantaLida(edificio, pavimento_id)
     for laje in lajes:
         n = pt.ler(laje, pavimento_id, 1).nervura
-        pilares = al.obstaculos(edificio, pavimento_id, laje)[1]
+        pilares = lida.em_volta(laje)[1]
         linhas = _linhas_dos_paineis(tuple(tuple(map(tuple, c)) for q in n.paineis for c in (q.contorno, *q.furos)),
                                      tuple(tuple(map(tuple, c)) for c in pilares))
         rotulos = []
         giro = math.remainder(n.angulo, 180.0)              # de −90 a 90: o texto nunca fica de cabeça para baixo
         for q, nome in zip(n.paineis, nomes[laje.id]):
-            a, b = al.medidas(q, n.angulo).eixo
+            a, b = _eixo_do_painel(tuple(map(tuple, q.contorno)), n.angulo)
             rotulos.append((nome, (a[0] + (b[0] - a[0]) / 4, a[1] + (b[1] - a[1]) / 4), giro if giro > -90.0 + 1e-9 else 90.0))
         saida.append((laje.id, linhas, tuple(rotulos)))
     return saida
+
+
+@functools.lru_cache(maxsize=20000)
+def _eixo_do_painel(contorno, angulo: float) -> tuple[Ponto, Ponto]:
+    """Guardado: o eixo de `alveolares.medidas`, que só depende do contorno de fora."""
+    from estructo.modelo import alveolares as al
+    from estructo.modelo.elementos import PainelLaje
+    return al.medidas(PainelLaje(list(contorno)), angulo).eixo
 
 
 @functools.lru_cache(maxsize=4096)
@@ -2506,6 +2514,28 @@ def figuras_da_planta(edificio, pavimento_id: str, vizinhos: str = VIZINHOS_PADR
     return saida + _vigas_da_planta_guardadas(pavimento, pilares) + pilares
 
 
+def figuras_dos_obstaculos(edificio, pavimento) -> list[Figura]:
+    """MT.2g: os muros, as vigas e os pilares de `figuras_da_planta`, na mesma ordem, sem desenhar o resto do pavimento."""
+    pilares = _figuras_pilares(edificio, pavimento)
+    return _figuras_muros(pavimento, "ativo") + _vigas_de_contorno_em_dia(pavimento, pilares) + pilares
+
+
+def _vigas_de_contorno_em_dia(pavimento, pilares: Sequence[Figura]) -> list[Figura]:
+    """As figuras das vigas, em que só o contorno vale: se de lá para cá só as lajes mudaram, as guardadas servem. A viga lê a laje só
+    nas faces vistas (`_faces_rentes_a_laje`); o contorno sai do eixo, da seção, dos pilares e das outras vigas (IU.F153)."""
+    import os
+    from estructo.modelo.assinaturas import assinatura, assinaturas
+    velho = _VIGAS_GUARDADAS.get(pavimento.id)
+    if (velho is None or len(velho.vigas) != len(pavimento.vigas) or velho.niveis != assinaturas(pavimento.niveis_auxiliares)
+            or len(velho.pilares) != len(pilares) or velho.pilares != {f.elemento_id: f for f in pilares} or velho.vigas != {v.id: assinatura(v) for v in pavimento.vigas}):
+        return _vigas_da_planta_guardadas(pavimento, pilares)
+    figuras = [velho.figuras[v.id] for v in pavimento.vigas if v.id in velho.figuras]
+    if os.environ.get("ESTRUCTO_CONFERIR_PLANTA") == "1":
+        if [(f.elemento_id, f.contornos) for f in figuras] != [(f.elemento_id, f.contornos) for f in _vigas_da_planta(pavimento, pilares)]:
+            raise AssertionError(f"MT.2g: o contorno das vigas da planta {pavimento.id} mudou com as lajes")
+    return figuras
+
+
 def _vigas_da_planta(pavimento, pilares: Sequence[Figura], alvos: set | None = None) -> list[Figura]:
     """As figuras das vigas do pavimento ativo, com os apoios e as marcas de apoio (todas as vigas de `pavimento`).
 
@@ -2643,6 +2673,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
     """As figuras das vigas com só as perto do que mudou refeitas; None quando não vale (refazer tudo)."""
     mudou: list = []
     direto: set = set()         # IU.F153: as vigas cuja figura encosta numa laje mudada (a conta delas lê a laje)
+    caixas_figuras: dict = {}   # MT.2g: as caixas das figuras guardadas, uma vez para todas as lajes mudadas
     locais: dict = {}           # IU.F118: id da viga que só teve pontos mexidos → caixas dos trechos que mudaram
     for vid in sig_vigas.keys() | velho.vigas.keys():
         if sig_vigas.get(vid) != velho.vigas.get(vid):
@@ -2677,7 +2708,7 @@ def _vigas_perto_do_que_mudou(pavimento, pilares, velho: _VigasGuardadas, sig_vi
             # na conta, que desistia e refazia a planta inteira (~22 ms) para 4 figuras mudadas
             for c in (novo, antigo):
                 if c is not None and c[1] is not None:
-                    direto |= _vigas_que_tocam(velho.figuras, caixas, c[1])
+                    direto |= _vigas_que_tocam(velho.figuras, caixas, c[1], caixas_figuras)
     pilar_mudou = False
     for pid in sig_pilares.keys() | velho.pilares.keys():
         novo, antigo = sig_pilares.get(pid), velho.pilares.get(pid)
@@ -2792,10 +2823,11 @@ def _vertices_mudados(antiga, nova) -> list:
 _FOLGA_FACES_RENTES = 0.01      # m: a `folga` de `_faces_rentes_a_laje` (o ponto de prova fora da face da viga)
 
 
-def _vigas_que_tocam(figuras: dict, caixas: dict, caixa_laje) -> set:
+def _vigas_que_tocam(figuras: dict, caixas: dict, caixa_laje, guardadas: dict | None = None) -> set:
     """IU.F153: as vigas (das `caixas`, as de agora) cuja figura guardada tem o contorno a até a folga dos pontos de
     prova de `_faces_rentes_a_laje` (mais 1 mm) da caixa do contorno da laje: só nelas um ponto de prova pode cair dentro
-    da laje. Viga sem figura guardada (nova) entra."""
+    da laje. Viga sem figura guardada (nova) entra. `guardadas`: as caixas das figuras já medidas, preenchido aqui."""
+    guardadas = {} if guardadas is None else guardadas
     margem = _FOLGA_FACES_RENTES + 1e-3
     saida = set()
     for vid in caixas:
@@ -2803,7 +2835,9 @@ def _vigas_que_tocam(figuras: dict, caixas: dict, caixa_laje) -> set:
         if f is None:
             saida.add(vid)
             continue
-        cx = _caixa_dos_pontos(f.contornos)
+        if vid not in guardadas:
+            guardadas[vid] = _caixa_dos_pontos(f.contornos)
+        cx = guardadas[vid]
         if cx is not None and _caixas_cruzam(cx, caixa_laje, margem):
             saida.add(vid)
     return saida

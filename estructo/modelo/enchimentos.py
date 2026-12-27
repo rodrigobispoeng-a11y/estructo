@@ -805,10 +805,10 @@ def obstaculos_da_planta(edificio, pavimento_id: str, laje_id: str = "") -> tupl
     contorna. Os shafts entram como furos (P.14f: com nervuras transversais nas faces, na unidirecional); a abertura
     do tipo "Furo em laje" fica de fora (pedido de 13/11/2026 14h37)."""
     from estructo import planta as pl
-    figuras = pl.figuras_da_planta(edificio, pavimento_id, "Nenhum")
-    vigas = [c for f in figuras if f.camada == "ativo" and f.tipo in ("Viga", "Muro") for c in f.contornos]
-    pilares = [c for f in figuras if f.camada == "ativo" and f.tipo == "Pilar" for c in f.contornos]
     pavimento = next((p for p in edificio.pavimentos if p.id == pavimento_id), None)
+    figuras = pl.figuras_dos_obstaculos(edificio, pavimento) if pavimento is not None else []
+    vigas = [c for f in figuras if f.tipo in ("Viga", "Muro") for c in f.contornos]
+    pilares = [c for f in figuras if f.tipo == "Pilar" for c in f.contornos]
     aberturas = [list(a.contorno) for a in getattr(pavimento, "aberturas", ())        # só os shafts (pedido 14h37)
                  if getattr(a, "tipo", "Shaft") != "Furo em laje" and len(a.contorno) >= 3]
     return vigas, pilares, aberturas

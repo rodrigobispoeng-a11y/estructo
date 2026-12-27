@@ -18,6 +18,8 @@ import copy
 import math
 import pickle
 from dataclasses import dataclass, field, fields
+from functools import lru_cache
+from itertools import chain
 from typing import Any
 
 from estructo.geometria import poligonos as pg
@@ -130,7 +132,7 @@ def carga_linear_da_viga(carga, viga) -> float:
 
 
 _ATOMOS = (float, int, str, bool, type(None))
-_ATOMOS_SET = frozenset(_ATOMOS)
+_ATOMOS_SET, _SO_TUPLA, _SO_REAL = frozenset(_ATOMOS), frozenset((tuple,)), frozenset((float,))
 
 
 def _copia_funda(self, memo):
@@ -184,7 +186,7 @@ def copia_do_campo(nome: str, valor):
     """IU.F149: `copy.deepcopy(valor)` de um campo de elemento, com os campos de dados do TQS pela `copia_dos_dados`."""
     if nome in _CAMPOS_DE_DADOS:
         return copia_dos_dados(valor)
-    return copy.deepcopy(valor)
+    return valor if type(valor) in _ATOMOS_SET else copy.deepcopy(valor)
 
 
 def _copia_dos_vazios(vazios, memo):
@@ -253,8 +255,10 @@ def _copia_de_pontos(valor, memo):
     ja = memo.get(id(valor))
     if ja is not None:
         return ja
-    nova: list = []
-    memo[id(valor)] = nova
+    if _SO_TUPLA.issuperset(map(type, valor)) and _ATOMOS_SET.issuperset(map(type, chain.from_iterable(valor))):       # um contorno
+        nova = memo[id(valor)] = list(valor)
+        return nova
+    nova = memo[id(valor)] = []
     for x in valor:
         if type(x) is tuple and _ATOMOS_SET.issuperset(map(type, x)):
             nova.append(x)
@@ -3251,6 +3255,18 @@ def _linha_sobre_a_laje(pontos, contorno, furos, divisoes: int = 32, caixas=None
 _LINHAS_SOBRE_A_LAJE: dict = {}
 
 
+def _contorno_valido(contorno) -> bool:
+    """MT.2g: guardado pelo valor dos pontos. Um pavimento tem centenas de painéis, e o comando confere os de antes e os de depois."""
+    if type(contorno) is list and _SO_TUPLA.issuperset(map(type, contorno)) and _SO_REAL.issuperset(map(type, chain.from_iterable(contorno))):
+        return _sem_problemas(tuple(contorno))
+    return _pontos_validos(contorno) and not pg.problemas_poligono(contorno)
+
+
+@lru_cache(maxsize=1 << 14)
+def _sem_problemas(pontos: tuple) -> bool:
+    return _pontos_validos(list(pontos)) and not pg.problemas_poligono(pontos)
+
+
 def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
     """K.3d8a: fôrma válida, capa positiva, espessura = capa + altura da fôrma, vazios com coordenadas válidas e só em
     laje nervurada ou treliçada."""
@@ -3288,13 +3304,13 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
                           else f"{nome}: laje {str(laje.tipo).lower()} com seção de painel pré-moldado."))
     elif n.painel is not None:
         from estructo.modelo.alveolares import APOIOS, problemas_da_secao, tipo_da_secao
-        if not problemas_da_secao(n.painel) and laje.tipo != tipo_da_secao(n.painel):
+        da_secao = problemas_da_secao(n.painel)
+        if not da_secao and laje.tipo != tipo_da_secao(n.painel):
             p.append(Problema(ERRO, f"{caminho}.painel", f"{nome}: a seção do painel não é a de {laje.tipo}."))
         if isinstance(n.distribuicao, dict) and n.distribuicao.get("ate", APOIOS[0]) not in APOIOS:
             p.append(Problema(ERRO, f"{caminho}.distribuicao", f"{nome}: apoio do painel na viga desconhecido."))
-        p.extend(Problema(ERRO, f"{caminho}.painel", f"{nome}: {m}.") for m in problemas_da_secao(n.painel))
-        if not isinstance(n.paineis, list) or not all(isinstance(q, PainelLaje) and _pontos_validos(q.contorno)
-                                                      and not pg.problemas_poligono(q.contorno) for q in n.paineis):
+        p.extend(Problema(ERRO, f"{caminho}.painel", f"{nome}: {m}.") for m in da_secao)
+        if not isinstance(n.paineis, list) or not all(isinstance(q, PainelLaje) and _contorno_valido(q.contorno) for q in n.paineis):
             p.append(Problema(ERRO, f"{caminho}.paineis", f"{nome}: painel com contorno inválido."))
         from estructo.modelo.ajustes_alveolares import problemas_do_ajuste
         if not isinstance(n.ajustes, list) or any(problemas_do_ajuste(a) for a in n.ajustes):
@@ -3975,7 +3991,8 @@ def nomes_exibidos(edificio, pavimento=None) -> dict[str, str]:
 
 # IU.F149: os elementos com os dados do TQS (`_CAMPOS_DE_DADOS`) copiados como os outros objetos do M3 (`_copia_funda`),
 # com esses campos pela `copia_dos_dados`
-for _classe in (Pilar, Viga, BlocoEstacas, Sapata):
+# MT.2g: a laje e a fôrma dela também (a laje de painéis é copiada quatro vezes por comando)
+for _classe in (Pilar, Viga, BlocoEstacas, Sapata, Laje, FormaNervura):
     assert "__deepcopy__" not in vars(_classe)
     _classe.__deepcopy__ = _copia_funda
 del _classe

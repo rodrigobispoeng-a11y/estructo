@@ -1105,7 +1105,8 @@ class JanelaVistaTrabalho(sld.ModoSoldar, ch.ModoChapas, aju.ModoAjuste, enr.Mod
 
     def abrir_pecas_e_conjuntos(self):
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
-        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao)
+        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao,
+                                       depois_do_quadro=JanelaPecasEConjuntos.LISTA_DEPOIS_DO_QUADRO)
         if (marca := getattr(self, "marca_do_modelo", None)) is not None:
             janela.acompanhar(marca)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

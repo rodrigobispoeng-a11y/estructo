@@ -30,7 +30,7 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
     },
     FECHAMENTOS: {
         **_SELECIONAR,
-        "Telhas e painéis": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}"),
+        "Telhas, painéis e pisos": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}", f"*{cj.PISO}"),
         "Vãos": (f"*{cj.ABERTURA}",),
         "Escadas": (f"*{cj.ESCADA}", cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
     },

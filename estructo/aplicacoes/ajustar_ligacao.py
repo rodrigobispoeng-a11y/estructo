@@ -258,7 +258,7 @@ class _Ajustador:
 
     def _perna(self, campo: str, precisa: float, s: lm.Solda, de: lm.Peca, motivo: str, na_borda: bool = False) -> bool:
         """A perna que resiste, até a do cordão transversal que sozinho leva o escoamento da chapa: daí em diante quem cede é ela."""
-        cordao = lig.filete(0.0, 1.0, 1.0, 90.0, s.fw).rd   # kN por mm de comprimento e de garganta
+        cordao = lig.filete(0.0, 1.0, 1.0, 90.0, s.fw, lt.apoio_em_tubo(self.p) and s.na == lt._no_apoio(self.p)).rd   # kN por mm de comprimento e de garganta
         teto = RAIZ2 * 1000 * de.t * de.aco.fy / lm.GAMA_A1 / 1000 / cordao
         atual = _ler(self.p, campo) * RAIZ2
         maxima = next((x for x in PERNAS if x >= teto - 0.05), PERNAS[-1])
@@ -523,6 +523,8 @@ class _Ajustador:
                 return f"o chumbador de {bitola(p.furos.d)} pede bloco com fck de {c.rd:g} MPa, e o dele é de {c.sd:g} MPa"
             elif c.titulo in (pt.ESBELTEZ, pt.MAIS_GROSSO, pt.PROPORCAO):
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Troque o tubo do banzo ou pilar"
+            elif c.titulo == pt.RASGADO_FINO:
+                return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Troque o tubo da barra"
             else:
                 return f"{v.elemento}: {_minuscula(c.titulo)} fora do limite. Mude a posição ou o tamanho no detalhe"
         return "as medidas mínimas da norma não fecham com este detalhe"

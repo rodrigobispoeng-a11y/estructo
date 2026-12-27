@@ -19,15 +19,15 @@ from estructo.modelo.elementos import _novo_id
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
            "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
-           "Escada marinheiro", "Escada helicoidal")
-CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL = FUNCOES[-10:]
+           "Escada marinheiro", "Escada helicoidal", "Nervura de piso", "Requadro de piso")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL, NERVURA, REQUADRO = FUNCOES[-12:]
 DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)          # AS.5 e AS.10
-FORA_DO_PORTICO = (GUARDA_CORPO, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3712) ou no piso (D-3717)
+FORA_DO_PORTICO = (GUARDA_CORPO, NERVURA, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3665, D-3712) ou no piso (D-3717)
 FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
 SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só à tração, podem formar par em X
 FLEXIVEIS = (*PASSAM, CORRENTE)               # MET.39: as que podem ser de barra redonda, que só trabalha esticada
-NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA)          # as que só se ligam pelas pontas
+NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA, REQUADRO)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
 APOIAM_A_TERCA = ("Viga de cobertura", "Banzo", "Montante", "Barra", MONTANTE, PILAR)
 PREFIXO = "B"

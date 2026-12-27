@@ -5,7 +5,7 @@ Como no Advance Steel, a macro nasce com os valores do painel e se muda por ele 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSpinBox, QVBoxLayout,
                                QWidget)
 
 from estructo.aplicacoes import catalogo_ligacoes as ct
@@ -19,7 +19,7 @@ DESENHOS = {cj.TESOURA: "macro_tesoura", cj.TERCAS: "macro_tercas", cj.COBERTURA
             cj.CORRENTES: "macro_correntes", cj.FECHAMENTO: "macro_fechamento", cj.MAOS: "macro_mao_francesa",
             cj.ABERTURA: "macro_abertura", cj.COBRIR: "macro_telhas", cj.REVESTIR: "macro_telhas_parede", cj.AREA: "macro_painel_area",
             cj.ESCADA: "macro_escada", cj.ESCADA_LU: "macro_escada_lu", cj.GUARDA_CORPO: "macro_guarda_corpo", cj.MARINHEIRO: "macro_escada_marinheiro",
-            cj.HELICOIDAL: "macro_escada_helicoidal"}
+            cj.HELICOIDAL: "macro_escada_helicoidal", cj.PISO: "macro_piso"}
 CURTOS = {cj.COBERTURA: "Contrav. cobertura", cj.VERTICAL: "Contrav. vertical", cj.CORRENTES: "Correntes", cj.ABERTURA: "Abertura",
           cj.ESCADA_LU: "Escada L ou U", cj.COBRIR: "Telhas", cj.REVESTIR: "Painéis", cj.AREA: "Steel deck"}
 COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
@@ -36,13 +36,15 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
         cj.ESCADA_LU: "Marque o pé e depois o rumo do primeiro lance: na planta, com a altura no painel; numa vista de lado, o segundo ponto na cota de "
                       "cima. A escada desliza até 1,5 m para encostar na viga em que chega.",
-        cj.GUARDA_CORPO: "Clique nas vigas ou nas longarinas. A longarina traz as outras do mesmo lado da escada.",
+        cj.GUARDA_CORPO: "Clique num piso metálico, para cercar as bordas livres e as aberturas dele, ou nas vigas e longarinas. A longarina traz as outras "
+                         "do mesmo lado da escada.",
+        cj.PISO: "Na planta, marque dois cantos opostos, nos eixos das vigas em que o piso se apoia.",
         cj.MARINHEIRO: "Numa vista de lado, marque o pé e o topo na face da parede ou do perfil. Na planta, a face e depois o lado de quem sobe.",
         cj.HELICOIDAL: "Na planta, marque o centro do poste e depois onde ela começa. Numa vista de lado, o pé e o topo do poste.",
         cj.MAOS: "Clique nos banzos superiores ou nas vigas de cobertura de um pórtico. Os paralelos entram sozinhos."}
 ESCOLHA = {cj.CORRENTES: "Escolha terças.", cj.COBRIR: "Escolha terças.", cj.REVESTIR: "Escolha longarinas do fechamento.",
-          cj.GUARDA_CORPO: "Escolha vigas ou longarinas de escada."}
-SEM_SOLTAR = (cj.ESCADA, cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL)          # os cortes, as chapas e as cargas delas vivem na macro
+          cj.GUARDA_CORPO: "Escolha um piso metálico, vigas ou longarinas de escada."}
+SEM_SOLTAR = (cj.ESCADA, cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL, cj.PISO)          # os cortes, as chapas e as cargas delas vivem na macro
 
 _COM_MODELO = {m.tipo for m in ct.MODELOS if m.tipo}
 
@@ -80,6 +82,8 @@ class PainelMacro(QFrame):
     soltar = Signal()
     apagar = Signal()
     fechar = Signal()
+    abrir_abertura = Signal()        # AS.6: marcar uma abertura no piso
+    tirar_abertura = Signal()
     listar = Signal()
     guardarPadrao = Signal()         # MET.38c e, nas escadas, AS.11b
     fonte, COMO = cj, COMO           # o módulo dos tipos e parâmetros; o painel das ligações troca os dois (MET.28)
@@ -118,6 +122,16 @@ class PainelMacro(QFrame):
         coluna.addWidget(self.como)
         self.coluna = coluna
         coluna.addWidget(self.rolagem, 1)
+        das_aberturas = QHBoxLayout()                      # AS.6
+        self.forma_abertura = QComboBox(toolTip="Forma da próxima abertura")
+        self.forma_abertura.addItems((cj.RETANGULAR, cj.POLIGONAL, cj.CIRCULAR))
+        das_aberturas.addWidget(self.forma_abertura)
+        self.botao_abertura = QPushButton("Marcar abertura", toolTip="Marque a abertura na planta. As peças se recortam e a borda ganha o rodapé.")
+        self.botao_sem_abertura = QPushButton("Tirar a última", toolTip="Fecha a última abertura marcada")
+        for botao, sinal in ((self.botao_abertura, self.abrir_abertura), (self.botao_sem_abertura, self.tirar_abertura)):
+            botao.clicked.connect(sinal)
+            das_aberturas.addWidget(botao)
+        coluna.addLayout(das_aberturas)
         coluna.addWidget(self.resumo)
         self.botao_lista = QPushButton("Lista de chapas…", toolTip="Quantidade, medidas e massa das chapas de todo o edifício")
         self.botao_lista.clicked.connect(self.listar)
@@ -144,6 +158,10 @@ class PainelMacro(QFrame):
         self.botao_soltar.setVisible(conjunto is not None and tipo not in (cj.ABERTURA, *SEM_SOLTAR) and not chapas)        # sem a macro a parede se fecharia
         self.botao_apagar.setVisible(conjunto is not None)
         self.botao_padrao.setVisible(tipo in _COM_MODELO)
+        do_piso = conjunto is not None and tipo == cj.PISO
+        self.forma_abertura.setVisible(do_piso)
+        self.botao_abertura.setVisible(do_piso)
+        self.botao_sem_abertura.setVisible(do_piso and len(conjunto.pontos) > 4)
         self._mostrar_os_que_valem()
 
     def mostrar_modelo(self, modelo) -> None:

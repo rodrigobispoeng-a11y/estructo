@@ -141,3 +141,5 @@ traz obra, caminho privado ou dado de cliente: a obra entra sempre por parâmetr
 - `medir_pre_moldado.py`: comandos na laje alveolar e na laje π, com muitas lajes por pavimento (MT.2b).
 - `apoio_pilares_trabalho_gre.py`: pilares de compatibilização, tirantes e de tração no TQS, com o apoio e a força de cada um na grelha e o papel no LDF (VI.11j2).
 - `barras_perto_do_ponto_por.py`: barras do pórtico do TQS (com os esforços de um caso) e do Estructo perto de um ponto da planta (VI.11j2).
+- `memoria_janelas_3d.py`: abre, calcula e fecha a calculadora de ligação metálica várias vezes no programa e diz a memória que fica e o que continuou vivo; `vistas` confere cada vista 3D (27/12/2026).
+- `memoria_por_teste.py`: plugin do pytest com a memória do processo antes e depois de cada teste, para achar o que acumula (27/12/2026).

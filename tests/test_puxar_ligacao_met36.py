@@ -2,6 +2,8 @@
 
 Contas à mão, com V1 em W 310 × 38,7 (d = 310 mm, bf = 165 mm) e parafusos de 3/4" (d = 19,05 mm). Os furos ficam a pelo menos 40 mm da borda e a
 3 d = 57,2, que passa a 60 mm, entre si. Na sobra da chapa de topo cabem duas linhas quando ela tem 40 + 60 + 40 = 140 mm."""
+import math
+
 import pytest
 
 from estructo.aplicacoes import puxar_ligacao as px
@@ -9,6 +11,7 @@ from estructo.modelo import ligacoes_modelo as lgm
 from test_joelho_e_cumeeira_as4h import fazer as fazer_p, portico
 from test_ligar_por_cliques_met36 import vista  # noqa: F401 — fixture
 from test_macros_de_ligacao_met28 import fazer, g, tela  # noqa: F401 — fixtures
+from test_tekla_componentes_tk5b import _inclinada
 
 
 def abrir(g, x, peca="CH"):  # noqa: F811
@@ -325,3 +328,53 @@ def test_clique_no_meio_da_chapa_escolhe_a_chapa(vista):  # noqa: F811
     from estructo.aplicacoes import estrutura_3d as e3
     ponto = c.ponto(min(xs) + 0.02, (min(ys) + max(ys)) / 2 + 0.0525)                # entre duas linhas de parafusos
     assert e3.peca_na_tela(v.quadro.conteudo, v.quadro.camera, v.quadro.camera.na_tela(ponto)).id == c.id
+
+
+# --- a chapa simples inclinada com a viga, que sobe ou desce 1 m em 3 m: 1 mm na borda são √10/3 = 1,0541 a prumo -----------------------
+def mm(m):
+    return [round(1000 * (b - a), 1) for a, b in zip(m.a, m.b)]
+
+
+@pytest.mark.parametrize("sentido", (1, -1))
+@pytest.mark.parametrize("colunas, largura, altura_", ((1, 90.0, 234.3), (2, 165.0, 259.3)))
+def test_cotas_e_alcas_da_chapa_inclinada(g, sentido, colunas, largura, altura_):  # noqa: F811
+    """A largura cota-se na horizontal e a altura, a prumo: 3 linhas a 75, 40 às bordas (150 + 2 · 40 · 1,0541 = 234,3), e mais 25 que a viga anda entre
+    as colunas a 75. As linhas da viga ficam no meio dela, e a altura cresce para os dois lados; a largura, só para o da viga."""
+    [x] = fazer(g, lgm.SIMPLES, _inclinada(g, sentido), g.p2, dentro=True, inclinada=True, colunas=colunas, linhas=3, passos="75")
+    ed = abrir(g, x)
+    assert [(a.chave, a.ganho, round(a.direcao[0], 3), round(a.direcao[2], 3)) for a in ed.alcas] == [("largura", 1.0, 1, 0), ("altura", 2.0, 0, 1), ("altura", 2.0, 0, -1)]
+    assert {m.chave: (round(m.valor, 1), mm(m)) for m in ed.medidas} == {"largura": (largura, [largura, 0, 0]), "altura": (altura_, [0, 0, altura_])}
+    chapa = ed.feito.chapas["CH"]
+    cantos = [chapa.ponto(*q) for q in chapa.contorno]
+    [alta] = [m for m in ed.medidas if m.chave == "altura"]
+    x0 = min(p[0] for p in cantos)
+    assert sorted(p[2] for p in cantos if abs(p[0] - x0) < 1e-6) == pytest.approx([alta.a[2], alta.b[2]], abs=1e-6)
+    nova = px.mudar(g.e, x, ed, "largura", alca(ed, "largura").puxada(20.0))
+    assert max(q[0] for q in nova.feito.chapas["CH"].contorno) - max(q[0] for q in chapa.contorno) == pytest.approx(0.020)
+
+
+@pytest.mark.parametrize("sentido", (1, -1))
+@pytest.mark.parametrize("colunas", (1, 2))
+def test_vaos_e_borda_da_chapa_inclinada(g, sentido, colunas):  # noqa: F811
+    """De cima para baixo, 60 e 80; a borda de 35 é perpendicular à viga."""
+    [x] = fazer(g, lgm.SIMPLES, _inclinada(g, sentido), g.p2, dentro=True, inclinada=True, colunas=colunas, passo_colunas=70.0, linhas=3, passos="60; 80", borda=35.0)
+
+    def niveis(ed):
+        zs = sorted({round(1000 * q[2], 1) for q in ed.feito.parafusos["PF"].lugares}, reverse=True)
+        return [round(a - b) for a, b in zip(zs, zs[1:])]
+    ed = abrir(g, x, "PF")
+    assert niveis(ed) == [60, 80]
+    vaos = {round(m.valor): m for m in ed.medidas if m.chave == "passos"}
+    for vao, novo, fica in ((80, 85.0, [60, 85]), (60, 65.0, [65, 80])):
+        assert niveis(px.mudar(g.e, x, ed, "passos", novo, vaos[vao])) == fica
+    [borda] = [m for m in ed.medidas if m.chave == "borda"]
+    assert borda.valor == pytest.approx(35.0, abs=0.01) and math.dist(borda.a, borda.b) == pytest.approx(0.035, abs=1e-5)
+    # perpendicular à viga: 1 na horizontal para 3 a prumo, para trás na que sobe e para a frente na que desce
+    assert (borda.b[0] - borda.a[0]) / (borda.b[2] - borda.a[2]) == pytest.approx(-sentido / 3, abs=1e-4)
+
+
+def test_linhas_na_chapa_inclinada_de_altura_dada(g):  # noqa: F811
+    """190 de altura, menos 2 · 35 · 1,0541 de bordas e 23,3 que a viga sobe em 70: 92,9 para os furos, 92 num vão ou 46 em cada um de dois."""
+    [x] = fazer(g, lgm.SIMPLES, _inclinada(g), g.p2, dentro=True, inclinada=True, colunas=2, passo_colunas=70.0, altura=190.0, borda=35.0)
+    ed = abrir(g, x, "PF")
+    assert [px.mudar(g.e, x, ed, "linhas", n).parametros["passos"] for n in (2, 3)] == ["92", "46"]

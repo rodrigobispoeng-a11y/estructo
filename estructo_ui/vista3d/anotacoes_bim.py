@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from estructo.colisao import anotacoes3d as an
 from estructo.desenho import fonte_romans as fr
+from estructo_ui.observadores_vtk import fraco
 
 COR_TEXTO = (0.13, 0.14, 0.16)
 COR_LINHA = (0.25, 0.27, 0.30)
@@ -48,7 +49,7 @@ class CamadaAnotacoesBIM:
         self.oculta = False                     # captura para a prancha: as anotações saem vetoriais, fora da imagem
         self.previa: an.Chamada3D | None = None  # 20/12/2026: a tag sendo inserida, com o texto preso ao cursor
         self._atores: list = []
-        self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self.atualizar())
+        self._observador = renderer.ren.AddObserver("StartEvent", fraco(self.atualizar, com_args=False))
 
     @property
     def escolhida(self) -> int | None:

@@ -2333,15 +2333,16 @@ class Verificador:
         from estructo.aco.suportes_do_edificio import suportes
         from estructo.aco import verificacao_chapas_de_no as vc
         chapas, faltam = vc.verificar(self, self._projeto, self._edificio)
-        from estructo.aco import escadas                                                    # AS.5: fora do pórtico
-        locais = escadas.verificar(self.edificio, lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia])),
-                                   self._gamas_das_escadas(), self.avisos, self)
-        avisos = [*self.avisos]
+        from estructo.aco import escadas, requadros                                         # AS.5: fora do pórtico
+        do_perfil = lambda nome: buscar_aco(self._v(CRITERIO_DO_ACO[pf.perfil(nome).familia]))
+        locais = escadas.verificar(self.edificio, do_perfil, self._gamas_das_escadas(), self.avisos, self)
+        ligacoes, dos_requadros = requadros.verificar(self, do_perfil)
+        avisos = [*self.avisos, *dos_requadros]
         if faltam:
             avisos.append(f"Contraventamentos com ponta sem a verificação da chapa de nó, por ligação lançada ou por não caber a chapa típica: "
                           f"{', '.join(faltam[:12])}{f' e mais {len(faltam) - 12}' if len(faltam) > 12 else ''}.")
         return ResultadoMetalicas([self.peca(k) for k in range(len(self.pecas))]
-                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais, avisos, suportes(self), chapas)
+                                  + [self._pilar_inteiro(*c) for c in (self.conjuntos if self.pecas else ())] + locais + ligacoes, avisos, suportes(self), chapas)
 
 
 def verificar(projeto, edificio, portico, checar=None) -> ResultadoMetalicas:

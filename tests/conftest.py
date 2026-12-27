@@ -1,5 +1,8 @@
 """Configuração comum dos testes."""
+import ctypes
+import gc
 import os
+import sys
 import zlib
 
 
@@ -295,6 +298,33 @@ TESTES_SERIAIS = {
     # Sozinho passa; roda num processo próprio, como as miniaturas.
     "tests/test_blocos_topologia.py::test_aba_topologia_na_janela_do_solido",
 }
+
+
+# 27/12/2026: no Linux, a memória que o teste soltou fica com o processo (o malloc só devolve ao sistema o topo do heap), e
+# os testes de elementos finitos deixavam centenas de MB livres em cada processo do xdist, até faltar memória no runner
+# hospedado («shutdown signal», sem teste vermelho). Quando o processo cresce DEVOLVER_A_CADA, a parte livre volta.
+DEVOLVER_A_CADA = 150 * 2**20
+_depois_de_devolver = None
+
+
+def _memoria_do_processo() -> int:
+    with open("/proc/self/statm", encoding="ascii") as f:
+        return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+
+
+def pytest_runtest_logfinish(nodeid, location):
+    global _depois_de_devolver
+    if not sys.platform.startswith("linux"):
+        return
+    agora = _memoria_do_processo()
+    if _depois_de_devolver is None:
+        _depois_de_devolver = agora
+    elif agora - _depois_de_devolver > DEVOLVER_A_CADA:
+        gc.collect()                                                 # janelas em ciclo à espera da coleta completa
+        trim = getattr(ctypes.CDLL(None), "malloc_trim", None)      # só o glibc tem
+        if trim is not None:
+            trim(0)
+        _depois_de_devolver = _memoria_do_processo()
 
 
 def _na_lista(nodeid: str, lista) -> bool:

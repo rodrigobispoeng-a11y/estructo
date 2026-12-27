@@ -49,12 +49,17 @@ class Apoio:
     largura: float = 0.0
     faltam: tuple[float, float] = (0.0, 0.0)                     # m sem aço em cada ponta do eixo
     lado: int = 0                        # de quem usa: 1 à esquerda, −1 à direita, 0 o do painel
+    dentro: int = 0                      # AS.6d: idem, no piso metálico
+    sobre: float = 0.0                   # m de piso metálico em cima do apoio
+    serve: tuple[float, float] | None = None                     # no piso, o trecho em que cabe montante, em m a partir de `a`
+    encosta: tuple[bool, bool] = (False, False)                  # no piso, a ponta que vai até o guarda-corpo que passa ali
     chega: float | None = None           # na longarina de cima da escada, a cota do piso em que ela chega
     costas: int = 0                      # as do U, com o montante na alma: 1 à esquerda, −1 à direita
 
     @property
     def virado(self) -> Apoio:
-        return replace(self, a=self.b, b=self.a, faltam=self.faltam[::-1], lado=-self.lado, costas=-self.costas)
+        return replace(self, a=self.b, b=self.a, faltam=self.faltam[::-1], lado=-self.lado, dentro=-self.dentro, encosta=self.encosta[::-1],
+                       costas=-self.costas)
 
     @property
     def rumo(self) -> np.ndarray:
@@ -93,14 +98,14 @@ def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
             lados.update({i: -1 if k[1] == "E" else 1 for k, i in x.barras.items()})             # o lado de dentro
     no_patamar = eg.piso_sobre_as_vigas(conjuntos)
     for b in barras:
-        if b.id not in ids or b.funcao == bm.GUARDA_CORPO or b.perfil not in catalogo():
+        if b.id not in ids or b.funcao in bm.FORA_DO_PORTICO or b.perfil not in catalogo():
             continue
         plano = math.dist(b.inicio[:2], b.fim[:2])
         if plano < 0.7 * b.comprimento:
             continue                                         # pilar, montante: o guarda-corpo corre na horizontal ou na escada
         alto = perfil(b.perfil).h / 2000 * b.comprimento / plano + no_patamar.get(b.id, 0.0)
         saida.append(Apoio(b.id, np.array(b.inicio, float), np.array(b.fim, float), alto, pisos.get(b.id, alto), b.perfil, perfil(b.perfil).b / 1000,
-                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, eg.PARA_DENTRO if b.id in no_patamar else 0), chegam.get(b.id)))
+                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, eg.PARA_DENTRO if b.id in no_patamar else 0), chega=chegam.get(b.id)))
     if edificio is not None:
         from estructo.geometria.solidos import solidos_da_viga
         for pav in edificio.pavimentos:
@@ -180,7 +185,7 @@ class _Pano:
         self.apoios, self.d = apoios, apoios[0].rumo
         self.w = np.array([-self.d[1], self.d[0], 0.0])
         self.y = v["desvio"]                                 # m, do eixo do apoio à linha dos montantes, para a esquerda
-        lado = apoios[0].lado or (1 if v["lado"] == "À esquerda" else -1)
+        lado = apoios[0].lado or apoios[0].dentro or (1 if v["lado"] == "À esquerda" else -1)
         if apoios[0].costas:
             if len({(x.costas, x.largura) for x in apoios}) > 1:
                 raise ConjuntoInvalido("as vigas seguidas têm de ter as costas do U na mesma linha")
@@ -203,6 +208,8 @@ class _Pano:
             self.quebras.append(min(max(x, self.quebras[-1] + 1e-3), self.L - 1e-3) if abs(x - junta) < 1.0 else junta)
             self.retas.append((z1, m1))
         self.quebras.append(self.L)
+        self.cantos = (False, False)                         # se o pano dobra em cada ponta
+        self.comecos: dict[str, str] = {}                    # {corrida: tubo} do canto do começo
 
     def _reta(self, x: Apoio, acima: float) -> tuple[float, float]:
         """(cota em s = 0, inclinação)."""
@@ -235,6 +242,9 @@ class _Pano:
         return x, z + m * s, m
 
     def montantes(self, v: dict) -> list[float]:
+        if self.apoios[0].serve is not None:
+            from estructo.modelo.guarda_corpo_no_piso import montantes
+            return montantes(self, v)
         faltam = self.apoios[0].faltam[0], self.apoios[-1].faltam[1]
         joelhos = [(q, LONGE_DA_DOBRA) for q, a, b in zip(self.quebras[1:], self.retas, self.retas[1:]) if abs(a[1] - b[1]) > 1e-6]
         joelhos += [(junta, LONGE_DO_JOELHO) for a, b, junta in zip(self.apoios, self.apoios[1:], self.s[1:]) if abs(self._reta(a, 0.0)[1] - self._reta(b, 0.0)[1]) > 1e-6]
@@ -334,7 +344,16 @@ def guarda_corpo(c, v: dict, barras, edificio, conjuntos=()) -> _Barras:
     saida = _Barras()
     saida.feito = Feito()
     saida.feito.de_fora = set()
-    linhas = _linhas(_apoios(c, barras, edificio, conjuntos))
+    from estructo.modelo import guarda_corpo_no_piso as np_
+    if cj.no_piso(c, conjuntos):                             # AS.6d
+        if v["fixacao"] == cj.NA_ALMA:
+            raise ConjuntoInvalido("lançado no piso, o montante fica em cima da viga: use a placa ou a solda, ou lance o guarda-corpo nas vigas U")
+        linhas, vigas, saida.avisos = np_.linhas(c, v, edificio, conjuntos)
+        saida.base = [np_.o_piso(c, conjuntos).id, *vigas]
+        v = {**v, "desvio": 0.0}
+    else:
+        linhas = _linhas(_apoios(c, barras, edificio, conjuntos))
+        np_.subir_ao_piso(linhas, edificio, conjuntos)
     total = 0.0
     try:
         for i, linha in enumerate(linhas):
@@ -342,11 +361,17 @@ def guarda_corpo(c, v: dict, barras, edificio, conjuntos=()) -> _Barras:
             panos = _panos(linha, v)
             for a, b in zip(panos, panos[1:]):
                 a.ate, b.de = _encontro(a, b, a.y, b.y)
+            volta = len(panos) > 2 and np.linalg.norm(linha[-1].b - linha[0].a) <= JUNTO             # a linha que fecha não tem ponta
+            if volta:
+                panos[-1].ate, panos[0].de = _encontro(panos[-1], panos[0], panos[-1].y, panos[0].y)
             chegou: dict[str, str] = {}
             for j, pano in enumerate(panos):
                 nome = letra + (f"{j + 1}." if len(panos) > 1 else "")
-                chegou = _pano(saida, pano, v, nome, panos[j - 1] if j else None, panos[j + 1] if j + 1 < len(panos) else None, chegou)
+                chegou = _pano(saida, pano, v, nome, panos[j - 1] if j or volta else None, panos[(j + 1) % len(panos)] if j + 1 < len(panos) or volta else None, chegou)
                 total += pano.L
+            for base, tubo in chegou.items() if volta else ():
+                if base in panos[0].comecos and math.dist(saida[tubo].fim, saida[panos[0].comecos[base]].inicio) < 0.002:
+                    saida.feito.soldar(f"{letra}1.SX{base}", tubo, [panos[0].comecos[base]], {"perna": 0.0, "lados": ps.CONTORNO}, ps.OBRA)
     except LigacaoInvalida as erro:
         raise ConjuntoInvalido(str(erro)) from None
     from estructo.unidades import formatar_numero
@@ -359,15 +384,23 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
     """`antes` e `depois`: os panos vizinhos, quando a linha dobra em planta; ali os tubos vão em esquadria e soldados na obra. `chegou` são as
     pontas do pano de antes ({corrida: tubo}); devolve as deste."""
     f = saida.feito
+    q.cantos = (antes is not None, depois is not None)
     postes = q.montantes(v)
+    if not postes:
+        raise ConjuntoInvalido("um trecho não tem viga em que caiba o montante")
+    maior = max((b - a for a, b in zip(postes, postes[1:])), default=0.0)
+    if q.apoios[0].serve is not None and maior > v["vao_poste"] + 0.001:
+        from estructo.unidades import formatar_numero
+        saida.avisos.append(f"sem viga no meio, {formatar_numero(maior, 2)} m entre dois montantes de {nome.rstrip('.') or 'um trecho'}.")
     topo, poste, fino = (perfil(v[k]) for k in ("corrimao", "montante", "travessa"))
     d_topo, meio_poste, d_fino = topo.h / 1000, poste.b / 2000, fino.h / 1000
     meio_poste_h = poste.h / 2000
     eixo_do_topo = v["altura"] - d_topo / 2
     if v["altura"] - d_topo < v["rodape"] / 1000 + 0.10:
         raise ConjuntoInvalido("o guarda-corpo é baixo demais para o rodapé")
-    s0 = q.de if antes else postes[0] - meio_poste
-    s1 = q.L + q.ate if depois else postes[-1] + meio_poste
+    inteiras = (antes is not None or q.apoios[0].encosta[0], depois is not None or q.apoios[-1].encosta[1])
+    s0 = q.de if inteiras[0] else postes[0] - meio_poste
+    s1 = q.L + q.ate if inteiras[1] else postes[-1] + meio_poste
 
     def barra(chave, a, b, qual, altura=None):
         saida.por(nome + chave, a, b, v[qual], bm.GUARDA_CORPO, (False, False), altura)
@@ -407,6 +440,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         base = chave.partition(".")[0]
         if feitas and antes is not None and de == s0:
             esquadria_em_planta(feitas[0], np.array(saida[feitas[0]].inicio), -1.0, antes)
+            q.comecos[base] = feitas[0]
             if base in chegou and math.dist(saida[chegou[base]].fim, saida[feitas[0]].inicio) < 0.002:
                 f.soldar(f"{nome}SX{base}", chegou[base], [feitas[0]], {"perna": 0.0, "lados": ps.CONTORNO}, ps.OBRA)
         if feitas and depois is not None and ate == s1:
@@ -467,7 +501,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
                 pares.setdefault(f"{nome}M{k}", []).append(tubos[0])
                 pares.setdefault(f"{nome}M{k + 1}", []).append(tubos[-1])
             de_baixo[k] = tubos
-        for k, (a, b, perto) in enumerate(((s0, postes[0], antes), (postes[-1], s1, depois))):               # até a dobra em planta
+        for k, (a, b, perto) in enumerate(((s0, postes[0], inteiras[0]), (postes[-1], s1, inteiras[1]))):               # até a dobra em planta
             if perto and b - a > 0.03:
                 tubos = corrida(f"T{j}.{'PU'[k]}", a, b, h, "travessa", meio_poste if k else 0.0, 0.0 if k else meio_poste)
                 if tubos:
@@ -490,10 +524,13 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
                     pares.setdefault(tubo_em(de_baixo[k], s), []).append(f"{nome}BL{k}.{j + 1}")
     if v["rodape"]:
         t = v["t_rodape"]
-        # na placa sobre a mesa do I os parafusos ficam do lado de quem usa, onde a placa quer levantar, e o rodapé passa para o outro
-        y = (-1 if any(_na_mesa(x, v) for x in q.apoios) else 1) * q.lado * (meio_poste_h + t / 2000)
+        # na placa sobre a mesa do I os parafusos ficam do lado de quem usa, onde a placa quer levantar, e o rodapé passa para o outro; no piso,
+        # os grampos dele também estão desse lado
+        y = (-1 if any(_na_mesa(x, v) or x.sobre and not x.costas for x in q.apoios) else 1) * q.lado * (meio_poste_h + t / 2000)
+
         def dele(p):
             return p.y + y / q.lado * p.lado
+
         pedacos = q.pedacos(_encontro(antes, q, dele(antes), dele(q))[1] if antes else s0, q.L + _encontro(q, depois, dele(q), dele(depois))[0] if depois else s1)
         for k, (a, b, (z, m)) in enumerate(pedacos, 1):
             # no patamar o apoio pode passar do piso: a chapa sobe com ele, ou não há chapa onde o próprio apoio faz de rodapé
@@ -562,6 +599,8 @@ def _encontro(a: _Pano, b: _Pano, ya: float, yb: float) -> tuple[float, float]:
     """m, da dobra dos apoios ao encontro das linhas `ya` à esquerda de `a` e `yb` à esquerda de `b`: ao longo de cada uma. Com o mesmo afastamento,
     y·tan(θ/2) a menos em cada lado de uma dobra à esquerda."""
     seno, cos = float(a.d[0] * b.d[1] - a.d[1] * b.d[0]), float(a.d @ b.d)
+    if abs(seno) < 1e-6:                                     # a linha que fecha no meio de um lado
+        return 0.0, 0.0
     return (ya * cos - yb) / seno, (ya - yb * cos) / seno
 
 

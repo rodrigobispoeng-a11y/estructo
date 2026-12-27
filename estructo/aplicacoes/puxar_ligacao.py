@@ -118,7 +118,7 @@ def completar(edificio, x: lm.LigacaoMetalica, ed: Edicao) -> Edicao:
         if da_alma in feito.chapas:
             _da_misula(edificio, x, ed)
     elif peca in feito.chapas:
-        quadro = _Quadro(face(feito.chapas[peca]))
+        quadro = _Quadro(face(feito.chapas[peca]), inclinada=_inclinada(ed))
         ed.alcas = _alcas(edificio, x, ed, quadro)
         ed.medidas = _das_alcas(ed, quadro) + _da_posicao(x, ed, quadro)
     elif peca in feito.parafusos:
@@ -171,14 +171,22 @@ def _faces(feito: Feito) -> list:
 
 # --- a chapa no plano dela ------------------------------------------------------------------------------------------------
 class _Quadro:
-    """O retângulo da chapa em mm: lado (eixo 0 ou 1, sentido −1 ou 1) → até onde vai."""
+    """O retângulo da chapa em mm: lado (eixo 0 ou 1, sentido −1 ou 1) → até onde vai.
 
-    def __init__(self, chapa, eixos=None) -> None:
+    Na chapa simples inclinada com a viga, as bordas de cima e de baixo sobem `tg` por mm: a altura se conta a prumo, a partir delas."""
+
+    def __init__(self, chapa, eixos=None, inclinada: bool = False) -> None:
         self.o, u, v = eixos or (np.array(chapa.origem), np.array(chapa.u), np.array(chapa.v))
         self.eixos = (u, v)
         base = np.array(chapa.origem)
         self.pontos = np.array([base + a * np.array(chapa.u) + b * np.array(chapa.v) for a, b in chapa.contorno])
         self.uv = np.column_stack([(self.pontos - self.o) @ e * 1000 for e in self.eixos])
+        self.alto, self.tg = float(self.uv[:, 1].max()), 0.0
+        if inclinada:                                        # a borda que sai do lado soldado, que não tem chanfro
+            esquerda = self.uv[:, 0].min()
+            self.tg = next((float((q[1] - p[1]) / (q[0] - p[0])) for p, q in zip(self.uv, np.roll(self.uv, -1, 0))
+                            if min(p[0], q[0]) - esquerda < 0.1 and abs(q[0] - p[0]) > 1.0), 0.0)
+            self.uv[:, 1] -= self.tg * self.uv[:, 0]
         self.min, self.max = self.uv.min(0), self.uv.max(0)
         self.centro = self.pontos.mean(0)
 
@@ -191,7 +199,14 @@ class _Quadro:
         return (nele.min(0) + nele.max(0)) / 2
 
     def ponto(self, uv) -> tuple:
-        return _t(self.o + (uv[0] * self.eixos[0] + uv[1] * self.eixos[1]) / 1000)
+        return self.a_prumo(uv[0], uv[1] + self.tg * uv[0])
+
+    def a_prumo(self, u: float, v: float) -> tuple:
+        return _t(self.o + (u * self.eixos[0] + v * self.eixos[1]) / 1000)
+
+
+def _inclinada(ed: Edicao) -> bool:
+    return bool(ed.parametros.get("inclinada"))
 
 
 LADOS = ((1, 1), (1, -1), (0, 1), (0, -1))
@@ -215,7 +230,7 @@ def _alcas(edificio, x, ed: Edicao, quadro: _Quadro) -> list[Alca]:
                 break
         else:
             continue
-        novo = _Quadro(face(outro), (quadro.o, *quadro.eixos))
+        novo = _Quadro(face(outro), (quadro.o, *quadro.eixos), _inclinada(ed))
         if chave == "posicao":
             anda = (novo.centro - quadro.centro) * 1000 / prova
             if np.linalg.norm(anda) > 0.09:
@@ -278,7 +293,7 @@ def _das_alcas(ed: Edicao, quadro: _Quadro) -> list[Medida]:
             continue
         vistas.add(a.chave)
         eixo, sentido = next((e, s) for e, s in LADOS if float(np.array(a.direcao) @ quadro.eixos[e]) * s > 0.99)
-        fim = quadro.lado(eixo, sentido)
+        fim = quadro.lado(eixo, sentido) + (quadro.tg * quadro.min[0] if eixo else 0.0)        # a altura se cota do lado de u menor
         por_eixo[eixo].append((*sorted((fim, fim - sentido * a.valor / a.ganho * (2 if abs(a.ganho - 2) < 0.01 else 1))), a))
     for eixo, trechos in por_eixo.items():
         trechos.sort(key=lambda t: t[:2])
@@ -310,11 +325,20 @@ def _da_posicao(x, ed: Edicao, quadro: _Quadro) -> list[Medida]:
 
 
 def _cota(quadro: _Quadro, eixo: int, a: float, b: float, valor: float, rotulo: str, chave: str = "", indice: int = -1, vaos: tuple = ()) -> Medida:
-    """Ao lado da chapa: a que corre em v fica do lado de u menor, e a que corre em u, em cima."""
-    borda = quadro.min[0] if eixo else quadro.max[1]
+    """Ao lado da chapa, a prumo: a que corre em v fica do lado de u menor, e a que corre em u, em cima."""
+    borda = quadro.min[0] if eixo else quadro.alto
     pa, pb = ((borda, a), (borda, b)) if eixo else ((a, borda), (b, borda))
     fora = -quadro.eixos[0] if eixo else quadro.eixos[1]
-    return Medida(quadro.ponto(pa), quadro.ponto(pb), _t(fora), float(valor), rotulo, chave, indice, vaos)
+    return Medida(quadro.a_prumo(*pa), quadro.a_prumo(*pb), _t(fora), float(valor), rotulo, chave, indice, vaos)
+
+
+def _cota_da_borda(quadro: _Quadro, furo, sentido: int, distancia: float, rotulo: str, chave: str) -> Medida:
+    """Na chapa inclinada, a borda mede-se perpendicular a ela; os pontos andam ao longo dela até sair da chapa."""
+    cos = 1 / math.hypot(1.0, quadro.tg)
+    ao_longo, normal = np.array((cos, quadro.tg * cos)), sentido * np.array((-quadro.tg * cos, cos))
+    a, b = np.array(furo, dtype=float), np.array(furo) + distancia * normal
+    anda = (max(a[0], b[0]) - quadro.min[0]) / cos * ao_longo
+    return Medida(quadro.a_prumo(*(a - anda)), quadro.a_prumo(*(b - anda)), _t(-ao_longo[0] * quadro.eixos[0] - ao_longo[1] * quadro.eixos[1]), float(distancia), rotulo, chave)
 
 
 # --- os parafusos ---------------------------------------------------------------------------------------------------------
@@ -325,10 +349,13 @@ def _dos_parafusos(tipo: str, ed: Edicao) -> list[Medida]:
     chapa = chapa_dos_parafusos(ed)
     if chapa is None or tipo == lm.NO:
         return []
-    q = _Quadro(chapa)
+    q = _Quadro(chapa, inclinada=_inclinada(ed))
     furos = (np.array(ed.feito.parafusos[ed.peca].lugares) - q.o) * 1000
     niveis = [_niveis(furos @ e) for e in q.eixos]
     v, saida = ed.parametros, []
+    cos = 1 / math.hypot(1.0, q.tg)
+    uv = np.column_stack([furos @ e for e in q.eixos])
+    da_borda = uv[:, 1] - q.tg * uv[:, 0]                    # as linhas são horizontais: o furo mais perto da borda inclinada está numa das colunas
 
     def valor(chave):
         return atual(tipo, v, ed.feito, chave)
@@ -346,11 +373,16 @@ def _dos_parafusos(tipo: str, ed: Edicao) -> list[Medida]:
         vaos = [b - a for a, b in zip(xs, xs[1:])]
         if tipo in _NAS_LINHAS and eixo == linhas:
             # a macro conta as linhas da borda de cima para baixo
-            de_cima = abs(q.max[eixo] - xs[-1] - (valor("borda") or 0.0)) < 0.6
+            em_cima = q.max[eixo] - xs[-1] if not q.tg else (q.max[1] - da_borda.max()) * cos
+            de_cima = abs(em_cima - (valor("borda") or 0.0)) < 0.6
             ordem = tuple(round(x, 1) for x in (reversed(vaos) if de_cima else vaos))
             for k, (a, b) in enumerate(zip(xs, xs[1:])):
                 cota(eixo, a, b, "" if faltam else "passos", "Entre as linhas", len(vaos) - 1 - k if de_cima else k, ordem)
-            cota(eixo, *((xs[-1], q.max[eixo]) if de_cima else (q.min[eixo], xs[0])), "borda", "Da borda ao furo")
+            if q.tg:
+                k, d = (int(da_borda.argmax()), em_cima) if de_cima else (int(da_borda.argmin()), (da_borda.min() - q.min[1]) * cos)
+                saida.append(_cota_da_borda(q, uv[k], 1 if de_cima else -1, d, "Da borda ao furo", "borda" if de_cima else ""))
+            else:
+                cota(eixo, *((xs[-1], q.max[eixo]) if de_cima else (q.min[eixo], xs[0])), "borda", "Da borda ao furo")
         elif tipo in _NAS_LINHAS:
             meio = (len(vaos) - 1) / 2
             for k, (a, b) in enumerate(zip(xs, xs[1:])):
@@ -374,7 +406,7 @@ def chapa_dos_parafusos(ed: Edicao):
     if g is None:
         return None
     meio, d = np.mean(g.lugares, axis=0), np.array(g.direcao)
-    chapas = [c for c in _faces(ed.feito) if abs(float(np.array(c.normal) @ d)) > 0.99 and _dentro(_Quadro(c), meio)]
+    chapas = [c for c in _faces(ed.feito) if abs(float(np.array(c.normal) @ d)) > 0.99 and _dentro(_Quadro(c, inclinada=_inclinada(ed)), meio)]
     return min(chapas, key=lambda c: abs(float((meio - np.array(c.origem)) @ d)), default=None)
 
 
@@ -390,6 +422,7 @@ def rodas(g) -> list[list[tuple]]:
 
 def _dentro(q: _Quadro, ponto) -> bool:
     uv = [float((ponto - q.o) @ e) * 1000 for e in q.eixos]
+    uv[1] -= q.tg * uv[0]
     return all(a - 1 <= c <= b + 1 for a, c, b in zip(q.min, uv, q.max))
 
 
@@ -461,8 +494,12 @@ def _espalhados(tipo: str, v: dict, ed: Edicao) -> str:
     """Na chapa simples e na cantoneira de altura dada, as linhas se espalham nela em vez de passar da borda."""
     if tipo not in NA_ALMA or v["altura"] is None or v["linhas"] < 2:
         return ""
-    borda = min(b for b in (v["borda"], ed.feito.auto.get("borda"), v["altura"] / 4) if b is not None)
-    return f"{int((v['altura'] - 2 * borda) / (v['linhas'] - 1))}"
+    borda, sobra = min(b for b in (v["borda"], ed.feito.auto.get("borda"), v["altura"] / 4) if b is not None), 0.0
+    if _inclinada(ed):                                       # a altura é a prumo e a borda, perpendicular; entre as colunas a chapa sobe com a viga
+        q = _Quadro(next(iter(ed.feito.chapas.values())), inclinada=True)
+        us = [float((np.array(p) - q.o) @ q.eixos[0]) * 1000 for p in next(iter(ed.feito.parafusos.values())).lugares]
+        borda, sobra = borda * math.hypot(1.0, q.tg), abs(q.tg) * (max(us) - min(us))
+    return f"{int((v['altura'] - sobra - 2 * borda) / (v['linhas'] - 1))}"
 
 
 def _com_as_linhas(edificio, x, ed: Edicao, v: dict) -> Edicao:

@@ -135,6 +135,28 @@ def test_a_mesa_mais_larga_que_o_tubo_sai_plana_e_avisa():
     assert na.SEM_O_RECORTE in "; ".join(_solda(_verificador_falso(x, {b.id: _momento(0.5)}), x, "P", "V0").avisos)
 
 
+@pytest.mark.parametrize("giro, tubo", [(20.0, ((0.0, 50.0, 0.0), (0.0, 50.0, 6.0))), (90.0, ((0.0, 50.0, 0.0), (0.0, 50.0, 6.0))),
+                                        (0.0, ((0.0, 48.0, 3.5), (0.0, 52.0, 3.5)))])
+def test_a_viga_girada_ou_no_tubo_deitado_sai_plana(giro, tubo):
+    """A curva corre na altura da alma, que se corta reta: a ponta para na face do tubo, sem entrar nele, com aviso."""
+    x, p, (b,) = _no(Y, misula=lgm.SEM_MISULA, pilar=REDONDO)
+    b.perfil, b.inicio, b.fim, b.angulo = W, (0.0, 50.0, 3.5), (4.0, 50.0, 3.5), math.radians(giro)
+    p.inicio, p.fim = tubo
+    _com(x, lgm.ENCONTRO, [b.id, p.id])
+    [feita] = x.e.ligacoes_metalicas
+    [s] = solidos_do_elemento(x.e, b.id)
+    q = 1000 * (np.array(s.vertices) - (0.0, 50.0, 3.5))
+    ponta = q[q[:, 0] < 400.0]
+    assert not feita.bocas and len(ponta) and ponta[:, 0] == pytest.approx(R, abs=0.05)
+
+
+def test_o_fundo_na_viga_inclinada_e_o_da_mesa():
+    """Subindo 1 em 4, o corte anda √17/4 do que anda em planta: 22,60 × 1,0308 = 23,29 mm na mesa, sem o esquadro da altura."""
+    x, _p, b = _soldada(fim=(4.0, 50.0, 4.5))
+    [(_q, _fora, raio, fundo)] = fabricada(x, b).recortes_na_curva()
+    assert (raio, fundo) == (pytest.approx(R), pytest.approx((R - NA_PONTA) * math.sqrt(17) / 4, abs=0.01))
+
+
 def test_os_cordoes_seguem_a_curva_no_desenho():
     """A conta fica com a largura da mesa, no plano que tangencia o tubo; no 3D e na prancha, os cordões vão da coroa às pontas da mesa."""
     from estructo.aplicacoes import soldas_no_desenho as sd

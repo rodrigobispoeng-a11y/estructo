@@ -895,6 +895,7 @@ def na_curva(e: _Encontro, p, w, folga: float, peca: str, f: Feito) -> None:
     fora = -x if x @ e.X > 0 else x
     secao = bl.adensada(pf.contorno(p), p.forma)
     o, eixo, raio = e.w.origem, e.w.R[:, 0], (w.b / 2 + folga) / 1000
+    bl.na_largura(p, Y, fora, (o, eixo, raio))
     andam = bl.recuos(p, secao, e.o, Y, Z, fora, (o, eixo, raio))
     ponto = e.o + float(andam.max()) * fora
     f.cortar(peca, ponto, e.fim if (e.fim - ponto) @ fora > 0.005 else ponto + 0.01 * fora, fora)

@@ -274,7 +274,8 @@ class Conjunto:
         for k, boca in enumerate(self.bocas if p.forma not in bl.DE_TUBO else ()):
             if boca:
                 fora = 1.0 if k else -1.0
-                fundo = max(fora * ((self.s0, self.s1)[k] - self.s_na_ponta(k, 1000 * u, 1000 * v)) for u, v in bl.adensada(pf.contorno(p), p.forma))
+                na_mesa = [fora * self.s_na_ponta(k, u, p.h / 2) for u in bl.larguras([(1000 * u, 1000 * v) for u, v in pf.contorno(p)])]
+                fundo = max(na_mesa) - min(na_mesa)              # na própria mesa: na viga inclinada, o esquadro da altura não entra
                 saida.append(((self.s_na_ponta(k, p.b / 4, p.h / 2), p.b / 4, p.h / 2), (fora, 0.0, 0.0), boca[2], fundo))
         return saida
 

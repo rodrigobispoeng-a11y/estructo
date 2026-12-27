@@ -18,6 +18,7 @@ NA_LARGURA = 16                  # e a largura do perfil aberto
 PASSO = 8                        # partes em que se divide cada face do tubo retangular
 DE_TUBO = ("TC", "TR")
 QUE_CHEGAM = (*DE_TUBO, "I", "U", "Ue")
+NA_ALMA = 0.5                    # mm: o que a curva pode sair da reta na altura do perfil aberto, que se corta só na largura
 SEM_FOLGA = 1.0 + 1e-6           # o tubo do mesmo diâmetro encosta de lado; o arredondamento não pode tirá-lo do cilindro
 
 
@@ -61,6 +62,15 @@ def _nas_larguras(pontos) -> list[tuple[float, float]]:
         entre = [u for u in us if min(u0, u1) + perto < u < max(u0, u1) - perto]
         saida += [(u, v0 + (v1 - v0) * (u - u0) / (u1 - u0)) for u in (entre if u1 > u0 else entre[::-1])]
     return saida
+
+
+def na_largura(perfil, largura, fora, boca) -> None:
+    """`ForaDoTubo` quando a curva corre também na altura do perfil aberto, girado em relação ao tubo ou com o tubo deitado: a alma dele não sairia reta."""
+    eixo, fora = np.asarray(boca[1], float), np.asarray(fora, float)
+    atravessa = eixo - (eixo @ fora) * fora
+    seno = abs(float(atravessa @ np.asarray(largura, float))) / max(float(np.linalg.norm(atravessa)), 1e-9)
+    if perfil.forma not in DE_TUBO and (perfil.h * seno) ** 2 / (8.0 * 1000.0 * float(boca[2])) > NA_ALMA:
+        raise ForaDoTubo("a alma dele não acompanha o eixo do tubo")
 
 
 def ate_o_cilindro(pontos, fora, boca) -> np.ndarray:

@@ -154,7 +154,10 @@ def faces_da_parte(q) -> list[np.ndarray]:
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     """A chapa como sai do corte, no retângulo menor. Aquele em que todos os cantos ficam em múltiplos de 5 mm passa na
     frente se tiver até o dobro da área: é nele que a chapa se cota (MET.22b11). Duas chapas iguais,
-    viradas, giradas ou espelhadas pela outra face, dão a mesma."""
+    viradas, giradas ou espelhadas pela outra face, dão a mesma. A xadrez tem um lado só (AS.6): a espelhada é outra, e o
+    contorno é o de quem olha a face de cima."""
+    if c.calandrada:
+        return _calandrada(c)
     c = pa.com_os_oblongos(edificio, c)
     avanco = {k: c.espessura / 2 * math.tan(math.radians(abs(g))) for k, g in c.biseis}                     # MET.25m: o contorno de fora das duas faces
     pontos = ps.deslocado([(1000 * x, 1000 * y) for x, y in c.contorno], avanco)
@@ -164,7 +167,7 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     furos = [(1000 * x, 1000 * y, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
     trabalho = _trabalho(c, len(pontos), ps._area(c.contorno) < 0, pa.escareados_da_chapa(edificio, c))
     achadas = []
-    for espelho in (1.0, -1.0):
+    for espelho in (1.0,) if c.xadrez else (1.0, -1.0):
         ps_, fs = [(espelho * x, y) for x, y in pontos], [(espelho * x, y, d) for x, y, d in furos]
         ps_ = ps_ if espelho > 0 else ps_[::-1]
         for p, q in zip(ps_, (*ps_[1:], ps_[0])):
@@ -197,7 +200,8 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     (_area, _deitada, _de_tras, contorno, os_furos, os_biseis, *resto), a, b, espelho, girar = melhor
     exata = px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, biseis=os_biseis,
                            **({"prefixo": PREFIXO_DA_GRADE, "cheio": c.cheio, "grade": f"{c.grade}, portantes de {1000 * _ao_longo(c):.0f}"} if c.grade else
-                              {"prefixo": PREFIXO_DA_BARRA_CHATA, "barra": c.barra} if c.barra else {"prefixo": PREFIXO_DA_CHAPA}))
+                              {"prefixo": PREFIXO_DA_BARRA_CHATA, "barra": c.barra} if c.barra else
+                              {"prefixo": PREFIXO_DA_CHAPA, "xadrez": c.xadrez, "cheio": c.cheio}))
     if not resto:
         return exata
     dobras, bordas, oblongos, escareados = resto
@@ -254,6 +258,23 @@ def _secao_da_dobra(c, pontos, dobras, espelho: float, girar) -> tuple:
         return ()
     x0, y0 = (min(p[j] for p in q) for j in (0, 1))
     return tuple(_dec(1000 * (x - x0), 1000 * (y - y0)) for x, y in q)
+
+
+def _calandrada(c: ps.ChapaMetalica) -> px.ChapaExata:
+    """AS.6e: a tira curvada sai do corte aberta, com o comprimento da linha do meio dela; a seção é o arco com a corda deitada."""
+    q = 1000 * np.array(c.contorno, float)
+    fora = q[:len(q) // 2]
+    corda = fora[-1] - fora[0]
+    ex = corda / np.linalg.norm(corda) if np.linalg.norm(corda) > 1.0 else np.array([1.0, 0.0])
+    ey = np.array([-ex[1], ex[0]])
+    if (fora.mean(0) - fora[0]) @ ey < 0:                            # a barriga para cima
+        ey = -ey
+    secao = q @ np.column_stack([ex, ey])
+    secao = secao - secao.min(0)
+    L, h = round(1000 * c.desenvolvida, 1), round(float(c.espessura), 1)
+    a, b = max(L, h), min(L, h)
+    return px.ChapaExata("", a, b, float(c.calandrada), c.aco, ((0.0, 0.0), (a, 0.0), (a, b), (0.0, b)), prefixo=PREFIXO_DA_CHAPA,
+                         dobra=tuple((round(float(p), 1) + 0.0, round(float(r), 1) + 0.0) for p, r in secao), calandrada=round(1000 * c.arco[0], 1))
 
 
 def _secoes_das_dobras(c, pontos, dobras, espelho: float, girar) -> tuple:
@@ -315,9 +336,9 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
     if exata.dobras or exata.bordas or exata.oblongos or exata.escareados:                   # AS.7
         # o furo da boca em cone fica aberto no corpo: de lado se vê o cone
         faces = cd.corpo(c, [*pa.contornos_dos_oblongos(c), *pa.aneis_dos_escareados(c, pa.escareados_da_chapa(edificio, c), 32)]).faces
-        return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f, _v in faces], furos, exata, c.espessura, c.id,
+        return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f, _v in faces], furos, exata, c.parede, c.id,
                       [(k, 1000 * v) for k, (_f, vazios) in enumerate(faces) for v in vazios])
-    return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f in pa.da_chapa(c).faces], furos, exata, c.espessura, c.id)
+    return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f in pa.da_chapa(c).faces], furos, exata, c.parede, c.id)
 
 
 def detalhada(p: _Parte, marca: str) -> pd.ParteDetalhada:
@@ -366,6 +387,8 @@ class SoldaNoDetalhe:
     tipo: str = ps.FILETE
     lados: str = ps.CONTORNO
     eletrodo: str = ps.ELETRODOS[0]
+    trecho: float = 0.0                              # mm, do filete intermitente (AS.6b)
+    passo: float = 0.0
 
 
 # --- a montagem ---------------------------------------------------------------------------------------------------------
@@ -420,7 +443,7 @@ class Soldado:
             furos = tuple(sorted(furo(*y[:3]) for y in x.furos))
             rasgos = tuple(sorted((*sorted((r(a), r(b))), w) for a, b, _n, w in x.rasgos))
             chave.append((x.tipo, x.nome if x.tipo == pd.PERFIL else "", x.aco, vertices, furos, *((rasgos,) if rasgos else ())))
-        soldas = tuple(sorted((repr(s.peca) + getattr(s.peca, "a_mais", ""), s.perna, s.tipo, s.lados, s.eletrodo) for s in self.soldas))      # solda diferente, marca diferente
+        soldas = tuple(sorted((repr(s.peca) + getattr(s.peca, "a_mais", ""), s.perna, s.tipo, s.lados, s.eletrodo, *((s.trecho, s.passo) if s.passo else ())) for s in self.soldas))      # solda diferente, marca diferente
         return (self.elemento, self.funcao, chave[0], tuple(sorted(chave[1:])), soldas), o, R
 
     def lugar(self) -> pd.LugarDaPeca:
@@ -633,7 +656,7 @@ class Montagem:
             for i in s.secundarias if s.uniao != ps.OBRA and s.principal in aqui else ():
                 if i in aqui:
                     perna = (s.perna or perna_minima(self.e, s.principal, [i])) if s.tipo == ps.FILETE else 0.0
-                    saida.append(SoldaNoDetalhe(partes[i].chapa if i in partes else aqui[i].perfil, perna, s.tipo, s.lados, s.eletrodo))
+                    saida.append(SoldaNoDetalhe(partes[i].chapa if i in partes else aqui[i].perfil, perna, s.tipo, s.lados, s.eletrodo, s.trecho, s.passo))
         return tuple(saida)
 
     def _partes(self, ident: str, x, partes) -> list[_Parte]:
@@ -754,7 +777,7 @@ def sem_contato(edificio, soldas=None) -> list[tuple[str, str]]:
 def espessuras(tipo: str, obj) -> list[float]:
     """mm, das paredes em que se pode soldar."""
     if tipo == ps.CHAPA:
-        return [obj.espessura] if obj.perfil not in pf.catalogo() else [pf.perfil(obj.perfil).tw]
+        return [obj.parede] if obj.perfil not in pf.catalogo() else [pf.perfil(obj.perfil).tw]
     return [t for n in ps.perfis_da_peca(tipo, obj) if n in pf.catalogo() for t in (pf.perfil(n).tw, pf.perfil(n).tf)]
 
 

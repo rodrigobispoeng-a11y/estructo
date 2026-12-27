@@ -68,9 +68,12 @@ LAYERS = (
     Layer("guarda_corpos", "Guarda-corpos", ACO, "#F9A825"),
     Layer("escadas_marinheiro", "Escadas marinheiro", ACO, "#00838F"),
     Layer("escadas_helicoidais", "Escadas helicoidais", ACO, "#5E35B1"),
+    Layer("nervuras_de_piso", "Nervuras de piso", ACO, "#8D6E63"),
+    Layer("requadros_de_piso", "Requadros de piso", ACO, "#5D7A8C"),
     Layer("barras", "Outras barras", ACO, "#607D8B"),
     Layer("chapas", "Chapas", ACO, "#EF6C00"),
     Layer("parafusos", "Parafusos", ACO, "#8D6E63"),
+    Layer("soldas", "Símbolos de solda", ACO, "#D500A0"),
     Layer("nos", "Nós", ACO, "#37474F"),
     Layer("cargas", "Cargas", CARGAS, "#2E9E5B"),
     Layer("eixos", "Eixos de locação", ANOTACAO, "#AA5500"),
@@ -94,7 +97,7 @@ DA_FUNCAO = {"Barra": "barras", "Contraventamento": "contraventamentos", "Terça
              bm.PILAR: "pilares_metalicos", bm.CORRENTE: "correntes", bm.LONGARINA: "longarinas", bm.MONTANTE: "montantes_fechamento",
              bm.MAO: "maos_francesas", bm.OMBREIRA: "ombreiras", bm.LONGARINA_DE_ESCADA: "longarinas_escada", bm.TRAVESSA_DE_ESCADA: "travessas_escada",
              bm.GUARDA_CORPO: "guarda_corpos", bm.MARINHEIRO: "escadas_marinheiro",
-             bm.HELICOIDAL: "escadas_helicoidais"}
+             bm.HELICOIDAL: "escadas_helicoidais", bm.NERVURA: "nervuras_de_piso", bm.REQUADRO: "requadros_de_piso"}
 
 # lista do pavimento → layer; pilares, vigas, lajes e desenhos dependem do elemento
 _DO_PAVIMENTO = {"aberturas": "aberturas", "bordos": "bordos", "furos_viga": "furos_viga", "volumetria": "volumetria", "escadas": "escadas",
@@ -154,6 +157,7 @@ def dos_elementos(edificio) -> dict[str, str]:
     from estructo.modelo.rampas_lancamento import em_rampa
     mapa = {p.id: "pilares" for p in edificio.pilares}
     mapa.update((n.id, "nos") for n in edificio.nos_metalicos)
+    mapa.update((s.id, "soldas") for s in edificio.soldas_metalicas)        # MET.41: fora de `do_aco`, que dá a cor das peças
     mapa.update((x.id, "eixos") for x in edificio.eixos)
     mapa.update((c.id, "cortes") for c in edificio.cortes)
     for pav in edificio.pavimentos:

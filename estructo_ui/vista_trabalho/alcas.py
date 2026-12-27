@@ -483,14 +483,15 @@ class ModoAlcas:
         self._mostrar_alcas()
         return True
 
-    def _solda_do_clique(self, ident: str):
-        """A solda da peça clicada no 3D em que o clique caiu, com a ligação dela (None na feita à mão). No plano, as soldas de todas as alturas caem
+    def _solda_do_clique(self, idents):
+        """A solda das peças clicadas no 3D em que o clique caiu, com a ligação dela (None na feita à mão). No plano, as soldas de todas as alturas caem
         sobre o pilar, e o clique é dele."""
         q, self.quadro.ultimo_clique = self.quadro.ultimo_clique, None
-        if q is None or not ident or not self.em_3d or not self.quadro._com_corpo:  # noqa: SLF001
+        if q is None or not idents or not self.em_3d or not self.quadro._com_corpo:  # noqa: SLF001
             return None, None
         onde = (lambda c: self.quadro.editor.na_tela(c).toTuple()), q.toTuple(), SOLDA_PX
-        s = sd.perto([s for s in sd.da_peca(self.edificio, ident, onde) if self.quadro.editor.aparece([s])], *onde)
+        soldas = {s.par: s for i in idents for s in sd.da_peca(self.edificio, i, onde)}.values()
+        s = sd.perto([s for s in soldas if self.quadro.editor.aparece([s])], *onde)
         return s, next((x for x in self.edificio.ligacoes_metalicas if s is not None and s.id in x.criadas.values()), None)
 
     def _sobre_a_solda(self, s: sd.SoldaVista) -> str:

@@ -7,7 +7,6 @@ from estructo.lajes import diafragma_pre as dgp
 from estructo.lajes import paineis_pi as lpi
 from estructo.lajes import vigota_montagem as vm
 from estructo.modelo import pecas_alveolares as pa
-from estructo.lajes import vigota_montagem as vm
 from estructo.modelo import pecas_pre_moldadas as pc
 from estructo.modelo import pre_moldado as pm
 from estructo.unidades import KN_POR_TF

@@ -74,7 +74,7 @@ class PecaCNC:
     marca: str
     aco: str
     perfil: str
-    codigo: str                                      # I, U, C, L, M (tubo retangular), RO (tubo redondo) ou B (chapa)
+    codigo: str                                      # I, T, U, C, L, M (tubo retangular), SO (especial), RO (tubo redondo) ou B (chapa)
     comprimento: float
     medidas: tuple[float, float, float, float, float]         # altura, largura da mesa, t da mesa, t da alma e raio
     massa: float                                     # kg/m; da chapa, kg/m²
@@ -98,7 +98,7 @@ class PecaCNC:
 
 
 # a borda de que o desenhista cota o y; as coordenadas são as mesmas
-_REFERENCIA = {"U": "u", "L": "u", "B": "u", "RO": "u", "C": "o", "M": "o"}
+_REFERENCIA = {("U", "v"): "u", ("L", "v"): "u", ("B", "v"): "u", ("RO", "v"): "u", ("C", "v"): "o", ("M", "v"): "o", ("T", "v"): "u", ("T", "o"): "o"}
 
 
 def simples(texto: str) -> str:
@@ -126,7 +126,7 @@ def escrever(p: PecaCNC) -> str:
     linhas += [""] * 4
     for c in p.contornos:
         linhas.append(c.bloco)
-        ref = _REFERENCIA.get(p.codigo, "s") if c.face == "v" else "s"
+        ref = _REFERENCIA.get((p.codigo, c.face), "s")
         for k, q in enumerate(c.pontos):
             y = f"{_n(q.y):11.2f}{q.marca}{_n(q.raio):{10 if q.marca else 11}.2f}" if k else f"{ref}{_n(q.y):10.2f}{_n(q.raio):11.2f}"
             linhas.append((f"  {c.face}" if not k else "   ") + f"{_n(q.x):11.2f}{y}" + "".join(f"{_n(v):11.2f}" for v in (*q.chanfro, 0.0, 0.0)[:4]))

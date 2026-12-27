@@ -273,9 +273,9 @@ def descricao(tipo: str, obj) -> str:
 
 
 def perfil_composto(nome: str) -> bool:
-    """O perfil é soldado de chapas (CS, CVS ou VS)?"""
-    from estructo.modelo.perfis_metalicos import SOLDADO, catalogo
-    return getattr(catalogo().get(nome), "familia", "") in SOLDADO.values()
+    """O perfil é soldado de chapas (CS, CVS, VS, I de mesas diferentes ou T)?"""
+    from estructo.modelo.perfis_metalicos import SOLDADOS, catalogo
+    return getattr(catalogo().get(nome), "familia", "") in SOLDADOS
 
 
 def classe(edificio, ident: str, todas=None) -> str:

@@ -71,6 +71,8 @@ def plantas_alteradas(dif) -> list[str]:
     plantas: set[str] = set()
     for entrada in (*dif.criados, *dif.alterados, *dif.apagados):
         plantas |= _plantas_da_entrada(entrada)
+    if getattr(dif, "niveis", None):                   # AS.2d: a cota de um pavimento muda também os vizinhos
+        plantas |= {n.id for n in dif.niveis[1]}
     return sorted(plantas)
 
 

@@ -385,7 +385,7 @@ def armar_continuidade(pa, lado_a: str, pb, cam, cobrimento: float, negativo_sub
 def armar_continuidade_desnivel(pa, lado_a: str, pb, cams, cobrimento: float, ancoragens_viga,
                                 dobra_viga_minima_cm: int, negativo_submultiplo: bool = True,
                                 negativo_minimo_cm: int = 100, fracao_vao: float = 0.25, dobra_no_vao: bool = True,
-                                ancoragens=(0.0, 0.0)) -> list:
+                                ancoragens=(0.0, 0.0), faixas=((), ())) -> list:
     """FR.4c (procedimento França 9504, D-1166): sobre a viga de desnível entre `pa` (lado `lado_a`) e `pb`, o negativo
     de continuidade vira duas barras, uma em cada laje, como o negativo de borda de cada uma. `cams`, `ancoragens_viga` e
     `ancoragens`: os valores de `pa` e de `pb`, cada barra com a camada da laje dela (D-4170; None: laje sem a barra):
@@ -398,11 +398,13 @@ def armar_continuidade_desnivel(pa, lado_a: str, pb, cams, cobrimento: float, an
       reta cresce para dentro da laje;
     - trechos na ordem da coordenada, como a continuidade ([dobra no vão, reta, dobra na viga] na laje de coordenada
       menor; o contrário na outra).
-    Devolve [posição na laje `pa`, posição na laje `pb`], sem a da camada None (as duas ficam na armação de quem arma a continuidade)."""
+    - `faixas` (D-4175): [(camada, t0, t1)] de cada laje, quando o apoio se separa em faixas; uma posição por faixa, com a
+      bitola e o espaçamento dela e a mesma barra em todas. Vazio: uma posição só, de face a face, com a camada de `cams`.
+    Devolve as posições da laje `pa` e as da laje `pb`, sem as da camada None (todas ficam na armação de quem arma a continuidade)."""
     lado_b = {"x0": "x1", "x1": "x0", "y0": "y1", "y1": "y0"}[lado_a]
     d = lado_a[0]
     saida = []
-    for painel, lado, cam, ancoragem_viga, ancoragem in zip((pa, pb), (lado_a, lado_b), cams, ancoragens_viga, ancoragens):
+    for painel, lado, cam, ancoragem_viga, ancoragem, partes in zip((pa, pb), (lado_a, lado_b), cams, ancoragens_viga, ancoragens, faixas):
         if cam is None:
             continue
         ap = painel.apoios[lado]
@@ -424,13 +426,20 @@ def armar_continuidade_desnivel(pa, lado_a: str, pb, cams, cobrimento: float, an
             b = a + reta / 100
         else:
             a = b - reta / 100
-        o0, o1 = painel.eixos("y" if d == "x" else "x")
-        faixa = _faixa_reta(painel, d, cam.espacamento, o0 + 0.5 * (o1 - o0), a, b, lado)
-        faixa.chave = lado_a
         # papel de continuidade: os trechos vão na ordem da coordenada (a ponta de coordenada menor primeiro, como em
         # `armar_continuidade`); a laje do lado de menor coordenada tem a viga na ponta de cima
         trechos = [dobra_vao, reta, dobra_viga] if lado in ("x1", "y1") else [dobra_viga, reta, dobra_vao]
-        saida.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa]))
+        for c, t0, t1 in partes:
+            faixa = _faixa_na_regiao(painel, d, c.espacamento, a, b, t0, t1, lado, lado_a)
+            if faixa.quantidade == 0:                     # mais estreita que meio espaçamento: uma barra no meio, nunca sem barra
+                meio = tuple((p + q) / 2 for p, q in zip(*faixa.eixo))
+                faixa = replace(faixa, inicio=meio, fim=meio, quantidade=1)
+            saida.append(PosicaoLaje(0, c.papel, c.face, d, c.bitola, c.espacamento, list(trechos), [faixa]))
+        if not partes:
+            o0, o1 = painel.eixos("y" if d == "x" else "x")
+            faixa = _faixa_reta(painel, d, cam.espacamento, o0 + 0.5 * (o1 - o0), a, b, lado)
+            faixa.chave = lado_a
+            saida.append(PosicaoLaje(0, cam.papel, cam.face, d, cam.bitola, cam.espacamento, trechos, [faixa]))
     return saida
 
 
@@ -470,6 +479,8 @@ def armar_pelas_faixas(lp, regioes) -> list:
         no_desnivel = any(c.na_viga_de_desnivel and c.lado == chave for c in lp.dimensionamento.camadas)
         if not modelos and not no_desnivel:
             continue
+        if no_desnivel and not any(r.editada for r in regioes if r.chave == chave and r.laje_id == lp.laje_id):
+            continue                                       # D-4175: as faixas da viga de desnível já saíram armadas
         if no_desnivel or len({id(p) for p, _f in modelos if p.papel == dm.NEGATIVA_CONTINUIDADE}) > 1:
             # FR.4c1 (D-1166): sobre a viga de desnível o negativo são duas barras ancoradas; a faixa editada faria
             # de novo uma barra reta sobre o degrau. Fica o detalhe das duas barras, com aviso

@@ -60,7 +60,7 @@ TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
 # Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
 AMBIENTE_TRIMBLE = 0.529
 PECA_SOLTA = "Peça do IFC"                                       # `metalica_soltas.TIPO`
-AOS_POUCOS = {"Barra metálica", "Chapa metálica", "Parafusos"}     # MT.2: são milhares; em lotes de até PECAS_POR_LOTE, o comando refaz só o da peça
+AOS_POUCOS = {"Barra metálica", "Chapa metálica", "Parafusos", "Furos"}     # MT.2: são milhares; em lotes de até PECAS_POR_LOTE, o comando refaz só o da peça
 PECAS_POR_LOTE = 100
 LOTES_DE_UM_COMANDO = 16                # IU.F162: até quantos lotes à espera as malhas são a resposta de um comando
 DIFUSA_TRIMBLE = 0.484

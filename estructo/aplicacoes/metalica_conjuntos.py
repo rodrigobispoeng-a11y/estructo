@@ -984,6 +984,23 @@ def o_que_cotar(v: Vista, alma: bool) -> tuple[list, list]:
     return _referencias(v, False) if alma or not furos else [a, b], [a, *(float(q[0][0]) for q in furos), b] if furos else []
 
 
+def _dos_furos_de_atravessado(v: Vista) -> None:
+    """AS.7d: no perfil sem corte desenhado, quantos furos de cada diâmetro e onde eles ficam na altura da vista, na ponta de início."""
+    f, d, mm = v.f, v.d, v.f.mm
+    furos = [q for q in d.furos if abs(float(q[1] @ v.para)) > 0.9 and d.corpos[q[3]].tipo == pd.PERFIL and not v._encoberto(q[0], q[3])]
+    k, s0 = 0 if v.em_pe else 1, d.do_perfil[0]
+    pos = dict(sorted((v.p(s0, w)[k], w) for w in _unicos([*v.largura(), *(float(q[0] @ v.outro) for q in furos)])))
+    ponta = v.p(s0, 0.0)[1 - k]
+    lado = math.copysign(1.0, ponta - v.p(d.do_perfil[1], 0.0)[1 - k])
+    mv.corrente(f, list(pos), ponta + lado * FILA_MM * mm, em_pe=not v.em_pe, pes={q: ponta for q in pos}, oc=v.oc, medidas=pos)
+    por_diametro: dict[float, set] = {}
+    for q in furos:
+        if not isinstance(q[2], ps.FuroAlongado):
+            por_diametro.setdefault(float(q[2]), set()).add(tuple(round(c, 5) for c in v.p(float(q[0][0]), float(q[0] @ v.outro))))
+    for ø, onde in sorted(por_diametro.items()):
+        mv.chamada_livre(f, v.oc, [f"{len(onde)}ø{_mm(ø)}"], max(onde, key=lambda c: (c[0] + c[1], c[0])), raio=ø / 2000.0, nivel=N_FURO)
+
+
 def cotar(v: Vista, refs, dos_furos, pe0: float, pe1: float, ao_lado: float = 0.0, inteira: bool = True) -> None:
     """As totais do lado de `pe0` e, do de `pe1`, as dos furos, as das chapas e as acumuladas. `inteira`: não é só um pedaço da peça."""
     f, d, mm = v.f, v.d, v.f.mm
@@ -1003,6 +1020,8 @@ def cotar(v: Vista, refs, dos_furos, pe0: float, pe1: float, ao_lado: float = 0.
         if len(fila) > 2:
             _fila(v, fila, pe1 - s * (k + ao_lado + n * FILA_MM * mm), pe1, acumuladas=quantas == 1, sentido=-s)
             n += 1
+    if d.simples and d.curva is None and len(dos_furos) > 2:
+        _dos_furos_de_atravessado(v)
     if n > 1:
         _fila(v, _unicos([*dos_furos, *refs]), pe1 - s * (k + ao_lado + n * FILA_MM * mm), pe1 - s * (k + ao_lado + (n - 0.4) * FILA_MM * mm), acumuladas=True, sentido=-s)
 
@@ -1060,7 +1079,8 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
     if d.simples and d.curva is not None:
         olhares = [x for x in olhares[:2] if _ve_a_curva(d, x[0])][:1] or olhares[1:2]
     elif d.simples or d.escada:
-        olhares = [x for x in olhares[:2] if d.escada or x[1] == "alma"]
+        olhares = [x for x in olhares[:2] if d.escada or x[1] == "alma"
+                   or any(abs(float(q[1] @ x[0])) < 0.1 and d.corpos[q[3]].tipo == pd.PERFIL for q in d.furos)]          # AS.7d: os furos das mesas
     onde, vistas, faixas = 0.0, [], []
     folga = None if d.vertical or d.simples or d.escada or simples else ma.folgas_da_marca(o.f, marca)
     pts = None if folga or d.vertical or d.simples or d.escada or simples else ma.pts_da_marca(o.f, marca)

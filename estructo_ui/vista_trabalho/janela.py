@@ -12,9 +12,10 @@ from dataclasses import replace
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QActionGroup, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
-                               QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QTabWidget, QToolBar, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from estructo.aco import conferencia_modelo as cma
+from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import estrutura_3d as e3
 from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import vista_de_trabalho as av
@@ -39,6 +40,7 @@ from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import ajuste as aju
 from estructo_ui.vista_trabalho import alcas as al
 from estructo_ui.vista_trabalho import chapas as ch
+from estructo_ui.vista_trabalho import por_categoria as pc
 from estructo_ui.vista_trabalho import enrijecer as enr
 from estructo_ui.vista_trabalho import estrutura3d as m3
 from estructo_ui.vista_trabalho import ligacoes as lg
@@ -64,10 +66,11 @@ ALCA_3D = "Clique o destino da ponta, ou digite x;y;z, @dx;dy;dz ou a distância
 PERTO_DA_VISTA = 0.6         # m: chapa paralela à vista e mais longe que isto só aparece no quadro da posição
 
 
-class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
+class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.ModoLigar, al.ModoAlcas, lg.ModoLigacoes, m3.Modo3D, QMainWindow):
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
+    calculadoraPedida = Signal(str)              # MET.38: o tipo dela, nas ligações da biblioteca que ainda não têm macro
     rotulosMudaram = Signal(bool)                # MET.27
     conjuntoEscolhido = Signal(object)           # MET.26: os ids do conjunto inteiro, também os que esta vista não mostra
 
@@ -164,6 +167,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self.painel.listar.connect(self.listar_chapas)
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
+        self._montar_categorias()                          # MET.38
         self._montar_painel_da_ligacao()
         self._montar_painel_do_ajuste()
         self._montar_painel_das_chapas()
@@ -185,6 +189,10 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         coluna.addWidget(self.arvore, 3)
         coluna.addLayout(self._botoes_da_vista())
         coluna.addWidget(self.posicao, 2)
+        self.abas = QTabWidget(documentMode=True)
+        self.abas.addTab(lado, "Vistas")
+        self.abas.addTab(self.categorias, "Ligações")
+        self.abas.setTabToolTip(1, "As ligações por categoria: escolha a figura e clique nos perfis na ordem dos números.")
         centro = QWidget()
         linhas = QVBoxLayout(centro)
         linhas.setContentsMargins(0, 0, 0, 0)
@@ -197,7 +205,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         linhas.addWidget(self.pilha, 1)
         linhas.addWidget(self._linha_de_coordenada())
         divisao = QSplitter()
-        divisao.addWidget(lado)
+        divisao.addWidget(self.abas)
         divisao.addWidget(centro)
         direita = QWidget()
         self.lado_direito = QVBoxLayout(direita)
@@ -206,7 +214,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
             self.lado_direito.addWidget(painel, 1)
         divisao.addWidget(direita)
         divisao.setStretchFactor(1, 1)
-        divisao.setSizes([270, 1010, 340])
+        divisao.setSizes([290, 990, 340])
         self.setCentralWidget(divisao)
         self.quadro_plano.campo_da_coordenada = self.quadro_3d.campo_da_coordenada = self.coordenada
         self.rotulo_cursor = QLabel("")
@@ -526,6 +534,9 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self._largar_ajuste()
         if ferramenta in (*aju.FERRAMENTAS, *ch.FERRAMENTAS):
             self._usar_ajuste(ferramenta)
+            return
+        if ferramenta in ct.POR_ID or ferramenta.startswith(ct.DO_USUARIO):       # MET.38
+            self._usar_modelo(ferramenta)
             return
         if ferramenta in lgm.TIPOS:
             self._usar_ligacao(ferramenta)
@@ -1098,6 +1109,9 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
     def _peca_clicada(self, ident: str, somando: bool) -> None:
         if self.vai_ao_grupo:
             self._por_no_grupo(ident)
+            return
+        if self.modelo is not None and ident and not somando:
+            self._clique_do_modelo(ident)
             return
         if self.tipo_da_ligacao:
             if somando or not ident or not self._por_no_ponto(ident):        # MET.36b: o enrijecedor vai onde se clicou

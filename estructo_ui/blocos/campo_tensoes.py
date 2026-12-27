@@ -24,6 +24,7 @@ from estructo.fundacoes.blocos import flexivel as fl
 from estructo.fundacoes.blocos import solido as so
 from estructo.fundacoes.blocos.contrato import Bloco, Carregamento
 from estructo_ui.blocos.vista3d_bloco import COR_REACAO, _tela_tem_opengl
+from estructo_ui.observadores_vtk import fraco, soltar_na_destruicao
 from estructo_ui.tema import CORES, rgb
 from estructo_ui.textos_tela import nas_unidades_da_tela
 
@@ -206,11 +207,11 @@ class Vista3DCampo(QWidget):
         self.leitura: dict | None = None
         self._texto_leitura = None
         self._aperto = None
-        self.ren.AddObserver("StartEvent", self._posicionar_texto_leitura)
+        self.ren.AddObserver("StartEvent", fraco(self._posicionar_texto_leitura))
         # Q.8b13: hachura das faixas apagadas e marca do fcd na barra, desenhadas sobre o retângulo real da barra
         self._marcas_barra = None
         self._ret_marcas = None
-        self.ren.AddObserver("EndEvent", self._atualizar_marcas_barra)
+        self.ren.AddObserver("EndEvent", fraco(self._atualizar_marcas_barra))
         self.rotulo_leitura = QLabel(DICA_LEITURA)
         self.rotulo_leitura.setWordWrap(True)
         self.botao_todas = QPushButton("Mostrar todas as faixas")
@@ -223,8 +224,9 @@ class Vista3DCampo(QWidget):
         coluna.addLayout(rodape)
         if self.interator is not None:
             # prioridade abaixo do cubo de navegação (10), que aborta os cliques dele
-            self.interator.AddObserver("LeftButtonPressEvent", self._aperta, 5.0)
-            self.interator.AddObserver("LeftButtonReleaseEvent", self._solta, 5.0)
+            self.interator.AddObserver("LeftButtonPressEvent", fraco(self._aperta), 5.0)
+            self.interator.AddObserver("LeftButtonReleaseEvent", fraco(self._solta), 5.0)
+            soltar_na_destruicao(self.interator)
 
     # ------------------------------------------------------------------ cliques
     def _aperta(self, obj, _evento) -> None:

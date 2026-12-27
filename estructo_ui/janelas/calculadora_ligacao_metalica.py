@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 import time
+import weakref
 from dataclasses import replace
 
 import numpy as np
@@ -222,6 +223,8 @@ class CalculadoraLigacaoMetalica(QWidget):
         aplicar_estilo(self, so_folha=True)
         self.resultado: lm.Resultado | None = None
         self._malha = None
+        eu = weakref.ref(self)
+        self.destroyed.connect(lambda *_: eu() is not None and eu()._soltar_dados())
         self.item = VIGA
         self._itens = {}
         self._notas: list[tuple[str, str]] = []
@@ -2735,6 +2738,11 @@ class CalculadoraLigacaoMetalica(QWidget):
         self._espera.stop()
         self.vista.encerrar()
         super().closeEvent(evento)
+
+    def _soltar_dados(self) -> None:
+        """A janela apagada pelo Qt ainda espera a coleta completa do Python, que pode demorar: a malha e o resultado não esperam."""
+        self.resultado = self._malha = self._pontas = None
+        self.vista.lista, self.vista._clicaveis = [], []  # noqa: SLF001
 
 
 class _Cancelado(Exception):

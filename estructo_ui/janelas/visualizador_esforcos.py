@@ -45,6 +45,7 @@ from estructo.aplicacoes.etapas_no_calculo import tem_etapas
 from estructo.fundacoes.interacao import fundacoes_rasas, modelo_conjunto
 from estructo_ui.janelas import bacia_visualizador as bv
 from estructo_ui.janelas import esforcos_fundacao as ef
+from estructo_ui.observadores_vtk import fraco
 from estructo_ui.tema import CORES
 from estructo_ui.tema.qt import icone, pintar
 from estructo_ui.vista3d.analitico import VistaAnalitica3D
@@ -1484,7 +1485,7 @@ class VistaEsforcos(VistaAnalitica3D):
         # hachuras) a cada quadro; cada camada dos diagramas é um ator só, do pavimento inteiro. Os sólidos do «Modelo
         # 3D» fora da vista passam a ir à placa, que os recorta: a imagem é a mesma
         self.renderer.ren.GetCullers().RemoveAllItems()
-        self.renderer.ren.AddObserver("StartEvent", self._antes_do_quadro)
+        self.renderer.ren.AddObserver("StartEvent", fraco(self._antes_do_quadro))
         self.renderer.cor_aresta_transparente = COR_ARESTA_VOLUMETRIA_ESFORCOS
         self.renderer.opacidade_aresta_transparente = OPACIDADE_ARESTA_VOLUMETRIA_ESFORCOS
 
@@ -1858,7 +1859,7 @@ class VisualizadorEsforcos(QWidget):
         self.vista.opcoes.camadas = set(CAMADAS_PADRAO)
         self.vista.opcoes.nomes = set()
         if self.vista.interator is not None:            # sem ele na vista fora da tela
-            self.vista.interator.AddObserver("MouseMoveEvent", self._cursor_andou)
+            self.vista.interator.AddObserver("MouseMoveEvent", fraco(self._cursor_andou))
         self.vista.barraClicada.connect(lambda el, _b: self.escolher(el))
         self.vista.atalho_esc_medicao.activated.connect(self._medicao_concluida)
 

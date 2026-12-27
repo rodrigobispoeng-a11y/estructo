@@ -101,6 +101,20 @@ def test_o_furo_da_xadrez_guarda_a_borda_da_abertura_circular():
     assert _encontros(e, c) == []
 
 
+@pytest.mark.parametrize("forma", [_ret(1.56, 1.1, 2.4, 2.0), _ret(0.54, 1.635, 2.074, 2.379), _ret(1.8, 1.1, 2.7, 2.0)])
+@pytest.mark.parametrize("d", ['1/2"', '5/8"'])
+def test_a_chapinha_nao_entra_no_montante_soldado(forma, d):
+    """O montante soldado sobe pela grade; a chapinha fica em cima dela, e as duas não ocupam o mesmo lugar em planta."""
+    from shapely.geometry import box
+    _p, e, c = _piso(forma, diametro=d, passo_fixacao=0.15)
+    g = _atual(e, _por(e, cj.GUARDA_CORPO, base=[c.id], onde=cj.BORDAS_E_ABERTURAS, fixacao=cj.EM_CIMA, vao_poste=0.5))
+    postes = [b for b in e.barras_metalicas if b.id in g.barras.values() and abs(b.fim[2] - b.inicio[2]) > 0.5]
+    assert postes and all(b.perfil == "TQ 50 × 3,00" for b in postes)
+    quadrados = [box(b.inicio[0] - 0.025, b.inicio[1] - 0.025, b.inicio[0] + 0.025, b.inicio[1] + 0.025) for b in postes]
+    chapinhas = [_de_cima(q) for k, q in _chapas(e, _atual(e, c)).items() if k.startswith("PL") and "G" in k]
+    assert chapinhas and all(a.intersection(b).area < 1e-7 for a in chapinhas for b in quadrados)
+
+
 # --- D-3669: o que chega por baixo da mesa ---------------------------------------------------------------------------------------------
 def test_o_parafuso_do_montante_fora_da_ligacao_do_requadro():
     """As medidas do `test_choques_do_piso_as6g`, agora com o parafuso de 1/2" da placa do montante: alma de 1,04785 a 1,05215 m e chapa até 1,0585. De um lado

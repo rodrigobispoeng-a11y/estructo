@@ -36,6 +36,7 @@ ENCOSTADA = 1e-9                 # m
 DO_OUTRO = 0.15                  # m, da borda da abertura ao rodapé do guarda-corpo que a cerca
 DA_BORDA = 0.060                 # m, do lado da peça à primeira fixação
 ENTRE_FUROS = 2.7                # diâmetros do parafuso, de centro a centro (NBR 8800, 6.3.9)
+CABECA_LIVRE = 0.015             # m em cima do piso, a chapinha e a cabeça do parafuso
 RENTE = 0.02                     # m, da mesa à borda da abertura que o guarda-corpo ainda cerca por cima desta viga
 
 
@@ -1221,8 +1222,12 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras, edificio, meus: set, dos_rodapes
     mudam = []
     db, larg, alt = PARAFUSOS[v["diametro"]][0], *_chapinha(v["diametro"])
     embaixo = do_piso(s, edificio, meus, f)
+    # onde a chapinha não entra: a abertura e, na altura dela, o montante soldado, o pilar que segue ou outra barra
+    chapas = {x.id for x in edificio.chapas_metalicas}         # o rodapé tem a folga dele, em `_no_rodape`
+    em_cima = _obstaculos(edificio, meus | chapas, s.O[2] + s.t, s.O[2] + s.t + CABECA_LIVRE) if grade else []
+    ocupado = [*s.aberturas, *(em_volta(q, s.local, 0.001, ()) for _i, q in em_cima)]
     das_aberturas = [q.buffer(borda_minima(db) / 1000) for q in s.aberturas]
-    em_volta: dict[float, list] = {}                           # folga → os rodapés com ela em volta
+    ja_com_folga: dict[float, list] = {}                           # folga → os rodapés com ela em volta
 
     def por(postos: list, q) -> None:
         postos.append(q)
@@ -1230,9 +1235,9 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras, edificio, meus: set, dos_rodapes
             todos.setdefault(_quadra(q, larg, alt), []).append(q)
 
     def com_folga(formas, livre: float) -> list:
-        if livre not in em_volta:
-            em_volta[livre] = [q.buffer(livre) for q in formas]
-        return em_volta[livre]
+        if livre not in ja_com_folga:
+            ja_com_folga[livre] = [q.buffer(livre) for q in formas]
+        return ja_com_folga[livre]
 
     def impede(x, aco: bool, lado: float, d: float, livre: float) -> list:
         """[(de, até)] em t em que o parafuso a `d` do eixo do apoio não entra, a menos de `livre` do rodapé ou na ligação de quem chega por baixo."""
@@ -1273,7 +1278,7 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras, edificio, meus: set, dos_rodapes
                     q = (linha, _entre_barras(v["grade"], y0, y1, t) if grade else t)
                     if q in postos:
                         continue
-                    if grade and not _grampo_cabe(q, s.aberturas, todos, ligacoes, (larg, alt)):
+                    if grade and not _grampo_cabe(q, ocupado, todos, ligacoes, (larg, alt)):
                         fora.append(q[1])
                     else:
                         por(postos, q)
@@ -1292,7 +1297,7 @@ def _fixar(s: Piso, v: dict, f, saida: _Barras, edificio, meus: set, dos_rodapes
                 linha = x.s + sinal * d
                 if sinal != tentar[0][0] and not p.forma.covers(LineString([(linha, a), (linha, b)])):
                     continue
-                q = _onde_o_grampo_cabe(s.aberturas, [linha], t, a, b, v["grade"], todos, impede(x, aco, sinal, d, livre), (larg, alt))
+                q = _onde_o_grampo_cabe(ocupado, [linha], t, a, b, v["grade"], todos, impede(x, aco, sinal, d, livre), (larg, alt))
                 if q:
                     por(postos, q)
                     vazio = False
@@ -1401,8 +1406,8 @@ def _ao_lado_das_ligacoes(ts: list[float], a: float, b: float, ligacoes, diametr
     return sorted(saida)
 
 
-def _grampo_cabe(q, aberturas, postos, ligacoes=(), chapinha=CLIPE[:2]) -> bool:
-    """Se a chapinha do grampo em `q` = (s, t) não avança em abertura nenhuma nem na dos que já estão em `postos`, por `_quadra`, e o parafuso dele
+def _grampo_cabe(q, ocupado, postos, ligacoes=(), chapinha=CLIPE[:2]) -> bool:
+    """Se a chapinha do grampo em `q` = (s, t) não avança no que está `ocupado` nem na dos que já estão em `postos`, por `_quadra`, e o parafuso dele
     fica fora das `ligacoes`."""
     from shapely.geometry import box
     if not _livre_das_ligacoes(q[1], ligacoes):
@@ -1413,16 +1418,17 @@ def _grampo_cabe(q, aberturas, postos, ligacoes=(), chapinha=CLIPE[:2]) -> bool:
     if any(abs(q[0] - s) < alt - 1e-6 and abs(q[1] - t) < larg - 1e-6 for s, t in perto):
         return False
     forma = box(q[0] - alt / 2, q[1] - larg / 2, q[0] + alt / 2, q[1] + larg / 2)
-    return not any(forma.intersection(y).area > 1e-6 for y in aberturas)
+    s0, t0, s1, t1 = forma.bounds
+    return not any(b[0] < s1 and s0 < b[2] and b[1] < t1 and t0 < b[3] and forma.intersection(y).area > 1e-6 for y in ocupado for b in (y.bounds,))
 
 
-def _onde_o_grampo_cabe(aberturas, linhas, t: float, a: float, b: float, grade: str, postos, ligacoes=(), chapinha=CLIPE[:2]) -> tuple[float, float] | None:
+def _onde_o_grampo_cabe(ocupado, linhas, t: float, a: float, b: float, grade: str, postos, ligacoes=(), chapinha=CLIPE[:2]) -> tuple[float, float] | None:
     """(s, t) do vão entre as barras mais perto de `t` em que o grampo cabe, na primeira das `linhas` que serve."""
     passo = ps.medidas_da_grade(grade)[2] / 1000.0
     for x in linhas:
         for k in range(math.ceil((b - a) / passo) + 1):
             for q in (t + k * passo, t - k * passo):
-                if a <= q <= b and _grampo_cabe((x, q), aberturas, postos, ligacoes, chapinha):
+                if a <= q <= b and _grampo_cabe((x, q), ocupado, postos, ligacoes, chapinha):
                     return x, q
     return None
 

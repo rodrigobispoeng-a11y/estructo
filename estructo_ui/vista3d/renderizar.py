@@ -19,6 +19,7 @@ TAMANHOS = (("HD (1280 × 720)", 1280, 720), ("Full HD (1920 × 1080)", 1920, 10
             ("2K (2560 × 1440)", 2560, 1440), ("4K (3840 × 2160)", 3840, 2160),
             ("Quadrado (1600 × 1600)", 1600, 1600))
 # (rótulo, amostras por pixel, superamostragem): mais amostras = menos ruído; 2× = bordas mais nítidas
+TEXTO_ENVIAR = "Enviar para a folha de perspectivas"
 QUALIDADES = (("Rascunho (rápido, com ruído)", 64, 1), ("Boa", 256, 2), ("Alta (lenta)", 512, 2))
 # ajustes (Eng. Rodrigo, 01/12): (chave, rótulo, mínimo, máximo, passo, casas, dica)
 AJUSTES = (
@@ -422,7 +423,7 @@ class DialogoRenderizar(QDialog):
         self.b_salvar.setToolTip("Grava a imagem renderizada em PNG")
         self.b_salvar.setEnabled(False)
         self.b_salvar.clicked.connect(self.salvar)
-        self.b_folha = QPushButton("Enviar para a folha de perspectivas")
+        self.b_folha = QPushButton(TEXTO_ENVIAR)
         self.b_folha.setObjectName("renderFolha")
         self.b_folha.setToolTip("Põe a imagem renderizada na folha «Perspectivas da estrutura» da emissão (a 001), no "
                                 "primeiro lugar livre; desfaz com Ctrl+Z")
@@ -556,9 +557,14 @@ class DialogoRenderizar(QDialog):
 
     def _pronto(self, img) -> None:
         if img is None:
-            self.previa.setText("Render cancelado.")
+            if self.imagem is None:
+                self.previa.setText("Render cancelado.")
+            else:
+                self._mostrar(self.imagem)          # a que «Salvar» e «Enviar» usam, não a parcial do cancelado
             return
         self.imagem = np.ascontiguousarray(img)
+        self.b_folha.setText(TEXTO_ENVIAR)          # a imagem nova ainda não foi enviada
+        self.previa.setToolTip("")
         self._mostrar(self.imagem)
         self.b_salvar.setEnabled(True)
         self.b_folha.setEnabled(True)
@@ -617,6 +623,8 @@ class DialogoRenderizar(QDialog):
         return aviso
 
     def _falhou(self, msg: str) -> None:
+        if self.imagem is not None:
+            self._mostrar(self.imagem)
         QMessageBox.warning(self, "Renderizar", f"O render falhou: {msg}")
 
     def _terminou(self) -> None:

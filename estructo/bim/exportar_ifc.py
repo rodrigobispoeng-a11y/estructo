@@ -36,7 +36,7 @@ from estructo.bim.dxf_3d import _ordem_prisma
 from estructo.colisao.barra3d import ACO_LISO
 from estructo.colisao.painel_pi_3d import CANTONEIRA, secao_da_cantoneira
 from estructo.colisao.pilar_pre_3d import BAINHA, COR_BAINHA, PAREDE_BAINHA
-from estructo.geometria.solidos import Prancha
+from estructo.geometria.solidos import ENCHIMENTO, Prancha
 
 # tipo do Estructo → (classe IFC, PredefinedType, Pset comum)
 CLASSES = {
@@ -301,6 +301,8 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         nome = nomes.get(p.elemento_id) or p.tipo
         if MATERIAL_DO_TIPO.get(p.tipo, ACO_ESTRUTURAL) != ACO_ESTRUTURAL:            # CA3D: «CE1 T1.2 bulbo» (trecho, linha.tirante e peça)
             nome = f"{nome} {' '.join(p.id.split(':')[-2:])}"
+        elif isinstance(p, Prancha) and p.material == ENCHIMENTO:                    # AS.11g
+            nome = f"{nome} concreto"
         elif p.tipo == "Capa":
             nome = f"{nome} capa"
         elif p.tipo == "Enchimento do cálice":    # PRE.14b
@@ -332,7 +334,7 @@ def exportar_ifc(prismas: Iterable, caminho: str | Path, *, nome_projeto: str = 
         elif p.tipo in MATERIAL_DO_TIPO or p.tipo == "Fechamento":
             valor_fck = None
             # AS.11c: a prancha de madeira; AS.9a: o produto da telha ou do painel
-            nome_mat, cat = (p.material, "wood") if isinstance(p, Prancha) else MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)
+            nome_mat, cat = (p.material, "concrete" if p.material == ENCHIMENTO else "wood") if isinstance(p, Prancha) else MATERIAL_DO_TIPO.get(p.tipo) or (p.produto, None)
             chave_mat = "aço" if (nome_mat, cat) == ACO_ESTRUTURAL else nome_mat
             if chave_mat not in materiais:
                 materiais[chave_mat] = f.createIfcMaterial(nome_mat, None, cat)

@@ -112,6 +112,7 @@ class ChapaMetalica:
     calandrada: float = 0.0
     barra: str = ""                                  # AS.10: a barra chata que faz as vezes da chapa (`nome_da_barra_chata`), curvada ou reta
     perfil: str = ""                                 # MET.28d: um pedaço de perfil, como a cantoneira de ligação; o contorno é a seção e a espessura, o comprimento
+    concreto: float = 0.0                            # AS.11g: mm de enchimento em cima do piso da bandeja, que fica deitada; não é aço nem peça de fábrica
 
     @property
     def normal(self) -> Ponto3:
@@ -192,6 +193,26 @@ class ChapaMetalica:
         if self.xadrez:
             return XADREZ[self.espessura] / (self.espessura / 1000.0 * DENSIDADE)
         return cheio_da_grade(self.grade) if self.grade else MADEIRAS[self.madeira] / DENSIDADE if self.madeira else 1.0
+
+    @property
+    def enchimento(self) -> list[Ponto2]:
+        """AS.11g: o contorno do concreto da bandeja, em m no plano dela, entre as faces de dentro das duas abas. As abas são paralelas a `u`."""
+        if not self.concreto:
+            return []
+        t, xs = self.espessura / 1000.0, [p[0] for p in self.contorno]
+        if self.dobras:                              # do piso reto às faces de dentro: o raio de cada dobra
+            (a, ra), (b, rb) = sorted((d[1], (d[5] + self.espessura / 2) * math.radians(abs(d[4])) / 2000.0) for d in self.dobras)
+            a, b = a + ra - self.dobras[0][5] / 1000.0, b - rb + self.dobras[-1][5] / 1000.0
+            return [(min(xs), a), (max(xs), a), (max(xs), b), (min(xs), b)]
+        from shapely.affinity import translate
+        from shapely.geometry import Polygon
+        area = Polygon(self.contorno)
+        return [tuple(p) for p in translate(area, 0.0, t).intersection(translate(area, 0.0, -t)).exterior.coords][:-1]
+
+    @property
+    def volume_de_concreto(self) -> float:
+        """m³."""
+        return abs(_area(self.enchimento)) * self.concreto / 1000.0 if self.concreto else 0.0
 
     @property
     def madeira(self) -> str:

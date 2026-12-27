@@ -668,6 +668,24 @@ def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
     return _solido(edificio, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, ponto, *chapa.faixa)], area * chapa.espessura / 1000.0 * chapa.cheio)
 
 
+def concreto_da_bandeja(edificio, chapa: ps.ChapaMetalica) -> list:
+    """AS.11g: o enchimento do degrau em bandeja, que não é peça de aço nem entra na fabricação."""
+    from estructo.geometria.solidos import COR_ENCHIMENTO, ENCHIMENTO, Prancha
+    from estructo.geometria.solidos_metalicos import _silhueta
+    if not chapa.concreto:
+        return []
+    base = chapa.origem[2] + chapa.espessura / 2000.0
+
+    def ponto(x, y, z):
+        return (*(o + x * a + y * b for o, a, b in zip(chapa.origem[:2], chapa.u, chapa.v)), base + z)
+    vertices, triangulos, arestas = _malha([(chapa.enchimento, [], ponto, 0.0, chapa.concreto / 1000.0)])
+    if chapa.normal[2] < 0.0:                                # o plano corre ao contrário do z daqui
+        triangulos = [(a, c, b) for a, b, c in triangulos]
+    pav, zs = ps.pavimento_de(edificio, chapa), [v[2] for v in vertices]
+    return [Prancha(f"{chapa.id}:{pav}:2", chapa.id, TIPO_CHAPA, pav, 1, _silhueta(vertices), (), min(zs), max(zs), vertices=tuple(vertices), triangulos=tuple(triangulos),
+                    arestas=tuple(arestas), cor=COR_ENCHIMENTO, volume_exato=chapa.volume_de_concreto, nome=f"{chapa.nome} concreto", material=ENCHIMENTO, cor_propria=COR_ENCHIMENTO)]
+
+
 def contornos_dos_oblongos(chapa: ps.ChapaMetalica) -> list[list[tuple[float, float]]]:
     from estructo.geometria.chapa_dobrada import oblongo
     return [oblongo(*o) for o in chapa.oblongos]

@@ -69,6 +69,9 @@ AUTOMATICO, SEM_PATAMAR = "Automático", "Sem patamar"
 NO_CENTRO, NA_ESQUERDA, NA_DIREITA = "No centro", "À esquerda da escada", "À direita da escada"
 DE_CHAPA, DE_GRADE = "Chapa", "Grade"
 DOBRADO, DE_MADEIRA = "Chapa dobrada com espelho", "Madeira"          # AS.11c
+DOBRADO_EM_U, DOBRADO_EM_Z, BANDEJA = "Perfil U dobrado", "Chapa dobrada em Z", "Bandeja com concreto"                       # AS.11g
+DE_UMA_CHAPA = (DOBRADO, DOBRADO_EM_U, DOBRADO_EM_Z, BANDEJA)
+LISA, COM_RELEVO = "Lisa", "Xadrez"
 DE_XADREZ, NA_HORIZONTAL, NA_VERTICAL = "Chapa xadrez", "Na horizontal da planta", "Na vertical da planta"
 PECAS_IGUAIS, MEDIDA_E_SOBRA = "Peças iguais", "Medida cheia e sobra"
 SEMPRE, SEM_REQUADRO = "Sempre", "Sem requadro"
@@ -81,7 +84,8 @@ REQUADROS = ("W 150 × 13,0", "W 200 × 15,0", "W 150 × 18,0", "W 200 × 19,3",
 PARAFUSADO, SOLDADO = "Parafusado", "Soldado"
 COM_CANTONEIRAS = "Cantoneiras"
 PRENDER = {DE_CHAPA: (PARAFUSADO, SOLDADO, COM_CANTONEIRAS), DE_GRADE: (PARAFUSADO, SOLDADO, COM_CANTONEIRAS), DOBRADO: (SOLDADO, COM_CANTONEIRAS),
-           DE_MADEIRA: (COM_CANTONEIRAS,)}                 # o que cabe em cada degrau
+           DE_MADEIRA: (COM_CANTONEIRAS,), DOBRADO_EM_U: (PARAFUSADO, SOLDADO, COM_CANTONEIRAS), DOBRADO_EM_Z: (PARAFUSADO, SOLDADO, COM_CANTONEIRAS),
+           BANDEJA: (SOLDADO, COM_CANTONEIRAS)}            # o que cabe em cada degrau
 UMIDADES = ("1, até 12%", "2, até 15%", "3, até 18%", "4, acima de 18%")            # NBR 7190-1, a umidade da madeira em cada classe
 CHUMBADO, SEM_CHAPA = "Placa chumbada", "Sem placa"
 TRAVESSAS_, BALAUSTRES, ABERTO = "Travessas", "Balaústres", "Aberto"
@@ -336,17 +340,23 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("patamares", "Patamares", AUTOMATICO, opcoes=(AUTOMATICO, SEM_PATAMAR, "1", "2", "3", "4")),
         _medida("lance_maximo", "Altura do lance até", 3.20, 0.50, 10.0, se=(("patamares", (AUTOMATICO,)),), ajuda="Acima disso entra um patamar."),
         _medida("patamar", "Comprimento do patamar", 1.20, 0.50, 10.0),
-        Parametro("degrau", "Piso", DE_CHAPA, opcoes=(DE_CHAPA, DE_GRADE, DOBRADO, DE_MADEIRA), grupo="Degraus", ajuda="A chapa dobrada faz a frente, o piso e o espelho, que "
-                  "fecha a escada até o degrau de cima."),
+        Parametro("degrau", "Piso", DE_CHAPA, opcoes=(DE_CHAPA, DOBRADO_EM_U, DOBRADO_EM_Z, DOBRADO, BANDEJA, DE_GRADE, DE_MADEIRA), grupo="Degraus",
+                  ajuda="Chapa: piso e duas chapas em pé, soldados. O U, o Z e a chapa com espelho são de uma chapa só; o espelho fecha a escada até o degrau de cima. A bandeja leva concreto dentro."),
+        Parametro("relevo", "Superfície", LISA, opcoes=(LISA, COM_RELEVO), grupo="Degraus", se=(("degrau", (DE_CHAPA, DOBRADO_EM_U, DOBRADO_EM_Z, DOBRADO)),),
+                  ajuda="A chapa xadrez, com o relevo para cima, no degrau e no patamar: 3, 4,75, 6,3, 8 ou 9,5 mm."),
         Parametro("espessura", "Espessura das chapas", 4.75, "comprimento_armadura", minimo=3.0, maximo=25.0, casas=2, grupo="Degraus",
                   ajuda="No degrau de madeira, só a do patamar."),
+        Parametro("aba", "Aba de trás", 40.0, "comprimento_armadura", minimo=20.0, maximo=120.0, casas=0, grupo="Degraus", se=(("degrau", (DOBRADO_EM_Z,)),),
+                  ajuda="A que sobe atrás do piso, a partir da face de cima dele."),
+        Parametro("concreto", "Concreto", 40.0, "comprimento_armadura", minimo=30.0, maximo=100.0, casas=0, grupo="Degraus", se=(("degrau", (BANDEJA,)),),
+                  ajuda="A espessura do enchimento, até o alto das abas da bandeja. Entra no peso, e não na resistência."),
         Parametro("grade", "Grade", "25 × 5 / 30 × 100", grupo="Degraus", se=(("degrau", (DE_GRADE,)),), opcoes=GRADES,
                   ajuda="Barra portante / passo das portantes × passo das barras de ligação, em mm."),
         Parametro("madeira", "Classe da madeira", "D40", opcoes=tuple(MADEIRAS), grupo="Degraus", se=(("degrau", (DE_MADEIRA,)),), ajuda="Folhosa, pela NBR 7190-1:2022."),
         Parametro("prancha", "Espessura da prancha", 60.0, "comprimento_armadura", minimo=25.0, maximo=120.0, casas=0, grupo="Degraus", se=(("degrau", (DE_MADEIRA,)),)),
         Parametro("umidade", "Classe de umidade", UMIDADES[1], opcoes=UMIDADES, grupo="Degraus", se=(("degrau", (DE_MADEIRA,)),),
                   ajuda="A umidade da madeira em uso. Em ambiente interno, 1 ou 2; ao tempo, 4."),
-        Parametro("frente", "Altura da frente", 75.0, "comprimento_armadura", minimo=20.0, maximo=150.0, casas=0, grupo="Degraus", se=(("degrau", (DE_CHAPA, DE_GRADE, DOBRADO)),),
+        Parametro("frente", "Altura da frente", 75.0, "comprimento_armadura", minimo=20.0, maximo=150.0, casas=0, grupo="Degraus", se=(("degrau", (DE_CHAPA, DE_GRADE, DOBRADO, DOBRADO_EM_U, DOBRADO_EM_Z)),),
                   ajuda="As duas chapas em pé que enrijecem o degrau. Sobe sozinha se o parafuso não couber por baixo do piso, e na grade é de 70 mm ou mais. Com cantoneiras, cobre a aba delas."),
         _medida("bocel", "Bocel", 0.015, 0.0, 0.05, casas=3, grupo="Degraus"),
         Parametro("prender", "Preso à longarina", PARAFUSADO, opcoes=(PARAFUSADO, SOLDADO, COM_CANTONEIRAS), grupo="Degraus",
@@ -552,7 +562,7 @@ PARAMETROS[ESCADA_LU] = (                                    # AS.11
     Parametro("espelhos", "Espelhos", 0, minimo=0, maximo=200, ajuda="Zero escolhe os que deixam 2e + p mais perto de 63 cm."),
     Parametro("primeiro", "Até o patamar", 0, minimo=0, maximo=198, ajuda="Espelhos do primeiro lance. Zero parte ao meio."),
     _medida("patamar", "Comprimento do patamar", None, 0.50, 10.0, automatico=True, ajuda="No sentido do primeiro lance. Vazio: 1,20 m ou a largura do lance."),
-    *_da_escada("degrau", "espessura", "grade", "madeira", "prancha", "umidade", "frente", "bocel", "prender", "t_lateral", "diametro", "cantoneira", "travam", "aco", "longarina"),
+    *_da_escada("degrau", "relevo", "espessura", "aba", "concreto", "grade", "madeira", "prancha", "umidade", "frente", "bocel", "prender", "t_lateral", "diametro", "cantoneira", "travam", "aco", "longarina"),
     _perfil("viga", "Vigas do patamar", 'U 10" × 22,77', ajuda="Perfil U, de costas para o patamar."),
     _perfil("travessa", "Travessas do patamar", "U 75 × 40 × 3,00"),
     *_da_escada("vao_piso"),
@@ -563,7 +573,7 @@ PARAMETROS[ESCADA_LU] = (                                    # AS.11
 PARAMETROS[ESCADA_CENTRAL] = (                               # AS.11d
     *_da_escada("subida", "altura", "medida", "piso"), replace(*_da_escada("largura"), rotulo="Largura do degrau", ajuda="De ponta a ponta."),
     *_da_escada("linha", "espelhos"), replace(*_da_escada("ultimo"), padrao=True, ajuda="Com ele a longarina chega na altura da viga. Sem ele, um espelho mais baixo."),
-    replace(*_da_escada("degrau"), opcoes=(DE_CHAPA, DE_GRADE, DE_MADEIRA), ajuda="Em balanço para os dois lados da longarina."),
+    replace(*_da_escada("degrau"), opcoes=(DE_CHAPA, DE_GRADE, DE_MADEIRA), ajuda="Em balanço para os dois lados da longarina."), replace(*_da_escada("relevo"), se=(("degrau", (DE_CHAPA,)),)),
     replace(*_da_escada("espessura"), padrao=6.3, se=(("degrau", (DE_CHAPA, DE_GRADE)),), ajuda="Do piso e das chapas em volta dele."),
     *_da_escada("grade", "madeira"), replace(*_da_escada("prancha"), padrao=70.0), *_da_escada("umidade"),
     replace(*_da_escada("frente"), padrao=100.0, maximo=200.0, rotulo="Altura do degrau", se=(("degrau", (DE_CHAPA, DE_GRADE)),), ajuda="Das chapas em volta do piso, que levam o balanço."),

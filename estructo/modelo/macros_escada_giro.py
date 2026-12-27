@@ -14,6 +14,7 @@ import numpy as np
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import degraus_da_escada as dg
 from estructo.modelo import macros_escada as me
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
@@ -160,6 +161,7 @@ def escada_com_giro(c, v: dict, edificio=None) -> _Barras:
             _juntar(saida, lance, prefixo)
     except LigacaoInvalida as erro:
         raise ConjuntoInvalido(str(erro)) from None
+    saida.resumo += me.texto_do_concreto(saida.feito.chapas.values())
     saida.avisos = [x for x in saida.avisos if not x.startswith("nenhuma viga no topo")]
     return saida
 
@@ -210,6 +212,7 @@ def _patamar(g: ComGiro, v: dict, saida: _Barras) -> None:
     # --- o piso e a carga dele
     grade = v["degrau"] == cj.DE_GRADE
     me._tira(f, "PT", s, g.frente, g.frente + g.comprimento, g.ya, g.yb, piso, 1000 * espessura, v["aco"], v["grade"] if grade else "")  # noqa: SLF001
+    dg.com_relevo(f.chapas["PT"], v)
     y0, y1 = g.ya + b / 2, g.yb - b / 2
     n = cj._partes(y1 - y0, v["vao_piso"])  # noqa: SLF001
     ys = [y0 + (y1 - y0) * k / n for k in range(n + 1)]

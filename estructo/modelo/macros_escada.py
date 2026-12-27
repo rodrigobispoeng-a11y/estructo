@@ -285,7 +285,12 @@ def _ate_a_alma(p) -> float:
 
 
 def _piso_do_degrau(v: dict) -> float:
-    """mm, a espessura do piso."""
+    """mm, da face de cima do degrau à de baixo do piso dele."""
+    return _espessura_do_piso(v) + (v["concreto"] if v["degrau"] == cj.BANDEJA else 0.0)
+
+
+def _espessura_do_piso(v: dict) -> float:
+    """mm, do que resiste: na bandeja, sem o concreto."""
     return v["prancha"] if v["degrau"] == cj.DE_MADEIRA else _piso_do_patamar(v)
 
 
@@ -299,7 +304,9 @@ def _frente(v: dict) -> float:
     concentrada, e a altura não desce de 70 mm."""
     if dg.tem_cantoneiras(v):                                # a frente cobre a aba da cantoneira
         minima = _acima(_piso_do_degrau(v) + dg.cantoneira(v)[0].b)
-        return minima if v["degrau"] == cj.DE_MADEIRA else max(v["frente"], minima)
+        return minima if v["degrau"] in (cj.DE_MADEIRA, cj.BANDEJA) else max(v["frente"], minima)
+    if v["degrau"] == cj.BANDEJA:
+        return _piso_do_degrau(v)
     if v["prender"] != cj.PARAFUSADO:
         return max(v["frente"], FRENTE_DA_GRADE if v["degrau"] == cj.DE_GRADE else 0.0)
     from estructo.aco.fabricacao import PARAFUSOS
@@ -393,6 +400,7 @@ def escada(c, v: dict, edificio=None) -> _Barras:
         _montar(s, v, saida)
     except LigacaoInvalida as erro:
         raise ConjuntoInvalido(str(erro)) from None
+    saida.resumo += texto_do_concreto(saida.feito.chapas.values())
     return saida
 
 
@@ -469,10 +477,17 @@ def _ret(a: float, b: float) -> list:
 def _degraus(s: Escada, v: dict, f) -> None:
     grade = v["degrau"] == cj.DE_GRADE
     parafusado, cantoneiras = v["prender"] == cj.PARAFUSADO, dg.tem_cantoneiras(v)
+    bandeja = v["degrau"] == cj.BANDEJA
     fechado = parafusado or cantoneiras and grade                # as chapas em pé se soldam na lateral ou na cantoneira
     tl = v["t_lateral"] if parafusado else 0.0
-    if s.alt < _piso_do_degrau(v) / 1000 + 0.010:
+    if s.alt < _piso_do_degrau(v) / 1000 + 0.010 and not bandeja:
         raise ConjuntoInvalido("a frente do degrau é mais baixa que o piso dele")
+
+    def laterais(g, nome, inicio, fundos, baixo) -> list[str]:
+        for sufixo, lado, fundo in (("E", 1, fundos[1]), ("D", -1, fundos[0])):
+            fundo = min(fundo, s.tras(g, lado * (s.largura / 2 - FOLGA - tl / 1000)))          # cortada no esquadro, a quina de dentro não passa do fundo do degrau
+            f.chapa(nome + sufixo, s.ponto(inicio, lado * (s.largura / 2 - FOLGA - tl / 2000), baixo), s.d, Z, _ret(fundo - inicio, g.z - baixo), tl, v["aco"])
+        return [nome + "E", nome + "D"]
     for g in s.degraus:
         t, prancha = _piso_do_patamar(v) if g.patamar else _piso_do_degrau(v), v["degrau"] == cj.DE_MADEIRA and not g.patamar
         folga = FOLGA + tl / 1000 if (parafusado or cantoneiras) and not g.patamar else 0.0
@@ -494,8 +509,13 @@ def _degraus(s: Escada, v: dict, f) -> None:
         das_cantoneiras = dg.por_cantoneiras(s, v, f, g, t) if cantoneiras and not g.patamar else []
         if dg.dobrado(s, v, g):
             dg.dobrar(s, v, f, g, y0, y1)
+            dg.com_relevo(f.chapas[nome], v)
+            if parafusado:
+                juntas = laterais(g, nome, inicio, fundos, s.baixo(g))
+                f.soldar("S" + nome, nome, juntas, {"perna": _perna(v), "lados": ps.DOIS_LADOS}, ps.COMPOSTA)
             continue
-        _tira(f, nome, s, a, b, y0, y1, g.z, t, dg.material(v) if prancha else v["aco"], v["grade"] if grade else "", g.patamar)
+        cheia = v["concreto"] if bandeja and not g.patamar else 0.0
+        _tira(f, nome, s, a, b, y0, y1, g.z - cheia / 1000, t - cheia, dg.material(v) if prancha else v["aco"], v["grade"] if grade else "", g.patamar)
         if canto or tan or na_frente or s.recuo and g is s.degraus[-1]:
             c, k = y1 - y0, canto
             borda = [q - (x1 - b) * math.hypot(1.0, tan) for q in tras]  # a do piso, atrás; na grade, antes da chapa
@@ -507,7 +527,11 @@ def _degraus(s: Escada, v: dict, f) -> None:
             f.chapas[nome].contorno = [(round(x, 7), round(y - a, 7)) for x, y in (*de, *pontas)]
         if prancha:
             continue
+        dg.com_relevo(f.chapas[nome], v)
         juntas, baixo = [], s.baixo(g)
+        if cheia:                                            # as chapas em pé sobem do piso ao alto do concreto
+            dg.encher(v, f.chapas[nome])
+            baixo, cima = g.z - cheia / 1000, g.z
 
         def em_pe(sufixo, da_direita, da_esquerda, fora, alto):
             """Uma chapa de lado a lado, com a face de trás entre os dois x, um em cada ponta do degrau, e `fora` m a menos em cada uma."""
@@ -520,13 +544,10 @@ def _degraus(s: Escada, v: dict, f) -> None:
             juntas.append(nome + sufixo)
         em_pe("F", x0 + tf / 1000, x0 + tf / 1000, na_frente, cima - baixo)
         em_pe("T", *tras, canto, cima - baixo)
-        if fechado and canto or na_frente and (fechado or grade):                          # a traseira, ou a da frente, não chega às laterais: outra fecha o degrau ali
-            em_pe("R", *(fundos if canto else (inicio + tf / 1000,) * 2), 0.0, g.z - t / 1000 - baixo)
+        if (fechado or cheia) and canto or na_frente and (fechado or grade or cheia):                          # a traseira, ou a da frente, não chega às laterais: outra fecha o degrau ali
+            em_pe("R", *(fundos if canto else (inicio + tf / 1000,) * 2), 0.0, cima - baixo if cheia else g.z - t / 1000 - baixo)
         if parafusado and not g.patamar:
-            for sufixo, lado, fundo in (("E", 1, fundos[1]), ("D", -1, fundos[0])):
-                fundo = min(fundo, s.tras(g, lado * (s.largura / 2 - folga)))          # cortada no esquadro, a quina de dentro não passa do fundo do degrau
-                f.chapa(nome + sufixo, s.ponto(inicio, lado * (s.largura / 2 - FOLGA - tl / 2000), baixo), s.d, Z, _ret(fundo - inicio, g.z - baixo), tl, v["aco"])
-                juntas.append(nome + sufixo)
+            juntas += laterais(g, nome, inicio, fundos, baixo)
         if grade:
             juntas += das_cantoneiras
         if v["degrau"] == cj.DOBRADO and g is not s.degraus[-1]:
@@ -566,10 +587,20 @@ def _cargas(s: Escada, v: dict, f) -> dict:
     return saida
 
 
+def texto_do_concreto(chapas) -> str:
+    from estructo.unidades import formatar_numero as fn
+    volume = sum(c.volume_de_concreto for c in chapas)
+    return f" Concreto das bandejas: {fn(volume, 3)} m³." if volume else ""
+
+
+CONCRETO = 25.0                          # kN/m³, do enchimento da bandeja (NBR 6120:2019, Tabela 1: concreto armado)
+
+
 def peso(chapas) -> float:
-    """kN."""
+    """kN, com o concreto das bandejas."""
     from estructo.aco.materiais import PESO_ESPECIFICO
-    return sum(c.area * c.espessura / 1000 * c.cheio for c in chapas) * PESO_ESPECIFICO
+    chapas = list(chapas)
+    return sum(c.area * c.espessura / 1000 * c.cheio for c in chapas) * PESO_ESPECIFICO + sum(c.volume_de_concreto for c in chapas) * CONCRETO
 
 
 def _patamares(s: Escada, v: dict, saida: _Barras, y: float) -> dict[int, list[str]]:
@@ -621,12 +652,14 @@ def _prender_degraus(s: Escada, v: dict, saida: _Barras, letra: str, lado: int, 
                 pecas.append(f"DG{g.k}")
                 continue
             recuada = s.inicio(g) > g.x - s.bocel + 1e-6                 # a frente do que sai de uma viga não chega à longarina
-            pecas += [f"DG{g.k}", *([f"DG{g.k}R"] if recuada and v["degrau"] == cj.DE_GRADE else [] if recuada else [f"DG{g.k}F"])]
+            pecas += [f"DG{g.k}", *([f"DG{g.k}R"] if recuada and v["degrau"] in (cj.DE_GRADE, cj.BANDEJA) else [] if recuada else [f"DG{g.k}F"])]
             if g is not s.degraus[-1]:
                 pecas.append(f"DG{g.k}T")
             # no último, a traseira cai na chegada ou passa da ponta da longarina
             elif s.fundo(g, lado) > (fim := s.tras(g, lado * s.largura / 2)) - 1e-6 and (s.apoio is None or fim < s.apoio.face + lado * s.largura / 2 * s.tan - v["t_topo"] / 1000 + 1e-6):
                 soldadas.setdefault(chaves[s.trecho(fim)], []).append(f"DG{g.k}T")
+            elif f"DG{g.k}R" in f.chapas:                                    # a que fecha a bandeja antes do recorte da chegada
+                soldadas.setdefault(chaves[s.trecho(s.fundo(g, lado) - v["espessura"] / 1000)], []).append(f"DG{g.k}R")
             continue
         if dg.tem_cantoneiras(v):
             onde = dg.na_longarina(s, v, g, lado, _piso_do_degrau(v))

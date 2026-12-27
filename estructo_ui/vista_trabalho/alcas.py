@@ -262,7 +262,8 @@ class Editor(QObject):
             self._rotulo(p, self.na_tela(self.choques[0].ponto), f"Choca com {ch.nomes(self.choques)}")
 
     def _edicao(self, p, ed: px.Edicao) -> None:
-        chapa = ed.feito.chapas.get(ed.peca) or px.chapa_dos_parafusos(ed)
+        chapa = ed.feito.chapas.get(ed.peca)
+        chapa = px.face(chapa) if chapa is not None else px.chapa_dos_parafusos(ed)
         if chapa is None:
             return
         if self.peca is not None:
@@ -290,7 +291,7 @@ class Editor(QObject):
         """Durante o arraste, as chapas e os parafusos como vão ficar."""
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.setPen(qd._caneta(CORES.ambar, 1.2))  # noqa: SLF001
-        for c in ed.feito.chapas.values():
+        for c in (q for x in ed.feito.chapas.values() for q in (px.abas(x) or [x])):
             for z in c.faixa:
                 p.drawPolygon(self._na_tela(c.ponto(*q, z) for q in c.contorno))
         p.setPen(qd._caneta(CORES.texto, 1.4))  # noqa: SLF001

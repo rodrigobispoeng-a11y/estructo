@@ -45,12 +45,86 @@ def test_alca_anda_de_5_em_5(g):  # noqa: F811
 
 
 def test_cantoneiras_mudam_as_linhas_por_clique(g):  # noqa: F811
-    """MET.28d: a cantoneira se vê de ponta, sem alça; as linhas valem para a aba da viga e as duas do apoio."""
+    """MET.28d: as linhas valem para a aba da viga e as duas do apoio."""
     [x] = fazer(g, lgm.CANTONEIRAS, g.v1, g.p1)
     ed = abrir(g, x, "PA")
     assert [c.chave for c in ed.contagens] == ["linhas"] and not ed.alcas
     nova = px.mudar(g.e, x, ed, "linhas", 2)
     assert [len(nova.feito.parafusos[k].lugares) for k in ("PF", "PA")] == [2, 4]
+
+
+def test_cantoneira_se_puxa_no_comprimento(g):  # noqa: F811
+    """MET.28j: 3 linhas a 75 mm e 40 mm às pontas são 230 mm, no meio da altura da viga: cada ponta anda metade do que o comprimento cresce."""
+    [x] = fazer(g, lgm.CANTONEIRAS, g.v1, g.p1)
+    for peca in ("CL", "CLB"):
+        ed = abrir(g, x, peca)
+        assert [(a.chave, a.valor, a.ganho, round(a.direcao[2], 6)) for a in ed.alcas] == [("altura", 230.0, 2.0, 1.0), ("altura", 230.0, 2.0, -1.0)]
+        assert [round(a.ponto[2], 4) for a in ed.alcas] == [3.96, 3.73]               # 4000 − 40 e menos 230
+        [m] = ed.medidas
+        assert (m.chave, m.valor, round(1000 * (m.b[2] - m.a[2]), 3)) == ("altura", 230.0, 230.0)
+        assert [(c.chave, c.valor) for c in ed.contagens] == [("linhas", 3)]
+
+
+@pytest.mark.parametrize("comprimento, linhas", [(100, 1), (105, 2), (225, 2), (230, 3)])
+def test_linhas_acompanham_a_cantoneira(g, comprimento, linhas):  # noqa: F811
+    """Duas linhas cabem com 25 mm às pontas (NBR 8800, Tabela 14) e 2,7 · 19,05 = 51,4 entre si, que passa a 55: 105 mm. Três a 75 mm, com 40 às pontas, pedem 230."""
+    [x] = fazer(g, lgm.CANTONEIRAS, g.v1, g.p1)
+    nova = px.mudar(g.e, x, abrir(g, x, "CL"), "altura", float(comprimento))
+    assert {k: c.espessura for k, c in nova.feito.chapas.items()} == {"CL": comprimento, "CLB": comprimento}
+    assert [len(nova.feito.parafusos[k].lugares) for k in ("PF", "PA")] == [linhas, 2 * linhas]
+
+
+def test_do_topo_dado_so_a_ponta_de_baixo_anda(g):  # noqa: F811
+    [x] = fazer(g, lgm.CANTONEIRAS, g.v1, g.p1, altura=200.0, do_topo=40.0)
+    [a] = abrir(g, x, "CL").alcas
+    assert (a.ganho, round(a.direcao[2], 6)) == (1.0, -1.0)
+
+
+def test_cantoneira_que_nao_cabe_diz_o_motivo(g):  # noqa: F811
+    [x] = fazer(g, lgm.CANTONEIRAS, g.v3, g.v1)
+    with pytest.raises(lgm.LigacaoInvalida, match="não cabe na altura livre"):
+        px.mudar(g.e, x, abrir(g, x, "CL"), "altura", 180.0)
+
+
+def test_cotas_dos_parafusos_das_cantoneiras(g):  # noqa: F811
+    """O furo da viga a 50 mm do apoio e as colunas do apoio a 110, dos dois lados da alma."""
+    [x] = fazer(g, lgm.CANTONEIRAS, g.v1, g.p1)
+    da_viga, do_apoio = abrir(g, x, "PF"), abrir(g, x, "PA")
+    assert {m.chave: round(m.valor, 1) for m in da_viga.medidas} == {"furo_na_viga": 50.0, "passos": 75.0, "borda": 40.0}
+    assert {m.chave: round(m.valor, 1) for m in do_apoio.medidas} == {"entre_colunas": 110.0, "passos": 75.0, "borda": 40.0}
+    nova = px.mudar(g.e, x, do_apoio, "entre_colunas", 120.0)
+    ys = [p[1] for p in nova.feito.parafusos["PA"].lugares]
+    assert 1000 * (max(ys) - min(ys)) == pytest.approx(120.0)
+    de_cima = next(m for m in da_viga.medidas if m.chave == "passos" and m.indice == 0)
+    nova = px.mudar(g.e, x, da_viga, "passos", 90.0, de_cima)
+    zs = sorted({round(1000 * p[2], 1) for p in nova.feito.parafusos["PF"].lugares}, reverse=True)
+    assert [a - b for a, b in zip(zs, zs[1:])] == pytest.approx([90.0, 75.0])
+    # uma cantoneira só: a distância à quina informa, e não se digita
+    g2 = fazer(g, lgm.CANTONEIRAS, g.v3, g.v1, lado=lgm.UM_LADO)[0]
+    assert "entre_colunas" not in {m.chave for m in abrir(g, g2, "PA").medidas}
+
+
+def test_com_furos_da_viga_em_frente_a_distancia_no_apoio_so_informa(g):  # noqa: F811
+    """A viga em frente já abriu 2 das 5 linhas: digitar um vão entre as 3 que sobram faria a ligação perder linhas."""
+    from estructo.modelo import elementos as el
+    g.v1.perfil, g.v3.perfil = "W 610 × 101,0", "W 530 × 66,0"
+    frente = el.Viga(nome="V4", pontos=[(3.0, 0.0), (3.0, -5.0)], perfil="W 530 × 66,0")
+    g.mez.vigas.append(frente)
+    fazer(g, lgm.CANTONEIRAS, frente, g.v1, linhas=2, do_topo=60.0)
+    [x] = fazer(g, lgm.CANTONEIRAS, g.v3, g.v1)
+    assert len(abrir(g, x, "PA").feito.parafusos["PA"].lugares) == 6
+    assert "passos" not in {m.chave for m in abrir(g, x, "PA").medidas}
+    assert len([m for m in abrir(g, x, "PF").medidas if m.chave == "passos"]) == 4
+
+
+@pytest.mark.parametrize("tipo", [lgm.CANTONEIRAS, lgm.SIMPLES])
+def test_borda_diminuida_para_caber_fica_ao_mudar_o_vao(g, tipo):  # noqa: F811
+    """W 150 × 13,0: a macro põe 25 + 65 + 25. Com 60 digitados, 110 mm; com a borda de volta a 40 não caberia."""
+    g.v3.perfil = "W 150 × 13,0"
+    [x] = fazer(g, tipo, g.v3, g.v1)
+    ed = abrir(g, x, "PF")
+    nova = px.mudar(g.e, x, ed, "passos", 60.0, next(m for m in ed.medidas if m.chave == "passos"))
+    assert (nova.feito.auto["passos"], nova.feito.auto["altura"]) == ("60", 110.0)
 
 
 @pytest.mark.parametrize("sobra, linhas", [(15, 3), (60, 4), (100, 4), (135, 4), (140, 5), (199, 5), (200, 6)])
@@ -96,6 +170,7 @@ def test_o_que_nao_cabe_diz_o_motivo(g):  # noqa: F811
 
 @pytest.mark.parametrize("tipo, pecas, peca, chaves", [
     (lgm.BASE, ("p1",), "CH", {"largura", "comprimento"}), (lgm.SIMPLES, ("v1", "p1"), "CH", {"largura", "altura"}),
+    (lgm.CANTONEIRAS, ("v1", "p1"), "CL", {"altura"}), (lgm.CANTONEIRAS, ("v3", "v1"), "CLB", {"altura"}),
     (lgm.TALAS, ("v2",), "TA", {"altura", "colunas", "posicao"}), (lgm.EMENDA_TOPO, ("v2",), "CH", {"largura", "sobra_cima", "sobra_baixo", "posicao"}),
     (lgm.ENRIJECEDORES, ("v2",), "EN1A", {"largura", "altura", "posicao"}),
     (lgm.REFORCO, ("p3",), "RAA", {"alem_cima", "alem_baixo"})])
@@ -163,6 +238,25 @@ def test_puxar_no_3d_refaz_ao_vivo_e_grava_ao_soltar(tela, vista):  # noqa: F811
     assert len(e.parafusos_metalicos[0].lugares) == 10
     j.pilha_desfazer.undo()                                                           # um gesto, um Ctrl+Z
     assert e.ligacoes_metalicas[0].parametros == antes
+
+
+def test_puxar_a_cantoneira_no_3d(tela, vista):  # noqa: F811
+    e, v = vista
+    v.usar(lgm.CANTONEIRAS)
+    v.definir_selecao({e.pavimentos[1].vigas[0].id, e.pilares[0].id})
+    v._atualizar_ligacao()
+    assert v.aplicar_ligacao()
+    v._peca_clicada(e.ligacoes_metalicas[0].criadas["CL"], False)
+    v.quadro.grab()
+    puxar(v, "altura", -30.0, soltar=False)
+    ao_vivo = v.quadro.editor.edicao
+    comprimento = ao_vivo.parametros["altura"]
+    assert comprimento == pytest.approx(170.0, abs=10.0) and ao_vivo.feito.auto["linhas"] == 2 and e.ligacoes_metalicas[0].parametros["altura"] is None
+    v.quadro.grab()
+    puxar(v, "altura", 0.0)
+    assert e.ligacoes_metalicas[0].parametros["altura"] == comprimento
+    tela[0].pilha_desfazer.undo()
+    assert e.ligacoes_metalicas[0].parametros["altura"] is None
 
 
 def test_esc_no_meio_do_arraste_nao_muda_nada(vista):  # noqa: F811

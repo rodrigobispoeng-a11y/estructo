@@ -1161,3 +1161,14 @@ def negativo_do_lado_antes_d2643(monkeypatch):
     regra do TQS, por faixa, tem o próprio teste (test_laje_nervurada_negativo_faixas_d2643)."""
     _padrao_antigo("lajes_nervurada_negativo_faixas_tqs", False, monkeypatch)
     yield
+
+
+@pytest.fixture(scope="session")
+def capitel_pelo_medio():
+    """VI.11l4 (D-4330, 26/12/2026): os oráculos do negativo do capitel escritos com o momento médio na largura dele (D-503 item 2) rodam
+    com `lajes_nervurada_capitel_faixas_tqs` em «não» no projeto do teste, sem mudar o oráculo. As faixas do TQS têm o próprio teste
+    (test_laje_nervurada_capitel_faixas_d4330)."""
+    def ligar(proj, ed):
+        from estructo.modelo import Criterio
+        proj.criterios.append(Criterio("lajes_nervurada_capitel_faixas_tqs", False, "edifício", ed.id))
+    return ligar

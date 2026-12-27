@@ -2176,6 +2176,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for v in getattr(edificio, "vistas_desenho", ()):
         v.id, v.grupo_id = _novo_id(), novo_do_grupo.get(v.grupo_id, "")
         v.elementos = [pecas.get(i, i) for i in v.elementos]
+    for p in getattr(edificio, "parafusos_metalicos", ()):                # AS.7c
+        p.oblongos = [(pecas.get(i, i), *resto) for i, *resto in p.oblongos]
     for s in getattr(edificio, "soldas_metalicas", ()):
         antigo, s.id = s.id, _novo_id()
         pecas[antigo] = s.id
@@ -3265,7 +3267,7 @@ def problemas_da_nervura(laje: Laje, base: str, nome: str) -> list:
     if laje.tipo == "Maciça":
         p.append(Problema(ERRO, caminho, f"{nome}: laje maciça com fôrma de nervura."))
     p.extend(Problema(ERRO, f"{caminho}.forma", f"{nome}: {m}.") for m in validar_forma(n.forma))
-    if not _positivo(n.capa):
+    if not (_positivo(n.capa) or n.capa == 0 and laje.tipo in LAJES_DE_PAINEIS):          # a de painéis pode ser sem capa (D-4109)
         p.append(Problema(ERRO, f"{caminho}.capa", f"{nome}: a capa deve ter espessura maior que zero."))
     elif _finito(laje.espessura) and _positivo(n.forma.altura) and abs(n.capa + n.forma.altura - laje.espessura) > 1e-6:
         p.append(Problema(ERRO, f"{base}.espessura", f"{nome}: espessura ({laje.espessura * 100:g} cm) diferente de capa "

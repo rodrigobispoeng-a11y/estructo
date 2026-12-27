@@ -29,6 +29,10 @@ FUROS = (POUCO_ALONGADO, MUITO_ALONGADO, POR_MEDIDA, REDONDO)
 # NBR 8800:2024, Tabela 14: o que o furo pouco alongado passa do diâmetro do parafuso, em mm; acima de 1", 3/8"
 A_MAIS = {'3/8"': 4.76, '1/2"': 4.76, '5/8"': 6.35, '3/4"': 6.35, '7/8"': 6.35, '1"': 7.94}
 A_MAIS_NOS_GRANDES = 9.525
+# AS.7b, a cabeça escareada de catálogo (ASME B18.3): o cone de 82° e o ø de canto vivo de 2·d − 1/16", de 1/2" a 1 1/2" (D-3533)
+ANGULO_DO_ESCAREADO, MENOS_NA_BOCA = 82.0, 1.5875
+FACE_DA_CABECA = "Da cabeça do parafuso"
+FACES_DA_BOCA = (FACE_DA_CABECA, ps.CHANFRO_NA_FRENTE, ps.CHANFRO_ATRAS)
 
 
 # --- a chapa ------------------------------------------------------------------------------------------------------------
@@ -56,7 +60,7 @@ def _pronta(c: ps.ChapaMetalica) -> ps.ChapaMetalica:
 
 
 def _mudar(edificio, antes: ps.ChapaMetalica, depois: ps.ChapaMetalica, texto: str) -> cm.Diferenca:
-    campos = {k: getattr(depois, k) for k in ("origem", "u", "v", "contorno", "furos", "posicao", "dobras", "bordas", "oblongos")
+    campos = {k: getattr(depois, k) for k in ("origem", "u", "v", "contorno", "furos", "posicao", "dobras", "bordas", "oblongos", "escareados")
               if getattr(depois, k) != getattr(antes, k)}
     if not campos:
         raise cm.ComandoRecusado(f"{antes.nome} já está assim")
@@ -191,7 +195,8 @@ def _partes(c: ps.ChapaMetalica, linha, folga: float) -> list[ps.ChapaMetalica]:
     pecas = sorted((g for g in corte.geoms if g.area > 1e-8), key=lambda g: -g.area) if hasattr(corte, "geoms") else []
     if len(pecas) < 2:
         raise cm.ComandoRecusado(f"a linha não corta {c.nome}")
-    furos = [*((f, ps._disco(f)) for f in c.furos), *((o, Polygon(cd.oblongo(*o))) for o in c.oblongos)]  # noqa: SLF001
+    furos = [*((f, ps._disco(f)) for f in c.furos), *((f, ps._disco(f)) for f in c.escareados),  # noqa: SLF001
+             *((o, Polygon(cd.oblongo(*o))) for o in c.oblongos)]  # noqa: SLF001
     for f, g in furos:
         if not any(p.contains(g) for p in pecas):
             raise cm.ComandoRecusado(f"a linha passa por um furo de {c.nome}")
@@ -202,6 +207,7 @@ def _partes(c: ps.ChapaMetalica, linha, folga: float) -> list[ps.ChapaMetalica]:
         p.contorno = _anel(g)
         p.furos = [f for f in c.furos if g.contains(ps._disco(f))]  # noqa: SLF001
         p.oblongos = [f for f in c.oblongos if g.contains(Polygon(cd.oblongo(*f)))]
+        p.escareados = [f for f in c.escareados if g.contains(ps._disco(f))]  # noqa: SLF001
         p.bordas, p.biseis = (_bordas_no(c.contorno, p.contorno, x) for x in (c.bordas, c.biseis))
         p.dobras = []
         for faixa, dobra in zip(aberta.faixas, c.dobras):
@@ -361,6 +367,7 @@ def _somar(a, dela, contorno) -> ps.ChapaMetalica:
     c = copy.deepcopy(a)
     c.contorno, c.biseis = contorno, _bordas_no(a.contorno, contorno, a.biseis)
     c.furos, c.oblongos = [*a.furos, *dela.furos], [*a.oblongos, *dela.oblongos]
+    c.escareados = [*a.escareados, *dela.escareados]
     c.dobras = [*a.dobras, *dela.dobras]
     c.bordas = list({k: (k, *r) for k, *r in (*_bordas_no(dela.contorno, contorno, dela.bordas), *_bordas_no(a.contorno, contorno, a.bordas))}.values())
     return _pronta(c)
@@ -378,6 +385,7 @@ def _no_plano_de(a, b, levar) -> ps.ChapaMetalica:
     c.contorno = [em(*p) for p in b.contorno]
     c.furos = [(*em(x, y), d) for x, y, d in b.furos]
     c.oblongos = [(*em(x, y), w, k, round((giro + mao * g) % 180.0, 6)) for x, y, w, k, g in b.oblongos]
+    c.escareados = [(*em(x, y), *resto) for x, y, *resto in b.escareados]
     if mao < 0:
         ps.virar(c)
     return c
@@ -701,12 +709,24 @@ def chanfrar_lados(edificio, ids, angulo: float = 45.0, nariz: float = 2.0, face
 def alongar_furos(edificio, ids, tipo: str = POUCO_ALONGADO, angulo: float = 0.0, comprimento: float = 0.0, perto: dict | None = None,
                   puladas: list | None = None) -> cm.Diferenca:
     """Troca os furos redondos por oblongos com o mesmo centro e a mesma largura. `angulo` (°) a partir do eixo x da chapa; `comprimento` (mm)
-    total, em «Comprimento». `perto`: id → [(x, y), ...] da chapa aberta, para mudar só os furos mais próximos deles. «Redondo» volta atrás."""
+    total, em «Comprimento». `perto`: id → [(x, y), ...] da chapa aberta, para mudar só os furos mais próximos deles. «Redondo» volta atrás.
+    AS.7c: no perfil e na chapa de ligação, 0° ao longo da peça ou 90° atravessado, em todos os furos do grupo de parafusos (D-3535)."""
     from estructo.aco.fabricacao import PARAFUSOS
     from estructo.geometria.pecas_de_aco import furos_da_chapa
     if tipo not in FUROS:
         raise cm.ComandoRecusado(f"furo: use {', '.join(FUROS)}")
     nome_do_furo = {round(furo, 2): (nome, d) for nome, (d, furo, _r) in PARAFUSOS.items()}
+
+    def total_de(d: float, quem: str) -> float:
+        total = comprimento
+        if tipo != POR_MEDIDA:
+            if round(d, 2) not in nome_do_furo:
+                raise cm.ComandoRecusado(f"o furo de {d:g} mm de {quem} não é de um parafuso da tabela: diga o comprimento")
+            nome, db = nome_do_furo[round(d, 2)]
+            total = float(math.floor(2.5 * db if tipo == MUITO_ALONGADO else db + A_MAIS.get(nome, A_MAIS_NOS_GRANDES)))
+        if total <= d + 0.5:
+            raise cm.ComandoRecusado(f"o comprimento precisa passar da largura do furo, {d:g} mm")
+        return float(total)
 
     def fazer(c):
         redondos = furos_da_chapa(edificio, c)
@@ -723,21 +743,171 @@ def alongar_furos(edificio, ids, tipo: str = POUCO_ALONGADO, angulo: float = 0.0
                 if len(f) == 5 and not _tem_parafuso(edificio, c, x, y):
                     c.furos = [*c.furos, (x, y, d)]
                 continue
-            total = comprimento if tipo == POR_MEDIDA else None
-            if total is None:
-                if round(d, 2) not in nome_do_furo:
-                    raise cm.ComandoRecusado(f"o furo de {d:g} mm de {c.nome} não é de um parafuso da tabela: diga o comprimento")
-                nome, db = nome_do_furo[round(d, 2)]
-                total = float(math.floor(2.5 * db if tipo == MUITO_ALONGADO else db + A_MAIS.get(nome, A_MAIS_NOS_GRANDES)))
-            if total <= d + 0.5:
-                raise cm.ComandoRecusado(f"o comprimento precisa passar da largura do furo, {d:g} mm")
-            novos.append((round(float(x), 9) + 0.0, round(float(y), 9) + 0.0, float(d), float(total), round(angulo % 180.0, 6)))
+            novos.append((round(float(x), 9) + 0.0, round(float(y), 9) + 0.0, float(d), total_de(d, c.nome), round(angulo % 180.0, 6)))
         feitos = {tuple(f) for f in escolhidos}
         c.furos = [f for f in c.furos if tuple(map(float, f)) not in feitos or tipo == REDONDO]
         c.oblongos = [*ficam, *novos]
-    return _em_cada(edificio, ids, fazer, "Alongar furos de" if tipo != REDONDO else "Voltar aos furos redondos em", puladas)
+        c.escareados = [e for e in c.escareados if not any(math.dist(e[:2], o[:2]) < 0.002 for o in novos)]
+    texto = "Alongar furos de" if tipo != REDONDO else "Voltar aos furos redondos em"
+    chapas = {c.id for c in edificio.chapas_metalicas} - _das_ligacoes(edificio)
+    soltas, presas = [i for i in ids if i in chapas], [i for i in dict.fromkeys(ids) if i not in chapas]
+    if not presas:
+        return _em_cada(edificio, ids, fazer, texto, puladas)
+    motivos: list[str] = []
+    grupos = _alongar_nos_grupos(edificio, presas, tipo, angulo, total_de, perto or {}, motivos)
+    alterados = [cm.Entrada(g.id, "ParafusosMetalicos", "", antes=copy.deepcopy(a), depois=g) for a, g in grupos]
+    if soltas:
+        try:
+            alterados += _em_cada(edificio, soltas, fazer, texto, motivos).alterados
+        except cm.ComandoRecusado:
+            pass                                             # o motivo já está na lista
+    if puladas is not None:
+        puladas += motivos
+    if not alterados:
+        raise cm.ComandoRecusado(motivos[0] if motivos else "escolha as chapas ou os perfis")
+    return cm.Diferenca(f"{texto} {len(presas) + len(soltas)} peça(s)", edificio.id, alterados=tuple(alterados))
+
+
+def _das_ligacoes(edificio) -> set[str]:
+    """As peças que uma ligação ou macro refaz: o que se muda só nelas se perde na próxima vez."""
+    return {i for x in (*edificio.ligacoes_metalicas, *edificio.conjuntos_metalicos) for i in x.criadas.values()}
+
+
+def _alongar_nos_grupos(edificio, ids, tipo: str, angulo: float, total_de, perto: dict, motivos: list) -> list[tuple]:
+    """AS.7c: [(grupo de antes, de depois)]. No perfil e na chapa de ligação quem guarda o furo oblongo é o grupo de parafusos, que muda inteiro na
+    peça. `perto`: id → pontos da chapa aberta ou do edifício."""
+    from estructo.geometria.pecas_de_aco import furos_dos_grupos
+    atravessado = abs(angulo % 180.0 - 90.0) < 0.05
+    novos: dict[str, tuple] = {}
+    for i in ids:
+        achado = cm.localizar(edificio, i)
+        nome = getattr(achado[3], "nome", i) if achado else i
+        furos = [f for f in furos_dos_grupos(edificio, i) if not f[0].chumbador]
+        if not furos:
+            motivos.append(f"{nome} não tem furos de parafuso")
+            continue
+        if tipo != REDONDO and not atravessado and min(angulo % 180.0, 180.0 - angulo % 180.0) > 0.05:
+            motivos.append(f"em {nome} o furo oblongo fica a 0° ou a 90°")
+            continue
+        pontos = [achado[3].ponto(*p) if len(p) == 2 else p for p in perto[i]] if i in perto else None
+        escolhidos = furos if pontos is None else [min(furos, key=lambda f: math.dist(f[1], p)) for p in pontos]
+        try:
+            for g, _p, largura in escolhidos:
+                antes, depois = novos.get(g.id) or (g, copy.deepcopy(g))
+                depois.oblongos = [o for o in depois.oblongos if o[0] != i] + ([] if tipo == REDONDO else [(i, total_de(largura, nome), atravessado)])
+                novos[g.id] = antes, depois
+        except cm.ComandoRecusado as recusa:
+            motivos.append(str(recusa))
+    mudam = [(a, b) for a, b in novos.values() if a.oblongos != b.oblongos]
+    if novos and not mudam:
+        motivos.append("os furos já estão assim")
+    return mudam
 
 
 def _tem_parafuso(edificio, c, x: float, y: float) -> bool:
     from estructo.geometria.pecas_de_aco import furos_dos_parafusos
     return any(math.dist(f[:2], (x, y)) < 0.002 for f in furos_dos_parafusos(edificio, c))
+
+
+def boca_do_parafuso(d: float) -> float:
+    """mm, a boca para a cabeça escareada do parafuso de diâmetro `d`, ao meio milímetro de cima."""
+    return math.ceil(2.0 * (2.0 * d - MENOS_NA_BOCA) - 1e-6) / 2.0
+
+
+def escarear(edificio, ids, boca: float | None = None, angulo: float = ANGULO_DO_ESCAREADO, face: str = FACE_DA_CABECA, perto: dict | None = None,
+             tirar: bool = False, puladas: list | None = None) -> cm.Diferenca:
+    """AS.7b: abre a boca em cone dos furos redondos. `boca` (mm): o ø na face da chapa; sem ele, o da cabeça do parafuso do furo. `angulo` (°): do
+    cone inteiro. `perto`: id → [(x, y), ...] da chapa aberta, para mudar só os furos mais próximos deles. `tirar` volta ao furo reto."""
+    from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.geometria.pecas_de_aco import furos_da_chapa
+    if face not in FACES_DA_BOCA:
+        raise cm.ComandoRecusado(f"face: use {', '.join(FACES_DA_BOCA)}")
+    if not 30.0 <= angulo <= 150.0:
+        raise cm.ComandoRecusado("o ângulo do cone vai de 30° a 150°")
+    do_furo = {round(furo, 2): d for d, furo, _r in PARAFUSOS.values()}
+
+    def fazer(c):
+        todos = furos_da_chapa(edificio, c)
+        if not todos:
+            raise cm.ComandoRecusado(f"{c.nome} não tem furos redondos")
+        pontos = (perto or {}).get(c.id)
+        escolhidos = todos if pontos is None else list(dict.fromkeys(min(todos, key=lambda f: math.dist(f[:2], p)) for p in pontos))
+        ficam, novos = [e for e in c.escareados if not any(math.dist(e[:2], f[:2]) < 0.002 for f in escolhidos)], []
+        for x, y, d in () if tirar else escolhidos:
+            if boca is None and round(d, 2) not in do_furo:
+                raise cm.ComandoRecusado(f"o furo de {_num(d)} mm de {c.nome} não é de um parafuso da tabela: diga o diâmetro da boca")
+            b = boca_do_parafuso(do_furo[round(d, 2)]) if boca is None else float(boca)
+            if b < d + 0.5:
+                raise cm.ComandoRecusado(f"a boca precisa passar do furo, de {_num(d)} mm")
+            fundo = ps.fundo_do_escareado(d, b, angulo)
+            if fundo > c.espessura + 1e-6:
+                raise cm.ComandoRecusado(f"o cone precisa de {_num(math.ceil(10 * fundo - 1e-6) / 10)} mm e {c.nome} tem {_num(c.espessura)} mm: diminua a boca")
+            novos.append((round(float(x), 9) + 0.0, round(float(y), 9) + 0.0, b, float(angulo), _face_da_boca(edificio, c, x, y) if face == FACE_DA_CABECA else face))
+        c.escareados = [*ficam, *novos]
+        for k, e in enumerate(novos):
+            outros = [*((f[0], f[1], f[2]) for f in todos if math.dist(f[:2], e[:2]) > 0.002), *(n[:3] for n in novos[:k])]
+            if any(math.dist(e[:2], o[:2]) < (e[2] + o[2]) / 2000.0 for o in outros):
+                raise cm.ComandoRecusado(f"a boca pega o furo vizinho em {c.nome}")
+    return _em_cada(edificio, ids, fazer, "Voltar aos furos retos em" if tirar else "Escarear furos de", puladas)
+
+
+def _num(v: float) -> str:
+    from estructo.unidades import formatar_numero
+    return formatar_numero(v, next(n for n in (0, 1, 2) if n == 2 or abs(v - round(v, n)) < 0.005))
+
+
+def _face_da_boca(edificio, c, x: float, y: float) -> str:
+    """A face em que a cabeça do parafuso deste furo encosta; a da frente, se não há parafuso."""
+    from estructo.geometria.pecas_de_aco import ALCANCE
+    n, meio = np.array(c.normal_em(x, y)), np.array(c.ponto(x, y, sum(c.faixa) / 2))
+    for g in edificio.parafusos_metalicos:
+        w = np.array(g.direcao, float)
+        for p in g.lugares:
+            d = np.array(p) - meio
+            if float(np.linalg.norm(d)) < ALCANCE + c.espessura / 1000.0 and float(np.linalg.norm(d - (d @ w) * w)) < 0.002:
+                return ps.CHANFRO_NA_FRENTE if float(w @ n) < 0 else ps.CHANFRO_ATRAS
+    return ps.CHANFRO_NA_FRENTE
+
+
+def canto(c: ps.ChapaMetalica) -> tuple[float, float]:
+    """m, o canto de baixo e da esquerda da caixa do contorno: a origem das medidas do furo na tela."""
+    xs, ys = zip(*c.contorno)
+    return min(xs), min(ys)
+
+
+def furar(edificio, ident: str, pontos, diametro: float) -> cm.Diferenca:
+    """AS.7b: furos redondos de `diametro` (mm) nos `pontos` (x, y) da chapa aberta, em m, sem parafuso."""
+    from estructo.geometria.pecas_de_aco import furos_da_chapa
+    from shapely.geometry import Polygon
+    antes = _chapa(edificio, ident)
+    c, ja = copy.deepcopy(antes), [*furos_da_chapa(edificio, antes), *((*e[:3],) for e in antes.escareados)]
+    if diametro <= 0 or not pontos:
+        raise cm.ComandoRecusado("diga o diâmetro e o lugar do furo")
+    rasgos = [Polygon(cd.oblongo(*o)) for o in c.oblongos]
+    for x, y in pontos:
+        novo = (round(float(x), 9) + 0.0, round(float(y), 9) + 0.0, float(diametro))
+        if any(math.dist(novo[:2], f[:2]) < (novo[2] + f[2]) / 2000.0 for f in ja) or any(r.intersects(ps._disco(novo)) for r in rasgos):  # noqa: SLF001
+            raise cm.ComandoRecusado(f"já há um furo nesse lugar de {c.nome}")
+        ja.append(novo)
+        c.furos = [*c.furos, novo]
+    return _mudar(edificio, antes, _pronta(c), "Furar")
+
+
+def tirar_furos(edificio, ids, perto: dict | None = None, puladas: list | None = None) -> cm.Diferenca:
+    """AS.7b: fecha os furos lançados na chapa, redondos e oblongos. O do parafuso é dele: sai com o parafuso. `perto`: como em `escarear`."""
+    from estructo.geometria.pecas_de_aco import furos_da_chapa
+
+    def fazer(c):
+        todos = [*furos_da_chapa(edificio, c), *map(tuple, c.oblongos)]
+        if not todos:
+            raise cm.ComandoRecusado(f"{c.nome} não tem furos")
+        pontos = (perto or {}).get(c.id)
+        escolhidos = todos if pontos is None else [min(todos, key=lambda f: math.dist(f[:2], p)) for p in pontos]
+        saem = [f for f in escolhidos if not _tem_parafuso(edificio, c, *f[:2])]
+        if not saem or pontos is not None and len(saem) < len(escolhidos):
+            raise cm.ComandoRecusado(f"o furo de {c.nome} é de um parafuso: apague o parafuso")
+
+        def fica(f) -> bool:
+            return not any(math.dist(f[:2], g[:2]) < 0.002 for g in saem)
+        c.furos, c.oblongos, c.escareados = (list(filter(fica, x)) for x in (c.furos, c.oblongos, c.escareados))
+    return _em_cada(edificio, ids, fazer, "Tirar furos de", puladas)

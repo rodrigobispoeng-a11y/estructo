@@ -1426,12 +1426,37 @@ def chanfrar_lados_da_chapa(edificio, ids: list[str], angulo: float = 45.0, nari
     return tc.chanfrar_lados(edificio, ids, float(angulo), float(nariz), face, None if lados is None else {i: [int(k) for k in lados] for i in ids}, bool(tirar))
 
 
-@registrar("alongar_furos_da_chapa", MODELAGEM, "Troca os furos redondos das chapas de aço `ids` por oblongos. `tipo`: Pouco alongado ou Muito alongado (NBR "
-           "8800:2024, Tabela 14), Comprimento (com `comprimento` total em mm) ou Redondo. `angulo` em graus, a partir do eixo x da chapa. A resistência "
+@registrar("alongar_furos_da_chapa", MODELAGEM, "Troca os furos redondos das chapas e dos perfis de aço `ids` por oblongos. `tipo`: Pouco alongado ou Muito alongado (NBR "
+           "8800:2024, Tabela 14), Comprimento (com `comprimento` total em mm) ou Redondo. `angulo` em graus, a partir do eixo x da chapa; no perfil e na "
+           "chapa de ligação, 0 ao longo da peça ou 90 atravessado, em todos os furos do grupo de parafusos. A resistência "
            "da ligação com o furo alongado não é verificada.", {"angulo": "°", "comprimento": "mm"})
 def alongar_furos_da_chapa(edificio, ids: list[str], tipo: str = "Pouco alongado", angulo: float = 0.0, comprimento: float = 0.0):
     from estructo.modelo import trabalho_em_chapas as tc
     return tc.alongar_furos(edificio, ids, tipo, float(angulo), float(comprimento))
+
+
+@registrar("furar_chapa", MODELAGEM, "Abre furos redondos sem parafuso na chapa de aço `id`, com o `diametro` em mm, nos `pontos` [[x, y], ...] em m, nos eixos da "
+           "chapa aberta (os do contorno dela).", {"diametro": "mm", "pontos": "m"})
+def furar_chapa(edificio, id: str, pontos: list[list[float]], diametro: float):  # noqa: A002
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.furar(edificio, id, pontos, float(diametro))
+
+
+@registrar("tirar_furos_da_chapa", MODELAGEM, "Fecha os furos lançados nas chapas de aço `ids`, redondos e oblongos. `perto`: [[x, y], ...] em m nos eixos da chapa, "
+           "para fechar só os furos mais próximos; sem ele, todos. O furo de um parafuso sai com o parafuso.", {"perto": "m"})
+def tirar_furos_da_chapa(edificio, ids: list[str], perto: list[list[float]] | None = None):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.tirar_furos(edificio, ids, None if perto is None else {i: perto for i in ids})
+
+
+@registrar("escarear_furos_da_chapa", MODELAGEM, "Abre a boca em cone dos furos redondos das chapas de aço `ids`, para o parafuso de cabeça escareada. `boca`: o diâmetro na "
+           "face, em mm (sem ele, o da cabeça do parafuso do furo); `angulo` do cone em graus; `face`: Da cabeça do parafuso, Frente ou Atrás. `perto`: "
+           "[[x, y], ...] em m nos eixos da chapa, para mudar só os furos mais próximos. `tirar` volta ao furo reto. A resistência do parafuso escareado "
+           "não é verificada.", {"boca": "mm", "angulo": "°", "perto": "m"})
+def escarear_furos_da_chapa(edificio, ids: list[str], boca: float | None = None, angulo: float = 82.0, face: str = "Da cabeça do parafuso",
+                            perto: list[list[float]] | None = None, tirar: bool = False):
+    from estructo.modelo import trabalho_em_chapas as tc
+    return tc.escarear(edificio, ids, None if boca is None else float(boca), float(angulo), face, None if perto is None else {i: perto for i in ids}, bool(tirar))
 
 
 @registrar("ampliar_chapas", MODELAGEM, "Leva o contorno das chapas de aço `ids` para fora, à `distancia` em m; negativa encolhe. Os furos ficam no lugar.",

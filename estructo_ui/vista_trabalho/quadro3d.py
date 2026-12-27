@@ -23,6 +23,7 @@ from estructo_ui.vista_trabalho import alcas as al
 from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
+from estructo_ui.vista_trabalho.soldar import Simbolos
 
 NO, MOVER = "no", "mover_no"
 PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3}
@@ -59,6 +60,8 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.rotulo_do_traco = None
         self.sem_nome: set[str] = set()
         self.cores: dict[str, str] = {}                       # do layer de cada peça de aço
+        self.partes: dict[str, tuple] = {}                    # AS.8c: ((caixa, cor) de cada vão) da viga com vãos em lotes diferentes
+        self._repartidas: dict[int, list] = {}
         self.previa: list = []
         self.destaque: tuple | None = None                    # AS.1: (linhas, ponto) do caso da conferência, em vermelho
         self.marcados: list = []
@@ -70,6 +73,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
         self.ultimo_clique = self.ultimo_menu = None
         self.editor = al.Editor(self, self._t)                # as alças e as cotas da ligação
+        self.simbolos = Simbolos(self)                        # MET.41
         self._ajustar, self._botao, self._de, self._ate, self._andou = True, None, None, None, False
         self._linhas = {}
         self.scu, self.scu_em_uso, self.onde_clicou = None, False, QPointF()             # MET.34
@@ -81,12 +85,16 @@ class Quadro3D(AlcasDoQuadro, QWidget):
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
         self.conteudo, self.apontado, self._estado_pintado = conteudo, None, None
         self._ajustar = self._ajustar or enquadrar
-        self._linhas = {}
+        self._linhas, self._repartidas = {}, {}
         tamanhos = sorted(math.dist(x.peca.a, x.peca.b) for x in conteudo.pecas if x.peca.id not in self.sem_nome)
         self._mediana = tamanhos[len(tamanhos) // 2] if tamanhos else math.inf
         for x in (*conteudo.pecas, *conteudo.detalhes):
             if x.arestas:
                 self._linhas[id(x)] = np.asarray(x.arestas, dtype=float).reshape(-1, 6)
+        self.update()
+
+    def definir_partes(self, partes: dict[str, tuple]) -> None:
+        self.partes, self._repartidas = partes, {}
         self.update()
 
     def definir_ferramenta(self, nome: str) -> None:
@@ -146,7 +154,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
         self._camera()
-        if self.editor.apertar(ev):
+        if self.simbolos.apertar(ev) or self.editor.apertar(ev):
             self._botao = None
             return
         self._botao, self._de, self._ate, self._andou = ev.button(), ev.position(), ev.position(), False
@@ -164,7 +172,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
 
     def mouseMoveEvent(self, ev) -> None:  # noqa: N802
         if self._botao is None:
-            if self.editor.mover(ev):
+            if self.simbolos.mover(ev) or self.editor.mover(ev):
                 return
             self.apontar(ev.position(), ev.modifiers())
             if self.ferramenta == qd.LIGACAO:
@@ -257,6 +265,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self._centro_de_gravidade(p)
         self._traco(p)
         self._desenhar_alcas(p)
+        self.simbolos.pintar(p)
         self.editor.pintar(p)
         lgr.pintar_ordem(self, p, self._t)
         self._eixos(p)
@@ -285,7 +294,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         return (self.size().toTuple(), self.devicePixelRatioF(), self.font().key(), CORES.fundo_vista, CORES.texto,
                 c.giro, c.altura, c.escala, c.alvo, id(self.conteudo), self.selecao, tuple(self.nos_escolhidos), tuple(self.previa), tuple(self.marcados),
                 frozenset(self.sem_nome), self.plano, self.cota, self.mostrar_nomes, self.mostrar_nos, self.mostrar_cargas, self._girando,
-                self.em_conjunto, self.mostrar_rotulos, tuple(self.cores.items()), self.editor.esconde)
+                self.em_conjunto, self.mostrar_rotulos, tuple(self.cores.items()), tuple(self.partes.items()), self.editor.esconde)
 
     def _pintar_fundo(self) -> QPixmap:
         """A estrutura com malha, níveis, nós, cargas e nomes, sem o que acompanha o cursor."""
@@ -405,21 +414,32 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         corpo = self._com_corpo and not self._girando
         grupos: dict[tuple, list] = {}
         for x in self.conteudo.pecas:
-            grupos.setdefault((x.peca.id in self.selecao, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append(x)
-        for (dentro, *_tipo), pecas in sorted(grupos.items()):
-            cor = self._cor(pecas[0])
-            corpos = [self._linhas[id(x)] for x in pecas if id(x) in self._linhas] if corpo else []
+            dentro = x.peca.id in self.selecao
+            if x.peca.id in self.partes and not dentro:
+                for cor, *linhas in self._em_partes(x):
+                    grupos.setdefault((False, x.peca.tipo, cor), []).append((QColor(cor), *linhas))
+            else:
+                grupos.setdefault((dentro, x.peca.tipo, self.cores.get(x.peca.id, "")), []).append((self._cor(x), self._linhas.get(id(x)), _eixo(x.peca)))
+        for (dentro, *_tipo), pecas in sorted(grupos.items(), key=lambda g: g[0]):
+            cor = pecas[0][0]
+            corpos = [c for _cor, c, _e in pecas if c is not None] if corpo else []
             if corpos:
                 fina = QColor(cor)
                 fina.setAlpha(150)
                 p.setPen(qd._caneta(fina, 1.0))  # noqa: SLF001
                 p.drawLines(self._na_tela_em_bloco(np.concatenate(corpos)))
             p.setPen(qd._caneta(cor, 2.4 if dentro else 1.8))  # noqa: SLF001
-            p.drawLines(self._na_tela_em_bloco(np.array([(*a, *b) for x in pecas for a, b in pairwise(x.peca.linha)], dtype=float)))
+            p.drawLines(self._na_tela_em_bloco(np.concatenate([e for _cor, _c, e in pecas])))
         for x in self.conteudo.detalhes if not self._girando else ():            # MET.26: a chapa e o parafuso só têm corpo
             if id(x) in self._linhas and x.peca.id not in self.editor.esconde and (corpo or x.peca.id in self.selecao):
                 p.setPen(qd._caneta(self._cor(x), 1.6 if x.peca.id in self.selecao else 1.0))  # noqa: SLF001
                 p.drawLines(self._na_tela_em_bloco(self._linhas[id(x)]))
+
+    def _em_partes(self, x) -> list[tuple]:
+        """AS.8c: [(cor, linhas do corpo, eixo)] de cada vão da viga."""
+        if id(x) not in self._repartidas:
+            self._repartidas[id(x)] = e3.repartir(x.peca, self._linhas.get(id(x)), self.partes[x.peca.id])
+        return self._repartidas[id(x)]
 
     def _previa(self, p) -> None:
         p.setPen(qd._caneta(CORES.ambar, 2.0))  # noqa: SLF001
@@ -617,6 +637,8 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         if x.peca.arco:                                     # só o que fica junto do texto, no meio do arco
             meio = np.subtract(x.peca.em(0.5), self.camera.alvo)
             pontos = pontos[np.linalg.norm(pontos - meio, axis=1) <= x.peca.comprimento / 8]
+            if not len(pontos):                             # MET.34d: o tubo curvo só tem linhas nas pontas
+                return 0.0
         return max(0.0, float((pontos @ eixo).max()) + (self.width() / 2 - a.x()) * n[0] + (self.height() / 2 - a.y()) * n[1])
 
     def _traco(self, p) -> None:
@@ -671,6 +693,10 @@ class Quadro3D(AlcasDoQuadro, QWidget):
             p.setPen(qd._caneta(CORES_DOS_EIXOS[i], 2.0))  # noqa: SLF001
             p.drawLine(c, fim)
             p.drawText(QRectF(fim.x() + 9 * dx - 8, fim.y() - 9 * dy - 8, 16, 16), Qt.AlignmentFlag.AlignCenter, nome)
+
+
+def _eixo(peca) -> np.ndarray:
+    return np.array([(*a, *b) for a, b in pairwise(peca.linha)], dtype=float)
 
 
 def _chave(p) -> tuple:

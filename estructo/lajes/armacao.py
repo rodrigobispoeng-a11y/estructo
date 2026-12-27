@@ -45,6 +45,7 @@ class Faixa:
     linha_do_pilar: bool = False  # D-2644: barras curtas da faixa maciça da linha do pilar, com a chamada ao lado
     variavel: bool = False     # VI.10e5 (D-2914): barras de comprimento variável (C=VAR); os trechos têm o comprimento médio
     barras: tuple = ()         # VI.10e5: (coordenada transversal, início, fim) de cada barra, quando não são todas iguais à do eixo
+    estreita: bool = False     # D-4330: faixa do capitel da nervurada, com a chamada posicionada em conjunto com as vizinhas
     junto_da_viga: bool = False   # D-2643: a faixa maciça junto da viga, com as barras contadas (4 φ 8), não uma largura
 
 

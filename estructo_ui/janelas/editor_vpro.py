@@ -156,6 +156,18 @@ class JanelaEditorVPro(EdicaoDocumento, QDialog):
         self.trocar_documento(novo)
         return True
 
+    def calculadora_mudou(self) -> None:
+        """Cabos ou etapas mudados na calculadora com o detalhe aberto: a lista, a base do «Restaurar» e o desenho são os de agora."""
+        nomes = [c.nome for c in self.calc.viga.cabos]
+        self.cabos_ao_abrir = [vpro.copiar_cabo(c, c.nome) for c in self.calc.viga.cabos]
+        self.pilha.clear()                     # as ações guardadas voltariam aos cabos de antes
+        self.seletor_cabo.clear()
+        self.seletor_cabo.addItems(nomes)
+        if self.ativo not in nomes:
+            self.ativo = nomes[0] if nomes else ""
+        self.seletor_cabo.setCurrentText(self.ativo)
+        self.refazer()
+
     def _trocar_cabo(self, nome: str) -> None:
         if nome and nome != self.ativo:
             self.ativo = nome
@@ -229,6 +241,7 @@ class JanelaEditorVPro(EdicaoDocumento, QDialog):
         self.calc.ajustes_cabos = ajustes
         self.calc.edicoes_passiva = edicoes
         self.ativo = ativo
+        self.seletor_cabo.setCurrentText(ativo)
         if [c.elevacao for c in cabos] != [c.elevacao for c in self.calc.viga.cabos]:
             self.calc.aplicar_cabos(cabos)
         return self.refazer()

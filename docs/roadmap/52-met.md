@@ -338,7 +338,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
 - [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
-- [ ] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício
+- [x] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício (D-4348 e D-4349)
 - [ ] AS.11f Guarda-corpo na escada de longarina central, preso nas pontas dos degraus, com a força no corrimão no degrau e no tubo
 - [x] AS.11g Tipos de degrau do catálogo do Advance Steel: U dobrado, Z, bandeja com concreto e chapa xadrez (D-4440 a D-4443)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual

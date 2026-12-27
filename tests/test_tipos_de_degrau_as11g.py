@@ -260,6 +260,18 @@ def test_a_ultima_bandeja_se_solda_por_inteiro(onde):
     assert fecha and all(sum(i in x.secundarias for x in nas_longarinas) == 2 for i in fecha)
 
 
+@pytest.mark.parametrize("degrau", [cj.DOBRADO_EM_U, cj.DOBRADO_EM_Z, cj.BANDEJA])
+def test_escada_de_dois_patamares(degrau):
+    from tests.test_escada_com_giro_as11 import _mezanino
+    from tests.test_escada_dois_patamares_as11e import _tres
+    _p, e = _mezanino(4.5)
+    c = _tres(e, degrau=degrau, prender=cj.SOLDADO)
+    assert not sem_contato(e)
+    degraus = {x.nome for x in e.chapas_metalicas if ".DG" in x.nome}
+    assert degraus and not [x for x in conferencia_modelo.conferir(e) if x.tipo == "Choque" and degraus & set(x.nomes)]
+    assert any(x.concreto for x in _pecas(e, c).values() if hasattr(x, "concreto")) == (degrau == cj.BANDEJA)
+
+
 def test_volta_do_arquivo(tmp_path):
     from estructo.modelo import arquivo_provisorio as arq
     p, e, _c = _montada("reta", {"degrau": cj.BANDEJA, "prender": cj.COM_CANTONEIRAS})

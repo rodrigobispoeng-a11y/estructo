@@ -367,7 +367,7 @@ def _apoio(edificio, minhas: set, topo, d, larg: float, vies: float = VIES, alca
             for q in solidos_da_viga(edificio, viga, pav.id):
                 tentar(viga.id, q.contorno, q.z0, q.z1, bool(viga.perfil))
     for b in edificio.barras_metalicas:
-        if b.id in minhas or b.funcao in bm.DA_ESCADA or abs(b.fim[2] - b.inicio[2]) > 0.01 * b.comprimento:
+        if b.id in minhas or b.funcao in bm.DA_ESCADA or b.funcao in bm.FORA_DO_PORTICO or abs(b.fim[2] - b.inicio[2]) > 0.01 * b.comprimento:
             continue
         p = perfil(b.perfil)
         (_x, lado, _a), a, c = bm.eixos_locais(b.inicio, b.fim), np.array(b.inicio[:2]), np.array(b.fim[:2])
@@ -694,9 +694,17 @@ def _pe(s: Escada, v: dict, f, p, chave: str, letra: str, y: float, rumo, giro: 
     from estructo.aco.conferencia_modelo import raio_da_chave
     from estructo.aco.fabricacao import PARAFUSOS
     meia = p.h / 2000 / float(rumo[2])
-    larg = max(_acima(p.b + 2 * (raio_da_chave(PARAFUSOS[v["chumbador"]][0]) + 1.0 + DA_BORDA_NO_PE)), 150.0)
+    d = PARAFUSOS[v["chumbador"]][0]
+    chave_ate = z + (9.5 + 4 * d + 20.0) / 1000                             # a ponta do chumbador e a chave por cima dela, pelo alto
+    embaixo = bool(s.degraus) and s.baixo(s.degraus[0]) < chave_ate          # do primeiro degrau: a chave passa entre a lateral e a chapa de trás dele
+    lateral = 1000 * FOLGA + v["t_lateral"] if embaixo and v["prender"] == cj.PARAFUSADO else 0.0
+    larg = max(_acima(p.b + 2 * (lateral + raio_da_chave(d) + 1.0 + DA_BORDA_NO_PE)), 150.0)
     comp = _acima(2 * (1000 * meia + SOBRA_NO_PE), 10.0)
-    furos = [(i * (comp / 2 - DA_BORDA_NO_PE), j * (larg / 2 - DA_BORDA_NO_PE)) for i in (-1, 1) for j in (-1, 1)]
+    ate = comp / 2 - DA_BORDA_NO_PE
+    if embaixo:
+        atras = 1000 * (s.degraus[0].x + s.degraus[0].comprimento - a[0]) - v["espessura"] - raio_da_chave(d) - 1.0
+        ate = min(ate, atras) if atras > comp / 4 else ate
+    furos = [(i * ate, j * (larg / 2 - DA_BORDA_NO_PE)) for i in (-1, 1) for j in (-1, 1)]
     centro = s.ponto(a[0], y, z - t / 2000)
     f.chapa(f"PB{letra}", centro, s.d, s.w, [(-comp / 2, -larg / 2), (comp / 2, -larg / 2), (comp / 2, larg / 2), (-comp / 2, larg / 2)], t, v["aco"])
     f.soldar(f"SB{letra}", chave, [f"PB{letra}"], {"perna": 0.0, "lados": ps.CONTORNO})

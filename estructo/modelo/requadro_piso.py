@@ -121,7 +121,7 @@ def por(s, v: dict, todas: list, pecas: list, obstaculos) -> None:
         nomes = [v["perfil_requadro"]]
     melhor = None
     for nome in nomes:
-        barras, recusas = _montar(s, bordas, nome, todas, obstaculos)
+        barras, recusas = _montar(s, bordas, nome, todas, obstaculos, v)
         pior = max((x for b in barras for x in _aproveitamentos(b, barras, v)), default=0.0)
         nota = (len(recusas), max(pior, 1.0 + 1e-6))                 # menos bordas sem requadro primeiro; entre os que passam, o mais leve
         if melhor is None or nota < melhor[0]:
@@ -176,6 +176,16 @@ def no_caminho(s, edificio, minhas: set, altura: float) -> list[tuple[str, objec
     return saida
 
 
+def livre_do_chumbador(v: dict) -> float:
+    """m, da face da viga de concreto à barra que corre na frente dos chumbadores da placa: a chapa, a ponta deles e a chave (D-3480)."""
+    from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.geometria.pecas_de_aco import rosca_do_chumbador
+    from estructo.modelo import pecas_soldadas as ps
+    grupo = ps.ParafusosMetalicos(diametro=v["parafuso_requadro"], tipo=ps.PARABOLT)
+    d, t = PARAFUSOS[v["parafuso_requadro"]][0], v["t_requadro"]
+    return (max(rosca_do_chumbador(grupo, t), t + d) + d) / 1000.0
+
+
 def _embaixo(forma, apoios) -> list:
     from shapely.geometry import box
     return [x for x in apoios if forma.intersection(box(x.s - x.viga.meia, x.t0, x.s + x.viga.meia, x.t1)).area > 1e-6]
@@ -187,7 +197,7 @@ def viga(s, b: BarraDoRequadro):
 
 
 # --- as barras ---------------------------------------------------------------------------------------------------------------------
-def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequadro], list[str]]:
+def _montar(s, bordas, nome: str, todas, obstaculos, v: dict) -> tuple[list[BarraDoRequadro], list[str]]:
     from shapely.geometry import LineString, Point, box
 
     from estructo.modelo.perfis_metalicos import perfil
@@ -225,6 +235,8 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
             raise _NaoCabe(f"ele esbarra em {choque}")
     for k, lado, borda, y0, y1 in bordas:
         eixo = borda + (larg / 2 if lado else -larg / 2)
+        # AS.6i (D-4430): a travessa corre na frente dos chumbadores das barras que chegam à viga de concreto
+        ate_a_mesa = lambda x: NA_FACE if x.viga.perfil else livre_do_chumbador(v)  # noqa: B023
         novas, lados = [], []
         try:
             for sinal, lateral in ((-1, y0), (1, y1)):
@@ -234,8 +246,10 @@ def _montar(s, bordas, nome: str, todas, obstaculos) -> tuple[list[BarraDoRequad
                 if not antes or not depois:
                     raise _NaoCabe("falta uma viga de um dos lados dela")
                 m, n = max(antes, key=lambda x: x.s), min(depois, key=lambda x: x.s)
-                if eixo - larg / 2 < m.s + m.viga.meia + NA_FACE or eixo + larg / 2 > n.s - n.viga.meia - NA_FACE:
-                    raise _NaoCabe("a borda está perto demais de uma viga; leve-a até o eixo da viga ou afaste-a")
+                if eixo - larg / 2 < m.s + m.viga.meia + ate_a_mesa(m) or eixo + larg / 2 > n.s - n.viga.meia - ate_a_mesa(n):
+                    longe = 1000 * (larg + max(ate_a_mesa(x) for x in (m, n)))
+                    raise _NaoCabe("a borda está perto demais de uma viga; leve-a até o eixo da viga ou afaste-a" + (
+                        "" if m.viga.perfil and n.viga.perfil else f" {longe:.0f} mm da face da de concreto, para os chumbadores"))
                 perto = []
                 for tb, s0, s1, meia, quem in ao_longo:              # a viga que já corre rente à abertura serve
                     fora = sinal * (tb - lateral)

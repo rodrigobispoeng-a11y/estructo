@@ -140,12 +140,34 @@ def test_so_o_mesmo_perfil_em_cima_continua_o_pilar(em_cima, girada, fim):
     topo = np.array(x.pontas[0].o) - 0.123 * np.array(x.pontas[0].X) + [0, 0, MEIA]
     # sem giro, a alma da barra em pé fica no plano de um dos eixos; o giro que serve é o que a põe na direção da viga
     for angulo in (0.0, math.pi / 2):
-        b = bm.BarraMetalica("B1", "em_cima", tuple(topo), tuple(topo + [0, 0, 0.6]), em_cima, angulo=angulo)
+        b = bm.BarraMetalica("B1", "em_cima", tuple(topo), tuple(topo + [0, 0, 3.0]), em_cima, angulo=angulo)
         g.e.barras_metalicas = [b]
         alma = next(q for q in prismas(g.e, ids={"em_cima"})).R[:, 2]
         if (abs(float(alma @ np.array(x.pontas[0].X))) > 0.99) is girada:
             break
     assert next(y for y in lp.lugares(g.e) if y.pecas == x.pecas).fim_do_pilar == fim
+
+
+@pytest.mark.parametrize("em_cima, fim", (("HP 250 × 62,0", None), ("HP 200 × 53,0", 0.0)))
+def test_o_pilar_que_muda_de_perfil_no_piso_acaba_ali(em_cima, fim):
+    """Um pilar só, com dois lances. O HP 200 (d 204) tem as mesas a 21 mm das do HP 250: no mezanino, atrás da fila de cima, não há mesa."""
+    g = galpao()
+    for q in g.e.pilares:
+        q.lances[1].perfil = em_cima
+    do_mezanino = {v.id for v in g.e.pavimentos[1].vigas}
+    por = {x.pecas: x.fim_do_pilar for x in lp.lugares(g.e) if x.no == lgp.MESA}
+    assert {f for q, f in por.items() if q[0] in do_mezanino} == {fim} and {f for q, f in por.items() if q[0] not in do_mezanino} == {0.0}
+
+
+def test_um_toco_do_mesmo_perfil_so_acrescenta_a_altura_dele():
+    g = galpao()
+    x = next(x for x in lp.lugares(g.e) if x.fim_do_pilar is not None)
+    topo = np.array(x.pontas[0].o) - 0.123 * np.array(x.pontas[0].X) + [0, 0, MEIA]
+    achados = set()
+    for angulo in (0.0, math.pi / 2):
+        g.e.barras_metalicas = [bm.BarraMetalica("B1", "toco", tuple(topo), tuple(topo + [0, 0, 0.03]), "HP 250 × 62,0", angulo=angulo)]
+        achados.add(next(y for y in lp.lugares(g.e) if y.pecas == x.pecas).fim_do_pilar)
+    assert achados == {0.0, 30.0}                                                            # girado, ele não é o pilar
 
 
 @pytest.mark.parametrize("rebaixo", (0.33, 0.1))

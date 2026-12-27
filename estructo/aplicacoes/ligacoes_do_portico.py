@@ -448,25 +448,35 @@ def fim_do_pilar(dos, lado: dict | None = None, dif: DoisLados | None = None) ->
 
 
 def _ate_o_fim(e, pilar: str) -> float | None:
-    """mm, do topo da viga ao fim do pilar, de 5 em 5 e para baixo; nada quando ele vai a outro nível ou o mesmo perfil continua nele."""
+    """mm, do topo da viga ao fim do pilar, de 5 em 5 e para baixo; nada quando ele vai a outro nível. Sobe do lance em que a viga chega, de peça em peça,
+    enquanto a de cima continua a de baixo."""
     lidas = getattr(gl._LIDAS, "por_id", None) or {}  # noqa: SLF001
-    pontas = [(p, q) for q in lidas.get(pilar, ()) for p, _n in gl._pontas(q)]  # noqa: SLF001
-    if not pontas:
+    subindo = lambda q: sorted(gl._pontas(q), key=lambda x: float(x[0] @ e.Z))  # noqa: E731, SLF001
+    nivel = float(e.o @ e.Z)
+    lance = max((q for q in lidas.get(pilar, ()) if float(subindo(q)[0][0] @ e.Z) <= nivel), key=lambda q: float(subindo(q)[0][0] @ e.Z), default=None)
+    if lance is None:
         return None
-    ponta, de_baixo = max(pontas, key=lambda x: float(x[0] @ e.Z))
     alto = e.faces(0.0)[1] if e.mesas else 500 * secao(e.q.nome).h
-    fim = 1000 * float((ponta - e.o) @ e.Z) - alto
-    if fim >= PILAR_SEGUE or any(_continua(de_baixo, ponta, q, p) for i, qs in lidas.items() if i != pilar for q in qs for p, n in gl._pontas(q) if n[2] < -0.9):  # noqa: SLF001
-        return None
-    return 5.0 * math.floor((fim + 0.5) / 5) + 0.0
+    while True:
+        ponta = subindo(lance)[1][0]
+        fim = 1000 * float((ponta - e.o) @ e.Z) - alto
+        if fim >= PILAR_SEGUE:
+            return None
+        segue = next((q for qs in lidas.values() for q in qs if q is not lance and _continua(lance, q, e.Z)), None)
+        if segue is None:
+            return 5.0 * math.floor((fim + 0.5) / 5) + 0.0
+        lance = segue
 
 
-def _continua(q, ponta, r, p) -> bool:
-    """Se a barra `r`, que começa em `p`, segue o pilar `q`, que acaba em `ponta`, com as mesas e a alma no mesmo plano: é o que há atrás dos parafusos."""
-    a, b = pf.perfil(q.nome), pf.perfil(r.nome)
-    d = np.asarray(p) - np.asarray(ponta)
-    return math.dist(p, ponta) < 0.1 and abs(float(q.R[:, 2] @ r.R[:, 2])) > math.cos(TORTA) and a.forma == b.forma and \
-        1000 * max(abs(float(d @ q.R[:, 1])), abs(float(d @ q.R[:, 2]))) + abs(a.h - b.h) / 2 <= MESMO_PILAR and b.b >= a.b - 2 * MESMO_PILAR
+def _continua(q, r, sobe) -> bool:
+    """Se a peça `r` começa onde o pilar `q` acaba, com as mesas e a alma no mesmo plano: é o que há atrás dos parafusos."""
+    (ponta, sai), (p, desce) = (max(gl._pontas(q), key=lambda x: float(x[0] @ sobe)), min(gl._pontas(r), key=lambda x: float(x[0] @ sobe)))  # noqa: SLF001
+    if math.dist(p, ponta) > 0.1 or float(sai @ desce) > -math.cos(TORTA) or abs(float(q.R[:, 2] @ r.R[:, 2])) < math.cos(TORTA):
+        return False
+    a, b, h = pf.perfil(q.nome), pf.perfil(r.nome), q.R[:, 2]
+    faces = [sorted(float((c + v * x.R[:, 2]) @ h) for v in gl._faces_em(x, float((c - x.origem) @ x.R[:, 0]))) for x, c in ((q, ponta), (r, p))]  # noqa: SLF001
+    fora = max(abs(float((p - ponta) @ q.R[:, 1])), *(abs(x - y) for x, y in zip(*faces)))
+    return a.forma == b.forma and 1000 * fora <= MESMO_PILAR and b.b >= a.b - 2 * MESMO_PILAR
 
 
 def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:

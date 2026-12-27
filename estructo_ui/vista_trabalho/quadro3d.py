@@ -15,6 +15,8 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPixmap, QPolygonF
 from PySide6.QtWidgets import QWidget
 
 from estructo.aplicacoes import estrutura_3d as e3
+from estructo.aplicacoes import face_no_3d as fc
+from estructo.aplicacoes import lancar_pecas as lp
 from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.modelo import nos_metalicos as nm
 from estructo.unidades import em_apresentacao, formatar_numero, unidade_de_apresentacao
@@ -25,7 +27,7 @@ from estructo_ui.vista_trabalho import quadro as qd
 from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
 
 NO, MOVER = "no", "mover_no"
-PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3}
+PONTOS = {qd.BARRA: 2, NO: 1, MOVER: 2, qd.AJUSTE_1: 1, qd.AJUSTE_2: 2, qd.AJUSTE_3: 3, qd.PARAFUSOS: 2}
 CORES_DOS_EIXOS = ("#C0504D", "#4E9A57", "#4472C4")
 NO_PX = 8.0
 NOMES_PX = 70.0                               # tamanho na tela da barra mediana a partir do qual os rótulos aparecem
@@ -78,6 +80,11 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self._fundo, self._estado_pintado = None, None
         self._iniciar_alcas()
         self.centro_de_gravidade: tuple | None = None         # AS.8: das peças escolhidas, em m
+        # AS.7e: os furos e parafusos na face apontada. `faces` é de quem tem o edifício; a face fica até outra ser apontada, e parada com o primeiro ponto dado
+        self.faces: fc.Faces | None = None
+        self.face: fc.Face | None = None
+        self.grade_de_parafusos = None                        # pontos na face → lugares e raio
+        self.pontos_do_grupo, self.grupo_em_circulo = 1, False
 
     # --- o que a janela usa igual nos dois quadros --------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -97,7 +104,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
 
     def definir_ferramenta(self, nome: str) -> None:
         if nome != self.ferramenta:
-            self.ferramenta, self.marcados, self.apontado = nome, [], None
+            self.ferramenta, self.marcados, self.apontado, self.face = nome, [], None, None
         self.setCursor(Qt.CursorShape.ArrowCursor if nome in qd.ESCOLHEM else Qt.CursorShape.CrossCursor)
         self.update()
 
@@ -130,7 +137,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         if self.ferramenta not in PONTOS:
             return
         self.marcados.append(tuple(ponto))
-        if len(self.marcados) >= PONTOS[self.ferramenta]:
+        if len(self.marcados) >= (self.pontos_do_grupo if self.ferramenta == qd.PARAFUSOS else PONTOS[self.ferramenta]):
             prontos, self.marcados = self.marcados, []
             if self.ferramenta == qd.BARRA:
                 self.marcados = [prontos[-1]]
@@ -237,6 +244,9 @@ class Quadro3D(AlcasDoQuadro, QWidget):
 
     def apontar(self, pos, modificadores=Qt.KeyboardModifier.NoModifier) -> None:
         camera = self._camera()
+        if self.ferramenta == qd.PARAFUSOS:
+            self._apontar_na_face((pos.x(), pos.y()))
+            return
         self.apontado = None if self.ferramenta in qd.ESCOLHEM and self.alca is None else e3.apontar(
             self.outras or self.conteudo, camera, (pos.x(), pos.y()), self.ultimo_ponto, plano=self.plano, cota=self.cota, divisoes=self.divisoes,
             preso=bool(modificadores & Qt.KeyboardModifier.ShiftModifier) and self.ultimo_ponto is not None, fixo=self.fixo_da_alca)
@@ -244,10 +254,24 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.cursorMudou.emit(self._texto_do_cursor())
         self.update()
 
+    def _apontar_na_face(self, q) -> None:
+        if not self.marcados:
+            self.face = self.faces.com_os_cantos(self._camera(), q) if self.faces is not None else None
+        self.apontado = fc.apontar(self.face, self._camera(), q, self.ultimo_ponto, self.grupo_em_circulo) if self.face is not None else None
+        self.cursorMudou.emit(self._texto_do_cursor())
+        self.update()
+
+    @property
+    def cursor_na_face(self):
+        return self.face.vista.no_plano(self.apontado.ponto)[:2] if self.face is not None and self.apontado is not None else None
+
     def _texto_do_cursor(self) -> str:
         a = self.apontado
         if a is None:
             return ""
+        if self.ferramenta == qd.PARAFUSOS:
+            x, y = self.cursor_na_face
+            return f"{self.face.nome}   x {1000 * x + 0.0:.0f}   y {1000 * y + 0.0:.0f} mm   {a.tipo}".rstrip()
         x, y, z = a.ponto
         return f"X {_m(x)}   Y {_m(y)}   Z {_m(z)} m" + (f"   {a.tipo} {a.nome}".rstrip() if a.tipo else "")
 
@@ -261,7 +285,7 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         p.drawPixmap(0, 0, self._fundo)
         self._destaque(p)
         self._centro_de_gravidade(p)
-        self._traco(p)
+        self._traco_do_grupo(p) if self.ferramenta == qd.PARAFUSOS else self._traco(p)
         self._desenhar_alcas(p)
         self.editor.pintar(p)
         lgr.pintar_ordem(self, p, self._t)
@@ -637,6 +661,55 @@ class Quadro3D(AlcasDoQuadro, QWidget):
             if not len(pontos):                             # MET.34d: o tubo curvo só tem linhas nas pontas
                 return 0.0
         return max(0.0, float((pontos @ eixo).max()) + (self.width() / 2 - a.x()) * n[0] + (self.height() / 2 - a.y()) * n[1])
+
+    def _traco_do_grupo(self, p) -> None:
+        """AS.7e: a face em uso, com os eixos dela, e o que o próximo clique lança."""
+        if self.face is None:
+            return
+        vista, a = self.face.vista, self.cursor_na_face
+        fundo = QColor(CORES.ambar)
+        fundo.setAlpha(28)
+        p.setBrush(fundo)
+        p.setPen(qd._caneta(CORES.ambar, 1.4))  # noqa: SLF001
+        p.drawPolygon(QPolygonF([self._t(q) for q in self.face.no_espaco]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        qd.desenhar_scu(p, vista, self._t, False)
+        dados = [vista.no_plano(q)[:2] for q in self.marcados]
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(CORES.ambar))
+        for q in self.marcados:
+            p.drawEllipse(self._t(q), 4, 4)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        if a is None:
+            return
+        texto = f"{1000 * a[0] + 0.0:.0f}; {1000 * a[1] + 0.0:.0f}"
+        if dados:
+            de, raio = dados[-1], math.dist(dados[-1], a)
+            p.setPen(qd._caneta(CORES.ambar, 1.2, Qt.PenStyle.DashLine))  # noqa: SLF001
+            if self.grupo_em_circulo:
+                p.drawPolygon(self._circulo_na_face(de, raio, 48))
+                p.drawLine(self._t(vista.no_espaco(*de)), self._t(vista.no_espaco(*a)))
+            else:
+                p.drawPolygon(QPolygonF([self._t(vista.no_espaco(*q)) for q in lp.retangulo(de, a)]))
+            texto = f"Raio {1000 * raio:.0f} mm" if self.grupo_em_circulo else lp.medidas(de, a)
+        if self.grade_de_parafusos is not None:
+            lugares, raio = self.grade_de_parafusos([*dados, a])
+            p.setPen(qd._caneta(CORES.ambar, 1.6))  # noqa: SLF001
+            for q in lugares:
+                p.drawPolygon(self._circulo_na_face(q, max(raio, 3.0 / self.camera.escala)))
+        q = self._t(self.apontado.ponto)
+        marca = {"Centro": "Cruzamento", "Furo": "Cruzamento", "Eixo": "", "": ""}.get(self.apontado.tipo, self.apontado.tipo)
+        if marca:
+            qd.QuadroVista._marca(self, p, q, marca)  # noqa: SLF001
+        else:
+            p.setPen(qd._caneta(CORES.ambar, 1.6))  # noqa: SLF001
+            p.drawLine(QPointF(q.x() - 7, q.y()), QPointF(q.x() + 7, q.y()))
+            p.drawLine(QPointF(q.x(), q.y() - 7), QPointF(q.x(), q.y() + 7))
+        qd.QuadroVista._etiqueta(self, p, QPointF(q.x() + 16, q.y() + 14), f"{texto}  {self.apontado.tipo}".rstrip())  # noqa: SLF001
+
+    def _circulo_na_face(self, centro, raio: float, n: int = 24) -> QPolygonF:
+        return QPolygonF([self._t(self.face.vista.no_espaco(centro[0] + raio * math.cos(2 * math.pi * k / n), centro[1] + raio * math.sin(2 * math.pi * k / n)))
+                          for k in range(n)])
 
     def _traco(self, p) -> None:
         a = self.apontado

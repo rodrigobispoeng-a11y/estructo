@@ -170,7 +170,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self.painel_pecas.mudou.connect(self._ao_mudar_as_pecas)
         self.painel_pecas.fechar.connect(lambda: self.usar(qd.SELECIONAR))
         self.painel_pecas.hide()
-        self.quadro_plano.grade_de_parafusos = self._grade_de_parafusos
+        self.quadro_plano.grade_de_parafusos = self.quadro_3d.grade_de_parafusos = self._grade_de_parafusos
         self.propriedades = Inspector()                    # MET.27: o mesmo conteúdo do painel Propriedades do modelador
         self._de_propriedades = None
         self._reler = QTimer(self)
@@ -541,7 +541,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
             self.acoes[ferramenta].setChecked(True)
             self.abrir_3d()
             return
-        if self.em_3d and (macro or ferramenta in (qd.PLANO_2, qd.PLANO_3, *qd.DE_PECAS)) and self.vista is not None:
+        if self.em_3d and (macro or ferramenta in (qd.PLANO_2, qd.PLANO_3, qd.CHAPA, qd.CONTORNO)) and self.vista is not None:
             self.acoes[ferramenta].setChecked(True)
             self.abrir_vista(self.vista)
             if self.quadro.ferramenta == ferramenta or self.tipo_da_macro == ferramenta:
@@ -551,16 +551,18 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self.macro = None
         self.tipo_da_macro = ferramenta if macro else ""
         self.painel.setVisible(macro)
-        self.painel_pecas.setVisible(ferramenta in qd.DE_PECAS and not self.em_3d)
+        self.painel_pecas.setVisible(ferramenta in qd.DE_PECAS and (not self.em_3d or ferramenta == qd.PARAFUSOS))
+        if ferramenta in qd.DE_PECAS:
+            self.painel_pecas.abrir(ferramenta, self.em_3d)
         self._mostrar_ou_nao_propriedades()
+        self._dica_da_coordenada(ferramenta)
         if self.em_3d:
             self.quadro.definir_ferramenta(ferramenta)
             self.acoes[ferramenta].setChecked(True)
             self.rotulo_instrucao.setText(m3.INSTRUCAO[ferramenta])
+            self._ao_mudar_as_pecas()
             self._direta_pela_selecao()
             return
-        if ferramenta in qd.DE_PECAS:
-            self.painel_pecas.abrir(ferramenta)
         if macro:
             self._sugerir_repeticao()
             self.painel.abrir(ferramenta)
@@ -876,14 +878,14 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         except cm.ComandoRecusado:
             return [], 0.0
 
-    def lancar_peca(self, ferramenta: str, pontos) -> bool:
-        """`pontos` no plano da vista: os cantos da chapa, os vértices do contorno ou os da distribuição dos furos e parafusos."""
+    def lancar_peca(self, ferramenta: str, pontos, vista=None) -> bool:
+        """`pontos` no plano da vista: os cantos da chapa, os vértices do contorno ou os da distribuição dos furos e parafusos. `vista`: a da face, no 3D."""
         painel = self.painel_pecas
         if ferramenta == qd.PARAFUSOS and not painel.valido():
             self.avisar("Corrija as medidas do painel.")
             return False
         try:
-            feito = lp.parafusos(self.edificio, self.vista, pontos, painel.dos_parafusos()) if ferramenta == qd.PARAFUSOS else \
+            feito = lp.parafusos(self.edificio, vista or self.vista, pontos, painel.dos_parafusos()) if ferramenta == qd.PARAFUSOS else \
                 lp.chapa(self.edificio, self.vista, lp.retangulo(*pontos) if ferramenta == qd.CHAPA else pontos, painel.da_chapa())
         except cm.ComandoRecusado as recusa:
             self.avisar(f"Não lançado: {recusa}.")
@@ -1261,7 +1263,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         criando = not self.painel.isHidden() and self.macro is None or not self.painel_pecas.isHidden() or \
             not self.painel_ligacao.isHidden() or not self.painel_ajuste.isHidden() or not self.painel_chapas.isHidden()
         self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
-        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden() and self.painel_chapas.isHidden())
+        self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden() and self.painel_chapas.isHidden() and
+                                   self.painel_pecas.isHidden())
         self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- layers (IU.LM1) --------------------------------------------------------------------------------------------------

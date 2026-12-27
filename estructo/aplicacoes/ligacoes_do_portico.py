@@ -37,6 +37,7 @@ TORTA = 0.02                     # tangente: a viga mais inclinada que isto não
 PERTO = 0.02                     # m, entre os eixos das duas vigas opostas, ao longo da viga que as apoia
 MESMO_NIVEL = 0.005              # m, entre as vigas dos dois lados do pilar que recebem o mesmo detalhe e a mesma conta
 NO_TOPO = 1.0                    # m, da cumeeira à ponta de viga ligada a um pilar embaixo dela
+EM_VOLTA_DO_NO = 1.5              # m, da face do apoio às peças do lado oposto, com o painel
 MESMO_PAINEL = gp.MESMO_PAINEL    # m, entre as que dividem o painel da alma dele, em qualquer altura
 SEMELHANTES = 0.30               # um lugar entra no grupo se os esforços dele não ficam mais que isto abaixo da envoltória
 MIUDO = 0.05                     # diferença, em relação à resistência do perfil, que não separa ninguém
@@ -250,6 +251,7 @@ def lugares(edificio) -> list[Lugar]:
             x = _emenda(edificio, i, j)
             if x is not None and not any(k in (i, j) and math.dist(o, x.ponto) < 0.6 for k, o in apoiados):
                 saida.append(x)
+        saida = _sem_a_que_passa(saida, lidas)
         # o nó quase simétrico troca de sentido com pouca mudança de ângulo: vale o da ligação que já o tem
         ja = {tuple(q.pecas) for y in edificio.ligacoes_projeto if y.no == lgp.TRELICA for q in y.lugares}
         nos = [_virado(x) if x.pecas not in ja and (x.pecas[0], *reversed(x.pecas[1:])) in ja else x for x in _nos_de_trelica(edificio, todas, lidas, ids)]
@@ -258,6 +260,20 @@ def lugares(edificio) -> list[Lugar]:
     saida = [x for x in saida if not (len(x.pecas) == 2 and x.pontas and not x.barras and todas[x.pecas[1]][0] != ps.PILAR and x.no != lgp.EMENDA and all(
         any(p.peca == q.peca and math.dist(p.o, q.o) < 0.6 and np.dot(p.X, q.X) > 0.9 for q in no_pilar) for p in x.pontas))]
     return sorted(_com_forma(saida), key=lambda x: (round(x.ponto[2], 2), round(x.ponto[1], 2), round(x.ponto[0], 2), x.pecas))
+
+
+def _sem_a_que_passa(dos: list[Lugar], lidas) -> list[Lugar]:
+    """No encontro lido nos dois sentidos, a peça que passa não se liga à que termina nela: fica só o lugar da que tem a ponta mais perto do eixo da outra."""
+    def passa(x: Lugar) -> float:
+        """m, da ponta da peça ao eixo do apoio."""
+        o, (i, j) = np.array(x.ponto), x.pecas
+        ponta = min((p for q in lidas[i] for p, _n in gl._pontas(q)), key=lambda p: math.dist(p, o))  # noqa: SLF001
+        eixos = [(p, n) for q in lidas[j] for p, n in gl._pontas(q)]  # noqa: SLF001
+        return min(float(np.linalg.norm(np.cross(ponta - p, n))) for p, n in eixos)
+
+    por = {x.pecas: x for x in dos if len(x.pecas) == 2 and x.no != lgp.EMENDA}
+    fora = {x.pecas for x in por.values() if (y := por.get(x.pecas[::-1])) is not None and math.dist(x.ponto, y.ponto) < 0.6 and passa(x) > passa(y) + PERTO}
+    return [x for x in dos if x.pecas not in fora]
 
 
 def _segue_na_linha(edificio, lidas, i: str, j: str, nos: list[gp.No]) -> bool:
@@ -764,6 +780,23 @@ def opostas(dos: list[Lugar], desnivel: float = MESMO_NIVEL, todas: bool = False
                 usadas |= {i, j}
                 pares.append(tuple(sorted((pontas[i], pontas[j]), key=lambda q: q[0].embaixo(q[1]))))
     return pares
+
+
+def opostas_da_viga(edificio, viga: str, apoio: str) -> list[DoisLados]:
+    """O que `viga` e cada uma das que chegam do lado oposto do mesmo apoio têm de diferente, com `viga` primeiro; só se leem as peças perto do nó (AS.3c)."""
+    todas = ps.pecas(edificio)
+    with gl.lidas(edificio, ids={viga, apoio}):
+        meu = _na_face(edificio, todas, viga, apoio)
+    if meu is None or not meu.calculavel:
+        return []
+    de, ate, perto = [c - EM_VOLTA_DO_NO for c in meu.ponto], [c + EM_VOLTA_DO_NO for c in meu.ponto], [meu]
+    with gl.lidas(edificio, perto=(np.array(de), np.array(ate))):
+        for i, qs in gl._LIDAS.por_id.items():  # noqa: SLF001
+            if i not in (viga, apoio) and todas[i][0] != ps.PILAR and any(
+                    all(baixo <= b and a <= alto for baixo, alto, a, b in zip(*q.caixa, de, ate)) for q in qs):
+                x = _na_face(edificio, todas, i, apoio)
+                perto += [x] if x is not None else []
+    return [_dois_lados(a, b) if a[0] is meu else _dois_lados(b, a) for a, b in opostas(perto, MESMO_PAINEL) if (a[0] is meu) != (b[0] is meu)]
 
 
 # --- vigas opostas de perfis ou níveis diferentes (MET.29d, D-3266) -------------------------------------------------------

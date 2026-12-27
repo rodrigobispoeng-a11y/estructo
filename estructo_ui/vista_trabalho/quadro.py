@@ -125,6 +125,8 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
         self.ultimo_clique = None
         self.editor = Editor(self, lambda q: self.na_tela(self.conteudo.vista.no_plano(q)[:2]))
+        from estructo_ui.vista_trabalho.soldar import Simbolos
+        self.simbolos = Simbolos(self)                        # MET.41
 
     # --- conteúdo -------------------------------------------------------------------------------------------------
     def definir_conteudo(self, conteudo, enquadrar: bool = False) -> None:
@@ -181,7 +183,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
 
     def mousePressEvent(self, ev) -> None:  # noqa: N802
         self.setFocus()
-        if self.editor.apertar(ev):
+        if self.simbolos.apertar(ev) or self.editor.apertar(ev):
             return
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = ev.position()
@@ -213,7 +215,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
             self._centro = (self._centro[0] - d.x() / self._escala, self._centro[1] + d.y() / self._escala)
             self.update()
             return
-        if self.editor.mover(ev):
+        if self.simbolos.mover(ev) or self.editor.mover(ev):
             return
         self.apontar(ev.position(), ev.modifiers())
 
@@ -331,6 +333,7 @@ class QuadroVista(AlcasDoQuadro, QWidget):
         self._desenhar_alcas(p)
         if self.alca is not None and self.captura is not None:
             self._marca(p, self.na_tela(self.captura.ponto), self.captura.tipo)
+        self.simbolos.pintar(p)
         self.editor.pintar(p)
         if self.ordem:
             from estructo_ui.vista_trabalho.ligar import pintar_ordem

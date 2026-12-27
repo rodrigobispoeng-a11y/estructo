@@ -736,3 +736,17 @@ def test_contraventamento_nao_perde_a_forca_da_diagonal():
         lj.reler(lida, x, do_portico=True)
     with pytest.raises(lm.LigacaoInvalida, match="não vem do pórtico"):
         lj.com_lugares(lida, x, [q.pecas for q in lugares[:2]])
+
+
+def test_resultado_guardado_com_cantos_vivos_fica_desatualizado():
+    """D-3697: a assinatura muda na entrada com enrijecedor de cantos vivos, também quando só a viga do outro lado o tem, e em nenhuma outra."""
+    import hashlib
+
+    def antiga(d):
+        return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+    for d, muda in (({"enrijecedores": 10.0, "chanfro": 25.0}, False), ({"enrijecedores": 0.0, "chanfro": 0.0}, False), ({}, False), ({"enrijecedores": 10.0}, True),
+                    ({"enrijecedores": 10.0, "chanfro": 0.0}, True), ({"enrijecedores": 10.0, "chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False),
+                    ({"enrijecedores": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 0.0}}, True), ({"chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, True),
+                    ({"chanfro": 30.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False)):
+        assert (lgp.assinatura(d) != antiga(d)) is muda, d

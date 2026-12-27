@@ -73,7 +73,8 @@ CATEGORIAS_DE_FABRICA = (
     ("Dobrados a frio", (("U simples", (pf.U_DOBRADO,)), ("U enrijecido (Ue)", (pf.UE_DOBRADO,)))),
     ("Tubos", (("Quadrados e retangulares", (pf.TUBO_RETANGULAR,)), ("Circulares", (pf.TUBO_CIRCULAR,)))),
     ("Barras redondas", (("Tirantes", (pf.REDONDA,)),)),
-    ("Compostos", (("Dupla cantoneira", tuple(pf.DUPLA_CANTONEIRA.values())), ("Dois U pelas costas", tuple(pf.DUPLO_U.values())),
+    ("Compostos", (("Dupla cantoneira", tuple(pf.DUPLA_CANTONEIRA.values())), ("Duas cantoneiras em U", (pf.PAR_EM_U,)),
+                   ("Dois U pelas costas", tuple(pf.DUPLO_U.values())),
                    ("Caixão de dois U", (pf.CAIXAO_U,)),
                    ("Caixão de dois Ue", (pf.CAIXAO_UE,)))),
 )
@@ -501,6 +502,13 @@ def completar(projeto) -> None:
         else:
             perfis, acos = _PERFIS_DO_PROJETO | perfis, _ACOS_DO_PROJETO | acos
         _mudar_projeto(perfis, acos)
+
+
+def acrescentar(perfis: list[PerfilProprio]) -> None:
+    """AS.2i: os perfis que um arquivo lido traz e o catálogo não tem. O nome que já existe fica com as medidas dele; o projeto só leva os que usa."""
+    novos = {d.nome: d for d in perfis if d.nome not in pf.catalogo()}
+    if novos:
+        _mudar_projeto(_PERFIS_DO_PROJETO | novos, _ACOS_DO_PROJETO)
 
 
 def assumir(projeto) -> None:

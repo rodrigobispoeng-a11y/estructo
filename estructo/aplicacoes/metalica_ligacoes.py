@@ -376,12 +376,13 @@ def _contraventamento(o, f: _Folha, oc, n: mc.No, com_corte: bool = True) -> Non
         base = c0 + g * lado * (borda + 7.0 * f.mm * 1000)
         for p, q_ in zip(marcos, marcos[1:]):
             if q_ - p > 1.0:
-                f.cota(f.p(c0 + e * p + g * lado * borda), f.p(c0 + e * q_ + g * lado * borda), tuple(g * lado), 7.0 * f.mm, 0.0, texto=f"{q_ - p:.0f}")
+                acima = 4.5 if n.requadro and q_ - p < 2.0 * f.mm * 1000 else 0.0            # a folga da ponta: o número não cabe ao lado do outro
+                f.cota(f.p(c0 + e * p + g * lado * borda), f.p(c0 + e * q_ + g * lado * borda), tuple(g * lado), (7.0 + acima) * f.mm, 0.0, texto=f"{q_ - p:.0f}")
         oc.caixa(*_caixa(f, [base, base + e * furos[-1], base + g * lado * 3.0 * f.mm * 1000]))
         if n.em_tubo and k_:                                 # as duas metades da mesma barra: as chamadas de uma valem para a outra
             continue
         alvo = c0 + e * (longe - 0.35 * BARRA_ALEM) - g * lado * (-min(w) if lado > 0 else max(w))
-        chamadas.append((["CONTRAVENTAMENTO", v.perfil], alvo, e * 0.5 - g * lado))
+        chamadas.append((["REQUADRO" if n.requadro else "CONTRAVENTAMENTO", v.perfil], alvo, e * 0.5 - g * lado))
         b = max(bs, key=lambda b: float((b.p - dela) @ d))
         q = b.p - n.ponto
         chamadas.append((_textos(bs), np.array([q @ x, q @ y]) - g * lado * 0.7 * b.ø, -g * lado - e * 0.4))
@@ -456,7 +457,7 @@ def _ao_longo(f: _Folha, n: mc.No, corpos, para, a) -> None:
     _parafusos_da_vista(f, n, n.parafusos, x, y)
     pe = f.p((float(q[:, 0].min()), float(q[:, 1].min())))
     f.em(0.0, 0.0)
-    f.texto(N_SUBTITULO, "VISTA AO LONGO DO " + _nome_do_apoio(n), (pe[0], pe[1] - 5.0 * f.mm), alinhar="esquerda")
+    f.texto(N_SUBTITULO, ("VISTA AO LONGO DA " if n.apoio.elemento == pd.VIGA else "VISTA AO LONGO DO ") + _nome_do_apoio(n), (pe[0], pe[1] - 5.0 * f.mm), alinhar="esquerda")
 
 
 def _rasgo(n: mc.No, q) -> float:
@@ -468,7 +469,7 @@ def _rasgo(n: mc.No, q) -> float:
 
 
 def _nome_do_apoio(n: mc.No) -> str:
-    return {pd.PILAR: "PILAR", pd.VIGA: "VIGA", mc.fb.TRELICA: "BANZO", mc.fb.BARRA: "CONTRAVENTAMENTO"}.get(n.apoio.elemento, "PERFIL")
+    return {pd.PILAR: "PILAR", pd.VIGA: "VIGA", mc.fb.TRELICA: "BANZO", mc.fb.BARRA: "PERFIL" if n.requadro else "CONTRAVENTAMENTO"}.get(n.apoio.elemento, "PERFIL")
 
 
 def _para_fora(n: mc.No, v: mc.Peca) -> np.ndarray:

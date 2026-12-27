@@ -112,6 +112,11 @@ class ParametrosLaje:
     # VI.11e3s (D-2644, critério `lajes_nervurada_linha_do_pilar_tqs`): o positivo da linha do pilar sem viga, onde faltam cubetas, armado
     # na faixa maciça dela, como as faixas FAP do TQS; desligado: metade para cada nervura vizinha
     linha_do_pilar_separada: bool = False
+    # VI.11l4 (D-4330, critério `lajes_nervurada_capitel_faixas_tqs`): o negativo do capitel da nervurada pelo pico de cada linha da
+    # grelha, em faixas de arranjo constante; falso, o momento médio na largura do capitel. Bitolas e largura mínima do negativo sobre o pilar
+    capitel_em_faixas: bool = False
+    bitolas_pilar: tuple = ()
+    largura_minima_pilar: float = 0.30              # m
     negativo_percentuais: tuple | None = None    # (%M1, %M2, %C1, %C2) das faixas negativas; None: o maior momento
     # PRE.8e (D-3310): a vigota treliçada do edifício pré-moldado: cobrimento da peça (m) nas barras da vigota e o fck das mínimas, o
     # maior entre a peça e a capa (`fck` leva o menor); None = os da laje

@@ -19,6 +19,7 @@ from estructo.cena3d import (ESMAECIDO, NORMAL, OCULTO, OPACIDADE_FANTASMA, OPAC
                              elemento_da_chave, na_chave, peca_de, planos_do_corte, valor_da_chave)
 from estructo.estilo3d import (CORES_EXTRA, CORES_TIPO, OPACO, RAIO_X, SO_LIGACOES, TIPOS_DE_LIGACAO, WIREFRAME,
                                EstiloVisualizacao, pintura)
+from estructo.geometria.pecas_de_aco import TIPO_CHAPA
 from estructo.geometria.solidos import COR_ACO
 from estructo.geometria.secao_corte import base_do_plano, secoes_da_malha
 from estructo_ui.vista3d import hachura
@@ -58,6 +59,7 @@ TIPOS_FORA_DO_TRIMBLE = ("Cubeta",)
 # frente 199, −y 163, +x 164, topo a meia altura 144 (n·v 0,31), topo e fundo na frontal 165 e 155 (n·v 0,14).
 # Mínimos quadrados: resíduo ≤ 2 em 255; a potência 8 (entre 6 e 11) é a que melhor segue os topos andar a andar.
 AMBIENTE_TRIMBLE = 0.529
+PECA_SOLTA = "Peça do IFC"                                       # `metalica_soltas.TIPO`
 AOS_POUCOS = {"Barra metálica", "Chapa metálica", "Parafusos"}     # MT.2: são milhares; em lotes de até PECAS_POR_LOTE, o comando refaz só o da peça
 PECAS_POR_LOTE = 100
 LOTES_DE_UM_COMANDO = 16                # IU.F162: até quantos lotes à espera as malhas são a resposta de um comando
@@ -275,6 +277,7 @@ class RendererVTK:
         # uma ocorrência do pavimento, 28/11/2026); None = todos
         self.filtro_transparente = None
         self.transparentes: frozenset[str] = frozenset()
+        self.chapas_no_mapa = False             # AS.8c: no mapa por lote a chapa tem a cor da peça em que é soldada
         self.no_mapa = False                    # MET.21c: com o mapa ligado a aresta da barra de aço não cobre a cor dela
         self.apagados: frozenset[str] = frozenset()     # R.12: sem cor no mapa do aproveitamento (vulto fora do clique)
         self.cores: dict[str, tuple] = {}
@@ -811,13 +814,27 @@ class RendererVTK:
                          *self.lotes_corte):
                 if lote.solido is not None and lote.solido.GetVisibility():
                     picker.AddPickList(lote.solido)
-            acertou = picker.Pick(x, y, 0.0, self.ren)
+            soltas = self._soltas_a_medir()                      # AS.2g: fora do clique, mas a medida vale nelas
+            for ator in soltas:
+                ator.PickableOn()
+            try:
+                acertou = picker.Pick(x, y, 0.0, self.ren)
+            finally:
+                for ator in soltas:
+                    ator.PickableOff()
         if not acertou or picker.GetCellId() < 0:
             return None
         celula = picker.GetDataSet().GetCell(picker.GetCellId())
         pts = celula.GetPoints()
         vertices = [tuple(pts.GetPoint(i)) for i in range(pts.GetNumberOfPoints())]
         return tuple(picker.GetPickPosition()), tuple(picker.GetPickNormal()), vertices
+
+    def _soltas_a_medir(self) -> list:
+        lotes = [x for x in self.lotes.values() if x.chave[1] == PECA_SOLTA and self.estados.get(x.chave[0], NORMAL) == NORMAL]
+        contexto = self.lote_contexto                            # transparentes; o vulto e o concreto da armadura seguem fora da medida
+        if not (self.apagados or self.fantasma) and all(p.tipo == PECA_SOLTA for p in contexto.prismas.values()):
+            lotes.append(contexto)
+        return [x.solido for x in lotes if x.solido is not None]
 
     def raio_no_pixel(self, x: int, y: int):
         """N.2b: (origem, direção) do raio de visão pelo pixel (do plano próximo ao distante da câmera)."""
@@ -1317,7 +1334,7 @@ class RendererVTK:
             # transparente vai também a opacidade de cada elemento, no canal alfa (VIS-07)
             # objeto de volumetria (N.2): a cor do material de aparência quando o usuário não pintou o elemento
             tabela = np.array([self.cor_transparente if transparente and self.cor_transparente is not None
-                               else cor_propria(p) or valor_da_chave(p, self.cores, getattr(p, "cor", None)
+                               else self._cor_propria(p) or valor_da_chave(p, self.cores, getattr(p, "cor", None)
                                                                       or (self.estilo.cor(p.tipo) if transparente else cor))
                                for p in prismas], dtype=np.float64)
             if transparente:
@@ -1374,7 +1391,7 @@ class RendererVTK:
         lote.linhas_coloridas = not realce and not curvos and len(m.arestas) > 0 and any(na_chave(p, self.cores) for p in prismas)
         if lote.linhas_coloridas:                 # IU.EX2: sem as faces, a cor do elemento; com elas, só o aço, mais escuro
             padrao = cor if self.escuro else cor_aresta
-            cores = [cor_propria(p) or valor_da_chave(p, self.cores) for p in prismas]
+            cores = [self._cor_propria(p) or valor_da_chave(p, self.cores) for p in prismas]
             tabelas = {"cor": [c or padrao for c in cores],
                        "cor_com_faces": [tuple(FATOR_ARESTA_DO_ACO * x for x in c) if c and getattr(p, "cor", None) == COR_ACO else cor_aresta
                                          for c, p in zip(cores, prismas)]}
@@ -1438,7 +1455,7 @@ class RendererVTK:
         prismas = list(sel.prismas.values())
         if poly is None or not prismas or sel.celulas is None:
             return
-        base = np.array([cor_propria(p) or valor_da_chave(p, self.cores, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
+        base = np.array([self._cor_propria(p) or valor_da_chave(p, self.cores, getattr(p, "cor", None) or self._cor_do_tipo(p.tipo))
                          for p in prismas], dtype=np.float64)
         tabela = np.clip(base * np.array(TINTA_SELECAO), 0.0, 1.0)
         rgb = numpy_to_vtk(np.ascontiguousarray(np.round(tabela[sel.celulas] * 255).astype(np.uint8)), deep=True)
@@ -1536,8 +1553,8 @@ class RendererVTK:
             todos = [p for p in todos if not na_chave(p, self.apagados)]
         # os tipos sem escolha (o concreto translúcido do 3D da armadura, 27/11/2026) vão num lote à parte, fora do
         # clique: a barra dentro do concreto é escolhida através dele
-        for lote, prismas in ((self.lote_transparente, [p for p in todos if p.tipo not in self.tipos_sem_escolha]),
-                              (self.lote_contexto, [p for p in todos if p.tipo in self.tipos_sem_escolha]
+        for lote, prismas in ((self.lote_transparente, [p for p in todos if not self._sem_escolha(p.tipo)]),
+                              (self.lote_contexto, [p for p in todos if self._sem_escolha(p.tipo)]
                                + fantasmas)):
             lote.prismas = {p.id: p for p in prismas}
             self._montar(lote, COR_PADRAO, prismas=prismas)
@@ -1574,6 +1591,9 @@ class RendererVTK:
             rgb.Modified()
             poly.Modified()
 
+    def _sem_escolha(self, tipo: str) -> bool:
+        return tipo == PECA_SOLTA or tipo in self.tipos_sem_escolha              # AS.2g: a peça solta não é elemento
+
     def _aplicar_estado(self, lote: Lote) -> None:
         if lote.solido is None:
             return
@@ -1581,7 +1601,7 @@ class RendererVTK:
         lote.linhas.SetVisibility(estado != OCULTO and not lote.longe)
         esmaecido = estado == ESMAECIDO
         # D-27: o esmaecido é contexto, o clique passa por ele; os tipos sem escolha também
-        lote.solido.SetPickable(not esmaecido and lote.chave[1] not in self.tipos_sem_escolha)
+        lote.solido.SetPickable(not esmaecido and not self._sem_escolha(lote.chave[1]))
         lote.opacidades = ((OPACIDADE_ESMAECIDA if esmaecido else self.estilo.opacidade(lote.chave[1]))
                            * self.opacidade_modelos,
                            OPACIDADE_ARESTA_NO_MAPA if self.no_mapa and lote.chave[1] == TIPO_DA_BARRA else 1.0)
@@ -1605,7 +1625,18 @@ class RendererVTK:
                 x.longe = longe
                 self._aplicar_estado(x)
 
-    def definir_no_mapa(self, ligado: bool) -> None:
+    def _cor_propria(self, p) -> tuple | None:
+        """A de `cor_propria`; no mapa por lote a chapa perde a dela, porque sai da fábrica com a peça (os parafusos e o grout, não)."""
+        if self.chapas_no_mapa and p.tipo == TIPO_CHAPA and not p.id.endswith(":grout") and na_chave(p, self.cores):
+            return None
+        return cor_propria(p)
+
+    def definir_no_mapa(self, ligado: bool, chapas: bool = False) -> None:
+        if chapas != self.chapas_no_mapa:
+            self.chapas_no_mapa = chapas
+            for lote in self.lotes.values():
+                lote.sujo = lote.sujo or lote.chave[1] == TIPO_CHAPA
+            self._transparente_sujo = self._selecao_suja = True
         if ligado != self.no_mapa:
             self.no_mapa = ligado
             for lote in self.lotes.values():
@@ -1720,7 +1751,8 @@ class RendererVTK:
         if not planos:
             return
         # só os opacos: tipo com transparência pelo estilo e elemento transparente mostram só o corte (D-29)
-        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL
+        # as peças do IFC (AS.2g) são cortadas sem a face cheia: a parede delas tem poucos milímetros
+        prismas = [p for lote in self.lotes.values() if self.estados.get(lote.chave[0], NORMAL) == NORMAL and lote.chave[1] != PECA_SOLTA
                    and self.estilo.opacidade(lote.chave[1]) >= 1.0 and pintura(self.exibicao, lote.chave[1])[0] >= 1.0
                    for p in self._desenhados(lote)]
         est = self.estilo.corte

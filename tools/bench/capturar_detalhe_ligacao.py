@@ -158,7 +158,7 @@ def parametros(tipo: str) -> lt.Parametros:
     if tipo in MESAS:
         como, tampa, lados = MESAS[tipo]
         p = ms.sugerir(VIGA, PILAR, como=como, tampa=tampa)
-        p.casos, p.reforco, p.reforco_lados = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 60.0, 0.0)}, 9.5 if lados else 0.0, max(lados, 1)
+        p.casos, p.reforco_pilar, p.reforco_pilar_lados = {"ELU 1": (0.0, 0.0, -60.0, 0.0, 60.0, 0.0)}, 9.5 if lados else 0.0, max(lados, 1)
         return p
     if tipo in PORTICOS:
         t, opcoes = PORTICOS[tipo]

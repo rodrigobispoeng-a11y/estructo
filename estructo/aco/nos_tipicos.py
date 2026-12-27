@@ -60,6 +60,7 @@ class Tipicos:
     onde: dict[str, str] = field(default_factory=dict)       # id da chapa → o lugar dela, o mesmo em toda montagem, para a marca fixa (AS.2)
     chapas: int = 0
     sem_no: dict[str, str] = field(default_factory=dict)     # barra do modelo → por que a ponta ficou no eixo
+    fora_das_mesas: set = field(default_factory=set)         # MET.37: as duas cantoneiras em U que não encostam nas mesas do banzo
     cruzadas: set = field(default_factory=set)               # as diagonais das treliças em X, uma de cada lado do plano
     contraventamentos: list = field(default_factory=list)    # [`ligacoes_metalicas.Feito`] das chapas deles
     cruzamentos: list = field(default_factory=list)          # [`ligacoes_metalicas.Feito`] das chapas em que um tubo atravessa o outro (MET.22b7)
@@ -621,6 +622,9 @@ class _Montagem:
         """Põe as ligações de cada nó, [_Ponta], e devolve as sem chapa: [(pontas, Feito)]."""
         soldadas = []
         for pontas in sorted(nos, key=len, reverse=True):    # o nó com mais barras escolhe primeiro o lado da chapa
+            if any(pf.perfil(x.barra.perfil).forma == "2LU" or _por_dentro(x) is not None for x in pontas):
+                self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)]), self._nas_mesas(pontas)))
+                continue
             if (self.r.no_trelica == EM_TODOS or _cruzam(pontas) or _rasa(pontas)) and self._chapa_soldada(pontas, pontas[0].banzo.id in de_lado):
                 continue
             if _cruzam(pontas):
@@ -636,10 +640,34 @@ class _Montagem:
             self.pares.append((lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)]), f))
         return soldadas
 
+    def _nas_mesas(self, pontas) -> gl.Feito:
+        """MET.37: o nó sem chapa das cantoneiras em U, soldadas por dentro das mesas do banzo: o montante vai até junto da alma dele; a diagonal, até
+        o montante ou, sem ele, até o meio do nó. No perfil que não as recebe por dentro, a barra para na face."""
+        f = gl.Feito()
+        montante = next((x for x in pontas if x.barra.funcao == "Montante"), None)
+        for x in pontas:
+            fundo, sobe = _por_dentro(x), float(x.d @ x.G)
+            t, n = (x.face if fundo is None else fundo) / sobe, -x.G
+            if fundo is None and pf.perfil(x.barra.perfil).forma == "2LU":
+                self.saida.fora_das_mesas.add(x.barra.nome)
+            if fundo is not None and (x is montante or len(pontas) == 1) and min(abs(float(x.banzo.local(x.p)[0]) - e) for e in (x.banzo.s0, x.banzo.s1)) < CHEGA:
+                # na cumeeira, onde o outro banzo desce para o outro lado, a ponta sai no esquadro
+                t, n = (fundo + x.meia * abs(float(x.d @ x.banzo.R[:, 0]))) / sobe, -x.d
+            if fundo is not None and x is not montante and len(pontas) > 1:
+                # corte paralelo ao montante, ou no esquadro do banzo no meio do nó, com o canto de dentro aquém da alma
+                ao_longo, meia = (montante.d, montante.meia + FOLGA) if montante is not None else (x.G, FOLGA / 2)
+                n = _uni(x.d - float(x.d @ ao_longo) * ao_longo)
+                t = meia / float(x.d @ n)
+                canto = t * sobe - x.meia / float(x.d @ n) * abs(float(ao_longo @ x.G))
+                t += max(0.0, fundo - canto) / sobe
+                n = -n
+            f.cortar(x.barra.id, x.p + t * x.d, x.p + (min(t, 0.0) - ALEM) * x.d, n)
+        return f
+
     def _chapa_soldada(self, pontas, por_tras: bool = False) -> bool:
         """`por_tras`: o perfil que recebe a chapa está encostado de lado nela, que o atravessa de borda a borda."""
         x = lm.LigacaoMetalica(tipo=lm.NO, pecas=[pontas[0].banzo.id, *(x.barra.id for x in pontas)],
-                               parametros={"prender": lm.SOLDADA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas})
+                               parametros={"prender": lm.SOLDADA, "espessura": self.r.t_simples, "aco": self.r.aco_chapas, "medidas": MEDIDAS})
         for lado in (lm.AUTOMATICO, lm.FRENTE, lm.ATRAS):
             try:
                 x.parametros = lm.conferir(x.tipo, {**x.parametros, "lado": lado})
@@ -712,6 +740,22 @@ class _Ponta:
         a, sen = self.banzo.R[:, 0], float(self.d @ self.G)
         meio = self.face * float(self.d @ a) / sen
         return meio - self.meia / sen, meio + self.meia / sen
+
+
+def _por_dentro(x: _Ponta) -> float | None:
+    """MET.37: m, do nó até onde a barra pode ir por dentro das mesas do banzo em U, na direção de `G`; nada quando elas não se abrem para a barra ou
+    ela não cabe. O par de cantoneiras encosta nas duas mesas; a barra sozinha se solda na alma."""
+    p, barra = pf.perfil(x.banzo.nome), pf.perfil(x.barra.perfil)
+    livre = pf.largura_interna(p)
+    if not livre or float(x.banzo.R[:, 1] @ x.G) < 0.99:
+        return None
+    if barra.forma == "2LU":
+        if abs(livre - barra.b) > 0.5:
+            return None
+    elif max(abs(float((x.prisma.origem - x.p) @ x.banzo.R[:, 2]) + u * float(x.prisma.R[:, 1] @ x.banzo.R[:, 2]) + v * float(x.prisma.R[:, 2] @ x.banzo.R[:, 2]))
+             for u, v in x.prisma.secao) > livre / 2000 + 1e-6:
+        return None
+    return float((x.banzo.origem - x.p) @ x.G) - p.b / 2000 + pf.fundo_livre(p)
 
 
 def _cruzam(pontas) -> bool:

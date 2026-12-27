@@ -206,6 +206,11 @@ def _rasgo(anel, face: str) -> FuroNC | None:
 
 def _da_face(p: PecaCNC, face: str, poligono, redondos, raio: float, chanfro=None) -> None:
     """Põe na peça o contorno, as janelas e os furos (x, y, ø) de uma face."""
+    for x, y, d in [f for f in redondos if isinstance(f[2], ps.FuroAlongado)]:        # AS.7c: ao longo do x da face, ou atravessado
+        entre = d.comprimento - d
+        x0, y0 = (x, y - entre / 2) if d.atravessado else (x - entre / 2, y)
+        p.furos.append(FuroNC(face, round(x0, 2) + 0.0, round(y0, 2) + 0.0, float(d), round(entre, 2), 90.0 if d.atravessado else 0.0))
+    redondos = [f for f in redondos if not isinstance(f[2], ps.FuroAlongado)]
     grandes = sorted(f for f in redondos if f[2] > FURO_MAXIMO)
     p.contornos += [_circulo(face, *f) for f in grandes]
     p.furos += [FuroNC(face, round(x, 2) + 0.0, round(y, 2) + 0.0, d) for x, y, d in redondos if d <= FURO_MAXIMO]
@@ -590,7 +595,7 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
     from shapely.geometry import Polygon
     marca_do_aco, dobrada = c.aco, bool(getattr(c, "dobra", ()) or getattr(c, "dobras", ()))
     do_modelo = bool(getattr(c, "dobras", ()) or getattr(c, "bordas", ()))      # AS.7: já diz as dobras e os chanfros
-    chanfrada = parte is not None and not dobrada and not do_modelo and _tem_chanfro(parte)
+    chanfrada = parte is not None and not dobrada and not do_modelo and (_tem_chanfro(parte) or bool(getattr(c, "biseis", ())))      # o bisel pequeno, só a chapa do modelo o diz
     if chanfrada:                                            # contorno, furos e chanfros do mesmo corpo: a chapa igual pode estar virada
         c = px.chapa(parte)
     g = Polygon(c.contorno, getattr(c, "vazios", ()))
@@ -598,7 +603,9 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
         raise SemNC("o contorno da chapa se cruza")
     avisos, chanfro = [], None
     furos = [(x, y, d) for x, y, d in c.furos]
-    if dobrada and not do_modelo:
+    if getattr(c, "calandrada", 0.0):
+        avisos.append(f"calandrada com {c.calandrada:.0f} mm de raio externo: sai desenvolvida, plana")
+    elif dobrada and not do_modelo:
         if parte is None or not _dobra_cheia(parte):
             raise SemNC("chapa dobrada com rasgo ou recorte: o desenvolvimento não os traz")
         if not c.linhas_de_dobra:
@@ -611,6 +618,13 @@ def da_chapa(marca: str, c, parte=None) -> tuple[PecaCNC, list[str]]:
         chanfro = _chanfros_do_modelo(c)
     p = _plana(marca, marca_do_aco, c.t, g, furos, chanfro)
     p.dobras = [Dobra(*x) for x in getattr(c, "linhas_de_dobra", ())]
+    bocas = {e[:2]: e for e in getattr(c, "escareados", ())}
+    if any(e[4] == ps.CHANFRO_ATRAS for e in bocas.values()):
+        avisos.append("furo escareado pela face de trás, que vai no arquivo como furo reto")
+    x0, y0, *_r = g.bounds
+    da_frente = {(round(x - x0, 2) + 0.0, round(y - y0, 2) + 0.0): e for (x, y), e in bocas.items() if e[4] == ps.CHANFRO_NA_FRENTE}
+    p.furos = [replace(f, escareado=(e[2], round(min(ps.fundo_do_escareado(f.d, e[2], e[3]), c.t), 2), e[3]))
+               if not f.alongado and (e := da_frente.get((f.x, f.y))) else f for f in p.furos]
     return p, avisos
 
 

@@ -16,7 +16,7 @@ from estructo_ui.ribbon import Ribbon
 from estructo_ui.ribbon_dados import GRANDE, PEQUENO, AbaRibbon, Etapa, GrupoRibbon, ItemRibbon
 from estructo_ui.tema.qt import icone
 
-ESTRUTURA, FECHAMENTOS, PECAS, LIGACOES, CONJUNTOS = "Estrutura", "Fechamentos e escadas", "Peças e ajuste", "Ligações", "Conjuntos e listas"
+ESTRUTURA, CARGAS, FECHAMENTOS, PECAS, LIGACOES, CONJUNTOS = "Estrutura", "Cargas", "Fechamentos e escadas", "Peças e ajuste", "Ligações", "Conjuntos e listas"
 OUTRAS = "Outras ferramentas"
 _SELECIONAR = {"Escolher": ("*selecionar",)}                    # em todas as abas: volta dela não custa trocar de aba
 
@@ -28,11 +28,16 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Cobertura": (f"*{cj.TESOURA}", cj.TERCAS, cj.CORRENTES, cj.MAOS, cj.COBERTURA),
         "Pilares e paredes": (cj.PILAR, cj.VERTICAL, cj.FECHAMENTO),
     },
+    CARGAS: {                                                   # MET.35
+        **_SELECIONAR,
+        "Lançar": ("*carga_no", "*carga_barra", "*carga_plano"),
+        "Conferir e mudar": ("*editar_carga", "*tabela_de_cargas"),
+    },
     FECHAMENTOS: {
         **_SELECIONAR,
-        "Telhas e painéis": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}"),
+        "Telhas, painéis e pisos": (f"*{cj.COBRIR}", f"*{cj.REVESTIR}", f"*{cj.AREA}", f"*{cj.PISO}"),
         "Vãos": (f"*{cj.ABERTURA}",),
-        "Escadas": (f"*{cj.ESCADA}", cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
+        "Escadas": (f"*{cj.ESCADA}", cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL),
     },
     PECAS: {
         **_SELECIONAR,
@@ -40,17 +45,17 @@ ARRANJO: dict[str, dict[str, tuple[str, ...]]] = {
         "Soldas": ("soldar", "separar"),
         "Perfil": ("posicao", "curvar"),
         "Ajuste": ("*aj_estender", lgm.ENCONTRO, "aj_scu", "aj_enrijecer", "aj_copiar", "aj_com_ajuste", "aj_espelhar", "aj_girar"),   # MET.34
-        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_oblongo", "ch_contorno"),                       # AS.7
+        "Trabalho em chapas": ("ch_dividir", "ch_juntar", "ch_dobrar", "ch_chanfrar", "ch_furar", "ch_oblongo", "ch_escarear", "ch_contorno"),                       # AS.7
     },
     LIGACOES: {
         **_SELECIONAR,
         "Ligar": ("*ligar_pecas", "*categorias"),
         "Bases e apoios": (lgm.BASE, lgm.ASSENTO, lgm.SOBRE, lgm.SUPORTE, lgm.SUPORTE_DA_LONGARINA),
-        "Ponta da viga": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.SIMPLES, lgm.CANTONEIRAS),
-        "Pórtico e emendas": (lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
-        "Nós e reforços": (lgm.NO, lgm.ENRIJECEDORES),
+        "Vigas, pórticos e emendas": (lgm.TOPO, lgm.VIGA_SOLDADA, lgm.SIMPLES, lgm.CANTONEIRAS, lgm.JOELHO, lgm.CUMEEIRA, lgm.TALAS, lgm.EMENDA_TOPO),
+        "Nós e reforços": (lgm.NO, lgm.ENRIJECEDORES, lgm.REFORCO),
         "Copiar": ("copiar_ligacao", "copiar_varias"),
         "Projeto": ("ligacoes_projeto", "importar_ligacoes"),
+        "Biblioteca do escritório": ("biblioteca_ligacoes", lgm.MONTADA, "guardar_montada"),
     },
     CONJUNTOS: {
         **_SELECIONAR,

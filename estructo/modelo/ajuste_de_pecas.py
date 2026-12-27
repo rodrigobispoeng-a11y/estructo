@@ -15,6 +15,7 @@ from dataclasses import replace
 import numpy as np
 
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import cargas_3d as c3
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
@@ -449,7 +450,8 @@ def _lado_da_curva(b, para) -> str:
 def _refletir(x, ponto, vetor, espelho: bool = True) -> None:
     """Leva a peça por uma isometria; `espelho` False: a que só gira."""
     if isinstance(x, bm.BarraMetalica):
-        altura, d = vetor(bm.eixos_locais(x.inicio, x.fim, x.angulo)[2]), vetor(bm.deslocamento(x))
+        antes = bm.eixos_locais(x.inicio, x.fim, x.angulo)
+        altura, d = vetor(antes[2]), vetor(bm.deslocamento(x))
         curva = vetor(_lados_da_curva(x)[x.curva_para]) if x.flecha else None
         x.inicio, x.fim = ponto(x.inicio), ponto(x.fim)
         x.angulo = bm.giro_para(x.inicio, x.fim, altura) + (bm.giro_do_espelho(x.perfil) if espelho else 0.0)
@@ -458,6 +460,8 @@ def _refletir(x, ponto, vetor, espelho: bool = True) -> None:
             bm._manter_lugar(x, d)  # noqa: SLF001
         if curva is not None:                                # AS.4c: o arco continua para o mesmo lado no espaço
             x.curva_para = _lado_da_curva(x, curva)
+        if x.cargas_3d:                                      # MET.35
+            c3.transformar_no_espaco(x.cargas_3d, antes, bm.eixos_locais(x.inicio, x.fim, x.angulo), vetor, espelho)
     elif isinstance(x, ps.ChapaMetalica):
         x.origem, x.u, x.v = ponto(x.origem), vetor(x.u), vetor(x.v)
         if espelho:
@@ -617,6 +621,9 @@ def copiar_com_ajuste(edificio, ids, de: str, para, medir: str = DA_MAIS_PERTO, 
                 x.id = mapa[o.id] = cm.el._novo_id()  # noqa: SLF001
                 _ajustar(x, origem, destino, medir)
                 copias.append(x)
+            for x in copias:                                 # AS.7c
+                if isinstance(x, ps.ParafusosMetalicos):
+                    x.oblongos = [(mapa.get(i, i), *resto) for i, *resto in x.oblongos]
             for s in soldas:
                 x = copy.deepcopy(s)
                 x.id, x.principal, x.secundarias = cm.el._novo_id(), mapa[s.principal], [mapa[i] for i in s.secundarias]  # noqa: SLF001
@@ -722,10 +729,11 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
         u, v = (_uni(b.R @ (np.array(e) @ a.R)) for e in (x.u, x.v))
         o = np.array(novos[0]) - x.contorno[0][0] * u - x.contorno[0][1] * v
         contorno = [(round(float((p - o) @ u), 7) + 0.0, round(float((p - o) @ v), 7) + 0.0) for p in novos]
-        if x.furos or x.oblongos:                            # os furos guardam o espaçamento e andam com o meio da chapa
+        if x.furos or x.oblongos or x.escareados:                            # os furos guardam o espaçamento e andam com o meio da chapa
             dx, dy = (sum(p[k] for p in contorno) / len(contorno) - sum(p[k] for p in x.contorno) / len(contorno) for k in (0, 1))
             x.furos = [(fx + dx, fy + dy, d) for fx, fy, d in x.furos]
             x.oblongos = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.oblongos]
+            x.escareados = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.escareados]
         x.origem, x.u, x.v, x.contorno = _t(o), _t(u), _t(v), contorno
         _conferir_chapa(x)
     elif isinstance(x, ps.ParafusosMetalicos):

@@ -349,3 +349,16 @@ def test_barra_redonda_propria_pelo_diametro():
     from estructo.aco.secoes import de_perfil
     p = bb.perfil(bb.PerfilProprio("Ø 20 mm", bb.BARRA_REDONDA, h=20.0))
     assert p.familia == pf.REDONDA and de_perfil(p).area == pytest.approx(math.pi * 1e-4) and p.massa == pytest.approx(2.47, abs=0.01)
+
+
+def test_carga_em_3d_nao_vai_na_barra_redonda():
+    """MET.35: nem lançada na barra, nem pela carga em plano que alguém manda para o tirante."""
+    from estructo.modelo import cargas_3d as c3
+    p, e = _com_vento()
+    a, = _x(e, quais=(0,), perfil=REDONDA)
+    assert next(q for q in _verificador(p, e).resultado().perfis if q.elemento_id == a.id).motivo == ""
+    with pytest.raises(cm.ComandoRecusado, match="não resiste à flexão"):
+        c3.acrescentar(e, [a.id], [c3.CargaNaBarra(valor=1.0)])
+    (x0, y0, z0), (x1, y1, z1) = a.inicio, a.fim
+    cm.aplicar(e, c3.lancar_no_plano(e, [(x0, y0, z0), (x1, y1, z0), (x1, y1, z1), (x0, y0, z1)], valor=1.0, recebem_tambem=[a.id]))
+    assert "carga no vão" in next(q for q in _verificador(p, e).resultado().perfis if q.elemento_id == a.id).motivo

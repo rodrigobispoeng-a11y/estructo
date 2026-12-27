@@ -12,6 +12,7 @@ from estructo.aco.conjuntos_soldados import no_lugar
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
+from estructo.desenho.cotas_metalica import comeco_da_chamada
 from estructo.desenho.fonte_romans import largura_do_texto
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria.canto_do_recorte import arco
@@ -72,6 +73,7 @@ class _Folha(sd._Folha):
         self.x0 = self.y0 = 0.0
         self.k = 1.0
         self.vistas: list[dict] = []              # MET.30: como as vistas fora da escala levam o desenho à peça (`desenho.cotas_metalica`)
+        self.soldas_dos_cortes: dict[str, str] = {}             # {marca da chapa: id do símbolo da solda num corte}
         self.com_meio = False                     # MET.30b: as correntes escrevem o meio milímetro (12,5)
         self._desde = 0                           # o primeiro objeto feito na ampliação atual
 
@@ -147,6 +149,10 @@ class _Folha(sd._Folha):
                            angulo=math.pi / 2 if em_pe else 0.0)
         return saiu
 
+    def chamada_da_cota(self, peca, fim) -> None:
+        """A linha de chamada da cota, do ponto medido até `fim` (m da folha), sem encostar no desenho (MET.37)."""
+        self.prim(N_COTA, "Linha", [comeco_da_chamada(peca, fim, self.mm), tuple(fim)])
+
     def acumuladas(self, valores, y: float, afastamento: float, origem: float = 0.0) -> float:
         """As distâncias desde a ponta da peça, em pé, embaixo da linha. Devolve o fundo (m)."""
         vs = _unicos(valores)
@@ -195,21 +201,6 @@ class _Folha(sd._Folha):
             self.prim(nivel, "Linha", [(x, y - (altura / 4 + dy) * self.t), (x + w, y - (altura / 4 + dy) * self.t)])
         if escala:
             self.texto(N_QUADRO, f"ESCALA {escala}", (x, y - (altura / 4 + 1.8) * self.t), alinhar="esquerda")
-
-    def solda(self, alvo, perna: float, sentido: float = 1.0, campo: bool = False, sinal: float = 1.0, subir: float = 3.0) -> None:
-        """Filete típico em todo o contorno: a seta, a linha, o triângulo e a perna; `campo`: com a bandeira."""
-        t, (ax, ay) = self.t, alvo
-        x, y = ax + sentido * 3.0 * t, ay + sinal * subir * t
-        self.seta(N_SOLDA, (x, y), alvo)
-        fim = x + sentido * 6.0 * t
-        self.prim(N_SOLDA, "Linha", [(x, y), (fim, y)])
-        self.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.35 * t)
-        a = x + sentido * 3.0 * t
-        self.prim(N_SOLDA, "Polilinha", [(a, y), (a, y - 1.0 * t), (a + 1.0 * t, y)], fechada=True)
-        self.texto(N_SOLDA, _mm(perna), (a - 0.9 * t, y - 0.8 * t))
-        self.texto(N_SOLDA, "TIP.", (fim + sentido * 0.5 * t, y), alinhar="esquerda" if sentido > 0 else "direita")
-        if campo:
-            self.prim(N_SOLDA, "Polilinha", [(x, y), (x, y + 2.0 * t), (x + 1.2 * t, y + 1.5 * t), (x, y + 1.0 * t)])
 
 
 def _tracejar(f, nivel: int, a, b, padrao) -> None:
@@ -266,6 +257,9 @@ def _arestas(c: fb.Conjunto):
         geratrizes = [(r, 0.0), (0.0, r), (-r, 0.0), (0.0, -r)]
     else:
         geratrizes = [(u * 1000, v * 1000) for u, v in pf.contorno_vivo(p)]        # as faces: o raio não tem aresta (MET.33)
+    if p.forma == "2LU":                          # as de cada cantoneira
+        um = [(u * 1000 - (p.b - p.h) / 2, v * 1000) for u, v in pf.contorno_vivo(pf.componente(p))]
+        geratrizes = [*um, *((-u, v) for u, v in um)]
     if c.curva is not None:                                                          # AS.4c: as linhas no arco e o contorno das duas pontas
         linhas = [c.curva.linha(q) for q in geratrizes] + [np.vstack([a, a[:1]]) for q in secoes for a in (c.curva.seccao(q, 0.0), c.curva.seccao(q, 1.0))]
         return [(tuple(a), tuple(b), False, False) for x in linhas for a, b in pairwise(x.tolist())]
@@ -275,7 +269,7 @@ def _arestas(c: fb.Conjunto):
         for a, b, v0, v1, _raio in c.recortes:
             if v0 - 0.01 <= v <= v1 + 0.01:
                 livres = [x for i, j in livres for x in ((i, min(j, a)), (max(i, b), j)) if x[1] - x[0] > 0.1]
-        de_cima = p.forma not in (*pf.FECHADAS, "L", "2L") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
+        de_cima = p.forma not in (*pf.FECHADAS, "L", "2L", "2LU") and abs(v) < p.h / 2 - 0.01 and abs(u) < p.b / 2 - 0.01
         saida += [((a, u, v), (b, u, v), False, de_cima) for a, b in livres]
     pontas = [(c.s0, [r for r in c.recortes if r[0] <= c.s0 + 0.1]), (c.s1, [r for r in c.recortes if r[1] >= c.s1 - 0.1])]
     for s, rec in pontas:
@@ -373,6 +367,7 @@ class _Obra:
     eixos: list                   # (nome, ponto, direção)
     criterios: tuple = ()
     cena: object = None           # metalica_cena.Cena
+    norte: float = 0.0            # rad, a partir de Y, horário (Projeto.norte)
     escalas: dict = field(default_factory=dict)              # {nome do desenho: escala escolhida pelo projetista} (`metalica_escala`)
 
     def escala(self, nome: str, padrao: int) -> int:

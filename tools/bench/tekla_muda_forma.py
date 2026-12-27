@@ -4,7 +4,7 @@
 
 - forma: um pilar retangular com armaduras vira um de contorno qualquer; as barras têm de ficar todas na peça nova, no lugar delas.
 - recorte: viga apoiada em viga, em I e em U, direita e virada de 180°: no Tekla falta a mesa de cima, e a de baixo está inteira. No I, 5 mm antes do
-  fim do recorte, o canto arredondado da alma está na altura do círculo (MET.28i).
+  fim do recorte, o canto arredondado da alma está na altura do círculo (MET.28i); no U o canto vai vivo (MET.28k).
 - diametro: parafuso de 3/4" trocado por M20 no Tekla aparece como mudado.
 - gancho: a caixa do chumbador em J no Tekla é a do pino da NBR 6118.
 

@@ -348,16 +348,19 @@ def projetar(vista: Vista, lista: list[Solido]) -> Vista:
                 if (q := _casca(vista, secao)) is not None:
                     corta.append(q)
             if (q := _casca(vista, v)) is not None:
-                pedacos.append(q)
-                perto, longe = min(perto, float((v @ f).min())), max(longe, float((v @ f).max()))
+                z = float((v @ f).min()), float((v @ f).max())
+                pedacos.append((q, (round(z[0], 5), round(z[1], 5))))
+                perto, longe = min(perto, z[0]), max(longe, z[1])
         if corta and s.grupo not in (CONCRETO, *vista.inteiros):
             cortadas.setdefault(s.barra or s.nome, []).extend(corta)
         if pedacos:
-            cenas.append((s, unary_union([q.buffer(1e-6) for q in pedacos]), (round(perto, 5), round(longe, 5))))   # no empate, a mais fina está na frente
+            cenas.append((s, unary_union([q.buffer(1e-6) for q, _z in pedacos]), (round(perto, 5), round(longe, 5)), pedacos))   # no empate, a mais fina está na frente
     vista.cortadas = [_limpo(unary_union([q.buffer(1e-6) for q in v])) for v in cortadas.values()]
     na_frente = unary_union(vista.cortadas) if vista.cortadas else Polygon()
-    for s, area, perto in cenas:
-        cobre = unary_union([a for o, a, z in cenas if o is not s and z < perto] + [na_frente]).buffer(-2e-5)
+    for s, area, perto, _pedacos in cenas:
+        # a chapa colada na alma fica na frente dela, mas atrás do raio de concordância, que é da mesma peça: ali cada pedaço conta com a profundidade dele
+        na_alma = s.nome.startswith(lt.CHAPA_DA_ALMA)
+        cobre = unary_union([b for o, a, z, ps in cenas if o is not s and z < perto for b in ([q for q, zq in ps if zq < perto] if na_alma else [a])] + [na_frente]).buffer(-2e-5)
         borda = _limpo(area).boundary
         for linha, oculta in ((borda.difference(cobre), False), (borda.intersection(cobre), True)):
             for q in _linhas(linha):
@@ -1531,7 +1534,20 @@ def _cotas_da_elevacao(f: _Prancha, g: lm.Ligacao, q: _Quadro) -> float:
     if g.encontro is None:
         for e in soltas:
             _cotar_a_folga(f, g, q, e)
+            _cotar_a_chapa_da_alma(f, g, q, e)
     return borda
+
+
+def _cotar_a_chapa_da_alma(f: _Prancha, g: lm.Ligacao, q: _Quadro, e: lm.Extremo) -> None:
+    """O reforço da alma recortada: a altura dele e quanto fica de cada face da viga."""
+    chapa = next((p for p in g.pecas if p.nome.startswith(lt.CHAPA_DA_ALMA) and p.nome.endswith(lt.OUTRO) == e.barra.endswith(lt.OUTRO)), None)
+    if chapa is None:
+        return
+    cantos, para = chapa.poligonos[0], 1 if e.eixos[0][0] > 0 else -1
+    ponta = cantos[np.argmax(para * cantos[:, 0])]
+    faces = [float(z) + s * m.t / 2 for m in g.pecas if m.barra == e.barra and abs(m.normal[2]) > 0.9
+             for s, z in ((1 if m.poligonos[0][0][2] > cantos[:, 2].mean() else -1, m.poligonos[0][0][2]),)]
+    f.cadeia([q.em((0, z))[1] for z in (*faces, cantos[:, 2].min(), cantos[:, 2].max())], q.em((float(ponta[0]), 0))[0], (para, 0), 0.45, 10.0 * ESCALA)
 
 
 def _cotar_a_folga(f: _Prancha, g: lm.Ligacao, q: _Quadro, e: lm.Extremo) -> None:
@@ -1676,7 +1692,7 @@ def _notas(r: lm.Resultado) -> list[str]:
     if g.soldas:
         eletrodos = sorted({next((k for k, v in lig.ELETRODOS.items() if abs(v - s.fw) < 1), f"fw = {_num(s.fw)} MPa") for s in g.soldas})
         n.append("Soldas em filete pela AWS A2.4, com a perna em mm; eletrodo " + " e ".join(eletrodos) + ".")
-        if any(lm.de_borda(g, s) and " na viga, " not in s.nome for s in g.soldas):
+        if any(lm.de_borda(g, s) and " na viga, " not in s.nome and not s.de.startswith(lt.CHAPA_DA_ALMA) for s in g.soldas):
             n.append("Aba da cantoneira no apoio: solda só na ponta, sem contornar em cima nem embaixo.")
         if abertas := [s for s in g.soldas if s.nome in set(po.soldas_fora_do_filete(g))]:
             onde = _e(sorted({_nome_corrido(g.peca(s.de)) for s in abertas}))
@@ -1705,6 +1721,8 @@ def _notas(r: lm.Resultado) -> list[str]:
             n.append(f"Gancho do chumbador com {_num(a.pino)} mm de diâmetro interno na dobra; o embutimento vai até o fundo dela.")
     if any(p.nome.startswith("Enrijecedor") and len(p.poligonos[0]) == 4 for p in g.pecas):
         n.append("Enrijecedores: prever o recorte dos cantos no raio de concordância do perfil.")
+    if any(p.nome.startswith(lt.CHAPA_DA_ALMA) for p in g.pecas):
+        n.append("A alma da viga não se solda na chapa de topo: a força passa pelas chapas de reforço, uma de cada lado da alma.")
     if minimos := lm.abaixo_do_minimo(g):
         n.append(f"Força de cálculo abaixo dos 45 kN da NBR 8800 (6.1.5.2): {', '.join(b for b, _ in minimos)}.")
     if not r.ok:

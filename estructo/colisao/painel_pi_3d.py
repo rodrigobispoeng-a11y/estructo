@@ -23,7 +23,9 @@ from estructo.lajes.nervurada import TELAS_Q
 PASSO = 0.0005                          # m, entre os níveis tentados para a tela
 ANDA = 0.03                             # m, o mais que um fio anda de lado
 SOBE = 0.004                            # m, o mais que a tela sai do nível do desenho
+SOBE_APERTADA = 0.005                   # m, só onde ela não cabe com `SOBE` (PRE.23k)
 ENCOSTO = 1e-9                          # m, para o arredondamento não separar o que só se toca
+FRESTA = 1e-5                           # m, do fio que andou à barra de que ele desviou: encostado, o verificador o apontaria
 FIO_MINIMO = 0.10                       # m: pedaço menor, num recorte, não se põe
 MESA, CAPA = "TELA-MESA", "TELA-CAPA"
 CONECTOR = "CONECTOR"
@@ -221,12 +223,15 @@ def _tela(d: dict, t: dict, barras) -> tuple[list, set]:
     postos = [_igualmente(x0, x1, s, phi), _igualmente(y0, y1, s, phi)]
     # os transversais, que vencem o vão entre as nervuras, em cima na capa; na mesa, a ordem e o nível com menos encontros
     ordens = (1.0,) if da_capa else (1.0, -1.0)
-    niveis = [0.0] if da_capa else [k * PASSO * lado for k in range(int(SOBE / PASSO) + 1) for lado in ((1.0, -1.0) if k else (1.0,))]
+    niveis = [0.0] if da_capa else [k * PASSO * lado for k in range(round(SOBE_APERTADA / PASSO) + 1) for lado in ((1.0, -1.0) if k else (1.0,))]
+    teto = math.inf
     if t["nome"] == MESA and d.get("conector"):                         # as pernas do conector ainda passam entre ela e a aba deitada
-        teto = d["altura"] - jp.CANTONEIRA[2] - (jp.PHI + b3.diametro_envolvente(jp.PHI)) / 2000.0 - nervuras / 2 - phi
-        niveis = [dz for dz in niveis if z + dz <= teto + 1e-9] or [-SOBE]
+        encostada = d["altura"] - jp.CANTONEIRA[2] - jp.PHI / 1000.0 - phi
+        teto = encostada - (b3.diametro_envolvente(jp.PHI) - jp.PHI) / 2000.0 - nervuras / 2
+        niveis = [dz for dz in niveis if z + dz <= encostada + 1e-9] or [-SOBE]
     melhor = None
     for dz in niveis:
+        apertos = (abs(dz) > SOBE + 1e-9) + (z + dz > teto + 1e-9)
         for em_cima in ordens:
             zs = z + dz + em_cima * phi / 2, z + dz - em_cima * phi / 2
             lugares, encostados = [], 0
@@ -237,7 +242,7 @@ def _tela(d: dict, t: dict, barras) -> tuple[list, set]:
                     if justo[1] < com_folga[1]:
                         com_folga, encostados = justo, encostados + 1
                 lugares.append(com_folga)
-            nota = sum(n for _l, n, _a in lugares), encostados, abs(dz), sum(a for _l, _n, a in lugares)
+            nota = sum(n for _l, n, _a in lugares), encostados + apertos, abs(dz), sum(a for _l, _n, a in lugares)
             if melhor is None or nota < melhor[0]:
                 melhor = nota, zs, [x[0] for x in lugares]
     nota, (zt, zl), (xs, ys) = melhor
@@ -275,7 +280,7 @@ def _desviados(lugares, ocupado, raio: float, faixa) -> tuple[list[float], int, 
     """(lugares, quantos fios ficaram sem lugar livre, m andados): cada fio no livre mais perto do dele, dentro da `faixa`."""
     saida, presos, andou = [], 0, 0.0
     for v in lugares:
-        livres = [q for q in (v, *(x for trecho in ocupado for x in trecho)) if abs(q - v) <= ANDA and faixa[0] + raio - 1e-9 <= q <= faixa[1] - raio + 1e-9
+        livres = [q for q in (v, *(x for a, b in ocupado for x in (a - FRESTA, b + FRESTA))) if abs(q - v) <= ANDA and faixa[0] + raio - 1e-9 <= q <= faixa[1] - raio + 1e-9
                   and not any(a + 1e-9 < q < b - 1e-9 for a, b in ocupado)]
         q = min(livres, key=lambda q: abs(q - v), default=v)
         saida.append(q)

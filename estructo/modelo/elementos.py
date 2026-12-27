@@ -1130,6 +1130,9 @@ class Laje:
     # D-3170: lados com apoio articulado imposto («APO» no vértice da laje do LDF, «L1/L2 Vincular» no Modelador do TQS), cada
     # um pelos dois pontos dele em planta, m. As barras desta laje na grelha chegam a eles sem momento
     bordas_articuladas: list[list[tuple[float, float]]] = field(default_factory=list)
+    # D-4284: lados livres impostos («LIV» no vértice da laje do LDF), como os de cima. A barra da laje que acaba num deles não liga à
+    # viga que só encosta nele (a face da viga no lado, ou além)
+    bordas_livres: list[list[tuple[float, float]]] = field(default_factory=list)
     patamar: bool = False              # D-4172: patamar de escada («PATAMAR» no LDF do TQS): não é laje em balanço, sem o γn
     revisao: int = 0
     regiao: str = ""                   # PRE.9: id da região de montagem (`Edificio.pre_moldado.regioes`); "" = em todas as etapas
@@ -2176,6 +2179,8 @@ def religar_elementos(edificio, mapa_pavimentos: dict[str, str]) -> None:
     for v in getattr(edificio, "vistas_desenho", ()):
         v.id, v.grupo_id = _novo_id(), novo_do_grupo.get(v.grupo_id, "")
         v.elementos = [pecas.get(i, i) for i in v.elementos]
+    for p in getattr(edificio, "parafusos_metalicos", ()):                # AS.7c
+        p.oblongos = [(pecas.get(i, i), *resto) for i, *resto in p.oblongos]
     for s in getattr(edificio, "soldas_metalicas", ()):
         antigo, s.id = s.id, _novo_id()
         pecas[antigo] = s.id

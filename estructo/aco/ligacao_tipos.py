@@ -49,6 +49,8 @@ COM_OUTRA = (*DOS_DOIS_LADOS, JOELHO)                        # e o joelho, monta
 OUTRO = " (outro lado)"
 ENTRE_ENRIJECEDORES = 50.0                                  # mm, o mínimo para soldar os de duas vigas de alturas diferentes
 CHANFRO = 25.0                                              # mm, do enrijecedor: o que o CYPE Connect propõe
+CHAPA_DA_ALMA = "Reforço da alma"                            # as duas da ponta recortada, com o lado depois do nome
+REFORCO, PERNA_DO_REFORCO, ENTRE_CORDAO_E_BORDA = 6.3, 6.0, 2.0                       # mm, da chapa na alma recortada
 FOLGA_DO_RECORTE = 10.0                                     # mm, entre a viga recortada e a mesa da que a apoia
 CHAPA_DE_NO = "Chapa de nó"
 COSTAS = (-1, "esq."), (1, "dir.")                          # as duas peças de uma barra composta, uma de cada lado da chapa
@@ -272,6 +274,8 @@ class Parametros:
     recorte_comprimento: float = 0.0                        # da face da alma de apoio ao fim do recorte
     travada: bool = False                                   # a viga U com a laje, a telha ou as terças impedindo a torção dela; I não usa (D-3521)
     recorte_raio: float = 0.0                               # do canto de dentro do recorte; 0 = vivo
+    reforco: float = 0.0                                    # espessura das chapas coladas na alma recortada, uma de cada lado, na chapa de topo; 0 = sem (D-4048)
+    reforco_comprimento: float = 200.0                      # quanto elas passam do fim do recorte, para dentro da viga
     casos: dict[str, tuple[float, ...]] = field(default_factory=dict)       # N, Vy, Vz, Mx, My, Mz na viga ou no pilar da placa de base; na treliça, N por barra
     distancia: float | None = None                          # do nó ao ponto de aplicação dos esforços; nada = face do pilar
     elemento: float = 35.0
@@ -589,7 +593,8 @@ def _ponta_da_viga(p: Parametros, g: Ligacao, x0: float, face: float) -> None:
     """A viga de x0 até uma altura e meia depois do nó, com os esforços aplicados na `distancia`. A altura da seção é a que ela tem em `face`."""
     _livrar_as_mesas(p, x0, face)
     recorte = p.apoio == VIGA and (p.recorte_cima > 0 or p.recorte_baixo > 0)
-    x1 = x0 + max(1.1 * p.viga.secao.h, 0.25) + (p.recorte_comprimento / 1000 if recorte else 0.0)
+    depois = max(1.1 * p.viga.secao.h, 0.25, p.reforco_comprimento / 1000 + p.viga.secao.h / 2 if p.reforco > 0 else 0.0)
+    x1 = x0 + depois + (p.recorte_comprimento / 1000 if recorte else 0.0)
     q, s = p.viga.cunha, p.viga.secao
     pecas = _viga_recortada(p, x0 - face, x1 - face, p.recorte_comprimento / 1000) if recorte else _trecho(p.viga, q, x0 - face, x1 - face)
     g.pecas += [replace(k, poligonos=[a + face * X for a in k.poligonos]) for k in pecas] if face else pecas
@@ -1375,7 +1380,65 @@ def _topo(p: Parametros, g: Ligacao) -> None:
     _ponta_da_viga(p, g, face + t, face)
     g.contatos.append((mesa, "Chapa de topo"))
     g.soldas += [_levada(s, face) for s in _soldas_na_ponta(p, p.viga, p.viga.cunha, t, "Chapa de topo", "")]
+    if p.reforco > 0:
+        _reforcar_a_alma(p, g, face)
     _parafusos(p.furos, g, np.zeros(3), Y, Z, -X, ("Chapa de topo", mesa))
+
+
+def com_reforco(p: Parametros, t: float = REFORCO) -> Parametros:
+    """O detalhe com a alma recortada reforçada e o cordão que a chapa pede."""
+    return replace(p, reforco=t, solda_alma=max(p.solda_alma, PERNA_DO_REFORCO / 2 ** 0.5))
+
+
+def pode_reforcar(p: Parametros) -> bool:
+    return p.tipo == TOPO and any(_recortada(p))
+
+
+def faixa_do_reforco(baixo: float, cima: float, inf: float, sup: float, perna: float) -> tuple[float, float]:
+    """mm: a altura das chapas, de 5 em 5 mm e no meio do que a alma livre (`baixo` a `cima`) e a chapa de topo (`inf` a `sup`) deixam. É a mesma no 3D."""
+    borda = perna + ENTRE_CORDAO_E_BORDA
+    z0, z1 = max(baixo + borda, inf), min(cima - borda, sup)
+    h = 5 * math.floor((z1 - z0) / 5 + 1e-6)
+    return (z0 + z1 - h) / 2, (z0 + z1 + h) / 2
+
+
+def ponta_do_reforco(t: float, recorte: float, passa: float) -> float:
+    """mm da face do apoio: onde acabam as chapas que saem da chapa de topo, de espessura `t`, com o comprimento delas de 5 em 5 mm."""
+    return t + 5 * math.ceil((recorte + passa - t) / 5 - 1e-9)
+
+
+def altura_do_reforco(p: Parametros) -> tuple[float, float]:
+    """(z de baixo, z de cima), em m, das chapas na alma: dentro da parte reta dela, da borda do recorte e da chapa de topo, com lugar para o cordão em volta."""
+    s = p.viga.secao
+    (_, ts), (_, ti) = _mesas(s)
+    fundo, topo = p.viga.cunha.no_trecho(p.t_chapa / 1000, ponta_do_reforco(p.t_chapa, p.recorte_comprimento, p.reforco_comprimento) / 1000)
+    raio = _ate_a_parte_reta(s)
+    alma = fundo + (p.recorte_baixo / 1000 or ti + raio), topo - (p.recorte_cima / 1000 or ts + raio)
+    r = faixa_do_reforco(*(1000 * z for z in (*alma, *_altura_da_chapa(p))), p.solda_alma * 2 ** 0.5)
+    return r[0] / 1000, r[1] / 1000
+
+
+def _reforcar_a_alma(p: Parametros, g: Ligacao, face: float) -> None:
+    """Duas chapas, uma de cada lado da alma, da chapa de topo até `reforco_comprimento` além do recorte, com filete nas quatro bordas. Sem as mesas, a alma sozinha
+    quase não leva torção; com as chapas a espessura que torce triplica, e o trecho além do recorte entrega a torção às mesas. Onde elas estão, o cordão da alma na chapa de
+    topo não se faz: a força passa toda pelo delas (D-4048)."""
+    if not pode_reforcar(p):
+        raise LigacaoInvalida("as chapas de reforço da alma são para a ponta recortada com chapa de topo: tire-as ou recorte a viga")
+    if p.reforco_comprimento < 50 - 1e-6:
+        raise LigacaoInvalida("as chapas de reforço têm de passar ao menos 50 mm do fim do recorte")
+    s, t = p.viga.secao, p.reforco / 1000
+    baixo, cima = altura_do_reforco(p)
+    if cima - baixo < 0.040:
+        raise LigacaoInvalida("a chapa de reforço ficaria com menos de 40 mm de altura na alma que sobra do recorte")
+    alma, x0, x1 = f"{p.viga.nome} alma", face + p.t_chapa / 1000, face + ponta_do_reforco(p.t_chapa, p.recorte_comprimento, p.reforco_comprimento) / 1000
+    g.soldas = [q for q in g.soldas if q.de != alma]
+    for k, lado in ((-1, "esquerdo"), (1, "direito")):
+        nome, y = f"{CHAPA_DA_ALMA}, {lado}", k * (s.tw + t) / 2 * Y
+        a, b, c, d = (x * X + y + z * Z for x, z in ((x0, baixo), (x1, baixo), (x1, cima), (x0, cima)))
+        g.pecas.append(Peca(nome, [np.array([a, b, c, d])], t, p.aco_chapa))
+        g.contatos.append((alma, nome))
+        g.soldas += [Solda(f"{nome}, {onde}", nome, na, i, j, fora, p.solda_alma, p.fw) for onde, na, i, j, fora in (
+            ("na chapa de topo", "Chapa de topo", a, d, k * Y), ("embaixo", alma, a, b, -Z), ("em cima", alma, d, c, Z), ("ponta", alma, b, c, X))]
 
 
 def _levada(s: Solda, face: float) -> Solda:

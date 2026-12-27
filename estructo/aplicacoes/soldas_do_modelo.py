@@ -371,7 +371,7 @@ class Verificador:
                         self.unioes.append(u)
                         achados.append((u, a, b, rs, feito))
                         self._da_uniao[id(u)] = s, i, feito
-        for g in self.e.parafusos_metalicos:
+        for g in (g for g in self.e.parafusos_metalicos if not g.so_furo):
             for x, lugar in zip(pa.pegas(self.e, g), g.lugares):
                 nos = []
                 for i in x.ids:

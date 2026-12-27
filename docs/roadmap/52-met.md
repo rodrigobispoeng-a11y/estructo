@@ -281,6 +281,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
   (D-3533 e D-3534)
 - [x] AS.7c Furo oblongo no perfil e na chapa de ligação (D-3535)
+- [x] AS.7d [validação] Furos, parafusos e chumbadores na mesma ferramenta: a partir de um ponto (centro ou canto), em um retângulo e polar, em perfis e
+  chapas; um tipo vira o outro nas propriedades; cotas dos furos na ficha do perfil sem ligação (D-3536)
+- [ ] AS.7e Mudar a distribuição de um grupo já lançado (linhas, passos, círculo) nas propriedades e com a ferramenta no 3D (D-3536)
 
 **H. Segunda entrega**
 

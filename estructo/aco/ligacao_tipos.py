@@ -885,7 +885,9 @@ def montar(p: Parametros) -> Ligacao:
         p = _chanfro_comum(p)
     barra = p.pilar if p.tipo in SEM_VIGA else p.viga
     g = Ligacao(casos=list(p.casos), elemento=p.elemento / 1000, media_solda=_media_da_solda(barra), raios=concordancia.da_ligacao(p))
-    if p.tipo in COM_DIAGONAIS and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
+    if p.tipo == CANTO:
+        g.media_solda = 0.060                               # 60 mm em todos os cordões do caso rodado na referência, com viga de 200 mm e uma cantoneira só (D-4065)
+    elif p.tipo in COM_DIAGONAIS and any(d.pecas == 1 and d.barra.secao.forma not in TUBOS for d in p.diagonais):
         g.media_solda = min(g.media_solda, 0.025)           # a peça única concentra a força na chapa: é o que chega à solda do programa de referência (D-3235)
     g.vao = p.vao or g.vao
     montador = {TOPO: _topo, SOLDADA: _soldada, CHAPA_SIMPLES: _simples, CANTONEIRAS: _cantoneiras, EMENDA_TOPO: _emenda_topo, EMENDA_TALAS: _emenda_talas,

@@ -457,11 +457,14 @@ def _solido(edificio, x, tipo: str, pecas, volume: float):
 
 
 def _solido_da_malha(edificio, x, tipo: str, vertices, triangulos, arestas, volume: float):
-    from estructo.geometria.solidos import COR_ACO, SolidoMalha
+    from functools import partial
+
+    from estructo.geometria.solidos import COR_ACO, COR_MADEIRA, Prancha, SolidoMalha
     from estructo.geometria.solidos_metalicos import _silhueta
-    pav, zs = ps.pavimento_de(edificio, x), [v[2] for v in vertices]
-    return [SolidoMalha(f"{x.id}:{pav}:1", x.id, tipo, pav, 1, _silhueta(vertices), (), min(zs), max(zs), vertices=tuple(vertices),
-                        triangulos=tuple(triangulos), arestas=tuple(arestas), cor=COR_ACO, volume_exato=volume, nome=x.nome)]
+    pav, zs, madeira = ps.pavimento_de(edificio, x), [v[2] for v in vertices], getattr(x, "madeira", "")
+    classe = partial(Prancha, material=x.aco) if madeira else SolidoMalha
+    return [classe(f"{x.id}:{pav}:1", x.id, tipo, pav, 1, _silhueta(vertices), (), min(zs), max(zs), vertices=tuple(vertices),
+                   triangulos=tuple(triangulos), arestas=tuple(arestas), cor=COR_MADEIRA if madeira else COR_ACO, volume_exato=volume, nome=x.nome)]
 
 
 TIPO_CHAPA, TIPO_PARAFUSOS, TIPO_SOLDA = "Chapa metálica", "Parafusos", "Solda"

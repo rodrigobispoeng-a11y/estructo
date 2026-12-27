@@ -240,7 +240,8 @@ def test_a_principal_vai_na_copia_e_acaba_quando_a_peca_se_separa(obra):  # noqa
 
 
 def test_mudar_uma_tesoura_nao_mexe_nas_iguais():
-    """Quatro tesouras de uma macro: a barra trocada na segunda tira só ela da marca, e escolher a linha pega só as barras dela."""
+    """Quatro tesouras de uma macro, a 1 e a 3 com as chapas de nó do contraventamento de um lado e a 2 e a 4 com as do outro (MET.22b): a barra trocada na
+    segunda tira só ela da marca, e escolher a linha pega só as barras dela."""
     from test_macros_metalicas_met20d import _completo
     p, e, *_x = _completo()
     h = cm.Historico(p)
@@ -249,7 +250,7 @@ def test_mudar_uma_tesoura_nao_mexe_nas_iguais():
     da1, da2 = ({i for k, i in t.barras.items() if k.startswith(r)} for r in ("1|", "2|"))
     h.executar(cm.alterar(e, sorted(da2)[0], perfil="W 200 × 15,0"))
     x = _linhas(e)
-    assert (x["TS1"].quantidade, x["TS2"].quantidade) == (3, 1) and set(x["TS2"].ids) == da2 and da1 < set(x["TS1"].ids)
+    assert [x[f"TS{k}"].quantidade for k in (1, 2, 3)] == [2, 1, 1] and set(x["TS3"].ids) == da2 and da1 < set(x["TS1"].ids)
     assert np_.comparar(e, sorted(da1)[0], sorted(da2)[0])
     chapa = ps.ChapaMetalica("X", origem=next(b for b in e.barras_metalicas if b.id in da1).inicio, espessura=10.0)
     h.executar(cm.criar(e, chapa))

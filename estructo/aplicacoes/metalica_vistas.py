@@ -133,9 +133,9 @@ def pega(b: mc.Parafuso) -> float:
 
 
 def _dentro(face, b: mc.Parafuso) -> bool:
-    e = np.cross(b.d, X if abs(b.d[0]) < 0.9 else Y)
+    e = vs.cruz(b.d, X if abs(b.d[0]) < 0.9 else Y)
     e /= np.linalg.norm(e)
-    g = np.cross(b.d, e)
+    g = vs.cruz(b.d, e)
     x, y = (face - b.p) @ e, (face - b.p) @ g
     x1, y1 = np.roll(x, -1), np.roll(y, -1)
     c = (y > 0) != (y1 > 0)
@@ -263,9 +263,11 @@ class Ocupado:
             w = np.minimum(q[:, 2], x1) - np.maximum(q[:, 0], x0)
             h = np.minimum(q[:, 3], y1) - np.maximum(q[:, 1], y0)
             v += 10.0 * float((np.clip(w, 0, None) * np.clip(h, 0, None)).sum()) / max((x1 - x0) * (y1 - y0), 1e-9) + 3.0 * int(((w > 0) & (h > 0)).sum())
-        if self.retas:
-            v += int(_cruzam(_perto(self._matriz("retas"), c), c).sum())
-        return v
+        return v + self.linhas(c)
+
+    def linhas(self, c) -> int:
+        """Quantas linhas do desenho passam pela caixa."""
+        return int(_cruzam(_perto(self._matriz("retas"), c), c).sum()) if self.retas else 0
 
     def cruza(self, a, b) -> int:
         """Quantas caixas e linhas o trecho a–b atravessa."""
@@ -470,10 +472,10 @@ def legenda(f: _Folha, prefixo: str, canto) -> None:
 
 
 # --- cotas ----------------------------------------------------------------------------------------------------------------
-def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None) -> None:
+def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc: Ocupado | None = None, medidas=None, alem: bool = False) -> None:
     """Cotas encadeadas em m da folha, na linha x = onde (`em_pe`) ou y = onde, com os números em mm. `pes`: {valor: de onde sobe a linha de
     chamada}. `medidas`: {valor: mm na peça}, onde a peça tem trechos interrompidos. O número que não cabe fica na outra fila, com a linha até o
-    vão."""
+    vão; com `alem`, do lado de lá da linha de cota, longe das linhas de chamada (só onde não há nada depois da corrente)."""
     vs_ = []
     for v in sorted(valores):
         if not vs_ or v - vs_[-1] > 0.0015:
@@ -504,10 +506,12 @@ def corrente(f: _Folha, valores, onde: float, em_pe: bool = False, pes=None, oc:
             m = x + 0.42 * (y - x)
         if w > (y - x) - 0.2 * f.mm:                         # não cabe: na outra fila, com a linha até o vão
             subiu += 1
-            d = 3.6 * f.mm
+            d, lado = 3.6 * f.mm, fora
+            if alem and pes and x in pes:
+                d, lado = 1.8 * f.mm, 1.0 if onde > pes[x] else -1.0
             deslocado = m + (0.5 * w + 0.5 * f.mm) * (-1 if subiu % 2 else 1)
-            f.texto(N_COTA, texto, q(deslocado, onde + fora * (1.5 * f.mm + d)), angulo=ang)
-            f.prim(N_COTA, "Linha", [q(m, onde), q(deslocado, onde + fora * (d + 0.1 * f.mm))])
+            f.texto(N_COTA, texto, q(deslocado, onde + lado * (1.5 * f.mm + d)), angulo=ang)
+            f.prim(N_COTA, "Linha", [q(m, onde), q(deslocado, onde + lado * (d + 0.1 * f.mm))])
         else:
             subiu = 0
             f.texto(N_COTA, texto, q(m, onde + fora * 1.5 * f.mm), angulo=ang)

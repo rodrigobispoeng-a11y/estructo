@@ -19,6 +19,7 @@ class EdicaoLaje:
         self._faixa_modo = ""                # "", explodir, juntar, cortar, cortar2, restaurar, propriedades
         self._faixas_escolhidas = []
         self.vista.captura_clique = self._clique_faixa
+        self.vista.capturaLargada.connect(self._largar_faixa)
         self._marcar_botoes_laje()
 
     def acoes_laje(self) -> dict:
@@ -131,6 +132,16 @@ class EdicaoLaje:
         self._laje_estado["faixas"] = True
         self.redesenhar_faixas()
 
+    def planta_trocada(self) -> None:
+        """Outra planta na mesma janela: as faixas passam à face dela (positivas ou negativas), como ao abrir, e o que
+        estava desligado continua desligado."""
+        from estructo.lajes import visualizar as lv
+        e, doc = self._laje_estado, self.vista.doc
+        e["tipo"] = lv.face_do_documento(doc)
+        if not e["armaduras"]:                             # o filtro olha o documento: o de antes não serve
+            self.vista.ocultar_objetos(lambda o: lv.e_armadura(doc, o))
+        self.redesenhar_faixas()
+
     def redesenhar_faixas(self) -> None:
         from estructo.lajes import processamento as lp
         from estructo.lajes import visualizar as lv
@@ -191,6 +202,13 @@ class EdicaoLaje:
                  "restaurar_faixas": "Restaurar: clique na faixa editada (volta às automáticas da laje)",
                  "propriedades_faixa": "Propriedades: clique na faixa"}
         self.mensagem.setText(dicas[nome])
+
+    def _largar_faixa(self) -> None:
+        """Outro comando, Esc, Selecionar ou troca de planta: a ferramenta de faixa ou de punção não fica esperando."""
+        if self._faixa_modo:
+            self._faixa_modo, self._faixas_escolhidas = "", []
+            self._realcar_escolhidas()
+            self.mensagem.clear()
 
     def _realcar_escolhidas(self) -> None:
         from estructo.lajes.visualizar import Sobreposicao

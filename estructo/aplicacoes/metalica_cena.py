@@ -43,6 +43,7 @@ class Peca:
     furados: list = field(default_factory=list)          # [(corpo, ponto, direção, ø, distâncias das faces furadas, se houver)]
     forma: object = None                      # as peças com a mesma forma têm os mesmos corpos nos eixos próprios
     elementos: tuple = ()                     # os ids das barras da tesoura ou do pilar treliçado
+    outros: tuple = ()                        # da peça curva do IFC, as barras dos outros trechos dela
     donos: tuple = ()                         # e o da barra de cada corpo de perfil: a cortada pode ter mais de um
 
     def __post_init__(self) -> None:
@@ -173,7 +174,7 @@ def diametro(nome: str) -> float:
 
 def em_polegadas(texto: str) -> str:
     """«1.1/4"», como se escreve nas chamadas."""
-    return texto.replace(" ", ".")
+    return texto if texto.endswith(" mm") else texto.replace(" ", ".")
 
 
 # --- as peças já detalhadas ---------------------------------------------------------------------------------------------
@@ -197,11 +198,10 @@ def _das_detalhadas(cena: Cena, d: pd.DetalhamentoMetalico, sai: set, dos_nos: l
                 continue
             R, T = np.column_stack([lugar.es, lugar.eu, lugar.ev]), np.array(lugar.origem, float)
             if peca.elemento != pd.AVULSA or peca.partes[0].tipo == pd.PERFIL:
-                if lugar.elemento_id:
-                    cobre.add(lugar.elemento_id)
+                cobre.update(lugar.elementos)
                 q = Peca(peca.marca, peca.elemento, peca.partes[0].nome, R, T, [b.movido(R, T) for b in base if b is not None],
                          float(s.min()), float(s.max()), [(R @ np.array(f[:3]) + T, R @ np.array(f[3:6])) for x in peca.partes for f in x.furos],
-                         lugar.elemento_id, forma=id(peca))
+                         lugar.elemento_id, forma=id(peca), outros=lugar.outros)
                 for c in q.corpos:
                     c.dono = q
                 q.furados = [(c, R @ np.array(f[:3]) + T, R @ np.array(f[3:6]), f[6], f[7:]) for c, x in zip(q.corpos, (x for x in peca.partes if x.faces))
@@ -286,7 +286,7 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
             q.furados = [(k, q.ponto(x.s, x.u, x.v), q.R[:, "suv".index(x.eixo)], x.d)
                          for k, fs in zip(q.corpos, (c.furos, *(parte.furos for parte in c.partes))) for x in fs]
             for x in c.furos:
-                furos.append((q, x, p.tw if x.eixo == "u" else p.tf, False))
+                furos.append((q, x, p.tw if x.eixo == "u" else pf.mesa_do_lado(p, x.v)[1], False))
             for parte in c.partes:
                 n = parte.normal
                 for x in parte.furos:
@@ -421,7 +421,10 @@ def aperto(p, d, pecas) -> tuple[float, float] | None:
         meia = (c.caixa[1] - c.caixa[0]) / 2
         if (np.abs(m - (m @ d) * d) > meia + abs(float(meia @ np.abs(d))) + 1.0).any():
             continue
-        hs = sorted({round(float((f[0] - p) @ d), 2) for f in c.faces if np.ptp((f - p) @ d) < 0.5 and _na_face(f, p, R)})
+        juntas = _juntas(c)
+        altura = (juntas.pontos - p) @ d
+        planas = np.maximum.reduceat(altura, juntas.inicio) - np.minimum.reduceat(altura, juntas.inicio) < 0.5
+        hs = sorted({round(h, 2) for h in altura[juntas.inicio[planas & juntas.com(p, R)]].tolist()})
         trechos += [(x, y) for x, y in zip(hs, hs[1:]) if y - x < CHAPA_GROSSA and _no_corpo(c, p + d * (x + y) / 2)]
     trechos = [t for t in trechos if t[0] < 60.0 and t[1] > -60.0]
     if not trechos:
@@ -432,17 +435,45 @@ def aperto(p, d, pecas) -> tuple[float, float] | None:
     return a, b
 
 
+class _Juntas:
+    """As faces de um corpo numa conta só: o mesmo de `_na_face` e `vs.normal` em cada uma."""
+
+    def __init__(self, faces) -> None:
+        self.pontos, quantos = np.vstack(faces), np.array([len(f) for f in faces])
+        self.inicio = np.cumsum(quantos) - quantos
+        self.face = np.repeat(np.arange(len(faces)), quantos)
+        self.seguinte = np.arange(len(self.pontos)) + 1
+        self.seguinte[self.inicio + quantos - 1] = self.inicio
+        self.normais = np.array([vs.normal(f) for f in faces])
+        self.origens = self.pontos[self.inicio]
+
+    def com(self, p, R) -> np.ndarray:
+        """Em quais delas cai p (um ponto, ou um por face), visto ao longo de z de R."""
+        w = self.pontos - (p if np.ndim(p) == 1 else p[self.face])
+        x, y = w @ R[:, 0], w @ R[:, 1]
+        c = np.flatnonzero((y > 0) != (y[self.seguinte] > 0))
+        s = self.seguinte[c]
+        cortes = c[x[c] - y[c] * (x[s] - x[c]) / (y[s] - y[c]) > 0]
+        return np.bincount(self.face[cortes], minlength=len(self.inicio)) % 2 == 1
+
+
+def _juntas(c: vs.Corpo) -> _Juntas:
+    guardadas = c.__dict__.get("_juntas")
+    if guardadas is None:
+        guardadas = c.__dict__["_juntas"] = _Juntas(c.faces)
+    return guardadas
+
+
+INCLINADO = np.array([0.36, 0.48, 0.8])
+
+
 def _no_corpo(c: vs.Corpo, p) -> bool:
     """Dentro do sólido: um raio inclinado corta as faces um número ímpar de vezes."""
-    d = np.array([0.36, 0.48, 0.8])
-    R, n = eixos(d), 0
-    for f in c.faces:
-        k = vs.normal(f)
-        if abs(float(k @ d)) < 1e-9:
-            continue
-        t = float((f[0] - p) @ k) / float(k @ d)
-        n += t > 0 and _na_face(f, p + t * d, R)
-    return n % 2 == 1
+    juntas = _juntas(c)
+    ao_longo = juntas.normais @ INCLINADO
+    corta = np.abs(ao_longo) >= 1e-9
+    t = np.einsum("fk,fk->f", juntas.origens - p, juntas.normais) / np.where(corta, ao_longo, 1.0)
+    return int(np.count_nonzero(corta & (t > 0) & juntas.com(p + t[:, None] * INCLINADO, eixos(INCLINADO)))) % 2 == 1
 
 
 def _parafusos_dos_furos(cena: Cena, furos, r: fb.Regras, exatas=()) -> None:

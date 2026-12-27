@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import replace
 from itertools import combinations, pairwise
 
 import ezdxf
@@ -14,6 +15,7 @@ from shapely.geometry import LineString
 from estructo.aco import ancoragem as anc
 from estructo.aco import base_pilar as bp
 from estructo.aco import ligacao_livres as ll
+from estructo.aco import ligacao_contravento as cv
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_portico as po
 from estructo.aco import ligacao_tipos as lt
@@ -29,6 +31,13 @@ L25 = se.secao('L 2.1/2" × 1/4"')
 def parametros(tipo: str) -> lt.Parametros:
     if tipo == lt.TRELICA:
         p = lt.sugerir(tipo, None, PILAR, diagonais=[lt.Diagonal(lt.Barra(n, L25, ACO), a, 2) for n, a in (("D1", 45), ("D2", -45))])
+        p.casos = {"ELU 1": (60.0, -60.0)}
+    elif tipo == lt.CONTORNO:
+        p = lt.Parametros(tipo=tipo, viga=VIGA, pilar=PILAR, contra=cv.Contravento(segunda=replace(VIGA, nome="Segunda viga")))
+        p = cv.sugerir(p, [lt.Diagonal(lt.Barra("D1", L25, ACO), 45.0, 2)])
+        p.casos = {"A": (50.0,)}
+    elif tipo == lt.CRUZAMENTO:
+        p = cv.sugerir(lt.Parametros(tipo=tipo), [lt.Diagonal(lt.Barra(n, L25, ACO), a, 3) for n, a in (("D1", 45), ("D2", -45))])
         p.casos = {"ELU 1": (60.0, -60.0)}
     else:
         p = lt.sugerir(tipo, VIGA, PILAR)

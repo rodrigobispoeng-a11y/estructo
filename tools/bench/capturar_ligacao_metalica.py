@@ -1,8 +1,8 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f), a animação (MET.13c) e os
-enrijecedores e cortes livres (MET.13d) e as chapas de mesa (MET.14i).
+enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i), os contraventamentos (MET.14j e MET.14j2) e a viga em assento ou por cima do apoio (MET.14k).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga|livres|mesas|gif_mesas. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra|contra_dois|contra_base_dois|contorno|gif_contra_dois|assento|gif_assento. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -18,15 +18,35 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
+from estructo.aco import ligacao_assento as ass  # noqa: E402
+from estructo.aco import ligacao_contravento as cv  # noqa: E402
 from estructo.aco import ligacao_mesas as ms  # noqa: E402
 from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
+from estructo_ui.janelas import calculadora_ligacao_assento as ca  # noqa: E402
+from estructo_ui.janelas import calculadora_ligacao_contravento as cx  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_livres as cl  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_mesas as cm  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
 from estructo_ui.janelas import cargas_ligacao as cg  # noqa: E402
 from estructo_ui.janelas import vista_ligacao as vl  # noqa: E402
 from estructo_ui.tema import qt as tema  # noqa: E402
+
+
+ASSENTOS = (("cantoneira", ca.ASSENTO, cj.VON_MISES), ("console", ca.ASSENTO, cj.VON_MISES), ("console-i", ca.ASSENTO, ""), ("chapa", ca.ASSENTO, ""), ("topo", ca.PASSAGEM, cj.VON_MISES),
+            ("sobre-viga", ca.PASSAGEM, cj.VON_MISES))      # nome, item aberto na árvore e a vista do resultado
+
+
+def montar_o_assento(c, nome: str) -> None:
+    """A ligação `nome` de `ASSENTOS`, pelas escolhas da tela."""
+    q, por = c.assento, lambda w, dado: w.setCurrentIndex(w.findData(dado))
+    por(c.tipo, lt.SOBRE if nome in ("topo", "sobre-viga") else lt.ASSENTO)
+    por(c.apoio, {"topo": lt.NO_TOPO, "sobre-viga": lt.NA_MESA_DA_VIGA}.get(nome, lt.MESA))
+    if c.tipo.currentData() == lt.ASSENTO:
+        por(q.como, {"cantoneira": ass.CANTONEIRA, "chapa": ass.CHAPA}.get(nome, ass.CONSOLE))
+        q.mesa_baixo.setValue(12.5 if nome == "console-i" else 0)
+    q.enrijecedor.setValue(0 if nome in ("cantoneira", "chapa") else 8)
+    c.sugerir()
 
 
 def main(saida: Path, qual: str) -> None:
@@ -261,6 +281,46 @@ def main(saida: Path, qual: str) -> None:
             foto(f"met-14i-{nome}-verificacao")
         c.exportador.exportar_pdf(str(saida / "met-14i-memorial.pdf"))
         os._exit(0)
+    if qual == "assento":                                   # MET.14k
+        for nome, item, vista in ASSENTOS:
+            c.modos.setCurrentIndex(0)
+            montar_o_assento(c, nome)
+            if not c.atualizar_previa():
+                raise SystemExit(f"{nome}: {c.erro.text()}")
+            c.escolher_item(item)
+            foto(f"met-14k-{nome}-modelagem")
+            if vista:
+                if not c.calcular():
+                    raise SystemExit(f"{nome}: {c.erro.text()}")
+                c.ver(vista)
+                foto(f"met-14k-{nome}-verificacao")
+                if nome == "cantoneira":
+                    c.exportador.exportar_pdf(str(saida / "met-14k-memorial.pdf"))
+        os._exit(0)
+    if qual == "gif_assento":
+        from tools.bench.gif_da_janela import Gif
+        gif = Gif(app, c, c.vista)
+        for nome, legenda, item in (("cantoneira", "Viga apoiada em cantoneira de assento", ca.ASSENTO), ("console", "Console de chapas, com nervura", ca.ASSENTO),
+                                    ("console-i", "Console em perfil I", ca.ASSENTO), ("topo", "Viga por cima do pilar", ca.PASSAGEM), ("sobre-viga", "Viga por cima de outra viga", ca.PASSAGEM)):
+            montar_o_assento(c, nome)
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            gif.quadro(legenda, 1.2)
+            for k in range(16):                             # vai e volta, para a vista não se perder
+                c.vista.girar(3 if k < 8 else -3)
+                gif.quadro(legenda, 0.07)
+        montar_o_assento(c, "cantoneira")
+        c.atualizar_previa()
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.deformada.setCurrentIndex(c.deformada.findData(cj.REAL))
+        c._preparar_animacao()
+        for k in range(21):                                 # a carga sobe de zero à do caso
+            c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
+            gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
+        gif.salvar(saida / "met-14k-assento.gif")
+        os._exit(0)
     if qual == "gif_mesas":                                 # MET.14i: da escolha do modelo ao resultado, na janela inteira
         from tools.bench.gif_da_janela import Gif
         m, gif = c.chapas_de_mesa, Gif(app, c, c.vista)
@@ -291,6 +351,134 @@ def main(saida: Path, qual: str) -> None:
             c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
             gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
         gif.salvar(saida / "met-14i-chapas-de-mesa.gif")
+        os._exit(0)
+    if qual in ("contra_canto", "contra_base", "contra_redonda", lt.CRUZAMENTO):                 # MET.14j
+        c.tipo.setCurrentIndex(c.tipo.findData({"contra_base": lt.BASE, lt.CRUZAMENTO: lt.CRUZAMENTO}.get(qual, lt.CHAPA_SIMPLES)))
+        c.contra.com.setChecked(True)
+        if qual in ("contra_canto", "contra_redonda"):
+            c.acrescentar_barra()
+        if qual == "contra_redonda":
+            for i in (0, 1):
+                c.barras.cellWidget(i, 4).setCurrentText(cx.UMA_REDONDA)
+        if not c.atualizar_previa():
+            raise SystemExit(c.erro.text())
+        nome = qual.replace("_", "-")
+        c.escolher_item({"contra_redonda": cx.REDONDA, lt.CRUZAMENTO: cj.BARRAS}.get(qual, cx.CONTRA))
+        foto(f"met-14j-{nome}-modelagem")
+        if qual == "contra_canto":
+            c.escolher_item(cj.BARRAS)
+            foto(f"met-14j-{nome}-diagonais")
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.ver(cj.VON_MISES)
+        foto(f"met-14j-{nome}-verificacao")
+        if qual == "contra_redonda":
+            c.exportador.exportar_pdf(str(saida / "met-14j-memorial.pdf"))
+        os._exit(0)
+    if qual in ("contra_dois", "contra_base_dois", lt.CONTORNO, "gif_contra_dois"):             # MET.14j2
+        def canto(dos_dois: bool) -> None:
+            c.tipo.setCurrentIndex(c.tipo.findData(lt.CHAPA_SIMPLES))
+            c.contra.com.setChecked(True)
+            c.dois_lados.setChecked(dos_dois)
+
+        def base() -> None:
+            c.tipo.setCurrentIndex(c.tipo.findData(lt.BASE))
+            c.contra.com.setChecked(True)
+            c.acrescentar_barra()
+
+        if qual != "gif_contra_dois":
+            if qual == lt.CONTORNO:
+                c.tipo.setCurrentIndex(c.tipo.findData(qual))
+            elif qual == "contra_dois":
+                canto(True)
+            else:
+                base()
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            nome = qual.replace("_", "-")
+            c.escolher_item(cx.CONTRA if qual == lt.CONTORNO else cj.BARRAS)
+            foto(f"met-14j2-{nome}-modelagem")
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c.ver(cj.VON_MISES)
+            foto(f"met-14j2-{nome}-verificacao")
+            c.exportador.exportar_pdf(str(saida / f"met-14j2-{nome}-memorial.pdf"))
+            os._exit(0)
+        from tools.bench.gif_da_janela import Gif
+        gif = Gif(app, c, c.vista)
+
+        def passo(legenda: str, item: str) -> None:
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            gif.quadro(legenda, 1.2)
+            for k in range(16):
+                c.vista.girar(3 if k < 8 else -3)
+                gif.quadro(legenda, 0.07)
+
+        canto(False)
+        passo("Diagonal no canto da viga com o pilar", cx.CONTRA)
+        canto(True)
+        passo("«Vigas dos dois lados»: a outra começa com a mesma diagonal", cj.BARRAS)
+        c.trocar_lado(True)
+        c.barras.item(0, 2).setText("35")
+        c.acrescentar_barra()
+        passo("Do outro lado, outro ângulo e mais uma diagonal", cj.BARRAS)
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c._preparar_animacao()
+        for k in range(17):
+            c._no_instante(cj.SUBIDA * k / 16 * (1 - 1e-9))
+            gif.quadro("Resultado: a carga cresce até a de cálculo", 1.8 if k == 16 else 0.1)
+        c.modos.setCurrentIndex(0)
+        base()
+        passo("Na base, uma diagonal de cada lado do pilar", cj.BARRAS)
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CONTORNO))
+        passo("Chapa horizontal em volta do pilar, nas almas das duas vigas", cx.CONTRA)
+        c.contra.segunda.setCurrentText("W 250 × 32,7")
+        passo("A segunda viga pode ser outra; os topos ficam no mesmo nível", cx.SEGUNDA)
+        gif.salvar(saida / "met-14j2-dois-lados.gif")
+        os._exit(0)
+    if qual == "gif_contra":                                # MET.14j: do canto à barra redonda, e o cruzamento
+        from tools.bench.gif_da_janela import Gif
+        gif = Gif(app, c, c.vista)
+
+        def passo(legenda: str, item: str) -> None:
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(item)
+            gif.quadro(legenda, 1.2)
+            for k in range(16):
+                c.vista.girar(3 if k < 8 else -3)
+                gif.quadro(legenda, 0.07)
+
+        def resultado(legenda: str) -> None:
+            if not c.calcular():
+                raise SystemExit(c.erro.text())
+            c._preparar_animacao()
+            for k in range(17):
+                c._no_instante(cj.SUBIDA * k / 16 * (1 - 1e-9))
+                gif.quadro(legenda, 1.8 if k == 16 else 0.1)
+            c.modos.setCurrentIndex(0)
+
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CHAPA_SIMPLES))
+        passo("Ligação da viga no pilar, sem contraventamento", cx.CONTRA)
+        c.contra.com.setChecked(True)
+        passo("Com a diagonal: a chapa de nó entra no canto", cx.CONTRA)
+        c.acrescentar_barra()
+        passo("Outra diagonal, no canto de baixo", cj.BARRAS)
+        resultado("Resultado: a carga cresce até a de cálculo")
+        for i in (0, 1):
+            c.barras.cellWidget(i, 4).setCurrentText(cx.UMA_REDONDA)
+        passo("Barra redonda, com chapa de ponta e esticador", cx.REDONDA)
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.BASE))
+        c.contra.com.setChecked(True)
+        passo("No canto entre o pilar e a placa de base", cx.CONTRA)
+        c.tipo.setCurrentIndex(c.tipo.findData(lt.CRUZAMENTO))
+        passo("Cruzamento do X com chapa no meio", cx.CRUZAMENTO)
+        c.contra.como.setCurrentIndex(c.contra.como.findData(cv.POR_PARAFUSO))
+        passo("Cruzamento do X com um parafuso", cx.CRUZAMENTO)
+        gif.salvar(saida / "met-14j-contraventamentos.gif")
         os._exit(0)
     if qual == "livres":                                    # MET.13d
         c.enrijecedores.setValue(0)

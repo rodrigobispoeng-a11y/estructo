@@ -16,6 +16,7 @@ TIPOS = (PERFIL, CHAPA, CHUMBADOR, PORCA, CONCRETO, GROUT)
 DE_ACO = (PERFIL, CHAPA, CHUMBADOR, PORCA)
 PILAR, VIGA, ESCADA, AVULSA = "Pilar", "Viga", "Escada", "Avulsa"
 ELEMENTOS = (PILAR, VIGA, ESCADA, AVULSA)
+BARRA = "barra"                                       # o começo da assinatura da barra de aço
 
 Ponto3 = tuple[float, float, float]
 
@@ -47,6 +48,18 @@ class LugarDaPeca:
     es: Ponto3 = (1.0, 0.0, 0.0)
     eu: Ponto3 = (0.0, 1.0, 0.0)
     elemento_id: str = ""
+    outros: tuple = ()                                # AS.2i: as outras barras da mesma peça, na curva que virou uma por trecho
+
+    @property
+    def elementos(self) -> tuple[str, ...]:
+        """Os ids do que a peça é no modelo; vazio na que não é nada dele."""
+        return (self.elemento_id, *self.outros) if self.elemento_id else ()
+
+    @property
+    def R(self):
+        """Os eixos s, u e v nas colunas."""
+        import numpy as np
+        return np.column_stack([self.es, self.eu, self.ev])
 
     @property
     def ev(self) -> Ponto3:
@@ -79,6 +92,8 @@ class DetalhamentoMetalico:
     pecas: list[PecaDetalhada] = field(default_factory=list)
     parafusos: list[ParafusoDetalhado] = field(default_factory=list)
     assinaturas: dict[str, str] = field(default_factory=dict)             # id do elemento → como ele estava no modelo ao detalhar
+    aposentadas: list[str] = field(default_factory=list)                  # AS.2d: marcas de revisões anteriores do arquivo, que não se dão a outra peça
+    subiu: float = 0.0                                  # m: a cota do zero do arquivo no edifício (AS.2d)
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
 
@@ -114,14 +129,25 @@ def _unitario(v) -> bool:
 # --- o detalhe vale enquanto o elemento é o mesmo -----------------------------------------------------------------------
 def assinatura(edificio, elemento) -> str:
     """O que muda a peça: o perfil e o lugar. Mudou no modelo, o detalhe daquele elemento deixa de valer."""
-    if hasattr(elemento, "lances"):
+    if hasattr(elemento, "inicio"):                      # AS.2i: a barra de aço, que é do edifício
+        from estructo.modelo.barras_metalicas import posicao_de
+        dados = (BARRA, elemento.perfil, *(tuple(round(c, 3) + 0.0 for c in p) for p in (elemento.inicio, elemento.fim)), round(elemento.angulo, 4) + 0.0,
+                 tuple(round(c, 3) + 0.0 if isinstance(c, float) else c for c in posicao_de(elemento)))
+    elif hasattr(elemento, "lances"):
         cotas = {p.id: round(p.cota, 3) for p in edificio.pavimentos}
         dados = (round(elemento.x, 3), round(elemento.y, 3), round(elemento.angulo, 4), elemento.insercao, cotas.get(elemento.nasce_pavimento_id),
                  [(cotas.get(x.pavimento_id), x.perfil) for x in elemento.lances])
     else:
         cota = next((p.cota for p in edificio.pavimentos if any(v.id == elemento.id for v in p.vigas)), 0.0)
         dados = (elemento.perfil, [tuple(round(c, 3) for c in p) for p in elemento.pontos], round(cota - elemento.dfs, 3), elemento.alinhamento)
+        if elemento.dfs_fim is not None:                 # só na inclinada: a assinatura guardada das horizontais é a de sempre
+            dados = (*dados, round(cota - elemento.dfs_fim, 3))
     return repr(dados)
+
+
+def elementos(edificio) -> dict:
+    """{id: elemento} do que pode ser uma peça detalhada: os pilares, as vigas e as barras."""
+    return {x.id: x for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas), *edificio.barras_metalicas)}
 
 
 def transladar(d: DetalhamentoMetalico, dx: float, dy: float) -> None:
@@ -158,5 +184,5 @@ def reassinar(edificio, antes: DetalhamentoMetalico, depois: DetalhamentoMetalic
 
 def vencidos(edificio, detalhamento) -> set[str]:
     """Ids dos elementos que mudaram ou saíram do modelo depois do detalhe."""
-    atuais = {x.id: x for x in (*edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas))}
+    atuais = elementos(edificio)
     return {i for i, a in detalhamento.assinaturas.items() if i not in atuais or assinatura(edificio, atuais[i]) != a}

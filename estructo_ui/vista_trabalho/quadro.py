@@ -15,6 +15,7 @@ from estructo.aplicacoes import vista_de_trabalho as av
 from estructo.aplicacoes.lancar_pecas import medidas
 from estructo.unidades import formatar_numero
 from estructo_ui.tema import CORES
+from estructo_ui.vista_trabalho.pontas import ANDOU_PX, AlcasDoQuadro
 
 RAIO_CAPTURA_PX, ESCOLHA_PX, MARGEM_PX = 14, 6, 60
 PE_PX = 40
@@ -23,8 +24,10 @@ LIGACAO = "ligacao"                                            # MET.28: escolhe
 MACRO, MACRO_NAS_BARRAS = "macro", "macro_barras"             # MET.20d: a macro por pontos e a que se apoia em barras escolhidas
 CHAPA, CONTORNO, PARAFUSOS = "chapa", "chapa_contorno", "parafusos"      # MET.25
 DE_PECAS = (CHAPA, CONTORNO, PARAFUSOS)                       # as que capturam cantos e faces das peças
-PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1}      # a do contorno acaba quando ele fecha
-ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO)
+AJUSTE, AJUSTE_1, AJUSTE_2, AJUSTE_3 = "ajuste", "ajuste_1_ponto", "ajuste_2_pontos", "ajuste_3_pontos"      # MET.34: escolhe peças ou marca pontos para as ferramentas de ajuste
+COM_CORPO = (*DE_PECAS, AJUSTE_1, AJUSTE_2, AJUSTE_3)
+PONTOS = {BARRA: 2, PLANO_2: 2, PLANO_3: 3, MACRO: 2, CHAPA: 2, PARAFUSOS: 1, AJUSTE_1: 1, AJUSTE_2: 2, AJUSTE_3: 3}      # a do contorno acaba quando ele fecha
+ESCOLHEM = (SELECIONAR, MACRO_NAS_BARRAS, LIGACAO, AJUSTE)
 PASSO_ORTO = math.radians(45.0)
 
 
@@ -32,6 +35,29 @@ def _caneta(cor, largura: float = 1.0, estilo=Qt.PenStyle.SolidLine) -> QPen:
     p = QPen(QColor(cor), largura, estilo)
     p.setCosmetic(True)
     return p
+
+
+def desenhar_scu(p, scu, na_tela, em_uso: bool) -> None:
+    """MET.34: os três eixos na origem, com X e Y fechando o quadrado do plano. Fora de uso, só os eixos, mais finos."""
+    o, um = na_tela(scu.origem), [na_tela(tuple(a + b for a, b in zip(scu.origem, d))) for d in (scu.u, scu.v, scu.normal)]
+    maior = max(math.hypot(q.x() - o.x(), q.y() - o.y()) for q in um) or 1.0
+    k = (54.0 if em_uso else 34.0) / maior                       # o eixo mais comprido na tela tem sempre o mesmo tamanho
+    x, y, z = (o + (q - o) * k for q in um)
+    if em_uso:
+        fundo = QColor("#4472C4")
+        fundo.setAlpha(46)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(fundo)
+        p.drawPolygon(QPolygonF([o, x, x + y - o, y]))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+    for nome, fim, cor in (("X", x, "#C0504D"), ("Y", y, "#4E9A57"), ("Z", z, "#4472C4")):
+        d = math.hypot(fim.x() - o.x(), fim.y() - o.y())
+        if d < 5.0:                                              # de ponta para quem olha
+            continue
+        p.setPen(_caneta(cor, 2.6 if em_uso else 1.6))
+        p.drawLine(o, fim)
+        fora = fim + (fim - o) * (9.0 / d)
+        p.drawText(QRectF(fora.x() - 8, fora.y() - 8, 16, 16), Qt.AlignmentFlag.AlignCenter, nome)
 
 
 class Ocupados:
@@ -59,11 +85,13 @@ class Ocupados:
         return [QRectF(meio.x() + s * ux - altura / 2, meio.y() + s * uy - altura / 2, altura, altura) for s in passos]
 
 
-class QuadroVista(QWidget):
+class QuadroVista(AlcasDoQuadro, QWidget):
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça, com nenhum ponto marcado: id e lugar na tela
     pecaClicada = Signal(str, bool)              # id ("" no vazio), somando à seleção
     pontosMarcados = Signal(str, object)         # ferramenta e os pontos do edifício (x, y, cota)
     cursorMudou = Signal(str)
+    pontaMovida = Signal(str, int, object, object)         # IU.TM3: id, ponta, de onde e para onde
+    alcaPega, alcaSolta = Signal(), Signal()
 
     def __init__(self, pai=None) -> None:
         super().__init__(pai)
@@ -87,6 +115,10 @@ class QuadroVista(QWidget):
         self._cursor: tuple[float, float] | None = None
         self._centro, self._escala, self._ajustar = (0.0, 0.0), 40.0, True
         self._arrasto = None
+        self.scu, self.scu_em_uso = None, False  # MET.34: o sistema de coordenadas do usuário, com o ícone dele
+        self.onde_clicou = QPointF()
+        self._pegou_em = None                    # onde a alça foi pega, enquanto o botão não solta
+        self._iniciar_alcas()
         from estructo_ui.vista_trabalho.alcas import Editor   # aqui: `alcas` usa as canetas deste módulo
         self.ordem: list[tuple[str, tuple]] = []              # MET.36: as peças clicadas para ligar e onde vai o número
         self.ultimo_clique = None
@@ -106,6 +138,9 @@ class QuadroVista(QWidget):
 
     def largar_traco(self) -> bool:
         """Esc ou botão direito: tira o ponto já marcado. False quando não havia nenhum."""
+        if self.largar_alca():
+            self.captura = self._pegou_em = None
+            return True
         havia, self.marcados = bool(self.marcados), []
         self.update()
         return havia
@@ -152,8 +187,15 @@ class QuadroVista(QWidget):
                 if peca is not None:
                     self.menuPedido.emit(peca.id, ev.globalPosition().toPoint())
         elif ev.button() == Qt.MouseButton.LeftButton:
+            if self.alca is None and self.ferramenta == SELECIONAR and (k := self.alca_em(ev.position())) is not None:
+                self.pegar_alca(k)
+                self._pegou_em = ev.position()
+                return
             self.apontar(ev.position(), ev.modifiers())
-            if self.ferramenta in ESCOLHEM:
+            if self.alca is not None:                              # o segundo clique
+                self.soltar_alca(self._destino())
+            elif self.ferramenta in ESCOLHEM:
+                self.onde_clicou = ev.position()
                 self.ultimo_clique = ev.position()
                 peca = av.peca_no_ponto(self.conteudo, self._cursor, ESCOLHA_PX / self._escala)
                 self.pecaClicada.emit(peca.id if peca else "", bool(ev.modifiers() & Qt.KeyboardModifier.ControlModifier))
@@ -176,6 +218,11 @@ class QuadroVista(QWidget):
             return
         if ev.button() == Qt.MouseButton.MiddleButton:
             self._arrasto = None
+        elif ev.button() == Qt.MouseButton.LeftButton and self._pegou_em is not None:
+            d, self._pegou_em = ev.position() - self._pegou_em, None
+            if self.alca is not None and math.hypot(d.x(), d.y()) >= ANDOU_PX:      # sem arrasto, a ponta fica presa até o segundo clique
+                self.apontar(ev.position(), ev.modifiers())
+                self.soltar_alca(self._destino())
 
     def mouseDoubleClickEvent(self, ev) -> None:  # noqa: N802
         if ev.button() == Qt.MouseButton.MiddleButton:
@@ -191,13 +238,19 @@ class QuadroVista(QWidget):
         """O cursor: captura o ponto notável e, com Shift, trava o traço a cada 45°."""
         self._ajuste()
         p = self.no_plano(pos)
-        self.captura = av.capturar(self.conteudo, p, RAIO_CAPTURA_PX / self._escala, self.ferramenta in DE_PECAS) \
-            if self.ferramenta not in ESCOLHEM else None
-        if self.marcados and self.captura is None and modificadores & Qt.KeyboardModifier.ShiftModifier:
-            a = self.ultimo_ponto
+        raio, na_vista = RAIO_CAPTURA_PX / self._escala, self.conteudo.vista.no_plano
+        fixo = na_vista(self.fixo_da_alca)[:2] if self.alca is not None else None
+        if self.alca is not None:
+            self.captura = av.capturar(self.outras or self.conteudo, p, raio, fixo, self.ultimo_ponto)
+        else:
+            self.captura = av.capturar(self.conteudo, p, raio, self.ultimo_ponto, no_corpo=self.ferramenta in COM_CORPO) \
+                if self.ferramenta not in ESCOLHEM else None
+        a = fixo or self.ultimo_ponto
+        if a is not None and self.captura is None and modificadores & Qt.KeyboardModifier.ShiftModifier:
             r, ang = math.dist(a, p), round(math.atan2(p[1] - a[1], p[0] - a[0]) / PASSO_ORTO) * PASSO_ORTO
             p = (a[0] + r * math.cos(ang), a[1] + r * math.sin(ang))
         self._cursor = self.captura.ponto if self.captura else p
+        self._escrever_na_mao()
         self.cursorMudou.emit(self._texto_do_cursor())
         self.update()
 
@@ -207,7 +260,8 @@ class QuadroVista(QWidget):
 
     @property
     def ultimo_ponto(self) -> tuple[float, float] | None:
-        return self.conteudo.vista.no_plano(self.marcados[-1])[:2] if self.marcados else None
+        ultimo = self.origem_da_alca or (self.marcados[-1] if self.marcados else None)
+        return self.conteudo.vista.no_plano(ultimo)[:2] if ultimo is not None else None
 
     def marcar(self, ponto) -> None:
         """Mais um ponto do edifício na ferramenta; com todos, avisa e recomeça."""
@@ -224,6 +278,14 @@ class QuadroVista(QWidget):
         if len(self.marcados) >= PONTOS.get(self.ferramenta, math.inf):
             self._entregar()
         self.update()
+
+    def _ponto_na_tela(self, ponto) -> QPointF:
+        return self.na_tela(self.conteudo.vista.no_plano(ponto)[:2])
+
+    def _destino(self):
+        if self._cursor is None:
+            return None
+        return self.captura.espaco if self.captura else self.conteudo.vista.no_espaco(*self._cursor)
 
     def _entregar(self) -> None:
         prontos, self.marcados = self.marcados, []
@@ -261,11 +323,16 @@ class QuadroVista(QWidget):
         self._pecas(p)
         self._previa(p)
         self._traco(p)
+        self._desenhar_alcas(p)
+        if self.alca is not None and self.captura is not None:
+            self._marca(p, self.na_tela(self.captura.ponto), self.captura.tipo)
         self.editor.pintar(p)
         if self.ordem:
             from estructo_ui.vista_trabalho.ligar import pintar_ordem
             pintar_ordem(self, p, self.editor.na_tela)
         self._eixos_da_vista(p)
+        if self.scu is not None:
+            desenhar_scu(p, self.scu, self._ponto_na_tela, self.scu_em_uso)
         p.end()
 
     def _referencias(self, p) -> None:
@@ -448,6 +515,9 @@ class QuadroVista(QWidget):
         elif tipo in ("Cruzamento", "Interseção"):
             p.drawLine(QPointF(c.x() - d, c.y() - d), QPointF(c.x() + d, c.y() + d))
             p.drawLine(QPointF(c.x() - d, c.y() + d), QPointF(c.x() + d, c.y() - d))
+        elif tipo == "Perpendicular":
+            p.drawPolyline([QPointF(c.x() - d, c.y() - d), QPointF(c.x() - d, c.y() + d), QPointF(c.x() + d, c.y() + d)])
+            p.drawPolyline([QPointF(c.x() - d, c.y()), c, QPointF(c.x(), c.y() + d)])
         elif tipo == "Fura o plano":
             p.drawEllipse(c, d, d)
         else:

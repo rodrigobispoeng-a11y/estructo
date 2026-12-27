@@ -1,0 +1,170 @@
+"""MET.14k: os campos do assento da viga e da viga por cima do apoio na calculadora «Ligação metálica»."""
+from __future__ import annotations
+
+from PySide6.QtWidgets import QCheckBox, QComboBox
+
+from estructo.aco import ligacao_assento as ass
+from estructo.aco import ligacao_tipos as lt
+from estructo_ui.ferramenta_isolada import campo_numero, secao_formulario
+
+ASSENTO, TRAVA, DA_VIGA, PASSAGEM = "assento", "trava", "enrijecedores_da_viga", "passagem"
+NOTA_ASSENTO = ("Viga em assento (D-3357): os esforços valem no ponto em que ela descarrega, {x} mm além da face do pilar, onde o momento de quem é biapoiado é nulo. A "
+                "excentricidade até o eixo do pilar vai para o dimensionamento dele.")
+NOTA_SEM_TRAVA = "Sem cantoneira na mesa de cima (D-3358): a viga precisa de outra contenção à torção no apoio, como a laje ou um contraventamento."
+NOTA_TRAVA_FORA = "Trava da mesa de cima (D-3358): só segura a viga contra o tombamento. O assento resiste sozinho, e ela aparece sem esforço no resultado."
+NOTA_TRAVA_CONTA = ("Trava da mesa de cima (D-3358): conta na resistência. Perto do limite do assento parte da reação passa por ela, o que a prática usual não aceita. Para conferir o "
+                    "assento sozinho, desmarque «Conta na resistência».")
+NOTA_DA_CHAPA = "Os dois cordões da chapa de assento no pilar contam o momento dela: um puxa e o outro empurra."
+NOTA_SOBRE = ("Viga por cima do apoio (D-3359): a força desce por contato, e os parafusos seguram o arrancamento, o cortante e o momento que sobra. A estabilidade lateral da viga no apoio e, "
+              "na outra viga, a torção e a flexão no vão são conferidas no dimensionamento das barras.")
+
+
+class AssentoDaLigacao:
+    """`furacao` monta os furos com o diâmetro e a classe da calculadora."""
+
+    def __init__(self) -> None:
+        mm = lambda lo, hi, v, casas=1: campo_numero(lo, hi, v, casas, "mm")  # noqa: E731
+        self.como, self.no_pilar, self.nervuras, self.trava, self.alma = (QComboBox() for _ in range(5))
+        for w, itens in ((self.como, ass.COMO), (self.no_pilar, {False: "Parafusada", True: "Soldada pelas bordas em pé"}), (self.nervuras, {1: "Uma, no meio", 2: "Duas"}),
+                         (self.trava, ass.TRAVAS), (self.alma, {False: "No plano da alma da viga", True: "Atravessada"})):
+            for dado, rotulo in itens.items():
+                w.addItem(rotulo, dado)
+        self.como.setToolTip("A peça em que a viga se apoia, por baixo dela")
+        self.largura, self.projecao, self.altura = mm(40, 1000, 200, 0), mm(40, 1000, 100), mm(30, 1500, 100)
+        self.largura.setToolTip("Ao longo da face do pilar")
+        self.projecao.setToolTip("Da face do pilar à ponta do assento")
+        self.nas_mesas = QCheckBox("Vai de uma mesa à outra do pilar, soldada nelas")
+        self.nervura, self.entre_nervuras, self.ponta, self.mesa_baixo = mm(3, 100, 9.5), mm(20, 1000, 100, 0), mm(0, 500, 30, 0), mm(0, 100, 0)
+        self.ponta.setToolTip("Altura da nervura na ponta livre do assento; daí ela desce inclinada até o pilar")
+        self.mesa_baixo.setSpecialValueText("sem mesa de baixo")
+        self.mesa_baixo.setToolTip("Espessura da chapa que fecha o console por baixo e faz dele um perfil I")
+        self.trava.setToolTip("A cantoneira na mesa de cima segura a viga contra o tombamento e deixa que ela gire no apoio")
+        self.trava_conta = QCheckBox("Conta na resistência")
+        self.trava_conta.setToolTip("Desmarcada, a trava só segura a viga contra o tombamento, e o assento resiste sozinho")
+        self.trava_aba, self.trava_t, self.trava_largura = mm(30, 300, 76.2), mm(3, 30, 6.3), mm(40, 1000, 150, 0)
+        self.trava_furo, self.trava_gabarito = mm(15, 250, 45, 0), mm(20, 1000, 90, 0)
+        self.trava_furo.setToolTip("Da quina da cantoneira à linha dos furos, igual nas duas abas")
+        self.enrijecedor, self.enrijecedor_x = mm(0, 50, 0), mm(0, 2000, 0)
+        self.enrijecedor.setSpecialValueText("sem enrijecedores")
+        self.enrijecedor.setToolTip("Espessura das chapas entre as mesas da viga, dos dois lados da alma, em cima do apoio")
+        self.segue = QCheckBox("A viga segue para o outro lado do apoio")
+        self.segue.setToolTip("Os casos ganham os esforços do outro lado do apoio: N', Vz' e My'")
+        self.segue.setChecked(True)
+        self.sobra = mm(20, 2000, 150, 0)
+        self.sobra.setToolTip("Do eixo do apoio à ponta da viga")
+        self.calco = QCheckBox("Calço entre as duas vigas")
+        self.secoes = {
+            ASSENTO: secao_formulario("Assento", "⌊", (
+                ("Tipo", self.como), ("Cantoneira no pilar", self.no_pilar), ("Largura", self.largura), ("Projeção", self.projecao), ("Aba no pilar", self.altura), (None, self.nas_mesas),
+                ("Nervuras", self.nervuras), ("Espessura da nervura", self.nervura), ("Entre nervuras", self.entre_nervuras), ("Altura na ponta", self.ponta), ("Mesa de baixo", self.mesa_baixo))),
+            PASSAGEM: secao_formulario("Viga sobre o apoio", "┴", ((None, self.segue), ("Sobra depois do eixo", self.sobra), ("Alma do pilar", self.alma), (None, self.calco))),
+            TRAVA: secao_formulario("Trava da mesa de cima", "⌈", (
+                ("Tipo", self.trava), (None, self.trava_conta), ("Aba", self.trava_aba), ("Espessura", self.trava_t), ("Comprimento", self.trava_largura), ("Da quina aos furos", self.trava_furo),
+                ("Entre colunas", self.trava_gabarito))),
+            DA_VIGA: secao_formulario("Enrijecedores da viga", "▥", (("Espessura", self.enrijecedor), ("Da face do pilar", self.enrijecedor_x)))}
+
+    # --- o que se vê ------------------------------------------------------------------------------------------------
+    @staticmethod
+    def itens(tipo: str) -> list[tuple[str, str]]:
+        """As linhas da árvore da ligação de `tipo`."""
+        dela = {lt.ASSENTO: [(ASSENTO, "Assento"), (TRAVA, "Trava da mesa de cima")], lt.SOBRE: [(PASSAGEM, "Viga sobre o apoio")]}.get(tipo, [])
+        return dela + ([(DA_VIGA, "Enrijecedores da viga")] if dela else [])
+
+    def resumos(self) -> dict[str, str]:
+        curto = {ass.CANTONEIRA: "cantoneira", ass.CONSOLE: "console", ass.CHAPA: "chapa grossa", ass.PARAFUSADA: "parafusada", ass.SOLDADA: "soldada", ass.SEM: "sem trava"}
+        return {ASSENTO: curto[self.como.currentData()], TRAVA: curto[self.trava.currentData()], DA_VIGA: self.enrijecedor.text(),
+                PASSAGEM: "a viga segue" if self.segue.isChecked() else "a viga acaba nele"}
+
+    def mostrar_campos(self, apoio: str) -> None:
+        como, trava, topo = self.como.currentData(), self.trava.currentData(), apoio == lt.NO_TOPO
+        cant, console, de_mesa = como == ass.CANTONEIRA, como == ass.CONSOLE, apoio == lt.ALMA and como != ass.CANTONEIRA
+        parafusada = trava == ass.PARAFUSADA
+        visiveis = {ASSENTO: {self.no_pilar: cant, self.altura: como != ass.CHAPA, self.nas_mesas: de_mesa, self.largura: not (de_mesa and self.nas_mesas.isChecked()),
+                              self.nervuras: console, self.nervura: console, self.entre_nervuras: console and self.nervuras.currentData() == 2, self.ponta: console and not self.mesa_baixo.value(),
+                              self.mesa_baixo: console},
+                    TRAVA: {**dict.fromkeys((self.trava_conta, self.trava_aba, self.trava_t, self.trava_largura), trava != ass.SEM), self.trava_furo: parafusada, self.trava_gabarito: parafusada},
+                    PASSAGEM: {self.sobra: not self.segue.isChecked(), self.alma: topo, self.calco: not topo}}
+        for nome, campos in visiveis.items():
+            form = self.secoes[nome].layout_conteudo.itemAt(0).layout()
+            for w, sim in campos.items():
+                form.setRowVisible(w, sim)
+        self.secoes[ASSENTO].layout_conteudo.itemAt(0).layout().labelForField(self.altura).setText("Aba no pilar" if cant else "Altura da nervura")
+        no_eixo = apoio in (lt.NO_TOPO, lt.NA_MESA_DA_VIGA)
+        self.secoes[DA_VIGA].layout_conteudo.itemAt(0).layout().labelForField(self.enrijecedor_x).setText("Do eixo do apoio" if no_eixo else "Da face do pilar")
+        self.enrijecedor_x.setSpecialValueText("um par no eixo" if no_eixo else "")
+        self.enrijecedor_x.setToolTip("Um par de cada lado do eixo, a esta distância; em cima das mesas do pilar a força passa direto. Zero deixa um par só, no eixo" if no_eixo else
+                                      "Do pilar ao meio da chapa; o melhor lugar é perto do ponto em que a viga descarrega")
+
+    def parafusos_no_pilar(self) -> bool:
+        return self.como.currentData() == ass.CANTONEIRA and not self.no_pilar.currentData()
+
+    def espessura_vale(self, tipo: str, apoio: str) -> bool:
+        """Se há peça com a espessura e as medidas da seção «Chapa»."""
+        return tipo == lt.ASSENTO or apoio == lt.NO_TOPO or self.calco.isChecked()
+
+    def com_solda(self) -> bool:
+        return not self.parafusos_no_pilar() or self.trava.currentData() == ass.SOLDADA or self.enrijecedor.value() > 0
+
+    @staticmethod
+    def nome_da_chapa(tipo: str, apoio: str) -> str:
+        return {lt.ASSENTO: "Espessura e folga"}.get(tipo, ass.TAMPA if apoio == lt.NO_TOPO else "Aço e calço")
+
+    # --- campos e parâmetros ------------------------------------------------------------------------------------------
+    def modelo(self) -> ass.Assento:
+        """Só as escolhas, de onde saem as medidas usuais; nos números, zero é não ter."""
+        return ass.Assento(self.como.currentData(), soldada=self.no_pilar.currentData(), nervuras=self.nervuras.currentData(), mesa_baixo=self.mesa_baixo.value(), nas_mesas=self.nas_mesas.isChecked(),
+                           trava=self.trava.currentData(), trava_conta=self.trava_conta.isChecked(), enrijecedor=self.enrijecedor.value(), segue=self.segue.isChecked(), girado=self.alma.currentData(), calco=self.calco.isChecked())
+
+    def _numeros(self):
+        return ((self.largura, "largura"), (self.projecao, "projecao"), (self.altura, "altura"), (self.nervura, "nervura"), (self.entre_nervuras, "entre_nervuras"), (self.ponta, "ponta"),
+                (self.mesa_baixo, "mesa_baixo"), (self.trava_aba, "trava_aba"), (self.trava_t, "trava_t"), (self.trava_largura, "trava_largura"), (self.trava_furo, "trava_furo"),
+                (self.trava_gabarito, "trava_gabarito"), (self.enrijecedor, "enrijecedor"), (self.enrijecedor_x, "enrijecedor_x"), (self.sobra, "sobra"))
+
+    def assento(self) -> ass.Assento:
+        q = self.modelo()
+        for w, campo in self._numeros():
+            setattr(q, campo, w.value())
+        return q
+
+    def escrever(self, p: lt.Parametros) -> None:
+        if (q := p.assento) is None:
+            return
+        for w, campo in self._numeros():
+            w.setValue(getattr(q, campo))
+        for w, v in ((self.como, q.como), (self.no_pilar, q.soldada), (self.nervuras, q.nervuras), (self.trava, q.trava), (self.alma, q.girado)):
+            w.blockSignals(True)
+            w.setCurrentIndex(max(w.findData(v), 0))
+            w.blockSignals(False)
+        for w, v in ((self.nas_mesas, q.nas_mesas), (self.trava_conta, q.trava_conta), (self.segue, q.segue), (self.calco, q.calco)):
+            w.blockSignals(True)
+            w.setChecked(v)
+            w.blockSignals(False)
+
+    def ligar(self, sugerir) -> None:
+        """`sugerir`: a escolha que pede outras medidas. Os números já avisam pela calculadora."""
+        for w in (self.como, self.no_pilar, self.nervuras, self.trava, self.alma):
+            w.currentIndexChanged.connect(lambda *_: sugerir())
+        for w in (self.nas_mesas, self.trava_conta, self.segue, self.calco):
+            w.toggled.connect(lambda *_: sugerir())
+        self._mesa = self.mesa_baixo.value() > 0
+
+        def mesa(v: float) -> None:                          # pôr ou tirar a mesa de baixo muda o console todo; engrossá-la, não
+            if (v > 0) != self._mesa:
+                self._mesa = v > 0
+                sugerir()
+        self.mesa_baixo.valueChanged.connect(mesa)
+
+    @staticmethod
+    def da_peca(nome: str) -> str:
+        """O item da árvore dono da peça clicada."""
+        return (TRAVA if nome.endswith(", trava") else DA_VIGA if nome.startswith(ass.DA_VIGA) and not nome.startswith(ass.DO_APOIO) else
+                ASSENTO if nome.endswith(", assento") or nome.startswith((ass.CHAPA_DO_ASSENTO, ass.NERVURA, ass.MESA_DO_CONSOLE)) else "")
+
+    def notas(self, p: lt.Parametros) -> list[str]:
+        if p.tipo == lt.SOBRE:
+            return [NOTA_SOBRE]
+        chapa = [NOTA_DA_CHAPA] if p.tipo == lt.ASSENTO and p.assento.como == ass.CHAPA else []
+        if p.tipo != lt.ASSENTO:
+            return []
+        trava = NOTA_SEM_TRAVA if p.assento.trava == ass.SEM else NOTA_TRAVA_CONTA if p.assento.trava_conta else NOTA_TRAVA_FORA
+        return [NOTA_ASSENTO.format(x=f"{ass.apoio_x(p):.0f}"), *chapa, trava]

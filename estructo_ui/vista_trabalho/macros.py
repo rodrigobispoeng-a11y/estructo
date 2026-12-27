@@ -108,7 +108,7 @@ class PainelMacro(QFrame):
             self._montar(tipo)
         self._escrever({**self.fonte.padroes(tipo), **conjunto.parametros} if conjunto is not None else self.guardados[tipo])
         self._calado = False
-        self.titulo.setText(f"{conjunto.nome}: {tipo.lower()}" if conjunto is not None else tipo)
+        self.titulo.setText(f"{conjunto.nome}: {tipo[:1].lower() + tipo[1:]}" if conjunto is not None else tipo)
         self.como.setText(self.AO_MUDAR if conjunto is not None else self.COMO[tipo])
         self.botao_aplicar.setText("Aplicar" if conjunto is not None else "Criar")
         self.botao_soltar.setVisible(conjunto is not None)

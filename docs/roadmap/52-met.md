@@ -74,7 +74,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.14i2 Chapa de topo com chapas de mesa, em viga com viga e no pilar (4 componentes; depois do MET.28f)
 - [x] MET.14j Contraventamentos: chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador (14 componentes) (D-3354, D-3355, D-3356)
 - [x] MET.14j2 Contraventamento com vigas dos dois lados do pilar, diagonais dos dois lados da base e chapa que contorna o pilar (58) (D-4020, D-4021)
-- [ ] MET.14j3 Contraventamentos na macro do 3D (depois da chapa de nó do MET.22b e da macro do assento do MET.14k2)
+- [ ] MET.14j3 Contraventamentos na macro do 3D: falta a chapa no canto entre viga e pilar ou base e a barra redonda com esticador (o cruzamento e a chapa em volta do pilar saíram na MET.38b)
 - [ ] MET.14j4 Contraventamentos, o que ficou: nervuras na chapa (165), cantoneira entre a chapa e o pilar (57), medida sugerida que afasta a diagonal íngreme das porcas da chapa de topo
 - [x] MET.14k Apoio por assento: cantoneira de assento, console, chapa grossa e viga por cima do pilar ou de outra viga (21 componentes) (D-3357, D-3358, D-3359)
 - [x] MET.14k2 Assento: duas vigas na mesma tampa (39) e viga inclinada em console, chapa grossa e tampa do pilar (37) (D-4030, D-4031)
@@ -252,7 +252,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   comando pede os perfis na ordem, recusa o que não serve e o último clique cria
 - [x] MET.38c [validação] Código fixo de cada ligação, procura por código ou nome, favoritas e padrões do usuário dentro de cada categoria (pedidos do
   Eng. Rodrigo, 26/12/2026)
-- [ ] MET.38b Macros no 3D para as três que só a calculadora tem: chapas nas mesas da viga, cruzamento em X e chapa em volta do pilar na horizontal
+- [x] MET.38b [validação] Macros no 3D para as três que só a calculadora tinha: chapas nas mesas da viga, cruzamento em X e chapa em volta do pilar na horizontal (D-4290 a D-4292)
+- [ ] MET.38b2 Chapas nas mesas no 3D, o que ficou: tampa do pilar com a chapa de cima por cima dela, reforço da alma do pilar e mesas da viga soldadas direto no pilar
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
 

@@ -29,6 +29,10 @@ def _barras(m: ct.Modelo) -> list[tuple]:
         return [((-1.6, 0, 1.2), (0, 0, 1.2), W, "Viga"), ((0, 0, 1.2), (1.6, 0, 1.2), W, "Viga")]
     if m.tipo == lm.NO:
         return [de_pe, ((0, 0, 1.2), (1.5, 0, 2.4), L, "Diagonal"), ((0, 0, 1.2), (1.5, 0, 0.0), L, "Diagonal")]
+    if m.tipo == lm.CRUZAMENTO:
+        return [((-1.5, 0, 0.2), (1.5, 0, 2.2), L, "Diagonal"), ((1.5, 0, 0.2), (-1.5, 0, 2.2), L, "Diagonal")]
+    if m.tipo == lm.EM_VOLTA:
+        return [((0, 0, 1.0), (0, 0, 2.4), H, "Pilar"), viga, ((0, 0, 1.2), (0, -1.6, 1.2), W, "Viga"), ((0, 0, 1.2), (1.5, -1.5, 1.2), L, "Contraventamento")]
     if m.tipo == lm.ENRIJECEDORES:
         return [((-1.2, 0, 1.2), (1.2, 0, 1.2), W, "Viga")]
     if m.id == "sobre-pilar":
@@ -78,6 +82,10 @@ def _olhar(m: ct.Modelo) -> tuple[tuple, float]:
         return ((0.55, 1.0, 0.50), 0.36) if m.tipo == lm.ENRIJECEDORES else ((0.85, 1.0, 0.42), 0.34)
     if m.tipo == lm.NO:
         return (0.25, -1.0, 0.18), 0.36
+    if m.tipo == lm.CRUZAMENTO:
+        return (0.25, -1.0, 0.18), 0.30
+    if m.tipo == lm.EM_VOLTA:
+        return (0.55, -1.0, 1.30), 0.38
     if m.tipo in lm.DE_PORTICO:
         return (0.55, -1.0, 0.28), 0.50 if "misula" in m.id else 0.40
     if m.tipo in (*lm.DE_EMENDA, lm.ENRIJECEDORES):
@@ -195,7 +203,8 @@ def desenhar(m: ct.Modelo):
     for k, b in enumerate(e.barras_metalicas[:quantas], 1):
         sua = da_que_recebe if k == 1 and quantas > 1 else da_que_chega
         a, z = np.array(b.inicio), np.array(b.fim)
-        visiveis = [q for q in (na_tela(a + (z - a) * t) for t in np.linspace(0.0, 1.0, 161)) if area.contains(q)]
+        de_onde = 0.12 if k == 4 else 0.0                     # a barra do canto, já fora das vigas
+        visiveis = [q for q in (na_tela(a + (z - a) * t) for t in np.linspace(de_onde, 1.0, 161)) if area.contains(q)]
 
         def nota(q, sua=sua) -> tuple[float, float, float]:
             """Em cima da peça e longe das chapas e dos outros números até sobrar folga; daí, o mais perto da ligação."""

@@ -26,7 +26,6 @@ FIGURAS = Path(__file__).resolve().parents[1] / "tema" / "ligacoes"
 LARGURA, ALTURA = 116, 84                    # da figura no cartão
 MARCA = 20                                   # o quadrado da estrela, no canto do cartão
 PAPEL = Qt.ItemDataRole.UserRole
-SO_CALCULADORA = "Ainda sem peças no 3D: abre a calculadora"
 FAVORITAS = "Favoritas"
 SEM_FAVORITAS = "Nenhuma favorita ainda. Clique na estrela de um cartão para pô-la aqui."
 _ESTRELA = ((0, -1), (0.26, -0.36), (0.95, -0.31), (0.42, 0.14), (0.59, 0.81), (0, 0.45), (-0.59, 0.81), (-0.42, 0.14), (-0.95, -0.31), (-0.26, -0.36))
@@ -93,12 +92,10 @@ class _Cartao(QStyledItemDelegate):
         padrao = self.b.do_usuario.get(m.id)
         p.drawPixmap(figura.topLeft(), _figura(padrao.modelo if padrao else m.id, padrao.figura if padrao else "", p.device().devicePixelRatioF()))
         faixa = QRectF(figura.left(), figura.bottom() - fm.height() - 2, figura.width(), fm.height() + 2)
-        for vale, fundo, texto, letra in ((not m.tipo, CORES.ambar_fundo, "Só na calculadora", CORES.texto),
-                                          (m.do_usuario, CORES.petroleo, "Meu padrão", "#FFFFFF")):
-            if vale:
-                p.fillRect(faixa, QColor(fundo))
-                p.setPen(QColor(letra))
-                p.drawText(faixa, Qt.AlignmentFlag.AlignCenter, texto)
+        if m.do_usuario:
+            p.fillRect(faixa, QColor(CORES.petroleo))
+            p.setPen(QColor("#FFFFFF"))
+            p.drawText(faixa, Qt.AlignmentFlag.AlignCenter, "Meu padrão")
         p.restore()
         # sobre a figura, que é branca nos dois temas
         negrito = opcao.font
@@ -238,7 +235,7 @@ class LigacoesPorCategoria(QWidget):
         for m in modelos:
             item = QListWidgetItem(m.nome)
             item.setData(PAPEL, m.id)
-            item.setToolTip(f"{m.titulo}\n{ct.ordem(m) if m.tipo else SO_CALCULADORA + '.'}")
+            item.setToolTip(f"{m.titulo}\n{ct.ordem(m)}")
             self.cartoes.addItem(item)
         self.cartoes.verticalScrollBar().setValue(onde)
         falta = "" if modelos else "Nenhuma ligação com este código ou nome." if texto else SEM_FAVORITAS
@@ -308,11 +305,6 @@ class ModoCategorias:
         if m is None:                                            # o Enter repete um padrão que já se apagou
             self.usar("selecionar")
             self.avisar("Este padrão não existe mais.")
-            return
-        if not m.tipo:
-            self.categorias.marcar("")
-            self.usar("selecionar")
-            self.calculadoraPedida.emit(m.calculadora)
             return
         if m.tipo == lgm.ENRIJECEDORES and not self.em_3d:       # vai no ponto clicado, que só o 3D dá (MET.36b)
             self.abrir_3d()

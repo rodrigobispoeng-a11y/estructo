@@ -14,7 +14,7 @@ from test_macros_de_ligacao_met28 import g, tela  # noqa: F401 — fixtures
 CODIGOS = {
     "101": "base-gancho", "102": "base-reto", "103": "base-quimico", "104": "base-parabolt",
     "105": "base-seis", "106": "base-graute", "201": "topo-pilar", "202": "topo-pilar-estendida",
-    "203": "topo-pilar-cima", "204": "topo-pilar-simples", "205": "soldada", "206": "chapas-de-mesa",
+    "203": "topo-pilar-cima", "204": "topo-pilar-simples", "205": "soldada", "206": "chapas-de-mesa", "207": "chapas-de-mesa-soldadas",
     "301": "joelho", "302": "joelho-misula", "303": "joelho-deitada", "304": "joelho-diagonal",
     "305": "joelho-soldado", "306": "cumeeira", "307": "cumeeira-misula", "308": "cumeeira-soldada",
     "401": "simples-pilar", "402": "simples-pilar-dupla", "403": "simples-pilar-colunas", "404": "simples-viga",
@@ -23,7 +23,7 @@ CODIGOS = {
     "603": "assento-console", "604": "assento-console-duas", "605": "assento-chapa", "606": "sobre-pilar",
     "607": "sobre-viga", "701": "talas", "702": "talas-internas", "703": "talas-alma",
     "704": "talas-mesas", "705": "emenda-topo", "706": "emenda-topo-estendida", "801": "no-parafusado",
-    "802": "no-soldado", "803": "no-retangular", "804": "cruzamento", "805": "contorno",
+    "802": "no-soldado", "803": "no-retangular", "804": "cruzamento", "805": "contorno", "806": "cruzamento-parafuso",
     "901": "enrijecedores", "902": "enrijecedor-um", "903": "enrijecedores-tres",
 }
 
@@ -37,7 +37,7 @@ def test_os_codigos_sao_unicos_e_nao_mudam():
 
 def test_procura_pelo_codigo():
     assert ct.procurar("203")[0].id == "topo-pilar-cima"
-    assert [m.codigo for m in ct.procurar("20")][:6] == ["201", "202", "203", "204", "205", "206"]
+    assert [m.codigo for m in ct.procurar("20")][:7] == ["201", "202", "203", "204", "205", "206", "207"]
     assert ct.procurar("201 topo")[0].id == "topo-pilar"
 
 

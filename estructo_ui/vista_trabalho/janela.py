@@ -60,7 +60,6 @@ class JanelaVistaTrabalho(pc.ModoCategorias, enr.ModoEnrijecer, lgr.ModoLigar, a
     fechada = Signal(object)
     elementoClicado = Signal(str, bool)
     menuPedido = Signal(str, QPoint)             # MET.30: botão direito numa peça
-    calculadoraPedida = Signal(str)              # MET.38: o tipo dela, nas ligações da biblioteca que ainda não têm macro
     rotulosMudaram = Signal(bool)                # MET.27
     conjuntoEscolhido = Signal(object)           # MET.26: os ids do conjunto inteiro, também os que esta vista não mostra
 

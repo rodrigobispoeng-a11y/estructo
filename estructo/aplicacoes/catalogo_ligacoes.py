@@ -1,7 +1,7 @@
 """A biblioteca de ligações por categoria, como o cofre de ligações do Advance Steel (MET.38, pedido do Eng. Rodrigo de 26/12/2026). Sem Qt.
 
 Cada modelo é uma macro de `modelo.ligacoes_modelo` com os valores que a figura mostra e os cliques na ordem em que se pedem. O perfil do passo se confere na
-hora: a peça errada não entra, e a linha de comando diz por quê. Os três que ainda não têm macro no 3D abrem a calculadora.
+hora: a peça errada não entra, e a linha de comando diz por quê.
 """
 from __future__ import annotations
 
@@ -32,11 +32,10 @@ class Modelo:
     codigo: str                                                   # único e para sempre: o número não passa a outra ligação, nem quando uma sai da lista
     categoria: str
     nome: str
-    tipo: str                                                     # a macro; vazio nos que só a calculadora tem
+    tipo: str                                                     # a macro
     passos: tuple[Passo, ...]
     valores: dict = field(default_factory=dict)
     mais: str = ""                                                # o que ainda se pode clicar depois dos passos; vazio: o último clique já cria
-    calculadora: str = ""                                         # o tipo dela em `aco.ligacao_tipos.TIPOS`
     palavras: str = ""
 
     @property
@@ -57,6 +56,8 @@ _NO_PILAR, _NA_VIGA = (_P, _V), (Passo("Clique na viga de apoio", VIGA), _V)
 _NO_JOELHO, _NA_CUMEEIRA = (_P, Passo("Clique na viga inclinada", VIGA)), (Passo("Clique numa das vigas", VIGA), Passo("Clique na outra viga", VIGA))
 _DA_EMENDA = (Passo("Clique na peça a emendar"),)
 _OU_A_OUTRA = "Clique na peça alinhada com ela, se forem duas"
+_DO_X = (Passo("Clique na barra que passa inteira"), Passo("Clique na barra que a cruza"))
+_DO_CANTO = (_P, Passo("Clique na primeira viga", VIGA), Passo("Clique na viga em esquadro com ela", VIGA), Passo("Clique na barra horizontal entre as duas", VIGA))
 _DO_NO, _OUTRAS = (Passo("Clique no pilar, na viga ou no banzo que recebe a chapa"), Passo("Clique na barra que chega")), "Clique nas outras barras do nó"
 _NA_PECA = (Passo("Clique no perfil, no ponto em que ele vai"),)
 
@@ -75,7 +76,8 @@ MODELOS = (
     Modelo("topo-pilar-cima", "203", ENGASTADAS, "Chapa de topo estendida em cima", lm.TOPO, _NO_PILAR, {"sobra_cima": 90.0}, palavras="end plate rígida"),
     Modelo("topo-pilar-simples", "204", ENGASTADAS, "Chapa de topo sem enrijecedores", lm.TOPO, _NO_PILAR, {"enrijecer": False}, palavras="end plate"),
     Modelo("soldada", "205", ENGASTADAS, "Viga soldada no pilar", lm.VIGA_SOLDADA, _NO_PILAR, palavras="rígida solda de obra"),
-    Modelo("chapas-de-mesa", "206", ENGASTADAS, "Chapas nas mesas da viga", "", (), calculadora="chapas_de_mesa", palavras="moment flange plate rígida"),
+    Modelo("chapas-de-mesa", "206", ENGASTADAS, "Chapas parafusadas nas mesas da viga", lm.MESAS, _NO_PILAR, {"prender": lm.PARAFUSADA}, palavras="moment flange plate rígida"),
+    Modelo("chapas-de-mesa-soldadas", "207", ENGASTADAS, "Chapas soldadas nas mesas da viga", lm.MESAS, _NO_PILAR, {"prender": lm.SOLDADA}, palavras="moment flange plate rígida solda de obra"),
 
     Modelo("joelho", "301", PORTICO, "Joelho com a chapa em pé", lm.JOELHO, _NO_JOELHO, {"posicao_chapa": lm.EM_PE}),
     Modelo("joelho-misula", "302", PORTICO, "Joelho com mísula", lm.JOELHO, _NO_JOELHO, {"posicao_chapa": lm.EM_PE, "misula": lm.MISULA_EMBAIXO}, palavras="haunch"),
@@ -117,8 +119,9 @@ MODELOS = (
     Modelo("no-parafusado", "801", NOS, "Chapa de nó parafusada", lm.NO, _DO_NO, {"prender": lm.PARAFUSADA}, _OUTRAS, palavras="gusset"),
     Modelo("no-soldado", "802", NOS, "Chapa de nó soldada", lm.NO, _DO_NO, {"prender": lm.SOLDADA}, _OUTRAS, palavras="gusset"),
     Modelo("no-retangular", "803", NOS, "Chapa de nó retangular", lm.NO, _DO_NO, {"prender": lm.PARAFUSADA, "forma": lm.RETANGULAR}, _OUTRAS, palavras="gusset"),
-    Modelo("cruzamento", "804", NOS, "Cruzamento em X", "", (), calculadora="cruzamento", palavras="gusset"),
-    Modelo("contorno", "805", NOS, "Chapa em volta do pilar, na horizontal", "", (), calculadora="contorno", palavras="gusset"),
+    Modelo("cruzamento", "804", NOS, "Cruzamento em X com chapa no meio", lm.CRUZAMENTO, _DO_X, {"como": lm.CHAPA_NO_MEIO}, palavras="gusset brace xis"),
+    Modelo("contorno", "805", NOS, "Chapa em volta do pilar, na horizontal", lm.EM_VOLTA, _DO_CANTO, palavras="gusset wraparound contorno canto"),
+    Modelo("cruzamento-parafuso", "806", NOS, "Cruzamento em X com um parafuso", lm.CRUZAMENTO, _DO_X, {"como": lm.UM_PARAFUSO}, palavras="brace xis"),
 
     Modelo("enrijecedores", "901", REFORCOS, "Enrijecedores dos dois lados da alma", lm.ENRIJECEDORES, _NA_PECA, palavras="stiffener nervura"),
     Modelo("enrijecedor-um", "902", REFORCOS, "Enrijecedor de um lado da alma", lm.ENRIJECEDORES, _NA_PECA, {"lado": lm.UM_LADO}, palavras="stiffener nervura"),

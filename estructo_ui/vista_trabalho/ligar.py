@@ -143,7 +143,7 @@ class ModoLigar:
         if self._no_ponto and not self.ordem:                 # MET.36b
             texto = PEDE if self.modelo is None else f"{falta}.{PEDE.partition('.')[2]}"
         elif falta:
-            ja = f"{nome(self.ordem[0])} é a 1ª. " if self.ordem else ""
+            ja = f"{nome(self.ordem[0])} é a 1ª. " if len(self.ordem) == 1 else ""
             depois = f" Depois, {passos[k + 1][0].lower()}{passos[k + 1][1:]}." if k + 1 < len(passos) else ""
             texto = f"{self.recusado + ' ' if self.recusado else ja}{falta}.{depois} Esc sai."
             if len(passos) > 1:
@@ -151,7 +151,7 @@ class ModoLigar:
         elif not novas:
             texto = "Clique de novo numa peça para tirá-la, ou noutra para somar. Esc sai."
         else:
-            x, que = novas[0], self.tipo_da_ligacao.lower()
+            x, que = novas[0], self.tipo_da_ligacao[:1].lower() + self.tipo_da_ligacao[1:]
             if len(novas) > 1:
                 quem = f"{len(novas)} ligações do tipo {que}"
             elif x.tipo in lgm.DE_PONTA:

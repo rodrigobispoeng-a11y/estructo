@@ -16,3 +16,5 @@ Revisão independente: reprovou por dois pontos, corrigidos (negativo fora do re
 Obras já processadas: processe de novo as que têm laje nervurada sem viga com capitel maciço. A punção desses pilares também muda, porque a taxa de armadura lê as barras do capitel.
 
 AGUARDA VALIDAÇÃO: planta de armadura negativa do capitel (visual).
+
+VALIDADO por Eng. Rodrigo em 27/12/2026: planta aprovada.

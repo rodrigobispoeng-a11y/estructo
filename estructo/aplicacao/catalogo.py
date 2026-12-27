@@ -1369,8 +1369,8 @@ def abrir_na_alma(edificio, ids: list[str], diametro: float | None = None, largu
     from estructo.geometria.ligacoes_metalicas import candidatas
     from estructo.modelo import comandos as cm
     from estructo.modelo import ligacoes_modelo as lgm
-    if (diametro is None) == (largura is None or altura is None):
-        raise cm.ComandoRecusado("diga o diâmetro ou, na retangular, a largura e a altura")
+    if None in (largura, altura) if diametro is None else (largura, altura, raio) != (None, None, None):
+        raise cm.ComandoRecusado("diga só o diâmetro ou, na retangular, a largura, a altura e, se quiser, o raio")
     forma = {"forma": lgm.CIRCULAR, "diametro": float(diametro)} if diametro is not None else \
         {"forma": lgm.QUADRADA, "largura": float(largura), "altura": float(altura), "raio": None if raio is None else float(raio)}
     novas = candidatas(edificio, lgm.ABERTURA, ids, {

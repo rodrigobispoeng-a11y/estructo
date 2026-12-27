@@ -84,7 +84,10 @@ class ModoEnrijecer:
         quadro, fantasma = self.quadro_3d, None
         peca = e3.peca_na_tela(quadro.conteudo, quadro.camera, self._sob, detalhes=quadro._com_corpo, linhas=quadro._linhas)  # noqa: SLF001
         lugar = self._lugar_em(peca.id, self._sob) if peca is not None and self._que_ligam({peca.id}) else None
-        if lugar is not None:
+        achada = self._abertura_em(peca.id, self._sob) if lugar is not None else None
+        if achada is not None:
+            fantasma = achada[1], lugar.ponto, f"{achada[0].nome}: clique para mudar"
+        elif lugar is not None:
             linhas, texto = [], _texto(lugar)
             try:
                 x = en.no_ponto(self.edificio, self.tipo_da_ligacao, peca.id, lugar.posicao, self.painel_ligacao.valores())
@@ -103,16 +106,16 @@ class ModoEnrijecer:
         q = self.quadro.ultimo_clique
         if not self._no_ponto or q is None or not self._que_ligam({ident}) or not self.painel_ligacao.valido():
             return False
+        if (achada := self._abertura_em(ident, q.toTuple())) is not None:
+            self.quadro.editor.fantasma, self.lugar = None, None
+            self.usar("selecionar")
+            self._mostrar_ligacao(achada[0])
+            self.avisar(f"{achada[0].nome}: esta abertura já existe. Mude os valores ou apague.")
+            return True
         self.lugar = self._lugar_em(ident, q.toTuple())
         if self.lugar is None:
             return False
         self.quadro.editor.fantasma = None
-        if (feita := self._abertura_em(ident, self.lugar)) is not None:
-            self.lugar = None
-            self.usar("selecionar")
-            self._mostrar_ligacao(feita)
-            self.avisar(f"{feita.nome}: esta abertura já existe. Mude os valores ou apague.")
-            return True
         self.definir_selecao({ident})
         self._levar_posicao(self.lugar.posicao)
         self.quadro.ordem = []
@@ -120,14 +123,26 @@ class ModoEnrijecer:
         self._atualizar_ligacao()
         return True
 
-    def _abertura_em(self, ident: str, lugar: en.Lugar):
-        """MET.42d: a ligação da abertura em que o clique caiu, que se abre para mudar; None fora de todas."""
+    def _abertura_em(self, ident: str, q):
+        """MET.42d: a ligação da abertura que está, na tela, embaixo do ponto `q`, e o contorno dela; None fora de todas."""
         if self.tipo_da_ligacao != lgm.ABERTURA:
             return None
-
-        def dentro(a, b) -> bool:                             # ao longo da peça, seja qual for a altura da reta dela
-            return 0.0 <= sum((p - i) * (f - i) for p, i, f in zip(lugar.ponto, a, b)) <= math.dist(a, b) ** 2
-        return next((x for x in self.edificio.ligacoes_metalicas for i, a, b, *_r in x.aberturas if i == ident and dentro(a, b)), None)
+        from shapely.geometry import MultiPoint, Point
+        for x in self.edificio.ligacoes_metalicas:
+            if x.tipo != lgm.ABERTURA or ident not in x.pecas or not x.aberturas:
+                continue
+            try:
+                linhas = en.gerar(self.edificio, x).linhas
+            except lgm.LigacaoInvalida:
+                continue
+            voltas = []                                       # uma por face da alma e por abertura
+            for a, b in linhas:
+                if not voltas or a != voltas[-1][-1]:
+                    voltas.append([a])
+                voltas[-1].append(b)
+            if any(MultiPoint([self.quadro_3d.camera.na_tela(p) for p in volta]).convex_hull.covers(Point(q)) for volta in voltas):
+                return x, linhas
+        return None
 
     def pode_enrijecer(self, ident: str) -> bool:
         """Se o botão direito foi num perfil do 3D que recebe enrijecedor."""

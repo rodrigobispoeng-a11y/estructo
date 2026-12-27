@@ -273,7 +273,7 @@ class Conjunto:
         """As posições em que a barra sem chapas se monta igual (MET.22b): 3, o U de cabeça para baixo e lido da outra ponta; 4, a cantoneira de
         abas iguais com uma aba no lugar da outra."""
         p = _p(self.perfil)
-        if any(self.pontas) or self.recortes or self.partes or self.aberturas and p.forma != "I":
+        if any(self.pontas) or self.recortes or self.partes:
             return ()
         return {"U": (3,), "Ue": (3,), "L": (4,) if abs(p.b - p.h) < 0.1 else (), "I": (1, 2)}.get(p.forma, ())
 
@@ -281,7 +281,8 @@ class Conjunto:
         """A chave com a barra num dos giros 3 ou 4."""
         a, b = self.acabado
         furos = tuple(replace(f, s=a + b - f.s, v=-f.v) if k == 3 else Furo({"u": "v", "v": "u"}.get(f.eixo, f.eixo), a + b - f.s, f.v, f.u, f.d) for f in self.furos)
-        return replace(self, furos=furos)._chave()
+        aberturas = tuple((a + b - s1, a + b - s0, -v1, -v0, r) for s0, s1, v0, v1, r in self.aberturas)       # só o I e o U as têm: 3
+        return replace(self, furos=furos, aberturas=aberturas)._chave()
 
     def _virado(self, k: int) -> Conjunto:
         """k 0: como está; 1: a viga lida da outra ponta (o alto fica); 2: o pilar girado 180° em torno do eixo."""
@@ -313,10 +314,16 @@ class Conjunto:
                        pontas=pontas, bocas=bocas, lado=-self.lado,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
                        furos=tuple(map(furo, self.furos)),
-                       recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *x[2:]) for x in self.recortes),
+                       recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *sorted((fv * x[2], fv * x[3])), x[4]) for x in self.recortes),
                        aberturas=tuple((*sorted((fs(x[0]), fs(x[1]))), *sorted((fv * x[2], fv * x[3])), x[4]) for x in self.aberturas))
 
     def _chave(self) -> tuple:
+        medidas = self._medidas()
+        # o lado das costas do U só não muda a peça quando ela girada em torno do eixo é a mesma: com um recorte só em cima, muda
+        conta = pf.perfil(self.perfil).forma in ("U", "Ue") and (any(self.pontas) or medidas != self._virado(2)._medidas())
+        return (*medidas, self.lado if conta else 1)
+
+    def _medidas(self) -> tuple:
         a = self.acabado[0]
 
         def n(x):
@@ -331,7 +338,6 @@ class Conjunto:
                               tuple(sorted(map(furo, p.furos)))) for p in self.partes)),
                 tuple(sorted(map(furo, self.furos))), tuple(sorted((n(x[0] - a), n(x[1] - a), n(x[2]), n(x[3]), n(x[4])) for x in self.recortes)),
                 tuple(tuple(round(c, 2) + 0.0 for c in p) for p in self.pontas) if any(self.pontas) else (),
-                self.lado if any(self.pontas) and pf.perfil(self.perfil).forma in ("U", "Ue") else 1,
                 tuple(tuple(n(self.s_na_ponta(k, 1000 * u, 1000 * v) - a) for u, v in pf.contorno(pf.perfil(self.perfil))) if b else ()
                       for k, b in enumerate(self.bocas)),
                 self._chave_dos_rasgos(), *((tuple(sorted((n(x[0] - a), n(x[1] - a), *map(n, x[2:])) for x in self.aberturas)),) if self.aberturas else ()))
@@ -459,7 +465,7 @@ class Trelica:
         def dist(p):
             return round(math.dist(p[:2], o[:2]), 3), round(p[2] - o[2], 3)
         return (TRELICA, self.tipo, tuple(sorted((k, b.perfil, tuple(sorted((dist(b.inicio), dist(b.fim)))),
-                                                  tuple(c._chave()[4:6] + c._chave()[-4:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),
+                                                  tuple(c._chave()[4:6] + c._chave()[11:] for c in self.cortadas.get(b.id, ()))) for k, b in self.barras)),
                 tuple(sorted((c.chapa.contorno, c.chapa.furos, c.chapa.t, c.aco, dist(sum(sum(f) / len(f) for f in c.faces) / len(c.faces) / 1000.0))
                              for c in self.chapas)))
 

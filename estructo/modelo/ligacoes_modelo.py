@@ -926,6 +926,38 @@ def ajustar_ligacoes(edificio, dif):
     """A diferença com as ligações das peças mudadas refeitas, na mesma ação (um Ctrl+Z desfaz tudo)."""
     if not getattr(edificio, "ligacoes_metalicas", None):
         return dif
+    return _com_as_aberturas(edificio, _com_as_refeitas(edificio, dif))
+
+
+PERTO_DA_ABERTURA = 1.0                      # m em volta do eixo dela: passa da meia altura de qualquer alma
+
+
+def _com_as_aberturas(edificio, dif):
+    """MET.42d: a abertura na alma se confere de novo quando um corte, uma chapa ou um parafuso entra, muda ou sai perto dela; a que já não cabe fica com o
+    motivo e sai do perfil, e volta quando couber."""
+    from estructo.modelo import comandos as cm
+    fora = {e.id for e in dif.apagados}
+    alvo = [x for x in edificio.ligacoes_metalicas if x.tipo == ABERTURA and x.id not in fora and fora.isdisjoint(x.pecas)]
+    pecas, caixas = set(), []
+    for e in (*dif.criados, *dif.alterados, *dif.apagados) if alvo else ():
+        for o in (e.objeto, e.antes, e.depois):
+            if e.tipo == "LigacaoMetalica" and o is not None and o.tipo != ABERTURA:
+                pecas.update(o.pecas)
+            pontos = [] if o is None else [o.ponto(*p, 0.0) for p in o.contorno] if e.tipo == "ChapaMetalica" else o.lugares if e.tipo == "ParafusosMetalicos" else []
+            if pontos:
+                caixas.append([(min(c) - PERTO_DA_ABERTURA, max(c) + PERTO_DA_ABERTURA) for c in zip(*pontos)])
+
+    def perto(x) -> bool:
+        return any(all(min(p, q) < hi and max(p, q) > lo for p, q, (lo, hi) in zip(a, b, c)) for _i, a, b, *_r in x.aberturas for c in caixas)
+    ids = {x.id for x in alvo if pecas.intersection(x.pecas) or perto(x) or x.problema and (pecas or caixas)}
+    if not ids:
+        return dif
+    depois = _depois(edificio, dif)
+    extra = _refeitas(depois, [x for x in depois.ligacoes_metalicas if x.id in ids])
+    return cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, *extra)) if any(extra) else dif
+
+
+def _com_as_refeitas(edificio, dif):
     from estructo.modelo import comandos as cm
     dif = _sem_as_da_macro(edificio, dif)
     do_comando = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados)}
@@ -1015,7 +1047,7 @@ def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
     from estructo.geometria.ligacoes_metalicas import muitas
     with muitas(edificio, len(alvo)):
         # o enrijecedor das outras nasce na face da chapa de reforço, e o recorte da ponta conta de onde elas a deixam (MET.42)
-        alvo = sorted(alvo, key=lambda x: (x.tipo != REFORCO, x.tipo == NA_PONTA))
+        alvo = sorted(alvo, key=lambda x: (x.tipo != REFORCO, x.tipo == NA_PONTA, x.tipo == ABERTURA))
         pares = _contas_das_ligacoes(edificio, alvo, alvo, {})
         fora: dict[str, str] = {}
         vistas: set[str] = set()

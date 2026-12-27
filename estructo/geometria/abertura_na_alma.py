@@ -19,6 +19,7 @@ LADOS = 8                        # de cada quarto de volta: cordas de 11,25°, q
 FORMAS = ("I", "U", "Ue")
 ENTRE = 10.0                     # mm de alma, pelo menos, entre a abertura e outra, a ponta, um recorte, uma chapa ou um furo
 MENOR_RAIO = 16.0                # mm: 5/8", o do AISC Design Guide 2 (Darwin, 1990), que pede também duas vezes a espessura da alma
+DA_CURVA = 0.1                   # mm: a abertura para antes da linha em que a concordância começa
 NO_PLANO = 1e-6                  # m
 NO_EIXO = 5.0                    # mm
 NA_ALMA = 1.0                    # mm: a chapa encosta na alma
@@ -83,11 +84,12 @@ def _uma(obra, ident: str, v: dict, f, trechos, inicio, eixo, s: float, largura:
     if p.forma not in FORMAS:
         raise LigacaoInvalida(f"{nome} não é um perfil I ou U: a abertura é da alma deles")
     fundo, topo = alma_reta(q)
+    fundo, topo = fundo + DA_CURVA, topo - DA_CURVA
     v0, v1 = v["excentricidade"] - altura / 2, v["excentricidade"] + altura / 2
     if altura > topo - fundo + 1e-6:
         raise LigacaoInvalida(f"na parte reta da alma de {nome} cabem {math.floor(topo - fundo)} mm de altura")
     if v0 < fundo - 1e-6 or v1 > topo + 1e-6:
-        raise LigacaoInvalida(f"a abertura entra na mesa de {nome}: o centro dela fica entre {_mm(fundo + altura / 2)} e {_mm(topo - altura / 2)} mm do meio da alma")
+        raise LigacaoInvalida(f"a abertura entra na mesa de {nome}: o centro dela fica entre {math.ceil(fundo + altura / 2)} e {math.floor(topo - altura / 2)} mm do meio da alma")
     sugerido = raio_sugerido(p.tw, largura, altura)
     if not redonda:
         f.auto["raio"] = sugerido
@@ -101,10 +103,6 @@ def _uma(obra, ident: str, v: dict, f, trechos, inicio, eixo, s: float, largura:
     for u in _alma(q):
         pts = [_t(inicio + s * eixo + (x * q.R[:, 0] + u * q.R[:, 1] + z * q.R[:, 2]) / 1000) for x, z in volta]
         f.linhas += list(zip(pts, (*pts[1:], pts[0])))
-
-
-def _mm(x: float) -> str:
-    return f"{x:.0f}"
 
 
 def alma_reta(q) -> tuple[float, float]:
@@ -166,7 +164,7 @@ def _sem_chapa_nem_furo(e, q, aqui, nome: str, meia: float, v0: float, v1: float
 def furar(vertices, triangulos, arestas, aberturas, largura, altura) -> tuple[tuple, tuple, tuple, float]:
     """(vértices, triângulos, arestas, m³ tirados) da malha fechada do perfil com as aberturas (A, B, v0, v1, raio), em m, que estão nela. `largura` e
     `altura`: as direções da seção. Em cada face da alma, os triângulos que a abertura toca dão lugar aos da volta deles com o vazio, que ganha as
-    paredes; a malha continua fechada."""
+    paredes; a malha continua fechada. A que não cabe na malha, por um corte que entrou sem refazer as ligações, fica de fora: a cena não para."""
     P, tris, linhas, tirado = [tuple(map(float, p)) for p in vertices], [tuple(map(int, t)) for t in triangulos], list(arestas), 0.0
     largura, altura = np.array(largura, float), np.array(altura, float)
     prontas = []
@@ -177,12 +175,16 @@ def furar(vertices, triangulos, arestas, aberturas, largura, altura) -> tuple[tu
         if faces := _faces_da_alma((np.array(P) - a) @ eixos, tris, L / 2):
             prontas.append((a, eixos, faces, contorno(0.0, L, v0, v1, raio)))
     for a, eixos, faces, volta in prontas:
-        aneis = {}
-        for u in faces:
-            tris, direto, anel = _vazar(P, tris, a, eixos, u, volta)
-            aneis[direto] = anel
+        aneis, com, pontos = {}, tris, list(P)
+        try:
+            for u in faces:
+                com, direto, anel = _vazar(pontos, com, a, eixos, u, volta)
+                aneis[direto] = anel
+        except LigacaoInvalida:
+            continue
         if set(aneis) != {True, False}:                      # as duas faces olham para lados opostos
-            raise LigacaoInvalida("a alma do perfil não fecha na abertura")
+            continue
+        P, tris = pontos, com
         f, g, n = aneis[True], aneis[False], len(volta)
         for i in range(n):
             j = (i + 1) % n

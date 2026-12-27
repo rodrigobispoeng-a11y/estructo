@@ -9,6 +9,7 @@ from PySide6.QtTest import QTest
 from test_macros_de_ligacao_met28 import g  # noqa: F401
 from test_recorte_no_encontro_met34 import W200, W310, barra
 
+from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
@@ -248,6 +249,23 @@ def test_abertura_na_alma_pelo_clique(j):
     j.usar(lgm.ABERTURA)
     clicar(j, (22.0, 0.0, 10.0))                              # em cima da primeira: ela se abre para mudar
     assert j.ligacao is not None and j.ligacao.id == x.id and j.tipo_da_ligacao == ""
+
+
+def test_o_clique_escolhe_a_abertura_que_esta_embaixo_do_cursor(j):
+    b = j.g.apoio.id
+    por = lambda **k: j.executor(lgm.lancar(j.edificio, gl.candidatas(  # noqa: E731
+        j.edificio, lgm.ABERTURA, [b], {**lgm.padroes(lgm.ABERTURA), "de": lgm.NO_INICIO, "diametro": 80.0, **k})))
+    por(posicao=2000.0, excentricidade=-70.0)
+    j.usar(lgm.ABERTURA)
+    clicar(j, (22.0, 0.0, 10.07))                             # acima da que existe: é uma nova
+    assert j.ligacao is None and j.tipo_da_ligacao == lgm.ABERTURA and j.painel_ligacao.valores()["posicao"] == pytest.approx(2000.0, abs=50.0)
+    por(posicao=2000.0, excentricidade=70.0)
+    baixo, cima = j.edificio.ligacoes_metalicas
+    por(posicao=2900.0)
+    for onde, x in (((22.0, 0.0, 10.07), cima), ((22.0, 0.0, 9.93), baixo), ((22.92, 0.0, 10.0), j.edificio.ligacoes_metalicas[2])):
+        j.usar(lgm.ABERTURA)
+        clicar(j, onde)
+        assert j.ligacao is not None and j.ligacao.id == x.id
 
 
 def test_abertura_na_alma_que_nao_cabe_avisa(j):

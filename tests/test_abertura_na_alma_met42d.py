@@ -15,6 +15,7 @@ from test_recorte_no_encontro_met34 import W200, W310, _com, barra, fabricada, f
 from estructo.aco import conjuntos_soldados as cs
 from estructo.aco import fabricacao as fb
 from estructo.aco import pecas_exatas as px
+from estructo.geometria import abertura_na_alma as ab
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria.poligonos import area
 from estructo.geometria.solidos import solidos_do_elemento
@@ -288,6 +289,85 @@ def test_pelo_controle_por_ia(g):  # noqa: F811
     with pytest.raises(cm.ComandoRecusado):
         ct.abrir_na_alma(g.e, [b.id])
     with pytest.raises(cm.ComandoRecusado):
-        ct.abrir_na_alma(g.e, [b.id], diametro=50.0, largura=100.0, altura=80.0)
+        ct.abrir_na_alma(g.e, [b.id], diametro=50.0, largura=100.0)
+    with pytest.raises(cm.ComandoRecusado):
+        ct.abrir_na_alma(g.e, [b.id], diametro=50.0, raio=10.0)
     with pytest.raises(cm.ComandoRecusado):
         ct.abrir_na_alma(g.e, [], diametro=50.0)
+
+
+# --- o que entra depois da abertura -------------------------------------------------------------------------------------
+def _fazer_e_ajustar(g, dif) -> None:  # noqa: F811
+    g.h.executar(lgm.ajustar_ligacoes(g.e, dif))
+
+
+@pytest.mark.parametrize("corte", [{"recuo": 150.0}, {"recuo": 200.0}, {"recuo": 95.0}, {"recorte_cima": 60.0, "recorte_comprimento": 150.0}])
+def test_o_corte_que_entra_depois_tira_a_abertura_com_o_motivo(g, corte):  # noqa: F811
+    b = solta(g)                                             # a abertura vai de 100 a 200 mm da ponta
+    [x] = fazer(g, lgm.ABERTURA, b, posicao=150.0)
+    novas = gl.candidatas(g.e, lgm.NA_PONTA, [b.id], {**lgm.padroes(lgm.NA_PONTA), "ponta": lgm.NO_INICIO, **corte})
+    _fazer_e_ajustar(g, lgm.lancar(g.e, novas))
+    [agora] = [y for y in g.e.ligacoes_metalicas if y.id == x.id]
+    assert agora.problema and not agora.aberturas
+    [s] = solidos_do_elemento(g.e, b.id)
+    assert fechada(s)
+    corte_ = next(y for y in g.e.ligacoes_metalicas if y.tipo == lgm.NA_PONTA)
+    _fazer_e_ajustar(g, cm.apagar(g.e, [corte_.id]))         # sem o corte ela volta
+    [volta] = g.e.ligacoes_metalicas
+    assert not volta.problema and volta.aberturas == x.aberturas
+
+
+def test_o_enrijecedor_que_entra_depois_tambem(g):  # noqa: F811
+    b = solta(g)
+    [x] = fazer(g, lgm.ABERTURA, b, posicao=1000.0)
+    longe = gl.candidatas(g.e, lgm.ENRIJECEDORES, [b.id], {**lgm.padroes(lgm.ENRIJECEDORES), "posicao": 3000.0})
+    _fazer_e_ajustar(g, lgm.lancar(g.e, longe))
+    assert not g.e.ligacoes_metalicas[0].problema and g.e.ligacoes_metalicas[0].aberturas == x.aberturas
+    em_cima = gl.candidatas(g.e, lgm.ENRIJECEDORES, [b.id], {**lgm.padroes(lgm.ENRIJECEDORES), "posicao": 1000.0})
+    _fazer_e_ajustar(g, lgm.lancar(g.e, em_cima))
+    assert "chapa" in g.e.ligacoes_metalicas[0].problema
+    g.h.desfazer()
+    assert not g.e.ligacoes_metalicas[0].problema and g.e.ligacoes_metalicas[0].aberturas == x.aberturas
+
+
+def test_a_cena_nao_para_com_a_abertura_que_ja_nao_cabe(g):  # noqa: F811
+    b = solta(g)
+    fazer(g, lgm.ABERTURA, b, posicao=150.0)
+    novas = gl.candidatas(g.e, lgm.NA_PONTA, [b.id], {**lgm.padroes(lgm.NA_PONTA), "ponta": lgm.NO_INICIO, "recuo": 150.0})
+    g.h.executar(lgm.lancar(g.e, novas))                     # sem refazer as ligações
+    [s] = solidos_do_elemento(g.e, b.id)
+    assert fechada(s)
+
+
+@pytest.mark.parametrize("nome", [W200, W310, 'U 8" × 17,10'])
+@pytest.mark.parametrize("raio", [0.0, None])
+def test_na_altura_toda_da_parte_reta(g, nome, raio):  # noqa: F811
+    b = barra(g, "T1", (20.0, 0.0, 10.0), (24.0, 0.0, 10.0), perfil(nome).nome)
+    q = gl._Obra(g.e, lgm.LigacaoMetalica(pecas=[b.id], tipo=lgm.ABERTURA)).de[b.id][0]  # noqa: SLF001
+    fundo, topo = ab.alma_reta(q)
+    with pytest.raises(cm.ComandoRecusado):
+        fazer(g, lgm.ABERTURA, b, forma=lgm.QUADRADA, largura=300.0, altura=topo - fundo, excentricidade=(topo + fundo) / 2, raio=raio)
+    fazer(g, lgm.ABERTURA, b, forma=lgm.QUADRADA, largura=300.0, altura=topo - fundo - 0.21, excentricidade=(topo + fundo) / 2, raio=raio)
+    [s] = solidos_do_elemento(g.e, b.id)
+    assert fechada(s)
+
+
+# --- as marcas do U -----------------------------------------------------------------------------------------------------
+def _u(posicao: float, v: float, lado: int = 1) -> fb.Conjunto:
+    return fb.Conjunto(fb.VIGA, "i", "V", perfil('U 8" × 17,10').nome, "ASTM A36", 0.0, 5000.0, lado=lado,
+                       aberturas=((posicao - 30, posicao + 30, v - 30, v + 30, 30.0),))
+
+
+def test_a_marca_da_viga_em_u_conhece_o_lado_das_costas():
+    # girada em planta, a de 1000 vira a de 4000 com as costas do outro lado; com as costas do mesmo lado é a imagem no espelho, outra peça
+    assert _u(1000.0, 20.0).forma != _u(4000.0, 20.0).forma
+    assert _u(1000.0, 20.0).forma == _u(4000.0, 20.0, -1).forma
+    assert _u(1000.0, 0.0).forma == _u(4000.0, 0.0).forma      # no meio da altura é a mesma, de cabeça para baixo
+    recorte = lambda s0, s1: replace(_u(1000.0, 0.0), aberturas=(), recortes=((s0, s1, 60.0, 101.6, 0.0),))  # noqa: E731
+    assert recorte(0.0, 100.0).forma != recorte(4900.0, 5000.0).forma
+
+
+def test_a_barra_em_u_girada_tem_a_mesma_marca():
+    de = lambda s, v: replace(_u(s, v), elemento=fb.BARRA).forma  # noqa: E731
+    assert de(1000.0, 0.0) == de(4000.0, 0.0) and de(1000.0, 20.0) == de(4000.0, -20.0)
+    assert de(1000.0, 20.0) != de(4000.0, 20.0)

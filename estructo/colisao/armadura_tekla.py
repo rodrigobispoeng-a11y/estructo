@@ -4,6 +4,9 @@
 cada uma no sistema do detalhe. A posição que foi editada depois à mão volta ao 3D de antes: a `assinatura` dela no desenho não confere mais.
 
     {"2": {"assinatura": [[bitola, quantidade, comprimento em cm], …], "bitola": 10.0, "aco": "50A", "barras": [[barra modelo, [[x, y, z], …]], …]}}
+
+TK.4d (D-3653): a posição feita no Tekla tem também "ferro", o id dela no desenho, e "guids", as armaduras de lá. As barras dela só existem aqui e
+ficam no 3D enquanto o ferro estiver no desenho.
 """
 from __future__ import annotations
 
@@ -18,11 +21,18 @@ def assinatura(doc, marca: int) -> list:
 
 def vindas_do_tekla(doc) -> dict[int, dict]:
     """As posições que ainda estão como vieram do Tekla."""
-    return {int(m): v for m, v in (doc.armadura_tekla or {}).items() if assinatura(doc, int(m)) == [list(q) for q in v["assinatura"]]}
+    return {int(m): v for m, v in (doc.armadura_tekla or {}).items() if not v.get("ferro") and assinatura(doc, int(m)) == [list(q) for q in v["assinatura"]]}
+
+
+def feitas_no_tekla(doc) -> dict[int, dict]:
+    """{marca de agora: o que veio}: as posições feitas no Tekla que estão no desenho, também se ele foi renumerado."""
+    novas = {v["ferro"]: v for v in (getattr(doc, "armadura_tekla", None) or {}).values() if v.get("ferro")}
+    return {int(o.ferro.marca): novas[o.id] for o in doc.objetos if o.ferro is not None and o.id in novas} if novas else {}
 
 
 def aplicar(doc, colocacao):
     """A colocação com as posições que vieram do Tekla."""
+    colocacao = _com_as_feitas_la(doc, colocacao)
     vindas = vindas_do_tekla(doc)
     if not vindas:
         return colocacao
@@ -44,4 +54,19 @@ def aplicar(doc, colocacao):
             saida.append(replace(b, id=ident, pontos=tuple(tuple(q) for q in pontos), bitola=v["bitola"], aco=v["aco"], pino=None, envolvente=None,
                                  fechada=False))
     colocacao.barras = saida
+    return colocacao
+
+
+def _com_as_feitas_la(doc, colocacao):
+    from estructo.colisao.barra3d import Barra3D
+    ferros = {o.id: o.ferro for o in doc.objetos if o.ferro is not None}
+    novas = []
+    for m, v in feitas_no_tekla(doc).items():
+        f = ferros[v["ferro"]]
+        uso = "estribo" if f.uso == "estribo" else "longitudinal"
+        for ident, pontos in v["barras"]:
+            novas.append(Barra3D(ident, tuple(tuple(q) for q in pontos), float(f.bitola), f.aco, uso, papel=uso, marca=m))
+            colocacao.grupos[ident] = (v["ferro"],)
+    if novas:
+        colocacao.barras = [*colocacao.barras, *novas]
     return colocacao

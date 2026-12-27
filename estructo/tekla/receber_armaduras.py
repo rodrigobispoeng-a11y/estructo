@@ -4,6 +4,9 @@ Cada barra lida é comparada com a que o Estructo enviaria agora. A posição ve
 ou outra quantidade e outro espaçamento na faixa dela. O desenho, a relação de ferros e o 3D mudam juntos, e o detalhe fica «Editada», que o
 processamento não refaz. O que não cabe é listado, com o que mudou, e fica como está. Um detalhe que vale para vários elementos (P1=P4, pavimento
 repetido) só muda se todos mudaram igual.
+
+TK.4d: vêm também a outra forma e o outro comprimento (D-3651), os estribos em mais de uma faixa (D-3652) e as armaduras feitas no Tekla, como
+posições novas do detalhe (D-3653, `armaduras_novas`).
 """
 from __future__ import annotations
 
@@ -11,14 +14,17 @@ import copy
 import math
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from estructo.colisao.armadura_tekla import assinatura, vindas_do_tekla
+from estructo.colisao.armadura_tekla import assinatura, feitas_no_tekla, vindas_do_tekla
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import ferro_desenho as fdz
+from estructo.desenho import posicao_forma as fx
 from estructo.desenho import posicao_inteira as pi
+from estructo.desenho.forma_no_desenho import no_desenho
 from estructo.desenho.verificacao import estado_apos_edicao
 from estructo.modelo import comandos as cmd
+from estructo.tekla import armaduras_novas
 from estructo.tekla.armaduras import _limpos, _numero, armaduras_do_edificio, armaduras_para_tekla, barras_do_grupo, base_do_grupo, centro_e_comprimento
 from estructo.tekla.vinculo import chave_da_peca, identificar
 
@@ -170,20 +176,20 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
     volta, da_peca = Volta(), defaultdict(lambda: ([], []))
     for r in lido.get("armaduras", ()):
         da_peca[r["peca"]][0 if r.get("id") else 1].append(r)
-    if not any(nossas for nossas, _f in da_peca.values()) or not edificio.documentos:
+    if not da_peca or not edificio.documentos:
         return volta
-    feitas_la = {p["nome"] for p in identificar(lido, conhecidas)["pecas"] if (p.get("id") or p.get("vinculo")) and da_peca[p.get("guid")][1]}
-    if feitas_la:
-        volta.linhas.append(("Só no Tekla", f"{', '.join(sorted(feitas_la))}: armaduras feitas no Tekla; acrescente-as ao detalhe aqui se for o caso"))
-    if not any(nossas and (not all(r.get("base") for r in nossas) or _outras_que_as_enviadas(nossas)) for nossas, _f in da_peca.values()):
+    if not any(feitas for _n, feitas in da_peca.values()) and not armaduras_novas.ha(edificio) and not any(
+            nossas and (not all(r.get("base") for r in nossas) or _outras_que_as_enviadas(nossas)) for nossas, _f in da_peca.values()):
         return volta                                        # todas como foram enviadas: não é preciso pôr as daqui no lugar para comparar
     donos, origem = [], {}
-    barras, _ = armaduras_do_edificio(edificio, donos)
+    todas, _ = armaduras_do_edificio(edificio, donos)
+    de_quem = _donos(donos, len(todas))
+    por, mudadas = defaultdict(lambda: defaultdict(_Lugar)), set()
+    da_ponte = armaduras_novas.separar(edificio, todas, de_quem)
+    barras, do_doc = [todas[k] for k in da_ponte], [de_quem[k] for k in da_ponte]
     armaduras, _ = armaduras_para_tekla(barras, sem_catalogo, catalogo, origem)
     lidas = por_peca(armaduras, lido, conhecidas)
-    do_doc = _donos(donos, len(barras))
     vieram = {d.id: {f"N{m}" for m in vindas_do_tekla(d)} for d in edificio.documentos}
-    por, mudadas = defaultdict(lambda: defaultdict(_Lugar)), set()
     for a in armaduras:
         rebars, peca = lidas.get(a["id"], ([], {}))
         minhas = _minhas(a, origem[a["id"]])
@@ -217,7 +223,23 @@ def receber(edificio, lido: dict, sem_catalogo: dict, catalogo: dict | None, con
             lugar.peca_mudou |= _peca_mudou(peca)
         if novas:
             volta.linhas.append(("Só no Tekla", f"{a['nome']}: armaduras {', '.join(sorted(novas))}, com o nome de nenhuma posição do detalhe daqui"))
-    _aplicar(edificio, barras, por, mudadas, volta)
+    # as feitas lá e já trazidas são comparadas com as que estão no detalhe; as outras são posições novas, depois das mudanças
+    trazidas = armaduras_novas.trazidas(edificio, todas, de_quem, lido, _Lugar)
+    base = len(barras)
+    for chave, lugares in trazidas.items():
+        for onde, lugar in lugares.items():
+            por[chave][onde] = lugar
+            for q in lugar.minhas:
+                q.indice += base
+            if not _mesma_armadura(lugar.minhas, lugar.la):
+                mudadas.add(chave)
+    novos = _aplicar(edificio, [*barras, *todas], por, mudadas, volta)
+    armaduras_novas.acrescentar(edificio, todas, de_quem, lido, conhecidas, novos, volta)
+    docs = {d.id: d for d in edificio.documentos}
+    for ident, novo in novos.items():
+        if novo != docs[ident]:
+            novo.verificacao = estado_apos_edicao(novo.verificacao)
+            volta.documentos.append(cmd.Entrada(ident, "DocumentoDesenho", "", antes=copy.deepcopy(docs[ident]), depois=novo))
     return volta
 
 
@@ -244,7 +266,8 @@ def _donos(donos, n: int) -> list[str]:
     return saida
 
 
-def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> None:
+def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> dict:
+    """{id: detalhe com o que veio}."""
     docs, novos = {d.id: d for d in edificio.documentos}, {}
     comuns: dict = {}                                       # posições de uma chamada só, que precisam mudar juntas
     for chave in sorted(mudadas, key=lambda c: (docs[c[0]].nome, _numero_da(c[1]))):
@@ -264,7 +287,7 @@ def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> None:
             mudanca = _mudanca(lugares)
             familia = [copy.deepcopy(novos.get(d.id) or d) for d in _familia(edificio, docs[ident])]
             try:
-                _no_documento(familia, barras, {int(nome[1:])}, mudanca, lugares)
+                _no_documento(familia, barras, {int(nome[1:]): lugares}, mudanca)
             except pi.ChamadaComum as comum:
                 marcas = frozenset({int(nome[1:])} | comum.outras)
                 comuns.setdefault((ident, marcas, mudanca[:2]), []).append((onde, lugares, str(comum)))
@@ -279,17 +302,14 @@ def _aplicar(edificio, barras, por, mudadas, volta: Volta) -> None:
             if len(vindas) != len(marcas):
                 raise cd.ComandoRecusado(vindas[0][2])
             familia = [copy.deepcopy(novos.get(d.id) or d) for d in _familia(edificio, docs[ident])]
-            _no_documento(familia, barras, set(marcas), (*mudanca, None), vindas[0][1])
+            _no_documento(familia, barras, {int(onde.rpartition(" N")[2]): lugares for onde, lugares, _m in vindas}, (*mudanca, None))
         except (cd.ComandoRecusado, ValueError) as motivo:
             volta.linhas += [_nao_veio(onde, lugares, str(motivo)) for onde, lugares, _m in vindas]
             continue
         novos.update({d.id: d for d in familia})
         for onde, lugares, _m in vindas:
             _veio(volta, onde, lugares)
-    for ident, novo in novos.items():
-        if novo != docs[ident]:
-            novo.verificacao = estado_apos_edicao(novo.verificacao)
-            volta.documentos.append(cmd.Entrada(ident, "DocumentoDesenho", "", antes=copy.deepcopy(docs[ident]), depois=novo))
+    return novos
 
 
 def _nao_veio(onde: str, lugares, motivo: str) -> tuple[str, str]:
@@ -301,6 +321,9 @@ def _veio(volta: Volta, onde: str, lugares) -> None:
     a, b = (sum(q.bitola ** 2 for q in lista) for lista in (lugares[0].minhas, lugares[0].la))
     if b < 0.999 * a:
         volta.linhas.append(("Confira", f"Armadura de {onde}: a área de aço diminuiu {round(100 * (1 - b / a))} %; confira com a calculada no detalhe"))
+    a, b = (max((q.comprimento for q in lista), default=0.0) for lista in (lugares[0].minhas, lugares[0].la))
+    if abs(b - a) > 10.0:
+        volta.linhas.append(("Confira", f"Armadura de {onde}: a barra ficou {round(abs(b - a) / 10)} cm mais {'longa; confira o cobrimento nas pontas' if b > a else 'curta; confira a ancoragem e as emendas'}"))
 
 
 def _familia(edificio, doc) -> list:
@@ -371,8 +394,8 @@ def _media(lista: list[_Barra]) -> float:
 
 
 def _mudanca(lugares: list[_Lugar]) -> tuple:
-    """(bitola, aço, None) ou (bitola, aço, (quantidade, espaçamento de antes e de agora em mm)), igual em todos os lugares."""
-    vistas = []
+    """(bitola, aço, as barras também mudaram de lugar, de forma ou de quantidade), igual em todos os lugares."""
+    vistas = set()
     for q in lugares:
         if q.faltam:
             raise cd.ComandoRecusado("o detalhe vale para mais de um elemento, e nem todos têm as armaduras no Tekla")
@@ -381,23 +404,15 @@ def _mudanca(lugares: list[_Lugar]) -> tuple:
         tipos = {(b.bitola, b.aco) for b in q.la}
         if len(tipos) > 1:
             raise cd.ComandoRecusado("só parte das barras mudou de bitola; crie uma posição nova no detalhe")
-        (bitola, aco), = tipos
-        if _pares(q.minhas, q.la):
-            vistas.append((bitola, aco, None))
-            continue
-        formas = [_forma(b) for b in q.minhas]
-        tol = TOL + bitola / 2
-        if not all(any(len(f) == len(g) and all(math.dist(u, v) <= tol for u, v in zip(f, g)) for f in formas for g in _formas_da(b)) for b in q.la):
-            raise cd.ComandoRecusado("a forma ou o comprimento da barra ainda não vêm; mude no detalhe")
-        s, antes = _espacamento(q.la), _espacamento(q.minhas)
-        if s is None or s[1] - s[0] > 2 * IRREGULAR * s[1]:
-            raise cd.ComandoRecusado("as barras não estão numa fila de espaçamento igual")
-        vistas.append((bitola, aco, (len(q.la), round(_media(q.minhas)) if antes else 0, round(_media(q.la)))))
-    a = vistas[0]
-    if any(v[:2] != a[:2] or (v[2] is None) != (a[2] is None) or v[2] and (v[2][0] != a[2][0] or abs(v[2][2] - a[2][2]) > 1) for v in vistas):
-        nomes = ", ".join(sorted({n for q in lugares for n in q.nomes if not _mesma_armadura(q.minhas, q.la)}))
-        raise cd.ComandoRecusado(f"o detalhe vale para mais de um lugar, e a mudança ({nomes}) não está igual em todos")
-    return a
+        vistas.add((*tipos.pop(), not _pares(q.minhas, q.la)))
+    if len(vistas) > 1:
+        raise _diferentes(lugares)
+    return vistas.pop()
+
+
+def _diferentes(lugares: list[_Lugar]) -> cd.ComandoRecusado:
+    nomes = ", ".join(sorted({n for q in lugares for n in q.nomes if not _mesma_armadura(q.minhas, q.la)}))
+    return cd.ComandoRecusado(f"o detalhe vale para mais de um lugar, e a mudança ({nomes}) não está igual em todos")
 
 
 def _forma(b: _Barra) -> list:
@@ -409,34 +424,161 @@ def _formas_da(b: _Barra) -> tuple:
     return f, f[::-1]
 
 
-def _no_documento(familia: list, barras, marcas: set[int], mudanca: tuple, lugares: list[_Lugar]) -> None:
-    """A mudança em cada desenho do detalhe; `marcas` tem mais de uma posição só quando elas dividem a chamada e a bitola nova."""
+def _no_documento(familia: list, barras, lugares: dict[int, list[_Lugar]], mudanca: tuple) -> None:
+    """A mudança em cada desenho do detalhe; `lugares` tem mais de uma posição só quando elas dividem a chamada."""
     doc = familia[0]
-    bitola, classe, faixa = mudanca
-    aco = f"{classe}A"
-    if faixa is not None and len(familia) > 1:
-        raise cd.ComandoRecusado("a posição está em mais de um lance; mude no detalhe")
-    eixos = _no_detalhe(doc, barras, lugares[0]) if faixa is not None else None
-    if faixa is not None and sum(fdz.quantidade_total(o.ferro) for o in pi.ferros_da_posicao(doc, *marcas) if not o.ferro.vinculo) != len(lugares[0].minhas):
-        raise cd.ComandoRecusado("o desenho tem outra quantidade de barras nesta posição; refaça o detalhe")
-    velha = {(b.bitola, b.aco) for b in lugares[0].minhas}
+    bitola, classe, _g = mudanca
+    aco, marcas = f"{classe}A", set(lugares)
+    eixos = {}
+    locais = None
+    for marca, vistos in lugares.items():
+        if all(_pares(q.minhas, q.la) for q in vistos):
+            continue
+        locais = locais or _locais(doc)
+        aqui = [_no_detalhe(locais, barras, q) for q in vistos]
+        if any(not _pares(aqui[0][1], q[1]) for q in aqui[1:]):
+            raise _diferentes(vistos)
+        eixos[marca] = aqui[0]
+        if sum(fdz.quantidade_total(o.ferro) for o in _ferros(familia, marca)) != len(vistos[0].minhas):
+            raise cd.ComandoRecusado("o desenho tem outra quantidade de barras nesta posição; refaça o detalhe")
+    velha = {(b.bitola, b.aco) for vistos in lugares.values() for b in vistos[0].minhas}
     if velha != {(bitola, classe)}:
         if len({b for b, _a in velha}) > 1:
             raise cd.ComandoRecusado("a posição tem mais de uma bitola no detalhe")
         if not any([pi.trocar_bitola(d, marcas, next(iter(velha))[0], bitola, aco) for d in familia]):
             raise cd.ComandoRecusado("a posição não está no desenho; refaça o detalhe")
-    if faixa is not None:
-        (marca,), (n, s0, s1) = marcas, faixa
-        if abs(s1 - s0) > TOL or not s0:
-            passo = round(s1 / 1000, 3)
-        else:                                               # o mesmo espaçamento: fica o nominal do desenho
-            passo = next((float(o.ferro.faixa[2]) for o in pi.ferros_da_posicao(doc, marca) if o.ferro.faixa), s1 / 1000)
-        pi.trocar_distribuicao(doc, marca, n, passo)
+    comuns: dict = {}
+    for marca, (minhas, la, _saida) in eixos.items():
+        outra_forma = _trocar_forma(familia, marca, minhas, la)
+        for ident, texto in _trocar_faixas(familia, marca, minhas, la, marcas, outra_forma).items():
+            if comuns.setdefault(ident, texto) != texto:
+                raise cd.ComandoRecusado("a chamada no desenho é comum a mais de uma posição, e elas não mudaram igual")
+    feitas = feitas_no_tekla(doc)
     guardadas = dict(doc.armadura_tekla or {})
     for marca in marcas:
-        eixo = eixos or guardadas.get(str(marca), {}).get("barras")
-        guardadas[str(marca)] = {"assinatura": assinatura(doc, marca), "bitola": bitola, "aco": aco, **({"barras": eixo} if eixo else {})}
+        chave = next((k for k, v in guardadas.items() if v is feitas.get(marca)), str(marca))
+        antes = guardadas.get(chave, {})
+        eixo = eixos[marca][2] if marca in eixos else antes.get("barras")
+        if marca in eixos and "ferro" in antes:             # não há barra modelo no detalhe: cada uma com o seu nome
+            eixo = [[f"tk-{antes['ferro']}-{k}", p] for k, (_m, p) in enumerate(eixo)]
+        guardadas[chave] = {**{k: antes[k] for k in ("ferro", "guids") if k in antes}, "assinatura": assinatura(doc, marca), "bitola": bitola, "aco": aco,
+                            **({"barras": eixo} if eixo else {})}
     doc.armadura_tekla = guardadas
+
+
+def _ferros(familia: list, marca: int) -> list:
+    return [o for d in familia for o in pi.ferros_da_posicao(d, marca) if not o.ferro.vinculo]
+
+
+def _trocar_forma(familia: list, marca: int, minhas: list[_Barra], la: list[_Barra]) -> bool:
+    """A forma nova em cada ferro desenhado da posição. False se todas as barras têm uma das formas de antes."""
+    pares = {}
+    for b in la:
+        m = min(minhas, key=lambda q: math.dist(q.centro, b.centro))
+        chave = tuple(tuple(round(c) for q in _forma(x) for c in q) for x in (m, b))
+        pares.setdefault(chave, (m, b))
+    tol = TOL + max(b.bitola for b in (*minhas, *la)) / 2
+
+    formas = list({chave[0]: _forma(m) for chave, (m, _b) in pares.items()}.values())
+    outras = [not any(len(f) == len(g) and all(math.dist(u, v) <= tol for u, v in zip(f, g)) for f in formas for g in _formas_da(b)) for _m, b in pares.values()]
+    if not any(outras):
+        return False
+    if not all(outras):
+        raise cd.ComandoRecusado("só parte das barras mudou de forma ou de comprimento; crie uma posição nova no detalhe")
+    for d in familia:
+        for o in [q for q in pi.ferros_da_posicao(d, marca) if not q.ferro.vinculo]:
+            if fdz.e_estribo(o.ferro):
+                raise cd.ComandoRecusado("a forma do estribo sai das medidas da peça; mude no detalhe")
+            vistas = [no_desenho(m.pontos, b.pontos, o.ferro.pontos, float(o.ferro.ampliacao or 1.0)) for m, b in pares.values()]
+            pontos, i = vistas[0]
+            if any(j != i or len(p) != len(pontos) or any(math.dist(u, v) * 1000.0 > 2 * TOL for u, v in zip(p, pontos)) for p, j in vistas[1:]):
+                raise cd.ComandoRecusado("as barras da posição não mudaram todas igual; crie uma posição nova no detalhe")
+            fx.trocar_forma(d, o.id, pontos, i)
+    return True
+
+
+def _trocar_faixas(familia: list, marca: int, minhas: list[_Barra], la: list[_Barra], juntas: set[int], outra_forma: bool) -> dict[str, str]:
+    """A quantidade e o espaçamento em cada faixa da posição. As barras são repartidas pelas faixas na ordem em que elas se seguem."""
+    ferros = _ferros(familia, marca)
+    if len(ferros) == 1 and marca in feitas_no_tekla(familia[0]):       # sem faixa no desenho: a quantidade e o espaçamento estão na chamada
+        f = ferros[0].ferro
+        f.quantidade, f.espacamento_chamada = len(la), _passo_unico(la)
+        return {}
+    aqui, agora = _na_fila(minhas), _na_fila(la, minhas)
+    if outra_forma and len(la) == len(minhas) and (aqui is None or agora is None or all(abs(a - b) <= 2 * TOL for a, b in zip(aqui, agora))):
+        return {}
+    if aqui is None or agora is None:
+        raise cd.ComandoRecusado("as barras não estão numa fila de espaçamento igual")
+    fila = fx.faixas_em_fila(ferros)
+    limites, k = [], 0
+    for o in fila:
+        n = fdz.quantidade_total(o.ferro)
+        limites.append((aqui[k], aqui[k + n - 1], n))
+        k += n
+    novas = {}
+    for o, (a, b, n), t in zip(fila, limites, _repartidas(agora, limites)):
+        vaos = [q - p for p, q in zip(t, t[1:])]
+        if not vaos or max(vaos) - min(vaos) > 2 * IRREGULAR * max(vaos):
+            raise cd.ComandoRecusado("as barras não estão numa fila de espaçamento igual" if len(fila) == 1 else
+                                     "numa das faixas as barras não ficaram com um espaçamento só; mude as faixas no detalhe")
+        s0, s1 = (b - a) / (n - 1) if n > 1 else 0.0, (t[-1] - t[0]) / len(vaos)
+        igual = n > 1 and abs(s1 - s0) <= TOL
+        if len(fila) > 1 and igual and len(t) == n:
+            continue
+        # com o mesmo espaçamento, fica o nominal do desenho
+        novas[o.id] = len(t), float(fdz.faixa_de(o.ferro).espacamento) if igual else round(s1 / 1000.0, 3)
+    if len(fila) == 1 and len(juntas) == 1:
+        d = next(d for d in familia if any(q is fila[0] for q in d.objetos))
+        (n, s), = novas.values()
+        pi.trocar_distribuicao(d, marca, n, s)
+        return {}
+    comuns = {}
+    for d in familia:
+        daqui = {o.id: novas[o.id] for o in d.objetos if o.id in novas}
+        if daqui:
+            comuns.update(fx.trocar_faixas(d, marca, daqui, juntas))
+    return comuns
+
+
+def _repartidas(agora: list[float], limites: list[tuple]) -> list[list[float]]:
+    """As barras de cada faixa. Onde uma acaba no estribo em que a outra começa, o repetido é da outra."""
+    saida, resto = [], list(agora)
+    for (_a, fim, _n), (ini, _b, _m) in zip(limites, limites[1:]):
+        k = sum(v <= (fim + ini) / 2 + TOL for v in resto)
+        if ini - fim <= TOL and k > 1 and resto[k - 1] - resto[k - 2] <= TOL:
+            k -= 1
+        saida.append(resto[:k])
+        resto = resto[k:]
+    return [*saida, resto]
+
+
+def _na_fila(lista: list[_Barra], referencia: list[_Barra] | None = None) -> list[float] | None:
+    """Onde cada barra está, em mm e em ordem, na reta das barras `referencia`; None se não estão numa reta paralela a ela."""
+    ref = referencia or lista
+    a = min(ref, key=lambda b: b.centro).centro
+    b = max(ref, key=lambda q: math.dist(q.centro, a)).centro
+    d = math.dist(a, b)
+    if d < 1.0:
+        return None
+    u = [(q - p) / d for p, q in zip(a, b)]
+    if u[max(range(3), key=lambda k: abs(u[k]))] < 0:
+        u = [-c for c in u]
+    s, lado = [], None
+    for q in lista:
+        v = [y - x for x, y in zip(a, q.centro)]
+        t = sum(x * y for x, y in zip(u, v))
+        r = [x - t * c for x, c in zip(v, u)]
+        lado = lado or r
+        if math.dist(r, lado) > 4 * TOL:
+            return None
+        s.append(t)
+    return sorted(s)
+
+
+def _passo_unico(lista: list[_Barra]) -> float | None:
+    """O espaçamento, em m, das barras em fila regular."""
+    s = _espacamento(lista)
+    return round(_media(lista) / 1000.0, 3) if s and s[1] - s[0] <= 2 * IRREGULAR * s[1] else None
 
 
 def _onde(b) -> tuple[str, str]:
@@ -450,13 +592,15 @@ def _modelo(b, locais: dict) -> str | None:
     return next((q for q in (":".join(partes[k:]) for k in range(1, len(partes))) if q in locais), None)
 
 
-def _no_detalhe(doc, barras, lugar: _Lugar) -> list:
-    """[[barra modelo do detalhe, eixo em m]] das barras lidas, no sistema do detalhe: o giro e o passo que levam o detalhe ao lugar, desfeitos."""
+def _locais(doc) -> dict:
     from estructo.colisao.colocacao import do_documento
-    locais = {b.id: b for b in do_documento(doc).barras}
+    return {b.id: b for b in do_documento(doc).barras}
+
+
+def _para_o_detalhe(locais: dict, daqui: list):
+    """A função que leva um ponto do edifício (m) ao sistema do detalhe: o giro e o passo que levam o detalhe ao lugar das barras `daqui`, desfeitos."""
     pares = []
-    for m in lugar.minhas:
-        b = barras[m.indice]
+    for b in daqui:
         modelo = locais.get(_modelo(b, locais))
         if modelo is None or len(b.pontos) - len(modelo.pontos) not in (0, 1):
             raise cd.ComandoRecusado("a armadura deste detalhe segue uma peça quebrada em planta; mude no detalhe")
@@ -473,8 +617,19 @@ def _no_detalhe(doc, barras, lugar: _Lugar) -> list:
         return [round(c[0] + ca * x + sa * y, 6), round(c[1] - sa * x + ca * y, 6), round(q[2] - d[2] + c[2], 6)]
     if any(math.dist(local(q), p) > 0.002 for p, q in pares):
         raise cd.ComandoRecusado("a armadura deste detalhe segue uma peça quebrada em planta; mude no detalhe")
+    return local
+
+
+def _no_sistema(b: _Barra, local) -> _Barra:
+    return replace(b, pontos=[tuple(1000.0 * c for c in local([v / 1000.0 for v in q])) for q in b.pontos])
+
+
+def _no_detalhe(locais: dict, barras, lugar: _Lugar) -> tuple[list, list, list]:
+    """No sistema do detalhe: as barras daqui, as lidas (mm) e, para guardar, [[barra modelo do detalhe, eixo em m]] das lidas."""
+    local = _para_o_detalhe(locais, [barras[m.indice] for m in lugar.minhas])
+    minhas, la = ([_no_sistema(b, local) for b in lista] for lista in (lugar.minhas, lugar.la))
     saida = []
-    for b in lugar.la:
+    for b, q in zip(lugar.la, la):
         perto = min(lugar.minhas, key=lambda m: math.dist(m.centro, b.centro))
-        saida.append([_modelo(barras[perto.indice], locais), [local([v / 1000.0 for v in q]) for q in b.pontos]])
-    return saida
+        saida.append([_modelo(barras[perto.indice], locais), [[c / 1000.0 for c in p] for p in q.pontos]])
+    return minhas, la, saida

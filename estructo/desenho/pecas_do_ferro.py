@@ -370,6 +370,9 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
         return {}
     u = ((a1[0] - a0[0]) / la, (a1[1] - a0[1]) / la)
     tn = _tn(a0, u)
+    vizinhas = [sorted((tn(o.ferro.faixa[0])[0], tn(o.ferro.faixa[1])[0])) for o in doc.objetos
+                if o.id != antes_obj.id and e_faixa_de_estribos(o.ferro) and o.ferro.marca == fa.marca and _na_linha(o.ferro.faixa[0], a0, a1)
+                and _na_linha(o.ferro.faixa[1], a0, a1)]
     linhas: dict = {}
     for o in _da_chamada(doc, antes_obj):
         an = o.anotacao
@@ -378,6 +381,8 @@ def textos_da_faixa(doc, antes_obj, depois_obj) -> dict:
         t, n = tn(an.pontos[0])
         if abs(n) > FAIXA_TEXTO_PERTO_MM * mm or not -5 * mm <= t <= la + 5 * mm:
             continue
+        if not 0.0 <= t <= la and any(q0 <= t <= q1 for q0, q1 in vizinhas):
+            continue                                     # o texto da faixa ao lado, da mesma posição (TK.4d)
         linhas.setdefault(round(n, 6), []).append((t, o))
     # a faixa pode ter mais de um bloco de texto ao longo dela: no pilar, o «Nk / q ø φ C/s» dos estribos dentro da
     # fundação (D-420) fica no trecho abaixo do nível da base, separado do texto do lance. Só o bloco do meio da faixa

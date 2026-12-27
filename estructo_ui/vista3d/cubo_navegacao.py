@@ -374,6 +374,7 @@ class CuboNavegacao:
         self.desenho = DesenhoCubo(lado, rotulos)
         self._orientar, self._projecao, self._enquadrar, self._depois = orientar, projecao, enquadrar, depois
         self.destaque: tuple | None = None
+        self.travado = False                        # vista do Detalhe BIM travada: o cubo só mostra a orientação
         self.mapper = vtkImageMapper()
         self.mapper.SetColorWindow(255.0)
         self.mapper.SetColorLevel(127.5)
@@ -484,7 +485,7 @@ class CuboNavegacao:
                 return
             x, y = obj.GetEventPosition()
             alvo = self.alvo_no_pixel(x, y) if self._apertado is None else self._apertado
-            if alvo != self.destaque:
+            if alvo != self.destaque and not self.travado:
                 self.destaque = alvo
                 self.seguir()
                 self.janela.Render()
@@ -507,6 +508,8 @@ class CuboNavegacao:
 
     # ------------------------------------------------------------------ ações
     def acionar(self, alvo, posicao=None) -> None:
+        if self.travado:
+            return
         tipo, valor = alvo
         if tipo == "cubo":
             self.orientar(tuple(float(c) for c in valor))

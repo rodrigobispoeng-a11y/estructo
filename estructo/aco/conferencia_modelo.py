@@ -417,6 +417,13 @@ def _mm(v: float) -> str:
     return formatar_numero(v, 0 if v >= 10 else 1) + " mm"
 
 
+class _PorId(dict):
+    """Os corpos de cada peça. A que não tem nenhum, como a chapa cujo sólido não fecha, não entra na lista só por ser procurada."""
+
+    def __missing__(self, _i) -> list:
+        return []
+
+
 class _Conferencia:
     def __init__(self, edificio) -> None:
         self.e = edificio
@@ -439,9 +446,9 @@ class _Conferencia:
         self.corpos = self._corpos()
         self.lo = np.array([c.lo for c in self.corpos]).reshape(-1, 3)
         self.hi = np.array([c.hi for c in self.corpos]).reshape(-1, 3)
-        self.por_id: dict[str, list[_Corpo]] = defaultdict(list)
+        self.por_id: dict[str, list[_Corpo]] = _PorId()
         for c in self.corpos:
-            self.por_id[c.id].append(c)
+            self.por_id.setdefault(c.id, []).append(c)
         inclinadas = [x for i in self.inclinadas for x in self.prismas[i]]
         todos = [x for xs in self.prismas.values() for x in xs] if inclinadas else None
         self.parafusos: list[_Parafuso] = []
@@ -916,9 +923,14 @@ class _Conferencia:
             for corpo in self.por_id[i]:
                 if not (np.all(p > corpo.lo - 1e-3) and np.all(p < corpo.hi + 1e-3)):
                     continue
-                w, partes = self._secao(corpo, q.dir, p)
-                aqui = Point(*w)
-                e = max((x.exterior.distance(aqui) for x in partes if x.contains(aqui)), default=None)
+                # D-4431: no perfil dobrado o canto arredondado não é borda; na face de dentro da parede ele já quase chegou à de fora da outra
+                onde = [p] if corpo.id in self.detalhadas or self.todas.get(corpo.id, (ps.CHAPA,))[0] == ps.CHAPA else [p, *(q.cabeca + q.dir * z for z in (a + 1e-4, b - 1e-4))]
+                medidas = []
+                for ponto in onde:
+                    w, partes = self._secao(corpo, q.dir, ponto)
+                    aqui = Point(*w)
+                    medidas += [x.exterior.distance(aqui) for x in partes if x.contains(aqui)]
+                e = max(medidas, default=None)
                 if e is not None and 1000 * e < minima - 0.5:
                     self._anotar(BORDA, (q.grupo.id, i), f"furo a {_mm(1000 * e)} da borda; mínimo {_mm(minima)}", p, minima - 1000 * e, self._desenho(q))
 

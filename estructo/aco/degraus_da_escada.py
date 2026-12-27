@@ -78,6 +78,11 @@ class Madeira:
     def e(self) -> float:
         return CLASSES[self.classe][2]
 
+    @property
+    def e_ef(self) -> float:
+        """MPa: o módulo efetivo, kmod · Ec0,med (NBR 7190-1:2022), na rigidez que segura as longarinas."""
+        return KMOD1["longa"] * KMOD2[self.umidade] * self.e
+
 
 def w_equivalente(m: Madeira, largura: float, t: float, aco: Aco) -> float:
     """m³: o módulo de uma seção de aço com o momento resistente da prancha, em mm."""
@@ -190,8 +195,12 @@ def da_cantoneira(d, m: float, de_lado: float, aco: Aco, tw: float, fy_alma: flo
         ft, corre = fragil / 2 / braco, de_lado_fragil / d.entre
         c = lg.combinados(ft, corre, d.parafuso, lg.classe(nome))
         saida.append(Conferencia("Parafuso do piso na cantoneira", c.item, c.sd, c.rd, "", passos=(*passos, *c.passos)))
-        saida.append(Conferencia("Piso puxado pelo parafuso", "5.4.2" if d.relativa == 1.0 else "NBR 7190-1, 6.2", ft, rd, passos=passos))
-        if d.relativa == 1.0:
+        saida.append(Conferencia("Piso puxado pelo parafuso", "5.4.2" if not d.fmd else "NBR 7190-1, 6.2", ft, rd, passos=passos))
+        if d.fmd:
+            liquida = d.largura - 2 * furo
+            saida.append(Conferencia("Flexão da prancha na ligação", "NBR 7190-1, 6.3", 1000 * m / (liquida * d.piso ** 2 / 6), d.fmd, "MPa", passos=(
+                *passos, Passo("largura sem os furos", liquida, "mm"), Passo("t", d.piso, "mm"))))
+        else:
             saida.append(Conferencia("Flexão do piso na ligação", "5.4.2", m / 1000, d.largura * d.piso ** 2 / 4 * fy / 1000, "kN·m", passos=(Passo("largura", d.largura, "mm"), Passo("t", d.piso, "mm"))))
     f = puxa(m, de_lado)
     saida.append(Conferencia("Flexão da alma da longarina", "5.4.2", f, 2 * math.pi * tw ** 2 / 4 * fy_alma / GAMA_A1 / 1000, passos=(Passo("força no parafuso", f, "kN"), Passo("tw", tw, "mm"))))

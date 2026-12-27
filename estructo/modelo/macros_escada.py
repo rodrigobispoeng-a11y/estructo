@@ -731,7 +731,7 @@ def passo_dos_degraus(edificio) -> dict[str, float]:
     saida = {}
     for c in escadas_retas(edificio):
         v = cj.conferir(cj.ESCADA, c.parametros)
-        if v["travam"] and v["degrau"] != cj.DE_MADEIRA:     # a prancha não trava (D-4345)
+        if v["travam"]:
             try:
                 s = resolver(c, v, edificio)
             except ConjuntoInvalido:                         # a viga do topo mudou e a escada ainda não: sem travamento, a favor da segurança

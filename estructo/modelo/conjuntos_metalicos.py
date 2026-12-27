@@ -339,8 +339,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
                   se=(("prender", (PARAFUSADO,)),)),
         Parametro("diametro", "Parafusos", '1/2"', opcoes=('3/8"', '1/2"', '5/8"'), grupo="Degraus", se=(("prender", (PARAFUSADO, COM_CANTONEIRAS)),)),
         replace(_perfil("cantoneira", "Cantoneiras", 'L 2.1/2" × 3/8"'), grupo="Degraus", se=(("prender", (COM_CANTONEIRAS,)),),
-                ajuda="De abas iguais, de 2\" a 4\". Com guarda-corpo na escada, a força no corrimão passa por elas e costuma pedir cantoneira e piso mais grossos."),
-        Parametro("travam", "Travam a longarina", True, grupo="Degraus", se=(("degrau", (DE_CHAPA, DE_GRADE, DOBRADO)),), ajuda="Na verificação, a longarina flamba de lado entre degraus. Sem "
+                ajuda="De abas iguais, de 2\" a 4\". Com guarda-corpo na escada, a força no corrimão passa por elas e costuma pedir cantoneira, piso e alma da longarina mais grossos."),
+        Parametro("travam", "Travam a longarina", True, grupo="Degraus", ajuda="Na verificação, a longarina flamba de lado entre degraus. Sem "
                   "isto, ela flamba no lance inteiro."),
         Parametro("aco", "Aço das chapas", "ASTM A36", opcoes=("ASTM A36", "ASTM A572 Gr. 50", "ASTM A588"), grupo="Degraus"),
         _perfil("longarina", "Longarinas", 'U 12" × 30,80'), _perfil("travessa", "Travessas do patamar", "U 75 × 40 × 3,00"),

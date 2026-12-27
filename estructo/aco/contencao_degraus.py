@@ -45,6 +45,7 @@ class Degrau:
     gabarito: float = 0.0                # da quina da cantoneira aos furos das duas abas
     aba: float = 0.0
     no_piso: tuple[str, float] = ("", 0.0)                   # (classe do parafuso do piso, kN que o piso aguenta num deles); vazio na grade, soldada
+    fmd: float = 0.0                     # MPa, a resistência de cálculo da prancha de madeira à flexão
     relativa: float = 1.0                # módulo de elasticidade do piso sobre o do aço: menor que 1 na madeira
     aperto: float = 1.0                  # o que a rigidez da ligação varia com a folga e o aperto dos parafusos
 

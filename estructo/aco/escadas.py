@@ -84,7 +84,9 @@ def _material_do_piso(piso, aco) -> str:
 
 
 def _descricao(piso) -> str:
-    return piso.descricao if piso.grade or piso.madeira else f"Chapa {piso.descricao}"
+    if piso.madeira:                                         # a classe vai na coluna do aço
+        return f"Prancha {piso.descricao.partition(', ')[2]}"
+    return piso.descricao if piso.grade else f"Chapa {piso.descricao}"
 
 
 def _conferidas(lista, combinacao: str) -> list[Verificacao]:
@@ -190,13 +192,14 @@ def _com_cantoneira(v: dict, vao: float, largura: float, entre: float, perna: fl
     from estructo.aco.fabricacao import PARAFUSOS
     q, g = dg.cantoneira(v)
     (d, furo, _porca), aco, relativa, no_piso = PARAFUSOS[v["diametro"]], buscar_aco(v["aco"]), 1.0, ("", 0.0)
+    fmd = 0.0
     if v["degrau"] == cj.DE_MADEIRA:
         m = dc.Madeira(v["madeira"], v["umidade"])
-        relativa, no_piso = m.e / E, (dg.classe_do_parafuso(v), dc.no_piso_de_madeira(m, d, furo))
+        fmd, relativa, no_piso = m.fmd(), m.e_ef / E, (dg.classe_do_parafuso(v), dc.no_piso_de_madeira(m, d, furo))
     elif v["degrau"] != cj.DE_GRADE:
         no_piso = dg.classe_do_parafuso(v), dc.no_piso_de_chapa(v["espessura"], d, aco)
     return cg.Degrau(vao, largura, _piso_do_degrau(v), v["frente"] if frente is None else frente, v["espessura"], inercia, q.tw, entre, d, v["grade"] if v["degrau"] == cj.DE_GRADE else "",
-                     False, perna, g, q.b, no_piso, relativa)
+                     False, perna, g, q.b, no_piso, fmd, relativa)
 
 
 def _do_degrau(c, chapas, grupos, barras, v_, aco_do_perfil, faltas) -> tuple | None:
@@ -280,6 +283,8 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
     precisa = {f"DG{g.k}{x}" for g in s.degraus if not g.patamar for x in dg.chapas_do(s, v, g)} | {f"SDG{g.k}" for g in s.degraus if not g.patamar and "F" in dg.chapas_do(s, v, g)}
     if cantoneiras and not grade:
         precisa |= {f"PI{k}{x}" for k in lisos for x in "ED"}
+    if cantoneiras and grade:
+        precisa |= {f"SL{k}{x}" for k in lisos for x in "ED"}
     if v["degrau"] == cj.DOBRADO:
         precisa |= {f"SR{g.k}" for g in s.degraus[:-1]}
     precisa |= {f"P{x}{k}" for k in lisos for x in "ED"} if parafusado or cantoneiras else {"SDE1", "SDD1", *(k for k in c.criadas if k[:3] in ("SDE", "SDD"))}
@@ -294,7 +299,7 @@ def _ligacao_do_degrau(edificio, c, v, v_, chapas, grupos, falta) -> tuple | Non
     t, frente = v["espessura"], 1000 * achou[1]
     largura = 1000 * (min(_atras(piso)) if _de_vies(piso) or piso.dobras else max(y for _x, y in piso.contorno)) + (2 * t if grade else 0.0)
     if madeira:
-        i = dc.inercia_da_prancha(largura / 1000, v["prancha"] / 1000) * dc.Madeira(v["madeira"], v["umidade"]).e / E
+        i = dc.inercia_da_prancha(largura / 1000, v["prancha"] / 1000) * dc.Madeira(v["madeira"], v["umidade"]).e_ef / E
     else:
         i = cg.inercia_da_grade(largura, v["grade"]) if grade else _secao(v, largura / 1000, frente / 1000, _espelho_da(piso, v), aco)[0]
     # as frentes soldadas nas pontas: escada de chapa lançada antes da AS.5i não tem
@@ -331,7 +336,7 @@ def _nas_mesmas(valores: list[np.ndarray]) -> list[np.ndarray]:
 def _travamento(edificio, c, chapas, grupos, barras, v_, portico, faltas) -> tuple | None:
     """(piso, vão, aço, verificações) do degrau comum como contenção lateral das duas longarinas (4.12; D-3721)."""
     v = cj.conferir(cj.ESCADA, c.parametros)
-    if not v["travam"] or v["degrau"] == cj.DE_MADEIRA:      # a prancha não conta como travamento (D-4345)
+    if not v["travam"]:
         return None
 
     def falta(texto):

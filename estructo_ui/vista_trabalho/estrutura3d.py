@@ -408,9 +408,8 @@ class Modo3D:
         self.nivel.trocar_opcoes(niveis, next((c for _n, c in niveis if abs(c - atual) < 1e-6), None))
         self.quadro_3d.cota, self.quadro_3d.divisoes = atual, self.divisoes.value()
         self.quadro_3d.definir_conteudo(e, enquadrar)
-        vistas = {x.peca.id for x in (*e.pecas, *e.detalhes)}
-        self.quadro_3d.faces = fc.Faces(self.edificio, vistas)          # AS.7e: só se lê com a ferramenta em uso
-        if self.quadro_3d.face is not None and self.quadro_3d.face.id not in vistas:
+        self.quadro_3d.faces = fc.Faces(self.edificio, {x.peca.id for x in (*e.pecas, *e.detalhes)})          # AS.7e: só se lê com a ferramenta em uso
+        if self.quadro_3d.face is not None and not self.quadro_3d.faces.ainda_tem(self.quadro_3d.face):
             self.quadro_3d.face, self.quadro_3d.marcados = None, []
         self._pintar()                                          # com os sólidos que acabaram de ser montados
         self.arvore.setCurrentItem(self.item_3d)

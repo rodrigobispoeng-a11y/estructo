@@ -30,7 +30,7 @@ def atributos(k, *ids):  # noqa: F811
 
 
 def chaves(objetos):
-    return [p.chave for p in el.descricao_parafusos_metalicos(objetos).propriedades if p.grupo == "Distribuição"]
+    return [p.chave for p in el.descricao_parafusos_metalicos(objetos).propriedades if p.grupo == "Distribuição" and p.chave != "dist_entre_eles"]
 
 
 def mudar(k, ids, **alteracoes):  # noqa: F811
@@ -74,6 +74,13 @@ def test_livres_avisam_e_fora_da_peca_se_conta(k):  # noqa: F811
     a = atributos(k, i)
     assert chaves(a) == ["dist_arranjo"] and a[0].get("dist_arranjo") == el.LIVRE
     assert mudar(k, [i], arranjo=lp.RETANGULAR) and len(achar(k, i).lugares) == 4
+
+
+def test_menor_distancia_avisa(k):  # noqa: F811
+    i = grupo(k, linhas=1, colunas=2, passo_h=0.045)
+    assert atributos(k, i)[0].get("dist_entre_eles") == "45 mm"
+    achar(k, i).tipo = ps.PARAFUSO                                   # 3/4": 2,7 × 19,05 = 51 mm
+    assert atributos(k, i)[0].get("dist_entre_eles") == "45 mm, menos que 2,7 diâmetros (51 mm)"
 
 
 def test_diametro_e_distribuicao_de_uma_vez(k):  # noqa: F811
@@ -135,10 +142,31 @@ def test_retangulo_em_dois_cliques_e_pela_coordenada(tres):
     assert lugares(tres, tres.edificio.parafusos_metalicos[-1].id) == certo
     # os mesmos, digitados a partir do canto da face que se apontou
     n = len(tres.edificio.parafusos_metalicos)
+    clicar(tres, (22.3, 5.55, 10.0))                                 # o cursor passa pelo vazio a caminho do campo, e a face fica
+    assert tres.quadro_3d.apontado is None and tres.quadro_3d.face is not None
     for texto in ("0,2;0,1", "@0,3;0,25"):
         tres.coordenada.setText(texto)
         tres._ponto_digitado()  # noqa: SLF001
     assert len(tres.edificio.parafusos_metalicos) == n + 1 and lugares(tres, tres.edificio.parafusos_metalicos[-1].id) == certo
+
+
+def test_o_que_se_digita_com_a_face_apontada_vai_para_o_campo(tres, qtbot):
+    q = tres.quadro_3d
+    q.apontar(q._t((22.3, 5.2, 10.0)))  # noqa: SLF001
+    qtbot.keyClicks(q, "0,2;0,1")
+    assert tres.coordenada.text().startswith("0")
+
+
+def test_a_peca_que_muda_no_meio_larga_o_primeiro_ponto(tres):
+    from estructo.modelo import comandos as cm
+    escolher(tres, objeto=lp.FUROS, arranjo=lp.NO_RETANGULO)
+    clicar(tres, (22.2, 5.1, 10.0))
+    grupo(tres)                                                      # outra peça, e a face continua a mesma
+    tres.recarregar()
+    assert len(tres.quadro.marcados) == 1
+    assert tres.executor(cm.alterar(tres.edificio, tres.c, espessura=50.0))
+    tres.recarregar()
+    assert tres.quadro.marcados == [] and tres.quadro_3d.face is None
 
 
 def test_coordenada_sem_face_apontada(tres):

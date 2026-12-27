@@ -185,3 +185,22 @@ def test_pela_ia(m):
     p = lancar(m, [(0.3, 0.2)], linhas=2, colunas=2)
     refazer(m, cat.CATALOGO["mudar_distribuicao_dos_furos"].funcao(m.e, [p.id], colunas=1, passo_y=0.1))
     assert no_plano(achar(m, p.id)) == [(300, 150), (300, 250)]
+
+
+# --- da revisão ---------------------------------------------------------------------------------------------------------
+def test_as_bocas_de_dois_grupos_que_trocam_de_lugar(m):
+    from estructo.modelo import trabalho_em_chapas as tc
+    a, b = (lancar(m, [(x, 0.2)], linhas=1, colunas=2, passo_h=0.1) for x in (0.2, 0.4))
+    refazer(m, tc.escarear(m.e, [m.c.id], 36.0, 90.0, ps.CHANFRO_NA_FRENTE))
+    refazer(m, df.mudar(m.e, [a.id, b.id], passo_h=0.3))             # um furo novo de cada grupo cai onde havia um do outro
+    c = achar(m, m.c.id)
+    assert sorted(round(1000 * e[0]) for e in pa.escareados_da_chapa(m.e, c)) == [50, 250, 350, 550] and len(c.escareados) == 4
+
+
+def test_da_grade_cheia_para_o_polar_o_circulo_cresce(m):
+    grande = chapa(m, "C2", (40.0, 0.0, 10.0), X, Y, ret(1.0, 1.0), 9.5, ps.CENTRADA)
+    p = ps.ParafusosMetalicos("PF9", lugares=[grande.ponto(0.36 + 0.07 * i, 0.36 + 0.07 * k) for k in range(5) for i in range(5)], direcao=(0.0, 0.0, -1.0))
+    m.e.parafusos_metalicos.append(p)
+    p = mudar(m, p, arranjo=lp.CIRCULAR)
+    # 2,7 × 19,05 = 51,4 mm entre 25 parafusos: 51,4 / sen(180°/25) = 410,4 mm, e a diagonal da grade só tem 396
+    assert len(p.lugares) == 25 and p.distribuicao["circulo"] == pytest.approx(0.415)

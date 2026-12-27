@@ -103,7 +103,8 @@ def test_propriedades_mudam_o_tipo_e_o_furo(cima):
     a = atributos()
     d = el.descricao_parafusos_metalicos([a])
     assert d.tipo == "Furos" and [p.chave for p in d.propriedades] == ["nome", "objeto", "largura_do_furo", "quantidade", "presas", "oblongos",
-                                                                             "dist_arranjo", "dist_linhas", "dist_colunas", "dist_passo_v", "dist_passo_h"]
+                                                                             "dist_arranjo", "dist_linhas", "dist_colunas", "dist_passo_v", "dist_passo_h",
+                                                                             "dist_entre_eles"]
     assert a["objeto"] == ps.FURO and a["presas"] == "C1" and a["largura_do_furo"] == 22.0
     assert cima.executor(el.AtributosParafusosMetalicos.comando(cima.edificio, [a], {"objeto": ps.PARAFUSO}))
     a = atributos()

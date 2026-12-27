@@ -255,9 +255,11 @@ class Quadro3D(AlcasDoQuadro, QWidget):
         self.update()
 
     def _apontar_na_face(self, q) -> None:
+        face = self.face
         if not self.marcados:
-            self.face = self.faces.com_os_cantos(self._camera(), q) if self.faces is not None else None
-        self.apontado = fc.apontar(self.face, self._camera(), q, self.ultimo_ponto, self.grupo_em_circulo) if self.face is not None else None
+            face = self.faces.com_os_cantos(self._camera(), q) if self.faces is not None else None
+            self.face = face or self.face                    # no vazio, a última fica para a coordenada digitada
+        self.apontado = fc.apontar(face, self._camera(), q, self.ultimo_ponto, self.grupo_em_circulo) if face is not None else None
         self.cursorMudou.emit(self._texto_do_cursor())
         self.update()
 

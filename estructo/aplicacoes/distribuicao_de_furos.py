@@ -159,14 +159,18 @@ def da_ligacao(edificio, ident: str):
     return next((x for x in edificio.ligacoes_metalicas if ident in x.criadas.values()), None)
 
 
-def _para_outra(d: dict, arranjo: str, n: int) -> dict:
-    """A distribuição `d` contada de outro jeito: entre grade, canto e retângulo os lugares são os mesmos; entre grade e círculo, um passa pelo outro."""
+def _para_outra(d: dict, arranjo: str, n: int, minima: float) -> dict:
+    """A distribuição `d` contada de outro jeito: entre grade, canto e retângulo os lugares são os mesmos; entre grade e círculo, um passa pelo outro.
+    `minima`: m, a menor distância entre os do círculo, que cresce até ela, de 5 em 5 mm."""
     padrao = lp.ValoresDosParafusos()
     novo = {"arranjo": arranjo, "u": d["u"], "v": d["v"]}
     if arranjo == lp.CIRCULAR:
         q = _no_plano(d)
         lados = np.ptp(q, axis=0)
-        return novo | {"quantidade": max(n, 2), "circulo": round(float(math.hypot(*lados)), 6) or padrao.circulo, "inicio": 0.0, "abertura": 360.0}
+        n, circulo = max(n, 2), round(float(math.hypot(*lados)), 6) or padrao.circulo
+        if circulo * math.sin(math.pi / n) < minima:
+            circulo = round(math.ceil(minima / math.sin(math.pi / n) / 0.005) * 0.005, 6)
+        return novo | {"quantidade": n, "circulo": circulo, "inicio": 0.0, "abertura": 360.0}
     if d["arranjo"] == lp.CIRCULAR:
         passo = max(0.02, round(d["circulo"] * math.sqrt(0.5) / 0.005) * 0.005)
         d = {"linhas": 2, "colunas": 2, "passo_v": round(passo, 6), "passo_h": round(passo, 6)}
@@ -217,6 +221,20 @@ def _conferidos(campos: dict) -> dict:
     return saida
 
 
+def _do_grupo(g: ps.ParafusosMetalicos) -> lp.ValoresDosParafusos:
+    objeto = lp.FUROS if g.so_furo else lp.CHUMBADORES if g.chumbador else lp.PARAFUSOS
+    return lp.ValoresDosParafusos(diametro=g.diametro, objeto=objeto, furo=g.largura_do_furo)
+
+
+def entre_eles(grupo: ps.ParafusosMetalicos) -> str:
+    """A menor distância entre os centros, com o aviso quando é curta para parafusos; vazio com um só."""
+    if len(grupo.lugares) < 2:
+        return ""
+    entre, minima = 1000.0 * lp.mais_perto(grupo.lugares), lp.menor_distancia(_do_grupo(grupo))
+    curta = not grupo.so_furo and not grupo.chumbador and entre < minima - 0.05
+    return f"{entre:.0f} mm" + (f", menos que 2,7 diâmetros ({minima:.0f} mm)" if curta else "")
+
+
 def nova(edificio, grupo: ps.ParafusosMetalicos, campos: dict, base: ps.ParafusosMetalicos | None = None) -> dict:
     """Os campos `lugares` e `distribuicao` do grupo com as medidas novas. O centro fica no lugar; no arranjo a partir do canto, o canto. `base`: o
     grupo já com o diâmetro e o tipo que vão mudar junto."""
@@ -237,7 +255,7 @@ def nova(edificio, grupo: ps.ParafusosMetalicos, campos: dict, base: ps.Parafuso
     e, meio, arranjo = _eixos(d), _meio(d), campos.get("arranjo", d["arranjo"])
     mesmo = arranjo == d["arranjo"] and antes is not None
     if not mesmo:
-        d = _para_outra(d, arranjo, len(p))
+        d = _para_outra(d, arranjo, len(p), lp.menor_distancia(_do_grupo(base or grupo)) / 1000.0)
     elif campos.get("medida", d.get("medida")) != d.get("medida"):
         passos, bordas = _as_duas_medidas(d)
         d |= passos | bordas
@@ -254,39 +272,39 @@ def nova(edificio, grupo: ps.ParafusosMetalicos, campos: dict, base: ps.Parafuso
         fixo = fixo + (meio - _meio(d)) @ e
     lugares = [tuple((np.round(x, 6) + 0.0).tolist()) for x in fixo + q @ e]
     novo = replace(base or grupo, lugares=lugares, distribuicao=d)
-    objeto = lp.FUROS if novo.so_furo else lp.CHUMBADORES if novo.chumbador else lp.PARAFUSOS
-    lp.conferir_distancias([tuple(x) for x in q], _valores(d, lp.ValoresDosParafusos(diametro=novo.diametro, objeto=objeto, furo=novo.largura_do_furo)))
+    lp.conferir_distancias([tuple(x) for x in q], _valores(d, _do_grupo(novo)))
     if not novo.chumbador and not any(x.trechos for x in pa.pegas(edificio, novo)):
         raise cm.ComandoRecusado("não há peça de aço nesse lugar")
     return {"lugares": lugares, "distribuicao": d}
 
 
-def bocas_que_acompanham(edificio, grupo: ps.ParafusosMetalicos, lugares, guardadas: dict[str, list]) -> None:
-    """As bocas escareadas dos furos do grupo passam aos lugares novos: `guardadas`, id da chapa → as bocas dela, vai mudando de grupo em grupo. Com
-    bocas diferentes em cada furo, fica a de cada lugar que não mudou."""
-    novo = replace(grupo, lugares=list(lugares))
-    for c in edificio.chapas_metalicas:
-        if not (bocas := guardadas.get(c.id, c.escareados)):
+def entradas_das_bocas(edificio, mudados) -> list:
+    """As chapas com as bocas escareadas nos lugares novos. `mudados`: [(grupo como está, lugares novos)]. As de cada grupo se acham na chapa de antes,
+    porque o furo novo de um pode cair onde havia o de outro. Com bocas diferentes em cada furo, fica a de cada lugar que não mudou."""
+    saida = []
+    for c in edificio.chapas_metalicas if mudados else ():
+        if not c.escareados:
             continue
-        antes, depois = (pa.furos_dos_parafusos(edificio, c, [x]) for x in (grupo, novo))
-        delas = [b for b in bocas if any(math.dist(b[:2], f[:2]) < 0.002 for f in antes)]
-        if not delas:
-            continue
-        formas = {tuple(b[2:]) for b in delas}
-        todas = all(sum(math.dist(b[:2], f[:2]) < 0.002 for b in delas) == len(formas) for f in antes)
-        novas = [(round(f[0], 6), round(f[1], 6), *forma) for forma in sorted(formas) for f in depois] if todas else \
-            [b for b in delas if any(math.dist(b[:2], f[:2]) < 0.002 for f in depois)]
-        guardadas[c.id] = [*(b for b in bocas if b not in delas), *novas]
-
-
-def entradas_das_bocas(edificio, guardadas: dict[str, list]) -> list:
-    atuais = {c.id: c.escareados for c in edificio.chapas_metalicas}
-    return [x for i, bocas in guardadas.items() if bocas != atuais[i] for x in cm.alterar(edificio, i, escareados=bocas).alterados]
+        saem, entram = set(), []
+        for grupo, lugares in mudados:
+            antes, depois = (pa.furos_dos_parafusos(edificio, c, [x]) for x in (grupo, replace(grupo, lugares=list(lugares))))
+            delas = [k for k, b in enumerate(c.escareados) if any(math.dist(b[:2], f[:2]) < 0.002 for f in antes)]
+            if not delas:
+                continue
+            formas = sorted({tuple(c.escareados[k][2:]) for k in delas})
+            todas = all(sum(math.dist(c.escareados[k][:2], f[:2]) < 0.002 for k in delas) == len(formas) for f in antes)
+            saem.update(delas)
+            entram += [(round(f[0], 6), round(f[1], 6), *forma) for forma in formas for f in depois] if todas else \
+                [c.escareados[k] for k in delas if any(math.dist(c.escareados[k][:2], f[:2]) < 0.002 for f in depois)]
+        novas = [*(b for k, b in enumerate(c.escareados) if k not in saem), *entram]
+        if saem and novas != c.escareados:
+            saida += cm.alterar(edificio, c.id, escareados=novas).alterados
+    return saida
 
 
 def mudar(edificio, ids, **campos) -> cm.Diferenca:
     """A diferença que muda as medidas ou o arranjo dos grupos. Medidas em m, ângulos em graus."""
-    grupos, bocas = {g.id: g for g in edificio.parafusos_metalicos}, {}
+    grupos, mudados = {g.id: g for g in edificio.parafusos_metalicos}, []
     ids = list(dict.fromkeys(ids))
     if not ids or any(i not in grupos for i in ids):
         raise cm.ComandoRecusado("escolha um grupo de furos, de parafusos ou de chumbadores")
@@ -294,8 +312,8 @@ def mudar(edificio, ids, **campos) -> cm.Diferenca:
     for i in ids:
         if mudam := nova(edificio, grupos[i], campos):
             alterados += cm.alterar(edificio, i, **mudam).alterados
-            bocas_que_acompanham(edificio, grupos[i], mudam["lugares"], bocas)
+            mudados.append((grupos[i], mudam["lugares"]))
     if not alterados:
         raise cm.ComandoRecusado("nada a mudar: a distribuição já é essa")
-    alterados += entradas_das_bocas(edificio, bocas)
+    alterados += entradas_das_bocas(edificio, mudados)
     return cm.Diferenca(f"Distribuição de {grupos[ids[0]].nome}" if len(ids) == 1 else f"Distribuição de {len(ids)} grupos", edificio.id, alterados=tuple(alterados))

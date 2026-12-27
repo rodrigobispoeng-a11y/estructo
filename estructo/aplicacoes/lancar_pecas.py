@@ -207,14 +207,24 @@ def conferir(v: ValoresDosParafusos, pontos) -> None:
 MINIMA = 2.7                     # diâmetros entre centros: NBR 8800:2024, 6.3.9
 
 
+def mais_perto(lugares) -> float:
+    """A distância entre os dois mais próximos, na unidade deles."""
+    q = np.array(lugares, float)
+    return float(np.linalg.norm(q[:, None] - q[None], axis=2)[np.triu_indices(len(q), 1)].min())
+
+
+def menor_distancia(v: ValoresDosParafusos) -> float:
+    """mm entre centros: a dos parafusos ou, sem parafuso, a que ainda não sobrepõe os furos."""
+    from estructo.aco.fabricacao import PARAFUSOS as DA_TABELA
+    return max(v.largura_do_furo + 0.1, MINIMA * DA_TABELA[v.diametro][0] if v.objeto == PARAFUSOS else 0.0)
+
+
 def conferir_distancias(lugares, v: ValoresDosParafusos) -> str:
     """Recusa os que se sobrepõem e, no polar e no retângulo, os parafusos perto demais; nos outros, devolve o aviso."""
     from estructo.aco.fabricacao import PARAFUSOS as DA_TABELA
     if len(lugares) < 2:
         return ""
-    q = np.array(lugares, float)
-    longe = np.linalg.norm(q[:, None] - q[None], axis=2) * 1000.0
-    entre = float(longe[np.triu_indices(len(q), 1)].min())
+    entre = 1000.0 * mais_perto(lugares)
     if entre <= v.largura_do_furo + 0.05:
         raise cm.ComandoRecusado(f"os furos ficam a {entre:.0f} mm um do outro e se sobrepõem")
     minima = MINIMA * DA_TABELA[v.diametro][0]

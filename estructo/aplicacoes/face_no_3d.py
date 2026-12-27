@@ -93,6 +93,13 @@ class Faces:
         t, k = melhor
         return self._da_chapa_em(k, camera, d) if self._da_chapa[k] else None if self._da_chapa[k] is None else self._do_perfil_em(k, o + t * d, camera, d)
 
+    def ainda_tem(self, face: Face) -> bool:
+        """Se a peça dela continua com esta mesma face: não mudou nem se moveu."""
+        if self._prismas is None:
+            self._ler()
+        alvo = np.array(face.no_espaco)
+        return any(len(f) == len(alvo) and np.abs(f - alvo).max() < 1e-5 for x in self._prismas if x.id == face.id for f in x.faces)
+
     def com_os_cantos(self, camera: Camera, q: Ponto2) -> Face | None:
         """Como `sob`, mas o canto e o meio do lado de uma peça da frente também se alcançam de fora dela, logo ao lado."""
         face = self.sob(camera, q)

@@ -2567,6 +2567,10 @@ _AJUDA_DA_DISTRIBUICAO = {
     "linhas": "Na vertical da vista em que o grupo foi lançado", "colunas": "Na horizontal da vista em que o grupo foi lançado"}
 
 
+_ENTRE_ELES = Propriedade("dist_entre_eles", "Menor distância", "Distribuição", CALCULADO, calcular=lambda o: o.get("dist_entre_eles") or "—",
+                          ajuda="Entre os centros dos dois mais próximos")
+
+
 def _da_distribuicao(objetos) -> tuple[Propriedade, ...]:
     """AS.7e: os campos do arranjo em uso, quando é o mesmo em todos. O grupo que uma ligação criou só mostra: ele muda nos valores dela."""
     from estructo.aplicacoes import distribuicao_de_furos as df
@@ -2579,7 +2583,7 @@ def _da_distribuicao(objetos) -> tuple[Propriedade, ...]:
     saida = [Propriedade("dist_arranjo", "Distribuição", "Distribuição", ESCOLHA, opcoes=(*livre, *_opcoes(lp.ARRANJOS)),
                          ajuda="O centro do grupo fica no lugar; no arranjo a partir do canto, o canto")]
     if None in ds or len({d["arranjo"] for d in ds}) > 1 or len({d.get("medida") for d in ds}) > 1:
-        return tuple(saida)
+        return (*saida, _ENTRE_ELES)
     for c in df.em_uso(ds[0]):
         opcoes = {"sentido": lp.SENTIDOS, "medida": lp.MEDIDAS_DO_RETANGULO}.get(c)
         if opcoes:
@@ -2592,7 +2596,7 @@ def _da_distribuicao(objetos) -> tuple[Propriedade, ...]:
         else:
             tipo = {"tipo": NUMERO, "grandeza": "comprimento_armadura", "casas": 1, "minimo": 0.0, "minimo_inclusivo": c.startswith("borda"), "maximo": 100000.0}
         saida.append(Propriedade(f"dist_{c}", _ROTULOS_DA_DISTRIBUICAO[c], "Distribuição", ajuda=_AJUDA_DA_DISTRIBUICAO.get(c, ""), **tipo))
-    return tuple(saida)
+    return (*saida, _ENTRE_ELES)
 
 
 def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
@@ -2642,6 +2646,9 @@ class AtributosParafusosMetalicos(_DetalheMetalico):
             from estructo.aplicacoes import distribuicao_de_furos as df
             ligacao = df.da_ligacao(self.edificio, self.obj.id)
             return f"da ligação {ligacao.nome}" if ligacao is not None else (self.distribuicao or {}).get("arranjo", LIVRE)
+        if chave == "dist_entre_eles":
+            from estructo.aplicacoes import distribuicao_de_furos as df
+            return df.entre_eles(self.obj)
         if chave.startswith("dist_"):
             c = chave.removeprefix("dist_")
             valor = (self.distribuicao or {"arranjo": LIVRE}).get(c, padrao)
@@ -2689,15 +2696,15 @@ class AtributosParafusosMetalicos(_DetalheMetalico):
             pedida = {c: v for c, v in pedida.items() if c == "arranjo" or c in df.CAMPOS[pedida["arranjo"]]}
         if not pedida:
             return super().comando(edificio, objetos, alteracoes)
-        alterados, bocas = [], {}
+        alterados, mudados = [], []
         for o in objetos:
             campos = o.campos_de(alteracoes)
             nova = df.nova(edificio, o.obj, pedida, dataclasses.replace(o.obj, **campos))
             if nova:
-                df.bocas_que_acompanham(edificio, o.obj, nova["lugares"], bocas)
+                mudados.append((o.obj, nova["lugares"]))
             if campos or nova:
                 alterados += cm.alterar(edificio, o.obj.id, **campos, **nova).alterados
-        alterados += df.entradas_das_bocas(edificio, bocas)
+        alterados += df.entradas_das_bocas(edificio, mudados)
         nome = objetos[0].obj.nome if len(objetos) == 1 else f"{len(objetos)} {cls.plural}"
         return cm.Diferenca(f"Alterar {nome}", edificio.id, alterados=tuple(alterados)) if alterados else None
 

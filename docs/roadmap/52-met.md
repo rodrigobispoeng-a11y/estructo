@@ -56,6 +56,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.9s Macro que passa de uma repetição para várias, ou volta, guarda as barras e os suportes da primeira; a barra que sai leva a ligação dela
 - [x] MET.9t Torção que a chapa do suporte leva à viga, ao banzo ou ao pilar, e flexão da terça que segura a chapa no banzo em U de pé (D-3777)
 - [x] MET.9v Nervura central com chanfro na chapa do suporte da terça e da longarina, com os parafusos dos dois lados dela: cálculo, critério, 3D, prancha e importação (D-4070)
+- [x] MET.9w Unir duas ou mais terças com transpasse: no apoio entra o transpasse do encontro, no meio do vão o perfil volta a ser corrido (D-4071)
 - [x] MET.9x Suporte da terça e da longarina de tubo quadrado ou retangular, entre duas chapas, com parafusos passantes: cálculo, 3D, prancha e importação (D-4072)
 - [ ] MET.9y Suporte da terça em perfil I, pela mesa de baixo dela, com a ligação «viga sobre o apoio» da MET.14k
 - [ ] MET.9e Série Z no catálogo (espera a NBR 6355, D-3041)

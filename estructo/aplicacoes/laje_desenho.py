@@ -4473,6 +4473,52 @@ def _recortar(objetos, rotulos_viga, janela) -> None:
     rotulos_viga[:] = [g for g in rotulos_viga if dentro(g["origem"])]
 
 
+MARCA_FALTA = "(*)"                  # na chamada da barra que não cobre o aço necessário
+TITULO_FALTA = "ARMADURA INSUFICIENTE"
+LADOS_FALTA = {"x0": "da esquerda", "x1": "da direita", "y0": "de baixo", "y1": "de cima"}
+NOTA_FALTA = "Rever a espessura, o capitel, o fck ou o arranjo das barras antes de emitir."
+
+
+def faltas_de_aco(lp) -> dict:
+    """VI.11l3: {id da faixa: (onde, As necessária, As adotada em cm²/m)} das barras de `lp` que não cobrem o aço necessário porque ele não
+    cabe na maior bitola com o menor espaçamento. Sai na planta, e não só nos avisos da laje."""
+    da_faixa = {(f"{f.pilar.removeprefix('borda ')}:{f.t0:.3f}" if f.zona == "borda" else f.chave): f
+                for f in getattr(lp, "faixas_pilar", ()) or ()}
+    camadas_das_faixas = {id(f.camada) for f in da_faixa.values()}
+    outras = [c for c in getattr(getattr(lp, "dimensionamento", None), "camadas", ()) or ()
+              if id(c) not in camadas_das_faixas and c.espacamento > 0.0 and not c.ok]
+    faltas = {}
+    for pos in lp.armacao.posicoes:
+        if pos.por_nervura or pos.espacamento <= 0.0:
+            continue
+        for faixa in pos.faixas:
+            fp = da_faixa.get(faixa.chave)
+            direcao = faixa.direcao or pos.direcao
+            if fp is not None:
+                cam, onde = fp.camada, fp.pilar
+                if fp.zona == "borda":
+                    onde = f"borda {LADOS_FALTA[fp.pilar.removeprefix('borda ')]}"
+                onde += f", direção {direcao}"
+            else:
+                cam = next((c for c in outras if (c.papel, c.direcao, c.lado, c.bitola, c.espacamento)
+                            == (pos.papel, direcao, faixa.lado, pos.bitola, pos.espacamento)), None)
+                onde = f"direção {direcao}"
+            adotada = dm.area_barra(pos.bitola) / pos.espacamento
+            if cam is not None and adotada < 0.995 * cam.as_necessaria:
+                faltas[id(faixa)] = (onde, cam.as_necessaria, adotada)
+    return faltas
+
+
+def _nota_das_faltas(objetos, linhas: list, x0: float, y_topo: float, mm: float) -> float:
+    """O quadro das barras marcadas com `MARCA_FALTA`, abaixo da planta; devolve o y de baixo dele."""
+    y = y_topo - TITULO_MM * mm
+    objetos.append(_texto(N_TITULO, TITULO_FALTA, (x0, y), TITULO_MM))
+    for linha in [*linhas, NOTA_FALTA]:
+        y -= 2.0 * ESCALA_MM * mm
+        objetos.append(_texto(N_ESCALA, linha, (x0, y), ESCALA_MM))
+    return y
+
+
 def documento(edificio, pavimento, processadas: list, face: str, escala: int = E,
               titulos_forma: bool = True, janela=None) -> dd.DocumentoDesenho:
     """Documento «armadura_laje» da planta `face` (inferior = positiva, superior = negativa, `CISALHAMENTO` = só os
@@ -4496,8 +4542,10 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
     barras_todas: list = []              # barras, faixas e textos de todas as lajes: o nome da laje sai delas (D-960)
     titulos_pendentes: list = []
     contornos = {laje.id: [tuple(map(float, q)) for q in laje.contorno] for laje in pavimento.lajes if len(laje.contorno) >= 3}
+    insuficientes: dict = {}             # VI.11l3: linha do quadro «ARMADURA INSUFICIENTE» -> maior As necessária
     for lp in processadas:
         p = lp.painel
+        faltas = faltas_de_aco(lp)
         xs += [p.x0, p.x1]
         ys += [p.y0, p.y1]
         # nome e espessura no centro da laje (TQS: NOMELAJE e DIMLAJE), onde as barras representativas não passam
@@ -4561,6 +4609,11 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
                 if pos.papel in (dm.NEGATIVA_BORDA, ct.PAPEL_CANTO) and faixa.lado in ("x1", "y1"):  # [viga, reta, laje]
                     hd = h_dobra[::-1]                                       # da viga; no lado 1 a viga fica em b
                 ob = dd.ObjetoDesenho(nivel=N_FERRO, ferro=_ferro(faixa, pos, p, hd, marcas[chave], escala))
+                if id(faixa) in faltas:
+                    onde, necessaria, adotada = faltas[id(faixa)]
+                    ob.ferro.texto_adicional = MARCA_FALTA
+                    linha = f"{MARCA_FALTA} {lp.nome}, {onde}: N{marcas[chave]} com {f'{adotada:.1f}'.replace('.', ',')} cm²/m"
+                    insuficientes[linha] = max(necessaria, insuficientes.get(linha, 0.0))
                 objetos.append(ob)
                 papeis[ob.id] = [lp.laje_id, pos.papel, faixa.lado]
                 if pos.papel == nv.PAPEL_BORDA_LIVRE:
@@ -4609,6 +4662,9 @@ def documento(edificio, pavimento, processadas: list, face: str, escala: int = E
             objetos.append(_texto(N_NOME, a.nome, ((ax0 + ax1) / 2 - w / 2, ay1 - (DIM_MM + 1.5) * mm), DIM_MM))
     # os detalhes vão abaixo de todas as lajes da planta, também das que não foram armadas (D-2919: a L203 protendida ficava por baixo deles)
     abaixo = min([*ys, *(q[1] for c in contornos.values() for q in c)], default=0.0) - 2 * AFASTA_DETALHE_MM * mm
+    if insuficientes and xs:
+        linhas = [f"{t}, necessário {f'{v:.1f}'.replace('.', ',')} cm²/m" for t, v in insuficientes.items()]
+        abaixo = _nota_das_faltas(objetos, linhas, min(xs), abaixo, mm) - 2 * AFASTA_DETALHE_MM * mm
     if face == dm.SUPERIOR and xs and any(getattr(lp, "vazios_laje", None) for lp in processadas):
         detalhes_dos_shafts(objetos, pavimento, processadas, escala, abaixo, min(xs))
     if croquis_estribos and xs:

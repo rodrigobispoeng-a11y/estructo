@@ -55,6 +55,8 @@ def parametros(p: lt.Parametros) -> dict:
         raise NaoVaiAo3D("com o mesmo detalhe nos dois lados do pilar, a diagonal do painel não vai ao 3D, que tem uma só: tire-a")
     if p.outra is not None and parametros(replace(p, outra=None)) != parametros(lt.da_outra(p)):
         raise NaoVaiAo3D("os detalhes dos dois lados do apoio são diferentes, e a ligação do projeto tem um só")
+    if any(q is not None and q.viga is not None and q.viga.sobe for q in (p, p.outra)):
+        raise NaoVaiAo3D("a ligação do projeto ainda não guarda a inclinação da viga: lance a chapa de topo na viga inclinada do 3D")
     if (p.tipo != lt.SOLDADA or p.enrijecedores > 0) and p.aco_chapa.nome not in lgm.ACOS:
         raise NaoVaiAo3D(f"o aço {p.aco_chapa.nome} não está entre os das chapas do 3D")
     if _por_atrito(p):

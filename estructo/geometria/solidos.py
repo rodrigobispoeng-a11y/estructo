@@ -130,6 +130,13 @@ class SolidoMalha(Prisma):
         return (x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2
 
 
+def e_de_aco(solido) -> bool:
+    """Sólido da estrutura metálica: perfil (pilar, viga, barra ou peça do IFC, todos com a `COR_ACO`), chapa, parafusos ou
+    solda. O graute da base está entre as chapas do detalhe exato, mas não é aço."""
+    return getattr(solido, "cor", None) == COR_ACO or (
+        solido.tipo in ("Chapa metálica", "Parafusos", "Solda") and not solido.id.endswith(":grout"))
+
+
 def _anti_horario(poligono: Sequence[Ponto]) -> tuple[Ponto, ...]:
     pts = tuple((float(x), float(y)) for x, y in poligono)
     return pts if pg.area_assinada(pts) >= 0 else pts[::-1]
@@ -449,7 +456,7 @@ def _prisma_inclinado(edificio, pilar, lance, pav_id: str, indice: int, z0: floa
     silhueta = _anti_horario(_casco_convexo(baixo + cima))
     return SolidoMalha(f"{pilar.id}:{pav_id}:{indice}", pilar.id, "Pilar", pav_id, indice, silhueta, (), z0, z1,
                        vertices=vertices, triangulos=tuple(tris), arestas=arestas,
-                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0))
+                       volume_exato=abs(pg.area_assinada(corte)) * (z1 - z0), **({"cor": COR_ACO} if lance.perfil else {}))
 
 
 @dataclass(frozen=True)

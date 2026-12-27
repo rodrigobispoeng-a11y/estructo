@@ -63,7 +63,7 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                             _p("metalica.guarda_corpo", "Guarda-corpo", "macro_guarda_corpo", palavras=("corrimão", "montante", "rodapé", "macro")),
                             _p("metalica.ligacoes", "Ligações", "ligacao_topo",                                # MET.28
                                palavras=("placa de base", "chapa de topo", "chapa simples", "tala", "emenda", "chapa de nó", "gusset", "enrijecedor", "chumbador",
-                                         "parafuso", "graute", "macro", "Advance Steel")),
+                                         "parafuso", "graute", "chapa de reforço da alma", "doubler", "macro", "Advance Steel")),
                             _g("metalica.ligacoes_categoria", "Ligações por categoria", "ligacoes_categoria",  # MET.38
                                palavras=("biblioteca", "catálogo", "macro", "placa de base", "chapa de topo", "cantoneira", "joelho", "emenda", "assento",
                                          "Advance Steel", "connection vault")),

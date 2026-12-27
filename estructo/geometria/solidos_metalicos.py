@@ -125,6 +125,14 @@ def _ate_a_ligacao(v, cortes):
     return nova
 
 
+def caimento(viga, prisma) -> float:
+    """m que a viga desce por metro em planta, na repetição de `prisma`; zero na horizontal."""
+    from estructo.modelo import pavimento_tipo as pt
+    v = pt.ler(viga, prisma.pavimento_id, prisma.ocorrencia)
+    queda = 0.0 if v.dfs_fim is None else float(v.dfs_fim) - float(v.dfs)
+    return queda / _comprimento(v.pontos) if abs(queda) > 1e-6 else 0.0
+
+
 def reta_inclinada(viga, prisma, x=None) -> Trecho | None:
     """O eixo da barra de uma viga inclinada e reta, pelo centro da seção, com a normal do corte de cada ponta: a prumo na face do apoio
     ou como a ligação do modelo a corta (`x`: `ligacoes_modelo.NoPerfil`). None: horizontal ou com o eixo quebrado."""

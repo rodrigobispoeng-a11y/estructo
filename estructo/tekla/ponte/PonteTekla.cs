@@ -435,8 +435,12 @@ static class Executor
         {
             Contour c = new Contour();
             double raio = D(d, "raio", 0.0);                                // o chumbador com gancho: os cantos arredondados
-            foreach (object q in L(d, "contorno"))
-                c.AddContourPoint(new ContourPoint(new Point(Pt(q) + acima), raio > 0 ? new Chamfer(raio, 0, Chamfer.ChamferTypeEnum.CHAMFER_ROUNDING) : new Chamfer()));
+            object[] pontos = L(d, "contorno"), raios = L(d, "raios");      // `raios`: um por ponto; zero, canto vivo
+            for (int k = 0; k < pontos.Length; k++)
+            {
+                double r = k < raios.Length ? N(raios[k]) : raio;
+                c.AddContourPoint(new ContourPoint(new Point(Pt(pontos[k]) + acima), r > 0 ? new Chamfer(r, 0, Chamfer.ChamferTypeEnum.CHAMFER_ROUNDING) : new Chamfer()));
+            }
             if (p is PolyBeam) { ((PolyBeam)p).Contour = c; p.Position.Plane = Position.PlaneEnum.MIDDLE; }
             else ((ContourPlate)p).Contour = c;
         }

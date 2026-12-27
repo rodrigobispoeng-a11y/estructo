@@ -29,6 +29,7 @@ PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se li
 FLEXIVEIS = (*PASSAM, CORRENTE)               # MET.39: as que podem ser de barra redonda, que só trabalha esticada
 NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
+APOIAM_A_TERCA = ("Viga de cobertura", "Banzo", "Montante", "Barra", MONTANTE, PILAR)
 PREFIXO = "B"
 COMPRIMENTO_MINIMO = 0.05        # m
 # MET.32: onde o perfil fica em relação à linha lançada, para quem olha do início para o fim; na barra de prumo, em planta, com X à direita e

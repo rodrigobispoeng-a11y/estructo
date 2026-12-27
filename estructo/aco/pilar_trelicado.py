@@ -108,7 +108,10 @@ class Conjunto:
 
     def acrescimos(self, normais: np.ndarray, centros: np.ndarray, da_alma=0.0):
         """[(trecho, N, M do pórtico, momento da curvatura inicial, acréscimo do M do pórtico, passa de Ncr)] por combinação."""
-        n, ms = self.forcas(normais, da_alma)
+        return self.por_trecho(*self.forcas(normais, da_alma), centros)
+
+    def por_trecho(self, n: np.ndarray, ms: list[np.ndarray], centros: np.ndarray):
+        """`acrescimos` a partir da compressão e dos momentos de `forcas`."""
         saida = []
         for t in self.trechos:
             dentro = (centros > t.x0) & (centros < t.x1)

@@ -26,7 +26,6 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import edicao_especial as ee
 from estructo.modelo import conjunto_de_pecas as cp
 from estructo.modelo import fechamentos as fc
-from estructo.modelo import layers_modelo as lm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
@@ -455,7 +454,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA,
                                                                              bm.TRAVESSA_DE_ESCADA, *bm.FORA_DO_PORTICO)}
-        self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
+        self._pintar()
         self._retas = {}
         self._reler_ligacao()
         if self.em_3d:
@@ -1034,6 +1033,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, ch.ModoChapas, aju.ModoAjuste, enr.
             self.elementoClicado.emit("", True)
         janela.pecasEscolhidas.connect(escolher)
         janela.centroPedido.connect(self.mostrar_centro_de_gravidade)
+        janela.coresPedidas.connect(self.colorir_por)                          # AS.8b
         return janela
 
     def mostrar_centro_de_gravidade(self, ponto, ids) -> None:

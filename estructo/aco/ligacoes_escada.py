@@ -42,16 +42,16 @@ def cordao(titulo: str, f: float, perna: float, fw: float, *passos: Passo) -> Co
 
 # ------------------------------------------------------------------------------------------------ degrau
 def do_degrau(v: dict, forca: float, resto: float, largura: float, piso: float, furos: list[float] | None, borda: float, web: tuple[float, float],
-              aco: Aco) -> list[Conferencia]:
+              aco: Aco, antes: float = 0.0) -> list[Conferencia]:
     """Uma ponta do degrau. `forca`: a concentrada de cálculo, junto da longarina e na borda da frente; `resto`: a reação das outras cargas, no meio.
     `furos`: distâncias da borda da frente aos dois parafusos, ou nada no degrau soldado; `borda`: do centro do furo à borda mais próxima da chapa
-    lateral; `web`: (espessura, fu) da alma da longarina."""
+    lateral; `web`: (espessura, fu) da alma da longarina; `antes`: da borda da frente ao começo do filete."""
     from estructo.aco.fabricacao import PARAFUSOS
     fw, saida = eletrodo("E70XX"), []
     outra = v["t_lateral"] if furos else web[0]
     perna = lg.perna_minima(min(piso if v["degrau"] == cj.DE_CHAPA else v["espessura"], outra))
     if v["degrau"] == cj.DE_CHAPA:                               # um filete ao longo do piso, com a força na ponta dele: V/L + 6·(V·L/2)/L²
-        q, comp = 1000 * (4 * forca + resto) / largura, largura
+        q, comp = 1000 * ((4 + 6 * antes / largura) * forca + resto) / largura, largura
     else:                                                    # na grade a chapa da frente leva a força pela altura dela, com um filete só
         from estructo.modelo.macros_escada import _frente
         comp = _frente(v)

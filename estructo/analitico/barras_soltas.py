@@ -98,7 +98,7 @@ class BarrasSoltas:
         self.no_pilar: dict[tuple[str, float], tuple[str, float]] = {}
         self.guardados = [n for n in sorted(gerador.ed.nos_metalicos, key=ordem_estavel) if n.conta_na_analise]       # MET.20g
         self.no_no_pilar: dict[str, tuple[str, float]] = {}
-        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa → (viga de alma cheia, abscissa)
+        self.na_mesa: dict[tuple[str, float], tuple[object, float]] = {}         # ponta da mão-francesa, ou da peça que chega na viga do patamar → (viga, abscissa)
 
     def _corte(self, barra, s: float) -> float:
         """A abscissa do nó da barra em `s`: a de um que já existe ali perto ou uma nova."""
@@ -163,6 +163,19 @@ class BarrasSoltas:
                             self._corte(p, bm.abscissa_de(p, _em(a, b, achado[0])))
                             self._corte(q, bm.abscissa_de(q, _em(c, d, achado[1])))
         self._nas_mesas()
+        self._no_patamar()
+
+    def _no_patamar(self) -> None:
+        """AS.11 (D-4340): na escada em L ou em U, as longarinas, as travessas e os pilaretes ligam-se ao eixo da viga do patamar por braço rígido. No canto, a
+        viga do lado e o pilarete, que a tampa solda nas duas, vão para o mesmo nó, na ponta da viga da frente ou de trás."""
+        from estructo.modelo.macros_escada_giro import no_patamar
+        por_id = {b.id: b for b in self.barras}
+        for (ident, ponta), (viga, canto) in no_patamar(self.g.ed).items():
+            if ident in por_id and viga in por_id:
+                b, v = por_id[ident], por_id[viga]
+                s = bm.abscissa_de(v, b.fim if ponta else b.inicio)
+                s = self._corte(v, (0.0 if 2 * s < v.comprimento else v.comprimento) if canto else s)
+                self.na_mesa[(ident, bm.desenvolvimento(b) if ponta else 0.0)] = self.na_mesa.get((viga, s), (v, s))
 
     def _nas_mesas(self) -> None:
         """D-3149: a mão-francesa que chega à mesa de baixo da viga de alma cheia liga ao eixo dela por braço rígido."""

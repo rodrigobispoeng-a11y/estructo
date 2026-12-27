@@ -14,9 +14,10 @@ import numpy as np
 
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
+from estructo.modelo import macros_escada_giro as eg
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
-from estructo.modelo.macros_escada import ALEM, CORTE, Z, _acima, _chumbar, cota_de_chegada, falta_no_topo, piso_nas_longarinas
+from estructo.modelo.macros_escada import ALEM, CORTE, Z, _acima, _chumbar, cota_de_chegada, escadas_retas, falta_no_topo, piso_nas_longarinas
 from estructo.modelo.perfis_metalicos import catalogo, perfil
 
 JUNTO = 0.05                             # m entre as pontas de dois apoios seguidos
@@ -72,34 +73,34 @@ def e_corrimao(chave: str) -> bool:
     return bool(m) and (not depois or depois[0] == ".")
 
 
-def ids_dos_apoios(c, conjuntos) -> set[str]:
+def ids_dos_apoios(c, conjuntos, edificio=None) -> set[str]:
     """Os escolhidos; uma longarina da escada traz as outras do mesmo lado."""
     ids = set(c.base)
-    for x in conjuntos:
-        if x.tipo == cj.ESCADA:
-            lados = {k[:2] for k, i in x.barras.items() if i in ids and k[0] == "L"}
-            ids |= {i for k, i in x.barras.items() if k[:2] in lados}
+    for x in escadas_retas(edificio, conjuntos):
+        lados = {k[:2] for k, i in x.barras.items() if i in ids and k[0] == "L"}
+        ids |= {i for k, i in x.barras.items() if k[:2] in lados}
     return ids
 
 
 def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
-    ids, saida = ids_dos_apoios(c, conjuntos), []
+    ids, saida = ids_dos_apoios(c, conjuntos, edificio), []
     pisos, lados, faltas, chegam = {}, {}, {}, {}
-    for x in conjuntos:
-        if x.tipo == cj.ESCADA and ids.intersection(x.barras.values()):
+    for x in escadas_retas(edificio, conjuntos):
+        if ids.intersection(x.barras.values()):
             pisos.update(piso_nas_longarinas(x, edificio))
             faltas.update(falta_no_topo(x, edificio))
             chegam.update(cota_de_chegada(x, edificio))
             lados.update({i: -1 if k[1] == "E" else 1 for k, i in x.barras.items()})             # o lado de dentro
+    no_patamar = eg.piso_sobre_as_vigas(conjuntos)
     for b in barras:
         if b.id not in ids or b.funcao == bm.GUARDA_CORPO or b.perfil not in catalogo():
             continue
         plano = math.dist(b.inicio[:2], b.fim[:2])
         if plano < 0.7 * b.comprimento:
             continue                                         # pilar, montante: o guarda-corpo corre na horizontal ou na escada
-        alto = perfil(b.perfil).h / 2000 * b.comprimento / plano
+        alto = perfil(b.perfil).h / 2000 * b.comprimento / plano + no_patamar.get(b.id, 0.0)
         saida.append(Apoio(b.id, np.array(b.inicio, float), np.array(b.fim, float), alto, pisos.get(b.id, alto), b.perfil, perfil(b.perfil).b / 1000,
-                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, 0), chegam.get(b.id)))
+                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, eg.PARA_DENTRO if b.id in no_patamar else 0), chegam.get(b.id)))
     if edificio is not None:
         from estructo.geometria.solidos import solidos_da_viga
         for pav in edificio.pavimentos:
@@ -126,7 +127,7 @@ def _costas(edificio, x: Apoio) -> int:
     if not x.perfil or perfil(x.perfil).forma not in ("U", "Ue"):
         raise ConjuntoInvalido("o montante só vai na alma de um perfil U: nas outras peças use a placa ou a solda em cima")
     if x.lado:
-        raise ConjuntoInvalido("na longarina da escada os degraus ocupam as costas do U: use a placa ou a solda em cima")
+        raise ConjuntoInvalido("na escada os degraus e as travessas do patamar ocupam as costas do U: use a placa ou a solda em cima")
     if abs(float(x.b[2] - x.a[2])) > 0.01 * float(np.linalg.norm(x.b - x.a)):
         raise ConjuntoInvalido("o montante na alma do U pede uma viga em nível")
     meio, w = (x.a + x.b) / 2, np.array([-x.rumo[1], x.rumo[0], 0.0])

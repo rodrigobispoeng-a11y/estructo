@@ -446,7 +446,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
 
     def _mostrar(self, enquadrar: bool = False) -> None:
         das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA,
-                                                                                       cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL)
+                                                                                       cj.ESCADA, cj.ESCADA_LU, cj.GUARDA_CORPO, cj.MARINHEIRO,
+                                                                                       cj.HELICOIDAL)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
                                                                 b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA,
@@ -582,8 +583,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         elif tipo == cj.TESOURA and len(pontos) == 2 and v.no_plano(pontos[0])[0] > v.no_plano(pontos[1])[0]:
             pontos = pontos[::-1] if self.painel.valores()["contorno"] != cj.UMA_AGUA else pontos          # a uma água sobe para o segundo
         valores = self.painel.valores()
-        if tipo in (cj.MARINHEIRO, cj.HELICOIDAL) and len(pontos) == 2 and abs(pontos[1][2] - pontos[0][2]) < 0.01:
-            valores["subida"] = cj.PELA_ALTURA                                     # e os pontos ficam na ordem: a face, ou o centro, e o lado de quem sobe
+        if tipo in (cj.MARINHEIRO, cj.HELICOIDAL, cj.ESCADA_LU) and len(pontos) == 2 and abs(pontos[1][2] - pontos[0][2]) < 0.01:
+            valores["subida"] = cj.PELA_ALTURA                                     # e os pontos ficam na ordem: a face, ou o centro, e o lado de quem sobe; ou o pé e o rumo
         if tipo == cj.ESCADA and len(pontos) == 2:
             pontos = sorted(pontos, key=lambda p: round(p[2], 3))
             if pontos[1][2] - pontos[0][2] < 0.01:                                 # na planta a altura vem do painel
@@ -739,7 +740,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
             vigas = {v.id for p in self.edificio.pavimentos for v in p.vigas}
             barras = {b.id for b in self.edificio.barras_metalicas if b.funcao not in bm.FORA_DO_PORTICO and
                       math.dist(b.inicio[:2], b.fim[:2]) >= 0.7 * b.comprimento}
-            return ids_dos_apoios(replace(self._nova_macro(), base=sorted(ids)), self.edificio.conjuntos_metalicos) & (vigas | barras)
+            return ids_dos_apoios(replace(self._nova_macro(), base=sorted(ids)), self.edificio.conjuntos_metalicos, self.edificio) & (vigas | barras)
         for b in self.edificio.barras_metalicas:
             if b.id not in ids or b.funcao not in cj.APOIAM:
                 continue

@@ -299,7 +299,7 @@ def test_onde_o_montante_na_alma_nao_vai():
     with pytest.raises(cm.ComandoRecusado, match="é baixa para duas filas"):
         _quadra("U 75 × 40 × 3,00")
     _p, e, c = _de_vies("aço", 0.0)
-    with pytest.raises(cm.ComandoRecusado, match="os degraus ocupam as costas do U"):
+    with pytest.raises(cm.ComandoRecusado, match="ocupam as costas do U"):
         _por(e, cj.GUARDA_CORPO, base=[c.barras["LE1"]], fixacao=cj.NA_ALMA)
 
 

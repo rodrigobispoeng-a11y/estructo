@@ -30,10 +30,11 @@ SEM_BARRAS = (COBRIR, REVESTIR, AREA)                   # as chapas saem de `fec
 ESCADA, GUARDA_CORPO = "Escada", "Guarda-corpo"             # AS.5, geometria em `macros_escada` e `macros_guarda_corpo`
 MARINHEIRO = "Escada marinheiro"                            # AS.10, em `macros_marinheiro`
 HELICOIDAL = "Escada helicoidal"                            # AS.10b, em `macros_helicoidal`
+ESCADA_LU = "Escada em L ou U"                              # AS.11, em `macros_escada_giro`
 TIPOS = (TESOURA, TERCAS, COBERTURA, VERTICAL, PILAR, CORRENTES, FECHAMENTO, MAOS, ABERTURA, *SEM_BARRAS, ESCADA, GUARDA_CORPO, MARINHEIRO,
-         HELICOIDAL)
+         HELICOIDAL, ESCADA_LU)
 PREFIXOS = {TESOURA: "TS", TERCAS: "TR", COBERTURA: "CC", VERTICAL: "CV", PILAR: "PT", CORRENTES: "LC", FECHAMENTO: "FE", MAOS: "MF", ABERTURA: "AB",
-            COBRIR: "TL", REVESTIR: "TP", AREA: "PN", ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM", HELICOIDAL: "EH"}
+            COBRIR: "TL", REVESTIR: "TP", AREA: "PN", ESCADA: "ES", GUARDA_CORPO: "GC", MARINHEIRO: "EM", HELICOIDAL: "EH", ESCADA_LU: "EL"}
 POR_BARRAS = (TERCAS, COBERTURA, CORRENTES, MAOS, COBRIR, REVESTIR, GUARDA_CORPO)         # apoiam-se em barras escolhidas, não em pontos
 POR_CANTOS = (VERTICAL, FECHAMENTO, ABERTURA, AREA)           # os quatro cantos do painel
 ENCOSTAM = (CORRENTES, FECHAMENTO, MAOS, ABERTURA)      # refazem-se por último, quando muda de lugar uma barra em que encostam
@@ -75,6 +76,7 @@ CONCRETO, ALVENARIA = "Concreto", "Alvenaria"
 CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 ANTI_HORARIO, HORARIO = "No sentido anti-horário", "No sentido horário"
 LIVRE, PRESO = "Livre", "Preso de lado no piso de cima"
+EM_L, EM_U, VIRA_A_ESQUERDA, VIRA_A_DIREITA = "Em L", "Em U", "À esquerda", "À direita"
 
 POR_FORA, POR_DENTRO = "Por fora", "Por dentro"
 POR_FORA_DO_PILAR, NO_EIXO = "Por fora dos pilares", "No eixo dos pilares"
@@ -452,6 +454,30 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
 }
 
 
+def _da_escada(*chaves: str) -> tuple[Parametro, ...]:
+    """Os parâmetros da escada reta com estas chaves, na ordem dada."""
+    por = {p.chave: p for p in PARAMETROS[ESCADA]}
+    return tuple(por[k] for k in chaves)
+
+
+PARAMETROS[ESCADA_LU] = (                                    # AS.11
+    Parametro("forma", "Forma", EM_U, opcoes=(EM_L, EM_U), ajuda="Em L vira 90° no patamar; em U volta ao lado do primeiro lance."),
+    Parametro("giro", "Vira", VIRA_A_ESQUERDA, opcoes=(VIRA_A_ESQUERDA, VIRA_A_DIREITA), ajuda="Para quem sobe."),
+    *_da_escada("subida", "altura"),
+    _medida("piso", "Piso do degrau", 0.28, 0.18, 0.40, casas=3),
+    *_da_escada("largura", "linha"),
+    _medida("entre", "Vão entre os lances", 0.10, 0.02, 5.0, se=(("forma", (EM_U,)),), ajuda="Entre as longarinas de um e do outro."),
+    Parametro("espelhos", "Espelhos", 0, minimo=0, maximo=200, ajuda="Zero escolhe os que deixam 2e + p mais perto de 63 cm."),
+    Parametro("primeiro", "Até o patamar", 0, minimo=0, maximo=198, ajuda="Espelhos do primeiro lance. Zero parte ao meio."),
+    _medida("patamar", "Comprimento do patamar", None, 0.50, 10.0, automatico=True, ajuda="No sentido do primeiro lance. Vazio: 1,20 m ou a largura do lance."),
+    *_da_escada("degrau", "espessura", "grade", "frente", "bocel", "prender", "t_lateral", "diametro", "travam", "aco", "longarina"),
+    _perfil("viga", "Vigas do patamar", 'U 10" × 22,77', ajuda="Perfil U, de costas para o patamar."),
+    _perfil("travessa", "Travessas do patamar", "U 75 × 40 × 3,00"),
+    *_da_escada("vao_piso"),
+    _perfil("pilarete", "Pilaretes", "TQ 100 × 4,75", ajuda="Tubo quadrado, engastado no pé."),
+    *_da_escada("pe", "t_pe", "graute"), replace(*_da_escada("chumbador"), padrao='5/8"'), *_da_escada("t_topo", "parafuso_topo", "permanente", "variavel"))
+
+
 def padroes(tipo: str) -> dict:
     return {p.chave: p.padrao for p in PARAMETROS[tipo]}
 
@@ -489,6 +515,8 @@ def conferir(tipo: str, parametros: dict) -> dict:
         if p.chave not in valendo(tipo, v):
             continue
         x = v[p.chave]
+        if p.automatico and x is None:
+            continue
         if p.opcoes and x not in opcoes(tipo, p.chave, v):
             raise ConjuntoInvalido(f"{p.rotulo}: {x} não existe aqui")
         if p.perfil and (x not in catalogo() or catalogo()[x].familia not in FAMILIAS_DE_ACO):
@@ -1173,6 +1201,9 @@ def gerar(conjunto: ConjuntoMetalico, barras=(), pilares=(), vigas=(), base: flo
         if conjunto.tipo == ESCADA:
             from estructo.modelo import macros_escada as me
             return me.escada(conjunto, v, edificio)
+        if conjunto.tipo == ESCADA_LU:
+            from estructo.modelo import macros_escada_giro as eg
+            return eg.escada_com_giro(conjunto, v, edificio)
         if conjunto.tipo == MARINHEIRO:
             from estructo.modelo import macros_marinheiro as mm
             if edificio is not None:                                              # as barras como ficam, e não as que o edifício ainda tem

@@ -2036,6 +2036,17 @@ class Verificador:
         f = self._esforcos(k)[:, -1 if fim else 0, :3] @ np.array(self._juncoes.eixos[barra.id], float)
         return self._nomes_da(k), -f if fim else f
 
+    def na_ponta(self, elemento_id: str, fim: bool) -> tuple[list[str], np.ndarray] | None:
+        """Como `no_apoio`, com o momento: combinação × (força x, y, z e momento x, y, z globais, kN e kN·m) que a barra faz no que a segura (AS.11)."""
+        ks = self.da_peca(elemento_id)
+        if not ks:
+            return None
+        k = ks[-1 if fim else 0]
+        eixos = np.array(self._juncoes.eixos[self.pecas[k].barras[-1 if fim else 0].id], float)
+        esf = self._esforcos(k)[:, -1 if fim else 0]
+        f = np.hstack([esf[:, :3] @ eixos, esf[:, 3:] @ eixos])
+        return self._nomes_da(k), -f if fim else f
+
     def sem_flambar(self, k: int) -> tuple[Aco, float]:
         """(aço, kN) da peça à compressão sem flambagem global, só com a local."""
         p, aco, _f = self._com(k, "")

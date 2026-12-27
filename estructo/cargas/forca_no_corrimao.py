@@ -115,6 +115,9 @@ def piso_junto(edificio, apoio) -> str:
     from estructo.geometria import poligonos as pg
     from estructo.geometria.solidos import solidos_da_laje
     from estructo.modelo import conjuntos_metalicos as cj
+    from estructo.modelo.macros_escada_giro import piso_sobre_as_vigas
+    if apoio.id in piso_sobre_as_vigas(edificio.conjuntos_metalicos):         # AS.11: a marca não muda nada ali (D-4342)
+        return ""
     v = (apoio.b - apoio.a)[:2]
     lado = np.array([-v[1], v[0]]) / max(float(np.linalg.norm(v)), 1e-9)
     pontos = [[tuple(apoio.a[:2] + t * v + q * apoio.largura * lado) for q in (-0.6, -0.25, 0.25, 0.6)] for t in np.linspace(0.05, 0.95, 10)]
@@ -130,7 +133,7 @@ def piso_junto(edificio, apoio) -> str:
                         nomes.append(laje.nome)
     if len(com_laje) >= 7:
         return f"laje {max(set(nomes), key=nomes.count)}"
-    das_macros = {i for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.HELICOIDAL, cj.MARINHEIRO, cj.GUARDA_CORPO) for i in c.criadas.values()}
+    das_macros = {i for c in edificio.conjuntos_metalicos if c.tipo in (cj.ESCADA, cj.ESCADA_LU, cj.HELICOIDAL, cj.MARINHEIRO, cj.GUARDA_CORPO) for i in c.criadas.values()}
     for q in edificio.chapas_metalicas:
         if abs(q.normal[2]) < 0.999 or q.id in das_macros:
             continue

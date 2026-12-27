@@ -87,7 +87,7 @@ def _lugares_de(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> list[lp.Lugar]:
 
 def tem_as_duas(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
     """Se algum nó da ligação tem as duas vigas opostas, no mesmo nível, para a mesma conta. O assento se calcula de um lado só."""
-    return x.entrada["tipo"] in lt.DOS_DOIS_LADOS and bool(lp.opostas(_lugares_de(leitura, x)))
+    return x.entrada["tipo"] in lt.COM_OUTRA and bool(lp.opostas(_lugares_de(leitura, x)))
 
 
 def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
@@ -121,7 +121,7 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
     por_nome, nome = dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
     na_alma = lugares[0].no in (lgp.ALMA, lgp.VIGA)
     if outra is None:
-        pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in (lp.opostas(lugares) if tipo in lt.DOS_DOIS_LADOS else ())]
+        pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in (lp.opostas(lugares) if tipo in lt.COM_OUTRA else ())]
         return lp.casos_dos_dois_lados(por_nome, pares, rd, na_alma=na_alma, trocam=not any(a.baixos for a in lugares)) if pares else (lp.casos_de_calculo(por_nome, rd, fora=lp.desvio(barra["perfil"])), {})
     pares = [sorted(par, key=lambda q: lado[q[0].pecas]) for par in lp.opostas(lugares, lp.MESMO_PAINEL) if lado[par[0][0].pecas] != lado[par[1][0].pecas]]
     return lp.casos_dos_dois_lados(por_nome, [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in pares], rd,
@@ -173,7 +173,7 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
     if dif is not None:
         p.outra = replace(p.outra, casos=outro, vao=vao_do_grupo(leitura, [q for q in lugares if lado[q.pecas]]))
     entrada = gd.guardar(p, vao=vao_do_grupo(leitura, [q for q in lugares if not lado[q.pecas]]))
-    if dif is None and tipo in lt.DOS_DOIS_LADOS and lp.opostas(lugares):
+    if dif is None and tipo in lt.COM_OUTRA and lp.opostas(lugares):
         gd.por_a_outra(entrada, outro)
     return entrada, origem
 

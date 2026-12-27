@@ -51,7 +51,7 @@ class LigacaoVinculada(QObject):
         vigas = [(q or {}).get("viga") for q in (x.entrada, x.entrada.get("outra"))]
         tipos = set.intersection(*(set(lp.tipos_para(x.no, (v or {}).get("perfil", ""))) for v in vigas))
         for i in reversed(range(c.tipo.count())):
-            if c.tipo.itemData(i) not in tipos or x.dois_detalhes and c.tipo.itemData(i) not in lt.DOS_DOIS_LADOS:
+            if c.tipo.itemData(i) not in tipos or x.dois_detalhes and c.tipo.itemData(i) not in lt.COM_OUTRA:
                 c.tipo.blockSignals(True)
                 c.tipo.removeItem(i)
                 c.tipo.blockSignals(False)

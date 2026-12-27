@@ -1,4 +1,4 @@
-# MET.20k a MET.20t: a pilha das placas de base sobre a main (27/12/2026)
+## 27/12/2026 — MET.20k a MET.20t: a pilha das placas de base sobre a main
 
 - Os oito PRs das placas de base (#2486, #2492, #2507, #2515, #2524, #2533, #2539 e #2562) entram juntos pelo #2562, reaplicados sobre a main, que já tinha a altura
   variável, o nó de treliça e a chapa de nó menor (MET.22b11).

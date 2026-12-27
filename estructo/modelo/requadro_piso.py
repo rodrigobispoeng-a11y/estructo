@@ -345,27 +345,30 @@ def criar(s, v: dict, f, saida, edificio, c) -> str:
         setattr(obra, campo, [o for o in getattr(edificio, campo) if o.id not in meus])
     pede = {"espessura": v["t_requadro"], "diametro": v["parafuso_requadro"], "aco": v["aco"]}
     parafusos, concreto = 0, False
-    for b in s.requadro:
-        feitos = set()
-        for ponta, apoio in enumerate(b.apoios):
-            dela = isinstance(apoio, BarraDoRequadro)
-            ident = apoio.chave if dela else apoio.id
-            if not dela and not apoio.perfil:
-                _na_de_concreto(s, v, f, b, ponta, apoio)
-                concreto = True
-                continue
-            if ident in feitos:                                      # a viga dobrada em U recebe as duas pontas de uma vez
-                continue
-            feitos.add(ident)
-            if not dela:
-                f.de_fora.add(ident)
-            try:
-                feito = gl.gerar(obra, lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.chave, ident], parametros=pede))
-            except lm.LigacaoInvalida as erro:
-                s.avisos.append(f"a ligação da barra {b.chave} do requadro não foi criada: {erro}.")
-                continue
-            parafusos += _juntar(f, feito, b.chave, [saida[b.chave].inicio, saida[b.chave].fim])
-            s.avisos += [f"requadro {b.chave}: {t}" for t in feito.avisos]
+    # os perfis das ligações são lidos uma vez só: aqui as barras estão com os nomes daqui, que a leitura de quem chamou não tem
+    ids = {i for b in s.requadro for i in (b.chave, *(x.chave if isinstance(x, BarraDoRequadro) else x.id for x in b.apoios))}
+    with gl.muitas(obra, 0, de_novo=True), gl.lidas(obra, ids=ids):
+        for b in s.requadro:
+            feitos = set()
+            for ponta, apoio in enumerate(b.apoios):
+                dela = isinstance(apoio, BarraDoRequadro)
+                ident = apoio.chave if dela else apoio.id
+                if not dela and not apoio.perfil:
+                    _na_de_concreto(s, v, f, b, ponta, apoio)
+                    concreto = True
+                    continue
+                if ident in feitos:                                      # a viga dobrada em U recebe as duas pontas de uma vez
+                    continue
+                feitos.add(ident)
+                if not dela:
+                    f.de_fora.add(ident)
+                try:
+                    feito = gl.gerar(obra, lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.chave, ident], parametros=pede))
+                except lm.LigacaoInvalida as erro:
+                    s.avisos.append(f"a ligação da barra {b.chave} do requadro não foi criada: {erro}.")
+                    continue
+                parafusos += _juntar(f, feito, b.chave, [saida[b.chave].inicio, saida[b.chave].fim])
+                s.avisos += [f"requadro {b.chave}: {t}" for t in feito.avisos]
     if concreto:
         s.avisos.append("a placa chumbada do requadro na viga de concreto não é verificada.")
     return f"Requadro com {len(s.requadro)} barras {s.requadro[0].perfil}" + (f" e {parafusos} parafusos. " if parafusos else ". ")

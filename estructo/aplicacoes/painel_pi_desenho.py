@@ -144,7 +144,7 @@ def _titulo(f, texto: str, meio: float, topo: float) -> None:
 
 def _detalhe_da_alca(f, a: ai.Alca, secao: secao_pi.SecaoPi, capa: float, x0: float, topo: float, k: float) -> float:
     """Devolve a direita dele."""
-    t, h, r, meia = f.t, secao.altura, a.raio + a.phi / 2000.0, a.abertura / 2
+    t, h, meia = f.t, secao.altura, a.abertura / 2
     alem = 0.10
     largura = 2 * (meia + a.perna + alem)
     x0 += (pd.COTA_1 + 2.0) * t
@@ -155,13 +155,8 @@ def _detalhe_da_alca(f, a: ai.Alca, secao: secao_pi.SecaoPi, capa: float, x0: fl
     for y in (0.0, h - secao.mesa, h, *((h + capa,) if capa > 0.0 else ())):
         f.prim(pd.N_AUXILIAR if y in (h - secao.mesa, h + capa) and y != h else N_SECAO, "Linha", [p(-largura / 2, y), p(largura / 2, y)])
     fundo, alto = h - a.desce, h + ai.FORA
-    for s in (-1.0, 1.0):                                          # do alto do laço ao gancho
-        arco = [(s * meia * math.cos(q), alto - meia + meia * math.sin(q)) for q in _angulos(math.pi / 2, 0.0)]
-        dobra = [(s * (meia + r - r * math.cos(q)), fundo + r - r * math.sin(q)) for q in _angulos(0.0, math.pi / 2)]
-        fim = meia + a.perna
-        gancho = [(s * (fim + r * math.sin(q)), fundo + r - r * math.cos(q)) for q in _angulos(0.0, math.pi)]
-        ponta = (s * (fim - 0.002 * a.phi), fundo + 2 * r)
-        f.prim(pd.N_ALCA, "Polilinha", [p(*q) for q in (*arco, *dobra, *gancho, ponta)])
+    for s in (-1.0, 1.0):
+        f.prim(pd.N_ALCA, "Polilinha", [p(x, h + y) for x, y in ai.metade(a, s)])
     f.cota(p(-largura / 2, fundo), p(-largura / 2, h), (-1.0, 0.0), pd.COTA_1 * t, a.desce)
     f.cota(p(-largura / 2, h), p(-largura / 2, alto), (-1.0, 0.0), pd.COTA_1 * t, ai.FORA)
     for s in (-1.0, 1.0):
@@ -169,10 +164,6 @@ def _detalhe_da_alca(f, a: ai.Alca, secao: secao_pi.SecaoPi, capa: float, x0: fl
     _titulo(f, f"ALÇA {ALCAS}X", meio, topo)
     f.texto(N_COTA, f"ø{lpi._n(a.phi, 1)} A36 C={math.ceil(a.comprimento * 100 - 1e-6)}", p(0.0, 0.0)[:1] + (y0 - (pd.COTA_1 + 2.4) * t,))
     return x0 + largura * k
-
-
-def _angulos(de: float, ate: float, n: int = 12) -> list[float]:
-    return [de + (ate - de) * i / n for i in range(n + 1)]
 
 
 def _detalhe_do_conector(f, c: jp.Conector, mesa: float, x0: float, topo: float, k: float) -> None:

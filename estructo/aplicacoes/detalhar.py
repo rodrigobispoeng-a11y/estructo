@@ -701,11 +701,11 @@ def _pecas(projeto, edificio, grelhas=None, diafragmas=None):
     avisos = []
     if pilares and any(not getattr((grelhas or {}).get(k), "vigas", None) for k in com_capa):
         avisos.append("fôrma dos pilares pré-moldados sem as bainhas da armadura da capa: rode o processamento global, que calcula essas barras")
-    bainhas = lp.bainhas_dos_pilares(projeto, edificio, grelhas or {}, diafragmas)
+    bainhas, esperas = lp.do_piso(projeto, edificio, grelhas or {}, diafragmas)
     for p in lista:
         avisos += [f"{p.nome}: {x}" for x in bc.conferir(bainhas.get(p.elemento_id, ()))]
     do_pi = pip.documentos(edificio, criterios) + ppm.documentos(edificio, criterios)
-    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas)) + pad.documentos(edificio, criterios) + do_pi, avisos
+    return pd.documentos(edificio, criterios, lp.nas_pecas(lista, bainhas, esperas)) + pad.documentos(edificio, criterios) + do_pi, avisos
 
 
 def _do_diafragma(ctx, avisos: list) -> list:
@@ -716,7 +716,7 @@ def _do_diafragma(ctx, avisos: list) -> list:
             ctx.diafragmas = dgp.do_modelo(ctx.projeto, ctx.edificio)
         except Exception as erro:                    # noqa: BLE001 (a prancha do pilar sai sem as bainhas da ligação, com o aviso)
             ctx.diafragmas = []
-            ctx.falha_do_diafragma = f"vento no diafragma da laje de painéis não calculado ({erro}): faltam o aço dele e as bainhas nos pilares"
+            ctx.falha_do_diafragma = f"vento no diafragma da laje de painéis não calculado ({erro}): faltam o aço dele e as bainhas e barras da ligação nos pilares"
     if ctx.falha_do_diafragma:
         avisos.append(ctx.falha_do_diafragma)
     return ctx.diafragmas

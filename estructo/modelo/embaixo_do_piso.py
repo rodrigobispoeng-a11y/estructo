@@ -5,7 +5,9 @@ que atravessa essa mesa precisa de lugar para a porca e para a chave (D-3749).
 """
 from __future__ import annotations
 
+import copy
 import math
+import re
 
 import numpy as np
 
@@ -147,36 +149,93 @@ def sem_as(de: float, ate: float, faixas) -> list[tuple[float, float]]:
     return saida
 
 
-# --- a ligação lançada depois ------------------------------------------------------------------------------------------------------------
+# --- a ligação e a viga lançadas depois ----------------------------------------------------------------------------------------------------
 PERTO_DO_PARAFUSO = 0.08         # m em planta
+NA_ALMA = 0.020                  # m do eixo da viga nova em que ela fica embaixo do parafuso
+E_NERVURA = re.compile(r"PL\d+\.\d+N\d+")
 
 
-def acompanhar_ligacoes(edificio, dif):
-    """A diferença com o piso e o guarda-corpo refeitos quando a ligação que ela cria ou muda põe uma chapa ou um parafuso junto dos deles."""
-    from estructo.modelo import comandos as cm
-    from estructo.modelo import conjuntos_metalicos as cj
-    novas = [x for e in (*dif.criados, *dif.alterados) if e.tipo == "LigacaoMetalica" and (x := e.depois or e.objeto) is not None]
-    if not novas or not any(c.tipo == cj.PISO for c in edificio.conjuntos_metalicos):
-        return dif
-    from estructo.modelo.guarda_corpo_no_piso import acompanhar, como_fica
-    agora = como_fica(edificio, dif)
+def _das_ligacoes(novas, agora):
+    """Se a macro tem um parafuso, através da mesa, junto do que estas ligações põem ou cortam; None quando elas não põem nada."""
     dela = {i for x in novas for i in x.criadas.values()}
     pontos = [np.array(c.ponto(*p)) for c in agora.chapas_metalicas if c.id in dela for p in c.contorno]
     pontos += [np.array(p) for g in agora.parafusos_metalicos if g.id in dela for p in g.lugares]
     pontos += [np.array(p) for x in novas for _i, a, b, *_v in (*x.cortes, *x.recortes) for p in (a, b)]
     if not pontos:
-        return dif
+        return None
     from scipy.spatial import cKDTree
     pontos = np.array(pontos)
-    arvore, grupos = cKDTree(pontos[:, :2]), {g.id: g for g in agora.parafusos_metalicos}
+    arvore = cKDTree(pontos[:, :2])
 
-    def perto(c) -> bool:
-        meus = [p for i in c.criadas.values() if i in grupos and abs(grupos[i].direcao[2]) > 0.5 for p in grupos[i].lugares]
-        return any(-0.02 < p[2] - pontos[k][2] < DESCE + 0.10 for p, ks in zip(meus, arvore.query_ball_point([q[:2] for q in meus], PERTO_DO_PARAFUSO)) for k in ks) if meus else False
+    def perto(_c, meus, _nervuras) -> bool:
+        return bool(meus) and any(-0.02 < p[2] - pontos[k][2] < DESCE + 0.10 for p, ks in zip(meus, arvore.query_ball_point([q[:2] for q in meus], PERTO_DO_PARAFUSO)) for k in ks)
+    return perto
+
+
+def _das_vigas(edificio, agora, ids):
+    """Se uma das vigas ou barras `ids`, criadas ou mudadas, passa a ocupar o lugar de uma nervura do piso ou a ficar embaixo de um parafuso dele (D-4432);
+    None quando nenhuma está em nível."""
+    from shapely.geometry import LineString, Point
+
+    from estructo.modelo.macros_piso import DA_MESA, NIVEL, vigas
+    antes = {(v.id, v.ocorrencia, v.a, v.b): v for v in vigas(_so_estas(edificio, ids))}
+    novas = [v for v in vigas(_so_estas(agora, ids)) if antes.get((v.id, v.ocorrencia, v.a, v.b)) != v]
+    if not novas:
+        return None
+    ja = [(LineString([v.a, v.b]), v.topo) for v in antes.values()]
+    eixos = [(LineString([v.a, v.b]), v) for v in novas]
+    em_planta = [(e.buffer(v.meia + DA_MESA / 2, cap_style=2), v) for e, v in eixos]
+
+    def esbarra(c, meus, nervuras) -> bool:
+        proprias = set(c.barras.values())
+        for linha, z0, z1 in nervuras:
+            if any(v.id not in proprias and z0 - 0.005 < v.topo <= z1 + NIVEL and q.intersects(linha) for q, v in em_planta):
+                return True
+        # o apoio que só muda de perfil já estava embaixo dos parafusos dele
+        return any(v.id not in proprias and -0.003 < p[2] - v.topo < ALCANCE + 0.10 and e.distance(Point(p[:2])) < NA_ALMA
+                   and not any(abs(t - v.topo) < ALCANCE and x.distance(Point(p[:2])) < v.meia for x, t in ja) for p in meus for e, v in eixos)
+    return esbarra
+
+
+def _so_estas(edificio, ids):
+    """O edifício só com estas vigas e barras."""
+    novo = copy.copy(edificio)
+    novo.barras_metalicas = [b for b in edificio.barras_metalicas if b.id in ids]
+    novo.pavimentos = []
+    for pav in edificio.pavimentos:
+        p = copy.copy(pav)
+        p.vigas = [v for v in pav.vigas if v.id in ids]
+        novo.pavimentos.append(p)
+    return novo
+
+
+def acompanhar_ligacoes(edificio, dif):
+    """A diferença com o piso e o guarda-corpo refeitos quando a ligação que ela cria ou muda põe uma chapa ou um parafuso junto dos deles, ou a viga que ela
+    cria ou muda encontra uma nervura ou um parafuso do piso."""
+    from estructo.modelo import barras_metalicas as bm
+    from estructo.modelo import comandos as cm
+    from estructo.modelo import conjuntos_metalicos as cj
+    mudam = [(e, x) for e in (*dif.criados, *dif.alterados) if (x := e.depois or e.objeto) is not None]
+    novas = [x for e, x in mudam if e.tipo == "LigacaoMetalica"]
+    perfis = {x.id for e, x in mudam if e.tipo == "Viga" or e.tipo == "BarraMetalica" and x.funcao not in bm.FORA_DO_PORTICO}
+    if not (novas or perfis) or not any(c.tipo == cj.PISO for c in edificio.conjuntos_metalicos):
+        return dif
+    from estructo.modelo.guarda_corpo_no_piso import acompanhar, como_fica
+    agora = como_fica(edificio, dif)
+    testes = [t for t in (_das_ligacoes(novas, agora) if novas else None, _das_vigas(edificio, agora, perfis) if perfis else None) if t]
+    if not testes:
+        return dif
     do_comando, refeitos = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo == "ConjuntoMetalico"}, set()
+    podem = [x for x in agora.conjuntos_metalicos if x.id not in do_comando and (x.tipo == cj.PISO or x.tipo == cj.GUARDA_CORPO and cj.no_piso(x, agora.conjuntos_metalicos))]
+    grupos, chapas = {g.id: g for g in agora.parafusos_metalicos}, {q.id: q for q in agora.chapas_metalicas}
+    barras = {b.id: b for b in agora.barras_metalicas if b.funcao == bm.NERVURA}
+
+    def pede(c) -> bool:
+        meus = [p for i in c.criadas.values() if i in grupos and abs(grupos[i].direcao[2]) > 0.5 for p in grupos[i].lugares]
+        return any(t(c, meus, nervuras) for nervuras in (_nervuras(c, chapas, barras),) for t in testes)
     # o guarda-corpo primeiro: o piso se recorta nos montantes dele
-    for c in sorted((x for x in agora.conjuntos_metalicos if x.tipo in (cj.PISO, cj.GUARDA_CORPO) and x.id not in do_comando), key=lambda x: x.tipo == cj.PISO):
-        if (c.tipo == cj.PISO or cj.no_piso(c, agora.conjuntos_metalicos)) and (c.id in refeitos or perto(c)):
+    for c in sorted(podem, key=lambda x: x.tipo == cj.PISO):
+        if c.id in refeitos or pede(c):
             from estructo.modelo.ligacoes_modelo import _somar
             try:
                 mais = cj.lancar_so(como_fica(edificio, dif), c, como_estao=True)
@@ -185,3 +244,22 @@ def acompanhar_ligacoes(edificio, dif):
             refeitos |= {c.id, *(c.base if c.tipo == cj.GUARDA_CORPO else ())}
             dif = cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, mais.criados, mais.alterados, mais.apagados))
     return acompanhar(edificio, dif, tolera=True, como_estao=True) if refeitos else dif
+
+
+def _nervuras(c, chapas: dict, barras: dict) -> list[tuple]:
+    """[(linha em planta, cota de baixo, cota de cima)] das nervuras da macro."""
+    from shapely.geometry import LineString
+
+    from estructo.modelo.perfis_metalicos import perfil
+    saida = []
+    for k, i in c.criadas.items():
+        if i in chapas and E_NERVURA.fullmatch(k):
+            p = np.array([chapas[i].ponto(*q) for q in chapas[i].contorno])
+            de, ate = p[np.argmin(p @ chapas[i].u)], p[np.argmax(p @ chapas[i].u)]
+            saida.append((LineString([de[:2], ate[:2]]), p[:, 2].min(), p[:, 2].max()))
+    for i in c.barras.values():
+        if i in barras:
+            b = barras[i]
+            meia = perfil(b.perfil).h / 2000
+            saida.append((LineString([b.inicio[:2], b.fim[:2]]), b.inicio[2] - meia, b.inicio[2] + meia))
+    return saida

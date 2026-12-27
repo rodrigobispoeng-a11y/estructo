@@ -102,9 +102,10 @@ class ConjuntoMetalico:
     # AS.5: como nas ligações (MET.28), o que a macro cria além das barras e o que ela muda nelas
     criadas: dict[str, str] = field(default_factory=dict)    # chave na macro → id da chapa, do grupo de parafusos ou da solda
     cortes: list = field(default_factory=list)               # [(barra, A, B, n)]
-    recortes: list = field(default_factory=list)             # sempre vazias, como as duas de baixo: o par de `LigacaoMetalica`
+    recortes: list = field(default_factory=list)             # sempre vazias, como as três de baixo: o par de `LigacaoMetalica`
     bocas: list = field(default_factory=list)
     rasgos: list = field(default_factory=list)
+    aberturas: list = field(default_factory=list)
     desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1, vetor)]
 
 

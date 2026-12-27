@@ -84,19 +84,31 @@ class _Vista:
 
 
 def recortes(envio) -> None:
-    """Os recortes das mesas nas pontas dos perfis, como cortes das peças já montadas."""
+    """Os recortes das mesas nas pontas dos perfis e as aberturas na alma (MET.42d), como cortes das peças já montadas."""
     from estructo.modelo.ligacoes_modelo import dos_perfis
     ligadas, barras = dos_perfis(envio.e), {b.id: b for b in envio.e.barras_metalicas}
     for d in envio.pecas:
         ident = chave_da_peca(d["id"])[0]
         x = ligadas.get(ident)
-        if x is None or not x.recortes or d["classe"] == "ContourPlate":
+        if x is None or not (x.recortes or x.aberturas) or d["classe"] == "ContourPlate":
             continue
         a, b = np.array(d["inicio"]), np.array(d["fim"])
         c = float(np.linalg.norm(b - a))
         u = (b - a) / c
         perfil = tp.pm.perfil((barras.get(ident) or envio.elementos[ident]).perfil)
         v = _altura(d, u, perfil.forma)
+        for p, q, v0, v1, raio in x.aberturas:
+            (sp, fora), (sq, _fora) = ((float((k - a) @ u), float(np.linalg.norm(k - a - ((k - a) @ u) * u))) for k in (1000.0 * np.array(p), 1000.0 * np.array(q)))
+            if fora > NO_EIXO or min(sp, sq) < 0.0 or max(sp, sq) > c:
+                continue                                             # é de outro trecho ou de outra repetição do pavimento
+            cantos = [a + i * u + 1000.0 * j * v for i, j in ((sp, v0), (sq, v0), (sq, v1), (sp, v1))]
+            corte = {"classe": "ContourPlate", "nome": envio.FURO, "material": d["material"], "perfil": "PL1000",
+                     "contorno": [[round(float(k), 3) + 0.0 for k in r] for r in cantos]}
+            # na redonda os quatro arcos se encontrariam no meio de cada lado: ficam um pouco menores
+            raio = min(1000.0 * raio, min(abs(sq - sp), 1000.0 * (v1 - v0)) / 2 - FOLGA_DO_ARCO)
+            if raio > 0.0:
+                corte["raios"] = [round(raio, 2)] * 4
+            d.setdefault("cortes", []).append(corte)
         for p, q, v0, v1, raio in x.recortes:
             p, q = (1000.0 * np.array(k, float) for k in (p, q))
             sp, sq = (float((k - a) @ u) for k in (p, q))         # da ponta da viga, `p`, ao fim do recorte, `q`

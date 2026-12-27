@@ -568,6 +568,37 @@ def _dos_recortes(v: Vista, peca) -> None:
             mv.chamada_livre(v.f, v.oc, ["RECORTE", texto], v.p(*canto[len(canto) // 2]), preferir=(-para, sobe))
 
 
+def _nas_faces(v: Vista) -> list[tuple]:
+    """MET.42d: [(contorno, `_janela` dele)] das aberturas na alma do perfil que se veem de frente, em (s, altura)."""
+    saida, vistas = [], set()
+    furos = {(round(float(p[0])), round(float(p @ v.outro))) for p, *_x in v.d.furos}
+    for c in v.d.perfis:
+        for k, aneis in c.vazios.items():
+            if abs(float(vs.normal(c.faces[k]) @ v.para)) < 0.9:
+                continue
+            for anel in aneis:
+                q = [(float(p[0]), float(p @ v.outro)) for p in anel]
+                lados = tuple(round(f(p[i] for p in q)) for i in (0, 1) for f in (min, max))
+                meio = (round(sum(p[0] for p in q) / len(q)), round(sum(p[1] for p in q) / len(q)))
+                if lados not in vistas and meio not in furos:
+                    vistas.add(lados)
+                    saida.append((q, _janela(q)))
+    return sorted(saida, key=lambda x: min(x[0]))
+
+
+def _das_aberturas(v: Vista) -> None:
+    """A forma, as medidas e a altura de cada abertura, uma vez as iguais; o lugar ao longo da peça está nas cotas."""
+    iguais: dict[tuple, list] = {}
+    w0, w1 = v.largura(v.d.perfis[:1])
+    for q, (textos, _cx, _cy) in _nas_faces(v):
+        meio = (min(p[1] for p in q) + max(p[1] for p in q)) / 2
+        onde = "NO MEIO DA ALTURA" if abs(meio - (w0 + w1) / 2) < 0.5 else f"EIXO A {_mm(round(w1 - meio, 1))} DO TOPO"
+        iguais.setdefault((*textos, onde), []).append(q)
+    for (titulo, *resto), qs in iguais.items():
+        q = qs[-1]
+        mv.chamada_livre(v.f, v.oc, [(f"{len(qs)} × " if len(qs) > 1 else "") + titulo, *resto], v.p(*max(q, key=lambda p: p[0] - p[1])), preferir=(1.0, -1.0))
+
+
 def _dos_perfis(v: Vista) -> None:
     """Na viga em ângulo vista de cima, o comprimento de cada perfil ao longo dele."""
     for c in v.d.perfis:
@@ -669,6 +700,10 @@ def cortes(d: Desenho) -> list[Corte]:
             grupos.append([i])
     if not grupos:
         s = a + 0.62 * (b - a)
+        vazios = sorted((float(q[:, 0].min()), float(q[:, 0].max())) for c in d.perfis for aneis in c.vazios.values() for q in map(np.asarray, aneis))
+        for s0, s1 in vazios if d.curva is None else ():     # o corte mostra a alma inteira
+            if s0 - 25.0 < s < s1 + 25.0 and np.ptp((s0, s1)) > 1.0:
+                s = s1 + 50.0
         return [Corte("A", s, -1.0, s - 50.0, [], [])]
     saida, vistos = [], set()
     marca = {id(c): n for c, n in zip(d.corpos, d.nomes)}
@@ -908,7 +943,10 @@ def o_que_cotar(v: Vista, alma: bool) -> tuple[list, list]:
     d = v.d
     a, b = d.do_perfil
     furos = [q for q in d.furos if abs(float(q[1] @ v.para)) > 0.9 and d.corpos[q[3]].tipo == pd.PERFIL and not v._encoberto(q[0], q[3])]
-    return _referencias(v, False) if alma or not furos else [a, b], [a, *(float(q[0][0]) for q in furos), b] if furos else []
+    ss = [float(q[0][0]) for q in furos]
+    if janelas := _nas_faces(v) if alma else ():             # MET.42d
+        ss = sorted([*ss, *(s for _v, (_t, cx, _cy) in janelas for s in cx)])
+    return _referencias(v, False) if alma or not furos else [a, b], [a, *ss, b] if ss else []
 
 
 def cotar(v: Vista, refs, dos_furos, pe0: float, pe1: float, ao_lado: float = 0.0, inteira: bool = True) -> None:
@@ -992,6 +1030,7 @@ def _na_escala(o, marca: fb.Marca, d: Desenho, ordem: int, cabecalho, preferida:
         v.chamar_oblongos()
         if qual == "alma":
             _dos_recortes(v, peca)
+            _das_aberturas(v)
         feitas.append([desde, len(f.objetos)])
     x0, y0, x1, y1 = f.caixa()
     caixas = []

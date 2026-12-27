@@ -310,7 +310,7 @@ def _dos_componentes(plano, trazidos) -> None:
         nova.nome = lm.proximo_nome(plano.e, x.tipo, nomes)
         nomes.append(nova.nome)
         nova.pecas, nova.criadas = pecas, criadas
-        nova.cortes, nova.recortes, nova.desvios = ([(aqui(i), *resto) for i, *resto in q] for q in (x.cortes, x.recortes, x.desvios))
+        nova.cortes, nova.recortes, nova.desvios, nova.aberturas = ([(aqui(i), *resto) for i, *resto in q] for q in (x.cortes, x.recortes, x.desvios, x.aberturas))
         for c in plano.criados:
             chave = next((k for k, i in criadas.items() if i == c.id), None)
             if chave is not None:

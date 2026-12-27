@@ -166,6 +166,7 @@ class Conjunto:
     uma_ponta: bool = False      # MET.34b: com `eixo_a_eixo`, uma das pontas já é a da ligação
     rasgos: tuple = ()           # MET.22b10: do tubo, um por parede: (A, B, normal da chapa, largura), nos eixos da peça
     curva: CurvaDaPeca | None = None         # AS.4c: a da barra calandrada, com `s` ao longo da corda
+    aberturas: tuple = ()        # MET.42d: na alma, (s0, s1, v0, v1, raio)
 
     @property
     def comprimento(self) -> float:
@@ -272,7 +273,7 @@ class Conjunto:
         """As posições em que a barra sem chapas se monta igual (MET.22b): 3, o U de cabeça para baixo e lido da outra ponta; 4, a cantoneira de
         abas iguais com uma aba no lugar da outra."""
         p = _p(self.perfil)
-        if any(self.pontas) or self.recortes or self.partes:
+        if any(self.pontas) or self.recortes or self.partes or self.aberturas and p.forma != "I":
             return ()
         return {"U": (3,), "Ue": (3,), "L": (4,) if abs(p.b - p.h) < 0.1 else (), "I": (1, 2)}.get(p.forma, ())
 
@@ -312,7 +313,8 @@ class Conjunto:
                        pontas=pontas, bocas=bocas, lado=-self.lado,
                        partes=tuple(replace(p, caixa=caixa(p.caixa), furos=tuple(map(furo, p.furos))) for p in self.partes),
                        furos=tuple(map(furo, self.furos)),
-                       recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *x[2:]) for x in self.recortes))
+                       recortes=tuple((*sorted((fs(x[0]), fs(x[1]))), *x[2:]) for x in self.recortes),
+                       aberturas=tuple((*sorted((fs(x[0]), fs(x[1]))), *sorted((fv * x[2], fv * x[3])), x[4]) for x in self.aberturas))
 
     def _chave(self) -> tuple:
         a = self.acabado[0]
@@ -332,7 +334,7 @@ class Conjunto:
                 self.lado if any(self.pontas) and pf.perfil(self.perfil).forma in ("U", "Ue") else 1,
                 tuple(tuple(n(self.s_na_ponta(k, 1000 * u, 1000 * v) - a) for u, v in pf.contorno(pf.perfil(self.perfil))) if b else ()
                       for k, b in enumerate(self.bocas)),
-                self._chave_dos_rasgos())
+                self._chave_dos_rasgos(), *((tuple(sorted((n(x[0] - a), n(x[1] - a), *map(n, x[2:])) for x in self.aberturas)),) if self.aberturas else ()))
 
     def _chave_dos_rasgos(self) -> tuple:
         """O tubo com os mesmos rasgos é a mesma peça, girado em torno do eixo ou lido da outra ponta."""
@@ -353,7 +355,9 @@ class Conjunto:
     def forma(self) -> tuple:
         """Igual nas peças que saem do mesmo desenho, em qualquer das posições em que se montam."""
         if self.elemento == BARRA and self.curva is None:
-            return min([self._chave(), *(self._na_barra(k) if k > 2 else self._virado(k)._chave() for k in self._giros())])
+            giros = self._giros()
+            ambos = [self._virado(1)._virado(2)._chave()] if self.aberturas and giros else []      # MET.42d: com lado na altura, também a virada nos dois sentidos
+            return min([self._chave(), *ambos, *(self._na_barra(k) if k > 2 else self._virado(k)._chave() for k in giros)])
         vira = self.variacao or self.curva is not None and pf.perfil(self.perfil).forma in ("I", *pf.FECHADAS)      # a seção volta sobre ela mesma
         return min(self._virado(k)._chave() for k in ((0, 1, 2) if vira else (0, {PILAR: 2, VIGA: 1}.get(self.elemento, 0))))
 
@@ -389,6 +393,16 @@ def _bocas_nos_eixos(x, pontas, origem) -> tuple:
     achadas = [x.boca_em(p) if x is not None else None for p in pontas]
     return tuple(b and (tuple(_esc([1000 * c - d for c, d in zip(b[0], o)], e) for e in eixos), tuple(_esc(b[1], e) for e in eixos), 1000 * b[2])
                  for b in achadas) if any(achadas) else ()
+
+
+def _aberturas_em(x, local, s0: float, s1: float) -> list[tuple]:
+    """MET.42d: as aberturas na alma que estão entre `s0` e `s1` desta peça, em mm. `local`: um ponto do edifício (mm) nos eixos dela."""
+    saida = []
+    for a, b, v0, v1, raio in x.aberturas:
+        p, q = (local([1000 * c for c in k]) for k in (a, b))
+        if abs(p[1]) < 5.0 and abs(p[2]) < 5.0 and min(p[0], q[0]) > s0 and max(p[0], q[0]) < s1:      # a da outra repetição do pavimento está noutra altura
+            saida.append((min(p[0], q[0]), max(p[0], q[0]), 1000 * v0, 1000 * v1, 1000 * raio))
+    return saida
 
 
 def _rasgos_no_trecho(x, t, R) -> tuple:
@@ -719,6 +733,7 @@ class _Quadro:
     partes: list = field(default_factory=list)
     furos: list = field(default_factory=list)
     recortes: list = field(default_factory=list)
+    aberturas: list = field(default_factory=list)
     dono: _Quadro | None = None          # no referencial da ligação: a barra da viga que se prende nela
 
     def local(self, p) -> tuple[float, float, float]:
@@ -921,6 +936,8 @@ class _Montador:
                 self.f.avisos.append(f"{viga.nome}: trecho curto demais entre os apoios, sem detalhe de fabricação.")
                 continue
             q.recortes[:] = [(max(r[0], s0), min(r[1], s1), *r[2:]) for r in q.recortes if r[1] > s0 + 0.5 and r[0] < s1 - 0.5]
+            if viga.id in self.ligadas:
+                q.aberturas[:] = _aberturas_em(self.ligadas[viga.id], q.local, s0, s1)
             self._conjunto(VIGA, viga.id, viga.nome, q, s0, s1)
             if viga.id in self.ligadas:                      # MET.34
                 pontos = [[c / 1000 for c in q.mundo(s, 0.0, 0.0)] for s in (s0, s1)]
@@ -1016,7 +1033,7 @@ class _Montador:
         # o eixo da viga pode ir até o da outra: a ligação começa na face da alma do lado de cá
         lado = _esc(d, apoio.eu)
         ate_a_alma = _p(apoio.perfil).tw / 2 - apoio.local(face)[1] * (1 if lado > 0 else -1)
-        g = replace(g, origem=g.mundo(ate_a_alma, 0.0, 0.0), partes=[], furos=[], recortes=[])
+        g = replace(g, origem=g.mundo(ate_a_alma, 0.0, 0.0), partes=[], furos=[], recortes=[], aberturas=[])
         return ate_a_alma + self._na_viga(viga, g, i, apoio, z0, z1)
 
     def _na_macro(self, ident: str, q: _Quadro, face) -> bool:
@@ -1179,7 +1196,7 @@ class _Montador:
     # -- os conjuntos
     def _conjunto(self, elemento: str, ident: str, nome: str, q: _Quadro, s0: float, s1: float, funcao: str = "") -> None:
         self.prontos.append(Conjunto(elemento, ident, nome, q.perfil, self.aco(q.perfil), s0, s1, tuple(q.partes), tuple(q.furos),
-                                     tuple(q.recortes), funcao, origem=(q.origem, q.es, q.eu, q.ev)))
+                                     tuple(q.recortes), funcao, origem=(q.origem, q.es, q.eu, q.ev), aberturas=tuple(q.aberturas)))
 
     def montar_pilares(self) -> None:
         por_id = {p.id: p for p in self.e.pilares}
@@ -1303,7 +1320,8 @@ class _Montador:
                 recortes.append((a, b, *(1000 * k for k in r[2:])))
         return Conjunto(elemento, peca.id, peca.nome, nome, self.aco(nome), s0, s1, recortes=tuple(recortes), funcao=funcao,
                         bocas=_bocas_nos_eixos(x, (t.a, t.b), ([1000 * c for c in t.a], *R)), uma_ponta=elemento == BARRA and sum(soltas) == 1, eixo_a_eixo=any(soltas), origem=(tuple(1000 * c for c in t.a), es, eu, ev),
-                        pontas=tuple(n if s else () for n, s in zip(normais, sobras)), alturas=alturas, rasgos=_rasgos_no_trecho(x, t, R))
+                        pontas=tuple(n if s else () for n, s in zip(normais, sobras)), alturas=alturas, rasgos=_rasgos_no_trecho(x, t, R),
+                        aberturas=tuple(_aberturas_em(x, lambda p: tuple(_esc([a - 1000 * b for a, b in zip(p, t.a)], e) for e in R), s0, s1)) if x else ())
 
     # -- marcas
     def montar(self) -> Fabricacao:

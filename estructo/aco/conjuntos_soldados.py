@@ -13,6 +13,7 @@ import numpy as np
 
 from estructo.aco import gabarito_tubo as gt
 from estructo.aco import pecas_exatas as px
+from estructo.geometria import abertura_na_alma as aa
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import chapa_dobrada as cd
 from estructo.geometria import pecas_de_aco as pa
@@ -69,7 +70,11 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
         novas, aneis = [], []
         for contorno, furos in _entre(secao, vazio, baixo, alto):
             k = len(novas)
-            novas += [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+            retas = [np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(contorno, a, b).faces]
+            if c.aberturas and not furos:                    # MET.42d
+                retas, dentro = _com_as_aberturas(c, retas)
+                aneis += [(k + i, anel) for i, anel in dentro]
+            novas += retas
             for furo in furos:
                 fundo, topo, *lados = (np.array([(z, x, y) for x, y, z in f]) for f in vs.prisma(furo, a, b).faces)
                 aneis += [(k, fundo), (k + 1, topo)]
@@ -79,7 +84,39 @@ def _faces_do_contorno(c, contorno_m, vazio_m=()) -> tuple[list[np.ndarray], lis
     for canto, us in () if vazio else cantos_do_recorte(c, secao):            # a alma que o arco deixa no canto de dentro
         contorno = [(canto[-1][0], canto[0][1]), *canto]
         faces += [no_lugar(c, inteira, np.array([(s, u, v) for s, v, u in f])) for f in vs.prisma(contorno, *us).faces]
+    if c.aberturas and not vazio:
+        us = paredes_da_alma(secao)
+        for r in c.aberturas:                                # as paredes do vazio, com a face para dentro dele
+            faces += [no_lugar(c, inteira, np.array([(s, u, v) for s, v, u in f[::-1]])) for f in vs.prisma(aa.contorno(*r), *us).faces[2:]]
     return faces, vazios
+
+
+def paredes_da_alma(secao) -> tuple[float, float]:
+    """Os u das duas faces da alma: os lados da seção que passam no meio da altura."""
+    us = [u for (u, a), (_u, b) in zip(secao, (*secao[1:], secao[0])) if a * b < 0]
+    return min(us), max(us)
+
+
+def _com_as_aberturas(c, faces) -> tuple[list, list]:
+    """(faces, [(índice, contorno vazado)]): as duas da alma sem o que as aberturas tiram delas."""
+    from shapely.geometry import Polygon, box
+    saida, vazios = [], []
+    for f in faces:
+        s0, u0, v0 = f.min(0)
+        s1, u1, v1 = f.max(0)
+        na_alma = u1 - u0 < 1e-6 and v0 < 0.0 < v1
+        fora = [Polygon(aa.contorno(*r)) for r in c.aberturas if r[0] < s1 and r[1] > s0] if na_alma else []
+        if not fora:
+            saida.append(f)
+            continue
+        g = box(s0, v0, s1, v1)
+        for q in fora:
+            g = g.difference(q)
+        no_plano = lambda anel, u=u0: np.array([(s, u, v) for s, v in list(anel.coords)[:-1]])  # noqa: E731
+        for q in getattr(g, "geoms", [g]):
+            vazios += [(len(saida), no_plano(anel)) for anel in q.interiors]
+            saida.append(no_plano(q.exterior))
+    return saida, vazios
 
 
 def cantos_do_recorte(c, secao) -> list[tuple[list, tuple[float, float]]]:

@@ -412,4 +412,4 @@ def _mesma_ligacao(a: gl.Feito, b: gl.Feito) -> bool:
     return (all(_mesma_forma(q, b.chapas[k], IGUAIS) and q.aco == b.chapas[k].aco and _perto(q.furos, b.chapas[k].furos, IGUAIS) for k, q in a.chapas.items())
             and all(all(_perto(getattr(q, c), getattr(b.parafusos[k], c), IGUAIS) for c in DO_PARAFUSO) for k, q in a.parafusos.items())
             and all(all(getattr(q, c) == getattr(b.soldas[k], c) for c in DA_SOLDA) for k, q in a.soldas.items())
-            and _perto(a.cortes, b.cortes, IGUAIS) and _perto(a.recortes, b.recortes, IGUAIS))
+            and _perto(a.cortes, b.cortes, IGUAIS) and _perto(a.recortes, b.recortes, IGUAIS) and _perto(a.aberturas, b.aberturas, IGUAIS))

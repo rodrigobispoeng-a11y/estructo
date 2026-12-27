@@ -99,6 +99,7 @@ class Feito:
     desvios: list = field(default_factory=list)
     bocas: list = field(default_factory=list)
     rasgos: list = field(default_factory=list)
+    aberturas: list = field(default_factory=list)
     auto: dict = field(default_factory=dict)                 # parâmetro vazio → o valor que a macro escolheu
     avisos: list = field(default_factory=list)
     vista: Vista | None = None
@@ -229,8 +230,8 @@ class _Obra:
                 raise LigacaoInvalida(f"{self.nome(i)} não é um perfil de aço reto: a macro não serve à viga curva ou com o eixo quebrado (D-3204)")
             if x.tipo != lm.NO and not so_ler and _dupla(self.de[i][0]):
                 raise LigacaoInvalida(f"{self.nome(i)} é {_do_par(self.de[i][0])[0]}: desse perfil só existe a chapa de nó (D-3268)")
-            if pf.perfil(self.de[i][0].nome).alturas and x.tipo in (lm.NO, lm.ENRIJECEDORES):
-                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: a chapa de nó e os enrijecedores avulsos ainda não a aceitam (D-3696)")
+            if pf.perfil(self.de[i][0].nome).alturas and x.tipo in (lm.NO, lm.ENRIJECEDORES, lm.ABERTURA):
+                raise LigacaoInvalida(f"{self.nome(i)} tem altura variável: a chapa de nó, os enrijecedores avulsos e a abertura na alma ainda não a aceitam (D-3696)")
             if getattr(self.todas[i][1], "flecha", 0.0):
                 self._curvo(i, k)
 
@@ -251,6 +252,7 @@ class _Obra:
                 "ele ainda não recebe a ponta de outra peça" if tipo in lm.DE_PONTA else
                 "a meia esquadria é só de peças retas; corte uma na face da outra" if tipo == lm.ENCONTRO else
                 "o recorte na ponta é só da peça reta" if tipo == lm.NA_PONTA else
+                "a abertura na alma é só da peça reta" if tipo == lm.ABERTURA else
                 "a chapa de nó e os enrijecedores nele ainda não existem") + " (D-3506)")
         self.arcos[i] = arco = arco_montado(self.todas[i][1])
         self.trechos[i] = self.de[i]
@@ -2401,9 +2403,14 @@ def _na_ponta(obra: _Obra, v: dict, f: Feito) -> None:
     recortar(obra, v, f)
 
 
+def _abertura(obra: _Obra, v: dict, f: Feito) -> None:
+    from estructo.geometria.abertura_na_alma import abrir
+    abrir(obra, v, f)
+
+
 _DO_TIPO = {lm.BASE: _base, lm.TOPO: _topo, lm.VIGA_SOLDADA: _viga_soldada, lm.SIMPLES: _simples, lm.CANTONEIRAS: _cantoneiras, lm.TALAS: _talas, lm.EMENDA_TOPO: _emenda_de_topo, lm.NO: _no,
             lm.ENRIJECEDORES: _enrijecedores, lm.JOELHO: _de_portico, lm.CUMEEIRA: _de_portico,
-            lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro, lm.NA_PONTA: _na_ponta, lm.REFORCO: _reforco,
+            lm.SUPORTE: _suporte, lm.SUPORTE_DA_LONGARINA: _suporte, lm.ENCONTRO: _no_encontro, lm.NA_PONTA: _na_ponta, lm.ABERTURA: _abertura, lm.REFORCO: _reforco,
             lm.MONTADA: _montada}
 
 
@@ -2444,7 +2451,7 @@ def candidatas(edificio, tipo: str, ids, parametros: dict | None = None) -> list
         return lm.LigacaoMetalica(nomes[-1], tipo, list(pecas), dict(v))
     if not ids:
         return []
-    if tipo in (lm.ENRIJECEDORES, lm.NA_PONTA):
+    if tipo in (lm.ENRIJECEDORES, lm.NA_PONTA, lm.ABERTURA):
         return [nova([i]) for i in ids]
     if tipo == lm.REFORCO:
         from estructo.geometria import reforco_da_alma as ra

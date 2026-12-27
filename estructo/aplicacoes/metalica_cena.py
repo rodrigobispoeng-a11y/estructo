@@ -233,7 +233,9 @@ def corpo_do_perfil(c: fb.Conjunto) -> vs.Corpo:
     """O perfil com os recortes das mesas: um prisma por trecho e as arestas de `metalica_folha._arestas`."""
     from estructo.aplicacoes.metalica_folha import _arestas
     faces, aneis = cs.corpo_do_perfil(c)
-    vazios = {k: [a] for k, a in aneis}
+    vazios: dict[int, list] = {}
+    for k, a in aneis:
+        vazios.setdefault(k, []).append(a)
     if pf.perfil(c.perfil).forma == "TC" and not c.recortes:                    # os lados do tubo dependem de onde se olha (`Corpo.visto_de`)
         return vs.corpo(faces, pd.PERFIL, vazios=vazios)
     ar = np.array([(e[0], e[1]) for e in _arestas(c)], float).reshape(-1, 2, 3)

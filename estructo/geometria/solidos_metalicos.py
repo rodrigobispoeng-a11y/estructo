@@ -18,6 +18,7 @@ import numpy as np
 
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import poligonos as pg
+from estructo.geometria.abertura_na_alma import furar
 from estructo.geometria.solidos import (COR_ACO, Prisma, _desnivel_auxiliar, deslocamento_do_centroide, eixo_no_centroide,
                                         faixas_da_polilinha, solidos_do_pilar)
 
@@ -71,8 +72,8 @@ def das_vigas_do_pavimento(edificio, pav, vigas, pilares=None, ligadas=None) -> 
     return saida
 
 
-def _nesta_repeticao(v, nivel: float, x) -> tuple[list, list, list] | None:
-    """(cortes, recortes, bocas de lobo) das ligações na altura desta repetição: os pontos em planta e, nas bocas, com a altura contada do nível."""
+def _nesta_repeticao(v, nivel: float, x) -> tuple[list, list, list, list] | None:
+    """(cortes, recortes, bocas de lobo, aberturas na alma) das ligações na altura desta repetição: os pontos em planta e, nas bocas e nas aberturas, com a altura contada do nível."""
     if x is None:
         return None
     pontos = [tuple(map(float, p)) for p in v.pontos]
@@ -86,7 +87,8 @@ def _nesta_repeticao(v, nivel: float, x) -> tuple[list, list, list] | None:
     cortes = [(a[:2], b[:2], n) for a, b, n in x.cortes if aqui(a)]
     recortes = [(a[:2], b[:2], *resto) for a, b, *resto in x.recortes if aqui(a)]
     bocas = [(_ao_nivel(a, nivel), _ao_nivel(o, nivel), eixo, raio) for a, o, eixo, raio in x.bocas if aqui(a)]
-    return (cortes, recortes, bocas) if cortes or recortes else None
+    aberturas = [(_ao_nivel(a, nivel), _ao_nivel(b, nivel), *resto) for a, b, *resto in x.aberturas if aqui(a)]
+    return (cortes, recortes, bocas, aberturas) if cortes or recortes or aberturas else None
 
 
 def _ao_nivel(p, nivel: float) -> tuple:
@@ -415,6 +417,9 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
             vertices, lados, das_arestas, muda = feita
             lados = lados if direto else tuple(f[::-1] for f in lados)
             volume += muda
+        if da_ligacao is not None and da_ligacao.aberturas and not p.alturas:           # MET.42d
+            vertices, lados, das_arestas, tirado = furar(vertices, lados, das_arestas, da_ligacao.aberturas, largura, altura)
+            volume -= tirado
         zs = [v[2] for v in vertices]
         saida.append(SolidoMalha(f"{barra.id}:{pav}:{k}", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs),
                                  vertices=vertices, triangulos=lados, arestas=das_arestas, cor=COR_ACO,
@@ -757,6 +762,13 @@ def _barras(v, pavimento_id: str, apoios, das_ligacoes=None) -> list[Prisma]:
         if nas_pontas:
             vertices, muda = _em_boca(perfil(v.perfil), vertices, nas_pontas)
             volume += muda
+        if das_ligacoes and das_ligacoes[3]:                 # MET.42d
+            x = (np.array(das_ligacoes[3][0][1]) - das_ligacoes[3][0][0])
+            x = x / np.linalg.norm(x)
+            largura = np.cross((0.0, 0.0, 1.0), x)
+            largura = largura / np.linalg.norm(largura)
+            vertices, triangulos, arestas, tirado = furar(vertices, triangulos, arestas, das_ligacoes[3], largura, np.cross(x, largura))
+            volume -= tirado
         zs = [p[2] for p in vertices]
         us = [u for _a, _b, c, *_c in secoes for u, _v in c]
         saida.append(PecaNaVista(f"{v.id}:{pavimento_id}:0:{len(saida) + 1}", v.id, "Viga", pavimento_id, 0,

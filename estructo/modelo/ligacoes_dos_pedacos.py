@@ -23,7 +23,8 @@ NA_EMENDA = 0.02                 # m: o corte a até isto do meio da emenda é o
 RASANTE = 0.01                    # seno ao quadrado: abaixo disto, e com menos de LADO_A_LADO de desvio no trecho comum, os dois eixos são paralelos
 LADO_A_LADO = 0.02               # m
 FORA_DO_LUGAR = 0.002            # m que uma chapa pode andar quando a ligação se refaz no pedaço
-COM_POSICAO = (lm.ENRIJECEDORES, *lm.DE_EMENDA, lm.MONTADA)          # as que se medem do começo da peça
+REPETEM = (lm.ENRIJECEDORES, lm.ABERTURA)                 # as que têm vários iguais num espaçamento
+COM_POSICAO = (*REPETEM, *lm.DE_EMENDA, lm.MONTADA)          # as que se medem do começo da peça
 
 
 # --- a peça e os pedaços ------------------------------------------------------------------------------------------------
@@ -197,10 +198,12 @@ def _posicoes(edificio, x) -> list[np.ndarray]:
         return []
     inicio, eixo = _comeco(edificio, x, x.pecas[0])
     try:
-        meio = gl.gerar(edificio, copy.deepcopy(x)).auto.get("posicao")
+        feito = gl.gerar(edificio, copy.deepcopy(x))
     except lm.LigacaoInvalida as erro:
         raise cm.ComandoRecusado(f"{x.nome}: {erro}") from None
-    s = v["posicao"] if v["posicao"] is not None else meio
+    if x.tipo == lm.ABERTURA:                                # as da primeira repetição do pavimento
+        return [(np.array(a) + np.array(b)) / 2 for _i, a, b, *_r in feito.aberturas[:v["quantidade"]]]
+    s = v["posicao"] if v["posicao"] is not None else feito.auto.get("posicao")
     if s is None:
         return []
     n, passo = (v["quantidade"], v["passo"]) if x.tipo == lm.ENRIJECEDORES else (1, 0.0)
@@ -245,7 +248,7 @@ class _Conta:
 
     def trocar(self, x, de: str, para: str | None) -> None:
         x.pecas = list(dict.fromkeys(para if i == de else i for i in x.pecas))
-        for campo in ("cortes", "recortes", "desvios", "rasgos", "bocas"):
+        for campo in lm.CAMPOS_DO_PERFIL:
             setattr(x, campo, [(para if i == de else i, *resto) for i, *resto in getattr(x, campo)])
         self.a_refazer.add(x.id)
 
@@ -265,8 +268,9 @@ class _Conta:
             x = self.ligacoes[i]
             inicio, eixo = _comeco(self.depois, x, peca)
             s = sorted(1000 * float((p - inicio) @ eixo) for p in pontos)
-            x.parametros = {**x.parametros, "posicao": round(s[0], 3), **({"quantidade": len(s)} if x.tipo == lm.ENRIJECEDORES else {})}
-            if x.tipo == lm.ENRIJECEDORES and len(s) != lm.completos(velhas.get(i, x))["quantidade"]:
+            x.parametros = {**x.parametros, "posicao": round(s[0], 3), **({"quantidade": len(s)} if x.tipo in REPETEM else {}),
+                            **({"de": lm.NO_INICIO} if x.tipo == lm.ABERTURA else {})}
+            if x.tipo in REPETEM and len(s) != lm.completos(velhas.get(i, x))["quantidade"]:
                 self._soltar(x)
         criados, alterados = [], []
 
@@ -374,8 +378,8 @@ def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
             conta.a_refazer.add(x.id)
             conta.podem_andar.add(x.id)
             return None
-    if x.tipo == lm.ENRIJECEDORES:
-        return _partir_enrijecedores(conta, x, peca, lugares)
+    if x.tipo in REPETEM:
+        return _partir_repetidas(conta, x, peca, lugares)
     pontos = _da_ligacao(conta, x, peca.id)
     if x.tipo in lm.SUPORTES and x.pecas.index(peca.id) > 0 and len(x.pecas) == 2:
         s = [_abscissa(peca.linha, p) for p in pontos]
@@ -393,9 +397,10 @@ def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
     return None
 
 
-def _partir_enrijecedores(conta: _Conta, x, peca: _Peca, lugares) -> None:
-    """Cada pedaço fica com os dele; o primeiro que tem algum fica com a ligação."""
+def _partir_repetidas(conta: _Conta, x, peca: _Peca, lugares) -> None:
+    """Cada pedaço fica com os enrijecedores ou as aberturas dele; o primeiro que tem algum fica com a ligação."""
     chapas = [_pontos_de(conta.todos[i]) for i in x.criadas.values() if isinstance(conta.todos.get(i), ps.ChapaMetalica)]
+    chapas += [[a, b] for i, a, b, *_r in x.aberturas if i == peca.id]
     por_pedaco: dict[str, list] = {}
     for p in lugares:
         s = _abscissa(peca.linha, p)

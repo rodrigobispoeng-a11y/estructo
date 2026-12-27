@@ -8,11 +8,12 @@ from itertools import pairwise
 import numpy as np
 
 from estructo.aco import fabricacao as fb
-from estructo.aco.conjuntos_soldados import no_lugar
+from estructo.aco.conjuntos_soldados import no_lugar, paredes_da_alma
 from estructo.aplicacoes import sapata_desenho as sd
 from estructo.aplicacoes.sapata_desenho import N_COTA, N_TITULO
 from estructo.desenho import documento as dd
 from estructo.desenho.fonte_romans import largura_do_texto
+from estructo.geometria import abertura_na_alma as aa
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import perfis_metalicos as pf
@@ -296,6 +297,11 @@ def _arestas(c: fb.Conjunto):
         borda = [(fora, nivel), *canto, (dentro, mesa)]
         saida += [((s, u, v), (t, u, w), False, True) for (s, v), (t, w) in zip(borda, borda[1:]) for u in alma]
         saida.append(((dentro, -p.b / 2, mesa), (dentro, p.b / 2, mesa), False, False))
+    for r in c.aberturas:                                                            # MET.42d
+        volta = aa.contorno(*r)
+        us = paredes_da_alma(secoes[0])
+        saida += [((s, u, v), (t, u, w), False, True) for (s, v), (t, w) in zip(volta, (*volta[1:], volta[0])) for u in us]
+        saida += [((volta[i][0], us[0], volta[i][1]), (volta[i][0], us[1], volta[i][1]), False, True) for i in aa.extremos(volta)]
     if any(c.pontas) or c.bocas or c.variacao:                                       # AS.4b, MET.28 e MET.34b
         inteira = [(u * 1000, v * 1000) for u, v in pf.contorno(p)]
         saida = [(*map(tuple, no_lugar(c, inteira, [a, b]).tolist()), *resto) for a, b, *resto in saida]

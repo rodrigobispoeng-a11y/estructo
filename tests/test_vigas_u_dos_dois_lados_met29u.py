@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from test_ligacoes_do_projeto_met29 import importar, leitura
 from test_ligacoes_do_projeto_met29d import aprovada
+from test_viga_u_e_tubo_de_topo_met28m import _p as de_topo
 from test_viga_u_met29i import U8, _p, calc, com_u  # noqa: F401
 
 from estructo.aco import ligacao_guardada as gd
@@ -174,10 +175,37 @@ def test_virar_uma_das_duas_desatualiza_e_reler_acerta():
 
 
 def test_a_i_do_outro_lado_que_leva_momento_segue_na_conta_dela():
-    """A U só tem a chapa simples. A I rotulada no pórtico também começa por ela, e as duas se juntam; a que leva momento, pela chapa de topo, e fica à parte."""
+    """Na alma de uma viga, a I rotulada no pórtico começa pela chapa simples, como a U, e as duas se juntam; a que leva momento, pela chapa de topo, cujos furos não coincidem com
+    os da U, e fica à parte. Nas mesas do pilar cada chapa de topo tem os furos dela, e as duas voltam a se juntar (D-4370)."""
     dif, apoio = lp.DoisLados((U8, "W 200 × 15,0"), (0.0, 0.0)), lp.Medida("W 310 × 38,7")
     assert lp.tipo_do_par(lgp.VIGA, [lt.CHAPA_SIMPLES] * 2, apoio, dif) == lt.CHAPA_SIMPLES
     assert lp.tipo_do_par(lgp.VIGA, [lt.CHAPA_SIMPLES, lt.TOPO], apoio, dif) == ""
+    assert lp.tipo_do_par(lgp.MESA, [lt.CHAPA_SIMPLES, lt.TOPO], lp.Medida("W 250 × 73,0"), dif) == lt.TOPO
+
+
+@pytest.mark.parametrize("tipo, apoio", ((lt.TOPO, lt.MESA), (lt.TOPO, lt.ALMA), (lt.SOLDADA, lt.MESA), (lt.SOLDADA, lt.ALMA)))
+@pytest.mark.parametrize("espelhada", (False, True))
+def test_no_pilar_com_chapa_de_topo_ou_soldada(tipo, apoio, espelhada):
+    """Só a outra viga carregada, como na chapa simples. A força entra no centro de gravidade do U, a xg das costas; as duas têm o eixo no plano y = 0 do pilar, e o cg fica a
+    57,4/2 − 14,5 = 14,2 mm dele: girada, em y = +e; espelhada, em −e, como a primeira. Na alma do pilar a chapa de topo só serve às espelhadas, que têm a alma no mesmo plano:
+    os 4 parafusos atravessam as duas chapas."""
+    p = de_topo(U8, tipo, apoio, forcas=(0.0,) * 6)
+    p = lt.sugerir_outra(p)
+    n, vy, vz, mx, my, mz = 3.0, 2.0, -10.0, 0.1, 0.4, 0.2
+    p.outra.casos = {"A": (n, vy, vz, mx, my, mz)}
+    p = replace(p, outra_espelhada=espelhada, elemento=40.0)
+    if tipo == lt.TOPO and apoio == lt.ALMA and not espelhada:
+        with pytest.raises(lm.LigacaoInvalida, match="use a chapa simples"):
+            lt.montar(p)
+        return
+    g = lt.montar(p)
+    if tipo == lt.TOPO:
+        assert len(g.parafusos) == (8 if apoio == lt.MESA else 4)
+    k = 1 if espelhada else -1                                      # (x, y, z) da viga no edifício: (−X, k·Y, Z); no espelho os momentos trocam de sinal
+    f, m = np.array([-n, k * vy, vz]), -k * np.array([-mx, k * my, mz])
+    face = 0.253 / 2 if apoio == lt.MESA else 0.0086 / 2           # W 250 × 73,0: d 253 e alma de 8,6
+    onde = np.array([-face, -k * E, 0.0])
+    assert -_reacao(lm.calcular(g, rigidez=False)) == pytest.approx(np.concatenate([f, m + np.cross(onde, f)]), abs=0.005)
 
 
 # --- a calculadora ----------------------------------------------------------------------------------------------------------

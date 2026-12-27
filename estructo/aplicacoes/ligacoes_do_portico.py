@@ -1349,9 +1349,10 @@ def tipo_do_par(no: str, tipos, apoio: Medida, dif: DoisLados) -> str:
     todos, tipos = TIPOS_DO_NO[no], list(tipos)
     if no == lgp.JOELHO:
         return lt.JOELHO if _joelhos_montam(dif) else ""
-    if any(map(_de_u, dif.perfis)):                  # a de perfil U só tem a chapa simples: a I que leva momento à ligação fica na conta dela
-        return lt.CHAPA_SIMPLES if set(tipos) == {lt.CHAPA_SIMPLES} and juntas_montam(no, lt.CHAPA_SIMPLES, apoio, dif) else ""
-    return next((t for t in todos[todos.index(mais_rigido(no, tipos)):] if juntas_montam(no, t, apoio, dif)), "")
+    servem = todos[todos.index(mais_rigido(no, tipos)):]
+    if any(map(_de_u, dif.perfis)) and set(tipos) != {lt.CHAPA_SIMPLES}:            # a que leva momento à ligação não cai na chapa simples: sem outra, fica na conta dela
+        servem = [t for t in servem if t in (lt.TOPO, lt.SOLDADA)]
+    return next((t for t in servem if juntas_montam(no, t, apoio, dif)), "")
 
 
 def _blocos(dos: list[Lugar], tipo) -> list[tuple[list[Lugar], dict[tuple, int], DoisLados | None]]:

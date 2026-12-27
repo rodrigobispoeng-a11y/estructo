@@ -173,7 +173,7 @@ def diametro(nome: str) -> float:
 
 def em_polegadas(texto: str) -> str:
     """«1.1/4"», como se escreve nas chamadas."""
-    return texto.replace(" ", ".")
+    return texto if texto.endswith(" mm") else texto.replace(" ", ".")
 
 
 # --- as peças já detalhadas ---------------------------------------------------------------------------------------------
@@ -286,7 +286,7 @@ def _dos_criterios(cena: Cena, edificio, f: fb.Fabricacao, r: fb.Regras, cobre: 
             q.furados = [(k, q.ponto(x.s, x.u, x.v), q.R[:, "suv".index(x.eixo)], x.d)
                          for k, fs in zip(q.corpos, (c.furos, *(parte.furos for parte in c.partes))) for x in fs]
             for x in c.furos:
-                furos.append((q, x, p.tw if x.eixo == "u" else p.tf, False))
+                furos.append((q, x, p.tw if x.eixo == "u" else pf.mesa_do_lado(p, x.v)[1], False))
             for parte in c.partes:
                 n = parte.normal
                 for x in parte.furos:

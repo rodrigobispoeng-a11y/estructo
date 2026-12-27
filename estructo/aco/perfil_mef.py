@@ -279,8 +279,8 @@ class Modelo:
             marcas += [a, b]
             finos.append((a - h, b + h, min(passo, d.apoio_p / 4)))
         if d.apoio and self.apoios:
-            if s.forma in ("L", "TC", "2L"):
-                raise NaoPrevisto("cantoneira e tubo circular apoiados pela mesa: ligue a aba ou a parede no apoio")
+            if s.forma in ("L", "T", "TC", "2L"):
+                raise NaoPrevisto("cantoneira, T e tubo circular apoiados pela mesa: ligue a aba, a alma ou a parede no apoio")
             for x in self.apoios:
                 marcas += [x - d.apoio / 2, x + d.apoio / 2]
                 finos.append((x - d.apoio / 2 - h, x + d.apoio / 2 + h, min(passo, d.apoio / 4)))
@@ -1125,7 +1125,7 @@ def _estimativa(c: Combinacao, fy: float) -> float:
 
 def _avisos(m: Modelo) -> list[str]:
     a = list(m.malha.avisos)
-    if m.secao.forma == "I" and not m.secao.soldado:
+    if m.secao.forma in ("I", "T") and not m.secao.soldado:
         a.append("Perfil laminado sem os raios entre a alma e a mesa, a favor da segurança na torção.")
     d, s = m.d, m.secao
     virgula = lambda v, casas=2: f"{v:.{casas}f}".replace(".", ",")          # noqa: E731

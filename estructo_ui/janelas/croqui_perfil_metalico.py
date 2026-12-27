@@ -127,7 +127,11 @@ class CroquiPerfil(Croqui):
             self._cotas_do_dobrado(p, s, b, h, mm)
             self._centro_de_torcao(p, s, xg, yg)
             return
-        self.cota(p, (-b, -h), (b, -h), mm(s.b), -30)
+        (bs, ts), (bi, ti) = s.mesas or ((s.b, s.tf), (s.b, s.tf))
+        if s.mesas or s.forma == "T":                                               # a largura da mesa de cima, em cima
+            self.cota(p, (-bs * 50, h), (bs * 50, h), mm(bs), 30)
+        if s.forma != "T":
+            self.cota(p, (-bi * 50, -h), (bi * 50, -h), mm(bi), -30)
         if s.forma == "2L":
             m, t = s.folga * 50, s.tf * 100
             self.chamada(p, self.tela(m + t / 2, -h * 0.5), QPointF(self.tela(b, 0).x() + 14, self.tela(0, -h * 0.5).y()), f"t {mm(s.tf)}")
@@ -139,7 +143,9 @@ class CroquiPerfil(Croqui):
             self.chamada(p, self.tela(-b + s.tw * 50, y), QPointF(self.tela(b, 0).x() + 14, self.tela(0, y).y()), f"t {mm(s.tw)}")
             self._centro_de_torcao(p, s, xg, yg)
             return
-        self.chamada(p, self.tela(b * 0.7, h - s.tf * 50), self.tela(b, h) + QPointF(14, -10), f"tf {mm(s.tf)}")
+        self.chamada(p, self.tela(bs * 35, h - ts * 50), self.tela(b, h) + QPointF(14, -10), f"tf {mm(ts)}")
+        if s.mesas:
+            self.chamada(p, self.tela(bi * 35, -h + ti * 50), self.tela(b, -h) + QPointF(14, 10), f"tf {mm(ti)}")
         alma = {"U": -b + s.tw * 50, "TR": b - s.tw * 50}.get(s.forma, 0.0)
         self.chamada(p, self.tela(alma, h * 0.45), QPointF(self.tela(b, 0).x() + 14, self.tela(0, h * 0.45).y()), f"tw {mm(s.tw)}")
         self._centro_de_torcao(p, s, xg, yg)
@@ -166,7 +172,7 @@ class CroquiPerfil(Croqui):
         c = self.tela(xg + s.x0 * 100, yg + s.y0 * 100)
         p.setPen(QPen(self.cor("ambar"), 1.6))
         p.drawEllipse(c, 4, 4)
-        self.rotulo(p, c + (QPointF(-17, 4) if s.forma == "L" else QPointF(0, 14)), "CC", "ambar", Qt.AlignmentFlag.AlignHCenter)
+        self.rotulo(p, c + (QPointF(-17, 4) if s.forma in ("L", "I", "T") else QPointF(0, 14)), "CC", "ambar", Qt.AlignmentFlag.AlignHCenter)
 
 
 PLANO_ALMA, PLANO_MESAS = "alma", "mesas"

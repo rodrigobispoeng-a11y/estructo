@@ -369,6 +369,10 @@ def _comprimento(snap: ct.AnalysisSnapshot, b: ct.BarraAnalitica) -> float:
     return ss._comprimento(snap, b, _indice(snap)["offsets"])
 
 
+def comprimento(snap: ct.AnalysisSnapshot, barra_id: str) -> float:
+    return _comprimento(snap, _barra(snap, barra_id))
+
+
 def _local(v, eixos) -> tuple[float, float, float]:
     return tuple(sum(v[k] * e[k] for k in range(3)) for e in eixos)
 

@@ -23,11 +23,12 @@ from estructo.aco import terca_continua as tc
 from estructo.aco import terca_do_edificio as te
 from estructo.aco import torcao_do_apoio as ta
 from estructo.aco import verificacao_edificio as ve
+from estructo.aco.apoio_marinheiro import misturar
 from estructo.aco.barra_carregada import Verificacao
 from estructo.aco.barras import NaoPrevisto, Passo
 from estructo.aco.materiais import DIAMETROS, Aco
 from estructo.aco.materiais import aco as buscar_aco
-from estructo.aco.secoes import SecaoAco, secao
+from estructo.aco.secoes import SecaoAco, secao, virada
 from estructo.criterios.catalogo.metalicas import CHAPA_AUTOMATICA, CHAPAS_DO_SUPORTE, NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE, SEM_NERVURA, SEM_PARAFUSO
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
@@ -129,17 +130,21 @@ class _Leitor:
         nervura = f("metalicas_suporte_nervura")
         self.nervura, self.sempre, self.central = nervura != SEM_NERVURA, nervura == NERVURA_CENTRAL_SEMPRE, nervura in (NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE)
         self.nomes = [*v._nomes, *v._nomes_locais]
+        if v._da_escada:                         # as combinações vêm três vezes, como em `apoio_marinheiro.somar`
+            self.nomes += [n + v.soma for n in self.nomes] * 2
         self._plantas: dict[str, list] = {}
         self._reservas: dict[int, tuple[float, float, float] | None] = {}
         self.folga_da_parede = enc.folga_das_barras(self.j.ed)
 
     def esforcos(self, k: int) -> np.ndarray:
-        """Todas as combinações da peça e, no fim, as da sucção local, na mesma ordem em todas as peças."""
+        """Todas as combinações da peça e, em seguida, as da sucção local, na mesma ordem em todas as peças."""
         if k not in self._esf:
             v, esf = self.v, self.v._esforcos(k)
+            partes = np.split(esf, 3) if k in v._da_escada else [esf] * (3 if v._da_escada else 1)
             if k not in v._acrescimo and len(v._repetidas):
-                esf = np.concatenate([esf, esf[v._repetidas] + np.tensordot(v._fatores_locais, v._em_local[k], axes=(1, 0))])
-            self._esf[k] = esf
+                local = np.tensordot(v._fatores_locais, v._em_local[k], axes=(1, 0))
+                partes = [np.concatenate([q, q[v._repetidas] + local]) for q in partes]
+            self._esf[k] = np.concatenate(partes)
         return self._esf[k]
 
     def no_no(self, b, no: str) -> np.ndarray:
@@ -434,7 +439,10 @@ class _Leitor:
         """Repete as combinações sem vento com a carga variável em vãos alternados de cada terça contínua que chega ao nó, como na conta dela.
         `tercas`: a peça e uma barra dela no nó; `forcas`: combinação × terça × 3, nos eixos globais."""
         opcoes = [[("", np.zeros(3)), *self._mudancas(p, b, no)] for p, b in tercas]
-        com, partes, nomes = ve._sem_vento(self.v.ultimas), [forcas], list(self.nomes)
+        com, nomes = ve._sem_vento(self.v.ultimas), list(self.nomes)
+        if self.v._da_escada:
+            forcas, nomes = misturar(forcas, nomes)
+        partes = [forcas]
         for quais in itertools.islice(itertools.product(*opcoes), 1, None):
             muda = np.stack([m for _nome, m in quais])
             onde = " e ".join(dict.fromkeys(nome for nome, _m in quais if nome))
@@ -480,7 +488,7 @@ class _Leitor:
         nome, giro = self.j.perfil.get(b.secao_id, ""), self._giro(b, altura)
         if not nome or giro is None or abs(math.sin(giro)) > 1e-3 or secao(nome).forma != "I":
             return None, None
-        return secao(nome), self.v._aco_do(nome)
+        return secao(nome) if math.cos(giro) > 0 else virada(secao(nome)), self.v._aco_do(nome)
 
 
 # --- dimensionamento ------------------------------------------------------------------------------------------------
@@ -594,7 +602,8 @@ def _torcoes(contas: list[_Conta], leitor: _Leitor, devolve: bool = False) -> di
                 chapa = _chapa(n, c.opcao[0], leitor.folga, c.opcao[1])
                 # a força ao longo da terça pode sair na mesa ou no eixo da viga: as combinações se repetem com os dois braços
                 m = n.trecho.sentido * np.concatenate([
-                    st.torque(chapa, _pontas(n, c.opcao[1], chapa.perna), n.forcas[:combinacoes, :, 0], n.forcas[:combinacoes, :, 2], n.trecho.centro, ate)
+                    _com_a_escada(st.torque(chapa, _pontas(n, c.opcao[1], chapa.perna), n.forcas[..., 0], n.forcas[..., 2], n.trecho.centro, ate),
+                                  leitor, n.forcas.shape[1])[:combinacoes]
                     for ate in (n.trecho.ate_o_eixo, 0.0)])
                 if np.abs(m).max() > 1e-3:
                     trechos[(n.trecho.barras, n.trecho.solta)].append((n, r, m, c))
@@ -617,6 +626,16 @@ def _torcoes(contas: list[_Conta], leitor: _Leitor, devolve: bool = False) -> di
         else:
             r[TORCAO] = pior
     return avisos
+
+
+def _com_a_escada(m, leitor: _Leitor, tercas: int):
+    """`m`: por combinação de `_NoDeApoio.forcas`. Com a escada, as combinações dela ficam com o maior e com o menor valor entre as três vezes e as mistas
+    de `misturar`, para os suportes de um trecho se somarem no mesmo sentido."""
+    if not leitor.v._da_escada:
+        return m
+    n = len(leitor.nomes) // 3
+    dela = m[n:n * (3 + 2 ** tercas - 2)].reshape(-1, n)
+    return np.concatenate([m[:n], dela.max(0), dela.min(0)])
 
 
 def _da_torcao(barras: tuple[str, ...], solta: str, quais, leitor: _Leitor) -> Verificacao | None:

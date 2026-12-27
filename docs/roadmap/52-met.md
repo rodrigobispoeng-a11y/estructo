@@ -241,6 +241,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [ ] MET.34d Boca de lobo da viga do pavimento em tubo; gabarito do tubo que está num conjunto soldado
 - [x] AS.2c Nomes dos nós, das bases e das torres conferidos com IFC de obra, e aviso do detalhe típico quando só a espessura de uma chapa muda (D-3495 e
   D-3496). Pronto; ok visual de 26/12/2026
+- [x] AS.2d IFC revisado atualiza o edifício: as peças que continuam ficam com a marca, os nomes, os desenhos e as cargas; a janela mostra o que mudou (D-3970 a
+  D-3973). Pronto; ok visual de 26/12/2026
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [ ] AS.7b Furo escareado, grupo circular de parafusos, furo livre num ponto, oblongo no perfil e em chapa de ligação, seção com dobras não paralelas
@@ -265,6 +267,24 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.24e Enrugamento da alma no perfil dobrado: o ponto de contato rola para a alma quando a dobra gira (D-3191)
 - [x] MET.24f Tempo da barra por elementos finitos: terça contínua de três vãos de 309 s para 88 s (tangente exata, elementos elásticos sem camadas,
   Cholesky em frentes, os dois lados do colapso ao mesmo tempo)
+- [x] AS.5 Escada metálica reta com patamares e guarda-corpo sobre vigas e longarinas, como macros: degraus de chapa ou de grade, pé e topo ligados, cargas
+  no pórtico, verificação do degrau, do montante e do corrimão (pedido do Eng. Rodrigo, 25/12/2026; D-3630 a D-3635). Pronto com ok visual
+- [x] AS.5b Ligações do degrau e da base do montante verificadas, com o que falta avisado na Central, e corrimão de 92 cm nas escadas (D-3636 a D-3638). Pronto
+  com ok visual
+- [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
+- [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
+- [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)
+- [x] AS.5g Escada metálica: degraus conferidos como contenção lateral das longarinas, em força e rigidez, e as duas longarinas juntas (D-3721 e D-3722)
+- [x] AS.5i Escada metálica: a força do corrimão pelas longarinas, degraus e travessas, conferida por modelo de cascas, e valores de partida que atendem a 1,0 kN/m (D-3723)
+- [x] AS.5e Escada metálica: torção do guarda-corpo na viga de apoio de aço (I, U, Ue e tubo) e de concreto, com força axial e flexão lateral, também em balanço (D-3724 e D-3725)
+- [ ] AS.5k Escada metálica: chegada numa viga de viés; montante na alma do U; força ao longo da escada na placa do pé; vão menor que 0,75 m com dobra no meio; traseira do 1.º degrau
+- [x] AS.5h Degrau de grade: a escada metálica passa a soldar as frentes à longarina ou às chapas laterais, como a conta supõe (D-3636)
+- [x] AS.10 Escada marinheiro com gaiola, presa na parede, nas vigas e longarinas ou num pilar: modelo, listas, peso nos apoios e verificação (D-3710 a D-3713)
+- [x] AS.10b Escada helicoidal metálica com poste central: modelo, listas e verificação (D-3714 a D-3717)
+- [x] AS.10d Escada helicoidal: ligação da chegada no piso de cima e as forças dela no piso de baixo e no de cima (D-3718 e D-3719). Pronto com ok visual
+- [x] AS.10c Escada marinheiro: força de quem sobe no perfil que a segura (flexão, alma e mesa) e solda da travessa no pilar (D-3810 a D-3812)
+- [x] AS.10e Escada marinheiro: travessa que alcança as mesas do pilar alto e escada fora do eixo do pilar
+- [x] AS.10f Escada marinheiro: parede do pilar em tubo ou U sob a travessa e torção dos perfis que a seguram (D-3813, D-3814)
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 - [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão
@@ -308,5 +328,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   enrijecedores, parafusos e soldas); aviso na Central enquanto o do 3D não tiver cálculo aceito (D-3693). Pronto com ok visual
 - [x] AS.4j [validação] Emenda, chapa de topo, viga soldada e chapa simples no I de altura variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
   projeto» (D-3694 a D-3696). Pronto com ok visual
-- [ ] AS.4k Joelho com viga dos dois lados do pilar (D-3693)
+- [x] AS.4k [validação] Joelho com viga dos dois lados do pilar, de altura constante ou variável, na calculadora, no 3D, no detalhe em DXF e nas «Ligações do
+  projeto» (D-3697). Pronto com ok visual
 - [x] AS.4l [validação] Base do pilar de altura variável calculada a partir das «Ligações do projeto»: seção do pé, esforços do pórtico e ida ao 3D (D-3960)
+- [x] AS.4n Banzo da tesoura partido nos nós («Arco», cumeeira de duas águas e inferior paralelo): flamba de lado até o nó contraventado, como uma
+  barra só (D-3737)
+- [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados

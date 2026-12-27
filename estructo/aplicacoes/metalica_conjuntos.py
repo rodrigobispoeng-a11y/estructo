@@ -147,7 +147,7 @@ def secao_cortada(faces, parede: float) -> list[tuple[list, list]]:
 
 
 def _na_mesa(p, x) -> float:
-    return math.copysign(p.h / 2 - p.tf / 2, x.v) if x.eixo == "v" else x.v
+    return math.copysign(p.h / 2 - pf.mesa_do_lado(p, x.v)[1] / 2, x.v) if x.eixo == "v" else x.v
 
 
 # --- os trechos lisos ---------------------------------------------------------------------------------------------------

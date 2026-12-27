@@ -169,6 +169,7 @@ class Camada:
     s_max: float = 0.0           # m
     avisos: list = field(default_factory=list)
     regioes: tuple = ()          # D-2643: ((t0, t1, n), ...), m: só nestas larguras do lado; n = 0: barras pelo espaçamento
+    na_viga_de_desnivel: bool = False    # D-4170: a barra ancora na viga de desnível; a camada é só desta laje, não da vizinha
 
     @property
     def as_necessaria(self) -> float:
@@ -209,8 +210,11 @@ def as_flexao(md: float, h: float, d: float, fck: float, fyk: float) -> float:
     """cm²/m para Md (kN·m/m) numa faixa de 1 m: motor de vigas (17.2). Md nulo: zero."""
     if md <= 1e-9:
         return 0.0
-    r = fx.dimensionar_md(1.0, h, h - d, fck, md, fyk)
-    if r.armadura_dupla or not math.isfinite(r.as_calc):
+    try:
+        r = fx.dimensionar_md(1.0, h, h - d, fck, md, fyk)
+    except fx.ErroEntrada:                   # a comprimida cairia fora da zona comprimida: também não cabe com armadura simples
+        r = None
+    if r is None or r.armadura_dupla or not math.isfinite(r.as_calc):
         raise ValueError(f"Md = {md:.2f} kN·m/m não cabe na laje de h = {h * 100:g} cm com armadura simples")
     return float(r.as_calc)
 
@@ -380,6 +384,21 @@ def dimensionar(painel, mom, par: ParametrosLaje) -> DimensionamentoLaje:
     for cam in res.camadas:
         res.avisos += [f"{cam.papel} {cam.lado}".strip() + f": {a}" for a in cam.avisos]
     return res
+
+
+def dimensionar_no_desnivel(p, lado: str, md: float, par: ParametrosLaje) -> Camada:
+    """D-4170: o negativo da laje `p` ancorado na viga de desnível do `lado` (D-1166). A barra não passa para a laje vizinha, então a
+    seção é a da própria laje: Md, h, d e mínima (Tabela 19.1, ρs ≥ ρmín) dela, como as faixas FAN do TQS."""
+    h, direcao, phi = p.h, lado[0], min(par.bitolas)
+    for _ in range(2):
+        d = par.altura_util(h, phi, direcao) if par.camadas_tqs else h - par.cobrimento - phi / 2000         # D-2463
+        cam = _camada(NEGATIVA_CONTINUIDADE, direcao, SUPERIOR, md, h, d, rho_min_tabela(par.fck) * h * 1e4,
+                      "Tabela 19.1: armadura negativa, ρs ≥ ρmín", min(2 * h, 0.20), h * 1000 / 8, par, lado=lado)
+        if cam.bitola == phi:
+            break
+        phi = cam.bitola
+    cam.na_viga_de_desnivel = True
+    return cam
 
 
 def dimensionar_continuidade(pa, lado_a: str, ma: float, pb, lado_b: str, mb: float, par: ParametrosLaje) -> Camada:

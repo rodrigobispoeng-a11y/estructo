@@ -21,6 +21,8 @@ from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
 PREFIXO_DA_CHAPA = "CH"          # a chapa do modelo
+PREFIXO_DA_BARRA_CHATA = "BC"                               # AS.10: a barra chata da gaiola, que se compra em barra e se curva
+PREFIXO_DA_GRADE = "GR"                                     # AS.5: o painel de grade de piso, que se compra pronto
 MEIO_DO_ARREDONDAMENTO = 0.137   # mm: tira do limite do arredondamento as medidas terminadas em meio milímetro
 MESMO_ENCONTRO = 50.0            # mm a mais que o par mais perto: os dois trechos da viga que passa pelo pilar
 MEIA_ALMA = 25.0                 # mm, do eixo da peça
@@ -184,7 +186,9 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     menor = min(x[0][0] for x in achadas)
     melhor = min(achadas, key=lambda x: (x[0][0] > 2.0 * menor or any(abs(w - 5 * round(w / 5)) > 0.11 for q in x[0][3] for w in q), x[0]))
     (_area, _deitada, _de_tras, contorno, os_furos, *resto), a, b, espelho, girar = melhor
-    exata = px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, prefixo=PREFIXO_DA_CHAPA)
+    exata = px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos,
+                           **({"prefixo": PREFIXO_DA_GRADE, "cheio": c.cheio, "grade": f"{c.grade}, portantes de {1000 * _ao_longo(c):.0f}"} if c.grade else
+                              {"prefixo": PREFIXO_DA_BARRA_CHATA, "barra": c.barra} if c.barra else {"prefixo": PREFIXO_DA_CHAPA}))
     if not resto:
         return exata
     dobras, bordas, oblongos = resto
@@ -237,6 +241,11 @@ def _secao_da_dobra(c, pontos, dobras, espelho: float, girar) -> tuple:
         return ()
     x0, y0 = (min(p[j] for p in q) for j in (0, 1))
     return tuple(_dec(1000 * (x - x0), 1000 * (y - y0)) for x, y in q)
+
+
+def _ao_longo(c: ps.ChapaMetalica) -> float:
+    xs = [x for x, _y in c.contorno]
+    return max(xs) - min(xs)
 
 
 def _dec(*v) -> tuple:
@@ -679,7 +688,7 @@ def sem_contato(edificio, soldas=None) -> list[tuple[str, str]]:
     saida = []
     for s in soldas:
         for i in s.secundarias:
-            if s.principal in por and i in por and pa.folga(por[s.principal], por[i]) > pa.CONTATO:
+            if s.principal in por and i in por and pa.folga(por[s.principal], por[i], pa.CONTATO) > pa.CONTATO:
                 saida.append((todas[s.principal][1].nome, todas[i][1].nome))
     return saida
 

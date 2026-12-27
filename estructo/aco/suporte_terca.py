@@ -137,6 +137,8 @@ def mesa_do_apoio(perfil: str, angulo: float) -> float:
         return 0.0
     seno = math.sin(angulo)
     deitado = seno < -0.99 or seno > 0.99 and p.forma == "TR"                              # o U de alma para baixo só tem as bordas das mesas em cima
+    if p.forma == "I" and abs(seno) < 0.1:
+        return pf.mesas_do_i(p)[0 if math.cos(angulo) > 0 else 1][0] / 1000
     return p.b / 1000 if abs(seno) < 0.1 else p.h / 1000 if deitado and p.forma != "I" else 0.0
 
 

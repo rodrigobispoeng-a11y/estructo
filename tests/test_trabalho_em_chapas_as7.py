@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import math
+from dataclasses import replace
 
 import pytest
 from shapely.geometry import LineString, Point
@@ -539,3 +540,20 @@ def test_dobrada_no_ifc_e_nas_propriedades(g, tmp_path):  # noqa: F811
     titulos = {p.chave for p in jel.descricao_chapa_metalica([a]).propriedades}
     assert {"dobras", "bordas", "oblongos"} <= titulos and "dobras" not in {p.chave for p in jel.descricao_chapa_metalica(
         [jel.AtributosChapaMetalica(deitada(g, "C2"), g.e)]).propriedades}
+
+
+def test_a_chapa_da_escada_e_a_grade_nao_se_trabalham():
+    """AS.5: refazer a macro desfaria o trabalho; e a grade e a barra chata não se dobram como chapa."""
+    from tests.test_escada_metalica_as5 import _com_viga, _escada
+    _p, e = _com_viga()
+    c = _escada(e)
+    dela = next(x for x in e.chapas_metalicas if x.id in c.criadas.values())
+    with pytest.raises(cm.ComandoRecusado, match=f"da macro {c.nome}"):
+        tc.criar_aba(e, dela.id, 0, 0.05)
+    solta = replace(dela, id="solta", grade=ps.GRADES[0])
+    e.chapas_metalicas.append(solta)
+    with pytest.raises(cm.ComandoRecusado, match="grade de piso"):
+        tc.criar_aba(e, "solta", 0, 0.05)
+    solta.grade, solta.barra = "", ps.nome_da_barra_chata(50.0, 6.35)
+    with pytest.raises(cm.ComandoRecusado, match="barra chata"):
+        tc.criar_aba(e, "solta", 0, 0.05)

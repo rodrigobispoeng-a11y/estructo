@@ -26,3 +26,10 @@ não paralelas. Dúvidas D-3530 a D-3532.
 - Junção no topo da pilha (#2582, #2480), 26/12/2026: a assinatura das marcas fixas leva as dobras, os chanfros e os oblongos só na chapa trabalhada, e a marca
   da chapa simples não muda. A chapa dobrada não vai ao Tekla, com aviso; a que tem chanfro de solda ou furo oblongo vai sem eles, também com aviso. A cantoneira
   de ligação é recusada pelas ferramentas de chapa.
+
+- Junção com a main, com o #2655 e com o #2605, 26/12/2026: este PR leva os três. O que os testes da junção acharam e ficou corrigido:
+  - o suporte da longarina, a chapa de nó e a base em que só uma das peças recebe a escada marinheiro ou o guarda-corpo juntam as combinações das outras com as dela;
+  - a força do travamento das peças usa a combinação com a escada comprimindo a peça;
+  - a terça contínua que apoia escada ou guarda-corpo sai «não verificada», com o motivo;
+  - as ferramentas de chapa recusam a chapa que a macro da escada criou, a grade e a barra chata;
+  - no I de mesas diferentes, a chapa da terça conta com a mesa em que assenta; onde a escada e o guarda-corpo não têm conta para ele nem para o T, sai aviso.

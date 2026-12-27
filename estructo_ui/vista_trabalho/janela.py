@@ -30,6 +30,7 @@ from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import nos_metalicos as nm
 from estructo.modelo import vistas_trabalho as vt
+from estructo.modelo.macros_guarda_corpo import ids_dos_apoios
 from estructo.unidades import formatar_numero
 from estructo_ui.barra_opcoes import ligar_familia
 from estructo_ui.entrada import CampoEscolha, CampoNumerico
@@ -120,12 +121,16 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         for tipo in cj.TIPOS:                              # MET.20d
             acao = grupo.addAction(QAction(icone(mc.DESENHOS[tipo]), mc.CURTOS.get(tipo, tipo), self, checkable=True, toolTip=f"{tipo}. {mc.COMO[tipo]}"))
             acao.triggered.connect(lambda _=False, t=tipo: self.usar(t))
-            if tipo not in cj.SEM_BARRAS:
+            if tipo not in (*cj.SEM_BARRAS, *mc.SEM_SOLTAR):
                 barra.addAction(acao)
             self.acoes[tipo] = acao
         self._montar_3d(barra, grupo, antes)
         self.addToolBarBreak()
-        self.addToolBar(self._barra_das_pecas(grupo))
+        das_pecas = self._barra_das_pecas(grupo)
+        primeira = das_pecas.actions()[0]                  # AS.5: na primeira linha elas não cabem
+        das_pecas.insertActions(primeira, [self.acoes[t] for t in mc.SEM_SOLTAR])
+        das_pecas.insertSeparator(primeira)
+        self.addToolBar(das_pecas)
         self.addToolBar(self._barra_das_copias(grupo))                     # MET.29e
         self.addToolBarBreak()
         self.addToolBar(self._barra_do_ajuste(grupo))
@@ -267,7 +272,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         barra = QToolBar("Perfil")
         barra.setMovable(False)
         padrao = ba.PADRAO["modelagem.viga"]
-        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.FAMILIAS], ba.familia_de(padrao)),
+        self.campos = {"familia": CampoEscolha([(f, f) for f in ba.familias(de_barra=True)], ba.familia_de(padrao)),
                        "perfil": CampoEscolha([(n, n) for n in ba.da_familia(ba.familia_de(padrao), padrao)], padrao),
                        "modo": CampoEscolha([("Automático", av.AUTOMATICO), ("Só barra", av.SO_BARRA)], av.AUTOMATICO),
                        "funcao": CampoEscolha([(f, f) for f in bm.FUNCOES], bm.FUNCOES[0]),
@@ -330,7 +335,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
 
     def _mostrar_perfil(self, nome: str) -> None:
         familia = ba.familia_de(nome)
-        self.campos["familia"].definir_valor(familia)
+        self.campos["familia"].trocar_opcoes([(f, f) for f in ba.familias(familia, de_barra=True)], familia)
         self.campos["perfil"].trocar_opcoes([(n, n) for n in ba.opcoes_da_familia(familia, nome)], nome)
         self._mostrar_medidas()
 
@@ -440,10 +445,12 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self._mostrar(enquadrar=True)
 
     def _mostrar(self, enquadrar: bool = False) -> None:
-        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA)
+        das_macros = {i for c in self.edificio.conjuntos_metalicos if c.tipo in (cj.TESOURA, cj.PILAR, cj.CORRENTES, cj.FECHAMENTO, cj.MAOS, cj.ABERTURA,
+                                                                                       cj.ESCADA, cj.GUARDA_CORPO, cj.MARINHEIRO, cj.HELICOIDAL)
                       for i in c.barras.values()}
         self.quadro_plano.sem_nome = self.quadro_3d.sem_nome = {b.id for b in self.edificio.barras_metalicas if b.id in das_macros and
-                                                                b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA)}
+                                                                b.funcao in ("Montante", "Diagonal", bm.CORRENTE, bm.MAO, bm.OMBREIRA,
+                                                                             bm.TRAVESSA_DE_ESCADA, *bm.FORA_DO_PORTICO)}
         self.quadro_plano.cores = self.quadro_3d.cores = {i: lm.POR_CHAVE[c].cor for i, c in lm.do_aco(self.edificio).items()}
         self._retas = {}
         self._reler_ligacao()
@@ -574,8 +581,15 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
             pontos = cj.painel_da_vista(v, *pontos)
         elif tipo == cj.TESOURA and len(pontos) == 2 and v.no_plano(pontos[0])[0] > v.no_plano(pontos[1])[0]:
             pontos = pontos[::-1] if self.painel.valores()["contorno"] != cj.UMA_AGUA else pontos          # a uma água sobe para o segundo
+        valores = self.painel.valores()
+        if tipo in (cj.MARINHEIRO, cj.HELICOIDAL) and len(pontos) == 2 and abs(pontos[1][2] - pontos[0][2]) < 0.01:
+            valores["subida"] = cj.PELA_ALTURA                                     # e os pontos ficam na ordem: a face, ou o centro, e o lado de quem sobe
+        if tipo == cj.ESCADA and len(pontos) == 2:
+            pontos = sorted(pontos, key=lambda p: round(p[2], 3))
+            if pontos[1][2] - pontos[0][2] < 0.01:                                 # na planta a altura vem do painel
+                valores["subida"] = cj.PELA_ALTURA
         return cj.ConjuntoMetalico(cj.proximo_nome(self.edificio, tipo), tipo, [tuple(p) for p in pontos], v.u, v.normal,
-                                   sorted(self.selecao) if tipo in cj.POR_BARRAS else [], self.painel.valores())
+                                   sorted(self.selecao) if tipo in cj.POR_BARRAS else [], valores)
 
     def _sugerir_repeticao(self) -> None:
         """A tesoura vai para todos os pórticos iguais ao da vista; o contraventamento sai com o afastamento do alinhamento seguinte."""
@@ -586,14 +600,14 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
             if self.tipo_da_macro == cj.TESOURA:
                 guardados["quantidade"] = achado[0]
 
-    def _barras_de(self, conjunto) -> list:
-        return list(cj.gerar(conjunto, self.edificio.barras_metalicas, **cj.entorno(self.edificio)).values())
+    def _barras_de(self, conjunto):
+        return cj.gerar(conjunto, self.edificio.barras_metalicas, **cj.entorno(self.edificio))
 
     def _previa_de(self, conjunto) -> list:
         try:
             if conjunto.tipo in cj.SEM_BARRAS:
                 return self._linhas_das_chapas(fc.paginar(self.edificio, conjunto))[0]
-            return [(b.inicio, b.fim) for b in self._barras_de(conjunto)]
+            return [(b.inicio, b.fim) for b in self._barras_de(conjunto).values()]
         except cj.ConjuntoInvalido:
             return []
 
@@ -619,7 +633,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
                 if not self.painel.valido():
                     raise cj.ConjuntoInvalido("corrija os valores marcados")
                 chapas = fc.paginar(self.edificio, conjunto) if tipo in cj.SEM_BARRAS else None
-                barras = self._barras_de(conjunto) if chapas is None else []
+                feitas = self._barras_de(conjunto) if chapas is None else None
+                barras = list(feitas.values()) if feitas is not None else []
                 pode = self.macro is None or conjunto.parametros != self.macro.parametros
                 previa = [(b.inicio, b.fim) for b in barras] if pode else []
                 if chapas is not None:
@@ -629,7 +644,10 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
                               + (f" Concreto: {formatar_numero(chapas.concreto, 1)} m³." if chapas.concreto else "")
                               + "".join(f"\n{a}" for a in chapas.avisos))
                 else:
-                    resumo = f"{len(barras)} barra{'' if len(barras) == 1 else 's'}, {formatar_numero(sum(bm.massa(b) for b in barras), 0)} kg"
+                    criadas = list(feitas.feito.chapas.values()) if feitas.feito is not None else []
+                    massa = sum(bm.massa(b) for b in barras) + sum(ps.massa(self.edificio, ps.CHAPA, c) for c in criadas)
+                    resumo = " ".join([feitas.resumo, f"{len(barras)} barra{'' if len(barras) == 1 else 's'}, " + (f"{len(criadas)} chapas, " if criadas else "") +
+                                       f"{formatar_numero(massa, 0)} kg", *(a[:1].upper() + a[1:] for a in feitas.avisos)]).strip()
             except cj.ConjuntoInvalido as erro:
                 resumo = str(erro)[:1].upper() + str(erro)[1:] + "."
         self.painel.resumo.setText(resumo)
@@ -700,7 +718,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
     def apagar_macro(self) -> None:
         if self.macro is not None:
             existem = {b.id for b in self.edificio.barras_metalicas}
-            if self.executor(cm.apagar(self.edificio, [*(i for i in self.macro.barras.values() if i in existem), self.macro.id])):
+            if self.executor(cm.apagar(self.edificio, [*(i for i in self.macro.barras.values() if i in existem), self.macro.id], propagar=True)):
                 self._mostrar_macro(None)
                 self.recarregar()
 
@@ -717,6 +735,11 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
                 if c.tipo == cj.TERCAS and ids.intersection(c.barras.values()):
                     ids |= set(c.barras.values())
             return ids & tercas
+        if self.tipo_da_macro == cj.GUARDA_CORPO:
+            vigas = {v.id for p in self.edificio.pavimentos for v in p.vigas}
+            barras = {b.id for b in self.edificio.barras_metalicas if b.funcao not in bm.FORA_DO_PORTICO and
+                      math.dist(b.inicio[:2], b.fim[:2]) >= 0.7 * b.comprimento}
+            return ids_dos_apoios(replace(self._nova_macro(), base=sorted(ids)), self.edificio.conjuntos_metalicos) & (vigas | barras)
         for b in self.edificio.barras_metalicas:
             if b.id not in ids or b.funcao not in cj.APOIAM:
                 continue

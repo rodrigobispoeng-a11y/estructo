@@ -196,7 +196,7 @@ def test_com_viga_do_outro_lado_cada_uma_fica_na_sua_com_o_aviso():
 def test_o_ue_continua_fora_com_o_motivo():
     from estructo.modelo import perfis_metalicos as pf
     ue = next(n for n, p in pf.catalogo().items() if p.forma == "Ue" and p.h >= 150)
-    assert all("I, H ou U" in x.motivo for x in _da_u(com_u(ue)))
+    assert all("I, H, U ou T" in x.motivo for x in _da_u(com_u(ue)))
 
 
 def test_trocar_o_perfil_desatualiza():

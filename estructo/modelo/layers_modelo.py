@@ -68,6 +68,8 @@ LAYERS = (
     Layer("guarda_corpos", "Guarda-corpos", ACO, "#F9A825"),
     Layer("escadas_marinheiro", "Escadas marinheiro", ACO, "#00838F"),
     Layer("escadas_helicoidais", "Escadas helicoidais", ACO, "#5E35B1"),
+    Layer("nervuras_de_piso", "Nervuras de piso", ACO, "#8D6E63"),
+    Layer("requadros_de_piso", "Requadros de piso", ACO, "#5D7A8C"),
     Layer("barras", "Outras barras", ACO, "#607D8B"),
     Layer("chapas", "Chapas", ACO, "#EF6C00"),
     Layer("parafusos", "Parafusos", ACO, "#8D6E63"),
@@ -95,7 +97,7 @@ DA_FUNCAO = {"Barra": "barras", "Contraventamento": "contraventamentos", "Terça
              bm.PILAR: "pilares_metalicos", bm.CORRENTE: "correntes", bm.LONGARINA: "longarinas", bm.MONTANTE: "montantes_fechamento",
              bm.MAO: "maos_francesas", bm.OMBREIRA: "ombreiras", bm.LONGARINA_DE_ESCADA: "longarinas_escada", bm.TRAVESSA_DE_ESCADA: "travessas_escada",
              bm.GUARDA_CORPO: "guarda_corpos", bm.MARINHEIRO: "escadas_marinheiro",
-             bm.HELICOIDAL: "escadas_helicoidais"}
+             bm.HELICOIDAL: "escadas_helicoidais", bm.NERVURA: "nervuras_de_piso", bm.REQUADRO: "requadros_de_piso"}
 
 # lista do pavimento → layer; pilares, vigas, lajes e desenhos dependem do elemento
 _DO_PAVIMENTO = {"aberturas": "aberturas", "bordos": "bordos", "furos_viga": "furos_viga", "volumetria": "volumetria", "escadas": "escadas",

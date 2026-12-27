@@ -20,7 +20,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import elementos as el
 from estructo.modelo.consistencia_planta import memorizado
 from estructo.modelo.perfis_metalicos import linhas_do_lance
-from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar
+from estructo.modelo.vistas_trabalho import VistaTrabalho, escalar, vetorial
 
 Ponto2 = tuple[float, float]
 Ponto3 = tuple[float, float, float]
@@ -201,10 +201,13 @@ def _conteudo(edificio, vista: VistaTrabalho, divisoes: int, profundidade: float
         dentro = perto <= profundidade and longe >= -profundidade
         vistas.append((p, "no plano" if dentro else "fora", None, None))
         corpos.append(solidos[p.id] if dentro else [])
-    for (p, situacao, a, b), (contorno, arestas) in zip(vistas, _corpos(corpos, vista, plano)):
+    chapas = {x.id: x for x in edificio.chapas_metalicas}
+    for (p, situacao, a, b), meus, (contorno, arestas) in zip(vistas, corpos, _corpos(corpos, vista, plano)):
         if situacao == "curva":
             c.pecas += a
             continue
+        if meus and p.tipo == CHAPA and p.id in chapas:
+            contorno = _de_frente(chapas[p.id], meus, vista, plano) or contorno
         if a is None and situacao == "fora":
             a, b = vista.no_plano(p.a)[:2], vista.no_plano(p.b)[:2]
         elif a is None:
@@ -328,6 +331,15 @@ def _corpo_da_curva(solidos, vista: VistaTrabalho, plano: str) -> tuple[tuple, t
         sombra = _sombra(vista, solidos)
         return tuple(sombra.exterior.coords)[:-1] if sombra.geom_type == "Polygon" else ()
     return _CORPOS(("sombra", plano, *map(id, solidos)), contorno, tuple(solidos)), _corpos([solidos], vista, plano)[0][1]
+
+
+def _de_frente(chapa, solidos, vista: VistaTrabalho, plano: str) -> tuple | None:
+    """O contorno da chapa vista de frente, com os recortes dela; None nas outras posições."""
+    def contorno():
+        if abs(abs(escalar(vetorial(chapa.u, chapa.v), vista.normal)) - 1.0) >= 1e-6:
+            return None
+        return tuple(vista.no_plano(chapa.ponto(*p))[:2] for p in chapa.contorno)
+    return _CORPOS(("frente", plano, *map(id, solidos)), contorno, tuple(solidos))
 
 
 def _sombra(vista: VistaTrabalho, solidos):

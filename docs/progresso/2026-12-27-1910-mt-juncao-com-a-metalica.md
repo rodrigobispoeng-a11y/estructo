@@ -7,3 +7,6 @@
 - Conferido contra a main num galpão de 812 barras: os sólidos em 28 comandos sorteados (com dobra, bisel, oblongo, escareado e peça curva) e as 2.011
   ligações geradas em 10 estados são iguais. Gerar as 2.011 em lote, na nuvem: 3,0 a 3,4 s na main, 1,8 a 2,5 s aqui.
 - Teste ajustado: em `test_edicao_direta_iu_tm3.py`, o substituto de `_pintar_fundo` aceita o pintor que a função agora recebe; o que ele confere não mudou.
+- Segunda junção, com a escada em L e em U e o piso metálico. A chapa vista de frente mostra os recortes dela, também na leitura do que o comando tocou, e a
+  grade segue sem furo. Num mezanino com piso xadrez, em grade e com requadro, tira curvada, guarda-corpo e escada em U, 32 comandos: os sólidos são os da main,
+  e o contorno das peças nas vistas também; as arestas diferem no máximo no arredondamento de 0,01 mm.

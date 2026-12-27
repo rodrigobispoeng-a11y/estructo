@@ -746,12 +746,15 @@ def _com_oblongos(edificio) -> list[ps.ParafusosMetalicos]:
 
 
 def furos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
-    """Os redondos: os lançados na chapa e os dos parafusos, sem repetir o mesmo furo nem o que é oblongo (`chapa.oblongos`)."""
+    """Os redondos: os lançados na chapa e os dos parafusos, sem repetir o mesmo furo nem o que é oblongo (`chapa.oblongos`). A grade não tem furo:
+    o parafuso dela passa entre as barras (AS.6)."""
     chapa = com_os_oblongos(edificio, chapa)
     return _sem_repetir(chapa, _furos(edificio, chapa))
 
 
 def _sem_repetir(chapa: ps.ChapaMetalica, dos_parafusos) -> list[tuple[float, float, float]]:
+    if chapa.grade:
+        return []
     saida = [tuple(map(float, f)) for f in chapa.furos]
     for f in dos_parafusos:
         if not any(math.dist(f[:2], g[:2]) < 0.002 for g in (*saida, *chapa.oblongos)):
@@ -876,7 +879,7 @@ def _solidos_da_chapa(pav: str, chapa: ps.ChapaMetalica, furos) -> list:
 
         def ponto(x, y, z):
             return chapa.ponto(*na_face[z].get((x, y), (x, y)), z)
-    return _solido(pav, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, ponto, *chapa.faixa)], area * chapa.espessura / 1000.0)
+    return _solido(pav, chapa, TIPO_CHAPA, [(list(chapa.contorno), aneis, ponto, *chapa.faixa)], area * chapa.espessura / 1000.0 * chapa.cheio)
 
 
 def contornos_dos_oblongos(chapa: ps.ChapaMetalica) -> list[list[tuple[float, float]]]:

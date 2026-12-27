@@ -2,10 +2,11 @@
 o componente virou, e depois o apaga e vê o que o «Atualizar pelo Tekla» oferece. Antes, muda um atributo por vez e anota o que cada um move, para
 conferir a tabela de `enviar_componentes`. Não salva o modelo e só tira o que pôs.
 
-    python tools/bench/tekla_componentes_daqui.py SAIDA.json [--sem-sondar] [--segunda | --terceira]
+    python tools/bench/tekla_componentes_daqui.py SAIDA.json [--sem-sondar] [--segunda | --terceira | --quarta]
 
 `--segunda` (TK.5e): a perna da solda, as talas das mesas, a viga inclinada, a viga em viga com recorte (TK.5f) e a numeração das soldas dos componentes que faltam.
 `--terceira` (TK.5g e TK.5h): a chapa simples na viga que sobe e na que desce, com duas colunas, a viga soldada de penetração e o atributo do tipo da solda.
+`--quarta` (TK.5i): a segunda coluna na chapa inclinada e o tipo da solda, mandados pelo Estructo.
 """
 import copy
 import json
@@ -20,6 +21,7 @@ from tekla_componentes_mudados import LISTAS, so_o_meu
 from estructo.modelo import comandos as cmd
 from estructo.modelo import ligacoes_modelo as lm
 from estructo.modelo.barras_metalicas import BarraMetalica
+from estructo.modelo.pecas_soldadas import FILETE, TOTAL
 from estructo.tekla import enviar_componentes as ec
 from estructo.tekla import ponte_windows as ponte
 from estructo.tekla.atualizar import planejar
@@ -67,6 +69,12 @@ TERCEIRA = (
     (128, "Welded column with stiffeners", "na mesa", (), ()),
     (144, "End plate", "na alma", (), TIPO_DA_SOLDA), (146, "Shear plate simple", "na alma", (), TIPO_DA_SOLDA),
 )
+DUAS_COLUNAS = {"colunas": 2, "passo_colunas": 70.0, "largura": 150.0, "linhas": 2, "passos": "80", "altura": None, "do_topo": None}
+QUARTA = (
+    *((146, "Shear plate simple", caso, (DUAS_COLUNAS,), ()) for caso in ("inclinada", "inclinada para baixo")),
+    *((n, nome, caso, ({"solda": TOTAL}, {"solda": FILETE, "perna": 8.0}), ({f"w{k}_type": 4, f"w{k}_type2": 4, f"w{k}_size": 0.0, f"w{k}_size2": 0.0},))
+      for n, nome, caso, k in ((144, "End plate", "na alma", 1), (146, "Shear plate simple", "na alma", 5), (1042, "Base plate", "base", 1))),
+)
 
 
 class DoTeste:
@@ -89,7 +97,7 @@ def medidas(lido, guid) -> dict:
         r[f"parafusos {k}"] = [b["diametro"], b["norma"], sorted([round(x, 1) for x in q] for q in b["pontos"])]
     nome = {p["guid"]: f"chapa {k}" for k, p in enumerate(dele["pecas"], start=1)}
     for k, s in enumerate(dele["soldas"], start=1):
-        r[f"solda {k}"] = [s.get("tipo"), s["perna"], s["perna_embaixo"], s["contorno"], [nome.get(s[q], "perfil") for q in ("principal", "secundaria")]]
+        r[f"solda {k}"] = [s.get("tipo"), s.get("tipo_embaixo"), s["perna"], s["perna_embaixo"], s["contorno"], [nome.get(s[q], "perfil") for q in ("principal", "secundaria")]]
     return r
 
 
@@ -148,7 +156,7 @@ def main():
     pasta = ponte.pasta_do_tekla()
     exe, tudo, catalogo, do_teste = tc.programa(pasta), [], ponte.catalogo(), DoTeste(antes)
     try:
-        e, casos = tc.edificio(), TERCEIRA if "--terceira" in sys.argv else SEGUNDA if "--segunda" in sys.argv else CASOS
+        e, casos = tc.edificio(), QUARTA if "--quarta" in sys.argv else TERCEIRA if "--terceira" in sys.argv else SEGUNDA if "--segunda" in sys.argv else CASOS
         x = tc.X0 + 6
         e.barras_metalicas.append(BarraMetalica("I1", id=tc.MEU + "I1", inicio=(x, 0.0, 1.0), fim=(x + 3, 0.0, 2.0), perfil="W 310 × 38,7"))
         e.barras_metalicas.append(BarraMetalica("I2", id=tc.MEU + "I2", inicio=(x, 0.0, 1.6), fim=(x - 3, 0.0, 0.6), perfil="W 310 × 38,7"))

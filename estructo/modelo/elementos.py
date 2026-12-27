@@ -150,7 +150,7 @@ def _copia_funda(self, memo):
         if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
             estado[chave] = valor
         elif tipo in _VAZIOS and not valor:                  # MT.2h
-            estado[chave] = memo[id(valor)] = tipo()
+            estado[chave] = memo.setdefault(id(valor), tipo())
         elif chave in _CAMPOS_DE_DADOS:
             estado[chave] = copia_dos_dados(valor, memo)
         else:
@@ -295,7 +295,7 @@ def _copia_da_nervura(self, memo):
         if tipo in _ATOMOS or (tipo is tuple and all(type(x) in _ATOMOS for x in valor)):
             estado[chave] = valor
         elif tipo in _VAZIOS and not valor:                  # MT.2h
-            estado[chave] = memo[id(valor)] = tipo()
+            estado[chave] = memo.setdefault(id(valor), tipo())
         elif chave == "vazios":
             estado[chave] = _copia_dos_vazios(valor, memo)
         elif chave in ("paineis", "faixas_moldadas"):

@@ -19,6 +19,7 @@ from estructo.geometria.solidos import solidos_do_edificio
 from estructo.modelo import alveolares as al
 from estructo.modelo import comandos as cm
 from estructo.modelo import contorno_lajes as cl
+from estructo.modelo import elementos as el
 from tools.bench.medir_pecas_exatas import malha
 
 
@@ -197,3 +198,15 @@ def test_pilar_e_viga_do_ponto_pela_caixa(predio, monkeypatch):
                     return i, q
         return None
     assert com[1] == [longa((x, y, 3900.0), 3500.0, 4000.0) for x, y in pontos] and any(com[1]) and None in com[1]
+
+
+def test_o_que_a_laje_toca_nao_segura_as_arvores_antigas():
+    """Cada posição da viga faz uma árvore nova: só as últimas ficam na memória."""
+    assert al._PERTO.maximo <= al._ARVORES.maximo
+
+
+def test_a_lista_vazia_repetida_continua_uma_so_na_copia():
+    vazia: list = []
+    laje = el.Laje(nome="L1", furos=vazia, cargas_lineares=vazia)
+    outra = copy.deepcopy(laje)
+    assert outra.furos is outra.cargas_lineares is not vazia

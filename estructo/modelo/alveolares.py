@@ -60,7 +60,7 @@ CHAVES = {"apoio": "pre_moldados_alveolar_apoio", "folga_pilar": "pre_moldados_a
           "recorte_minimo": "pre_moldados_alveolar_recorte_minimo", "faixa_maxima": "pre_moldados_alveolar_faixa_maxima"}
 
 
-_PERTO = Guardados(1 << 12)
+_PERTO = Guardados(1 << 6)               # MT.2h: por árvore, como em `_ARVORES`; a árvore vive enquanto está aqui
 _ARVORES = Guardados(1 << 6)             # MT.2g: a árvore dos contornos do pavimento, que o mesmo comando pede várias vezes
 _CONFERIDAS, _DISTRIBUIDOS = Guardados(1 << 8), Guardados(1 << 12)       # MT.2: mover uma viga refaz só os painéis das lajes que ela toca
 

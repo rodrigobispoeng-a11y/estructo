@@ -6,7 +6,6 @@ A viga é a W 310 × 38,7 da MET.25n (d 310, bf 165, tf 9,7 mm), de braço 0,300
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -17,7 +16,6 @@ from test_topo_e_misula_met25i import _conta
 from test_viga_na_alma_met25o import BRACO, MESA, _momento
 
 from estructo.aco import alma_fora_do_plano as af
-from estructo.aco.materiais import GAMA_A1
 from estructo.aplicacoes import misula_na_alma as na
 from estructo.aplicacoes import solda_da_misula as dm
 from estructo.aplicacoes import soldas_do_modelo as sm
@@ -145,13 +143,14 @@ def test_parede_fina_nao_atende():
 
 # --- o tubo redondo (D-4008) --------------------------------------------------------------------------------------------
 def _redondo(b: float, fy: float, t: float = T0, d0: float = D0) -> float:
-    return (0.9 if fy > 355 else 1.0) * fy * t ** 2 * (4 + 20 * (b / d0) ** 2) / 1.1 / 1000
+    """kN: NBR 16239, Tabela 3, sem o ganho 1 + 0,25η; e γn = 1,1 acima de 350 MPa (6.1.2 g)."""
+    return fy * t ** 2 * (4.4 + 22 * (b / d0) ** 2) / 1.1 / (1.1 if fy > 350 else 1.0) / 1000
 
 
 def test_o_redondo_com_o_ensaio_publicado():
-    """IPE 240 (h 240, b 120, tf 9,8 mm) soldada em tubo de 219,1 × 6 mm de 348,2 MPa: a EN 1993-1-8 dá 37 kN·m aos autores, e o ensaio, 45 (cíclico) e 52 kN·m (PMC7372386). A tabela 7.4
-    dá à ligação inteira 1 + 0,25·h/d0 vezes a de uma mesa: aqui esse ganho não entra."""
-    de_uma = af.flexao_do_redondo(0.2191, 0.006, 0.120, 348.2) * GAMA_A1 * 0.2302
+    """IPE 240 (h 240, b 120, tf 9,8 mm) soldada em tubo de 219,1 × 6 mm de 348,2 MPa: a EN 1993-1-8 dá 37 kN·m aos autores, e o ensaio, 45 (cíclico) e 52 kN·m (PMC7372386). A NBR
+    16239 (Tabela 3) sobre γa1 é a mesma conta. Ela dá à ligação inteira 1 + 0,25·h/d0 vezes a de uma mesa: aqui esse ganho não entra."""
+    de_uma = af.flexao_do_redondo(0.2191, 0.006, 0.120, 348.2) * 0.2302
     assert de_uma * (1 + 0.25 * 240 / 219.1) == pytest.approx(37.0, rel=0.02)
     assert 0.6 * 45 < de_uma < 45
 
@@ -162,8 +161,7 @@ def test_a_viga_no_tubo_redondo():
     x = _solda(v, g, "P", "V0")
     fy, P = v.aco(v.prismas[p.id][0]).fy, 20 / BRACO
     assert (_conta(x, FLEXAO).sd, _conta(x, FLEXAO).rd) == (pytest.approx(P, rel=1e-3), pytest.approx(_redondo(165, fy), rel=1e-3))
-    efetiva = 10 * T0 / D0 * 165
-    assert _conta(x, PUNCAO).rd == pytest.approx(0.6 * fy / 1.1 * T0 * 2 * efetiva / 1000, rel=1e-3)
+    assert _conta(x, PUNCAO).rd == pytest.approx(2.2 * T0 * 0.60 * fy / 1.1 * 165 / 1000, rel=1e-3)                   # Tabela 3, modo D, σ·t1 = P/b
     assert _conta(x, MESA).rd == pytest.approx(10 * T0 / D0 * fy * T0 / (345 * 9.7) * 165 * 9.7 * 345 / 1.1 / 1000, rel=1e-3)
     avisos = "; ".join(x.avisos)
     assert na.SEM_O_RECORTE in avisos and "não foi conferida" not in avisos
@@ -187,7 +185,7 @@ def test_o_que_diminui_a_parede_do_redondo():
     aco = _verificador_falso(g, {}).aco(_verificador_falso(g, {}).prismas[p.id][0])
 
     def rd(acima=(), abaixo=(), **k):
-        return af.conferir_o_redondo(-50.0, D0 / 1000, T0 / 1000, 0.165, 0.0097, aco, acima, abaixo, **k)[2].rd
+        return next(c.rd for c in af.conferir_o_redondo(-50.0, D0 / 1000, T0 / 1000, 0.165, 0.0097, aco, acima, abaixo, **k) if c.titulo == FLEXAO)
     livre = rd()
     assert rd(n=0.6) == pytest.approx((1 - 0.3 * 0.6 * 1.6) * livre) and rd(n=-0.6) == livre                      # a tração do pilar não ajuda nem atrapalha
     assert rd(acima=((af.IGUAL, 0.3003),)) == pytest.approx((1 + 0.25 * 310 / D0) / 2 * livre)                     # as duas mesas juntas: a força normal da viga
@@ -214,7 +212,7 @@ def test_a_viga_de_lado_no_redondo():
     cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.VIGA_SOLDADA, [p.id, outra.id], {"misula": lgm.SEM_MISULA})))
     com = _conta(_solda(_verificador_falso(g, {x.id: _momento(20.0) for x in (*vigas, outra)}), g, "P", "V0"), FLEXAO).rd
     fy = _verificador_falso(g, {}).aco(_verificador_falso(g, {}).prismas[p.id][0]).fy
-    assert so == pytest.approx(_redondo(165, fy), rel=1e-3) and com == pytest.approx(0.67 * so)
+    assert so == pytest.approx(5.5 / (1 - 0.81 * 165 / D0) * fy * T0 ** 2 / 1.1 / 1000, rel=1e-3) and com == pytest.approx(0.67 * so)
 
 
 def test_a_misula_no_redondo_nao_sai_atende():
@@ -339,26 +337,26 @@ def test_a_chapa_de_topo_no_redondo_avisa():
 
 
 def test_a_viga_de_tubo_fura_o_redondo_so_por_fora():
-    """EN 1993-1-8, Tabela 7.4: com a viga RHS, ou com a I de altura acima de 2·d0, a punção tem metade da resistência das outras; e com vigas dos dois lados, d0/t0 até 40."""
+    """NBR 16239, Tabela 3: com a viga de tubo retangular, 1,1·t0 no lugar de 2,2·t0; e com vigas dos dois lados, d0/t0 até 40 (6.2.1)."""
     g, p, (viga,) = _no(Y, misula=lgm.SEM_MISULA, pilar=REDONDO)
     viga.perfil = "TR 150 × 100 × 6,30"
     _com(g, lgm.VIGA_SOLDADA, [p.id, viga.id], misula=lgm.SEM_MISULA)
     v = _verificador_falso(g, {viga.id: _momento(5.0)})
     fy = v.aco(v.prismas[p.id][0]).fy
-    assert _conta(_solda(v, g, "P", "V0"), PUNCAO).rd == pytest.approx(0.6 * fy / 1.1 * T0 * 10 * T0 / D0 * 100 / 1000, rel=1e-3)
+    assert _conta(_solda(v, g, "P", "V0"), PUNCAO).rd == pytest.approx(1.1 * T0 * 0.60 * fy / 1.1 * 100 / 1000, rel=1e-3)
     aco = v.aco(v.prismas[p.id][0])
     assert [af.conferir_o_redondo(-50.0, 0.3238, 0.007, 0.165, 0.0097, aco, (), (), em_x=x)[0].ok for x in (False, True)] == [True, False]      # 46,3
 
 
-def test_a_esbeltez_que_falha_noutra_combinacao_aparece():
-    """A combinação que mais dobra a parede é sem compressão; a outra tem o pilar comprimido, e só nela o tubo passa de 70·235/fy."""
-    g, p, (b,) = _no(Y, misula=lgm.SEM_MISULA, pilar="TC 323,80 × 8,00")
-    v = _verificador_falso(g, {})
-    pilar, viga = na._apoio(v.prismas[p.id][0], np.array([0.0, 1.0, 0.0])), v.prismas[b.id][0]  # noqa: SLF001
-    v.aco = lambda q: replace(sm.Verificador.aco(v, q), fy=450.0)
-    x = na._Faixa(3.5, 0.165, 0.0097, np.array([-50.0, -10.0]))  # noqa: SLF001
-    feitas, k = na._da_alma(v, pilar, viga, 0.3078, x, [], [], np.array([0.0, 0.2]))  # noqa: SLF001
-    assert k == 0 and feitas[0].ok is False and feitas[0].rd == pytest.approx(323.8 / (70 * 235 / 450), rel=1e-6)
+def test_a_mesa_estreita_no_redondo_sai_da_faixa_da_norma():
+    """NBR 16239, Tabela 3: β de 0,4 ou mais e altura da viga até 4·d0."""
+    g, p, _b = _no(Y, misula=lgm.SEM_MISULA, pilar=REDONDO)
+    aco = _verificador_falso(g, {}).aco(_verificador_falso(g, {}).prismas[p.id][0])
+
+    def ok(b, h):
+        contas = {c.titulo: c.ok for c in af.conferir_o_redondo(-1.0, D0 / 1000, T0 / 1000, b / 1000, 0.0097, aco, (), (), h=h / 1000)}
+        return contas[af.MESA_ESTREITA], contas[af.VIGA_ALTA]
+    assert [ok(129, 310), ok(130, 1290), ok(130, 1300)] == [(False, True), (True, True), (True, False)]
 
 
 @pytest.mark.parametrize("altura", [3.367, 3.377, 3.397, 3.499, 3.500])

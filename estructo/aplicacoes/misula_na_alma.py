@@ -61,7 +61,6 @@ DUAS_NA_CHAPA = "mais de uma viga se solda na mesma chapa de topo, e a força de
 SAI_NA_BORDA = "Alma do pilar, à flexão entre a borda da chapa e o enrijecedor"
 ESPALHA_NA_CHAPA = 2.5           # espessuras da chapa, para cada lado da mesa: a distância menor em que a força dela chega aos filetes (NBR 8800, 5.7.3)
 CENTRADA = 0.05                  # do diâmetro do tubo redondo: até aí a viga conta como centrada nele
-ALTA_DEMAIS = 2.0                # diâmetros: a viga I mais alta que isso fura o tubo redondo só pela borda de fora da mesa (EN 1993-1-8, Tabela 7.4)
 DE_OUTRA = 1.0                   # kN: a força que se despreza na barra que não é viga I nem U
 
 
@@ -497,9 +496,9 @@ def _vizinhas(x: _Faixa, k: int, dela: list[_Faixa], outras: list[_Faixa]) -> li
 def _da_alma(v, pilar, viga, vao: float, x: _Faixa, dela: list[_Faixa], outras: list[_Faixa], normal: np.ndarray) -> tuple[list[lig.Conferencia], int] | None:
     """As conferências da alma e a combinação que a governa. `dela`: as outras faixas da mesma viga, com a força já somada; `outras`: as das vigas do outro lado. `normal`: no tubo, a
     compressão do pilar em cada combinação, sobre fy."""
-    p, (pe, topo), pior, medidas = _perfil(pilar), v.extremos(pilar), None, {}
+    p, (pe, topo), pior = _perfil(pilar), v.extremos(pilar), None
     da_viga = pf.perfil(viga.nome)
-    por_fora = da_viga.forma not in ("I", "U") or da_viga.h > ALTA_DEMAIS * p.h
+    por_fora = da_viga.forma not in ("I", "U")       # NBR 16239, Tabela 3; o Ue, a favor da segurança, como o tubo
     ao_lado_, em_x = _em_volta(v, pilar, viga, x.s) if isinstance(pilar, ParedeDoTubo) and pilar.redondo else (False, False)
     for k, f in enumerate(x.forca):
         if abs(f) < sm.MIUDO:
@@ -514,17 +513,15 @@ def _da_alma(v, pilar, viga, vao: float, x: _Faixa, dela: list[_Faixa], outras: 
                 else af.conferir_nos_parafusos(float(f), vao, p.tw / 1000, list(x.furos), x.d, v.aco(pilar), tuple(ao_lado))
         elif isinstance(pilar, ParedeDoTubo) and pilar.redondo:
             feitas = af.conferir_o_redondo(float(f), p.h / 1000, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]), float(normal[k]), ao_lado_,
-                                           por_fora, em_x)
+                                           por_fora, em_x, da_viga.h / 1000)
         elif isinstance(pilar, ParedeDoTubo):
-            feitas = af.conferir_a_parede(float(f), vao, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]), float(normal[k]))
+            feitas = af.conferir_a_parede(float(f), vao, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]), float(normal[k]),
+                                          p.b / 1000, "" if x.mesa is not None else da_viga.forma)
         else:
             feitas = af.conferir_a_alma(float(f), vao, p.tw / 1000, x.b, x.c, v.aco(pilar), tuple(lados[True]), tuple(lados[False]))
         if pior is None or _pior(feitas) > _pior(pior[0]):
             pior = feitas, k
-        for c in feitas:                             # a medida que falha noutra combinação não se perde
-            if c.disposicao and (c.titulo not in medidas or c.aproveitamento > medidas[c.titulo].aproveitamento):
-                medidas[c.titulo] = c
-    return pior and ([medidas.get(c.titulo, c) if c.disposicao else c for c in pior[0]], pior[1])
+    return pior
 
 
 def _em_volta(v, pilar, viga, s: float) -> tuple[bool, bool]:

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -16,7 +17,7 @@ from test_topo_e_misula_met25i import _conta
 from test_viga_na_alma_met25o import BRACO, MESA, _momento
 
 from estructo.aco import alma_fora_do_plano as af
-from estructo.aco.materiais import GAMA_A1
+from estructo.aco.materiais import ACOS, GAMA_A1
 from estructo.aplicacoes import misula_na_alma as na
 from estructo.aplicacoes import soldas_do_modelo as sm
 from estructo.geometria import ligacoes_metalicas as gl
@@ -76,7 +77,7 @@ def test_a_parede_na_solda_da_viga(giro):
     x = _solda(v, g, "P", "V0")
     fy, P = v.aco(v.prismas[p.id][0]).fy, 20 / BRACO
     assert (_conta(x, FLEXAO).sd, _conta(x, FLEXAO).rd) == (pytest.approx(P, rel=1e-3), pytest.approx(_a_mao(b0, 165, 9.7, fy), rel=1e-3))
-    puncao = 0.6 * fy / 1.1 * T * (2 * 9.7 + 2 * min(10 * T / b0 * 165, 165)) / 1000
+    puncao = 0.60 * fy * T * (2.2 * 9.7 + 2.2 * min(10 * T / b0 * 165, 165)) / 1.1 / 1000                             # NBR 16239, Tabela 22, modo D
     assert (_conta(x, PUNCAO).sd, _conta(x, PUNCAO).rd) == (pytest.approx(P, rel=1e-3), pytest.approx(puncao, rel=1e-3))
     conta = min(10 * T / b0 * fy * T / (345 * 9.7) * 165, 165)
     assert _conta(x, MESA).rd == pytest.approx(conta * 9.7 * 345 / 1.1 / 1000, rel=1e-3)
@@ -120,15 +121,15 @@ def test_a_compressao_do_pilar_enfraquece_a_parede():
 
 
 def test_mesa_quase_da_largura_do_tubo():
-    """165 mm num tubo de 180: além da flexão, as duas paredes ao lado, 2 × t·(c + 5t). A macro recusa a mesa que passa da parte plana da face; a peça lançada à mão, não."""
+    """165 mm num tubo de 180, acima de b − 2t = 161: em vez da punção, as duas paredes ao lado, 1,1·fy·t·(2·tch + 10·t) (NBR 16239, Tabela 22, modo B). A macro recusa a mesa que passa da parte plana da face; a peça lançada à mão, não."""
     g, p, _b = _reta()
     v = _verificador_falso(g, {})
     aco = v.aco(v.prismas[p.id][0])
     contas = {c.titulo: c for c in af.conferir_a_parede(-50.0, 0.161, T / 1000, 0.165, 0.0097, aco, (), ())}
     beta = 165 / 180
-    assert contas[LADOS].rd == pytest.approx(aco.fy * T * (2 * 9.7 + 10 * T) / 1.1 / 1000, rel=1e-3)
+    assert contas[LADOS].rd == pytest.approx(1.1 * aco.fy * T * (2 * 9.7 + 10 * T) / 1.1 / 1000, rel=1e-3)
     assert contas[FLEXAO].rd == pytest.approx((2 + 2.8 * beta) / math.sqrt(1 - 0.9 * beta) * aco.fy * T ** 2 / 1.1 / 1000, rel=1e-3)      # sem vão para as linhas de Johansen
-    assert contas[PUNCAO].rd == pytest.approx(0.6 * aco.fy / 1.1 * T * 2 * (9.7 + 10 * T / 180 * 161) / 1000, rel=1e-3)                 # a mesa só conta até o vão
+    assert PUNCAO not in contas
 
 
 def test_a_viga_da_outra_parede_nao_muda_esta():
@@ -257,3 +258,26 @@ def test_a_chapa_parafusada_no_tubo_se_confere():
     cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.TOPO, [p.id, b.id], {})))
     x = _solda(_verificador_falso(g, {b.id: _momento(20.0)}), g, "V0", "CH")
     assert any(c.titulo == "Parede do pilar, à flexão nos parafusos" for c in x.conferencias) and na.NO_TUBO not in "; ".join((*x.avisos, x.motivo))      # MET.25s
+
+
+def _contas(b0, lado, t, b, fy, **k):
+    aco = replace(ACOS[0], fy=fy)
+    return {c.titulo: c for c in af.conferir_a_parede(-50.0, (b0 - 2 * t) / 1000, t / 1000, b / 1000, 0.0097, aco, (), (), lado=lado / 1000, **k)}
+
+
+def test_a_faixa_em_que_a_norma_vale():
+    """NBR 16239: chapas e viga I, b/t até 30 e h/t até 35, com o tubo compacto (6.5.1.2), e mesa de metade da face ou mais (Tabela 22); viga de tubo, 36 ou 1,45·√(E/fy), e um quarto da
+    face (Tabela 7)."""
+    fina = "Espessura mínima da parede do tubo"
+    assert _contas(300, 200, 9.5, 165, 290.0, forma="I")[fina].rd == pytest.approx(300 / 30)                       # 31,6: não vale na face de 300
+    assert _contas(200, 300, 9.5, 165, 290.0, forma="I")[fina].rd == pytest.approx(300 / 35)
+    assert _contas(300, 200, 9.5, 165, 350.0, forma="I")[fina].rd == pytest.approx(300 / (1.12 * math.sqrt(200000 / 350) + 3), rel=1e-6)
+    assert _contas(300, 200, 9.5, 165, 290.0, forma="TR")[fina].rd == pytest.approx(300 / 36)
+    assert [_contas(300, 200, 12.5, b, 290.0, forma=f)[af.MESA_ESTREITA].ok for f, b in (("I", 149), ("I", 151), ("TR", 74), ("TR", 76))] == [False, True, False, True]
+    assert af.MESA_ESTREITA not in _contas(300, 200, 12.5, 100, 290.0)                                              # com chapa no meio, a tabela não a pede
+
+
+def test_o_aco_de_mais_de_350_mpa_divide_por_gama_n():
+    """NBR 16239, 6.1.2 g): 1,1 a mais."""
+    a, b = (_contas(200, 200, 12.5, 100, fy) for fy in (350.0, 420.0))
+    assert b[PUNCAO].rd == pytest.approx(a[PUNCAO].rd * 420 / 350 / 1.1) and b[FLEXAO].rd == pytest.approx(a[FLEXAO].rd * 420 / 350 / 1.1)

@@ -22,6 +22,7 @@ from estructo.aplicacoes import metalica_conjuntos as mj
 from estructo.aplicacoes import metalica_criadas as mk
 from estructo.aplicacoes import metalica_elevacoes as me
 from estructo.aplicacoes import metalica_escala as ms
+from estructo.aplicacoes import metalica_deck_detalhes as dt
 from estructo.aplicacoes import metalica_ligacoes as ml
 from estructo.aplicacoes import metalica_nos as mn
 from estructo.aplicacoes import metalica_plantas as mp
@@ -198,8 +199,11 @@ def inventario(obra: Obra) -> list[Item]:
         saida.append(Item(GRUPO_LIGACOES, vm.NOME, f"{sum(t.quantos for t in com_pinos)} pinos", frozenset(t.apoio.id for t in com_pinos)))
     for x in obra.lajes:                                                                # AS.9j
         saida.append(Item(GRUPO_MONTAGEM, dk.nome_da_planta(x, obra.lajes), f"{_dec(x.area * x.vezes, 1)} m²", frozenset(a.id for a in x.face.donos)))
+        if quantos := sum(t.quantos for t in vigas_mistas.trechos(obra.o.edificio)[0] if t.macro_id == x.macro.id and t.face == x.numero):
+            saida.append(Item(GRUPO_MONTAGEM, dk.nome_dos_pinos(x, obra.lajes), f"{quantos * x.vezes} pinos", frozenset(a.id for a in [*x.face.donos, *x.face.paralelas])))
     if obra.lajes:
-        saida.append(Item(GRUPO_LIGACOES, dk.CORTES, "Apoio interno e bordas"))
+        saida.append(Item(GRUPO_LIGACOES, dk.CORTES, "Apoios, bordas e transpasse, com as fixações"))
+        saida.append(Item(GRUPO_LIGACOES, dk.TIPICOS, "Perspectiva, pino, costura e pilar"))
     for v in mt.vistas(obra.o.eixos, obra.telhas):                                      # AS.9b
         saida.append(Item(GRUPO_MONTAGEM, v.nome, f"{v.d.p.produto.nome}, {_dec(v.area, 1)} m²"))
     for d in obra.telhas:
@@ -288,9 +292,13 @@ def _montagem_pedida(obra: Obra, nomes: set | None) -> list:
         lista = fechamentos.lista(o.edificio)[0]
         for k, x in enumerate(obra.lajes):
             if quer(nome := dk.nome_da_planta(x, obra.lajes)):
-                docs.append(dk.planta(o, x, nome, lista, _tabela, 150 + k))
+                docs.append(dk.planta(o, x, nome, lista, _tabela, 150 + 2 * k))
+            if quer(nome := dk.nome_dos_pinos(x, obra.lajes)):
+                docs.append(dk.pinos(o, x, nome, _tabela, 151 + 2 * k))
         if quer(dk.CORTES):
-            docs.append(dk.cortes(o, obra.lajes))
+            docs.append(dt.cortes(o, obra.lajes))
+        if quer(dk.TIPICOS):
+            docs.append(dt.tipicos(o, obra.lajes))
     docs += _telhamento(obra, quer)
     if quer(vm.NOME):
         docs.append(vm.documento(o.edificio, _tabela))

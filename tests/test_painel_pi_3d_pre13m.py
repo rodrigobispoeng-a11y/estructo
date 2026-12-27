@@ -260,6 +260,21 @@ def test_alca_ao_lado_da_barra_do_eixo():
         assert not [i.mensagem for i in itens if set(alcas) & set(i.ids) and i.severidade != "leve"]
 
 
+def test_alca_na_nervura_estreita_com_tres_barras_de_cima():
+    """PRE.23p: nervura 12/18, mesa de 5 e altura de 50. As barras de cima ø6,3 ficam a 0 e a 2,96 cm do eixo; com o meio diâmetro das saliências
+    (3,6 mm) e o da alça ø20, sobram 29,6 − 2 × (3,6 + 10) = 2,4 mm: a alça só cabe a 1,5 cm do eixo, entre as duas, quase encostada."""
+    from estructo.modelo import alveolares as al
+    s = al.secao_pi_por_medidas("P", largura=2.50, altura=0.50, mesa=0.05, entre=1.25, b_baixo=0.12, b_cima=0.18)
+    _p, e, _pav = com_paineis(s)
+    doc = next(d for d in ppd.documentos(e) if d.nome == "LP2")
+    c, eixos = co.do_documento(doc), doc.aplicacao["modelo_3d"]["eixos"]
+    alcas = _tela(c.barras, "ALÇA")
+    assert {b.bitola for b in alcas} == {20.0} and any(b.marca == 1 and abs(b.pontos[1][1] - y) < 1e-6 for b in c.barras for y in eixos)
+    assert [min(abs(b.pontos[0][1] - y) for y in eixos) for b in alcas] == pytest.approx([0.015] * 4)
+    itens = [i[0] if isinstance(i, tuple) else i.ocorrencia for i in pr.SessaoColisao(list(c.barras), list(c.hospedeiros), tuple(c.contatos)).itens]
+    assert not [i.mensagem for i in itens if i.severidade != "leve"]
+
+
 def test_a_alca_nao_tem_nervuras(pronto):
     from estructo.colisao.nervuras import Nervuras
     n, c = Nervuras(), co.do_documento(pronto[0].documentos[0])

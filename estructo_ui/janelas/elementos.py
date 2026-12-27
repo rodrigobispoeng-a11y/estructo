@@ -2484,10 +2484,19 @@ def descricao_chapa_metalica(objetos) -> DescricaoObjeto:
     lados = [Propriedade(c, r, "Chapa", CALCULADO, calcular=lambda o, c=c: o.texto_do_lado(c), ajuda=aviso) if aviso else
              Propriedade(c, r, "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=10.0, casas=1)
              for c, r in (("largura", "Largura"), ("altura", "Altura"))]
+    if any(o.obj.calandrada for o in objetos):               # AS.6e: a tira curvada, com as medidas dela aberta
+        from estructo.unidades import formatar_numero
+        medida = lambda rotulo, valor, casas=1: Propriedade(rotulo.lower().replace(" ", "_"), rotulo, "Chapa", CALCULADO,
+                                                   calcular=lambda o: f"{formatar_numero(valor(o.obj), casas)} mm" if o.obj.calandrada else "")
+        primeira = (medida("Espessura", lambda c: c.calandrada, 2), medida("Comprimento aberta", lambda c: 1000 * c.desenvolvida),
+                    medida("Largura", lambda c: c.espessura), medida("Raio externo", lambda c: 1000 * c.arco[0]))
+        lados = []
+    else:
+        primeira = None
     return DescricaoObjeto("Chapa metálica", "chapa_metalica", (
         Propriedade("nome", "Nome", "Identificação", TEXTO),
-        Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
-                    ajuda="Comerciais: " + ", ".join(f"{t:g}".replace(".", ",") for t in CHAPAS_COMERCIAIS) + " mm"),
+        *(primeira or (Propriedade("espessura", "Espessura", "Chapa", NUMERO, grandeza="comprimento_armadura", minimo=1.0, maximo=300.0, casas=2,
+                    ajuda="Comerciais: " + ", ".join(f"{t:g}".replace(".", ",") for t in CHAPAS_COMERCIAIS) + " mm"),)),
         *lados,
         aco,
         Propriedade("posicao", "Posição", "Chapa", ESCOLHA, opcoes=_opcoes(POSICOES), ajuda="Da espessura, em relação ao plano em que a chapa foi lançada"),
@@ -2558,10 +2567,23 @@ class AtributosChapaMetalica(_DetalheMetalico):
 def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
     from estructo.aco.fabricacao import PARAFUSOS
     from estructo.modelo.ligacoes_modelo import CLASSES, CLASSES_DE_CHUMBADOR
+    from estructo.modelo.pecas_soldadas import CHUMBADORES, FURO, PARAFUSO
     prontas = CLASSES_DE_CHUMBADOR if all(o.obj.chumbador for o in objetos) else CLASSES
     classes = dict.fromkeys((*prontas, *(o.obj.classe for o in objetos)))
+    tipo = Propriedade("objeto", "Tipo", "Identificação", ESCOLHA, opcoes=_opcoes((FURO, PARAFUSO, *CHUMBADORES)),
+                       ajuda="Furo, parafuso ou chumbador nos mesmos lugares")          # AS.7d
+    furo = Propriedade("largura_do_furo", "Diâmetro do furo", "Furos", NUMERO, grandeza="comprimento_armadura", minimo=3.0, maximo=500.0, casas=1)
+    if all(o.obj.so_furo for o in objetos):
+        return DescricaoObjeto("Furos", "parafusos", (
+            Propriedade("nome", "Nome", "Identificação", TEXTO), tipo, furo,
+            Propriedade("quantidade", "Quantidade", "Furos", CALCULADO, calcular=lambda o: str(len(o.obj.lugares))),
+            Propriedade("presas", "Nas peças", "Furos", CALCULADO, calcular=lambda o: o.get("presas")),
+            Propriedade("oblongos", "Oblongos", "Furos", CALCULADO, calcular=lambda o: o.get("oblongos"), ajuda="Muda com a ferramenta «Furo oblongo»")))
+    do_chumbador = (Propriedade("embutimento", "Embutimento", "Chumbadores", NUMERO, grandeza="comprimento_armadura", minimo=30.0, maximo=5000.0, casas=0),
+                    Propriedade("graute", "Graute", "Chumbadores", NUMERO, grandeza="comprimento_armadura", minimo=0.0, maximo=1000.0, casas=0)
+                    ) if all(o.obj.chumbador for o in objetos) else ()
     return DescricaoObjeto("Parafusos", "parafusos", (
-        Propriedade("nome", "Nome", "Identificação", TEXTO),
+        Propriedade("nome", "Nome", "Identificação", TEXTO), tipo, furo, *do_chumbador,
         Propriedade("diametro", "Diâmetro", "Parafusos", ESCOLHA, opcoes=_opcoes(PARAFUSOS)),
         Propriedade("classe", "Classe", "Parafusos", ESCOLHA, opcoes=_opcoes(classes)),
         Propriedade("quantidade", "Quantidade", "Parafusos", CALCULADO, calcular=lambda o: str(len(o.obj.lugares))),
@@ -2577,6 +2599,8 @@ class AtributosParafusosMetalicos(_DetalheMetalico):
     campo, plural = "parafusos_metalicos", "grupos de parafusos"
 
     def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "objeto":
+            return self.obj.tipo
         if chave == "oblongos":
             from estructo.modelo import pecas_soldadas as ps
             from estructo.unidades import formatar_numero
@@ -2594,7 +2618,11 @@ class AtributosParafusosMetalicos(_DetalheMetalico):
         return getattr(self.obj, chave, padrao)
 
     def campos_de(self, alteracoes: dict) -> dict:
-        return {c: v for c, v in alteracoes.items() if c in ("nome", "diametro", "classe")}
+        from estructo.aplicacoes.lancar_pecas import mudar_o_tipo
+        campos = {c: v for c, v in alteracoes.items() if c in ("nome", "diametro", "classe", "embutimento", "graute")}
+        if "largura_do_furo" in alteracoes:
+            campos["furo"] = alteracoes["largura_do_furo"]
+        return campos | (mudar_o_tipo(self.obj, alteracoes["objeto"], campos) if alteracoes.get("objeto", self.obj.tipo) != self.obj.tipo else {})
 
 
 class AtributosViga(_NaOcorrencia):

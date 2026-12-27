@@ -26,8 +26,8 @@ VERMELHO = "#C62828"                       # o do pedido da IA na janela Emitir
 EXPLICA = {
     "importar": "O modelo aberto no Tekla vira uma obra nova no Estructo: níveis, eixos, pilares, vigas, lajes e barras de aço. "
                 "O modelo do Tekla não muda.",
-    "atualizar": "Traz para este edifício o que mudou no modelo aberto no Tekla: seções, posições, furos, peças novas e as armaduras enviadas "
-                 "daqui. As cargas, os critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista e escolhe o que apagar. "
+    "atualizar": "Traz para este edifício o que mudou no modelo aberto no Tekla: seções, posições, furos, peças novas e as armaduras: as enviadas "
+                 "daqui e as feitas no Tekla. As cargas, os critérios e o que mudou só aqui ficam. Antes de aplicar, você vê a lista e escolhe o que apagar. "
                  "O modelo do Tekla não muda.",
     "enviar": "O edifício entra no modelo aberto no Tekla com peças nativas. As que já foram enviadas antes são atualizadas, sem duplicar.",
 }

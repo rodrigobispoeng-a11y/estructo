@@ -29,7 +29,7 @@ PLURAL = {CHOQUE: "Choques", REPETIDA: "Peças repetidas", PEGA: "Parafusos sem 
 EXPLICA = {
     CHOQUE: "Duas peças ocupam o mesmo lugar.",
     REPETIDA: "Peças iguais, uma em cima da outra: a lista de material conta as duas.",
-    PEGA: "O parafuso não prende duas peças, ou é curto para a espessura.",
+    PEGA: "O parafuso não prende duas peças, ou é curto para a espessura, ou o furo ficou fora das peças.",
     BORDA: "O centro do furo está a menos da borda que a NBR 8800, 6.3.11, permite.",
     ESPACAMENTO: "Centros a menos de 2,7 diâmetros, o mínimo da NBR 8800, 6.3.9.",
     CHAVE: "O parafuso não entra ou a chave não gira em nenhum dos lados.",
@@ -444,7 +444,7 @@ class _Conferencia:
         inclinadas = [x for i in self.inclinadas for x in self.prismas[i]]
         todos = [x for xs in self.prismas.values() for x in xs] if inclinadas else None
         self.parafusos: list[_Parafuso] = []
-        for g in edificio.parafusos_metalicos:
+        for g in (g for g in edificio.parafusos_metalicos if not g.so_furo):        # AS.7d: o furo sem parafuso não tem o que montar
             try:
                 self.parafusos += [self._parafuso(g, p) for p in (self._pegas(g, todos) if g.lugares else ())]
             except _FALHAS:
@@ -830,6 +830,10 @@ class _Conferencia:
         from estructo.aco.fabricacao import PARAFUSOS
         sem_prisma = [c for c in self.corpos if c.id not in self.prismas]          # a viga de eixo quebrado e o concreto: a pega não os vê
         self.presos: dict[str, set[str]] = defaultdict(set)                         # grupo → as peças que ele prende
+        for g in (g for g in self.e.parafusos_metalicos if g.so_furo and g.lugares):          # AS.7d
+            for x in self._pegas(g, None):
+                if not x.trechos:
+                    self._anotar(PEGA, (g.id,), "o furo não atravessa peça nenhuma", x.cabeca)
         for q in self.parafusos:
             g, ids = q.grupo, tuple(dict.fromkeys(t[0] for t in q.trechos))
             self.presos[g.id] |= set(ids)

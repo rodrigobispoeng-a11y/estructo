@@ -72,6 +72,9 @@ def cargas_do_edificio(edificio) -> list[tuple[str, Any, Any]]:
             saida.append((f"{pav.nome}, {c.nome}", c, _ParcelaPontual(c, c.natureza)))
     for n in getattr(edificio, "nos_metalicos", ()):      # MET.20g
         saida += [(f"nó {n.nome}", n, c) for c in n.cargas]
+    for x in (*getattr(edificio, "barras_metalicas", ()), *edificio.pilares, *(v for p in edificio.pavimentos for v in p.vigas)):      # MET.35
+        saida += [(x.nome, x, c) for c in getattr(x, "cargas_3d", ())]
+    saida += [(c.nome, c, c) for c in getattr(edificio, "cargas_de_plano", ())]
     return saida
 
 

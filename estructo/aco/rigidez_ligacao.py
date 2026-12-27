@@ -16,6 +16,7 @@ LIMITE_ROTULADA, LIMITE_RIGIDA, LIMITE_RIGIDA_BASE = 0.5, 25.0, 30.0            
 MOMENTO_MINIMO = 0.01                                        # do momento de escoamento da barra: abaixo disso não há rigidez a medir
 GIRO_CONTRARIO = 0.2                                         # do giro do limite de rígida: até aí é resíduo do desconto das barras
 SEM_TORCAO = 1e-6
+DESVIADA = 0.05
 XZ, XY = "XZ", "XY"
 
 
@@ -30,6 +31,12 @@ class Secao:
     avz: float
     wy: float
     wz: float
+    iyz: float = 0.0
+
+    @property
+    def desviada(self) -> bool:
+        """Os eixos da barra não são os principais, como na cantoneira: um momento num plano gira a barra também no outro."""
+        return abs(self.iyz) > DESVIADA * min(self.iy, self.iz)
 
 
 @dataclass
@@ -87,9 +94,10 @@ def secao_do_corte(paredes: list[tuple[np.ndarray, np.ndarray, float]], origem: 
     proprio = area[:, None] * (comp[:, None] ** 2 * u ** 2 + t[:, None] ** 2 * n ** 2) / 12               # em y² e z²
     cg = area @ meio / area.sum()
     iz, iy = (proprio + area[:, None] * (meio - cg) ** 2).sum(axis=0)
+    iyz = float((area * (comp ** 2 * u[:, 0] * u[:, 1] + t ** 2 * n[:, 0] * n[:, 1]) / 12 + area * (meio - cg).prod(axis=1)).sum())
     q = np.abs(p - cg).max(axis=(0, 1))
     return Secao(float(area.sum()), float(iy), float(iz), float((comp * t ** 3).sum() / 3), *(float((area * np.abs(u[:, k])).sum()) for k in (0, 1)),
-                 float(iy / q[1]), float(iz / q[0]))
+                 float(iy / q[1]), float(iz / q[0]), iyz)
 
 
 def _balanco(s: Secao, L: float, e: float) -> np.ndarray:

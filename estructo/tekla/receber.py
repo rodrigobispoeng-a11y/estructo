@@ -10,7 +10,7 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
@@ -20,6 +20,7 @@ from estructo.geometria.solidos_calice import ENCHIMENTO
 from estructo.modelo import Edificio, Pavimento
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo.elementos import Eixo, Escada, Laje, LancePilar, Pilar, Viga
+from estructo.modelo.perfis_metalicos import flexivel
 from estructo.tekla import perfis as tp
 from estructo.tekla import helicoidal, receber_componentes, receber_fundacoes, receber_ligacoes
 from estructo.tekla.vinculo import chave_da_peca, guardar, identificar, ligada
@@ -275,7 +276,7 @@ class _Leitura:
                 self.chapas.append(p)
                 return
             perfil, igual = tp.perfil_do_estructo(p.dados, self.itens.get(nome))
-            if not perfil:
+            if not perfil or flexivel(perfil) and not p.tipo.startswith("Barra"):          # MET.39: a redonda solta do Tekla pode ser chumbador ou pino
                 self.fora["peças de aço com perfil que o Estructo não tem"] += 1
                 return
             if not igual:
@@ -846,6 +847,8 @@ class _Leitura:
                 giro = bm.giro_para(a, b, self._altura_do_aco(p, a, b))
                 barra = bm.BarraMetalica(p.nome or "Barra", inicio=a, fim=b, perfil=p.secao[1], angulo=round(giro, 9) + 0.0,
                                          funcao=funcao if funcao in bm.FUNCOES else bm.FUNCOES[0])
+                if extremos := bm.do_tirante(barra.perfil):                        # MET.39
+                    barra = replace(barra, **extremos, funcao=barra.funcao if barra.funcao in bm.FLEXIVEIS else bm.PASSAM[0])
                 self.origem[barra.id] = [p]
                 self.e.barras_metalicas.append(barra)
         self._numerar(self.e.barras_metalicas, bm.PREFIXO, [(b.id, tuple((q + r) / 2 for q, r in zip(b.inicio, b.fim))[:2])

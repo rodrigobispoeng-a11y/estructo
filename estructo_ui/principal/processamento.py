@@ -2330,8 +2330,9 @@ class ProcessamentoMixin:
         self._calculadora_perfil_metalico = _mostrar_e_calcular(vigiar_verificacao(CalculadoraPerfilMetalico(calcular_ao_abrir=False)))
         return self._calculadora_perfil_metalico
 
-    def abrir_calculadora_ligacao_metalica(self):
-        """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular. Nada entra no projeto."""
+    def abrir_calculadora_ligacao_metalica(self, tipo: str = ""):
+        """MET.13: calculadora de ligação metálica por elementos finitos (NBR 8800:2024). Abre na modelagem, sem calcular, já no `tipo` pedido.
+        Nada entra no projeto."""
         from PySide6.QtCore import Qt
 
         from estructo_ui.janelas.calculadora_ligacao_metalica import CalculadoraLigacaoMetalica
@@ -2340,6 +2341,8 @@ class ProcessamentoMixin:
         c.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         eu, ref = weakref.ref(self), weakref.ref(c)
         c.destroyed.connect(lambda *_: eu() is not None and eu()._esquecer_calculadora_ligacao_metalica(ref()))
+        if tipo:
+            c.tipo.setCurrentIndex(c.tipo.findData(tipo))
         c.show()
         return c
 

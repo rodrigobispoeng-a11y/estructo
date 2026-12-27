@@ -8,7 +8,6 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSpinBox, QToolButton, QVBoxLayout,
                                QWidget)
 
@@ -29,7 +28,8 @@ from estructo_ui.tema.qt import icone
 from estructo_ui.vista_trabalho import ajuste as aj
 from estructo_ui.vista_trabalho import ligar as lgr
 from estructo_ui.vista_trabalho import quadro as qd
-from estructo_ui.vista_trabalho.quadro3d import MOVER, NO, Quadro3D
+from estructo_ui.vista_trabalho.fita import acao_da_fita
+from estructo_ui.vista_trabalho.quadro3d import DE_CARGA, MOVER, NO, Quadro3D
 
 EM_3D = "3d"                                    # o que o item «Estrutura 3D» da árvore guarda
 SO_3D = (NO, MOVER)
@@ -59,12 +59,12 @@ class _Carga(QFrame):
         grade.setContentsMargins(6, 6, 6, 6)
         self.caso = CampoEscolha(casos, f"{carga.natureza}|{carga.caso}")          # texto: o Qt devolve tupla como lista
         self.caso.escolhaAlterada.connect(lambda _v: self.mudou.emit())
-        tirar = QToolButton(icon=icone("apagar"), toolTip="Tira esta carga")
-        tirar.clicked.connect(lambda: self.sair.emit(self))
+        self.tirar = QToolButton(icon=icone("apagar"), toolTip="Tira esta carga")
+        self.tirar.clicked.connect(lambda: self.sair.emit(self))
         grade.setColumnStretch(1, 1)
         grade.setColumnStretch(3, 1)
         grade.addWidget(self.caso, 0, 0, 1, 3)
-        grade.addWidget(tirar, 0, 3)
+        grade.addWidget(self.tirar, 0, 3)
         self.campos = {}
         for k, c in enumerate(nm.COMPONENTES):
             campo = CampoNumerico("forca" if c[0] == "f" else "momento", getattr(carga, c), casas=2)
@@ -74,6 +74,9 @@ class _Carga(QFrame):
             grade.addWidget(QLabel(ROTULOS[c]), linha, coluna)
             grade.addWidget(campo, linha, coluna + 1)
             self.campos[c] = campo
+
+    def sem_lixeira(self) -> None:
+        self.tirar.hide()
 
     def carga(self) -> nm.CargaNoNo:
         natureza, _barra, caso = self.caso.valor().partition("|")
@@ -269,8 +272,8 @@ class PainelNos(QFrame):
 class Modo3D:
     """A parte 3D da janela. Usa dela: edificio, projeto, executor, campos, selecao, quadro_plano, vista e os avisos."""
 
-    def _montar_3d(self, barra, grupo, antes) -> None:
-        """As ferramentas, o quadro e o painel. `antes`: a ação da barra antes da qual entram as do 3D."""
+    def _montar_3d(self, grupo) -> None:
+        """As ferramentas, o quadro e o painel."""
         self.em_3d = False
         self.quadro_3d = Quadro3D()
         self.quadro_3d.pontosMarcados.connect(self._pontos_marcados_3d)
@@ -281,15 +284,11 @@ class Modo3D:
         self.quadro_3d.cursorMudou.connect(lambda t: self.rotulo_cursor.setText(t))
         self.quadro_3d.rotulo_do_traco = self._rotulo_do_traco
         for nome, texto, desenho in ((NO, "Nó", "no_metalico"), (MOVER, "Mover nó", "mover")):
-            acao = grupo.addAction(QAction(icone(desenho), texto, self, checkable=True, toolTip=INSTRUCAO[nome]))
-            acao.triggered.connect(lambda _=False, n=nome: self.usar(n))
-            barra.insertAction(antes, acao)
-            acao.setVisible(False)
-            self.acoes[nome] = acao
-        self.acao_tabela = QAction(icone("tabela_cargas"), "Tabela de nós", self, visible=False,
-                                   toolTip="Todos os nós com as coordenadas e o vínculo. Aceita colar de uma planilha.")
-        self.acao_tabela.triggered.connect(self.abrir_tabela)
-        barra.insertAction(antes, self.acao_tabela)
+            self.acoes[nome] = acao_da_fita(self, texto, desenho, INSTRUCAO[nome], lambda n=nome: self.usar(n), grupo)
+            self.acoes[nome].setVisible(False)
+        self.acoes["tabela_nos"] = acao_da_fita(self, "Tabela de nós", "tabela_cargas",
+                                                "Todos os nós com as coordenadas e o vínculo. Aceita colar de uma planilha.", self.abrir_tabela)
+        self.acoes["tabela_nos"].setVisible(False)
         self.painel_nos = PainelNos()
         self.painel_nos.aplicarNo.connect(self.aplicar_no)
         self.painel_nos.mover.connect(lambda destino: self.mover_no(self.painel_nos.pontos[0], destino))
@@ -325,7 +324,7 @@ class Modo3D:
         self.legenda_mapa.criterioEscolhido.connect(self.colorir_por)
         self.legenda_mapa.classeLigada.connect(self._ligar_classe)
         self.legenda_mapa.fecharPedido.connect(lambda: self.colorir_por(""))
-        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes, QLabel(" Cores"), self.escolha_das_cores):
+        for w in (QLabel(" Nível"), self.nivel, QLabel("Plano livre"), self.plano, self.caixa_nomes, QLabel(" Cores"), self.escolha_das_cores, self.filtro_de_casos):
             linha.addWidget(w)
         linha.addStretch(1)
         return self.opcoes_3d
@@ -378,7 +377,7 @@ class Modo3D:
             self.acoes[nome].setVisible(not em_3d)
         for nome in SO_3D:
             self.acoes[nome].setVisible(em_3d)
-        self.acao_tabela.setVisible(em_3d)
+        self.acoes["tabela_nos"].setVisible(em_3d)
         self.opcoes_3d.setVisible(em_3d)
         self.painel_nos.setVisible(em_3d)
         self._mostrar_ou_nao_propriedades()
@@ -388,10 +387,13 @@ class Modo3D:
         if em_3d and self.painel.isVisible():
             self.macro, self.tipo_da_macro = None, ""
             self.painel.hide()
-        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, *SO_3D, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
+        if em_3d and ferramenta not in (qd.SELECIONAR, qd.BARRA, qd.TIRANTE, *SO_3D, *DE_CARGA, lgr.LIGAR, *lgm.TIPOS, *aj.FERRAMENTAS):
             ferramenta = qd.BARRA
-        if not em_3d and ferramenta in SO_3D:
+        if not em_3d and ferramenta in (*SO_3D, *DE_CARGA):
             ferramenta = qd.SELECIONAR
+        # MET.38; o enrijecedor da biblioteca é só do 3D, e a escada, só das vistas planas
+        if self.modelo is not None and not self.modelo.por_pontos and (em_3d or self.modelo.tipo != lgm.ENRIJECEDORES):
+            ferramenta = self.modelo.id
         self.usar(ferramenta)
 
     def _mostrar_3d(self, enquadrar: bool) -> None:
@@ -407,6 +409,7 @@ class Modo3D:
         existem = [n.ponto for n in e.nos]
         self.quadro_3d.nos_escolhidos = [p for p in self.quadro_3d.nos_escolhidos if any(math.dist(p, q) <= nm.MESMO_NO for q in existem)]
         self.definir_selecao(self.selecao)
+        self._reler_carga()                              # MET.35
 
     def _mudar_nivel(self, cota) -> None:
         self.quadro_3d.cota = float(cota)
@@ -526,7 +529,8 @@ class Modo3D:
     def _previa_da_copia(self) -> None:
         if self.ajuste or self.tipo_da_ligacao or self.ligacao is not None:            # a prévia é da ferramenta em uso
             return
-        copia = self.painel_nos.copia() if self.em_3d and self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
+        copia = self.painel_nos.copia() if self.em_3d and self.painel_cargas.isHidden() and \
+            self.painel_nos.das_barras.isVisibleTo(self.painel_nos) else None
         self.quadro_3d.previa = []
         if copia is not None and math.hypot(*copia[0]) > bm.COMPRIMENTO_MINIMO:
             vetor, vezes = copia

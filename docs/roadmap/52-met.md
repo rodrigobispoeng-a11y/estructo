@@ -77,7 +77,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   chapa, parafuso e solda com a conta e memorial em PDF
 - [x] MET.13b Detalhe da ligação em DXF: elevação, corte, chapas soltas com os furos cotados, soldas, lista de materiais (D-3232)
 - [x] MET.13c Animação da ligação de zero à carga que ela leva, e do modo de flambagem, com gravação em GIF
-- [ ] MET.13d Cortes e enrijecedores livres na calculadora
+- [x] MET.13d Cortes e enrijecedores livres na calculadora, com o Morris: em qualquer barra ou chapa da ligação, na análise, no 3D, no detalhe em DXF e no memorial (D-3351)
 - [x] MET.13e Cargas do caso em 3D na seção de corte de cada barra: normal, cortantes, fletores e torsor, na modelagem, na verificação, na animação e no memorial
 - [x] MET.13f Mudar a carga clicando na seta, no arco ou no valor, no 3D da ligação, e reação nas barras presas depois de calcular
 - [x] MET.14a Cantoneiras de abas iguais na alma da viga, parafusadas na viga e na mesa do pilar (D-3055)
@@ -91,9 +91,17 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - Catálogo das ligações do Tekla (pedido do Eng. Rodrigo, 25/12/2026), em `docs/inventario/ligacoes-tekla.md`; um bloco por vez, na ordem:
 - [x] MET.14g Vigas dos dois lados do apoio: pilar ou viga de apoio com uma viga de cada lado, na mesma conta (10 componentes) (D-3236)
 - [x] MET.14h Mísula, joelho e cumeeira: pórtico de galpão (5 componentes) (D-3350)
-- [ ] MET.14i Ligação rígida com chapas de mesa: chapas nas mesas soldadas ou parafusadas, reforço da alma do pilar (10 componentes)
-- [ ] MET.14j Contraventamentos: chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador (14 componentes)
-- [ ] MET.14k Apoio por assento: viga sobre o pilar, cantoneira de assento, console (20 componentes)
+- [x] MET.14i Ligação rígida com chapas de mesa: chapas nas mesas soldadas ou parafusadas, tampa do pilar, reforço da alma do pilar (5 componentes) (D-3352, D-3353)
+- [ ] MET.14i2 Chapa de topo com chapas de mesa, em viga com viga e no pilar (4 componentes; depois do MET.28f)
+- [x] MET.14j Contraventamentos: chapa no canto entre viga e pilar ou base, cruzamento do X, barra redonda com esticador (14 componentes) (D-3354, D-3355, D-3356)
+- [x] MET.14j2 Contraventamento com vigas dos dois lados do pilar, diagonais dos dois lados da base e chapa que contorna o pilar (58) (D-4020, D-4021)
+- [ ] MET.14j3 Contraventamentos na macro do 3D (depois da chapa de nó do MET.22b e da macro do assento do MET.14k2)
+- [ ] MET.14j4 Contraventamentos, o que ficou: nervuras na chapa (165), cantoneira entre a chapa e o pilar (57), medida sugerida que afasta a diagonal íngreme das porcas da chapa de topo
+- [x] MET.14k Apoio por assento: cantoneira de assento, console, chapa grossa e viga por cima do pilar ou de outra viga (21 componentes) (D-3357, D-3358, D-3359)
+- [x] MET.14k2 Assento: duas vigas na mesma tampa (39) e viga inclinada em console, chapa grossa e tampa do pilar (37) (D-4030, D-4031)
+- [x] MET.14k3 Assento no 3D: macros da viga em assento e da viga sobre o apoio, e o assento calculado importado do nó do projeto (D-4032)
+- [ ] MET.14k4 Assento, os raros: cantoneira dobrada no ângulo e furo oblongo (74, 75), grampos (36), chapa de topo sobre console (97, perfil HQ), dois perfis lado a lado (28), cumeeira em cima do pilar; «Assento» e «Sobre o apoio» entre as ligações que «Ligar peças» oferece
+- [ ] MET.14k5 Viga sobre o apoio como nó das ligações do projeto (esforços, cálculo e importação) e viga inclinada em console a partir do nó; desenho próprio da cantoneira de assento soldada, com os furos
 - [ ] MET.14l Emendas de pilar, cantoneira e viga caixão: contínuas ou de topo (15 componentes)
 - [ ] MET.14m Variantes da chapa simples: altura total, soldada na mesa, com enrijecedor, perfil T (26 componentes)
 - [ ] MET.14n Bases reforçadas: com nervuras, de barra de seção variável, de apoio (8 componentes)
@@ -354,6 +362,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.10c Escada marinheiro: força de quem sobe no perfil que a segura (flexão, alma e mesa) e solda da travessa no pilar (D-3810 a D-3812)
 - [x] AS.10e Escada marinheiro: travessa que alcança as mesas do pilar alto e escada fora do eixo do pilar
 - [x] AS.10f Escada marinheiro: parede do pilar em tubo ou U sob a travessa e torção dos perfis que a seguram (D-3813, D-3814)
+- [x] AS.11b [validação] Escadas na biblioteca por categoria (pedido do Eng. Rodrigo, 27/12/2026: macros de escada como no Advance Steel): reta, marinheiro e
+  helicoidal com figura, código, procura, favoritas, padrões do usuário e a instrução de cada clique; a em L e a em U entram depois do ok da AS.11a. Pronto com ok visual
 - [x] AS.10g Escada marinheiro: flecha dos perfis e pilar treliçado inteiro com quem sobe, e solda do braço direto no perfil (D-3815 a D-3817)
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
 - [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
@@ -378,6 +388,18 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.36 Ligar peças clicando em ordem e Enter, e mudar a ligação no desenho, como no Advance Steel (pedido do Eng. Rodrigo, 26/12/2026): alças que puxam a
   chapa com as linhas de parafusos se refazendo ao vivo, cotas que se digitam no lugar e − e + de linhas e colunas, no plano e no 3D (D-3840 a D-3842). Pronto com ok visual
 - [x] MET.36b No desenho: clicar na solda e mudar a perna, choques em vermelho durante o arraste, acrescentar enrijecedor sem sair do 3D (D-3843). Pronto com ok visual
+- [x] MET.36c Enrijecedor: o cursor prende nas mesas da viga inclinada e da de altura variável que chegam, e a posição se digita na cota do desenho, do começo ou do fim da peça (D-3844). Pronto com ok visual
+- [x] MET.38 [validação] Biblioteca de ligações por categoria, como no Advance Steel (pedido do Eng. Rodrigo, 26/12/2026): 51 figuras em 9 categorias; a linha de
+  comando pede os perfis na ordem, recusa o que não serve e o último clique cria
+- [x] MET.38c [validação] Código fixo de cada ligação, procura por código ou nome, favoritas e padrões do usuário dentro de cada categoria (pedidos do
+  Eng. Rodrigo, 26/12/2026)
+- [ ] MET.38b Macros no 3D para as três que só a calculadora tem: chapas nas mesas da viga, cruzamento em X e chapa em volta do pilar na horizontal
+- [ ] MET.39 [validação] Tirante flexível de barra redonda (pedido do Eng. Rodrigo, 27/12/2026): série no catálogo, botão nas duas ribbons, macros, tração na
+  barra e na rosca, e em cada combinação afrouxa o que ficaria comprimido (D-4300 a D-4302)
+- [ ] MET.39b Chapa de ponta e esticador do tirante no 3D e nas pranchas, a partir da calculadora (MET.14j); cabo de aço; reações das fundações com os tirantes frouxos
+- [x] MET.37 Folhas metálicas pelo projeto de exemplo e pelo manual do SENAI, um elemento de cada vez (pedido do Eng. Rodrigo, 26/12/2026): viga, pilar,
+  conjunto, tesoura com banzos em U, chapa, chumbador, contraventamento, base e plantas aprovados; faltam o ok das elevações e da perspectiva (D-3830)
+- [ ] MET.37b Terça, escada e telhas nas folhas pelo exemplo e pelo manual, depois dos ramos do suporte da terça, da escada e do telhamento
 
 **K. Perfis especiais no lançamento (AS.4, pedido do Eng. Rodrigo de 25/12/2026: ferramentas do Advance Steel)**
 
@@ -408,3 +430,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9i9 Barra metálica solta apoiada em viga de concreto na flecha e na fissuração da viga (D-4360)
 - [ ] AS.4d Ligações da dupla cantoneira: chapa de nó entre as duas, espaçadoras como peças; compostos no Tekla; dois U laminados
 - [x] AS.9l4 Cantoneira que trabalha como viga: com carga no vão fica «não verificada», em vez de sair com aproveitamento zero (D-4125)
+
+**L. Cargas sobre a estrutura (pedido do Eng. Rodrigo, 26/12/2026: «carga em nó, barras e planos, igual ao CYPE 3D»)**
+
+- [x] MET.35 Grupo «Cargas na estrutura»: carga em nó, em barra (uniforme, em faixa, triangular, trapezoidal, concentrada e momento, em qualquer
+  direção) e em plano, repartida pelas peças; desenho e edição no 3D, filtro por caso com caixas de marcar, peso próprio dos perfis à vista e tabela com a soma (D-3590 a D-3592). Pronto com ok visual
+- [x] MET.35c [validação] Barras do plano que não recebem a carga: escolha por clique ou janela na carga em plano, tracejadas no 3D (D-4310)
+- [x] MET.35d [validação] Flambagem por barra: KLx, KLy, KLz e Lb da mesa de cima e da de baixo, no automático ou digitados (D-4311)
+- [ ] MET.35b Temperatura na barra, carga por m² variável no plano, deslocamento imposto no nó e ida das cargas ao TQS

@@ -86,8 +86,8 @@ def _lugares_de(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> list[lp.Lugar]:
 
 
 def tem_as_duas(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
-    """Se algum nó da ligação tem as duas vigas opostas, no mesmo nível, para a mesma conta."""
-    return bool(lp.opostas(_lugares_de(leitura, x)))
+    """Se algum nó da ligação tem as duas vigas opostas, no mesmo nível, para a mesma conta. O assento se calcula de um lado só."""
+    return x.entrada["tipo"] in lt.COM_OUTRA and bool(lp.opostas(_lugares_de(leitura, x)))
 
 
 def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
@@ -104,7 +104,8 @@ def falta_o_outro_lado(leitura: Leitura, x: lgp.LigacaoDeProjeto) -> bool:
 
 
 # --- a entrada da calculadora -------------------------------------------------------------------------------------------
-def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | None = None, outra: dict | None = None) -> tuple[dict[str, tuple], dict[str, tuple]]:
+def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | None = None, outra: dict | None = None,
+           tipo: str = lt.TOPO) -> tuple[dict[str, tuple], dict[str, tuple]]:
     """Os casos que governam no grupo, e os da viga oposta em cada um quando há viga dos dois lados do apoio; vazios quando falta o esforço de algum
     lugar ou não há esforço que dimensione. `barra`: a principal da entrada. `lado` e `outra`: de cada lugar e a viga do lado 1, com detalhes diferentes."""
     demandas = [leitura.demanda(x) for x in lugares]
@@ -120,7 +121,7 @@ def _casos(leitura: Leitura, lugares: list[lp.Lugar], barra: dict, lado: dict | 
     por_nome, nome = dict(zip(nomes, demandas)), {x.pecas: n for x, n in zip(lugares, nomes)}
     na_alma = lugares[0].no in (lgp.ALMA, lgp.VIGA)
     if outra is None:
-        pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in lp.opostas(lugares)]
+        pares = [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in (lp.opostas(lugares) if tipo in lt.COM_OUTRA else ())]
         return lp.casos_dos_dois_lados(por_nome, pares, rd, na_alma=na_alma, trocam=not any(a.baixos for a in lugares)) if pares else (lp.casos_de_calculo(por_nome, rd, fora=lp.desvio(barra["perfil"])), {})
     pares = [sorted(par, key=lambda q: lado[q[0].pecas]) for par in lp.opostas(lugares, lp.MESMO_PAINEL) if lado[par[0][0].pecas] != lado[par[1][0].pecas]]
     return lp.casos_dos_dois_lados(por_nome, [((nome[a.pecas], i), (nome[b.pecas], j)) for (a, i), (b, j) in pares], rd,
@@ -163,16 +164,16 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
         p.casos = {"": SEM_CARGA}
         p = _com_a_outra(p, dif, aco(dif.perfis[1]))
     principal, da_outra = (pilar if x.no == lgp.BASE else viga), p.outra and {"perfil": p.outra.viga.secao.nome, "aco": p.outra.viga.aco.nome}
-    p.casos, outro = _casos(leitura, lugares, {"perfil": principal.secao.nome, "aco": principal.aco.nome}, lado, da_outra)
+    p.casos, outro = _casos(leitura, lugares, {"perfil": principal.secao.nome, "aco": principal.aco.nome}, lado, da_outra, tipo)
     origem = lgp.DO_PORTICO if p.casos else lgp.DE_EXEMPLO
     if not p.casos:
         p.casos = {"ELU 1": (-300.0, 0.0, -30.0, 0.0, 60.0, 0.0) if x.no == lgp.BASE else (-20.0, 0.0, 0.0, 0.0, -60.0, 0.0) if x.no == lgp.CUMEEIRA else
-                   (0.0, 0.0, -60.0, 0.0, 0.0 if tipo in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS) or x.no == lgp.VIGA else 60.0, 0.0)}
+                   (0.0, 0.0, -60.0, 0.0, 0.0 if tipo in (lt.CHAPA_SIMPLES, lt.CANTONEIRAS, lt.ASSENTO) or x.no == lgp.VIGA else 60.0, 0.0)}
     outro = outro or {c: SEM_CARGA for c in p.casos}                           # a de exemplo vai sem carga: o momento dela aliviaria o painel
     if dif is not None:
         p.outra = replace(p.outra, casos=outro, vao=vao_do_grupo(leitura, [q for q in lugares if lado[q.pecas]]))
     entrada = gd.guardar(p, vao=vao_do_grupo(leitura, [q for q in lugares if not lado[q.pecas]]))
-    if dif is None and lp.opostas(lugares):
+    if dif is None and tipo in lt.COM_OUTRA and lp.opostas(lugares):
         gd.por_a_outra(entrada, outro)
     return entrada, origem
 
@@ -317,7 +318,7 @@ def por_nos(leitura: Leitura, x: lgp.LigacaoDeProjeto, listas) -> lgp.LigacaoDeP
 def _casos_da(leitura: Leitura, x: lgp.LigacaoDeProjeto, lugares: list[lp.Lugar]) -> tuple[dict, dict]:
     """Os de `lugares`, com as barras e os lados de `x`."""
     lado = {tuple(q.pecas): q.lado for q in x.lugares} if x.dois_detalhes else None
-    return _casos(leitura, lugares, x.entrada["pilar" if x.no in (lgp.BASE, lgp.TRELICA) else "viga"], lado, x.entrada["outra"]["viga"] if lado else None)
+    return _casos(leitura, lugares, x.entrada["pilar" if x.no in (lgp.BASE, lgp.TRELICA) else "viga"], lado, x.entrada["outra"]["viga"] if lado else None, x.entrada["tipo"])
 
 
 def _dar_os_lados(leitura: Leitura, y: lgp.LigacaoDeProjeto, antigos: dict[tuple, int], tinha: bool) -> None:
@@ -328,6 +329,8 @@ def _dar_os_lados(leitura: Leitura, y: lgp.LigacaoDeProjeto, antigos: dict[tuple
     if any(q is None or not q.calculavel for q in lugares):
         return                                       # quem relê diz o que falta
     lado, dif = lp.lados(lugares, antigos)
+    if dif is not None and y.entrada.get("contra"):
+        raise lm.LigacaoInvalida(f"{y.nome}: o contraventamento ainda não se faz com viga dos dois lados do pilar")
     for q in y.lugares:
         q.lado = lado[tuple(q.pecas)]
     if tinha and dif is None:
@@ -357,7 +360,12 @@ def _um_lado(entrada: dict, lado: int) -> dict:
     return e
 
 
+COM_OUTRA_LIGACAO = "crie outra ligação para eles, com os esforços digitados"
+
+
 def _somar_casos(entrada: dict, casos: dict, outro: dict, detalhe_proprio: bool = False) -> None:
+    if entrada.get("contra") and any(len(v) != len(w) for v in casos.values() for w in entrada["casos"].values()):
+        raise lm.LigacaoInvalida(f"a ligação tem contraventamento, e a força das diagonais nos nós que entram não vem do pórtico: {COM_OUTRA_LIGACAO}")
     zero, dela = SEM_CARGA, dict(gd.casos_da_outra(entrada))
     junto = lambda nome, v, o: tuple(round(float(c), 3) for c in (*v, *o.get(nome, zero)))  # noqa: E731
     ja = {junto(nome, v, dela) for nome, v in entrada["casos"].items()}
@@ -490,9 +498,12 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False) -
         gd.por_a_outra(entrada, dela if tem_as_duas(leitura, y) else {})
         if "outra" not in entrada:                   # a viga que fica pode ser qualquer das duas: os esforços da oposta viram casos dela
             _somar_casos(entrada, {k: v for k, v in dela.items() if any(v)}, {})
-    vai_ler = (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None
+    vai_ler = not entrada.get("contra") and (do_portico or y.origem != lgp.DIGITADOS) and leitura.esforcos is not None
     _virar(y, entrada, lugares, vai_ler)
-    if vai_ler:
+    if entrada.get("contra"):                                # a força das diagonais é digitada, e os esforços da viga são os do mesmo caso dela
+        if do_portico:
+            raise lm.LigacaoInvalida(f"{x.nome}: a ligação tem contraventamento, e a força das diagonais não vem do pórtico: atualize os esforços à mão, na calculadora")
+    elif vai_ler:
         casos, outro = _casos_da(leitura, replace(y, entrada=entrada), lugares)
         if casos:
             if not _mesmos(casos, outro, entrada):
@@ -592,7 +603,7 @@ def _mesmos(casos: dict, oposta: dict, entrada: dict) -> bool:
         return False
     um, outro = (sorted(tuple(round(float(c), 3) for c in (*v, *y.get(k, ()))) for k, v in x.items())
                  for x, y in ((casos, oposta), (entrada.get("casos", {}), gd.casos_da_outra(entrada))))
-    return len(um) == len(outro) and all(max(abs(p - q) for p, q in zip(v, w)) <= IGUAL for v, w in zip(um, outro))
+    return len(um) == len(outro) and all(len(v) == len(w) and max(abs(p - q) for p, q in zip(v, w)) <= IGUAL for v, w in zip(um, outro))
 
 
 # --- o cálculo ----------------------------------------------------------------------------------------------------------

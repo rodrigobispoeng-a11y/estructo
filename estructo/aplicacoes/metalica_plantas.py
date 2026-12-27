@@ -39,6 +39,11 @@ MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
 
 
 # --- perspectiva ------------------------------------------------------------------------------------------------------------
+DE_PERTO = 20                                            # escala: daí para baixo a vista é um detalhe, com o perfil do contraventamento
+CORTADA_MM = 100.0                                       # a peça que acaba a mais do que isto da ponta dela foi cortada pela vista
+FILA_DO_MEIO_MM = 7.0                                    # MET.37: a fila das terças, entre o desenho e a dos eixos
+
+
 def olhar(azimute: float = AZIMUTE, elevacao: float = ELEVACAO) -> tuple[np.ndarray, np.ndarray]:
     az, el = math.radians(azimute), math.radians(elevacao)
     para = np.array([math.cos(el) * math.cos(az), math.cos(el) * math.sin(az), math.sin(el)])
@@ -332,6 +337,38 @@ def etiquetas(f: _Folha, oc, cena: mc.Cena, itens, raio: float = 0.10) -> None:
         mv.etiqueta(f, oc, mn.juntos(nomes), p, raio)
 
 
+def contraventamentos(edificio) -> dict:
+    """{id: a barra} dos contraventamentos lançados: na planta e na elevação sai só o eixo deles, tracejado (Rodrigo, 26/12/2026)."""
+    return {b.id: b for b in edificio.barras_metalicas if b.funcao == "Contraventamento"}
+
+
+def eixo_do_contraventamento(p: mc.Peca, b) -> tuple:
+    """As pontas do eixo, em mm: de nó a nó, ou até onde a caixa da vista cortou a peça."""
+    s = (np.vstack([fa for c in p.corpos if c.tipo == pd.PERFIL for fa in c.faces]) - p.T) @ p.R[:, 0]
+    nos = [np.array(q, float) * 1000 for q in (b.inicio, b.fim)]
+    return tuple(min(nos, key=lambda q: float(np.linalg.norm(q - p.ponto(fim)))) if abs(onde - fim) < CORTADA_MM else p.ponto(onde)
+                 for onde, fim in ((float(s.min()), p.s0), (float(s.max()), p.s1)))
+
+
+def eixo_tracejado(f: _Folha, oc: mv.Ocupado, a, b) -> None:
+    """`a` e `b` em mm da vista."""
+    mv.reta_tracejada(f, N_PERFIL, tuple(map(float, a)), tuple(map(float, b)), mv.TRACO_LONGO)
+    oc.reta(f.p(a), f.p(b))
+
+
+def _tercas(edificio, barras) -> tuple[list, list]:
+    """(x, y) em m das terças de cada direção, medidas em planta no eixo: as posições que a montagem precisa."""
+    xs, ys, sao = [], [], {b.id for b in edificio.barras_metalicas if b.funcao == "Terça"}
+    for p in barras:
+        a, b = (q[:2] / 1000 for q in p.pontas)
+        if p.elemento_id in sao:
+            if abs(a[0] - b[0]) < 0.001:
+                xs.append(float(a[0]))
+            elif abs(a[1] - b[1]) < 0.001:
+                ys.append(float(a[1]))
+    return xs, ys
+
+
 def cobertura(o, cena: mc.Cena, ordem: int):
     """As barras em qualquer posição (terças, contraventamentos, vigas de cobertura e tesouras) vistas por cima, com os pilares embaixo."""
     from estructo.aco import fabricacao as fb
@@ -344,22 +381,32 @@ def cobertura(o, cena: mc.Cena, ordem: int):
     f = _Folha(o.escala(nome, _escala(ESCALAS_DE_PLANTA, (1000 * (x1 - x0), PLANTA_MM[0] - 60), (1000 * (y1 - y0), PLANTA_MM[1] + 65))))
     f.em(0.0, 0.0)
     oc = mv.Ocupado()
-    ls = mv.linhas(f, [*(c for p in barras for c in p.corpos), *(p.corpos[0] for p in cena.pilares)], np.zeros(3), mv.X, mv.Y)
+    contra = contraventamentos(o.edificio)
+    # sem as chapas de nó, que saem nos detalhes
+    ls = mv.linhas(f, [*(c for p in barras if p.elemento_id not in contra for c in p.corpos if c.tipo == pd.PERFIL), *(p.corpos[0] for p in cena.pilares)], np.zeros(3), mv.X, mv.Y)
     ls = mv.sem_coladas(ls, 0.3 * f.escala, True)
     mv.desenhar(f, ls)
     for a in ls:
         oc.reta(f.p(a.a), f.p(a.b))
+    for p in barras:
+        if p.elemento_id in contra:
+            eixo_tracejado(f, oc, *(q[:2] for q in eixo_do_contraventamento(p, contra[p.elemento_id])))
     exs, eys = mv.ortogonais(o.eixos)
     caixa = (float(x0), float(y0), float(x1), float(y1))
-    mv.eixos(f, o.eixos, caixa, (27.0 * f.mm,) * 4, oc)
-    cotas_dos_eixos(f, [v for v, _n in exs], [v for v, _n in eys], caixa, oc)
+    tercas = _tercas(o.edificio, barras)
+    mv.eixos(f, o.eixos, caixa, (27.0 * f.mm + (FILA_DO_MEIO_MM * f.mm if any(tercas) else 0.0),) * 4, oc)
+    cotas_dos_eixos(f, [v for v, _n in exs], [v for v, _n in eys], caixa, oc, meio=tercas)
+    # os detalhes antes das marcas, que têm a peça inteira para se acomodar
+    daqui = {id(p) for p in barras}
+    etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)])
     for p in sorted(barras, key=lambda p: (p.elemento != fb.TRELICA, _em_planta(p))):
         a, b = (q[:2] / 1000 for q in p.pontas)
+        if p.elemento_id in contra:
+            marca_ao_longo(f, oc, cena.nome(p.marca), a, b, 0.0)
+            continue
         # a largura em planta, para a marca ficar ao lado dela
         q = (np.concatenate([fa for c in p.corpos for fa in c.faces]) - p.T) @ np.cross(mv.Z, p.R[:, 0] * (1, 1, 0)) / max(_em_planta(p) / abs(p.s1 - p.s0), 1e-6)
         marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)
-    daqui = {id(p) for p in barras}
-    etiquetas(f, oc, cena, [(n, n.lugar[:2] / 1000) for n in mc.nos(cena) if n.tipo in mc.DAS_BARRAS and any(id(v) in daqui for v in n.vigas)])
     bx0, by0, *_ = f.caixa()
     mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm))
     return _documento(f, nome, MONTAGEM, ordem)
@@ -386,13 +433,16 @@ def _para_dentro(a, b, centro) -> float:
     return 1.0 if float(np.array([-d[1], d[0]]) @ (centro - (a + b) / 2)) > 0 else -1.0
 
 
-def cotas_dos_eixos(f: _Folha, xs, ys, caixa, oc, distancias=(12.0, 20.0)) -> None:
-    """Entre os eixos dos quatro lados e o total em cima e à esquerda."""
+def cotas_dos_eixos(f: _Folha, xs, ys, caixa, oc, distancias=(12.0, 20.0), meio=((), ())) -> None:
+    """Entre os eixos dos quatro lados e o total em cima e à esquerda. `meio`: (x, y) das peças entre os eixos, cotadas em cima e à esquerda antes deles."""
     x0, y0, x1, y1 = caixa
     perto, longe = (d * f.mm for d in distancias)
-    for vs_, em_pe, lados in ((xs, False, ((y1, 1.0, True), (y0, -1.0, False))), (ys, True, ((x0, -1.0, True), (x1, 1.0, False)))):
+    for vs_, em_pe, lados, entre in ((xs, False, ((y1, 1.0, True), (y0, -1.0, False)), meio[0]), (ys, True, ((x0, -1.0, True), (x1, 1.0, False)), meio[1])):
         vs_ = _unicos(vs_, 0.001)
         for borda, s, total in lados:
+            if total and len(entre):
+                mv.corrente(f, _unicos([*vs_, *entre], 0.001), borda + s * perto, em_pe, oc=oc)
+                borda += s * FILA_DO_MEIO_MM * f.mm
             if len(vs_) > 1:
                 mv.corrente(f, vs_, borda + s * perto, em_pe, oc=oc)
             if total and len(vs_) > 2:

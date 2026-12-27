@@ -45,7 +45,7 @@ SEM_MOMENTO = 1e-3               # kN·m na ponta da barra: abaixo disto ela é 
 SO_FORMA = "ASTM A572 Gr. 50"    # o aço não conta para saber se as peças cabem
 MESMAS = {"altura": 2.0, "cone": 0.001}          # mm e m/m: diferença entre duas vigas de altura variável que não é diferença
 COMPONENTES = ("N", "Vy", "Vz", "Mx", "My", "Mz")
-EM_PILAR = (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES, lt.CANTONEIRAS)          # do mais rígido ao menos
+EM_PILAR = (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES, lt.CANTONEIRAS, lt.ASSENTO)          # do mais rígido ao menos
 TIPOS_DO_NO = {lgp.MESA: EM_PILAR, lgp.ALMA: EM_PILAR, lgp.VIGA: (lt.CHAPA_SIMPLES, lt.CANTONEIRAS, lt.TOPO),
                lgp.BASE: (lt.BASE,), lgp.EMENDA: (lt.EMENDA_TOPO, lt.EMENDA_TALAS), lgp.TRELICA: (lt.TRELICA,),
                lgp.JOELHO: (lt.JOELHO,), lgp.CUMEEIRA: (lt.CUMEEIRA,)}
@@ -712,7 +712,8 @@ def _visto_do_no(X, Z, barras) -> list[tuple[str, BarraDoNo, str, np.ndarray]]:
         u, v, forma = q.R[:, 1], q.R[:, 2], pf.perfil(q.nome).forma
         encosta, outro = (u, v) if abs(u @ Y) > abs(v @ Y) or forma not in ("L", "TR") else (v, u)               # a aba ou alma que fica na chapa, vista por fora, é −`encosta`
         tubo, como = forma in lt.TUBOS, {"U": "a alma encostar", "L": "a aba encostar", "TR": "duas faces do tubo ficarem paralelas"}
-        erro = "" if abs(encosta @ Y) > math.cos(TORTA) or forma == "TC" else \
+        erro = f"{q.nome}: a barra redonda se prende por chapa de ponta e esticador, no contraventamento da calculadora" if forma == "R" else \
+            "" if abs(encosta @ Y) > math.cos(TORTA) or forma == "TC" else \
             f"{q.nome}: gire o perfil para {como.get(forma) or f'as costas {pf.DO_PAR[forma][1]} ficarem'} {'à' if tubo else 'na'} chapa de nó"
         # a quina da cantoneira está em −v; as da dupla, em +v
         vira = forma in ("L", "2L") and (float(outro @ n) > 0) is (forma == "L")

@@ -230,7 +230,7 @@ def test_viga_que_entra_num_nucleo_de_concreto_nao_perde_o_trecho_de_dentro():
 # --- a barra de treliça cortada -----------------------------------------------------------------------------------------
 @pytest.fixture
 def tesoura(g):
-    macro = cj.ConjuntoMetalico("TS1", cj.TESOURA, [(0.0, 9.0, 6.0), (12.0, 9.0, 6.0)])
+    macro = cj.ConjuntoMetalico("TS1", cj.TESOURA, [(0.0, 9.0, 6.0), (12.0, 9.0, 6.0)], parametros={"alma": "De pé"})
     g.h.executar(cj.lancar(g.e, macro))
     [t] = fb.fabricacao(g.e).trelicas
     g.barras = dict(t.peca.barras)

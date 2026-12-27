@@ -8,12 +8,19 @@ from __future__ import annotations
 ACOES = (
     ("metalica.vista_trabalho", "abrir_vista_de_trabalho"),  # MET.20c
     ("metalica.nos_e_barras", "abrir_nos_e_barras"),  # MET.20g
+    ("metalica.tirante", lambda j: j.abrir_macro_metalica("tirante")),  # MET.39
+    ("metalica.carga_no", lambda j: j.abrir_cargas_na_estrutura("carga_no")),  # MET.35
+    ("metalica.carga_barra", lambda j: j.abrir_cargas_na_estrutura("carga_barra")),
+    ("metalica.carga_plano", lambda j: j.abrir_cargas_na_estrutura("carga_plano")),
+    ("metalica.editar_carga", lambda j: j.abrir_cargas_na_estrutura("editar_carga")),
+    ("metalica.tabela_cargas", lambda j: j.abrir_cargas_na_estrutura("")),
     ("metalica.tesoura", lambda j: j.abrir_macro_metalica("Tesoura")),  # MET.20d
     ("metalica.tercas", lambda j: j.abrir_macro_metalica("Terças")),
     ("metalica.contraventamento_cobertura", lambda j: j.abrir_macro_metalica("Contraventamento da cobertura")),
     ("metalica.contraventamento", lambda j: j.abrir_macro_metalica("Contraventamento vertical")),
     ("metalica.pilar_trelicado", lambda j: j.abrir_macro_metalica("Pilar treliçado")),
     ("metalica.ligacoes", lambda j: j.abrir_macro_metalica("ligar_pecas")),  # MET.28
+    ("metalica.ligacoes_categoria", lambda j: j.abrir_ligacoes_por_categoria()),  # MET.38
     ("metalica.ligacoes_projeto", lambda j: j.ligacoes.abrir_lista()),  # MET.29
     ("metalica.importar_ligacoes", lambda j: j.ligacoes.importar()),
     ("metalica.biblioteca_ligacoes", lambda j: j.ligacoes.biblioteca.abrir()),  # AS.3

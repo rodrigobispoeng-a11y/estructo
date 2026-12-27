@@ -10,6 +10,7 @@ import numpy as np
 
 from estructo.estilo3d import OPACO, pintura
 from estructo.modelo.modelos_ifc import ModeloIFC
+from estructo_ui.observadores_vtk import fraco
 from estructo_ui.vista3d.renderer_vtk import _poly
 
 ANGULO_ARESTA = 30.0               # graus: arestas vivas (as faces trianguladas de superfícies curvas não aparecem)
@@ -50,7 +51,7 @@ class CamadaIFC:
         self.opacidades: dict[str, float] = {}      # id do modelo → opacidade do estilo
         self._mostrados: dict[str, tuple] = {}      # id do modelo → (à mostra, com arestas)
         self._montados: dict[str, tuple] = {}       # id do modelo → (malhas, cor) do ator montado
-        self._observador = renderer.ren.AddObserver("StartEvent", lambda *_: self._seguir_corte())
+        self._observador = renderer.ren.AddObserver("StartEvent", fraco(self._seguir_corte, com_args=False))
 
     def definir(self, itens: list[tuple[ModeloIFC, list]]) -> None:
         ficam = {m.id for m, _malhas in itens}

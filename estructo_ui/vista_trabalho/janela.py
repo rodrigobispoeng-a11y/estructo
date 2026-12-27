@@ -457,6 +457,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             self._sugerir_repeticao()
             self.painel.abrir(self.tipo_da_macro)
         self._mostrar(enquadrar=True)
+        self._altura_da_escada()
         self._dizer_o_ponto()
 
     def _mostrar(self, enquadrar: bool = False) -> None:

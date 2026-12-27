@@ -15,15 +15,15 @@ from test_ligar_por_cliques_met36 import enter
 ESCADAS = [m for m in ct.MODELOS if m.categoria == ct.ESCADAS]
 RETA = ct.POR_ID["escada-reta"]
 
-# Como nas ligações, os códigos vão para os projetos e não mudam. 1005 e 1006 esperam a escada em L e a em U (AS.11a).
-CODIGOS = {"1001": "escada-reta", "1002": "escada-reta-grade", "1003": "escada-reta-soldada", "1004": "escada-reta-patamar", "1007": "marinheiro-parede",
+# Como nas ligações, os códigos vão para os projetos e não mudam.
+CODIGOS = {"1001": "escada-reta", "1002": "escada-reta-grade", "1003": "escada-reta-soldada", "1004": "escada-reta-patamar", "1005": "escada-em-l", "1006": "escada-em-u", "1007": "marinheiro-parede",
            "1008": "marinheiro-parede-aberta", "1009": "marinheiro-perfil", "1010": "marinheiro-perfil-aberta", "1011": "helicoidal", "1012": "helicoidal-horaria"}
 
 
 # --- sem tela ---------------------------------------------------------------------------------------------------------
 def test_codigos_das_escadas():
     assert {m.codigo: m.id for m in ESCADAS if m.codigo in CODIGOS} == CODIGOS
-    assert {m.tipo for m in ESCADAS} == {cj.ESCADA, cj.MARINHEIRO, cj.HELICOIDAL}
+    assert {m.tipo for m in ESCADAS} == {cj.ESCADA, cj.ESCADA_LU, cj.MARINHEIRO, cj.HELICOIDAL}
     for m in ESCADAS:
         assert m.por_pontos and len(m.passos) == 2 and set(m.valores) <= set(cj.padroes(m.tipo))
         assert cj.conferir(m.tipo, m.parametros())
@@ -34,6 +34,7 @@ def test_procura_por_codigo_nome_e_ingles():
     assert ct.procurar("101")[0].id == "base-gancho" and ct.procurar("103")[0].codigo == "103"         # 1010 também começa por 101
     assert {m.tipo for m in ct.procurar("ladder")} == {cj.MARINHEIRO}
     assert {m.tipo for m in ct.procurar("caracol")} == {cj.HELICOIDAL}
+    assert {m.id for m in ct.procurar("landing")} >= {"escada-em-l", "escada-em-u"}
     assert {m.id for m in ct.procurar("escada")} == {m.id for m in ESCADAS}
 
 
@@ -43,6 +44,17 @@ def test_o_exemplo_da_figura_se_cria(m):
     [c] = e.conjuntos_metalicos
     assert c.tipo == m.tipo and c.barras
     assert {k: c.parametros[k] for k in m.valores} == m.valores
+
+
+@pytest.mark.parametrize("ident, forma", [("escada-em-l", cj.EM_L), ("escada-em-u", cj.EM_U)])
+def test_a_escada_com_giro_da_figura_chega_na_viga(ident, forma):
+    """2,10 m com espelhos de 17,5 cm: doze, seis em cada lance. O exemplo chega na face da viga sem andar e sem aviso."""
+    from estructo.modelo import macros_escada_giro as eg
+    e, [viga] = ligar(ct.POR_ID[ident])
+    [c] = e.conjuntos_metalicos
+    g = eg.resolver(c, c.parametros, e)
+    assert c.parametros["forma"] == forma and (g.primeiro.n, g.segundo.n) == (6, 6) and g.primeiro.e == pytest.approx(0.175)
+    assert not g.avisos and abs(g.andou) < 1e-6 and g.segundo.apoio.id == viga
 
 
 def test_padrao_da_escada_nao_guarda_o_lugar():
@@ -106,6 +118,7 @@ def test_na_planta_a_altura_e_a_do_painel(abrir, m):
     v.usar(m.id)
     texto = v.rotulo_instrucao.text()
     assert f"(1 de 2): {m.passos[0].na(True)}." in texto and "a altura do painel" in texto
+    assert v.painel.valores()["subida"] == cj.PELA_ALTURA and not v.painel.campos["altura"].isHidden()
     altura = 2.2 if m.id == "escada-reta-patamar" else 3.0
     v.painel.campos["altura"].definir_valor(altura)
     _marcar(v, (0, 0, 0))
@@ -159,7 +172,9 @@ def test_trocar_de_vista_guarda_a_escada_e_os_valores(abrir):
     _e, v = abrir()
     v.usar("escada-reta-grade")
     v.painel.campos["largura"].definir_valor(1.2)
+    assert v.painel.valores()["subida"] == cj.ATE_O_PONTO and v.painel.campos["altura"].isHidden()
     v.abrir_vista(PLANTA)
+    assert v.painel.valores()["subida"] == cj.PELA_ALTURA and not v.painel.campos["altura"].isHidden()
     assert v.modelo.id == "escada-reta-grade" and v.painel.valores()["largura"] == 1.2 and v.painel.valores()["degrau"] == cj.DE_GRADE
     assert "Clique no ponto em que ela chega" not in v.rotulo_instrucao.text().split("Depois")[0] and "a altura do painel" in v.rotulo_instrucao.text()
 

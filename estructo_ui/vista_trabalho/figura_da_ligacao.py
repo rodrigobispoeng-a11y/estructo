@@ -49,6 +49,8 @@ def pontos_da_escada(m: ct.Modelo) -> tuple:
         return (0.0, 0.0, 0.0), (0.0, 0.0, 3.3)
     if m.tipo == cj.HELICOIDAL:
         return (0.0, 0.0, 0.0), (0.0, 0.0, 2.4)
+    if m.tipo == cj.ESCADA_LU:
+        return (0.0, 0.0, 0.0), (1.9, 0.0, 2.1)
     if m.parametros()["patamares"] == "1":
         return (0.0, 0.0, 0.0), (4.4, 0.0, 2.2)
     return (0.0, 0.0, 0.0), (2.1, 0.0, 1.4)
@@ -57,12 +59,21 @@ def pontos_da_escada(m: ct.Modelo) -> tuple:
 def _barras_da_escada(m: ct.Modelo) -> list[tuple]:
     """O que segura a escada: a viga em que ela chega ou o pilar atrás dela."""
     _pe, (x, _y, z) = pontos_da_escada(m)
+    if m.tipo == cj.ESCADA_LU:
+        from estructo.modelo import macros_escada_giro as eg
+        s = eg.resolver(_escada(m), m.parametros()).segundo
+        meio = s.O + (s.L + 0.0825) * s.d + (s.H - 0.155) * eg.Z                 # a face da mesa no topo do segundo lance
+        return [(tuple(meio - 0.95 * s.w), tuple(meio + 0.95 * s.w), W, "Viga")]
     if m.tipo == cj.ESCADA:
         eixo = z - 0.155
         return [((x, -0.95, eixo), (x, 0.95, eixo), W, "Viga")]
     if m.tipo == cj.MARINHEIRO and m.parametros()["fixacao"] == cj.NO_PERFIL:
         return [((-0.10, 0.0, 0.0), (-0.10, 0.0, z + 0.2), H, "Pilar")]
     return []
+
+
+def _escada(m: ct.Modelo, nome: str = ""):
+    return cj.ConjuntoMetalico(nome, m.tipo, list(pontos_da_escada(m)), (1.0, 0.0, 0.0), (0.0, -1.0, 0.0), [], {**m.parametros(), "subida": cj.ATE_O_PONTO})
 
 
 def _parede(m: ct.Modelo) -> list:
@@ -94,9 +105,7 @@ def ligar(m: ct.Modelo):
     from estructo.modelo import comandos as cm
     projeto, e, ids = exemplo(m)
     if m.por_pontos:
-        valores = {**m.parametros(), "subida": cj.ATE_O_PONTO}
-        escada = cj.ConjuntoMetalico(cj.proximo_nome(e, m.tipo), m.tipo, list(pontos_da_escada(m)), (1.0, 0.0, 0.0), (0.0, -1.0, 0.0), [], valores)
-        cm.Historico(projeto).executar(cj.lancar(e, escada))
+        cm.Historico(projeto).executar(cj.lancar(e, _escada(m, cj.proximo_nome(e, m.tipo))))
         return e, ids
     novas = lp.candidatas(e, m.tipo, ids, m.parametros())
     cm.Historico(projeto).executar(lm.lancar(e, novas))
@@ -112,6 +121,8 @@ def _olhar(m: ct.Modelo) -> tuple[tuple, float]:
         return (1.0, -0.9, 0.30), 2.32
     if m.tipo == cj.HELICOIDAL:
         return (0.45, -1.0, 0.42), 1.95
+    if m.tipo == cj.ESCADA_LU:
+        return (-0.50, -1.0, 0.75), 2.22 if m.parametros()["forma"] == cj.EM_L else 1.98
     if m.tipo == cj.ESCADA:
         return (-0.50, -1.0, 0.62), 1.78 if m.parametros()["patamares"] == "1" else 0.62 if m.parametros()["prender"] == cj.SOLDADO else 1.10
     if m.id == "base-graute":
@@ -203,6 +214,9 @@ def desenhar(m: ct.Modelo):
     if m.por_pontos:
         a, z = np.array(pontos_da_escada(m))
         meio = (a + z) / 2 + (np.array([0.2, 0.0, 0.45]) if m.tipo != cj.ESCADA else np.array([0.0, 0.0, -0.05]))
+        if m.tipo == cj.ESCADA_LU:
+            pontas = np.array([p for b in e.barras_metalicas for p in (b.inicio, b.fim)])
+            meio = (pontas.min(axis=0) + pontas.max(axis=0)) / 2 - (0.0, 0.0, 0.10)
     cam = ren.GetActiveCamera()
     cam.ParallelProjectionOn()
     cam.SetFocalPoint(*meio)
@@ -246,8 +260,11 @@ def desenhar(m: ct.Modelo):
         pintor.drawEllipse(r)
         pintor.drawText(r, Qt.AlignmentFlag.AlignCenter, str(k))
     if m.por_pontos:
-        for k, p in enumerate(pontos_da_escada(m), 1):
-            q = na_tela(p) - (QPointF(0, 0) if m.tipo == cj.ESCADA else QPointF(1.6 * raio if m.tipo == cj.MARINHEIRO else 1.1 * raio, 0))
+        pontos = pontos_da_escada(m)
+        if m.tipo == cj.ESCADA_LU:                            # o rumo se lê melhor no patamar do que solto no ar, na cota de cima
+            pontos = pontos[0], (*pontos[1][:2], pontos[1][2] / 2)
+        for k, p in enumerate(pontos, 1):
+            q = na_tela(p) - (QPointF(0, 0) if m.tipo in (cj.ESCADA, cj.ESCADA_LU) else QPointF(1.6 * raio if m.tipo == cj.MARINHEIRO else 1.1 * raio, 0))
             marcar(QPointF(min(max(q.x(), area.left()), area.right()), min(max(q.y(), area.top()), area.bottom())), k)
         pintor.end()
         return imagem

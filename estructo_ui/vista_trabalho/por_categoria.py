@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QAbstractItemView, QLabel, QLineEdit, QListWidget,
 
 from estructo.aplicacoes import catalogo_ligacoes as ct
 from estructo.aplicacoes import padroes_de_ligacao as pl
+from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.unidades import formatar_numero
 from estructo_ui.padroes_ligacao_tela import PadroesDeLigacao
@@ -335,8 +336,14 @@ class ModoCategorias:
             self.categorias._reler()  # noqa: SLF001 — salvo noutro computador depois da última leitura
         self.painel.mostrar_modelo(m)
         self.categorias.ir_para(m.id)
+        self._altura_da_escada()
         self._dizer_o_ponto()
         self.quadro.setFocus()
+
+    def _altura_da_escada(self) -> None:
+        """Na planta a altura é a do painel, e o campo dela aparece; na vista de lado, a do segundo ponto."""
+        if self.modelo is not None and self.modelo.por_pontos and not self.em_3d:
+            self.painel.levar({**self.painel.valores(), "subida": cj.ATE_O_PONTO if self.vista.vertical else cj.PELA_ALTURA})
 
     def _largar_escada(self) -> ct.Modelo | None:
         """O modelo com que se acaba de criar a escada, já fora da mão."""

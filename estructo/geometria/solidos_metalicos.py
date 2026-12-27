@@ -87,7 +87,7 @@ def _nesta_repeticao(v, nivel: float, x) -> tuple[list, list, list, list] | None
     cortes = [(a[:2], b[:2], n) for a, b, n in x.cortes if aqui(a)]
     recortes = [(a[:2], b[:2], *resto) for a, b, *resto in x.recortes if aqui(a)]
     bocas = [(_ao_nivel(a, nivel), _ao_nivel(o, nivel), eixo, raio) for a, o, eixo, raio in x.bocas if aqui(a)]
-    aberturas = [(_ao_nivel(a, nivel), _ao_nivel(b, nivel), *resto) for a, b, *resto in x.aberturas if aqui(a)]
+    aberturas = [(_ao_nivel(a, nivel), _ao_nivel(b, nivel), *resto) for a, b, *resto in x.vazios if aqui(a)]
     return (cortes, recortes, bocas, aberturas) if cortes or recortes or aberturas else None
 
 
@@ -417,8 +417,8 @@ def da_barra(edificio, barra, ligadas=None) -> list[Prisma]:
             vertices, lados, das_arestas, muda = feita
             lados = lados if direto else tuple(f[::-1] for f in lados)
             volume += muda
-        if da_ligacao is not None and da_ligacao.aberturas and not p.alturas:           # MET.42d
-            vertices, lados, das_arestas, tirado = furar(vertices, lados, das_arestas, da_ligacao.aberturas, largura, altura)
+        if da_ligacao is not None and da_ligacao.vazios and not p.alturas:           # MET.42d
+            vertices, lados, das_arestas, tirado = furar(vertices, lados, das_arestas, da_ligacao.vazios, largura, altura)
             volume -= tirado
         zs = [v[2] for v in vertices]
         saida.append(SolidoMalha(f"{barra.id}:{pav}:{k}", barra.id, "Barra metálica", pav, 1, _silhueta(vertices), (), min(zs), max(zs),

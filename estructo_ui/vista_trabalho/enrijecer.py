@@ -129,7 +129,7 @@ class ModoEnrijecer:
             return None
         from shapely.geometry import MultiPoint, Point
         for x in self.edificio.ligacoes_metalicas:
-            if x.tipo != lgm.ABERTURA or ident not in x.pecas or not x.aberturas:
+            if x.tipo != lgm.ABERTURA or ident not in x.pecas or not x.vazios:
                 continue
             try:
                 linhas = en.gerar(self.edificio, x).linhas

@@ -39,7 +39,7 @@ DE_EMENDA = (TALAS, EMENDA_TOPO)
 DE_PORTICO = (JOELHO, CUMEEIRA)
 CORTAM_O_PILAR = (BASE, *DE_EMENDA, *DE_PORTICO)          # mudam até onde vai a chapa de reforço da alma
 DE_UMA_PECA = (BASE, ENRIJECEDORES, NA_PONTA, ABERTURA)
-CAMPOS_DO_PERFIL = ("cortes", "recortes", "desvios", "rasgos", "bocas", "aberturas")      # o que a ligação muda nos perfis
+CAMPOS_DO_PERFIL = ("cortes", "recortes", "desvios", "rasgos", "bocas", "vazios")      # o que a ligação muda nos perfis
 INTEIRA = 2                                                 # nos desvios, no lugar da ponta: a barra toda (a terça que sobe para cima da viga)
 
 UM_LADO, OUTRO_LADO, DOIS_LADOS = "De um lado", "Do outro lado", "Dos dois lados"
@@ -96,7 +96,7 @@ class LigacaoMetalica:
     desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1 ou INTEIRA, vetor)]: para onde ela sai do eixo
     rasgos: list = field(default_factory=list)               # [(tubo, A, B, n, largura)]: um por parede, de A a B na face de fora; n, a normal da chapa; mm
     bocas: list = field(default_factory=list)                # [(tubo, A, O, eixo, raio)]: o corte em A segue o cilindro do outro tubo (MET.34b)
-    aberturas: list = field(default_factory=list)            # [(peça, A, B, v0, v1, raio)]: na alma, de A a B e de v0 a v1 (m, do centro), com o raio nos cantos (MET.42d)
+    vazios: list = field(default_factory=list)            # [(peça, A, B, v0, v1, raio)]: na alma, de A a B e de v0 a v1 (m, do centro), com o raio nos cantos (MET.42d)
     problema: str = ""                                       # por que não se refez depois de uma mudança do modelo
     revisao: int = 0
     id: str = field(default_factory=_novo_id)
@@ -260,8 +260,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("do_topo", "Do topo do perfil à chapa", None, 0.0, ajuda="Vazio: no meio da altura do perfil."),
         _mm("folga", "Folga entre o perfil e o apoio", 10.0, 0.0, 200.0),
         Parametro("dentro", "A viga entra entre as mesas do pilar", False, grupo=CHAPA, ajuda="Na alma do pilar. Desmarcado, a viga para antes das mesas."),
-        Parametro("inclinada", "Chapa inclinada com a viga", False, grupo=CHAPA, ajuda="Na viga inclinada: as bordas de cima e de baixo e as linhas de furos "
-                  "acompanham a viga, e o lado soldado fica a prumo. Sem marcar, a chapa toda fica a prumo."), _ACO, _CHANFRO,
+        Parametro("inclinada", "Chapa inclinada com a viga", False, grupo=CHAPA, ajuda="Na viga inclinada: as bordas de cima e de baixo acompanham "
+                  "a viga, o lado soldado fica a prumo e as linhas de furos, na horizontal. Sem marcar, a chapa toda fica a prumo."), _ACO, _CHANFRO,
         _conta("linhas", "Linhas", 0), _conta("colunas", "Colunas", 1, 6), _passos("passos", "Entre as linhas"),
         _mm("passo_colunas", "Entre as colunas", None, 20.0, grupo=FURACAO), _mm("borda", "À borda, na altura", None, 5.0, grupo=FURACAO),
         _mm("borda_h", "À borda, no comprimento", None, 5.0, grupo=FURACAO, ajuda="Da ponta do perfil ao furo e do furo à ponta da chapa."),
@@ -520,7 +520,7 @@ class NoPerfil:
     subidas: dict = field(default_factory=dict)              # ponta → o que ela sobe com a terça em que se prende (MET.9m)
     rasgos: list = field(default_factory=list)               # [(A, B, n, largura em mm)] do tubo (MET.22b10)
     bocas: list = field(default_factory=list)                # [(A, O, eixo, raio)]
-    aberturas: list = field(default_factory=list)            # [(A, B, v0, v1, raio)]
+    vazios: list = field(default_factory=list)            # [(A, B, v0, v1, raio)]
 
     def boca_em(self, ponto, folga: float = 0.005):
         """(O, eixo, raio) da boca de lobo cortada neste ponto do eixo (m), ou None."""
@@ -555,8 +555,8 @@ def dos_perfis(edificio) -> dict[str, NoPerfil]:
             saida.setdefault(i, NoPerfil()).bocas.append(tuple(boca))
         for i, *rasgo in x.rasgos:
             saida.setdefault(i, NoPerfil()).rasgos.append(tuple(rasgo))
-        for i, *abertura in x.aberturas:
-            saida.setdefault(i, NoPerfil()).aberturas.append(tuple(abertura))
+        for i, *abertura in x.vazios:
+            saida.setdefault(i, NoPerfil()).vazios.append(tuple(abertura))
     _levar_as_presas(edificio, saida)
     return saida
 
@@ -943,12 +943,14 @@ def _com_as_aberturas(edificio, dif):
         for o in (e.objeto, e.antes, e.depois):
             if e.tipo == "LigacaoMetalica" and o is not None and o.tipo != ABERTURA:
                 pecas.update(o.pecas)
+            if e.tipo == "ConjuntoMetalico" and o is not None:                  # o requadro do piso (AS.6c)
+                pecas.update(i for i, *_r in (*o.cortes, *o.recortes))
             pontos = [] if o is None else [o.ponto(*p, 0.0) for p in o.contorno] if e.tipo == "ChapaMetalica" else o.lugares if e.tipo == "ParafusosMetalicos" else []
             if pontos:
                 caixas.append([(min(c) - PERTO_DA_ABERTURA, max(c) + PERTO_DA_ABERTURA) for c in zip(*pontos)])
 
     def perto(x) -> bool:
-        return any(all(min(p, q) < hi and max(p, q) > lo for p, q, (lo, hi) in zip(a, b, c)) for _i, a, b, *_r in x.aberturas for c in caixas)
+        return any(all(min(p, q) < hi and max(p, q) > lo for p, q, (lo, hi) in zip(a, b, c)) for _i, a, b, *_r in x.vazios for c in caixas)
     ids = {x.id for x in alvo if pecas.intersection(x.pecas) or perto(x) or x.problema and (pecas or caixas)}
     if not ids:
         return dif
@@ -1188,7 +1190,7 @@ def _somar(edificio, dif, criados, alterados, apagados) -> tuple[tuple, tuple, t
 def _nos_pontos(x: LigacaoMetalica, ponto, vetor) -> None:
     x.cortes = [(i, ponto(a), ponto(b), vetor(n)) for i, a, b, n in x.cortes]
     x.recortes = [(i, ponto(a), ponto(b), *resto) for i, a, b, *resto in x.recortes]
-    x.aberturas = [(i, ponto(a), ponto(b), *resto) for i, a, b, *resto in x.aberturas]
+    x.vazios = [(i, ponto(a), ponto(b), *resto) for i, a, b, *resto in x.vazios]
     x.desvios = [(i, k, vetor(d)) for i, k, d in x.desvios]
     x.bocas = [(i, ponto(a), ponto(o), vetor(d), r) for i, a, o, d, r in x.bocas]
     x.rasgos = [(i, ponto(a), ponto(b), vetor(n), largura) for i, a, b, n, largura in x.rasgos]
@@ -1215,7 +1217,7 @@ def virar_recortes(objetos) -> None:
     for x in objetos if viradas else ():
         if isinstance(x, LigacaoMetalica):
             x.recortes = [(i, a, b, -v1, -v0, *raio) if i in viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in x.recortes]
-            x.aberturas = [(i, a, b, -v1, -v0, raio) if i in viradas else (i, a, b, v0, v1, raio) for i, a, b, v0, v1, raio in x.aberturas]
+            x.vazios = [(i, a, b, -v1, -v0, raio) if i in viradas else (i, a, b, v0, v1, raio) for i, a, b, v0, v1, raio in x.vazios]
     pecas = {o.id: o for o in objetos if not isinstance(o, LigacaoMetalica)}
     for x in objetos:
         if isinstance(x, LigacaoMetalica) and x.tipo in (NA_PONTA, ENRIJECEDORES, ABERTURA) and x.pecas[0] in pecas:

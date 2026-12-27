@@ -12,4 +12,4 @@
 Testes: `tests/test_dividir_com_ligacao_met42c.py` (ida e volta com cada tipo de ligação) e `tests/test_dividir_e_unir_na_tela_met42c.py`. Saíram de
 `tests/test_edicao_especial_iu_tm2.py` os dois testes que exigiam a recusa que este item tira. Capturas: `tools/bench/capturar_met42c.py`.
 
-Pendente: ok visual do Eng. Rodrigo.
+Ok visual do Eng. Rodrigo em 27/12/2026.

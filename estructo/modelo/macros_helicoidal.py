@@ -33,6 +33,7 @@ Z = np.array([0.0, 0.0, 1.0])
 LIVRE_DA_VIGA = 0.05                     # m, do guarda-corpo dos degraus à face da viga
 ATE_A_VIGA = 0.60                        # m, da borda dos degraus à face da viga, no máximo
 NA_COSTELA = FOLGA_NO_TOPO + 2 * BORDA_NO_TOPO + 0.005       # m, da chapa da frente à mesa da viga de aço
+NO_ESQUADRO = math.radians(2.0)          # quanto a viga da chegada pode fugir dele
 GIRO_NA_FRENTE = math.radians(50.0)      # da normal da viga à nervura de fora da chegada
 NA_PORCA = 0.025                         # m, da chapa da frente à ponta da haste do chumbador
 PASSAGEM = 0.60                          # m
@@ -284,7 +285,7 @@ def _ligar_no_piso(s: Helicoidal, c, v: dict, edificio) -> None:
         s.avisos.append(nada + "as nervuras dela se encontram no poste; aumente o ângulo da chegada.")
         return
     N = s.rumo(rumo)
-    x = _apoio(edificio, minhas, s.O + longe * N + s.H * Z, N, 0.0)
+    x = _apoio(edificio, minhas, s.O + longe * N + s.H * Z, N, 0.0, NO_ESQUADRO)
     if x is None:
         s.avisos.append(nada + "a viga não tem face para ela.")
         return

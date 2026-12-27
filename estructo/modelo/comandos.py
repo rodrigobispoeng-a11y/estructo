@@ -460,7 +460,7 @@ FORA_DA_COPIA = {
     "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
     "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "aberturas"},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "vazios"},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -2756,7 +2756,11 @@ def apagar(edificio, ids: Iterable[str], propagar: bool = False) -> Diferenca:
     alterados += en.entradas_apagar(edificio, cubetas, fora=list(conjunto) + [e.id for e in alterados])
     alterados += ci.entradas_apagar(edificio, internas, fora=list(conjunto) + [e.id for e in alterados])
     n = len(apagados) + len(cubetas) + len(internas)
-    return Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+    dif = Diferenca(f"Apagar {n} elemento(s)", edificio.id, alterados=tuple(alterados), apagados=tuple(apagados))
+    if any(e.tipo == "ConjuntoMetalico" for e in apagados):                       # AS.6d: o piso fecha os recortes do guarda-corpo que saiu
+        from estructo.modelo.guarda_corpo_no_piso import acompanhar
+        return acompanhar(edificio, dif, tolera=True)
+    return dif
 
 
 # --- histórico transacional --------------------------------------------------------------------

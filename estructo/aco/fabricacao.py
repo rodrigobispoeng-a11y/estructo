@@ -404,7 +404,7 @@ def _bocas_nos_eixos(x, pontas, origem) -> tuple:
 def _aberturas_em(x, local, s0: float, s1: float) -> list[tuple]:
     """MET.42d: as aberturas na alma que estão entre `s0` e `s1` desta peça, em mm. `local`: um ponto do edifício (mm) nos eixos dela."""
     saida = []
-    for a, b, v0, v1, raio in x.aberturas:
+    for a, b, v0, v1, raio in x.vazios:
         p, q = (local([1000 * c for c in k]) for k in (a, b))
         if abs(p[1]) < 5.0 and abs(p[2]) < 5.0 and min(p[0], q[0]) > s0 and max(p[0], q[0]) < s1:      # a da outra repetição do pavimento está noutra altura
             saida.append((min(p[0], q[0]), max(p[0], q[0]), 1000 * v0, 1000 * v1, 1000 * raio))

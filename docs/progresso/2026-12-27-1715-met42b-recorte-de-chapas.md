@@ -12,4 +12,4 @@
 Testes: `tests/test_recorte_de_chapas_met42b.py` e `tests/test_recorte_de_chapas_na_tela_met42b.py`, com contas à mão. Capturas:
 `tools/bench/capturar_met42b.py`.
 
-Pendente: ok visual do Eng. Rodrigo.
+Ok visual do Eng. Rodrigo em 27/12/2026.

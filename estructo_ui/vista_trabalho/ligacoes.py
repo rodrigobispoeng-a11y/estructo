@@ -765,8 +765,8 @@ def texto_do_calculo(edificio, ligacao, dona) -> str:
 
 def _resumo(feito) -> str:
     if feito.linhas and not feito.chapas:                   # MET.34
-        if feito.aberturas:                                 # MET.42d
-            return _conta(len(feito.aberturas), "abertura na alma", "aberturas na alma") + "."
+        if feito.vazios:                                 # MET.42d
+            return _conta(len(feito.vazios), "abertura na alma", "aberturas na alma") + "."
         return _conta(len({i for i, *_ in (*feito.cortes, *feito.recortes)}), "peça cortada", "peças cortadas") + "."
     n = sum(len(g.lugares) for g in feito.parafusos.values())
     chumbador = any(g.chumbador for g in feito.parafusos.values())

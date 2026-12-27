@@ -202,7 +202,7 @@ def _posicoes(edificio, x) -> list[np.ndarray]:
     except lm.LigacaoInvalida as erro:
         raise cm.ComandoRecusado(f"{x.nome}: {erro}") from None
     if x.tipo == lm.ABERTURA:                                # as da primeira repetição do pavimento
-        return [(np.array(a) + np.array(b)) / 2 for _i, a, b, *_r in feito.aberturas[:v["quantidade"]]]
+        return [(np.array(a) + np.array(b)) / 2 for _i, a, b, *_r in feito.vazios[:v["quantidade"]]]
     s = v["posicao"] if v["posicao"] is not None else feito.auto.get("posicao")
     if s is None:
         return []
@@ -400,7 +400,7 @@ def _partir_ligacao(conta: _Conta, x, peca: _Peca) -> None:
 def _partir_repetidas(conta: _Conta, x, peca: _Peca, lugares) -> None:
     """Cada pedaço fica com os enrijecedores ou as aberturas dele; o primeiro que tem algum fica com a ligação."""
     chapas = [_pontos_de(conta.todos[i]) for i in x.criadas.values() if isinstance(conta.todos.get(i), ps.ChapaMetalica)]
-    chapas += [[a, b] for i, a, b, *_r in x.aberturas if i == peca.id]
+    chapas += [[a, b] for i, a, b, *_r in x.vazios if i == peca.id]
     por_pedaco: dict[str, list] = {}
     for p in lugares:
         s = _abscissa(peca.linha, p)

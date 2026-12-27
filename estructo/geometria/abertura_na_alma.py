@@ -98,7 +98,7 @@ def _uma(obra, ident: str, v: dict, f, trechos, inicio, eixo, s: float, largura:
         raise LigacaoInvalida(f"o raio de {raio:.0f} mm não cabe: o maior é a metade do menor lado, {min(largura, altura) / 2:.0f} mm")
     _livre(obra, ident, q, inicio + s * eixo, largura, v0, v1)
     a, b = inicio + (s - meia) * eixo, inicio + (s + meia) * eixo
-    f.aberturas.append((ident, _t(a), _t(b), round(v0 / 1000, 7), round(v1 / 1000, 7), round(raio / 1000, 7)))
+    f.vazios.append((ident, _t(a), _t(b), round(v0 / 1000, 7), round(v1 / 1000, 7), round(raio / 1000, 7)))
     volta = contorno(-largura / 2, largura / 2, v0, v1, raio)
     for u in _alma(q):
         pts = [_t(inicio + s * eixo + (x * q.R[:, 0] + u * q.R[:, 1] + z * q.R[:, 2]) / 1000) for x, z in volta]
@@ -130,12 +130,12 @@ def _livre(obra, ident: str, q, centro, largura: float, v0: float, v1: float) ->
 
     def na_altura(r0, r1) -> bool:
         return 1000 * max(r0, r1) > v0 - ENTRE + 1e-6 and 1000 * min(r0, r1) < v1 + ENTRE - 1e-6
-    for y in obra.e.ligacoes_metalicas:
+    for y in (*obra.e.ligacoes_metalicas, *obra.e.conjuntos_metalicos):         # o conjunto: o requadro do piso recorta as mesas dele (AS.6c)
         if y.id == obra.x.id:                                # entre as dela mesma vale o espaçamento
             continue
         if any(pega(i, a, b) for i, a, b, _n in y.cortes) or any(pega(i, a, b) and na_altura(r0, r1) for i, a, b, r0, r1, _raio in y.recortes):
             raise LigacaoInvalida(f"a abertura pega o corte de {y.nome} em {nome}")
-        if any(pega(i, a, b) and na_altura(r0, r1) for i, a, b, r0, r1, _raio in y.aberturas):
+        if any(pega(i, a, b) and na_altura(r0, r1) for i, a, b, r0, r1, _raio in y.vazios):
             raise LigacaoInvalida(f"a abertura pega a de {y.nome} em {nome}")
     _sem_chapa_nem_furo(obra.e, q, aqui, nome, meia, v0 - ENTRE, v1 + ENTRE)
 

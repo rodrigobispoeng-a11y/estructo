@@ -90,14 +90,14 @@ def recortes(envio) -> None:
     for d in envio.pecas:
         ident = chave_da_peca(d["id"])[0]
         x = ligadas.get(ident)
-        if x is None or not (x.recortes or x.aberturas) or d["classe"] == "ContourPlate":
+        if x is None or not (x.recortes or x.vazios) or d["classe"] == "ContourPlate":
             continue
         a, b = np.array(d["inicio"]), np.array(d["fim"])
         c = float(np.linalg.norm(b - a))
         u = (b - a) / c
         perfil = tp.pm.perfil((barras.get(ident) or envio.elementos[ident]).perfil)
         v = _altura(d, u, perfil.forma)
-        for p, q, v0, v1, raio in x.aberturas:
+        for p, q, v0, v1, raio in x.vazios:
             (sp, fora), (sq, _fora) = ((float((k - a) @ u), float(np.linalg.norm(k - a - ((k - a) @ u) * u))) for k in (1000.0 * np.array(p), 1000.0 * np.array(q)))
             if fora > NO_EIXO or min(sp, sq) < 0.0 or max(sp, sq) > c:
                 continue                                             # é de outro trecho ou de outra repetição do pavimento

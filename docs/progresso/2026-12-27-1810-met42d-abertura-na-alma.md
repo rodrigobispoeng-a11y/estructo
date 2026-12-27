@@ -10,6 +10,9 @@
 - A resistência na seção da abertura não é calculada; o painel avisa.
 - Fila: verificar o perfil na seção da abertura; abertura no pilar do pavimento e no perfil de altura variável; conferir o corte no Tekla.
 
+- Na junção com a main: no conjunto metálico, `aberturas` já é a do piso (AS.6e); as da alma chamam-se `vazios` nas ligações e nos conjuntos. Na ficha da chapa, o
+  canto redondo se cota no vértice (MET.42b) e o arco maior, pelas pontas e o raio (AS.6e).
+
 Testes: `tests/test_abertura_na_alma_met42d.py` e, na tela, `tests/test_ajuste_na_tela_met34.py`. Capturas: `tools/bench/capturar_met42d.py`.
 
-Pendente: ok visual do Eng. Rodrigo.
+Ok visual do Eng. Rodrigo em 27/12/2026.

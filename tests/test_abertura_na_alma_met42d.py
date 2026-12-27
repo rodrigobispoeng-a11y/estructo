@@ -53,7 +53,7 @@ def test_a_redonda_no_meio_da_barra(g):  # noqa: F811
     [inteira] = solidos_do_elemento(g.e, b.id)
     [x] = fazer(g, lgm.ABERTURA, b)
     assert (x.nome, x.pecas) == ("AB1", [b.id]) and not x.criadas and not x.cortes and not x.recortes
-    [(i, a, c, v0, v1, raio)] = x.aberturas
+    [(i, a, c, v0, v1, raio)] = x.vazios
     assert i == b.id and a == pytest.approx((21.95, 0.0, 10.0)) and c == pytest.approx((22.05, 0.0, 10.0)) and (v0, v1, raio) == pytest.approx((-0.05, 0.05, 0.05))
     [s] = solidos_do_elemento(g.e, b.id)
     # sai um cilindro de ø100 (32 cordas) com a espessura da alma: 7,804 dm² × 4,3 mm
@@ -71,7 +71,7 @@ def test_a_retangular_com_o_raio_e_fora_do_meio(g):  # noqa: F811
     b = solta(g)
     [x] = fazer(g, lgm.ABERTURA, b, forma=lgm.QUADRADA, largura=300.0, altura=80.0, posicao=1000.0, excentricidade=30.0)
     # o raio: duas almas são 8,6; vale 16, de 5 em 5 para cima, 20
-    [(_i, a, c, v0, v1, raio)] = x.aberturas
+    [(_i, a, c, v0, v1, raio)] = x.vazios
     assert (a[0], c[0], v0, v1, raio) == pytest.approx((20.85, 21.15, -0.010, 0.070, 0.020))
     pts = _na_alma(g, b)
     assert [f(v[k] for v in pts) for k in (0, 2) for f in (min, max)] == pytest.approx([20.85, 21.15, 9.99, 10.07])
@@ -87,11 +87,11 @@ def test_a_retangular_com_o_raio_e_fora_do_meio(g):  # noqa: F811
 def test_varias_no_passo(g):  # noqa: F811
     b = solta(g)
     [x] = fazer(g, lgm.ABERTURA, b, quantidade=3, passo=600.0, diametro=80.0)
-    assert [round((a[0] + c[0]) / 2, 4) for _i, a, c, *_r in x.aberturas] == [21.4, 22.0, 22.6]        # em volta do meio
+    assert [round((a[0] + c[0]) / 2, 4) for _i, a, c, *_r in x.vazios] == [21.4, 22.0, 22.6]        # em volta do meio
     [s] = solidos_do_elemento(g.e, b.id)
     assert fechada(s) and s.volume_exato == pytest.approx(area(contorno(perfil(W200))) * 4.0 - 3 * DA_VOLTA * 0.04 ** 2 * 0.0043, rel=1e-9)
     g.h.executar(lgm.lancar(g.e, _com(x, posicao=500.0)))                       # a posição é a da primeira
-    assert [round((a[0] + c[0]) / 2, 4) for _i, a, c, *_r in g.e.ligacoes_metalicas[-1].aberturas] == [20.5, 21.1, 21.7]
+    assert [round((a[0] + c[0]) / 2, 4) for _i, a, c, *_r in g.e.ligacoes_metalicas[-1].vazios] == [20.5, 21.1, 21.7]
 
 
 def test_na_barra_inclinada_e_girada_e_no_u(g):  # noqa: F811
@@ -113,7 +113,7 @@ def test_na_viga_do_pavimento_junto_do_recorte_da_ponta(g):  # noqa: F811
     [x] = fazer(g, lgm.ABERTURA, g.v3, diametro=100.0)
     fazer(g, lgm.NA_PONTA, g.v3, recorte_cima=40.0)
     depois = das_vigas(g.e, {g.v3.id})[g.v3.id]
-    assert len(x.aberturas) == len(antes) == len(depois) and all(fechada(s) for s in depois)
+    assert len(x.vazios) == len(antes) == len(depois) and all(fechada(s) for s in depois)
     for s in depois:
         assert _volume(s) == pytest.approx(s.volume_exato, rel=1e-6)
     furadas = sum(len(s.vertices) for s in depois) - sum(len(s.vertices) for s in antes)
@@ -123,7 +123,7 @@ def test_na_viga_do_pavimento_junto_do_recorte_da_ponta(g):  # noqa: F811
 def test_mede_da_outra_ponta(g):  # noqa: F811
     b = solta(g)
     [x] = fazer(g, lgm.ABERTURA, b, posicao=500.0, de=lgm.NO_FIM, quantidade=2, passo=300.0)
-    assert [round((a[0] + c[0]) / 2, 4) for _i, a, c, *_r in x.aberturas] == [23.2, 23.5]
+    assert [round((a[0] + c[0]) / 2, 4) for _i, a, c, *_r in x.vazios] == [23.2, 23.5]
 
 
 @pytest.mark.parametrize("nome", [W200, 'U 8" × 17,10'])
@@ -145,7 +145,7 @@ def test_a_viga_do_pavimento_espelhada_se_refaz_no_mesmo_lugar(g):  # noqa: F811
 def _igual_refeita(g, b):  # noqa: F811
     x = g.e.ligacoes_metalicas[-1]
     assert b is None or x.pecas != [b.id]
-    pontos = lambda q: sorted((*(round((m + n) / 2, 5) for m, n in zip(a, c)), round(v0, 5), round(v1, 5)) for _i, a, c, v0, v1, _r in q.aberturas)  # noqa: E731
+    pontos = lambda q: sorted((*(round((m + n) / 2, 5) for m, n in zip(a, c)), round(v0, 5), round(v1, 5)) for _i, a, c, v0, v1, _r in q.vazios)  # noqa: E731
     antes, depois = pontos(x), pontos(gl.gerar(g.e, replace(x)))
     assert len(antes) == len(depois) and all(p == pytest.approx(q, abs=2e-5) for p, q in zip(antes, depois))
 
@@ -157,9 +157,9 @@ def test_segue_a_barra(g):  # noqa: F811
     def executar(dif):                                       # como a janela executa
         g.h.executar(lgm.ajustar_ligacoes(g.e, dif))
     executar(cm.mover(g.e, [b.id], 0.0, 2.0))
-    assert g.e.ligacoes_metalicas[-1].aberturas[0][1][1] == pytest.approx(2.0)
+    assert g.e.ligacoes_metalicas[-1].vazios[0][1][1] == pytest.approx(2.0)
     executar(cm.alterar(g.e, b.id, fim=(26.0, 2.0, 10.0)))
-    [(_i, a, c, v0, v1, _r)] = g.e.ligacoes_metalicas[-1].aberturas
+    [(_i, a, c, v0, v1, _r)] = g.e.ligacoes_metalicas[-1].vazios
     assert ((a[0] + c[0]) / 2, v0, v1) == pytest.approx((21.0, -0.02, 0.08))
 
 
@@ -201,7 +201,7 @@ def test_salvar_e_abrir(g, tmp_path):  # noqa: F811
 def test_dividir_reparte_as_aberturas_e_unir_junta(g):  # noqa: F811
     b = solta(g)
     fazer(g, lgm.ABERTURA, b, quantidade=4, passo=800.0, diametro=80.0)         # em 20,8, 21,6, 22,4 e 23,2
-    centros = lambda: sorted(round((a[0] + c[0]) / 2, 4) for x in g.e.ligacoes_metalicas for _i, a, c, *_r in x.aberturas)  # noqa: E731
+    centros = lambda: sorted(round((a[0] + c[0]) / 2, 4) for x in g.e.ligacoes_metalicas for _i, a, c, *_r in x.vazios)  # noqa: E731
     assert centros() == [20.8, 21.6, 22.4, 23.2]
     with pytest.raises(cm.ComandoRecusado, match="AB1"):
         es.dividir(g.e, [b.id], distancia=1.61)
@@ -209,7 +209,7 @@ def test_dividir_reparte_as_aberturas_e_unir_junta(g):  # noqa: F811
     assert len(g.e.ligacoes_metalicas) == 2 and centros() == [20.8, 21.6, 22.4, 23.2]
     assert [x.parametros["quantidade"] for x in g.e.ligacoes_metalicas] == [2, 2]
     for x in g.e.ligacoes_metalicas:                                            # refeitas, ficam onde estão
-        assert gl.gerar(g.e, replace(x)).aberturas == x.aberturas
+        assert gl.gerar(g.e, replace(x)).vazios == x.vazios
 
 
 # --- a peça na fabricação, na prancha, no CNC e no Tekla ----------------------------------------------------------------
@@ -285,7 +285,7 @@ def test_pelo_controle_por_ia(g):  # noqa: F811
     b = solta(g)
     g.h.executar(ct.abrir_na_alma(g.e, [b.id], largura=200.0, altura=80.0, raio=20.0, posicao=1000.0, acima_do_meio=10.0, quantidade=2, espacamento=600.0))
     [x] = g.e.ligacoes_metalicas
-    assert [(a[1][0], a[2][0], *a[3:]) for a in x.aberturas] == [pytest.approx((c - 0.1, c + 0.1, -0.03, 0.05, 0.02)) for c in (21.0, 21.6)]
+    assert [(a[1][0], a[2][0], *a[3:]) for a in x.vazios] == [pytest.approx((c - 0.1, c + 0.1, -0.03, 0.05, 0.02)) for c in (21.0, 21.6)]
     with pytest.raises(cm.ComandoRecusado):
         ct.abrir_na_alma(g.e, [b.id])
     with pytest.raises(cm.ComandoRecusado):
@@ -308,13 +308,13 @@ def test_o_corte_que_entra_depois_tira_a_abertura_com_o_motivo(g, corte):  # noq
     novas = gl.candidatas(g.e, lgm.NA_PONTA, [b.id], {**lgm.padroes(lgm.NA_PONTA), "ponta": lgm.NO_INICIO, **corte})
     _fazer_e_ajustar(g, lgm.lancar(g.e, novas))
     [agora] = [y for y in g.e.ligacoes_metalicas if y.id == x.id]
-    assert agora.problema and not agora.aberturas
+    assert agora.problema and not agora.vazios
     [s] = solidos_do_elemento(g.e, b.id)
     assert fechada(s)
     corte_ = next(y for y in g.e.ligacoes_metalicas if y.tipo == lgm.NA_PONTA)
     _fazer_e_ajustar(g, cm.apagar(g.e, [corte_.id]))         # sem o corte ela volta
     [volta] = g.e.ligacoes_metalicas
-    assert not volta.problema and volta.aberturas == x.aberturas
+    assert not volta.problema and volta.vazios == x.vazios
 
 
 @pytest.mark.parametrize("cima, cabe", [(39.0, True), (41.0, False)])
@@ -323,7 +323,7 @@ def test_embaixo_do_recorte_raso_com_10_mm_de_alma(g, cima, cabe):  # noqa: F811
     fazer(g, lgm.ABERTURA, b, posicao=150.0)
     novas = gl.candidatas(g.e, lgm.NA_PONTA, [b.id], {**lgm.padroes(lgm.NA_PONTA), "ponta": lgm.NO_INICIO, "recorte_cima": cima, "recorte_comprimento": 300.0})
     _fazer_e_ajustar(g, lgm.lancar(g.e, novas))
-    assert bool(g.e.ligacoes_metalicas[0].aberturas) is cabe
+    assert bool(g.e.ligacoes_metalicas[0].vazios) is cabe
     [s] = solidos_do_elemento(g.e, b.id)
     assert fechada(s)
 
@@ -333,12 +333,12 @@ def test_o_enrijecedor_que_entra_depois_tambem(g):  # noqa: F811
     [x] = fazer(g, lgm.ABERTURA, b, posicao=1000.0)
     longe = gl.candidatas(g.e, lgm.ENRIJECEDORES, [b.id], {**lgm.padroes(lgm.ENRIJECEDORES), "posicao": 3000.0})
     _fazer_e_ajustar(g, lgm.lancar(g.e, longe))
-    assert not g.e.ligacoes_metalicas[0].problema and g.e.ligacoes_metalicas[0].aberturas == x.aberturas
+    assert not g.e.ligacoes_metalicas[0].problema and g.e.ligacoes_metalicas[0].vazios == x.vazios
     em_cima = gl.candidatas(g.e, lgm.ENRIJECEDORES, [b.id], {**lgm.padroes(lgm.ENRIJECEDORES), "posicao": 1000.0})
     _fazer_e_ajustar(g, lgm.lancar(g.e, em_cima))
     assert "chapa" in g.e.ligacoes_metalicas[0].problema
     g.h.desfazer()
-    assert not g.e.ligacoes_metalicas[0].problema and g.e.ligacoes_metalicas[0].aberturas == x.aberturas
+    assert not g.e.ligacoes_metalicas[0].problema and g.e.ligacoes_metalicas[0].vazios == x.vazios
 
 
 def test_a_cena_nao_para_com_a_abertura_que_ja_nao_cabe(g):  # noqa: F811

@@ -241,7 +241,7 @@ def test_abertura_na_alma_pelo_clique(j):
     assert j.selecao == {j.g.apoio.id} and j.quadro_3d.previa and "1 abertura na alma" in j.painel_ligacao.resumo.text()
     assert j.aplicar_ligacao()
     [x] = j.edificio.ligacoes_metalicas
-    assert (x.tipo, x.pecas, len(x.aberturas)) == (lgm.ABERTURA, [j.g.apoio.id], 1)
+    assert (x.tipo, x.pecas, len(x.vazios)) == (lgm.ABERTURA, [j.g.apoio.id], 1)
     assert x.parametros["de"] == lgm.NO_INICIO and x.parametros["posicao"] == pytest.approx(2000.0, abs=50.0)
     j.usar(lgm.ABERTURA)
     clicar(j, (25.0, 0.0, 10.0))                              # outro ponto da mesma peça: uma nova, com os valores de antes

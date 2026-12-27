@@ -10,4 +10,4 @@
 
 Testes: `tests/test_recorte_na_ponta_met42.py`, com contas à mão, e mais casos nos da MET.34. Capturas: `tools/bench/capturar_met42.py`.
 
-Pendente: ok visual do Eng. Rodrigo.
+Ok visual do Eng. Rodrigo em 27/12/2026.

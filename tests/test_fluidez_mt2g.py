@@ -145,6 +145,16 @@ def test_chapas_que_se_atravessam():
     assert vistos == {True, False}
 
 
+def test_chapa_mudada_no_lugar_e_lida_de_novo():
+    x, y, _z = np.eye(3)
+    m = object.__new__(nt._Montagem)
+    m._postas = {}
+    c = _chapa((0, 0, 0), x, y)
+    assert m._posta(c) is m._posta(c)
+    c.contorno[0] = (-0.5, -0.1)
+    assert m._posta(c).menor[0] == pytest.approx(-0.5)
+
+
 # --- telas --------------------------------------------------------------------------------------------------------------
 def test_pecas_e_conjuntos_aparece_antes_da_lista(qtbot):
     from test_pecas_soldadas_met25 import _galpao
@@ -153,11 +163,17 @@ def test_pecas_e_conjuntos_aparece_antes_da_lista(qtbot):
     projeto, e = _galpao()
     pronta = JanelaPecasEConjuntos(projeto, e, lambda d: True)
     j = JanelaPecasEConjuntos(projeto, e, lambda d: True, depois_do_quadro=True)
-    qtbot.addWidget(pronta)
-    qtbot.addWidget(j)
+    sem_tela = JanelaPecasEConjuntos(projeto, e, lambda d: True, depois_do_quadro=True)
+    for w in (pronta, j, sem_tela):
+        qtbot.addWidget(w)
     assert j._falta_ler and not pronta._falta_ler
+    sem_tela.verificar()                                                  # pedida antes do primeiro quadro: lê a lista na hora
+    assert not sem_tela._falta_ler and repr(sem_tela.quadro) == repr(pronta.quadro)
+    quadros, pintar = [], j.paintEvent
+    j.paintEvent = lambda ev: (quadros.append(j._falta_ler), pintar(ev))
     j.show()
     qtbot.waitUntil(lambda: not j._falta_ler, timeout=5000)
+    assert quadros[0]                                                     # o primeiro quadro saiu antes da lista
     assert repr(j.quadro) == repr(pronta.quadro)
 
 

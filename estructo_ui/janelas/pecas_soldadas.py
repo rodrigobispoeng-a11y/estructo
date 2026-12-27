@@ -328,6 +328,7 @@ class JanelaPecasEConjuntos(QDialog):
             self.verificar(portico)
 
     def verificar(self, portico=None) -> bool:
+        self._ler_a_primeira_vez()
         def contar():
             return sm.verificar(self.projeto, self.edificio, portico or eg.portico_para_consulta(self.projeto, self.edificio, "soldas"))
         try:

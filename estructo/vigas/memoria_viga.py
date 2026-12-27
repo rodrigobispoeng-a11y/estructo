@@ -27,6 +27,7 @@ from __future__ import annotations
 from itertools import pairwise
 
 from estructo import memoria as me
+from estructo.concreto import memoria_alca
 from estructo.fundacoes.sapatas.memoria_sapata import texto_do_motor
 from estructo.unidades import KN_POR_TF
 from estructo.memoria import numero_br as _br
@@ -280,7 +281,7 @@ def _icamento(nome: str, r: pi.Icamento) -> me.Secao:
                              combinacao="saque e içamento", expressao=expressao, calculo=f"MSd = {_br(sd)} ≤ MRd = {_br(mr / KN_POR_TF)} tf·m")
               for onde, sd, mr, expressao in (("nas alças", na_alca, r.mrd[0], "γf·β·q·a²/2 ≤ MRd"),
                                               ("no meio", no_meio, r.mrd[1], "γf·β·(q·L²/8 − q·L·a/2) ≤ MRd"))]
-    blocos = [me.ChaveValor(dados), *flexao]
+    blocos = [me.ChaveValor(dados), *flexao, *memoria_alca.blocos(r.dispositivo, r.sem_dispositivo)]
     if r.dispensa and not r.atende:
         blocos.append(me.Aviso(f"Tombamento lateral: a NBR 9062 (6.1.6) dispensa a conta nesta peça; segurança calculada de {_br(t.fs)}"))
     else:

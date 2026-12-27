@@ -183,9 +183,10 @@ def _arredondar(v: float, passo: float) -> float:
 
 
 def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = None, *, plano: str = HORIZONTAL, cota: float = 0.0,
-            divisoes: int = 2, preso: bool = False, raio: float = 12.0) -> Apontado | None:
-    """O ponto do espaço sob o cursor: um nó; o meio ou a divisão de uma barra; o cruzamento de dois eixos; a direção X, Y ou Z a partir do ponto
-    anterior; um ponto sobre a barra; ou o plano livre, com a medida arredondada. `preso` (Shift) só anda em X, Y ou Z."""
+            divisoes: int = 2, preso: bool = False, raio: float = 12.0, fixo: Ponto3 | None = None) -> Apontado | None:
+    """O ponto do espaço sob o cursor: um nó; o meio ou a divisão de uma barra; onde duas barras se cruzam; o pé da perpendicular; o cruzamento de dois
+    eixos; a direção X, Y ou Z a partir do ponto anterior; um ponto sobre a barra; ou o plano livre, com a medida arredondada. `preso` (Shift) só anda
+    em X, Y ou Z. `fixo`: a outra ponta da peça cuja ponta, em `anterior`, se move (IU.TM3); dá também a direção da peça."""
     def perto(pontos, r):
         """O mais perto do cursor; entre os que caem juntos na tela, o da frente."""
         achados = [(round(math.dist(camera.na_tela(p), q) / 3.0), camera.fundo(p), k) for k, p in enumerate(pontos)
@@ -195,10 +196,14 @@ def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = N
         k = perto([n.ponto for n in e.nos], raio)
         if k is not None:
             return Apontado(e.nos[k].ponto, "Nó", e.nos[k].nome)
-        marcas = [("Meio" if 2 * i == divisoes else "Divisão", tuple(round(c, 6) for c in av._entre(x.peca.a, x.peca.b, i / divisoes)),  # noqa: SLF001
+        marcas = [("Meio" if 2 * i == divisoes else "Divisão", tuple(round(c, 6) for c in x.peca.em(i / divisoes)),
                    x.peca.nome) for x in e.pecas for i in range(1, max(1, divisoes))]
         z = anterior[2] if anterior is not None and plano == HORIZONTAL else cota
         marcas += [("Cruzamento", (*p, z), nome) for p, nome in _cruzamentos(e)]
+        marcas += [("Interseção", p, nome) for p, nome in _intersecoes(e, camera, q, raio)]
+        sai = fixo if fixo is not None else anterior
+        marcas += [("Perpendicular", tuple(round(c, 6) + 0.0 for c in pe), x.peca.nome) for x in e.pecas if sai is not None
+                   if (pe := av.pe_da_perpendicular(sai, x.peca.a, x.peca.b)) is not None]
         k = perto([m[1] for m in marcas], raio)
         if k is not None:
             return Apontado(marcas[k][1], marcas[k][0], marcas[k][2])
@@ -211,6 +216,13 @@ def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = N
             d = math.dist(camera.na_tela(_somar(anterior, eixo, t)), q)
             if preso or d <= 0.8 * raio:
                 opcoes.append((d, i, t))
+        if fixo is not None:
+            u = tuple((y - x) / math.dist(fixo, anterior) for x, y in zip(fixo, anterior))
+            t = camera.na_reta(q, fixo, u)
+            p = av.na_direcao(_somar(fixo, u, t), fixo, anterior) if t is not None else None
+            d = math.dist(camera.na_tela(p), q) if p is not None else math.inf
+            if d <= 0.8 * raio and d <= min(opcoes, default=(math.inf,))[0] + 1.0:
+                return Apontado(p, "Direção da peça")
         if opcoes:
             _d, i, t = min(opcoes)
             alvo, nome = _alinhado(e, camera, anterior, i, t, raio)
@@ -219,18 +231,26 @@ def apontar(e: Estrutura, camera: Camera, q: Ponto2, anterior: Ponto3 | None = N
             return Apontado(tuple(round(c, 6) + 0.0 for c in _somar(anterior, EIXOS[i], alvo)), f"Eixo {'XYZ'[i]}", nome, i)
     sobre = None
     for x in e.pecas if not preso else ():
-        a, b = camera.na_tela(x.peca.a), camera.na_tela(x.peca.b)
-        d, t = av._distancia_ao_segmento(q, a, b)  # noqa: SLF001
+        d, t = _na_linha(camera, x.peca, q)
         if d <= 0.5 * raio and (sobre is None or d < sobre[0]):
             sobre = d, t, x.peca
     if sobre is not None:
         _d, t, peca = sobre
-        comprimento = math.dist(peca.a, peca.b)
+        comprimento = peca.comprimento
         t = min(1.0, _arredondar(t * comprimento, camera.passo) / comprimento)
-        return Apontado(tuple(round(c, 6) for c in av._entre(peca.a, peca.b, t)), "Sobre", peca.nome)  # noqa: SLF001
+        return Apontado(tuple(round(c, 6) for c in peca.em(t)), "Sobre", peca.nome)
     normal = PLANOS[plano]
     p = camera.no_plano(q, normal, anterior[normal] if anterior is not None else cota if normal == 2 else 0.0)
     return Apontado(tuple(c if i == normal else _arredondar(c, camera.passo) for i, c in enumerate(p))) if p is not None else None
+
+
+def _na_linha(camera: Camera, peca: av.Peca, q: Ponto2) -> tuple[float, float]:
+    """(pixels, fração da linha) do ponto da peça mais perto do cursor."""
+    pontos = [camera.na_tela(p) for p in peca.linha]
+    n = len(pontos) - 1
+    achados = ((*av._distancia_ao_segmento(q, a, b), k) for k, (a, b) in enumerate(zip(pontos, pontos[1:])))  # noqa: SLF001
+    d, t, k = min(achados, key=lambda x: x[0])
+    return d, (k + t) / n
 
 
 def _alinhado(e, camera, anterior, i: int, t: float, raio: float):
@@ -246,6 +266,26 @@ def _alinhado(e, camera, anterior, i: int, t: float, raio: float):
     return (melhor[1], melhor[2]) if melhor is not None else (None, "")
 
 
+def _intersecoes(e, camera, q: Ponto2, raio: float) -> list[tuple[Ponto3, str]]:
+    """Onde se cruzam, no espaço, as barras que passam sob o cursor."""
+    perto = [x.peca for x in e.pecas
+             if av._distancia_ao_segmento(q, camera.na_tela(x.peca.a), camera.na_tela(x.peca.b))[0] <= raio]  # noqa: SLF001
+    saida = []
+    for i, p in enumerate(perto):
+        for r in perto[i + 1:]:
+            u, v, w = ([b - a for a, b in zip(*par)] for par in ((p.a, p.b), (r.a, r.b), (r.a, p.a)))
+            a, b, c, d, f = _escalar(u, u), _escalar(u, v), _escalar(v, v), _escalar(u, w), _escalar(v, w)
+            det = a * c - b * b
+            if det <= 1e-9 * a * c:
+                continue
+            s, t = (b * f - c * d) / det, (a * f - b * d) / det
+            if -1e-6 <= s <= 1 + 1e-6 and -1e-6 <= t <= 1 + 1e-6:
+                ponto = av._entre(p.a, p.b, s)  # noqa: SLF001
+                if math.dist(ponto, av._entre(r.a, r.b, t)) <= 2e-3:  # noqa: SLF001
+                    saida.append((tuple(round(x, 6) + 0.0 for x in ponto), f"{p.nome} × {r.nome}"))
+    return saida
+
+
 def _cruzamentos(e) -> list[tuple[Ponto2, str]]:
     saida = []
     for i, (n1, a, b) in enumerate(e.eixos):
@@ -256,7 +296,7 @@ def _cruzamentos(e) -> list[tuple[Ponto2, str]]:
     return saida
 
 
-def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0, detalhes: bool = True) -> av.Peca | None:
+def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0, detalhes: bool = True, linhas: dict | None = None) -> av.Peca | None:
     """A peça sob o cursor; entre as que se cobrem, a da frente. `detalhes`: também as chapas e os parafusos (de longe não se desenham)."""
     perto = [(d, camera.fundo(x.arestas[0][0]), k) for k, x in enumerate(e.detalhes if detalhes else ()) if x.arestas
                 and (d := min(av._distancia_ao_segmento(q, camera.na_tela(a), camera.na_tela(b))[0] for a, b in x.arestas)) <= raio / 2]  # noqa: SLF001
@@ -264,10 +304,34 @@ def peca_na_tela(e: Estrutura, camera: Camera, q: Ponto2, raio: float = 7.0, det
         return e.detalhes[min(perto)[2]].peca
     achados = []
     for k, x in enumerate(e.pecas):
-        d, t = av._distancia_ao_segmento(q, camera.na_tela(x.peca.a), camera.na_tela(x.peca.b))  # noqa: SLF001
+        d, t = _na_linha(camera, x.peca, q)
         if d <= raio:
-            achados.append((round(d / 3.0), camera.fundo(av._entre(x.peca.a, x.peca.b, t)), k))  # noqa: SLF001
-    return e.pecas[min(achados)[2]].peca if achados else None
+            achados.append((round(d / 3.0), camera.fundo(x.peca.em(t)), k))
+    if achados:
+        return e.pecas[min(achados)[2]].peca
+    if not detalhes:
+        return None
+    dentro = _sob_o_cursor(e.detalhes, camera, q, linhas) or _sob_o_cursor(e.pecas, camera, q, linhas)      # MET.36: no meio da chapa ou do corpo do perfil
+    return dentro.peca if dentro is not None else None
+
+
+def _sob_o_cursor(itens, camera: Camera, q: Ponto2, linhas: dict | None) -> Item | None:
+    """O item da frente cujo corpo cobre o ponto da tela. O grupo de parafusos não: entre um e outro há chapa. `linhas`: id do item → as arestas
+    dele em matriz (n × 6), que o quadro já tem."""
+    import numpy as np
+    from shapely.geometry import MultiPoint, Point
+    itens = [x for x in itens if x.arestas and x.peca.tipo != av.PARAFUSOS]
+    if not itens:
+        return None
+    corpos = [linhas[id(x)] if linhas and id(x) in linhas else np.asarray(x.arestas, dtype=float).reshape(-1, 6) for x in itens]
+    direita, cima, _longe = camera.base()
+    tudo = (np.concatenate(corpos).reshape(-1, 3) - np.asarray(camera.alvo)) @ np.array([direita, [-c for c in cima]]).T * camera.escala
+    tudo -= np.asarray(q) - (camera.largura / 2, camera.alto / 2)                        # o cursor fica na origem
+    inicio = np.cumsum([0, *(2 * len(c) for c in corpos)])
+    perto = np.flatnonzero((np.minimum.reduceat(tudo, inicio[:-1]) <= 0).all(axis=1) & (np.maximum.reduceat(tudo, inicio[:-1]) >= 0).all(axis=1))
+    achados = [(camera.fundo(itens[k].arestas[0][0]), k) for k in perto.tolist()
+               if MultiPoint(tudo[inicio[k]:inicio[k + 1]]).convex_hull.covers(Point(0.0, 0.0))]
+    return itens[min(achados)[1]] if achados else None
 
 
 def na_janela(e: Estrutura, camera: Camera, p: Ponto2, q: Ponto2, detalhes: bool = True) -> tuple[list[str], list[Ponto3]]:
@@ -276,7 +340,7 @@ def na_janela(e: Estrutura, camera: Camera, p: Ponto2, q: Ponto2, detalhes: bool
     caixa, corta = box(min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])), q[0] < p[0]
     ids, fora = {}, set()
     for x in e.pecas:
-        linha = LineString([camera.na_tela(x.peca.a), camera.na_tela(x.peca.b)])
+        linha = LineString([camera.na_tela(p) for p in x.peca.linha])
         if linha.intersects(caixa) if corta else linha.within(caixa):
             ids[x.peca.id] = None
         else:

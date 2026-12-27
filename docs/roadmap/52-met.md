@@ -25,6 +25,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.5 Calculadora «Perfil metálico» (`aco/barra_carregada.py`): barra com vão, apoios, travamentos e cargas; combinações, diagramas e
   flecha; aproveitamento por verificação com a conta aberta; «Achar o mais leve»; seção, esquema 3D e memória em PDF (D-3045)
 - [x] MET.6 Comparação com o MetalCheck nas edições 2008 e 2024: 458 de 549 valores a até 2 %; o resto explicado na D-3047 (`docs/validacao/METALCHECK-MET6.md`)
+- [x] MET.6b Torção do pórtico, com o empenamento, nos pilares, treliças e terças, e nas vigas em caixão, cantoneira, T e altura variável; as outras vigas ficam com a AS.2l (D-4240)
 
 **C. Formados a frio (NBR 14762)**
 
@@ -170,6 +171,10 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   peça, símbolo de solda, marcas, notas, vista de detalhe e edição de linhas (pedido do Eng. Rodrigo, 25/12/2026). Pronto com ok visual
 - [x] MET.30b Editor das peças metálicas: criar vista e corte novos a partir do modelo; refazer a peça mantendo o que foi editado
 - [x] MET.30c Editor das peças metálicas: mover livremente as tags e as linhas de chamada geradas; tags que leem espessura, marca e dimensão da peça; mais ferramentas de solda
+- [x] MET.30d Editor das peças metálicas: cortes criados do mesmo tamanho dos da folha; moldura em cada vista ao passar o mouse e, no botão direito, as propriedades da vista (título, escala, o que ela mostra)
+- [x] MET.30e Editor das peças metálicas: largura da interrupção e quanto da peça comprida aparece (mm dela ou a peça inteira), nas propriedades da vista
+- [x] MET.30f Editor das peças metálicas: vistas de cima e de frente vinculadas (mesma escala, mesmo começo e mesma interrupção)
+- [x] MET.30g Editor das peças metálicas: «Corte de seção» em qualquer ponto da peça, com a caixa de escopo dando a profundidade da vista
 - [x] MET.31 Exportar para CNC: NC no padrão DSTV de perfis e chapas e DXF das chapas, como o Tekla e o Advance Steel (pedido do Eng. Rodrigo,
   25/12/2026; D-3270 e D-3271). Pronto, ok visual do Eng. Rodrigo em 25/12/2026
 - [x] MET.31b CNC: linhas de dobra (KA) da chapa dobrada e lista MIS (`.xsr`) (D-3272 e D-3273). Pronto,
@@ -200,7 +205,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.29p Parede do banzo ou pilar em tubo pela NBR 16239, no lugar da EN 1993-1-8: resistências, limites do tubo e solda da chapa (D-3522)
 - [x] MET.29q NBR 16239 nos demais tubos: parede do montante da escada marinheiro e do poste da helicoidal, no lugar da EN 1993-1-8, e curva de flambagem do tubo
   laminado a quente ou aliviado, por critério (D-3712, D-3716, D-3814 e D-4420)
-- [ ] MET.29r Solda do degrau e do braço no montante da escada marinheiro pela NBR 16239, 6.1.5: comprimento efetivo e perna maior na macro (D-3712)
+- [x] MET.29r Solda do degrau e do braço no montante da escada marinheiro pela NBR 16239, 6.1.5: comprimento efetivo e perna maior na macro (D-3712)
+- [x] MET.29s Arco da gaiola no montante pela NBR 16239: largura efetiva da solda (Tabela A.3) e parede do montante (Tabela 22) (D-3712)
 - [x] MET.29c Ajustar sozinho o detalhe que não atende: «Ajustar até passar» engrossa solda, chapa e parafuso, só no que reprova, até a ligação atender (D-3264)
 - [x] AS.9u1 Encontros do requadro (peças de contorno de um vão no piso) nas «Ligações do projeto»: só as pontas que se apoiam
 - [x] MET.28c Locação de bases pelas macros, peso e desenho da barra de treliça cortada, viga de pavimento inclinada e viga na alma do pilar U (D-3204 e D-3420)
@@ -282,6 +288,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2i Treliças, terças, balanços e anéis do IFC como barras do modelo, no pórtico (D-4160 a D-4163)
 - [x] AS.2j Peças do IFC apoiadas face com face, montante entre duas diagonais, vigas curvas em planta e anel de viga (D-4164)
 - [x] AS.2k Pilar de aço preso no lado da viga: reconhecido na leitura do IFC, na consistência, no pórtico e na grelha, com a excentricidade (D-4165)
+- [x] AS.2l Torção do pórtico, com o empenamento, na verificação das vigas de aço, e aviso na leitura do IFC do pilar com o pé bem acima da base (D-4166)
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
@@ -326,8 +333,11 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   do retângulo dela e o raio cotado na prancha (D-3746)
 - [x] AS.6f Piso metálico: encontros das peças. Os grampos de peças vizinhas não se sobrepõem, a peça da ponta não se emenda na última viga (D-3747), a cantoneira
   da nervura não entra no requadro em tira estreita (D-3748) e o guarda-corpo aceita a abertura oblíqua ou circular encostada na borda.
-- [ ] AS.6g Piso metálico: grampo da grade longe da ponta do requadro, onde o parafuso hoje passa pela chapa da ligação; e o canto do rodapé do guarda-corpo, com 2,4 mm
-  de uma chapa dentro da outra. Os dois saem no «Conferir modelo» como choque
+- [x] AS.6g Piso metálico: o parafuso do grampo longe da ligação da ponta do requadro, com lugar para a porca e a chave (D-3749), e o canto do rodapé do
+  guarda-corpo com uma chapa encostada na outra
+- [ ] AS.6h Piso metálico, encontros que o «Conferir modelo» ainda aponta: grampo de 1/2" ou 5/8" embaixo do rodapé do guarda-corpo da abertura, quando a peça
+  dá a volta nela; parafuso da placa do montante na ligação do requadro que chega à viga da borda; viga do pavimento que chega ao apoio por baixo do
+  grampo; chapinha de 40 mm com o parafuso de 5/8" a 20 mm da borda (mínimo 22 mm)
 - [x] AS.5c Escada metálica: verificação da placa do pé e da ligação do topo, com a força do guarda-corpo (D-3639)
 - [x] AS.5d Escada metálica: corrimão também a 70 cm e 30 cm em nível além das pontas, com o balanço na conta (D-3720)
 - [x] AS.5f Escada metálica: longarina travada pelos degraus como partida (D-3631, decisão do Eng. Rodrigo em 26/12/2026)
@@ -347,8 +357,9 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11a Escada metálica em L e em U, com patamar sobre pilaretes, guarda-corpo contínuo e verificação (D-4340 a D-4342)
 - [ ] AS.11b Escadas na biblioteca de macros por categoria, com figura e código, como as ligações da MET.38
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)
-- [ ] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada
+- [x] AS.11d Escada de longarina central e pé com cantoneiras parafusadas; o chumbador do pé não encosta na longarina inclinada (D-4346 e D-4347)
 - [ ] AS.11e Escada com dois patamares e patamar sem pilaretes, preso no edifício
+- [ ] AS.11f Guarda-corpo na escada de longarina central, preso nas pontas dos degraus, com a força no corrimão no degrau e no tubo
 - [x] MET.24g Ligação das duas cantoneiras no vão, com um parafuso ou soldada, pelas forças da malha (D-3440). Pronto com ok visual
 - [x] MET.20p Flexão dos perfis no edifício: Cb = 1 no balanço e, no pilar, o comprimento até quem o segura de lado (D-3509)
 - [x] AS.1c Conferir o modelo de aço: parafusos lidos de IFC (D-3483), sólidos do arquivo que não fechavam e as peças de fora na pergunta da emissão

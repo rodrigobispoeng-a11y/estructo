@@ -828,11 +828,14 @@ class _Montador:
         self.porque: dict[str, list[str]] = {}              # viga → por que a ligação típica não coube
         self.sem_topo: list[str] = list(self.tipicas.sem_topo)
         self.soldadas = cs.Montagem(self)                                                 # MET.25
+        self.acos: dict[str, str] = {}
         self.pecas_da_vista: list | None = None
         self.ligadas = dos_perfis(self.e)                                               # MET.28: o que as macros de ligação cortam
 
     def aco(self, perfil: str) -> str:
-        return _aco_do_perfil(self.e, self.criterios, perfil)
+        if perfil not in self.acos:
+            self.acos[perfil] = _aco_do_perfil(self.e, self.criterios, perfil)
+        return self.acos[perfil]
 
     # -- pilares
     def ler_pilares(self) -> None:

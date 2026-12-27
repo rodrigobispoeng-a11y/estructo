@@ -1094,9 +1094,9 @@ def montar(lida: EstruturaLida, nome: str = "", nivel: float = 0.0, nomes_dos_ni
         lugar.elemento_id = v.id
     for pav in e.pavimentos:
         _juntar_nos(pav.vigas)
-    _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
+    no_ar = _apoiar(e, do_arquivo, {x.elemento_id: x.origem[2] / 1000.0 for x, _p, _m in lida.pilares})
     bb.acrescentar(lida.perfis)
-    avisos = [*lida.avisos, *bi.criar(e, lida.barras)]
+    avisos = [*lida.avisos, *([no_ar] if no_ar else []), *bi.criar(e, lida.barras)]
     d.assinaturas = {i: pd.assinatura(e, x) for i, x in pd.elementos(e).items()}
     e.detalhamentos_metalicos = [d]
     return e, avisos
@@ -1115,9 +1115,9 @@ def _lances(e, p, perfil: str) -> list:
     return [el.LancePilar(i, perfil=perfil) for i in ids[ids.index(p.nasce_pavimento_id) + 1:ids.index(p.morre_pavimento_id) + 1]]
 
 
-def _apoiar(e, do_arquivo, pes: dict[str, float]) -> None:
+def _apoiar(e, do_arquivo, pes: dict[str, float]) -> str:
     """D-3977: o que segura cada pilar que nasce acima da base, outro pilar ou uma viga, no nível do pé, no de baixo ou, preso no lado da viga, num de
-    cima (D-4165). O que não tem nenhum dos dois no arquivo continua no solo, e a consistência pede a fundação dele (C-05)."""
+    cima (D-4165). O que não tem nenhum dos dois no arquivo continua no solo, e a consistência pede a fundação dele (C-05). Na base a fundação já existe, e por isso o que tem o pé bem acima dela sai no aviso devolvido."""
     from estructo.modelo import consistencia_planta as cp
     solo, viga, _laje, pilar = el.APOIOS_PILAR
     lugar = {p.id: k for k, p in enumerate(do_arquivo)}
@@ -1141,6 +1141,10 @@ def _apoiar(e, do_arquivo, pes: dict[str, float]) -> None:
                 break
         if not p.nasce_em:
             (p.nasce_pavimento_id, p.lances), p.nasce_em = era, solo
+    no_ar = [f"{p.nome} ({pes[p.id] - do_arquivo[0].cota:.2f} m)".replace(".", ",") for p in e.pilares
+             if p.nasce_em == solo and p.nasce_pavimento_id == do_arquivo[0].id and pes[p.id] - do_arquivo[0].cota > PE_ACIMA]
+    return f"Pilares com o pé bem acima da base e nada embaixo no arquivo, postos na fundação: {', '.join(no_ar[:12])}" \
+           f"{f' e mais {len(no_ar) - 12}' if len(no_ar) > 12 else ''}. Confira a cota da fundação ou o apoio deles." if no_ar else ""
 
 
 def _na_viga(cp, e, p, pav, pe: float, acima: bool) -> bool:

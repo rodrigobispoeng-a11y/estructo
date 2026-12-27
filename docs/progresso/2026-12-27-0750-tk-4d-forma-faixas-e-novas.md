@@ -11,9 +11,8 @@
 conferidos contra os contados no teste.
 
 **No Tekla 2025** (27/12, modelo de teste, sem salvar): a forma e a armadura feita lá vieram, e o reenvio não a repetiu. Os estribos do P2 não vieram, porque o
-estribo e o grampo de cada lance fecham em espaçamentos um pouco diferentes; corrigido, com as quantidades lidas no teste. No trecho da fundação, os textos «N2» e
+estribo e o grampo de cada lance fecham em espaçamentos um pouco diferentes; corrigido, com as quantidades lidas no teste, e conferido numa segunda rodada, junto com a faixa do meio da viga. No trecho da fundação, os textos «N2» e
 «N2 N3» encostados se confundiam ao refazer a faixa, também no editor.
 
 **Pendências**
-- Repetir no Tekla os estribos do P2 e a faixa do meio da viga (`tools/bench/tekla_armaduras_forma.py --faixas`).
 - TK.4e: só parte das barras, limites das faixas e armaduras novas nas lajes.

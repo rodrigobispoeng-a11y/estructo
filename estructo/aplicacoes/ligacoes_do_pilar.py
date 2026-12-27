@@ -16,7 +16,8 @@ from estructo.modelo.pre_moldado import e_pre_moldado
 from estructo.pilares.peca_ligacoes import LigacoesDoPilar, TiranteNaFace, VigaNoTopo
 from estructo.vigas.entrada import PILAR
 
-SEM_GRELHA = "a face do consolo e o cintamento do topo não foram verificados aqui: faltam as reações das vigas; rode o processamento global"
+SEM_GRELHA = ("a face do consolo, o cintamento do topo e o lugar da alça junto das bainhas da capa não foram verificados aqui: faltam as vigas calculadas; "
+              "rode o processamento global")
 
 
 def _eixo(angulo: float) -> str:
@@ -91,12 +92,16 @@ def do_modelo(projeto, edificio, grelhas=None, processar: bool = True, diafragma
             _ponto, (ux, uy) = ponto_na_viga(viga, min(max(s, 0.0), comprimento))
             eixo = _eixo(math.atan2(uy, ux) - pilar.angulo)
             topo.setdefault(pilar.id, []).append(VigaNoTopo(viga.nome, fd, eixo, contato, _de_traves(edificio, viga, entrada, a, pilar, s)))
-    bainhas = bainhas_dos_pilares(projeto, edificio, grelhas, diafragmas) if processar else {}      # o memorial não tem o que dizer delas
-    for k, dele in bainhas.items():
-        avisos.setdefault(k, []).extend(bc.conferir(dele))
+    if diafragmas is None and not processar:
+        from estructo.lajes import diafragma_pre as dgp
+        diafragmas = dgp.guardado(projeto, edificio)
+    bainhas = bainhas_dos_pilares(projeto, edificio, grelhas, diafragmas)
+    if processar:                                       # no memorial, a bainha só desvia a alça de içamento
+        for k, dele in bainhas.items():
+            avisos.setdefault(k, []).extend(bc.conferir(dele))
     return {k: LigacoesDoPilar(tuple(tirantes.get(k, ())), tuple(topo.get(k, ())), tuple(dict.fromkeys(avisos.get(k, ()))), tuple(bainhas.get(k, ())),
                                tuple(armados.get(k, ())))
-            for k in {**tirantes, **topo, **avisos}}
+            for k in {**tirantes, **topo, **avisos, **bainhas}}
 
 
 def bainhas_dos_pilares(projeto, edificio, grelhas, diafragmas=None) -> dict[str, list]:

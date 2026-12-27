@@ -56,6 +56,8 @@ DESCRICAO_ESPECIAL = {                            # LP.4b: combinações especia
     "HIPER": "hiperestático de protensão", "ATOPRO": "ato da protensão, PP + hiperestático em t = 0",
     "ATOPRO (hiperestático favorável)": "ato da protensão com o hiperestático favorável",
     "ALÍVIO": "forças de alívio, momento total do cabo"}
+TIPOS_DA_PROTENSAO = {"RegiaoProtensaoUniforme", "RegiaoTransferenciaEsforcos", "CaboLaje", "LinhaCotagemCabos",
+                      "PerfilCatalogado"}                        # o que a grelha não lê (fora o hiperestático)
 EIXO_DA_DIRECAO = {"Principal": "x", "Secundária": "y"}      # como no EAGLPRO: Principal (Horizontal), Secundária (Vertical)
 COR_GRIP = "#4FA3FF"
 VISTA_ESPACIAL = (-1.0, -1.0, 1.0)      # LP.8: a vista espacial abre na isométrica de −x/−y (depois o 3D gira)
@@ -529,16 +531,16 @@ class PlantaProtendidas(VistaDocumento):
             c = self.cabo_no_pixel(self.para_tela(x, y), 5.0)
             if c is not None:
                 return c
-        if self.ver_cabos:                                       # LP.6: linhas adicionais de cotagem
+        if self.ver_cabos and self.camadas.get("linhas", True):   # LP.6: linhas adicionais de cotagem
             for ln in getattr(self.pavimento, "linhas_cotagem_cabos", []) or []:
                 if any(pg.distancia_ponto_segmento((x, y), a, b) <= self._m(5.0)
                        for a, b in zip(ln.pontos, ln.pontos[1:])):
                     return ln
-        for r in reversed(self.rpus_visiveis()):
+        for r in reversed(self.rpus_visiveis() if self.camadas.get("rpu", True) else []):   # só o que aparece
             c = pl.contorno(r)
             if len(c) >= 3 and pg.ponto_no_poligono((x, y), c) != pg.FORA:
                 return r
-        for t in reversed(self.pavimento.rtes):
+        for t in reversed(self.pavimento.rtes if self.camadas.get("rte", True) else []):
             if len(t.contorno) >= 3 and pg.ponto_no_poligono((x, y), t.contorno) != pg.FORA:
                 return t
         return None
@@ -801,6 +803,7 @@ class DialogoDadosRpu(QDialog):
         col = QVBoxLayout(self)
         col.addWidget(abas)
         col.addWidget(botoes)
+        self._origem = {k: (v, getattr(rpu, k)) for k, v in self._lidos().items() if k != "nome"}   # (mostrado, exato)
 
     def _opcoes(self, abas, titulo_aba, titulo_grupo, opcoes, atual, nome) -> QButtonGroup:
         w = QWidget()
@@ -821,7 +824,11 @@ class DialogoDadosRpu(QDialog):
         return grupo
 
     def valores(self) -> dict:
-        """Campos da RPU (unidades internas: m e fração)."""
+        """Campos da RPU (unidades internas: m e fração); o que ninguém mudou volta exato."""
+        return {k: self._origem[k][1] if k in self._origem and self._origem[k][0] == v else v
+                for k, v in self._lidos().items()}
+
+    def _lidos(self) -> dict:
         return {"nome": self.nome.currentText().strip() or "RPU",
                 "largura": round(self.largura.value() / 100.0, 6),
                 "borda_esquerda": self.bordas["borda_esquerda"].checkedButton().property("valor"),
@@ -1126,13 +1133,16 @@ class DialogoValores(QDialog):
             c.setValue(valor)
             form.addRow(rotulo, c)
             self.caixas.append(c)
+        self._origem = [(c.value(), campo[1]) for c, campo in zip(self.caixas, campos)]      # (mostrado, exato)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self.accept)
         bb.rejected.connect(self.reject)
         form.addRow(bb)
 
     def valores(self) -> list[float]:
-        return [c.value() for c in self.caixas]
+        """Os números; o que ninguém mudou volta exato, sem o arredondamento da caixa (uma abscissa de 3,125 m
+        mostrada como 3,13 criaria outro ponto ao lado)."""
+        return [exato if c.value() == visto else c.value() for c, (visto, exato) in zip(self.caixas, self._origem)]
 
 
 class JanelaLajesProtendidas(QWidget, CapturasEditor):
@@ -1158,7 +1168,8 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.visualizar = {"diagramas": False}
         self.rpu_elevacao = None                     # RPU mostrada no modo Elevação
         self._escolher_para_elevacao = False         # «Detalhar outra RPU»: o próximo clique numa RPU abre a elevação
-        self._grelha = None                          # grelha resolvida do pavimento (diagramas), calculada uma vez
+        self._grelha = None                          # grelha resolvida do pavimento (diagramas), até o modelo mudar
+        self._hiper_da_grelha, self._marca_da_grelha = (), None
         self.botoes: dict[str, QToolButton] = {}
         self.faixa = QTabWidget()
         self.faixa.setObjectName("faixaLajesProtendidas")
@@ -1330,7 +1341,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area.cancelar()
         self.area.direcao = self.proxima.direcao = direcao
         sel = self.area.selecionada
-        if isinstance(sel, pl.RegiaoProtensaoUniforme) and sel.direcao != direcao:
+        if isinstance(sel, (pl.RegiaoProtensaoUniforme, pl.CaboLaje)) and sel.direcao != direcao:
             self.area.selecionada = None
         for chave, d in (("direcao_principal", pl.DIRECOES[0]), ("direcao_secundaria", pl.DIRECOES[1]),
                          ("planta_direcao_principal", pl.DIRECOES[0]), ("planta_direcao_secundaria", pl.DIRECOES[1])):
@@ -1347,13 +1358,14 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.botoes["ver_diagramas"].setChecked(self.visualizar["diagramas"])
 
     def grelha(self):
-        """A grelha resolvida do pavimento (fora da linha da interface, com espera), uma vez por janela; None com a
+        """A grelha resolvida do pavimento (fora da linha da interface, com espera), guardada até o modelo mudar; None com a
         mensagem do solver no rodapé quando não monta."""
-        if self._grelha is not None and getattr(self, "_hiper_da_grelha", ()) != self._assinatura_hiper():
-            self._grelha = None                     # LP.4: o hiperestático aplicado mudou (calcular, desfazer, editar)
+        if self._grelha is not None and (self._hiper_da_grelha != self._assinatura_hiper()
+                                         or self._marca_da_grelha != self._marca_do_modelo()):
+            self._grelha = None     # LP.4: o hiperestático aplicado mudou; ou o modelo, na janela principal
         if self._grelha is None:
             from estructo.vigas import processamento as vp
-            self._hiper_da_grelha = self._assinatura_hiper()
+            self._hiper_da_grelha, self._marca_da_grelha = self._assinatura_hiper(), self._marca_do_modelo()
             from estructo_ui.janelas import em_segundo_plano
             try:
                 self._grelha = em_segundo_plano.executar(
@@ -1365,6 +1377,18 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                 return None
             self._combinacoes_da_planta()
         return self._grelha
+
+    def _historico_do_modelo(self):
+        return self._historico if self._historico is not None else getattr(self.parent(), "historico", None)
+
+    def _marca_do_modelo(self) -> tuple | None:
+        h = self._historico_do_modelo()
+        return h.marca_do_modelo() if h is not None else None
+
+    def _conservar_grelha(self, marca_antes) -> None:
+        """Mudou só a protensão (RPU, RTE, cabos), que a grelha não lê: a resolvida continua valendo."""
+        if self._marca_da_grelha == marca_antes:
+            self._marca_da_grelha = self._marca_do_modelo()
 
     def alternar_diagramas(self) -> None:
         self.visualizar["diagramas"] = not self.visualizar["diagramas"]
@@ -2033,6 +2057,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
                 w = w.parent()
             if w is not None:
                 self._executar = w._executar_dominio
+        marca = self._marca_do_modelo()
         try:
             if self._executar is not None:
                 ok = self._executar(dif)
@@ -2044,6 +2069,7 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         except cm.ComandoRecusado as recusa:
             self.rodape.setText(f"Não foi possível: {recusa}")
             return False
+        self._conservar_grelha(marca)                         # o editor só muda a protensão e os documentos dela
         if ok is not False:
             self.rodape.setText(dif.descricao)
         self.area.update()
@@ -2195,7 +2221,12 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
     def alterar_rpu(self, rpu, valores: dict) -> bool:
         """Grava os dados da RPU e, se a ancoragem mudou, leva junto os cabos dela que seguem a seta (regra do Eng.
         Rodrigo, 06/12/2026: a ponta ativa fica do lado da seta da RPU, salvo os cabos invertidos), num comando só."""
-        entradas = list(cm.alterar(self.edificio, rpu.id, **valores, hiperestatico_calculado=False).alterados)
+        valores = {k: v for k, v in valores.items() if getattr(rpu, k) != v}
+        if not valores:
+            return True
+        if set(valores) != {"nome"}:                          # o nome não muda o hiperestático calculado
+            valores["hiperestatico_calculado"] = False
+        entradas = list(cm.alterar(self.edificio, rpu.id, **valores).alterados)
         nova = valores.get("ancoragem", rpu.ancoragem)
         cabos = [c for c in self.pavimento.cabos_laje if c.rpu_id == rpu.id]
         if nova != rpu.ancoragem and cabos:
@@ -2682,33 +2713,40 @@ class JanelaLajesProtendidas(QWidget, CapturasEditor):
         self.area.cancelar()
         self._estado()
 
-    def desfazer(self) -> None:
-        if self._historico is not None and self._historico.pode_desfazer:
-            self._historico.desfazer()
+    def _mover_no_historico(self, desfazendo: bool) -> None:
+        """Desfaz ou refaz a última ação do pavimento deste editor, qualquer que seja o da janela principal."""
+        h, marca, recusa = self._historico, self._marca_do_modelo(), ""
+        if h is not None:
+            if h.pode_desfazer if desfazendo else h.pode_refazer:
+                h.desfazer() if desfazendo else h.refazer()
         else:
             w = self.parent()
-            if w is not None and hasattr(w, "pilha_desfazer"):
-                w.pilha_desfazer.undo()
+            if w is not None and hasattr(w, "_mover_no_modelo"):
+                feito = w._mover_no_modelo(desfazendo, (self.edificio.id, self.pavimento.id))
+                aviso = "" if feito else w.statusBar().currentMessage()
+                recusa = aviso if aviso.startswith(("Desfazer:", "Refazer:")) else ""
+        h = self._historico_do_modelo()
+        feitas = (h.refazer_pilha if desfazendo else h.desfazer_pilha) if h is not None else []
+        if feitas and all(e.tipo in TIPOS_DA_PROTENSAO
+                          for e in (*feitas[-1].criados, *feitas[-1].alterados, *feitas[-1].apagados)):
+            self._conservar_grelha(marca)
         self.area.selecionada = None
         self._estado()
         self.area.update()
         self._refazer_elevacao()
+        if recusa:
+            self.rodape.setText(recusa)
+
+    def desfazer(self) -> None:
+        self._mover_no_historico(True)
+
+    def refazer(self) -> None:
+        self._mover_no_historico(False)
 
     def _refazer_elevacao(self) -> None:
         """Depois de desfazer/refazer, a elevação aberta mostra o perfil gravado na RPU."""
         if self.pilha.currentWidget() is self.elevacao and self.rpu_elevacao in self.pavimento.rpus:
             self.mostrar_elevacao(self.rpu_elevacao)
-
-    def refazer(self) -> None:
-        if self._historico is not None and self._historico.pode_refazer:
-            self._historico.refazer()
-        else:
-            w = self.parent()
-            if w is not None and hasattr(w, "pilha_desfazer"):
-                w.pilha_desfazer.redo()
-        self._estado()
-        self.area.update()
-        self._refazer_elevacao()
 
 
 def cc_cotas():

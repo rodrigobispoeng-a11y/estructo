@@ -458,7 +458,7 @@ FORA_DA_COPIA = {
     "Tubulao": {"origem", "angulo", "pilares", "sondagem"},
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses"},      # MET.9i: o transpasse é do apoio
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos"},
     "SoldaMetalica": {"principal", "secundarias"},
     "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas"},
     "LigacaoDeProjeto": {"lugares"},

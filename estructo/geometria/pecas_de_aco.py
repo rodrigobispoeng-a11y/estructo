@@ -37,6 +37,7 @@ class PrismaDeAco:
     n0: tuple | None = field(default=None, compare=False)      # a normal do corte em cada ponta, nos eixos da peça; None: no esquadro (MET.28)
     n1: tuple | None = field(default=None, compare=False)
     secao1: tuple = ()                               # AS.4b: o contorno em `s1`, com os mesmos vértices, na altura variável
+    aberturas: tuple = field(default=(), compare=False)        # MET.42b: os contornos dos vazios da chapa, em (u, v)
     empenada: bool = field(default=False, compare=False)       # MET.32f: a face entre duas arestas torce, e vai em dois triângulos, como no desenho
 
     def local(self, p) -> np.ndarray:
@@ -71,7 +72,7 @@ class PrismaDeAco:
     @cached_property
     def poligono(self):
         from shapely.geometry import Polygon
-        return Polygon(self.secao, [self.vazio] if self.vazio else [])
+        return Polygon(self.secao, [self.vazio] if self.vazio else self.aberturas)
 
     def _poligono_em(self, s: float):
         if not self.secao1:
@@ -113,18 +114,21 @@ def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
     if c.biseis:                                             # MET.25m
         atras, frente = (tuple(map(tuple, f)) for f in c.nas_faces)
         return PrismaDeAco(c.id, np.array(c.origem, float), R, atras, *c.faixa, secao1=frente)
-    return PrismaDeAco(c.id, np.array(c.origem, float), R, tuple(map(tuple, c.contorno)), *c.faixa)
+    return PrismaDeAco(c.id, np.array(c.origem, float), R, tuple(map(tuple, c.contorno)), *c.faixa, aberturas=tuple(tuple(map(tuple, a)) for a in c.aberturas))
 
 
 def trechos_da_chapa(c: ps.ChapaMetalica) -> list[PrismaDeAco]:
     """Um prisma ou, na dobrada (AS.7), um por região plana e por faceta dos arcos."""
     if not c.dobras:
         return [da_chapa(c)]
+    from shapely.geometry import Point
+
     from estructo.geometria import chapa_dobrada as cd
     saida = []
     for g, *q in cd.aberta(c).pedacos():
         R, o = cd.no_edificio(c, *q)
-        saida.append(PrismaDeAco(c.id, o, R[:, [2, 0, 1]], tuple(tuple(p) for p in g.exterior.coords[:-1]), *c.faixa))
+        dentro = tuple(tuple(map(tuple, a)) for a in c.aberturas if g.contains(Point(a[0])))
+        saida.append(PrismaDeAco(c.id, o, R[:, [2, 0, 1]], tuple(tuple(p) for p in g.exterior.coords[:-1]), *c.faixa, aberturas=dentro))
     return saida
 
 
@@ -518,7 +522,7 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica, grupos=None) -> list[
             t = ((z0 + z1) / 2 - z) / cos                        # o furo é onde o parafuso passa no meio da espessura
             x, y = x + t * ps.escalar(g.direcao, chapa.u), y + t * ps.escalar(g.direcao, chapa.v)
             if z0 - ALCANCE <= z <= z1 + ALCANCE:
-                contorno = contorno or Polygon(chapa.contorno)
+                contorno = contorno or Polygon(chapa.contorno, chapa.aberturas)
                 if contorno.contains(Point(x, y)) and (z0 - 0.001 <= z <= z1 + 0.001 or _aperta(edificio, g, p, chapa)):
                     saida.append((x, y, PARAFUSOS[g.diametro][1]))
     return saida
@@ -663,8 +667,9 @@ def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
 
 
 def contornos_dos_oblongos(chapa: ps.ChapaMetalica) -> list[list[tuple[float, float]]]:
+    """Os vazios que não são furos redondos: os furos oblongos e as aberturas (MET.42b)."""
     from estructo.geometria.chapa_dobrada import oblongo
-    return [oblongo(*o) for o in chapa.oblongos]
+    return [*(oblongo(*o) for o in chapa.oblongos), *(list(map(tuple, a)) for a in chapa.aberturas)]
 
 
 def _solido_trabalhado(edificio, chapa: ps.ChapaMetalica, redondos) -> list:

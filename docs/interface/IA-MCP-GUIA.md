@@ -71,7 +71,8 @@ momentos em tf·m.
   `copiar_pecas_de_aco`, `copiar_com_ajuste`, `espelhar_pecas_de_aco`, `girar_pecas_de_aco`, chapas de aço (`dividir_chapas`,
   `juntar_chapas`, `dobrar_chapa`, `criar_aba_na_chapa`, `desdobrar_chapas`, `chanfrar_cantos_da_chapa`,
   `chanfrar_lados_da_chapa`, `alongar_furos_da_chapa`, `furar_chapa`, `tirar_furos_da_chapa`,
-  `escarear_furos_da_chapa`, `ampliar_chapas`), volumetria (`criar_volumetria`,
+  `escarear_furos_da_chapa`, `recortar_chapa`, `recortar_chapa_em_volta`,
+  `levar_chapa_ao_encontro`, `ampliar_chapas`), volumetria (`criar_volumetria`,
   `alterar_volumetria`, `apagar_volumetria`, `desagrupar_volumetria`, `combinar_volumetria` (união,
   diferença e interseção), `separar_volumetria`, `inserir_parametrico`), `pedido_composto` (até
   50 ações numa proposta só, um Ctrl+Z), `detalhar_elementos` e `redefinir_detalhes` (leva o detalhe típico

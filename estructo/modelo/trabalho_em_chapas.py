@@ -54,13 +54,13 @@ def _chapa(edificio, ident: str) -> ps.ChapaMetalica:
 
 
 def _pronta(c: ps.ChapaMetalica) -> ps.ChapaMetalica:
-    c.contorno = [(round(float(x), 9) + 0.0, round(float(y), 9) + 0.0) for x, y in c.contorno]
+    c.contorno, *c.aberturas = ([(round(float(x), 9) + 0.0, round(float(y), 9) + 0.0) for x, y in a] for a in (c.contorno, *c.aberturas))
     _conferir_chapa(c)
     return c
 
 
 def _mudar(edificio, antes: ps.ChapaMetalica, depois: ps.ChapaMetalica, texto: str) -> cm.Diferenca:
-    campos = {k: getattr(depois, k) for k in ("origem", "u", "v", "contorno", "furos", "posicao", "dobras", "bordas", "oblongos", "escareados")
+    campos = {k: getattr(depois, k) for k in ("origem", "u", "v", "contorno", "furos", "posicao", "dobras", "bordas", "oblongos", "escareados", "biseis", "aberturas")
               if getattr(depois, k) != getattr(antes, k)}
     if not campos:
         raise cm.ComandoRecusado(f"{antes.nome} já está assim")
@@ -190,7 +190,7 @@ def _partes(c: ps.ChapaMetalica, linha, folga: float) -> list[ps.ChapaMetalica]:
     a, b = (np.array(p, float) for p in linha)
     e = _uni(b - a)
     reta = LineString([a - 100.0 * e, b + 100.0 * e])
-    inteira = Polygon(c.contorno)
+    inteira = Polygon(c.contorno, c.aberturas)
     corte = inteira.difference(reta.buffer(folga / 2, cap_style="flat")) if folga > 0 else split(inteira, reta)
     pecas = sorted((g for g in corte.geoms if g.area > 1e-8), key=lambda g: -g.area) if hasattr(corte, "geoms") else []
     if len(pecas) < 2:
@@ -204,7 +204,7 @@ def _partes(c: ps.ChapaMetalica, linha, folga: float) -> list[ps.ChapaMetalica]:
     saida = []
     for g in pecas:
         p = copy.deepcopy(c)
-        p.contorno = _anel(g)
+        p.contorno, p.aberturas = _anel(Polygon(g.exterior)), [_anel(Polygon(a)) for a in g.interiors]
         p.furos = [f for f in c.furos if g.contains(ps._disco(f))]  # noqa: SLF001
         p.oblongos = [f for f in c.oblongos if g.contains(Polygon(cd.oblongo(*f)))]
         p.escareados = [f for f in c.escareados if g.contains(ps._disco(f))]  # noqa: SLF001
@@ -367,7 +367,7 @@ def _somar(a, dela, contorno) -> ps.ChapaMetalica:
     c = copy.deepcopy(a)
     c.contorno, c.biseis = contorno, _bordas_no(a.contorno, contorno, a.biseis)
     c.furos, c.oblongos = [*a.furos, *dela.furos], [*a.oblongos, *dela.oblongos]
-    c.escareados = [*a.escareados, *dela.escareados]
+    c.escareados, c.aberturas = [*a.escareados, *dela.escareados], [*a.aberturas, *dela.aberturas]
     c.dobras = [*a.dobras, *dela.dobras]
     c.bordas = list({k: (k, *r) for k, *r in (*_bordas_no(dela.contorno, contorno, dela.bordas), *_bordas_no(a.contorno, contorno, a.bordas))}.values())
     return _pronta(c)
@@ -382,7 +382,7 @@ def _no_plano_de(a, b, levar) -> ps.ChapaMetalica:
     o, x1, y1 = (np.array(em(*p)) for p in ((0.0, 0.0), (1.0, 0.0), (0.0, 1.0)))
     giro, mao = math.degrees(math.atan2(*(x1 - o)[::-1])), float(np.cross([*(x1 - o), 0.0], [*(y1 - o), 0.0])[2])
     c = copy.deepcopy(b)
-    c.contorno = [em(*p) for p in b.contorno]
+    c.contorno, c.aberturas = [em(*p) for p in b.contorno], [[em(*p) for p in x] for x in b.aberturas]
     c.furos = [(*em(x, y), d) for x, y, d in b.furos]
     c.oblongos = [(*em(x, y), w, k, round((giro + mao * g) % 180.0, 6)) for x, y, w, k, g in b.oblongos]
     c.escareados = [(*em(x, y), *resto) for x, y, *resto in b.escareados]
@@ -883,7 +883,7 @@ def furar(edificio, ident: str, pontos, diametro: float) -> cm.Diferenca:
     c, ja = copy.deepcopy(antes), [*furos_da_chapa(edificio, antes), *((*e[:3],) for e in antes.escareados)]
     if diametro <= 0 or not pontos:
         raise cm.ComandoRecusado("diga o diâmetro e o lugar do furo")
-    rasgos = [Polygon(cd.oblongo(*o)) for o in c.oblongos]
+    rasgos = [*(Polygon(cd.oblongo(*o)) for o in c.oblongos), *map(Polygon, c.aberturas)]
     for x, y in pontos:
         novo = (round(float(x), 9) + 0.0, round(float(y), 9) + 0.0, float(diametro))
         if any(math.dist(novo[:2], f[:2]) < (novo[2] + f[2]) / 2000.0 for f in ja) or any(r.intersects(ps._disco(novo)) for r in rasgos):  # noqa: SLF001
@@ -894,11 +894,12 @@ def furar(edificio, ident: str, pontos, diametro: float) -> cm.Diferenca:
 
 
 def tirar_furos(edificio, ids, perto: dict | None = None, puladas: list | None = None) -> cm.Diferenca:
-    """AS.7b: fecha os furos lançados na chapa, redondos e oblongos. O do parafuso é dele: sai com o parafuso. `perto`: como em `escarear`."""
+    """AS.7b: fecha os furos lançados na chapa, redondos e oblongos, e as aberturas. O do parafuso é dele: sai com o parafuso. `perto`: como em `escarear`."""
     from estructo.geometria.pecas_de_aco import furos_da_chapa
 
     def fazer(c):
-        todos = [*furos_da_chapa(edificio, c), *map(tuple, c.oblongos)]
+        aberturas = [(*dentro_da_abertura(a), k) for k, a in enumerate(c.aberturas)]
+        todos = [*furos_da_chapa(edificio, c), *map(tuple, c.oblongos), *aberturas]
         if not todos:
             raise cm.ComandoRecusado(f"{c.nome} não tem furos")
         pontos = (perto or {}).get(c.id)
@@ -910,4 +911,11 @@ def tirar_furos(edificio, ids, perto: dict | None = None, puladas: list | None =
         def fica(f) -> bool:
             return not any(math.dist(f[:2], g[:2]) < 0.002 for g in saem)
         c.furos, c.oblongos, c.escareados = (list(filter(fica, x)) for x in (c.furos, c.oblongos, c.escareados))
+        c.aberturas = [a for a, f in zip(c.aberturas, aberturas) if fica(f)]
     return _em_cada(edificio, ids, fazer, "Tirar furos de", puladas)
+
+
+def dentro_da_abertura(anel) -> tuple[float, float]:
+    from shapely.geometry import Polygon
+    p = Polygon(anel).representative_point()
+    return float(p.x), float(p.y)

@@ -78,6 +78,7 @@ class ChapaExata:
     bordas: tuple = field(default=(), repr=False)                       # ((lado do contorno, ângulo °, nariz mm, face), ...)
     oblongos: tuple = field(default=(), repr=False)                     # ((x, y, largura, comprimento, ângulo °), ...)
     escareados: tuple = field(default=(), repr=False)                   # AS.7b: ((x, y, ø da boca, ângulo do cone °, face), ...); o furo está em `furos`
+    aberturas: tuple = field(default=(), repr=False)                    # MET.42b: os contornos das aberturas, também em `vazios`
     # com dobras em mais de uma direção, no lugar de `dobra`: ((x1, y1, x2, y2) do corte na chapa aberta, seção), ...
     secoes: tuple = field(default=(), compare=False, repr=False)
 

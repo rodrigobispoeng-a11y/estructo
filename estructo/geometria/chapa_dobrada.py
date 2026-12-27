@@ -295,11 +295,13 @@ def regioes(c) -> list:
     """Cada região plana da chapa dobrada como uma chapa plana, com as mesmas coordenadas da chapa aberta."""
     if not c.dobras:
         return [c]
+    from shapely.geometry import Point
     a = aberta(c)
     saida = []
     for g, q in zip(a.planas, a.quadros):
         R, o = no_edificio(c, *q)
-        saida.append(replace(c, origem=_t(o), u=_t(R[:, 0]), v=_t(R[:, 1]), contorno=[tuple(p) for p in g.exterior.coords[:-1]], dobras=[], bordas=[]))
+        saida.append(replace(c, origem=_t(o), u=_t(R[:, 0]), v=_t(R[:, 1]), contorno=[tuple(p) for p in g.exterior.coords[:-1]], dobras=[], bordas=[],
+                             aberturas=[x for x in c.aberturas if g.contains(Point(x[0]))]))
     return saida
 
 
@@ -317,6 +319,8 @@ def niveis(c) -> list[tuple[float, list[tuple[float, float]]]]:
         da_frente, de_tras = {FRENTE: (resto, 0.0), ATRAS: (0.0, resto)}.get(face, (resto / 2, resto / 2))
         lados.append((int(lado), k, z1 - da_frente, z0 + de_tras))
         alturas |= {round(z1 - da_frente, 9), round(z0 + de_tras, 9)}
+    if c.biseis:                                             # MET.25m: o lado inclinado de uma face à outra
+        return [(z, list(map(tuple, f))) for (z, _r), f in zip(recuos, c.nas_faces)]
     if not lados:
         return [(z, list(map(tuple, c.contorno))) for z, _r in recuos]
     saida = []
@@ -388,12 +392,12 @@ def corpo(c, vazios=()) -> Corpo:
     def tampa(z: float, contorno) -> None:
         nivel = Polygon(contorno)
         for g, _R, _o in a.pedacos():
-            corte = g.intersection(nivel) if c.bordas else g
+            corte = nivel if c.biseis else g.intersection(nivel) if c.bordas else g
             for p in getattr(corte, "geoms", [corte]):
                 if p.geom_type != "Polygon" or p.area < 1e-12:
                     continue
                 p = orient(p)
-                dentro = [v[0 if z == camadas[0][0] else -1][1] for v in vazios if p.contains(Point(np.mean(v[0][1], axis=0)))]
+                dentro = [v[0 if z == camadas[0][0] else -1][1] for v in vazios if p.contains(Point(v[0][1][0]))]
                 aneis = [[np.array(q) for q in p.exterior.coords[:-1]], *([np.array(q) for q in v] for v in dentro)]
                 if z == camadas[0][0]:
                     aneis = [x[::-1] for x in aneis]

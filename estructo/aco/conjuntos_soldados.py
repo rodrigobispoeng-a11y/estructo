@@ -200,36 +200,44 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
                               {"prefixo": PREFIXO_DA_BARRA_CHATA, "barra": c.barra} if c.barra else {"prefixo": PREFIXO_DA_CHAPA}))
     if not resto:
         return exata
-    dobras, bordas, oblongos, escareados = resto
-    vazios = tuple(tuple((round(1000 * x, 2), round(1000 * y, 2)) for x, y in cd.oblongo(o[0] / 1000, o[1] / 1000, *o[2:])) for o in oblongos)
-    return replace(exata, dobras=dobras, linhas_de_dobra=dobras, bordas=bordas, oblongos=oblongos, escareados=escareados, vazios=vazios,
+    dobras, bordas, oblongos, escareados, aberturas = resto
+    vazios = tuple(tuple((round(1000 * x, 2), round(1000 * y, 2)) for x, y in cd.oblongo(o[0] / 1000, o[1] / 1000, *o[2:])) for o in oblongos) + aberturas
+    return replace(exata, dobras=dobras, linhas_de_dobra=dobras, bordas=bordas, oblongos=oblongos, escareados=escareados, aberturas=aberturas, vazios=vazios,
                    dobra=(secao := _secao_da_dobra(c, pontos, trabalho[0], espelho, girar)),
                    secoes=() if secao or not dobras else _secoes_das_dobras(c, pontos, trabalho[0], espelho, girar))
 
 
 def _trabalho(c: ps.ChapaMetalica, n: int, virado: bool, escareados=()) -> tuple:
-    """AS.7: (dobras, chanfros, oblongos, escareados) em mm, com os lados na ordem do contorno já no sentido anti-horário; vazio na chapa simples."""
-    if not (c.dobras or c.bordas or c.oblongos or escareados):
+    """AS.7: (dobras, chanfros, oblongos, escareados, aberturas) em mm, com os lados na ordem do contorno já no sentido anti-horário; vazio na chapa simples."""
+    if not (c.dobras or c.bordas or c.oblongos or escareados or c.aberturas):
         return ()
     faixas = cd.aberta(c).faixas if c.dobras else []
     return ([(*(1000 * float(x) for p in f.corda for x in p), float(d[4]), float(d[5])) for f, d in zip(faixas, c.dobras)],
             [((n - 2 - int(k)) % n if virado else int(k), *r) for k, *r in c.bordas],
-            [(1000 * x, 1000 * y, *r) for x, y, *r in c.oblongos], [(1000 * x, 1000 * y, *r) for x, y, _furo, *r in escareados])
+            [(1000 * x, 1000 * y, *r) for x, y, *r in c.oblongos], [(1000 * x, 1000 * y, *r) for x, y, _furo, *r in escareados],
+            [[(1000 * x, 1000 * y) for x, y in a] for a in c.aberturas])
 
 
 def _trabalho_girado(trabalho, espelho: float, k: int, n: int, levar, giro: float) -> tuple:
     """O mesmo na posição escolhida para a chapa. Vista pela outra face, a dobra muda de sentido e o chanfro, de lado. `k`: o vértice que passou
     a ser o primeiro."""
-    dobras, bordas, oblongos, escareados = trabalho
+    dobras, bordas, oblongos, escareados, aberturas = trabalho
     virada = espelho < 0
 
     def no_novo_sentido(i: int) -> int:
         return (n - 2 - i) % n if virada else i
     outra = {ps.CHANFRO_NA_FRENTE: ps.CHANFRO_ATRAS, ps.CHANFRO_ATRAS: ps.CHANFRO_NA_FRENTE}
+
+    def anel(pontos) -> tuple:                               # anti-horário, do menor vértice em diante
+        q = [levar(espelho * x, y) for x, y in pontos]
+        q = q if ps._area(q) > 0 else q[::-1]
+        i = q.index(min(q))
+        return tuple(q[i:] + q[:i])
     return (tuple(sorted((*(x for p in sorted((levar(espelho * x1, y1), levar(espelho * x2, y2))) for x in p), espelho * g, r) for x1, y1, x2, y2, g, r in dobras)),
             tuple(sorted(((no_novo_sentido(i) - k) % n, g, nariz, outra.get(f, f) if virada else f) for i, g, nariz, f in bordas)),
             tuple(sorted((*levar(espelho * x, y), d, comp, round((espelho * g - giro) % 180.0, 1) % 180.0) for x, y, d, comp, g in oblongos)),
-            tuple(sorted((*levar(espelho * x, y), boca, g, outra[f] if virada else f) for x, y, boca, g, f in escareados)))
+            tuple(sorted((*levar(espelho * x, y), boca, g, outra[f] if virada else f) for x, y, boca, g, f in escareados)),
+            tuple(sorted(map(anel, aberturas))))
 
 
 def _secao_da_dobra(c, pontos, dobras, espelho: float, girar) -> tuple:
@@ -312,7 +320,7 @@ def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
     exata, n = chapa_exata(edificio, c), np.array(c.normal, float)
     meio = sum(c.faixa) / 2
     furos = [(1000 * np.array(c.ponto(x, y, meio)), np.array(c.normal_em(x, y)) if c.dobras else n, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
-    if exata.dobras or exata.bordas or exata.oblongos or exata.escareados:                   # AS.7
+    if exata.dobras or exata.bordas or exata.vazios or exata.escareados:                   # AS.7
         # o furo da boca em cone fica aberto no corpo: de lado se vê o cone
         faces = cd.corpo(c, [*pa.contornos_dos_oblongos(c), *pa.aneis_dos_escareados(c, pa.escareados_da_chapa(edificio, c), 32)]).faces
         return _Parte(pd.CHAPA, c.descricao, c.aco, [1000 * f for f, _v in faces], furos, exata, c.espessura, c.id,

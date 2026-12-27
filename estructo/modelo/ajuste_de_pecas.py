@@ -353,8 +353,20 @@ def _estender_chapa(edificio, c, lado: int, alvo: str, plano, distancia, folga: 
         onde -= folga
     else:
         reta, onde = fora, float(a @ fora) + (distancia or 0.0) - folga
+    novos = _lado_ate(c.contorno, lado, fora, reta, onde)
+    if all(math.dist(p, q) < 1e-6 for p, q in zip(novos, c.contorno)):
+        raise cm.ComandoRecusado(f"{c.nome} já acaba aí")
+    _conferir_chapa(replace(c, contorno=novos))
+    dif = cm.alterar(edificio, c.id, contorno=novos)
+    return cm.Diferenca(f"Estender {c.nome}", edificio.id, criados=dif.criados, alterados=dif.alterados, apagados=dif.apagados)
+
+
+def _lado_ate(contorno, lado: int, fora, reta, onde: float) -> list[tuple[float, float]]:
+    """O contorno (anti-horário) com o lado levado à reta `reta` · p = `onde`; `fora`: a normal do lado."""
+    n, pts = len(contorno), [np.array(p, float) for p in contorno]
+    a, b = pts[lado % n], pts[(lado + 1) % n]
     antes, depois = pts[(lado - 1) % n], pts[(lado + 2) % n]
-    novos = list(c.contorno)
+    novos = list(contorno)
     for k, (fixo, p) in ((lado % n, (antes, a)), ((lado + 1) % n, (depois, b))):
         d = p - fixo                                             # corre no lado vizinho; no que fecha para fora, sai reto
         if float(np.linalg.norm(d)) < 1e-9 or float(_uni(d) @ fora) < 0.2:
@@ -364,11 +376,7 @@ def _estender_chapa(edificio, c, lado: int, alvo: str, plano, distancia, folga: 
         if (q - fixo) @ d <= 1e-6 and d is not fora:
             raise cm.ComandoRecusado("o limite passa antes do lado vizinho da chapa")
         novos[k] = (round(float(q[0]), 9) + 0.0, round(float(q[1]), 9) + 0.0)
-    if all(math.dist(p, q) < 1e-6 for p, q in zip(novos, c.contorno)):
-        raise cm.ComandoRecusado(f"{c.nome} já acaba aí")
-    _conferir_chapa(replace(c, contorno=novos))
-    dif = cm.alterar(edificio, c.id, contorno=novos)
-    return cm.Diferenca(f"Estender {c.nome}", edificio.id, criados=dif.criados, alterados=dif.alterados, apagados=dif.apagados)
+    return novos
 
 
 def _conferir_chapa(c) -> None:
@@ -778,11 +786,12 @@ def _ajustar(x, a: _Quadro, b: _Quadro, medir: str) -> None:
         u, v = (_uni(b.R @ (np.array(e) @ a.R)) for e in (x.u, x.v))
         o = np.array(novos[0]) - x.contorno[0][0] * u - x.contorno[0][1] * v
         contorno = [(round(float((p - o) @ u), 7) + 0.0, round(float((p - o) @ v), 7) + 0.0) for p in novos]
-        if x.furos or x.oblongos or x.escareados:                            # os furos guardam o espaçamento e andam com o meio da chapa
+        if x.furos or x.oblongos or x.escareados or x.aberturas:                            # os furos guardam o espaçamento e andam com o meio da chapa
             dx, dy = (sum(p[k] for p in contorno) / len(contorno) - sum(p[k] for p in x.contorno) / len(contorno) for k in (0, 1))
             x.furos = [(fx + dx, fy + dy, d) for fx, fy, d in x.furos]
             x.oblongos = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.oblongos]
             x.escareados = [(fx + dx, fy + dy, *resto) for fx, fy, *resto in x.escareados]
+            x.aberturas = [[(fx + dx, fy + dy) for fx, fy in a] for a in x.aberturas]
         x.origem, x.u, x.v, x.contorno = _t(o), _t(u), _t(v), contorno
         _conferir_chapa(x)
     elif isinstance(x, ps.ParafusosMetalicos):

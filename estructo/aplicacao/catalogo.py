@@ -1486,6 +1486,33 @@ def escarear_furos_da_chapa(edificio, ids: list[str], boca: float | None = None,
     return tc.escarear(edificio, ids, None if boca is None else float(boca), float(angulo), face, None if perto is None else {i: perto for i in ids}, bool(tirar))
 
 
+@registrar("recortar_chapa", MODELAGEM, "Tira da chapa de aço `id` o que está dentro do `contorno` [[x, y], ...] em m, nos eixos da chapa aberta (os do contorno dela), ou do "
+           "círculo de `diametro` em mm e `centro` [x, y] em m. `raio` em mm nos cantos do recorte. O recorte que não chega à borda abre um vazio no meio.",
+           {"contorno": "m", "centro": "m", "diametro": "mm", "raio": "mm"})
+def recortar_chapa(edificio, id: str, contorno: list[list[float]] | None = None, centro: list[float] | None = None,  # noqa: A002
+                   diametro: float = 0.0, raio: float = 0.0):
+    from estructo.modelo import recorte_de_chapas as rc
+    from estructo.modelo.comandos import ComandoRecusado
+    if (contorno is None) == (centro is None):
+        raise ComandoRecusado("dê o contorno do recorte ou o centro e o diâmetro")
+    forma = rc.circulo(*map(float, centro), float(diametro) / 1000) if contorno is None else [tuple(map(float, p)) for p in contorno]
+    return rc.recortar(edificio, id, forma, float(raio) / 1000)
+
+
+@registrar("recortar_chapa_em_volta", MODELAGEM, "Recorta a chapa de aço `id` para as peças de aço `outras` passarem por ela, com `folga` em mm em toda a volta. `forma`: "
+           "Contorno da peça ou Retangular; `raio` em mm nos cantos.", {"folga": "mm", "raio": "mm"})
+def recortar_chapa_em_volta(edificio, id: str, outras: list[str], folga: float = 0.0, forma: str = "Contorno da peça", raio: float = 0.0):  # noqa: A002
+    from estructo.modelo import recorte_de_chapas as rc
+    return rc.recortar_em_volta(edificio, id, outras, float(folga) / 1000, forma, float(raio) / 1000)
+
+
+@registrar("levar_chapa_ao_encontro", MODELAGEM, "Leva um lado da chapa de aço `id` à face da peça `alvo`. `encontro`: Em bisel, rente à peça; No esquadro; ou Meia-esquadria com "
+           "a outra chapa, que corta as duas. `lado`: o número dele, de 0; sem ele, o mais perto. `folga` em mm entre as faces. O bisel vai até 60°.", {"folga": "mm"})
+def levar_chapa_ao_encontro(edificio, id: str, alvo: str, encontro: str = "Em bisel, rente à peça", lado: int | None = None, folga: float = 0.0):  # noqa: A002
+    from estructo.modelo import recorte_de_chapas as rc
+    return rc.encontrar(edificio, id, alvo, encontro, None if lado is None else int(lado), float(folga) / 1000)
+
+
 @registrar("ampliar_chapas", MODELAGEM, "Leva o contorno das chapas de aço `ids` para fora, à `distancia` em m; negativa encolhe. Os furos ficam no lugar.",
            {"distancia": "m"})
 def ampliar_chapas(edificio, ids: list[str], distancia: float):

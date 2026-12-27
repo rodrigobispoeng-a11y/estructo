@@ -46,7 +46,7 @@ def chapas(envio) -> None:
         envio.avisos.append(f"Chapas dobradas não vão ao Tekla: {', '.join(sorted(dobradas))}.")
     sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and ps.trabalhada(com_os_oblongos(e, c))]
     if sem_trabalho:
-        envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda e os furos oblongos e escareados: {', '.join(sorted(sem_trabalho))}.")
+        envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda, os furos oblongos e escareados e as aberturas: {', '.join(sorted(sem_trabalho))}.")
     if any(i not in por_id for g in e.parafusos_metalicos for i, *_r in g.oblongos):
         envio.avisos.append("Furos oblongos de perfis foram ao Tekla redondos.")
     em_bisel = sorted(c.nome for c in por_id.values() if c.biseis)

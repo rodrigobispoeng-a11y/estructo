@@ -100,7 +100,7 @@ def _apoios(c, barras, edificio, conjuntos) -> list[Apoio]:
             continue                                         # pilar, montante: o guarda-corpo corre na horizontal ou na escada
         alto = perfil(b.perfil).h / 2000 * b.comprimento / plano
         saida.append(Apoio(b.id, np.array(b.inicio, float), np.array(b.fim, float), alto, pisos.get(b.id, alto), b.perfil, perfil(b.perfil).b / 1000,
-                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, 0), chegam.get(b.id)))
+                           (0.0, faltas.get(b.id, 0.0)), lados.get(b.id, 0), chega=chegam.get(b.id)))
     if edificio is not None:
         from estructo.geometria.solidos import solidos_da_viga
         for pav in edificio.pavimentos:

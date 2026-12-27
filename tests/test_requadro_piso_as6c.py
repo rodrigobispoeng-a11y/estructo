@@ -496,3 +496,17 @@ def test_marca_da_barra_do_requadro():
     from estructo.aco import numeracao
     from estructo.criterios.catalogo.metalicas import PREFIXOS
     assert PREFIXOS[numeracao.DA_FUNCAO[bm.REQUADRO]][1] == "RQ"
+
+
+def test_detalhe_da_ligacao_do_requadro_nas_pranchas():
+    """A chapa do requadro sai como detalhe de ligação, com o nome dela, e o grampo do piso, que prende a barra na chapinha solta, não vira nó."""
+    from estructo.aplicacoes import metalica_cena as mc
+    from estructo.aplicacoes import metalica_desenho as md
+    p, e = _mezanino()
+    c = _por(e, cj.PISO, [*CANTOS, *LARGA])
+    obra = md.montar(e, p.criterios)
+    das_barras = [n for d in obra.ligacoes for n in d.nos if n.tipo in mc.DAS_BARRAS]
+    chapas = {i for k, i in c.criadas.items() if k.startswith("A") and k.endswith("CH")}
+    assert len(das_barras) == len(chapas) and all(n.requadro and n.tipo == mc.DE_BARRA for n in das_barras)
+    textos = [str(getattr(o.anotacao, "texto", "") or "") for d in md.documentos(e, p.criterios)[0] if d.nome.startswith("Detalhe") for o in d.objetos]
+    assert "REQUADRO" in textos and "CONTRAVENTAMENTO" not in textos

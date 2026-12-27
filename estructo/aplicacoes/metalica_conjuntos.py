@@ -1074,14 +1074,17 @@ def simbolos_de_solda(f: _Folha, vistas, especificacoes: dict) -> set[str]:
     if not especificacoes:
         return set()
     folha = SimpleNamespace(escala=f.escala, objetos=f.objetos)
-    ocupado, lugares, quantas = me._ocupado(folha), {}, Counter(vistas[0][0].d.nomes)
+
+    def da_solda(nome: str) -> str:
+        return nome if nome in especificacoes else nome.partition(" C=")[0]              # o perfil soldado na chapa traz o comprimento na marca
+    ocupado, lugares, quantas = me._ocupado(folha), {}, Counter(map(da_solda, vistas[0][0].d.nomes))
     for v, qual in vistas:
         w0, w1 = v.largura([v.d.corpos[0]])
         (xa, ya), (xb, yb) = v.p(float(v.d.corpos[0].caixa[0][0]), w0), v.p(float(v.d.corpos[0].caixa[1][0]), w1)
         perfil = min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb)
         for q in v.pecas(especificacoes):
             if "solda" in q and (onde := _encosto(q["caixa"], perfil, 4.0 / 1000)) is not None:
-                lugares.setdefault(q["marca"], []).append((0.0 if qual == "alma" else 0.8, onde))
+                lugares.setdefault(da_solda(q["marca"]), []).append((0.0 if qual == "alma" else 0.8, onde))
     feitas = set()
     for nome, onde in lugares.items():
         espec = copy.deepcopy(especificacoes[nome])

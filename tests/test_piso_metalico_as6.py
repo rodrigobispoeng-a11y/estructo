@@ -778,13 +778,16 @@ def test_na_planta_a_abertura_aparece_aberta():
 
 @pytest.mark.parametrize("tipo", [cj.BARRA_CHATA, cj.CANTONEIRA])
 def test_prancha_da_chapa_com_nervuras(tipo):
-    """A peça leva o nome da chapa, os cortes cotam onde cada nervura começa e a solda vai na nota e no símbolo."""
+    """A peça leva o nome da chapa, os cortes cotam onde cada nervura começa e a solda intermitente vai no símbolo."""
     from estructo.aplicacoes import metalica_desenho as md
     from estructo.aplicacoes import metalica_editor as me
     p, e, _c = _xadrez(nervura=tipo)
     doc = next(d for d in md.documentos(e, p.criterios)[0] if d.nome.startswith("CJ"))
     tudo = " | ".join(str(getattr(o.anotacao, "texto", "") or "") + str(getattr(o, "texto", "") or "") for o in doc.objetos)
-    assert "Ch Xadrez" in tudo and "CORTE A-A" in tudo and "40 mm A CADA 150 mm" in tudo
+    assert "Ch Xadrez" in tudo and "CORTE A-A" in tudo
+    # a solda que tem símbolo no desenho não se repete na nota (MET.25b)
+    simbolos = [o.anotacao.conteudo for o in doc.objetos if getattr(o.anotacao, "tipo", "") == "Solda"]
+    assert simbolos and all((s[k]["comprimento"], s[k]["passo"]) == ("40", "150") for s in simbolos for k in ("abaixo", "acima"))
     pecas = me.pecas(doc)
     assert len(pecas) >= 2 and all(q["marcada"] for q in pecas) and any(q["solda"] for q in pecas)
     if tipo == cj.CANTONEIRA:

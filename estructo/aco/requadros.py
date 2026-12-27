@@ -43,7 +43,7 @@ class Ponta:
         self.perna = solda.perna or lg.perna_minima(min(chapa.espessura, alma_do_apoio))
         self.fw, self.lados = lg.ELETRODOS[solda.eletrodo[:3]], 2
         self.cima, self.baixo, self.recorte, self.recuo = p.h / 2, -p.h / 2, 0.0, FOLGA
-        for a, b, v0, v1 in recortes:
+        for a, b, v0, v1, *_raio in recortes:
             (xa, _), (xb, _) = local(a), local(b)
             if min(xa, xb) > 500 * comprimento:                      # o da outra ponta da barra
                 continue

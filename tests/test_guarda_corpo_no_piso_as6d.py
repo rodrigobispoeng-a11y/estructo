@@ -244,7 +244,7 @@ def test_a_faixa_da_borda_deitada_na_viga_nao_pesa_na_vizinha():
     (momento M0 = q·w·L·a/2 na ponta: M0·L²/16EI contra 5q·B·L⁴/384EI)."""
     from estructo.modelo import macros_piso as mp
     p, e, c = _com_piso(contorno=True)
-    _gc(e, c, fixacao=cj.EM_CIMA)
+    _gc(e, c, fixacao=cj.EM_CIMA, ponta=0.15)
     s = mp.resolver(_atual(e, c), cj.conferir(cj.PISO, c.parametros), e)
     fatores = {q.chave: mp.fator_do_recorte(q.faixas)[0] for q in s.pecas}
     # montante em y = 0,15, de 0,11 a 0,19: ajudam os 11 cm até a borda e 30 cm do outro lado; em y = 1,075, de 1,035 a 1,115, os 3,4 cm até a

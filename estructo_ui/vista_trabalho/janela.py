@@ -58,7 +58,7 @@ INSTRUCAO = {qd.SELECIONAR: "Clique num elemento para escolher. Ctrl soma, Delet
              **mc.COMO,
              qd.CHAPA: "Marque dois cantos opostos da chapa. Esc larga o traço.",
              qd.CONTORNO: "Marque os vértices da chapa. Enter fecha.",
-             qd.PARAFUSOS: "Marque o centro do grupo de parafusos."}
+             qd.PARAFUSOS: pn.COMO[qd.PARAFUSOS]}
 ALCA_PLANA = "Clique o destino da ponta, ou digite x;y, @dx;dy ou a distância. Shift trava a 45°, Esc larga."
 ALCA_3D = "Clique o destino da ponta, ou digite x;y;z, @dx;dy;dz ou a distância. Shift trava em X, Y ou Z, Esc larga."
 PERTO_DA_VISTA = 0.6         # m: chapa paralela à vista e mais longe que isto só aparece no quadro da posição
@@ -168,7 +168,7 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self._montar_painel_do_ajuste()
         self._montar_painel_das_chapas()
         self.painel_pecas = pn.PainelPecas()               # MET.25
-        self.painel_pecas.mudou.connect(self.quadro.update)
+        self.painel_pecas.mudou.connect(self._ao_mudar_as_pecas)
         self.painel_pecas.fechar.connect(lambda: self.usar(qd.SELECIONAR))
         self.painel_pecas.hide()
         self.quadro_plano.grade_de_parafusos = self._grade_de_parafusos
@@ -568,6 +568,8 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         self.posicao.marcados = self.quadro.marcados
         self.posicao.update()
         self.rotulo_instrucao.setText(INSTRUCAO[ferramenta])
+        if ferramenta == qd.PARAFUSOS:
+            self._ao_mudar_as_pecas()
         self._direta_pela_selecao()
 
     def _instrucao_de_escolher(self) -> str:
@@ -849,21 +851,36 @@ class JanelaVistaTrabalho(ch.ModoChapas, aju.ModoAjuste, enr.ModoEnrijecer, lgr.
         return True
 
     # --- chapas, parafusos e soldas (MET.25) ----------------------------------------------------------------------
-    def _grade_de_parafusos(self, centro):
+    def _ao_mudar_as_pecas(self) -> None:
+        """AS.7d: a distribuição escolhida no painel diz quantos pontos o quadro espera."""
+        if self.quadro.ferramenta == qd.PARAFUSOS:
+            v = self.painel_pecas.dos_parafusos()
+            antes = self.quadro.pontos_do_grupo, self.quadro.grupo_em_circulo
+            self.quadro.pontos_do_grupo, self.quadro.grupo_em_circulo = v.pontos, v.arranjo == lp.CIRCULAR
+            if antes != (self.quadro.pontos_do_grupo, self.quadro.grupo_em_circulo):
+                self.quadro.marcados = []
+            self.rotulo_instrucao.setText(self.painel_pecas.instrucao())
+        self.quadro.update()
+
+    def _grade_de_parafusos(self, pontos):
+        """Os lugares e o raio, em m, do que se vê antes do último clique; vazio enquanto falta ponto ou a distribuição não cabe."""
         from estructo.aco.fabricacao import PARAFUSOS
-        if not self.painel_pecas.valido():
+        painel = self.painel_pecas
+        if not painel.valido() or len(pontos) < (v := painel.dos_parafusos()).pontos:
             return [], 0.0
-        v = self.painel_pecas.dos_parafusos()
-        return lp.grade(centro, v), PARAFUSOS[v.diametro][0] / 2000.0
+        try:
+            return lp.grade(pontos, v), (v.furo if v.objeto == lp.FUROS else PARAFUSOS[v.diametro][0]) / 2000.0
+        except cm.ComandoRecusado:
+            return [], 0.0
 
     def lancar_peca(self, ferramenta: str, pontos) -> bool:
-        """`pontos` no plano da vista: os cantos da chapa, os vértices do contorno ou o centro dos parafusos."""
+        """`pontos` no plano da vista: os cantos da chapa, os vértices do contorno ou os da distribuição dos furos e parafusos."""
         painel = self.painel_pecas
         if ferramenta == qd.PARAFUSOS and not painel.valido():
-            self.avisar("Corrija as distâncias entre os parafusos.")
+            self.avisar("Corrija as medidas do painel.")
             return False
         try:
-            feito = lp.parafusos(self.edificio, self.vista, pontos[0], painel.dos_parafusos()) if ferramenta == qd.PARAFUSOS else \
+            feito = lp.parafusos(self.edificio, self.vista, pontos, painel.dos_parafusos()) if ferramenta == qd.PARAFUSOS else \
                 lp.chapa(self.edificio, self.vista, lp.retangulo(*pontos) if ferramenta == qd.CHAPA else pontos, painel.da_chapa())
         except cm.ComandoRecusado as recusa:
             self.avisar(f"Não lançado: {recusa}.")

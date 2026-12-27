@@ -808,9 +808,7 @@ def diferenca_das_pecas(listas: dict, contas: dict, x, feito, barras: dict[str, 
         if velha is not None and isinstance(o, ps.SoldaMetalica):
             o.manda = velha[2].manda                              # AS.2: refazer a ligação não desfaz a escolha
         if velha is not None and isinstance(o, ps.ParafusosMetalicos):
-            from estructo.aco.fabricacao import PARAFUSOS
-            largura = PARAFUSOS[o.diametro][1]
-            o.oblongos = [q for q in velha[2].oblongos if q[1] > largura]          # AS.7c: nem o furo oblongo
+            o.oblongos = [q for q in velha[2].oblongos if q[1] > o.largura_do_furo]          # AS.7c: nem o furo oblongo
         if velha is None:
             criados.append(cm.Entrada(o.id, t, "", contas[t], o))
             contas[t] += 1

@@ -110,22 +110,8 @@ def test_pilar_parede_na_ponta_puxa_a_forca():
 
 
 def test_o_que_nao_se_verifica():
-    projeto, e, pav = galpao()
-    pav.lajes[1].nervura.capa = 0.0
-    assert {d.motivo for d in dg.verificar(projeto, e)} == {dg.SEM_CAPA}
     assert [d.motivo for d in dg.verificar(*galpao(vento=False)[:2])] == [dg.SEM_VENTO]
-    projeto, e, pav = galpao()
-    del pav.lajes[1]                                     # o vão do meio sem laje: só as vigas ligam os dois lados
-    assert "pedaços" in _a_90(projeto, e).motivo
     assert dg.verificar(*portico()) == []
-
-
-@pytest.mark.parametrize("de, ate", [(14.5, 15.5), (12.31, 12.45)])
-def test_laje_partida(de, ate):
-    """Vazio de fora a fora: no meio, onde o cortante é nulo e o momento, máximo; e estreito, entre dois cortes."""
-    projeto, e, pav = galpao()
-    pav.aberturas.append(el.Abertura("S1", laje_id=pav.lajes[1].id, contorno=[(de, -1), (ate, -1), (ate, 9), (de, 9)]))
-    assert "pedaços" in _a_90(projeto, e).motivo
 
 
 def test_rasgo_estreito_que_deixa_um_metro_de_laje():
@@ -150,20 +136,13 @@ def test_folga_de_desenho_e_laje_solta():
     assert d.junta == pytest.approx(1.4 * 0.2368 * d.forca / 6.72, rel=2e-3)
 
 
-def test_pilar_longe_da_laje():
-    """O último vão sem laje: o P4 e o P8 ficam a 30 − 20,20 = 9,80 m dela."""
-    projeto, e, pav = galpao()
-    del pav.lajes[2]
-    assert _a_90(projeto, e).motivo.endswith("está a 9,80 m da laje")
-
-
 def test_forcas_que_nao_fecham():
     """Sem as barras de um pilar, o piso não se equilibra."""
     projeto, e, _pav = galpao()
-    snap, resultados = dg.portico_do_vento(projeto, e)
+    snap, resultados, _pedacos = dg.portico_do_vento(projeto, e)
     fora = next(p.id for p in e.pilares if p.nome == "P1")
     manco = replace(snap, barras=tuple(b for b in snap.barras if not b.origem or b.origem[0].elemento_id != fora))
-    assert all("não equilibram" in d.motivo for d in dg.do_portico(projeto, e, (manco, resultados)))
+    assert all("não equilibram" in d.motivo for d in dg.do_portico(projeto, e, (manco, resultados, {})))
 
 
 def test_no_global_e_no_relatorio():

@@ -46,7 +46,12 @@ def edificio(x0=120.0, com_ligacoes=True):
                                  (lm.TALAS, ("V2",), {"posicao": 4000.0}), (lm.NO, ("D1", "P1"), {}), (lm.ENRIJECEDORES, ("V1",), {"posicao": 4500.0})):
         novas = gl.candidatas(e, tipo, [todos[MEU + i].id for i in pecas], valores)
         cmd.aplicar(e, lm.lancar(e, novas))
-    # ids com o prefixo, para achar e tirar depois
+    renomear(e)
+    return e
+
+
+def renomear(e):
+    """Ids com o prefixo, para achar e tirar depois."""
     for campo in ("chapas_metalicas", "parafusos_metalicos", "soldas_metalicas"):
         novos = {x.id: f"{MEU}{x.nome}" for x in getattr(e, campo)}
         for x in getattr(e, campo):
@@ -55,7 +60,6 @@ def edificio(x0=120.0, com_ligacoes=True):
             s.principal, s.secundarias = novos.get(s.principal, s.principal), [novos.get(i, i) for i in s.secundarias]
         for g in e.ligacoes_metalicas:
             g.criadas = {k: novos.get(i, i) for k, i in g.criadas.items()}
-    return e
 
 
 def meus(lido):

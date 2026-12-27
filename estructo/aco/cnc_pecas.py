@@ -206,6 +206,11 @@ def _rasgo(anel, face: str) -> FuroNC | None:
 
 def _da_face(p: PecaCNC, face: str, poligono, redondos, raio: float, chanfro=None) -> None:
     """Põe na peça o contorno, as janelas e os furos (x, y, ø) de uma face."""
+    for x, y, d in [f for f in redondos if isinstance(f[2], ps.FuroAlongado)]:        # AS.7c: ao longo do x da face, ou atravessado
+        entre = d.comprimento - d
+        x0, y0 = (x, y - entre / 2) if d.atravessado else (x - entre / 2, y)
+        p.furos.append(FuroNC(face, round(x0, 2) + 0.0, round(y0, 2) + 0.0, float(d), round(entre, 2), 90.0 if d.atravessado else 0.0))
+    redondos = [f for f in redondos if not isinstance(f[2], ps.FuroAlongado)]
     grandes = sorted(f for f in redondos if f[2] > FURO_MAXIMO)
     p.contornos += [_circulo(face, *f) for f in grandes]
     p.furos += [FuroNC(face, round(x, 2) + 0.0, round(y, 2) + 0.0, d) for x, y, d in redondos if d <= FURO_MAXIMO]

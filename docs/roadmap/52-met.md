@@ -248,7 +248,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
   (pedido do Eng. Rodrigo, 25/12/2026; D-3530 a D-3532)
 - [x] AS.7b Furo escareado, furo livre num ponto, grupo circular de parafusos e uma seção em cada direção na chapa com dobras não paralelas
   (D-3533 e D-3534)
-- [ ] AS.7c Furo oblongo no perfil e na chapa de ligação
+- [x] AS.7c Furo oblongo no perfil e na chapa de ligação (D-3535)
 
 **H. Segunda entrega**
 

@@ -17,6 +17,7 @@ from estructo.aco import pecas_exatas as px
 from estructo.geometria import pecas_de_aco as pa
 from estructo.geometria import vista_de_solidos as vs
 from estructo.modelo import pecas_detalhadas as pd
+from estructo.geometria import chapa_dobrada as cd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 
@@ -931,6 +932,7 @@ def corpos_do_chumbador(c: Chumbador) -> list:
 def aneis_dos_furos(p: Peca) -> list:
     """[(corpo, (n, 2, 3))]: o contorno dos furos, nas faces do corpo que cada um atravessa."""
     saida = []
+    ao_longo = getattr(p, "R", np.eye(3))[:, 0]
     roda = np.array(_roda(LADOS_DO_FURO, 0.5))
     por_corpo: dict[int, list] = defaultdict(list)
     for c, *furo in p.furados:
@@ -945,11 +947,19 @@ def aneis_dos_furos(p: Peca) -> list:
             for n, f in planos:
                 h = float((f[0] - ponto) @ d)
                 if abs(float(n @ d)) > 0.99 and (any(abs(h - x) < 0.5 for x in onde) if onde else abs(h) < 80.0) and _na_face(f, ponto, R):
-                    anel = ponto + h * d + ø * roda @ R[:, :2].T
+                    anel = ponto + h * d + (ø * roda @ R[:, :2].T if not isinstance(ø, ps.FuroAlongado) else _anel_do_oblongo(ø, d, ao_longo))
                     segs.append(np.stack([anel, np.roll(anel, -1, 0)], 1))
         if segs:
             saida.append((c, np.concatenate(segs)))
     return saida
+
+
+def _anel_do_oblongo(ø, d: np.ndarray, ao_longo: np.ndarray) -> np.ndarray:
+    """AS.7c: o contorno em volta do centro, no plano perpendicular a `d`; `ao_longo`: o eixo da peça."""
+    a = ao_longo - float(ao_longo @ d) * d
+    a = a / np.linalg.norm(a)
+    a, b = (np.cross(d, a), a) if ø.atravessado else (a, np.cross(d, a))
+    return np.array(cd.oblongo(0.0, 0.0, float(ø), ø.comprimento, 0.0)) * 1000.0 @ np.stack([a, b])
 
 
 def _na_face(f: np.ndarray, p: np.ndarray, R: np.ndarray) -> bool:

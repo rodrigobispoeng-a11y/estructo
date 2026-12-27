@@ -319,7 +319,7 @@ class Conjunto:
             return round(round(x, 3), 0) + 0.0            # a medida terminada em meio milímetro não muda de lado pelo ruído da conta
 
         def furo(f):
-            return (f.eixo, n(f.s - a), n(f.u) if f.eixo != "u" else 0.0, n(f.v) if f.eixo != "v" else 0.0, f.d)
+            return (f.eixo, n(f.s - a), n(f.u) if f.eixo != "u" else 0.0, n(f.v) if f.eixo != "v" else 0.0, float(f.d), *getattr(f.d, "medidas", ())[1:])
         curva = () if self.curva is None else (round(self.curva.raio), round(self.curva.desenvolvimento), *(round(x, 3) + 0.0 for x in self.curva.n))
         return (self.elemento, self.funcao, self.perfil, curva, tuple(n(x) for h, c in self.variacao for x in (h, c - self.variacao[0][1])), self.aco,
                 n(self.s0 - a), n(self.s1 - a),

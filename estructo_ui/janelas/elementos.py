@@ -2510,7 +2510,7 @@ class AtributosChapaMetalica(_DetalheMetalico):
         return f"{formatar_numero(self._lado(chave), 1)} mm"
 
     def get(self, chave: str, padrao: Any = None) -> Any:
-        from estructo.geometria.pecas_de_aco import escareados_da_chapa, furos_da_chapa
+        from estructo.geometria.pecas_de_aco import com_os_oblongos, escareados_da_chapa, furos_da_chapa
         from estructo.modelo import pecas_soldadas as ps
         from estructo.unidades import formatar_numero
         if chave in ("largura", "altura"):
@@ -2518,14 +2518,14 @@ class AtributosChapaMetalica(_DetalheMetalico):
         if chave == "massa":
             return f"{formatar_numero(ps.massa(self.edificio, ps.CHAPA, self.obj), 2)} kg"
         if chave == "furos":
-            return str(len(furos_da_chapa(self.edificio, self.obj)) + len(self.obj.oblongos) or "—")
+            return str(len(furos_da_chapa(self.edificio, self.obj)) + len(com_os_oblongos(self.edificio, self.obj).oblongos) or "—")
         if chave == "dobras":
             return "; ".join(f"{formatar_numero(d[4], 0 if d[4] == int(d[4]) else 1)}° R{formatar_numero(d[5], 0 if d[5] == int(d[5]) else 1)}" for d in self.obj.dobras) or "—"
         if chave == "bordas":
             por = Counter((a, nariz, face) for _k, a, nariz, face in self.obj.bordas)
             return "; ".join(f"{n} {'lado' if n == 1 else 'lados'}, {a:g}°, nariz {nariz:g}, {face.lower()}".replace(".", ",") for (a, nariz, face), n in por.items()) or "—"
         if chave == "oblongos":
-            por = Counter((d, comp) for _x, _y, d, comp, _g in self.obj.oblongos)
+            por = Counter((d, comp) for _x, _y, d, comp, _g in com_os_oblongos(self.edificio, self.obj).oblongos)
             return "; ".join(f"{n} de {d:g} × {comp:g} mm".replace(".", ",") for (d, comp), n in por.items()) or "—"
         if chave == "escareados":
             por = Counter((boca, angulo, face) for _x, _y, _d, boca, angulo, face in escareados_da_chapa(self.edificio, self.obj))
@@ -2558,7 +2558,9 @@ def descricao_parafusos_metalicos(objetos) -> DescricaoObjeto:
         Propriedade("quantidade", "Quantidade", "Parafusos", CALCULADO, calcular=lambda o: str(len(o.obj.lugares))),
         Propriedade("comprimentos", "Comprimento", "Parafusos", CALCULADO, calcular=lambda o: o.get("comprimentos"),
                     ajuda="O comercial que serve à espessura das peças presas"),
-        Propriedade("presas", "Prendem", "Parafusos", CALCULADO, calcular=lambda o: o.get("presas"))))
+        Propriedade("presas", "Prendem", "Parafusos", CALCULADO, calcular=lambda o: o.get("presas")),
+        Propriedade("oblongos", "Furos oblongos", "Parafusos", CALCULADO, calcular=lambda o: o.get("oblongos"),
+                    ajuda="As peças em que o furo destes parafusos é oblongo. Muda com a ferramenta «Furo oblongo»")))
 
 
 class AtributosParafusosMetalicos(_DetalheMetalico):
@@ -2566,6 +2568,12 @@ class AtributosParafusosMetalicos(_DetalheMetalico):
     campo, plural = "parafusos_metalicos", "grupos de parafusos"
 
     def get(self, chave: str, padrao: Any = None) -> Any:
+        if chave == "oblongos":
+            from estructo.modelo import pecas_soldadas as ps
+            from estructo.unidades import formatar_numero
+            todas = ps.pecas(self.edificio)
+            return "; ".join(f"{todas[i][1].nome}: {formatar_numero(c, 0 if c == int(c) else 1)} mm a {90 if a else 0}°"
+                             for i, c, a in self.obj.oblongos if i in todas) or "nenhum"
         if chave in ("comprimentos", "presas"):
             from estructo.geometria import pecas_de_aco as pa
             from estructo.modelo import pecas_soldadas as ps

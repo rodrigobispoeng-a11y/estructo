@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import threading
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, lru_cache
 
 import numpy as np
@@ -443,11 +443,11 @@ def solido_da_solda(edificio, chave: str, linhas, perna: float):
                        triangulos=tuple(triangulos), arestas=(), cor=COR_ACO, volume_exato=0.0, nome="")
 
 
-def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
-    """(x m, y m, ø mm) dos parafusos perpendiculares à chapa que passam por ela, com o furo-padrão do diâmetro."""
+def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica, grupos=None) -> list[tuple[float, float, float]]:
+    """(x m, y m, ø mm) dos parafusos perpendiculares à chapa que passam por ela, com o furo-padrão do diâmetro. `grupos`: só destes."""
     if chapa.dobras:                                         # cada região plana, nas coordenadas da chapa aberta
         from estructo.geometria.chapa_dobrada import regioes
-        return [f for r in regioes(chapa) for f in furos_dos_parafusos(edificio, r)]
+        return [f for r in regioes(chapa) for f in furos_dos_parafusos(edificio, r, grupos)]
     from shapely.geometry import Point, Polygon
 
     from estructo.aco.fabricacao import PARAFUSOS
@@ -457,7 +457,7 @@ def furos_dos_parafusos(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, 
     xs, ys = zip(*chapa.contorno)
     meio = chapa.ponto((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2)
     raio = math.hypot(max(xs) - min(xs), max(ys) - min(ys)) / 2 + 2 * (ALCANCE + abs(z0) + abs(z1))
-    for g in edificio.parafusos_metalicos:
+    for g in edificio.parafusos_metalicos if grupos is None else grupos:
         if not any(abs(p[0] - meio[0]) < raio and abs(p[1] - meio[1]) < raio and abs(p[2] - meio[2]) < raio for p in g.lugares):
             continue
         cos = ps.escalar(g.direcao, n)
@@ -482,8 +482,21 @@ def _aperta(edificio, grupo, lugar, chapa) -> bool:
     return not achada.ids or chapa.id in achada.ids or all(x.id != chapa.id for x in vizinhos)
 
 
+def com_os_oblongos(edificio, chapa: ps.ChapaMetalica) -> ps.ChapaMetalica:
+    """AS.7c: a chapa com os furos oblongos dela e os que os parafusos pedem (`ParafusosMetalicos.oblongos`); a mesma, quando não há outros."""
+    novos = []
+    for g in edificio.parafusos_metalicos:
+        forma = g.oblongo_em(chapa.id) if g.oblongos else None
+        if forma is None:
+            continue
+        novos += [(x, y, d, forma[0], 90.0 if forma[1] else 0.0) for x, y, d in furos_dos_parafusos(edificio, chapa, [g])
+                  if not any(math.dist((x, y), o[:2]) < 0.002 for o in (*chapa.oblongos, *novos))]
+    return replace(chapa, oblongos=[*chapa.oblongos, *novos]) if novos else chapa
+
+
 def furos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
     """Os redondos: os lançados na chapa e os dos parafusos, sem repetir o mesmo furo nem o que é oblongo (`chapa.oblongos`)."""
+    chapa = com_os_oblongos(edificio, chapa)
     saida = [tuple(map(float, f)) for f in chapa.furos]
     for f in furos_dos_parafusos(edificio, chapa):
         if not any(math.dist(f[:2], g[:2]) < 0.002 for g in (*saida, *chapa.oblongos)):
@@ -502,6 +515,44 @@ def escareados_da_chapa(edificio, chapa: ps.ChapaMetalica, furos=None) -> list[t
 def aneis_dos_escareados(chapa: ps.ChapaMetalica, escareados, n: int = 16) -> list:
     from estructo.geometria.chapa_dobrada import escareado
     return [escareado(*e, *chapa.faixa, n) for e in escareados]
+
+
+def furos_dos_grupos(edificio, ident: str) -> list[tuple]:
+    """AS.7c: [(grupo, centro do furo em m no espaço, largura mm)] dos parafusos que atravessam a peça."""
+    from estructo.aco.fabricacao import PARAFUSOS
+    meus = prismas(edificio, {ident})
+    if not meus:
+        return []
+    lo, hi = np.min([q.caixa[0] for q in meus], axis=0) - ALCANCE, np.max([q.caixa[1] for q in meus], axis=0) + ALCANCE
+    saida = []
+    for g in edificio.parafusos_metalicos:
+        p = np.array(g.lugares, float).reshape(-1, 3)
+        if not ((p > lo) & (p < hi)).all(1).any():
+            continue
+        for x in pegas(edificio, g):
+            for i, a, b in x.trechos:
+                if i == ident:
+                    saida.append((g, tuple(map(float, np.array(x.cabeca) + np.array(g.direcao, float) * (a + b) / 2)), PARAFUSOS[g.diametro][1]))
+    return saida
+
+
+def contornos_no_grupo(edificio, grupo, ident: str) -> list[list[tuple]]:
+    """AS.7c: a volta do furo que o grupo abre na peça, em m no espaço, no meio da espessura de cada lugar."""
+    from estructo.geometria.chapa_dobrada import oblongo
+    chapa, meus = next((c for c in edificio.chapas_metalicas if c.id == ident), None), prismas(edificio, {ident})
+    if not meus:
+        return []
+    forma, d = grupo.oblongo_em(ident), np.array(grupo.direcao, float)
+    saida = []
+    for g, centro, largura in furos_dos_grupos(edificio, ident):
+        if g.id != grupo.id:
+            continue
+        eixo = np.array(chapa.u if chapa is not None and not chapa.dobras else meus[0].R[:, 0], float)
+        a = eixo - float(eixo @ d) * d
+        a /= np.linalg.norm(a)
+        volta = oblongo(0.0, 0.0, largura, *((forma[0], 90.0 if forma[1] else 0.0) if forma else (largura, 0.0)))
+        saida.append([tuple(map(float, np.array(centro) + x * a + y * np.cross(d, a))) for x, y in volta])
+    return saida
 
 
 def furos_na_borda(edificio, chapa: ps.ChapaMetalica) -> list[tuple[float, float, float]]:
@@ -539,6 +590,7 @@ def _da_grade(chapa: ps.ChapaMetalica) -> list:
 
 
 def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
+    chapa = com_os_oblongos(edificio, chapa)
     furos = furos_da_chapa(edificio, chapa)
     # o furo que corta a borda aparece no aviso da fabricação; aqui a chapa fica inteira
     fora = furos_na_borda(edificio, chapa) if furos else []

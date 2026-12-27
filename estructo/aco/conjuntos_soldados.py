@@ -154,6 +154,7 @@ def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     """A chapa como sai do corte, no retângulo menor. Aquele em que todos os cantos ficam em múltiplos de 5 mm passa na
     frente se tiver até o dobro da área: é nele que a chapa se cota (MET.22b11). Duas chapas iguais,
     viradas, giradas ou espelhadas pela outra face, dão a mesma."""
+    c = pa.com_os_oblongos(edificio, c)
     pontos = [(1000 * x, 1000 * y) for x, y in c.contorno]
     if ps._area(pontos) < 0:
         pontos.reverse()
@@ -299,6 +300,7 @@ class _Parte:
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
+    c = pa.com_os_oblongos(edificio, c)
     exata, n = chapa_exata(edificio, c), np.array(c.normal, float)
     meio = sum(c.faixa) / 2
     furos = [(1000 * np.array(c.ponto(x, y, meio)), np.array(c.normal_em(x, y)) if c.dobras else n, d) for x, y, d in pa.furos_da_chapa(edificio, c)]
@@ -396,7 +398,7 @@ class Soldado:
             """No sentido do furo conta só a parede (de um lado, no meio ou do outro): a mesma alma se fura por qualquer das faces."""
             q, k = np.array(r(p)), int(np.argmax(np.abs(d @ R)))
             q[k] = 0 if abs(q[k]) <= MEIA_ALMA else math.copysign(1, q[k])
-            return *q.tolist(), k, n
+            return *q.tolist(), k, float(n), *(n.medidas[1:] if isinstance(n, ps.FuroAlongado) else ())
         chave = []
         for x in self.partes:
             vertices = tuple(sorted({r(v) for f in x.faces for v in f}))
@@ -470,8 +472,9 @@ class Montagem:
                 cone = pa.cabeca_escareada(self.e, g, p)
                 por_comprimento.setdefault((nome, tuple(round(x, 2) for x in cone or ())), []).append(tuple(1000 * float(x) for x in p.cabeca) + tuple(map(float, g.direcao)))
                 for i, a, b in p.trechos:
-                    meio = 1000 * (np.array(p.cabeca) + np.array(g.direcao) * (a + b) / 2)
-                    self.furos.setdefault(i, []).append((meio, np.array(g.direcao, float), fb.PARAFUSOS[g.diametro][1]))
+                    meio, largura = 1000 * (np.array(p.cabeca) + np.array(g.direcao) * (a + b) / 2), fb.PARAFUSOS[g.diametro][1]
+                    forma = g.oblongo_em(i)                                                   # AS.7c
+                    self.furos.setdefault(i, []).append((meio, np.array(g.direcao, float), ps.FuroAlongado(largura, *forma) if forma else largura))
             for (nome, cone), lugares in por_comprimento.items():
                 classe = f"{g.classe}, {pa.ESCAREADA}" if cone else g.classe
                 f.parafusos[(g.diametro, nome, classe)] += len(lugares)

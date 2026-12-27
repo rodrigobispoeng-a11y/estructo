@@ -161,7 +161,13 @@ class ParafusosMetalicos:
     tipo: str = PARAFUSO                             # MET.28: ou um dos chumbadores
     embutimento: float = 0.0                         # mm, do chumbador: da face do concreto ao fundo dele
     graute: float = 0.0                              # mm, entre a chapa e o concreto
+    # AS.7c: [(id da peça, comprimento mm, atravessado)]: nela os furos do grupo são oblongos, ao longo do eixo do perfil ou do x da chapa
+    oblongos: list = field(default_factory=list)
     revisao: int = 0
+
+    def oblongo_em(self, ident: str) -> tuple[float, bool] | None:
+        """(comprimento em mm, atravessado) dos furos deste grupo na peça; None quando são redondos."""
+        return next(((comp, atravessado) for i, comp, atravessado in self.oblongos if i == ident), None)
 
     @property
     def chumbador(self) -> bool:
@@ -188,6 +194,37 @@ class SoldaMetalica:
         return [self.principal, *self.secundarias]
 
 
+class FuroAlongado(float):
+    """AS.7c: o ø do furo oblongo de um perfil. Vale como número pela largura, e leva junto o `comprimento` (mm) e se ele é `atravessado` ao eixo da
+    peça. Como a direção se refere à peça, o furo é o mesmo em qualquer posição dela."""
+    comprimento: float
+    atravessado: bool
+
+    def __new__(cls, largura: float, comprimento: float, atravessado: bool = False):
+        x = super().__new__(cls, largura)
+        x.comprimento, x.atravessado = float(comprimento), bool(atravessado)
+        return x
+
+    @property
+    def medidas(self) -> tuple[float, float, bool]:
+        return float(self), self.comprimento, self.atravessado
+
+    def __eq__(self, outro) -> bool:
+        return isinstance(outro, FuroAlongado) and self.medidas == outro.medidas
+
+    def __ne__(self, outro) -> bool:                         # o do float compara só a largura
+        return not self == outro
+
+    def __hash__(self) -> int:
+        return hash(self.medidas)
+
+    def __repr__(self) -> str:
+        return f"{float(self):g} × {self.comprimento:g}{' atravessado' if self.atravessado else ''}"
+
+    def __reduce__(self):
+        return FuroAlongado, self.medidas
+
+
 NOVOS = (ChapaMetalica, ParafusosMetalicos, SoldaMetalica)
 
 
@@ -205,6 +242,8 @@ def construir_parafusos(dados: dict, construir) -> ParafusosMetalicos:
         dados["direcao"] = tuple(dados["direcao"])
     if isinstance(dados.get("lugares"), list):
         dados["lugares"] = [tuple(p) if isinstance(p, list) else p for p in dados["lugares"]]
+    if isinstance(dados.get("oblongos"), list):
+        dados["oblongos"] = [tuple(p) if isinstance(p, list) else p for p in dados["oblongos"]]
     return construir(ParafusosMetalicos, dados, "parafusos")
 
 
@@ -330,6 +369,10 @@ def _erros_dos_parafusos(p: ParafusosMetalicos):
         yield "tipo", f"tipo de parafuso desconhecido ({p.tipo})."
     elif p.chumbador and not (0.0 < p.embutimento <= 5000.0 and 0.0 <= p.graute <= 1000.0):
         yield "embutimento", "embutimento ou graute do chumbador fora do intervalo."
+    largura = PARAFUSOS[p.diametro][1] if p.diametro in PARAFUSOS else 0.0
+    if not all(isinstance(o, tuple) and len(o) == 3 and isinstance(o[0], str) and _numeros(o[1:2], 1) and largura < o[1] <= 1000.0 and isinstance(o[2], bool)
+               for o in p.oblongos):
+        yield "oblongos", "furo oblongo com medida inválida."
 
 
 def _erros_da_solda(s: SoldaMetalica):

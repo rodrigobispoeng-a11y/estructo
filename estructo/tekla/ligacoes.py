@@ -35,7 +35,7 @@ def _mm(p) -> list[float]:
 
 
 def chapas(envio) -> None:
-    from estructo.geometria.pecas_de_aco import furos_da_chapa, furos_dos_parafusos
+    from estructo.geometria.pecas_de_aco import com_os_oblongos, furos_da_chapa, furos_dos_parafusos
     e = envio.e
     por_id = {c.id: c for c in e.chapas_metalicas}
     dos_chumbadores = so_com_parafusos(e, [g for g in e.parafusos_metalicos if g.chumbador])
@@ -43,9 +43,11 @@ def chapas(envio) -> None:
     dobradas = [c.nome for c in por_id.values() if c.dobras]             # AS.7: o contorno aberto não é o da peça no espaço
     if dobradas:
         envio.avisos.append(f"Chapas dobradas não vão ao Tekla: {', '.join(sorted(dobradas))}.")
-    sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and ps.trabalhada(c)]
+    sem_trabalho = [c.nome for c in por_id.values() if not c.dobras and ps.trabalhada(com_os_oblongos(e, c))]
     if sem_trabalho:
         envio.avisos.append(f"Chapas que foram ao Tekla sem os chanfros de solda e os furos oblongos e escareados: {', '.join(sorted(sem_trabalho))}.")
+    if any(i not in por_id for g in e.parafusos_metalicos for i, *_r in g.oblongos):
+        envio.avisos.append("Furos oblongos de perfis foram ao Tekla redondos.")
     for c in por_id.values():
         if c.dobras:
             continue

@@ -86,6 +86,7 @@ class Travessa:
     eixos: np.ndarray
     vao: float
     apoio: float = math.inf
+    mola_b: tuple[float, float] | None = None                # quando a da ponta `b` é outra
 
     def rigidez(self) -> np.ndarray:
         """12 × 12 nas pontas de fora das molas, em eixos locais (x de uma longarina à outra, y no rumo da escada, z para cima)."""
@@ -96,7 +97,7 @@ class Travessa:
             k[np.ix_(gl, gl)] += m * np.outer(s, s)
         # as molas em série: gl 4 e 10 (em torno do rumo da escada), 5 e 11 (da vertical)
         gl = [4, 5, 10, 11]
-        f = np.diag([0.0 if np.isinf(m) else 1.0 / m for m in self.mola * 2])
+        f = np.diag([0.0 if np.isinf(m) else 1.0 / m for m in (*self.mola, *(self.mola_b or self.mola))])
         so = np.zeros((12, 4))
         so[gl, range(4)] = 1.0
         meio = np.linalg.solve(np.eye(4) + f @ k[np.ix_(gl, gl)], f)

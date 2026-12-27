@@ -1,6 +1,7 @@
 """AS.5i: a força no corrimão numa escada em nível, com longarinas U, por elementos de casca, contra `estructo.aco.corrimao_na_escada` (D-3723).
 
 python tools/bench/cascas_do_corrimao.py [parte do nome de um caso]
+python tools/bench/cascas_do_corrimao.py --pe [parte do nome]      a força ao longo da escada no pé e o quanto ele anda sem ela (D-3726)
 
 As duas longarinas têm alma e mesas, com as costas para dentro. O degrau é o piso com as duas frentes: soldado, encosta direto na alma; parafusado, tem a
 chapa lateral, presa por dois parafusos, que nas bordas só empurra a alma. No patamar, travessas U soldadas na alma levam a chapa do piso, solta das
@@ -12,7 +13,7 @@ import math
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -37,6 +38,7 @@ class Caso:
     lateral: float = 0.0
     frentes_soldadas: bool = False
     patamar: int = 0                                         # divisões
+    menos: tuple[float, float] = (0.0, 0.0)                  # m a menos no fim do último degrau, na direita, que leva a força, e na esquerda
 
     @property
     def lugares(self) -> tuple[list[int], list[int], int]:
@@ -67,14 +69,20 @@ def _cotas(c: Caso) -> tuple[np.ndarray, float]:
     return np.array(zs), piso
 
 
-def cascas(c: Caso) -> dict:
+def cascas(c: Caso, pe: float = math.inf) -> dict:
     """{«degrau»: (degrau, ponta) → (em torno da escada, em torno da vertical), kN·m, no meio da ligação; «mesa»: σ ao longo nos quatro cantos das mesas;
-    «parafuso»: a maior tração, kN}."""
+    «parafuso»: a maior tração, kN; «pé»: (longarina → kN ao longo da escada, m que uma anda em relação à outra)}. `pe`: kN/m, o quanto cada pé
+    segura ao longo da escada."""
     from estructo.analitico.solver.casca import Casca, local
     ho, bo = H - TF, B - TW / 2
     onde_degraus, onde_patamares, fim = c.lugares
-    xs, (zs, piso) = np.arange(fim + 1) * DX, _cotas(c)
-    lados, afasta = (0.0, c.livre + TW), (TW + c.lateral) / 2 if c.lateral else 0.0
+    (zs, piso), lados = _cotas(c), (0.0, c.livre + TW)
+    afasta = (TW + c.lateral) / 2 if c.lateral else 0.0
+    de = np.arange(fim + 1) * DX - np.outer(c.menos, np.clip((np.arange(fim + 1) - onde_degraus[-1]) / (POR_DEGRAU - 1), 0.0, 1.0))      # longarina × divisão
+
+    def em(j, y):
+        t = min(max((y - afasta) / (lados[1] - 2 * afasta), 0.0), 1.0)
+        return float(de[0, j] * (1 - t) + de[1, j] * t)
     mesa = np.linspace(0.0, bo, 4)
     meio = np.array([0.0, 0.02, 0.05, 0.10, 0.20, 0.35])
     vao = lados[1] - 2 * afasta
@@ -88,41 +96,41 @@ def cascas(c: Caso) -> dict:
             nos.append((x, y, z))
         return onde[chave]
     quads = []                                               # (nós, espessura, degrau ou −1)
-    for lado, y0 in zip((-1, 1), lados):
+    for lado, y0, xs in zip((-1, 1), lados, de):
         for a, b in zip(xs, xs[1:]):
             quads += [([no(a, y0, e), no(b, y0, e), no(b, y0, d), no(a, y0, d)], TW, -1) for e, d in zip(zs, zs[1:])]
             for z in (zs[0], zs[-1]):
                 quads += [([no(a, y0 + lado * e, z), no(b, y0 + lado * e, z), no(b, y0 + lado * d, z), no(a, y0 + lado * d, z)], TF, -1) for e, d in zip(mesa, mesa[1:])]
     baixo = (piso, piso - c.frente / 2, piso - c.frente)
     for k, i in enumerate(onde_degraus):
-        meus = xs[i:i + POR_DEGRAU]
+        meus = range(i, i + POR_DEGRAU)
         na_ponta = "L" if c.lateral else ""                  # as peças da ponta do degrau: da lateral ou da alma
 
-        def do_piso(x, y):
-            return no(x, y, piso, na_ponta if y in (ys[0], ys[-1]) else "D")
+        def do_piso(j, y):
+            return no(em(j, y), y, piso, na_ponta if y in (ys[0], ys[-1]) else "D")
 
-        def da_frente(x, y, z):
+        def da_frente(j, y, z):
             ponta = y in (ys[0], ys[-1])
-            return do_piso(x, y) if z == piso else no(x, y, z, na_ponta if ponta and c.frentes_soldadas else "F")
+            return do_piso(j, y) if z == piso else no(em(j, y), y, z, na_ponta if ponta and c.frentes_soldadas else "F")
         for e, d in zip(ys, ys[1:]):
             quads += [([do_piso(a, e), do_piso(b, e), do_piso(b, d), do_piso(a, d)], c.t, k) for a, b in zip(meus, meus[1:])]
             for a in (meus[0], meus[-1]):
                 quads += [([da_frente(a, y, z) for y, z in ((e, z0), (d, z0), (d, z1), (e, z1))], c.t, k) for z0, z1 in zip(baixo, baixo[1:])]
         if c.lateral:
             for y in (ys[0], ys[-1]):
-                quads += [([no(p, y, z, "L") for p, z in ((a, z0), (b, z0), (b, z1), (a, z1))], c.lateral, k) for a, b in zip(meus, meus[1:]) for z0, z1 in zip(baixo, baixo[1:])]
+                quads += [([no(em(j, y), y, z, "L") for j, z in ((a, z0), (b, z0), (b, z1), (a, z1))], c.lateral, k) for a, b in zip(meus, meus[1:]) for z0, z1 in zip(baixo, baixo[1:])]
     alto, aba, tt = TRAVESSA
     for i in onde_patamares:
         ts = c.travessas(i)
 
         def da_chapa(j, y):                                  # só se prende à longarina pela travessa
-            return no(xs[j], y, piso, "" if any(j in (q, q + 1) for q in ts) or y not in lados else "P")
+            return no(em(j, y), y, piso, "" if any(j in (q, q + 1) for q in ts) or y not in lados else "P")
         yp = np.concatenate(([lados[0]], ys[1:-1], [lados[1]]))
         for e, d in zip(yp, yp[1:]):
             quads += [([da_chapa(j, e), da_chapa(j + 1, e), da_chapa(j + 1, d), da_chapa(j, d)], c.t, -1) for j in range(i, ts[-1] + 1)]
             for j in ts:
                 quads.append(([da_chapa(j, e), da_chapa(j + 1, e), da_chapa(j + 1, d), da_chapa(j, d)], tt, -1))
-                a, b, z1, z2 = xs[j], xs[j + 1], piso - alto / 2, piso - alto
+                a, b, z1, z2 = de[0, j], de[0, j + 1], piso - alto / 2, piso - alto
                 quads.append(([no(a, e, piso), no(a, d, piso), no(a, d, z1), no(a, e, z1)], tt, -1))
                 quads.append(([no(a, e, z1), no(a, d, z1), no(a, d, z2), no(a, e, z2)], tt, -1))
                 quads.append(([no(a, e, z2), no(b, e, z2), no(b, d, z2), no(a, d, z2)], tt, -1))
@@ -139,21 +147,24 @@ def cascas(c: Caso) -> dict:
     K = sp.csr_matrix((np.concatenate(va), (np.concatenate(li), np.concatenate(co))), shape=(n, n))
     f = np.zeros(n)
     for i in c.montantes:
-        linha = [onde[(round(xs[i], 5), round(-e, 5), round(zs[-1], 5), "")] for e in mesa]
+        linha = [onde[(round(de[0, i], 5), round(-e, 5), round(zs[-1], 5), "")] for e in mesa]
         y = p[linha, 1] - p[linha, 1].mean()
         for g, dy in zip(linha, y):
             f[6 * g + 1] += FORCA / len(linha)
             f[6 * g + 2] -= FORCA * ALTURA * dy / (y ** 2).sum()
-    presos = []
-    for y0 in lados:
+    presos, no_pe = [], [6 * no(0.0, y0, zs[np.abs(zs).argmin()]) for y0 in lados]
+    for y0, xs in zip(lados, de):
         for x in (xs[0], xs[-1]):
             presos += [6 * no(x, y0, z) + q for z in zs for q in (1, 2)]
-        presos.append(6 * no(xs[0], y0, zs[np.abs(zs).argmin()]))
+    if math.isinf(pe):
+        presos += no_pe
+    else:
+        K = K + sp.csr_matrix(([pe, pe], (no_pe, no_pe)), shape=(n, n))
     livres = np.setdiff1d(np.arange(n), presos)
     # a chapa lateral: parafusos nos três rumos e encosto na alma, que só empurra
     parafusos, encostos = [], []
     for k, i in enumerate(onde_degraus if c.lateral else ()):
-        for j, (y, y0) in enumerate(((ys[0], lados[0]), (ys[-1], lados[1]))):
+        for j, (y, y0, xs) in enumerate(((ys[0], lados[0], de[0]), (ys[-1], lados[1], de[1]))):
             for x in xs[i:i + POR_DEGRAU]:
                 for z in baixo:
                     a, b = onde[(round(x, 5), round(y, 5), round(z, 5), "L")], no(x, y0, z)
@@ -187,15 +198,16 @@ def cascas(c: Caso) -> dict:
         if (novos == ativos).all():
             break
         ativos = novos
+    forca = (Ka @ u - f)[no_pe] if math.isinf(pe) else -pe * u[no_pe]
     dos_degraus = np.zeros((len(onde_degraus), 2, 2))
     if c.lateral:
         no_parafuso = -PRESA * (C @ u).reshape(-1, 3)        # sobre a lateral
         no_encosto = np.where(ativos, -PRESA * (D @ u), 0.0)
         for (k, j, a, _b), v in zip(parafusos, no_parafuso):
-            x = p[a, 0] - (xs[onde_degraus[k]] + 2.5 * DX + DX / 2)
+            x = p[a, 0] - de[j, [onde_degraus[k], onde_degraus[k] + POR_DEGRAU - 1]].mean()
             dos_degraus[k, j] += (0.0, x * v[1])
         for (k, j, a, _b), v in zip(encostos, no_encosto):
-            x = p[a, 0] - (xs[onde_degraus[k]] + 3 * DX)
+            x = p[a, 0] - de[j, [onde_degraus[k], onde_degraus[k] + POR_DEGRAU - 1]].mean()
             dos_degraus[k, j] += (-(p[a, 2] - baixo[1]) * v, x * v)
         puxa = float((-np.array([1.0 if j else -1.0 for _k, j, _a, _b in parafusos]) * -no_parafuso[:, 1]).max())
     for k, pecas in locais.items():
@@ -203,18 +215,18 @@ def cascas(c: Caso) -> dict:
         for gl, ke in pecas:
             soma[gl] += ke @ u[gl]
         soma, i = soma.reshape(-1, 6), onde_degraus[k]
-        for j, y0 in enumerate(lados):
+        for j, (y0, xs) in enumerate(zip(lados, de)):
             quais = [no(x, y0, z) for x in xs[i:i + POR_DEGRAU] for z in (baixo if c.frentes_soldadas else baixo[:1])]
-            v, r = soma[quais], p[quais] - (xs[i] + 3 * DX, y0, piso)
+            v, r = soma[quais], p[quais] - (xs[[i, i + POR_DEGRAU - 1]].mean(), y0, piso)
             dos_degraus[k, j] = (v[:, 3] - r[:, 2] * v[:, 1]).sum(), (v[:, 5] + r[:, 0] * v[:, 1]).sum()
     # σ ao longo, E·Δu/Δx, nos cantos e nas pontas das mesas: longarina × (canto de cima, ponta de cima, canto de baixo, ponta de baixo) × x
-    cantos = np.zeros((2, 4, len(xs) - 1))
-    for i, (lado, y0) in enumerate(zip((-1, 1), lados)):
+    cantos = np.zeros((2, 4, fim))
+    for i, (lado, y0, xs) in enumerate(zip((-1, 1), lados, de)):
         for j, (e, z) in enumerate(((0.0, zs[-1]), (bo, zs[-1]), (0.0, zs[0]), (bo, zs[0]))):
             ux = u[[6 * no(x, y0 + lado * e, z) for x in xs]]
-            cantos[i, j] = E_ACO * np.diff(ux) / DX / 1000
-    return {"degrau": dos_degraus, "x": (xs[1:] + xs[:-1]) / 2, "mesa": cantos, "deslocamento": float(np.abs(u.reshape(-1, 6)[:, 1]).max()),
-            "parafuso": puxa if c.lateral else 0.0, "nos": len(p)}
+            cantos[i, j] = E_ACO * np.diff(ux) / np.diff(xs) / 1000
+    return {"degrau": dos_degraus, "x": (de[0, 1:] + de[0, :-1]) / 2, "mesa": cantos, "deslocamento": float(np.abs(u.reshape(-1, 6)[:, 1]).max()),
+            "parafuso": puxa if c.lateral else 0.0, "nos": len(p), "pé": (forca, float(abs(u[no_pe[0]] - u[no_pe[1]])))}
 
 
 def _secao(altura: float, aba: float, tw: float, tf: float, h: float = 0.0) -> SimpleNamespace:
@@ -242,11 +254,12 @@ def quadro(c: Caso, gira: bool = False) -> dict:
                   12.7 if c.lateral else 0.0, fechado=c.frentes_soldadas)
     degraus = [SimpleNamespace(x=i * DX, comprimento=largura, z=piso, patamar=False) for i in onde_degraus]
     degraus += [SimpleNamespace(x=i * DX - 1e-6, comprimento=(c.patamar - 1) * DX, z=piso, patamar=True) for i in onde_patamares]
-    s = SimpleNamespace(nos=[(0.0, 0.0), (fim * DX, 0.0)], degraus=degraus, bocel=0.0, largura=c.livre, eixo=lambda x: 0.0, p=POR_DEGRAU * DX, e=0.0)
+    s = SimpleNamespace(nos=[(0.0, 0.0), (fim * DX, 0.0)], degraus=degraus, bocel=0.0, largura=c.livre, eixo=lambda x: 0.0, fim=lambda lado: fim * DX - c.menos[lado > 0], p=POR_DEGRAU * DX, e=0.0)
     da_travessa = _secao(*TRAVESSA[:2], TRAVESSA[2], TRAVESSA[2])
     travessas = {i * DX: (da_travessa, piso - TRAVESSA[0] / 2) for j in onde_patamares for i in c.travessas(j)}
     montantes = [cr.Montante(-1.0, i * DX, -(c.livre / 2 + TW / 2 + bo / 2), 1.0, ho / 2 + ALTURA) for i in c.montantes]
-    q, cargas, linhas = cr.montar(s, sec, d, c.frente / 2000 if c.lateral else 0.0, travessas, montantes, True)
+    ultimo = tuple(replace(d, largura=1000 * (largura - m), entre=1000 * (largura - m) * 4 / 6 if c.lateral else 0.0) for m in c.menos) if any(c.menos) else None
+    q, cargas, linhas = cr.montar(s, sec, d, c.frente / 2000 if c.lateral else 0.0, travessas, montantes, True, ultimo)
     if gira:
         q.soltar_o_giro([ids[i] for ids in linhas.values() for i in (0, -1)])
     r = q.resolver([(no, np.array([0.0, FORCA, 0.0]), np.array([0.0, m.y, m.altura]) - q.nos[no] * (0.0, 1.0, 1.0)) for no, m in cargas])
@@ -276,6 +289,9 @@ CASOS = {
     "curta de 6, parafusada, frentes soldadas de 75": Caso((6,), 1.0, 0.00475, 0.075, (13, 28), 0.008, True),
     "curta de 6, parafusada, frentes soldadas de 100": Caso((6,), 1.0, 0.00475, 0.10, (13, 28), 0.00635, True),
     "curta de 3 e 3 com patamar, soldada, frentes soldadas": Caso((3, 3), 1.0, 0.00475, 0.05, (9, 24, 38), 0.0, True, 16),
+    "parafusado, frentes soldadas de 75, chegada de viés, a direita curta": Caso((14,), 1.0, 0.00475, 0.075, (13, 41, 69, 90), 0.008, True, menos=(0.12, 0.0)),
+    "parafusado, frentes soldadas de 75, chegada de viés, a esquerda curta": Caso((14,), 1.0, 0.00475, 0.075, (13, 41, 69, 90), 0.008, True, menos=(0.0, 0.12)),
+    "parafusado, frentes soldadas de 75, último degrau curto": Caso((14,), 1.0, 0.00475, 0.075, (13, 41, 69, 90), 0.008, True, menos=(0.08, 0.08)),
 }
 
 
@@ -300,8 +316,14 @@ def comparar(nome: str) -> str:
     return "\n".join(linhas)
 
 
+def no_pe(nome: str) -> str:
+    preso, solto = (cascas(CASOS[nome], k)["pé"] for k in (math.inf, 1.0))
+    return f"{nome}: {abs(preso[0][0]):.2f} kN em cada pé, que somem quando um anda {1000 * solto[1]:.2f} mm em relação ao outro"
+
+
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    quais = [x for x in sys.argv[1:] if x != "--pe"]
     for caso in CASOS:
-        if len(sys.argv) < 2 or sys.argv[1] in caso:
-            print(comparar(caso), flush=True)
+        if not quais or quais[0] in caso:
+            print((no_pe if "--pe" in sys.argv else comparar)(caso), flush=True)

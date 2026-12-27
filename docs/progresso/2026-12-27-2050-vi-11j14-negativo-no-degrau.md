@@ -9,6 +9,6 @@
 
 **Mudam sem falta de aço antes:** OBRA-5 Térreo V209, V215, V902 e V903; OBRA-6 Superior V112; OBRA-9 Térreo V2, V17, V18 e V21 e Superior V220; OBRA-12 Superior V114 e V133 e Cobertura V204; OBRA-13 Cobertura V210 e Ático V309; OBRA-14 Ático V312; OBRA-15 Superior V900. As 30 juntas vão de 3.743 a 3.717 kg.
 
-**Pendências:** ok visual e a decisão da altura que muda no meio do vão (D-4452). Na fila: VI.11j15 e VI.11j16.
+**Aprovado pelo Eng. Rodrigo em 27/12/2026**, com a altura junto ao pilar quando ela muda no meio do vão (D-4452). Na fila: VI.11j15 e VI.11j16.
 
 **Capturas:** `tools/bench/negativo_no_degrau_antes_depois.py` desenha a mesma viga com o código de duas árvores.

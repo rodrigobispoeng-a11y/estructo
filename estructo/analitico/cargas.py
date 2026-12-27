@@ -175,14 +175,7 @@ def carregar_grelha(projeto, edificio, snap: ct.AnalysisSnapshot, pavimento_id: 
         concentradas += _reservatorios_na_grelha(edificio, pav, ocorrencia, snap, geo, vigas_da_grelha, diag)  # D-470
         concentradas += _piscinas_na_grelha(projeto, edificio, pav, ocorrencia, snap, geo, vigas_da_grelha,
                                             diag)                                                          # D-834
-    do_deck = [c for c in csd.nas_vigas(edificio, pavimento_id, ocorrencia, som.peso_especifico(projeto, edificio))        # AS.9f (D-3675)
-               if any(v.id == c.apoio.id and do_nivel(v) for v in pav.vigas)]
-    if do_deck:
-        da_viga = defaultdict(list)
-        for b in snap.barras:
-            if b.tipo == "grelha_viga":
-                da_viga[(b.origem[0].elemento_id, ocorrencia)].append(b)
-        concentradas += _steel_deck(edificio, geo, do_deck, da_viga, diag)
+    concentradas += steel_deck_na_grelha(projeto, edificio, pavimento_id, ocorrencia, snap, diag, geo)
     pecas = [(v, ocorrencia, [b for b in snap.barras if b.tipo == "grelha_viga" and b.origem[0].elemento_id == v.id])
              for v in sorted(pav.vigas, key=ordem_estavel) if v.id in adp.barras_rigidas(snap)]
     concentradas += adp.cargas_ate_o_eixo(snap, pecas, cargas)                                # PRE.6b (D-2838)
@@ -1424,6 +1417,23 @@ def _parcelas_dos_trechos(pav, ocorrencia, entre_faces: bool = True) -> list:
                                           [0.0, 0.0, q * ds, 0.0, 0.0], c.caso if g else "", c.caso if q else "",
                                           revisao=viga.revisao))
     return saida
+
+
+def steel_deck_na_grelha(projeto, edificio, pavimento_id: str, ocorrencia: int, snap, diag, geo=None) -> list:
+    """AS.9f (D-3675): o steel deck da `ocorrencia` nas vigas da grelha `snap`, que pode ser a de outra ocorrência da mesma planta (D-4228)."""
+    do_deck = csd.nas_vigas(edificio, pavimento_id, ocorrencia, som.peso_especifico(projeto, edificio))
+    if not do_deck:
+        return []
+    pav = next(p for p in edificio.pavimentos if p.id == pavimento_id)
+    nivel = next((p.valor for p in snap.parametros if p.chave == "nivel_auxiliar"), 0)
+    das_rampas = rampas.grupo(edificio, pavimento_id, ocorrencia)
+    do_nivel = {v.id for v in pav.vigas if rampas.nivel_na_grelha(pt.ler(v, pavimento_id, ocorrencia), das_rampas) == nivel}
+    do_deck = [c for c in do_deck if c.apoio.id in do_nivel]
+    da_viga = defaultdict(list)
+    for b in snap.barras:
+        if b.tipo == "grelha_viga":
+            da_viga[(b.origem[0].elemento_id, ocorrencia)].append(b)
+    return _steel_deck(edificio, geo or _Geometria(snap), do_deck, da_viga, diag)
 
 
 def _steel_deck(edificio, geo, cargas, barras_de: dict, diag) -> list:

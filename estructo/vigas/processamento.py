@@ -26,6 +26,7 @@ from dataclasses import dataclass, field, replace
 from estructo import processos_trabalho as _pt
 from estructo.analitico import aco, carga_concentrada_piso, grelha, secao_peca
 from estructo.analitico import combinacoes as cm
+from estructo.analitico import steel_deck_por_ocorrencia as sdo
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.vigas import armacao as am
 from estructo.vigas import dimensionamento as dm
@@ -100,7 +101,7 @@ class ProcessamentoGrelha:
     inercia_rpus: tuple | None = None
 
     def __getstate__(self):
-        return {k: v for k, v in self.__dict__.items() if k not in ("_das_rpus", "_carga_concentrada")}      # se refazem
+        return {k: v for k, v in self.__dict__.items() if k not in ("_das_rpus", "_carga_concentrada", "_outras_ocorrencias")}      # se refazem
 
     def combinacao(self, nome: str):
         return next(c for c in self.combinacoes if c.nome == nome)
@@ -579,9 +580,12 @@ def esforco_de_calculo(proc, projeto, edificio, vp: VigaProcessada, ocorrencia: 
             vp.avisos.append(f"esforços pela grelha: a viga não sai do pórtico ({erro})")
     if pelo_portico is not None and modo_dos_esforcos(projeto, edificio) == ESFORCOS_PORTICO:
         return pelo_portico, True
-    esforco = lt.esforco_do_solver(proc.snapshot, proc.resultados,
-                                   proc.combinacoes if combinacoes is None else combinacoes, vp.viga_id,
-                                   ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
+    combs = proc.combinacoes if combinacoes is None else combinacoes
+    if (outras := sdo.outras(projeto, edificio, proc)) is None:
+        snap, resultados = proc.snapshot, proc.resultados
+    else:                                         # D-4228: o steel deck das outras ocorrências do piso
+        snap, resultados, combs = outras.snapshot, outras.resultados, [*combs, *outras.repetidas(combs)]
+    esforco = lt.esforco_do_solver(snap, resultados, combs, vp.viga_id, ocorrencia=ocorrencia, eixo=vp.entrada.eixo)
     if pelo_portico is not None:                  # D-379: opção envoltória (o padrão é o pórtico, como o TQS)
         return envoltoria_grelha_portico(esforco, pelo_portico), True
     return esforco, False
@@ -829,12 +833,14 @@ def esforco_de_servico(proc, viga_id: str, vp: VigaProcessada, ocorrencia: int |
     pórtico e o serviço fica na grelha do pavimento (o pórtico só leva as combinações de ELU, ver
     `esforco_do_portico`): os diagramas ELS-FREQ da grelha entram junto dos do pórtico, como a flecha (D-287). Antes,
     sem ELS-FREQ, a abertura de fissuras não era verificada em nenhuma viga do edifício. Sem grelha ou com o serviço
-    já no esforço, fica o esforço da viga. Com a carga concentrada do steel deck, também os da frequente com ela (D-4226)."""
+    já no esforço, fica o esforço da viga. Com a carga concentrada do steel deck, também os da frequente com ela (D-4226); com
+    outro steel deck noutra ocorrência do piso, os da frequente dela (D-4228)."""
     from estructo.analitico import carga_concentrada_piso as ccp
     from estructo.vigas.esforcos import ELS_FREQ
     esforco = vp.esforco
     if esforco is None or getattr(proc, "snapshot", None) is None:
         return esforco
+    proc = sdo.com_as_outras(projeto, edificio, proc)
     concentradas = [n for n in (ccp.na_grelha_das_vigas(edificio, proc), ccp.na_grelha_de_fora(proc, [vp])) if n is not None]
     ja_tem = bool(esforco.do_tipo(ELS_FREQ))
     if ja_tem and not concentradas:

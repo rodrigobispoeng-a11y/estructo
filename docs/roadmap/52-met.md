@@ -134,7 +134,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9i5 Carga concentrada do steel deck no radier, nos tubulões e na interação solo-estrutura (D-4222, D-4223)
 - [x] AS.9i6 Carga concentrada do steel deck nas vigas protendidas e nos consolos (D-4224, D-4225)
 - [x] AS.9i7 Carga concentrada do steel deck na flecha e na fissuração das vigas de concreto e na planta de cargas (D-4226, D-4227)
-- [ ] AS.9i8 Piso repetido com cargas diferentes por ocorrência (steel deck só em uma delas): flecha e fissuração das vigas pela ocorrência mais carregada (hoje, só a primeira; D-4226)
+- [x] AS.9i8 Piso repetido com steel deck diferente em cada ocorrência: flecha e fissuração das vigas de concreto pela ocorrência que mais pede (D-4228)
+- [ ] AS.9i9 Barras metálicas soltas apoiadas em viga de concreto: o peso e as cargas delas entram no ELU da viga (pelo pórtico), mas não na flecha nem na fissuração (pela grelha)
 - [ ] AS.9l4 Cantoneira usada como viga sob laje de steel deck: a verificação olha só a carga lançada na barra e sai com aproveitamento zero
 - [x] AS.9j Prancha da laje de steel deck: paginação das chapas, apoios, pinos, tela e barras sobre os apoios, cortes em 1:5, planta dos pinos, detalhes típicos e quadros (D-3683).
   Pronto com ok visual

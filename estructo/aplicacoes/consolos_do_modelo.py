@@ -294,13 +294,14 @@ def completar_grelhas(projeto, edificio, grelhas: dict, plantas) -> list[str]:
 def leitor_de_reacoes(projeto, edificio, assentos):
     """A função (planta, grelha, id da viga, id do apoio, centro dele no eixo, lado) → kN, a reação de cálculo da peça que chega («antes») ou
     sai («depois») do apoio. Os diagramas de cada viga são montados uma vez."""
+    from estructo.analitico.steel_deck_por_ocorrencia import com_as_outras
     from estructo.vigas import diagramas as dg
     pilares, montados = {q.id for q in edificio.pilares}, {}
     pontas_no_apoio = {(a.apoio_id, a.viga_id, a.lado) for a in assentos}
     com_a_laje = pc._criterio("pre_moldados_consolo_laje_no_pilar", edificio, projeto.criterios) >= 0.5
 
     def reacao(pav, proc, viga_id: str, apoio_id: str, s_centro: float, lado: str) -> float:
-        chave = (pav.id, viga_id)
+        chave, proc = (pav.id, viga_id), com_as_outras(projeto, edificio, proc)
         if chave not in montados:
             montados[chave] = dg.montar(proc, viga_id)
         d = montados[chave]

@@ -1418,6 +1418,15 @@ def dimensionar(m: ef.Modelo, sec: fx.Secao, fck: float, par: Parametros = Param
     return best
 
 
+def com_outras_cargas(r: Dimensionamento, m: ef.Modelo, fck: float, elu: tuple | None = None, moveis: tuple = ()) -> Dimensionamento:
+    """O cabo de `r` (cordoalhas e traçado) com as cargas `m` do mesmo eixo: tensões, ELU e passiva (D-4228)."""
+    from estructo.vigas import els
+    cg = replace(cargas(m, r.par.gama_pp * r.sp.area / 1e4, r.par.frac_g_ato, moveis), elu=elu)
+    mod28 = els.modulo(fck, r.par.agregado)
+    agr = (els.modulo(r.par.fckj, r.par.agregado).eci, mod28.eci, mod28.ecs)
+    return _aviso_ato(_completar_elu(_calcular(cg, r.sp, fck, r.par, r.tracado, r.n, agr, elu=False), fck))
+
+
 def _aviso_ato(r: Dimensionamento) -> Dimensionamento:
     if not r.ok_ato:
         a = max(float(np.max(r.as_ato_inf)), float(np.max(r.as_ato_sup))) \

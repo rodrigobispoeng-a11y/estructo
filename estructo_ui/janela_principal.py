@@ -6649,6 +6649,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         """Diagramas da viga (18/11/2026, proposta 06 com os ajustes do Eng. Rodrigo): M, V, T e w por combinação da
         viga escolhida (na planta ou na árvore; sem escolha, a primeira do pavimento atual), com a barra e os apoios
         alinhados. Usa o processamento da grelha do pavimento; processa se ainda não houver."""
+        from estructo.analitico.steel_deck_por_ocorrencia import com_as_outras
         from estructo.vigas import diagramas as dg
         from estructo_ui.janelas.diagramas_viga import JanelaDiagramasViga
         e = self._edificio_de_trabalho()
@@ -6669,7 +6670,7 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if proc is None or viga_id not in proc.vigas:
             return None
         try:
-            dados = dg.montar(proc, viga_id)
+            dados = dg.montar(com_as_outras(self.projeto, e, proc), viga_id)
         except ValueError as erro:
             self.statusBar().showMessage(str(erro), 8000)
             return None

@@ -34,6 +34,7 @@ import copy
 import math
 from dataclasses import dataclass, field
 
+from estructo.analitico import steel_deck_por_ocorrencia as sdo
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.geometria import poligonos as pg
 from estructo.modelo import pavimento_tipo as pt
@@ -318,7 +319,7 @@ def combinacoes_das_verificacoes(combinacoes, tipos: dict, t0: float | None = No
     fe = 1.0 if projeto is None else hp.fator_modulo_servico(projeto, edificio)
     if qp is None:
         raise ValueError("a grelha não tem combinação quase permanente para a flecha")
-    freq = next((c for c in combinacoes if c.finalidade == cb.FREQUENTE), qp)
+    freq = sdo.na_ocorrencia_de(next((c for c in combinacoes if c.finalidade == cb.FREQUENTE), qp), qp)           # D-4228
     k = 1.0 + alpha_f(t0)
     saida = {"visual": _combinacao(f"(1+αf)·{qp.nome}", cb.QUASE_PERMANENTE, [(c, k * f) for c, f in qp.parcelas]),
              "vibracao": _combinacao(f"ψ1·Q de {freq.nome}", cb.QUASE_PERMANENTE,
@@ -499,7 +500,7 @@ def _envoltoria(partes: list, proc) -> FlechasGrelha:
             campos[iguais[k].laje_id] = vs[k].campos[iguais[k].laje_id]
         vigas = [max(iguais, key=lambda f: f.at) for iguais in zip(*(v.vigas for v in vs))]
         saida.verificacoes[chave] = replace(rege, lajes=lajes, vigas=vigas, campos=campos)
-    saida.avisos.append(f"flecha: a pior de {len(partes)} combinações quase permanentes, uma por caso de temperatura")
+    saida.avisos.append(f"flecha: a pior de {len(partes)} combinações quase permanentes, uma por caso de temperatura, posição da carga concentrada ou ocorrência do piso")
     return saida
 
 

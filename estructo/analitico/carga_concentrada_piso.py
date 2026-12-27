@@ -15,6 +15,7 @@ import numpy as np
 
 from estructo.analitico import barras_soltas
 from estructo.analitico import contrato as ct
+from estructo.analitico import steel_deck_por_ocorrencia as sdo
 from estructo.fundacoes.blocos import cargas as cb
 from estructo.modelo import cargas_steel_deck as csd
 from estructo.modelo import fechamentos as fc
@@ -444,17 +445,22 @@ def dos_porticos(edificio, portico, diagramas, viga_id: str, ocorrencia: int, ei
     return tuple(x for qual, deles in por_portico.items() for x in nas_vigas(edificio, portico, qual).diagramas(deles, viga_id, ocorrencia, eixo, fatores_))
 
 
+def nas_da_grelha(edificio, snap) -> NasVigas | None:
+    """A `NasVigas` da grelha `snap`, resolvida agora."""
+    from estructo.vigas import leitura as lt
+    local, nomes, _avisos = no_portico(edificio, snap)
+    return local and NasVigas(snap, local, nomes, lt.GRELHA)
+
+
 def na_grelha_das_vigas(edificio, proc) -> NasVigas | None:
     """A `NasVigas` da grelha da planta (`ProcessamentoGrelha`), de onde saem a flecha e a fissuração das vigas (D-4226), guardada nela; None sem a força
     em peças da planta."""
-    from estructo.vigas import leitura as lt
     snap, chave = getattr(proc, "snapshot", None), "_carga_concentrada"
     if snap is None or not any(True for _ in _com_a_carga(edificio)):
         return None
     guardada = proc.__dict__.get(chave)
     if guardada is None or guardada[0] is not snap:
-        local, nomes, _avisos = no_portico(edificio, snap)
-        guardada = proc.__dict__[chave] = snap, local and NasVigas(snap, local, nomes, lt.GRELHA)
+        guardada = proc.__dict__[chave] = snap, nas_da_grelha(edificio, snap)
     return guardada[1]
 
 
@@ -528,13 +534,17 @@ def _juntas(snap, a: NasVigas | None, b: NasVigas | None) -> NasVigas | None:
 
 def na_flecha(projeto, edificio, proc, vigas: list, ocorrencia: int):
     """`proc` com uma quase permanente a mais para cada posição que dá a maior flecha de algum vão das `vigas` [(id, armação, dimensionamento, entrada)],
-    achada na grelha linear; quem calcula a flecha toma a pior delas, como nas da temperatura (D-4226). Sem a força, o próprio `proc`."""
+    achada na grelha linear; quem calcula a flecha toma a pior delas, como nas da temperatura (D-4226). Com outro steel deck noutra ocorrência do piso, também
+    as quase permanentes dela (D-4228). Sem nada disso, o próprio `proc`."""
     from types import SimpleNamespace
 
     from estructo.analitico import combinacoes as cm
     from estructo.vigas import servico as sv
     if proc.__dict__.get("com_a_carga_concentrada"):
         return proc
+    da_base, proc = proc, sdo.com_as_outras(projeto, edificio, proc, cb.QUASE_PERMANENTE)              # D-4228
+    if proc is not da_base:
+        proc.__dict__["com_a_carga_concentrada"] = True
     nas = _juntas(proc.snapshot, na_grelha_das_vigas(edificio, proc), na_grelha_de_fora(proc, [proc.vigas[v[0]] for v in vigas]))
     if nas is None:
         return proc

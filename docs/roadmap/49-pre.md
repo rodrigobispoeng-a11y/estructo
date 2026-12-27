@@ -193,7 +193,7 @@ Decisão do Eng. Rodrigo (23/12/2026): concreto armado primeiro, PRE.1 a PRE.19;
 - [x] PRE.23p Laje π: em «Ferros em 3D», alça de içamento na nervura 12/18 com três barras de cima: passa entre a do meio e a do canto; vale também para a alça fina na alma de 12 cm da viga I (D-3883)
 - [x] PRE.23g Viga e pilar: alça de içamento em barra lisa A36, na memória, na prancha, em «Ferros em 3D», no IFC e no Viewer (D-4100)
 - [x] PRE.23h «Ferros em 3D» da viga I de alma de 12 cm sem trecho maciço na ponta abre: o laço desvia da diagonal do estribo da mesa na alma (D-3624)
-- [ ] PRE.23q Viga I de alma fina: em «Ferros em 3D», a alça de içamento grossa (ø16 ou ø20) atravessa a barra do meio de cima (D-3883), o trecho de baixo dela ainda encontra o estribo da mesa em alguns vãos (D-4100), e o último estribo do dente largo fica a 1,9 cm da face do corpo
+- [x] PRE.23q Vigas I, L e T invertidos: em «Ferros em 3D», a alça de içamento grossa passa ao lado da barra do meio e dos estribos na alma de 12 cm (D-4100), e os estribos da aba baixa e do dente largo ficam com o cobrimento (D-3624)
 - [x] PRE.23i Vento no diafragma da laje alveolar e da π: junta, bordas e ligação com o pilar, no relatório de peças e nos avisos do global (D-4101)
 - [x] PRE.23j Diafragma nas pranchas: barras de borda, tela a mais nas juntas e ligação com o pilar por bainhas (D-4102 a D-4104)
 - [x] PRE.23l Diafragma: laje sem capa, pelos conectores ou pelo graute das juntas, e laje em pedaços separados (D-4105 e D-4106)

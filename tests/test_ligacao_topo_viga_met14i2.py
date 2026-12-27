@@ -231,6 +231,14 @@ def test_cumeeira_em_cima_do_pilar():
     assert abs(r.ligacao.peca("Pé").normal[2]) == pytest.approx(1.0)
 
 
+def test_cumeeira_com_as_vigas_carregadas_diferente():
+    """As duas a 10° para baixo, com 60 kN e 12 kN·m à direita e 40 kN e 3 kN·m à esquerda, no eixo do pilar: sobem 100 · cos 10° = 98,48 kN, sobram (60 − 40) · sen 10° =
+    3,47 kN na horizontal e 12 − 3 = 9 kN·m no pilar."""
+    r = _calcular(_duas((0.0, 0.0, -60.0, 0.0, 12.0, 0.0, 0.0, -40.0, 3.0), inclinacao=-10.0, inclinacao_outra=-10.0))
+    f, m = _reacao(r)
+    assert r.casos[0].fator == 1.0 and np.abs(f) == pytest.approx([3.47, 0.0, 98.48], abs=0.02) and np.abs(m) == pytest.approx([0.0, 9.0, 0.0], abs=0.02)
+
+
 def test_vigas_diferentes_com_o_topo_alinhado():
     p = _duas((0.0,) * 9, outra="W 410 × 53,0")
     g, h = lt.montar(p), 1000 * se.secao("W 410 × 53,0").h

@@ -124,13 +124,13 @@ def test_combinacoes_a_mao():
     Travessa: (0,4 + 0,1)/(8 · 0,22727) + 0,05/(2 · 0,22727) = 0,385."""
     s = SimpleNamespace(forma="U", h=0.254, b=0.066, tw=0.0061, tf=0.0111, xg=0.0159, x0=-0.0361)
     t = SimpleNamespace(b=0.040, h=0.0762, tw=0.0043, wx=8e-6, wy=2e-6, ix=30e-8)
-    e = cr.Esforcos(100.0, 0.3, 0.2, 0.02, 0.01, 0.03, 0.5, 0.4, 0.05, 1.5, 2.0)
-    casos = cr.conferir(e, s, 250.0, 0.5, 0.8, FECHADO, 5e-6, 2e-6, 0.2, (0.05, 0.9, 4e-6), (0.1, 2.0), (t, 250.0, 0.1), A36, replace(FECHADO, largura=230.0, entre=140.0))
+    e = cr.Esforcos(100.0, 0.3, (0.2, 0.2), 0.02, (0.01, 0.01), 0.03, 0.5, 0.4, 0.05, 1.5, 2.0)
+    casos = cr.conferir(e, s, 250.0, 0.5, 0.8, FECHADO, 5e-6, 2e-6, 0.2, (0.05, 0.9, 4e-6), (0.1, 2.0), (t, 250.0, 0.1), A36, (replace(FECHADO, largura=230.0, entre=140.0),) * 2)
     pior = {}
     for x in casos:
         pior[x.titulo] = max(pior.get(x.titulo, 0.0), x.aproveitamento)
     assert pior["Longarina com a força no corrimão"] == pytest.approx(0.82) and pior["Flexão do degrau"] == pytest.approx(1.137, rel=1e-3)
-    sem = cr.conferir(e, s, 250.0, 0.5, 0.8, FECHADO, 5e-6, 2e-6, 0.2, (0.0, 0.0, 4e-6), (0.1, 2.0), None, A36, FECHADO)
+    sem = cr.conferir(e, s, 250.0, 0.5, 0.8, FECHADO, 5e-6, 2e-6, 0.2, (0.0, 0.0, 4e-6), (0.1, 2.0), None, A36, (FECHADO, FECHADO))
     assert next(x for x in sem if x.titulo == "Flexão do degrau").aproveitamento == pytest.approx(0.66, rel=1e-3)
     assert pior["Flexão da travessa"] == pytest.approx(0.385, rel=1e-3)
     # solda da travessa, linha em U de 40 e 76,2: W = 4015,7 mm² e, de lado, xc = 1600/156,2 = 10,24 e W = (2 · (40³/12 + 40 · 9,76²) + 76,2 · 10,24²)/29,76
@@ -171,6 +171,36 @@ def test_o_quadro_com_os_fatores_cobre_as_cascas(lateral, fechado, patamar):
     conta = max(np.abs(x).max() for x in quadros[0]["mesa"].values()), max(np.abs(q["degrau"][..., 0]).max() for q in quadros)
     assert maior[0] <= cr.DAS_CASCAS * conta[0] and conta[0] < 1.35 * maior[0]
     assert maior[1] <= cr.DAS_CASCAS * (1 + cr.CONCENTRA * fechado) * conta[1] and conta[1] < 1.35 * maior[1]
+
+
+def test_as_pontas_do_ultimo_degrau_nas_cascas():
+    """Chegada de viés: um lado do último degrau 12 cm mais curto, com um montante junto dele. A força entra num corrimão de cada vez, então cada ponta leva
+    o maior dos dois casos. O parafuso e a solda recebem o quadro mais a parte local do montante; a chapa, que escoa, só o quadro (D-3723)."""
+    b = _bench()
+
+    def lados(menos):                                        # em torno da vertical: o último degrau, na ponta do lado da força e na outra, e o maior de todos
+        c = b.Caso((6,), 1.0, 0.00475, 0.075, (13, 34), 0.008, True, menos=menos)
+        a, q = np.abs(b.cascas(c)["degrau"][..., 1]), np.max([np.abs(b.quadro(c, x)["degrau"][..., 1]) for x in (False, True)], axis=0)
+        return a[-1], q[-1], a.max(), q.max()
+    (inteiro, _q, comum, no_quadro), curta, longa = lados((0.0, 0.0)), lados((0.12, 0.0)), lados((0.0, 0.12))
+    assert curta[0][0] < 0.65 * inteiro[0]                   # a ponta curta, mais mole, leva menos também nas cascas
+    local = cr.NA_ALMA * b.FORCA * (b.ALTURA + (b.H - b.TF) / 2)
+    for cascas, quadro in ((max(curta[0][0], longa[0][1]), max(curta[1][0], longa[1][1])), (max(curta[0][1], longa[0][0]), max(curta[1][1], longa[1][0]))):
+        assert cascas <= cr.DAS_CASCAS * quadro + local
+        assert cascas / quadro <= comum / no_quadro          # sem a parte local, não falta mais do que nos outros degraus
+
+
+def test_cada_ponta_do_ultimo_degrau_com_a_sua_mola():
+    """A mola em torno da vertical é o braço dos parafusos ao quadrado sobre duas vezes a flecha da alma: com 95 em vez de 190 mm e a mesma flecha, um
+    quarto. Travessa muito rígida, presa numa ponta e girada na outra de φ = 0,01: M = 0,01 / (1/k_a + 1/k_b), com 100 e 25: 0,2 kN·m."""
+    assert cg.mola_de_lado(replace(FECHADO, entre=95.0), 243.0, 6.1) == pytest.approx(cg.mola_de_lado(FECHADO, 243.0, 6.1) / 4)
+    for a, b, esperado in ((100.0, 25.0, 0.2), (25.0, 100.0, 0.2), (100.0, 100.0, 0.5)):
+        t = qe.Travessa(0, 1, np.zeros(3), np.zeros(3), 1.0, 1.0, 1.0, (math.inf, a), np.eye(3), 1.0, mola_b=(math.inf, b))
+        k = t.rigidez()
+        # a ponta b anda o que for preciso para não haver cortante: giro 0,01 com momento igual nas duas pontas
+        k = k[np.ix_((5, 7, 11), (5, 7, 11))]
+        u = np.linalg.solve(k[1:2, 1:2], -k[1:2, 2:3] * 0.01)
+        assert abs(k[0, 1] * u[0, 0] + k[0, 2] * 0.01) == pytest.approx(esperado, rel=1e-3)
 
 
 # ------------------------------------------------------------------------------------------------ a escada

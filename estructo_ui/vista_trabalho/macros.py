@@ -34,7 +34,7 @@ COMO = {cj.TESOURA: "Marque os dois apoios da tesoura.",
         cj.AREA: "Marque dois cantos opostos da área: na planta do pavimento para o piso, ou numa vista de pé.",
         cj.ESCADA: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega.",
         cj.ESCADA_LU: "Marque o pé e depois o rumo do primeiro lance: na planta, com a altura no painel; numa vista de lado, o segundo ponto na cota de "
-                      "cima. A escada desliza até 1,5 m para encostar na viga em que chega.",
+                      "cima. A escada desliza até 1,5 m para encostar na viga em que chega. Com três lances, ela vira duas vezes.",
         cj.ESCADA_CENTRAL: "Marque o pé e o topo, numa vista de lado ou na planta. No topo, a face de cima da viga em que a escada chega, de frente para ela.",
         cj.GUARDA_CORPO: "Clique num piso metálico, para cercar as bordas livres e as aberturas dele, ou nas vigas e longarinas. A longarina traz as outras "
                          "do mesmo lado da escada.",

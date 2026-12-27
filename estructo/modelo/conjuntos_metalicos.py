@@ -95,6 +95,8 @@ CENTRO, BANZO_1, BANZO_2 = "No centro", "No primeiro banzo", "No segundo banzo"
 ANTI_HORARIO, HORARIO = "No sentido anti-horário", "No sentido horário"
 LIVRE, PRESO = "Livre", "Preso de lado no piso de cima"
 EM_L, EM_U, VIRA_A_ESQUERDA, VIRA_A_DIREITA = "Em L", "Em U", "À esquerda", "À direita"
+DOIS_LANCES, TRES_LANCES = "Dois", "Três"                    # AS.11e
+EM_PILARETES, NO_EDIFICIO = "Pilaretes", "No edifício"
 
 POR_FORA, POR_DENTRO = "Por fora", "Por dentro"
 POR_FORA_DO_PILAR, NO_EIXO = "Por fora dos pilares", "No eixo dos pilares"
@@ -545,18 +547,24 @@ def _da_escada(*chaves: str) -> tuple[Parametro, ...]:
 PARAMETROS[ESCADA_LU] = (                                    # AS.11
     Parametro("forma", "Forma", EM_U, opcoes=(EM_L, EM_U), ajuda="Em L vira 90° no patamar; em U volta ao lado do primeiro lance."),
     Parametro("giro", "Vira", VIRA_A_ESQUERDA, opcoes=(VIRA_A_ESQUERDA, VIRA_A_DIREITA), ajuda="Para quem sobe."),
+    Parametro("lances", "Lances", DOIS_LANCES, opcoes=(DOIS_LANCES, TRES_LANCES), ajuda="Com três, a escada tem dois patamares e vira duas vezes."),
+    Parametro("forma2", "Segunda virada", EM_L, opcoes=(EM_L, EM_U), se=(("lances", (TRES_LANCES,)),), ajuda="Em L vira 90° no segundo patamar; em U volta ao lado do segundo lance."),
+    Parametro("giro2", "Vira de novo", VIRA_A_ESQUERDA, opcoes=(VIRA_A_ESQUERDA, VIRA_A_DIREITA), se=(("lances", (TRES_LANCES,)),), ajuda="Para quem sobe."),
     *_da_escada("subida", "altura"),
     _medida("piso", "Piso do degrau", 0.28, 0.18, 0.40, casas=3),
     *_da_escada("largura", "linha"),
-    _medida("entre", "Vão entre os lances", 0.10, 0.02, 5.0, se=(("forma", (EM_U,)),), ajuda="Entre as longarinas de um e do outro."),
+    _medida("entre", "Vão entre os lances", 0.10, 0.02, 5.0, ajuda="Na virada em U, entre as longarinas de um lance e do outro."),
     Parametro("espelhos", "Espelhos", 0, minimo=0, maximo=200, ajuda="Zero escolhe os que deixam 2e + p mais perto de 63 cm."),
-    Parametro("primeiro", "Até o patamar", 0, minimo=0, maximo=198, ajuda="Espelhos do primeiro lance. Zero parte ao meio."),
+    Parametro("primeiro", "Até o patamar", 0, minimo=0, maximo=198, ajuda="Espelhos do primeiro lance. Zero reparte por igual."),
+    Parametro("segundo", "Até o segundo patamar", 0, minimo=0, maximo=198, se=(("lances", (TRES_LANCES,)),), ajuda="Espelhos do segundo lance. Zero reparte por igual."),
     _medida("patamar", "Comprimento do patamar", None, 0.50, 10.0, automatico=True, ajuda="No sentido do primeiro lance. Vazio: 1,20 m ou a largura do lance."),
     *_da_escada("degrau", "espessura", "grade", "madeira", "prancha", "umidade", "frente", "bocel", "prender", "t_lateral", "diametro", "cantoneira", "travam", "aco", "longarina"),
+    Parametro("apoio", "Apoio do patamar", EM_PILARETES, opcoes=(EM_PILARETES, NO_EDIFICIO),
+              ajuda="No edifício, as vigas do patamar seguem até o pilar ou a viga que houver de cada lado, a até 50 cm, e se ligam ali."),
     _perfil("viga", "Vigas do patamar", 'U 10" × 22,77', ajuda="Perfil U, de costas para o patamar."),
     _perfil("travessa", "Travessas do patamar", "U 75 × 40 × 3,00"),
     *_da_escada("vao_piso"),
-    _perfil("pilarete", "Pilaretes", "TQ 100 × 4,75", ajuda="Tubo quadrado, engastado no pé."),
+    _perfil("pilarete", "Pilaretes", "TQ 100 × 4,75", ajuda="Tubo quadrado, engastado no pé. No patamar preso no edifício, só do lado sem apoio."),
     *_da_escada("pe"), *(replace(p, se=(("pe", (CHUMBADO, COM_CANTONEIRAS)),)) for p in _da_escada("t_pe", "graute")),         # os pilaretes são de placa
     *_da_escada("cantoneira_pe"), replace(*_da_escada("chumbador"), padrao='5/8"'), *_da_escada("t_topo", "parafuso_topo", "permanente", "variavel"))
 

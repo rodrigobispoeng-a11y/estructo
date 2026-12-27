@@ -202,8 +202,7 @@ class _Montagem:
     def lugar_do_estribo(self, x: float, linha, phi: float, postos, folga: float) -> float:
         """O mais perto de `x` em que o estribo não cruza os `postos` [(x, φ)] nem os ganchos que atravessam os ramos dele."""
         lados, meia = list(zip(linha, (*linha[1:], linha[0]))), _diametro(phi) / 2
-        # nem fica a menos do cobrimento da face do dente, onde a seção muda e já não o contém (PRE.23q)
-        cruza = [(s0 - self.cob - meia, s1 + self.cob + meia) for s0, s1, contorno in self.d["trechos"] if not _contem(contorno, linha)]
+        cruza = self.fora_da_secao(linha, meia)
         for k in (0, 1):
             da_ponta = x if k == 0 else self.L - x
             for g in self.ganchos[k]:
@@ -218,6 +217,15 @@ class _Montagem:
                         not any(a < v < b for a, b in cruza):
                     return v
         return x
+
+    def fora_da_secao(self, linha, meia: float) -> list[tuple[float, float]]:
+        """Os trechos de x em que o estribo não pode ficar: onde a seção não o contém e, ao lado, a menos do cobrimento dessa face (PRE.23q)."""
+        return [(s0 - self.cob - meia, s1 + self.cob + meia) for s0, s1, contorno in self.d["trechos"] if not _contem(contorno, linha)]
+
+    def pode_ficar(self, b: b3.Barra3D, x: float) -> bool:
+        """O estribo `b`, levado para `x`, tem o cobrimento das pontas e das faces do dente?"""
+        meia = _diametro(b.bitola) / 2
+        return self.cob + meia <= x <= self.L - self.cob - meia and not any(p < x < q for p, q in self.fora_da_secao([(u, z) for _x, u, z in b.pontos], meia))
 
     def na_dobra(self, u: float, z: float, phi: float, x0: float, x1: float, sobe: tuple) -> tuple[float, float]:
         """O lugar da barra que assenta na dobra dos estribos por onde ela passa. `sobe`: os sentidos em z que ela pode tomar ao sair do
@@ -435,9 +443,10 @@ def _para_dentro(linha, r: float, eixo: float) -> list[tuple[float, float]]:
 
 
 def _contem(contorno, linha) -> bool:
-    """O estribo de eixo `linha` cabe inteiro no contorno?"""
+    """O estribo de eixo `linha` cabe no contorno? O que sobe acima da peça fica na capa, que corre inteira."""
+    topo = max(v for _u, v in contorno)
     pontos = [((ua * (4 - k) + ub * k) / 4, (va * (4 - k) + vb * k) / 4) for (ua, va), (ub, vb) in zip(linha, (*linha[1:], linha[0])) for k in range(4)]
-    return all(any((q := _largura(contorno, v + dv)) is not None and q[0] - MESMO <= u <= q[1] + MESMO for dv in (-1e-7, 1e-7)) for u, v in pontos)
+    return all(any((q := _largura(contorno, v + dv)) is not None and q[0] - MESMO <= u <= q[1] + MESMO for dv in (-1e-7, 1e-7)) for u, v in pontos if v < topo)
 
 
 def _deitadas(m: dict) -> list[float]:
@@ -470,7 +479,7 @@ def colocar(d: dict) -> tuple[list, list, set]:
         lugares, medidas = [(ys[0], False, 1.0), (ys[1], True, -1.0)], (d["comprimento"], d["alca"]["altura"])
         m.barras = a3.abrir_no_meio(d["alca"], lugares, *medidas, m.barras)
         alcas = a3.colocar(d["alca"], lugares, *medidas, m.barras, d["nome"])
-        m.barras = [*a3.afastar_estribos(alcas, m.barras, d["comprimento"], m.contatos), *alcas]
+        m.barras = [*a3.afastar_estribos(alcas, m.barras, d["comprimento"], m.contatos, m.pode_ficar), *alcas]
     for marca, quantidade in d["quantidades"]:
         if m.vezes.get(marca, 0) != quantidade:
             raise ValueError(f"N{marca}: {m.vezes.get(marca, 0)} barras no 3D e {quantidade} na prancha")

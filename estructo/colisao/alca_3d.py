@@ -125,10 +125,9 @@ def abrir_no_meio(a: dict, lugares, comprimento: float, altura: float, barras) -
     """As barras, com a do meio da alma desviada para um lado na primeira alça e para o outro na segunda, só o que falta para a alça caber entre
     ela e a barra (ou o estribo) do lado. Ela segue reta de uma alça à outra e na mesma altura; onde nem assim cabe, fica no lugar."""
     phi, r, fundo = a["phi"] / 1000.0, ai.pino(a["phi"]) / 2000.0 + a["phi"] / 2000.0, altura - a["desce"]
-    ponta, desvio, do_meio = r + a["perna"], 0.0, set()
+    ponta, desvio, do_meio, cabe = r + a["perna"], 0.0, set(), math.inf
     for y, no_fim, _prefere in lugares:
         da_ponta = comprimento if no_fim else 0.0
-        x = da_ponta - a["lugar"] if no_fim else a["lugar"]
         ao_lado, no_meio = [], []
         for b in barras:
             rb = b.diametro() / 2000.0
@@ -142,12 +141,11 @@ def abrir_no_meio(a: dict, lugares, comprimento: float, altura: float, barras) -
             continue
         raio, livre = max(q for _i, q in no_meio), min(ao_lado)
         falta = phi + raio + PASSAGEM - livre
-        na_ponta = falta * (comprimento / 2) / abs(comprimento / 2 - x)      # a barra segue reta até a ponta da peça
-        if falta <= 0.0 or na_ponta + raio > livre:
-            continue
-        desvio = max(desvio, falta)
-        do_meio |= {i for i, _q in no_meio}
-    if not do_meio:
+        cabe = min(cabe, livre - raio)
+        if falta > 0.0:
+            desvio = max(desvio, falta)
+            do_meio |= {i for i, _q in no_meio}
+    if not do_meio or desvio * (comprimento / 2) / (comprimento / 2 - a["lugar"]) > cabe:      # ela segue reta até a ponta da peça
         return list(barras)
     lado = -lugares[0][2] * desvio / (comprimento / 2 - a["lugar"])
 
@@ -156,8 +154,9 @@ def abrir_no_meio(a: dict, lugares, comprimento: float, altura: float, barras) -
     return [replace(b, pontos=tuple(de_lado(p) for p in b.pontos)) if b.id in do_meio else b for b in barras]
 
 
-def afastar_estribos(alcas, barras, comprimento: float, contatos=()) -> list[b3.Barra3D]:
-    """As barras, com o estribo que ainda encontra uma alça afastado ao longo da peça, o preciso, sem encontrar outra barra."""
+def afastar_estribos(alcas, barras, comprimento: float, contatos=(), pode_ficar=None) -> list[b3.Barra3D]:
+    """As barras, com o estribo que ainda encontra uma alça afastado ao longo da peça, o preciso, sem encontrar outra barra.
+    `pode_ficar(estribo, x)`: se ele tem ali o cobrimento."""
     from estructo.colisao import ocorrencias as oc
     contatos, saida = tuple(contatos), list(barras)
     for k, b in enumerate(saida):
@@ -178,6 +177,6 @@ def afastar_estribos(alcas, barras, comprimento: float, contatos=()) -> list[b3.
                     return False
             return True
         passos = sorted((n * 0.001 for n in range(-round(AFASTA * 1000), round(AFASTA * 1000) + 1)), key=abs)
-        dx = next((d for d in passos if d and livre(d)), 0.0)
+        dx = next((d for d in passos if d and (pode_ficar is None or pode_ficar(b, x + d)) and livre(d)), 0.0)
         saida[k] = replace(b, pontos=tuple((p[0] + dx, p[1], p[2]) for p in b.pontos))
     return saida

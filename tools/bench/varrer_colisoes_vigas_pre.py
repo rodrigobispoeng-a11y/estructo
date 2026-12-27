@@ -1,4 +1,4 @@
-"""PRE.23q: varredura das vigas pré-moldadas I, L e T invertidos em «Ferros em 3D», com a alça de içamento e o que o verificador de colisões aponta.
+"""PRE.23q: varredura das vigas biapoiadas sem capa, em seção pré-moldadas I, L e T invertidos em «Ferros em 3D», com a alça de içamento e o que o verificador de colisões aponta.
 
 Uso: QT_QPA_PLATFORM=offscreen python tools/bench/varrer_colisoes_vigas_pre.py [I | "L invertido" | "T invertido" | ...]
 """

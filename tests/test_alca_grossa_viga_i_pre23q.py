@@ -107,3 +107,15 @@ def test_ultimo_estribo_do_dente_largo():
     marca = next(v["marca"] for v in d["pontas"][0]["verticais"] if v["phi"] == 6.3)
     do_inicio = [min(p[0] for p in x.pontos) for x in c.barras if x.marca == marca and x.pontos[0][0] < 1.0]
     assert len(do_inicio) == 5 and 0.215 <= max(do_inicio) <= 0.2214 + 1e-6 and not _graves(c)
+
+
+@pytest.mark.parametrize("forma", ["T", ""])
+def test_viga_com_capa_segue_desviando_dos_ganchos(forma):
+    """O estribo que sobe até a capa passa do topo da peça: isso não é seção que não o contém, e ele segue desviando dos ganchos das barras."""
+    from test_viga_capa_negativa_pre11b import _engastada
+    p, e = _engastada(secao_peca=forma, q=15.0)
+    docs = [x for x in detalhar.gerar(p, e, ("vigas",))[0] if (x.aplicacao or {}).get("tipo") == "viga_peca"]
+    assert docs and all(x.aplicacao["modelo_3d"]["altura_do_estribo"] > max(v for *_s, q in x.aplicacao["modelo_3d"]["trechos"] for _u, v in q) for x in docs)
+    for x in docs:
+        c = co.do_documento(x)
+        assert not _graves(c) and not [b.id for b in c.barras if b.papel == "estribo" and b.fechada]

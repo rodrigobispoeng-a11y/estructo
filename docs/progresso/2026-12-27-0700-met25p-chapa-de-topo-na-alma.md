@@ -13,4 +13,4 @@ Testes: `tests/test_chapa_de_topo_na_alma_met25p.py`, com as contas à mão. Cap
 
 Pendências: a flexão da chapa e os parafusos ficam na calculadora de ligações; a chapa soldada na alma sem parafusos; a parede do pilar de tubo.
 
-AGUARDA VALIDAÇÃO: ok visual da aba «Soldas».
+Tela aprovada pelo Eng. Rodrigo em 27/12/2026.

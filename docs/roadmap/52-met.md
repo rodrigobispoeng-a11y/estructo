@@ -164,7 +164,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.25m Ponta da mesa da mísula em bisel, rente ao pilar ou à chapa: opção do joelho e da cumeeira, no 3D, na solda, na prancha da chapa, no CNC e no IFC (D-4001)
 - [x] MET.25n [validação] Viga com mísula na alma do pilar, no eixo de menor inércia: a macro «Viga soldada» lança a mísula, e a aba «Soldas» verifica a solda da mesa, a flexão da alma e o enrijecedor por trás (D-4002)
 - [x] MET.25o [validação] Viga sem mísula soldada direto na alma do pilar: a aba «Soldas» verifica a flexão e a punção da alma, a largura efetiva da mesa e o enrijecedor por trás (D-4003)
-- [ ] MET.25p [validação] Viga ou mísula por chapa de topo na alma do pilar: a aba «Soldas» verifica a alma puxada pelos parafusos e empurrada pela mesa, e o enrijecedor por trás (D-4004)
+- [x] MET.25p [validação] Viga ou mísula por chapa de topo na alma do pilar: a aba «Soldas» verifica a alma puxada pelos parafusos e empurrada pela mesa, e o enrijecedor por trás (D-4004)
 - [x] MET.28 Nome dos nós: os de mesma ligação com o mesmo nome (DET. 01, DET. 02…) nas plantas, elevações e cortes, e a quantidade no detalhe e no quadro de nós (D-3240 e D-3241)
 - [x] MET.28b Escala do detalhe metálico escolhida na folha, no editor ou nos critérios, com textos, cotas, etiquetas e símbolos do mesmo tamanho no papel
 - [ ] MET.22b Chapas de nó da treliça, suportes de terça e pontas dos contraventamentos, com o comprimento de corte (D-3162)

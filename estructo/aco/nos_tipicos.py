@@ -83,8 +83,9 @@ def completar(edificio, r, cobertos, trelicas, aco_do_perfil, bases=None) -> Tip
     m = _Montagem(novo, edificio, r, cobertos, saida, bases or {})
     m.contraventar(soltas)
     m.calcar(soltas)
-    for bs in trelicas:
-        m.da_trelica([b for b in bs if b.perfil in cat])
+    with gl.muitas(novo, gl.MUITAS + 1 if trelicas else 0):          # MT.2g: os perfis lidos uma vez para todas elas
+        for bs in trelicas:
+            m.da_trelica([b for b in bs if b.perfil in cat])
     m.aumentar_os_pes(aco_do_perfil)
     m.juntar()
     if m.pares:
@@ -119,6 +120,7 @@ class _Montagem:
         self.lado: dict[str, np.ndarray] = {i: np.array(d) for (i, _k), d in self.do_modelo.items()}
         self.soltas: list[tuple] = []                        # [(barra, ponta)] da treliça, sem ligação
         self.pares_em_x: list[tuple] = []                    # [(barra, barra)] dos contraventamentos
+        self._postas: dict[int, tuple] = {}                  # id do objeto da chapa → (ela, o que o prisma lê dela, `_Convexo`)
         self.dos_nos: list[tuple] = []                       # [(apoio, ponto, dividido, Feito)] das chapas dos contraventamentos
         self.recortadas: set[tuple] = set()                  # (id() do Feito, chave) das chapas recortadas em volta do chumbador
 
@@ -410,8 +412,16 @@ class _Montagem:
 
     def _vizinhas(self, feito) -> bool:
         """Uma das chapas ocuparia o lugar de outra já posta."""
-        postas = [*self.e.chapas_metalicas, *(c for _x, f in self.pares if f is not feito for c in f.chapas.values())]
-        return any(_se_atravessam(a, b) for a in feito.chapas.values() for b in postas)
+        postas = [self._posta(c) for c in (*self.e.chapas_metalicas, *(c for _x, f in self.pares if f is not feito for c in f.chapas.values()))]
+        return any(_convexos_se_atravessam(a, b) for a in map(_da_chapa, feito.chapas.values()) for b in postas)
+
+    def _posta(self, c) -> _Convexo:
+        """MT.2g: o prisma da chapa já posta, feito outra vez só quando ela mudou."""
+        agora = c.contorno, c.origem, c.u, c.v, c.espessura, c.posicao, c.dobras
+        pronta = self._postas.get(id(c))
+        if pronta is None or pronta[1] != agora:
+            pronta = self._postas[id(c)] = c, (list(c.contorno), *agora[1:6], list(c.dobras)), _da_chapa(c)
+        return pronta[2]
 
     # -- o pé da chapa soldada numa borda só (MET.22b6)
     def aumentar_os_pes(self, aco_do_perfil) -> None:
@@ -491,7 +501,8 @@ class _Montagem:
         return tuple(saida)
 
     def _pe_bate(self, apoio: str, p, dividido: bool, feito, c, perto) -> bool:
-        if any(_convexos_se_atravessam(_da_chapa(c), q) for q in perto) or self._vizinhas(feito):
+        minha = _da_chapa(c) if perto else None
+        if any(_convexos_se_atravessam(minha, q) for q in perto) or self._vizinhas(feito):
             return True
         inteiro = c.contorno
         if dividido and (not self._separar(feito, self.de[apoio][0].R[:, 0], p) or c.contorno != inteiro):
@@ -501,7 +512,7 @@ class _Montagem:
 
     def _em_volta(self, c, antes, meus: set) -> list[tuple]:
         """Os perfis perto da chapa `c` que ela não tocava com o contorno `antes`. As barras com chapa de nó, cortadas e no lugar em que encostam nela."""
-        pontos = _da_chapa(c)[0]
+        pontos = _da_chapa(c).pontos
         a, z = pontos.min(0) - 0.01, pontos.max(0) + 0.01
         menor = _da_chapa(replace(c, contorno=antes))
         return [s for q in self._no_lugar if q.id not in meus and (q.caixa[0] < z).all() and (q.caixa[1] > a).all()
@@ -627,7 +638,7 @@ class _Montagem:
         do_meio = [x for k, x in nos.items() if k[0] in dos_montantes]
         nos_banzos = [x for k, x in nos.items() if k[0] not in dos_montantes]
         # a barra sozinha por último: onde a chapa dela não couber, ela se solda direto
-        with gl.muitas(self.e, len(nos)):
+        with gl.muitas(self.e, len(nos), de_novo=bool(self.saida.cruzadas)):             # as diagonais em X giraram depois da leitura
             soldadas += self._ligar_nos([x for x in nos_banzos if len(x) > 1 or not do_meio])
             de_lado = {i for _x, f in self.pares for i, _k, _d in f.desvios if i in dos_montantes}
             soldadas += self._ligar_nos(do_meio, de_lado)
@@ -759,13 +770,13 @@ class _Ponta:
         self.face = max(float((self.banzo.origem - self.p) @ self.G + u * (self.banzo.R[:, 1] @ self.G) + v * (self.banzo.R[:, 2] @ self.G))
                         for u, v in self.banzo.secao)
 
-    @property
+    @cached_property
     def meia(self) -> float:
         """m, a meia altura da barra no plano do nó."""
-        lado = np.cross(self.d, _uni(np.cross(self.banzo.R[:, 0], self.G)))
+        lado = _vetoriais(self.d, _uni(_vetoriais(self.banzo.R[:, 0], self.G)))
         return max(abs(u * float(self.prisma.R[:, 1] @ lado) + v * float(self.prisma.R[:, 2] @ lado)) for u, v in self.prisma.secao)
 
-    @property
+    @cached_property
     def na_face(self) -> tuple[float, float]:
         """m, ao longo do banzo: o que a barra ocupa na face dele."""
         a, sen = self.banzo.R[:, 0], float(self.d @ self.G)
@@ -854,36 +865,60 @@ def _com_o_pe(contorno, pe) -> list:
     return pontos if casco.exterior.is_ccw else pontos[::-1]
 
 
-def _se_atravessam(a, b) -> bool:
-    """Duas chapas planas de contorno convexo ocupam o mesmo lugar. A recortada em volta do chumbador entra pelo casco dela, a favor da segurança."""
-    return _convexos_se_atravessam(_da_chapa(a), _da_chapa(b))
+class _Convexo:
+    """Um prisma convexo para o teorema do eixo separador. `lados`: a normal da seção e as arestas dela. A chapa recortada em volta do chumbador
+    entra pelo casco dela, a favor da segurança."""
+
+    def __init__(self, pontos: np.ndarray, lados: np.ndarray) -> None:
+        self.pontos, self.lados = pontos, lados
+        self.menor, self.maior = pontos.min(0).tolist(), pontos.max(0).tolist()
+
+    @cached_property
+    def eixos(self) -> np.ndarray:
+        """As normais das faces dele."""
+        n = self.lados[0]
+        return _unitarios(np.vstack((n, _vetoriais(n, self.lados[1:]))))
 
 
-def _da_chapa(c) -> tuple:
-    """(os vértices, a normal e as arestas da seção) do prisma convexo."""
-    pontos = np.array([c.ponto(x, y, z) for z in c.faixa for x, y in c.contorno])
+def _vetoriais(a, b) -> np.ndarray:
+    return np.stack((a[..., 1] * b[..., 2] - a[..., 2] * b[..., 1], a[..., 2] * b[..., 0] - a[..., 0] * b[..., 2],
+                     a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]), -1)
+
+
+def _unitarios(v) -> np.ndarray:
+    m = np.sqrt((v * v).sum(-1))
+    fica = m > 1e-6
+    return v[fica] / m[fica, None]
+
+
+def _da_chapa(c) -> _Convexo:
     m = len(c.contorno)
-    return pontos, [np.array(c.normal), *(pontos[(k + 1) % m] - pontos[k] for k in range(m))]
+    if c.dobras:
+        pontos = np.array([c.ponto(x, y, z) for z in c.faixa for x, y in c.contorno])
+    else:                                                    # as contas de `ChapaMetalica.ponto`, na mesma ordem
+        x, y, z = np.array([(x, y, z) for z in c.faixa for x, y in c.contorno], float).T[:, :, None]
+        pontos = np.array(c.origem, float) + x * np.array(c.u, float) + y * np.array(c.v, float) + z * np.array(c.normal, float)
+    return _Convexo(pontos, np.vstack((c.normal, np.roll(pontos[:m], -1, 0) - pontos[:m])))
 
 
-def _do_perfil(q) -> tuple:
-    """O mesmo do perfil, com a seção sem reentrâncias: a favor da segurança."""
+def _do_perfil(q) -> _Convexo:
+    """O prisma do perfil, com a seção sem reentrâncias: a favor da segurança."""
     from shapely.geometry import MultiPoint
     secao = np.array(MultiPoint(q.secao).convex_hull.exterior.coords[:-1])
     m = len(secao)
     pontos = np.array([(s, u, v) for s in (q.s0, q.s1) for u, v in secao]) @ q.R.T + q.origem
-    return pontos, [q.R[:, 0], *(pontos[(k + 1) % m] - pontos[k] for k in range(m))]
+    return _Convexo(pontos, np.vstack((q.R[:, 0], np.roll(pontos[:m], -1, 0) - pontos[:m])))
 
 
-def _convexos_se_atravessam(a, b) -> bool:
-    """Dois prismas convexos, de `_da_chapa` ou `_do_perfil`, ocupam o mesmo lugar (teorema do eixo separador)."""
-    pontos, lados = (a[0], b[0]), (a[1], b[1])
-    if (pontos[0].min(0) > pontos[1].max(0)).any() or (pontos[1].min(0) > pontos[0].max(0)).any():
+def _convexos_se_atravessam(a: _Convexo, b: _Convexo) -> bool:
+    """Dois prismas convexos ocupam o mesmo lugar (teorema do eixo separador). As caixas e as faces, que separam quase todos, vão primeiro."""
+    if any(p > q for p, q in zip(a.menor, b.maior)) or any(p > q for p, q in zip(b.menor, a.maior)):
         return False
-    eixos = [n for ls in lados for n in (ls[0], *(np.cross(ls[0], q) for q in ls[1:]))] + [np.cross(p, q) for p in lados[0] for q in lados[1]]
-    eixos = np.array([e / m for e in eixos if (m := float(np.linalg.norm(e))) > 1e-6])
-    pa_, pb = pontos[0] @ eixos.T, pontos[1] @ eixos.T
-    return bool((np.minimum(pa_.max(0), pb.max(0)) - np.maximum(pa_.min(0), pb.min(0)) > ENCOSTA).all())
+
+    def separa(eixos) -> bool:
+        pa_, pb = a.pontos @ eixos.T, b.pontos @ eixos.T
+        return bool((np.minimum(pa_.max(0), pb.max(0)) - np.maximum(pa_.min(0), pb.min(0)) <= ENCOSTA).any())
+    return not (separa(a.eixos) or separa(b.eixos) or separa(_unitarios(_vetoriais(a.lados[:, None], b.lados[None]).reshape(-1, 3))))
 
 
 def _uni(v) -> np.ndarray:

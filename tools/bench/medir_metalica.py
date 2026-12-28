@@ -239,7 +239,7 @@ def main() -> None:
         medir("3D: isolar conjunto", lambda _k: w.isolar_conjunto(), lambda: w, lambda _k: w.reexibir_pecas(), espera=0.6, clique=True, antes=escolher)
         w.definir_selecao(())
         janelas = []
-        medir("abrir «Peças e conjuntos»", lambda _k: janelas.append(w.abrir_pecas_e_conjuntos()), lambda: janelas[-1], lambda _k: janelas[-1].close())
+        medir("abrir «Peças e conjuntos»", lambda _k: janelas.append(w.abrir_pecas_e_conjuntos()), lambda: janelas[-1], lambda _k: janelas[-1].close(), clique=True)
     if os.environ.get("SAIDA"):
         with open(os.environ["SAIDA"], "w", encoding="utf-8") as f:
             json.dump(medidas, f, ensure_ascii=False, indent=1)

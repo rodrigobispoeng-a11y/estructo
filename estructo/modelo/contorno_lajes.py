@@ -488,9 +488,9 @@ def ajustar_lajes(edificio, dif):
         # fechar: as lajes sem contorno (as de antes e as que este comando abriu, revisor M1: mover a viga só muda o
         # painel) voltam com o painel que contém o título, se nele não há outro título nem outra laje
         fechadas_ok = [novas.get(lj.id, lj) for lj in lajes]
-        com_contorno = [lj.contorno for lj in fechadas_ok if len(lj.contorno) >= 3]
+        com_contorno = [(lj.contorno, _caixa(lj.contorno)) for lj in fechadas_ok if len(lj.contorno) >= 3]
         titulos_abertos = [lj.ponto_titulo for lj in fechadas_ok if lj.sem_contorno]
-        ids_vigas = [(v.id, v.pontos) for v in vigas] + [(b.id, b.pontos) for b in bordos]
+        ids_vigas = [(x.id, x.pontos, _caixa(x.pontos)) for x in (*vigas, *bordos)]
         for painel in paineis(eixos) if titulos_abertos else ():
             dentro = [lj for lj in fechadas_ok if lj.sem_contorno
                       and pg.ponto_no_poligono(lj.ponto_titulo, painel) == pg.DENTRO]
@@ -498,7 +498,8 @@ def ajustar_lajes(edificio, dif):
                 continue
             if sum(pg.ponto_no_poligono(t, painel) != pg.FORA for t in titulos_abertos) != 1:
                 continue
-            if any(area_em_comum(painel, c) > 1e-6 for c in com_contorno):
+            cp = _caixa(painel)
+            if any(_caixas_se_cruzam(cp, cc) and area_em_comum(painel, c) > 1e-6 for c, cc in com_contorno):
                 continue
             lj = dentro[0]
             if lj.id in novas and lj.id in originais:     # aberta e refechada no mesmo comando: título no lugar de antes
@@ -510,7 +511,7 @@ def ajustar_lajes(edificio, dif):
             fechada.ponto_titulo = None
             if lj.id not in novas:
                 fechada.deslocamento_titulo = None
-            fechada.vigas_contorno = [i for i, pts in ids_vigas if _no_painel(pts, painel)]
+            fechada.vigas_contorno = _vigas_no_painel(ids_vigas, painel)
             fechada.furos = [f for f in fechada.furos if pg.contido_estritamente(f, fechada.contorno)]
             novas[lj.id] = fechada
         # D-510 (pedido de 22/11/2026 19h57 Cuiabá): viga ou bordo novo (ou movido) que cruza uma laje a divide; cada
@@ -549,7 +550,7 @@ def dividir_pelas_vigas(edificio, pav, vigas_novas) -> int:
     secoes = secoes_dos_pilares(edificio, pav.id)                              # FA.1: apoio na face
     eixos = eixos_dos_paineis(pav.vigas, pav.bordos, secoes)
     eixos_antes = eixos_dos_paineis([v for v in pav.vigas if v.id not in novas], pav.bordos, secoes)
-    ids_vigas = [(v.id, v.pontos) for v in pav.vigas] + [(b.id, b.pontos) for b in pav.bordos]
+    ids_vigas = [(x.id, x.pontos, _caixa(x.pontos)) for x in (*pav.vigas, *pav.bordos)]
     total = 0
     for lj, depois, criadas, aberturas in _dividir_lajes_cruzadas(pav, list(pav.lajes), eixos_antes, eixos, ids_vigas,
                                                                    set(), edificio):
@@ -580,8 +581,7 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
     if not candidatas:
         return []
     def com_caixa(lista):
-        return [(p, (min(q[0] for q in p), min(q[1] for q in p), max(q[0] for q in p), max(q[1] for q in p)))
-                for p in lista if len(p)]
+        return [(p, _caixa(p)) for p in lista if len(p)]
     depois_paineis, antes_paineis = com_caixa(paineis(eixos)), com_caixa(paineis(eixos_antes))
     usados = [lj.nome for lj in pav.lajes] + [lj.nome for lj in lajes]      # títulos de laje são da planta
     padrao = padrao_do_tipo([], "Laje")
@@ -590,15 +590,11 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
         area = abs(pg.area(lj.contorno))
         if area <= 1e-6:
             continue
-
-        cx = [q[0] for q in lj.contorno]
-        cy = [q[1] for q in lj.contorno]
-        caixa = (min(cx), min(cy), max(cx), max(cy))
+        caixa = _caixa(lj.contorno)
 
         def dentro(lista):
-            # IU.F107: painel com área em comum com a laje tem a caixa encostando na dela (os outros dão zero)
-            return [p for p, cp in lista if cp[0] <= caixa[2] and cp[2] >= caixa[0] and cp[1] <= caixa[3]
-                    and cp[3] >= caixa[1] and abs(pg.area(p)) > 1e-6
+            # IU.F107: painel com área em comum com a laje tem a caixa cruzando a dela (os outros dão zero)
+            return [p for p, cp in lista if _caixas_se_cruzam(cp, caixa) and abs(pg.area(p)) > 1e-6
                     and area_em_comum(p, lj.contorno) >= abs(pg.area(p)) * (1 - 1e-6)]
         agora, antes = dentro(depois_paineis), dentro(antes_paineis)
         if len(agora) < 2 or len(agora) <= len(antes):
@@ -615,7 +611,7 @@ def _dividir_lajes_cruzadas(pav, lajes, eixos_antes, eixos, ids_vigas, ignorar, 
         for k, painel in enumerate(agora):
             parte = copy.deepcopy(lj)
             parte.contorno = [tuple(p) for p in painel]
-            parte.vigas_contorno = [i for i, pts in ids_vigas if _no_painel(pts, painel)]
+            parte.vigas_contorno = _vigas_no_painel(ids_vigas, painel)
             parte.furos = [f for f in lj.furos if pg.contido_estritamente(f, parte.contorno)]
             # SE.5: a estaca na linha da divisão fica só na primeira parte
             ja = {e.id for p in pecas for e in p.estacas}
@@ -674,6 +670,28 @@ def _perto_dos_eixos_mudados(lajes, eixos_antes, eixos) -> list:
         if any(c[0] <= x1 and c[2] >= x0 and c[1] <= y1 and c[3] >= y0 for c in caixas):
             saida.append(lj)
     return saida
+
+
+def _caixa(pontos) -> tuple[float, float, float, float]:
+    xs, ys = [q[0] for q in pontos], [q[1] for q in pontos]
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else (math.inf, math.inf, -math.inf, -math.inf)
+
+
+def _caixas_se_cruzam(a, b) -> bool:
+    """MT.2h: com área em comum. Contornos em caixas que só se encostam têm `area_em_comum` zero, também com as coordenadas arredondadas."""
+    return a[0] < b[2] and a[2] > b[0] and a[1] < b[3] and a[3] > b[1]
+
+
+MARGEM_NO_PAINEL = 1e-3     # m: mil vezes o TOL do `_no_painel`
+
+
+def _vigas_no_painel(ids_vigas, painel) -> list:
+    """Os ids das vigas e dos bordos que passam num lado do painel. MT.2h: `ids_vigas` leva a caixa de cada um; o que passa no lado, a até TOL
+    dele, tem a caixa encostando na do painel. O lado sem comprimento conta com qualquer viga: aí ninguém sai pela caixa."""
+    m, (x0, y0, x1, y1) = MARGEM_NO_PAINEL, _caixa(painel)
+    todos = any(math.dist(a, b) <= TOL for a, b in zip(painel, list(painel[1:]) + [painel[0]]))
+    return [i for i, pts, c in ids_vigas if (todos or (c[0] <= x1 + m and c[2] >= x0 - m and c[1] <= y1 + m and c[3] >= y0 - m))
+            and _no_painel(pts, painel)]
 
 
 def _no_painel(pontos, painel) -> bool:

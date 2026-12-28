@@ -24,6 +24,7 @@ MIUDAS = 0.05                                                # do peso na barra:
 LARGA = 0.60                                                 # m ao longo da barra: a chapa maior, como o piso do patamar, não é carga num ponto
 DE_UM_PERFIL = 1                                             # `leitura_do_peso` do detalhamento: a leitura olha também a peça de um perfil só (AS.2t)
 NA_MESMA_RETA = 0.005                                        # m: entre os trechos do perfil que uma barra que chega no meio dele partiu
+EMPATE = 10.0                                                # mm: entre as distâncias da chapa solta a dois perfis
 NA_SERIE = 3                                                 # chapas, no mínimo, para virar faixa
 
 
@@ -274,9 +275,21 @@ def ler(chapas: list, perfis: list[tuple], outros: list, encostam, solido) -> li
                 ao_lado = centro - sum(q * n for q, n in na_curva[k]) / cobre
             saida += [ChapaLida(kn * n / cobre, q + ao_lado, [q], [n]) for q, n in na_curva[k]]
             continue
-        x = x or [(centro, 0.0)]
-        saida.append(ChapaLida(kn, centro, *map(list, zip(*x))))            # solta das outras no arquivo: vai ao perfil mais perto
+        x = x or _mais_perto([np.array(eixo) for _p, eixo in perfis], centro)
+        saida.append(ChapaLida(kn, centro, *map(list, zip(*x))))
     return saida
+
+
+def _mais_perto(eixos: list[np.ndarray], centro: np.ndarray) -> list[tuple[np.ndarray, float]]:
+    """AS.2u: a chapa solta das outras no arquivo vai ao perfil mais perto, ou a todos os que estão à mesma distância. Decidido nos eixos do arquivo, não muda com o
+    giro do edifício no programa."""
+    pontos = []
+    for eixo in eixos:
+        a, d = eixo[:-1], np.diff(eixo, axis=0)
+        q = a + np.clip(((centro - a) * d).sum(1) / (d * d).sum(1), 0.0, 1.0)[:, None] * d
+        pontos.append(min(q, key=lambda x: float(np.linalg.norm(x - centro))))
+    longe = [float(np.linalg.norm(q - centro)) for q in pontos]
+    return [(q, 0.0) for q, n in zip(pontos, longe) if n < min(longe) + EMPATE]
 
 
 def _no_eixo(eixo: np.ndarray, pontos: np.ndarray) -> tuple[np.ndarray, float]:

@@ -250,3 +250,30 @@ def test_no_edificio_girado_a_carga_fica_na_chapa(tmp_path):
     _r, h = _girar_e_atualizar(e, tmp_path, _com_pisos(20.0), math.pi / 2)
     kn, centro = _peso_e_centro(h.projeto.edificios[0].barras_metalicas[0])
     assert kn == pytest.approx(_kn(20.0), rel=1e-3) and centro == pytest.approx((0.0, 1.0, 3.0), abs=5e-3)
+
+
+def _solta(t=12.0, y=600.0):
+    """Dois U em nível a 1,2 m um do outro, ligados por um travessão, e uma chapa de 400 mm que não encosta em nada, com o centro em `y`."""
+    a = _Advance()
+    _pilares(a, *((x, y) for x in (0.0, 6000.0) for y in (0.0, 1200.0)))
+    ps = [_peca(a, U150, _u(), (110.0, y, 3000.0), (5890.0, y, 3000.0), Y) for y in (0.0, 1200.0)]
+    ps.append(_peca(a, U150, _u(), (4000.0, 25.0, 3000.0), (4000.0, 1175.0, 3000.0), X))
+    _soldar(a, "Q1", [*ps, _chapa(a, (1500.0, 400.0, t), (1500.0, y, 3100.0))])
+    return a
+
+
+@pytest.mark.parametrize("y, partes", [(600.0, (0.5, 0.5)), (596.0, (0.5, 0.5)), (400.0, (1.0, 0.0)), (800.0, (0.0, 1.0))])
+@pytest.mark.parametrize("giro", [-1.3, 0.7, math.pi / 2, math.pi])
+def test_a_chapa_solta_no_meio_vai_metade_para_cada_longarina_com_qualquer_giro(tmp_path, y, partes, giro):
+    """AS.2u: no meio exato, o arredondamento do giro escolhia uma das duas, e a revisão trocava a carga de longarina."""
+    e, _avisos = _ler(_solta(12.0, y), tmp_path)
+    ids = [next(b.id for b in e.barras_metalicas if b.comprimento > 5.0 and abs(b.inicio[1] - lado) < 0.01) for lado in (0.0, 1.2)]
+    r, h = _girar_e_atualizar(copy.deepcopy(e), tmp_path, _solta(12.0, y), giro)
+    assert not any(CHAPAS in x for x in r.avisos)                        # o mesmo arquivo
+    r, h = _girar_e_atualizar(e, tmp_path, _solta(20.0, y), giro)
+    peso = 1500.0 * 400.0 * 20.0 * KN_MM3
+    barras = {b.id: b for b in h.projeto.edificios[0].barras_metalicas}
+    for i, parte in zip(ids, partes):
+        assert sum(c3.total(c, barras[i].comprimento, ()) for c in barras[i].cargas_3d) == pytest.approx(parte * peso, rel=0.02)
+        if parte:
+            assert math.hypot(*_peso_e_centro(barras[i])[1][:2]) == pytest.approx(math.hypot(1.5, 0.0 if i == ids[0] else 1.2), abs=5e-3)

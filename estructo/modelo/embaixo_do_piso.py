@@ -237,6 +237,8 @@ def acompanhar_ligacoes(edificio, dif):
     testes = [t for t in (_das_ligacoes(novas, agora) if novas else None, _das_vigas(edificio, agora, perfis) if perfis else None) if t]
     if not testes:
         return dif
+    from estructo.modelo.edicoes_no_piso import Recado, com_os_avisos
+    recado = Recado(edificio, levadas={e.id for e in dif.alterados if e.tipo == "BarraMetalica" and e.antes.inicio[2] != e.depois.inicio[2]})
     do_comando, refeitos = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo == "ConjuntoMetalico"}, set()
     podem = [x for x in agora.conjuntos_metalicos if x.id not in do_comando and (x.tipo == cj.PISO or x.tipo == cj.GUARDA_CORPO and cj.no_piso(x, agora.conjuntos_metalicos))]
     grupos, chapas = {g.id: g for g in agora.parafusos_metalicos}, {q.id: q for q in agora.chapas_metalicas}
@@ -250,12 +252,15 @@ def acompanhar_ligacoes(edificio, dif):
         if c.id in refeitos or pede(c):
             from estructo.modelo.ligacoes_modelo import _somar
             try:
-                mais = cj.lancar_so(como_fica(edificio, dif), c, como_estao=True)
-            except cm.ComandoRecusado:                       # o que não se refaz mais fica como está; o «Conferir modelo» aponta
+                mais = cj.lancar_so(como_fica(edificio, dif), c, como_estao=True, recado=recado)
+            except cm.ComandoRecusado as erro:               # o que não se refaz mais fica como está; o «Conferir modelo» aponta
+                recado.dizer(f"{c.nome} ficou como estava: {str(erro).rstrip('.')}.")
                 continue
             refeitos |= {c.id, *(c.base if c.tipo == cj.GUARDA_CORPO else ())}
             dif = cm.Diferenca(dif.descricao, dif.edificio_id, *_somar(edificio, dif, mais.criados, mais.alterados, mais.apagados))
-    return acompanhar(edificio, dif, tolera=True, como_estao=True) if refeitos else dif
+    if refeitos:
+        dif = acompanhar(edificio, dif, tolera=True, como_estao=True, recado=recado)
+    return com_os_avisos(edificio, dif, recado)
 
 
 def _nervuras(c, chapas: dict, barras: dict) -> list[tuple]:

@@ -304,6 +304,9 @@ def test_solda_da_base_no_detalhe(tipo):
     g = com_base_e_mezanino()
     for s in g.e.soldas_metalicas:
         s.tipo, s.perna = tipo, 13.0 if tipo == ps.FILETE else 0.0
-    b = next(d for d in md.documentos(g.e, g.projeto.criterios)[0] if "CHUMBADOR" in textos(d) and "TÍP." in textos(d))
-    linhas = textos(b).split("\n")
+    # MET.30h: a solda é um símbolo só; o que se lê são os textos que ele desenha
+    from estructo.desenho import simbolos_metalica as sm
+    bases = {d.nome: [t[0] for o in d.objetos if o.anotacao is not None and o.anotacao.tipo == "Solda" for t in sm.partes(o.anotacao, d.escala / 1000).textos]
+             for d in md.documentos(g.e, g.projeto.criterios)[0] if "CHUMBADOR" in textos(d)}
+    linhas = next(x for x in bases.values() if "TÍP." in x)
     assert ("PENETRAÇÃO" in linhas) == (tipo == ps.TOTAL) and ("13" in linhas) == (tipo == ps.FILETE)

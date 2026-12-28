@@ -1,6 +1,8 @@
 """AS.6h: sorteia pisos metálicos com abertura, guarda-corpo e viga do pavimento e conta o que o «Conferir modelo» aponta entre as peças deles.
 
-python tools/bench/sortear_encontros_do_piso.py [quantos] [primeira semente] [processos]"""
+python tools/bench/sortear_encontros_do_piso.py [quantos] [primeira semente] [processos] [junta]
+
+Com «junta» (AS.6j), as bordas das aberturas caem a até 6 cm da junta das peças, e conta também o lado da abertura sem rodapé."""
 import os
 import random
 import sys
@@ -9,7 +11,7 @@ from collections import Counter
 sys.path.insert(0, os.getcwd())
 
 
-def caso(semente: int) -> tuple[int, dict, list, list]:
+def caso(semente: int, na_junta: bool = False) -> tuple[int, dict, list, list]:
     from estructo.aco import conferencia_modelo as cf
     from estructo.modelo import barras_metalicas as bm
     from estructo.modelo import comandos as cm
@@ -48,6 +50,11 @@ def caso(semente: int) -> tuple[int, dict, list, list]:
         vigas = {q.pontos[0][0]: q.id for q in e.pavimentos[1].vigas}
         xs = [lm.LigacaoMetalica(tipo=lm.SIMPLES, pecas=[b.id, vigas[x]], parametros={"diametro": v["parafuso_requadro"]}) for x in (a, a + 1.5)]
         cm.aplicar(e, lm.ajustar_ligacoes(e, lm.lancar(e, xs)))
+    if na_junta and len(forma) == 4:                                  # as juntas ao longo do vão, em peças de até 1 m: 0,99875, 2,0 e 3,00125 m
+        k = r.randrange(2)
+        y0, y1 = (y + r.uniform(-0.06, 0.06) if r.random() < 0.7 else y + s * r.uniform(0.1, 0.3) for y, s in ((0.99875 + 1.00125 * k, 1), (2.0 + 1.00125 * k, -1)))
+        forma = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        viga = ""
     como = {"forma": [(round(p, 3), round(q, 3)) for p, q in forma], **v, "gc": g, "viga": viga and (viga, a, round(y, 3))}
     try:
         if viga == "antes":
@@ -64,17 +71,39 @@ def caso(semente: int) -> tuple[int, dict, list, list]:
     meus |= {x.id for lista in (e.chapas_metalicas, e.parafusos_metalicos) for x in lista}
     from estructo.modelo import macros_piso as mp
     avisos = [x for x in mp.piso(c, cj.conferir(c.tipo, c.parametros), e).avisos if "sem lugar" in x]
+    if na_junta and v["rodape"] and g["onde"] == cj.SO_BORDAS:
+        avisos += _sem_rodape(e, c)
     return semente, como, [(x.tipo, x.nomes, x.texto, tuple(round(k, 3) for k in x.ponto)) for x in cf.conferir(e)
                            if x.tipo not in (cf.SEM_LIGACAO, cf.SOLTA) and meus.issuperset(x.pecas[:2]) or x.tipo in (cf.CHOQUE, cf.CHAVE, cf.BORDA) and x.pecas[0] in meus
                            and any(n.startswith(("PM1", "GC", "VS", "PM")) for n in x.nomes[:1]) and not any(n.startswith("BB") for n in x.nomes)], avisos
 
 
+def _sem_rodape(e, c) -> list[str]:
+    """Os lados da abertura com mais de 30 mm sem rodapé."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    from estructo.modelo import conjuntos_metalicos as cj
+    from estructo.modelo import macros_piso as mp
+    from tests.test_abertura_poligonal_as6e import _de_cima, _rodapes
+    s = mp.resolver(c, cj.conferir(c.tipo, c.parametros), e)
+    tem = unary_union([_de_cima(q).buffer(0.008) for q in _rodapes(e, c).values()])
+    saida = []
+    for q in s.aberturas:
+        falta = Polygon([s.ponto(*p)[:2] for p in q.exterior.coords]).exterior.difference(tem)
+        if (pior := max((x.length for x in getattr(falta, "geoms", [falta])), default=0.0)) > 0.030:
+            saida.append(f"{1000 * pior:.0f} mm da abertura sem rodapé")
+    return saida
+
+
 if __name__ == "__main__":
     from concurrent.futures import ProcessPoolExecutor
-    quantos, primeira, processos = (int(x) for x in (sys.argv[1:] + ["48", "0", "4"][len(sys.argv) - 1:]))
+    from functools import partial
+    na_junta = "junta" in sys.argv
+    quantos, primeira, processos = (int(x) for x in ([x for x in sys.argv[1:] if x != "junta"] + ["48", "0", "4"][len(sys.argv) - 1 - na_junta:]))
     conta: Counter = Counter()
     with ProcessPoolExecutor(processos) as em:
-        for semente, como, achados, avisos in em.map(caso, range(primeira, primeira + quantos)):
+        for semente, como, achados, avisos in em.map(partial(caso, na_junta=na_junta), range(primeira, primeira + quantos)):
             if achados or avisos:
                 print(semente, como)
             for x in avisos:

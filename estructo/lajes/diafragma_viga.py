@@ -368,7 +368,7 @@ def _no_pedaco(face: float, sg: float, piso, altura: float, bordas, faixa, phi: 
         # o traspasse corre ao lado da fila: a que começa depois da face soma a distância até ela
         ate = max(s0 - face, 0.0) if sg > 0.0 else max(face - s1, 0.0)
         entra = ate + da.traspasse(piso.fck, max(phi, b.phi)) + longe
-        if longe <= BORDA_PERTO and (s1 - face if sg > 0.0 else face - s0) >= entra - dg.ENCOSTA:
+        if longe <= BORDA_PERTO and (s1 - face if sg > 0.0 else face - s0) >= entra - 0.01:
             opcoes.append(max(entra, (n_kn - b.adotada * FYD / 10.0) / dispensa))
     return da._para_cima(min(opcoes))  # noqa: SLF001
 

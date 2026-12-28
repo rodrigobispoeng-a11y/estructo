@@ -145,6 +145,8 @@ def test_no_pedaco_a_borda_e_a_capa():
     assert entra(40.0, (borda,)) == pytest.approx(1.50) and entra(70.0, (borda,)) == pytest.approx(2.45)
     longe = SimpleNamespace(**{**vars(borda), "b": (8.0, 0.45)})           # a fila só começa a 2 m da face: 3,50 m; a 5 m, vale a capa
     assert entra(40.0, (longe,)) == pytest.approx(3.50) and entra(40.0, (SimpleNamespace(**{**vars(borda), "b": (5.0, 0.45)}),)) == pytest.approx(3.70)
+    curta = SimpleNamespace(**{**vars(borda), "a": (8.90, 0.45)})           # a fila acaba a 1,10 da face, antes de 1,50: vale a capa
+    assert entra(40.0, (curta,)) == pytest.approx(3.70)
     assert entra(200.0, (borda,)) == pytest.approx((200.0 - 43.71) / 10.86, abs=0.06)
 
 

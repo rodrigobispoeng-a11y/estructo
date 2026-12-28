@@ -369,6 +369,8 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         Parametro("lado", "Posição das barras", AUTOMATICO, opcoes=(AUTOMATICO, FRENTE, ATRAS), grupo=CHAPA,
                   ajuda="Automático encosta a aba ou a alma da barra na face da chapa. O tubo fica no eixo dela, rasgado."),
         _mm("desvio", "Deslocar a chapa", 0.0, -2000.0, 2000.0, ajuda="Perpendicular a ela, a partir do eixo do perfil que a recebe."), _ACO,
+        Parametro("na_base", "Soldar na placa de base", True, grupo=CHAPA, se=(("forma", (JUSTA,)),), ajuda="No pé do pilar com placa de base lançada, a chapa que desce até "
+                  "a placa se solda também nela e contorna o chumbador que estiver no caminho."),
         Parametro("prender", "Barras na chapa", PARAFUSADA, opcoes=(PARAFUSADA, SOLDADA), grupo="Barras"),
         Parametro("eixo", "Eixo da barra", PELO_MEIO, opcoes=(PELO_MEIO, PELO_CG), grupo="Barras",
                   ajuda="O que fica sobre a linha lançada. Pelo centro de gravidade, a cantoneira não ganha momento no plano da chapa."),
@@ -686,6 +688,7 @@ def lancar(edificio, ligacoes, descricao: str = "", puladas: list | None = None)
     ligacoes = [copy.deepcopy(x) for x in ([ligacoes] if isinstance(ligacoes, LigacaoMetalica) else ligacoes)]
     if not ligacoes:
         raise cm.ComandoRecusado("nenhuma ligação a criar")
+    ligacoes.sort(key=lambda x: x.tipo != BASE)              # a chapa de nó do mesmo pilar se solda na placa (MET.20v)
     existentes = {x.id: x for x in edificio.ligacoes_metalicas}
     try:
         for x in ligacoes:
@@ -1009,6 +1012,8 @@ def _com_as_ligacoes(edificio, dif):
     juntas |= {e.id for e in dif.criados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.objeto.comuns)}
     juntas |= {e.id for e in dif.alterados if e.tipo == "LigacaoMetalica" and not do_comando.issuperset(e.depois.comuns)
                and not {q.id for q in dif.alterados}.isdisjoint(e.depois.pecas)}
+    com_base = {e.objeto.pecas[0] for e in dif.criados if e.tipo == "LigacaoMetalica" and e.objeto.tipo == BASE and e.objeto.pecas}
+    juntas |= {x.id for x in podem if x.tipo == NO and x.pecas and x.pecas[0] in com_base}             # MET.20v: solda-se na placa que nasceu
     # e a que se refaz também: a do outro lado, sozinha, ficaria sem os parafusos comuns
     mudaram |= {x.pecas[0 if x.tipo == MONTADA else 1] for x in podem if (x.tipo in DE_PONTA or x.tipo == MONTADA and len(x.pecas) > 1)
                 and mudaram.intersection(x.pecas)}
@@ -1075,7 +1080,8 @@ def refazer(edificio, ids, descricao: str = "Refazer ligações"):
 def _refeitas(edificio, alvo, por_ultimo=()) -> tuple[tuple, tuple, tuple]:
     from estructo.geometria.ligacoes_metalicas import muitas
     with muitas(edificio, len(alvo)):
-        alvo = sorted(alvo, key=lambda x: x.tipo != REFORCO)  # o enrijecedor das outras nasce na face da chapa de reforço
+        # o enrijecedor das outras nasce na face da chapa de reforço, e a chapa de nó se solda na placa de base
+        alvo = sorted(alvo, key=lambda x: (x.tipo != REFORCO, x.tipo != BASE))
         pares = _contas_das_ligacoes(edificio, alvo, alvo, {})
         fora: dict[str, str] = {}
         vistas: set[str] = set()

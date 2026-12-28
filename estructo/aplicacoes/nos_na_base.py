@@ -19,6 +19,7 @@ from estructo.aco.materiais import aco as buscar_aco
 from estructo.aplicacoes.bases_vizinhas import _eixos
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import ligacoes_projeto as lgp
 
 MESMA = 5.0                      # mm: a chapa que muda menos que isso continua valendo na conta
@@ -118,6 +119,9 @@ def do_lugar(projeto, edificio, x, p: lt.Parametros) -> tuple[tuple[lt.NoNaBase,
     aco = lambda perfil: fb._aco_do_perfil(edificio, criterios, perfil)  # noqa: E731, SLF001
     t = nt.completar(perto, fb.regras(edificio, criterios), frozenset(px.exatas(edificio)[0]), [], aco, {x.pecas[0]: base})
     feitas = [(f, no) for f in t.contraventamentos for no in f.nos if no.apoios[0][0] == x.pecas[0] and any(a[0] == gl.NA_BASE for a in no.apoios)]
+    if bn.lancada(edificio, x.pecas[0]) is not None:          # MET.20v: as postas pelo projetista, soldadas na placa deste detalhe
+        feitas += [(f, no) for m in perto.ligacoes_metalicas if m.tipo == lgm.NO and m.pecas[0] == x.pecas[0] and (f := bn.na_placa_do_detalhe(perto, m, base)) for no in f.nos
+                   if any(a[0] == gl.NA_BASE for a in no.apoios)]
     nomes, perfis = {b.id: b.nome for b in edificio.barras_metalicas}, None
     saida = []
     for f, no in feitas:

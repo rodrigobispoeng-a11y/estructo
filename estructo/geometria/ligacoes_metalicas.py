@@ -281,7 +281,7 @@ class _Obra:
         return por_lugar.perto(parafusos, pontos, raio)
 
     def nome(self, i: str) -> str:
-        return self.todas[i][1].nome
+        return self.todas[i][1].nome if i in self.todas else f"a {i}"             # `NA_BASE`
 
     def tipo(self, i: str) -> str:
         return self.todas[i][0]
@@ -2491,6 +2491,10 @@ def gerar(edificio, x: lm.LigacaoMetalica, lados: dict | None = None, base: Base
                               "escolha as peças da ligação")
     if any(b.id in x.pecas and pf.perfil(b.perfil).forma == "2LU" for b in edificio.barras_metalicas):
         raise LigacaoInvalida("as duas cantoneiras em U se soldam por dentro das mesas dos banzos, sem esta ligação: para usá-la, ponha uma cantoneira só")
+    if x.tipo == lm.NO and v["na_base"] and v["forma"] == lm.JUSTA and base is None and lados is None:
+        from estructo.aco import base_do_no as bn
+        if (placa := bn.lancada(edificio, x.pecas[0])) is not None:
+            return bn.na_lancada(edificio, x, placa)
     f = Feito()
     _ja_apoiada(edificio, x)
     obra = _Obra(edificio, x)

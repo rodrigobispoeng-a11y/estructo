@@ -79,7 +79,7 @@ def parede_curva(p) -> bool:
     pilar circular): sem aresta vertical, o contorno dele na tela vem da silhueta (28/11/2026, como no Trimble).
     IU.F142 (20/12/2026): guardada pelo valor da planta, como `_tampa`: a montagem de um lote da vista 3D passava por
     todos os prismas dele a cada comando (mover pilar no TÉRREO da OBRA-7 importada: ~600 prismas, ~20 ms)."""
-    if getattr(p, "vertices", ()) or getattr(p, "perfil", "") and _laminado(p.perfil):
+    if len(getattr(p, "vertices", ())) or getattr(p, "perfil", "") and _laminado(p.perfil):
         return False
     try:
         return _parede_curva_da_planta(p.contorno, p.furos)
@@ -147,7 +147,7 @@ def _peca(p) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Pontos, triângulos e arestas de um prisma, com índices locais (a partir de 0). Guardada por prisma: refazer
     um lote com um elemento mudado só triangula esse (latência do G05A, J.7). Os arrays não são alterados depois.
     Sólido de volumetria (N.2): a malha pronta e as arestas vivas que vêm com ele."""
-    if getattr(p, "vertices", ()):
+    if len(getattr(p, "vertices", ())):
         return (np.asarray(p.vertices, dtype=np.float64).reshape(-1, 3),
                 np.asarray(p.triangulos, dtype=np.int64).reshape(-1, 3),
                 np.asarray(p.arestas, dtype=np.int64).reshape(-1, 2))

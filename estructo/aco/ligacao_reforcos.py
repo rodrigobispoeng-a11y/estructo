@@ -100,8 +100,10 @@ def canto_da_alma(tf: float, raio: float) -> float:
     return acima(tf + raio, 5.0)
 
 
-def canto_da_trava(raio: float) -> float:
-    return max(CHANFRO, acima(raio, 5.0))
+def canto_do_enrijecedor(minimo: float, larga: float, longa: float) -> float:
+    """O chanfro da trava e do enrijecedor atrás da alma, de `larga` × `longa`: o usual dos enrijecedores ou o `minimo`, sem passar do que deixa 20 mm de cordão."""
+    cabe = 5.0 * math.floor(min(larga - 20.0, longa / 2 - 20.0) / 5 + 1e-6)
+    return max(min(max(lt.CHANFRO, minimo), cabe), 0.0)
 
 
 # --- a placa de base -----------------------------------------------------------------------------------------------------
@@ -166,7 +168,9 @@ def na_base(p, g: Ligacao, placa: str) -> None:
         raise LigacaoInvalida(f"nervuras desconhecidas: {q.nervuras}")
     if p.pilar.cone:
         raise LigacaoInvalida("as nervuras da base ainda não aceitam pilar de altura variável")
-    if p.contra is not None:
+    if p.pilar.secao.forma != "I":
+        raise LigacaoInvalida("as nervuras e as travessas da base só valem com pilar I ou H")
+    if p.contra is not None or p.nos:
         raise LigacaoInvalida("as nervuras ficariam no lugar da chapa de nó do contraventamento: use uma ou outra")
     if q.h_nervura < 2 * CHANFRO + 10:
         raise LigacaoInvalida("a nervura da base é baixa demais para a solda no pilar")
@@ -276,14 +280,14 @@ def na_simples(p, g: Ligacao, a: np.ndarray, normal: np.ndarray) -> None:
         meio, (baixo, cima) = lt._meio_do_apoio(p), entre_as_mesas(s)  # noqa: SLF001
         fundo = math.floor(500 * (min(b0, b1) - s.tw) + 1e-6) / 1000
         pe = lambda z: np.array([-s.tw / 2, a[1], meio + z])  # noqa: E731
-        do_canto = replace(p, chanfro=canto_da_alma(1000 * max(t for _, t in lt._mesas(s)), 1000 * s.raio), solda_alma=q.solda)  # noqa: SLF001
+        do_canto = replace(p, chanfro=canto_do_enrijecedor(canto_da_alma(1000 * max(t for _, t in lt._mesas(s)), 1000 * s.raio), 1000 * fundo, 1000 * (cima - baixo)), solda_alma=q.solda)  # noqa: SLF001
         chapa, soldas = lt._enrijecedor(do_canto, ATRAS, pe(baixo), pe(cima), -fundo * X, (  # noqa: SLF001
             (f"{nome} alma", "na alma"), (f"{nome} mesa superior", "na mesa de cima"), (f"{nome} mesa inferior", "na mesa de baixo")), Y, s, q.atras)
         g.pecas.append(chapa)
         g.soldas += soldas
     if q.travas > 0:
         fundo, (y0, y1), t = math.floor(1000 * lt._aba(p) + 1e-6) / 1000, entre_as_mesas(s), q.travas / 1000  # noqa: SLF001
-        do_canto = replace(p, chanfro=canto_da_trava(1000 * s.raio), solda_alma=q.solda)
+        do_canto = replace(p, chanfro=canto_do_enrijecedor(acima(1000 * s.raio, 5.0), 1000 * fundo, 1000 * (y1 - y0)), solda_alma=q.solda)
         for k, txt in ((1, "de cima"), (-1, "de baixo")):
             borda = float(a[2]) + k * p.altura_chapa / 2000
             pe = lambda y, z=borda + k * t / 2: np.array([s.tw / 2, y, z])  # noqa: E731

@@ -11,6 +11,16 @@ import threading
 from collections import OrderedDict
 
 
+class Chave(tuple):
+    """Uma tupla comprida (a seção de um painel) que entra em muitas chaves: o `hash` dela sai uma vez."""
+    def __hash__(self) -> int:
+        try:
+            return self._hash
+        except AttributeError:
+            self._hash = tuple.__hash__(self)
+            return self._hash
+
+
 class Guardados:
     def __init__(self, maximo: int) -> None:
         self.maximo, self._memo, self._trava = maximo, OrderedDict(), threading.Lock()

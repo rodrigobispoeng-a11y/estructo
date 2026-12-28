@@ -93,8 +93,18 @@ def _pontos(c, v: dict) -> tuple[np.ndarray, np.ndarray, float]:
     return np.array([*b[:2], a[2]]), n / np.linalg.norm(n), v["altura"] if v["subida"] == cj.PELA_ALTURA else H
 
 
-def resolver(c, v: dict, edificio=None) -> Marinheiro:
+def perna_do_degrau(degrau, poste) -> float | None:
+    """mm: a que conta inteira ou, no tubo redondo, a maior que cabe na parte plana do montante; None, nem a mínima da NBR 8800 cabe."""
     from estructo.aco.ligacoes import perna_minima
+    from estructo.aco.no_de_tubos import perna_no_tubo
+    perna = perna_no_tubo(poste.tw, degrau.tw)
+    if degrau.forma == "TR":
+        return perna
+    cabe = math.floor((poste.h - 4 * poste.tw - degrau.h) / 2 + 1e-6)
+    return min(perna, float(cabe)) if cabe >= perna_minima(min(degrau.tw, poste.tw)) else None
+
+
+def resolver(c, v: dict, edificio=None) -> Marinheiro:
     O, n, H = _pontos(c, v)
     poste, degrau = perfil(v["montante"]), perfil(v["degrau"])
     if poste.forma != "TR":
@@ -102,7 +112,7 @@ def resolver(c, v: dict, edificio=None) -> Marinheiro:
     if degrau.forma not in ("TC", "TR"):
         raise ConjuntoInvalido("Degraus: use um tubo")
     # o filete em volta do tubo redondo cabe na parte plana da face, com raio de fora de 2t em cada canto do montante (D-3712)
-    if degrau.forma == "TC" and degrau.h + 2 * perna_minima(min(degrau.tw, poste.tw)) > poste.h - 4 * poste.tw + 1e-6:
+    if degrau.forma == "TC" and perna_do_degrau(degrau, poste) is None:
         raise ConjuntoInvalido("a solda do degrau não cabe na parte plana do montante: use um tubo mais fino no degrau ou um montante mais fundo")
     if H > LANCE_MAXIMO + 1e-6:
         raise ConjuntoInvalido(f"um lance de escada marinheiro vai até {LANCE_MAXIMO:.0f} m (NR-12, Anexo III): divida a altura com uma plataforma")
@@ -304,7 +314,7 @@ def _montar(s: Marinheiro, v: dict, saida: _Barras) -> None:
         saida.por(f"DG{k}", s.ponto(s.x, meia, k * s.e), s.ponto(s.x, -meia, k * s.e), v["degrau"], funcao, (False, False), Z)
         degraus.append(f"DG{k}")
     for letra, _lado in LADOS:
-        f.soldar(f"SD{letra}", f"M{letra}", degraus, todo)
+        f.soldar(f"SD{letra}", f"M{letra}", degraus, {**todo, "perna": perna_do_degrau(perfil(v["degrau"]), poste)})
         if com_placa:
             _placa_do_pe(s, v, f, poste, letra, _lado)
     _fixar(s, v, saida, poste)
@@ -328,6 +338,7 @@ def _placa_do_pe(s: Marinheiro, v: dict, f, poste, letra: str, lado: float) -> N
 
 def _fixar(s: Marinheiro, v: dict, saida: _Barras, poste) -> None:
     from estructo.aco.fabricacao import PARAFUSOS
+    from estructo.aco.no_de_tubos import perna_no_tubo
     f, braco = saida.feito, perfil(v["braco"])
     if braco.forma != "TR":
         raise ConjuntoInvalido("Braços: use um tubo quadrado ou retangular")
@@ -367,7 +378,7 @@ def _fixar(s: Marinheiro, v: dict, saida: _Barras, poste) -> None:
             else:
                 _chumbar(f, f"PF{letra}{k}", lugares, -s.n, {"chumbador": v["diametro"]})
     for letra, bracos in no_montante.items():
-        f.soldar(f"SM{letra}", f"M{letra}", bracos, todo)
+        f.soldar(f"SM{letra}", f"M{letra}", bracos, {**todo, "perna": perna_no_tubo(poste.tw, braco.tw)})
 
 
 def pontas_da_travessa(s: Marinheiro, q: Fixacao, braco) -> tuple[float, float]:

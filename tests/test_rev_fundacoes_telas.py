@@ -138,14 +138,14 @@ def test_trelica_editada_continua_no_calcular_e_vai_ao_detalhe(qapp, monkeypatch
 
 
 def test_milhar_ambiguo_na_calculadora_de_bloco(qapp):
-    """«1.100» valia 1,1 kN sem aviso; como nas outras janelas, a tela pede para esclarecer."""
+    """«1.100» valia 1,1 sem aviso; como nas outras janelas, a tela pede para esclarecer."""
     from estructo_ui.blocos.calculadora import CalculadoraBloco
     c = CalculadoraBloco()
     c.tabela.item(0, 0).setText("1.100")
     c.calcular()
     assert "inválido" in c.erro.text()
     c.tabela.item(0, 0).setText("1.100,5")
-    assert next(x for x in c.casos() if x.nome == "G").esforcos["P1"].N == pytest.approx(1100.5)
+    assert next(x for x in c.casos() if x.nome == "G").esforcos["P1"].N == pytest.approx(1100.5 * 9.80665)
     c.deleteLater()
 
 

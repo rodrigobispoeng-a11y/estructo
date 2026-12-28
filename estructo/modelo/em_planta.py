@@ -60,6 +60,7 @@ def transformar_laje(laje, ponto: Callable, vetor: Callable = _mesmo, espelhada:
     laje.furos = [[ponto(p) for p in f] for f in laje.furos]
     laje.capiteis_macica = [[ponto(p) for p in c] for c in laje.capiteis_macica]
     laje.bordas_articuladas = [[ponto(p) for p in b] for b in laje.bordas_articuladas]
+    laje.bordas_livres = [[ponto(p) for p in b] for b in laje.bordas_livres]
     laje.faixas_editadas = _faixas(laje.faixas_editadas, ponto, vetor)
     for carga in laje.cargas_lineares:                          # K.4d: a parede anda com a laje
         carga.pontos = [ponto(p) for p in carga.pontos]

@@ -17,6 +17,20 @@ class Aco:
     fu: float
 
 
+@dataclass(frozen=True)
+class AcoAliviado(Aco):
+    """O do tubo laminado a quente, ou tratado para alívio de tensões: flamba menos (NBR 16239:2013, 5.2). Só o critério da obra o cria (D-4420)."""
+
+
+def aliviado(a: Aco) -> Aco:
+    return AcoAliviado(a.nome, a.fy, a.fu)
+
+
+def sem_alivio(a: Aco) -> Aco:
+    """O aço da barra dobrada a frio depois de pronta."""
+    return Aco(a.nome, a.fy, a.fu)
+
+
 # fu é o menor valor da faixa. Os limites de espessura de cada produto ficam por conta de quem escolhe o aço.
 ACOS = tuple(Aco(*a) for a in (
     ("ASTM A572 Gr. 50", 345, 450), ("ASTM A992", 345, 450), ("ASTM A36", 250, 400), ("ASTM A572 Gr. 42", 290, 415),

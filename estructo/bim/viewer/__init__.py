@@ -18,6 +18,7 @@ import json
 import math
 import mimetypes
 import struct
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -291,7 +292,9 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
     from estructo.bim.exportar_ifc import barras_do_edificio
     from estructo.bim.viewer import informacoes as inf
     from estructo.colisao.barra3d import ACO_LISO
-    from estructo.colisao.cena import LADOS, PASSO_ARCO, cor_da_bitola
+    from estructo.colisao.cena import COR_ACO, LADOS, PASSO_ARCO, cor_da_bitola
+    from estructo.colisao.painel_pi_3d import CANTONEIRA, secao_da_cantoneira
+    from estructo.lajes.junta_pi import CANTONEIRA as MEDIDAS
     barras, av = barras_do_edificio(edificio, cena.exibidos.values(), nomes)
     if avisos is not None:
         avisos.extend(av)
@@ -301,7 +304,7 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
         return None, todas
     chaves = sorted({_chave(b.elemento_id, b.pavimento_id) for b in barras})
     indice = {c: k for k, c in enumerate(chaves)}
-    for chave, linhas in inf.resumo_barras(barras).items():
+    for chave, linhas in inf.resumo_barras([b for b in barras if b.uso != CANTONEIRA]).items():
         ficha = fichas.get(chave)
         if ficha is not None:
             # G14V.8: as barras de todas as repetições do pavimento entram na conta; a ficha diz isso (como o concreto)
@@ -309,12 +312,20 @@ def _barras(edificio, cena, nomes, fichas, avisos) -> tuple[dict | None, list]:
             total = [(f"Total dos {rep} pavimentos", "")] if rep > 1 else []
             ficha["grupos"].insert(1, ["Armadura", total + [
                 (pos, f"{q} × Ø {inf._n(bit, 1).replace(',0', '')} mm, {inf._n(t, 1)} m") for pos, bit, q, t in linhas]])
-    bitolas = sorted({float(b.bitola) for b in barras})
+    em_l = [k for k, b in enumerate(barras) if b.uso == CANTONEIRA]         # PRE.23f
+    nome_l = "L{:.0f} × {:.0f}, {:.0f} cm".format(MEDIDAS[1] * 1000, MEDIDAS[2] * 1000, MEDIDAS[0] * 100)
+    por_posicao = Counter((_chave(barras[k].elemento_id, barras[k].pavimento_id), barras[k].posicao) for k in em_l)
+    for (chave, posicao), q in sorted(por_posicao.items()):
+        grupo = next((g for g in (fichas.get(chave) or {}).get("grupos", ()) if g[0] == "Armadura"), None)
+        if grupo is not None:
+            grupo[1].append((posicao, f"{q} × {nome_l}"))
+    bitolas = sorted({float(b.bitola) for b in barras if b.uso != CANTONEIRA})
     eixos = [_eixo_e_raio(b) for b in barras]
     return {"chaves": chaves, "k": [indice[_chave(b.elemento_id, b.pavimento_id)] for b in barras],
             "d": [float(b.bitola) for b in barras], "pos": [b.posicao for b in barras],
             "n": [len(e) for e, _f, _r in eixos],
-            "f": [k for k, (_e, f, _r) in enumerate(eixos) if f], "lisas": [k for k, b in enumerate(barras) if b.aco == ACO_LISO],
+            "f": [k for k, (_e, f, _r) in enumerate(eixos) if f], "lisas": [k for k, b in enumerate(barras) if b.aco == ACO_LISO and b.uso != CANTONEIRA],
+            **({"L": {"i": em_l, "secao": secao_da_cantoneira(), "cor": [round(c, 3) for c in COR_ACO], "nome": nome_l}} if em_l else {}),
             "r": [r for _e, _f, r in eixos], "passo": PASSO_ARCO, "lados": LADOS,
             "p": _b64("f", [float(c) for e, _f, _r in eixos for pt in e for c in pt]),
             "cores": {f"{d:g}": [round(c, 3) for c in cor_da_bitola(d)] for d in bitolas}}, todas
@@ -330,7 +341,10 @@ def _eixo_e_raio(b) -> tuple[list, bool, float]:
     """(cantos do eixo, fecha?, raio da dobra no eixo em m). Estribo/anel vai sem o ponto repetido do fechamento.
     Barra que a curva recusa (trecho curto para o raio, dobra de 180° num canto) vai com r = 0: a poligonal crua."""
     from estructo.colisao import barra3d as b3
+    from estructo.colisao.painel_pi_3d import CANTONEIRA
     pts = [tuple(map(float, p)) for p in b.pontos]
+    if b.uso == CANTONEIRA:
+        return pts, False, 0.0
     fechada = bool(getattr(b, "fechada", False))
     if fechada and len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
         pts = pts[:-1]

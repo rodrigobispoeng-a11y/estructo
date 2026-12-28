@@ -355,7 +355,7 @@ class VistaPlanta(RedesenhoAdiadoMixin, EnchimentosMixin, LinhasTemporariasMixin
         self.botao_mapa.setText("Aproveitamento")
         self.botao_mapa.setObjectName("plantaMapa")
         self.botao_mapa.setCheckable(True)
-        self.botao_mapa.setToolTip("Colorir os elementos pelo aproveitamento ou pela situação do último processamento")
+        self.botao_mapa.setToolTip("Colorir os elementos pelo aproveitamento ou pela situação do último processamento, ou as peças de aço pelo lote ou pela fase")
         self._acao_mapa = self.rodape.addWidget(self.botao_mapa)
         self._acao_mapa.setVisible(False)
         enquadrar = QToolButton()

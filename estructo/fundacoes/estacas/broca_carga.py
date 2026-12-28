@@ -145,13 +145,13 @@ def verificar(edificio, pilar, nk: float | None, combinacao: str = "", criterios
     return v
 
 
-def reacoes_caracteristicas(snap, resultados, combs, ids) -> dict[str, tuple[float, str]]:
+def reacoes_caracteristicas(edificio, snap, resultados, combs, ids) -> dict[str, tuple[float, str]]:
     """{id da broca: (maior N de compressão na base, kN; combinação)} nas combinações características."""
-    from estructo.analitico import combinacoes as cm
+    from estructo.aco import tirantes_na_fundacao as tn
     from estructo.fundacoes.blocos import cargas as cb
     car = [c for c in combs if c.finalidade == cb.CARACTERISTICA]
     saida: dict[str, tuple[float, str]] = {}
-    for nome_comb, por_pilar in cm.acoes_na_fundacao(snap, resultados, car).items():
+    for nome_comb, por_pilar in tn.acoes(edificio, snap, resultados, car).items():
         for pid, esf in por_pilar.items():
             if pid in ids and (pid not in saida or esf.N > saida[pid][0]):
                 saida[pid] = (float(esf.N), nome_comb)
@@ -164,7 +164,7 @@ def acoes_do_portico(_projeto, edificio, portico) -> dict[str, tuple[float, str]
     from estructo.fundacoes.blocos import cargas as cb
     snap, resultados, combs, _avisos = portico
     ids = {p.id for p in br.brocas(edificio)}
-    saida = reacoes_caracteristicas(snap, resultados, combs, ids)
+    saida = reacoes_caracteristicas(edificio, snap, resultados, combs, ids)
     das_etapas, acoes = ec.nas_fundacoes(portico, ((cb.CARACTERISTICA,),))
     for c in das_etapas:
         for pid in ids & set(acoes[c.nome]):

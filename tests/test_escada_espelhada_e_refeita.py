@@ -199,14 +199,21 @@ def test_guarda_corpo_no_patamar_se_refaz_do_lado_de_dentro(apoios, eixo, copiar
     _iguais(alvo, _cantos(e, _refazer(e, h)))
 
 
-def _lugares(e, *macros) -> dict[str, tuple]:
-    """Onde está cada peça das macros, pelo id."""
+def _lugares(e, *macros) -> dict[str, np.ndarray]:
+    """Os pontos de cada peça das macros, pelo id."""
     ids = {i for c in macros for i in (*c.barras.values(), *c.criadas.values())}
-    onde = lambda q: tuple(np.round(q, 3) + 0.0)  # noqa: E731
-    barras = {b.id: frozenset((onde(b.inicio), onde(b.fim))) for b in e.barras_metalicas}
-    chapas = {x.id: onde(np.mean([x.ponto(*q, 0.0) for q in x.contorno], axis=0)) for x in e.chapas_metalicas}
-    parafusos = {x.id: tuple(sorted(map(onde, x.lugares))) for x in e.parafusos_metalicos}
+    barras = {b.id: np.array([b.inicio, b.fim]) for b in e.barras_metalicas}
+    chapas = {x.id: np.mean([x.ponto(*q, 0.0) for q in x.contorno], axis=0, keepdims=True) for x in e.chapas_metalicas}
+    parafusos = {x.id: np.array(x.lugares) for x in e.parafusos_metalicos}
     return {i: p for i, p in (barras | chapas | parafusos).items() if i in ids}
+
+
+def _no_lugar(antes: dict, depois: dict) -> None:
+    """Cada id nos mesmos pontos, em qualquer ordem, com a folga de `_iguais`."""
+    assert antes.keys() == depois.keys()
+    for i, p in antes.items():
+        longe = np.linalg.norm(p[:, None] - depois[i][None], axis=2)
+        assert max(longe.min(axis=1).max(), longe.min(axis=0).max()) < 2e-4, (i, p, depois[i])
 
 
 @pytest.mark.parametrize("copiar", [False, True])
@@ -225,7 +232,7 @@ def test_central_e_o_guarda_corpo_dela_se_refazem_no_reflexo_com_as_mesmas_pecas
     c, g = _uma(e, c), _uma(e, g)
     for x, alvo in zip((c, g), alvos):
         _iguais(alvo, _cantos(e, x))
-    assert _lugares(e, c, g) == antes
+    _no_lugar(antes, _lugares(e, c, g))
 
 
 def test_na_central_espelhada_a_esquerda_continua_a_de_quem_sobe():
@@ -262,7 +269,7 @@ def test_o_lado_segue_a_central_espelhada_em_outro_comando(ordem, lado):
     _refazer(refeito, _uma(refeito, c))
     _iguais(alvo, _cantos(refeito, _uma(refeito, g)))
     if ordem != "só a escada":
-        assert _lugares(refeito, _uma(refeito, g)) == no_espelho
+        _no_lugar(no_espelho, _lugares(refeito, _uma(refeito, g)))
     for d in reversed(difs):
         cm.aplicar(e, d.inversa())
     assert e.conjuntos_metalicos == antes

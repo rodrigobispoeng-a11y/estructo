@@ -137,12 +137,14 @@ def test_no_pedaco_a_borda_e_a_capa():
     Com 2 ø8 (1,01 cm², 43,7 kN) a 45 e 50 cm do eixo, até 80 da face da faixa: 40 kN passam em 0,70 + 0,80 = 1,50 m; de 70 kN, os 26,3 kN que passam da força
     delas vão à capa em 2,42 m, que sobe a 2,45; e 200 kN não se apoiam nelas por 1,50 m, mas por 14,40."""
     piso, linha = SimpleNamespace(fck=30.0), dv._Linha((0.0, 0.0), (1.0, 0.0), 10.0, ())
-    borda = SimpleNamespace(a=(0.0, 0.45), b=(9.9, 0.45), dentro=(0.0, 1.0), n=2, phi=8.0, adotada=1.0053)
+    borda = SimpleNamespace(a=(0.0, 0.45), b=(10.3, 0.45), dentro=(0.0, 1.0), n=2, phi=8.0, adotada=1.0053)
 
     def entra(n, bordas=()):
         return dv._no_pedaco(10.0, -1.0, piso, 0.05, bordas, (-0.3, 0.3), 10.0, n, linha, False)
     assert entra(43.40) == pytest.approx(4.00) and entra(2.0) == pytest.approx(0.35)
     assert entra(40.0, (borda,)) == pytest.approx(1.50) and entra(70.0, (borda,)) == pytest.approx(2.45)
+    longe = SimpleNamespace(**{**vars(borda), "b": (8.0, 0.45)})           # a fila só começa a 2 m da face: 3,50 m; a 5 m, vale a capa
+    assert entra(40.0, (longe,)) == pytest.approx(3.50) and entra(40.0, (SimpleNamespace(**{**vars(borda), "b": (5.0, 0.45)}),)) == pytest.approx(3.70)
     assert entra(200.0, (borda,)) == pytest.approx((200.0 - 43.71) / 10.86, abs=0.06)
 
 
@@ -324,20 +326,42 @@ def test_pilar_largo_encostado_na_laje_nao_e_solto():
     assert not x.motivo and x.nos_pedacos[0] > 1.0 and x.a[0] == pytest.approx(6.60 - x.nos_pedacos[0]) and x.pilares == ("P2", "P3")
 
 
-@pytest.mark.parametrize("por_vao", [False, True])
-def test_faixa_de_laje_no_meio_do_vazio(por_vao):
-    """A L2 só de 10,00 a 13,50, sem viga transversal: a barra do pórtico vai do P2 ao P3 e cruza os dois vazios. Cada um leva a sua ligação, com a mesma força."""
+@pytest.mark.parametrize("por_vao, faixa", [(False, (8.60, 14.90)), (True, (8.60, 14.90)), (False, (10.0, 13.5))])
+def test_faixa_de_laje_no_meio_do_vazio(por_vao, faixa):
+    """A L2 só numa faixa, sem viga transversal nem barra de borda: a barra do pórtico vai do P2 ao P3 e cruza os dois vazios, cada um com a sua ligação e a mesma
+    força. Na faixa só a capa leva a força, 10,86 kN/m: 43,5 kN do Piso 1 pedem 4,01 m, que sobem a 4,05 e não cabem nos 3,50 m; 16,1 kN da cobertura, 1,48 e 1,50."""
     projeto, e = montar(parede=0.80)
     if por_vao:
         _por_vao(e)
+    x0, x1 = faixa
     for pav in e.pavimentos[1:]:
         pav.vigas = [v for v in pav.vigas if v.nome not in ("V4", "V5")]
-        pav.lajes[1].contorno = [(10.0, 0.0), (13.5, 0.0), (13.5, 9.0), (10.0, 9.0)]
-    for arm in _armar(projeto, e)[1]:
+        pav.lajes[1].contorno = [(x0, 0.0), (x1, 0.0), (x1, 9.0), (x0, 9.0)]
+    for arm, n, entra in zip(_armar(projeto, e)[1], (43.5, 16.1), (4.05, 1.50)):
         for nome in ("V1", "V2"):
-            um, outro = sorted((x for x in arm.vigas if x.nome.startswith(nome)), key=lambda x: x.a[0])
-            assert not um.motivo and not outro.motivo and um.n_kn == pytest.approx(outro.n_kn)
-            assert um.a[0] < 7.60 and 10.0 < um.b[0] < 13.5 and 10.0 < outro.a[0] < 13.5 and outro.b[0] > 15.95
+            dela = [x for x in arm.vigas if x.nome.startswith(nome)]
+            assert len(dela) == 2 and all(x.n_kn == pytest.approx(n, abs=0.05) for x in dela)
+            if entra > x1 - x0:
+                assert all("a laje do pedaço é curta" in x.motivo for x in dela)
+                continue
+            um, outro = sorted(dela, key=lambda x: x.a[0])
+            assert not um.motivo and not outro.motivo and (um.b[0], outro.a[0]) == pytest.approx((x0 + entra, x1 - entra))
+
+
+def test_tres_pedacos_com_o_do_meio_curto(monkeypatch):
+    """O pedaço do meio, do P3 em 15,70 ao P4 em 18,60. A borda dele é de ø12,5, de 0,29 a 0,64 m do eixo: 0,85 de traspasse (2 · 41,7 cm, de 5 em 5) mais 0,30 + 0,64
+    são 1,79, que sobe a 1,80 dos dois lados. Contam as barras desse pedaço, e não as mais finas dos vizinhos."""
+    import capturar_pre23j
+    monkeypatch.setattr(capturar_pre23j, "XS", (0.0, 7.85, 15.70, 18.60, 26.45, 34.30))
+    projeto, e = montar(parede=0.80)
+    for pav in e.pavimentos[1:]:
+        del pav.lajes[3], pav.lajes[1]
+    piso = _armar(projeto, e)[1][0]
+    meio = next(b for b in piso.bordas if b.a[1] == b.b[1] > 5.0 and 15.0 < min(b.a[0], b.b[0]) < 16.0)
+    assert (meio.n, meio.phi, meio.a[1]) == (8, 12.5, pytest.approx(8.71))
+    um, outro = sorted((x for x in piso.vigas if x.nome == "V1"), key=lambda x: x.a[0])
+    assert um.nos_pedacos[1] == pytest.approx(1.80) and outro.nos_pedacos[0] == pytest.approx(1.80)
+    assert (um.b[0], outro.a[0]) == pytest.approx((15.95 + 1.80, 18.35 - 1.80))
 
 
 def test_viga_entre_dois_pilares_soltos_avisa():

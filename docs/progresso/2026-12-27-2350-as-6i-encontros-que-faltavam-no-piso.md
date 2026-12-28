@@ -5,7 +5,7 @@
 - Viga de concreto: a travessa do requadro não entra mais no lugar dos chumbadores, e o aviso diz a que distância a borda da abertura precisa ficar (D-4430). Em 80 pisos sorteados eram
   406 choques e 76 faltas de lugar para a chave; em 100 sorteados depois da correção, nenhum.
 - «Conferir modelo»: no perfil dobrado o canto arredondado deixa de contar como borda do furo (D-4431), e a conferência não para mais quando o sólido de uma peça não fecha.
-- Tempo de refazer o piso com uma ligação lançada junto dele: num piso de 35 aberturas, com guarda-corpo, de 4,7 para 2,3 s. O resultado é o mesmo, peça a peça, em 160 pisos sorteados.
+- Tempo de refazer o piso com uma ligação lançada junto dele: num piso de 35 aberturas, com guarda-corpo, de 4,7 para 2,3 s. Com a main de 28/12, que passou a gerar o piso duas vezes ao refazê-lo (D-4242), a mesma conta vai de 7,5 para 3,7 s. O resultado é o mesmo, peça a peça, em 160 pisos sorteados.
 - A revisão independente achou três casos, corrigidos: a ponta de viga cortada em ângulo deixava de ser acusada, a viga apagada deixava as nervuras cortadas no meio do vão, e a viga nova em U ou tubo
   ficava embaixo do parafuso.
 - Os projetos abrem como estavam; a mudança aparece ao reaplicar o piso, ou ao lançar algo junto dele.

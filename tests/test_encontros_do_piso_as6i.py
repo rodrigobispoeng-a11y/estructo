@@ -268,15 +268,17 @@ def test_as_arestas_de_uma_vez_dao_o_mesmo_que_uma_a_uma():
 
 
 def test_o_requadro_le_os_perfis_uma_vez_so(monkeypatch):
-    """Com quatro aberturas o requadro tem dezenas de ligações; os perfis delas são lidos numa vez só, e não uma vez por ligação."""
+    """Com quatro aberturas o requadro tem dezenas de ligações; os perfis delas são lidos numa vez só, e não uma vez por ligação. Refazer o piso o gera mais de uma vez
+    (a D-4242 compara com o de antes), e a conta é por geração."""
     from estructo.geometria import pecas_de_aco
+    from estructo.modelo import requadro_piso as rq
     e = _mezanino()[1]
     c = _por(e, cj.PISO, CANTOS, requadro=cj.SEMPRE)
-    vezes, real = [], pecas_de_aco.prismas
-    monkeypatch.setattr(pecas_de_aco, "prismas", lambda *a, **k: (vezes.append(1) if k.get("inteiras") else None, real(*a, **k))[1])
-    contas = []
+    leituras, geracoes, ler, criar = [], [], pecas_de_aco.prismas, rq.criar
+    monkeypatch.setattr(pecas_de_aco, "prismas", lambda *a, **k: (leituras.append(1) if k.get("inteiras") else None, ler(*a, **k))[1])
+    monkeypatch.setattr(rq, "criar", lambda s, *a: (geracoes.append(len(s.requadro)) if s.requadro else None, criar(s, *a))[1])
     for n in (1, 4):
-        vezes.clear()
+        leituras.clear(), geracoes.clear()
         _com(e, _atual(e, c), *[_ret(1.5 * k + 0.35, 1.1, 1.5 * k + 1.15, 2.0) for k in range(n)])
-        contas.append(len(vezes))
-    assert contas[0] == contas[1]
+        assert geracoes and max(geracoes) >= 3 * n
+        assert len(leituras) == len(geracoes)

@@ -1718,6 +1718,31 @@ def sem_barra(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmaca
                  for face, a, b, _, m, _cap in descobertos(barras, res, par, so_sem_barra=True))
 
 
+FOLGA_NO_APOIO = 0.005              # fração da As: o arredondamento das áreas das barras
+
+
+def falta_no_apoio(barras: list[BarraViga], res: ResultadoViga) -> tuple[str, ...]:
+    """D-4451: os lados de apoio em que as barras de cima não somam a As pedida ali (cálculo ou mínima da 17.3.5.2.1), com a
+    seção que a viga tem na face (`flexao_faces`). Cada barra conta pela fração já ancorada na face (9.4.2.5); os
+    porta-estribos não contam."""
+    ent, lb_face, saida = res.entrada, _lb_porta(res), []
+    for sf in res.flexao_faces:
+        nome, esq = sf.rotulo.rpartition(" (")[0], sf.rotulo.endswith("(esq.)")
+        apoios = [a for a in ent.apoios if f"Apoio {a.nome}" == nome]
+        if not apoios or not math.isfinite(sf.resultado.as_adotada):
+            continue
+        ap = min(apoios, key=lambda a: abs(0.5 * (a.s0 + a.s1) - sf.s))
+        x = ap.s0 if esq else ap.s1
+        tem = sum(b.qtd * pm.area_barra(b.phi) * _fracao_principal(b, x, lb_face) for b in barras
+                  if b.face == SUPERIOR and b.papel == PRINCIPAL and b.s0 - 1e-6 <= x <= b.s1 + 1e-6)
+        pede = sf.resultado.as_adotada
+        if tem < pede * (1.0 - FOLGA_NO_APOIO):
+            sec = sf.resultado.sec
+            saida.append(f"{ap.nome}, lado {'esquerdo' if esq else 'direito'} ({_n(sec.bw, 0)}/{_n(sec.h, 0)}): {_n(tem)} cm² "
+                         f"em cima, pede {_n(pede)} cm²")
+    return tuple(saida)
+
+
 def _escalonar_negativos(barras: list[BarraViga], res: ResultadoViga, par: ParametrosArmacao, lb, ancoragem_ponta,
                          comprimentos: list, ancoragens: list) -> None:
     """CAL.2 (D-1735): negativo longo escalonado, como o TQS (V114 da OBRA-3: 2 ø20 até o meio do vão e 2 ø16 até o

@@ -18,6 +18,7 @@ from estructo.geometria import abertura_na_alma as aa
 from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria.canto_do_recorte import arco
 from estructo.modelo import perfis_metalicos as pf
+from estructo.modelo.elementos import DesenhoPlanta
 
 TIPO, APLICACAO, PASTA = "estrutura_metalica", "estrutura_metalica", "metalicas"
 QUADRO = "Quadro de nós"
@@ -83,6 +84,19 @@ class _Folha(sd._Folha):
         w = _largura(texto, altura_mm) * self.mm
         d = {"centro": -w / 2, "direita": -w}.get(alinhar, 0.0)
         super().texto(nivel, texto, (centro[0] + d * math.cos(angulo), centro[1] + d * math.sin(angulo)), altura_mm, angulo, "esquerda")
+
+    def solda(self, nivel: int, alvo, joelho, espec: dict) -> None:
+        """O símbolo de solda como um objeto só, com a ponta em `alvo`: o editor o arrasta inteiro."""
+        self.objetos.append(dd.ObjetoDesenho(nivel=nivel, anotacao=DesenhoPlanta(tipo="Solda", id=dd._novo_id(), pontos=[tuple(map(float, alvo)), tuple(map(float, joelho))],
+                                                                               conteudo=espec, altura_texto=sd.TEXTO_MM)))
+
+    def caixa(self, objetos=None) -> tuple:
+        """O símbolo de solda conta inteiro, com o trecho horizontal e a cauda, e não só a ponta e o joelho."""
+        from estructo.aplicacoes.metalica_editor import caixa_da_marca
+        lista = self.objetos if objetos is None else objetos
+        soldas = [caixa_da_marca(o.anotacao, self.mm) for o in lista if o.anotacao is not None and o.anotacao.tipo == "Solda"]
+        x0, y0, x1, y1 = zip(super().caixa(lista), *soldas)
+        return min(x0), min(y0), max(x1), max(y1)
 
     def guardar_ampliada(self) -> None:
         """O que se desenhou com `k` diferente de 1 vira uma vista, para a cota do editor sair na medida da peça."""

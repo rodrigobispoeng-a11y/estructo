@@ -558,29 +558,11 @@ def _solda(f: _Folha, alvo, onde, perna: float, de_obra: bool, contorno: bool, t
     """Típica: a linha para a esquerda, com a cauda; a bandeira na de obra e o círculo na que dá a volta. A de penetração tem o bisel, sem perna, e o tipo
     na cauda."""
     from estructo.aplicacoes.metalica_folha import N_SOLDA, _mm
+    from estructo.desenho import simbolos_metalica as sm
     from estructo.modelo import pecas_soldadas as ps
     filete = tipo in ("", ps.FILETE)
-    t, (x, y) = f.t, onde
-    mv.seta_cheia(f, N_SOLDA, onde, alvo)
-    fim = x - 5.6 * t
-    f.prim(N_SOLDA, "Linha", [(x, y), (fim, y)])
-    if contorno:
-        f.prim(N_SOLDA, "Círculo", [(x, y)], raio=0.5 * t)
-    a = x - 2.4 * t
-    if filete:
-        f.prim(N_SOLDA, "Polilinha", [(a, y), (a, y - 1.4 * t), (a + 1.3 * t, y)])
-        f.texto(N_SOLDA, _mm(perna), (a - 1.2 * t, y - 0.95 * t))
-    else:
-        f.prim(N_SOLDA, "Linha", [(a, y), (a, y - 1.4 * t)])
-        f.prim(N_SOLDA, "Linha", [(a, y), (a + 1.4 * t, y - 1.4 * t)])
-    if de_obra:
-        f.prim(N_SOLDA, "Linha", [(x, y), (x, y + 2.8 * t)])
-        f.objetos.append(mv.dd.ObjetoDesenho(nivel=N_SOLDA, anotacao=mv.DesenhoPlanta(
-            tipo="Hachura", pontos=[(x, y + 2.8 * t), (x, y + 1.6 * t), (x - 1.8 * t, y + 2.2 * t)], padrao_hachura="Sólida")))
-    for s in (-1.0, 1.0):
-        f.prim(N_SOLDA, "Linha", [(fim, y), (fim - 1.2 * t, y + s * 1.4 * t)])
-    for k, linha in enumerate(["TÍP."] if filete else [*tipo.upper().split(), "TÍP."]):
-        f.texto(N_SOLDA, linha, (fim - 1.4 * t, y - 1.6 * k * t), alinhar="direita")
+    q = sm.lado("Filete", tamanho=_mm(perna)) if filete else sm.lado("Meio V (bisel)")
+    f.solda(N_SOLDA, alvo, onde, sm.solda(q, contorno=contorno, obra=de_obra, cauda="\n".join(["TÍP."] if filete else [*tipo.upper().split(), "TÍP."])))
 
 
 def _vista(f: _Folha, o, b: Base, letra: str, x: float, y: float, base_do_titulo: float) -> None:

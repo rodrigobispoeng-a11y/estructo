@@ -6,6 +6,7 @@ ponta dele, ou de outra peça na mesma parede, a flexão diminui na proporção 
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -30,6 +31,7 @@ SO_A_CALCULADORA = "os parafusos e a própria chapa se conferem na calculadora d
 SEM_O_TUBO = "a compressão do tubo, que enfraquece a parede dele, não entrou: o pórtico não o tem"
 TORCE = "a força fora do plano da chapa a dobra na parede do tubo, e a norma não conta com ela para isso"
 INCLINADA = "a chapa não está ao longo do tubo, de frente para a parede dele, e a parede com ela de través ou inclinada não se confere"
+SEM_CAMINHO = "a chapa segura uma barra, e o programa não sabe a força que chega a esta solda"
 AO_LADO = "outra peça se solda na mesma parede do tubo, na altura da chapa, e a força das duas juntas nela não se confere"
 
 
@@ -81,11 +83,28 @@ def pela_borda(a, b, rs) -> bool:
 
 
 def leva_barra(v, a, b, rs) -> bool:
-    """Se a chapa que se solda no tubo pela borda tem outra barra presa nela: a nervura da placa de base não tem."""
+    """Se alguma barra se prende na chapa que se solda no tubo pela borda, direto ou por outras chapas, mesmo que a solda lançada não encoste: a nervura da placa de base não tem,
+    porque a placa entrega a força ao concreto."""
     if not pela_borda(a, b, rs):
         return False
     tubo, chapa = (a, b) if a.nome else (b, a)
-    return any(len(x) == 3 and x[0] != tubo.id for no, us in v.de.items() if no[0] == chapa.id for u in us for x in (u.a, u.b))
+    com, no_concreto = defaultdict(set), {x[0] for x, us in v.de.items() for u in us if len(x) == 2 and (sm.CONCRETO,) in (u.a, u.b)}
+    for s in v.e.soldas_metalicas:
+        for i in s.secundarias:
+            com[s.principal].add(i)
+            com[i].add(s.principal)
+    for i, furos in v.parafusos_da.items():
+        com[i] |= {j for ids, _lugar, _d in furos for j in ids}
+    chapas = {c.id for c in v.e.chapas_metalicas}
+    visto, fila = {tubo.id, chapa.id}, [chapa.id]
+    while fila:
+        for i in com[fila.pop()] - visto:
+            if i not in chapas:
+                return True
+            visto.add(i)
+            if i not in no_concreto:
+                fila.append(i)
+    return False
 
 
 def _livre(v, x: _Chapa) -> float:

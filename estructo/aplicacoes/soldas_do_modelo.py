@@ -1074,12 +1074,12 @@ class Verificador:
             if da_mesa is None and rs[0].quina is not None:         # a chapa inclinada quase sempre leva força, e aqui não se sabe quanta (D-3929)
                 return sem(SEM_CONTA, texto)
             if da_mesa is None or isinstance(da_mesa, str):
+                from estructo.aplicacoes import chapa_em_pe_no_tubo as ce
                 from estructo.aplicacoes import misula_na_alma as na
+                if da_mesa is None and texto in (OUTRO_CAMINHO, NADA_PRESO) and ce.leva_barra(self, a, b, rs):       # a parede leva força, e não se sabe quanta (D-4392)
+                    return sem(SEM_CONTA, texto if texto == OUTRO_CAMINHO else ce.SEM_CAMINHO)
                 if da_mesa is None and texto == NADA_PRESO:
                     texto = na.serve_a_alma(self, pilar, chapa) or texto
-                from estructo.aplicacoes import chapa_em_pe_no_tubo as ce
-                if da_mesa is None and texto == OUTRO_CAMINHO and ce.leva_barra(self, a, b, rs):       # a parede leva força, e não se sabe quanta (D-4392)
-                    return sem(SEM_CONTA, texto)
                 return sem(SEM_ESFORCO, da_mesa or (SO_FECHA if fecha else texto))
             return pronta(*da_mesa)
         from estructo.aplicacoes import misula_na_alma as na

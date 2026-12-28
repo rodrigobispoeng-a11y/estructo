@@ -262,13 +262,13 @@ def test_o_pilar_inclinado_de_lado(graus, com_conta):
 
 @pytest.mark.parametrize("graus", [1.0, 10.0, 18.0, 20.0, 25.0])
 def test_a_chapa_girada_em_planta(graus):
-    """A chapa editada à mão, girada em volta da linha em que encosta no tubo."""
+    """A chapa editada à mão, girada em volta da linha em que encosta no tubo. A que só toca por uma quina para antes, na D-3929."""
     g, _p, (b,) = _ligar(perna=16.0)
     c, a = g.e.chapas_metalicas[0], math.radians(graus)
     gira = np.array([[math.cos(a), -math.sin(a), 0.0], [math.sin(a), math.cos(a), 0.0], [0.0, 0.0, 1.0]])
     c.u, c.v = tuple(gira @ c.u), tuple(gira @ c.v)
     x = _verificar(g, b, (30.0, 0.0, -40.0))[1]
-    assert x.situacao == sm.SEM_CONTA or pt.FLEXAO in {q.titulo for q in x.conferencias}, x.situacao
+    assert x.situacao == sm.SEM_CONTA and x.motivo in (ce.INCLINADA, ce.TORCE, sm.NADA_PRESO) or pt.FLEXAO in {q.titulo for q in x.conferencias}, x.motivo
 
 
 def test_o_pendural_no_tubo_deitado():
@@ -283,3 +283,33 @@ def test_o_pendural_no_tubo_deitado():
         assert c.rd == pytest.approx(N, rel=1e-3) and c.aproveitamento == pytest.approx(20 / N + _de_lado(20, _h(g), _tubo(v, p).fy, 9.5), rel=1e-3)
         return
     pytest.fail("nenhuma das duas posições deu a chapa ao longo do tubo")
+
+
+def _no_tubo(v, p, situacao=None) -> list:
+    return [x for x in v.todas_as_soldas() if p.id in x.pecas and (situacao is None or x.situacao == situacao)]
+
+
+@pytest.mark.parametrize("pilar", [RETANGULAR, REDONDO])
+def test_a_nervura_da_placa_de_base_nao_leva_barra(pilar):
+    """A força do pilar desce à placa e ao concreto: a nervura segue «Sem esforço»."""
+    g, p, (b,) = _ligar(pilar)
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.BASE, [p.id], {"nervuras": lgm.NAS_DUAS})))
+    nervuras = {c.id for c in g.e.chapas_metalicas if ".NV" in c.nome}
+    v = _verificador_falso(g, {b.id: ([0.0, 0.0, -40.0], [0.0] * 3)}, True)
+    delas = [x for x in _no_tubo(v, p) if nervuras & set(x.pecas)]
+    assert len(delas) == 4 and {x.situacao for x in delas} == {sm.SEM_ESFORCO}
+
+
+@pytest.mark.parametrize("pilar", [RETANGULAR, REDONDO])
+def test_a_diagonal_rasgada_na_chapa_de_no(pilar):
+    """A solda da diagonal na chapa não se lê, mas a chapa leva a força dela ao tubo: não pode sair «Sem esforço»."""
+    g, p, (b,) = _ligar(pilar)
+    for nome in ("chapas_metalicas", "soldas_metalicas", "parafusos_metalicos", "ligacoes_metalicas"):
+        getattr(g.e, nome).clear()
+    g.e.barras_metalicas.remove(b)
+    d = bm.BarraMetalica("D", inicio=(0.0, 50.0, 3.5), fim=(4.0, 50.0, 6.0), perfil="TC 76,20 × 4,75", funcao="Diagonal")
+    g.e.barras_metalicas.append(d)
+    cm.Historico(g.projeto).executar(lgm.lancar(g.e, gl.candidatas(g.e, lgm.NO, [p.id, d.id], {"prender": "Soldada"})))
+    v = _verificador_falso(g, {d.id: ([50.0, 0.0, 30.0], [0.0] * 3)}, True)
+    [x] = _no_tubo(v, p)
+    assert x.situacao == sm.SEM_CONTA and x.motivo == ce.SEM_CAMINHO

@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from estructo.aco import calha_no_suporte as cns
 from estructo.aco import chapa_entre_mesas as em
 from estructo.aco import ligacoes as lg
 from estructo.aco import mesa_do_suporte as ms
@@ -37,6 +38,7 @@ from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import encosto_longarinas as enc
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import perfis_metalicos as pf
+from estructo.unidades import formatar_numero
 
 ACO, PERNA = "ASTM A36", 0.005
 MESA_SEM_CONTA = "A flexão da mesa ou da parede de quem recebe a chapa não é verificada em tubo redondo, perfil girado, U de alma para baixo ou pilar: confira à parte."
@@ -96,6 +98,7 @@ class _NoDeApoio:
     trecho: _Trecho | None = None                # o da viga que o suporte torce; None: não é barra de aço que gira em torno do eixo
     vizinhas: tuple[float, float] = (math.inf, math.inf)         # m, do nó ao meio do caminho até o suporte vizinho na mesma viga, nos mesmos sentidos (D-4074)
     so_na_terca: bool = False                    # a viga não aguentou a torção: o momento da chapa fica na terça de qualquer jeito
+    da_calha: np.ndarray | None = None           # combinação × ponta, kN·m em torno do eixo da terça (D-3778)
 
     @property
     def com_chanfro(self) -> bool:
@@ -151,6 +154,7 @@ class _Leitor:
         self._plantas: dict[str, list] = {}
         self._reservas: dict[int, tuple[float, float, float] | None] = {}
         self.folga_da_parede = enc.folga_das_barras(self.j.ed)
+        self.calha = cns.Calha(v)
 
     def esforcos(self, k: int) -> np.ndarray:
         """Todas as combinações da peça e, em seguida, as da sucção local, na mesma ordem em todas as peças."""
@@ -236,7 +240,7 @@ class _Leitor:
             tercas.append(e)
             pontas.append(self._ponta(peca, e, bs, no, lado))
             forcas.append(sum(self.no_no(b, no) for b in bs) + correntes / len(por_terca))
-        forcas, nomes = self._alternadas([(p, bs[0]) for p, bs in zip(pecas, por_terca.values(), strict=True)], no, np.stack(forcas, axis=1))
+        forcas, nomes, de = self._alternadas([(p, bs[0]) for p, bs in zip(pecas, por_terca.values(), strict=True)], no, np.stack(forcas, axis=1))
         # nos eixos da primeira terça; `p` para baixo
         forcas = np.stack([-(forcas @ altura), forcas @ largura, forcas @ x], axis=2)
         mesmas = [b for b in apoios if self.j.funcao(b) == self.j.funcao(viga)]          # na cumeeira e na emenda a chapa pode cair em qualquer uma
@@ -252,7 +256,8 @@ class _Leitor:
                           tuple(self._ate_a_ponta(mesmas, no, lado * largura) for lado in (-1, 1)),
                           *self._do_3d(tercas, mesmas), entre, max(self._afastada(t, viga, altura) for t in tercas) if parede else 0.0,
                           (0.0, 0.0) if parede else self._rampa(apoios, no, largura, altura), trecho=self._trecho(viga, no, x, altura),
-                          vizinhas=tuple(self._ate_a_vizinha(mesmas, no, lado * largura, bm.LONGARINA if parede else "Terça") for lado in (-1, 1)))
+                          vizinhas=tuple(self._ate_a_vizinha(mesmas, no, lado * largura, bm.LONGARINA if parede else "Terça") for lado in (-1, 1)),
+                          da_calha=np.stack([self.calha.no_suporte(i, secao(p.perfil), no) for i, p in zip(por_terca, pecas, strict=True)], axis=1)[de] if self.calha else None)
         em_i = {sv.e_de_i(t.perfil) for t in tercas}
         if em_i == {True, False}:
             raise NaoPrevisto("uma terça de perfil I e outra de perfil dobrado no mesmo apoio")
@@ -465,12 +470,12 @@ class _Leitor:
 
     def _ponta(self, p, e, bs, no: str, lado: int) -> st.Ponta:
         d = self.parafusos
-        perfis, aco = (secao(p.perfil),), self.v._aco_do(p.perfil)
+        perfis, aco, da_alma = (secao(p.perfil),), self.v._aco_do(p.perfil), None
         if p.continua is not None:                                  # os furos dela já estão na conta da terça
             s = self._abscissa(p, bs[0], no)
-            perfis, aco = tuple(secao(n) for a, b, n in bm.pecas_da_linha(e, p.perfil) if a - 1e-3 <= s <= b + 1e-3), None
+            perfis, aco, da_alma = tuple(secao(n) for a, b, n in bm.pecas_da_linha(e, p.perfil) if a - 1e-3 <= s <= b + 1e-3), None, aco
         return st.Ponta(perfis, d.diametro, d.classe, d.no_suporte, 0.0, lado * (d.borda + ENTRE_PONTAS / 2), d.borda, aco,
-                        self._reserva(self.onde[bs[0].id][0]))
+                        self._reserva(self.onde[bs[0].id][0]), aco_da_alma=da_alma)
 
     def _reserva(self, k: int) -> tuple[float, float, float] | None:
         """O maior aproveitamento da terça, sem as flechas e a esbeltez, o menor Mrd e o vão dela, para o momento que a chapa lhe devolve (D-3776).
@@ -492,19 +497,22 @@ class _Leitor:
 
     def _alternadas(self, tercas, no: str, forcas):
         """Repete as combinações sem vento com a carga variável em vãos alternados de cada terça contínua que chega ao nó, como na conta dela.
-        `tercas`: a peça e uma barra dela no nó; `forcas`: combinação × terça × 3, nos eixos globais."""
+        `tercas`: a peça e uma barra dela no nó; `forcas`: combinação × terça × 3, nos eixos globais. A última saída é a combinação de que cada uma vem."""
         opcoes = [[("", np.zeros(3)), *self._mudancas(p, b, no)] for p, b in tercas]
         com, nomes = ve._sem_vento(self.v.ultimas), list(self.nomes)
         if self.v._da_escada:
             forcas, nomes = misturar(forcas, nomes)
-        partes = [forcas]
+        # as repetições da escada têm a mesma calha
+        sem_escada = len(self.v._nomes) + len(self.v._nomes_locais)
+        partes, de = [forcas], [i % sem_escada for i in range(len(nomes))]
         for quais in itertools.islice(itertools.product(*opcoes), 1, None):
             muda = np.stack([m for _nome, m in quais])
             onde = " e ".join(dict.fromkeys(nome for nome, _m in quais if nome))
             for i, f in com.items():
                 partes.append(forcas[i:i + 1] + f * muda)
                 nomes.append(f"{self.nomes[i]}, {onde}")
-        return np.concatenate(partes), nomes
+                de.append(i)
+        return np.concatenate(partes), nomes, de
 
     def _mudancas(self, p, b, no: str) -> list[tuple[str, np.ndarray]]:
         """O que muda na força da terça contínua no nó (eixos globais, variável característica) em cada arranjo de vãos carregados."""
@@ -595,7 +603,7 @@ def _verificar(n: _NoDeApoio, espessura: float, folga: float, nervura: float = 0
         raise NaoPrevisto(ALEM_DA_PONTA_NO_TUBO if n.tubo else "a chapa cairia além da ponta da viga ou do banzo: prolongue-o ou vire a alma da terça para o outro lado")
     faces = [f for f in n.faces if f is not None]
     return st.verificar(chapa, _pontas(n, nervura, chapa.perna), *forcas, n.nomes, None, n.viga, n.aco_da_viga, n.na_ponta, n.mesa, faces, atras, adiante, n.entre,
-                        n.trecho is not None, n.so_na_terca, n.vizinhas)
+                        n.trecho is not None, n.so_na_terca, n.da_calha, n.vizinhas)
 
 
 def suportes(v) -> list:
@@ -610,10 +618,12 @@ def suportes(v) -> list:
         if leitor.j.elementos[n.tercas[0].id].funcao == bm.LONGARINA:
             de_lado = isinstance(n, _NoDeApoio) and n.entre is not None
             nome = f"longarinas do {nome}" if macro is not None else f"longarinas {n.tercas[0].perfil}"
-            grupos.setdefault((chave, de_lado), _Grupo(nome + (", pilares de lado" if de_lado else ""), lgm.SUPORTE_DA_LONGARINA)).nos.append(n)
+            grupos.setdefault((chave, lgm.SUPORTE_DA_LONGARINA, de_lado), _Grupo(nome + (", pilares de lado" if de_lado else ""), lgm.SUPORTE_DA_LONGARINA)).nos.append(n)
         else:
             em_i = sv.e_de_i(n.tercas[0].perfil)
-            grupos.setdefault((chave, "I") if em_i else chave, _Grupo(nome, lgm.SOBRE if em_i else lgm.SUPORTE)).nos.append(n)
+            com_calha = isinstance(n, _NoDeApoio) and n.da_calha is not None and n.da_calha.any()      # poucos: não engrossam a chapa das outras
+            grupos.setdefault((chave, "I" if em_i else lgm.SUPORTE, com_calha),
+                              _Grupo(nome + (", terças com calha" if com_calha else ""), lgm.SOBRE if em_i else lgm.SUPORTE)).nos.append(n)
     contas = []
     for g in grupos.values():
         v.checar()
@@ -840,7 +850,7 @@ def _sem_verificar(g: _Grupo, sem_conta: list[_SemConta], o_que: str) -> list:
 
 
 def _pior(contas: list[dict]) -> float:
-    return max((q.aproveitamento for r in contas for q in r.values()), default=0.0)
+    return max(map(st.pior_da_chapa, contas), default=0.0)
 
 
 def _lugares(nos: list[_NoDeApoio]) -> str:
@@ -870,6 +880,11 @@ def _juntar(nome: str, nos: list[_NoDeApoio], feitos: list[dict], opcao: tuple[f
         avisos.append("A mesa tracionada e a alma pela NBR 8800 (5.7) só são verificadas na viga I de pé.")
     if any(None in x.faces for x in nos):
         avisos.append(MESA_SEM_CONTA)
+    if (maior := max((float(x.da_calha.max()) for x in nos if x.da_calha is not None), default=0.0)) > 0.005:
+        avisos.append("A calha do beiral pesa fora da alma da terça: a chapa, os parafusos e a mesa que a recebe levam também esse momento, de até "
+                      f"{formatar_numero(maior, 2)} kN·m.")
+        if st.ALMA_DA_TERCA in pior and not pior[st.ALMA_DA_TERCA].ok:
+            avisos.append("A alma da terça não aguenta o momento da calha no suporte, e uma chapa mais grossa não resolve. Troque o perfil dela por um tubo.")
     avisos += [barrada] if barrada else []
     avisos += dict.fromkeys(outros)
     avisos += dict.fromkeys(a for x in nos for a in x.avisos)

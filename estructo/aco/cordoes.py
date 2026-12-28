@@ -421,7 +421,7 @@ def com_as_combinacoes(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: t
         i, j = np.unravel_index(int(u.argmax()), u.shape)
         achadas.append((float(u[i, j]), int(i), lig.Conferencia(titulo, item, float(sd[i, j]), float(rd[j]), "kN/m", passos=tuple(passos(j // 2)))))
     if filete:
-        fw = FW[eletrodo]
+        fw = lig.fw_do_eletrodo(eletrodo)
         beta = [fator_do_comprido(1000 * c.comprimento, perna) if c.sobreposta else 1.0 for c in g.cordoes]
         pior(modulo, np.repeat([0.6 * fw * a * b / lig.GAMA_W2 for a, b in zip(gargantas, beta)], 2), "Metal da solda", "6.2.5", lambda k: (
             Passo("perna", perna, "mm"), Passo("a", gargantas[k], "mm"), Passo("L", 1000 * g.comprimento, "mm"), Passo("fw", fw, "MPa"),
@@ -444,4 +444,4 @@ def com_as_combinacoes(g: Grupo, tipo: str, perna: float, eletrodo: str, acos: t
 
 def resistencia_do_metal_da_solda(g: Grupo, perna: float, eletrodo: str) -> float:
     """kN do filete com a força no centro do grupo, para quem não tem o esforço."""
-    return 0.6 * FW[eletrodo] * sum(max(c.garganta(perna), 0.0) * c.comprimento for c in g.cordoes) / lig.GAMA_W2
+    return 0.6 * lig.fw_do_eletrodo(eletrodo) * sum(max(c.garganta(perna), 0.0) * c.comprimento for c in g.cordoes) / lig.GAMA_W2

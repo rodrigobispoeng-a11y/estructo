@@ -14,7 +14,9 @@ import itertools
 import math
 from dataclasses import dataclass, field, replace
 
-from estructo.aco.materiais import NomesDosAcos
+from estructo.aco.materiais import CHUMBADORES as DOS_CHUMBADORES
+from estructo.aco.materiais import PARAFUSOS as DOS_PARAFUSOS
+from estructo.aco.materiais import NomesDosAcos, NomesDosMeios
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import Parametro
 from estructo.modelo.elementos import _novo_id
@@ -62,9 +64,9 @@ NO_ANGULO, NO_ESQUADRO = "No ângulo da face", "No esquadro da peça"
 NA_CANTONEIRA, NO_CONSOLE, NA_CHAPA = "Cantoneira", "Console de chapas, com nervura", "Chapa grossa"          # MET.14k3
 TRAVA_PARAFUSADA, TRAVA_SOLDADA, SEM_TRAVA = "Cantoneira parafusada", "Cantoneira soldada nas pontas", "Sem trava"
 AUTOMATICO, FRENTE, ATRAS = "Automático", "À frente da chapa", "Atrás da chapa"
-CLASSES = ("ASTM A325", "ASTM A490", "ASTM A307")
+CLASSES = NomesDosMeios(DOS_PARAFUSOS, ("ASTM A325", "ASTM A490", "ASTM A307"))
 DO_CATALOGO = "Do catálogo"
-CLASSES_DE_CHUMBADOR = ("ASTM A36", "ASTM A193 B7", "ASTM A572 Gr. 50", "ASTM A307", "SAE 1020", "CA-50", DO_CATALOGO)
+CLASSES_DE_CHUMBADOR = NomesDosMeios(DOS_CHUMBADORES, ("ASTM A36", "ASTM A193 B7", "ASTM A572 Gr. 50", "ASTM A307", "SAE 1020", "CA-50", DO_CATALOGO))
 
 
 COSSENO_DO_CORTE = 0.3           # entre a normal do corte e o eixo da peça: daí para menos o corte sai no esquadro
@@ -101,6 +103,7 @@ class LigacaoMetalica:
     id: str = field(default_factory=_novo_id)
     comuns: list[str] = field(default_factory=list)          # as chapas de outra ligação do nó que esta também usa (AS.3b, D-3546)
     mestre: str = ""                                         # a ligação que esta segue (MET.29e); o grupo se lê em `ligacoes_iguais`
+    viradas: list[str] = field(default_factory=list)         # os perfis em U que o espelho pôs de cabeça para baixo: o «em cima» das medidas é o de antes (D-4241)
 
 
 # --- parâmetros ---------------------------------------------------------------------------------------------------------
@@ -302,7 +305,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
         _mm("desvio_y", "Deslocar no comprimento", 0.0, -2000.0, 2000.0),
         Parametro("chumbador", "Tipo", ps.GANCHO, opcoes=ps.CHUMBADORES, grupo="Chumbadores"),
         Parametro("diametro", "Diâmetro", '1"', opcoes=DIAMETROS, grupo="Chumbadores"),
-        Parametro("classe", "Aço", AUTOMATICO, opcoes=(AUTOMATICO, *CLASSES_DE_CHUMBADOR), grupo="Chumbadores",
+        Parametro("classe", "Aço", AUTOMATICO, opcoes=NomesDosMeios(DOS_CHUMBADORES, (AUTOMATICO, *CLASSES_DE_CHUMBADOR.de_fabrica)), grupo="Chumbadores",
                   ajuda="Automático: ASTM A193 B7 no químico, o do catálogo no parabolt e ASTM A36 nos outros."),
         _mm("embutimento", "Embutimento", None, 40.0, 3000.0, grupo="Chumbadores", ajuda="Da face do concreto ao fundo do chumbador."),
         _conta("na_largura", "Na largura", 2, 10), _conta("no_comprimento", "No comprimento", 2, 10, ajuda="Os do meio ficam só no contorno."),
@@ -1281,12 +1284,14 @@ def virar_recortes(objetos) -> None:
     from estructo.modelo.barras_metalicas import BarraMetalica, giro_do_espelho
     viradas = {b.id for b in objetos if isinstance(b, BarraMetalica) and abs(giro_do_espelho(b.perfil) - math.pi) < 1e-9}
     for x in objetos if viradas else ():
-        if isinstance(x, LigacaoMetalica):
+        if hasattr(x, "recortes"):                                           # a ligação e a macro que corta a viga (AS.6c)
             x.recortes = [(i, a, b, -v1, -v0, *raio) if i in viradas else (i, a, b, v0, v1, *raio) for i, a, b, v0, v1, *raio in x.recortes]
+        if isinstance(x, LigacaoMetalica):
+            x.viradas = [i for i in x.pecas if (i in viradas) != (i in x.viradas)]
 
 
 def trocar_ids(x: LigacaoMetalica, mapa: dict[str, str]) -> None:
-    x.pecas = [mapa.get(i, i) for i in x.pecas]
+    x.pecas, x.viradas = ([mapa.get(i, i) for i in ids] for ids in (x.pecas, x.viradas))
     x.criadas = {k: mapa[i] for k, i in x.criadas.items() if i in mapa}
     x.comuns = [mapa.get(i, i) for i in x.comuns]
     x.mestre = mapa.get(x.mestre, x.mestre)                  # a cópia da escrava sem a mestre continua a segui-la

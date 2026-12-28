@@ -44,7 +44,7 @@ SEMELHANTES = 0.30               # um lugar entra no grupo se os esforços dele 
 MIUDO = 0.05                     # diferença, em relação à resistência do perfil, que não separa ninguém
 SEM_MOMENTO = 1e-3               # kN·m na ponta da barra: abaixo disto ela é rotulada
 SO_FORMA = "ASTM A572 Gr. 50"    # o aço não conta para saber se as peças cabem
-MESMAS = {"altura": 2.0, "cone": 0.001}          # mm e m/m: diferença entre duas vigas de altura variável que não é diferença
+MESMAS = {"altura": 2.0, "cone": 0.001, "sobe": 0.001}          # mm e m/m: diferença entre duas vigas de altura variável, ou inclinadas, que não é diferença
 COMPONENTES = ("N", "Vy", "Vz", "Mx", "My", "Mz")
 EM_PILAR = (lt.TOPO, lt.SOLDADA, lt.CHAPA_SIMPLES, lt.CANTONEIRAS)          # do mais rígido ao menos
 TIPOS_DO_NO = {lgp.MESA: EM_PILAR, lgp.ALMA: EM_PILAR, lgp.VIGA: (lt.CHAPA_SIMPLES, lt.CANTONEIRAS, lt.TOPO),
@@ -95,12 +95,14 @@ def na_calculadora(perfil: str) -> tuple[str, int, float]:
 
 @dataclass(frozen=True)
 class Medida:
-    """Uma barra como chega à ligação. Na altura variável, `altura` é a que ela tem ali e o resto, o que a calculadora pede dela (AS.4j)."""
+    """Uma barra como chega à ligação. Na altura variável, `altura` é a que ela tem ali e o resto, o que a calculadora pede dela (AS.4j). `sobe`: a viga inclinada,
+    como em `lt.Barra` (D-4373)."""
     perfil: str
     altura: float = 0.0                              # mm; nada = o perfil não varia
     ponta: int = 0
     comprimento: float = 0.0                         # m
     reta: str = lt.CIMA
+    sobe: float = 0.0                                # m/m, positivo quando ela sobe saindo da ligação
 
     @classmethod
     def variavel(cls, nome: str, altura: float, cone: float, reta: str = lt.CIMA) -> Medida:
@@ -113,17 +115,17 @@ class Medida:
     def guardada(cls, d: dict) -> Medida:
         """A de uma barra da entrada (`gd.guardar`)."""
         if not d.get("comprimento"):
-            return cls(d["perfil"])
+            return cls(d["perfil"], sobe=d.get("sobe", 0.0))
         ponta = d.get("ponta", 0)
         return cls(d["perfil"], d.get("altura") or 1000 * na_altura(d["perfil"], float(ponta)).h, ponta, d["comprimento"], d.get("reta", lt.CIMA))
 
     def barra(self, nome: str, aco: str) -> lt.Barra:
-        return gd.barra(nome, self.perfil, aco, self.ponta, self.comprimento, self.altura, self.reta)
+        return gd.barra(nome, self.perfil, aco, self.ponta, self.comprimento, self.altura, self.reta, self.sobe)
 
     @property
     def h(self) -> float:
-        """mm"""
-        return self.altura or 1000 * secao(self.perfil).h
+        """mm, a prumo na face do apoio"""
+        return self.altura or 1000 * secao(self.perfil).h * math.hypot(1.0, self.sobe)
 
     @property
     def cone(self) -> float:
@@ -133,6 +135,8 @@ class Medida:
         """O que não é igual, com o valor daqui e o de lá; vazio quando nada. `vezes`: da tolerância."""
         if self.perfil != outra.perfil:
             return f"o perfil {nome} no nó é {self.perfil}, e o cálculo usou {outra.perfil}"
+        if abs(self.sobe - outra.sobe) > vezes * MESMAS["sobe"]:
+            return f"a inclinação {nome} no nó é {em_cem(self.sobe)}, e o cálculo usou {em_cem(outra.sobe)}"
         if not self.altura:
             return ""
         if abs(self.altura - outra.altura) > vezes * MESMAS["altura"]:
@@ -146,6 +150,10 @@ def _por_metro(cone: float) -> str:
     return f"{1000 * cone:+.0f} mm por metro".replace("-", "−")
 
 
+def em_cem(sobe: float) -> str:
+    return f"{100 * sobe:+.1f} %".replace("-", "−").replace(".", ",") if sobe else "nenhuma"
+
+
 @dataclass(frozen=True)
 class Lugar:
     pecas: tuple[str, ...]
@@ -156,8 +164,8 @@ class Lugar:
     motivo: str = ""                                 # por que a calculadora não trata
     desnivel: float = 0.0                            # mm, do topo da viga ao da que a apoia, para cima
     quadro: gp.No | None = field(default=None, compare=False)          # no joelho e na cumeeira, o nó como a calculadora o lê (AS.4i)
-    forma: int = 0                                   # neles e na altura variável, igual nos nós de mesmos ângulos e alturas
-    medidas: tuple[Medida, Medida] | tuple[()] = ()  # da viga e do apoio, quando algum tem altura variável
+    forma: int = 0                                   # neles, na altura variável e na viga inclinada, igual nos nós de mesmos ângulos e alturas
+    medidas: tuple[Medida, Medida] | tuple[()] = ()  # da viga e do apoio, quando algum tem altura variável ou a viga é inclinada
     cone_outro: float | None = None                  # na emenda, `Parametros.cone_outro`
     mesa_de_baixo: bool = False                      # a viga chega à mesa de baixo do pilar de mesas diferentes
     baixos: tuple[bool, ...] = ()                    # da que chega às duas mesas dele, em quais `pontas` é a de baixo
@@ -195,7 +203,7 @@ class Lugar:
         return self.medida(k).barra(("Viga", "Pilar")[k], aco) if self.perfis[k] else None
 
     def difere(self, outro: Lugar, vezes: float = 1.0) -> str:
-        """O que as barras de altura variável e a abertura do outro lado da emenda têm de diferente."""
+        """O que as barras de altura variável ou inclinadas e a abertura do outro lado da emenda têm de diferente."""
         for k, nome in enumerate(("da viga", "do pilar" if self.no == lgp.BASE else "do apoio")):
             if self.perfis[k] and (difere := self.medida(k).difere(outro.medida(k), nome, vezes)):
                 return difere
@@ -287,7 +295,7 @@ def _segue_na_linha(edificio, lidas, i: str, j: str, nos: list[gp.No]) -> bool:
 
 
 def _com_forma(dos: list[Lugar]) -> list[Lugar]:
-    """Os de altura variável com o número da forma: o mesmo nos que recebem o mesmo detalhe."""
+    """Os de altura variável e os de viga inclinada com o número da forma: o mesmo nos que recebem o mesmo detalhe."""
     formas: list[Lugar] = []
     saida = []
     for x in dos:
@@ -384,8 +392,9 @@ def _de_u(nome: str) -> bool:
     return pf.perfil(nome).forma == "U"
 
 
-def _na_ponta_da_viga(i: str, x) -> Ponta:
-    p = _ponta(i, x.o, x.X, x.Z)
+def _na_ponta_da_viga(i: str, x, sobe: float = 0.0) -> Ponta:
+    k = math.hypot(1.0, sobe)                        # a calculadora dá os esforços da viga inclinada nos eixos dela (D-4371)
+    p = _ponta(i, x.o, (x.X + sobe * x.Z) / k, (x.Z - sobe * x.X) / k)
     return replace(p, Y=_t(x.Y)) if _de_u(x.q.nome) else p
 
 
@@ -449,12 +458,17 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     em_pe = {x.em_pe for x in es}
     tem_viga = _de_i(viga) or pf.perfil(viga).forma in ("T", *ut.TIPOS_DA_VIGA)
     no = lgp.VIGA if True not in em_pe else lgp.MESA if na_mesa == {True} else lgp.ALMA
-    niveis = [_topo_do_apoio(x) - (x.h or 1000 * secao(viga).h) / 2 for x in es] if no == lgp.VIGA and tem_viga else [0.0]
     medidas, tortas = (), [abs(x.tan) for x in es]
+    # a viga inclinada tem a dela na calculadora: a de perfil I de altura constante, na alma da viga de apoio (D-4373)
+    sobem = [round(x.tan, 5) if abs(x.tan) > TORTA and no == lgp.VIGA and _de_i(viga) and _de_i(apoio) and not x.mesas else 0.0 for x in es]
     if tem_viga and not _de_u(viga) and _de_i(apoio) and (e.mesas or e.apoio is not None):
         lidas = [_da_viga(x) for x in es]
         medidas, tortas = (lidas[0][0], _do_apoio(e)), [t for _m, t in lidas]
         viga, apoio = (m.perfil for m in medidas)
+    if any(sobem):
+        lidas = [(Medida(viga, sobe=s), 0.0 if s else t) for s, t in zip(sobem, tortas)]
+        medidas, tortas = (lidas[0][0], _do_apoio(e)), [t for _m, t in lidas]
+    niveis = [_topo_do_apoio(x) - (x.h or Medida(viga, sobe=s).h) / 2 for x, s in zip(es, sobem)] if no == lgp.VIGA and tem_viga else [0.0]
     if not tem_viga:
         motivo = f"{viga}: a calculadora só tem viga de perfil I, H, U, T ou tubo"
     elif not _de_i(apoio):
@@ -466,14 +480,14 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     elif no == lgp.VIGA and na_mesa == {True}:
         motivo = "não chega à alma da viga de apoio"
     elif medidas and any((m.difere(medidas[0], "") or _do_apoio(x).difere(medidas[1], "")) for x, (m, _t) in zip(es, lidas)):
-        motivo = "as pontas da viga chegam ao apoio com alturas diferentes"
+        motivo = f"as pontas da viga chegam ao apoio com {'inclinações' if any(sobem) else 'alturas'} diferentes"
     elif max(tortas) > TORTA:
         motivo = f"chega inclinada {'à viga de apoio' if no == lgp.VIGA else 'ao pilar'}"
     elif no != lgp.MESA and any(abs(float(x.w.R[:, 0] @ (x.Z if x.em_pe else x.Y))) < math.cos(TORTA) for x in es):
         motivo = "o apoio é inclinado"
     else:
         motivo = "" if (cabe := cabem(no, *(medidas or (Medida(viga), Medida(apoio))), float(round(niveis[0]))))[0] else cabe[1]
-    pontas = tuple(_na_ponta_da_viga(i, x) for x in es)
+    pontas = tuple(_na_ponta_da_viga(i, x, s) for x, s in zip(es, sobem))
     de_baixo, duas = no == lgp.MESA and all(baixos), no == lgp.MESA and len(set(baixos)) > 1
     return Lugar((i, j), "" if motivo else no, _t(e.o), (viga, apoio), pontas, motivo, float(round(niveis[0])), forma=2 if duas else int(de_baixo), medidas=medidas,
                  mesa_de_baixo=de_baixo, baixos=baixos if duas else ())
@@ -514,8 +528,11 @@ def _do_apoio(e) -> Medida:
     return Medida.variavel(q.nome, 1000 * (b - a), -abs((h - g) - (d - c)) / (q.s1 - q.s0))
 
 
-def tipos_para(no: str, viga: str) -> tuple[str, ...]:
-    """Os tipos que a calculadora trata neste nó com esta viga, a começar pelo de partida: a de perfil U e o tubo têm os deles (D-3521 e D-4370)."""
+def tipos_para(no: str, viga: str, inclinada: bool = False) -> tuple[str, ...]:
+    """Os tipos que a calculadora trata neste nó com esta viga, a começar pelo de partida: a de perfil U e o tubo têm os deles (D-3521 e D-4370), e a inclinada só
+    tem a chapa de topo (D-4371)."""
+    if inclinada and no == lgp.VIGA:
+        return (lt.TOPO,)
     forma = pf.perfil(viga).forma if no in lgp.NO_APOIO and viga else ""
     return tuple(t for t in ut.TIPOS_DA_VIGA[forma] if t in TIPOS_DO_NO[no]) if forma in ut.TIPOS_DA_VIGA else TIPOS_DO_NO[no]
 
@@ -526,7 +543,7 @@ def cabem(no: str, viga: Medida, apoio: Medida, desnivel: float) -> tuple[tuple[
     if no == lgp.MESA and pf.perfil(viga.perfil).forma not in ut.TIPOS_DA_VIGA:
         return TIPOS_DO_NO[no], ""
     servem, motivo = [], ""
-    for tipo in tipos_para(no, viga.perfil):
+    for tipo in tipos_para(no, viga.perfil, bool(viga.sobe)):
         try:
             p = lt.sugerir(tipo, viga.barra("Viga", SO_FORMA), apoio.barra("Pilar", SO_FORMA), apoio=no, desnivel=desnivel)
             lt.montar(replace(p, casos={"": (0.0,) * 6}))
@@ -819,7 +836,7 @@ class DoisLados:
     """O que as duas vigas opostas têm de diferente: perfil e desnível, este como a calculadora o conta (`Parametros.desnivel`)."""
     perfis: tuple[str, str]
     desniveis: tuple[float, float]
-    medidas: tuple[Medida, Medida] | tuple[()] = ()  # quando alguma tem altura variável
+    medidas: tuple[Medida, Medida] | tuple[()] = ()  # quando alguma tem altura variável ou é inclinada
     formas: tuple[int, int] = (0, 0)                 # `Lugar.forma` dos dois joelhos
     joelhos: tuple[gp.No, gp.No] | tuple[()] = field(default=(), compare=False)
     mesa_de_baixo: bool = False                      # a primeira viga chega à mesa de baixo do pilar de mesas diferentes
@@ -837,7 +854,7 @@ def _dois_lados(a: tuple[Lugar, int], b: tuple[Lugar, int]) -> DoisLados:
         return DoisLados((a[0].perfis[0], b[0].perfis[0]), (0.0, round(joelhos[0].desnivel(joelhos[1]), 1) + 0.0), formas=(a[0].forma, b[0].forma), joelhos=joelhos, mesa_de_baixo=a[0].mesa_de_baixo)
     na_viga = a[0].no == lgp.VIGA
     return DoisLados((a[0].perfis[0], b[0].perfis[0]), (a[0].desnivel, b[0].desnivel) if na_viga else (0.0, float(round(_topo(a) - _topo(b)))),
-                     (a[0].medida(0), b[0].medida(0)) if a[0].medida(0).altura or b[0].medida(0).altura else (), mesa_de_baixo=a[0].embaixo(a[1]))
+                     (a[0].medida(0), b[0].medida(0)) if any(q[0].medida(0) != Medida(q[0].perfis[0]) for q in (a, b)) else (), mesa_de_baixo=a[0].embaixo(a[1]))
 
 
 def lados(dos: list[Lugar], ja: dict[tuple, int] | None = None) -> tuple[dict[tuple, int], DoisLados | None]:
@@ -867,7 +884,7 @@ def _subida(x: Lugar) -> tuple:
 def _dividir(dos, pares, ja) -> tuple[dict[tuple, int], DoisLados]:
     lado: dict[tuple, int] = {}
     achados: list[DoisLados] = []
-    alto = lambda q: (*_de_referencia(q[0]), not q[0].embaixo(q[1]), q[0].medida(0).h, q[0].perfis[0], round(_topo(q)), *_subida(q[0]))  # noqa: E731
+    alto = lambda q: (*_de_referencia(q[0]), not q[0].embaixo(q[1]), q[0].medida(0).altura or 1000 * secao(q[0].perfis[0]).h, q[0].perfis[0], q[0].medida(0).sobe, round(_topo(q)), *_subida(q[0]))  # noqa: E731
     vira = None
     for a, b in pares:
         a, b = sorted((a, b), key=alto, reverse=True)
@@ -1307,6 +1324,8 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         tipo = tipo_do_par(bloco[0].no, tipos, bloco[0].medida(1), dif) if dif else mais_rigido(bloco[0].no, tipos)
         env = [np.max([e for x, _d, e in deles if lado[x.pecas] == k], axis=0) for k in ((0, 1) if dif else (0,))]
         um = next(x for x in bloco if not lado[x.pecas])
+        if dif:                                             # a diferença que não muda o detalhe não separa os pares (D-4373)
+            dif = next((q[4] for q in familias if q[4] and q[0] == um.no and q[4].combina(dif)), dif)
         familias[(um.no, tipo, um.iguais, um.desnivel, dif, any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
     for (no, tipo, (_no, perfis, *_), _nivel, dif, _sem), blocos in familias.items():
@@ -1376,8 +1395,8 @@ def _juntar(envs: list[np.ndarray], tolerancia: float) -> list[list[int]]:
 
 
 def tipo_de_partida(x: Lugar, d: Demanda | None) -> str:
-    """A ponta rotulada no pórtico começa pela chapa simples na alma, menos no tubo; a que tem momento, pela chapa de topo."""
-    if d is not None and d.rotulada and not (x.no in lgp.NO_APOIO and _de_tubo(x.perfis[0])):
+    """A ponta rotulada no pórtico começa pela chapa simples na alma, menos no tubo e na viga inclinada; a que tem momento, pela chapa de topo."""
+    if d is not None and d.rotulada and not (x.no in lgp.NO_APOIO and (_de_tubo(x.perfis[0]) or x.medida(0).sobe)):
         return lt.CHAPA_SIMPLES
     return cabem(x.no, x.medida(0), x.medida(1), x.desnivel)[0][0] if x.no in lgp.NO_APOIO else TIPOS_DO_NO[x.no][0]
 

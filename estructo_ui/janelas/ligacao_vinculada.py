@@ -48,7 +48,7 @@ class LigacaoVinculada(QObject):
         self.mensagem, self._dois_lados, self.ilegivel = "", False, ""
         self._em_calculo: dict | None = None
         vigas = [(q or {}).get("viga") for q in (x.entrada, x.entrada.get("outra"))]
-        tipos = set.intersection(*(set(lp.tipos_para(x.no, (v or {}).get("perfil", ""))) for v in vigas))
+        tipos = set.intersection(*(set(lp.tipos_para(x.no, (v or {}).get("perfil", ""), bool((v or {}).get("sobe")))) for v in vigas))
         for i in reversed(range(c.tipo.count())):
             if c.tipo.itemData(i) not in tipos:
                 c.tipo.blockSignals(True)

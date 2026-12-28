@@ -1020,8 +1020,17 @@ def _recortar(f: Feito, viga: str, e: _Encontro, comeca: float, cima: float, bai
     alta = pf.perfil(e.q.nome).h / 2                         # os níveis do recorte contam na maior altura do perfil; a mesa os leva à de cada seção
     for tira, v0, v1 in ((cima, alta - cima, alta), (baixo, -alta, -alta + baixo)):
         if tira and ate > comeca + 0.5:
-            fim = ate if e.mesas else cr.fim_do_recorte(ate, e.tan, v0, v1)
+            fim = _fim_na_altura(e, ate, cima if v0 > 0 else baixo, v0 > 0) if e.mesas else cr.fim_do_recorte(ate, e.tan, v0, v1)
             f.recortes.append((viga, _t(e.no_eixo(comeca)), _t(e.no_eixo(fim)), v0 / 1000, v1 / 1000, raio / 1000))
+
+
+def _fim_na_altura(e: _Encontro, ate: float, tira: float, em_cima: bool) -> float:
+    """`cr.fim_do_recorte` na altura variável: as quinas se contam da linha do meio, com a altura que a viga tem onde o recorte acaba, no esquadro da linha lançada (D-4372)."""
+    fim = ate
+    for _ in range(4):                                       # a altura muda com o fim, e o fim com a altura
+        meia = float(np.diff(_faces_em(e.q, float(e.q.local(e.no_eixo(fim))[0])))[0]) * 500
+        fim = cr.fim_do_recorte(ate, e.tan, *((meia - tira, meia) if em_cima else (-meia, -meia + tira)))
+    return fim
 
 
 def _linhas_na_alma(f: Feito, v: dict, meia: float, d: float, alto: float, fundo: float, nome: str, o_que: str,

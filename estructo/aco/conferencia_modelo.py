@@ -17,6 +17,7 @@ import numpy as np
 
 from estructo.aco import ligacoes as lg
 from estructo.geometria import pecas_de_aco as pa
+from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo import perfis_metalicos as pf
 from estructo.modelo.pecas_detalhadas import CHUMBADOR
@@ -456,6 +457,7 @@ class _Conferencia:
         self.tubos = [x for xs in self.prismas.values() for x in xs if x.vazio]
         self._secoes: dict[tuple, list] = {}
         self.ancoradas = {t[0] for q in self.parafusos if q.grupo.chumbador and not q.lido for t in q.trechos}
+        self.ancoradas |= {i for x in edificio.ligacoes_metalicas if x.tipo == lgm.BASE for i in x.criadas.values()}          # a barra de cisalhamento (MET.38d)
 
     # --- o que se confere -----------------------------------------------------------------------------------------------
     def _corpos(self) -> list[_Corpo]:

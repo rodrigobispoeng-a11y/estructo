@@ -16,6 +16,7 @@ from itertools import pairwise
 import numpy as np
 
 from estructo.geometria import vista_de_solidos as vs
+from estructo.modelo import cabos
 from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import perfis_metalicos as pf
 
@@ -143,7 +144,7 @@ class ChapaExata:
 
     @property
     def pintura(self) -> float:
-        return 0.0 if self.madeira else 2 * self.area * 1e-6
+        return 0.0 if self.madeira or self.esticador.startswith(cabos.PREFIXOS) else 2 * self.area * 1e-6
 
 
 def chapa(parte: pd.ParteDetalhada) -> ChapaExata:
@@ -418,6 +419,12 @@ class Geometria:
         return float(s.min()), float(s.max())
 
     @cached_property
+    def nome(self) -> str:
+        """O que a peça é nas listas (AS.2o)."""
+        from estructo.aco.tipo_da_peca import nome
+        return nome(self.peca)
+
+    @cached_property
     def do_perfil(self) -> tuple[float, float]:
         s = np.concatenate([np.asarray(f, float)[:, 0] for f in self.peca.partes[0].faces])
         return float(s.min()), float(s.max())
@@ -668,6 +675,7 @@ def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | 
     """Dá marca ao que o arquivo trouxe sem ela e distingue as peças diferentes de mesma marca («VG1», «VG1-A»). Devolve (quantas peças
     ganharam marca, marcas repetidas). Com `antes`, a peça que já tinha marca do programa fica com ela. `reservadas`: as de «Numerar peças», que são de
     outras peças do edifício."""
+    from estructo.aco.tipo_da_peca import nome
     do_arquivo = {p.marca for p in d.pecas} | {x.marca for p in d.pecas for x in p.partes}
     velhas = _DeAntes(antes, do_arquivo)
     usadas = do_arquivo | velhas.usadas | set(reservadas)
@@ -703,7 +711,7 @@ def separar_marcas(d: pd.DetalhamentoMetalico, antes: pd.DetalhamentoMetalico | 
                 chave = _do_perfil(perfil(x))
                 x.marca = perfis[chave] = perfis.get(chave) or dos_perfis.get(chave) or nova("PF")
         if not p.marca and p.partes and p.partes[0].tipo in (pd.PERFIL, pd.CHAPA):
-            p.marca = (das_pecas.get(id(p)) or nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(p.elemento, "PC"))) \
+            p.marca = (das_pecas.get(id(p)) or nova({pd.PILAR: "PL", pd.VIGA: "VG", pd.ESCADA: "ES"}.get(nome(p), "PC"))) \
                 if p.partes[0].tipo == pd.PERFIL else p.partes[0].marca
             sem += len(p.lugares)
     grupos: dict[str, list] = {}                                 # {marca do arquivo: [(geometria, [peças])]}

@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from estructo.aplicacoes import catalogo_ligacoes as ct
-from estructo.modelo.conjuntos_metalicos import GUARDA_CORPO, MARINHEIRO
+from estructo.modelo.conjuntos_metalicos import GUARDA_CORPO, MARINHEIRO, com_o_texto_certo
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.ligacoes_iguais import DO_LUGAR
 
@@ -112,7 +112,7 @@ def abrir(caminho: str | os.PathLike) -> list[Padrao]:
         if not isinstance(d, dict) or d.keys() - nomes or not isinstance(d.get("valores"), dict) or \
                 not all(isinstance(d.get(c), str) for c in ("nome", "codigo", "modelo", "tipo", "id", "figura")):
             raise PadraoInvalido(f"{caminho.name}: há um padrão com dados inválidos")
-        padroes.append(Padrao(**d))
+        padroes.append(Padrao(**{**d, "valores": com_o_texto_certo(d["tipo"], d["valores"])}))
     _LIDOS[caminho] = chave, padroes
     return padroes
 

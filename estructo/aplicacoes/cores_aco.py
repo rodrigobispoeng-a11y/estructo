@@ -16,6 +16,7 @@ from estructo.aco import fabricacao as fb
 from estructo.aplicacoes.listas_aco import ordem
 from estructo.mapa_aproveitamento import FASE, LOTE, LOTES, Classe
 from estructo.modelo import lotes_aco as la
+from estructo.modelo import pecas_detalhadas as pd
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.marcas_fixas import SEPARADOR
 
@@ -70,6 +71,12 @@ def _donos(edificio) -> dict[str, str]:
         for i in c.ids:
             if i not in das_trelicas:
                 saida[i] = next((das_trelicas[j] for j in c.ids if j in das_trelicas), c.principal)
+    for d in edificio.detalhamentos_metalicos:               # a peça que o arquivo traz inteira e tem várias barras (AS.2i e AS.2m)
+        varias = [x for p in d.pecas for x in p.lugares if x.outros and x.elemento_id]
+        vencidos = pd.vencidos(edificio, d) if varias else ()
+        for x in varias:
+            if vencidos.isdisjoint(x.elementos):
+                saida |= dict.fromkeys(x.outros, saida.get(x.elemento_id, x.elemento_id))
     return saida
 
 

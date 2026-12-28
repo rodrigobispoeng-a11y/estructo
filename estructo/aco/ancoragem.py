@@ -349,10 +349,11 @@ def alavanca(a: Ancoragem, g: Grupo, fck: float, v: float, e=(0.0, 0.0)) -> Conf
         ("k8", k8), ("NRk", nrk, "kN"), ("γM", GAMA_CONCRETO)))
 
 
-def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: float = 0.0) -> Conferencia:
+def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: float = 0.0, longe: float = math.inf) -> Conferencia:
     """7.2.2.5: a borda mais fraca entre as que o cortante empurra; todo ele vai na fila de chumbadores junto dela. `direcao` nula (só torção):
     todas as bordas, com o cortante perpendicular a elas. Na borda de que ele se afasta fica só a parcela paralela, com ψα = 2. Com outras bases no bloco,
-    a ruptura que sai de uma leva as que estão entre ela e a borda, e cada uma fica com a sua parte: vale a pior das rupturas que levam esta (D-3554)."""
+    a ruptura que sai de uma leva as que estão entre ela e a borda, e cada uma fica com a sua parte: vale a pior das rupturas que levam esta (D-3554). A borda a
+    `longe` mm ou mais não entra quando há outra mais perto (D-4447)."""
     pior = None
     for k, sinal in ((0, 1), (0, -1), (1, 1), (1, -1)):
         cos = 1.0 if direcao is None else sinal * float(direcao[k])
@@ -361,6 +362,8 @@ def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: fl
             cos, sen, fv = 0.0, 1.0, v * sen
             if fv <= 1e-6 * v:
                 continue
+        if min(g.bordas) < longe <= g.bordas[2 * k + (sinal < 0)]:
+            continue
         lado, trans = (g.bx, g.by) if k == 0 else (g.by, g.bx)
         filas = []                                                                        # (c1, posições ao longo da borda) desta base e das outras
         for pts in (g.pts, *g.vizinhos):
@@ -375,7 +378,8 @@ def borda(a: Ancoragem, g: Grupo, fck: float, h: float, v: float, direcao, e: fl
             pior = Conferencia("Ruptura da borda do concreto", "EN 1992-4, 7.2.2.5", fv, rd, passos=_passos(
                 ("c1", c1, "mm"), ("lf", lf, "mm"), ("V0Rk,c", v0, "kN"), *([("Bases na mesma ruptura", n)] if n > 1 else []),
                 ("Ac", ac, "mm²"), ("A0", a0, "mm²"), ("ψs", ps), ("ψh", ph), ("ψα", pa), ("ψec", pe), ("γM", GAMA_CONCRETO)))
-    return pior
+    # o cortante foge da única borda próxima: valem as de longe
+    return borda(a, g, fck, h, v, direcao, e) if pior is None and longe < math.inf else pior
 
 
 def _da_borda(a: Ancoragem, fck: float, h: float, trans: float, c1: float, filas) -> tuple[float, ...] | None:
@@ -456,7 +460,7 @@ def verificar(b, e) -> list[tuple[str, str, Conferencia]]:
             fv = float(np.linalg.norm(v, axis=1).sum())
         ev = (0.0, 0.0) if direcao is None else (braco * abs(direcao[1]), braco * abs(direcao[0]))
         corte += [do_pior(lambda w: alavanca(a, Grupo(no_bloco, b.bx, b.by, w), b.fck, fv, ev)),
-                  do_pior(lambda w: borda(a, Grupo(no_bloco, b.bx, b.by, w), b.fck, b.altura, fv, direcao, braco))]
+                  do_pior(lambda w: borda(a, Grupo(no_bloco, b.bx, b.by, w), b.fck, b.altura, fv, direcao, braco, max(10 * a.hef, 60 * a.d) if b.em_viga else math.inf))]
     r += [("Concreto", ELEMENTO, x) for x in tracao + corte]
     if tracao and corte:
         bn = max(x.aproveitamento for x in tracao + isolado)

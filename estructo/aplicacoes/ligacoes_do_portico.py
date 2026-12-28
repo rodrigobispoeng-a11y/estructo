@@ -172,6 +172,7 @@ class Lugar:
     baixos: tuple[bool, ...] = ()                    # da que chega às duas mesas dele, em quais `pontas` é a de baixo
     barras: tuple[BarraDoNo, ...] = ()               # do nó de treliça, na ordem de `pecas[1:]` e de `pontas`
     apoio: str = ""                                  # e onde a chapa dele se solda: na mesa ou na alma
+    fim_do_pilar: float | None = None                # `Parametros.fim_do_pilar`; nada quando o pilar segue
     concreto: cb.Concreto | None = None              # a fundação lançada sob a base (MET.20k)
 
     @property
@@ -447,6 +448,50 @@ def _termina_em(lidas, pe) -> bool:
     return any(math.dist(p, pe) < 0.5 and n[2] > 0.9 for q in lidas for p, n in gl._pontas(q))  # noqa: SLF001
 
 
+PILAR_SEGUE = 2000.0            # mm acima da viga: daí em diante o pilar conta como o que segue, porque vai a outro nível
+MESMO_PILAR = 10.0              # mm: até aí as faces do pilar que nasce em cima são as do de baixo
+
+
+def fim_do_pilar(dos, lado: dict | None = None, dif: DoisLados | None = None) -> float | None:
+    """`Parametros.fim_do_pilar` do detalhe destes lugares, do topo da viga do lado 0. O pilar que acaba mais baixo manda: o que serve a ele serve aos outros."""
+    desce = dif.desniveis if dif is not None and lado else (0.0, 0.0)
+    return min((x.fim_do_pilar - (desce[lado[x.pecas]] - desce[0] if lado else 0.0) for x in dos if x.fim_do_pilar is not None), default=None)
+
+
+def _ate_o_fim(e, pilar: str) -> float | None:
+    """mm, do topo da viga ao fim do pilar, de 5 em 5 e para baixo; nada quando ele vai a outro nível. Sobe do lance em que a viga chega, de peça em peça,
+    enquanto a de cima continua a de baixo."""
+    lidas = getattr(gl._LIDAS, "por_id", None) or {}  # noqa: SLF001
+    subindo = lambda q: sorted(gl._pontas(q), key=lambda x: float(x[0] @ e.Z))  # noqa: E731, SLF001
+    nivel = float(e.o @ e.Z)
+    lance = max((q for q in lidas.get(pilar, ()) if float(subindo(q)[0][0] @ e.Z) <= nivel), key=lambda q: float(subindo(q)[0][0] @ e.Z), default=None)
+    if lance is None:
+        return None
+    alto = e.faces(0.0)[1] if e.mesas else 500 * secao(e.q.nome).h
+    while True:
+        ponta = subindo(lance)[1][0]
+        fim = 1000 * float((ponta - e.o) @ e.Z) - alto
+        if fim >= PILAR_SEGUE:
+            return None
+        # só a que sobe mais que a de agora: a peça curta, com o pé e a ponta perto do encontro, não volta à de baixo
+        acima = [(z, q) for qs in lidas.values() for q in qs if (z := float(subindo(q)[1][0] @ e.Z)) > float(ponta @ e.Z) + 0.001 and _continua(lance, q, e.Z)]
+        segue = max(acima, key=lambda x: x[0])[1] if acima else None
+        if segue is None:
+            return 5.0 * math.floor((fim + 0.5) / 5) + 0.0
+        lance = segue
+
+
+def _continua(q, r, sobe) -> bool:
+    """Se a peça `r` começa onde o pilar `q` acaba, com as mesas e a alma no mesmo plano: é o que há atrás dos parafusos."""
+    (ponta, sai), (p, desce) = (max(gl._pontas(q), key=lambda x: float(x[0] @ sobe)), min(gl._pontas(r), key=lambda x: float(x[0] @ sobe)))  # noqa: SLF001
+    if math.dist(p, ponta) > 0.1 or float(sai @ desce) > -math.cos(TORTA) or abs(float(q.R[:, 2] @ r.R[:, 2])) < math.cos(TORTA):
+        return False
+    a, b, h = pf.perfil(q.nome), pf.perfil(r.nome), q.R[:, 2]
+    faces = [sorted(float((c + v * x.R[:, 2]) @ h) for v in gl._faces_em(x, float((c - x.origem) @ x.R[:, 0]))) for x, c in ((q, ponta), (r, p))]  # noqa: SLF001
+    fora = max(abs(float((p - ponta) @ q.R[:, 1])), *(abs(x - y) for x, y in zip(*faces)))
+    return a.forma == b.forma and 1000 * fora <= MESMO_PILAR and b.b >= a.b - 2 * MESMO_PILAR
+
+
 def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     try:
         es = gl._encontros(_obra(edificio, lgm.TOPO, (i, j)), i, j, ler=True)  # noqa: SLF001
@@ -491,7 +536,8 @@ def _na_face(edificio, todas, i: str, j: str) -> Lugar | None:
     pontas = tuple(_na_ponta_da_viga(i, x, s) for x, s in zip(es, sobem))
     de_baixo, duas = no == lgp.MESA and all(baixos), no == lgp.MESA and len(set(baixos)) > 1
     return Lugar((i, j), "" if motivo else no, _t(e.o), (viga, apoio), pontas, motivo, float(round(niveis[0])), forma=2 if duas else int(de_baixo), medidas=medidas,
-                 mesa_de_baixo=de_baixo, baixos=baixos if duas else ())
+                 mesa_de_baixo=de_baixo, baixos=baixos if duas else (),
+                 fim_do_pilar=None if motivo or no == lgp.VIGA else min((f for x in es if (f := _ate_o_fim(x, j)) is not None), default=None))
 
 
 def _topo_do_apoio(e) -> float:
@@ -1381,9 +1427,9 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         um = next(x for x in bloco if not lado[x.pecas])
         if dif:                                             # a diferença que não muda o detalhe não separa os pares (D-4373)
             dif = next((q[4] for q in familias if q[4] and q[0] == um.no and q[4].combina(dif)), dif)
-        familias[(um.no, tipo, um.iguais, um.desnivel, dif, espelho_do_grupo(bloco), um.concreto and (um.concreto.altura, um.concreto.fck), nb.arrumacao(edificio, um), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
+        familias[(um.no, tipo, um.iguais, um.desnivel, dif, espelho_do_grupo(bloco), fim_do_pilar(bloco, lado, dif), um.concreto and (um.concreto.altura, um.concreto.fck), nb.arrumacao(edificio, um), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
-    for (no, tipo, (_no, perfis, *_), _nivel, dif, _espelho, _concreto, _nos, _sem), blocos in familias.items():
+    for (no, tipo, (_no, perfis, *_), _nivel, dif, _espelho, _fim, _concreto, _nos, _sem), blocos in familias.items():
         for juntos in _juntar([e for _b, _l, e in blocos], tolerancia):
             meus = {x.pecas: lado[x.pecas] for k in juntos for bloco, lado, _e in (blocos[k],) for x in bloco}
             deles = [q for pecas, q in itens.items() if pecas in meus]

@@ -195,6 +195,11 @@ def _entrada(leitura: Leitura, lugares: list[lp.Lugar], tipo: str, lado: dict, d
         viga, pilar = (x.barra(k, aco(x.perfis[k])) if x.perfis[k] else None for k in (0, 1))
         p = lt.sugerir_igual_nas_duas(tipo, viga, pilar, apoio=x.no) if x.baixos else \
             lt.sugerir(tipo, viga, pilar, apoio=x.no if x.no in lgp.NO_APOIO else lt.MESA, desnivel=x.desnivel, mesa_de_baixo=x.mesa_de_baixo, cone_outro=x.cone_outro)
+        fim = lp.fim_do_pilar(lugares, lado, dif)
+        try:
+            p = lt.ate_o_topo(p, fim)
+        except lm.LigacaoInvalida:                   # nada cabe abaixo do topo do pilar: entra com as medidas usuais, e o cálculo recusa e diz quanto falta
+            p.fim_do_pilar = fim
         if (c := cb.juntos(q.concreto for q in lugares)) is not None:
             p = cb.sugerir(p, c)
             p.vizinhas = bv.do_detalhe(leitura.edificio, lugares, leitura.lugares, leitura.edificio.ligacoes_projeto)
@@ -260,7 +265,15 @@ def _entrada_da_trelica(leitura: Leitura, lugares: list[lp.Lugar], apoio: lt.Bar
 
 
 def _com_a_outra(p: lt.Parametros, dif: lp.DoisLados, aco: str) -> lt.Parametros:
-    return lp.com_o_outro_joelho(p, dif, aco) if dif.joelhos else lt.sugerir_outra(p, dif.medida(1).barra("Viga", aco), dif.desniveis[1])
+    if dif.joelhos:
+        return lp.com_o_outro_joelho(p, dif, aco)
+    outra = dif.medida(1).barra("Viga", aco), dif.desniveis[1]
+    try:
+        return lt.sugerir_outra(p, *outra)
+    except lm.LigacaoInvalida:
+        if p.fim_do_pilar is None:
+            raise
+        return replace(lt.sugerir_outra(replace(p, fim_do_pilar=None), *outra), fim_do_pilar=p.fim_do_pilar)          # como a primeira viga em `_entrada`
 
 
 def nova(leitura: Leitura, lugares: list[lp.Lugar], tipo: str = "", nomes=()) -> lgp.LigacaoDeProjeto:
@@ -313,8 +326,8 @@ def parecidos(leitura: Leitura, x: lgp.LigacaoDeProjeto, tolerancia: float = lp.
         return []
     ocupados = {tuple(q.pecas) for y in leitura.edificio.ligacoes_projeto if not intocada(y) or y.id == x.id for q in y.lugares}
     ocupados |= {q.pecas for q in dentro}
-    iguais = {q.iguais for q in dentro}
-    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and q.iguais in iguais]
+    iguais, fim = {q.iguais for q in dentro}, lp.fim_do_pilar(dentro)
+    candidatos = [q for q in leitura.lugares if q.calculavel and q.pecas not in ocupados and q.iguais in iguais and q.fim_do_pilar == fim]
     podem = {q.pecas for q in (*dentro, *candidatos)}          # a que tem oposta diferente só entra com ela
     sos = {q[0].pecas for a, b in lp.opostas(leitura.lugares, lp.MESMO_PAINEL) if not lp.iguais(a, b) and not {a[0].pecas, b[0].pecas} <= podem for q in (a, b)}
     candidatos = [q for q in candidatos if q.pecas not in sos]
@@ -585,6 +598,9 @@ def reler(leitura: Leitura, x: lgp.LigacaoDeProjeto, do_portico: bool = False, m
         cb.por_na_entrada(entrada, c)
     if y.no == lgp.EMENDA:
         _acertar_o_outro_lado(entrada, lugares[0])
+    entrada.pop("fim_do_pilar", None)
+    if (fim := lp.fim_do_pilar(lugares, {tuple(q.pecas): q.lado for q in y.lugares}, dif if dois else None)) is not None:
+        entrada["fim_do_pilar"] = fim
     entrada.pop("mesa_de_baixo", None)
     if dif.mesa_de_baixo if dois else lugares[0].mesa_de_baixo:
         entrada["mesa_de_baixo"] = True

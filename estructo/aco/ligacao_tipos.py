@@ -57,6 +57,7 @@ APOIOS = {MESA: "Mesa do pilar", ALMA: "Alma do pilar", VIGA: "Alma de outra vig
 APOIOS_DO_TIPO = {TOPO: (MESA, ALMA, VIGA), SOLDADA: (MESA, ALMA), CHAPA_SIMPLES: (MESA, ALMA, VIGA), CANTONEIRAS: (MESA, ALMA, VIGA), TRELICA: (MESA, ALMA), CHAPAS_DE_MESA: (MESA,),
                   ASSENTO: (MESA, ALMA), SOBRE: (NO_TOPO, NA_MESA_DA_VIGA)}
 DOS_DOIS_LADOS = (TOPO, SOLDADA, CHAPA_SIMPLES, CANTONEIRAS, CHAPAS_DE_MESA)  # os que aceitam outra viga do outro lado do apoio (MET.14g, D-3236)
+COM_FIM_DO_PILAR = (*DOS_DOIS_LADOS, ASSENTO)                # onde o pilar pode acabar junto da viga (D-4423)
 COM_OUTRA = (*DOS_DOIS_LADOS, JOELHO)                        # e o joelho, montado em `ligacao_portico` (AS.4k, D-3697)
 OUTRO = " (outro lado)"
 ENTRE_ENRIJECEDORES = 50.0                                  # mm, o mínimo para soldar os de duas vigas de alturas diferentes
@@ -296,6 +297,7 @@ class Parametros:
     recorte_cima: float = 0.0                               # altura tirada da viga, do topo e do fundo dela; 0 = sem recorte
     recorte_baixo: float = 0.0
     recorte_comprimento: float = 0.0                        # da face da alma de apoio ao fim do recorte
+    fim_do_pilar: float | None = None                       # mm, do topo da viga ao fim do pilar, para cima; nada = ele segue além do nó (D-4423)
     outra_espelhada: bool = False                           # a viga do outro lado é o espelho da que gira 180°: as duas U com as costas do mesmo lado (D-4422)
     travada: bool = False                                   # a viga U com a laje, a telha ou as terças impedindo a torção dela; I não usa (D-3521)
     recorte_raio: float = 0.0                               # do canto de dentro do recorte; 0 = vivo
@@ -555,8 +557,11 @@ def _apoiar(p: Parametros, g: Ligacao) -> float:
     else:
         eixo, alma, mesas, meio = Y, Z, ("mesa superior", "mesa inferior"), _meio_do_apoio(p) * Z
     largura = Y if p.apoio == MESA else X
-    acaba = p.tipo == CHAPAS_DE_MESA and ligacao_mesas().tem_tampa(p)
-    topo = meio + (ligacao_mesas().fim_do_pilar(p) if acaba else H) * eixo
+    com_tampa, fim = p.tipo == CHAPAS_DE_MESA and ligacao_mesas().tem_tampa(p), _fim_do_pilar(p)
+    if fim is not None and fim < p.viga.cunha.faces(0.0)[1] - 1e-4:
+        raise LigacaoInvalida("o topo da viga passa do topo do pilar: suba o pilar até ele")
+    acaba = com_tampa or fim is not None                    # a ponta do pilar fica solta
+    topo = meio + (ligacao_mesas().fim_do_pilar(p) if com_tampa else H if fim is None else min(fim, H)) * eixo
     g.pecas += _tubo_de_apoio(p, H) if apoio_em_tubo(p) else perfil_i(p.pilar, meio - H * eixo, topo, largura, alma, mesas, nome)
     y = largura if p.apoio == MESA else np.cross(alma, eixo)
     z = np.cross(eixo, y)
@@ -564,7 +569,65 @@ def _apoiar(p: Parametros, g: Ligacao) -> float:
     if p.enrijecedores > 0 and p.viga is not None and p.apoio != VIGA:
         for onde, z0 in ligacao_mesas().alturas(p):
             (_enrijecer_a_mesa if p.apoio == MESA else _enrijecer_a_alma)(p, g, onde, z0)
+        if fim is not None:                                 # rente ao topo do pilar não há onde fazer o filete de cima do enrijecedor
+            g.soldas = [q for q in g.soldas if not (q.de.startswith("Enrijecedor") and q.lado[2] > 0 and _ate_onde_vai(g, q) > fim + 1e-4)]
     return _face(p)
+
+
+def _ate_onde_vai(g: Ligacao, q: Solda) -> float:
+    """z da borda de cima do filete na face em que ele se faz."""
+    return max(q.a[2], q.b[2]) + max(q.lado[2], 0.0) * (g.peca(q.de).t / 2 + q.perna / 1000)
+
+
+def _fim_do_pilar(p: Parametros) -> float | None:
+    """m, do meio da viga ao fim do pilar; nada quando ele segue ou não há viga nele."""
+    if p.fim_do_pilar is None or p.tipo not in COM_FIM_DO_PILAR or p.viga is None or p.apoio == VIGA or ligacao_mesas().tem_tampa(p):          # a tampa já diz onde ele acaba
+        return None
+    return p.viga.cunha.faces(0.0)[1] + p.fim_do_pilar / 1000
+
+
+def _conferir_o_fim_do_pilar(p: Parametros, g: Ligacao) -> None:
+    """Todo parafuso e toda solda que chega ao pilar tem de ter o pilar atrás (D-3265)."""
+    fim = _fim_do_pilar(p)
+    if fim is None:
+        return
+    dele = {q.nome for q in g.pecas if q.barra == p.pilar.nome}
+    alto = max((q.centro[2] + lig.borda_minima(q.d) / 1000 for q in g.parafusos if dele & set(q.pecas)), default=-math.inf)
+    if alto > fim + 1e-4:
+        raise LigacaoInvalida(f"o pilar acaba {_inteiro(p.fim_do_pilar)} mm acima do topo da viga, e a fila de cima dos parafusos não tem o pilar atrás dela: "
+                              f"tire a fila ou suba o pilar mais {math.ceil(1000 * (alto - fim) - 1e-6)} mm")
+    # a chapa que se solda ao longo do pilar, e o filete por fora da mesa, que tem a perna dele no pilar
+    alto = max((_ate_onde_vai(g, q) for q in g.soldas if q.na in dele and q.de not in dele), default=-math.inf)
+    if alto > fim + 1e-4:
+        raise LigacaoInvalida(f"o pilar acaba {_inteiro(p.fim_do_pilar)} mm acima do topo da viga, e a solda de cima não tem o pilar atrás dela: "
+                              f"suba o pilar mais {math.ceil(1000 * (alto - fim) - 1e-6)} mm")
+
+
+def ate_o_topo(p: Parametros, fim: float | None) -> Parametros:
+    """`p` sugerida, com o pilar que acaba `fim` mm acima do topo da viga: a chapa de topo que não tem o pilar atrás da fila de cima fica sem ela,
+    com as filas entre as mesas da viga (D-3265)."""
+    if fim is None or p.pilar is None or p.apoio == VIGA or p.viga is None:
+        return p
+    p = replace(p, fim_do_pilar=float(fim))
+    if p.tipo != TOPO:
+        return p
+    d, zs = p.furos.d, sorted({z for _y, z in p.furos.posicoes})
+    topo = 1000 * p.viga.cunha.faces(0.0)[1]
+    if zs[-1] + lig.borda_minima(d) <= topo + fim + 0.1:
+        return p
+    if p.viga.secao.forma in ("TR", "TC"):
+        from estructo.aco import ligacao_viga_u_e_tubo as ut
+        return ut.ate_o_topo(p, topo + fim)
+    borda, entre = 5 * round(1.75 * d / 5 + 0.49), 5 * round(3 * d / 5 + 0.49)
+    (fundo, alto), (tf, _) = p.viga.cunha.no_trecho(0.0, p.t_chapa / 1000), [1000 * t for _b, t in _mesas(p.viga.secao)]
+    dentro = 5 * math.floor((1000 * alto - tf - borda - 10) / 5)
+    ficam = [z for z in zs if z < dentro - entre + 0.1]
+    if dentro - entre - entre >= max(ficam, default=-math.inf) and dentro - entre > (1000 * (fundo + alto) / 2):
+        ficam.append(dentro - entre)                       # a segunda fila da mesa tracionada, no lugar da que saiu
+    if not ficam:
+        raise LigacaoInvalida("não cabem duas filas de parafusos na chapa de topo abaixo do topo do pilar: suba o pilar ou use a chapa simples")
+    ys = sorted({y for y, _z in p.furos.posicoes})
+    return replace(p, sobra_sup=5.0 * math.ceil((p.solda_mesa * 2 ** 0.5 + 5) / 5 - 1e-9), furos=replace(p.furos, posicoes=[(y, float(z)) for z in sorted({*ficam, dentro}) for y in ys]))
 
 
 def chanfros_que_servem(larg: float, comp: float, raio: float) -> tuple[float, float] | None:
@@ -993,6 +1056,7 @@ def sugerir_outra(p: Parametros, viga: Barra | None = None, desnivel: float | No
         casos = {c: (0.0,) * 6 for c in casos}              # o contraventamento de lá se sugere à parte
         na_alma = p.apoio != MESA and (p.tipo == TOPO or p.tipo == CANTONEIRAS and not p.solda_no_apoio)
         o = sugerir(p.tipo, viga, p.pilar, (p.furos_mesa if p.tipo == CANTONEIRAS else p.furos).d if na_alma else 22.2, None, p.apoio, desnivel, p.dentro, na_outra_mesa(p), mesas=p.mesas)
+        o = replace(ate_o_topo(o, None if p.fim_do_pilar is None else p.fim_do_pilar + desnivel - p.desnivel), fim_do_pilar=None)
         o.mesa_de_baixo = False
         o.enrijecedores = p.enrijecedores and o.enrijecedores
         o.solda_na_viga, o.solda_no_apoio = p.solda_na_viga, p.solda_no_apoio
@@ -1337,6 +1401,7 @@ def montar(p: Parametros) -> Ligacao:
         _outro_lado(p, g, montador)
     if p.reforco_pilar > 0:
         ligacao_mesas().reforcar(p, g)
+    _conferir_o_fim_do_pilar(p, g)
     sem_parafusos = p.tipo in (SOLDADA, BASE) or p.portico and not p.portico.parafusada or p.tipo == CANTONEIRAS and p.solda_na_viga and p.solda_no_apoio
     if not sem_parafusos and not g.parafusos and not g.tubos:
         raise LigacaoInvalida("a ligação não tem parafusos")
@@ -1425,7 +1490,8 @@ def _outro_lado(p: Parametros, g: Ligacao, montador) -> None:
     ao longo de Y troca de lado com o eixo, e os momentos em X e Z, de sinal."""
     from estructo.aco import ligacao_viga_u_e_tubo as ut
     o = da_outra(p)                                         # no pilar de mesas diferentes, a que sobra é a dela
-    o = replace(o, pilar=pilar_de_frente(o), mesa_de_baixo=False, viga=replace(o.viga, nome=p.viga.nome))
+    o = replace(o, pilar=pilar_de_frente(o), mesa_de_baixo=False, viga=replace(o.viga, nome=p.viga.nome),
+                fim_do_pilar=None if p.fim_do_pilar is None else p.fim_do_pilar + p.outra.desnivel - p.desnivel)
     b = Ligacao(casos=g.casos)
     try:
         _com_o_contravento(o, b, montador)

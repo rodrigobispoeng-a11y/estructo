@@ -535,6 +535,7 @@ PARAMETROS: dict[str, tuple[Parametro, ...]] = {
     GUARDA_CORPO: (
         Parametro("onde", "No piso metálico", BORDAS_E_ABERTURAS, opcoes=(BORDAS_E_ABERTURAS, SO_BORDAS, SO_ABERTURAS), ajuda="Quando ele é lançado no piso. Fica "
                   "aberto onde a escada chega e onde há outro piso, laje ou pilar."),
+        Parametro("na_central", "Na longarina central", DOIS_LADOS, opcoes=(DOIS_LADOS, NA_ESQUERDA, NA_DIREITA), ajuda="De quem sobe. Os montantes ficam por fora, presos nas pontas dos degraus."),
         _medida("altura", "Altura", 1.10, 0.50, 3.0, ajuda="Do piso, ou da borda dos degraus na vertical, ao topo do corrimão."),
         _medida("vao_poste", "Montantes a cada até", 1.20, 0.30, 3.0),
         _medida("vao_escada", "Na escada, a cada até", 0.80, 0.30, 3.0, ajuda="Na inclinação. A mesa da longarina em U costuma limitar o vão."),
@@ -735,8 +736,8 @@ PARAMETROS[ESCADA_CENTRAL] = (                               # AS.11d
     *_da_escada("bocel"),
     Parametro("t_suporte", "Chapas do suporte", 9.5, "comprimento_armadura", minimo=6.3, maximo=25.0, casas=2, grupo="Degraus", ajuda="As duas em pé, a deitada e a do assento do degrau."),
     replace(*_da_escada("diametro"), opcoes=('1/2"', '5/8"'), se=(), ajuda="Quatro em cada degrau, por baixo."), *_da_escada("aco"),
-    replace(_perfil("longarina", "Longarina", "TR 200 × 150 × 6,30"), ajuda="Tubo quadrado ou retangular."),
-    replace(*_da_escada("t_pe"), padrao=19.0, se=()), replace(*_da_escada("graute"), se=()), replace(*_da_escada("chumbador"), padrao='3/4"', opcoes=('1/2"', '5/8"', '3/4"')),
+    replace(_perfil("longarina", "Longarina", "TQ 200 × 9,50"), ajuda="Tubo quadrado ou retangular."),
+    replace(*_da_escada("t_pe"), padrao=19.0, se=()), replace(*_da_escada("graute"), padrao=20.0, se=()), replace(*_da_escada("chumbador"), padrao='3/4"', opcoes=('1/2"', '5/8"', '3/4"')),
     *_da_escada("t_topo"), replace(*_da_escada("parafuso_topo"), ajuda="Na viga de aço, dos dois lados da longarina."), *_da_escada("permanente", "variavel"))
 
 
@@ -2172,6 +2173,8 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
                 mudou = any(c.id in trocados for c in _tercas_com(edificio, outro))
             elif outro.tipo == VAZAR:                     # AS.9s: dois vãos próximos contam como um só e mudam o que o outro pede
                 mudou = conjunto is not None and conjunto.tipo == VAZAR
+            elif outro.tipo == GUARDA_CORPO and any(x.tipo == ESCADA_CENTRAL and set(outro.base).intersection(x.barras.values()) for x in trocados.values()):
+                mudou = True                                 # AS.11f: os degraus mudam sem mexer na longarina
             elif outro.tipo in (*ENCOSTAM, PISO):            # do piso, o requadro que chega ao de outro (D-3742)
                 minhas = {i for i in outro.barras.values() if outro.tipo != PISO or i in antigas and antigas[i].funcao == bm.REQUADRO}
                 sairam = [b for i, b in antigas.items() if i not in minhas and (i not in agora or _lugar(agora[i]) != _lugar(b))]

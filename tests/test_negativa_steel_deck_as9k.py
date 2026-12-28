@@ -117,20 +117,24 @@ def _duas_ao_lado(**segunda):
 
 
 def test_viga_paralela_as_nervuras():
-    """V4, entre as duas áreas: as barras da primeira, 1/4 do vão de 3 m para cada lado, em 12 m; as vigas de borda ficam sem."""
+    """V4, entre as duas áreas: as barras da primeira, 1/4 do vão de 3 m para cada lado, em 12 m menos as faixas de (5 + 5)/4/8 = 0,3125 m
+    junto dos pilares, com as barras ao longo de V1 e V2 (AS.9l5): 11,375 / 0,20 dá 57; as vigas de borda ficam sem."""
     p, e = _duas_ao_lado()
     a, b = al.do_edificio(e)
     k, = [y for y in a.apoios if y.paralela]
-    assert k.nome == "V4" and (k.antes, k.depois) == (0.75, 0.75) and k.quantos == 61 and (k.phi, k.passo) == (6.3, 0.20)
+    assert k.nome == "V4" and (k.antes, k.depois) == (0.75, 0.75) and k.quantos == 57 and (k.t0, k.t1) == (0.3125, 11.6875) and (k.phi, k.passo) == (6.3, 0.20)
     assert not [y for y in b.apoios if y.paralela]
     assert "D" in _textos(_doc(e, p, "Laje de steel deck - PN1"))
     assert "CORTE D - VIGA AO LONGO DAS CHAPAS" in _textos(_doc(e, p, "Cortes da laje de steel deck"))
 
 
 def test_viga_paralela_com_chapas_atravessadas_do_outro_lado():
-    """Do outro lado as chapas chegam na viga: uma só das áreas arma cada trecho dela."""
+    """Do outro lado as chapas chegam na viga: uma só das áreas arma cada trecho dela, menos as faixas de 0,3125 m junto dos pilares, com as barras de V1 e V2 (AS.9l5)."""
     _p, e = _duas_ao_lado(sentido="Na vertical da vista")
     a, b = al.do_edificio(e)
     na_v4 = sorted((y.t0, y.t1) for x in (a, b) for y in x.apoios if y.nome == "V4")
     assert na_v4 and all(p[1] <= q[0] + 0.06 for p, q in zip(na_v4, na_v4[1:]))
-    assert sum(q - p for p, q in na_v4) == pytest.approx(12.0, abs=0.2)
+    assert sum(q - p for p, q in na_v4) + 2 * 0.3125 == pytest.approx(12.0, abs=0.2)
+    # nas faixas, as de V1 e V2: 3 ø8, com 1,25 m para cada lado, mais que os 0,75 m de ø6,3 a cada 20 cm
+    faixas = [y.barra for y in a.nas_vigas if y.barra.nome in ("V1", "V2") and y.barra.s == pytest.approx(5.0)]
+    assert [(y.quantos, y.phi, y.antes, y.depois) for y in faixas] == [(3, 8.0, 1.25, 1.25)] * 2

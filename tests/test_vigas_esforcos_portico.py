@@ -180,7 +180,7 @@ def test_fissuracao_com_o_portico_usa_o_servico_da_grelha(portal_so_portico):
     vp = next(iter(proc.vigas.values()))
     assert vp.ok, vp.erro
     assert not vp.esforco.do_tipo(ELS_FREQ)                         # o pórtico só traz o ELU
-    servico = pv.esforco_de_servico(proc, vp.viga_id, vp, 1)
+    servico = pv.esforco_de_servico(proc, vp.viga_id, vp, 1, proj, ed)
     grelha = lt.esforco_do_solver(proc.snapshot, proc.resultados, proc.combinacoes, vp.viga_id, ocorrencia=1,
                                   eixo=vp.entrada.eixo)
     freq = grelha.do_tipo(ELS_FREQ)

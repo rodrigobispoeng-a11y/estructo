@@ -220,8 +220,9 @@ def test_a_chapa_das_abas_livres_divide_a_forca():
     meio, livres = (sum(v for k, v in planos.items() if k[0] == q) for q in "ML")
     assert 2 * meio + livres == pytest.approx(200.0, rel=0.03)
     assert all(v == pytest.approx(25.0, rel=0.15) for v in planos.values())
-    # presas pelas duas abas, Ct = 1 e um furo em cada aba: An = 2·1148 − 4·7,94·23,05 = 1.564 mm²; Rd = 1564·400/1,35 = 463 kN
-    assert list(_da_norma(r, ec.SECAO_LIQUIDA).values()) == pytest.approx([463.4] * 2, rel=0.005)
+    # presas pelas duas abas, Ct = 1 e um furo em cada aba: furo-padrão de 19,05 + 1,5 e mais 2 = 22,55 mm (5.2.4.1). An = 2·1148 −
+    # 4·7,94·22,55 = 1.580 mm²; Rd = 1580·400/1,35 = 468 kN
+    assert list(_da_norma(r, ec.SECAO_LIQUIDA).values()) == pytest.approx([468.1] * 2, rel=0.005)
     leva = {v.elemento: v.conferencia.sd for v in r.verificacoes if v.conferencia.titulo == ec.CHAPA_TRACIONADA}
     assert sum(leva.values()) == pytest.approx(200.0, rel=0.02) and set(leva) == {ec.NO_MEIO, ec.NAS_LIVRES}
 
@@ -231,20 +232,20 @@ def _da_norma(r: lm.Resultado, titulo: str) -> dict[str, float]:
 
 
 def test_a_secao_liquida_das_cantoneiras_reprova_o_que_a_malha_quase_passa():
-    """Duas L 3" × 5/16" (1.148 mm² cada, xg = 22 mm) em A572 Gr. 50, com 6 parafusos de 19,05 a cada 60 mm: An = 2·1148 − 2·7,94·(19,05 + 2 + 2) = 1.930 mm²,
-    ℓc = 300 mm, Ct = 1 − 22/300 = 0,927 (5.2.5 c) e Nt,Rd = 0,927·1930·450/1,35 = 596 kN. Com 650 kN não atende, e a malha ainda leva mais de 99 % da carga."""
+    """Duas L 3" × 5/16" (1.148 mm² cada, xg = 22 mm) em A572 Gr. 50, com 6 parafusos de 19,05 a cada 60 mm: An = 2·1148 − 2·7,94·(19,05 + 1,5 + 2) = 1.938 mm²,
+    ℓc = 300 mm, Ct = 1 − 22/300 = 0,927 (5.2.5 c) e Nt,Rd = 0,927·1938·450/1,35 = 599 kN. Com 650 kN não atende, e a malha ainda leva mais de 99 % da carga."""
     p = _duas(casos={"T": (650.0,)})
     p.viga.aco, p.t_chapa, p.furos.classe = ACO, 31.5, "ASTM A490"
     p.furos.posicoes = [(35.0 + 60 * i, p.furos.posicoes[0][1]) for i in range(6)]
     r = _calcular(p)
     rd = _da_norma(r, ec.SECAO_LIQUIDA)
-    assert len(rd) == 2 and list(rd.values()) == pytest.approx([596.0] * 2, rel=0.01)
+    assert len(rd) == 2 and list(rd.values()) == pytest.approx([598.7] * 2, rel=0.005)
     assert not r.ok and r.casos[0].fator > 0.99
 
 
 def test_as_chapas_tracionadas_se_conferem_no_furo():
-    """Sem a chapa de cima, a do meio leva os 200 kN: 120 × 19 mm em A36: Ag = 2.280 mm², Ae = (120 − 23,05)·19 = 1.842, abaixo de 0,85·Ag = 1.938; Rd = min(2280·250/1,1;
-    1842·400/1,35) = min(518; 546) = 518 kN. Na compressão nada disso se confere."""
+    """Sem a chapa de cima, a do meio leva os 200 kN: 120 × 19 mm em A36: Ag = 2.280 mm², Ae = (120 − 22,55)·19 = 1.852, abaixo de 0,85·Ag = 1.938; Rd = min(2280·250/1,1;
+    1852·400/1,35) = min(518; 549) = 518 kN. Na compressão nada disso se confere."""
     p = _duas(casos={"T": (200.0,), "C": (-200.0,)})
     p.aco_chapa, p.t_chapa = A36, 19.0
     v = [v for v in _calcular(p).verificacoes if v.conferencia.titulo in (ec.CHAPA_TRACIONADA, ec.SECAO_LIQUIDA)]

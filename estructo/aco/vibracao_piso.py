@@ -260,6 +260,7 @@ def _vizinhas(a: _Linha, todas, de: float, ate: float, fim: float) -> tuple[floa
 def do_edificio(edificio, v: dict, faces, q, d) -> DaArea:
     """A pior situação de cada verificação na área de valores `v`; `q`: as cargas por área; `d`: os dados da chapa no catálogo."""
     from estructo.aco import laje_mista as lm
+    from estructo.modelo import aberturas_piso as ap
     from estructo.modelo import produtos_fechamento as pr
     from estructo.unidades import formatar_numero as num
     r, uso = DaArea(), USOS.get(v["vibracao"])
@@ -286,6 +287,9 @@ def do_edificio(edificio, v: dict, faces, q, d) -> DaArea:
                        "e máquinas pedem análise dinâmica (I.1.3).")
     if r.na_fachada:
         r.notas.append(f"Presas à fachada, sem verificação da vibração: {', '.join(dict.fromkeys(r.na_fachada))}.")
+    vaos = dict.fromkeys(n for face in faces for x in face.domos if x.classe != ap.SEM_REFORCO for n in x.juntos)
+    if r.itens and vaos:
+        r.sem_verificar.append(f"a vibração com {', '.join(vaos)}: a conta é a do piso inteiro, sem os vãos")
     if not r.itens and not r.sem_verificar:
         r.sem_verificar.append("a vibração: nenhuma viga de aço da área tem vão entre pilares ou outras vigas")
     r.sem_verificar, r.notas = list(dict.fromkeys(r.sem_verificar)), list(dict.fromkeys(r.notas))

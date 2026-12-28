@@ -89,16 +89,16 @@ def posicoes(edificio) -> list[Posicao]:
     vale a maior."""
     saida: dict[tuple, Posicao] = {}
     for c, v, face in _com_a_carga(edificio):
-        comprimento, largura = float(face.s[-1]), float(face.regiao.bounds[2])
+        largura = float(face.regiao.bounds[2])
         trechos = []
         for f in csd.faixas(face):
-            s = [min(max(a.s, 0.0), comprimento) for a in f.apoios]
-            trechos += [(a, max(f.t0, a.t0), min(f.t1, a.t1), k) for a, k in zip(f.apoios, fatores(s, comprimento, v["contato_vao"] / 2))]
+            trechos += [(a, max(f.t0, a.t0), min(f.t1, a.t1), k) for a, k in zip(f.apoios, fatores(f.posicoes, f.comprimento, v["contato_vao"] / 2))]
         lado = sorted(face.paralelas, key=lambda a: a.s)
         for i, a in enumerate(lado):                                          # ao longo das nervuras a laje também a alcança
             outros = [abs(b.s - a.s) for b in lado if abs(b.s - a.s) > fc.NA_LINHA]
             livre = max((q for q, ponta in ((a.s, i == 0), (largura - a.s, i == len(lado) - 1)) if ponta), default=0.0)
             trechos.append((a, a.t0, a.t1, 1.0 + max(0.0, livre - v["contato_traves"] / 2) / min(outros) if outros else 1.0))
+        trechos += [(a, a.t0, a.t1, 1.0) for a in face.barrotes]              # AS.9s: as do requadro, ao longo das nervuras, com a laje de um lado só
         for a, de, ate, k in trechos:
             peca, eixo = a.peca(edificio)
             x0, x1 = a.no_eixo(de, ate)

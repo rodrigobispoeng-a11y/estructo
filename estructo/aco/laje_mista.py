@@ -423,8 +423,6 @@ def do_edificio(edificio, gama: float = 25.0) -> list[DoEdificio]:
                 piores[x.fase, x.nome] = x
         barras = max((laje.distribuicao for laje in lajes if laje.distribuicao is not None), key=lambda b: b.area, default=None)
         da_carga = [cc.nota(carga, barras, [x for x in piores.values() if x.fase == cc.FASE])] if carga is not None and lajes else []
-        concreto = sorted({a.nome for face in faces for a in (*face.donos, *face.paralelas) if not a.peca(edificio)[0].perfil}) if carga is not None else []
-        faltou += [f"a carga concentrada em {', '.join(concreto)}: a viga de concreto não a recebe"] if concreto else []
         vibra = vp.do_edificio(edificio, v, faces, q, d)
         saida.append(DoEdificio(
             c.id, c.nome, produto.nome, variante.nome, v["laje"], v["escoras"], tuple(sorted(piores.values(), key=lambda x: ((CONCRETAGEM, SERVICO, cc.FASE).index(x.fase), -x.aproveitamento))) + tuple(vibra.itens),

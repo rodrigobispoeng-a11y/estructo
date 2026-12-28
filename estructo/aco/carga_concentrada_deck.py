@@ -53,8 +53,8 @@ def dos_valores(v: dict) -> Carga | None:
 def nota(c: Carga, barras: Distribuicao | None, itens) -> str:
     """O que a laje diz da carga. `itens`: as verificações dela, da área toda."""
     texto = f"Carga de {num(c.forca, 1)} kN em {num(100 * c.ao_longo, 0)} × {num(100 * c.atraves, 0)} cm, na pior posição de cada vão, " \
-            f"{'com' if c.com_a_sobrecarga else 'sem'} a sobrecarga. A punção junto de borda livre ou de vão não entra. Ela também vai às vigas de apoio e aos pilares de aço, no relatório Perfis de aço; "\
-            "a fundação e as peças de concreto não a recebem."
+            f"{'com' if c.com_a_sobrecarga else 'sem'} a sobrecarga. A punção junto de borda livre ou de vão não entra. Ela também vai às vigas de apoio, aos pilares e às "\
+            "fundações."
     if not itens:
         return texto
     if barras is not None:

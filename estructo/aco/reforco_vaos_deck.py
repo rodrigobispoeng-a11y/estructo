@@ -6,7 +6,7 @@ faixas e o vão resistiam juntos. Nas bordas de través, barras em cima da fôrm
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from estructo.aco import armadura_laje_mista as al
 from estructo.aco import laje_mista as lm
@@ -152,4 +152,6 @@ def da_area(edificio, v: dict, face, cobrimento: float, tela: str, gama: float) 
         except ValueError:
             d = ct.DadosDeck()                               # o aviso do catálogo sai na verificação da laje
         saida.append(dimensionar(x.juntos, x.grupo, ap.entre_vigas(x, face.donos), face.regiao.bounds[2], produto, d, variante.peso, v["laje"], v["fck"], cobrimento, tela, qd))
+    if v["carga_concentrada"]:                               # `qd` é só por área
+        saida = [replace(r, avisos=(*r.avisos, f"{', '.join(r.nomes)}: a carga concentrada não entra na armadura em volta do vão")) for r in saida]
     return saida

@@ -532,7 +532,7 @@ class JanelaPerfilMEF(QWidget):
             k = int(np.argmax(dona == i))
             t = min(c.t, 0.02) if c.ligacao else c.t
             pecas.append(SimpleNamespace(nome=f"{c.nome} {i}", normal=malha.eixos[k, 2], t=t, grupo=lm.PERFIL, poligonos=(np.zeros((1, 3)),), barra="solda" if c.ligacao else ""))
-        g = SimpleNamespace(pecas=pecas, parafusos=(), soldas=(), base=None, raios=raios or {}, redondos=(), presas={}, inteiras={})
+        g = SimpleNamespace(pecas=pecas, parafusos=(), calcos=(), soldas=(), base=None, raios=raios or {}, redondos=(), presas={}, inteiras={})
         return vl.corpos(g, malha.nos, malha.quads[uma], dona[uma], u, escala), dona
 
     def _raios(self) -> dict[str, cc.Curva]:

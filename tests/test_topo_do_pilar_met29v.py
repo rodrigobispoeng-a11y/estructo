@@ -305,3 +305,39 @@ def test_com_o_tubo_que_nao_cabe_de_um_lado_so_a_lista_tambem_sai(perfis, desce)
     for x in dois:
         with pytest.raises(lm.LigacaoInvalida, match="suba o pilar até ele" if desce else "suba o pilar mais"):
             lt.montar(gd.ler(x.entrada))
+
+
+# --- os tipos que entraram depois -----------------------------------------------------------------------------------------
+def test_o_assento_tambem_aceita_o_pilar_que_acaba():
+    """O assento fica embaixo da viga, e a trava, em cima dela, no pilar: rente ao topo a trava é recusada, e tirá-la é escolha de quem projeta, porque ela segura a viga contra
+    o tombamento. Sem ela só a ponta do pilar muda, que fica solta, e a carga desce toda."""
+    p = lt.ate_o_topo(entrada(lt.ASSENTO), 0.0)
+    with pytest.raises(lm.LigacaoInvalida, match="suba o pilar mais"):
+        lt.montar(p)
+    p = replace(p, assento=replace(p.assento, trava="sem"))
+    g = lt.montar(replace(p, casos={"A": (0.0, 0.0, -60.0, 0.0, 0.0, 0.0)}))
+    assert max(float(np.concatenate(q.poligonos)[:, 2].max()) for q in g.pecas if q.barra == "Pilar") == pytest.approx(MEIA)
+    assert [x.origem[2] < 0 for x in g.extremos if x.barra == "Pilar"] == [True]
+    r = lm.calcular(g, rigidez=False)
+    assert r.casos[0].reacoes.reshape(-1, 6)[:, :3].sum(axis=0) == pytest.approx([0, 0, 60.0], abs=0.01)
+
+
+def test_as_chapas_de_mesa_pedem_pilar_e_com_tampa_quem_manda_e_ela():
+    p = replace(entrada(lt.CHAPAS_DE_MESA), fim_do_pilar=0.0)
+    with pytest.raises(lm.LigacaoInvalida, match="suba o pilar mais"):
+        lt.montar(p)                                         # a chapa de cima e o cordão dela ficam acima da viga
+    alto = lambda g: max(float(np.concatenate(q.poligonos)[:, 2].max()) for q in g.pecas if q.barra == "Pilar")  # noqa: E731
+    assert alto(lt.montar(replace(p, fim_do_pilar=60.0))) == pytest.approx(MEIA + 0.060)
+    com = lt.ligacao_mesas().sugerir(p.viga, p.pilar, tampa=True)
+    com.casos = p.casos
+    assert alto(lt.montar(com)) == alto(lt.montar(replace(com, fim_do_pilar=200.0))) == pytest.approx(MEIA - com.mesas.tampa / 1000)
+
+
+def test_a_calculadora_tem_o_campo_no_assento_e_nao_com_a_tampa(calc):  # noqa: F811
+    tipo = lambda t: calc.tipo.setCurrentIndex(calc.tipo.findData(t))  # noqa: E731
+    tipo(lt.ASSENTO)
+    calc.fim_do_pilar.setValue(0.0)
+    assert not calc.fim_do_pilar.isHidden() and calc.dados().fim_do_pilar == 0.0
+    tipo(lt.CHAPAS_DE_MESA)
+    calc.chapas_de_mesa.com_tampa.setChecked(True)
+    assert calc.fim_do_pilar.isHidden() and calc.dados().fim_do_pilar is None

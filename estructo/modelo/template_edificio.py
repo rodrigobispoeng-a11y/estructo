@@ -55,7 +55,7 @@ def do_projeto(projeto: Projeto | None, edificio: Edificio) -> TemplateEdificio:
     copia.numeracao_metalica, copia.casos_ignorados = [], []      # AS.2 e AS.1
     copia.organizacao_metalica = _so_as_buscas(copia.organizacao_metalica)      # AS.8b: lotes e fases são da obra; as buscas, do escritório
     copia.barras_metalicas, copia.conjuntos_metalicos, copia.vistas_trabalho = [], [], []            # MET.20c e MET.20d
-    copia.nos_metalicos = []           # MET.20g
+    copia.nos_metalicos, copia.cargas_de_plano = [], []            # MET.20g e MET.35
     copia.vistas_desenho = []          # MET.22g
     copia.ponte_tekla = {}             # nem as peças no modelo do Tekla (TK.2b)
     copia.eixos = []                   # nem os eixos de locação (J.3i)
@@ -149,6 +149,7 @@ def ler(caminho: str | os.PathLike) -> TemplateEdificio:
         bruto.pop(campo, None)
     bruto["organizacao_metalica"] = _ler_buscas(bruto.get("organizacao_metalica"))        # AS.8b
     bruto.pop("nos_metalicos", None)
+    bruto.pop("cargas_de_plano", None)
     bruto.pop("vistas_trabalho", None)
     bruto.pop("vistas_desenho", None)
     bruto.pop("ponte_tekla", None)

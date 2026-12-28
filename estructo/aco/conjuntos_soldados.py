@@ -112,7 +112,7 @@ def no_lugar(c, secao, pontos):
     p, eixos = np.array(c.afunilado(retos), float), c.eixos_dos_cortes(secao)
     for _ in range(6 if c.variacao else 1):                  # o corte inclinado muda a abscissa, e com ela a altura
         s = [no_corte(c, eixos, r[0], q[1], q[2]) for r, q in zip(retos, p)]
-        p = np.array(c.afunilado(np.column_stack([s, retos[:, 1:]])), float)
+        p = np.array(c.afunilado(np.column_stack([s, retos[:, 1:]]), retos), float)
     return p
 
 
@@ -159,7 +159,8 @@ _EXATAS = Guardados(1 << 13)                      # MT.1
 def chapa_exata(edificio, c: ps.ChapaMetalica) -> px.ChapaExata:
     """A chapa como sai do corte, no retângulo menor. Aquele em que todos os cantos ficam em múltiplos de 5 mm passa na
     frente se tiver até o dobro da área: é nele que a chapa se cota (MET.22b11). Duas chapas iguais,
-    viradas, giradas ou espelhadas pela outra face, dão a mesma. A xadrez tem um lado só (AS.6): a espelhada é outra, e o
+    viradas, giradas ou espelhadas pela outra face, dão a mesma. A recortada em volta do chumbador (D-3559)
+    fica de esquadro com as bordas. A xadrez tem um lado só (AS.6): a espelhada é outra, e o
     contorno é o de quem olha a face de cima."""
     if c.calandrada:
         return _calandrada(c)
@@ -207,7 +208,7 @@ def _exata(c: ps.ChapaMetalica, pontos: list, furos: list, em_bisel: list, escar
             chave = (round(a * b / 100.0), a < b - 0.05, de_tras, tuple(contorno[k:] + contorno[:k]), os_furos, tuple(sorted(os_biseis)), *feito)
             achadas.append((chave, a, b, espelho, girar))
     menor = min(x[0][0] for x in achadas)
-    melhor = min(achadas, key=lambda x: (x[0][0] > 2.0 * menor or any(abs(w - 5 * round(w / 5)) > 0.11 for q in x[0][3] for w in q), x[0]))
+    melhor = min(achadas, key=lambda x: (x[0][0] > 2.0 * menor or any(abs(w - 5 * round(w / 5)) > 0.11 for q in x[0][3] for w in q), -_de_esquadro(x[0], menor), x[0]))
     (_area, _deitada, _de_tras, contorno, os_furos, os_biseis, *resto), a, b, espelho, girar = melhor
     exata = px.ChapaExata("", round(a, 1), round(b, 1), float(c.espessura), c.aco, contorno, os_furos, biseis=os_biseis,
                            **({"prefixo": PREFIXO_DA_GRADE, "cheio": c.cheio, "grade": f"{c.grade}, portantes de {1000 * _ao_longo(c):.0f}"} if c.grade else
@@ -221,6 +222,17 @@ def _exata(c: ps.ChapaMetalica, pontos: list, furos: list, em_bisel: list, escar
     return replace(exata, dobras=dobras, linhas_de_dobra=dobras, bordas=bordas, oblongos=oblongos, escareados=escareados, vazios=vazios,
                    dobra=(secao := _secao_da_dobra(c, pontos, trabalho[0], espelho, girar)),
                    secoes=() if secao or not dobras else _secoes_das_dobras(c, pontos, trabalho[0], espelho, girar))
+
+
+def _de_esquadro(chave, menor: float) -> int:
+    """mm de bordas na horizontal ou na vertical na chapa com recorte, por onde ele se mede, se o retângulo não passa do menor em mais de 10 %; 0 nas outras."""
+    q = np.array(chave[3], float)
+    d = np.roll(q, -1, 0) - q
+    vira = d[:, 0] * np.roll(d[:, 1], -1) - d[:, 1] * np.roll(d[:, 0], -1)
+    if chave[0] > 1.1 * menor or not vira.min() < -1.0 or not vira.max() > 1.0:
+        return 0
+    n = np.linalg.norm(d, axis=1)
+    return round(float(n[np.abs(d).min(1) < 0.11].sum()))
 
 
 def _trabalho(c: ps.ChapaMetalica, n: int, virado: bool, escareados=()) -> tuple:
@@ -338,6 +350,7 @@ class _Parte:
     solta: object = None                             # o `fabricacao.Conjunto` dela: a forma é a mesma na solta e na soldada
     tubo: object = None                              # MET.34d: o `fabricacao.Conjunto` do tubo com ponta fora do esquadro
     curva: object = None                             # AS.4c: (`peca_curva.CurvaDaPeca`, a origem e os eixos dela no edifício)
+    recortes: tuple = ()                             # os do `fabricacao.Conjunto` de onde o perfil veio, nos eixos dele
 
 
 def _da_chapa(edificio, c: ps.ChapaMetalica) -> _Parte:
@@ -373,7 +386,7 @@ def _do_conjunto(c) -> list[_Parte]:
                     vazios=[(k, a @ R.T + T) for k, a in vazios],
                     rasgos=[(R @ np.array(a) + T, R @ np.array(b) + T, R @ np.array(n), w) for a, b, n, w in c.rasgos],
                     solta=c if c.funcao == CANTONEIRA else None, tubo=c if gt.do_conjunto(c) else None,
-                    curva=None if c.curva is None else (c.curva, T, R))]
+                    curva=None if c.curva is None else (c.curva, T, R), recortes=c.recortes)]
     for q in c.partes:
         chapa = q.chapa
         saida.append(_Parte(pd.CHAPA, "", q.aco, [f @ R.T + T for f in faces_da_parte(q)], [furo(f) for f in q.furos], chapa.forma, chapa.t, c.elemento_id))

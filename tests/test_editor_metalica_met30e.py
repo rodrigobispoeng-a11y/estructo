@@ -28,13 +28,13 @@ from estructo.desenho import projecao_metalica as pj
 
 def _vaos(v) -> list[float]:
     """Entre uma ponta de trecho e o começo do seguinte (m do documento)."""
-    c = [x for x, _s in v["passos"]]
+    c = [x for x, _s in pj.passos_da_peca(v)]
     return [b - a for a, b in zip(c[1::2], c[2::2])]
 
 
 def _tirados(v) -> list[float]:
     """Quanto da peça sai em cada interrupção (mm dela)."""
-    c = sorted(x for _c, x in v["passos"])
+    c = sorted(x for _c, x in pj.passos_da_peca(v))
     return [b - a for a, b in zip(c[1::2], c[2::2])]
 
 

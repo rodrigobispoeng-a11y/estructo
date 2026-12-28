@@ -1,8 +1,8 @@
 """Capturas da calculadora «Ligação metálica», com o 3D composto na janela: placa de base (MET.14b), nó de treliça (MET.14c),
 chumbadores em J, parabolt e químico (MET.10d), rigidez com flambagem (MET.15), viga na alma e em outra viga (MET.14f), a animação (MET.13c) e os
-enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i), os contraventamentos (MET.14j e MET.14j2) e a viga em assento ou por cima do apoio (MET.14k e MET.14k2).
+enrijecedores e cortes livres (MET.13d), as chapas de mesa (MET.14i), os contraventamentos (MET.14j e MET.14j2), a viga em assento ou por cima do apoio (MET.14k e MET.14k2) e as emendas (MET.14l).
 
-Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra|contra_dois|contra_base_dois|contorno|gif_contra_dois|assento|gif_assento|assento2|gif_assento2. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
+Uso: python tools/bench/capturar_ligacao_metalica.py <pasta de saída> base|trelica|banzo|apoios|dois_lados|portico|variavel|chumbadores|rigidez|animacao|cargas|editar_carga|livres|mesas|gif_mesas|contra_canto|contra_base|contra_redonda|cruzamento|gif_contra|contra_dois|contra_base_dois|contorno|gif_contra_dois|assento|gif_assento|assento2|gif_assento2|emendas|gif_emendas. Sem tela (Linux): xvfb-run -a -s "-screen 0 1920x1200x24".
 """
 from __future__ import annotations
 
@@ -20,11 +20,13 @@ from estructo.aco import ancoragem as anc  # noqa: E402
 from estructo.aco import base_pilar as bp  # noqa: E402
 from estructo.aco import ligacao_assento as ass  # noqa: E402
 from estructo.aco import ligacao_contravento as cv  # noqa: E402
+from estructo.aco import ligacao_emendas as emd  # noqa: E402
 from estructo.aco import ligacao_mesas as ms  # noqa: E402
 from estructo.aco import ligacao_portico as po  # noqa: E402
 from estructo.aco import ligacao_tipos as lt  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_assento as ca  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_contravento as cx  # noqa: E402
+from estructo_ui.janelas import calculadora_ligacao_emendas as ce  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_livres as cl  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_mesas as cm  # noqa: E402
 from estructo_ui.janelas import calculadora_ligacao_metalica as cj  # noqa: E402
@@ -39,6 +41,24 @@ ASSENTOS = (("cantoneira", ca.ASSENTO, cj.VON_MISES), ("console", ca.ASSENTO, cj
 
 ASSENTOS_2 = (("topo-duas", ca.PASSAGEM, cj.VON_MISES), ("topo-duas-outra", ca.PASSAGEM, ""), ("sobre-viga-duas", ca.PASSAGEM, ""), ("console-inclinado", ca.ASSENTO, cj.VON_MISES),
               ("topo-inclinado", ca.PASSAGEM, cj.VON_MISES))       # MET.14k2
+
+
+EMENDAS = (("pilar", ce.EMENDA, cj.VON_MISES), ("pilar-calcos", ce.EMENDA, ""), ("pilar-duplas", ce.EMENDA, ""), ("pilar-chapas", ce.EMENDA, cj.VON_MISES), ("cantoneira", ce.EMENDA, cj.VON_MISES),
+           ("traspasse", ce.EMENDA, ""))                    # MET.14l
+
+
+def montar_a_emenda(c, nome: str) -> None:
+    """A emenda `nome` de `EMENDAS`, pelas escolhas da tela."""
+    q, por = c.emenda, lambda w, dado: w.setCurrentIndex(w.findData(dado))
+    por(c.tipo, lt.EMENDA_PILAR if nome.startswith("pilar") else lt.EMENDA_L)
+    if c.tipo.currentData() == lt.EMENDA_L:
+        por(q.barra, emd.TRASPASSE if nome == "traspasse" else emd.L_FORA)
+        return
+    por(q.como, emd.CHAPAS if nome == "pilar-chapas" else emd.TALAS)
+    por(q.mesas, emd.DUPLAS if nome == "pilar-duplas" else emd.FORA)
+    q.encostadas.setChecked(nome != "pilar-duplas")
+    for w, perfil in zip((c.viga, c.pilar), {"pilar-calcos": ("W 310 × 38,7", "W 310 × 52,0"), "pilar-duplas": ("W 310 × 97,0",) * 2, "pilar-chapas": ("W 250 × 73,0", "W 310 × 97,0")}.get(nome, ("W 250 × 73,0",) * 2)):
+        w.setCurrentText(perfil)
 
 
 def montar_o_assento(c, nome: str) -> None:
@@ -328,6 +348,55 @@ def main(saida: Path, qual: str) -> None:
             c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
             gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
         gif.salvar(saida / "met-14k-assento.gif")
+        os._exit(0)
+    if qual.startswith("emendas"):                          # MET.14l; «emendas:nome» para uma só
+        for nome, item, vista in EMENDAS:
+            if qual not in ("emendas", f"emendas:{nome}"):
+                continue
+            c.modos.setCurrentIndex(0)
+            montar_a_emenda(c, nome)
+            if not c.atualizar_previa():
+                raise SystemExit(f"{nome}: {c.erro.text()}")
+            c.escolher_item(item)
+            foto(f"met-14l-{nome}-modelagem")
+            if vista:
+                if not c.calcular():
+                    raise SystemExit(f"{nome}: {c.erro.text()}")
+                c.ver(vista)
+                foto(f"met-14l-{nome}-verificacao")
+                c.exportador.exportar_pdf(str(saida / f"met-14l-{nome}-memorial.pdf"))
+        os._exit(0)
+    if qual == "gif_emendas":                               # MET.14l: as escolhas na tela, uma a uma, até o resultado
+        from tools.bench.gif_da_janela import Gif
+        q, gif = c.emenda, Gif(app, c, c.vista)
+
+        def mostra(legenda: str, espera: float = 1.8) -> None:
+            if not c.atualizar_previa():
+                raise SystemExit(c.erro.text())
+            c.escolher_item(ce.EMENDA)
+            gif.quadro(legenda, espera)
+        montar_a_emenda(c, "pilar")
+        mostra("Emenda de pilar: talas por fora das mesas e na alma")
+        q.mesas.setCurrentIndex(q.mesas.findData(emd.DUPLAS))
+        mostra("Talas por fora e por dentro: parafuso em corte duplo")
+        q.mesas.setCurrentIndex(q.mesas.findData(emd.FORA))
+        montar_a_emenda(c, "pilar-calcos")
+        mostra("Alturas diferentes: o programa põe os calços")
+        montar_a_emenda(c, "pilar-chapas")
+        mostra("Famílias diferentes: chapas de topo soldadas")
+        for barra, legenda in ((emd.L_FORA, "Emenda de cantoneira: cobrejunta por fora"), (emd.L_DUPLA, "Cantoneira por dentro e chapas por fora"), (emd.TRASPASSE, "Traspasse, uma barra por dentro da outra")):
+            c.tipo.setCurrentIndex(c.tipo.findData(lt.EMENDA_L))
+            q.barra.setCurrentIndex(q.barra.findData(barra))
+            mostra(legenda)
+        q.barra.setCurrentIndex(q.barra.findData(emd.L_FORA))
+        if not c.calcular():
+            raise SystemExit(c.erro.text())
+        c.deformada.setCurrentIndex(c.deformada.findData(cj.AMPLIADA))
+        c._preparar_animacao()
+        for k in range(21):
+            c._no_instante(cj.SUBIDA * k / 20 * (1 - 1e-9))
+            gif.quadro("Resultado: a carga cresce até a de cálculo", 2.0 if k == 20 else 0.1)
+        gif.salvar(saida / "met-14l-emendas.gif")
         os._exit(0)
     if qual == "gif_assento2":                              # MET.14k2: as escolhas na tela, uma a uma, até o resultado
         from tools.bench.gif_da_janela import Gif

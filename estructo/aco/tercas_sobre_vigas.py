@@ -110,8 +110,8 @@ def verificar(n, enrijecida: str, leitor) -> dict[str, Verificacao]:
     s, gira = montar(n, enrijecida, leitor), n.trecho is not None
 
     def conta(na_terca: bool, a_forca_fica: bool = True) -> dict[str, Verificacao]:
-        return {**tv.verificar(s, *(n.forcas[:, :, q] for q in range(3)), n.nomes, tv.NoApoio(tuple(q.reserva for q in n.pontas), n.na_ponta, na_terca, a_forca_fica, 1000 * min(n.ate_a_ponta))),
-                **n.furadas}
+        no = tv.NoApoio(tuple(q.reserva for q in n.pontas), n.na_ponta, na_terca, a_forca_fica, 1000 * min(n.ate_a_ponta), tuple(1000 * x for x in n.vizinhas))
+        return {**tv.verificar(s, *(n.forcas[:, :, q] for q in range(3)), n.nomes, no), **n.furadas}
     r = conta(gira)
     if _maior(r) <= 1.0 or n.so_na_terca and NA_TERCA in r:
         return r

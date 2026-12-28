@@ -134,6 +134,7 @@ class Base:
     dx: float = 0.0                                         # mm, do centro da placa ao do bloco
     dy: float = 0.0
     vizinhas: tuple[tuple[AoLado, ...], ...] = ()           # as bases ao lado, em cada nó que usa este detalhe
+    em_viga: bool = False                                   # chapa na face de uma viga ou de um pilar: a ponta distante dele não rompe com o cortante (D-4447)
 
     @property
     def razao_areas(self) -> float:

@@ -75,6 +75,16 @@ def test_o_que_a_laje_toca_e_o_que_o_geos_diz():
     assert 1000 < total < 8000
 
 
+def test_a_conta_que_falha_no_meio_nao_fica_guardada(monkeypatch):
+    laje, viga = ((0.0, 0.0), (4.0, 0.0), (4.0, 3.0), (0.0, 3.0)), ((-1.0, -0.1), (5.0, -0.09), (5.0, 0.11), (-1.0, 0.1))
+    obstaculos = al._Obstaculos((viga,))
+    with monkeypatch.context() as m:
+        m.setattr(al, "_folgado", lambda _c: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            obstaculos.que_tocam(laje, list)
+    assert obstaculos.que_tocam(laje, list) == [0]
+
+
 def test_posicao_e_eixo_do_painel_retangular():
     sorte, torta = random.Random(12), copy.deepcopy(SECAO)
     torta.contorno[0] = (torta.contorno[0][0] + 0.05, torta.contorno[0][1])      # sem simetria: o girado de 180° é outra peça

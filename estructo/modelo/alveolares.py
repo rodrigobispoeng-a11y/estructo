@@ -939,11 +939,12 @@ class _Obstaculos:
             dx, dy = (np.maximum(a[None, :] - q[:, None], p[:, None] - b[None, :]) for a, q, p, b in ((a0, x1, x0, a1), (b0, y1, y0, b1)))
             menor, maior = np.minimum(dx, dy), np.maximum(dx, dy)            # a distância entre as caixas; negativa, elas se sobrepõem
             de_frente = retas[:, None] & self.retos[None, :] & (menor < 0.0) & (maior < FOLGA_TOQUE - 1e-6)
-            self.tocados.update((c, []) for c in faltam)
+            achados: list[list[int]] = [[] for _c in faltam]
             onde = np.nonzero(~(maior > FOLGA_TOQUE + 1e-6))
             for i, k, certo in zip(*(x.tolist() for x in onde), de_frente[onde].tolist()):
                 if certo or _folgado(faltam[i]).intersects(_poligono(self.contornos[k])):
-                    self.tocados[faltam[i]].append(k)
+                    achados[i].append(k)
+            self.tocados.update(zip(faltam, achados))                        # só depois de prontas: a conta pode falhar no meio
         return self.tocados[laje]
 
 

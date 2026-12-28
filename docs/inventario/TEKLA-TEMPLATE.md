@@ -1,6 +1,6 @@
-# Template de desenho do Tekla (TK.7)
+# Template de desenho do Tekla (TK.7 metálica e TK.7c concreto)
 
-Gera arquivos de atributos de desenho do Tekla 2025 com o estilo das pranchas metálicas. Uso:
+Gera arquivos de atributos de desenho do Tekla 2025 com o estilo das pranchas do Estructo (`--parte metalica` ou `concreto` gera só uma). Uso:
 
     python tools/template_tekla.py --ambiente "C:\ProgramData\Trimble\Tekla Structures\2025.0\Environments\Brazil" --destino pasta
 
@@ -42,3 +42,22 @@ O ambiente é só lido. A pasta gerada deriva dos arquivos instalados e **não v
 - A opção de impressão nova demora a aparecer na lista. O papel «Auto» não serve na A4, daí a opção `ESTRUCTO_A4`.
 
 Peças do teste: `tools/bench/tekla_pecas_de_aco.cs`. Resultado: `docs/duvidas/D-3659.md`.
+
+## Concreto (TK.7c)
+
+| Desenho | Propriedades | Vistas | Regra de cota | Cota | Folha | Lista |
+|---|---|---|---|---|---|---|
+| Viga e pilar | `.cud` | `.vi` (elevação e corte) | `.viewdim`, `.ShapeDimXml`, `.OverallDimXml` | `.dim` | `.lay` | `.tpl` |
+| Fôrmas e fundação | `.gd` | nas propriedades | nas propriedades | nas propriedades | a do ambiente | |
+
+- O conteúdo das marcas é UTF-8 dentro do arquivo cp1252: o «ø» ocupa dois bytes. O Tekla separa os pedaços da marca com um espaço; `<BackSpace/>` o tira.
+- `subType` da marca de armadura: 35 nome, 36 aço, 37 bitola, 40 comprimento, 41 quantidade, 42 posição, 45 espaçamento, 92 espaçamento pedido.
+  Em cm: `unit="2"` no `Format`. `ContentString1` é a barra solta, 2 o grupo, 3 as marcas juntadas e 4 a tela.
+- `visibility_in_groups`: 1 todas, 5 uma no meio. `visibility` 0 mostra e 1 esconde. `representation`: a enumeração oficial menos 1 (a confirmar).
+- `.lay` do concreto: a folha `Engenharia`, com a lista de pré-moldados trocada pela tabela de ferros (`ESTRUCTO_Ferros.tpl`).
+- `.dwgsetting`: as regras de layers são um XML escapado dentro do outro. `ObjectType` é o nome da classe de `Tekla.Structures.Drawing`
+  (`ReinforcementBase`, `DimensionBase`, `MarkBase`, `Part`, `GridLine`, `ViewLabel`, `SectionMarkBase`, `DrawingObject`), e `GroupingStyle`, a parte do
+  objeto (`All`, `Lines`, `Fills`, `Text`, `Frame`, `HiddenLines`, `OwnHiddenLines`, `ReferenceLines`, `CenterLines`, `SectionEdgeLines`, `SectionFills`).
+- Nos `.tpl`, `find` conta do zero e a linha `REBAR` dá uma barra ou um grupo; `COMBINE` junta as iguais.
+
+Peças do teste: `tools/bench/tekla_pecas_de_concreto.cs`. O que falta confirmar na folha: `docs/duvidas/D-4480.md`.

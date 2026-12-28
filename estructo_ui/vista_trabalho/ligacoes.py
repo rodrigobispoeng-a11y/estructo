@@ -37,7 +37,7 @@ DESENHOS = {lgm.BASE: "ligacao_base", lgm.TOPO: "ligacao_topo", lgm.SIMPLES: "li
             lgm.CANTONEIRAS: "ligacao_cantoneiras", lgm.CANTONEIRA: "ligacao_cantoneira", lgm.MESAS: "ligacao_mesas", lgm.CRUZAMENTO: "ligacao_cruzamento", lgm.EM_VOLTA: "ligacao_em_volta",
             lgm.JOELHO: "ligacao_joelho", lgm.CUMEEIRA: "ligacao_cumeeira", lgm.NO: "ligacao_no", lgm.ENRIJECEDORES: "ligacao_enrijecedores",
             lgm.SUPORTE: "ligacao_suporte_terca", lgm.SUPORTE_DA_LONGARINA: "ligacao_suporte_longarina",
-            lgm.ENCONTRO: "recorte_encontro", lgm.REFORCO: "ligacao_reforco", lgm.MONTADA: "ligacao_montada"}
+            lgm.ENCONTRO: "recorte_encontro", lgm.NA_PONTA: "recorte_ponta", lgm.ABERTURA: "abertura_alma", lgm.REFORCO: "ligacao_reforco", lgm.MONTADA: "ligacao_montada"}
 _JUNTAS = "Escolha a viga e o pilar ou a viga que a apoia. Uma janela no 3D pega várias de uma vez."
 _EMENDA = "Escolha uma peça, para emendar no meio dela, ou duas alinhadas."
 COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES: _JUNTAS, lgm.TALAS: _EMENDA, lgm.EMENDA_TOPO: _EMENDA, lgm.VIGA_SOLDADA: _JUNTAS,
@@ -54,6 +54,8 @@ COMO = {lgm.BASE: "Escolha um ou mais pilares.", lgm.TOPO: _JUNTAS, lgm.SIMPLES:
         lgm.CANTONEIRA: "Escolha o barrote ou a terça que termina e o perfil dobrado em que chega. Uma janela no 3D pega o contorno do vão de uma vez.",
         lgm.REFORCO: "Escolha os pilares: entram as vigas que chegam às mesas deles, com duas chapas em cada nó. Com vigas escolhidas, só elas.",
         lgm.ENCONTRO: "Escolha o perfil a cortar e o que ele encontra. Uma janela no 3D pega vários encontros de uma vez.",
+        lgm.NA_PONTA: "Clique no perfil, perto da ponta. Encurta, inclina o corte e tira o dente das mesas, sem depender de outra peça.",
+        lgm.ABERTURA: "Clique na viga ou na barra, no ponto da abertura. Redonda ou retangular, uma ou várias num espaçamento; o clique numa que já existe a abre para mudar.",
         lgm.SUPORTE: "Escolha as terças. A macro acha as vigas e os banzos, ou usa só os que você também escolher. A terça de perfil I vai em «Sobre o apoio».",
         lgm.SUPORTE_DA_LONGARINA: "Escolha as longarinas. A macro acha os pilares e montantes, ou usa só os que você também escolher.",
         lgm.MONTADA: "Repete uma ligação guardada na biblioteca com «Guardar ligação». Escolha os perfis: o detalhe cabe onde eles se encontram do mesmo jeito."}
@@ -329,7 +331,7 @@ class ModoLigacoes(UsoDaBiblioteca):
     def _acoes_das_ligacoes(self, grupo) -> None:
         self.acoes[lgr.LIGAR] = acao_da_fita(self, lgr.TEXTO, "ligar_pecas", lgr.DICA, lambda: self.usar(lgr.LIGAR), grupo)      # MET.36
         for tipo in lgm.TIPOS:
-            if tipo == lgm.ENCONTRO:                        # MET.34: criada com as do ajuste
+            if tipo in lgm.SO_CORTAM:                       # MET.34: criadas com as do ajuste
                 continue
             self.acoes[tipo] = acao_da_fita(self, CURTOS.get(tipo, tipo), DESENHOS[tipo], f"{tipo}. {COMO[tipo]}", lambda t=tipo: self.usar(t), grupo)
         for nome, texto, desenho, dica, funcao in (
@@ -521,6 +523,9 @@ class ModoLigacoes(UsoDaBiblioteca):
     def _pecas_da_ligacao(self, ids, somando: bool) -> None:
         """O clique põe e tira; a janela do 3D só põe quando traz alguma nova."""
         novas = self._que_ligam(ids)
+        if self.tipo_da_ligacao == lgm.NA_PONTA and self.copia is None and len(novas) == 1 and len(ids) == 1:
+            self._ponta_a_recortar(next(iter(novas)))
+            return
         if ids and not novas:
             self.avisar("Escolha perfis: pilares, vigas ou barras.")
             return
@@ -537,6 +542,24 @@ class ModoLigacoes(UsoDaBiblioteca):
                 return
         self._por_na_ordem()
         self._escolher_o_tipo()
+        self._atualizar_ligacao()
+
+    def _ponta_a_recortar(self, ident: str) -> None:
+        """MET.42: o clique diz a peça e a ponta; a que já tem recorte ali se abre para mudar."""
+        ponta = (lgm.NO_INICIO, lgm.NO_FIM)[min(1, self._lado_clicado(ident))]
+        valores = self.painel_ligacao.valores()
+        servem = (ponta, lgm.NAS_DUAS_PONTAS) if valores["ponta"] != lgm.NAS_DUAS_PONTAS else (lgm.NO_INICIO, lgm.NO_FIM, lgm.NAS_DUAS_PONTAS)
+        feita = next((x for x in self.edificio.ligacoes_metalicas if x.tipo == lgm.NA_PONTA and x.pecas == [ident] and x.parametros.get("ponta") in servem), None)
+        if feita is not None:
+            self.usar(qd.SELECIONAR)
+            self._mostrar_ligacao(feita)
+            self.avisar(f"{feita.nome}: esta ponta já tem o recorte. Mude os valores ou apague.")
+            return
+        if valores["ponta"] != lgm.NAS_DUAS_PONTAS:
+            self.painel_ligacao.levar({**valores, "ponta": ponta})
+        self.definir_selecao({ident})
+        self.quadro.ordem = []
+        self._por_na_ordem()
         self._atualizar_ligacao()
 
     def _novas(self) -> list:
@@ -592,9 +615,10 @@ class ModoLigacoes(UsoDaBiblioteca):
             pode = bool(dif.criados or dif.alterados or dif.apagados) and not dif.sem_mudanca
             if pode:
                 previa = [linha for x in prontas if isinstance(x, ps.ChapaMetalica) for c in (x, x.outra_aba) if c is not None for linha in _linhas(c)]
-                for x in ligacoes if ligacoes[0].tipo == lgm.ENCONTRO else ():        # MET.34: sem chapa, a prévia é o corte
+                for x in ligacoes if ligacoes[0].tipo in lgm.SO_CORTAM else ():       # MET.34: sem chapa, a prévia é o corte
                     previa += gerar(self.edificio, copy.deepcopy(x)).linhas
             texto = _resumo(feito) if todas == 1 else f"{todas} encontros a cortar." if ligacoes[0].tipo == lgm.ENCONTRO else \
+                f"{todas} perfis a recortar." if ligacoes[0].tipo in (lgm.NA_PONTA, lgm.ABERTURA) else \
                 f"{todas} ligações. A primeira tem {_resumo(feito)}"
             if self.ligacao is not None and len(ligacoes) > 1:                      # MET.29e: a mestre leva as escravas
                 texto += f" {'Muda' if len(ligacoes) == 2 else 'Mudam'} junto {_lista(ligacoes[1:])}."
@@ -608,7 +632,7 @@ class ModoLigacoes(UsoDaBiblioteca):
         except lgm.LigacaoInvalida as erro:
             texto = f"{erro}."
         if self.ligacao is not None and self.ligacao.problema and feito is None:
-            texto = f"Sem chapas agora: {self.ligacao.problema}."
+            texto = f"{'Não cabe' if self.ligacao.tipo in lgm.SO_CORTAM else 'Sem chapas'} agora: {self.ligacao.problema}."
         self._pedir_choques(ligacoes[0] if feito is not None else None, feito)            # MET.36b
         painel.mostrar_feito(feito)
         painel.resumo.setText(texto)
@@ -757,6 +781,8 @@ def texto_do_calculo(edificio, ligacao, dona) -> str:
 
 def _resumo(feito) -> str:
     if feito.linhas and not feito.chapas:                   # MET.34
+        if feito.vazios:                                 # MET.42d
+            return _conta(len(feito.vazios), "abertura na alma", "aberturas na alma") + "."
         return _conta(len({i for i, *_ in (*feito.cortes, *feito.recortes)}), "peça cortada", "peças cortadas") + "."
     n = sum(len(g.lugares) for g in feito.parafusos.values())
     chumbador = any(g.chumbador for g in feito.parafusos.values())

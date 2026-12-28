@@ -302,3 +302,9 @@ def test_leia_me_cita_o_que_a_pasta_tem(ambiente, tmp_path):
     r = tc.gerar(ambiente, tmp_path)
     nomes = {p.name.split(".")[0] for p in r.arquivos}
     assert set(re.findall(r"ESTRUCTO_\w+", tc.leia_me())) <= nomes
+
+
+def test_leia_me_avisa_o_que_nao_foi_testado():
+    texto = tc.leia_me()
+    for aviso in ("AINDA SEM TESTE NA FOLHA", "comprimento variável e peças iguais", "sem o contorno do concreto"):
+        assert aviso in texto

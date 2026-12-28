@@ -55,7 +55,9 @@ DIFERENCAS = (
     "o grupo de barras de comprimento variável entra na tabela numa linha só",
     "o pilar tem as cotas de nível da base e do topo, sem as do nível das vigas",
     "o corte sai sem a hachura do concreto",
-    "a viga e o pilar vizinhos aparecem só pelo contorno, sem a linha de quebra",
+    "na elevação da viga os vizinhos aparecem só pelo contorno, sem a linha de quebra; na do pilar não aparecem",
+    "a elevação do pilar sai sem o contorno do concreto, como na prancha",
+    "a chamada do estribo cruza a barra de cima e o contorno na elevação da viga, e as do corte do pilar passam sobre a cota: afaste à mão",
     "a linha de chamada da cota começa a 1 mm da peça também na armação (na prancha, 2 mm)",
     "no DWG o Tekla separa por tipo de objeto: o título da peça sai na TEXTARM, e pilares, lajes e sapatas saem na layer das vigas",
     "no DWG a cor é a do objeto no Tekla",
@@ -373,7 +375,8 @@ Use primeiro num modelo de teste. Nada aqui vai na pasta do ambiente do Tekla.
      barra. Clique num ponto dentro da moldura da vista, com o ajuste "qualquer posição" ligado. Dê dois cliques no desenho da barra,
      carregue {FERRO_LONGO} (ou {ESTRIBO} para o estribo) e clique em Modificar;
    - distribuição dos estribos: no comando Adicionar marca de dimensão de armadura, carregue {ESTRIBO}.
-8. Impressão em PDF: em Imprimir, carregue {td.NOME}_A1, que traz as espessuras de linha.
+8. Impressão em PDF: em Imprimir, carregue {td.NOME}_A1, que traz as espessuras de linha. O papel é A1: numa folha menor, troque
+   as dimensões do papel, senão a moldura sai no meio da A1.
 9. DWG: na exportação de desenhos, carregue {ARMACAO} nas folhas de armação e {FORMAS} nas de fôrmas. Os nomes das layers são os
    do escritório.
 
@@ -382,6 +385,8 @@ O peso da tabela usa o diâmetro do catálogo de barras do Tekla e inclui {f"{10
 
 CONFERIDO NO TEKLA 2025 (28/12/2026): viga e pilar, com elevação, corte, tabela de ferros, barra rebatida do estribo e PDF.
 AINDA SEM TESTE NA FOLHA: fôrmas, planta de fundação, distribuição dos estribos, {FERRO_LONGO} e DWG.
+Também sem teste, e mudam a quantidade de aço: grupo de barras de comprimento variável e peças iguais (a tabela multiplica pelo número
+de peças). Nesses casos, confira à mão a quantidade, o comprimento e o peso da tabela.
 
 O QUE SAI DIFERENTE DA PRANCHA DO ESTRUCTO
 {diferencas}

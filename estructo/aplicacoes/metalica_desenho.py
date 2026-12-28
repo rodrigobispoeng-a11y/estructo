@@ -655,7 +655,6 @@ def _banzo_curvo(f: _Folha, pedacos, plano, meia: float, linha, oc) -> list:
     for q in pedacos:
         n = np.array(q.curva.n)
         a, b = ([plano([c / 1000 for c in q.ponto(*map(float, v))]) for v in q.curva.linha(tuple(w * n))] for w in (-1000 * meia, 1000 * meia))
-        contornos.append([*a, *b[::-1]])
         f.prim(N_PERFIL, "Polilinha", [*a, *b[::-1], a[0]])
         contornos.append([*a, *b[::-1]])
         for p1, p2 in (*pairwise(a), *pairwise(b)):

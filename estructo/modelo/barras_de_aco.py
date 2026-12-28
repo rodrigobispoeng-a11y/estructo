@@ -14,10 +14,10 @@ CONCRETO = ""                          # no lugar da família: a barra sem perfi
 # as mais usadas em viga e pilar primeiro
 FAMILIAS = (pf.W_HP, *(f for f in pf.FAMILIAS_DE_ACO if f != pf.W_HP))
 SO_DE_BARRA = (*pf.DUPLA_CANTONEIRA.values(), *pf.DUPLO_U.values(), pf.PAR_EM_U, pf.VARIAVEL, pf.REDONDA, pf.CABO)    # AS.4a, AS.4b: não vão em viga nem em pilar do pavimento
-QUE_CURVAM = tuple(f for f in FAMILIAS if f == pf.W_HP or f in (*pf.SOLDADO.values(), pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR))      # AS.4o, D-3736
 COM_MEDIDAS = (pf.VARIAVEL,)           # sem tabela: as medidas se digitam
 DE_VIGA_E_PILAR = tuple(f for f in FAMILIAS if f not in SO_DE_BARRA)
 PADRAO = {"modelagem.viga": "W 310 × 38,7", "modelagem.pilar": "HP 200 × 53,0"}
+QUE_CURVAM = tuple(f for f in FAMILIAS if f == pf.W_HP or f in (*pf.SOLDADO.values(), pf.TUBO_RETANGULAR, pf.TUBO_CIRCULAR))      # AS.4o, D-3736
 PADRAO_DO_TIRANTE = 'Ø 3/4"'
 VARIAVEL_PADRAO = "IV 300/600 × 200 × 6,3 × 9,5"
 LISTA_MAXIMA = 12                      # nomes por aviso

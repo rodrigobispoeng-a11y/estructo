@@ -205,7 +205,7 @@ def calc(qtbot):
     return c
 
 
-def test_o_travamento_e_so_da_chapa_simples_e_a_cantoneira_nao_tem_u(calc):
+def test_o_travamento_e_so_da_viga_u_e_a_cantoneira_nao_tem_u(calc):
     tipo = lambda t: calc.tipo.setCurrentIndex(calc.tipo.findData(t))  # noqa: E731
     tipo(lt.CANTONEIRAS)
     assert calc.viga.findText(U8) < 0

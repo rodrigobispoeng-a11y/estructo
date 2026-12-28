@@ -419,6 +419,13 @@ def _mm(v: float) -> str:
     return formatar_numero(v, 0 if v >= 10 else 1) + " mm"
 
 
+class _PorId(dict):
+    """Os corpos de cada peça. A que não tem nenhum, como a chapa cujo sólido não fecha, não entra na lista só por ser procurada."""
+
+    def __missing__(self, _i) -> list:
+        return []
+
+
 class _Conferencia:
     def __init__(self, edificio) -> None:
         self.e = edificio
@@ -441,9 +448,9 @@ class _Conferencia:
         self.corpos = self._corpos()
         self.lo = np.array([c.lo for c in self.corpos]).reshape(-1, 3)
         self.hi = np.array([c.hi for c in self.corpos]).reshape(-1, 3)
-        self.por_id: dict[str, list[_Corpo]] = defaultdict(list)
+        self.por_id: dict[str, list[_Corpo]] = _PorId()
         for c in self.corpos:
-            self.por_id[c.id].append(c)
+            self.por_id.setdefault(c.id, []).append(c)
         inclinadas = [x for i in self.inclinadas for x in self.prismas[i]]
         todos = [x for xs in self.prismas.values() for x in xs] if inclinadas else None
         self.parafusos: list[_Parafuso] = []
@@ -951,8 +958,33 @@ class _Conferencia:
                 w, partes = self._secao(corpo, q.dir, p)
                 aqui = Point(*w)
                 e = max((x.exterior.distance(aqui) for x in partes if x.contains(aqui)), default=None)
+                if e is not None and 1000 * e < minima - 0.5 and self._dobrado(corpo.id):
+                    e = max(e, self._sem_a_dobra(corpo, q.dir, p, [q.cabeca + q.dir * z for z in (a + 1e-4, b - 1e-4)]))
                 if e is not None and 1000 * e < minima - 0.5:
                     self._anotar(BORDA, (q.grupo.id, i), f"furo a {_mm(1000 * e)} da borda; mínimo {_mm(minima)}", p, minima - 1000 * e, self._desenho(q))
+
+    def _dobrado(self, i: str) -> bool:
+        from estructo.modelo.perfis_metalicos import DOBRADOS, catalogo
+        return i in self.prismas and i not in self.detalhadas and any((p := catalogo().get(x.nome)) is not None and p.familia in DOBRADOS for x in self.prismas[i])
+
+    def _sem_a_dobra(self, corpo: _Corpo, direcao, p, faces) -> float:
+        """A distância do furo à borda no perfil dobrado (D-4431). O canto arredondado, que corre ao longo da barra, não é borda: na face de dentro da parede ele já quase
+        chegou à de fora da outra, e daquele lado vale a maior das medidas. O que atravessa a barra, como o corte da ponta, vale na meia espessura."""
+        from shapely.geometry import LineString, Point
+        w = direcao if tuple(np.round(direcao, 6)) >= tuple(np.round(-direcao, 6)) else -direcao
+        rumo = np.array(_base(w)) @ self.prismas[corpo.id][0].R[:, 0]
+
+        def medir(ponto) -> tuple[float, float]:
+            """Até o que corre ao longo da barra e até o que a atravessa."""
+            xy, partes = self._secao(corpo, direcao, ponto)
+            aqui, ao_longo, atraves = Point(*xy), [math.inf], [math.inf]
+            for z in partes:
+                for (x0, y0), (x1, y1) in zip(z.exterior.coords, z.exterior.coords[1:]) if z.contains(aqui) else ():
+                    paralela = abs((x1 - x0) * rumo[1] - (y1 - y0) * rumo[0]) < 1e-3 * math.hypot(x1 - x0, y1 - y0)
+                    (ao_longo if paralela else atraves).append(LineString([(x0, y0), (x1, y1)]).distance(aqui))
+            return min(ao_longo), min(atraves)
+        longo, corte = medir(p)
+        return min(corte, max(longo, *(m for m, _c in map(medir, faces) if m < math.inf)))
 
     def _secao(self, corpo: _Corpo, direcao, p) -> tuple[tuple[float, float], list]:
         """(o ponto no plano, os contornos cheios) do corte da peça no plano do furo."""

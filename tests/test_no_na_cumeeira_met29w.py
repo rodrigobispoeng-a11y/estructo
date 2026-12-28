@@ -257,6 +257,17 @@ def test_macro_a_mao_na_cumeeira():
         gl.gerar(g.e, m)
 
 
+def test_barra_redonda_na_cumeeira_e_recusada():
+    """A chapa de ponta da barra redonda (MET.39b) não vai na chapa em que o banzo acaba: recusa, em vez de furar a barra."""
+    g = tesoura()
+    x = a_cumeeira(g)
+    [m] = gl.candidatas(g.e, lgm.NO, x.pecas)
+    assert x.pecas[2] in m.pecas
+    next(b for b in g.e.barras_metalicas if b.id == x.pecas[2]).perfil = 'Ø 3/4"'
+    with pytest.raises(lgm.LigacaoInvalida, match="barra redonda"):
+        gl.gerar(g.e, m)
+
+
 # --- esforços do pórtico -------------------------------------------------------------------------------------------------
 def test_esforcos_do_portico_no_no_equilibram():
     """No plano da chapa, as normais do montante e da outra metade com o cortante dela dão a força da metade presa, lida na barra dela."""

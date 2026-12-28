@@ -212,6 +212,7 @@ class Ligacao:
     inteiras: dict[str, Peca] = field(default_factory=dict)              # a chapa que entra na análise cortada → como ela se fabrica
     presas: dict[str, BarraPresa] = field(default_factory=dict)          # barra → o que o desenho mostra dela nessas chapas
     em_faces: dict[str, float] = field(default_factory=dict)        # m, o diâmetro das vigas em tubo redondo, soldadas de topo
+    eletrodos: dict[float, str] = field(default_factory=dict)            # fw → o do escritório, só para a nota do desenho
 
     @property
     def redondos(self) -> set[str]:

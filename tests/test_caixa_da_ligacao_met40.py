@@ -264,3 +264,64 @@ def test_a_caixa_guardada_acompanha_a_mudanca(g):  # noqa: F811
     depois = cx.das_pecas(g.e, [x.id])
     cx._FEITAS.limpar()
     assert depois != antes and depois == cx.das_pecas(g.e, [x.id])
+
+
+def test_a_face_debaixo_do_pixel_pelo_indice(g, qtbot):  # noqa: F811
+    """Oráculo: o raio do pixel contra todos os triângulos à vista (Möller e Trumbore, Journal of Graphics Tools 2(1), 1997)."""
+    from vtkmodules.util.numpy_support import vtk_to_numpy
+    from vtkmodules.vtkCommonDataModel import vtkPlane
+
+    from estructo_ui.vista3d.widget import Vista3D
+    x = fazer(g, lgm.TOPO, g.v1, g.p1)[0]
+    v = Vista3D()
+    qtbot.addWidget(v)
+    v.carregar(g.e)
+    v.enquadrar([x.criadas["CH"]])
+    r = v.renderer
+    corte = None
+
+    def confere() -> int:
+        r.atualizar()
+        faces = []
+        for lote in (*r.lotes.values(), r.lote_transparente, r.lote_contexto, r.lote_selecao, *r.lotes_corte):
+            if lote.solido is not None and lote.solido.GetVisibility():
+                poly = lote.solido.GetMapper().GetInput()
+                assert poly.GetPolys().GetMaxCellSize() == 3
+                faces.append(vtk_to_numpy(poly.GetPoints().GetData()).astype(float)[vtk_to_numpy(poly.GetPolys().GetConnectivityArray()).reshape(-1, 3)])
+        a, b, c = np.concatenate(faces).transpose(1, 0, 2)
+        largura, altura = r.ren.GetSize()
+        acertos = 0
+        for px in range(7, largura, largura // 14):
+            for py in range(5, altura, altura // 14):
+                o, d = (np.array(q) for q in r.raio_no_pixel(px, py))
+                e1, e2 = b - a, c - a
+                h = np.cross(d, e2)
+                det = (e1 * h).sum(1)
+                com = np.abs(det) > 1e-12
+                f = np.divide(1.0, det, out=np.zeros_like(det), where=com)
+                s = o - a
+                u, q = f * (s * h).sum(1), np.cross(s, e1)
+                w, t = f * (q @ d), f * (e2 * q).sum(1)
+                borda = np.minimum.reduce([u, w, 1 - u - w])
+                p = o + t[:, None] * d
+                a_vista = com & (t > 0) & (t < 1) & ((p @ corte.GetNormal() >= np.dot(corte.GetOrigin(), corte.GetNormal())) if corte else True)
+                if (a_vista & (np.abs(borda) < 1e-4)).any():
+                    continue                                                           # em cima de uma aresta tanto faz
+                dentro, achado = a_vista & (borda > 0), r.ponto_na_superficie(px, py, com_folga=False)
+                assert (achado is not None) == dentro.any()
+                if achado:
+                    acertos += 1
+                    assert np.allclose(achado[0], o + t[dentro].min() * d, atol=1e-3)
+        return acertos
+    assert confere() > 20
+    v.cena.ocultar(x.criadas.values())
+    v.desenhar()
+    assert confere() > 5                                                               # as faces mudaram: o índice se refaz
+    v.mostrar_tudo()
+    corte = vtkPlane()
+    corte.SetOrigin(*(np.mean(cx.das_pecas(g.e, [x.id])[0].arestas, axis=(0, 1)) + 0.003))
+    corte.SetNormal(1.0, 0.0, 0.0)
+    for lote in r._todos_os_lotes():
+        if lote.solido is not None:
+            lote.solido.GetMapper().AddClippingPlane(corte)
+    assert confere() > 5

@@ -177,6 +177,7 @@ class Lote:
     opacidades: tuple = (1.0, 1.0)           # (face, aresta) antes do estilo de exibição
     sem_faces: bool = False                  # wireframe
     linhas_coloridas: bool = False           # há cor por linha: a do wireframe e a de quando há faces
+    localizador: object = None               # vtkStaticCellLocator das faces (`ponto_na_superficie` sem a folga)
     plano: object = None                     # o plano do corte, no lote da seção cortada
     longe: bool = False                      # os parafusos menores que um ponto da tela não se desenham (`_parafusos_de_longe`)
 
@@ -820,21 +821,29 @@ class RendererVTK:
         largura, altura = self.ren.GetSize() if self.janela is not None else (0, 0)
         return largura / altura if largura > 1 and altura > 1 else None
 
-    def ponto_na_superficie(self, x: int, y: int):
+    def ponto_na_superficie(self, x: int, y: int, com_folga: bool = True):
         """Medição 3D (10/11/2026): (ponto, normal da face, vértices do triângulo) sob o pixel, nas faces dos
-        elementos e das seções cortadas; None no vazio."""
+        elementos e das seções cortadas; None no vazio. Sem `com_folga` (MET.40b), só a face bem debaixo do pixel, pelo índice das faces: 0,4 ms
+        em vez de 40 a 90 em 600 mil faces; com ela, vale também a que passa a alguns pontos da tela."""
+        from vtkmodules.vtkCommonDataModel import vtkStaticCellLocator
         from vtkmodules.vtkRenderingCore import vtkCellPicker
         if self.janela is None:
             return None
         self.atualizar()
         picker = vtkCellPicker()
-        picker.SetTolerance(0.0005)
+        picker.SetTolerance(0.0005 if com_folga else 1e-6)
         picker.PickFromListOn()
         with self._com_as_faces():
             for lote in (*self.lotes.values(), self.lote_transparente, self.lote_contexto, self.lote_selecao,
                          *self.lotes_corte):
                 if lote.solido is not None and lote.solido.GetVisibility():
                     picker.AddPickList(lote.solido)
+                    if not com_folga:
+                        if lote.localizador is None:
+                            lote.localizador = vtkStaticCellLocator()
+                        lote.localizador.SetDataSet(lote.solido.GetMapper().GetInput())
+                        lote.localizador.BuildLocator()          # só refaz se as faces mudaram
+                        picker.AddLocator(lote.localizador)
             soltas = self._soltas_a_medir()                      # AS.2g: fora do clique, mas a medida vale nelas
             for ator in soltas:
                 ator.PickableOn()

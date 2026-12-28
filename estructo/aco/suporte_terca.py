@@ -43,6 +43,7 @@ SOLDA, SOLDA_NERVURA, NERVURA = "Solda do suporte", "Solda da nervura", "Nervura
 PARAFUSOS, FUROS, FUROS_DA_TERCA = "Parafusos na chapa do suporte", "Furos da chapa do suporte", "Furos da terça no suporte"
 MESA, ALMA = "Mesa da viga no suporte", "Alma da viga no suporte"
 FACE = "Flexão da mesa sob o suporte"
+LONGE_DAS_VIZINHAS = (math.inf, math.inf)                   # nenhum outro suporte divide a viga com este
 NA_TERCA = "Flexão da terça no suporte"
 ALMA_DA_TERCA = "Alma da terça no suporte"
 
@@ -282,17 +283,18 @@ def verificar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str]
               viga: SecaoAco | None = None, aco_da_viga: Aco | None = None, na_ponta: bool = False, mesa: float = 0.0,
               faces: Sequence[ms.Apoio] = (), atras: float = math.inf, adiante: float = math.inf,
               entre: em.EntreMesas | None = None, gira: bool | None = None, so_na_terca: bool = False,
-              da_calha=None) -> dict[str, Verificacao]:
+              da_calha=None, vizinhas: tuple[float, float] = LONGE_DAS_VIZINHAS) -> dict[str, Verificacao]:
     """O pior caso de cada verificação. `p`, `t`, `a`: combinação × ponta. `viga`: a que recebe a chapa, para a mesa e a alma dela, só I;
     `na_ponta`: a chapa está perto da extremidade da viga; `mesa`: a largura de quem recebe a chapa, sem a viga I (D-3326);
     `faces`: as mesas ou paredes que se dobram com o momento da chapa, a de cada viga que chega ao suporte (D-3328); `atras` e `adiante`: da chapa às
     pontas livres da viga, para o lado da nervura e para o da terça; `entre`: a chapa vai até a alma do pilar de lado, soldada nas mesas dele (D-3775);
     `gira`: quem recebe a chapa é barra de aço que gira em torno do eixo; vazio: quando há `faces`;
-    `da_calha`: combinação × ponta, kN·m em torno do eixo da terça, do peso da calha presa fora da alma dela (D-3778).
+    `da_calha`: combinação × ponta, kN·m em torno do eixo da terça, do peso da calha presa fora da alma dela (D-3778);
+    `vizinhas`: até o meio do caminho aos suportes vizinhos na mesma viga, nos sentidos de `atras` e `adiante` (D-4074).
 
     O momento no plano da chapa fica na terça, muito mais rígida que a viga à torção, pelo binário dos parafusos. Se ela ou os parafusos não o aguentam,
     fica na mesa e torce a viga, a não ser com `so_na_terca` (D-3777)."""
-    dados = s, pontas, p, t, a, nomes, onde, viga, aco_da_viga, na_ponta, mesa, faces, atras, adiante, entre, da_calha
+    dados = s, pontas, p, t, a, nomes, onde, viga, aco_da_viga, na_ponta, mesa, faces, atras, adiante, entre, da_calha, vizinhas
     if not (bool(faces) if gira is None else gira) or not all((q.parafusos > 1 or q.entre_colunas) and q.reserva for q in pontas):
         return _contar(*dados, na_mesa=True)
     da_terca = _contar(*dados, na_mesa=False)
@@ -308,7 +310,7 @@ def pior_da_chapa(conta: dict[str, Verificacao]) -> float:
 
 
 def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], onde, viga, aco_da_viga, na_ponta, mesa, faces, atras, adiante, entre,
-            da_calha, na_mesa: bool) -> dict[str, Verificacao]:
+            da_calha, vizinhas, na_mesa: bool) -> dict[str, Verificacao]:
     """`na_mesa`: o momento no plano da chapa fica na mesa da viga; senão, volta para a terça."""
     conferir(s, pontas)
     if entre is not None:
@@ -408,14 +410,17 @@ def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], 
         rigidez = np.array([1 / q.reserva[2] for q in pontas])                              # duas terças o dividem pela rigidez, 3EI/L
         na_terca = np.outer(my + da_alma, rigidez / rigidez.sum()) * chapas
     for f, e in zip(faces, fora, strict=True):
-        mrd, mrd_no_plano, nrd, quantas = _da_face(f, s, atras, adiante, pontas[0].perfis[0].b if chapas > 1 else 0.0)
+        entre_chapas = pontas[0].perfis[0].b if chapas > 1 else 0.0
+        mrd, mrd_no_plano, nrd, quantas = _da_face(f, s, atras, adiante, vizinhas, entre_chapas)
+        governa = mrd_no_plano < _da_face(f, s, atras, adiante, LONGE_DAS_VIZINHAS, entre_chapas)[1] - 1e-9
+        perto = (Passo("Do suporte ao meio do caminho até o vizinho mais próximo", min(vizinhas), "m"),) if governa else ()
         no_plano = my + np.abs(normal) * e if na_mesa else np.zeros(len(nomes))
         # a soma das frações fica a favor da segurança: a região das forças que a mesa resiste é convexa
         anotar(FACE, quantas * (mx / mrd + no_plano / mrd_no_plano + np.abs(normal) / nrd), 1.0, "", "8800, 5.7.3 e charneiras plásticas", "Dobra em volta da chapa",
-               lambda k, mrd=mrd, no_plano=no_plano, mrd_no_plano=mrd_no_plano, nrd=nrd, quantas=quantas: (
+               lambda k, mrd=mrd, no_plano=no_plano, mrd_no_plano=mrd_no_plano, nrd=nrd, quantas=quantas, perto=perto: (
                    Passo("M fora do plano", quantas * float(mx[k]), "kN·m"), Passo("Mrd da mesa", mrd, "kN·m"),
                    Passo("M no plano", quantas * float(no_plano[k]), "kN·m"), Passo("Mrd da mesa no plano", mrd_no_plano, "kN·m"),
-                   Passo("Força perpendicular à viga", quantas * float(normal[k]), "kN"), Passo("Nrd da mesa", nrd, "kN")))
+                   Passo("Força perpendicular à viga", quantas * float(normal[k]), "kN"), Passo("Nrd da mesa", nrd, "kN"), *perto))
     _tracao_liquida(inteira, pontas, normal, anotar)
     for j, q in enumerate(pontas):
         _parafusos(inteira, q, p[:, j], t[:, j], a[:, j], na_terca[:, j] / chapas, calha[:, j], anotar)
@@ -429,16 +434,17 @@ def _contar(s: Suporte, pontas: Sequence[Ponta], p, t, a, nomes: Sequence[str], 
     return pior.itens
 
 
-def _da_face(face: ms.Apoio, s: Suporte, atras: float, adiante: float, tubo: float = 0.0) -> tuple[float, float, float, int]:
+def _da_face(face: ms.Apoio, s: Suporte, atras: float, adiante: float, vizinhas: tuple[float, float], tubo: float = 0.0) -> tuple[float, float, float, int]:
     """Mrd fora do plano da chapa e no plano dela (kN·m), Nrd (kN) da mesa ou parede e quantas chapas as dividem. `tubo`: m, a largura do que fica entre
-    duas chapas; longe uma da outra, cada uma tem o seu pedaço da mesa, que entre elas só torce até o meio do caminho (D-4072)."""
+    duas chapas; longe uma da outra, cada uma tem o seu pedaço da mesa, que entre elas só torce até o meio do caminho (D-4072).
+    `vizinhas` vem do eixo da terça, e a chapa de fora está mais perto delas."""
     n, frente = s.nervura, s.espessura + 2 * s.perna
     comprimento = min(n.comprimento, max(atras, 0.0)) if n else 0.0                        # só o que tem viga embaixo
     na_borda = min(atras - comprimento, adiante) < face.largura
     mrd, nrd = ms.resistencias(face, s.largura, frente, n.lugares if n else (), comprimento, na_borda)
     if tubo and ms.separadas(face, s.largura, frente, tubo + s.espessura):
-        return mrd, ms.no_plano(face, s.largura, frente, min(atras, adiante), tubo / 2), nrd, 1
-    return mrd, ms.no_plano(face, s.largura, frente, atras, adiante), nrd, 2 if tubo else 1
+        return mrd, ms.no_plano(face, s.largura, frente, min(atras, adiante), tubo / 2, (max(0.0, min(vizinhas) - (tubo + s.espessura) / 2), math.inf)), nrd, 1
+    return mrd, ms.no_plano(face, s.largura, frente, atras, adiante, vizinhas), nrd, 2 if tubo else 1
 
 
 def _no_chanfro(s: Suporte, pontas: Sequence[Ponta], t, normal, excentrico, my, anotar) -> None:

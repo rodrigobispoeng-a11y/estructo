@@ -339,6 +339,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.2m Peça do IFC feita de vários perfis soldados que não é pilar nem viga (escada, treliça inteira): uma barra por perfil, no pórtico e no 3D (D-4167)
 - [x] AS.2o Nome da peça soldada do IFC nas listas pela forma dela: escada, treliça ou avulsa (D-4169)
 - [x] AS.2p Peso dos degraus e das outras chapas soldadas da peça do IFC como carga permanente nas barras dela, atualizado na revisão do arquivo (D-4470)
+- [x] AS.2s A peça que muda muito de comprimento de uma revisão do IFC para a outra (de 6 para 4 m) continua a mesma, com as cargas do usuário; avisos de carga a conferir
 - [x] AS.2q Na revisão do IFC, a carga do usuário e a articulação ficam na ponta delas quando o arquivo passa a dar a barra a partir da outra ponta
 - [x] AS.2r Barra mudada ou apagada no programa antes de girar ou mover o edifício continua assim na revisão seguinte do IFC, na peça soldada de vários perfis
 - [x] AS.7 Trabalho em chapas como no Advance Steel: dividir, juntar, dobrar, chanfro de canto e de solda, furo oblongo, ampliar e encolher

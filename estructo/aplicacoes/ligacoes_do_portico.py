@@ -178,6 +178,7 @@ class Lugar:
     cresce: bool = False
     banzo_acaba: bool = False                        # `Parametros.banzo_acaba`: `pecas[1]`, a primeira das `barras`, é a outra metade do banzo `pecas[0]`
     concreto: cb.Concreto | None = None              # a fundação lançada sob a base (MET.20k)
+    girada: bool = False                             # a base lida nos eixos do detalhe girado 180° (`girado`)
 
     @property
     def iguais(self) -> tuple:
@@ -229,6 +230,40 @@ class Lugar:
         a, b = (x.cone_outro if x.cone_outro is not None else -x.medida(0).cone for x in (self, outro))
         return f"a altura da viga do outro lado da emenda muda {_por_metro(a)}, e o cálculo usou {_por_metro(b)}" \
             if self.no == lgp.EMENDA and abs(a - b) > vezes * MESMAS["cone"] else ""
+
+
+GIRO = np.array([1.0, -1.0, -1.0, 1.0, -1.0, -1.0])            # N, Vy, Vz, Mx, My e Mz nos eixos girados 180° em volta do pilar
+
+
+def girado(x: Lugar) -> Lugar:
+    """A base `x` nos eixos girados 180° em volta do pilar (D-3759): os esforços, as margens do concreto e o contraventamento se leem neles."""
+    outro = lambda v: tuple(0.0 - c for c in v)  # noqa: E731
+    (p,), c = x.pontas, x.concreto
+    if c is not None:
+        a, b, d, e = c.margens
+        c = replace(c, margens=(b, a, e, d))
+    return replace(x, pontas=(replace(p, Y=outro(p.Y), Z=outro(p.Z)),), concreto=c, girada=not x.girada)
+
+
+def _gira(x: Lugar) -> bool:
+    """O pilar fica o mesmo ao girar 180°: I de mesas iguais, de altura constante."""
+    if x.no != lgp.BASE or x.medidas or not x.calculavel:
+        return False
+    p = pf.perfil(x.perfis[1])
+    return p.forma == "I" and not p.mesas
+
+
+def no_mesmo_giro(edificio, primeiro: Lugar, outros) -> list[Lugar]:
+    """`outros`, girados os que assim ficam com o contraventamento no lugar do de `primeiro`."""
+    alvo = nb.arrumacao(edificio, primeiro)
+    return [girado(x) if alvo and _gira(x) and not nb.parecidas(nb.arrumacao(edificio, x), alvo) and nb.parecidas(nb.arrumacao(edificio, girado(x)), alvo) else x
+            for x in outros]
+
+
+def na_ligacao(todos: dict[tuple, Lugar], q: lgp.LugarDaLigacao) -> Lugar | None:
+    """O lugar do modelo nos eixos do detalhe da ligação."""
+    x = todos.get(tuple(q.pecas))
+    return girado(x) if q.girada and x is not None and _gira(x) else x
 
 
 # --- os lugares ---------------------------------------------------------------------------------------------------------
@@ -945,7 +980,8 @@ def _visto_do_no(X, Z, barras) -> list[tuple[str, BarraDoNo, str, np.ndarray]]:
         u, v, forma = q.R[:, 1], q.R[:, 2], pf.perfil(q.nome).forma
         encosta, outro = (u, v) if abs(u @ Y) > abs(v @ Y) or forma not in ("L", "TR") else (v, u)               # a aba ou alma que fica na chapa, vista por fora, é −`encosta`
         tubo, como = forma in lt.TUBOS, {"U": "a alma encostar", "L": "a aba encostar", "TR": "duas faces do tubo ficarem paralelas"}
-        erro = f"{q.nome}: a barra redonda se prende por chapa de ponta e esticador, no contraventamento da calculadora" if forma == "R" else \
+        erro = f"{q.nome}: o cabo de aço se prende pelos terminais dele na chapa de nó do modelo, sem calculadora" if pf.do_cabo(q.nome) else \
+            f"{q.nome}: a barra redonda se prende por chapa de ponta e esticador, no contraventamento da calculadora" if forma == "R" else \
             "" if abs(encosta @ Y) > math.cos(TORTA) or forma == "TC" else \
             f"{q.nome}: gire o perfil para {como.get(forma) or f'as costas {pf.DO_PAR[forma][1]} ficarem'} {'à' if tubo else 'na'} chapa de nó"
         # a quina da cantoneira está em −v; as da dupla, em +v
@@ -1183,6 +1219,10 @@ class Demanda:
 
     def __len__(self) -> int:
         return len(self.nomes)
+
+    def girada(self) -> Demanda:
+        """A da base nos eixos girados 180°."""
+        return replace(self, valores=self.valores * GIRO + 0.0)
 
 
 class Esforcos:
@@ -1592,9 +1632,18 @@ def envoltoria(d: Demanda, rd: np.ndarray) -> np.ndarray:
 def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tolerancia: float = SEMELHANTES) -> list[Grupo]:
     """Os lugares de mesmo tipo e mesmos perfis, juntos enquanto nenhum fica mais que `tolerancia` abaixo da envoltória do grupo. Sem pórtico, só pelos
     perfis. As vigas dos dois lados do apoio ficam sempre juntas, na mesma conta (D-3262), também com perfis ou níveis diferentes (D-3266)."""
-    itens = {}
+    itens, arrumacoes, como_e = {}, [], {}            # as arrumações de contraventamento já vistas, e a de cada pé
+    ja_vista = lambda x, como: next((q for perfil, q in arrumacoes if perfil == (x.perfis, x.medidas) and nb.parecidas(q, como)), None)  # noqa: E731
     for x in dos:
         if x.calculavel:
+            if como := nb.arrumacao(edificio, x):
+                vista = ja_vista(x, como)
+                if vista is None and _gira(x) and (vista := ja_vista(x, nb.arrumacao(edificio, girado(x)))) is not None:
+                    x = girado(x)                    # o pé espelhado, girado, é o mesmo (D-3759)
+                if vista is None:
+                    vista = como
+                    arrumacoes.append(((x.perfis, x.medidas), como))
+                como_e[x.pecas] = vista
             d = esforcos.no_lugar(x) if esforcos is not None else None
             if x.no == lgp.TRELICA:
                 rd = normais([(b.perfil, aco_do_perfil(projeto, edificio, b.perfil)) for b in x.barras], x.banzo_acaba)
@@ -1611,12 +1660,14 @@ def agrupar(edificio, projeto, dos: list[Lugar], esforcos: Esforcos | None, tole
         um = next(x for x in bloco if not lado[x.pecas])
         if dif:                                             # a diferença que não muda o detalhe não separa os pares (D-4373)
             dif = next((q[4] for q in familias if q[4] and q[0] == um.no and q[4].combina(dif)), dif)
-        familias[(um.no, tipo, um.iguais, um.desnivel, dif, espelho_do_grupo(bloco), None if um.barras else fim_do_pilar(bloco, lado, dif), um.concreto and (um.concreto.altura, um.concreto.fck), nb.arrumacao(edificio, um), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
+        familias[(um.no, tipo, um.iguais, um.desnivel, dif, espelho_do_grupo(bloco), None if um.barras else fim_do_pilar(bloco, lado, dif), um.concreto and (um.concreto.altura, um.concreto.fck), como_e.get(um.pecas, ()), any(d is None for _x, d, _e in deles))].append((bloco, lado, np.concatenate(env)))
     saida = []
     for (no, tipo, (_no, perfis, *_), _nivel, dif, _espelho, _fim, _concreto, _nos, _sem), blocos in familias.items():
         for juntos in _juntar([e for _b, _l, e in blocos], tolerancia):
             meus = {x.pecas: lado[x.pecas] for k in juntos for bloco, lado, _e in (blocos[k],) for x in bloco}
             deles = [q for pecas, q in itens.items() if pecas in meus]
+            if deles[0][0].girada:                   # o detalhe é o do primeiro, como ele está no modelo
+                deles = [(girado(x), d and d.girada(), e) for x, d, e in deles]
             saida.append(Grupo(no, tipo, perfis, [x for x, _d, _e in deles], [d for _x, d, _e in deles if d is not None], meus, dif))
     return sorted(saida, key=lambda g: (lgp.NOS.index(g.no) if g.no != lgp.BASE else -1, g.perfis, min(tuple(reversed(x.ponto)) for x in g.lugares)))
 

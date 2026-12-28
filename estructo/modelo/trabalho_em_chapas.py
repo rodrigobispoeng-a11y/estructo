@@ -17,6 +17,7 @@ from estructo.modelo import comandos as cm
 from estructo.modelo import ligacoes_modelo as lgm
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.ajuste_de_pecas import RASANTE, _conferir_chapa, _uni
+from estructo.modelo.esticadores import ESTICADORES
 
 RAIO_PELA_ESPESSURA = 1.5        # o raio interno sem outro pedido, em espessuras (D-3530)
 MESMO_PLANO = 0.001              # m entre as linhas médias de chapas que se juntam
@@ -49,7 +50,7 @@ def _chapa(edificio, ident: str) -> ps.ChapaMetalica:
     if escada is not None:
         raise cm.ComandoRecusado(f"{c.nome} é da macro {escada.nome}: mude a medida no painel dela")
     if c.grade or c.barra or c.madeira or c.esticador:
-        raise cm.ComandoRecusado(f"{c.nome} é {'uma grade de piso' if c.grade else 'uma prancha de madeira' if c.madeira else 'um esticador' if c.esticador else 'uma barra chata'}, e não uma chapa")
+        raise cm.ComandoRecusado(f"{c.nome} é {'uma grade de piso' if c.grade else 'uma prancha de madeira' if c.madeira else 'um esticador' if c.esticador in ESTICADORES else 'uma peça comprada pronta' if c.esticador else 'uma barra chata'}, e não uma chapa")
     return c
 
 

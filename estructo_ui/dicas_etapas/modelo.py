@@ -10,8 +10,8 @@ DICAS = {
                                "pilares, vigas e barras de aço em qualquer inclinação. " + CTRL_Z,
     "metalica.nos_e_barras": "Lança a estrutura de aço em 3D, de nó a nó, com o vínculo externo e as cargas de cada nó. Copia pórticos já ligados. "
                              + CTRL_Z,
-    "metalica.tirante": "Lança a barra redonda, ponto a ponto, para tirante, contraventamento ou corrente. Ela só trabalha esticada e afrouxa quando "
-                        "seria comprimida. " + CTRL_Z,
+    "metalica.tirante": "Lança a barra redonda ou o cabo de aço, ponto a ponto, para tirante, contraventamento ou corrente. O tirante só trabalha "
+                        "esticado e afrouxa quando seria comprimido. " + CTRL_Z,
     "metalica.carga_no": "Força e momento nos nós da estrutura de aço, em 3D: digite o valor e clique nos nós. " + CTRL_Z,
     "metalica.carga_barra": "Carga nas barras, vigas e pilares: uniforme, em faixa, triangular, trapezoidal, concentrada ou momento, em qualquer "
                             "direção. Digite o valor e clique nas peças. " + CTRL_Z,

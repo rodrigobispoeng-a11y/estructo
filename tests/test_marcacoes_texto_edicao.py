@@ -123,6 +123,28 @@ def test_esc_cancela_sem_mexer_e_sem_fechar_a_marcacao(janela, qtbot):
     assert v.marcacao_selecionada() is m
 
 
+def test_esc_cancela_com_o_filtro_da_janela_principal(janela, qtbot):
+    """28/12/2026: com o filtro do Esc da janela principal na aplicação, a janela 3D ficava com a tecla e a caixa continuava aberta."""
+    from PySide6.QtWidgets import QApplication, QMainWindow
+    from estructo_ui import teclas_globais as tg
+
+    class Principal(QMainWindow):
+        pass
+    principal = Principal()
+    qtbot.addWidget(principal)
+    filtro = tg.FiltroEsc(principal)
+    v = janela.vista
+    m, _ = _texto(janela)
+    v.editar_texto_marcacao(m)
+    v.editor_texto_marcacao.setText("Outro")
+    QApplication.instance().installEventFilter(filtro)
+    try:
+        qtbot.keyClick(v.editor_texto_marcacao, Qt.Key.Key_Escape)
+    finally:
+        QApplication.instance().removeEventFilter(filtro)
+    assert not v.editando_texto_marcacao() and m.texto == "Conferir viga" and janela.isVisible()
+
+
 def test_texto_vazio_ou_igual_nao_muda_nem_registra(janela, qtbot):
     v = janela.vista
     m, _ = _texto(janela)

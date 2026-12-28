@@ -554,10 +554,21 @@ def _nos_eixos_da_nova(r: Revisao, cargas: list, era: bm.BarraMetalica, nova: bm
     if not troca and (era.id not in r.refazem or era.id in r.acertam or era.perfil == nova.perfil):
         return cargas
     n = nova.comprimento
-    if troca and n < era.comprimento:                    # o que passava do fim novo ficaria antes do começo: a concentrada vai à ponta, a distribuída se corta
-        cargas = [replace(c, inicio=min(c.inicio, n)) if c.tipo in c3.PONTUAIS else c for c in cargas]
-        cargas = c3.recortar(cargas, 0.0, n, era.comprimento)
+    if troca:                                            # o que passa do fim ficaria antes do começo
+        cargas = [q for c in cargas for q in _ate_o_fim(c, n, era.comprimento)]
     return c3.nos_eixos_novos(cargas, *(bm.eixos_locais(b.inicio, b.fim, b.angulo) for b in (era, nova)), n if troca else None)
+
+
+def _ate_o_fim(c: c3.CargaNaBarra, n: float, era: float) -> list:
+    """A carga na barra de comprimento `n`, que tinha `era`: a concentrada além do fim vai à ponta e a distribuída se corta nela."""
+    if c.tipo == c3.UNIFORME:
+        return [c]
+    if c.tipo in c3.PONTUAIS:
+        return [replace(c, inicio=min(c.inicio, n))]
+    if c.inicio < n - 1e-3 and max(c.fim or 0.0, c.pico or 0.0) <= n:
+        return [c]
+    partes = c3.recortar([replace(c, fim=max(era, c.inicio) if c.fim is None else c.fim)], 0.0, n, math.inf)
+    return [q for q in partes if q.fim - q.inicio >= 1e-3]
 
 
 def _apoios(r: Revisao, dos_pilares: dict) -> None:
@@ -655,16 +666,16 @@ def _cargas_com_o_peso(r: Revisao, era, nova) -> list | None:
 
 
 def _avisar_das_cargas_fora(r: Revisao, aqui: dict) -> None:
-    """A barra que o arquivo encurtou e que tinha carga do usuário além do fim novo."""
+    """A barra que o arquivo encurtou, com carga do usuário além do fim novo, e a que troca de ponta com carga que já passava do fim."""
     antes, fora = r.antes.peso_das_chapas or {}, []
     for b in r.lida.barras_metalicas:
         if b.id in r.refazem and b.id in aqui:
             era = aqui[b.id][1]
             cargas = era.cargas_3d if b.id in r.depois.peso_do_usuario else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(b.id, []))
-            if any(c3.fora_da_peca(c, b.comprimento) and not c3.fora_da_peca(c, era.comprimento) for c in cargas):
+            if any(c3.fora_da_peca(c, b.comprimento) and (_troca_de_ponta(r, era, b) or not c3.fora_da_peca(c, era.comprimento)) for c in cargas):
                 fora.append(era.nome)
     if fora:
-        r.avisos.append(f"barras que ficaram mais curtas no arquivo, com carga lançada no programa além do fim novo; confira a posição delas: "
+        r.avisos.append(f"barras com carga lançada no programa além do fim novo delas, no arquivo; confira a posição dessas cargas: "
                         f"{_lista(sorted(fora, key=la._natural))}.")
 
 

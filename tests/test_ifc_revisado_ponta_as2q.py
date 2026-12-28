@@ -209,6 +209,33 @@ def test_a_barra_que_encurta_com_carga_alem_do_fim_atualiza_e_avisa(tmp_path, vi
         assert [c.inicio for c in b.cargas_3d if c.tipo == c3.CONCENTRADA] == [0.0]
 
 
+def test_a_carga_que_ja_passava_do_fim_nao_impede_a_revisao_seguinte(tmp_path):
+    """A 1ª revisão encurta a viga para 5 m e avisa; na 2ª, com a carga ainda a 5,5 m, a barra troca de ponta."""
+    e, _avisos = _ler(_viga(), tmp_path)
+    b, = e.barras_metalicas
+    b.cargas_3d = [c3.CargaNaBarra(c3.CONCENTRADA, 10.0, inicio=5.5, natureza="Variável")]
+    _r, e = _atualizar(e, tmp_path, _viga(vao=5000.0))
+    r, e = _atualizar(e, tmp_path, _viga(secao=L75, contorno=[(-x, z) for x, z in CONTORNO][::-1], vao=5000.0))
+    b, = e.barras_metalicas
+    assert b.inicio[0] == pytest.approx(5.0) and [(c.valor, c.inicio) for c in b.cargas_3d] == [(10.0, 0.0)]
+    assert any("além do fim novo" in x for x in r.avisos)
+
+
+@pytest.mark.parametrize("carga, ficam", [
+    (c3.CargaNaBarra(c3.CONCENTRADA, 10.0, inicio=6.0005), [(6.0, 10.0)]), (c3.CargaNaBarra(c3.FAIXA, 2.0, inicio=6.2, fim=6.5), []),
+    (c3.CargaNaBarra(c3.FAIXA, 2.0, inicio=5.9995), []), (c3.CargaNaBarra(c3.FAIXA, 2.0, inicio=6.0), []),
+    (c3.CargaNaBarra(c3.FAIXA, 2.0, inicio=4.0), [(4.0, 2.0), (6.0, 2.0)]), (c3.CargaNaBarra(c3.TRIANGULAR, 2.0, inicio=4.0, fim=8.0), [(4.0, 0.0), (6.0, 2.0)])])
+def test_a_carga_junto_do_fim_da_barra_que_troca_de_ponta(tmp_path, carga, ficam):
+    e, _avisos = _ler(_viga(), tmp_path)
+    b, = e.barras_metalicas
+    b.cargas_3d = [carga]
+    _r, e = _atualizar(e, tmp_path, _viga(secao=L75, contorno=[(-x, z) for x, z in CONTORNO][::-1]))
+    b, = e.barras_metalicas
+    achadas = [(b.inicio[0] - c.inicio, c.valor) for c in b.cargas_3d if c.tipo in c3.PONTUAIS]
+    achadas += [(b.inicio[0] - s, w) for c in b.cargas_3d for s0, w0, s1, w1 in c3.trechos(c, b.comprimento) for s, w in ((s0, w0), (s1, w1))]
+    assert b.inicio[0] == pytest.approx(6.0) and sorted(achadas) == [pytest.approx(x, abs=2e-3) for x in ficam]
+
+
 @pytest.mark.parametrize("vira_x", [1, -1])
 @pytest.mark.parametrize("vira_z", [1, -1])
 @pytest.mark.parametrize("giro", [0.0, math.pi])

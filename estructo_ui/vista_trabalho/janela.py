@@ -86,6 +86,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.conjunto = conjunto if conjunto is not None else cp.ConjuntoMarcado()              # MET.26: o que está em vermelho
         self._layers_de = layers_de              # IU.LM1: edifício → layers do modelador
         self.desfazer = self.refazer = lambda: None
+        self.abrir_laje_mista = lambda _pai: None                          # AS.9f: a da janela principal
         self.recusa = lambda: ""                 # o motivo que a janela principal mostrou
         self.ligacoes_do_projeto = None          # MET.29: o controle da janela principal (`ligacoes_tela`)
         self.selecao: frozenset[str] = frozenset()
@@ -157,6 +158,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel.tirar_abertura.connect(self.tirar_abertura)
         self._abertura = ""                                # AS.6: a forma da abertura do piso mostrado a que os pontos pertencem
         self.painel.listar.connect(self.listar_chapas)
+        self.painel.verificar_laje.connect(lambda: self.abrir_laje_mista(self))
         self.painel.guardarPadrao.connect(self.salvar_padrao)              # AS.11b
         self.painel.fechar.connect(lambda: (self.usar(qd.SELECIONAR), self._peca_clicada("", False)))
         self.painel.hide()
@@ -169,7 +171,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.painel_pecas.mudou.connect(self._ao_mudar_as_pecas)
         self.painel_pecas.fechar.connect(lambda: self.usar(qd.SELECIONAR))
         self.painel_pecas.hide()
-        self.quadro_plano.grade_de_parafusos = self._grade_de_parafusos
+        self.quadro_plano.grade_de_parafusos = self.quadro_3d.grade_de_parafusos = self._grade_de_parafusos
         self.propriedades = Inspector()                    # MET.27: o mesmo conteúdo do painel Propriedades do modelador
         self._de_propriedades = None
         self._reler = QTimer(self)
@@ -593,7 +595,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             self.acoes[ferramenta].setChecked(True)
             self.abrir_3d()
             return
-        if self.em_3d and (macro or ferramenta in (qd.PLANO_2, qd.PLANO_3, *qd.DE_PECAS)) and self.vista is not None:
+        if self.em_3d and (macro or ferramenta in (qd.PLANO_2, qd.PLANO_3, qd.CHAPA, qd.CONTORNO)) and self.vista is not None:
             self.acoes[ferramenta].setChecked(True)
             self.abrir_vista(self.vista)
             if self.quadro.ferramenta == ferramenta or self.tipo_da_macro == ferramenta:
@@ -603,16 +605,18 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         self.macro = None
         self.tipo_da_macro = ferramenta if macro else ""
         self.painel.setVisible(macro)
-        self.painel_pecas.setVisible(ferramenta in qd.DE_PECAS and not self.em_3d)
+        self.painel_pecas.setVisible(ferramenta in qd.DE_PECAS and (not self.em_3d or ferramenta == qd.PARAFUSOS))
+        if ferramenta in qd.DE_PECAS:
+            self.painel_pecas.abrir(ferramenta, self.em_3d)
         self._mostrar_ou_nao_propriedades()
+        self._dica_da_coordenada(ferramenta)
         if self.em_3d:
             self.quadro.definir_ferramenta(ferramenta)
             self.acoes[ferramenta].setChecked(True)
             self.rotulo_instrucao.setText(m3.INSTRUCAO[ferramenta])
+            self._ao_mudar_as_pecas()
             self._direta_pela_selecao()
             return
-        if ferramenta in qd.DE_PECAS:
-            self.painel_pecas.abrir(ferramenta)
         if macro:
             self._sugerir_repeticao()
             self.painel.abrir(ferramenta)
@@ -1013,14 +1017,14 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
         except cm.ComandoRecusado:
             return [], 0.0
 
-    def lancar_peca(self, ferramenta: str, pontos) -> bool:
-        """`pontos` no plano da vista: os cantos da chapa, os vértices do contorno ou os da distribuição dos furos e parafusos."""
+    def lancar_peca(self, ferramenta: str, pontos, vista=None) -> bool:
+        """`pontos` no plano da vista: os cantos da chapa, os vértices do contorno ou os da distribuição dos furos e parafusos. `vista`: a da face, no 3D."""
         painel = self.painel_pecas
         if ferramenta == qd.PARAFUSOS and not painel.valido():
             self.avisar("Corrija as medidas do painel.")
             return False
         try:
-            feito = lp.parafusos(self.edificio, self.vista, pontos, painel.dos_parafusos()) if ferramenta == qd.PARAFUSOS else \
+            feito = lp.parafusos(self.edificio, vista or self.vista, pontos, painel.dos_parafusos()) if ferramenta == qd.PARAFUSOS else \
                 lp.chapa(self.edificio, self.vista, lp.retangulo(*pontos) if ferramenta == qd.CHAPA else pontos, painel.da_chapa())
         except cm.ComandoRecusado as recusa:
             self.avisar(f"Não lançado: {recusa}.")
@@ -1139,7 +1143,8 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
 
     def abrir_pecas_e_conjuntos(self):
         from estructo_ui.janelas.pecas_soldadas import JanelaPecasEConjuntos
-        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao)
+        janela = JanelaPecasEConjuntos(self.projeto, self.edificio, self._executar_e_avisar, self, self.selecao,
+                                       depois_do_quadro=JanelaPecasEConjuntos.LISTA_DEPOIS_DO_QUADRO)
         if (marca := getattr(self, "marca_do_modelo", None)) is not None:
             janela.acompanhar(marca)
         janela.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -1412,7 +1417,7 @@ class JanelaVistaTrabalho(pc.ModoCategorias, sld.ModoSoldar, ch.ModoChapas, aju.
             not self.painel_cargas.isHidden()
         self.propriedades.setVisible(not criando and not (self.em_3d and (self.quadro_3d.nos_escolhidos or not self.selecao)))
         self.painel_nos.setVisible(self.em_3d and self.painel_ligacao.isHidden() and self.painel_ajuste.isHidden() and self.painel_chapas.isHidden() and
-                                   self.painel_cargas.isHidden())
+                                   self.painel_cargas.isHidden() and self.painel_pecas.isHidden())
         self.lado_direito.setStretchFactor(self.painel_nos, int(self.propriedades.isHidden()))      # com as propriedades, só a altura da cópia
 
     # --- layers (IU.LM1) --------------------------------------------------------------------------------------------------

@@ -108,7 +108,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] MET.14k3 Assento no 3D: macros da viga em assento e da viga sobre o apoio, e o assento calculado importado do nó do projeto (D-4032)
 - [ ] MET.14k4 Assento, os raros: cantoneira dobrada no ângulo e furo oblongo (74, 75), grampos (36), chapa de topo sobre console (97, perfil HQ), dois perfis lado a lado (28), cumeeira em cima do pilar; «Assento» e «Sobre o apoio» entre as ligações que «Ligar peças» oferece
 - [ ] MET.14k5 Viga sobre o apoio como nó das ligações do projeto (esforços, cálculo e importação) e viga inclinada em console a partir do nó; desenho próprio da cantoneira de assento soldada, com os furos
-- [ ] MET.14l Emendas de pilar, cantoneira e viga caixão: contínuas ou de topo (15 componentes)
+- [x] MET.14l Emendas de pilar (talas por fora, por dentro ou dos dois lados, com calços, ou chapas de topo; contato entre as pontas) e de cantoneira (cobrejunta, chapas nas abas, traspasse) (D-4270, D-4271, D-4272)
+- [ ] MET.14l2 Emendas, o que ficou: viga caixão (45, 137), duas cantoneiras com chapa no meio (152), chapa divisória entre pilares (132), travessas (S85, 1046), macro no 3D e nó do projeto, comparação com o CYPE Connect
 - [ ] MET.14m Variantes da chapa simples: altura total, soldada na mesa, com enrijecedor, perfil T (26 componentes)
 - [ ] MET.14n Bases reforçadas: com nervuras, de barra de seção variável, de apoio (8 componentes)
 - [ ] MET.14o Tubos: pilar, diagonal, emenda e base de tubo redondo, quadrado e retangular (22 componentes)
@@ -455,7 +456,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11j Escada de três lances: aviso quando o terceiro lance ou o segundo patamar cruza a menos de 2,10 m sobre o primeiro (D-4349)
 - [x] AS.11k Piso do patamar da escada em L e em U com a força concentrada de 2,5 kN (D-4446)
 - [x] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (D-4448)
-- [ ] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (limite da D-4448)
+- [x] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (D-4449)
+- [ ] AS.11o Troca de perfis: avisar na proposta quando uma ligação das peças trocadas deixa de atender (hoje só aparece ao processar)
 - [ ] AS.11n [validação] Choques que «Conferir modelo» acha nos exemplos da biblioteca: o rodapé do guarda-corpo entra na placa do montante em cima da peça (começa a 10 mm e a
   placa tem 12,5 mm; na longarina inclinada, parte comum de 130 mm × 4,8 mm × 81 mm) e, na helicoidal, o montante com o corrimão e a travessa
 - [x] AS.11c Outros degraus na escada metálica: cantoneiras de apoio, chapa dobrada com espelho fechado e madeira (D-4343 a D-4345)

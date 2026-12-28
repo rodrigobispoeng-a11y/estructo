@@ -13,6 +13,7 @@ import pytest
 from test_vistas_de_trabalho_met20c import _galpao
 
 from estructo.geometria import ligacoes_metalicas as gl
+from estructo.geometria.pecas_de_aco import furos_dos_parafusos
 from estructo.geometria.solidos import solidos_do_elemento
 from estructo.geometria.solidos_metalicos import das_vigas
 from estructo.modelo import barras_metalicas as bm
@@ -386,6 +387,16 @@ def test_mudar_uma_ligacao_refaz_a_do_outro_lado_da_alma(g):
     um = copy.deepcopy(um)
     um.parametros["linhas"] = 4
     dif = lgm.ajustar_ligacoes(g.e, lgm.lancar(g.e, um))
+    g.h.executar(dif)
+    [grupo] = g.e.parafusos_metalicos                                                 # a outra, no automático, segue as quatro filas (D-4200)
+    chapas = [next(c for c in g.e.chapas_metalicas if c.id == x.criadas["CH"]) for x in g.e.ligacoes_metalicas]
+    assert len(grupo.lugares) == 8 and [len(furos_dos_parafusos(g.e, c)) for c in chapas] == [8, 8]
+    dois = copy.deepcopy(next(x for x in g.e.ligacoes_metalicas if x.id == dois.id))
+    dois.parametros["linhas"] = 4                                                     # com as filas escritas à mão, ela não se acerta
+    g.h.executar(lgm.ajustar_ligacoes(g.e, lgm.lancar(g.e, dois)))
+    um = copy.deepcopy(next(x for x in g.e.ligacoes_metalicas if x.id == um.id))
+    um.parametros["linhas"] = 3
+    dif = lgm.ajustar_ligacoes(g.e, lgm.lancar(g.e, um))
     assert dois.id in {e.id for e in dif.alterados}
     g.h.executar(dif)
     assert "PF" in next(x for x in g.e.ligacoes_metalicas if x.id == dois.id).criadas
@@ -526,3 +537,44 @@ def test_varias_de_uma_vez_e_troca_de_ferramenta(tela):
 def test_o_comando_so_aparece_no_edificio_metalico():
     from estructo_ui.ferramentas_metalicas import SO_NO_METALICO
     assert "metalica.ligacoes" in SO_NO_METALICO
+
+
+@pytest.mark.parametrize("valores, giro", [({"recorte_cima": 50.0, "recorte_baixo": 0.0}, 0.0), ({"recorte_cima": 0.0, "recorte_baixo": 50.0}, math.pi),
+                                           ({"do_topo": 30.0}, 0.0)])
+def test_ligacao_do_u_espelhada_se_refaz_com_as_mesmas_medidas(g, valores, giro):
+    """O recorte de cima e o «do topo» contam da altura da seção: o espelho não pode levá-los para a mesa de baixo quando a ligação se refaz."""
+    b = bm.BarraMetalica("B9", inicio=(4.0, 0.0, 3.9), fim=(4.0, 5.0, 3.9), perfil="U 200 × 75 × 4,75", angulo=giro)
+    g.e.barras_metalicas.append(b)
+    [x] = [x for x in fazer(g, lgm.SIMPLES, b, g.v1, **valores)]
+
+    def lido():
+        from estructo.geometria.pecas_de_aco import prismas
+        x = g.e.ligacoes_metalicas[0]
+        q, = prismas(g.e, {x.recortes[0][0]}, inteiras=True)
+        furos = sorted(round(p[2], 4) for q in g.e.parafusos_metalicos for p in q.lugares)
+        return furos, [round(float((r[1][2] + r[2][2]) / 2 + (r[3] + r[4]) / 2 * q.R[2, 2]), 4) for r in x.recortes]
+    antes = lido()
+    tudo = [*(b.id for b in g.e.barras_metalicas), *(q.id for q in g.e.pilares), *(v.id for v in g.mez.vigas), x.id]
+    g.h.executar(cm.espelhar(g.e, tudo, (0.0, 0.0), (0.0, 1.0), apagar_originais=True))
+    assert lido() == antes
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cm.alterar(g.e, b.id, perfil="U 200 × 75 × 3,00")))
+    furos, recortes = lido()
+    assert furos == pytest.approx(antes[0], abs=0.003) and recortes == pytest.approx(antes[1], abs=0.003) and not g.e.ligacoes_metalicas[0].problema
+    assert [i.id for i in (b,) if i.id in g.e.ligacoes_metalicas[0].viradas] == [b.id]
+    g.h.executar(cm.espelhar(g.e, tudo, (0.0, 0.0), (0.0, 1.0), apagar_originais=True))
+    assert not g.e.ligacoes_metalicas[0].viradas                                       # de volta ao lado de antes
+
+
+@pytest.mark.parametrize("tipo", [lgm.SIMPLES, lgm.CANTONEIRAS, lgm.TOPO])
+@pytest.mark.parametrize("apoio", ['U 12" × 30,80', "Ue 300 × 100 × 25 × 3,00"])
+def test_ligacao_no_apoio_em_u_espelhado_se_refaz(g, tipo, apoio):
+    """O apoio que o espelho virou continua com a face para o mesmo lado: a viga ainda chega nela."""
+    a = bm.BarraMetalica("AP", inicio=(2.0, -3.0, 3.9), fim=(7.0, -3.0, 3.9), perfil=apoio)
+    b = bm.BarraMetalica("B9", inicio=(4.0, -3.0, 3.9), fim=(4.0, 2.0, 3.9), perfil="W 200 × 15,0")
+    g.e.barras_metalicas += [a, b]
+    [x] = fazer(g, tipo, b, a)
+    n = len(x.criadas)
+    g.h.executar(cm.espelhar(g.e, [a.id, b.id, x.id], (20.0, 0.0), (20.0, 1.0), apagar_originais=True))
+    g.h.executar(lgm.ajustar_ligacoes(g.e, cm.alterar(g.e, b.id, perfil="W 200 × 19,3")))
+    x, = g.e.ligacoes_metalicas
+    assert n and len(x.criadas) == n and not x.problema and x.viradas == [a.id]

@@ -32,7 +32,7 @@ ESTADO_DA_CENA = (
     "vazios", "contornos_furo_viga", "pontos_auto_furo", "itens_capitel", "itens_paineis", "itens_corte", "itens_desenho",
     "itens_referencia_bloqueada", "itens_marcadores", "_arestas_laje", "_chaves_desenhos", "_desenhos_mantidos",
     "_estilo_pintado", "_lajes_circulo_ao_lado", "_lajes_com_carga", "_marca_desenhos", "_partes",
-    "_pilares_na_fundacao", "_secoes_postas", "caixa_cortes", "_cargas_guardadas",
+    "_pilares_na_fundacao", "_secoes_postas", "caixa_cortes", "_cargas_guardadas", "_claros",
 )
 
 
@@ -325,6 +325,7 @@ class CenasGuardadasMixin:
         n = sum(len(seg[2]) for seg in partes["figuras"])
         n += len(partes.get("resto") or ())
         n += len((partes.get("vazios") or ((), ()))[1])        # IU.F91: os X dos vazios mantidos
+        n += sum(len(itens) for _v, itens in (partes.get("paineis") or ((), ()))[1])       # MT.2i: os painéis mantidos
         n += sum(len(i) for i in (partes.get("eixos") or ((), {}, ()))[1].values())   # IU.F91b: os eixos mantidos
         n += sum(len(seg[3]) for seg in partes.get("desenhos") or () if len(seg) > 3)
         return n

@@ -63,9 +63,9 @@ def test_serie_do_soldado_pela_proporcao(h, b, serie):
 
 
 def test_copia_de_todo_perfil_de_fabrica_da_as_mesmas_propriedades():
-    """Menos o U laminado, cujas propriedades publicadas o próprio não tem (teste seguinte)."""
+    """Menos o U laminado, cujas propriedades publicadas o próprio não tem (teste seguinte), e o cabo de aço, que não se copia (MET.39c)."""
     for nome, p in pf.de_fabrica().items():
-        if p.forma.startswith("2"):
+        if p.forma.startswith("2") or p.familia == pf.CABO:
             continue
         q = bb.perfil(bb.de_catalogo(p, "Cópia"))
         a, b = sc.de_perfil(p), sc.de_perfil(q)
@@ -210,7 +210,7 @@ def test_no_projeto_aberto_vale_a_medida_dele():
     p = _projeto("VE 410")
     bb.sincronizar(p)
     bb.assumir(p)
-    assert bb.so_do_projeto() == ({}, {})
+    assert not any(bb.so_do_projeto())
     _com(bb.PerfilProprio("VE 410", **VS_410 | {"tf": 16.0}))
     assert sc.secao("VE 410").tf == pytest.approx(0.0125) and list(bb.so_do_projeto()[0]) == ["VE 410"]
     outro = _projeto("VE 410")                               # um arquivo lido para comparar não muda o projeto aberto

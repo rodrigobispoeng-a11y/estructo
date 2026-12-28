@@ -12,6 +12,7 @@ from estructo.aco import materiais as aco
 from estructo.aco.secoes import na_altura as secao_na_altura
 from estructo.aco.secoes import secao as secao_de_aco
 from estructo.analitico import contrato as ct
+from estructo.modelo import cabos
 
 FORMA = "Perfil de aço"
 MATERIAL = "ACO"
@@ -84,4 +85,7 @@ def peso_do_lance(prisma, gama: float) -> tuple[float, float]:
 
 
 def peso_por_metro(nome: str) -> float:
+    from estructo.modelo import perfis_metalicos as pf
+    if pf.do_cabo(nome):                                     # MET.39c: a área da seção é a equivalente, que dá a rigidez dele
+        return pf.perfil(nome).massa * cabos.GRAVIDADE / 1000
     return aco.PESO_ESPECIFICO * secao_de_aco(nome).area

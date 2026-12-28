@@ -32,6 +32,7 @@ class Marca:
     p: Vetor
     no_id: str
     mestre: bool = False
+    elementos: frozenset = frozenset()      # os elementos que chegam no nó (barras, vínculos e cascas)
 
 
 @dataclass(frozen=True)
@@ -189,8 +190,14 @@ def montar(snapshots, *, caso: str | None = None, eixos: bool = True, compriment
     for s in snapshots:
         nos = {n.id: n for n in s.nos}
         mestres = {d.mestre for d in s.diafragmas}
+        do_no: dict[str, set] = {}
+        for peca, ids in (*((b, (b.no_i, b.no_j)) for b in s.barras), *((v, (v.no,)) for v in s.vinculos),
+                          *((c, c.nos) for c in s.cascas)):
+            if peca.origem:
+                for i in ids:
+                    do_no.setdefault(i, set()).add(peca.origem[0].elemento_id)
         for n in s.nos:
-            marcas.append(Marca((n.x, n.y, n.z), n.id, n.id in mestres))
+            marcas.append(Marca((n.x, n.y, n.z), n.id, n.id in mestres, frozenset(do_no.get(n.id, ()))))
         pontas = {}
         for b in s.barras:
             a, c = extremos(s, b)

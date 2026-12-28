@@ -479,11 +479,12 @@ def _simples(r, obra, f: Feito) -> dict:
         raise NaoReproduz("não tem parafusos")
     inclinada = abs(e.tan) > 1e-4 and _acompanha(cantos, e.tan)
     cos = e.cos if inclinada else 1.0
-    if inclinada:                                              # medida como se a viga fosse reta: na vertical, a partir do eixo dela
-        cantos, furos = (np.column_stack((q[:, 0], q[:, 1], q[:, 2] - e.tan * q[:, 0])) for q in (cantos, furos))
     xs, zs = _niveis(furos[:, 0]), _niveis(furos[:, 2])
     if len(furos) != len(xs) * len(zs):
         raise NaoReproduz("os furos não formam linhas e colunas inteiras")
+    if inclinada:                                              # medida como se a viga fosse reta: na vertical, a partir do eixo dela
+        cantos, furos = (np.column_stack((q[:, 0], q[:, 1], q[:, 2] - e.tan * q[:, 0])) for q in (cantos, furos))
+    mais_alto = furos[:, 2].max()                              # o furo mais perto da borda de cima
     a, b = gl._alma(e.q)  # noqa: SLF001
     lado = lm.DOIS_LADOS if len(chapas) == 2 else lm.UM_LADO if (cantos[0, 1] > (a + b) / 2) == (p.forma == "I") else lm.OUTRO_LADO
     desce = 0.0 if inclinada else e.tan * (xs[0] + xs[-1]) / 2
@@ -502,7 +503,7 @@ def _simples(r, obra, f: Feito) -> dict:
     folga = _r(folga - fora) if folga is not None else 10.0
     v = {"espessura": c.espessura, "aco": c.aco, "largura": _r(cantos[:, 0].max()), "altura": _r(np.ptp(cantos[:, 2])), "lado": lado, "folga": folga, "dentro": dentro, "inclinada": inclinada,
          "chanfro": _chanfro(cantos, 0, 2), "do_topo": _r(p.h / 2 - (topo - desce) * cos), "linhas": len(zs), "colunas": len(xs), "passos": _passos([-z for z in zs[::-1]]),
-         "borda": _r((topo - zs[-1]) * cos), "borda_h": _r(xs[0] - fora - folga), **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[1]], [q.id for q in chapas])}
+         "borda": _r((topo - mais_alto) * cos), "borda_h": _r(xs[0] - fora - folga), **_dos_parafusos(f), **_da_solda(f, [obra.x.pecas[1]], [q.id for q in chapas])}
     if len(xs) > 1:
         if len({_r(q - p, 0) for p, q in zip(xs, xs[1:])}) > 1:
             raise NaoReproduz("as colunas de furos não têm o mesmo espaçamento")

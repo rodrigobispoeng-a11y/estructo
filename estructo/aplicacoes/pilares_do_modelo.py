@@ -1108,7 +1108,7 @@ def acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, combs, map
     sob o pilar que leva a carga da transição ficava sem o caso enrijecido (OBRA-3: S2 22,9 tf na envoltória × TQS 27,0;
     S21 9,1 × 12,0)."""
     from estructo import criterios as cr
-    from estructo.analitico import combinacoes as cm
+    from estructo.aco import tirantes_na_fundacao as tn                                          # MET.39d
     combs = list(combs)
     avisos = avisos if avisos is not None else []
     acoes: dict = {}
@@ -1118,17 +1118,17 @@ def acoes_das_fundacoes(projeto, edificio, portico, snap, resultados, combs, map
     elasticas = combs
     if ce:
         try:
-            acoes.update(cm.acoes_na_fundacao(portico.enrijecido[0], portico.enrijecido[1], ce, me))
+            acoes.update(tn.acoes(edificio, portico.enrijecido[0], portico.enrijecido[1], ce, me))
             extras += ce
             if not cr.valor_efetivo("fundacoes_envoltoria_elastico_com_transicao", projeto.criterios, edificio.norma,
                                     edificio=edificio.id).valor:
                 elasticas = [c for c in combs if c.nome in fora_e]
         except (KeyError, ValueError) as erro:
             avisos.append(f"fundações sem o pórtico enrijecido ({str(erro)[:120]}; D-996, D-2022)")
-    acoes.update(cm.acoes_na_fundacao(snap, resultados, elasticas, mapa))
+    acoes.update(tn.acoes(edificio, snap, resultados, elasticas, mapa))
     cv, mv, fora = combinacoes_do_vtn(getattr(portico, "vtn", None), combs, mapa_v)
     if cv:
-        acoes.update(cm.acoes_na_fundacao(portico.vtn[0], portico.vtn[1], cv, mv))
+        acoes.update(tn.acoes(edificio, portico.vtn[0], portico.vtn[1], cv, mv))
         extras += cv
     if fora:
         avisos.append(f"VTN (D-1054): {len(fora)} combinação(ões) com P-Δ só no pórtico principal, como o TQS")

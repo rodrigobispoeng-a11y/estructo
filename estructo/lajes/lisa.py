@@ -35,6 +35,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import partial
 
+import numpy as np
+
 from estructo.lajes import armacao as am
 from estructo.lajes import dimensionamento as dm
 from estructo.lajes import faixas as fx
@@ -139,9 +141,9 @@ def picos_na_linha(proc, painel, direcao: str, u0: float, u1: float, t0: float, 
     from estructo.lajes import esforcos as es
     snap = proc.snapshot
     elu = [c for c in proc.combinacoes if c.finalidade == cb.ELU]
-    casos = sorted({caso for c in elu for caso, _f in c.parcelas})
     k = 0 if direcao == "x" else 1
     picos: dict = {}
+    lidas = []
     for b in snap.barras:
         if b.tipo != "grelha_laje" or b.origem[0].elemento_id != painel.laje_id or es._direcao(b) != direcao:
             continue
@@ -155,26 +157,31 @@ def picos_na_linha(proc, painel, direcao: str, u0: float, u1: float, t0: float, 
         if fora and fora[0] < (_u_do_no(snap, b.no_i, k) + _u_do_no(snap, b.no_j, k)) / 2 < fora[1]:
             continue
         ests = cm.estacoes(snap, b.id)
-        por_caso = {caso: cm.esforcos_nas_estacoes(snap, proc.resultados[caso], b.id, ests) for caso in casos}
-        mxy = [torcao.nas_estacoes(b.id, c, ests) if torcao is not None else None for c in elu]
-        for k_e, e in enumerate(ests):
-            p = cm.ponto_da_estacao(snap, e)
-            if not u0 - malha - TOL <= p[k] <= u1 + malha + TOL:
-                continue
-            for k_c, c in enumerate(elu):
-                mb = -sum(f * float(por_caso[caso][k_e][4]) for caso, f in c.parcelas)
-                tor = mxy[k_c][k_e] if torcao is not None else 0.0
-                m = (tor - mb) / base                     # m− em módulo (tração em cima)
-                atual = picos.get(t)
-                if atual is None or m > atual.m:
-                    picos[t] = fx.Faixa(direcao, t, largura, m, c.nome, b.id, (p[0], p[1]), mb, torcao=tor,
-                                        base=0.0 if base == largura else base)
+        pontos = [cm.ponto_da_estacao(snap, e) for e in ests]
+        usadas = [k_e for k_e, p in enumerate(pontos) if u0 - malha - TOL <= p[k] <= u1 + malha + TOL]
+        if usadas:
+            lidas.append((b, t, largura, base, ests, pontos, usadas))
+    if not lidas or not elu:
+        return []
+    # ΣMy de cada combinação em todas as estações das barras, em bloco (no Modelo VI são dezenas de combinações por planta)
+    mys = np.array(cm.esforco_nas_combinacoes(snap, proc.resultados, elu, [(q[0].id, q[4]) for q in lidas], 4))
+    inicio = 0
+    for b, t, largura, base, ests, pontos, usadas in lidas:
+        mb = -mys[:, inicio:inicio + len(ests)][:, usadas].T                 # estações × combinações
+        inicio += len(ests)
+        tor = torcao.nas_combinacoes(b.id, elu, ests)[:, usadas].T if torcao is not None else np.zeros_like(mb)
+        m = (tor - mb) / base                             # m− em módulo (tração em cima)
+        k_e, k_c = divmod(int(np.argmax(m)), len(elu))
+        atual = picos.get(t)
+        if atual is None or m[k_e, k_c] > atual.m:
+            p = pontos[usadas[k_e]]
+            picos[t] = fx.Faixa(direcao, t, largura, float(m[k_e, k_c]), elu[k_c].nome, b.id, (p[0], p[1]),
+                                float(mb[k_e, k_c]), torcao=float(tor[k_e, k_c]), base=0.0 if base == largura else base)
     return [picos[t] for t in sorted(picos)]
 
 
 def _camada(md: float, painel, direcao: str, par: dm.ParametrosLaje, h: float | None = None) -> dm.Camada:
     """Hipótese 5: armadura negativa por metro. `h` (m): a altura da seção, se não for a da laje (capitel, D-2462)."""
-    from estructo.vigas.parametros import rho_min_tabela
     h = h or painel.h
     ac = h * 1.0 * 1e4
     phi_max = h * 1000 / 8                          # 20.1
@@ -183,7 +190,7 @@ def _camada(md: float, painel, direcao: str, par: dm.ParametrosLaje, h: float | 
     for _ in range(2):
         d = par.altura_util(h, phi, direcao) if par.camadas_tqs else h - par.cobrimento - phi / 2000   # D-2463
         cam = dm._camada(NEGATIVA_PILAR, direcao, dm.SUPERIOR, max(md, 0.0), h, d,
-                         rho_min_tabela(par.fck) * ac, "Tabela 19.1: armadura negativa, ρs ≥ ρmín", s_max, phi_max, par)
+                         dm.rho_min(par) * ac, "Tabela 19.1: armadura negativa, ρs ≥ ρmín", s_max, phi_max, par)
         if cam.bitola == phi:
             break
         phi = cam.bitola
@@ -414,7 +421,6 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
     HIPÓTESE (D-1169): o ø8 mínimo do procedimento França 9503 «mesmo em borda» não se aplica a estas faixas (seguem a
     mínima geral do negativo); fica para a calibração."""
     from estructo.concreto import ancoragem as anc
-    from estructo.vigas.parametros import rho_min_tabela
     d = "y" if lado.startswith("y") else "x"
     k_u = 0 if d == "x" else 1
     ap = painel.apoios[lado]
@@ -435,7 +441,7 @@ def faixas_de_borda(proc, painel, lado: str, pilares: list[PilarInterno], par: d
         for _ in range(2):
             d_c = par.altura_util(h, phi, d) if par.camadas_tqs else h - par.cobrimento - phi / 2000   # D-2463
             c = dm._camada(dm.NEGATIVA_BORDA, d, dm.SUPERIOR, max(md, 0.0), h, d_c,
-                           par.minima_borda * rho_min_tabela(par.fck) * ac, dm._texto_minima_borda(par),
+                           par.minima_borda * dm.rho_min(par) * ac, dm._texto_minima_borda(par),
                            s_max, phi_max, par, lado=lado)
             if c.bitola == phi:
                 break

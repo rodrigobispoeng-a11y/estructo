@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 from estructo import unidades as un
 from estructo.fundacoes.blocos import vista as vb
+from estructo_ui.observadores_vtk import fraco, soltar_na_destruicao
 from estructo_ui.tema import CORES, rgb
 
 COR_CARGA = (0.93, 0.62, 0.20)
@@ -113,8 +114,9 @@ class Vista3DBloco(QWidget):
         self._aperto: tuple[int, int] | None = None
         if self.interator is not None:
             # prioridade abaixo do cubo de navegação (10): o clique no cubo não chega aqui
-            self.interator.AddObserver("LeftButtonPressEvent", self._aperta, 5.0)
-            self.interator.AddObserver("LeftButtonReleaseEvent", self._solta, 5.0)
+            self.interator.AddObserver("LeftButtonPressEvent", fraco(self._aperta), 5.0)
+            self.interator.AddObserver("LeftButtonReleaseEvent", fraco(self._solta), 5.0)
+            soltar_na_destruicao(self.interator)
 
     # ------------------------------------------------------------------ escolha de barra (Q.8b7)
     def _aperta(self, obj, _evento) -> None:

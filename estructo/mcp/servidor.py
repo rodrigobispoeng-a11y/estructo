@@ -32,7 +32,8 @@ NOME_SERVIDOR = "estructo"
 EXTENSAO_PROJETO = ".estr"
 INSTRUCOES = ("Estructo: modelo de edifício de concreto armado. Unidades da borda fixas (ADR-0008, D-163): "
               "comprimentos em m, seções em cm, ângulos em graus, forças em tf. Comandos de modelagem no nível "
-              "Proposta só viram propostas; o engenheiro aceita ou recusa no Estructo. O nível é do engenheiro.")
+              "Proposta só viram propostas; o engenheiro aceita ou recusa no Estructo. O nível é do engenheiro. A biblioteca "
+              "do escritório tem as unidades dela, ditas em `ler_item_da_biblioteca`.")
 
 
 def _descricao_unidade(entrada: EntradaCatalogo, nome: str) -> str:

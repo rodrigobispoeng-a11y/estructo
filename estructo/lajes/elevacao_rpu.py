@@ -120,6 +120,10 @@ class Secao:
     def altura(self) -> float:
         return self.topo - self.fundo
 
+    def largura_na_face(self, de_cima: bool) -> float:
+        """m: a soma dos retângulos que chegam à face de cima (ou à de baixo)."""
+        return sum(b for b, t, h in self.retangulos if (self.topo - t if de_cima else t - h - self.fundo) < 1e-3)
+
 
 def secao_retangular(h: float, largura: float = 1.0, topo: float = 0.0) -> Secao:
     return Secao([(largura, topo, h)])
@@ -148,6 +152,7 @@ class ElevacaoRpu:
     apoios: list[tuple[float, float, str, str]] = field(default_factory=list)   # (s0, s1, nome, tipo) sob a RPU
     espacamento_max_h: float = ESPACAMENTO_MAX_H    # critérios usados no número de cabos (× h e m)
     espacamento_min: float = ESPACAMENTO_MIN
+    gama_n: list[float] = field(default_factory=list)   # D-4173: γn por estação sobre a laje em balanço (13.2.4.1); [] = 1
 
     @property
     def p_por_metro(self) -> float:
@@ -1237,8 +1242,8 @@ class ArmadurasRpu:
     as_min_sup: list[float]
     as_min_inf: list[float]
     ducteis: list[bool]
-    delta_sigma_p: float          # MPa
-    sigma_pd: float               # MPa, min(σp∞ + Δσp, fpyd)
+    delta_sigma_p: float          # MPa, o menor dos dois sinais
+    sigma_pd: float               # MPa, min(σp∞ + Δσp, fpyd), idem
     ap_por_metro: float           # cm²/m
 
     def adotada_sup(self, i: int) -> float:
@@ -1256,27 +1261,38 @@ def vao_maximo(ev: ElevacaoRpu) -> float:
     return max(b - a for a, b in zip(centros, centros[1:]))
 
 
+MD_NULO = 0.1             # kN·m/m: na ponta da faixa o momento é só arredondamento (0,1 pediria 0,02 cm²/m)
+
+
 def armaduras_da_rpu(ev: ElevacaoRpu, rpu, md_max: list[float], md_min: list[float], fck: float,
                      c_sup: float = COBRIMENTO_PASSIVA_CM, c_inf: float = COBRIMENTO_PASSIVA_CM,
                      fyk: float = FYK_PASSIVA) -> ArmadurasRpu:
     """Passiva ao longo da RPU pela envoltória de ELU por metro (md_max, md_min em kN·m/m nas estações de ev; c_sup e
-    c_inf em cm). A ativa entra com σpd = min(σp∞ + Δσp, fpyd) (17.2.2), σp∞ = Pinf/Ap, fpyd = 0,9·fptk/γs;
-    ρp = Ap/(1 m·dp) com dp da maior excentricidade e L o maior vão."""
+    c_inf em cm). A ativa entra com σpd = min(σp∞ + Δσp, fpyd) (17.2.2), σp∞ = Pinf/Ap, fpyd = 0,9·fptk/γs, uma por sinal:
+    ρp = Ap/(bc·dp) com a maior dp do sinal e bc a largura da face comprimida aí (D-3102), e L o maior vão. Sobre a laje em balanço com
+    menos de 19 cm os momentos levam o γn da estação (`ev.gama_n`, 13.2.4.1, D-4173)."""
     area_cm2, fptk = cordoalha_da_bitola(rpu.bitola)
     ap_cabo = rpu.cordoalhas_por_cabo * area_cm2                         # cm²
     ap_m = ev.n_adotado * ap_cabo / ev.largura                           # cm²/m
     sigma_pinf = ev.pinf / ap_cabo * 10.0                                # MPa
     fpyd = 0.9 * fptk / GAMA_S
     zs = [ev.cabo.z(x * 100.0) / 100.0 + ev.referencia for x in ev.estacoes]
-    dp_max = max(sc.topo - z for sc, z in zip(ev.secoes, zs))
-    rho_p = ap_m / 1e4 / dp_max
-    dsp = delta_sigma_p(fck, rho_p, vao_maximo(ev) / dp_max)
-    sigma_pd = min(sigma_pinf + dsp, fpyd)
-    np_ = ap_m * sigma_pd / 10.0                                         # kN/m
-    saida = ArmadurasRpu(list(ev.estacoes), [], [], [], [], [], dsp, sigma_pd, ap_m)
-    for sc, z, mx, mn in zip(ev.secoes, zs, md_max, md_min):
-        inf = armadura_elu(sc, ev.largura, mx, z, np_, fck, c_inf / 100.0, fyk) if mx > 0 else ArmaduraElu(0, 0, True)
-        sup = armadura_elu(sc, ev.largura, mn, z, np_, fck, c_sup / 100.0, fyk) if mn < 0 else ArmaduraElu(0, 0, True)
+    vao = vao_maximo(ev)
+
+    def acrescimo(positivo: bool) -> float:
+        do_sinal = [(sc, z) for sc, z, mx, mn in zip(ev.secoes, zs, md_max, md_min) if (mx > 0 if positivo else mn < 0)]
+        dp, bc = max(((sc.topo - z if positivo else z - sc.fundo, sc.largura_na_face(positivo)) for sc, z in do_sinal or zip(ev.secoes, zs)),
+                     key=lambda q: q[0])
+        return delta_sigma_p(fck, ap_m * ev.largura / 1e4 / (bc * dp), vao / dp)
+
+    dsp = {q: acrescimo(q) for q in (True, False)}
+    sigma = {q: min(sigma_pinf + v, fpyd) for q, v in dsp.items()}
+    np_ = {q: ap_m * v / 10.0 for q, v in sigma.items()}                 # kN/m
+    saida = ArmadurasRpu(list(ev.estacoes), [], [], [], [], [], min(dsp.values()), min(sigma.values()), ap_m)
+    for sc, z, mx, mn, gn in zip(ev.secoes, zs, md_max, md_min, getattr(ev, "gama_n", None) or [1.0] * len(zs)):
+        mx, mn = gn * mx, gn * mn
+        inf = armadura_elu(sc, ev.largura, mx, z, np_[True], fck, c_inf / 100.0, fyk) if mx > MD_NULO else ArmaduraElu(0, 0, True)
+        sup = armadura_elu(sc, ev.largura, mn, z, np_[False], fck, c_sup / 100.0, fyk) if mn < -MD_NULO else ArmaduraElu(0, 0, True)
         saida.as_inf.append(inf.as_)
         saida.as_sup.append(sup.as_)
         saida.ducteis.append(inf.ductil and sup.ductil)

@@ -1,5 +1,5 @@
 // TK.7c: cria no Tekla as folhas das peças de `tekla_pecas_de_concreto` com as propriedades do template do concreto, e abre uma folha para a
-// impressão. O modelo tem de estar numerado. Não salva o modelo.
+// impressão. A folha abre mesmo sem numerar o modelo. Não salva o modelo.
 //
 //   tekla_folhas_de_concreto criar     (as folhas da viga e do pilar)
 //   tekla_folhas_de_concreto lista     (as folhas do modelo)
@@ -52,7 +52,7 @@ static class Folhas
         {
             Drawing d = en.Current;
             Console.WriteLine(d.GetType().Name + " | " + d.Mark + " | " + d.Name + " | " + d.Title1 + " | " + d.UpToDateStatus);
-            if (pedido[0] == "abrir" && d.Mark.Contains(pedido[1])) { Console.WriteLine("aberta " + h.SetActiveDrawing(d, true)); return 0; }
+            if (pedido[0] == "abrir" && d.Mark.Contains(pedido[1])) { Console.WriteLine("aberta " + h.SetActiveDrawing(d, true, true)); return 0; }
             if (pedido[0] == "apagar" && d.Title3 == PAI) Console.WriteLine("apagada " + d.Delete());
         }
         return 0;

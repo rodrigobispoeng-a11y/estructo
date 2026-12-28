@@ -227,10 +227,10 @@ def _larguras(contorno) -> list[tuple[float, float, float, float]]:
     return saida
 
 
-def _malha(eixo: _Eixo, secoes, linhas=None) -> tuple[tuple, tuple, tuple]:
+def _malha(eixo: _Eixo, secoes, linhas=None, tampas=None) -> tuple[tuple, tuple, tuple]:
     """`secoes`: [(s0, s1, seção)] ou, quando ela muda de s0 a s1 com os mesmos vértices, [(s0, s1, seção em s0, seção em s1)]. Devolve (vértices, triângulos para fora, arestas) da seção varrida. No encontro de dois trechos só fica a parte da face
     que um tem a mais que o outro, com os mesmos pontos dos dois lados: a malha é fechada e o corte passa por ela. `linhas`: no perfil de aço, os vértices que,
-    além das quinas, têm aresta ao longo da peça (MET.33); sem elas, todos têm."""
+    além das quinas, têm aresta ao longo da peça (MET.33); sem elas, todos têm. `tampas`: quem triangula as faces das pontas."""
     from estructo.geometria.malha3d import _quinas
     from estructo.geometria.triangulacao import triangular
     indice: dict[tuple, int] = {}
@@ -254,7 +254,7 @@ def _malha(eixo: _Eixo, secoes, linhas=None) -> tuple[tuple, tuple, tuple]:
     for s, (pontos, faces) in zip(planos, encontros):
         bordas: dict[tuple, int] = {}
         for contorno, furos, sentido in faces:            # sentido +1: a face olha para o fim da peça
-            planta, tris = triangular(contorno, furos)
+            planta, tris = (tampas or triangular)(contorno, furos)
             for a, b, c in tris:
                 a, b, c = (no(s, tuple(planta[i])) for i in (a, b, c))
                 # (s, u, v) é direto: o anti-horário em (u, v) olha para o fim

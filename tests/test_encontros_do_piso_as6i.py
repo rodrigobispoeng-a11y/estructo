@@ -171,6 +171,22 @@ def test_a_viga_que_sai_do_lugar_devolve_as_nervuras(como):
     assert _tudo(e) == com
 
 
+def test_o_apoio_de_mesa_mais_estreita_refaz_o_piso():
+    """O apoio de x = 3 m passa do W 310 × 97,0, de mesa de 305 mm, para o W 200 × 15,0, de 100: as nervuras paravam a 152,5 + 10 = 162,5 mm do eixo e passam a parar a 60 mm."""
+    e = _mezanino((0.0, 3.0, 6.0))[1]
+    for v in e.pavimentos[1].vigas:
+        v.perfil, v.h = "W 310 × 97,0", 0.308
+    c = _por(e, cj.PISO, CANTOS, **XADREZ)
+    ponta = lambda: max(x1 for _x0, _y0, x1, _y1 in _nervuras(e, c) if x1 < 3.0)
+    assert ponta() == pytest.approx(3.0 - 0.1625, abs=1e-4)
+    v = next(q for q in e.pavimentos[1].vigas if abs(q.pontos[0][0] - 3.0) < 1e-6)
+    n = copy.deepcopy(v)
+    n.perfil, n.h = PERFIL, 0.200
+    k = e.pavimentos[1].vigas.index(v)
+    cm.aplicar(e, lm.ajustar_ligacoes(e, cm.Diferenca("Trocar", e.id, (), (cm.Entrada(v.id, "Viga", e.pavimentos[1].id, k, antes=copy.deepcopy(v), depois=n),), ())))
+    assert ponta() == pytest.approx(3.0 - 0.060, abs=1e-4)
+
+
 @pytest.mark.parametrize("nome, longe", [(U, 30.0), ("TQ 90 × 3,75", 40.0), ("W 200 × 15,0", 15.0)])
 def test_o_parafuso_sai_de_cima_da_viga_nova(nome, longe):
     """Parafuso de 1/2": a chave pede 22,05 mm. Do eixo do U de mesa de 50 ao parafuso, 25 + 22,05 = 47,05 mm; do TQ 90, 45 + 22,05 = 67,05; da alma de 4,3 mm do W 200 × 15,0,

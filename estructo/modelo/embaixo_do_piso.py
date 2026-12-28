@@ -179,7 +179,7 @@ def _das_ligacoes(novas, agora):
 
 def _das_vigas(edificio, agora, ids):
     """Se uma das vigas ou barras `ids`, criadas ou mudadas, passa a ocupar o lugar de uma nervura do piso ou a ficar embaixo de um parafuso dele, ou se a apagada ou
-    tirada do lugar era onde uma nervura parava ou um parafuso se prendia (D-4432); None quando nenhuma está em nível."""
+    tirada do lugar, ou a que ficou de mesa mais estreita, era onde uma nervura parava ou um parafuso se prendia (D-4432); None quando nenhuma está em nível."""
     from shapely.geometry import LineString, Point
 
     from estructo.aco.conferencia_modelo import raio_da_chave
@@ -188,7 +188,7 @@ def _das_vigas(edificio, agora, ids):
     antes = {(v.id, v.ocorrencia, v.a, v.b): v for v in vigas(_so_estas(edificio, ids))}
     depois = {(v.id, v.ocorrencia, v.a, v.b): v for v in vigas(_so_estas(agora, ids))}
     novas = [v for k, v in depois.items() if antes.get(k) != v]
-    idas = [(LineString([v.a, v.b]), v) for k, v in antes.items() if k not in depois or abs(depois[k].topo - v.topo) > NIVEL]
+    idas = [(LineString([v.a, v.b]), v) for k, v in antes.items() if k not in depois or abs(depois[k].topo - v.topo) > NIVEL or depois[k].meia < v.meia - 1e-4]
     if not (novas or idas):
         return None
     ja = [(LineString([v.a, v.b]), v.topo) for v in antes.values()]

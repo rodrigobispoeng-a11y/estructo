@@ -13,13 +13,14 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from estructo.geometria import boca_de_lobo as bl
 from estructo.geometria import poligonos as pg
 from estructo.modelo import barras_metalicas as bm
 from estructo.modelo import conjuntos_metalicos as cj
 from estructo.modelo import pecas_soldadas as ps
 from estructo.modelo.conjuntos_metalicos import ConjuntoInvalido, _Barras
 from estructo.modelo.macros_escada import BORDA_NO_TOPO, FOLGA_NO_TOPO, _acima, _apoio, _chumbar
-from estructo.modelo.perfis_metalicos import perfil
+from estructo.modelo.perfis_metalicos import contorno, perfil
 
 NA_PRUMADA = 0.10                        # m: o quanto o pé e o topo podem sair da mesma prumada
 LIVRE_EM_CIMA = 2.10                     # m, do piso ao que passa por cima (D-3714)
@@ -561,6 +562,29 @@ def _travessas(v: dict) -> list[float]:
     return [j * (vao + dt) / (n + 1) + rc - dt / 2 for j in range(1, n + 1)]
 
 
+def _em_boca_de_lobo(saida: _Barras, chave: str, ponta: int, o, eixo, raio: float) -> None:
+    """A ponta 0 ou 1 do tubo `chave` cortada na curva do tubo redondo em que ela chega, de `raio` m em volta da reta que passa em `o` (AS.11n). O
+    mais grosso que o outro não tem essa curva: sai plano, encostado na face."""
+    from estructo.geometria.ligacoes_metalicas import _t
+    if chave not in saida:
+        return
+    b, eixo = saida[chave], np.asarray(eixo, float)
+    p, fim = perfil(b.perfil), np.array(b.fim if ponta else b.inicio, float)
+    x, largura, altura = (np.array(q) for q in bm.eixos_locais(b.inicio, b.fim, b.angulo))
+    fora = x if ponta else -x
+    o = np.asarray(o, float) + float((fim - o) @ eixo) * eixo
+    try:
+        fim = fim + float(bl.recuos(p, bl.adensada(contorno(p)), fim, largura, altura, fora, (o, eixo, raio)).max()) * fora
+    except bl.ForaDoTubo:
+        face = fora - (fora @ eixo) * eixo
+        face = face / np.linalg.norm(face)
+        fim = fim + float((o - raio * face - fim) @ face) / float(fora @ face) * fora
+        saida.feito.cortar(chave, fim, fim + ESQUADRIA * fora, face)
+        return
+    saida.feito.cortar(chave, fim, fim + ESQUADRIA * fora, fora)
+    saida.feito.bocas.append((chave, _t(fim), _t(o), _t(eixo), round(raio, 9)))
+
+
 def _do_canto_ao_poste(s: Helicoidal, v: dict, saida: _Barras, m: Montante, k: int) -> None:
     """O lado da chegada que dá para o vazio, em nível, do montante do canto ao poste. `k`: o número do trecho."""
     f, funcao, todo = saida.feito, bm.HELICOIDAL, {"perna": 0.0, "lados": ps.CONTORNO}
@@ -569,12 +593,30 @@ def _do_canto_ao_poste(s: Helicoidal, v: dict, saida: _Barras, m: Montante, k: i
     f.soldar("S" + m.chave, m.chapa, [m.chave], {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.OBRA)
     saida.por(f"CO{k}", s.ponto(m.r, m.a, z), s.ponto(s.r0, m.a, z), v["corrimao"], funcao, (False, False), Z)
     f.soldar("SO" + m.chave[2:], m.chave, [f"CO{k}"], todo, ps.OBRA)
-    no_poste = [f"CO{k}"]
+    no_poste, eixo = [f"CO{k}"], s.ponto(m.r, m.a, 0.0)
+    _em_boca_de_lobo(saida, f"CO{k}", 1, s.O, Z, s.r0)
     for letra, abaixo in zip(LETRAS, _travessas(v)):
         no_poste.append(f"TV{k}{letra}")
         saida.por(no_poste[-1], s.ponto(m.r - rm, m.a, z - abaixo), s.ponto(s.r0, m.a, z - abaixo), v["travessa"], funcao, (False, False), Z)
+        _em_boca_de_lobo(saida, no_poste[-1], 0, eixo, Z, rm)
+        _em_boca_de_lobo(saida, no_poste[-1], 1, s.O, Z, s.r0)
         f.soldar(f"SV{k}{letra}1", m.chave, [no_poste[-1]], todo)
     f.soldar("SPG", "PO", no_poste, todo)
+
+
+def _debaixo_dos_tubos(rumos, rc: float, rm: float) -> tuple[float, np.ndarray, float]:
+    """(m do eixo do corrimão ao topo do montante, o rumo horizontal do corte dele, a inclinação nesse rumo). O corte passa debaixo de cada tubo na borda do
+    montante: assim encosta nos dois também na chegada, onde o corrimão deixa de subir (AS.11n)."""
+    def fundo(u, longe: float) -> tuple[np.ndarray, float]:
+        plano = math.hypot(u[0], u[1])
+        return np.array([u[0], u[1], 0.0]) / plano, u[2] / plano * longe - rc / plano
+    if len(rumos) == 1:
+        h, z = fundo(rumos[0], 0.0)
+        return -z, h, float(rumos[0][2] / math.hypot(*rumos[0][:2]))
+    (h0, z0), (h1, z1) = fundo(rumos[0], -rm), fundo(rumos[1], rm)
+    m = (h0 + h1) / np.linalg.norm(h0 + h1)
+    no_meio = min(fundo(u, 0.0)[1] for u in rumos)           # o corrimão que passa a subir ali fica mais baixo no meio que nas bordas
+    return -min((z0 + z1) / 2, no_meio), m, float((z1 - z0) / (2 * rm * (h0 @ m)))
 
 
 def _corrida(s: Helicoidal, v: dict, saida: _Barras, postes: list[Montante]) -> None:
@@ -597,15 +639,13 @@ def _corrida(s: Helicoidal, v: dict, saida: _Barras, postes: list[Montante]) -> 
         f.soldar(f"SC{i + 1}", tubos[i], [tubos[i + 1]], todo)
     for i, q in enumerate(postes):
         ch, g, a, r = q.chave, q.degrau, q.a, q.r
-        dois = rumos[max(i - 1, 0):i + 1]
-        m = sum(dois) / np.linalg.norm(sum(dois))            # o rumo médio do corrimão no montante, que termina na face de baixo dele
-        de_pe = math.hypot(m[0], m[1])
-        topo = g.z + v["altura_gc"] - rc - rc / de_pe
-        fim = s.ponto(r, a, topo + rm * abs(m[2]) / de_pe)
+        abaixo, m, rampa = _debaixo_dos_tubos(rumos[max(i - 1, 0):i + 1], rc, rm)
+        topo = g.z + v["altura_gc"] - rc - abaixo
+        fim = s.ponto(r, a, topo + rm * abs(rampa))
         pe = g.z - (s.alt if s.piso is None or g is not s.degraus[-1] else (v["t_piso"] + v["h_topo"]) / 1000)
         saida.por(ch, s.ponto(r, a, pe), fim, v["montante"], funcao, (False, False), s.rumo(a))
-        if abs(m[2]) > 1e-6:
-            f.cortar(ch, s.ponto(r, a, topo), s.ponto(r, a, topo + ESQUADRIA), Z - m[2] * m)
+        if abs(rampa) > 1e-6:
+            f.cortar(ch, s.ponto(r, a, topo), s.ponto(r, a, topo + ESQUADRIA), (Z - rampa * m) / math.hypot(1.0, rampa))
         f.soldar("S" + ch, q.chapa, [ch], {"perna": 0.0, "lados": ps.DOIS_LADOS}, ps.OBRA)
         f.soldar("SO" + ch[2:], ch, [tubos[min(i, len(tubos) - 1)]], todo, ps.OBRA)
     for letra, abaixo in zip(LETRAS, _travessas(v)):
@@ -615,4 +655,5 @@ def _corrida(s: Helicoidal, v: dict, saida: _Barras, postes: list[Montante]) -> 
             ch = f"TV{i}{letra}"
             saida.por(ch, a - abaixo * Z + recuo, b - abaixo * Z - recuo, v["travessa"], funcao, (False, False), Z)
             for k, q in enumerate(postes[i - 1:i + 1]):
+                _em_boca_de_lobo(saida, ch, k, s.ponto(q.r, q.a, 0.0), Z, rm)
                 f.soldar(f"SV{i}{letra}{k + 1}", q.chave, [ch], todo)

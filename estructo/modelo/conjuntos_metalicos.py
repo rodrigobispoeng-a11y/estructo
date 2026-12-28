@@ -146,8 +146,8 @@ class ConjuntoMetalico:
     criadas: dict[str, str] = field(default_factory=dict)    # chave na macro → id da chapa, do grupo de parafusos ou da solda
     cortes: list = field(default_factory=list)               # [(barra, A, B, n)]
     recortes: list = field(default_factory=list)             # [(barra, A, B, v0, v1, raio)]: as mesas das pontas do requadro (AS.6c)
-    bocas: list = field(default_factory=list)               # sempre vazias, como a de baixo: o par de `LigacaoMetalica`
-    rasgos: list = field(default_factory=list)
+    bocas: list = field(default_factory=list)                # [(tubo, A, O, eixo, raio)]: as travessas da helicoidal nos montantes (AS.11n)
+    rasgos: list = field(default_factory=list)               # sempre vazios: o par de `LigacaoMetalica`
     desvios: list = field(default_factory=list)              # [(barra, ponta 0 ou 1, vetor)]
     # AS.6e: quantos `pontos` tem cada abertura do piso, depois dos quatro cantos dele: 2 no círculo (o centro e um ponto da borda) e 3 ou mais no
     # polígono. Vazio quando todas são retângulos de quatro
@@ -2324,7 +2324,7 @@ def trocar_ids(c: ConjuntoMetalico, mapa: dict[str, str]) -> None:
     c.base = [mapa.get(i, i) for i in c.base]
     c.barras = {k: mapa[i] for k, i in c.barras.items() if i in mapa}
     c.criadas = {k: mapa[i] for k, i in c.criadas.items() if i in mapa}
-    for campo in ("cortes", "recortes", "desvios"):
+    for campo in ("cortes", "recortes", "desvios", "bocas"):
         setattr(c, campo, [(mapa[i], *resto) for i, *resto in getattr(c, campo) if i in mapa])
 
 
@@ -2337,7 +2337,7 @@ def com_o_texto_certo(tipo: str, parametros: dict) -> dict:
 
 def construir_conjunto(dados: dict, construir) -> ConjuntoMetalico:
     from estructo.modelo.ligacoes_modelo import _em_tuplas
-    dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in ("cortes", "recortes", "desvios") if isinstance(dados.get(k), list)}}
+    dados = {**dados, **{k: [_em_tuplas(x) for x in dados[k]] for k in ("cortes", "recortes", "desvios", "bocas") if isinstance(dados.get(k), list)}}
     dados = {**dados, **{k: tuple(dados[k]) for k in ("u", "normal") if isinstance(dados.get(k), list)}}
     if isinstance(dados.get("pontos"), list):
         dados["pontos"] = [tuple(p) if isinstance(p, list) else p for p in dados["pontos"]]

@@ -25,6 +25,8 @@ JUNTO = 0.05                             # m entre as pontas de dois apoios segu
 MESMA_RETA = math.cos(math.radians(1.0))
 BALAUSTRE = (0.025, 6.35)                # m e mm: a barra chata em pé
 SOBRE_O_PISO = 0.010                     # m, do piso ao rodapé
+EM_VOLTA_DA_PLACA = 5.0                  # mm, do recorte do rodapé à placa do montante e à solda em cima dela
+DENTE = 20.0                             # mm: a sobra do rodapé mais estreita que isto, entre dois recortes ou até a ponta, sai com eles
 LONGE_DA_PONTA = 0.09                    # m, do fim do aço ao montante, para a placa caber
 LONGE_DO_JOELHO = 0.12                   # m, do montante à dobra do apoio
 LONGE_DA_DOBRA = 0.06                    # m, do montante à dobra dos tubos: mais perto, o pedaço de tubo até ela não chega a existir
@@ -469,6 +471,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
     if not de_cima:
         raise ConjuntoInvalido("um trecho é curto demais para o guarda-corpo")
     do_apoio: dict[str, list[str]] = {}
+    placas = []                                              # as que o rodapé pode encontrar
     for k, s in enumerate(postes, 1):
         x, z_apoio, m_apoio = q.apoio(s)
         z, m = q.trecho(s)
@@ -495,6 +498,7 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
         pares.setdefault(tubo_em(de_cima, s), []).append(ch)
         if chapa:
             _placa(f, q, v, nome, k, s, x, pe, normal, cos * (q.d + m_apoio * Z), poste, ch)
+            placas.append((s, pe, m_apoio, x))
         else:
             do_apoio.setdefault(x.id, []).append(ch)
     for k, (ident, ms) in enumerate(do_apoio.items(), 1):
@@ -556,8 +560,8 @@ def _pano(saida: _Barras, q: _Pano, v: dict, nome: str, antes: _Pano | None, dep
             if passa >= h:
                 continue
             baixo = passa + SOBRE_O_PISO
-            f.chapa(f"{nome}RD{k}", q.ponto(a, y, z + m * a), q.d, Z,
-                    [(1000 * x, 1000 * (m * x + o)) for x, o in ((0.0, baixo), (b - a, baixo), (b - a, baixo + h), (0.0, baixo + h))], t, v["aco"])
+            contorno = [(1000 * x, 1000 * (m * x + o)) for x, o in ((0.0, baixo), (b - a, baixo), (b - a, baixo + h), (0.0, baixo + h))]
+            f.chapa(f"{nome}RD{k}", q.ponto(a, y, z + m * a), q.d, Z, _sem_as_placas(contorno, placas, v, a, z + m * a, 1000 * abs(y) - t / 2), t, v["aco"])
             for i, s in enumerate(postes, 1):
                 if a - 1e-6 <= s <= b + 1e-6:
                     pares.setdefault(f"{nome}M{i}", []).append(f"{nome}RD{k}")
@@ -611,6 +615,37 @@ def _corrimao_baixo(f, q: _Pano, v: dict, nome: str, postes, meio_poste: float, 
                     CHAPA_DO_SUPORTE, v["aco"])
             pares.setdefault(f"{nome}M{k}", []).append(f"{nome}{suporte}{k}")
             pares.setdefault(f"{nome}{tubo}{'.' + str(qual + 1) if len(pedacos) > 1 else ''}", []).append(f"{nome}{suporte}{k}")
+
+
+def _sem_as_placas(contorno: list, placas, v: dict, s0: float, z0: float, perto: float) -> list:
+    """mm, a partir do ponto (s0, z0) da linha do piso: o contorno do rodapé com um recorte embaixo em cada placa de montante que sobe até ele (AS.11n).
+    `placas`: [(s, cota da face de cima, inclinação, apoio)], de um lado para o outro; `perto`: mm, do meio da placa à face do rodapé."""
+    from shapely.geometry import Polygon
+    chapa, inteira = Polygon(contorno), len(contorno)
+    esquerda, _z, direita, _z = chapa.bounds
+    antes = esquerda                                         # onde acaba o último recorte: daí ao seguinte, ou à ponta, não fica um dente estreito
+    for s, pe, m, x in placas:
+        ao_longo, _borda, larg = medidas_da_placa(v, x.perfil)
+        if perto >= larg / 2:
+            continue
+        cos = 1.0 / math.hypot(1.0, m)
+        meio, alto = 1000 * (s - s0), 1000 * (pe - z0)
+
+        def ate(a, b, cima, meio=meio, alto=alto, m=m):
+            z = [alto + cima + m * (p - meio) for p in (a, b)]
+            baixo = min(chapa.bounds[1], *z) - 10.0
+            return Polygon([(a, baixo), (b, baixo), (b, z[1]), (a, z[0])])
+        desce = v["t_placa"] * abs(m) * cos                  # a quina de baixo da placa inclinada passa da de cima
+        a, b = (meio + lado * (ao_longo * cos + (desce if lado * m > 0 else 0.0)) for lado in (-1, 1))
+        if chapa.intersection(ate(a, b, v["perna"] / cos)).area < 1.0:
+            continue
+        a, b = a - EM_VOLTA_DA_PLACA, b + EM_VOLTA_DA_PLACA
+        a, b = antes - 1.0 if a - antes < DENTE else a, direita + 1.0 if direita - b < DENTE else b
+        chapa, antes = chapa.difference(ate(a, b, (v["perna"] + EM_VOLTA_DA_PLACA) / cos)), b
+        if chapa.geom_type != "Polygon":
+            raise ConjuntoInvalido("a placa do montante corta o rodapé inteiro: aumente a altura dele ou diminua a espessura da placa")
+    cantos = [(float(p), float(q)) for p, q in chapa.exterior.coords[:-1]]
+    return cantos if len(cantos) != inteira else contorno
 
 
 def _encontro(a: _Pano, b: _Pano, ya: float, yb: float) -> tuple[float, float]:

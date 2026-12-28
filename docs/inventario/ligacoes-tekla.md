@@ -70,7 +70,8 @@ Chapa de topo: Spacer plate (48), End plate detail (1002), Connection plate (102
 
 Pilar: talas nas mesas (por fora, por dentro ou dos dois lados) e na alma, com calços quando os perfis têm alturas diferentes (42, 125 e 132 sem a chapa divisória), ou uma chapa de topo em cada pilar (133, 1002, 1026).
 Cantoneira: cobrejunta de cantoneira por fora ou por dentro, chapas nas duas abas, ou traspasse (53, 175, 176). O Spacer plate (48) é calço de montagem e não tem conta própria.
-Ficam para o MET.14l2: viga caixão (45, 137), duas cantoneiras com chapa no meio (152), a chapa divisória do 132 e as travessas (S85, 1046).
+Viga caixão e tubo retangular (MET.14l2a, só o cálculo): chapas nas quatro faces, soldadas embaixo e parafusadas em cima (45), e solda de topo na obra com orelhas de montagem (137). Os diafragmas internos ficam de fora.
+Faltam no MET.14l2: duas cantoneiras com chapa no meio (152), a chapa divisória do 132 e as travessas (S85, 1046).
 
 ## MET.14m Variantes da chapa simples
 

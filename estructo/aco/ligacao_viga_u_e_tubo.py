@@ -25,6 +25,8 @@ def _acima(x: float) -> float:
 
 def conferir(p: Parametros) -> None:
     """Recusa o que o perfil U e o tubo não aceitam, com o motivo."""
+    if p.tipo == lt.EMENDA_PILAR:                           # `ligacao_emenda_tubo`
+        return
     vigas = [v for v in (p.viga, p.outra and p.outra.viga) if v is not None and v.secao.forma in TIPOS_DA_VIGA]
     for v in vigas:
         servem = TIPOS_DA_VIGA[v.secao.forma]

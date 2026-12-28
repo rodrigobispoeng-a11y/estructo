@@ -51,7 +51,7 @@ def _peca(a, secao, contorno, p, q, lado, nome="Truss_Element", classe="IfcMembe
     return a.produto(classe, nome, [a.extrudar(a.secao(secao, _meio(contorno)), n)], tuple(p), tuple(d / n), lado, secao, material="A36")
 
 
-def _brep(a, secao, aneis, nome="Truss_Element"):
+def _brep(a, secao, aneis, nome="Truss_Element", classe="IfcMember"):
     """O sólido de faces planas nas coordenadas do mundo, de seção em seção, como sai a peça calandrada."""
     f, n = a.f, len(aneis[0])
     pts = [[a.pt(*map(float, p)) for p in anel] for anel in aneis]
@@ -60,7 +60,7 @@ def _brep(a, secao, aneis, nome="Truss_Element"):
         return f.createIfcFace([f.createIfcFaceOuterBound(f.createIfcPolyLoop(laco), True)])
     faces = [face(pts[0][::-1]), face(pts[-1])]
     faces += [face([b[k], b[(k + 1) % n], c[(k + 1) % n], c[k]]) for b, c in zip(pts, pts[1:]) for k in range(n)]
-    a.produto("IfcMember", nome, [f.createIfcFacetedBrep(f.createIfcClosedShell(faces))], perfil=secao, material="A36", tipo="Brep")
+    return a.produto(classe, nome, [f.createIfcFacetedBrep(f.createIfcClosedShell(faces))], perfil=secao, material="A36", tipo="Brep")
 
 
 def _pilares(a, *lugares, alto=4000.0):

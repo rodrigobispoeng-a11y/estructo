@@ -154,7 +154,7 @@ def na_secao(v, m: Mesa, s: float):
     v0, v1 = sm.alturas(m.viga, s)
     o = m.viga.origem + m.viga.R @ np.array([s, 0.0, (v0 + v1) / 2])
     eixos = np.array([X, Y, np.cross(X, Y)])
-    lida = v.esforcos._na_ponta(lp.Ponta(m.viga.id, *(tuple(x) for x in (o, *eixos))))  # noqa: SLF001
+    lida = v.ler(lp.Ponta(m.viga.id, *(tuple(x) for x in (o, *eixos))))
     if lida is None:
         return None
     nomes, valores, _rotulada = lida

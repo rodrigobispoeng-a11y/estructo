@@ -172,7 +172,11 @@ def _verificador_falso(g, pontas, rotulada: bool = False):
     """Os esforços dados, em vez dos do pórtico: {barra: (força, momento) do resto dela, nos eixos do edifício, na ponta}."""
     class Falsos:
         @staticmethod
-        def _na_ponta(p):
+        def posicoes(_encontro):
+            return ()
+
+        @staticmethod
+        def _na_ponta(p, casos=()):
             if p.peca not in pontas:
                 return None
             F, M = pontas[p.peca]

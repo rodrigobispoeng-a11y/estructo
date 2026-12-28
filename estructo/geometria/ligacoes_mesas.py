@@ -2,11 +2,12 @@
 
 A ligação é a da calculadora: `aco.ligacao_mesas` sugere as medidas e monta as peças num sistema próprio, com o eixo da viga em Z = 0 e o do pilar em X = 0.
 Aqui se lê o encontro no modelo, monta-se a ligação com os perfis dele e leva-se o resultado ao lugar, como na macro do assento.
+No pilar de tubo redondo (MET.25u), que a calculadora não tem, as medidas saem com um H que o circunscreve, e a borda das chapas se recorta na curva dele.
 """
 from __future__ import annotations
 
 import math
-from dataclasses import replace
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -15,6 +16,9 @@ from estructo.aco import ligacao_mesas as ms
 from estructo.aco import ligacao_tipos as lt
 from estructo.aco import ligacoes as lig
 from estructo.aco.fabricacao import PARAFUSOS
+from estructo.aco.secoes import secao_i
+from estructo.geometria import boca_de_lobo as bl
+from estructo.geometria import chapa_na_curva as cc
 from estructo.geometria import ligacoes_assento as la
 from estructo.geometria import ligacoes_metalicas as gl
 from estructo.geometria.ligacoes_metalicas import Feito, Vista, _conferir_furos, _Obra, _retangulo
@@ -29,12 +33,18 @@ DE_CIMA, DE_BAIXO, DA_ALMA = "CM1", "CM2", "CA"
 MESMO_LUGAR = 0.040                                         # m: o enrijecedor que a ligação do outro lado do pilar já pôs
 
 
+def _pilar(nome: str) -> lt.Barra:
+    """O pilar da calculadora: o do modelo ou, no tubo redondo, o H de altura e largura iguais ao diâmetro, com a parede dele nas mesas e na alma."""
+    barra, p = la._barra(PILAR, nome), pf.perfil(nome)  # noqa: SLF001
+    return replace(barra, secao=secao_i(p.h / 1000, p.h / 1000, p.tw / 1000, p.tw / 1000)) if p.forma == "TC" else barra
+
+
 def medidas(v: dict, viga: str, pilar: str, auto: dict | None = None) -> lt.Parametros:
     """Os `Parametros` da calculadora com o que o usuário pediu; em `auto`, o que ele deixou em aberto."""
     auto = {} if auto is None else auto
     parafusada = v["prender"] == lm.PARAFUSADA
     d = PARAFUSOS[v["diametro"]][0] if v["diametro"] != lm.AUTOMATICO else 22.2
-    p = ms.sugerir(la._barra(VIGA, viga), la._barra(PILAR, pilar), d, COMO[v["prender"]])  # noqa: SLF001
+    p = ms.sugerir(la._barra(VIGA, viga), _pilar(pilar), d, COMO[v["prender"]])  # noqa: SLF001
     p.casos = {"Geometria": (0.0,) * 6}
 
     def pedido(chave: str, sugerido: float) -> float:
@@ -69,7 +79,7 @@ def medidas(v: dict, viga: str, pilar: str, auto: dict | None = None) -> lt.Para
     x = pedido("borda", x)
     p.altura_chapa, p.largura_chapa, p.t_chapa = pedido("altura", sum(vaos) + na_altura), pedido("largura", x + na_ponta), pedido("espessura", p.t_chapa)
     p.furos = replace(p.furos, posicoes=[(x, sum(vaos[:k]) - sum(vaos) / 2) for k in range(len(vaos) + 1)], **comum)
-    if v["enrijecer"]:
+    if v["enrijecer"] and pf.perfil(pilar).forma != "TC":   # dentro do tubo não se solda
         p.enrijecedores = pedido("t_enrijecedor", p.enrijecedores)
     else:
         p.enrijecedores = 0.0
@@ -86,12 +96,16 @@ def montar(v: dict, viga: str, pilar: str, auto: dict | None = None) -> tuple[lt
 
 
 def _conferir(obra: _Obra, e, viga: str, pilar: str) -> None:
-    for i in (viga, pilar):
-        if pf.perfil(obra.de[i][0].nome).forma != "I":
-            raise LigacaoInvalida(f"{obra.nome(i)} não é um perfil I ou H: as chapas nas mesas são ligação deles")
+    if pf.perfil(obra.de[viga][0].nome).forma != "I":
+        raise LigacaoInvalida(f"{obra.nome(viga)} não é um perfil I ou H: as chapas nas mesas são ligação deles")
+    if (forma := pf.perfil(obra.de[pilar][0].nome).forma) not in ("I", "TC"):
+        raise LigacaoInvalida(f"{obra.nome(pilar)} não é um perfil I, H ou tubo redondo: as chapas nas mesas da viga são ligação com eles")
     if not e.em_pe:
         raise LigacaoInvalida("as chapas nas mesas da viga vão num pilar: entre duas vigas, use a chapa simples ou as cantoneiras")
-    if gl._extensao(e.w, e, e.X)[1] > 1.0:  # noqa: SLF001
+    if forma == "TC":
+        if abs(float(e.w.R[:, 0] @ e.Z)) < 0.9999:
+            raise LigacaoInvalida(f"{obra.nome(pilar)} está inclinado: a borda das chapas das mesas só se recorta na curva do tubo a prumo")
+    elif gl._extensao(e.w, e, e.X)[1] > 1.0:  # noqa: SLF001
         raise LigacaoInvalida(f"{obra.nome(viga)} chega à alma de {obra.nome(pilar)}: as chapas das mesas se soldam na mesa do pilar. Gire o pilar ou use outra ligação")
     if abs(la._graus(e.tan)) > 0:  # noqa: SLF001
         raise LigacaoInvalida(f"{obra.nome(viga)} chega inclinada: as chapas das mesas pedem viga de nível. Use a chapa de topo ou a viga soldada")
@@ -121,6 +135,37 @@ def _ja_postos(obra: _Obra, f: Feito, lugar, g: mef.Ligacao) -> set[str]:
     return saem
 
 
+@dataclass(frozen=True)
+class _Curva:
+    """O tubo do pilar no plano das chapas, nos eixos da montagem, m."""
+    centro: tuple[float, float]
+    raio: float
+
+    @classmethod
+    def de(cls, e, lugar) -> _Curva | None:
+        if pf.perfil(e.w.nome).forma != "TC":
+            return None
+        x, y, _z = lugar.de + lugar.E.T @ (e.w.origem - lugar.para)
+        return cls((float(x), float(y)), pf.perfil(e.w.nome).h / 2000)
+
+    def recortar(self, x: mef.Peca, face: float) -> mef.Peca:
+        """A chapa com a borda que está na `face` do pilar levada à curva dele."""
+        p = x.poligonos[0]
+        ks = [k for k in range(len(p)) if abs(p[k, 0] - face) < 1e-6]
+        k = next(k for k in ks if (k + 1) % len(p) in ks)
+        a, b = p[k], p[(k + 1) % len(p)]
+        try:
+            xy = cc.borda(self.centro, self.raio, float(a[1]), float(b[1]))
+        except bl.ForaDoTubo:
+            largura, d = (f"{1000 * v:.0f}" for v in (np.ptp(p[:, 1]), 2 * self.raio))
+            raise LigacaoInvalida(f"a chapa de {largura} mm de largura é mais larga que o tubo de {d} mm no lugar em que chega: ela passa ao lado dele. "
+                                  "Estreite a chapa ou use um tubo maior") from None
+        if abs(a[2] - b[2]) > 1e-6:                          # a da alma, em pé: a borda continua reta
+            xy = xy[[0, -1]]
+        nova = np.column_stack([xy, np.linspace(a[2], b[2], len(xy))])
+        return replace(x, poligonos=[np.vstack([nova, np.roll(p, -(k + 2), axis=0)[:len(p) - 2]])])
+
+
 def fazer(obra: _Obra, v: dict, f: Feito) -> None:
     viga, pilar = obra.x.pecas[:2]
     for k, e in enumerate(gl._encontros(obra, viga, pilar)):  # noqa: SLF001
@@ -128,20 +173,25 @@ def fazer(obra: _Obra, v: dict, f: Feito) -> None:
         _conferir(obra, e, viga, pilar)
         p, g = montar(v, e.q.nome, e.w.nome, f.auto)
         _caber_no_pilar(obra, e, p, pilar)
-        lugar = la._Lugar(np.column_stack([e.X, np.cross(e.Z, e.X), e.Z]), lt._face(p) * lt.X, e.o)  # noqa: SLF001
+        # D-4245: a chapa da alma fica de um lado só dela, e na viga espelhada a montagem é o reflexo
+        refletida = sum(viga in getattr(obra.x, c) for c in lm.DO_ESPELHO) % 2 == 1
+        lugar = la._Lugar(np.column_stack([e.X, (-1.0 if refletida else 1.0) * np.cross(e.Z, e.X), e.Z]), lt._face(p) * lt.X, e.o)  # noqa: SLF001
         chaves = {ms.CHAPA_DE[1]: DE_CIMA, ms.CHAPA_DE[-1]: DE_BAIXO, "Chapa simples": DA_ALMA}
+        curva = _Curva.de(e, lugar)
         ja, enrijecedores = _ja_postos(obra, f, lugar, g), []
         for x in sorted(g.pecas, key=lambda x: x.nome not in chaves):          # os enrijecedores por último: a tela escolhe a primeira, que tem alças
             if x.barra or x.nome in ja:
                 continue
             if x.nome not in chaves:
                 enrijecedores.append(f"EN{len(enrijecedores) + 1}{s}")
+            if curva:
+                x = curva.recortar(x, lt._face(p))  # noqa: PLW2901, SLF001
             la._chapa(f, chaves[x.nome] + s if x.nome in chaves else enrijecedores[-1], x, lugar, v["aco"])  # noqa: SLF001
         la._parafusos(obra, f, g, lugar, v, s)  # noqa: SLF001
         _soldar(f, v, p, viga, pilar, enrijecedores, s)
         f.cortar(viga, *e.corte(p.folga), -e.X)
         if f.vista is None:
-            _vista(f, p, e, v)
+            _vista(f, p, e, v, curva)
 
 
 def _soldar(f: Feito, v: dict, p: lt.Parametros, viga: str, pilar: str, enrijecedores: list[str], s: str) -> None:
@@ -156,13 +206,18 @@ def _soldar(f: Feito, v: dict, p: lt.Parametros, viga: str, pilar: str, enrijece
             f.soldar(f"S{j}{s}", viga, [chave + s], filete(p.mesas.solda), ps.OBRA, ps.CONTORNO if largura < b else ps.DOIS_LADOS)
 
 
-def _vista(f: Feito, p: lt.Parametros, e, v: dict) -> None:
+def _vista(f: Feito, p: lt.Parametros, e, v: dict, curva: _Curva | None) -> None:
     """A chapa de cima, vista de cima, com a viga e o pilar."""
     larg, b, bp = p.mesas.largura_sup / 2, pf.perfil(e.q.nome).b / 2, pf.perfil(e.w.nome).b / 2
     comprimento = 1000 * ms._alem_dos_furos(p.furos_mesa) if v["prender"] == lm.PARAFUSADA else p.mesas.comprimento  # noqa: SLF001
     contorno = _retangulo(-larg, larg, 0.0, comprimento)
+    if curva:
+        no_tubo = lambda y0, y1: [(1000 * y, 1000 * x - 1000 * lt._face(p)) for x, y in cc.borda(curva.centro, curva.raio, y0, y1).tolist()]  # noqa: E731, SLF001
+        contorno = [*no_tubo(-larg / 1000, larg / 1000), (larg, comprimento), (-larg, comprimento)]
     furos = [(y, x, p.furos_mesa.d + p.furos_mesa.folga) for x, y in p.furos_mesa.posicoes] if v["prender"] == lm.PARAFUSADA else []
     if furos:
         _conferir_furos(f, contorno, furos, p.furos_mesa.d)
     larga = max(larg, bp) + 20
-    f.vista = Vista(contorno, furos, [_retangulo(-b, b, p.folga, comprimento + 80), _retangulo(-larga, larga, -30.0, 0.0)], "Chapa da mesa de cima, vista de cima")
+    y0, raio = (1000 * curva.centro[1], 1000 * curva.raio) if curva else (0.0, 0.0)
+    pilar = no_tubo((y0 - raio) / 1000, (y0 + raio) / 1000) if curva else _retangulo(-larga, larga, -30.0, 0.0)
+    f.vista = Vista(contorno, furos, [_retangulo(-b, b, p.folga, comprimento + 80), pilar], "Chapa da mesa de cima, vista de cima")

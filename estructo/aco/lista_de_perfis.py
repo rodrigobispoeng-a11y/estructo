@@ -8,9 +8,11 @@ from dataclasses import dataclass
 
 from estructo.aco import troca_perfis as tp
 from estructo.aco import verificacao_edificio as ve
+from estructo.aco.concentrada_no_patamar import SOMA
+from estructo.aco.forca_na_borda import FLECHA_DE_LADO, NO_ALTO
 from estructo.modelo import perfis_metalicos as pf
 
-ESBELTEZ, FLECHA = "Esbeltez", "Flecha"
+ESBELTEZ, FLECHAS = "Esbeltez", ("Flecha", FLECHA_DE_LADO, NO_ALTO)
 
 
 @dataclass(frozen=True)
@@ -49,15 +51,15 @@ def _do_perfil(v: ve.Verificador, pecas: list[int], p: pf.Perfil) -> PerfilDaLis
     colunas: dict[str, float] = {}
     pior = None
     for k in pecas:
-        r = v.peca(k, p.nome)
+        r = v.com_concentrada(k, p.nome)
         if not r.verificado:
             return PerfilDaLista(p.nome, p.massa, p.h, motivo=r.motivo)
         for x in r.verificacoes:
-            chave = {ESBELTEZ: "esbeltez", FLECHA: "flecha", ve.MOVIMENTO: "flecha"}.get(x.nome, "resistencia")
+            chave = "esbeltez" if x.nome == ESBELTEZ else "flecha" if x.nome in (*FLECHAS, ve.MOVIMENTO) else "resistencia"
             colunas[chave] = max(colunas.get(chave, 0.0), x.aproveitamento)
             if pior is None or x.aproveitamento > pior.aproveitamento:
                 pior = x
-    return PerfilDaLista(p.nome, p.massa, p.h, **colunas, governa=pior.nome if pior is not None else "")
+    return PerfilDaLista(p.nome, p.massa, p.h, **colunas, governa=pior.nome + (SOMA if SOMA in pior.combinacao else "") if pior is not None else "")
 
 
 def listar(v: ve.Verificador, grupo: tp.Grupo, avisar=None) -> list[PerfilDaLista]:

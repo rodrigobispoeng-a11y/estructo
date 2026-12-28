@@ -20,7 +20,9 @@ import numpy as np
 from estructo.aco import comparar_pecas as cp
 from estructo.aco import pecas_exatas as px
 from estructo.bim import leitura_aco_ifc as la
+from estructo.bim import peso_das_chapas as pc
 from estructo.modelo import barras_metalicas as bm
+from estructo.modelo import cargas_3d as c3
 from estructo.modelo import marcas_fixas as mf
 from estructo.modelo import pecas_detalhadas as pd
 
@@ -504,6 +506,7 @@ def revisar(edificio, crua: la.EstruturaLida, onde: Encaixe | None = None, crite
     r.refazem |= {i for i in r.mantidos if (era := dos_pilares.get(i)) and era.nasce_pavimento_id == novos[i][1].nasce_pavimento_id
                   and era.nasce_em != novos[i][1].nasce_em}
     _avisar(r, do_programa, aqui)
+    _avisar_do_peso(r, aqui)
     return r
 
 
@@ -572,7 +575,8 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
     if fora := len(r.continuam - set(aqui)):
         r.avisos.append(f"{fora} peça(s) do arquivo apagada(s) no programa continuam de fora.")
     saem = {i for i in antes.assinaturas if i in aqui and i not in r.continuam}
-    if perdem := {i for i in saem if i in r.vencidos or any(getattr(aqui[i][1], c, None) for c in ("cargas", "carga_permanente", "carga_variavel"))}:
+    if perdem := {i for i in saem if i in r.vencidos or any(getattr(aqui[i][1], c, None) for c in ("cargas", "carga_permanente", "carga_variavel"))
+                  or any(c.origem != c3.DO_IFC for c in aqui[i][1].cargas_3d)}:
         r.avisos.append(f"não estão mais no arquivo e saem do edifício com o que foi mudado ou carregado no programa: {nomes(perdem)}.")
     sem_pilar = [x.nome for p in e.pavimentos for lista in ("sapatas", "blocos", "tubuloes") for x in getattr(p, lista, ()) if saem & set(x.pilares)]
     if sem_pilar:
@@ -580,6 +584,21 @@ def _avisar(r: Revisao, do_programa: list[mf.MarcaFixa], aqui: dict) -> None:
     do_ifc = {p.marca for p in r.depois.pecas} | {x.marca for p in r.depois.pecas for x in p.partes}
     if repetidas := sorted({m.marca for m in do_programa if m.pecas} & do_ifc, key=la._natural):
         r.avisos.append(f"o arquivo traz marcas que já são de peças criadas no programa: {_lista(repetidas)}. Troque a do programa em «Numerar peças».")
+
+
+def _peso_novo(r: Revisao, era, novo) -> bool:
+    """D-4470: a barra que continua troca o peso das chapas do arquivo anterior pelo do novo. A sem ele, ou com ele mudado à mão, fica como está."""
+    return novo.id in r.continuam - r.mantidos and bool(pc.do_arquivo(era)) and not pc.as_mesmas(pc.do_arquivo(era), pc.do_arquivo(novo))
+
+
+def _avisar_do_peso(r: Revisao, aqui: dict) -> None:
+    """O aviso da leitura fala de todas as barras; na revisão, só das que ganham ou trocam a carga e das que ficam sem ela."""
+    barras = {b.id: b for b in r.lida.barras_metalicas}
+    if (da_leitura := pc.aviso(r.depois, barras)) in r.avisos:
+        r.avisos.remove(da_leitura)
+    mudam = {i: b for i, b in barras.items() if i not in r.continuam or i in aqui and _peso_novo(r, aqui[i][1], b)}
+    faltam = {i: b for i, b in barras.items() if i in r.continuam and i in aqui and not pc.do_arquivo(aqui[i][1])}
+    r.avisos += [x for x in (pc.aviso(r.depois, mudam), pc.aviso_do_que_falta(r.depois, faltam)) if x]
 
 
 def _lista(nomes, maximo: int = 8) -> str:
@@ -685,6 +704,9 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
     livres = (nome for n in count(1) if (nome := f"{bm.PREFIXO}{n}") not in usados)
     refeitas = set()
     for novo in r.lida.barras_metalicas:
+        if novo.id in daqui and _peso_novo(r, daqui[novo.id], novo):
+            era = daqui[novo.id]
+            era.cargas_3d = [*(c for c in era.cargas_3d if c.origem != c3.DO_IFC), *copy.deepcopy(pc.do_arquivo(novo))]
         if novo.id not in r.continuam:
             copia.barras_metalicas.append(replace(novo, nome=next(livres)))
         elif novo.id in aqui and novo.id in r.refazem:

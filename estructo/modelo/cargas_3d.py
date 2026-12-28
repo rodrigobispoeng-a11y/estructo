@@ -28,6 +28,7 @@ NORMAL = "Perpendicular ao plano"
 DIRECOES_DO_PLANO = (VERTICAL, NORMAL, X, Y)
 PREFIXO = "CP"
 PLANO = 0.02                     # m: até isto os pontos ainda são de um plano só
+DO_IFC = "IFC"
 AUTOMATICA = -1                  # repartição para o lado mais curto entre as peças
 
 
@@ -44,6 +45,7 @@ class CargaNaBarra:
     projetada: bool = False          # por metro do comprimento projetado, como a neve; só com direção global
     natureza: str = NATUREZAS_CARGA[0]
     caso: str = ""                   # id do caso do usuário; vazio: o padrão da natureza (D-460)
+    origem: str = ""                 # `DO_IFC`: o peso das chapas lido do arquivo, que a revisão dele atualiza (D-4470); vazio: do usuário
 
     @property
     def nula(self) -> bool:

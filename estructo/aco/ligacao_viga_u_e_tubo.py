@@ -31,7 +31,8 @@ def conferir(p: Parametros) -> None:
         if p.tipo not in servem:
             nomes = [f"«{lt.TIPOS[t]}»" for t in servem]
             raise LigacaoInvalida(f"a viga {DE_VIGA[v.secao.forma]} só se liga com {', '.join(nomes[:-1])} ou {nomes[-1]}")
-    if p.outra is not None and p.tipo == lt.TOPO and p.apoio != lt.MESA and any(v.secao.forma == "U" for v in vigas):
+    # as duas U com as costas do mesmo lado têm a alma no mesmo plano, e os furos coincidem (D-4422)
+    if p.outra is not None and p.tipo == lt.TOPO and p.apoio != lt.MESA and any(v.secao.forma == "U" for v in vigas) and not (p.outra_espelhada and [v.secao.forma for v in vigas] == ["U", "U"]):
         raise LigacaoInvalida("com vigas dos dois lados da alma, os furos centrados na alma do perfil U não coincidem com os da outra: use a chapa simples")
     if p.tipo == lt.SOLDADA and p.apoio == lt.MESA and any(v.secao.forma in lt.TUBOS and _passa_da_mesa(p, v.secao) for v in vigas):
         raise LigacaoInvalida("o tubo é mais largo que a mesa do pilar em que se solda: use um pilar de mesa mais larga")

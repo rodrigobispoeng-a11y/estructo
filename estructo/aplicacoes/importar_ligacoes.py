@@ -20,7 +20,7 @@ from estructo.aplicacoes import bases_vizinhas as bv
 from estructo.aplicacoes import concreto_da_base as cb
 from estructo.aplicacoes import ligacoes_do_projeto as lj
 from estructo.aplicacoes import nos_na_base as nb
-from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, na_calculadora
+from estructo.aplicacoes.ligacoes_do_portico import MESMO_ANGULO, MESMO_NIVEL, MESMO_PAINEL, NO_MESMO_PONTO, Lugar, Medida, aco_do_perfil, espelho_do_grupo, na_calculadora
 from estructo.aplicacoes.ligacoes_do_portico import lugares as ler_lugares
 from estructo.geometria import ligacoes_assento as la
 from estructo.geometria import ligacoes_portico as gp
@@ -286,9 +286,13 @@ def _trelica(p: lt.Parametros) -> dict:
     comum = {"espessura": p.t_chapa, "forma": lgm.ENVOLVE, "pe": p.altura_chapa, "folga": p.folga, "aco": p.aco_chapa.nome, "eixo": lgm.PELO_CG,
              "recuos": uma(lt.comeco_das_barras(p)), "lados": ps.DOIS_LADOS, "perna": _perna(p.solda_alma), "medidas": p.passo_chapa or None}
     if lt.com_tubos(p):
-        return {**comum, "prender": lgm.SOLDADA, "cobre": p.cobre}
-    return {**comum, "prender": lgm.PARAFUSADA, "quantidade": min(12, *(d.n for d in p.diagonais)), "quantidades": uma(d.n for d in p.diagonais),
-            "gabaritos": uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais), "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
+        comum.update(prender=lgm.NO_BANZO_DUPLO if banzo else lgm.SOLDADA, cobre=p.cobre)
+        if not banzo:
+            return comum
+    else:
+        comum.update(prender=lgm.PARAFUSADA, quantidade=min(12, *(d.n for d in p.diagonais)), quantidades=uma(d.n for d in p.diagonais),
+                     gabaritos=uma(furos(d.barra.secao, d.gabarito) for d in p.diagonais))
+    return {**comum, "passo": p.entre_furos, "borda": p.ponta, "diametro": _diametro(p.furos.d), "classe": _classe(p.furos),
             **({"n_banzo": p.n_banzo, "gabarito_banzo": furos(p.pilar.secao, p.gabarito_banzo)} if banzo else {})}
 
 
@@ -411,7 +415,14 @@ def _como_no_calculo(e: dict, agora: Lugar) -> Lugar:
 
 
 def _mudou_o_par(x: lgp.LigacaoDeProjeto, lugares: dict[tuple, Lugar]) -> str:
-    """Das vigas opostas com detalhes diferentes: se o par ainda é o da conta."""
+    """Das vigas opostas: se o par ainda é o da conta."""
+    if "outra" in x.entrada:
+        try:
+            espelho = espelho_do_grupo([lugares[tuple(q.pecas)] for q in x.lugares])
+        except EntradaInvalida as erro:
+            return str(erro)
+        if espelho != x.entrada.get("outra_espelhada", False):
+            return "uma das vigas U foi virada: as costas das duas mudaram de lado uma em relação à outra"
     if not x.dois_detalhes:
         return ""
     dif, outra = lj.lados_do_modelo(x, [lugares[tuple(q.pecas)] for q in x.lugares]), x.entrada["outra"]

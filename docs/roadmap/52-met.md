@@ -129,7 +129,7 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.9u4 [validação] A cantoneira do contorno do vão no 3D («Importar ligações» e macro «Cantoneira nas almas»), nos detalhes, na chapa desenvolvida e na lista de material (D-4042). Pronto com ok visual
 - [x] AS.9u5 [validação] Parede e guarda-corpo na borda dos vãos do piso e da cobertura, por lado, na macro da abertura: a carga chega ao requadro, às terças, às vigas e às ligações (D-4043). Ok visual do Rodrigo em 26/12
 - [x] AS.9u6 [validação] Força horizontal no guarda-corpo e vento na parede acima da cobertura: flexão de lado e torção da peça da borda, das vizinhas e da cantoneira (D-4044). Ok visual do Rodrigo em 26/12
-- [x] AS.9u7 [validação] Flecha de lado e movimento no alto da borda dos vãos, com a força horizontal em serviço (D-4045). Espera o ok visual
+- [x] AS.9u7 [validação] Flecha de lado e movimento no alto da borda dos vãos, com a força horizontal em serviço (D-4045). Ok do Rodrigo em 26/12, com o limite vão/250
 - [x] AS.9u8 Viga de aço com quebra em planta: torção da borda dos vãos e das cargas dela, junto com a flexão, e flecha de lado (D-4046)
 - [x] AS.9u9 Ligação das pontas da viga verificada com a torção da borda dos vãos e da quebra em planta, nas «Ligações do projeto» (D-4047). A viga em viga, do requadro do piso, vem na junção com a main
 - [ ] AS.9t Fixadores da telha pela sucção do vento

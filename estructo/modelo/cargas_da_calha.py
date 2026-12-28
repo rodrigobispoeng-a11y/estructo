@@ -30,6 +30,7 @@ class CargaDaCalha:
     variavel: float
     fora: tuple[float, float, float]          # da terça para a calha, na horizontal
     empuxo: float = 0.0                       # AS.9q: kN para `fora`, na cota do ponto, por kN de peso
+    conjunto: str = ""                        # o id da macro
 
     @property
     def braco(self) -> float:
@@ -121,7 +122,7 @@ def nas_barras(edificio) -> tuple[list[CargaDaCalha], list[EmpuxoDaCalha], list[
                     if (barra := _barra_do_suporte(tercas, no_eixo)) is None:
                         soltos += 1
                         continue
-                    cargas.append(CargaDaCalha(c.nome, barra, _soma(no_eixo, (x, b.fora), (z, (0.0, 0.0, 1.0))), aco, agua, b.fora))
+                    cargas.append(CargaDaCalha(c.nome, barra, _soma(no_eixo, (x, b.fora), (z, (0.0, 0.0, 1.0))), aco, agua, b.fora, conjunto=c.id))
                 if soltos:
                     falhas.append((c.id, f"{c.nome}: {soltos} apoios da calha entre águas sem terça; o peso deles não entra na análise"))
                 continue
@@ -134,7 +135,7 @@ def nas_barras(edificio) -> tuple[list[CargaDaCalha], list[EmpuxoDaCalha], list[
                 if barra is None:
                     soltos += 1
                     continue
-                cargas.append(CargaDaCalha(c.nome, barra, _soma(no_eixo, (x, b.fora), (z, (0.0, 0.0, 1.0))), aco, agua, b.fora, calha.empuxo))
+                cargas.append(CargaDaCalha(c.nome, barra, _soma(no_eixo, (x, b.fora), (z, (0.0, 0.0, 1.0))), aco, agua, b.fora, calha.empuxo, c.id))
                 if da_parede:
                     longarina, a, meia = min(da_parede, key=lambda q, p=no_eixo: _fora_da_barra(q[0], p, b.t))
                     na_face = _soma(a, (_escalar([p - q for p, q in zip(no_eixo, a)], b.t), b.t), (meia, b.fora))

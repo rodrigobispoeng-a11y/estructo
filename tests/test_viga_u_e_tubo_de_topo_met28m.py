@@ -282,7 +282,7 @@ def test_cada_tipo_lista_as_vigas_que_aceita(calc):
     calc.viga.setCurrentText(U8)
     calc.travada.setChecked(True)
     tipo(lt.TOPO)
-    assert calc.viga.currentText() == U8 and calc.travada.isHidden() and not calc.dados().travada and lt.montar(calc.dados())
+    assert calc.viga.currentText() == U8 and not calc.travada.isHidden() and calc.dados().travada and lt.montar(calc.dados())        # a mesma viga, com a mesma laje (MET.28r2)
     tipo(lt.CANTONEIRAS)
     assert tem() == (False, False, False)
 

@@ -528,6 +528,7 @@ class Importacao:
     lugares: int = 0
     fora: list[tuple[str, str]] = field(default_factory=list)    # (ligação ou lugar, por que não entrou)
     em_dia: list[str] = field(default_factory=list)
+    antigas: list[str] = field(default_factory=list)             # as que estão no 3D e o cálculo de agora não confirma
     de_que: str = ""                                 # dos suportes: " de terça", " de longarina"
 
 
@@ -559,6 +560,8 @@ def importar(edificio, ids=None, modelo: str = "", projeto=None, lugares: dict[t
             novas.append(lgm.LigacaoMetalica(m.nome if m is not None and m.tipo == tipo else nomes[-1], tipo, list(q.pecas), dict(v)))
             if m is not None:
                 novas[-1].id, novas[-1].revisao, novas[-1].criadas = m.id, m.revisao, dict(m.criadas)
+                if q.macro == m.id:                          # o detalhe refeito vale no lugar espelhado como valia (D-4245)
+                    lgm.com_o_espelho_de(novas[-1], m)
             dono[novas[-1].id] = (x, k)
     if not novas:
         return r

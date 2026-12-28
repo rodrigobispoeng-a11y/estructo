@@ -19,15 +19,17 @@ from estructo.modelo.elementos import _novo_id
 Ponto3 = tuple[float, float, float]
 FUNCOES = ("Barra", "Contraventamento", "Terça", "Viga de cobertura", "Banzo", "Banzo inferior", "Montante", "Diagonal", "Tirante", "Pilar",
            "Corrente", "Longarina", "Montante de fechamento", "Mão-francesa", "Ombreira", "Longarina de escada", "Travessa de escada", "Guarda-corpo",
-           "Escada marinheiro", "Escada helicoidal", "Nervura de piso", "Requadro de piso")
-CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL, NERVURA, REQUADRO = FUNCOES[-12:]
+           "Escada marinheiro", "Escada helicoidal", "Nervura de piso", "Requadro de piso", "Barrote")
+CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL, NERVURA, REQUADRO, BARROTE = FUNCOES[-13:]
+# AS.9d: o barrote vai de terça a terça, ao lado do vão da cobertura. AS.6c e AS.9s: o requadro são as barras em volta do vão do piso, com a face de cima na das vigas
 DA_ESCADA = (LONGARINA_DE_ESCADA, TRAVESSA_DE_ESCADA, GUARDA_CORPO, MARINHEIRO, HELICOIDAL)          # AS.5 e AS.10
 FORA_DO_PORTICO = (GUARDA_CORPO, NERVURA, MARINHEIRO, HELICOIDAL)  # pesam no apoio (D-3633, D-3665, D-3712) ou no piso (D-3717)
 FECHAMENTO = (LONGARINA, MONTANTE, OMBREIRA)
-SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA)            # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
+COM_CONTRAFLECHA = ("Viga", "Barra", "Viga de cobertura")               # AS.9l: também o tipo da viga do pavimento
+SECUNDARIAS = (CORRENTE, LONGARINA, MONTANTE, MAO, OMBREIRA, BARROTE, REQUADRO)           # MET.20e: não partem o pilar em lances nem criam nó de terça na cobertura
 PASSAM = ("Contraventamento", "Tirante")      # passam por outra barra sem se ligar a ela; só à tração, podem formar par em X
 FLEXIVEIS = (*PASSAM, CORRENTE)               # MET.39: as que podem ser de barra redonda, que só trabalha esticada
-NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA, REQUADRO)          # as que só se ligam pelas pontas
+NAO_CRUZAM = (*PASSAM, *SECUNDARIAS, *DA_ESCADA, NERVURA)          # as que só se ligam pelas pontas
 PILAR = "Pilar"                               # MET.20g: a barra de prumo que recebe o vento como o pilar do pavimento
 APOIAM_A_TERCA = ("Viga de cobertura", "Banzo", "Montante", "Barra", MONTANTE, PILAR)
 PREFIXO = "B"
@@ -40,7 +42,7 @@ POSICAO = {"pos_plano": MEIO, "pos_altura": MEIO, "desloc_lateral": 0.0, "desloc
 DESLOCAMENTO_MAXIMO = 5.0        # m
 CURVA = {"flecha": 0.0, "curva_para": ACIMA}                  # AS.4c: para onde o meio da barra sai da corda, no quadro da posição
 LADOS_DA_CURVA = (ACIMA, ABAIXO, DIREITA, ESQUERDA)
-CURVAM = (FUNCOES[0], "Viga de cobertura")                    # as funções que aceitam perfil curvo (D-3507)
+CURVAM = (FUNCOES[0], "Viga de cobertura", "Banzo", "Banzo inferior")            # as funções que aceitam perfil curvo (D-3507, D-3736)
 FLECHA_MINIMA = 0.001            # m
 TRECHO_CURVO = math.radians(5.0)          # ângulo de cada trecho reto do arco no pórtico e nos desenhos
 _MESMO_PONTO = 0.02
@@ -76,6 +78,7 @@ class BarraMetalica:
     desloc_altura: float = 0.0       # m, para cima
     ponta_inicio: float = 0.0        # m que o perfil passa da ponta da linha; negativo, para antes dela
     ponta_fim: float = 0.0
+    contraflecha: float = 0.0        # AS.9l: m, para cima no meio do vão, de fábrica
 
     flecha: float = 0.0              # AS.4c: m do meio da corda ao meio do arco; zero no perfil reto
     curva_para: str = ACIMA
@@ -84,6 +87,13 @@ class BarraMetalica:
     def comprimento(self) -> float:
         """Da linha lançada, que no perfil curvo é a corda; o do perfil é `comprimento_montado`."""
         return math.dist(self.inicio, self.fim)
+
+
+def erro_na_contraflecha(valor, comprimento: float) -> str:
+    """AS.9l: da barra ou da viga de aço; vazio quando serve."""
+    if not isinstance(valor, (int, float)) or not math.isfinite(valor) or valor < 0.0:
+        return "contraflecha inválida."
+    return "contraflecha maior que 1/100 do comprimento." if comprimento and valor > comprimento / 100 else ""
 
 
 def do_tirante(perfil: str) -> dict:
@@ -154,6 +164,8 @@ def validar_barra(b: BarraMetalica, base: str) -> list:
         erro("posicao", "deslocamento do perfil inválido ou maior que 5 m.")
     elif validos and b.comprimento >= COMPRIMENTO_MINIMO and not (texto := erro_da_curva(b)) and comprimento_montado(b) < COMPRIMENTO_MINIMO:
         erro("posicao", "as pontas recuadas deixam o perfil com menos de 5 cm.")
+    if texto := erro_na_contraflecha(b.contraflecha, b.comprimento if validos else 0.0):
+        erro("contraflecha", texto)
     if validos and b.comprimento >= COMPRIMENTO_MINIMO and (texto := erro_da_curva(b)):
         erro("curva", texto)
     if not all(isinstance(q, (int, float)) and math.isfinite(q) for q in (b.carga_permanente, b.carga_variavel)):
@@ -261,7 +273,7 @@ def erro_da_curva(b: BarraMetalica) -> str:
     if b.flecha > b.comprimento / 2 + 1e-9:
         return "a flecha passa da metade da distância entre as pontas; divida o arco em duas barras."
     if b.funcao not in CURVAM:
-        return f"só barra e viga de cobertura podem ser curvas; esta é {b.funcao.lower()}."
+        return f"só barra, viga de cobertura e banzo podem ser curvos; esta é {b.funcao.lower()}."
     if b.so_tracao:
         return "o perfil curvo não trabalha só à tração."
     p = catalogo().get(b.perfil)
@@ -442,6 +454,14 @@ def _levar(b: BarraMetalica, inicio, fim, sinal: float) -> tuple[Ponto3, Ponto3]
     x = [(q - p) / n for p, q in zip(inicio, fim)] if n > 0.0 else [0.0] * 3
     return (tuple(p + sinal * (e - b.ponta_inicio * c) for p, e, c in zip(inicio, d, x)),
             tuple(p + sinal * (e + b.ponta_fim * c) for p, e, c in zip(fim, e1, x)))
+
+
+def manter_a_face_de_cima(b: BarraMetalica, perfil_de_antes: str) -> None:
+    """Desce ou sobe o eixo da barra deitada para o perfil dela ficar com o topo onde estava o de antes."""
+    from estructo.modelo.perfis_metalicos import catalogo
+    if {b.perfil, perfil_de_antes} <= set(catalogo()):
+        dz = (catalogo()[perfil_de_antes].h - catalogo()[b.perfil].h) / 2000
+        b.inicio, b.fim = ((*p[:2], p[2] + dz) for p in (b.inicio, b.fim))
 
 
 def posicao_de(b: BarraMetalica) -> tuple:

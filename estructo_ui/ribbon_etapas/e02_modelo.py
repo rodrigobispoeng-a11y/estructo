@@ -47,12 +47,16 @@ DECLARADA = Etapa(2, "Modelo", "pilar", (
                                palavras=("longarina", "montante", "parede", "oitão", "tapamento", "telha", "vento", "macro")),
                             _p("metalica.abertura", "Porta ou janela", "macro_abertura",                    # MET.20h
                                palavras=("portão", "abertura", "vão", "verga", "peitoril", "ombreira", "esquadria", "fechamento", "macro")),
+                            _p("metalica.abertura_cobertura", "Vão na cobertura", "macro_abertura_cobertura",   # AS.9d
+                               palavras=("abertura", "domo", "claraboia", "exaustor", "alçapão", "lanternim", "requadro", "telhado", "terça", "macro")),
                             _p("metalica.telhas", "Telhas da cobertura", "macro_telhas",                    # AS.9a
                                palavras=("telha", "calha", "condutor", "termoacústica", "trapezoidal", "fechamento", "macro")),
                             _p("metalica.telhas_parede", "Telhas da parede", "macro_telhas_parede",
                                palavras=("telha", "painel", "Wall", "Glasroc", "placa cimentícia", "isofachada", "fechamento", "macro")),
                             _p("metalica.steel_deck", "Steel deck e painéis", "macro_painel_area",
                                palavras=("piso", "laje", "forma", "Metform", "painel Wall", "fechamento", "macro")),
+                            _p("metalica.abertura_piso", "Vão no piso", "macro_abertura_piso",                # AS.9s
+                               palavras=("abertura", "shaft", "furo", "escada", "elevador", "alçapão", "requadro", "steel deck", "laje", "painel Wall", "macro")),
                             _p("metalica.lista_chapas", "Lista de chapas", "lista_chapas", palavras=("telha", "painel", "quantidade", "peso")),
                             _p("metalica.laje_mista", "Laje de steel deck", "laje_mista",                     # AS.9f
                                palavras=("laje mista", "concretagem", "escora", "catálogo", "Metform", "tabela", "sobrecarga")),

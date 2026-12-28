@@ -107,4 +107,5 @@ def ponta(p: Parametros, g: Ligacao, x0: float, face: float) -> None:
     em_cima, embaixo = lados
     g.pecas += [*mesas, Peca(f"{nome} alma", [np.array([no(*q) for q in (*embaixo, *em_cima[::-1])])], s.tw, b.aco, lm.PERFIL, nome)]
     centro, longe = lt._no_centroide(s) * n, 0.0 if p.distancia is None else (p.distancia / 1000 - face) * k
-    g.extremos.append(lm.Extremo(nome, no(fim, 0.0) + centro, np.array([u, Y, n]), aplicacao=no(longe, 0.0) + centro, esforcos=dict(p.casos)))
+    g.extremos.append(lm.Extremo(nome, no(fim, 0.0) + centro, np.array([u, Y, n]), aplicacao=no(longe, 0.0) + centro, esforcos=dict(p.casos),
+                                segue=lt.segue_a_viga(p)))

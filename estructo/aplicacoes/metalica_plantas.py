@@ -36,6 +36,7 @@ PERSPECTIVA_MM = (620.0, 430.0)
 MESMO_NIVEL = 300.0                        # mm entre os topos das vigas do mesmo pavimento
 MIUDO_MM = 0.5                             # no papel: a chapa menor do que isto não sai na planta
 MENOR_LINHA_MM = 0.05                      # no papel, na perspectiva
+CF = "CF = contraflecha no meio do vão, em mm"               # AS.9l
 
 
 # --- perspectiva ------------------------------------------------------------------------------------------------------------
@@ -244,8 +245,8 @@ def _aparada(s, poli) -> list:
 
 
 # --- marcas -----------------------------------------------------------------------------------------------------------------
-def marca_ao_longo(f: _Folha, oc: mv.Ocupado, texto: str, a, b, meia: float, altura: float = sd.TEXTO_MM, preferir: float = 0.0) -> None:
-    """A marca paralela à peça, ao lado dela, no lugar mais livre. `a`, `b` e `meia` (largura) em m da folha."""
+def marca_ao_longo(f: _Folha, oc: mv.Ocupado, texto: str, a, b, meia: float, altura: float = sd.TEXTO_MM, preferir: float = 0.0, inteira: bool = False) -> None:
+    """A marca paralela à peça, ao lado dela, no lugar mais livre. `a`, `b` e `meia` (largura) em m da folha. `inteira`: nenhum outro texto passa entre as letras dela."""
     a, b = np.asarray(a, float), np.asarray(b, float)
     n = float(np.linalg.norm(b - a))
     if n < 1e-6:
@@ -270,7 +271,7 @@ def marca_ao_longo(f: _Folha, oc: mv.Ocupado, texto: str, a, b, meia: float, alt
             melhor = (v, c)
     _v, c = melhor
     f.texto(N_MARCA, texto, tuple(c), altura_mm=altura, angulo=math.atan2(d[1], d[0]))
-    for s in np.linspace(-0.5, 0.5, 5):
+    for s in np.linspace(-0.5, 0.5, max(5, round(w / (altura * f.mm))) if inteira else 5):
         m = c + d * w * s
         r = 0.55 * altura * f.mm
         oc.caixa(m[0] - r, m[1] - r, m[0] + r, m[1] + r)
@@ -310,11 +311,11 @@ def planta(o, cena: mc.Cena, n: Nivel, detalhes, torres, ordem: int):
     centro = np.array([(x0 + x1) / 2, (y0 + y1) / 2])
     for v in sorted(n.vigas, key=lambda v: float(np.linalg.norm(v.pontas[1] - v.pontas[0]))):
         a, b = trecho_maior(v)
-        marca_ao_longo(f, oc, cena.nome(v.marca), a, b, meia_largura(v), preferir=_para_dentro(a, b, centro))
+        marca_ao_longo(f, oc, cena.na_planta(v.marca), a, b, meia_largura(v), preferir=_para_dentro(a, b, centro))
     etiquetas(f, oc, cena, [(q, q.ponto[:2] / 1000) for q in nos if q.chave not in marcados])
     bx0, by0, bx1, _by1 = f.caixa()
     y = by0 - 4.0 * f.mm
-    mv.titulo(f, f"PLANTA DE MONTAGEM DAS VIGAS - {n.nome.upper()}", (bx0, y))
+    mv.titulo(f, f"PLANTA DE MONTAGEM DAS VIGAS - {n.nome.upper()}", (bx0, y), sob=CF if any(v.marca in cena.contraflechas for v in n.vigas) else "")
     if cena.prefixo:
         w = (_largura(f"* = {cena.prefixo}", 2.5) + 8) * f.mm
         mv.legenda(f, cena.prefixo, (bx1 - w, y + 3.0 * f.mm))
@@ -406,9 +407,9 @@ def cobertura(o, cena: mc.Cena, ordem: int):
             continue
         # a largura em planta, para a marca ficar ao lado dela
         q = (np.concatenate([fa for c in p.corpos for fa in c.faces]) - p.T) @ np.cross(mv.Z, p.R[:, 0] * (1, 1, 0)) / max(_em_planta(p) / abs(p.s1 - p.s0), 1e-6)
-        marca_ao_longo(f, oc, cena.nome(p.marca), a, b, float(np.abs(q).max()) / 1000)
+        marca_ao_longo(f, oc, cena.na_planta(p.marca), a, b, float(np.abs(q).max()) / 1000)
     bx0, by0, *_ = f.caixa()
-    mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm))
+    mv.titulo(f, "PLANTA DA COBERTURA", (bx0, by0 - 4.0 * f.mm), sob=CF if any(p.marca in cena.contraflechas for p in barras) else "")
     return _documento(f, nome, MONTAGEM, ordem)
 
 

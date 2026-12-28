@@ -387,6 +387,8 @@ def alterar(edificio, ident: str, **campos: Any) -> Diferenca:
                 raise ComandoRecusado(f"{obj.nome}: a ponta da barra pede três números, x, y e z")
         if "transpasses" not in campos:
             depois.transpasses = bm.transpasses_na_nova_posicao(obj, depois.inicio, depois.fim)
+    if tipo == "BarraMetalica" and "perfil" in campos and depois.funcao == obj.funcao == bm.REQUADRO and not {"inicio", "fim"} & set(campos):
+        bm.manter_a_face_de_cima(depois, obj.perfil)    # AS.9s: a laje continua apoiada no requadro
     if tipo == "DesenhoPlanta" and "texto" in campos and "vinculo" not in campos:   # CD.4: palavras novas soltam a tag
         from estructo.desenho.tag_inteligente import vinculo_depois_de_editar
         depois.vinculo = vinculo_depois_de_editar(obj, depois.texto)
@@ -468,9 +470,10 @@ FORA_DA_COPIA = {
     "VigaAlavanca": {"sapata_divisa", "equilibrio"},
     "BarraMetalica": {"inicio", "fim", "transpasses", "cargas_3d"},      # MET.9i: o transpasse é do apoio
     "CargaDePlano": {"pontos", "reparticao"},
-    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis"}, "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
+    "ChapaMetalica": {"origem", "u", "v", "contorno", "furos", "dobras", "bordas", "oblongos", "escareados", "biseis", "aba"},
+    "ParafusosMetalicos": {"lugares", "direcao", "oblongos", "pecas", "distribuicao"},
     "SoldaMetalica": {"principal", "secundarias"},
-    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", "viradas"},
+    "LigacaoMetalica": {"pecas", "criadas", "cortes", "recortes", "desvios", "mestre", "rasgos", "bocas", *lgm.DO_ESPELHO},
     "LigacaoDeProjeto": {"lugares"},
     "NoMetalico": {"ponto"},
     "Consolo": {"hospedeiro_id", "direcao", "afastamento", "posicao", "lado"},   # P.12e1c: o lugar é do hospedeiro
@@ -2211,6 +2214,15 @@ def _espelhar_objeto(obj: Any, a, b) -> None:
     c3.girar_com_a_peca(obj, eixos, vetor, espelho=True)
 
 
+def _com_as_cantoneiras(comando):
+    """AS.9u4: por último, porque a macro das terças lança as barras de novo no fim do espelho."""
+    @functools.wraps(comando)
+    def feito(edificio, *args, **kwargs) -> Diferenca:
+        return lgm.refazer_no_espelho(edificio, comando(edificio, *args, **kwargs))
+    return feito
+
+
+@_com_as_cantoneiras
 @_com_as_paredes
 def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
              nomear: Callable[[Any, list[str]], str] | None = None) -> Diferenca:
@@ -2265,7 +2277,7 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
         alterados.append(Entrada(ident, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
     lgm.virar_recortes([e.depois for e in alterados])                            # MET.34
     cjm.virar_guarda_corpos([e.depois for e in alterados])
-    alterados = _furos_espelhados(edificio, alterados)
+    alterados = _guarda_corpos_da_central(edificio, _furos_espelhados(edificio, alterados))
     donos = {e.id: e for e in alterados}
     for pav_id, c in cs.hospedados(edificio, donos):     # P.12e1c: o consolo segue o lado do pilar ou da viga
         depois = copy.deepcopy(c)
@@ -2275,6 +2287,18 @@ def espelhar(edificio, ids: Iterable[str], a, b, apagar_originais: bool = False,
     alterados += [e for e in das_cubetas if e.id not in {x.id for x in alterados}]
     return _reancorar(edificio, soltas, Diferenca(f"Espelhar {len(alterados)} elemento(s)", edificio.id,
                                                   alterados=tuple(alterados)), refletir)
+
+
+def _guarda_corpos_da_central(edificio, alterados: list) -> list:
+    """AS.11i: o lado do guarda-corpo segue a escada de longarina central. Fora da seleção, as peças dele ficam onde estão, e o lado já é o da escada espelhada."""
+    centrais, ja = cjm.das_centrais([e.depois for e in alterados]), {e.id for e in alterados}
+    for c in edificio.conjuntos_metalicos if centrais else ():
+        if c.tipo == cjm.GUARDA_CORPO and c.id not in ja and centrais.intersection(c.base):
+            tipo, pav_id, _, obj = localizar(edificio, c.id)
+            depois = copy.deepcopy(obj)
+            cjm.trocar_lado_na_central(depois)
+            alterados.append(Entrada(c.id, tipo, pav_id, antes=copy.deepcopy(obj), depois=depois))
+    return alterados
 
 
 def _furos_espelhados(edificio, alterados: list) -> list:
@@ -2607,9 +2631,13 @@ def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, ce
         _transladar(e.depois, dx, dy)
         _transformar_excecoes(e.antes, e.depois, centro, angulo, dx, dy)
     novos = {e.id: e.depois for e in entradas}
+
+    def levar(obj) -> None:
+        _girar_objeto(obj, centro, angulo)
+        _transladar(obj, dx, dy)
     for e in entradas:
         if isinstance(e.depois, pcd.DetalhamentoMetalico):
-            pcd.reassinar(edificio, e.antes, e.depois, novos)
+            pcd.reassinar(edificio, e.antes, e.depois, novos, levar)
     return Diferenca(f"Transformar o edifício ({len(entradas)} elemento(s))", edificio.id, alterados=tuple(entradas))
 
 

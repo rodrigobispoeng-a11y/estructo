@@ -22,11 +22,11 @@ PERTO = 9                                  # vínculos incertos em todas as comb
 
 def momento(carga, s: SecaoAco) -> tuple[float, float]:
     """kN·m característicos (permanente, variável) de um suporte da calha. O braço vai ao meio da alma ou ao centro de torção, o que for maior: a parte que o empenamento
-    passa de um apoio ao outro mede-se do centro de torção. No tubo, entre duas chapas, vai ao eixo dele."""
+    passa de um apoio ao outro mede-se do centro de torção. No tubo, entre duas chapas, e no I, que tem a alma no meio, vai ao eixo."""
     _x, largura, _altura = bm.eixos_locais(*bm.eixo_montado(carga.barra), carga.barra.angulo)
     lado = float(np.dot(largura, carga.fora))
     # com a calha apoiada também na parede (AS.9q), a terça recebe um empuxo na altura em que a barra do suporte se prende a ela
-    braco = max((carga.braco - q * lado + carga.empuxo * (carga.altura - q * float(largura[2])) for q in ((0.0,) if s.forma in tb.TUBOS else (tb.centro_de_torcao(s), (s.tw - s.b) / 2))), key=abs)
+    braco = max((carga.braco - q * lado + carga.empuxo * (carga.altura - q * float(largura[2])) for q in ((tb.centro_de_torcao(s), (s.tw - s.b) / 2) if s.forma in ("U", "Ue") else (0.0,))), key=abs)
     return carga.permanente * braco, carga.variavel * braco
 
 

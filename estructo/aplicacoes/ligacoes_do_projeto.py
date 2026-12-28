@@ -53,7 +53,7 @@ class Leitura:
         if self.esforcos is None:
             return None
         if x.pecas not in self._demandas:
-            self._demandas[x.pecas] = self.esforcos.no_lugar(x)
+            self._demandas[x.pecas] = self.esforcos.no_lugar(x, self.lugares)
         return self._demandas[x.pecas]
 
     def nas_barras(self, x: lp.Lugar, ids: tuple[str, ...]) -> np.ndarray | None:

@@ -17,6 +17,7 @@ from estructo.analitico.desaprumo import VENTO_NA_PAREDE
 from estructo.cargas import forcas_vento as fv
 from estructo.cargas import vento_cobertura as vc
 from estructo.cargas import vento_paredes as vp
+from estructo.modelo import aberturas_cobertura as ac
 from estructo.modelo import aberturas_metalicas as ma
 from estructo.geometria.solidos import _casco_convexo
 from estructo.modelo import barras_metalicas as bm
@@ -37,7 +38,7 @@ class Faixa:
     u: tuple[float, float]
     lo: tuple[float, float]
     hi: tuple[float, float]
-    h: float                 # m, do piso mais baixo ao último
+    h: float                 # m, do piso mais baixo ao último ou ao beiral do telhado, o mais alto
     z0: float
     z1: float
 
@@ -117,11 +118,23 @@ def ligado(edificio) -> bool:
     return pm.e_metalico(edificio) and edificio.vento.paredes and edificio.vento.informado
 
 
+def _altura(edificio, inst) -> float:
+    """h da Tabela 6, até o beiral (nota 1). O telhado que não foi lido conta pela peça mais alta dele, a favor da segurança."""
+    from estructo.analitico.vento_cobertura import coberturas
+    base, topo = inst[0].cota, inst[-1].cota
+    altos = [max(b.inicio[2], b.fim[2]) for b in edificio.barras_metalicas if b.funcao in FECHAM_NO_ALTO]
+    if max(altos, default=topo) <= topo:
+        return topo - base
+    achadas, avisos = coberturas(edificio)
+    return max(topo - base, *(c.h for c in achadas), *((max(altos) - base,) if avisos or not achadas else ()))
+
+
 def paredes(edificio) -> tuple[list[Faixa], list[str]]:
     """As faixas de parede entre os pisos e os avisos das que ficaram sem pressão."""
     inst, saida, avisos = edificio.instancias(), [], []
     if len(inst) < 2:
         return [], []
+    h = _altura(edificio, inst)
     for k, cima in enumerate(inst[1:]):
         pontos = vt._pontos(edificio, cima)  # noqa: SLF001
         u, lo, hi, cheio = _eixos(pontos) if len(pontos) > 2 else ((1.0, 0.0), (0.0, 0.0), (0.0, 0.0), 0.0)
@@ -129,7 +142,7 @@ def paredes(edificio) -> tuple[list[Faixa], list[str]]:
         if cheio < RETANGULAR:
             avisos.append(f"{nome}: a planta não é retangular e a pressão ao longo dos pilares não foi calculada. O arrasto nos pisos continua.")
             continue
-        f = Faixa(k, u, lo, hi, inst[-1].cota - inst[0].cota, inst[k].cota, cima.cota)
+        f = Faixa(k, u, lo, hi, h, inst[k].cota, cima.cota)
         try:
             vp.frontais(True, f.a, f.b, f.h)
         except vc.ForaDaTabela as erro:
@@ -176,7 +189,7 @@ def avisos_do_edificio(edificio) -> list[str]:
 
 def cpi_das_aberturas(edificio) -> tuple[float, float, list[str]] | None:
     """(maior cpi, menor cpi, nomes) com cada abertura dominante aberta: o Ce do lugar dela em cada direção do vento (NBR 6123:2023, 6.3.2.1 c,
-    sem a relação de permeabilidade, D-3362). None sem abertura dominante numa parede."""
+    sem a relação de permeabilidade, D-3362). A da cobertura entra com o Ce do telhado no lugar dela (AS.9d). None sem abertura dominante."""
     vaos = [v for v in ma.vaos(edificio.conjuntos_metalicos) if v.dominante]
     valores, nomes, faixas = [], [], paredes(edificio)[0] if vaos else []
     for f in faixas:
@@ -188,7 +201,29 @@ def cpi_das_aberturas(edificio) -> tuple[float, float, list[str]] | None:
                     continue
                 nomes.append(vao.nome)
                 valores += [ce for k in edificio.vento.casos for x0, x1, ce in f.trechos_ce(k.angulo, eixo, lado) if min(x1, a.x1) - max(x0, a.x0) > 0.05]
+    for nome, ce in _na_cobertura(edificio):
+        nomes.append(nome)
+        valores += ce
     return (max(valores), min(valores), list(dict.fromkeys(nomes))) if valores else None
+
+
+def _na_cobertura(edificio) -> list[tuple[str, list[float]]]:
+    """[(nome, Ce do telhado no lugar do vão em cada caso de vento)] das aberturas da cobertura que podem estar abertas."""
+    abertos = [x for x in ac.do_edificio(edificio) if x.aberta]
+    if not abertos:
+        return []
+    from estructo.analitico import vento_cobertura as vco
+    saida = []
+    for c in vco.coberturas(edificio)[0]:
+        for x in abertos:
+            cantos = [x.ponto(t, s) for t in (x.t0, x.t1) for s in (x.s0, x.s1)]
+            ts, ss = [p[0] * c.u[0] + p[1] * c.u[1] for p in cantos], [p[0] * c.v[0] + p[1] * c.v[1] for p in cantos]
+            if min(ts) < c.t0 - 0.05 or max(ts) > c.t1 + 0.05 or min(ss) < c.s0 - 0.05 or max(ss) > c.s1 + 0.05:
+                continue
+            ce = [v for k in edificio.vento.casos for a, b, v in c.ce(k.angulo).faixas(sum(ss) / 4) if min(b, max(ts)) - max(a, min(ts)) > 0.05]
+            if ce:
+                saida.append((x.nome, ce))
+    return saida
 
 
 def cpi_a_adotar(edificio) -> tuple[float, float] | None:
@@ -200,11 +235,11 @@ def cpi_a_adotar(edificio) -> tuple[float, float] | None:
 
 def da_abertura_dominante(edificio) -> list[str]:
     v, achado = edificio.vento, cpi_das_aberturas(edificio)
-    todos = [x.nome for x in ma.vaos(edificio.conjuntos_metalicos) if x.dominante]
+    todos = [x.nome for x in ma.vaos(edificio.conjuntos_metalicos) if x.dominante] + [x.nome for x in ac.do_edificio(edificio) if x.aberta]
     fora = [n for n in todos if achado is None or n not in achado[2]]
     if fora:
         return [f"Pressão interna: o cpi com a abertura aberta ({_lista(fora)}) não foi calculado, porque a planta não é retangular ou ela não está numa "
-                "fachada. Digite na aba Vento o Ce do lugar dela (NBR 6123:2023, 6.3.2.1 c)."] + _falta_cpi(v, achado)
+                "fachada nem numa cobertura calculada. Digite na aba Vento o Ce do lugar dela (NBR 6123:2023, 6.3.2.1 c)."] + _falta_cpi(v, achado)
     return _falta_cpi(v, achado)
 
 

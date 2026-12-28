@@ -1,5 +1,5 @@
 """A figura de um modelo da biblioteca de ligações (MET.38): a ligação montada pela macro num exemplo pequeno, em 3D, com o número de cada clique.
-Nas escadas (AS.11b), os números ficam nos pontos que se marcam numa vista de lado.
+Nas escadas (AS.11b), os números ficam nos pontos que se marcam numa vista de lado; no guarda-corpo, na peça em que se clica.
 
 As de fábrica se gravam por `tools/figuras_das_ligacoes.py`; a do padrão do usuário se desenha quando ele o salva.
 """
@@ -17,7 +17,8 @@ H, W, L = "W 200 × 46,1", "W 310 × 38,7", 'L 2.1/2" × 1/4"'
 TUBO, TUBINHO = "TQ 150 × 6,30", "TQ 80 × 4,75"
 LARGO = "W 250 × 73,0"                                    # o pilar das ligações na alma e das de quatro colunas de parafusos
 RECEBE, CHEGA, CHAPA, PARAFUSO, SOLDA, ARESTA = "#8DA2B8", "#6FB9B2", "#E9A93A", "#2F3A48", "#C62828", "#2B3543"
-PAREDE = "#D5DAE0"
+PAREDE, MADEIRA = "#D5DAE0", "#B07A4A"
+ESCADA_DO_GUARDA_CORPO, LARGURA_DA_ESCADA = ct.POR_ID["escada-reta"], 1.0
 MARCA, NO_MARCA = "#1E7F78", "#FFFFFF"
 
 
@@ -63,27 +64,33 @@ def _barras(m: ct.Modelo) -> list[tuple]:
 
 
 def pontos_da_escada(m: ct.Modelo) -> tuple:
-    """Os dois pontos marcados: o pé e o topo da escada do exemplo."""
+    """Os dois pontos marcados: o pé e o topo da escada do exemplo. No guarda-corpo, o da peça em que se clica."""
+    if m.tipo == cj.GUARDA_CORPO:
+        return ((1.05, -LARGURA_DA_ESCADA / 2, 0.62),) if m.parametros()["fechar"] == cj.TRAVESSAS_ else ((-0.9, 0.0, 0.0),)
     if m.tipo == cj.MARINHEIRO:
         return (0.0, 0.0, 0.0), (0.0, 0.0, 3.3)
     if m.tipo == cj.HELICOIDAL:
         return (0.0, 0.0, 0.0), (0.0, 0.0, 2.4)
     if m.tipo == cj.ESCADA_LU:
-        return (0.0, 0.0, 0.0), (1.9, 0.0, 2.1)
+        return (0.0, 0.0, 0.0), (1.9, 0.0, 2.1 if m.parametros()["lances"] == cj.DOIS_LANCES else 3.15)
+    if m.tipo == cj.ESCADA_CENTRAL:
+        return (0.0, 0.0, 0.0), (2.1, 0.0, 1.44)                                      # espelhos de 18 cm: o primeiro degrau passa por cima da placa do pé
     if m.parametros()["patamares"] == "1":
         return (0.0, 0.0, 0.0), (4.4, 0.0, 2.2)
     return (0.0, 0.0, 0.0), (2.1, 0.0, 1.4)
 
 
 def _barras_da_escada(m: ct.Modelo) -> list[tuple]:
-    """O que segura a escada: a viga em que ela chega ou o pilar atrás dela."""
+    """O que segura a escada: a viga em que ela chega ou o pilar atrás dela. No guarda-corpo, a viga dele, que na da escada é a de cima."""
+    if m.tipo == cj.GUARDA_CORPO:
+        return _barras_da_escada(ESCADA_DO_GUARDA_CORPO) if m.parametros()["fechar"] == cj.TRAVESSAS_ else [((-1.3, 0.0, 0.0), (1.3, 0.0, 0.0), W, "Viga")]
     _pe, (x, _y, z) = pontos_da_escada(m)
     if m.tipo == cj.ESCADA_LU:
         from estructo.modelo import macros_escada_giro as eg
         s = eg.resolver(_escada(m), m.parametros()).lances[-1]
         meio = s.O + (s.L + 0.0825) * s.d + (s.H - 0.155) * eg.Z                 # a face da mesa no topo do segundo lance
         return [(tuple(meio - 0.95 * s.w), tuple(meio + 0.95 * s.w), W, "Viga")]
-    if m.tipo == cj.ESCADA:
+    if m.tipo in (cj.ESCADA, cj.ESCADA_CENTRAL):
         eixo = z - 0.155
         return [((x, -0.95, eixo), (x, 0.95, eixo), W, "Viga")]
     if m.tipo == cj.MARINHEIRO and m.parametros()["fixacao"] == cj.NO_PERFIL:
@@ -110,11 +117,15 @@ def exemplo(m: ct.Modelo):
     e = Edificio(nome="Exemplo", uso="Residencial", tipo_estrutura=pm.METALICA, pavimentos=[Pavimento("Fundação", 0.0, 1.0, "Fundação"), Pavimento("Cobertura", 3.0, 3.0, "Cobertura")])
     projeto = Projeto(obra=Obra("X", autores=["A"]))
     adicionar_edificio(projeto, e)
-    for k, (a, b, perfil, funcao) in enumerate(_barras_da_escada(m) if m.por_pontos else _barras(m), 1):
+    for k, (a, b, perfil, funcao) in enumerate(_barras_da_escada(m) if m.da_estrutura else _barras(m), 1):
         x = bm.BarraMetalica(f"B{k}", inicio=tuple(map(float, a)), fim=tuple(map(float, b)), perfil=perfil, funcao=funcao)
         if funcao == "Pilar":
             x.angulo = bm.giro_para(x.inicio, x.fim, (0.0, 1.0, 0.0) if _pela_alma(m) else (1.0, 0.0, 0.0))
         e.barras_metalicas.append(x)
+    if m.tipo == cj.GUARDA_CORPO and m.parametros()["fechar"] == cj.TRAVESSAS_:
+        from estructo.modelo import comandos as cm
+        cm.Historico(projeto).executar(cj.lancar(e, _escada(ESCADA_DO_GUARDA_CORPO, "ES1")))
+        return projeto, e, [e.conjuntos_metalicos[0].barras["LD1"]]
     return projeto, e, [x.id for x in e.barras_metalicas]
 
 
@@ -123,6 +134,9 @@ def ligar(m: ct.Modelo):
     from estructo.aplicacoes import ligar_pecas as lp
     from estructo.modelo import comandos as cm
     projeto, e, ids = exemplo(m)
+    if m.tipo == cj.GUARDA_CORPO:
+        cm.Historico(projeto).executar(cj.lancar(e, cj.ConjuntoMetalico(cj.proximo_nome(e, m.tipo), m.tipo, [], (1.0, 0.0, 0.0), (0.0, -1.0, 0.0), ids, m.parametros())))
+        return e, ids
     if m.por_pontos:
         cm.Historico(projeto).executar(cj.lancar(e, _escada(m, cj.proximo_nome(e, m.tipo))))
         return e, ids
@@ -143,7 +157,13 @@ def _olhar(m: ct.Modelo) -> tuple[tuple, float]:
     if m.tipo == cj.HELICOIDAL:
         return (0.45, -1.0, 0.42), 1.95
     if m.tipo == cj.ESCADA_LU:
+        if m.parametros()["lances"] == cj.TRES_LANCES:
+            return (-0.50, -1.0, 0.75), 2.78
         return (-0.50, -1.0, 0.75), 2.22 if m.parametros()["forma"] == cj.EM_L else 1.98
+    if m.tipo == cj.ESCADA_CENTRAL:
+        return (-0.75, -1.0, -0.22), 1.05                                             # um pouco por baixo: a longarina fica atrás dos degraus
+    if m.tipo == cj.GUARDA_CORPO:
+        return (-0.50, -1.0, 0.50), 1.72 if m.parametros()["fechar"] == cj.TRAVESSAS_ else 1.02
     if m.tipo == cj.ESCADA:
         return (-0.50, -1.0, 0.62), 1.78 if m.parametros()["patamares"] == "1" else 0.62 if m.parametros()["prender"] == cj.SOLDADO else 1.10
     if m.id == "base-graute":
@@ -193,16 +213,21 @@ def desenhar(m: ct.Modelo):
     from estructo.geometria.pecas_de_aco import solido_da_solda, solidos_dos_parafusos
     from estructo.geometria.solidos import solidos_do_elemento
     e, ids = ligar(m)
-    grupos = [(solidos_do_elemento(e, i), RECEBE if m.por_pontos or k == 0 and len(ids) > 1 else CHEGA) for k, i in enumerate(ids)]
-    grupos += [(solidos_do_elemento(e, c.id), CHAPA) for c in e.chapas_metalicas]
+    antes = {i for c in e.conjuntos_metalicos[:-1] for i in c.criadas.values()}                 # a escada em que o guarda-corpo se apoia
+    if m.da_estrutura:
+        novas = e.conjuntos_metalicos[-1].barras.values()
+        grupos = [(solidos_do_elemento(e, b.id), CHEGA if b.id in novas else RECEBE) for b in e.barras_metalicas]
+    else:
+        grupos = [(solidos_do_elemento(e, i), RECEBE if k == 0 and len(ids) > 1 else CHEGA) for k, i in enumerate(ids)]
+    grupos += [(solidos_do_elemento(e, c.id), RECEBE if c.id in antes else MADEIRA if c.madeira else CHAPA) for c in e.chapas_metalicas]
     grupos += [(solidos_dos_parafusos(e, g), PARAFUSO) for g in e.parafusos_metalicos]
-    if m.por_pontos:
-        grupos += [(solidos_do_elemento(e, i), CHEGA) for i in e.conjuntos_metalicos[0].barras.values()] + [([q], PAREDE) for q in _parede(m)]
+    if m.da_estrutura:
+        grupos += [([q], PAREDE) for q in _parede(m)]
         longarinas = e.conjuntos_metalicos[0].barras.values() if m.tipo == cj.ESCADA and m.parametros()["prender"] == cj.SOLDADO else ()
         soldas = {s.id: s for i in longarinas for s in sd.da_peca(e, i)}.values()
     else:
         soldas = sd.da_ligacao(e, e.ligacoes_metalicas[0])
-    grupos += [([q], SOLDA) for s in soldas if (q := solido_da_solda(e, s.id, s.linhas, max(s.perna, 5.0 if m.por_pontos else 6.0))) is not None]
+    grupos += [([q], SOLDA) for s in soldas if (q := solido_da_solda(e, s.id, s.linhas, max(s.perna, 5.0 if m.da_estrutura else 6.0))) is not None]
     ren = vtkRenderer()
     ren.SetBackgroundAlpha(0.0)
     janela = vtkRenderWindow()
@@ -216,7 +241,7 @@ def desenhar(m: ct.Modelo):
         c = vtkCellArray()
         c.SetData(n, numpy_to_vtkIdTypeArray(np.ascontiguousarray(indices, dtype=np.int64).ravel(), deep=True))
         return c
-    grade = m.por_pontos and m.parametros().get("degrau") == cj.DE_GRADE
+    grade = m.da_estrutura and m.parametros().get("degrau") == cj.DE_GRADE
     for solidos, cor in grupos:
         malha = malha_de_prismas(solidos)
         pontos = vtkPoints()
@@ -243,24 +268,24 @@ def desenhar(m: ct.Modelo):
                     p.SetOpacity(0.45)
             else:
                 p.SetLighting(False)
-                p.SetLineWidth(0.8 if m.por_pontos else 1.6)
+                p.SetLineWidth(0.8 if m.da_estrutura else 1.6)
             ren.AddActor(ator)
     cantos = [c.ponto(*q) for c in e.chapas_metalicas for q in c.contorno]
     meio = (np.min(cantos, axis=0) + np.max(cantos, axis=0)) / 2 if cantos else np.array([0.1, 0.0, 1.2])
     de, meia = _olhar(m)
     if m.categoria == ct.BASES:
         meio = np.array([0.0, 0.0, 0.0 if m.id == "base-graute" else -0.09 if m.valores.get("nervuras", lm.SEM_NERVURAS) == lm.SEM_NERVURAS else 0.06])
-    if m.por_pontos:
-        a, z = np.array(pontos_da_escada(m))
-        meio = (a + z) / 2 + (np.array([0.2, 0.0, 0.45]) if m.tipo != cj.ESCADA else np.array([0.0, 0.0, -0.05]))
-        if m.tipo == cj.ESCADA_LU:
+    if m.da_estrutura:
+        a, z = np.array(pontos_da_escada(m))[[0, -1]]
+        meio = (a + z) / 2 + (np.array([0.2, 0.0, 0.45]) if m.tipo not in (cj.ESCADA, cj.ESCADA_CENTRAL) else np.array([0.0, 0.0, -0.05]))
+        if m.tipo in (cj.ESCADA_LU, cj.GUARDA_CORPO):
             pontas = np.array([p for b in e.barras_metalicas for p in (b.inicio, b.fim)])
             meio = (pontas.min(axis=0) + pontas.max(axis=0)) / 2 - (0.0, 0.0, 0.10)
     frente = -np.array(de) / np.linalg.norm(de)
     direita = np.cross(frente, (0.0, 0.0, 1.0))
     direita /= np.linalg.norm(direita)
     cima = np.cross(direita, frente)
-    if cantos and not m.por_pontos:                          # a mísula comprida pede quadro maior
+    if cantos and not m.da_estrutura:                          # a mísula comprida pede quadro maior
         longe = np.abs((np.array(cantos) - meio) @ np.array([direita, cima]).T).max(axis=0)
         meia = max(meia, float(longe[1]), float(longe[0]) * ALTURA / LARGURA)
     cam = ren.GetActiveCamera()
@@ -286,7 +311,7 @@ def desenhar(m: ct.Modelo):
     def na_tela(q) -> QPointF:
         d = np.asarray(q, float) - meio
         return QPointF(w / 2 + escala * float(d @ direita), h / 2 - escala * float(d @ cima))
-    raio = (7.5 if m.por_pontos else 9.0) * VEZES
+    raio = (7.5 if m.da_estrutura else 9.0) * VEZES
     area = QRectF(raio * 1.15, raio * 1.15, w - 2.3 * raio, h - 2.3 * raio)
     pintor = QPainter(imagem)
     pintor.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -301,12 +326,12 @@ def desenhar(m: ct.Modelo):
         pintor.setBrush(QColor(MARCA))
         pintor.drawEllipse(r)
         pintor.drawText(r, Qt.AlignmentFlag.AlignCenter, str(k))
-    if m.por_pontos:
+    if m.da_estrutura:
         pontos = pontos_da_escada(m)
         if m.tipo == cj.ESCADA_LU:                            # o rumo se lê melhor no patamar do que solto no ar, na cota de cima
-            pontos = pontos[0], (*pontos[1][:2], pontos[1][2] / 2)
+            pontos = pontos[0], (*pontos[1][:2], pontos[1][2] / (3 if m.parametros()["lances"] == cj.TRES_LANCES else 2))
         for k, p in enumerate(pontos, 1):
-            q = na_tela(p) - (QPointF(0, 0) if m.tipo in (cj.ESCADA, cj.ESCADA_LU) else QPointF(1.6 * raio if m.tipo == cj.MARINHEIRO else 1.1 * raio, 0))
+            q = na_tela(p) - (QPointF(0, 0) if m.tipo not in (cj.MARINHEIRO, cj.HELICOIDAL) else QPointF(1.6 * raio if m.tipo == cj.MARINHEIRO else 1.1 * raio, 0))
             marcar(QPointF(min(max(q.x(), area.left()), area.right()), min(max(q.y(), area.top()), area.bottom())), k)
         pintor.end()
         return imagem

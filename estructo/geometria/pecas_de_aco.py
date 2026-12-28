@@ -116,7 +116,25 @@ class PrismaDeAco:
         return sorted(saida)
 
 
+def tangente(tubo: PrismaDeAco, chega) -> PrismaDeAco | None:
+    """O tubo redondo como o quadrado que o circunscreve, com uma face de frente para a peça que chega na direção `chega`: a solda da viga se mede no plano que o tangencia, como se a ponta
+    dela já tivesse o recorte da curva (D-4008). None se a peça corre ao longo dele."""
+    X = tubo.R[:, 0]
+    y = np.asarray(chega, float) - float(np.asarray(chega, float) @ X) * X
+    if (longe := float(np.linalg.norm(y))) < 0.3:
+        return None
+    y = y / longe
+    fora, dentro = (max(abs(c) for q in s for c in q) if s else 0.0 for s in (tubo.secao, tubo.vazio))
+    quadro = lambda a: ((a, -a), (a, a), (-a, a), (-a, -a)) if a else ()  # noqa: E731
+    return PrismaDeAco(tubo.id, tubo.origem, np.column_stack([X, y, np.cross(X, y)]), quadro(fora), tubo.s0, tubo.s1, quadro(dentro) or tubo.vazio, tubo.nome)
+
+
 def da_chapa(c: ps.ChapaMetalica) -> PrismaDeAco:
+    if c.aba:                                                                # AS.9u4: o L ao longo da dobra
+        ys, t, k = [y for _x, y in c.contorno], c.espessura / 1000.0, c.lado
+        a = max(x for x, _y in c.contorno)
+        secao = [(k * n, x) for n, x in ((0.0, 0.0), (c.aba, 0.0), (c.aba, t), (t, t), (t, a), (0.0, a))]
+        return PrismaDeAco(c.id, np.array(c.origem, float), np.column_stack([c.v, c.normal, c.u]), tuple(secao[::k]), min(ys), max(ys))
     R = np.column_stack([c.normal, c.u, c.v])
     if c.biseis:                                             # MET.25m
         atras, frente = (tuple(map(tuple, f)) for f in c.nas_faces)
@@ -867,10 +885,23 @@ def _da_grade(chapa: ps.ChapaMetalica) -> list:
 
 
 def solidos_da_chapa(edificio, chapa: ps.ChapaMetalica) -> list:
+    if chapa.aba:                                            # AS.9u4: a chapa em L são duas planas
+        return _da_dobrada_em_l(edificio, chapa)
     chapa = com_os_oblongos(edificio, chapa)
     furos = _furos(edificio, chapa)
     return list(_SOLIDOS((_texto(edificio, chapa), id(furos), cotas_das_plantas(edificio)),
                          lambda: _solidos_da_chapa(ps.pavimento_de(edificio, chapa), chapa, _sem_repetir(chapa, furos)), (furos,)))
+
+
+def _da_dobrada_em_l(edificio, chapa: ps.ChapaMetalica) -> list:
+    pecas, area = [], chapa.area
+    for c in (chapa, chapa.outra_aba):
+        furos = furos_da_chapa(edificio, c)
+        fora = furos_na_borda(edificio, c) if furos else []
+        dentro = [f for f in furos if f not in fora]
+        area -= sum(math.pi * (d / 2000.0) ** 2 for _x, _y, d in dentro)
+        pecas.append((list(c.contorno), [_circulo(x, y, d / 2000.0) for x, y, d in dentro], c.ponto, *c.faixa))
+    return _solido(ps.pavimento_de(edificio, chapa), chapa, TIPO_CHAPA, pecas, area * chapa.espessura / 1000.0)
 
 
 def _solidos_da_chapa(pav: str, chapa: ps.ChapaMetalica, furos) -> list:

@@ -17,6 +17,7 @@ V = −Vz, como combinado com a frente Análise). O ELS da viga vem destes diagr
 """
 from __future__ import annotations
 
+import itertools
 import math
 import weakref
 from dataclasses import replace
@@ -234,3 +235,34 @@ def esforco_do_solver(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.Result
                                       tuple(ts), cargas))
     ident = f"solver: snapshot {snap.hash[:12]}, conjunto {', '.join(sorted(conjuntos))}, barras «{tipo}»"
     return EsforcoViga(viga_id, SOLVER, tuple(diagramas), ident, tuple(avisos))
+
+
+def das_posicoes(snap: ct.AnalysisSnapshot, resultados: dict[str, ss.ResultadoSnapshot], casos: list[str], carregadas: dict[str, set], viga_id: str,
+                 tipo: str = PORTICO, ocorrencia: int | None = None, divisoes: int = 10, eixo=None) -> tuple:
+    """(x, m, v, t, saltos de carga) da viga em muitos `casos` lineares de uma vez, m, v e t em matrizes casos × estações: o mesmo que o
+    `esforco_do_solver` com uma combinação de fator 1 por caso. `carregadas`: {caso: as barras com carga nele}. Nas outras, o esforço
+    vai da ponta à estação só pelo braço; o caso com carga na viga passa pelo `combinacoes.esforcos_em_bloco`."""
+    import numpy as np
+    barras = barras_da_viga(snap, viga_id, tipo, ocorrencia)
+    if not barras:
+        raise ErroLeitura(f"Nenhuma barra «{tipo}» da viga {viga_id} no snapshot.")
+    pontos, geometria = estacoes_da_viga(snap, resultados[casos[0]].eixos, barras, viga_id, divisoes, eixo)
+    qual = {b.id: i for i, b in enumerate(barras)}
+    da_estacao = np.array([qual[b.id] for _s, b, _e in pontos], dtype=np.intp)
+    x = np.array([e.x for _s, _b, e in pontos], dtype=float)
+    f = np.array([[resultados[c].esforcos[b.id][:6] for b in barras] for c in casos], dtype=float)[:, da_estacao]
+    S = np.empty_like(f)
+    S[..., :4] = -f[..., :4]
+    S[..., 4] = -(f[..., 4] + x * f[..., 2])
+    S[..., 5] = -(f[..., 5] - x * f[..., 1])
+    grupos = [(b, [e for _s, _b, e in dela]) for b, dela in itertools.groupby(pontos, key=lambda p: p[1].id)]
+    preparo: dict = {}
+    for i, c in enumerate(casos):
+        if resultados[c].normais or not carregadas.get(c, qual.keys()).isdisjoint(qual):
+            S[i] = cm.esforcos_em_bloco(snap, resultados[c], grupos, preparo)
+    eixos = np.array([geometria[b.id][0] for b in barras], dtype=float)[da_estacao]
+    t = np.array([geometria[b.id][1] for b in barras], dtype=float)[da_estacao]
+    sinal = np.array([geometria[b.id][2] for b in barras], dtype=float)[da_estacao]
+    forca = np.einsum("cei,ei->ce", S[..., :3], eixos[:, :, 2]) * sinal                       # a vertical
+    mx, my = (np.einsum("cei,ei->ce", S[..., 3:], eixos[:, :, k]) * sinal for k in (0, 1))
+    return (tuple(float(s) for s, _b, _e in pontos), mx * t[:, 1] - my * t[:, 0], -forca, mx * t[:, 0] + my * t[:, 1], saltos_de_carga(pontos))

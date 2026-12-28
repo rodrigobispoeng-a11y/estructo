@@ -1746,10 +1746,10 @@ class CalculadoraLigacaoMetalica(QWidget):
         if self._dois() and (self._algum_contravento() or self._contra_la and self._pode_contraventar()):
             return self._sugeridas_com_as_diagonais(manter)
         if self._com_contravento():
-            p = lt.sugerir(t, viga, pilar, apoio=apoio, dentro=self._entra())
+            p = self._ate_o_topo(lt.sugerir(t, viga, pilar, apoio=apoio, dentro=self._entra()))
             return cv.sugerir(p, self._diagonais(), onde=self.contra.apoio.currentData() if t == lt.BASE else apoio)
         if t in (lt.ASSENTO, lt.SOBRE):
-            return lt.sugerir(t, viga, pilar, apoio=apoio, assento=self.assento.modelo(apoio))
+            return self._ate_o_topo(lt.sugerir(t, viga, pilar, apoio=apoio, assento=self.assento.modelo(apoio)))
         if not self._dois():
             return self._ate_o_topo(lt.sugerir(t, viga, pilar, diagonais=self._diagonais() if t == lt.TRELICA else None, apoio=apoio, desnivel=self._desnivel(), dentro=self._entra(),
                                              mesa_de_baixo=self._na_de_baixo(), cone_outro=self._cone_outro(), mesas=self._modelo_das_mesas()))

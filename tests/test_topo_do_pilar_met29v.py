@@ -341,3 +341,15 @@ def test_a_calculadora_tem_o_campo_no_assento_e_nao_com_a_tampa(calc):  # noqa: 
     tipo(lt.CHAPAS_DE_MESA)
     calc.chapas_de_mesa.com_tampa.setChecked(True)
     assert calc.fim_do_pilar.isHidden() and calc.dados().fim_do_pilar is None
+
+
+def test_com_o_contraventamento_a_chapa_de_topo_continua_rente(calc):  # noqa: F811
+    """A diagonal que desce põe a chapa de nó embaixo da viga. A de topo segue sem a fila de fora, e o detalhe se monta."""
+    calc.abrir_dados(entrada(lt.TOPO), 5.0, 5.0)
+    calc.fim_do_pilar.setValue(1.0)
+    antes = max(z for _y, z in calc.dados().furos.posicoes)
+    calc.contra.com.setChecked(True)
+    calc.barras.item(0, 2).setText("-45")
+    p = calc.dados()
+    assert p.contra is not None and p.diagonais[0].angulo == -45 and max(z for _y, z in p.furos.posicoes) == antes == 100
+    lt.montar(p)

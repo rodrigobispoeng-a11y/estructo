@@ -18,10 +18,17 @@ ESPESSURA_MAXIMA = 0.00475                                                # m: a
 ENTRE_PADRAO, ENTRE_PASSO = 0.08, 0.005                                   # m
 
 
+def classes() -> tuple[str, ...]:
+    """As da norma e as do escritório."""
+    return (*CLASSES, *(c.nome for c in lg.proprias()))
+
+
 def fub(classe: str, d: float) -> float:
-    if classe not in CLASSES:
-        raise ValueError(f"classe de parafuso fora da lista: {classe or 'vazia'}")
-    menor, maior, valor = CLASSES[classe]
+    if classe in CLASSES:
+        menor, maior, valor = CLASSES[classe]
+    else:                                                                 # BP.4
+        c = lg.classe(classe)
+        menor, maior, valor = 0.006, c.d_max / 1000 + 5e-5, c.fub
     if not menor <= d <= maior:
         raise ValueError(f"parafuso {classe} não existe com {d * 1000:.1f} mm de diâmetro".replace(".", ","))
     return 370.0 if classe == "ASTM A307" and d < 0.0126 else valor

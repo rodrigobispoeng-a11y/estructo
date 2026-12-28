@@ -1,7 +1,7 @@
 """Critérios do catálogo: Estrutura metálica (MET.21, D-3075). Sem Qt."""
 from __future__ import annotations
 
-from estructo.aco.materiais import CLASSES, DIAMETROS, NomesDosAcos
+from estructo.aco.materiais import CLASSES, DIAMETROS, PARAFUSOS, NomesDosAcos, NomesDosMeios
 from estructo.criterios.base import _DIM, DefinicaoCriterio
 
 _G = "Estrutura metálica"
@@ -85,7 +85,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     DefinicaoCriterio("metalicas_terca_parafuso", "Metálicas: parafuso das terças com transpasse e dos suportes", _G, '1/2"', 0.0, 0.0, "adimensional",
                       "D-3068", _ESC, _DIM, tipo="escolha", opcoes=(SEM_PARAFUSO, *(nome for nome, _d in DIAMETROS))),
     DefinicaoCriterio("metalicas_terca_parafuso_classe", "Metálicas: classe do parafuso das terças", _G, "ASTM A307", 0.0, 0.0, "adimensional",
-                      "D-3068", _ESC, _DIM, tipo="escolha", opcoes=tuple(CLASSES)),
+                      "D-3068", _ESC, _DIM, tipo="escolha", opcoes=NomesDosMeios(PARAFUSOS, tuple(CLASSES))),
     _numero("metalicas_terca_parafusos_ponta", "parafusos em cada ponta do transpasse", 2.0, 1.0, 6.0, "D-3068"),
     _numero("metalicas_terca_parafusos_suporte", "parafusos da terça em cada suporte", 2.0, 1.0, 6.0, "D-3068"),
     _numero("metalicas_terca_parafuso_borda", "do parafuso à ponta da terça (mm)", 40.0, 15.0, 300.0, "D-3068"),
@@ -105,7 +105,7 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _escolha("ligacao", "ligação da viga no pilar", "Pela vinculação do modelo",
              ("Pela vinculação do modelo", "Chapa simples na alma", "Chapa de topo")),
     _escolha("aco_chapas", "aço das chapas", "ASTM A36", _ACOS),
-    _escolha("classe_parafuso", "parafusos", "ASTM A325", ("ASTM A325", "ASTM A490")),
+    _escolha("classe_parafuso", "parafusos", "ASTM A325", NomesDosMeios(PARAFUSOS, ("ASTM A325", "ASTM A490"))),
     _escolha("parafuso", "diâmetro dos parafusos", '3/4"', ('1/2"', '5/8"', '3/4"', '7/8"', '1"', '1 1/4"')),
     _medida("chapa_simples", "espessura da chapa simples (mm)", 9.5, 4.75, 50.0),
     _medida("chapa_topo", "espessura da chapa de topo e das emendas (mm)", 16.0, 6.35, 75.0),

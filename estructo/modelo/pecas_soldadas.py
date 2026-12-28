@@ -17,6 +17,8 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
+from estructo.aco.materiais import ELETRODOS as DOS_ELETRODOS
+from estructo.aco.materiais import NomesDosMeios
 from estructo.modelo.elementos import _novo_id
 from estructo.modelo.vistas_trabalho import Ponto3, escalar, vetorial
 
@@ -30,7 +32,7 @@ FILETE, TOTAL, PARCIAL = "Filete", "Penetração total", "Penetração parcial"
 TIPOS_DE_SOLDA = (FILETE, TOTAL, PARCIAL)
 CONTORNO, DOIS_LADOS, UM_LADO = "Todo o contorno", "Dois lados", "Um lado"
 LADOS = (CONTORNO, DOIS_LADOS, UM_LADO)
-ELETRODOS = ("E70XX", "E60XX", "E80XX")
+ELETRODOS = NomesDosMeios(DOS_ELETRODOS, ("E70XX", "E60XX", "E80XX"))
 SIMPLES = "Simples"                                  # a classe da peça; a outra é «Composta»
 CLASSE_COMPOSTA = "Composta"
 PILAR, VIGA, BARRA, CHAPA = "Pilar", "Viga", "Barra", "Chapa"

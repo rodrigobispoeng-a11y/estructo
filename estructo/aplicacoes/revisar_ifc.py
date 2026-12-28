@@ -753,11 +753,19 @@ def _era_barra(d: pd.DetalhamentoMetalico, i: str) -> bool:
     return d.assinaturas.get(i, "").startswith(f"('{pd.BARRA}'")
 
 
+def _mesmo_giro(a: float, b: float) -> bool:
+    return abs(math.remainder(a - b, 2 * math.pi)) < 0.0021
+
+
 _NUMERO = re.compile(r"-?\d+(?:\.\d+)?")
 
 
 def _mesmo_lugar(a: str, b: str) -> bool:
-    """As duas assinaturas de `pecas_detalhadas` com até 2 mm de diferença: o edifício girado arredonda o último milímetro."""
+    """As duas assinaturas de `pecas_detalhadas` com até 2 mm de diferença: o edifício girado arredonda o último milímetro. O giro
+    da barra não conta a volta inteira: a de prumo levada a 90° pode dar −π, e a do arquivo, π (AS.2r)."""
+    x, y = ast.literal_eval(a), ast.literal_eval(b)
+    if x and y and x[0] == y[0] == pd.BARRA and _mesmo_giro(x[4], y[4]):
+        a, b = (repr((*t[:4], 0.0, *t[5:])) for t in (x, y))
     na, nb = _NUMERO.findall(a), _NUMERO.findall(b)
     return _NUMERO.sub("", a) == _NUMERO.sub("", b) and len(na) == len(nb) and all(abs(float(x) - float(y)) < 0.0021 for x, y in zip(na, nb))
 
@@ -817,7 +825,9 @@ def _refazer_as_barras(r: Revisao, copia, aqui: dict) -> set[str]:
                 era.grupo_perfil = ""
             campos = DA_BARRA
             if novo.id in r.acertam:                     # o perfil trocado no programa fica, e o giro, se foi ele que mudou
-                girou = ast.literal_eval(r.antes.assinaturas[novo.id])[4] != round(era.angulo, 4)
+                de = ast.literal_eval(r.antes.assinaturas[novo.id])[4]
+                if girou := not _mesmo_giro(de, era.angulo):                    # soma-se ao da linha nova, que na barra quase de prumo é outro
+                    era.angulo = novo.angulo + era.angulo - de
                 campos = [c for c in DA_BARRA if c != "perfil" and not (girou and c == "angulo")]
             for campo in campos:
                 setattr(era, campo, getattr(novo, campo))

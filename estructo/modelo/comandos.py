@@ -2607,9 +2607,13 @@ def transformar_edificio(edificio, dx: float, dy: float, angulo: float = 0.0, ce
         _transladar(e.depois, dx, dy)
         _transformar_excecoes(e.antes, e.depois, centro, angulo, dx, dy)
     novos = {e.id: e.depois for e in entradas}
+
+    def levar(obj) -> None:
+        _girar_objeto(obj, centro, angulo)
+        _transladar(obj, dx, dy)
     for e in entradas:
         if isinstance(e.depois, pcd.DetalhamentoMetalico):
-            pcd.reassinar(edificio, e.antes, e.depois, novos)
+            pcd.reassinar(edificio, e.antes, e.depois, novos, levar)
     return Diferenca(f"Transformar o edifício ({len(entradas)} elemento(s))", edificio.id, alterados=tuple(entradas))
 
 

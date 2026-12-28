@@ -1,4 +1,4 @@
-"""Ligações rodadas no CYPE Connect v2026.a em 25 e 26/12/2026 (D-3234, D-3235, D-3237, D-3350, D-3352, D-4033): força nos parafusos e pressão de contato no furo.
+"""Ligações rodadas no CYPE Connect v2026.a em 25, 26 e 28/12/2026 (D-3234, D-3235, D-3237, D-3350, D-3352, D-4033): força nos parafusos e pressão de contato no furo.
 
 Os números da coluna do CYPE foram lidos na tela do programa, com aço S275, parafusos M16 8.8 e chapa de 10 mm."""
 from dataclasses import replace
@@ -346,3 +346,42 @@ def test_cantoneiras_soldadas_em_viga_com_viga(no_apoio, na_viga_cype, folga):
     else:
         assert sorted(_aproveitamentos(r, "Cisalhamento no parafuso")) == pytest.approx([34.72, 34.74, 34.90, 34.91, 35.29, 35.29], rel=0.01)
         assert max(_aproveitamentos(r, "Pressão de contato")) == pytest.approx(28.13, rel=0.01)
+
+
+# --- lidos em 28/12/2026 (D-4370, D-4373): chapa de topo de 10 mm na alma de uma IPE 400 contínua, S275, M16 8.8, a força na face da alma -------------------
+def _chapa_na_viga(viga, vz, perna, filas, y, segue=None, **mais):
+    p = lt.sugerir(lt.TOPO, viga, lt.Barra("A1", IPE400, S275), apoio=lt.VIGA, desnivel=mais.pop("desnivel", 0.0))
+    g = lt.montar(replace(p, aco_chapa=S275, t_chapa=10, solda_mesa=perna / 2 ** 0.5, solda_alma=perna / 2 ** 0.5, fw=427.62,
+                          furos=lt.Furacao(16, "8.8", 2, [(k * y, z) for z in filas for k in (-1, 1)]), casos={"LC1": (0, 0, vz, 0, 0, 0)}, **mais))
+    if segue is not None:
+        g.extremos = [replace(x, segue=segue) for x in g.extremos]
+    g.e = 210000.0
+    return lm.calcular(g, rigidez=False)
+
+
+def test_viga_inclinada_com_chapa_de_topo_na_alma_de_outra_viga():
+    """IPE 300 subindo 10°, topos iguais, recorte de 40 mm até 100 mm da alma do apoio, 80 kN no esquadro da viga. Do parafuso de baixo ao de cima."""
+    r = _chapa_na_viga(lt.Barra("V1", IPE300, S275, sobe=np.tan(np.radians(10))), -80, 5, (-80, -10, 60), 45, sobra_sup=-45, sobra_inf=15, sobra_lat=0,
+                       recorte_cima=40, recorte_comprimento=100, recorte_raio=0)
+    assert _aproveitamentos(r, "Cisalhamento no parafuso") == pytest.approx([26.94, 26.93, 27.46, 27.48, 28.25, 28.27], rel=0.01)
+    assert _aproveitamentos(r, "Pressão de contato") == pytest.approx([15.99, 15.99, 16.30, 16.32, 16.77, 16.78], rel=0.01)
+    assert _soldas(r, "alma") == pytest.approx([30.89, 30.89], rel=0.01)
+
+
+def test_viga_em_tubo_com_chapa_de_topo():
+    """Tubo 200 × 100 × 8, 100 mm abaixo do topo do apoio, 80 kN. A referência só solda os trechos planos das paredes, 168 mm na alma, contra 192 mm aqui, onde o filete dá a volta."""
+    r = _chapa_na_viga(lt.Barra("V1", se.secao_tubo_retangular(0.2, 0.1, 0.008), S275), -80, 8, (-130, 130), 30, desnivel=100.0, sobra_sup=55, sobra_inf=55, sobra_lat=5)
+    assert _aproveitamentos(r, "Cisalhamento no parafuso") == pytest.approx([42.08, 42.09, 41.83, 41.86], rel=0.01)
+    assert _aproveitamentos(r, "Pressão de contato") == pytest.approx([32.80, 32.80, 32.60, 32.62], rel=0.01)
+    assert [192 / 168 * v for v in _soldas(r, "alma")] == pytest.approx([22.42, 22.59], rel=0.03)
+
+
+def test_viga_u_com_chapa_de_topo():
+    """UPN 200, 100 mm abaixo do topo do apoio, 50 kN no centro de gravidade. A referência, pelo que se deduz dela, modela só um trecho da viga: o corte compara-se com o trecho solto daqui.
+    No cálculo de verdade a viga continua além do corte, e a torção puxa mais o parafuso e a solda que na referência (D-4374)."""
+    viga, medidas = lt.Barra("V1", se.secao_u(0.2, 0.075, 0.0085, 0.0115), S275), dict(desnivel=100.0, sobra_sup=15, sobra_inf=15, sobra_lat=0)
+    solto = _chapa_na_viga(viga, -50, 6, (-55, 55), 30, segue=False, **medidas)
+    assert _aproveitamentos(solto, "Cisalhamento no parafuso") == pytest.approx([21.98, 29.79, 23.27, 30.91], rel=0.10)
+    r = _chapa_na_viga(viga, -50, 6, (-55, 55), 30, **medidas)
+    assert max(_aproveitamentos(r, "Tração no parafuso")) > max(_aproveitamentos(solto, "Tração no parafuso")) > 19.12
+    assert max(_soldas(r, "")) > max(_soldas(solto, "")) > 28.46

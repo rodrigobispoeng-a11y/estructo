@@ -99,13 +99,24 @@ static class Folhas
                 if (g == null || (g.Class == 2) != corte) continue;
                 var onde = corte ? new Point(1400, 0) : new Point(1500, baixo);
                 baixo -= 300.0;
-                var pedido = new PluginPickerInput();
-                pedido.Add(new PickerInputObject(b));
-                pedido.Add(new PickerInputPoint(v, onde));
-                var p = new Plugin(v, "RebarPulloutPictureAndMarking");
-                p.SetPickerInput(pedido);
-                p.LoadStandardValues(corte ? "ESTRUCTO_ESTRIBO" : "ESTRUCTO_BARRA");
-                Console.WriteLine(g.Name + " rebatida " + p.Insert());
+                b.Select();
+                foreach (bool pontoAntes in new[] { false, true })
+                {
+                    var pedido = new PluginPickerInput();
+                    if (pontoAntes) pedido.Add(new PickerInputPoint(v, onde));
+                    pedido.Add(new PickerInputObject(b));
+                    if (!pontoAntes) pedido.Add(new PickerInputPoint(v, onde));
+                    var p = new Plugin(v, "RebarPulloutPictureAndMarking");
+                    p.SetPickerInput(pedido);
+                    try
+                    {
+                        Console.WriteLine("opcoes " + p.LoadStandardValues(corte ? "ESTRUCTO_ESTRIBO" : "ESTRUCTO_BARRA"));
+                        bool posta = p.Insert();
+                        Console.WriteLine(g.Name + " rebatida " + posta + " ponto antes " + pontoAntes);
+                        if (posta) break;
+                    }
+                    catch (Exception e) { Console.WriteLine(g.Name + " " + pontoAntes + " " + e.GetType().Name); }
+                }
             }
         }
         Console.WriteLine("folha " + d.CommitChanges());

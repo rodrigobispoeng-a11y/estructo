@@ -57,6 +57,13 @@ def _diretas(a: Apoio, largura: float, frente: float) -> list[float]:
     return [y for y in a.almas if _na_dobra(a, largura, frente, y) >= a.alma * a.fy * KN * (frente + ESPRAIA * a.espessura)]
 
 
+def separadas(a: Apoio, largura: float, frente: float, entre: float) -> bool:
+    """Se duas chapas iguais, com `entre` metros de centro a centro, dobram cada uma o seu pedaço da mesa: a alma de uma, espraiada, e as charneiras a
+    45° dela não chegam às da outra (D-4072)."""
+    longe = [abs(y) - largura / 2 for y in a.almas if y not in _diretas(a, largura, frente)]
+    return entre >= frente + max([ESPRAIA * a.espessura, *(2 * x for x in longe)]) - 1e-9
+
+
 def resistencias(a: Apoio, largura: float, frente: float, nervuras: tuple[float, ...] = (), comprimento: float = 0.0,
                  na_ponta: bool = False) -> tuple[float, float]:
     """Mrd (kN·m), no sentido da viga, e Nrd (kN). `largura`: da chapa sobre a face; `frente`: a espessura dela com os filetes; `nervuras`: a posição de cada

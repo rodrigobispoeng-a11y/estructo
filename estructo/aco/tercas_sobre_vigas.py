@@ -22,6 +22,7 @@ from estructo.aco.secoes import secao
 from estructo.aco.suporte_terca import NA_TERCA
 from estructo.criterios.catalogo.metalicas import ENRIJECER_SEMPRE, SEM_ENRIJECEDOR
 from estructo.modelo import perfis_metalicos as pf
+from estructo.unidades import formatar_numero
 
 ACO = "ASTM A36"
 ASSENTA = 0.009                                  # m/m: até meio grau entre a mesa da terça e a da viga
@@ -30,7 +31,6 @@ SO_EM_I = "a terça de perfil I se apoia pela mesa de baixo, e a conta só exist
 NAO_ASSENTA = "a mesa de baixo da terça não assenta na da viga: gire a terça com a inclinação da água"
 NA_CUMEEIRA = "na cumeeira a mesa de baixo da terça não assenta nas duas águas: use uma terça de cada lado"
 ALEM_DA_PONTA = "a mesa da terça cai além da ponta da viga: prolongue a viga ou afaste a terça da ponta"
-COM_CALHA = "o momento da calha no apoio da terça de perfil I ainda não é verificado (D-3778)"
 NA_EMENDA = "o apoio da terça cairia na emenda de duas vigas: afaste um do outro"
 
 
@@ -52,8 +52,6 @@ def conferir(n, emendadas: bool) -> None:
     """`n`: o `_NoDeApoio`. Recusa o que a mesa de baixo não alcança."""
     if n.viga is None:
         raise NaoPrevisto(SO_EM_I)
-    if n.da_calha is not None and n.da_calha.any():
-        raise NaoPrevisto(COM_CALHA)
     if emendadas:
         raise NaoPrevisto(NA_CUMEEIRA if n.rampa[0] + n.rampa[1] > ASSENTA else NA_EMENDA)
     if max(map(abs, n.rampa)) > ASSENTA:
@@ -111,7 +109,7 @@ def verificar(n, enrijecida: str, leitor) -> dict[str, Verificacao]:
 
     def conta(na_terca: bool, a_forca_fica: bool = True) -> dict[str, Verificacao]:
         no = tv.NoApoio(tuple(q.reserva for q in n.pontas), n.na_ponta, na_terca, a_forca_fica, 1000 * min(n.ate_a_ponta), tuple(1000 * x for x in n.vizinhas))
-        return {**tv.verificar(s, *(n.forcas[:, :, q] for q in range(3)), n.nomes, no), **n.furadas}
+        return {**tv.verificar(s, *(n.forcas[:, :, q] for q in range(3)), n.nomes, no, n.da_calha), **n.furadas}
     r = conta(gira)
     if _maior(r) <= 1.0 or n.so_na_terca and NA_TERCA in r:
         return r
@@ -175,6 +173,10 @@ def mostrar(nome: str, enrijecida: str, nos: list, contas: list[dict], leitor, t
     elif enrijecida != tv.SEM:
         avisos.append(f"Chapas {ACO} de {p.assento.enrijecedor:.1f} mm dos dois lados da alma da terça".replace(".", ",") +
                       (f" e de {p.enrijecedores:.1f} mm na viga, embaixo dela.".replace(".", ",", 1) if enrijecida == tv.NAS_DUAS else ", em cima da viga."))
+    if (maior := max((float(x.da_calha.max()) for x in nos if x.da_calha is not None), default=0.0)) > 0.005:
+        avisos.append(f"A calha do beiral pesa fora do eixo da terça: a alma ou o enrijecedor dela, os parafusos e as mesas levam também esse momento, de até {formatar_numero(maior, 2)} kN·m.")
+        if tv.MESA_DA_TERCA in pior and not pior[tv.MESA_DA_TERCA].ok and any(x.simbolo == "M da calha" for x in pior[tv.MESA_DA_TERCA].passos):
+            avisos.append("A mesa da terça não aguenta os parafusos puxados, com o momento da calha na conta. Use um perfil de mesa mais grossa ou prenda o suporte da calha também na parede.")
     avisos += dict.fromkeys((*sem_torcao, *(a for x in nos for a in x.avisos)))
     ids = tuple(dict.fromkeys(e.id for x in (n, *nos) for e in x.tercas))
     return dict(nome=nome, ids=ids, chapa=ligacao, quantos=len(nos), verificacoes=tuple(verificacoes), avisos=tuple(avisos),

@@ -818,6 +818,25 @@ def _avisar(s: Piso, edificio, z: float, retalhos: int) -> None:
 
 
 # --- a macro -----------------------------------------------------------------------------------------------------------------------
+def _chapa_da_peca(f, s: Piso, p: Peca, v: dict) -> None:
+    x0, y0, _x1, _y1 = p.forma.bounds
+    f.chapa(p.chave, s.ponto(x0, y0, s.t / 2), s.d, s.w, [(1000 * (x - x0), 1000 * (y - y0)) for x, y in _aberto(p.forma)], 1000 * s.t, v["aco"])
+
+
+def so_as_pecas(c, edificio) -> dict:
+    """Chave → a chapa de cada peça do piso como a macro a dá neste edifício, sem fixações, rodapés nem requadro; vazio se ela não se refaz nele."""
+    from estructo.geometria.ligacoes_metalicas import Feito
+    from estructo.modelo.ligacoes_modelo import LigacaoInvalida
+    v, f = cj.conferir(c.tipo, c.parametros), Feito()
+    try:
+        s = resolver(c, v, edificio)
+        for p in s.pecas:
+            _chapa_da_peca(f, s, p, v)
+    except (ConjuntoInvalido, LigacaoInvalida):
+        return {}
+    return f.chapas
+
+
 def piso(c, v: dict, edificio) -> _Barras:
     from estructo.geometria.ligacoes_metalicas import Feito
     from estructo.modelo import requadro_piso
@@ -831,8 +850,7 @@ def piso(c, v: dict, edificio) -> _Barras:
     grade = v["piso"] == cj.DE_GRADE
     try:
         for p in s.pecas:
-            x0, y0, _x1, _y1 = p.forma.bounds
-            f.chapa(p.chave, s.ponto(x0, y0, s.t / 2), s.d, s.w, [(1000 * (x - x0), 1000 * (y - y0)) for x, y in _aberto(p.forma)], 1000 * s.t, v["aco"])
+            _chapa_da_peca(f, s, p, v)
             f.chapas[p.chave].grade = v["grade"] if grade else ""
             f.chapas[p.chave].xadrez = not grade
             if v["rodape"]:

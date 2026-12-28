@@ -1998,8 +1998,12 @@ def ajustar_paredes(edificio, dif):
 
 def lancar(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False):
     """Como `lancar_so`, com o piso e o guarda-corpo que se encostam refeitos na mesma ação (AS.6d)."""
+    from estructo.modelo import edicoes_no_piso as ep
     from estructo.modelo.guarda_corpo_no_piso import acompanhar
-    return acompanhar(edificio, lancar_so(edificio, conjunto, manter_perfis))
+    recado = ep.Recado(edificio)
+    nova = acompanhar(edificio, lancar_so(edificio, conjunto, manter_perfis, recado=recado), recado=recado)
+    recado.sem_lugar.pop(conjunto.id, None)                  # os da própria macro o painel mostra
+    return ep.com_os_avisos(edificio, nova, recado)
 
 
 def lancar_so(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False, como_estao: bool = False, recado=None):
@@ -2017,8 +2021,10 @@ def lancar_so(edificio, conjunto: ConjuntoMetalico, manter_perfis: bool = False,
 
 def com_as_barras(edificio, barras, descricao: str):
     """AS.4f: a diferença que troca estas barras, que nenhuma macro define, e refaz as macros apoiadas nelas."""
+    from estructo.modelo import edicoes_no_piso as ep
     from estructo.modelo.guarda_corpo_no_piso import acompanhar
-    return acompanhar(edificio, _mudar(edificio, descricao, barras=barras))
+    recado = ep.Recado(edificio)
+    return ep.com_os_avisos(edificio, acompanhar(edificio, _mudar(edificio, descricao, barras=barras, recado=recado), recado=recado), recado)
 
 
 def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, barras=(), manter_perfis: bool = False,
@@ -2123,7 +2129,7 @@ def _mudar(edificio, descricao: str, conjunto: ConjuntoMetalico | None = None, b
         if feitas.apoios is not None:
             c.base = feitas.apoios
         if chapas:
-            ep.guardar_chapas(chapas, feitas.feito.chapas, lambda: getattr(getattr(_de_antes(c.id), "feito", None), "chapas", {}), recado)
+            ep.guardar_chapas(c.id, chapas, feitas.feito.chapas, recado)
         if recado is not None and c.tipo == PISO:
             recado.sem_lugar[c.id] = feitas.sem_lugar
         if feitas.feito is not None:                                            # AS.5: as peças que não são barra

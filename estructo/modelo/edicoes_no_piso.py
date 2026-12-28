@@ -19,13 +19,14 @@ FIXACAO = re.compile(r"(PL\d+\.\d+)(?:PF|CB)")
 DO_REQUADRO = re.compile(r"A\d+([LT])\d+")
 PERTO = 0.05                     # m, da borda da chapa de antes em que a refeita ainda é a mesma
 IGUAL = 1e-4                     # m
-NERVURA, GRAMPO = "N", "G"
+NERVURA = "N"
 MUDAM_NA_MAO = ("furos", "oblongos", "escareados")
 
 
 @dataclass
 class Recado:
     """O que o comando que refaz macros tem a contar a quem o deu, e o que ele mesmo mudou."""
+    edificio: object = None                                          # como estava antes do comando
     textos: dict[str, None] = field(default_factory=dict)            # em ordem e sem repetir
     sem_lugar: dict[str, set[str]] = field(default_factory=dict)     # id do piso → as peças com uma ponta sem grampo ou parafuso
     levadas: set[str] = field(default_factory=set)                   # as barras cuja cota o próprio comando mudou
@@ -103,10 +104,24 @@ def _levar_furos(velhas: dict, novas: dict, sobe: float) -> list[str]:
     return perderam
 
 
-def guardar_chapas(velhas: dict, novas: dict, de_antes, recado: Recado | None) -> None:
-    """As chapas `novas` do piso refeito com o aço, os furos e as bordas que as `velhas` tinham à mão (chave → chapa). `de_antes()`: as chapas que a macro
-    dá sem a mudança do comando, para saber se uma forma diferente é da mão ou da mudança; só se pede quando alguma mudou de forma."""
-    sobe, voltaram = subida(velhas, novas), {"os furos": [], "a espessura": [], "a forma": []}
+def _formas_perdidas(ident: str, novas: dict, recado: Recado) -> list[str]:
+    """Os nomes das peças do piso `ident` que tinham, antes do comando, uma forma que não é a da macro e que não a têm mais. Só quando alguma peça mudou é que
+    se pede à macro a forma de antes."""
+    from estructo.modelo.macros_piso import so_as_pecas
+    c = next((x for x in recado.edificio.conjuntos_metalicos if x.id == ident), None) if recado.edificio is not None else None
+    if c is None:
+        return []
+    ids = {i: k for k, i in c.criadas.items() if grupo(k) == "PL"}
+    eram = {ids[q.id]: q for q in recado.edificio.chapas_metalicas if q.id in ids}
+    sobe = subida(eram, novas)
+    mudaram = [k for k, q in eram.items() if k not in novas or not _mesma_forma(q, novas[k], sobe)]
+    macro = so_as_pecas(c, recado.edificio) if mudaram else {}
+    return [eram[k].nome for k in mudaram if k in macro and not _mesma_forma(eram[k], macro[k])]
+
+
+def guardar_chapas(ident: str, velhas: dict, novas: dict, recado: Recado | None) -> None:
+    """As chapas `novas` do piso refeito com o aço, os furos e as bordas que as `velhas` tinham à mão (chave → chapa)."""
+    sobe, voltaram = subida(velhas, novas), {"os furos": [], "a espessura": [], "a forma": _formas_perdidas(ident, novas, recado) if recado is not None else []}
     por_grupo: dict[str, tuple[dict, dict]] = {}
     for k, q in velhas.items():
         por_grupo.setdefault(grupo(k), ({}, {}))[0][k] = q
@@ -131,11 +146,6 @@ def guardar_chapas(velhas: dict, novas: dict, de_antes, recado: Recado | None) -
                     voltaram["a espessura"].append(era.nome)
                 if na_borda and _mesma_forma(era, nova, sobe):
                     nova.bordas, nova.biseis = nova.bordas or list(era.bordas), nova.biseis or list(era.biseis)
-        if recado is not None and qual not in (NERVURA, GRAMPO):
-            outras = [k for k, q in antes.items() if k in agora and not _mesma_forma(q, agora[k], sobe)]
-            macro = de_antes() if outras else {}
-            # a macro daria a mesma chapa de antes: a diferença era da mão
-            voltaram["a forma"] += [antes[k].nome for k in outras if k in macro and _mesma_forma(macro[k], agora[k], sobe)]
     if recado is not None:
         for o_que, nomes in voltaram.items():
             if nomes := list(dict.fromkeys(nomes)):

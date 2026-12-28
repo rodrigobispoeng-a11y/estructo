@@ -12,5 +12,7 @@
 
 Os projetos abrem como estavam; a mudança aparece ao reaplicar o piso ou o guarda-corpo, ou ao lançar algo junto do piso.
 
-Pendência (AS.6k): a viga do pavimento que chega ao requadro ainda não se apoia nele no pórtico.
+- A revisão independente achou um aviso falso de forma mudada à mão ao lançar o guarda-corpo e a perda sem aviso no piso ao lado, corrigidos.
+
+Pendências (AS.6k): a abertura de viés com guarda-corpo perde de 0,3 a 1,1 % da carga do piso nas vigas, como já era; a viga do pavimento que chega ao requadro ainda não se apoia nele no pórtico.
 Roteiros: `tools/bench/sortear_encontros_do_piso.py` (com «junta») e `tools/bench/capturar_as6j.py`.

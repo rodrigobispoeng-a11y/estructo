@@ -482,7 +482,7 @@ def como_fica(edificio, dif):
 def acompanhar(edificio, dif, tolera: bool = False, como_estao: bool = False, recado=None):
     """`_acompanhar` com os avisos dele na diferença; com `recado`, ficam nele, para quem chamou."""
     from estructo.modelo.edicoes_no_piso import Recado, com_os_avisos
-    meu = recado if recado is not None else Recado()
+    meu = recado if recado is not None else Recado(edificio)
     nova = _acompanhar(edificio, dif, tolera, como_estao, meu)
     return nova if recado is not None else com_os_avisos(edificio, nova, meu, dif.avisos)
 

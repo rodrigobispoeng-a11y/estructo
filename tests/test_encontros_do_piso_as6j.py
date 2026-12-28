@@ -225,6 +225,52 @@ def test_a_espessura_e_a_forma_voltam_com_aviso():
     assert por_id[grossa.id].espessura == era and por_id[cortada.id].contorno == forma
 
 
+@pytest.mark.parametrize("v", [{}, XADREZ, {"comprimento": 3.0}])
+def test_o_piso_intocado_nao_avisa_nada(v):
+    """O guarda-corpo recorta as peças nos montantes e a viga que anda muda a emenda e o vão: nada disso foi feito à mão."""
+    e = _vigas_em_trechos(PERFIL, PERFIL)
+    c = _com(e, _por(e, cj.PISO, CANTOS, **v), _ret(1.8, 1.1, 2.5, 2.0))
+    g = cj.ConjuntoMetalico("GC1", cj.GUARDA_CORPO, [], base=[c.id], parametros={"onde": cj.BORDAS_E_ABERTURAS})
+    for passo in (0.0, 0.8):                                  # lançado e depois mudado
+        g = copy.deepcopy(g)
+        g.parametros.update({"vao_poste": passo} if passo else {})
+        dif = cj.lancar(e, g)
+        assert dif.avisos == () and any(x.tipo == "ChapaMetalica" for x in dif.alterados)
+        cm.aplicar(e, dif)
+        g = _atual(e, g)
+    entradas = []
+    for b in e.barras_metalicas:
+        n = copy.deepcopy(b)
+        for ponta in ("inicio", "fim") if b.nome.startswith(("BB", "M")) else ():
+            if abs((p := getattr(n, ponta))[0] - 3.0) < 1e-6:
+                setattr(n, ponta, (3.1, *p[1:]))
+        if n != b:
+            entradas.append(cm.Entrada(b.id, "BarraMetalica", "", antes=copy.deepcopy(b), depois=n))
+    dif = lm.ajustar_ligacoes(e, cm.Diferenca("Mover", e.id, (), tuple(entradas), ()))
+    assert any(x.tipo == "ConjuntoMetalico" for x in dif.alterados) and not [a for a in dif.avisos if "à mão" in a]
+
+
+def test_a_forma_mudada_a_mao_avisa_tambem_ao_lancar_o_guarda_corpo():
+    _p, e, c = _piso()
+    q = list(_pecas(e, c).values())[-1]
+    x1, y1 = (max(p[k] for p in q.contorno) for k in (0, 1))
+    q.contorno = [r for p in q.contorno for r in ([(x1 - 0.3, y1), (x1, y1 - 0.3)] if p == (x1, y1) else [p])]
+    dif = cj.lancar(e, cj.ConjuntoMetalico("GC1", cj.GUARDA_CORPO, [], base=[c.id], parametros={}))
+    assert dif.avisos == (f"{q.nome}: a forma mudada à mão se perdeu ao refazer o piso.",)
+
+
+def test_o_piso_ao_lado_que_se_refaz_tambem_avisa():
+    """Os dois pisos dividem a barra do requadro da divisa; sem ela, o segundo se refaz e a espessura dada à mão volta à da macro."""
+    e = _mezanino()[1]
+    um = _com(e, _por(e, cj.PISO, [(0.0, 0.0, COTA), (6.0, 0.0, COTA), (6.0, 1.5, COTA), (0.0, 1.5, COTA)], requadro=cj.SEMPRE), _ret(1.8, 0.7, 2.6, 1.5))
+    dois = _com(e, _por(e, cj.PISO, [(0.0, 1.5, COTA), (6.0, 1.5, COTA), (6.0, 4.0, COTA), (0.0, 4.0, COTA)], requadro=cj.SEMPRE), _ret(1.8, 1.5, 2.6, 2.3))
+    q = list(_pecas(e, dois).values())[-1]
+    q.espessura *= 2
+    um = copy.deepcopy(_atual(e, um))
+    um.parametros["requadro"] = cj.SEM_REQUADRO
+    assert cj.lancar(e, um).avisos == (f"{q.nome}: a espessura mudada à mão se perdeu ao refazer o piso.",)
+
+
 def test_o_piso_refeito_pelo_painel_volta_ao_que_a_macro_da():
     _p, e, c = _piso(_ret(0.3, 1.1, 1.1, 2.0))
     q = list(_pecas(e, c).values())[-1]

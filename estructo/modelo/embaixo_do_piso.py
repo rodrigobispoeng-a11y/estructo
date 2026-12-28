@@ -238,7 +238,7 @@ def acompanhar_ligacoes(edificio, dif):
     if not testes:
         return dif
     from estructo.modelo.edicoes_no_piso import Recado, com_os_avisos
-    recado = Recado(levadas={e.id for e in dif.alterados if e.tipo == "BarraMetalica" and e.antes.inicio[2] != e.depois.inicio[2]})
+    recado = Recado(edificio, levadas={e.id for e in dif.alterados if e.tipo == "BarraMetalica" and e.antes.inicio[2] != e.depois.inicio[2]})
     do_comando, refeitos = {e.id for e in (*dif.criados, *dif.alterados, *dif.apagados) if e.tipo == "ConjuntoMetalico"}, set()
     podem = [x for x in agora.conjuntos_metalicos if x.id not in do_comando and (x.tipo == cj.PISO or x.tipo == cj.GUARDA_CORPO and cj.no_piso(x, agora.conjuntos_metalicos))]
     grupos, chapas = {g.id: g for g in agora.parafusos_metalicos}, {q.id: q for q in agora.chapas_metalicas}

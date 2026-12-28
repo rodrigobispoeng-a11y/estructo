@@ -4593,7 +4593,11 @@ class JanelaPrincipal(ReferenciasExternasMixin, EdicaoPlantaMixin, DetalhesTipic
         if edificio is not None:
             if motivo := self.layers.recusa(edificio, diferenca):      # IU.LM1
                 raise ComandoRecusado(motivo)
+            avisos = diferenca.avisos
             diferenca = ajustar_ligacoes(edificio, espalhar(edificio, ajustar_lajes(edificio, diferenca)))
+            if avisos and avisos != diferenca.avisos[:len(avisos)]:
+                from dataclasses import replace
+                diferenca = replace(diferenca, avisos=tuple(dict.fromkeys((*avisos, *diferenca.avisos))))
         if self.plotagem_ligada and not so_anotacao_dif(diferenca):
             raise ComandoRecusado("Fôrmas (Ctrl+P) não edita a modelagem")
         chave = chave if chave is not None else self._chave_desfazer()

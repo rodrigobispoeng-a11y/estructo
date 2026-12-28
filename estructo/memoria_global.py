@@ -127,6 +127,17 @@ def conteudo_do_modelo(projeto, edificio) -> bytes | None:
         from estructo.cargas.guarda_corpos import lidas_pelo_calculo
         if macros := lidas_pelo_calculo(edificio):                       # AS.5
             campos["macros_no_calculo"] = _puro(macros)
+        if edificio.conjuntos_metalicos:                                 # AS.9f: as cargas que o steel deck põe nas vigas e barras
+            from estructo.modelo import cargas_steel_deck as csd
+            cargas, falhas = csd.do_edificio(edificio)
+            if cargas or falhas:
+                campos["cargas_steel_deck"] = _puro((cargas, falhas))
+            from estructo.modelo import cargas_da_calha
+            if calhas := cargas_da_calha.assinatura(edificio):           # AS.9p
+                campos["cargas_da_calha"] = calhas
+            from estructo.modelo import vigas_mistas
+            if mistas := vigas_mistas.assinatura(edificio):              # AS.9g
+                campos["vigas_mistas"] = mistas
         pavs = []
         from estructo.processamento import FORA_DA_ANALISE
         for p in campos.get("pavimentos", []):

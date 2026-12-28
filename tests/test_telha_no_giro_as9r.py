@@ -49,8 +49,8 @@ def test_telha_da_macro_a_mao():
 def test_parafuso_na_terca_a_mao():
     t = tg.na_terca(_telha()[0], secao(UE), aco(CF26))
     assert t.braco == pytest.approx(0.0375) and t.mola == pytest.approx(_telha()[0].rigidez_100 * 0.5625)
-    # rasga: 1,5 · 0,65 · (7,94 + 2,54 + 0,65) · 310 / 2 = 1.682 N, menos que o arrancamento, 0,85 · 2,65 · 5,5 · 400 / 2 = 2.478 N
-    assert t.rd == pytest.approx(1.682, abs=2e-3) and "Rasgamento" in t.modo
+    # rasga: sem o zinco, 1,5 · 0,61 · (7,94 + 2,54 + 0,61) · 310 / 2 = 1.573 N, menos que o arrancamento, 0,85 · 2,65 · 5,5 · 400 / 2 = 2.478 N
+    assert t.rd == pytest.approx(1.573, abs=2e-3) and "Rasgamento" in t.modo
     forca, _p = tg.nos_parafusos(t, np.array([[0.05]]), np.array([[1.2]]))
     assert forca[0, 0] == pytest.approx(0.392 * (0.05 / 0.0375 + 1.2))
     assert tg.na_terca(_telha()[0], replace(secao(UE), b=0.045), aco(CF26)) is None                       # 22,5 mm até a borda
@@ -203,9 +203,10 @@ def test_escorada_na_parede_o_torque_em_torno_da_mesa_a_mao():
     assert _linha(com, tdc.NOME).aproveitamento <= _linha(sem, tdc.NOME).aproveitamento * (1 + 1e-9)
 
 
-@pytest.mark.parametrize("espessura, conta", [("0,43 mm", True), ("0,80 mm", True)])
+@pytest.mark.parametrize("espessura, conta", [("0,43 mm", False), ("0,50 mm", True), ("0,80 mm", True)])
 def test_a_telha_conta_na_terca_inteira_ou_em_nenhum_vao(espessura, conta):
-    """Terça contínua de três vãos: a mola é a da barra toda, e a decisão também. Nesta, com a telha fina, o vão de ponta sozinho dispensaria a telha."""
+    """Terça contínua de três vãos: a mola é a da barra toda, e a decisão também. Sem a telha, 89 % no vão de ponta e 111 % no meio.
+    Com a de 0,50 mm os parafusos vão a 96 %: o vão de ponta sozinho a dispensaria. Com a de 0,43 mm, sem o zinco, vão a 114 %, e ela não ajuda nenhum."""
     p, e, t = _galpao(perfil="Ue 250 × 85 × 25 × 3,00", apoio=cj.CONTINUAS)
     outra = copy.deepcopy(t)
     outra.parametros.update(espessura=espessura)

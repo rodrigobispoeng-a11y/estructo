@@ -17,7 +17,7 @@ EM_PLACAS = (WALL, CIMENTICIA, GLASROC)       # cortadas em módulos, com junta 
 BOBINA, ACO, NUCLEO = 1.200, 7850.0, 38.0     # m; kg/m³; kg/m³ do PIR
 PRFV = 1500.0                                 # kg/m³ do poliéster com fibra de vidro da telha translúcida (D-3905)
 DE_PRFV = ("0,8 mm", "1,0 mm", "1,2 mm", "1,5 mm", "2,0 mm")
-POR_TELHA = 4                                 # parafusos de cada telha em cada apoio
+POR_TELHA = 4                                 # parafusos de cada telha em cada apoio, de partida
 KN = 9.80665 / 1000                           # kN por kg
 ACO_CLARO, BRANCO, CINZA, AMARELO, MADEIRA = (0.80, 0.83, 0.86), (0.93, 0.94, 0.94), (0.70, 0.71, 0.70), (0.93, 0.83, 0.45), (0.78, 0.74, 0.66)
 LEITOSA = (0.62, 0.86, 0.93)                  # a telha translúcida, que tem de se distinguir da de aço
@@ -121,9 +121,14 @@ def translucida(produto: Produto, espessura: str) -> Variante:
     return Variante(espessura, e, round(e * BOBINA * PRFV / produto.util, 2))
 
 
-def nas_ondas(quantas: int) -> list[int]:
+def diametro_do_parafuso(produto: Produto) -> float:
+    """m: 10-16 na ondulada e 12-14 nas outras (D-3587)."""
+    return 0.0048 if produto.nome == "Ondulada 17/980" else 0.0055
+
+
+def nas_ondas(quantas: int, parafusos: int = POR_TELHA) -> list[int]:
     """As ondas baixas, de 0 a `quantas` − 1, que levam parafuso: as das pontas e as outras repartidas."""
-    n = min(POR_TELHA, quantas)
+    n = min(parafusos, quantas)
     return sorted({round(k * (quantas - 1) / max(n - 1, 1)) for k in range(n)})
 
 

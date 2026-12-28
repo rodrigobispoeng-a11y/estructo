@@ -79,8 +79,11 @@ def _todas_em(umas, outras) -> bool:
 
 
 def _igual(v: lt.Vizinha, w: lt.Vizinha) -> bool:
+    """A ordem dos chumbadores não conta: a do pé girado sai ao contrário (D-3759)."""
+    perto = lambda a, b: all(abs(c - d) <= MESMO for c, d in zip(a, b))  # noqa: E731
     return (v.placa is None) == (w.placa is None) and len(v.chumbadores) == len(w.chumbadores) and abs((v.giro - w.giro + 180) % 360 - 180) < 0.1 and \
-        max(abs(a - b) for a, b in zip((v.x, v.y, *(v.placa or ()), *sum(v.chumbadores, ())), (w.x, w.y, *(w.placa or ()), *sum(w.chumbadores, ())))) <= MESMO
+        perto((v.x, v.y, *(v.placa or ())), (w.x, w.y, *(w.placa or ()))) and \
+        all(any(perto(a, b) for b in w.chumbadores) for a in v.chumbadores) and all(any(perto(a, b) for a in v.chumbadores) for b in w.chumbadores)
 
 
 def por_na_entrada(entrada: dict, vizinhas) -> None:

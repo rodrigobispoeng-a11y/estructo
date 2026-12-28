@@ -239,3 +239,20 @@ def test_duas_barras_no_pe_e_o_arredondamento():
     b = (("T", 0.0, 0.0, -0.8, 0.6), ("T", 0.0, 0.0, 0.8, 0.6))
     assert nb.parecidas(a, b) and nb.parecidas(b, a)
     assert not nb.parecidas(a, b[:1]) and not nb.parecidas(a, (b[0], b[0])) and not nb.parecidas(a, (b[0], ("L", *b[1][1:])))
+
+
+def test_a_vizinha_que_passa_a_girada_com_a_mesma_furacao_nao_desatualiza():
+    """O P7 calculado com o P2 ao lado: juntar o P2 ao P1, com a mesma placa e os mesmos furos, só inverte a ordem dos chumbadores dele. Mudar um furo, sim."""
+    p, e = _com_vizinha()
+    lida = _leitura(p, e)
+    do_p1, do_p2, do_p7 = (lj.nova(lida, _bases(lida, n)) for n in ("P1", "P2", "P7"))
+    do_p2.entrada.update({k: copy.deepcopy(do_p1.entrada[k]) for k in ("placa_x", "placa_y", "furos")})
+    e.ligacoes_projeto[:] = [do_p1, do_p2, do_p7]
+    do_p7 = lj.reler(lida, do_p7)
+    do_p7.origem, do_p7.resultado = lgp.DIGITADOS, {"ok": True, "aproveitamento": 0.5, "assinatura": lgp.assinatura(do_p7.entrada)}
+    juntas = lj.juntar(lida, [do_p1, do_p2])
+    e.ligacoes_projeto[:] = [juntas, do_p7]
+    assert _nomes(e, juntas)["P2"] and il.situacao(e, do_p7, projeto=p).nome == il.PRONTA
+    assert lj.reler(lida, do_p7).entrada == do_p7.entrada
+    juntas.entrada["furos"]["posicoes"][0][0] += 10.0
+    assert il.situacao(e, do_p7, projeto=p).nome != il.PRONTA

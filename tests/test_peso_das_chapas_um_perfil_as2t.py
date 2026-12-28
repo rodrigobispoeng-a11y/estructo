@@ -34,7 +34,7 @@ def _kn(t, n=1) -> float:
 
 
 def test_a_chapa_pesada_vira_carga_onde_ela_esta(tmp_path):
-    """12,7 kg em 1 m e em 4 m: a reação do pilar de x = 6 m sobe P·(1 + 4)/6."""
+    """Duas chapas iguais, em 1 m e em 4 m do pilar: o centro fica em 2,5 m e o peso delas chega inteiro aos pilares."""
     e, avisos = _ler(_com_pisos(12.0, (1000.0, 4000.0)), tmp_path)
     b, = e.barras_metalicas
     assert sorted(c.inicio for c in _do_arquivo(b)) == pytest.approx([1.0, 4.0], abs=2e-3) and all(c.tipo == c3.CONCENTRADA for c in b.cargas_3d)
@@ -57,21 +57,63 @@ def test_a_chapa_de_ligacao_continua_desprezada(tmp_path):
     assert not e.barras_metalicas[0].cargas_3d and not any(CHAPAS in x for x in avisos)
 
 
-def test_a_chapa_corrida_se_reparte_entre_as_barras_que_o_no_partiu(tmp_path):
-    """A peça leve de 5,78 m passa pela ponta do balanço e se parte em duas barras: cada uma leva metade da chapa soldada na peça toda."""
+def _partida(t=10.0, outra=False):
+    """A peça leve de 5,78 m passa pela ponta de um balanço, que a parte em duas barras, com uma chapa corrida; `outra`: soldada também num segundo U, a 1,2 m."""
     a = _Advance()
-    _pilares(a, (0.0, 0.0), (3000.0, -3000.0), (3000.0, 3000.0))
+    _pilares(a, (0.0, 0.0), *((x, y) for x in ((3000.0, 4200.0) if outra else (3000.0,)) for y in (-3000.0, 3000.0)))
     _peca(a, U200, _u(200.0, 100.0, 6.35), (110.0, 0.0, 3000.0), (2960.0, 0.0, 3000.0), Y)
-    lados = (100.0, 5780.0, 10.0)
-    _soldar(a, "Q1", [_peca(a, U150, _u(), (3000.0, -2890.0, 3000.0), (3000.0, 2890.0, 3000.0), X), _chapa(a, lados, (3000.0, 0.0, 3075.0))])
-    e, _avisos = _ler(a, tmp_path)
+    ps = [_peca(a, U150, _u(), (x, -2890.0, 3000.0), (x, 2890.0, 3000.0), X) for x in ((3000.0, 4200.0) if outra else (3000.0,))]
+    _soldar(a, "Q1", [*ps, _chapa(a, (1300.0 if outra else 100.0, 5780.0, t), (3600.0 if outra else 3000.0, 0.0, 3075.0))])
+    return a
+
+
+def _corrida(t) -> float:
+    return 100.0 * 5780.0 * t * KN_MM3
+
+
+def test_a_chapa_corrida_se_reparte_entre_as_barras_que_o_no_partiu(tmp_path):
+    e, _avisos = _ler(_partida(), tmp_path)
     leves = [b for b in e.barras_metalicas if b.perfil.startswith("U 150")]
     assert len(leves) == 2 and not any(b.cargas_3d for b in e.barras_metalicas if b not in leves)
     for b in leves:
         c, = _do_arquivo(b)
         kn, centro = _peso_e_centro(b)
         assert c.tipo == c3.FAIXA and c.fim - c.inicio == pytest.approx(2.89, abs=5e-3)
-        assert kn == pytest.approx(math.prod(lados) * KN_MM3 / 2, rel=2e-3) and abs(centro[1]) == pytest.approx(1.445, abs=5e-3)
+        assert kn == pytest.approx(_corrida(10.0) / 2, rel=2e-3) and abs(centro[1]) == pytest.approx(1.445, abs=5e-3)
+
+
+@pytest.mark.parametrize("t, kg", [(10.0, None), (20.0, 91)])
+@pytest.mark.parametrize("giro", [math.pi / 2, math.pi])
+def test_no_edificio_girado_a_barra_partida_tem_o_peso_certo_no_aviso(tmp_path, giro, t, kg):
+    """A faixa vai até a ponta da barra: 100 × 5780 × 20 mm são 91 kg, e a chapa que não mudou não dá aviso."""
+    e, _avisos = _ler(_partida(), tmp_path)
+    r, h = _girar_e_atualizar(e, tmp_path, _partida(t), giro)
+    avisos = [x for x in r.avisos if CHAPAS in x]
+    assert [f"Q1 ({kg} kg)" in x for x in avisos] == ([True] if kg else [])
+    assert sum(_peso_e_centro(b)[0] for b in h.projeto.edificios[0].barras_metalicas) == pytest.approx(_corrida(t), rel=2e-3)
+
+
+@pytest.mark.parametrize("mudou", [False, True])
+def test_a_chapa_que_a_leitura_anterior_pos_numa_barra_so_nao_dobra(tmp_path, mudou):
+    """A AS.2p punha numa das duas barras do perfil partido toda a parte dele. Intacta, ela se reparte; mudada pelo usuário, a vizinha não ganha nada."""
+    e, _avisos = _ler(_partida(outra=True), tmp_path)
+    d, = e.detalhamentos_metalicos
+    par = [b for b in e.barras_metalicas if b.perfil.startswith("U 150") and abs(b.inicio[0] - 3.0) < 0.01]
+    metade = 1300.0 * 5780.0 * 10.0 * KN_MM3 / 2
+    assert len(par) == 2 and sum(_peso_e_centro(b)[0] for b in par) == pytest.approx(metade, rel=2e-3)
+    cheia, vazia = par
+    n = cheia.comprimento
+    cheia.cargas_3d, vazia.cargas_3d = [c3.CargaNaBarra(c3.FAIXA, metade / n, inicio=0.0, fim=n)], []
+    d.peso_das_chapas[cheia.id] = [(c3.FAIXA, metade / n, 0.0, n)]
+    del d.peso_das_chapas[vazia.id]
+    d.leitura_do_peso = 0
+    if mudou:
+        cheia.cargas_3d[0].valor *= 0.9
+    r, h = _atualizar(e, tmp_path, _partida(outra=True))
+    novas = {b.id: b for b in h.projeto.edificios[0].barras_metalicas}
+    kn = [_peso_e_centro(novas[b.id])[0] for b in par]
+    assert kn == pytest.approx([0.9 * metade, 0.0] if mudou else [metade / 2] * 2, rel=5e-3)
+    assert not (mudou and any("entrou como carga" in x for x in r.avisos))
 
 
 def test_a_chapa_que_acompanha_a_peca_curva_vai_a_todos_os_trechos(tmp_path):
@@ -150,13 +192,18 @@ def test_a_peca_nova_no_edificio_lido_antes_entra_com_o_peso(tmp_path):
     assert not velha.cargas_3d and _peso_e_centro(nova)[0] == pytest.approx(_kn(12.0), rel=1e-3)
 
 
-def test_no_edificio_girado_a_carga_fica_na_chapa(tmp_path):
-    e, _avisos = _ler(_com_pisos(12.0), tmp_path)
+def _girar_e_atualizar(e, tmp_path, a, giro):
     h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
-    h.executar(cm.transformar_edificio(e, 0.0, 0.0, math.pi / 2))
+    h.executar(cm.transformar_edificio(e, 0.0, 0.0, giro))
     e = h.projeto.edificios[0]
-    r = ri.revisar(e, la.ler_sem_marcas(_gravar(_com_pisos(20.0), tmp_path, "r1.ifc")), ri.Encaixe(1.0, math.pi / 2))
+    r = ri.revisar(e, la.ler_sem_marcas(_gravar(a, tmp_path, "r1.ifc")), ri.Encaixe(1.0, giro))
     h = cm.Historico(Projeto(obra=Obra("T"), edificios=[e]))
     h.executar(r.diferenca())
+    return r, h
+
+
+def test_no_edificio_girado_a_carga_fica_na_chapa(tmp_path):
+    e, _avisos = _ler(_com_pisos(12.0), tmp_path)
+    _r, h = _girar_e_atualizar(e, tmp_path, _com_pisos(20.0), math.pi / 2)
     kn, centro = _peso_e_centro(h.projeto.edificios[0].barras_metalicas[0])
     assert kn == pytest.approx(_kn(20.0), rel=1e-3) and centro == pytest.approx((0.0, 1.0, 3.0), abs=5e-3)

@@ -700,6 +700,10 @@ def _registrar_o_peso(r: Revisao, aqui: dict) -> None:
         era, dela = aqui[i][1], depois.peso_das_chapas.get(i, [])
         if i in r.antes.peso_do_usuario or (era.cargas_3d or dela if antes is None or i in sem_leitura else pc.sem_as_do_arquivo(era.cargas_3d, antes.get(i, [])) is None):
             depois.peso_do_usuario.append(i)
+    if r.antes.leitura_do_peso < pc.DE_UM_PERFIL:        # ela punha a chapa corrida inteira numa das barras: a vizinha não ganha o pedaço que o usuário já conta
+        dele = set(depois.peso_do_usuario)
+        das_pecas = {i for p in r.antes.pecas for x in p.lugares if dele & set(x.elementos) for i in x.elementos}
+        depois.peso_do_usuario = sorted(dele | das_pecas & r.continuam & set(aqui) & set(novas))
 
 
 def _cargas_com_o_peso(r: Revisao, era, nova) -> list | None:

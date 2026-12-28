@@ -210,7 +210,7 @@ def iguais(a: list, b: list) -> bool:
 def da_outra_ponta(registro_: list, comprimento: float) -> list:
     """O registro da barra medido do fim dela."""
     cargas = c3.invertidas([c3.CargaNaBarra(t, v, inicio=i, fim=f) for t, v, i, f in registro_], comprimento)
-    return [(c.tipo, c.valor, round(c.inicio, 4) + 0.0, None if c.fim is None else round(c.fim, 4)) for c in cargas]
+    return [(c.tipo, c.valor, round(c.inicio, 4) + 0.0, None if c.tipo in c3.PONTUAIS else round(comprimento if c.fim is None else c.fim, 4)) for c in cargas]
 
 
 def aviso(detalhamento, ids) -> str:
@@ -269,7 +269,8 @@ def ler(chapas: list, perfis: list[tuple], outros: list, encostam, solido) -> li
         kn, centro = solido(c)
         cobre = sum(n for _q, n in na_curva.get(k, ()))
         if cobre > 1000.0 * LARGA:                           # a que acompanha a peça curva: em cada trecho dela, o pedaço que está nele
-            saida += [ChapaLida(kn * n / cobre, q, [q], [n]) for q, n in na_curva[k]]
+            ao_lado = centro - sum(q * n for q, n in na_curva[k]) / cobre        # na curva em pé, a chapa por cima está um pouco adiante do eixo
+            saida += [ChapaLida(kn * n / cobre, q + ao_lado, [q], [n]) for q, n in na_curva[k]]
             continue
         x = x or [(centro, 0.0)]
         saida.append(ChapaLida(kn, centro, *map(list, zip(*x))))            # solta das outras no arquivo: vai ao perfil mais perto

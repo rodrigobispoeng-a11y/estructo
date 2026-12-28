@@ -108,24 +108,35 @@ def validar_no(n: NoMetalico, base: str) -> list:
 
 # --- achar os nós ---------------------------------------------------------------------------------------------------
 class _Grade:
-    """Pontos agrupados a até `MESMO_NO`, sem comparar todos com todos."""
+    """Pontos agrupados a até `MESMO_NO`, sem comparar todos com todos. MT.1: em cubos largos, quase todo ponto só tem o dele para olhar."""
+    LADO = 25 * MESMO_NO
 
     def __init__(self) -> None:
         self.celulas: dict[tuple, list[int]] = {}
         self.pontos: list[Ponto3] = []
+        self.iguais: dict[tuple, int] = {}
 
     def achar(self, p) -> int | None:
-        i, j, k = (math.floor(c / MESMO_NO) for c in p)
-        perto = [q for a in (-1, 0, 1) for b in (-1, 0, 1) for c in (-1, 0, 1) for q in self.celulas.get((i + a, j + b, k + c), ())]
-        melhor = min(perto, key=lambda q: math.dist(self.pontos[q], p), default=None)
-        return melhor if melhor is not None and math.dist(self.pontos[melhor], p) <= MESMO_NO else None
+        if (igual := self.iguais.get(tuple(p))) is not None:             # MT.1: as barras chegam quase todas no mesmo ponto exato
+            return igual
+        faixas = []
+        for c in p:
+            a, b = math.floor((c - 1.01 * MESMO_NO) / self.LADO), math.floor((c + 1.01 * MESMO_NO) / self.LADO)
+            faixas.append((a,) if a == b else (a, b))
+        perto = [(d, q) for a in faixas[0] for b in faixas[1] for c in faixas[2] for q in self.celulas.get((a, b, c), ())
+                 if (d := math.dist(self.pontos[q], p)) <= MESMO_NO]
+        if len(perto) < 2:
+            return perto[0][1] if perto else None
+        # à mesma distância fica o do cubo de `MESMO_NO` mais para trás, e nele o mais antigo
+        return min(perto, key=lambda x: (x[0], tuple(math.floor(c / MESMO_NO) for c in self.pontos[x[1]]), x[1]))[1]
 
     def por(self, p) -> int:
         k = self.achar(p)
         if k is None:
             k = len(self.pontos)
             self.pontos.append(tuple(p))
-            self.celulas.setdefault(tuple(math.floor(c / MESMO_NO) for c in p), []).append(k)
+            self.iguais[tuple(p)] = k
+            self.celulas.setdefault(tuple(math.floor(c / self.LADO) for c in p), []).append(k)
         return k
 
 
@@ -139,23 +150,26 @@ def nos(edificio, pecas=None) -> list[NoVisto]:
     guardados = {}
     for n in edificio.nos_metalicos:
         guardados.setdefault(grade.por(n.ponto), n)
+    iguais = grade.iguais
     for x in pecas:
         for p in (x.a, x.b):
-            ids = chegam.setdefault(grade.por(p), [])
+            k = iguais.get(p)
+            ids = chegam.setdefault(grade.por(p) if k is None else k, [])
             if x.id not in ids:
                 ids.append(x.id)
     usados, k = {n.nome for n in edificio.nos_metalicos}, 0
-    ordem = sorted(range(len(grade.pontos)), key=lambda i: tuple(round(grade.pontos[i][c], 3) for c in (2, 1, 0)))
+    chaves = [(round(z, 3), round(y, 3), round(x, 3)) for x, y, z in grade.pontos]
+    ordem = sorted(range(len(chaves)), key=chaves.__getitem__)
     nomes = {}
     for i in ordem:
         if i in guardados:
             nomes[i] = guardados[i].nome
             continue
         k += 1
-        while f"{PREFIXO}{k}" in usados:
+        while (nome := f"{PREFIXO}{k}") in usados:
             k += 1
-        nomes[i] = f"{PREFIXO}{k}"
-    return [NoVisto(nomes[i], tuple(c + 0.0 for c in grade.pontos[i]), tuple(chegam.get(i, ())), guardados.get(i)) for i in ordem]
+        nomes[i] = nome
+    return [NoVisto(nomes[i], (grade.pontos[i][0] + 0.0, grade.pontos[i][1] + 0.0, grade.pontos[i][2] + 0.0), tuple(chegam.get(i, ())), guardados.get(i)) for i in ordem]
 
 
 def no_em(edificio, ponto, vistos=None) -> NoVisto | None:
@@ -316,6 +330,11 @@ def mover_nos(edificio, pares):
             raise cm.ComandoRecusado(f"{b.nome}: {erro}")
     for n in depois.nos_metalicos:
         n.ponto = novo(n.ponto)
+    from estructo.modelo.cargas_3d import defeito_do_plano
+    for c in depois.cargas_de_plano:                       # MET.35: os vértices no nó vão com ele
+        c.pontos = [novo(p) for p in c.pontos]
+        if defeito_do_plano(c):
+            raise cm.ComandoRecusado(f"a carga {c.nome} tem um vértice neste nó e deixaria de ser plana: apague-a ou mova o painel inteiro")
     for p in depois.pilares:
         if p.id in colunas:
             p.x, p.y = p.x + colunas[p.id][0], p.y + colunas[p.id][1]
@@ -422,6 +441,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
     from estructo.aplicacoes import vista_de_trabalho as av
     from estructo.modelo import ajuste_de_pecas as aj
     from estructo.modelo import comandos as cm
+    from estructo.modelo.cargas_3d import planos_das_pecas
     from estructo.modelo import ligacoes_modelo as lgm
     from estructo.modelo import pecas_soldadas as ps
     vezes, vetor = int(vezes), tuple(float(c) for c in vetor)
@@ -432,10 +452,10 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
     tipos = {i: cm.localizar(edificio, i)[0] for i in ids}
     if not ids:
         raise cm.ComandoRecusado("escolha as peças a copiar")
-    do_piso = [i for i, t in tipos.items() if t not in ("BarraMetalica", "NoMetalico", "ConjuntoMetalico", "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica")]
+    do_piso = [i for i, t in tipos.items() if t not in ("BarraMetalica", "NoMetalico", "CargaDePlano", "ConjuntoMetalico", "ChapaMetalica", "ParafusosMetalicos", "SoldaMetalica", "LigacaoMetalica")]
     if do_piso and abs(vetor[2]) > 1e-6:
         raise cm.ComandoRecusado("pilares e vigas são do pavimento e só se copiam em planta")
-    ids += [i for i in (*das_barras(edificio, ids), *cjm_inteiros(edificio, ids)) if i not in tipos]
+    ids += [i for i in (*das_barras(edificio, ids), *cjm_inteiros(edificio, ids), *planos_das_pecas(edificio, ids)) if i not in tipos]
     escolhidas = [x for x in av.pecas(edificio) if x.id in tipos]
     if not escolhidas and not any(t in ("ChapaMetalica", "ParafusosMetalicos") for t in tipos.values()):
         raise cm.ComandoRecusado("escolha as peças a copiar")
@@ -457,7 +477,7 @@ def copiar(edificio, ids, vetor, vezes: int = 1, perfil: str = "", padroes=(), m
                 bm.transladar(e.objeto, 0.0, 0.0, passo[2])
             elif e.tipo == "NoMetalico":
                 e.objeto.ponto = _mais(e.objeto.ponto, (0.0, 0.0, passo[2]))
-            elif e.tipo == "ConjuntoMetalico":
+            elif e.tipo in ("ConjuntoMetalico", "CargaDePlano"):
                 e.objeto.pontos = [_mais(p, (0.0, 0.0, passo[2])) for p in e.objeto.pontos]
             elif e.tipo in ("ChapaMetalica", "ParafusosMetalicos"):
                 ps.transladar(e.objeto, 0.0, 0.0, passo[2])
@@ -519,6 +539,12 @@ def _nomeador(depois, edificio, padroes):
                 k += 1
             novos[tipo].add(f"{letra}{k}")
             return f"{letra}{k}"
+        if tipo == "CargaDePlano":                          # MET.35
+            ja, k = {c.nome for c in depois.cargas_de_plano} | novos.setdefault(tipo, set()), 1
+            while f"CP{k}" in ja:
+                k += 1
+            novos[tipo].add(f"CP{k}")
+            return f"CP{k}"
         if tipo == "ConjuntoMetalico":
             ja = [c.nome for c in depois.conjuntos_metalicos] + sorted(novos.setdefault(tipo, set()))
             nome = da_macro(depois, obj.tipo)

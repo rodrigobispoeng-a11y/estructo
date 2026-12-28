@@ -17,6 +17,7 @@ from estructo.aco.ligacao_mef import Ligacao, LigacaoInvalida, Peca, Solda
 from estructo.aco.ligacao_tipos import X, Y, Z
 from estructo.aco.materiais import GAMA_A1
 from estructo.aco.secoes import SecaoAco, secao
+from estructo.modelo import perfis_metalicos as pf
 
 COM_CONTRAVENTO = (lt.CHAPA_SIMPLES, lt.CANTONEIRAS, lt.SOLDADA, lt.TOPO, lt.BASE)
 REDONDA = "R"
@@ -29,7 +30,7 @@ ENTRE = 0.010                                               # m, da chapa de nó
 MENOR_ANGULO = 15.0                                         # graus, entre a diagonal e a viga, o pilar ou a outra diagonal
 # diâmetro (mm) → carga de trabalho (lbf) do esticador forjado: catálogo Crosby HG-226 a HG-228, ASTM F1145, com fator 5 até a ruptura
 CARGA_DO_ESTICADOR = {9.5: 1200, 12.7: 2200, 15.9: 3500, 19.05: 5200, 22.2: 7200, 25.4: 10000, 31.8: 15200, 38.1: 21400}
-NOMES_REDONDAS = {9.5: '3/8"', 12.7: '1/2"', 15.9: '5/8"', 19.05: '3/4"', 22.2: '7/8"', 25.4: '1"', 31.8: '1 1/4"', 38.1: '1 1/2"'}
+NOMES_REDONDAS = pf.DIAMETROS_REDONDOS
 
 
 @dataclass
@@ -67,17 +68,14 @@ class Contravento:
 # ------------------------------------------------------------------------------------------------ a barra redonda
 def secao_redonda(nome: str) -> SecaoAco:
     """A barra redonda maciça «Ø 3/4"»: geometria exata do círculo."""
-    d = next((x for x, n in NOMES_REDONDAS.items() if nome == f"Ø {n}"), None)
-    if d is None:
+    if nome not in nomes_das_redondas():
         raise ValueError(f"barra redonda fora da lista: {nome or 'vazia'}")
-    d /= 1000
-    a, i = math.pi * d ** 2 / 4, math.pi * d ** 4 / 64
-    return SecaoAco(REDONDA, d, d, d, d, 0.0, a, i, i, 0.0, 2 * i / d, 2 * i / d, d ** 3 / 6, d ** 3 / 6, 2 * i, 0.0, 0.0, 0.0, 0.0, 0.0, 0.9 * a, 0.9 * a, i, nome=nome)
+    return secao(nome)
 
 
 def barra(nome: str, perfil: str, aco: lm.Aco) -> lt.Barra:
     """A diagonal pelo nome do perfil, da lista das redondas ou do catálogo."""
-    return lt.Barra(nome, secao_redonda(perfil) if perfil.startswith("Ø") else secao(perfil), aco)
+    return lt.Barra(nome, secao(perfil), aco)
 
 
 def nomes_das_redondas() -> list[str]:
@@ -540,6 +538,9 @@ def ponta_usual(d: float) -> PontaDaRedonda:
 
 def sugerir(p: lt.Parametros, diagonais: list[lt.Diagonal], como: str = POR_CHAPA, onde: str = lt.MESA) -> lt.Parametros:
     """`p` com as medidas usuais da chapa de nó destas diagonais. No cruzamento, `p` só dá o aço."""
+    lt._recusar_o_t(p.tipo, p.viga, p.contra or Contravento())
+    if p.mesa_de_baixo and p.pilar is not None and p.tipo != lt.BASE:
+        return replace(sugerir(replace(p, pilar=lt.pilar_de_frente(p), mesa_de_baixo=False), diagonais, como, onde), pilar=p.pilar, mesa_de_baixo=True)
     chapas = [1000 * (s.h - 2 * s.tf if s.forma == "U" else s.b) for s in (d.barra.secao for d in diagonais) if s.forma != REDONDA]
     aba = min([*chapas, *(d.redonda.largura for d in diagonais if d.redonda)])
     d = 12.7 if aba < 60 else 15.9 if aba < 75 else 19.05

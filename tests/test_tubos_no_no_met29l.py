@@ -9,6 +9,7 @@ import pytest
 
 from estructo.aco import ligacao_mef as lm
 from estructo.aco import ligacao_tipos as lt
+from estructo.aco import parede_do_tubo as pt
 from estructo.aco import secoes as se
 
 A36 = lm.Aco("ASTM A36", 250.0, 400.0)
@@ -158,3 +159,12 @@ def test_ct_e_area_do_tubo_retangular():
     q, = _da(lm.calcular(lt.montar(_no((0.0,), (50.0,), TR, cobre=180.0))), "Seção rasgada do tubo")
     ct = (1 + (25 / 180) ** 3.2) ** -10
     assert ct == pytest.approx(0.982, abs=1e-3) and q.rd == pytest.approx(ct * (1e6 * TR.area - 78) * 400 / 1.35 / 1000, rel=1e-6)
+
+
+@pytest.mark.parametrize("secao, minima", ((se.secao_tubo_circular(0.1683, 0.0035), 168.3 / 45), (se.secao_tubo_retangular(0.100, 0.050, 0.003), 50 / 45)))
+def test_parede_da_ponta_rasgada(secao, minima):
+    """NBR 16239, 5.1.2: d/t e h/t até 45, com h perpendicular à chapa. 168,3 × 3,5 dá 48,1 e fica fora; no 100 × 50 com a chapa ao longo dos 100, h é 50."""
+    p = lt.sugerir(lt.TRELICA, None, PILAR, diagonais=[lt.Diagonal(lt.Barra("D1", secao, A36), 30.0, pecas=1)])
+    p.casos = {"A": (10.0,)}
+    c, = [v.conferencia for v in lm._disposicao(lt.montar(p)) if v.conferencia.titulo == pt.RASGADO_FINO]  # noqa: SLF001
+    assert c.rd == pytest.approx(minima) and c.ok is (minima < 1000 * secao.tw)

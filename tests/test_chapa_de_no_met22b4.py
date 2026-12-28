@@ -93,6 +93,20 @@ def test_solda_em_duas_bordas():
     assert solda.sd == pytest.approx(0.1243, abs=1e-4)
 
 
+def test_chapa_no_recorte():
+    """Um L com o braço de 100 mm de altura saindo do canto do recorte em (60; 100): 10 kN na horizontal 20 mm abaixo do meio do braço. N/A = 10 000/(100·10) = 10 MPa e
+    6·10 000·20/(10·100²) = 12: 22 MPa na seção de pé, a menor. A que desce para a solda não corta o caminho da força. De través, 10 kN a 200 mm do canto pedem mais na
+    seção a 100°, de 101,54 mm e meio em x = 51,18: 1 736/1 015,4 + 6·10 000·208,82/(10·101,54²) = 1,71 + 121,52 = 123,2 (120 na de pé). O retângulo não tem recorte."""
+    cs = ((0.0, 0.0), (60.0, 0.0), (60.0, 100.0), (300.0, 100.0), (300.0, 200.0), (0.0, 200.0))
+    c = _chapa(apoios=(((0.0, 0.0), (0.0, 200.0)), ((0.0, 0.0), (60.0, 0.0))))
+    c = cn.Chapa(cs, c.t, c.aco, c.apoios, c.perna)
+    x, k = cn.no_recorte(c, [[[1.0, 0.0]], [[10.0, 0.0]]], [(260.0, 130.0)])
+    assert k == 1 and x.sd == pytest.approx(22.0) and x.rd == pytest.approx(250 / 1.10)
+    de_traves, _k = cn.no_recorte(c, [[[0.0, 10.0]]], [(260.0, 150.0)])
+    assert de_traves.sd == pytest.approx(123.2, abs=0.1)
+    assert cn.no_recorte(_chapa(), [[[10.0, 0.0]]], [(150.0, 200.0)]) is None
+
+
 # --- no edifício -----------------------------------------------------------------------------------------------------
 @pytest.fixture(scope="module")
 def obra():

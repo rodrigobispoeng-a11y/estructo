@@ -123,7 +123,7 @@ def test_o_que_a_calculadora_nao_trata_fica_na_lista_com_o_motivo():
     g.e.pavimentos[1].vigas += [el.Viga(nome="V3", pontos=[(3.0, 0.0), (3.0, 5.0)], perfil="Ue 150 × 60 × 20 × 2,00"),
                                 el.Viga(nome="V4", pontos=[(9.0, 0.0), (9.0, 5.0)], perfil="W 610 × 155,0")]
     motivos = {x.motivo for x in lp.lugares(g.e) if not x.calculavel}
-    assert len(motivos) == 2 and any("só tem viga de perfil I, H, U ou T" in m for m in motivos), motivos
+    assert len(motivos) == 2 and any("só tem viga de perfil I, H, U, T ou tubo" in m for m in motivos), motivos
 
 
 def test_pilar_que_nasce_em_viga_nao_tem_placa_de_base(g):
@@ -737,3 +737,17 @@ def test_contraventamento_nao_perde_a_forca_da_diagonal():
         lj.reler(lida, x, do_portico=True)
     with pytest.raises(lm.LigacaoInvalida, match="não vem do pórtico"):
         lj.com_lugares(lida, x, [q.pecas for q in lugares[:2]])
+
+
+def test_resultado_guardado_com_cantos_vivos_fica_desatualizado():
+    """D-3697: a assinatura muda na entrada com enrijecedor de cantos vivos, também quando só a viga do outro lado o tem, e em nenhuma outra."""
+    import hashlib
+
+    def antiga(d):
+        return hashlib.sha256(json.dumps(d, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:16]
+
+    for d, muda in (({"enrijecedores": 10.0, "chanfro": 25.0}, False), ({"enrijecedores": 0.0, "chanfro": 0.0}, False), ({}, False), ({"enrijecedores": 10.0}, True),
+                    ({"enrijecedores": 10.0, "chanfro": 0.0}, True), ({"enrijecedores": 10.0, "chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False),
+                    ({"enrijecedores": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 0.0}}, True), ({"chanfro": 0.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, True),
+                    ({"chanfro": 30.0, "outra": {"enrijecedores": 10.0, "chanfro": 25.0}}, False)):
+        assert (lgp.assinatura(d) != antiga(d)) is muda, d

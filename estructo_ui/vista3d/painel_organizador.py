@@ -17,7 +17,7 @@ from estructo_ui.tema.qt import icone
 from estructo_ui.vista3d.lista_com_marca import ListaComMarca
 
 TIPOS_ORGANIZADOR = ("Pilar", "Viga", "Laje", "Sapata", "Bloco", "Estaca", "Tubulão", "Escada", "Muro", "Consolo",
-                     "Barra metálica", "Chapa metálica", "Parafusos", "Fechamento")
+                     "Barra metálica", "Chapa metálica", "Parafusos", "Furos", "Fechamento")
 # cores dos grupos por tipo (as da planta e do DXF 3D, mais claras para o concreto): pilar vermelho, viga verde, laje
 # cinza, fundações laranja, escada ciano, muro azul
 CORES_POR_TIPO = {"Pilar": (0.86, 0.36, 0.36), "Viga": (0.42, 0.70, 0.45), "Laje": (0.72, 0.72, 0.72),
@@ -25,12 +25,12 @@ CORES_POR_TIPO = {"Pilar": (0.86, 0.36, 0.36), "Viga": (0.42, 0.70, 0.45), "Laje
                   "Tubulão": (0.80, 0.50, 0.25),
                   "Escada": (0.35, 0.72, 0.78), "Muro": (0.40, 0.52, 0.82), "Parede": (0.40, 0.52, 0.82),
                   "Consolo": (0.90, 0.50, 0.44), "Barra metálica": (0.30, 0.52, 0.60),
-                  "Chapa metálica": (0.85, 0.62, 0.25), "Parafusos": (0.35, 0.35, 0.38),
+                  "Chapa metálica": (0.85, 0.62, 0.25), "Parafusos": (0.35, 0.35, 0.38), "Furos": (0.20, 0.20, 0.22),
                   "Fechamento": (0.62, 0.70, 0.76)}
 ROTULO_TIPO = {"Pilar": "Pilares", "Viga": "Vigas", "Laje": "Lajes", "Sapata": "Sapatas", "Bloco": "Blocos",
                "Estaca": "Estacas", "Tubulão": "Tubulões", "Escada": "Escadas", "Muro": "Muros", "Parede": "Paredes",
                "Consolo": "Consolos", "Barra metálica": "Barras metálicas",
-               "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos",
+               "Chapa metálica": "Chapas metálicas", "Parafusos": "Parafusos", "Furos": "Furos",
                "Fechamento": "Telhas e painéis"}
 
 

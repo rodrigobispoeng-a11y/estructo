@@ -2,14 +2,17 @@
 
 A corrente de cotas e a chamada se escolhem inteiras; a corrente tem um grip em cada ponto medido e um na linha; a tag e o símbolo de solda, também
 os que a folha gerou, têm um em cada ponta, em cada dobra, no texto e no meio da linha, e o texto se arrasta de qualquer ponto dele; a prévia
-mostra a cota, o símbolo ou a marca como vão ficar; o duplo clique e o botão direito levam às propriedades."""
+mostra a cota, o símbolo ou a marca como vão ficar; o duplo clique e o botão direito levam às propriedades.
+
+Com o mouse em cima de uma vista da peça aparece a moldura dela; o botão direito nela abre as propriedades da vista (MET.30d)."""
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPen
-from PySide6.QtWidgets import QGraphicsPathItem
+from PySide6.QtWidgets import QGraphicsPathItem, QGraphicsRectItem
 
 from estructo.aplicacoes import metalica_editor as me
+from estructo.aplicacoes import metalica_propriedades as mp
 from estructo.desenho import comandos_documento as cd
 from estructo.desenho import cotas_metalica as cm
 from estructo.desenho import ferramentas_metalica as fm
@@ -19,12 +22,66 @@ from estructo_ui.desenho2d.documento_vista import ARRASTO_MINIMO_PX, COR_SELECAO
 
 
 class VistaMetalica(VistaDocumento):
+    propriedadesDaVista = Signal(str)            # botão direito na moldura: o nome da vista
     propriedadesPedidas = Signal(str)            # duplo clique numa cota, solda, marca ou texto
     acaoPedida = Signal(str, str)                # do botão direito: (ação, id do objeto clicado)
     CORRENTE = "\x00corrente"
     CHAMADA = "\x00chamada"
+    _no_menu = ""                                # a vista em que se abriu o menu
     _pelo_texto = False
     _folga_do_arrasto = (0.0, 0.0)               # do cursor ao ponto do texto, quando se pega a tag pelo texto
+
+    # --- a moldura de cada vista (MET.30d) ----------------------------------------------------------------------------
+    vista_sob_o_mouse, _moldura, _molduras, _movendo = "", None, ((), {}), False
+
+    def molduras(self) -> dict:
+        pilha = self.historico.desfazer_pilha
+        chave = id(self.doc), id(pilha[-1]) if pilha else 0, len(pilha), len(self.doc.objetos), self.doc.escala
+        if self._molduras[0] != chave:
+            self._molduras = chave, mp.molduras(self.doc)
+        return self._molduras[1]
+
+    def vista_no_pixel(self, pos) -> str:
+        if self.modo_plotagem or self.ferramenta is not None or self._escolha is not None:
+            return ""
+        return mp.vista_no_ponto(self.molduras(), self._modelo_no_pixel(float(pos.x()), float(pos.y())))
+
+    def _mostrar_moldura(self, nome: str) -> None:
+        caixa = self.molduras().get(nome) if nome else None
+        if nome == self.vista_sob_o_mouse and (caixa is None or self._moldura is not None and self._moldura.data(1) == caixa):
+            return
+        self._remover_itens([self._moldura] if self._moldura is not None else [])
+        self.vista_sob_o_mouse, self._moldura = nome if caixa else "", None
+        if caixa is None:
+            return
+        x0, y0, x1, y1 = (float(v) for v in caixa)
+        self._moldura = QGraphicsRectItem(QRectF(QPointF(x0, y0), QPointF(x1, y1)))
+        caneta = QPen(QColor(COR_SELECAO), 1.4, Qt.PenStyle.DashLine)
+        caneta.setCosmetic(True)
+        self._moldura.setPen(caneta)
+        self._moldura.setData(1, caixa)
+        self._moldura.setZValue(Z_GRIP - 2)
+        self.cena.addItem(self._moldura)
+
+    def mover_cursor(self, pos) -> None:
+        self._movendo = True
+        try:
+            super().mover_cursor(pos)
+        finally:
+            self._movendo = False
+        self._mostrar_moldura("" if self._caixa is not None or self._arrasto_vertice is not None else self.vista_no_pixel(pos))
+
+    def apagar_pre_selecao(self) -> None:
+        super().apagar_pre_selecao()
+        if not self._movendo:
+            self._mostrar_moldura("")
+
+    def menu_de_contexto(self, pos) -> bool:
+        if self.ferramenta is None and not self.objeto_no_pixel(pos) and (nome := self.vista_no_pixel(pos)):
+            self.propriedadesDaVista.emit(nome)
+            return True
+        self._no_menu = self.vista_no_pixel(pos)
+        return super().menu_de_contexto(pos)
 
     # --- seleção ------------------------------------------------------------------------------------------------------
     def selecionar(self, ids, somar: bool = False) -> None:
@@ -75,6 +132,8 @@ class VistaMetalica(VistaDocumento):
                 acoes.append(("Endireitar linha", pede("endireitar")))
         if ident in pj.vista_do_objeto(self.doc):
             acoes.append(("Mover vista", pede("Mover vista")))
+        if nome := pj.vista_do_objeto(self.doc).get(ident) or self._no_menu:
+            acoes.append(("Propriedades da vista…", lambda: self.propriedadesDaVista.emit(nome)))
         return [*acoes, ("Mover", pede("mover")), ("Copiar", pede("copiar")), ("Apagar", pede("apagar"))]
 
     # --- grips da corrente --------------------------------------------------------------------------------------------

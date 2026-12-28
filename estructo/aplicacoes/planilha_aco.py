@@ -38,9 +38,14 @@ def _descricao_da_chapa(c) -> str:
     return "Dobrada" if getattr(c, "dobra", ()) or getattr(c, "dobras", ()) else "Recortada" if len(c.contorno) != 4 else ""
 
 
-def folhas(f: fb.Fabricacao, pecas: Iterable[li.Peca], inteira: bool) -> list[Folha]:
-    """As folhas da planilha destas peças. `inteira`: são todas as da obra, e entram também as arruelas, os parafusos e os chumbadores."""
+def folhas(f: fb.Fabricacao, pecas: Iterable[li.Peca], todas: Iterable[li.Peca] | None = None) -> list[Folha]:
+    """As folhas da planilha destas peças. `todas`: as da obra, quando `pecas` são só parte delas; os parafusos são os que vão com `pecas` (D-3642)."""
     pecas = li.ordenadas(pecas)
+    parafusos = li.parafusos(f, pecas if todas is None else todas)
+    sem_dono = todas is not None and any(x.peca is None for x in parafusos)
+    if todas is not None:
+        chaves = {p.chave for p in pecas if p.chave}
+        parafusos = [x for x in parafusos if x.peca is not None and x.peca.chave in chaves]
     # peças iguais no mesmo lote e fase, numa linha
     grupos: dict[tuple, list[li.Peca]] = {}
     for p in pecas:
@@ -80,40 +85,53 @@ def folhas(f: fb.Fabricacao, pecas: Iterable[li.Peca], inteira: bool) -> list[Fo
         quantas.update(p.chapas)
         for c in dict.fromkeys(p.chapas):
             onde.setdefault(c, []).append(p.marca)
-    if inteira:
-        quantas.update({c: n for c, n in f.quantas.items() if c.prefixo == fb.ARRUELA})
+    arruela = next((c for c in f.quantas if c.prefixo == fb.ARRUELA), None)      # uma forma só: a do chumbador dos critérios
+    if arruelas := sum(x.arruelas for x in parafusos):
+        quantas[arruela] += arruelas
     das_chapas = Folha("Chapas", (Coluna("Marca", largura=10), Coluna("Quant.", INTEIRO, 8, True), Coluna("Largura (mm)", DECIMAL, 13), Coluna("Altura (mm)", DECIMAL, 13),
                                   Coluna("Espessura (mm)", DUAS, 15), Coluna("Aço", largura=22), Coluna("Furos", INTEIRO, 8), Coluna("Forma", largura=12),
                                   Coluna("kg/un.", DUAS, 10), Coluna("kg", DECIMAL, 13, True), Coluna("Pintura (m²)", DUAS, 13, True), Coluna("Nas peças", largura=40)),
-                       [(f.chapas[c], n, c.largura, c.altura, c.t, c.aco, len(c.furos), _descricao_da_chapa(c), c.peso, n * c.peso, n * c.pintura,
+                       [(f.chapas[c], n, c.largura, c.altura, c.t, c.aco, len(c.furos) + len(getattr(c, "oblongos", ())), _descricao_da_chapa(c), c.peso, n * c.peso, n * c.pintura,
                          ", ".join(dict.fromkeys(onde.get(c, ()))) or ("Chumbadores" if c.prefixo == fb.ARRUELA else ""))
                         for c, n in sorted(quantas.items(), key=lambda i: nu.ordem_da_marca(f.chapas[i[0]]))])
-    saida = [_resumo(f, pecas, inteira), das_pecas, do_corte, dos_perfis, das_chapas]
-    if inteira:
-        saida.append(Folha("Parafusos", (Coluna("Item", largura=30), Coluna("Diâmetro", largura=12), Coluna("Comprimento", largura=14), Coluna("Aço", largura=22),
-                                         Coluna("Quant.", INTEIRO, 10, True)),
-                           [("Chumbador" if "mm" in comprimento else "Parafuso com porca e arruela", f"ø{d}", comprimento, aco, n)
-                            for (d, comprimento, aco), n in sorted(f.parafusos.items(), key=lambda i: ("mm" in i[0][1], i[0])) if n > 0]))
-    return [x for x in saida if x.linhas]
+    dos_parafusos: Counter = Counter()
+    for x in parafusos:
+        dos_parafusos[(x.chumbador, x.item, *_lote(x))] += x.quantidade
+    de_fora = "Os parafusos sem a peça conhecida, como os do arquivo IFC, saem só na planilha da obra inteira." if sem_dono else ""
+    return [x for x in (_resumo(pecas, parafusos, arruela, de_fora), das_pecas, do_corte, dos_perfis, das_chapas, Folha(
+        "Parafusos", (Coluna("Item", largura=30), Coluna("Diâmetro", largura=12), Coluna("Comprimento", largura=14), Coluna("Aço", largura=22),
+                      Coluna("Quant.", INTEIRO, 10, True), Coluna("Lote", largura=14), Coluna("Fase", largura=14)),
+        [("Chumbador" if chumbador else "Parafuso com porca e arruela", f"ø{d}", comprimento, aco, n, lote, fase)
+         for (chumbador, (d, comprimento, aco), lote, fase), n in sorted(dos_parafusos.items(), key=lambda i: (*i[0][:2], *map(li.ordem, i[0][2:])))],
+        "O parafuso vai no lote da última peça montada entre as que ele prende; o chumbador, no do pilar.")) if x.linhas]
 
 
-def _resumo(f: fb.Fabricacao, pecas: list[li.Peca], inteira: bool) -> Folha:
-    """O peso por lote e fase."""
-    por: dict[tuple, list[li.Peca]] = {}
+def _lote(x: li.Parafusos) -> tuple[str, str]:
+    return (x.peca.lote, x.peca.fase) if x.peca is not None else ("", "")
+
+
+def _resumo(pecas: list[li.Peca], parafusos: list[li.Parafusos], arruela, de_fora: str) -> Folha:
+    """O peso e os parafusos por lote e fase."""
+    por: dict[tuple, list] = {}
     for p in pecas:
         por.setdefault((p.lote, p.fase), []).append(p)
-    linhas = [(lote or "Sem lote", fase or "Sem fase", len(xs), sum(p.peso for p in xs), sum(p.pintura for p in xs))
+    quantos: Counter = Counter()
+    for x in parafusos:
+        por.setdefault(_lote(x), [])                         # os do IFC, sem peça
+        quantos[_lote(x)] += 0 if x.chumbador else x.quantidade
+    linhas = [(lote or "Sem lote", fase or "Sem fase", len(xs), sum(p.peso for p in xs), sum(p.pintura for p in xs), quantos[lote, fase])
               for (lote, fase), xs in sorted(por.items(), key=lambda i: (not i[0][0], li.ordem(i[0][0]), not i[0][1], li.ordem(i[0][1])))]
-    arruelas = [(c, n) for c, n in f.quantas.items() if c.prefixo == fb.ARRUELA] if inteira else []
-    if arruelas:
-        linhas.append((f"Arruelas dos chumbadores ({sum(n for _c, n in arruelas)})", "", None, sum(n * c.peso for c, n in arruelas), sum(n * c.pintura for c, n in arruelas)))
-    nota = "O peso é o do material líquido, sem perdas, parafusos e solda."
+    if n := sum(x.arruelas for x in parafusos):
+        linhas.append((f"Arruelas dos chumbadores ({n})", "", None, n * arruela.peso, n * arruela.pintura, None))
     return Folha("Resumo", (Coluna("Lote", largura=28), Coluna("Fase", largura=20), Coluna("Peças", INTEIRO, 10, True), Coluna("kg", DECIMAL, 14, True),
-                            Coluna("Pintura (m²)", DUAS, 14, True)), linhas, nota if inteira else nota + " Os parafusos saem só na planilha da obra inteira.")
+                            Coluna("Pintura (m²)", DUAS, 14, True), Coluna("Parafusos", INTEIRO, 12, True)), linhas,
+                 " ".join(t for t in ("O peso é o do material líquido, sem perdas, parafusos e solda.", de_fora) if t))
 
 
-def gravar(edificio, f: fb.Fabricacao, pecas: Iterable[li.Peca], caminho, obra: str = "", escopo: str = "") -> Path:
-    """Grava a planilha. `escopo`: vazio, a obra inteira; ou o que as peças são («Lote 1»), que vai no cabeçalho."""
+def gravar(edificio, f: fb.Fabricacao, pecas: Iterable[li.Peca], caminho, obra: str = "", escopo: str = "", todas: Iterable[li.Peca] | None = None) -> Path:
+    """Grava a planilha. `escopo`: vazio, a obra inteira; ou o que as peças são («Lote 1»), que vai no cabeçalho, com `todas` as da obra."""
+    if escopo and todas is None:
+        raise ValueError("a planilha de parte das peças precisa de todas as da obra, para saber com quem vai cada parafuso")
     import xlsxwriter
     destino = Path(caminho)
     if destino.suffix.lower() != EXTENSAO:
@@ -131,7 +149,7 @@ def gravar(edificio, f: fb.Fabricacao, pecas: Iterable[li.Peca], caminho, obra: 
     cabecalho_numero = livro.add_format({**base, "bold": True, "font_color": "#FFFFFF", "bg_color": "#17605B", "text_wrap": True, "align": "right"})
     pecas = list(pecas)
     fora = li.sem_peca(edificio, pecas) if not escopo else []
-    for x in folhas(f, pecas, not escopo):
+    for x in folhas(f, pecas, todas if escopo else None):
         w = livro.add_worksheet(x.nome)
         w.hide_gridlines(2)
         w.write_string(0, 0, f"Lista de material: {x.nome.lower()}", titulo)

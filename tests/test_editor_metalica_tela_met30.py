@@ -253,8 +253,8 @@ def test_criar_corte_e_vista_pelos_botoes(editor_do_projeto):
     from estructo_ui.folha.editor_metalica import CORTE, VISTA
     w = editor_do_projeto("VG1")
     perguntas = []
-    w.perguntar_corte = lambda letra, antes: perguntas.append((letra, dict(antes))) or {"escala": 5, "cotas": True, "ocultas": False, "ate": "distancia", "distancia": 50.0}
-    w.perguntar_vista = lambda peca, antes: perguntas.append((peca.marca, dict(antes))) or {"olhar": "Ponta do fim", "escala": 5, "cotas": True, "ocultas": True}
+    w.perguntar_corte = lambda letra, antes: perguntas.append((letra, dict(antes))) or {"cotas": True, "ocultas": False, "ate": "distancia", "distancia": 50.0}
+    w.perguntar_vista = lambda peca, antes: perguntas.append((peca.marca, dict(antes))) or {"olhar": "Ponta do fim", "escala": 20, "cotas": True, "ocultas": True}
     a = next(v["caixa"] for v in w.vista.doc.aplicacao["projecoes"] if v["nome"] == "alma")
     w.botoes[CORTE].click()
     assert w.vista.ferramenta.profundidade == 50.0 and perguntas[0] == ("B", {"escala": 5, "cotas": True, "ocultas": True})
@@ -267,7 +267,11 @@ def test_criar_corte_e_vista_pelos_botoes(editor_do_projeto):
     assert [c["titulo"] for c in w.vista.doc.aplicacao["criadas"]] == ["CORTE B-B", "VISTA PONTA DO FIM"]
     campos = w.campos_alterados()
     assert len(campos["aplicacao"]["criadas"]) == 2 and campos["aplicacao"]["originais"] == []
-    w.vista.desfazer(), w.vista.desfazer()
+    w.botoes[CORTE].click()                                                                         # MET.30d: a escala da vista (1:20) não passa ao corte
+    for q in ((a[0] + 0.12, a[1] - 0.02), (a[0] + 0.12, a[3] + 0.02), (a[0], a[1]), (4.0, -2.0)):
+        w.vista.clicar_ponto(q)
+    assert [c["escala"] for c in w.vista.doc.aplicacao["criadas"]] == [5, 20, 5]
+    w.vista.desfazer(), w.vista.desfazer(), w.vista.desfazer()
     assert not w.alterado()
 
 
@@ -288,9 +292,9 @@ def test_janela_da_vista_mostra_a_previa_e_sugere_a_escala(qtbot, editor_do_proj
 
 def test_janela_do_corte(qtbot):
     from estructo_ui.janelas.desenho_metalica import JanelaCorte
-    j = JanelaCorte("C", 7)
+    j = JanelaCorte("C")
     qtbot.addWidget(j)
-    assert j.windowTitle() == "Corte C-C" and j.valores()["escala"] == 7 and not j.distancia.isEnabled()
+    assert j.windowTitle() == "Corte C-C" and "escala" not in j.valores() and not j.distancia.isEnabled()
     j.ate.setCurrentIndex(j.ate.findData("distancia"))
     j.distancia.setValue(80)
     assert j.distancia.isEnabled() and (j.valores()["ate"], j.valores()["distancia"]) == ("distancia", 80.0)

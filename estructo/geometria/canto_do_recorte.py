@@ -29,3 +29,10 @@ def arco(dentro: float, nivel: float, para: float, sobe: float, raio: float) -> 
     `sobe`: ±1, para que lado de v fica a mesa."""
     voltas = [math.pi / 2 * i / LADOS for i in range(LADOS + 1)]
     return [(dentro - para * raio * (1 - math.sin(a)), nivel + sobe * raio * (1 - math.cos(a))) for a in voltas]
+
+
+def fim_do_recorte(ate: float, tan: float, v0: float, v1: float) -> float:
+    """A distância da face do apoio, no eixo da viga, em que o recorte entre os níveis `v0` e `v1` acaba. Ele acaba no esquadro da viga, que inclinada (`tan`) põe
+    uma quina dele mais perto do apoio que a outra: `ate` é a da mais perto, a que passa rente à mesa dele (D-4371)."""
+    sen = tan / math.hypot(1.0, tan)
+    return ate + max(sen * v0, sen * v1)

@@ -210,6 +210,68 @@ def test_chumbador_perto_da_mesa_reprova():
     assert len(c) == 4 and all(x.sd == pytest.approx(38.5) and x.rd == 50 and not x.ok for x in c)
 
 
+def _ate_a_mesa(posicoes, **campos) -> list[tuple[float, bool]]:
+    b = lt.montar(_base((-600, 0, 0, 0, 0, 0), furos=lt.Furacao(25.4, posicoes=posicoes), **campos)).base
+    return [(c.sd, c.ok) for _, c in bp.disposicoes(b) if c.titulo == "Distância à mesa do pilar"]
+
+
+@pytest.mark.parametrize("x, y, distancia", (
+    (165, 127, 38.5),                                                       # na frente da ponta da mesa: 165 − 126,5
+    (130, 182, math.sqrt(3.5 ** 2 + 55 ** 2)),                              # ao lado: 3,5 mm além da face e 182 − 127 = 55 mm além da ponta
+    (120, 182, 55.0), (120, 167, 40.0),                                     # na faixa da espessura, de 112,3 a 126,5: só a distância lateral
+    (156.5, 167, 50.0),                                                     # 30 e 40: o triângulo 3-4-5 dá os 50 do a1
+    (156.5, 157, math.sqrt(30 ** 2 + 30 ** 2))))
+def test_distancia_a_mesa_na_frente_e_ao_lado_da_ponta(x, y, distancia):
+    """Pilar de 253 × 254 × 14,2: a mesa vai de 112,3 a 126,5 mm na direção da alma e até 127 mm na outra. O a1 de 1" é 50 mm."""
+    c = _ate_a_mesa([(i * x, j * y) for i in (-1, 1) for j in (-1, 1)], placa_x=460.0, placa_y=480.0, bloco_y=800.0)
+    assert c == [(pytest.approx(distancia), distancia >= 50 - 1e-9)] * 4
+
+
+def test_distancia_a_mesa_com_mesas_diferentes_e_sem_a_largura():
+    """Mesas de 300 × 12,5 e 200 × 25 num perfil de 400: a mais larga e a mais grossa valem dos dois lados. Em (180; 160), a 20 mm para dentro da face, sobram os
+    160 − 150 = 10 mm ao lado. Na espessura da mesa e debaixo dela, zero. Sem a mesa, só a direção da alma."""
+    b = bp.Base("p", 600, 500, 25, 900, 900, 900, 25, 60, pilar=400, mesa=(300, 12.5), tf=25)
+    assert [b.ate_a_mesa(*q) for q in ((180, 160), (190, 60), (170, 160), (230, 190))] == [(0, 10), (0, 0), None, (30, 40)]
+    b.mesa, b.tf = None, 0.0
+    assert [b.ate_a_mesa(*q) for q in ((230, 190), (190, 160))] == [(30, 0), None]
+
+
+@pytest.mark.parametrize("perfil", ("U 150 × 60 × 3,00", 'L 4" × 1/4"'))
+def test_distancia_a_mesa_no_u_e_na_cantoneira(perfil):
+    """O retângulo que envolve o perfil: 30 mm na frente e 40 ao lado dão 50."""
+    s = se.secao(perfil)
+    p = lt.sugerir(lt.BASE, None, lt.Barra("Pilar", s, A572))
+    x, y = 500 * s.h + 30, 500 * s.b + 40
+    p.placa_x, p.placa_y = 2 * x + 120, 2 * y + 120
+    p.bloco_x = p.bloco_y = p.bloco_h = 1200.0
+    p.furos, p.casos = lt.Furacao(25.4, posicoes=[(i * x, j * y) for i in (-1, 1) for j in (-1, 1)]), {"A": (-100, 0, 0, 0, 0, 0)}
+    c = [c for _, c in bp.disposicoes(lt.montar(p).base) if c.titulo == "Distância à mesa do pilar"]
+    assert [round(q.sd, 6) for q in c] == [50.0] * 4 and [round(v.valor, 6) for v in c[0].passos] == [30.0, 40.0]
+
+
+def test_chumbador_entre_as_mesas_nao_tem_distancia_a_conferir():
+    """Internos (tipo 2) e os do meio do detalhe de seis, em x = 0."""
+    assert _ate_a_mesa([(i * 60, j * 60) for i in (-1, 1) for j in (-1, 1)]) == []
+    assert _ate_a_mesa([(i * 180, j * 90) for i in (-1, 1) for j in (-1, 1)] + [(0, 170), (0, -170)], placa_y=460.0, bloco_y=800.0) == [(53.5, True)] * 4
+
+
+@pytest.mark.parametrize("quantos", (4, 6))
+@pytest.mark.parametrize("chumbador", ('3/4"', '7/8"', '1"', '1 1/4"'))
+@pytest.mark.parametrize("perfil", ("W 250 × 73,0", "W 310 × 97,0", "W 410 × 60,0"))
+def test_o_detalhe_tipico_cumpre_a_distancia_a_mesa(perfil, chumbador, quantos):
+    """Os das pontas do detalhe de seis ficam ao lado das pontas das mesas, com a borda do critério, nunca menor que o a1."""
+    from estructo.aco import fabricacao as fb
+    r = fb.Regras(chumbador=chumbador, chumbadores=quantos)
+    chapa = fb.base_tipica(r, perfil)
+    d = min(bp.TABELA_18, key=lambda q: abs(q - fb.PARAFUSOS[chumbador][0]))
+    p = lt.sugerir(lt.BASE, None, lt.Barra("Pilar", se.secao(perfil), A572))
+    p.placa_x, p.placa_y = (chapa.caixa[k + 1] - chapa.caixa[k] for k in (4, 2))
+    p.furos, p.casos = lt.Furacao(d, posicoes=[(f.v, f.u) for f in chapa.furos]), {"A": (-100, 0, 0, 0, 0, 0)}
+    p.bloco_x = p.bloco_y = p.bloco_h = 1200.0
+    c = [c for _, c in bp.disposicoes(lt.montar(p).base) if c.titulo == "Distância à mesa do pilar"]
+    assert len(c) == (4 if quantos == 6 else 0) and all(x.ok for x in c)
+
+
 def test_tracao_demais_reprova_os_chumbadores():
     """800 kN em quatro de 112,6 kN: 200/112,6 = 178 %."""
     r = lm.calcular(lt.montar(_base((800, 0, 0, 0, 0, 0), t_chapa=50.0)))

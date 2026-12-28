@@ -11,10 +11,12 @@ SEM_PARAFUSO = "Não verificar"
 CHAPA_AUTOMATICA = "Automática"
 NERVURA_QUANDO_PRECISA, SEM_NERVURA = "Quando a chapa sozinha não passa", "Sem nervura"
 NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE = "Central, quando a chapa sozinha não passa", "Central, em todos"
+ENRIJECER_QUANDO_PRECISA, ENRIJECER_SEMPRE, SEM_ENRIJECEDOR = "Quando a alma ou a mesa não passa", "Em todos", "Sem enrijecedor"
 CHAPAS_DO_SUPORTE = tuple((f"{t:.2f} mm".replace(".", ","), t / 1000) for t in (4.75, 6.30, 8.00, 9.50, 12.50, 16.00, 19.00))      # nome, m
 SEM_TELHA, TELHA_NA_MESA, TELHA_COM_ANEXO_F = "Não conta", "Segura a mesa de cima", "Segura a mesa de cima e Anexo F na sucção"
 SIM, NAO = "Sim", "Não"
 EXCENTRICIDADE = "metalicas_excentricidade_no_portico"
+TUBO_A_FRIO, TUBO_ALIVIADO = "Formados a frio", "Laminados a quente ou aliviados de tensões"
 VAO_INTEIRO, NAS_PECAS = "Vão inteiro sem travamento", "Travado nas peças que chegam"
 
 
@@ -48,8 +50,9 @@ PREFIXOS: dict[str, tuple[str, str]] = {
     "chapa_topo": ("chapas de topo e emendas", "TP"), "chapa_ligacao": ("chapas de ligação", "LT"), "enrijecedor": ("enrijecedores", "ER"),
     "arruela": ("arruelas de chapa", "AR"), "longarina_escada": ("longarinas de escada", "LE"),
     "travessa_escada": ("travessas de escada", "TE"), "guarda_corpo": ("peças de guarda-corpo", "GC"), "grade": ("grades de piso", "GR"),
+    "nervura_piso": ("nervuras de piso", "NV"), "requadro_piso": ("requadros de piso", "RQ"),
     "marinheiro": ("peças de escada marinheiro", "EM"), "barra_chata": ("barras chatas curvadas", "BC"),
-    "helicoidal": ("peças de escada helicoidal", "EH")}
+    "helicoidal": ("peças de escada helicoidal", "EH"), "madeira": ("pranchas de madeira", "MD")}
 
 
 def _prefixo(chave: str, quais: str, padrao: str) -> DefinicaoCriterio:
@@ -62,7 +65,10 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
     _aco("metalicas_perfil_u_l", "perfis U e cantoneiras laminados", "ASTM A36"),
     _aco("metalicas_perfil_soldado", "perfis soldados", "ASTM A572 Gr. 50"),
     _aco("metalicas_perfil_tubo", "tubos", "ASTM A500 Gr. B"),
+    _aco("metalicas_perfil_redondo", "barras redondas dos tirantes", "ASTM A36"),
     _aco("metalicas_perfil_dobrado", "perfis dobrados", "NBR 6649/6650 CF-26"),
+    DefinicaoCriterio("metalicas_tubo_fabricacao", "Metálicas: fabricação dos tubos, para a flambagem", _G, TUBO_A_FRIO, 0.0, 0.0, "adimensional",
+                      "D-4420 (NBR 16239:2013, 5.2)", _ESC, _DIM, tipo="escolha", opcoes=(TUBO_A_FRIO, TUBO_ALIVIADO)),
     DefinicaoCriterio("metalicas_travamento_lateral", "Metálicas: travamento lateral das barras", _G, VAO_INTEIRO, 0.0, 0.0, "adimensional",
                       "D-3075 (NBR 8800:2024, 5.4.2)", _ESC, _DIM, tipo="escolha", opcoes=(VAO_INTEIRO, NAS_PECAS)),
     DefinicaoCriterio("metalicas_telha_nas_tercas", "Metálicas: telha como travamento das terças", _G, SEM_TELHA, 0.0, 0.0, "adimensional",
@@ -88,6 +94,8 @@ CRITERIOS: tuple[DefinicaoCriterio, ...] = (
                       opcoes=(CHAPA_AUTOMATICA, SEM_PARAFUSO, *(nome for nome, _t in CHAPAS_DO_SUPORTE))),
     DefinicaoCriterio("metalicas_suporte_nervura", "Metálicas: nervura na chapa do suporte das terças e longarinas", _G, NERVURA_QUANDO_PRECISA, 0.0, 0.0,
                       "adimensional", "D-3327", _ESC, _DIM, tipo="escolha", opcoes=(NERVURA_QUANDO_PRECISA, NERVURA_CENTRAL, NERVURA_CENTRAL_SEMPRE, SEM_NERVURA)),
+    DefinicaoCriterio("metalicas_terca_i_enrijecedor", "Metálicas: enrijecedor da terça de perfil I em cima da viga", _G, ENRIJECER_QUANDO_PRECISA, 0.0, 0.0,
+                      "adimensional", "D-4073", _ESC, _DIM, tipo="escolha", opcoes=(ENRIJECER_QUANDO_PRECISA, ENRIJECER_SEMPRE, SEM_ENRIJECEDOR)),
     _numero("metalicas_suporte_folga", "da viga à terça ou do pilar à longarina, no suporte (mm)", 10.0, 0.0, 100.0, "D-3324"),
     # MET.22 (D-3160): as ligações típicas e as bases do detalhe de fabricação, em mm
     _escolha("escala_pilar", "escala dos conjuntos de pilar, a maior", "10", ("5", "10", "15", "20", "25")),

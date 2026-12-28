@@ -317,8 +317,16 @@ def test_barra_curta_sobre_o_apoio_fica_no_nivel_do_fundo_mais_alto(s1):
     assert am._nivel_da_barra(b, viga) == pytest.approx(-40.0)
     assert am._nivel_da_barra(_barra(2, -0.075, 5.075), viga) == pytest.approx(-60.0)
     res = dm.dimensionar_viga(viga, EsforcoViga("V1", DIGITADO, (_dois_vaos(10.0, 5.0),)), _par())
-    # d = 40 − 2,5 − 0,5 − 0,625 = 36,375; As = 2,454; 0,8x = 2,454·43,478/(0,85·1,7857·20) = 3,515; r = 1 − 10/(36,375 − 3,515)
-    assert am._fator_da_altura(res)([b], b, 4.8) == pytest.approx(0.6957, abs=2e-3)
+    # As = 2,454; F = 2,454·43,478 = 106,7 kN; 0,8x = 106,7/(0,85·1,7857·20) = 3,515; d da barra = 30 − 2,5 − 0,5 − 0,625 = 26,375 cm
+    # sob o topo do lado 20/50: MRd exato de 106,7·(0,26375 − 0,03515/2) = 26,27 kN·m.
+    # Entre as faces, seção de 40 cm: d = 36,375, r = 1 − 10/(36,375 − 3,515) = 0,6957.
+    # Lado 20/50, seção do ponto desde a D-4453: d = 46,375, r = 1 − 20/(46,375 − 3,515) = 0,5334
+    fator, cap = am._fator_da_altura(res), am.capacidade(res)
+    for x, r in ((4.8, 0.5334), (5.0, 0.6957)):
+        assert fator([b], b, x) == pytest.approx(r, abs=2e-3)
+        n = am._n_equivalente([b], am.INFERIOR, x, res.parametros.phi_long, fator=fator)
+        assert 0.93 * 26.27 <= am._cap_equivalente(cap, am.INFERIOR, n, (0, 0.0), x) <= 26.27 + 0.01
+    assert fator([b], b, 5.3) == 1.0                  # no lado 20/40 o topo está 40 cm acima da barra: inteira
 
 
 # ------------------------------------------------ achados da 2ª revisão

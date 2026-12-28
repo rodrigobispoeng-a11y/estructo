@@ -2,6 +2,7 @@
 W 410 × 38,8 (h 399, b 140, tw 6,4, tf 8,8), W 250 × 73,0 (h 253, b 254, tw 8,6, tf 14,2), W 310 × 38,7 (h 310)."""
 import json
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -42,12 +43,14 @@ class Conta:
     """A análise, com a resultante que os cordões passam a uma peça: pelo trabalho num movimento rígido dela, sem usar as contas de solda do módulo."""
 
     def __init__(self, p: lt.Parametros, monkeypatch) -> None:
-        guarda, original = [], lm._ligar  # noqa: SLF001
+        guarda, forcas, original, dos_parafusos = [], [], lm._ligar, lm._forcas_parafusos  # noqa: SLF001
         monkeypatch.setattr(lm, "_ligar", lambda g, malha, areas: guarda.append((malha, original(g, malha, areas))) or guarda[-1][1])
+        monkeypatch.setattr(lm, "_forcas_parafusos", lambda g, f, mapa: forcas.append(f.copy()) or dos_parafusos(g, f, mapa))      # a 1ª é a do fim da carga
         self.g = lt.montar(p)
         self.r = lm.calcular(self.g, None, False)
         monkeypatch.undo()
         self.malha, (self.L, self.mapa) = guarda[0]
+        self.forca = forcas[0]
         self.caso = self.r.casos[0]
 
     def nos_da_peca(self, nome: str) -> set[int]:
@@ -57,7 +60,7 @@ class Conta:
     def nos_cordoes(self, soldas, peca: str, polo=(0.0, 0.0, 0.0)) -> np.ndarray:
         """(6,) kN e kN·m, no `polo`, do que os cordões fazem na `peca`."""
         molas = sorted({m for s in soldas for est in self.mapa.soldas[s.nome] for m in est[0]})
-        dela, f, saida = self.nos_da_peca(peca), self.L.forca, np.zeros(6)
+        dela, f, saida = self.nos_da_peca(peca), self.forca, np.zeros(6)
         for m in molas:
             nos, b, _lei = self.L._itens[m]  # noqa: SLF001
             for k in range(6):
@@ -150,6 +153,14 @@ def test_as_medidas_sugeridas_montam_em_todo_pilar(perfil, nervuras):
     g = lt.montar(base(nervuras, perfil=perfil))
     lm.malhar(g)                                                                       # nenhuma arruela em cima de nervura
     assert all(v.conferencia.ok for v in lm._disposicao(g))  # noqa: SLF001
+
+
+def test_a_base_de_pilar_u_nao_leva_nervuras():
+    p = lt.sugerir(lt.BASE, None, gd.barra("Pilar", "U 6\" × 12,20", A36))
+    lt.montar(replace(p, casos={"1": (-50.0, 0.0, 0.0, 0.0, 0.0, 0.0)}))
+    p = replace(p, casos={"1": (-50.0, 0.0, 0.0, 0.0, 0.0, 0.0)}, reforcos=rf.Reforcos(rf.NAS_MESAS, 150.0))
+    with pytest.raises(lm.LigacaoInvalida, match="só valem com pilar I ou H"):
+        lt.montar(p)
 
 
 def test_o_que_a_base_nao_aceita():

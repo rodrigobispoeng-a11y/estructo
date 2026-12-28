@@ -154,7 +154,8 @@ def na_simples(obra, v: dict, f, e, w, apoio: str, s: str, aba: float, chapas: l
             raise lm.LigacaoInvalida("as travas pedem pilar de perfil I")
         t = v["t_reforco"] or v["espessura"]
         y0, y1 = (y + lado * w.tf for y, lado in zip(gl._extensao(e.w, e, e.Y), (1, -1)))  # noqa: SLF001
-        c, fundo = rf.canto_da_trava(gl._raio(e.w.nome)), math.floor(aba)  # noqa: SLF001
+        fundo = math.floor(aba)
+        c = rf.canto_do_enrijecedor(rf.acima(gl._raio(e.w.nome), 5.0), fundo, y1 - y0)  # noqa: SLF001
         feitas = []
         for letra, z in (("C", meio + altura / 2 + t / 2), ("B", meio - altura / 2 - t / 2)):
             f.chapa(f"TR{letra}{s}", e.p(0.0, 0.0, z + desce), e.X, e.Y, [(0.0, y0 + c), (c, y0), (fundo, y0), (fundo, y1), (c, y1), (0.0, y1 - c)], t, v["aco"])
@@ -168,10 +169,11 @@ def na_simples(obra, v: dict, f, e, w, apoio: str, s: str, aba: float, chapas: l
         if e.em_pe:
             raise lm.LigacaoInvalida("o enrijecedor atrás é para a viga de apoio; no pilar, use as travas")
         baixo, cima = altura_livre(e, w)
-        c = rf.canto_da_alma(w.tf, gl._raio(e.w.nome))  # noqa: SLF001
+        fundo = math.floor((w.b - w.tw) / 2)
+        c = rf.canto_do_enrijecedor(rf.canto_da_alma(w.tf, gl._raio(e.w.nome)), fundo, cima - baixo)  # noqa: SLF001
         # no plano do meio das chapas da frente
         longe = [float((np.array(f.chapas[i].origem) - e.o) @ e.Y) * 1000 for i in chapas]
-        f.chapa(f"EA{s}", e.p(-w.tw, sum(longe) / len(longe), 0.0), -e.X, e.Z, gl._retangulo(0.0, math.floor((w.b - w.tw) / 2), baixo, cima, c, (0, 3)), t, v["aco"])  # noqa: SLF001
+        f.chapa(f"EA{s}", e.p(-w.tw, sum(longe) / len(longe), 0.0), -e.X, e.Z, gl._retangulo(0.0, fundo, baixo, cima, c, (0, 3)), t, v["aco"])  # noqa: SLF001
         _soldar(f, v, f"SE{s}", apoio, [f"EA{s}"])
     if v["travas"] or v["atras"]:
         f.auto["t_reforco"] = v["espessura"]

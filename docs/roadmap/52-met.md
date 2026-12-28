@@ -425,8 +425,8 @@ independente; padrão do TQS adotado sem consulta onde o MetalCheck cobre; tela 
 - [x] AS.11k Piso do patamar da escada em L e em U com a força concentrada de 2,5 kN (D-4446)
 - [x] AS.11l Travessas e vigas do patamar com a força concentrada de 2,5 kN (D-4448)
 - [ ] AS.11m Troca de perfis e lista de perfis com a força concentrada do patamar da escada (limite da D-4448)
-- [ ] AS.11n [validação] Guarda-corpo e escada helicoidal sem choques: o rodapé se recorta na placa do montante, a travessa da helicoidal sai em boca de lobo e o montante da chegada
-  acaba debaixo dos dois corrimãos (D-3818). Pronto, espera o ok visual
+- [x] AS.11n [validação] Guarda-corpo e escada helicoidal sem choques: o rodapé se recorta na placa do montante, a travessa da helicoidal sai em boca de lobo e o montante da chegada
+  acaba debaixo dos dois corrimãos (D-3818). Pronto com ok visual
 - [ ] AS.11p Restos dos choques do guarda-corpo: lugar para a chave (parafuso de 5/8" da placa em cima da longarina U, faltam de 1,3 a 2,6 mm; chumbadores em viga de concreto, junto do
   rodapé e das nervuras de fora da helicoidal); no canto, a placa do pano vizinho entra no rodapé; rodapé com a longarina e com outro rodapé nas escadas de patamar, em L e em U; juntar os
   gabaritos iguais das travessas da helicoidal; levar a boca de lobo da travessa ao Tekla, onde ela segue com o corte reto na geratriz mais comprida
